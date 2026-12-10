@@ -307,6 +307,9 @@ type Server struct {
 
 	// inst is Config.Instance (nil without a state directory).
 	inst *Instance
+	// tlsCertFile is Config.TLSCertFile; the administrator's service tab
+	// shows the end date of the certificate in it.
+	tlsCertFile string
 	// streams counts open event streams in total and per session user (a
 	// per-process connection limit, not scheduling state); stopStreams ends
 	// them before a graceful shutdown.
@@ -378,6 +381,7 @@ func New(cfg Config, store Store) (*Server, error) {
 			return nil, err
 		}
 		s.pub = &face{tls: tc, cookieName: secureSessionCookie, hosts: map[string]bool{}}
+		s.tlsCertFile = cfg.TLSCertFile
 	case cfg.PlainHTTP:
 		s.pub = &face{plain: true, cookieName: sessionCookie, hosts: map[string]bool{}}
 	case len(cfg.PublicOrigins) != 0:

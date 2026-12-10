@@ -8,10 +8,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/github/githubtest"
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
 
 // Web accounts share platform source access and keep project-specific permissions.
@@ -131,5 +133,51 @@ func TestSharedServiceForOtherUsers(t *testing.T) {
 		if strings.Contains(e.logs.String(), tok) || strings.Contains(audits, tok) {
 			t.Fatalf("token %s reached the log or the audit", tok[:8])
 		}
+	}
+}
+
+// TC-1121: the administrator's settings carry the service watch's record and
+// the end date of the served certificate file (read on each request); a
+// controller without a state directory or without TLS carries null.
+func TestAdminSettingsShowSelfRecoveryAndCertificate(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login(e.newAdminAccount("health-admin"))
+	got := e.do("GET", "/api/v1/admin/settings", nil, admin.o()).want(t, 200, "")
+	if v, ok := got.body["self_recovery"]; !ok || v != nil {
+		t.Fatalf("no state directory: %s", got.raw)
+	}
+	if v, ok := got.body["tls"]; !ok || v != nil {
+		t.Fatalf("no TLS: %s", got.raw)
+	}
+	state := t.TempDir()
+	e.inst = &Instance{StateDir: state}
+	e.start(t.TempDir())
+	admin = e.login(e.newAdminAccount("health-admin-2"))
+	noticed := time.Date(2026, 12, 10, 3, 0, 0, 0, time.UTC)
+	back := noticed.Add(time.Minute)
+	if err := (instance.Layout{Root: state}).WriteServiceRecovery(instance.ServiceRecoveryLog{Recoveries: []instance.ServiceRecovery{
+		{NoticedAt: noticed, Found: []string{"unit_failed", "postgres", "controller", "agent"}, UnitResult: "oom-kill", Action: "start_unit", Outcome: "recovered", FinishedAt: &back, RunningAgainAt: &back},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	certFile, _, _ := writeCert(t, "codeye.example", 0o600)
+	e.srv.tlsCertFile = certFile
+	got = e.do("GET", "/api/v1/admin/settings", nil, admin.o()).want(t, 200, "")
+	sr, _ := got.body["self_recovery"].(map[string]any)
+	list, _ := sr["recoveries"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["unit_result"] != "oom-kill" || list[0].(map[string]any)["outcome"] != "recovered" || sr["record_unreadable"] != false {
+		t.Fatalf("self_recovery: %s", got.raw)
+	}
+	tlsv, _ := got.body["tls"].(map[string]any)
+	if tlsv["state"] != "expiring" || tlsv["path"] != certFile || tlsv["days_remaining"] != float64(0) {
+		t.Fatalf("tls: %s", got.raw)
+	}
+	// An unreadable record is said, not shown as no recoveries.
+	if err := os.WriteFile(filepath.Join(state, "run", "service-recovery.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got = e.do("GET", "/api/v1/admin/settings", nil, admin.o()).want(t, 200, "")
+	if sr, _ := got.body["self_recovery"].(map[string]any); sr["record_unreadable"] != true {
+		t.Fatalf("unreadable record: %s", got.raw)
 	}
 }

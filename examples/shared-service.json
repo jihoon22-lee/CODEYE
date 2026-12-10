@@ -244,7 +244,47 @@
         "origin": "http://100.101.102.103:7331",
         "kind": "vpn"
       }
-    ]
+    ],
+    "tls": {
+      "path": "/home/codeye/.config/codeye/tls/codeye.lan.crt",
+      "state": "expiring",
+      "not_after": "2026-12-31T00:00:00Z",
+      "days_remaining": 21,
+      "subject": "CN=codeye.lan",
+      "position": 1,
+      "chain_length": 1
+    },
+    "self_recovery": {
+      "recoveries": [
+        {
+          "noticed_at": "2026-12-10T05:00:12Z",
+          "found": [
+            "agent"
+          ],
+          "action": "reload_unit",
+          "outcome": "failed",
+          "finished_at": "2026-12-10T05:01:02Z",
+          "detail": "systemctl --user reload codeye.service failed (exit 1); still not running: agent"
+        },
+        {
+          "noticed_at": "2026-12-09T03:00:07Z",
+          "found": [
+            "unit_failed",
+            "postgres",
+            "controller",
+            "agent"
+          ],
+          "unit_result": "oom-kill",
+          "action": "start_unit",
+          "outcome": "recovered",
+          "finished_at": "2026-12-09T03:00:48Z",
+          "running_again_at": "2026-12-09T03:00:48Z"
+        }
+      ],
+      "operator_stop": null,
+      "gave_up": null,
+      "record_unreadable": false
+    }
   },
   "source_root": {
     "id": "3813a6ac-c2c0-4d2e-9cbb-47e5fc597f51",

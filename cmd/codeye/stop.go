@@ -80,6 +80,7 @@ func cmdStop(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	defer unlock()
+	markOperatorStop(layout, os.Getenv("SERVICE_RESULT"), stderr)
 	rep := stopReport{InFlight: []attemptReport{}, AttemptsNow: []attemptReport{}, Notes: []string{}, AgentCleanup: "not_applicable", Database: "external"}
 	state := layout.Inspect(probedListen(cfg), true)
 	for _, issue := range state.Issues {
@@ -325,5 +326,47 @@ func waitGoneCtx(ctx context.Context, r *instance.Record, d time.Duration) bool 
 			return false
 		}
 		time.Sleep(instanceTimings.poll)
+	}
+}
+
+// operatorStopBy says whether this codeye stop is the operator's own stop and
+// how it was made: run by hand (no SERVICE_RESULT), or by the user unit's
+// ExecStop during systemctl stop (SERVICE_RESULT=success). After a failure
+// (oom-kill, signal, exit-code...) systemd runs ExecStop to clean up; that is
+// not the operator's choice and leaves no mark, so the watch starts the
+// service again (A135).
+func operatorStopBy(serviceResult string) string {
+	switch serviceResult {
+	case "":
+		return instance.StoppedByCommand
+	case "success":
+		return instance.StoppedByUnit
+	}
+	return ""
+}
+
+// markOperatorStop leaves the operator's stop mark the watch respects.
+func markOperatorStop(layout instance.Layout, serviceResult string, stderr io.Writer) {
+	by := operatorStopBy(serviceResult)
+	if by == "" {
+		// ExecStop after a failure: not the operator's stop. An unreadable
+		// record is rewritten empty so the watch can recover the service.
+		if _, err := layout.ReadServiceRecovery(); err != nil {
+			if err := layout.WriteServiceRecovery(instance.ServiceRecoveryLog{}); err != nil {
+				fmt.Fprintln(stderr, "cannot rewrite the unreadable recovery record:", err)
+			}
+		}
+		return
+	}
+	if err := layout.MarkOperatorStop(by, time.Now()); err != nil {
+		fmt.Fprintln(stderr, "cannot record the stop for the service watch (it may start the service again):", err)
+	}
+}
+
+// clearOperatorStop removes the operator's stop mark: the operator wants the
+// service running, so the watch starts it again when it dies.
+func clearOperatorStop(layout instance.Layout, stderr io.Writer) {
+	if err := layout.ClearOperatorStop(); err != nil {
+		fmt.Fprintln(stderr, "cannot clear the stop mark of the service watch:", err)
 	}
 }

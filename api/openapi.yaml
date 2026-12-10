@@ -3680,7 +3680,7 @@ components:
     ServiceSettings:
       type: object
       additionalProperties: false
-      required: [others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses]
+      required: [others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery]
       properties:
         others_model_review: {type: boolean, description: '"다른 사용자도 모델 검토 사용"(기본 true)'}
         others_build_scripts: {type: boolean, description: '"다른 사용자의 저장소 빌드 스크립트 실행 허용"(기본 false)'}
@@ -3700,6 +3700,88 @@ components:
             properties:
               origin: {type: string}
               kind: {type: string, enum: [configured, this_machine, name, lan, vpn]}
+        tls:
+          description: >-
+            controller가 서비스하는 인증서 파일(`--tls-cert`)의 만료. 요청마다 파일을 읽는다. TLS가 없으면 null.
+            만료 30일 안이면 `expiring`, 지났으면 `expired`이고 관리 화면의 서비스 탭이 경고한다.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/CertificateStatus'
+        self_recovery:
+          description: >-
+            systemd 사용자 unit으로 띄운 서비스의 감시가 남긴 자동 복구 기록(`<state_dir>/run/service-recovery.json`, 결정 A135).
+            설치의 상태 디렉터리 없이 띄운 controller는 null
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/SelfRecovery'
+    CertificateStatus:
+      type: object
+      additionalProperties: false
+      required: [path, state]
+      description: 인증서 파일에서 가장 먼저 만료되는 인증서의 만료일. 파일 내용과 개인키는 싣지 않는다
+      properties:
+        path: {type: string}
+        state: {type: string, enum: [valid, expiring, expired, unreadable]}
+        not_after: {type: string, format: date-time, description: unreadable이 아니면 있다}
+        days_remaining: {type: integer, description: 남은 날. 만료되면 음수}
+        subject: {type: string}
+        position: {type: integer, minimum: 1, description: 파일 안에서 몇 번째 인증서인지(1이 leaf)}
+        chain_length: {type: integer, minimum: 1}
+        reason: {type: string, enum: [file_missing, file_unreadable, no_certificate, certificate_invalid], description: unreadable의 사유}
+    SelfRecovery:
+      type: object
+      additionalProperties: false
+      required: [recoveries, operator_stop, gave_up, record_unreadable]
+      properties:
+        recoveries:
+          type: array
+          maxItems: 20
+          description: 최근 자동 복구(최신 순, 최대 20건)
+          items: {$ref: '#/components/schemas/ServiceRecovery'}
+        operator_stop:
+          description: 운영자가 `codeye stop`(또는 systemctl stop의 ExecStop)으로 멈춘 표지. 있으면 감시가 다시 띄우지 않는다. `codeye start`·`up`이 지운다
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [at, by]
+              properties:
+                at: {type: string, format: date-time}
+                by: {type: string, enum: [codeye_stop, unit_stop]}
+        gave_up:
+          description: 감시가 자동 복구를 멈춘 사실. 한 시간 안의 최신 세 시도가 모두 실패했거나(repeated_failures) 여섯 번을 시도했다(too_frequent). 감시가 서비스가 다시 도는 것을 보면 풀린다
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [at, reason, attempts]
+              properties:
+                at: {type: string, format: date-time}
+                reason: {type: string, enum: [repeated_failures, too_frequent]}
+                attempts: {type: integer, minimum: 1}
+        record_unreadable: {type: boolean, description: 기록 파일이 있지만 읽을 수 없다. 그때 목록은 비어 있고 복구가 없었다는 뜻이 아니다}
+    ServiceRecovery:
+      type: object
+      additionalProperties: false
+      required: [noticed_at, found, action, outcome]
+      properties:
+        noticed_at: {type: string, format: date-time, description: 감시가 멈춘 것을 알아챈 시각}
+        found:
+          type: array
+          minItems: 1
+          description: 멈춰 있던 것. unit_failed는 unit 전체가 failed로 끝난 경우
+          items: {type: string, enum: [unit_failed, postgres, controller, agent]}
+        unit_result: {type: string, description: 'failed unit의 systemd Result(oom-kill, exit-code, timeout 등). unit이 active였으면 없다'}
+        action: {type: string, enum: [start_unit, reload_unit], description: 'systemctl --user start(failed unit) 또는 reload(active unit, ExecReload가 codeye start)'}
+        outcome:
+          type: string
+          enum: [in_progress, recovered, failed, interrupted]
+          description: >-
+            요청 뒤 프로세스를 다시 살펴 정한다(systemctl의 종료 코드만으로 recovered라 하지 않는다). interrupted는 요청한 감시가
+            다시 살펴보기 전에 끝났고 다음 감시가 여전히 멈춘 것을 본 경우
+        finished_at: {type: string, format: date-time}
+        running_again_at: {type: string, format: date-time, description: recovered일 때만 있다}
+        detail: {type: string, description: 실패 사유(systemctl의 종료와 아직 돌지 않는 것). 비밀값은 없다}
     PullRequestRef:
       type: object
       additionalProperties: false

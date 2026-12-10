@@ -23,7 +23,7 @@ const (
 
 // CertWarnBefore is how long before its end date a certificate is reported
 // as expiring.
-const CertWarnBefore = 14 * 24 * time.Hour
+const CertWarnBefore = 30 * 24 * time.Hour
 
 // CertificateStatus is the end date of the certificate in the file the service
 // serves with (tls_cert); for a chain file, the one that expires first. The
@@ -52,11 +52,17 @@ const maxCertificateFile = 1 << 20
 // reports its end date at now; nil when the service is not configured with a
 // certificate file.
 func CertificateExpiry(cfg *Config, now time.Time) *CertificateStatus {
-	if cfg.TLSCert == "" {
+	return CertificateFileExpiry(cfg.TLSCert, now)
+}
+
+// CertificateFileExpiry is CertificateExpiry of the certificate file at path
+// (nil for "").
+func CertificateFileExpiry(path string, now time.Time) *CertificateStatus {
+	if path == "" {
 		return nil
 	}
-	st := &CertificateStatus{Path: cfg.TLSCert}
-	cert, position, total, reason := earliestCertificate(cfg.TLSCert)
+	st := &CertificateStatus{Path: path}
+	cert, position, total, reason := earliestCertificate(path)
 	if cert == nil {
 		st.State, st.Reason = CertUnreadable, reason
 		return st

@@ -83,7 +83,18 @@ export function report() {
 
 // The administrator's service tab: the address to share (with its copy button) and the switches.
 export const SETTINGS = { others_model_review: true, others_build_scripts: false, schedule_skip_unchanged: true, schedule_skip_max_age_hours: 168,
-  updated_at: ago(HOUR), service_origin: 'https://codeye.example.com', service_addresses: [{ origin: 'https://codeye.example.com', kind: 'configured' }] };
+  updated_at: ago(HOUR), service_origin: 'https://codeye.example.com', service_addresses: [{ origin: 'https://codeye.example.com', kind: 'configured' }],
+  // A certificate inside the 30-day warning, one automatic recovery after the OOM kill, a failed one and the watch giving up.
+  tls: { path: '/home/svc/.config/codeye/tls/codeye.example.com.crt', state: 'expiring', not_after: ago(-21 * 24 * HOUR), days_remaining: 21, subject: 'CN=codeye.example.com', position: 1, chain_length: 1 },
+  self_recovery: {
+    recoveries: [
+      { noticed_at: ago(2 * HOUR), found: ['agent'], unit_result: null, action: 'reload_unit', outcome: 'failed', finished_at: ago(2 * HOUR - 60_000), running_again_at: null,
+        detail: 'systemctl --user reload codeye.service failed (exit 1); still not running: agent' },
+      { noticed_at: ago(26 * HOUR), found: ['unit_failed', 'postgres', 'controller', 'agent'], unit_result: 'oom-kill', action: 'start_unit', outcome: 'recovered',
+        finished_at: ago(26 * HOUR - 40_000), running_again_at: ago(26 * HOUR - 40_000) },
+    ],
+    operator_stop: null, gave_up: { at: ago(HOUR), reason: 'repeated_failures', attempts: 3 }, record_unreadable: false,
+  } };
 export const RETENTION = { mode: null, every_seconds: null, older_than_seconds: null, controller: null, nodes: [],
   files_queued: 0, files_failed: 0, deletions_running: 0, deletions_failed: 0 };
 

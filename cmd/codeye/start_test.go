@@ -188,8 +188,9 @@ func TestUnitExecutable(t *testing.T) {
 	}
 }
 
-// TC-376: status shows the end date of the certificate file the service is
-// configured with, with a warning inside the last 14 days.
+// TC-376, TC-1125: status shows the end date of the certificate file the
+// service is configured with, with a warning and an issue inside the last 30
+// days (the issue does not make the state degraded by itself).
 func TestStatusShowsCertificateExpiry(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux paths")
@@ -222,9 +223,13 @@ func TestStatusShowsCertificateExpiry(t *testing.T) {
 			NotAfter      string `json:"not_after"`
 			DaysRemaining int    `json:"days_remaining"`
 		}
+		Issues []string
 	}
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || rep.TLS.Path != certFile || rep.TLS.State != "expiring" || rep.TLS.DaysRemaining != 9 || rep.TLS.NotAfter == "" {
 		t.Fatalf("%v %+v\n%s", err, rep.TLS, out.String())
+	}
+	if !slices.Contains(rep.Issues, "tls_certificate_expiring") {
+		t.Fatalf("no certificate issue: %v", rep.Issues)
 	}
 	out.Reset()
 	run(context.Background(), []string{"status", "--config", cfg}, &out, &errb)
