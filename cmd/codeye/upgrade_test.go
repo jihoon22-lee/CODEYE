@@ -21,6 +21,9 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
+// upgradeUnitName is the tests' unit name (never the real service's).
+const upgradeUnitName = "codeye-standin-upgrade"
+
 // upgradeWorld is a fake service for codeye upgrade: the processes, the
 // managed PostgreSQL, the database, the user manager and the codeye
 // commands. The unit files, the state directory, the configuration and the
@@ -50,6 +53,8 @@ type upgradeWorld struct {
 	rowsAfter map[string]int64
 	// oldInUse lists processes from the previous release after the switch.
 	oldInUse []string
+	// systemctlFails is the systemctl call (args joined) that fails.
+	systemctlFails string
 	// during runs inside the fake user manager's start and stop.
 	during func(verb string)
 
@@ -91,7 +96,7 @@ func newUpgradeWorld(t *testing.T, withUnit bool) *upgradeWorld {
 		}
 		stop := time.Duration(loaded.Stop.DrainTimeoutSeconds+loaded.Stop.CancelTimeoutSeconds+60) * time.Second
 		main := serviceUnit(w.oldExe, w.cfg, "/usr/local/bin:/usr/bin:/bin", stop)
-		if err := os.WriteFile(filepath.Join(w.unitDir, "codeye.service"), []byte(main), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(w.unitDir, upgradeUnitName+".service"), []byte(main), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		w.unitActive = "active"
@@ -120,10 +125,13 @@ func (w *upgradeWorld) deps() upgradeDeps {
 		systemctl: func(_ context.Context, args ...string) error {
 			w.calls = append(w.calls, "systemctl "+strings.Join(args, " "))
 			switch strings.Join(args, " ") {
-			case "enable --now codeye-watch.timer":
+			case "enable --now " + upgradeUnitName + "-watch.timer":
 				w.timerActive = true
-			case "disable --now codeye-watch.timer":
+			case "disable --now " + upgradeUnitName + "-watch.timer":
 				w.timerActive = false
+			}
+			if w.systemctlFails != "" && strings.Join(args, " ") == w.systemctlFails {
+				return errors.New("exit 1")
 			}
 			return nil
 		},
@@ -307,8 +315,9 @@ func (d *upgradeWorldDB) verifyReports(context.Context) (verifyResult, int) {
 	return verifyResult{Outcome: "all_opened", Opened: 7}, verifyAllOpened
 }
 
-func (d *upgradeWorldDB) programs() (string, string) {
-	return "bundled", filepath.Join(filepath.Dir(d.w.newExe), "postgres", "bin")
+func (d *upgradeWorldDB) programs() (string, string, string) {
+	dir := filepath.Join(filepath.Dir(d.w.newExe), "postgres", "bin")
+	return "bundled", dir, filepath.Join(dir, "postgres")
 }
 
 func (d *upgradeWorldDB) close() {
@@ -320,7 +329,7 @@ func (d *upgradeWorldDB) close() {
 
 func (w *upgradeWorld) upgrade(args ...string) (int, upgradeResult, string) {
 	w.t.Helper()
-	o := upgradeOptions{name: "codeye", format: "json"}
+	o := upgradeOptions{name: upgradeUnitName, format: "json"}
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--dry-run":
@@ -333,7 +342,7 @@ func (w *upgradeWorld) upgrade(args ...string) (int, upgradeResult, string) {
 			i++
 		}
 	}
-	if _, err := os.Stat(filepath.Join(w.unitDir, "codeye.service")); o.config == "" && err != nil {
+	if _, err := os.Stat(filepath.Join(w.unitDir, upgradeUnitName+".service")); o.config == "" && err != nil {
 		// Without a unit the configuration is named (the default path is not
 		// this test's).
 		o.config = w.cfg
@@ -441,19 +450,19 @@ func TestUpgradeReadsTheUnitBack(t *testing.T) {
 		t.Errorf("read back: %q %q %q", unitExecutable(unit), unitConfigPath(unit), unitPathEnv(unit))
 	}
 	w := newUpgradeWorld(t, true)
-	before, _ := os.ReadFile(filepath.Join(w.unitDir, "codeye.service"))
+	before, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
 	code, res, stderr := w.upgrade()
 	if code != upgradeDone {
 		t.Fatalf("exit %d %s %+v", code, stderr, res.Steps)
 	}
-	after, _ := os.ReadFile(filepath.Join(w.unitDir, "codeye.service"))
+	after, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
 	// The previous unit had no ExecReload/OOMPolicy lines in older
 	// releases; this one was written by the same code, so only the path
 	// differs.
 	if got := strings.ReplaceAll(string(after), unitQuote(w.newExe), unitQuote(w.oldExe)); got != string(before) {
 		t.Errorf("the main unit differs in more than the executable:\n%s\n---\n%s", before, after)
 	}
-	watch, _ := os.ReadFile(filepath.Join(w.unitDir, "codeye-watch.service"))
+	watch, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+"-watch.service"))
 	if !strings.Contains(string(watch), `Environment="PATH=/usr/local/bin:/usr/bin:/bin"`) || unitExecutable(string(watch)) != w.newExe {
 		t.Errorf("watch unit:\n%s", watch)
 	}
@@ -538,7 +547,7 @@ func TestUpgradeStopsBeforeTheSwitch(t *testing.T) {
 			}
 		}},
 		{"a foreign file with the unit's name", "service", "was not written by codeye", true, func(w *upgradeWorld) {
-			if err := os.WriteFile(filepath.Join(w.unitDir, "codeye-watch.timer"), []byte("[Timer]\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(w.unitDir, upgradeUnitName+"-watch.timer"), []byte("[Timer]\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -632,8 +641,9 @@ func TestUpgradeWithAUnit(t *testing.T) {
 	if code != upgradeDone || res.Outcome != outcomeUpgraded || res.State != serviceRunningNew {
 		t.Fatalf("exit %d %s %+v", code, stderr, res)
 	}
-	want := []string{"old backup", "systemctl stop codeye.service", "systemctl daemon-reload", "systemctl enable codeye.service",
-		"systemctl enable --now codeye-watch.timer", "systemctl start codeye.service"}
+	u := upgradeUnitName
+	want := []string{"old backup", "systemctl stop " + u + ".service", "systemctl daemon-reload", "systemctl enable " + u + ".service",
+		"systemctl enable --now " + u + "-watch.timer", "systemctl start " + u + ".service"}
 	if !slices.Equal(w.calls, want) {
 		t.Errorf("calls\n%v\nwant\n%v", w.calls, want)
 	}
@@ -643,7 +653,7 @@ func TestUpgradeWithAUnit(t *testing.T) {
 	if s := stepOf(res, "rows"); s.Result != stepPassed || !strings.Contains(s.Detail, "reports +1") {
 		t.Errorf("rows: %+v", s)
 	}
-	for _, p := range []string{"backup/manifest.json", "config/config.json", "systemd/codeye.service"} {
+	for _, p := range []string{"backup/manifest.json", "config/config.json", "systemd/" + upgradeUnitName + ".service"} {
 		if _, err := os.Stat(filepath.Join(res.Backup.Dir, p)); err != nil {
 			t.Errorf("backup dir lacks %s", p)
 		}
@@ -714,19 +724,19 @@ func TestUpgradeBackupFailureStops(t *testing.T) {
 func TestUpgradeStartFailureBeforeMigrationBringsThePreviousBack(t *testing.T) {
 	w := newUpgradeWorld(t, true)
 	w.newStartFails = true
-	before, _ := os.ReadFile(filepath.Join(w.unitDir, "codeye.service"))
+	before, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
 	code, res, _ := w.upgrade()
 	if code != upgradeFailedAfter || res.Outcome != outcomeFailedAfter || res.State != serviceRunningOld || w.running != "old" {
 		t.Fatalf("exit %d state %s %+v", code, res.State, res.Steps)
 	}
-	after, _ := os.ReadFile(filepath.Join(w.unitDir, "codeye.service"))
+	after, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
 	if !bytes.Equal(before, after) {
 		t.Errorf("the previous unit was not put back:\n%s", after)
 	}
 	if w.timerActive {
 		t.Error("the new watch timer still runs the new executable's watch against the previous release")
 	}
-	if _, err := os.Stat(filepath.Join(w.unitDir, "codeye-watch.timer")); err != nil {
+	if _, err := os.Stat(filepath.Join(w.unitDir, upgradeUnitName+"-watch.timer")); err != nil {
 		t.Error("the upgrade deleted a file")
 	}
 	if r := w.record(); r.Phase != phaseRestored {
@@ -826,7 +836,8 @@ func TestUpgradeRerunContinues(t *testing.T) {
 		t.Fatalf("after the start: exit %d calls %v", code, w.calls)
 	}
 	// Interrupted after the backup, before the stop (the previous release
-	// still runs): the stop and the start run, no new backup.
+	// still runs in full): nothing was switched, so the record is not
+	// trusted and the upgrade starts over with a new backup and new checks.
 	w = newUpgradeWorld(t, false)
 	w.backupFails = false
 	w.stopLeavesRunning = true
@@ -843,7 +854,7 @@ func TestUpgradeRerunContinues(t *testing.T) {
 	w.stopLeavesRunning = false
 	w.calls = nil
 	code, res, _ = w.upgrade()
-	if code != upgradeDone || !slices.Equal(w.calls, []string{"old stop", "new start"}) {
+	if code != upgradeDone || res.Resumed || !slices.Equal(w.calls, []string{"old backup", "old stop", "new start"}) {
 		t.Fatalf("before the stop: exit %d calls %v %+v", code, w.calls, res.Steps)
 	}
 	// A finished upgrade: nothing to do.
@@ -872,7 +883,7 @@ func TestUpgradeKeepsTheWatchOff(t *testing.T) {
 	var watched []string
 	w.during = func(verb string) {
 		var out, errb bytes.Buffer
-		code := run(context.Background(), []string{"service", "watch", "--config", w.cfg}, &out, &errb)
+		code := run(context.Background(), []string{"service", "watch", "--config", w.cfg, "--name", upgradeUnitName}, &out, &errb)
 		watched = append(watched, verb+": "+strings.TrimSpace(out.String()))
 		if code != 0 || !strings.Contains(out.String(), "another watch is running") {
 			t.Errorf("watch during %s: exit %d %q %q", verb, code, out.String(), errb.String())
@@ -929,8 +940,8 @@ func TestUpgradeChecksAfterTheSwitch(t *testing.T) {
 		return err
 	}
 	var out, errb bytes.Buffer
-	if code := runUpgrade(context.Background(), deps, upgradeOptions{name: "codeye", format: "text"}, &out, &errb); code != upgradeFailedAfter ||
-		!strings.Contains(out.String(), "codeye-watch.timer is inactive") {
+	if code := runUpgrade(context.Background(), deps, upgradeOptions{name: upgradeUnitName, format: "text"}, &out, &errb); code != upgradeFailedAfter ||
+		!strings.Contains(out.String(), upgradeUnitName+"-watch.timer is inactive") {
 		t.Errorf("timer: exit %d\n%s", code, out.String())
 	}
 }
@@ -973,5 +984,84 @@ func TestUpgradeUsage(t *testing.T) {
 	out.Reset()
 	if code := run(context.Background(), []string{"upgrade", "--help"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "codeye upgrade [--config PATH] [--name codeye] [--dry-run] [--format text|json]") {
 		t.Errorf("help: %s", out.String())
+	}
+}
+
+// TC-1150: units the released versions wrote (no ExecReload, no watch pair,
+// "$" doubled in Environment=, which systemd takes literally) are read as
+// their service ran: the executable, the configuration and the PATH value
+// systemd passed.
+func TestUpgradeReadsUnitsOfEarlierReleases(t *testing.T) {
+	// The text serviceUnit of v0.1.0 to v0.2.1 wrote for these values.
+	unit := unitMarker + " Remove with codeye service uninstall.\n[Unit]\nDescription=CODEYE web service (PostgreSQL, controller, agent)\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\n" +
+		`Environment="PATH=/opt/a b/bin:/p$$x:/q%%r:/usr/bin"` + "\nEnvironment=LANG=C.UTF-8\n" +
+		`ExecStart="/opt/co deye/codeye-0.2.1/co$$deye" start --config "/home/u/.config/codeye/con%%fig.json"` + "\n" +
+		`ExecStop="/opt/co deye/codeye-0.2.1/co$$deye" stop --config "/home/u/.config/codeye/con%%fig.json"` + "\nTimeoutStartSec=300\nTimeoutStopSec=450\n\n[Install]\nWantedBy=default.target\n"
+	if got := unitExecutable(unit); got != "/opt/co deye/codeye-0.2.1/co$deye" {
+		t.Errorf("executable %q", got)
+	}
+	if got := unitConfigPath(unit); got != "/home/u/.config/codeye/con%fig.json" {
+		t.Errorf("config %q", got)
+	}
+	if got := unitPathEnv(unit); got != "/opt/a b/bin:/p$$x:/q%r:/usr/bin" {
+		t.Errorf("PATH %q (systemd passes $$ in Environment= as two characters)", got)
+	}
+	// A unit without the PATH line codeye writes is refused before anything.
+	w := newUpgradeWorld(t, true)
+	main := filepath.Join(w.unitDir, upgradeUnitName+".service")
+	raw, _ := os.ReadFile(main)
+	if err := os.WriteFile(main, []byte(strings.Replace(string(raw), "Environment=\"PATH=", "Environment=\"XPATH=", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, res, _ := w.upgrade(); code != upgradeFailedBefore || !strings.Contains(stepOf(res, "service").Detail, "no ExecStart or PATH") || len(w.calls) != 0 {
+		t.Errorf("unit without PATH: exit %d %+v", code, res.Steps)
+	}
+}
+
+// TC-1157: the unit files cannot be loaded (daemon-reload fails) or the
+// previous release does not stop through its unit: the previous release runs
+// again (or still), exit 5, and nothing of this release was started.
+func TestUpgradeUnitStepFailures(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	before, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
+	w.systemctlFails = "enable " + upgradeUnitName + ".service"
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedAfter || res.State != serviceRunningOld || stepOf(res, "units").Result != stepFailed || slices.Contains(w.calls, "new start") {
+		t.Fatalf("unit write: exit %d state %s calls %v %+v", code, res.State, w.calls, res.Steps)
+	}
+	after, _ := os.ReadFile(filepath.Join(w.unitDir, upgradeUnitName+".service"))
+	if !bytes.Equal(before, after) {
+		t.Error("the previous unit was not put back")
+	}
+	// The previous release does not stop (work keeps the agent busy).
+	w = newUpgradeWorld(t, true)
+	w.stopLeavesRunning = true
+	code, res, _ = w.upgrade()
+	if code != upgradeFailedAfter || res.State != serviceRunningOld || stepOf(res, "stop").Result != stepFailed {
+		t.Fatalf("stop: exit %d state %s %+v", code, res.State, res.Steps)
+	}
+	if r := w.record(); r.Phase != phaseRestored {
+		t.Errorf("phase %s: a second run must start over", r.Phase)
+	}
+	for _, c := range w.calls {
+		if strings.HasPrefix(c, "systemctl enable") || c == "new start" {
+			t.Errorf("this release was installed or started although the previous one runs: %v", w.calls)
+		}
+	}
+}
+
+// TC-1158: a release unpacked over the previous one (same path, another
+// build) counts as the previous executable gone: the backup is made with this
+// executable and a failed start does not start "the previous" one.
+func TestUpgradeOverThePreviousDirectory(t *testing.T) {
+	w := newUpgradeWorld(t, false)
+	w.oldExe = w.newExe
+	w.newStartFails = true
+	code, res, _ := w.upgrade()
+	if code != upgradeFailedAfter || res.Backup == nil || res.Backup.MadeWith != "this" || res.State != serviceStopped {
+		t.Fatalf("exit %d %+v %+v", code, res.Backup, res.Steps)
+	}
+	if !strings.Contains(stepOf(res, "service").Detail, "unpacked over the previous one") {
+		t.Errorf("service: %s", stepOf(res, "service").Detail)
 	}
 }

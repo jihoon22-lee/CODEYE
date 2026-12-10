@@ -55,7 +55,8 @@
   ],
   "database": {
     "source": "bundled",
-    "bin_dir": "/home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/postgres/bin"
+    "bin_dir": "/home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/postgres/bin",
+    "postmaster": "/home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/postgres/bin/postgres"
   },
   "old_release_dir": "/home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64",
   "old_release_in_use": [],

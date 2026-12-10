@@ -123,6 +123,9 @@ type upgradeRowCount struct {
 type upgradeDatabaseView struct {
 	Source string `json:"source"`
 	BinDir string `json:"bin_dir"`
+	// Postmaster is the running postmaster's executable ("" when it cannot
+	// be read); it decides where the service's PostgreSQL runs from.
+	Postmaster string `json:"postmaster"`
 }
 
 // upgradeResult is the JSON output (schemas/upgrade.schema.json).
@@ -188,8 +191,10 @@ type upgradeDB interface {
 	rows(ctx context.Context) (map[string]int64, error)
 	inFlight(ctx context.Context, node string) ([]attemptReport, error)
 	verifyReports(ctx context.Context) (verifyResult, int)
-	// programs: database.source and the directory of the PostgreSQL programs.
-	programs() (string, string)
+	// programs: database.source and the directory of the PostgreSQL programs
+	// this process resolves, and the running postmaster's executable ("" when
+	// it cannot be read).
+	programs() (source, dir, postmaster string)
 	close()
 }
 
@@ -349,11 +354,19 @@ func (u *upgrader) run(ctx context.Context) {
 			u.step("record", stepSkipped, fmt.Sprintf("an earlier upgrade to %s (%s) did not finish; this run starts over", rec.To.Version, rec.To.Executable))
 		}
 	}
-	if u.rec != nil {
-		u.resume(ctx)
-		return
-	}
 	procs := u.d.inspect(ctx, u.cfg, u.layout)
+	if u.rec != nil {
+		// Nothing was switched when the previous release still runs in
+		// full: the record (its backup, counts and checks) may be old, so
+		// the upgrade starts over.
+		if p := u.rec.From.Executable; procs.controller != nil && procs.agent != nil && procs.controller.Executable == p && procs.agent.Executable == p && p != newExe {
+			u.step("record", stepSkipped, "the previous release still runs; the upgrade recorded at "+u.rec.StartedAt.Format(time.RFC3339)+" starts over")
+			u.rec = nil
+		} else {
+			u.resume(ctx)
+			return
+		}
+	}
 	if procs.runsBuild(newExe, u.build) {
 		u.res.From = u.res.To
 		u.step("service", stepPassed, "the service already runs this executable and build")
@@ -374,7 +387,9 @@ func (u *upgrader) run(ctx context.Context) {
 		u.failBefore("service", fmt.Sprintf("the controller runs %s and the agent %s; run codeye up with one of them first", from, procs.agent.Executable))
 		return
 	}
-	u.res.From = upgradeRelease{Executable: from, Version: versionText(procs.controller.Version), Exists: fileExists(from)}
+	// A release unpacked over the previous one replaced its executable: the
+	// previous build is gone although the path exists.
+	u.res.From = upgradeRelease{Executable: from, Version: versionText(procs.controller.Version), Exists: fileExists(from) && from != newExe}
 	u.res.OldReleaseDir = filepath.Dir(from)
 	detail := "runs " + from
 	if u.units != nil {
@@ -385,7 +400,10 @@ func (u *upgrader) run(ctx context.Context) {
 	} else {
 		detail += " without a user unit"
 	}
-	if !u.res.From.Exists {
+	switch {
+	case from == newExe:
+		detail += "; this release was unpacked over the previous one, so the previous executable is gone"
+	case !u.res.From.Exists:
 		detail += "; the previous executable is gone"
 	}
 	u.step("service", stepPassed, detail)
@@ -427,6 +445,10 @@ func (u *upgrader) findService(newExe string) bool {
 		u.units = units
 		u.res.Unit = &upgradeUnitView{Name: u.o.name, File: filepath.Join(dir, u.o.name+".service")}
 		u.unitPath = unitPathEnv(string(main))
+		if u.unitPath == "" || unitExecutable(string(main)) == "" {
+			u.failBefore("service", "the unit "+u.res.Unit.File+" has no ExecStart or PATH line codeye wrote; run service install with the release it runs first")
+			return false
+		}
 	}
 	config := u.o.config
 	switch {
@@ -633,7 +655,14 @@ func (u *upgrader) backup(ctx context.Context, db upgradeDB) bool {
 		u.failBefore("backup", "cannot create "+filepath.Dir(dir))
 		return false
 	}
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	// A second run within the same second gets its own directory.
+	base := dir
+	err := os.Mkdir(dir, 0o700)
+	for n := 2; errors.Is(err, os.ErrExist) && n < 100; n++ {
+		dir = base + "-" + strconv.Itoa(n)
+		err = os.Mkdir(dir, 0o700)
+	}
+	if err != nil {
 		u.failBefore("backup", "cannot create "+dir)
 		return false
 	}
@@ -908,6 +937,13 @@ func (u *upgrader) rollback(ctx context.Context, started bool, why string) {
 	restore := fmt.Sprintf("to go back to %s with the data of the backup: %s restore --config <a configuration with a new, empty state_dir> --from %s, then start %s with that configuration (the upgrade never rolls data back by itself)",
 		u.res.From.Version, u.res.From.Executable, u.backupSet(), u.res.From.Executable)
 	switch {
+	case procs.anyRunning() && !started && procs.controller != nil && procs.agent != nil && procs.controller.Executable == u.res.From.Executable && procs.agent.Executable == u.res.From.Executable:
+		// The previous release did not stop and still runs in full:
+		// nothing was switched, and a second run starts over.
+		u.step("rollback", stepFailed, fmt.Sprintf("%s; the previous release still runs (%s stop exit %d%s)", why, stopWith, stopCode, errText(stopErr)))
+		u.res.State = serviceRunningOld
+		u.next("check codeye status --config %s (work in flight keeps the agent from stopping) and run the upgrade again", u.res.Config)
+		u.recordPhase(phaseRestored)
 	case procs.anyRunning():
 		u.step("rollback", stepFailed, fmt.Sprintf("%s; stopping what runs failed (%s stop exit %d%s; running: %s)", why, stopWith, stopCode, errText(stopErr), procsText(procs)))
 		u.res.State = u.currentState(ctx)
@@ -935,36 +971,15 @@ func (u *upgrader) startPrevious(ctx context.Context, why string) {
 	from := u.res.From.Executable
 	var notes []string
 	if u.rec.Unit != "" {
-		watchBefore := false
-		for _, f := range u.rec.UnitFiles {
-			data, err := os.ReadFile(filepath.Join(u.rec.Dir, "systemd", f))
-			if err == nil {
-				err = writeUnitFile(filepath.Join(u.unitDir, f), data)
-			}
-			if err != nil {
-				u.step("rollback", stepFailed, why+"; cannot put the previous unit file "+f+" back: "+err.Error())
-				u.res.State = serviceStopped
-				u.next("copy %s back to %s, systemctl --user daemon-reload and systemctl --user start %s", filepath.Join(u.rec.Dir, "systemd"), u.unitDir, u.o.name)
-				u.recordPhase(phaseLeftStopped)
-				return
-			}
-			if f == u.o.name+"-watch.timer" {
-				watchBefore = true
-			}
+		put, err := u.putBackUnits(ctx)
+		if err != nil {
+			u.step("rollback", stepFailed, why+"; "+err.Error())
+			u.res.State = serviceStopped
+			u.next("copy %s back to %s, systemctl --user daemon-reload and systemctl --user start %s", filepath.Join(u.rec.Dir, "systemd"), u.unitDir, u.o.name)
+			u.recordPhase(phaseLeftStopped)
+			return
 		}
-		notes = append(notes, "put the previous unit files back")
-		if !watchBefore {
-			// The previous install had no watch: its timer is turned off (the
-			// files stay; nothing is deleted).
-			if err := u.d.systemctl(ctx, "disable", "--now", u.o.name+"-watch.timer"); err != nil {
-				notes = append(notes, "could not turn the new watch timer off: "+err.Error())
-			} else {
-				notes = append(notes, "turned the new watch timer off (the previous release has no watch; its files stay)")
-			}
-		}
-		if err := u.d.systemctl(ctx, "daemon-reload"); err != nil {
-			notes = append(notes, "systemctl --user daemon-reload: "+err.Error())
-		}
+		notes = append(notes, put...)
 		sctx, cancel := context.WithTimeout(ctx, time.Duration(unitStartTimeoutSeconds+60)*time.Second)
 		if err := u.d.manager.run(sctx, "start", u.o.name+".service"); err != nil {
 			notes = append(notes, "systemctl --user start: "+err.Error())
@@ -988,6 +1003,38 @@ func (u *upgrader) startPrevious(ctx context.Context, why string) {
 	u.res.State = u.currentState(ctx)
 	u.next("start the previous release by hand (%s start --config %s, or systemctl --user start %s) and check codeye status", from, u.res.Config, u.o.name)
 	u.recordPhase(phaseLeftStopped)
+}
+
+// putBackUnits writes the saved unit files of the previous release back,
+// turns the new watch timer off when the previous install had none (its files
+// stay: nothing is deleted) and reloads the user manager.
+func (u *upgrader) putBackUnits(ctx context.Context) ([]string, error) {
+	var notes []string
+	watchBefore := false
+	for _, f := range u.rec.UnitFiles {
+		data, err := os.ReadFile(filepath.Join(u.rec.Dir, "systemd", f))
+		if err == nil {
+			err = writeUnitFile(filepath.Join(u.unitDir, f), data)
+		}
+		if err != nil {
+			return notes, errors.New("cannot put the previous unit file " + f + " back: " + err.Error())
+		}
+		if f == u.o.name+"-watch.timer" {
+			watchBefore = true
+		}
+	}
+	notes = append(notes, "put the previous unit files back")
+	if !watchBefore {
+		if err := u.d.systemctl(ctx, "disable", "--now", u.o.name+"-watch.timer"); err != nil {
+			notes = append(notes, "could not turn the new watch timer off: "+err.Error())
+		} else {
+			notes = append(notes, "turned the new watch timer off (the previous release has no watch; its files stay)")
+		}
+	}
+	if err := u.d.systemctl(ctx, "daemon-reload"); err != nil {
+		notes = append(notes, "systemctl --user daemon-reload: "+err.Error())
+	}
+	return notes, nil
 }
 
 func (u *upgrader) recordPhase(phase string) {
@@ -1111,8 +1158,14 @@ func (u *upgrader) verifyAfter(ctx context.Context) {
 				u.step("rows", stepPassed, fmt.Sprintf("the %d counted tables have the rows they had before", len(u.res.Rows)))
 			}
 		}
-		source, dir := db.programs()
-		u.res.Database = &upgradeDatabaseView{Source: source, BinDir: dir}
+		source, dir, postmaster := db.programs()
+		u.res.Database = &upgradeDatabaseView{Source: source, BinDir: dir, Postmaster: postmaster}
+		if postmaster != "" && filepath.Dir(postmaster) != dir {
+			// The service resolved its programs with the unit's PATH; the
+			// running postmaster is what counts.
+			u.res.Database.Source, u.res.Database.BinDir, dir = "running postmaster", filepath.Dir(postmaster), filepath.Dir(postmaster)
+			source = u.res.Database.Source
+		}
 		where := "outside both releases"
 		switch {
 		case dir != "" && pathWithin(dir, newDir):
@@ -1448,8 +1501,27 @@ func (r *realUpgradeDB) verifyReports(ctx context.Context) (verifyResult, int) {
 	return verifyStoredReports(ctx, r.store, verifyOptions{failures: defaultVerifyFailures, revisionTimeout: defaultRevisionTimeout})
 }
 
-func (r *realUpgradeDB) programs() (string, string) {
-	return r.db.cluster.Bin.Source, r.db.cluster.Bin.Dir
+func (r *realUpgradeDB) programs() (string, string, string) {
+	return r.db.cluster.Bin.Source, r.db.cluster.Bin.Dir, postmasterExecutable(r.db.cluster.Layout.PostgresData())
+}
+
+// postmasterExecutable is the executable of the postmaster that
+// postmaster.pid in dataDir names ("" when it cannot be read).
+func postmasterExecutable(dataDir string) string {
+	raw, err := os.ReadFile(filepath.Join(dataDir, "postmaster.pid"))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(raw), "\n")
+	pid, err := strconv.Atoi(strings.TrimSpace(first))
+	if err != nil || pid <= 1 {
+		return ""
+	}
+	exe, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "exe"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(exe, " (deleted)")
 }
 
 func (r *realUpgradeDB) close() {

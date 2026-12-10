@@ -224,13 +224,18 @@
       "additionalProperties": false,
       "required": [
         "source",
-        "bin_dir"
+        "bin_dir",
+        "postmaster"
       ],
       "properties": {
         "source": {
           "type": "string"
         },
         "bin_dir": {
+          "type": "string"
+        },
+        "postmaster": {
+          "description": "The running postmaster's executable (/proc of the pid in postmaster.pid); empty when it cannot be read. When it lies elsewhere than the programs codeye upgrade resolves, source is \"running postmaster\" and bin_dir its directory.",
           "type": "string"
         }
       }
