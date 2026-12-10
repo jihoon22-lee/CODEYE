@@ -283,6 +283,21 @@ func mdAIReview(p func(...string), r Report, l Locale, h string) {
 	}
 	p("상태: ", mdCode(ai.Status), reason)
 	p()
+	for _, a := range r.ProviderAnswers() {
+		status := "HTTP 상태 없음"
+		if a.Status != 0 {
+			status = "HTTP " + mdCode(strconv.Itoa(a.Status))
+		}
+		if a.Error != "" {
+			status += " " + mdCode(a.Error)
+		}
+		line := "모델 공급자 응답: " + status + " · 이 응답으로 끝난 호출 " + strconv.Itoa(a.Ended) + "개"
+		if a.NotSent > 0 {
+			line += " · 그 때문에 보내지 않은 호출 " + strconv.Itoa(a.NotSent) + "개"
+		}
+		p(line)
+		p()
+	}
 	p("| task | 상태 | 결과 |")
 	p("|---|---|---|")
 	for _, t := range ai.RequiredTasks {
@@ -329,6 +344,15 @@ func mdAIReview(p func(...string), r Report, l Locale, h string) {
 		}
 		if c.OutputCap > 0 {
 			model += " · 출력 상한 " + mdCode(strconv.Itoa(c.OutputCap)) + " 소진"
+		}
+		if c.ProviderStatus != 0 {
+			model += " · 공급자 HTTP " + mdCode(strconv.Itoa(c.ProviderStatus))
+		}
+		if c.ProviderError != "" {
+			model += " · 공급자 오류 " + mdCode(c.ProviderError)
+		}
+		if c.ProviderEarlier {
+			model += " · 앞선 호출의 공급자 실패로 보내지 않음"
 		}
 		p("- 모델 호출 ", role, " · ", model, " · OpenCode ", mdCode(c.Version), " · ", mdCode(c.Outcome), " · 지침", pack, " ", mdCode(c.PackDigest))
 	}
@@ -777,14 +801,15 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 {{if .R.Summary.Priorities}}<p>{{.L.Label "overview.remaining"}}</p><ul>{{range .R.Summary.Priorities}}<li><a href="#{{.}}">{{index $.FindingTitle .}}</a></li>{{end}}</ul>{{end}}
 <h2 id="ai-review">{{.L.Label "ai_review"}}</h2>
 <p>상태: <code data-field="ai_review">{{.R.Coverage.AIReview.Status}}</code> {{with .R.Coverage.AIReview.Reason}}{{reasonHTML $.L .}}{{end}}</p>
-<table><tr><th>task</th><th>상태</th><th>결과</th></tr>
+{{range .R.ProviderAnswers}}<p>모델 공급자 응답: {{if .Status}}HTTP <code>{{.Status}}</code>{{else}}HTTP 상태 없음{{end}}{{if .Error}} <code>{{.Error}}</code>{{end}} · 이 응답으로 끝난 호출 {{.Ended}}개{{if .NotSent}} · 그 때문에 보내지 않은 호출 {{.NotSent}}개{{end}}</p>
+{{end}}<table><tr><th>task</th><th>상태</th><th>결과</th></tr>
 {{range .R.Coverage.AIReview.RequiredTasks}}<tr><td><code>{{.Key}}</code></td><td><code>{{deref .TaskStatus "없음"}}</code></td><td><code>{{.Result}}</code>{{with .Reason}} {{reasonHTML $.L .}}{{end}}</td></tr>
 {{end}}</table>
 {{if .R.Coverage.AIReview.OptionalTasks}}<p>{{.L.Label "ai_review_optional"}}</p>
 <table><tr><th>task</th><th>상태</th><th>결과</th></tr>
 {{range .R.Coverage.AIReview.OptionalTasks}}<tr><td><code>{{.Key}}</code></td><td><code>{{deref .TaskStatus "없음"}}</code></td><td><code>{{.Result}}</code>{{with .Reason}} {{reasonHTML $.L .}}{{end}}</td></tr>
 {{end}}</table>{{end}}
-{{if .R.Coverage.ReviewCalls}}<ul>{{range .R.Coverage.ReviewCalls}}<li>모델 호출 <code>{{.Role}}</code>{{if .Purpose}} ({{$.L.Label (printf "call.%s" .Purpose)}}){{end}} · <code>{{.Model}}</code>{{if .Effort}} · effort <code>{{.Effort}}</code>{{end}}{{if .OutputCap}} · 출력 상한 <code>{{.OutputCap}}</code> 소진{{end}} · OpenCode <code>{{.Version}}</code> · <code>{{.Outcome}}</code> · 지침{{if .PackID}} <code>{{.PackID}}@{{.PackVersion}}</code>{{end}} <code>{{.PackDigest}}</code></li>{{end}}</ul>{{end}}
+{{if .R.Coverage.ReviewCalls}}<ul>{{range .R.Coverage.ReviewCalls}}<li>모델 호출 <code>{{.Role}}</code>{{if .Purpose}} ({{$.L.Label (printf "call.%s" .Purpose)}}){{end}} · <code>{{.Model}}</code>{{if .Effort}} · effort <code>{{.Effort}}</code>{{end}}{{if .OutputCap}} · 출력 상한 <code>{{.OutputCap}}</code> 소진{{end}}{{if .ProviderStatus}} · 공급자 HTTP <code>{{.ProviderStatus}}</code>{{end}}{{if .ProviderError}} · 공급자 오류 <code>{{.ProviderError}}</code>{{end}}{{if .ProviderEarlier}} · 앞선 호출의 공급자 실패로 보내지 않음{{end}} · OpenCode <code>{{.Version}}</code> · <code>{{.Outcome}}</code> · 지침{{if .PackID}} <code>{{.PackID}}@{{.PackVersion}}</code>{{end}} <code>{{.PackDigest}}</code></li>{{end}}</ul>{{end}}
 <h2 id="coverage">{{.L.Label "coverage"}}</h2>
 <ul>
 <li>scope: <code>{{.R.Coverage.ScopeMode}}</code></li>

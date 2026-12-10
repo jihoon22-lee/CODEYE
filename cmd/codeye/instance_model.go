@@ -409,7 +409,7 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return m
 	}
 	fmt.Fprint(out, r.text())
-	if err := instance.RecordModelProbeWith(layout, m.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked()); err != nil {
+	if err := instance.RecordModelProbeWith(layout, m.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked(), r.provider()); err != nil {
 		fmt.Fprintln(out, "model: cannot record the probe result (the next codeye up probes again):", err)
 	}
 	return m

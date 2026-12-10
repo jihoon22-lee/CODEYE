@@ -250,7 +250,7 @@ const (
 	// providerHold is how long a provider that was unavailable or rate
 	// limited is not called again; the first call after it tries again.
 	providerHold = 10 * time.Minute
-	heldPrefix   = "review.provider-failure-"
+	heldPrefix   = "opencode.provider-failure-"
 )
 
 type heldFailure struct {

@@ -545,6 +545,10 @@ func validateLedger(r Report, x *rules) error {
 		if !record.ValidCallOutputCap(c.OutputCap, c.Outcome) {
 			return invalidf("review call output cap %d is not one of a call stopped at its cap", c.OutputCap)
 		}
+		if !record.ValidCallProvider(record.Call{Outcome: c.Outcome, ProviderStatus: c.ProviderStatus, ProviderError: c.ProviderError, ProviderEarlier: c.ProviderEarlier,
+			RequestDigest: c.RequestDigest, Version: c.Version}) || (c.ProviderEarlier && c.Turns != 0) {
+			return invalidf("review call provider detail is not one of a call that ended for its provider")
+		}
 		if slices.Contains(record.InvestigationPurposes, c.Purpose) {
 			// A purpose exchange of the whole-run investigation
 			// (docs/REVIEW.md#조사-분리와-보충-후보).

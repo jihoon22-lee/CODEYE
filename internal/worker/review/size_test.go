@@ -534,7 +534,8 @@ func TestTC97DocumentContentCannotChangeRequestConfig(t *testing.T) {
 		return c
 	}
 	normal := func(s executor.Spec) executor.Spec {
-		s.Dir, s.WorkspaceRoot, s.TempParent, s.ProtectedRoots, s.Stdin = "", "", "", nil, nil
+		// OnStdout is the call's own retry watch (a new closure per call).
+		s.Dir, s.WorkspaceRoot, s.TempParent, s.ProtectedRoots, s.Stdin, s.OnStdout = "", "", "", nil, nil, nil
 		args := append([]string{}, s.Args...)
 		for i := range args {
 			if i > 0 && (args[i-1] == "--dir" || args[i-1] == "--file") {

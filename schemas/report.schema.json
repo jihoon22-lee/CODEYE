@@ -158,6 +158,9 @@
         "turns": {"type": "integer", "minimum": 1, "description": "직접 읽기 호출의 응답 단계 수(생성기 27부터). 직접 읽지 않은 호출에는 없다(docs/REPORT.md#모델-직접-읽기)."},
         "tool_calls": {"type": "integer", "minimum": 1, "maximum": 96, "description": "직접 읽기 호출이 부른 플랫폼 도구 수(생성기 27부터)."},
         "tool_calls_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "검토 기록의 도구 호출을 순서대로 이은 digest(생성기 27부터)."},
+        "provider_status": {"type": "integer", "minimum": 100, "maximum": 599, "description": "공급자 때문에 끝난 호출에 OpenCode가 알린 공급자의 HTTP 상태. 다른 호출과 이 필드가 없던 기록의 호출에는 없다(docs/REVIEW.md#실패-분류, A136)."},
+        "provider_error": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$", "description": "같은 호출에 OpenCode가 알린 오류 종류(2.x error.type, 1.x error.name)."},
+        "provider_failure_earlier": {"const": true, "description": "같은 실행의 앞선 호출이 같은 모델에서 공급자 때문에 끝나 보내지 않은 호출."},
         "task_key": {"type": "string", "pattern": "^review\\.(contract|(environment|documents|investigate|interpret|leads|verify)(\\.s(00[1-9]|0[1-9][0-9]|[1-9][0-9]{2}))?|(triage|verify)\\.t(00[1-9]|0[1-9][0-9]|[1-9][0-9]{2}))$", "description": "호출이 든 검토 task(전체 역할, slice, 단서 후속 조사, 도구 진단 분류 slot 또는 최종 문서 대조)"}
       },
       "allOf": [
@@ -167,7 +170,9 @@
         {"if": {"required": ["purpose"], "properties": {"purpose": {"const": "workflow_selection"}}}, "then": {"required": ["task_key"], "properties": {"role": {"const": "documents"}, "task_key": {"const": "review.documents"}}}},
         {"if": {"required": ["purpose"], "properties": {"purpose": {"enum": ["contract_comparisons", "defect_perspectives"]}}}, "then": {"required": ["task_key"], "properties": {"role": {"const": "investigate"}, "task_key": {"const": "review.investigate"}}}},
         {"if": {"anyOf": [{"required": ["turns"]}, {"required": ["tool_calls"]}, {"required": ["tool_calls_sha256"]}]}, "then": {"required": ["turns"], "properties": {"role": {"enum": ["investigate", "verify"]}}}},
-        {"if": {"required": ["output_cap"]}, "then": {"properties": {"outcome": {"const": "model_output_incomplete"}}}}
+        {"if": {"required": ["output_cap"]}, "then": {"properties": {"outcome": {"const": "model_output_incomplete"}}}},
+        {"if": {"anyOf": [{"required": ["provider_status"]}, {"required": ["provider_error"]}, {"required": ["provider_failure_earlier"]}]}, "then": {"properties": {"outcome": {"enum": ["model_unavailable", "model_rate_limited", "model_auth_failed", "model_not_found"]}}}},
+        {"if": {"required": ["provider_failure_earlier"]}, "then": {"properties": {"request_sha256": {"const": ""}, "opencode_version": {"const": ""}}, "not": {"required": ["turns"]}}}
       ],
       "dependentRequired": {"tool_calls": ["tool_calls_sha256"], "tool_calls_sha256": ["tool_calls"]}
     },

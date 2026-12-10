@@ -351,7 +351,8 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			}
 			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, Purpose: c.Purpose, Model: c.Model, Effort: c.Effort, OutputCap: c.OutputCap, OutputRecovered: recoveredCodes(c), Version: c.Version, PackDigest: c.PackDigest,
 				RequestDigest: c.RequestDigest, Outcome: c.Outcome, PackID: c.PackID, PackVersion: c.PackVersion, TaskKey: key,
-				Turns: c.Turns, ToolCalls: len(c.ToolCalls), ToolDigest: c.ToolDigest})
+				Turns: c.Turns, ToolCalls: len(c.ToolCalls), ToolDigest: c.ToolDigest,
+				ProviderStatus: c.ProviderStatus, ProviderError: c.ProviderError, ProviderEarlier: c.ProviderEarlier})
 			sent = sent || c.RequestDigest != ""
 		}
 		listed = append(listed, rec)

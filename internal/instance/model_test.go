@@ -117,6 +117,24 @@ func TestModelSecretFromEnvironment(t *testing.T) {
 	if bytes.Contains(probe, []byte(key)) {
 		t.Fatal("probe record holds the key")
 	}
+	// A failed probe keeps what the provider answered (A136); a verified
+	// one and one that failed for another reason keep nothing of it.
+	answered := &opencode.ProviderFailure{Status: 530, Error: "provider.internal"}
+	if err := RecordModelProbeWith(layout, m.ProbeFingerprint(), false, "model_unavailable", true, answered); err != nil {
+		t.Fatal(err)
+	}
+	if status, reason, f := ModelProbeDetail(layout, m); status != "failed" || reason != "model_unavailable" || f == nil || *f != *answered {
+		t.Fatalf("detail %s %s %+v", status, reason, f)
+	}
+	if err := RecordModelProbeWith(layout, m.ProbeFingerprint(), false, "model_timeout", true, answered); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, f := ModelProbeDetail(layout, m); f != nil {
+		t.Fatalf("a timeout kept provider detail %+v", f)
+	}
+	if err := RecordModelProbe(layout, m, true, ""); err != nil {
+		t.Fatal(err)
+	}
 	// A new key changes the configuration: the probe is due again.
 	time.Sleep(10 * time.Millisecond)
 	if s, _ := WriteModelSecretFromEnv(layout, env(map[string]string{"OPENAI_API_KEY": key + "x"})); !s.Changed {
