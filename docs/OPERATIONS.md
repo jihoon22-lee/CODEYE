@@ -590,7 +590,7 @@ cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
 ./codeye upgrade
 ```
 
-v0.2.1의 DB migration은 24개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16, v0.2.0은 23이었으므로 v0.2.0에서 올리면 0024가, v0.1.3에서 올리면 0017~0024가 적용된다. v0.2.0에서 올리는 운영자가 알아야 할 것은 [v0.2.0에서 올릴 때](#v020에서-올릴-때)에, v0.1.3에서 올리는 운영자는 거기에 더해 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
+v0.2.1과 v0.2.2의 DB migration은 24개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16, v0.2.0은 23이었으므로 v0.2.0에서 올리면 0024가, v0.1.3에서 올리면 0017~0024가 적용되고 v0.2.1에서 v0.2.2로 올릴 때는 적용할 migration이 없다. v0.2.1에서 올리는 운영자가 알아야 할 것은 [v0.2.1에서 올릴 때](#v021에서-올릴-때)에, v0.2.0에서 올리는 운영자가 알아야 할 것은 [v0.2.0에서 올릴 때](#v020에서-올릴-때)에, v0.1.3에서 올리는 운영자는 거기에 더해 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
 
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
 
@@ -664,9 +664,22 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
+### v0.2.1에서 올릴 때
+
+v0.2.1(migration 24, 보고서 생성기 35, 검토 지침 2.15.0)에서 v0.2.2(migration 24, 생성기 35, 지침 2.15.0)로 올릴 때 확인할 것이다. 세 값은 두 판이 같다: migration은 `migrations/sql/`의 마지막이 0024이고(`codeye version --json`의 `migrations`), 생성기는 `report.BuilderVersion`이며, 지침은 `prompts/review/pack.yaml`의 `version`이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+
+- **적용할 migration이 없다.** 두 판의 migration 번호가 같으므로 새 `up`·`start`가 schema를 올리지 않고, 저장된 보고서의 리비전은 같은 생성기 판이다. 새 실행 파일이 저장된 보고서를 모두 여는지는 `codeye report verify`로 올리기 전에 확인한다(`codeye upgrade`도 같은 확인을 한다).
+- **새 배포판 폴더에서 `./codeye upgrade`로 올릴 수 있다.** v0.2.1에는 이 명령이 없지만 명령은 새 배포판의 실행 파일에 들어 있으므로 풀어 둔 v0.2.2 폴더에서 실행한다. 사용자 unit이 있으면 `service install`과 같은 세 파일을 새 실행 파일로 다시 쓰고, v0.2.1의 unit에는 없던 감시 짝(`<name>-watch.service`·`.timer`)과 본 unit의 `ExecReload`·`OOMPolicy=continue`가 이때 더해진다. 감시 timer는 이전 설치에 없었으므로 업그레이드가 `enable --now`한다. 손으로 올리면 [손으로 올리기](#손으로-올리기) 5단계의 `service install`을 다시 실행해야 이것이 생긴다(`install`도 timer를 `enable --now`한다). `service install`을 하지 않으면 v0.2.1의 unit 그대로이고 자동 복구가 없다. [배포판 업그레이드](#배포판-업그레이드) · [codeye upgrade](#codeye-upgrade)
+- **올린 뒤 감시가 1분마다 돈다.** 서비스가 정상이면 `service watch: running` 한 줄만 남기고 아무것도 쓰지 않으며, 운영자가 멈춘 서비스는 다시 띄우지 않는다. 멈추거나 죽은 것을 알아챈 경우만 서비스를 다시 띄우고 `<state_dir>/run/service-recovery.json`에 적는다. 기록은 `codeye status`의 `self_recovery`와 **관리 > 서비스** 탭에 보이고, 인증서 만료가 30일 안이면 `status`의 issue와 같은 탭이 경고한다. 감시를 끄려면 `systemctl --user disable --now <name>-watch.timer`를 실행한다. 이후의 `codeye upgrade`는 꺼 둔 timer를 그대로 두지만, `codeye service install`은 timer를 다시 켠다. [자동 복구](#자동-복구)
+- **호출 기록에 선택 필드가 더해진다.** 공급자 때문에 끝난 모델 호출의 검토 기록에 `provider_status`(HTTP 상태)·`provider_error`(오류 종류)와 보내지 않은 호출의 `provider_failure_earlier`가 든다. 다른 호출과 이 필드가 없던 기록은 그대로이고, 보고서의 호출 목록이 이 필드를 보인다. [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때)
+- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** v0.2.1의 controller는 노드가 올린 검토 기록을 모르는 필드를 거절하는 엄격한 디코더로 읽는다(`domain.DecodeStrict`). v0.2.2 노드는 controller의 표지 없이 이 필드를 기록에 쓰므로, v0.2.2 노드가 v0.2.1 controller 아래에서 공급자 때문에 끝난 호출을 한 번이라도 기록하면 그 기록은 거절되고 보고서에 `artifact_rejected:<task>` 제약이, AI 검토의 그 단계에 `result_rejected`가 남는다(공급자 실패가 없는 기록은 영향이 없다). 반대로 v0.2.1 노드와 v0.2.2 controller는 이 필드가 선택이라 읽는 데 문제가 없다. 이 조합들은 코드를 읽어 정리한 것이고 실제 v0.2.1 controller와 v0.2.2 노드로 시험하지 않았다(확인하지 않음). 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
+- **되돌릴 때.** migration 번호가 같으므로 실행 파일만 v0.2.1로 되돌릴 수 있다. v0.2.2가 만든 리비전에 공급자 때문에 끝난 호출이 있으면 v0.2.1은 그 리비전을 열지 못한다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)). 감시 unit은 새 배포판의 실행 파일 경로를 가리키므로, 그 배포판 폴더를 쓰지 않게 되면 `systemctl --user disable --now <name>-watch.timer`로 감시를 끈다. 이 되돌리기 절차는 시험하지 않았다.
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다(v0.2.0에서 올릴 때의 같은 항목과 이유가 같다). [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+- **실제 서비스에서의 확인.** 자동 복구와 `codeye upgrade`의 unit 경로는 대리 unit과 가짜 user manager로만 확인했다. 실제 사용자 unit으로 띄운 서비스에서 이 업그레이드를 처음 하는 것이 v0.2.1에서 v0.2.2로 올리는 일이다.
+
 ### v0.2.0에서 올릴 때
 
-v0.2.0(migration 23, 보고서 생성기 34, 검토 지침 2.14.0)에서 v0.2.1(migration 24, 생성기 35, 지침 2.15.0)으로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+v0.2.0(migration 23, 보고서 생성기 34, 검토 지침 2.14.0)에서 v0.2.1(migration 24, 생성기 35, 지침 2.15.0)이나 v0.2.2(세 값이 v0.2.1과 같다)로 올릴 때 확인할 것이다. v0.2.2로 올릴 때는 [v0.2.1에서 올릴 때](#v021에서-올릴-때)도 함께 확인한다. 기능마다 자세한 내용은 연결한 문서에 있다.
 
 - **migration 0024(개인 Git 토큰)가 적용된다.** 표 `user_git_credentials`(토큰 없는 메타데이터)와 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 23 to 24`를 출력한다(사본을 쓰지 못하면 schema를 바꾸지 않고 멈춘다). 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다. [개인 토큰](GITHUB.md#개인-토큰)
 - **되돌리기는 백업 복원뿐이다.** 0024를 적용한 DB에서는 v0.2.0 실행 파일이 시작하지 않는다(schema `newer`). 위 2단계에서 만든 백업 세트를 v0.2.0 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원하며, 올린 뒤에 생긴 실행·보고서·판정·계정 변경은 잃는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). 관리자가 화면에서 저장한 플랫폼 GitHub 토큰은 되돌린 v0.2.0의 시작이 설정에 출처가 없는 항목으로 보고 지우므로, 되돌릴 때는 그 토큰을 설정(`github.token_env`·`token_file`)으로 옮긴다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
@@ -674,12 +687,12 @@ v0.2.0(migration 23, 보고서 생성기 34, 검토 지침 2.14.0)에서 v0.2.1(
 - **배포팩에 PostgreSQL 프로그램이 들어 있다.** 팩의 `postgres/`에 PostgreSQL 17.12의 서버 프로그램이 있다. 기존 설치는 이 번들로 바뀌지 않는다. 기존 데이터 디렉터리가 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin` 등)을 먼저 쓰고, 번들은 그 주 버전이 17일 때만 쓴다. 데이터 디렉터리가 17이 아니고 같은 주 버전의 설치본도 없으면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다. `database.postgres_bin_dir`(또는 `--postgres-bin-dir`, `CODEYE_POSTGRES_BIN_DIR`)를 이미 지정했다면 그 위치만 쓰고 번들을 찾지 않으며, `database.mode: external`은 번들을 쓰지 않는다. 어느 프로그램을 쓰는지는 `status`의 `database.source`로 확인한다. [관리형 PostgreSQL](#관리형-postgresql) · [A130](DECISIONS.md)
 - **OpenCode 로그인 방식.** `agent.model.opencode_login`의 기본값은 `managed`이고 필드가 없는 설정도 `managed`다. 기존 모델 설정(`credential_file`, `config_file`, `relay_file`, `name`)과 호출의 요청·인자·환경은 바뀌지 않는다. `store`·`home`은 관리 화면이나 설정으로 고를 때만 쓰이고, 그때 보고서에 한계(`opencode_login_store`·`opencode_login_home`)가 남는다. [OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일(검토 지침 2.15.0과 보고서 생성기 35가 들어 있다)이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다(v0.1.3에서 올릴 때의 같은 항목과 이유가 같다). 그 뒤 입력이 같으면 다시 `skipped`(`inputs_unchanged`)로 끝날 수 있다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
-- **노드를 따로 둔 설치.** 서비스 머신의 에이전트는 `up`·`start`가 새 실행 파일로 다시 시작한다. 다른 머신의 노드는 개인 토큰 작업을 받지 않는다(그 실행은 `personal_token_not_available_on_node`로 기다린다). v0.2.0 노드와 v0.2.1 controller를 함께 두는 조합의 확인은 이 문서에도 시험 목록에도 없다(확인하지 않음). 노드도 같은 판으로 올린다.
+- **노드를 따로 둔 설치.** 서비스 머신의 에이전트는 `up`·`start`가 새 실행 파일로 다시 시작한다. 다른 머신의 노드는 개인 토큰 작업을 받지 않는다(그 실행은 `personal_token_not_available_on_node`로 기다린다). v0.2.0 노드와 v0.2.1·v0.2.2 controller를 함께 두는 조합의 확인은 이 문서에도 시험 목록에도 없다(확인하지 않음). 노드도 같은 판으로 올린다.
 - **화면과 내보낸 HTML은 배치만 바뀌었다.** 저장 본문·집계·판정은 그대로이고 렌더링은 요청할 때 하므로 이미 게시된 보고서도 새 배치로 열리고 내보내진다. Markdown·JSON·SARIF는 그대로다. 설명 문단은 화면에서 사용 안내 링크로 옮겼다. [A132](DECISIONS.md)
 
 ### v0.1.3에서 올릴 때
 
-v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성기 34)이 되며 바뀐 것이다. v0.1.3에서 v0.2.1로 올릴 때는 [v0.2.0에서 올릴 때](#v020에서-올릴-때)도 함께 확인한다. 기능마다 자세한 내용은 연결한 문서에 있다.
+v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성기 34)이 되며 바뀐 것이다. v0.1.3에서 v0.2.1이나 v0.2.2로 올릴 때는 [v0.2.0에서 올릴 때](#v020에서-올릴-때)도 함께 확인한다(v0.2.2는 [v0.2.1에서 올릴 때](#v021에서-올릴-때)도). 기능마다 자세한 내용은 연결한 문서에 있다.
 
 - **적용되는 migration.** 다음 일곱 개가 차례로 적용된다. 표·열·제약·트리거를 더하며, 각 파일의 머리말대로 기존 행은 바꾸지 않는다.
 
@@ -693,7 +706,7 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
   | `0022_pull_request_line_comments` | PR 변경 줄 댓글 |
   | `0023_operator_recoveries` | 운영자의 복구 확인을 노드에 전하는 기록 |
 
-- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다(v0.2.1로 올리면 16에서 24). 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
+- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다(v0.2.1이나 v0.2.2로 올리면 16에서 24). 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
 - **되돌리기는 백업 복원뿐이다.** v0.1.3 실행 파일은 자기보다 새 schema의 DB에서 시작하지 않는다(`database schema is newer than this codeye binary`).
   - v0.1.3으로 돌아가려면 위 2단계에서 만든 백업 세트를 v0.1.3 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다([복원 실행](#복원-실행)).
   - 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 그 세트에 없으므로 잃는다.
@@ -767,6 +780,12 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 - 복구한 호출이 없는 리비전에는 이 필드가 없어 이전 실행 파일도 연다.
 - 리비전 자체는 바뀌지 않으므로 다시 올리면 그대로 열린다.
 - 검토 기록은 이전 실행 파일도 읽는다(`output_errors`는 코드 문자열 목록이다).
+
+**공급자 실패 상세의 표지와 되돌린 실행 파일.** 공급자 때문에 끝난 모델 호출은 검토 기록의 `calls[]`와 보고서의 `coverage.review_calls[]`에 `provider_status`·`provider_error`·`provider_failure_earlier`를 싣는다([A136](DECISIONS.md)).
+
+- 두 객체 schema는 `additionalProperties: false`이고 controller는 검토 기록을 `domain.DecodeStrict`로, 저장 보고서를 `report.Decode`로 읽어 모르는 필드를 거절한다. 이 필드가 없던 v0.2.1은 그런 호출이 든 리비전을 열지 못하고(화면·API·내보내기·비교·추세에서 `invalid`, `codeye report verify`는 `not_a_report`), 그런 호출의 검토 기록을 올린 노드의 단계는 `artifact_rejected:<task>`와 `result_rejected`가 된다.
+- 공급자 때문에 끝난 호출이 없는 리비전과 기록에는 이 필드가 없어 v0.2.1도 연다. 리비전 자체는 바뀌지 않으므로 다시 올리면 그대로 열린다.
+- 이 서술은 코드를 읽어 정리한 것이며 실제 v0.2.1 실행 파일로 시험하지 않았다(확인하지 않음).
 
 **PR이 지운 줄의 merge base 검사와 이전 배포판.** 이 검사(A116)를 하는 controller는 PR 작업에 `removed_scan`을 실어 보내고, 노드는 그때만 검사하고 지운 줄을 보낸다.
 

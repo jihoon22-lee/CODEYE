@@ -6,19 +6,19 @@ CODEYE는 프로젝트의 문서와 코드를 함께 분석하는 자체 호스�
 
 Linux(WSL2 포함)의 일반 계정에서 실행합니다. 배포 파일에는 CODEYE 실행 파일, 웹 화면, PostgreSQL 서버 프로그램이 들어 있어 따로 설치할 것이 없습니다(설치된 PostgreSQL도 쓸 수 있습니다). [준비물과 지원 범위](docs/GUIDE.md#준비물)
 
-| Linux CPU | CODEYE v0.2.1 | 검증 파일 |
+| Linux CPU | CODEYE v0.2.2 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.2/codeye-v0.2.2-linux-arm64.tar.gz.sha256) |
 
 **이전 배포판을 사용 중이라면** 새 배포판을 다른 폴더에 풀고 그 폴더에서 `./codeye upgrade`를 실행합니다. 확인, 이전 실행 파일의 백업, 정지와 새 배포판의 시작, 결과 확인을 차례로 하고 기존 계정·프로젝트·보고서를 이어서 씁니다. [배포판 업그레이드](docs/OPERATIONS.md#배포판-업그레이드)
 
 처음 설치할 때는 배포 파일과 검증 파일을 같은 폴더에 받습니다. 아래는 x86-64 예시입니다. ARM64는 `amd64`를 `arm64`로 바꿉니다.
 
 ```sh
-sha256sum -c codeye-v0.2.1-linux-amd64.tar.gz.sha256 &&
-  tar --keep-old-files -xzf codeye-v0.2.1-linux-amd64.tar.gz &&
-  cd codeye-v0.2.1-linux-amd64 &&
+sha256sum -c codeye-v0.2.2-linux-amd64.tar.gz.sha256 &&
+  tar --keep-old-files -xzf codeye-v0.2.2-linux-amd64.tar.gz &&
+  cd codeye-v0.2.2-linux-amd64 &&
   sha256sum -c SHA256SUMS &&
   ./codeye up
 ```
@@ -40,7 +40,7 @@ sha256sum -c codeye-v0.2.1-linux-amd64.tar.gz.sha256 &&
 
 Java, Go, Python, JavaScript·TypeScript, C/C++, Rust를 분석합니다. Java는 Maven·Gradle 모듈과 JDK 요구 버전을 찾고, PMD로 소스를, SpotBugs로 이번 분석에서 컴파일한 클래스를 검사합니다. [분석기 목록](docs/ANALYZERS.md#분석기-목록)
 
-프로젝트 구성원을 추가해 결과를 공유하거나 정기 분석을 예약할 수 있습니다. GitHub PR은 고정한 커밋과 그 변경 내용을 분석하며, 설정에 따라 댓글 멘션으로 호출하거나 결과 댓글과 변경 줄 댓글을 받을 수 있습니다. 보고서는 웹에서 읽거나 HTML·Markdown·JSON·SARIF로 내려받고, 발견에서 GitHub 이슈를 만들 수 있습니다. [사용 안내서](docs/GUIDE.md) · [GitHub 연동](docs/GITHUB.md) · [v0.2.1 변경 이력](CHANGELOG.md)
+프로젝트 구성원을 추가해 결과를 공유하거나 정기 분석을 예약할 수 있습니다. GitHub PR은 고정한 커밋과 그 변경 내용을 분석하며, 설정에 따라 댓글 멘션으로 호출하거나 결과 댓글과 변경 줄 댓글을 받을 수 있습니다. 보고서는 웹에서 읽거나 HTML·Markdown·JSON·SARIF로 내려받고, 발견에서 GitHub 이슈를 만들 수 있습니다. [사용 안내서](docs/GUIDE.md) · [GitHub 연동](docs/GITHUB.md) · [v0.2.2 변경 이력](CHANGELOG.md)
 
 ## 빌드와 검증
 
