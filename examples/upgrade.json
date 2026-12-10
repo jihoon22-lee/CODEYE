@@ -1,0 +1,66 @@
+{
+  "schema_version": "0.1",
+  "outcome": "upgraded",
+  "dry_run": false,
+  "resumed": false,
+  "config": "/home/user/.config/codeye/config.json",
+  "unit": {
+    "name": "codeye",
+    "file": "/home/user/.config/systemd/user/codeye.service",
+    "watch_timer": "active"
+  },
+  "from": {
+    "executable": "/home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64/codeye",
+    "version": "0.2.1+9f0a93d1e2c4#5b1c0d2e",
+    "exists": true
+  },
+  "to": {
+    "executable": "/home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/codeye",
+    "version": "0.2.2+4d7e1a90b3c2#8e21f6a0",
+    "exists": true
+  },
+  "steps": [
+    {"name": "config", "result": "passed", "detail": "this release loads /home/user/.config/codeye/config.json"},
+    {"name": "service", "result": "passed", "detail": "runs /home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64/codeye under the user unit codeye.service"},
+    {"name": "checksums", "result": "passed", "detail": "412 files match SHA256SUMS"},
+    {"name": "release_paths", "result": "passed", "detail": "the configuration names no path inside the previous release"},
+    {"name": "database", "result": "passed", "detail": "schema 24, this release 25 (the start migrates 24 -> 25)"},
+    {"name": "in_flight", "result": "passed", "detail": "no work in flight"},
+    {"name": "reports", "result": "passed", "detail": "this release opens all 118 stored report revisions"},
+    {"name": "watch_lock", "result": "passed", "detail": "held until the upgrade ends; the service watch does nothing meanwhile"},
+    {"name": "backup", "result": "done", "detail": "set /home/user/.local/state/codeye-backups/codeye-upgrade-20261211T020000Z/backup made with /home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64/codeye"},
+    {"name": "counts", "result": "done", "detail": "3 tables counted"},
+    {"name": "stop", "result": "done", "detail": "systemctl --user stop codeye"},
+    {"name": "units", "result": "done", "detail": "wrote codeye.service, codeye-watch.service and codeye-watch.timer for /home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/codeye (PATH and configuration of the previous unit)"},
+    {"name": "start", "result": "done", "detail": "systemctl --user start codeye"},
+    {"name": "processes", "result": "passed", "detail": "controller pid 4121 and agent pid 4130 run 0.2.2+4d7e1a90b3c2#8e21f6a0, PostgreSQL runs"},
+    {"name": "schema", "result": "passed", "detail": "current (migration 25)"},
+    {"name": "reports_after", "result": "passed", "detail": "all 118 stored report revisions open"},
+    {"name": "rows", "result": "passed", "detail": "the 3 counted tables have the rows they had before"},
+    {"name": "postgres_programs", "result": "passed", "detail": "/home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/postgres/bin (bundled), inside this release"},
+    {"name": "ready", "result": "passed", "detail": "https://127.0.0.1:7331 answers"},
+    {"name": "old_release", "result": "passed", "detail": "no process of this user runs from /home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64 (the service no longer uses it)"},
+    {"name": "watch_timer", "result": "passed", "detail": "codeye-watch.timer is active and the units run this executable"}
+  ],
+  "schema": {"before": 24, "after": 25, "latest": 25},
+  "backup": {
+    "dir": "/home/user/.local/state/codeye-backups/codeye-upgrade-20261211T020000Z",
+    "set": "/home/user/.local/state/codeye-backups/codeye-upgrade-20261211T020000Z/backup",
+    "made_with": "previous"
+  },
+  "rows": [
+    {"table": "projects", "before": 12, "after": 12},
+    {"table": "reports", "before": 118, "after": 118},
+    {"table": "runs", "before": 240, "after": 240}
+  ],
+  "database": {
+    "source": "bundled",
+    "bin_dir": "/home/user/.local/opt/codeye/codeye-0.2.2-linux-amd64/postgres/bin"
+  },
+  "old_release_dir": "/home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64",
+  "old_release_in_use": [],
+  "state": "running_new",
+  "next": [
+    "roll back (data as of the backup): stop the service, then /home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64/codeye restore --config <a configuration with a new, empty state_dir> --from /home/user/.local/state/codeye-backups/codeye-upgrade-20261211T020000Z/backup and start /home/user/.local/opt/codeye/codeye-0.2.1-linux-amd64/codeye with it; the upgrade never rolls data back by itself"
+  ]
+}

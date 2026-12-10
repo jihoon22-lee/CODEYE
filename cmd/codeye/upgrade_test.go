@@ -115,7 +115,6 @@ func (w *upgradeWorld) deps() upgradeDeps {
 	return upgradeDeps{
 		exe:     func() (string, error) { return w.newExe, nil },
 		build:   func() string { return w.newBuild },
-		version: func() string { return "0.2.0" },
 		unitDir: func() (string, error) { return w.unitDir, nil },
 		manager: (*upgradeWorldManager)(w),
 		systemctl: func(_ context.Context, args ...string) error {
@@ -345,7 +344,66 @@ func (w *upgradeWorld) upgrade(args ...string) (int, upgradeResult, string) {
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		w.t.Fatalf("output is not JSON: %v\n%s", err, out.String())
 	}
+	checkUpgradeSchema(w.t, out.Bytes())
 	return code, res, errb.String()
+}
+
+// checkUpgradeSchema compares the output with schemas/upgrade.schema.json
+// (scripts/validate_bundle.py validates the example against it): the
+// required fields are there and no other, and the outcome, the state and
+// each step's name and result are in the schema's closed lists.
+func checkUpgradeSchema(t *testing.T, out []byte) {
+	t.Helper()
+	raw, err := os.ReadFile("../../schemas/upgrade.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type enum struct {
+		Enum []string `json:"enum"`
+	}
+	var schema struct {
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range schema.Required {
+		if _, ok := doc[k]; !ok {
+			t.Errorf("output lacks %s", k)
+		}
+	}
+	for k := range doc {
+		if _, ok := schema.Properties[k]; !ok {
+			t.Errorf("output has %s, which the schema does not", k)
+		}
+	}
+	in := func(field string, value string) {
+		var e enum
+		_ = json.Unmarshal(schema.Properties[field], &e)
+		if !slices.Contains(e.Enum, value) {
+			t.Errorf("%s %q is not in the schema", field, value)
+		}
+	}
+	var res upgradeResult
+	_ = json.Unmarshal(out, &res)
+	in("outcome", res.Outcome)
+	in("state", res.State)
+	var steps struct {
+		Items struct {
+			Properties map[string]enum `json:"properties"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(schema.Properties["steps"], &steps)
+	for _, s := range res.Steps {
+		if !slices.Contains(steps.Items.Properties["name"].Enum, s.Name) || !slices.Contains(steps.Items.Properties["result"].Enum, s.Result) {
+			t.Errorf("step %s %s is not in the schema", s.Name, s.Result)
+		}
+	}
 }
 
 func stepOf(res upgradeResult, name string) upgradeStep {

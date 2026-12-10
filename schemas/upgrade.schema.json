@@ -1,0 +1,389 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeye.invalid/schemas/upgrade.schema.json",
+  "title": "CODEYE release upgrade (codeye upgrade --format json)",
+  "description": "What codeye upgrade checked and did, and the state it left the service in (docs/OPERATIONS.md#배포판-업그레이드, A137). Exit 0: upgraded (or, with --dry-run, every check passed); 2: usage; 3: nothing to upgrade; 4: stopped before anything changed; 5: failed after the switch. Paths and versions only; never a key, token or database URL.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "outcome",
+    "dry_run",
+    "resumed",
+    "config",
+    "unit",
+    "from",
+    "to",
+    "steps",
+    "schema",
+    "backup",
+    "rows",
+    "database",
+    "old_release_dir",
+    "old_release_in_use",
+    "state",
+    "next"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "outcome": {
+      "enum": [
+        "upgraded",
+        "planned",
+        "nothing_to_upgrade",
+        "failed_before_switch",
+        "failed_after_switch"
+      ]
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "resumed": {
+      "description": "This run continued an upgrade from its record (<state_dir>/run/upgrade.json) without repeating the checks and the backup.",
+      "type": "boolean"
+    },
+    "config": {
+      "type": "string"
+    },
+    "unit": {
+      "description": "The user unit the service runs under; null without one.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "file"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$"
+        },
+        "file": {
+          "type": "string"
+        },
+        "watch_timer": {
+          "description": "ActiveState of NAME-watch.timer after the upgrade.",
+          "type": "string"
+        }
+      }
+    },
+    "from": {
+      "$ref": "#/$defs/release"
+    },
+    "to": {
+      "$ref": "#/$defs/release"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "result"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "service",
+              "record",
+              "config",
+              "checksums",
+              "release_paths",
+              "database",
+              "in_flight",
+              "reports",
+              "watch_lock",
+              "backup",
+              "counts",
+              "stop",
+              "units",
+              "start",
+              "rollback",
+              "processes",
+              "schema",
+              "reports_after",
+              "rows",
+              "postgres_programs",
+              "ready",
+              "old_release",
+              "watch_timer"
+            ]
+          },
+          "result": {
+            "enum": [
+              "passed",
+              "failed",
+              "skipped",
+              "not_checked",
+              "done"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "after",
+        "latest"
+      ],
+      "properties": {
+        "before": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "after": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "latest": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "backup": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "dir",
+        "set",
+        "made_with"
+      ],
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "set": {
+          "description": "The codeye backup set (codeye restore --from).",
+          "type": "string"
+        },
+        "made_with": {
+          "description": "previous: the previous executable made it; this: the previous executable was gone.",
+          "enum": [
+            "previous",
+            "this"
+          ]
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "table",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "table": {
+            "type": "string"
+          },
+          "before": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "database": {
+      "description": "The PostgreSQL programs the service runs after the upgrade (database.source of codeye status and their directory).",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "bin_dir"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "bin_dir": {
+          "type": "string"
+        }
+      }
+    },
+    "old_release_dir": {
+      "type": "string"
+    },
+    "old_release_in_use": {
+      "description": "This user's processes whose executable lies in the previous release's directory after the switch (\"pid N path\").",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "state": {
+      "enum": [
+        "unchanged",
+        "running_new",
+        "running_old",
+        "stopped",
+        "partly_running"
+      ]
+    },
+    "next": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "upgraded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "dry_run": {
+            "const": false
+          },
+          "state": {
+            "const": "running_new"
+          },
+          "steps": {
+            "items": {
+              "properties": {
+                "result": {
+                  "not": {
+                    "const": "failed"
+                  }
+                }
+              }
+            }
+          },
+          "backup": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "planned"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "dry_run": {
+            "const": true
+          },
+          "state": {
+            "const": "unchanged"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "failed_before_switch",
+              "nothing_to_upgrade"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "state": {
+            "const": "unchanged"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "failed_after_switch"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "state": {
+            "not": {
+              "const": "unchanged"
+            }
+          },
+          "steps": {
+            "contains": {
+              "properties": {
+                "result": {
+                  "const": "failed"
+                }
+              }
+            }
+          },
+          "next": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executable",
+        "version",
+        "exists"
+      ],
+      "properties": {
+        "executable": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "exists": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

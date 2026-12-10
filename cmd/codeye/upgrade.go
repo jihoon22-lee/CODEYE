@@ -197,7 +197,6 @@ type upgradeDB interface {
 type upgradeDeps struct {
 	exe     func() (string, error)
 	build   func() string
-	version func() string
 	unitDir func() (string, error)
 	manager userManager
 	// systemctl is one systemctl --user call (daemon-reload, enable...).
@@ -220,7 +219,7 @@ type upgradeDeps struct {
 
 func realUpgradeDeps() upgradeDeps {
 	return upgradeDeps{
-		exe: instanceExecutable, build: buildID, version: func() string { return currentVersion().Version },
+		exe: instanceExecutable, build: buildID,
 		unitDir: userUnitDir, manager: systemctlManager{},
 		systemctl: func(ctx context.Context, args ...string) error {
 			var buf strings.Builder
@@ -339,7 +338,7 @@ func (u *upgrader) run(ctx context.Context) {
 		return
 	}
 	u.build = u.d.build()
-	u.res.To = upgradeRelease{Executable: newExe, Version: u.d.version(), Exists: true}
+	u.res.To = upgradeRelease{Executable: newExe, Version: u.build, Exists: true}
 	if !u.findService(newExe) {
 		return
 	}
@@ -1056,7 +1055,7 @@ func (u *upgrader) verifyAfter(ctx context.Context) {
 	fail := func(name, detail string) { u.step(name, stepFailed, detail); failed = true }
 	procs := u.d.inspect(ctx, u.cfg, u.layout)
 	if procs.runsBuild(newExe, u.build) && procs.postgres {
-		u.step("processes", stepPassed, fmt.Sprintf("controller pid %d and agent pid %d run %s, PostgreSQL runs", procs.controller.PID, procs.agent.PID, u.res.To.Version))
+		u.step("processes", stepPassed, fmt.Sprintf("controller pid %d and agent pid %d run %s, PostgreSQL runs", procs.controller.PID, procs.agent.PID, u.build))
 	} else {
 		fail("processes", "not everything runs this release: "+orNone(procsText(procs)))
 		u.res.State = u.currentState(ctx)
