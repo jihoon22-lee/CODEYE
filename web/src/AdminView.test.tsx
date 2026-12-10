@@ -792,6 +792,28 @@ describe('OpenCode settings', () => {
     expect(screen.getByText(opencode.login.authFailed)).toBeTruthy();
   });
 
+  it('names what the model provider answered a failed connection check, and nothing more', async () => {
+    const failed = { ...defaults, configured: true, effective_model: 'local/Local LLM', probe: 'failed', reason: 'model_unavailable' };
+    await openAdmin({
+      [`GET ${path}`]: () => json(200, { ...failed, provider_status: 530, provider_error: 'provider.internal' }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    expect(screen.getByText(opencode.providerAnswer(530, 'provider.internal'))).toBeTruthy();
+    expect(screen.getByText(opencode.providerAnswer(530, 'provider.internal')).textContent).toBe('모델 공급자가 HTTP 530(provider.internal)로 답했습니다.');
+    expect(screen.getByText(opencode.reasons.model_unavailable)).toBeTruthy();
+  });
+
+  it('shows no provider answer for a check that failed without one', async () => {
+    await openAdmin({
+      [`GET ${path}`]: () => json(200, { ...defaults, configured: true, effective_model: 'local/Local LLM', probe: 'failed', reason: 'model_timeout', provider_error: '<b>bad</b>' }),
+    });
+    adminTab(a.tabs.opencode);
+    await flush();
+    expect(screen.queryByText(/모델 공급자가/)).toBeNull();
+    expect(screen.getByText(opencode.reasons.model_timeout)).toBeTruthy();
+  });
+
   it('sends the saved login mode and data directory with a save that changes something else', async () => {
     const saved = { ...defaults, opencode_login: 'store', opencode_data_dir: '/srv/oc-data', model: 'openai/gpt-6.2-sol', configured: true, effective_model: 'openai/gpt-6.2-sol' };
     const { calls } = await openAdmin({

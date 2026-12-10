@@ -194,6 +194,10 @@ export type AnalysisReport = {
     version: string;
     outcome: string;
     pack: string;
+    /** What the model provider answered a call that ended because of it, and whether the call was not sent for an earlier one (A136). */
+    providerStatus?: number;
+    providerError?: string;
+    providerEarlier?: boolean;
   }[];
   findings: Finding[];
   observations: Observation[];
@@ -702,6 +706,9 @@ export function parseAnalysisReport(
         version: str(c.opencode_version),
         outcome: str(c.outcome),
         pack: str(c.pack_sha256),
+        ...(typeof c.provider_status === 'number' ? { providerStatus: count(c.provider_status) } : {}),
+        ...(typeof c.provider_error === 'string' ? { providerError: str(c.provider_error) } : {}),
+        ...(c.provider_failure_earlier === true ? { providerEarlier: true } : {}),
       };
     }),
     project,

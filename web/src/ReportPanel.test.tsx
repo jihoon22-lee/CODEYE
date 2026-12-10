@@ -75,6 +75,22 @@ describe('published report', () => {
     expect(screen.getByText(/HTTP 경로 보충 선택/)).toBeTruthy();
   });
 
+  it('names what the model provider answered a call, and a call not sent for it', () => {
+    const input = doc();
+    const failed = { role: 'investigate', model: 'local/Local LLM', outcome: 'model_unavailable', opencode_version: '2.4.5', pack_sha256: 'a'.repeat(64),
+      request_sha256: 'b'.repeat(64), provider_status: 530, provider_error: 'provider.internal' };
+    const held = { ...failed, role: 'verify', opencode_version: '', request_sha256: '', provider_failure_earlier: true };
+    const report = parseAnalysisReport({ ...input, coverage: { ...input.coverage, review_calls: [failed, held] } }, 'run1');
+    expect(report.calls.map(c => [c.providerStatus, c.providerError, c.providerEarlier ?? false]))
+      .toEqual([[530, 'provider.internal', false], [530, 'provider.internal', true]]);
+    render(<ReportCalls report={report} />);
+    fireEvent.click(screen.getByText('모델 호출 기록'));
+    const items = screen.getAllByRole('listitem').map(li => li.textContent ?? '');
+    expect(items[0]).toContain('공급자 HTTP 530 provider.internal');
+    expect(items[0]).not.toContain('보내지 않음');
+    expect(items[1]).toContain('앞선 호출의 공급자 실패로 보내지 않음');
+  });
+
   it('shows structured gaps, evidence and the pinned revision with code-free export as the default', () => {
     const r = parseAnalysisReport(doc(), 'run1');
     const { container } = render(<ReportDocument report={r} />);
