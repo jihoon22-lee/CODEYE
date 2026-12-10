@@ -36,6 +36,11 @@ type OpenCodeSettings struct {
 	EffectiveModel *string `json:"effective_model"`
 	Probe          *string `json:"probe"`
 	Reason         string  `json:"reason,omitempty"`
+	// ProviderStatus and ProviderError are what the model provider answered
+	// the last connection check when it failed because of the provider: the
+	// HTTP status and OpenCode's error type (A136); absent otherwise.
+	ProviderStatus int    `json:"provider_status,omitempty"`
+	ProviderError  string `json:"provider_error,omitempty"`
 	// SettingsError names the role setting and the rule it breaks when
 	// Reason is model_settings_invalid.
 	SettingsError string `json:"settings_error,omitempty"`

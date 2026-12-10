@@ -199,6 +199,77 @@ type Call struct {
 	Turns      int        `json:"turns,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolDigest string     `json:"tool_calls_sha256,omitempty"`
+	// ProviderStatus and ProviderError are what the model provider answered
+	// a call that ended because of it (ProviderOutcome), as OpenCode
+	// reported it: the HTTP status and OpenCode's error type
+	// (docs/REVIEW.md#공급자가-계속-실패할-때, A136). ProviderEarlier: the call was not
+	// sent, because an earlier call of the attempt to the same model ended
+	// so and that still held; the status and type are that call's. All are
+	// absent on every other call and in records written before them.
+	ProviderStatus  int    `json:"provider_status,omitempty"`
+	ProviderError   string `json:"provider_error,omitempty"`
+	ProviderEarlier bool   `json:"provider_failure_earlier,omitempty"`
+}
+
+// ProviderOutcome reports whether a call outcome is one a provider's answer
+// ends a call with: only such a call may carry provider detail.
+func ProviderOutcome(outcome string) bool {
+	switch outcome {
+	case "model_unavailable", "model_rate_limited", "model_auth_failed", "model_not_found":
+		return true
+	}
+	return false
+}
+
+// providerErrors are the provider error types a call is recorded with as
+// they are; any other type OpenCode named is recorded as "other". The list
+// is opencode.ProviderErrors (this package imports no model code; a test
+// there compares the two) and the enum of the schemas.
+var providerErrors = []string{
+	"APIError",
+	"ModelNotFoundError",
+	"ProviderAuthError",
+	"ProviderModelNotFoundError",
+	"provider.auth",
+	"provider.budget-limit",
+	"provider.chatgpt-limit",
+	"provider.chatgpt-workspace-limit",
+	"provider.content-filter",
+	"provider.error",
+	"provider.free-limit",
+	"provider.go-limit",
+	"provider.internal",
+	"provider.invalid-output",
+	"provider.invalid-request",
+	"provider.model-budget-limit",
+	"provider.no-route",
+	"provider.quota",
+	"provider.rate-limit",
+	"provider.timeout",
+	"provider.transport",
+	"provider.unknown",
+	"provider.unsupported-operation",
+}
+
+// ProviderErrors is the list of provider error types recorded as they are.
+func ProviderErrors() []string { return slices.Clone(providerErrors) }
+
+// validProviderError reports whether s is a recordable provider error type.
+func validProviderError(s string) bool { return s == "other" || slices.Contains(providerErrors, s) }
+
+// ValidCallProvider reports whether a call's provider detail is absent or
+// belongs to a call that ended for its provider: a status 100..599 and a
+// known error type (or "other"), each optional; a call not sent for an earlier
+// failure carries no request digest or size, OpenCode version or usage.
+func ValidCallProvider(c Call) bool {
+	if c.ProviderStatus == 0 && c.ProviderError == "" && !c.ProviderEarlier {
+		return true
+	}
+	if !ProviderOutcome(c.Outcome) || (c.ProviderStatus != 0 && (c.ProviderStatus < 100 || c.ProviderStatus > 599)) ||
+		(c.ProviderError != "" && !validProviderError(c.ProviderError)) {
+		return false
+	}
+	return !c.ProviderEarlier || (c.RequestDigest == "" && c.RequestBytes == 0 && c.Version == "" && c.Usage == nil && len(c.ToolCalls) == 0)
 }
 
 // SliceRef names the review slice of a 0.3 record and the modules its
@@ -1070,6 +1141,9 @@ func checkCalls(r Record) error {
 		}
 		if !ValidCallOutputCap(c.OutputCap, c.Outcome) {
 			return invalid("model output cap")
+		}
+		if !ValidCallProvider(c) {
+			return invalid("model provider failure")
 		}
 		if (ok || c.Version != "") && !ValidClientVersion(c.Version) {
 			return invalid("model client version")

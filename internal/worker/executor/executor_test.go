@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -307,6 +308,38 @@ func TestCancelKillsProcessTree(t *testing.T) {
 	for _, pid := range pids {
 		assertDead(t, pid)
 	}
+}
+
+// OnStdout sees the output while the process runs, and a cancel it makes
+// ends the run with the same confirmed cleanup as any cancel; the recorded
+// stdout is the same bytes.
+func TestOnStdoutSeesOutputWhileRunning(t *testing.T) {
+	ws := newWorkspace(t)
+	spec := helperSpec(t, ws, "say-then-sleep", "provider-said-530")
+	spec.Grace = 500 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	var seen []byte
+	spec.OnStdout = func(b []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, b...)
+		if bytes.Contains(seen, []byte("provider-said-530\n")) {
+			cancel()
+		}
+	}
+	begin := time.Now()
+	var e Executor
+	res := e.Run(ctx, spec)
+	requireClean(t, res, StatusCancelled)
+	if res.Reason != "context_cancelled" || time.Since(begin) > 60*time.Second {
+		t.Fatalf("reason %s after %s", res.Reason, time.Since(begin))
+	}
+	if string(res.Stdout.Data) != "provider-said-530\n" {
+		t.Fatalf("stdout %q", res.Stdout.Data)
+	}
+	assertDead(t, readPidFile(t, filepath.Join(ws, "sleep")))
 }
 
 func TestLeftoverProcessesKilledAfterMainExit(t *testing.T) {

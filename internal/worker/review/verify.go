@@ -702,6 +702,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 		s.rec.Limitations = noteVersion(s.rec.Limitations, reply)
 		call := record.Call{Role: s.role, Model: reply.Model, Effort: reply.Effort, OutputCap: outputCapReached(reply), Version: reply.Version, PackID: s.pack.ID, PackVersion: s.pack.Version, PackDigest: s.pack.Digest,
 			PackFiles: s.pack.Files, RequestDigest: reply.RequestDigest, RequestBytes: size, Usage: usage(reply.Usage), Attempt: attempt, OutputErrors: []string{}}
+		noteProvider(&call, reply)
 		// The ranges this task's reads served are sent lines of the task:
 		// a verdict may cite them (also in a later call of the task).
 		s.noteExploration(&call, reply)

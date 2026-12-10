@@ -286,6 +286,12 @@ type ReviewCall struct {
 	Turns      int    `json:"turns,omitempty"`
 	ToolCalls  int    `json:"tool_calls,omitempty"`
 	ToolDigest string `json:"tool_calls_sha256,omitempty"`
+	// ProviderStatus, ProviderError and ProviderEarlier are the record's
+	// provider detail of a call that ended because of its provider
+	// (record.Call, A136); absent on every other call.
+	ProviderStatus  int    `json:"provider_status,omitempty"`
+	ProviderError   string `json:"provider_error,omitempty"`
+	ProviderEarlier bool   `json:"provider_failure_earlier,omitempty"`
 }
 
 type Coverage struct {

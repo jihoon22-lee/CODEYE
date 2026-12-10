@@ -116,6 +116,19 @@ func expect(j analysis.Job, stage string) record.Expect {
 		Lookup: func(p string) (string, bool) { sha, ok := index[p]; return sha, ok }}
 }
 
+// noteProvider copies what the provider answered a call that ended because
+// of it (opencode.Reply.Provider) into its record. A call not sent for an
+// earlier failure records no request size: nothing was sent, and the
+// report's bytes sent stay the bytes sent.
+func noteProvider(c *record.Call, reply opencode.Reply) {
+	if f := reply.Provider; f != nil && opencode.ProviderReason(reply.Reason) {
+		c.ProviderStatus, c.ProviderError, c.ProviderEarlier = f.Status, f.Error, reply.ProviderEarlier
+		if reply.ProviderEarlier {
+			c.RequestBytes = 0
+		}
+	}
+}
+
 func usage(u *opencode.Usage) *record.Usage {
 	if u == nil {
 		return nil

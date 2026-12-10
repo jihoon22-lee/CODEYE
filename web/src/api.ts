@@ -1,4 +1,5 @@
 import { parseAnalysisReport, reportURL } from './analysisReport';
+import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
@@ -310,6 +311,8 @@ export type OpenCodeSettings = OpenCodeSettingsInput & {
   /** The file registers more models than listed (a bound on the list and on the entries examined). */
   models_truncated: boolean;
   editable: boolean; configured: boolean; effective_model: string | null; probe: string | null; reason: string | null;
+  /** What the model provider answered a failed connection check: HTTP status and OpenCode's error type; null when not named. */
+  provider_status: number | null; provider_error: string | null;
   /** The role setting and the rule it breaks when reason is model_settings_invalid. */
   settings_error?: string;
 };
@@ -814,6 +817,8 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
     opencode_data_dir: typeof o.opencode_data_dir === 'string' ? o.opencode_data_dir : '',
     editable: bool(o.editable), configured: bool(o.configured), effective_model: nullableStr(o.effective_model),
     probe: nullableStr(o.probe), reason: nullableStr(o.reason),
+    provider_status: typeof o.provider_status === 'number' && Number.isInteger(o.provider_status) && o.provider_status >= 100 && o.provider_status <= 599 ? o.provider_status : null,
+    provider_error: typeof o.provider_error === 'string' && providerErrors.includes(o.provider_error) ? o.provider_error : null,
     models: Array.isArray(o.models) ? o.models.map(m => { const r = rec(m);
       return { id: str(r.id), name: str(r.name), provider: str(r.provider), default: bool(r.default) }; }) : [],
     models_source: o.models_source === 'config_file' || o.models_source === 'default_config' ? o.models_source : 'none',
