@@ -227,7 +227,7 @@
 
 **A56 — 언어 도구 선택은 서비스 머신 단위로 저장한다.** REQ-004, NFR-006, TC-282. 관리 화면과 운영자 설정 파일은 같은 값을 사용한다. 관리형 워커는 작업을 시작할 때 수동 지정과 서비스가 시작 시 찾은 기본 경로를 읽어 해당 실행의 분석기와 테스트 도구를 선택한다. 이미 시작한 작업은 선택한 도구로 마친다. 독립 노드는 자체 도구를 선택한다.
 
-**A135 — 사용자 unit으로 띄운 서비스는 1분마다 도는 감시 unit이 다시 띄우고, 다시 띄운 기록과 인증서 만료를 상태와 관리 화면에 보인다.** (기록 2026-12-10) NFR-003/006, REQ-022와 TC-1110~TC-1129에 대해 다음을 확정한다. 운영 머신에서 다른 프로그램이 메모리를 다 써 커널이 이 unit의 프로세스 하나를 죽였고, systemd가 unit 전체를 멈춰 `failed (Result: oom-kill)`로 두었다. 서비스는 사람이 `systemctl --user start`를 할 때까지 86분 동안 내려가 있었고 제품 어디에도 그 사실이 남지 않았다.
+**A135 — 사용자 unit으로 띄운 서비스는 1분마다 도는 감시 unit이 다시 띄우고, 다시 띄운 기록과 인증서 만료를 상태와 관리 화면에 보인다.** (기록 2026-12-10) NFR-003/006, REQ-022와 TC-1110~TC-1127에 대해 다음을 확정한다. 운영 머신에서 다른 프로그램이 메모리를 다 써 커널이 이 unit의 프로세스 하나를 죽였고, systemd가 unit 전체를 멈춰 `failed (Result: oom-kill)`로 두었다. 서비스는 사람이 `systemctl --user start`를 할 때까지 86분 동안 내려가 있었고 제품 어디에도 그 사실이 남지 않았다.
 - 확인한 systemd 동작(systemd 259, WSL2 사용자 manager, 메모리 controller 위임). 대리 unit(`codeye-standin-*`, `Type=oneshot`·`RemainAfterExit=yes`, ExecStart는 `sleep` 둘을 setsid로 띄우고 끝나는 스크립트, ExecStop은 그 둘을 끝내는 스크립트)으로 확인했다. 메모리 부족은 unit에 `MemoryMax=96M`을 주고 작은 Python 프로세스가 메모리를 계속 잡게 해 만들었다. `MemorySwapMax=0`이 없으면 swap으로 밀려나 OOM이 일어나지 않았다.
   - 기본(`OOMPolicy=stop`): unit이 `active (exited)`인 동안 cgroup의 프로세스 하나가 OOM으로 죽으면 systemd가 "The kernel OOM killer killed some processes in this unit"을 남기고 ExecStop을 `SERVICE_RESULT=oom-kill`로 실행한 뒤 남은 프로세스를 모두 끝내고 unit을 `failed`(`Result=oom-kill`)로 둔다. 운영 사건과 같다.
   - `OOMPolicy=continue`: 죽은 프로세스만 없어지고 unit은 `active (exited)`, `Result=success` 그대로이며 나머지 프로세스는 살아 있다. ExecStop은 돌지 않는다.
