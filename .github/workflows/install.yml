@@ -3,8 +3,10 @@ name: Install check
 # Builds the release pack with the published PostgreSQL bundle and installs it
 # in clean distribution containers (no network, unprivileged user, no
 # PostgreSQL installed): `up`, `status`, `stop`, `up` again must work on the
-# bundled programs alone (docs/DECISIONS.md A130, TC-1044). The bundle itself
-# is built and proven by postgres-bundle.yml.
+# bundled programs alone (docs/DECISIONS.md A130, TC-1044). A second pack of the
+# same tree with another version then upgrades the running service with its
+# `codeye upgrade` (A137, TC-1164: the path without a user unit). The bundle
+# itself is built and proven by postgres-bundle.yml.
 #
 # While scripts/postgres_bundle.json pins no published bundle this workflow
 # checks nothing: it says so in an annotation and in the job summary instead of
@@ -22,6 +24,10 @@ on:
       - internal/instance/pgcluster.go
       - cmd/codeye/instance_db.go
       - cmd/codeye/status.go
+      - cmd/codeye/upgrade.go
+      - cmd/codeye/service.go
+      - cmd/codeye/stop.go
+      - cmd/codeye/start.go
       - .github/workflows/install.yml
   workflow_dispatch:
 
@@ -88,17 +94,20 @@ jobs:
           bundle=$(python3 -I scripts/install_check.py fetch --arch "${{ matrix.arch }}" --out "$RUNNER_TEMP/bundle")
           npm --prefix web ci
           python3 scripts/offline_pack.py build --goarch "${{ matrix.arch }}" --postgres-bundle "$bundle" --out "$RUNNER_TEMP/pack"
-          ls -l "$RUNNER_TEMP/pack"
-      - name: Install on ubi8 (glibc 2.28), no network, unprivileged user
+          # The release the installed service is upgraded to: the same tree under another version.
+          python3 scripts/offline_pack.py build --goarch "${{ matrix.arch }}" --postgres-bundle "$bundle" --skip-web-build \
+            --version "$(git describe --tags --always)-next" --out "$RUNNER_TEMP/pack-next"
+          ls -l "$RUNNER_TEMP/pack" "$RUNNER_TEMP/pack-next"
+      - name: Install and upgrade on ubi8 (glibc 2.28), no network, unprivileged user
         if: steps.pin.outputs.published == 'true'
         run: |
           image=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["prove_images"][0])' scripts/postgres_bundle.json)
-          scripts/install_check_run.sh "$RUNNER_TEMP/pack" "$image" "$RUNNER_TEMP/out-ubi8"
-      - name: Install on ubuntu 24.04, no network, unprivileged user
+          scripts/install_check_run.sh "$RUNNER_TEMP/pack" "$image" "$RUNNER_TEMP/out-ubi8" "$RUNNER_TEMP/pack-next"
+      - name: Install and upgrade on ubuntu 24.04, no network, unprivileged user
         if: steps.pin.outputs.published == 'true'
         run: |
           image=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["prove_images"][1])' scripts/postgres_bundle.json)
-          scripts/install_check_run.sh "$RUNNER_TEMP/pack" "$image" "$RUNNER_TEMP/out-ubuntu"
+          scripts/install_check_run.sh "$RUNNER_TEMP/pack" "$image" "$RUNNER_TEMP/out-ubuntu" "$RUNNER_TEMP/pack-next"
       - name: Recorded files of the install checks
         if: always() && steps.pin.outputs.published == 'true'
         run: |
