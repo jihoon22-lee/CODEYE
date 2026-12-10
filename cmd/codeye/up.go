@@ -144,6 +144,7 @@ func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	defer unlock()
+	clearOperatorStop(layout, stderr)
 	var proj *upTarget
 	pr, isPR, perr := pullRequestTarget(cfg, target)
 	if (pull.comment.set || pull.dryRunComment) && !isPR {

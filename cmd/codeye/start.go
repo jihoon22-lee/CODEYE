@@ -42,6 +42,7 @@ func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	defer unlock()
+	clearOperatorStop(layout, stderr)
 	up, code := bringUp(ctx, cfg, layout, bringUpOptions{probeTimeout: startProbeTimeout}, out, stderr)
 	if up == nil {
 		return code

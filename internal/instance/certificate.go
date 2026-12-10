@@ -23,7 +23,7 @@ const (
 
 // CertWarnBefore is how long before its end date a certificate is reported
 // as expiring.
-const CertWarnBefore = 14 * 24 * time.Hour
+const CertWarnBefore = 30 * 24 * time.Hour
 
 // CertificateStatus is the end date of the certificate in the file the service
 // serves with (tls_cert); for a chain file, the one that expires first. The

@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/httpapi"
@@ -55,6 +56,10 @@ type statusReport struct {
 	// without one. The running service keeps the certificate it loaded at
 	// start, so a renewed file needs a restart.
 	TLS *instance.CertificateStatus `json:"tls,omitempty"`
+	// SelfRecovery is the record of the service watch (A135): the latest
+	// automatic recoveries, the operator's stop mark and whether the watch
+	// gave up.
+	SelfRecovery *instance.ServiceRecoveryLog `json:"self_recovery"`
 	// Retention is the configured retention and the latest controller and
 	// node sweeps with the project deletions in progress or failed (absent
 	// without the database).
@@ -174,6 +179,15 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	healthy = healthy && heartbeatFresh
 	rep.GitHub = instance.GitHubCredentialStates(cfg)
 	rep.TLS = instance.CertificateExpiry(cfg, time.Now())
+	if issue := tlsIssue(rep.TLS); issue != "" {
+		rep.Issues = append(rep.Issues, issue)
+	}
+	if log, err := layout.ReadServiceRecovery(); err == nil {
+		rep.SelfRecovery = &log
+		rep.Issues = append(rep.Issues, recoveryIssues(log)...)
+	} else {
+		rep.Issues = append(rep.Issues, "service_recovery_record_unreadable")
+	}
 	l := quota.Layout{AgentStateDir: layout.AgentDir(), GoModCache: cfg.Agent.GoModCache, DependencyCache: cfg.Agent.DependencyCache(layout), LogDir: layout.LogDir()}
 	for _, area := range quota.NodeAreas {
 		as := areaStatus{Area: area, Limit: cfg.Quota.Limit(area), Basis: "node_heartbeat"}
@@ -313,5 +327,75 @@ func writeRetentionText(out io.Writer, r httpapi.RetentionView) {
 	}
 	if r.DeletionsRunning+r.DeletionsFailed > 0 {
 		fmt.Fprintf(out, "project deletions running=%d failed=%d\n", r.DeletionsRunning, r.DeletionsFailed)
+	}
+}
+
+// tlsIssue is the status issue of the served certificate ("" when valid or
+// when the service has no certificate file). It never makes the state
+// degraded: the service still answers.
+func tlsIssue(c *instance.CertificateStatus) string {
+	if c == nil {
+		return ""
+	}
+	switch c.State {
+	case instance.CertExpiring:
+		return "tls_certificate_expiring"
+	case instance.CertExpired:
+		return "tls_certificate_expired"
+	case instance.CertUnreadable:
+		return "tls_certificate_unreadable"
+	}
+	return ""
+}
+
+// recoveryIssues are the status issues of the watch record: it gave up, or
+// the newest recovery did not bring the service back.
+func recoveryIssues(log instance.ServiceRecoveryLog) []string {
+	var issues []string
+	if log.GaveUp != nil {
+		issues = append(issues, "service_recovery_stopped")
+	}
+	if len(log.Recoveries) > 0 {
+		switch log.Recoveries[0].Outcome {
+		case instance.RecoveryFailed, instance.RecoveryInterrupted:
+			issues = append(issues, "service_recovery_failed")
+		}
+	}
+	return issues
+}
+
+// maxRecoveryLines bounds the recoveries `codeye status` prints as text (the
+// JSON has the whole record).
+const maxRecoveryLines = 5
+
+// writeSelfRecoveryText prints the watch record lines of `codeye status`.
+func writeSelfRecoveryText(out io.Writer, log instance.ServiceRecoveryLog) {
+	if s := log.OperatorStop; s != nil {
+		fmt.Fprintf(out, "automatic recovery: off, stopped by the operator (%s) at %s; codeye start or up turns it on\n", s.By, s.At.Local().Format(time.RFC3339))
+	}
+	if g := log.GaveUp; g != nil {
+		fmt.Fprintf(out, "automatic recovery WARNING: stopped trying at %s (%s, %d attempts within an hour); fix the cause, then systemctl --user start the unit\n", g.At.Local().Format(time.RFC3339), g.Reason, g.Attempts)
+	}
+	for i, r := range log.Recoveries {
+		if i == maxRecoveryLines {
+			fmt.Fprintf(out, "recovery: %d earlier (codeye status --format json)\n", len(log.Recoveries)-i)
+			break
+		}
+		prefix := "recovery"
+		if r.Outcome != instance.RecoveryRecovered {
+			prefix = "recovery WARNING"
+		}
+		line := fmt.Sprintf("%s: noticed %s not running: %s", prefix, r.NoticedAt.Local().Format(time.RFC3339), strings.Join(r.Found, ", "))
+		if r.UnitResult != "" {
+			line += " (unit result " + r.UnitResult + ")"
+		}
+		line += "; " + r.Action + " " + r.Outcome
+		if r.RunningAgainAt != nil {
+			line += ", running again at " + r.RunningAgainAt.Local().Format(time.RFC3339)
+		}
+		if r.Detail != "" {
+			line += " (" + r.Detail + ")"
+		}
+		fmt.Fprintln(out, line)
 	}
 }

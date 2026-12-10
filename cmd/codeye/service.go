@@ -18,14 +18,20 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
 
-// `codeye service install|uninstall|print` (docs/OPERATIONS.md#사용자-서비스): a
-// systemd user unit that keeps the service running after the terminal
-// closes. The unit runs `codeye start` (it never prints a login link, so no
+// `codeye service install|uninstall|print|watch` (docs/OPERATIONS.md#사용자-서비스):
+// a systemd user unit that keeps the service running after the terminal
+// closes, and a watch pair (NAME-watch.service and NAME-watch.timer) that
+// starts it again when its processes died without the operator stopping it
+// (A135). The unit runs `codeye start` (it never prints a login link, so no
 // token reaches the journal) and `codeye stop` when the service stops.
 // codeye start spawns its processes and exits, so the unit is oneshot with
 // RemainAfterExit: systemd keeps the processes in the unit's cgroup and runs
 // ExecStop first; whatever `codeye stop` leaves behind (recovery_required)
-// then gets SIGTERM, the agent's cancel-and-confirm path.
+// then gets SIGTERM, the agent's cancel-and-confirm path. ExecReload is
+// codeye start as well: the watch reloads an active unit to start only what
+// died, inside the unit's cgroup. OOMPolicy=continue keeps the unit up when
+// the kernel kills one process of it for memory (an analyzer or build child
+// of the agent most often); the watch starts a dead service process again.
 
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
@@ -33,45 +39,71 @@ var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 // uninstall removes only such files.
 const unitMarker = "# Written by codeye service install."
 
-// serviceUninstall disables and stops the unit, then removes its file.
+// serviceUninstall stops and disables the watch timer and the unit, then
+// removes the files codeye wrote (a file without the marker is kept).
 func serviceUninstall(ctx context.Context, name string, out, stderr io.Writer) int {
 	dir, err := userUnitDir()
 	if err != nil {
 		fmt.Fprintln(stderr, "cannot find the user configuration directory")
 		return 1
 	}
-	file := filepath.Join(dir, name+".service")
-	existing, err := os.ReadFile(file)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		fmt.Fprintln(out, "no unit", file)
-		return 0
-	case err != nil:
-		fmt.Fprintln(stderr, "cannot read", file)
-		return 1
-	case !strings.HasPrefix(string(existing), unitMarker):
-		fmt.Fprintln(stderr, file, "was not written by codeye; not removed")
-		return 1
+	files := serviceUnitFiles(name)
+	ours := map[string]bool{}
+	for _, f := range files {
+		path := filepath.Join(dir, f)
+		existing, err := os.ReadFile(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			fmt.Fprintln(stderr, "cannot read", path)
+			return 1
+		case !strings.HasPrefix(string(existing), unitMarker):
+			fmt.Fprintln(stderr, path, "was not written by codeye; not removed")
+			return 1
+		default:
+			ours[f] = true
+		}
 	}
-	systemctl(ctx, out, "disable", "--now", name+".service")
-	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintln(stderr, "cannot remove", file)
-		return 1
+	if len(ours) == 0 {
+		fmt.Fprintln(out, "no unit", filepath.Join(dir, name+".service"))
+		return 0
+	}
+	// The timer first, so no watch starts the service while it stops.
+	if ours[name+"-watch.timer"] {
+		systemctl(ctx, out, "disable", "--now", name+"-watch.timer")
+	}
+	if ours[name+"-watch.service"] {
+		systemctl(ctx, out, "stop", name+"-watch.service")
+	}
+	if ours[name+".service"] {
+		systemctl(ctx, out, "disable", "--now", name+".service")
+	}
+	for _, f := range files {
+		if !ours[f] {
+			continue
+		}
+		path := filepath.Join(dir, f)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(stderr, "cannot remove", path)
+			return 1
+		}
+		fmt.Fprintln(out, "removed", path)
 	}
 	systemctl(ctx, out, "daemon-reload")
-	fmt.Fprintln(out, "removed", file)
 	return 0
+}
+
+// serviceUnitFiles are the files of a service named name, the main unit
+// first.
+func serviceUnitFiles(name string) []string {
+	return []string{name + ".service", name + "-watch.service", name + "-watch.timer"}
 }
 
 // serviceUnit is the unit text. exe and config are absolute; path is the
 // PATH codeye start resolves the tools and PostgreSQL programs with (a
 // user manager does not read the login shell's PATH).
 func serviceUnit(exe, config, path string, stop time.Duration) string {
-	quote := func(s string) string {
-		// systemd command lines split on spaces; quote and escape the path.
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(s) + `"`
-	}
-	env := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(path)
+	quote, env := unitQuote, unitEscape(path)
 	return unitMarker + " Remove with codeye service uninstall.\n" +
 		"[Unit]\n" +
 		"Description=CODEYE web service (PostgreSQL, controller, agent)\n" +
@@ -83,11 +115,53 @@ func serviceUnit(exe, config, path string, stop time.Duration) string {
 		"Environment=LANG=C.UTF-8\n" +
 		"ExecStart=" + quote(exe) + " start --config " + quote(config) + "\n" +
 		"ExecStop=" + quote(exe) + " stop --config " + quote(config) + "\n" +
+		"ExecReload=" + quote(exe) + " start --config " + quote(config) + "\n" +
+		"OOMPolicy=continue\n" +
 		"TimeoutStartSec=" + strconv.Itoa(unitStartTimeoutSeconds) + "\n" +
 		"TimeoutStopSec=" + strconv.Itoa(int(stop/time.Second)) + "\n" +
 		"\n" +
 		"[Install]\n" +
 		"WantedBy=default.target\n"
+}
+
+// unitEscape escapes s for a systemd unit value; unitQuote also quotes it
+// (systemd command lines split on spaces).
+func unitEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(s)
+}
+
+func unitQuote(s string) string { return `"` + unitEscape(s) + `"` }
+
+// watchServiceUnit is NAME-watch.service: one run of codeye service watch.
+// Its start budget covers the main unit's start it may wait for.
+func watchServiceUnit(exe, config, path, name string) string {
+	return unitMarker + " Remove with codeye service uninstall.\n" +
+		"[Unit]\n" +
+		"Description=CODEYE web service watch (starts " + name + ".service again when its processes died)\n" +
+		"\n" +
+		"[Service]\n" +
+		"Type=oneshot\n" +
+		`Environment="PATH=` + unitEscape(path) + "\"\n" +
+		"Environment=LANG=C.UTF-8\n" +
+		"ExecStart=" + unitQuote(exe) + " service watch --config " + unitQuote(config) + " --name " + name + "\n" +
+		"TimeoutStartSec=" + strconv.Itoa(unitStartTimeoutSeconds+120) + "\n"
+}
+
+// watchTimerUnit is NAME-watch.timer: a minute after the user manager
+// starts, then a minute after each watch run.
+func watchTimerUnit(name string) string {
+	return unitMarker + " Remove with codeye service uninstall.\n" +
+		"[Unit]\n" +
+		"Description=CODEYE web service watch, about once a minute\n" +
+		"\n" +
+		"[Timer]\n" +
+		"OnStartupSec=1min\n" +
+		"OnUnitActiveSec=1min\n" +
+		"AccuracySec=10s\n" +
+		"Unit=" + name + "-watch.service\n" +
+		"\n" +
+		"[Install]\n" +
+		"WantedBy=timers.target\n"
 }
 
 // unitStartTimeoutSeconds is the unit's TimeoutStartSec. The model connection
@@ -136,8 +210,8 @@ func userUnitDir() (string, error) {
 }
 
 func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
-	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall" && args[0] != "print") {
-		fmt.Fprintln(stderr, "usage: codeye service install|uninstall|print [--config PATH] [--name codeye]")
+	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall" && args[0] != "print" && args[0] != "watch") {
+		fmt.Fprintln(stderr, "usage: codeye service install|uninstall|print|watch [--config PATH] [--name codeye]")
 		return 2
 	}
 	action := args[0]
@@ -165,6 +239,9 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	if action == "watch" {
+		return cmdServiceWatch(ctx, name, config, out, stderr)
+	}
 	// The unit names this file: it must already be a valid configuration.
 	cfg, err := instance.Load(config, knownTools())
 	if err != nil {
@@ -182,9 +259,21 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	// The stop budget: the drain, then the cancellation, then a minute for
 	// the controller and the managed PostgreSQL.
 	stop := time.Duration(cfg.Stop.DrainTimeoutSeconds+cfg.Stop.CancelTimeoutSeconds+60) * time.Second
-	unit := serviceUnit(exe, config, os.Getenv("PATH"), stop)
+	path := os.Getenv("PATH")
+	texts := map[string]string{
+		name + ".service":       serviceUnit(exe, config, path, stop),
+		name + "-watch.service": watchServiceUnit(exe, config, path, name),
+		name + "-watch.timer":   watchTimerUnit(name),
+	}
+	files := serviceUnitFiles(name)
 	if action == "print" {
-		fmt.Fprint(out, unit)
+		for i, f := range files {
+			if i > 0 {
+				fmt.Fprintln(out)
+			}
+			fmt.Fprintln(out, "# ---", f)
+			fmt.Fprint(out, texts[f])
+		}
 		return 0
 	}
 	dir, err := userUnitDir()
@@ -192,39 +281,51 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		fmt.Fprintln(stderr, "cannot find the user configuration directory")
 		return 1
 	}
-	file := filepath.Join(dir, name+".service")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fmt.Fprintln(stderr, "cannot create", dir)
 		return 1
 	}
-	if existing, err := os.ReadFile(file); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
-		fmt.Fprintln(stderr, file, "exists and was not written by codeye; not replaced")
-		return 1
+	// Nothing is written unless every file is codeye's or absent.
+	for _, f := range files {
+		path := filepath.Join(dir, f)
+		if existing, err := os.ReadFile(path); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
+			fmt.Fprintln(stderr, path, "exists and was not written by codeye; not replaced")
+			return 1
+		}
 	}
-	if existing, err := os.ReadFile(file); err == nil {
+	mainFile := filepath.Join(dir, name+".service")
+	if existing, err := os.ReadFile(mainFile); err == nil {
 		if old := unitExecutable(string(existing)); old != "" && old != exe {
-			fmt.Fprintf(out, "warning: the installed unit %s ran %s; this codeye is %s and the unit now runs it.\n", file, old, exe)
+			fmt.Fprintf(out, "warning: the installed unit %s ran %s; this codeye is %s and the unit now runs it.\n", mainFile, old, exe)
 			fmt.Fprintln(out, "         A running service keeps its old binary until codeye up --config", config, "or a restart of the unit.")
 		}
 	}
-	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, []byte(unit), 0o644); err != nil {
-		fmt.Fprintln(stderr, "cannot write", file)
-		return 1
+	for _, f := range files {
+		path := filepath.Join(dir, f)
+		tmp := path + ".tmp"
+		if err := os.WriteFile(tmp, []byte(texts[f]), 0o644); err != nil {
+			fmt.Fprintln(stderr, "cannot write", path)
+			return 1
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			fmt.Fprintln(stderr, "cannot write", path)
+			return 1
+		}
+		fmt.Fprintln(out, "wrote", path)
 	}
-	if err := os.Rename(tmp, file); err != nil {
-		_ = os.Remove(tmp)
-		fmt.Fprintln(stderr, "cannot write", file)
-		return 1
-	}
-	fmt.Fprintln(out, "wrote", file)
-	reached := systemctl(ctx, out, "daemon-reload") && systemctl(ctx, out, "enable", name+".service")
+	// The main unit is enabled, not started (a service already run by
+	// codeye up must not be started a second time); the watch timer starts
+	// now and does nothing while the unit is not started.
+	reached := systemctl(ctx, out, "daemon-reload") && systemctl(ctx, out, "enable", name+".service") &&
+		systemctl(ctx, out, "enable", "--now", name+"-watch.timer")
 	if !reached {
-		fmt.Fprintln(out, "systemctl --user was not reachable; run: systemctl --user daemon-reload && systemctl --user enable --now "+name+".service")
+		fmt.Fprintln(out, "systemctl --user was not reachable; run: systemctl --user daemon-reload && systemctl --user enable "+name+".service && systemctl --user enable --now "+name+"-watch.timer")
 	}
 	fmt.Fprintln(out, "start now:            systemctl --user start "+name+".service")
 	fmt.Fprintln(out, "keep after logout:    loginctl enable-linger "+currentUser())
 	fmt.Fprintln(out, "status and the link:  codeye status; codeye open (a new sign-in link)")
+	fmt.Fprintln(out, "automatic recovery:   "+name+"-watch.timer starts the unit again when its processes died; codeye stop or systemctl --user stop "+name+" keeps it stopped")
 	return 0
 }
 
@@ -239,13 +340,7 @@ func systemctl(ctx context.Context, out io.Writer, args ...string) bool {
 	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, bin, append([]string{"--user"}, args...)...)
-	cmd.Env = environWithoutDatabase()
-	if os.Getenv("XDG_RUNTIME_DIR") == "" {
-		dir := "/run/user/" + strconv.Itoa(os.Getuid())
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+dir)
-		}
-	}
+	cmd.Env = userManagerEnv()
 	cmd.Stdout, cmd.Stderr = out, out
 	return cmd.Run() == nil
 }
