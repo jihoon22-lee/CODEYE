@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
 
@@ -151,7 +152,8 @@ func TestDecideWatch(t *testing.T) {
 		{"dead PostgreSQL in an active unit", active, []string{"postgres"}, attempts(), instance.RecoveryReloadUnit, watchRecover, ""},
 		{"stopped by codeye stop", active, []string{"controller", "agent"}, instance.ServiceRecoveryLog{OperatorStop: &instance.OperatorStop{At: now, By: instance.StoppedByCommand}}, "", watchOperatorStopped, ""},
 		{"stopped by systemctl stop", unitState{Load: "loaded", Active: "inactive", Result: "success"}, []string{"controller", "agent"}, attempts(), "", watchUnitStopped, ""},
-		{"stopped during the start", unitState{Load: "loaded", Active: "failed", Result: "signal"}, []string{"controller", "agent"}, attempts(), "", watchStoppedDuringStart, ""},
+		{"stopped during the start (SIGTERM)", unitState{Load: "loaded", Active: "failed", Result: "signal", MainStatus: "15"}, []string{"controller", "agent"}, attempts(), "", watchStoppedDuringStart, ""},
+		{"start killed for memory (SIGKILL)", unitState{Load: "loaded", Active: "failed", Result: "signal", MainStatus: "9"}, []string{"controller", "agent"}, attempts(), instance.RecoveryStartUnit, watchRecover, ""},
 		{"starting", unitState{Load: "loaded", Active: "activating"}, []string{"agent"}, attempts(), "", watchUnitBusy, ""},
 		{"reloading", unitState{Load: "loaded", Active: "reloading"}, []string{"agent"}, attempts(), "", watchUnitBusy, ""},
 		{"no unit", unitState{Load: "not-found", Active: "inactive"}, []string{"agent"}, attempts(), "", watchUnitMissing, ""},
@@ -217,10 +219,11 @@ func newWatchFixture(t *testing.T) *watchFixture {
 	if err := f.layout.Prepare(); err != nil {
 		t.Fatal(err)
 	}
-	oldMgr, oldProbe, oldNow := watchManager, watchProbe, watchNow
-	t.Cleanup(func() { watchManager, watchProbe, watchNow = oldMgr, oldProbe, oldNow })
+	oldMgr, oldProbe, oldQuick, oldNow := watchManager, watchProbe, watchQuickProbe, watchNow
+	t.Cleanup(func() { watchManager, watchProbe, watchQuickProbe, watchNow = oldMgr, oldProbe, oldQuick, oldNow })
 	watchManager = f.mgr
 	watchProbe = func(context.Context, *instance.Config, instance.Layout) []string { return f.dead }
+	watchQuickProbe = watchProbe
 	watchNow = func() time.Time { return f.now }
 	return f
 }
@@ -268,11 +271,17 @@ func (f *watchFixture) record(t *testing.T) instance.ServiceRecoveryLog {
 }
 
 // TC-1113: when every process runs the watch writes nothing, asks systemd
-// nothing and prints one line.
+// nothing, prints one line and does not take the service lock (a codeye up,
+// start or stop starting in the same instant is not refused).
 func TestServiceWatchDoesNothingWhileRunning(t *testing.T) {
 	f := newWatchFixture(t)
 	f.mgr.state = unitState{Load: "loaded", Active: "active", Result: "success"}
+	unlock, err := f.layout.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	out := f.watch(t)
+	unlock()
 	if out != "service watch: running\n" || len(f.mgr.calls) != 0 {
 		t.Fatalf("out %q calls %v", out, f.mgr.calls)
 	}
@@ -375,6 +384,60 @@ func TestServiceWatchRecordsFailuresAndGivesUp(t *testing.T) {
 	f.watch(t)
 	if len(f.mgr.calls) != 4 {
 		t.Fatalf("the watch does not recover after being lifted: %v", f.mgr.calls)
+	}
+}
+
+// TC-1116: a give-up for too frequent recoveries ends an hour after it; one
+// for repeated failures does not.
+func TestLiftExpiredGiveUp(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		reason string
+		ago    time.Duration
+		lifted bool
+	}{{instance.GiveUpTooFrequent, 30 * time.Minute, false}, {instance.GiveUpTooFrequent, time.Hour, true}, {instance.GiveUpRepeatedFailures, 5 * time.Hour, false}} {
+		log := instance.ServiceRecoveryLog{GaveUp: &instance.RecoveryGiveUp{At: now.Add(-c.ago), Reason: c.reason, Attempts: 6}}
+		if got := liftExpiredGiveUp(&log, now); got != c.lifted || (log.GaveUp == nil) != c.lifted || (c.lifted && (log.CountFrom == nil || !log.CountFrom.Equal(now))) {
+			t.Errorf("%s %v: lifted %v %+v", c.reason, c.ago, got, log)
+		}
+	}
+}
+
+// TC-1112: the probe reads the process records: a recorded live process
+// runs, a recorded process that exited and a missing record do not.
+func TestServiceRolesNotRunningReadsTheRecords(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("process identities are read on Linux")
+	}
+	base := t.TempDir()
+	cfg, err := instance.Load(writeWatchConfig(t, base), knownTools())
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := instance.Layout{Root: filepath.Join(base, "state")}
+	if err := layout.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if got := serviceRolesNotRunning(ctx, cfg, layout, true); !slices.Equal(got, []string{"controller", "agent"}) {
+		t.Fatalf("no records: %v", got)
+	}
+	id, err := procid.Read(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This test process stands in for a running controller.
+	if err := layout.WriteRecord(instance.Record{Role: instance.RoleController, PID: os.Getpid(), StartTime: id.StartTime, StartedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	// An agent whose process has exited: same pid, another start time.
+	if err := layout.WriteRecord(instance.Record{Role: instance.RoleAgent, PID: os.Getpid(), StartTime: id.StartTime + 1, StartedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, locked := range []bool{true, false} {
+		if got := serviceRolesNotRunning(ctx, cfg, layout, locked); !slices.Equal(got, []string{"agent"}) {
+			t.Fatalf("locked %v: %v", locked, got)
+		}
 	}
 }
 

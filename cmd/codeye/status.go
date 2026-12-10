@@ -184,7 +184,7 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	sr := httpapi.SelfRecoveryOf(layout.Root)
 	rep.SelfRecovery = &sr
-	rep.Issues = append(rep.Issues, recoveryIssues(sr)...)
+	rep.Issues = append(rep.Issues, recoveryIssues(sr, healthy && len(state.Issues) == 0)...)
 	l := quota.Layout{AgentStateDir: layout.AgentDir(), GoModCache: cfg.Agent.GoModCache, DependencyCache: cfg.Agent.DependencyCache(layout), LogDir: layout.LogDir()}
 	for _, area := range quota.NodeAreas {
 		as := areaStatus{Area: area, Limit: cfg.Quota.Limit(area), Basis: "node_heartbeat"}
@@ -349,8 +349,9 @@ func tlsIssue(c *instance.CertificateStatus) string {
 }
 
 // recoveryIssues are the status issues of the watch record: it gave up, or
-// the newest recovery did not bring the service back.
-func recoveryIssues(log httpapi.SelfRecoveryView) []string {
+// the newest recovery did not bring the service back and the service is not
+// running now (an operator who started it by hand clears the issue).
+func recoveryIssues(log httpapi.SelfRecoveryView, running bool) []string {
 	var issues []string
 	if log.RecordUnreadable {
 		issues = append(issues, "service_recovery_record_unreadable")
@@ -358,7 +359,7 @@ func recoveryIssues(log httpapi.SelfRecoveryView) []string {
 	if log.GaveUp != nil {
 		issues = append(issues, "service_recovery_stopped")
 	}
-	if len(log.Recoveries) > 0 {
+	if len(log.Recoveries) > 0 && !running {
 		switch log.Recoveries[0].Outcome {
 		case instance.RecoveryFailed, instance.RecoveryInterrupted:
 			issues = append(issues, "service_recovery_failed")

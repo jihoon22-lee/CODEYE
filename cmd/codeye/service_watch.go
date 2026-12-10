@@ -29,6 +29,9 @@ import (
 // unitState is what systemctl show says about a unit.
 type unitState struct {
 	Load, Active, Sub, Result string
+	// MainStatus is ExecMainStatus: the exit code or the signal number of
+	// the unit's last main process (ExecStart for a oneshot unit).
+	MainStatus string
 }
 
 // userManager asks the systemd user manager (tests replace it).
@@ -42,7 +45,14 @@ var watchManager userManager = systemctlManager{}
 
 // watchProbe lists the service processes that are not running (tests
 // replace it).
-var watchProbe = deadServiceRoles
+var watchProbe = func(ctx context.Context, cfg *instance.Config, layout instance.Layout) []string {
+	return serviceRolesNotRunning(ctx, cfg, layout, true)
+}
+
+// watchQuickProbe is the look without the service lock (tests replace it).
+var watchQuickProbe = func(ctx context.Context, cfg *instance.Config, layout instance.Layout) []string {
+	return serviceRolesNotRunning(ctx, cfg, layout, false)
+}
 
 // watchNow is the clock of the watch (tests replace it).
 var watchNow = time.Now
@@ -109,9 +119,11 @@ func decideWatch(o watchObservation) watchDecision {
 		// systemctl stop (or never started): the operator's choice.
 		return watchDecision{reason: watchUnitStopped}
 	case "failed":
-		if o.unit.Result == "signal" {
+		if o.unit.Result == "signal" && o.unit.MainStatus == "15" {
 			// A stop during the start kills ExecStart with SIGTERM and the
-			// unit ends failed (signal) without running ExecStop.
+			// unit ends failed (signal) without running ExecStop. Another
+			// signal (SIGKILL from the OOM killer under OOMPolicy=continue)
+			// is not the operator's.
 			return watchDecision{reason: watchStoppedDuringStart}
 		}
 		action = instance.RecoveryStartUnit
@@ -150,6 +162,19 @@ func decideWatch(o watchObservation) watchDecision {
 	return watchDecision{action: action, reason: watchRecover}
 }
 
+// liftExpiredGiveUp ends a give-up for too frequent recoveries an hour
+// after it (the window is empty by then), so a service that keeps coming
+// back is tried again at most recoveryMaxAttempts times an hour. A give-up
+// for repeated failures stays until the watch sees the service running.
+func liftExpiredGiveUp(log *instance.ServiceRecoveryLog, now time.Time) bool {
+	if log.GaveUp == nil || log.GaveUp.Reason != instance.GiveUpTooFrequent || now.Sub(log.GaveUp.At) < recoveryWindow {
+		return false
+	}
+	at := now.UTC()
+	log.GaveUp, log.CountFrom = nil, &at
+	return true
+}
+
 // countedAttempts are the recoveries (newest first) noticed within the window
 // and after the record's count_from.
 func countedAttempts(log instance.ServiceRecoveryLog, now time.Time) []instance.ServiceRecovery {
@@ -174,6 +199,14 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		return 2
 	}
 	unit := name + ".service"
+	// A first look without the service lock, as codeye status takes it when
+	// busy: on the healthy path the watch must not make a codeye up, start,
+	// stop or backup that starts in the same instant fail with the lock busy.
+	if quick, err := layout.ReadServiceRecovery(); err == nil && len(watchQuickProbe(ctx, cfg, layout)) == 0 &&
+		quick.GaveUp == nil && (len(quick.Recoveries) == 0 || quick.Recoveries[0].Outcome != instance.RecoveryInProgress) {
+		fmt.Fprintln(out, "service watch:", watchRunning)
+		return 0
+	}
 	unlock, err := layout.Lock()
 	if errors.Is(err, instance.ErrBusy) {
 		fmt.Fprintln(out, "service watch:", watchBusy)
@@ -212,6 +245,9 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		} else {
 			r.Outcome, r.Detail = instance.RecoveryInterrupted, "the check after the request did not finish; not running: "+strings.Join(dead, ", ")
 		}
+		changed = true
+	}
+	if liftExpiredGiveUp(&log, now) {
 		changed = true
 	}
 	// Running again after the watch gave up: the operator fixed it. Earlier
@@ -324,11 +360,12 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 	return 0
 }
 
-// deadServiceRoles lists the service processes that are not running: the
-// managed PostgreSQL (only when its state can be read; an unreadable state
-// is not a reason to restart) and the recorded controller and agent. The
-// caller holds the service lock.
-func deadServiceRoles(ctx context.Context, cfg *instance.Config, layout instance.Layout) []string {
+// serviceRolesNotRunning lists the service processes that are not running:
+// the managed PostgreSQL (only when its state can be read; an unreadable
+// state is not a reason to restart) and the recorded controller and agent.
+// locked: the caller holds the service lock (the agent lock is probed only
+// then, as codeye status does).
+func serviceRolesNotRunning(ctx context.Context, cfg *instance.Config, layout instance.Layout, locked bool) []string {
 	var dead []string
 	if cfg.Managed() {
 		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -338,7 +375,7 @@ func deadServiceRoles(ctx context.Context, cfg *instance.Config, layout instance
 			dead = append(dead, instance.FoundPostgres)
 		}
 	}
-	state := layout.Inspect(probedListen(cfg), true)
+	state := layout.Inspect(probedListen(cfg), locked)
 	for _, role := range instance.Roles {
 		if !state.Running(role) {
 			dead = append(dead, role)
@@ -352,7 +389,7 @@ type systemctlManager struct{}
 
 func (systemctlManager) show(ctx context.Context, unit string) (unitState, error) {
 	var buf bytes.Buffer
-	if err := systemctlCapture(ctx, &buf, 30*time.Second, "show", unit, "--property=LoadState,ActiveState,SubState,Result"); err != nil {
+	if err := systemctlCapture(ctx, &buf, 30*time.Second, "show", unit, "--property=LoadState,ActiveState,SubState,Result,ExecMainStatus"); err != nil {
 		return unitState{}, err
 	}
 	return parseUnitState(buf.String()), nil
@@ -387,6 +424,8 @@ func parseUnitState(s string) unitState {
 			u.Sub = v
 		case "Result":
 			u.Result = v
+		case "ExecMainStatus":
+			u.MainStatus = v
 		}
 	}
 	return u

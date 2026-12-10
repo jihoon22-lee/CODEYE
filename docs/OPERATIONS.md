@@ -448,7 +448,7 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
 - JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다.
 - 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)).
 - `git_hosts`의 호스트마다 `github[]`(호스트별 `configured`·`stored_unchecked`·`missing`·`unreadable`, 출처 `env NAME`·`file PATH`·`stored`·`administrator`(관리자가 웹에서 저장), 사유, 관리자 저장 토큰을 다음 시작에 바꿀 설정 출처 `config_replaces_at_start`. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 30일 미만이면 경고)가 붙는다.
-- `self_recovery`는 [사용자 서비스](#사용자-서비스)의 감시가 남긴 기록이다: 최근 자동 복구(`recoveries[]`: 알아챈 시각 `noticed_at`, 멈춰 있던 것 `found`, unit 결과 `unit_result`, 동작 `action`, 결과 `outcome`, 다시 실행된 시각 `running_again_at`, 사유 `detail`), 운영자 정지 표지(`operator_stop`), 자동 복구를 멈춘 사실(`gave_up`), 기록을 읽지 못함(`record_unreadable`). 텍스트에는 최근 다섯 건이 `recovery` 줄로, 실패나 멈춤은 `WARNING`과 함께 나온다. 최신 복구가 실패했으면 `service_recovery_failed`, 멈췄으면 `service_recovery_stopped`, 기록을 읽지 못하면 `service_recovery_record_unreadable` issue가 붙는다.
+- `self_recovery`는 [사용자 서비스](#사용자-서비스)의 감시가 남긴 기록이다: 최근 자동 복구(`recoveries[]`: 알아챈 시각 `noticed_at`, 멈춰 있던 것 `found`, unit 결과 `unit_result`, 동작 `action`, 결과 `outcome`, 다시 실행된 시각 `running_again_at`, 사유 `detail`), 운영자 정지 표지(`operator_stop`), 자동 복구를 멈춘 사실(`gave_up`), 기록을 읽지 못함(`record_unreadable`). 텍스트에는 최근 다섯 건이 `recovery` 줄로, 실패나 멈춤은 `WARNING`과 함께 나온다. 최신 복구가 실패했고 서비스가 지금 `running`이 아니면 `service_recovery_failed`, 멈췄으면 `service_recovery_stopped`, 기록을 읽지 못하면 `service_recovery_record_unreadable` issue가 붙는다.
 - DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다.
 - 이 필드들은 기존 필드를 바꾸지 않는 추가다.
 
@@ -978,13 +978,13 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 
 `<name>-watch.timer`는 사용자 manager가 시작하고 1분 뒤, 그 뒤 1분마다 `<name>-watch.service`(`codeye service watch --config <설정> --name <name>`)를 돌린다([A135](DECISIONS.md)).
 
-- 감시는 `codeye status`가 보는 것 가운데 프로세스가 살아 있는지만 본다: controller·에이전트의 기록과 관리형 PostgreSQL. 모두 살아 있으면 아무것도 쓰지 않고 `service watch: running` 한 줄만 남긴다. 로그인 링크, 감사 기록, 도구 재탐색, 모델 확인은 이 길에서 일어나지 않는다.
+- 감시는 `codeye status`가 보는 것 가운데 프로세스가 살아 있는지만 본다: controller·에이전트의 기록과 관리형 PostgreSQL. 모두 살아 있으면 서비스 잠금을 잡지 않고 아무것도 쓰지 않으며 `service watch: running` 한 줄만 남긴다. 로그인 링크, 감사 기록, 도구 재탐색, 모델 확인은 이 길에서 일어나지 않는다.
 - 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
   - unit 전체가 `failed`로 끝났으면(예: 메모리 부족으로 `Result: oom-kill`) `systemctl --user start <name>`이다. 다시 시작하면 PostgreSQL이 스스로 복구하고 `start`가 남은 controller·에이전트 기록을 지운 뒤 띄운다.
   - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. ExecReload의 `codeye start`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
   - `OOMPolicy=continue`라서 커널이 이 unit의 프로세스 하나(대개 에이전트가 돌린 분석 도구나 빌드)를 메모리 때문에 죽여도 unit 전체가 멈추지 않는다. 죽은 것이 분석 도구면 에이전트가 그 실행의 실패로 다루고, 서비스 프로세스면 감시가 1분 안에 다시 띄운다. 이때 unit 결과는 `success`로 남아 `oom-kill`은 `journalctl --user -u <name>`에만 있다.
-- 다시 띄우지 않는 경우: 운영자가 멈췄을 때(`systemctl --user stop <name>`은 unit을 `inactive`로 두고, `codeye stop`은 상태 디렉터리에 정지 표지를 남긴다. `codeye start`·`up`이 표지를 지운다), 시작 중에 stop해 unit이 `failed (signal)`로 끝났을 때, unit이 시작·정지·reload 중일 때, 다른 `start`·`stop`·백업이 서비스 잠금을 쥐고 있을 때, unit이 없을 때. systemd가 실패 뒤에 ExecStop으로 부른 `codeye stop`(`SERVICE_RESULT`가 `success`가 아님)은 표지를 남기지 않는다.
-- 되풀이 막기: 실패한 시도 뒤에는 2분, 두 번째 실패 뒤에는 4분을 기다린다. 한 시간 안의 최신 세 시도가 모두 실패했거나 한 시간에 여섯 번 시도했으면 자동 복구를 멈춘다. `codeye status`와 관리 화면이 이것을 경고로 보이며, 원인을 고친 뒤 `systemctl --user start <name>`으로 띄우면 감시가 다시 도는 것을 보고 멈춤을 푼다.
+- 다시 띄우지 않는 경우: 운영자가 멈췄을 때(`systemctl --user stop <name>`은 unit을 `inactive`로 두고, `codeye stop`은 상태 디렉터리에 정지 표지를 남긴다. `codeye start`·`up`이 표지를 지운다), 시작 중에 stop해 unit이 `failed (signal)`·`ExecMainStatus=15`(SIGTERM)로 끝났을 때(다른 신호, 예를 들어 시작 중 OOM의 SIGKILL로 끝났으면 다시 띄운다), unit이 시작·정지·reload 중일 때, 다른 `start`·`stop`·백업이 서비스 잠금을 쥐고 있을 때, unit이 없을 때. systemd가 실패 뒤에 ExecStop으로 부른 `codeye stop`(`SERVICE_RESULT`가 `success`가 아님)은 표지를 남기지 않는다.
+- 되풀이 막기: 실패한 시도 뒤에는 2분, 두 번째 실패 뒤에는 4분을 기다린다. 한 시간 안의 최신 세 시도가 모두 실패했으면(`repeated_failures`) 자동 복구를 멈춘다. `codeye status`와 관리 화면이 이것을 경고로 보이며, 원인을 고친 뒤 `systemctl --user start <name>`으로 띄우면 감시가 다시 도는 것을 보고 멈춤을 푼다. 복구는 되지만 곧 다시 죽어 한 시간에 여섯 번을 시도했으면(`too_frequent`) 멈췄다가 한 시간 뒤 다시 시도한다.
 - 기록: `<state_dir>/run/service-recovery.json`(0600)에 최근 20건을 둔다. 요청 전에 `in_progress`로 쓰고, 요청 뒤 프로세스를 다시 살펴 `recovered`·`failed`로 정한다. systemctl이 성공을 돌려줘도 프로세스가 돌지 않으면 `failed`다. 감시가 요청 중에 끊기면 다음 감시가 그 기록을 끝낸다(`interrupted` 또는 확인한 `recovered`). `codeye status`([status](#status)의 `self_recovery`)와 **관리 > 서비스** 탭이 이 파일을 읽는다. DB가 내려간 동안에도 쓸 수 있도록 DB에 두지 않는다.
 - 한계: 프로세스가 살아 있지만 응답하지 않는 경우는 다시 띄우지 않는다. `SERVICE_RESULT`를 넘기지 않는 오래된 systemd(232 이전)에서는 실패 뒤의 ExecStop도 정지 표지를 남겨 다시 띄우지 않는다. 감시 unit과 `ExecReload`·`OOMPolicy`의 동작은 systemd 259의 대리 unit으로 확인했고, 실제 CODEYE 서비스를 이 세 unit으로 띄워 메모리 부족을 겪게 한 시험은 운영 배포에서 확인한다.
 
