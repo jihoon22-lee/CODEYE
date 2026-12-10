@@ -4,7 +4,7 @@
 
 | 영역 | 달라진 점 |
 |---|---|
-| 사용자 서비스 문서 | 머신의 메모리가 바닥나 커널이 unit의 프로세스를 죽이면 systemd 사용자 unit 전체가 멈추고 다시 뜨지 않는다는 것과 다시 시작하는 방법을 [운영](docs/OPERATIONS.md#사용자-서비스)에 적었다. 스스로 다시 뜨게 하는 일은 [다음 작업](docs/ROADMAP.md#지금-상태와-다음-작업)의 열린 항목이다. 릴리스와 운영 배포 행은 끝나 다음 작업에서 지웠다. |
+| 로드맵 | 끝난 릴리스와 운영 배포 행을 [다음 작업](docs/ROADMAP.md#지금-상태와-다음-작업)에서 지웠다. |
 | 사용자 서비스 자동 복구와 인증서 경고 | `codeye service install`이 본 unit과 함께 1분마다 도는 감시 짝(`<name>-watch.service`·`.timer`, `codeye service watch`)을 쓴다. 감시는 unit이 `failed`로 끝났거나(메모리 부족의 `oom-kill` 등) unit은 `active`인데 PostgreSQL·controller·에이전트가 죽었으면 본 unit을 다시 띄우고(`start` 또는 `codeye start`를 부르는 `reload`), 운영자가 `codeye stop`이나 `systemctl --user stop`으로 멈춘 서비스는 그대로 둔다. 본 unit은 `OOMPolicy=continue`라 분석 도구 하나의 메모리 부족이 서비스 전체를 멈추지 않는다. 연이은 실패는 기다렸다가 멈춘다. 최근 자동 복구와 멈춤은 `<state_dir>/run/service-recovery.json`에 남고 `codeye status`(`self_recovery`, issue)와 관리 화면의 서비스 탭에 보인다. 인증서 만료 경고 기간을 30일로 늘리고 `status` issue와 서비스 탭에 경고를 더했다. systemd 259 대리 unit으로 동작을 확인했고 실제 서비스로는 운영 배포에서 확인한다. [A135](docs/DECISIONS.md), [자동 복구](docs/OPERATIONS.md#자동-복구) |
 
 ## v0.2.1 · 2026-12-10
