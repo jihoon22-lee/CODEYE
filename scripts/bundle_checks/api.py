@@ -854,6 +854,11 @@ def check_shared_service_contracts() -> None:
         settings.validate(doc["settings"])
         ensure(doc["settings"]["service_origin"] in [a["origin"] for a in doc["settings"]["service_addresses"]],
                "The address to share is one the service answers on")
+        for r in doc["settings"]["self_recovery"]["recoveries"] if doc["settings"]["self_recovery"] else []:
+            ensure((r["outcome"] == "recovered") == ("running_again_at" in r),
+                   "Only a recovery that brought every process back has a time the service ran again")
+        recs = (doc["settings"]["self_recovery"] or {}).get("recoveries", [])
+        ensure([r["noticed_at"] for r in recs] == sorted((r["noticed_at"] for r in recs), reverse=True), "Recoveries are newest first")
         error.validate(doc["host_refusal"])
         refused = doc["host_refusal"]["error"]
         details = refused.get("details", {})
@@ -878,6 +883,13 @@ def check_shared_service_contracts() -> None:
         ("settings without the service address", lambda d: d["settings"].pop("service_origin")),
         ("settings without the address list", lambda d: d["settings"].pop("service_addresses")),
         ("address of an unknown kind", lambda d: d["settings"]["service_addresses"][0].update(kind="docker")),
+        ("settings without the certificate", lambda d: d["settings"].pop("tls")),
+        ("certificate with its content", lambda d: d["settings"]["tls"].update(pem="-----BEGIN CERTIFICATE-----")),
+        ("settings without the recovery record", lambda d: d["settings"].pop("self_recovery")),
+        ("failed recovery shown as running again", lambda d: d["settings"]["self_recovery"]["recoveries"][0].update(running_again_at="2026-12-10T05:01:02Z")),
+        ("recovery of an unknown outcome", lambda d: d["settings"]["self_recovery"]["recoveries"][0].update(outcome="ok")),
+        ("recoveries oldest first", lambda d: d["settings"]["self_recovery"]["recoveries"].reverse()),
+        ("recovery that found nothing", lambda d: d["settings"]["self_recovery"]["recoveries"][0].update(found=[])),
         ("refused address without the command", lambda d: d["host_refusal"]["error"]["details"].pop("add_command")),
         ("refusal with server folders", lambda d: d["folder_refusal"]["error"].update(details={"readable_folders": ["/srv/private"]})),
         ("provider of another kind", lambda d: d["provider"].update(kind="gitlab")),
