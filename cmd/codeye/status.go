@@ -256,6 +256,9 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 			}
 			fmt.Fprintln(out, prefix+rep.TLS.Text())
 		}
+		if rep.SelfRecovery != nil {
+			writeSelfRecoveryText(out, *rep.SelfRecovery)
+		}
 		for _, g := range rep.GitHub {
 			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
 			if g.Reason != "" {
