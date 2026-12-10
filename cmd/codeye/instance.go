@@ -54,6 +54,8 @@ func runInstance(ctx context.Context, args []string, out, stderr io.Writer) (int
 		return cmdBackup(ctx, args[1:], out, stderr), true
 	case "restore":
 		return cmdRestore(ctx, args[1:], out, stderr), true
+	case "upgrade":
+		return cmdUpgrade(ctx, args[1:], out, stderr), true
 	}
 	return 0, false
 }

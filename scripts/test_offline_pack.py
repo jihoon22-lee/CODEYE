@@ -89,6 +89,7 @@ class Distribution(unittest.TestCase):
         actual = offline_pack.release_doc(page, template, "a" * 40, destination="INSTALL.md")
         self.assertIn("[준비물과 설치](docs/GUIDE.md#첫-시작)", actual)
         self.assertIn("[배포판 업그레이드](docs/OPERATIONS.md#배포판-업그레이드)", actual)
+        self.assertIn("./codeye upgrade --dry-run\n./codeye upgrade\n", actual)
         self.assertIn("[변경 이력](CHANGELOG.md)", actual)
 
     @unittest.skipUnless(shutil.which("go"), "Go toolchain required for binary notices")

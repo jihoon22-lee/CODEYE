@@ -34,6 +34,9 @@ func (l Layout) Lock() (func(), error) { return nil, ErrUnsupported }
 // WatchLock is unsupported outside Linux.
 func (l Layout) WatchLock() (func(), error) { return nil, ErrUnsupported }
 
+// WatchLockFree is unsupported outside Linux.
+func (l Layout) WatchLockFree() (bool, error) { return false, ErrUnsupported }
+
 // Managed operation is Linux-only. Still serialize local config edits on
 // platforms that use the parsing and editing helpers without a service.
 var configEditMu sync.Mutex

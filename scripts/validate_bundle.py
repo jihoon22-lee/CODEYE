@@ -651,6 +651,7 @@ def main() -> None:
     bad = copy.deepcopy(stopped)
     bad["complete"] = True
     expect_invalid("report verify stopped at a revision but complete", validators["report-verify.schema.json"].validate, bad)
+    check_upgrade_output(validators["upgrade.schema.json"], json_file(ROOT / "examples/upgrade.json"))
     role_calls = copy.deepcopy(published)
     role_calls["coverage"]["review_calls"] = [
         {key: call[key] for key in ("role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")}
@@ -796,6 +797,36 @@ def check_additional_observation_example(report: dict, validator) -> int:
     row["applies_to"] = source["path"]
     expect_invalid("new observation outside narrowed scope", lambda r: check_document_comparisons(r, catalog), observed)
     return len(invalid_refs) + 2
+
+
+
+def check_upgrade_output(validator, example):
+    """codeye upgrade --format json (A137): the example validates; an upgrade
+    reported as done with a failed step, a failure after the switch without
+    a failed step or without a next step, a step outside the closed list and
+    a dry run that claims a changed service do not."""
+    validator.validate(example)
+    bad = copy.deepcopy(example)
+    bad["steps"][-1]["result"] = "failed"
+    expect_invalid("upgrade reported as done with a failed check", validator.validate, bad)
+    bad = copy.deepcopy(example)
+    bad["outcome"] = "failed_after_switch"
+    expect_invalid("failure after the switch without a failed step", validator.validate, bad)
+    bad["steps"][-1]["result"] = "failed"
+    bad["next"] = []
+    expect_invalid("failure after the switch without what to do", validator.validate, bad)
+    bad = copy.deepcopy(example)
+    bad["steps"].append({"name": "migrate", "result": "done"})
+    expect_invalid("upgrade step outside the closed list", validator.validate, bad)
+    bad = copy.deepcopy(example)
+    bad["outcome"], bad["dry_run"] = "planned", True
+    expect_invalid("dry run that changed the service", validator.validate, bad)
+    bad = copy.deepcopy(example)
+    bad["outcome"] = "failed_before_switch"
+    expect_invalid("failure before the switch with a changed service", validator.validate, bad)
+    bad = copy.deepcopy(example)
+    bad["database"]["url"] = "postgresql://codeye@127.0.0.1/codeye"
+    expect_invalid("upgrade output carrying a database URL", validator.validate, bad)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,10 @@
 # Runs as an unprivileged user inside a clean distribution image with no
 # network (started by .github/workflows/install.yml). Unpacks the release
 # pack, starts CODEYE twice and records what happened in /out for
-# `install_check.py verify` to judge. It decides nothing itself.
+# `install_check.py verify` to judge. With a second pack in /in2 it starts the
+# service again, upgrades it with the second pack's codeye upgrade (no user
+# unit here: the stop and start path) and stops and starts it again. It
+# decides nothing itself.
 set -u
 
 out=/out
@@ -44,5 +47,21 @@ step up2 ./codeye up --no-open --no-probe
 status status2
 data_marker >"$out/data2.txt"
 step stop2 ./codeye stop
+if [ -d /in2 ]; then
+  step up3 ./codeye up --no-open --no-probe
+  next=$(ls /in2/codeye-*.tar.gz)
+  mkdir -p "$work/next"
+  tar xzf "$next" -C "$work/next"
+  cd "$work"/next/codeye-* || exit 1
+  step upgrade_dry ./codeye upgrade --dry-run --format json
+  step upgrade ./codeye upgrade --format json
+  status status_upgraded
+  step upgrade_again ./codeye upgrade --format json
+  step stop3 ./codeye stop
+  status status_stopped3
+  step up4 ./codeye up --no-open --no-probe
+  status status4
+  step stop4 ./codeye stop
+fi
 # A start that fails leaves its processes behind; do not leave them to the container.
 ./codeye stop >/dev/null 2>&1 || true

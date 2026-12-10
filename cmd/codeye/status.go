@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +62,10 @@ type statusReport struct {
 	// automatic recoveries, the operator's stop mark and whether the watch
 	// gave up.
 	SelfRecovery *httpapi.SelfRecoveryView `json:"self_recovery"`
+	// Upgrade is an unfinished codeye upgrade (its record in
+	// run/upgrade.json touched the service and reached no end); absent
+	// otherwise.
+	Upgrade *upgradeStatus `json:"upgrade,omitempty"`
 	// Retention is the configured retention and the latest controller and
 	// node sweeps with the project deletions in progress or failed (absent
 	// without the database).
@@ -182,6 +188,12 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if issue := tlsIssue(rep.TLS); issue != "" {
 		rep.Issues = append(rep.Issues, issue)
 	}
+	if up := unfinishedUpgrade(layout, runningExecutables(state)); up != nil {
+		rep.Upgrade = up
+		if issue := upgradeIssue(up); issue != "" {
+			rep.Issues = append(rep.Issues, issue)
+		}
+	}
 	sr := httpapi.SelfRecoveryOf(layout.Root)
 	rep.SelfRecovery = &sr
 	rep.Issues = append(rep.Issues, recoveryIssues(sr, healthy && len(state.Issues) == 0)...)
@@ -255,6 +267,19 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		if rep.SelfRecovery != nil {
 			writeSelfRecoveryText(out, *rep.SelfRecovery)
+		}
+		if up := rep.Upgrade; up != nil && up.PreviousRuns {
+			fmt.Fprintf(out, "upgrade: an earlier upgrade to %s ended in phase %s at %s; the previous release %s runs again, so the next upgrade starts over (log %s)\n",
+				up.To, up.Phase, up.UpdatedAt.Local().Format(time.RFC3339), up.From, up.Log)
+		} else if up != nil && up.Phase == phaseChecksFailed {
+			fmt.Fprintf(out, "upgrade WARNING: %s runs, but the checks after the switch %s failed at %s (see %s); run %s upgrade again to repeat them, or %s upgrade --accept-checks once you judged them (schema and reports_after cannot be accepted; backup %s)\n",
+				up.To, strings.Join(up.FailedChecks, ", "), up.UpdatedAt.Local().Format(time.RFC3339), up.Log, up.To, up.To, up.Backup)
+		} else if up != nil && up.Phase == phaseRestoreIncomplete {
+			fmt.Fprintf(out, "upgrade WARNING: the upgrade to %s did not stop the previous release, and bringing it back under its unit and the service watch did not hold at %s: %s (log %s)\n",
+				up.To, up.UpdatedAt.Local().Format(time.RFC3339), strings.Join(up.Problems, "; "), up.Log)
+		} else if up != nil {
+			fmt.Fprintf(out, "upgrade WARNING: the upgrade from %s to %s stopped in phase %s at %s; run %s upgrade again to finish it (backup %s, log %s)\n",
+				up.From, up.To, up.Phase, up.UpdatedAt.Local().Format(time.RFC3339), up.To, up.Backup, up.Log)
 		}
 		for _, g := range rep.GitHub {
 			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
@@ -410,4 +435,79 @@ func writeSelfRecoveryText(out io.Writer, log httpapi.SelfRecoveryView) {
 		}
 		fmt.Fprintln(out, line)
 	}
+}
+
+// upgradeStatus is the unfinished upgrade codeye status reports.
+type upgradeStatus struct {
+	Phase     string    `json:"phase"`
+	UpdatedAt time.Time `json:"updated_at"`
+	From      string    `json:"from"`
+	To        string    `json:"to"`
+	Backup    string    `json:"backup_set"`
+	// Log is the upgrade's own log of its steps.
+	Log string `json:"log"`
+	// FailedChecks are the checks after the switch that failed
+	// (checks_failed); Problems what is still wrong (restore_incomplete).
+	FailedChecks []string `json:"failed_checks,omitempty"`
+	Problems     []string `json:"problems,omitempty"`
+	// PreviousRuns: the record's previous release runs in full again; the
+	// record is shown, no issue is raised.
+	PreviousRuns bool `json:"previous_release_runs"`
+}
+
+// upgradeIssue is the status issue of an upgrade record ("" for none).
+func upgradeIssue(up *upgradeStatus) string {
+	switch {
+	case up.PreviousRuns:
+		// The operator runs the previous release again; the next upgrade
+		// starts over, so the record is information only.
+		return ""
+	case up.Phase == phaseChecksFailed:
+		return "upgrade_checks_failed"
+	case up.Phase == phaseRestoreIncomplete:
+		return "upgrade_restore_incomplete"
+	}
+	return "upgrade_unfinished"
+}
+
+// runningExecutables are the executables of the running controller and
+// agent, by role.
+func runningExecutables(state instance.Consistency) map[string]string {
+	out := map[string]string{}
+	for _, p := range state.Processes {
+		if p.State == instance.ProcRunning && p.Record != nil {
+			out[p.Role] = p.Record.Executable
+		}
+	}
+	return out
+}
+
+// unfinishedUpgrade reads run/upgrade.json: an upgrade that touched the
+// service and reached no end (it was interrupted, or it failed and left the
+// service as its output said) or whose checks after the switch failed, nil
+// otherwise.
+func unfinishedUpgrade(layout instance.Layout, running map[string]string) *upgradeStatus {
+	raw, err := os.ReadFile(filepath.Join(layout.RunDir(), upgradeRecordFile))
+	if err != nil {
+		return nil
+	}
+	var r upgradeRecord
+	if json.Unmarshal(raw, &r) != nil || (!upgradeUnfinished(r.Phase) && r.Phase != phaseChecksFailed && r.Phase != phaseRestoreIncomplete) {
+		return nil
+	}
+	at := r.UpdatedAt
+	if at.IsZero() {
+		at = r.StartedAt
+	}
+	log := ""
+	if r.Dir != "" {
+		log = filepath.Join(r.Dir, "logs", "upgrade.log")
+	}
+	from := r.From.Executable
+	// A restore that did not hold is reported although the previous release
+	// runs: it runs without the unit and the watch looking after it.
+	previous := r.Phase != phaseRestoreIncomplete && from != "" && from != r.To.Executable &&
+		running[instance.RoleController] == from && running[instance.RoleAgent] == from
+	return &upgradeStatus{Phase: r.Phase, UpdatedAt: at, From: from, To: r.To.Executable, Backup: r.Backup, Log: log,
+		FailedChecks: r.FailedChecks, Problems: r.Problems, PreviousRuns: previous}
 }

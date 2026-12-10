@@ -16,7 +16,14 @@ and as an unprivileged user; `verify` then checks the recorded files:
 - `stop` succeeded and the database then reads `stopped`;
 - the second `up` did not initialize again, kept the same data directory file
   (inode and time of PG_VERSION) and shows `bundled` again; the last `stop`
-  succeeded.
+  succeeded;
+- with a second pack (upgrade_expected): `codeye upgrade --dry-run` of the
+  second pack planned without a failed check, `codeye upgrade` upgraded from
+  the first pack's executable to the second's with a backup made by the first,
+  the service then runs the second pack's executable on its own bundled
+  PostgreSQL with no process left in the first pack's directory, a second
+  `codeye upgrade` finds nothing to upgrade (exit 3), and `stop`, `up`, `stop`
+  still work.
 
 Stdlib only.
 """
@@ -98,6 +105,62 @@ def verify(directory: Path) -> list[str]:
     d1, d2 = (read(directory, "data1.txt") or "").strip(), (read(directory, "data2.txt") or "").strip()
     if not d1 or d1 != d2:
         problems.append(f"the data directory was not reused (PG_VERSION before {d1!r}, after {d2!r})")
+    if (directory / "upgrade_expected").is_file():
+        problems += upgrade_problems(directory)
+    return problems
+
+
+def step_code(directory: Path, step: str) -> str:
+    return (read(directory, f"{step}.code") or "missing").strip()
+
+
+def upgrade_problems(directory: Path) -> list[str]:
+    """The upgrade to the second pack (codeye upgrade, A137)."""
+    problems: list[str] = []
+    for step, want in (("up3", "0"), ("upgrade_dry", "0"), ("upgrade", "0"), ("upgrade_again", "3"), ("stop3", "0"), ("up4", "0"), ("stop4", "0")):
+        code = step_code(directory, step)
+        if code != want:
+            tail = (read(directory, f"{step}.err") or "").strip().splitlines()[-5:]
+            problems.append(f"{step} exited {code}, expected {want}" + (": " + " | ".join(tail) if tail else ""))
+
+    def result(step: str) -> dict:
+        try:
+            return json.loads(read(directory, f"{step}.out") or "")
+        except ValueError:
+            problems.append(f"{step}: the output is not JSON")
+            return {}
+
+    dry, done, again = result("upgrade_dry"), result("upgrade"), result("upgrade_again")
+    if dry and (dry.get("outcome") != "planned" or any(s.get("result") == "failed" for s in dry.get("steps", []))):
+        problems.append(f"the dry run did not plan cleanly: {dry.get('outcome')!r}")
+    new_exe = ""
+    if done:
+        failed = [s.get("name") for s in done.get("steps", []) if s.get("result") == "failed"]
+        if done.get("outcome") != "upgraded" or failed:
+            problems.append(f"the upgrade was {done.get('outcome')!r} (failed steps: {failed})")
+        old_exe, new_exe = done.get("from", {}).get("executable", ""), done.get("to", {}).get("executable", "")
+        if "/next/" in old_exe or "/next/" not in new_exe:
+            problems.append(f"the upgrade went from {old_exe!r} to {new_exe!r}, not from the first pack to the second")
+        if (done.get("backup") or {}).get("made_with") != "previous":
+            problems.append("the backup was not made with the previous executable")
+        bin_dir = (done.get("database") or {}).get("bin_dir", "")
+        if not new_exe or not bin_dir.startswith(new_exe.rsplit("/", 1)[0] + "/postgres/"):
+            problems.append(f"after the upgrade PostgreSQL runs from {bin_dir!r}, not the second pack")
+        if done.get("old_release_in_use"):
+            problems.append(f"processes still run from the first pack: {done['old_release_in_use']}")
+    if again and again.get("outcome") != "nothing_to_upgrade":
+        problems.append(f"a second upgrade was {again.get('outcome')!r}, not nothing_to_upgrade")
+    for label, name, want in (("status after the upgrade", "status_upgraded.json", "running"), ("status after the stop", "status_stopped3.json", "stopped"),
+                              ("status after up with the upgraded pack", "status4.json", "running")):
+        problems += status_problems(label, read(directory, name), want)
+        if want == "running" and new_exe:
+            try:
+                procs = json.loads(read(directory, name) or "").get("processes", [])
+            except ValueError:
+                procs = []
+            exes = sorted({p.get("executable") for p in procs})
+            if exes != [new_exe]:
+                problems.append(f"{label}: the processes run {exes}, not {new_exe}")
     return problems
 
 

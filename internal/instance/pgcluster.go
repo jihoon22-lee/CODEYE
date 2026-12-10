@@ -594,6 +594,10 @@ func runPG(ctx context.Context, program string, args []string, timeout time.Dura
 		}
 	}
 	cmd.Dir = os.TempDir()
+	// Its own process group: an interrupt typed at the terminal reaches the
+	// codeye command, which decides (codeye upgrade finishes a started
+	// switch), and the context's end ends the whole group.
+	boundProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	var out cappedBuffer
 	cmd.Stdout = &out

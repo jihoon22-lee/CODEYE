@@ -68,6 +68,78 @@ class Verify(unittest.TestCase):
         self.assertTrue(any("expected 'stopped'" in p for p in problems))
 
 
+def upgraded(directory: Path) -> None:
+    new = "/w/next/codeye-0.2.2-linux-amd64/codeye"
+    run = {"outcome": "upgraded", "steps": [{"name": "start", "result": "done"}], "from": {"executable": "/w/codeye-0.2.1-linux-amd64/codeye"},
+           "to": {"executable": new}, "backup": {"made_with": "previous"}, "database": {"bin_dir": "/w/next/codeye-0.2.2-linux-amd64/postgres/bin"},
+           "old_release_in_use": []}
+
+    def running():
+        doc = json.loads(status(bin_dir="/w/next/codeye-0.2.2-linux-amd64/postgres/bin"))
+        doc["processes"] = [{"role": "controller", "executable": new}, {"role": "agent", "executable": new}]
+        return json.dumps(doc)
+
+    files = {"upgrade_expected": "", "upgrade_dry.out": json.dumps({"outcome": "planned", "steps": []}), "upgrade.out": json.dumps(run),
+             "upgrade_again.out": json.dumps({"outcome": "nothing_to_upgrade"}), "status_upgraded.json": running(),
+             "status_stopped3.json": status("stopped"), "status4.json": running(), "upgrade_again.code": "3\n"}
+    for step in ("up3", "upgrade_dry", "upgrade", "stop3", "up4", "stop4"):
+        files[f"{step}.code"] = "0\n"
+    for name, body in files.items():
+        (directory / name).write_text(body)
+
+
+class Upgrade(unittest.TestCase):
+    """TC-1164: the upgrade to a second pack in the install check."""
+
+    def run_with(self, change):
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            good(directory)
+            upgraded(directory)
+            change(directory)
+            return install_check.verify(directory)
+
+    def test_a_clean_upgrade_passes(self):
+        self.assertEqual(self.run_with(lambda d: None), [])
+
+    def test_without_the_marker_nothing_is_required(self):
+        with tempfile.TemporaryDirectory() as d:
+            good(Path(d))
+            self.assertEqual(install_check.verify(Path(d)), [])
+
+    def test_a_failed_or_partial_upgrade_fails(self):
+        def change(d):
+            doc = json.loads((d / "upgrade.out").read_text())
+            doc["outcome"], doc["steps"] = "failed_after_switch", [{"name": "rows", "result": "failed"}]
+            (d / "upgrade.out").write_text(json.dumps(doc))
+            (d / "upgrade.code").write_text("5\n")
+        problems = self.run_with(change)
+        self.assertTrue(any("upgrade exited 5" in p for p in problems), problems)
+        self.assertTrue(any("failed_after_switch" in p and "rows" in p for p in problems), problems)
+
+    def test_the_old_pack_still_in_use_or_its_postgres_fails(self):
+        def change(d):
+            doc = json.loads((d / "upgrade.out").read_text())
+            doc["database"]["bin_dir"] = "/w/codeye-0.2.1-linux-amd64/postgres/bin"
+            doc["old_release_in_use"] = ["pid 7 /w/codeye-0.2.1-linux-amd64/postgres/bin/postgres"]
+            (d / "upgrade.out").write_text(json.dumps(doc))
+        problems = self.run_with(change)
+        self.assertTrue(any("not the second pack" in p for p in problems), problems)
+        self.assertTrue(any("still run from the first pack" in p for p in problems), problems)
+
+    def test_processes_of_the_old_executable_after_the_upgrade_fail(self):
+        def change(d):
+            doc = json.loads((d / "status4.json").read_text())
+            doc["processes"][1]["executable"] = "/w/codeye-0.2.1-linux-amd64/codeye"
+            (d / "status4.json").write_text(json.dumps(doc))
+        self.assertTrue(any("the processes run" in p for p in self.run_with(change)))
+
+    def test_a_second_upgrade_must_find_nothing(self):
+        problems = self.run_with(lambda d: ((d / "upgrade_again.code").write_text("0\n"), (d / "upgrade_again.out").write_text(json.dumps({"outcome": "upgraded"}))))
+        self.assertTrue(any("upgrade_again exited 0, expected 3" in p for p in problems), problems)
+        self.assertTrue(any("not nothing_to_upgrade" in p for p in problems), problems)
+
+
 class Pin(unittest.TestCase):
     def pin(self, entry):
         d = tempfile.TemporaryDirectory()
