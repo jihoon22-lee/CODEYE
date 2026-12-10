@@ -219,8 +219,9 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 	}
 	ag.mu.Lock()
 	for _, w := range ag.workers {
-		if reportedIdle[w.id] && w.state == nodeproto.WorkerIdle && w.att == nil {
-			// The controller now knows this worker idle and may lease to it.
+		if reportedIdle[w.id] && w.state == nodeproto.WorkerIdle && w.att == nil && !w.claimInFlight {
+			// The controller now knows this worker idle and may lease to it. A
+			// worker with a claim in flight is idle only until that answer.
 			w.registered = true
 		}
 	}

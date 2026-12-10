@@ -61,6 +61,16 @@ type fakeController struct {
 	// in the order received.
 	recoveryOffers  []nodeproto.OperatorRecovery
 	recoveryAnswers map[string][]nodeproto.OperatorRecoveryResult
+	// claimHold, when set, runs at the start of every claim request before
+	// it is answered (without f.mu held).
+	claimHold func(worker string)
+	// claimsInFlight counts each worker's claim requests not yet answered;
+	// overlapClaims counts claims that arrived while another of the same
+	// worker was in flight, replayedClaims claims answered from a stored
+	// key, busyClaims claims refused because the worker held a lease.
+	claimsInFlight                            map[string]int
+	overlapClaims, replayedClaims, busyClaims int
+	claimArrived                              chan string
 	// noRecoveryField makes the fake behave as a controller that predates the
 	// field: it rejects a heartbeat that carries it.
 	noRecoveryField bool
@@ -104,6 +114,8 @@ type fakeAttempt struct {
 	tasks     map[string]int64
 	runStatus string
 	complete  *nodeproto.CompleteRequest
+	// cleanedUp: a cleanup report for the attempt was accepted.
+	cleanedUp bool
 }
 
 type fakeArtifact struct {
@@ -321,6 +333,9 @@ func (f *fakeController) nodeHeartbeat(w http.ResponseWriter, r *http.Request, n
 			code := "conflict"
 			res.Accepted, res.Code = false, &code
 		}
+		if a := f.attempts[rep.AttemptID]; a != nil && res.Accepted {
+			a.cleanedUp = true
+		}
 		resp.CleanupResults = append(resp.CleanupResults, res)
 	}
 	ok(w, 200, resp)
@@ -334,9 +349,30 @@ func (f *fakeController) claim(w http.ResponseWriter, r *http.Request, node stri
 		return
 	}
 	f.mu.Lock()
+	if f.claimsInFlight == nil {
+		f.claimsInFlight = map[string]int{}
+	}
+	if f.claimsInFlight[req.WorkerID] > 0 {
+		f.overlapClaims++
+	}
+	f.claimsInFlight[req.WorkerID]++
+	hold, arrived := f.claimHold, f.claimArrived
+	f.mu.Unlock()
+	if arrived != nil {
+		select {
+		case arrived <- req.WorkerID:
+		default:
+		}
+	}
+	if hold != nil {
+		hold(req.WorkerID)
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.claimsInFlight[req.WorkerID]--
 	f.claims++
 	if prev, seen := f.claimKeys[key]; seen {
+		f.replayedClaims++
 		if prev == nil {
 			ok(w, 204, nil)
 		} else {
@@ -344,7 +380,13 @@ func (f *fakeController) claim(w http.ResponseWriter, r *http.Request, node stri
 		}
 		return
 	}
-	if f.workers[req.WorkerID] != nodeproto.WorkerIdle {
+	// As the controller does, a worker that still holds an unfinished lease is
+	// refused whatever its last heartbeat said: a heartbeat sent before the
+	// node saw the lease still reports the worker idle.
+	if f.workers[req.WorkerID] != nodeproto.WorkerIdle || f.holdsLease(req.WorkerID) {
+		if f.holdsLease(req.WorkerID) {
+			f.busyClaims++
+		}
 		fail(w, 409, "CONFLICT")
 		return
 	}
@@ -364,6 +406,18 @@ func (f *fakeController) claim(w http.ResponseWriter, r *http.Request, node stri
 	f.claimKeys[key] = resp
 	f.workers[req.WorkerID] = nodeproto.WorkerBusy
 	ok(w, 200, resp)
+}
+
+// holdsLease reports whether the worker has an attempt that is neither
+// completed, cleaned up nor expired (the controller's leased attempt; an
+// expired lease, recovery_required there, is not modelled). Called with f.mu held.
+func (f *fakeController) holdsLease(worker string) bool {
+	for _, a := range f.attempts {
+		if a.lease.WorkerID == worker && a.complete == nil && !a.cleanedUp && time.Now().Before(a.lease.ExpiresAt) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeController) owned(a *fakeAttempt, worker string, epoch int64) bool {
