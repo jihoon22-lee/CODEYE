@@ -574,6 +574,82 @@ describe('shared service', () => {
     expect(document.getElementById('service-addresses')).toBeNull();
   });
 
+  // TC-1122: the service tab shows the certificate's end date, warns within 30 days and more strongly once expired.
+  it('warns about the certificate within 30 days and more strongly once it expired', async () => {
+    const h = a.health;
+    const cert = (state: string, days: number) => ({ path: '/etc/codeye/cert.pem', state, not_after: '2026-12-31T00:00:00Z', days_remaining: days, subject: 'CN=codeye.example', position: 1, chain_length: 1 });
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, tls: cert('valid', 75), self_recovery: null }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const health = () => document.querySelector('[data-service-health]')!;
+    expect(health().querySelector('[data-cert="valid"]')!.textContent).toBe(h.certValid('2026-12-31', 75));
+    expect(within(health() as HTMLElement).queryByRole('alert')).toBeNull();
+    expect(health().querySelector('[data-self-recovery]')).toBeNull();
+    cleanup();
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, tls: cert('expiring', 21), self_recovery: null }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const expiring = health().querySelector('[data-cert="expiring"]')!;
+    expect(expiring.getAttribute('role')).toBe('alert');
+    expect(expiring.textContent).toContain(h.certExpiring('2026-12-31', 21));
+    expect(expiring.textContent).toContain('/etc/codeye/cert.pem');
+    expect(expiring.classList.contains('tone-bad')).toBe(false);
+    cleanup();
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, tls: cert('expired', -3), self_recovery: null }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const expired = health().querySelector('[data-cert="expired"]')!;
+    expect(expired.getAttribute('role')).toBe('alert');
+    expect(expired.classList.contains('tone-bad')).toBe(true);
+    expect(expired.textContent).toContain(h.certExpired('2026-12-31', 3));
+  });
+
+  // TC-1123: the service tab lists the automatic recoveries newest first, a failed one never as recovered, and says when the
+  // watch gave up, when the operator's stop turned it off and when the record cannot be read.
+  it('lists automatic recoveries with failures and giving up visible', async () => {
+    const h = a.health;
+    const recovery = {
+      recoveries: [
+        { noticed_at: '2026-12-10T05:00:00Z', found: ['agent'], unit_result: null, action: 'reload_unit', outcome: 'failed', finished_at: '2026-12-10T05:01:00Z', running_again_at: null, detail: 'still not running: agent' },
+        { noticed_at: '2026-12-10T03:00:00Z', found: ['unit_failed', 'postgres', 'controller', 'agent'], unit_result: 'oom-kill', action: 'start_unit', outcome: 'recovered', finished_at: '2026-12-10T03:00:40Z', running_again_at: '2026-12-10T03:00:40Z' },
+      ],
+      operator_stop: null, gave_up: { at: '2026-12-10T05:20:00Z', reason: 'repeated_failures', attempts: 3 }, record_unreadable: false,
+    };
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, tls: null, self_recovery: recovery }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const box = document.querySelector('[data-self-recovery]') as HTMLElement;
+    expect(box.querySelector('[data-gave-up]')!.getAttribute('role')).toBe('alert');
+    expect(box.querySelector('[data-gave-up]')!.textContent).toContain(h.giveUpReasons.repeated_failures);
+    expect(box.querySelector('[data-recovery-failed-count]')!.textContent).toBe(h.failedCount(1));
+    const rows = within(within(box).getByRole('table', { name: h.caption })).getAllByRole('row').slice(1);
+    expect(rows.map(r => r.getAttribute('data-outcome'))).toEqual(['failed', 'recovered']);
+    expect(rows[0]!.textContent).toContain(h.outcomes.failed);
+    expect(rows[0]!.textContent).not.toContain(h.outcomes.recovered);
+    expect(rows[0]!.textContent).toContain(h.notRunningAgain);
+    expect(rows[1]!.textContent).toContain(`${h.found.unit_failed}, PostgreSQL, controller, ${h.found.agent}`);
+    expect(rows[1]!.textContent).toContain(h.unitResult('oom-kill'));
+    expect(rows[1]!.textContent).toContain(h.outcomes.recovered);
+    expect(document.querySelector('[data-cert]')).toBeNull();
+    cleanup();
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, tls: null,
+      self_recovery: { recoveries: [], operator_stop: { at: '2026-12-10T06:00:00Z', by: 'codeye_stop' }, gave_up: null, record_unreadable: false } }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const quiet = document.querySelector('[data-self-recovery]') as HTMLElement;
+    expect(quiet.querySelector('[data-operator-stop]')).not.toBeNull();
+    expect(quiet.textContent).toContain(h.recoveryNone);
+    expect(within(quiet).queryByRole('table')).toBeNull();
+    cleanup();
+    await openAdmin({ 'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, tls: null,
+      self_recovery: { recoveries: [], operator_stop: null, gave_up: null, record_unreadable: true } }) });
+    adminTab(a.tabs.service);
+    await flush();
+    const unreadable = document.querySelector('[data-self-recovery]') as HTMLElement;
+    expect(within(unreadable).getByRole('alert').textContent).toBe(h.recoveryUnreadable);
+    expect(unreadable.textContent).not.toContain(h.recoveryNone);
+  });
+
   it('approves a Git host', async () => {
     let hosts = [{ id: 'gh', kind: 'github', host: 'github.com', api_url: null }];
     const { calls } = await openAdmin({

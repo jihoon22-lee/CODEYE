@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { LoadError, Skeleton } from './LoadState';
 import { userLabel, type AdminProvider, type UserView } from './accounts';
 import { AdminUsers } from './AdminUsers';
+import { ServiceHealth } from './ServiceHealth';
 import { ApiError, type Api, type ServiceAddress, type ServiceAddressKind, type ServiceSettings } from './api';
 import { CopyText } from './CopyText';
 import { AuditLog, type ActorOption } from './AuditLog';
@@ -96,6 +97,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
     </nav>
     <section className="section" aria-labelledby="admin-tab-title">
       <h2 id="admin-tab-title">{s.tabs[tab]}</h2>
+      {tab === 'service' && current && <ServiceHealth tls={current.tls} recovery={current.self_recovery} />}
       {tab === 'service' && current && <div id="service-address" className="field">
         <span>{s.serviceAddress}: </span>
         {current.service_origin ? <><CopyText text={current.service_origin} id="service-address-value" /><small className="small">{s.serviceAddressHelp}</small></>
