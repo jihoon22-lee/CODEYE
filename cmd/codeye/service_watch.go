@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
 
@@ -188,10 +189,34 @@ func countedAttempts(log instance.ServiceRecoveryLog, now time.Time) []instance.
 	return out
 }
 
-// watchLockWait bounds how long the watch waits for the service lock after
-// its request (systemctl returns when the job ended, so the lock is normally
-// free at once).
-var watchLockWait = 30 * time.Second
+// The watch's own bounded waits. The watch unit's TimeoutStartSec
+// (watchUnitTimeoutSeconds) must cover their worst-case sum.
+const (
+	// watchShowTimeout bounds one systemctl show; the watch asks at most
+	// twice (before and under the service lock).
+	watchShowTimeout = 30 * time.Second
+	// watchProbeTimeout bounds the PostgreSQL state read of one probe; the
+	// watch probes at most three times (without the lock, under it, after the
+	// request). The rest of a probe (process records, a 0.5 s listen dial)
+	// is covered by watchProbeSlack.
+	watchProbeTimeout = 30 * time.Second
+	watchProbeSlack   = 5 * time.Second
+	// watchRunTimeout bounds the systemctl start/reload: the main unit's
+	// start budget and a minute.
+	watchRunTimeout = time.Duration(unitStartTimeoutSeconds+60) * time.Second
+	// watchLockWait bounds the wait for the service lock after the request
+	// (systemctl returns when the job ended, so it is normally free at once).
+	watchLockWait = 30 * time.Second
+)
+
+// watchUnitTimeoutSeconds is the watch unit's TimeoutStartSec: 2 shows (60 s)
+// + 3 probes (3 × 35 s = 105 s) + the request (360 s) + the lock wait (30 s)
+// = 555 s, and 45 s for the record writes and the process start = 600 s.
+const watchUnitTimeoutSeconds = 600
+
+// watchWorstCase is the sum the comment above spells out (a test keeps the
+// two in step).
+const watchWorstCase = 2*watchShowTimeout + 3*(watchProbeTimeout+watchProbeSlack) + watchRunTimeout + watchLockWait
 
 func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Writer) int {
 	cfg, layout, ok := loadInstanceConfig("service watch", []string{"--config", config}, stderr, nil)
@@ -199,14 +224,51 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		return 2
 	}
 	unit := name + ".service"
-	// A first look without the service lock, as codeye status takes it when
-	// busy: on the healthy path the watch must not make a codeye up, start,
-	// stop or backup that starts in the same instant fail with the lock busy.
-	if quick, err := layout.ReadServiceRecovery(); err == nil && len(watchQuickProbe(ctx, cfg, layout)) == 0 &&
-		quick.GaveUp == nil && (len(quick.Recoveries) == 0 || quick.Recoveries[0].Outcome != instance.RecoveryInProgress) {
+	// One watch at a time: a second one (by hand while the timer's waits
+	// inside systemctl) must not finish the first one's live request.
+	releaseWatch, err := layout.WatchLock()
+	if errors.Is(err, instance.ErrBusy) {
+		fmt.Fprintln(out, "service watch: another watch is running")
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "service watch:", err)
+		return 1
+	}
+	defer releaseWatch()
+	// Everything up to the decision that something must be done is read
+	// without the service lock, so the steady states (running, stopped by
+	// the operator, unit stopped) never make a codeye up, start, stop or
+	// backup starting in the same instant fail with the lock busy.
+	log, err := layout.ReadServiceRecovery()
+	if err != nil {
+		// It may hold the operator's stop: do nothing until codeye start,
+		// up or stop rewrites it.
+		fmt.Fprintln(stderr, "service watch: not recovering:", err, "(codeye start, up or stop rewrites it)")
+		return 1
+	}
+	state, err := watchManager.show(ctx, unit)
+	if err != nil {
+		fmt.Fprintln(stderr, "service watch: cannot read the state of", unit+":", err)
+		return 1
+	}
+	pending := len(log.Recoveries) > 0 && log.Recoveries[0].Outcome == instance.RecoveryInProgress
+	switch {
+	case state.Load != "loaded":
+		fmt.Fprintln(out, "service watch:", watchUnitMissing)
+		return 0
+	case state.Active == "inactive" && !pending:
+		fmt.Fprintln(out, "service watch:", watchUnitStopped)
+		return 0
+	case log.OperatorStop != nil && !pending:
+		fmt.Fprintln(out, "service watch:", watchOperatorStopped)
+		return 0
+	}
+	if !pending && log.GaveUp == nil && len(watchQuickProbe(ctx, cfg, layout)) == 0 {
 		fmt.Fprintln(out, "service watch:", watchRunning)
 		return 0
 	}
+	// Something looks dead, or the record needs finishing: under the lock.
 	unlock, err := layout.Lock()
 	if errors.Is(err, instance.ErrBusy) {
 		fmt.Fprintln(out, "service watch:", watchBusy)
@@ -222,20 +284,21 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 			unlock()
 		}
 	}()
-	log, err := layout.ReadServiceRecovery()
-	if err != nil {
-		// A corrupt record is replaced by the next write; say so once.
-		fmt.Fprintln(stderr, "service watch:", err)
+	if log, err = layout.ReadServiceRecovery(); err != nil {
+		fmt.Fprintln(stderr, "service watch: not recovering:", err, "(codeye start, up or stop rewrites it)")
+		return 1
 	}
-	now := watchNow()
-	dead := watchProbe(ctx, cfg, layout)
-	state, err := watchManager.show(ctx, unit)
-	if err != nil {
+	// The unit first, then the processes: a start that finished in between
+	// shows as running and is not recovered again.
+	if state, err = watchManager.show(ctx, unit); err != nil {
 		fmt.Fprintln(stderr, "service watch: cannot read the state of", unit+":", err)
 		return 1
 	}
+	now := watchNow()
+	dead := watchProbe(ctx, cfg, layout)
 	changed := false
-	// A recovery whose watch ended before it looked again is finished now.
+	// A recovery whose watch ended before it looked again is finished now
+	// (this watch holds the watch lock, so no other watch waits for it).
 	if len(log.Recoveries) > 0 && log.Recoveries[0].Outcome == instance.RecoveryInProgress {
 		r := &log.Recoveries[0]
 		at := now.UTC()
@@ -245,6 +308,7 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		} else {
 			r.Outcome, r.Detail = instance.RecoveryInterrupted, "the check after the request did not finish; not running: "+strings.Join(dead, ", ")
 		}
+		log.Request = nil
 		changed = true
 	}
 	if liftExpiredGiveUp(&log, now) {
@@ -285,6 +349,9 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		entry.UnitResult = state.Result
 	}
 	log.Recoveries = append([]instance.ServiceRecovery{entry}, log.Recoveries...)
+	// The unit's codeye start reads this to know the watch asked: it then
+	// refuses to start over an operator's stop and never removes it.
+	log.Request = watchRequest(d.action, now)
 	if err := layout.WriteServiceRecovery(log); err != nil {
 		// Without a record the attempt would not count toward the limits.
 		fmt.Fprintln(stderr, "service watch: cannot write the recovery record; not recovering:", err)
@@ -298,7 +365,7 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		verb = "reload"
 	}
 	fmt.Fprintf(out, "service watch: not running: %s; systemctl --user %s %s\n", strings.Join(entry.Found, ", "), verb, unit)
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(unitStartTimeoutSeconds+60)*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, watchRunTimeout)
 	runErr := watchManager.run(runCtx, verb, unit)
 	cancel()
 	deadline := time.Now().Add(watchLockWait)
@@ -321,6 +388,7 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 		fmt.Fprintln(stderr, "service watch:", err)
 		return 1
 	}
+	log.Request = nil
 	i := -1
 	for k := range log.Recoveries {
 		if log.Recoveries[k].NoticedAt.Equal(entry.NoticedAt) && log.Recoveries[k].Outcome == instance.RecoveryInProgress {
@@ -344,6 +412,9 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 	default:
 		r.Outcome = instance.RecoveryFailed
 		r.Detail = "still not running: " + strings.Join(after, ", ")
+		if log.OperatorStop != nil {
+			r.Detail = "the operator stopped the service during the request; " + r.Detail
+		}
 		if runErr != nil {
 			r.Detail = "systemctl --user " + verb + " failed (" + runErr.Error() + "); " + r.Detail
 		}
@@ -360,6 +431,17 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 	return 0
 }
 
+// watchRequest names this watch process for the unit's codeye start (nil
+// when its identity cannot be read; the start then counts as the
+// operator's, as before the request existed).
+var watchRequest = func(action string, now time.Time) *instance.WatchRequest {
+	id, err := procid.Read(os.Getpid())
+	if err != nil {
+		return nil
+	}
+	return &instance.WatchRequest{PID: os.Getpid(), StartTime: id.StartTime, At: now.UTC(), Action: action}
+}
+
 // serviceRolesNotRunning lists the service processes that are not running:
 // the managed PostgreSQL (only when its state can be read; an unreadable
 // state is not a reason to restart) and the recorded controller and agent.
@@ -368,7 +450,7 @@ func cmdServiceWatch(ctx context.Context, name, config string, out, stderr io.Wr
 func serviceRolesNotRunning(ctx context.Context, cfg *instance.Config, layout instance.Layout, locked bool) []string {
 	var dead []string
 	if cfg.Managed() {
-		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		dctx, cancel := context.WithTimeout(ctx, watchProbeTimeout)
 		db, err := instanceDatabase(dctx, cfg, layout, dbOptions{notices: io.Discard})
 		cancel()
 		if err == nil && db.cluster.Bin.Dir != "" && !db.running {
@@ -389,7 +471,7 @@ type systemctlManager struct{}
 
 func (systemctlManager) show(ctx context.Context, unit string) (unitState, error) {
 	var buf bytes.Buffer
-	if err := systemctlCapture(ctx, &buf, 30*time.Second, "show", unit, "--property=LoadState,ActiveState,SubState,Result,ExecMainStatus"); err != nil {
+	if err := systemctlCapture(ctx, &buf, watchShowTimeout, "show", unit, "--property=LoadState,ActiveState,SubState,Result,ExecMainStatus"); err != nil {
 		return unitState{}, err
 	}
 	return parseUnitState(buf.String()), nil

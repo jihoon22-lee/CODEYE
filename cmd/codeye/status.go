@@ -356,6 +356,11 @@ func recoveryIssues(log httpapi.SelfRecoveryView, running bool) []string {
 	if log.RecordUnreadable {
 		issues = append(issues, "service_recovery_record_unreadable")
 	}
+	if log.OperatorStop != nil {
+		// Stopped on purpose: the watch does nothing, so an earlier failure
+		// or giving up is no longer something to act on.
+		return issues
+	}
 	if log.GaveUp != nil {
 		issues = append(issues, "service_recovery_stopped")
 	}

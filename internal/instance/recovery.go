@@ -94,6 +94,26 @@ const (
 	GiveUpTooFrequent      = "too_frequent"
 )
 
+// WatchRequest names the watch process that asked systemd to start or
+// reload the unit, while it waits for the request. codeye start run by the
+// unit tells from it that the watch, not the operator, asked (A135).
+type WatchRequest struct {
+	PID       int       `json:"pid"`
+	StartTime uint64    `json:"start_time"`
+	At        time.Time `json:"at"`
+	Action    string    `json:"action"`
+}
+
+// Waiting reports whether the watch that made the request still runs (it
+// waits inside systemctl while the unit's codeye start runs).
+func (w *WatchRequest) Waiting() bool {
+	if w == nil || w.PID <= 1 {
+		return false
+	}
+	r := Record{PID: w.PID, StartTime: w.StartTime}
+	return r.State() == ProcRunning
+}
+
 // ServiceRecoveryLog is the record file.
 type ServiceRecoveryLog struct {
 	SchemaVersion string `json:"schema_version"`
@@ -104,6 +124,8 @@ type ServiceRecoveryLog struct {
 	// CountFrom: attempts noticed before it do not count toward giving up
 	// (set when the watch saw the service running again after giving up).
 	CountFrom *time.Time `json:"count_from,omitempty"`
+	// Request is set while a watch waits for its systemctl request.
+	Request *WatchRequest `json:"request,omitempty"`
 }
 
 // ServiceRecoveryFile is the record file of the installation.
@@ -112,6 +134,9 @@ func (l Layout) ServiceRecoveryFile() string {
 }
 
 // ReadServiceRecovery returns the record (an empty one when there is none).
+// An unreadable or unknown record is an error, never an empty record: it may
+// hold the operator's stop. codeye start, up and stop rewrite it (they know
+// the operator's intent); the watch does nothing until then.
 func (l Layout) ReadServiceRecovery() (ServiceRecoveryLog, error) {
 	empty := ServiceRecoveryLog{SchemaVersion: recoverySchema, Recoveries: []ServiceRecovery{}}
 	b, err := os.ReadFile(l.ServiceRecoveryFile())

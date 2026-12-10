@@ -103,7 +103,7 @@ func serviceUnitFiles(name string) []string {
 // PATH codeye start resolves the tools and PostgreSQL programs with (a
 // user manager does not read the login shell's PATH).
 func serviceUnit(exe, config, path string, stop time.Duration) string {
-	quote, env := unitQuote, unitEscape(path)
+	quote, env := unitQuote, environmentEscape(path)
 	return unitMarker + " Remove with codeye service uninstall.\n" +
 		"[Unit]\n" +
 		"Description=CODEYE web service (PostgreSQL, controller, agent)\n" +
@@ -115,7 +115,7 @@ func serviceUnit(exe, config, path string, stop time.Duration) string {
 		"Environment=LANG=C.UTF-8\n" +
 		"ExecStart=" + quote(exe) + " start --config " + quote(config) + "\n" +
 		"ExecStop=" + quote(exe) + " stop --config " + quote(config) + "\n" +
-		"ExecReload=" + quote(exe) + " start --config " + quote(config) + "\n" +
+		"ExecReload=" + quote(exe) + " start --config " + quote(config) + " --requested-by-watch\n" +
 		"OOMPolicy=continue\n" +
 		"TimeoutStartSec=" + strconv.Itoa(unitStartTimeoutSeconds) + "\n" +
 		"TimeoutStopSec=" + strconv.Itoa(int(stop/time.Second)) + "\n" +
@@ -132,6 +132,13 @@ func unitEscape(s string) string {
 
 func unitQuote(s string) string { return `"` + unitEscape(s) + `"` }
 
+// environmentEscape escapes s for a quoted Environment= value: systemd
+// expands specifiers (%) there but not variables ("$" has no special meaning,
+// systemd.exec(5)), so "$" stays as it is.
+func environmentEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(s)
+}
+
 // watchServiceUnit is NAME-watch.service: one run of codeye service watch.
 // Its start budget covers the main unit's start it may wait for.
 func watchServiceUnit(exe, config, path, name string) string {
@@ -141,10 +148,10 @@ func watchServiceUnit(exe, config, path, name string) string {
 		"\n" +
 		"[Service]\n" +
 		"Type=oneshot\n" +
-		`Environment="PATH=` + unitEscape(path) + "\"\n" +
+		`Environment="PATH=` + environmentEscape(path) + "\"\n" +
 		"Environment=LANG=C.UTF-8\n" +
 		"ExecStart=" + unitQuote(exe) + " service watch --config " + unitQuote(config) + " --name " + name + "\n" +
-		"TimeoutStartSec=" + strconv.Itoa(unitStartTimeoutSeconds+120) + "\n"
+		"TimeoutStartSec=" + strconv.Itoa(watchUnitTimeoutSeconds) + "\n"
 }
 
 // watchTimerUnit is NAME-watch.timer: a minute after the user manager
@@ -224,6 +231,11 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	}
 	if !serviceName.MatchString(name) {
 		fmt.Fprintln(stderr, "--name must be lower-case letters, digits and dashes")
+		return 2
+	}
+	if strings.HasSuffix(name, "-watch") {
+		// NAME-watch.service is the watch unit of the install named NAME.
+		fmt.Fprintln(stderr, "--name must not end in -watch (that is the name of another install's watch unit)")
 		return 2
 	}
 	if runtime.GOOS != "linux" {

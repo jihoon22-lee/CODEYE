@@ -349,6 +349,13 @@ func operatorStopBy(serviceResult string) string {
 func markOperatorStop(layout instance.Layout, serviceResult string, stderr io.Writer) {
 	by := operatorStopBy(serviceResult)
 	if by == "" {
+		// ExecStop after a failure: not the operator's stop. An unreadable
+		// record is rewritten empty so the watch can recover the service.
+		if _, err := layout.ReadServiceRecovery(); err != nil {
+			if err := layout.WriteServiceRecovery(instance.ServiceRecoveryLog{}); err != nil {
+				fmt.Fprintln(stderr, "cannot rewrite the unreadable recovery record:", err)
+			}
+		}
 		return
 	}
 	if err := layout.MarkOperatorStop(by, time.Now()); err != nil {

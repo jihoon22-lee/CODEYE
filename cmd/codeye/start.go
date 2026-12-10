@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -24,7 +25,11 @@ import (
 )
 
 func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
-	cfg, layout, ok := loadInstanceConfig("start", args, stderr, nil)
+	var byWatch bool
+	cfg, layout, ok := loadInstanceConfig("start", args, stderr, func(fs *flag.FlagSet) {
+		// The user unit's ExecReload: only the service watch reloads it.
+		fs.BoolVar(&byWatch, "requested-by-watch", false, "")
+	})
 	if !ok {
 		return 2
 	}
@@ -42,7 +47,9 @@ func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 1
 	}
 	defer unlock()
-	clearOperatorStop(layout, stderr)
+	if !startAllowed(layout, byWatch, stderr) {
+		return 1
+	}
 	up, code := bringUp(ctx, cfg, layout, bringUpOptions{probeTimeout: startProbeTimeout}, out, stderr)
 	if up == nil {
 		return code
@@ -59,6 +66,31 @@ func cmdStart(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	fmt.Fprintf(out, "CODEYE started: controller %s (pid %d), agent pid %d; logs in %s\n", cfg.Origin(), up.controllerPID, up.agentPID, layout.LogDir())
 	return 0
+}
+
+// startAllowed decides whether this codeye start may run, and removes the
+// operator's stop mark when the operator asked for it. A start the service
+// watch asked for (ExecReload with --requested-by-watch, or the unit's
+// ExecStart while the watch that requested it waits) never removes the mark
+// and refuses to start over it: the operator may have run codeye stop after
+// the watch decided (A135). Every other start is the operator's (codeye
+// start by hand, systemctl start, the start at login) and removes the mark,
+// rewriting an unreadable record. The caller holds the service lock.
+func startAllowed(layout instance.Layout, byWatch bool, stderr io.Writer) bool {
+	log, err := layout.ReadServiceRecovery()
+	if !byWatch && (err != nil || !log.Request.Waiting()) {
+		clearOperatorStop(layout, stderr)
+		return true
+	}
+	switch {
+	case err != nil:
+		fmt.Fprintln(stderr, "not starting for the service watch: the recovery record cannot be read (codeye start or up rewrites it):", err)
+		return false
+	case log.OperatorStop != nil:
+		fmt.Fprintf(stderr, "not starting for the service watch: the operator stopped the service at %s; codeye start or up starts it\n", log.OperatorStop.At.Local().Format(time.RFC3339))
+		return false
+	}
+	return true
 }
 
 // startProbeTimeout bounds the model connection check of `codeye start`, which
