@@ -1,4 +1,5 @@
 import { parseAnalysisReport, reportURL } from './analysisReport';
+import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
@@ -808,13 +809,6 @@ function parseRuntimePaths(v: unknown): RuntimePathSettings {
   }
   return { editable: bool(o.editable), auto_detect: bool(o.auto_detect), paths: paths(o.paths), automatic_paths: paths(o.automatic_paths) };
 }
-// The error types the service reports a provider failure with (the API's
-// enum, docs/REVIEW.md#공급자가-계속-실패할-때); any other value is dropped.
-export const providerErrors: readonly string[] = ['APIError', 'ModelNotFoundError', 'ProviderAuthError', 'ProviderModelNotFoundError',
-  'provider.auth', 'provider.budget-limit', 'provider.chatgpt-limit', 'provider.chatgpt-workspace-limit', 'provider.content-filter',
-  'provider.error', 'provider.free-limit', 'provider.go-limit', 'provider.internal', 'provider.invalid-output', 'provider.invalid-request',
-  'provider.model-budget-limit', 'provider.no-route', 'provider.quota', 'provider.rate-limit', 'provider.timeout', 'provider.transport',
-  'provider.unknown', 'provider.unsupported-operation', 'other'];
 function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
   const o = rec(v);
   const field = (name: 'executable' | 'config_file' | 'credential_file' | 'model') => o[name] === '' ? '' : str(o[name]);

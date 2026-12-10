@@ -614,7 +614,11 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		return
 	}
 	defer func() {
-		if reply.Cleanup == executor.CleanupConfirmed {
+		switch {
+		case reply.Cleanup != executor.CleanupConfirmed:
+		case reply.Reason == "":
+			clearStrike(q.Scratch, cfg.Model)
+		default:
 			holdFailure(q.Scratch, cfg.Model, reply, time.Now())
 		}
 	}()

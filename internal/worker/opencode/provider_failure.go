@@ -279,9 +279,11 @@ type retryWatch struct {
 	line        []byte
 	overflow    bool
 	consecutive int
-	first       time.Time
-	reason      string
-	failure     ProviderFailure
+	// first is the worker's time of the row's first notice, firstStamp
+	// OpenCode's (zero when that notice had no usable timestamp).
+	first, firstStamp time.Time
+	reason            string
+	failure           ProviderFailure
 	// ended is the row's length at the notice the watch ended the call on;
 	// beforeError the row's length when the last error event came.
 	ended, beforeError int
@@ -334,32 +336,38 @@ func (w *retryWatch) event(line []byte) {
 	}
 	now := w.now()
 	// The row's length is read on OpenCode's own clock (each event's
-	// timestamp) when it gives one close to the worker's.
-	at := now
+	// timestamp) when the row's first notice and this one both give one
+	// close to the worker's; otherwise on the worker's, so that the two
+	// clocks are never mixed in one length.
+	var stamp time.Time
 	if ev.Timestamp > 0 {
 		if t := time.UnixMilli(ev.Timestamp); t.Sub(now).Abs() <= clockSkew {
-			at = t
+			stamp = t
 		}
 	}
 	if w.consecutive == 0 {
-		w.first = at
+		w.first, w.firstStamp = now, stamp
 	}
 	w.consecutive++
+	since := now.Sub(w.first)
+	if !stamp.IsZero() && !w.firstStamp.IsZero() {
+		since = stamp.Sub(w.firstStamp)
+	}
 	wait := time.Duration(-1)
 	switch {
 	case ev.NextRetryAt > 0 && ev.Timestamp > 0:
 		// Both on OpenCode's clock, however far it is from the worker's.
 		wait = max(0, time.UnixMilli(ev.NextRetryAt).Sub(time.UnixMilli(ev.Timestamp)))
-	case ev.NextRetryAt > 0:
-		wait = max(0, time.UnixMilli(ev.NextRetryAt).Sub(now))
 	case ev.RetryAfter > 0:
 		wait = time.Duration(ev.RetryAfter) * time.Millisecond
+	case ev.NextRetryAt > 0:
+		wait = max(0, time.UnixMilli(ev.NextRetryAt).Sub(now))
 	}
 	left := time.Duration(-1)
 	if dl, ok := w.ctx.Deadline(); ok {
 		left = dl.Sub(now)
 	}
-	if reason := retryVerdict(ev.Failure, w.consecutive, at.Sub(w.first), wait, left); reason != "" {
+	if reason := retryVerdict(ev.Failure, w.consecutive, since, wait, left); reason != "" {
 		w.reason, w.failure, w.ended = reason, ev.Failure, w.consecutive
 		w.stop(errProviderFailing)
 	}
@@ -465,6 +473,15 @@ func holdFailure(scratch, model string, reply Reply, now time.Time) {
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
+	}
+}
+
+// clearStrike removes the attempt's strike for model after a call it
+// answered: two failures of one request each, with answers between them,
+// are not a provider that keeps failing. A hold stays.
+func clearStrike(scratch, model string) {
+	if h, ok := readHeld(scratch, model); ok && h.Strike {
+		_ = os.Remove(heldPath(scratch, model))
 	}
 }
 

@@ -370,6 +370,8 @@ def main() -> None:
     ensure(yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["OpenCodeSettings"]["properties"]["provider_error"]["enum"] == provider_errors, "OpenCodeSettings provider_error enum differs from the review record's")
     go_list = re.search(r"var providerErrors = \[\]string\{(.*?)\}", (ROOT / "internal/worker/review/record/stage.go").read_text(encoding="utf-8"), re.S)
     ensure(go_list is not None and re.findall(r'"([^"]+)"', go_list.group(1)) + ["other"] == provider_errors, "record.providerErrors differs from the schema enum")
+    web_list = re.search(r"export const providerErrors: readonly string\[\] = \[(.*?)\];", (ROOT / "web/src/providerErrors.ts").read_text(encoding="utf-8"), re.S)
+    ensure(web_list is not None and re.findall(r"'([^']+)'", web_list.group(1)) == provider_errors, "web providerErrors differs from the schema enum")
     provider["calls"].append(dict(failed_call, attempt=2, request_sha256="", request_bytes=0, opencode_version="", usage=None, provider_failure_earlier=True))
     review_validator.validate(provider)
     for name, change in {

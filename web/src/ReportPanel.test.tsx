@@ -83,6 +83,9 @@ describe('published report', () => {
     const report = parseAnalysisReport({ ...input, coverage: { ...input.coverage, review_calls: [failed, held] } }, 'run1');
     expect(report.calls.map(c => [c.providerStatus, c.providerError, c.providerEarlier ?? false]))
       .toEqual([[530, 'provider.internal', false], [530, 'provider.internal', true]]);
+    // A type outside the list is not shown; the status still is.
+    const unlisted = parseAnalysisReport({ ...input, coverage: { ...input.coverage, review_calls: [{ ...failed, provider_error: 'provider.network' }] } }, 'run1');
+    expect(unlisted.calls.map(c => [c.providerStatus, c.providerError])).toEqual([[530, undefined]]);
     render(<ReportCalls report={report} />);
     fireEvent.click(screen.getByText('모델 호출 기록'));
     const items = screen.getAllByRole('listitem').map(li => li.textContent ?? '');

@@ -1,6 +1,7 @@
 // Validate the projection used by the report view before rendering any model or tool text.
 import { excerptFits, parseSections, parseExcerpt, type Excerpt, type Sections } from './parseReportSections';
 import { diagnosticFindingTitle } from './locales/report-ko';
+import { providerErrors } from './providerErrors';
 
 export type Evidence = {
   id: string;
@@ -707,7 +708,7 @@ export function parseAnalysisReport(
         outcome: str(c.outcome),
         pack: str(c.pack_sha256),
         ...(typeof c.provider_status === 'number' ? { providerStatus: count(c.provider_status) } : {}),
-        ...(typeof c.provider_error === 'string' ? { providerError: str(c.provider_error) } : {}),
+        ...(typeof c.provider_error === 'string' && providerErrors.includes(c.provider_error) ? { providerError: c.provider_error } : {}),
         ...(c.provider_failure_earlier === true ? { providerEarlier: true } : {}),
       };
     }),

@@ -640,3 +640,54 @@ func TestProviderErrorsAreTheRecordsList(t *testing.T) {
 		t.Fatal("ValidProviderError")
 	}
 }
+
+// The two clocks are never mixed in one row's length: when the row's first
+// notice or the current one has no usable timestamp, the worker's clock
+// times the row, in either order.
+func TestRetryWatchDoesNotMixClocks(t *testing.T) {
+	notice := func(stamp any) []byte {
+		line, _ := json.Marshal(map[string]any{"type": "retry", "timestamp": stamp, "attempt": 2,
+			"error": map[string]any{"type": "provider.internal", "status": 530, "retryAfterMs": 2000}})
+		return append(line, '\n')
+	}
+	for name, stamps := range map[string][2]func(time.Time) any{
+		"unstamped then stamped": {func(time.Time) any { return "soon" }, func(b time.Time) any { return b.Add(45 * time.Second).UnixMilli() }},
+		"stamped then unstamped": {func(b time.Time) any { return b.Add(-45 * time.Second).UnixMilli() }, func(time.Time) any { return nil }},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+		base := time.Now()
+		clock := base
+		w := newRetryWatch(ctx, func(error) {})
+		w.now = func() time.Time { return clock }
+		w.feed(notice(stamps[0](base)))
+		clock = base.Add(time.Second)
+		w.feed(notice(stamps[1](clock)))
+		if reason, _ := w.result(); reason != "" {
+			t.Fatalf("%s: mixed clocks ended the call after 1 s: %q", name, reason)
+		}
+		clock = base.Add(31 * time.Second)
+		w.feed(notice(stamps[1](clock)))
+		if reason, _ := w.result(); reason != "model_unavailable" {
+			t.Fatalf("%s: the worker's clock did not time the row: %q", name, reason)
+		}
+		cancel()
+	}
+}
+
+// A strike is cleared by a call the provider answered in between: two
+// single failures with an answer between them hold nothing.
+func TestAnAnswerClearsTheStrike(t *testing.T) {
+	scratch := t.TempDir()
+	failing := exitingRunner(stepStartLine() + `{"type":"error","error":{"type":"provider.internal","status":503}}` + "\n")
+	localConfig(t, time.Minute).Review(t.Context(), failing, probeRequest(t, scratch))
+	if reply := localConfig(t, time.Minute).Review(t.Context(), &streamingRunner{lines: []string{stepStartLine()}, answer: sumAnswer}, probeRequest(t, scratch)); reply.Reason != "" {
+		t.Fatalf("answer: %+v", reply)
+	}
+	if _, err := os.Stat(heldPath(scratch, "opencode/fixture")); !os.IsNotExist(err) {
+		t.Fatalf("the strike outlived an answer: %v", err)
+	}
+	localConfig(t, time.Minute).Review(t.Context(), failing, probeRequest(t, scratch))
+	if _, held := heldReason(scratch, "opencode/fixture", time.Now()); held {
+		t.Fatal("two failures with an answer between them held the model")
+	}
+}
