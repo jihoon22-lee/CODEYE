@@ -48,7 +48,7 @@ func ProviderReason(reason string) bool {
 }
 
 // eventFailure reads the provider failure of an error or retry event (both
-// shapes, docs/REVIEW.md#실패-분류); nil when the line is neither or names
+// shapes, docs/REVIEW.md#공급자가-계속-실패할-때); nil when the line is neither or names
 // neither a status nor a type.
 func eventFailure(line []byte) *ProviderFailure {
 	var event struct {
@@ -83,7 +83,7 @@ func eventFailure(line []byte) *ProviderFailure {
 var errProviderFailing = errors.New("model provider keeps failing")
 
 // The rule that ends a call whose provider request keeps failing
-// (docs/REVIEW.md#실패-분류, A136). OpenCode 2.x announces every failed
+// (docs/REVIEW.md#공급자가-계속-실패할-때, A136). OpenCode 2.x announces every failed
 // provider request it will send again with a retry event; the call is ended
 // at the notice that
 //   - names an authentication failure (401, 403, provider.auth) or a model
@@ -243,7 +243,7 @@ func (w *retryWatch) result() (string, ProviderFailure) {
 
 // The record of a provider failure of an attempt: later calls of the same
 // attempt (Request.Scratch) to the same model do not call it again while it
-// holds (docs/REVIEW.md#실패-분류, A136). It is a file in the attempt's
+// holds (docs/REVIEW.md#공급자가-계속-실패할-때, A136). It is a file in the attempt's
 // scratch directory, so it lives exactly as long as the attempt's other
 // review state and needs nothing shared between processes.
 const (

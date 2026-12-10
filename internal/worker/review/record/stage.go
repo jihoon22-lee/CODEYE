@@ -202,7 +202,7 @@ type Call struct {
 	// ProviderStatus and ProviderError are what the model provider answered
 	// a call that ended because of it (ProviderOutcome), as OpenCode
 	// reported it: the HTTP status and OpenCode's error type
-	// (docs/REVIEW.md#실패-분류, A136). ProviderEarlier: the call was not
+	// (docs/REVIEW.md#공급자가-계속-실패할-때, A136). ProviderEarlier: the call was not
 	// sent, because an earlier call of the attempt to the same model ended
 	// so and that still held; the status and type are that call's. All are
 	// absent on every other call and in records written before them.
