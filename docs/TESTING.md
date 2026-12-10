@@ -1060,6 +1060,22 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1043 | 설치 확인의 판정(`scripts/test_install_check.py`): 깨끗한 기록, PATH의 PostgreSQL, 다른 출처·버전·`bin_dir`, 사용할 수 없는 DB, 데이터 재사용 실패, 실패한 단계, 멈춘 뒤에도 실행 중, 고정 항목의 게시 여부 | 깨끗한 기록만 통과하고 나머지는 이유를 하나씩 밝히며 실패한다. 게시 전 항목은 `published: false`다. 컨테이너를 띄우지 않는 단위 시험이다 | REQ-004; NFR-006 |
 | TC-1044 | 번들 빌드와 증명(`.github/workflows/postgres-bundle.yml`, `scripts/postgres_bundle_build.sh`·`postgres_bundle_prove.sh`): 고정한 소스와 이미지로 amd64·arm64 빌드, ELF마다 glibc 심볼 상한, UBI 8.10과 Ubuntu 24.04의 네트워크 없는 컨테이너에서 일반 사용자로 `initdb`·소켓 전용 기동·`pg_isready`·`psql`·`pg_dump -Fc`·`pg_restore`·정지 | 소스 해시가 다르거나 glibc 2.28을 넘거나 RUNPATH·의존 라이브러리가 어긋나면 빌드가 실패한다. 증명이 두 이미지에서 모두 통과해야 아티팩트를 올린다. amd64의 빌드와 두 이미지의 증명은 개발 호스트에서 실행했고 같은 소스·이미지의 세 번 빌드가 같은 해시를 냈다. ARM64와 워크플로 자체(게시 작업 포함)는 CI의 실행이 근거다 | REQ-004; NFR-006 |
 | TC-1045 | 번들을 담은 팩의 설치(`.github/workflows/install.yml`, `scripts/install_check.py`·`install_check_inner.sh`): 게시한 번들로 만든 팩을 UBI 8.10과 Ubuntu 24.04의 네트워크 없는 컨테이너에서 일반 사용자로 풂 | PATH에 PostgreSQL 프로그램이 없고, `up --no-open --no-probe`가 번들로 cluster를 만들고, `status --format json`이 실행 중·주 버전 17·`source: bundled`를 보이며, `stop` 뒤 `stopped`, 다시 `up`하면 같은 데이터를 쓴다. 번들이 게시되어 고정되기 전에는 이 작업이 아무것도 확인하지 않고 "NOT RUN" 주석과 요약만 남긴다(통과가 아니다). 번들은 게시되어 고정돼 있고, 이 작업은 amd64·arm64 러너에서 실행해 두 이미지 모두 통과했다 | REQ-004; NFR-006 |
+| TC-1150 | unit 읽기와 다시 쓰기(`cmd/codeye`의 `TestUpgradeReadsTheUnitBack`): 공백·따옴표·`$`·`%`·역슬래시가 든 실행 파일·설정·PATH의 unit, 이전 실행 파일의 unit이 있는 설치의 업그레이드 | `ExecStart`의 argv, `--config`, `Environment=PATH`를 그대로 읽는다. 업그레이드가 쓴 본 unit은 이전 unit과 실행 파일 경로만 다르고, 감시 unit은 이전 unit의 PATH와 새 실행 파일을 쓴다 | NFR-003 |
+| TC-1151 | 올릴 것이 없음(`TestUpgradeNothingToUpgrade`): controller·에이전트가 이미 이 실행 파일과 빌드로 돌고 unit은 이전 실행 파일을 가리킴 | 종료 코드 3, `nothing_to_upgrade`, 명령도 systemctl도 부르지 않고 `service install` 명령을 알린다 | NFR-003 |
+| TC-1152 | 바꾸기 전의 멈춤(`TestUpgradeStopsBeforeTheSwitch`): 이 실행 파일보다 새 schema, 진행 중인 attempt, 열리지 않는 저장 보고서, `SHA256SUMS`와 다른 파일, 이전 배포판 안의 `web_dir`, 돌지 않는 서비스, 멈춘 PostgreSQL, external DB, 같은 이름의 CODEYE가 쓰지 않은 unit 파일, 감시가 쥔 감시 잠금, 다른 설치의 unit을 가리키는 `--config` | 모두 종료 코드 4, `failed_before_switch`, 서비스 상태 `unchanged`이고 해당 단계가 이유와 함께 `failed`다. codeye 명령·systemctl을 하나도 부르지 않고 상태·설정·unit·백업 디렉터리의 파일(모드·크기·수정 시각·sha256)이 그대로다 | NFR-003 |
+| TC-1153 | 시험 실행(`TestUpgradeDryRunChangesNothing`, unit 있음·없음, migration이 남은 schema) | 종료 코드 0, `planned`와 계획 세 줄, `the start migrates 23 -> 24`. 명령·systemctl을 부르지 않고 감시 잠금 파일도 만들지 않으며 디렉터리의 파일이 그대로다 | NFR-003 |
+| TC-1154 | unit이 있는 업그레이드(`TestUpgradeWithAUnit`, 가짜 user manager, 시작이 migration함) | 이전 실행 파일의 backup, `systemctl --user stop codeye.service`, daemon-reload, 본 unit enable, timer `enable --now`, `systemctl --user start codeye.service` 순이다. schema 23→24, 감시 timer `active`, 늘어난 행은 실패가 아니고 알린다. 백업 디렉터리에 세트·설정 사본·unit 사본이 있고 진행 기록이 `finished`이며 운영자의 시작이라 정지 표지가 없다. 되돌리는 법(이전 실행 파일의 restore)을 출력한다 | NFR-003 |
+| TC-1155 | unit 없는 업그레이드와 환경(`TestUpgradeWithoutAUnitScrubsTheEnvironment`): 호출한 셸에 모델 키·Git 토큰·`PGPASSWORD`·`CODEYE_DATABASE_URL`(조각으로 만든 값) | 이전 실행 파일의 backup·stop, 새 실행 파일의 start 순이다. 어느 명령의 환경에도 그 값이 없고 PATH와 HOME은 있다 | NFR-003,006 |
+| TC-1156 | 백업 실패(`TestUpgradeBackupFailureStops`) | 종료 코드 4, 백업 다음의 명령이 없고 진행 기록을 쓰지 않는다 | NFR-003 |
+| TC-1157 | migration 전의 시작 실패(`TestUpgradeStartFailureBeforeMigrationBringsThePreviousBack`, unit 있음·없음) | 이전 unit 파일이 바이트까지 제자리로 돌아오고, 감시 짝이 없던 설치에서는 새 timer를 끄되 파일은 지우지 않으며, 이전 판이 다시 돈다(`running_old`, 기록 `restored`). unit이 없으면 새 stop 뒤 이전 실행 파일의 start다. 종료 코드 5 | NFR-003 |
+| TC-1158 | migration 뒤의 시작 실패(`TestUpgradeStartFailureAfterMigrationLeavesItStopped`), 이전 실행 파일이 없는 설치 | 이전 실행 파일을 시작하지 않고 서비스는 멈춰 있으며(`stopped`, 기록 `left_stopped`) 운영자 정지 표지가 남는다. 다음 할 일에 백업 세트 경로의 restore와 다시 실행이 있다. 이전 실행 파일이 없으면 새 실행 파일로 백업하고(`made_with: this`) 이전 판을 시작하지 않는다. 종료 코드 5 | NFR-003 |
+| TC-1159 | 다시 실행(`TestUpgradeRerunContinues`): 시작이 실패해 멈춰 둔 뒤, 시작 뒤에 끊긴 기록, 멈추기 전에 끊긴 기록(이전 판이 돎), 끝난 업그레이드 | 백업을 다시 하지 않고 기록의 schema·행 수를 쓴다. 차례로 새 시작부터, 확인만, 이전 실행 파일의 stop과 새 start, 아무것도 하지 않음(종료 코드 3)이다 | NFR-003 |
+| TC-1160 | 감시와의 관계(`TestUpgradeKeepsTheWatchOff`): unit의 stop·새 start·이전 판 start 동안 각각 `codeye service watch`를 실제 명령 경로로 실행(unit `failed`, controller가 죽은 것으로 보이게 함) | 감시는 `another watch is running` 한 줄을 내고 0으로 끝나며 user manager에 아무것도 요청하지 않고 복구를 기록하지 않는다. 업그레이드가 끝나면 감시 잠금이 풀려 있다 | NFR-003 |
+| TC-1161 | 바꾼 뒤 확인의 실패(`TestUpgradeChecksAfterTheSwitch`): 줄어든 표, 이전 배포판 디렉터리에서 도는 프로세스, 켜지지 않은 감시 timer | 종료 코드 5, 새 판은 돈 채(`running_new`) 해당 단계가 `failed`이고 기록은 `started`로 남아 다시 실행하면 확인을 되풀이한다 | NFR-003 |
+| TC-1162 | `SHA256SUMS` 확인(`TestUpgradeChecksSums`): 파일 없음, 맞는 목록, 없는 파일, `../` 경로, 형식이 틀린 줄 | 없으면 확인하지 않았다고 하고, 맞으면 파일 수, 나머지는 오류다 | NFR-003 |
+| TC-1163 | 출력 계약(`scripts/validate_bundle.py`: `schemas/upgrade.schema.json`, `examples/upgrade.json`; `cmd/codeye` 시험마다의 필드 대조) | 예시가 schema를 따르고, 실패한 단계가 있는 `upgraded`, 실패 단계나 다음 할 일이 없는 `failed_after_switch`, 목록 밖의 단계, 서비스를 바꾼 시험 실행·바꾸기 전 실패, DB URL 필드를 거부한다. 단위 시험의 모든 출력이 schema의 필드와 닫힌 목록 안에 있다. 이 항목은 보조 검증이고 TC-1150~1162의 대체가 아니다 | NFR-003,006 |
+| TC-1164 | 설치 확인의 업그레이드(`.github/workflows/install.yml`, `scripts/install_check.py`·`install_check_inner.sh`, 판정은 `scripts/test_install_check.py`의 `Upgrade`): 같은 트리를 다른 버전으로 만든 두 번째 팩을 네트워크 없는 컨테이너에서 설치한 서비스 옆에 풀고 그 `./codeye upgrade`(unit 없음) | 시험 실행이 실패 없이 계획하고, 업그레이드가 첫 팩의 실행 파일로 백업한 뒤 두 번째 팩으로 올리며(`upgraded`), 상태가 두 번째 팩의 실행 파일과 그 팩의 번들 PostgreSQL로 돌고 첫 팩 디렉터리에서 도는 프로세스가 없다. 다시 실행하면 종료 코드 3이고 `stop`·`up`·`stop`이 그대로 된다. 이 컴퓨터에서 Ubuntu 24.04 이미지로 실행해 통과했다(UBI 8.10과 arm64는 CI). migration이 없는 같은 트리라 migration 경로는 TC-1154·1158이 가짜로만 확인한다 | NFR-003 |
+| TC-1165 | 사용법과 빌드(`TestUpgradeUsage`, `GOOS=windows`·`darwin` 빌드) | `--format yaml`, `-watch`로 끝나는 `--name`, 모르는 플래그는 종료 코드 2이고 `codeye upgrade --help`가 사용법을 보인다. Windows·macOS용으로도 빌드된다. 그곳에서 실행했을 때 Linux 전용이라고 하고 4로 끝나는 분기는 실행해 보지 않았다 | NFR-003 |
 
 `codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
 
@@ -1146,9 +1162,9 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
-| NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129 |
+| NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1165 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, [UI 성능](#고위험-시나리오) |
-| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125 |
+| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163 |
 | NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33 |
 
 주요 문서 열의 이름은 `docs/` 아래 같은 이름의 `.md` 파일이다. 이 표는 요구별 대표 시험이며, 나머지 연결은 영역별 표의 요구 열에 있다.
@@ -1280,7 +1296,7 @@ TC-170~173의 첫 실행·재시작과 TC-240·245의 배포팩 검증은 실제
 
 1. 공개 릴리스에서 각 CPU용 압축 파일과 같은 이름의 `.sha256`을 새 디렉터리에 내려받는다. `sha256sum -c <파일>.sha256`으로 전송을 확인하고 `python3 scripts/offline_pack.py verify <파일>.tar.gz`로 내부 목록과 파일 해시를 검증한다.
 2. 해당 CPU에서 압축을 풀고 `./codeye version --json`의 버전·커밋을 릴리스 태그와 대조한다. 새 환경에서 `./codeye up`으로 시작해 브라우저 접속, 프로젝트 분석, 게시된 보고서 조회를 확인한다. 에뮬레이터에서 확인한 범위와 실제 호스트에서 확인한 범위를 구분해 기록한다.
-3. 이전 공개 배포판으로 프로젝트와 보고서를 만든 뒤 [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)를 따른다. 기존 보고서의 같은 리비전을 같은 옵션으로 JSON 내보냈을 때 바이트가 같은지 비교하고, 같은 프로젝트에서 새 분석과 HTML 내보내기가 되는지 확인한다.
+3. 이전 공개 배포판으로 프로젝트와 보고서를 만든 뒤 새 배포판의 `./codeye upgrade`로 올린다([배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)). 기존 보고서의 같은 리비전을 같은 옵션으로 JSON 내보냈을 때 바이트가 같은지 비교하고, 같은 프로젝트에서 새 분석과 HTML 내보내기가 되는지 확인한다.
 
 ## 보조 검증과 제품 시험의 차이
 
