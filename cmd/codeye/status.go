@@ -190,7 +190,11 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if up := unfinishedUpgrade(layout); up != nil {
 		rep.Upgrade = up
-		rep.Issues = append(rep.Issues, "upgrade_unfinished")
+		if up.Phase == phaseChecksFailed {
+			rep.Issues = append(rep.Issues, "upgrade_checks_failed")
+		} else {
+			rep.Issues = append(rep.Issues, "upgrade_unfinished")
+		}
 	}
 	sr := httpapi.SelfRecoveryOf(layout.Root)
 	rep.SelfRecovery = &sr
@@ -266,9 +270,12 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if rep.SelfRecovery != nil {
 			writeSelfRecoveryText(out, *rep.SelfRecovery)
 		}
-		if up := rep.Upgrade; up != nil {
-			fmt.Fprintf(out, "upgrade WARNING: the upgrade from %s to %s stopped in phase %s at %s; run %s upgrade again to finish it (backup %s)\n",
-				up.From, up.To, up.Phase, up.UpdatedAt.Local().Format(time.RFC3339), up.To, up.Backup)
+		if up := rep.Upgrade; up != nil && up.Phase == phaseChecksFailed {
+			fmt.Fprintf(out, "upgrade WARNING: %s runs, but checks after the switch failed at %s (see %s); run %s upgrade again to repeat them, or %s upgrade --accept-checks once you judged them (backup %s)\n",
+				up.To, up.UpdatedAt.Local().Format(time.RFC3339), up.Log, up.To, up.To, up.Backup)
+		} else if up != nil {
+			fmt.Fprintf(out, "upgrade WARNING: the upgrade from %s to %s stopped in phase %s at %s; run %s upgrade again to finish it (backup %s, log %s)\n",
+				up.From, up.To, up.Phase, up.UpdatedAt.Local().Format(time.RFC3339), up.To, up.Backup, up.Log)
 		}
 		for _, g := range rep.GitHub {
 			line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)
@@ -433,23 +440,30 @@ type upgradeStatus struct {
 	From      string    `json:"from"`
 	To        string    `json:"to"`
 	Backup    string    `json:"backup_set"`
+	// Log is the upgrade's own log of its steps.
+	Log string `json:"log"`
 }
 
 // unfinishedUpgrade reads run/upgrade.json: an upgrade that touched the
 // service and reached no end (it was interrupted, or it failed and left the
-// service as its output said), nil otherwise.
+// service as its output said) or whose checks after the switch failed, nil
+// otherwise.
 func unfinishedUpgrade(layout instance.Layout) *upgradeStatus {
 	raw, err := os.ReadFile(filepath.Join(layout.RunDir(), upgradeRecordFile))
 	if err != nil {
 		return nil
 	}
 	var r upgradeRecord
-	if json.Unmarshal(raw, &r) != nil || !upgradeUnfinished(r.Phase) {
+	if json.Unmarshal(raw, &r) != nil || (!upgradeUnfinished(r.Phase) && r.Phase != phaseChecksFailed) {
 		return nil
 	}
 	at := r.UpdatedAt
 	if at.IsZero() {
 		at = r.StartedAt
 	}
-	return &upgradeStatus{Phase: r.Phase, UpdatedAt: at, From: r.From.Executable, To: r.To.Executable, Backup: r.Backup}
+	log := ""
+	if r.Dir != "" {
+		log = filepath.Join(r.Dir, "logs", "upgrade.log")
+	}
+	return &upgradeStatus{Phase: r.Phase, UpdatedAt: at, From: r.From.Executable, To: r.To.Executable, Backup: r.Backup, Log: log}
 }

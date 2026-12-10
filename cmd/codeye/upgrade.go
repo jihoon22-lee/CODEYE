@@ -70,6 +70,9 @@ const (
 	phaseFinished    = "finished"
 	phaseRestored    = "restored"
 	phaseLeftStopped = "left_stopped"
+	// phaseChecksFailed: this release runs, a check after the switch failed;
+	// the operator decides (run again to repeat the checks, or accept them).
+	phaseChecksFailed = "checks_failed"
 )
 
 // Final states of the service.
@@ -226,6 +229,10 @@ type upgradeDeps struct {
 	under    func(dir, except string) []string
 	now      func() time.Time
 	lockWait time.Duration
+	// lockPoll is how often a held watch lock is tried again.
+	lockPoll time.Duration
+	// hangup makes the process survive a lost terminal for the whole run.
+	hangup func()
 	// readyWait bounds the wait for the service address after the start.
 	readyWait time.Duration
 	pathEnv   func() string
@@ -247,7 +254,8 @@ func realUpgradeDeps() upgradeDeps {
 		},
 		codeye: runCodeyeChild, inspect: inspectForUpgrade, openDB: openUpgradeDB,
 		ready: func(origin string) bool { _, ok := httpReady(origin); return ok },
-		under: processesUnder, now: time.Now, lockWait: 60 * time.Second, readyWait: 30 * time.Second,
+		under: processesUnder, now: time.Now, lockWait: 60 * time.Second, lockPoll: time.Second, readyWait: 30 * time.Second,
+		hangup:  ignoreHangup,
 		pathEnv: func() string { return os.Getenv("PATH") },
 	}
 }
@@ -259,10 +267,14 @@ func cmdUpgrade(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fs.StringVar(&o.name, "name", "codeye", "")
 		fs.BoolVar(&o.dryRun, "dry-run", false, "")
 		fs.StringVar(&o.format, "format", "text", "")
+		fs.BoolVar(&o.acceptChecks, "accept-checks", false, "")
 	}) {
 		return upgradeUsage
 	}
 	switch {
+	case o.acceptChecks && o.dryRun:
+		fmt.Fprintln(stderr, "--accept-checks and --dry-run do not go together")
+		return upgradeUsage
 	case o.format != "text" && o.format != "json":
 		fmt.Fprintln(stderr, "--format must be text or json")
 		return upgradeUsage
@@ -274,14 +286,15 @@ func cmdUpgrade(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "codeye upgrade works on Linux only, like the other service commands")
 		return upgradeFailedBefore
 	}
-	// A dropped terminal must not end the upgrade half way (A137).
-	ignoreHangup()
 	return runUpgrade(ctx, realUpgradeDeps(), o, out, stderr)
 }
 
 type upgradeOptions struct {
 	config, name, format string
 	dryRun               bool
+	// acceptChecks: the operator accepts the failed checks after the switch
+	// of an upgrade that left this release running (phase checks_failed).
+	acceptChecks bool
 }
 
 // upgrader holds one run of the upgrade.
@@ -309,6 +322,8 @@ type upgrader struct {
 	stopNotice func() bool
 	// timerBefore: the watch timer's ActiveState before ("" without one).
 	timerBefore string
+	// recordFailed: a write of the record failed after the switch began.
+	recordFailed bool
 }
 
 func runUpgrade(ctx context.Context, d upgradeDeps, o upgradeOptions, out, stderr io.Writer) int {
@@ -316,6 +331,10 @@ func runUpgrade(ctx context.Context, d upgradeDeps, o upgradeOptions, out, stder
 		res: &upgradeResult{SchemaVersion: "0.1", DryRun: o.dryRun, Steps: []upgradeStep{}, Rows: []upgradeRowCount{}, OldReleaseInUse: []string{}, Next: []string{}, State: serviceUnchanged}}
 	if o.format == "text" {
 		u.progress = out
+	}
+	// A dropped terminal must not end the upgrade half way (A137).
+	if d.hangup != nil {
+		d.hangup()
 	}
 	u.run(ctx)
 	if u.stopNotice != nil {
@@ -378,10 +397,17 @@ func (u *upgrader) run(ctx context.Context) {
 		return
 	}
 	procs := u.d.inspect(ctx, u.cfg, u.layout)
+	if u.o.acceptChecks {
+		u.accept(procs)
+		return
+	}
 	if rec := u.readRecord(); rec != nil {
 		switch {
 		case rec.Phase == phasePrepared:
 			u.step("record", stepSkipped, fmt.Sprintf("an earlier upgrade prepared at %s did not touch the service; this run starts over with new checks and a new backup", rec.StartedAt.Format(time.RFC3339)))
+		case rec.Phase == phaseChecksFailed && rec.To.Executable == newExe && rec.Build == u.build:
+			// The checks after the switch are repeated.
+			u.rec = rec
 		case !upgradeUnfinished(rec.Phase):
 		case rec.To.Executable == newExe && rec.Build == u.build:
 			u.rec = rec
@@ -532,6 +558,35 @@ func upgradeUnfinished(phase string) bool {
 	return phase == phaseSwitching || phase == phaseStarted || phase == phaseLeftStopped
 }
 
+// accept ends an upgrade whose checks after the switch failed, on the
+// operator's word: this release must run and the record must be this
+// release's checks_failed one. Nothing else is changed.
+func (u *upgrader) accept(procs upgradeProcs) {
+	rec := u.readRecord()
+	switch {
+	case rec == nil:
+		u.failBefore("record", "there is no upgrade record to accept")
+		return
+	case rec.Phase != phaseChecksFailed || rec.To.Executable != u.res.To.Executable || rec.Build != u.build:
+		u.failBefore("record", fmt.Sprintf("the upgrade record (to %s, phase %s) is not this release's upgrade with failed checks; nothing to accept", rec.To.Executable, rec.Phase))
+		return
+	case !procs.runsBuild(u.res.To.Executable, u.build):
+		u.failBefore("service", "this release does not run; run "+u.res.To.Executable+" upgrade to continue instead")
+		return
+	}
+	u.rec = rec
+	u.res.From = rec.From
+	u.res.From.Exists = fileExists(rec.From.Executable)
+	u.res.Backup = &upgradeBackupView{Dir: rec.Dir, Set: rec.Backup, MadeWith: rec.BackupWith}
+	if err := u.writeRecord(phaseFinished); err != nil {
+		u.failBefore("record", "cannot write the upgrade record: "+err.Error())
+		return
+	}
+	u.step("record", stepPassed, fmt.Sprintf("the operator accepted the checks that failed at %s; the upgrade to %s is finished", rec.UpdatedAt.Format(time.RFC3339), u.res.To.Version))
+	u.res.State = serviceRunningNew
+	u.res.Outcome = outcomeUpgraded
+}
+
 func (u *upgrader) readRecord() *upgradeRecord {
 	raw, err := os.ReadFile(filepath.Join(u.layout.RunDir(), upgradeRecordFile))
 	if err != nil {
@@ -679,7 +734,7 @@ func (u *upgrader) watchLock(ctx context.Context) (func(), error) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(u.d.lockPoll):
 		}
 	}
 }
@@ -823,10 +878,15 @@ func (u *upgrader) resume(ctx context.Context) {
 	age := u.d.now().Sub(r.StartedAt).Round(time.Second)
 	u.step("record", stepPassed, fmt.Sprintf("continuing the upgrade from %s started at %s (%s ago, phase %s since %s); the backup %s was made at %s; the checks and the backup are not repeated",
 		r.From.Version, r.StartedAt.Format(time.RFC3339), age, r.Phase, r.UpdatedAt.Format(time.RFC3339), r.Backup, r.BackupAt.Format(time.RFC3339)))
-	if f, err := openAppend(u.logFile(r.Dir, "upgrade")); err == nil {
-		u.log = f
+	if !u.o.dryRun {
+		if f, err := openAppend(u.logFile(r.Dir, "upgrade")); err == nil {
+			u.log = f
+		}
 	}
-	if u.adopted && !u.schemaNotNewer(ctx) {
+	if u.adopted && u.o.dryRun {
+		// A dry run starts no server: the schema is read by the real run.
+		u.step("database", stepNotChecked, "a dry run does not start the managed PostgreSQL to read the schema; the upgrade reads it before it changes anything")
+	} else if u.adopted && !u.schemaNotNewer(ctx) {
 		return
 	}
 	if u.o.dryRun {
@@ -903,7 +963,10 @@ func (u *upgrader) switchOver(ctx context.Context) {
 		}
 		ctx = u.commit(ctx)
 		if err := u.writeRecord(phaseSwitching); err != nil {
-			u.step("record", stepFailed, "cannot write the upgrade record: "+err.Error())
+			// Nothing was touched yet; a record that does not say the
+			// switch began would mislead codeye status and the next run.
+			u.failBefore("record", "cannot write the upgrade record before the switch: "+err.Error()+"; nothing was changed")
+			return
 		}
 		if procs.anyRunning() && !u.stopService(ctx, procs, unitBefore) {
 			return
@@ -913,6 +976,7 @@ func (u *upgrader) switchOver(ctx context.Context) {
 		}
 		if err := u.writeRecord(phaseStarted); err != nil {
 			u.step("record", stepFailed, "cannot write the upgrade record: "+err.Error())
+			u.recordFailed = true
 		}
 		if !u.startNew(ctx) {
 			return
@@ -988,7 +1052,17 @@ func (u *upgrader) stopService(ctx context.Context, procs upgradeProcs, unitBefo
 		u.step("stop", stepFailed, "the previous release stopped, but: "+strings.Join(problems, "; ")+"; this release was not started")
 		u.res.Outcome = outcomeFailedAfter
 		u.res.State = serviceStopped
-		u.next("check codeye status --config %s and finish any recovery it shows (codeye run status, codeye run recover)", u.res.Config)
+		where := u.logFile(u.rec.Dir, "stop")
+		if u.rec.Unit != "" {
+			where = "journalctl --user -u " + u.o.name + " (the unit's codeye stop) and " + where
+		}
+		// The previous executable knows the schema as it is; this one might
+		// migrate it when it opens the database.
+		recoverWith := u.res.From.Executable
+		if !u.res.From.Exists {
+			recoverWith = u.res.To.Executable
+		}
+		u.next("the stop's output (%s) lists each attempt and its run; for a run left recovery_required, check on its node that no process of it is left, then %s run recover --id RUN_ID --confirm-cleanup --config %s (it starts the stopped database for the command)", where, recoverWith, u.res.Config)
 		u.next("then run %s upgrade again to start this release, or start the previous one: %s", u.res.To.Executable, u.startPreviousCommand())
 		u.recordPhase(phaseLeftStopped)
 		return false
@@ -1364,7 +1438,7 @@ func (u *upgrader) verifyAfter(ctx context.Context) {
 	completeConfig(u.cfg)
 	newExe, newDir, oldDir := u.res.To.Executable, filepath.Dir(u.res.To.Executable), u.res.OldReleaseDir
 	u.res.State = serviceRunningNew
-	failed := false
+	failed := u.recordFailed
 	fail := func(name, detail string) { u.step(name, stepFailed, detail); failed = true }
 	procs := u.d.inspect(ctx, u.cfg, u.layout)
 	if procs.runsBuild(newExe, u.build) && procs.postgres {
@@ -1489,14 +1563,19 @@ func (u *upgrader) verifyAfter(ctx context.Context) {
 		}
 	}
 	u.next("roll back (data as of the backup): stop the service, then %s restore --config <a configuration with a new, empty state_dir> --from %s and start %s with it; the upgrade never rolls data back by itself", u.res.From.Executable, u.backupSet(), u.res.From.Executable)
+	phase := phaseFinished
+	if failed {
+		phase = phaseChecksFailed
+	}
+	if err := u.writeRecord(phase); err != nil {
+		fail("record", "cannot write the upgrade record: "+err.Error()+"; codeye status may report the upgrade as unfinished")
+	}
 	if failed {
 		u.res.Outcome = outcomeFailedAfter
-		u.next("this release runs, but a check after the switch failed; see the failed steps (run %s upgrade again to repeat the checks)", newExe)
-		u.recordPhase(phaseStarted)
+		u.next("this release runs, but a check after the switch failed; see the failed steps. Run %s upgrade again to repeat the checks, or, once you judged them, %s upgrade --accept-checks", newExe, newExe)
 		return
 	}
 	u.res.Outcome = outcomeUpgraded
-	u.recordPhase(phaseFinished)
 }
 
 func (u *upgrader) waitReady() bool {

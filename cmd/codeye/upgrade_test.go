@@ -75,8 +75,18 @@ type upgradeWorld struct {
 	cancelOn string
 	// underArgs are the directories the after-check looked in.
 	underArgs [][2]string
-	// dbFails: the database cannot be opened.
-	dbFails bool
+	// dbFails: the database cannot be opened; dbStarts counts the starts of
+	// a stopped managed PostgreSQL for a read.
+	dbFails  bool
+	dbStarts int
+	// hook runs before each codeye command, user manager call and read of
+	// the main unit ("show NAME.service").
+	hook func(call string)
+	// showFailFrom: the main unit's state cannot be read from this read on
+	// (1 is the first).
+	showFailFrom, shows int
+	// hangupIgnored: the run asked to survive a lost terminal.
+	hangupIgnored bool
 	// unitResult is the main unit's Result.
 	unitResult string
 
@@ -185,6 +195,9 @@ func (w *upgradeWorld) deps() upgradeDeps {
 			if !w.pg && !start {
 				return nil, errors.New("the managed PostgreSQL is not running")
 			}
+			if !w.pg {
+				w.dbStarts++
+			}
 			return &upgradeWorldDB{w: w, started: !w.pg}, nil
 		},
 		ready: func(string) bool { return w.running == "new" },
@@ -195,13 +208,17 @@ func (w *upgradeWorld) deps() upgradeDeps {
 			}
 			return w.oldInUse
 		},
-		now: time.Now, lockWait: 0, readyWait: 0,
+		now: time.Now, lockWait: 0, lockPoll: time.Millisecond, readyWait: 0,
+		hangup:  func() { w.hangupIgnored = true },
 		pathEnv: func() string { return "/caller/bin:/usr/bin" },
 	}
 }
 
 // interrupt cancels the run's context when call is the one named.
 func (w *upgradeWorld) interrupt(call string) {
+	if w.hook != nil {
+		w.hook(call)
+	}
 	if w.cancel != nil && call == w.cancelOn {
 		w.cancel()
 	}
@@ -298,6 +315,11 @@ func (m *upgradeWorldManager) show(_ context.Context, unit string) (unitState, e
 			return unitState{Load: "loaded", Active: "active"}, nil
 		}
 		return unitState{Load: "loaded", Active: "inactive"}, nil
+	}
+	w.interrupt("show " + unit)
+	w.shows++
+	if w.showFailFrom > 0 && w.shows >= w.showFailFrom {
+		return unitState{}, errors.New("Failed to connect to bus")
 	}
 	return unitState{Load: "loaded", Active: w.unitActive, Result: w.unitResult}, nil
 }
@@ -432,6 +454,8 @@ func (w *upgradeWorld) upgradeCtx(ctx context.Context, args ...string) (int, upg
 		switch args[i] {
 		case "--dry-run":
 			o.dryRun = true
+		case "--accept-checks":
+			o.acceptChecks = true
 		case "--config":
 			o.config = args[i+1]
 			i++
@@ -1035,14 +1059,31 @@ func TestUpgradeChecksAfterTheSwitch(t *testing.T) {
 	if code != upgradeFailedAfter || res.State != serviceRunningNew {
 		t.Fatalf("exit %d %+v", code, res.Steps)
 	}
-	if s := stepOf(res, "rows"); s.Result != stepFailed || !strings.Contains(s.Detail, "projects 3 -> 2") {
+	if s := stepOf(res, "rows"); s.Result != stepFailed || !strings.Contains(s.Detail, "in projects 3 -> 2; this release runs") || !strings.Contains(s.Detail, "compare with the backup set") {
 		t.Errorf("rows: %+v", s)
 	}
 	if s := stepOf(res, "old_release"); s.Result != stepFailed || len(res.OldReleaseInUse) != 1 {
 		t.Errorf("old release: %+v", s)
 	}
-	if r := w.record(); r.Phase != phaseStarted {
+	if r := w.record(); r.Phase != phaseChecksFailed {
 		t.Errorf("phase %s", r.Phase)
+	}
+	if next := strings.Join(res.Next, "\n"); !strings.Contains(next, "--accept-checks") {
+		t.Errorf("next: %s", next)
+	}
+	// A second run repeats the checks (the same counts: the same failure).
+	w.calls = nil
+	if code, res, _ := w.upgrade(); code != upgradeFailedAfter || !res.Resumed || len(w.calls) != 0 || stepOf(res, "rows").Result != stepFailed {
+		t.Errorf("repeat: exit %d calls %v %+v", code, w.calls, res.Steps)
+	}
+	// --accept-checks ends it: the record is finished, nothing else changes.
+	before := dirState(t, w.unitDir)
+	code, res, _ = w.upgrade("--accept-checks")
+	if code != upgradeDone || res.Outcome != outcomeUpgraded || len(w.calls) != 0 || w.record().Phase != phaseFinished || !mapsEqual(before, dirState(t, w.unitDir)) {
+		t.Errorf("accept: exit %d calls %v %+v", code, w.calls, res.Steps)
+	}
+	if code, _, _ := w.upgrade("--accept-checks"); code != upgradeFailedBefore {
+		t.Errorf("accept with nothing to accept: exit %d", code)
 	}
 	// The timer is not active.
 	w = newUpgradeWorld(t, true)
@@ -1090,13 +1131,13 @@ func TestUpgradeChecksSums(t *testing.T) {
 // TC-1165: the command's flags and the help text.
 func TestUpgradeUsage(t *testing.T) {
 	var out, errb bytes.Buffer
-	for _, args := range [][]string{{"upgrade", "--format", "yaml"}, {"upgrade", "--name", "x-watch"}, {"upgrade", "--bogus"}} {
+	for _, args := range [][]string{{"upgrade", "--format", "yaml"}, {"upgrade", "--name", "x-watch"}, {"upgrade", "--bogus"}, {"upgrade", "--dry-run", "--accept-checks"}} {
 		if code := run(context.Background(), args, &out, &errb); code != upgradeUsage {
 			t.Errorf("%v: exit %d", args, code)
 		}
 	}
 	out.Reset()
-	if code := run(context.Background(), []string{"upgrade", "--help"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "codeye upgrade [--config PATH] [--name codeye] [--dry-run] [--format text|json]") {
+	if code := run(context.Background(), []string{"upgrade", "--help"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--format text|json]") {
 		t.Errorf("help: %s", out.String())
 	}
 }
@@ -1236,13 +1277,14 @@ func TestUpgradeInterrupt(t *testing.T) {
 
 // TC-1166: codeye status reports an upgrade that touched the service and
 // reached no end (phase and time, text and JSON) as the issue
-// upgrade_unfinished; a prepared or finished one is no issue.
+// upgrade_unfinished, one whose checks after the switch failed as
+// upgrade_checks_failed; a prepared, restored or finished one is no issue.
 func TestStatusShowsUnfinishedUpgrade(t *testing.T) {
 	w := newUpgradeWorld(t, false)
 	t.Setenv("CODEYE_DATABASE_URL", "")
 	at := time.Date(2026, 12, 10, 4, 5, 6, 0, time.UTC)
-	for _, phase := range []string{phaseSwitching, phaseStarted, phaseLeftStopped, phasePrepared, phaseFinished, phaseRestored} {
-		rec := upgradeRecord{SchemaVersion: "0.1", StartedAt: at, UpdatedAt: at, Phase: phase, Backup: "/b/set",
+	for _, phase := range []string{phaseSwitching, phaseStarted, phaseLeftStopped, phaseChecksFailed, phasePrepared, phaseFinished, phaseRestored} {
+		rec := upgradeRecord{SchemaVersion: "0.1", StartedAt: at, UpdatedAt: at, Phase: phase, Backup: "/b/set", Dir: "/b",
 			From: upgradeRelease{Executable: w.oldExe}, To: upgradeRelease{Executable: w.newExe}}
 		raw, _ := json.Marshal(rec)
 		if err := w.layout.WriteRunFile(upgradeRecordFile, raw); err != nil {
@@ -1257,16 +1299,19 @@ func TestStatusShowsUnfinishedUpgrade(t *testing.T) {
 		if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
-		unfinished := upgradeUnfinished(phase)
-		if slices.Contains(rep.Issues, "upgrade_unfinished") != unfinished || (rep.Upgrade != nil) != unfinished {
+		unfinished, checks := upgradeUnfinished(phase), phase == phaseChecksFailed
+		if slices.Contains(rep.Issues, "upgrade_unfinished") != unfinished || slices.Contains(rep.Issues, "upgrade_checks_failed") != checks || (rep.Upgrade != nil) != (unfinished || checks) {
 			t.Errorf("phase %s: issues %v upgrade %+v", phase, rep.Issues, rep.Upgrade)
 		}
-		if unfinished && (rep.Upgrade.Phase != phase || !rep.Upgrade.UpdatedAt.Equal(at) || rep.Upgrade.To != w.newExe || rep.Upgrade.Backup != "/b/set") {
+		if (unfinished || checks) && (rep.Upgrade.Phase != phase || !rep.Upgrade.UpdatedAt.Equal(at) || rep.Upgrade.To != w.newExe || rep.Upgrade.Backup != "/b/set" || rep.Upgrade.Log != "/b/logs/upgrade.log") {
 			t.Errorf("phase %s: %+v", phase, rep.Upgrade)
 		}
 		out.Reset()
 		run(context.Background(), []string{"status", "--config", w.cfg}, &out, &errb)
 		if has := strings.Contains(out.String(), "upgrade WARNING: the upgrade from "+w.oldExe+" to "+w.newExe+" stopped in phase "+phase); has != unfinished {
+			t.Errorf("phase %s text:\n%s", phase, out.String())
+		}
+		if has := strings.Contains(out.String(), "upgrade WARNING: "+w.newExe+" runs, but checks after the switch failed") && strings.Contains(out.String(), "--accept-checks"); has != checks {
 			t.Errorf("phase %s text:\n%s", phase, out.String())
 		}
 	}
@@ -1527,23 +1572,40 @@ func TestUpgradeNewReleaseInsideThePrevious(t *testing.T) {
 	if len(w.underArgs) != 1 || w.underArgs[0] != [2]string{filepath.Dir(w.oldExe), filepath.Dir(w.newExe)} {
 		t.Errorf("under %v", w.underArgs)
 	}
-	// processesUnder leaves out what lies inside except.
-	exe, err := os.Executable()
+	// processesUnder leaves out what lies inside except: a live process
+	// whose executable is a copy of sleep inside dir/inner.
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep program")
+	}
+	dir := t.TempDir()
+	inner := filepath.Join(dir, "inner")
+	raw, err := os.ReadFile(sleep)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe, "-test.run=^$")
-	cmd.Stdin = nil
-	if err := cmd.Start(); err != nil {
+	if err := os.MkdirAll(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	dir := filepath.Dir(exe)
-	if got := processesUnder(filepath.Dir(dir), ""); len(got) == 0 {
-		t.Skip("cannot read /proc here")
+	exe := filepath.Join(inner, "sleep")
+	if err := os.WriteFile(exe, raw, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if got := processesUnder(filepath.Dir(dir), dir); len(got) != 0 && slices.ContainsFunc(got, func(s string) bool { return strings.HasSuffix(s, " "+exe) }) {
-		t.Errorf("listed a process inside except: %v", got)
+	cmd := exec.Command(exe, "60")
+	if err := cmd.Start(); err != nil {
+		t.Skip("cannot run a program from the temporary directory: ", err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	want := "pid " + strconv.Itoa(cmd.Process.Pid) + " " + exe
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.Contains(processesUnder(dir, ""), want) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := processesUnder(dir, ""); !slices.Contains(got, want) {
+		t.Fatalf("without except: %v, want %s", got, want)
+	}
+	if got := processesUnder(dir, inner); slices.Contains(got, want) {
+		t.Errorf("with except: %v", got)
 	}
 }
 
@@ -1557,17 +1619,22 @@ func TestUpgradeWatchLockWaitEndsOnInterrupt(t *testing.T) {
 	}
 	defer release()
 	deps := w.deps()
-	deps.lockWait = time.Hour
+	// Without the interrupt the wait would last an hour.
+	deps.lockWait, deps.lockPoll = time.Hour, time.Hour
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
-	start := time.Now()
 	var out, errb bytes.Buffer
-	code := runUpgrade(ctx, deps, upgradeOptions{name: upgradeUnitName, format: "json"}, &out, &errb)
-	if time.Since(start) > 900*time.Millisecond || code != upgradeFailedBefore || len(w.calls) != 0 {
-		t.Fatalf("exit %d after %v calls %v\n%s", code, time.Since(start), w.calls, out.String())
-	}
-	if !strings.Contains(out.String(), "interrupted while waiting for the service watch") {
-		t.Errorf("%s", out.String())
+	done := make(chan int, 1)
+	go func() {
+		done <- runUpgrade(ctx, deps, upgradeOptions{name: upgradeUnitName, format: "json"}, &out, &errb)
+	}()
+	select {
+	case code := <-done:
+		if code != upgradeFailedBefore || len(w.calls) != 0 || !strings.Contains(out.String(), "interrupted while waiting for the service watch") {
+			t.Fatalf("exit %d calls %v\n%s", code, w.calls, out.String())
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the wait for the watch lock did not end on the interrupt")
 	}
 }
 
@@ -1605,5 +1672,85 @@ func TestPostmasterAlive(t *testing.T) {
 	}
 	if !postmasterAlive(dir) {
 		t.Error("a pid file that cannot be read counts as running")
+	}
+}
+
+// TC-1166: the run asks to survive a lost terminal before it does anything.
+func TestUpgradeAsksToIgnoreHangup(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.hook = func(string) {
+		if !w.hangupIgnored {
+			t.Error("a command ran before the hang-up was ignored")
+		}
+	}
+	if code, _, _ := w.upgrade(); code != upgradeDone || !w.hangupIgnored {
+		t.Fatalf("exit %d ignored %v", code, w.hangupIgnored)
+	}
+}
+
+// TC-1166: the record cannot be written when the switch begins: nothing is
+// stopped (exit 4) and the record still says prepared.
+func TestUpgradeRecordWriteFailsBeforeTheSwitch(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes anyway")
+	}
+	w := newUpgradeWorld(t, true)
+	run := w.layout.RunDir()
+	w.hook = func(call string) {
+		if call == "show "+upgradeUnitName+".service" {
+			_ = os.Chmod(run, 0o500)
+		}
+	}
+	t.Cleanup(func() { _ = os.Chmod(run, 0o700) })
+	code, res, _ := w.upgrade()
+	_ = os.Chmod(run, 0o700)
+	if code != upgradeFailedBefore || res.State != serviceUnchanged || w.running != "old" || w.unitActive != "active" || slices.Contains(w.calls, "systemctl stop "+upgradeUnitName+".service") {
+		t.Fatalf("exit %d state %s calls %v %+v", code, res.State, w.calls, res.Steps)
+	}
+	if s := stepOf(res, "record"); s.Result != stepFailed || !strings.Contains(s.Detail, "nothing was changed") {
+		t.Errorf("record: %+v", s)
+	}
+	if r := w.record(); r.Phase != phasePrepared {
+		t.Errorf("phase %s", r.Phase)
+	}
+}
+
+// TC-1167: the main unit's state cannot be read: before the stop the
+// upgrade ends with nothing changed (exit 4); after the stop this release is
+// not started over a unit whose state is unknown (exit 5, stopped).
+func TestUpgradeUnitStateUnreadable(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.showFailFrom = 1
+	code, res, _ := w.upgrade()
+	if s := stepOf(res, "stop"); code != upgradeFailedBefore || w.running != "old" || !strings.Contains(s.Detail, "before stopping it") {
+		t.Fatalf("before: exit %d %+v calls %v", code, s, w.calls)
+	}
+	w = newUpgradeWorld(t, true)
+	w.showFailFrom = 2
+	code, res, _ = w.upgrade()
+	if s := stepOf(res, "stop"); code != upgradeFailedAfter || res.State != serviceStopped || !strings.Contains(s.Detail, "cannot be read after the stop") || slices.Contains(w.calls, "systemctl start "+upgradeUnitName+".service") {
+		t.Fatalf("after: exit %d state %s %+v calls %v", code, res.State, s, w.calls)
+	}
+}
+
+// TC-1168: a dry run over another release's record starts no database to
+// read the schema and changes no file.
+func TestUpgradeDryRunOverAnotherReleasesRecord(t *testing.T) {
+	w := newUpgradeWorld(t, true)
+	w.schema = 23
+	w.newStartMigrates, w.newStartFails = true, true
+	if code, _, _ := w.upgrade(); code != upgradeFailedAfter {
+		t.Fatal("setup")
+	}
+	w.newExe = writeExe(t, filepath.Join(w.base, "releases", "next"))
+	w.newBuild = "0.3.0+next"
+	w.calls, w.dbStarts = nil, 0
+	before := dirState(t, w.base)
+	code, res, _ := w.upgrade("--dry-run")
+	if code != upgradeDone || res.Outcome != outcomePlanned || w.dbStarts != 0 || len(w.calls) != 0 || stepOf(res, "database").Result != stepNotChecked {
+		t.Fatalf("exit %d starts %d calls %v %+v", code, w.dbStarts, w.calls, res.Steps)
+	}
+	if after := dirState(t, w.base); !mapsEqual(before, after) {
+		t.Error("a dry run changed files")
 	}
 }
