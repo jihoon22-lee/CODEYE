@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -152,11 +153,48 @@ type settingsView struct {
 	// ServiceAddresses are all the addresses the service answers on, for
 	// people to pick the one their network reaches.
 	ServiceAddresses []hostaddr.Address `json:"service_addresses"`
+	// TLS is the end date of the certificate file the service serves with
+	// (null without TLS); expiring within 30 days or expired is a warning
+	// on the administrator's service tab.
+	TLS *instance.CertificateStatus `json:"tls"`
+	// SelfRecovery is the service watch's record (null for a controller
+	// without the installation's state directory).
+	SelfRecovery *SelfRecoveryView `json:"self_recovery"`
+}
+
+// SelfRecoveryView is the record of the automatic recovery of a service run
+// as a systemd user unit (A135), shown by codeye status and the
+// administrator's service tab.
+type SelfRecoveryView struct {
+	// Recoveries are the latest automatic recoveries, newest first.
+	Recoveries   []instance.ServiceRecovery `json:"recoveries"`
+	OperatorStop *instance.OperatorStop     `json:"operator_stop"`
+	GaveUp       *instance.RecoveryGiveUp   `json:"gave_up"`
+	// RecordUnreadable: the record file exists but cannot be read; the
+	// lists are then empty and say nothing about recoveries.
+	RecordUnreadable bool `json:"record_unreadable"`
+}
+
+// SelfRecoveryOf reads the record of the installation at stateDir.
+func SelfRecoveryOf(stateDir string) SelfRecoveryView {
+	log, err := instance.Layout{Root: stateDir}.ReadServiceRecovery()
+	if err != nil {
+		return SelfRecoveryView{Recoveries: []instance.ServiceRecovery{}, RecordUnreadable: true}
+	}
+	return SelfRecoveryView{Recoveries: log.Recoveries, OperatorStop: log.OperatorStop, GaveUp: log.GaveUp}
 }
 
 func (s *Server) settingsViewOf(st postgres.ServiceSettings) settingsView {
-	return settingsView{OthersModelReview: st.OthersModelReview, OthersBuildScripts: st.OthersBuildScripts,
+	v := settingsView{OthersModelReview: st.OthersModelReview, OthersBuildScripts: st.OthersBuildScripts,
 		ScheduleSkipUnchanged: st.ScheduleSkipUnchanged, ScheduleSkipMaxAgeHours: st.ScheduleSkipMaxAgeHours, UpdatedAt: st.UpdatedAt, ServiceOrigin: optString(s.Origin()), ServiceAddresses: s.Addresses()}
+	// The file is read on each request: a renewed certificate shows at once
+	// (the service serves it after a restart, which the text says).
+	v.TLS = instance.CertificateFileExpiry(s.tlsCertFile, time.Now())
+	if s.inst != nil && s.inst.StateDir != "" {
+		r := SelfRecoveryOf(s.inst.StateDir)
+		v.SelfRecovery = &r
+	}
+	return v
 }
 
 func (s *Server) adminGetSettings(q *request) {

@@ -59,7 +59,7 @@ type statusReport struct {
 	// SelfRecovery is the record of the service watch (A135): the latest
 	// automatic recoveries, the operator's stop mark and whether the watch
 	// gave up.
-	SelfRecovery *instance.ServiceRecoveryLog `json:"self_recovery"`
+	SelfRecovery *httpapi.SelfRecoveryView `json:"self_recovery"`
 	// Retention is the configured retention and the latest controller and
 	// node sweeps with the project deletions in progress or failed (absent
 	// without the database).
@@ -182,12 +182,9 @@ func cmdStatus(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if issue := tlsIssue(rep.TLS); issue != "" {
 		rep.Issues = append(rep.Issues, issue)
 	}
-	if log, err := layout.ReadServiceRecovery(); err == nil {
-		rep.SelfRecovery = &log
-		rep.Issues = append(rep.Issues, recoveryIssues(log)...)
-	} else {
-		rep.Issues = append(rep.Issues, "service_recovery_record_unreadable")
-	}
+	sr := httpapi.SelfRecoveryOf(layout.Root)
+	rep.SelfRecovery = &sr
+	rep.Issues = append(rep.Issues, recoveryIssues(sr)...)
 	l := quota.Layout{AgentStateDir: layout.AgentDir(), GoModCache: cfg.Agent.GoModCache, DependencyCache: cfg.Agent.DependencyCache(layout), LogDir: layout.LogDir()}
 	for _, area := range quota.NodeAreas {
 		as := areaStatus{Area: area, Limit: cfg.Quota.Limit(area), Basis: "node_heartbeat"}
@@ -353,8 +350,11 @@ func tlsIssue(c *instance.CertificateStatus) string {
 
 // recoveryIssues are the status issues of the watch record: it gave up, or
 // the newest recovery did not bring the service back.
-func recoveryIssues(log instance.ServiceRecoveryLog) []string {
+func recoveryIssues(log httpapi.SelfRecoveryView) []string {
 	var issues []string
+	if log.RecordUnreadable {
+		issues = append(issues, "service_recovery_record_unreadable")
+	}
 	if log.GaveUp != nil {
 		issues = append(issues, "service_recovery_stopped")
 	}
@@ -372,7 +372,10 @@ func recoveryIssues(log instance.ServiceRecoveryLog) []string {
 const maxRecoveryLines = 5
 
 // writeSelfRecoveryText prints the watch record lines of `codeye status`.
-func writeSelfRecoveryText(out io.Writer, log instance.ServiceRecoveryLog) {
+func writeSelfRecoveryText(out io.Writer, log httpapi.SelfRecoveryView) {
+	if log.RecordUnreadable {
+		fmt.Fprintln(out, "automatic recovery WARNING: the record", "run/service-recovery.json", "cannot be read")
+	}
 	if s := log.OperatorStop; s != nil {
 		fmt.Fprintf(out, "automatic recovery: off, stopped by the operator (%s) at %s; codeye start or up turns it on\n", s.By, s.At.Local().Format(time.RFC3339))
 	}
