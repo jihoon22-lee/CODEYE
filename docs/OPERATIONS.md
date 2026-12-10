@@ -580,9 +580,53 @@ codeye up
 
 ## 배포판 업그레이드
 
+새 배포판을 이전 배포판과 다른 디렉터리에 풀고 그 디렉터리에서 `codeye upgrade`를 실행한다. 바꾸기 전에 모두 확인하고, 이전 실행 파일로 백업한 뒤, 이전 판을 멈추고 새 판을 시작하며(사용자 unit이 있으면 unit으로), 결과를 확인한다. 아무것도 지우지 않는다. 묶음과 그 안의 파일 확인은 묶음의 `INSTALL.md`를 따른다. 이 명령이 거부하는 경우(외부 PostgreSQL 등)는 [손으로 올리기](#손으로-올리기)를 따른다.
+
+```sh
+tar xzf codeye-VERSION-linux-amd64.tar.gz -C /절대/경로/배포판들
+cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
+./codeye upgrade --dry-run   # 확인과 계획만, 아무것도 바꾸지 않는다
+./codeye upgrade
+```
+
 v0.2.1의 DB migration은 24개다(`codeye version --json`의 `migrations`). v0.1.0부터 v0.1.3까지는 16, v0.2.0은 23이었으므로 v0.2.0에서 올리면 0024가, v0.1.3에서 올리면 0017~0024가 적용된다. v0.2.0에서 올리는 운영자가 알아야 할 것은 [v0.2.0에서 올릴 때](#v020에서-올릴-때)에, v0.1.3에서 올리는 운영자는 거기에 더해 [v0.1.3에서 올릴 때](#v013에서-올릴-때)에 모았다. 같은 설정·상태 디렉터리로 시작하면 계정, 프로젝트, 게시된 보고서와 기존 도구 경로를 이어서 사용한다.
 
 기존 설치에서 쓰던 Linux 계정으로 작업한다. 같은 설정 파일, `state_dir`와 DB를 사용하면 기존 웹 계정·프로젝트·실행·보고서를 열 수 있다. 기본 경로를 썼다면 `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` 값도 기존 실행 환경과 맞춘다. `state_dir`에 관리형 PostgreSQL 데이터와 산출물이 있으므로 배포판을 푸는 위치와 구분한다. 외부 PostgreSQL은 기존 연결 설정 `CODEYE_DATABASE_URL`을 사용한다. [서비스 설정 파일](#서비스-설정-파일) · [상태 디렉터리](#상태-디렉터리)
+
+### codeye upgrade
+
+```text
+codeye upgrade [--config PATH] [--name codeye] [--dry-run] [--format text|json]
+```
+
+새 배포판의 실행 파일로 실행한다. Linux에서만 동작한다. 결정은 [A137](DECISIONS.md)에 있다.
+
+- **찾는 서비스.** `--name`(기본 `codeye`)의 사용자 unit(`~/.config/systemd/user/<name>.service`)이 CODEYE가 쓴 것이면 그 unit의 실행 파일·`--config`·PATH를 읽는다. `--config`를 주지 않으면 unit의 설정을 쓰고, unit이 없으면 기본 설정 경로를 쓴다. 주어진 `--config`가 unit의 설정과 다르면 다른 설치의 unit이므로 멈춘다. unit이 없으면 기록된 controller·에이전트의 실행 파일(`codeye status`의 `executable`)이 이전 판이다. 이미 이 실행 파일과 빌드로 돌면 올릴 것이 없다고 하고 3으로 끝난다. 서비스가 돌고 있지 않으면 이전 판으로 시작한 뒤 다시 실행하라고 한다. `database.mode: external`은 거부한다(schema 갱신을 운영자가 `codeye migrate`로 하므로 손 절차를 쓴다).
+- **순서.**
+
+  | 단계 | 하는 일 | 실패하면 |
+  |---|---|---|
+  | 확인 | 실행 파일 옆 `SHA256SUMS`의 모든 파일(없으면 확인하지 않았다고 적는다), 이 배포판으로 설정 읽기, 설정의 `web_dir`·`database.postgres_bin_dir`가 이전 배포판 안을 가리키지 않음, DB schema가 이 배포판보다 새롭지 않음, 진행 중인 작업 없음, 저장된 보고서를 모두 엶([저장 보고서 확인](#저장-보고서-확인)과 같은 확인, 읽기만), 감시 잠금(돌고 있는 감시는 60초까지 기다린다) | 서비스를 그대로 두고 4 |
+  | 백업 | `<backup_dir>/codeye-upgrade-<UTC>/backup`에 이전 실행 파일의 `codeye backup`, 옆에 `config/`(설정 사본)과 `systemd/`(unit 사본). 이전 실행 파일이 없으면 이 실행 파일로 백업하고 알린다(그 세트는 업그레이드 전 schema를 담고 이 배포판이나 더 새 배포판으로 복원한다). 그다음 표마다 행 수를 센다 | 서비스를 그대로 두고 4 |
+  | 진행 기록 | `<state_dir>/run/upgrade.json`(0600)에 이전·새 실행 파일, 백업 경로, 바꾸기 전 schema와 행 수 | 4 |
+  | 멈추기 | unit이 있으면 `systemctl --user stop <name>`(이전 실행 파일의 `codeye stop`), 그래도 도는 프로세스가 있거나 unit이 없으면 이전 실행 파일의 `codeye stop` | 아래 실패 처리, 5 |
+  | unit 쓰기 | unit이 있으면 `service install`과 같은 세 파일을 새 실행 파일로 쓴다. PATH와 설정 경로는 이전 unit의 것을 그대로 써 본 unit은 실행 파일 경로만 바뀐다. daemon-reload, 본 unit enable, 감시 timer `enable --now` | 아래 실패 처리, 5 |
+  | 시작 | unit이 있으면 `systemctl --user start <name>`, 없으면 새 실행 파일의 `codeye start`(`up`이 아니다). 관리형 DB면 새 `start`가 migration 전 사본을 쓰고 schema를 올린다([관리형 PostgreSQL](#관리형-postgresql)) | 아래 실패 처리, 5 |
+  | 뒤의 확인 | controller·에이전트가 새 실행 파일과 빌드로 돎, PostgreSQL이 돎, schema `current`, 저장된 보고서를 모두 엶, 센 표마다 행 수가 줄지 않음(늘어난 것은 그 사이의 사용·예약으로 알리기만 한다), 서비스 주소가 답함, 서비스가 쓰는 PostgreSQL 프로그램(`database.source`와 디렉터리), 이 사용자의 프로세스 가운데 이전 배포판 디렉터리의 실행 파일로 도는 것(PostgreSQL 포함), unit이 있으면 unit의 실행 파일과 감시 timer `active` | 새 판은 돈 채 5 |
+
+- **실패 처리.** 새 판이 시작하지 않으면 schema가 올라갔는지를 DB에서 정한다(바꾸기 전 schema가 이미 최신이면 올라가지 않은 것이고, 읽지 못하면 올라간 것으로 본다). 올라가지 않았고 이전 실행 파일이 있으면 남은 것을 멈추고 백업해 둔 unit 파일을 제자리에 다시 쓰고(이전 설치에 감시가 없었으면 새 timer를 끄고 파일은 남긴다) 이전 판을 다시 시작한다. 올라갔으면 이전 실행 파일은 새 schema에서 시작하지 않으므로 띄우지 않고, 서비스를 `codeye stop`으로 멈춰 둔다(운영자 정지 표지가 남아 감시도 다시 띄우지 않는다). 출력이 그 상태(`state`: `running_old`, `stopped` 등)와 할 일(원인을 고친 뒤 다시 실행, 또는 백업 복원)을 알린다.
+- **되돌리기.** 업그레이드는 데이터를 스스로 되돌리지 않는다. 업그레이드 뒤 상태로 되돌리려면 서비스를 멈추고, 새 빈 `state_dir`를 가리키는 설정으로 이전 실행 파일의 `codeye restore --from <백업 세트>`를 실행한 뒤 그 설정으로 이전 판을 시작한다([복원 실행](#복원-실행)). 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 잃는다. 출력의 `next`가 정확한 명령을 적는다.
+- **다시 실행.** 진행 기록이 이 실행 파일을 가리키고 끝나지 않았으면(`switching`·`started`·`left_stopped`) 확인과 백업을 되풀이하지 않고 지금 상태에서 이어 한다: 새 판이 돌면 뒤의 확인만, 아무것도 돌지 않으면 unit 쓰기와 시작부터, 이전 판이 돌면 멈추기부터다. 기록이 없거나 끝났거나(`finished`·`restored`) 다른 배포판의 것이면 처음부터 한다. 바꾸기 전에 끊긴 실행도 처음부터 하며 새 백업을 만든다.
+- **환경.** 이 명령이 부르는 `codeye backup`·`stop`·`start`는 `HOME`, `USER`, `LOGNAME`, `LANG`, `TZ`, `TMPDIR`, `XDG_*` 디렉터리 변수와 PATH(unit이 있으면 unit의 PATH, 없으면 실행한 셸의 PATH)만 받는다. 셸에 있는 모델 키·Git 토큰·`CODEYE_DATABASE_URL`·`PG*`는 넘기지 않으므로 업그레이드 중에 키가 저장되지 않는다(`start`도 환경의 모델 키를 저장한다). `github.token_env`로만 토큰을 주던 설치는 unit으로 띄울 때처럼 시작 출력이 `token_env_empty`를 알리고 저장된 인증정보가 남는다.
+- **감시와의 관계.** 업그레이드는 확인부터 끝까지 감시 잠금(`run/service-watch.lock`)을 쥔다. 그동안 timer가 돌린 감시는 `another watch is running` 한 줄로 끝나므로 이전 판을 다시 띄우지도, 복구를 기록하지도 않는다. 업그레이드 프로세스가 끝나면(끊겨도) 잠금이 풀린다. 끝에 서비스를 멈춰 둘 때는 `codeye stop`의 운영자 정지 표지가 남는다. [자동 복구](#자동-복구)
+- **출력.** 텍스트는 단계마다 한 줄과 요약(이전 → 새 판, schema 앞 → 뒤, 백업 경로, PostgreSQL 프로그램, 감시 timer, 이전 배포판 디렉터리를 더 쓰지 않는지, 서비스 상태, 다음 할 일)이다. `--format json`은 `schemas/upgrade.schema.json`이고 예시는 `examples/upgrade.json`이다.
+- **종료 코드.** 0 올림(`--dry-run`이면 확인이 모두 통과), 2 사용법, 3 올릴 것이 없음, 4 바꾸기 전에 멈춤(서비스는 그대로), 5 바꾼 뒤에 실패.
+- **이전 배포판 디렉터리.** 뒤의 확인이 그 디렉터리에서 도는 이 사용자의 프로세스가 없다고 하면 서비스는 더 쓰지 않는다. 지우는 것은 운영자가 하며, 백업의 되돌리기에 이전 실행 파일이 필요하므로 그 백업이 필요 없을 때 지운다.
+- **확인한 것.** 멈추는 자리마다·다시 실행·시험 실행·감시와의 관계를 가짜 user manager로 시험했고(TC-1150~1162), unit 없는 경로는 설치 확인이 같은 트리의 두 배포팩으로 네트워크 없는 컨테이너에서 실행한다(TC-1164, migration 없음). 실제 사용자 unit으로 띄운 서비스의 업그레이드와 migration이 일어나는 업그레이드는 운영 배포에서 처음 확인한다.
+
+### 손으로 올리기
+
+`codeye upgrade`가 거부하는 설치(외부 PostgreSQL 등)나 단계를 직접 하려는 운영자를 위한 절차다.
 
 1. 머신의 OS와 CPU에 맞는 새 묶음과 SHA-256 검증 파일을 받아 기존 배포판과 다른 디렉터리에 푼다. 묶음의 `INSTALL.md`에 따라 압축 파일과 내용물을 확인한다. 이전 배포판의 실행 파일과 웹 파일은 복구에 쓸 수 있게 보관한다.
 2. 경로를 자신의 설치에 맞게 지정하고 이전 배포판으로 상태를 확인한 뒤 백업한다. 정지(`stop`)는 선택이다. 정지한 뒤 백업하면 실행 중이던 run이 `recovery_required`로 남지 않는다. 정지하면 종료 코드 0과 `stopped` 또는 `not_running`을 확인하고, `recovery_required`나 `failed`면 문제를 먼저 해결한다. `backup`이 출력한 백업 세트 경로를 기록하고 설정 파일도 접근이 제한된 곳에 별도로 보관한다. [장애 대응](#장애-대응-runbook) · [백업과 복원](#백업과-복원)
@@ -971,6 +1015,7 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 
 - 본 unit은 `Type=oneshot`·`RemainAfterExit=yes`이고 `ExecStart=<codeye> start --config <설정>`, `ExecStop=<codeye> stop --config <설정>`, `ExecReload=<codeye> start --config <설정>`, `OOMPolicy=continue`다. 경로는 절대 경로이고 systemd 특수 문자(`%`, `$`)를 escape한다. PATH는 install할 때의 PATH를 적는다(사용자 manager는 로그인 셸의 PATH를 읽지 않는다). `Environment=`에서는 `%`만 `%%`로 쓰고 `$`는 그대로 둔다(systemd.exec(5)). `--name`은 `-watch`로 끝날 수 없다(다른 설치의 감시 unit 이름이다). 감시 unit의 시작 제한시간은 600초로 감시의 제한된 대기 합(555초)을 덮는다. 정지 제한시간은 `stop.drain_timeout_seconds + cancel_timeout_seconds + 60`초다.
 - `start`를 쓰는 것은 로그인 링크가 journal에 남지 않게 하기 위해서다. 링크는 `codeye open`으로 새로 받는다.
+- 배포판을 올릴 때는 새 배포판의 `codeye upgrade`가 이전 unit의 PATH와 설정으로 세 파일을 새 실행 파일로 다시 쓰고 unit을 멈췄다 시작한다([배포판 업그레이드](#배포판-업그레이드)).
 - 로그아웃 뒤에도 유지하려면 `loginctl enable-linger <사용자>`가 필요하다. CODEYE는 이것을 바꾸지 않는다.
 - WSL2(사용자 systemd, `XDG_RUNTIME_DIR=/run/user/1000`)에서 install → start(`running`) → stop(`stopped`, PostgreSQL 정지) → uninstall을 임시 이름과 설정으로 확인했다. 재부팅·로그아웃 뒤 유지는 시험하지 않았다.
 

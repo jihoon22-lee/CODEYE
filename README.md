@@ -11,7 +11,7 @@ Linux(WSL2 포함)의 일반 계정에서 실행합니다. 배포 파일에는 C
 | x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-amd64.tar.gz.sha256) |
 | ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.1/codeye-v0.2.1-linux-arm64.tar.gz.sha256) |
 
-**이전 배포판을 사용 중이라면** 기존 계정·프로젝트·보고서를 이어서 쓰도록 설정과 상태 디렉터리를 유지하면서 실행 파일과 웹 화면을 함께 교체합니다. [백업과 배포판 업그레이드](docs/OPERATIONS.md#배포판-업그레이드)
+**이전 배포판을 사용 중이라면** 새 배포판을 다른 폴더에 풀고 그 폴더에서 `./codeye upgrade`를 실행합니다. 확인, 이전 실행 파일의 백업, 정지와 새 배포판의 시작, 결과 확인을 차례로 하고 기존 계정·프로젝트·보고서를 이어서 씁니다. [배포판 업그레이드](docs/OPERATIONS.md#배포판-업그레이드)
 
 처음 설치할 때는 배포 파일과 검증 파일을 같은 폴더에 받습니다. 아래는 x86-64 예시입니다. ARM64는 `amd64`를 `arm64`로 바꿉니다.
 
