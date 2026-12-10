@@ -564,13 +564,20 @@ func (u *upgrader) preChecks(ctx context.Context, newExe string) upgradeDB {
 			u.step("reports", stepPassed, fmt.Sprintf("this release opens all %d stored report revisions", r.Opened))
 		}
 	}
-	if !failed {
+	if !failed && u.o.dryRun {
+		// A dry run creates no file, the lock file included.
+		switch free, err := u.layout.WatchLockFree(); {
+		case err != nil:
+			fail("watch_lock", err.Error())
+		case !free:
+			u.step("watch_lock", stepPassed, "a service watch runs now; the upgrade waits up to "+u.d.lockWait.String()+" for it")
+		default:
+			u.step("watch_lock", stepPassed, "free")
+		}
+	} else if !failed {
 		release, err := u.watchLock()
 		if err != nil {
 			fail("watch_lock", err.Error())
-		} else if u.o.dryRun {
-			release()
-			u.step("watch_lock", stepPassed, "free (a dry run does not keep it)")
 		} else {
 			u.release = release
 			u.step("watch_lock", stepPassed, "held until the upgrade ends; the service watch does nothing meanwhile")

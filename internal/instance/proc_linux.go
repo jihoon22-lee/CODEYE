@@ -78,6 +78,28 @@ func (l Layout) WatchLock() (func(), error) {
 	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil
 }
 
+// WatchLockFree says whether no service watch holds its lock, without
+// creating the lock file (codeye upgrade --dry-run changes no file). A missing
+// file means no watch ever ran.
+func (l Layout) WatchLockFree() (bool, error) {
+	f, err := os.OpenFile(filepath.Join(l.RunDir(), "service-watch.lock"), os.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, errors.New("cannot open the watch lock file")
+	}
+	defer f.Close()
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return false, nil
+		}
+		return false, errors.New("cannot lock the watch lock file")
+	}
+	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN)
+	return true, nil
+}
+
 func lockConfigFile(path string) (func(), error) {
 	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
