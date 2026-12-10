@@ -272,11 +272,7 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	// the controller and the managed PostgreSQL.
 	stop := time.Duration(cfg.Stop.DrainTimeoutSeconds+cfg.Stop.CancelTimeoutSeconds+60) * time.Second
 	path := os.Getenv("PATH")
-	texts := map[string]string{
-		name + ".service":       serviceUnit(exe, config, path, stop),
-		name + "-watch.service": watchServiceUnit(exe, config, path, name),
-		name + "-watch.timer":   watchTimerUnit(name),
-	}
+	texts := serviceUnitTexts(exe, config, path, name, stop)
 	files := serviceUnitFiles(name)
 	if action == "print" {
 		for i, f := range files {
@@ -293,44 +289,18 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		fmt.Fprintln(stderr, "cannot find the user configuration directory")
 		return 1
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		fmt.Fprintln(stderr, "cannot create", dir)
-		return 1
-	}
-	// Nothing is written unless every file is codeye's or absent.
-	for _, f := range files {
-		path := filepath.Join(dir, f)
-		if existing, err := os.ReadFile(path); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
-			fmt.Fprintln(stderr, path, "exists and was not written by codeye; not replaced")
-			return 1
-		}
-	}
 	mainFile := filepath.Join(dir, name+".service")
 	if existing, err := os.ReadFile(mainFile); err == nil {
 		if old := unitExecutable(string(existing)); old != "" && old != exe {
 			fmt.Fprintf(out, "warning: the installed unit %s ran %s; this codeye is %s and the unit now runs it.\n", mainFile, old, exe)
-			fmt.Fprintln(out, "         A running service keeps its old binary until codeye up --config", config, "or a restart of the unit.")
+			fmt.Fprintln(out, "         A running service keeps its old binary until codeye up --config", config, "or a restart of the unit; codeye upgrade does both.")
 		}
 	}
-	for _, f := range files {
-		path := filepath.Join(dir, f)
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, []byte(texts[f]), 0o644); err != nil {
-			fmt.Fprintln(stderr, "cannot write", path)
-			return 1
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			_ = os.Remove(tmp)
-			fmt.Fprintln(stderr, "cannot write", path)
-			return 1
-		}
-		fmt.Fprintln(out, "wrote", path)
+	reached, err := installServiceUnits(dir, exe, config, path, name, stop, out, func(args ...string) bool { return systemctl(ctx, out, args...) })
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
-	// The main unit is enabled, not started (a service already run by
-	// codeye up must not be started a second time); the watch timer starts
-	// now and does nothing while the unit is not started.
-	reached := systemctl(ctx, out, "daemon-reload") && systemctl(ctx, out, "enable", name+".service") &&
-		systemctl(ctx, out, "enable", "--now", name+"-watch.timer")
 	if !reached {
 		fmt.Fprintln(out, "systemctl --user was not reachable; run: systemctl --user daemon-reload && systemctl --user enable "+name+".service && systemctl --user enable --now "+name+"-watch.timer")
 	}
@@ -339,6 +309,162 @@ func serviceCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 	fmt.Fprintln(out, "status and the link:  codeye status; codeye open (a new sign-in link)")
 	fmt.Fprintln(out, "automatic recovery:   "+name+"-watch.timer starts the unit again when its processes died; codeye stop or systemctl --user stop "+name+" keeps it stopped")
 	return 0
+}
+
+// serviceUnitTexts are the three files of the service named name.
+func serviceUnitTexts(exe, config, path, name string, stop time.Duration) map[string]string {
+	return map[string]string{
+		name + ".service":       serviceUnit(exe, config, path, stop),
+		name + "-watch.service": watchServiceUnit(exe, config, path, name),
+		name + "-watch.timer":   watchTimerUnit(name),
+	}
+}
+
+// installServiceUnits writes the three files of the service named name into
+// dir for exe, config and PATH path, then asks the user manager (sysctl, one
+// systemctl --user call each) to reload, enable the main unit and enable and
+// start the watch timer. Nothing is written unless every file is codeye's or
+// absent. reached is false when a systemctl call failed.
+func installServiceUnits(dir, exe, config, path, name string, stop time.Duration, out io.Writer, sysctl func(args ...string) bool) (bool, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, errors.New("cannot create " + dir)
+	}
+	files := serviceUnitFiles(name)
+	for _, f := range files {
+		p := filepath.Join(dir, f)
+		if existing, err := os.ReadFile(p); err == nil && !strings.HasPrefix(string(existing), unitMarker) {
+			return false, errors.New(p + " exists and was not written by codeye; not replaced")
+		}
+	}
+	texts := serviceUnitTexts(exe, config, path, name, stop)
+	for _, f := range files {
+		if err := writeUnitFile(filepath.Join(dir, f), []byte(texts[f])); err != nil {
+			return false, err
+		}
+		fmt.Fprintln(out, "wrote", filepath.Join(dir, f))
+	}
+	// The main unit is enabled, not started (a service already run by
+	// codeye up must not be started a second time); the watch timer starts
+	// now and does nothing while the unit is not started.
+	return sysctl("daemon-reload") && sysctl("enable", name+".service") && sysctl("enable", "--now", name+"-watch.timer"), nil
+}
+
+// writeUnitFile replaces path with data (0644, through a rename).
+func writeUnitFile(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return errors.New("cannot write " + path)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return errors.New("cannot write " + path)
+	}
+	return nil
+}
+
+// readServiceUnits reads the files of the service named name that exist in
+// dir. A file codeye did not write is an error: it belongs to someone else.
+func readServiceUnits(dir, name string) (map[string][]byte, error) {
+	found := map[string][]byte{}
+	for _, f := range serviceUnitFiles(name) {
+		p := filepath.Join(dir, f)
+		data, err := os.ReadFile(p)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			continue
+		case err != nil:
+			return nil, errors.New("cannot read " + p)
+		case !strings.HasPrefix(string(data), unitMarker):
+			return nil, errors.New(p + " was not written by codeye")
+		}
+		found[f] = data
+	}
+	return found, nil
+}
+
+// unitExecArgs is the argv of the unit's ExecStart (nil when it has none),
+// undoing the quoting serviceUnit applies: a quoted word keeps its spaces and
+// its escaped backslashes and quotes, and %% and $$ are one character.
+func unitExecArgs(unit string) []string {
+	for _, line := range strings.Split(unit, "\n") {
+		rest, ok := strings.CutPrefix(line, "ExecStart=")
+		if !ok {
+			continue
+		}
+		var args []string
+		var b strings.Builder
+		inWord, quoted := false, false
+		for i := 0; i < len(rest); i++ {
+			c := rest[i]
+			switch {
+			case quoted && c == '"':
+				quoted = false
+			case quoted && c == '\\' && i+1 < len(rest):
+				i++
+				b.WriteByte(rest[i])
+			case !quoted && c == ' ':
+				if inWord {
+					args = append(args, b.String())
+					b.Reset()
+					inWord = false
+				}
+				continue
+			case !quoted && c == '"':
+				quoted = true
+			case (c == '%' || c == '$') && i+1 < len(rest) && rest[i+1] == c:
+				i++
+				b.WriteByte(c)
+			default:
+				b.WriteByte(c)
+			}
+			inWord = true
+		}
+		if inWord {
+			args = append(args, b.String())
+		}
+		return args
+	}
+	return nil
+}
+
+// unitConfigPath is the --config value of the unit's ExecStart ("" when it
+// has none).
+func unitConfigPath(unit string) string {
+	args := unitExecArgs(unit)
+	for i := 1; i+1 < len(args); i++ {
+		if args[i] == "--config" {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// unitPathEnv is the PATH of the unit's Environment= line ("" when it has
+// none), undoing environmentEscape.
+func unitPathEnv(unit string) string {
+	for _, line := range strings.Split(unit, "\n") {
+		rest, ok := strings.CutPrefix(line, `Environment="PATH=`)
+		if !ok || !strings.HasSuffix(rest, `"`) {
+			continue
+		}
+		rest = strings.TrimSuffix(rest, `"`)
+		var b strings.Builder
+		for i := 0; i < len(rest); i++ {
+			c := rest[i]
+			switch {
+			case c == '\\' && i+1 < len(rest):
+				i++
+				b.WriteByte(rest[i])
+			case c == '%' && i+1 < len(rest) && rest[i+1] == '%':
+				i++
+				b.WriteByte(c)
+			default:
+				b.WriteByte(c)
+			}
+		}
+		return b.String()
+	}
+	return ""
 }
 
 // systemctl runs systemctl --user with argv (no shell). A missing
