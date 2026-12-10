@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ import (
 // unit's, and every file carries the codeye marker.
 func TestServiceWatchUnitTexts(t *testing.T) {
 	unit := serviceUnit("/opt/co deye/codeye", "/c/config.json", "/bin", time.Minute)
-	for _, want := range []string{`ExecReload="/opt/co deye/codeye" start --config "/c/config.json"` + "\n", "OOMPolicy=continue\n"} {
+	for _, want := range []string{`ExecReload="/opt/co deye/codeye" start --config "/c/config.json" --requested-by-watch` + "\n", "OOMPolicy=continue\n",
+		`ExecStart="/opt/co deye/codeye" start --config "/c/config.json"` + "\n"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
@@ -36,12 +38,22 @@ func TestServiceWatchUnitTexts(t *testing.T) {
 	for _, want := range []string{
 		unitMarker, "Type=oneshot\n",
 		`ExecStart="/opt/co deye/codeye" service watch --config "/c/con%%fig.json" --name codeye-two` + "\n",
-		`Environment="PATH=/p$$x"` + "\n",
-		"TimeoutStartSec=420\n",
+		`Environment="PATH=/p$x"` + "\n",
+		"TimeoutStartSec=" + strconv.Itoa(watchUnitTimeoutSeconds) + "\n",
 	} {
 		if !strings.HasPrefix(watch, unitMarker) || !strings.Contains(watch, want) {
 			t.Errorf("watch service lacks %q:\n%s", want, watch)
 		}
+	}
+	// "$" has no special meaning in Environment= (systemd.exec(5)) but is
+	// expanded in command lines: only the latter doubles it.
+	main := serviceUnit("/x$y/codeye", "/c$d.json", "/p$x:/q%r", time.Minute)
+	if !strings.Contains(main, `Environment="PATH=/p$x:/q%%r"`+"\n") || !strings.Contains(main, `ExecStart="/x$$y/codeye" start --config "/c$$d.json"`) {
+		t.Errorf("escaping:\n%s", main)
+	}
+	// The watch unit's start budget covers the watch's own bounded waits.
+	if time.Duration(watchUnitTimeoutSeconds)*time.Second < watchWorstCase+30*time.Second {
+		t.Errorf("TimeoutStartSec %d s does not cover the worst case %s", watchUnitTimeoutSeconds, watchWorstCase)
 	}
 	if strings.Contains(watch, "RemainAfterExit") {
 		t.Error("the watch service must end after each run so the timer starts it again")
@@ -463,11 +475,19 @@ func TestServiceWatchRespectsTheOperatorStop(t *testing.T) {
 	if o := f.watch(t); !strings.Contains(o, watchOperatorStopped) || len(f.mgr.calls) != 0 {
 		t.Fatalf("%q %v", o, f.mgr.calls)
 	}
-	if err := f.layout.ClearOperatorStop(); err != nil {
-		t.Fatal(err)
-	}
-	if rec := f.record(t); rec.OperatorStop != nil {
-		t.Fatal("the mark stayed")
+	// codeye start and up by hand remove it (the database step after it is
+	// replaced: nothing is started).
+	started := noDatabase(t)
+	for _, cmd := range [][]string{{"start", "--config", f.cfg}, {"up", "--config", f.cfg, "--no-open"}} {
+		if err := f.layout.MarkOperatorStop(instance.StoppedByCommand, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		errb.Reset()
+		run(context.Background(), cmd, &out, &errb)
+		if rec := f.record(t); rec.OperatorStop != nil || *started == 0 {
+			t.Fatalf("%v kept the mark or did not go on (%d): %s", cmd, *started, errb.String())
+		}
+		*started = 0
 	}
 	// The unit's ExecStop after the OOM kill leaves no mark.
 	t.Setenv("SERVICE_RESULT", "oom-kill")
@@ -574,6 +594,17 @@ func TestStatusShowsSelfRecovery(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
 	}
+	// Stopped by the operator: the watch does nothing, so no recovery issue.
+	log.OperatorStop = &instance.OperatorStop{At: noticed.Add(3 * time.Hour), By: instance.StoppedByCommand}
+	if err := l.WriteServiceRecovery(log); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	run(context.Background(), []string{"status", "--config", cfg, "--format", "json"}, &out, &errb)
+	rep.Issues = nil
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || slices.Contains(rep.Issues, "service_recovery_failed") || slices.Contains(rep.Issues, "service_recovery_stopped") {
+		t.Fatalf("issues after an operator stop: %v %v", err, rep.Issues)
+	}
 	// No record: an empty list, no issue.
 	if err := os.Remove(l.ServiceRecoveryFile()); err != nil {
 		t.Fatal(err)
@@ -583,5 +614,264 @@ func TestStatusShowsSelfRecovery(t *testing.T) {
 	rep.SelfRecovery, rep.Issues = nil, nil
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || rep.SelfRecovery == nil || len(rep.SelfRecovery.Recoveries) != 0 || slices.Contains(rep.Issues, "service_recovery_failed") {
 		t.Fatalf("%v %+v %v", err, rep.SelfRecovery, rep.Issues)
+	}
+}
+
+// noDatabase makes the database step of codeye start and up fail at once,
+// so a test never starts a service; it counts how often the step was reached.
+func noDatabase(t *testing.T) *int {
+	t.Helper()
+	n := new(int)
+	old := openInstanceDatabase
+	t.Cleanup(func() { openInstanceDatabase = old })
+	openInstanceDatabase = func(context.Context, *instance.Config, instance.Layout, dbOptions) (*instanceDB, error) {
+		*n++
+		return nil, errors.New("no database in this test")
+	}
+	return n
+}
+
+// TC-1117: an operator's codeye stop made while the watch waits for its
+// request is not undone: the start the watch asked for (ExecReload with
+// --requested-by-watch, or ExecStart while the requesting watch waits)
+// refuses, keeps the mark and starts nothing, and the recovery is recorded as
+// failed with the reason. A start whose requesting watch is gone (the start at
+// login after an interrupted watch) is the operator's and removes the mark.
+func TestWatchRequestedStartKeepsTheOperatorStop(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		state  unitState
+		byFlag bool
+	}{
+		{"reload of an active unit", unitState{Load: "loaded", Active: "active", Result: "success"}, true},
+		{"start of a failed unit", unitState{Load: "loaded", Active: "failed", Result: "oom-kill"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newWatchFixture(t)
+			t.Setenv("CODEYE_DATABASE_URL", "")
+			t.Setenv("SERVICE_RESULT", "")
+			started := noDatabase(t)
+			f.mgr.state = c.state
+			f.dead = []string{"controller", "agent"}
+			var code int
+			var errb bytes.Buffer
+			f.mgr.onRun = func() {
+				var out bytes.Buffer
+				// The operator stops the service in the window...
+				run(context.Background(), []string{"stop", "--config", f.cfg}, &out, &errb)
+				// ...then the unit runs the start the watch asked for.
+				args := []string{"start", "--config", f.cfg}
+				if c.byFlag {
+					args = append(args, "--requested-by-watch")
+				}
+				code = run(context.Background(), args, &out, &errb)
+			}
+			f.watch(t)
+			rec := f.record(t)
+			if code != 1 || *started != 0 || rec.OperatorStop == nil || !strings.Contains(errb.String(), "not starting for the service watch: the operator stopped the service") {
+				t.Fatalf("exit %d, database step %d, record %+v: %s", code, *started, rec, errb.String())
+			}
+			if r := rec.Recoveries[0]; r.Outcome != instance.RecoveryFailed || !strings.Contains(r.Detail, "the operator stopped the service during the request") || rec.Request != nil {
+				t.Fatalf("%+v request %+v", r, rec.Request)
+			}
+		})
+	}
+	// The requesting watch is gone: the start is the operator's.
+	f := newWatchFixture(t)
+	t.Setenv("CODEYE_DATABASE_URL", "")
+	started := noDatabase(t)
+	id, err := procid.Read(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.layout.WriteServiceRecovery(instance.ServiceRecoveryLog{OperatorStop: &instance.OperatorStop{At: time.Now(), By: instance.StoppedByUnit},
+		Request: &instance.WatchRequest{PID: os.Getpid(), StartTime: id.StartTime + 1, At: time.Now(), Action: instance.RecoveryStartUnit}}); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	run(context.Background(), []string{"start", "--config", f.cfg}, &out, &errb)
+	if rec := f.record(t); rec.OperatorStop != nil || *started != 1 {
+		t.Fatalf("a start after the watch ended kept the mark: %+v %s", rec, errb.String())
+	}
+}
+
+// TC-1113: the steady states take neither the service lock nor the
+// PostgreSQL probe: stopped by the operator, unit stopped, unit missing.
+func TestServiceWatchStoppedStatesTakeNoLock(t *testing.T) {
+	f := newWatchFixture(t)
+	watchQuickProbe = func(context.Context, *instance.Config, instance.Layout) []string {
+		t.Error("the processes were probed in a stopped state")
+		return nil
+	}
+	watchProbe = watchQuickProbe
+	unlock, err := f.layout.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err := f.layout.MarkOperatorStop(instance.StoppedByCommand, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		state unitState
+		want  string
+	}{
+		{unitState{Load: "loaded", Active: "active", Result: "success"}, watchOperatorStopped},
+		{unitState{Load: "loaded", Active: "inactive", Result: "success"}, watchUnitStopped},
+		{unitState{Load: "not-found", Active: "inactive"}, watchUnitMissing},
+	} {
+		f.mgr.state = c.state
+		if out := f.watch(t); out != "service watch: "+c.want+"\n" {
+			t.Errorf("%+v: %q", c.state, out)
+		}
+	}
+	if len(f.mgr.calls) != 0 {
+		t.Fatalf("calls %v", f.mgr.calls)
+	}
+}
+
+// TC-1113: with the real probes, a running service and a service the
+// operator stopped leave the state directory exactly as it was.
+func TestServiceWatchRealProbeWritesNothing(t *testing.T) {
+	f := newWatchFixture(t)
+	watchProbe = func(ctx context.Context, cfg *instance.Config, l instance.Layout) []string {
+		return serviceRolesNotRunning(ctx, cfg, l, true)
+	}
+	watchQuickProbe = func(ctx context.Context, cfg *instance.Config, l instance.Layout) []string {
+		return serviceRolesNotRunning(ctx, cfg, l, false)
+	}
+	f.mgr.state = unitState{Load: "loaded", Active: "active", Result: "success"}
+	id, err := procid.Read(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This test process stands in for both running processes.
+	for _, role := range instance.Roles {
+		if err := f.layout.WriteRecord(instance.Record{Role: role, PID: os.Getpid(), StartTime: id.StartTime, StartedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The watch lock file is created on the first run; compare from then on.
+	f.watch(t)
+	for _, stopped := range []bool{false, true} {
+		if stopped {
+			if err := f.layout.MarkOperatorStop(instance.StoppedByCommand, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := treeOf(t, f.layout.Root)
+		out := f.watch(t)
+		if after := treeOf(t, f.layout.Root); !slices.Equal(before, after) {
+			t.Fatalf("stopped %v: the state directory changed\n%v\n%v", stopped, before, after)
+		}
+		if want := map[bool]string{false: watchRunning, true: watchOperatorStopped}[stopped]; out != "service watch: "+want+"\n" {
+			t.Fatalf("%q", out)
+		}
+	}
+}
+
+// treeOf lists every path under root with its size and modification time.
+func treeOf(t *testing.T, root string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		out = append(out, path+" "+strconv.FormatInt(info.Size(), 10)+" "+info.ModTime().Format(time.RFC3339Nano))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TC-1119: an unreadable record (or one of an unknown schema) is never read
+// as empty: the watch does not recover, says why on stderr and ends non-zero;
+// codeye stop (by hand or as ExecStop after a failure) and start rewrite it.
+func TestUnreadableRecordStopsTheWatchUntilRewritten(t *testing.T) {
+	f := newWatchFixture(t)
+	t.Setenv("CODEYE_DATABASE_URL", "")
+	noDatabase(t)
+	f.mgr.state = unitState{Load: "loaded", Active: "failed", Result: "oom-kill"}
+	f.dead = []string{"controller", "agent"}
+	for _, raw := range []string{"{", `{"schema_version":"9.9","recoveries":[]}`} {
+		if err := os.WriteFile(f.layout.ServiceRecoveryFile(), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		code := run(context.Background(), []string{"service", "watch", "--config", f.cfg}, &out, &errb)
+		if code != 1 || len(f.mgr.calls) != 0 || strings.Count(errb.String(), "not recovering") != 1 {
+			t.Fatalf("%s: exit %d calls %v stderr %q", raw, code, f.mgr.calls, errb.String())
+		}
+	}
+	for _, c := range []struct {
+		args   []string
+		result string
+		mark   bool
+	}{
+		{[]string{"stop"}, "", true},
+		{[]string{"stop"}, "oom-kill", false},
+		{[]string{"start"}, "", false},
+	} {
+		if err := os.WriteFile(f.layout.ServiceRecoveryFile(), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SERVICE_RESULT", c.result)
+		var out, errb bytes.Buffer
+		run(context.Background(), append(c.args, "--config", f.cfg), &out, &errb)
+		rec, err := f.layout.ReadServiceRecovery()
+		if err != nil || (rec.OperatorStop != nil) != c.mark {
+			t.Fatalf("%v %q: %v %+v", c.args, c.result, err, rec)
+		}
+	}
+	// The start the watch asks for refuses over an unreadable record.
+	if err := os.WriteFile(f.layout.ServiceRecoveryFile(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"start", "--config", f.cfg, "--requested-by-watch"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "cannot be read") {
+		t.Fatalf("exit %d %s", code, errb.String())
+	}
+}
+
+// TC-1118: a second watch while one waits inside systemctl does not touch
+// the first one's in_progress recovery; it prints one line and ends 0.
+func TestSecondWatchLeavesTheFirstOnesRequest(t *testing.T) {
+	f := newWatchFixture(t)
+	f.mgr.state = unitState{Load: "loaded", Active: "active", Result: "success"}
+	f.dead = []string{"agent"}
+	var second string
+	f.mgr.onRun = func() {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), []string{"service", "watch", "--config", f.cfg}, &out, &errb); code != 0 {
+			t.Errorf("second watch: exit %d %s", code, errb.String())
+		}
+		second = out.String()
+		if r := f.record(t).Recoveries; r[0].Outcome != instance.RecoveryInProgress {
+			t.Errorf("the second watch finished the first one's request: %+v", r[0])
+		}
+		f.dead = nil
+	}
+	f.watch(t)
+	if second != "service watch: another watch is running\n" || f.record(t).Recoveries[0].Outcome != instance.RecoveryRecovered || len(f.mgr.calls) != 1 {
+		t.Fatalf("%q %+v %v", second, f.record(t).Recoveries, f.mgr.calls)
+	}
+}
+
+// TC-1111: a name ending in -watch would collide with another install's
+// watch unit and is refused by every action.
+func TestServiceNameEndingInWatchIsRefused(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd user units are Linux only")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	for _, action := range []string{"install", "uninstall", "print", "watch"} {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), []string{"service", action, "--name", "codeye-watch"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "must not end in -watch") {
+			t.Errorf("%s: exit %d %s", action, code, errb.String())
+		}
 	}
 }
