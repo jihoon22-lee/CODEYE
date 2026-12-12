@@ -25,8 +25,9 @@ import (
 // limitation and keeps the stage.
 //
 // recovered: not a fault of the output. The client read an accepted answer
-// after dropping the text that followed it or replacing its final closing
-// brackets (opencode.RecoveredTrailingText, opencode.RecoveredClosers). The
+// after dropping the text that followed it, replacing its final closing
+// brackets, editing one mismatched bracket inside it, dropping copies of
+// the same answer or dropping members with a null value (opencode.Recovered*). The
 // code is kept in the accepted call's output_errors with the degraded-output
 // limitation; it is never an error a repair request names, so no rejection
 // carries it.
@@ -59,12 +60,32 @@ const (
 )
 
 // notJSONCode is the output error of a reply the client rejected as an
-// invalid answer.
+// invalid answer: the missing envelope, the shape of an answer text that
+// could not be read (opencode.Reply.Unreadable), or output_not_json for
+// any other invalid reply.
 func notJSONCode(reply opencode.Reply) string {
-	if reply.EnvelopeMissing && reply.Reason == "model_output_invalid" {
+	if reply.Reason != "model_output_invalid" {
+		return codeNotJSON
+	}
+	if reply.EnvelopeMissing {
 		return codeEnvelopeMissing
 	}
+	if _, ok := unreadableRepairRules[reply.Unreadable]; ok {
+		return reply.Unreadable
+	}
 	return codeNotJSON
+}
+
+// unreadableRepairRules is added to a retry request whose output_errors
+// name the shape of an answer text that could not be read: one sentence
+// saying what that shape was. Each key is a code of the registry.
+var unreadableRepairRules = map[string]string{
+	opencode.UnreadableNoObject:     " The previous answer held no JSON object: return only the JSON object.",
+	opencode.UnreadableTextBefore:   " The previous answer had text before the JSON object: start the answer with the JSON object.",
+	opencode.UnreadableCut:          " The previous answer ended before its JSON object was complete: return the complete object, keeping every text field short.",
+	opencode.UnreadableSyntax:       " The previous answer's JSON object was not well-formed (a bracket of the wrong kind, a misplaced colon, comma or value): return one well-formed JSON object.",
+	opencode.UnreadableSecondAnswer: " The previous answer held a second JSON object or code block after the first: return exactly one JSON object.",
+	opencode.UnreadableTextAfter:    " The previous answer had text directly after the JSON object: return only the JSON object.",
 }
 
 // envelopeRepairRules is added to a repair request whose output_errors name
@@ -74,10 +95,14 @@ const envelopeRepairRules = " The previous answer was a JSON object without the 
 	"the result object alone is rejected."
 
 // withEnvelopeRepair appends envelopeRepairRules to a repair request's
-// instructions when the repair names the missing envelope.
+// instructions when the repair names the missing envelope, and the sentence
+// of each unreadable shape it names (unreadableRepairRules).
 func withEnvelopeRepair(text string, outputErrors []string) string {
 	if slices.Contains(outputErrors, codeEnvelopeMissing) {
-		return text + envelopeRepairRules
+		text += envelopeRepairRules
+	}
+	for _, code := range outputErrors {
+		text += unreadableRepairRules[code]
 	}
 	return text
 }
@@ -85,15 +110,26 @@ func withEnvelopeRepair(text string, outputErrors []string) string {
 // outputCodes maps each output error code to its class.
 var outputCodes = map[string]codeClass{
 	// Whole output.
-	codeNotJSON:             classIntegrity,
-	codeEnvelopeMissing:     classIntegrity,
-	"output_schema_invalid": classIntegrity,
-	"item_schema_invalid":   classIntegrity,
-	"no_items":              classIntegrity,
-	"too_many_items":        classForm,
+	codeNotJSON:         classIntegrity,
+	codeEnvelopeMissing: classIntegrity,
+	// The shape of an answer text that could not be read: rejected like
+	// output_not_json (nothing is read from it).
+	opencode.UnreadableNoObject:     classIntegrity,
+	opencode.UnreadableTextBefore:   classIntegrity,
+	opencode.UnreadableCut:          classIntegrity,
+	opencode.UnreadableSyntax:       classIntegrity,
+	opencode.UnreadableSecondAnswer: classIntegrity,
+	opencode.UnreadableTextAfter:    classIntegrity,
+	"output_schema_invalid":         classIntegrity,
+	"item_schema_invalid":           classIntegrity,
+	"no_items":                      classIntegrity,
+	"too_many_items":                classForm,
 	// What the client recovered from an answer it accepted.
 	record.OutputTrailingTextDropped: classRecovered,
 	record.OutputClosersRepaired:     classRecovered,
+	record.OutputInnerCloserRepaired: classRecovered,
+	record.OutputRepeatedAnswer:      classRecovered,
+	record.OutputNullMembersDropped:  classRecovered,
 	// Citations and evidence lists.
 	errCitationOutside:       classIntegrity,
 	errCitationMissing:       classForm,

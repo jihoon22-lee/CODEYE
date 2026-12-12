@@ -1,9 +1,13 @@
 package opencode
 
 import (
+	"bytes"
+	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
 // Codes naming what the client recovered from a reply that did not parse
@@ -18,6 +22,44 @@ const (
 	// RecoveredClosers: the answer's final run of closing brackets was
 	// replaced by the run its open containers need.
 	RecoveredClosers = "output_closers_repaired"
+	// RecoveredInnerCloser: one closing bracket inside the answer did not
+	// match the container it closed; of inserting the needed closer before
+	// it, replacing it with that closer and deleting it, exactly one edit
+	// made the answer read.
+	RecoveredInnerCloser = "output_inner_closer_repaired"
+	// RecoveredRepeatedAnswer: the answer was followed by text and by one
+	// or more copies of the same answer (equal as canonical JSON); the
+	// copies and the text were dropped.
+	RecoveredRepeatedAnswer = "output_repeated_answer_dropped"
+	// RecoveredNullMembers: members of the result whose value was null were
+	// removed. A null member reads as an absent one for every known field,
+	// so this only changes an answer that also named a field the contract
+	// does not have, with no value.
+	RecoveredNullMembers = "output_null_members_dropped"
+)
+
+// Causes of a reply whose text could not be read as an answer
+// (Reply.Unreadable). They name a shape of the text, never its content.
+const (
+	// UnreadableNoObject: the reply holds no opening brace (empty, or text
+	// only).
+	UnreadableNoObject = "output_no_object"
+	// UnreadableTextBefore: text precedes the first object (other than one
+	// opening fence line).
+	UnreadableTextBefore = "output_text_before_answer"
+	// UnreadableCut: the reply ends inside the object (open containers or
+	// an open string) and no recovery applied.
+	UnreadableCut = "output_answer_cut"
+	// UnreadableSyntax: the object holds a bracket that does not match, or
+	// its brackets balance but it is not valid JSON (a misplaced colon,
+	// comma or value), beyond what the recoveries read.
+	UnreadableSyntax = "output_syntax_invalid"
+	// UnreadableSecondAnswer: a complete object is followed by text that
+	// holds another object or a code block not equal to it.
+	UnreadableSecondAnswer = "output_second_answer"
+	// UnreadableTextAfter: a complete object is followed by text the
+	// trailing-text recovery does not drop (no blank line between them).
+	UnreadableTextAfter = "output_text_after_answer"
 )
 
 // Bounds of the closing-bracket recovery. The final run is compared with
@@ -40,8 +82,13 @@ const (
 // recoverAnswer reads a reply that the strict reading (unfence, then
 // canonical JSON) rejected. It returns the JSON text to read in its place
 // and the codes naming what it changed, or ok=false when the reply is not
-// one answer with only text after it or a damaged final closing run.
+// one answer with only text after it or a damaged final closing run
+// (recoverTail), one answer with one mismatched closer inside it
+// (recoverInnerCloser) or one answer given more than once
+// (recoverRepeated). They are tried in that order; the first that reads
+// is taken.
 //
+// recoverTail:
 // The reply must open with the answer: a bare object, or one fence line
 // (three backticks, optional json tag) whose first closing fence line ends
 // the block. Text before the answer, a second block, a second object in the
@@ -49,6 +96,18 @@ const (
 // Whatever is recovered is still read by the same canonical JSON and the
 // same checks as a reply that parsed as written.
 func recoverAnswer(text []byte) (body []byte, codes []string, ok bool) {
+	if body, codes, ok = recoverTail(text); ok {
+		return body, codes, true
+	}
+	if body, codes, ok = recoverInnerCloser(text); ok {
+		return body, codes, true
+	}
+	return recoverRepeated(text)
+}
+
+// recoverTail is the reading of text after the answer and of its final
+// closing run (A124).
+func recoverTail(text []byte) (body []byte, codes []string, ok bool) {
 	s := strings.TrimSpace(string(text))
 	if s == "" {
 		return nil, nil, false
@@ -336,4 +395,310 @@ func droppableText(text string) bool {
 		i = j - 1
 	}
 	return true
+}
+
+func validJSON(b []byte) bool {
+	_, err := domain.CanonicalJSON(b)
+	return err == nil
+}
+
+// mismatch returns the offset in s (which starts at an opening brace) of
+// the first closing bracket that does not match the innermost open
+// container, and the closer that container needs; -1 when the object ends
+// (its brackets balance), the text ends first or s does not start an
+// object. Strings and their escapes are skipped. open reports that the text
+// ended with containers or a string still open.
+func mismatch(s string) (at int, need byte, end int, open bool) {
+	var stack []byte
+	inString, escaped := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case inString:
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+		case c == '"':
+			inString = true
+		case c == '{':
+			stack = append(stack, '}')
+		case c == '[':
+			stack = append(stack, ']')
+		case c == '}' || c == ']':
+			n := len(stack)
+			if n == 0 {
+				return -1, 0, i, false
+			}
+			if stack[n-1] != c {
+				return i, stack[n-1], -1, false
+			}
+			stack = stack[:n-1]
+			if len(stack) == 0 {
+				return -1, 0, i + 1, false
+			}
+		}
+	}
+	return -1, 0, -1, len(stack) > 0 || inString
+}
+
+// recoverInnerCloser reads a reply whose object holds one closing bracket
+// of the wrong kind inside its body: the bracket is followed (after
+// whitespace) by a comma, so the answer goes on after it. The three single
+// edits at that bracket are tried (insert the closer the open container
+// needs before it, replace it with that closer, delete it); each result is
+// read by the strict reading alone (one fence around it is still taken
+// off), with no other recovery. Only when exactly one edit reads is the
+// answer taken: an answer two edits could repair has no single reading.
+// Only the first mismatched bracket is edited, once.
+func recoverInnerCloser(text []byte) ([]byte, []string, bool) {
+	s := strings.TrimSpace(string(text))
+	start := strings.IndexByte(s, '{')
+	if start < 0 {
+		return nil, nil, false
+	}
+	rel, need, _, _ := mismatch(s[start:])
+	if rel < 0 {
+		return nil, nil, false
+	}
+	at := start + rel
+	next := strings.TrimLeftFunc(s[at+1:], unicode.IsSpace)
+	if next == "" || next[0] != ',' {
+		return nil, nil, false
+	}
+	closer := string(need)
+	var body []byte
+	reads := 0
+	for _, v := range []string{s[:at] + closer + s[at:], s[:at] + closer + s[at+1:], s[:at] + s[at+1:]} {
+		if b := unfence([]byte(v)); validJSON(b) {
+			reads++
+			body = b
+		}
+	}
+	if reads != 1 {
+		return nil, nil, false
+	}
+	return body, []string{RecoveredInnerCloser}, true
+}
+
+// recoverRepeated reads a reply that holds the same answer more than once:
+// a first answer (a bare object at the start of the reply, or the one fence
+// that opens it), then text, code blocks and bare objects. Every code block
+// (tagged json or untagged) and every line that opens an object must be a
+// complete copy equal to the first answer as canonical JSON; the text left
+// when they are removed must be droppable (droppableText). A bare first
+// answer must end its line. Any copy that differs, another fence tag, an
+// unterminated block or a damaged copy keeps the reply rejected.
+func recoverRepeated(text []byte) ([]byte, []string, bool) {
+	s := strings.TrimSpace(string(text))
+	first, rest, ok := firstAnswer(s)
+	if !ok {
+		return nil, nil, false
+	}
+	var kept strings.Builder
+	copies := 0
+	for rest != "" {
+		line, after, _ := strings.Cut(rest, "\n")
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "```"):
+			copy, remaining, ok := fencedCopy(rest)
+			if !ok || !bytes.Equal(copy, first) {
+				return nil, nil, false
+			}
+			copies++
+			rest = remaining
+		case strings.HasPrefix(trimmed, "{"):
+			lead := len(line) - len(strings.TrimLeftFunc(line, unicode.IsSpace))
+			copy, n, ok := bareObject(rest[lead:])
+			if !ok || !bytes.Equal(copy, first) {
+				return nil, nil, false
+			}
+			tail, nl, found := strings.Cut(rest[lead+n:], "\n")
+			if strings.TrimSpace(tail) != "" {
+				return nil, nil, false
+			}
+			copies++
+			rest = ""
+			if found {
+				rest = nl
+			}
+		default:
+			kept.WriteString(line)
+			kept.WriteString("\n")
+			rest = after
+		}
+	}
+	if copies == 0 || !droppableText(kept.String()) {
+		return nil, nil, false
+	}
+	return first, []string{RecoveredRepeatedAnswer}, true
+}
+
+// firstAnswer reads the answer that opens s: a bare object that ends its
+// line, or the content of the fence block that opens s. It returns the
+// answer as canonical JSON and the text after it (after the line break that
+// ends it).
+func firstAnswer(s string) (canonical []byte, rest string, ok bool) {
+	if strings.HasPrefix(s, "{") {
+		obj, n, ok := bareObject(s)
+		if !ok {
+			return nil, "", false
+		}
+		tail, after, found := strings.Cut(s[n:], "\n")
+		if strings.TrimSpace(tail) != "" || !found {
+			return nil, "", false
+		}
+		return obj, after, true
+	}
+	if strings.HasPrefix(s, "```") {
+		return fencedCopy(s)
+	}
+	return nil, "", false
+}
+
+// bareObject decodes the one object at the start of s; n is its length.
+func bareObject(s string) (canonical []byte, n int, ok bool) {
+	dec := json.NewDecoder(strings.NewReader(s))
+	var raw json.RawMessage
+	if dec.Decode(&raw) != nil {
+		return nil, 0, false
+	}
+	n = int(dec.InputOffset())
+	c, err := domain.CanonicalJSON([]byte(s[:n]))
+	if err != nil {
+		return nil, 0, false
+	}
+	return c, n, true
+}
+
+// fencedCopy reads the code block that opens s (its first line is a fence
+// line tagged json or untagged; the block ends at the next fence line,
+// which must be bare): the content as canonical JSON and the text after
+// the closing line.
+func fencedCopy(s string) (canonical []byte, rest string, ok bool) {
+	open, body, found := strings.Cut(strings.TrimLeftFunc(s, unicode.IsSpace), "\n")
+	if tag := strings.TrimPrefix(strings.TrimSpace(open), "```"); !found || (tag != "" && !strings.EqualFold(tag, "json")) {
+		return nil, "", false
+	}
+	var inner strings.Builder
+	for body != "" {
+		line, after, _ := strings.Cut(body, "\n")
+		body = after
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "```") {
+			if t != "```" {
+				return nil, "", false
+			}
+			c, err := domain.CanonicalJSON([]byte(inner.String()))
+			if err != nil {
+				return nil, "", false
+			}
+			return c, body, true
+		}
+		inner.WriteString(line)
+		inner.WriteString("\n")
+	}
+	return nil, "", false
+}
+
+// unreadableCause names the shape of an answer text that neither the strict
+// reading nor recoverAnswer reads; "" when it does read (the call failed
+// for something else: the stream, the envelope, the result's shape).
+func unreadableCause(text []byte) string {
+	if validJSON(unfence(text)) {
+		return ""
+	}
+	if body, _, ok := recoverAnswer(text); ok && validJSON(body) {
+		return ""
+	}
+	s := strings.TrimSpace(string(text))
+	start := strings.IndexByte(s, '{')
+	if start < 0 {
+		return UnreadableNoObject
+	}
+	head := s[:start]
+	fenced := false
+	if strings.HasPrefix(head, "```") {
+		open, after, _ := strings.Cut(head, "\n")
+		if tag := strings.TrimPrefix(strings.TrimSpace(open), "```"); tag == "" || strings.EqualFold(tag, "json") {
+			head, fenced = after, true
+		}
+	}
+	if strings.TrimSpace(head) != "" {
+		return UnreadableTextBefore
+	}
+	at, _, end, open := mismatch(s[start:])
+	switch {
+	case at >= 0:
+		return UnreadableSyntax
+	case open:
+		return UnreadableCut
+	case end < 0:
+		return UnreadableSyntax
+	}
+	if !validJSON([]byte(s[start : start+end])) {
+		return UnreadableSyntax
+	}
+	after := strings.TrimSpace(s[start+end:])
+	if fenced && strings.HasPrefix(after, "```") {
+		after = strings.TrimSpace(strings.TrimLeft(after, "`"))
+	}
+	switch {
+	case after == "":
+		return ""
+	case !droppableText(after):
+		return UnreadableSecondAnswer
+	}
+	return UnreadableTextAfter
+}
+
+// dropNullMembers removes, at any depth, the object members of result
+// whose value is null and returns the result as canonical JSON; ok is false
+// when it held none.
+func dropNullMembers(result []byte) ([]byte, bool) {
+	if !bytes.Contains(result, []byte("null")) {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(result))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return nil, false
+	}
+	if !stripNulls(v) {
+		return nil, false
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, false
+	}
+	c, err := domain.CanonicalJSON(b)
+	if err != nil {
+		return nil, false
+	}
+	return c, true
+}
+
+func stripNulls(v any) bool {
+	dropped := false
+	switch x := v.(type) {
+	case map[string]any:
+		for k, m := range x {
+			if m == nil {
+				delete(x, k)
+				dropped = true
+				continue
+			}
+			dropped = stripNulls(m) || dropped
+		}
+	case []any:
+		for _, e := range x {
+			dropped = stripNulls(e) || dropped
+		}
+	}
+	return dropped
 }

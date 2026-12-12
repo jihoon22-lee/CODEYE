@@ -396,3 +396,158 @@ func TestStrayFenceNeedsNoOpeningFenceLine(t *testing.T) {
 		t.Errorf("plain stray fence: %v %v", codes, ok)
 	}
 }
+
+// One closing bracket of the wrong kind inside the answer (followed by a
+// comma) is edited when exactly one of the three single edits there makes
+// the answer valid JSON as written; two readings, a second mismatch or a
+// bracket that is not inside the body keep the reply rejected.
+func TestInnerCloserRecovery(t *testing.T) {
+	const head = `{"workspace_proof":"P","result":{"items":[`
+	fence := "```"
+	cases := []struct {
+		name, text, want string
+		codes            []string
+	}{
+		// A list closed by a brace, and the item goes on: replacing reads.
+		{"brace for bracket, item goes on", head + `{"a":["x","y"},"b":[]}]}}`, `{"items":[{"a":["x","y"],"b":[]}]}`, []string{RecoveredInnerCloser}},
+		// A list left open before its item closes: inserting reads.
+		{"list never closed, next item follows", head + `{"a":["x","y"},{"a":["z"]}]}}`, `{"items":[{"a":["x","y"]},{"a":["z"]}]}`, []string{RecoveredInnerCloser}},
+		{"bracket for brace inside a fence", fence + "json\n" + head + `{"a":{"b":1],"c":2}]}}` + "\n" + fence, `{"items":[{"a":{"b":1},"c":2}]}`, []string{RecoveredInnerCloser}},
+		// A doubled closer is followed by a closer, not a comma.
+		{"doubled closer", head + `{"a":[1]]},{"a":[2]}]}}`, "", nil},
+		// Two mismatches: one edit does not make it valid.
+		{"two mismatched closers", head + `{"a":["x"},"b":["y"},"c":1}]}}`, "", nil},
+		// The edited answer would still need its final run repaired: not read.
+		{"inner edit plus a damaged final run", head + `{"a":["x"},"b":1}]}}}`, "", nil},
+		// The mismatch is the last thing: the final-run recovery's case, not this one.
+		{"mismatch with nothing after", head + `{"a":["x"}`, "", nil},
+		{"mismatch followed by a key, no comma", head + `{"a":["x"}"b":1}]}}`, "", nil},
+		{"text before the answer", "answer:\n" + head + `{"a":["x","y"},"b":[]}]}}`, "", nil},
+	}
+	for _, c := range cases {
+		out, codes, reason := collectAnswer([]byte(c.text), "P")
+		if c.want == "" {
+			if reason != "model_output_invalid" || out != nil {
+				t.Errorf("%s: read %s %v %q", c.name, out, codes, reason)
+			}
+			continue
+		}
+		if reason != "" || string(out) != c.want || !reflect.DeepEqual(codes, c.codes) {
+			t.Errorf("%s: got %s %v %q, want %s %v", c.name, out, codes, reason, c.want, c.codes)
+		}
+	}
+}
+
+// A reply that holds the same answer more than once, with text between,
+// is read once; a copy that differs in anything keeps it rejected.
+func TestRepeatedAnswers(t *testing.T) {
+	const answer = `{"workspace_proof":"P","result":{"k":[1,"가"]}}`
+	const pretty = "{\n  \"result\": {\"k\": [1, \"가\"]},\n  \"workspace_proof\": \"P\"\n}"
+	const other = `{"workspace_proof":"P","result":{"k":[2,"가"]}}`
+	fence := "```"
+	cases := []struct {
+		name, text string
+		ok         bool
+	}{
+		{"bare, note, fenced copy, note", answer + "\n\n정정: 다시 낸다.\n\n" + fence + "json\n" + answer + "\n" + fence + "\n\n메모: 범위를 확인했다.", true},
+		{"fenced twice", fence + "json\n" + answer + "\n" + fence + "\n" + fence + "\n" + pretty + "\n" + fence, true},
+		{"bare copy on its own line", answer + "\n다시:\n" + pretty, true},
+		{"three copies", answer + "\n" + fence + "json\n" + answer + "\n" + fence + "\n" + answer, true},
+		{"copy differs", answer + "\n\n정정:\n\n" + fence + "json\n" + other + "\n" + fence, false},
+		{"one copy equal, one differs", answer + "\n" + answer + "\n" + other, false},
+		{"copy under another tag", answer + "\n\n" + fence + "text\n" + answer + "\n" + fence, false},
+		{"copy never closed", answer + "\n\n" + fence + "json\n" + answer, false},
+		{"text holds an object", answer + "\n\n" + fence + "json\n" + answer + "\n" + fence + "\n참고 {\"k\":1}", false},
+		{"text on the answer's line", answer + " 정정\n" + answer, false},
+		{"damaged copy", answer + "\n" + fence + "json\n" + answer + "}\n" + fence, false},
+	}
+	for _, c := range cases {
+		out, codes, reason := collectAnswer([]byte(c.text), "P")
+		if !c.ok {
+			if reason != "model_output_invalid" || out != nil {
+				t.Errorf("%s: read %s %v %q", c.name, out, codes, reason)
+			}
+			continue
+		}
+		if reason != "" || string(out) != `{"k":[1,"가"]}` || !reflect.DeepEqual(codes, []string{RecoveredRepeatedAnswer}) {
+			t.Errorf("%s: got %s %v %q", c.name, out, codes, reason)
+		}
+	}
+}
+
+// Members whose value is null are removed from the result at any depth and
+// the call names it; null array elements and the envelope are left alone,
+// and a result without a null member carries no code.
+func TestNullMembersDropped(t *testing.T) {
+	cases := []struct {
+		name, text, want string
+		codes            []string
+	}{
+		{"unknown member, null", `{"workspace_proof":"P","result":{"items":[{"a":"x","aNote":null}]}}`, `{"items":[{"a":"x"}]}`, []string{RecoveredNullMembers}},
+		{"top and nested", `{"workspace_proof":"P","result":{"n":null,"items":[{"b":{"c":null,"d":1}}]}}`, `{"items":[{"b":{"d":1}}]}`, []string{RecoveredNullMembers}},
+		{"null array element kept", `{"workspace_proof":"P","result":{"items":[null,1]}}`, `{"items":[null,1]}`, nil},
+		{"the word null in a string", `{"workspace_proof":"P","result":{"s":"null"}}`, `{"s":"null"}`, nil},
+		{"after closers recovery", `{"workspace_proof":"P","result":{"a":null,"k":[1]}}}`, `{"k":[1]}`, []string{RecoveredClosers, RecoveredNullMembers}},
+	}
+	for _, c := range cases {
+		out, codes, reason := collectAnswer([]byte(c.text), "P")
+		if reason != "" || string(out) != c.want || !reflect.DeepEqual(codes, c.codes) {
+			t.Errorf("%s: got %s %v %q, want %s %v", c.name, out, codes, reason, c.want, c.codes)
+		}
+	}
+}
+
+// A reply the client cannot read is named by its shape; a reply that reads
+// (as written or recovered) and a call that failed for its stream are not.
+func TestUnreadableCauses(t *testing.T) {
+	const answer = `{"workspace_proof":"P","result":{"k":[1]}}`
+	fence := "```"
+	cases := []struct{ name, text, want string }{
+		{"empty", "", UnreadableNoObject},
+		{"prose only", "검토를 마쳤다. 결과는 없다.", UnreadableNoObject},
+		{"text before", "결과:\n" + answer, UnreadableTextBefore},
+		{"text before a fence", "결과:\n" + fence + "json\n" + answer + "\n" + fence, UnreadableTextBefore},
+		{"cut inside a string", `{"workspace_proof":"P","result":{"k":["abc`, UnreadableCut},
+		{"cut after a comma", `{"workspace_proof":"P","result":{"k":[1,`, UnreadableCut},
+		{"two values for a key", `{"workspace_proof":"P","result":{"a":"b":"c"}}`, UnreadableSyntax},
+		{"two mismatches", `{"workspace_proof":"P","result":{"a":["x"},"b":["y"},"c":1}}`, UnreadableSyntax},
+		{"second different answer", answer + "\n\n" + `{"workspace_proof":"P","result":{"k":[2]}}`, UnreadableSecondAnswer},
+		{"second answer in a fence", fence + "json\n" + answer + "\n" + fence + "\n" + fence + "json\n" + `{"workspace_proof":"P","result":{}}` + "\n" + fence, UnreadableSecondAnswer},
+		{"text on the next line", answer + "\n설명", UnreadableTextAfter},
+		{"reads as written", answer, ""},
+		{"reads recovered", answer + "}", ""},
+	}
+	for _, c := range cases {
+		if got := unreadableCause([]byte(c.text)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The client names the shape on the reply of a call it rejected for the
+// answer text, and only there.
+func TestReplyNamesUnreadableShape(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"prose", "결과 없음", UnreadableNoObject},
+		{"cut", `{"workspace_proof":"PROOF","result":{"k":[`, UnreadableCut},
+		{"envelope missing", `{"k":1}`, ""},
+		{"accepted", `{"workspace_proof":"PROOF","result":{"k":1}}`, ""},
+	} {
+		scratch := t.TempDir()
+		cfg := Config{Executable: filepath.Join(scratch, "approved-cli"), Model: "opencode/fixture", Timeout: time.Minute}
+		q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "probe", Instructions: "Return k.", Input: json.RawMessage(`{"a":1}`)}
+		reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful(Version + "\n")
+			}
+			proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
+			return successful(events(strings.ReplaceAll(c.text, "PROOF", strings.TrimSpace(string(proof)))))
+		}), q)
+		if reply.Unreadable != c.want {
+			t.Errorf("%s: unreadable %q, want %q (reason %q)", c.name, reply.Unreadable, c.want, reply.Reason)
+		}
+		if c.want != "" && reply.Reason != "model_output_invalid" {
+			t.Errorf("%s: reason %q", c.name, reply.Reason)
+		}
+	}
+}

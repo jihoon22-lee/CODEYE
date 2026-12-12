@@ -338,6 +338,13 @@ type Reply struct {
 	// so the record and the repair request can say it. An answer with
 	// either member (and a wrong value or shape) leaves it false.
 	EnvelopeMissing bool
+	// Unreadable names the shape of an answer text that could not be read
+	// (UnreadableNoObject, UnreadableTextBefore, UnreadableCut,
+	// UnreadableSyntax, UnreadableSecondAnswer, UnreadableTextAfter) when
+	// Reason is model_output_invalid for that text; "" otherwise (a stream
+	// that broke its form, a missing envelope, a result that is not an
+	// object). Only the shape is named; the text is not kept.
+	Unreadable string
 }
 
 // Exploration is the tool log of one exploring call: its turns (steps of
@@ -842,6 +849,8 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	if reply.Reason == answerWithoutEnvelope {
 		reply.EnvelopeMissing = true
 		reply.Reason = invalidAnswer
+	} else if reply.Reason == invalidAnswer {
+		reply.Unreadable = unreadableCause(answerText(run.Stdout.Data))
 	}
 	if reply.Reason == LimOutputCapReached {
 		reply.OutputCapReached = true
@@ -1214,10 +1223,35 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, []string, 
 	return out, usage, recovered, turns, reason
 }
 
+// answerText is the text of the last step the output opened, as collect
+// and collectSteps read it; events that do not parse are skipped.
+func answerText(raw []byte) []byte {
+	var buf bytes.Buffer
+	for line := range bytes.Lines(raw) {
+		var event struct {
+			Type string `json:"type"`
+			Part struct {
+				Text string `json:"text"`
+			} `json:"part"`
+		}
+		if json.Unmarshal(line, &event) != nil {
+			continue
+		}
+		switch event.Type {
+		case "step_start":
+			buf.Reset()
+		case "text":
+			buf.WriteString(event.Part.Text)
+		}
+	}
+	return buf.Bytes()
+}
+
 // collectAnswer checks the answer text of a reply against the workspace proof.
 // A reply that does not parse as written is read again by recoverAnswer; the
 // codes it returns name what that changed. Everything after the reading is
-// checked the same either way.
+// checked the same either way. Members of the result whose value is null
+// are then removed (RecoveredNullMembers).
 func collectAnswer(text []byte, proof string) (json.RawMessage, []string, string) {
 	var recovered []string
 	canonical, err := domain.CanonicalJSON(unfence(text))
@@ -1243,6 +1277,9 @@ func collectAnswer(text []byte, proof string) (json.RawMessage, []string, string
 	}
 	if bytes.Contains(answer.Result, []byte(proof)) {
 		return nil, nil, "model_output_invalid"
+	}
+	if result, ok := dropNullMembers(answer.Result); ok {
+		answer.Result, recovered = result, append(recovered, RecoveredNullMembers)
 	}
 	return answer.Result, recovered, ""
 }
