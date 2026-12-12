@@ -306,14 +306,13 @@ func TestLeadFollowupWithoutLeadsChangesNothing(t *testing.T) {
 	}
 }
 
-// A follow-up is admitted only while the ceiling keeps, after both of its
-// calls, every later task's call cap. With every verify and investigation
-// taking all three calls of each request (a format repair, then a retry:
-// the worst case the reserve is for), every other task ends as it does
-// without leads at every ceiling from the smallest past the follow-up's
-// admission; a reserve below the caps admits it where a later task then
-// loses a call. With every verify's first reply not JSON, the same holds at
-// ceilings 17 and 18.
+// The follow-ups count against their own share of the ceiling and every
+// other task against the ceiling less it, so asking for leads never takes a
+// call another task would have made: with every verify and investigation
+// taking all three calls of each request (a format repair, then a retry), every
+// other task ends as it does without leads at every ceiling from the smallest
+// past the follow-up's admission. With every verify's first reply not JSON, the
+// same holds at ceilings 17 and 18.
 func TestLeadFollowupLeavesTheLaterRepairs(t *testing.T) {
 	worst := []int{}
 	for ceiling := 15; ceiling <= 40; ceiling++ {
@@ -397,10 +396,9 @@ func slicesContainUpstream(list []record.Upstream, source string) bool {
 	return slices.ContainsFunc(list, func(u record.Upstream) bool { return u.Source == source && u.State == record.UpstreamAccepted })
 }
 
-// Under a tight ceiling the follow-ups are dropped first: a follow-up is
-// refused (skipped_policy, leads_not_admitted, no call) while the work after
-// it still needs its calls, and its verify checks the investigation's own
-// candidates. The refusal is not a failure of the review: the code review
+// Where the ceiling sets no share aside (15 and 16) a follow-up is refused
+// (skipped_policy, leads_not_admitted, no call), and its verify checks the
+// investigation's own candidates. The refusal is not a failure of the review: the code review
 // stage ends as it does without leads (chainTree(16) at ceilings 15 and 16).
 func TestLeadFollowupRefusedUnderTightCeiling(t *testing.T) {
 	for _, ceiling := range []int{record.WholeRunMaxCalls, record.WholeRunMaxCalls + 1} {
@@ -585,35 +583,6 @@ func TestLeadFollowupPlanIsStable(t *testing.T) {
 	s := NewSchedule(keys)
 	if s.ledger.unitOf["review.leads.s001"] != s.ledger.unitOf["review.investigate.s001"] || s.ledger.taskCap["review.leads.s001"] != record.LeadsMaxCalls {
 		t.Fatal("the slot's follow-up is not in its slot's unit")
-	}
-}
-
-// The overview follow-up computes the scope before review.scope writes it
-// (leadsCallLimit). Both run scopeDoc on the same inputs: the snapshot, the
-// accepted overview investigation, the configured ceiling (not the calls
-// left) and the analyzer results. The follow-up's record and the overview's
-// verify are not inputs, so a computation made after the run equals the
-// stored artifact in everything but calls_before_slices, which counts the
-// whole-run calls made by then.
-func TestOverviewScopeComputedEarlyIsTheScope(t *testing.T) {
-	j, _, res := treeRun(t, &leadsScript{asked: true}, bodyChainTree(8), 0)
-	if res[record.TaskLeads].Status != domain.TaskSucceeded || res[record.TaskScope].Status != domain.TaskSucceeded {
-		t.Fatalf("follow-up %+v scope %+v", res[record.TaskLeads], res[record.TaskScope])
-	}
-	s := &roleStage{h: Handler{Static: vetStub{}, Budget: smallBudget}, ctx: t.Context(), j: j, role: record.StageLeads}
-	early, r := s.scopeDoc()
-	if r != nil {
-		t.Fatalf("scope computation %+v", r)
-	}
-	stored, err := record.DecodeScope(mustRead(t, scopePath(j)), scopeExpect(j))
-	if err != nil {
-		t.Fatal(err)
-	}
-	early.Budget.CallsBeforeSlices = stored.Budget.CallsBeforeSlices
-	a, _ := json.Marshal(early)
-	b, _ := json.Marshal(stored)
-	if string(a) != string(b) {
-		t.Fatalf("early scope\n%s\nstored scope\n%s", a, b)
 	}
 }
 

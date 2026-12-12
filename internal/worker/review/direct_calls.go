@@ -1045,6 +1045,12 @@ func importedCalls(tokens []callToken, python bool) []callSite {
 // directModule resolves only conventional source paths, checking alternative
 // paths against the complete manifest before review filters are applied.
 func directModule(files map[string]source.Entry, caller, module string, python bool) string {
+	return directModuleIn(files, caller, module, python, false)
+}
+
+// directModuleIn is directModule where, with jsx, a JSX or TSX file is a
+// JavaScript source as the lead readers read it (sourceCalls.jsx).
+func directModuleIn(files map[string]source.Entry, caller, module string, python, jsx bool) string {
 	dir := path.Dir(caller)
 	var paths []string
 	if python {
@@ -1114,7 +1120,13 @@ func directModule(files map[string]source.Entry, caller, module string, python b
 			found = candidate
 		}
 	}
-	if found == caller || callLanguage(found) != callLanguage(caller) || windowKind(found) != "code" {
+	language := func(p string) string {
+		if lang := callLanguage(p); lang != "" || !jsx || !jsxSource(p) {
+			return lang
+		}
+		return "javascript"
+	}
+	if found == caller || language(found) != language(caller) || windowKind(found) != "code" {
 		return ""
 	}
 	return found

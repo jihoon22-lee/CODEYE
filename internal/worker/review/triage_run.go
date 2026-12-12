@@ -283,7 +283,12 @@ func (s *roleStage) decideTriageHold() int {
 	if up.State != record.UpstreamAccepted {
 		return 0
 	}
-	left := s.h.maxCalls(s.j.Scope) - doc.Budget.CallsBeforeSlices
+	// The ceiling less the lead share, and the whole-run calls that count
+	// against it (the overview follow-up's belong to the share).
+	left := s.h.maxCalls(s.j.Scope) - record.LeadShare(s.h.maxCalls(s.j.Scope)) - doc.Budget.CallsBeforeSlices
+	if b, err := readBounded(callsPath(s.j), 64<<10); err == nil {
+		left += countsByTask(b)[record.TaskLeads]
+	}
 	need := 0
 	for _, sl := range doc.Slices {
 		if slices.ContainsFunc(sl.Files, func(f record.ScopeFile) bool { return f.State == record.FilePlanned }) {

@@ -170,6 +170,11 @@ func enclosing(lines []string, at int) window {
 type expansionCaps struct {
 	count, bytes int
 	read         func(source.Entry) (text string, ok bool, err error)
+	// mentions, when set, reports a source that may hold the cited name: a
+	// caller of a package function names it, so a source that does not is
+	// not read for its callers (a method's receivers may be declared
+	// anywhere in the package, so methods read every source).
+	mentions func(path string) bool
 }
 
 // expand returns caller/test excerpts for the cited symbols, each bound to
@@ -276,6 +281,9 @@ func expandWithin(ctx context.Context, snapshot source.Snapshot, scope domain.Sc
 		}
 		return files[i].Path < files[j].Path
 	})
+	if len(methods) == 0 && caps.mentions != nil {
+		files = slices.DeleteFunc(files, func(e source.Entry) bool { return !caps.mentions(e.Path) })
+	}
 	covered := func(path string, w window, picked []Excerpt) bool {
 		for _, e := range catalog {
 			if e.Path == path && e.Start <= w.lo+1 && w.hi+1 <= e.End {

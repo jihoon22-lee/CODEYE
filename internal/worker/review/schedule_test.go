@@ -422,6 +422,12 @@ func limitUnitTasks(n int) func(*Schedule) {
 		for u, unit := range s.units {
 			s.units[u].cap = n * len(unit.tasks)
 			l.caps[u] = n * len(unit.tasks)
+			l.leadCaps[u] = 0
+			for k, member := range l.unitOf {
+				if member == u && followupTask(k) {
+					l.leadCaps[u] += n
+				}
+			}
 		}
 	}
 }

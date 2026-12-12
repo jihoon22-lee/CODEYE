@@ -26,8 +26,11 @@ func TestPurposeCallsAreOutsideTheCeiling(t *testing.T) {
 		if scheduled {
 			ctx = WithSchedule(ctx, NewSchedule(keys))
 		}
+		// Every limit is given against the ceiling and lowered by the lead
+		// share, which the default ceiling sets aside.
+		share := record.LeadShare(record.DefaultMaxCalls)
 		whole := &roleStage{ctx: ctx, j: j, task: "review.investigate"}
-		if ok, err := whole.callsBelow(1, true); !ok || err != nil {
+		if ok, err := whole.callsBelow(1+share, true); !ok || err != nil {
 			t.Fatalf("scheduled %v: first call %v %v", scheduled, ok, err)
 		}
 		for _, p := range purposes {
@@ -45,10 +48,10 @@ func TestPurposeCallsAreOutsideTheCeiling(t *testing.T) {
 			}
 		}
 		slot := &roleStage{ctx: ctx, j: j, task: keys[0]}
-		if ok, err := slot.callsBelow(2, false); !ok || err != nil {
+		if ok, err := slot.callsBelow(2+share, false); !ok || err != nil {
 			t.Fatalf("scheduled %v: the slot lost a call to the purposes: %v %v", scheduled, ok, err)
 		}
-		if ok, err := slot.callsBelow(1, false); ok || err != nil {
+		if ok, err := slot.callsBelow(1+share, false); ok || err != nil {
 			t.Fatalf("scheduled %v: the whole-run call is not counted: %v %v", scheduled, ok, err)
 		}
 		if n, err := wholeRunCallsUsed(j); err != nil || n != 1 {
