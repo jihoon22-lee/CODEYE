@@ -92,7 +92,7 @@ describe('action-first overview', () => {
     expect(first.getByText(a.verification)).toBeTruthy();
     expect(first.getByText('호출자가 오류를 따로 기록하는지는 확인하지 못했다.')).toBeTruthy();
     expect(cards[0].textContent).toContain('func Forward() error {');
-    expect(first.getByRole('button', { name: a.evidenceLink(1, 0) })).toBeTruthy();
+    expect(first.getByRole('button', { name: a.evidenceLink(2, 0) })).toBeTruthy();
     expect(within(cards[1]).getByText(t.validation.reproduced)).toBeTruthy();
     // The cards come before the status table.
     const table = overview.querySelector('#report-coverage')!;
@@ -241,7 +241,7 @@ describe('action-first overview', () => {
   });
   it('opens the evidence of a card in the code analysis tab and names the document comparison', () => {
     const { overview } = overviewOf(scenario());
-    fireEvent.click(within(overview.querySelector<HTMLElement>('[data-finding-card="review_second"]')!).getByRole('button', { name: a.evidenceLink(1, 0) }));
+    fireEvent.click(within(overview.querySelector<HTMLElement>('[data-finding-card="review_second"]')!).getByRole('button', { name: a.evidenceLink(2, 0) }));
     const tab = screen.getByRole('tab', { name: t.sections.titles.code_review });
     expect(tab.getAttribute('aria-selected')).toBe('true');
     const panel = screen.getByRole('tabpanel', { name: t.sections.titles.code_review });

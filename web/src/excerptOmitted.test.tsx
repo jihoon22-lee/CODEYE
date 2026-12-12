@@ -50,16 +50,27 @@ describe('a citation without stored text', () => {
 
   // TC-593 (web): the same note as the Markdown and HTML, from builder 31 on.
   it('marks a supported finding none of whose citations shows text', () => {
-    const report = example();
+    // The example's verdict also cites a line beside the diagnostic whose text
+    // is stored; without that text none of the finding's citations shows any.
+    const textless = (doc: Doc) => {
+      for (const e of doc.findings.find((f: Doc) => f.id === 'review_interpret_1').evidence) {
+        if (e.excerpt) {
+          delete e.excerpt;
+          e.excerpt_omitted = 'excerpt_not_stored';
+        }
+      }
+    };
+    const report = example(textless);
     const finding = report.findings.find(f => f.id === 'review_interpret_1')!;
     expect(finding.validation).toBe('supported');
     expect(finding.citedTextAbsent).toBe(true);
     const { container } = render(<CitedTextAbsent finding={finding} />);
     expect(container.querySelector('.report-cited-text-absent')?.textContent).toBe(reportKo.reading.citedTextAbsent);
 
-    const older = example(doc => { doc.builder.version = '30'; });
+    const older = example(doc => { textless(doc); doc.builder.version = '30'; });
     expect(older.findings.find(f => f.id === 'review_interpret_1')!.citedTextAbsent).toBeUndefined();
     const withText = example(doc => {
+      textless(doc);
       const f = doc.findings.find((f: Doc) => f.id === 'review_interpret_1');
       const e = f.evidence.find((e: Doc) => e.excerpt_omitted && e.kind === 'code');
       delete e.excerpt_omitted;
