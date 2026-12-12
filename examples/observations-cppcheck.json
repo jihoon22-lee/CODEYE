@@ -65,7 +65,7 @@
       "command": {
         "argv": [
           "cppcheck",
-          "--output-format=xmlv2",
+          "--xml-version=2",
           "--enable=warning,performance,portability,information,missingInclude,style",
           "--check-level=normal",
           "--platform=native",

@@ -47,10 +47,18 @@ const (
 // (docs/ANALYZERS.md#cppcheck).
 var CppcheckSelection = []string{"--enable=warning,performance,portability,information,missingInclude,style", "--check-level=normal", "--platform=native"}
 
+// CppcheckXMLFlag asks for the XML results version 2 on stderr. It is the
+// long-standing spelling: cppcheck 2.22.0 writes the same bytes for it and
+// for --output-format=xmlv2 (measured), and releases before
+// --output-format existed (the distribution packages, for example 2.13.0)
+// accept only this one and stop with "unrecognized command line option"
+// on the other, which failed the Required task before any file was read.
+const CppcheckXMLFlag = "--xml-version=2"
+
 // CppcheckArgs is the check argv after the executable. input is
 // "--project=<CODEYE compile DB>" or "--file-list=<list>" (task scratch).
 func CppcheckArgs(input string) []string {
-	return append(append([]string{"--output-format=xmlv2"}, CppcheckSelection...), "--error-exitcode=2", input)
+	return append(append([]string{CppcheckXMLFlag}, CppcheckSelection...), "--error-exitcode=2", input)
 }
 
 // CppcheckDescriptor is cppcheck's pack identity.

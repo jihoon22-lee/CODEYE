@@ -20,7 +20,7 @@ version_probe:
   argv: [--version]
 execute:
   executable: '${cppcheck}'
-  argv: [--output-format=xmlv2, '--enable=warning,performance,portability,information,missingInclude,style', --check-level=normal, --platform=native, --error-exitcode=2, '--project=${scratch}/work/compile_commands.json']
+  argv: [--xml-version=2, '--enable=warning,performance,portability,information,missingInclude,style', --check-level=normal, --platform=native, --error-exitcode=2, '--project=${scratch}/work/compile_commands.json']
   cwd: '${scratch}/cwd'
   timeout_seconds: 1800
   stdout_max_bytes: 33554432

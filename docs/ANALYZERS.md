@@ -1519,9 +1519,9 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 ### cppcheck
 
 1. `cppcheck --version` → `Cppcheck 2.22.0`. XML의 `<cppcheck version>`이 이와 다르면 형태 오류다.
-2. `cppcheck --output-format=xmlv2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --project=<scratch>/work/compile_commands.json`. 축소 모드는 `--file-list=<scratch>/work/files.txt`다.
+2. `cppcheck --xml-version=2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --project=<scratch>/work/compile_commands.json`. 축소 모드는 `--file-list=<scratch>/work/files.txt`다.
 
-결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. 한 실행이 모든 단위를 본다. XML은 streaming decoder로 읽고 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다. `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이므로 종료 코드 대조에서 이 레코드는 세지 않는다. 범위 레코드(information·missingInclude)는 관찰이 아니라 도구 오류·제약이다.
+결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. XML은 `--xml-version=2`로 받는다. 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 내고(실측), `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 뒤의 것을 `unrecognized command line option`으로 거부하고 exit 1로 끝나 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다. 한 실행이 모든 단위를 본다. XML은 streaming decoder로 읽고 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다. `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이므로 종료 코드 대조에서 이 레코드는 세지 않는다. 범위 레코드(information·missingInclude)는 관찰이 아니라 도구 오류·제약이다.
 
 | 관측 | 결과 |
 |---|---|

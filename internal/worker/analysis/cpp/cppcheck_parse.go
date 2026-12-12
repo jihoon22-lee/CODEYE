@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Parser identity: cppcheck --output-format=xmlv2 on stderr (results
+// Parser identity: cppcheck --xml-version=2 on stderr (results
 // version 2, measured with cppcheck 2.22.0) plus the stdout progress lines.
 const (
 	CppcheckParserID      = "cppcheck-xml-v2"
