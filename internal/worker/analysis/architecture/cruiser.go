@@ -209,8 +209,22 @@ func parseCruiser(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, 
 	// targets are the listed import targets that were not followed; a rule
 	// may forbid exactly those (a core module, an external package).
 	targets := map[string]bool{}
+	// One file can be listed twice: as a cruised source and as an import
+	// target that was not followed (measured with 18.8: a .mjs file that a
+	// TypeScript file imports is followable=false there and is cruised by
+	// itself too). The cruised entry is the file's; the target entry says
+	// nothing more about it.
+	sources := map[string]bool{}
+	for _, m := range result.Modules {
+		if !m.target() {
+			sources[m.Source] = true
+		}
+	}
 	for _, m := range result.Modules {
 		_, ok := selected[m.Source]
+		if ok && m.target() && sources[m.Source] {
+			continue
+		}
 		if !ok && m.target() {
 			// Not a source: a core module, an unresolved package or a path
 			// doNotFollow stops at. It is counted, never analyzed.

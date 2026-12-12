@@ -1928,7 +1928,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다. 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다. 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다. JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다. 규칙 결과는 도구의 JSON으로 읽으며 선택 소스에서 유일한 import 위치를 확인할 때 근거로 연결한다.
 
 - **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다. 이 항목을 소스로 읽어 출력 전체를 `output_unparsed`로 버리던 결함을 고쳤다.
-- 같은 소스가 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다. 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다. 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
+- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다. 다만 dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다. 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다. 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
 
 실제 18.8.0으로 정상·순환·실행 가능한 설정 제외, 외부 패키지 import, core·미해석 대상 금지 규칙을 확인했다. [분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
 
