@@ -1063,7 +1063,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 **SpotBugs의 사용.** [Java 팩](#java-팩)을 따른다. 기록이 같은 snapshot·attempt·모듈이고 `prepared`나 `partial`일 때만 쓰며, 그때는 [로컬 클래스패스](#java-로컬-클래스패스) 카탈로그 대신 이 classpath를 쓴다.
 
-**실측.** Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet). 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다. gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀐다. 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
+**실측.** Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet). 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다. gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패였다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀌었다. 템플릿 소스를 컴파일 문맥에 넣은 뒤([A153](DECISIONS.md)) 20/27→25/27로 SpotBugs 다섯 개(gson 본체는 클래스 228개)가 성공한다. 남은 둘은 시험 소스만 있는 모듈(`test-graal-native-image`, 시험 범위 의존성이 없어 `java_compilation_failed`)과 기술자만 있는 모듈(`test-jpms`)이다. 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
 
 ### 받기를 끈 노드의 없는 모듈
 
@@ -2157,10 +2157,16 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
     - 뺀 수는 `java_module_descriptors_not_compiled`, 한계는 `java_module_descriptor_not_compiled`다.
   - SpotBugs는 같은 클래스의 바이트코드를 읽으며 모듈 경계(`exports`·`requires`)는 검사하지 않는다.
   - 기술자만 있는 모듈은 컴파일할 것이 없어 `unsupported`/`java_production_sources_unselected`다.
+  - Maven 모듈의 POM이 `build/plugins`에 `templating-maven-plugin`을 적었으면 `src/main/java-templates` 아래 소스를 운영 소스와 함께 컴파일한다.
+    - build는 이 디렉터리의 사본에서 `${...}`를 치환해 컴파일한다(gson의 `GsonBuildConfig.java`). 사본이 없으면 그 클래스를 쓰는 운영 소스가 컴파일되지 않는다.
+    - CODEYE는 플러그인을 실행하지 않고 스냅샷의 파일을 치환 없이 컴파일한다. 문자열 안의 `${...}`는 그대로 문자열이고, 코드 자리의 `${...}`는 컴파일 오류(`java_compilation_failed`)로 드러난다.
+    - 컴파일 문맥으로만 쓴다. 분석 대상이 아니며 이 파일에 대한 SpotBugs 보고는 `java_findings_outside_scope`로 센다. 수는 `java_template_context_files`(`java_compiler_context_files`에도 포함), 한계는 `java_template_sources_unfiltered`다.
+    - 플러그인을 부모 POM이나 `pluginManagement`에만 적은 모듈, 디렉터리를 설정으로 바꾼 모듈, Gradle 모듈에는 적용하지 않는다. 디렉터리 안의 `module-info.java`는 뺀다.
+    - [A153](DECISIONS.md)
   - 모듈의 `deps.java` 기록이 쓸 수 있으면([Java 의존성 받기](#java-의존성-받기)) 그 classpath로 컴파일하고 같은 JAR를 SpotBugs의 보조 classpath로 준다.
     - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교하고, 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다. 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
     - 쓰지 못한 JAR와 풀지 못한 좌표는 `java_classpath_unresolved`로 세고, 받은 수는 `java_classpath_resolved`, 전체는 `java_classpath_dependencies`다. 한계 `java_classpath_resolved_from_poms`가 항상 남는다.
-    - classpath가 가리키는 스냅샷의 다른 모듈은 그 운영 소스를 같은 JAR로 먼저 컴파일해(`spotbugs.javac-siblings`) 클래스 디렉터리를 classpath 맨 앞에 둔다. 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다. 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다(둘 다 failed). 관찰은 이 모듈의 선택한 소스에만 연결한다.
+    - classpath가 가리키는 스냅샷의 다른 모듈은 그 운영 소스(와 위의 템플릿 소스)를 같은 JAR로 먼저 컴파일해(`spotbugs.javac-siblings`) 클래스 디렉터리를 classpath 맨 앞에 둔다. 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다. 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다(둘 다 failed). 관찰은 이 모듈의 선택한 소스에만 연결한다.
   - [A70](DECISIONS.md), [A151](DECISIONS.md)
 - SpotBugs의 XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다. 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다. 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다. 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다. 두 수는 보고서의 도구 행에만 남는다. 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
 - 모듈마다 선택한 스냅샷 파일 최대 4,096개를 처리한다. 파일당 2 MiB, 합계 64 MiB를 넘거나 UTF-8로 읽을 수 없는 소스는 제외 건수로 남긴다. 컴파일과 각 분석 명령은 각각 최대 2분이다.

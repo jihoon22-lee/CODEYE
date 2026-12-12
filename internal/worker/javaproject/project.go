@@ -29,7 +29,15 @@ type Module struct {
 	Files                               []source.Entry
 	Release                             string
 	ReleaseUnresolved                   bool
+	// TemplateSources: the module's own POM runs the templating plugin,
+	// which copies TemplateSourceDir into the compiled sources with
+	// ${...} replaced.
+	TemplateSources bool
 }
+
+// TemplateSourceDir is the templating-maven-plugin's default source
+// directory, relative to the module.
+const TemplateSourceDir = "src/main/java-templates"
 
 type Declaration struct {
 	Kind, Value string
@@ -66,6 +74,8 @@ type projectInfo struct {
 	declarations         []Declaration
 	name, group, version string
 	parent               *mavenParent
+	// templates: build/plugins declares the templating-maven-plugin.
+	templates bool
 }
 
 type mavenParent struct {
@@ -154,6 +164,9 @@ func parseMaven(body []byte) (projectInfo, error) {
 				}
 				if err := dec.DecodeElement(&plugin, &t); err != nil {
 					return projectInfo{}, err
+				}
+				if plugin.Artifact == "templating-maven-plugin" {
+					info.templates = true
 				}
 				if plugin.Artifact == "maven-compiler-plugin" && !compilerPlugin {
 					compilerPlugin = true
@@ -365,6 +378,7 @@ func ScanWithRead(manifest source.Manifest, read func(source.Entry) ([]byte, err
 		}
 		if system == "maven" {
 			maven[e.Path] = parsed
+			module.TemplateSources = parsed.templates
 		}
 		info[dir] = append(info[dir], parsed.declarations...)
 		for _, name := range parsed.modules {

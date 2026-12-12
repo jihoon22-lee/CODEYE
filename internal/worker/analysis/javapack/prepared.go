@@ -191,15 +191,35 @@ func siblingSources(run *anypack.Run, dirs []string) (files []source.Entry, reas
 	return files, ""
 }
 
-// productionSources are a module's sources under src/main/java, or all of
-// them for a module without that layout; module descriptors are left out
-// (they are not compiled, see runSpotBugs).
+// productionSources are a module's sources under src/main/java with its
+// template sources, or all of them for a module without that layout;
+// module descriptors are left out (they are not compiled, see runSpotBugs).
 func productionSources(module javaproject.Module) []source.Entry {
 	mainDir := path.Join(module.Dir, "src/main/java")
 	conventional := slices.ContainsFunc(module.Files, func(f source.Entry) bool { return pack.UnderDir(f.Path, mainDir) })
 	var out []source.Entry
 	for _, f := range module.Files {
 		if path.Base(f.Path) != "module-info.java" && (!conventional || pack.UnderDir(f.Path, mainDir)) {
+			out = append(out, f)
+		}
+	}
+	if conventional {
+		out = append(out, templateSources(module)...)
+	}
+	return out
+}
+
+// templateSources are the sources under the templating plugin's directory
+// of a module whose POM runs that plugin. The build compiles a copy with
+// ${...} replaced; here they are compiled as they are.
+func templateSources(module javaproject.Module) []source.Entry {
+	if !module.TemplateSources {
+		return nil
+	}
+	dir := path.Join(module.Dir, javaproject.TemplateSourceDir)
+	var out []source.Entry
+	for _, f := range module.Files {
+		if pack.UnderDir(f.Path, dir) && path.Base(f.Path) != "module-info.java" {
 			out = append(out, f)
 		}
 	}

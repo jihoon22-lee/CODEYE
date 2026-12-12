@@ -2225,7 +2225,7 @@
 - 한계:
   - Maven 모듈만이다. Gradle은 실행하지 않고는 풀 수 없어 전과 같이 카탈로그의 직접 의존성만 쓴다.
   - 고정 근거가 저장소의 체크섬뿐이라 항상 `dependency_versions_not_pinned`다. 캐시에 있는 파일은 다시 받지 않는다.
-  - 형제 모듈 자신의 `provided` 의존성은 classpath에 없어 그 컴파일이 실패할 수 있다(`java_sibling_compilation_failed`). build 중 생성되는 소스(annotation processor, 템플릿, protobuf)는 없다.
+  - 형제 모듈 자신의 `provided` 의존성은 classpath에 없어 그 컴파일이 실패할 수 있다(`java_sibling_compilation_failed`). build 중 생성되는 소스(annotation processor, 템플릿, protobuf)는 없다. 이 가운데 템플릿 소스는 뒤에 [A153](DECISIONS.md)이 컴파일 문맥으로 넣었다.
   - annotation processor를 실행하지 않으므로(`-proc:none`) Lombok처럼 processor가 만드는 멤버에 기대는 소스는 JAR가 있어도 컴파일되지 않는다.
   - 저장소는 하나다. POM의 `<repositories>`, 인증이 필요한 저장소, 환경의 proxy는 쓰지 않는다.
   - 오프라인에서 `maven_repository_url`이 없으면 받지 않는다. `codeye doctor`의 Java 줄에 `dependency_source`가 빠진 것으로 나온다. PMD와 SpotBugs는 전과 같이 실행된다.
@@ -2253,3 +2253,22 @@
   - 전에 계획되지 않던 `compile-db` 작업이 이런 저장소에 생기므로, 허가가 없거나 configure가 실패하는 저장소는 `unsupported`나 `failed` 작업이 하나 는다. 그 빈틈은 전에도 있었고(분석기 제약 `compile_db_build_description_unsupported`) 이제 작업으로 보인다.
 - 분석기의 규칙 선택과 flag는 같다. DB가 생긴 저장소에서 cppcheck는 축소 모드가 아닌 compile DB 모드로, clang-tidy와 GCC analyzer는 처음으로 실행되며 `rule_pack.selection`의 `compile-db=make-<버전>`이 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
 - 자세한 동작: [compile DB 생성](ANALYZERS.md#compile-db-생성), [compile DB가 없을 때](ANALYZERS.md#compile-db가-없을-때)
+
+**A153 — `templating-maven-plugin`을 쓰는 Maven 모듈의 템플릿 소스는 SpotBugs 컴파일 문맥에 넣는다.** (기록 2026-12-13) REQ-007/008/012와 TC-1328에 대해 다음을 확정한다. [A151](DECISIONS.md)로 classpath를 받은 뒤에도 gson의 SpotBugs 여섯 개가 실패했다. gson 본체의 운영 소스가 `src/main/java-templates/.../GsonBuildConfig.java`의 클래스를 쓰는데, 이 소스는 build가 플러그인으로 `${project.version}`을 치환한 사본을 컴파일하는 것이라 `src/main/java`에 없다.
+
+- 근거:
+  - 템플릿은 스냅샷에 있는 Java 소스다. 치환 대상은 `${...}` 자리뿐이고, 문자열 리터럴 안에 있으면 치환 없이도 컴파일된다(gson의 경우). 클래스의 모양(이름, 멤버, 타입)은 같으므로 그것을 쓰는 운영 소스의 컴파일 문맥으로 충분하다.
+  - 모듈 자신의 POM이 `build/plugins`에 플러그인을 적었을 때만이다. 디렉터리 이름만으로 넣지 않는다.
+  - 분석 대상은 그대로 `src/main/java`의 선택한 소스다. 템플릿의 클래스는 문자열 상수 값이 build와 다르므로 그 파일에 대한 보고는 관찰이 되지 않는다(`java_findings_outside_scope`).
+  - 플러그인, Maven, 저장소 코드는 실행하지 않는다.
+  - 실측(같은 노드에서 A151 빌드와 비교한 AI 리뷰 밖 성공 작업 수): gson 20/27→25/27. SpotBugs가 gson 본체(클래스 228개), extras, metrics, proto, test-shrinker에서 성공한다. Java-WebSocket 9/9와 spring-petclinic 9/9는 그대로다.
+- 대안:
+  - `${...}`를 POM 속성으로 치환한 사본을 만들어 컴파일하는 안: build와 더 가깝지만 Maven의 filtering 규칙(구분자, escape, 환경과 설정 속성)을 다시 구현해야 하고 스냅샷에 없는 파일을 분석하게 된다. 치환이 필요한 템플릿은 컴파일 오류로 드러나게 둔다.
+  - `src/main/java-templates`가 있으면 플러그인 선언 없이도 넣는 안: 다른 용도의 같은 이름 디렉터리를 컴파일할 수 있다.
+  - 부모 POM에서 물려받은 플러그인 선언과 `sourceDirectory` 설정까지 읽는 안: 사례가 생길 때까지 미룬다. 지금은 기본 디렉터리와 모듈 자신의 선언만이다.
+- 한계:
+  - 코드 자리에 `${...}`가 있는 템플릿은 컴파일되지 않아 모듈이 전과 같이 `java_compilation_failed`다(전에도 실패하던 모듈이다).
+  - annotation processor와 protobuf처럼 build가 내용을 새로 만드는 소스는 여전히 없다.
+  - gson의 `test-graal-native-image`는 시험 소스만 있는 모듈이라 시험 범위 의존성(JUnit) 없이 컴파일되지 않는다. 이 결정과 무관하게 남아 있다.
+- SpotBugs의 규칙 선택과 플래그는 같다. 템플릿을 넣은 실행은 `java_template_context_files`와 한계 `java_template_sources_unfiltered`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [Java 팩](ANALYZERS.md#java-팩)

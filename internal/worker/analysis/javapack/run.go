@@ -264,6 +264,15 @@ func (a *Analyzer) runSpotBugs(ctx context.Context, runner executor.Runner, run 
 				production = append(production, f)
 			}
 		}
+		// Sources the build generates from templates are compiled as they
+		// are in the snapshot, placeholders unreplaced: without them the
+		// production sources that use their classes do not compile
+		// (decision A153).
+		if templates := templateSources(t.module); len(templates) > 0 {
+			production = append(production, templates...)
+			doc.Coverage.Units["java_template_context_files"] = len(templates)
+			doc.Limitations = append(doc.Limitations, "java_template_sources_unfiltered")
+		}
 		original := len(files)
 		files = slices.DeleteFunc(slices.Clone(files), func(f source.Entry) bool { return !pack.UnderDir(f.Path, mainDir) })
 		if n := original - len(files); n > 0 {
