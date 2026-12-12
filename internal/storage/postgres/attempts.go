@@ -341,7 +341,9 @@ func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completi
 			status = "recovery_required"
 			next = domain.RunRecoveryRequired
 		}
-		_, err = tx.Exec(ctx, "UPDATE attempts SET status=$2,cleanup_state=$3,completion_digest=$4,completion_status=$5,result_manifest_id=$6,completion_reason=$7,cleanup_notes=$8 WHERE id=$1", a.ID, status, c.Cleanup, digest, next, c.ResultManifestID, c.Reason, notes)
+		// completion_outcome keeps what the node reported, which next no
+		// longer says once uncertain cleanup made it recovery_required (A140).
+		_, err = tx.Exec(ctx, "UPDATE attempts SET status=$2,cleanup_state=$3,completion_digest=$4,completion_status=$5,result_manifest_id=$6,completion_reason=$7,cleanup_notes=$8,completion_outcome=$9 WHERE id=$1", a.ID, status, c.Cleanup, digest, next, c.ResultManifestID, c.Reason, notes, c.Outcome)
 		if err != nil {
 			return r, err
 		}
@@ -465,11 +467,18 @@ func (s *Store) confirmCleanup(ctx context.Context, node string, o Ownership) (R
 		if !sameOwner(r, a, o) {
 			return r, domain.ErrStaleAttempt
 		}
-		if a.Status == "released" && a.Cleanup == "confirmed" && r.Status == domain.RunFailed {
-			return r, nil
+		if a.Status == "released" && a.Cleanup == "confirmed" {
+			switch r.Status {
+			case domain.RunFailed, domain.RunFinalizing, domain.RunCompleted, domain.RunPartial:
+				return r, nil // a replay after the run was settled
+			}
 		}
 		if a.Status != "recovery_required" || r.Status != domain.RunRecoveryRequired {
 			return r, domain.ErrConflict
+		}
+		end, err := readRecoveryEnd(ctx, tx, a.ID)
+		if err != nil {
+			return r, err
 		}
 		_, err = tx.Exec(ctx, "UPDATE attempts SET status='released',cleanup_state='confirmed' WHERE id=$1", a.ID)
 		if err != nil {
@@ -478,11 +487,16 @@ func (s *Store) confirmCleanup(ctx context.Context, node string, o Ownership) (R
 		if err = releaseReservation(ctx, tx, a.ID); err != nil {
 			return r, err
 		}
-		closed, err := closeTasks(ctx, tx, r.ID, a.ID, domain.RunFailed)
-		if err != nil {
+		payload := map[string]any{"attempt_id": a.ID}
+		// The node confirmed the cleanup itself later: a finished attempt's
+		// run ends with its results like an operator's confirmation (A140).
+		if end.finish {
+			return r, finishRecovered(ctx, tx, &r, end, "attempt.cleanup_confirmed", payload)
+		}
+		if payload["closed_tasks"], err = closeTasks(ctx, tx, r.ID, a.ID, domain.RunFailed); err != nil {
 			return r, err
 		}
-		err = transitionRun(ctx, tx, &r, domain.RunFailed, "attempt.cleanup_confirmed", map[string]any{"attempt_id": a.ID, "closed_tasks": closed})
+		err = transitionRun(ctx, tx, &r, domain.RunFailed, "attempt.cleanup_confirmed", payload)
 		return r, err
 	})
 }

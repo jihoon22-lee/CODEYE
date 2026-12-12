@@ -635,7 +635,7 @@ codeye serve [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] ...
 - 등록 토큰의 `--source-root`가 그 노드가 claim할 수 있는 local root를 정한다(노드가 알린 능력과 둘 다 필요하다).
 - pool은 이름으로 처음 쓸 때 만든다.
 - `node revoke`는 credential을 즉시 무효화한다. 그 노드의 인증·heartbeat·claim이 바로 거부되고 실행 중인 에이전트는 작업을 취소한 뒤 종료 코드 4로 끝난다. 정리 보고를 보낼 수 없으므로 lease는 만료 뒤 `recovery_required`가 되고, 사람이 정리를 확인한다(`codeye run recover`, [lease와 만료](#lease와-만료)).
-- `codeye run recover --id RUN_ID --confirm-cleanup [--config PATH]`은 `CODEYE_DATABASE_URL`의 DB(`--config`를 주거나 URL이 없으면 서비스 설정 파일의 DB)에서 `recovery_required` run의 정리를 운영자가 확인한 것으로 기록하고(감사 `run.recovery_confirmed`, 행위자 `operator_cli`) 요청자 대신 다시 대기열에 넣는다. `--confirm-cleanup`이 없으면 종료 코드 2다. 출력 JSON은 `confirmed_run`, `attempt_id`, `epoch`, `status`(`failed`), `retry`(`same_run`·`new_run`·`not_queued`), `run`, `not_queued_reason`이다.
+- `codeye run recover --id RUN_ID --confirm-cleanup [--config PATH]`은 `CODEYE_DATABASE_URL`의 DB(`--config`를 주거나 URL이 없으면 서비스 설정 파일의 DB)에서 `recovery_required` run의 정리를 운영자가 확인한 것으로 기록하고(감사 `run.recovery_confirmed`, 행위자 `operator_cli`) 요청자 대신 다시 대기열에 넣는다. 작업을 모두 마친 attempt면 다시 넣지 않고 run을 그 결과로 끝낸다(A140). `--confirm-cleanup`이 없으면 종료 코드 2다. 출력 JSON은 `confirmed_run`, `attempt_id`, `epoch`, `status`(다시 넣으면 `failed`, 결과로 끝내면 `finalizing`이나 보고서의 상태), `retry`(`same_run`·`new_run`·`not_queued`·`finished`), `run`, `not_queued_reason`이다. `codeye run status`는 확인이 할 일을 `on confirm` 줄로 보인다.
 - `scheduler set`: `--global-max-running`은 0..10000(초기값 2), `--project-max-running`은 1..10000(기본 1), `--artifact-quota-bytes`는 산출물 저장 상한(0이면 제거, [운영](OPERATIONS.md))이다.
 - `serve`의 기본 artifact 디렉터리는 실행 위치 기준 `.codeye/artifacts`다.
 
@@ -707,6 +707,7 @@ claim 응답의 job:
 - `skipped`는 controller가 이 attempt에 `skip`으로 답했고 스냅샷·manifest가 없어야 받는다. run은 `preparing`에서 `skipped`로 끝나고 snapshot·task·보고서를 만들지 않는다. 그 사이 취소가 요청됐으면 run은 `cancelled`다.
 - 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다. `uncertain` 완료는 까닭 `cleanup_notes`(작업 키와 닫힌 코드, 최대 32개)를 실을 수 있고 controller가 `attempts.cleanup_notes`와 `attempt.finished` 이벤트에 남긴다. 에이전트는 워커가 보낸 프로세스별 까닭과 자기 journal의 까닭(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 모아 보낸다(A139).
 - 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 종료 상태를 정한다.
+- 작업을 모두 마친 attempt의 정리만 확인하지 못했으면(완료 `succeeded`·`partial`, 결과 manifest 있음, 정리 `uncertain`) 보고서를 바로 게시한다. 보고서에는 한계 `cleanup_uncertain`이 붙는다. run은 `recovery_required`로 남고 예약도 유지하며, 게시는 run의 version만 올린다. 그래서 상태로 판단하는 삭제·소스 목록·재시도·실행 한도·스케줄러는 이 run을 끝난 것으로 보지 않는다. 노드가 보고한 결과는 `attempts.completion_outcome`에 남는다. `completion_status`는 이때 `recovery_required`라서 그 결과를 담지 못한다. 결과 manifest가 정리를 확인했다고 적은 경우(워커가 manifest를 쓴 뒤 에이전트 journal이 불확실을 찾음)는 생성기가 불확실한 attempt에 대해 그 manifest를 받지 않으므로, 게시를 정리 확인 뒤로 미룬다. 그때 보고서는 보통의 `finalizing` run처럼 지어지고 한계 `cleanup_uncertain`이 없다. (A140)
 - 정리 확인 방법: `process_group_empty`, `job_object_closed`, `no_process_started`.
 - 보고서 리비전은 attempt에 묶이고 `(run_id, revision)`·`(run_id, input_digest)`로 유일하다. 같은 완료 메시지 재전송은 같은 응답이다.
 
@@ -716,17 +717,19 @@ claim 응답의 job:
 - controller(`serve`)는 5초마다 만료된 lease(한 번에 최대 100개)를 `recovery_required`(cleanup `uncertain`)로 옮긴다. 이때 예약은 유지한다. 만료 뒤 갱신·이벤트·완료는 409다.
 - `recovery_required` run은 자동으로 다시 `queued`가 되거나 다른 노드에 배정되지 않는다.
 - run 화면과 `codeye run status`는 원인을 둘로 나눠 보인다. 완료 보고 없이 lease가 만료됐으면 `lease_expired`(노드가 응답하지 않음), 완료 보고가 `uncertain`이었으면 `cleanup_unconfirmed`(노드가 끝났지만 실행한 프로그램이 모두 끝났는지 확인하지 못함)와 그 까닭이다. 원인은 attempt에 완료 digest가 있는지로 정한다(A139).
-- 소유 노드가 `confirmed` 정리 결과(heartbeat `cleanup_reports` 또는 `/cleanup`)를 보고하면 attempt는 `released`, run은 `failed`가 되고 예약을 해제한다. `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
+- 소유 노드가 `confirmed` 정리 결과(heartbeat `cleanup_reports` 또는 `/cleanup`)를 보고하면 attempt는 `released`가 되고 예약을 해제한다. run은 `failed`가 된다. 다만 작업을 모두 마친 attempt(위 [완료와 정리](#완료와-정리))면 사람의 확인과 같이 결과로 끝난다(아래). `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
 - 네트워크 분할에서 이전 프로세스가 실제로 살아 있을 수 있다. fencing은 데이터 게시를 막을 뿐 OS 실행을 멈추지 않는다. 읽기 전용 검사도 중복 자원 비용이 생길 수 있다. 부작용이 있을 수 있는 build·test는 종료 증거가 없으면 `recovery_required`에서 운영자 판단이나 노드 복귀를 기다린다. 분할된 에이전트는 자기 watchdog(lease − 여유 = 20초)으로 작업을 먼저 멈추고, 연결이 돌아오면 정리 보고로 run을 `failed`로 끝낸다.
 - 노드가 돌아오지 않으면(사망·철회·복원 fence) 사람이 정리를 확인한다.
-  - `POST /runs/{id}/recover`(`{"cleanup_confirmed": true}`, 프로젝트 실행 권한) 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 풀고 run을 `failed`로 바꾼 뒤(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`, 감사 `run.recovery_confirmed`) [다시 시도](API.md#다시-시도) 규칙으로 다시 넣는다.
+  - `POST /runs/{id}/recover`(`{"cleanup_confirmed": true}`, 프로젝트 실행 권한) 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 푼다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`, 감사 `run.recovery_confirmed`). 그다음 run이 하는 일은 attempt에 따라 다르고, run 화면과 `codeye run status`가 확인 전에 미리 보인다(`recovery.on_confirm`).
+    - 작업을 모두 마친 attempt(`on_confirm` `finish`: 완료 `succeeded`·`partial`, 결과 manifest 있음, 보고서 거절 없음)는 다시 실행하지 않는다. run은 `finalizing`으로 가고(이벤트 페이로드 `ends_with: results`), 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝난다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 게시하면서 끝낸다. 보관된 프로젝트도 같다. 응답의 `retry`는 `finished`다.
+    - 그 밖의 attempt(lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, 이 열이 생기기 전의 attempt)는 run을 `failed`로 바꾸고 [다시 시도](API.md#다시-시도) 규칙으로 다시 넣는다(`on_confirm` `retry`).
   - 확인 없이 시간이 지났다는 이유로 정리를 깨끗하다고 보지 않는다(A48).
   - 확인하기 전에 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다.
   - 확인은 controller에 기록되고 그 attempt를 돌린 노드가 알게 된다([운영자 복구 확인을 노드가 알게 하는 길](#운영자-복구-확인을-노드가-알게-하는-길), A110).
 
 ### 운영자 복구 확인을 노드가 알게 하는 길
 
-운영자의 복구 확인(`codeye run recover`, `POST /runs/{id}/recover`)은 controller의 attempt를 닫지만, 그 attempt를 돌린 노드의 journal은 정리가 확인되지 않은 채 끝난 attempt를 계속 `awaiting_operator`로 보호한다([운영](OPERATIONS.md#보존-정리)). 그 보호를 끝내는 길은 새 엔드포인트가 아니라 노드 heartbeat의 필드 둘이다(A110). 확인은 run을 풀고 다시 넣는 일이고, 노드의 보호를 끝내는 일은 따로다. 노드가 스스로 확인한 것만 자동으로 닫고, 확인할 수 없는 것은 노드의 로컬 셸에서 하는 운영자의 명시적 행위로만 닫는다.
+운영자의 복구 확인(`codeye run recover`, `POST /runs/{id}/recover`)은 controller의 attempt를 닫지만, 그 attempt를 돌린 노드의 journal은 정리가 확인되지 않은 채 끝난 attempt를 계속 `awaiting_operator`로 보호한다([운영](OPERATIONS.md#보존-정리)). 그 보호를 끝내는 길은 새 엔드포인트가 아니라 노드 heartbeat의 필드 둘이다(A110). 확인은 run을 풀고 끝내거나 다시 넣는 일이고, 노드의 보호를 끝내는 일은 따로다. 노드가 스스로 확인한 것만 자동으로 닫고, 확인할 수 없는 것은 노드의 로컬 셸에서 하는 운영자의 명시적 행위로만 닫는다.
 
 1. **기록.** `ConfirmRecovery`가 attempt를 `released`·`confirmed`로 옮기는 같은 트랜잭션에서 `attempt_operator_recoveries` 행 하나를 쓴다. 행은 attempt를 돌린 노드·worker·lease epoch(fencing 값)와 확인 시각을 적고, `node_state`는 `pending`이다. 이 표의 값은 노드가 보고한 상태이고 `attempts.cleanup_state`는 바꾸지 않는다. 프로젝트를 지우는 작업은 이 표의 행도 지운다.
 2. **제안.** 노드 heartbeat 응답의 `operator_recoveries`(attempt·node·worker·lease epoch·확인 시각, 한 응답에 최대 100개, 오래된 것부터)가 그 노드의 확인을 담는다. 노드가 답할 때까지 매 응답에 오므로 오프라인이던 노드는 돌아오는 첫 heartbeat에서 받는다. `acknowledged`·`rejected`로 답한 것은 다시 오지 않고, `recovery_processes_alive`·`unverifiable`로 답한 것은 1분 뒤 다시 온다. 그래서 목록은 기록의 길이가 아니라 아직 닫히지 않은 확인의 수만큼 자란다.

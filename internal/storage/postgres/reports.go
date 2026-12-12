@@ -30,6 +30,9 @@ type PublicationAttempt struct {
 	CompletionStatus *string
 	CompletionReason *string
 	ResultManifestID *string
+	// CompletionOutcome is the outcome the node reported (nil for attempts
+	// completed before it was recorded, and for an expired lease).
+	CompletionOutcome *string
 }
 
 // PublicationTask is a task row plus the ordinal of its execution in the attempt.
@@ -71,16 +74,34 @@ type Publication struct {
 	SourceCredential *SourceCredential
 }
 
-const pendingReportsSQL = `SELECT r.id::text FROM runs r
+var pendingReportsSQL = `SELECT r.id::text FROM runs r
 	JOIN attempts a ON a.run_id=r.id AND a.epoch=r.lease_epoch
 	JOIN projects pj ON pj.id=r.project_id AND pj.deleted_at IS NULL
-	WHERE a.status='released' AND a.cleanup_state='confirmed' AND r.snapshot_id IS NOT NULL
+	WHERE r.snapshot_id IS NOT NULL
 	  AND NOT EXISTS (SELECT 1 FROM report_rejections x WHERE x.attempt_id=a.id)
 	  AND NOT EXISTS (SELECT 1 FROM reports p WHERE p.attempt_id=a.id)
-	  AND (r.status='finalizing'
-	       OR (r.status IN ('cancel_requested','cancelling') AND a.completion_status='finalizing')
-	       OR r.status IN ('failed','cancelled'))
+	  AND ((a.status='released' AND a.cleanup_state='confirmed'
+	        AND (r.status='finalizing'
+	             OR (r.status IN ('cancel_requested','cancelling') AND a.completion_status='finalizing')
+	             OR r.status IN ('failed','cancelled')))
+	       OR (r.status='recovery_required' AND ` + finishedUnconfirmedSQL("a") + `))
 	ORDER BY r.created_at, r.id LIMIT $1`
+
+// finishedUnconfirmedSQL is the SQL condition on the attempt alias a: the
+// node reported the attempt finished with results (succeeded or partial,
+// with a result manifest) but could not confirm its cleanup. Such an
+// attempt's report is published while its run stays recovery_required, and
+// confirming the cleanup ends the run with those results instead of running
+// it again (A140).
+func finishedUnconfirmedSQL(a string) string {
+	return "(" + a + ".status='recovery_required' AND " + a + ".cleanup_state='uncertain' AND " + a + ".completion_outcome IN ('succeeded','partial') AND " + a + ".result_manifest_id IS NOT NULL)"
+}
+
+// FinishedUnconfirmed is finishedUnconfirmedSQL for a loaded attempt.
+func (a PublicationAttempt) FinishedUnconfirmed() bool {
+	return a.Status == "recovery_required" && a.Cleanup == "uncertain" && a.ResultManifestID != nil &&
+		a.CompletionOutcome != nil && (*a.CompletionOutcome == "succeeded" || *a.CompletionOutcome == "partial")
+}
 
 // PendingReports lists runs whose current attempt has no published or
 // rejected report yet (not of a project being deleted: its rows are going). It performs no ACL check (controller service).
@@ -161,9 +182,9 @@ func (s *Store) LoadPublication(ctx context.Context, runID string) (Publication,
 			p.SourceLocation = filepath.Join(root, filepath.FromSlash(source))
 		}
 		a := &p.Attempt
-		if err = tx.QueryRow(ctx, `SELECT id::text,number,epoch,status,cleanup_state,completion_status,completion_reason,result_manifest_id::text
+		if err = tx.QueryRow(ctx, `SELECT id::text,number,epoch,status,cleanup_state,completion_status,completion_reason,result_manifest_id::text,completion_outcome
 			FROM attempts WHERE run_id=$1 AND epoch=$2`, runID, r.LeaseEpoch).
-			Scan(&a.ID, &a.Number, &a.Epoch, &a.Status, &a.Cleanup, &a.CompletionStatus, &a.CompletionReason, &a.ResultManifestID); err != nil {
+			Scan(&a.ID, &a.Number, &a.Epoch, &a.Status, &a.Cleanup, &a.CompletionStatus, &a.CompletionReason, &a.ResultManifestID, &a.CompletionOutcome); err != nil {
 			return p, err
 		}
 		rows, err := tx.Query(ctx, `SELECT t.id::text,t.key,t.status,t.required_for_verdict,t.reason,COALESCE((SELECT max(e.ordinal) FROM task_executions e WHERE e.attempt_id=$2 AND e.task_id=t.id),0),t.stage
@@ -256,6 +277,13 @@ func targetRunStatus(run domain.RunStatus, report string) (domain.RunStatus, boo
 		return domain.RunCancelled, report == "cancelled"
 	case domain.RunFailed:
 		return domain.RunFailed, report == "failed"
+	case domain.RunRecoveryRequired:
+		// A finished attempt with unconfirmed cleanup: the report is built as
+		// for a finalizing run, the run status waits for the confirmation.
+		switch report {
+		case "completed", "partial", "failed":
+			return domain.RunRecoveryRequired, true
+		}
 	}
 	return "", false
 }
@@ -290,10 +318,15 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 			return out{}, err
 		}
 		var manifest *string
-		if err = tx.QueryRow(ctx, "SELECT result_manifest_id::text FROM attempts WHERE id=$1", a.ID).Scan(&manifest); err != nil {
+		var unconfirmed bool
+		if err = tx.QueryRow(ctx, "SELECT result_manifest_id::text,"+finishedUnconfirmedSQL("a")+" FROM attempts a WHERE id=$1", a.ID).Scan(&manifest, &unconfirmed); err != nil {
 			return out{}, err
 		}
-		if a.Epoch != in.Epoch || r.LeaseEpoch != in.Epoch || a.Status != "released" || a.Cleanup != "confirmed" || r.Status != in.ExpectRunStatus ||
+		// A finished attempt whose cleanup is unconfirmed is published while
+		// its run stays recovery_required (A140); any other attempt only once
+		// its cleanup is confirmed.
+		cleared := (a.Status == "released" && a.Cleanup == "confirmed") || (unconfirmed && r.Status == domain.RunRecoveryRequired)
+		if a.Epoch != in.Epoch || r.LeaseEpoch != in.Epoch || !cleared || r.Status != in.ExpectRunStatus ||
 			(manifest == nil) != (in.ResultManifestID == nil) || (manifest != nil && *manifest != *in.ResultManifestID) {
 			return out{}, domain.ErrStaleAttempt
 		}
@@ -305,7 +338,7 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM reports WHERE attempt_id=$1)", a.ID).Scan(&published); err != nil {
 			return out{}, err
 		}
-		if published && r.Status == domain.RunFinalizing {
+		if published && (r.Status == domain.RunFinalizing || r.Status == domain.RunRecoveryRequired) {
 			return out{}, domain.ErrConflict
 		}
 		var expected int
@@ -332,10 +365,15 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 				return out{}, err
 			}
 		}
-		if next == r.Status {
+		switch {
+		case r.Status == domain.RunRecoveryRequired:
+			// The run keeps waiting for the cleanup confirmation; its version
+			// moves so a run screen that compares versions shows the report.
+			err = transitionRun(ctx, tx, &r, r.Status, "report.published", payload)
+		case next == r.Status:
 			// Report-only publication: the run state and version do not change.
 			err = appendEvent(ctx, tx, &r, "report.published", payload, false)
-		} else {
+		default:
 			err = transitionRun(ctx, tx, &r, next, "report.published", payload)
 		}
 		if err != nil {
@@ -379,7 +417,12 @@ func (s *Store) RejectPublication(ctx context.Context, runID, attemptID string, 
 		if err != nil {
 			return false, err
 		}
-		if a.RunID != runID || a.Epoch != epoch || r.LeaseEpoch != epoch || r.Status != expect || a.Status != "released" || a.Cleanup != "confirmed" {
+		var unconfirmed bool
+		if err = tx.QueryRow(ctx, "SELECT "+finishedUnconfirmedSQL("a")+" FROM attempts a WHERE id=$1", attemptID).Scan(&unconfirmed); err != nil {
+			return false, err
+		}
+		cleared := (a.Status == "released" && a.Cleanup == "confirmed") || (unconfirmed && r.Status == domain.RunRecoveryRequired)
+		if a.RunID != runID || a.Epoch != epoch || r.LeaseEpoch != epoch || r.Status != expect || !cleared {
 			return false, domain.ErrStaleAttempt
 		}
 		tag, err := tx.Exec(ctx, "INSERT INTO report_rejections(attempt_id,run_id,reason,input_digest) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", attemptID, runID, reason, inputDigest)
@@ -397,6 +440,10 @@ func (s *Store) RejectPublication(ctx context.Context, runID, attemptID string, 
 			return true, transitionRun(ctx, tx, &r, domain.RunCancelled, "report.rejected", payload)
 		case domain.RunCancelling:
 			return true, transitionRun(ctx, tx, &r, domain.RunCancelled, "report.rejected", payload)
+		case domain.RunRecoveryRequired:
+			// The run keeps waiting; its version moves so a run screen sees
+			// that confirming now queues the work again (on_confirm retry).
+			return true, transitionRun(ctx, tx, &r, r.Status, "report.rejected", payload)
 		}
 		return true, appendEvent(ctx, tx, &r, "report.rejected", payload, false)
 	})

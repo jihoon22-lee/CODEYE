@@ -181,6 +181,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
   const status = run?.status ?? placeholder?.status ?? null;
   const version = run?.version ?? placeholder?.version ?? null;
   const terminal = status !== null && isTerminalRun(status);
+  // A run that waits only for its cleanup confirmation may already have its report (A140): it is
+  // shown as for a finished run, below the confirmation question.
+  const reportShown = (terminal || status === 'recovery_required') && !!run?.reportRevision;
   // The tab title follows the run: "분석 중 42% · project · CODEYE". The percent is shown only
   // while a node works on the run (a run that waits, or waits for a person, has none to show).
   const percent = run?.progress.estimated_percent ?? null;
@@ -264,13 +267,13 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     {error !== null && <p role="alert" className="error">{stopped ? t.runs.pollStopped : t.runs.pollError} {describeError(error).message}{confirmedAt && <small> {t.stages.lastConfirmed(formatClock(confirmedAt))}</small>}</p>}
     {run?.operator_recoveries && run.operator_recoveries.length > 0 && <OperatorRecoveries items={run.operator_recoveries} />}
     {run?.raw_evidence_removed_at && <p className="notice" role="note">{t.runs.rawEvidenceRemoved(formatInstant(run.raw_evidence_removed_at))}</p>}
-    {finding && run && !foreign && !(terminal && run.reportRevision) && <p role="note" className="notice">{terminal ? fa.noReport : fa.noReportYet}</p>}
+    {finding && run && !foreign && !reportShown && <p role="note" className="notice">{terminal ? fa.noReport : fa.noReportYet}</p>}
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
-    {terminal && run?.reportRevision && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
-    {terminal && run?.reportRevision && <div className="run-report"><Suspense fallback={<p role="status" className="report-loading">{reportKo.loading}</p>}><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
+    {reportShown && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
+    {reportShown && run && <div className="run-report"><Suspense fallback={<p role="status" className="report-loading">{reportKo.loading}</p>}><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
       finding={finding} findingHref={findingHref && (id => findingHref(runId, id))} comparison={comparison}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
-      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
+      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart && terminal} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
   </div>;
 }
 
@@ -419,8 +422,10 @@ export function OperatorRecoveries({ items }: { items: OperatorRecovery[] }) {
 }
 
 // A recovery_required run: the service could not confirm that the work on the analysis machine
-// stopped, so the user states it (an explicit check box) before the work runs again. The
-// statement is audited. The question is put in plain words; the system's term stays in a disclosure.
+// stopped, so the user states it (an explicit check box) before the run is settled. The
+// statement is audited. A run whose attempt finished with results (why.finish) then ends with its
+// report; any other runs again. The question is put in plain words; the system's term stays in a
+// disclosure.
 function RecoverControl({ api, runId, run, archived, onRetried }: { api: Api; runId: string; run: RunView | null; archived: boolean; onRetried: (ack: RetryAck) => void }) {
   const [checked, setChecked] = useState(false);
   const why = recoveryExplanation(run);
@@ -433,6 +438,7 @@ function RecoverControl({ api, runId, run, archived, onRetried }: { api: Api; ru
     setError(null);
     try {
       const ack = await api.recoverRun(runId);
+      // finished: the same run, now ended with its report; the panel reloads it.
       if (ack.retry === 'not_queued') {
         setNotQueued(true);
         setSending(false);
@@ -449,10 +455,10 @@ function RecoverControl({ api, runId, run, archived, onRetried }: { api: Api; ru
     <p id={`recover-${runId}`}><strong>{k.title}</strong></p>
     <RecoveryReason why={why} />
     <p>{k.meaning}</p>
-    <p>{archived ? k.afterArchived : k.after}</p>
+    <p>{why.finish ? k.afterFinish : archived ? k.afterArchived : k.after}</p>
     <RecoveryTechnical why={why} />
     <label><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} disabled={sending} /> {k.check}</label>
-    <button type="button" className="primary" onClick={send} disabled={!checked || sending} aria-busy={sending}>{sending ? t.runs.recovering : archived ? k.recordOnly : t.runs.recover}</button>
+    <button type="button" className="primary" onClick={send} disabled={!checked || sending} aria-busy={sending}>{sending ? t.runs.recovering : archived || why.finish ? k.recordOnly : t.runs.recover}</button>
     {error && <ErrorNote error={error} />}
   </div>;
 }

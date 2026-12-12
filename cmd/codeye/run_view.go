@@ -172,6 +172,18 @@ func recoveryCauseText(cause string) string {
 	return "cause " + cause
 }
 
+// recoveryOnConfirmText says what codeye run recover --confirm-cleanup does
+// to the run (A140).
+func recoveryOnConfirmText(on string) string {
+	switch on {
+	case postgres.RecoveryOnConfirmFinish:
+		return "the run finished its tasks; confirming ends the run with its report and nothing runs again. The report is published while the run waits, or after the confirmation when the result manifest did not record the uncertain cleanup"
+	case postgres.RecoveryOnConfirmRetry:
+		return "the run is marked failed and queued again"
+	}
+	return on
+}
+
 // cleanupNoteText says what a cleanup note code means.
 func cleanupNoteText(code string) string {
 	switch code {
@@ -255,6 +267,7 @@ func printRunStatus(out io.Writer, v postgres.RunView, project string) {
 			}
 			fmt.Fprintf(out, "         %s: %s (%s)\n", task, n.Code, cleanupNoteText(n.Code))
 		}
+		fmt.Fprintf(out, "         on confirm: %s\n", recoveryOnConfirmText(rec.OnConfirm))
 	}
 	for _, o := range v.OperatorRecoveries {
 		node := o.NodeID
