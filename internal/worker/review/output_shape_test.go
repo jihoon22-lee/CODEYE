@@ -162,7 +162,7 @@ func runShape(t *testing.T, maxCalls int, answer func(n int, in verifyInput, c r
 		var out []any
 		var recovered []string
 		for _, c := range in.Candidates {
-			reply := answer(n, in, c.Candidate)
+			reply := answer(n, in, c.asRecord())
 			if reply.Reason != "" || reply.Output == nil {
 				return reply
 			}
@@ -419,7 +419,7 @@ func TestReportPublishesVerdictsOfAnIncompleteSliceVerify(t *testing.T) {
 			if c.ID == "investigate_2" {
 				ids = []string{"ev_" + strings.Repeat("0", 24)}
 			}
-			out = append(out, inconclusiveFor(c.Candidate, ids...))
+			out = append(out, inconclusiveFor(c.asRecord(), ids...))
 		}
 		return asJSON(map[string]any{"verifications": out})
 	}

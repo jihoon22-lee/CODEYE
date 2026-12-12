@@ -14,7 +14,7 @@
       "id": "0195f3a0-0000-7000-8000-00000000058b",
       "media_type": "application/vnd.codeye.result-manifest+json",
       "role": "result_manifest",
-      "sha256": "b41b7ecb65828227e79de1d7a25c66015cc5f5081bfab997347c62a31cc005d1",
+      "sha256": "8c17220112833b5770bb0382ca6e011e1594d319546c5431c805d5fcc11aec66",
       "size_bytes": 27718,
       "task_key": null
     },
@@ -716,7 +716,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000563",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "2fd58a8b3779b226ffc3e0b86822302b3e17cb86588d015ebde52f452ca5c62f",
+      "sha256": "b482e58a8a15fecb45897948e2dc1c34521011dc9f4d3cc992b21cf06f0bf41c",
       "size_bytes": 1575,
       "task_key": "review.environment"
     },
@@ -725,7 +725,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000565",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "32a89eaba4e54595346f5c168ed6c99316a05df0062b225e915376c862d93469",
+      "sha256": "df70c82c197c4851d923fc807ced50aee15cc9362b19c57b18632b3683f6f0dd",
       "size_bytes": 3379,
       "task_key": "review.documents"
     },
@@ -734,7 +734,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000567",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "dc10ed17aa08a446290646d77897f6323ce8d0282ccaa4873b11e1dad10fb292",
+      "sha256": "679a322592de87e38c8ed21729de7a0beb9aba0bd98f71c8e9b27c2ae78f18ec",
       "size_bytes": 3324,
       "task_key": "review.investigate"
     },
@@ -743,7 +743,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000569",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "1787d267cddbfe6c4cf6a057589ad88bcf5d72963af2bfe4d9f45a58c0b0a934",
+      "sha256": "faf394d18e29f866ab792f6d7dfa96f320ea5c28a785dedc8da86dae47b24c94",
       "size_bytes": 3470,
       "task_key": "review.interpret"
     },
@@ -752,8 +752,8 @@
       "id": "0195f3a0-0000-7000-8000-00000000056c",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "1b01fedf420575c9c5d1414be282605ba3aafa6f4a61c532bc21c2df1f257ea5",
-      "size_bytes": 4826,
+      "sha256": "10148cd40757d7ac38a6c908d60cd2b10674b0ef1060351e14a7105b3ebebb94",
+      "size_bytes": 5048,
       "task_key": "review.verify"
     },
     {
@@ -761,7 +761,7 @@
       "id": "0195f3a0-0000-7000-8000-00000000056e",
       "media_type": "application/vnd.codeye.review-scope+json",
       "role": "other",
-      "sha256": "bef12d4c1a1986775c667b8dd4de6903cd0e475771891bc7064c0e78f53c6a27",
+      "sha256": "d5218bfd60cfffff14b226856a5daf1ef6a865c69e05aa7eecee4e9c37df4483",
       "size_bytes": 2471,
       "task_key": "review.scope"
     },
@@ -770,7 +770,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000586",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "59a366032f23a69e740cfb5bd5038313daf0f841247d8528f2fe4fea22c59654",
+      "sha256": "db951b31e049b1019cc2fc34349cd4c5a869f87febe6c732097854c283477c05",
       "size_bytes": 2692,
       "task_key": "review.triage.t001"
     },
@@ -779,7 +779,7 @@
       "id": "0195f3a0-0000-7000-8000-000000000588",
       "media_type": "application/vnd.codeye.review+json",
       "role": "other",
-      "sha256": "68bc78e466bd3ee4aa148314759bf9680e0ba86155d6d1050728d75636c809bc",
+      "sha256": "4f73ae196756a79732747256c493269a9bfe610602c8777e096dff76148b2559",
       "size_bytes": 1248,
       "task_key": "review.verify.t001"
     }
@@ -794,7 +794,7 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "2326471d2c212a7aed97215d6022bb51a7e9e9622eae41a5e9f314351bb0e0e9",
+    "input_digest": "4a5ce4da2628482316d3e52411c3bdf388e4e659c3c9d072db4768035179fedf",
     "result_manifest_artifact_id": null,
     "version": "35"
   },
@@ -983,7 +983,7 @@
           "slices": []
         }
       ],
-      "request_bytes_sent": 101492,
+      "request_bytes_sent": 103354,
       "scope": {
         "key": "review.scope",
         "result": "accepted",
@@ -992,8 +992,8 @@
       "status": "overview_only"
     },
     "pack_id": "review",
-    "pack_version": "2.15.0",
-    "request_bytes": 101492,
+    "pack_version": "2.16.0",
+    "request_bytes": 103354,
     "roles": [
       {
         "key": "review.investigate",
@@ -1260,9 +1260,9 @@
         "opencode_version": "1.19.5",
         "outcome": "accepted",
         "pack_id": "review",
-        "pack_sha256": "d0eb5ae173d02234b3c06c506157780b5ff64b5ad46f2f64465c4e0b777344be",
-        "pack_version": "2.15.0",
-        "request_sha256": "9ed8468d2b5de885e103619f57c16b0b262bd848fcb8f70839e51ff3251b9cf7",
+        "pack_sha256": "658e9a00eeca00efa672f132619308d7614b82970c86cbe027aebdd19c08253f",
+        "pack_version": "2.16.0",
+        "request_sha256": "14f13d96e77bd18fc4aa100cdd6bba572d502686dd94bba04cba08be9d110cc9",
         "role": "environment",
         "task_key": "review.environment"
       },
@@ -1271,9 +1271,9 @@
         "opencode_version": "1.19.5",
         "outcome": "accepted",
         "pack_id": "review",
-        "pack_sha256": "87d0f4d7ee9857f77ee25e0994cb687fa6310192ff4d469d2767e4fea7301f72",
-        "pack_version": "2.15.0",
-        "request_sha256": "a6a47eb901874e16aa8174bc2e803c14d25f46bb4080934d3c1b32e8dfbececc",
+        "pack_sha256": "617104719c54b7ae6f3fab182bf336547be41bd7a8f75b402ce207db51df0e90",
+        "pack_version": "2.16.0",
+        "request_sha256": "5cc6d1ab52c785f1f84f1c183bb19c84772d3b41c2c4b892720af8275ffd16f4",
         "role": "documents",
         "task_key": "review.documents"
       },
@@ -1282,9 +1282,9 @@
         "opencode_version": "1.19.5",
         "outcome": "accepted",
         "pack_id": "review",
-        "pack_sha256": "8969454abfec4758ed0f28730ee884909fdd0e12fae08d51ee3641b8299c9f96",
-        "pack_version": "2.15.0",
-        "request_sha256": "6875e10da556ecec7b1e6c40bfe69475e15ef7f29d8dbbecf03e51eaf7033c20",
+        "pack_sha256": "edb9bb00bf3a5eecffd1eaec3068af1febcc0503947c9481699e17aea3cf0eba",
+        "pack_version": "2.16.0",
+        "request_sha256": "fa43ffbf3de3152c074a5acdc501d06a23244d7822cd937cbc341d53b9a9ed27",
         "role": "investigate",
         "task_key": "review.investigate"
       },
@@ -1293,9 +1293,9 @@
         "opencode_version": "1.19.5",
         "outcome": "accepted",
         "pack_id": "review",
-        "pack_sha256": "b0bdf2b77d3354f65b1fe24823dfcf8112e9173eb688ab75d848738490861b5e",
-        "pack_version": "2.15.0",
-        "request_sha256": "428aa93be25d63f21894e1345868f347a23c7e1fd42fb6813f626241ac31c31c",
+        "pack_sha256": "82731f11dad3e90a8683eb42feae7560653f870944e10d31467f04644e059bb2",
+        "pack_version": "2.16.0",
+        "request_sha256": "b0b26888462b7789a82fbeb11160a683ec0de70b66c739ff7b225886a394e736",
         "role": "interpret",
         "task_key": "review.interpret"
       },
@@ -1304,9 +1304,9 @@
         "opencode_version": "1.19.5",
         "outcome": "accepted",
         "pack_id": "review",
-        "pack_sha256": "f6d8ae69ceecf90f798a05fdb53fa74910069cdf1a2763708e8e95bf653a0e7c",
-        "pack_version": "2.15.0",
-        "request_sha256": "44e2929c17fdfa040bc063eb75c16dac6c7be0abb2ebd88c7d0dc3c3a13b6c30",
+        "pack_sha256": "81fafdeda27dc3c54595110cea453fd6ebe17e583929d316591eb33e0e0423ba",
+        "pack_version": "2.16.0",
+        "request_sha256": "30cda3ee26b089cb37bc3f5f3866e67f9fd14dc54e70b1d3952dfc46733b74e3",
         "role": "verify",
         "task_key": "review.verify"
       },
@@ -1315,9 +1315,9 @@
         "opencode_version": "1.19.5",
         "outcome": "accepted",
         "pack_id": "review",
-        "pack_sha256": "56a89529f267506aaaa4cd7435ef289c21f0a1217e47e7f42ea0531e6526bae8",
-        "pack_version": "2.15.0",
-        "request_sha256": "ba2122e89dc3b0c551339456e520f536256a81a7b5bf7243b1d047bf742143a4",
+        "pack_sha256": "c0f8d53f28495b9b97bb70f630c9b68eaeb3c02c513ee6cc3d7b66813449db77",
+        "pack_version": "2.16.0",
+        "request_sha256": "7ac8fabdc0cedc64a0194966b815dab40780586542613a664e93463f5748b28f",
         "role": "triage",
         "task_key": "review.triage.t001"
       }
@@ -3129,7 +3129,8 @@
         {
           "assertion": "재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다.",
           "evidence_ids": [
-            "ev_5eaa486d238691eb5b4ba5c1"
+            "ev_5eaa486d238691eb5b4ba5c1",
+            "ev_699100938ebf3be104687197"
           ],
           "kind": "inferred"
         }
@@ -3144,7 +3145,8 @@
         },
         {
           "evidence_ids": [
-            "ev_5eaa486d238691eb5b4ba5c1"
+            "ev_5eaa486d238691eb5b4ba5c1",
+            "ev_699100938ebf3be104687197"
           ],
           "statement": "send가 두 번 이상 실패한다.",
           "status": "assumed"
@@ -3164,6 +3166,23 @@
             "path": "gateway.go",
             "snapshot_id": "0195f3a0-0000-7000-8000-000000000503",
             "start_line": 3
+          }
+        },
+        {
+          "blob_sha256": "a03fee1a659e56ed4175a7562b7a6838839236d736e602444b8ed2fdb65958d8",
+          "description": "고정 스냅샷의 code 발췌 위치",
+          "excerpt": {
+            "end_line": 6,
+            "start_line": 1,
+            "text": "// Package gateway forwards billing requests to a downstream service.\npackage gateway\n\n// MaxRetries is how many times Forward repeats a failed call, following the\n// repository guidance to retry failed calls up to 3 times.\nconst MaxRetries = 3"
+          },
+          "id": "ev_699100938ebf3be104687197",
+          "kind": "code",
+          "location": {
+            "end_line": 1,
+            "path": "gateway.go",
+            "snapshot_id": "0195f3a0-0000-7000-8000-000000000503",
+            "start_line": 1
           }
         }
       ],
@@ -3189,6 +3208,12 @@
           "path": "gateway.go",
           "snapshot_id": "0195f3a0-0000-7000-8000-000000000503",
           "start_line": 3
+        },
+        {
+          "end_line": 1,
+          "path": "gateway.go",
+          "snapshot_id": "0195f3a0-0000-7000-8000-000000000503",
+          "start_line": 1
         }
       ],
       "observation_ids": [

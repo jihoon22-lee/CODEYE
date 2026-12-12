@@ -748,6 +748,18 @@
                   "endLine": 16
                 }
               }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 1
+                }
+              }
             }
           ],
           "relatedLocations": [
@@ -768,6 +780,27 @@
               },
               "properties": {
                 "evidenceId": "ev_5eaa486d238691eb5b4ba5c1",
+                "evidenceKind": "code",
+                "role": "evidence"
+              }
+            },
+            {
+              "id": 2,
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "gateway.go",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 1,
+                  "endLine": 1
+                }
+              },
+              "message": {
+                "text": "고정 스냅샷의 code 발췌 위치"
+              },
+              "properties": {
+                "evidenceId": "ev_699100938ebf3be104687197",
                 "evidenceKind": "code",
                 "role": "evidence"
               }
@@ -1010,7 +1043,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "91e072a997bfaabf4c53ec3db3f1c9f29a23594e1404ef4ca9e5098e6aa874a5",
+          "reportSha256": "ddc4ed1617b01bab41a9c5f770aa182334a0aafe217c2eddefba8254ce4173a8",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",

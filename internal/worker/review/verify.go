@@ -25,7 +25,7 @@ import (
 // integrity fault keeps its candidate quarantined. A later call that fails
 // keeps the verdicts already accepted (verification_call_failed when a
 // candidate stays unreviewed).
-const verifyContract = `For this role use exactly {"verifications":[{"candidate_id":"<id of input.candidates>","verdict":"supported|refuted|inconclusive","category":"correctness|error_handling|concurrency|resource_lifecycle|data_integrity|api_contract|security|maintainability|performance|test_gap","severity":"high|medium|low|info","severity_reason":"...","impact":"...","valid_conditions":["..."],"invalid_conditions":["..."],"supporting_evidence_ids":["ev_...:120-134"],"counterevidence_ids":["ev_...:88-96"],"unresolved_assumptions":["..."],"next_verification":["..."]}]}. Return one verdict per input candidate; each evidence list holds at most 8 distinct IDs and each condition or assumption list at most 4 items. Check callers, ownership, error paths, tests and each contract's scope. Cite only scope.excerpts IDs; for a long excerpt cite the candidate's own range or the lines that show the point, at most 80 lines, never its ID alone. Supported needs supporting code/test; refuted needs counterevidence; otherwise use inconclusive. Use observed_test_cases only for the cited assertion. Never claim reproduction. Give 1-3 next_verification items that are reading or review steps, not commands.`
+const verifyContract = `For this role use exactly {"verifications":[{"candidate_id":"<id of input.candidates>","verdict":"supported|refuted|inconclusive","category":"correctness|error_handling|concurrency|resource_lifecycle|data_integrity|api_contract|security|maintainability|performance|test_gap","severity":"high|medium|low|info","severity_reason":"...","impact":"...","valid_conditions":["..."],"invalid_conditions":["..."],"supporting_evidence_ids":["ev_...:120-134"],"counterevidence_ids":["ev_...:88-96"],"unresolved_assumptions":["..."],"next_verification":["..."]}]}. Return one verdict per input candidate; each evidence list holds at most 8 distinct IDs and each condition or assumption list at most 4 items. Check callers, ownership, error paths, tests and each contract's scope. Cite only scope.excerpts IDs; for a long excerpt cite the candidate's own range or the lines that show the point, at most 80 lines, never its ID alone. Supported needs supporting code/test lines that show the wrong result happening under the stated condition; for a triage_ or interpret_ candidate one of them must lie outside its diagnostics' lines (the use, the caller, the assertion), else the platform records inconclusive. Refute behaviour that the code, a comment, a test or a caller shows as intended or as never reaching a wrong result, citing that line; refuted needs counterevidence; otherwise use inconclusive. Use observed_test_cases only for the cited assertion. Never claim reproduction. Give 1-3 next_verification items that are reading or review steps, not commands. Use only these fields; never add mechanism, evidence_ids or a *_note field.`
 
 const verifyRepairRules = "\nFormat repair: your previous output for the candidates in input.repair.candidates was rejected with the listed platform error codes; " +
 	"issues names each fault by field and, for a citation, the excerpt it cited. Return a verifications entry only for those candidates. " +
@@ -115,13 +115,24 @@ type verifyInput struct {
 	Repair       *repairInput            `json:"repair,omitempty"`
 }
 
-// verifyCandidate is a candidate as the verify request carries it. A
-// candidate a lead follow-up contested (record.DispositionContested) carries
-// the follow-up's reason and cited lines as counter-evidence; without one
-// the candidate encodes exactly as record.Candidate.
+// verifyCandidate is a candidate as the verify request carries it: the
+// claim (what is wrong, under which condition, at which lines, on which
+// diagnostics) and the author's own counterpoint, without the author's
+// account of how the failure happens, its impact or its fix. The verifier
+// has to find the wrong behaviour in the code it is shown and cannot pass by
+// agreeing with that account; the record keeps the whole candidate and the
+// report shows it. A candidate a lead follow-up contested
+// (record.DispositionContested) carries the follow-up's reason and cited
+// lines as counter-evidence.
 type verifyCandidate struct {
-	record.Candidate
-	Contested *candidateContest `json:"contested,omitempty"`
+	ID             string            `json:"id"`
+	Origin         string            `json:"origin"`
+	Title          string            `json:"title"`
+	Condition      string            `json:"condition"`
+	Counterpoint   string            `json:"counterpoint"`
+	Evidence       []string          `json:"evidence_ids"`
+	ObservationIDs []string          `json:"observation_ids,omitempty"`
+	Contested      *candidateContest `json:"contested,omitempty"`
 }
 
 type candidateContest struct {
@@ -132,7 +143,8 @@ type candidateContest struct {
 func withContests(list []record.Candidate, contests map[string]*candidateContest) []verifyCandidate {
 	out := make([]verifyCandidate, len(list))
 	for i, c := range list {
-		out[i] = verifyCandidate{Candidate: c, Contested: contests[c.ID]}
+		out[i] = verifyCandidate{ID: c.ID, Origin: c.Origin, Title: c.Title, Condition: c.Condition, Counterpoint: c.Counterpoint,
+			Evidence: c.Evidence, ObservationIDs: c.ObservationIDs, Contested: contests[c.ID]}
 	}
 	return out
 }
@@ -863,6 +875,7 @@ func (s *roleStage) verify() analysis.TaskResult {
 	}
 	s.rec.Evidence = withCited(s.rec.Evidence, textless(cite.used(citedIDs...)))
 	s.rec.Verifications = make([]record.Verification, len(all))
+	verdictCatalog := cite.catalog()
 	sendIndex := -1
 	for n, c := range all {
 		if aside[c.ID] {
@@ -875,6 +888,10 @@ func (s *roleStage) verify() analysis.TaskResult {
 		v, ok := accepted[c.ID]
 		switch {
 		case ok:
+			if restatesDiagnostic(c, v, verdictCatalog, s.rec.Observations) {
+				v = heldAtDiagnostic(v)
+				s.rec.Limitations = addLim(s.rec.Limitations, record.LimSupportAtDiagnostic)
+			}
 		case i >= verified:
 			v = unreviewed(c.ID, limVerifyBudget)
 		default:
@@ -905,6 +922,60 @@ func (s *roleStage) verify() analysis.TaskResult {
 	}
 	return res
 }
+
+// restatesDiagnostic reports whether v supports a candidate that stands on
+// tool diagnostics (origin triage or interpret) with no code or test range
+// beyond its diagnostics' own lines: every supporting range holds the line
+// of one of them. Such a verdict says only what the tool already said; the
+// lines that show the harm (the use of the value, the caller, the assertion)
+// are elsewhere. Only structured data decides: the candidate's observation
+// IDs, the observations' paths and lines, the cited excerpts' paths and
+// ranges. A candidate whose diagnostics carry no location is not judged.
+func restatesDiagnostic(c record.Candidate, v record.Verification, catalog map[string]record.Excerpt, observations []record.ObservationRef) bool {
+	if v.Verdict != record.VerdictSupported || (c.Origin != record.StageTriage && c.Origin != record.StageInterpret) {
+		return false
+	}
+	type line struct {
+		path string
+		n    int
+	}
+	var lines []line
+	for _, o := range observations {
+		if o.Path != "" && o.StartLine > 0 && slices.Contains(c.ObservationIDs, o.ID) {
+			lines = append(lines, line{o.Path, o.StartLine})
+		}
+	}
+	if len(lines) == 0 {
+		return false
+	}
+	for _, id := range v.SupportingEvidence {
+		e, ok := catalog[id]
+		if !ok || (e.Kind != "code" && e.Kind != "test") {
+			continue
+		}
+		if !slices.ContainsFunc(lines, func(l line) bool { return l.path == e.Path && e.Start <= l.n && l.n <= e.End }) {
+			return false
+		}
+	}
+	return true
+}
+
+// heldAtDiagnostic is v recorded as inconclusive because it restates its
+// candidate's diagnostics (restatesDiagnostic): the verdict, the lines it
+// cites and its text stay as the model gave them, and an entry without an
+// assumption gets the platform's statement of what is missing.
+func heldAtDiagnostic(v record.Verification) record.Verification {
+	v.Verdict = record.VerdictInconclusive
+	v.Limitations = addLim(slices.Clone(v.Limitations), record.LimSupportAtDiagnostic)
+	if len(v.UnresolvedAssumptions) == 0 {
+		v.UnresolvedAssumptions = []string{heldAtDiagnosticAssumption}
+	}
+	return v
+}
+
+// heldAtDiagnosticAssumption is the platform's assumption of a verdict
+// heldAtDiagnostic records without one of the model's.
+const heldAtDiagnosticAssumption = "진단이 가리킨 줄 밖에서 잘못된 결과가 생기는 줄(값의 사용, 호출자, 단언)을 확인하지 못했다."
 
 // containedRanges drops from list each cited range no candidate cites
 // (exempt) whose enclosing excerpt list does not carry: an upstream

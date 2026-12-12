@@ -272,7 +272,7 @@ func TestContestedCandidateGoesToVerify(t *testing.T) {
 		var out []any
 		for _, c := range in.Candidates {
 			if c.Contested == nil {
-				out = append(out, inconclusiveFor(c.Candidate, c.Evidence[0]))
+				out = append(out, inconclusiveFor(c.asRecord(), c.Evidence[0]))
 				continue
 			}
 			if c.Contested.Reason != reason || !strings.Contains(q.Instructions, verifyContestContract) ||
@@ -392,7 +392,7 @@ func TestContestedCallerWindowReachesVerifyWithItsDeclaration(t *testing.T) {
 			}
 			var out []any
 			for _, c := range in.Candidates {
-				out = append(out, inconclusiveFor(c.Candidate, c.Evidence[0]))
+				out = append(out, inconclusiveFor(c.asRecord(), c.Evidence[0]))
 			}
 			return asJSON(map[string]any{"verifications": out})
 		}

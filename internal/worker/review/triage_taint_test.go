@@ -114,7 +114,7 @@ func TestOpengrepDiagnosticTriage(t *testing.T) {
 			out = append(out, verdict(c.ID, "supported", func(m map[string]any) {
 				m["category"], m["severity"], m["severity_reason"] = "security", "high", "요청이 정한 이름으로 서비스 밖 파일을 읽는다."
 				m["impact"], m["valid_conditions"] = "요청이 ../를 담으면 루트 밖 파일이 응답으로 나간다.", []string{"name에 ../가 들어온다."}
-				m["supporting_evidence_ids"] = []string{c.Evidence[0]}
+				m["supporting_evidence_ids"] = []string{c.Evidence[0], lineBeside(t, in, c.ObservationIDs[0])}
 			}))
 		}
 		return asJSON(map[string]any{"verifications": out})

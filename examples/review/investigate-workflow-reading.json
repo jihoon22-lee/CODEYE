@@ -2,7 +2,7 @@
   "schema_version": "0.7",
   "pack": {
     "id": "review",
-    "version": "2.15.0"
+    "version": "2.16.0"
   },
   "snapshot_manifest_digest": "6666666666666666666666666666666666666666666666666666666666666666",
   "run_id": "0195f3a0-0000-7000-8000-000000000025",
@@ -18,7 +18,7 @@
     {
       "source": "review.documents",
       "state": "accepted",
-      "sha256": "0246adf0752a1ab327ac5403602b31ccaa37ba5e3be86dc6db5e671befe9bc7c"
+      "sha256": "bd8aa78e3ae93460693d7b40841c579c405768d8fba369ae755e12665d25a049"
     }
   ],
   "evidence": [
@@ -126,8 +126,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.15.0",
-      "pack_sha256": "8969454abfec4758ed0f28730ee884909fdd0e12fae08d51ee3641b8299c9f96",
+      "pack_version": "2.16.0",
+      "pack_sha256": "edb9bb00bf3a5eecffd1eaec3068af1febcc0503947c9481699e17aea3cf0eba",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -135,8 +135,8 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "c1129206ef4e8dddfd5ecc14ad2ec94ffd9ca4e2c10ce910e242c6d2b9d00c7d",
-      "request_bytes": 19571,
+      "request_sha256": "4fa0aff64ac6dd0823d079cbaa6c9af5dd84ffa447d2e4dc9532de6fa06de551",
+      "request_bytes": 19588,
       "usage": {
         "input": 5121,
         "output": 50

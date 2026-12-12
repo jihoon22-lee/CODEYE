@@ -361,3 +361,10 @@ func readRecord(t *testing.T, j analysis.Job, stage string) record.Record {
 	requireRegisteredCodes(t, r)
 	return r
 }
+
+// asRecord is the request candidate as a record candidate: the fields the
+// verify request carries, the rest empty.
+func (c verifyCandidate) asRecord() record.Candidate {
+	return record.Candidate{CandidateText: record.CandidateText{ID: c.ID, Title: c.Title, Condition: c.Condition, Counterpoint: c.Counterpoint, Evidence: c.Evidence},
+		Origin: c.Origin, ObservationIDs: c.ObservationIDs}
+}

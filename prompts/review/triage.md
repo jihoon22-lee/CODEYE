@@ -9,7 +9,7 @@
 1. 요청의 모든 발췌를 읽고 판단한다. 다른 묶음의 문맥에 있는 정의·호출자·타입도 판단의 근거가 된다. 인용은 자기 묶음의 문맥에서만 한다.
 2. 진단 위치가 원인인지 증상이 드러난 자리인지 구분하고, 그 코드에서 실제로 잘못될 수 있는지 본다.
 3. 셋 중 하나로 분류한다.
-   - `problem`: 이 코드에서 실제로 잘못될 수 있고, 드러나는 조건과 원인을 보여 주는 줄을 댈 수 있다.
+   - `problem`: 이 코드에서 실제로 잘못될 수 있고, 진단 줄 말고도 해가 드러나는 줄(값을 쓰는 곳, 호출자, 단언)과 그 조건을 댈 수 있다. 진단 내용을 다시 말할 뿐이면 `problem`이 아니다. 검증은 진단 줄만 인용한 지지를 `inconclusive`로 기록한다.
    - `harmless`: 앞선 검사, 호출자가 보장하는 값, 타입, 시험 전용 경로처럼 무해하게 만드는 코드 줄을 댈 수 있다. 근거 줄 없이 무해하다고 하지 않는다.
    - `unclear`: 판단을 정하는 정의·호출자·외부 동작·의존성·빌드 조건이 요청에 없다. 요청에 있는 코드가 진단을 결정하면 `unclear`가 아니다. 요청에 있는 정의를 없다고 쓰지 않는다.
 4. 의존성·타입·헤더를 찾지 못해 생긴 진단은 결함이 아니라 분석 공백이다. `unclear`로 두고 `missing`에 `dependency_or_type`으로 적는다.
@@ -25,5 +25,5 @@
 - `problem`: `title`, `condition`, `impact`, `improvement`, `reason`(이 판단을 뒤집을 수 있는 것)을 채우고 `mechanism`은 선택이다. `evidence_ids` 1~6개에 자기 묶음 문맥의 코드·테스트 줄이 하나 이상 있어야 한다.
 - `harmless`: `reason`(무해하게 만드는 코드)과 그 줄을 인용한 `evidence_ids` 1~6개.
 - `unclear`: `reason`(없어서 판단하지 못하는 것)과 `missing`. `missing`은 없는 것마다 `kind`(`definition`·`caller`·`external_behavior`·`dependency_or_type`·`build_condition`·`other`)와, 정의면 그 식별자 `name`이다. 비거나 틀리면 `triage_missing_invalid`, 요청에 있는 정의를 없다고 쓰면 `triage_unclear_input_present`다. 인용은 선택이다.
-- 다른 묶음의 문맥을 인용하면 `triage_evidence_not_at_group`이다. 분류가 쓰지 않는 필드는 비운다. 도구·규칙·줄·진단 수·기본 심각도를 바꾸거나 심각도를 정하지 않는다.
+- 다른 묶음의 문맥을 인용하면 `triage_evidence_not_at_group`이다. 범위는 그 줄을 담은 발췌의 `start_line`~`end_line` 안이고(넘기면 `citation_range_outside`), 넘칠 바에는 줄을 줄인다. 분류가 쓰지 않는 필드는 비운다. 도구·규칙·줄·진단 수·기본 심각도를 바꾸거나 심각도를 정하지 않는다.
 - 복구 요청에는 `input.repair.groups`에 적힌 묶음에만 다시 답한다. `items`가 정의를 담은 발췌를 가리키면 그것으로 판단하고 그 묶음은 그 발췌도 인용할 수 있다.

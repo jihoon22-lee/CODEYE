@@ -2,7 +2,7 @@
   "schema_version": "0.7",
   "pack": {
     "id": "review",
-    "version": "2.15.0"
+    "version": "2.16.0"
   },
   "snapshot_manifest_digest": "6666666666666666666666666666666666666666666666666666666666666666",
   "run_id": "0195f3a0-0000-7000-8000-000000000025",
@@ -50,8 +50,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.15.0",
-      "pack_sha256": "d0eb5ae173d02234b3c06c506157780b5ff64b5ad46f2f64465c4e0b777344be",
+      "pack_version": "2.16.0",
+      "pack_sha256": "658e9a00eeca00efa672f132619308d7614b82970c86cbe027aebdd19c08253f",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -59,8 +59,8 @@
         "languages/go.md",
         "pack.yaml"
       ],
-      "request_sha256": "e180128884a8888ca0bc33bdd2af06664e12f13f74aaf79d0994ceeaefad909d",
-      "request_bytes": 11775,
+      "request_sha256": "bea4a40214104b2dc8aad9c7573d4962f5e78a6e8c11b9cc294005b97e385bd1",
+      "request_bytes": 11777,
       "usage": {
         "input": 781,
         "output": 50

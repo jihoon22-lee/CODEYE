@@ -1151,6 +1151,15 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1275 | 이름이 든 파일을 먼저 읽는 호출부 읽기(`TestCallersScanReadsTheFilesHoldingTheNameFirst`) | 이름이 없는 파일 100개 뒤의 호출부를 찾고, 호출부가 없으면 `lead_callers_not_found`, 이름이 든 파일이 한도보다 많으면 `lead_scan_limit` | REQ-009 |
 | TC-1276 | 보류 파일의 이유(`TestWithheldFileNamesTheReasonOnlyWhenItHoldsTheName`) | 이름이 없는 보류 파일은 `lead_callers_not_found`를 막지 않고 이름이 든 것만 `lead_secret_withheld` | REQ-009, NFR-007 |
 
+검증의 "근거 있음" 기준([A148](DECISIONS.md)). 단위 시험이며 운영 실행의 재판정으로 측정한 것이 아니다.
+
+| ID | 시험 | 기대 | 요구사항 |
+|---|---|---|---|
+| TC-1310 | 진단 줄만 인용한 해석 후보의 지지(`TestSupportRestatingADiagnosticIsHeld`, 가설의 진단 줄 창만 인용한 `supported`와 진단 줄 옆의 한 줄을 더 인용한 `supported`) | 앞은 `inconclusive`이고 판정에 `support_restates_diagnostic`과 플랫폼의 가정 문장이 붙으며 모델의 심각도는 그대로다. 조치 항목이 아니고 보고서가 검증을 통과한다. 뒤는 `supported` 그대로다 | REQ-010,011,012 |
+| TC-1311 | 검증 요청의 후보(`TestVerifyRequestCarriesTheClaimOnly`) | 요청의 후보에 `mechanism`·`impact`·`improvement`가 없고 `id`·`origin`·`title`·`condition`·`counterpoint`·`evidence_ids`가 있다. 검증 기록은 조사·해석 후보를 모든 서술 필드와 함께 그대로 둔다 | REQ-010,011 |
+| TC-1312 | 진단 되풀이의 판정 경계(`TestRestatesDiagnostic`) | 지지 범위가 모두 후보 진단의 줄을 담으면(진단 둘이면 그중 하나라도) 되풀이다. 진단 줄 밖의 줄·다른 파일·시험 범위 하나면 아니고, 문서 범위는 세지 않는다. 조사 후보, 지지가 아닌 판정, 위치 없는 진단은 판정하지 않는다. 내린 판정은 기록 검사를 통과하고 모델의 가정이 있으면 그것을 둔다 | REQ-010,011 |
+| TC-1313 | 지침과 계약의 문장(`TestVerifyInstructionsNameTheBar`) | 검증 계약이 진단 줄 밖의 근거, 플랫폼의 판단 보류 기록, 더하지 않을 필드를 말하고 `verify.md`가 한계 코드와 그 필드를 이름으로 적는다 | REQ-010 |
+
 `codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
 
 ## 연동
@@ -1207,7 +1216,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264, TC-1077,1079 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354 |
-| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296 |
+| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1310~1313 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |

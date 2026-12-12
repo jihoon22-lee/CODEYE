@@ -2,7 +2,7 @@
   "schema_version": "0.8",
   "pack": {
     "id": "review",
-    "version": "2.15.0"
+    "version": "2.16.0"
   },
   "snapshot_manifest_digest": "840681d09d3bb73dce858521d38c9e5a92fed83224e675c8f629d617110adfc7",
   "run_id": "0195f3a0-0000-7000-8000-000000000a01",
@@ -17,12 +17,12 @@
     {
       "source": "review.documents",
       "state": "accepted",
-      "sha256": "103fb97e00135663dac2e502231c29270812652426f386f56d391e35a07919f0"
+      "sha256": "1208ef512c230b2030ea2f4a086b87a1cdaf4296ca75cb0624162b3d88a8d1e1"
     },
     {
       "source": "review.triage.t001",
       "state": "accepted",
-      "sha256": "d60e9dc457fb3a81399e2ac4ce73e5eadba9eae7168c2108b392d02b05d0cbc2"
+      "sha256": "ad26c68d24a43d427f4c9be18fe3a1e86dcb6c1e8342fc44f25a68c10dd74af3"
     }
   ],
   "evidence": [
@@ -87,6 +87,15 @@
       "start_line": 1,
       "end_line": 3,
       "kind": "document"
+    },
+    {
+      "id": "ev_ba510db27045783c306f9bd9",
+      "path": "a.go",
+      "sha256": "025a7faed81d5d7cb3f69a99744a80f6f81329676931eb28746b41f7c4ccfc75",
+      "start_line": 1,
+      "end_line": 1,
+      "kind": "code",
+      "origin": "cited"
     }
   ],
   "observations": [
@@ -179,7 +188,8 @@
       ],
       "invalid_conditions": [],
       "supporting_evidence_ids": [
-        "ev_65b7cfb225a766c9acf2ce74"
+        "ev_65b7cfb225a766c9acf2ce74",
+        "ev_ba510db27045783c306f9bd9"
       ],
       "counterevidence_ids": [],
       "unresolved_assumptions": [],
@@ -222,8 +232,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.15.0",
-      "pack_sha256": "f6d8ae69ceecf90f798a05fdb53fa74910069cdf1a2763708e8e95bf653a0e7c",
+      "pack_version": "2.16.0",
+      "pack_sha256": "81fafdeda27dc3c54595110cea453fd6ebe17e583929d316591eb33e0e0423ba",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -231,10 +241,10 @@
         "pack.yaml",
         "verify.md"
       ],
-      "request_sha256": "f30be46a12d3e2618800cdcefb9bcb4da6dcb89fcd1e44127abad0828753d418",
-      "request_bytes": 19773,
+      "request_sha256": "45eeb0ce053632b73707a3ed4c69b6fccba902d42eb5a06d4e495798768e542d",
+      "request_bytes": 21341,
       "usage": {
-        "input": 5051,
+        "input": 4819,
         "output": 50
       },
       "attempt": 1,

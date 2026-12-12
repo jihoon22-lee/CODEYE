@@ -20,6 +20,6 @@
 `contract_comparisons`에 대조를 정확히 하나 낸다. 다른 계약이나 발견을 더하지 않는다.
 
 - `contract_index`, `applies_to`, `document_evidence_ids`는 `prior`의 값을 그대로 옮긴다.
-- `status`와 `reason`을 쓴다. `unknown`이 아니면 `code_evidence_ids`에 새로 읽은 구현 줄을 하나 이상 인용한다(`contract_evidence_not_new`). `unknown`은 `[]`이어도 되고, 새로 확인한 구현이 있으면 그 줄을 인용한다.
+- `status`와 `reason`을 쓴다. `unknown`이 아니면 `code_evidence_ids`에 새로 읽은 구현 줄을 하나 이상 인용한다(`contract_evidence_not_new`). 범위는 그 줄을 담은 발췌의 `start_line`~`end_line` 안이고(넘기면 `citation_range_outside`), 넘칠 바에는 줄을 줄인다. `unknown`은 `[]`이어도 되고, 새로 확인한 구현이 있으면 그 줄을 인용한다.
 - `partial`이면 `partial_support`의 `matching`·`violating`에 서로 다른 조건과 서로 다른 구현 발췌를 하나씩 쓰고 각 발췌가 그 결과를 보여야 한다(`contract_partial_support_invalid`).
 - 그 밖의 규칙 위반(대조 둘 이상, 바뀐 순번·범위·문서 근거 등)은 `contract_comparison_invalid`다.

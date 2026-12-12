@@ -58,7 +58,7 @@ func runHypothesis(t *testing.T, observed string, line int, mode string) hypothe
 		var out []any
 		for _, c := range in.Candidates {
 			if c.Origin != record.StageInterpret {
-				out = append(out, inconclusiveFor(c.Candidate, c.Evidence[0]))
+				out = append(out, inconclusiveFor(record.Candidate{CandidateText: record.CandidateText{ID: c.ID}}, c.Evidence[0]))
 				continue
 			}
 			switch mode {
@@ -76,6 +76,11 @@ func runHypothesis(t *testing.T, observed string, line int, mode string) hypothe
 						m["unresolved_assumptions"] = []string{record.LimHypothesisNotShipped}
 					}
 					m["supporting_evidence_ids"] = []string{c.Evidence[0]}
+					if mode != "supported_at_diagnostic" {
+						// A line of the diagnostic's file that is not its line:
+						// the support does not only restate the diagnostic.
+						m["supporting_evidence_ids"] = []string{c.Evidence[0], lineBeside(t, in, c.ObservationIDs[0])}
+					}
 					if mode == "supported_shipped" {
 						shipped := shippedExcerpt(in.Scope.Excerpts)
 						if record.PathClass(shipped.Path) != "" {
@@ -212,6 +217,55 @@ func TestHypothesisAboutShippedCodeIsAnActionItem(t *testing.T) {
 	}
 }
 
+// lineBeside cites one line of a code or test excerpt of the request on the file of
+// observation id that is not the observation's line.
+func lineBeside(t *testing.T, in verifyInput, id string) string {
+	t.Helper()
+	i := slices.IndexFunc(in.Observations, func(o record.ObservationRef) bool { return o.ID == id })
+	if i < 0 {
+		t.Fatalf("observation %s not in the verification request", id)
+	}
+	o := in.Observations[i]
+	for _, e := range in.Scope.Excerpts {
+		if (e.Kind != "code" && e.Kind != "test") || e.Path != o.Path {
+			continue
+		}
+		for n := e.Start; n <= e.End; n++ {
+			if n != o.StartLine {
+				return fmt.Sprintf("%s:%d-%d", e.ID, n, n)
+			}
+		}
+	}
+	t.Fatalf("no other line of %s in the verification request", o.Path)
+	return ""
+}
+
+// TC-1310: a supported verdict of a hypothesis that cites only ranges holding
+// its diagnostic's line restates the diagnostic: the platform records it
+// inconclusive with support_restates_diagnostic and, without an assumption of
+// the model's, its own statement of what is missing. The report lists it as
+// a pending candidate, not as an action item.
+func TestSupportRestatingADiagnosticIsHeld(t *testing.T) {
+	run := runHypothesis(t, "a.go", 13, "supported_at_diagnostic")
+	r, f := run.report, run.finding
+	if f.Validation != report.ValidationInconclusive || !slices.Contains(f.Limitations, record.LimSupportAtDiagnostic) ||
+		!slices.Contains(f.Limitations, heldAtDiagnosticAssumption) || f.Severity != "medium" {
+		t.Fatalf("finding %s: validation %s, severity %s, limitations %v", f.ID, f.Validation, f.Severity, f.Limitations)
+	}
+	for _, view := range []report.Report{r, report.Project(r, false)} {
+		if err := report.ValidateBuilt(view); err != nil {
+			t.Fatalf("code-free %v: %v", !view.Export.IncludeCode, err)
+		}
+	}
+	if r.Summary.ActionableFindings != 0 {
+		t.Fatalf("summary %+v", r.Summary)
+	}
+	// The same verdict with one line beside the diagnostic stays supported.
+	if f := runHypothesis(t, "a.go", 13, "supported").finding; f.Validation != report.ValidationSupported || slices.Contains(f.Limitations, record.LimSupportAtDiagnostic) {
+		t.Fatalf("finding %s: validation %s, limitations %v", f.ID, f.Validation, f.Limitations)
+	}
+}
+
 // staticFindings is a static composite of staticcheck findings in the files of
 // the root module.
 func staticFindings(t *testing.T, diags ...exampleDiag) *pack.Composite {
@@ -257,7 +311,7 @@ func TestInterpretReordersObservationsAndTheRecordsStayValid(t *testing.T) {
 		var out []any
 		for _, c := range in.Candidates {
 			if c.Origin != record.StageInterpret {
-				out = append(out, inconclusiveFor(c.Candidate, c.Evidence[0]))
+				out = append(out, inconclusiveFor(record.Candidate{CandidateText: record.CandidateText{ID: c.ID}}, c.Evidence[0]))
 				continue
 			}
 			out = append(out, verdict(c.ID, "supported", func(m map[string]any) {

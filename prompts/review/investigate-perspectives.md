@@ -29,6 +29,6 @@
 
 ## 결과 내기
 
-`candidates`는 비어도 `[]`이고 계약의 수를 넘치면 버려진다(`too_many_items`). 서술 필드를 모두 채운다(`mechanism`이 비면 `mechanism_missing`). `evidence_ids` 1~6개에 코드·테스트 줄이 있어야 하고(`code_evidence_missing`) 첫 근거는 결함 줄의 좁은 범위다. `id`는 쓰지 않는다. 긴 발췌를 끝내 범위 없이 인용한 후보는 빠진다.
+`candidates`는 비어도 `[]`이고 계약의 수를 넘치면 버려진다(`too_many_items`). 서술 필드를 `impact`까지 모두 채운다(`mechanism`이 비면 `mechanism_missing`). `evidence_ids` 1~6개에 코드·테스트 줄이 있어야 하고(`code_evidence_missing`) 첫 근거는 결함 줄의 좁은 범위다. `id`는 쓰지 않는다. 긴 발췌를 끝내 범위 없이 인용한 후보는 빠진다.
 
 어떤 관점에서 보고할 것이 없으면 그 관점은 비워 둔다. 새로 보고할 결함이 하나도 없으면 빈 `candidates` 목록이 정상적인 답이다. 후보 수를 채우려고 근거가 약한 후보를 만들지 않는다.

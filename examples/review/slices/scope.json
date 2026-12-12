@@ -3,7 +3,7 @@
   "kind": "review_scope",
   "pack": {
     "id": "review",
-    "version": "2.15.0"
+    "version": "2.16.0"
   },
   "snapshot_manifest_digest": "5555555555555555555555555555555555555555555555555555555555555555",
   "run_id": "0195f3a0-0000-7000-8000-000000000041",
@@ -56,7 +56,7 @@
     {
       "source": "review.investigate",
       "state": "accepted",
-      "sha256": "ea5e5912fcafc6e9df757d276acf6dc9032bb7fac3e6ae7eb4ae35ccb772ffcb"
+      "sha256": "3d185501396d402dafbcc7a7d866c3c69a509652b066d410615b5c577df783b9"
     }
   ],
   "modules": [

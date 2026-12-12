@@ -36,8 +36,13 @@ const (
 	// downgraded to inconclusive: verification runs nothing, so it has no
 	// execution evidence.
 	LimReproductionRejected = "reproduction_claim_rejected"
-	LimQuarantined          = "verification_quarantined"
-	LimNotCompleted         = "verification_not_completed"
+	// LimSupportAtDiagnostic marks a supported verdict of a candidate that
+	// stands on tool diagnostics (origin triage or interpret) the platform
+	// recorded as inconclusive: none of its supporting code or test ranges
+	// lies beyond the lines of the candidate's diagnostics.
+	LimSupportAtDiagnostic = "support_restates_diagnostic"
+	LimQuarantined         = "verification_quarantined"
+	LimNotCompleted        = "verification_not_completed"
 	// LimCandidateNotShipped marks an investigation candidate the verify
 	// stage did not send: all of its code and test evidence lies on paths
 	// that are not shipped code (OnlyNotShipped).

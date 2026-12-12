@@ -71,7 +71,19 @@ func TestValidateExcerptScreenReasons(t *testing.T) {
 func TestRenderMarksSupportedFindingWithoutVisibleText(t *testing.T) {
 	r := exampleReport(t)
 	f := slices.IndexFunc(r.Findings, func(f Finding) bool { return f.ID == "review_interpret_1" })
-	if f < 0 || r.Findings[f].Validation != ValidationSupported || !citedTextAbsent(r, r.Findings[f]) {
+	if f < 0 || r.Findings[f].Validation != ValidationSupported {
+		t.Fatal("the example's review_interpret_1 is no supported finding")
+	}
+	// The example's verdict also cites a line beside the diagnostic whose
+	// text is stored; without that text none of its cited ranges shows any.
+	r.Findings = slices.Clone(r.Findings)
+	r.Findings[f].Evidence = slices.Clone(r.Findings[f].Evidence)
+	for i, e := range r.Findings[f].Evidence {
+		if e.Excerpt != nil {
+			r.Findings[f].Evidence[i].Excerpt, r.Findings[f].Evidence[i].ExcerptOmitted = nil, "excerpt_not_stored"
+		}
+	}
+	if !citedTextAbsent(r, r.Findings[f]) {
 		t.Fatal("the example's review_interpret_1 is no supported finding without cited text")
 	}
 	note := Korean.Label("finding.cited_text_absent")

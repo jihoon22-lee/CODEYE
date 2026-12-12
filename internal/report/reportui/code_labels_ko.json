@@ -565,6 +565,7 @@
     "staticcheck_failed": "Staticcheck가 오류 출력만 내거나 비정상 종료해 결과를 만들지 못함 (실패)",
     "staticcheck_not_run": "Staticcheck에 필요한 실행 중 수행되지 않은 것이 있어 결과를 만들지 못함 (미실행, 0건 통과 아님)",
     "submodule_objects_not_acquired": "git submodule의 내용을 받지 않아 분석하지 않음 (범위 공백, 결함 아님)",
+    "support_restates_diagnostic": "도구 진단에서 온 후보를 진단 줄만 인용해 지지한 판정을 받지 않고 판단 보류로 기록함 (진단 되풀이)",
     "suppression_diff_inconsistent": "억제 존중 실행에만 있는 진단이 있어 두 실행의 차이로 억제를 판단할 수 없음 (실패)",
     "syntax_errors": "구문 오류로 tsc가 타입 검사 전에 멈춤 (실패)",
     "system_includes_not_parsed": "cppcheck가 system header를 찾지 못해 해석하지 않음 (참고, 사용자 헤더 누락은 별도로 표시)",

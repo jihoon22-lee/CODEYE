@@ -49,7 +49,7 @@ AI 코드 검토는 AI가 코드를 읽고 찾은 후보를 근거로 검증한 
 
    <a id="action-review_interpret_1"></a>
 
-   **근거 있음 · 인용한 원문이 이 보고서에 없음** · 심각도 낮음
+   **근거 있음** · 심각도 낮음
 
    - **발생 조건\(가정\)** send가 두 번 이상 실패하는 경우
    - **영향** 재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다\.
@@ -61,7 +61,7 @@ AI 코드 검토는 AI가 코드를 읽고 찾은 후보를 근거로 검증한 
    - **개선 방향** 시도마다 오류를 기록하거나 errors\.Join으로 묶어 반환한다\.
    - **확인 방법** send가 연속으로 실패하는 테스트로 반환 오류를 확인한다\.
 
-   [근거와 반대 근거 보기 \(근거 1건 · 반대 근거 0건\)](#review_interpret_1)
+   [근거와 반대 근거 보기 \(근거 2건 · 반대 근거 0건\)](#review_interpret_1)
 
 2. [비밀정보로 보이는 값이 1곳에서 탐지됐습니다\.](#secrets)
 3. [모듈이 선언한 도구 요구와 노드 관측이 1건 어긋납니다\.](#environment)
@@ -821,13 +821,26 @@ CCN은 함수의 제어 흐름에서 가능한 독립 경로를 나타내는 값
 
 #### 재시도 반복에서 앞선 시도의 오류를 덮어씀
 
-근거 있음 · 인용한 원문이 이 보고서에 없음 · 낮음
+근거 있음 · 낮음
 
 - **영향** 재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다\.
 
   `gateway.go:3-16`
 
   _인용한 줄의 원문을 이 실행의 발췌 묶음에 저장하지 못해 위치만 보임 \(원문 없음\)_
+
+  `gateway.go:1-1`
+
+  `gateway.go:1-6`
+
+  ```
+  // Package gateway forwards billing requests to a downstream service.
+  package gateway
+
+  // MaxRetries is how many times Forward repeats a failed call, following the
+  // repository guidance to retry failed calls up to 3 times.
+  const MaxRetries = 3
+  ```
 
 - **개선 방향** 시도마다 오류를 기록하거나 errors\.Join으로 묶어 반환한다\.
 - **심각도 근거** 실패 원인 추적이 어려워지지만 동작 결과는 바뀌지 않는다\.
@@ -888,11 +901,11 @@ const MaxRetries = 3
 
 상태\: ✓ 성공 · 작업 31개 중 6개 성공
 
-검토 지침\: review@2\.15\.0
+검토 지침\: review@2\.16\.0
 
 모델 호출 6회, 그중 수락 6회\(환경·문서 역할 호출 포함, 전체 합계\)\.
 
-모델 요청 크기 합계 101492바이트\(지침과 입력을 합친 요청 크기이며 소스 크기가 아닙니다\)\.
+모델 요청 크기 합계 103354바이트\(지침과 입력을 합친 요청 크기이며 소스 크기가 아닙니다\)\.
 
 모델에 보낸 파일 7개 / snapshot 파일 10개\.
 
@@ -953,7 +966,7 @@ const MaxRetries = 3
 
 모델 호출 6회 / 상한 99회\.
 
-모델 요청 크기 합계 101492바이트, 요청당 상한 262144바이트\.
+모델 요청 크기 합계 103354바이트, 요청당 상한 262144바이트\.
 
 ### 모듈
 
@@ -1003,7 +1016,7 @@ const MaxRetries = 3
 
 실행 기록 31개\(프로세스 종료 31\)\.
 
-산출물 87개, 합계 87830바이트\.
+산출물 87개, 합계 88052바이트\.
 
 작업·실행·산출물의 전체 목록과 개별 진단은 전체 보기\(detail\=full\)와 JSON 내보내기에 있습니다\.
 
@@ -1036,7 +1049,7 @@ const MaxRetries = 3
 | 발견 | 제목 | 근거 | 관련 도구 진단 |
 |---|---|---|---|
 | `review_investigate_1` | Forward가 결제 호출에도 재시도를 적용할 수 있음 | `ev_fefbd0c501bd533cc8f2743e, ev_db01a731b6e8e8a2d717118c` | `-` |
-| `review_interpret_1` | 재시도 반복에서 앞선 시도의 오류를 덮어씀 | `ev_5eaa486d238691eb5b4ba5c1` | `obs_26c8b6f61cb6312d0fb3` |
+| `review_interpret_1` | 재시도 반복에서 앞선 시도의 오류를 덮어씀 | `ev_5eaa486d238691eb5b4ba5c1, ev_699100938ebf3be104687197` | `obs_26c8b6f61cb6312d0fb3` |
 | `fnd_e67a73d834b3bddb35e6` | go\.staticcheck SA4006\: this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) | `ev_e67a73d834b3bddb35e6_code, ev_26c8b6f61cb6312d0fb3_tool` | `obs_26c8b6f61cb6312d0fb3` |
 | `fnd_4bc80f2ae454c254fb78` | go\.staticcheck SA6005\: should use strings\.EqualFold instead \(synthetic example\) | `ev_4bc80f2ae454c254fb78_code, ev_ce1cfe93957ba57dbc4e_tool` | `obs_ce1cfe93957ba57dbc4e` |
 | `fnd_ad49092ef174f1d0949c` | any\.gitleaks generic\-api\-key\: secret detected by gitleaks rule generic\-api\-key \(value withheld\) | `ev_ad49092ef174f1d0949c_code, ev_5d7b53aeeecc5810853b_tool` | `obs_5d7b53aeeecc5810853b` |
@@ -1048,7 +1061,7 @@ const MaxRetries = 3
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000504` rev `1` |
-| digest | `91e072a997bf` |
+| digest | `ddc4ed1617b0` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000501` |
@@ -1058,4 +1071,4 @@ const MaxRetries = 3
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `91e072a997bfaabf4c53ec3db3f1c9f29a23594e1404ef4ca9e5098e6aa874a5`
+digest sha256: `ddc4ed1617b01bab41a9c5f770aa182334a0aafe217c2eddefba8254ce4173a8`

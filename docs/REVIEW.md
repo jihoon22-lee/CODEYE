@@ -24,7 +24,7 @@
 
 | `pack.yaml` id·version | 기록 schema | 역할 |
 |---|---|---|
-| `review` 2.15.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
+| `review` 2.16.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
 
 - 지침 개정은 이 지침 하나에 한다. 개정의 검증 절차는 [평가](EVALUATION.md)에 있다.
 - 보고서는 Go가 만들므로 종합·보고 역할에 모델을 호출하지 않는다.
@@ -40,6 +40,7 @@
   - 2.15.0은 공통 지침, 역할 지침, 조사 분리 세 파일, 직접 읽기·변경 지침을 같은 세 제목(`## 단계의 작동`, `## 집중할 일`, `## 결과 내기`)으로 다시 쓴 판이다([A133](DECISIONS.md)).
     - 결과 내기는 그 단계의 검사가 쓰는 거부 코드를 이름으로 적고, JSON 골격은 Go 계약 문장에만 둔다.
     - 영역 지침과 보충 지침 다섯(`repository-map.md` 등)은 단계가 아니어서 그 구조를 따르지 않는다.
+  - 2.16.0은 검증의 "근거 있음" 기준을 고친 판이다([A148](DECISIONS.md), [후보 검증과 근거 규칙](#후보-검증과-근거-규칙)). 검증이 받는 후보에서 작성자의 동작 설명·영향·개선안을 빼고, 도구 진단에서 온 후보는 진단 줄 밖의 근거를 요구하며, 의도한 동작은 그 줄로 기각한다. 같은 판에서 형식 거절을 줄이는 문장(인용 범위는 발췌 안, 답 뒤에 고침·사본 없음, 검증 항목의 필드, 문서 품질 항목의 모양, 조사 후보의 서술 필드, 단서의 기준 줄)을 더했다.
 - 한 역할의 지침 텍스트는 공통, 역할, 영역, 고른 언어 지침 순으로 이어 붙인다.
 - 언어 지침은 스냅샷 scope 안에 소스가 있는 생태계만 생태계 이름 순서로 붙는다. 판별은 분석기 팩의 공백 계획과 같은 `pack.InScope`다([분석기](ANALYZERS.md)). 소스 확장자로 세고, data·vendor 디렉터리는 빼며, build 파일만으로는 생태계가 들어오지 않는다. 지원 생태계가 없으면 언어 지침을 붙이지 않는다.
 - 역할별 digest는 SHA-256이다. 입력은 `pack.yaml`과 실제로 고른 파일이고, UTF-8 상대 경로 오름차순으로 `경로 NUL 내용 NUL`을 이어 해시한다. 따라서 같은 역할도 생태계 조합마다 digest가 다르고, `pack.yaml`의 version·status가 바뀌면 모든 역할 digest가 바뀐다.
@@ -1973,6 +1974,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 - `supported`는 code 또는 test 근거 ID 하나 이상과 성립 조건 하나 이상을 요구한다.
 - `refuted`는 반증 근거 ID와 주장이 성립하지 않는 조건을 요구한다. 호출자가 자원을 정리하는 등 유효한 반대 근거가 있으면 후보는 기각되고, 원래 후보와 근거는 보존된다.
 - 그 밖에는 `inconclusive`이고 해소하지 못한 가정을 남긴다. 확인하지 못한 조건은 성립 조건이 아니라 남은 가정으로 적는다. 성립 조건이 모두 가정인 후보는 지지할 수 없어 판단 보류가 된다.
+- 검증 요청의 후보는 주장만 싣는다: `id`, `origin`, `title`, `condition`, `counterpoint`, `evidence_ids`, `observation_ids`(후속 조사가 반박한 후보는 `contested`). 작성자의 동작 설명(`mechanism`), 영향(`impact`), 개선안(`improvement`)은 싣지 않는다. 검증자는 잘못된 결과가 생기는 줄을 보낸 코드에서 직접 찾아야 하고, 설득력 있는 설명에 동의하는 것으로는 지지할 수 없다. 기록은 후보 전체를 그대로 두고 보고서는 작성자의 문장을 보여 준다. 복구 요청·반박 후보·인용 힌트(`hints`)·요청 크기 맞춤은 같은 투영을 쓰고 기록의 계보 검사는 바뀌지 않는다([A148](DECISIONS.md)).
+- 도구 진단에서 온 후보(`origin`이 `triage`·`interpret`)의 `supported`는 지지 근거 가운데 그 후보 관찰의 줄(관찰의 경로와 시작 줄)을 담지 않은 code·test 범위가 하나 이상 있어야 한다. 없으면 진단을 되풀이한 지지로 보아 플랫폼이 `inconclusive`로 기록하고 판정과 기록에 `support_restates_diagnostic`을 남긴다. 모델의 근거·문장은 그대로 두고, 남은 가정이 없으면 플랫폼 문장 하나를 가정으로 넣는다. 위치가 있는 관찰이 없는 후보와 조사 후보에는 적용하지 않는다. 판정은 구조화 데이터(관찰 ID, 관찰의 경로·줄, 인용 범위)로만 정한다.
 - 모델이 `reproduced`를 내면 플랫폼은 `inconclusive`로 내리고 `reproduction_claim_rejected`를 남긴다. 모델이 제출한 실행 결과와 실행 식별자는 증거로 등록할 수 없다. 재현은 플랫폼의 실행 산출물로만 성립한다.
 - 심각도는 `high`·`medium`·`low`·`info`만 받는다. `critical`은 실행 근거나 사람의 판단이 필요하므로 모델이 줄 수 없다(`severity_not_assignable`).
 - 범주는 `correctness`, `error_handling`, `concurrency`, `resource_lifecycle`, `data_integrity`, `api_contract`, `security`, `maintainability`, `performance`, `test_gap` 중 하나다.

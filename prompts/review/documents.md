@@ -25,7 +25,7 @@
 - `conflicts`(3개까지): `scope`, `summary`, `impact`, `first_evidence_ids`·`second_evidence_ids` 각 1~3개. 두 쪽은 서로 다른 문서여야 한다(`conflict_same_document`).
 - `questions`(4개까지): 코드 검토가 확인할 `question`, `applies_to`, `evidence_ids` 1~4개.
 - `instruction_notes`(3개까지): 자료로만 다룬 지시성 문구의 `note`, `evidence_ids` 1~3개.
-- `document_quality`(4개까지): `aspect`는 `clarity`·`completeness`·`actionability`·`consistency`, `assessment`는 `strength`·`weakness`, 한국어 `statement`, `evidence_ids` 1~4개. 어기면 `document_quality_invalid`.
+- `document_quality`(4개까지): 항목은 `{aspect, assessment, statement, evidence_ids}` 네 필드다. `aspect`는 `clarity`·`completeness`·`actionability`·`consistency`, `assessment`는 `strength`·`weakness` 중 값 하나, 한국어 `statement`, `evidence_ids` 1~4개. 어기면 `document_quality_invalid`.
 - `applies_to`·`scope`는 `.`이나 스냅샷의 디렉터리이고 인용한 모든 문서의 `applies_to`와 같거나 그 아래다. 형식이 틀리면 `scope_invalid`, 없는 디렉터리는 `scope_unknown_path`, 넓히면 `scope_generalized`다(위 4의 패키지 범위는 예외).
 - 근거 개수나 반복이 틀리면 그 목록 이름의 `…_evidence_ids_invalid`(예: `contracts_evidence_ids_invalid`)다. 가장 직접적인 발췌 하나로 충분하면 하나만 쓴다.
 - `workflow_selections`(선택): 항목마다 `contract_index`(이 응답의 계약 순번, 1부터. 보충 요청이면 `workflow_contracts`의 번호)와 `route_ids`(입력 `workflow_routes`의 ID 그대로). 응답 전체에서 경로 ID는 넷까지다. 경로 ID는 근거 ID가 아니다. 묶을 수 없는 선택은 버려진다(`workflow_selection_invalid`).

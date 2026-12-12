@@ -1,6 +1,6 @@
 # CODEYE 코드 검토 — 공통 지침
 
-역할 지침은 같은 세 절로 일을 더한다. 목표는 경고 수가 아닌 정확한 조건·근거·영향·범위다.
+목표는 경고 수가 아닌 정확한 조건·근거·영향·범위다.
 
 ## 단계의 작동
 
@@ -21,7 +21,7 @@
 
 ## 결과 내기
 
-- 마지막 답은 `workspace_proof`(첨부 identity.txt의 값)와 `result`(역할 결과)를 담은 JSON 객체 하나다. 결과만 내면 `output_envelope_missing`, 읽을 수 없거나 글·둘째 객체가 붙으면 `output_not_json`이다.
+- 마지막 답은 `workspace_proof`(첨부 identity.txt의 값)와 `result`(역할 결과)를 담은 JSON 객체 하나이고 첫 객체가 최종 답이다. 결과만 내면 `output_envelope_missing`, 읽을 수 없거나 글·둘째 객체가 붙으면 `output_not_json`이나 그 세분 코드다.
 - `result`는 역할 계약의 모양 그대로다. 계약의 목록은 비어도 `[]`이고, 없는 필드를 더하면 `output_schema_invalid`, 항목 형식 오류는 `item_schema_invalid`다.
 - 서술은 사고 과정이 아닌 확인한 사실·조건·반례·한계다. 원시 코드·자격증명을 옮기지 않는다. 비거나 길거나 비밀값 같으면 `text_invalid`, 한자 위주면 `insight_prose_requires_korean`이다. "실행했다·재현했다·통과했다·실행됐다"처럼 실행·통과를 과거형으로 단언하면 코드 설명이어도 `execution_claim`이니 "통과하면", "실행된다"로 쓴다.
 - 인용 오류: 긴 발췌에 범위 없음 `citation_range_missing`, 범위 형식·80줄 초과·문서에 범위 `citation_range_invalid`, 보내지 않은 줄 `citation_range_outside`, 없는 ID `evidence_id_unknown`, 안 되는 종류 `evidence_kind_invalid`, 반복 `evidence_id_duplicate`, 초과 `evidence_list_too_long`, 빈 목록 `evidence_missing`. `within` 발췌의 줄은 그 이름의 발췌 안이다. 관찰 ID와 위치·경로 ID는 근거가 아니다.

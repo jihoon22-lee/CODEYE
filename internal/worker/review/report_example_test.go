@@ -504,7 +504,7 @@ func exampleScript(t *testing.T) map[string]func(int, opencode.Request) opencode
 					m["category"], m["severity"], m["severity_reason"] = "error_handling", "low", "실패 원인 추적이 어려워지지만 동작 결과는 바뀌지 않는다."
 					m["impact"] = "재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다."
 					m["valid_conditions"] = []string{"send가 두 번 이상 실패한다."}
-					m["supporting_evidence_ids"] = []string{c.Evidence[0]}
+					m["supporting_evidence_ids"] = []string{c.Evidence[0], lineBeside(t, in, c.ObservationIDs[0])}
 					m["next_verification"] = []string{"send가 연속으로 실패하는 테스트로 반환 오류를 확인한다."}
 				}))
 				continue

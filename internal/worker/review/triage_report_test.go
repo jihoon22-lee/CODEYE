@@ -239,7 +239,7 @@ func triageReviewScript(t *testing.T) map[string]func(int, opencode.Request) ope
 				out = append(out, verdict(c.ID, "supported", func(m map[string]any) {
 					m["category"], m["severity"], m["severity_reason"] = "correctness", "high", "nil 인자로 호출하면 프로세스가 멈춘다."
 					m["impact"], m["valid_conditions"] = "nil 인자로 호출하면 panic이 난다.", []string{"호출자가 nil을 넘긴다."}
-					m["supporting_evidence_ids"] = []string{c.Evidence[0]}
+					m["supporting_evidence_ids"] = []string{c.Evidence[0], lineBeside(t, in, c.ObservationIDs[0])}
 				}))
 				continue
 			}

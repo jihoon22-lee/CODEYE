@@ -22,6 +22,6 @@
 
 ## 결과 내기
 
-`candidates`는 비어도 `[]`이고 계약의 수를 넘치면 버려진다(`too_many_items`). 서술 필드를 모두 채운다(`mechanism`이 비면 `mechanism_missing`). `evidence_ids` 1~6개에 코드·테스트 줄이 있어야 하고(`code_evidence_missing`) 첫 근거는 결함 줄의 좁은 범위다. `id`는 쓰지 않는다. 긴 발췌를 끝내 범위 없이 인용한 후보는 빠진다.
+`candidates`는 비어도 `[]`이고 계약의 수를 넘치면 버려진다(`too_many_items`). 서술 필드를 `impact`까지 모두 채운다(`mechanism`이 비면 `mechanism_missing`). `evidence_ids` 1~6개에 코드·테스트 줄이 있어야 하고(`code_evidence_missing`) 첫 근거는 결함 줄의 좁은 범위다. `id`는 쓰지 않는다. 긴 발췌를 끝내 범위 없이 인용한 후보는 빠진다.
 
 `strengths`는 `scope`가 스냅샷 디렉터리이고 구현 줄을 인용해야 하며, 못 채우면 오류 없이 빠진다.

@@ -2,7 +2,7 @@
   "schema_version": "0.7",
   "pack": {
     "id": "review",
-    "version": "2.15.0"
+    "version": "2.16.0"
   },
   "snapshot_manifest_digest": "5555555555555555555555555555555555555555555555555555555555555555",
   "run_id": "0195f3a0-0000-7000-8000-000000000041",
@@ -19,17 +19,17 @@
     {
       "source": "review.documents",
       "state": "accepted",
-      "sha256": "29c5db00fe3ecf251a7e644b2f27feaadd9b402136fdbf600d7d506d3610353c"
+      "sha256": "e54732b0d20e72617f0e8498c7b5adaf7cdb0aef2167c82d0ff0981e29d94dc9"
     },
     {
       "source": "review.investigate.s001",
       "state": "accepted",
-      "sha256": "5c19e39a743b99628962350349cf536e453a8a7f439a073fc0347393a662da74"
+      "sha256": "d90c5824869faf3b3cd5c655a6d83616ced3dc54cd96e777a1da89d81b3d996e"
     },
     {
       "source": "review.scope",
       "state": "accepted",
-      "sha256": "1c8e9402c2054bf46a930ee786c0ab6c5b3ec2033c814ef3e8892012e9275e09"
+      "sha256": "06ad343b64ebe3d9501ceaaf7562bc2e231be110683d12ede6aff523ab9ccd76"
     }
   ],
   "evidence": [
@@ -146,8 +146,8 @@
       "model": "fake/scripted",
       "opencode_version": "1.19.5",
       "pack_id": "review",
-      "pack_version": "2.15.0",
-      "pack_sha256": "0f77d3a638173253d341034a57a0e099bbebdfd9372fd56f92b9e36c8f216874",
+      "pack_version": "2.16.0",
+      "pack_sha256": "64c6c298bb751d783041bc7e0d4ce1269c98cf2a1d72689e574152dc9d7a57e0",
       "pack_files": [
         "00-core.md",
         "domains.md",
@@ -157,10 +157,10 @@
         "pack.yaml",
         "verify.md"
       ],
-      "request_sha256": "7d7478084dc0dd37afb2fd20201f4ac73e94e817ccdda24826d470564481a1dd",
-      "request_bytes": 32861,
+      "request_sha256": "334e3961194c992931813f49f3f94371ab74c3c24f1d85582d3a138c1695c0ae",
+      "request_bytes": 34500,
       "usage": {
-        "input": 14395,
+        "input": 14234,
         "output": 50
       },
       "attempt": 1,
