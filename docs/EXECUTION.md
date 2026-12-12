@@ -707,7 +707,7 @@ claim 응답의 job:
 - `skipped`는 controller가 이 attempt에 `skip`으로 답했고 스냅샷·manifest가 없어야 받는다. run은 `preparing`에서 `skipped`로 끝나고 snapshot·task·보고서를 만들지 않는다. 그 사이 취소가 요청됐으면 run은 `cancelled`다.
 - 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다. `uncertain` 완료는 까닭 `cleanup_notes`(작업 키와 닫힌 코드, 최대 32개)를 실을 수 있고 controller가 `attempts.cleanup_notes`와 `attempt.finished` 이벤트에 남긴다. 에이전트는 워커가 보낸 프로세스별 까닭과 자기 journal의 까닭(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 모아 보낸다(A139).
 - 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 종료 상태를 정한다.
-- 작업을 모두 마친 attempt의 정리만 확인하지 못했으면(완료 `succeeded`·`partial`, 결과 manifest 있음, 정리 `uncertain`) 보고서를 바로 게시한다. 보고서에는 한계 `cleanup_uncertain`이 붙는다. run은 `recovery_required`로 남고 예약도 유지하며, 게시는 run의 version만 올린다. 그래서 상태로 판단하는 삭제·소스 목록·재시도·실행 한도·스케줄러는 이 run을 끝난 것으로 보지 않는다. 노드가 보고한 결과는 `attempts.completion_outcome`에 남는다. `completion_status`는 이때 `recovery_required`라서 그 결과를 담지 못한다(A140).
+- 작업을 모두 마친 attempt의 정리만 확인하지 못했으면(완료 `succeeded`·`partial`, 결과 manifest 있음, 정리 `uncertain`) 보고서를 바로 게시한다. 보고서에는 한계 `cleanup_uncertain`이 붙는다. run은 `recovery_required`로 남고 예약도 유지하며, 게시는 run의 version만 올린다. 그래서 상태로 판단하는 삭제·소스 목록·재시도·실행 한도·스케줄러는 이 run을 끝난 것으로 보지 않는다. 노드가 보고한 결과는 `attempts.completion_outcome`에 남는다. `completion_status`는 이때 `recovery_required`라서 그 결과를 담지 못한다. 결과 manifest가 정리를 확인했다고 적은 경우(워커가 manifest를 쓴 뒤 에이전트 journal이 불확실을 찾음)는 생성기가 불확실한 attempt에 대해 그 manifest를 받지 않으므로, 게시를 정리 확인 뒤로 미룬다. 그때 보고서는 보통의 `finalizing` run처럼 지어지고 한계 `cleanup_uncertain`이 없다. (A140)
 - 정리 확인 방법: `process_group_empty`, `job_object_closed`, `no_process_started`.
 - 보고서 리비전은 attempt에 묶이고 `(run_id, revision)`·`(run_id, input_digest)`로 유일하다. 같은 완료 메시지 재전송은 같은 응답이다.
 

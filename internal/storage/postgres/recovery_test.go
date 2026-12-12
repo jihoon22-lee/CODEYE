@@ -175,9 +175,20 @@ func TestRecoveryCauseAndCleanupNotes(t *testing.T) {
 	if e.count("SELECT count(*) FROM events WHERE run_id=$1 AND type='attempt.finished' AND jsonb_array_length(payload->'cleanup_notes')=2", r.ID) != 1 {
 		t.Fatal("attempt.finished carries no cleanup notes")
 	}
+	// TC-1184: the node's outcome is kept although the run status is
+	// recovery_required; a failed attempt has no results to end the run with.
+	if e.count("SELECT count(*) FROM attempts WHERE id=$1 AND completion_outcome='failed' AND completion_status='recovery_required'", o.AttemptID) != 1 || v.Recovery.OnConfirm != RecoveryOnConfirmRetry {
+		t.Fatalf("outcome not kept or on_confirm %q", v.Recovery.OnConfirm)
+	}
+	if ids, err := e.s.PendingReports(e.ctx, 10); err != nil || slices.Contains(ids, r.ID) {
+		t.Fatalf("a failed attempt is pending publication: %v %v", ids, err)
+	}
+	if v, err := e.s.GetRunView(e.ctx, e.user, expired.ID); err != nil || v.Recovery.OnConfirm != RecoveryOnConfirmRetry {
+		t.Fatalf("expired lease on_confirm: %+v %v", v.Recovery, err)
+	}
 	// Confirming the recovery ends the wait: no recovery explanation.
-	if _, err := e.s.ConfirmRecovery(e.ctx, UserPrincipal(e.user), r.ID); err != nil {
-		t.Fatal(err)
+	if rec, err := e.s.ConfirmRecovery(e.ctx, UserPrincipal(e.user), r.ID); err != nil || rec.Finished {
+		t.Fatalf("%+v %v", rec, err)
 	}
 	if v, err = e.s.GetRunView(e.ctx, e.user, r.ID); err != nil || v.Recovery != nil {
 		t.Fatalf("after confirmation: %+v %v", v.Recovery, err)

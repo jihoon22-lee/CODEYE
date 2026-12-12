@@ -313,7 +313,7 @@
 - `cause`: `lease_expired`(노드가 완료를 보고하기 전에 응답을 멈춰 lease가 만료됨) 또는 `cleanup_unconfirmed`(노드가 완료를 보고했지만 실행한 프로그램이 모두 끝났는지 확인하지 못함). 열린 문자열이다.
 - `cleanup_notes`: `cleanup_unconfirmed`일 때 노드가 보낸 까닭. 항목은 `code`(닫힌 목록, [실행](EXECUTION.md#결과-상태))와, 한 작업의 프로그램이 까닭일 때 그 작업의 `task_key`다. 까닭이 기록되지 않았으면(이전 노드) 빈 배열이고 `lease_expired`에서도 빈 배열이다.
 - `on_confirm`: 정리 확인이 run에 할 일(A140). `finish`는 attempt가 작업을 모두 마쳤다는 뜻(노드의 완료 `succeeded`·`partial`, 결과 manifest 있음, 보고서 거절 없음)이고, 확인은 run을 그 결과로 끝내며 다시 실행하지 않는다. `retry`는 run을 `failed`로 두고 다시 실행한다. 열린 문자열이고, 이 필드가 없는 이전 서버는 늘 다시 실행한다.
-- `on_confirm`이 `finish`인 run은 기다리는 동안에도 보고서가 게시된다(한계 `cleanup_uncertain`). run의 `report`와 `GET /runs/{id}/report`, 실행 목록의 `has_report`, `codeye run report`로 읽는다. run은 확인 전까지 `recovery_required`이고 노드 예약도 그대로이며, 게시는 run의 `version`을 올린다.
+- `on_confirm`이 `finish`인 run은 기다리는 동안에도 보고서가 게시된다(한계 `cleanup_uncertain`). 결과 manifest가 정리를 확인했다고 적은 경우만은 게시가 확인 뒤로 미뤄진다([완료와 정리](EXECUTION.md#완료와-정리)). run의 `report`와 `GET /runs/{id}/report`, 실행 목록의 `has_report`, `codeye run report`로 읽는다. run은 확인 전까지 `recovery_required`이고 노드 예약도 그대로이며, 게시는 run의 `version`을 올린다.
 - 운영자 CLI `codeye run status`도 같은 원인과 까닭, 확인이 할 일(`on confirm`)을 적는다. `--format json`은 같은 `recovery`를 싣는다.
 
 `POST /runs/{id}/recover`는 `recovery_required` run에 대해 "그 attempt의 프로세스가 노드에 남지 않았다"는 사람의 확인을 받는다(A48).

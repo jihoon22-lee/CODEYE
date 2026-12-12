@@ -8,10 +8,12 @@ package reportsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
@@ -36,6 +38,11 @@ type Publisher struct {
 	Registry  *report.Registry
 	Now       func() time.Time
 	Log       *slog.Logger
+
+	// deferred holds the attempts whose early publication waits for the
+	// cleanup confirmation (see manifestClaimsCleanup), so a waiting run's
+	// manifest is read once per controller, not on every pass.
+	deferred sync.Map
 }
 
 // Outcome of one run's publication attempt.
@@ -116,6 +123,17 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 	// confirms the cleanup (A140).
 	unconfirmed := pub.Run.Status == domain.RunRecoveryRequired && a.FinishedUnconfirmed()
 	if unconfirmed {
+		if _, wait := p.deferred.Load(a.ID); wait {
+			return OutcomeSkipped, nil
+		}
+		wait, err := p.manifestClaimsCleanup(pub)
+		if err != nil {
+			return "", err
+		}
+		if wait {
+			p.deferred.Store(a.ID, struct{}{})
+			return OutcomeSkipped, nil
+		}
 		final, ok = "", true
 	}
 	if !ok || (!unconfirmed && (a.Status != "released" || a.Cleanup != "confirmed")) || pub.Snapshot.ManifestDigest == nil {
@@ -239,6 +257,33 @@ func (p *Publisher) now() time.Time {
 // read returns the artifact bytes and whether they match the row (size and
 // sha256). A missing file or I/O error is transient; mismatching bytes are
 // reported as ok=false.
+// manifestClaimsCleanup reports whether the attempt's result manifest says
+// its cleanup was confirmed although the attempt's is uncertain (the agent's
+// journal, read after the worker wrote the manifest, found what the worker
+// did not). The builder refuses such a manifest against an uncertain attempt
+// and would publish the task rows alone, so the report waits for the cleanup
+// confirmation and is then built as for any finalizing run (A140). A manifest
+// that cannot be read or decoded is left to the builder as before.
+func (p *Publisher) manifestClaimsCleanup(pub postgres.Publication) (bool, error) {
+	if p.Artifacts == nil {
+		return false, fmt.Errorf("%w: artifact store not configured", ErrTransient)
+	}
+	for _, art := range pub.Artifacts {
+		if art.ID != *pub.Attempt.ResultManifestID {
+			continue
+		}
+		body, ok, err := p.read(art)
+		if err != nil || !ok {
+			return false, err
+		}
+		var m struct {
+			CleanupState string `json:"cleanup_state"`
+		}
+		return json.Unmarshal(body, &m) == nil && m.CleanupState == "confirmed", nil
+	}
+	return false, nil
+}
+
 func (p *Publisher) read(a postgres.ArtifactRecord) ([]byte, bool, error) {
 	if a.SizeBytes > report.MaxDecodedBytes {
 		return nil, false, nil

@@ -440,6 +440,10 @@ func (s *Store) RejectPublication(ctx context.Context, runID, attemptID string, 
 			return true, transitionRun(ctx, tx, &r, domain.RunCancelled, "report.rejected", payload)
 		case domain.RunCancelling:
 			return true, transitionRun(ctx, tx, &r, domain.RunCancelled, "report.rejected", payload)
+		case domain.RunRecoveryRequired:
+			// The run keeps waiting; its version moves so a run screen sees
+			// that confirming now queues the work again (on_confirm retry).
+			return true, transitionRun(ctx, tx, &r, r.Status, "report.rejected", payload)
 		}
 		return true, appendEvent(ctx, tx, &r, "report.rejected", payload, false)
 	})

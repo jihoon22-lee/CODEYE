@@ -438,6 +438,18 @@ describe('a run that needs the user to confirm the node', () => {
     expect(screen.queryByLabelText(rp.recovery.check)).toBeNull();
   });
 
+  it('a finished run without its report yet says when it comes, and an archived project changes nothing', async () => {
+    await open(() => live({ status: 'recovery_required', version: 8,
+      recovery: { attempt_id: 'a-1', cause: 'cleanup_unconfirmed', cleanup_notes: [{ code: 'journal_torn' }], on_confirm: 'finish' } },
+    [stage({ key: 'source', state: 'succeeded' })]), { archived_at: '2026-11-17T00:00:00Z' });
+    expect(sentence()).toContain(rp.headline.recoveryFinishedNoReport);
+    expect(screenText()).toContain(rp.recovery.whatFinishedNoReport);
+    expect(screenText()).toContain(rp.recovery.afterFinish);
+    expect(screenText()).not.toContain(rp.recovery.afterArchived);
+    expect(document.querySelector('.run-report')).toBeNull();
+    expect(screen.getByRole('button', { name: rp.recovery.recordOnly })).toBeTruthy();
+  });
+
   it('has no timer-driven notice and no "no progress" claim', async () => {
     await open(() => live({ status: 'recovery_required', version: 8 }, [stage({ key: 'code_review', state: 'running' })], {}, 600));
     expect(screenText()).not.toContain('새 진행 기록');

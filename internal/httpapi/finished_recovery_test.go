@@ -99,6 +99,10 @@ func TestFinishedRunWithUncertainCleanupPublishesAndWaits(t *testing.T) {
 	if n, err := e.srv.publisher.Reconcile(ctx); err != nil || n != 0 {
 		t.Fatalf("published again: %d %v", n, err)
 	}
+	// Nothing keyed on the run status treats it as finished: no retry, no
+	// project deletion.
+	e.do("POST", "/api/v1/runs/"+a.runID+"/retry", nil, a.f.user.o()).want(t, 409, "RUN_NOT_FINISHED")
+	e.do("DELETE", "/api/v1/projects/"+a.f.projectID, nil, a.f.user.o()).want(t, 409, "PROJECT_HAS_ACTIVE_RUNS")
 	// The waiting run still holds its project: the next run is not handed
 	// to a fresh node.
 	next := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
@@ -154,6 +158,17 @@ func TestConfirmingFinishedRunEndsWithItsReport(t *testing.T) {
 	if !slices.Contains(reportLimitations(rep), "cleanup_uncertain") {
 		t.Fatalf("the late report forgot the uncertain cleanup: %s", rep.raw)
 	}
+
+	// An archived project's finished run ends the same way.
+	c := e.drive(&a.f, driveOpts{taskStatus: "succeeded", cleanup: "uncertain"})
+	e.do("PUT", "/api/v1/projects/"+a.f.projectID+"/archived", map[string]bool{"archived": true}, a.f.user.o()).want(t, 200, "")
+	if out, err := e.srv.publisher.PublishRun(ctx, c.runID); err != nil || out != reportsvc.OutcomePublished {
+		t.Fatalf("publish in an archived project %s %v", out, err)
+	}
+	r = e.do("POST", "/api/v1/runs/"+c.runID+"/recover", confirm, c.f.user.o()).want(t, 200, "")
+	if r.body["retry"] != "finished" || r.body["status"] != "partial" || e.projectRuns(a.f.projectID) != 3 {
+		t.Fatalf("archived answer %s", r.raw)
+	}
 }
 
 // TC-1183: the node's own later confirmation of the cleanup ends a finished
@@ -171,6 +186,44 @@ func TestNodeConfirmedCleanupEndsFinishedRun(t *testing.T) {
 	}
 	if out, err := e.srv.publisher.PublishRun(ctx, a.runID); err != nil || out != reportsvc.OutcomePublished {
 		t.Fatalf("publish %s %v", out, err)
+	}
+	if s, _ := e.runStatus(a.runID); s != "partial" || e.projectRuns(a.f.projectID) != 1 {
+		t.Fatalf("run %s", s)
+	}
+}
+
+// TC-1190: when only the agent's journal made the cleanup uncertain, the
+// worker's result manifest says confirmed and the builder would refuse it
+// against the uncertain attempt. The report then waits for the confirmation
+// (no report, no rejection, on_confirm stays finish) and is built from the
+// full manifest once the run is finalizing.
+func TestFinishedRunWhoseManifestClaimsCleanupWaitsToPublish(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a := e.drive(nil, driveOpts{taskStatus: "succeeded", cleanup: "uncertain", manifestCleanup: "confirmed"})
+	for range 2 {
+		if out, err := e.srv.publisher.PublishRun(ctx, a.runID); err != nil || out != reportsvc.OutcomeSkipped {
+			t.Fatalf("publish %s %v", out, err)
+		}
+	}
+	var reports, rejections int
+	_ = e.pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM reports WHERE run_id=$1),(SELECT count(*) FROM report_rejections WHERE run_id=$1)", a.runID).Scan(&reports, &rejections)
+	if reports != 0 || rejections != 0 {
+		t.Fatalf("reports %d rejections %d", reports, rejections)
+	}
+	if got := e.onConfirm(a); got != postgres.RecoveryOnConfirmFinish {
+		t.Fatalf("on_confirm %q", got)
+	}
+	r := e.do("POST", "/api/v1/runs/"+a.runID+"/recover", map[string]bool{"cleanup_confirmed": true}, a.f.user.o()).want(t, 200, "")
+	if r.body["retry"] != "finished" || r.body["status"] != "finalizing" {
+		t.Fatalf("answer %s", r.raw)
+	}
+	if out, err := e.srv.publisher.PublishRun(ctx, a.runID); err != nil || out != reportsvc.OutcomePublished {
+		t.Fatalf("publish after confirmation %s %v", out, err)
+	}
+	rep := e.do("GET", "/api/v1/runs/"+a.runID+"/report?include_code=true", nil, a.f.user.o()).want(t, 200, "")
+	if len(rep.body["observations"].([]any)) != 5 || slices.Contains(reportLimitations(rep), "cleanup_uncertain") {
+		t.Fatalf("report %s", rep.raw)
 	}
 	if s, _ := e.runStatus(a.runID); s != "partial" || e.projectRuns(a.f.projectID) != 1 {
 		t.Fatalf("run %s", s)

@@ -4113,8 +4113,8 @@ components:
             recovery_required run에만 있다(A139). cause는 lease_expired(노드가 완료를 보고하기 전에 응답을 멈춤) 또는
             cleanup_unconfirmed(노드가 완료를 보고했지만 실행한 프로그램이 모두 끝났는지 확인하지 못함). cleanup_notes는 후자의
             까닭이며 기록되지 않았으면 빈 배열이다. on_confirm은 정리 확인이 run에 하는 일이다(A140): finish는 attempt가
-            결과를 내고 끝났다는 뜻으로, 보고서는 기다리는 동안 이미 게시되거나 곧 게시되고 확인은 run을 그 보고서의 결과로
-            끝내며 다시 실행하지 않는다. retry는 run을 failed로 두고 다시 실행한다.
+            결과를 내고 끝났다는 뜻으로, 보고서는 기다리는 동안 게시되고(결과 manifest가 정리를 확인했다고 적었으면 확인 뒤에
+            게시된다) 확인은 run을 그 결과로 끝내며 다시 실행하지 않는다. retry는 run을 failed로 두고 다시 실행한다.
           required: [attempt_id, cause, cleanup_notes, on_confirm]
           properties:
             attempt_id: {type: string, format: uuid}

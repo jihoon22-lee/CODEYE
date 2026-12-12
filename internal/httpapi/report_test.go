@@ -64,6 +64,9 @@ type driveOpts struct {
 	scope      map[string]any       // nil: full
 	edit       func(map[string]any) // edits the observations document before upload
 	cleanup    string               // the node's cleanup state ("": confirmed)
+	// manifestCleanup is the result manifest's cleanup state ("": cleanup);
+	// it differs when the agent's journal overrode the worker's confirmed.
+	manifestCleanup string
 }
 
 func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
@@ -73,6 +76,10 @@ func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
 	cleanup := o.cleanup
 	if cleanup == "" {
 		cleanup = "confirmed"
+	}
+	manifestCleanup := o.manifestCleanup
+	if manifestCleanup == "" {
+		manifestCleanup = cleanup
 	}
 	if f == nil {
 		fx := e.nodeFixture()
@@ -164,7 +171,7 @@ func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
 	}
 	rm := analysis.ResultManifest{SchemaVersion: "0.1", RunID: a.runID, AttemptID: a.attemptID, LeaseEpoch: 1,
 		Snapshot: analysis.ManifestSnapshot{ID: *snapshotID(snap), ManifestDigest: a.sourceManifestSHA},
-		Handlers: []analysis.ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:deep-review"}}, CleanupState: cleanup, Limitations: []string{},
+		Handlers: []analysis.ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:deep-review"}}, CleanupState: manifestCleanup, Limitations: []string{},
 		Tasks: []analysis.ManifestTask{{TaskID: taskID, Key: "go-vet", Required: true, Status: ts, Reason: treason, Limitations: []string{},
 			Executions: []analysis.ManifestExecution{{Name: "go.vet", Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed,
 				Command: analysis.ManifestCommand{Argv: []string{"go", "vet", "-json", "./..."}, Dir: ".", EnvKeys: []string{"PATH"}}, StdoutArtifactID: &stdoutID, StderrArtifactID: &stderrID,

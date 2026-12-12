@@ -81,9 +81,11 @@ export const runProgressKo = {
     recovery: '분석하던 컴퓨터에서 작업이 모두 멈췄는지 확인하지 못했습니다.',
     recoveryUnresponsive: '분석하던 컴퓨터가 응답하지 않아, 작업이 모두 멈췄는지 확인하지 못했습니다.',
     recoveryCleanup: '분석하던 컴퓨터가 작업을 마쳤다고 알렸지만, 그 작업이 실행한 프로그램이 모두 끝났는지 확인하지 못했습니다.',
-    // The attempt finished with results (recovery.on_confirm finish): the report is out or on its
-    // way, and only the cleanup confirmation is left.
-    recoveryFinished: '분석은 모두 끝났고 보고서는 이미 나왔거나 곧 나옵니다. 남은 일은 분석하던 컴퓨터에서 실행한 프로그램이 모두 끝났는지 확인하는 것뿐입니다.',
+    // The attempt finished with results (recovery.on_confirm finish): only the cleanup
+    // confirmation is left. The report is out, or not yet: it comes shortly, or after the
+    // confirmation when the analysis result did not record the uncertain cleanup itself.
+    recoveryFinished: '분석은 모두 끝났고 보고서를 볼 수 있습니다. 남은 일은 분석하던 컴퓨터에서 실행한 프로그램이 모두 끝났는지 확인하는 것뿐입니다.',
+    recoveryFinishedNoReport: '분석은 모두 끝났습니다. 남은 일은 분석하던 컴퓨터에서 실행한 프로그램이 모두 끝났는지 확인하는 것뿐입니다. 보고서는 곧 나오며, 몇 분이 지나도 보이지 않으면 확인한 뒤에 나옵니다.',
     noStage: '어느 단계에서 멈췄는지 기록이 없습니다.',
     failedAt: (noun: string) => `멈춘 곳: ${noun}.`,
     notFinished: (noun: string) => `끝나지 못한 곳: ${noun}.`,
@@ -131,7 +133,8 @@ export const runProgressKo = {
     what: '무슨 일이 있었나요? 분석을 맡은 컴퓨터에서 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
     whatUnresponsive: '무슨 일이 있었나요? 분석을 맡은 컴퓨터가 한동안 응답하지 않았습니다. 그래서 그 컴퓨터에서 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
     whatCleanup: '무슨 일이 있었나요? 분석을 맡은 컴퓨터는 작업을 마쳤다고 알렸습니다. 그런데 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다.',
-    whatFinished: '무슨 일이 있었나요? 분석은 모두 끝났고, 그 결과로 보고서를 만들었습니다(아직 보이지 않으면 곧 나옵니다). 다만 분석을 맡은 컴퓨터가 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다. 보고서의 한계에도 이 점이 적혀 있습니다.',
+    whatFinished: '무슨 일이 있었나요? 분석은 모두 끝났고, 그 결과로 보고서를 만들었습니다. 다만 분석을 맡은 컴퓨터가 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다. 보고서의 한계에도 이 점이 적혀 있습니다.',
+    whatFinishedNoReport: '무슨 일이 있었나요? 분석은 모두 끝났습니다. 다만 분석을 맡은 컴퓨터가 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다. 보고서는 곧 나오며, 몇 분이 지나도 보이지 않으면 확인한 뒤에 나옵니다.',
     // Why the node could not confirm it (recovery.cleanup_notes), one plain sentence per code.
     why: '확인하지 못한 까닭',
     notes: {

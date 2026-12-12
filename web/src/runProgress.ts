@@ -276,7 +276,7 @@ export function failureHeadline(run: RunView): Headline {
 function recoveryHeadline(run: RunView): Headline {
   const h = r.headline;
   const cause = run.recovery?.cause;
-  const lead = run.recovery?.on_confirm === 'finish' ? h.recoveryFinished
+  const lead = run.recovery?.on_confirm === 'finish' ? (run.reportRevision !== undefined ? h.recoveryFinished : h.recoveryFinishedNoReport)
     : cause === 'lease_expired' ? h.recoveryUnresponsive : cause === 'cleanup_unconfirmed' ? h.recoveryCleanup : h.recovery;
   const running = visibleStages(run).filter(x => x.state === 'running');
   const last = running.length > 0 ? running[running.length - 1]! : null;
@@ -312,7 +312,8 @@ export function recoveryExplanation(run: RunView | null): RecoveryExplanation {
     task: n.task_key ?? null,
     code: n.code,
   }));
-  return { what: finish ? k.whatFinished : k.whatCleanup, notes, notesMissing: notes.length === 0, technical: k.technicalCleanup, finish };
+  const what = !finish ? k.whatCleanup : run?.reportRevision !== undefined ? k.whatFinished : k.whatFinishedNoReport;
+  return { what, notes, notesMissing: notes.length === 0, technical: k.technicalCleanup, finish };
 }
 
 // A reason code as one plain sentence: the shared label without its trailing qualifier in

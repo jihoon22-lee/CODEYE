@@ -177,7 +177,7 @@ func recoveryCauseText(cause string) string {
 func recoveryOnConfirmText(on string) string {
 	switch on {
 	case postgres.RecoveryOnConfirmFinish:
-		return "the run finished its tasks; its report is published (or is being published) now, and confirming only ends the run with it: nothing runs again"
+		return "the run finished its tasks; confirming ends the run with its report and nothing runs again. The report is published while the run waits, or after the confirmation when the result manifest did not record the uncertain cleanup"
 	case postgres.RecoveryOnConfirmRetry:
 		return "the run is marked failed and queued again"
 	}
