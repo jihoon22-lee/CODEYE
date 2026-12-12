@@ -520,7 +520,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
 
 - C/C++ [compile DB 생성](#compile-db-생성) 작업과 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
-- 저장소 ESLint 설정 실행과 CMake 밖의 build 설명(Meson, autotools `configure`, `bear`로 감싼 make)으로 compile DB를 만드는 일은 후속 작업이다.
+- 저장소 ESLint 설정 실행과 Meson·`bear`로 감싼 build로 compile DB를 만드는 일은 후속 작업이다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
 
 ### 범위에 없는 생태계와 팩 공백
 
@@ -1405,7 +1405,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 ## C/C++ 팩
 
-cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행한다. Clang Static Analyzer(CSA)는 clang-tidy의 `clang-analyzer-*`로 실행한다. 세 작업 모두 `RepositoryCode=false`다. compile DB가 없는 CMake 프로젝트의 configure는 분석기 작업이 아니라 그 앞의 [compile DB 생성](#compile-db-생성) 작업이다.
+cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행한다. Clang Static Analyzer(CSA)는 clang-tidy의 `clang-analyzer-*`로 실행한다. 세 작업 모두 `RepositoryCode=false`다. compile DB가 없는 CMake 프로젝트의 configure와, CMake 프로젝트가 없을 때 Makefile·autotools 프로젝트의 make 미리 실행은 분석기 작업이 아니라 그 앞의 [compile DB 생성](#compile-db-생성) 작업이다.
 
 - **기준이 cppcheck인 이유.** cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다. 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다. clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다. `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
 - **계획.** 범위에 C/C++ 파일이 하나라도 있으면 분석기마다 작업 하나(`cppcheck`, `clang-tidy`)를 계획한다. 헤더만 있으면 그 작업은 `unsupported`(`no_translation_units`)다. GCC는 범위에 `.c` 번역 단위가 있을 때 계획한다.
@@ -1469,15 +1469,26 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 스냅샷에 `compile_commands.json`이 없고 CMake 프로젝트가 있으면, C/C++ 분석기 앞에 생성 작업 `compile-db`(단계 `build`, 판정 필수 아님) 하나를 계획한다(`cpp.WrapGeneration`). 순서는 탐색 → 의존성 받기 → `compile-db` → 분석기다. configure는 저장소의 `CMakeLists.txt`와 그 안의 `try_compile`·`try_run`·`execute_process`를 실행하므로 [저장소 코드 실행 허가](#저장소-코드-실행-허가)가 있어야 실행한다.
 
 - **계획 조건.** 쓸 수 있는 C/C++ 분석기(cppcheck, clang-tidy, GCC 중 하나)가 있고, 정적 계획에 그 작업이 있고, 범위에 번역 단위가 있고, 스냅샷에 compile DB가 없어야 한다. 프로젝트는 상위 디렉터리에 `CMakeLists.txt`가 없는 가장 바깥 `CMakeLists.txt` 디렉터리 중 범위 안 번역 단위를 가진 것이다. 데이터 디렉터리(숨은·`testdata`·`vendor`·`node_modules`) 아래는 프로젝트가 아니다. 얕은 경로부터 최대 8개다. manifest와 범위만으로 정한다.
+  - CMake 프로젝트가 하나도 없으면(POSIX 노드에서만) 같은 규칙으로 make 계열 프로젝트를 고른다. `configure.ac`·`configure.in`이 있는 디렉터리는 autotools 프로젝트, `Makefile`·`makefile`·`GNUmakefile`만 있는 디렉터리는 make 프로젝트이고, 같은 디렉터리에 둘 다 있으면 autotools다. 상위에 make 계열 프로젝트가 없는 가장 바깥 디렉터리만 고른다(하위 디렉터리의 Makefile은 상위의 재귀 make가 읽는다). CMake 프로젝트가 있는 스냅샷에서는 make 계열을 읽지 않는다.
 - **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed` 또는 `repository_code_not_offered`, 제약 `compile_db_generation_not_allowed`)로 끝난다.
 - **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`), make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다. 다운로드하지 않는다. 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`, `LANG=C.UTF-8`(executor가 HOME·TMP를 task 전용으로 더함)뿐이며, configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다. 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
+  - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다. autotools 프로젝트는 `sh`가 더 필요하고(없으면 그 프로젝트는 제약 `configure_shell_not_found`), 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다(없으면 `autoreconf_not_found`). configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
 - **실행.** 프로젝트마다 `cmake -S <작업 사본>/<프로젝트> -B <작업 사본>/.codeye/compile-db/<n> -G "Unix Makefiles"|Ninja -DCMAKE_MAKE_PROGRAM=<절대 경로> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -Wno-dev --no-warn-unused-cli`를 cwd=build 디렉터리, 제한시간 5분, 출력 1 MiB로 실행한다.
   - configure만 하며 target을 build하지 않는다.
   - 원본 사용자 경로와 스냅샷에서는 실행하지 않는다(스냅샷은 보호 경로).
   - 실행 전에 각 `CMakeLists.txt`를 manifest 해시와 대조한다(`snapshot_integrity_failed`).
+- **make 계열의 실행.** 프로젝트마다 다음을 차례로 실행한다. 각각 제한시간 5분이며 아무것도 build하지 않는다.
+  - autotools이고 스냅샷에 `configure`가 없으면 작업 사본의 프로젝트 디렉터리에서 `autoreconf -f -i`를 실행한다(execution `autoreconf.run`).
+  - autotools이면 build 디렉터리(`.codeye/compile-db/<n>`)를 cwd로 `sh <프로젝트>/configure`를 실행한다(`configure.run`). 소스 트리 밖 configure여서 `config.h` 같은 생성 헤더가 build 디렉터리에 남는다.
+  - `make -n -w -k`를 실행한다(`make.dry-run`. autotools는 build 디렉터리, make 프로젝트는 프로젝트 디렉터리가 cwd다. 출력 16 MiB까지 읽는다). `-n`은 명령을 실행하지 않고 인쇄만 하며, `-w`의 디렉터리 진입·이탈 줄로 재귀 make의 cwd를 따라간다. `-B`는 주지 않는다(automake의 재생성 규칙까지 다시 돌게 한다). 이미 build된 산출물은 스냅샷에 없으므로 미리 실행은 모든 컴파일 명령을 인쇄한다.
+  - 인쇄된 줄에서 컴파일러 명령(`cc`·`gcc`·`g++`·`c++`·`clang`·`clang++`와 cross 접두사·버전 접미사, `ccache` 같은 감싸개와 `libtool --mode=compile` 뒤 포함)을 읽어 소스 파일마다 `[driver, flag..., -c, 소스]` 항목으로 `compile_commands.json`을 build 디렉터리에 쓴다. `-o`와 의존성 파일 flag(`-MD`·`-MF` 등)는 뺀다. 링크만 하는 명령과 다른 프로그램은 항목이 아니다.
+  - shell이 계산해야 인수가 정해지는 명령(변수, 명령 치환, glob)은 추측하지 않고 세어서 뺀다(제약 `compile_db_commands_not_static`). automake가 소스 위치를 고르는 `` `test -f 'x.c' || echo 'srcdir/'`x.c `` 꼴 하나만 작업 사본의 파일 유무로 직접 정한다.
+  - make가 만들 수 없는 target 때문에 0이 아닌 값으로 끝나도 인쇄된 명령은 쓴다(제약 `compile_db_dry_run_errors`).
+  - 쓴 DB는 CMake가 쓴 DB와 같이 [매핑](#compile-db-매핑)과 flag 허용 목록을 지난다.
 - **build 디렉터리 위치.** 작업 사본의 `.codeye/compile-db/<n>`이다. 스냅샷은 어떤 깊이의 `.codeye`도 담지 않고, task 사이 작업 사본 복원은 숨은 디렉터리를 남기며, 분석기는 이를 소스로 보지 않는다. configure가 쓴 헤더(`configure_file`)가 작업 사본 안에 있어 분석기가 include 경로로 읽을 수 있다. 다음 attempt는 새 작업 사본에서 다시 만든다.
 - **결과.**
   - 모든 프로젝트가 읽을 수 있는 `compile_commands.json`을 쓰면 `succeeded`(제약 `compile_db_generated`, `compile_db_generator_cmake`)다.
+  - make 계열은 제약이 `compile_db_generated`, `compile_db_generator_make`(autotools 프로젝트가 있으면 `compile_db_generator_autotools`도)다. 미리 실행이 오류 없이 끝났는데 읽을 수 있는 컴파일러 명령이 하나도 없으면 실패가 아니라 `unsupported`(`compile_commands_not_in_dry_run`)다. 기본 target이 C/C++ 소스를 컴파일하지 않는 Makefile이 이 경우다. autoreconf·configure·make가 실패했거나 0이 아닌 값으로 끝나고 명령도 없으면 `failed`(`compile_db_generation_failed`)다.
   - 일부만 성공하면 `failed`(`compile_db_generation_failed`, 제약 `compile_db_generation_partial`)이고 분석기는 성공한 것을 쓴다.
   - 모두 실패하면 `failed`이며, configure가 모두 0으로 끝났는데 DB가 없으면 `compile_db_not_written`, 아니면 `compile_db_generation_failed`다.
   - 취소·timeout·정리 불확실은 각각의 사유로 끝난다.
@@ -1491,7 +1502,7 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
   - 읽은 DB는 스냅샷 DB와 같은 [매핑](#compile-db-매핑)과 flag 허용 목록을 지난다.
   - 항목 compiler는 실행하지 않는다.
   - 생성 build 디렉터리 아래 include 경로는 스냅샷에 없어도 없는 경로로 세지 않고 제약 `generated_include_dirs_used`를 남긴다.
-- **envelope 기록.** `target.properties.compile_db_source=generated`, `compile_db_generator=cmake`, `compile_db_generator_version`, `rule_pack.selection`의 `compile-db=cmake-<버전>`, 제약 `compile_db_generated`·`compile_db_generator_cmake`(일부 실패면 `compile_db_generation_partial`). `rule_pack.config_files`는 스냅샷의 `CMakeLists.txt`·`*.cmake`와 SHA-256이다. 256개를 넘으면 목록 없이 `cmake_inputs_not_enumerated`다.
+- **envelope 기록.** make 계열은 아래에서 `cmake` 자리에 `make`와 make 버전이 오고, 제약은 `compile_db_generator_make`와 기록에 있는 `compile_db_generator_autotools`·`compile_db_commands_not_static`·`compile_db_dry_run_errors`이며, `rule_pack.config_files`는 스냅샷의 Makefile·`*.mk`·`Makefile.am`·`Makefile.in`·`configure`·`configure.ac`·`*.m4`다(256개를 넘으면 `build_inputs_not_enumerated`). `target.properties.compile_db_source=generated`, `compile_db_generator=cmake`, `compile_db_generator_version`, `rule_pack.selection`의 `compile-db=cmake-<버전>`, 제약 `compile_db_generated`·`compile_db_generator_cmake`(일부 실패면 `compile_db_generation_partial`). `rule_pack.config_files`는 스냅샷의 `CMakeLists.txt`·`*.cmake`와 SHA-256이다. 256개를 넘으면 목록 없이 `cmake_inputs_not_enumerated`다.
 - **한계.** 네트워크를 막지 않는다.
   - `FETCHCONTENT_FULLY_DISCONNECTED`는 FetchContent만 끊으며, configure 중의 `file(DOWNLOAD)`, `execute_process`로 부르는 git·curl, ExternalProject 설정은 노드 계정의 네트워크와 toolchain 경로의 프로그램으로 실행될 수 있다.
   - 이것이 허가가 필요한 이유다.
@@ -1500,7 +1511,10 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
   - 외부 패키지(`find_package`)가 노드에 없으면 configure가 실패할 수 있다.
     - 이때는 실패로 남고 분석기는 축소 모드다.
   - configure 결과는 노드의 컴파일러·system header에 따라 달라진다.
-  - CMake 밖의 build 설명(Meson, autotools `configure`, Makefile만 있는 프로젝트)은 생성하지 않는다(분석기 제약 `compile_db_build_description_unsupported`).
+  - make 미리 실행도 저장소 코드를 실행한다. Makefile의 `$(shell ...)`, `+`로 시작하는 recipe, 재귀 make, autotools의 `autoreconf`·`configure`가 그렇다. CMake configure와 같은 허가가 필요한 이유다.
+  - 미리 실행은 기본 target의 명령만 인쇄한다. 기본 target이 컴파일하지 않는 소스(시험, 선택 기능)는 DB에 없어 `sources_not_in_compile_db`로 남는다. build 중에 생성되는 소스·헤더는 만들지 않으므로 그것을 include하는 단위는 `missing_include_files`일 수 있다.
+  - configure가 노드에 없는 라이브러리를 요구하면 실패한다. 이때는 실패로 남고 분석기는 축소 모드다.
+  - Windows 노드에서는 make 계열을 읽지 않는다. Meson과 `bear`로 감싼 build는 생성하지 않는다. CMake·Makefile·autotools 프로젝트가 모두 없으면 분석기 제약 `compile_db_build_description_unsupported`가 남는다.
 
 ### compile DB가 없을 때
 
@@ -1508,10 +1522,10 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 
 | 제약 | 경우 |
 |---|---|
-| `compile_db_build_description_unsupported` | CMake 프로젝트가 없다 |
+| `compile_db_build_description_unsupported` | CMake 프로젝트도 Makefile·autotools 프로젝트도 없다(Windows 노드에서는 CMake 프로젝트가 없다) |
 | `compile_db_generation_not_allowed` | 저장소 코드 실행 허가가 없다 |
-| `compile_db_generation_unavailable` | 생성 작업이 계획되지 않았거나(쓸 수 있는 C/C++ 분석기 없음) cmake·make·ninja가 toolchain 경로에 없거나 취소·timeout으로 끝났다 |
-| `compile_db_generation_failed` | configure가 실패했거나 DB를 쓰지 않았다 |
+| `compile_db_generation_unavailable` | 생성 작업이 계획되지 않았거나(쓸 수 있는 C/C++ 분석기 없음) cmake·make·ninja가 toolchain 경로에 없거나 취소·timeout으로 끝났거나 make 미리 실행에 읽을 수 있는 컴파일러 명령이 없었다 |
+| `compile_db_generation_failed` | configure(CMake, autotools)나 make 미리 실행이 실패했거나 DB를 쓰지 않았다 |
 
 - clang-tidy와 GCC는 프로세스를 시작하지 않고 `unsupported`(`compile_db_missing`)로 끝난다.
 - cppcheck는 **축소 모드**다. 범위 안 번역 단위를 `--file-list`로 주고 include 경로·매크로를 주지 않는다. 제약 `compile_db_missing`·`reduced_mode_no_build_flags`, `target.properties.mode=reduced`, 단위 상태 `analyzed_*_without_build_flags`로 남긴다. 이 결과는 정밀 분석 완료가 아니다. include 디렉터리가 여러 개인 프로젝트는 사용자 헤더를 찾지 못해 `missing_include_files`로 실패한다. include 경로는 추측하지 않는다.

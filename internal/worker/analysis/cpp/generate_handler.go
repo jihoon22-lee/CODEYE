@@ -15,7 +15,8 @@ import (
 
 // GenerationHandler puts the compile DB generation task in front of the
 // inner plan when the inner plan has a C/C++ analyzer task and the job has
-// a CMake project without a compile DB. Without the repository-code grant
+// a CMake project (or, without one, a Makefile or autotools project) and no
+// compile DB. Without the repository-code grant
 // the task is still planned (the gap stays visible) and ends unsupported
 // without starting anything.
 type GenerationHandler struct {
@@ -55,6 +56,12 @@ func generationSpec() analysis.TaskSpec {
 	return analysis.TaskSpec{Key: GenerateTaskKey, Title: "C/C++ compile DB generation (CMake configure)", Stage: domain.StageBuild}
 }
 
+// makeGenerationSpec is the planned task of a snapshot without a CMake
+// project.
+func makeGenerationSpec() analysis.TaskSpec {
+	return analysis.TaskSpec{Key: GenerateTaskKey, Title: "C/C++ compile DB generation (make dry run)", Stage: domain.StageBuild}
+}
+
 func (h *GenerationHandler) planned(job analysis.Job, inner []analysis.TaskSpec) (bool, error) {
 	if !h.cfg.Consumer {
 		return false, nil
@@ -83,7 +90,11 @@ func (h *GenerationHandler) Plan(ctx context.Context, job analysis.Job) ([]analy
 	if err != nil || !ok {
 		return inner, err
 	}
-	return append([]analysis.TaskSpec{generationSpec()}, inner...), nil
+	spec := generationSpec()
+	if generator, _, _ := generationPlan(job); generator == GeneratorMake {
+		spec = makeGenerationSpec()
+	}
+	return append([]analysis.TaskSpec{spec}, inner...), nil
 }
 
 // Run executes the generation task or delegates to the inner handler.
@@ -116,8 +127,9 @@ func (h *GenerationHandler) Run(ctx context.Context, job analysis.Job, task anal
 // so the analyzers can say why they stayed in reduced mode.
 func notAllowed(job analysis.Job, reason string) analysis.TaskResult {
 	lims := []string{reason, LimGenerationNotAllowed}
+	generator, _, _ := generationPlan(job)
 	rec := Generation{Kind: generateKind, SchemaVersion: generateVersion, Snapshot: job.Snapshot.Digest, AttemptID: job.AttemptID,
-		Status: domain.TaskUnsupported, Reason: reason, Generator: "cmake", Projects: []GeneratedProject{}, Limitations: lims}
+		Status: domain.TaskUnsupported, Reason: reason, Generator: generator, Projects: []GeneratedProject{}, Limitations: lims}
 	dir := filepath.Join(job.Scratch, generateDir)
 	b, err := json.Marshal(rec)
 	if err != nil || !filepath.IsAbs(job.Scratch) || os.Mkdir(dir, 0o700) != nil || analysis.WriteFileExclusive(generationPath(job.Scratch), b) != nil {
