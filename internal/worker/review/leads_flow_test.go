@@ -306,14 +306,13 @@ func TestLeadFollowupWithoutLeadsChangesNothing(t *testing.T) {
 	}
 }
 
-// A follow-up is admitted only while the ceiling keeps, after both of its
-// calls, every later task's call cap. With every verify and investigation
-// taking all three calls of each request (a format repair, then a retry:
-// the worst case the reserve is for), every other task ends as it does
-// without leads at every ceiling from the smallest past the follow-up's
-// admission; a reserve below the caps admits it where a later task then
-// loses a call. With every verify's first reply not JSON, the same holds at
-// ceilings 17 and 18.
+// The follow-ups count against their own share of the ceiling and every
+// other task against the ceiling less it, so asking for leads never takes a
+// call another task would have made: with every verify and investigation
+// taking all three calls of each request (a format repair, then a retry), every
+// other task ends as it does without leads at every ceiling from the smallest
+// past the follow-up's admission. With every verify's first reply not JSON, the
+// same holds at ceilings 17 and 18.
 func TestLeadFollowupLeavesTheLaterRepairs(t *testing.T) {
 	worst := []int{}
 	for ceiling := 15; ceiling <= 40; ceiling++ {
@@ -397,10 +396,9 @@ func slicesContainUpstream(list []record.Upstream, source string) bool {
 	return slices.ContainsFunc(list, func(u record.Upstream) bool { return u.Source == source && u.State == record.UpstreamAccepted })
 }
 
-// Under a tight ceiling the follow-ups are dropped first: a follow-up is
-// refused (skipped_policy, leads_not_admitted, no call) while the work after
-// it still needs its calls, and its verify checks the investigation's own
-// candidates. The refusal is not a failure of the review: the code review
+// Where the ceiling sets no share aside (15 and 16) a follow-up is refused
+// (skipped_policy, leads_not_admitted, no call), and its verify checks the
+// investigation's own candidates. The refusal is not a failure of the review: the code review
 // stage ends as it does without leads (chainTree(16) at ceilings 15 and 16).
 func TestLeadFollowupRefusedUnderTightCeiling(t *testing.T) {
 	for _, ceiling := range []int{record.WholeRunMaxCalls, record.WholeRunMaxCalls + 1} {

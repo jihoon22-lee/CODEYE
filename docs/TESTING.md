@@ -1136,6 +1136,13 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1223 | 계획과 실행 때 배정(`TestPlannedSlotsPackPrimaryBeforeSecondary`, `TestEstimateOrderMatchesOverviewWithoutMixedModules`, `TestSlotSlackCoversRunTimeOrder`, `TestOrdinaryCoverageKeepsPinnedRetryTasks`, `TestPullRequestChangedFilesFirst`) | 계획의 slot도 주요가 부차보다 앞이다. slot 수를 세는 모의는 overview의 이전 순회를 쓰므로 주요와 부차가 섞인 모듈이 없으면 두 순서가 같고, 있어도 계획 수와 task key는 바뀌지 않는다. 실행 때 필요한 slot이 계획한 수 안이며 이전 task key가 그대로다 | REQ-009,027; TC-221 |
 | TC-1224 | 시험 입력만 있는 루트 모듈과 섞인 루트 모듈(`TestRootModuleOfTestInputIsSecondary`, `TestModuleClassOfFileCounts`) | 시험 입력만 있는 `.` 모듈은 부차 묶음 순서에 들고, 섞인 모듈의 주요 파일이 어느 부차 파일보다 먼저 순회된다. 파일 수로 정한 분류를 검증기가 받고 주요 파일이 있는 모듈을 부차로 기록한 산출물은 거부한다 | REQ-009,027; TC-222 |
 | TC-1225 | 범위 산출물의 모듈 분류(`TestScopeReportsRootModuleOfTestInputSecondary`) | 주요 파일이 없는 루트 모듈은 `class: secondary`, 섞인 루트 모듈은 `primary`이며 산출물이 decoder를 통과한다 | REQ-012,027; TC-223 |
+| TC-1270 | 후속 조사 몫은 상한만의 함수다(`TestLeadShareIsAFunctionOfTheCeiling`) | 상한 15·16은 몫 없음, 17·20은 2, 40은 4, 99는 8, 207은 20, 최대 상한은 200. 몫은 2회의 배수이고 상한에서 뺀 값이 15회 이상이다 | REQ-009,012 |
+| TC-1271 | 뒤 slot이 많은 계획의 후속 조사 입장(`TestLeadFollowupsUseTheShareThenAreRefused`) | 상한 99에서 후속 조사가 몫 안에서 입장하고(예전에는 0), 상한 40(몫 4)에서는 셋이 실행된 뒤 다음 후속 조사가 계획 순서로 `leads_not_admitted`·호출 없음이다. 다른 작업은 후속 조사를 끈 실행과 같고 호출은 상한을 넘지 않는다 | REQ-009,012,013 |
+| TC-1272 | slice는 상한에서 몫을 뺀 만큼을 본다(`TestSlicesSeeTheCeilingLessTheShare`) | 후속 조사 호출을 뺀 호출이 상한 − 몫(또는 하나 모자란 값)이고, 후속 조사를 켜든 끄든 실행된 slot이 같다. 낮춘 한도를 전제로 `TestPurposeCallsAreOutsideTheCeiling`, `TestTriageAdmissionHoldsAShareForTheHighestSeverity`를 고쳤다 | REQ-012,013 |
+| TC-1273 | 몫의 판단은 순차 실행과 같다(`TestLeadShareDecisionsAreTheSequentialOnes`) | 병렬도 2·4·12의 입장과 호출 판단이 순차 실행과 같고 후속 조사 호출은 다른 작업의 판단을 바꾸지 않는다 | NFR-008,009 |
+| TC-1274 | 호출부 단서의 앵커(`TestCallersLeadAnchorsInsideTheDeclarationOrAtItsCall`) | Go·Java·Python·TypeScript·JavaScript·TSX·JSX·Rust에서 선언 본문 줄은 그 함수의 호출부로, 호출 줄은 정의 단서(`need`는 `callers` 그대로, 목표 `origin: context`)로 풀리고 어느 쪽도 아닌 줄은 `lead_symbol_not_at_anchor`. C++은 호출 줄만 풀린다 | REQ-009 |
+| TC-1275 | 이름이 든 파일을 먼저 읽는 호출부 읽기(`TestCallersScanReadsTheFilesHoldingTheNameFirst`) | 이름이 없는 파일 100개 뒤의 호출부를 찾고, 호출부가 없으면 `lead_callers_not_found`, 이름이 든 파일이 한도보다 많으면 `lead_scan_limit` | REQ-009 |
+| TC-1276 | 보류 파일의 이유(`TestWithheldFileNamesTheReasonOnlyWhenItHoldsTheName`) | 이름이 없는 보류 파일은 `lead_callers_not_found`를 막지 않고 이름이 든 것만 `lead_secret_withheld` | REQ-009, NFR-007 |
 
 `codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
 
