@@ -393,6 +393,13 @@ func jsEnv(manager, nodeDir string) map[string]string {
 		vars["pnpm_config_pm_on_fail"] = "ignore"
 		vars["npm_config_manage_package_manager_versions"] = "false"
 		vars["pnpm_config_manage_package_manager_versions"] = "false"
+		// pnpm 10 refuses every command, --version included, in a project
+		// whose packageManager field names another manager ("This project
+		// is configured to use nub", exit 1). Only this variable turns the
+		// refusal into a warning for --version (measured with 10.28.0: the
+		// --config. flag and the pnpm_config_ variable do not); pnpm 11
+		// runs either way.
+		vars["npm_config_package_manager_strict"] = "false"
 	}
 	if runtime.GOOS == "windows" {
 		if v := os.Getenv("SystemRoot"); v != "" {
@@ -825,7 +832,7 @@ func classifyJS(manager, text string) string {
 		return false
 	}
 	switch {
-	case has("err_pnpm_outdated_lockfile", "lockfile needs to be updated", "are in sync", "missing from lock file", "does not satisfy", "err_pnpm_lockfile_config_mismatch"):
+	case has("err_pnpm_outdated_lockfile", "lockfile needs to be updated", "are in sync", "missing from lock file", "does not satisfy", "err_pnpm_lockfile_config_mismatch", "err_pnpm_lockfile_missing_dependency"):
 		return ReasonLockfileOutdated
 	case has("err_pnpm_lockfile_breaking_change", "not compatible lockfile", "unsupported lockfile", "lockfile version", "lockfileversion"):
 		return ReasonLockfileVersionUnsupported
