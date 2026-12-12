@@ -408,7 +408,7 @@ func TestOptionLikeFileNamesStayPaths(t *testing.T) {
 		}
 		mains = append(mains, last)
 	}
-	args := ClangTidyArgs(filepath.Join(ws, "scratch"), mains)
+	args := ClangTidyArgs(ClangTidyTestedRelease, filepath.Join(ws, "scratch"), mains)
 	for _, a := range args[len(args)-len(mains):] {
 		if !filepath.IsAbs(a) {
 			t.Fatalf("clang-tidy positional %q", a)

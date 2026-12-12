@@ -1542,7 +1542,7 @@ cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_co
 ### clang-tidy
 
 1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다(Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`, 실측). 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
-2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`. `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다.
+2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`. `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다. inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키여서 그보다 앞선 판에는 빼고 준다. 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다(18.1.3 실측, 19.1.1은 받는다). 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못하므로 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
 
 결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다. `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다. 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않고 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`). stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적되고 `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다. 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
 

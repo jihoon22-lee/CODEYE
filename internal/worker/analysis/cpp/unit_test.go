@@ -102,14 +102,40 @@ func TestDescriptors(t *testing.T) {
 // The clang-tidy configuration is the rule pack: inline, complete, and the
 // Clang Static Analyzer runs only as clang-analyzer-* checks.
 func TestClangTidyRulePack(t *testing.T) {
-	args := ClangTidyArgs("/scratch/work", []string{"/ws/a.c"})
+	args := ClangTidyArgs("23.1.5", "/scratch/work", []string{"/ws/a.c"})
 	if args[0] != "-p" || args[1] != "/scratch/work" || !strings.HasPrefix(args[2], "--config={Checks: \"-*,clang-analyzer-*,") ||
 		!slices.Contains(args, "--extra-arg-before=--no-default-config") || slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "--analyze") }) {
 		t.Fatalf("args %q", args)
 	}
-	sel := ClangTidySelection()
+	sel := ClangTidySelection("23.1.5")
 	if sel[0] != "-*" || !slices.Contains(sel, "clang-analyzer-*") || !slices.Contains(sel, "HeaderFilterRegex: .*") || slices.ContainsFunc(sel, func(s string) bool { return strings.HasPrefix(s, "cert-") }) {
 		t.Fatalf("selection %q", sel)
+	}
+	// A release older than LLVM 19 rejects the whole configuration for the
+	// key it does not know (18.1.3, measured), so that key and only that key
+	// is left out for it. Every other release, and an unreadable version,
+	// gets every pinned key.
+	const exclude = `ExcludeHeaderFilterRegex: ""`
+	for _, v := range []string{"19.1.1", "23.1.5", "100.0.0", "", "x.1.2"} {
+		if !slices.Equal(ClangTidyOptionsFor(v), ClangTidyOptions) || !strings.Contains(ClangTidyArgs(v, "/scratch/work", nil)[2], exclude) ||
+			!slices.Contains(ClangTidySelection(v), "ExcludeHeaderFilterRegex: ") {
+			t.Fatalf("%q: %q", v, ClangTidyOptionsFor(v))
+		}
+	}
+	for _, v := range []string{"18.1.3", "14.0.6", "9.0.1"} {
+		opts := ClangTidyOptionsFor(v)
+		if len(opts) != len(ClangTidyOptions)-1 || slices.Contains(opts, exclude) || strings.Contains(ClangTidyArgs(v, "/scratch/work", nil)[2], "ExcludeHeaderFilterRegex") ||
+			slices.Contains(ClangTidySelection(v), "ExcludeHeaderFilterRegex: ") || !slices.Contains(ClangTidySelection(v), "HeaderFilterRegex: .*") {
+			t.Fatalf("%q: %q", v, opts)
+		}
+		for _, o := range ClangTidyOptions {
+			if o != exclude && !slices.Contains(opts, o) {
+				t.Fatalf("%q lost %q", v, o)
+			}
+		}
+	}
+	if !slices.Contains(ClangTidyOptions, exclude) {
+		t.Fatal("the pinned option list was changed by a version lookup")
 	}
 	for check, want := range map[string]string{"clang-analyzer-unix.Malloc": "resource_lifecycle", "clang-analyzer-security.ArrayBound": "security", "performance-move-const-arg": "performance",
 		"clang-analyzer-deadcode.DeadStores": "maintainability", "bugprone-use-after-move": "correctness", "bugprone-exception-escape": "error_handling",
