@@ -276,6 +276,8 @@ func (s *roleStage) scopeDoc() (record.ScopeDoc, *analysis.TaskResult) {
 	}
 	for _, key := range groups.order {
 		if m := modules[moduleID(key)]; m.FilesEligible > 0 {
+			// A module with no primary file is not reported primary.
+			m.Class = rule.ModuleClassOf(m.ID, m.FilesEligible, m.FilesSecondary)
 			doc.Modules = append(doc.Modules, *m)
 		}
 	}
@@ -429,14 +431,17 @@ func windowKey(f record.ScopeFile) string { return f.Path + "\x00" + strconv.Ito
 // headerKey keys the header cost of a window that does not start its file.
 func headerKey(f record.ScopeFile) string { return windowKey(f) + "\x00header" }
 
-// scheduleCoverageWithin fills the slots in priority order, breadth first
-// like the overview's packing (packUnits): each unrepresented module first
-// gets the first unit of its best file, then every file the overview did
-// not show gets its first unit, then the remaining units go round by round,
-// so no file gets its next unit before every file has had its earlier one.
-// A file's units stay in order, each with the file's header. Never mix path
-// classes or pull-request tiers in one request. Each window costs its
-// numbered size (costs, by windowKey; its planned bytes without one) plus
+// scheduleCoverageWithin fills the slots in priority order: pull-request
+// tiers first, then within a tier all primary windows before any secondary
+// window (a slot never holds both), and within a class breadth first like the
+// overview's packing (packUnits): each unrepresented module first gets the
+// first unit of its best file, then every file the overview did not show gets
+// its first unit, then the remaining units go round by round, so no file gets
+// its next unit before every file has had its earlier one. No slot goes to
+// test input, generated or vendored code while a primary window is unassigned,
+// so a slot budget too small for every slot spends itself on project code.
+// A file's units stay in order, each with the file's header. Each window costs
+// its numbered size (costs, by windowKey; its planned bytes without one) plus
 // its file's header once per slot, within the artifact's limits.
 func scheduleCoverageWithin(doc *record.ScopeDoc, cursors []*coverageCursor, offered map[string][]record.Excerpt, costs map[string]int) {
 	slices.SortFunc(cursors, func(a, b *coverageCursor) int {
@@ -454,23 +459,23 @@ func scheduleCoverageWithin(doc *record.ScopeDoc, cursors []*coverageCursor, off
 		for last < len(cursors) && cursors[last].tier == cursors[first].tier {
 			last++
 		}
-		tier := cursors[first:last]
-		for _, c := range tier {
-			if !represented[c.file.Module] && writer.add(c) {
-				represented[c.file.Module] = true
-			}
-		}
 		for _, class := range []string{record.ClassPrimary, record.ClassSecondary} {
-			fillCoverageClass(&writer, tier, offered, class)
+			fillCoverageClass(&writer, cursors[first:last], offered, represented, class)
 		}
 		first = last
 	}
 }
 
-// fillCoverageClass adds the files of one class: first one unit of each
-// file the overview did not show and no slot holds yet, then the remaining
-// units of every file round by round.
-func fillCoverageClass(writer *coverageSlotWriter, tier []*coverageCursor, offered map[string][]record.Excerpt, class string) {
+// fillCoverageClass adds the files of one class: first one unit of the best
+// file of each module not yet represented, then one unit of each file the
+// overview did not show and no slot holds yet, then the remaining units of
+// every file round by round.
+func fillCoverageClass(writer *coverageSlotWriter, tier []*coverageCursor, offered map[string][]record.Excerpt, represented map[string]bool, class string) {
+	for _, c := range tier {
+		if c.file.Class == class && !represented[c.file.Module] && writer.add(c) {
+			represented[c.file.Module] = true
+		}
+	}
 	for _, c := range tier {
 		if c.file.Class == class && !c.assigned && len(offered[c.file.Path]) == 0 {
 			writer.add(c)

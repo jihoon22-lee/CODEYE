@@ -114,7 +114,7 @@ func checkPlan(t *testing.T, m source.Manifest, scope domain.Scope, plan slicePl
 // checkPlanFor is checkPlan of a pull-request run's plan (changed paths).
 func checkPlanFor(t *testing.T, m source.Manifest, scope domain.Scope, changed []string, plan slicePlan) {
 	t.Helper()
-	g := planCodeGroupsFor(m, scope, record.DefaultSecondary, changed)
+	g := planCodeGroupsFor(m, scope, record.DefaultSecondary, changed).forEstimate()
 	seen := map[string]string{}
 	add := func(where string, files []plannedFile) {
 		for _, f := range files {

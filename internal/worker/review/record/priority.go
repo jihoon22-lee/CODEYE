@@ -113,8 +113,11 @@ func (r SecondaryRule) Match(p string) string {
 	return ""
 }
 
-// ModuleClass is the class of a module (<ecosystem>:<dir>): secondary when
-// its directory lies below a secondary segment, e.g. fixtures/rust/clean.
+// ModuleClass is the class a module (<ecosystem>:<dir>) has by its directory
+// alone: secondary when the directory lies below a secondary segment, e.g.
+// fixtures/rust/clean. A module is primary only if it has a primary file, which
+// the directory cannot tell (a root module may hold nothing but test input):
+// ModuleClassOf decides with the file counts.
 func (r SecondaryRule) ModuleClass(module string) string {
 	eco, dir, ok := strings.Cut(module, ":")
 	if !ok || dir == "." {
@@ -130,6 +133,24 @@ func (r SecondaryRule) ModuleClass(module string) string {
 		return ClassSecondary
 	}
 	return ClassPrimary
+}
+
+// ModuleClassOf is the class of a module that has eligible files, secondary of
+// which are below a secondary path or generated: secondary when the directory is
+// secondary or no eligible file is primary, else primary.
+func (r SecondaryRule) ModuleClassOf(module string, eligible, secondary int) string {
+	if c := r.ModuleClass(module); c == ClassSecondary || (eligible > 0 && secondary == eligible) {
+		return ClassSecondary
+	}
+	return ClassPrimary
+}
+
+// ModuleClassValid reports whether class is one a scope artifact may record
+// for the module. A module without a primary file may be recorded secondary
+// (ModuleClassOf); primary stays accepted for it because earlier artifacts
+// classed such a root module by its directory.
+func (r SecondaryRule) ModuleClassValid(module, class string, eligible, secondary int) bool {
+	return class == r.ModuleClass(module) || (class == ClassSecondary && r.ModuleClassOf(module, eligible, secondary) == ClassSecondary)
 }
 
 // Path classes of a file that is not shipped code (PathClass).
