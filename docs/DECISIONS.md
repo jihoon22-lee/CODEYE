@@ -2163,8 +2163,21 @@
 - 화면은 원인을 쉬운 말로, 까닭을 코드마다 쉬운 말 한 문장으로 보이고, 코드와 작업 키는 기술 세부 정보에만 둔다. 모르는 원인·코드는 중립 문장이다. "마지막 단계"는 아직 돌던 단계가 있을 때 그 마지막 것만 말하고, 모든 단계가 끝났으면 말하지 않는다. 확인 권한이 없는 사람에게도 원인과 까닭은 보인다.
 - 보고서와 보고서 생성기는 바뀌지 않는다. 생성기는 manifest의 실행 기록에서 필요한 필드만 옮긴다.
 - journal 압축은 끝나지 않은 attempt의 "소스 확보가 정리를 확인하지 못함" 기록도 다시 쓴다. 그래야 압축 뒤의 재시작 복구와 완료의 까닭이 그 불확실성을 잃지 않는다.
-- 한계: 완료를 끝낸 실행도 확인하면 처음부터 다시 실행되는 것과, 끝난 실행의 보고서가 확인 전까지 게시되지 않는 것은 그대로다. 그것은 다음 변경이 다룬다.
+- 한계: 완료를 끝낸 실행도 확인하면 처음부터 다시 실행되는 것과, 끝난 실행의 보고서가 확인 전까지 게시되지 않는 것은 그대로다. 그것은 A140이 다룬다.
 - 자세한 동작: [결과 상태](EXECUTION.md#결과-상태) · [lease와 만료](EXECUTION.md#lease와-만료) · [중단 확인 필요](GUIDE.md#중단-확인-필요) · [정리 확인](API.md#정리-확인)
+
+**A140 — 작업을 모두 마친 run은 정리 확인 전에 보고서를 게시하고, 확인은 그 run을 결과로 끝내며 다시 실행하지 않는다(A48을 다듬는다).** (기록 2026-12-12) REQ-021/022, NFR-003/005와 TC-1182~TC-1190에 대해 다음을 확정한다. A138의 운영 실행처럼 작업을 모두 마치고 결과 manifest까지 올린 run이 정리 하나를 확인하지 못해 보고서 없이 기다렸고, 확인하면 A48 3에 따라 처음부터 다시 실행됐다. 결과는 이미 있는데 사용자는 그것을 볼 수 없었고 같은 분석에 자원을 다시 썼다.
+
+- **"불확실하면 recovery_required로 남긴다"는 글자 그대로 지킨다.** 이런 run도 사람이나 노드가 정리를 확인할 때까지 `recovery_required`이고, attempt도 `recovery_required`(cleanup `uncertain`)이며 노드 예약과 노드의 작업 사본 보호도 그대로다. 상태로 판단하는 모든 곳(프로젝트 삭제, 소스 목록, 재시도 거절, 프로젝트·노드 실행 한도, 스케줄러, 보존 정리)은 바뀌지 않으므로 이 run을 끝난 것으로 보지 않는다. 보고서 게시는 run의 상태를 바꾸지 않고 version만 올린다(화면이 새 보고서를 다시 읽도록).
+- **무엇이 "작업을 모두 마친" attempt인가.** 노드가 완료를 `succeeded`나 `partial`로 보고했고(그 보고는 run이 `finalizing`이고 task가 모두 끝났을 때만 받는다), finalized 결과 manifest가 있고, 보고서 거절이 없는 attempt다. 노드의 보고는 `attempts.completion_outcome`(migration 0026)에 남긴다. `completion_status`는 controller가 정한 run 상태라서 정리가 불확실하면 `recovery_required`가 되어 그 결과를 잃기 때문이다. 이 열이 생기기 전의 attempt는 NULL이고 이전처럼 다룬다.
+- **게시.** 게시기는 이런 run을 `finalizing`과 같은 입력으로 짓는다(최종 상태 미정). 생성기는 이미 attempt의 cleanup `uncertain`을 받아 한계 `cleanup_uncertain`을 붙이고 상태를 `completed`가 아닌 `partial` 이하로 정하므로 생성기와 그 판(`BuilderVersion`)은 바뀌지 않는다. 같은 입력이면 같은 보고서다. 게시는 평소처럼 pull request 댓글을 넣고, 추세·기준선은 run 상태가 아니라 보고서 상태로 고르므로 이 보고서를 쓴다. 입력이 같아 건너뛰기(A97)는 기준 run이 `completed`·`partial`이어야 하므로 확인 전에는 이 run을 기준으로 삼지 않는다.
+- **미루는 경우.** 결과 manifest가 정리를 `confirmed`라 적었는데 attempt는 `uncertain`인 경우가 있다. 워커가 manifest를 쓴 뒤 에이전트가 자기 journal에서 불확실(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 찾아 완료를 `uncertain`으로 보낸 경우다. 생성기는 불확실한 attempt에 대해 정리를 확인했다는 manifest를 `cleanup_mismatch`로 받지 않고 task 행만으로 보고서를 짓는다(`internal/report/build_contributions.go`). 그러면 확인이 run을 분석 결과가 빠진 보고서로 끝내게 되므로, 게시기는 이 경우 게시를 확인 뒤로 미룬다(거절은 기록하지 않고, 한 controller에서 manifest를 한 번만 읽는다). 확인 뒤에는 attempt와 manifest가 모두 `confirmed`라 보통의 `finalizing` 게시이고 한계 `cleanup_uncertain`이 없다. 노드의 정리 확인 뒤 게시해 온 것과 같다. 생성기 규칙을 바꾸면 미루지 않아도 되지만 생성기 판을 올려야 하므로 이 결정에서는 하지 않는다.
+- **확인.** 사람의 확인(`POST /runs/{id}/recover`, `codeye run recover`)이나 소유 노드의 `confirmed` 정리 보고가 오면, 한 트랜잭션에서 attempt와 예약을 풀고 run을 `finalizing`으로 옮긴다(이벤트 `attempt.cleanup_confirmed`, 페이로드 `ends_with: results`). 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝낸다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 보통의 `finalizing` run처럼 게시하며 끝낸다. 다시 실행하지 않으며 API는 200과 `retry: "finished"`, CLI는 `"retry": "finished"`다. 보관한 프로젝트도 같다. 감사 `run.recovery_confirmed`와 노드에 전하는 운영자 확인(A110)은 그대로다.
+- **나머지는 A48 그대로다.** lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, NULL 결과의 attempt는 확인하면 run을 `failed`로 두고 다시 실행한다.
+- **상태 기계.** run 전이에 `recovery_required → finalizing` 하나를 더한다. DB의 `codeye_runs_guard`는 이 전이와 이어지는 `finalizing → completed·partial·failed`를 이미 허용하므로 바꾸지 않는다. 호출하는 쪽(확인 두 곳)이 위 조건을 확인한 뒤에만 이 전이를 쓴다.
+- **화면.** run 화면의 `recovery.on_confirm`(`finish`·`retry`)이 확인 전에 할 일을 말한다. `finish`면 화면은 보고서를 보이고, "분석은 끝났고 정리 확인만 남았다", "확인해도 다시 실행하지 않는다"고 말하며 단추는 **확인만 기록**이다. `codeye run status`는 `on confirm` 줄을 적는다.
+- 대안으로 게시와 함께 run을 `completed`·`partial`로 끝내고 attempt만 `recovery_required`로 남기는 것을 검토했다. 그러면 run 상태로 판단하는 곳마다 attempt를 따로 봐야 하고, 하나라도 놓치면 확인되지 않은 정리를 끝난 것으로 다루게 되므로 채택하지 않았다.
+- 자세한 동작: [완료와 정리](EXECUTION.md#완료와-정리) · [lease와 만료](EXECUTION.md#lease와-만료) · [정리 확인](API.md#정리-확인) · [중단 확인 필요](GUIDE.md#중단-확인-필요)
 
 **A141 — 스냅샷에 있는 자산 파일의 부수효과 import는 의존성 공백이 아니다.** (기록 2026-12-12) REQ-007/013과 TC-1200~TC-1204에 대해 다음을 확정한다. 운영 실행에서 Vite 프런트엔드 두 개가 의존성을 받은 뒤에도 `./styles/fonts.css` 같은 import 하나가 TS2882로 tsc와 type-aware ESLint를 `dependency_unavailable`로 끝내고 모듈의 모든 타입 진단을 보류시켰다.
 

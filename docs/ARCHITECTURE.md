@@ -164,7 +164,7 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 | `finalizing` | `completed`, `partial`, `failed`, `cancel_requested`, `recovery_required` |
 | `cancel_requested` | `cancelling`, `recovery_required` |
 | `cancelling` | `cancelled`, `recovery_required` |
-| `recovery_required` | `queued`(명시적 재시도 서비스만), `failed` |
+| `recovery_required` | `queued`(명시적 재시도 서비스만), `failed`, `finalizing`(작업을 모두 마친 attempt의 정리를 확인했을 때만, A140) |
 | `completed`·`partial`·`failed`·`cancelled`·`skipped` | 없음(종료) |
 
 - `queued` → `cancelled`는 해제되지 않은 attempt가 없을 때만 바로 간다. 그 외 활성 상태의 취소는 `cancel_requested`를 거친다. `recovery_required`인 run의 취소는 409다.

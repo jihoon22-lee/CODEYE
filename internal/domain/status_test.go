@@ -73,7 +73,8 @@ func TestRunTransitions(t *testing.T) {
 		{RunCancelling, RunRecoveryRequired},
 		{RunRecoveryRequired, RunQueued}, // explicit guarded retry
 		{RunRecoveryRequired, RunFailed},
-		{RunPreparing, RunSkipped}, // inputs unchanged, before a snapshot is fixed
+		{RunRecoveryRequired, RunFinalizing}, // confirmed cleanup of a finished attempt (A140)
+		{RunPreparing, RunSkipped},           // inputs unchanged, before a snapshot is fixed
 	}
 	allow := map[[2]RunStatus]bool{}
 	for _, c := range allowed {
@@ -114,8 +115,9 @@ func TestRunTransitionRules(t *testing.T) {
 			}
 		}
 	}
-	// recovery_required never reaches an active worker state or success directly.
-	for _, to := range []RunStatus{RunPreparing, RunRunning, RunFinalizing, RunCompleted, RunPartial, RunCancelRequested, RunCancelling, RunCancelled} {
+	// recovery_required never reaches an active worker state or success
+	// directly; a finished attempt's run reaches success through finalizing.
+	for _, to := range []RunStatus{RunPreparing, RunRunning, RunCompleted, RunPartial, RunCancelRequested, RunCancelling, RunCancelled} {
 		if CanTransitionRun(RunRecoveryRequired, to) {
 			t.Errorf("recovery_required -> %s must be rejected", to)
 		}

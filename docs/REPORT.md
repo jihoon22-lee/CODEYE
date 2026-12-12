@@ -615,7 +615,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `task_not_in_result_manifest:<task>`, `artifact_status_differs_from_accepted_task:<task>` | manifest와 DB 행이 어긋나 DB 행을 따랐다. |
 | `static_analysis_gap:<생태계>` | 범위에 그 언어 소스가 있으나 노드에 분석기가 없다. |
 | `static_analysis_not_planned` | 범위에 지원 언어 소스가 없어 분석기 task를 계획하지 않았다. |
-| `cleanup_uncertain` | 하위 프로세스 정리를 확인하지 못했다. |
+| `cleanup_uncertain` | 하위 프로세스 정리를 확인하지 못했다. 작업을 모두 마친 run은 정리 확인을 기다리는 동안(`recovery_required`) 이 한계와 함께 바로 게시되고, 확인 뒤에 게시돼도 결과 manifest가 확인하지 못한 정리를 적고 있으면 한계가 남는다. manifest가 정리를 확인했다고 적었으면 게시는 확인 뒤로 미뤄지고 이 한계 없이 게시된다(A140). |
 | `controller_holds_no_snapshot_bytes` | 고정 snapshot에서 수집한 표시용 코드 발췌를 사용할 수 없다. 이전 워커에서 생성했거나 읽을 수 있는 위치가 없는 보고서에 표시한다. |
 | `source_excerpts_unreadable:<이유>` | 관리 서버가 이 시도의 표시용 발췌 묶음을 읽지 못해 보고서에 원문이 없다. `edition_unknown`은 워커가 관리 서버보다 새 배포판이라는 뜻이다([근거 발췌](#근거-발췌와-문서-대조)). |
 | `review_evidence_excerpt_missing` | 생성기 28부터, AI 검토 발견의 인용 일부가 원문 없이 위치와 이유(`excerpt_omitted`)만 있다([근거 발췌](#근거-발췌와-문서-대조)). 판정은 그대로다. |

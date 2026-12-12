@@ -36,6 +36,9 @@ func TestRecoverRunNeedsTheStatedConfirmation(t *testing.T) {
 	}
 	if got := e.do("GET", "/api/v1/runs/"+queued, nil, u.o()).want(t, 200, ""); got.body["status"] != "recovery_required" {
 		t.Fatalf("refused bodies changed the run: %v", got.body["status"])
+	} else if rec, _ := got.body["recovery"].(map[string]any); rec == nil || rec["on_confirm"] != "retry" {
+		// TC-1184: a lost lease has no results to end the run with.
+		t.Fatalf("lost lease recovery %s", got.raw)
 	}
 	r := e.do("POST", "/api/v1/runs/"+queued+"/recover", confirm, u.o()).want(t, 202, "")
 	if r.body["retry"] != "new_run" || r.body["id"] == queued || r.body["status"] != "queued" || r.body["attempt_id"] != a.ID || r.body["epoch"] != float64(a.Epoch) {
