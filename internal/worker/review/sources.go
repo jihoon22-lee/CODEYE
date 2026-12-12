@@ -151,8 +151,8 @@ func groupKey(dir, eco string) string { return dir + "\x00" + eco }
 // the first round reaches every language in scope before a second module of
 // any language, and a Go-only snapshot keeps the sorted module order. The
 // groups of secondary modules (test input, examples, third-party material:
-// record.SecondaryRule) follow every primary group, in the same order among
-// themselves.
+// record.SecondaryRule, or a module none of whose files is primary) follow
+// every primary group, in the same order among themselves.
 func groupOrder(byModule map[string][]source.Entry, secondary func(string) bool) []string {
 	var out []string
 	for _, want := range []bool{false, true} {
