@@ -112,8 +112,7 @@ func (s *roleStage) scopeTask() analysis.TaskResult {
 
 // scopeDoc builds the scope artifact from the snapshot and the accepted
 // overview investigation: a pure function of both, the budget and the
-// analyzer results, so the overview's lead follow-up can count the slots
-// that will hold lines before review.scope writes it (leadsCallLimit).
+// analyzer results.
 func (s *roleStage) scopeDoc() (record.ScopeDoc, *analysis.TaskResult) {
 	fail := func(r analysis.TaskResult) (record.ScopeDoc, *analysis.TaskResult) { return record.ScopeDoc{}, &r }
 	sel, err := reviewpack.For(record.StageInvestigate, languagesInScope(s.j))

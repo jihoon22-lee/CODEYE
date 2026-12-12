@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -27,7 +28,17 @@ import (
 //
 // Every decision of the call ceiling (a pair's admission and each call it
 // makes) is the decision sequential execution makes: it depends only on the
-// calls of the units before it in plan order and its own. A unit decides at
+// calls of the units before it in plan order and its own. The lead follow-ups
+// are decided in a pool of their own, the lead share of the ceiling
+// (record.LeadShare): their calls count only against the share, every other
+// call counts only against the ceiling less the share, so a follow-up's
+// outcome never changes what a later slice, triage pair or the contract
+// follow-up may call. The lead follow-ups
+// are decided in a pool of their own, the lead share of the ceiling
+// (record.LeadShare): their calls count only against the share, every other
+// call counts only against the ceiling less the share, so a follow-up's
+// outcome never changes what a later slice, triage pair or the contract
+// follow-up may call. A unit decides at
 // once when that holds whatever the unfinished earlier units still call
 // (each is bounded by the calls its tasks may make, callUnit.cap); otherwise
 // it waits until enough of them have ended. The earliest unfinished unit
@@ -108,12 +119,16 @@ func NewSchedule(keys []string) *Schedule {
 		if id != last || id == record.TaskContract {
 			s.units = append(s.units, callUnit{barrier: id == record.TaskContract})
 			l.caps = append(l.caps, 0)
+			l.leadCaps = append(l.leadCaps, 0)
 			l.settled = append(l.settled, false)
 		}
 		u := len(s.units) - 1
 		s.units[u].tasks = append(s.units[u].tasks, i)
 		s.units[u].cap += calls
 		l.caps[u] += calls
+		if followupTask(k) {
+			l.leadCaps[u] += calls
+		}
 		l.unitOf[k] = u
 		l.taskCap[k] = calls
 		s.end, last = i+1, id
@@ -201,7 +216,11 @@ type callLedger struct {
 	// the unit's tasks.
 	taskCap map[string]int
 	caps    []int
-	settled []bool
+	// leadCaps[u] is the part of caps[u] that is the unit's lead follow-up:
+	// the bound of the lead share's calls, the rest being the bound of the
+	// calls counted against the ceiling less the share.
+	leadCaps []int
+	settled  []bool
 	// changed is closed and replaced whenever a unit ends.
 	changed chan struct{}
 	// holdMu makes the triage share be decided once.
@@ -289,13 +308,18 @@ func (l *callLedger) below(ctx context.Context, j analysis.Job, task string, lim
 
 // span is the least and the most the sequential count can be for task: the
 // calls outside every unit (the whole-run roles), the task's unit's own, and
-// each earlier unit's calls, at most its cap while it has not ended.
+// each earlier unit's calls, at most its cap while it has not ended. A lead
+// follow-up counts only the calls of lead follow-ups (against the lead
+// share); every other task counts every call but those (against the
+// ceiling less the share), so an earlier unit's follow-up does not move a
+// later slice's count.
 func (l *callLedger) span(per map[string]int, task string) (low, high int) {
 	unit, inUnit := l.unitOf[task]
+	lead := followupTask(task)
 	byUnit := make([]int, len(l.caps))
 	for k, n := range per {
-		if record.IsPurposeTask(k) {
-			continue // outside the ceiling (record.IsPurposeTask)
+		if record.IsPurposeTask(k) || followupTask(k) != lead {
+			continue // outside the ceiling (record.IsPurposeTask) or the other pool
 		}
 		u, ok := l.unitOf[k]
 		if !ok {
@@ -311,6 +335,12 @@ func (l *callLedger) span(per map[string]int, task string) (low, high int) {
 		}
 		return low, low
 	}
+	bound := func(u int) int {
+		if lead {
+			return l.leadCaps[u]
+		}
+		return l.caps[u] - l.leadCaps[u]
+	}
 	low += byUnit[unit]
 	high = low
 	for u := range unit {
@@ -318,10 +348,30 @@ func (l *callLedger) span(per map[string]int, task string) (low, high int) {
 		if l.settled[u] {
 			high += byUnit[u]
 		} else {
-			high += max(byUnit[u], l.caps[u])
+			high += max(byUnit[u], bound(u))
 		}
 	}
 	return low, high
+}
+
+// followupTask reports a lead follow-up task key (review.leads and
+// review.leads.sNNN), the tasks counted against the lead share.
+func followupTask(key string) bool {
+	_, ok := record.LeadsTask(key)
+	return ok
+}
+
+// poolCalls is the number of counted calls the pool of task bounds: the lead
+// follow-ups' for a follow-up, every other call's for any other task; the
+// purpose exchanges are outside both (record.IsPurposeTask).
+func poolCalls(per map[string]int, task string) int {
+	lead, n := followupTask(task), 0
+	for k, c := range per {
+		if !record.IsPurposeTask(k) && followupTask(k) == lead {
+			n += c
+		}
+	}
+	return n
 }
 
 // capOf is task's own call bound.
@@ -332,13 +382,14 @@ func (l *callLedger) capOf(task string) int {
 	return record.TaskMaxCalls(task)
 }
 
-// ceilingCalls is the number of counted calls the call ceiling bounds:
-// every one but those of the purpose exchanges (record.IsPurposeTask).
+// ceilingCalls is the number of counted calls the call ceiling bounds, both
+// pools together: every one but those of the purpose exchanges
+// (record.IsPurposeTask).
 func ceilingCalls(counts []byte) int {
 	n := 0
-	for line := range strings.SplitSeq(string(counts), "\n") {
-		if line != "" && !record.IsPurposeTask(line) {
-			n++
+	for k, c := range countsByTask(counts) {
+		if !record.IsPurposeTask(k) {
+			n += c
 		}
 	}
 	return n
@@ -375,13 +426,18 @@ func appendCount(j analysis.Job, task string) error {
 	return err
 }
 
-// callsBelow is the one check of the call ceiling: whether the attempt's
-// calls before this task in plan order are fewer than limit, recording one
-// call of the task when count is set and they are. Without a schedule it
-// reads the whole count, which is that number when tasks run one after
-// another.
+// callsBelow is the one check of the call ceiling: whether the calls of the
+// task's pool before it in plan order are fewer than limit, recording one
+// call of the task when count is set and they are. A lead follow-up's pool is
+// the lead share (limit is in the share's calls); every other task's pool is
+// the ceiling less the share, so its limit, given against the ceiling, is
+// lowered by the share here. Without a schedule it reads the whole count,
+// which is that number when tasks run one after another.
 func (s *roleStage) callsBelow(limit int, count bool) (bool, error) {
 	key := s.counterKey()
+	if share := record.LeadShare(s.h.maxCalls(s.j.Scope)); !followupTask(key) && limit != math.MaxInt {
+		limit -= share
+	}
 	if l := ledgerOf(s.ctx); l != nil {
 		return l.below(s.ctx, s.j, key, limit, count)
 	}
@@ -392,10 +448,11 @@ func (s *roleStage) callsBelow(limit int, count bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if count && countsByTask(b)[key] >= record.TaskMaxCalls(key) {
+	per := countsByTask(b)
+	if count && per[key] >= record.TaskMaxCalls(key) {
 		return false, errCallCapExceeded
 	}
-	if ceilingCalls(b) >= limit {
+	if poolCalls(per, key) >= limit {
 		return false, nil
 	}
 	if count {

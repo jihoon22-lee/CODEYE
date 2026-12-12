@@ -226,6 +226,20 @@ func LeadsTaskKey(slot string) string {
 // LeadReason reports a code of an unresolved lead.
 func LeadReason(code string) bool { return slices.Contains(LeadReasons, code) }
 
+// EffectiveNeed is what the platform found for the lead. A callers lead whose
+// cited lines call the symbol without declaring it is read as a definition
+// lead (the resolver finds the callee); such a lead stays a callers lead in
+// its record (Need is the model's) and every target it resolved is a
+// definition (origin context), which is how the record and the report tell
+// that the need was reinterpreted. A callers lead that found callers keeps
+// its need.
+func (l Lead) EffectiveNeed() string {
+	if l.Need == LeadNeedCallers && l.Resolved() && !slices.ContainsFunc(l.Targets, func(t LeadTarget) bool { return t.Origin != "context" }) {
+		return LeadNeedDefinition
+	}
+	return l.Need
+}
+
 // Resolved reports a lead the platform resolved.
 func (l Lead) Resolved() bool { return l.Resolution == LeadResolved }
 

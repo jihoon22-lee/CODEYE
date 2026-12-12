@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -127,11 +128,27 @@ type leadScan struct {
 	refused map[string]string
 	limited bool
 	index   *sourceCalls
+	// fetched holds what the secrets-screened read gave a file the scan looked
+	// at for a name before reading it (lookForName), so reading it later is
+	// not a second read of the blob. mentions says which of those files hold
+	// the name as a whole identifier; a file not in it was not looked at.
+	// limitedMention is set once the limit left unread a file that holds the
+	// name or was not looked at.
+	fetched        map[string]fetchedSource
+	mentions       map[string]bool
+	fetchedBytes   int64
+	limitedMention bool
+}
+
+type fetchedSource struct {
+	text, reason string
+	err          error
 }
 
 func (r *leadResolver) scan() *leadScan {
 	l := &leadScan{r: r, texts: map[string]string{}, readable: map[string]bool{}, refused: map[string]string{}}
 	l.index = r.catalog.calls(l.read)
+	l.index.jsx = true
 	return l
 }
 
@@ -148,7 +165,7 @@ func (l *leadScan) read(e source.Entry) (string, bool, error) {
 		switch reason := l.r.blocked(e.Path); reason {
 		case "":
 		case record.LeadScanLimit:
-			l.limited = true
+			l.limit(e.Path)
 			return "", false, nil
 		default:
 			l.refused[e.Path] = reason
@@ -156,13 +173,13 @@ func (l *leadScan) read(e source.Entry) (string, bool, error) {
 		}
 	}
 	if l.files >= maxScanFiles || *e.Size > maxScanBytes-l.bytes {
-		l.limited = true
+		l.limit(e.Path)
 		return "", false, nil
 	}
 	l.files++
 	l.bytes += *e.Size
 	l.readable[e.Path] = false
-	text, reason, err := l.r.s.reviewSource(e)
+	text, reason, err := l.source(e)
 	if err != nil {
 		return "", false, err
 	}
@@ -171,7 +188,7 @@ func (l *leadScan) read(e source.Entry) (string, bool, error) {
 		l.refused[e.Path] = record.LeadWithheld
 		return "", false, nil
 	case reason == record.ScopeReasonTooLarge:
-		l.limited = true
+		l.limit(e.Path)
 		return "", false, nil
 	case reason != "":
 		return "", false, nil
@@ -184,19 +201,79 @@ func (l *leadScan) read(e source.Entry) (string, bool, error) {
 	return text, true, nil
 }
 
+// limit records that the scan refused path for its file or byte limit (or
+// a file past the review's size limit).
+func (l *leadScan) limit(p string) {
+	l.limited = true
+	if held, looked := l.mentions[p]; !looked || held {
+		l.limitedMention = true
+	}
+}
+
+// source is the secrets-screened text of a file: what lookForName fetched,
+// else a fresh read.
+func (l *leadScan) source(e source.Entry) (string, string, error) {
+	if f, ok := l.fetched[e.Path]; ok {
+		return f.text, f.reason, f.err
+	}
+	return l.r.s.reviewSource(e)
+}
+
+// lookForName looks at the files of paths (entries of the manifest the review
+// may read) for symbol as a whole identifier before the scan spends its file
+// limit, so the files holding it are read first. It reads at most
+// maxScanBytes bytes through the review's own screened read, apart from the
+// scan's file and byte counts, and a file the screen withholds is not looked
+// at (it holds nothing for this). mentions covers the files it reached; files
+// past its byte limit are not looked at and count as holding the name.
+func (l *leadScan) lookForName(symbol string, paths []string) {
+	if l.mentions == nil {
+		l.mentions, l.fetched = map[string]bool{}, map[string]fetchedSource{}
+	}
+	for _, p := range paths {
+		if _, looked := l.mentions[p]; looked {
+			continue
+		}
+		e, ok := l.r.catalog.files[p]
+		if !ok || e.Size == nil || e.Kind != "file" || e.SHA256 == "" || e.ExcludedReason != "" || l.r.s.ctx.Err() != nil {
+			continue
+		}
+		if l.readable[p] {
+			l.mentions[p] = holdsWord(l.texts[p], symbol)
+			continue
+		}
+		if *e.Size > maxScanBytes-l.fetchedBytes {
+			break
+		}
+		l.fetchedBytes += *e.Size
+		text, reason, err := l.r.s.reviewSource(e)
+		l.fetched[p] = fetchedSource{text, reason, err}
+		l.mentions[p] = err == nil && reason == "" && holdsWord(text, symbol)
+	}
+}
+
+// mayHold reports a file that may hold the name lookForName looked for: not
+// looked at, or looked at and holding it.
+func (l *leadScan) mayHold(p string) bool {
+	held, looked := l.mentions[p]
+	return !looked || held
+}
+
 // missing is the reason of a lead the scan found nothing for: a file it
 // was not allowed to read that the lead may point into (relevant), then its
 // limit, then notFound. The scan reads every file the anchor's file calls
-// into, so a refused file of another call never names the reason.
-func (l *leadScan) missing(notFound string, relevant func(string) bool) string {
+// into, so a refused file of another call never names the reason. After a
+// look for the name (lookForName) the limit is the one that left a file
+// holding the name unread.
+func (l *leadScan) missing(notFound string, relevant func(path, reason string) bool) string {
 	for _, reason := range []string{record.LeadWithheld, record.LeadOutsideChange, record.LeadOutsideScope, record.LeadGenerated, record.LeadSecondary} {
-		for p, r := range l.refused {
-			if r == reason && relevant(p) {
+		for _, p := range slices.Sorted(maps.Keys(l.refused)) {
+			if l.refused[p] == reason && relevant(p, reason) {
 				return reason
 			}
 		}
 	}
-	if l.limited {
+	if l.limited && (l.mentions == nil || l.limitedMention) {
 		return record.LeadScanLimit
 	}
 	return notFound
@@ -211,7 +288,7 @@ func callAt(text, symbol string) bool {
 // definition leads read every file leadDefinitionLanguage names.
 func leadLanguage(p string) bool {
 	switch path.Ext(p) {
-	case ".go", ".java", ".c", ".cc", ".cpp", ".cxx", ".c++", ".rs":
+	case ".go", ".java", ".c", ".cc", ".cpp", ".cxx", ".c++", ".rs", ".jsx", ".tsx":
 		return true
 	}
 	return callLanguage(p) != ""
@@ -267,18 +344,31 @@ func (r *leadResolver) resolve(l record.Lead, anchor record.Excerpt) (record.Lea
 	if !supported {
 		return unresolved(record.LeadLanguage)
 	}
-	// A definition lead's call is checked where it binds (definitions).
-	if l.Need == record.LeadNeedCallers && !symbolAt(anchor.Text, l.Symbol) {
-		return unresolved(record.LeadSymbolNotAtAnchor)
-	}
+	// A definition lead's call is checked where it binds (definitions); a
+	// callers lead's declaration where the callers are found (callers).
 	scan := r.scan()
 	var hits []leadHit
 	var reason string
 	var err error
-	if l.Need == record.LeadNeedDefinition {
+	need := l.Need
+	if need == record.LeadNeedDefinition {
 		hits, reason, err = r.definitions(scan, l.Symbol, anchor)
 	} else {
 		hits, reason, err = r.callers(scan, l.Symbol, anchor)
+		if err == nil && (reason == record.LeadSymbolNotAtAnchor || reason == record.LeadCallersMissing) {
+			// The cited lines do not declare the symbol: a call of it there
+			// asks what the callee is, so the lead is read as a definition
+			// lead (record.Lead.EffectiveNeed). A call that binds nothing
+			// leaves the callers outcome, except that a lead whose symbol is
+			// not declared there gets the call's own reason.
+			defs, defReason, defErr := r.definitions(scan, l.Symbol, anchor)
+			switch {
+			case defErr != nil:
+				err = defErr
+			case defReason == "" && len(defs) > 0, reason == record.LeadSymbolNotAtAnchor && defReason != record.LeadSymbolNotAtAnchor:
+				hits, reason, need = defs, defReason, record.LeadNeedDefinition
+			}
+		}
 	}
 	if err != nil {
 		if r.s.ctx.Err() != nil {
@@ -381,7 +471,7 @@ func (r *leadResolver) resolve(l record.Lead, anchor record.Excerpt) (record.Lea
 	case sentAll:
 		l.InRequest = inRequest
 		return unresolved(record.LeadInRequest)
-	case l.Need == record.LeadNeedDefinition:
+	case need == record.LeadNeedDefinition:
 		return unresolved(record.LeadDefinitionMissing)
 	}
 	return unresolved(record.LeadCallersMissing)
@@ -770,19 +860,29 @@ func (r *leadResolver) callers(scan *leadScan, symbol string, anchor record.Exce
 			}
 		}
 		// The expansion reads through the lead's scan: one file and byte limit
-		// for the lead, and no file the lead may not read.
+		// for the lead, and no file the lead may not read. A package
+		// function's callers name it, so the package's files that do not
+		// hold the name are not read at all.
+		dir := path.Dir(anchor.Path)
+		var siblings []string
+		for _, q := range r.catalog.ordered {
+			if strings.HasSuffix(q, ".go") && path.Dir(q) == dir {
+				siblings = append(siblings, q)
+			}
+		}
+		scan.lookForName(symbol, siblings)
 		read := func(e source.Entry) (string, bool, error) {
 			callerFiles[e.Path] = true
 			return scan.read(e)
 		}
 		found, lims, err := expandWithin(r.s.ctx, r.s.j.Snapshot, normalizedScope(r.s.j.Scope), []record.Excerpt{narrow},
 			[]record.CandidateText{{Evidence: []string{narrow.ID}}}, r.s.secretFiles(), changed,
-			expansionCaps{count: 2 * record.MaxLeadTargets, bytes: 2 * record.MaxLeadTargets * maxWindowBytes, read: read})
+			expansionCaps{count: 2 * record.MaxLeadTargets, bytes: 2 * record.MaxLeadTargets * maxWindowBytes, read: read, mentions: scan.mayHold})
 		if err != nil {
 			return nil, "", err
 		}
 		if slices.Contains(lims, limCallersOutside) {
-			scan.limited = true
+			scan.limited, scan.limitedMention = true, true
 		}
 		for i := range found {
 			if found[i].Symbol == symbol {
@@ -791,17 +891,28 @@ func (r *leadResolver) callers(scan *leadScan, symbol string, anchor record.Exce
 			}
 		}
 	}
-	order := []string{anchor.Path}
+	// The files holding the name as a whole identifier come first, in review
+	// order, so the scan's file limit is spent on files that can hold a
+	// caller; the others follow in review order (a call through an import
+	// alias does not hold the name) and are read only while the limit
+	// leaves room. The limit then counts as reached (lead_scan_limit) only
+	// when it left a file holding the name unread.
+	var candidates []string
 	lang := record.SourceEcosystem(anchor.Path)
 	for e := range r.g.orderedFiles() {
 		if e.Path != anchor.Path && record.SourceEcosystem(e.Path) == lang && windowKind(e.Path) != "" && r.blocked(e.Path) == "" {
-			order = append(order, e.Path)
+			candidates = append(candidates, e.Path)
 		}
 	}
-	for _, p := range order {
+	scan.lookForName(symbol, candidates)
+	order := []string{anchor.Path}
+	order = append(order, slices.DeleteFunc(slices.Clone(candidates), func(p string) bool { return !scan.mentions[p] })...)
+	order = append(order, slices.DeleteFunc(slices.Clone(candidates), func(p string) bool { return scan.mentions[p] })...)
+	for i, p := range order {
 		if len(hits) >= 2*record.MaxLeadTargets || scan.files >= maxScanFiles {
 			if scan.files >= maxScanFiles {
 				scan.limited = true
+				scan.limitedMention = scan.limitedMention || slices.ContainsFunc(order[i:], scan.mayHold)
 			}
 			break
 		}
@@ -829,7 +940,34 @@ func (r *leadResolver) callers(scan *leadScan, symbol string, anchor record.Exce
 	// What the scan refused while reading the callees of those files never
 	// names the reason.
 	if len(hits) == 0 {
-		return nil, scan.missing(record.LeadCallersMissing, func(p string) bool { return callerFiles[p] }), nil
+		// Without the symbol on the cited lines no found declaration of it
+		// holds them (a Go lead is checked above): the model cited lines
+		// that are not the function's.
+		if !strings.HasSuffix(anchor.Path, ".go") && !symbolAt(anchor.Text, symbol) {
+			if scan.limited && scan.limitedMention {
+				return nil, record.LeadScanLimit, nil
+			}
+			return nil, record.LeadSymbolNotAtAnchor, nil
+		}
+		return nil, scan.missing(record.LeadCallersMissing, func(p, reason string) bool {
+			if !callerFiles[p] {
+				return false
+			}
+			// A withheld file decides the reason only when it holds the
+			// name: one that cannot hold a caller of it is not why none was
+			// found. Its bytes are tested for the name and go nowhere else
+			// (the closed world searches withheld sources the same way); one
+			// whose bytes cannot be read stays a possible caller.
+			if reason != record.LeadWithheld {
+				return true
+			}
+			e, ok := r.catalog.files[p]
+			if !ok || e.Size == nil {
+				return true
+			}
+			text, read, err := r.s.worldBytes(e)
+			return err != nil || !read || holdsWord(text, symbol)
+		}), nil
 	}
 	return hits, "", nil
 }
