@@ -2178,3 +2178,12 @@
 - **화면.** run 화면의 `recovery.on_confirm`(`finish`·`retry`)이 확인 전에 할 일을 말한다. `finish`면 화면은 보고서를 보이고, "분석은 끝났고 정리 확인만 남았다", "확인해도 다시 실행하지 않는다"고 말하며 단추는 **확인만 기록**이다. `codeye run status`는 `on confirm` 줄을 적는다.
 - 대안으로 게시와 함께 run을 `completed`·`partial`로 끝내고 attempt만 `recovery_required`로 남기는 것을 검토했다. 그러면 run 상태로 판단하는 곳마다 attempt를 따로 봐야 하고, 하나라도 놓치면 확인되지 않은 정리를 끝난 것으로 다루게 되므로 채택하지 않았다.
 - 자세한 동작: [완료와 정리](EXECUTION.md#완료와-정리) · [lease와 만료](EXECUTION.md#lease와-만료) · [정리 확인](API.md#정리-확인) · [중단 확인 필요](GUIDE.md#중단-확인-필요)
+
+**A141 — 스냅샷에 있는 자산 파일의 부수효과 import는 의존성 공백이 아니다.** (기록 2026-12-12) REQ-007/013과 TC-1200~TC-1204에 대해 다음을 확정한다. 운영 실행에서 Vite 프런트엔드 두 개가 의존성을 받은 뒤에도 `./styles/fonts.css` 같은 import 하나가 TS2882로 tsc와 type-aware ESLint를 `dependency_unavailable`로 끝내고 모듈의 모든 타입 진단을 보류시켰다.
+
+- TypeScript 6.0.3은 해석하지 못한 모든 부수효과 import를 TS2882로 보고하며, 없는 패키지·없는 파일·있는 자산 파일의 메시지가 같다. 진단 하나로는 가를 수 없으므로 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 가른다. 상대 경로이고 스냅샷 안의 코드가 아닌 파일이면 자산이다.
+- 자산 import는 공백도 관찰도 아닌 한계(`side_effect_asset_imports_unresolved`)다. 나머지 진단은 보고한다. 패키지·없는 파일·폴더·코드 파일·스냅샷 밖 경로는 전과 같이 공백이다. TS2882를 공백 코드에서 빼거나 `--noUncheckedSideEffectImports false`를 주는 방법은, 없는 패키지의 import까지 조용히 지우므로 택하지 않았다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같고 같은 입력에서 달라지는 것은 전에 `failed`였던 실행이 끝까지 가는 것뿐이다. 이전 실행에는 이 import가 있는 모듈의 관찰이 없었으므로 A26의 규칙 문맥과 A61·TC-104의 비교는 끊기지 않고, 규칙 팩 버전은 올리지 않는다. 보고서 생성기도 바뀌지 않는다.
+- 같은 변경에서 errcheck의 링크 확인이 이 attempt의 의존성 작업이 설치한 `node_modules` 트리 안을 걷지 않게 했다(gitleaks와 같은 규칙). 전에는 JS 의존성을 받은 모든 저장소에서 `workspace_link_refused`로 실행되지 않았다. 저장소 자신의 트리의 링크는 그대로 거부한다.
+- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)
+

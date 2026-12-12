@@ -531,6 +531,7 @@
     "secret_values_withheld": "비밀값과 그 일부·해시는 저장하지 않고 규칙과 위치만 남김 (참고)",
     "seeded_from_operator_cache": "노드에 이미 있던 모듈 캐시를 먼저 읽음 (참고)",
     "semantic_conflicts_not_assessed": "탐색은 안내끼리의 의미 충돌을 판단하지 않음 — 문서 역할이 판단함 (참고)",
+    "side_effect_asset_imports_unresolved": "스냅샷에 있는 스타일시트·이미지 같은 파일을 부수효과로 import한 구문을 TypeScript가 해석하지 않음. 번들러가 읽는 파일이라 의존성 공백으로 세지 않고 나머지 타입 진단은 보고함 (참고)",
     "single_target_python_version": "모듈마다 대상 Python 버전·플랫폼 하나만 검사해 조건부 import·버전 분기는 그 조합에서만 봄 (범위 공백)",
     "snapshot_integrity_failed": "스냅샷 파일이 기록된 manifest(해시)와 맞지 않아 작업을 실행하지 않음 (실패)",
     "snapshot_unavailable": "고정 스냅샷을 열지 못해 탐색을 하지 못함 (실패)",

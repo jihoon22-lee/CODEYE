@@ -1,0 +1,3 @@
+src/main.ts(1,8): error TS2882: Cannot find module or type declarations for side-effect import of './styles/main.css'.
+src/main.ts(2,8): error TS2882: Cannot find module or type declarations for side-effect import of './styles/main.css?inline'.
+src/main.ts(4,14): error TS2322: Type 'string' is not assignable to type 'number'.
