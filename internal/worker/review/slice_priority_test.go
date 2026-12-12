@@ -124,9 +124,9 @@ func TestTierStaysAheadOfClass(t *testing.T) {
 	}
 }
 
-// TC-1223: the plan packs primary chunks before secondary ones too, so the
-// run-time order and the plan agree on the class of every slot.
-func TestPlanAndRunTimeAgreeOnSlotClasses(t *testing.T) {
+// TC-1223: the plan packs primary chunks before secondary ones, the order the
+// run-time scheduler follows (TestPrimaryWindowsFillSlotsBeforeSecondary).
+func TestPlannedSlotsPackPrimaryBeforeSecondary(t *testing.T) {
 	files := map[string]int64{"go.mod": 40}
 	for i := range 40 {
 		files[fmt.Sprintf("core/f%02d.go", i)] = 900
@@ -214,6 +214,9 @@ func TestScopeReportsRootModuleOfTestInputSecondary(t *testing.T) {
 		"core/go.mod": "module example.org/core\n\ngo 1.23\n", "core/a.go": "package core\n\nfunc A() int { return 1 }\n",
 		"package.json": "{}\n", "fixtures/js/a.js": "export const a = 1;\n", "fixtures/js/b.js": "export const b = 2;\n",
 		"pyproject.toml": "[project]\nname = \"x\"\n", "app.py": "def run():\n    return 1\n", "fixtures/py/case.py": "x = 1\n",
+		// A root module of generated files only: ordered by path, reported
+		// by what the files hold.
+		"Cargo.toml": "[package]\nname = \"gen\"\n", "src/api.rs": "// @generated\npub fn f() {}\n",
 	}
 	j := treeJob(t, tree)
 	s := &roleStage{h: Handler{Static: vetStub{}, Budget: smallBudget}, ctx: t.Context(), j: j, role: record.StageLeads}
@@ -227,7 +230,7 @@ func TestScopeReportsRootModuleOfTestInputSecondary(t *testing.T) {
 		classes[m.ID] = m.Class
 		ids = append(ids, m.ID)
 	}
-	if classes["javascript:."] != record.ClassSecondary || classes["python:."] != record.ClassPrimary || classes["go:core"] != record.ClassPrimary {
+	if classes["javascript:."] != record.ClassSecondary || classes["python:."] != record.ClassPrimary || classes["go:core"] != record.ClassPrimary || classes["rust:."] != record.ClassSecondary {
 		t.Fatalf("classes %v", classes)
 	}
 	if slices.Index(ids, "javascript:.") < slices.Index(ids, "python:.") {
@@ -239,5 +242,30 @@ func TestScopeReportsRootModuleOfTestInputSecondary(t *testing.T) {
 	}
 	if _, err := record.DecodeScope(mustRead(t, scopePath(j)), scopeExpect(j)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TC-1223: the slot estimate keeps the visit order it had, so the planned slot
+// count (and with it the task keys of a pinned retry) does not depend on how the
+// overview now orders mixed and test-input-only modules; where no module mixes
+// the classes the two orders are the same.
+func TestEstimateOrderMatchesOverviewWithoutMixedModules(t *testing.T) {
+	files := map[string]int64{"go.mod": 40, "a/a.go": 300, "b/b.go": 300, "pkg/mod/go.mod": 40, "pkg/mod/m.go": 300, "web/package.json": 40, "web/x.ts": 200}
+	for i := range 5 {
+		files[fmt.Sprintf("fixtures/m%d/go.mod", i)] = 40
+		files[fmt.Sprintf("fixtures/m%d/main.go", i)] = 300
+	}
+	for _, changed := range [][]string{nil, {"a/a.go", "fixtures/m1/main.go"}} {
+		g := planCodeGroupsFor(syntheticManifest(files), domain.Scope{Kind: "full"}, record.DefaultSecondary, changed)
+		var now, estimate []string
+		for e := range g.orderedFiles() {
+			now = append(now, e.Path)
+		}
+		for e := range g.forEstimate().orderedFiles() {
+			estimate = append(estimate, e.Path)
+		}
+		if !slices.Equal(now, estimate) {
+			t.Fatalf("overview %v, estimate %v", now, estimate)
+		}
 	}
 }
