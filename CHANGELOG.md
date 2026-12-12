@@ -4,6 +4,7 @@
 
 | 영역 | 달라진 점 |
 |---|---|
+| mypy의 `syntax` 코드 | mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 주는데(exit 1), 이를 멈춘 구문 오류로 읽어 작업이 `exit_status_mismatch`로 실패했다. 멈춘 파일에 다른 레코드가 함께 나오면(같은 파일의 `Function has duplicate type signatures`) `output_unparsed`로 실패했다(black의 시험 자료). 이제 exit 1의 `syntax`는 처리한 파일의 관찰이고, 멈춘 파일의 다른 레코드는 건너뛴다 |
 | 스텁이 옆에 있는 Python 소스 | `x.py`와 `x.pyi`가 같은 디렉터리에 있으면(orjson의 `pysrc/orjson/__init__.py`·`__init__.pyi`, black의 시험 자료) mypy에 둘을 함께 주어 `Duplicate module named`(exit 2)로 멈추고 모듈 전체가 `mypy_failed`였다. 이제 스텁만 준다. mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(2.4.1 실측). 빠진 소스는 `stub_shadowed_sources_not_type_checked`와 `stub_shadowed_files`에 남는다 |
 | 다른 관리자를 적은 프로젝트의 pnpm | pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트(zod: `nub@0.8.3`과 `pnpm-lock.yaml`)에서 `--version`부터 `This project is configured to use nub`로 거부했고, 의존성 받기가 도구 문제인 `toolchain_unavailable`로 끝났다. `npm_config_package_manager_strict=false`를 환경에 더해 거부를 경고로 바꾼다(10.28.0 실측, 11.29.1은 원래 실행됨). 그 뒤 설치가 lockfile에 없는 항목으로 멈추면(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY`) 원인 그대로 `lockfile_outdated`로 남긴다 |
 | dependency-cruiser의 반복 항목 | dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`)을 대상 전용 항목으로 적는데, 그 파일이 분석 범위에도 있으면 같은 `source`가 분석한 항목과 대상 전용 항목으로 두 번 나온다(18.8.0, zod 저장소: TypeScript 파일이 import한 `vitest.root.mjs`). 이를 같은 소스의 중복으로 보아 작업이 `output_unparsed`로 실패했다. 이제 직접 분석한 항목이 있는 파일의 대상 전용 항목은 건너뛴다. 분석한 항목끼리 겹치면 여전히 `output_unparsed`다 |

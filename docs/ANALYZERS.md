@@ -1781,7 +1781,7 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 |---|---|---|
 | ruff | 0 + 레코드 없음 / 1 + 레코드 | 성공. 처리 파일은 `ruff.files` 실행의 `--show-files` 목록 |
 | ruff | 0·1이 레코드와 어긋남 / 2 | `exit_status_mismatch` / `ruff_failed` |
-| mypy | 0 + 오류 없음 / 1 + 오류(blocking·구문 없음) | 성공. 처리 파일은 `--lineprecision-report`의 모듈과 계획 파일 대조 |
+| mypy | 0 + 오류 없음 / 1 + 오류(blocking 없음) | 성공. 처리 파일은 `--lineprecision-report`의 모듈과 계획 파일 대조 |
 | mypy | 2 + 구문 오류 | 그 파일을 빼고 다시 실행(`mypy.check.r01`…, 최대 32회). 다시 실행할 수 없으면 `source_syntax_errors`, 제한시간이 다하면 `timed_out`(`mypy_reruns_time_limit_reached`) |
 | mypy | 2 그 밖 | `mypy_failed` |
 | pyright | 0·1이 summary 오류 수와 맞음 | 성공. `filesAnalyzed`가 계획 파일 수와 같을 때만 처리 파일 인정 |
@@ -1795,6 +1795,8 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
   - 남은 시간이 없으면 재실행을 시작하지 않고 찾은 구문 오류를 남긴 채 `timed_out`이다.
   - 재실행은 빠진 파일의 모듈을 scratch 설정의 모듈 절(`follow_imports = skip`)로 건너뛴다.
     - 남은 파일이 그 모듈을 import하면 mypy가 같은 구문 오류에서 다시 멈추기 때문이다(실측).
+  - mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 준다(2.4.1 실측: `Type signature has too few parameters`는 exit 1이고 모든 파일을 검사한다). exit 1인 실행의 `syntax` 레코드는 처리한 파일의 보통 관찰이고, 그 파일은 구문 오류 파일로 세지 않는다.
+  - 멈춘 실행(exit 2)에서는 멈춘 파일에 `syntax`가 아닌 레코드가 함께 나올 수 있다(같은 파일의 `Function has duplicate type signatures`, 실측). 그 레코드는 건너뛰고 파일의 첫 구문 오류만 관찰로 남긴다. 멈춘 파일이 아닌 파일의 레코드가 섞이면 여전히 `output_unparsed`다.
 - 구문 오류에서 멈추는 실행은 빠르므로(실측: 파일 세 개, 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
   - 그래서 구문 오류 파일이 32개를 넘으면 작업은 `source_syntax_errors`로 실패한다.
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.

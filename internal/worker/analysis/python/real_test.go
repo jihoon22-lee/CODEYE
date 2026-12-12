@@ -446,6 +446,42 @@ func checkMypyStubNextToSource(t *testing.T, r realRun) {
 	}
 }
 
+// TC-1320: mypy gives the code "syntax" to a type comment error that does
+// not stop it (exit 1, every file checked). The record is an observation of
+// a file mypy processed, not an unparsable file.
+func TestRealMypySyntaxCodeWithoutStop(t *testing.T) {
+	checkMypySyntaxCodeWithoutStop(t, runReal(t, newMypyT(t), "typecomment", "mypy"))
+}
+
+func checkMypySyntaxCodeWithoutStop(t *testing.T, r realRun) {
+	t.Helper()
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check")
+	wantProcessed(t, r.doc, "app.py", "typed.py")
+	if got := rulesOf(r.doc, false); got["syntax"] != 1 || got["misc"] != 1 || got["return-value"] != 1 || len(got) != 3 {
+		t.Fatalf("rules %v", got)
+	}
+	if slices.Contains(r.doc.Limitations, LimUnparsable) || r.doc.Coverage.Units[UnitSyntaxError] != 0 {
+		t.Fatalf("limitations %v coverage %+v", r.doc.Limitations, r.doc.Coverage)
+	}
+}
+
+// TC-1320: a file mypy stops at can carry other records than the syntax
+// error (a type comment error of the same file). The file is left out of
+// the rerun and its first syntax error is its one observation.
+func TestRealMypyStoppedFileWithOtherRecords(t *testing.T) {
+	checkMypyStoppedFileWithOtherRecords(t, runReal(t, newMypyT(t), "typecommentstop", "mypy"))
+}
+
+func checkMypyStoppedFileWithOtherRecords(t *testing.T, r realRun) {
+	t.Helper()
+	checkUnparsable(t, r, "syntax", []string{"app.py"}, "typed.py")
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.r01")
+	if got := rulesOf(r.doc, false); got["syntax"] != 1 || got["return-value"] != 1 || len(got) != 2 {
+		t.Fatalf("rules %v: want the first syntax error and return-value", got)
+	}
+}
+
 // A healthy file that imports the unparsable one: the rerun skips that
 // module (follow_imports = skip in a scratch configuration) instead of
 // stopping at its syntax error again (TC-191).

@@ -439,6 +439,20 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 		}
 		sha := obsdoc.SHA256Hex(r.Stdout.Data)
 		errors, blocking, runSyntax := 0, false, 0
+		// mypy gives the code "syntax" to errors that stop it (exit 2) and
+		// to type comment errors that do not (exit 1 with every file
+		// checked, measured with 2.4.1). Only a run that stopped leaves the
+		// file out; the stopped file's other records are the parser's too.
+		stopped := r.Status == executor.StatusExited && pack.ExitCode(r) == 2
+		stoppedAt := map[string]bool{}
+		if stopped {
+			for _, el := range ls.Values {
+				var rec mypyRecord
+				if decodeStrict(el.Raw, &rec) == nil && rec.File != nil && rec.Code != nil && *rec.Code == "syntax" {
+					stoppedAt[*rec.File] = true
+				}
+			}
+		}
 		for _, el := range ls.Values {
 			var rec mypyRecord
 			if err := decodeStrict(el.Raw, &rec); err != nil || rec.File == nil || rec.Line == nil || rec.Column == nil || rec.EndLine == nil || rec.EndColumn == nil ||
@@ -455,11 +469,16 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 			}
 			ref := obsdoc.RawRef{Execution: name, Stream: "stdout", StreamSHA256: sha, RecordIndex: el.Index, ByteStart: el.Start, ByteEnd: el.End}
 			switch {
-			case code == "syntax":
+			case code == "syntax" && stopped:
 				// The file is left out of the next run; its syntax error is
 				// the file's observation.
 				runSyntax++
 				bd.unparsable(syntax, code, sev, *rec.Message, *rec.File, &place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}, ref)
+				continue
+			case stoppedAt[*rec.File]:
+				// Another record of a file mypy stopped at (a type comment
+				// error next to the syntax error): the file is unparsable
+				// and its first syntax error is its observation.
 				continue
 			case !last:
 				// A run that stopped at a syntax error reports nothing else.
