@@ -18,8 +18,10 @@ import (
 const pollInterval = 20 * time.Millisecond
 
 // reapCheckWindow bounds afterReap's wait for the emptied group to vanish
-// and for escaped descendants to end.
-const reapCheckWindow = time.Second
+// and for escaped descendants to end. It is a variable only so a test can
+// widen it: a race-instrumented helper sleeps a second on exit, longer than
+// the window itself.
+var reapCheckWindow = time.Second
 
 func platformCheck() *specError { return nil }
 

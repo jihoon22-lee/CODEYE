@@ -218,6 +218,11 @@ func TestEscapedDescendantThatEndsShortlyIsConfirmed(t *testing.T) {
 	ws := newWorkspace(t)
 	spec := helperSpec(t, ws, "escape-via-member", "300ms")
 	spec.Grace = 200 * time.Millisecond
+	// The escapee is this test binary: built with the race detector it
+	// sleeps a second on exit, so the window is widened to keep "ended
+	// within the re-check" true whatever the build.
+	defer func(d time.Duration) { reapCheckWindow = d }(reapCheckWindow)
+	reapCheckWindow = 10 * time.Second
 	res := run(t, spec)
 	escapee := readPidFile(t, filepath.Join(ws, "escapee"))
 	defer syscall.Kill(escapee, syscall.SIGKILL)
