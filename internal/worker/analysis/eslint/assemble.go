@@ -373,6 +373,9 @@ func assemble(in assembleInput) obsdoc.Document {
 				case !ok:
 					addLim(&limitations, "tool_notices")
 					continue
+				case scope == "file" && jsts.SideEffectAsset(code, rel, body, in.Files):
+					addLim(&limitations, jsts.LimAssetImports)
+					continue
 				case jsts.IsGap(code):
 					gap = true
 					te.Kind = "dependency"

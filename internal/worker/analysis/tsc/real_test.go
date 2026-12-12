@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
@@ -39,6 +40,12 @@ const (
 	// an independent type error: all withheld in a gap run (docs/ANALYZERS.md#의존성-공백).
 	fixGap    = "import { z } from \"zod\";\n\nexport const schema = z.object({ name: z.string() });\n\nexport const names = schema.parse({}).items.map((x) => x.name);\n\nexport const n: number = \"x\";\n"
 	fixSyntax = "export const = 1;\n"
+	// side-effect imports of a stylesheet that is in the snapshot (the way a
+	// bundler front end loads its styles) next to an independent type error.
+	fixAssets = "import \"./styles/main.css\";\nimport \"./styles/main.css?inline\";\n\nexport const n: number = \"x\";\n"
+	// the same plus one stylesheet that is not in the snapshot.
+	fixAssetGap = "import \"./styles/main.css\";\nimport \"./styles/missing.css\";\n\nexport const n: number = \"x\";\n"
+	fixStyles   = "body { margin: 0; }\n"
 	// solution-style config (files: [] plus references), the Vite layout.
 	fixSolution    = "{\"files\":[],\"references\":[{\"path\":\"./tsconfig.app.json\"},{\"path\":\"./tsconfig.node.json\"}]}\n"
 	fixSolutionApp = "{\"compilerOptions\":{" + opts + ",\"composite\":true},\"include\":[\"src\"]}\n"
@@ -147,6 +154,29 @@ func TestRealTscDependencyGap(t *testing.T) {
 	}
 	if kinds["dependency"] != 1 || kinds["withheld"] < 1 || doc.Coverage.ProcessedPaths != nil || doc.Coverage.Units[FileGap] != 1 {
 		t.Fatalf("tool errors %v %+v coverage %+v", kinds, doc.ToolErrors, doc.Coverage)
+	}
+}
+
+// TC-1202: TypeScript 6.0.3 reports every side-effect import it cannot
+// resolve as TS2882, a stylesheet that exists included. The existing file is
+// not a dependency gap: the task succeeds, the independent type error is an
+// observation and the import is a limitation. A stylesheet that is not in the
+// snapshot stays a dependency gap.
+func TestRealTscSideEffectAssetImports(t *testing.T) {
+	a := newReal(t)
+	fx := packtest.NewFixture(t, "", caseFiles(map[string]string{"tsconfig.json": fixConfig, "src/main.ts": fixAssets, "src/styles/main.css": fixStyles}), domain.Scope{})
+	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "assets", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || len(doc.Observations) != 1 || doc.Observations[0].RuleID != "TS2322" || !slices.Contains(doc.Limitations, jsts.LimAssetImports) {
+		t.Fatalf("assets %s/%s %+v %v %+v", res.Status, res.Reason, doc.Outcome, doc.Limitations, doc.ToolErrors)
+	}
+	fx = packtest.NewFixture(t, "", caseFiles(map[string]string{"tsconfig.json": fixConfig, "src/main.ts": fixAssetGap, "src/styles/main.css": fixStyles}), domain.Scope{})
+	res = packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "assetgap", res)
+	doc, _ = jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 {
+		t.Fatalf("assetgap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
 	}
 }
 

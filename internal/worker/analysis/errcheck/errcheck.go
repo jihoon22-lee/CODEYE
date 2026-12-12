@@ -140,7 +140,11 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		_, local, ok := govet.ParseModEdit(mod.Stdout.Data)
 		if !ok || len(govet.EscapingReplaces(local, module)) > 0 {
 			outcome.Fail(domain.TaskUnsupported, "go_module_unavailable", obsdoc.ExitNotRun)
-		} else if !anypack.LinkFreeTree(run.Workspace, []string{"."}) {
+		} else if !anypack.LinkFreeTreeExcept(run.Workspace, []string{"."}, anypack.InstalledTrees(job)) {
+			// The dependency trees this attempt installed hold the package
+			// manager's own links and are not Go packages; every other
+			// link in the copy is refused so go list cannot be steered
+			// out of the workspace.
 			outcome.Fail(domain.TaskUnsupported, anypack.ReasonWorkspaceLink, obsdoc.ExitNotRun)
 		} else {
 			listSpec := spec

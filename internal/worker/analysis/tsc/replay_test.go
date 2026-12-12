@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
@@ -27,6 +28,8 @@ func replayFiles(t *testing.T, name string) map[string]string {
 		"extends":    {"tsconfig.json": fixPackageExt, "src/a.ts": fixClean},
 		"no-inputs":  {"tsconfig.json": fixNoInputs, "src/a.ts": fixClean},
 		"deprecated": {"tsconfig.json": fixDeprecated, "src/a.ts": fixTypeErr},
+		"assets":     {"tsconfig.json": fixConfig, "src/main.ts": fixAssets, "src/styles/main.css": fixStyles},
+		"assetgap":   {"tsconfig.json": fixConfig, "src/main.ts": fixAssetGap, "src/styles/main.css": fixStyles},
 	}
 	if name == "monorepo" {
 		return jststest.MonorepoFiles(t, 4)
@@ -80,6 +83,8 @@ func TestReplayTscCaptures(t *testing.T) {
 		{"extends", "tsc", domain.TaskFailed, ReasonExtendsUnresolved, nil, -1},
 		{"no-inputs", "tsc", domain.TaskUnsupported, ReasonNoInputs, nil, 0},
 		{"deprecated", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 1},
+		{"assets", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 1},
+		{"assetgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, doc := replayRun(t, c.name, c.key, nil)
@@ -92,6 +97,21 @@ func TestReplayTscCaptures(t *testing.T) {
 			}
 			if (c.processed < 0) != (doc.Coverage.ProcessedPaths == nil) || (c.processed >= 0 && len(doc.Coverage.ProcessedPaths) != c.processed) {
 				t.Fatalf("%s: processed %v", c.name, doc.Coverage.ProcessedPaths)
+			}
+			if hasAssets := slices.Contains(doc.Limitations, jsts.LimAssetImports); hasAssets != (c.name == "assets" || c.name == "assetgap") {
+				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
+			}
+			if c.name == "assetgap" {
+				// only the stylesheet that is not in the snapshot is a gap.
+				var deps []string
+				for _, te := range doc.ToolErrors {
+					if te.Kind == "dependency" {
+						deps = append(deps, te.Message)
+					}
+				}
+				if len(deps) != 1 || !strings.Contains(deps[0], "missing.css") {
+					t.Fatalf("assetgap dependency errors %v", deps)
+				}
 			}
 			if c.name == "gap" {
 				kinds := map[string]int{}

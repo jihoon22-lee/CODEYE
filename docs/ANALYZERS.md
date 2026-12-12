@@ -1868,6 +1868,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 해석되지 않는 모듈·타입은 coverage 공백이며 결함이나 clean으로 세지 않는다. 공백 코드는 `jsts.GapCodes`(TS2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026)다.
 
+- **부수효과 import의 자산 파일은 공백이 아니다.** TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다. 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일(스타일시트·이미지·글꼴)의 메시지가 같으므로 진단만으로는 가를 수 없다(실제 tsc로 확인했다. 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다). 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 지정자가 `./`·`../`로 시작하고(`?`·`#` 뒤는 번들러의 몫이라 뺀다), 스냅샷 안의 파일을 가리키며, 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니면 자산 import다. 번들러가 읽는 파일이고 import는 타입을 더하지 않으므로 프로그램의 타입은 완전하다. 이 진단은 공백도 관찰도 아니고 한계 `side_effect_asset_imports_unresolved` 하나로 남으며(원시 출력에는 그대로 있다), 나머지 타입 진단은 보류하지 않는다. 패키지 지정자, 스냅샷에 없는 파일, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)는 공백으로 남는다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다. 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다([A141](DECISIONS.md)).
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
@@ -1879,7 +1880,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - program 진단은 검사할 파일 중 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙는다.
   - 공백이나 설정 오류가 있으면 모든 진단을 보류한다(`diagnostics_withheld_incomplete_types`).
   - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
-- tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다.
+- tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다. `vite.config.ts`처럼 프로그램 밖 설정 파일에 ESLint가 내는 "not found in any of the provided project(s)"는 이 경우이며 한계 `files_outside_tsconfig_program`만 남기고 작업을 실패시키지 않는다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
 - 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 import(자기 패키지의 `..`·`dist`)나 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).
 
@@ -2171,7 +2172,7 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - **계획.** 분석 하나당 작업 하나(`lizard`, `jscpd`, `gitleaks`, 모듈 `.`, 패턴은 범위 루트)다. lizard·jscpd는 범위에 지원 언어 소스(`pack.SourceFiles`)가 있고 그 도구가 받을 파일이 하나 이상이면 언어와 관계없이 계획한다.
 - **gitleaks 계획.** gitleaks는 모델 검토의 비밀값 선별이기도 하므로 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`: 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest). 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다. gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
 - **입력 파일.** lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다(lizard는 reader가 있는 확장자만). 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다. `third-party`·`third_party`·`thirdparty`라는 디렉터리 아래 외부 코드도 넘기지 않고 `excluded_third_party_directory`로 따로 센다(디렉터리 이름의 대소문자 무시). gitleaks는 범위의 모든 포함 파일(설정·문서·데이터 포함)을 본다.
-- **링크.** 스냅샷은 symlink를 복사하지 않는다. 작업 사본에 링크나 특수 파일이 생기면 도구를 시작하지 않고 `failed`/`workspace_link_refused`다(lizard·jscpd는 넘길 파일과 조상, gitleaks는 검사 루트 아래 전체). gitleaks `--follow-symlinks`와 jscpd `followSymlinks`는 꺼져 있다.
+- **링크.** 스냅샷은 symlink를 복사하지 않는다. 작업 사본에 링크나 특수 파일이 생기면 도구를 시작하지 않고 `failed`/`workspace_link_refused`다(lizard·jscpd는 넘길 파일과 조상, gitleaks는 검사 루트 아래 전체). errcheck도 모듈을 읽기 전에 작업 사본 전체를 확인하며 `unsupported`/`workspace_link_refused`다(`go list`가 링크를 따라 작업 사본 밖의 패키지를 읽지 않게 한다). gitleaks와 errcheck는 이 attempt의 의존성 작업이 설치한 `node_modules` 트리(`depdoc.InstalledTrees`)의 안은 걷지 않는다. 패키지 관리자가 만든 링크이고 Go 패키지가 아니기 때문이다. 저장소 자신의 트리와 설치를 기록하지 않은 `node_modules`의 링크는 그대로 거부한다. gitleaks `--follow-symlinks`와 jscpd `followSymlinks`는 꺼져 있다.
 - **사본 밖 결과.** 선택된 스냅샷 파일이 아닌 경로의 결과는 버리고 경로·문구를 저장하지 않으며 작업은 `result_outside_snapshot`으로 실패한다. 도구 오류 문구는 고정이고 건수만 담는다. lizard와 jscpd는 목록에 없는 파일의 결과를 형태 오류로 본다.
 - **argv.** lizard·jscpd는 저장소 경로를 argv에 넣지 않고 scratch 목록·설정 파일로 넘긴다. gitleaks는 범위 루트를 `--` 뒤에 `.` 또는 `./<root>`로 넘긴다.
 - stream에 남는 저장소 유래 문자열은 경로, 줄 번호, 규칙 이름, lizard 함수 이름, entropy뿐이다. 함수 이름 자체가 민감한 저장소는 관찰 문구를 비우는 코드 제외 내보내기를 쓴다.

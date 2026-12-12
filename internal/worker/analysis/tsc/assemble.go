@@ -259,6 +259,11 @@ func assemble(in assembleInput) obsdoc.Document {
 				outsideFiles++
 				continue
 			}
+			if jsts.SideEffectAsset(rec.Code, rel, rec.Text, in.Files) {
+				// A bundler loads the file; the program's types are complete.
+				limitations = append(limitations, jsts.LimAssetImports)
+				continue
+			}
 			if jsts.IsGap(rec.Code) {
 				gap = true
 				gapFiles[rel] = true

@@ -1,6 +1,13 @@
 package jsts
 
-import "slices"
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+)
 
 // GapCodes are the TypeScript diagnostics that say a module, type package or
 // project output the program needs is not available: dependency gaps, never
@@ -23,3 +30,56 @@ var DeprecationCodes = []int{5101, 5107}
 
 // IsDeprecation reports a TypeScript 6 deprecation diagnostic.
 func IsDeprecation(code int) bool { return slices.Contains(DeprecationCodes, code) }
+
+// SideEffectAssetCode is TS2882: an import without bindings
+// (`import "./x.css"`) names a module the compiler cannot resolve. The
+// message is the same for a missing package, a missing file and an existing
+// file of a kind the compiler does not read (measured with TypeScript
+// 6.0.3), so the diagnostic alone cannot tell them apart.
+const SideEffectAssetCode = 2882
+
+// LimAssetImports is the limitation of a run that left side-effect imports of
+// existing asset files unresolved without treating them as a dependency gap.
+const LimAssetImports = "side_effect_asset_imports_unresolved"
+
+var sideEffectSpecifier = regexp.MustCompile(`side-effect import of '([^'\n]*)'`)
+
+// codeExtensions are the file kinds TypeScript resolves and checks itself;
+// an existing file of one of them that is still unresolved is not an asset a
+// bundler handles.
+var codeExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+
+// SideEffectAsset reports a TS2882 diagnostic of the snapshot file rel
+// whose import is a relative path to a non-code file that is in the
+// snapshot (a stylesheet, an image, a font). Such an import adds no types and
+// the project's bundler loads the file, so the program's types are complete
+// and the diagnostic is not a missing dependency. A package specifier, a
+// path that leaves the snapshot, a file that is not in the snapshot, a
+// directory and a code file stay dependency gaps. A query or fragment after
+// the file name (`./x.css?inline`) is the bundler's and is not part of the
+// path.
+func SideEffectAsset(code int, rel, message string, files map[string]source.Entry) bool {
+	if code != SideEffectAssetCode {
+		return false
+	}
+	m := sideEffectSpecifier.FindStringSubmatch(message)
+	if m == nil || !(strings.HasPrefix(m[1], "./") || strings.HasPrefix(m[1], "../")) {
+		return false
+	}
+	spec := m[1]
+	if i := strings.IndexAny(spec, "?#"); i >= 0 {
+		spec = spec[:i]
+	}
+	target := path.Join(path.Dir(rel), spec)
+	if target == "." || target == ".." || strings.HasPrefix(target, "../") || strings.HasSuffix(spec, "/") {
+		return false
+	}
+	lower := strings.ToLower(target)
+	for _, ext := range codeExtensions {
+		if strings.HasSuffix(lower, ext) {
+			return false
+		}
+	}
+	e, ok := files[target]
+	return ok && e.Kind == "file"
+}

@@ -110,7 +110,7 @@ var DeniedByDefault = []string{
 	"rustc_wrapper_overridden", "rustdoc_module_coverage_partial", "scan_incomplete", "scope_unsupported",
 	"scratch_unavailable", "secondary_path", "secret_columns_not_recorded", "secret_file_withheld",
 	"secret_files_withheld", "secret_values_withheld", "seeded_from_operator_cache",
-	"semantic_conflicts_not_assessed", "snapshot_integrity_failed", "snapshot_unavailable",
+	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",
 	"git_personal_token_owner_disabled", "personal_token_not_available_on_node",

@@ -321,6 +321,34 @@ func TestRealESLintTypedDependencyGap(t *testing.T) {
 	}
 }
 
+// TC-1203: a Vite-style module with side-effect imports of a stylesheet in
+// the snapshot and a config file outside the tsconfig program. TypeScript
+// reports the imports as TS2882; they are a limitation, not a dependency
+// gap, so the type-aware diagnostic of the module is kept. The config file
+// outside the program is a scope limitation, not a failure. A stylesheet that
+// is not in the snapshot is still a gap.
+func TestRealESLintTypedSideEffectAssetImports(t *testing.T) {
+	typed := newReal(t, true)
+	main := "import \"./styles/main.css\";\nimport \"./styles/main.css?inline\";\n\nexport async function later(): Promise<number> {\n  return 1;\n}\n"
+	files := map[string]string{"tsconfig.json": fixGapTSConfig, "src/main.ts": main, "src/styles/main.css": "body { margin: 0; }\n", "vite.config.ts": "export default {};\n"}
+	fx := packtest.NewFixture(t, "", caseFiles(files), domain.Scope{})
+	res := packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	jststest.Capture(t, "typed-assets", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || packtest.Rules(doc)["@typescript-eslint/require-await"] != 1 || !slices.Contains(doc.Limitations, jsts.LimAssetImports) ||
+		slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types") || !slices.Contains(doc.Limitations, "files_outside_tsconfig_program") {
+		t.Fatalf("assets %s/%s %+v rules %v limitations %v %+v", res.Status, res.Reason, doc.Outcome, packtest.Rules(doc), doc.Limitations, doc.ToolErrors)
+	}
+	files["src/main.ts"] = strings.Replace(main, "./styles/main.css?inline", "./styles/missing.css", 1)
+	fx = packtest.NewFixture(t, "", caseFiles(files), domain.Scope{})
+	res = packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	jststest.Capture(t, "typed-assetgap", res)
+	doc, _ = jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 || !slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types") {
+		t.Fatalf("assetgap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
+	}
+}
+
 // tsconfig plugins and repository node_modules: a module (or an ancestor)
 // holding node_modules is refused before ESLint runs, because module
 // resolution would feed repository dependency code into the program.

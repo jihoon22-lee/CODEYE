@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
@@ -37,6 +38,12 @@ func replayFiles(t *testing.T, name string) map[string]string {
 		return caseFiles(map[string]string{"index.js": fixSup, "eslint-suppressions.json": fixSupFile})
 	case name == "typed-gap":
 		return caseFiles(map[string]string{"tsconfig.json": fixGapTSConfig, "src/main.ts": fixGapMain})
+	case name == "typed-assets" || name == "typed-assetgap":
+		main := "import \"./styles/main.css\";\nimport \"./styles/main.css?inline\";\n\nexport async function later(): Promise<number> {\n  return 1;\n}\n"
+		if name == "typed-assetgap" {
+			main = strings.Replace(main, "./styles/main.css?inline", "./styles/missing.css", 1)
+		}
+		return caseFiles(map[string]string{"tsconfig.json": fixGapTSConfig, "src/main.ts": main, "src/styles/main.css": "body { margin: 0; }\n", "vite.config.ts": "export default {};\n"})
 	case name == "typed-deprecated":
 		return caseFiles(map[string]string{"tsconfig.json": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"commonjs\",\"moduleResolution\":\"node\",\"baseUrl\":\".\",\"lib\":[\"ES2022\"],\"strict\":true},\"include\":[\"src\"]}\n",
 			"src/main.ts": typedMain})
@@ -82,6 +89,8 @@ func TestReplayESLintCaptures(t *testing.T) {
 		{"suppressions", "eslint", false, domain.TaskSucceeded, "", map[string]int{"no-empty": 1, "no-unused-vars": 1, "no-debugger": 1}, 1},
 		{"typed-gap", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
 		{"typed-deprecated", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 1},
+		{"typed-assets", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 1},
+		{"typed-assetgap", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
 		{"typed-package-extends", "eslint-typed", true, domain.TaskFailed, ReasonConfig, map[string]int{}, -1},
 		{"overlap", "eslint", false, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/no-unused-vars": 2, "no-unused-vars": 2, "no-fallthrough": 2, "no-dupe-class-members": 1}, 2},
 	} {
@@ -95,6 +104,10 @@ func TestReplayESLintCaptures(t *testing.T) {
 				t.Fatalf("%s: processed %v", c.name, doc.Coverage.ProcessedPaths)
 			}
 			checkSpecs(t, a, fx, r.Specs)
+			if c.name == "typed-assets" && (!slices.Contains(doc.Limitations, jsts.LimAssetImports) || !slices.Contains(doc.Limitations, "files_outside_tsconfig_program") ||
+				slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types")) {
+				t.Fatalf("typed-assets: limitations %v", doc.Limitations)
+			}
 		})
 	}
 }
