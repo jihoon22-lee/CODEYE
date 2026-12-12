@@ -84,17 +84,29 @@ func runRecover(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "cannot confirm recovery:", err)
 			return 1
 		}
-		result := map[string]any{"confirmed_run": rec.Confirmed.ID, "attempt_id": rec.AttemptID, "epoch": rec.Epoch, "status": string(rec.Confirmed.Status), "retry": "not_queued"}
-		if rec.Requeued != nil {
-			result["retry"], result["run"], result["run_status"] = rec.How, rec.Requeued.ID, string(rec.Requeued.Status)
-		} else {
-			result["not_queued_reason"] = requeueReason(rec.RequeueError)
-		}
-		// What happens to the node's copies of this attempt.
-		result["node_copies"] = "the node learns the confirmation with its next heartbeat; once it verified the attempt's processes are gone its copies are no longer protected and become removable by retention a full period (retention older_than) after this confirmation. mode report removes nothing; check codeye run status"
-		printJSON(out, result)
+		printJSON(out, recoverResult(rec))
 		return 0
 	})
+}
+
+// recoverResult is the JSON answer of codeye run recover for a recorded
+// confirmation.
+func recoverResult(rec postgres.Recovery) map[string]any {
+	result := map[string]any{"confirmed_run": rec.Confirmed.ID, "attempt_id": rec.AttemptID, "epoch": rec.Epoch, "status": string(rec.Confirmed.Status), "retry": "not_queued"}
+	switch {
+	case rec.Finished:
+		// The attempt had finished with results: the run ends with them
+		// (status finalizing until its report is published) and nothing
+		// runs again (A140).
+		result["retry"] = "finished"
+	case rec.Requeued != nil:
+		result["retry"], result["run"], result["run_status"] = rec.How, rec.Requeued.ID, string(rec.Requeued.Status)
+	default:
+		result["not_queued_reason"] = requeueReason(rec.RequeueError)
+	}
+	// What happens to the node's copies of this attempt.
+	result["node_copies"] = "the node learns the confirmation with its next heartbeat; once it verified the attempt's processes are gone its copies are no longer protected and become removable by retention a full period (retention older_than) after this confirmation. mode report removes nothing; check codeye run status"
+	return result
 }
 
 // requeueReason names why the confirmed run was not queued again.

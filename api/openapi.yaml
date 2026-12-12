@@ -811,11 +811,16 @@ paths:
       operationId: recoverRun
       x-codeye-status: implemented
       description: >-
-        recovery_required run의 attempt 프로세스가 노드에 하나도 남지 않았다는 호출자의 확인을 기록하고 그 일을 다시 실행한다.
+        recovery_required run의 attempt 프로세스가 노드에 하나도 남지 않았다는 호출자의 확인을 기록하고, attempt가 결과를 내고
+        끝났으면 run을 그 결과로 끝내며 아니면 그 일을 다시 실행한다(A140).
         노드가 정리를 확인하지 못한 attempt(죽거나 철회된 노드, 확인할 수 없는 process group)를 그 확인 없이 깨끗하다고 보지 않는다.
-        본문 {"cleanup_confirmed": true}가 확인이며, 같은 트랜잭션에서 attempt와 예약을 해제하고 run을 failed로 두며
+        본문 {"cleanup_confirmed": true}가 확인이며, 같은 트랜잭션에서 attempt와 예약을 해제하고 run을 정하며
         (이벤트 attempt.cleanup_confirmed, reason operator_confirmed) run.recovery_confirmed 감사 기록을 남긴다.
-        이어서 retryRun과 같은 규칙으로 다시 실행한다(retry same_run 또는 new_run, run.requested 감사 기록).
+        노드가 succeeded나 partial로 완료를 보고했고 결과 manifest가 있으며 보고서가 거절되지 않은 attempt(run view의
+        recovery.on_confirm finish)는 run이 finalizing으로 가고, 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태
+        (completed·partial·failed)로 끝난다. 아직이면 게시기가 게시하면서 끝낸다. 이때는 다시 실행하지 않고 200과 retry finished,
+        확인한 run을 돌려준다(보관된 프로젝트도 같다).
+        그 밖의 run은 failed로 두고 retryRun과 같은 규칙으로 다시 실행한다(retry same_run 또는 new_run, run.requested 감사 기록).
         다시 실행하지 못하면(예: 권한이 바뀜) 확인은 남고 200과 retry not_queued, failed run을 돌려준다.
         권한은 retry와 같다(runner 이상, viewer 403). recovery_required가 아닌 run은 409 RUN_NOT_RECOVERY_REQUIRED(같은 확인을 두 번
         보내면 두 번째도 이것)다. Content-Type이 application/json이 아니면(본문 없는 요청 포함) 415, 빈 본문·false·{}·다른 필드는
@@ -841,7 +846,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/RecoveryAck'}
         '200':
-          description: 확인을 기록했지만 다시 실행하지 않았다(retry not_queued). failed run의 현재 상태
+          description: >-
+            확인을 기록했고 다시 실행하지 않았다. retry finished는 결과를 낸 attempt라 run을 그 결과로 끝냈다는 뜻이고(status
+            finalizing·completed·partial·failed), retry not_queued는 다시 실행하지 못했다는 뜻이다(status failed). 본문은 확인한 run이다.
           headers:
             Location: {schema: {type: string}, description: 확인한 run}
           content:
@@ -3889,14 +3896,15 @@ components:
         url: {type: string}
     RecoveryAck:
       description: >-
-        recoverRun의 답. id·status·version·url은 다시 실행할 run(retry not_queued면 확인한 failed run)이다.
+        recoverRun의 답. id·status·version·url은 다시 실행할 run이다. retry finished(결과로 끝냄, A140)와 not_queued(다시 실행하지
+        못함)면 확인한 run이다.
         attempt_id와 epoch는 호출자가 정리를 확인한 attempt다.
       allOf:
         - {$ref: '#/components/schemas/RunAck'}
         - type: object
           required: [retry, attempt_id, epoch]
           properties:
-            retry: {enum: [same_run, new_run, not_queued]}
+            retry: {enum: [same_run, new_run, not_queued, finished]}
             attempt_id: {type: string, format: uuid}
             epoch: {type: integer, minimum: 1}
     RunTrigger:
@@ -4104,11 +4112,14 @@ components:
           description: >-
             recovery_required run에만 있다(A139). cause는 lease_expired(노드가 완료를 보고하기 전에 응답을 멈춤) 또는
             cleanup_unconfirmed(노드가 완료를 보고했지만 실행한 프로그램이 모두 끝났는지 확인하지 못함). cleanup_notes는 후자의
-            까닭이며 기록되지 않았으면 빈 배열이다.
-          required: [attempt_id, cause, cleanup_notes]
+            까닭이며 기록되지 않았으면 빈 배열이다. on_confirm은 정리 확인이 run에 하는 일이다(A140): finish는 attempt가
+            결과를 내고 끝났다는 뜻으로, 보고서는 기다리는 동안 이미 게시되거나 곧 게시되고 확인은 run을 그 보고서의 결과로
+            끝내며 다시 실행하지 않는다. retry는 run을 failed로 두고 다시 실행한다.
+          required: [attempt_id, cause, cleanup_notes, on_confirm]
           properties:
             attempt_id: {type: string, format: uuid}
             cause: {type: string, description: 'lease_expired | cleanup_unconfirmed (열린 문자열)'}
+            on_confirm: {type: string, description: 'finish | retry (열린 문자열)'}
             cleanup_notes:
               type: array
               maxItems: 32

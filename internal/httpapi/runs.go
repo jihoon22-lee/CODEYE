@@ -168,11 +168,15 @@ type runView struct {
 // cleanup_unconfirmed (the node reported the end but could not confirm that
 // every program it started had ended); cleanup_notes are the node's closed
 // codes for the latter, each with the task whose process it concerns when
-// there is one, and empty when no reason was recorded.
+// there is one, and empty when no reason was recorded. on_confirm is what
+// confirming the cleanup does (A140): finish (the attempt finished with
+// results; the run ends with them and its report, nothing runs again) or
+// retry (the run is failed and queued again).
 type recoveryView struct {
 	AttemptID    string                  `json:"attempt_id"`
 	Cause        string                  `json:"cause"`
 	CleanupNotes []nodeproto.CleanupNote `json:"cleanup_notes"`
+	OnConfirm    string                  `json:"on_confirm"`
 }
 
 // sourceCredentialView names the kind (personal: the project owner's
@@ -268,7 +272,7 @@ func runViewOf(v postgres.RunView, admin bool) runView {
 		out.SourceCredential = &sourceCredentialView{Kind: c.Kind, Host: c.Host}
 	}
 	if rec := v.Recovery; rec != nil {
-		out.Recovery = &recoveryView{AttemptID: rec.AttemptID, Cause: rec.Cause, CleanupNotes: append([]nodeproto.CleanupNote{}, rec.CleanupNotes...)}
+		out.Recovery = &recoveryView{AttemptID: rec.AttemptID, Cause: rec.Cause, CleanupNotes: append([]nodeproto.CleanupNote{}, rec.CleanupNotes...), OnConfirm: rec.OnConfirm}
 	}
 	if k := v.Skip; k != nil {
 		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}

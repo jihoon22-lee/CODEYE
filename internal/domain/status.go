@@ -44,6 +44,10 @@ func (s RunStatus) Terminal() bool {
 //     controller decided that the inputs are unchanged (A97).
 //   - recovery_required -> queued is an explicit, guarded service retry; it is
 //     never an automatic requeue.
+//   - recovery_required -> finalizing only when the cleanup of an attempt
+//     that finished with results is confirmed: the run then ends with those
+//     results (its published report) instead of running again (A140). The
+//     guard is the caller's duty.
 var runTransitions = map[RunStatus][]RunStatus{
 	RunQueued:           {RunPreparing, RunFailed, RunCancelled, RunCancelRequested},
 	RunPreparing:        {RunRunning, RunFailed, RunCancelRequested, RunRecoveryRequired, RunSkipped},
@@ -51,7 +55,7 @@ var runTransitions = map[RunStatus][]RunStatus{
 	RunFinalizing:       {RunCompleted, RunPartial, RunFailed, RunCancelRequested, RunRecoveryRequired},
 	RunCancelRequested:  {RunCancelling, RunRecoveryRequired},
 	RunCancelling:       {RunCancelled, RunRecoveryRequired},
-	RunRecoveryRequired: {RunQueued, RunFailed},
+	RunRecoveryRequired: {RunQueued, RunFinalizing, RunFailed},
 	RunCompleted:        nil,
 	RunPartial:          nil,
 	RunFailed:           nil,

@@ -401,6 +401,43 @@ describe('a run that needs the user to confirm the node', () => {
     expect(screen.queryByLabelText(rp.recovery.check)).toBeNull();
   });
 
+  // TC-1187: a run whose attempt finished with results shows its report while it waits, says that
+  // only the cleanup confirmation is left and that confirming does not run anything again, and
+  // the confirmation ends it with that report.
+  it('a finished run shows its report and says confirming will not run it again', async () => {
+    const doc = structuredClone(sectioned) as Record<string, any>;
+    doc.demo = false;
+    doc.run_id = 'run1';
+    const allEnded = [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'code_review', state: 'partial', reasons: ['model_not_configured'] })];
+    let confirmed = false;
+    const app = await open(() => confirmed
+      ? live({ status: 'partial', version: 10, report: { revision: 1, status: 'partial', sha256: 'a'.repeat(64), url: 'x' }, finished_at: minutesAgo(1), duration_seconds: 60 }, allEnded)
+      : live({ status: 'recovery_required', version: 9, report: { revision: 1, status: 'partial', sha256: 'a'.repeat(64), url: 'x' },
+        recovery: { attempt_id: 'a-1', cause: 'cleanup_unconfirmed', cleanup_notes: [{ code: 'escaped_descendant_alive' }], on_confirm: 'finish' } }, allEnded),
+    {}, false, {
+      'GET /api/v1/runs/run1/report': () => json(200, doc),
+      'POST /api/v1/runs/run1/recover': () => { confirmed = true; return json(200, { id: 'run1', status: 'partial', version: 10, url: '/api/v1/runs/run1', retry: 'finished', attempt_id: 'a-1', epoch: 1 }); },
+    });
+    await flush();
+    expect(sentence()).toContain(rp.headline.recoveryFinished);
+    expect(screenText()).toContain(rp.recovery.whatFinished);
+    expect(screenText()).toContain(rp.recovery.afterFinish);
+    expect(screenText()).not.toContain(rp.recovery.after);
+    expect(rp.recovery.afterFinish).toContain('다시 실행하지 않습니다');
+    expect(document.querySelector('.run-report')).toBeTruthy();
+    // The report's hints do not offer a retry while the run waits.
+    expect(screen.queryByRole('button', { name: t.runs.retry })).toBeNull();
+    expect(screen.queryByRole('button', { name: t.runs.recover })).toBeNull();
+    const record = screen.getByRole('button', { name: rp.recovery.recordOnly }) as HTMLButtonElement;
+    fireEvent.click(screen.getByLabelText(rp.recovery.check));
+    fireEvent.click(record);
+    await flush();
+    expect(app.calls.find(c => c.method === 'POST' && c.url === '/api/v1/runs/run1/recover')?.body).toEqual({ cleanup_confirmed: true });
+    expect(screen.getByText(t.runs.recovered('finished'))).toBeTruthy();
+    expect(t.runs.recovered('finished')).toContain('다시 실행하지 않으며');
+    expect(screen.queryByLabelText(rp.recovery.check)).toBeNull();
+  });
+
   it('has no timer-driven notice and no "no progress" claim', async () => {
     await open(() => live({ status: 'recovery_required', version: 8 }, [stage({ key: 'code_review', state: 'running' })], {}, 600));
     expect(screenText()).not.toContain('새 진행 기록');

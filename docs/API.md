@@ -248,7 +248,7 @@
   - 새 run(직접 요청, 다시 시도, pull request run, GitHub 웹훅)은 409 `PROJECT_ARCHIVED`이고, 웹훅 배달은 재시도하지 않는 `project_archived`로 기록된다.
   - 예약 occurrence는 run을 만들지 않고 `skipped`(`project_archived`)로 남는다.
   - 예약을 새로 만들거나 꺼진 예약을 켜는 요청도 409 `PROJECT_ARCHIVED`다(끄기·삭제·다른 변경은 받는다).
-  - 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다.
+  - 정리 확인(`recovery_required`)은 그대로 기록되지만 다시 큐에 넣지는 않는다. 작업을 모두 마친 run은 보관 여부와 관계없이 결과로 끝난다([정리 확인](#정리-확인)).
   - 같은 `Idempotency-Key`로 보관 전에 만든 run을 다시 물으면 그 run을 준다.
   - 보관 전에 받은 run은 취소하지 않고 끝까지 진행한다.
   - 실행·보고서·비교·구성원·감사 기록 읽기와 사람 판정은 그대로다.
@@ -312,13 +312,16 @@
 - `attempt_id`: 확인을 기다리는 attempt.
 - `cause`: `lease_expired`(노드가 완료를 보고하기 전에 응답을 멈춰 lease가 만료됨) 또는 `cleanup_unconfirmed`(노드가 완료를 보고했지만 실행한 프로그램이 모두 끝났는지 확인하지 못함). 열린 문자열이다.
 - `cleanup_notes`: `cleanup_unconfirmed`일 때 노드가 보낸 까닭. 항목은 `code`(닫힌 목록, [실행](EXECUTION.md#결과-상태))와, 한 작업의 프로그램이 까닭일 때 그 작업의 `task_key`다. 까닭이 기록되지 않았으면(이전 노드) 빈 배열이고 `lease_expired`에서도 빈 배열이다.
-- 운영자 CLI `codeye run status`도 같은 원인과 까닭을 적는다. `--format json`은 같은 `recovery`를 싣는다.
+- `on_confirm`: 정리 확인이 run에 할 일(A140). `finish`는 attempt가 작업을 모두 마쳤다는 뜻(노드의 완료 `succeeded`·`partial`, 결과 manifest 있음, 보고서 거절 없음)이고, 확인은 run을 그 결과로 끝내며 다시 실행하지 않는다. `retry`는 run을 `failed`로 두고 다시 실행한다. 열린 문자열이고, 이 필드가 없는 이전 서버는 늘 다시 실행한다.
+- `on_confirm`이 `finish`인 run은 기다리는 동안에도 보고서가 게시된다(한계 `cleanup_uncertain`). run의 `report`와 `GET /runs/{id}/report`, 실행 목록의 `has_report`, `codeye run report`로 읽는다. run은 확인 전까지 `recovery_required`이고 노드 예약도 그대로이며, 게시는 run의 `version`을 올린다.
+- 운영자 CLI `codeye run status`도 같은 원인과 까닭, 확인이 할 일(`on confirm`)을 적는다. `--format json`은 같은 `recovery`를 싣는다.
 
 `POST /runs/{id}/recover`는 `recovery_required` run에 대해 "그 attempt의 프로세스가 노드에 남지 않았다"는 사람의 확인을 받는다(A48).
 
 - 본문은 정확히 `{"cleanup_confirmed": true}`다. `Content-Type: application/json`이 없으면(본문 없는 요청 포함) 415, 빈 본문·`false`·`{}`·다른 필드는 400 `INVALID_REQUEST`다. 권한은 [다시 시도](#다시-시도)와 같다(프로젝트 실행 권한, viewer는 403).
-- 한 트랜잭션에서 attempt를 `released`·`confirmed`로 두고 예약을 풀고 남은 task를 닫고 run을 `failed`로 바꾼다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`). `run.recovery_confirmed` 감사(`detail`: `epoch`, `status`)를 남긴다.
-- 그다음 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
+- 한 트랜잭션에서 attempt를 `released`·`confirmed`로 두고 예약을 풀고 run을 정한다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`). `run.recovery_confirmed` 감사(`detail`: `epoch`, `status`)를 남긴다.
+- `on_confirm`이 `finish`였으면 run은 `finalizing`으로 가고, 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태(`completed`·`partial`·`failed`)로 끝난다. 아직이면 게시기가 게시하면서 끝낸다. 다시 넣지 않으며 200과 `Location`, 본문은 확인한 run의 ack에 `retry: "finished"`와 `attempt_id`·`epoch`를 더한 것이다.
+- 그 밖에는 남은 task를 닫고 run을 `failed`로 바꾼 뒤 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
 - `recovery_required`가 아닌 run은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 같은 확인을 두 번 보내면 두 번째가 409다.
 - 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없다고 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증할 수 없으면 `unverifiable`(코드)로 보호를 유지하며, 그 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다. 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
 - run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다.

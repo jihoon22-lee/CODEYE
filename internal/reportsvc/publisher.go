@@ -110,7 +110,15 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 	}
 	final, ok := finalStatus(pub.Run.Status)
 	a := pub.Attempt
-	if !ok || a.Status != "released" || a.Cleanup != "confirmed" || pub.Snapshot.ManifestDigest == nil {
+	// A finished attempt whose cleanup the node could not confirm is
+	// published like a finalizing run (the builder adds the cleanup_uncertain
+	// limitation); its run stays recovery_required until a person or the node
+	// confirms the cleanup (A140).
+	unconfirmed := pub.Run.Status == domain.RunRecoveryRequired && a.FinishedUnconfirmed()
+	if unconfirmed {
+		final, ok = "", true
+	}
+	if !ok || (!unconfirmed && (a.Status != "released" || a.Cleanup != "confirmed")) || pub.Snapshot.ManifestDigest == nil {
 		return OutcomeSkipped, nil
 	}
 	reject := func(reason string, digest *string) (Outcome, error) {

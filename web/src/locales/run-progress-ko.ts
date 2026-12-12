@@ -81,6 +81,9 @@ export const runProgressKo = {
     recovery: '분석하던 컴퓨터에서 작업이 모두 멈췄는지 확인하지 못했습니다.',
     recoveryUnresponsive: '분석하던 컴퓨터가 응답하지 않아, 작업이 모두 멈췄는지 확인하지 못했습니다.',
     recoveryCleanup: '분석하던 컴퓨터가 작업을 마쳤다고 알렸지만, 그 작업이 실행한 프로그램이 모두 끝났는지 확인하지 못했습니다.',
+    // The attempt finished with results (recovery.on_confirm finish): the report is out or on its
+    // way, and only the cleanup confirmation is left.
+    recoveryFinished: '분석은 모두 끝났고 보고서는 이미 나왔거나 곧 나옵니다. 남은 일은 분석하던 컴퓨터에서 실행한 프로그램이 모두 끝났는지 확인하는 것뿐입니다.',
     noStage: '어느 단계에서 멈췄는지 기록이 없습니다.',
     failedAt: (noun: string) => `멈춘 곳: ${noun}.`,
     notFinished: (noun: string) => `끝나지 못한 곳: ${noun}.`,
@@ -128,6 +131,7 @@ export const runProgressKo = {
     what: '무슨 일이 있었나요? 분석을 맡은 컴퓨터에서 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
     whatUnresponsive: '무슨 일이 있었나요? 분석을 맡은 컴퓨터가 한동안 응답하지 않았습니다. 그래서 그 컴퓨터에서 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
     whatCleanup: '무슨 일이 있었나요? 분석을 맡은 컴퓨터는 작업을 마쳤다고 알렸습니다. 그런데 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다.',
+    whatFinished: '무슨 일이 있었나요? 분석은 모두 끝났고, 그 결과로 보고서를 만들었습니다(아직 보이지 않으면 곧 나옵니다). 다만 분석을 맡은 컴퓨터가 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다. 보고서의 한계에도 이 점이 적혀 있습니다.',
     // Why the node could not confirm it (recovery.cleanup_notes), one plain sentence per code.
     why: '확인하지 못한 까닭',
     notes: {
@@ -155,6 +159,8 @@ export const runProgressKo = {
     meaning: '확인한다는 것은 그 컴퓨터에서 이 분석의 프로그램이 더 돌고 있지 않다는 것을 알고 있다고 알리는 일입니다. 모르면 서비스를 운영하는 분에게 문의해야 합니다.',
     after: '그다음에는? 확인을 기록하면 같은 입력으로 분석을 처음부터 다시 실행하려고 합니다. 다시 실행하지 못하면 확인만 기록되고 이 실행은 "실패"로 끝납니다. 확인 기록은 감사 기록에 남습니다.',
     afterArchived: '이 프로젝트는 보관되어 있어, 확인을 기록해도 분석을 다시 실행하지 않습니다. 이 실행은 "실패"로 끝나며, 보관을 풀면 새로 분석할 수 있습니다. 확인 기록은 감사 기록에 남습니다.',
+    // The attempt finished with results: confirming ends the run with them, archived or not.
+    afterFinish: '그다음에는? 확인을 기록해도 분석을 다시 실행하지 않습니다. 이 실행은 보고서의 결과(완료나 일부 완료 등)로 끝나고, 보고서는 그대로 남습니다. 확인하기 전까지 이 실행은 그 컴퓨터의 자리를 계속 차지합니다. 확인 기록은 감사 기록에 남습니다.',
     recordOnly: '확인만 기록',
     unconfirmedStage: '? 중단 여부 미확인',
     stoppingStage: '■ 멈추는 중',

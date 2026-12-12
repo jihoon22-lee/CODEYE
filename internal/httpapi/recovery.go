@@ -11,9 +11,14 @@ import (
 // confirmation was recorded but the work was not queued again.
 const RecoveryNotQueued = "not_queued"
 
+// RecoveryFinished is the recover answer's retry value when the attempt had
+// finished with results: the run ends with them and nothing runs again
+// (A140).
+const RecoveryFinished = "finished"
+
 // recoveryAck is the runs.recover answer: the run that runs again (or the
-// confirmed, now failed run when it was not queued again), how, and the
-// attempt whose cleanup the caller confirmed.
+// confirmed run when it was not queued again or ended with its results),
+// how, and the attempt whose cleanup the caller confirmed.
 type recoveryAck struct {
 	runAck
 	Retry     string `json:"retry"`
@@ -23,6 +28,7 @@ type recoveryAck struct {
 
 // recoverRun (POST /runs/{id}/recover) records the caller's confirmation
 // that the processes of a recovery_required run's attempt are gone, then
+// ends the run with its results when the attempt had finished with them, or
 // runs the work again (Store.ConfirmRecovery). The body must state the
 // confirmation explicitly: {"cleanup_confirmed": true}. Uncertain cleanup is
 // never assumed clean without it.
@@ -51,7 +57,9 @@ func (s *Server) recoverRun(q *request) {
 	}
 	ack := recoveryAck{runAck: ackOf(rec.Confirmed), Retry: RecoveryNotQueued, AttemptID: rec.AttemptID, Epoch: rec.Epoch}
 	status := http.StatusOK
-	if rec.Requeued != nil {
+	if rec.Finished {
+		ack.Retry = RecoveryFinished
+	} else if rec.Requeued != nil {
 		ack.runAck, ack.Retry, status = ackOf(*rec.Requeued), rec.How, http.StatusAccepted
 	}
 	q.w.Header().Set("Location", ack.URL)

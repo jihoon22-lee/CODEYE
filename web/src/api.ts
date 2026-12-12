@@ -243,7 +243,10 @@ export type RunView = {
 // could not confirm that a program it started had ended); both open strings. cleanup_notes are
 // the node's closed codes for the latter (open strings here), each with the task it concerns when
 // there is one; empty when no reason was recorded.
-export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { task_key?: string; code: string }[] };
+// on_confirm: what confirming the cleanup does, finish (the attempt finished with results; the run
+// ends with its report and nothing runs again) or retry (failed and queued again); open string,
+// absent on servers that predate it (they always retry).
+export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { task_key?: string; code: string }[]; on_confirm?: string };
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
 export const TEST_RUN_BODY = { ...RUN_BODY, profile: 'with-tests' } as const;
@@ -257,7 +260,8 @@ export type ManualRunBody = {
 // the user may read. open_existing: the same folder or repository again opens its project.
 export type CreateProjectBody = { name?: string; analysis?: AnalysisChoices; open_existing?: boolean } & ({ source: Source } | { local_path: string });
 export type RetryAck = RunAck & { retry: string }; // same_run | new_run (open string)
-// POST /runs/{id}/recover: the run that runs again (or the confirmed run when retry is not_queued).
+// POST /runs/{id}/recover: the run that runs again (or the confirmed run when retry is not_queued or
+// finished: finished ends the run with its results and runs nothing again).
 export type RecoveryAck = RetryAck & { attempt_id: string; epoch: number };
 
 // GET /setup: what this service can do for the signed-in user, and why not. Tool paths and
@@ -1120,6 +1124,7 @@ function parseRunRecovery(v: unknown): RunRecovery {
       const x = rec(n);
       return { ...(x.task_key == null ? {} : { task_key: str(x.task_key) }), code: str(x.code) };
     })(o.cleanup_notes),
+    ...(o.on_confirm == null ? {} : { on_confirm: str(o.on_confirm) }),
   };
 }
 function parseRunSkip(v: unknown): RunSkip {

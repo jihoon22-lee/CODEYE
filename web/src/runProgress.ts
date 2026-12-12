@@ -276,7 +276,8 @@ export function failureHeadline(run: RunView): Headline {
 function recoveryHeadline(run: RunView): Headline {
   const h = r.headline;
   const cause = run.recovery?.cause;
-  const lead = cause === 'lease_expired' ? h.recoveryUnresponsive : cause === 'cleanup_unconfirmed' ? h.recoveryCleanup : h.recovery;
+  const lead = run.recovery?.on_confirm === 'finish' ? h.recoveryFinished
+    : cause === 'lease_expired' ? h.recoveryUnresponsive : cause === 'cleanup_unconfirmed' ? h.recoveryCleanup : h.recovery;
   const running = visibleStages(run).filter(x => x.state === 'running');
   const last = running.length > 0 ? running[running.length - 1]! : null;
   const rest = last === null ? '' : h.lastStage(r.stageNoun(plainStage(last.key)));
@@ -294,20 +295,24 @@ export type RecoveryExplanation = {
   notesMissing: boolean;
   // The system's terms for the disclosure.
   technical: string;
+  // Confirming ends the run with the results it already has (on_confirm finish): nothing runs
+  // again. False for every other run and for a server that does not say.
+  finish: boolean;
 };
 
 // What the recovery question says about why the run waits, from run.recovery only.
 export function recoveryExplanation(run: RunView | null): RecoveryExplanation {
   const k = r.recovery;
   const rec = run?.recovery;
-  if (rec?.cause === 'lease_expired') return { what: k.whatUnresponsive, notes: [], notesMissing: false, technical: k.technicalUnresponsive };
-  if (rec?.cause !== 'cleanup_unconfirmed') return { what: k.what, notes: [], notesMissing: false, technical: k.technicalBody };
+  const finish = rec?.on_confirm === 'finish';
+  if (rec?.cause === 'lease_expired') return { what: k.whatUnresponsive, notes: [], notesMissing: false, technical: k.technicalUnresponsive, finish };
+  if (rec?.cause !== 'cleanup_unconfirmed') return { what: k.what, notes: [], notesMissing: false, technical: k.technicalBody, finish };
   const notes = rec.cleanup_notes.map(n => ({
     text: Object.hasOwn(k.notes, n.code) ? k.notes[n.code]! : k.noteUnknown,
     task: n.task_key ?? null,
     code: n.code,
   }));
-  return { what: k.whatCleanup, notes, notesMissing: notes.length === 0, technical: k.technicalCleanup };
+  return { what: finish ? k.whatFinished : k.whatCleanup, notes, notesMissing: notes.length === 0, technical: k.technicalCleanup, finish };
 }
 
 // A reason code as one plain sentence: the shared label without its trailing qualifier in

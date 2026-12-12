@@ -629,7 +629,20 @@ type RunRecovery struct {
 	AttemptID    string
 	Cause        string
 	CleanupNotes []nodeproto.CleanupNote
+	// OnConfirm is what confirming the cleanup does to the run:
+	// RecoveryOnConfirmFinish or RecoveryOnConfirmRetry (A140).
+	OnConfirm string
 }
+
+// What confirming a recovery_required run's cleanup does (RunRecovery.OnConfirm).
+const (
+	// RecoveryOnConfirmFinish: the attempt finished with results; the run
+	// ends with them and its report (published already or right after), and
+	// nothing runs again.
+	RecoveryOnConfirmFinish = "finish"
+	// RecoveryOnConfirmRetry: the run is failed and queued again.
+	RecoveryOnConfirmRetry = "retry"
+)
 
 // loadRunRecovery reads the recovery_required attempt of run, nil when it
 // has none.
@@ -644,6 +657,14 @@ func loadRunRecovery(ctx context.Context, tx pgx.Tx, run string) (*RunRecovery, 
 	}
 	if err != nil {
 		return nil, err
+	}
+	end, err := readRecoveryEnd(ctx, tx, rec.AttemptID)
+	if err != nil {
+		return nil, err
+	}
+	rec.OnConfirm = RecoveryOnConfirmRetry
+	if end.finish {
+		rec.OnConfirm = RecoveryOnConfirmFinish
 	}
 	rec.Cause = RecoveryCauseLeaseExpired
 	if completed {
