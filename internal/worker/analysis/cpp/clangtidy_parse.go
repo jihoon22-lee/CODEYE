@@ -246,25 +246,47 @@ func parseClangTidyStderr(stderr []byte) ctStderr {
 }
 
 // clang-tidy --version prints three lines: "LLVM (http://llvm.org/):",
-// "  LLVM version 23.1.5", "  Optimized build." (vendor builds prefix the
-// product name). Exactly one version line must be present.
-var ctVersionLine = regexp.MustCompile(`^\s*(?:[A-Za-z][A-Za-z0-9_.+-]* )?LLVM version ([0-9]+\.[0-9]+\.[0-9]+)\s*$`)
+// "  LLVM version 23.1.5", "  Optimized build.". A vendor build prints its
+// name in place of the header line and starts with the version line:
+// "Ubuntu LLVM version 18.1.3", "  Optimized build." (measured with the
+// Ubuntu 24.04 clang-tidy package). Exactly one version line must be
+// present, in one of the two forms.
+var (
+	ctVersionLine       = regexp.MustCompile(`^\s*LLVM version ([0-9]+\.[0-9]+\.[0-9]+)\s*$`)
+	ctVendorVersionLine = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.+-]* LLVM version ([0-9]+\.[0-9]+\.[0-9]+)\s*$`)
+)
+
+const ctUpstreamHeader = "LLVM (http://llvm.org/):"
 
 // ParseClangTidyVersion returns "23.1.5". Development builds ("23.1.5git")
-// and other output are not recognized.
+// and other output are not recognized: a bare version line without the
+// upstream header, a vendor line under the header, a vendor line that is not
+// the first line, or more than one version line.
 func ParseClangTidyVersion(stdout []byte) (string, bool) {
+	lines := strings.Split(strings.TrimSpace(string(stdout)), "\n")
 	found := ""
-	n := 0
-	for _, l := range strings.Split(strings.TrimSpace(string(stdout)), "\n") {
-		if m := ctVersionLine.FindStringSubmatch(strings.TrimRight(l, "\r")); m != nil {
+	plain, vendor := 0, 0
+	for i, l := range lines {
+		l = strings.TrimRight(l, "\r")
+		if m := ctVersionLine.FindStringSubmatch(l); m != nil {
 			found = m[1]
-			n++
+			plain++
+		} else if m := ctVendorVersionLine.FindStringSubmatch(l); m != nil {
+			if i != 0 {
+				return "", false
+			}
+			found = m[1]
+			vendor++
 		}
 	}
-	if n != 1 || !strings.Contains(string(stdout), "LLVM (http://llvm.org/)") {
-		return "", false
+	header := strings.Contains(string(stdout), ctUpstreamHeader)
+	switch {
+	case plain == 1 && vendor == 0 && header:
+		return found, true
+	case plain == 0 && vendor == 1 && !header:
+		return found, true
 	}
-	return found, true
+	return "", false
 }
 
 // ClangTidyTestedRelease is the LLVM series whose output the parser fixtures

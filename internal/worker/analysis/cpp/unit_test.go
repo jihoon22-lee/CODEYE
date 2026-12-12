@@ -147,7 +147,18 @@ func TestVersions(t *testing.T) {
 	if v, ok := ParseClangTidyVersion([]byte(good)); !ok || v != "23.1.5" || !ClangTidyVersionTested(v) {
 		t.Fatalf("%q %v", v, ok)
 	}
-	for _, bad := range []string{"LLVM version 23.1.5\n", "LLVM (http://llvm.org/):\n  LLVM version 23.1.5git\n", "LLVM (http://llvm.org/):\n  LLVM version 23.1.5\n  LLVM version 22.1.0\n"} {
+	// A vendor build names itself instead of printing the upstream header
+	// (the Ubuntu 24.04 package, captured).
+	vendor := "Ubuntu LLVM version 18.1.3\n  Optimized build.\n"
+	if v, ok := ParseClangTidyVersion([]byte(vendor)); !ok || v != "18.1.3" || ClangTidyVersionTested(v) {
+		t.Fatalf("vendor build %q %v", v, ok)
+	}
+	if v, ok := ParseClangTidyVersion([]byte("Debian LLVM version 23.1.5\r\n  Optimized build.\r\n")); !ok || v != "23.1.5" || !ClangTidyVersionTested(v) {
+		t.Fatalf("vendor build %q %v", v, ok)
+	}
+	for _, bad := range []string{"LLVM version 23.1.5\n", "LLVM (http://llvm.org/):\n  LLVM version 23.1.5git\n", "LLVM (http://llvm.org/):\n  LLVM version 23.1.5\n  LLVM version 22.1.0\n",
+		"Ubuntu LLVM version 18.1.3git\n", "Ubuntu LLVM version 18.1.3\nUbuntu LLVM version 18.1.4\n", "Ubuntu LLVM version 18.1.3\n  LLVM version 18.1.3\n",
+		"LLVM (http://llvm.org/):\n  Ubuntu LLVM version 18.1.3\n", "  Optimized build.\nUbuntu LLVM version 18.1.3\n", "Ubuntu clang version 18.1.3\n", "two words LLVM version 18.1.3\n"} {
 		if _, ok := ParseClangTidyVersion([]byte(bad)); ok {
 			t.Fatalf("%q recognized", bad)
 		}
