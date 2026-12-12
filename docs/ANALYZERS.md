@@ -1798,6 +1798,7 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 - 구문 오류에서 멈추는 실행은 빠르므로(실측: 파일 세 개, 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
   - 그래서 구문 오류 파일이 32개를 넘으면 작업은 `source_syntax_errors`로 실패한다.
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.
+- 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
 - 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다.
 

@@ -415,6 +415,37 @@ func checkMypyUnparsable(t *testing.T, r realRun) {
 	}
 }
 
+// TC-1319: a module with its stub next to it (pkg/shape.py, pkg/shape.pyi).
+// mypy is given the stub alone, so the pair does not stop it; the source is
+// a planned file that was not type-checked.
+func TestRealMypyStubNextToSource(t *testing.T) {
+	checkMypyStubNextToSource(t, runReal(t, newMypyT(t), "stubpair", "mypy"))
+}
+
+func checkMypyStubNextToSource(t *testing.T, r realRun) {
+	t.Helper()
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check")
+	wantProcessed(t, r.doc, "app.py", "pkg/__init__.py", "pkg/shape.pyi")
+	if got := findObs(r.doc, "arg-type"); len(got) != 1 || *got[0].Path != "app.py" {
+		t.Fatalf("arg-type on app.py (the stub's types): %+v", got)
+	}
+	if !slices.Contains(r.doc.Limitations, LimStubShadowed) || !slices.Contains(r.doc.Limitations, LimFilesNotProcessed) ||
+		r.doc.Target.Properties[PropStubShadowed] != "pkg/shape.py" || r.doc.Coverage.Units[UnitNotAnalyzed] != 1 || len(r.doc.ToolErrors) != 0 {
+		t.Fatalf("limitations %v properties %v coverage %+v tool errors %+v", r.doc.Limitations, r.doc.Target.Properties, r.doc.Coverage, r.doc.ToolErrors)
+	}
+	for _, s := range r.rr.specs {
+		for _, a := range s.Args {
+			if !strings.HasPrefix(a, "@") {
+				continue
+			}
+			if b, err := os.ReadFile(a[1:]); err != nil || strings.Contains(string(b), "shape.py\n") || !strings.Contains(string(b), "shape.pyi\n") {
+				t.Fatalf("file list %q %v: want the stub without its source", b, err)
+			}
+		}
+	}
+}
+
 // A healthy file that imports the unparsable one: the rerun skips that
 // module (follow_imports = skip in a scratch configuration) instead of
 // stopping at its syntax error again (TC-191).

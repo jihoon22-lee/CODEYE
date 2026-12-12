@@ -203,7 +203,9 @@ func (mypyRun) execute(rc *runCtx) {
 	if usesSrc(m.Dir, m.Files) {
 		rc.extraEnv["MYPYPATH"] = filepath.Join(rc.moduleAbs, "src")
 	}
-	files := append([]string{}, m.Files...)
+	// A source next to its stub is not passed: mypy stops at the pair
+	// ("Duplicate module named", exit 2) and reads the stub for imports.
+	files, _ := mypyStubShadowed(m.Files)
 	src := usesSrc(m.Dir, m.Files)
 	pythonExe := ""
 	if rc.deps != nil {
@@ -275,6 +277,31 @@ func (mypyRun) execute(rc *runCtx) {
 			return
 		}
 	}
+}
+
+// mypyStubShadowed splits the module's files into the files mypy is given
+// and the sources left out because their stub sits next to them (x.py with
+// x.pyi in the same directory). Both name one module: given both, mypy 2.4.1
+// stops with "Duplicate module named" before checking anything (measured);
+// given the stub alone it checks the stub and resolves imports of the module
+// to it, as it does for an installed package (PEP 484: the stub takes
+// precedence). The body of such a source is not type-checked.
+func mypyStubShadowed(files []string) (kept, shadowed []string) {
+	stubs := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f, ".pyi") {
+			stubs[f] = true
+		}
+	}
+	kept = []string{}
+	for _, f := range files {
+		if strings.HasSuffix(f, ".py") && stubs[f+"i"] {
+			shadowed = append(shadowed, f)
+			continue
+		}
+		kept = append(kept, f)
+	}
+	return kept, shadowed
 }
 
 // mypyRecord is one -O json record of mypy 2.4.
@@ -369,6 +396,17 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 	}
 	bd.limit(rc.thirdPartyLimitations()...)
 	bd.limit(LimDefaultContext)
+	given, shadowed := mypyStubShadowed(m.Files)
+	if len(shadowed) > 0 {
+		// The stub was checked in the source's place; the source is one of
+		// the planned files mypy did not process.
+		bd.limit(LimStubShadowed)
+		names := map[string]bool{}
+		for _, f := range shadowed {
+			names[f] = true
+		}
+		bd.doc.Target.Properties[PropStubShadowed] = unparsableList(names)
+	}
 	checks := rc.checks
 	if len(checks) == 0 {
 		checks = []string{execMypyCheck}
@@ -478,7 +516,7 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 		if last && (pack.ExitCode(r) == 0 || pack.ExitCode(r) == 1) {
 			if names, ok := readLinePrecision(filepath.Join(rc.dirs["report"], "lineprecision.txt")); ok {
 				processed = []string{}
-				for _, f := range m.Files {
+				for _, f := range given {
 					if names[mypyModuleName(pack.RelTo(f, m.Dir), src)] {
 						processed = append(processed, f)
 					}

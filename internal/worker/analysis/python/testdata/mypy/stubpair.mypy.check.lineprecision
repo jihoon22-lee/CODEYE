@@ -1,0 +1,5 @@
+Name       Lines  Precise  Imprecise  Any  Empty  Unanalyzed
+------------------------------------------------------------
+app            5        3          0    0      2           0
+pkg            1        0          0    0      1           0
+pkg.shape      1        1          0    0      0           0

@@ -110,6 +110,11 @@ const (
 	// PropUnparsableFiles is the target property that names those files
 	// (bandit reports them without a position, so no observation does).
 	PropUnparsableFiles = "unparsable_files"
+	// LimStubShadowed: mypy was given the stub of a module and not the
+	// source next to it (x.py with x.pyi), so that source's body was not
+	// type-checked. PropStubShadowed names those sources.
+	LimStubShadowed  = "stub_shadowed_sources_not_type_checked"
+	PropStubShadowed = "stub_shadowed_files"
 	// LimMypyRerunsTimedOut: the task's time limit ran out before mypy could
 	// be rerun without the unparsable files found so far.
 	LimMypyRerunsTimedOut = "mypy_reruns_time_limit_reached"

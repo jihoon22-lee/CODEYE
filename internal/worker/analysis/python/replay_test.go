@@ -319,6 +319,9 @@ func TestReplayPyrightUnparsableFiles(t *testing.T) {
 func TestReplayRuffUnparsableFiles(t *testing.T) {
 	checkRuffUnparsable(t, runReplay(t, RuffTool, "syntaxmix", nil))
 }
+func TestReplayMypyStubNextToSource(t *testing.T) {
+	checkMypyStubNextToSource(t, runReplay(t, MypyTool, "stubpair", nil))
+}
 func TestReplayMypyUnparsableFiles(t *testing.T) {
 	checkMypyUnparsable(t, runReplay(t, MypyTool, "syntaxmix", nil))
 }

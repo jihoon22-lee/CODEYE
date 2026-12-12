@@ -564,6 +564,7 @@
     "static_analysis_not_planned": "범위에 지원 언어의 소스가 없어 정적 분석 작업을 계획하지 않음 (범위 밖)",
     "staticcheck_failed": "Staticcheck가 오류 출력만 내거나 비정상 종료해 결과를 만들지 못함 (실패)",
     "staticcheck_not_run": "Staticcheck에 필요한 실행 중 수행되지 않은 것이 있어 결과를 만들지 못함 (미실행, 0건 통과 아님)",
+    "stub_shadowed_sources_not_type_checked": "스텁(.pyi)이 옆에 있는 소스(.py)는 mypy에 스텁만 주어 그 소스의 본문은 타입 검사하지 않음 (범위 공백)",
     "submodule_objects_not_acquired": "git submodule의 내용을 받지 않아 분석하지 않음 (범위 공백, 결함 아님)",
     "suppression_diff_inconsistent": "억제 존중 실행에만 있는 진단이 있어 두 실행의 차이로 억제를 판단할 수 없음 (실패)",
     "syntax_errors": "구문 오류로 tsc가 타입 검사 전에 멈춤 (실패)",

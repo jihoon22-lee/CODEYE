@@ -120,7 +120,7 @@ var DeniedByDefault = []string{
 	"source_in_excluded_directories", "source_limit_exceeded", "source_suppressed_observations",
 	"source_suppressions_not_disabled", "source_syntax_errors", "source_unavailable", "source_unreachable",
 	"source_unstable", "source_unsupported", "spotbugs_analysis_errors", "spotbugs_failed",
-	"staticcheck_failed", "staticcheck_not_run", "submodule_objects_not_acquired",
+	"staticcheck_failed", "staticcheck_not_run", "stub_shadowed_sources_not_type_checked", "submodule_objects_not_acquired",
 	"suppression_diff_inconsistent", "syntax_error", "syntax_errors", "system_includes_not_parsed",
 	"task_not_in_result_manifest", "task_not_started", "temp_unavailable", "test", "test_command_failed",
 	"test_preparation_failed", "test_results_unavailable", "test_script_reported_exit_only", "text_invalid",
