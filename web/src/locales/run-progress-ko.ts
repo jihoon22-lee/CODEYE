@@ -76,7 +76,11 @@ export const runProgressKo = {
     timedOut: '시간이 초과되어 분석이 끝나지 못했습니다.',
     partial: '일부만 끝났습니다.',
     cancelled: '분석이 취소되었습니다.',
+    // By the cause the server gives (recovery.cause); the first is for a cause this screen does
+    // not know or a server that does not say.
     recovery: '분석하던 컴퓨터에서 작업이 모두 멈췄는지 확인하지 못했습니다.',
+    recoveryUnresponsive: '분석하던 컴퓨터가 응답하지 않아, 작업이 모두 멈췄는지 확인하지 못했습니다.',
+    recoveryCleanup: '분석하던 컴퓨터가 작업을 마쳤다고 알렸지만, 그 작업이 실행한 프로그램이 모두 끝났는지 확인하지 못했습니다.',
     noStage: '어느 단계에서 멈췄는지 기록이 없습니다.',
     failedAt: (noun: string) => `멈춘 곳: ${noun}.`,
     notFinished: (noun: string) => `끝나지 못한 곳: ${noun}.`,
@@ -119,7 +123,35 @@ export const runProgressKo = {
   // recovery_required in the user's question.
   recovery: {
     title: '분석하던 컴퓨터에서 작업이 끝났는지 확인해 주세요',
-    what: '무슨 일이 있었나요? 분석을 맡은 컴퓨터가 응답하지 않아, 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
+    // What happened, by the cause the server gives (recovery.cause). what is for a cause this
+    // screen does not know or a server that does not say.
+    what: '무슨 일이 있었나요? 분석을 맡은 컴퓨터에서 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
+    whatUnresponsive: '무슨 일이 있었나요? 분석을 맡은 컴퓨터가 한동안 응답하지 않았습니다. 그래서 그 컴퓨터에서 하던 작업이 완전히 멈췄는지 서비스가 확인하지 못했습니다.',
+    whatCleanup: '무슨 일이 있었나요? 분석을 맡은 컴퓨터는 작업을 마쳤다고 알렸습니다. 그런데 그 작업이 실행한 프로그램 가운데 끝났는지 확인하지 못한 것이 있습니다.',
+    // Why the node could not confirm it (recovery.cleanup_notes), one plain sentence per code.
+    why: '확인하지 못한 까닭',
+    notes: {
+      escaped_descendant_alive: '실행한 프로그램이 따로 떼어 띄운 하위 프로그램이 잠시 기다린 뒤에도 아직 돌고 있었습니다. 서비스는 이렇게 떨어져 나간 프로그램을 멈추지 않습니다.',
+      output_pipe_held_open: '프로그램이 끝난 뒤에도 무언가가 그 출력을 계속 붙잡고 있었습니다.',
+      main_process_not_reaped: '실행한 프로그램이 끝났다는 것을 운영체제에서 받아 내지 못했습니다.',
+      process_group_still_present: '실행한 프로그램이 끝난 뒤에도 함께 띄운 프로그램이 남아 있었습니다.',
+      processes_remain_after_kill: '강제로 멈춘 뒤에도 남은 프로그램이 있었습니다.',
+      proc_scan_failed: '돌고 있는 프로그램 목록을 읽지 못해, 남은 것이 없는지 볼 수 없었습니다.',
+      containment_query_failed: '프로그램이 끝난 뒤 함께 띄운 프로그램이 남았는지 확인하지 못했습니다.',
+      termination_not_confirmed: '프로그램이 끝났다는 확인을 받지 못했습니다.',
+      terminate_job_failed: 'Windows에서 이 작업의 프로그램 묶음을 멈추지 못했습니다.',
+      job_query_failed: 'Windows에서 이 작업의 프로그램 묶음이 비었는지 확인하지 못했습니다.',
+      job_processes_remain_after_kill: 'Windows에서 강제로 멈춘 뒤에도 이 작업의 프로그램이 남아 있었습니다.',
+      job_processes_remain: 'Windows에서 이 작업의 프로그램이 끝난 뒤에도 남은 프로그램이 있었습니다.',
+      suspended_process_not_reaped: 'Windows에서 시작하지 못하고 멈춰 둔 프로그램이 끝났는지 확인하지 못했습니다.',
+      source_acquire_unfinished: '소스 사본을 가져오기 시작했지만 끝났다는 기록이 없습니다.',
+      source_acquire_uncertain: '소스 사본을 가져오던 프로그램이 끝났는지 확인하지 못했습니다.',
+      process_end_not_recorded: '시작한 프로그램이 끝났다는 기록이 없습니다.',
+      journal_torn: '분석하던 컴퓨터의 작업 기록 끝부분이 깨져, 일부 기록이 빠졌을 수 있습니다.',
+      note_not_recorded: '프로그램이 끝났는지 확인하지 못했지만, 그 까닭은 기록되지 않았습니다.',
+    } as Record<string, string>,
+    noteUnknown: '이 화면이 설명하지 못하는 까닭입니다. 기술 세부 정보에서 코드를 볼 수 있습니다.',
+    noNotes: '까닭은 기록되지 않았습니다. 까닭을 보내지 않는 이전 버전의 분석 에이전트였을 수 있습니다.',
     meaning: '확인한다는 것은 그 컴퓨터에서 이 분석의 프로그램이 더 돌고 있지 않다는 것을 알고 있다고 알리는 일입니다. 모르면 서비스를 운영하는 분에게 문의해야 합니다.',
     after: '그다음에는? 확인을 기록하면 같은 입력으로 분석을 처음부터 다시 실행하려고 합니다. 다시 실행하지 못하면 확인만 기록되고 이 실행은 "실패"로 끝납니다. 확인 기록은 감사 기록에 남습니다.',
     afterArchived: '이 프로젝트는 보관되어 있어, 확인을 기록해도 분석을 다시 실행하지 않습니다. 이 실행은 "실패"로 끝나며, 보관을 풀면 새로 분석할 수 있습니다. 확인 기록은 감사 기록에 남습니다.',
@@ -128,7 +160,11 @@ export const runProgressKo = {
     stoppingStage: '■ 멈추는 중',
     lastRecord: (when: string) => `마지막 진행 기록 ${when}`,
     technical: '기술 세부 정보',
-    technicalBody: '상태 이름은 recovery_required입니다. 분석을 맡은 노드가 한동안 응답하지 않아 그 노드에서 하위 프로세스가 끝났는지 확인하지 못한 상태입니다. 노드에서 codeye status나 작업 관리자로 이 실행의 프로세스가 남아 있지 않은지 볼 수 있습니다.',
+    // The system's terms, by cause, inside the disclosure.
+    technicalBody: '상태 이름은 recovery_required입니다. 분석을 맡은 노드에서 하위 프로세스가 끝났는지 확인하지 못한 상태입니다. 노드에서 codeye status나 작업 관리자로 이 실행의 프로세스가 남아 있지 않은지 볼 수 있습니다.',
+    technicalUnresponsive: '상태 이름은 recovery_required, 원인은 lease_expired입니다. 분석을 맡은 노드가 한동안 응답하지 않아 lease가 만료됐고, 그 노드에서 하위 프로세스가 끝났는지 확인하지 못한 상태입니다. 노드에서 codeye status나 작업 관리자로 이 실행의 프로세스가 남아 있지 않은지 볼 수 있습니다.',
+    technicalCleanup: '상태 이름은 recovery_required, 원인은 cleanup_unconfirmed입니다. 노드가 attempt의 완료를 보고했지만 정리 결과가 uncertain이었습니다. 아래는 노드가 보낸 까닭 코드와 그 프로세스를 실행한 작업입니다. 노드에서 codeye run status나 작업 관리자로 이 실행의 프로세스가 남아 있지 않은지 볼 수 있습니다.',
+    technicalNote: (task: string | null, code: string) => (task === null ? `시도 전체: ${code}` : `작업 ${task}: ${code}`),
     check: '그 컴퓨터에 이 분석의 프로그램이 남아 있지 않음을 확인했습니다',
     note: '확인하기 전에는 다시 실행하지 않습니다. 같은 컴퓨터에서 이전 작업이 계속 돌고 있으면 새 작업과 겹칠 수 있기 때문입니다.',
   },

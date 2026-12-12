@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 // SourceRoot is an operator-registered server-local directory under which
@@ -605,6 +606,56 @@ type RunView struct {
 	// refused a disabled owner's personal token. nil for a folder source,
 	// before any claim, and for runs claimed before it was recorded.
 	SourceCredential *SourceCredential
+	// Recovery says why a recovery_required run waits for a person; nil for
+	// every other status.
+	Recovery *RunRecovery
+}
+
+// Causes of a recovery_required run (RunRecovery.Cause).
+const (
+	// RecoveryCauseLeaseExpired: the node stopped answering and the
+	// attempt's lease expired before it reported an end.
+	RecoveryCauseLeaseExpired = "lease_expired"
+	// RecoveryCauseCleanupUnconfirmed: the node reported the attempt's end
+	// but could not confirm that every program it started had ended.
+	RecoveryCauseCleanupUnconfirmed = "cleanup_unconfirmed"
+)
+
+// RunRecovery is the attempt a recovery_required run waits on and why: the
+// cause follows from whether the node's completion was received (A139), and
+// CleanupNotes are the node's reasons for an unconfirmed cleanup (empty
+// when none was recorded, and always for an expired lease).
+type RunRecovery struct {
+	AttemptID    string
+	Cause        string
+	CleanupNotes []nodeproto.CleanupNote
+}
+
+// loadRunRecovery reads the recovery_required attempt of run, nil when it
+// has none.
+func loadRunRecovery(ctx context.Context, tx pgx.Tx, run string) (*RunRecovery, error) {
+	var rec RunRecovery
+	var completed bool
+	var notes []byte
+	err := tx.QueryRow(ctx, "SELECT id::text,completion_digest IS NOT NULL,cleanup_notes FROM attempts WHERE run_id=$1 AND status='recovery_required'", run).
+		Scan(&rec.AttemptID, &completed, &notes)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rec.Cause = RecoveryCauseLeaseExpired
+	if completed {
+		rec.Cause = RecoveryCauseCleanupUnconfirmed
+	}
+	if len(notes) > 0 {
+		var stored []nodeproto.CleanupNote
+		if json.Unmarshal(notes, &stored) == nil {
+			rec.CleanupNotes = nodeproto.NormalizeCleanupNotes(stored)
+		}
+	}
+	return &rec, nil
 }
 
 // SourceCredential names a credential kind (personal, platform, none, or
@@ -718,6 +769,11 @@ func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
 	}
 	if v.SourceCredential, err = loadSourceCredential(ctx, tx, id); err != nil {
 		return v, err
+	}
+	if r.Status == domain.RunRecoveryRequired {
+		if v.Recovery, err = loadRunRecovery(ctx, tx, id); err != nil {
+			return v, err
+		}
 	}
 	if r.Status != domain.RunQueued {
 		return v, nil

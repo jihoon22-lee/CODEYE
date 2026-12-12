@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -112,5 +113,100 @@ func TestSnapshotUnavailableDropsTheLocation(t *testing.T) {
 	again, how, err := e.s.RetryRun(e.ctx, e.user, r.ID)
 	if err != nil || how != RetryNewRun || again.ID == r.ID {
 		t.Fatalf("%v %v %v", again, how, err)
+	}
+}
+
+// TC-1178: the run view says why a recovery_required run waits. An expired
+// lease is lease_expired with no notes. A completion with uncertain cleanup
+// is cleanup_unconfirmed with the node's notes, kept as the closed set
+// (unknown codes and repeats dropped, never refused) and in the
+// attempt.finished event; a different set of notes is a different
+// completion. Confirmed cleanup stores no notes and keeps the digest a
+// completion always had.
+func TestRecoveryCauseAndCleanupNotes(t *testing.T) {
+	e := newNodeEnv(t)
+	a := e.enroll("a", e.root.ID)
+	notes := []nodeproto.CleanupNote{
+		{TaskKey: "review.verify.t002", Code: "output_pipe_held_open"},
+		{TaskKey: "review.verify.t002", Code: "escaped_descendant_alive"},
+		{TaskKey: "review.verify.t002", Code: "escaped_descendant_alive"},
+		{Code: "free_text_is_not_a_code"},
+	}
+	e.idle(a)
+	plain := e.enqueue("r0", deepReview)
+	o := owner(a, e.claimOK(a, a.workers[0], "claim-r0"))
+	if _, err := e.s.CompleteAttempt(e.ctx, a.id, o, Completion{Outcome: "failed", Cleanup: "confirmed", CleanupNotes: notes}); err != nil {
+		t.Fatal(err)
+	}
+	if e.count("SELECT count(*) FROM attempts WHERE id=$1 AND cleanup_notes IS NULL AND completion_digest=$2", o.AttemptID, domain.Digest([]byte("failed\x00confirmed"))) != 1 {
+		t.Fatal("confirmed cleanup stored notes or changed its digest")
+	}
+	if v, err := e.s.GetRunView(e.ctx, e.user, plain.ID); err != nil || v.Recovery != nil {
+		t.Fatalf("failed run: %+v %v", v.Recovery, err)
+	}
+
+	expired, _ := e.expiredOnNode(a, "r1")
+	v, err := e.s.GetRunView(e.ctx, e.user, expired.ID)
+	if err != nil || v.Recovery == nil || v.Recovery.Cause != RecoveryCauseLeaseExpired || len(v.Recovery.CleanupNotes) != 0 {
+		t.Fatalf("expired: %+v %v", v.Recovery, err)
+	}
+
+	// Another node and project: the recovery_required attempt keeps the
+	// first worker and project busy.
+	b := e.enroll("b", e.root.ID)
+	e.idle(b)
+	r := e.enqueueIn(e.secondProject("second").ID, "r2")
+	o = owner(b, e.claimOK(b, b.workers[0], "claim-r2"))
+	c := Completion{Outcome: "failed", Cleanup: "uncertain", CleanupNotes: notes}
+	got, err := e.s.CompleteAttempt(e.ctx, b.id, o, c)
+	if err != nil || got.Status != domain.RunRecoveryRequired {
+		t.Fatalf("complete: %+v %v", got, err)
+	}
+	if _, err := e.s.CompleteAttempt(e.ctx, b.id, o, c); err != nil {
+		t.Fatalf("identical replay: %v", err)
+	}
+	_, err = e.s.CompleteAttempt(e.ctx, b.id, o, Completion{Outcome: "failed", Cleanup: "uncertain", CleanupNotes: notes[:1]})
+	expect(t, err, domain.ErrConflict)
+	want := []nodeproto.CleanupNote{{TaskKey: "review.verify.t002", Code: "escaped_descendant_alive"}, {TaskKey: "review.verify.t002", Code: "output_pipe_held_open"}}
+	v, err = e.s.GetRunView(e.ctx, e.user, r.ID)
+	if err != nil || v.Recovery == nil || v.Recovery.AttemptID != o.AttemptID || v.Recovery.Cause != RecoveryCauseCleanupUnconfirmed || !slices.Equal(v.Recovery.CleanupNotes, want) {
+		t.Fatalf("unconfirmed: %+v %v", v.Recovery, err)
+	}
+	if e.count("SELECT count(*) FROM events WHERE run_id=$1 AND type='attempt.finished' AND jsonb_array_length(payload->'cleanup_notes')=2", r.ID) != 1 {
+		t.Fatal("attempt.finished carries no cleanup notes")
+	}
+	// Confirming the recovery ends the wait: no recovery explanation.
+	if _, err := e.s.ConfirmRecovery(e.ctx, UserPrincipal(e.user), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = e.s.GetRunView(e.ctx, e.user, r.ID); err != nil || v.Recovery != nil {
+		t.Fatalf("after confirmation: %+v %v", v.Recovery, err)
+	}
+}
+
+// TC-1178: a completion without cleanup notes (or whose notes are all
+// dropped) has the digest it had before notes existed, so a replay from a
+// node that predates them gets the same receipt.
+func TestCompletionDigestWithoutNotesIsUnchanged(t *testing.T) {
+	manifest, reason := domain.NewID(), "handler_error"
+	old := func(c Completion) string {
+		if c.ResultManifestID == nil && c.Reason == nil {
+			return domain.Digest([]byte(c.Outcome + "\x00" + c.Cleanup))
+		}
+		return domain.Digest([]byte(c.Outcome + "\x00" + c.Cleanup + "\x00" + *c.ResultManifestID + "\x00" + *c.Reason))
+	}
+	for _, c := range []Completion{
+		{Outcome: "failed", Cleanup: "uncertain"},
+		{Outcome: "partial", Cleanup: "uncertain", ResultManifestID: &manifest, Reason: &reason},
+		{Outcome: "failed", Cleanup: "uncertain", CleanupNotes: []nodeproto.CleanupNote{{Code: "not_a_code"}}},
+		{Outcome: "failed", Cleanup: "confirmed", CleanupNotes: []nodeproto.CleanupNote{{Code: nodeproto.CleanupNoteJournalTorn}}},
+	} {
+		if got := c.normalized().digest(); got != old(c) {
+			t.Fatalf("%+v: digest changed", c)
+		}
+	}
+	noted := Completion{Outcome: "failed", Cleanup: "uncertain", CleanupNotes: []nodeproto.CleanupNote{{Code: nodeproto.CleanupNoteJournalTorn}}}.normalized()
+	if noted.digest() == old(noted) || len(noted.CleanupNotes) != 1 {
+		t.Fatal("notes must be part of the digest when there are any")
 	}
 }

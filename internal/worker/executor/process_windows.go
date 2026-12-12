@@ -67,7 +67,7 @@ func startContained(cmd *exec.Cmd) (platformProc, *startFailure) {
 		select {
 		case <-waited:
 		case <-time.After(10 * time.Second):
-			cleanup, note = CleanupUncertain, "suspended_process_not_reaped"
+			cleanup, note = CleanupUncertain, CleanupNoteSuspendedProcessNotReaped
 		}
 		p.closeHandles()
 		return nil, &startFailure{status: StatusUnsupported, code: code, detail: detail, cleanup: cleanup, note: note}
@@ -242,19 +242,19 @@ func (p *winProc) leftoverDetail() string { return p.settled }
 // confirmed only on an empty reading after the main process has exited.
 func (p *winProc) terminate(_, killWait time.Duration) stopReport {
 	if err := windows.TerminateJobObject(p.job, 1); err != nil {
-		return stopReport{note: "terminate_job_failed"}
+		return stopReport{note: CleanupNoteTerminateJobFailed}
 	}
 	deadline := time.Now().Add(killWait)
 	for {
 		v, err := p.jobState()
 		if err != nil {
-			return stopReport{note: "job_query_failed"}
+			return stopReport{note: CleanupNoteJobQueryFailed}
 		}
 		if v == jobEmpty && p.mainExited() {
 			return stopReport{confirmed: true}
 		}
 		if time.Now().After(deadline) {
-			return stopReport{note: "job_processes_remain_after_kill"}
+			return stopReport{note: CleanupNoteJobProcessesRemainAfterKill}
 		}
 		time.Sleep(pollInterval)
 	}
@@ -265,10 +265,10 @@ func (p *winProc) terminate(_, killWait time.Duration) stopReport {
 func (p *winProc) afterReap() (bool, string) {
 	v, err := settleJob(p.jobState, jobSettle, pollInterval)
 	if err != nil {
-		return false, "job_query_failed"
+		return false, CleanupNoteJobQueryFailed
 	}
 	if v != jobEmpty {
-		return false, "job_processes_remain"
+		return false, CleanupNoteJobProcessesRemain
 	}
 	return true, ""
 }

@@ -573,6 +573,10 @@ type CompleteRequest struct {
 	CleanupState     string  `json:"cleanup_state"`
 	ResultManifestID *string `json:"result_manifest_id"`
 	Reason           *string `json:"reason"`
+	// CleanupNotes say why cleanup_state is uncertain (closed codes,
+	// at most MaxCleanupNotes); absent when it is confirmed or the agent
+	// predates them.
+	CleanupNotes []CleanupNote `json:"cleanup_notes,omitempty"`
 }
 
 // CleanupRequest is POST /api/v1/attempts/{attempt_id}/cleanup. Only

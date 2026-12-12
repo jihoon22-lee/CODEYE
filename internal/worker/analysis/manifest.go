@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -154,18 +155,22 @@ func (s *BuildCacheSource) Get() *BuildCache {
 type ManifestExecution struct {
 	// Name is Execution.Name, or "unreported" for a run the worker recorded
 	// but the handler did not return.
-	Name             string           `json:"name"`
-	Status           executor.Status  `json:"status"`
-	ExitCode         *int             `json:"exit_code"`
-	Reason           string           `json:"reason,omitempty"`
-	Cleanup          executor.Cleanup `json:"cleanup"`
-	Command          ManifestCommand  `json:"command"`
-	StdoutArtifactID *string          `json:"stdout_artifact_id"`
-	StderrArtifactID *string          `json:"stderr_artifact_id"`
-	StdoutTruncated  bool             `json:"stdout_truncated"`
-	StderrTruncated  bool             `json:"stderr_truncated"`
-	StartedAt        string           `json:"started_at"`
-	EndedAt          string           `json:"ended_at"`
+	Name     string           `json:"name"`
+	Status   executor.Status  `json:"status"`
+	ExitCode *int             `json:"exit_code"`
+	Reason   string           `json:"reason,omitempty"`
+	Cleanup  executor.Cleanup `json:"cleanup"`
+	// CleanupNotes are the executor's codes for an uncertain cleanup
+	// (executor.CleanupNoteCodes); absent otherwise and in manifests
+	// written before them.
+	CleanupNotes     []string        `json:"cleanup_notes,omitempty"`
+	Command          ManifestCommand `json:"command"`
+	StdoutArtifactID *string         `json:"stdout_artifact_id"`
+	StderrArtifactID *string         `json:"stderr_artifact_id"`
+	StdoutTruncated  bool            `json:"stdout_truncated"`
+	StderrTruncated  bool            `json:"stderr_truncated"`
+	StartedAt        string          `json:"started_at"`
+	EndedAt          string          `json:"ended_at"`
 }
 
 // ManifestCommand is a path-free command record: argv[0] is a base name, Dir
@@ -332,6 +337,14 @@ func (m ResultManifest) Validate() error {
 				uncertain = true
 			default:
 				return invalidf("execution cleanup %q is invalid", e.Cleanup)
+			}
+			if len(e.CleanupNotes) > 0 && e.Cleanup != executor.CleanupUncertain {
+				return invalidf("execution cleanup notes require uncertain cleanup")
+			}
+			for i, n := range e.CleanupNotes {
+				if !slices.Contains(executor.CleanupNoteCodes(), n) || slices.Contains(e.CleanupNotes[:i], n) {
+					return invalidf("execution cleanup note %q is unknown or repeated", n)
+				}
 			}
 			if e.Cleanup == executor.CleanupUncertain && t.Status == domain.TaskSucceeded {
 				return invalidf("task %s succeeded with uncertain cleanup", t.Key)

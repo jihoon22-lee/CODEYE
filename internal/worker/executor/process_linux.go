@@ -17,6 +17,10 @@ import (
 
 const pollInterval = 20 * time.Millisecond
 
+// reapCheckWindow bounds afterReap's wait for the emptied group to vanish
+// and for escaped descendants to end.
+const reapCheckWindow = time.Second
+
 func platformCheck() *specError { return nil }
 
 // linuxProc contains the main process in a new session (sid = pgid = pid).
@@ -162,7 +166,9 @@ func (p *linuxProc) waitEmpty(d time.Duration, resignal syscall.Signal) (empty, 
 
 // terminate signals the pinned process group first and unconditionally;
 // /proc is only used to find same-session members, detect escapes and
-// confirm emptiness. Any scan failure leaves cleanup unconfirmed.
+// confirm emptiness. Any scan failure leaves cleanup unconfirmed. Escaped
+// descendants are judged by afterReap, which runs whenever the main process
+// was reaped (an unreaped main process is uncertain anyway).
 func (p *linuxProc) terminate(grace, killWait time.Duration) stopReport {
 	rep := stopReport{}
 	m, err := p.members()
@@ -186,11 +192,9 @@ func (p *linuxProc) terminate(grace, killWait time.Duration) stopReport {
 	}
 	switch {
 	case scanFailed:
-		rep.note = "proc_scan_failed"
+		rep.note = CleanupNoteProcScanFailed
 	case !empty:
-		rep.note = "processes_remain_after_kill"
-	case p.escapedAlive():
-		rep.note = "escaped_descendant_alive"
+		rep.note = CleanupNoteProcessesRemainAfterKill
 	default:
 		rep.confirmed = true
 	}
@@ -214,32 +218,45 @@ func (p *linuxProc) escapedAlive() bool {
 	return false
 }
 
+// afterReap waits up to reapCheckWindow for the run to be gone: the pinned
+// group empty and every escape candidate ended. An escapee is never
+// signalled, but one that was only slow to exit after its parent died (it
+// noticed a closed pipe, finished a write) is no longer seen alive after a
+// short wait; one still alive at the end of the window leaves cleanup
+// uncertain (A17, A138). With no escape candidate the check returns as soon
+// as the group is gone, as before.
 func (p *linuxProc) afterReap() (bool, string) {
-	if p.escapedAlive() {
-		return false, "escaped_descendant_alive"
-	}
 	// After reaping, an empty group yields ESRCH. Only probe (signal 0):
 	// the number is no longer reserved, so it is never signalled here.
 	// Members killed moments ago may remain as zombies until init reaps
 	// them; zombies are dead, so fall back to a live-member scan.
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(reapCheckWindow)
+	groupGone, escaped := false, false
 	for {
-		if err := syscall.Kill(-p.pid, 0); errors.Is(err, syscall.ESRCH) {
-			return true, ""
-		}
-		if time.Now().After(deadline) {
+		groupGone = groupGone || errors.Is(syscall.Kill(-p.pid, 0), syscall.ESRCH)
+		escaped = p.escapedAlive()
+		if (groupGone && !escaped) || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(pollInterval)
 	}
-	m, err := p.members()
-	if err != nil {
-		return false, "proc_scan_failed"
+	note := ""
+	if !groupGone {
+		m, err := p.members()
+		switch {
+		case err != nil:
+			note = CleanupNoteProcScanFailed
+		case len(m) > 0:
+			note = CleanupNoteProcessGroupStillPresent
+		}
+		// The scan may have found a new escape candidate under a member
+		// that ended meanwhile; it was not given the wait.
+		escaped = escaped || p.escapedAlive()
 	}
-	if len(m) > 0 {
-		return false, "process_group_still_present"
+	if escaped {
+		note = joinNote(CleanupNoteEscapedDescendantAlive, note)
 	}
-	return true, ""
+	return note == "", note
 }
 
 func (p *linuxProc) observe(r *ResourceReport) {}

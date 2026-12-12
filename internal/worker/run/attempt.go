@@ -753,6 +753,9 @@ func (r *journalRunner) Run(ctx context.Context, spec executor.Spec) executor.Re
 	}
 	r.record(res)
 	end := &workerproto.ProcessEnded{AttemptID: id, Epoch: epoch, TaskKey: r.task, Ordinal: ordinal, PID: res.Process.PID, StartTime: res.Process.StartTime, Cleanup: string(res.Cleanup), LeftoverKilled: res.LeftoverKilled}
+	if res.Cleanup == executor.CleanupUncertain {
+		end.CleanupNotes = res.CleanupNotes()
+	}
 	if err := w.request(a, end, w.cfg.ReplyTimeout, nil); err != nil {
 		// The intent stays open in the agent journal: report uncertain.
 		a.uncertain.Store(true)

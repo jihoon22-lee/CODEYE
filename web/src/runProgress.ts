@@ -230,6 +230,7 @@ export function firstUnfinished(run: RunView): StageView | null {
 // needs a person to confirm the node's cleanup. The reason is the stage's first reason code in
 // the shared catalog's words (with its hint); a code the catalog lacks is not shown raw here.
 export function failureHeadline(run: RunView): Headline {
+  if (run.status === 'recovery_required') return recoveryHeadline(run);
   const h = r.headline;
   const stage = firstUnfinished(run);
   // A partial run whose stages were only skipped names the skipped stage instead.
@@ -247,10 +248,6 @@ export function failureHeadline(run: RunView): Headline {
       parts.push(h.cancelled);
       if (noun !== null) parts.push(h.failedAt(noun));
       break;
-    case 'recovery_required':
-      parts.push(h.recovery);
-      if (noun !== null) parts.push(h.lastStage(noun));
-      break;
     case 'timed_out':
       parts.push(h.timedOut);
       if (noun !== null) parts.push(h.failedAt(noun));
@@ -259,7 +256,7 @@ export function failureHeadline(run: RunView): Headline {
       parts.push(h.failed);
       parts.push(noun === null ? h.noStage : h.failedAt(noun));
   }
-  if (target !== null && run.status !== 'recovery_required') {
+  if (target !== null) {
     const code = target.reasons[0];
     if (code !== undefined) parts.push(reasonSentence(code));
     const timedOut = target.counts['timed_out'] ?? 0;
@@ -268,6 +265,49 @@ export function failureHeadline(run: RunView): Headline {
   if (run.status === 'partial') parts.push(hasReport ? h.reportKept : h.reportNone);
   else if (run.status === 'cancelled' && hasReport) parts.push(h.reportSoFar);
   return { text: parts.join(' '), lead: parts[0]!, rest: parts.slice(1).join(' '), stageKey: target?.key ?? null };
+}
+
+// --- recovery_required ---
+
+// The headline of a run that waits for a person to confirm the node's cleanup: what happened by
+// the server's cause, and the stage that was still running when it happened. The last stage is
+// named only while a stage is recorded as running; when every stage has ended (the node finished
+// and only its cleanup is unconfirmed) no stage is named, because none was cut short.
+function recoveryHeadline(run: RunView): Headline {
+  const h = r.headline;
+  const cause = run.recovery?.cause;
+  const lead = cause === 'lease_expired' ? h.recoveryUnresponsive : cause === 'cleanup_unconfirmed' ? h.recoveryCleanup : h.recovery;
+  const running = visibleStages(run).filter(x => x.state === 'running');
+  const last = running.length > 0 ? running[running.length - 1]! : null;
+  const rest = last === null ? '' : h.lastStage(r.stageNoun(plainStage(last.key)));
+  return { text: rest === '' ? lead : `${lead} ${rest}`, lead, rest, stageKey: last?.key ?? null };
+}
+
+export type RecoveryNote = { text: string; task: string | null; code: string };
+export type RecoveryExplanation = {
+  // What happened, in plain words, by cause.
+  what: string;
+  // Why the node could not confirm its cleanup: one plain sentence per note (a code this screen
+  // does not know reads as a neutral sentence); empty for a lost node.
+  notes: RecoveryNote[];
+  // The node finished but sent no reason (an agent that predates the notes).
+  notesMissing: boolean;
+  // The system's terms for the disclosure.
+  technical: string;
+};
+
+// What the recovery question says about why the run waits, from run.recovery only.
+export function recoveryExplanation(run: RunView | null): RecoveryExplanation {
+  const k = r.recovery;
+  const rec = run?.recovery;
+  if (rec?.cause === 'lease_expired') return { what: k.whatUnresponsive, notes: [], notesMissing: false, technical: k.technicalUnresponsive };
+  if (rec?.cause !== 'cleanup_unconfirmed') return { what: k.what, notes: [], notesMissing: false, technical: k.technicalBody };
+  const notes = rec.cleanup_notes.map(n => ({
+    text: Object.hasOwn(k.notes, n.code) ? k.notes[n.code]! : k.noteUnknown,
+    task: n.task_key ?? null,
+    code: n.code,
+  }));
+  return { what: k.whatCleanup, notes, notesMissing: notes.length === 0, technical: k.technicalCleanup };
 }
 
 // A reason code as one plain sentence: the shared label without its trailing qualifier in

@@ -190,6 +190,28 @@ func TestResultManifestValidate(t *testing.T) {
 		"negative cache size": func(m *ResultManifest) {
 			m.Tasks[0].BuildCache = &BuildCache{Scope: BuildCacheProject, State: BuildCacheWarm, BytesBefore: -1}
 		},
+		// TC-1175: cleanup notes are closed codes, once each, on an
+		// uncertain execution only.
+		"cleanup note on confirmed": func(m *ResultManifest) {
+			m.Tasks[0].Executions[0].CleanupNotes = []string{executor.CleanupNoteEscapedDescendantAlive}
+		},
+		"unknown cleanup note": func(m *ResultManifest) {
+			m.Tasks[0].Executions[0].Cleanup, m.CleanupState = executor.CleanupUncertain, "uncertain"
+			m.Tasks[0].Executions[0].CleanupNotes = []string{"free text"}
+		},
+		"repeated cleanup note": func(m *ResultManifest) {
+			m.Tasks[0].Executions[0].Cleanup, m.CleanupState = executor.CleanupUncertain, "uncertain"
+			m.Tasks[0].Executions[0].CleanupNotes = []string{executor.CleanupNoteProcScanFailed, executor.CleanupNoteProcScanFailed}
+		},
+	}
+	noted := validManifest()
+	noted.Tasks[0].Executions[0].Cleanup, noted.CleanupState = executor.CleanupUncertain, "uncertain"
+	noted.Tasks[0].Executions[0].CleanupNotes = []string{executor.CleanupNoteEscapedDescendantAlive, executor.CleanupNoteOutputPipeHeldOpen}
+	if raw, err := noted.MarshalCanonical(); err != nil || !strings.Contains(string(raw), `"cleanup_notes":["escaped_descendant_alive","output_pipe_held_open"]`) {
+		t.Fatalf("noted execution %s %v", raw, err)
+	}
+	if raw, _ := validManifest().MarshalCanonical(); strings.Contains(string(raw), "cleanup_notes") {
+		t.Fatal("an execution without notes carries the field")
 	}
 	for name, mut := range mutations {
 		m := validManifest()

@@ -9,7 +9,7 @@ import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
-import { announcement, isWorking } from './runProgress';
+import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation } from './runProgress';
 import { CancelFlow, RunStatusLine } from './RunProgressParts';
 import type { StreamMode } from './runStream';
 import { StageList } from './StageView';
@@ -251,8 +251,8 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         <span id={`${sentenceId}-retry-wait`} className="small">{rp.cancelFlow.retryButtonWait}</span>
       </>}
       {status === 'recovery_required' && (canRun
-        ? <RecoverControl api={api} runId={runId} archived={project.archived_at != null} onRetried={onRetried} />
-        : <p className="small">{rp.who.recover}</p>)}
+        ? <RecoverControl api={api} runId={runId} run={run} archived={project.archived_at != null} onRetried={onRetried} />
+        : <>{run && <RecoveryWhy run={run} />}<p className="small">{rp.who.recover}</p></>)}
       {status !== null && status !== 'recovery_required' && !terminal && (canRun
         ? <CancelControl api={api} runId={runId} status={status} onAck={applyAck} onForbidden={onRunChange} />
         : <p className="small">{t.accounts.cancelNotAllowed}</p>)}
@@ -421,8 +421,9 @@ export function OperatorRecoveries({ items }: { items: OperatorRecovery[] }) {
 // A recovery_required run: the service could not confirm that the work on the analysis machine
 // stopped, so the user states it (an explicit check box) before the work runs again. The
 // statement is audited. The question is put in plain words; the system's term stays in a disclosure.
-function RecoverControl({ api, runId, archived, onRetried }: { api: Api; runId: string; archived: boolean; onRetried: (ack: RetryAck) => void }) {
+function RecoverControl({ api, runId, run, archived, onRetried }: { api: Api; runId: string; run: RunView | null; archived: boolean; onRetried: (ack: RetryAck) => void }) {
   const [checked, setChecked] = useState(false);
+  const why = recoveryExplanation(run);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<ErrorText | null>(null);
   const [notQueued, setNotQueued] = useState(false);
@@ -446,17 +447,44 @@ function RecoverControl({ api, runId, archived, onRetried }: { api: Api; runId: 
   if (notQueued) return <p role="status">{t.runs.recovered('not_queued')}</p>;
   return <div role="group" aria-labelledby={`recover-${runId}`} className="notice recover">
     <p id={`recover-${runId}`}><strong>{k.title}</strong></p>
-    <p>{k.what}</p>
+    <RecoveryReason why={why} />
     <p>{k.meaning}</p>
     <p>{archived ? k.afterArchived : k.after}</p>
-    <details className="disclosure">
-      <summary>{k.technical}</summary>
-      <p className="small">{k.technicalBody}</p>
-      <p className="small">{k.note}</p>
-    </details>
+    <RecoveryTechnical why={why} />
     <label><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} disabled={sending} /> {k.check}</label>
     <button type="button" className="primary" onClick={send} disabled={!checked || sending} aria-busy={sending}>{sending ? t.runs.recovering : archived ? k.recordOnly : t.runs.recover}</button>
     {error && <ErrorNote error={error} />}
+  </div>;
+}
+
+// What happened and why, in plain words: the cause, then each distinct reason the node gave.
+function RecoveryReason({ why }: { why: RecoveryExplanation }) {
+  const k = rp.recovery;
+  const texts = [...new Set(why.notes.map(n => n.text))];
+  return <>
+    <p>{why.what}</p>
+    {texts.length > 0 && <><p className="small">{k.why}</p><ul className="small" data-recovery-notes="">{texts.map(x => <li key={x}>{x}</li>)}</ul></>}
+    {why.notesMissing && <p className="small">{k.noNotes}</p>}
+  </>;
+}
+
+// The system's terms: the state, the cause and every note's code with its task.
+function RecoveryTechnical({ why }: { why: RecoveryExplanation }) {
+  const k = rp.recovery;
+  return <details className="disclosure">
+    <summary>{k.technical}</summary>
+    <p className="small">{why.technical}</p>
+    {why.notes.length > 0 && <ul className="small">{why.notes.map(n => <li key={`${n.task ?? ''}:${n.code}`}><code>{k.technicalNote(n.task, n.code)}</code></li>)}</ul>}
+    <p className="small">{k.note}</p>
+  </details>;
+}
+
+// For a viewer who may not confirm: what happened and why, without the question.
+function RecoveryWhy({ run }: { run: RunView }) {
+  const why = recoveryExplanation(run);
+  return <div className="notice recover" role="note">
+    <RecoveryReason why={why} />
+    <RecoveryTechnical why={why} />
   </div>;
 }
 

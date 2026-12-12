@@ -235,7 +235,15 @@ export type RunView = {
   operator_recoveries?: OperatorRecovery[];
   // Which credential the Git fetch used or tried (personal, platform, none, unknown) and the host.
   source_credential?: { kind: string; host: string } | null;
+  // Why a recovery_required run waits for a person; absent for every other status and on servers
+  // that predate it.
+  recovery?: RunRecovery;
 };
+// cause is lease_expired (the node stopped answering) or cleanup_unconfirmed (the node finished but
+// could not confirm that a program it started had ended); both open strings. cleanup_notes are
+// the node's closed codes for the latter (open strings here), each with the task it concerns when
+// there is one; empty when no reason was recorded.
+export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { task_key?: string; code: string }[] };
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
 export const TEST_RUN_BODY = { ...RUN_BODY, profile: 'with-tests' } as const;
@@ -1078,6 +1086,7 @@ export function parseRun(v: unknown): RunView {
     ...(o.skip == null ? {} : { skip: parseRunSkip(o.skip) }),
     ...(o.operator_recoveries == null ? {} : { operator_recoveries: list(parseOperatorRecovery)(o.operator_recoveries) }),
     ...(o.source_credential == null ? {} : { source_credential: { kind: str(rec(o.source_credential).kind), host: str(rec(o.source_credential).host) } }),
+    ...(o.recovery == null ? {} : { recovery: parseRunRecovery(o.recovery) }),
     progress: {
       stage: typeof p.stage === 'string' ? p.stage : '',
       plan_revision: nullableInt(p.plan_revision, 1),
@@ -1101,6 +1110,16 @@ function parseOperatorRecovery(v: unknown): OperatorRecovery {
     ...(o.node_id == null ? {} : { node_id: str(o.node_id) }),
     ...(o.node_name === undefined ? {} : { node_name: nullableStr(o.node_name) }),
     ...(o.lease_epoch == null ? {} : { lease_epoch: int(o.lease_epoch, 1) }),
+  };
+}
+function parseRunRecovery(v: unknown): RunRecovery {
+  const o = rec(v);
+  return {
+    attempt_id: str(o.attempt_id), cause: str(o.cause),
+    cleanup_notes: o.cleanup_notes == null ? [] : list((n: unknown) => {
+      const x = rec(n);
+      return { ...(x.task_key == null ? {} : { task_key: str(x.task_key) }), code: str(x.code) };
+    })(o.cleanup_notes),
   };
 }
 function parseRunSkip(v: unknown): RunSkip {

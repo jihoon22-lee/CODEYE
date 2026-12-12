@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -190,6 +191,19 @@ type Completion struct {
 	Outcome, Cleanup string
 	ResultManifestID *string
 	Reason           *string
+	// CleanupNotes say why Cleanup is uncertain. finish keeps only valid
+	// ones (nodeproto.NormalizeCleanupNotes) and none for confirmed
+	// cleanup: an unknown or extra note is dropped, never a rejection.
+	CleanupNotes []nodeproto.CleanupNote
+}
+
+// normalized returns c with its cleanup notes in the stored form.
+func (c Completion) normalized() Completion {
+	c.CleanupNotes = nodeproto.NormalizeCleanupNotes(c.CleanupNotes)
+	if c.Cleanup != "uncertain" {
+		c.CleanupNotes = nil
+	}
+	return c
 }
 
 func (c Completion) valid() bool {
@@ -207,8 +221,19 @@ func (c Completion) valid() bool {
 	return c.Reason == nil || reasonPattern.MatchString(*c.Reason)
 }
 
-// digest keeps the original form for a bare outcome/cleanup so earlier receipts replay.
+// digest keeps the original form for a bare outcome/cleanup so earlier
+// receipts replay; cleanup notes extend it only when there are any, so a
+// completion without notes has the digest it always had.
 func (c Completion) digest() string {
+	base := c.baseDigest()
+	if len(c.CleanupNotes) == 0 {
+		return base
+	}
+	notes, _ := json.Marshal(c.CleanupNotes)
+	return domain.Digest([]byte(base + "\x00cleanup_notes\x00" + string(notes)))
+}
+
+func (c Completion) baseDigest() string {
 	if c.ResultManifestID == nil && c.Reason == nil {
 		return domain.Digest([]byte(c.Outcome + "\x00" + c.Cleanup))
 	}
@@ -237,6 +262,11 @@ func (s *Store) CompleteAttempt(ctx context.Context, node string, o Ownership, c
 func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completion) (Run, error) {
 	if !validOwner(o) || !c.valid() {
 		return Run{}, domain.ErrInvalid
+	}
+	c = c.normalized()
+	var notes []byte
+	if len(c.CleanupNotes) > 0 {
+		notes, _ = json.Marshal(c.CleanupNotes)
 	}
 	digest := c.digest()
 	return transaction(ctx, s, func(tx pgx.Tx) (Run, error) {
@@ -311,7 +341,7 @@ func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completi
 			status = "recovery_required"
 			next = domain.RunRecoveryRequired
 		}
-		_, err = tx.Exec(ctx, "UPDATE attempts SET status=$2,cleanup_state=$3,completion_digest=$4,completion_status=$5,result_manifest_id=$6,completion_reason=$7 WHERE id=$1", a.ID, status, c.Cleanup, digest, next, c.ResultManifestID, c.Reason)
+		_, err = tx.Exec(ctx, "UPDATE attempts SET status=$2,cleanup_state=$3,completion_digest=$4,completion_status=$5,result_manifest_id=$6,completion_reason=$7,cleanup_notes=$8 WHERE id=$1", a.ID, status, c.Cleanup, digest, next, c.ResultManifestID, c.Reason, notes)
 		if err != nil {
 			return r, err
 		}
@@ -354,6 +384,9 @@ func (s *Store) finish(ctx context.Context, node string, o Ownership, c Completi
 		}
 		if c.ResultManifestID != nil {
 			payload["result_manifest_id"] = *c.ResultManifestID
+		}
+		if len(c.CleanupNotes) > 0 {
+			payload["cleanup_notes"] = c.CleanupNotes
 		}
 		if next == domain.RunSkipped && basis != nil {
 			payload["basis_run_id"] = *basis

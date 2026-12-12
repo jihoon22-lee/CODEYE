@@ -224,7 +224,7 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 			case lerr != nil:
 				rep = proc.terminate(p.grace, killWait)
 				rep.confirmed = false
-				rep.note = joinNote("containment_query_failed", rep.note)
+				rep.note = joinNote(CleanupNoteContainmentQueryFailed, rep.note)
 			case left:
 				res.LeftoverKilled = true
 				if d, ok := proc.(interface{ leftoverDetail() string }); ok {
@@ -264,7 +264,7 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 	}
 	if !reaped {
 		confirmed = false
-		note = joinNote(note, "main_process_not_reaped")
+		note = joinNote(note, CleanupNoteMainProcessNotReaped)
 	} else {
 		if ok, n := proc.afterReap(); !ok {
 			confirmed = false
@@ -280,7 +280,7 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 	res.Stderr = errC.finish(drain)
 	if res.Stdout.Incomplete || res.Stderr.Incomplete {
 		confirmed = false
-		note = joinNote(note, "output_pipe_held_open")
+		note = joinNote(note, CleanupNoteOutputPipeHeldOpen)
 	}
 	res.Stdout.Data = redactStream(res.Stdout, secrets)
 	res.Stderr.Data = redactStream(res.Stderr, secrets)
@@ -292,7 +292,7 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 		keepTemp = true // a surviving process may still use it
 		res.Command.TempRetained = true
 		if note == "" {
-			note = "termination_not_confirmed"
+			note = CleanupNoteTerminationNotConfirmed
 		}
 	}
 	res.CleanupNote = note

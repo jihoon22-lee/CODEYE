@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -226,7 +227,7 @@ func (ag *Agent) readWorker(w *workerProc) {
 		case *workerproto.ProcessStarted:
 			ag.replyJournal(w, v.ID, v.AttemptID, v.Epoch, Record{Kind: RecProcessStarted, AttemptID: v.AttemptID, Epoch: v.Epoch, TaskKey: v.TaskKey, Ordinal: v.Ordinal, PID: v.PID, StartTime: v.StartTime, PGID: v.PGID, Containment: v.Containment})
 		case *workerproto.ProcessEnded:
-			ag.replyJournal(w, v.ID, v.AttemptID, v.Epoch, Record{Kind: RecProcessEnded, AttemptID: v.AttemptID, Epoch: v.Epoch, TaskKey: v.TaskKey, Ordinal: v.Ordinal, PID: v.PID, StartTime: v.StartTime, Cleanup: v.Cleanup})
+			ag.replyJournal(w, v.ID, v.AttemptID, v.Epoch, Record{Kind: RecProcessEnded, AttemptID: v.AttemptID, Epoch: v.Epoch, TaskKey: v.TaskKey, Ordinal: v.Ordinal, PID: v.PID, StartTime: v.StartTime, Cleanup: v.Cleanup, CleanupNotes: knownCleanupNotes(v.CleanupNotes)})
 		case *workerproto.Log:
 			switch v.Code {
 			case nodeproto.ReasonSourceEntriesLimitExceeded, nodeproto.ReasonSourceBytesLimitExceeded:
@@ -260,6 +261,20 @@ func (ag *Agent) readWorker(w *workerProc) {
 		ag.log("warn", "worker_protocol_error", "worker_id", w.id)
 		_ = w.stdin.Close()
 	}
+}
+
+// knownCleanupNotes keeps a worker's cleanup notes that are in the closed
+// set, once each. An unknown code is dropped rather than refused: refusing
+// the process end would leave its intent open, which is worse than a lost
+// explanation.
+func knownCleanupNotes(in []string) []string {
+	var out []string
+	for _, c := range in {
+		if nodeproto.ValidCleanupNote(c) && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // replyReclaim answers a worker's request to free cache area room for its
@@ -469,11 +484,16 @@ func (ag *Agent) forwardComplete(w *workerProc, v *workerproto.Complete) {
 		cleanup = nodeproto.CleanupUncertain
 	}
 	// The journal is the second opinion: an open intent or an uncertain
-	// process end overrides a worker claim of confirmed.
-	if cleanup == nodeproto.CleanupConfirmed && ag.journalUncertain(v.AttemptID) {
+	// process end overrides a worker claim of confirmed. It also says why,
+	// which the controller keeps for the recovery screen.
+	journalUncertain, notes := ag.journalCleanup(v.AttemptID)
+	if journalUncertain {
 		cleanup = nodeproto.CleanupUncertain
 	}
 	req := nodeproto.CompleteRequest{WorkerID: w.id, LeaseEpoch: v.Epoch, Outcome: v.Outcome, CleanupState: cleanup, Reason: v.Reason}
+	if cleanup == nodeproto.CleanupUncertain {
+		req.CleanupNotes = notes
+	}
 	if v.ResultManifestClientArtifact != nil {
 		att.mu.Lock()
 		id := att.artifactIDs[*v.ResultManifestClientArtifact]
@@ -516,24 +536,52 @@ func (ag *Agent) forwardComplete(w *workerProc, v *workerproto.Complete) {
 	ag.heartbeatSoon()
 }
 
-func (ag *Agent) journalUncertain(attemptID string) bool {
-	uncertain := false
+// journalCleanup reads why the journal holds the attempt's cleanup
+// uncertain: an open or uncertain source acquisition, a torn journal, a
+// started process without a recorded end, or a process that ended
+// uncertain (with the executor's notes, or note_not_recorded when its
+// record has none). uncertain is false when the journal shows none of them.
+func (ag *Agent) journalCleanup(attemptID string) (uncertain bool, notes []nodeproto.CleanupNote) {
 	ag.journal.With(func(j *Journal) {
 		a := j.Attempts[attemptID]
 		if a == nil {
 			return
 		}
-		if a.SourceOpen || a.Uncertain || j.Torn {
+		add := func(task, code string) {
 			uncertain = true
-			return
+			notes = append(notes, nodeproto.CleanupNote{TaskKey: task, Code: code})
+		}
+		if a.SourceOpen {
+			add("", nodeproto.CleanupNoteSourceAcquireUnfinished)
+		}
+		if a.SourceUncertain {
+			add("", nodeproto.CleanupNoteSourceAcquireUncertain)
+		}
+		if j.Torn {
+			add("", nodeproto.CleanupNoteJournalTorn)
 		}
 		for _, p := range a.Procs {
-			if !p.Ended {
-				uncertain = true
+			switch {
+			case !p.Ended:
+				add(p.TaskKey, nodeproto.CleanupNoteProcessEndNotRecorded)
+			case p.Cleanup == "uncertain":
+				known := false
+				for _, code := range p.CleanupNotes {
+					if nodeproto.ValidCleanupNote(code) {
+						add(p.TaskKey, code)
+						known = true
+					}
+				}
+				if !known {
+					add(p.TaskKey, nodeproto.CleanupNoteNotRecorded)
+				}
 			}
 		}
+		// Uncertain without any reason above cannot happen today; it still
+		// counts, with no note (the controller shows the reason as unknown).
+		uncertain = uncertain || a.Uncertain
 	})
-	return uncertain
+	return uncertain, nodeproto.NormalizeCleanupNotes(notes)
 }
 
 // setModelRoles puts the effort and role settings into a worker's hello;
