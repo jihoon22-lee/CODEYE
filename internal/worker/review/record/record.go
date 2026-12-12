@@ -71,15 +71,23 @@ const (
 // Output error codes of an accepted call whose answer the client read after
 // recovering it (internal/worker/opencode/recover.go): not faults of the
 // output but what the reading changed. They are the same strings as
-// opencode.RecoveredTrailingText and opencode.RecoveredClosers.
+// opencode.RecoveredTrailingText, RecoveredClosers, RecoveredInnerCloser,
+// RecoveredRepeatedAnswer and RecoveredNullMembers.
 const (
 	OutputTrailingTextDropped = "output_trailing_text_dropped"
 	OutputClosersRepaired     = "output_closers_repaired"
+	OutputInnerCloserRepaired = "output_inner_closer_repaired"
+	OutputRepeatedAnswer      = "output_repeated_answer_dropped"
+	OutputNullMembersDropped  = "output_null_members_dropped"
 )
 
 // RecoveryCode reports a code of what the reading of an answer recovered.
 func RecoveryCode(code string) bool {
-	return code == OutputTrailingTextDropped || code == OutputClosersRepaired
+	switch code {
+	case OutputTrailingTextDropped, OutputClosersRepaired, OutputInnerCloserRepaired, OutputRepeatedAnswer, OutputNullMembersDropped:
+		return true
+	}
+	return false
 }
 
 // Task reasons of a verify task whose accepted record leaves candidates

@@ -507,7 +507,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
   - 검증은 이 필드를 그 네 결과의 호출에만 받는다. 이 필드가 없는 기록과 보고서는 바이트까지 같다.
 - 웹 화면의 호출 목록은 아직 effort를 보이지 않는다.
 - 보고서 검증은 schema와 같은 effort 값만 받는다.
-- 클라이언트가 답 뒤의 글을 버리거나 끝 닫는 괄호를 바꿔 읽은 호출([출력 검사](REVIEW.md#출력-검사))은 `output_recovered`(`output_trailing_text_dropped`, `output_closers_repaired`)를 싣고, `code_review.recovered_calls`가 그런 수락 호출의 수를 `accepted_calls`와 따로 센다(`accepted_calls`에도 든다).
+- 클라이언트가 답을 고쳐 읽은 호출([출력 검사](REVIEW.md#출력-검사))은 `output_recovered`(`output_trailing_text_dropped`, `output_closers_repaired`, `output_inner_closer_repaired`, `output_repeated_answer_dropped`, `output_null_members_dropped`)를 싣고, `code_review.recovered_calls`가 그런 수락 호출의 수를 `accepted_calls`와 따로 센다(`accepted_calls`에도 든다).
 - 둘 다 해당 호출이 없으면 필드가 없어 그 입력의 보고서는 이전과 같다.
 - Markdown 개요 줄이 수를 말하고 한계 `review_output_degraded`가 함께 남는다.
 - 이 필드가 없는 입력의 보고서는 바이트까지 같다.
