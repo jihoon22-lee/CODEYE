@@ -7,6 +7,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // A reply the client names as a JSON object without the envelope is recorded
@@ -107,5 +108,34 @@ func TestUnreadableShapeIsRecordedAndNamedInTheRetry(t *testing.T) {
 	}
 	if got := notJSONCode(opencode.Reply{Reason: "model_output_invalid", EnvelopeMissing: true, Unreadable: opencode.UnreadableCut}); got != "output_envelope_missing" {
 		t.Errorf("envelope named %q", got)
+	}
+}
+
+// Only the investigate requests keep the null their contract asks for
+// ("contract_probe"); every other role keeps nothing.
+func TestInvestigateRequestsKeepTheProbeNull(t *testing.T) {
+	if got := keepNull(record.StageInvestigate); !slices.Equal(got, []string{"contract_probe"}) {
+		t.Errorf("investigate keeps %v", got)
+	}
+	for _, role := range []string{record.StageVerify, record.StageDocuments, record.StageEnvironment, record.StageInterpret} {
+		if got := keepNull(role); got != nil {
+			t.Errorf("%s keeps %v", role, got)
+		}
+	}
+	j := modulesJob(t, nil)
+	f := &scriptedCaller{script: validScript(t)}
+	runRole(t, j, vetStub{}, f, "1.27.4")
+	seen := map[string]bool{}
+	for _, q := range f.requests {
+		seen[q.Role] = true
+		if want := keepNull(q.Role); !slices.Equal(q.KeepNull, want) {
+			t.Errorf("%s request keeps %v, want %v", q.Role, q.KeepNull, want)
+		}
+	}
+	if !seen[record.StageInvestigate] {
+		t.Fatalf("no investigate request among %v", seen)
+	}
+	if !strings.Contains(investigateProbeContract, `"contract_probe"`) || !strings.Contains(investigateProbeContract, "to null") {
+		t.Error("the probe contract no longer asks for a null contract_probe; update keepNull")
 	}
 }

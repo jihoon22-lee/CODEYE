@@ -34,7 +34,8 @@ const (
 	// RecoveredNullMembers: members of the result whose value was null were
 	// removed. A null member reads as an absent one for every known field,
 	// so this only changes an answer that also named a field the contract
-	// does not have, with no value.
+	// does not have, with no value. A member the request's contract asks to
+	// be null when empty (Request.KeepNull) is neither removed nor counted.
 	RecoveredNullMembers = "output_null_members_dropped"
 )
 
@@ -657,9 +658,9 @@ func unreadableCause(text []byte) string {
 }
 
 // dropNullMembers removes, at any depth, the object members of result
-// whose value is null and returns the result as canonical JSON; ok is false
-// when it held none.
-func dropNullMembers(result []byte) ([]byte, bool) {
+// whose value is null and returns the result as canonical JSON; a member of
+// the top level named in keep stays. ok is false when nothing was removed.
+func dropNullMembers(result []byte, keep []string) ([]byte, bool) {
 	if !bytes.Contains(result, []byte("null")) {
 		return nil, false
 	}
@@ -669,7 +670,22 @@ func dropNullMembers(result []byte) ([]byte, bool) {
 	if dec.Decode(&v) != nil {
 		return nil, false
 	}
-	if !stripNulls(v) {
+	dropped := false
+	if top, isObject := v.(map[string]any); isObject {
+		for k, m := range top {
+			switch {
+			case m == nil && slices.Contains(keep, k):
+			case m == nil:
+				delete(top, k)
+				dropped = true
+			default:
+				dropped = stripNulls(m) || dropped
+			}
+		}
+	} else {
+		dropped = stripNulls(v)
+	}
+	if !dropped {
 		return nil, false
 	}
 	b, err := json.Marshal(v)

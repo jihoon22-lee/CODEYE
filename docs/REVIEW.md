@@ -1810,7 +1810,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 계산은 응답 크기에 선형이다.
   - **본문 안의 틀린 닫는 괄호 하나.** 위 둘로 읽히지 않는 응답에서, 객체를 앞에서 훑어 처음 만나는 종류가 틀린 닫는 괄호(열린 컨테이너가 남아 있는데 그 안쪽 것과 짝이 맞지 않는 괄호)가 본문 안에 있고 그 뒤에 공백만 두고 쉼표가 오면(답이 그 뒤로 이어지면), 그 자리의 고침 셋을 해 본다. 필요한 닫는 괄호를 그 앞에 넣기, 그것으로 바꾸기, 지우기다. 각 결과는 엄격한 읽기(펜스 하나 벗기기와 정규 JSON)로만 읽고 다른 복구는 더하지 않는다. 셋 중 정확히 하나만 읽히면 그것을 답으로 읽는다. 둘 이상이 읽히거나 하나도 읽히지 않으면 거부한다. 고치는 괄호는 첫 하나뿐이고 한 번이다. 코드는 `output_inner_closer_repaired`다.
   - **같은 답의 사본.** 응답을 여는 답(줄을 끝내는 맨 JSON 객체, 또는 응답을 여는 펜스 블록 하나)이 완전하고, 그 뒤의 모든 펜스 블록(`json` 표지나 표지 없음)과 `{`로 시작하는 줄의 객체가 정규 JSON으로 첫 답과 같으면 첫 답을 읽고 사본과 그 사이 글을 버린다. 사본을 뺀 글은 위의 버리는 글 규칙(펜스 줄·`{` 줄·객체를 여는 `{`·`"workspace_proof"`가 없음)을 지켜야 한다. 사본 하나라도 다르거나, 다른 표지·닫히지 않은 블록·깨진 사본이 있으면 거부한다. 코드는 `output_repeated_answer_dropped`다.
-  - **값이 null인 멤버.** 읽은 답의 `result`에서 값이 `null`인 객체 멤버를 깊이와 상관없이 뺀다(배열 원소의 `null`과 포장은 그대로다). 계약에 있는 필드의 `null`은 빠진 필드와 같게 읽히므로 결과가 달라지지 않는다. 바뀌는 것은 계약에 없는 필드 이름에 값 없이 `null`을 단 답뿐이며, 그 답은 이제 그 필드 때문에 거부되지 않는다. 뺀 멤버가 있으면 코드는 `output_null_members_dropped`다(있는 그대로 읽은 답에도 붙는다).
+  - **값이 null인 멤버.** 읽은 답의 `result`에서 값이 `null`인 객체 멤버를 깊이와 상관없이 뺀다(배열 원소의 `null`과 포장은 그대로다). 계약에 있는 필드의 `null`은 빠진 필드와 같게 읽히므로 결과가 달라지지 않는다. 바뀌는 것은 계약에 없는 필드 이름에 값 없이 `null`을 단 답뿐이며, 그 답은 이제 그 필드 때문에 거부되지 않는다. 요청의 계약이 비었을 때 `null`로 쓰라고 한 맨 위 멤버(조사 역할의 `contract_probe`)는 요청 지침대로 쓴 답이므로 빼지도 세지도 않는다. 그 이름도 더 깊은 곳에 있으면 모르는 필드로 본다. 뺀 멤버가 있으면 코드는 `output_null_members_dropped`다(있는 그대로 읽은 답에도 붙는다).
   - 읽은 결과는 정규 JSON 검사와 위의 뒤 검사를 같은 규칙으로 거친다. 크기 한도는 원문에 적용한다. 출력 한도에서 잘린 호출은 이 읽기에 이르지 않는다.
   - **포장 없는 결과.** 응답이 JSON 객체 하나인데 `workspace_proof`도 `result`도 없으면(요청한 결과 객체만 돌려준 답) 거부하되 코드는 `output_envelope_missing`이다([결정 A127](DECISIONS.md)). 확인값을 채우거나 결과를 포장 없이 받지 않는다. 둘 중 하나라도 있는 답의 틀림은 이전 그대로다(확인값이 다르면 `workspace_unreachable`, 그 밖은 `output_not_json`).
   - 응답 앞의 글, 서로 다른 블록 둘, 첫 객체 뒤의 다른 둘째 객체(추론 끝 표지 뒤의 둘째 답 포함), 다른 언어 표지, 닫히지 않은 펜스, 맨 JSON 안의 펜스 줄, 문자열 안에서 끝난 답, 위 고침으로 읽히지 않는 본문 중간의 오류는 거부한다. 거부 코드는 답 글의 모양을 말한다(내용은 남기지 않는다). 모양은 응답에서만 정하고 모델 서술을 저장하지 않는다.
@@ -1867,7 +1867,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `output_closers_repaired` | 복구 | 끝 닫는 괄호를 열린 컨테이너에 맞게 바꿔 받아들인다. 호출은 `accepted`, 기록에 `review_output_degraded` |
 | `output_inner_closer_repaired` | 복구 | 본문 안의 틀린 닫는 괄호 하나를, 고침 셋 중 정확히 하나만 읽히는 고침으로 바꿔 받아들인다. 호출은 `accepted`, 기록에 `review_output_degraded` |
 | `output_repeated_answer_dropped` | 복구 | 첫 답과 정규 JSON으로 같은 사본과 사이의 글을 버리고 받아들인다. 호출은 `accepted`, 기록에 `review_output_degraded` |
-| `output_null_members_dropped` | 복구 | `result`에서 값이 null인 멤버를 빼고 읽는다. 호출은 `accepted`, 기록에 `review_output_degraded` |
+| `output_null_members_dropped` | 복구 | `result`에서 값이 null인 멤버를 빼고 읽는다(계약이 null로 쓰라고 한 `contract_probe`는 그대로 두고 세지 않는다). 호출은 `accepted`, 기록에 `review_output_degraded` |
 | `contract_comparison_out_of_place` | 형식 | 조사 분리를 켠 결함 탐색 답의 `contract_comparisons` 항목과 `contract_probe`. 응답을 거부하지 않고 그 항목만 버린다(`contract_comparisons_out_of_place`, 버린 수는 기록의 `out_of_place_comparisons`). 복구를 다른 이유로 보내면 그 필드 이름을 복구 항목에 적는다 |
 | `citation_range_outside` | 무결성 | 응답 거부. 복구 뒤에도 남으면 역할 실패(verify는 후보 격리, 대조는 그 대조만 뺌) |
 | `citation_range_missing` | 형식 | 후보·가설은 그 항목을 뺀다(`review_candidate_omitted`·`interpretation_items_omitted`). verify 근거는 같은 후보가 인용한 범위가 그 발췌 안에 있으면 그 범위(`citation_range_from_candidate`), 없으면 보낸 발췌 전체(`citation_range_unspecified`) |

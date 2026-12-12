@@ -477,22 +477,41 @@ func TestRepeatedAnswers(t *testing.T) {
 
 // Members whose value is null are removed from the result at any depth and
 // the call names it; null array elements and the envelope are left alone,
-// and a result without a null member carries no code.
+// a result without a null member carries no code, and a top-level member the
+// request keeps (Request.KeepNull) is neither removed nor counted.
 func TestNullMembersDropped(t *testing.T) {
 	cases := []struct {
-		name, text, want string
-		codes            []string
+		name, text string
+		keep       []string
+		want       string
+		codes      []string
 	}{
-		{"unknown member, null", `{"workspace_proof":"P","result":{"items":[{"a":"x","aNote":null}]}}`, `{"items":[{"a":"x"}]}`, []string{RecoveredNullMembers}},
-		{"top and nested", `{"workspace_proof":"P","result":{"n":null,"items":[{"b":{"c":null,"d":1}}]}}`, `{"items":[{"b":{"d":1}}]}`, []string{RecoveredNullMembers}},
-		{"null array element kept", `{"workspace_proof":"P","result":{"items":[null,1]}}`, `{"items":[null,1]}`, nil},
-		{"the word null in a string", `{"workspace_proof":"P","result":{"s":"null"}}`, `{"s":"null"}`, nil},
-		{"after closers recovery", `{"workspace_proof":"P","result":{"a":null,"k":[1]}}}`, `{"k":[1]}`, []string{RecoveredClosers, RecoveredNullMembers}},
+		{"unknown member, null", `{"workspace_proof":"PROOF","result":{"items":[{"a":"x","aNote":null}]}}`, nil, `{"items":[{"a":"x"}]}`, []string{RecoveredNullMembers}},
+		{"top and nested", `{"workspace_proof":"PROOF","result":{"n":null,"items":[{"b":{"c":null,"d":1}}]}}`, nil, `{"items":[{"b":{"d":1}}]}`, []string{RecoveredNullMembers}},
+		{"null array element kept", `{"workspace_proof":"PROOF","result":{"items":[null,1]}}`, nil, `{"items":[null,1]}`, nil},
+		{"the word null in a string", `{"workspace_proof":"PROOF","result":{"s":"null"}}`, nil, `{"s":"null"}`, nil},
+		{"after closers recovery", `{"workspace_proof":"PROOF","result":{"a":null,"k":[1]}}}`, nil, `{"k":[1]}`, []string{RecoveredClosers, RecoveredNullMembers}},
+		// The investigate contract asks for "contract_probe": null when there is
+		// no follow-up: read as written, no code.
+		{"null the contract asks for", `{"workspace_proof":"PROOF","result":{"candidates":[],"contract_probe":null}}`, []string{"contract_probe"}, `{"candidates":[],"contract_probe":null}`, nil},
+		{"kept member and an unknown null", `{"workspace_proof":"PROOF","result":{"contract_probe":null,"items":[{"a":"x","aNote":null}]}}`, []string{"contract_probe"}, `{"contract_probe":null,"items":[{"a":"x"}]}`, []string{RecoveredNullMembers}},
+		// Only the top level is kept: the same name deeper is an unknown null.
+		{"kept name nested", `{"workspace_proof":"PROOF","result":{"items":[{"contract_probe":null}]}}`, []string{"contract_probe"}, `{"items":[{}]}`, []string{RecoveredNullMembers}},
+		{"kept name not asked for by this request", `{"workspace_proof":"PROOF","result":{"contract_probe":null}}`, nil, `{}`, []string{RecoveredNullMembers}},
 	}
 	for _, c := range cases {
-		out, codes, reason := collectAnswer([]byte(c.text), "P")
-		if reason != "" || string(out) != c.want || !reflect.DeepEqual(codes, c.codes) {
-			t.Errorf("%s: got %s %v %q, want %s %v", c.name, out, codes, reason, c.want, c.codes)
+		scratch := t.TempDir()
+		cfg := Config{Executable: filepath.Join(scratch, "approved-cli"), Model: "opencode/fixture", Timeout: time.Minute}
+		q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "probe", Instructions: "Return it.", Input: json.RawMessage(`{"a":1}`), KeepNull: c.keep}
+		reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful(Version + "\n")
+			}
+			proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
+			return successful(events(strings.ReplaceAll(c.text, "PROOF", strings.TrimSpace(string(proof)))))
+		}), q)
+		if reply.Reason != "" || string(reply.Output) != c.want || !reflect.DeepEqual(reply.Recovered, c.codes) {
+			t.Errorf("%s: got %s %v %q, want %s %v", c.name, reply.Output, reply.Recovered, reply.Reason, c.want, c.codes)
 		}
 	}
 }

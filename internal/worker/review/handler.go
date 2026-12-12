@@ -570,7 +570,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 			text += withEnvelopeRepair(s.repairRules(), repair.OutputErrors)
 		}
 		q := opencode.Request{Role: s.role, Scratch: s.j.Scratch, SnapshotDigest: s.j.Snapshot.Digest, Instructions: text, Input: query, ProtectedRoots: []string{s.j.Snapshot.SnapshotDir},
-			Explore: s.exploreRequest()}
+			Explore: s.exploreRequest(), KeepNull: keepNull(s.role)}
 		size := len(opencode.Prompt(q))
 		if size > s.limit().request {
 			return end(result(domain.TaskFailed, reasonInputTooLarge), limRepairNotSent)

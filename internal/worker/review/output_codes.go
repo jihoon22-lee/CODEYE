@@ -261,3 +261,14 @@ func formOnly(codes []string) bool {
 	}
 	return len(codes) > 0
 }
+
+// keepNull names the result members a role's contract tells the model to
+// set to null when it has nothing to give (investigateProbeContract and the
+// investigate instructions ask for "contract_probe" or null). The client
+// keeps such a null and does not count it as a recovery.
+func keepNull(role string) []string {
+	if role == record.StageInvestigate {
+		return []string{"contract_probe"}
+	}
+	return nil
+}

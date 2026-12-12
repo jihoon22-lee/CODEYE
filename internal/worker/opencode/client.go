@@ -271,6 +271,11 @@ type Request struct {
 	// platform's tools; nil for every other call. The caller sets it only
 	// when Config.Explores(Role).
 	Explore explore.Source
+	// KeepNull names the members of the result's top level that the
+	// request's contract tells the model to set to null when it has nothing
+	// to give: a null there is the answer as asked, so it is kept and not
+	// counted as a recovery (RecoveredNullMembers).
+	KeepNull []string
 }
 
 type Usage struct {
@@ -840,6 +845,11 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	} else {
 		reply.Output, reply.Usage, reply.Recovered, reply.Reason = collect(run.Stdout.Data, proof)
 	}
+	if reply.Reason == "" {
+		if result, ok := dropNullMembers(reply.Output, q.KeepNull); ok {
+			reply.Output, reply.Recovered = result, append(reply.Recovered, RecoveredNullMembers)
+		}
+	}
 	reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
 	reply.providerRepeated = watch.repeated()
 	if reply.Reason == reasonProofMismatch {
@@ -1250,8 +1260,9 @@ func answerText(raw []byte) []byte {
 // collectAnswer checks the answer text of a reply against the workspace proof.
 // A reply that does not parse as written is read again by recoverAnswer; the
 // codes it returns name what that changed. Everything after the reading is
-// checked the same either way. Members of the result whose value is null
-// are then removed (RecoveredNullMembers).
+// checked the same either way. Review then removes the result's members
+// whose value is null, except those the request keeps (Request.KeepNull,
+// RecoveredNullMembers).
 func collectAnswer(text []byte, proof string) (json.RawMessage, []string, string) {
 	var recovered []string
 	canonical, err := domain.CanonicalJSON(unfence(text))
@@ -1277,9 +1288,6 @@ func collectAnswer(text []byte, proof string) (json.RawMessage, []string, string
 	}
 	if bytes.Contains(answer.Result, []byte(proof)) {
 		return nil, nil, "model_output_invalid"
-	}
-	if result, ok := dropNullMembers(answer.Result); ok {
-		answer.Result, recovered = result, append(recovered, RecoveredNullMembers)
 	}
 	return answer.Result, recovered, ""
 }
