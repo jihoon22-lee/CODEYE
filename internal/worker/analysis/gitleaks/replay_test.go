@@ -249,7 +249,7 @@ func TestPlanAndVersion(t *testing.T) {
 	if !obsdoc.IsSecretTask(Name) || obsdoc.IsSecretTask("lizard") {
 		t.Fatal("secrets task name not registered in obsdoc")
 	}
-	for in, want := range map[string]string{"v8.30.1\n": "8.30.1", "8.30.1\n": "", "version is set by build process\n": "", "v8.30.1\nx\n": ""} {
+	for in, want := range map[string]string{"v8.30.1\n": "8.30.1", "8.30.1\n": "8.30.1", "8.30.1": "8.30.1", "vv8.30.1\n": "", "8.30\n": "", "8.30.1-dirty\n": "", "version is set by build process\n": "", "v8.30.1\nx\n": "", "8.30.1\nx\n": ""} {
 		if got, ok := ParseVersion([]byte(in)); got != want || ok != (want != "") {
 			t.Fatalf("ParseVersion(%q) = %q %v", in, got, ok)
 		}

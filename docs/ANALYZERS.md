@@ -2229,6 +2229,7 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gitleaks 하나이며, Python 팩은 하드코딩 암호 규칙(bandit B105~B107, ruff S)을 고르지 않는다. 다른 분석기가 같은 줄을 보고하더라도 finding 묶음 키에 분석기가 들어가므로 합치지 않는다.
 
+- 버전: `gitleaks version`의 한 줄을 읽는다. 배포 페이지의 실행 파일이 내는 `8.30.1`과 Makefile 빌드가 내는 `v8.30.1`을 같은 판으로 읽는다. 버전 ldflags 없이 만든 빌드의 `version is set by build process`와 그 밖의 출력은 알아보지 못하며, 그때 도구 찾기는 `unusable`이고 작업은 `unsupported`(`tool_not_configured`)다.
 - argv(범위 루트마다): `dir --no-banner --no-color --log-level info --redact=100 --config <scratch>/analyzers/gitleaks/codeye-gitleaks.toml --gitleaks-ignore-path <scratch>/analyzers/gitleaks/ignore --ignore-gitleaks-allow --max-archive-depth 0 --max-decode-depth 5 --exit-code 3 --report-format template --report-template <scratch>/analyzers/gitleaks/report.tmpl --report-path - -- ./<root>`.
   - 보고서는 stdout으로 받는다.
   - 기본 JSON 보고서의 `Match`·`Line`은 가려도 주변 텍스트를 담을 수 있어 쓰지 않는다.
