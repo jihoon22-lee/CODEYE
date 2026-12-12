@@ -321,6 +321,20 @@ func TestJSFetchArgvEnvAndRecord(t *testing.T) {
 					t.Fatalf("argv %v lacks %s", args, a)
 				}
 			}
+			// The retry values are typed options. As --config. settings pnpm
+			// 10 compares them as text and fails every download.
+			if tc.manager == "npm" || tc.manager == "pnpm" {
+				for _, a := range []string{"--fetch-retries=1", "--fetch-retry-mintimeout=2000", "--fetch-retry-maxtimeout=10000"} {
+					if !slices.Contains(args, a) {
+						t.Fatalf("argv %v lacks %s", args, a)
+					}
+				}
+				for _, a := range args {
+					if strings.HasPrefix(a, "--config.fetch-retr") {
+						t.Fatalf("argv %v passes a retry value as text: %s", args, a)
+					}
+				}
+			}
 			cache := filepath.Join(h.cfg.CacheRoot, "javascript", tc.manager)
 			if !slices.Contains(args, cache) {
 				t.Fatalf("argv %v lacks the shared cache %s", args, cache)

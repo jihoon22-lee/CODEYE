@@ -429,7 +429,7 @@ type installDirs struct {
 // files. A repository .npmrc, .yarnrc or .yarnrc.yml never reaches the
 // workspace copy (the snapshot leaves them out as secret files), but
 // pnpm-workspace.yaml and package.json can carry pnpm settings. Command-line
-// settings win over both (npm 11, pnpm 11, yarn 1.22), so the project
+// settings win over both (npm 11, pnpm 10 and 11, yarn 1.22), so the project
 // directory, node_modules, the virtual store, the caches, logs and state, the
 // registry and (npm, pnpm) the proxy are CODEYE's.
 func installArgs(manager string, locked bool, d installDirs, registry string) []string {
@@ -447,7 +447,14 @@ func installArgs(manager string, locked bool, d installDirs, registry string) []
 			"--config.global-dir=" + filepath.Join(d.task, "pnpm-global"), "--config.registry=" + registry, "--config.proxy=false", "--config.https-proxy=false",
 			"--config.pm-on-fail=ignore", "--config.manage-package-manager-versions=false", "--config.package-manager-strict=false",
 			"--config.update-notifier=false", "--config.side-effects-cache=false", "--config.verify-deps-before-run=false",
-			"--config.fetch-retries=1", "--config.fetch-retry-mintimeout=2000", "--config.fetch-retry-maxtimeout=10000"}
+			// The retry values are pnpm's own typed options, not --config.
+			// settings: pnpm 10 reads a --config. value as text, compares
+			// "2000" with "10000" as text and stops every download with
+			// "minTimeout is greater than maxTimeout" (measured with
+			// 10.28.0). The typed options are numbers in pnpm 10 and 11 and
+			// win over pnpm-workspace.yaml in both (measured with 10.28.0
+			// and 11.29.1).
+			"--fetch-retries=1", "--fetch-retry-mintimeout=2000", "--fetch-retry-maxtimeout=10000"}
 	case ManagerYarn:
 		if registry == "" {
 			registry = defaultYarnRegistry
