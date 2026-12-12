@@ -2,6 +2,7 @@ package cpp
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -583,7 +584,15 @@ func assembleCppcheck(doc obsdoc.Document, in ccInput) obsdoc.Document {
 	if in.Check != nil && !(exit == 0 && records == 0 || exit == 2 && records > 0) {
 		o.fail(domain.TaskFailed, ReasonExitMismatch, obsdoc.ExitExecutionError)
 	}
-	if len(failedParse) > 0 || unattributedParse {
+	// cppcheck reads each translation unit by itself: a unit it could not
+	// parse leaves the other units' results whole (measured on a project
+	// whose 24 test files use a macro cppcheck does not know). Such a unit is
+	// failed_parse and never a processed file; the task fails only when no
+	// unit was analyzed or the error names no unit. When the other units
+	// were held back by a missing include or were not processed, that is
+	// the reason: the parse errors are not why nothing was analyzed.
+	othersHeldBack := len(partialInclude) > 0 || headerMissing || notProcessed
+	if unattributedParse || len(failedParse) > 0 && len(processed) == 0 && !othersHeldBack {
 		o.fail(domain.TaskFailed, ReasonTUErrors, obsdoc.ExitExecutionError)
 	}
 	if len(partialInclude) > 0 || headerMissing {
@@ -591,6 +600,15 @@ func assembleCppcheck(doc obsdoc.Document, in ccInput) obsdoc.Document {
 	}
 	if notProcessed {
 		o.fail(domain.TaskFailed, ReasonTUNotProcessed, obsdoc.ExitExecutionError)
+	}
+	if len(failedParse) > 0 {
+		doc.Limitations = append(doc.Limitations, LimUnparsable)
+		doc.Target.Properties[PropUnparsableFiles] = listProperty(slices.Sorted(maps.Keys(failedParse)))
+		if o.reason == "" {
+			// A success carries no tool error: the parse errors are the
+			// failed_parse units, the limitation and the stored stream.
+			doc.ToolErrors = slices.DeleteFunc(doc.ToolErrors, func(te obsdoc.ToolError) bool { return te.Kind == ccParse })
+		}
 	}
 	partial := in.Check != nil && (st.Values > 0 || st.UnparsedBytes > 0 || in.Check.Stderr.Truncated || in.Check.Stderr.Incomplete)
 	o.finish(&doc, processed, partial, parsed)

@@ -574,7 +574,7 @@
   - 작업마다 새 사본을 복사하는 안: 큰 저장소에서 작업 수만큼 복사가 는다.
   - 분석기마다 drift를 무시하는 안: manifest 파일이 바뀐 사본을 분석하게 된다.
   - 다른 parser로 구문 오류 파일을 미리 거르는 안: 그 문법 판정이 mypy 대상 버전과 다를 수 있다.
-  - 프로그램·번역 단위·패키지를 함께 검사하는 도구(tsc, cppcheck·clang-tidy, go vet·Staticcheck, cargo)에도 적용하는 안: tsc는 구문 오류가 있으면 타입 검사를 하지 않고 파일을 빼도 import로 다시 들어오며, C/C++ 단위 실패는 대개 빌드 설정 문제이고, Go·Rust는 컴파일하지 못한 패키지에 기대는 패키지의 결과도 불완전하다.
+  - 프로그램·번역 단위·패키지를 함께 검사하는 도구(tsc, cppcheck·clang-tidy, go vet·Staticcheck, cargo)에도 적용하는 안(cppcheck는 A150이 바꿨다): tsc는 구문 오류가 있으면 타입 검사를 하지 않고 파일을 빼도 import로 다시 들어오며, C/C++ 단위 실패는 대개 빌드 설정 문제이고, Go·Rust는 컴파일하지 못한 패키지에 기대는 패키지의 결과도 불완전하다.
 - 한계:
   - 구문 오류가 있는 파일은 처리 파일이 아니다. 위 단위 검사 도구의 단위 오류는 그대로 실패다.
 - 자세한 동작: [작업 사본 되돌리기](ANALYZERS.md#실행-규칙) · [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과) · [Python 결과 판정](ANALYZERS.md#python-결과-판정) · [모델 입력의 비밀값 선별](REVIEW.md#모델-입력의-비밀값-선별)
@@ -2187,3 +2187,20 @@
 - 같은 변경에서 errcheck의 링크 확인이 이 attempt의 의존성 작업이 설치한 `node_modules` 트리 안을 걷지 않게 했다(gitleaks와 같은 규칙). 전에는 JS 의존성을 받은 모든 저장소에서 `workspace_link_refused`로 실행되지 않았다. 저장소 자신의 트리의 링크는 그대로 거부한다.
 - 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)
 
+**A150 — PMD와 cppcheck도 구문을 해석하지 못한 파일만 뺀다(A41의 한계를 바꾼다).** (기록 2026-12-12) REQ-007/008/013과 TC-1315~TC-1316에 대해 다음을 확정한다. 소유자가 실제 저장소 21개의 실행 결과를 보고 정했다. gson은 운영 소스의 release 8로 읽은 시험 파일이 더 새 문법을 써서 PMD 작업 셋이 `pmd_processing_errors`로 실패했고(한 모듈은 파일 17개의 구문 오류 때문에 위반 346건을 버렸다), leveldb는 cppcheck가 모르는 시험 매크로를 쓰는 파일 24개 때문에 나머지 단위의 결과까지 `translation_unit_errors`로 버렸다.
+
+- 근거:
+  - 두 도구 모두 파일(번역 단위)마다 따로 해석한다. 한 파일의 구문 오류는 다른 파일의 결과를 바꾸지 않는다. 실측: PMD 7.29.0은 gson 핵심 모듈 214개 파일에서 구문 오류 17개를 뺀 목록으로 다시 돌려도 위반이 같았고(규칙 셋으로 확인), cppcheck 2.22.0은 fixture의 구문 오류 단위가 있을 때와 없을 때 다른 단위의 관찰 3건이 같았다. A41이 Python 도구와 ESLint에 준 규칙과 조건이 같다.
+  - 해석하지 못한 파일은 처리 파일이 아니다. PMD는 단위 `java_unparsable_files`, cppcheck는 단위 상태 `failed_parse`로 세고, 둘 다 제약 `unparsable_files_not_analyzed`와 대상 속성 `unparsable_files`(256바이트 안의 이름과 `+N more`)를 남긴다. 보고서는 그 파일을 분석했다고 말하지 않는다.
+  - 구문 오류는 관찰로 만들지 않는다. 두 도구의 구문 오류는 대개 코드 결함이 아니라 도구가 그 문법(다른 Java release, 모르는 매크로)을 읽지 못한 것이다. Opengrep의 `incomplete_files`(A60)와 같은 처리다.
+  - 성공한 envelope에는 tool error가 없어야 하므로 성공할 때 cppcheck의 `parse_error` tool error는 싣지 않는다. 원문은 저장된 stream에 그대로 있다. 다른 이유로 실패한 작업은 전처럼 싣는다.
+  - PMD의 종료 코드 5는 처리 오류가 있다는 뜻이므로(7.29.0 실측) 구문 오류만 있는 보고서와 함께일 때 받아들이고, 보고서와 어긋나면 `exit_status_mismatch`다.
+- 대안:
+  - clang-tidy·GCC analyzer에도 적용하는 안: 컴파일 실패는 대개 빌드 설정(헤더, 플래그) 문제이고 한 단위만의 일이 아니다. A41의 판단을 그대로 둔다.
+  - PMD에 시험 소스의 release(`maven.compiler.testRelease`)를 따로 주는 안: gson의 경우는 줄지만 구문 오류 파일이 있는 다른 저장소는 그대로다. 이 결정과 함께 쓸 수 있고 여기서는 하지 않았다.
+  - 구문 오류를 그 파일의 관찰로 올리는 안: 도구의 문법 한계가 코드 결함처럼 보고된다.
+- 한계:
+  - 단위를 가리키지 않는 cppcheck 구문 오류, 분석된 단위가 하나도 없는 실행, PMD의 규칙 실행·구성 오류와 선택하지 않은 파일의 오류는 전과 같이 실패다. 분석된 단위가 없는 까닭이 나머지 단위의 include 누락이면 cppcheck의 실패 사유는 `translation_unit_errors`가 아니라 `missing_include_files`다(compile DB 없는 jq와 leveldb가 이 경우였다).
+  - 구문 오류가 실제 결함인 파일도 관찰 없이 빠진다. 그 사실은 제약과 속성으로만 보인다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 파일의 관찰과 함께 성공하는 것뿐이므로 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과), [cppcheck](ANALYZERS.md#cppcheck), [Java 팩](ANALYZERS.md#java-팩)

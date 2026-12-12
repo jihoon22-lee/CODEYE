@@ -277,7 +277,7 @@ def check_cpp_pack_contracts(validators: dict) -> int:
     # Expected outcomes: a missing or generated header is a coverage gap (never a
     # pass, never a defect), reduced mode says so, and only succeeded tasks claim
     # processed files.
-    gaps = {"partial_missing_include", "possibly_partial_missing_include", "failed_missing_include", "failed_compile", "failed_parse", "not_processed", "unknown"}
+    gaps = {"partial_missing_include", "possibly_partial_missing_include", "failed_missing_include", "failed_compile", "not_processed", "unknown"}
     for name, c in expected["cases"].items():
         for tool in ("cppcheck", "clang_tidy"):
             want = c.get(tool)
@@ -285,6 +285,13 @@ def check_cpp_pack_contracts(validators: dict) -> int:
                 continue
             units = set(want["units"])
             ensure(want["task_status"] != "succeeded" or not units & gaps, name + " " + tool + ": success with a translation-unit gap")
+            # A150: cppcheck reads each unit by itself. A unit it could not parse is named, is never a processed
+            # file and leaves no tool error on a success; clang-tidy never has one.
+            if "failed_parse" in units:
+                named = set(filter(None, want["properties"].get("unparsable_files", "").split(",")))
+                ensure(tool == "cppcheck" and named and "unparsable_files_not_analyzed" in want["limitations"], name + " " + tool + ": unparsable unit not named")
+                ensure(want["task_status"] != "succeeded" or want["tool_errors"] == [] and not named & set(want["processed_paths"]),
+                       name + " " + tool + ": success claims an unparsable unit")
             ensure((want["processed_paths"] is not None) == (want["task_status"] in ("succeeded", "unsupported")), name + " " + tool + ": processed paths only for succeeded or not-run tasks")
             ensure(all(p.endswith(CPP_SOURCE) for p in want["processed_paths"] or []), name + " " + tool + ": header in processed paths")
             if want["properties"].get("mode") == "reduced":

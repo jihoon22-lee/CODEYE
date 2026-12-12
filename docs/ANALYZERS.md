@@ -276,7 +276,7 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
 - 실패한 작업은 처리 파일을 주장하지 않는다(`processed_paths=null`).
 - 타입·의존 오류처럼 분석하지 못한 단위는 관찰이 아니라 `tool_errors`다. 성공 envelope에는 tool error가 없어야 한다.
-- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위·패키지 전체를 함께 검사하는 도구(tsc, C/C++, go vet·Staticcheck, cargo)의 단위 오류는 그대로 실패다.
+- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위·패키지 전체를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, go vet·Staticcheck, cargo)의 단위 오류는 그대로 실패다.
 
 ### 관찰과 위치
 
@@ -1530,7 +1530,8 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | exit 2, `missingInclude`(사용자 헤더) | failed / `missing_include_files`(configuration_error), 그 단위 `partial_missing_include`, 다른 관찰 보존 |
 | `missingInclude`가 헤더 안(`file0` 없음) | 모든 단위 `possibly_partial_missing_include`, failed / `missing_include_files` |
 | exit 2, `missingIncludeSystem`만 | 성공 가능, 제약 `system_includes_not_parsed` |
-| exit 2, `syntaxError`·`internalError` 등 | failed / `translation_unit_errors`(`failed_parse`) |
+| exit 2, `syntaxError`·`internalError` 등이 단위를 가리킴 | 그 단위 `failed_parse`, 처리 파일에서 빠짐, 제약 `unparsable_files_not_analyzed`, 속성 `unparsable_files`. 다른 단위가 분석됐으면 성공하고 그 오류는 tool error로 남지 않는다 |
+| 위 오류인데 분석된 단위가 없거나 오류가 단위를 가리키지 않음 | failed / `translation_unit_errors`. 분석된 단위가 없는 까닭이 나머지 단위의 include 누락이나 미처리이면 그 사유(`missing_include_files`·`translation_units_not_processed`)로 실패한다 |
 | `toomanyconfigs`·`normalCheckLevelMaxBranches` 등 | 제약 `preprocessor_configurations_limited`·`check_level_branches_limited` |
 | 단위가 `Checking` 줄에 없음 | failed / `translation_units_not_processed` |
 | exit 1 + `cppcheck: error:`, signal | failed / `cppcheck_failed` |
@@ -1616,7 +1617,8 @@ Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 �
 | `analyzed_clean_without_build_flags`, `analyzed_with_findings_without_build_flags` | 축소 모드에서 분석함 | 예(성공한 작업만) |
 | `partial_missing_include` | cppcheck가 사용자 헤더 없이 분석함 | 아니오 |
 | `possibly_partial_missing_include` | 헤더 안 missingInclude는 포함한 단위 없이 한 번만 보고됨 | 아니오 |
-| `failed_missing_include`, `failed_compile`, `failed_parse` | clang-tidy 컴파일 실패, cppcheck 구문 실패 | 아니오 |
+| `failed_missing_include`, `failed_compile` | clang-tidy 컴파일 실패(작업 실패) | 아니오 |
+| `failed_parse` | cppcheck가 구문을 해석하지 못함. 다른 단위의 결과는 그대로 쓴다([종료 등급과 결과](#종료-등급과-결과)) | 아니오 |
 | `not_processed`, `unknown` | 출력이 처리를 보여 주지 않음, 실행이 끝나지 않음 | 아니오 |
 | `partial_too_complex` | GCC가 복잡도 한도로 일부 경로 탐색을 멈춤(진단은 남음) | 아니오 |
 | `not_in_compile_db`, `compile_db_entry_excluded` | compile DB에 없음, 모든 항목 제외 | 아니오 |
@@ -2098,7 +2100,7 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - [PMD 배포](https://github.com/pmd/pmd/releases/tag/pmd_releases/7.29.0) · [SpotBugs 배포](https://github.com/spotbugs/spotbugs/releases/tag/4.10.5)
 
 - Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다. 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다. 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다. 확인한 선언과 노드 관측 버전을 구분한다.
-- PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다. 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다. 확인한 release가 있으면 Java 구문 버전으로 지정한다. 파싱·규칙 설정 오류가 남으면 작업을 실패로 기록한다.
+- PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다. 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다. 확인한 release가 있으면 Java 구문 버전으로 지정한다. PMD는 파일마다 따로 해석하므로, 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 빼고 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다. 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다. 규칙 실행 오류, 구성 오류, 선택하지 않은 파일의 오류가 남거나 해석한 파일이 하나도 없으면 `pmd_processing_errors`로 실패한다. 종료 코드는 처리 오류가 없으면 0, 있으면 5여야 하고(7.29.0 실측) 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
 - SpotBugs는 같은 JDK의 `javac`로 attempt 작업 사본의 검증된 소스를 컴파일한다.
   - 표준 `src/main/java`가 있으면 같은 모듈의 운영 소스를 컴파일 문맥으로 쓰고 결과의 근거는 사용자가 선택한 운영 소스에만 연결한다.
   - 프로젝트 빌드·플러그인·annotation processor와 저장소의 기존 class/JAR는 사용하지 않는다.

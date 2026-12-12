@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -30,7 +32,23 @@ type pmdViolation struct {
 	BeginLine, EndLine int
 }
 
-func parsePMD(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outcome *anypack.Outcome, body []byte) {
+// PMD parses each file by itself: a file it could not parse (a
+// ParseException or LexException processing error that names a selected
+// file) leaves the other files' results whole. Such a file is never a
+// processed file; it is counted, named in the target properties and leaves a
+// limitation (docs/DECISIONS.md A150). Rule and configuration errors, a
+// processing error of another kind or about an unknown file, and a run in
+// which no file could be parsed still fail the task. unparsed reports the
+// number of parse errors read, which is what PMD's exit code 5 stands for.
+const (
+	limUnparsable       = "unparsable_files_not_analyzed"
+	propUnparsableFiles = "unparsable_files"
+	unitUnparsable      = "java_unparsable_files"
+)
+
+var pmdParseError = regexp.MustCompile(`^(?:ParseException|LexException): `)
+
+func parsePMD(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outcome *anypack.Outcome, body []byte) (unparsed int) {
 	var report struct {
 		Files                                 []json.RawMessage
 		PMDVersion                            string
@@ -39,15 +57,36 @@ func parsePMD(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outc
 	if err := json.Unmarshal(body, &report); err != nil || report.Files == nil || report.PMDVersion == "" ||
 		doc.Tool.Version == nil || report.PMDVersion != *doc.Tool.Version || report.ProcessingErrors == nil || report.ConfigurationErrors == nil {
 		terminalParseFailure(doc, outcome)
-		return
-	}
-	if len(report.ProcessingErrors)+len(report.ConfigurationErrors) != 0 {
-		doc.Coverage.Units["java_analysis_errors"] = len(report.ProcessingErrors) + len(report.ConfigurationErrors)
-		outcome.Fail(domain.TaskFailed, "pmd_processing_errors", obsdoc.ExitConfigurationError)
+		return 0
 	}
 	known := map[string]bool{}
 	for _, file := range files {
 		known[file.Path] = true
+	}
+	unparsable := map[string]bool{}
+	other := len(report.ConfigurationErrors)
+	for _, raw := range report.ProcessingErrors {
+		var e struct{ Filename, Message string }
+		rel, valid := "", false
+		if json.Unmarshal(raw, &e) == nil && pmdParseError.MatchString(e.Message) {
+			rel, valid = run.RelPath(e.Filename)
+		}
+		if valid && known[rel] {
+			unparsable[rel] = true
+		} else {
+			other++
+		}
+	}
+	if len(unparsable) > 0 {
+		doc.Coverage.Units[unitUnparsable] = len(unparsable)
+		doc.Limitations = append(doc.Limitations, limUnparsable)
+		doc.Target.Properties[propUnparsableFiles] = listProperty(slices.Sorted(maps.Keys(unparsable)))
+	}
+	if other != 0 || len(unparsable) == len(files) {
+		if other != 0 {
+			doc.Coverage.Units["java_analysis_errors"] = other
+		}
+		outcome.Fail(domain.TaskFailed, "pmd_processing_errors", obsdoc.ExitConfigurationError)
 	}
 	resolver := anypack.NewResolver(run.Job.Snapshot.SnapshotDir, files, nil)
 	digest := obsdoc.SHA256Hex(body)
@@ -58,14 +97,15 @@ func parsePMD(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outc
 		start := bytes.Index(body[offset:], rawFile)
 		if start < 0 || json.Unmarshal(rawFile, &file) != nil || len(file.Violations) == 0 {
 			terminalParseFailure(doc, outcome)
-			return
+			return 0
 		}
 		start += offset
 		offset = start + len(rawFile)
 		rel, valid := run.RelPath(file.Filename)
-		if !valid || !known[rel] {
+		// A file PMD could not parse has no violations of its own.
+		if !valid || !known[rel] || unparsable[rel] {
 			terminalParseFailure(doc, outcome)
-			return
+			return 0
 		}
 		inside := 0
 		for _, raw := range file.Violations {
@@ -74,7 +114,7 @@ func parsePMD(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outc
 			if at < 0 || json.Unmarshal(raw, &violation) != nil || !javaRule.MatchString(violation.Rule) ||
 				violation.BeginLine < 1 || violation.EndLine < violation.BeginLine {
 				terminalParseFailure(doc, outcome)
-				return
+				return 0
 			}
 			at += inside
 			inside = at + len(raw)
@@ -89,7 +129,30 @@ func parsePMD(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outc
 				violation.EndLine, int64(start+at), int64(start+inside), ordinals)
 		}
 	}
-	doc.Coverage.ProcessedPaths = anypack.Paths(files)
+	for _, file := range files {
+		if !unparsable[file.Path] {
+			doc.Coverage.ProcessedPaths = append(doc.Coverage.ProcessedPaths, file.Path)
+		}
+	}
+	return len(report.ProcessingErrors)
+}
+
+// listProperty names sorted paths, comma-separated, within the 256-byte
+// property limit; the ones that do not fit are counted as "+N more".
+func listProperty(paths []string) string {
+	out := ""
+	for i, p := range paths {
+		next := p
+		if out != "" {
+			next = out + "," + p
+		}
+		more := " +" + strconv.Itoa(len(paths)-i) + " more"
+		if len(next) > 256-len(more) || strings.ContainsAny(p, ",\n") || !obsdoc.SafeText(p, 256) {
+			return strings.TrimSpace(out + more)
+		}
+		out = next
+	}
+	return out
 }
 
 type spotLine struct {

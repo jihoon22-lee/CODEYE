@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -59,6 +61,32 @@ const (
 	// translation unit was processed.
 	ReasonTUNotProcessed = "translation_units_not_processed"
 )
+
+// LimUnparsable: cppcheck could not parse some translation units; they are
+// failed_parse units, never processed files, and the units it analyzed keep
+// their results. PropUnparsableFiles names them in the target properties.
+const (
+	LimUnparsable       = "unparsable_files_not_analyzed"
+	PropUnparsableFiles = "unparsable_files"
+)
+
+// listProperty names paths (sorted by the caller, comma-separated) within the
+// 256-byte property limit; the ones that do not fit are counted as "+N more".
+func listProperty(paths []string) string {
+	out := ""
+	for i, p := range paths {
+		next := p
+		if out != "" {
+			next = out + "," + p
+		}
+		more := " +" + strconv.Itoa(len(paths)-i) + " more"
+		if len(next) > 256-len(more) || strings.ContainsAny(p, ",\n") || !obsdoc.SafeText(p, 256) {
+			return strings.TrimSpace(out + more)
+		}
+		out = next
+	}
+	return out
+}
 
 // Translation-unit states (coverage.units, unit "translation_unit").
 const (

@@ -161,9 +161,15 @@ func (a *Analyzer) runPMD(ctx context.Context, runner executor.Runner, run *anyp
 	if !complete(res, outcome) {
 		return
 	}
-	parsePMD(run, files, doc, outcome, res.Stdout.Data)
-	if pack.ExitCode(res) != 0 {
+	unparsed := parsePMD(run, files, doc, outcome, res.Stdout.Data)
+	// PMD 7 exits 0 without processing errors and 5 with at least one
+	// (measured on 7.29.0 with --no-fail-on-violation); 1 and 2 are its own
+	// errors. A code that does not agree with the report is not trusted.
+	switch exit := pack.ExitCode(res); {
+	case exit != 0 && exit != 5:
 		outcome.Fail(domain.TaskFailed, "pmd_failed", obsdoc.ExitExecutionError)
+	case (exit == 5) != (unparsed > 0):
+		outcome.Fail(domain.TaskFailed, "exit_status_mismatch", obsdoc.ExitExecutionError)
 	}
 }
 
