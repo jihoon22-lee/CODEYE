@@ -2205,6 +2205,34 @@
 - 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 파일의 관찰과 함께 성공하는 것뿐이므로 규칙 팩 버전은 올리지 않는다.
 - 자세한 동작: [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과), [cppcheck](ANALYZERS.md#cppcheck), [Java 팩](ANALYZERS.md#java-팩)
 
+**A151 — Maven 모듈의 SpotBugs 컴파일 classpath는 `deps.java`가 POM을 읽어 받는다.** (기록 2026-12-12) REQ-007/008/012/014, NFR-006과 TC-1324~TC-1327에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. [A70](DECISIONS.md)이 측정이 생길 때까지 미룬 전이 classpath다. 카탈로그 없는 노드에서 Java-WebSocket(직접 의존성 하나), spring-petclinic(Spring Boot 부모 POM과 BOM), gson(다른 모듈에 의존하는 모듈)의 SpotBugs가 모두 `java_compilation_failed`였다.
+
+- 근거:
+  - A70이 적은 범위 그대로다. 필수가 아닌 `deps.java` 작업이고, 프로젝트 선택과 노드 스위치가 모두 켜져야 하며, 공유 캐시는 Maven 저장소 배치다.
+  - POM은 데이터로만 읽는다. 부모 사슬, `import` BOM과 `dependencyManagement`, 속성 치환, 범위, 제외와 `optional`, 가까운 쪽이 이기는 버전 조정, relocation을 Maven과 같게 구현했다. 저장소 코드, Maven, 플러그인은 실행하지 않으므로 저장소 코드 실행 허가가 필요 없다.
+  - Maven 3.9.11의 `dependency:build-classpath -DincludeScope=compile`과 목록과 순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
+  - 같은 reactor의 다른 모듈은 저장소에 없다. SpotBugs가 그 모듈의 운영 소스를 같은 classpath로 먼저 컴파일해 클래스 디렉터리로 준다. build가 만들었을 JAR를 대신한다.
+  - SpotBugs는 받기 기록을 믿지 않고 JAR마다 SHA-256과 크기를 다시 확인하며, 확인한 사본만 작업 디렉터리에서 읽는다. 카탈로그 경로와 같은 원칙이다.
+  - 실측(같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다(petclinic은 JAR 89개로 클래스 25개를 컴파일). gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs 여섯 개는 그대로 실패다. 원인은 classpath가 아니라 gson 본체가 build 중에 만드는 소스다.
+- 대안:
+  - Maven을 실행해 classpath를 얻는 안(`dependency:build-classpath`): 가장 정확하지만 POM이 정한 플러그인과 확장을 내려받아 실행한다. 저장소 코드 실행과 같고 노드에 Maven이 있어야 한다.
+  - 받는 일을 `curl` 같은 도구에 맡겨 executor로 실행하는 안: 다른 생태계와 꼴은 같아지지만 도구 의존성이 하나 늘고, 파일 수백 개의 체크섬·크기·redirect 검사를 어차피 워커가 해야 한다. 워커가 직접 받는다. 프로세스를 executor로만 실행한다는 원칙의 예외이며 목적지는 운영자가 정한 저장소 하나다.
+  - 저장소의 `.sha1` 없이 받는 안: 전송 중 깨진 파일을 구분할 근거가 없다. `.sha1`이 없는 파일은 쓰지 않는다.
+  - 형제 모듈을 그 모듈 자신의 classpath로 따로 컴파일하는 안: 더 정확하지만 모듈마다 받기 기록을 엮어야 한다. 지금은 의존하는 쪽의 classpath 하나로 컴파일한다(형제의 `compile` 의존성은 그 안에 있다).
+  - 버전 범위를 저장소의 `maven-metadata.xml`로 푸는 안: 받는 시점에 따라 결과가 달라진다. 풀지 않고 `dependency_version_unresolved`로 남긴다.
+  - JDK·OS·파일 조건 profile을 노드의 값으로 평가하는 안: 분석 노드의 JDK와 OS가 프로젝트의 build 환경이라는 근거가 없다. 끄고 `java_profiles_not_evaluated`를 남긴다.
+  - 의존성이 없는 모듈에는 작업을 계획하지 않는 안: 의존성이 있는지는 POM을 풀어야 안다. 다른 생태계처럼 `no_dependencies`로 건너뛴 작업이 남는다.
+- 한계:
+  - Maven 모듈만이다. Gradle은 실행하지 않고는 풀 수 없어 전과 같이 카탈로그의 직접 의존성만 쓴다.
+  - 고정 근거가 저장소의 체크섬뿐이라 항상 `dependency_versions_not_pinned`다. 캐시에 있는 파일은 다시 받지 않는다.
+  - 형제 모듈 자신의 `provided` 의존성은 classpath에 없어 그 컴파일이 실패할 수 있다(`java_sibling_compilation_failed`). build 중 생성되는 소스(annotation processor, 템플릿, protobuf)는 없다.
+  - annotation processor를 실행하지 않으므로(`-proc:none`) Lombok처럼 processor가 만드는 멤버에 기대는 소스는 JAR가 있어도 컴파일되지 않는다.
+  - 저장소는 하나다. POM의 `<repositories>`, 인증이 필요한 저장소, 환경의 proxy는 쓰지 않는다.
+  - 오프라인에서 `maven_repository_url`이 없으면 받지 않는다. `codeye doctor`의 Java 줄에 `dependency_source`가 빠진 것으로 나온다. PMD와 SpotBugs는 전과 같이 실행된다.
+  - 의존성이 없던 Maven 모듈에는 건너뛴 `deps.java` 작업이 하나 는다. 받기가 실패한 모듈은 실패 작업이 하나 늘고 SpotBugs는 받은 JAR만으로 컴파일한다.
+- SpotBugs의 규칙 선택과 플래그는 같다. 받은 classpath를 쓴 실행은 `rule_pack.selection`의 `java-classpath-sha256=<digest>`와 한계 `java_classpath_resolved_from_poms`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [Java 의존성 받기](ANALYZERS.md#java-의존성-받기), [Java 팩](ANALYZERS.md#java-팩), [오프라인 모드](OPERATIONS.md#오프라인-모드)
+
 **A152 — CMake 프로젝트가 없는 C/C++ 저장소는 make 미리 실행으로 compile DB를 만든다.** (기록 2026-12-12) REQ-007/008/012/014와 TC-1321~TC-1323에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. Makefile이나 autotools만 있는 저장소(kilo, jq, lua, linenoise, nnn)는 compile DB가 없어 clang-tidy와 GCC analyzer가 `compile_db_missing`으로 실행되지 않았고 cppcheck는 include 경로 없는 축소 모드였다.
 
 - 근거:

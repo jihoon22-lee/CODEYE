@@ -193,8 +193,8 @@ export const ko = {
         : name === 'node'
           ? 'node: JS/TS 패키지 관리자를 실행할 Node.js가 없습니다. 서버 운영자가 Node.js를 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.'
           : `${name}: 이 프로젝트의 의존성을 받을 패키지 관리자가 없습니다. 서버 운영자가 설치하고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
-    registry: '의존성 저장소(Go 모듈 proxy, crates.io, npm 레지스트리, Python 패키지 index 등)에 연결하지 못해 의존성을 받지 못했습니다. 서버 운영자가 네트워크와 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url을 확인하고 서비스를 다시 시작한 뒤 다시 시도하세요.',
-    offlineRegistry: '오프라인 모드라 공개 저장소에서 의존성을 받지 않았고, 내부 미러가 설정되지 않았거나 노드의 캐시에 없었습니다. 서버 운영자가 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url에 내부 미러 주소를 적거나(Go는 agent.go_mod_cache에 모듈을 미리 받아 둘 수 있습니다) 서비스를 다시 시작한 뒤 다시 시도하세요.',
+    registry: '의존성 저장소(Go 모듈 proxy, crates.io, npm 레지스트리, Python 패키지 index, Maven 저장소 등)에 연결하지 못해 의존성을 받지 못했습니다. 서버 운영자가 네트워크와 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url·maven_repository_url을 확인하고 서비스를 다시 시작한 뒤 다시 시도하세요.',
+    offlineRegistry: '오프라인 모드라 공개 저장소에서 의존성을 받지 않았고, 내부 미러가 설정되지 않았거나 노드의 캐시에 없었습니다. 서버 운영자가 설정의 agent.dependencies.go_proxy·npm_registry·pip_index_url·maven_repository_url에 내부 미러 주소를 적거나(Go는 agent.go_mod_cache에 모듈을 미리 받아 둘 수 있습니다) 서비스를 다시 시작한 뒤 다시 시도하세요.',
     // A user who is not the administrator cannot install tools or run codeye up: the same remedies,
     // as something to ask the person who runs the service.
     askAdminTools: (names: string) => `이 서비스에 ${names}이(가) 없어 그 분석을 하지 못했습니다. 필요하면 이 서비스의 관리자에게 설치를 요청하세요.`,

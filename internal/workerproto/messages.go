@@ -261,6 +261,9 @@ type Dependencies struct {
 	PackageManagers map[string]string `json:"package_managers,omitempty"`
 	// PipIndexURL is the Python package index (--pip-index-url, "" = PyPI).
 	PipIndexURL string `json:"pip_index_url,omitempty"`
+	// MavenRepositoryURL is the Maven repository of the Java dependency
+	// task (--maven-repository-url, "" = Maven Central).
+	MavenRepositoryURL string `json:"maven_repository_url,omitempty"`
 }
 
 // AttemptRef identifies the attempt a message belongs to.

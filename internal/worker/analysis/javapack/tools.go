@@ -51,6 +51,9 @@ type Analyzer struct {
 	java               *anypack.Tool
 	jdkVersion         string
 	ClasspathCatalog   string
+	// DependencyCacheRoot is the node's shared dependency cache: the JARs a
+	// deps.java task prepared are read from it.
+	DependencyCacheRoot string
 }
 
 func New(name, jar string, java pack.Toolchain) (*Analyzer, error) {

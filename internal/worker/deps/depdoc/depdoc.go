@@ -183,10 +183,10 @@ type Expect struct {
 
 var (
 	errInvalid  = errors.New("dependency record invalid")
-	keyPattern  = regexp.MustCompile(`^deps\.(go|rust|javascript|python)(\.m[0-9]{2,3})?$`)
+	keyPattern  = regexp.MustCompile(`^deps\.(go|rust|javascript|python|java)(\.m[0-9]{2,3})?$`)
 	codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	hex64       = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	ecosystems  = map[string]bool{"go": true, "rust": true, "javascript": true, "python": true}
+	ecosystems  = map[string]bool{"go": true, "rust": true, "javascript": true, "python": true, "java": true}
 	states      = map[string]bool{StatePrepared: true, StatePartial: true, StateFailed: true, StateSkipped: true}
 	cacheKinds  = map[string]bool{CacheShared: true, CacheAttempt: true, CacheNone: true}
 	statuses    = map[string]bool{

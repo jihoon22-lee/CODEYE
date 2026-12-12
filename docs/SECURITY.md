@@ -327,6 +327,11 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
   - 공유 `CARGO_HOME`은 build script 실행 중 쓰기에서 보호되지 않는다([Rust 받기](ANALYZERS.md#rust-의존성-받기)).
   - JS/TS는 운영자 레지스트리(`--npm-registry`, 기본 `registry.npmjs.org`)에서 lockfile의 패키지를 lifecycle script 없이 실행 사본에 설치하고, 설치 위치·캐시·proxy를 명령줄로 정하며 작업 사본 밖을 가리키는 링크를 지운다([JS/TS 받기](ANALYZERS.md#jsts-의존성-받기)).
   - 프로젝트마다 "의존성 받기"를 끄거나 노드에서 `--dependency-fetch`를 주지 않으면 접속하지 않는다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+- **Java 의존성 받기.** 같은 스위치로 노드가 운영자 Maven 저장소(`--maven-repository-url`, 기본 Maven Central)에서 대상 프로젝트의 POM이 가리키는 POM과 JAR를 받는다.
+  - 의존성의 좌표와 버전이 저장소에 알려진다.
+  - Maven·Gradle·플러그인을 실행하지 않는다. 워커 프로세스가 직접 HTTPS로 받는 유일한 받기이며(다른 생태계는 받는 도구를 executor로 실행한다) 목적지는 그 저장소 하나다. POM이 적은 `<repositories>`와 다른 호스트로의 redirect는 따르지 않고 환경의 proxy도 쓰지 않는다.
+  - 받은 파일은 저장소의 `.sha1`과 맞을 때만 캐시에 둔다. 저장소 자신이 준 체크섬이므로 저장소를 믿는 만큼의 근거다(`dependency_versions_not_pinned`).
+  - 받은 JAR의 코드는 실행하지 않는다. javac와 SpotBugs가 타입 정보로 읽기만 하며 annotation processor는 꺼져 있다(`-proc:none`). 매니페스트가 다른 경로를 가리키는 JAR는 쓰지 않는다([Java 받기](ANALYZERS.md#java-의존성-받기)).
 - **Python 패키지 받기.** 같은 스위치로 노드가 운영자 index(`--pip-index-url`, 기본 PyPI)에서 대상 프로젝트가 적은 패키지를 받는다.
   - 패키지 이름·버전이 index에 알려진다.
   - wheel만 받고(`--only-binary=:all:`, uv `--no-build`) 저장소의 `setup.py`·build backend를 실행하지 않는다.

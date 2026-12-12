@@ -104,13 +104,14 @@
 | `--python /abs/python3` | pip을 가진(또는 uv가 설치할 대상인) Python interpreter. 3.11 이상이어야 `pyproject.toml`을 읽는다 | `deps.python`, 받은 패키지를 읽는 mypy |
 | `--uv /abs/uv` | uv 실행 파일. 있으면 pip 대신 uv가 설치하고 `uv.lock`을 읽는다([Python 의존성 받기](#python-의존성-받기)) | `deps.python` |
 | `--pip-index-url URL` | Python 패키지 index(`--index-url`). 비우면 설치 도구 기본값(PyPI). 인증정보가 든 URL은 거부 | `deps.python` |
+| `--maven-repository-url URL` | Java 의존성의 POM과 JAR를 받을 Maven 저장소. 인증정보 없는 http(s) URL만. 비우면 Maven Central(`https://repo.maven.apache.org/maven2`)([Java 의존성 받기](#java-의존성-받기)) | `deps.java` |
 
 - 도구 플래그는 분석기 카탈로그에서 자동으로 만든다(`builtin.ToolFlags()`, `builtin.ToolchainFlags()`). 플래그 이름은 Descriptor의 `Tool`이고 `--eslint` 하나가 두 분석기에 쓰인다.
 - 모든 경로는 절대 경로다. PATH를 검색하지 않고, 내려받지 않으며, 다른 위치로 대체하지 않는다. 셸·`.cmd` shim은 받지 않는다.
 - `--mypy`와 `--pyright`를 함께 주면서 `--python-both-type-checkers`가 없거나, 이 플래그만 있고 두 경로가 다 없으면 agent는 사용법 오류(exit 2)로 시작하지 않는다.
-- agent는 값을 worker hello로 넘긴다. `go_executable`, `go_mod_cache`, `tool_path`, `analyzer_tools`(도구 이름 → 경로, 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어감), 그리고 스위치가 켜졌을 때만 `dependencies`(캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`)다. 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
+- agent는 값을 worker hello로 넘긴다. `go_executable`, `go_mod_cache`, `tool_path`, `analyzer_tools`(도구 이름 → 경로, 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어감), 그리고 스위치가 켜졌을 때만 `dependencies`(캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`, `maven_repository_url`)다. 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
 
-- 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
+- 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `maven_repository_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
 - 패키지 관리자 `agent.tools.npm`·`pnpm`·`yarn`·`uv`·`python`은 같은 이름의 플래그다.
 - 저장소 코드 실행은 `codeye up`의 에이전트에서 프로젝트별 선택이다(관리자가 아닌 사람이 시작한 run은 관리자 스위치 안에서). `source_roots[].repository_code`는 쓰이지 않는다(결정 A40). [예시](../examples/config.json)
 - `agent.tools`에 모르는 이름이 있으면 설정 오류다.
@@ -874,7 +875,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ## 의존성 준비
 
-`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44). 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다. Rust·JS/TS·Python은 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 받는 도구는 분석기가 아니다. go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이고, npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`).
+`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44, A151). 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다. Rust·JS/TS·Python·Java는 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 받는 도구는 분석기가 아니다. go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이고, npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`). Java는 받는 도구가 없고 워커가 POM을 읽어 직접 내려받는다.
 
 | 생태계 | task | 받는 도구 | 저장소 코드 실행 허가 | 받은 것의 위치 | 읽는 분석기 |
 |---|---|---|---|---|---|
@@ -882,6 +883,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 | Rust | `deps.rust` | `--cargo` | 필요(분석기가 build script를 실행한다) | 공유 캐시 `rust/cargo` | cargo check, clippy |
 | JS/TS | `deps.javascript` | `--node`와 `--npm`·`--pnpm`·`--yarn` | 필요 없음(lifecycle script 없이 설치) | attempt 실행 사본의 `node_modules` | tsc, type-aware ESLint |
 | Python | `deps.python` | `--python`, `--uv` | 필요 없음(wheel만) | 고정이면 공유 `python/trees/<key>`, 아니면 attempt 트리 | mypy, pyright |
+| Java(Maven) | `deps.java` | 없음(워커가 POM을 읽고 HTTP로 받는다) | 필요 없음(build 도구와 플러그인을 실행하지 않는다) | 공유 캐시 `java/repository`(Maven 저장소 배치) | SpotBugs |
 
 ### Go 의존성 받기
 
@@ -1034,6 +1036,34 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 공통 사유
 
 받을 것이 없으면 `no_dependencies`다.
+
+### Java 의존성 받기
+
+`deps.java`·`deps.java.mNN` task가 SpotBugs와 같은 모듈 계획으로, `pom.xml`이 있는 모듈마다 컴파일 classpath의 JAR를 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비), 결정 [A151](DECISIONS.md)). SpotBugs를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. Gradle만 있는 모듈에는 task가 없다. Maven·Gradle과 플러그인, 저장소 코드는 실행하지 않는다. 워커가 POM을 데이터로 읽고 저장소에서 POM과 JAR를 HTTP로 직접 받는다.
+
+**classpath 해석.** Maven의 `compile` 범위 classpath(`mvn dependency:build-classpath -DincludeScope=compile`)와 같은 목록과 순서를 낸다.
+
+- 모듈 POM의 유효 모델을 만든다. 부모 사슬(좌표가 맞는 스냅샷의 `relativePath` 부모, 아니면 저장소), 속성 치환, `dependencyManagement`, `import` 범위 BOM을 읽는다.
+- profile은 `activeByDefault`와 "속성이 없을 때"(`!name`) 조건만 켠다. JDK·OS·파일 조건의 profile은 평가하지 않고, 모듈 자신의 POM 사슬에 그런 profile이 의존성을 선언하면 `java_profiles_not_evaluated`를 남긴다.
+- 전이 의존성은 너비 우선으로 읽고 먼저 만난(가까운) 버전이 이긴다. 진 쪽의 하위는 읽지 않는다. 전이로 들어오는 것은 `compile`·`runtime` 범위이며 `optional`이 아니고 제외(`exclusions`)에 걸리지 않은 것이다. 모듈의 `dependencyManagement`는 전이 버전도 정한다. relocation을 따른다.
+- 모듈 자신의 `test` 범위 직접 의존성은 버전 조정에는 참여하고 classpath에는 넣지 않는다. classpath는 범위가 `compile`·`provided`인 것이다.
+- 스냅샷 안의 다른 모듈(같은 reactor의 형제)에 대한 의존은 JAR로 받지 않는다. 그 모듈 디렉터리를 `classpath.json`의 `siblings`에 적고 SpotBugs가 소스에서 컴파일한다. 형제의 의존성은 classpath에 이어진다.
+- 풀지 못하는 것은 `failed_items`에 `dependency_version_unresolved`로 남는다. 버전 범위(`[1,2)`. 한 버전만 적은 `[1.0]`은 읽는다), 스냅샷 밖의 SNAPSHOT, `system` 범위, 치환되지 않은 `${...}`, 버전 없는 선언이다. BOM import를 읽지 못하면 `java_bom_import_unresolved`를 남긴다.
+- POM을 저장소에서 찾지 못한 의존성은 JAR만 classpath에 두고 그 하위는 읽지 않는다(Maven과 같다). 그래프 노드와 읽는 POM은 각각 4,096개까지이며 넘으면 `dependency_graph_too_large`(failed)다.
+
+**내려받기.** 저장소는 `--maven-repository-url`(없으면 Maven Central, 오프라인이면 없이는 받지 않고 `offline_no_registry_configured`) 하나다. POM의 `<repositories>`는 따르지 않는다.
+
+- 파일마다 저장소의 `.sha1`을 함께 받아 맞을 때만 공유 캐시 `<cache>/java/repository`에 Maven 저장소 배치로 둔다. 캐시에 이미 있는 파일은 다시 받지 않는다.
+- `.sha1`이 없는 파일은 쓰지 않는다(`dependency_not_found`). 맞지 않으면 `dependency_checksum_mismatch`, 64 MiB를 넘는 JAR(POM은 4 MiB)는 `dependency_artifact_too_large`다. 이런 항목은 `failed_items`에 남고 task는 `failed`·기록은 `partial`이며, 받은 JAR는 SpotBugs가 쓴다.
+- 운영자 CA 묶음(`ca_bundle`)을 읽고 환경의 proxy는 쓰지 않는다. redirect는 같은 호스트 안에서 5번까지다. 429·5xx·전송 오류는 간격을 늘려 네 번까지 시도하고, 그래도 안 되면 `registry_unreachable`(failed)이다. 401·403은 `registry_auth_required`다.
+- 내려받은 바이트 합이 내려받기 상한(`--dependency-max-bytes`)을 넘거나 제한시간이 지나면 다른 생태계와 같은 사유로 멈춘다.
+- POM은 버전만 적으므로 받은 내용의 근거는 저장소가 준 체크섬뿐이다. 기록은 항상 `pinned: false`와 `dependency_versions_not_pinned`다.
+
+**기록.** `dependencies.json`의 `manager.name`은 `codeye_pom_resolver`이고 `counts.declared`는 classpath의 JAR 수(풀지 못한 것 포함)다. 같은 디렉터리의 `classpath.json`에 classpath 순서대로 JAR의 이름, 캐시 안 경로, SHA-256, 크기와 형제 모듈, 풀지 못한 좌표를 쓴다. 의존성도 형제도 없으면 `no_dependencies`로 건너뛴다.
+
+**SpotBugs의 사용.** [Java 팩](#java-팩)을 따른다. 기록이 같은 snapshot·attempt·모듈이고 `prepared`나 `partial`일 때만 쓰며, 그때는 [로컬 클래스패스](#java-로컬-클래스패스) 카탈로그 대신 이 classpath를 쓴다.
+
+**실측.** Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet). 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다. gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀐다. 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
 
 ### 받기를 끈 노드의 없는 모듈
 
@@ -2127,12 +2157,17 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
     - 뺀 수는 `java_module_descriptors_not_compiled`, 한계는 `java_module_descriptor_not_compiled`다.
   - SpotBugs는 같은 클래스의 바이트코드를 읽으며 모듈 경계(`exports`·`requires`)는 검사하지 않는다.
   - 기술자만 있는 모듈은 컴파일할 것이 없어 `unsupported`/`java_production_sources_unselected`다.
-  - [A70](DECISIONS.md)
+  - 모듈의 `deps.java` 기록이 쓸 수 있으면([Java 의존성 받기](#java-의존성-받기)) 그 classpath로 컴파일하고 같은 JAR를 SpotBugs의 보조 classpath로 준다.
+    - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교하고, 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다. 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
+    - 쓰지 못한 JAR와 풀지 못한 좌표는 `java_classpath_unresolved`로 세고, 받은 수는 `java_classpath_resolved`, 전체는 `java_classpath_dependencies`다. 한계 `java_classpath_resolved_from_poms`가 항상 남는다.
+    - classpath가 가리키는 스냅샷의 다른 모듈은 그 운영 소스를 같은 JAR로 먼저 컴파일해(`spotbugs.javac-siblings`) 클래스 디렉터리를 classpath 맨 앞에 둔다. 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다. 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다(둘 다 failed). 관찰은 이 모듈의 선택한 소스에만 연결한다.
+  - [A70](DECISIONS.md), [A151](DECISIONS.md)
 - SpotBugs의 XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다. 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다. 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다. 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다. 두 수는 보고서의 도구 행에만 남는다. 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
 - 모듈마다 선택한 스냅샷 파일 최대 4,096개를 처리한다. 파일당 2 MiB, 합계 64 MiB를 넘거나 UTF-8로 읽을 수 없는 소스는 제외 건수로 남긴다. 컴파일과 각 분석 명령은 각각 최대 2분이다.
 
 ### Java 로컬 클래스패스
 
+- 의존성 받기가 켜진 Maven 모듈은 `deps.java`가 받은 classpath를 쓴다([Java 의존성 받기](#java-의존성-받기)). 이 절의 카탈로그는 그 기록이 없을 때(받기를 껐거나 건너뛰었거나 Gradle 모듈)의 경로다.
 - 운영자가 준비한 소스 외부의 JSON 파일을 `agent.java_classpath_catalog` 또는 별도 노드의 `--java-classpath-catalog`로 지정한다.
 - `artifacts`의 각 항목에 정확한 `groupId:artifactId:version`과 소문자 SHA-256을 넣는다.
 - 절대 `path`로 저장된 JAR를 지정하거나, `maven_repository` 아래 표준 Maven 경로와 일치하는 JAR를 쓴다.

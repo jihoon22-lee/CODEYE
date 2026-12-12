@@ -1441,6 +1441,7 @@
                   "npm_registry",
                   "pip_index",
                   "crates_registry",
+                  "maven_repository",
                   "git_host",
                   "github_api",
                   "model_endpoint"

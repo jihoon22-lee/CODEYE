@@ -217,6 +217,10 @@ type Dependencies struct {
 	// PyPI). The interpreter and uv are agent.tools.python and
 	// agent.tools.uv.
 	PipIndexURL string `json:"pip_index_url,omitempty"`
+	// MavenRepositoryURL is the Maven repository the Java dependency task
+	// reads POMs and JARs from (--maven-repository-url; default Maven
+	// Central).
+	MavenRepositoryURL string `json:"maven_repository_url,omitempty"`
 }
 
 // DependenciesEnabled reports whether the local agent fetches dependencies.
@@ -792,6 +796,9 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		if !domain.ValidPackageIndexURL(d.PipIndexURL) {
 			return errors.New("agent.dependencies.pip_index_url must be one http(s) URL without credentials (user:token@)")
+		}
+		if !domain.ValidPackageIndexURL(d.MavenRepositoryURL) {
+			return errors.New("agent.dependencies.maven_repository_url must be one http(s) URL without credentials (user:token@)")
 		}
 		if d.TimeoutSeconds < 0 || d.TotalTimeoutSeconds < 0 || d.MaxDownloadBytes < 0 {
 			return errors.New("agent.dependencies limits must not be negative")

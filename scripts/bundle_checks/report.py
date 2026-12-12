@@ -860,7 +860,7 @@ def check_excerpt(evidence: dict, path: Path, citation: dict, include_code: bool
     ensure("\n".join(lines[start - 1:end]) == text, "Source excerpt differs from snapshot: " + str(path))
 
 
-DEPS_TASK = re.compile(r"^deps\.(go|rust|javascript|python)(\.m[0-9]{2,3})?$")
+DEPS_TASK = re.compile(r"^deps\.(go|rust|javascript|python|java)(\.m[0-9]{2,3})?$")
 # Skip reasons that mean there was nothing to fetch (internal/domain/stage.go NothingToFetch).
 NOTHING_TO_FETCH = {"no_dependencies", "vendored_dependencies", "no_dependency_consumer", "dependency_consumers_not_allowed"}
 

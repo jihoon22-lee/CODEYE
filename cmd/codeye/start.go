@@ -823,6 +823,9 @@ func agentArgv(cfg *instance.Config, layout instance.Layout, roots []sourceRootM
 			if d.PipIndexURL != "" {
 				args = append(args, "--pip-index-url", d.PipIndexURL)
 			}
+			if d.MavenRepositoryURL != "" {
+				args = append(args, "--maven-repository-url", d.MavenRepositoryURL)
+			}
 		}
 	}
 	tools := make([]string, 0, len(a.Tools))

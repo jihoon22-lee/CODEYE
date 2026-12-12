@@ -102,9 +102,15 @@ type Config struct {
 	UV              string
 	PipIndexURL     string
 	PythonConsumers bool
+	// Java fetch (java.go): the Maven repository the POMs and JARs come
+	// from (--maven-repository-url, "" = Maven Central), and whether
+	// SpotBugs is usable on this node (nothing else reads the JARs).
+	MavenRepositoryURL string
+	JavaConsumer       bool
 
 	// Offline: no built-in public default applies (proxy.golang.org,
-	// sum.golang.org, npm's and yarn's registries, PyPI, crates.io). A fetch
+	// sum.golang.org, npm's and yarn's registries, PyPI, crates.io, Maven
+	// Central). A fetch
 	// uses only the operator's module cache and the registries set above;
 	// with none it ends offline_no_registry_configured. Rust has no
 	// registry setting, so its fetch never runs offline.
@@ -182,7 +188,9 @@ type Fetcher interface {
 }
 
 // Fetchers are this build's fetchers in plan order.
-func Fetchers() []Fetcher { return []Fetcher{GoFetcher{}, RustFetcher{}, JSFetcher{}, PythonFetcher{}} }
+func Fetchers() []Fetcher {
+	return []Fetcher{GoFetcher{}, RustFetcher{}, JSFetcher{}, PythonFetcher{}, JavaFetcher{}}
+}
 
 // ManagerFlags are the agent flags (--<name> PATH) of the package managers
 // this build's fetchers run, sorted. They travel in the hello's

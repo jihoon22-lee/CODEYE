@@ -239,7 +239,7 @@ func (v secView) inspectionModules(language StaticLanguage, coverage map[string]
 		base, suffix, _ := strings.Cut(t.TaskKey, ".")
 		byTool[base] = append(byTool[base], t.TaskKey)
 		// These preparation tasks share their analyzer's module suffix.
-		if eco == "go" || eco == "python" || eco == "rust" {
+		if eco == "go" || eco == "python" || eco == "rust" || eco == "java" {
 			key := "deps." + eco
 			if suffix != "" {
 				key += "." + suffix
