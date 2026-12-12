@@ -164,7 +164,11 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 | `unsupported` | 강제 자원 한도 요구, Job 연결 실패, 미지원 OS 등 능력 부족. 사용자 코드를 실행하지 않았다. |
 
 - `Cleanup`은 실행기 전용 값이다: `confirmed`(격리 단위가 비었음을 관찰), `uncertain`(recovery_required), `not_started`(자식이 생성되지 않음). DB·노드 프로토콜의 `cleanup_state`와 같은 enum이 아니다. 워커가 소유한 다른 프로세스의 불확실성까지 합쳐 `confirmed`/`uncertain`으로 바꾼다.
-- `Reason`은 안정 코드다. `CleanupNote`는 `processes_remain_after_kill`, `escaped_descendant_alive`, `output_pipe_held_open`, `main_process_not_reaped`, `proc_scan_failed`, `job_query_failed` 등이다.
+- `Reason`은 안정 코드다. `CleanupNote`는 정리를 확인하지 못한 까닭을 쉼표로 이은 닫힌 코드 목록이다(자유 문장이 아니다, A139).
+  - Linux·공통: `main_process_not_reaped`, `output_pipe_held_open`, `containment_query_failed`, `termination_not_confirmed`, `proc_scan_failed`, `processes_remain_after_kill`, `escaped_descendant_alive`, `process_group_still_present`.
+  - Windows: `terminate_job_failed`, `job_query_failed`, `job_processes_remain_after_kill`, `job_processes_remain`, `suspended_process_not_reaped`.
+  - 노드 에이전트가 자기 journal에서 더하는 것: `source_acquire_unfinished`, `source_acquire_uncertain`, `process_end_not_recorded`, `journal_torn`, `note_not_recorded`(까닭 없이 uncertain으로 끝난 프로세스 기록).
+  - 까닭은 워커의 `process_ended`, 에이전트 journal의 `process_ended`(`cleanup_notes`), 결과 manifest의 실행 기록(`cleanup_notes`), 완료 요청(`cleanup_notes`, 작업 키와 함께), controller의 `attempts.cleanup_notes`(migration 0025), run 화면의 `recovery`와 `codeye run status`까지 그대로 간다. 각 단계는 목록 밖의 코드를 버리고 그 때문에 기록이나 완료를 거절하지 않는다. 필드가 없는 이전 기록은 "까닭이 기록되지 않음"으로 읽는다.
 - `LeftoverKilled`는 주 프로세스가 끝난 뒤 남은 자손을 실행기가 종료했음을 뜻한다.
 - `Containment`는 `linux_session_process_group`, `windows_job_object`, `none`이다.
 
@@ -186,7 +190,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 - `/proc`는 같은 session의 다른 group 구성원 탐색, 탈출 탐지, 비었음 확인에만 쓴다. `/proc` 디렉터리나 PID별 stat 읽기에서 ENOENT·ESRCH(이미 종료) 외 오류(EMFILE, EACCES 등)가 한 번이라도 나면 `proc_scan_failed`로 `uncertain`이다.
 - pgrp나 sid가 같은 살아 있는 프로세스가 없고 주 프로세스가 끝나야 `confirmed`다. reap 뒤 `kill(-pgid, 0)`이 ESRCH인지 다시 확인한다.
 - 주 프로세스가 정상 종료해도 group·session 구성원이 남으면 같은 절차로 종료하고 `LeftoverKilled`를 기록한다.
-- 트리에서 session·group을 떠난 자손(setsid 등)을 발견하면 종료하지 않고 PID와 starttime으로 생존을 확인해 `escaped_descendant_alive`로 `uncertain`을 남긴다. 그 자손이 출력 pipe를 쥐고 있으면 `output_pipe_held_open`도 남긴다.
+- 트리에서 session·group을 떠난 자손(setsid 등)을 발견하면 종료하지 않고 PID와 starttime으로 생존을 확인한다. 이 확인은 주 프로세스를 reap한 뒤 group probe와 같은 1초 창 안에서 반복한다. 부모가 죽은 뒤 조금 늦게 스스로 끝나는 자손은 그 창 안에서 사라지면 `confirmed`이고, 창이 끝날 때도 살아 있으면 `escaped_descendant_alive`로 `uncertain`이다(A138). 탈출 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 그 자손이 출력 pipe를 쥐고 있으면 `output_pipe_held_open`도 남긴다.
 - 부모가 먼저 죽은 뒤 setsid하고 fd를 닫은 daemon은 관찰할 수 없다. 그래서 `confirmed`는 "process group·session이 비었음"이지 "모든 자손이 없음"이 아니다.
 - 종료할 수 없는 상태(D state 등)의 주 프로세스는 reap 대기 goroutine이 남을 수 있고 결과는 `uncertain`이다.
 - 공유 서버에서 다른 사용자의 프로세스를 종료하지 않는다. PID 재사용을 고려하지 않은 kill은 금지한다.
@@ -552,6 +556,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - 실행기 `OnStarted`는 실행이 시작된 뒤 호출된다. 그래서 journal은 실행을 막지 못하고 미확인 구간만 좁힌다.
 - 마지막 줄이 잘린 journal은 잘린 부분을 버리고 `Torn`으로 표시한다. 그러면 미완료 attempt는 모두 uncertain이 된다.
 - 압축은 시작 시에만 한다. 미완료 attempt가 참조하는 워커의 시작·종료 기록은 압축 뒤에도 남긴다.
+- `process_ended`는 `uncertain`일 때 실행기의 까닭 `cleanup_notes`를 싣는다. 압축은 그 까닭과, 소스 확보가 정리를 확인하지 못하고 끝났다는 기록(`source_acquire_done` 결과 `recovery_required`)을 그대로 다시 쓴다. 끝나지 않은 attempt도 마찬가지여서, 압축 뒤의 재시작 복구도 그 소스 확보를 `uncertain`으로 본다.
 
 ### 재시작 복구
 
@@ -700,7 +705,7 @@ claim 응답의 job:
 
 - `succeeded`·`partial`은 이 attempt의 finalized `result_manifest` artifact가 필요하다. 같은 본문 재전송은 같은 202다.
 - `skipped`는 controller가 이 attempt에 `skip`으로 답했고 스냅샷·manifest가 없어야 받는다. run은 `preparing`에서 `skipped`로 끝나고 snapshot·task·보고서를 만들지 않는다. 그 사이 취소가 요청됐으면 run은 `cancelled`다.
-- 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다.
+- 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다. `uncertain` 완료는 까닭 `cleanup_notes`(작업 키와 닫힌 코드, 최대 32개)를 실을 수 있고 controller가 `attempts.cleanup_notes`와 `attempt.finished` 이벤트에 남긴다. 에이전트는 워커가 보낸 프로세스별 까닭과 자기 journal의 까닭(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 모아 보낸다(A139).
 - 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 종료 상태를 정한다.
 - 정리 확인 방법: `process_group_empty`, `job_object_closed`, `no_process_started`.
 - 보고서 리비전은 attempt에 묶이고 `(run_id, revision)`·`(run_id, input_digest)`로 유일하다. 같은 완료 메시지 재전송은 같은 응답이다.
@@ -710,6 +715,7 @@ claim 응답의 job:
 - lease는 30초, 노드·attempt heartbeat는 5초 간격이다. 이 값은 등록 응답으로 노드에 알린다. 갱신·만료 판단은 DB `clock_timestamp()`를 쓴다.
 - controller(`serve`)는 5초마다 만료된 lease(한 번에 최대 100개)를 `recovery_required`(cleanup `uncertain`)로 옮긴다. 이때 예약은 유지한다. 만료 뒤 갱신·이벤트·완료는 409다.
 - `recovery_required` run은 자동으로 다시 `queued`가 되거나 다른 노드에 배정되지 않는다.
+- run 화면과 `codeye run status`는 원인을 둘로 나눠 보인다. 완료 보고 없이 lease가 만료됐으면 `lease_expired`(노드가 응답하지 않음), 완료 보고가 `uncertain`이었으면 `cleanup_unconfirmed`(노드가 끝났지만 실행한 프로그램이 모두 끝났는지 확인하지 못함)와 그 까닭이다. 원인은 attempt에 완료 digest가 있는지로 정한다(A139).
 - 소유 노드가 `confirmed` 정리 결과(heartbeat `cleanup_reports` 또는 `/cleanup`)를 보고하면 attempt는 `released`, run은 `failed`가 되고 예약을 해제한다. `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
 - 네트워크 분할에서 이전 프로세스가 실제로 살아 있을 수 있다. fencing은 데이터 게시를 막을 뿐 OS 실행을 멈추지 않는다. 읽기 전용 검사도 중복 자원 비용이 생길 수 있다. 부작용이 있을 수 있는 build·test는 종료 증거가 없으면 `recovery_required`에서 운영자 판단이나 노드 복귀를 기다린다. 분할된 에이전트는 자기 watchdog(lease − 여유 = 20초)으로 작업을 먼저 멈추고, 연결이 돌아오면 정리 보고로 run을 `failed`로 끝낸다.
 - 노드가 돌아오지 않으면(사망·철회·복원 fence) 사람이 정리를 확인한다.

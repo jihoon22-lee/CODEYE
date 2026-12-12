@@ -161,6 +161,52 @@ func recoveryStateText(state string, code, verification *string, alive int) stri
 	return "rejected by the node (" + why + "): it did not run this attempt as recorded; its working copy stays protected"
 }
 
+// recoveryCauseText says why a recovery_required run waits (A139).
+func recoveryCauseText(cause string) string {
+	switch cause {
+	case postgres.RecoveryCauseLeaseExpired:
+		return "the node stopped answering and the attempt's lease expired; whether its processes ended is unknown"
+	case postgres.RecoveryCauseCleanupUnconfirmed:
+		return "the node reported the attempt's end but could not confirm that every process it started had ended"
+	}
+	return "cause " + cause
+}
+
+// cleanupNoteText says what a cleanup note code means.
+func cleanupNoteText(code string) string {
+	switch code {
+	case "escaped_descendant_alive":
+		return "a descendant that left the process group was still alive after the wait; it is never signalled"
+	case "output_pipe_held_open":
+		return "something still held the output pipe open after the process group was empty"
+	case "main_process_not_reaped":
+		return "the main process could not be reaped"
+	case "process_group_still_present":
+		return "processes of the group were still alive after the main process was reaped"
+	case "processes_remain_after_kill":
+		return "processes remained after the forced kill"
+	case "proc_scan_failed":
+		return "/proc could not be read to check the process tree"
+	case "containment_query_failed":
+		return "the process group could not be checked after the main process exited"
+	case "termination_not_confirmed":
+		return "termination was not confirmed"
+	case "terminate_job_failed", "job_query_failed", "job_processes_remain_after_kill", "job_processes_remain", "suspended_process_not_reaped":
+		return "the Windows job object could not be confirmed empty"
+	case nodeproto.CleanupNoteSourceAcquireUnfinished:
+		return "the source acquisition was started but its end was never recorded"
+	case nodeproto.CleanupNoteSourceAcquireUncertain:
+		return "the source acquisition ended without confirming its Git processes gone"
+	case nodeproto.CleanupNoteProcessEndNotRecorded:
+		return "a started process has no recorded end"
+	case nodeproto.CleanupNoteJournalTorn:
+		return "the node's journal had a torn tail; records may be missing"
+	case nodeproto.CleanupNoteNotRecorded:
+		return "the process ended uncertain without a recorded reason"
+	}
+	return "unknown code"
+}
+
 // verificationNote says what the verification of an acknowledgement covered
 // and, when it was less than a full check, what it did not.
 func verificationNote(v string) string {
@@ -195,6 +241,19 @@ func printRunStatus(out io.Writer, v postgres.RunView, project string) {
 		// Why a scheduled run analysed instead of skipping as unchanged.
 		if v.InputsReason != nil {
 			fmt.Fprintf(out, "inputs   analysed, not skipped: %s\n", *v.InputsReason)
+		}
+	}
+	if rec := v.Recovery; rec != nil {
+		fmt.Fprintf(out, "recovery attempt %s: %s\n", rec.AttemptID, recoveryCauseText(rec.Cause))
+		if rec.Cause == postgres.RecoveryCauseCleanupUnconfirmed && len(rec.CleanupNotes) == 0 {
+			fmt.Fprintln(out, "         reason not recorded (a node that predates cleanup notes)")
+		}
+		for _, n := range rec.CleanupNotes {
+			task := "attempt"
+			if n.TaskKey != "" {
+				task = "task " + n.TaskKey
+			}
+			fmt.Fprintf(out, "         %s: %s (%s)\n", task, n.Code, cleanupNoteText(n.Code))
 		}
 	}
 	for _, o := range v.OperatorRecoveries {

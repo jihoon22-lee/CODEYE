@@ -363,8 +363,39 @@ describe('a run that needs the user to confirm the node', () => {
     expect(button.disabled).toBe(false);
   });
 
+  // TC-1181: the screen says which of the two things happened. A node that stopped answering is not
+  // described as a cleanup the node could not confirm, nor the other way round; the reason codes
+  // and the task key appear only in the disclosure, their plain meaning in the part everyone reads.
+  it('says by cause what happened and why, and keeps codes and task keys in the disclosure', async () => {
+    const allEnded = [stage({ key: 'source', state: 'succeeded' }), stage({ key: 'build', state: 'failed' }), stage({ key: 'code_review', state: 'failed' })];
+    await open(() => live({ status: 'recovery_required', version: 8, recovery: { attempt_id: 'a-1', cause: 'cleanup_unconfirmed',
+      cleanup_notes: [{ task_key: 'review.verify.t002', code: 'escaped_descendant_alive' }] } }, allEnded));
+    expect(sentence()).toContain(rp.headline.recoveryCleanup);
+    expect(sentence()).not.toContain('마지막 단계');
+    expect(screenText()).toContain(rp.recovery.whatCleanup);
+    expect(screenText()).not.toContain(rp.recovery.whatUnresponsive);
+    expect(screenText()).toContain(rp.recovery.notes.escaped_descendant_alive);
+    const plain = [...document.querySelectorAll('.recover > p, .recover > ul, .recover > label')].map(e => e.textContent).join(' ');
+    expect(plain).not.toMatch(/recovery_required|lease|프로세스 그룹|escaped_descendant_alive|review\.verify/);
+    const disclosure = [...document.querySelectorAll('.recover details')].find(d => d.querySelector('summary')!.textContent === rp.recovery.technical)!;
+    expect(disclosure.textContent).toContain(rp.recovery.technicalNote('review.verify.t002', 'escaped_descendant_alive'));
+    expect(disclosure.textContent).toContain('cleanup_unconfirmed');
+  });
+
+  it('says the node stopped answering only when its lease expired', async () => {
+    await open(() => live({ status: 'recovery_required', version: 8, recovery: { attempt_id: 'a-1', cause: 'lease_expired', cleanup_notes: [] } }, [stage({ key: 'code_review', state: 'running' })]));
+    expect(sentence()).toContain(rp.headline.recoveryUnresponsive);
+    expect(screenText()).toContain(rp.recovery.whatUnresponsive);
+    expect(screenText()).not.toContain(rp.recovery.whatCleanup);
+    expect(screenText()).not.toContain(rp.recovery.noNotes);
+  });
+
   it('shows who can confirm to someone who cannot, with no control', async () => {
-    await open(view, { role: 'viewer', can_run: false, can_manage: false });
+    await open(() => live({ status: 'recovery_required', version: 8, recovery: { attempt_id: 'a-1', cause: 'cleanup_unconfirmed', cleanup_notes: [] } }, [stage({ key: 'code_review', state: 'running' })]),
+      { role: 'viewer', can_run: false, can_manage: false });
+    // The reason is shown to everyone; only the question is not.
+    expect(screenText()).toContain(rp.recovery.whatCleanup);
+    expect(screenText()).toContain(rp.recovery.noNotes);
     expect(screenText()).toContain(rp.who.recover);
     expect(screen.queryByRole('button', { name: t.runs.recover })).toBeNull();
     expect(screen.queryByLabelText(rp.recovery.check)).toBeNull();

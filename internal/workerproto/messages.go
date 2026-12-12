@@ -467,6 +467,9 @@ type ProcessEnded struct {
 	StartTime      uint64 `json:"start_time"`
 	Cleanup        string `json:"cleanup"`
 	LeftoverKilled bool   `json:"leftover_killed"`
+	// CleanupNotes are the executor's codes for why cleanup is uncertain
+	// (nodeproto.ValidCleanupNote); empty when it is confirmed.
+	CleanupNotes []string `json:"cleanup_notes,omitempty"`
 }
 
 // Complete ends the attempt.

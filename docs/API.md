@@ -307,6 +307,13 @@
 
 ### 정리 확인
 
+`recovery_required` run의 화면(`GET /runs/{id}`, SSE `run.view`)에는 왜 기다리는지를 말하는 `recovery`가 있다(A139). 다른 상태에서는 필드가 없다.
+
+- `attempt_id`: 확인을 기다리는 attempt.
+- `cause`: `lease_expired`(노드가 완료를 보고하기 전에 응답을 멈춰 lease가 만료됨) 또는 `cleanup_unconfirmed`(노드가 완료를 보고했지만 실행한 프로그램이 모두 끝났는지 확인하지 못함). 열린 문자열이다.
+- `cleanup_notes`: `cleanup_unconfirmed`일 때 노드가 보낸 까닭. 항목은 `code`(닫힌 목록, [실행](EXECUTION.md#결과-상태))와, 한 작업의 프로그램이 까닭일 때 그 작업의 `task_key`다. 까닭이 기록되지 않았으면(이전 노드) 빈 배열이고 `lease_expired`에서도 빈 배열이다.
+- 운영자 CLI `codeye run status`도 같은 원인과 까닭을 적는다. `--format json`은 같은 `recovery`를 싣는다.
+
 `POST /runs/{id}/recover`는 `recovery_required` run에 대해 "그 attempt의 프로세스가 노드에 남지 않았다"는 사람의 확인을 받는다(A48).
 
 - 본문은 정확히 `{"cleanup_confirmed": true}`다. `Content-Type: application/json`이 없으면(본문 없는 요청 포함) 415, 빈 본문·`false`·`{}`·다른 필드는 400 `INVALID_REQUEST`다. 권한은 [다시 시도](#다시-시도)와 같다(프로젝트 실행 권한, viewer는 403).
@@ -762,7 +769,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
 | `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`, `run_advance`, `inputs_identified`(소스 확보 뒤 `snapshot_fixed` 전에 attempt마다 한 번 보내는 분석 입력 digest. 응답의 `inputs_decision`이 `skip`이면 `basis_run_id`가 있고 워커는 결과 `skipped`로 끝낸다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 응답에 run 이벤트 순번과 version이 있다. |
 | `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. 확정 직전에 파일이 제거됐으면 503 `UNAVAILABLE`(`retryable: true`)이고 같은 바이트를 다시 보낸다. |
-| `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. 결과 `skipped`는 `inputs_identified`의 답이 `skip`이었던 attempt만 보낼 수 있고 run은 `skipped`가 된다. |
+| `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. 결과 `skipped`는 `inputs_identified`의 답이 `skip`이었던 attempt만 보낼 수 있고 run은 `skipped`가 된다. 선택 필드 `cleanup_notes`(`[{task_key?, code}]`, 최대 32개)는 `cleanup_state: "uncertain"`의 까닭이다. controller는 닫힌 목록 밖의 코드와 중복을 버리고 `confirmed`의 까닭은 적지 않으며, 그것 때문에 완료를 거절하지 않는다. 까닭이 있으면 완료 digest에 들어가고, 없으면 digest가 이전과 같다(A139). |
 | `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인 |
 | `POST /nodes/{id}/snapshot-releases` | 보존 정리가 지우려는 snapshot 사본의 manifest digest(최대 200)를 묻는다. 끝나지 않은 run이 쓰는 것은 남기고, 나머지는 그 노드의 위치 기록을 같은 트랜잭션에서 지운 뒤 `released`로 돌려준다 |
 | `POST /nodes/{id}/retention-sweeps` | 노드가 끝낸 보존 정리 한 번의 결과(방식, 기준, 대상·지운 디렉터리 수와 바이트, 결과와 사유)를 남긴다. 202 |

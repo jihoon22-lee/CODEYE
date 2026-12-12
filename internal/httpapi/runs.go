@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -157,6 +158,21 @@ type runView struct {
 	// SourceCredential is which credential the run's Git fetch used or was
 	// to use (A128); null for a folder source and before any claim.
 	SourceCredential *sourceCredentialView `json:"source_credential"`
+	// Recovery says why a recovery_required run waits for a person
+	// (A139); absent for every other status.
+	Recovery *recoveryView `json:"recovery,omitempty"`
+}
+
+// recoveryView is the attempt a recovery_required run waits on and why.
+// cause is lease_expired (the node stopped answering) or
+// cleanup_unconfirmed (the node reported the end but could not confirm that
+// every program it started had ended); cleanup_notes are the node's closed
+// codes for the latter, each with the task whose process it concerns when
+// there is one, and empty when no reason was recorded.
+type recoveryView struct {
+	AttemptID    string                  `json:"attempt_id"`
+	Cause        string                  `json:"cause"`
+	CleanupNotes []nodeproto.CleanupNote `json:"cleanup_notes"`
 }
 
 // sourceCredentialView names the kind (personal: the project owner's
@@ -250,6 +266,9 @@ func runViewOf(v postgres.RunView, admin bool) runView {
 		InputsReason:         v.InputsReason, OperatorRecoveries: operatorRecoveryViews(v.OperatorRecoveries, admin)}
 	if c := v.SourceCredential; c != nil {
 		out.SourceCredential = &sourceCredentialView{Kind: c.Kind, Host: c.Host}
+	}
+	if rec := v.Recovery; rec != nil {
+		out.Recovery = &recoveryView{AttemptID: rec.AttemptID, Cause: rec.Cause, CleanupNotes: append([]nodeproto.CleanupNote{}, rec.CleanupNotes...)}
 	}
 	if k := v.Skip; k != nil {
 		out.Skip = &runSkipView{Reason: k.Reason, BasisRunID: k.BasisRunID}

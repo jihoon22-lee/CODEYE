@@ -2523,6 +2523,13 @@ paths:
                 cleanup_state: {enum: [confirmed, uncertain]}
                 result_manifest_id: {type: [string, 'null'], description: succeeded/partial이면 이 attempt의 finalized result_manifest artifact가 필수}
                 reason: {type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,63}$'}
+                cleanup_notes:
+                  type: array
+                  maxItems: 32
+                  description: >-
+                    cleanup_state uncertain의 까닭(A139). code는 닫힌 목록이고 task_key는 한 작업의 프로그램이 까닭일 때만 있다.
+                    controller는 목록 밖의 코드·중복·confirmed의 까닭을 버리고 그 때문에 거절하지 않는다.
+                  items: {$ref: '#/components/schemas/CleanupNote'}
       responses:
         '202':
           description: >-
@@ -4091,6 +4098,21 @@ components:
           type: array
           items: {$ref: '#/components/schemas/OperatorRecoveryView'}
           description: 운영자가 이 run의 attempt 복구를 확인했을 때만 있다. 노드가 그 확인을 받았는지(node_state)와 사유를 보인다(A110).
+        recovery:
+          type: object
+          additionalProperties: false
+          description: >-
+            recovery_required run에만 있다(A139). cause는 lease_expired(노드가 완료를 보고하기 전에 응답을 멈춤) 또는
+            cleanup_unconfirmed(노드가 완료를 보고했지만 실행한 프로그램이 모두 끝났는지 확인하지 못함). cleanup_notes는 후자의
+            까닭이며 기록되지 않았으면 빈 배열이다.
+          required: [attempt_id, cause, cleanup_notes]
+          properties:
+            attempt_id: {type: string, format: uuid}
+            cause: {type: string, description: 'lease_expired | cleanup_unconfirmed (열린 문자열)'}
+            cleanup_notes:
+              type: array
+              maxItems: 32
+              items: {$ref: '#/components/schemas/CleanupNote'}
         skip:
           type: object
           additionalProperties: false
@@ -4279,6 +4301,19 @@ components:
           pattern: '^[a-z][a-z0-9_]{0,63}$'
           description: 'acknowledged에서 확인한 방식: identity_and_group(Linux: worker와 작업의 식별 정보가 사라지고 process group이 비어 있음), identity_windows_job(Windows: 식별 정보만. job object의 후손은 보지 않음), operator_asserted(운영자가 노드에서 손으로 확인했다고 단언함. 노드는 검증하지 않음), already_confirmed.'
         processes_alive: {type: integer, minimum: 0}
+    CleanupNote:
+      type: object
+      additionalProperties: false
+      description: 노드가 정리를 확인하지 못한 까닭 하나(docs/EXECUTION.md#결과-상태). task_key는 한 작업의 프로그램이 까닭일 때만 있다.
+      required: [code]
+      properties:
+        task_key: {type: string, pattern: '^[a-z][a-z0-9_.-]{0,63}$'}
+        code:
+          enum: [main_process_not_reaped, output_pipe_held_open, containment_query_failed, termination_not_confirmed,
+            proc_scan_failed, processes_remain_after_kill, escaped_descendant_alive, process_group_still_present,
+            terminate_job_failed, job_query_failed, job_processes_remain_after_kill, job_processes_remain,
+            suspended_process_not_reaped, source_acquire_unfinished, source_acquire_uncertain, process_end_not_recorded,
+            journal_torn, note_not_recorded]
     OperatorRecoveryView:
       type: object
       additionalProperties: false

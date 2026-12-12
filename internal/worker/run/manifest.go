@@ -3,6 +3,7 @@ package run
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -87,7 +88,17 @@ func (w *worker) manifestExec(a *attempt, red redactor, name string, res executo
 	if cmd.EnvKeys == nil {
 		cmd.EnvKeys = []string{}
 	}
-	return analysis.ManifestExecution{Name: name, Status: res.Status, ExitCode: res.ExitCode, Reason: res.Reason, Cleanup: res.Cleanup, Command: cmd, StdoutTruncated: res.Stdout.Truncated, StderrTruncated: res.Stderr.Truncated, StartedAt: analysis.FormatTime(res.StartedAt), EndedAt: analysis.FormatTime(res.EndedAt)}
+	me := analysis.ManifestExecution{Name: name, Status: res.Status, ExitCode: res.ExitCode, Reason: res.Reason, Cleanup: res.Cleanup, Command: cmd, StdoutTruncated: res.Stdout.Truncated, StderrTruncated: res.Stderr.Truncated, StartedAt: analysis.FormatTime(res.StartedAt), EndedAt: analysis.FormatTime(res.EndedAt)}
+	if res.Cleanup == executor.CleanupUncertain {
+		// Only the closed set, once each: Validate refuses anything else
+		// and a refused manifest would cost the whole attempt its results.
+		for _, n := range res.CleanupNotes() {
+			if slices.Contains(executor.CleanupNoteCodes(), n) && !slices.Contains(me.CleanupNotes, n) {
+				me.CleanupNotes = append(me.CleanupNotes, n)
+			}
+		}
+	}
+	return me
 }
 
 // manifestForTask uploads a task's stream files and artifacts and builds its

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRun, type RunView } from './api';
-import { announcement, cancelFlow, failureHeadline, formatDurationSeconds, formatSpan, quietNotice, QUIET_AFTER_MS, serverNowMs, statusSentence, timingText } from './runProgress';
+import { announcement, cancelFlow, failureHeadline, recoveryExplanation, formatDurationSeconds, formatSpan, quietNotice, QUIET_AFTER_MS, serverNowMs, statusSentence, timingText } from './runProgress';
 import { ko as t } from './locales/ko';
 import { runProgressKo as r } from './locales/run-progress-ko';
 import { runView } from './test-utils';
@@ -208,7 +208,7 @@ describe('failure headline', () => {
   it('covers a cancelled run, a recovery wait and a run status the server may add', () => {
     expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }])).text).toBe('분석이 취소되었습니다. 멈춘 곳: 빌드 단계.');
     expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }], { report: { revision: 1 } })).text).toContain(r.headline.reportSoFar);
-    expect(failureHeadline(ended('recovery_required', [{ key: 'code_review', state: 'running' }])).text).toBe(`${r.headline.recovery}`);
+    expect(failureHeadline(ended('recovery_required', [{ key: 'code_review', state: 'running' }])).text).toBe(`${r.headline.recovery} 마지막 단계: AI 코드 검토 단계.`);
     expect(failureHeadline(ended('timed_out', [{ key: 'test', state: 'failed', counts: { timed_out: 1 } }])).text).toContain(r.headline.timedOut);
   });
 
@@ -221,6 +221,52 @@ describe('failure headline', () => {
     expect(h.text).not.toContain('mind_blocked');
     // A stage state this screen does not know is where it stopped only when no failure is named.
     expect(failureHeadline(ended('failed', [{ key: 'build', state: 'exploded' }])).stageKey).toBe('build');
+  });
+
+  // TC-1181: the recovery headline says which of the two things happened, and names a last stage
+  // only while one is still recorded as running. A run whose stages all ended (a real run: every
+  // task finished, one model-call task was failed because its cleanup was unconfirmed, and an
+  // earlier stage had failed on its own) names no stage at all.
+  it('says why a run waits for recovery and never names a stage that was not cut short', () => {
+    const allEnded = [
+      { key: 'source', state: 'succeeded' },
+      { key: 'build', state: 'failed', reasons: ['build_failed'] },
+      { key: 'static_analysis', state: 'succeeded' },
+      { key: 'code_review', state: 'failed', reasons: ['handler_error'] },
+      { key: 'report', state: 'succeeded' },
+    ];
+    const cleanup = { recovery: { attempt_id: 'a1', cause: 'cleanup_unconfirmed', cleanup_notes: [{ task_key: 'review.verify.t002', code: 'escaped_descendant_alive' }] } };
+    const h = failureHeadline(ended('recovery_required', allEnded, cleanup));
+    expect(h.text).toBe(r.headline.recoveryCleanup);
+    expect(h.stageKey).toBeNull();
+    expect(h.text).not.toContain(r.stageNoun('빌드'));
+    const lost = failureHeadline(ended('recovery_required', [{ key: 'source', state: 'succeeded' }, { key: 'static_analysis', state: 'running' }, { key: 'code_review', state: 'running' }],
+      { recovery: { attempt_id: 'a1', cause: 'lease_expired', cleanup_notes: [] } }));
+    expect(lost.lead).toBe(r.headline.recoveryUnresponsive);
+    expect(lost.rest).toBe('마지막 단계: AI 코드 검토 단계.');
+    expect(lost.stageKey).toBe('code_review');
+    // A cause this screen does not know reads as the neutral sentence.
+    expect(failureHeadline(ended('recovery_required', allEnded, { recovery: { attempt_id: 'a1', cause: 'meteor', cleanup_notes: [] } })).text).toBe(r.headline.recovery);
+  });
+
+  it('explains the recovery by cause, with each note in plain words and unknown codes neutral', () => {
+    const ended2 = (recovery: unknown) => view({ status: 'recovery_required', recovery }, []);
+    const lost = recoveryExplanation(ended2({ attempt_id: 'a', cause: 'lease_expired', cleanup_notes: [] }));
+    expect(lost.what).toBe(r.recovery.whatUnresponsive);
+    expect(lost.notes).toEqual([]);
+    expect(lost.notesMissing).toBe(false);
+    const unconfirmed = recoveryExplanation(ended2({ attempt_id: 'a', cause: 'cleanup_unconfirmed', cleanup_notes: [
+      { task_key: 'review.verify.t002', code: 'escaped_descendant_alive' }, { code: 'journal_torn' }, { code: 'from_the_future' }] }));
+    expect(unconfirmed.what).toBe(r.recovery.whatCleanup);
+    expect(unconfirmed.notes.map(n => n.text)).toEqual([r.recovery.notes.escaped_descendant_alive, r.recovery.notes.journal_torn, r.recovery.noteUnknown]);
+    expect(unconfirmed.notes[0]).toMatchObject({ task: 'review.verify.t002', code: 'escaped_descendant_alive' });
+    expect(unconfirmed.notes[1]!.task).toBeNull();
+    expect(recoveryExplanation(ended2({ attempt_id: 'a', cause: 'cleanup_unconfirmed', cleanup_notes: [] })).notesMissing).toBe(true);
+    // A server that does not send the field.
+    expect(recoveryExplanation(view({ status: 'recovery_required' }, [])).what).toBe(r.recovery.what);
+    expect(recoveryExplanation(null).what).toBe(r.recovery.what);
+    // Every code of the closed set has its own plain sentence; none carries system terms.
+    for (const text of Object.values(r.recovery.notes)) expect(text).not.toMatch(/recovery_required|lease|프로세스 그룹|_/);
   });
 
   it('keeps the detail of a reason code', () => {

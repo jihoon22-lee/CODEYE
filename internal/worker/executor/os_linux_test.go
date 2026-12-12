@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -36,6 +37,47 @@ func platformHelper(mode string, args []string) bool {
 		fmt.Print("before-escape")
 		writePid("escape")
 		time.Sleep(120 * time.Second)
+	case "escape-via-member":
+		// The main process starts a member of its own process group and
+		// exits normally once that member's escaped child is running. Only
+		// the member (still in the group when the main process ends) links
+		// the escapee to the run, so the executor sees it as an escape
+		// candidate while it ends the leftover member.
+		self, _ := os.Executable()
+		c := exec.Command(self, helperArg, "escape-member", args[0])
+		if err := c.Start(); err != nil {
+			return false
+		}
+		waitForFile("member", 60*time.Second)
+	case "escape-member":
+		// Starts the escapee in a new session with a pipe on its stdin and
+		// keeps the write end, so the escapee sees EOF when this member dies.
+		// No stdout/stderr is shared, so no output pipe stays open.
+		self, _ := os.Executable()
+		c := exec.Command(self, helperArg, "escape-linger", args[0])
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		in, err := c.StdinPipe()
+		if err != nil || c.Start() != nil {
+			return false
+		}
+		waitForFile("escapee", 60*time.Second)
+		writePid("member")
+		time.Sleep(120 * time.Second)
+		_ = in.Close()
+	case "escape-linger":
+		// Waits for its parent to go away (EOF on stdin), then lingers for
+		// args[0] ("forever" stays alive) before exiting on its own.
+		writePid("escapee")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		if args[0] == "forever" {
+			time.Sleep(120 * time.Second)
+			return true
+		}
+		d, err := time.ParseDuration(args[0])
+		if err != nil {
+			return false
+		}
+		time.Sleep(d)
 	case "emfile-run":
 		emfileRun(args[0], args[1])
 	default:
@@ -165,6 +207,51 @@ func TestEscapedDescendantIsUncertain(t *testing.T) {
 	}
 	if _, err := os.Stat(res.Command.TempDir); err != nil {
 		t.Fatal("temp dir must be kept while a process may still use it")
+	}
+}
+
+// TC-1172: a descendant that left the session and group, seen through a
+// group member that outlived the main process, ends by itself a short moment
+// after that member was stopped. The bounded re-check after reaping sees it
+// gone, so cleanup is confirmed; the executor never signalled it.
+func TestEscapedDescendantThatEndsShortlyIsConfirmed(t *testing.T) {
+	ws := newWorkspace(t)
+	spec := helperSpec(t, ws, "escape-via-member", "300ms")
+	spec.Grace = 200 * time.Millisecond
+	// The escapee is this test binary: built with the race detector it
+	// sleeps a second on exit, so the window is widened to keep "ended
+	// within the re-check" true whatever the build.
+	defer func(d time.Duration) { reapCheckWindow = d }(reapCheckWindow)
+	reapCheckWindow = 10 * time.Second
+	res := run(t, spec)
+	escapee := readPidFile(t, filepath.Join(ws, "escapee"))
+	defer syscall.Kill(escapee, syscall.SIGKILL)
+	if res.Status != StatusExited || !res.LeftoverKilled {
+		t.Fatalf("status=%s leftoverKilled=%v", res.Status, res.LeftoverKilled)
+	}
+	if res.Cleanup != CleanupConfirmed || res.CleanupNote != "" {
+		t.Fatalf("an escapee that ended within the re-check must not leave cleanup uncertain, got %s (%s)", res.Cleanup, res.CleanupNote)
+	}
+	assertDead(t, readPidFile(t, filepath.Join(ws, "member")))
+	assertDead(t, escapee)
+}
+
+// TC-1173: the same shape with an escapee that stays alive is still
+// uncertain with escaped_descendant_alive alone, and the escapee is left
+// running (escapees are never signalled).
+func TestEscapedDescendantThatStaysIsUncertain(t *testing.T) {
+	ws := newWorkspace(t)
+	spec := helperSpec(t, ws, "escape-via-member", "forever")
+	spec.Grace = 200 * time.Millisecond
+	res := run(t, spec)
+	escapee := readPidFile(t, filepath.Join(ws, "escapee"))
+	defer syscall.Kill(escapee, syscall.SIGKILL)
+	if res.Status != StatusExited || res.Cleanup != CleanupUncertain || res.CleanupNote != "escaped_descendant_alive" {
+		t.Fatalf("status=%s cleanup=%s note=%q", res.Status, res.Cleanup, res.CleanupNote)
+	}
+	assertDead(t, readPidFile(t, filepath.Join(ws, "member")))
+	if !processAlive(escapee) {
+		t.Fatal("the escapee must not be signalled")
 	}
 }
 

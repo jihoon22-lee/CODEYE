@@ -67,7 +67,10 @@ type Record struct {
 	Method       string    `json:"method,omitempty"`
 	VerifiedAt   time.Time `json:"verified_at,omitzero"`
 	Cleanup      string    `json:"cleanup,omitempty"`
-	Counter      int64     `json:"counter,omitempty"`
+	// CleanupNotes are the executor's codes for an uncertain process end
+	// (nodeproto.ValidCleanupNote); absent in records written before them.
+	CleanupNotes []string `json:"cleanup_notes,omitempty"`
+	Counter      int64    `json:"counter,omitempty"`
 }
 
 // JWorker is a journaled worker process.
@@ -89,6 +92,8 @@ type JProc struct {
 	Started     bool
 	Ended       bool
 	Cleanup     string
+	// CleanupNotes say why an uncertain end was uncertain (nil: not recorded).
+	CleanupNotes []string
 }
 
 // JAttempt is the journaled state of one attempt.
@@ -102,8 +107,10 @@ type JAttempt struct {
 	SourceOpen bool
 	// Procs by ordinal: task_exec_started opens one; process_ended closes it.
 	Procs map[int]*JProc
-	// Uncertain is set when a process ended with uncertain cleanup.
-	Uncertain bool
+	// Uncertain is set when a process ended with uncertain cleanup or the
+	// source acquisition ended so (then SourceUncertain is set too).
+	Uncertain       bool
+	SourceUncertain bool
 	// OperatorAcked: the controller has the node's acknowledgement of the
 	// operator's confirmation (RecOperatorAcked).
 	OperatorAcked bool
@@ -270,7 +277,7 @@ func (j *Journal) apply(r Record) {
 		case "source_acquire_done":
 			a.SourceOpen = false
 			if r.Result == "recovery_required" {
-				a.Uncertain = true
+				a.Uncertain, a.SourceUncertain = true, true
 			}
 		case "task_exec_started":
 			a.Procs[r.Ordinal] = &JProc{TaskKey: r.TaskKey}
@@ -290,7 +297,7 @@ func (j *Journal) apply(r Record) {
 			p = &JProc{TaskKey: r.TaskKey}
 			a.Procs[r.Ordinal] = p
 		}
-		p.Ended, p.Cleanup = true, r.Cleanup
+		p.Ended, p.Cleanup, p.CleanupNotes = true, r.Cleanup, r.CleanupNotes
 		if r.Cleanup == "uncertain" {
 			a.Uncertain = true
 		}
@@ -429,9 +436,7 @@ func (j *Journal) Compact() error {
 				// The process identities stay so that the check made when an
 				// operator confirms the recovery still has what to look at.
 				recs = appendProcRecords(recs, now, a)
-				if a.SourceOpen {
-					recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
-				}
+				recs = appendSourceRecords(recs, now, a)
 				if a.TornSeen || j.Torn {
 					// Cutting the torn tail below loses records of every attempt
 					// that awaits the operator; remember that it happened.
@@ -448,9 +453,7 @@ func (j *Journal) Compact() error {
 			continue
 		}
 		recs = append(recs, Record{Kind: RecAttemptAssigned, At: now, AttemptID: a.ID, WorkerID: a.WorkerID, RunID: a.RunID, Epoch: a.Epoch})
-		if a.SourceOpen {
-			recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
-		}
+		recs = appendSourceRecords(recs, now, a)
 		recs = appendProcRecords(recs, now, a)
 	}
 	for _, p := range j.Pending {
@@ -512,6 +515,19 @@ func (j *Journal) Compact() error {
 	return nil
 }
 
+// appendSourceRecords re-emits the source acquisition state of a: still open,
+// or ended without confirming its Git processes gone.
+func appendSourceRecords(recs []Record, now time.Time, a *JAttempt) []Record {
+	if a.SourceOpen {
+		return append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"})
+	}
+	if a.SourceUncertain {
+		recs = append(recs, Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_started"},
+			Record{Kind: RecIntent, At: now, AttemptID: a.ID, Intent: "source_acquire_done", Result: "recovery_required"})
+	}
+	return recs
+}
+
 // appendProcRecords re-emits the task process records of a.
 func appendProcRecords(recs []Record, now time.Time, a *JAttempt) []Record {
 	for ord, p := range a.Procs {
@@ -520,7 +536,7 @@ func appendProcRecords(recs []Record, now time.Time, a *JAttempt) []Record {
 			recs = append(recs, Record{Kind: RecProcessStarted, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, PID: p.PID, StartTime: p.StartTime, PGID: p.PGID, Containment: p.Containment})
 		}
 		if p.Ended {
-			recs = append(recs, Record{Kind: RecProcessEnded, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, Cleanup: p.Cleanup})
+			recs = append(recs, Record{Kind: RecProcessEnded, At: now, AttemptID: a.ID, TaskKey: p.TaskKey, Ordinal: ord, Cleanup: p.Cleanup, CleanupNotes: p.CleanupNotes})
 		}
 	}
 	return recs

@@ -377,7 +377,7 @@ func (s *Server) completeAttempt(q *request) {
 	}
 	ctx, cancel := q.ctx()
 	defer cancel()
-	run, err := s.store.CompleteAttempt(ctx, q.node.ID, o, postgres.Completion{Outcome: in.Outcome, Cleanup: in.CleanupState, ResultManifestID: in.ResultManifestID, Reason: in.Reason})
+	run, err := s.store.CompleteAttempt(ctx, q.node.ID, o, postgres.Completion{Outcome: in.Outcome, Cleanup: in.CleanupState, ResultManifestID: in.ResultManifestID, Reason: in.Reason, CleanupNotes: in.CleanupNotes})
 	if err != nil {
 		s.nodeError(q, err)
 		return
