@@ -118,7 +118,8 @@ def without_leads(base: dict) -> dict:
     report.pop("repository_settings", None)
     report.get("summary", {}).pop("areas", None)
     if isinstance(report.get("secrets"), dict):
-        report["secrets"].pop("excluded_files", None)
+        report["secrets"].pop("not_scanned_files", None)
+        report["secrets"].pop("withheld_detections", None)
     for row in report.get("observations", []) + report.get("findings", []):
         row.pop("reference", None)
     report["artifacts"] = [a for a in report.get("artifacts", []) if a.get("decoder") != LEADS_DECODER]
@@ -145,10 +146,11 @@ def area_reference_counts(report: dict) -> tuple[int, dict]:
 
 
 def check_area_contracts(validators: dict, base: dict) -> int:
-    """summary.areas, references and secrets.excluded_files bind a report to
-    builder 36; the stored reference count matches its own grades and every
-    graded finding or measurement is counted once. Returns the negative cases
-    run."""
+    """summary.areas, references and the secrets section's withheld-file
+    fields (not_scanned_files, withheld_detections) bind a report to builder
+    36; the stored reference count matches its own grades and every graded
+    finding, measurement or report in a withheld file is counted once.
+    Returns the negative cases run."""
     check_report_schema = validators["report.schema.json"].validate
     areas = base["summary"].get("areas")
     ensure(areas is not None, "the example report has no area counts")
@@ -158,12 +160,15 @@ def check_area_contracts(validators: dict, base: dict) -> int:
     counted = sum(areas[a] for a in AREAS) + areas["reference"]
     graded = len([o for o in base.get("observations", []) if o.get("metric") and not o.get("suppressed")])
     graded += len([f for f in base.get("findings", []) if f.get("disposition") not in HIDDEN_DISPOSITIONS])
+    graded += len((base.get("secrets") or {}).get("withheld_detections", []))
     ensure(counted == graded, "summary.areas does not count every graded result once")
     negatives = 0
     for name, edit in (
         ("area counts before builder 36", lambda r: r["summary"].__setitem__("areas", copy.deepcopy(areas))),
         ("a reference before builder 36", lambda r: r["findings"][0].__setitem__("reference", "test_or_example_code")),
-        ("excluded secret files before builder 36", lambda r: r["secrets"].__setitem__("excluded_files", [".env"])),
+        ("not scanned secret files before builder 36", lambda r: r["secrets"].__setitem__("not_scanned_files", [".env"])),
+        ("a report in a withheld file before builder 36", lambda r: r["secrets"].__setitem__("withheld_detections", [
+            {"task_key": "secrets.gitleaks", "path": ".env", "rule_id": "generic-api-key", "start_line": 1, "end_line": 1}])),
     ):
         bad = without_leads(base)
         bad["builder"]["version"] = "35"
@@ -177,7 +182,10 @@ def check_area_contracts(validators: dict, base: dict) -> int:
     bad = copy.deepcopy(base)
     bad["summary"]["areas"]["reference_by_reason"] = {"boring": 1}
     expect_invalid("an unknown reason in the area counts", check_report_schema, bad)
-    return negatives + 2
+    bad = copy.deepcopy(base)
+    bad["secrets"]["withheld_detections"] = [{"task_key": "secrets.gitleaks", "path": ".env", "rule_id": "generic-api-key", "start_line": 1, "end_line": 1, "value": "x"}]
+    expect_invalid("a value beside a report in a withheld file", check_report_schema, bad)
+    return negatives + 3
 
 
 def check_lead_builder_contract(validators: dict, base: dict) -> int:

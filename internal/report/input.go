@@ -17,6 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
@@ -246,6 +247,10 @@ type Contribution struct {
 	// Dependencies is the accepted record of a deps.* task; only the
 	// environment section reads it.
 	Dependencies *depdoc.Record
+	// SecretNamedFiles is a secrets analyzer's envelope list of the files
+	// the snapshot withholds for a secret-like name, as the acquisition
+	// scanned them (A159); nil when the envelope has none.
+	SecretNamedFiles []source.BaseScanEntry
 }
 
 // AnalyzerIdentity is the decoded envelope identity of one analyzer task.

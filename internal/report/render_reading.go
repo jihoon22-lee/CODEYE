@@ -727,7 +727,8 @@ func (v secView) ReadingOverview() []overviewReadingRow {
 		}
 	}
 	if secrets := v.R.Secrets; len(secrets.TaskKeys) > 0 {
-		count, state := len(secrets.Detections), secrets.Stage.State
+		count, _ := secretCounts(secrets)
+		state := secrets.Stage.State
 		complete := state == "succeeded"
 		status, tone := reportStageLabel(v.L, state), reportStageTone(state)
 		values := []string{v.L.Label("reading.secrets_undetermined")}

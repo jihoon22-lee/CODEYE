@@ -37,10 +37,21 @@ func validGrades(r Report, x *rules) error {
 			return invalidf("finding %s is graded unlike its observations", f.ID)
 		}
 	}
-	if s := r.Secrets; s != nil && s.ExcludedFiles != nil {
-		if !graded || len(s.ExcludedFiles) == 0 || !slices.IsSorted(s.ExcludedFiles) || len(slices.Compact(slices.Clone(s.ExcludedFiles))) != len(s.ExcludedFiles) ||
-			slices.ContainsFunc(s.ExcludedFiles, func(p string) bool { return domain.ValidateEvidencePath(p) != nil }) {
-			return invalidf("secrets excluded files are invalid")
+	if s := r.Secrets; s != nil && s.NotScannedFiles != nil {
+		if !graded || len(s.NotScannedFiles) == 0 || !slices.IsSorted(s.NotScannedFiles) || len(slices.Compact(slices.Clone(s.NotScannedFiles))) != len(s.NotScannedFiles) ||
+			slices.ContainsFunc(s.NotScannedFiles, func(p string) bool { return domain.ValidateEvidencePath(p) != nil }) {
+			return invalidf("secrets not scanned files are invalid")
+		}
+	}
+	if s := r.Secrets; s != nil && s.WithheldDetections != nil {
+		if !graded || len(s.WithheldDetections) == 0 {
+			return invalidf("secrets withheld detections are invalid")
+		}
+		for _, d := range s.WithheldDetections {
+			if !slices.Contains(s.TaskKeys, d.TaskKey) || domain.ValidateEvidencePath(d.Path) != nil || !withheldRulePattern.MatchString(d.RuleID) ||
+				d.StartLine < 1 || d.EndLine < d.StartLine {
+				return invalidf("secrets withheld detection in %q is invalid", d.Path)
+			}
 		}
 	}
 	switch {

@@ -99,3 +99,31 @@ describe('the overview folds its guidance and keeps its limits in view', () => {
     expect([...list.querySelectorAll('li')].filter(inView)).toHaveLength(report.findings.filter(f => !f.reference).length);
   });
 });
+
+// TC-1251: a report in a file the snapshot withholds for its name is a row of the secrets table (rule
+// and place, marked outside the snapshot, never a value); the files no scan read are one line with
+// their count and paths. A revision before builder 36 cannot hold either.
+describe('files withheld for a secret-like name', () => {
+  const withheld = (doc: Record<string, any>) => {
+    doc.secrets.withheld_detections = [{ task_key: doc.secrets.task_keys[0], path: 'app/.env', rule_id: 'generic-api-key', start_line: 2, end_line: 2 }];
+    doc.secrets.not_scanned_files = ['.ssh', 'deploy/id.pem'];
+  };
+
+  it('lists the reports as detections and the files no scan read in one line', () => {
+    const report = shown(withheld);
+    expect(report.sections!.secrets.withheld).toEqual([{ rule: 'generic-api-key', place: 'app/.env:2' }]);
+    const { container } = render(<ReportDocument report={report} />);
+    if (report.project) fireEvent.click(within(container).getByRole('tab', { name: t.sections.titles.secrets }));
+    const section = container.querySelector('#report-section-secrets') as HTMLElement;
+    const row = section.querySelector('[data-withheld]')!;
+    expect(row.textContent).toBe(`app/.env:2 ${t.keyFacts.withheldFile}`);
+    expect(row.closest('tr')!.textContent).toContain('generic-api-key');
+    expect(section.querySelector('[data-secrets-not-scanned="2"]')!.textContent).toBe(t.keyFacts.secretsNotScanned(2, '.ssh, deploy/id.pem'));
+  });
+
+  it('ignores them on a revision before builder 36', () => {
+    const report = shown((doc) => { withheld(doc); doc.builder.version = '35'; });
+    expect(report.sections!.secrets.withheld).toEqual([]);
+    expect(report.sections!.secrets.notScannedFiles).toEqual([]);
+  });
+});

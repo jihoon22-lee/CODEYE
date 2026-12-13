@@ -56,6 +56,9 @@ type taskState struct {
 	scope *record.ScopeDoc
 	// dependencies is the accepted record of a deps.* task.
 	dependencies *depdoc.Record
+	// secretNamed is the secrets analyzer's list of the files withheld for
+	// a secret-like name (A159); nil when its envelope has none.
+	secretNamed []source.BaseScanEntry
 }
 
 // Build validates the input and produces the report. Every refusal wraps
@@ -335,6 +338,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 				if c.Dependencies != nil {
 					st.dependencies = c.Dependencies
 				}
+				if c.SecretNamedFiles != nil {
+					st.secretNamed = c.SecretNamedFiles
+				}
 				r.Observations = append(r.Observations, c.Observations...)
 				r.Findings = append(r.Findings, c.Findings...)
 				if c.Tool != nil {
@@ -532,7 +538,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// summary and the overview count them.
 	gradeResults(&r, toolSettings)
 	if r.Secrets != nil {
-		r.Secrets.ExcludedFiles = secretNamedFiles(manifest)
+		r.Secrets.WithheldDetections, r.Secrets.NotScannedFiles = secretNamedResults(r.Secrets.TaskKeys, states, manifest)
 	}
 	r.Summary = ComputeSummary(r.Findings, r.Observations)
 	r.Summary.Areas = computeAreas(r)

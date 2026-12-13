@@ -294,6 +294,9 @@ func (AnalyzerDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (
 	if purpose == "" {
 		purpose = PurposeDiagnostics
 	}
+	if d.Analyzer.IsSecrets() {
+		out.SecretNamedFiles = d.SecretNamedFiles
+	}
 	out.Analyzer = &AnalyzerIdentity{OmittedModules: d.Coverage.OmittedModules, ID: d.Analyzer.ID, Ecosystem: d.Analyzer.Ecosystem, Purpose: purpose, Tool: d.Tool.Name, RulePack: d.RulePack.ID + "@" + d.RulePack.Version}
 	if accepted {
 		out.Analyzer.UnitsNotAnalyzed = d.Coverage.UnitsNotAnalyzed

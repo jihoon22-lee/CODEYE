@@ -174,8 +174,11 @@ export type Sections = {
     tasks: string[];
     modelInput: string;
     detections: { observation: string; rule: string; place: string; finding: string | null }[];
-    // Secret-named files left out of the snapshot or the scan (builder 36 on, excluded_files).
-    excludedFiles: string[];
+    // Reports in files the snapshot withholds for a secret-like name: rule and lines, never the value
+    // (builder 36 on, withheld_detections).
+    withheld: { rule: string; place: string }[];
+    // Files withheld for a secret-like name that no secrets scan read (builder 36 on, not_scanned_files).
+    notScannedFiles: string[];
   };
   codeReview: {
     citations: Citation[];
@@ -901,8 +904,15 @@ export function parseSections(
         };
       }),
       // Builder 36 on (an earlier revision cannot hold them; the server's reader refuses them).
-      excludedFiles: /^(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(String(r.builder == null ? '' : object(r.builder).version))
-        ? array(sc.excluded_files ?? [], str) : [],
+      ...(/^(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(String(r.builder == null ? '' : object(r.builder).version))
+        ? {
+            withheld: array(sc.withheld_detections ?? [], (v) => {
+              const x = object(v);
+              return { rule: str(x.rule_id), place: str(x.path) + ':' + count(x.start_line) };
+            }),
+            notScannedFiles: array(sc.not_scanned_files ?? [], str),
+          }
+        : { withheld: [], notScannedFiles: [] }),
     },
     codeReview: {
       citations: array(cr.evidence ?? [], v => citation(v, includesCode, expandedDocuments)),

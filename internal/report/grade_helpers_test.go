@@ -13,9 +13,9 @@ func atBuilder(r *Report, version string) {
 		return
 	}
 	r.Summary.Areas = nil
-	if r.Secrets != nil && r.Secrets.ExcludedFiles != nil {
+	if r.Secrets != nil && (r.Secrets.NotScannedFiles != nil || r.Secrets.WithheldDetections != nil) {
 		s := *r.Secrets
-		s.ExcludedFiles = nil
+		s.NotScannedFiles, s.WithheldDetections = nil, nil
 		r.Secrets = &s
 	}
 	r.Observations = append([]Observation(nil), r.Observations...)

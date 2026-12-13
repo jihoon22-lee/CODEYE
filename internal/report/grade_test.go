@@ -187,15 +187,21 @@ func TestGradesValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, edit := range map[string]func(*Report){
-		"earlier builder":   func(r *Report) { r.Builder.Version = "35" },
-		"unknown reason":    func(r *Report) { r.Findings = slices.Clone(r.Findings); r.Findings[0].Reference = "boring" },
-		"counts off":        func(r *Report) { a := *r.Summary.Areas; a.Reference++; r.Summary.Areas = &a },
-		"no counts":         func(r *Report) { r.Summary.Areas = nil },
-		"excluded unsorted": func(r *Report) { s := *r.Secrets; s.ExcludedFiles = []string{"b/.env", "a/.env"}; r.Secrets = &s },
-		"excluded, builder 35": func(r *Report) {
+		"earlier builder":      func(r *Report) { r.Builder.Version = "35" },
+		"unknown reason":       func(r *Report) { r.Findings = slices.Clone(r.Findings); r.Findings[0].Reference = "boring" },
+		"counts off":           func(r *Report) { a := *r.Summary.Areas; a.Reference++; r.Summary.Areas = &a },
+		"no counts":            func(r *Report) { r.Summary.Areas = nil },
+		"not scanned unsorted": func(r *Report) { s := *r.Secrets; s.NotScannedFiles = []string{"b/.env", "a/.env"}; r.Secrets = &s },
+		"not scanned, builder 35": func(r *Report) {
 			atBuilder(r, "35")
 			s := *r.Secrets
-			s.ExcludedFiles = []string{".env"}
+			s.NotScannedFiles = []string{".env"}
+			r.Secrets = &s
+		},
+		"withheld, builder 35": func(r *Report) {
+			atBuilder(r, "35")
+			s := *r.Secrets
+			s.WithheldDetections = []WithheldSecretDetection{{TaskKey: s.TaskKeys[0], Path: ".env", RuleID: "generic-api-key", StartLine: 1, EndLine: 1}}
 			r.Secrets = &s
 		},
 	} {
@@ -207,35 +213,96 @@ func TestGradesValidation(t *testing.T) {
 	}
 }
 
-// TC-1251: the secret-named files the snapshot or the scan left out (a
-// secret file policy, a credential directory) are listed sorted, and the
-// secrets section says so in one line in every export.
-func TestSecretNamedFilesAreListed(t *testing.T) {
-	m := source.Manifest{Entries: []source.Entry{{Path: "app/.env", Kind: "file", ExcludedReason: "secret_file_policy"}, {Path: ".ssh", Kind: "dir", ExcludedReason: "credential_directory"},
-		{Path: "big.bin", Kind: "file", ExcludedReason: source.ExcludedFileSize}, {Path: "a.go", Kind: "file"}}}
-	if got := secretNamedFiles(m); !slices.Equal(got, []string{".ssh", "app/.env"}) {
-		t.Errorf("secret-named files %v", got)
+// TC-1251: the files the snapshot withholds for a secret-like name are
+// read from the secrets analyzer's envelope (secret_named_files): a report
+// in a flagged file is an ordinary secret detection (rule and lines, never
+// the value) counted in the secrets area, the files no scan read are one
+// line with their count and paths, and clean files are neither. Without a
+// list every withheld path of the manifest is not scanned.
+func TestSecretNamedFilesAreShown(t *testing.T) {
+	doc := readExample(t, "gitl"+"eaks")
+	doc["secret_named_files"] = []any{
+		map[string]any{"path": ".ssh", "state": source.BaseNotScanned, "reason": "directory_not_scanned"},
+		map[string]any{"path": "app/.env", "state": source.BaseFlagged, "findings": []any{
+			map[string]any{"rule": "generic-api-key", "start_line": 2, "end_line": 2},
+			map[string]any{"rule": "aws-access-token", "start_line": 5, "end_line": 5}}},
+		map[string]any{"path": "deploy/server.pem", "state": source.BaseClean},
 	}
-	if got := secretNamedFiles(source.Manifest{}); got != nil {
-		t.Errorf("no excluded file: %v", got)
+	lims, _ := doc["limitations"].([]any)
+	lims = append(lims, "secret_named_files_flagged", "secret_named_files_not_scanned")
+	slices.SortFunc(lims, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	doc["limitations"] = lims
+	plain := build(t, analyzerFixture(t, nil, taskSpec{key: "gitl" + "eaks", status: "succeeded", doc: readExample(t, "gitl"+"eaks")}).in, DefaultRegistry())
+	r := build(t, analyzerFixture(t, nil, taskSpec{key: "gitl" + "eaks", status: "succeeded", doc: doc}).in, DefaultRegistry())
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
 	}
-	// The secrets section says it in one line, in every export.
-	r := exampleReport(t)
-	sc := *r.Secrets
-	sc.ExcludedFiles = []string{".ssh", "app/.env"}
-	r.Secrets = &sc
-	want := tf(Korean, "secrets.excluded_files", 2, ".ssh, app/.env")
+	want := []WithheldSecretDetection{
+		{TaskKey: "gitl" + "eaks", Path: "app/.env", RuleID: "generic-api-key", StartLine: 2, EndLine: 2},
+		{TaskKey: "gitl" + "eaks", Path: "app/.env", RuleID: "aws-access-token", StartLine: 5, EndLine: 5}}
+	if !slices.Equal(r.Secrets.WithheldDetections, want) || !slices.Equal(r.Secrets.NotScannedFiles, []string{".ssh"}) {
+		t.Fatalf("withheld %+v, not scanned %v", r.Secrets.WithheldDetections, r.Secrets.NotScannedFiles)
+	}
+	if plain.Secrets.WithheldDetections != nil || plain.Secrets.NotScannedFiles != nil {
+		t.Fatalf("a snapshot that withholds nothing lists %+v", plain.Secrets)
+	}
+	if got, was := r.Summary.Areas.Secrets, plain.Summary.Areas.Secrets; got != was+2 {
+		t.Errorf("secrets area %d, without the withheld file %d", got, was)
+	}
+	if got, was := secretsToCheck(r), secretsToCheck(plain); got != was+2 {
+		t.Errorf("items to check count %d secret detections, without the withheld file %d", got, was)
+	}
+	if n, files := secretCounts(r.Secrets); n != len(plain.Secrets.Detections)+2 || files != func() int { _, f := secretCounts(plain.Secrets); return f + 1 }() {
+		t.Errorf("secrets section counts %d detections in %d files", n, files)
+	}
+	line := tf(Korean, "secrets.not_scanned_files", 1, ".ssh")
 	for _, detail := range []string{DetailSummary, DetailFull} {
-		md := RenderMarkdownAt(r, "0", Korean, detail)
-		if !strings.Contains(string(md), mdText(want)) {
-			t.Errorf("%s Markdown lacks %q", detail, mdText(want))
-		}
+		md := string(RenderMarkdownAt(r, "0", Korean, detail))
 		html, err := RenderHTMLAt(r, "0", Korean, detail)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(html), "스냅샷이나 탐지에서 빠진 비밀정보 파일 2개") {
-			t.Errorf("%s HTML lacks the line", detail)
+		for _, out := range []string{md, string(html)} {
+			for _, s := range []string{"app/.env:2-2", "aws-access-token", "app/.env:5-5", Korean.Label("secrets.withheld_file"), "비밀정보 검사 밖의 파일 1개"} {
+				if !strings.Contains(out, s) {
+					t.Errorf("%s export lacks %q", detail, s)
+				}
+			}
+			if strings.Contains(out, "server.pem") || strings.Contains(out, `id=""`) {
+				t.Errorf("%s export names the clean file or an empty anchor", detail)
+			}
+		}
+		if !strings.Contains(md, mdText(line)) {
+			t.Errorf("%s Markdown lacks %q", detail, mdText(line))
+		}
+	}
+	// No secrets task carried a list (an earlier worker, a failed task):
+	// every withheld path of the manifest is not scanned.
+	m := source.Manifest{Entries: []source.Entry{{Path: "app/.env", Kind: "file", ExcludedReason: "secret_file_policy"}, {Path: ".ssh", Kind: "dir", ExcludedReason: "credential_directory"},
+		{Path: "big.bin", Kind: "file", ExcludedReason: source.ExcludedFileSize}, {Path: "a.go", Kind: "file"}}}
+	found, notScanned := secretNamedResults([]string{"gitl" + "eaks"}, map[string]*taskState{"gitl" + "eaks": {}}, m)
+	if found != nil || !slices.Equal(notScanned, []string{".ssh", "app/.env"}) {
+		t.Errorf("without a list: %+v, %v", found, notScanned)
+	}
+	// A list of clean files only: nothing to show.
+	found, notScanned = secretNamedResults([]string{"k"}, map[string]*taskState{"k": {secretNamed: []source.BaseScanEntry{{Path: "app/.env", State: source.BaseClean}}}}, m)
+	if found != nil || notScanned != nil {
+		t.Errorf("clean list: %+v, %v", found, notScanned)
+	}
+	// A withheld detection the stored task list does not name, or without
+	// lines, is refused.
+	for name, edit := range map[string]func(*WithheldSecretDetection){
+		"unknown task": func(d *WithheldSecretDetection) { d.TaskKey = "other" },
+		"no line":      func(d *WithheldSecretDetection) { d.StartLine = 0 },
+		"free text":    func(d *WithheldSecretDetection) { d.RuleID = "a rule with words" },
+	} {
+		x := r
+		sc := *r.Secrets
+		sc.WithheldDetections = slices.Clone(sc.WithheldDetections)
+		edit(&sc.WithheldDetections[0])
+		x.Secrets = &sc
+		if err := ValidateStored(x); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

@@ -722,6 +722,8 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const detectionsPrimary = sc.detections.filter((x) => !secondaryPath(locationPath(x.place)));
   const detectionsSecondary = sc.detections.filter((x) => secondaryPath(locationPath(x.place)));
   const detectionRow = (x: (typeof sc.detections)[number]) => [<code key="r">{x.rule}</code>, <code key="p">{x.place}</code>];
+  // A report in a file the snapshot withholds for its name: the same row, marked as outside the snapshot.
+  const withheldRow = (x: (typeof sc.withheld)[number]) => [<code key="r">{x.rule}</code>, <span key="p" data-withheld><code>{x.place}</code> <small>{t.keyFacts.withheldFile}</small></span>];
   // Environment and document rows of modules below a secondary path move behind
   // a disclosure; a mismatch stays in view because the overview points at it.
   const envModules = e.modules.filter((x) => !modSecondary(x.id));
@@ -903,7 +905,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
             ? s.modelInputUnusable(unusableScreen.key, label(s.taskStatus, unusableScreen.status), unusableScreen.reason ? explainReason(unusableScreen.reason) : '—')
             : label(s.modelInput, sc.modelInput)}
         </p>
-        {sc.excludedFiles.length > 0 && <p data-secrets-excluded={sc.excludedFiles.length}>{t.keyFacts.secretsExcluded(sc.excludedFiles.length, sc.excludedFiles.join(', '))}</p>}
+        {sc.notScannedFiles.length > 0 && <p data-secrets-not-scanned={sc.notScannedFiles.length}>{t.keyFacts.secretsNotScanned(sc.notScannedFiles.length, sc.notScannedFiles.join(', '))}</p>}
         <SectionCounts sections={sections} keyName="secrets" />
         <Table
           head={[s.col.task, s.col.status, s.col.reason]}
@@ -915,7 +917,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         />
         {sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sc.tasks.includes(tool.task))
           .map(tool => <ToolCoverageNotes key={tool.task} tool={tool} />)}
-        <Table head={[s.col.rule, s.col.location]} rows={detectionsPrimary.map(detectionRow)} empty={detectionsSecondary.length > 0 ? undefined : s.noSecrets} />
+        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : s.noSecrets} />
         {detectionsSecondary.length > 0 && (
           <More title={sm.secondaryDetections(detectionsSecondary.length)}>{() => <Table head={[s.col.rule, s.col.location]} rows={detectionsSecondary.map(detectionRow)} />}</More>
         )}

@@ -548,8 +548,8 @@ func newSecView(r Report, digest string, l Locale) secView {
 	sc := r.Secrets
 	sb := secBlock{ID: SectionSecrets, Title: title(SectionSecrets), State: states[SectionSecrets]}
 	secretParas := []string{stageLine(l, sc.Stage), l.Label("secrets.lead"), v.modelInputText(sc)}
-	if n := len(sc.ExcludedFiles); n > 0 {
-		secretParas = append(secretParas, tf(l, "secrets.excluded_files", n, strings.Join(sc.ExcludedFiles, ", ")))
+	if n := len(sc.NotScannedFiles); n > 0 {
+		secretParas = append(secretParas, tf(l, "secrets.not_scanned_files", n, strings.Join(sc.NotScannedFiles, ", ")))
 	}
 	sb.Parts = append(sb.Parts, secPart{Paras: secretParas, Counts: countsOf(l, SectionSecrets, overviewCounts(r, SectionSecrets), countOrder[SectionSecrets])})
 	sb.Parts = append(sb.Parts, v.tasksPart(l.Label("secrets.tasks"), sc.TaskKeys))
@@ -561,6 +561,10 @@ func newSecView(r Report, digest string, l Locale) secView {
 			f = link(*x.FindingID)
 		}
 		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(detectionPlace(l, x)), code(x.EvidenceState), f})
+	}
+	for _, x := range sc.WithheldDetections {
+		dt.ObservationIDs = append(dt.ObservationIDs, "")
+		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file")), {Text: "-"}})
 	}
 	sb.Parts = append(sb.Parts, secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: l.Label("secrets.none")})
 	v.Sections = append(v.Sections, sb)
@@ -835,6 +839,11 @@ func detectionPlace(l Locale, x SecretDetection) string {
 	return *x.Path + ":" + strconv.Itoa(x.StartLine) + "-" + strconv.Itoa(x.EndLine)
 }
 
+// withheldPlace is the path and lines of a report in a withheld file.
+func withheldPlace(x WithheldSecretDetection) string {
+	return x.Path + ":" + strconv.Itoa(x.StartLine) + "-" + strconv.Itoa(x.EndLine)
+}
+
 // codeItem is a translated code with the code itself; an untranslated code
 // is shown once.
 func codeItem(l Locale, c string) secItem {
@@ -1037,7 +1046,10 @@ func mdPart(p func(...string), part secPart, l Locale) {
 	}
 	if t := part.Table; t != nil && len(t.Rows) > 0 {
 		for _, id := range t.RowIDs {
-			mdReadingAnchor(p, id)
+			// A row without an anchor (a report in a withheld file) has none.
+			if id != "" {
+				mdReadingAnchor(p, id)
+			}
 		}
 		var head, sep []string
 		for _, h := range t.Head {
@@ -1389,7 +1401,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{range .Counts}}<tr><td>{{.Label}}</td><td data-count="{{.Name}}">{{.Value}}</td></tr>
 {{end}}</table>
 {{end}}{{if and .Table .Table.Rows}}<div class="scroll"><table{{if eq .Table.DetailGroup "metrics-detail"}} class="report-measurement-table"{{else if .Table.TestResults}} class="report-test-result-table"{{end}}>{{if .Table.TestResults}}<thead>{{end}}<tr>{{range .Table.Head}}<th scope="col">{{.}}</th>{{end}}{{if .Table.Details}}<th scope="col">{{$l.Label "inspection.detail_column"}}</th>{{end}}</tr>{{if .Table.TestResults}}</thead>{{end}}
-{{$t := .Table}}{{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}} id="{{index $t.ObservationIDs $i}}" data-observation="{{index $t.ObservationIDs $i}}"{{end}}{{if $t.RowIDs}} id="{{index $t.RowIDs $i}}"{{end}}>{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
+{{$t := .Table}}{{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
 {{if $t.Details}}{{with index $t.Details $i}}<tr class="report-row-detail" id="{{.ID}}"><td colspan="{{$t.DetailColumns}}">
 {{template "inspection_detail" (inspectionPair $l .)}}</td></tr>{{end}}{{end}}
 {{end}}</table></div>

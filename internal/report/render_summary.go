@@ -455,14 +455,8 @@ func summarySentences(r Report, l Locale, obs map[string]Observation) []string {
 		}
 		out = append(out, tf(l, "summary.metrics", n, len(m.Metrics)))
 	}
-	if s := r.Secrets; s != nil && len(s.Detections) > 0 {
-		files := map[string]bool{}
-		for _, d := range s.Detections {
-			if d.Path != nil {
-				files[*d.Path] = true
-			}
-		}
-		out = append(out, tf(l, "summary.secrets", len(s.Detections), len(files)))
+	if n, files := secretCounts(r.Secrets); n > 0 {
+		out = append(out, tf(l, "summary.secrets", n, files))
 	}
 	if len(r.Gaps) > 0 {
 		reasons := map[string]bool{}
@@ -823,6 +817,10 @@ func (v secView) summarySecrets(b secBlock) secBlock {
 		dt.RowIDs = append(dt.RowIDs, x.ObservationID)
 		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(detectionPlace(l, x)), txt(l.Label("secrets.location_" + x.EvidenceState))})
 	}
+	for _, x := range sc.WithheldDetections {
+		dt.RowIDs = append(dt.RowIDs, "")
+		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file"))})
+	}
 	p := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: l.Label("secrets.none")}
 	if len(ruleOrder) > 0 {
 		var counts []string
@@ -836,8 +834,8 @@ func (v secView) summarySecrets(b secBlock) secBlock {
 			p.Empty = ""
 		}
 	}
-	if n := len(sc.ExcludedFiles); n > 0 {
-		p.Paras = append(p.Paras, tf(l, "secrets.excluded_files", n, strings.Join(sc.ExcludedFiles, ", ")))
+	if n := len(sc.NotScannedFiles); n > 0 {
+		p.Paras = append(p.Paras, tf(l, "secrets.not_scanned_files", n, strings.Join(sc.NotScannedFiles, ", ")))
 	}
 	parts = append(parts, p)
 	b.Parts = parts

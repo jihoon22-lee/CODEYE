@@ -218,6 +218,11 @@ func computeAreas(r Report) *AreaCounts {
 			a.add(findingArea(f, byID))
 		}
 	}
+	// A report in a file withheld for its name has no observation or
+	// finding; it is a secret detection on the default list.
+	if s := r.Secrets; s != nil {
+		a.Secrets += len(s.WithheldDetections)
+	}
 	return a
 }
 
@@ -533,11 +538,71 @@ func secretsToCheck(r Report) int {
 			ref[o.ID] = true
 		}
 	}
-	n := 0
+	n := len(s.WithheldDetections)
 	for _, d := range s.Detections {
 		if !ref[d.ObservationID] {
 			n++
 		}
 	}
 	return n
+}
+
+// secretCounts are a secrets section's detections and their files: the
+// snapshot detections and the reports in files withheld for their name.
+func secretCounts(s *SecretsSection) (detections, files int) {
+	if s == nil {
+		return 0, 0
+	}
+	paths := map[string]bool{}
+	for _, d := range s.Detections {
+		if d.Path != nil {
+			paths[*d.Path] = true
+		}
+	}
+	for _, d := range s.WithheldDetections {
+		paths[d.Path] = true
+	}
+	return len(s.Detections) + len(s.WithheldDetections), len(paths)
+}
+
+// withheldRulePattern is a secrets analyzer rule ID (generic-api-key,
+// aws-access-token): a short word, never free text.
+var withheldRulePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
+
+// secretNamedResults reads the secrets analyzers' lists of the files the
+// snapshot withholds for a secret-like name (A159): every report in a
+// flagged file is a withheld detection (rule and lines), every file the scan
+// did not read is not scanned. When no secrets task carried a list (an
+// earlier worker, a failed task, a snapshot scanned by nothing), every
+// withheld path of the manifest is not scanned. Clean files are neither.
+func secretNamedResults(keys []string, states map[string]*taskState, m source.Manifest) ([]WithheldSecretDetection, []string) {
+	var found []WithheldSecretDetection
+	var notScanned []string
+	listed := false
+	for _, k := range keys {
+		st := states[k]
+		if st == nil || st.secretNamed == nil {
+			continue
+		}
+		listed = true
+		for _, f := range st.secretNamed {
+			switch f.State {
+			case source.BaseFlagged:
+				for _, x := range f.Findings {
+					found = append(found, WithheldSecretDetection{TaskKey: k, Path: f.Path, RuleID: x.Rule, StartLine: x.StartLine, EndLine: x.EndLine})
+				}
+			case source.BaseNotScanned:
+				notScanned = append(notScanned, f.Path)
+			}
+		}
+	}
+	if !listed {
+		return nil, secretNamedFiles(m)
+	}
+	slices.Sort(notScanned)
+	notScanned = slices.Compact(notScanned)
+	if len(notScanned) == 0 {
+		notScanned = nil
+	}
+	return found, notScanned
 }

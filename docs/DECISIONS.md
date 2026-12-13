@@ -2230,7 +2230,7 @@
 - 결정:
   - 생성기 36은 등급을 매긴 뒤 `summary.areas`(정적 분석·구조·중복·비밀정보·AI 코드 검토, 참고와 이유별 수)를 한 번 센다. 웹 화면의 제목 옆 줄, 내보낸 HTML·Markdown, PR 결과 댓글이 이 수를 그대로 쓴다. 읽기 검증은 저장된 등급으로 다시 세어 같은지만 본다(A107의 "자기 목록을 세는 수").
   - 참고는 한 줄로 접는다("참고 N", 펼치면 이유별 수). 발견 목록은 기본 목록만 펼치고 참고를 이유별로, 판정으로 숨긴 발견을 따로 접는다. AI 표시와 AI 판단 칩은 AI 항목에만 붙는다.
-  - 비밀 파일 정책이나 인증정보 디렉터리 규칙으로 스냅샷에서 빠진 경로는 `secrets.excluded_files`에 싣고 비밀정보 절이 한 줄로 개수와 경로를 말한다.
+  - 이름 때문에 스냅샷에서 빠진 파일은 비밀정보 envelope의 `secret_named_files`(A159)로 보인다. 탐지된 파일의 보고는 `secrets.withheld_detections`(규칙과 줄, 값 없음)로 보통의 비밀정보 탐지처럼 기본 목록에 세고, 검사하지 못한 파일만 `secrets.not_scanned_files`로 비밀정보 절의 한 줄(개수와 경로)이 된다. 목록이 없는 실행에서는 빠진 경로 전부가 검사 밖이다.
   - 먼저 확인할 항목은 심각도 `info`를 빼고 메모 `actions_info`로 그 수를 적으며, 테스트·예제 코드의 항목은 부차 목록으로 보낸다. 정보 등급인지는 저장된 심각도로 정한다. 모델이 쓴 "영향 없음" 같은 서술은 보지 않는다(AGENTS: 상태·통계는 구조화 데이터에서). PR 변경 줄 댓글은 저장된 목록을 쓴다.
   - 생성기 35까지의 리비전은 저장한 수와 이전 배치로 읽는다. 화면 스타일만 달라져 고정한 HTML 출력 digest를 다시 잡는다.
 - 근거: 같은 수를 출력마다 다시 세면 규칙이 바뀔 때 화면·내보내기·댓글이 서로 달라진다. 저장한 수는 그 리비전의 사실로 남는다.
@@ -2473,7 +2473,7 @@
   - 이름으로 빼는 파일을 읽는 곳은 소스 확보뿐이므로 확보가 검사한다. 로컬 확보는 복사와 같은 신원 확인(같은 파일, 같은 크기·수정 시각)으로 그 파일을 읽고, Git 확보는 저장소를 지우기 전에 그 object를 한 번의 제한된 묶음으로 읽는다. 대상은 `secret_file_policy`로 뺀 일반 파일이다. credential 디렉터리와 그 안의 파일, 이름 때문에 뺀 폴더는 읽지 않고 이유와 함께 적는다.
   - 바이트는 확보 root의 `withheld-scan/tree`(스냅샷과 작업 사본 밖)에만 쓰고 노드의 비밀정보 분석기(PR merge base 검사와 같은 `BaseScanner`, HEAD 검사의 설정과 읽음 표지)로 검사한 뒤 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패하고 확보 root를 지운다. 정리를 확인하지 못한 프로세스는 `recovery_required`다.
   - 파일마다 `clean`, 규칙과 줄의 `flagged`, 이유가 있는 `not_scanned`(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`, `unreadable`, `directory_not_scanned`, `credential_directory_not_scanned`)를 manifest 옆 `withheld-scan.json`에 남기고 manifest digest에 묶는다. 고정 재시도의 `Load`가 다시 읽는다. 값, 그 일부, hash는 어디에도 없다.
-  - gitleaks 작업이 이 결과를 envelope의 `secret_named_files`에 싣고 한계 `secret_named_files_flagged`·`secret_named_files_not_scanned`를 남긴다. 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 되지 않는다. 보고서의 비밀정보 영역이 이 목록을 보이는 일은 기본 목록 작업(별도 PR)이 한다.
+  - gitleaks 작업이 이 결과를 envelope의 `secret_named_files`에 싣고 한계 `secret_named_files_flagged`·`secret_named_files_not_scanned`를 남긴다. 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 되지 않는다. 보고서가 이 목록을 보이는 방법은 A144가 정한다.
   - 예산은 파일 하나가 분석기의 한 조각(gitleaks 99,952바이트) 이하, 합계 16 MiB, 4,096개, 시간 1분(Git은 남은 확보 시간의 절반 이하)이다. 넘으면 `size_budget`·`time_budget`이고 확보는 계속된다.
 - 근거:
   - 제외는 그 파일이 도구와 모델에 가지 않게 하려는 것이고 검사하지 않으려는 것이 아니다. 확보 안에서 검사하면 스냅샷·작업 사본 분리와 모델 입력 경계가 그대로이고, PR merge base 검사([A116](DECISIONS.md))가 이미 같은 방식을 쓴다.

@@ -150,7 +150,7 @@ def main() -> None:
     change_negatives = check_change_scope_contracts(validators, json_file(ROOT / "internal/report/testdata/report-pr-change.json"), json_file(ROOT / "examples/review/investigate.json"))
     print(f"PASS: pull-request change scope, relations, removed-line evidence and record change context (builder 33); {change_negatives} negative cases")
     area_negatives = check_area_contracts(validators, report)
-    print(f"PASS: default list and reference grades, area counts and excluded secret files (builder 36); {area_negatives} negative cases")
+    print(f"PASS: default list and reference grades, area counts and withheld secret files (builder 36); {area_negatives} negative cases")
     credential_negatives = check_source_credential_contract(validators, report)
     print(f"PASS: a Git report names the kind and host of its fetch credential only (builder 35); {credential_negatives} negative cases")
     validators["analyzer.schema.json"].validate(analyzer)
