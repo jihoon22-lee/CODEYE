@@ -26,7 +26,8 @@ import (
 // committed.
 type lookAlikes struct {
 	extensionKey, pushKey, pushPrivate, alphabet, hexAlphabet, randomToken string
-	// shapedKey is RSA SubjectPublicKeyInfo framing around random bytes;
+	// shapedKey is RSA SubjectPublicKeyInfo framing around random bytes
+	// with a length that disagrees with its size;
 	// privateKey a PKCS#8 private key.
 	shapedKey, privateKey string
 }
@@ -56,7 +57,9 @@ func newLookAlikes(t *testing.T) lookAlikes {
 	if _, err := rand.Read(body); err != nil {
 		t.Fatal(err)
 	}
-	shaped := append([]byte{0x30, 0x82, 0x01, byte(len(rsaSPKI) + len(body) - 256)}, rsaSPKI...)
+	// The declared length is one byte more than the value holds, as in a
+	// truncated or hand-made key.
+	shaped := append([]byte{0x30, 0x82, 0x01, byte(len(rsaSPKI) + len(body) + 1 - 256)}, rsaSPKI...)
 	shaped = append(shaped, body...)
 	pkcs8, err := x509.MarshalPKCS8PrivateKey(rk)
 	if err != nil {

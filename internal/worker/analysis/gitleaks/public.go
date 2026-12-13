@@ -172,17 +172,14 @@ func manifestKey(file string, lines []string, line, value string) bool {
 // the BIT STRING tag.
 var rsaSPKI = []byte{0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82}
 
-// spkiShaped: DER whose outer SEQUENCE length is the whole value and which
-// starts as an RSA public key (SubjectPublicKeyInfo) does. A manifest key
-// is a public key by the extension format; one whose key material does not
-// parse is a public key all the same, never a private one (a PKCS#1 or
-// PKCS#8 private key starts with a version INTEGER).
+// spkiShaped: DER that starts as an RSA public key (SubjectPublicKeyInfo)
+// does. A manifest key is a public key by the extension format; one whose
+// key material does not parse (a truncated or hand-made value) is a public
+// key all the same, never a private one: a PKCS#1 or PKCS#8 private key
+// starts with a version INTEGER where this framing has the algorithm
+// identifier.
 func spkiShaped(der []byte) bool {
-	if len(der) < 4+len(rsaSPKI) || der[0] != 0x30 || der[1] != 0x82 {
-		return false
-	}
-	n := int(der[2])<<8 | int(der[3])
-	return n == len(der)-4 && string(der[4:4+len(rsaSPKI)]) == string(rsaSPKI)
+	return len(der) > 4+len(rsaSPKI) && der[0] == 0x30 && der[1] == 0x82 && string(der[4:4+len(rsaSPKI)]) == string(rsaSPKI)
 }
 
 // pushPublicKey: a value that is an uncompressed point on P-256 in

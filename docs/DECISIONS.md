@@ -2411,7 +2411,7 @@
 - 결정:
   - gitleaks 설정(`Config`)은 바꾸지 않는다. 같은 설정이 HEAD 검사, 읽음 확인, PR의 merge base 검사를 정하고 그 결과가 모델 입력에서 뺄 파일을 정하기 때문이다.
   - 어댑터가 gitleaks 뒤에서 `generic-api-key`의 한 줄 탐지를 판정한다. 판정하는 값은 gitleaks가 보고한 열 범위의 마지막 값 토큰, 곧 일치한 값 자체다(gitleaks 8.30.1이 첫 줄 뒤의 열을 하나 크게 보고하므로 범위를 앞으로 한 바이트 넓힌다). 값은 프로세스 안에서만 읽고 기록하지 않는다. 공개용으로 보는 값은 셋이다.
-    - 이름이 `manifest.json`이고 최상위 `manifest_version`이 숫자인 파일의 최상위 `key` 줄의 값이며, base64로 풀면 DER 공개 키(`x509.ParsePKIXPublicKey`)이거나 RSA 공개 키(SubjectPublicKeyInfo)의 틀로 시작하고 길이가 맞는 값이다. 개인 키(PKCS#1·PKCS#8)는 버전 정수로 시작하므로 이 틀에 맞지 않는다.
+    - 이름이 `manifest.json`이고 최상위 `manifest_version`이 숫자인 파일의 최상위 `key` 줄의 값이며, base64로 풀면 DER 공개 키(`x509.ParsePKIXPublicKey`)이거나 RSA 공개 키(SubjectPublicKeyInfo)의 틀로 시작하는 값(잘리거나 손으로 만든 키)이다. 개인 키(PKCS#1·PKCS#8)는 버전 정수로 시작하므로 이 틀에 맞지 않는다.
     - base64url로 풀어 P-256 위의 압축하지 않은 점(65바이트, `0x04`, 곡선 위)인 값(Web Push의 VAPID 공개 키, 구독의 `p256dh`). 개인 키는 32바이트이고 무작위 바이트가 곡선 위의 점일 확률은 무시할 만하므로 모양만으로 공개 키다. 줄의 이름은 보지 않는다.
     - 연속한 바이트 값의 묶음으로 된 알파벳(base64·16진수 알파벳, `Trim` 집합)이다.
   - 열이 없는 보고, 두 줄 이상의 일치, 값을 자르는 범위, 다른 규칙은 판정하지 않는다. 한 줄에 공개용 값과 실제 비밀값이 같이 있으면 gitleaks가 따로 보고하는 각 일치를 따로 판정한다.
