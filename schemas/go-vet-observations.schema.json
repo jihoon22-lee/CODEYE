@@ -30,10 +30,10 @@
         {"if": {"properties": {"task_status": {"not": {"const": "succeeded"}}}}, "then": {"properties": {"reason": {"type": "string"}, "exit_class": {"not": {"enum": ["success_without_findings", "success_with_findings"]}}}}}
       ]
     },
-    "executions": {"type": "array", "maxItems": 4, "items": {
+    "executions": {"type": "array", "maxItems": 6, "items": {
       "type": "object", "additionalProperties": false, "required": ["name", "status", "exit_code", "cleanup", "command", "stdout", "stderr"],
       "properties": {
-        "name": {"enum": ["go.version", "go.modedit", "go.list", "go.vet"]},
+        "name": {"enum": ["go.version", "go.modedit", "go.list", "go.vet", "go.list.compiled", "go.vet.split"]},
         "status": {"enum": ["exited", "timed_out", "cancelled", "rejected", "start_failed", "unsupported"]},
         "reason": {"type": "string"},
         "exit_code": {"type": ["integer", "null"]},
@@ -53,14 +53,16 @@
         "state": {"enum": ["analyzed_clean", "analyzed_with_findings", "failed_typecheck", "dependency_unavailable", "load_error", "not_analyzed", "unknown"]},
         "go_files": {"type": "array", "items": {"$ref": "#/$defs/relpath"}},
         "ignored_go_files": {"type": "array", "items": {"$ref": "#/$defs/relpath"}},
-        "errors": {"type": "array", "items": {"type": "string"}}
+        "errors": {"type": "array", "items": {"type": "string"}},
+        "test_files_not_analyzed": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/relpath"}, "description": "두 번째 실행이 빼고 분석한 이 패키지의 테스트 파일(A155). go_files에 없다. 없으면 생략한다."}
       }}},
     "coverage": {"type": "object", "additionalProperties": false, "required": ["go_files_in_scope", "processed_go_files", "ignored_go_files", "unlisted_go_files", "packages"], "properties": {
       "go_files_in_scope": {"type": "integer", "minimum": 0},
       "processed_go_files": {"type": ["integer", "null"], "minimum": 0},
       "ignored_go_files": {"type": "integer", "minimum": 0},
       "unlisted_go_files": {"type": "integer", "minimum": 0},
-      "packages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}}},
+      "packages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+      "units_not_analyzed": {"type": "array", "minItems": 1, "maxItems": 64, "description": "성공한 작업이 빼고 분석한 단위(Go 패키지 전체 또는 그 테스트 파일)와 사유(docs/DECISIONS.md A155). 없으면 생략한다.", "items": {"type": "object", "additionalProperties": false, "required": ["unit", "path", "scope", "reason"], "properties": {"unit": {"type": "string", "minLength": 1, "maxLength": 512}, "path": {"$ref": "#/$defs/reldir"}, "scope": {"enum": ["package", "test_files"]}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}}},
     "observations": {"type": "array", "items": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "tool", "tool_version", "rule_id", "raw_severity", "raw_message", "path", "location", "location_state", "raw_ref", "package_key", "suggested_fix_count", "related_count"],
@@ -88,7 +90,7 @@
     "analyzer_errors": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["package_key", "analyzer", "message", "raw_ref"], "properties": {
       "package_key": {"type": "string"}, "analyzer": {"type": "string"}, "message": {"type": "string"}, "raw_ref": {"$ref": "#/$defs/rawref"}}}},
     "stderr_failures": {"type": "array", "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["execution", "kind", "package", "path", "line", "column", "message", "byte_offset"], "properties": {
-      "execution": {"enum": ["go.list", "go.vet"]}, "kind": {"enum": ["typecheck", "position", "go_command", "other"]}, "package": {"type": "string"},
+      "execution": {"enum": ["go.list", "go.vet", "go.vet.split"]}, "kind": {"enum": ["typecheck", "position", "go_command", "other"]}, "package": {"type": "string"},
       "path": {"anyOf": [{"$ref": "#/$defs/relpath"}, {"type": "null"}]}, "line": {"type": "integer", "minimum": 0}, "column": {"type": "integer", "minimum": 0},
       "message": {"type": "string"}, "byte_offset": {"type": "integer", "minimum": 0}}}},
     "parse": {"type": "object", "additionalProperties": false, "required": ["ok", "stdout_values", "empty_values", "unparsed_bytes", "shape_errors", "list_unparsed_bytes", "stderr_lines_dropped", "observations", "unresolved_observations"], "properties": {
@@ -107,7 +109,7 @@
       "sha256": {"$ref": "#/$defs/sha256"}, "captured_bytes": {"type": "integer", "minimum": 0}, "total_bytes": {"type": "integer", "minimum": 0},
       "truncated": {"type": "boolean"}, "incomplete": {"type": "boolean"}}},
     "rawref": {"type": "object", "additionalProperties": false, "required": ["execution", "stream", "stream_sha256", "stream_index", "json_pointer", "byte_start", "byte_end"], "properties": {
-      "execution": {"const": "go.vet"}, "stream": {"const": "stdout"}, "stream_sha256": {"$ref": "#/$defs/sha256"},
+      "execution": {"enum": ["go.vet", "go.vet.split"]}, "stream": {"const": "stdout"}, "stream_sha256": {"$ref": "#/$defs/sha256"},
       "stream_index": {"type": "integer", "minimum": 0}, "json_pointer": {"type": "string", "pattern": "^/"},
       "byte_start": {"type": "integer", "minimum": 0}, "byte_end": {"type": "integer", "minimum": 0}}}
   }

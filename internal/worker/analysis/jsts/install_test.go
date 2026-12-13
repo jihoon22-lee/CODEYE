@@ -109,7 +109,7 @@ func TestPreparedTreesAndAcceptedNodeModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirs, lim, ok := jsts.PreparedTrees(job, ".")
-	if !ok || lim != jsts.LimDependenciesPrepared || !slices.Equal(dirs, []string{"node_modules"}) {
+	if !ok || !slices.Equal(lim, []string{jsts.LimDependenciesPrepared}) || !slices.Equal(dirs, []string{"node_modules"}) {
 		t.Fatalf("prepared trees = %v %s %v", dirs, lim, ok)
 	}
 	ws := job.Snapshot.WorkspaceDir
@@ -145,5 +145,38 @@ func TestPreparedTreesAndAcceptedNodeModules(t *testing.T) {
 	}
 	if !jsts.ForeignNodeModulesExcept(ws, ".", dirs) {
 		t.Fatal("a recorded name that is a link is accepted")
+	}
+}
+
+// TC-1343: a record of an install that did not hold to the lockfile hands
+// tsc and type-aware ESLint lockfile_not_frozen beside dependencies_prepared.
+func TestPreparedTreesCarryAnUnfrozenLockfile(t *testing.T) {
+	fx := packtest.NewFixture(t, "", map[string]string{
+		"package.json":   `{"name":"root"}` + "\n",
+		"pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+		"tsconfig.json":  "{}\n",
+		"src/a.ts":       "export const a = 1;\n",
+	}, domain.Scope{})
+	job := fx.Job
+	key := depdoc.TaskKey("javascript", "")
+	want := jsts.Expect(job)
+	want.TaskKey = key
+	rec := depdoc.Record{SchemaVersion: depdoc.SchemaVersion, Kind: depdoc.Kind, Snapshot: job.Snapshot.Digest, RunID: job.RunID, AttemptID: job.AttemptID, TaskKey: key,
+		Module: depdoc.Module{ID: "javascript:.", Ecosystem: "javascript", Path: "."}, Manager: depdoc.Manager{Name: "pnpm"},
+		State: depdoc.StatePrepared, TaskStatus: "succeeded", Cache: depdoc.Cache{Kind: depdoc.CacheAttempt}, InstalledDirs: []string{"node_modules"},
+		DroppedInputs: []depdoc.Dropped{}, FailedItems: []depdoc.Failed{}, Limitations: []string{depdoc.LimLockfileNotFrozen}}
+	b, err := depdoc.Marshal(rec, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := depdoc.Path(job.Scratch, key)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, lim, ok := jsts.PreparedTrees(job, "."); !ok || !slices.Equal(lim, []string{jsts.LimDependenciesPrepared, depdoc.LimLockfileNotFrozen}) {
+		t.Fatalf("limitations %v %v", lim, ok)
 	}
 }

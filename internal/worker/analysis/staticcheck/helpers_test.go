@@ -66,6 +66,15 @@ func suppressionFiles(all bool) map[string]string {
 	return map[string]string{"go.mod": fixGoMod, "sup/sup.go": sup, "sup/file.go": fixSupFile, "sup/unused.go": unused}
 }
 
+// testsOnlyFiles adds a package whose test file alone does not type-check
+// (a symbol that exists only with cgo) and whose helper only that test uses.
+func testsOnlyFiles() map[string]string {
+	files := findingFiles()
+	files["only/only.go"] = "package only\n\nfunc helper() int { return 1 }\n\n// Exported is used.\nfunc Exported() {}\n"
+	files["only/only_test.go"] = "package only\n\nimport \"testing\"\n\nfunc TestH(t *testing.T) { _ = helper(); _ = onlyWithCgo }\n"
+	return files
+}
+
 func findingFiles() map[string]string {
 	return map[string]string{"go.mod": fixGoMod, "find/find.go": fixFind, "find/find_test.go": fixFindT, "clean/c.go": fixClean, "clean/ign.go": fixIgn, "README.md": "# sc\n"}
 }

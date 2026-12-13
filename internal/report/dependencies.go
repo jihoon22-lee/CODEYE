@@ -38,6 +38,16 @@ const (
 	GapDependenciesNotPrepared = "dependencies_not_prepared"
 	GapDependenciesNotFetched  = "dependencies_not_fetched"
 	GapVersionsNotPinned       = "dependency_versions_not_pinned"
+	// GapLockfileNotFrozen: the lockfile did not match the manifest and the
+	// install ran once more without holding to it (A156).
+	GapLockfileNotFrozen = "lockfile_not_frozen"
+)
+
+// Gap codes of a succeeded task that left units out (A155): a package whole,
+// or only its test files.
+const (
+	GapPackagesNotAnalyzed     = "packages_not_analyzed"
+	GapPackageTestsNotAnalyzed = "package_tests_not_analyzed"
 )
 
 // dependencyReasons are analyzer task reasons that mean "a dependency the
@@ -100,7 +110,10 @@ func (c sectionContext) dependencyGaps(add func(section, code string, subject, d
 		// Versions are "picked this time" only when something was fetched:
 		// a task skipped before it read the lockfile records pinned false.
 		fetchedAny := d.State != nil && (*d.State == depdoc.StatePrepared || *d.State == depdoc.StatePartial)
-		if fetchedAny && (d.Pinned != nil && !*d.Pinned || hasCode(d.Limitations, depdoc.LimVersionsNotPinned)) {
+		switch {
+		case fetchedAny && hasCode(d.Limitations, depdoc.LimLockfileNotFrozen):
+			add(SectionEnvironment, GapLockfileNotFrozen, strPtr(d.TaskKey), nil)
+		case fetchedAny && (d.Pinned != nil && !*d.Pinned || hasCode(d.Limitations, depdoc.LimVersionsNotPinned)):
 			add(SectionEnvironment, GapVersionsNotPinned, strPtr(d.TaskKey), nil)
 		}
 	}

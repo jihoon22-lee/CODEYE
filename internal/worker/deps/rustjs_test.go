@@ -611,3 +611,103 @@ func TestJSFetchRemovesLinksOutsideTheWorkspace(t *testing.T) {
 		t.Fatal("the link target was removed")
 	}
 }
+
+// TC-1342: a frozen install that ends lockfile_outdated is tried once more
+// without holding to the lockfile, with the same pinned locations and
+// --ignore-scripts; a lockfile the manager rewrote in the workspace copy is
+// put back to the snapshot's bytes; the record is prepared, not pinned,
+// carries lockfile_not_frozen and counts what was installed. Other reasons
+// and a second lockfile_outdated do not retry again.
+func TestJSFetchRetriesAnOutdatedLockfileUnfrozen(t *testing.T) {
+	outdated := map[string]string{
+		"npm":  "npm error `npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync.",
+		"pnpm": " ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\" because pnpm-lock.yaml is not up to date with package.json",
+		"yarn": "error Your lockfile needs to be updated, but yarn was run with `--frozen-lockfile`.",
+	}
+	for name, tc := range map[string]struct {
+		lockName, lock, manager string
+		retry                   []string
+	}{
+		"npm":  {"package-lock.json", npmLock, "npm", []string{"install", "--no-save", "--ignore-scripts"}},
+		"pnpm": {"pnpm-lock.yaml", pnpmLock, "pnpm", []string{"install", "--no-frozen-lockfile", "--ignore-scripts", "--ignore-pnpmfile"}},
+		"yarn": {"yarn.lock", yarnLock, "yarn", []string{"install", "--pure-lockfile", "--ignore-scripts"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, src := jsJob(t, map[string]string{"package.json": pkgJSON, tc.lockName: tc.lock, "tsconfig.json": "{}", "src/a.ts": "export const a = 1\n"})
+			cfg := jsTools(t)
+			lockPath := filepath.Join(job.Snapshot.WorkspaceDir, tc.lockName)
+			installs := 0
+			r := &fakeRunner{fn: jsScript(func(s executor.Spec) executor.Result {
+				installs++
+				if installs == 1 {
+					return exited(1, "", outdated[tc.manager])
+				}
+				// The manager rewrites the lockfile in the copy.
+				if err := os.WriteFile(lockPath, []byte("rewritten\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return exited(0, "added 3 packages\n", "")
+			})}
+			res := handler(t, cfg).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
+			if res.Status != domain.TaskSucceeded || installs != 2 {
+				t.Fatalf("result %+v after %d installs", res, installs)
+			}
+			first, second := r.specs[len(r.specs)-2].Args[1:], r.specs[len(r.specs)-1].Args[1:]
+			if !slices.Equal(second[:len(tc.retry)], tc.retry) || slices.Contains(second, "--frozen-lockfile") || slices.Contains(second, "ci") {
+				t.Fatalf("retry argv %v", second)
+			}
+			// Everything but the lock mode is the first install's.
+			if len(first) != len(second)+map[string]int{"npm": -1, "pnpm": 0, "yarn": 0}[tc.manager] {
+				t.Fatalf("retry changed more than the lock mode:\n%v\n%v", first, second)
+			}
+			if !same(r.specs[len(r.specs)-1].Dir, job.Snapshot.WorkspaceDir) || strings.HasPrefix(r.specs[len(r.specs)-1].Dir, src) {
+				t.Fatalf("retry cwd %s", r.specs[len(r.specs)-1].Dir)
+			}
+			if b, err := os.ReadFile(lockPath); err != nil || string(b) != tc.lock {
+				t.Fatalf("lockfile in the copy %q %v", b, err)
+			}
+			if b, err := os.ReadFile(filepath.Join(src, tc.lockName)); err != nil || string(b) != tc.lock {
+				t.Fatalf("lockfile in the source %q %v", b, err)
+			}
+			rec := readRecord(t, job, "deps.javascript")
+			if rec.State != depdoc.StatePrepared || rec.Pinned || rec.Counts.Declared != nil || rec.Counts.Prepared != 1 || rec.Lockfile == nil ||
+				!slices.Contains(rec.Limitations, depdoc.LimLockfileNotFrozen) || !rec.TreeUsable() || !slices.Contains(res.Limitations, depdoc.LimLockfileNotFrozen) {
+				t.Fatalf("record %+v result %+v", rec, res)
+			}
+		})
+	}
+	// A retry that fails again ends with its own reason and no tree; any
+	// other first failure does not retry.
+	for name, tc := range map[string]struct {
+		results  []executor.Result
+		installs int
+		reason   string
+	}{
+		"retry fails":       {[]executor.Result{exited(1, "", outdated["npm"]), exited(1, "", "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/no-such-pkg-x - Not found")}, 2, ReasonDependencyNotFound},
+		"outdated again":    {[]executor.Result{exited(1, "", outdated["npm"]), exited(1, "", outdated["npm"])}, 2, ReasonLockfileOutdated},
+		"other reason once": {[]executor.Result{exited(1, "", "npm error code E401\nnpm error Unable to authenticate")}, 1, ReasonRegistryAuth},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, _ := jsJob(t, map[string]string{"package.json": pkgJSON, "package-lock.json": npmLock, "tsconfig.json": "{}", "a.ts": ""})
+			installs := 0
+			r := &fakeRunner{fn: jsScript(func(executor.Spec) executor.Result { installs++; return tc.results[installs-1] })}
+			res := handler(t, jsTools(t)).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
+			if res.Status != domain.TaskFailed || res.Reason != tc.reason || installs != tc.installs {
+				t.Fatalf("result %s/%s after %d installs", res.Status, res.Reason, installs)
+			}
+			if _, err := os.Stat(filepath.Join(job.Snapshot.WorkspaceDir, "node_modules")); err == nil {
+				t.Fatal("a failed install left node_modules")
+			}
+			rec := readRecord(t, job, "deps.javascript")
+			if rec.TreeUsable() || slices.Contains(rec.Limitations, depdoc.LimLockfileNotFrozen) != (tc.installs == 2) {
+				t.Fatalf("record %+v", rec)
+			}
+		})
+	}
+}
+
+func same(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
+}

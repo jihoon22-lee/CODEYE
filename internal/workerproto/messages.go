@@ -329,6 +329,11 @@ type Job struct {
 	// switches); the tasks record their own reason for it.
 	ModelReviewWithheld    bool `json:"model_review_withheld,omitempty"`
 	RepositoryCodeWithheld bool `json:"repository_code_withheld,omitempty"`
+	// RepositoryCodeFromFork: the project chose its build scripts and the
+	// node allows them, but the run is of a pull request whose head is in
+	// another repository (a fork): code nobody on the project wrote does not
+	// run (docs/DECISIONS.md A157). The tasks record their own reason.
+	RepositoryCodeFromFork bool `json:"repository_code_from_fork,omitempty"`
 	// IgnoreRepositorySettings: the project's ignore_repository_settings
 	// choice. The worker reads the repository's settings file and applies
 	// none of it (docs/DECISIONS.md A114, 7). Absent means apply.

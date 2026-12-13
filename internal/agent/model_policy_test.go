@@ -124,6 +124,20 @@ func TestOfferAndControllerSources(t *testing.T) {
 	if j := ag.buildJob(&a); j.Source.AllowedHost != "ghe.example.com" {
 		t.Fatalf("git job %+v", j.Source)
 	}
+	// TC-1352: a pull request whose head is in a fork runs no repository
+	// code even when the project chose it and the offer allows it, and says
+	// so with its own reason; a head in the base repository follows both.
+	a.job.Analysis = &both
+	a.job.Offered = &nodeproto.AnalysisOffer{ModelReview: true, BuildScripts: true}
+	a.job.PullRequest = &domain.PullRequestJob{Number: 7, HeadFork: true}
+	if j := ag.buildJob(&a); j.AllowRepositoryCode || j.RepositoryCodeWithheld || !j.RepositoryCodeFromFork || !j.AllowModelReview {
+		t.Fatalf("fork head: %+v", j)
+	}
+	a.job.PullRequest.HeadFork = false
+	if j := ag.buildJob(&a); !j.AllowRepositoryCode || j.RepositoryCodeWithheld || j.RepositoryCodeFromFork {
+		t.Fatalf("head in the base repository: %+v", j)
+	}
+	a.job.PullRequest = nil
 	ag.cfg.Offline = true
 	if j := ag.buildJob(&a); j.Source.AllowedHost != "" {
 		t.Fatalf("unconfigured offline host: %+v", j.Source)

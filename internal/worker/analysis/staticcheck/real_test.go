@@ -30,7 +30,13 @@ func capture(t *testing.T, name string, res analysis.TaskResult) {
 		return
 	}
 	for _, e := range res.Executions {
-		if e.Name != execCheck {
+		name := name
+		switch e.Name {
+		case execCheck:
+		case execCheckSplit:
+			// The second run after package type errors (A155).
+			name += "-split"
+		default:
 			continue
 		}
 		code := "none"
@@ -182,9 +188,10 @@ func TestRealStaticcheckClean(t *testing.T) {
 	}
 }
 
-// TC-08: a type error is a compile record (exit 1): the task fails with
-// package_errors, the other package's observations are kept (partial parse)
-// and processed files are unknown.
+// TC-08, TC-1338: a type error is a compile record (exit 1). The second
+// pass (A155) checks the packages that compile again: the task succeeds with
+// their observations, the failed package stays in the units with its tool
+// error and outside the processed files.
 func TestRealStaticcheckTypeErrorPartial(t *testing.T) {
 	testStaticcheck(t) // skip before building fixtures (CI has no staticcheck)
 	files := findingFiles()
@@ -192,17 +199,18 @@ func TestRealStaticcheckTypeErrorPartial(t *testing.T) {
 	fx := newFixture(t, "", files, domain.Scope{})
 	res := packtest.RunTask(t, newAnalyzer(t, ""), fx.Job, "staticcheck", &executor.Executor{})
 	capture(t, "typeerr", res)
-	doc, _ := readEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors || doc.Outcome.ExitClass != obsdoc.ExitExecutionError || !doc.Outcome.PartialParse {
-		t.Fatalf("type error %s/%s %+v", res.Status, res.Reason, doc.Outcome)
-	}
-	if len(doc.Observations) == 0 || len(doc.ToolErrors) == 0 || doc.ToolErrors[0].Kind != "typecheck" || doc.ToolErrors[0].Unit != "example.test/sc/typeerr" ||
-		doc.ToolErrors[0].Path == nil || *doc.ToolErrors[0].Path != "typeerr/t.go" {
-		t.Fatalf("observations kept / tool errors %+v", doc.ToolErrors)
-	}
-	if doc.Coverage.ProcessedPaths != nil || doc.Coverage.Units[PackageFailedTypecheck] != 1 || doc.Parse.OK {
-		t.Fatalf("coverage %+v parse %+v", doc.Coverage, doc.Parse)
-	}
+	checkTypeErrorSplit(t, fx, res)
+}
+
+// TC-1339: a package whose test files alone do not type-check is checked
+// without them; its U1000 results (a helper only the tests call) are
+// dropped, the other packages' U1000 stays.
+func TestRealStaticcheckTestsOnlyFailure(t *testing.T) {
+	testStaticcheck(t)
+	fx := newFixture(t, "", testsOnlyFiles(), domain.Scope{})
+	res := packtest.RunTask(t, newAnalyzer(t, ""), fx.Job, "staticcheck", &executor.Executor{})
+	capture(t, "testsonly", res)
+	checkTestsOnlySplit(t, fx, res)
 }
 
 // TC-68: offline dependency and toolchain gaps are configuration errors; no
@@ -350,4 +358,14 @@ func TestRealStaticcheckVetOverlapExcluded(t *testing.T) {
 	if rules["SA4000"] != 1 || len(doc.Observations) != 1 {
 		t.Fatalf("overlap fixture rules %v", rules)
 	}
+}
+
+// TC-1338: when no package compiles the probe leaves nothing to check again
+// and the task stays failed/package_errors.
+func TestRealStaticcheckNothingCompiles(t *testing.T) {
+	testStaticcheck(t)
+	fx := newFixture(t, "", typeOnlyFiles(), domain.Scope{})
+	res := packtest.RunTask(t, newAnalyzer(t, ""), fx.Job, "staticcheck", &executor.Executor{})
+	capture(t, "typeonly", res)
+	checkNothingCompiles(t, fx, res)
 }

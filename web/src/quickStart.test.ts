@@ -47,8 +47,8 @@ describe('the one field', () => {
     expect(choicesFor('git', SETUP, {})).toEqual({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true });
     expect(choicesFor('git', SETUP, { run_build_scripts: true })).toEqual({ send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true });
     expect(choicesFor('local', SETUP, { fetch_dependencies: false })).toEqual({ send_source_to_model: true, run_build_scripts: true, fetch_dependencies: false });
-    // Without the setup both kinds fetch dependencies.
-    expect(choicesFor('git', null, {})).toEqual({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true });
+    // Without the setup both kinds get every choice on (the service's registration defaults).
+    expect(choicesFor('git', null, {})).toEqual({ send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true });
     expect(choicesFor('local', null, {})).toEqual({ send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true });
     const off = { ...SETUP, analysis_defaults: { ...SETUP.analysis_defaults, git: { send_source_to_model: true, run_build_scripts: false, fetch_dependencies: false } } };
     expect(choicesFor('git', off, {}).fetch_dependencies).toBe(false);

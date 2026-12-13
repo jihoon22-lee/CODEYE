@@ -270,10 +270,16 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	// choice and the service's offer. Without a model the review handler
 	// records model_not_configured.
 	job.AllowModelReview = nodeModel && choices.SendSourceToModel && offer.ModelReview
-	job.AllowRepositoryCode = nodeCode && choices.RunBuildScripts && offer.BuildScripts
+	// A pull request whose head is in a fork never runs its repository code
+	// (A157): nobody on the project wrote it. The controller also leaves
+	// build scripts out of such a run's offer, for agents that predate the
+	// flag.
+	fork := j.PullRequest != nil && j.PullRequest.HeadFork
+	job.AllowRepositoryCode = nodeCode && choices.RunBuildScripts && offer.BuildScripts && !fork
 	// What only the service's offer took away is recorded with its own reason.
 	job.ModelReviewWithheld = nodeModel && choices.SendSourceToModel && !offer.ModelReview
-	job.RepositoryCodeWithheld = nodeCode && choices.RunBuildScripts && !offer.BuildScripts
+	job.RepositoryCodeWithheld = nodeCode && choices.RunBuildScripts && !offer.BuildScripts && !fork
+	job.RepositoryCodeFromFork = nodeCode && choices.RunBuildScripts && fork
 	if j.Snapshot != nil {
 		job.Snapshot = &workerproto.JobSnapshot{ID: j.Snapshot.ID, ManifestDigest: j.Snapshot.ManifestDigest, Root: ag.cache.get(j.Snapshot.ManifestDigest)}
 	}

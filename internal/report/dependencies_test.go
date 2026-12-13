@@ -221,3 +221,23 @@ func TestDependenciesNotFetchedGapPython(t *testing.T) {
 		t.Fatalf("gap although a deps task ran: %+v", g)
 	}
 }
+
+// TC-1344: an install that did not hold to its lockfile is its own gap and
+// replaces the unpinned-versions gap; an unpinned record without it keeps
+// that gap.
+func TestLockfileNotFrozenGap(t *testing.T) {
+	js := "javascript"
+	pinned, prepared := false, "prepared"
+	r := &Report{Environment: &EnvironmentSection{Dependencies: []EnvDependency{
+		{TaskKey: "deps.javascript", TaskStatus: "succeeded", Ecosystem: &js, Pinned: &pinned, State: &prepared, Limitations: []string{"lockfile_not_frozen"}},
+		{TaskKey: "deps.javascript.m01", TaskStatus: "succeeded", Ecosystem: &js, Pinned: &pinned, State: &prepared, Limitations: []string{}},
+	}}}
+	var out []Gap
+	sectionContext{r: r, keys: []string{"deps.javascript", "deps.javascript.m01"}}.dependencyGaps(func(section, code string, subject, detail *string) {
+		out = append(out, Gap{Section: section, Code: code, Subject: subject, Detail: detail})
+	})
+	if len(out) != 2 || out[0].Code != GapLockfileNotFrozen || *out[0].Subject != "deps.javascript" || out[0].Detail != nil ||
+		out[1].Code != GapVersionsNotPinned || *out[1].Subject != "deps.javascript.m01" {
+		t.Fatalf("gaps %+v", out)
+	}
+}

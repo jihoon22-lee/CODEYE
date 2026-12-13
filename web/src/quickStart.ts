@@ -80,11 +80,11 @@ export function choiceLocked(setup: Setup | null, key: keyof AnalysisChoices): b
   return reason === 'not_offered' || reason === 'node_disabled';
 }
 
-// The analysis choices shown: the user's own once a box was touched, otherwise the defaults of
-// the target's kind (a folder: all on; a repository: build scripts off), with what the service
-// does not offer this user off.
+// The analysis choices shown: the user's own once a box was touched, otherwise the service's
+// registration defaults of the target's kind (all on for a folder and a repository), with what
+// the service does not offer this user off.
 export function choicesFor(kind: 'local' | 'git', setup: Setup | null, touched: Partial<AnalysisChoices>): AnalysisChoices {
-  const d = setup?.analysis_defaults[kind] ?? { send_source_to_model: true, run_build_scripts: kind === 'local', fetch_dependencies: true };
+  const d = setup?.analysis_defaults[kind] ?? { send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true };
   const pick = (key: keyof AnalysisChoices) => !choiceLocked(setup, key) && (touched[key] ?? d[key]);
   return {
     send_source_to_model: pick('send_source_to_model'),

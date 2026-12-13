@@ -595,6 +595,11 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 	if err != nil {
 		return nil, false, err
 	}
+	if c.pullRequest != nil && c.pullRequest.HeadFromFork() {
+		// A fork's head never runs its repository code (A157); the job's
+		// head_fork says why to the agents that know it.
+		offer.BuildScripts = false
+	}
 	resp.Job.Offered = &offer
 	switch c.source.Kind {
 	case domain.SourceLocal:

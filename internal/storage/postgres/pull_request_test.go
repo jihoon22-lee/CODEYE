@@ -296,3 +296,56 @@ func TestPullRequestCommentOutbox(t *testing.T) {
 		t.Fatalf("preview of a branch run: %v", err)
 	}
 }
+
+// TC-1352: a Git project registered without choices stores build scripts on;
+// a run its owner starts while not an administrator gets an offer without
+// build scripts (others_build_scripts is off by default); for an
+// administrator, a pull request whose head is in a fork still gets no build
+// scripts and its job says head_fork, while a head in the base repository
+// follows the project's choice and the offer.
+func TestBuildScriptsOfferForOtherUsersAndForkHeads(t *testing.T) {
+	s := testStore(t)
+	ctx, user, root, prov := registered(t, s)
+	p, err := s.RegisterProject(ctx, user, ProjectRegistration{Source: domain.Source{Kind: domain.SourceGit, ProviderID: prov.ID, RepositoryURL: "https://github.com/Acme/widget"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
+	n := e.enroll("git")
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}))
+	claim := func(key string, enqueue func() error) *nodeproto.ClaimResponse {
+		t.Helper()
+		if err := enqueue(); err != nil {
+			t.Fatalf("enqueue %s: %v", key, err)
+		}
+		c := e.claimOK(n, n.workers[0], key)
+		if _, err := s.CompleteAttempt(ctx, n.id, owner(n, c), Completion{Outcome: "failed", Cleanup: "confirmed"}); err != nil {
+			t.Fatalf("complete %s: %v", key, err)
+		}
+		// The worker reports itself idle again before the next claim.
+		e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}))
+		return c
+	}
+	branch := claim("b", func() error { _, err := s.Enqueue(ctx, user, p.ID, "branch", []byte(deepReview)); return err })
+	if a := branch.Job.Analysis; a == nil || !a.RunBuildScripts || branch.Job.Offered == nil || branch.Job.Offered.BuildScripts || branch.Job.PullRequest != nil {
+		t.Fatalf("another user's run: analysis %+v offer %+v", branch.Job.Analysis, branch.Job.Offered)
+	}
+	sqlExec(t, s, "UPDATE users SET is_admin=true WHERE id=$1", user)
+	head := strings.Repeat("2", 40)
+	fork := claim("f", func() error {
+		_, err := s.EnqueuePullRequest(ctx, user, p.ID, "fork", json.RawMessage(prBody), testPullRequestPin(head, false))
+		return err
+	})
+	if j := fork.Job.PullRequest; j == nil || !j.HeadFork || fork.Job.Offered.BuildScripts || !fork.Job.Offered.ModelReview {
+		t.Fatalf("fork head: pull request %+v offer %+v", fork.Job.PullRequest, fork.Job.Offered)
+	}
+	own := testPullRequestPin(strings.Repeat("3", 40), false)
+	own.HeadRepository = "ACME/Widget"
+	same := claim("s", func() error {
+		_, err := s.EnqueuePullRequest(ctx, user, p.ID, "same", json.RawMessage(prBody), own)
+		return err
+	})
+	if j := same.Job.PullRequest; j == nil || j.HeadFork || !same.Job.Offered.BuildScripts {
+		t.Fatalf("head in the base repository: pull request %+v offer %+v", same.Job.PullRequest, same.Job.Offered)
+	}
+}

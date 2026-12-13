@@ -277,7 +277,7 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
 - 실패한 작업은 처리 파일을 주장하지 않는다(`processed_paths=null`).
 - 타입·의존 오류처럼 분석하지 못한 단위는 관찰이 아니라 `tool_errors`다. 성공 envelope에는 tool error가 없어야 한다.
-- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위·패키지 전체를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, go vet·Staticcheck, cargo)의 단위 오류는 그대로 실패다.
+- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, cargo)의 단위 오류는 그대로 실패다. Go 분석기(go vet, Staticcheck, errcheck)는 타입 검사에 실패한 패키지를 빼고 나머지를 한 번 더 분석한다([타입 오류 패키지를 뺀 두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행)).
 
 ### 관찰과 위치
 
@@ -514,7 +514,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - false로 선언한 작업이 실행 중 저장소 코드 경로로 넘어가는 대체 경로는 금지다.
 - **집행**: `Composite.Run`이 분석기의 계획에서 선언을 읽고 도구 상태보다 먼저 허가를 검사한다.
   - 허가가 없으면 실행 없이 `unsupported`와 not-run envelope를 기록한다.
-  - 사유는 `repository_code_not_allowed` 또는 `repository_code_not_offered`이며 도구 상태는 제약으로 남긴다.
+  - 사유는 `repository_code_not_allowed`, `repository_code_not_offered`, `repository_code_from_fork`(포크에서 온 PR head, [A157](DECISIONS.md)) 가운데 하나이며 도구 상태는 제약으로 남긴다.
   - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
@@ -951,6 +951,11 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
     - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로, yarn은 `--network-timeout 60000`을 받는다. pnpm에 이 값을 `--config.` 설정으로 주면 pnpm 10이 글자로 비교해(`"2000"`이 `"10000"`보다 큼) 모든 내려받기를 `minTimeout is greater than maxTimeout`으로 끝낸다(10.28.0 실측). 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다(실측).
   - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
   - yarn 1: `install --frozen-lockfile --ignore-scripts --no-bin-links --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
+- **lockfile이 맞지 않을 때 한 번 더.** 고정 설치가 `lockfile_outdated`로 끝나면 같은 작업 사본에서 lockfile을 고정하지 않는 설치를 한 번 더 실행한다([A156](DECISIONS.md)). 다른 사유는 다시 시도하지 않는다.
+  - 바뀌는 것은 lockfile 방식 하나다. pnpm은 `--no-frozen-lockfile`, yarn 1은 `--pure-lockfile`(lockfile을 읽고 쓰지 않음), npm은 `ci` 대신 `install --no-save`(lockfile을 읽고 쓰지 않음)다. `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다. 실행 이름은 `<관리자>.install_unfrozen`이다.
+  - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
+  - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`(맞지 않는 lockfile의 수라서)이며 `counts.prepared`는 설치된 최상위 패키지 수다. tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다. 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
+  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
 - **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측). 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함). yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
 - **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
 - **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
@@ -959,13 +964,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다.
   - 설치 루트 아래의 모든 `package.json`을 보므로 workspace 멤버가 아닌 시험 자료의 `package.json`도 설치를 막을 수 있다.
 - **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
-- **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
+- **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다. 기록에 `lockfile_not_frozen`이 있으면 그것도 남긴다.
   - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
     - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.
   - 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다.
   - gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
 - **사유.**
-  - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않음)
+  - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않고, 고정하지 않은 설치도 다시 `lockfile_outdated`로 끝남)
   - `lockfile_version_unsupported`
   - `lockfile_format_unsupported`
   - `manifest_invalid`
@@ -1337,6 +1342,8 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 | `go.modedit` | `go mod edit -json` | module path와 디렉터리 `replace` |
 | `go.list` | `go list -e -json=Dir,ImportPath,Name,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Incomplete,Error,DepsErrors <patterns>` | 패키지·파일 inventory |
 | `go.vet` | `go vet -json <patterns>` | 진단 |
+| `go.list.compiled` | `go list -e -export -test -json=ImportPath,ForTest,Incomplete,Error,DepsErrors <patterns>` | 첫 `go.vet`이 패키지 타입 오류로 끝났을 때만: 컴파일되는 패키지 확인 |
+| `go.vet.split` | `go vet -json <컴파일되는 패키지>` (`GOFLAGS=-overlay=…`) | 그때만: 정본 진단([두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행)) |
 
 앞 단계가 취소·timeout·미지원·거부·정리 불확실로 끝나면 뒤 단계를 실행하지 않는다. scratch는 `<Scratch>/go-vet/<task>/{exec/, observations.json, gocache/, gopath/, tmp/, config/}`다.
 
@@ -1376,13 +1383,13 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 | 11 | `matched no packages` | unsupported / `no_analyzable_packages` | configuration_error |
 | 12 | 출력 잘림·불완전 | failed / `output_truncated` | execution_error |
 | 13 | JSON 손상·형태 오류 | failed / `output_unparsed` | execution_error |
-| 14 | 패키지 타입 오류 | failed / `package_errors` | execution_error |
+| 14 | 패키지 타입 오류(두 번째 실행으로 분석한 패키지가 없거나 두 번째 실행에도 남음) | failed / `package_errors` | execution_error |
 | 15 | vet 기타 비정상 exit · list 오류 · analyzer 오류 | failed / `vet_failed`·`package_load_error`·`analyzer_error` | execution_error |
 | 16 | vet exit 0이지만 분석 패키지 0개 | unsupported / `no_analyzable_packages` | configuration_error |
 
 `partial_parse`는 실패했는데 vet stdout을 일부 읽은 경우에만 true다. 오프라인에서 의존 모듈이 없으면 내려받지 않고 `dependency_unavailable`(또는 `go_modules_not_cached`)이며 빈 scratch 모듈 캐시에 모듈 파일이 생기지 않는다(go 명령은 `cache/download/…/@v/<버전>.lock` 잠금 파일만 만든다).
 
-**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
+**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 두 번째 실행이 더한 실행 이름(`go.list.compiled`·`go.vet.split`)과 선택 필드(`coverage.units_not_analyzed`, inventory의 `test_files_not_analyzed`) 말고는 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
 
 - `rule_id`는 analyzer 이름이고 `raw_severity`는 항상 null이다. 메시지의 workspace 접두는 상대 경로로, GOROOT·모듈 캐시·scratch·스냅샷 경로는 `$GOROOT` 같은 이름으로 바꾼다.
 - ID는 `obs_` + sha256(도구, package key, rule, 정규화 위치, 메시지, 같은 튜플 순번) 앞 20자다. `raw_ref`는 `go.vet` stdout의 sha256, 최상위 값 순번, RFC 6901 JSON pointer, byte 범위다. `stream_index`는 ID에 넣지 않는다.
@@ -1401,6 +1408,7 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 3. `go mod edit -json` — 모듈 경로와 replace. 스냅샷 밖 filesystem replace는 `go list` 전에 거부(`skipped_policy`, `replace_outside_snapshot`)
 4. `go list -e -json=<필드> ./...` — 같은 build context의 패키지 목록(처리·무시 파일 결정)
 5. `staticcheck -f json -checks SA*,U1000,-SA1014,-SA1017,-SA2000,-SA2002,-SA4021,-SA5009 -tests=true -show-ignored ./...`
+6. 5가 패키지 타입 오류(`compile` 레코드)로 끝났을 때만 `go list -e -export -test …`(`go.list.compiled`)와 컴파일되는 패키지의 같은 검사(`staticcheck.split`, [두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행))
 
 **규칙 팩 `codeye-go-staticcheck` v2.** SA(정확성·동시성·테스트·죽은 코드·성능)와 U1000(미사용 코드)을 실행하고 S1·ST는 실행하지 않는다. 제외한 SA 검사는 go vet 중복이다. `-checks`가 저장소 `staticcheck.conf`의 checks를 대체하므로 `repository_config=overridden`, `config_files=[]`다. 범주는 SA1019·U1000 → maintainability, SA2 → concurrency, SA3 → test_gap, SA6 → performance, 나머지 → correctness다. 원문 severity(`error`)는 그대로 둔다.
 
@@ -1421,7 +1429,7 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 | exit 1, 검사 레코드만, stderr 정상 | succeeded / `success_with_findings` |
 | exit 1, `ignored` 레코드만 | succeeded / `success_without_findings`(관찰은 모두 `suppressed`) |
 | exit 0 + stderr `matched no packages` | unsupported / `no_analyzable_packages` |
-| exit 1 + `compile` 레코드(타입 오류) | failed / `package_errors`, 다른 패키지 관찰 보존, 처리 파일 모름 |
+| exit 1 + `compile` 레코드(타입 오류) | 두 번째 실행이 정한다. 분석한 패키지가 없거나 두 번째 실행에도 남으면 failed / `package_errors`, 다른 패키지 관찰 보존, 처리 파일 모름 |
 | 오프라인 의존 누락, toolchain 부족, go.mod 모듈 누락 | failed / `dependency_unavailable`·`toolchain_unavailable`·`go_module_missing`(configuration_error). 받기를 끈 노드의 캐시에 없는 모듈은 unsupported / `go_modules_not_cached`(go vet과 같다) |
 | exit 1 + `err:`만, exit 2, signal | failed / `staticcheck_failed` |
 | exit 0인데 레코드 있음 | failed / `exit_status_mismatch` |
@@ -1442,6 +1450,25 @@ Staticcheck는 go vet을 실행하지 않는 별도 엔진이다. 같은 구성�
 | SA5009 | printf |
 
 SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
+
+### 타입 오류 패키지를 뺀 두 번째 실행
+
+go vet, Staticcheck, errcheck는 패키지마다 타입을 검사한다. 한 패키지가 타입 검사에 실패하면 go vet·Staticcheck는 `package_errors`로 끝나고 errcheck는 처음 깨진 패키지에서 멈춘다(종료 2, `errors while loading package`). 시험 파일 하나가 cgo로만 정의되는 이름을 쓰는 것만으로도 그렇다(`CGO_ENABLED=0`). 이때 워커는 컴파일되는 패키지만 한 번 더 분석한다([A155](DECISIONS.md)).
+
+1. **컴파일 확인.** `go list -e -export -test -json=ImportPath,ForTest,Incomplete,Error,DepsErrors <patterns>`(`go.list.compiled`, errcheck는 `-mod` 플래그를 함께 준다)로 패키지를 나눈다.
+   - 패키지와 시험 변형이 모두 컴파일됨: 그대로 분석한다.
+   - 패키지는 컴파일되고 시험 변형(`ForTest`가 그 패키지)만 안 됨: 시험 파일 없이 분석한다(사유 `tests_failed_typecheck`).
+   - 패키지 자신이 안 됨(`failed_typecheck`) 또는 그런 패키지를 import해 `DepsErrors`만 있음(`imports_failed_package`): 뺀다.
+2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay(`{"Replace":{"<파일>":""}}`, 작업 사본의 두 경로 형태 모두)가 그 파일을 지운다. overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다. 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다.
+3. **결과.** 두 번째 실행이 정본이다. 관찰의 `raw_ref`는 그 실행을 가리키고, 첫 실행과 컴파일 확인도 실행 기록과 stream으로 남는다. 분석한 패키지가 하나 이상이고 두 번째 실행이 성공 조건을 채우면 작업은 성공한다.
+   - 뺀 패키지는 inventory(go vet)·단위(Staticcheck)에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다. 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다(go vet inventory의 `test_files_not_analyzed`).
+   - `coverage.units_not_analyzed`에 패키지마다 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이 남는다. 64개까지다.
+   - 제약 `packages_not_analyzed`(뺀 패키지가 있음), `package_tests_not_analyzed`(시험 파일 없이 분석한 패키지가 있음)가 남는다.
+   - 성공한 Staticcheck envelope에는 tool error가 없어야 하므로 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled` stream에 있다.
+4. **미사용 코드.** 시험 파일 없이 분석한 패키지의 Staticcheck U1000 결과는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되기 때문이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 특정 호출의 결과를 버린 곳을 본다), errcheck는 버린 오류만 본다.
+5. **보고서.** 성공한 작업의 `units_not_analyzed`는 정적 분석 공백 한 줄씩이다. 코드는 `packages_not_analyzed` 또는 `package_tests_not_analyzed`, 대상은 `<작업 key> · <디렉터리>`, 상세는 사유다.
+
+분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류, 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
 
 ## C/C++ 팩
 
@@ -1510,7 +1537,7 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 
 - **계획 조건.** 쓸 수 있는 C/C++ 분석기(cppcheck, clang-tidy, GCC 중 하나)가 있고, 정적 계획에 그 작업이 있고, 범위에 번역 단위가 있고, 스냅샷에 compile DB가 없어야 한다. 프로젝트는 상위 디렉터리에 `CMakeLists.txt`가 없는 가장 바깥 `CMakeLists.txt` 디렉터리 중 범위 안 번역 단위를 가진 것이다. 데이터 디렉터리(숨은·`testdata`·`vendor`·`node_modules`) 아래는 프로젝트가 아니다. 얕은 경로부터 최대 8개다. manifest와 범위만으로 정한다.
   - CMake 프로젝트가 하나도 없으면(POSIX 노드에서만) 같은 규칙으로 make 계열 프로젝트를 고른다. `configure.ac`·`configure.in`이 있는 디렉터리는 autotools 프로젝트, `Makefile`·`makefile`·`GNUmakefile`만 있는 디렉터리는 make 프로젝트이고, 같은 디렉터리에 둘 다 있으면 autotools다. 상위에 make 계열 프로젝트가 없는 가장 바깥 디렉터리만 고른다(하위 디렉터리의 Makefile은 상위의 재귀 make가 읽는다). CMake 프로젝트가 있는 스냅샷에서는 make 계열을 읽지 않는다.
-- **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed` 또는 `repository_code_not_offered`, 제약 `compile_db_generation_not_allowed`)로 끝난다.
+- **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed`, `repository_code_not_offered`, `repository_code_from_fork` 가운데 하나, 제약 `compile_db_generation_not_allowed`)로 끝난다.
 - **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`), make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다. 다운로드하지 않는다. 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`, `LANG=C.UTF-8`(executor가 HOME·TMP를 task 전용으로 더함)뿐이며, configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다. 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
   - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다. autotools 프로젝트는 `sh`가 더 필요하고(없으면 그 프로젝트는 제약 `configure_shell_not_found`), 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다(없으면 `autoreconf_not_found`). configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
 - **실행.** 프로젝트마다 `cmake -S <작업 사본>/<프로젝트> -B <작업 사본>/.codeye/compile-db/<n> -G "Unix Makefiles"|Ninja -DCMAKE_MAKE_PROGRAM=<절대 경로> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -Wno-dev --no-warn-unused-cli`를 cwd=build 디렉터리, 제한시간 5분, 출력 1 MiB로 실행한다.

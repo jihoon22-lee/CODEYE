@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -332,12 +333,13 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	if err := DisableTelemetry(env, filepath.Join(taskDir, "config")); err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 	}
+	runEnv := env
 	spec := func(args ...string) executor.Spec {
 		return executor.Spec{
 			Executable: h.cfg.GoExecutable, Args: args,
 			WorkspaceRoot: workspace, Dir: filepath.Join(workspace, filepath.FromSlash(pt.ModuleDir)),
 			ProtectedRoots: protected, TempParent: dirs["tmp"],
-			Env: env, Timeout: h.cfg.Timeout,
+			Env: runEnv, Timeout: h.cfg.Timeout,
 			StdoutLimit: h.cfg.StdoutLimit, StderrLimit: h.cfg.StderrLimit, Redact: redact,
 		}
 	}
@@ -351,7 +353,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 		}
 		res := runner.Run(ctx, spec(args...))
 		switch name {
-		case execVet:
+		case execVet, execVetSplit:
 			orderVetStreams(&res)
 		case execList:
 			orderStderr(&res)
@@ -413,6 +415,34 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 		return n, sha256Hex(b), true
 	}
 	doc := assemble(in)
+	if !writeFailed && !in.Cancelled && SplitTrigger(doc.Outcome.Reason) {
+		// Packages that do not type-check stopped the run: ask which
+		// compile and vet those once more (A155).
+		compiled, ok := run(ExecCompiled, CompiledArgs(pt.Patterns)...)
+		in.Compiled = compiled
+		writeFailed = writeFailed || (compiled != nil && !ok)
+		split, parsed := SplitOf(compiled, in.List)
+		flags, overlayErr := "", error(nil)
+		if parsed && len(split.NoTests) > 0 {
+			stream, _, _ := ParseList(in.List.Stdout.Data)
+			flags, overlayErr = WriteOverlay(filepath.Join(taskDir, "overlay.json"), roots, TestFilesOf(stream, split.NoTests, pt.ModuleDir, roots))
+		}
+		if !writeFailed && parsed && overlayErr == nil && len(split.Patterns()) > 0 {
+			second := in
+			second.Split, second.FirstVet = &split, in.Vet
+			runEnv = maps.Clone(env)
+			runEnv["GOFLAGS"] = flags
+			second.Vet, ok = run(execVetSplit, append([]string{"vet", "-json"}, split.Patterns()...)...)
+			runEnv = env
+			writeFailed = writeFailed || (second.Vet != nil && !ok)
+			second.Cancelled = in.Cancelled
+			second.Drift = workspaceDrift(workspace, files, modules, pt.ModuleDir)
+			in = second
+		}
+		// Without a second run the first run's failure stands; the probe is
+		// recorded with it.
+		doc = assemble(in)
+	}
 	result := analysis.TaskResult{Status: doc.Outcome.TaskStatus, Executions: executions, Limitations: doc.Limitations}
 	if shared && len(executions) > 0 {
 		result.BuildCache = job.BuildCacheRecord()
@@ -550,4 +580,21 @@ func workspaceDrift(workspace string, files map[string]source.Entry, modules []s
 		}
 	}
 	return drift
+}
+
+// SplitOf reads the compile probe against the task's go list: the packages
+// the list reported are the ones classified.
+func SplitOf(compiled, list *executor.Result) (Split, bool) {
+	if compiled == nil || list == nil || !pack.ExitedZero(compiled) || !pack.StreamsComplete(compiled) {
+		return Split{}, false
+	}
+	stream := parseListStream(list.Stdout.Data)
+	if stream.UnparsedBytes != 0 {
+		return Split{}, false
+	}
+	listed := make([]string, 0, len(stream.Packages))
+	for _, p := range stream.Packages {
+		listed = append(listed, p.ImportPath)
+	}
+	return ParseCompiled(compiled.Stdout.Data, listed)
 }
