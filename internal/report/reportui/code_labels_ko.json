@@ -12,7 +12,7 @@
     "acknowledged": "확인함",
     "accepted_risk": "위험 수용",
     "false_positive": "오탐",
-    "fixed_by_user": "사용자가 수정함",
+    "fixed_by_user": "수정함",
     "suppressed": "숨김"
   },
   "model_reasons": {
@@ -243,7 +243,7 @@
     "hash_mismatch": "받은 패키지의 hash가 요구사항과 다름 (실패)",
     "history_not_scanned": "비밀값은 작업 사본만 검사했고 git 이력은 검사하지 않음 (범위 공백, 0건 통과 아님)",
     "host_target_only": "호스트 target 하나만 검사해 다른 target용 코드는 보지 않음 (범위 공백, 결함 아님)",
-    "hypothesis_not_shipped": "시험·예제·벤치마크·생성물·외부 코드 경로의 도구 진단과 줄에 대한 해석 가설 — 모델 검증의 결과는 그대로 두고 조치 항목이나 미확정 후보로 세지 않음 (참고)",
+    "hypothesis_not_shipped": "시험·예제·벤치마크·생성물·외부 코드 경로의 도구 진단을 AI가 해석한 것 — 먼저 확인할 항목에 넣지 않음 (참고)",
     "import_contract_witness_unmapped": "깨진 import 계약의 근거 import를 소스 줄에 연결하지 못해 위치 없는 관찰로 남김 (참고)",
     "import_linter_configuration_absent": "선언된 Python import 계약을 찾지 못함",
     "import_linter_contract_check_failed": "Import Linter가 계약 검사를 수행하지 못함",

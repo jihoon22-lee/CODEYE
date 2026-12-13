@@ -65,7 +65,7 @@ func TestProjectOpeningSelectsLocatedProductionReview(t *testing.T) {
 	if decision.Title != "불일치 계약" || len(decision.Sources) != 2 || decision.Sources[0].Location != "README.md:2-7" || decision.Action == nil {
 		t.Fatalf("the documented behavior and independent high priority action should both appear: %+v", decision)
 	}
-	if decision.Action.Title != "재현된 조치" || decision.Action.State != "실행으로 재현" || decision.Action.Source.Location != "store.py:12-27" {
+	if decision.Action.Title != "재현된 조치" || decision.Action.State != "재현됨" || decision.Action.Source.Location != "store.py:12-27" {
 		t.Fatalf("the overview should identify evidence for the strongest independent action: %+v", decision.Action)
 	}
 	v.R.Findings = f[4:6]

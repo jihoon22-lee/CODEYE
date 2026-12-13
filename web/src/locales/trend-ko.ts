@@ -1,7 +1,7 @@
 // The project trend tab (docs/REPORT.md#프로젝트-추세). Labels are nouns; sentences are 합니다체.
 export const trendKo = {
   title: '추세',
-  mergedIntro: '여러 검토 범위가 같은 결함으로 낸 AI 코드 검토 결과를 한 발견으로 합치는 보고서부터는 그 결함을 조치 항목에서 한 번만 셉니다. 그 전 보고서보다 조치 항목이 줄어도 해결된 것이 아닐 수 있어, 합친 수를 표에 적습니다. 새로 생긴 것과 해결된 것은 합친 결과도 함께 비교하므로 이 변화로 달라지지 않습니다.',
+  mergedIntro: '같은 결함을 한 항목으로 합치는 보고서부터 먼저 확인할 항목이 줄 수 있습니다. 줄어도 해결된 것은 아닐 수 있습니다.',
   merged: (n: number) => `같은 결함으로 합친 결과 ${n}건은 한 번만 셈`,
   loading: '추세를 불러오는 중…',
   loadFailed: '추세를 불러오지 못했습니다.',
@@ -15,7 +15,7 @@ export const trendKo = {
   partialAnswer: '일부만 계산됐습니다. 다시 불러오면 이어서 계산합니다.',
   partialReload: '다시 불러오기',
   chartLabel: '실행별 추세 그래프',
-  panels: { actionable: '조치 항목', change: '새로 생긴 것 · 해결된 것', duration: '걸린 시간' },
+  panels: { actionable: '먼저 확인할 항목', change: '새로 생긴 것 · 해결된 것', duration: '걸린 시간' },
   // Marks drawn in the chart; the legend below names them.
   marks: {
     noNumbers: '✕',
@@ -27,8 +27,8 @@ export const trendKo = {
   // The short date under a run's column; the full name is the link's.
   axisDate: (at: Date) => `${at.getMonth() + 1}/${at.getDate()}`,
   legend: {
-    completed: '● 완료한 실행의 조치 항목',
-    partial: '△ 일부 완료한 실행의 조치 항목',
+    completed: '● 완료한 실행',
+    partial: '△ 일부 완료한 실행',
     noNumbers: '✕ 보고서 없음·실패·취소 (수를 세지 않음)',
     line: '선: 비교한 직전 실행과 이음',
     newBar: '▲ 새로 생긴 것 (위)',
@@ -36,7 +36,7 @@ export const trendKo = {
     limited: '* 일부만 셈 (세지 않은 수는 표에 있음)',
     notCompared: '– 비교하지 않음',
   },
-  columns: { run: '실행', status: '상태', actionable: '조치 항목', added: '새로 생긴 것', resolved: '해결된 것', leftOut: '세지 않은 것', duration: '걸린 시간', baseline: '비교 기준' },
+  columns: { run: '실행', status: '상태', actionable: '먼저 확인할 항목', added: '새로 생긴 것', resolved: '해결된 것', leftOut: '세지 않은 것', duration: '걸린 시간', baseline: '비교 기준' },
   caption: '실행별 추세 (최신순)',
   pullRequest: (n: number) => `pull request #${n}`,
   pathsScope: '일부 경로',
@@ -62,7 +62,7 @@ export const trendKo = {
   } as Record<string, string>,
   reasonUnknown: (raw: string) => `이 화면이 모르는 이유 (${raw})`,
   point: (parts: string[]) => parts.join(' · '),
-  pointActionable: (n: number) => `조치 항목 ${n}개`,
+  pointActionable: (n: number) => `먼저 확인할 항목 ${n}건`,
   pointPartial: '일부 완료',
   pointChange: (added: number, resolved: number) => `새로 생긴 것 ${added}개 · 해결된 것 ${resolved}개`,
   pointDuration: (text: string) => `걸린 시간 ${text}`,

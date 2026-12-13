@@ -2,7 +2,7 @@
 // They match the saved export's wording (internal/report/messages_actions_ko.go).
 export const reportActionsKo = {
   heading: '먼저 확인할 항목',
-  lead: (n: number) => `코드를 읽어 근거를 확인했거나 실행으로 재현한 항목 ${n}건입니다. 심각도가 높은 순서로 나열합니다.`,
+  lead: (n: number) => `재현됨·문제 의심 항목 ${n}건입니다. 심각도 순입니다.`,
   leadCodeFree: '코드 미포함으로 내보내 서술과 코드 발췌는 생략했습니다. 위치와 검증 상태만 표시합니다.',
   leadPartial: '일부 AI 검토 결과만 확보했습니다. 아래는 확보한 결과에서 근거를 확인한 항목입니다.',
   severity: (name: string) => `심각도 ${name}`,
@@ -13,8 +13,8 @@ export const reportActionsKo = {
   limitation: '판단 범위',
   evidenceLink: (evidence: number, counter: number) => `근거와 반대 근거 보기 (근거 ${evidence}건 · 반대 근거 ${counter}건)`,
   noticesOnly: '아래 항목은 사람이 확인해야 할 알림입니다.',
-  notAssessed: '이번 분석에서는 코드에서 조치할 항목을 판단하지 못했습니다.',
-  nonePartial: '일부 AI 검토 결과만 확보했으므로 확보하지 못한 범위에는 조치 항목이 있을 수 있습니다.',
+  notAssessed: '이번 분석에는 AI 코드 검토 결과가 없습니다.',
+  nonePartial: 'AI 코드 검토 결과를 일부만 받아, 나머지 범위에는 확인할 항목이 있을 수 있습니다.',
   noneNotAProof: '결함이 없다는 뜻이 아닙니다. 위 범위에서 근거로 지지하거나 재현한 항목을 찾지 못했다는 뜻입니다.',
   noAcceptedReview: '수락한 AI 코드 검토 결과가 없습니다.',
   // The AI review state under the lead and in the coverage line, as the exports
@@ -27,7 +27,7 @@ export const reportActionsKo = {
   // The coverage line's partial review sentence of a revision of an earlier
   // builder, as the screen worded it before the builder stored the opening.
   modelPartial: '일부 AI 검토 결과만 확보했습니다.',
-  allJudged: (n: number) => `조치 항목 ${n}건 모두 게시 뒤 사람이 판정을 기록해 이 목록에서 뺐습니다. 판정은 이전 실행과 비교에서 확인합니다.`,
+  allJudged: (n: number) => `먼저 확인할 항목 ${n}건은 모두 판정을 기록해 목록에서 뺐습니다.`,
   othersCandidates: (n: number) => `추가 확인이 필요한 후보 ${n}건이 아래에 있습니다.`,
   othersSecondary: (n: number) => `예제·시험 등 부차 경로의 항목 ${n}건이 아래에 있습니다.`,
   othersMismatch: (n: number) => `문서와 구현이 어긋난 항목 ${n}건이 아래에 있습니다.`,
@@ -42,15 +42,15 @@ export const reportActionsKo = {
   openComparison: '대조 근거 보기',
   interpretation: 'AI의 문서·코드 검토',
   candidates: (n: number) => `추가 확인이 필요한 후보 ${n}건`,
-  candidatesNote: '검증이 끝나지 않았거나(판단 보류) 검증 전인 모델 후보입니다. 확인하기 전에는 조치 항목으로 세지 않습니다.',
+  candidatesNote: '판단 보류이거나 미검토인 AI 후보입니다.',
   secondary: (n: number) => `예제·시험 입력 등에서 발견한 항목 ${n}건`,
   secondaryNote: '제품 코드가 아닌 경로(예제·시험 입력 등)의 항목입니다. 검증 상태는 항목마다 표시합니다.',
   secondaryNotShipped: (n: number) => ` · 이 중 배포 코드를 인용하지 않아 검증하지 않은 모델 후보 ${n}건`,
   secondaryHypotheses: (n: number) => ` · 이 중 배포 코드가 아닌 경로의 도구 진단에 대한 모델 해석 가설 ${n}건`,
-  hypothesisNotShippedLabel: '조치 항목 아님',
-  hypothesisNotShippedText: '배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 도구 진단과 줄에 대한 해석 가설입니다. 검증 상태는 모델 검증의 결과 그대로이고, 조치 항목이나 미확정 후보로 세지 않습니다.',
+  hypothesisNotShippedLabel: '제품 코드 아님',
+  hypothesisNotShippedText: '제품 코드가 아닌 곳의 도구 진단을 AI가 해석한 것입니다. 먼저 확인할 항목에는 넣지 않습니다.',
   notShippedLabel: '검증하지 않음',
-  notShippedText: '배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 줄만 인용한 조사 후보라 검증 요청에 보내지 않았습니다. 조치 항목이나 미확정 후보로 세지 않습니다.',
+  notShippedText: '제품 코드가 아닌 곳(테스트·예제·생성·외부 코드)만 가리킨 후보라 검토하지 않았습니다.',
   openFinding: '근거 보기',
   diagnostics: (diagnostics: number, rules: number, tools: number) => `도구 진단 ${diagnostics}건 (규칙 ${rules}종, 도구 ${tools}종)`,
   diagnosticsNote: '정적 분석 도구가 보고한 진단이며 결함으로 확인된 것이 아닙니다. 분석기와 규칙별로 묶었고 규칙을 펼치면 위치가 나옵니다.',
@@ -59,7 +59,7 @@ export const reportActionsKo = {
   diagnosticCount: (n: number) => `${n}건`,
   diagnosticMore: (n: number) => `외 ${n}곳은 정적 분석 탭과 JSON에 있습니다.`,
   diagnosticsTriaged: (diagnostics: number, decided: number, unclear: number, rules: number, tools: number) => `도구 진단 ${diagnostics}건 · 문제 또는 무해로 분류 ${decided}건 · 판단할 수 없음 ${unclear}건 (규칙 ${rules}종, 도구 ${tools}종)`,
-  diagnosticsTriageNote: '정적 분석 도구가 보고한 진단을 모델이 코드 단위로 묶어 분류한 결과입니다. 분류는 결함 확인이 아니며, 문제로 분류한 묶음은 검증을 거쳐 조치 항목이나 추가 확인 후보가 됩니다. 분류 결과별, 분석기와 규칙별로 묶었고 기본 심각도는 분석기 팩의 규칙 계열 표가 정합니다.',
+  diagnosticsTriageNote: 'AI가 코드 단위로 묶어 분류했습니다. 문제 의심 묶음은 AI 항목이 되어 따로 검토합니다.',
   diagnosticBucket: {
     attention: (n: number) => `확인이 필요한 진단 ${n}건`,
     refuted: (n: number) => `검증에서 반증된 진단 ${n}건`,

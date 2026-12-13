@@ -217,7 +217,7 @@ test('action cards keep status, line numbers and expanders inside phone and desk
     <section class="report-actions"><div class="report-group" data-tone="action">
     <article class="card report-action-card" data-severity="high"><div class="card-body">
       <header class="report-action-head"><h6>재시도 반복에서 앞선 시도의 오류를 덮어씀</h6>
-        <p class="report-action-badges"><span class="report-status-badge" data-tone="ready">근거 있음</span><span class="report-action-severity">심각도 높음</span></p></header>
+        <p class="report-action-badges"><span class="report-status-badge" data-tone="ready">문제 의심</span><span class="report-action-severity">심각도 높음</span></p></header>
       <dl class="report-action-rows"><div><dt>확인된 발생 조건</dt><dd>send가 두 번 이상 실패하는 경우</dd></div><div><dt>영향</dt><dd>재시도가 모두 실패하면 첫 실패의 원인을 로그에서 찾을 수 없다.</dd></div></dl>
       <div class="report-selected-source" data-wrap="true"><p class="report-excerpt-label"><code class="report-path-text">${longPath}</code></p>
         <pre class="source-window" tabindex="0" data-mode="short"><code>${line(3, 'func Forward() error {')}${line(4, '\t' + 'err = sendWithAVeryLongName(' + 'argument, '.repeat(12) + ')')}</code></pre></div>
@@ -280,7 +280,7 @@ for (const surface of ['web panel', 'saved HTML']) {
         <div data-count="long"><dt>${long('count-label')}</dt><dd>3</dd></div></dl>
       <section class="report-actions"><div class="report-group" data-tone="action">
       <article class="card report-action-card" data-severity="medium"><div class="card-body">
-        <header class="report-action-head"><h6>${long('title')}</h6><p class="report-action-badges"><span class="report-status-badge" data-tone="ready">근거 있음</span><span class="report-action-severity">심각도 보통</span></p></header>
+        <header class="report-action-head"><h6>${long('title')}</h6><p class="report-action-badges"><span class="report-status-badge" data-tone="ready">문제 의심</span><span class="report-action-severity">심각도 보통</span></p></header>
         <dl class="report-action-rows">${row('발생 조건(가정)', 'condition')}${row('영향', 'impact')}</dl>${source}
         <dl class="report-action-rows">${row('개선 방향', 'recommendation')}${row('확인 방법', 'check')}${row('판단 범위', 'limit')}</dl>
         <button type="button" class="btn btn-sm btn-ghost-primary report-card-action">근거와 반대 근거 보기 (근거 3건 · 반대 근거 0건)</button>
@@ -296,7 +296,7 @@ for (const surface of ['web panel', 'saved HTML']) {
         <ul class="report-action-list"><li><div class="report-action-list-head"><strong>${long('not-shipped-title')}</strong><span class="report-status-badge" data-tone="attention">검증 전</span><span class="report-action-severity">심각도 낮음</span></div>
           <code class="report-path-text">${long('not-shipped-path')}</code>
           <p><strong>검증하지 않음</strong> 배포 코드가 아닌 경로의 줄만 인용한 조사 후보라 검증 요청에 보내지 않았다(검증 상태 unreviewed, 한계 candidate_not_shipped). ${long('not-shipped-text')}</p></li>
-          <li><div class="report-action-list-head"><strong>${long('hypothesis-title')}</strong><span class="report-status-badge" data-tone="ready">근거 있음</span><span class="report-action-severity">심각도 낮음</span></div>
+          <li><div class="report-action-list-head"><strong>${long('hypothesis-title')}</strong><span class="report-status-badge" data-tone="ready">문제 의심</span><span class="report-action-severity">심각도 낮음</span></div>
           <code class="report-path-text">${long('hypothesis-path')}</code>
           <p><strong>조치 항목 아님</strong> 배포 코드가 아닌 경로(시험·예제·벤치마크·생성물·외부 코드)의 도구 진단과 줄에 대한 해석 가설이다. 검증 상태는 모델 검증의 결과 그대로이고, 조치 항목이나 미확정 후보로 세지 않는다(한계 hypothesis_not_shipped). ${long('hypothesis-text')}</p></li></ul></details>
       <details class="card report-disclosure" id="tool-diagnostics" open><summary>도구 진단 853건 중 238건 판정(문제·무해), 120건 판단 보류 (규칙 41종, 도구 3종)</summary>

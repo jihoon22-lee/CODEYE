@@ -8,7 +8,7 @@ func init() {
 		"keyfacts.findings":         "발견",
 		"keyfacts.severity_other":   "심각도 미상",
 		"keyfacts.index":            "발견 %d건",
-		"keyfacts.index_refuted":    " · 반증됨 %d건",
+		"keyfacts.index_refuted":    " · 문제 아님 %d건",
 		"keyfacts.index_default":    "기본 목록 %d건",
 		"keyfacts.index_reference":  "참고 %d건",
 		"keyfacts.index_judged":     "판정한 항목 %d건",

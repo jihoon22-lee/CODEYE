@@ -154,7 +154,7 @@ func TestActionCardsLeadAndCarryTheFixAndTheCheck(t *testing.T) {
 			for _, want := range []string{
 				Korean.Label("opening.condition.verified"), "send가 두 번 이상 실패하는 경우", Korean.Label("opening.condition.assumed"),
 				Korean.Label("opening.impact"), "func Forward() error", Korean.Label("opening.recommendation"), "errors", Korean.Label("opening.verification"),
-				"근거 있음", "실행으로 재현", "호출자가 오류를 따로 기록하는지는 확인하지 못했다",
+				"문제 의심", "재현됨", "호출자가 오류를 따로 기록하는지는 확인하지 못했다",
 				"근거와 반대 근거 보기", "반대 근거 1건",
 			} {
 				if !strings.Contains(out, want) && !strings.Contains(out, mdText(want)) {
@@ -320,7 +320,7 @@ func TestCodeFreeActionCards(t *testing.T) {
 				t.Fatalf("%s: a code-free export shows %q", name, hidden)
 			}
 		}
-		for _, want := range []string{"gateway.go:3-16", "근거 있음", Korean.Label("actions.lead_code_free")} {
+		for _, want := range []string{"gateway.go:3-16", "문제 의심", Korean.Label("actions.lead_code_free")} {
 			if !strings.Contains(out, want) && !strings.Contains(out, mdText(want)) {
 				t.Fatalf("%s: a code-free export lacks %q", name, want)
 			}

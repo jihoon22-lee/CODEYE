@@ -554,7 +554,7 @@ describe('analysis sections', () => {
 
     const overview = screen.getByRole('tabpanel', { name: t.sections.overview });
     const judgment = within(overview).getByRole('region', { name: finding.title });
-    expect(within(judgment).getByText('코드 검토로 확인')).toBeTruthy();
+    expect(within(judgment).getByText('문제 의심')).toBeTruthy();
     expect(within(judgment).getByText(finding.impact)).toBeTruthy();
     expect(judgment.textContent).toContain(finding.recommendation);
     expect(overview.querySelectorAll('.report-executive')).toHaveLength(1);
@@ -563,7 +563,7 @@ describe('analysis sections', () => {
     expect(within(overview).queryByText(t.counts.total)).toBeNull();
     finding.validation = 'reproduced';
     rerender(<ReportDocument report={report} />);
-    expect(within(judgment).getByText('실행으로 재현')).toBeTruthy();
+    expect(within(judgment).getByText('재현됨')).toBeTruthy();
   });
 
   it('offers one collapsed glossary using only the rendered decision and its citation', () => {
@@ -1563,7 +1563,7 @@ describe('static analysis section page markers', () => {
 
   it('keeps the structure limit line while what CCN and clones mean is in the guide', () => {
     const section = page(/^구조/, 'metrics');
-    expect(section.textContent).toContain('구조 지표는 임계값을 넘은 측정값이며 결함이 아닙니다');
+    expect(section.textContent).toContain('기준값을 넘은 측정값입니다. 결함으로 세지 않습니다');
     expect(section.textContent).not.toContain('독립 경로를 나타내는 값입니다');
     expect(section.textContent).not.toContain('토큰 흐름이 반복되는 블록을 쌍으로 셉니다');
   });

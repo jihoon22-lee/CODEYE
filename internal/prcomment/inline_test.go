@@ -328,7 +328,7 @@ func TestLineCommentTextIsInert(t *testing.T) {
 		}
 	}
 	link := "https://codeye.example/#/projects/" + project + "/runs/" + runA + "/findings/review_investigate_1"
-	for _, want := range []string{"AI 코드 검토", "출처 구분: AI 코드 검토 후보", "심각도: 높음", "검증: ", "(" + link + ")", InlineMarker(m.inline.rows[0].ID)} {
+	for _, want := range []string{"AI 코드 검토", "출처 구분: AI 후보", "심각도: 높음", "AI 판단: ", "(" + link + ")", InlineMarker(m.inline.rows[0].ID)} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("comment lacks %q:\n%s", want, body)
 		}
