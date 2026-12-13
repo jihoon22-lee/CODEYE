@@ -89,6 +89,11 @@ func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job)
 	applied, notRun, unusable := false, false, false
 	var proven []obsdoc.Document
 	withhold := func(d obsdoc.Document) {
+		// Files it kept from the model without reporting there (public
+		// values, A158) are withheld like reported ones.
+		for _, p := range d.WithheldFromModel {
+			out.withheld[p] = true
+		}
 		for _, o := range d.Observations {
 			if o.Path != nil {
 				out.withheld[*o.Path] = true

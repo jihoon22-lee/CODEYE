@@ -67,7 +67,9 @@ func (w *worker) acquire(a *attempt) string {
 		}
 	case job.Source.Kind == "local":
 		if err = source.CheckProtected(job.Source.ApprovedRoot, job.Source.RelativePath, job.Source.ProtectedDirs); err == nil {
-			s, err = source.AcquireLocal(a.ctx, job.Source.ApprovedRoot, job.Source.RelativePath, w.hello.DataRoot, w.limits())
+			// The files withheld for a secret-like name are scanned for
+			// secrets while they are read, never copied (A159).
+			s, err = source.AcquireLocalScanned(a.ctx, job.Source.ApprovedRoot, job.Source.RelativePath, w.hello.DataRoot, w.limits(), w.baseScanner(a))
 		}
 		reason = sourceReason(err)
 	case job.Source.Kind == "git":
@@ -84,6 +86,9 @@ func (w *worker) acquire(a *attempt) string {
 		}
 		opts.Token = token
 		a.anyProc.Store(true)
+		// The files withheld for a secret-like name are scanned for secrets
+		// before the repository is removed (A159).
+		opts.ScanWithheld, opts.BaseScanner = true, w.baseScanner(a)
 		branch := job.Source.Branch
 		if pr := job.PullRequest; pr != nil {
 			// A pull request names its own head; the project's branch is not fetched.

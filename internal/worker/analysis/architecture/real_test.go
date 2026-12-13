@@ -185,7 +185,7 @@ func TestRealDependencyCruiserStaticCycles(t *testing.T) {
 		"c.js": "import { a } from './a.js';\nexport const c = a;\n",
 		"d.js": "import { b } from './b.js';\nexport const d = b;\n",
 		// A cycle only through a lazy code-split boundary.
-		"panel.js": "export const open = () => import('./report.js');\n",
+		"panel.js":  "export const open = () => import('./report.js');\n",
 		"report.js": "import { open } from './panel.js';\nexport const r = open;\n",
 	}, domain.Scope{})
 	result := packtest.RunTask(t, a, fx.Job, a.desc.Name, runner)

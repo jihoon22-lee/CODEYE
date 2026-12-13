@@ -102,7 +102,9 @@ func TestParseCruiserReportsEachCycleOnce(t *testing.T) {
 			files = append(files, e)
 		}
 	}
-	dep := func(lit, to string) string { return `{"module":"` + lit + `","resolved":"` + to + `","couldNotResolve":false}` }
+	dep := func(lit, to string) string {
+		return `{"module":"` + lit + `","resolved":"` + to + `","couldNotResolve":false}`
+	}
 	body := []byte(`{"modules":[
  {"source":"a.js","dependencies":[` + dep("./b.js", "b.js") + `]},
  {"source":"b.js","dependencies":[` + dep("./c.js", "c.js") + `]},

@@ -405,5 +405,8 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	in.Drift = anypack.Drift(r.Workspace, files)
 	in.Resolver = anypack.NewResolver(job.Snapshot.SnapshotDir, files, in.Drift)
 	in.Public = newPublicValues(job.Snapshot.SnapshotDir, files)
+	if w := job.Snapshot.WithheldScan; w != nil && w.Validate(job.Snapshot.Digest) == nil {
+		in.SecretNamed = w
+	}
 	return r.Finish(assemble(in))
 }

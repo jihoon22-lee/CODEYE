@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,12 @@ const (
 	// LimIgnoreFileRejected names the refused option: a scan root's
 	// .gitleaksignore (its entries are never recorded).
 	LimIgnoreFileRejected = "rejected_option_gitleaksignore"
+	// LimSecretNamedFlagged: the acquisition's scan reported a secret in a
+	// file the snapshot withholds for its name (secret_named_files).
+	LimSecretNamedFlagged = "secret_named_files_flagged"
+	// LimSecretNamedNotScanned: a file or directory the snapshot withholds
+	// for its name was not scanned (secret_named_files says why).
+	LimSecretNamedNotScanned = "secret_named_files_not_scanned"
 	// LimColumnsNotRecorded: gitleaks 8.30.1 reports byte columns one too
 	// high on every line after a file's first (measured on small files,
 	// TestCapturedColumnsAreOffByOne); its behaviour across the read
@@ -222,8 +229,11 @@ type assembleInput struct {
 	// Read is the read check (A117); nil when the scans did not end so
 	// that it ran.
 	Read *readCheck
-	// Public classifies public-by-design values (A158); used only with a
-	// read check, whose proof keeps their files from the model.
+	// SecretNamed is the acquisition's scan of the files withheld for a
+	// secret-like name (A159); nil when there is none.
+	SecretNamed *source.WithheldScan
+	// Public classifies public-by-design values (A158); its detections are
+	// dropped only after a complete scan with a read check.
 	Public *publicValues
 }
 
@@ -319,17 +329,11 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	records := 0
 	ordinals := map[string]int{}
-	// public holds the files with a detection classified as a public value
-	// (A158), dropped from the observations; only a read check's proof keeps
-	// such a file from the model, so nothing is classified without one.
-	public := map[string]bool{}
-	isPublic := func(file, rule string, start, end int) bool {
-		if in.Read == nil || !in.Public.Public(file, rule, start, end) {
-			return false
-		}
-		public[file] = true
-		return true
-	}
+	// candidates are the observations of scan records whose matched value
+	// is public by design (A158), by index. They are dropped only after a
+	// complete scan whose read check proved the file read; otherwise they
+	// stay observations.
+	candidates := map[int]bool{}
 	// seen holds the scans' observations by file, rule and start line, so a
 	// read check report of the same match adds nothing; ends are their end
 	// lines. A match whose last line crosses a cut of the scans is reported
@@ -389,9 +393,6 @@ func assemble(in assembleInput) obsdoc.Document {
 				dropped++
 				continue
 			}
-			if isPublic(file, f.Rule, f.StartLine, f.EndLine) {
-				continue
-			}
 			msg := Message(f.Rule)
 			// Columns are parsed for the record shape but not kept
 			// (LimColumnsNotRecorded): 0 is "not recorded".
@@ -408,6 +409,9 @@ func assemble(in assembleInput) obsdoc.Document {
 			k := place(file, f.Rule, f.StartLine)
 			seen[k] = append(seen[k], len(doc.Observations)-1)
 			ends[len(doc.Observations)-1] = f.EndLine
+			if in.Public.Public(file, f.Rule, f.StartLine, f.EndLine, f.StartColumn, f.EndColumn) {
+				candidates[len(doc.Observations)-1] = true
+			}
 		}
 		if dropped > 0 {
 			doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: s.Exec, Kind: "result_outside_snapshot", Unit: s.Root,
@@ -446,7 +450,7 @@ func assemble(in assembleInput) obsdoc.Document {
 		return x.Index < y.Index
 	})
 	for _, h := range extra {
-		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) || isPublic(h.Path, h.Rule, h.StartLine, h.EndLine) {
+		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) {
 			continue
 		}
 		replace := -1
@@ -470,7 +474,9 @@ func assemble(in assembleInput) obsdoc.Document {
 			RawRef: obsdoc.RawRef{Execution: h.Exec, Stream: "stdout", StreamSHA256: h.StreamSHA256, RecordIndex: h.Index, ByteStart: h.ByteStart, ByteEnd: h.ByteEnd},
 			Unit:   h.Path}
 		if replace >= 0 {
+			// A longer match than the scan's: not the classified value.
 			doc.Observations[replace] = ob
+			delete(candidates, replace)
 			continue
 		}
 		doc.Observations = append(doc.Observations, ob)
@@ -479,6 +485,21 @@ func assemble(in assembleInput) obsdoc.Document {
 	// they are the files it showed read and did not flag; without one
 	// (the scans did not end, so the task fails) the non-empty valid UTF-8
 	// text without NUL bytes outside the default allowlist.
+	// Public values are dropped only when every scan ended, nothing has
+	// failed and the read check proved the file read whole; their files are
+	// recorded so the secrets screen withholds them on every outcome.
+	public := map[string]bool{}
+	if in.Read != nil && !o.Failed() && len(candidates) > 0 {
+		kept := doc.Observations[:0]
+		for i, ob := range doc.Observations {
+			if rf := in.Read.Files[ob.Unit]; candidates[i] && rf != nil && rf.State == "" && !rf.Allowlisted {
+				public[ob.Unit] = true
+				continue
+			}
+			kept = append(kept, ob)
+		}
+		doc.Observations = kept
+	}
 	units := map[string]int{}
 	processed := []string{}
 	proven := 0
@@ -528,8 +549,26 @@ func assemble(in assembleInput) obsdoc.Document {
 	if units[UnitNotText] > 0 {
 		lims = append(lims, LimBinaryNotClaimed)
 	}
+	if w := in.SecretNamed; w != nil && len(w.Files) > 0 {
+		// The withheld files are carried as the acquisition scanned them;
+		// they are not snapshot files, never observations or processed.
+		doc.SecretNamedFiles = append([]source.BaseScanEntry{}, w.Files...)
+		for _, f := range w.Files {
+			switch f.State {
+			case source.BaseFlagged:
+				lims = append(lims, LimSecretNamedFlagged)
+			case source.BaseNotScanned:
+				lims = append(lims, LimSecretNamedNotScanned)
+			}
+		}
+		lims = slices.Compact(slices.Sorted(slices.Values(lims)))
+	}
 	if len(public) > 0 {
 		lims = append(lims, LimPublicValuesNotReported)
+		for p := range public {
+			doc.WithheldFromModel = append(doc.WithheldFromModel, p)
+		}
+		sort.Strings(doc.WithheldFromModel)
 	}
 	if in.Read != nil {
 		doc.Target.Properties[PropReadProof] = ReadProofMarkedPieces

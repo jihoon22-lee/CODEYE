@@ -117,6 +117,10 @@ type Snapshot struct {
 	// BaseScan is the secrets scan of the change context's merge-base text
 	// (base_scan.go); nil when none was made or recorded.
 	BaseScan *BaseScan
+	// WithheldScan is the secrets scan of the files withheld for a
+	// secret-like name (withheld_scan.go); nil when the snapshot withholds
+	// none or none was made or recorded.
+	WithheldScan *WithheldScan
 }
 
 // ContentDigest identifies what an acquisition holds, unlike Snapshot.Digest:
@@ -544,7 +548,8 @@ func Load(ctx context.Context, root, expectedDigest string) (Snapshot, error) {
 	if err = decoder.Decode(&manifest); err != nil || validateManifest(manifest) != nil {
 		return Snapshot{}, ErrIntegrity
 	}
-	return Snapshot{Root: root, SnapshotDir: filepath.Join(root, "snapshot"), WorkspaceDir: filepath.Join(root, "workspace"), ManifestPath: filepath.Join(root, "manifest.json"), Manifest: manifest, Digest: expectedDigest}, nil
+	return Snapshot{Root: root, SnapshotDir: filepath.Join(root, "snapshot"), WorkspaceDir: filepath.Join(root, "workspace"), ManifestPath: filepath.Join(root, "manifest.json"), Manifest: manifest, Digest: expectedDigest,
+		WithheldScan: LoadWithheldScan(root, expectedDigest)}, nil
 }
 
 // DecodeManifest strictly decodes and validates manifest bytes whose SHA-256

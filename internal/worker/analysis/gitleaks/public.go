@@ -1,7 +1,6 @@
 package gitleaks
 
 import (
-	"bytes"
 	"crypto/ecdh"
 	"crypto/x509"
 	"encoding/base64"
@@ -47,10 +46,6 @@ const maxPublicFile = 1 << 20
 
 var (
 	manifestKeyLine = regexp.MustCompile(`^"key"\s*:\s*"([A-Za-z0-9+/=]+)"\s*,?$`)
-	quoted          = regexp.MustCompile("\"([^\"\\\\]*)\"|'([^'\\\\]*)'|`([^`]*)`")
-	token           = regexp.MustCompile(`[A-Za-z0-9+/=_.-]{16,}`)
-	digit           = regexp.MustCompile(`[0-9]`)
-	letter          = regexp.MustCompile(`[A-Za-z]`)
 )
 
 // publicValues classifies detections against the snapshot text. A file it
@@ -85,26 +80,64 @@ func (p *publicValues) text(file string) []string {
 	return lines
 }
 
-// Public reports a detection of rule on lines start..end of file whose
-// value is public by design.
-func (p *publicValues) Public(file, rule string, start, end int) bool {
-	if p == nil || rule != publicRule || start != end || start < 1 {
+// Public reports a detection of rule on line start, columns col..endCol
+// as gitleaks reported them, whose matched value is public by design. The
+// value is the last token of the matched span (generic-api-key captures the
+// value after the key name and the assignment); it is read in this process
+// only. A detection without columns, over more than one line, or whose span
+// does not hold one whole token is not classified.
+func (p *publicValues) Public(file, rule string, start, end, col, endCol int) bool {
+	if p == nil || rule != publicRule || start != end || start < 1 || col < 1 || endCol < col {
 		return false
 	}
 	lines := p.text(file)
 	if start > len(lines) {
 		return false
 	}
-	line := strings.TrimSpace(strings.TrimSuffix(lines[start-1], "\r"))
-	return manifestKey(file, lines, line) || pushPublicKey(line) || alphabetOnly(line)
+	raw := strings.TrimSuffix(lines[start-1], "\r")
+	value, ok := matchedValue(raw, col, endCol)
+	if !ok {
+		return false
+	}
+	return manifestKey(file, lines, raw, value) || pushPublicKey(raw, value) || sequential(value)
+}
+
+// matchedValue is the value of a match at 1-based byte columns col..endCol
+// of line. gitleaks 8.30.1 reports columns one too high on every line after
+// a file's first (LimColumnsNotRecorded), so the span starts one byte
+// earlier; one byte more at either end is a delimiter of the match, never a
+// part of the value. The value is the span's last token of ten or more
+// value bytes, and it must end inside the span and not be cut at its start.
+func matchedValue(line string, col, endCol int) (string, bool) {
+	lo, hi := max(col-2, 0), endCol
+	if hi > len(line)+1 || lo >= len(line) {
+		return "", false
+	}
+	hi = min(hi, len(line))
+	spans := valueToken.FindAllStringIndex(line[lo:hi], -1)
+	if len(spans) == 0 {
+		return "", false
+	}
+	a, b := lo+spans[len(spans)-1][0], lo+spans[len(spans)-1][1]
+	if (a > 0 && valueByte(line[a-1])) || (b < len(line) && valueByte(line[b])) {
+		// The span cuts a longer token: not the value gitleaks matched.
+		return "", false
+	}
+	return line[a:b], true
+}
+
+var valueToken = regexp.MustCompile(`[A-Za-z0-9+/=_.-]{10,}`)
+
+func valueByte(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("+/=_.-", c) >= 0
 }
 
 // manifestKey: the top-level "key" of a browser extension manifest (a file
 // manifest.json with a numeric manifest_version), on its own line, whose
 // value is a DER public key.
-func manifestKey(file string, lines []string, line string) bool {
-	m := manifestKeyLine.FindStringSubmatch(line)
-	if m == nil || path.Base(file) != "manifest.json" {
+func manifestKey(file string, lines []string, line, value string) bool {
+	m := manifestKeyLine.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil || m[1] != value || path.Base(file) != "manifest.json" {
 		return false
 	}
 	var doc struct {
@@ -113,10 +146,10 @@ func manifestKey(file string, lines []string, line string) bool {
 	}
 	d := json.NewDecoder(strings.NewReader(strings.Join(lines, "\n")))
 	d.UseNumber()
-	if d.Decode(&doc) != nil || doc.ManifestVersion == nil || doc.Key == nil || *doc.Key != m[1] {
+	if d.Decode(&doc) != nil || doc.ManifestVersion == nil || doc.Key == nil || *doc.Key != value {
 		return false
 	}
-	der, err := base64.StdEncoding.DecodeString(m[1])
+	der, err := base64.StdEncoding.DecodeString(value)
 	if err != nil {
 		return false
 	}
@@ -124,32 +157,17 @@ func manifestKey(file string, lines []string, line string) bool {
 	return err == nil
 }
 
-// pushPublicKey: a line that names a Web Push public key (VAPID public key,
-// applicationServerKey, p256dh) and no private one, whose every long string
-// is an uncompressed P-256 point in base64url.
-func pushPublicKey(line string) bool {
+// pushPublicKey: a value that is an uncompressed P-256 point in base64url on
+// a line that names a Web Push public key (applicationServerKey, p256dh, a
+// VAPID public key) and no private one.
+func pushPublicKey(line, value string) bool {
 	lower := strings.ToLower(line)
 	named := strings.Contains(lower, "applicationserverkey") || strings.Contains(lower, "p256dh") ||
 		strings.Contains(lower, "vapid") && strings.Contains(lower, "public")
-	if !named || strings.Contains(lower, "private") || strings.Contains(lower, "secret") || bareToken(line) {
+	if !named || strings.Contains(lower, "private") || strings.Contains(lower, "secret") {
 		return false
 	}
-	values := literals(line)
-	found := false
-	for _, v := range values {
-		if len(v) < 20 {
-			continue
-		}
-		if !p256Point(v) {
-			return false
-		}
-		found = true
-	}
-	return found
-}
-
-func p256Point(v string) bool {
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(v, "="))
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(value, "="))
 	if err != nil || len(b) != 65 || b[0] != 4 {
 		return false
 	}
@@ -157,28 +175,9 @@ func p256Point(v string) bool {
 	return err == nil
 }
 
-// alphabetOnly: every string of eight or more characters on the line is a
-// sequential alphabet (runs of consecutive characters such as
-// "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/").
-func alphabetOnly(line string) bool {
-	if bareToken(line) {
-		return false
-	}
-	found := false
-	for _, v := range literals(line) {
-		if len(v) < 8 {
-			continue
-		}
-		if !sequential(v) {
-			return false
-		}
-		found = true
-	}
-	return found
-}
-
-// sequential: at least ten bytes in runs of consecutive byte values, few
-// runs for the length and one of six or more.
+// sequential: a value of at least ten bytes in runs of consecutive byte
+// values (a base64 or hex alphabet), few runs for its length and one of six
+// or more.
 func sequential(v string) bool {
 	if len(v) < 10 {
 		return false
@@ -193,38 +192,4 @@ func sequential(v string) bool {
 		longest = max(longest, run)
 	}
 	return longest >= 6 && runs <= 1+len(v)/8
-}
-
-// bareToken: outside its quoted strings the line holds a long token of
-// letters and digits, which the match may have been (identifiers without
-// digits are names, not values).
-func bareToken(line string) bool {
-	if !quoted.MatchString(line) {
-		return false
-	}
-	for _, t := range token.FindAllString(quoted.ReplaceAllString(line, " "), -1) {
-		if digit.MatchString(t) && letter.MatchString(t) {
-			return true
-		}
-	}
-	return false
-}
-
-// literals are the quoted strings of a line or, when it has none, the value
-// after its first "=" or ":".
-func literals(line string) []string {
-	var out []string
-	for _, m := range quoted.FindAllStringSubmatch(line, -1) {
-		out = append(out, m[1]+m[2]+m[3])
-	}
-	if len(out) > 0 {
-		return out
-	}
-	if i := strings.IndexAny(line, "=:"); i >= 0 {
-		v := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(line[i+1:]), ",;"))
-		if v != "" && !bytes.ContainsAny([]byte(v), " \t") {
-			out = append(out, v)
-		}
-	}
-	return out
 }

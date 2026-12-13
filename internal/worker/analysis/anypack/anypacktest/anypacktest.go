@@ -36,6 +36,18 @@ type Fixture struct {
 // clones an attempt workspace like the worker.
 func New(t testing.TB, base string, files map[string][]byte, scope domain.Scope) Fixture {
 	t.Helper()
+	return newFixture(t, base, files, scope, false, nil)
+}
+
+// NewScanned is New whose acquisition scans the files withheld for a
+// secret-like name with scanner, as the worker's does.
+func NewScanned(t testing.TB, base string, files map[string][]byte, scope domain.Scope, scanner source.BaseScanner) Fixture {
+	t.Helper()
+	return newFixture(t, base, files, scope, true, scanner)
+}
+
+func newFixture(t testing.TB, base string, files map[string][]byte, scope domain.Scope, scan bool, scanner source.BaseScanner) Fixture {
+	t.Helper()
 	if base == "" {
 		base = t.TempDir()
 	}
@@ -55,7 +67,13 @@ func New(t testing.TB, base string, files map[string][]byte, scope domain.Scope)
 		}
 	}
 	ctx := context.Background()
-	snap, err := source.AcquireLocal(ctx, src, ".", data, source.DefaultLimits())
+	var snap source.Snapshot
+	var err error
+	if scan {
+		snap, err = source.AcquireLocalScanned(ctx, src, ".", data, source.DefaultLimits(), scanner)
+	} else {
+		snap, err = source.AcquireLocal(ctx, src, ".", data, source.DefaultLimits())
+	}
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
