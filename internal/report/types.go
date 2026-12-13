@@ -266,7 +266,9 @@ type ReviewCall struct {
 	// cap (outcome model_output_incomplete); absent otherwise.
 	OutputCap int `json:"output_cap,omitempty"`
 	// OutputRecovered names what the client changed to read the answer of an
-	// accepted call (output_trailing_text_dropped, output_closers_repaired);
+	// accepted call (record.RecoveryCode: output_trailing_text_dropped,
+	// output_closers_repaired, output_inner_closer_repaired,
+	// output_repeated_answer_dropped, output_null_members_dropped);
 	// absent on a call read as written and on every call that was not
 	// accepted.
 	OutputRecovered []string `json:"output_recovered,omitempty"`

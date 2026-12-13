@@ -32,10 +32,12 @@ func (c recoveringCaller) Review(ctx context.Context, r executor.Runner, q openc
 
 // The codes the review records and the client's codes are one vocabulary.
 func TestRecoveryCodesAreTheClientsCodes(t *testing.T) {
-	if record.OutputTrailingTextDropped != opencode.RecoveredTrailingText || record.OutputClosersRepaired != opencode.RecoveredClosers {
+	if record.OutputTrailingTextDropped != opencode.RecoveredTrailingText || record.OutputClosersRepaired != opencode.RecoveredClosers ||
+		record.OutputInnerCloserRepaired != opencode.RecoveredInnerCloser || record.OutputRepeatedAnswer != opencode.RecoveredRepeatedAnswer ||
+		record.OutputNullMembersDropped != opencode.RecoveredNullMembers {
 		t.Fatal("record and client codes differ")
 	}
-	for _, code := range []string{opencode.RecoveredTrailingText, opencode.RecoveredClosers} {
+	for _, code := range []string{opencode.RecoveredTrailingText, opencode.RecoveredClosers, opencode.RecoveredInnerCloser, opencode.RecoveredRepeatedAnswer, opencode.RecoveredNullMembers} {
 		if outputCodes[code] != classRecovered || integrityCode(code) || !record.RecoveryCode(code) {
 			t.Errorf("%s is not registered as a recovery code", code)
 		}
@@ -58,6 +60,9 @@ func TestRecoveredCallsAreRecordedAndClearCallsAreNot(t *testing.T) {
 		{"trailing text", []string{opencode.RecoveredTrailingText}},
 		{"closers", []string{opencode.RecoveredClosers}},
 		{"both", []string{opencode.RecoveredTrailingText, opencode.RecoveredClosers}},
+		{"inner closer", []string{opencode.RecoveredInnerCloser}},
+		{"repeated answer", []string{opencode.RecoveredRepeatedAnswer}},
+		{"null members", []string{opencode.RecoveredNullMembers}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			j := modulesJob(t, nil)
@@ -160,6 +165,29 @@ func TestRecoveredVerifyAnswerReachesTheReport(t *testing.T) {
 	for _, c := range clean.verify.Calls {
 		if len(c.OutputErrors) != 0 {
 			t.Fatalf("clean call %+v", c)
+		}
+	}
+}
+
+// Every recovery code the client can name reaches the report's call list
+// and passes the report's check.
+func TestEveryRecoveryCodeReachesTheReport(t *testing.T) {
+	for _, code := range []string{opencode.RecoveredInnerCloser, opencode.RecoveredRepeatedAnswer, opencode.RecoveredNullMembers} {
+		run := runShape(t, 0, func(_ int, _ verifyInput, c record.Candidate) opencode.Reply {
+			reply := citing(c, c.Evidence[0])
+			reply.Recovered = []string{code}
+			return reply
+		})
+		if run.report.CodeReview.RecoveredCalls != 1 {
+			t.Errorf("%s: recovered calls %d", code, run.report.CodeReview.RecoveredCalls)
+		}
+		for _, c := range run.report.Coverage.ReviewCalls {
+			if len(c.OutputRecovered) > 0 && !slices.Equal(c.OutputRecovered, []string{code}) {
+				t.Errorf("%s: listed %v", code, c.OutputRecovered)
+			}
+		}
+		if err := report.ValidateBuilt(run.report); err != nil {
+			t.Errorf("%s: %v", code, err)
 		}
 	}
 }

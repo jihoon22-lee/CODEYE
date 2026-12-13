@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -33,14 +32,17 @@ import (
 // makes the stage partial (domain.LeadsNotRun) when the request offered no
 // leads (leads_not_offered), the investigation named none (no_leads), none
 // resolved (no_leads_resolved), the ceiling refused its slot
-// (leads_slot_not_run) or the ceiling has no room for it
-// (leads_not_admitted). It is admitted only while the ceiling leaves, after
-// both of its calls, the worst case of all the existing work after it
-// (leadsCallLimit): its verify, the contract follow-up when the overview has
-// a contract probe, the investigate and verify of every later slot with
-// planned lines and the triage and verify of every diagnostic triage bin,
-// each at its call cap, and for the overview the whole-run bound with its
-// verify. Follow-ups are dropped first, so no existing task loses a call.
+// (leads_slot_not_run) or the lead share has no room for it
+// (leads_not_admitted). The follow-ups share a part of the call ceiling set
+// aside for them alone (record.LeadShare, about a tenth of the ceiling): one is
+// admitted when its two calls fit in what the follow-ups before it in plan order
+// left of the share (leadsCallLimit), whatever work is planned after it, and
+// every other task counts against the ceiling less the share, so a follow-up
+// never takes a call a later task could use. The overview follow-up also
+// leaves its verify's calls inside the whole-run roles' bound. A share the
+// follow-ups did not use stays unused: a task could use it only if no
+// follow-up after it still needs it, which no decision in plan order knows.
+//
 // One request (record.LeadsMaxCalls: one format repair or one retry of a
 // reply that is not JSON) carries the resolved leads, the candidates they
 // concern, the cited lines of both and the resolved excerpts. Its result
@@ -196,11 +198,15 @@ func (s *roleStage) leadsTask(slot string) analysis.TaskResult {
 	case s.h.Caller == nil:
 		return result(domain.TaskUnsupported, "model_not_configured")
 	}
-	// Admitted when both calls fit below the limit; the admission check
-	// counts nothing and each call is counted against the same limit
-	// (reserveCall).
-	s.leadsLimit = s.leadsCallLimit(doc, slot, inv)
+	// Admitted when both calls fit in what is left of the lead share, and for
+	// the overview follow-up in what is left of the whole-run roles' bound;
+	// the admission check counts nothing and each call is counted against
+	// the same limits (reserveCall).
+	s.leadsLimit = s.leadsCallLimit()
 	admitted, err := s.callsBelow(s.leadsLimit-(record.LeadsMaxCalls-1), false)
+	if admitted && err == nil {
+		admitted, err = s.wholeRunLeadsBelow(record.WholeRunMaxCalls - record.TaskMaxCalls(record.StageVerify) - (record.LeadsMaxCalls - 1))
+	}
 	switch {
 	case errors.Is(err, errCallsCancelled):
 		return result(domain.TaskCancelled, "cancelled")
@@ -216,57 +222,35 @@ func (s *roleStage) leadsTask(slot string) analysis.TaskResult {
 	return s.leadsFollowup(inv, upstream)
 }
 
-// leadsCallLimit is the count of calls below which a follow-up may call:
-// the ceiling less the worst case of the existing work after it (see the
-// package comment above), every task at its call cap, so a follow-up never
-// takes a call a later task could use however many repairs and retries it
-// needs. The overview follow-up runs before review.scope and counts the
-// slots the scope will give lines from the same computation (scopeDoc);
-// when that fails every planned slot keeps its worst case. It also keeps the
-// whole-run bound for itself and its verify, so calls_before_slices and the
-// ceiling's minimum do not change.
-func (s *roleStage) leadsCallLimit(doc record.ScopeDoc, slot string, inv record.Record) int {
-	reserve := record.TaskMaxCalls(sliceTaskKey(record.StageVerify, slot))
-	overview := inv
-	if slot != "" {
-		overview, _ = s.prior(record.StageInvestigate)
+// leadsCallLimit is the lead share's call count below which a follow-up may
+// call: the lead share of the ceiling (record.LeadShare), the same for every
+// follow-up whatever the plan holds after it. The share is set aside from the
+// ceiling for the follow-ups alone (callsBelow gives every other task the
+// ceiling less it), so a follow-up never takes a call a later task could use
+// and needs no reserve for what comes after it. The overview follow-up runs
+// inside the whole-run roles' bound too: it leaves its verify's calls
+// (wholeRunLeadsBelow), so calls_before_slices and the ceiling's minimum do
+// not change.
+func (s *roleStage) leadsCallLimit() int {
+	return record.LeadShare(s.h.maxCalls(s.j.Scope))
+}
+
+// wholeRunLeadsBelow reports whether the whole-run roles' calls so far, the
+// overview follow-up's included, are fewer than limit: the follow-up of the
+// whole-run investigation keeps the calls its verify may need inside
+// record.WholeRunMaxCalls. A slot's follow-up has no such bound.
+func (s *roleStage) wholeRunLeadsBelow(limit int) (bool, error) {
+	if s.counterKey() != record.TaskLeads {
+		return true, nil
 	}
-	if overview.ContractProbe != nil {
-		reserve += record.TaskMaxCalls(record.TaskContract)
+	b, err := readBounded(callsPath(s.j), 64<<10)
+	if errors.Is(err, fs.ErrNotExist) {
+		b, err = nil, nil
 	}
-	unit := func(key string) int {
-		return record.TaskMaxCalls(sliceTaskKey(record.StageInvestigate, key)) + record.TaskMaxCalls(sliceTaskKey(record.StageVerify, key))
+	if err != nil {
+		return false, err
 	}
-	overviewTask := slot == ""
-	if overviewTask {
-		planner := *s
-		planner.rec = record.Record{}
-		scope, r := planner.scopeDoc()
-		if r != nil {
-			// Without the computation every planned slot keeps its worst case.
-			for i := range s.h.plannedSlots(s.ctx, s.j) {
-				reserve += unit(fmt.Sprintf("s%03d", i+1))
-			}
-		}
-		doc = scope
-	}
-	// Every later slot with planned lines (every one for the overview).
-	after := overviewTask
-	for _, sl := range doc.Slices {
-		if after && slices.ContainsFunc(sl.Files, func(f record.ScopeFile) bool { return f.State == record.FilePlanned }) {
-			reserve += unit(sl.Key)
-		}
-		after = after || sl.Key == slot
-	}
-	for i := range s.triageBins() {
-		key := fmt.Sprintf("t%03d", i+1)
-		reserve += record.TaskMaxCalls(record.StageTriage+"."+key) + record.TaskMaxCalls(record.StageVerify+"."+key)
-	}
-	limit := s.h.maxCalls(s.j.Scope) - reserve
-	if overviewTask {
-		limit = min(limit, record.WholeRunMaxCalls-record.TaskMaxCalls(record.StageVerify))
-	}
-	return limit
+	return ceilingCalls(b) < limit, nil
 }
 
 // sliceTaskKey is the task of a role for a slot ("" for the whole run).
@@ -275,32 +259,6 @@ func sliceTaskKey(role, slot string) string {
 		return "review." + role
 	}
 	return "review." + role + "." + slot
-}
-
-func triageBinsPath(j analysis.Job) string { return filepath.Join(j.Scratch, "review.leads.triage") }
-
-// triageBins is the number of diagnostic triage bins the attempt's triage
-// slots will have, decided once and kept next to the call counter: none
-// without a model, triage slots or readable analyzer results.
-func (s *roleStage) triageBins() int {
-	if l := ledgerOf(s.ctx); l != nil {
-		l.holdMu.Lock()
-		defer l.holdMu.Unlock()
-	}
-	if b, err := readBounded(triageBinsPath(s.j), 32); err == nil {
-		if n, err := strconv.Atoi(string(b)); err == nil && n >= 0 {
-			return n
-		}
-	}
-	n := 0
-	if slots := s.h.triageSlots(s.j); slots > 0 && s.h.Caller != nil {
-		if docs, _, reason := s.toolFacts(); reason == "" {
-			interpreted, _ := s.interpretedObservations()
-			n = len(s.planTriage(docs, interpreted, slots).bins)
-		}
-	}
-	_ = os.WriteFile(triageBinsPath(s.j), []byte(strconv.Itoa(n)), 0o600)
-	return n
 }
 
 // leadInput is one lead as the follow-up request carries it.
@@ -455,7 +413,7 @@ func (s *roleStage) leadsFollowup(inv record.Record, upstream []record.Upstream)
 			in.Scope.Limitations = addLim(in.Scope.Limitations, limInputTrimmed)
 		}
 		for _, l := range req.leads {
-			x := leadInput{ID: l.ID, Need: l.Need, EvidenceID: l.EvidenceID, Symbol: l.Symbol, Suspicion: l.Suspicion, CandidateID: l.CandidateID, Resolved: []string{}}
+			x := leadInput{ID: l.ID, Need: l.EffectiveNeed(), EvidenceID: l.EvidenceID, Symbol: l.Symbol, Suspicion: l.Suspicion, CandidateID: l.CandidateID, Resolved: []string{}}
 			for _, t := range l.Targets {
 				x.Resolved = append(x.Resolved, t.ID)
 				if t.Partial {

@@ -26,7 +26,7 @@ func validateCoverageScope(d ScopeDoc, want Expect, pullRequest bool) error {
 	modules := map[string]ScopeModule{}
 	for _, m := range d.Modules {
 		if _, exists := modules[m.ID]; exists || !ValidModuleRef(m.ID) || m.FilesEligible < 1 ||
-			m.Class != d.Priority.Secondary.ModuleClass(m.ID) || m.FilesSecondary < 0 || m.FilesSecondary > m.FilesEligible ||
+			!d.Priority.Secondary.ModuleClassValid(m.ID, m.Class, m.FilesEligible, m.FilesSecondary) || m.FilesSecondary < 0 || m.FilesSecondary > m.FilesEligible ||
 			m.FilesNotPlanned < 0 || m.FilesNotPlanned > m.FilesEligible || m.FilesSecondaryNotPlanned < 0 ||
 			m.FilesSecondaryNotPlanned > min(m.FilesNotPlanned, m.FilesSecondary) || (m.Class == ClassSecondary && m.FilesSecondary != m.FilesEligible) {
 			return invalid("scope module")
