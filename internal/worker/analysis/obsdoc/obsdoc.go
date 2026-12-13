@@ -281,6 +281,44 @@ type Coverage struct {
 	FilesSkipped   int            `json:"files_skipped"`
 	FilesUnlisted  int            `json:"files_unlisted"`
 	Units          map[string]int `json:"units"`
+	// UnitsNotAnalyzed are the units a succeeded task left out, whole or
+	// their test files, while the rest was analyzed (Go packages that do
+	// not type-check, docs/DECISIONS.md A155). Absent otherwise, so the
+	// envelopes of every other task keep their bytes.
+	UnitsNotAnalyzed []UnitGap `json:"units_not_analyzed,omitempty"`
+}
+
+// UnitGap is a unit a task left out: Unit is the tool's name for it (a Go
+// import path), Path its snapshot-relative directory, Scope what was left
+// out (UnitScopeWhole or UnitScopeTestFiles) and Reason why.
+type UnitGap struct {
+	Unit   string `json:"unit"`
+	Path   string `json:"path"`
+	Scope  string `json:"scope"`
+	Reason string `json:"reason"`
+}
+
+// Unit gap scopes.
+const (
+	UnitScopeWhole     = "package"
+	UnitScopeTestFiles = "test_files"
+)
+
+// MaxUnitGaps bounds UnitsNotAnalyzed.
+const MaxUnitGaps = 64
+
+// ValidUnitGaps checks a document's units_not_analyzed.
+func ValidUnitGaps(gaps []UnitGap) bool {
+	if gaps != nil && (len(gaps) == 0 || len(gaps) > MaxUnitGaps) {
+		return false
+	}
+	for _, g := range gaps {
+		if g.Unit == "" || len(g.Unit) > 512 || !utf8.ValidString(g.Unit) || (g.Path != "." && domain.ValidateEvidencePath(g.Path) != nil) ||
+			(g.Scope != UnitScopeWhole && g.Scope != UnitScopeTestFiles) || !code.MatchString(g.Reason) {
+			return false
+		}
+	}
+	return true
 }
 
 // Location is a resolved snapshot location (1-based lines).
@@ -814,6 +852,8 @@ func checkCoverage(c Coverage, lookup func(string) (string, bool)) error {
 		return invalid("coverage counts")
 	case c.ProcessedPaths != nil && !sortedPaths(c.ProcessedPaths, lookup):
 		return invalid("processed paths must be sorted unique manifest paths")
+	case !ValidUnitGaps(c.UnitsNotAnalyzed):
+		return invalid("units not analyzed")
 	}
 	for k, v := range c.Units {
 		if !code.MatchString(k) || v < 0 {

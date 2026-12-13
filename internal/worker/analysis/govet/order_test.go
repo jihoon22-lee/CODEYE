@@ -175,44 +175,48 @@ func TestRealVetStoredStreamsDoNotDependOnCompletionOrder(t *testing.T) {
 	}
 	h := newHandler(t, Config{})
 	fx := newFixture(t, t.TempDir(), files, domain.Scope{})
-	type stored struct{ stdout, stderr, doc []byte }
+	type stored struct{ stdout, stderr, firstStdout, firstStderr, doc []byte }
 	run := func(shuffle bool) stored {
 		job := fx.Job
 		job.Scratch = t.TempDir()
+		vets := 0
 		runner := &mutatingRunner{inner: &executor.Executor{}, mutate: func(sub string, r *executor.Result) {
 			if sub != "vet" {
 				return
 			}
+			vets++
 			stdout, stderr := string(r.Stdout.Data), string(r.Stderr.Data)
 			if _, objs := splitAtLines(stdout, "{"); len(objs) != 4 {
 				t.Fatalf("go vet printed %d objects:\n%s", len(objs), stdout)
 			}
-			if _, blocks := splitAtLines(stderr, "# "); len(blocks) != 2 {
-				t.Fatalf("go vet printed %d stderr blocks:\n%s", len(blocks), stderr)
+			// The first run stops on e and f; the second (A155) leaves them out.
+			if _, blocks := splitAtLines(stderr, "# "); len(blocks) != map[int]int{1: 2, 2: 0}[vets] {
+				t.Fatalf("go vet run %d printed %d stderr blocks:\n%s", vets, len(blocks), stderr)
 			}
 			if shuffle {
 				r.Stdout.Data, r.Stderr.Data = []byte(reversed(stdout, "{")), []byte(reversed(stderr, "# "))
 			}
 		}}
 		res := runAll(t, h, job, runner)["go-vet"]
-		if res.Status != domain.TaskFailed || res.Reason != "package_errors" {
-			t.Fatalf("status = %s/%s", res.Status, res.Reason)
+		if res.Status != domain.TaskSucceeded || vets != 2 {
+			t.Fatalf("status = %s/%s after %d go vet runs", res.Status, res.Reason, vets)
 		}
 		_, raw := readDoc(t, res)
 		var s stored
 		s.doc = raw
 		for _, e := range res.Executions {
-			if e.Name == execVet {
-				var err error
-				if s.stdout, err = os.ReadFile(e.StdoutPath); err != nil {
-					t.Fatal(err)
-				}
-				if s.stderr, err = os.ReadFile(e.StderrPath); err != nil {
-					t.Fatal(err)
-				}
-				if filepath.Base(e.StdoutPath) != execVet+".stdout" {
-					t.Fatalf("stdout path %s", e.StdoutPath)
-				}
+			out, errOut := map[string][2]*[]byte{execVet: {&s.firstStdout, &s.firstStderr}, execVetSplit: {&s.stdout, &s.stderr}}[e.Name], error(nil)
+			if out[0] == nil {
+				continue
+			}
+			if *out[0], errOut = os.ReadFile(e.StdoutPath); errOut != nil {
+				t.Fatal(errOut)
+			}
+			if *out[1], errOut = os.ReadFile(e.StderrPath); errOut != nil {
+				t.Fatal(errOut)
+			}
+			if filepath.Base(e.StdoutPath) != e.Name+".stdout" {
+				t.Fatalf("stdout path %s", e.StdoutPath)
 			}
 		}
 		return s
@@ -220,6 +224,9 @@ func TestRealVetStoredStreamsDoNotDependOnCompletionOrder(t *testing.T) {
 	first, second := run(false), run(true)
 	if !bytes.Equal(first.stdout, second.stdout) {
 		t.Fatalf("stored go.vet stdout depends on completion order:\n%s\n---\n%s", first.stdout, second.stdout)
+	}
+	if !bytes.Equal(first.firstStdout, second.firstStdout) || !bytes.Equal(first.firstStderr, second.firstStderr) || len(first.firstStderr) == 0 {
+		t.Fatalf("stored first go.vet streams depend on completion order:\n%s\n---\n%s", first.firstStderr, second.firstStderr)
 	}
 	if !bytes.Equal(first.stderr, second.stderr) {
 		t.Fatalf("stored go.vet stderr depends on completion order:\n%s\n---\n%s", first.stderr, second.stderr)

@@ -65,6 +65,13 @@ type assembleInput struct {
 	// dependency failure the go command explains only as a disabled lookup
 	// then ends unsupported with ReasonModulesNotCached.
 	ModulesNotCached bool
+	// Split is the second pass after package type errors (A155): Vet is
+	// then the second go vet run over Split.Patterns, FirstVet the first run
+	// and Compiled the compile probe. The packages in Split.Failed are
+	// recorded failed_typecheck and the test files of Split.NoTests leave
+	// their GoFiles.
+	Split              *Split
+	FirstVet, Compiled *executor.Result
 }
 
 func execSummary(name string, r *executor.Result) ExecSummary {
@@ -257,6 +264,11 @@ func assemble(in assembleInput) Document {
 	// otherDependency: a dependency error that is not only a disabled
 	// lookup (missing go.sum entry, a module that fails verification, ...).
 	otherDependency := false
+	vetExec := execVet
+	splitFailed := 0
+	if in.Split != nil {
+		vetExec = execVetSplit
+	}
 	if in.List != nil {
 		doc.Executions = append(doc.Executions, execSummary(execList, in.List))
 		stream = parseListStream(in.List.Stdout.Data)
@@ -267,13 +279,20 @@ func assemble(in assembleInput) Document {
 			if dir, ok := in.strip(p.Dir, false); ok && p.Dir != "" {
 				ps.Dir = dir
 			}
-			for _, group := range [][]string{p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles} {
+			noTests := in.Split != nil && in.Split.IsNoTests(p.ImportPath)
+			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles} {
 				for _, f := range group {
 					rel := joinRel(ps.Dir, f)
-					ps.GoFiles = append(ps.GoFiles, rel)
 					listed[rel] = true
+					if noTests && i >= 2 {
+						// The second run deleted these through its overlay.
+						ps.TestFilesNotAnalyzed = append(ps.TestFilesNotAnalyzed, rel)
+						continue
+					}
+					ps.GoFiles = append(ps.GoFiles, rel)
 				}
 			}
+			sort.Strings(ps.TestFilesNotAnalyzed)
 			for _, f := range p.IgnoredGoFiles {
 				rel := joinRel(ps.Dir, f)
 				ps.IgnoredGoFiles = append(ps.IgnoredGoFiles, rel)
@@ -302,6 +321,17 @@ func assemble(in assembleInput) Document {
 			case p.Error != nil || len(p.DepsErrors) > 0 || p.Incomplete:
 				ps.State = PackageLoadError
 			}
+			if in.Split != nil && ps.State == "" {
+				if _, failed := in.Split.Failed[p.ImportPath]; failed {
+					// The compile probe found its type errors; the second run
+					// left it out.
+					ps.State = PackageFailedTypecheck
+					splitFailed++
+					for _, e := range in.Split.Errors[p.ImportPath] {
+						ps.Errors = append(ps.Errors, mask(e))
+					}
+				}
+			}
 			if _, dup := packages[p.ImportPath]; !dup {
 				packages[p.ImportPath] = ps
 			}
@@ -313,8 +343,14 @@ func assemble(in assembleInput) Document {
 	var vs vetStream
 	var vetLines []stderrLine
 	vetParsed := false
+	if in.FirstVet != nil {
+		doc.Executions = append(doc.Executions, execSummary(execVet, in.FirstVet))
+	}
+	if in.Compiled != nil {
+		doc.Executions = append(doc.Executions, execSummary(ExecCompiled, in.Compiled))
+	}
 	if in.Vet != nil {
-		doc.Executions = append(doc.Executions, execSummary(execVet, in.Vet))
+		doc.Executions = append(doc.Executions, execSummary(vetExec, in.Vet))
 		vs = parseVetStream(in.Vet.Stdout.Data)
 		vetLines, doc.Parse.StderrLinesDropped = parseStderr(in.Vet.Stderr.Data)
 		vetParsed = vs.UnparsedBytes == 0 && vs.ShapeErrors == 0 && vs.DecodeError == ""
@@ -352,7 +388,7 @@ func assemble(in assembleInput) Document {
 		obs := Observation{
 			ID: observationID(d.PackageKey, d.Analyzer, normPosn, normEnd, mask(d.Message), ordinal), Tool: AnalyzerID, ToolVersion: toolVersion,
 			RuleID: d.Analyzer, RawMessage: mask(d.Message), Path: pathPtr, Location: loc, LocationState: state,
-			RawRef:     RawRef{Execution: execVet, Stream: "stdout", StreamSHA256: stdoutSHA, StreamIndex: d.StreamIndex, JSONPointer: d.JSONPointer, ByteStart: d.ByteStart, ByteEnd: d.ByteEnd},
+			RawRef:     RawRef{Execution: vetExec, Stream: "stdout", StreamSHA256: stdoutSHA, StreamIndex: d.StreamIndex, JSONPointer: d.JSONPointer, ByteStart: d.ByteStart, ByteEnd: d.ByteEnd},
 			PackageKey: d.PackageKey, SuggestedFixes: d.SuggestedFixes, RelatedCount: d.Related,
 		}
 		if state != LocationResolved {
@@ -370,6 +406,7 @@ func assemble(in assembleInput) Document {
 	for _, e := range vs.AnalyzerErrors {
 		e.Message = mask(e.Message)
 		e.RawRef.StreamSHA256 = stdoutSHA
+		e.RawRef.Execution = vetExec
 		doc.AnalyzerErrors = append(doc.AnalyzerErrors, e)
 		if p := lookup(e.PackageKey); p != nil && p.State == "" {
 			p.State = PackageUnknown
@@ -422,7 +459,7 @@ func assemble(in assembleInput) Document {
 			}
 		}
 	}
-	addFailures(execVet, vetLines)
+	addFailures(vetExec, vetLines)
 	if in.List != nil {
 		listLines, dropped := parseStderr(in.List.Stderr.Data)
 		doc.Parse.StderrLinesDropped += dropped
@@ -508,7 +545,7 @@ func assemble(in assembleInput) Document {
 	}
 
 	// Outcome: precedence from cleanup to parser state.
-	results := []*executor.Result{in.Version, in.ModEdit, in.List, in.Vet}
+	results := []*executor.Result{in.Version, in.ModEdit, in.List, in.FirstVet, in.Compiled, in.Vet}
 	status, reason, class := pack.ExecutionOutcome(results, in.Cancelled)
 	partial := false
 	fail := func(s domain.TaskStatus, r, c string) {
@@ -556,7 +593,9 @@ func assemble(in assembleInput) Document {
 	if in.Vet != nil && !vetParsed || in.List != nil && stream.UnparsedBytes > 0 {
 		fail(domain.TaskFailed, ReasonOutputUnparsed, ExitExecutionError)
 	}
-	if typecheck || doc.Coverage.Packages[PackageFailedTypecheck] > 0 {
+	// After the second pass the packages the compile probe found failing
+	// are known and left out; any other type error still fails the task.
+	if typecheck || doc.Coverage.Packages[PackageFailedTypecheck] > splitFailed {
 		fail(domain.TaskFailed, ReasonPackageErrors, ExitExecutionError)
 	}
 	if in.Vet != nil && !pack.ExitedZero(in.Vet) {
@@ -587,6 +626,44 @@ func assemble(in assembleInput) Document {
 		doc.Outcome.Reason = ptr(reason)
 	}
 	doc.Parse.OK = reason == "" && vetParsed
+	if in.Split != nil {
+		gaps := splitGaps(doc.Inventory, *in.Split)
+		if len(gaps) > 0 {
+			doc.Coverage.UnitsNotAnalyzed = gaps
+		}
+		if splitFailed > 0 {
+			limitations = append(limitations, LimPackagesNotAnalyzed)
+		}
+		if len(in.Split.NoTests) > 0 {
+			limitations = append(limitations, LimPackageTestsNotAnalyzed)
+		}
+	}
 	doc.Limitations = uniqueSorted(limitations)
 	return doc
+}
+
+// splitGaps names the inventory's packages the second pass left out: the
+// failed ones, then those analyzed without their test files.
+func splitGaps(inv []PackageScope, s Split) []UnitGap {
+	var whole, tests []UnitGap
+	for _, p := range inv {
+		if reason, failed := s.Failed[p.ImportPath]; failed && p.State == PackageFailedTypecheck {
+			whole = append(whole, UnitGap{Unit: p.ImportPath, Path: dirOrRoot(p.Dir), Scope: GapScopePackage, Reason: reason})
+		}
+		if len(p.TestFilesNotAnalyzed) > 0 {
+			tests = append(tests, UnitGap{Unit: p.ImportPath, Path: dirOrRoot(p.Dir), Scope: GapScopeTestFiles, Reason: GapTestsFailedTypecheck})
+		}
+	}
+	out := append(whole, tests...)
+	if len(out) > MaxUnitGaps {
+		out = out[:MaxUnitGaps]
+	}
+	return out
+}
+
+func dirOrRoot(dir string) string {
+	if dir == "" {
+		return "."
+	}
+	return dir
 }
