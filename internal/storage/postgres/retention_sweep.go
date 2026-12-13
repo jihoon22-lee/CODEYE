@@ -536,8 +536,10 @@ func (s *Store) RetentionOverview(ctx context.Context) (RetentionOverview, error
 			if err != nil {
 				return o, err
 			}
-			o.OperatorRecoveriesItems, err = pgx.CollectRows(rows, scanOperatorRecovery)
+			if o.OperatorRecoveriesItems, err = pgx.CollectRows(rows, scanOperatorRecovery); err != nil {
+				return o, err
+			}
 		}
-		return o, err
+		return o, nil
 	})
 }
