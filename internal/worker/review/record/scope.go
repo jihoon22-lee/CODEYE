@@ -464,7 +464,7 @@ func ValidateScope(d ScopeDoc, want Expect) error {
 		if planned && (m.Class != "" || m.FilesSecondary != 0 || m.FilesSecondaryNotPlanned != 0) {
 			return invalid("schema 0.1 module with priority fields")
 		}
-		if !planned && ((m.Class != ClassPrimary && m.Class != ClassSecondary) || m.Class != d.Priority.Secondary.ModuleClass(m.ID) || m.FilesSecondary < 0 ||
+		if !planned && ((m.Class != ClassPrimary && m.Class != ClassSecondary) || !d.Priority.Secondary.ModuleClassValid(m.ID, m.Class, m.FilesEligible, m.FilesSecondary) || m.FilesSecondary < 0 ||
 			m.FilesSecondary > m.FilesEligible || m.FilesSecondaryNotPlanned < 0 || m.FilesSecondaryNotPlanned > min(m.FilesNotPlanned, m.FilesSecondary) ||
 			(m.Class == ClassSecondary && m.FilesSecondary != m.FilesEligible)) {
 			return invalid("scope module class")

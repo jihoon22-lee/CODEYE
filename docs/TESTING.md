@@ -454,7 +454,7 @@ TC-165·167·169는 확장 범위와 고정한 스냅샷을 재시도하면서 �
 | TC-223 | builder 8 장부: 예시(`examples/report-slices.json`), 분류 누락·모르는 분류, builder 7의 분류, 주요 파일이 있는 부차 모듈, 보낸 수를 넘는 부차 보냄, 거절 slot 없는 주요 상한 초과 | 일곱 수의 합이 대상 수다. 어긴 장부와 builder 7 리비전의 분류는 거부된다. 부차 파일이 있으면 종합에 주요·부차 수와 먼저 볼 항목 `review_primary_not_sent`, 공백 `review_scope_secondary_not_reached`가 있다. 장부 표는 분류와 부차·예산 밖 열을 보이고 행의 합이 맞는다(`TestLedgerValidation`, `TestLedgerRowsShowSecondaryFiles`) | REQ-012,027 |
 | TC-224 | 요약 보기와 `detail`: 세 예시 보고서, 코드 미포함 projection, `detail=summary·full·all`, JSON의 `detail`, 실제 자체 분석 보고서(`CODEYE_REAL_REPORT`, 수동) | 종합 다음에 환경·문서·정적 분석·지표·비밀정보·코드 분석·공백이 이어지고 형식 오류(`%!`)가 없으며, 모든 표의 행 너비가 머리와 같고, HTML의 문서 안 링크마다 대상이 있다. 규칙 묶음의 수와 위치·"외 N곳"의 합이 진단 수다. 코드 미포함이면 도구 원문이 없다. 전체 보기는 요약에서 접은 진단과 발견의 개별 행을 표시한다. API는 `detail=all`을 400으로 거부하고 JSON은 바뀌지 않으며 전체 내보내기 파일 이름에 `-full`이 붙는다. 종합의 제품 코드 근거와 검토 범위를 같은 실행의 상세에서 확인한다(`TestSummaryLayout`, `TestSummaryStaticGroupsAddUp`, `TestSummaryCodeFreeKeepsMessagesOut`, `TestReportAPIFormatsAndACL`, `TestRealReportRenders`) | REQ-012; NFR-006 |
 | TC-225 | 웹 보고서 패널: 예시 보고서, slice 예시, 범위 산출물 예시의 부차 규칙 | 절이 가치 순서이고 종합 문장이 있다. 규칙 묶음의 합이 진단 수이며 위치는 5곳과 나머지 수다. slot은 상태 구간으로, 공백은 묶음으로 접히고 하나도 잃지 않는다. 전체 목록은 `summary`로 열 때만 그려진다. 화면의 부차 규칙이 범위 산출물 예시의 규칙과 같다. 호출 안내는 예시 장부에서 상한 20(10 + 2 × 2 + 6)을 말하고 207을 넘으면 최댓값으로도 모자란다고 말한다. 내보내기에 `detail=full` 링크가 있다(`web/src/reportGroups.test.tsx`, `web/src/ReportSections.test.tsx`, `web/src/ReportPanel.test.tsx`) | REQ-012; NFR-008 |
-| TC-226 | 이 저장소 파일럿을 가짜 upstream으로 상한 45·99에서 기준 빌드와 이 빌드로 실행, 회귀 집합 dry run(수동, CI 밖), 날짜만 다른 두 dump와 다른 요청이 든 dump의 비교(`scripts/test_quality_eval.py`의 `DumpComparisonTests`) | 회귀 집합의 요청 dump가 기준 빌드의 dump와 바이트 단위로 같다. `--compare-dumps`는 실행마다 다른 ID와 OpenCode가 system 프롬프트에 넣는 날짜 줄을 바꾼 뒤 비교하므로 자정을 넘긴 두 실행의 dump도 날짜만으로 다르지 않고, 다른 요청은 양쪽 목록에 남는다. 파일럿은 주요 파일을 먼저 보내고 fixtures 모듈에는 slot을 쓰지 않는다. 결과는 [변경 이력](../CHANGELOG.md)에 있다. 경로 검증이며 검토 품질의 근거가 아니다 | REQ-009,027; NFR-007 |
+| TC-226 | 이 저장소 파일럿을 가짜 upstream으로 상한 45·99에서 기준 빌드와 이 빌드로 실행, 회귀 집합 dry run(수동, CI 밖), 날짜만 다른 두 dump와 다른 요청이 든 dump의 비교(`scripts/test_quality_eval.py`의 `DumpComparisonTests`) | 회귀 집합의 요청 dump가 기준 빌드의 dump와 바이트 단위로 같다. `--compare-dumps`는 실행마다 다른 ID와 OpenCode가 system 프롬프트에 넣는 날짜 줄을 바꾼 뒤 비교하므로 자정을 넘긴 두 실행의 dump도 날짜만으로 다르지 않고, 다른 요청은 양쪽 목록에 남는다. 파일럿은 주요 파일을 먼저 보내고 fixtures 모듈에는 slot을 쓰지 않는다(실행 때 배정의 이 순서는 TC-1220~TC-1225가 확인한다). 결과는 [변경 이력](../CHANGELOG.md)에 있다. 경로 검증이며 검토 품질의 근거가 아니다 | REQ-009,027; NFR-007 |
 
 단서 후속 조사([단서 후속 조사](REVIEW.md#단서-후속-조사), A76·A77·A78):
 
@@ -1126,6 +1126,17 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1203 | type-aware ESLint의 같은 경우(`eslint`의 `TestRealESLintTypedSideEffectAssetImports`, 재생 `typed-assets`·`typed-assetgap`): 스타일시트 import와 tsconfig 프로그램 밖 `vite.config.ts` | 작업이 `succeeded`이고 type-aware 진단이 관찰로 남으며 `diagnostics_withheld_incomplete_types`가 없다. `vite.config.ts`의 "not found in any of the provided project(s)"는 `files_outside_tsconfig_program` 한계이고 작업을 실패시키지 않는다. 없는 스타일시트는 그대로 공백이다 | REQ-007,013; TC-112 |
 | TC-1204 | 부수효과 import 분류의 경계(`jsts`의 `TestSideEffectAssetClassification`) | 스냅샷에 있는 상대 경로의 코드가 아닌 파일(질의·조각 접미사, 대소문자 다른 확장자, 상위 폴더 포함)만 자산이다. 없는 파일, 확장자 없는 경로, 폴더, 패키지, 절대 경로, 스냅샷 밖으로 나가는 경로, 코드 파일, 다른 TS 코드는 공백이다 | REQ-007 |
 
+실행 때 배정의 읽는 순서([A142](DECISIONS.md)). 단위 시험이며 실제 큰 저장소의 재실행으로 측정한 것이 아니다.
+
+| ID | 시험 | 기대 | 요구사항 |
+|---|---|---|---|
+| TC-1220 | 주요 단위가 남은 동안 부차 단위에 slot이 없음(`TestPrimaryWindowsFillSlotsBeforeSecondary`: overview가 대표 파일을 보인 큰 주요 모듈 하나와 세 생태계의 작은 시험 입력 모듈 30개, 계획보다 작은 slot 한도) | 주요 단위가 모두 배정되기 전에는 어느 slot도 부차 파일을 담지 않고 한 slot은 한 분류다. 한도가 모자라면 모자라는 쪽은 부차다 | REQ-009,027; NFR-007 |
+| TC-1221 | 같은 입력에서 slot이 넉넉함(`TestSecondaryModulesStillReachedWithRoom`) | 주요 slot이 모두 부차 slot보다 앞이고 시험 입력 모듈 30개가 모두 slot을 받으며 배정되지 않은 단위가 없다 | REQ-009,027 |
+| TC-1222 | PR tier와 분류(`TestTierStaysAheadOfClass`) | 변경 → 같은 폴더 → 나머지가 먼저이고 각 tier 안에서 주요가 부차보다 앞이다. 변경된 시험 입력이 이웃의 주요 파일보다 앞이다 | REQ-009,027; TC-220 |
+| TC-1223 | 계획과 실행 때 배정(`TestPlannedSlotsPackPrimaryBeforeSecondary`, `TestEstimateOrderMatchesOverviewWithoutMixedModules`, `TestSlotSlackCoversRunTimeOrder`, `TestOrdinaryCoverageKeepsPinnedRetryTasks`, `TestPullRequestChangedFilesFirst`) | 계획의 slot도 주요가 부차보다 앞이다. slot 수를 세는 모의는 overview의 이전 순회를 쓰므로 주요와 부차가 섞인 모듈이 없으면 두 순서가 같고, 있어도 계획 수와 task key는 바뀌지 않는다. 실행 때 필요한 slot이 계획한 수 안이며 이전 task key가 그대로다 | REQ-009,027; TC-221 |
+| TC-1224 | 시험 입력만 있는 루트 모듈과 섞인 루트 모듈(`TestRootModuleOfTestInputIsSecondary`, `TestModuleClassOfFileCounts`) | 시험 입력만 있는 `.` 모듈은 부차 묶음 순서에 들고, 섞인 모듈의 주요 파일이 어느 부차 파일보다 먼저 순회된다. 파일 수로 정한 분류를 검증기가 받고 주요 파일이 있는 모듈을 부차로 기록한 산출물은 거부한다 | REQ-009,027; TC-222 |
+| TC-1225 | 범위 산출물의 모듈 분류(`TestScopeReportsRootModuleOfTestInputSecondary`) | 주요 파일이 없는 루트 모듈은 `class: secondary`, 섞인 루트 모듈은 `primary`이며 산출물이 decoder를 통과한다 | REQ-012,027; TC-223 |
+
 `codeye up`·`start`로 띄운 서비스의 운영 계약은 [운영](OPERATIONS.md)에 있다. `up`·`start`·`stop`·`status`·백업·복원 시험은 Linux 전용이다. 브라우저 자동 열기(`xdg-open`·`wslview`·`explorer.exe`)는 시험하지 않았다(열기 프로그램 선택 순서만 단위 시험). 장애 훈련과 권한 철회는 한 호스트의 TC-255이 실행한다. NFS 지연, 실제 데이터 규모의 백업·복원 목표 시간, SSO·GitHub App 권한 철회, 품질 baseline은 TC가 없으며 [로드맵](ROADMAP.md)의 운영 수용 작업에 남아 있다.
 
 ## 연동
@@ -1182,7 +1193,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264, TC-1077,1079 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354 |
-| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985 |
+| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
@@ -1192,7 +1203,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
 | REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148 |
-| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994 |
+| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |

@@ -26,12 +26,16 @@ type codeGroups struct {
 	// secondary maps a file below a secondary path (record.SecondaryRule)
 	// to the segment that matched.
 	secondary map[string]string
-	// primary is the number of primary groups; they come first in order.
-	primary int
 	// eligible counts every eligible file; lims holds
 	// source_in_excluded_directories when source in scope was left out.
 	eligible int
 	lims     []string
+	// estimateOrder is the visit order of the slot estimate (forEstimate):
+	// the groups by their directory's class alone, estimatePrimary of them
+	// primary. estimate marks a view that uses it.
+	estimateOrder   []string
+	estimatePrimary int
+	estimate        bool
 	// tier is a file's pull-request tier (tierChanged, tierNeighbor,
 	// tierOther); nil for a run without a pull request, whose order does
 	// not depend on it.
@@ -162,10 +166,16 @@ func codeGroupsFor(m source.Manifest, scope domain.Scope, rule record.SecondaryR
 			}
 		}
 	}
-	g.order = groupOrder(g.files, func(k string) bool { return rule.ModuleClass(moduleID(k)) == record.ClassSecondary })
-	for _, k := range g.order {
+	// A group is secondary when its directory is, or when none of its files is
+	// primary: a root module of test input follows the primary groups.
+	secondaryGroup := func(k string) bool {
+		return rule.ModuleClassOf(moduleID(k), len(g.files[k]), countSecondary(g.files[k], g.secondary)) == record.ClassSecondary
+	}
+	g.order = groupOrder(g.files, secondaryGroup)
+	g.estimateOrder = groupOrder(g.files, func(k string) bool { return rule.ModuleClass(moduleID(k)) == record.ClassSecondary })
+	for _, k := range g.estimateOrder {
 		if rule.ModuleClass(moduleID(k)) == record.ClassPrimary {
-			g.primary++
+			g.estimatePrimary++
 		}
 	}
 	for _, k := range g.order {
@@ -190,6 +200,17 @@ func codeGroupsFor(m source.Manifest, scope domain.Scope, rule record.SecondaryR
 			return x < y
 		})
 	}
+	return g
+}
+
+// forEstimate is the view the slot estimate (planSlicesFor) reads. It keeps
+// the visit order the estimate had when a module was primary or secondary by
+// its directory alone: the number of planned slots decides the task keys,
+// and a retry requeues the keys the first attempt planned, so a change of
+// the overview's order must not change it. The estimate is a lower bound the
+// run-time packing is checked against (TestSlotSlackCoversRunTimeOrder).
+func (g codeGroups) forEstimate() codeGroups {
+	g.order, g.estimate = g.estimateOrder, true
 	return g
 }
 
@@ -224,16 +245,32 @@ type phase struct {
 	files map[string][]source.Entry
 }
 
-// phases are the passes the overview's rounds go through: the primary
-// groups until their files run out, then the secondary groups. A snapshot
-// without secondary modules has one phase, the whole order. A pull-request
-// run first passes over the changed files of every group, then over the
-// files in their directories, then over the rest as above.
+// countSecondary is the number of files below a secondary path.
+func countSecondary(files []source.Entry, secondary map[string]string) int {
+	n := 0
+	for _, e := range files {
+		if secondary[e.Path] != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// phases are the passes the overview's rounds go through. A pull-request run
+// goes through its tiers (changed, neighbor, other), any other run through
+// one; within a tier the primary files of every group come before any
+// secondary file, of a primary group or a secondary one, so a mixed module
+// gives its project's own files before any test input. Every pass visits the
+// groups in order (primary groups first) and the files of each group in its
+// order. A snapshot without secondary files has one pass per tier.
 func (g codeGroups) phases() []phase {
+	if g.estimate {
+		return g.estimatePhases()
+	}
 	var out []phase
-	add := func(order []string, keep func(string) bool) {
+	add := func(keep func(string) bool) {
 		ph := phase{files: map[string][]source.Entry{}}
-		for _, k := range order {
+		for _, k := range g.order {
 			for _, e := range g.files[k] {
 				if keep(e.Path) {
 					ph.files[k] = append(ph.files[k], e)
@@ -247,18 +284,15 @@ func (g codeGroups) phases() []phase {
 			out = append(out, ph)
 		}
 	}
-	if g.tier == nil {
-		for _, p := range [][]string{g.order[:g.primary], g.order[g.primary:]} {
-			if len(p) > 0 {
-				out = append(out, phase{order: p, files: g.files})
-			}
-		}
-		return out
+	tiers := []int{tierChanged}
+	if g.tier != nil {
+		tiers = []int{tierChanged, tierNeighbor, tierOther}
 	}
-	add(g.order, func(p string) bool { return g.tier[p] == tierChanged })
-	add(g.order, func(p string) bool { return g.tier[p] == tierNeighbor })
-	add(g.order[:g.primary], func(p string) bool { return g.tier[p] == tierOther })
-	add(g.order[g.primary:], func(p string) bool { return g.tier[p] == tierOther })
+	for _, tier := range tiers {
+		for _, secondary := range []bool{false, true} {
+			add(func(p string) bool { return g.tierOf(p) == tier && (g.secondary[p] != "") == secondary })
+		}
+	}
 	return out
 }
 
@@ -290,4 +324,39 @@ func moduleID(key string) string {
 		return eco + ":" + dir
 	}
 	return "go:" + key
+}
+
+// estimatePhases are the passes of the slot estimate: the primary groups
+// until their files run out, then the secondary groups; a pull-request run
+// passes over its changed files, then their directories, then the rest.
+func (g codeGroups) estimatePhases() []phase {
+	var out []phase
+	add := func(order []string, keep func(string) bool) {
+		ph := phase{files: map[string][]source.Entry{}}
+		for _, k := range order {
+			for _, e := range g.files[k] {
+				if keep(e.Path) {
+					ph.files[k] = append(ph.files[k], e)
+				}
+			}
+			if len(ph.files[k]) > 0 {
+				ph.order = append(ph.order, k)
+			}
+		}
+		if len(ph.order) > 0 {
+			out = append(out, ph)
+		}
+	}
+	primary, secondary := g.order[:g.estimatePrimary], g.order[g.estimatePrimary:]
+	if g.tier == nil {
+		for _, p := range [][]string{primary, secondary} {
+			add(p, func(string) bool { return true })
+		}
+		return out
+	}
+	add(g.order, func(p string) bool { return g.tier[p] == tierChanged })
+	add(g.order, func(p string) bool { return g.tier[p] == tierNeighbor })
+	add(primary, func(p string) bool { return g.tier[p] == tierOther })
+	add(secondary, func(p string) bool { return g.tier[p] == tierOther })
+	return out
 }

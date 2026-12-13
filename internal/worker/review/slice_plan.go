@@ -130,7 +130,7 @@ func planSlices(m source.Manifest, scope domain.Scope, rule record.SecondaryRule
 // planCodeGroupsFor): the overview prefix takes the changed files first and
 // the slots are packed changed files first, then their neighbors.
 func planSlicesFor(m source.Manifest, scope domain.Scope, rule record.SecondaryRule, changed []string) slicePlan {
-	g := planCodeGroupsFor(m, scope, rule, changed)
+	g := planCodeGroupsFor(m, scope, rule, changed).forEstimate()
 	var plan slicePlan
 	position := map[string]int{}
 	for _, k := range g.order {
