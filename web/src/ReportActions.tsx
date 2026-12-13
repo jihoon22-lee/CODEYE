@@ -266,6 +266,7 @@ function openingNoteText(n: OpeningNote, plan: ActionPlan): string | null {
     case 'others_secondary': return plan.secondary.length > 0 ? a.othersSecondary(plan.secondary.length) : null;
     case 'others_mismatch': return a.othersMismatch(plan.mismatches.length);
     case 'notices_only': return a.noticesOnly;
+    case 'actions_info': return a.infoBelow(n.count ?? 0);
   }
   // The coverage line's overview attention codes.
   return (t.sections.attentionText[n.code] ?? (() => n.code))(n.count ?? 0);

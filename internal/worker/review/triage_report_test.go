@@ -70,7 +70,7 @@ func triageHeadline(d *report.DiagnosticTriage) string {
 			decided += len(g.ObservationIDs)
 		}
 	}
-	return fmt.Sprintf("도구 진단 %d건 · 문제 또는 무해로 분류 %d건 · 판단할 수 없음 %d건", d.Diagnostics, decided, unclear)
+	return fmt.Sprintf("도구 진단 %d건 · AI 분류 %d건 · 판단 보류 %d건", d.Diagnostics, decided, unclear)
 }
 
 // triageFixture is fixtures/modules/triage/input: a module of six files
@@ -352,7 +352,7 @@ func TestDiagnosticTriageReachesTheReport(t *testing.T) {
 		t.Fatalf("buckets %v, cross %d", buckets, cross)
 	}
 	md := string(report.RenderMarkdownAt(r, "", report.Korean, report.DetailSummary))
-	for _, want := range []string{triageHeadline(d), "무해하다고 판단한 진단 3건", "검증에서 반증된 진단 3건", "분류하지 않은 진단 1건", "함수 앞부분의 검사가"} {
+	for _, want := range []string{triageHeadline(d), "문제 아님 3건", "검증에서 문제 아님 3건", "분류하지 않은 진단 1건", "함수 앞부분의 검사가"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown lacks %q", want)
 		}

@@ -363,7 +363,7 @@ func validateOverviewShape(r Report, o Overview) error {
 			}
 		}
 	}
-	listed := map[string]int{"secrets_detected": present[SectionSecrets].lists["detections"], "analysis_gaps": len(r.Gaps),
+	listed := map[string]int{"secrets_detected": secretsToCheck(r), "analysis_gaps": len(r.Gaps),
 		"document_conflicts": present[SectionDocuments].lists["conflicts"]}
 	codes := map[[2]string]bool{}
 	for _, a := range o.Attention {

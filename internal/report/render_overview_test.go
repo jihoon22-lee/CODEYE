@@ -74,7 +74,7 @@ func TestProjectOpeningSelectsLocatedProductionReview(t *testing.T) {
 	}
 	v.R.Documents = &DocumentsSection{}
 	v.R.Findings = f[:1]
-	if state := v.projectDecision().State; state != "코드 검토로 확인" {
+	if state := v.projectDecision().State; state != "문제 의심" {
 		t.Fatalf("the overview should identify code review evidence: %q", state)
 	}
 }

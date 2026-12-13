@@ -188,3 +188,19 @@ describe('the stored overview opening', () => {
     expect(() => parsed(unknown)).toThrow();
   });
 });
+
+// TC-1248: from builder 36 the stored opening may count the info-severity items it leaves to the
+// list below (note actions_info); the screen says so in one line.
+describe('the info note of the items to check first', () => {
+  it('says how many info-severity items are in the list below', () => {
+    const doc = example('report.json');
+    const opening = doc.overview.opening;
+    const id = opening.actions[0];
+    doc.findings.find((f: Doc) => f.id === id).severity = 'info';
+    opening.actions = [];
+    opening.lead = 'none_found';
+    opening.notes = [{ code: 'actions_info', count: 1 }];
+    render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+    expect(screen.getAllByText(a.infoBelow(1)).length).toBeGreaterThan(0);
+  });
+});

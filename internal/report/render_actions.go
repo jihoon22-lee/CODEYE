@@ -267,6 +267,8 @@ func openingNoteText(l Locale, n OpeningNote) string {
 		return tf(l, "actions.others_mismatch", n.count())
 	case OpeningNoticesOnly:
 		return l.Label("actions.notices_only")
+	case OpeningActionsInfo:
+		return tf(l, "actions.info_below", n.count())
 	}
 	// The coverage line's attention codes.
 	return attentionText(l, n.Code, n.count())

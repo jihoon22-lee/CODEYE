@@ -59,9 +59,13 @@ export function ReportFindingIndex({ report, open }: { report: AnalysisReport; o
   const reference = rows.filter(f => !JUDGED.has(f.disposition) && f.reference);
   const shown = rows.filter(f => !JUDGED.has(f.disposition) && !f.reference);
   const heading = k.indexDefault(shown.length);
+  // The structure and duplication measurements the area counts also hold are not findings.
+  const metrics = report.observations.filter(o => o.metric && !o.suppressed);
+  const measuresFolded = metrics.filter(o => o.reference).length;
   const row = (f: Finding) => <Row key={f.id} f={f} open={open} ai={ai.has(f.id)} graded />;
   return <section className="report-finding-index" aria-label={heading}>
     <h6>{heading}</h6>
+    {metrics.length > 0 && <p className="fi-measures">{k.indexMeasures(metrics.length - measuresFolded, measuresFolded)}</p>}
     {shown.length > 0 && <ul>{shown.map(row)}</ul>}
     {reference.length > 0 && <Fold kind="reference" title={k.indexReference(reference.length)}>
       {REFERENCE_REASONS.map(code => {

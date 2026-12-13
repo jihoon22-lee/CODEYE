@@ -11,6 +11,7 @@ func init() {
 		"keyfacts.index_refuted":    " · 문제 아님 %d건",
 		"keyfacts.index_default":    "기본 목록 %d건",
 		"keyfacts.index_reference":  "참고 %d건",
+		"keyfacts.index_measures":   "구조·중복 측정값(기본 목록 %d건, 참고 %d건)은 구조·중복 절에 있습니다.",
 		"keyfacts.index_judged":     "판정한 항목 %d건",
 		"keyfacts.reference_reason": "%s %d건",
 		"keyfacts.producer_tool":    "도구",

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -270,6 +271,15 @@ func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
 	if len(o.Actions) != 0 || !slices.ContainsFunc(o.Notes, func(n OpeningNote) bool { return n.Code == OpeningActionsInfo && n.count() == 1 }) {
 		t.Errorf("info item: actions %v, notes %+v", o.Actions, o.Notes)
 	}
+	// Every export says it in one line.
+	ov := *info.Overview
+	ov.Opening = o
+	info.Overview = &ov
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		if md := string(RenderMarkdownAt(info, "0", Korean, detail)); !strings.Contains(md, mdText(tf(Korean, "actions.info_below", 1))) {
+			t.Errorf("%s Markdown lacks the info note", detail)
+		}
+	}
 	test := base
 	test.Findings = slices.Clone(base.Findings)
 	f := &test.Findings[i]
@@ -292,5 +302,59 @@ func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
 	}
 	if items := ActionItems(base); len(items) != 1 || items[0].ID != "review_interpret_1" {
 		t.Errorf("action items %v", items)
+	}
+}
+
+// TC-1245: the Go packages a task left out are gaps, not results: a graded
+// report with them validates, counts its results by area as before, and the
+// first screen's gap count is the report's own gap list.
+func TestPackageGapsStayOutOfTheAreaCounts(t *testing.T) {
+	sc := staticcheckTask(t)
+	plain := build(t, analyzerFixture(t, nil, goVet(t), staticcheckTask(t)).in, DefaultRegistry())
+	sc.doc["coverage"].(map[string]any)["units_not_analyzed"] = []any{
+		map[string]any{"unit": "example.test/sc/typeerr", "path": "typeerr", "scope": "package", "reason": "failed_typecheck"},
+		map[string]any{"unit": "example.test/sc/only", "path": "only", "scope": "test_files", "reason": "tests_failed_typecheck"},
+	}
+	r := build(t, analyzerFixture(t, nil, goVet(t), sc).in, DefaultRegistry())
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Summary.Areas == nil || !reflect.DeepEqual(*r.Summary.Areas, *plain.Summary.Areas) || len(r.Gaps) != len(plain.Gaps)+2 {
+		t.Fatalf("areas %+v (without the gaps %+v), gaps %d (%d)", r.Summary.Areas, plain.Summary.Areas, len(r.Gaps), len(plain.Gaps))
+	}
+	k := secView{view: view{L: Korean, R: r}}.KeyFacts()
+	if k.Gaps != len(r.Gaps) || k.Areas == nil {
+		t.Fatalf("key facts %+v", k)
+	}
+	if md := string(RenderMarkdown(r, "", Korean)); !strings.Contains(md, mdText(Korean.Label("section.gaps"))+" "+strconv.Itoa(len(r.Gaps))) {
+		t.Fatal("the Markdown area line lacks the gap count")
+	}
+}
+
+// TC-1251: from builder 36 the overview's secrets notice counts the
+// detections on the default list only; earlier revisions count every
+// detection, as they were stored.
+func TestSecretsNoticeCountsTheDefaultList(t *testing.T) {
+	r := exampleReport(t)
+	if r.Secrets == nil || len(r.Secrets.Detections) == 0 {
+		t.Fatal("the example has no secret detection")
+	}
+	if got := secretsToCheck(r); got != len(r.Secrets.Detections) {
+		t.Fatalf("default-list detections %d of %d", got, len(r.Secrets.Detections))
+	}
+	graded := r
+	graded.Observations = slices.Clone(r.Observations)
+	for i := range graded.Observations {
+		if graded.Observations[i].ID == r.Secrets.Detections[0].ObservationID {
+			graded.Observations[i].Reference = RefTestCode
+		}
+	}
+	if got := secretsToCheck(graded); got != len(r.Secrets.Detections)-1 {
+		t.Errorf("a detection in test code is counted: %d", got)
+	}
+	older := graded
+	older.Builder.Version = strconv.Itoa(ResultGradeSince - 1)
+	if got := secretsToCheck(older); got != len(r.Secrets.Detections) {
+		t.Errorf("an earlier revision counts %d of %d detections", got, len(r.Secrets.Detections))
 	}
 }

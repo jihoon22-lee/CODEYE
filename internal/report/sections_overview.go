@@ -354,7 +354,7 @@ func overviewOf(r Report) Overview {
 		}
 		n := map[string]int{"tools": len(s.TaskKeys), "detections": len(s.Detections), "files": len(files)}
 		line(SectionSecrets, &s.Stage, n)
-		need("1", SectionSecrets, "secrets_detected", len(s.Detections))
+		need("1", SectionSecrets, "secrets_detected", secretsToCheck(r))
 	}
 	if cr := r.CodeReview; cr != nil {
 		fs := ComputeSummary(findingsOf(r, cr.FindingIDs), nil)

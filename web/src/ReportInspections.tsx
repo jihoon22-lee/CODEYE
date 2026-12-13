@@ -373,9 +373,9 @@ export function MeasurementReading({ sections, byID, gapTasks, openGap, graded =
       .sort((a, b) => Number(thirdParty(a.location) || thirdParty(a.metric?.counterpart)) - Number(thirdParty(b.location) || thirdParty(b.metric?.counterpart)) ||
         (b.metric?.value ?? 0) - (a.metric?.value ?? 0));
     const legacy = rows.filter(o => thirdParty(o.location) || thirdParty(o.metric?.counterpart)).length;
-    const clones = name === 'duplicated_lines' ? cloneGroups(rows) : null;
     // A graded revision (builder 36 on) shows its default list and folds the reference results.
     if (graded) rows.sort((a, b) => Number(a.reference !== undefined) - Number(b.reference !== undefined));
+    const clones = name === 'duplicated_lines' ? cloneGroups(rows) : null;
     const first = graded ? rows.filter(o => o.reference === undefined) : rows.slice(0, 5);
     return <section key={tool.task} className="report-inspections">
       <h6>{m?.label ?? tool.task}</h6>

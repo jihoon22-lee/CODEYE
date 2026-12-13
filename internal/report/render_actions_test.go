@@ -354,7 +354,7 @@ func TestPartialReviewWithoutCardsAndFoldSummaries(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(md, "<details><summary>도구 진단 2건 · 문제 또는 무해로 분류 0건 · 판단할 수 없음 1건 &#40;규칙 2종, 도구 1종&#41;</summary>") {
+	if !strings.Contains(md, "<details><summary>도구 진단 2건 · AI 분류 0건 · 판단 보류 1건 &#40;규칙 2종, 도구 1종&#41;</summary>") {
 		t.Fatal("the diagnostic fold summary is not entity-encoded")
 	}
 }

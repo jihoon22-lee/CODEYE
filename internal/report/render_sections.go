@@ -1270,7 +1270,8 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{end}}</ul>{{end}}
 {{define "finding_index"}}{{with .FindingIndex}}{{if or .Rows .Reference .Judged}}<section class="report-finding-index" aria-labelledby="finding-index-heading">
 <h3 id="finding-index-heading">{{.Heading}}</h3>
-{{if .Rows}}{{template "finding_rows" .Rows}}{{end}}{{if .Reference}}<details class="fi-fold" data-fold="reference"><summary>{{.ReferenceHead}}</summary>{{range .Reference}}<details class="fi-fold" data-reference="{{.Code}}"><summary>{{.Label}}</summary>{{template "finding_rows" .Rows}}</details>{{end}}</details>
+{{with .Measures}}<p class="fi-measures">{{.}}</p>
+{{end}}{{if .Rows}}{{template "finding_rows" .Rows}}{{end}}{{if .Reference}}<details class="fi-fold" data-fold="reference"><summary>{{.ReferenceHead}}</summary>{{range .Reference}}<details class="fi-fold" data-reference="{{.Code}}"><summary>{{.Label}}</summary>{{template "finding_rows" .Rows}}</details>{{end}}</details>
 {{end}}{{if .Judged}}<details class="fi-fold" data-fold="judged"><summary>{{.JudgedHead}}</summary>{{template "finding_rows" .Judged}}</details>
 {{end}}</section>{{end}}{{end}}{{end}}
 {{define "reading_overview"}}{{$l := .L}}{{with .ReadingOverview}}<section class="report-overview-results" id="coverage" aria-label="{{$l.Label "reading.outcome"}}">

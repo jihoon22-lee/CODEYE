@@ -513,3 +513,31 @@ func secretNamedFiles(m source.Manifest) []string {
 	slices.Sort(out)
 	return slices.Compact(out)
 }
+
+// secretsToCheck is the number of secret detections the overview's
+// attention counts: every detection before ResultGradeSince, from it the
+// detections whose observation is on the default list (a detection in test
+// code or one the repository exempts stays in the secrets section, folded).
+// It reads the stored grades only.
+func secretsToCheck(r Report) int {
+	s := r.Secrets
+	if s == nil {
+		return 0
+	}
+	if !builderAtLeast(r.Builder.Version, ResultGradeSince) {
+		return len(s.Detections)
+	}
+	ref := make(map[string]bool, len(r.Observations))
+	for _, o := range r.Observations {
+		if o.Reference != "" {
+			ref[o.ID] = true
+		}
+	}
+	n := 0
+	for _, d := range s.Detections {
+		if !ref[d.ObservationID] {
+			n++
+		}
+	}
+	return n
+}

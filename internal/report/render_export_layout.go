@@ -111,6 +111,10 @@ type exportFindingIndex struct {
 	ReferenceHead string
 	Judged        []exportFindingRow
 	JudgedHead    string
+	// Measures says where the structure and duplication measurements the
+	// area counts also hold are (they are not findings), so the list and
+	// the first screen add up.
+	Measures string
 }
 
 type exportReferenceGroup struct {
@@ -201,6 +205,19 @@ func (v secView) FindingIndex() exportFindingIndex {
 		}
 		if len(out.Judged) > 0 {
 			out.JudgedHead = tf(l, "keyfacts.index_judged", len(out.Judged))
+		}
+		shown, folded := 0, 0
+		for _, o := range r.Observations {
+			switch {
+			case o.Metric == nil || o.Suppressed:
+			case o.Reference != "":
+				folded++
+			default:
+				shown++
+			}
+		}
+		if shown+folded > 0 {
+			out.Measures = tf(l, "keyfacts.index_measures", shown, folded)
 		}
 		return out
 	}
