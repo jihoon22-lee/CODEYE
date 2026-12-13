@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
@@ -81,27 +83,34 @@ func (GoVetDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Con
 	if err := validateGoVetDocument(&d, ctx.Task.Status); err != nil {
 		return out, err
 	}
-	// Raw references bind per task: this task's go.vet execution stdout artifact.
-	vet, haveVet := ctx.Executions["go.vet"]
+	// Raw references bind per task: this task's go.vet execution stdout
+	// artifact, or the second run's (go.vet.split, A155) when it ran.
+	vetName := "go.vet"
+	for _, e := range d.Executions {
+		if e.Name == goVetSplit {
+			vetName = goVetSplit
+		}
+	}
+	vet, haveVet := ctx.Executions[vetName]
 	var stdout *ArtifactRef
 	if haveVet {
 		stdout = vet.Stdout
 	}
 	var docVet *govet.ExecSummary
 	for i := range d.Executions {
-		if d.Executions[i].Name == "go.vet" {
+		if d.Executions[i].Name == vetName {
 			docVet = &d.Executions[i]
 		}
 	}
 	if len(d.Observations) > 0 || d.Outcome.TaskStatus == domain.TaskSucceeded {
 		if stdout == nil || stdout.Role != analysis.RoleStdout || docVet == nil || docVet.Stdout.SHA256 != stdout.SHA256 || docVet.Stdout.CapturedBytes != stdout.SizeBytes {
-			return out, invalidf("observations are not bound to this task's go.vet stdout artifact")
+			return out, invalidf("observations are not bound to this task's %s stdout artifact", vetName)
 		}
 	}
 	groups := map[string][]Observation{}
 	var order []string
 	for _, o := range d.Observations {
-		if o.Tool != govet.AnalyzerID || o.RuleID == "" || o.RawRef.StreamSHA256 != stdout.SHA256 || o.RawRef.Execution != "go.vet" || o.RawRef.Stream != "stdout" {
+		if o.Tool != govet.AnalyzerID || o.RuleID == "" || o.RawRef.StreamSHA256 != stdout.SHA256 || o.RawRef.Execution != vetName || o.RawRef.Stream != "stdout" {
 			return out, invalidf("observation %s raw reference does not match", o.ID)
 		}
 		if !utf8.ValidString(o.RawMessage) {
@@ -168,8 +177,14 @@ func (GoVetDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Con
 	out.Tool = &tc
 	// The v0.1 document is the go vet analyzer of the Go ecosystem.
 	out.Analyzer = &AnalyzerIdentity{ID: govet.AnalyzerID, Ecosystem: "go", Purpose: PurposeDiagnostics, Tool: "go", RulePack: rc.RulePack + "@" + rc.RulePackVersion}
+	if ctx.Task.Status == string(domain.TaskSucceeded) {
+		out.Analyzer.UnitsNotAnalyzed = d.Coverage.UnitsNotAnalyzed
+	}
 	return out, nil
 }
+
+// goVetSplit is the second go vet run after package type errors (A155).
+const goVetSplit = "go.vet.split"
 
 // Validate the go vet document's cross-field contract before using an artifact for coverage
 // or a verdict. A well-formed envelope alone cannot attest to a clean run.
@@ -210,11 +225,18 @@ func validateGoVetDocument(d *govet.Document, acceptedStatus string) error {
 		return invalidf("incomplete go vet result claims success")
 	}
 	names := []string{"go.version", "go.modedit", "go.list", "go.vet"}
-	if len(d.Executions) != len(names) {
+	split := slices.ContainsFunc(d.Executions, func(e govet.ExecSummary) bool { return e.Name == goVetSplit })
+	if split {
+		// The first go vet stopped on packages that do not type-check; the
+		// compile probe and the second run decide (A155).
+		names = append(names, "go.list.compiled", goVetSplit)
+	}
+	if len(d.Executions) != len(names) || !obsdoc.ValidUnitGaps(d.Coverage.UnitsNotAnalyzed) || (d.Coverage.UnitsNotAnalyzed != nil && !split) {
 		return invalidf("missing go vet execution")
 	}
 	for i, e := range d.Executions {
-		if names[i] != e.Name || e.Status != "exited" || e.ExitCode == nil || *e.ExitCode != 0 || e.Cleanup != "confirmed" || e.Stdout.Truncated || e.Stdout.Incomplete {
+		firstOfSplit := split && e.Name == "go.vet"
+		if names[i] != e.Name || e.Status != "exited" || e.ExitCode == nil || (*e.ExitCode != 0 && !firstOfSplit) || e.Cleanup != "confirmed" || e.Stdout.Truncated || e.Stdout.Incomplete {
 			return invalidf("go vet claims success without clean executions")
 		}
 	}

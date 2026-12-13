@@ -88,7 +88,7 @@ var DeniedByDefault = []string{
 	"observations_outside_scope_omitted", "observations_write_failed", "on_started_failed", "on_started_panic",
 	"opencode_copy_unused", "opencode_login_home", "opencode_login_home_direct_reading_off", "opencode_login_store", "opencode_version_timeout", "opencode_version_untested", "opengrep_failed", "opengrep_not_run",
 	"out_of_scope", "output_repair_not_sent", "output_truncated", "output_unparsed",
-	"outside_workspace_diagnostics_dropped", "package_errors", "package_load_error", "parse_errors",
+	"outside_workspace_diagnostics_dropped", "package_errors", "package_tests_not_analyzed", "packages_not_analyzed", "package_load_error", "parse_errors",
 	"pipe_unavailable", "plan_failed", "planned_files_not_processed", "planned_files_not_scanned",
 	"plugin_version_untested", "pmd_failed", "pmd_processing_errors", "prepared_packages_not_used",
 	"prepared_tree_reused", "preprocessor_configurations_limited", "private_module_not_fetched",

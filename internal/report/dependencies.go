@@ -43,6 +43,13 @@ const (
 	GapLockfileNotFrozen = "lockfile_not_frozen"
 )
 
+// Gap codes of a succeeded task that left units out (A155): a package whole,
+// or only its test files.
+const (
+	GapPackagesNotAnalyzed     = "packages_not_analyzed"
+	GapPackageTestsNotAnalyzed = "package_tests_not_analyzed"
+)
+
 // dependencyReasons are analyzer task reasons that mean "a dependency the
 // code imports could not be resolved". go_modules_not_cached is the Go
 // analyzers' unsupported form on a node that does not fetch (A112).

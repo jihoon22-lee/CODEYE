@@ -143,6 +143,17 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 					if t.ProcessedFiles == nil {
 						add(section, "processed_files_unknown", subject, nil)
 					}
+					if identity != nil {
+						// One line per package the task left out, whole or
+						// its test files, and why (A155).
+						for _, u := range identity.UnitsNotAnalyzed {
+							code := GapPackagesNotAnalyzed
+							if u.Scope == obsdoc.UnitScopeTestFiles {
+								code = GapPackageTestsNotAnalyzed
+							}
+							add(section, code, strPtr(t.TaskKey+" · "+u.Path), strPtr(u.Reason))
+						}
+					}
 				}
 			}
 		}
