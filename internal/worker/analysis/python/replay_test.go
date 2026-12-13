@@ -319,6 +319,15 @@ func TestReplayPyrightUnparsableFiles(t *testing.T) {
 func TestReplayRuffUnparsableFiles(t *testing.T) {
 	checkRuffUnparsable(t, runReplay(t, RuffTool, "syntaxmix", nil))
 }
+func TestReplayMypyStubNextToSource(t *testing.T) {
+	checkMypyStubNextToSource(t, runReplay(t, MypyTool, "stubpair", nil))
+}
+func TestReplayMypySyntaxCodeWithoutStop(t *testing.T) {
+	checkMypySyntaxCodeWithoutStop(t, runReplay(t, MypyTool, "typecomment", nil))
+}
+func TestReplayMypyStoppedFileWithOtherRecords(t *testing.T) {
+	checkMypyStoppedFileWithOtherRecords(t, runReplay(t, MypyTool, "typecommentstop", nil))
+}
 func TestReplayMypyUnparsableFiles(t *testing.T) {
 	checkMypyUnparsable(t, runReplay(t, MypyTool, "syntaxmix", nil))
 }

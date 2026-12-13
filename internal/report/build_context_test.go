@@ -76,6 +76,42 @@ func TestCompileDBTaskLimitationsReachTheReport(t *testing.T) {
 	}
 }
 
+// A make generation: the tool it missed and what the dry run left out reach
+// the report as sentences, like the CMake ones.
+func TestMakeCompileDBTaskLimitationsReachTheReport(t *testing.T) {
+	f := newFixture(t, goVet(t))
+	addCompileDB(t, f, "succeeded", nil, []string{"compile_db_generated", "compile_db_generator_make", "compile_db_commands_not_static", "repository_code_executed"})
+	r := build(t, f.in, DefaultRegistry())
+	for _, want := range []string{"compile_db_generated", "compile_db_generator_make", "compile_db_commands_not_static"} {
+		if !slices.Contains(r.Limitations, want) {
+			t.Fatalf("limitations %v miss %s", r.Limitations, want)
+		}
+	}
+	if len(subjectGaps(r, "compile-db")) != 0 {
+		t.Fatalf("a succeeded generation left a gap: %+v", r.Gaps)
+	}
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+
+	for reason, lim := range map[string]string{"build_tool_not_configured": "make_not_found", "compile_commands_not_in_dry_run": "compile_db_generator_make"} {
+		f = newFixture(t, goVet(t))
+		addCompileDB(t, f, "unsupported", &reason, []string{lim})
+		r = build(t, f.in, DefaultRegistry())
+		g := subjectGaps(r, "compile-db")
+		if len(g) != 1 || g[0].Code != GapCompileDBNotGenerated || *g[0].Detail != reason || !slices.Contains(r.Limitations, lim) {
+			t.Fatalf("%s: gaps %+v limitations %v", reason, r.Gaps, r.Limitations)
+		}
+		if err := ValidateBuilt(r); err != nil {
+			t.Fatal(err)
+		}
+		md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean))
+		if strings.Contains(md, lim) {
+			t.Fatalf("markdown shows the raw code %s", lim)
+		}
+	}
+}
+
 func subjectGaps(r Report, subject string) []Gap {
 	var out []Gap
 	for _, g := range r.Gaps {

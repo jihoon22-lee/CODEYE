@@ -51,7 +51,7 @@ codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--auto
 - `serve --listen`이 loopback이 아니면 `--tls-cert`, `--tls-key`, `--public-origin`이 모두 있거나 `--plain-http`가 있어야 한다. 아니면 종료 코드 2로 시작하지 않는다. 셋 중 일부만 주는 것도 loopback에서 같은 오류다. [TLS 수신](#tls-수신)을 본다.
 - `--local-listen`은 loopback 수신 주소를 하나 더 연다(같은 머신의 에이전트·명령용, 평문 loopback 규칙). `--state-dir`은 플랫폼 GitHub 인증정보·도구 기록·데이터 폴더 검사에 쓰는 상태 디렉터리다. 없으면 플랫폼 인증정보를 읽을 수 없고 `GET /setup`의 모델·도구가 null이다.
 - 로그인 링크와 등록 토큰은 0600 파일에만 쓴다. 표준 출력에는 토큰을 쓰지 않는다. DB에는 SHA-256만 저장한다.
-- 에이전트의 옵션은 모두 `codeye agent --help`에 있다. 의존성 받기(`--dependency-fetch`·`--dependency-*`·`--go-proxy`·`--npm-registry`·`--pip-index-url` 등), Go 빌드 캐시(`--go-build-cache`·`--go-build-cache-max-bytes`), 모델 호출 제한시간(`--model-timeout`), 보호 폴더(`--protected-dir`)도 포함한다.
+- 에이전트의 옵션은 모두 `codeye agent --help`에 있다. 의존성 받기(`--dependency-fetch`·`--dependency-*`·`--go-proxy`·`--npm-registry`·`--pip-index-url`·`--maven-repository-url` 등), Go 빌드 캐시(`--go-build-cache`·`--go-build-cache-max-bytes`), 모델 호출 제한시간(`--model-timeout`), 보호 폴더(`--protected-dir`)도 포함한다.
   - 명령이 정의한 플래그가 그 명령의 사용법에 없으면 `cmd/codeye`의 사용법 시험이 실패한다.
   - 각 옵션의 규칙은 [실행의 명령](EXECUTION.md#명령)에 있다.
   - `up`·`start`는 이것들을 [서비스 설정 파일](#서비스-설정-파일)과 상태·백업 디렉터리에서 정해 넘긴다.
@@ -265,7 +265,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 | `agent.tools` | 빈 값 | 이 빌드의 분석기·toolchain 플래그 이름(`staticcheck`, `node`, `ruff` 등)을 키로, 실행 파일의 절대 경로를 값으로. 모르는 이름은 거부한다. 적지 않은 도구는 탐색이 찾은 것을 쓰고, 적은 값은 항상 우선한다 |
 | `agent.python_both_type_checkers` | false | mypy·pyright를 모두 실행. 탐색은 둘 다 찾으면 켠다 |
 | `agent.go_build_cache` | 없음(켜짐, 상한 10 GiB) | `enabled`(기본 true, false면 에이전트에 `--go-build-cache=false`: Go 분석기 셋이 attempt 하나의 캐시만 함께 쓰고 프로젝트 캐시를 남기지 않는다), `max_bytes`(모든 프로젝트 캐시 합의 상한, 0 또는 없음이면 10 GiB, 음수 거부, `--go-build-cache-max-bytes`). 실제 상한은 이 값과 `quota.cache_bytes`의 4분의 1(quota가 없으면 캐시와 남은 디스크 공간을 합한 것의 4분의 1) 가운데 작은 값이다. 캐시는 `<state_dir>/agent/cache/go-build`에 있고 `cache` 영역에서 가장 낮은 순위다. 에이전트가 정상 종료하지 않았거나 호스트가 다시 부팅되면 시작할 때 모든 프로젝트 캐시를 지운다. 결과는 켜고 꺼도 같다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105) |
-| `agent.dependencies` | 없음(의존성 받기 켜짐) | `enabled`(기본 true, false면 에이전트에 `--dependency-fetch`를 주지 않는다), `cache_dir`(절대 경로, 기본 `<state_dir>/cache/deps`), `go_proxy`·`go_sumdb`·`go_private`·`go_noproxy`·`go_nosumdb`(비우면 탐색이 읽은 사용자 `go env` 값, 그것도 없으면 Go 기본값), `npm_registry`(인증정보 없는 http(s) URL, 비우면 탐색이 읽은 사용자 npm 레지스트리, 그것도 없으면 npm 기본값), `pip_index_url`(Python 패키지 index, 비우면 PyPI. 인증정보가 든 URL은 설정 오류), `timeout_seconds`(기본 600), `total_timeout_seconds`(기본 1200), `max_download_bytes`(기본 2 GiB). 프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)) |
+| `agent.dependencies` | 없음(의존성 받기 켜짐) | `enabled`(기본 true, false면 에이전트에 `--dependency-fetch`를 주지 않는다), `cache_dir`(절대 경로, 기본 `<state_dir>/cache/deps`), `go_proxy`·`go_sumdb`·`go_private`·`go_noproxy`·`go_nosumdb`(비우면 탐색이 읽은 사용자 `go env` 값, 그것도 없으면 Go 기본값), `npm_registry`(인증정보 없는 http(s) URL, 비우면 탐색이 읽은 사용자 npm 레지스트리, 그것도 없으면 npm 기본값), `pip_index_url`(Python 패키지 index, 비우면 PyPI. 인증정보가 든 URL은 설정 오류), `maven_repository_url`(Java 의존성을 받을 Maven 저장소, 비우면 Maven Central. 인증정보가 든 URL은 설정 오류), `timeout_seconds`(기본 600), `total_timeout_seconds`(기본 1200), `max_download_bytes`(기본 2 GiB). 프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)) |
 | `agent.auto_detect` | true | `false`이면 도구를 탐색하지 않고 위 명시 설정만 쓴다 |
 | `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | `opencode`, `config_file`(OpenCode JSON/JSONC), `credential_file`(CODEYE 키 파일 또는 OpenCode `auth.json`)은 절대 경로다. `name`으로 모델을 지정한다. `relay_file`은 설정·인증 파일의 대안이다. `opencode_login`(`managed`·`store`·`home`, 기본 `managed`)은 서비스 계정의 OpenCode 로그인을 그대로 쓰는 방식이고 `opencode_data_dir`(절대 경로, `store`만)은 그 데이터 디렉터리다. 두 방식은 `credential_file`·`relay_file`과 함께 쓰지 못한다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)). `timeout_seconds`는 호출당 1~1800초(기본 600), `review_max_calls`는 attempt당 15~2,013회(기본 99)다. `review_parallel`은 attempt 안에서 함께 실행할 검토 쌍 수 1~16(기본 4)이고 에이전트의 `--review-parallel`로 간다. 호출 수와 비용은 같고 같은 비용을 더 짧은 시간에 쓴다. 공급자 사용량 제한(HTTP 429)에 걸리면 낮춘다. `relay_file`을 쓰면 1로 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). `review_request_bytes`는 요청당 40,000~1,048,576바이트(기본 262,144), `review_output_tokens`는 호출당 출력 1,536~65,536 토큰(기본 16,384)이고 에이전트의 `--review-request-bytes`·`--review-output-tokens`로 간다. `effort`는 검토 호출의 추론 effort 기본값, `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`이고 `--model-effort`·`--model-roles`로 간다. Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이고, 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 비용을 낮추려면 이 둘과 호출 상한을 줄인다([안내서](GUIDE.md#모델-검토-설정), [요청 크기](REVIEW.md#요청-크기)). 일반 분석은 최대 207회, 확장 분석은 그보다 높은 설정값까지 쓸 수 있다. 도구 진단 분류는 같은 상한 안에서 호출을 더 쓴다. 모듈 slice가 먼저 받고, slice가 상한에 다 들어가지 않을 때만 분류에 정해진 몫(남은 호출 16회마다 한 쌍, 최소 한 쌍)을 남긴다([호출 비용](REVIEW.md#호출-비용)). 단서 후속 조사도 같은 상한을 쓰고 가장 먼저 빠진다. 뒤에 오는 검증·계약 후속 검토·slice·분류의 호출이 남을 때만 실행된다([단서 후속 조사](REVIEW.md#후속-조사-계획과-호출-상한)). [모델 설정](GUIDE.md#모델-설정) · [검토 설정 해석](REVIEW.md#모델-설정) |
 | `quota.*_bytes` | 0(상한 없음) | `snapshot`·`workspace`·`cache`·`logs`·`artifacts`, 음수 거부 |
@@ -1131,6 +1131,7 @@ python3 scripts/offline_pack.py check-web web/dist
 | Go 모듈 | `go_proxy`, 없으면 사용자 `go env`의 GOPROXY, 없으면 `proxy.golang.org`. checksum DB 기본 `sum.golang.org` | 설정·사용자 `go env`가 정한 proxy만 쓴다. 없으면 운영자 모듈 캐시(`agent.go_mod_cache`)만 읽고, 캐시에 없는 모듈은 `failed`(`offline_no_registry_configured`)이고 `failed_items`에 모듈 이름이 남는다. 캐시도 없으면 받지 않는다(`skipped_policy`, 같은 이유). `go_sumdb`를 정하지 않았으면 `GOSUMDB=off`(go.sum이 여전히 검증하며, go.sum에 없는 hash는 `go_sum_incomplete`). `go_proxy: "off"`이면 받기를 시작하지 않고 같은 이유다 |
 | npm·pnpm·yarn | `npm_registry`, 없으면 사용자 npm 설정, 없으면 `registry.npmjs.org` | 설정이나 사용자 npm 설정의 레지스트리가 없으면 설치하지 않는다(`offline_no_registry_configured`) |
 | Python | `pip_index_url`, 없으면 PyPI | `pip_index_url`이 없으면 받지 않는다(같은 이유) |
+| Java(Maven) | `maven_repository_url`, 없으면 Maven Central | `maven_repository_url`이 없으면 받지 않는다(같은 이유). SpotBugs는 받기 전과 같이 JDK와 카탈로그의 타입만으로 컴파일한다 |
 | Rust | crates.io 또는 저장소 Cargo 설정의 레지스트리 | 받지 않는다(같은 이유). cargo에는 CODEYE의 미러 설정이 없다 |
 | Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
 | GitHub | 명시한 `github.token_env`와 승인된 GitHub.com/GHES API를 사용 | `git_hosts`에 지정한 GHES의 인증정보만 읽는다. GitHub.com은 이전 등록 여부와 관계없이 연결하지 않는다 |
@@ -1151,6 +1152,7 @@ python3 scripts/offline_pack.py check-web web/dist
 | Go | `go_proxy`(예: `https://mirror.corp.example/go`), 필요하면 `go_sumdb`(운영자 sumdb 또는 `off`), `go_private`·`go_noproxy`·`go_nosumdb` | GOPROXY 프로토콜(`/<module>/@v/list`, `.info`, `.mod`, `.zip`). 정적 파일로 충분하다 |
 | npm·pnpm·yarn 1 | `npm_registry`(예: `https://mirror.corp.example/npm/`) | npm 레지스트리 문서와 tarball. lockfile의 `resolved`가 공개 레지스트리를 가리킬 때 관리자마다 어떻게 받는지는 시험하지 않았다(시험한 lockfile은 미러 주소였다) |
 | Python | `pip_index_url`(예: `https://mirror.corp.example/pypi/simple`) | PEP 503 simple index와 wheel(소스 배포판은 쓰지 않는다) |
+| Java(Maven) | `maven_repository_url`(예: `https://mirror.corp.example/maven2`) | Maven 저장소 배치의 `.pom`·`.jar`와 각 파일의 `.sha1`. 정적 파일로 충분하다. `.sha1`이 없는 파일은 쓰지 않는다 |
 | Rust | 없음 | 오프라인에서 받지 않는다. 내부 레지스트리 설정은 아직 없다 |
 | Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
 
@@ -1187,7 +1189,7 @@ CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는
 `codeye doctor --config PATH`는 `offline` 절을 더한다(텍스트 출력은 "Offline readiness"). 오프라인 모드가 꺼져 있어도 보인다. 실패해도 종료 코드를 바꾸지 않는다.
 
 - `enabled`, `ca_bundle`(`status`가 `not_configured`, `available`(`certificates`에 인증서 수), `unavailable`(`ca_bundle_unreadable`: 읽을 수 없거나 인증서가 없음)).
-- `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 `kind`(`go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`git_host`·`github_api`·`model_endpoint`), `value`, `origin`(`config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`), 접속하지 않으면 `reason`. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
+- `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 `kind`(`go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`maven_repository`·`git_host`·`github_api`·`model_endpoint`), `value`, `origin`(`config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`), 접속하지 않으면 `reason`. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
 - `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지, 버전, 찾은 곳(`source`, 배포팩의 번들은 `bundled`). 번들은 `psql`도 담으므로 이 목록은 그대로다. external 모드에서는 번들을 찾지 않는다.
 - `languages[]`: Go·Python·JS/TS·Rust·C/C++·Java·공통·모델마다 없는 도구와 의존성 준비 상태.
 

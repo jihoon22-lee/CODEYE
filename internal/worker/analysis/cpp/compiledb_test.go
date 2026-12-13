@@ -408,7 +408,7 @@ func TestOptionLikeFileNamesStayPaths(t *testing.T) {
 		}
 		mains = append(mains, last)
 	}
-	args := ClangTidyArgs(filepath.Join(ws, "scratch"), mains)
+	args := ClangTidyArgs(ClangTidyTestedRelease, filepath.Join(ws, "scratch"), mains)
 	for _, a := range args[len(args)-len(mains):] {
 		if !filepath.IsAbs(a) {
 			t.Fatalf("clang-tidy positional %q", a)
@@ -417,9 +417,18 @@ func TestOptionLikeFileNamesStayPaths(t *testing.T) {
 	if p := args[1]; !filepath.IsAbs(p) {
 		t.Fatalf("-p %q", p)
 	}
-	for _, a := range CppcheckArgs("--file-list=" + filepath.Join(ws, "files.txt")) {
+	ccArgs := CppcheckArgs("--file-list="+filepath.Join(ws, "files.txt"), filepath.Join(ws, PlatformMacrosName))
+	for _, a := range ccArgs {
 		if !strings.HasPrefix(a, "--") {
 			t.Fatalf("cppcheck argument %q is not an option", a)
 		}
+		// --output-format is unknown to the releases before it existed and
+		// cannot be combined with --xml-version.
+		if strings.HasPrefix(a, "--output-format") {
+			t.Fatalf("cppcheck argument %q stops older releases", a)
+		}
+	}
+	if ccArgs[0] != "--xml-version=2" {
+		t.Fatalf("cppcheck XML flag %q", ccArgs[0])
 	}
 }

@@ -1,0 +1,4 @@
+Name   Lines  Precise  Imprecise  Any  Empty  Unanalyzed
+--------------------------------------------------------
+app        2        2          0    0      0           0
+typed      6        0          0    2      4           0

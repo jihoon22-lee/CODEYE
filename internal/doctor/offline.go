@@ -41,7 +41,7 @@ type CABundle struct {
 // Destination is one place a run may connect to.
 type Destination struct {
 	// Kind: go_proxy, go_sumdb, npm_registry, pip_index, crates_registry,
-	// git_host or model_endpoint.
+	// maven_repository, git_host or model_endpoint.
 	Kind string `json:"kind"`
 	// Value is the URL or host; for a built-in model default the provider
 	// whose public endpoint OpenCode would use. "" with origin none.
@@ -82,13 +82,15 @@ type Language struct {
 	Dependencies string `json:"dependencies"`
 }
 
-// Built-in public defaults, shown for online mode (deps, Go, npm, pip, cargo).
+// Built-in public defaults, shown for online mode (deps, Go, npm, pip, cargo,
+// Maven).
 const (
 	defaultGoProxy     = "https://proxy.golang.org"
 	defaultGoSumDB     = "sum.golang.org"
 	defaultNpmRegistry = "https://registry.npmjs.org/"
 	defaultPipIndex    = "https://pypi.org/simple"
 	defaultCrates      = "https://index.crates.io"
+	defaultMaven       = "https://repo.maven.apache.org/maven2"
 )
 
 var postgresPrograms = []string{"initdb", "pg_ctl", "postgres", "pg_dump", "pg_restore", "psql"}
@@ -136,7 +138,7 @@ func destinations(cfg *instance.Config, res toolfind.Result, menv instance.Model
 	}
 	var out []Destination
 	if !cfg.Agent.DependenciesEnabled() {
-		for _, k := range []string{"go_proxy", "go_sumdb", "npm_registry", "pip_index", "crates_registry"} {
+		for _, k := range []string{"go_proxy", "go_sumdb", "npm_registry", "pip_index", "crates_registry", "maven_repository"} {
 			out = append(out, Destination{Kind: k, Origin: "none", Reason: "dependency_fetch_disabled"})
 		}
 	} else {
@@ -149,7 +151,8 @@ func destinations(cfg *instance.Config, res toolfind.Result, menv instance.Model
 		out = append(out, sum,
 			pick("npm_registry", d.NpmRegistry, npmUser, "user_npm_config", defaultNpmRegistry),
 			pick("pip_index", d.PipIndexURL, "", "", defaultPipIndex),
-			pick("crates_registry", "", "", "", defaultCrates))
+			pick("crates_registry", "", "", "", defaultCrates),
+			pick("maven_repository", d.MavenRepositoryURL, "", "", defaultMaven))
 	}
 	haveGit := false
 	for _, h := range cfg.GitHosts {
@@ -237,7 +240,7 @@ var languageNeeds = []struct {
 	{"javascript", []string{"eslint", "node", "tsc", "dependency-cruiser"}, []string{"npm|pnpm|yarn"}, "npm_registry"},
 	{"rust", []string{"cargo", "clippy"}, []string{"cargo"}, "crates_registry"},
 	{"cpp", []string{"cppcheck", "clang-tidy", "gcc"}, nil, ""},
-	{"java", []string{"pmd", "java", "spotbugs"}, nil, ""},
+	{"java", []string{"pmd", "java", "spotbugs"}, nil, "maven_repository"},
 	{"common", []string{"git", "gitleaks", "lizard", "jscpd", "opengrep"}, nil, ""},
 	{"model", []string{"opencode"}, nil, "model_endpoint"},
 }

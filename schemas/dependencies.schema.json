@@ -12,14 +12,14 @@
     "snapshot_manifest_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "run_id": {"type": "string", "format": "uuid"},
     "attempt_id": {"type": "string", "format": "uuid"},
-    "task_key": {"type": "string", "pattern": "^deps\\.(go|rust|javascript|python)(\\.m[0-9]{2,3})?$"},
+    "task_key": {"type": "string", "pattern": "^deps\\.(go|rust|javascript|python|java)(\\.m[0-9]{2,3})?$"},
     "module": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "ecosystem", "path"],
       "properties": {
         "id": {"type": "string", "description": "<ecosystem>:<path>, the module ID of env.discover."},
-        "ecosystem": {"enum": ["go", "rust", "javascript", "python"]},
+        "ecosystem": {"enum": ["go", "rust", "javascript", "python", "java"]},
         "path": {"type": "string", "minLength": 1, "description": "Snapshot-relative module directory, \".\" for the root."}
       }
     },

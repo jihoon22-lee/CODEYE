@@ -625,7 +625,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `review_lineage_mismatch:<task>` | 단계 연결 검사로 그 검토 기록을 쓰지 않았다(호출은 남긴다, [AI 검토 상태](#ai-검토-상태)). |
 | `model_output_cap_reached` | 모델 호출이 선언한 출력 상한에서 멈췄다. 검토 기록의 한계에서 옮긴다([AI 검토 상태](#ai-검토-상태)). |
 | `repository_settings_excluded_files:<n>`, `repository_settings_rules_disabled`, `repository_settings_rejected`, `repository_settings_unavailable` | 저장소 설정 파일이 파일을 제외하거나 규칙을 껐거나, 항목을 거절했거나, PR base의 파일을 읽지 못했다([저장소 설정](#저장소-설정)). |
-| `compile_db_generated`, `compile_db_generation_partial`, `compile_db_generation_not_allowed`, `cmake_not_found`, `cmake_generator_not_found`, `repository_code_executed` 등 | C/C++ [compile DB 생성](ANALYZERS.md#compile-db-생성) 작업(`compile-db`)의 제약. 이 작업은 관찰 envelope를 쓰지 않으므로 builder가 결과 manifest의 그 task 제약 중 `cmake_*`·`compile_db_*`(`compile_db_generator_cmake` 제외)와 `repository_code_executed`를 보고서 한계로 옮긴다. |
+| `compile_db_generated`, `compile_db_generation_partial`, `compile_db_generation_not_allowed`, `cmake_not_found`, `cmake_generator_not_found`, `make_not_found`, `autoreconf_not_found`, `configure_shell_not_found`, `compile_db_commands_not_static`, `compile_db_dry_run_errors`, `repository_code_executed` 등 | C/C++ [compile DB 생성](ANALYZERS.md#compile-db-생성) 작업(`compile-db`)의 제약. 이 작업은 관찰 envelope를 쓰지 않으므로 builder가 결과 manifest의 그 task 제약 중 `cmake_*`·`compile_db_*`(`compile_db_generator_cmake` 제외)와 `repository_code_executed`를 보고서 한계로 옮긴다. |
 
 **compile DB 생성 작업.** `compile-db` task는 분석기 task가 아니므로 정적 분석 절의 도구 행이 되지 않는다(산출물이 없다는 `result_missing` 공백도 생기지 않는다). 성공하지 않았으면 분석 공백 `compile_db_not_generated`(절 `static_analysis`, `subject` `compile-db`, `detail`은 task 사유)가 생긴다. 이 task는 이 처리를 더한 worker부터 있으므로, 그 전 worker의 기록에서 만든 보고서에는 이 공백이 없다.
 

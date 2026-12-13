@@ -87,31 +87,55 @@ var ClangTidyChecks = []string{
 // here: --config replaces the file lookup (measured: a repository
 // .clang-tidy with Checks, WarningsAsErrors, HeaderFilterRegex, ExtraArgs
 // and CheckOptions changes nothing).
-var ClangTidyOptions = []string{`WarningsAsErrors: ""`, `HeaderFilterRegex: ".*"`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`}
+var ClangTidyOptions = []string{`WarningsAsErrors: ""`, `HeaderFilterRegex: ".*"`, clangTidyExcludeHeaderFilter, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`}
 
-// ClangTidyConfig is the inline --config value.
-func ClangTidyConfig() string {
-	return `{Checks: "` + strings.Join(ClangTidyChecks, ",") + `", ` + strings.Join(ClangTidyOptions, ", ") + `}`
+const (
+	clangTidyExcludeHeaderFilter = `ExcludeHeaderFilterRegex: ""`
+	// clangTidyExcludeHeaderFilterSince is the first LLVM major that knows
+	// ExcludeHeaderFilterRegex. An older release rejects the whole --config
+	// for the unknown key and analyzes nothing (measured on 18.1.3: "unknown
+	// key 'ExcludeHeaderFilterRegex'", "invalid configuration specified",
+	// exit 1 for every batch; 19.1.1 accepts it).
+	clangTidyExcludeHeaderFilterSince = 19
+)
+
+// ClangTidyOptionsFor is ClangTidyOptions without the keys the release of
+// version (ParseClangTidyVersion form) does not know. Such a release cannot
+// read the key from a repository .clang-tidy either, so every key it reads
+// stays pinned. An unreadable version keeps every key.
+func ClangTidyOptionsFor(version string) []string {
+	major, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(major)
+	if err != nil || n >= clangTidyExcludeHeaderFilterSince {
+		return ClangTidyOptions
+	}
+	return slices.DeleteFunc(slices.Clone(ClangTidyOptions), func(o string) bool { return o == clangTidyExcludeHeaderFilter })
 }
 
-// ClangTidySelection is the recorded rule selection: the check globs, then
-// the pinned options.
-func ClangTidySelection() []string {
+// ClangTidyConfig is the inline --config value for the release of version.
+func ClangTidyConfig(version string) string {
+	return `{Checks: "` + strings.Join(ClangTidyChecks, ",") + `", ` + strings.Join(ClangTidyOptionsFor(version), ", ") + `}`
+}
+
+// ClangTidySelection is the recorded rule selection for the release of
+// version: the check globs, then the pinned options that release was given.
+func ClangTidySelection(version string) []string {
 	out := append([]string{}, ClangTidyChecks...)
-	for _, o := range ClangTidyOptions {
+	for _, o := range ClangTidyOptionsFor(version) {
 		out = append(out, strings.ReplaceAll(o, `"`, ""))
 	}
 	return out
 }
 
-// ClangTidyArgs is the argv of one batch after the executable. cdbDir is
-// the task-scratch directory of the CODEYE compile DB; files are absolute
-// workspace paths of its units. --extra-arg-before=--no-default-config stops
-// the clang driver from loading <triple>-<driver>.cfg files from the
-// directory of the driver path (a repository-relative driver could load a
-// repository file, measured), and the driver is a basename anyway.
-func ClangTidyArgs(cdbDir string, files []string) []string {
-	return append([]string{"-p", cdbDir, "--config=" + ClangTidyConfig(), "--extra-arg-before=--no-default-config", "--use-color=false"}, files...)
+// ClangTidyArgs is the argv of one batch after the executable, for the
+// release of version. cdbDir is the task-scratch directory of the CODEYE
+// compile DB; files are absolute workspace paths of its units.
+// --extra-arg-before=--no-default-config stops the clang driver from loading
+// <triple>-<driver>.cfg files from the directory of the driver path (a
+// repository-relative driver could load a repository file, measured), and
+// the driver is a basename anyway.
+func ClangTidyArgs(version, cdbDir string, files []string) []string {
+	return append([]string{"-p", cdbDir, "--config=" + ClangTidyConfig(version), "--extra-arg-before=--no-default-config", "--use-color=false"}, files...)
 }
 
 // ClangTidyDescriptor is clang-tidy's pack identity.
@@ -167,7 +191,7 @@ func clangTidyBase(job analysis.Job, key string, l layout) obsdoc.Document {
 	doc.Module.Dir = "."
 	doc.Patterns = patterns(job.Scope)
 	doc.Tool.Name = ClangTidyTool
-	doc.RulePack = obsdoc.RulePack{ID: ClangTidyRulePackID, Version: ClangTidyRulePackVersion, Selection: ClangTidySelection(),
+	doc.RulePack = obsdoc.RulePack{ID: ClangTidyRulePackID, Version: ClangTidyRulePackVersion, Selection: ClangTidySelection(ClangTidyTestedRelease),
 		RepositoryConfig: obsdoc.RepoConfigNone, SourceSuppressions: obsdoc.SuppressHonored, ConfigFiles: []obsdoc.ConfigFile{}, UnreportedSuppressionRules: []string{}}
 	doc.Target.Platform = ptr(runtime.GOOS + "/" + runtime.GOARCH)
 	doc.Target.Properties = map[string]string{"header_filter": ".*", "system_headers": "false", "repository_clang_tidy_config": "overridden", "source_snippets": "removed"}
@@ -235,7 +259,8 @@ func (a *ClangTidy) Run(ctx context.Context, job analysis.Job, task analysis.Tas
 		return analysis.TaskResult{Status: domain.TaskFailed, Reason: analysis.ReasonHandlerError, Limitations: []string{"execution_write_failed"}}
 	}
 	in.Executions = append(in.Executions, e)
-	if _, known := ParseClangTidyVersion(res.Stdout.Data); known && exitedWith(res, 0) && !pack.Stoppable(res) {
+	if version, known := ParseClangTidyVersion(res.Stdout.Data); known && exitedWith(res, 0) && !pack.Stoppable(res) {
+		doc.RulePack.Selection = ClangTidySelection(version)
 		for bi, batch := range in.Batches {
 			if ctx.Err() != nil {
 				in.Cancelled = true
@@ -245,7 +270,7 @@ func (a *ClangTidy) Run(ctx context.Context, job analysis.Job, task analysis.Tas
 			for j, rel := range batch {
 				files[j] = filepath.Join(s.workspace, filepath.FromSlash(rel))
 			}
-			res, e, err := s.run(ctx, runner, checkExecName(bi), s.spec(ClangTidyArgs(cdbDir, files), a.t.cfg.Timeout), func(r *executor.Result) {
+			res, e, err := s.run(ctx, runner, checkExecName(bi), s.spec(ClangTidyArgs(version, cdbDir, files), a.t.cfg.Timeout), func(r *executor.Result) {
 				in.Dropped[bi] = sanitizeClangTidy(r, func(p string) bool { return insideOrPseudo(p, s.inside) })
 			})
 			in.Checks[bi] = res

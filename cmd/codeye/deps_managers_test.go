@@ -29,13 +29,13 @@ func TestInstanceAgentArgvPackageManagers(t *testing.T) {
 			t.Fatalf("known tools %v lack %s", knownTools(), m)
 		}
 	}
-	raw := `{"schema_version":"0.1","state_dir":"/srv/codeye/state","database":{"mode":"external"},"agent":{"tools":{"python":"/usr/bin/python3","uv":"/opt/uv","pnpm":"/opt/pnpm/bin/pnpm.cjs"},"dependencies":{"pip_index_url":"https://pypi.example/simple"}}}`
+	raw := `{"schema_version":"0.1","state_dir":"/srv/codeye/state","database":{"mode":"external"},"agent":{"tools":{"python":"/usr/bin/python3","uv":"/opt/uv","pnpm":"/opt/pnpm/bin/pnpm.cjs"},"dependencies":{"pip_index_url":"https://pypi.example/simple","maven_repository_url":"https://maven.example/maven2"}}}`
 	cfg, err := instance.Parse([]byte(raw), knownTools())
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(agentArgv(cfg, instance.Layout{Root: cfg.StateDir}, nil, false), " ")
-	for _, want := range []string{" --pip-index-url https://pypi.example/simple", " --python /usr/bin/python3", " --uv /opt/uv", " --pnpm /opt/pnpm/bin/pnpm.cjs"} {
+	for _, want := range []string{" --pip-index-url https://pypi.example/simple", " --maven-repository-url https://maven.example/maven2", " --python /usr/bin/python3", " --uv /opt/uv", " --pnpm /opt/pnpm/bin/pnpm.cjs"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("argv %s lacks %s", got, want)
 		}
@@ -47,6 +47,15 @@ func TestPipIndexCredentialRefused(t *testing.T) {
 	raw := `{"schema_version":"0.1","state_dir":` + jsonString(filepath.Join(t.TempDir(), "state")) + `,"agent":{"dependencies":{"pip_index_url":"https://user:s3cret@pypi.example/simple"}}}`
 	_, err := instance.Parse([]byte(raw), knownTools())
 	if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "pip_index_url") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A credential in the Maven repository URL is refused the same way.
+func TestMavenRepositoryCredentialRefused(t *testing.T) {
+	raw := `{"schema_version":"0.1","state_dir":` + jsonString(filepath.Join(t.TempDir(), "state")) + `,"agent":{"dependencies":{"maven_repository_url":"https://user:s3cret@maven.example/maven2"}}}`
+	_, err := instance.Parse([]byte(raw), knownTools())
+	if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "maven_repository_url") {
 		t.Fatalf("%v", err)
 	}
 }

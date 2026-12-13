@@ -81,9 +81,10 @@ const (
 	LimGenerationNotAllowed  = "compile_db_generation_not_allowed"
 	LimGenerationFailed      = "compile_db_generation_failed"
 	LimGenerationUnavailable = "compile_db_generation_unavailable"
-	// LimNoBuildDescription: no compile DB and no CMake project; other
-	// build descriptions (Makefile, configure, Meson) are not configured
-	// to produce one.
+	// LimNoBuildDescription: no compile DB, no CMake project and nothing
+	// the make dry run reads (a Makefile, configure.ac); other build
+	// descriptions (Meson, a build script) are not configured to produce
+	// one.
 	LimNoBuildDescription   = "compile_db_build_description_unsupported"
 	LimGeneratedIncludes    = "generated_include_dirs_used"
 	LimCMakeInputsNotListed = "cmake_inputs_not_enumerated"
@@ -101,29 +102,61 @@ func ParseCMakeVersion(out []byte) (string, bool) {
 	return m[1], true
 }
 
-// GenerationProjects are the CMake projects generation configures for the
-// job: none when no C/C++ translation unit is in scope or the snapshot has
-// its own compile DB; otherwise every outermost CMakeLists.txt (no
-// CMakeLists.txt in an ancestor directory) outside data directories whose
-// directory holds an in-scope translation unit, shallowest first, at most
-// MaxGeneratedProjects. Manifest and scope only.
+// genProject is one project the generation task handles.
+type genProject struct {
+	Dir string
+	// Kind is KindCMake, KindMake or KindAutotools.
+	Kind string
+}
+
+// GenerationProjects are the directories generation handles for the job
+// (see generationPlan).
 func GenerationProjects(job analysis.Job) ([]string, error) {
+	_, projects, err := generationPlan(job)
+	var out []string
+	for _, p := range projects {
+		out = append(out, p.Dir)
+	}
+	return out, err
+}
+
+// generationPlan picks the generator and its projects: none when no C/C++
+// translation unit is in scope or the snapshot has its own compile DB.
+// Otherwise every outermost CMakeLists.txt (no CMakeLists.txt in an ancestor
+// directory) outside data directories whose directory holds an in-scope
+// translation unit, shallowest first, at most MaxGeneratedProjects. Only a
+// snapshot without such a CMake project is read by the make dry run
+// (generate_make.go): its outermost autotools and Makefile directories, by
+// the same rule. Manifest and scope only.
+func generationPlan(job analysis.Job) (string, []genProject, error) {
 	l, err := layoutOf(job)
 	if err != nil || l.CppFiles == 0 || len(l.Sources) == 0 || len(l.DBs) > 0 {
-		return nil, err
+		return "", nil, err
 	}
-	dirs := map[string]bool{}
+	kinds := map[string]string{}
 	for p := range l.Files {
 		if path.Base(p) == cmakeListsName && !pack.UnderDataDir(p) {
-			dirs[path.Dir(p)] = true
+			kinds[path.Dir(p)] = KindCMake
 		}
 	}
-	var out []string
-	for d := range dirs {
+	if out := outermostProjects(kinds, l); len(out) > 0 {
+		return GeneratorCMake, out, nil
+	}
+	if out := outermostProjects(makeProjectDirs(l), l); len(out) > 0 {
+		return GeneratorMake, out, nil
+	}
+	return "", nil, nil
+}
+
+// outermostProjects keeps the directories without a project in an ancestor
+// directory that hold an in-scope translation unit, shallowest first.
+func outermostProjects(kinds map[string]string, l layout) []genProject {
+	var out []genProject
+	for d, kind := range kinds {
 		outer := true
 		for a := d; a != "."; {
 			a = path.Dir(a)
-			if dirs[a] {
+			if kinds[a] != "" {
 				outer = false
 				break
 			}
@@ -133,31 +166,35 @@ func GenerationProjects(job analysis.Job) ([]string, error) {
 		}
 		for _, s := range l.Sources {
 			if pack.UnderDir(s, d) {
-				out = append(out, d)
+				out = append(out, genProject{Dir: d, Kind: kind})
 				break
 			}
 		}
 	}
 	sort.Slice(out, func(a, b int) bool {
-		da, db := strings.Count(out[a], "/"), strings.Count(out[b], "/")
-		if out[a] == "." || out[b] == "." {
-			return out[a] == "."
+		da, db := strings.Count(out[a].Dir, "/"), strings.Count(out[b].Dir, "/")
+		if out[a].Dir == "." || out[b].Dir == "." {
+			return out[a].Dir == "."
 		}
 		if da != db {
 			return da < db
 		}
-		return out[a] < out[b]
+		return out[a].Dir < out[b].Dir
 	})
 	if len(out) > MaxGeneratedProjects {
 		out = out[:MaxGeneratedProjects]
 	}
-	return out, nil
+	return out
 }
 
-// GeneratedProject is one configured CMake project.
+// GeneratedProject is one configured CMake project or one project whose
+// make dry run was read.
 type GeneratedProject struct {
 	// Dir is the snapshot-relative project directory.
 	Dir string `json:"dir"`
+	// Kind is the project kind of a make generation (KindMake,
+	// KindAutotools); empty for CMake.
+	Kind string `json:"kind,omitempty"`
 	// Build is the workspace-relative build directory.
 	Build string `json:"build"`
 	OK    bool   `json:"ok"`
@@ -179,8 +216,9 @@ type Generation struct {
 	Generator     string             `json:"generator"`
 	Version       string             `json:"generator_version,omitempty"`
 	Projects      []GeneratedProject `json:"projects"`
-	// Inputs are the CMake files of the snapshot (CMakeLists.txt, *.cmake)
-	// with their manifest SHA-256; nil when there are more than 256.
+	// Inputs are the build description files of the snapshot (CMake:
+	// CMakeLists.txt, *.cmake; make: see makeInput) with their manifest
+	// SHA-256; nil when there are more than 256.
 	Inputs      []obsdoc.ConfigFile `json:"inputs"`
 	Limitations []string            `json:"limitations"`
 }
@@ -230,12 +268,16 @@ func toolDirs(list string) []string {
 	return out
 }
 
-// cmakeInputs lists the CMake files of the snapshot for the rule context of
-// a generated database (nil when there are more than maxCMakeInputs).
-func cmakeInputs(l layout) []obsdoc.ConfigFile {
+// buildInputs lists the build description files of the snapshot for the rule
+// context of a generated database (nil when there are more than
+// maxCMakeInputs).
+func buildInputs(l layout, generator string) []obsdoc.ConfigFile {
 	var out []obsdoc.ConfigFile
 	for p, e := range l.Files {
-		if pack.UnderDataDir(p) || path.Base(p) != cmakeListsName && path.Ext(p) != ".cmake" {
+		if pack.UnderDataDir(p) {
+			continue
+		}
+		if generator == GeneratorMake && !makeInput(p) || generator != GeneratorMake && path.Base(p) != cmakeListsName && path.Ext(p) != ".cmake" {
 			continue
 		}
 		out = append(out, obsdoc.ConfigFile{Path: p, SHA256: e.SHA256})
@@ -250,10 +292,72 @@ func cmakeInputs(l layout) []obsdoc.ConfigFile {
 	return out
 }
 
+// genRun is the state of one generation task run.
+type genRun struct {
+	ctx        context.Context
+	job        analysis.Job
+	runner     executor.Runner
+	cfg        GenerateConfig
+	dir        string
+	dirs       []string
+	env        map[string]string
+	redact     []string
+	rec        Generation
+	executions []analysis.Execution
+}
+
+func (g *genRun) finish(status domain.TaskStatus, reason string, lims ...string) analysis.TaskResult {
+	g.rec.Status, g.rec.Reason = status, reason
+	g.rec.Limitations = sortedUnique(append(g.rec.Limitations, lims...))
+	res := analysis.TaskResult{Status: status, Reason: reason, Executions: g.executions, Limitations: g.rec.Limitations}
+	b, err := json.Marshal(g.rec)
+	if err != nil || analysis.WriteFileExclusive(generationPath(g.job.Scratch), b) != nil {
+		return analysis.TaskResult{Status: domain.TaskFailed, Reason: analysis.ReasonHandlerError, Executions: g.executions, Limitations: []string{"record_write_failed"}}
+	}
+	return res
+}
+
+// run starts one program of the generation and records its execution.
+func (g *genRun) run(exe, name, root, cwd string, args []string, timeout time.Duration, stdoutLimit int64) (*executor.Result, string) {
+	spec := executor.Spec{Executable: exe, Args: args, WorkspaceRoot: root, Dir: cwd, ProtectedRoots: []string{g.job.Snapshot.SnapshotDir},
+		TempParent: filepath.Join(g.dir, "tmp"), Env: g.env, Timeout: timeout, StdoutLimit: stdoutLimit, StderrLimit: generateOutLimit, Redact: g.redact}
+	res := g.runner.Run(g.ctx, spec)
+	if x, err := analysis.WriteExecution(filepath.Join(g.dir, "exec"), name, res); err == nil {
+		g.executions = append(g.executions, x)
+	}
+	switch {
+	case res.Cleanup == executor.CleanupUncertain:
+		return &res, ReasonCleanupUncertain
+	case g.ctx.Err() != nil || res.Status == executor.StatusCancelled:
+		return &res, ReasonCancelled
+	case res.Status == executor.StatusTimedOut:
+		return &res, ReasonTimeout
+	case res.Status == executor.StatusUnsupported:
+		return &res, ReasonExecutionUnsupported
+	case res.Status == executor.StatusRejected:
+		return &res, ReasonExecutionRejected
+	case res.Status != executor.StatusExited:
+		return &res, ReasonToolStartFailed
+	}
+	return &res, ""
+}
+
+func (g *genRun) stopped(reason string) analysis.TaskResult {
+	switch reason {
+	case ReasonCancelled:
+		return g.finish(domain.TaskCancelled, reason)
+	case ReasonTimeout:
+		return g.finish(domain.TaskTimedOut, reason)
+	case ReasonExecutionUnsupported:
+		return g.finish(domain.TaskUnsupported, reason)
+	}
+	return g.finish(domain.TaskFailed, reason)
+}
+
 // Generate runs the generation task. The caller has checked the
 // repository-code grant. The record is written whatever the outcome.
 func Generate(ctx context.Context, job analysis.Job, runner executor.Runner, cfg GenerateConfig) analysis.TaskResult {
-	projects, err := GenerationProjects(job)
+	generator, projects, err := generationPlan(job)
 	if err != nil || len(projects) == 0 {
 		return pack.Failed(analysis.ReasonHandlerError, pack.ReasonUnknownTask)
 	}
@@ -270,100 +374,64 @@ func Generate(ctx context.Context, job analysis.Job, runner executor.Runner, cfg
 			return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 		}
 	}
-	rec := Generation{Kind: generateKind, SchemaVersion: generateVersion, Snapshot: job.Snapshot.Digest, AttemptID: job.AttemptID,
-		Generator: "cmake", Projects: []GeneratedProject{}, Inputs: cmakeInputs(l), Limitations: []string{}}
-	var executions []analysis.Execution
-	finish := func(status domain.TaskStatus, reason string, lims ...string) analysis.TaskResult {
-		rec.Status, rec.Reason = status, reason
-		rec.Limitations = sortedUnique(append(rec.Limitations, lims...))
-		res := analysis.TaskResult{Status: status, Reason: reason, Executions: executions, Limitations: rec.Limitations}
-		b, err := json.Marshal(rec)
-		if err != nil || analysis.WriteFileExclusive(generationPath(job.Scratch), b) != nil {
-			return analysis.TaskResult{Status: domain.TaskFailed, Reason: analysis.ReasonHandlerError, Executions: executions, Limitations: []string{"record_write_failed"}}
-		}
-		return res
-	}
-	dirs := toolDirs(cfg.ToolPath)
-	cmake := findIn(dirs, "cmake")
-	if cmake == "" {
-		return finish(domain.TaskUnsupported, ReasonBuildToolNotConfigured, LimCMakeNotFound)
-	}
-	generator, program := "", ""
-	if p := findIn(dirs, "make"); p != "" {
-		generator, program = "Unix Makefiles", p
-	} else if p := findIn(dirs, "ninja"); p != "" {
-		generator, program = "Ninja", p
-	}
-	if generator == "" {
-		return finish(domain.TaskUnsupported, ReasonBuildToolNotConfigured, LimGeneratorNotFound)
-	}
+	g := &genRun{ctx: ctx, job: job, runner: runner, cfg: cfg, dir: dir, dirs: toolDirs(cfg.ToolPath)}
+	g.rec = Generation{Kind: generateKind, SchemaVersion: generateVersion, Snapshot: job.Snapshot.Digest, AttemptID: job.AttemptID,
+		Generator: generator, Projects: []GeneratedProject{}, Inputs: buildInputs(l, generator), Limitations: []string{}}
 	workspace := job.Snapshot.WorkspaceDir
 	roots := []string{workspace}
 	if r, err := filepath.EvalSymlinks(workspace); err == nil && r != workspace {
 		roots = append(roots, r)
 	}
-	redact := append(govet.RedactForms(roots), dir)
-	env := map[string]string{"PATH": strings.Join(dirs, string(os.PathListSeparator)), "LANG": "C.UTF-8"}
+	g.redact = append(govet.RedactForms(roots), dir)
+	g.env = map[string]string{"PATH": strings.Join(g.dirs, string(os.PathListSeparator)), "LANG": "C.UTF-8"}
 	if runtime.GOOS == "windows" {
-		env["SystemRoot"] = os.Getenv("SystemRoot")
+		g.env["SystemRoot"] = os.Getenv("SystemRoot")
 	}
-	run := func(name, root, cwd string, args []string, timeout time.Duration) (*executor.Result, string) {
-		spec := executor.Spec{Executable: cmake, Args: args, WorkspaceRoot: root, Dir: cwd, ProtectedRoots: []string{job.Snapshot.SnapshotDir},
-			TempParent: filepath.Join(dir, "tmp"), Env: env, Timeout: timeout, StdoutLimit: generateOutLimit, StderrLimit: generateOutLimit, Redact: redact}
-		res := runner.Run(ctx, spec)
-		if x, err := analysis.WriteExecution(filepath.Join(dir, "exec"), name, res); err == nil {
-			executions = append(executions, x)
-		}
-		switch {
-		case res.Cleanup == executor.CleanupUncertain:
-			return &res, ReasonCleanupUncertain
-		case ctx.Err() != nil || res.Status == executor.StatusCancelled:
-			return &res, ReasonCancelled
-		case res.Status == executor.StatusTimedOut:
-			return &res, ReasonTimeout
-		case res.Status == executor.StatusUnsupported:
-			return &res, ReasonExecutionUnsupported
-		case res.Status == executor.StatusRejected:
-			return &res, ReasonExecutionRejected
-		case res.Status != executor.StatusExited:
-			return &res, ReasonToolStartFailed
-		}
-		return &res, ""
+	if generator == GeneratorMake {
+		return g.makeProjects(projects, l)
 	}
-	stopped := func(reason string) analysis.TaskResult {
-		switch reason {
-		case ReasonCancelled:
-			return finish(domain.TaskCancelled, reason)
-		case ReasonTimeout:
-			return finish(domain.TaskTimedOut, reason)
-		case ReasonExecutionUnsupported:
-			return finish(domain.TaskUnsupported, reason)
-		}
-		return finish(domain.TaskFailed, reason)
+	return g.cmakeProjects(projects, l)
+}
+
+func (g *genRun) cmakeProjects(projects []genProject, l layout) analysis.TaskResult {
+	job, dir, workspace := g.job, g.dir, g.job.Snapshot.WorkspaceDir
+	cmake := findIn(g.dirs, "cmake")
+	if cmake == "" {
+		return g.finish(domain.TaskUnsupported, ReasonBuildToolNotConfigured, LimCMakeNotFound)
 	}
-	vres, stop := run(execCMakeVersion, filepath.Join(dir, "probe"), filepath.Join(dir, "probe"), []string{"--version"}, 30*time.Second)
+	generator, program := "", ""
+	if p := findIn(g.dirs, "make"); p != "" {
+		generator, program = "Unix Makefiles", p
+	} else if p := findIn(g.dirs, "ninja"); p != "" {
+		generator, program = "Ninja", p
+	}
+	if generator == "" {
+		return g.finish(domain.TaskUnsupported, ReasonBuildToolNotConfigured, LimGeneratorNotFound)
+	}
+	vres, stop := g.run(cmake, execCMakeVersion, filepath.Join(dir, "probe"), filepath.Join(dir, "probe"), []string{"--version"}, 30*time.Second, generateOutLimit)
 	if stop != "" {
-		return stopped(stop)
+		return g.stopped(stop)
 	}
 	version, ok := ParseCMakeVersion(vres.Stdout.Data)
 	if !ok || pack.ExitCode(vres) != 0 {
-		return finish(domain.TaskFailed, ReasonToolVersion)
+		return g.finish(domain.TaskFailed, ReasonToolVersion)
 	}
-	rec.Version = version
+	g.rec.Version = version
 	if !strings.HasPrefix(version, CMakeTestedSeries+".") {
-		rec.Limitations = append(rec.Limitations, "tool_version_untested")
+		g.rec.Limitations = append(g.rec.Limitations, "tool_version_untested")
 	}
 	failed := 0
-	for i, p := range projects {
+	for i, gpr := range projects {
+		p := gpr.Dir
 		lists := govet.JoinRel(p, cmakeListsName)
 		b, err := readSnapshot(job.Snapshot.SnapshotDir, lists)
 		if e, listed := l.Files[lists]; err != nil || !listed || obsdoc.SHA256Hex(b) != e.SHA256 {
-			return finish(domain.TaskFailed, ReasonSnapshotIntegrity)
+			return g.finish(domain.TaskFailed, ReasonSnapshotIntegrity)
 		}
 		build := path.Join(GeneratedBuildDir, strconv.Itoa(i))
 		buildAbs := filepath.Join(workspace, filepath.FromSlash(build))
 		if err := os.MkdirAll(buildAbs, 0o700); err != nil {
-			return finish(domain.TaskFailed, analysis.ReasonHandlerError)
+			return g.finish(domain.TaskFailed, analysis.ReasonHandlerError)
 		}
 		gp := GeneratedProject{Dir: p, Build: build}
 		name := execCMakeConfigure
@@ -376,10 +444,10 @@ func Generate(ctx context.Context, job analysis.Job, runner executor.Runner, cfg
 		args := []string{"-S", filepath.Join(workspace, filepath.FromSlash(p)), "-B", buildAbs, "-G", generator, "-DCMAKE_MAKE_PROGRAM=" + program,
 			"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
 			"-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF", "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF", "-Wno-dev", "--no-warn-unused-cli"}
-		res, stop := run(name, workspace, buildAbs, args, cfg.Timeout)
+		res, stop := g.run(cmake, name, workspace, buildAbs, args, g.cfg.Timeout, generateOutLimit)
 		if stop != "" {
-			rec.Projects = append(rec.Projects, gp)
-			return stopped(stop)
+			g.rec.Projects = append(g.rec.Projects, gp)
+			return g.stopped(stop)
 		}
 		if pack.ExitCode(res) == 0 && pack.StreamsComplete(res) {
 			if db, err := readGenerated(filepath.Join(buildAbs, CompileDBName)); err == nil {
@@ -391,19 +459,19 @@ func Generate(ctx context.Context, job analysis.Job, runner executor.Runner, cfg
 		if !gp.OK {
 			failed++
 		}
-		rec.Projects = append(rec.Projects, gp)
+		g.rec.Projects = append(g.rec.Projects, gp)
 	}
 	switch {
 	case failed == len(projects):
 		reason := ReasonGenerationFailed
-		if allExitedZero(executions) {
+		if allExitedZero(g.executions) {
 			reason = ReasonGeneratedDBMissing
 		}
-		return finish(domain.TaskFailed, reason, LimGeneratorCMake)
+		return g.finish(domain.TaskFailed, reason, LimGeneratorCMake)
 	case failed > 0:
-		return finish(domain.TaskFailed, ReasonGenerationFailed, LimGenerated, LimGeneratorCMake, LimGenerationPartial)
+		return g.finish(domain.TaskFailed, ReasonGenerationFailed, LimGenerated, LimGeneratorCMake, LimGenerationPartial)
 	}
-	return finish(domain.TaskSucceeded, "", LimGenerated, LimGeneratorCMake)
+	return g.finish(domain.TaskSucceeded, "", LimGenerated, LimGeneratorCMake)
 }
 
 func allExitedZero(xs []analysis.Execution) bool {
@@ -448,7 +516,9 @@ func sortedUnique(in []string) []string {
 // dbSource is the compile DB input of a C/C++ analyzer task: the snapshot's
 // databases, the generated ones, or none (reduced mode / not run).
 type dbSource struct {
-	Generated   bool
+	Generated bool
+	// Generator is GeneratorCMake or GeneratorMake for a generated source.
+	Generator   string
 	DBs         []string
 	Data        map[string][]byte
 	ConfigFiles []obsdoc.ConfigFile
@@ -483,7 +553,10 @@ func compileDBs(job analysis.Job, l layout) (dbSource, string) {
 	if json.Unmarshal(b, &rec) != nil || rec.Kind != generateKind || rec.Snapshot != job.Snapshot.Digest || rec.AttemptID != job.AttemptID {
 		return dbSource{Limitations: []string{LimGenerationUnavailable}}, ""
 	}
-	src := dbSource{Generated: true, Data: map[string][]byte{}, Version: rec.Version}
+	src := dbSource{Generated: true, Generator: rec.Generator, Data: map[string][]byte{}, Version: rec.Version}
+	if src.Generator != GeneratorMake {
+		src.Generator = GeneratorCMake
+	}
 	for _, p := range rec.Projects {
 		if !p.OK || domain.ValidateEvidencePath(p.Build) != nil || !underGeneratedBuild(p.Build+"/x") {
 			continue
@@ -502,18 +575,29 @@ func compileDBs(job analysis.Job, l layout) (dbSource, string) {
 		case slices.Contains(rec.Limitations, LimGenerationNotAllowed):
 			lim = LimGenerationNotAllowed
 		case rec.Status != domain.TaskFailed:
-			// cmake or its build program missing, cancelled, timed out.
+			// cmake or its build program missing, cancelled, timed out, or
+			// a dry run without a compiler command.
 			lim = LimGenerationUnavailable
 		}
 		return dbSource{Limitations: []string{lim}}, ""
 	}
 	src.Limitations = []string{LimGenerated, LimGeneratorCMake}
-	if rec.Status != domain.TaskSucceeded {
+	notListed := LimCMakeInputsNotListed
+	if src.Generator == GeneratorMake {
+		// What the dry run left out bounds what the analyzers read.
+		src.Limitations, notListed = []string{LimGenerated, LimGeneratorMake}, LimBuildInputsNotListed
+		for _, lim := range []string{LimGeneratorAutotools, LimCommandsSkipped, LimDryRunErrors} {
+			if slices.Contains(rec.Limitations, lim) {
+				src.Limitations = append(src.Limitations, lim)
+			}
+		}
+	}
+	if rec.Status != domain.TaskSucceeded || slices.Contains(rec.Limitations, LimGenerationPartial) {
 		src.Limitations = append(src.Limitations, LimGenerationPartial)
 	}
 	src.ConfigFiles, src.ConfigKnown = rec.Inputs, rec.Inputs != nil
 	if !src.ConfigKnown {
-		src.Limitations = append(src.Limitations, LimCMakeInputsNotListed)
+		src.Limitations = append(src.Limitations, notListed)
 	}
 	return src, ""
 }
@@ -525,10 +609,10 @@ func (src dbSource) apply(doc *obsdoc.Document) {
 		return
 	}
 	doc.Target.Properties["compile_db_source"] = "generated"
-	doc.Target.Properties["compile_db_generator"] = "cmake"
+	doc.Target.Properties["compile_db_generator"] = src.Generator
 	if src.Version != "" {
 		doc.Target.Properties["compile_db_generator_version"] = src.Version
-		doc.RulePack.Selection = append(doc.RulePack.Selection, "compile-db=cmake-"+src.Version)
+		doc.RulePack.Selection = append(doc.RulePack.Selection, "compile-db="+src.Generator+"-"+src.Version)
 	}
 	if !src.ConfigKnown {
 		doc.RulePack.ConfigFiles = nil

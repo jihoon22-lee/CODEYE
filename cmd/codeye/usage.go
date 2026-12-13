@@ -91,7 +91,8 @@ var usageGroups = []usageGroup{
 			"             [--go-build-cache=false] [--go-build-cache-max-bytes N]\n" +
 			"             [--dependency-fetch [--dependency-cache-dir DIR] [--dependency-timeout 10m] [--dependency-total-timeout 20m] [--dependency-max-bytes N]\n" +
 			"              [--go-proxy LIST] [--go-sumdb NAME] [--go-private PATTERNS] [--go-noproxy PATTERNS] [--go-nosumdb PATTERNS]\n" +
-			"              [--npm-registry URL] [--npm /abs/npm-cli.js] [--pnpm /abs/pnpm.cjs] [--yarn /abs/yarn.js] [--python /abs/python3] [--uv /abs/uv] [--pip-index-url URL]]\n" +
+			"              [--npm-registry URL] [--npm /abs/npm-cli.js] [--pnpm /abs/pnpm.cjs] [--yarn /abs/yarn.js] [--python /abs/python3] [--uv /abs/uv] [--pip-index-url URL]\n" +
+			"              [--maven-repository-url URL]]\n" +
 			"             [--repo-code-source-root ID ...] [--project-analysis-policy] [--protected-dir DIR ...] [--storage-quota AREA=BYTES ...] [--storage-log-dir DIR]\n" +
 			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]\n" +
 			"             [--opencode /abs/opencode --model PROVIDER/MODEL [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]] [--model-instance-config /abs/config.json]\n" +

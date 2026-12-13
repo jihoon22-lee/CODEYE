@@ -76,11 +76,13 @@ const (
 	execScan    = "gitleaks.scan"
 )
 
-var versionPattern = regexp.MustCompile(`^v([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})$`)
+var versionPattern = regexp.MustCompile(`^v?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})$`)
 
-// ParseVersion reads `gitleaks version` stdout ("v8.30.1\n"). A build
-// without version ldflags prints "version is set by build process" and is
-// rejected.
+// ParseVersion reads `gitleaks version` stdout. The binaries on the
+// project's release page print the bare version ("8.30.1\n", measured with
+// the 8.30.1 linux_x64 archive) and a Makefile build prints the tag
+// ("v8.30.1\n"); both are the same release. A build without version ldflags
+// prints "version is set by build process" and is rejected.
 func ParseVersion(stdout []byte) (string, bool) {
 	if strings.Count(string(stdout), "\n") > 1 {
 		return "", false

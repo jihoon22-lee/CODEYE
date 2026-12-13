@@ -182,6 +182,9 @@ type Config struct {
 	// --yarn); PipIndexURL is --pip-index-url.
 	PackageManagers map[string]string
 	PipIndexURL     string
+	// MavenRepositoryURL (--maven-repository-url) is the repository of the
+	// Java dependency task ("" = Maven Central).
+	MavenRepositoryURL string
 	// Offline (--offline) keeps the workers off every built-in public
 	// default: registries, checksum database, model endpoint
 	// (docs/OPERATIONS.md#오프라인-모드).
@@ -431,6 +434,9 @@ func New(cfg Config) (*Agent, error) {
 	if !domain.ValidPackageIndexURL(cfg.PipIndexURL) {
 		return nil, &ExitError{ExitUsage, "--pip-index-url must be one http(s) URL without credentials"}
 	}
+	if !domain.ValidPackageIndexURL(cfg.MavenRepositoryURL) {
+		return nil, &ExitError{ExitUsage, "--maven-repository-url must be one http(s) URL without credentials"}
+	}
 	if cfg.CABundle != "" {
 		if !filepath.IsAbs(cfg.CABundle) {
 			return nil, &ExitError{ExitUsage, "--ca-bundle must be an absolute path"}
@@ -530,7 +536,8 @@ func (ag *Agent) dependencies() *workerproto.Dependencies {
 		GoSumDB: ag.cfg.GoSumDB, GoPrivate: ag.cfg.GoPrivate, GoNoProxy: ag.cfg.GoNoProxy, GoNoSumDB: ag.cfg.GoNoSumDB,
 		ModuleTimeoutS: int(ag.cfg.DependencyTimeout / time.Second), TotalTimeoutS: int(ag.cfg.DependencyTotalTimeout / time.Second),
 		MaxDownloadBytes: ag.cfg.DependencyMaxBytes, CacheQuotaBytes: ag.cfg.StorageQuota[quota.Cache], NpmRegistry: ag.cfg.NpmRegistry,
-		PackageManagers: packageManagers(ag.cfg.PackageManagers), PipIndexURL: ag.cfg.PipIndexURL}
+		PackageManagers: packageManagers(ag.cfg.PackageManagers), PipIndexURL: ag.cfg.PipIndexURL,
+		MavenRepositoryURL: ag.cfg.MavenRepositoryURL}
 }
 
 // packageManagers are the configured package manager paths (nil when none).

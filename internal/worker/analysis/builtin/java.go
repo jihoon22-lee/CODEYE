@@ -21,6 +21,7 @@ func buildJavaAnalyzer(ctx context.Context, cfg Config, runner executor.Runner, 
 	a, err := javapack.New(name, cfg.Tools[name], tools["java"])
 	if err == nil && name == javapack.SpotBugs {
 		a.ClasspathCatalog = cfg.JavaClasspathCatalog
+		a.DependencyCacheRoot = cfg.DependencyCacheRoot
 	}
 	return probeBuilt(ctx, cfg, runner, name, a, err)
 }

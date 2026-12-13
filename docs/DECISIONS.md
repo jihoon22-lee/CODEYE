@@ -574,7 +574,7 @@
   - 작업마다 새 사본을 복사하는 안: 큰 저장소에서 작업 수만큼 복사가 는다.
   - 분석기마다 drift를 무시하는 안: manifest 파일이 바뀐 사본을 분석하게 된다.
   - 다른 parser로 구문 오류 파일을 미리 거르는 안: 그 문법 판정이 mypy 대상 버전과 다를 수 있다.
-  - 프로그램·번역 단위·패키지를 함께 검사하는 도구(tsc, cppcheck·clang-tidy, go vet·Staticcheck, cargo)에도 적용하는 안: tsc는 구문 오류가 있으면 타입 검사를 하지 않고 파일을 빼도 import로 다시 들어오며, C/C++ 단위 실패는 대개 빌드 설정 문제이고, Go·Rust는 컴파일하지 못한 패키지에 기대는 패키지의 결과도 불완전하다.
+  - 프로그램·번역 단위·패키지를 함께 검사하는 도구(tsc, cppcheck·clang-tidy, go vet·Staticcheck, cargo)에도 적용하는 안(cppcheck는 A150이 바꿨다): tsc는 구문 오류가 있으면 타입 검사를 하지 않고 파일을 빼도 import로 다시 들어오며, C/C++ 단위 실패는 대개 빌드 설정 문제이고, Go·Rust는 컴파일하지 못한 패키지에 기대는 패키지의 결과도 불완전하다.
 - 한계:
   - 구문 오류가 있는 파일은 처리 파일이 아니다. 위 단위 검사 도구의 단위 오류는 그대로 실패다.
 - 자세한 동작: [작업 사본 되돌리기](ANALYZERS.md#실행-규칙) · [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과) · [Python 결과 판정](ANALYZERS.md#python-결과-판정) · [모델 입력의 비밀값 선별](REVIEW.md#모델-입력의-비밀값-선별)
@@ -2234,3 +2234,112 @@
 - 인용을 지키는 검사(보낸 줄 밖을 가리키는 `citation_range_outside`)와 무결성·형식 분류는 바꾸지 않았다. 범위를 발췌 안으로 자르는 고침은 모델이 가리킨 줄을 추측하는 것이라 택하지 않았다.
 - 보고서 생성기는 바뀌지 않는다. 보고서의 `output_recovered`가 받는 값만 셋 늘었다.
 - 자세한 동작: [출력 검사](REVIEW.md#출력-검사), [출력 오류 분류](REVIEW.md#출력-오류-분류), [복구 경로](REVIEW.md#복구-경로)
+
+**A150 — PMD와 cppcheck도 구문을 해석하지 못한 파일만 뺀다(A41의 한계를 바꾼다).** (기록 2026-12-12) REQ-007/008/013과 TC-1315~TC-1316에 대해 다음을 확정한다. 소유자가 실제 저장소 21개의 실행 결과를 보고 정했다. gson은 운영 소스의 release 8로 읽은 시험 파일이 더 새 문법을 써서 PMD 작업 셋이 `pmd_processing_errors`로 실패했고(한 모듈은 파일 17개의 구문 오류 때문에 위반 346건을 버렸다), leveldb는 cppcheck가 모르는 시험 매크로를 쓰는 파일 24개 때문에 나머지 단위의 결과까지 `translation_unit_errors`로 버렸다.
+
+- 근거:
+  - 두 도구 모두 파일(번역 단위)마다 따로 해석한다. 한 파일의 구문 오류는 다른 파일의 결과를 바꾸지 않는다. 실측: PMD 7.29.0은 gson 핵심 모듈 214개 파일에서 구문 오류 17개를 뺀 목록으로 다시 돌려도 위반이 같았고(규칙 셋으로 확인), cppcheck 2.22.0은 fixture의 구문 오류 단위가 있을 때와 없을 때 다른 단위의 관찰 3건이 같았다. A41이 Python 도구와 ESLint에 준 규칙과 조건이 같다.
+  - 해석하지 못한 파일은 처리 파일이 아니다. PMD는 단위 `java_unparsable_files`, cppcheck는 단위 상태 `failed_parse`로 세고, 둘 다 제약 `unparsable_files_not_analyzed`와 대상 속성 `unparsable_files`(256바이트 안의 이름과 `+N more`)를 남긴다. 보고서는 그 파일을 분석했다고 말하지 않는다.
+  - 구문 오류는 관찰로 만들지 않는다. 두 도구의 구문 오류는 대개 코드 결함이 아니라 도구가 그 문법(다른 Java release, 모르는 매크로)을 읽지 못한 것이다. Opengrep의 `incomplete_files`(A60)와 같은 처리다.
+  - 성공한 envelope에는 tool error가 없어야 하므로 성공할 때 cppcheck의 `parse_error` tool error는 싣지 않는다. 원문은 저장된 stream에 그대로 있다. 다른 이유로 실패한 작업은 전처럼 싣는다.
+  - PMD의 종료 코드 5는 처리 오류가 있다는 뜻이므로(7.29.0 실측) 구문 오류만 있는 보고서와 함께일 때 받아들이고, 보고서와 어긋나면 `exit_status_mismatch`다.
+- 대안:
+  - clang-tidy·GCC analyzer에도 적용하는 안: 컴파일 실패는 대개 빌드 설정(헤더, 플래그) 문제이고 한 단위만의 일이 아니다. A41의 판단을 그대로 둔다.
+  - PMD에 시험 소스의 release(`maven.compiler.testRelease`)를 따로 주는 안: gson의 경우는 줄지만 구문 오류 파일이 있는 다른 저장소는 그대로다. 이 결정과 함께 쓸 수 있고 여기서는 하지 않았다.
+  - 구문 오류를 그 파일의 관찰로 올리는 안: 도구의 문법 한계가 코드 결함처럼 보고된다.
+- 한계:
+  - 단위를 가리키지 않는 cppcheck 구문 오류, 분석된 단위가 하나도 없는 실행, PMD의 규칙 실행·구성 오류와 선택하지 않은 파일의 오류는 전과 같이 실패다. 분석된 단위가 없는 까닭이 나머지 단위의 include 누락이면 cppcheck의 실패 사유는 `translation_unit_errors`가 아니라 `missing_include_files`다(compile DB 없는 jq와 leveldb가 이 경우였다).
+  - 구문 오류가 실제 결함인 파일도 관찰 없이 빠진다. 그 사실은 제약과 속성으로만 보인다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 파일의 관찰과 함께 성공하는 것뿐이므로 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과), [cppcheck](ANALYZERS.md#cppcheck), [Java 팩](ANALYZERS.md#java-팩)
+
+**A151 — Maven 모듈의 SpotBugs 컴파일 classpath는 `deps.java`가 POM을 읽어 받는다.** (기록 2026-12-12) REQ-007/008/012/014, NFR-006과 TC-1324~TC-1327에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. [A70](DECISIONS.md)이 측정이 생길 때까지 미룬 전이 classpath다. 카탈로그 없는 노드에서 Java-WebSocket(직접 의존성 하나), spring-petclinic(Spring Boot 부모 POM과 BOM), gson(다른 모듈에 의존하는 모듈)의 SpotBugs가 모두 `java_compilation_failed`였다.
+
+- 근거:
+  - A70이 적은 범위 그대로다. 필수가 아닌 `deps.java` 작업이고, 프로젝트 선택과 노드 스위치가 모두 켜져야 하며, 공유 캐시는 Maven 저장소 배치다.
+  - POM은 데이터로만 읽는다. 부모 사슬, `import` BOM과 `dependencyManagement`, 속성 치환, 범위, 제외와 `optional`, 가까운 쪽이 이기는 버전 조정, relocation을 Maven과 같게 구현했다. 저장소 코드, Maven, 플러그인은 실행하지 않으므로 저장소 코드 실행 허가가 필요 없다.
+  - Maven 3.9.11의 `dependency:build-classpath -DincludeScope=compile`과 목록과 순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
+  - 같은 reactor의 다른 모듈은 저장소에 없다. SpotBugs가 그 모듈의 운영 소스를 같은 classpath로 먼저 컴파일해 클래스 디렉터리로 준다. build가 만들었을 JAR를 대신한다.
+  - SpotBugs는 받기 기록을 믿지 않고 JAR마다 SHA-256과 크기를 다시 확인하며, 확인한 사본만 작업 디렉터리에서 읽는다. 카탈로그 경로와 같은 원칙이다.
+  - 실측(같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다(petclinic은 JAR 89개로 클래스 25개를 컴파일). gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs 여섯 개는 그대로 실패다. 원인은 classpath가 아니라 gson 본체가 build 중에 만드는 소스다.
+- 대안:
+  - Maven을 실행해 classpath를 얻는 안(`dependency:build-classpath`): 가장 정확하지만 POM이 정한 플러그인과 확장을 내려받아 실행한다. 저장소 코드 실행과 같고 노드에 Maven이 있어야 한다.
+  - 받는 일을 `curl` 같은 도구에 맡겨 executor로 실행하는 안: 다른 생태계와 꼴은 같아지지만 도구 의존성이 하나 늘고, 파일 수백 개의 체크섬·크기·redirect 검사를 어차피 워커가 해야 한다. 워커가 직접 받는다. 프로세스를 executor로만 실행한다는 원칙의 예외이며 목적지는 운영자가 정한 저장소 하나다.
+  - 저장소의 `.sha1` 없이 받는 안: 전송 중 깨진 파일을 구분할 근거가 없다. `.sha1`이 없는 파일은 쓰지 않는다.
+  - 형제 모듈을 그 모듈 자신의 classpath로 따로 컴파일하는 안: 더 정확하지만 모듈마다 받기 기록을 엮어야 한다. 지금은 의존하는 쪽의 classpath 하나로 컴파일한다(형제의 `compile` 의존성은 그 안에 있다).
+  - 버전 범위를 저장소의 `maven-metadata.xml`로 푸는 안: 받는 시점에 따라 결과가 달라진다. 풀지 않고 `dependency_version_unresolved`로 남긴다.
+  - JDK·OS·파일 조건 profile을 노드의 값으로 평가하는 안: 분석 노드의 JDK와 OS가 프로젝트의 build 환경이라는 근거가 없다. 끄고 `java_profiles_not_evaluated`를 남긴다.
+  - 의존성이 없는 모듈에는 작업을 계획하지 않는 안: 의존성이 있는지는 POM을 풀어야 안다. 다른 생태계처럼 `no_dependencies`로 건너뛴 작업이 남는다.
+- 한계:
+  - Maven 모듈만이다. Gradle은 실행하지 않고는 풀 수 없어 전과 같이 카탈로그의 직접 의존성만 쓴다.
+  - 고정 근거가 저장소의 체크섬뿐이라 항상 `dependency_versions_not_pinned`다. 캐시에 있는 파일은 다시 받지 않는다.
+  - 형제 모듈 자신의 `provided` 의존성은 classpath에 없어 그 컴파일이 실패할 수 있다(`java_sibling_compilation_failed`). build 중 생성되는 소스(annotation processor, 템플릿, protobuf)는 없다. 이 가운데 템플릿 소스는 뒤에 [A153](DECISIONS.md)이 컴파일 문맥으로 넣었다.
+  - annotation processor를 실행하지 않으므로(`-proc:none`) Lombok처럼 processor가 만드는 멤버에 기대는 소스는 JAR가 있어도 컴파일되지 않는다.
+  - 저장소는 하나다. POM의 `<repositories>`, 인증이 필요한 저장소, 환경의 proxy는 쓰지 않는다.
+  - 오프라인에서 `maven_repository_url`이 없으면 받지 않는다. `codeye doctor`의 Java 줄에 `dependency_source`가 빠진 것으로 나온다. PMD와 SpotBugs는 전과 같이 실행된다.
+  - 의존성이 없던 Maven 모듈에는 건너뛴 `deps.java` 작업이 하나 는다. 받기가 실패한 모듈은 실패 작업이 하나 늘고 SpotBugs는 받은 JAR만으로 컴파일한다.
+- SpotBugs의 규칙 선택과 플래그는 같다. 받은 classpath를 쓴 실행은 `rule_pack.selection`의 `java-classpath-sha256=<digest>`와 한계 `java_classpath_resolved_from_poms`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [Java 의존성 받기](ANALYZERS.md#java-의존성-받기), [Java 팩](ANALYZERS.md#java-팩), [오프라인 모드](OPERATIONS.md#오프라인-모드)
+
+**A152 — CMake 프로젝트가 없는 C/C++ 저장소는 make 미리 실행으로 compile DB를 만든다.** (기록 2026-12-12) REQ-007/008/012/014와 TC-1321~TC-1323에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. Makefile이나 autotools만 있는 저장소(kilo, jq, lua, linenoise, nnn)는 compile DB가 없어 clang-tidy와 GCC analyzer가 `compile_db_missing`으로 실행되지 않았고 cppcheck는 include 경로 없는 축소 모드였다.
+
+- 근거:
+  - `make -n`은 명령을 실행하지 않고 인쇄한다. 스냅샷에는 build 산출물이 없으므로 기본 target의 컴파일 명령이 모두 인쇄되고, 그 줄에서 컴파일러 명령만 읽으면 CMake가 쓰는 것과 같은 꼴의 DB가 된다. 아무것도 build하지 않는다.
+  - autotools 프로젝트는 build 디렉터리에서 소스 트리 밖 configure를 먼저 실행한다. CMake configure와 같은 종류의 저장소 코드 실행이며 같은 허가, 같은 build 디렉터리(`.codeye/compile-db/<n>`), 같은 제한시간을 쓴다. `config.h`가 build 디렉터리에 남아 분석기가 읽는다(`generated_include_dirs_used`).
+  - 만든 DB는 스냅샷 DB·CMake DB와 같은 매핑과 flag 허용 목록을 지난다. 항목 compiler는 실행하지 않는다.
+  - 실측(GNU Make 4.3, autoconf 2.71, 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): kilo 7/9→9/10, linenoise 7/9→10/10, lua 6/9→10/10, nnn 11/14→13/15로 clang-tidy가 실행되기 시작했고 lua는 cppcheck도 성공으로 바뀌었다. jq는 13/17→14/18로, DB는 만들었고 clang-tidy가 17개 단위를 분석했지만 build 중에 생성되는 `src/builtin.inc`를 include하는 단위 하나 때문에 세 분석기가 `missing_include_files`로 남는다. memcached는 `autoreconf`가 프로젝트의 `autogen.sh`만 만드는 파일을 찾지 못해 생성이 실패했다(6/9→6/10, 실패 작업이 하나 는다).
+- 대안:
+  - `bear`·`compiledb`로 실제 build를 감싸는 안: 실제로 build해야 하고 도구를 더 설치해야 한다. 미리 실행은 make만 있으면 된다.
+  - build 중 생성되는 소스·헤더까지 만들도록 `make`의 일부 target을 실행하는 안(jq의 경우): 어떤 target이 안전한지 Makefile을 실행하지 않고 알 수 없다.
+  - shell이 계산하는 인수(변수, 명령 치환, glob)를 흉내 내는 안: 틀린 flag로 분석한 결과를 맞는 것처럼 보이게 한다. 세어서 빼고 `compile_db_commands_not_static`을 남긴다. automake의 소스 위치 관용구 하나만 작업 사본의 파일 유무로 직접 정한다.
+  - CMake 프로젝트가 있는 스냅샷에서도 Makefile을 함께 읽는 안: 한 저장소의 두 build 설명이 같은 소스에 다른 flag를 주면 어느 쪽이 맞는지 정할 근거가 없다. CMake가 있으면 CMake만 쓴다.
+  - 컴파일러 명령이 없는 미리 실행을 실패로 두는 안: 기본 target이 C/C++를 컴파일하지 않는 Makefile(문서, 스크립트 프로젝트)마다 실패 작업이 생긴다. `unsupported`(`compile_commands_not_in_dry_run`)로 둔다.
+- 한계:
+  - 미리 실행도 저장소 코드를 실행한다(`$(shell ...)`, `+` recipe, 재귀 make, `autoreconf`·`configure`). 허가 없이는 실행하지 않는다.
+  - 기본 target이 컴파일하지 않는 소스는 DB에 없다(`sources_not_in_compile_db`). build 중 생성되는 파일은 없다. configure가 노드에 없는 라이브러리를 요구하면 실패한다.
+  - POSIX 노드만이다. Meson과 감싼 build는 하지 않는다. GNU Make 4에서만 쟀다.
+  - 전에 계획되지 않던 `compile-db` 작업이 이런 저장소에 생기므로, 허가가 없거나 configure가 실패하는 저장소는 `unsupported`나 `failed` 작업이 하나 는다. 그 빈틈은 전에도 있었고(분석기 제약 `compile_db_build_description_unsupported`) 이제 작업으로 보인다.
+- 분석기의 규칙 선택과 flag는 같다. DB가 생긴 저장소에서 cppcheck는 축소 모드가 아닌 compile DB 모드로, clang-tidy와 GCC analyzer는 처음으로 실행되며 `rule_pack.selection`의 `compile-db=make-<버전>`이 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [compile DB 생성](ANALYZERS.md#compile-db-생성), [compile DB가 없을 때](ANALYZERS.md#compile-db가-없을-때)
+
+**A153 — `templating-maven-plugin`을 쓰는 Maven 모듈의 템플릿 소스는 SpotBugs 컴파일 문맥에 넣는다.** (기록 2026-12-13) REQ-007/008/012와 TC-1328에 대해 다음을 확정한다. [A151](DECISIONS.md)로 classpath를 받은 뒤에도 gson의 SpotBugs 여섯 개가 실패했다. gson 본체의 운영 소스가 `src/main/java-templates/.../GsonBuildConfig.java`의 클래스를 쓰는데, 이 소스는 build가 플러그인으로 `${project.version}`을 치환한 사본을 컴파일하는 것이라 `src/main/java`에 없다.
+
+- 근거:
+  - 템플릿은 스냅샷에 있는 Java 소스다. 치환 대상은 `${...}` 자리뿐이고, 문자열 리터럴 안에 있으면 치환 없이도 컴파일된다(gson의 경우). 클래스의 모양(이름, 멤버, 타입)은 같으므로 그것을 쓰는 운영 소스의 컴파일 문맥으로 충분하다.
+  - 모듈 자신의 POM이 `build/plugins`에 플러그인을 적었을 때만이다. 디렉터리 이름만으로 넣지 않는다.
+  - 분석 대상은 그대로 `src/main/java`의 선택한 소스다. 템플릿의 클래스는 문자열 상수 값이 build와 다르므로 그 파일에 대한 보고는 관찰이 되지 않는다(`java_findings_outside_scope`).
+  - 플러그인, Maven, 저장소 코드는 실행하지 않는다.
+  - 실측(같은 노드에서 A151 빌드와 비교한 AI 리뷰 밖 성공 작업 수): gson 20/27→25/27. SpotBugs가 gson 본체(클래스 228개), extras, metrics, proto, test-shrinker에서 성공한다. Java-WebSocket 9/9와 spring-petclinic 9/9는 그대로다.
+- 대안:
+  - `${...}`를 POM 속성으로 치환한 사본을 만들어 컴파일하는 안: build와 더 가깝지만 Maven의 filtering 규칙(구분자, escape, 환경과 설정 속성)을 다시 구현해야 하고 스냅샷에 없는 파일을 분석하게 된다. 치환이 필요한 템플릿은 컴파일 오류로 드러나게 둔다.
+  - `src/main/java-templates`가 있으면 플러그인 선언 없이도 넣는 안: 다른 용도의 같은 이름 디렉터리를 컴파일할 수 있다.
+  - 부모 POM에서 물려받은 플러그인 선언과 `sourceDirectory` 설정까지 읽는 안: 사례가 생길 때까지 미룬다. 지금은 기본 디렉터리와 모듈 자신의 선언만이다.
+- 한계:
+  - 코드 자리에 `${...}`가 있는 템플릿은 컴파일되지 않아 모듈이 전과 같이 `java_compilation_failed`다(전에도 실패하던 모듈이다).
+  - annotation processor와 protobuf처럼 build가 내용을 새로 만드는 소스는 여전히 없다.
+  - gson의 `test-graal-native-image`는 시험 소스만 있는 모듈이라 시험 범위 의존성(JUnit) 없이 컴파일되지 않는다. 이 결정과 무관하게 남아 있다.
+- SpotBugs의 규칙 선택과 플래그는 같다. 템플릿을 넣은 실행은 `java_template_context_files`와 한계 `java_template_sources_unfiltered`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [Java 팩](ANALYZERS.md#java-팩)
+
+**A154 — compile DB 모드의 cppcheck에는 노드 플랫폼의 컴파일러 내장 매크로를 고정 표에서 준다.** (기록 2026-12-13) REQ-007/008과 TC-1329~1331에 대해 다음을 확정한다. CMake가 compile DB를 쓴 fmt, libuv, hiredis에서 Required인 cppcheck 작업이 `translation_unit_errors`로 실패했다. 원인은 저장소마다 `#error` 하나였다(byte order를 모름, 플랫폼을 모름, 포인터 크기를 모름). 컴파일러는 대상을 가리키는 매크로를 스스로 정의하지만 cppcheck는 하나도 정의하지 않고, compile DB 모드에서는 항목의 매크로만으로 한 가지 설정을 확인하기 때문이다.
+
+- 근거:
+  - 매크로는 노드 자신의 플랫폼 것이다. 이 팩은 이미 `--platform=native`로 분석하고 `target.platform`에 노드 플랫폼을 적는다. 새 가정을 더하지 않는다.
+  - 고정 표에서 고른다. compile DB 항목의 컴파일러는 실행하지 않는다는 규칙([compile DB 생성](ANALYZERS.md#compile-db-생성))을 지키고, 같은 노드 플랫폼이면 어느 노드에서나 같은 입력이 된다.
+  - 대상에 관한 사실만 준다(OS, 프로세서, 데이터 모델, byte order). 컴파일러 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장 쪽 코드를 고르게 된다.
+  - `-D`가 아니라 강제 include(`--include`)로 준다. compile DB 모드에서는 둘의 레코드가 같았다(hiredis, cppcheck 2.13.0과 2.22.0). 헤더는 매크로마다 `#ifndef`로 감싸 항목의 `-D`가 이기게 하고, 무엇을 주었는지가 scratch의 파일 하나로 남는다.
+  - compile DB 모드에만 준다. 축소 모드는 cppcheck가 설정 조합을 스스로 찾고 `#error`로 끝나는 조합을 건너뛰어 이 실패가 없다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis: 59개에서 9개, `-D` 실측).
+  - 실측(cppcheck 2.13.0, 같은 규칙 선택, `preprocessorErrorDirective`는 셋 다 1건에서 0건): 레코드가 hiredis 126→164, libuv 82→1015, fmt 435→825. `#error` 하나가 그 단위의 나머지 분석을 가리고 있었다.
+- 대안:
+  - 항목의 컴파일러에 내장 매크로를 묻는 안(`cc -dM -E`): 가장 정확하지만 저장소가 고른 실행 파일을 실행한다. 하지 않는다.
+  - `preprocessorErrorDirective`를 단위 하나의 실패로만 세는 안: 2.13.0과 2.22.0 모두 이 레코드에 단위(`file0`)를 적지 않아 어느 단위인지 알 수 없고, 알더라도 그 단위는 분석되지 않은 채다. 원인을 없애는 쪽을 택한다.
+  - 축소 모드에도 주는 안: 위의 실측대로 확인하는 설정 조합이 준다.
+  - 규칙 팩 버전을 올리는 안: 버전은 규칙 선택(켜는 검사, 검사 수준, 플랫폼)의 이름이고 그것은 같다. [A151](DECISIONS.md)·[A152](DECISIONS.md)처럼 selection의 항목으로 차이를 기록한다. 버전을 올리면 심각도 표의 버전 목록과 예제도 함께 바꿔야 하는데 규칙과 등급은 그대로다.
+- 한계:
+  - 교차 컴파일용 compile DB도 노드 플랫폼으로 분석한다(`--platform=native`와 같은 가정). 항목의 드라이버 이름은 기록만 하고 대상 선택에 쓰지 않는다.
+  - windows 행은 `_WIN32`, `_WIN64`뿐이다. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 다르고, 항목이 어느 쪽인지는 컴파일러를 실행하지 않고는 정할 수 없다. windows와 darwin 행은 실제 도구로 재지 못했다(잰 것은 linux/amd64).
+  - 표에 없는 플랫폼은 전과 같다(`platform_macros=none`). 표에 없는 매크로(`__SIZEOF_INT128__`, `__GLIBC__`, 기능 시험 매크로 등)를 묻는 `#error`는 남는다.
+  - 항목이 `-U`로 지운 매크로를 다시 정의한다.
+  - 전에 `#error`에서 멈추던 단위가 끝까지 읽히므로 그 단위의 관찰과 구문 오류가 새로 보인다(fmt의 시험 소스 다섯 개: `syntaxError` 4건, `unknownMacro` 1건. 단위를 가리키므로 [A150](DECISIONS.md)대로 그 단위만 `failed_parse`다).
+- 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
+- 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)

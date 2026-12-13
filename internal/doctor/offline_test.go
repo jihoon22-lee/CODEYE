@@ -80,6 +80,12 @@ func TestOfflineReadiness(t *testing.T) {
 	if d := destinationOf(o, "pip_index"); d.Origin != "builtin_default" || d.Value != defaultPipIndex {
 		t.Fatalf("online pip index %+v", d)
 	}
+	if d := destinationOf(o, "maven_repository"); d.Origin != "builtin_default" || d.Value != defaultMaven {
+		t.Fatalf("online Maven repository %+v", d)
+	}
+	if l := languageOf(online.Offline, "java"); l.Dependencies != "builtin_default" {
+		t.Fatalf("online Java dependencies %+v", l)
+	}
 	if d := destinationOf(o, "go_proxy"); d.Origin != "user_go_env" || d.Value != "https://goproxy.corp.example" {
 		t.Fatalf("user go proxy %+v", d)
 	}
@@ -97,14 +103,15 @@ func TestOfflineReadiness(t *testing.T) {
 		t.Fatal("offline not reported")
 	}
 	for kind, want := range map[string]Destination{
-		"go_proxy":        {Kind: "go_proxy", Value: "https://goproxy.corp.example", Origin: "user_go_env"},
-		"go_sumdb":        {Kind: "go_sumdb", Origin: "none", Reason: "checksum_database_off"},
-		"npm_registry":    {Kind: "npm_registry", Value: "https://npm.corp.example/", Origin: "user_npm_config"},
-		"pip_index":       {Kind: "pip_index", Value: "https://pypi.corp.example/simple", Origin: "config"},
-		"crates_registry": {Kind: "crates_registry", Origin: "none", Reason: "offline_no_registry_configured"},
-		"git_host":        {Kind: "git_host", Origin: "none", Reason: "git_hosts_empty"},
-		"github_api":      {Kind: "github_api", Origin: "none", Reason: "git_hosts_empty"},
-		"model_endpoint":  {Kind: "model_endpoint", Origin: "none", Reason: "model_not_configured"},
+		"go_proxy":         {Kind: "go_proxy", Value: "https://goproxy.corp.example", Origin: "user_go_env"},
+		"go_sumdb":         {Kind: "go_sumdb", Origin: "none", Reason: "checksum_database_off"},
+		"npm_registry":     {Kind: "npm_registry", Value: "https://npm.corp.example/", Origin: "user_npm_config"},
+		"pip_index":        {Kind: "pip_index", Value: "https://pypi.corp.example/simple", Origin: "config"},
+		"crates_registry":  {Kind: "crates_registry", Origin: "none", Reason: "offline_no_registry_configured"},
+		"maven_repository": {Kind: "maven_repository", Origin: "none", Reason: "offline_no_registry_configured"},
+		"git_host":         {Kind: "git_host", Origin: "none", Reason: "git_hosts_empty"},
+		"github_api":       {Kind: "github_api", Origin: "none", Reason: "git_hosts_empty"},
+		"model_endpoint":   {Kind: "model_endpoint", Origin: "none", Reason: "model_not_configured"},
 	} {
 		if got := destinationOf(o, kind); got != want {
 			t.Errorf("%s = %+v, want %+v", kind, got, want)
@@ -113,7 +120,7 @@ func TestOfflineReadiness(t *testing.T) {
 	if l := languageOf(o, "go"); l.Status != "partial" || l.Dependencies != "internal_registry" || strings.Join(l.Missing, ",") != "staticcheck,errcheck" {
 		t.Errorf("go %+v", l)
 	}
-	if l := languageOf(o, "java"); l.Status != "unavailable" || strings.Join(l.Missing, ",") != "pmd,java,spotbugs" {
+	if l := languageOf(o, "java"); l.Status != "unavailable" || l.Dependencies != "none" || strings.Join(l.Missing, ",") != "pmd,java,spotbugs,dependency_source" {
 		t.Errorf("Java offline tools = %+v", l)
 	}
 	if l := languageOf(o, "rust"); l.Status != "unavailable" || l.Dependencies != "none" || !strings.Contains(strings.Join(l.Missing, ","), "dependency_source") {

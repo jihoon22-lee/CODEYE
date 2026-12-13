@@ -11,6 +11,8 @@ const codes = [
   'compile_db_build_description_unsupported', 'cmake_not_found', 'cmake_generator_not_found', 'cmake_inputs_not_enumerated',
   'generated_include_dirs_used', 'repository_code_executed', 'build_scripts_used_toolchain_path', 'doc_output_collision',
   'dependency_cruiser_no_parsed_sources', 'dependency_violations_not_represented',
+  'compile_commands_not_in_dry_run', 'compile_db_generator_make', 'compile_db_generator_autotools', 'compile_db_commands_not_static',
+  'compile_db_dry_run_errors', 'make_not_found', 'autoreconf_not_found', 'configure_shell_not_found', 'build_inputs_not_enumerated',
 ];
 
 describe('build context texts', () => {

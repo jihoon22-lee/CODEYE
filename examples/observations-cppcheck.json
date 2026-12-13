@@ -65,11 +65,12 @@
       "command": {
         "argv": [
           "cppcheck",
-          "--output-format=xmlv2",
+          "--xml-version=2",
           "--enable=warning,performance,portability,information,missingInclude,style",
           "--check-level=normal",
           "--platform=native",
           "--error-exitcode=2",
+          "--include=[REDACTED]/codeye-platform-macros.h",
           "--project=[REDACTED]/compile_commands.json"
         ],
         "dir": "[REDACTED]",
@@ -355,7 +356,8 @@
     "selection": [
       "--enable=warning,performance,portability,information,missingInclude,style",
       "--check-level=normal",
-      "--platform=native"
+      "--platform=native",
+      "platform-macros=linux/amd64-v1"
     ],
     "source_suppressions": "disabled",
     "unreported_suppression_rules": [],
@@ -377,6 +379,7 @@
       "inline_suppressions": "disabled",
       "mode": "compile_db",
       "platform": "native",
+      "platform_macros": "linux/amd64",
       "preprocessor_configs_checked": "1",
       "std": "c++17,c11",
       "style_diagnostics_omitted": "1",

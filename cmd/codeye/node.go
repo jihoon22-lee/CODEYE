@@ -151,6 +151,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		managerFlags[name] = fs.String(name, "", "")
 	}
 	pipIndex := fs.String("pip-index-url", "", "")
+	mavenRepository := fs.String("maven-repository-url", "", "")
 	var testSettings workerproto.TestSettings
 	fs.StringVar(&testSettings.GoRun, "test-go-run", "", "")
 	fs.BoolVar(&testSettings.GoRace, "test-go-race", false, "")
@@ -329,6 +330,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	cfg.DependencyTimeout, cfg.DependencyTotalTimeout, cfg.DependencyMaxBytes = *depTimeout, *depTotal, *depMax
 	cfg.NpmRegistry = *npmRegistry
 	cfg.PackageManagers, cfg.PipIndexURL = map[string]string{}, *pipIndex
+	cfg.MavenRepositoryURL = *mavenRepository
 	cfg.Offline, cfg.CABundle = *offline, *caBundle
 	for name, v := range managerFlags {
 		if *v != "" {
@@ -514,6 +516,7 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 		// interpreter for a prepared tree's search paths.
 		depCfg.Python, depCfg.UV, depCfg.PipIndexURL = pm["python"], pm["uv"], d.PipIndexURL
 		cfg.DependencyPython = depCfg.Python
+		depCfg.MavenRepositoryURL = d.MavenRepositoryURL
 	}
 	cfg.AdvertiseWithoutBaseline = h.AdvertiseWithoutBaseline
 	hs, missing, versions := builtin.HandlersWithVersions(ctx, cfg, runner)
@@ -527,6 +530,7 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 	depCfg.RustConsumer = !unusable["cargo-check"]
 	depCfg.JSConsumer = !unusable["tsc"] || !unusable["eslint-typed"]
 	depCfg.PythonConsumers = pythonConsumers(cfg, missing)
+	depCfg.JavaConsumer = !unusable["spotbugs"]
 	var testHandler analysis.Handler
 	for i, handler := range hs {
 		if handler.Info().Name == analyzerpack.CompositeName {

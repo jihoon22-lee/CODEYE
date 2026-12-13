@@ -32,7 +32,8 @@ func buildContextLimitations(mt *analysis.ManifestTask) []string {
 		switch {
 		case l == cpp.LimGeneratorCMake:
 			// Implied by compile_db_generated and the task title.
-		case strings.HasPrefix(l, "cmake_"), strings.HasPrefix(l, "compile_db_"), l == "repository_code_executed":
+		case strings.HasPrefix(l, "cmake_"), strings.HasPrefix(l, "compile_db_"), l == "repository_code_executed",
+			l == cpp.LimMakeNotFound, l == cpp.LimAutoreconfNotFound, l == cpp.LimShellNotFound:
 			out = append(out, l)
 		}
 	}

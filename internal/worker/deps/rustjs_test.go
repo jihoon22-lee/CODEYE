@@ -321,6 +321,20 @@ func TestJSFetchArgvEnvAndRecord(t *testing.T) {
 					t.Fatalf("argv %v lacks %s", args, a)
 				}
 			}
+			// The retry values are typed options. As --config. settings pnpm
+			// 10 compares them as text and fails every download.
+			if tc.manager == "npm" || tc.manager == "pnpm" {
+				for _, a := range []string{"--fetch-retries=1", "--fetch-retry-mintimeout=2000", "--fetch-retry-maxtimeout=10000"} {
+					if !slices.Contains(args, a) {
+						t.Fatalf("argv %v lacks %s", args, a)
+					}
+				}
+				for _, a := range args {
+					if strings.HasPrefix(a, "--config.fetch-retr") {
+						t.Fatalf("argv %v passes a retry value as text: %s", args, a)
+					}
+				}
+			}
 			cache := filepath.Join(h.cfg.CacheRoot, "javascript", tc.manager)
 			if !slices.Contains(args, cache) {
 				t.Fatalf("argv %v lacks the shared cache %s", args, cache)
@@ -345,6 +359,11 @@ func TestJSFetchArgvEnvAndRecord(t *testing.T) {
 				for _, sp := range r.specs {
 					if !slices.Contains(sp.Args, "--config.pm-on-fail=ignore") || sp.Env["pnpm_config_pm_on_fail"] != "ignore" || sp.Env["npm_config_manage_package_manager_versions"] != "false" {
 						t.Fatalf("pnpm may switch to another release: %v %v", sp.Args, sp.Env)
+					}
+					// TC-1318: pnpm 10 refuses a project whose packageManager
+					// names another manager unless this variable is set.
+					if sp.Env["npm_config_package_manager_strict"] != "false" {
+						t.Fatalf("pnpm 10 may refuse the project: %v", sp.Env)
 					}
 				}
 			}
@@ -459,8 +478,10 @@ func TestJSFetchRecordsMemberTrees(t *testing.T) {
 
 func TestClassifyJSAndVersion(t *testing.T) {
 	for text, want := range map[string]string{
-		" ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\"":                                                  ReasonLockfileOutdated,
-		"error Your lockfile needs to be updated, but yarn was run with `--frozen-lockfile`.":                                   ReasonLockfileOutdated,
+		" ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\"":                ReasonLockfileOutdated,
+		"error Your lockfile needs to be updated, but yarn was run with `--frozen-lockfile`.": ReasonLockfileOutdated,
+		// TC-1318: the lockfile lacks an entry the manifests need (pnpm 10.28.0 on zod).
+		" ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY  Broken lockfile: no entry for 'zod@4.6.7' in pnpm-lock.yaml":                    ReasonLockfileOutdated,
 		" ERR_PNPM_FETCH_404  GET https://registry.npmjs.org/nope: Not Found - 404":                                             ReasonDependencyNotFound,
 		"error An unexpected error occurred: \"https://registry.yarnpkg.com/nope: getaddrinfo ENOTFOUND registry.yarnpkg.com\"": depdoc.ReasonRegistryUnreachable,
 		"something else": depdoc.ReasonFetchFailed,

@@ -2,6 +2,7 @@ package cpp
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -47,10 +48,24 @@ const (
 // (docs/ANALYZERS.md#cppcheck).
 var CppcheckSelection = []string{"--enable=warning,performance,portability,information,missingInclude,style", "--check-level=normal", "--platform=native"}
 
+// CppcheckXMLFlag asks for the XML results version 2 on stderr. It is the
+// long-standing spelling: cppcheck 2.22.0 writes the same bytes for it and
+// for --output-format=xmlv2 (measured), and releases before
+// --output-format existed (the distribution packages, for example 2.13.0)
+// accept only this one and stop with "unrecognized command line option"
+// on the other, which failed the Required task before any file was read.
+const CppcheckXMLFlag = "--xml-version=2"
+
 // CppcheckArgs is the check argv after the executable. input is
 // "--project=<CODEYE compile DB>" or "--file-list=<list>" (task scratch).
-func CppcheckArgs(input string) []string {
-	return append(append([]string{"--output-format=xmlv2"}, CppcheckSelection...), "--error-exitcode=2", input)
+// macros is the platform macro header of the compile DB mode
+// (platform_macros.go), "" when the run has none.
+func CppcheckArgs(input, macros string) []string {
+	args := append(append([]string{CppcheckXMLFlag}, CppcheckSelection...), "--error-exitcode=2")
+	if macros != "" {
+		args = append(args, "--include="+macros)
+	}
+	return append(args, input)
 }
 
 // CppcheckDescriptor is cppcheck's pack identity.
@@ -154,7 +169,7 @@ func (a *Cppcheck) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if len(in.Units) == 0 {
 		return notRun(s, doc, domain.TaskUnsupported, ReasonNoTranslationUnits, obsdoc.ExitNotRun)
 	}
-	var input string
+	var input, macros string
 	if in.Mode == modeCompileDB {
 		b, err := RenderDB(s.workspace, in.Mapping.Units)
 		input = filepath.Join(s.workDir, CompileDBName)
@@ -162,6 +177,12 @@ func (a *Cppcheck) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 		}
 		input = "--project=" + input
+		if h := RenderPlatformMacros(runtime.GOOS, runtime.GOARCH); h != nil {
+			macros = filepath.Join(s.workDir, PlatformMacrosName)
+			if analysis.WriteFileExclusive(macros, h) != nil {
+				return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
+			}
+		}
 	} else {
 		var list strings.Builder
 		for _, u := range in.Units {
@@ -179,7 +200,7 @@ func (a *Cppcheck) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		dst  **executor.Result
 	}{
 		{execCppcheckVersion, []string{"--version"}, &in.Version},
-		{execCppcheckCheck, CppcheckArgs(input), &in.Check},
+		{execCppcheckCheck, CppcheckArgs(input, macros), &in.Check},
 	}
 	for _, st := range steps {
 		if ctx.Err() != nil {
@@ -248,6 +269,7 @@ func applyCppcheckMode(doc *obsdoc.Document, in ccInput) {
 		return
 	}
 	applyCompileDB(doc, in.Mapping, in.Layout, in.ConfigFiles)
+	applyPlatformMacros(doc, runtime.GOOS, runtime.GOARCH)
 }
 
 // cppcheck record classes. Coverage records describe what the tool could not
@@ -575,7 +597,15 @@ func assembleCppcheck(doc obsdoc.Document, in ccInput) obsdoc.Document {
 	if in.Check != nil && !(exit == 0 && records == 0 || exit == 2 && records > 0) {
 		o.fail(domain.TaskFailed, ReasonExitMismatch, obsdoc.ExitExecutionError)
 	}
-	if len(failedParse) > 0 || unattributedParse {
+	// cppcheck reads each translation unit by itself: a unit it could not
+	// parse leaves the other units' results whole (measured on a project
+	// whose 24 test files use a macro cppcheck does not know). Such a unit is
+	// failed_parse and never a processed file; the task fails only when no
+	// unit was analyzed or the error names no unit. When the other units
+	// were held back by a missing include or were not processed, that is
+	// the reason: the parse errors are not why nothing was analyzed.
+	othersHeldBack := len(partialInclude) > 0 || headerMissing || notProcessed
+	if unattributedParse || len(failedParse) > 0 && len(processed) == 0 && !othersHeldBack {
 		o.fail(domain.TaskFailed, ReasonTUErrors, obsdoc.ExitExecutionError)
 	}
 	if len(partialInclude) > 0 || headerMissing {
@@ -583,6 +613,15 @@ func assembleCppcheck(doc obsdoc.Document, in ccInput) obsdoc.Document {
 	}
 	if notProcessed {
 		o.fail(domain.TaskFailed, ReasonTUNotProcessed, obsdoc.ExitExecutionError)
+	}
+	if len(failedParse) > 0 {
+		doc.Limitations = append(doc.Limitations, LimUnparsable)
+		doc.Target.Properties[PropUnparsableFiles] = listProperty(slices.Sorted(maps.Keys(failedParse)))
+		if o.reason == "" {
+			// A success carries no tool error: the parse errors are the
+			// failed_parse units, the limitation and the stored stream.
+			doc.ToolErrors = slices.DeleteFunc(doc.ToolErrors, func(te obsdoc.ToolError) bool { return te.Kind == ccParse })
+		}
 	}
 	partial := in.Check != nil && (st.Values > 0 || st.UnparsedBytes > 0 || in.Check.Stderr.Truncated || in.Check.Stderr.Incomplete)
 	o.finish(&doc, processed, partial, parsed)

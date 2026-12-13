@@ -104,13 +104,14 @@
 | `--python /abs/python3` | pip을 가진(또는 uv가 설치할 대상인) Python interpreter. 3.11 이상이어야 `pyproject.toml`을 읽는다 | `deps.python`, 받은 패키지를 읽는 mypy |
 | `--uv /abs/uv` | uv 실행 파일. 있으면 pip 대신 uv가 설치하고 `uv.lock`을 읽는다([Python 의존성 받기](#python-의존성-받기)) | `deps.python` |
 | `--pip-index-url URL` | Python 패키지 index(`--index-url`). 비우면 설치 도구 기본값(PyPI). 인증정보가 든 URL은 거부 | `deps.python` |
+| `--maven-repository-url URL` | Java 의존성의 POM과 JAR를 받을 Maven 저장소. 인증정보 없는 http(s) URL만. 비우면 Maven Central(`https://repo.maven.apache.org/maven2`)([Java 의존성 받기](#java-의존성-받기)) | `deps.java` |
 
 - 도구 플래그는 분석기 카탈로그에서 자동으로 만든다(`builtin.ToolFlags()`, `builtin.ToolchainFlags()`). 플래그 이름은 Descriptor의 `Tool`이고 `--eslint` 하나가 두 분석기에 쓰인다.
 - 모든 경로는 절대 경로다. PATH를 검색하지 않고, 내려받지 않으며, 다른 위치로 대체하지 않는다. 셸·`.cmd` shim은 받지 않는다.
 - `--mypy`와 `--pyright`를 함께 주면서 `--python-both-type-checkers`가 없거나, 이 플래그만 있고 두 경로가 다 없으면 agent는 사용법 오류(exit 2)로 시작하지 않는다.
-- agent는 값을 worker hello로 넘긴다. `go_executable`, `go_mod_cache`, `tool_path`, `analyzer_tools`(도구 이름 → 경로, 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어감), 그리고 스위치가 켜졌을 때만 `dependencies`(캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`)다. 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
+- agent는 값을 worker hello로 넘긴다. `go_executable`, `go_mod_cache`, `tool_path`, `analyzer_tools`(도구 이름 → 경로, 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어감), 그리고 스위치가 켜졌을 때만 `dependencies`(캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`, `maven_repository_url`)다. 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
 
-- 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
+- 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `maven_repository_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
 - 패키지 관리자 `agent.tools.npm`·`pnpm`·`yarn`·`uv`·`python`은 같은 이름의 플래그다.
 - 저장소 코드 실행은 `codeye up`의 에이전트에서 프로젝트별 선택이다(관리자가 아닌 사람이 시작한 run은 관리자 스위치 안에서). `source_roots[].repository_code`는 쓰이지 않는다(결정 A40). [예시](../examples/config.json)
 - `agent.tools`에 모르는 이름이 있으면 설정 오류다.
@@ -276,7 +277,7 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
 - 실패한 작업은 처리 파일을 주장하지 않는다(`processed_paths=null`).
 - 타입·의존 오류처럼 분석하지 못한 단위는 관찰이 아니라 `tool_errors`다. 성공 envelope에는 tool error가 없어야 한다.
-- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위·패키지 전체를 함께 검사하는 도구(tsc, C/C++, go vet·Staticcheck, cargo)의 단위 오류는 그대로 실패다.
+- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위·패키지 전체를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, go vet·Staticcheck, cargo)의 단위 오류는 그대로 실패다.
 
 ### 관찰과 위치
 
@@ -520,7 +521,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
 
 - C/C++ [compile DB 생성](#compile-db-생성) 작업과 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
-- 저장소 ESLint 설정 실행과 CMake 밖의 build 설명(Meson, autotools `configure`, `bear`로 감싼 make)으로 compile DB를 만드는 일은 후속 작업이다.
+- 저장소 ESLint 설정 실행과 Meson·`bear`로 감싼 build로 compile DB를 만드는 일은 후속 작업이다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
 
 ### 범위에 없는 생태계와 팩 공백
 
@@ -874,7 +875,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ## 의존성 준비
 
-`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44). 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다. Rust·JS/TS·Python은 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 받는 도구는 분석기가 아니다. go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이고, npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`).
+`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44, A151). 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다. Rust·JS/TS·Python·Java는 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 받는 도구는 분석기가 아니다. go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이고, npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`). Java는 받는 도구가 없고 워커가 POM을 읽어 직접 내려받는다.
 
 | 생태계 | task | 받는 도구 | 저장소 코드 실행 허가 | 받은 것의 위치 | 읽는 분석기 |
 |---|---|---|---|---|---|
@@ -882,6 +883,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 | Rust | `deps.rust` | `--cargo` | 필요(분석기가 build script를 실행한다) | 공유 캐시 `rust/cargo` | cargo check, clippy |
 | JS/TS | `deps.javascript` | `--node`와 `--npm`·`--pnpm`·`--yarn` | 필요 없음(lifecycle script 없이 설치) | attempt 실행 사본의 `node_modules` | tsc, type-aware ESLint |
 | Python | `deps.python` | `--python`, `--uv` | 필요 없음(wheel만) | 고정이면 공유 `python/trees/<key>`, 아니면 attempt 트리 | mypy, pyright |
+| Java(Maven) | `deps.java` | 없음(워커가 POM을 읽고 HTTP로 받는다) | 필요 없음(build 도구와 플러그인을 실행하지 않는다) | 공유 캐시 `java/repository`(Maven 저장소 배치) | SpotBugs |
 
 ### Go 의존성 받기
 
@@ -936,11 +938,11 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-bin-links --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.
     - 기본 재시도로는 닿지 않는 레지스트리에서 npm 11이 5분 넘게 재시도했다(실측).
     - 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
-    - pnpm도 같은 재시도 값을, yarn은 `--network-timeout 60000`을 받는다.
+    - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로, yarn은 `--network-timeout 60000`을 받는다. pnpm에 이 값을 `--config.` 설정으로 주면 pnpm 10이 글자로 비교해(`"2000"`이 `"10000"`보다 큼) 모든 내려받기를 `minTimeout is greater than maxTimeout`으로 끝낸다(10.28.0 실측). 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다(실측).
   - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
   - yarn 1: `install --frozen-lockfile --ignore-scripts --no-bin-links --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
-- **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
-- **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
+- **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측). 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함). yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
+- **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
 - **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
   - 패키지 관리자가 그 디렉터리에 설치하게 되기 때문이다.
   - `skipped_policy`/`local_dependency_outside_project`이고 `failed_items`가 그 의존성을 적으며 분석기는 받기가 없을 때처럼 실행한다.
@@ -1034,6 +1036,34 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 공통 사유
 
 받을 것이 없으면 `no_dependencies`다.
+
+### Java 의존성 받기
+
+`deps.java`·`deps.java.mNN` task가 SpotBugs와 같은 모듈 계획으로, `pom.xml`이 있는 모듈마다 컴파일 classpath의 JAR를 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비), 결정 [A151](DECISIONS.md)). SpotBugs를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. Gradle만 있는 모듈에는 task가 없다. Maven·Gradle과 플러그인, 저장소 코드는 실행하지 않는다. 워커가 POM을 데이터로 읽고 저장소에서 POM과 JAR를 HTTP로 직접 받는다.
+
+**classpath 해석.** Maven의 `compile` 범위 classpath(`mvn dependency:build-classpath -DincludeScope=compile`)와 같은 목록과 순서를 낸다.
+
+- 모듈 POM의 유효 모델을 만든다. 부모 사슬(좌표가 맞는 스냅샷의 `relativePath` 부모, 아니면 저장소), 속성 치환, `dependencyManagement`, `import` 범위 BOM을 읽는다.
+- profile은 `activeByDefault`와 "속성이 없을 때"(`!name`) 조건만 켠다. JDK·OS·파일 조건의 profile은 평가하지 않고, 모듈 자신의 POM 사슬에 그런 profile이 의존성을 선언하면 `java_profiles_not_evaluated`를 남긴다.
+- 전이 의존성은 너비 우선으로 읽고 먼저 만난(가까운) 버전이 이긴다. 진 쪽의 하위는 읽지 않는다. 전이로 들어오는 것은 `compile`·`runtime` 범위이며 `optional`이 아니고 제외(`exclusions`)에 걸리지 않은 것이다. 모듈의 `dependencyManagement`는 전이 버전도 정한다. relocation을 따른다.
+- 모듈 자신의 `test` 범위 직접 의존성은 버전 조정에는 참여하고 classpath에는 넣지 않는다. classpath는 범위가 `compile`·`provided`인 것이다.
+- 스냅샷 안의 다른 모듈(같은 reactor의 형제)에 대한 의존은 JAR로 받지 않는다. 그 모듈 디렉터리를 `classpath.json`의 `siblings`에 적고 SpotBugs가 소스에서 컴파일한다. 형제의 의존성은 classpath에 이어진다.
+- 풀지 못하는 것은 `failed_items`에 `dependency_version_unresolved`로 남는다. 버전 범위(`[1,2)`. 한 버전만 적은 `[1.0]`은 읽는다), 스냅샷 밖의 SNAPSHOT, `system` 범위, 치환되지 않은 `${...}`, 버전 없는 선언이다. BOM import를 읽지 못하면 `java_bom_import_unresolved`를 남긴다.
+- POM을 저장소에서 찾지 못한 의존성은 JAR만 classpath에 두고 그 하위는 읽지 않는다(Maven과 같다). 그래프 노드와 읽는 POM은 각각 4,096개까지이며 넘으면 `dependency_graph_too_large`(failed)다.
+
+**내려받기.** 저장소는 `--maven-repository-url`(없으면 Maven Central, 오프라인이면 없이는 받지 않고 `offline_no_registry_configured`) 하나다. POM의 `<repositories>`는 따르지 않는다.
+
+- 파일마다 저장소의 `.sha1`을 함께 받아 맞을 때만 공유 캐시 `<cache>/java/repository`에 Maven 저장소 배치로 둔다. 캐시에 이미 있는 파일은 다시 받지 않는다.
+- `.sha1`이 없는 파일은 쓰지 않는다(`dependency_not_found`). 맞지 않으면 `dependency_checksum_mismatch`, 64 MiB를 넘는 JAR(POM은 4 MiB)는 `dependency_artifact_too_large`다. 이런 항목은 `failed_items`에 남고 task는 `failed`·기록은 `partial`이며, 받은 JAR는 SpotBugs가 쓴다.
+- 운영자 CA 묶음(`ca_bundle`)을 읽고 환경의 proxy는 쓰지 않는다. redirect는 같은 호스트 안에서 5번까지다. 429·5xx·전송 오류는 간격을 늘려 네 번까지 시도하고, 그래도 안 되면 `registry_unreachable`(failed)이다. 401·403은 `registry_auth_required`다.
+- 내려받은 바이트 합이 내려받기 상한(`--dependency-max-bytes`)을 넘거나 제한시간이 지나면 다른 생태계와 같은 사유로 멈춘다.
+- POM은 버전만 적으므로 받은 내용의 근거는 저장소가 준 체크섬뿐이다. 기록은 항상 `pinned: false`와 `dependency_versions_not_pinned`다.
+
+**기록.** `dependencies.json`의 `manager.name`은 `codeye_pom_resolver`이고 `counts.declared`는 classpath의 JAR 수(풀지 못한 것 포함)다. 같은 디렉터리의 `classpath.json`에 classpath 순서대로 JAR의 이름, 캐시 안 경로, SHA-256, 크기와 형제 모듈, 풀지 못한 좌표를 쓴다. 의존성도 형제도 없으면 `no_dependencies`로 건너뛴다.
+
+**SpotBugs의 사용.** [Java 팩](#java-팩)을 따른다. 기록이 같은 snapshot·attempt·모듈이고 `prepared`나 `partial`일 때만 쓰며, 그때는 [로컬 클래스패스](#java-로컬-클래스패스) 카탈로그 대신 이 classpath를 쓴다.
+
+**실측.** Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet). 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다. gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패였다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀌었다. 템플릿 소스를 컴파일 문맥에 넣은 뒤([A153](DECISIONS.md)) 20/27→25/27로 SpotBugs 다섯 개(gson 본체는 클래스 228개)가 성공한다. 남은 둘은 시험 소스만 있는 모듈(`test-graal-native-image`, 시험 범위 의존성이 없어 `java_compilation_failed`)과 기술자만 있는 모듈(`test-jpms`)이다. 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
 
 ### 받기를 끈 노드의 없는 모듈
 
@@ -1405,7 +1435,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 ## C/C++ 팩
 
-cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행한다. Clang Static Analyzer(CSA)는 clang-tidy의 `clang-analyzer-*`로 실행한다. 세 작업 모두 `RepositoryCode=false`다. compile DB가 없는 CMake 프로젝트의 configure는 분석기 작업이 아니라 그 앞의 [compile DB 생성](#compile-db-생성) 작업이다.
+cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행한다. Clang Static Analyzer(CSA)는 clang-tidy의 `clang-analyzer-*`로 실행한다. 세 작업 모두 `RepositoryCode=false`다. compile DB가 없는 CMake 프로젝트의 configure와, CMake 프로젝트가 없을 때 Makefile·autotools 프로젝트의 make 미리 실행은 분석기 작업이 아니라 그 앞의 [compile DB 생성](#compile-db-생성) 작업이다.
 
 - **기준이 cppcheck인 이유.** cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다. 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다. clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다. `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
 - **계획.** 범위에 C/C++ 파일이 하나라도 있으면 분석기마다 작업 하나(`cppcheck`, `clang-tidy`)를 계획한다. 헤더만 있으면 그 작업은 `unsupported`(`no_translation_units`)다. GCC는 범위에 `.c` 번역 단위가 있을 때 계획한다.
@@ -1469,15 +1499,26 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 스냅샷에 `compile_commands.json`이 없고 CMake 프로젝트가 있으면, C/C++ 분석기 앞에 생성 작업 `compile-db`(단계 `build`, 판정 필수 아님) 하나를 계획한다(`cpp.WrapGeneration`). 순서는 탐색 → 의존성 받기 → `compile-db` → 분석기다. configure는 저장소의 `CMakeLists.txt`와 그 안의 `try_compile`·`try_run`·`execute_process`를 실행하므로 [저장소 코드 실행 허가](#저장소-코드-실행-허가)가 있어야 실행한다.
 
 - **계획 조건.** 쓸 수 있는 C/C++ 분석기(cppcheck, clang-tidy, GCC 중 하나)가 있고, 정적 계획에 그 작업이 있고, 범위에 번역 단위가 있고, 스냅샷에 compile DB가 없어야 한다. 프로젝트는 상위 디렉터리에 `CMakeLists.txt`가 없는 가장 바깥 `CMakeLists.txt` 디렉터리 중 범위 안 번역 단위를 가진 것이다. 데이터 디렉터리(숨은·`testdata`·`vendor`·`node_modules`) 아래는 프로젝트가 아니다. 얕은 경로부터 최대 8개다. manifest와 범위만으로 정한다.
+  - CMake 프로젝트가 하나도 없으면(POSIX 노드에서만) 같은 규칙으로 make 계열 프로젝트를 고른다. `configure.ac`·`configure.in`이 있는 디렉터리는 autotools 프로젝트, `Makefile`·`makefile`·`GNUmakefile`만 있는 디렉터리는 make 프로젝트이고, 같은 디렉터리에 둘 다 있으면 autotools다. 상위에 make 계열 프로젝트가 없는 가장 바깥 디렉터리만 고른다(하위 디렉터리의 Makefile은 상위의 재귀 make가 읽는다). CMake 프로젝트가 있는 스냅샷에서는 make 계열을 읽지 않는다.
 - **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed` 또는 `repository_code_not_offered`, 제약 `compile_db_generation_not_allowed`)로 끝난다.
 - **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`), make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다. 다운로드하지 않는다. 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`, `LANG=C.UTF-8`(executor가 HOME·TMP를 task 전용으로 더함)뿐이며, configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다. 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
+  - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다. autotools 프로젝트는 `sh`가 더 필요하고(없으면 그 프로젝트는 제약 `configure_shell_not_found`), 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다(없으면 `autoreconf_not_found`). configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
 - **실행.** 프로젝트마다 `cmake -S <작업 사본>/<프로젝트> -B <작업 사본>/.codeye/compile-db/<n> -G "Unix Makefiles"|Ninja -DCMAKE_MAKE_PROGRAM=<절대 경로> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -Wno-dev --no-warn-unused-cli`를 cwd=build 디렉터리, 제한시간 5분, 출력 1 MiB로 실행한다.
   - configure만 하며 target을 build하지 않는다.
   - 원본 사용자 경로와 스냅샷에서는 실행하지 않는다(스냅샷은 보호 경로).
   - 실행 전에 각 `CMakeLists.txt`를 manifest 해시와 대조한다(`snapshot_integrity_failed`).
+- **make 계열의 실행.** 프로젝트마다 다음을 차례로 실행한다. 각각 제한시간 5분이며 아무것도 build하지 않는다.
+  - autotools이고 스냅샷에 `configure`가 없으면 작업 사본의 프로젝트 디렉터리에서 `autoreconf -f -i`를 실행한다(execution `autoreconf.run`).
+  - autotools이면 build 디렉터리(`.codeye/compile-db/<n>`)를 cwd로 `sh <프로젝트>/configure`를 실행한다(`configure.run`). 소스 트리 밖 configure여서 `config.h` 같은 생성 헤더가 build 디렉터리에 남는다.
+  - `make -n -w -k`를 실행한다(`make.dry-run`. autotools는 build 디렉터리, make 프로젝트는 프로젝트 디렉터리가 cwd다. 출력 16 MiB까지 읽는다). `-n`은 명령을 실행하지 않고 인쇄만 하며, `-w`의 디렉터리 진입·이탈 줄로 재귀 make의 cwd를 따라간다. `-B`는 주지 않는다(automake의 재생성 규칙까지 다시 돌게 한다). 이미 build된 산출물은 스냅샷에 없으므로 미리 실행은 모든 컴파일 명령을 인쇄한다.
+  - 인쇄된 줄에서 컴파일러 명령(`cc`·`gcc`·`g++`·`c++`·`clang`·`clang++`와 cross 접두사·버전 접미사, `ccache` 같은 감싸개와 `libtool --mode=compile` 뒤 포함)을 읽어 소스 파일마다 `[driver, flag..., -c, 소스]` 항목으로 `compile_commands.json`을 build 디렉터리에 쓴다. `-o`와 의존성 파일 flag(`-MD`·`-MF` 등)는 뺀다. 링크만 하는 명령과 다른 프로그램은 항목이 아니다.
+  - shell이 계산해야 인수가 정해지는 명령(변수, 명령 치환, glob)은 추측하지 않고 세어서 뺀다(제약 `compile_db_commands_not_static`). automake가 소스 위치를 고르는 `` `test -f 'x.c' || echo 'srcdir/'`x.c `` 꼴 하나만 작업 사본의 파일 유무로 직접 정한다.
+  - make가 만들 수 없는 target 때문에 0이 아닌 값으로 끝나도 인쇄된 명령은 쓴다(제약 `compile_db_dry_run_errors`).
+  - 쓴 DB는 CMake가 쓴 DB와 같이 [매핑](#compile-db-매핑)과 flag 허용 목록을 지난다.
 - **build 디렉터리 위치.** 작업 사본의 `.codeye/compile-db/<n>`이다. 스냅샷은 어떤 깊이의 `.codeye`도 담지 않고, task 사이 작업 사본 복원은 숨은 디렉터리를 남기며, 분석기는 이를 소스로 보지 않는다. configure가 쓴 헤더(`configure_file`)가 작업 사본 안에 있어 분석기가 include 경로로 읽을 수 있다. 다음 attempt는 새 작업 사본에서 다시 만든다.
 - **결과.**
   - 모든 프로젝트가 읽을 수 있는 `compile_commands.json`을 쓰면 `succeeded`(제약 `compile_db_generated`, `compile_db_generator_cmake`)다.
+  - make 계열은 제약이 `compile_db_generated`, `compile_db_generator_make`(autotools 프로젝트가 있으면 `compile_db_generator_autotools`도)다. 미리 실행이 오류 없이 끝났는데 읽을 수 있는 컴파일러 명령이 하나도 없으면 실패가 아니라 `unsupported`(`compile_commands_not_in_dry_run`)다. 기본 target이 C/C++ 소스를 컴파일하지 않는 Makefile이 이 경우다. autoreconf·configure·make가 실패했거나 0이 아닌 값으로 끝나고 명령도 없으면 `failed`(`compile_db_generation_failed`)다.
   - 일부만 성공하면 `failed`(`compile_db_generation_failed`, 제약 `compile_db_generation_partial`)이고 분석기는 성공한 것을 쓴다.
   - 모두 실패하면 `failed`이며, configure가 모두 0으로 끝났는데 DB가 없으면 `compile_db_not_written`, 아니면 `compile_db_generation_failed`다.
   - 취소·timeout·정리 불확실은 각각의 사유로 끝난다.
@@ -1491,7 +1532,7 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
   - 읽은 DB는 스냅샷 DB와 같은 [매핑](#compile-db-매핑)과 flag 허용 목록을 지난다.
   - 항목 compiler는 실행하지 않는다.
   - 생성 build 디렉터리 아래 include 경로는 스냅샷에 없어도 없는 경로로 세지 않고 제약 `generated_include_dirs_used`를 남긴다.
-- **envelope 기록.** `target.properties.compile_db_source=generated`, `compile_db_generator=cmake`, `compile_db_generator_version`, `rule_pack.selection`의 `compile-db=cmake-<버전>`, 제약 `compile_db_generated`·`compile_db_generator_cmake`(일부 실패면 `compile_db_generation_partial`). `rule_pack.config_files`는 스냅샷의 `CMakeLists.txt`·`*.cmake`와 SHA-256이다. 256개를 넘으면 목록 없이 `cmake_inputs_not_enumerated`다.
+- **envelope 기록.** make 계열은 아래에서 `cmake` 자리에 `make`와 make 버전이 오고, 제약은 `compile_db_generator_make`와 기록에 있는 `compile_db_generator_autotools`·`compile_db_commands_not_static`·`compile_db_dry_run_errors`이며, `rule_pack.config_files`는 스냅샷의 Makefile·`*.mk`·`Makefile.am`·`Makefile.in`·`configure`·`configure.ac`·`*.m4`다(256개를 넘으면 `build_inputs_not_enumerated`). `target.properties.compile_db_source=generated`, `compile_db_generator=cmake`, `compile_db_generator_version`, `rule_pack.selection`의 `compile-db=cmake-<버전>`, 제약 `compile_db_generated`·`compile_db_generator_cmake`(일부 실패면 `compile_db_generation_partial`). `rule_pack.config_files`는 스냅샷의 `CMakeLists.txt`·`*.cmake`와 SHA-256이다. 256개를 넘으면 목록 없이 `cmake_inputs_not_enumerated`다.
 - **한계.** 네트워크를 막지 않는다.
   - `FETCHCONTENT_FULLY_DISCONNECTED`는 FetchContent만 끊으며, configure 중의 `file(DOWNLOAD)`, `execute_process`로 부르는 git·curl, ExternalProject 설정은 노드 계정의 네트워크와 toolchain 경로의 프로그램으로 실행될 수 있다.
   - 이것이 허가가 필요한 이유다.
@@ -1500,7 +1541,10 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
   - 외부 패키지(`find_package`)가 노드에 없으면 configure가 실패할 수 있다.
     - 이때는 실패로 남고 분석기는 축소 모드다.
   - configure 결과는 노드의 컴파일러·system header에 따라 달라진다.
-  - CMake 밖의 build 설명(Meson, autotools `configure`, Makefile만 있는 프로젝트)은 생성하지 않는다(분석기 제약 `compile_db_build_description_unsupported`).
+  - make 미리 실행도 저장소 코드를 실행한다. Makefile의 `$(shell ...)`, `+`로 시작하는 recipe, 재귀 make, autotools의 `autoreconf`·`configure`가 그렇다. CMake configure와 같은 허가가 필요한 이유다.
+  - 미리 실행은 기본 target의 명령만 인쇄한다. 기본 target이 컴파일하지 않는 소스(시험, 선택 기능)는 DB에 없어 `sources_not_in_compile_db`로 남는다. build 중에 생성되는 소스·헤더는 만들지 않으므로 그것을 include하는 단위는 `missing_include_files`일 수 있다.
+  - configure가 노드에 없는 라이브러리를 요구하면 실패한다. 이때는 실패로 남고 분석기는 축소 모드다.
+  - Windows 노드에서는 make 계열을 읽지 않는다. Meson과 `bear`로 감싼 build는 생성하지 않는다. CMake·Makefile·autotools 프로젝트가 모두 없으면 분석기 제약 `compile_db_build_description_unsupported`가 남는다.
 
 ### compile DB가 없을 때
 
@@ -1508,10 +1552,10 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 
 | 제약 | 경우 |
 |---|---|
-| `compile_db_build_description_unsupported` | CMake 프로젝트가 없다 |
+| `compile_db_build_description_unsupported` | CMake 프로젝트도 Makefile·autotools 프로젝트도 없다(Windows 노드에서는 CMake 프로젝트가 없다) |
 | `compile_db_generation_not_allowed` | 저장소 코드 실행 허가가 없다 |
-| `compile_db_generation_unavailable` | 생성 작업이 계획되지 않았거나(쓸 수 있는 C/C++ 분석기 없음) cmake·make·ninja가 toolchain 경로에 없거나 취소·timeout으로 끝났다 |
-| `compile_db_generation_failed` | configure가 실패했거나 DB를 쓰지 않았다 |
+| `compile_db_generation_unavailable` | 생성 작업이 계획되지 않았거나(쓸 수 있는 C/C++ 분석기 없음) cmake·make·ninja가 toolchain 경로에 없거나 취소·timeout으로 끝났거나 make 미리 실행에 읽을 수 있는 컴파일러 명령이 없었다 |
+| `compile_db_generation_failed` | configure(CMake, autotools)나 make 미리 실행이 실패했거나 DB를 쓰지 않았다 |
 
 - clang-tidy와 GCC는 프로세스를 시작하지 않고 `unsupported`(`compile_db_missing`)로 끝난다.
 - cppcheck는 **축소 모드**다. 범위 안 번역 단위를 `--file-list`로 주고 include 경로·매크로를 주지 않는다. 제약 `compile_db_missing`·`reduced_mode_no_build_flags`, `target.properties.mode=reduced`, 단위 상태 `analyzed_*_without_build_flags`로 남긴다. 이 결과는 정밀 분석 완료가 아니다. include 디렉터리가 여러 개인 프로젝트는 사용자 헤더를 찾지 못해 `missing_include_files`로 실패한다. include 경로는 추측하지 않는다.
@@ -1519,9 +1563,9 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 ### cppcheck
 
 1. `cppcheck --version` → `Cppcheck 2.22.0`. XML의 `<cppcheck version>`이 이와 다르면 형태 오류다.
-2. `cppcheck --output-format=xmlv2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --project=<scratch>/work/compile_commands.json`. 축소 모드는 `--file-list=<scratch>/work/files.txt`다.
+2. `cppcheck --xml-version=2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --include=<scratch>/work/codeye-platform-macros.h --project=<scratch>/work/compile_commands.json`. `--include`는 노드 플랫폼의 [플랫폼 매크로](#cppcheck의-플랫폼-매크로)이고 표에 없는 플랫폼에서는 주지 않는다. 축소 모드는 `--include` 없이 `--file-list=<scratch>/work/files.txt`다.
 
-결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. 한 실행이 모든 단위를 본다. XML은 streaming decoder로 읽고 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다. `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이므로 종료 코드 대조에서 이 레코드는 세지 않는다. 범위 레코드(information·missingInclude)는 관찰이 아니라 도구 오류·제약이다.
+결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. XML은 `--xml-version=2`로 받는다. 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 내고(실측), `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 뒤의 것을 `unrecognized command line option`으로 거부하고 exit 1로 끝나 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다. 한 실행이 모든 단위를 본다. XML은 streaming decoder로 읽고 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다. `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이므로 종료 코드 대조에서 이 레코드는 세지 않는다. 범위 레코드(information·missingInclude)는 관찰이 아니라 도구 오류·제약이다.
 
 | 관측 | 결과 |
 |---|---|
@@ -1530,7 +1574,8 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | exit 2, `missingInclude`(사용자 헤더) | failed / `missing_include_files`(configuration_error), 그 단위 `partial_missing_include`, 다른 관찰 보존 |
 | `missingInclude`가 헤더 안(`file0` 없음) | 모든 단위 `possibly_partial_missing_include`, failed / `missing_include_files` |
 | exit 2, `missingIncludeSystem`만 | 성공 가능, 제약 `system_includes_not_parsed` |
-| exit 2, `syntaxError`·`internalError` 등 | failed / `translation_unit_errors`(`failed_parse`) |
+| exit 2, `syntaxError`·`internalError` 등이 단위를 가리킴 | 그 단위 `failed_parse`, 처리 파일에서 빠짐, 제약 `unparsable_files_not_analyzed`, 속성 `unparsable_files`. 다른 단위가 분석됐으면 성공하고 그 오류는 tool error로 남지 않는다 |
+| 위 오류인데 분석된 단위가 없거나 오류가 단위를 가리키지 않음 | failed / `translation_unit_errors`. 분석된 단위가 없는 까닭이 나머지 단위의 include 누락이나 미처리이면 그 사유(`missing_include_files`·`translation_units_not_processed`)로 실패한다 |
 | `toomanyconfigs`·`normalCheckLevelMaxBranches` 등 | 제약 `preprocessor_configurations_limited`·`check_level_branches_limited` |
 | 단위가 `Checking` 줄에 없음 | failed / `translation_units_not_processed` |
 | exit 1 + `cppcheck: error:`, signal | failed / `cppcheck_failed` |
@@ -1539,10 +1584,40 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 
 cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_configs_checked`). 다른 `#ifdef` 조합은 확인하지 않는다.
 
+#### cppcheck의 플랫폼 매크로
+
+컴파일러는 대상을 가리키는 매크로(`__linux__`, `__x86_64__`, `__LP64__`, `__BYTE_ORDER__` 등)를 스스로 정의한다. cppcheck는 컴파일러가 아니어서 하나도 정의하지 않는다. compile DB 모드에서는 단위마다 그 항목의 매크로만으로 한 가지 설정을 확인하므로, 이런 매크로로 플랫폼 코드를 고르는 헤더는 자신의 `#error`(알 수 없는 플랫폼)에 닿고 cppcheck는 그 단위를 거기서 그만 읽는다(`preprocessorErrorDirective`). 그래서 compile DB 모드에서는 노드 자신의 플랫폼(`--platform=native`와 `target.platform`이 이미 가리키는 것)의 매크로를 고정 표에서 골라 작업 scratch의 헤더로 쓰고 `--include`로 준다([A154](DECISIONS.md)).
+
+| 노드 | 매크로 |
+|---|---|
+| linux | `__linux__`, `__linux`, `__gnu_linux__`, `__unix__`, `__unix`, `__ELF__` |
+| darwin | `__APPLE__`, `__MACH__` |
+| amd64 (linux, darwin) | `__x86_64__`, `__x86_64`, `__amd64__`, `__amd64` |
+| arm64 (linux, darwin) | `__aarch64__`, darwin은 `__arm64__`, `__arm64`도 |
+| linux, darwin 공통(LP64, little endian) | `__LP64__`, `_LP64`, `__CHAR_BIT__ 8`, `__SIZEOF_SHORT__ 2`, `__SIZEOF_INT__ 4`, `__SIZEOF_LONG__ 8`, `__SIZEOF_LONG_LONG__ 8`, `__SIZEOF_POINTER__ 8`, `__SIZEOF_SIZE_T__ 8`, `__ORDER_LITTLE_ENDIAN__ 1234`, `__ORDER_BIG_ENDIAN__ 4321`, `__ORDER_PDP_ENDIAN__ 3412`, `__BYTE_ORDER__ 1234` |
+| windows (amd64, arm64) | `_WIN32`, `_WIN64`뿐. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 달라 주지 않는다 |
+
+- 값이 없는 매크로는 1이다. 매크로마다 `#ifndef`로 감싸므로 compile DB 항목이 `-D`로 준 정의가 이긴다.
+- 표에 없는 플랫폼(그 밖의 OS, amd64·arm64 밖의 프로세서)에서는 헤더를 만들지 않고 `target.properties.platform_macros=none`이다. 동작은 전과 같다.
+- 컴파일러의 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장을 고르게 된다.
+- 항목의 컴파일러는 실행하지 않는다(그 이름도 렌더링하지 않는다). 교차 컴파일용 DB도 노드 플랫폼으로 분석하며 이는 `--platform=native`와 같은 가정이다.
+- 축소 모드에는 주지 않는다. compile DB가 없으면 cppcheck가 단위의 설정 조합을 스스로 찾고 `#error`로 끝나는 조합은 건너뛴다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis 실측: 59개에서 9개).
+- envelope에는 `target.properties.platform_macros=<os>/<arch>`와 `rule_pack.selection`의 `platform-macros=<os>/<arch>-v<표 버전>`이 남는다. 표가 바뀌면 표 버전을 올린다. 규칙 팩 버전은 그대로다(규칙 선택은 같다). selection이 달라지므로 이 변경 전의 compile DB 모드 run과는 `rule_context_changed`다.
+
+**실측**(cppcheck 2.13.0, CMake가 쓴 compile DB, 같은 규칙 선택). 세 저장소 모두 `#error` 하나가 Required 작업을 `translation_unit_errors`로 실패시키고 있었다.
+
+| 저장소 | `#error` | 레코드(전) | 레코드(후) | `preprocessorErrorDirective`(후) |
+|---|---|---|---|---|
+| hiredis | 포인터 크기를 모름 | 126 | 164 | 0 |
+| libuv | 플랫폼을 모름 | 82 | 1015 | 0 |
+| fmt | byte order를 모름 | 435 | 825 | 0 |
+
+fmt는 이제 끝까지 읽히는 시험 소스 다섯 개에서 `syntaxError` 4건과 `unknownMacro` 1건이 새로 보인다(googletest 매크로). 단위를 가리키므로 그 단위만 `failed_parse`다. 2.22.0도 hiredis에서 같은 모양이다(137→184, `-D`와 `--include`의 레코드가 같음). 어느 레코드도 매크로 헤더를 가리키지 않았다.
+
 ### clang-tidy
 
-1. `clang-tidy --version` → `LLVM version 23.1.5`.
-2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`. `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다.
+1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다(Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`, 실측). 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
+2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`. `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다. inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키여서 그보다 앞선 판에는 빼고 준다. 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다(18.1.3 실측, 19.1.1은 받는다). 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못하므로 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
 
 결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다. `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다. 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않고 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`). stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적되고 `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다. 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
 
@@ -1581,7 +1656,7 @@ GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 실기 
 
 | | cppcheck `codeye-cpp-cppcheck` v1 | clang-tidy `codeye-cpp-clang-tidy` v1 |
 |---|---|---|
-| 선택 | `--enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native`. error 검사는 항상 켜며 information·missingInclude는 범위 판단에 쓴다. style에서는 `redundantAssignment`만 관찰로 제공한다. | `-*`, `clang-analyzer-*`(osx·optin·webkit·fuchsia·DeprecatedOrUnsafeBufferHandling·중복 제외), `bugprone-*`(이름·형식·변환 계열과 중복 제외), `performance-*`(avoid-endl, enum-size 제외), `concurrency-thread-canceltype-asynchronous`, `misc-redundant-expression`, `misc-unconventional-assign-operator`, `misc-throw-by-value-catch-by-reference`. 고정 키 `WarningsAsErrors: ""`, `HeaderFilterRegex: .*`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`. 별칭 계열(`cert-*`, `hicpp-*`, `cppcoreguidelines-*`)은 고르지 않음 |
+| 선택 | `--enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native`. error 검사는 항상 켜며 information·missingInclude는 범위 판단에 쓴다. style에서는 `redundantAssignment`만 관찰로 제공한다. compile DB 모드는 여기에 `platform-macros=<os>/<arch>-v1`이 붙는다([플랫폼 매크로](#cppcheck의-플랫폼-매크로)). | `-*`, `clang-analyzer-*`(osx·optin·webkit·fuchsia·DeprecatedOrUnsafeBufferHandling·중복 제외), `bugprone-*`(이름·형식·변환 계열과 중복 제외), `performance-*`(avoid-endl, enum-size 제외), `concurrency-thread-canceltype-asynchronous`, `misc-redundant-expression`, `misc-unconventional-assign-operator`, `misc-throw-by-value-catch-by-reference`. 고정 키 `WarningsAsErrors: ""`, `HeaderFilterRegex: .*`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`. 별칭 계열(`cert-*`, `hicpp-*`, `cppcoreguidelines-*`)은 고르지 않음 |
 | `repository_config` | compile DB 모드 `honored`, `config_files`=compile DB. 축소 모드 `none` | `honored`, `config_files`=compile DB(`repository_clang_tidy_config=overridden`) |
 | `source_suppressions` | `disabled`. `--inline-suppr`가 없으면 `// cppcheck-suppress`가 효력이 없음 | `honored`. NOLINT·NOLINTNEXTLINE·NOLINTBEGIN을 보고하거나 끌 옵션이 없음. stderr `Suppressed N warnings (K NOLINT)`의 K를 `nolint_suppressed`로 세고 제약 `nolint_suppressed_diagnostics` |
 
@@ -1616,7 +1691,8 @@ Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 �
 | `analyzed_clean_without_build_flags`, `analyzed_with_findings_without_build_flags` | 축소 모드에서 분석함 | 예(성공한 작업만) |
 | `partial_missing_include` | cppcheck가 사용자 헤더 없이 분석함 | 아니오 |
 | `possibly_partial_missing_include` | 헤더 안 missingInclude는 포함한 단위 없이 한 번만 보고됨 | 아니오 |
-| `failed_missing_include`, `failed_compile`, `failed_parse` | clang-tidy 컴파일 실패, cppcheck 구문 실패 | 아니오 |
+| `failed_missing_include`, `failed_compile` | clang-tidy 컴파일 실패(작업 실패) | 아니오 |
+| `failed_parse` | cppcheck가 구문을 해석하지 못함. 다른 단위의 결과는 그대로 쓴다([종료 등급과 결과](#종료-등급과-결과)) | 아니오 |
 | `not_processed`, `unknown` | 출력이 처리를 보여 주지 않음, 실행이 끝나지 않음 | 아니오 |
 | `partial_too_complex` | GCC가 복잡도 한도로 일부 경로 탐색을 멈춤(진단은 남음) | 아니오 |
 | `not_in_compile_db`, `compile_db_entry_excluded` | compile DB에 없음, 모든 항목 제외 | 아니오 |
@@ -1779,7 +1855,7 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 |---|---|---|
 | ruff | 0 + 레코드 없음 / 1 + 레코드 | 성공. 처리 파일은 `ruff.files` 실행의 `--show-files` 목록 |
 | ruff | 0·1이 레코드와 어긋남 / 2 | `exit_status_mismatch` / `ruff_failed` |
-| mypy | 0 + 오류 없음 / 1 + 오류(blocking·구문 없음) | 성공. 처리 파일은 `--lineprecision-report`의 모듈과 계획 파일 대조 |
+| mypy | 0 + 오류 없음 / 1 + 오류(blocking 없음) | 성공. 처리 파일은 `--lineprecision-report`의 모듈과 계획 파일 대조 |
 | mypy | 2 + 구문 오류 | 그 파일을 빼고 다시 실행(`mypy.check.r01`…, 최대 32회). 다시 실행할 수 없으면 `source_syntax_errors`, 제한시간이 다하면 `timed_out`(`mypy_reruns_time_limit_reached`) |
 | mypy | 2 그 밖 | `mypy_failed` |
 | pyright | 0·1이 summary 오류 수와 맞음 | 성공. `filesAnalyzed`가 계획 파일 수와 같을 때만 처리 파일 인정 |
@@ -1793,9 +1869,12 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
   - 남은 시간이 없으면 재실행을 시작하지 않고 찾은 구문 오류를 남긴 채 `timed_out`이다.
   - 재실행은 빠진 파일의 모듈을 scratch 설정의 모듈 절(`follow_imports = skip`)로 건너뛴다.
     - 남은 파일이 그 모듈을 import하면 mypy가 같은 구문 오류에서 다시 멈추기 때문이다(실측).
+  - mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 준다(2.4.1 실측: `Type signature has too few parameters`는 exit 1이고 모든 파일을 검사한다). exit 1인 실행의 `syntax` 레코드는 처리한 파일의 보통 관찰이고, 그 파일은 구문 오류 파일로 세지 않는다.
+  - 멈춘 실행(exit 2)에서는 멈춘 파일에 `syntax`가 아닌 레코드가 함께 나올 수 있다(같은 파일의 `Function has duplicate type signatures`, 실측). 그 레코드는 건너뛰고 파일의 첫 구문 오류만 관찰로 남긴다. 멈춘 파일이 아닌 파일의 레코드가 섞이면 여전히 `output_unparsed`다.
 - 구문 오류에서 멈추는 실행은 빠르므로(실측: 파일 세 개, 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
   - 그래서 구문 오류 파일이 32개를 넘으면 작업은 `source_syntax_errors`로 실패한다.
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.
+- 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
 - 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다.
 
@@ -1926,7 +2005,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다. 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다. 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다. JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다. 규칙 결과는 도구의 JSON으로 읽으며 선택 소스에서 유일한 import 위치를 확인할 때 근거로 연결한다.
 
 - **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다. 이 항목을 소스로 읽어 출력 전체를 `output_unparsed`로 버리던 결함을 고쳤다.
-- 같은 소스가 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다. 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다. 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
+- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다. 다만 dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다. 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다. 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
 
 실제 18.8.0으로 정상·순환·실행 가능한 설정 제외, 외부 패키지 import, core·미해석 대상 금지 규칙을 확인했다. [분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
 
@@ -2098,7 +2177,7 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - [PMD 배포](https://github.com/pmd/pmd/releases/tag/pmd_releases/7.29.0) · [SpotBugs 배포](https://github.com/spotbugs/spotbugs/releases/tag/4.10.5)
 
 - Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다. 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다. 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다. 확인한 선언과 노드 관측 버전을 구분한다.
-- PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다. 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다. 확인한 release가 있으면 Java 구문 버전으로 지정한다. 파싱·규칙 설정 오류가 남으면 작업을 실패로 기록한다.
+- PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다. 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다. 확인한 release가 있으면 Java 구문 버전으로 지정한다. PMD는 파일마다 따로 해석하므로, 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 빼고 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다. 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다. 규칙 실행 오류, 구성 오류, 선택하지 않은 파일의 오류가 남거나 해석한 파일이 하나도 없으면 `pmd_processing_errors`로 실패한다. 종료 코드는 처리 오류가 없으면 0, 있으면 5여야 하고(7.29.0 실측) 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
 - SpotBugs는 같은 JDK의 `javac`로 attempt 작업 사본의 검증된 소스를 컴파일한다.
   - 표준 `src/main/java`가 있으면 같은 모듈의 운영 소스를 컴파일 문맥으로 쓰고 결과의 근거는 사용자가 선택한 운영 소스에만 연결한다.
   - 프로젝트 빌드·플러그인·annotation processor와 저장소의 기존 class/JAR는 사용하지 않는다.
@@ -2108,12 +2187,23 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
     - 뺀 수는 `java_module_descriptors_not_compiled`, 한계는 `java_module_descriptor_not_compiled`다.
   - SpotBugs는 같은 클래스의 바이트코드를 읽으며 모듈 경계(`exports`·`requires`)는 검사하지 않는다.
   - 기술자만 있는 모듈은 컴파일할 것이 없어 `unsupported`/`java_production_sources_unselected`다.
-  - [A70](DECISIONS.md)
+  - Maven 모듈의 POM이 `build/plugins`에 `templating-maven-plugin`을 적었으면 `src/main/java-templates` 아래 소스를 운영 소스와 함께 컴파일한다.
+    - build는 이 디렉터리의 사본에서 `${...}`를 치환해 컴파일한다(gson의 `GsonBuildConfig.java`). 사본이 없으면 그 클래스를 쓰는 운영 소스가 컴파일되지 않는다.
+    - CODEYE는 플러그인을 실행하지 않고 스냅샷의 파일을 치환 없이 컴파일한다. 문자열 안의 `${...}`는 그대로 문자열이고, 코드 자리의 `${...}`는 컴파일 오류(`java_compilation_failed`)로 드러난다.
+    - 컴파일 문맥으로만 쓴다. 분석 대상이 아니며 이 파일에 대한 SpotBugs 보고는 `java_findings_outside_scope`로 센다. 수는 `java_template_context_files`(`java_compiler_context_files`에도 포함), 한계는 `java_template_sources_unfiltered`다.
+    - 플러그인을 부모 POM이나 `pluginManagement`에만 적은 모듈, 디렉터리를 설정으로 바꾼 모듈, Gradle 모듈에는 적용하지 않는다. 디렉터리 안의 `module-info.java`는 뺀다.
+    - [A153](DECISIONS.md)
+  - 모듈의 `deps.java` 기록이 쓸 수 있으면([Java 의존성 받기](#java-의존성-받기)) 그 classpath로 컴파일하고 같은 JAR를 SpotBugs의 보조 classpath로 준다.
+    - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교하고, 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다. 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
+    - 쓰지 못한 JAR와 풀지 못한 좌표는 `java_classpath_unresolved`로 세고, 받은 수는 `java_classpath_resolved`, 전체는 `java_classpath_dependencies`다. 한계 `java_classpath_resolved_from_poms`가 항상 남는다.
+    - classpath가 가리키는 스냅샷의 다른 모듈은 그 운영 소스(와 위의 템플릿 소스)를 같은 JAR로 먼저 컴파일해(`spotbugs.javac-siblings`) 클래스 디렉터리를 classpath 맨 앞에 둔다. 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다. 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다(둘 다 failed). 관찰은 이 모듈의 선택한 소스에만 연결한다.
+  - [A70](DECISIONS.md), [A151](DECISIONS.md)
 - SpotBugs의 XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다. 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다. 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다. 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다. 두 수는 보고서의 도구 행에만 남는다. 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
 - 모듈마다 선택한 스냅샷 파일 최대 4,096개를 처리한다. 파일당 2 MiB, 합계 64 MiB를 넘거나 UTF-8로 읽을 수 없는 소스는 제외 건수로 남긴다. 컴파일과 각 분석 명령은 각각 최대 2분이다.
 
 ### Java 로컬 클래스패스
 
+- 의존성 받기가 켜진 Maven 모듈은 `deps.java`가 받은 classpath를 쓴다([Java 의존성 받기](#java-의존성-받기)). 이 절의 카탈로그는 그 기록이 없을 때(받기를 껐거나 건너뛰었거나 Gradle 모듈)의 경로다.
 - 운영자가 준비한 소스 외부의 JSON 파일을 `agent.java_classpath_catalog` 또는 별도 노드의 `--java-classpath-catalog`로 지정한다.
 - `artifacts`의 각 항목에 정확한 `groupId:artifactId:version`과 소문자 SHA-256을 넣는다.
 - 절대 `path`로 저장된 JAR를 지정하거나, `maven_repository` 아래 표준 Maven 경로와 일치하는 JAR를 쓴다.
@@ -2229,6 +2319,7 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gitleaks 하나이며, Python 팩은 하드코딩 암호 규칙(bandit B105~B107, ruff S)을 고르지 않는다. 다른 분석기가 같은 줄을 보고하더라도 finding 묶음 키에 분석기가 들어가므로 합치지 않는다.
 
+- 버전: `gitleaks version`의 한 줄을 읽는다. 배포 페이지의 실행 파일이 내는 `8.30.1`과 Makefile 빌드가 내는 `v8.30.1`을 같은 판으로 읽는다. 버전 ldflags 없이 만든 빌드의 `version is set by build process`와 그 밖의 출력은 알아보지 못하며, 그때 도구 찾기는 `unusable`이고 작업은 `unsupported`(`tool_not_configured`)다.
 - argv(범위 루트마다): `dir --no-banner --no-color --log-level info --redact=100 --config <scratch>/analyzers/gitleaks/codeye-gitleaks.toml --gitleaks-ignore-path <scratch>/analyzers/gitleaks/ignore --ignore-gitleaks-allow --max-archive-depth 0 --max-decode-depth 5 --exit-code 3 --report-format template --report-template <scratch>/analyzers/gitleaks/report.tmpl --report-path - -- ./<root>`.
   - 보고서는 stdout으로 받는다.
   - 기본 JSON 보고서의 `Match`·`Line`은 가려도 주변 텍스트를 담을 수 있어 쓰지 않는다.

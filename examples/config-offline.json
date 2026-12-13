@@ -20,7 +20,8 @@
       "go_sumdb": "off",
       "go_private": "git.corp.example",
       "npm_registry": "https://mirror.corp.example/npm/",
-      "pip_index_url": "https://mirror.corp.example/pypi/simple"
+      "pip_index_url": "https://mirror.corp.example/pypi/simple",
+      "maven_repository_url": "https://mirror.corp.example/maven2"
     }
   },
   "backup_dir": "/home/user/codeye-backups"

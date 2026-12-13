@@ -57,6 +57,25 @@ func TestParseCruiserSkipsTargetsThatWereNotFollowed(t *testing.T) {
 		t.Fatalf("unknown source: %+v %+v", outcome, doc.Parse)
 	}
 
+	// TC-1317: a selected file listed as a cruised source and as a target
+	// that was not followed is one source; two cruised entries of one file
+	// are still a shape error.
+	doc = obsdoc.New(doc.Analyzer, doc.Adapter, doc.Parser, doc.TaskKey, doc.ManifestDigest)
+	outcome = anypack.Outcome{}
+	parseCruiser(&anypack.Run{Job: fx.Job}, files, &doc, &outcome, []byte(`{"modules":[
+ {"source":"a.js","dependencies":[{"couldNotResolve":false}],"valid":true},
+ {"source":"b.js","followable":false,"coreModule":false,"couldNotResolve":false,"matchesDoNotFollow":false,"valid":true},
+ {"source":"b.js","dependencies":[],"valid":true}],"summary":{"violations":[],"totalCruised":3}}`))
+	if outcome.Failed() || !slices.Equal(doc.Coverage.ProcessedPaths, []string{"a.js", "b.js"}) || doc.Coverage.Units["dependency_targets_not_followed"] != 0 || doc.Parse.ShapeErrors != 0 {
+		t.Fatalf("source listed as a target too: %+v %+v %+v", outcome, doc.Coverage, doc.Parse)
+	}
+	doc = obsdoc.New(doc.Analyzer, doc.Adapter, doc.Parser, doc.TaskKey, doc.ManifestDigest)
+	outcome = anypack.Outcome{}
+	parseCruiser(&anypack.Run{Job: fx.Job}, files, &doc, &outcome, []byte(`{"modules":[{"source":"a.js","dependencies":[]},{"source":"a.js","dependencies":[]}],"summary":{"violations":[],"totalCruised":2}}`))
+	if outcome.Reason != anypack.ReasonOutputUnparsed {
+		t.Fatalf("source listed twice: %+v", outcome)
+	}
+
 	// Only targets and no source: nothing was analyzed.
 	doc = obsdoc.New(doc.Analyzer, doc.Adapter, doc.Parser, doc.TaskKey, doc.ManifestDigest)
 	outcome = anypack.Outcome{}

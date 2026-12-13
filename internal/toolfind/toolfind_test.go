@@ -332,6 +332,24 @@ func TestDetectVersionHandling(t *testing.T) {
 	}
 }
 
+// The version output of the builds operators install from the places the
+// hints name is recognized: a gitleaks release binary prints the bare
+// version, without the "v" a Makefile build prints, and a distribution's
+// clang-tidy names the vendor instead of printing the upstream header.
+func TestReleaseBinaryVersionOutputs(t *testing.T) {
+	tr := newTree(t)
+	a := tr.pathDir(t, "a")
+	script(t, filepath.Join(a, "gitleaks"), "8.30.1")
+	script(t, filepath.Join(a, "clang-tidy"), "Ubuntu LLVM version 18.1.3\n  Optimized build.")
+	res := detect(t, tr, Explicit{})
+	if g := mustTool(t, res, "gitleaks"); g.Status != Found || g.Path != filepath.Join(a, "gitleaks") || g.Version != "8.30.1" || !g.VersionTested || len(g.Notes) != 0 {
+		t.Errorf("gitleaks %+v", g)
+	}
+	if c := mustTool(t, res, "clang-tidy"); c.Status != Found || c.Path != filepath.Join(a, "clang-tidy") || c.Version != "18.1.3" || c.VersionTested || !slices.Equal(c.Notes, []string{NoteVersionUntested}) {
+		t.Errorf("clang-tidy %+v", c)
+	}
+}
+
 // An OpenCode 2.x executable under a system-wide OpenCode configuration is
 // found and usable, with the note that model calls are not made through it;
 // the table says what to do. A 1.x executable has no such note.

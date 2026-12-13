@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -23,12 +22,13 @@ import (
 )
 
 const (
-	maxFileBytes      = 2 << 20
-	maxInputBytes     = 64 << 20
-	maxFiles          = 4096
-	pmdExecution      = "pmd.check"
-	javacExecution    = "spotbugs.javac"
-	spotbugsExecution = "spotbugs.check"
+	maxFileBytes          = 2 << 20
+	maxInputBytes         = 64 << 20
+	maxFiles              = 4096
+	pmdExecution          = "pmd.check"
+	javacExecution        = "spotbugs.javac"
+	javacSiblingExecution = "spotbugs.javac-siblings"
+	spotbugsExecution     = "spotbugs.check"
 )
 
 // Select rules about observed behavior; naming and stylistic choices are
@@ -161,9 +161,15 @@ func (a *Analyzer) runPMD(ctx context.Context, runner executor.Runner, run *anyp
 	if !complete(res, outcome) {
 		return
 	}
-	parsePMD(run, files, doc, outcome, res.Stdout.Data)
-	if pack.ExitCode(res) != 0 {
+	unparsed := parsePMD(run, files, doc, outcome, res.Stdout.Data)
+	// PMD 7 exits 0 without processing errors and 5 with at least one
+	// (measured on 7.29.0 with --no-fail-on-violation); 1 and 2 are its own
+	// errors. A code that does not agree with the report is not trusted.
+	switch exit := pack.ExitCode(res); {
+	case exit != 0 && exit != 5:
 		outcome.Fail(domain.TaskFailed, "pmd_failed", obsdoc.ExitExecutionError)
+	case (exit == 5) != (unparsed > 0):
+		outcome.Fail(domain.TaskFailed, "exit_status_mismatch", obsdoc.ExitExecutionError)
 	}
 }
 
@@ -210,24 +216,44 @@ func (a *Analyzer) runSpotBugs(ctx context.Context, runner executor.Runner, run 
 		outcome.Fail(domain.TaskFailed, "scratch_unavailable", obsdoc.ExitNotRun)
 		return
 	}
-	jars, reason := a.auxiliaryClasspath(run, t.module, doc)
+	var jars []string
+	var siblings []source.Entry
+	var reason string
+	if prepared := a.prepared(run, t.module); prepared != nil {
+		// The module's dependency task resolved the POMs (decision A151).
+		if jars, reason = a.preparedJars(run, prepared, doc); reason == "" {
+			siblings, reason = siblingSources(run, prepared.doc.Siblings)
+			doc.Coverage.Units["java_sibling_modules"] = len(prepared.doc.Siblings)
+		}
+	} else {
+		jars, reason = a.auxiliaryClasspath(run, t.module, doc)
+	}
 	if reason != "" {
 		outcome.Fail(domain.TaskFailed, reason, obsdoc.ExitNotRun)
 		return
 	}
-	classpath := empty
-	if len(jars) > 0 {
-		if slices.ContainsFunc(jars, func(p string) bool {
-			return strings.ContainsRune(p, os.PathListSeparator) || strings.ContainsAny(p, "\r\n")
-		}) {
-			outcome.Fail(domain.TaskUnsupported, "java_classpath_path_unsupported", obsdoc.ExitNotRun)
-			return
-		}
-		classpath = strings.Join(jars, string(os.PathListSeparator))
+	if doc.Coverage.Units["java_sibling_modules"] == 0 {
+		delete(doc.Coverage.Units, "java_sibling_modules")
 	}
-	args := []string{"-proc:none", "-implicit:none", "-encoding", "UTF-8", "-g", "-classpath", classpath, "-sourcepath", empty, "-d", classes}
-	if release != "" {
-		args = append(args, "--release", release)
+	javacArgs := func(classpath []string, out string, sources []source.Entry) ([]string, bool) {
+		text := empty
+		if len(classpath) > 0 {
+			var ok bool
+			if text, ok = classpathText(classpath); !ok {
+				return nil, false
+			}
+		}
+		args := []string{"-proc:none", "-implicit:none", "-encoding", "UTF-8", "-g", "-classpath", text, "-sourcepath", empty, "-d", out}
+		if release != "" {
+			args = append(args, "--release", release)
+		}
+		for _, file := range sources {
+			args = append(args, "./"+file.Path)
+		}
+		for i := range args {
+			args[i] = javacArgument(args[i])
+		}
+		return args, true
 	}
 	compileFiles := files
 	mainDir := path.Join(t.module.Dir, "src/main/java")
@@ -237,6 +263,15 @@ func (a *Analyzer) runSpotBugs(ctx context.Context, runner executor.Runner, run 
 			if pack.UnderDir(f.Path, mainDir) {
 				production = append(production, f)
 			}
+		}
+		// Sources the build generates from templates are compiled as they
+		// are in the snapshot, placeholders unreplaced: without them the
+		// production sources that use their classes do not compile
+		// (decision A153).
+		if templates := templateSources(t.module); len(templates) > 0 {
+			production = append(production, templates...)
+			doc.Coverage.Units["java_template_context_files"] = len(templates)
+			doc.Limitations = append(doc.Limitations, "java_template_sources_unfiltered")
 		}
 		original := len(files)
 		files = slices.DeleteFunc(slices.Clone(files), func(f source.Entry) bool { return !pack.UnderDir(f.Path, mainDir) })
@@ -269,12 +304,13 @@ func (a *Analyzer) runSpotBugs(ctx context.Context, runner executor.Runner, run 
 	// in the unnamed module instead; SpotBugs reads the same bytecode
 	// (decision A70).
 	descriptors := 0
+	var sources []source.Entry
 	for _, file := range compileFiles {
 		if path.Base(file.Path) == "module-info.java" {
 			descriptors++
 			continue
 		}
-		args = append(args, "./"+file.Path)
+		sources = append(sources, file)
 	}
 	if descriptors == len(compileFiles) {
 		outcome.Fail(domain.TaskUnsupported, "java_production_sources_unselected", obsdoc.ExitNotRun)
@@ -285,9 +321,45 @@ func (a *Analyzer) runSpotBugs(ctx context.Context, runner executor.Runner, run 
 		doc.Limitations = append(doc.Limitations, "java_module_descriptor_not_compiled")
 	}
 
-	for i := range args {
-		args[i] = javacArgument(args[i])
+	// auxiliary is what the module's own classes are compiled and analyzed
+	// against: the JARs, and the classes of the snapshot's own modules the
+	// module depends on, compiled here from their production sources.
+	auxiliary := jars
+	if len(siblings) > 0 {
+		siblingClasses, err := run.Mkdir("sibling-classes")
+		if err != nil {
+			outcome.Fail(domain.TaskFailed, "scratch_unavailable", obsdoc.ExitNotRun)
+			return
+		}
+		siblingArgs, ok := javacArgs(jars, siblingClasses, siblings)
+		if !ok {
+			outcome.Fail(domain.TaskUnsupported, "java_classpath_path_unsupported", obsdoc.ExitNotRun)
+			return
+		}
+		response, err := run.WriteFile("javac-sibling-arguments.txt", []byte(strings.Join(siblingArgs, "\n")+"\n"))
+		if err != nil {
+			outcome.Fail(domain.TaskFailed, "scratch_unavailable", obsdoc.ExitNotRun)
+			return
+		}
+		compile := run.Exec(ctx, runner, javacSiblingExecution, run.Spec(compiler, compiler.Env(nil), 2*time.Minute, 64<<10, 1<<20,
+			"-J-Xmx512m", "-J-Dfile.encoding=UTF-8", "@"+response))
+		outcome.Executions(run.Cancelled, compile)
+		if !complete(compile, outcome) {
+			return
+		}
+		if pack.ExitCode(compile) != 0 {
+			outcome.Fail(domain.TaskFailed, "java_sibling_compilation_failed", obsdoc.ExitConfigurationError)
+			return
+		}
+		doc.Coverage.Units["java_sibling_context_files"] = len(siblings)
+		doc.Limitations = append(doc.Limitations, "java_sibling_modules_compiled_from_source")
+		auxiliary = append([]string{siblingClasses}, jars...)
 	}
+	if _, ok := classpathText(auxiliary); !ok {
+		outcome.Fail(domain.TaskUnsupported, "java_classpath_path_unsupported", obsdoc.ExitNotRun)
+		return
+	}
+	args, _ := javacArgs(auxiliary, classes, sources)
 	response, err := run.WriteFile("javac-arguments.txt", []byte(strings.Join(args, "\n")+"\n"))
 	if err != nil {
 		outcome.Fail(domain.TaskFailed, "scratch_unavailable", obsdoc.ExitNotRun)
@@ -314,8 +386,8 @@ func (a *Analyzer) runSpotBugs(ctx context.Context, runner executor.Runner, run 
 	}
 	doc.Coverage.Units["java_compiled_classes"] = count
 	spotArgs := []string{"-xml", "-effort:max", "-low", "-exitcode"}
-	if len(jars) > 0 {
-		list, err := run.WriteFile("spotbugs-auxiliary-classpath.txt", []byte(strings.Join(jars, "\n")+"\n"))
+	if len(auxiliary) > 0 {
+		list, err := run.WriteFile("spotbugs-auxiliary-classpath.txt", []byte(strings.Join(auxiliary, "\n")+"\n"))
 		if err != nil {
 			outcome.Fail(domain.TaskFailed, "scratch_unavailable", obsdoc.ExitExecutionError)
 			return

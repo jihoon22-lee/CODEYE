@@ -81,3 +81,20 @@ func targets(ctx context.Context, job analysis.Job, name string) ([]target, erro
 	}
 	return out, nil
 }
+
+// MavenModules are the modules the SpotBugs task compiles that declare
+// their classpath in a pom.xml of their own directory: the modules a Java
+// dependency task prepares, with the same module suffix.
+func MavenModules(ctx context.Context, job analysis.Job) ([]javaproject.Module, error) {
+	selected, err := targets(ctx, job, SpotBugs)
+	if err != nil {
+		return nil, err
+	}
+	var out []javaproject.Module
+	for _, t := range selected {
+		if javaproject.MavenModule(t.module) {
+			out = append(out, t.module)
+		}
+	}
+	return out, nil
+}

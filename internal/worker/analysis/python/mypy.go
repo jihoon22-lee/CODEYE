@@ -203,7 +203,9 @@ func (mypyRun) execute(rc *runCtx) {
 	if usesSrc(m.Dir, m.Files) {
 		rc.extraEnv["MYPYPATH"] = filepath.Join(rc.moduleAbs, "src")
 	}
-	files := append([]string{}, m.Files...)
+	// A source next to its stub is not passed: mypy stops at the pair
+	// ("Duplicate module named", exit 2) and reads the stub for imports.
+	files, _ := mypyStubShadowed(m.Files)
 	src := usesSrc(m.Dir, m.Files)
 	pythonExe := ""
 	if rc.deps != nil {
@@ -275,6 +277,31 @@ func (mypyRun) execute(rc *runCtx) {
 			return
 		}
 	}
+}
+
+// mypyStubShadowed splits the module's files into the files mypy is given
+// and the sources left out because their stub sits next to them (x.py with
+// x.pyi in the same directory). Both name one module: given both, mypy 2.4.1
+// stops with "Duplicate module named" before checking anything (measured);
+// given the stub alone it checks the stub and resolves imports of the module
+// to it, as it does for an installed package (PEP 484: the stub takes
+// precedence). The body of such a source is not type-checked.
+func mypyStubShadowed(files []string) (kept, shadowed []string) {
+	stubs := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f, ".pyi") {
+			stubs[f] = true
+		}
+	}
+	kept = []string{}
+	for _, f := range files {
+		if strings.HasSuffix(f, ".py") && stubs[f+"i"] {
+			shadowed = append(shadowed, f)
+			continue
+		}
+		kept = append(kept, f)
+	}
+	return kept, shadowed
 }
 
 // mypyRecord is one -O json record of mypy 2.4.
@@ -369,6 +396,17 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 	}
 	bd.limit(rc.thirdPartyLimitations()...)
 	bd.limit(LimDefaultContext)
+	given, shadowed := mypyStubShadowed(m.Files)
+	if len(shadowed) > 0 {
+		// The stub was checked in the source's place; the source is one of
+		// the planned files mypy did not process.
+		bd.limit(LimStubShadowed)
+		names := map[string]bool{}
+		for _, f := range shadowed {
+			names[f] = true
+		}
+		bd.doc.Target.Properties[PropStubShadowed] = unparsableList(names)
+	}
 	checks := rc.checks
 	if len(checks) == 0 {
 		checks = []string{execMypyCheck}
@@ -401,6 +439,20 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 		}
 		sha := obsdoc.SHA256Hex(r.Stdout.Data)
 		errors, blocking, runSyntax := 0, false, 0
+		// mypy gives the code "syntax" to errors that stop it (exit 2) and
+		// to type comment errors that do not (exit 1 with every file
+		// checked, measured with 2.4.1). Only a run that stopped leaves the
+		// file out; the stopped file's other records are the parser's too.
+		stopped := r.Status == executor.StatusExited && pack.ExitCode(r) == 2
+		stoppedAt := map[string]bool{}
+		if stopped {
+			for _, el := range ls.Values {
+				var rec mypyRecord
+				if decodeStrict(el.Raw, &rec) == nil && rec.File != nil && rec.Code != nil && *rec.Code == "syntax" {
+					stoppedAt[*rec.File] = true
+				}
+			}
+		}
 		for _, el := range ls.Values {
 			var rec mypyRecord
 			if err := decodeStrict(el.Raw, &rec); err != nil || rec.File == nil || rec.Line == nil || rec.Column == nil || rec.EndLine == nil || rec.EndColumn == nil ||
@@ -417,11 +469,16 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 			}
 			ref := obsdoc.RawRef{Execution: name, Stream: "stdout", StreamSHA256: sha, RecordIndex: el.Index, ByteStart: el.Start, ByteEnd: el.End}
 			switch {
-			case code == "syntax":
+			case code == "syntax" && stopped:
 				// The file is left out of the next run; its syntax error is
 				// the file's observation.
 				runSyntax++
 				bd.unparsable(syntax, code, sev, *rec.Message, *rec.File, &place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}, ref)
+				continue
+			case stoppedAt[*rec.File]:
+				// Another record of a file mypy stopped at (a type comment
+				// error next to the syntax error): the file is unparsable
+				// and its first syntax error is its observation.
 				continue
 			case !last:
 				// A run that stopped at a syntax error reports nothing else.
@@ -478,7 +535,7 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 		if last && (pack.ExitCode(r) == 0 || pack.ExitCode(r) == 1) {
 			if names, ok := readLinePrecision(filepath.Join(rc.dirs["report"], "lineprecision.txt")); ok {
 				processed = []string{}
-				for _, f := range m.Files {
+				for _, f := range given {
 					if names[mypyModuleName(pack.RelTo(f, m.Dir), src)] {
 						processed = append(processed, f)
 					}
