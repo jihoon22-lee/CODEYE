@@ -24,7 +24,12 @@ import (
 // Public look-alikes are generated at test time: a DER public key, a P-256
 // point and an alphabet put together from its ranges. Nothing key-shaped is
 // committed.
-type lookAlikes struct{ extensionKey, pushKey, pushPrivate, alphabet, hexAlphabet, randomToken string }
+type lookAlikes struct {
+	extensionKey, pushKey, pushPrivate, alphabet, hexAlphabet, randomToken string
+	// shapedKey is RSA SubjectPublicKeyInfo framing around random bytes;
+	// privateKey a PKCS#8 private key.
+	shapedKey, privateKey string
+}
 
 func newLookAlikes(t *testing.T) lookAlikes {
 	t.Helper()
@@ -47,7 +52,17 @@ func newLookAlikes(t *testing.T) lookAlikes {
 		}
 	}
 	hexAlphabet := string(alphabet[52:62]) + string(alphabet[26:32])
-	return lookAlikes{hexAlphabet: hexAlphabet, extensionKey: base64.StdEncoding.EncodeToString(der), pushKey: base64.RawURLEncoding.EncodeToString(ek.PublicKey().Bytes()),
+	body := make([]byte, 270)
+	if _, err := rand.Read(body); err != nil {
+		t.Fatal(err)
+	}
+	shaped := append([]byte{0x30, 0x82, 0x01, byte(len(rsaSPKI) + len(body) - 256)}, rsaSPKI...)
+	shaped = append(shaped, body...)
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(rk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lookAlikes{shapedKey: base64.StdEncoding.EncodeToString(shaped), privateKey: base64.StdEncoding.EncodeToString(pkcs8), hexAlphabet: hexAlphabet, extensionKey: base64.StdEncoding.EncodeToString(der), pushKey: base64.RawURLEncoding.EncodeToString(ek.PublicKey().Bytes()),
 		pushPrivate: base64.RawURLEncoding.EncodeToString(ek.Bytes()), alphabet: string(alphabet) + "-_", randomToken: strings.TrimPrefix(anypacktest.Secret(t), "AKIA") + "Zq81" + strings.ToLower(strings.TrimPrefix(anypacktest.Secret(t), "AKIA"))}
 }
 
@@ -88,6 +103,11 @@ func TestPublicValuesAreNarrow(t *testing.T) {
 	files := lookAlikeFiles(v)
 	mixed := "const options = { applicationServerKey: \"" + v.pushKey + "\", api_key: \"" + v.randomToken + "\" };"
 	files["web/mixed.ts"] = []byte(mixed + "\n")
+	files["web/bare.ts"] = []byte("const KEY = \"" + v.pushKey + "\";\n")
+	manifest := func(key string) []byte {
+		return []byte("{\n  \"manifest_version\": 3,\n  \"key\": \"" + key + "\"\n}\n")
+	}
+	files["shaped/manifest.json"], files["private/manifest.json"] = manifest(v.shapedKey), manifest(v.privateKey)
 	fx := packtest.NewFixture(t, "", toStrings(files), domain.Scope{})
 	var entries []source.Entry
 	for _, e := range fx.Job.Snapshot.Manifest.Entries {
@@ -114,6 +134,11 @@ func TestPublicValuesAreNarrow(t *testing.T) {
 		// public value of that line by its own span.
 		{"web/mixed.ts", publicRule, "api_key", v.randomToken, 1, 0, false},
 		{"web/mixed.ts", publicRule, "applicationServerKey", v.pushKey, 1, 0, true},
+		// A P-256 point is public by its shape; a manifest key framed as an
+		// RSA public key is public, a private key there is not.
+		{"web/bare.ts", publicRule, "KEY", v.pushKey, 1, 0, true},
+		{"shaped/manifest.json", publicRule, "key", v.shapedKey, 3, 1, true},
+		{"private/manifest.json", publicRule, "key", v.privateKey, 3, 1, false},
 	} {
 		col, end := spanOf(t, lineOf(c.file, c.line), c.name, c.value, c.shift)
 		if got := p.Public(c.file, c.rule, c.line, c.line, col, end); got != c.want {

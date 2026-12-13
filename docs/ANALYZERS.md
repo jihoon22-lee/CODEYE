@@ -2034,6 +2034,9 @@ Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 �
 - **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다. 이 항목을 소스로 읽어 출력 전체를 `output_unparsed`로 버리던 결함을 고쳤다.
 - 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다. 다만 dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다. 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다. 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
 
+- **관리 순환 규칙**([A160](DECISIONS.md)). 저장소 규칙이 없을 때의 규칙 `no-circular-dependencies`는 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`로 정적 import로 닫히는 순환만 보고한다(선택 `no-circular-dependencies:static-imports`). 지연 `import()`로만 닫히는 순환(코드 분할 경계)은 보고하지 않는다. 18.8.0으로 측정하니 지연 import가 같이 있어도 정적 순환은 그 순환의 다른 간선으로 보고된다.
+- **순환 하나에 관찰 하나.** dependency-cruiser는 같은 순환을 간선마다 다시 보고한다. `cycle`이 있는 위반은 규칙과, 가장 작은 경로에서 시작하도록 돌린 경로로 묶어 하나만 관찰로 남기고(`dependency_cycle_repeats_merged`로 센다), 그 모듈이 다음 모듈을 import한 줄에 놓는다. 문구는 `Dependency rule violated: <규칙> (cycle: a.js -> b.js -> a.js)`다(32개를 넘으면 앞 32개와 모듈 수). 저장소가 선언한 순환 규칙에도 같다.
+
 실제 18.8.0으로 정상·순환·실행 가능한 설정 제외, 외부 패키지 import, core·미해석 대상 금지 규칙을 확인했다. [분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
 
 ## Rust 팩
@@ -2390,6 +2393,15 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 트리 작업 디렉터리 `base-scan/`은 검사 뒤 지우고, 지우지 못하면 base 글이 스냅샷 옆에 남지 않도록 취득이 `source_unavailable`로 실패한다(취득의 정리가 root째 지운다).
     - 정리를 확인하지 못한 경우(`recovery_required`)만 트리가 bare 저장소와 함께 `recovery-required` 표지와 남고, 자동으로 지우는 코드는 없으며 운영자가 복구할 때 그 root를 지운다.
     - gitleaks는 실행기가 argv·cwd(트리)·명시 환경·제한시간·출력 상한으로 실행하고 개별 프로세스는 취득 intent가 감싼다.
+- **이름으로 뺀 파일의 검사**([A159](DECISIONS.md)).
+  - 스냅샷이 이름 때문에 빼는 일반 파일(`secret_file_policy`: `.env`, `*.pem`, `credentials.json` 등)은 소스 확보가 읽는 동안 위 merge base 검사와 같은 트리 검사(같은 설정·읽음 표지·조각 크기)로 검사한다. 트리는 확보 root의 `withheld-scan/`이고 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패한다.
+  - 결과는 manifest 옆 `withheld-scan.json`(manifest digest에 묶임)에 파일마다 `clean`, `flagged`(규칙과 줄), `not_scanned`(이유)로 남고, gitleaks task가 envelope의 `secret_named_files`로 싣는다. 이 파일들은 스냅샷 파일이 아니라 관찰·발견·처리 파일이 아니다. 한계는 `secret_named_files_flagged`(탐지 있음)와 `secret_named_files_not_scanned`(검사하지 못한 항목 있음)다.
+  - 검사하지 못한 이유는 merge base 검사의 이유(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`)와 `unreadable`(읽지 못함), `directory_not_scanned`(이름 때문에 뺀 폴더, credential 디렉터리), `credential_directory_not_scanned`(Git이 하나씩 적는 credential 디렉터리 안의 파일)다. 예산은 파일 하나가 99,952바이트 이하, 합계 16 MiB, 4,096개, 1분(Git은 남은 확보 시간의 절반 이하)이다.
+  - 시험: `source`의 `TestLocalAcquisitionScansWithheldFiles`·`TestGitAcquisitionScansWithheldFiles`(가짜 분석기), 실제 도구는 `TestRealGitleaksScansSecretNamedFiles`(TC-1361~1363).
+- **공개용 값**([A158](DECISIONS.md)).
+  - `generic-api-key`의 한 줄 탐지 가운데 일치한 값 자체(보고한 열 범위의 마지막 값 토큰)가 공개용인 것은 관찰로 내지 않는다: 이름이 `manifest.json`이고 `manifest_version`이 있는 파일의 최상위 `key`가 DER 공개 키이거나 RSA 공개 키의 틀인 값, P-256 위의 압축하지 않은 점(Web Push의 VAPID 공개 키, `p256dh`), 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
+  - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다. CODEYE 설정은 바꾸지 않으므로 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사는 전과 같은 것을 찾는다.
+  - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
 - **읽음 증명 검사(head 검사)**([A117](DECISIONS.md)).
   - gitleaks 8.30.1은 파일을 조각으로 읽는다.
     - 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`).

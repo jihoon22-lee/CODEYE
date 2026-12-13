@@ -264,6 +264,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
   - 비밀값 자체와 그 일부·hash는 DB, 로그, 보고서, 내보내기, 웹, 모델 입력 어디에도 저장하지 않는다. 마스킹된 유형·위치·제거/회전 방향만 제공한다.
   - 실제 인증 가능성을 확인하려고 외부 서비스에 토큰을 쓰지 않는다.
   - 비밀값이 탐지된 파일은 모델 입력에서 뺀다([분석기](ANALYZERS.md)).
+  - 보고서에 싣지 않는 공개용 값(브라우저 확장 manifest의 key, Web Push 공개 키, 알파벳 나열)만 탐지된 파일도 envelope의 `withheld_from_model`로 모델 입력과 보고서 발췌에서 뺀다. 판정은 gitleaks 설정을 바꾸지 않고 표시에만 쓴다([결정](DECISIONS.md) A158).
   - head 검사는 읽음 표지를 붙인 겹치는 조각 사본을 한 번 더 검사해 gitleaks의 조각 경계에 걸친 값도 찾고, 분석기가 읽었다고 보이지 않은 텍스트 파일과 기본 allowlist 선별에 걸린 파일도 모델 입력에서 뺀다(`files_not_secret_scanned_withheld`).
   - 남는 한계는 한 조각(약 100 KB)을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치다([결정](DECISIONS.md) A117).
 - 도구의 원시 stdout/stderr 산출물에 비밀값이 있을 수 있으므로 저장 전에 마스킹하고, 도구가 비밀값을 출력하지 않도록 출력 형식을 고정한다.
@@ -289,6 +290,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 - **CODEYE 데이터 폴더.** state 디렉터리를 가진 controller(`codeye up`)는 상태 디렉터리(DB 비밀번호, 모델 키, 스냅샷)나 백업 디렉터리를 품거나 그 안에 있는 프로젝트 폴더를 받지 않는다. 등록할 때 controller가 symlink를 푼 경로로 검사하고(`local_path`든 root와 상대 경로든 422 `FOLDER_HOLDS_CODEYE_DATA`), 소스를 확보하기 전에 에이전트가 다시 검사한다(`--protected-dir`, 실패 사유 `source_holds_codeye_data`). 그래서 어떤 경로로 등록된 프로젝트도 그 데이터를 snapshot·모델 입력에 넣지 않는다.
 - **제외 정책.** 어느 깊이에서든 `.git`, `.codeye`, `node_modules`, `__pycache__`를 제외한다.
   - credential 디렉터리(`.ssh`, `.aws`, `.gnupg`, `.docker`, `.kube`, `.azure`, `.gcloud`)와 비밀 파일 이름(`.env`와 `.env.*`(단 `.env.example`·`.env.sample`은 유지), `*.pem`, `*.key`, SSH 개인키, `.npmrc`, `.netrc`, `.git-credentials`, `.pypirc`, `.pgpass`, `*.tfstate`, `*.tfvars`, 인증서 저장소 등)을 기본으로 제외한다.
+  - 이름으로 뺀 일반 파일은 소스 확보가 읽는 동안 노드의 비밀정보 분석기로 검사한다. 바이트는 확보 root의 임시 트리(스냅샷·작업 사본 밖)에만 쓰고 스냅샷을 확정하기 전에 지우며, 넘기는 것은 파일마다 규칙과 줄, 깨끗함, 검사하지 못한 이유뿐이다. 그 파일은 여전히 어떤 분석기 작업과 모델 입력에도 가지 않는다. credential 디렉터리 안은 검사하지 않고 적기만 한다([분석기](ANALYZERS.md#gitleaks), [결정](DECISIONS.md) A159).
   - 선택한 트리의 최상위에서 `build`, `dist`, `target`, `venv`, `.venv`도 제외한다.
   - 소스 패키지 이름(`internal/credentials`, `internal/build`)은 유지한다.
   - 제외 목록은 [소스 확보 구현](../internal/worker/source)이 기준이다.

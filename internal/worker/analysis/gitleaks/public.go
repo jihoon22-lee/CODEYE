@@ -17,18 +17,26 @@ import (
 // Public-by-design values (decision A158). gitleaks' generic-api-key rule
 // reports any long assigned token, and three kinds of value it reports are
 // public by their design, not secrets: the "key" of a browser extension
-// manifest (the extension's public key), a Web Push VAPID public key or a
-// subscription's p256dh key (a P-256 point the browser is given), and a
-// sequential alphabet string (a base64 or hex alphabet, a Trim set).
+// manifest (a DER public key, or a value framed as an RSA
+// SubjectPublicKeyInfo), an uncompressed P-256 point (a Web Push VAPID
+// public key or a subscription's p256dh key, recognised by its shape alone),
+// and a sequential alphabet string (a base64 or hex alphabet, a Trim set).
+//
+// Only the exact value gitleaks matched is classified: the last value token
+// inside the reported column span of a single-line generic-api-key
+// detection. A span that cuts a token, a detection without columns or over
+// several lines, and every other rule are left as reported. The value is
+// read in this process from the snapshot file and never recorded.
 //
 // The classification decides what the report shows, never what reaches a
 // model: the gitleaks configuration is unchanged (the head scan, its read
-// check and the merge-base scan of a pull request read the same rules), and
-// a file whose every detection is such a value is left out of
-// processed_paths (UnitPublicValue), so a scan that proves its reading
-// (A117) still withholds it from every model input. Only generic-api-key
-// on a single line is classified; the value is read in this process and
-// never recorded.
+// check, the merge-base scan of a pull request and the scan of withheld
+// files read the same rules). A detection is dropped only after every scan
+// finished, the task did not fail and the read check (A117) proved the file
+// was read; a file whose every detection is such a value is left out of
+// processed_paths (UnitPublicValue) and listed in the envelope's
+// withheld_from_model, which the model-input screening and the report's
+// excerpts withhold whatever the task's other results say.
 
 // UnitPublicValue counts the files whose every detection is a public value:
 // read and flagged, not claimed processed, not reported.
@@ -99,7 +107,7 @@ func (p *publicValues) Public(file, rule string, start, end, col, endCol int) bo
 	if !ok {
 		return false
 	}
-	return manifestKey(file, lines, raw, value) || pushPublicKey(raw, value) || sequential(value)
+	return manifestKey(file, lines, raw, value) || pushPublicKey(value) || sequential(value)
 }
 
 // matchedValue is the value of a match at 1-based byte columns col..endCol
@@ -153,20 +161,36 @@ func manifestKey(file string, lines []string, line, value string) bool {
 	if err != nil {
 		return false
 	}
-	_, err = x509.ParsePKIXPublicKey(der)
-	return err == nil
+	if _, err = x509.ParsePKIXPublicKey(der); err == nil {
+		return true
+	}
+	return spkiShaped(der)
 }
 
-// pushPublicKey: a value that is an uncompressed P-256 point in base64url on
-// a line that names a Web Push public key (applicationServerKey, p256dh, a
-// VAPID public key) and no private one.
-func pushPublicKey(line, value string) bool {
-	lower := strings.ToLower(line)
-	named := strings.Contains(lower, "applicationserverkey") || strings.Contains(lower, "p256dh") ||
-		strings.Contains(lower, "vapid") && strings.Contains(lower, "public")
-	if !named || strings.Contains(lower, "private") || strings.Contains(lower, "secret") {
+// rsaSPKI is the start of an RSA SubjectPublicKeyInfo after its outer
+// header: the rsaEncryption algorithm identifier with NULL parameters and
+// the BIT STRING tag.
+var rsaSPKI = []byte{0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82}
+
+// spkiShaped: DER whose outer SEQUENCE length is the whole value and which
+// starts as an RSA public key (SubjectPublicKeyInfo) does. A manifest key
+// is a public key by the extension format; one whose key material does not
+// parse is a public key all the same, never a private one (a PKCS#1 or
+// PKCS#8 private key starts with a version INTEGER).
+func spkiShaped(der []byte) bool {
+	if len(der) < 4+len(rsaSPKI) || der[0] != 0x30 || der[1] != 0x82 {
 		return false
 	}
+	n := int(der[2])<<8 | int(der[3])
+	return n == len(der)-4 && string(der[4:4+len(rsaSPKI)]) == string(rsaSPKI)
+}
+
+// pushPublicKey: a value that is an uncompressed point on P-256 in
+// base64url (65 bytes, 0x04, on the curve): a Web Push VAPID public key or a
+// subscription's p256dh key. A private key is a 32-byte scalar and random
+// bytes lie on the curve with negligible probability, so the shape alone
+// tells a public key; the name on the line is not needed.
+func pushPublicKey(value string) bool {
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(value, "="))
 	if err != nil || len(b) != 65 || b[0] != 4 {
 		return false
