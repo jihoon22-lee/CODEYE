@@ -527,7 +527,7 @@ func TestExportCountsComeFromTheReportData(t *testing.T) {
 	}
 }
 
-// checkGradedExport: from builder 36 the numbers beside the title are the
+// checkGradedExport (TC-1252): from builder 36 the numbers beside the title are the
 // stored area counts and the gaps, the reference count folds its reasons,
 // the list's open rows are the default list, the most severe first, and
 // every finding has a row (the reference and judged ones folded).

@@ -206,6 +206,9 @@ func TestGradesValidation(t *testing.T) {
 	}
 }
 
+// TC-1251: the secret-named files the snapshot or the scan left out (a
+// secret file policy, a credential directory) are listed sorted, and the
+// secrets section says so in one line in every export.
 func TestSecretNamedFilesAreListed(t *testing.T) {
 	m := source.Manifest{Entries: []source.Entry{{Path: "app/.env", Kind: "file", ExcludedReason: "secret_file_policy"}, {Path: ".ssh", Kind: "dir", ExcludedReason: "credential_directory"},
 		{Path: "big.bin", Kind: "file", ExcludedReason: source.ExcludedFileSize}, {Path: "a.go", Kind: "file"}}}
@@ -236,7 +239,7 @@ func TestSecretNamedFilesAreListed(t *testing.T) {
 	}
 }
 
-// Every area and reference code has its short label.
+// TC-1253: every area and reference code has its short label.
 func TestAreaAndReferenceLabels(t *testing.T) {
 	for _, code := range append(slices.Clone(Areas), "reference") {
 		if _, ok := Korean.Labels["area."+code]; !ok {
