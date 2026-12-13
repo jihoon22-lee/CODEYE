@@ -121,6 +121,59 @@ def without_leads(base: dict) -> dict:
     return report
 
 
+AREAS = ("static_analysis", "structure", "duplication", "secrets", "code_review")
+HIDDEN_DISPOSITIONS = {"false_positive", "suppressed", "accepted_risk", "fixed_by_user"}
+
+
+def area_reference_counts(report: dict) -> tuple[int, dict]:
+    """The reference count and its reasons, recounted from the stored grades
+    (docs/REPORT.md#기본-목록과-참고): structure measurements and findings
+    without a hiding disposition."""
+    reasons: dict = {}
+    rows = [o for o in report.get("observations", []) if o.get("metric") and not o.get("suppressed")]
+    rows += [f for f in report.get("findings", []) if f.get("disposition") not in HIDDEN_DISPOSITIONS]
+    for row in rows:
+        if row.get("reference"):
+            reasons[row["reference"]] = reasons.get(row["reference"], 0) + 1
+    return sum(reasons.values()), reasons
+
+
+def check_area_contracts(validators: dict, base: dict) -> int:
+    """summary.areas, references and secrets.excluded_files bind a report to
+    builder 36; the stored reference count matches its own grades and every
+    graded finding or measurement is counted once. Returns the negative cases
+    run."""
+    check_report_schema = validators["report.schema.json"].validate
+    areas = base["summary"].get("areas")
+    ensure(areas is not None, "the example report has no area counts")
+    total, reasons = area_reference_counts(base)
+    ensure(areas["reference"] == total and areas.get("reference_by_reason", {}) == reasons,
+           "summary.areas reference differs from the stored grades")
+    counted = sum(areas[a] for a in AREAS) + areas["reference"]
+    graded = len([o for o in base.get("observations", []) if o.get("metric") and not o.get("suppressed")])
+    graded += len([f for f in base.get("findings", []) if f.get("disposition") not in HIDDEN_DISPOSITIONS])
+    ensure(counted == graded, "summary.areas does not count every graded result once")
+    negatives = 0
+    for name, edit in (
+        ("area counts before builder 36", lambda r: r["summary"].__setitem__("areas", copy.deepcopy(areas))),
+        ("a reference before builder 36", lambda r: r["findings"][0].__setitem__("reference", "test_or_example_code")),
+        ("excluded secret files before builder 36", lambda r: r["secrets"].__setitem__("excluded_files", [".env"])),
+    ):
+        bad = without_leads(base)
+        bad["builder"]["version"] = "35"
+        check_report_schema(bad)
+        edit(bad)
+        expect_invalid(name, check_report_schema, bad)
+        negatives += 1
+    bad = copy.deepcopy(base)
+    bad["findings"][0]["reference"] = "boring"
+    expect_invalid("an unknown reference reason", check_report_schema, bad)
+    bad = copy.deepcopy(base)
+    bad["summary"]["areas"]["reference_by_reason"] = {"boring": 1}
+    expect_invalid("an unknown reason in the area counts", check_report_schema, bad)
+    return negatives + 2
+
+
 def check_lead_builder_contract(validators: dict, base: dict) -> int:
     """A review record on schema 0.9, a lead follow-up call or a refined
     finding binds the report to builder 26 (docs/REVIEW.md#단서-후속-조사):
