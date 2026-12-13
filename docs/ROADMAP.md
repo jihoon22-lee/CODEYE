@@ -251,7 +251,7 @@
 
 ### 빌드 문맥과 추가 분석 입력
 
-Gradle 모듈의 classpath 해석, Meson과 `bear`로 감싼 build의 compile DB를 더한다. Maven 모듈의 전이 classpath는 `deps.java`가 받는다([A151](DECISIONS.md)). Makefile과 autotools 프로젝트의 compile DB는 make 미리 실행으로 만든다([A152](DECISIONS.md)).
+Gradle 모듈의 classpath 해석, Meson과 `bear`로 감싼 build의 compile DB를 더한다. Maven 모듈의 전이 classpath는 `deps.java`가 받는다([A151](DECISIONS.md)). Makefile과 autotools 프로젝트의 compile DB는 make 미리 실행으로 만든다([A152](DECISIONS.md)). compile DB 모드의 cppcheck에는 노드 플랫폼의 컴파일러 내장 매크로를 고정 표에서 준다([A154](DECISIONS.md)). 표에 없는 매크로와 windows의 프로세서 매크로는 사례가 생기면 더한다.
 
 - Java 전이 classpath는 [A70](DECISIONS.md)이 정리한 범위 가운데 Maven을 `deps.java`로 넣었다([A151](DECISIONS.md), [Java 의존성 받기](ANALYZERS.md#java-의존성-받기)). 남은 것은 Gradle, JDK·OS 조건 profile, 버전 범위, build 중 생성되는 소스다(이 가운데 `templating-maven-plugin`의 템플릿 소스는 [A153](DECISIONS.md)으로 넣었고 annotation processor와 protobuf가 남는다).
 - CMake 프로젝트의 compile DB 생성, 허가받은 Rust build script의 시스템 C 도구 경로, dependency-cruiser 외부 대상 해석은 [compile DB 생성](ANALYZERS.md#compile-db-생성)·[Rust 환경](ANALYZERS.md#rust-환경)에, SARIF 입력 어댑터(팩 안의 도구 출력만)와 파일 안 taint 규칙은 [Opengrep 패턴·taint 팩](ANALYZERS.md#opengrep-패턴taint-팩)에 반영했다.

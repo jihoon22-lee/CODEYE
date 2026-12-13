@@ -58,8 +58,14 @@ const CppcheckXMLFlag = "--xml-version=2"
 
 // CppcheckArgs is the check argv after the executable. input is
 // "--project=<CODEYE compile DB>" or "--file-list=<list>" (task scratch).
-func CppcheckArgs(input string) []string {
-	return append(append([]string{CppcheckXMLFlag}, CppcheckSelection...), "--error-exitcode=2", input)
+// macros is the platform macro header of the compile DB mode
+// (platform_macros.go), "" when the run has none.
+func CppcheckArgs(input, macros string) []string {
+	args := append(append([]string{CppcheckXMLFlag}, CppcheckSelection...), "--error-exitcode=2")
+	if macros != "" {
+		args = append(args, "--include="+macros)
+	}
+	return append(args, input)
 }
 
 // CppcheckDescriptor is cppcheck's pack identity.
@@ -163,7 +169,7 @@ func (a *Cppcheck) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if len(in.Units) == 0 {
 		return notRun(s, doc, domain.TaskUnsupported, ReasonNoTranslationUnits, obsdoc.ExitNotRun)
 	}
-	var input string
+	var input, macros string
 	if in.Mode == modeCompileDB {
 		b, err := RenderDB(s.workspace, in.Mapping.Units)
 		input = filepath.Join(s.workDir, CompileDBName)
@@ -171,6 +177,12 @@ func (a *Cppcheck) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 		}
 		input = "--project=" + input
+		if h := RenderPlatformMacros(runtime.GOOS, runtime.GOARCH); h != nil {
+			macros = filepath.Join(s.workDir, PlatformMacrosName)
+			if analysis.WriteFileExclusive(macros, h) != nil {
+				return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
+			}
+		}
 	} else {
 		var list strings.Builder
 		for _, u := range in.Units {
@@ -188,7 +200,7 @@ func (a *Cppcheck) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		dst  **executor.Result
 	}{
 		{execCppcheckVersion, []string{"--version"}, &in.Version},
-		{execCppcheckCheck, CppcheckArgs(input), &in.Check},
+		{execCppcheckCheck, CppcheckArgs(input, macros), &in.Check},
 	}
 	for _, st := range steps {
 		if ctx.Err() != nil {
@@ -257,6 +269,7 @@ func applyCppcheckMode(doc *obsdoc.Document, in ccInput) {
 		return
 	}
 	applyCompileDB(doc, in.Mapping, in.Layout, in.ConfigFiles)
+	applyPlatformMacros(doc, runtime.GOOS, runtime.GOARCH)
 }
 
 // cppcheck record classes. Coverage records describe what the tool could not

@@ -2272,3 +2272,26 @@
   - gson의 `test-graal-native-image`는 시험 소스만 있는 모듈이라 시험 범위 의존성(JUnit) 없이 컴파일되지 않는다. 이 결정과 무관하게 남아 있다.
 - SpotBugs의 규칙 선택과 플래그는 같다. 템플릿을 넣은 실행은 `java_template_context_files`와 한계 `java_template_sources_unfiltered`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
 - 자세한 동작: [Java 팩](ANALYZERS.md#java-팩)
+
+**A154 — compile DB 모드의 cppcheck에는 노드 플랫폼의 컴파일러 내장 매크로를 고정 표에서 준다.** (기록 2026-12-13) REQ-007/008과 TC-1329~1331에 대해 다음을 확정한다. CMake가 compile DB를 쓴 fmt, libuv, hiredis에서 Required인 cppcheck 작업이 `translation_unit_errors`로 실패했다. 원인은 저장소마다 `#error` 하나였다(byte order를 모름, 플랫폼을 모름, 포인터 크기를 모름). 컴파일러는 대상을 가리키는 매크로를 스스로 정의하지만 cppcheck는 하나도 정의하지 않고, compile DB 모드에서는 항목의 매크로만으로 한 가지 설정을 확인하기 때문이다.
+
+- 근거:
+  - 매크로는 노드 자신의 플랫폼 것이다. 이 팩은 이미 `--platform=native`로 분석하고 `target.platform`에 노드 플랫폼을 적는다. 새 가정을 더하지 않는다.
+  - 고정 표에서 고른다. compile DB 항목의 컴파일러는 실행하지 않는다는 규칙([compile DB 생성](ANALYZERS.md#compile-db-생성))을 지키고, 같은 노드 플랫폼이면 어느 노드에서나 같은 입력이 된다.
+  - 대상에 관한 사실만 준다(OS, 프로세서, 데이터 모델, byte order). 컴파일러 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장 쪽 코드를 고르게 된다.
+  - `-D`가 아니라 강제 include(`--include`)로 준다. compile DB 모드에서는 둘의 레코드가 같았다(hiredis, cppcheck 2.13.0과 2.22.0). 헤더는 매크로마다 `#ifndef`로 감싸 항목의 `-D`가 이기게 하고, 무엇을 주었는지가 scratch의 파일 하나로 남는다.
+  - compile DB 모드에만 준다. 축소 모드는 cppcheck가 설정 조합을 스스로 찾고 `#error`로 끝나는 조합을 건너뛰어 이 실패가 없다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis: 59개에서 9개, `-D` 실측).
+  - 실측(cppcheck 2.13.0, 같은 규칙 선택, `preprocessorErrorDirective`는 셋 다 1건에서 0건): 레코드가 hiredis 126→164, libuv 82→1015, fmt 435→825. `#error` 하나가 그 단위의 나머지 분석을 가리고 있었다.
+- 대안:
+  - 항목의 컴파일러에 내장 매크로를 묻는 안(`cc -dM -E`): 가장 정확하지만 저장소가 고른 실행 파일을 실행한다. 하지 않는다.
+  - `preprocessorErrorDirective`를 단위 하나의 실패로만 세는 안: 2.13.0과 2.22.0 모두 이 레코드에 단위(`file0`)를 적지 않아 어느 단위인지 알 수 없고, 알더라도 그 단위는 분석되지 않은 채다. 원인을 없애는 쪽을 택한다.
+  - 축소 모드에도 주는 안: 위의 실측대로 확인하는 설정 조합이 준다.
+  - 규칙 팩 버전을 올리는 안: 버전은 규칙 선택(켜는 검사, 검사 수준, 플랫폼)의 이름이고 그것은 같다. [A151](DECISIONS.md)·[A152](DECISIONS.md)처럼 selection의 항목으로 차이를 기록한다. 버전을 올리면 심각도 표의 버전 목록과 예제도 함께 바꿔야 하는데 규칙과 등급은 그대로다.
+- 한계:
+  - 교차 컴파일용 compile DB도 노드 플랫폼으로 분석한다(`--platform=native`와 같은 가정). 항목의 드라이버 이름은 기록만 하고 대상 선택에 쓰지 않는다.
+  - windows 행은 `_WIN32`, `_WIN64`뿐이다. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 다르고, 항목이 어느 쪽인지는 컴파일러를 실행하지 않고는 정할 수 없다. windows와 darwin 행은 실제 도구로 재지 못했다(잰 것은 linux/amd64).
+  - 표에 없는 플랫폼은 전과 같다(`platform_macros=none`). 표에 없는 매크로(`__SIZEOF_INT128__`, `__GLIBC__`, 기능 시험 매크로 등)를 묻는 `#error`는 남는다.
+  - 항목이 `-U`로 지운 매크로를 다시 정의한다.
+  - 전에 `#error`에서 멈추던 단위가 끝까지 읽히므로 그 단위의 관찰과 구문 오류가 새로 보인다(fmt의 시험 소스 다섯 개: `syntaxError` 4건, `unknownMacro` 1건. 단위를 가리키므로 [A150](DECISIONS.md)대로 그 단위만 `failed_parse`다).
+- 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
+- 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)

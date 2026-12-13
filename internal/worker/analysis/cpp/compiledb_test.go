@@ -417,7 +417,7 @@ func TestOptionLikeFileNamesStayPaths(t *testing.T) {
 	if p := args[1]; !filepath.IsAbs(p) {
 		t.Fatalf("-p %q", p)
 	}
-	ccArgs := CppcheckArgs("--file-list=" + filepath.Join(ws, "files.txt"))
+	ccArgs := CppcheckArgs("--file-list="+filepath.Join(ws, "files.txt"), filepath.Join(ws, PlatformMacrosName))
 	for _, a := range ccArgs {
 		if !strings.HasPrefix(a, "--") {
 			t.Fatalf("cppcheck argument %q is not an option", a)

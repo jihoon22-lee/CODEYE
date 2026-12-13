@@ -1563,7 +1563,7 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 ### cppcheck
 
 1. `cppcheck --version` → `Cppcheck 2.22.0`. XML의 `<cppcheck version>`이 이와 다르면 형태 오류다.
-2. `cppcheck --xml-version=2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --project=<scratch>/work/compile_commands.json`. 축소 모드는 `--file-list=<scratch>/work/files.txt`다.
+2. `cppcheck --xml-version=2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --include=<scratch>/work/codeye-platform-macros.h --project=<scratch>/work/compile_commands.json`. `--include`는 노드 플랫폼의 [플랫폼 매크로](#cppcheck의-플랫폼-매크로)이고 표에 없는 플랫폼에서는 주지 않는다. 축소 모드는 `--include` 없이 `--file-list=<scratch>/work/files.txt`다.
 
 결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. XML은 `--xml-version=2`로 받는다. 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 내고(실측), `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 뒤의 것을 `unrecognized command line option`으로 거부하고 exit 1로 끝나 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다. 한 실행이 모든 단위를 본다. XML은 streaming decoder로 읽고 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다. `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이므로 종료 코드 대조에서 이 레코드는 세지 않는다. 범위 레코드(information·missingInclude)는 관찰이 아니라 도구 오류·제약이다.
 
@@ -1583,6 +1583,36 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | XML 잘림·손상 | failed / `output_truncated`·`output_unparsed` |
 
 cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_configs_checked`). 다른 `#ifdef` 조합은 확인하지 않는다.
+
+#### cppcheck의 플랫폼 매크로
+
+컴파일러는 대상을 가리키는 매크로(`__linux__`, `__x86_64__`, `__LP64__`, `__BYTE_ORDER__` 등)를 스스로 정의한다. cppcheck는 컴파일러가 아니어서 하나도 정의하지 않는다. compile DB 모드에서는 단위마다 그 항목의 매크로만으로 한 가지 설정을 확인하므로, 이런 매크로로 플랫폼 코드를 고르는 헤더는 자신의 `#error`(알 수 없는 플랫폼)에 닿고 cppcheck는 그 단위를 거기서 그만 읽는다(`preprocessorErrorDirective`). 그래서 compile DB 모드에서는 노드 자신의 플랫폼(`--platform=native`와 `target.platform`이 이미 가리키는 것)의 매크로를 고정 표에서 골라 작업 scratch의 헤더로 쓰고 `--include`로 준다([A154](DECISIONS.md)).
+
+| 노드 | 매크로 |
+|---|---|
+| linux | `__linux__`, `__linux`, `__gnu_linux__`, `__unix__`, `__unix`, `__ELF__` |
+| darwin | `__APPLE__`, `__MACH__` |
+| amd64 (linux, darwin) | `__x86_64__`, `__x86_64`, `__amd64__`, `__amd64` |
+| arm64 (linux, darwin) | `__aarch64__`, darwin은 `__arm64__`, `__arm64`도 |
+| linux, darwin 공통(LP64, little endian) | `__LP64__`, `_LP64`, `__CHAR_BIT__ 8`, `__SIZEOF_SHORT__ 2`, `__SIZEOF_INT__ 4`, `__SIZEOF_LONG__ 8`, `__SIZEOF_LONG_LONG__ 8`, `__SIZEOF_POINTER__ 8`, `__SIZEOF_SIZE_T__ 8`, `__ORDER_LITTLE_ENDIAN__ 1234`, `__ORDER_BIG_ENDIAN__ 4321`, `__ORDER_PDP_ENDIAN__ 3412`, `__BYTE_ORDER__ 1234` |
+| windows (amd64, arm64) | `_WIN32`, `_WIN64`뿐. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 달라 주지 않는다 |
+
+- 값이 없는 매크로는 1이다. 매크로마다 `#ifndef`로 감싸므로 compile DB 항목이 `-D`로 준 정의가 이긴다.
+- 표에 없는 플랫폼(그 밖의 OS, amd64·arm64 밖의 프로세서)에서는 헤더를 만들지 않고 `target.properties.platform_macros=none`이다. 동작은 전과 같다.
+- 컴파일러의 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장을 고르게 된다.
+- 항목의 컴파일러는 실행하지 않는다(그 이름도 렌더링하지 않는다). 교차 컴파일용 DB도 노드 플랫폼으로 분석하며 이는 `--platform=native`와 같은 가정이다.
+- 축소 모드에는 주지 않는다. compile DB가 없으면 cppcheck가 단위의 설정 조합을 스스로 찾고 `#error`로 끝나는 조합은 건너뛴다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis 실측: 59개에서 9개).
+- envelope에는 `target.properties.platform_macros=<os>/<arch>`와 `rule_pack.selection`의 `platform-macros=<os>/<arch>-v<표 버전>`이 남는다. 표가 바뀌면 표 버전을 올린다. 규칙 팩 버전은 그대로다(규칙 선택은 같다). selection이 달라지므로 이 변경 전의 compile DB 모드 run과는 `rule_context_changed`다.
+
+**실측**(cppcheck 2.13.0, CMake가 쓴 compile DB, 같은 규칙 선택). 세 저장소 모두 `#error` 하나가 Required 작업을 `translation_unit_errors`로 실패시키고 있었다.
+
+| 저장소 | `#error` | 레코드(전) | 레코드(후) | `preprocessorErrorDirective`(후) |
+|---|---|---|---|---|
+| hiredis | 포인터 크기를 모름 | 126 | 164 | 0 |
+| libuv | 플랫폼을 모름 | 82 | 1015 | 0 |
+| fmt | byte order를 모름 | 435 | 825 | 0 |
+
+fmt는 이제 끝까지 읽히는 시험 소스 다섯 개에서 `syntaxError` 4건과 `unknownMacro` 1건이 새로 보인다(googletest 매크로). 단위를 가리키므로 그 단위만 `failed_parse`다. 2.22.0도 hiredis에서 같은 모양이다(137→184, `-D`와 `--include`의 레코드가 같음). 어느 레코드도 매크로 헤더를 가리키지 않았다.
 
 ### clang-tidy
 
@@ -1626,7 +1656,7 @@ GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 실기 
 
 | | cppcheck `codeye-cpp-cppcheck` v1 | clang-tidy `codeye-cpp-clang-tidy` v1 |
 |---|---|---|
-| 선택 | `--enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native`. error 검사는 항상 켜며 information·missingInclude는 범위 판단에 쓴다. style에서는 `redundantAssignment`만 관찰로 제공한다. | `-*`, `clang-analyzer-*`(osx·optin·webkit·fuchsia·DeprecatedOrUnsafeBufferHandling·중복 제외), `bugprone-*`(이름·형식·변환 계열과 중복 제외), `performance-*`(avoid-endl, enum-size 제외), `concurrency-thread-canceltype-asynchronous`, `misc-redundant-expression`, `misc-unconventional-assign-operator`, `misc-throw-by-value-catch-by-reference`. 고정 키 `WarningsAsErrors: ""`, `HeaderFilterRegex: .*`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`. 별칭 계열(`cert-*`, `hicpp-*`, `cppcoreguidelines-*`)은 고르지 않음 |
+| 선택 | `--enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native`. error 검사는 항상 켜며 information·missingInclude는 범위 판단에 쓴다. style에서는 `redundantAssignment`만 관찰로 제공한다. compile DB 모드는 여기에 `platform-macros=<os>/<arch>-v1`이 붙는다([플랫폼 매크로](#cppcheck의-플랫폼-매크로)). | `-*`, `clang-analyzer-*`(osx·optin·webkit·fuchsia·DeprecatedOrUnsafeBufferHandling·중복 제외), `bugprone-*`(이름·형식·변환 계열과 중복 제외), `performance-*`(avoid-endl, enum-size 제외), `concurrency-thread-canceltype-asynchronous`, `misc-redundant-expression`, `misc-unconventional-assign-operator`, `misc-throw-by-value-catch-by-reference`. 고정 키 `WarningsAsErrors: ""`, `HeaderFilterRegex: .*`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`. 별칭 계열(`cert-*`, `hicpp-*`, `cppcoreguidelines-*`)은 고르지 않음 |
 | `repository_config` | compile DB 모드 `honored`, `config_files`=compile DB. 축소 모드 `none` | `honored`, `config_files`=compile DB(`repository_clang_tidy_config=overridden`) |
 | `source_suppressions` | `disabled`. `--inline-suppr`가 없으면 `// cppcheck-suppress`가 효력이 없음 | `honored`. NOLINT·NOLINTNEXTLINE·NOLINTBEGIN을 보고하거나 끌 옵션이 없음. stderr `Suppressed N warnings (K NOLINT)`의 K를 `nolint_suppressed`로 세고 제약 `nolint_suppressed_diagnostics` |
 
