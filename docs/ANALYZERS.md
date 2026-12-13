@@ -514,7 +514,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - false로 선언한 작업이 실행 중 저장소 코드 경로로 넘어가는 대체 경로는 금지다.
 - **집행**: `Composite.Run`이 분석기의 계획에서 선언을 읽고 도구 상태보다 먼저 허가를 검사한다.
   - 허가가 없으면 실행 없이 `unsupported`와 not-run envelope를 기록한다.
-  - 사유는 `repository_code_not_allowed` 또는 `repository_code_not_offered`이며 도구 상태는 제약으로 남긴다.
+  - 사유는 `repository_code_not_allowed`, `repository_code_not_offered`, `repository_code_from_fork`(포크에서 온 PR head, [A157](DECISIONS.md)) 가운데 하나이며 도구 상태는 제약으로 남긴다.
   - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
@@ -1505,7 +1505,7 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 
 - **계획 조건.** 쓸 수 있는 C/C++ 분석기(cppcheck, clang-tidy, GCC 중 하나)가 있고, 정적 계획에 그 작업이 있고, 범위에 번역 단위가 있고, 스냅샷에 compile DB가 없어야 한다. 프로젝트는 상위 디렉터리에 `CMakeLists.txt`가 없는 가장 바깥 `CMakeLists.txt` 디렉터리 중 범위 안 번역 단위를 가진 것이다. 데이터 디렉터리(숨은·`testdata`·`vendor`·`node_modules`) 아래는 프로젝트가 아니다. 얕은 경로부터 최대 8개다. manifest와 범위만으로 정한다.
   - CMake 프로젝트가 하나도 없으면(POSIX 노드에서만) 같은 규칙으로 make 계열 프로젝트를 고른다. `configure.ac`·`configure.in`이 있는 디렉터리는 autotools 프로젝트, `Makefile`·`makefile`·`GNUmakefile`만 있는 디렉터리는 make 프로젝트이고, 같은 디렉터리에 둘 다 있으면 autotools다. 상위에 make 계열 프로젝트가 없는 가장 바깥 디렉터리만 고른다(하위 디렉터리의 Makefile은 상위의 재귀 make가 읽는다). CMake 프로젝트가 있는 스냅샷에서는 make 계열을 읽지 않는다.
-- **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed` 또는 `repository_code_not_offered`, 제약 `compile_db_generation_not_allowed`)로 끝난다.
+- **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed`, `repository_code_not_offered`, `repository_code_from_fork` 가운데 하나, 제약 `compile_db_generation_not_allowed`)로 끝난다.
 - **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`), make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다. 다운로드하지 않는다. 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`, `LANG=C.UTF-8`(executor가 HOME·TMP를 task 전용으로 더함)뿐이며, configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다. 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
   - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다. autotools 프로젝트는 `sh`가 더 필요하고(없으면 그 프로젝트는 제약 `configure_shell_not_found`), 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다(없으면 `autoreconf_not_found`). configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
 - **실행.** 프로젝트마다 `cmake -S <작업 사본>/<프로젝트> -B <작업 사본>/.codeye/compile-db/<n> -G "Unix Makefiles"|Ninja -DCMAKE_MAKE_PROGRAM=<절대 경로> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -Wno-dev --no-warn-unused-cli`를 cwd=build 디렉터리, 제한시간 5분, 출력 1 MiB로 실행한다.

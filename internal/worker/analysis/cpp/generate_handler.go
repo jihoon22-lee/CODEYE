@@ -110,11 +110,7 @@ func (h *GenerationHandler) Run(ctx context.Context, job analysis.Job, task anal
 		return pack.Failed(analysis.ReasonHandlerError, pack.ReasonUnknownTask)
 	}
 	if !job.AllowRepositoryCode {
-		reason := pack.ReasonRepositoryCodeNotAllowed
-		if job.RepositoryCodeWithheld {
-			reason = pack.ReasonRepositoryCodeNotOffered
-		}
-		return notAllowed(job, reason)
+		return notAllowed(job, pack.RepositoryCodeReason(job))
 	}
 	r := Generate(ctx, job, runner, h.cfg.Generate)
 	if len(r.Executions) > 0 {

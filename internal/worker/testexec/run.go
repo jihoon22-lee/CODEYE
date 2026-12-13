@@ -96,10 +96,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	}
 	// A scope summary runs no project code and keeps its planning reason when execution is disabled.
 	if _, reason := analysis.ModuleOmission(spec.Key); !job.AllowRepositoryCode && reason == "" {
-		if job.RepositoryCodeWithheld {
-			return unsupported(pack.ReasonRepositoryCodeNotOffered)
-		}
-		return unsupported(pack.ReasonRepositoryCodeNotAllowed)
+		return unsupported(pack.RepositoryCodeReason(job))
 	}
 	list, err := plans(job)
 	if err != nil {

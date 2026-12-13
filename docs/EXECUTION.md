@@ -17,7 +17,7 @@
 - Native에서 실행되는 자식은 실행 계정의 권한을 가진다. 디렉터리 복사, venv, 환경변수 allowlist는 보안 샌드박스가 아니다. 신뢰 경계가 다른 프로젝트는 별도 계정·노드를 쓴다.
 - 같은 OS 사용자로 도는 분석 도구는 `<state-dir>/node.json`(노드 비밀값)을 읽을 수 있다. 파일 권한 0600은 같은 사용자를 막지 못한다. 실행 계정 분리는 운영 배치에서 한다.
 - 저장소 코드 실행에는 프로젝트의 `run_build_scripts`, 실행자에 대한 서비스의 허용 범위, 노드의 실행 허가를 모두 적용한다. 프로젝트 기본값은 로컬 폴더는 켬, Git 저장소는 끔이다. 관리자가 시작한 실행에는 다른 사용자용 서비스 스위치를 적용하지 않는다.
-- `codeye up`이 띄운 노드는 `--project-analysis-policy`로 로컬·Git 모두에서 프로젝트 설정을 적용한다. 운영자가 직접 시작한 기본 노드는 `--repo-code-source-root`를 지정한 로컬 루트에서만 허용한다. 저장소 설정과 PR 내용은 이 범위를 높일 수 없다. 허가가 없으면 `unsupported`(`repository_code_not_allowed`), 서비스가 실행자에게만 제공하지 않은 경우 `repository_code_not_offered`다. [분석기 허가 집행](ANALYZERS.md#저장소-코드-실행-허가)
+- `codeye up`이 띄운 노드는 `--project-analysis-policy`로 로컬·Git 모두에서 프로젝트 설정을 적용한다. 운영자가 직접 시작한 기본 노드는 `--repo-code-source-root`를 지정한 로컬 루트에서만 허용한다. 저장소 설정과 PR 내용은 이 범위를 높일 수 없다. 허가가 없으면 `unsupported`(`repository_code_not_allowed`), 서비스가 실행자에게만 제공하지 않은 경우 `repository_code_not_offered`, 포크에서 온 PR head이면 `repository_code_from_fork`다([A157](DECISIONS.md)). [분석기 허가 집행](ANALYZERS.md#저장소-코드-실행-허가)
 - 검사기·플러그인·설치 스크립트·빌드·기존 테스트를 개별적으로 승인하는 상세 권한 정책은 설계 계약이다.
 - 선택 Container·VM 실행기는 설계 계약(미구현)이다. 같은 실행 계약에 이미지 digest·mount·network·user·runtime 필드를 더한다. 모든 실행을 Container로 옮겨야만 쓸 수 있게 만들지 않는다. 컨테이너에서도 원본 쓰기 mount·운영 secret·무제한 자원을 기본 허용하지 않는다. 컨테이너 엔진이 있다고 네트워크 격리와 자원 제한이 적용된다고 보지 않고 실제 능력을 보고한다.
 
@@ -665,7 +665,7 @@ claim 트랜잭션:
 claim 응답의 job:
 
 - local source는 `source_root_id`·`relative_path`만 보낸다. 서버는 노드 경로를 저장하지 않는다. `source:controller` 노드(`codeye up`이 띄운 에이전트, `--controller-sources`)에는 웹에서 더한 root도 쓸 수 있도록 controller의 root 경로(`root_path`)를 함께 보낸다. Git은 URL·branch·host를 보낸다.
-- `analysis`는 프로젝트의 분석 선택, `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`, 활성 관리자는 둘 다 true, 아니면 관리자 스위치)이다. 프로젝트 선택을 따르는 노드는 둘의 교집합만 하고, `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다.
+- `analysis`는 프로젝트의 분석 선택, `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`, 활성 관리자는 둘 다 true, 아니면 관리자 스위치)이다. 프로젝트 선택을 따르는 노드는 둘의 교집합만 하고, `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다. PR head가 base 저장소 밖(포크, 또는 GitHub가 저장소를 주지 않은 head)이면 controller가 `offered.build_scripts`를 false로 보내고 `pull_request.head_fork`를 true로 싣는다. 노드는 그 run의 저장소 코드를 실행하지 않고 사유를 `repository_code_from_fork`로 남긴다([A157](DECISIONS.md)).
 - Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. `personal` 작업은 `source.credential`에 종류와 소유자 ID만 싣고(토큰·경로 없음), 서비스의 에이전트가 자기 `--git-user-credential-dir`의 그 소유자 파일 경로를 워커에 주며 워커는 그 한 호스트 항목만 읽는다. 플랫폼 토큰으로 넘어가지 않는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다([개인 토큰](GITHUB.md#개인-토큰)). [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
