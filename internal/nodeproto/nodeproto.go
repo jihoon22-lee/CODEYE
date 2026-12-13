@@ -395,6 +395,12 @@ type Job struct {
 	// it. Absent from older controllers, whose strict result manifest
 	// decoder would refuse the record: the run is analysed as before.
 	RepositorySettings bool `json:"repository_settings,omitempty"`
+	// ToolSettings: the controller's report builder reads the result
+	// manifest's tool_settings record (builder 36, A143). Only then does a
+	// node read the repository's analyzer configuration files as data and
+	// record them. Absent from older controllers, whose strict result
+	// manifest decoder would refuse the record.
+	ToolSettings bool `json:"tool_settings,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

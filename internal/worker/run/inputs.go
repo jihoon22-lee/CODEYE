@@ -44,6 +44,7 @@ var jobFields = map[string]string{
 	// Absent while off, so the digest of every other job stays as it was.
 	"IgnoreRepositorySettings": "kept",
 	"RepositorySettings":       "kept",
+	"ToolSettings":             "kept",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields

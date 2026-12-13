@@ -725,7 +725,7 @@ func TestSecretOverviewSeparatesDetectionsFromScreeningState(t *testing.T) {
 		{"succeeded", "탐지 없음", "ready", "검사에서 보고한 탐지 0건", false},
 	}
 	for _, version := range []string{"16", BuilderVersion} {
-		r.Builder.Version = version
+		atBuilder(&r, version)
 		for _, tc := range cases {
 			r.Secrets.Stage.State = tc.state
 			r.Secrets.Detections = nil

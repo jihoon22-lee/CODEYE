@@ -8,6 +8,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
@@ -124,6 +125,18 @@ func Build(in Input, reg *Registry) (Report, error) {
 		lim.add(LimResultManifestRejected + ":repository_settings_mismatch")
 		rm = nil
 		settings, applied, _ = settingsOf(in, nil, manifest)
+	}
+	// The repository's analyzer configuration, read as data by the worker:
+	// it grades results only (grade.go).
+	var toolSettings *toolsettings.Record
+	if rm != nil && rm.ToolSettings != nil {
+		if !toolsettings.Consistent(*rm.ToolSettings, manifest) {
+			lim.add(LimResultManifestRejected + ":tool_settings_mismatch")
+			rm = nil
+			settings, applied, _ = settingsOf(in, nil, manifest)
+		} else {
+			toolSettings = rm.ToolSettings
+		}
 	}
 	index.shipped = shippedOf(in, manifest, applied)
 	r.scopeNonShipped = !index.shipped
@@ -515,6 +528,16 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// The sections read the finished report and the task states; they never
 	// change a limitation, note, count, status or verdict.
 	composeSections(&r, in, states, keys, rm != nil, oversized, applied)
+	// The grades read the finished sections (triage groups, secrets); the
+	// summary and the overview count them.
+	gradeResults(&r, toolSettings)
+	if r.Secrets != nil {
+		r.Secrets.ExcludedFiles = secretNamedFiles(manifest)
+	}
+	r.Summary = ComputeSummary(r.Findings, r.Observations)
+	r.Summary.Areas = computeAreas(r)
+	overview := overviewOf(r)
+	r.Overview = &overview
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
 	attachExcerpts(&r, snippets, documentSnippets, omittedExcerpts, legacyExcerpts)

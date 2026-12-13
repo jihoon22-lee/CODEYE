@@ -117,7 +117,7 @@ func TestLedgerValidation(t *testing.T) {
 		"status not following the rows":  func(r *Report) { r.CodeReview.Ledger.Status = LedgerComplete },
 		"overview_only with a run slice": func(r *Report) { r.CodeReview.Ledger.Status = LedgerOverviewOnly },
 		"ledger missing":                 func(r *Report) { r.CodeReview.Ledger = nil },
-		"ledger in a builder-5 revision": func(r *Report) { r.Builder.Version = "5" },
+		"ledger in a builder-5 revision": func(r *Report) { atBuilder(r, "5") },
 		"slice entry differs from its task": func(r *Report) {
 			module(r, "go:store").Slices[0].Status = "failed"
 		},
@@ -128,7 +128,7 @@ func TestLedgerValidation(t *testing.T) {
 		},
 		"class missing on one row":            func(r *Report) { module(r, "go:api").Class = "" },
 		"unknown class":                       func(r *Report) { module(r, "go:api").Class = "tests" },
-		"classes in a builder-7 revision":     func(r *Report) { r.Builder.Version = "7" },
+		"classes in a builder-7 revision":     func(r *Report) { atBuilder(r, "7") },
 		"secondary module with primary files": func(r *Report) { module(r, "go:api").Class = "secondary" },
 		"secondary files sent beyond the secondary files": func(r *Report) {
 			module(r, "go:api").FilesSecondarySent = 1
@@ -203,7 +203,7 @@ func TestLedgerValidation(t *testing.T) {
 	}
 	// A builder-5 revision (no slices, no ledger, no task_key) stays valid.
 	old := exampleReport(t)
-	old.Builder.Version = "5"
+	atBuilder(&old, "5")
 	fileOnlyLedgerForTest(&old)
 	for i := range old.Coverage.ReviewCalls {
 		old.Coverage.ReviewCalls[i].TaskKey = ""

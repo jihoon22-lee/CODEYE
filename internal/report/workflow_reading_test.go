@@ -58,7 +58,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 	first.DocumentEvidenceIDs, first.CodeEvidenceIDs = slices.Clone(section.Contracts[0].EvidenceIDs), []string{ids[comparison.CodeEvidenceIDs[0]]}
 	w := first.RelatedWorkflow
 	w.ReadEvidenceID, w.ChangeEvidenceID, w.TestEvidenceID = ids[w.ReadEvidenceID], ids[w.ChangeEvidenceID], ids[w.TestEvidenceID]
-	r.Builder.Version = strconv.Itoa(WorkflowReadingSince)
+	atBuilder(&r, strconv.Itoa(WorkflowReadingSince))
 	fileOnlyLedgerForTest(&r)
 	for i := range r.Artifacts {
 		a := &r.Artifacts[i]
@@ -82,7 +82,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 		if err := json.Unmarshal(raw, &later); err != nil {
 			t.Fatal(err)
 		}
-		later.Builder.Version = strconv.Itoa(since)
+		atBuilder(&later, strconv.Itoa(since))
 		for i := range later.Artifacts {
 			if a := &later.Artifacts[i]; deref(a.TaskKey) == investigate && a.MediaType == record.MediaType {
 				a.Decoder = strPtr(decoder.String())
@@ -116,7 +116,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 		}
 	}
 	for name, modify := range map[string]func(*Report){
-		"older version": func(bad *Report) { bad.Builder.Version = strconv.Itoa(WorkflowReadingSince - 1) },
+		"older version": func(bad *Report) { atBuilder(bad, strconv.Itoa(WorkflowReadingSince - 1)) },
 		"bad kind": func(bad *Report) {
 			row := &bad.Documents.Comparisons[0]
 			row.RelatedWorkflow.TestEvidenceID = row.CodeEvidenceIDs[0]

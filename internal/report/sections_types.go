@@ -484,6 +484,11 @@ type SecretsSection struct {
 	// ModelInput is how review inputs were screened, as the accepted review
 	// records and task reasons state it.
 	ModelInput string `json:"model_input"`
+	// ExcludedFiles are the snapshot's files and directories that the
+	// acquisition left out because their names mark secrets (.env, *.pem,
+	// .ssh): no analyzer read them, so a secret in them is not detected
+	// (builder ResultGradeSince on; omitted when there are none).
+	ExcludedFiles []string `json:"excluded_files,omitempty"`
 }
 
 type SecretDetection struct {

@@ -300,7 +300,7 @@ func TestFoldedFindingsValidation(t *testing.T) {
 		t.Fatal("the fixture folds nothing")
 	}
 	for name, change := range map[string]func(r *Report){
-		"builder 31":               func(r *Report) { r.Builder.Version = "31" },
+		"builder 31":               func(r *Report) { atBuilder(r, "31") },
 		"listed twice":             func(r *Report) { r.Findings[at].MergedFindings[0].ID = r.Findings[at].ID },
 		"own scope":                func(r *Report) { r.Findings[at].MergedFindings[0].ID = "review_investigate_9" },
 		"task not planned":         func(r *Report) { r.Findings[at].MergedFindings[0].TaskKey = "review.investigate.s999" },

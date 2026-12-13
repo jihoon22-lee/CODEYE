@@ -168,7 +168,7 @@ func TestSectionsPartitionRejected(t *testing.T) {
 		"unknown section state":     func(r *Report) { r.Metrics.Stage.State = "done" },
 		"section block missing":     func(r *Report) { r.Secrets = nil },
 		"sections on an older builder": func(r *Report) {
-			r.Builder.Version = "4"
+			atBuilder(r, "4")
 		},
 	}
 	for name, edit := range cases {

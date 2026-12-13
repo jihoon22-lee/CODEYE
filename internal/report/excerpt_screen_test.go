@@ -54,7 +54,7 @@ func TestValidateExcerptScreenReasons(t *testing.T) {
 	for _, reason := range []string{ReasonExcerptCredentialScreen, ReasonExcerptBundleLimit} {
 		for builder, valid := range map[string]bool{BuilderVersion: true, "30": false} {
 			r := base
-			r.Builder.Version = builder
+			atBuilder(&r, builder)
 			r.Findings = slices.Clone(base.Findings)
 			r.Findings[fi].Evidence = slices.Clone(base.Findings[fi].Evidence)
 			r.Findings[fi].Evidence[ei].ExcerptOmitted = reason
@@ -101,7 +101,7 @@ func TestRenderMarksSupportedFindingWithoutVisibleText(t *testing.T) {
 		t.Error("a finding with visible cited text is marked")
 	}
 	older := r
-	older.Builder.Version = "30"
+	atBuilder(&older, "30")
 	if citedTextAbsent(older, older.Findings[f]) || strings.Contains(string(RenderMarkdownAt(older, digest, Korean, DetailFull)), note) {
 		t.Error("a builder-30 revision is marked")
 	}

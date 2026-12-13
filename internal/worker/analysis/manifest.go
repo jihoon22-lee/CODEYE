@@ -12,6 +12,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
@@ -35,6 +36,11 @@ type ResultManifest struct {
 	// repository's settings file (docs/DECISIONS.md A114). A worker that
 	// predates it writes none; the report then says not_recorded.
 	RepositorySettings *reposettings.Record `json:"repository_settings,omitempty"`
+	// ToolSettings is what the worker read of the repository's analyzer
+	// configuration files (docs/DECISIONS.md A143), as data. A worker of a
+	// job without the flag writes none; the report then grades every result
+	// as if the repository configured nothing.
+	ToolSettings *toolsettings.Record `json:"tool_settings,omitempty"`
 }
 
 type ManifestSnapshot struct {
@@ -295,6 +301,9 @@ func (m ResultManifest) Validate() error {
 	}
 	if m.RepositorySettings != nil && m.RepositorySettings.Validate() != nil {
 		return invalidf("repository_settings is invalid")
+	}
+	if m.ToolSettings != nil && m.ToolSettings.Validate() != nil {
+		return invalidf("tool_settings is invalid")
 	}
 	uncertain := false
 	keys := map[string]bool{}

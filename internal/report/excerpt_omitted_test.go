@@ -145,7 +145,8 @@ func TestValidateExcerptOmitted(t *testing.T) {
 			// Builder 27 stored no opening either.
 			overview := *r.Overview
 			overview.Opening = nil
-			r.Overview, r.Builder.Version, e.ExcerptOmitted = &overview, "27", ""
+			r.Overview, e.ExcerptOmitted = &overview, ""
+			atBuilder(r, "27")
 		}, true},
 		"secret withheld reason": {func(r *Report, e *Evidence) { e.ExcerptOmitted = ReasonExcerptSecretWithheld }, true},
 	} {
@@ -191,7 +192,7 @@ func TestRenderStatesWhyCitedTextIsMissing(t *testing.T) {
 	want, _ := Korean.CodeLabel(ReasonExcerptNotStored)
 	for _, builder := range []string{BuilderVersion, "27"} {
 		x := r
-		x.Builder.Version = builder
+		atBuilder(&x, builder)
 		if builder == "27" {
 			x.Findings = slices.Clone(r.Findings)
 			x.Findings[f].Evidence = slices.Clone(r.Findings[f].Evidence)

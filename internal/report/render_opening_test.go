@@ -328,7 +328,7 @@ func TestEarlierBuilderOpeningIsDecidedAtRender(t *testing.T) {
 	overview := *r.Overview
 	overview.Opening = nil
 	r.Overview = &overview
-	r.Builder.Version = "28"
+	atBuilder(&r, "28")
 	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestEarlierBuilderOpeningIsDecidedAtRender(t *testing.T) {
 		t.Fatal("a builder-28 revision claimed an opening")
 	}
 	// From OpeningSince the opening is required and must be the builder's.
-	r.Builder.Version = BuilderVersion
+	atBuilder(&r, BuilderVersion)
 	overview.Opening = nil
 	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("a current revision without an opening validated")

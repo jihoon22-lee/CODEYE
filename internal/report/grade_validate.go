@@ -1,0 +1,47 @@
+package report
+
+import (
+	"slices"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+)
+
+// validGrades checks the grades and the area counts against the revision's
+// own lists (read and build time, A107): grades only from
+// ResultGradeSince, closed reason codes, none on a suppressed diagnostic,
+// a tool finding graded like its observations, and summary.areas counting
+// exactly the revision's graded findings and measurements.
+func validGrades(r Report) error {
+	graded := builderAtLeast(r.Builder.Version, ResultGradeSince)
+	obs := make(map[string]Observation, len(r.Observations))
+	for _, o := range r.Observations {
+		obs[o.ID] = o
+		switch {
+		case o.Reference == "":
+		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed:
+			return invalidf("observation %s reference grade is invalid", o.ID)
+		}
+	}
+	ai := aiFindings(r)
+	for _, f := range r.Findings {
+		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference)) {
+			return invalidf("finding %s reference grade is invalid", f.ID)
+		}
+		if graded && !ai[f.ID] && f.Reference != toolFindingReference(f, obs) {
+			return invalidf("finding %s is graded unlike its observations", f.ID)
+		}
+	}
+	if s := r.Secrets; s != nil && s.ExcludedFiles != nil {
+		if !graded || len(s.ExcludedFiles) == 0 || !slices.IsSorted(s.ExcludedFiles) || len(slices.Compact(slices.Clone(s.ExcludedFiles))) != len(s.ExcludedFiles) ||
+			slices.ContainsFunc(s.ExcludedFiles, func(p string) bool { return domain.ValidateEvidencePath(p) != nil }) {
+			return invalidf("secrets excluded files are invalid")
+		}
+	}
+	switch {
+	case !graded && r.Summary.Areas != nil:
+		return invalidf("summary areas before builder %d", ResultGradeSince)
+	case graded && (r.Summary.Areas == nil || *r.Summary.Areas != *computeAreas(r)):
+		return invalidf("summary areas differ from the graded results")
+	}
+	return nil
+}

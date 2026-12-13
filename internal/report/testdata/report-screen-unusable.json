@@ -533,9 +533,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "45f5e8b7aeb77f4d65d55ead700fe52e37b180301f9a969adc8e8212e15347d3",
+    "input_digest": "0d90b6b23708241b48f0e24b4c7c8f3f3a8144598f8e95f98b01c6fb99b5ee94",
     "result_manifest_artifact_id": null,
-    "version": "35"
+    "version": "36"
   },
   "code_review": {
     "accepted_calls": 22,
@@ -5511,6 +5511,14 @@
   "status": "partial",
   "summary": {
     "actionable_findings": 0,
+    "areas": {
+      "code_review": 10,
+      "duplication": 0,
+      "reference": 0,
+      "secrets": 0,
+      "static_analysis": 0,
+      "structure": 0
+    },
     "pending_candidates": 10,
     "priorities": [
       "review_investigate_1",

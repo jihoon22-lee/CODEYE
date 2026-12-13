@@ -369,8 +369,15 @@ func TestEarlierRevisionTreatsLaterMarkersAsModelText(t *testing.T) {
 				overview.Opening = nil
 				old.Overview = &overview
 			}
+			// Nor grades and area counts.
+			old.Summary.Areas = nil
+			old.Observations = slices.Clone(old.Observations)
+			for i := range old.Observations {
+				old.Observations[i].Reference = ""
+			}
 			old.Findings = slices.Clone(old.Findings)
 			for i, f := range old.Findings {
+				old.Findings[i].Reference = ""
 				// Nor excerpt_omitted.
 				old.Findings[i].Evidence = slices.Clone(f.Evidence)
 				for j := range old.Findings[i].Evidence {

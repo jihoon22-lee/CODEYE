@@ -614,9 +614,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "c2379d7db2b7b77ec002cfc0313aa493081093eacf576a0f1a6009eba7fe193f",
+    "input_digest": "0acc0bbc08071b999d15e593fe83da36cf9f3833e1f2f71f0daf66cd4ae216ea",
     "result_manifest_artifact_id": null,
-    "version": "35"
+    "version": "36"
   },
   "code_review": {
     "accepted_calls": 6,
@@ -2553,6 +2553,7 @@
         "summary": "결제 경로에서는 재시도를 끈다.",
         "tradeoffs": []
       },
+      "reference": "not_a_problem",
       "schema_version": "0.1",
       "severity": "medium",
       "severity_reason": "결제가 중복되면 고객에게 직접 영향이 있다.",
@@ -3723,6 +3724,14 @@
   "status": "partial",
   "summary": {
     "actionable_findings": 1,
+    "areas": {
+      "code_review": 1,
+      "duplication": 0,
+      "reference": 1,
+      "secrets": 1,
+      "static_analysis": 2,
+      "structure": 0
+    },
     "pending_candidates": 3,
     "priorities": [
       "review_interpret_1",

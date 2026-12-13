@@ -1,0 +1,217 @@
+package report
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+)
+
+func gradeObs(id, tool, task, rule, path string, line int) Observation {
+	o := Observation{ID: id, Tool: tool, TaskKey: task, RuleID: rule, EvidenceState: EvidenceVerified}
+	if path != "" {
+		o.Location = &ObservationLocation{Path: path, StartLine: line, EndLine: line}
+	}
+	return o
+}
+
+func severityOf(s string) *string { return &s }
+
+// TC-1241: each structural rule puts a result on reference with one reason;
+// the rest stay on the default list. The repository's configuration record
+// decides the rules that need it, and without a record those rules do not
+// apply.
+func TestGradeObservationRules(t *testing.T) {
+	tools := &toolsettings.Record{Files: []toolsettings.File{
+		{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Ruff, On: []string{"B", "F"}, Off: []string{"B023"}, Replaces: true}}},
+		{Path: "web/eslint.config.js", SHA256: strings.Repeat("b", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.ESLint}}},
+		{Path: "Cargo.toml", SHA256: strings.Repeat("c", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Clippy, On: []string{"clippy::unwrap_in_result"}, Off: []string{"clippy::len_zero"}}}},
+		{Path: ".gitleaks.toml", SHA256: strings.Repeat("d", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Gitleaks, Allow: []toolsettings.Allow{{Paths: []string{`^docs/`}}}}}},
+		{Path: ".gitleaksignore", SHA256: strings.Repeat("e", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Gitleaks, Ignored: []string{"app/conf.go:jwt:7"}}}},
+	}, Unread: []toolsettings.Unread{}}
+	bandit := gradeObs("b1", "python.bandit", "bandit", "B603", "app/run.py", 3)
+	bandit.RawSeverity = severityOf("LOW")
+	banditMedium := bandit
+	banditMedium.ID, banditMedium.RawSeverity = "b2", severityOf("MEDIUM")
+	cases := []struct {
+		o          Observation
+		with, none string
+	}{
+		{gradeObs("o1", "go.staticcheck", "staticcheck", "SA4006", "internal/a.go", 5), "", ""},
+		{gradeObs("o2", "go.staticcheck", "staticcheck", "SA4006", "internal/a_test.go", 5), RefTestCode, RefTestCode},
+		{gradeObs("o3", "go.staticcheck", "staticcheck", "U1000", "fixtures/x/a.go", 5), RefTestCode, RefTestCode},
+		{gradeObs("o4", "javascript.eslint_typed", "eslint-typed", "@typescript-eslint/no-unsafe-call", "api/src/a.ts", 1), RefExtraCheck, ""},
+		{gradeObs("o5", "javascript.eslint_typed", "eslint-typed", "@typescript-eslint/no-unsafe-call", "web/src/a.ts", 1), "", ""},
+		{gradeObs("o6", "python.pyright", "pyright", "reportOptionalSubscript", "app/a.py", 1), RefExtraCheck, ""},
+		{gradeObs("o7", "python.mypy", "mypy", "attr-defined", "app/a.py", 1), RefExtraCheck, ""},
+		{gradeObs("o8", "go.errcheck", "errcheck", "unchecked_error", "cmd/main.go", 1), RefExtraCheck, ""},
+		{gradeObs("o9", "python.ruff", "ruff", "B023", "app/a.py", 1), RefRepositoryOff, ""},
+		{gradeObs("o10", "python.ruff", "ruff", "BLE001", "app/a.py", 1), RefRepositoryOff, ""},
+		{gradeObs("o10b", "python.ruff", "ruff", "BLE001", "other/a.py", 1), RefRepositoryOff, ""},
+		{gradeObs("o11", "python.ruff", "ruff", "B904", "app/a.py", 1), "", ""},
+		{gradeObs("o12", "python.ruff", "ruff", "F841", "app/a.py", 1), "", ""},
+		{gradeObs("o13", "rust.clippy", "clippy", "clippy::unwrap_in_result", "src/lib.rs", 1), "", ""},
+		{gradeObs("o14", "rust.clippy", "clippy", "clippy::panic_in_result_fn", "src/lib.rs", 1), RefExtraCheck, ""},
+		{gradeObs("o15", "rust.clippy", "clippy", "clippy::len_zero", "src/lib.rs", 1), RefRepositoryOff, ""},
+		{gradeObs("o16", "rust.clippy", "clippy", "clippy::eq_op", "src/lib.rs", 1), "", ""},
+		{gradeObs("o17", "any.gitleaks", "gitleaks", "generic-api-key", "docs/setup.md", 4), RefRepositoryOff, ""},
+		{gradeObs("o18", "any.gitleaks", "gitleaks", "jwt", "app/conf.go", 7), RefRepositoryOff, ""},
+		{gradeObs("o19", "any.gitleaks", "gitleaks", "jwt", "app/conf.go", 8), "", ""},
+		{bandit, RefLowSeverity, RefLowSeverity},
+		{banditMedium, "", ""},
+		{gradeObs("o20", "go.vet", "go-vet", "printf", "", 0), "", ""},
+	}
+	for _, c := range cases {
+		for _, x := range []struct {
+			tools *toolsettings.Record
+			want  string
+		}{{tools, c.with}, {nil, c.none}} {
+			g := gradeContext{tools: x.tools, triage: map[string]string{}, top: map[string]bool{}}
+			if got := g.observation(c.o); got != x.want {
+				t.Errorf("%s %s %s (record %v): %q, want %q", c.o.ID, c.o.Tool, c.o.RuleID, x.tools != nil, got, x.want)
+			}
+		}
+	}
+}
+
+// Without a ruff configuration, ruff's own default selection is the
+// repository's: the rules CODEYE adds beyond it are extra checks.
+func TestRuffWithoutConfiguration(t *testing.T) {
+	g := gradeContext{tools: &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}, triage: map[string]string{}, top: map[string]bool{}}
+	for rule, want := range map[string]string{"F401": "", "E711": "", "E501": RefExtraCheck, "B023": RefExtraCheck, "BLE001": RefExtraCheck, "ASYNC109": RefExtraCheck} {
+		if got := g.observation(gradeObs("r", "python.ruff", "ruff", rule, "app/a.py", 1)); got != want {
+			t.Errorf("%s: %q, want %q", rule, got, want)
+		}
+	}
+}
+
+// TC-1242: the ComplexityDefaultTop most complex product functions stay on
+// the default list, test code and the rest are reference; duplication is
+// reference when either copy is test or example code.
+func TestComplexityTopAndDuplication(t *testing.T) {
+	var obs []Observation
+	for i := range 14 {
+		o := gradeObs(fmt.Sprintf("c%02d", i), "any.lizard", "lizard", "cyclomatic_complexity", fmt.Sprintf("pkg/f%02d.go", i), 1)
+		o.Metric = &ObservationMetric{Name: "cyclomatic_complexity", Value: 16 + i, Threshold: 16}
+		obs = append(obs, o)
+	}
+	test := gradeObs("ct", "any.lizard", "lizard", "cyclomatic_complexity", "pkg/f_test.go", 1)
+	test.Metric = &ObservationMetric{Name: "cyclomatic_complexity", Value: 99, Threshold: 16}
+	obs = append(obs, test)
+	dup := gradeObs("d1", "any.jscpd", "jscpd", "duplicated_code", "pkg/a.go", 1)
+	dup.Metric = &ObservationMetric{Name: "duplicated_lines", Value: 30, Threshold: 10, Counterpart: &ObservationLocation{Path: "pkg/b.go", StartLine: 1, EndLine: 30}}
+	dupTest := dup
+	dupTest.ID = "d2"
+	dupTest.Metric = &ObservationMetric{Name: "duplicated_lines", Value: 30, Threshold: 10, Counterpart: &ObservationLocation{Path: "tests/fixtures/b.go", StartLine: 1, EndLine: 30}}
+	obs = append(obs, dup, dupTest)
+	r := Report{Observations: obs}
+	gradeResults(&r, nil)
+	got := map[string]string{}
+	for _, o := range r.Observations {
+		got[o.ID] = o.Reference
+	}
+	for i := range 14 {
+		want := ""
+		if i < 4 {
+			want = RefLessComplex
+		}
+		if id := fmt.Sprintf("c%02d", i); got[id] != want {
+			t.Errorf("%s (value %d): %q, want %q", id, 16+i, got[id], want)
+		}
+	}
+	if got["ct"] != RefTestCode || got["d1"] != "" || got["d2"] != RefTestCode {
+		t.Errorf("test function %q, product copy %q, copy into test data %q", got["ct"], got["d1"], got["d2"])
+	}
+	a := computeAreas(r)
+	if *a != (AreaCounts{Structure: ComplexityDefaultTop, Duplication: 1, Reference: 6}) {
+		t.Errorf("areas %+v", *a)
+	}
+}
+
+// TC-1245: the area counts take every finding without a hiding disposition
+// and every structure measurement once, by area or as reference; AI items
+// are on the AI code review area's list unless refuted, unreviewed or test
+// code.
+func TestAreasCountEveryResultOnce(t *testing.T) {
+	obs := []Observation{
+		gradeObs("s1", "go.staticcheck", "staticcheck", "SA4006", "a.go", 1),
+		gradeObs("s2", "python.pyright", "pyright", "reportX", "b.py", 1),
+		gradeObs("g1", "any.gitleaks", "gitleaks", "jwt", "c.go", 1),
+		gradeObs("dc", "javascript.dependency_cruiser", "dependency-cruiser", "no-circular", "web/a.ts", 1),
+	}
+	tool := func(id, obsID string) Finding {
+		return Finding{ID: id, ObservationIDs: []string{obsID}, Disposition: "open"}
+	}
+	ai := func(id, validation, path string) Finding {
+		return Finding{ID: id, Validation: validation, Disposition: "open", Locations: []Location{{Path: path, StartLine: 1, EndLine: 1}}}
+	}
+	hidden := tool("f5", "s1")
+	hidden.Disposition = "false_positive"
+	r := Report{Observations: obs, Findings: []Finding{tool("f1", "s1"), tool("f2", "s2"), tool("f3", "g1"), tool("f4", "dc"), hidden,
+		ai("review_investigate_1", ValidationSupported, "a.go"), ai("review_investigate_2", ValidationRefuted, "a.go"),
+		ai("review_investigate_3", ValidationUnreviewed, "a.go"), ai("review_investigate_4", ValidationInconclusive, "tests/a.go"),
+		ai("review_investigate_5", ValidationInconclusive, "a.go")},
+		CodeReview: &CodeReviewSection{FindingIDs: []string{"review_investigate_1", "review_investigate_2", "review_investigate_3", "review_investigate_4", "review_investigate_5"}}}
+	tools := &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}
+	gradeResults(&r, tools)
+	refs := map[string]string{}
+	for _, f := range r.Findings {
+		refs[f.ID] = f.Reference
+	}
+	want := map[string]string{"f1": "", "f2": RefExtraCheck, "f3": "", "f4": "", "f5": "", "review_investigate_1": "", "review_investigate_2": RefNotAProblem,
+		"review_investigate_3": RefUnreviewed, "review_investigate_4": RefTestCode, "review_investigate_5": ""}
+	for id, w := range want {
+		if refs[id] != w {
+			t.Errorf("%s: %q, want %q", id, refs[id], w)
+		}
+	}
+	if a := computeAreas(r); *a != (AreaCounts{StaticAnalysis: 1, Structure: 1, Secrets: 1, CodeReview: 2, Reference: 4}) {
+		t.Errorf("areas %+v", *a)
+	}
+}
+
+// TC-1246: grades and area counts are read only from builder 36, with the
+// closed reason list, and the stored counts must count the revision's own
+// grades.
+func TestGradesValidation(t *testing.T) {
+	r := exampleReport(t)
+	if r.Summary.Areas == nil {
+		t.Fatal("the example report has no area counts")
+	}
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*Report){
+		"earlier builder":   func(r *Report) { r.Builder.Version = "35" },
+		"unknown reason":    func(r *Report) { r.Findings = slices.Clone(r.Findings); r.Findings[0].Reference = "boring" },
+		"counts off":        func(r *Report) { a := *r.Summary.Areas; a.Reference++; r.Summary.Areas = &a },
+		"no counts":         func(r *Report) { r.Summary.Areas = nil },
+		"excluded unsorted": func(r *Report) { s := *r.Secrets; s.ExcludedFiles = []string{"b/.env", "a/.env"}; r.Secrets = &s },
+		"excluded, builder 35": func(r *Report) {
+			s := *r.Secrets
+			s.ExcludedFiles = []string{".env"}
+			r.Secrets = &s
+			atBuilder(r, "35")
+		},
+	} {
+		x := r
+		edit(&x)
+		if err := ValidateStored(x); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestSecretNamedFilesAreListed(t *testing.T) {
+	m := source.Manifest{Entries: []source.Entry{{Path: "app/.env", Kind: "file", ExcludedReason: "secret_file_policy"}, {Path: ".ssh", Kind: "dir", ExcludedReason: "credential_directory"},
+		{Path: "big.bin", Kind: "file", ExcludedReason: source.ExcludedFileSize}, {Path: "a.go", Kind: "file"}}}
+	if got := secretNamedFiles(m); !slices.Equal(got, []string{".ssh", "app/.env"}) {
+		t.Errorf("secret-named files %v", got)
+	}
+	if got := secretNamedFiles(source.Manifest{}); got != nil {
+		t.Errorf("no excluded file: %v", got)
+	}
+}

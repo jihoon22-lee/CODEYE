@@ -228,7 +228,7 @@ func TestContractFollowupCodeFreeUsesStoredStatusAndLocation(t *testing.T) {
 
 func withAcceptedContractRole(t *testing.T, full *Report) {
 	t.Helper()
-	full.Builder.Version = BuilderVersion
+	atBuilder(full, BuilderVersion)
 	full.Tasks = append(slices.DeleteFunc(full.Tasks, func(t Task) bool { return t.Key == record.TaskContract }),
 		Task{ID: domain.NewID(), Key: record.TaskContract, Status: "succeeded"})
 	role := AIReviewTask{Key: record.TaskContract, Result: "accepted", TaskStatus: strPtr("succeeded")}
@@ -334,7 +334,7 @@ func TestAdditionalUnknownObservationRendersWithoutChangingVerdict(t *testing.T)
 	}
 	t.Run("historical builder", func(t *testing.T) {
 		legacy := full
-		legacy.Builder.Version = "12"
+		atBuilder(&legacy, "12")
 		fileOnlyLedgerForTest(&legacy)
 		docs := *full.Documents
 		docs.Comparisons = slices.Clone(docs.Comparisons)

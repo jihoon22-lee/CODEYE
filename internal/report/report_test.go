@@ -755,7 +755,7 @@ func TestRenderingEscapesHostileText(t *testing.T) {
 	// The sectioned layout (6 observation columns) and the flat layout of
 	// older revisions (7 columns) both keep their table structure.
 	flat := r
-	flat.Builder.Version = "4"
+	atBuilder(&flat, "4")
 	flat.Overview, flat.Environment, flat.Documents, flat.StaticAnalysis, flat.Metrics, flat.Secrets, flat.CodeReview, flat.Gaps = nil, nil, nil, nil, nil, nil, nil, nil
 	for rep, pipes := range map[*Report]int{&r: 7, &flat: 8} {
 		md := string(RenderMarkdown(*rep, Digest(b), Korean))

@@ -138,7 +138,9 @@ func ComputeSummary(findings []Finding, obs []Observation) Summary {
 				continue
 			}
 			s.PendingCandidates++
-			if !hiddenDisposition[f.Disposition] {
+			// A reference result (builder ResultGradeSince) is not one to
+			// check first.
+			if !hiddenDisposition[f.Disposition] && f.Reference == "" {
 				cands = append(cands, cand{f, summaryClass(f)})
 			}
 		case "refuted":
