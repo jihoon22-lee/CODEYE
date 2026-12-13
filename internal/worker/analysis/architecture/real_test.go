@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -156,5 +157,44 @@ func TestRealDependencyCruiserTypeScript(t *testing.T) {
 	if result.Status != domain.TaskSucceeded || len(doc.Coverage.ProcessedPaths) != 2 ||
 		len(doc.Observations) != 1 || doc.Observations[0].LocationState != obsdoc.LocationResolved {
 		t.Fatalf("TypeScript dependency result %+v\n%s", result, body)
+	}
+}
+
+// TC-1357: with the managed rule a cycle that closes only through a
+// dynamic import() is not reported, a static cycle is, once, with its path,
+// even when each of its files reaches the other through a dynamic import
+// first (measured with 18.8.0).
+func TestRealDependencyCruiserStaticCycles(t *testing.T) {
+	node, entry := os.Getenv("CODEYE_TEST_NODE"), os.Getenv("CODEYE_TEST_DEPENDENCY_CRUISER")
+	if node == "" || entry == "" {
+		t.Skip("configure Node and dependency-cruiser")
+	}
+	runner := &executor.Executor{}
+	a, err := New(DependencyCruiser, entry, &pack.Toolchain{Executable: node, Dir: filepath.Dir(node)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Probe(context.Background(), runner, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	fx := packtest.NewFixture(t, "", map[string]string{
+		// Static cycle a <-> b; each also reaches the other through a
+		// dynamic import and a static one back.
+		"a.js": "export const la = () => import('./d.js');\nimport { b } from './b.js';\nexport const a = () => b;\n",
+		"b.js": "export const lb = () => import('./c.js');\nimport { a } from './a.js';\nexport const b = () => a;\n",
+		"c.js": "import { a } from './a.js';\nexport const c = a;\n",
+		"d.js": "import { b } from './b.js';\nexport const d = b;\n",
+		// A cycle only through a lazy code-split boundary.
+		"panel.js": "export const open = () => import('./report.js');\n",
+		"report.js": "import { open } from './panel.js';\nexport const r = open;\n",
+	}, domain.Scope{})
+	result := packtest.RunTask(t, a, fx.Job, a.desc.Name, runner)
+	doc, body := packtest.ReadEnvelope(t, fx.Job, result, "CODEYE_ARCHITECTURE_DUMP")
+	if result.Status != domain.TaskSucceeded || len(doc.Observations) != 1 || !slices.Contains(doc.RulePack.Selection, managedCruiserSelection) {
+		t.Fatalf("result %+v\n%s", result, body)
+	}
+	o := doc.Observations[0]
+	if o.RawMessage != "Dependency rule violated: no-circular-dependencies (cycle: a.js -> b.js -> a.js)" || o.Location == nil || o.Location.Path != "a.js" || o.Location.StartLine != 2 {
+		t.Fatalf("cycle %+v %+v", o, o.Location)
 	}
 }

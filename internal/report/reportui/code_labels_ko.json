@@ -705,6 +705,7 @@
     "checked": "타입 검사를 마친 파일 (진단 유무와 별개)",
     "compared": "중복 비교에 넘긴 파일",
     "compile_db_entry_excluded": "범위 안이지만 compile DB 항목이 모두 제외된 소스 (분석하지 않음, 범위 공백)",
+    "dependency_cycle_repeats_merged": "이미 보고한 순환을 다른 import에서 다시 보고해 하나로 합친 수",
     "dependency_gap": "해석되지 않는 모듈·타입이 있어 의존성 공백으로 남은 파일 (범위 공백)",
     "dependency_targets_not_followed": "따라가지 않은 import 대상(Node core 모듈·해석 못한 이름·node_modules)",
     "dependency_unavailable": "오프라인에서 의존 모듈을 구하지 못해 분석하지 못한 패키지 (실패)",

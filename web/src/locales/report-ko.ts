@@ -9,7 +9,8 @@ export function genericDiagnosticMessage(analyzer: string, rule: string, message
     case 'java.pmd': return message === 'pmd reported ' + rule;
     case 'java.spotbugs': return message === 'spotbugs reported ' + rule;
     case 'javascript.dependency_cruiser':
-    case 'python.import_linter': return message === 'Dependency rule violated: ' + rule;
+    // A cycle names its path after the rule.
+    case 'python.import_linter': return message === 'Dependency rule violated: ' + rule || message.startsWith('Dependency rule violated: ' + rule + ' (cycle: ');
     default: return false;
   }
 }
