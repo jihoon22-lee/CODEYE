@@ -2344,6 +2344,29 @@
 - 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
 - 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)
 
+**A155 — Go 분석기는 타입 검사를 통과하는 패키지를 한 번 더 분석해 결과를 낸다(A41의 go vet·Staticcheck 규칙을 바꾼다).** (기록 2026-12-13) REQ-007/008/013과 TC-1336~1341에 대해 다음을 확정한다. 기준선의 Go 프로젝트 하나는 시험 파일 하나가 cgo로만 정의되는 이름(go-sqlite3의 `sqlite3.Error`)을 써서, `CGO_ENABLED=0`인 go vet·Staticcheck·errcheck 세 작업이 모두 실패했고 그 언어의 도구 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - 첫 실행이 패키지 타입 오류로 끝나면(go vet·Staticcheck는 `package_errors`, errcheck는 종료 2와 `errors while loading package`) 컴파일 확인 `go list -e -export -test`(실행 이름 `go.list.compiled`)로 패키지를 나눈다. 패키지와 시험이 모두 컴파일되면 그대로, 패키지는 되고 시험 변형만 안 되면 시험 파일 없이, 패키지 자신이 안 되면(`failed_typecheck`) 또는 그런 패키지를 import하면(`imports_failed_package`) 뺀다.
+  - 남은 패키지로 도구를 한 번 더 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay가 그 파일을 지운다. overlay 파일은 작업 scratch에 있고 `GOFLAGS=-overlay=…`로 넘겨 기록되는 argv에 노드 경로가 없다. `CGO_ENABLED=0`, `GOFLAGS`의 다른 값, `GOPROXY=off`는 그대로다.
+  - 두 번째 실행이 정본이다. 관찰은 그 실행에 묶이고, 분석한 패키지가 하나라도 있으면 작업은 성공한다. 뺀 패키지는 inventory·단위에 상태(`failed_typecheck` 등)를 그대로 두고, 처리 파일에 없으며, `coverage.units_not_analyzed`에 패키지·디렉터리·범위(`package`·`test_files`)·사유로 남는다. 제약은 `packages_not_analyzed`, `package_tests_not_analyzed`다.
+  - 보고서는 그 목록을 정적 분석 공백 한 줄씩(`packages_not_analyzed`·`package_tests_not_analyzed`, 대상 `<작업> · <디렉터리>`, 상세는 사유)으로 보인다.
+  - 시험 파일 없이 분석한 패키지의 Staticcheck 미사용 코드 결과(U1000)는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되는 오탐이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 호출 결과를 버리는 곳을 보며 시험 파일 유무와 관계없다), errcheck는 버린 오류만 본다.
+- 근거:
+  - 세 도구는 패키지 단위로 타입을 검사한다. 컴파일되는 패키지의 결과는 다른 패키지의 타입 오류로 바뀌지 않는다. 실측(go1.27.4, Staticcheck 2026.2.2, errcheck v1.30.0): 첫 실행의 Staticcheck도 나머지 패키지의 진단을 내고 있었고 두 번째 실행의 관찰과 같았다. errcheck는 처음 깨진 패키지에서 멈춰 아무것도 내지 않았다. go vet은 깨진 패키지를 import하는 패키지를 말없이 건너뛰었다. 컴파일 확인은 그 패키지를 `DepsErrors`로 보여 사유가 `imports_failed_package`로 남는다.
+  - 패키지 하나의 타입 오류, 특히 cgo로만 정의되는 이름을 쓰는 시험 파일 하나가 그 언어의 진단 전체를 없애는 것보다, 뺀 패키지를 적고 나머지를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다. A150이 파일 단위 도구에 준 규칙을 패키지 단위 도구에 맞춘 것이다.
+  - 성공한 envelope에는 tool error가 없어야 하므로 Staticcheck가 성공할 때 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled`의 stream에 있다.
+- 대안:
+  - `CGO_ENABLED=1`로 실행하는 안: 노드에 C 컴파일러와 그 라이브러리 헤더가 있어야 하고 cgo 코드를 컴파일한다. cgo 없는 분석이라는 지금의 범위를 그대로 둔다.
+  - 시험을 빼고(`-tests=false`, `go vet`의 시험 제외) 처음부터 실행하는 안: 시험 파일의 진단을 모든 프로젝트에서 잃는다.
+  - 실패한 패키지를 tool error로 두고 작업을 실패로 남기는 안: 지금까지의 동작이며 결과가 없다.
+- 한계:
+  - 분석한 패키지가 하나도 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류·모듈 없음은 바뀌지 않는다.
+  - 뺀 패키지의 결함은 관찰 없이 빠진다. 그 사실은 공백 줄과 제약으로 보인다. 시험 파일만 뺀 패키지는 시험 파일의 진단과 미사용 코드 검사가 없다.
+  - 컴파일 확인과 두 번째 실행만큼 시간이 늘어난다. 공백 목록은 64개까지다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 패키지의 관찰과 함께 성공하는 것이므로 규칙 팩 버전과 보고서 builder 버전은 올리지 않는다.
+- 자세한 동작: [타입 오류 패키지를 뺀 두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행), [go vet](ANALYZERS.md#go-vet), [Staticcheck](ANALYZERS.md#staticcheck)
+
 **A156 — JS/TS의 lockfile이 package.json과 맞지 않으면 작업 사본에서 고정하지 않은 설치를 한 번 더 한다.** (기록 2026-12-13) REQ-007/014와 TC-1342~1344에 대해 다음을 확정한다. 기준선의 JS 프로젝트 하나는 lockfile이 설정과 어긋나 고정 설치(`npm ci`, `--frozen-lockfile`)가 `lockfile_outdated`로 실패했고, 그래서 tsc와 type-aware ESLint가 `dependency_unavailable`로 실패해 그 언어의 타입 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
 
 - 결정:

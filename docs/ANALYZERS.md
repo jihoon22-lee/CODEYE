@@ -277,7 +277,7 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
 - 실패한 작업은 처리 파일을 주장하지 않는다(`processed_paths=null`).
 - 타입·의존 오류처럼 분석하지 못한 단위는 관찰이 아니라 `tool_errors`다. 성공 envelope에는 tool error가 없어야 한다.
-- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위·패키지 전체를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, go vet·Staticcheck, cargo)의 단위 오류는 그대로 실패다.
+- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, cargo)의 단위 오류는 그대로 실패다. Go 분석기(go vet, Staticcheck, errcheck)는 타입 검사에 실패한 패키지를 빼고 나머지를 한 번 더 분석한다([타입 오류 패키지를 뺀 두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행)).
 
 ### 관찰과 위치
 
@@ -1332,6 +1332,8 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 | `go.modedit` | `go mod edit -json` | module path와 디렉터리 `replace` |
 | `go.list` | `go list -e -json=Dir,ImportPath,Name,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Incomplete,Error,DepsErrors <patterns>` | 패키지·파일 inventory |
 | `go.vet` | `go vet -json <patterns>` | 진단 |
+| `go.list.compiled` | `go list -e -export -test -json=ImportPath,ForTest,Incomplete,Error,DepsErrors <patterns>` | 첫 `go.vet`이 패키지 타입 오류로 끝났을 때만: 컴파일되는 패키지 확인 |
+| `go.vet.split` | `go vet -json <컴파일되는 패키지>` (`GOFLAGS=-overlay=…`) | 그때만: 정본 진단([두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행)) |
 
 앞 단계가 취소·timeout·미지원·거부·정리 불확실로 끝나면 뒤 단계를 실행하지 않는다. scratch는 `<Scratch>/go-vet/<task>/{exec/, observations.json, gocache/, gopath/, tmp/, config/}`다.
 
@@ -1371,7 +1373,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 | 11 | `matched no packages` | unsupported / `no_analyzable_packages` | configuration_error |
 | 12 | 출력 잘림·불완전 | failed / `output_truncated` | execution_error |
 | 13 | JSON 손상·형태 오류 | failed / `output_unparsed` | execution_error |
-| 14 | 패키지 타입 오류 | failed / `package_errors` | execution_error |
+| 14 | 패키지 타입 오류(두 번째 실행으로 분석한 패키지가 없거나 두 번째 실행에도 남음) | failed / `package_errors` | execution_error |
 | 15 | vet 기타 비정상 exit · list 오류 · analyzer 오류 | failed / `vet_failed`·`package_load_error`·`analyzer_error` | execution_error |
 | 16 | vet exit 0이지만 분석 패키지 0개 | unsupported / `no_analyzable_packages` | configuration_error |
 
@@ -1396,6 +1398,7 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 3. `go mod edit -json` — 모듈 경로와 replace. 스냅샷 밖 filesystem replace는 `go list` 전에 거부(`skipped_policy`, `replace_outside_snapshot`)
 4. `go list -e -json=<필드> ./...` — 같은 build context의 패키지 목록(처리·무시 파일 결정)
 5. `staticcheck -f json -checks SA*,U1000,-SA1014,-SA1017,-SA2000,-SA2002,-SA4021,-SA5009 -tests=true -show-ignored ./...`
+6. 5가 패키지 타입 오류(`compile` 레코드)로 끝났을 때만 `go list -e -export -test …`(`go.list.compiled`)와 컴파일되는 패키지의 같은 검사(`staticcheck.split`, [두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행))
 
 **규칙 팩 `codeye-go-staticcheck` v2.** SA(정확성·동시성·테스트·죽은 코드·성능)와 U1000(미사용 코드)을 실행하고 S1·ST는 실행하지 않는다. 제외한 SA 검사는 go vet 중복이다. `-checks`가 저장소 `staticcheck.conf`의 checks를 대체하므로 `repository_config=overridden`, `config_files=[]`다. 범주는 SA1019·U1000 → maintainability, SA2 → concurrency, SA3 → test_gap, SA6 → performance, 나머지 → correctness다. 원문 severity(`error`)는 그대로 둔다.
 
@@ -1416,7 +1419,7 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 | exit 1, 검사 레코드만, stderr 정상 | succeeded / `success_with_findings` |
 | exit 1, `ignored` 레코드만 | succeeded / `success_without_findings`(관찰은 모두 `suppressed`) |
 | exit 0 + stderr `matched no packages` | unsupported / `no_analyzable_packages` |
-| exit 1 + `compile` 레코드(타입 오류) | failed / `package_errors`, 다른 패키지 관찰 보존, 처리 파일 모름 |
+| exit 1 + `compile` 레코드(타입 오류) | 두 번째 실행이 정한다. 분석한 패키지가 없거나 두 번째 실행에도 남으면 failed / `package_errors`, 다른 패키지 관찰 보존, 처리 파일 모름 |
 | 오프라인 의존 누락, toolchain 부족, go.mod 모듈 누락 | failed / `dependency_unavailable`·`toolchain_unavailable`·`go_module_missing`(configuration_error). 받기를 끈 노드의 캐시에 없는 모듈은 unsupported / `go_modules_not_cached`(go vet과 같다) |
 | exit 1 + `err:`만, exit 2, signal | failed / `staticcheck_failed` |
 | exit 0인데 레코드 있음 | failed / `exit_status_mismatch` |
@@ -1437,6 +1440,25 @@ Staticcheck는 go vet을 실행하지 않는 별도 엔진이다. 같은 구성�
 | SA5009 | printf |
 
 SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
+
+### 타입 오류 패키지를 뺀 두 번째 실행
+
+go vet, Staticcheck, errcheck는 패키지마다 타입을 검사한다. 한 패키지가 타입 검사에 실패하면 go vet·Staticcheck는 `package_errors`로 끝나고 errcheck는 처음 깨진 패키지에서 멈춘다(종료 2, `errors while loading package`). 시험 파일 하나가 cgo로만 정의되는 이름을 쓰는 것만으로도 그렇다(`CGO_ENABLED=0`). 이때 워커는 컴파일되는 패키지만 한 번 더 분석한다([A155](DECISIONS.md)).
+
+1. **컴파일 확인.** `go list -e -export -test -json=ImportPath,ForTest,Incomplete,Error,DepsErrors <patterns>`(`go.list.compiled`, errcheck는 `-mod` 플래그를 함께 준다)로 패키지를 나눈다.
+   - 패키지와 시험 변형이 모두 컴파일됨: 그대로 분석한다.
+   - 패키지는 컴파일되고 시험 변형(`ForTest`가 그 패키지)만 안 됨: 시험 파일 없이 분석한다(사유 `tests_failed_typecheck`).
+   - 패키지 자신이 안 됨(`failed_typecheck`) 또는 그런 패키지를 import해 `DepsErrors`만 있음(`imports_failed_package`): 뺀다.
+2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay(`{"Replace":{"<파일>":""}}`, 작업 사본의 두 경로 형태 모두)가 그 파일을 지운다. overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다. 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다.
+3. **결과.** 두 번째 실행이 정본이다. 관찰의 `raw_ref`는 그 실행을 가리키고, 첫 실행과 컴파일 확인도 실행 기록과 stream으로 남는다. 분석한 패키지가 하나 이상이고 두 번째 실행이 성공 조건을 채우면 작업은 성공한다.
+   - 뺀 패키지는 inventory(go vet)·단위(Staticcheck)에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다. 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다(go vet inventory의 `test_files_not_analyzed`).
+   - `coverage.units_not_analyzed`에 패키지마다 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이 남는다. 64개까지다.
+   - 제약 `packages_not_analyzed`(뺀 패키지가 있음), `package_tests_not_analyzed`(시험 파일 없이 분석한 패키지가 있음)가 남는다.
+   - 성공한 Staticcheck envelope에는 tool error가 없어야 하므로 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled` stream에 있다.
+4. **미사용 코드.** 시험 파일 없이 분석한 패키지의 Staticcheck U1000 결과는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되기 때문이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 특정 호출의 결과를 버린 곳을 본다), errcheck는 버린 오류만 본다.
+5. **보고서.** 성공한 작업의 `units_not_analyzed`는 정적 분석 공백 한 줄씩이다. 코드는 `packages_not_analyzed` 또는 `package_tests_not_analyzed`, 대상은 `<작업 key> · <디렉터리>`, 상세는 사유다.
+
+분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류, 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
 
 ## C/C++ 팩
 
