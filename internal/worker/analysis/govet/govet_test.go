@@ -237,7 +237,9 @@ func TestRealVetTypeErrorPartial(t *testing.T) {
 	if doc.Coverage.ProcessedGoFiles == nil || *doc.Coverage.ProcessedGoFiles != processed || processed >= doc.Coverage.GoFilesInScope {
 		t.Fatalf("processed %v of %d", doc.Coverage.ProcessedGoFiles, doc.Coverage.GoFilesInScope)
 	}
-	if !strings.Contains(string(raw), "typeerr/t.go:3") {
+	// The raw stream keeps the go command's own separator (a backslash,
+	// escaped in JSON, on Windows).
+	if !strings.Contains(string(raw), "typeerr/t.go:3") && !strings.Contains(string(raw), `typeerr\\t.go:3`) && !strings.Contains(string(raw), `typeerr\t.go:3`) {
 		t.Fatal("the failed package's error is not recorded")
 	}
 	assertNoNodePaths(t, raw, fx.Job.Snapshot.WorkspaceDir, fx.Job.Scratch)
