@@ -181,8 +181,15 @@ func TestLeadResolutionOutcomes(t *testing.T) {
 	if l = resolveOne(t, s, record.LeadNeedDefinition, "Missing", window, anchor); l.Reason != record.LeadSymbolNotAtAnchor {
 		t.Fatalf("symbol not at the cited line %+v", l)
 	}
-	if l = resolveOne(t, s, record.LeadNeedCallers, "write", window, anchor); l.Reason != record.LeadSymbolNotAtAnchor {
-		t.Fatalf("callers of a function the lines do not declare %+v", l)
+	// The lines call write without declaring it: the callers lead is read as
+	// a definition lead, its target a definition (origin context).
+	if l = resolveOne(t, s, record.LeadNeedCallers, "write", window, anchor); !l.Resolved() || l.Need != record.LeadNeedCallers || l.EffectiveNeed() != record.LeadNeedDefinition ||
+		len(l.Targets) != 1 || l.Targets[0].Path != "store/helper.go" || l.Targets[0].Origin != "context" {
+		t.Fatalf("callers of a function the lines call %+v", l)
+	}
+	// Lines that neither declare nor call it are the model's error.
+	if l = resolveOne(t, s, record.LeadNeedCallers, "write", window, record.Narrow(window, j.Snapshot.Digest, window.Start, window.Start)); l.Reason != record.LeadSymbolNotAtAnchor {
+		t.Fatalf("callers of a function the lines neither declare nor call %+v", l)
 	}
 
 	helper, _ := leadWindow(t, s, "store/helper.go", "func write(", 6)

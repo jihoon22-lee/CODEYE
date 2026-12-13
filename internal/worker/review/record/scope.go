@@ -83,6 +83,18 @@ const (
 	ScreenNotScreened = "not_screened"
 )
 
+// LeadShare is the part of a call ceiling set aside for lead follow-ups
+// (docs/REVIEW.md#후속-조사-계획과-호출-상한): about a tenth of the ceiling in
+// whole follow-ups (LeadsMaxCalls each), at least one follow-up, and never so
+// much that the ceiling less the share cannot hold the whole-run roles
+// (WholeRunMaxCalls, which are never cut): a ceiling under WholeRunMaxCalls +
+// LeadsMaxCalls sets none aside. The share is a function of the ceiling alone,
+// so every decision reads the same number whatever has run.
+func LeadShare(ceiling int) int {
+	share := max(ceiling/10/LeadsMaxCalls, 1) * LeadsMaxCalls
+	return max(0, min(share, (ceiling-WholeRunMaxCalls)/LeadsMaxCalls*LeadsMaxCalls))
+}
+
 // ValidMaxCalls reports a call ceiling the review accepts (0 is the
 // default and is resolved before it is recorded).
 func ValidMaxCalls(n int) bool { return n >= WholeRunMaxCalls && n <= MaxMaxCalls }
@@ -464,7 +476,7 @@ func ValidateScope(d ScopeDoc, want Expect) error {
 		if planned && (m.Class != "" || m.FilesSecondary != 0 || m.FilesSecondaryNotPlanned != 0) {
 			return invalid("schema 0.1 module with priority fields")
 		}
-		if !planned && ((m.Class != ClassPrimary && m.Class != ClassSecondary) || m.Class != d.Priority.Secondary.ModuleClass(m.ID) || m.FilesSecondary < 0 ||
+		if !planned && ((m.Class != ClassPrimary && m.Class != ClassSecondary) || !d.Priority.Secondary.ModuleClassValid(m.ID, m.Class, m.FilesEligible, m.FilesSecondary) || m.FilesSecondary < 0 ||
 			m.FilesSecondary > m.FilesEligible || m.FilesSecondaryNotPlanned < 0 || m.FilesSecondaryNotPlanned > min(m.FilesNotPlanned, m.FilesSecondary) ||
 			(m.Class == ClassSecondary && m.FilesSecondary != m.FilesEligible)) {
 			return invalid("scope module class")

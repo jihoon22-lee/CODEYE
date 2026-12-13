@@ -265,8 +265,8 @@ type roleStage struct {
 	// triage is the slot key of a diagnostic triage task or its verify
 	// (triage_run.go).
 	triage string
-	// leadsLimit is the call count below which a lead follow-up may call
-	// (leadsCallLimit).
+	// leadsLimit is the lead share's call count below which a follow-up may
+	// call (leadsCallLimit).
 	leadsLimit   int
 	sliceLimits  record.ScopeLimits
 	scopeUp      record.Upstream
@@ -682,6 +682,9 @@ func (s *roleStage) inputUnavailable() *analysis.TaskResult {
 // order, also when pairs run concurrently).
 func (s *roleStage) reserveCall() *analysis.TaskResult {
 	if s.role == record.StageLeads {
+		if ok, err := s.wholeRunLeadsBelow(record.WholeRunMaxCalls - record.TaskMaxCalls(record.StageVerify)); err != nil || !ok {
+			return s.callResult(ok, err)
+		}
 		return s.callResult(s.callsBelow(s.leadsLimit, true))
 	}
 	reserve := 0

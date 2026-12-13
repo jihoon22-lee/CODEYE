@@ -186,7 +186,8 @@ func TestTriageAdmissionHoldsAShareForTheHighestSeverity(t *testing.T) {
 	if hold, _ := os.ReadFile(triageHoldPath(run.j)); string(hold) != "2" {
 		t.Fatalf("triage hold %q, want one pair (2)", hold)
 	}
-	left := 20 - run.scope.Budget.CallsBeforeSlices
+	// The ceiling less the lead share is what the slices and triage share.
+	left := 20 - record.LeadShare(20) - run.scope.Budget.CallsBeforeSlices
 	if want := (left - 2) / record.SliceMinCalls; done != want || exhausted == 0 {
 		t.Fatalf("slices done %d (want %d of %d calls left less the held pair), exhausted %d", done, want, left, exhausted)
 	}
@@ -216,8 +217,9 @@ func TestTriageAdmissionHoldsAShareForTheHighestSeverity(t *testing.T) {
 			t.Fatalf("first slot holds a %s group on code no high group shows: %+v", g.DefaultSeverity, g)
 		}
 	}
-	if used := run.calls; used > 20 || used < 19 {
-		t.Fatalf("calls used %d, want the ceiling less at most the one call no pair fits", used)
+	// No follow-up ran, so the lead share stays unused.
+	if used, ceiling := run.calls, 20-record.LeadShare(20); used > ceiling || used < ceiling-1 {
+		t.Fatalf("calls used %d, want the ceiling less the lead share and at most the one call no pair fits", used)
 	}
 }
 
