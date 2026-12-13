@@ -47,6 +47,9 @@ export type Finding = {
   // review candidate; absent in code-free exports and reports from older builders.
   producer?: 'tool' | 'model';
   observations: string[];
+  // Why the finding is reference ("참고") rather than on the default list (builder 36 on,
+  // findings[].reference): docs/REPORT.md#기본-목록과-참고. Absent on the default list.
+  reference?: string;
   // The candidate a lead follow-up refined, its lead, the follow-up task and
   // the original title (builder 26; the omission text in a code-free export).
   refinement?: { task: string; candidate: string; lead: string; originalTitle: string };
@@ -110,6 +113,8 @@ export type Observation = {
   // Why the observation's file is not shipped code (test, example, benchmark,
   // generated, vendored; builder 23); null for shipped code and older reports.
   pathClass?: string | null;
+  // Why the result is reference ("참고"), builder 36 on; absent on the default list.
+  reference?: string;
   related?: RelatedObservation[];
   // Structure or duplication measurement (never a finding).
   metric: { name: string; value: number; threshold: number; unit: string; counterpart?: ObservationPlace; excerpt?: Excerpt | null; counterpartExcerpt?: Excerpt | null } | null;
@@ -182,6 +187,8 @@ export type AnalysisReport = {
   metricObservations: number;
   // Finding IDs to look at first (summary.priorities), in the builder's order.
   priorities: string[];
+  // The first screen's counts (summary.areas, builder 36 on); absent for earlier revisions.
+  areas?: AreaCounts;
   scope: {
     inventory: number | null;
     processed: number | null;
@@ -434,6 +441,7 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown, inclu
     }).flat(),
     ...(f.fingerprint_basis == null ? {} : { producer: producer(object(f.fingerprint_basis).producer) }),
     observations: array(f.observation_ids ?? [], str),
+    ...(f.reference == null || !graded(builder) ? {} : { reference: referenceCode(f.reference) }),
     ...(f.lead_refinement == null ? {} : { refinement: leadRefinement(f.lead_refinement, str(f.id), builder) }),
     ...(f.merged_findings == null ? {} : { merged: mergedFindings(f.merged_findings, str(f.id), builder) }),
     ...(f.change_relation == null ? {} : { changeRelation: changeRelation(f.change_relation, builder) }),
@@ -477,6 +485,33 @@ function mergedFindings(v: unknown, id: string, builder: unknown): NonNullable<F
     return item;
   });
   if (Number(builder) < 32 || out.length === 0 || !/^review_(s[0-9]{3}_)?investigate_[0-9]+$/.test(id)) invalid();
+  return out;
+}
+
+// The reference reasons (internal/report/grade.go), in the order a reader sees them.
+export const REFERENCE_REASONS = ['test_or_example_code', 'repository_turned_off', 'extra_check', 'tool_low_severity',
+  'less_complex', 'not_a_problem', 'merged_into_ai_item', 'unreviewed'] as const;
+export const AREAS = ['static_analysis', 'structure', 'duplication', 'secrets', 'code_review'] as const;
+export const graded = (builder: unknown) => typeof builder === 'string' && /^(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(builder);
+// The graded fields are read only from builder 36 on; the server's reader refuses them in an
+// earlier revision, so the screen leaves them out there instead of reading them.
+function referenceCode(v: unknown): string {
+  const code = str(v);
+  if (!(REFERENCE_REASONS as readonly string[]).includes(code)) invalid();
+  return code;
+}
+// summary.areas (builder 36 on): the default list by area, the reference count and its reasons.
+export type AreaCounts = { [K in typeof AREAS[number]]: number } & { reference: number; byReason: Record<string, number> };
+function areaCounts(v: unknown): AreaCounts {
+  const a = object(v);
+  const byReason: Record<string, number> = {};
+  for (const [code, n] of Object.entries(a.reference_by_reason == null ? {} : object(a.reference_by_reason))) {
+    if (!(REFERENCE_REASONS as readonly string[]).includes(code) || count(n) < 1) invalid();
+    byReason[code] = n as number;
+  }
+  const out = { static_analysis: count(a.static_analysis), structure: count(a.structure), duplication: count(a.duplication),
+    secrets: count(a.secrets), code_review: count(a.code_review), reference: count(a.reference), byReason };
+  if (Object.values(byReason).reduce((x, y) => x + y, 0) !== out.reference) invalid();
   return out;
 }
 
@@ -540,6 +575,7 @@ export function parseAnalysisReport(
       location,
       severity: nullable(o.raw_severity),
       suppressed: o.suppressed === true,
+      ...(o.reference == null || !graded(builderVersion) ? {} : { reference: referenceCode(o.reference) }),
       pathClass: o.path_class === undefined ? null : (() => {
         const c = str(o.path_class);
         // Only builder 23 on, only for a located observation, one of the five classes.
@@ -736,6 +772,7 @@ export function parseAnalysisReport(
     counts,
     metricObservations,
     priorities,
+    ...(s.areas == null || !graded(builderVersion) ? {} : { areas: areaCounts(s.areas) }),
     findings,
     observations,
     tasks,

@@ -666,7 +666,8 @@ var koSectionLabels = map[string]string{
 	"col.count":            "수",
 	"col.value":            "값",
 
-	"secrets.lead": "비밀정보 탐지는 위치와 규칙만 기록합니다. 값과 그 일부·hash는 저장하지 않습니다.",
+	"secrets.lead":           "비밀정보 탐지는 위치와 규칙만 기록합니다. 값과 그 일부·hash는 저장하지 않습니다.",
+	"secrets.excluded_files": "스냅샷이나 탐지에서 빠진 비밀정보 파일 %d개: %s",
 	"secrets.location_verified_against_source_manifest": "스냅샷 위치 확인",
 	"secrets.location_unresolved":                       "위치 미확인",
 	"secrets.location_not_verified":                     "위치 미확인",

@@ -836,6 +836,9 @@ func (v secView) summarySecrets(b secBlock) secBlock {
 			p.Empty = ""
 		}
 	}
+	if n := len(sc.ExcludedFiles); n > 0 {
+		p.Paras = append(p.Paras, tf(l, "secrets.excluded_files", n, strings.Join(sc.ExcludedFiles, ", ")))
+	}
 	parts = append(parts, p)
 	b.Parts = parts
 	return b

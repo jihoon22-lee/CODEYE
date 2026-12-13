@@ -547,7 +547,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 	// Secrets.
 	sc := r.Secrets
 	sb := secBlock{ID: SectionSecrets, Title: title(SectionSecrets), State: states[SectionSecrets]}
-	sb.Parts = append(sb.Parts, secPart{Paras: []string{stageLine(l, sc.Stage), l.Label("secrets.lead"), v.modelInputText(sc)}, Counts: countsOf(l, SectionSecrets, overviewCounts(r, SectionSecrets), countOrder[SectionSecrets])})
+	secretParas := []string{stageLine(l, sc.Stage), l.Label("secrets.lead"), v.modelInputText(sc)}
+	if n := len(sc.ExcludedFiles); n > 0 {
+		secretParas = append(secretParas, tf(l, "secrets.excluded_files", n, strings.Join(sc.ExcludedFiles, ", ")))
+	}
+	sb.Parts = append(sb.Parts, secPart{Paras: secretParas, Counts: countsOf(l, SectionSecrets, overviewCounts(r, SectionSecrets), countOrder[SectionSecrets])})
 	sb.Parts = append(sb.Parts, v.tasksPart(l.Label("secrets.tasks"), sc.TaskKeys))
 	dt := &secTable{Head: []string{l.Label("col.rule"), l.Label("col.location"), l.Label("col.evidence_state"), l.Label("col.finding")}, ObservationIDs: []string{}}
 	for _, x := range sc.Detections {
@@ -1262,7 +1266,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{end}}{{if .Refuted}}<div><dt>{{.RefutedLabel}}</dt><dd data-keyfact="refuted">{{.Refuted}}</dd></div>
 {{end}}<div class="kf-gaps{{if .Gaps}} kf-warn{{end}}"><dt>{{.GapsLabel}}</dt><dd data-keyfact="gaps">{{.Gaps}}</dd></div>
 </dl>{{end}}{{end}}{{end}}
-{{define "finding_rows"}}<ul>{{range .}}<li data-severity="{{.Severity}}"><span class="fi-severity">{{.SeverityLabel}}</span>{{if .Link}}<a class="fi-title" href="#{{.Link}}">{{.Title}}</a>{{else}}<span class="fi-title">{{.Title}}</span>{{end}}<span class="fi-meta">{{with .Location}}<code>{{.}}</code>{{end}}{{with .Producer}}<span class="fi-ai">{{.}}</span>{{end}}{{with .Validation}}<span>{{.}}</span>{{end}}</span></li>
+{{define "finding_rows"}}<ul>{{range .}}<li data-severity="{{.Severity}}"><span class="fi-severity">{{.SeverityLabel}}</span>{{if .Link}}<a class="fi-title" href="#{{.Link}}">{{.Title}}</a>{{else}}<span class="fi-title">{{.Title}}</span>{{end}}<span class="fi-meta">{{with .Location}}<code>{{.}}</code>{{end}}{{with .Producer}}<span>{{.}}</span>{{end}}{{with .AI}}<span class="fi-ai">{{.}}</span>{{end}}{{with .Validation}}<span>{{.}}</span>{{end}}</span></li>
 {{end}}</ul>{{end}}
 {{define "finding_index"}}{{with .FindingIndex}}{{if or .Rows .Reference .Judged}}<section class="report-finding-index" aria-labelledby="finding-index-heading">
 <h3 id="finding-index-heading">{{.Heading}}</h3>

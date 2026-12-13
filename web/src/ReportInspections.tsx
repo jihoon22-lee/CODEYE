@@ -359,7 +359,7 @@ function CloneRows({ groups, selection }: { groups: Observation[][]; selection: 
   })}</>;
 }
 
-export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapTasks?: Set<string>; openGap?: (key: string) => void; sections: Pick<Sections, 'staticAnalysis' | 'metrics'>; byID: Map<string, Observation> }) {
+export function MeasurementReading({ sections, byID, gapTasks, openGap, graded = false }: { graded?: boolean; gapTasks?: Set<string>; openGap?: (key: string) => void; sections: Pick<Sections, 'staticAnalysis' | 'metrics'>; byID: Map<string, Observation> }) {
   const [value, set] = useState<string | null>(null);
   const selection = { value, set };
   const tools = sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sections.metrics.tasks.includes(tool.task));
@@ -374,7 +374,9 @@ export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapT
         (b.metric?.value ?? 0) - (a.metric?.value ?? 0));
     const legacy = rows.filter(o => thirdParty(o.location) || thirdParty(o.metric?.counterpart)).length;
     const clones = name === 'duplicated_lines' ? cloneGroups(rows) : null;
-    const first = rows.slice(0, 5);
+    // A graded revision (builder 36 on) shows its default list and folds the reference results.
+    if (graded) rows.sort((a, b) => Number(a.reference !== undefined) - Number(b.reference !== undefined));
+    const first = graded ? rows.filter(o => o.reference === undefined) : rows.slice(0, 5);
     return <section key={tool.task} className="report-inspections">
       <h6>{m?.label ?? tool.task}</h6>
       <p><strong>{m?.engine ?? id}</strong> {tool.version && <code>{tool.version}</code>}
@@ -404,7 +406,7 @@ export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapT
       {name === 'cyclomatic_complexity' && rows.length > 0 && <>
         <MetricRows rows={first} name={name} selection={selection} />
         {rows.length > first.length && <details className="report-more">
-          <summary>{i.otherLocations(rows.length - first.length)}</summary>
+          <summary>{graded ? reportKo.keyFacts.measurementReference(rows.length - first.length) : i.otherLocations(rows.length - first.length)}</summary>
           <MetricRows rows={rows.slice(first.length)} name={name} selection={selection} />
         </details>}
       </>}

@@ -125,6 +125,8 @@ type exportFindingRow struct {
 	// lists).
 	Link                           string
 	Location, Producer, Validation string
+	// AI marks an AI item in a graded revision (Producer is then empty).
+	AI string
 }
 
 func (v secView) FindingIndex() exportFindingIndex {
@@ -155,7 +157,7 @@ func (v secView) FindingIndex() exportFindingIndex {
 			// by the AI review); a judged one shows its judgement.
 			row.Validation = ""
 			if ai[f.ID] {
-				row.Producer = l.Label("keyfacts.producer_model")
+				row.AI = l.Label("keyfacts.producer_model")
 				row.Validation = lab(l, "validation", f.Validation)
 			}
 			if hiddenDisposition[f.Disposition] {

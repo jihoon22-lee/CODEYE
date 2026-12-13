@@ -1,5 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { sourceEvidenceURL, type AnalysisReport } from './analysisReport';
+import { AREAS, REFERENCE_REASONS, sourceEvidenceURL, type AnalysisReport } from './analysisReport';
+import { codeLabels } from './locales/codeLabels';
 import type { Citation } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
 import { ko as app } from './locales/ko';
@@ -39,7 +40,25 @@ export function useRailHeight(article: RefObject<HTMLElement | null>, rail: RefO
 // The result in numbers, read from the structured findings: how many, how severe, how many were refuted
 // and how many parts of the analysis have a gap. A count of zero gaps is not a pass (the gap list says what ran).
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
+// From builder 36 the numbers are the stored area counts (summary.areas): the default list by area,
+// then one folded line with the reference count and its reasons.
+function AreaFacts({ report, areas }: { report: AnalysisReport; areas: NonNullable<AnalysisReport['areas']> }) {
+  const gaps = report.sections?.gaps.length ?? null;
+  const reasons = REFERENCE_REASONS.filter(code => (areas.byReason[code] ?? 0) > 0);
+  return <div className="report-keyfacts-block">
+    <dl className="report-keyfacts kf-areas" aria-label={t.keyFacts.label}>
+      {AREAS.map(area => <div key={area} className="kf-area"><dt>{codeLabels.areas[area]}</dt><dd data-area={area}>{areas[area]}</dd></div>)}
+      {gaps !== null && <div className={gaps > 0 ? 'kf-gaps kf-warn' : 'kf-gaps'}><dt>{t.keyFacts.gaps}</dt><dd>{gaps}</dd></div>}
+    </dl>
+    <details className="kf-reference">
+      <summary>{codeLabels.areas.reference} <b data-area="reference">{areas.reference}</b></summary>
+      {reasons.length > 0 && <ul>{reasons.map(code => <li key={code}>{codeLabels.reference[code]} <b>{areas.byReason[code]}</b></li>)}</ul>}
+    </details>
+  </div>;
+}
+
 export function ReportKeyFacts({ report }: { report: AnalysisReport }) {
+  if (report.areas) return <AreaFacts report={report} areas={report.areas} />;
   const open = report.findings.filter(f => f.validation !== 'refuted');
   const refuted = report.findings.length - open.length;
   const gaps = report.sections?.gaps.length ?? null;

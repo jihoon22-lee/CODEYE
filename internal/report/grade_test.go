@@ -192,10 +192,10 @@ func TestGradesValidation(t *testing.T) {
 		"no counts":         func(r *Report) { r.Summary.Areas = nil },
 		"excluded unsorted": func(r *Report) { s := *r.Secrets; s.ExcludedFiles = []string{"b/.env", "a/.env"}; r.Secrets = &s },
 		"excluded, builder 35": func(r *Report) {
+			atBuilder(r, "35")
 			s := *r.Secrets
 			s.ExcludedFiles = []string{".env"}
 			r.Secrets = &s
-			atBuilder(r, "35")
 		},
 	} {
 		x := r
@@ -214,6 +214,39 @@ func TestSecretNamedFilesAreListed(t *testing.T) {
 	}
 	if got := secretNamedFiles(source.Manifest{}); got != nil {
 		t.Errorf("no excluded file: %v", got)
+	}
+	// The secrets section says it in one line, in every export.
+	r := exampleReport(t)
+	sc := *r.Secrets
+	sc.ExcludedFiles = []string{".ssh", "app/.env"}
+	r.Secrets = &sc
+	want := tf(Korean, "secrets.excluded_files", 2, ".ssh, app/.env")
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		md := RenderMarkdownAt(r, "0", Korean, detail)
+		if !strings.Contains(string(md), mdText(want)) {
+			t.Errorf("%s Markdown lacks %q", detail, mdText(want))
+		}
+		html, err := RenderHTMLAt(r, "0", Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(html), "스냅샷이나 탐지에서 빠진 비밀정보 파일 2개") {
+			t.Errorf("%s HTML lacks the line", detail)
+		}
+	}
+}
+
+// Every area and reference code has its short label.
+func TestAreaAndReferenceLabels(t *testing.T) {
+	for _, code := range append(slices.Clone(Areas), "reference") {
+		if _, ok := Korean.Labels["area."+code]; !ok {
+			t.Errorf("no label for area %s", code)
+		}
+	}
+	for _, code := range ReferenceReasons {
+		if _, ok := Korean.Labels["reference."+code]; !ok {
+			t.Errorf("no label for reference %s", code)
+		}
 	}
 }
 

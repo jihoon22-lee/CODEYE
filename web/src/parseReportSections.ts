@@ -174,6 +174,8 @@ export type Sections = {
     tasks: string[];
     modelInput: string;
     detections: { observation: string; rule: string; place: string; finding: string | null }[];
+    // Secret-named files left out of the snapshot or the scan (builder 36 on, excluded_files).
+    excludedFiles: string[];
   };
   codeReview: {
     citations: Citation[];
@@ -898,6 +900,9 @@ export function parseSections(
           finding: nullable(x.finding_id),
         };
       }),
+      // Builder 36 on (an earlier revision cannot hold them; the server's reader refuses them).
+      excludedFiles: /^(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(String(r.builder == null ? '' : object(r.builder).version))
+        ? array(sc.excluded_files ?? [], str) : [],
     },
     codeReview: {
       citations: array(cr.evidence ?? [], v => citation(v, includesCode, expandedDocuments)),

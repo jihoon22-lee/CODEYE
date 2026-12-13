@@ -890,7 +890,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         <StageLine stage={m.stage} />
         <p>{s.metricsLead}</p>
         <ReportGoDependencies graphs={m.goDependencies ?? []} />
-        <MeasurementReading gapTasks={gapTasks} openGap={() => go('gaps')} sections={sections} byID={byID} />
+        <MeasurementReading gapTasks={gapTasks} openGap={() => go('gaps')} sections={sections} byID={byID} graded={report.areas !== undefined} />
         <details><summary>{inspectionsKo.counts}</summary><SectionCounts sections={sections} keyName="metrics" /></details>
       </>
     ),
@@ -903,6 +903,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
             ? s.modelInputUnusable(unusableScreen.key, label(s.taskStatus, unusableScreen.status), unusableScreen.reason ? explainReason(unusableScreen.reason) : '—')
             : label(s.modelInput, sc.modelInput)}
         </p>
+        {sc.excludedFiles.length > 0 && <p data-secrets-excluded={sc.excludedFiles.length}>{t.keyFacts.secretsExcluded(sc.excludedFiles.length, sc.excludedFiles.join(', '))}</p>}
         <SectionCounts sections={sections} keyName="secrets" />
         <Table
           head={[s.col.task, s.col.status, s.col.reason]}

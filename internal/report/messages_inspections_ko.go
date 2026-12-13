@@ -138,6 +138,7 @@ func init() {
 		"measurement.unlocated":                       "위치를 확인할 수 없음",
 		"measurement.full":                            "나머지 %d개 위치는 전체 보기에서 확인할 수 있습니다.",
 		"measurement.other_locations":                 "나머지 %d개 위치 보기",
+		"measurement.reference":                       "참고 %d개 위치",
 	} {
 		Korean.Labels[k] = v
 	}
