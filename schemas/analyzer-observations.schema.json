@@ -72,7 +72,7 @@
       "files_skipped": {"type": "integer", "minimum": 0},
       "files_unlisted": {"type": "integer", "minimum": 0},
       "units": {"type": "object", "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"}, "additionalProperties": {"type": "integer", "minimum": 0}},
-      "units_not_analyzed": {"type": "array", "minItems": 1, "maxItems": 64, "description": "성공한 작업이 빼고 분석한 단위(Go 패키지 전체 또는 그 시험 파일)와 사유(docs/DECISIONS.md A155). 없으면 생략한다.", "items": {"type": "object", "additionalProperties": false, "required": ["unit", "path", "scope", "reason"], "properties": {"unit": {"type": "string", "minLength": 1, "maxLength": 512}, "path": {"$ref": "#/$defs/reldir"}, "scope": {"enum": ["package", "test_files"]}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}}},
+      "units_not_analyzed": {"type": "array", "minItems": 1, "maxItems": 64, "description": "성공한 작업이 빼고 분석한 단위(Go 패키지 전체 또는 그 테스트 파일)와 사유(docs/DECISIONS.md A155). 없으면 생략한다.", "items": {"type": "object", "additionalProperties": false, "required": ["unit", "path", "scope", "reason"], "properties": {"unit": {"type": "string", "minLength": 1, "maxLength": 512}, "path": {"$ref": "#/$defs/reldir"}, "scope": {"enum": ["package", "test_files"]}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}}},
     "observations": {"type": "array", "items": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "rule_id", "category", "raw_severity", "raw_message", "path", "location", "location_state", "related", "raw_ref", "unit", "suggested_fix_count", "suppressed"],

@@ -421,7 +421,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 		compiled, ok := run(ExecCompiled, CompiledArgs(pt.Patterns)...)
 		in.Compiled = compiled
 		writeFailed = writeFailed || (compiled != nil && !ok)
-		split, parsed := splitOf(compiled, in.List)
+		split, parsed := SplitOf(compiled, in.List)
 		flags, overlayErr := "", error(nil)
 		if parsed && len(split.NoTests) > 0 {
 			stream, _, _ := ParseList(in.List.Stdout.Data)
@@ -582,9 +582,9 @@ func workspaceDrift(workspace string, files map[string]source.Entry, modules []s
 	return drift
 }
 
-// splitOf reads the compile probe against the task's go list: the packages
+// SplitOf reads the compile probe against the task's go list: the packages
 // the list reported are the ones classified.
-func splitOf(compiled, list *executor.Result) (Split, bool) {
+func SplitOf(compiled, list *executor.Result) (Split, bool) {
 	if compiled == nil || list == nil || !pack.ExitedZero(compiled) || !pack.StreamsComplete(compiled) {
 		return Split{}, false
 	}

@@ -142,7 +142,7 @@ var DeniedByDefault = []string{
 	"tsconfig_outside_snapshot", "tsconfig_write_option", "type_check_without_dependencies", "type_error",
 	"type_stubs_missing", "unattributed_observation_unit", "unattributed_parse_error",
 	"unattributed_vet_package_key", "unbalanced", "unknown_candidate_id", "unknown_review_role", "unknown_task",
-	"unknown_tool", "unlisted_files", "unlisted_go_files", "unparsable_files_not_analyzed",
+	"unknown_tool", "unlisted_files", "unlisted_go_files", "unparsable_files_not_analyzed", "unused_findings_dropped_without_tests",
 	"unrecognized_artifact", "unrecorded_execution_ignored", "unresolved_observation_location",
 	"unsupported_constraint", "verification_budget_exceeded", "verification_call_failed",
 	"verification_excerpt_hashes_omitted", "verification_list_trimmed", "verification_not_completed",

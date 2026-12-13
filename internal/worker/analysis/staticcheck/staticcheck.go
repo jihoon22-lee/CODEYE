@@ -391,7 +391,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		// Packages that do not type-check stopped the run: ask which
 		// compile and check those once more (A155).
 		in.Compiled = exec(govet.ExecCompiled, goExe, govet.CompiledArgs(pt.Patterns)...)
-		split, parsed := splitOf(in.Compiled, in.List)
+		split, parsed := govet.SplitOf(in.Compiled, in.List)
 		flags, overlayErr := "", error(nil)
 		if parsed && len(split.NoTests) > 0 {
 			list, _, _ := govet.ParseList(in.List.Stdout.Data)
@@ -428,20 +428,4 @@ var Selection = []string{"-checks", Checks, "-tests=true", "-show-ignored"}
 // CheckArgs is the staticcheck argv after the executable.
 func CheckArgs(patterns []string) []string {
 	return append(append([]string{"-f", "json"}, Selection...), patterns...)
-}
-
-// splitOf reads the compile probe against the task's go list.
-func splitOf(compiled, list *executor.Result) (govet.Split, bool) {
-	if compiled == nil || list == nil || !pack.ExitedZero(compiled) || !pack.StreamsComplete(compiled) {
-		return govet.Split{}, false
-	}
-	pkgs, unparsed, _ := govet.ParseList(list.Stdout.Data)
-	if unparsed != 0 {
-		return govet.Split{}, false
-	}
-	listed := make([]string, 0, len(pkgs))
-	for _, p := range pkgs {
-		listed = append(listed, p.ImportPath)
-	}
-	return govet.ParseCompiled(compiled.Stdout.Data, listed)
 }

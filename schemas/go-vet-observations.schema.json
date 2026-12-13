@@ -54,7 +54,7 @@
         "go_files": {"type": "array", "items": {"$ref": "#/$defs/relpath"}},
         "ignored_go_files": {"type": "array", "items": {"$ref": "#/$defs/relpath"}},
         "errors": {"type": "array", "items": {"type": "string"}},
-        "test_files_not_analyzed": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/relpath"}, "description": "두 번째 실행이 빼고 분석한 이 패키지의 시험 파일(A155). go_files에 없다. 없으면 생략한다."}
+        "test_files_not_analyzed": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/relpath"}, "description": "두 번째 실행이 빼고 분석한 이 패키지의 테스트 파일(A155). go_files에 없다. 없으면 생략한다."}
       }}},
     "coverage": {"type": "object", "additionalProperties": false, "required": ["go_files_in_scope", "processed_go_files", "ignored_go_files", "unlisted_go_files", "packages"], "properties": {
       "go_files_in_scope": {"type": "integer", "minimum": 0},
@@ -62,7 +62,7 @@
       "ignored_go_files": {"type": "integer", "minimum": 0},
       "unlisted_go_files": {"type": "integer", "minimum": 0},
       "packages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
-      "units_not_analyzed": {"type": "array", "minItems": 1, "maxItems": 64, "description": "성공한 작업이 빼고 분석한 단위(Go 패키지 전체 또는 그 시험 파일)와 사유(docs/DECISIONS.md A155). 없으면 생략한다.", "items": {"type": "object", "additionalProperties": false, "required": ["unit", "path", "scope", "reason"], "properties": {"unit": {"type": "string", "minLength": 1, "maxLength": 512}, "path": {"$ref": "#/$defs/reldir"}, "scope": {"enum": ["package", "test_files"]}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}}},
+      "units_not_analyzed": {"type": "array", "minItems": 1, "maxItems": 64, "description": "성공한 작업이 빼고 분석한 단위(Go 패키지 전체 또는 그 테스트 파일)와 사유(docs/DECISIONS.md A155). 없으면 생략한다.", "items": {"type": "object", "additionalProperties": false, "required": ["unit", "path", "scope", "reason"], "properties": {"unit": {"type": "string", "minLength": 1, "maxLength": 512}, "path": {"$ref": "#/$defs/reldir"}, "scope": {"enum": ["package", "test_files"]}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}}},
     "observations": {"type": "array", "items": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "tool", "tool_version", "rule_id", "raw_severity", "raw_message", "path", "location", "location_state", "raw_ref", "package_key", "suggested_fix_count", "related_count"],

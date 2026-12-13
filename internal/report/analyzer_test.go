@@ -502,3 +502,47 @@ make_validators()["report.schema.json"].validate(json.load(sys.stdin))`)
 		}
 	})
 }
+
+// TC-1341: a succeeded task that left packages out names each one in a
+// gap line, the package and why; a go vet document carries the list only
+// after its second pass.
+func TestUnitsNotAnalyzedGaps(t *testing.T) {
+	sc := staticcheckTask(t)
+	sc.doc["coverage"].(map[string]any)["units_not_analyzed"] = []any{
+		map[string]any{"unit": "example.test/sc/typeerr", "path": "typeerr", "scope": "package", "reason": "failed_typecheck"},
+		map[string]any{"unit": "example.test/sc/only", "path": "only", "scope": "test_files", "reason": "tests_failed_typecheck"},
+	}
+	r := build(t, analyzerFixture(t, nil, goVet(t), sc).in, DefaultRegistry())
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"staticcheck · typeerr": GapPackagesNotAnalyzed + "/failed_typecheck", "staticcheck · only": GapPackageTestsNotAnalyzed + "/tests_failed_typecheck"}
+	for _, g := range r.Gaps {
+		if g.Code == GapPackagesNotAnalyzed || g.Code == GapPackageTestsNotAnalyzed {
+			if g.Section != SectionStaticAnalysis || want[deref(g.Subject)] != g.Code+"/"+deref(g.Detail) {
+				t.Fatalf("gap %+v", g)
+			}
+			delete(want, deref(g.Subject))
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing gaps %v", want)
+	}
+	md := string(RenderMarkdown(r, "", Korean))
+	if os.Getenv("DUMPMD") != "" {
+		t.Log(md)
+	}
+	if !strings.Contains(md, "staticcheck · typeerr") || !strings.Contains(md, "staticcheck · only") {
+		t.Fatal("markdown lacks the gap lines")
+	}
+
+	// The same list on a one-pass go vet document is not its own output.
+	vet := goVet(t)
+	vet.doc["coverage"].(map[string]any)["units_not_analyzed"] = []any{
+		map[string]any{"unit": "example.test/x", "path": "x", "scope": "package", "reason": "failed_typecheck"},
+	}
+	r = build(t, analyzerFixture(t, nil, vet).in, DefaultRegistry())
+	if slices.ContainsFunc(r.Gaps, func(g Gap) bool { return g.Code == GapPackagesNotAnalyzed }) {
+		t.Fatal("a one-pass go vet document named packages it left out")
+	}
+}
