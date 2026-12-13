@@ -2364,6 +2364,7 @@
   - 분석한 패키지가 하나도 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류·모듈 없음은 바뀌지 않는다.
   - 뺀 패키지의 결함은 관찰 없이 빠진다. 그 사실은 공백 줄과 제약으로 보인다. 시험 파일만 뺀 패키지는 시험 파일의 진단과 미사용 코드 검사가 없다.
   - 컴파일 확인과 두 번째 실행만큼 시간이 늘어난다. 공백 목록은 64개까지다.
+- 관찰 문서는 선택 필드(`coverage.units_not_analyzed`, go vet inventory의 `test_files_not_analyzed`)와 실행 이름(`go.list.compiled`, `go.vet.split`, `staticcheck.split`, `go.list.split`, `errcheck.split`)만 더한다. 두 번째 실행이 없는 문서는 전과 같으므로 schema 버전은 그대로다.
 - 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 패키지의 관찰과 함께 성공하는 것이므로 규칙 팩 버전과 보고서 builder 버전은 올리지 않는다.
 - 자세한 동작: [타입 오류 패키지를 뺀 두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행), [go vet](ANALYZERS.md#go-vet), [Staticcheck](ANALYZERS.md#staticcheck)
 
@@ -2373,7 +2374,7 @@
   - `lockfile_outdated`일 때만 한 번 더 설치한다. 같은 attempt 작업 사본, 같은 위치·캐시·레지스트리·proxy·재시도 값과 환경이고 `--ignore-scripts`와 pnpmfile 무시도 그대로다. 바뀌는 것은 lockfile 방식 하나다(pnpm `--no-frozen-lockfile`, yarn 1 `--pure-lockfile`, npm `install --no-save`).
   - 다시 시도하기 전에 첫 설치의 트리를 지운다. 끝나면 설치 루트의 lockfile을 스냅샷 바이트로 되돌린 뒤 drift를 검사한다. 관리자가 고친 lockfile은 작업 사본 안에서만 있다가 지워지고, 원본 경로와 스냅샷은 그대로다.
   - 성공한 기록은 `prepared`, `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`이다. tsc·type-aware ESLint는 그 트리로 타입을 검사하고 `lockfile_not_frozen`을 함께 남긴다. 보고서는 환경 공백 `lockfile_not_frozen`(그 받기 작업)을 `dependency_versions_not_pinned` 대신 보인다.
-  - 다른 사유는 다시 시도하지 않는다. 다시 시도가 실패하면 그 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드와 오프라인 노드의 규칙은 바뀌지 않는다.
+  - 다른 사유는 다시 시도하지 않는다. 다시 시도가 실패하면 그 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
 - 근거:
   - 맞지 않는 lockfile 하나가 그 언어의 타입 검사 전체를 없애는 것보다, 버전이 다를 수 있다는 한계를 적고 결과를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
   - 고정하지 않은 설치도 lockfile이 고정한 항목은 대부분 그대로 쓴다(pnpm, yarn은 맞는 항목을 유지한다). lockfile을 아예 읽지 않는 설치(`--no-lockfile`, `--no-package-lock`)보다 프로젝트의 버전에 가깝다.

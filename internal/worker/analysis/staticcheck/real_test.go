@@ -359,3 +359,13 @@ func TestRealStaticcheckVetOverlapExcluded(t *testing.T) {
 		t.Fatalf("overlap fixture rules %v", rules)
 	}
 }
+
+// TC-1338: when no package compiles the probe leaves nothing to check again
+// and the task stays failed/package_errors.
+func TestRealStaticcheckNothingCompiles(t *testing.T) {
+	testStaticcheck(t)
+	fx := newFixture(t, "", typeOnlyFiles(), domain.Scope{})
+	res := packtest.RunTask(t, newAnalyzer(t, ""), fx.Job, "staticcheck", &executor.Executor{})
+	capture(t, "typeonly", res)
+	checkNothingCompiles(t, fx, res)
+}

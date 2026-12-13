@@ -17,9 +17,11 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => { await page?.close(); });
 
 // The project opens under the name of the folder or repository (its last path segment).
-async function analyze(target: string) {
+// choose runs between typing the address and starting (the advanced choices).
+async function analyze(target: string, choose?: () => Promise<void>) {
   await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '프로젝트', exact: true }).click();
   await page.getByLabel('폴더 경로 또는 Git 주소', { exact: true }).fill(target);
+  if (choose) await choose();
   await page.getByRole('button', { name: '분석', exact: true }).click();
   const name = target.replace(/\/+$/, '').split('/').pop()!;
   await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
@@ -53,9 +55,17 @@ test('a folder path goes straight to its run, and the report opens with what wou
 test('a GitHub address is analyzed the same way; turning the build scripts on retries it', async () => {
   // Two analyses end to end (the waits below allow 150 s each).
   test.setTimeout(330_000);
-  await analyze(env.CODEYE_TEST_START_REPO!);
+  // The owner's Git repository runs build scripts by default (A157); the hint is checked on a
+  // registration that turned them off.
+  const buildHint = !!env.CODEYE_TEST_START_BUILD_HINT;
+  await analyze(env.CODEYE_TEST_START_REPO!, async () => {
+    await page.locator('summary').filter({ hasText: /^고급$/ }).click();
+    const box = page.getByRole('checkbox', { name: '저장소의 빌드 스크립트 실행' });
+    await expect(box).toBeChecked();
+    if (buildHint) await box.uncheck();
+  });
   await expect(page.getByRole('article', { name: '분석 보고서' })).toBeVisible({ timeout: 150_000 });
-  if (!env.CODEYE_TEST_START_BUILD_HINT) return;
+  if (!buildHint) return;
   const hints = page.getByRole('group', { name: /^더 나은 결과를 얻으려면 · \d+건$/ });
   await expect(hints.locator(':scope > summary')).toBeVisible();
   await expect(hints).toContainText('저장소의 빌드 스크립트 실행');

@@ -945,7 +945,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 바뀌는 것은 lockfile 방식 하나다. pnpm은 `--no-frozen-lockfile`, yarn 1은 `--pure-lockfile`(lockfile을 읽고 쓰지 않음), npm은 `ci` 대신 `install --no-save`(lockfile을 읽고 쓰지 않음)다. `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다. 실행 이름은 `<관리자>.install_unfrozen`이다.
   - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
   - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`(맞지 않는 lockfile의 수라서)이며 `counts.prepared`는 설치된 최상위 패키지 수다. tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다. 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
-  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드와 오프라인 노드의 규칙은 첫 설치와 같다(다시 시도도 같은 레지스트리만 쓴다).
+  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
 - **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측). 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함). yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
 - **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
 - **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
@@ -1379,7 +1379,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 
 `partial_parse`는 실패했는데 vet stdout을 일부 읽은 경우에만 true다. 오프라인에서 의존 모듈이 없으면 내려받지 않고 `dependency_unavailable`(또는 `go_modules_not_cached`)이며 빈 scratch 모듈 캐시에 모듈 파일이 생기지 않는다(go 명령은 `cache/download/…/@v/<버전>.lock` 잠금 파일만 만든다).
 
-**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
+**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 두 번째 실행이 더한 실행 이름(`go.list.compiled`·`go.vet.split`)과 선택 필드(`coverage.units_not_analyzed`, inventory의 `test_files_not_analyzed`) 말고는 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
 
 - `rule_id`는 analyzer 이름이고 `raw_severity`는 항상 null이다. 메시지의 workspace 접두는 상대 경로로, GOROOT·모듈 캐시·scratch·스냅샷 경로는 `$GOROOT` 같은 이름으로 바꾼다.
 - ID는 `obs_` + sha256(도구, package key, rule, 정규화 위치, 메시지, 같은 튜플 순번) 앞 20자다. `raw_ref`는 `go.vet` stdout의 sha256, 최상위 값 순번, RFC 6901 JSON pointer, byte 범위다. `stream_index`는 ID에 넣지 않는다.

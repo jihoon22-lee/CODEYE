@@ -579,3 +579,23 @@ func TestRealVetSplitTestsAndDependents(t *testing.T) {
 		t.Fatalf("nothing analyzable: %s/%s", res.Status, res.Reason)
 	}
 }
+
+// TC-1336: when every package fails to type-check the compile probe runs
+// but nothing is left to vet again: the task stays failed/package_errors,
+// with the first go.vet and the probe recorded and no second run.
+func TestRealVetNothingCompiles(t *testing.T) {
+	fx := newFixture(t, "", map[string]string{"go.mod": "module example.test/probe\n\ngo 1.22\n", "typeerr/t.go": fixType}, domain.Scope{})
+	h := newHandler(t, Config{})
+	res := runAll(t, h, fx.Job, &executor.Executor{})["go-vet"]
+	doc, _ := readDoc(t, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors || contains(res.Limitations, LimPackagesNotAnalyzed) || doc.Coverage.UnitsNotAnalyzed != nil {
+		t.Fatalf("status = %s/%s %v %+v", res.Status, res.Reason, res.Limitations, doc.Coverage.UnitsNotAnalyzed)
+	}
+	names := []string{}
+	for _, e := range doc.Executions {
+		names = append(names, e.Name)
+	}
+	if strings.Join(names, ",") != "go.version,go.modedit,go.list,go.vet,go.list.compiled" {
+		t.Fatalf("executions %v", names)
+	}
+}

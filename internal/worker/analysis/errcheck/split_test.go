@@ -68,27 +68,7 @@ func (f splitCheck) Run(ctx context.Context, spec executor.Spec) executor.Result
 // build overlay named in GOFLAGS, never in the argv), and the task
 // succeeds with the left-out packages in coverage.units_not_analyzed.
 func TestSplitChecksThePackagesThatCompile(t *testing.T) {
-	exe := os.Getenv("CODEYE_TEST_ERRCHECK")
-	var specs []executor.Spec
-	var runner executor.Runner = &executor.Executor{}
-	if exe == "" {
-		exe = filepath.Join(t.TempDir(), "errcheck")
-		if err := os.WriteFile(exe, []byte("not executed\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		runner = splitCheck{real: runner, exe: exe, specs: &specs}
-	}
-	g, err := govet.New(govet.Config{GoExecutable: packtest.GoExecutable(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := New(exe, g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Probe(context.Background(), runner, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
+	a, runner, specs := splitAnalyzer(t)
 	f := packtest.NewFixture(t, "", splitFiles(), domain.Scope{Kind: "full"})
 	r := packtest.RunTask(t, a, f.Job, Name, runner)
 	if r.Status != domain.TaskSucceeded || !slices.Contains(r.Limitations, govet.LimPackagesNotAnalyzed) || !slices.Contains(r.Limitations, govet.LimPackageTestsNotAnalyzed) {
@@ -123,11 +103,59 @@ func TestSplitChecksThePackagesThatCompile(t *testing.T) {
 	if !slices.Equal(d.Coverage.UnitsNotAnalyzed, want) {
 		t.Fatalf("units not analyzed %+v", d.Coverage.UnitsNotAnalyzed)
 	}
-	if len(specs) > 0 {
-		last := specs[len(specs)-1]
+	if len(*specs) > 0 {
+		last := (*specs)[len(*specs)-1]
 		if !strings.HasPrefix(last.Env["GOFLAGS"], "-overlay=") || slices.ContainsFunc(last.Args, func(a string) bool { return strings.Contains(a, "overlay") }) ||
 			!slices.Equal(last.Args, []string{"-mod=readonly", "example.org/check/good", "example.org/check/only"}) {
 			t.Fatalf("second run env %q args %v", last.Env["GOFLAGS"], last.Args)
 		}
 	}
+}
+
+// TC-1340: when no package compiles nothing is checked again and the task
+// stays failed/errcheck_packages_unavailable.
+func TestSplitNothingCompiles(t *testing.T) {
+	a, runner, _ := splitAnalyzer(t)
+	files := map[string]string{"go.mod": splitFiles()["go.mod"], "bad/bad.go": splitFiles()["bad/bad.go"]}
+	f := packtest.NewFixture(t, "", files, domain.Scope{Kind: "full"})
+	r := packtest.RunTask(t, a, f.Job, Name, runner)
+	if r.Status != domain.TaskFailed || r.Reason != "errcheck_packages_unavailable" || slices.Contains(r.Limitations, govet.LimPackagesNotAnalyzed) {
+		t.Fatalf("status %s/%s, limits %v", r.Status, r.Reason, r.Limitations)
+	}
+	d, _ := packtest.ReadEnvelope(t, f.Job, r, "CODEYE_ERRCHECK_DUMP")
+	var names []string
+	for _, e := range d.Executions {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, []string{"go.modedit", "go.list", execCheck, govet.ExecCompiled}) || d.Coverage.UnitsNotAnalyzed != nil {
+		t.Fatalf("executions %v, units not analyzed %+v", names, d.Coverage.UnitsNotAnalyzed)
+	}
+}
+
+// splitAnalyzer is errcheck with the real tool when CODEYE_TEST_ERRCHECK
+// names it, otherwise with splitCheck answering for it.
+func splitAnalyzer(t *testing.T) (*Analyzer, executor.Runner, *[]executor.Spec) {
+	t.Helper()
+	exe := os.Getenv("CODEYE_TEST_ERRCHECK")
+	specs := &[]executor.Spec{}
+	var runner executor.Runner = &executor.Executor{}
+	if exe == "" {
+		exe = filepath.Join(t.TempDir(), "errcheck")
+		if err := os.WriteFile(exe, []byte("not executed\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		runner = splitCheck{real: runner, exe: exe, specs: specs}
+	}
+	g, err := govet.New(govet.Config{GoExecutable: packtest.GoExecutable(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(exe, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Probe(context.Background(), runner, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	return a, runner, specs
 }

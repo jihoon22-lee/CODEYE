@@ -529,11 +529,8 @@ func TestUnitsNotAnalyzedGaps(t *testing.T) {
 		t.Fatalf("missing gaps %v", want)
 	}
 	md := string(RenderMarkdown(r, "", Korean))
-	if os.Getenv("DUMPMD") != "" {
-		t.Log(md)
-	}
-	if !strings.Contains(md, "staticcheck · typeerr") || !strings.Contains(md, "staticcheck · only") {
-		t.Fatal("markdown lacks the gap lines")
+	if !strings.Contains(md, "staticcheck · typeerr") || !strings.Contains(md, "staticcheck · only") || strings.Contains(md, "failed\\_typecheck") {
+		t.Fatal("markdown lacks the gap lines or their reason labels")
 	}
 
 	// The same list on a one-pass go vet document is not its own output.
@@ -544,5 +541,79 @@ func TestUnitsNotAnalyzedGaps(t *testing.T) {
 	r = build(t, analyzerFixture(t, nil, vet).in, DefaultRegistry())
 	if slices.ContainsFunc(r.Gaps, func(g Gap) bool { return g.Code == GapPackagesNotAnalyzed }) {
 		t.Fatal("a one-pass go vet document named packages it left out")
+	}
+}
+
+// TC-1336: a go vet task whose compile probe left nothing to vet again
+// records the probe after the first run; the failed document is accepted
+// (not rejected) and its task is a failed-task gap.
+func TestGoVetProbeWithoutSecondRunStaysFailed(t *testing.T) {
+	vet := goVet(t)
+	d := vet.doc
+	execs := d["executions"].([]any)
+	probe := map[string]any{}
+	for k, v := range execs[2].(map[string]any) {
+		probe[k] = v
+	}
+	probe["name"] = "go.list.compiled"
+	d["executions"] = append(execs, probe)
+	d["outcome"] = map[string]any{"task_status": "failed", "exit_class": "execution_error", "reason": "package_errors", "partial_parse": false}
+	d["parse"].(map[string]any)["ok"] = false
+	d["coverage"].(map[string]any)["processed_go_files"] = nil
+	vet.status = "failed"
+	r := build(t, analyzerFixture(t, nil, vet).in, DefaultRegistry())
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range r.Limitations {
+		if strings.HasPrefix(l, LimArtifactRejected) {
+			t.Fatalf("document rejected: %v", r.Limitations)
+		}
+	}
+	row := toolRow(r, "go-vet")
+	if row == nil || row.ExitClass != "execution_error" || !slices.ContainsFunc(r.Gaps, func(g Gap) bool { return g.Code == "task_failed" && deref(g.Subject) == "go-vet" }) {
+		t.Fatalf("row %+v gaps %+v", row, r.Gaps)
+	}
+}
+
+// TC-1336: the published go vet schema takes the document of a second run:
+// six executions, the split run's raw references and stderr failures, the
+// units left out (a root package included) and the test files left out.
+func TestGoVetSplitDocumentMatchesSchema(t *testing.T) {
+	if err := exec.Command("python3", "-c", "import jsonschema, referencing, yaml").Run(); err != nil {
+		t.Skip("python3 with jsonschema is required for schema validation")
+	}
+	d := readDoc(t)
+	execs := d["executions"].([]any)
+	clone := func(i int, name string) map[string]any {
+		m := map[string]any{}
+		for k, v := range execs[i].(map[string]any) {
+			m[k] = v
+		}
+		m["name"] = name
+		return m
+	}
+	d["executions"] = append(execs, clone(2, "go.list.compiled"), clone(3, "go.vet.split"))
+	for _, o := range d["observations"].([]any) {
+		o.(map[string]any)["raw_ref"].(map[string]any)["execution"] = "go.vet.split"
+	}
+	d["stderr_failures"] = []any{map[string]any{"execution": "go.vet.split", "kind": "other", "package": "", "path": nil, "line": 0, "column": 0, "message": "x", "byte_offset": 0}}
+	d["coverage"].(map[string]any)["units_not_analyzed"] = []any{
+		map[string]any{"unit": "example.test/x", "path": ".", "scope": "package", "reason": "failed_typecheck"},
+		map[string]any{"unit": "example.test/x/y", "path": "example.test/x/y", "scope": "package", "reason": "imports_failed_package"},
+		map[string]any{"unit": "example.test/x/z", "path": "z", "scope": "test_files", "reason": "tests_failed_typecheck"},
+	}
+	d["inventory"].([]any)[0].(map[string]any)["test_files_not_analyzed"] = []any{"z/z_test.go"}
+	body, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("python3", "-c", `import json,sys
+sys.path.insert(0,"../../scripts")
+from bundle_checks.common import make_validators
+make_validators()["go-vet-observations.schema.json"].validate(json.load(sys.stdin))`)
+	cmd.Stdin = bytes.NewReader(body)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }

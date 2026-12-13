@@ -466,3 +466,31 @@ func TestReplayModulesNotCached(t *testing.T) {
 		})
 	}
 }
+
+// TC-1338 on captured bytes: nothing compiles, no second check.
+func TestReplayNothingCompiles(t *testing.T) {
+	res, _, r, fx := replay(t, typeOnlyFiles(), "typeonly", nil)
+	if r.checks != 1 {
+		t.Fatalf("%d staticcheck runs", r.checks)
+	}
+	checkNothingCompiles(t, fx, res)
+}
+
+func typeOnlyFiles() map[string]string {
+	return map[string]string{"go.mod": findingFiles()["go.mod"], "typeerr/t.go": fixType}
+}
+
+func checkNothingCompiles(t *testing.T, fx fixture, res analysis.TaskResult) {
+	t.Helper()
+	doc, _ := readEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors || slices.Contains(res.Limitations, govet.LimPackagesNotAnalyzed) || doc.Coverage.UnitsNotAnalyzed != nil {
+		t.Fatalf("status %s/%s %v %+v", res.Status, res.Reason, res.Limitations, doc.Coverage.UnitsNotAnalyzed)
+	}
+	var names []string
+	for _, e := range doc.Executions {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, []string{"go.version", "staticcheck.version", "go.modedit", "go.list", "staticcheck.check", govet.ExecCompiled}) {
+		t.Fatalf("executions %v", names)
+	}
+}

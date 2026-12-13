@@ -343,10 +343,12 @@ func assemble(in assembleInput) Document {
 	var vs vetStream
 	var vetLines []stderrLine
 	vetParsed := false
+	// Run order: the first go vet, the compile probe, then the second run
+	// when there was one.
 	if in.FirstVet != nil {
 		doc.Executions = append(doc.Executions, execSummary(execVet, in.FirstVet))
 	}
-	if in.Compiled != nil {
+	if in.Compiled != nil && in.FirstVet != nil {
 		doc.Executions = append(doc.Executions, execSummary(ExecCompiled, in.Compiled))
 	}
 	if in.Vet != nil {
@@ -354,6 +356,9 @@ func assemble(in assembleInput) Document {
 		vs = parseVetStream(in.Vet.Stdout.Data)
 		vetLines, doc.Parse.StderrLinesDropped = parseStderr(in.Vet.Stderr.Data)
 		vetParsed = vs.UnparsedBytes == 0 && vs.ShapeErrors == 0 && vs.DecodeError == ""
+	}
+	if in.Compiled != nil && in.FirstVet == nil {
+		doc.Executions = append(doc.Executions, execSummary(ExecCompiled, in.Compiled))
 	}
 	doc.Parse.StdoutValues, doc.Parse.EmptyValues = vs.Values, vs.EmptyValues
 	doc.Parse.UnparsedBytes, doc.Parse.ShapeErrors, doc.Parse.DecodeError = vs.UnparsedBytes, vs.ShapeErrors, vs.DecodeError
