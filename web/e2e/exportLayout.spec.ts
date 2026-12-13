@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 // examples/report.json ("HTML" and "HTML 전체", with and without code), which the Go test
 // TestExportedHTMLExampleFiles writes to CODEYE_TEST_EXPORT_DIR (scripts/browser_smoke.py does both).
 // At phone and desktop width the page does not scroll sideways and every limit marker is in view
-// without opening anything; at phone width the finding list comes before the items to check first, at
+// without opening anything (the reference rows of the finding list stay behind their one fold); at phone width the finding list comes before the items to check first, at
 // desktop width the overview has two columns (TC-1087). Printed, every finding and marker is on the page (TC-1088).
 const dir = process.env.CODEYE_TEST_EXPORT_DIR;
 const FILES = ['report-summary.html', 'report-summary-nocode.html', 'report-full.html', 'report-full-nocode.html'];
@@ -61,7 +61,14 @@ for (const file of FILES) {
 
       const index = page.locator('.report-finding-index');
       const actions = page.locator('.report-actions');
-      for (const row of await index.locator('li').all()) await inView(page, row);
+      // The default list is open; the reference rows wait behind one closed fold whose line is in view.
+      const rows = index.locator(':scope > ul > li');
+      expect(await rows.count()).toBeGreaterThan(0);
+      for (const row of await rows.all()) await inView(page, row);
+      const reference = index.locator(':scope > details.fi-fold[data-fold="reference"]');
+      await inView(page, reference.locator(':scope > summary'));
+      await expect(reference.locator(':scope > summary')).toHaveText(/^참고 \d+건$/);
+      expect(await reference.evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
       if (width < 640) expect(await top(index)).toBeLessThan(await top(actions));
       else {
         expect(await top(actions)).toBeLessThan(await top(index));
@@ -74,7 +81,7 @@ for (const file of FILES) {
         expect((await facts.boundingBox())!.y).toBeLessThan(title.y + title.height);
       }
       // A row of the finding list opens the folds around its finding and brings it into view.
-      const link = index.locator('a.fi-title').last();
+      const link = rows.locator('a.fi-title').last();
       const target = page.locator(`[id="${(await link.getAttribute('href'))!.slice(1)}"]`);
       await link.click();
       await expect(target).toBeVisible();
