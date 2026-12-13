@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -184,42 +185,64 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-// TC-67: a type error makes go vet exit 1 with stderr diagnostics; other
-// packages' observations are kept, the task fails with partial_parse.
+// TC-67, TC-1336: a type error makes go vet exit 1 with stderr diagnostics.
+// The second pass (A155) asks which packages compile and vets those again:
+// the task succeeds with the other packages' observations, the failed
+// package stays in the inventory with its state and errors, its files are not
+// processed, and the document names it as not analyzed.
 func TestRealVetTypeErrorPartial(t *testing.T) {
 	files := probeFiles()
 	files["typeerr/t.go"] = fixType
 	fx := newFixture(t, "", files, domain.Scope{})
 	h := newHandler(t, Config{})
 	res := runAll(t, h, fx.Job, &executor.Executor{})["go-vet"]
-	doc, _ := readDoc(t, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors {
-		t.Fatalf("status = %s/%s", res.Status, res.Reason)
+	doc, raw := readDoc(t, res)
+	if res.Status != domain.TaskSucceeded || res.Reason != "" || !contains(res.Limitations, LimPackagesNotAnalyzed) || contains(res.Limitations, LimPackageTestsNotAnalyzed) {
+		t.Fatalf("status = %s/%s %v", res.Status, res.Reason, res.Limitations)
 	}
-	if doc.Outcome.ExitClass != ExitExecutionError || !doc.Outcome.PartialParse {
+	if doc.Outcome.ExitClass != ExitSuccessWithFindings || doc.Outcome.PartialParse || !doc.Parse.OK {
 		t.Fatalf("outcome = %+v", doc.Outcome)
 	}
 	if len(doc.Observations) != 5 {
 		t.Fatalf("observations from other packages must be kept, got %d", len(doc.Observations))
 	}
+	for _, o := range doc.Observations {
+		if o.RawRef.Execution != execVetSplit {
+			t.Fatalf("observation bound to %s", o.RawRef.Execution)
+		}
+	}
 	if got := stateOf(doc, "typeerr"); got != PackageFailedTypecheck {
 		t.Fatalf("typeerr state %q", got)
 	}
-	if got := stateOf(doc, "clean"); got != PackageUnknown {
-		t.Fatalf("clean state %q: a failed run cannot prove other packages clean", got)
+	if got := stateOf(doc, "clean"); got != PackageAnalyzedClean {
+		t.Fatalf("clean state %q", got)
 	}
-	if doc.Coverage.ProcessedGoFiles != nil {
-		t.Fatalf("processed files must be unknown (null)")
+	names := []string{}
+	for _, e := range doc.Executions {
+		names = append(names, e.Name)
 	}
-	found := false
-	for _, f := range doc.StderrFailures {
-		if f.Kind == "typecheck" && f.Path != nil && *f.Path == "typeerr/t.go" && f.Line == 3 {
-			found = true
+	if strings.Join(names, ",") != "go.version,go.modedit,go.list,go.vet,go.list.compiled,go.vet.split" {
+		t.Fatalf("executions %v", names)
+	}
+	if want := []UnitGap{{Unit: "example.test/probe/typeerr", Path: "typeerr", Scope: GapScopePackage, Reason: GapFailedTypecheck}}; !reflect.DeepEqual(doc.Coverage.UnitsNotAnalyzed, want) {
+		t.Fatalf("units not analyzed %+v", doc.Coverage.UnitsNotAnalyzed)
+	}
+	// Processed files exclude the failed package.
+	processed := 0
+	for _, p := range doc.Inventory {
+		if p.State == PackageAnalyzedClean || p.State == PackageAnalyzedWithFindings {
+			processed += len(p.GoFiles)
 		}
 	}
-	if !found {
-		t.Fatalf("stderr failure not mapped: %+v", doc.StderrFailures)
+	if doc.Coverage.ProcessedGoFiles == nil || *doc.Coverage.ProcessedGoFiles != processed || processed >= doc.Coverage.GoFilesInScope {
+		t.Fatalf("processed %v of %d", doc.Coverage.ProcessedGoFiles, doc.Coverage.GoFilesInScope)
 	}
+	// The raw stream keeps the go command's own separator (a backslash,
+	// escaped in JSON, on Windows).
+	if !strings.Contains(string(raw), "typeerr/t.go:3") && !strings.Contains(string(raw), `typeerr\\t.go:3`) && !strings.Contains(string(raw), `typeerr\t.go:3`) {
+		t.Fatal("the failed package's error is not recorded")
+	}
+	assertNoNodePaths(t, raw, fx.Job.Snapshot.WorkspaceDir, fx.Job.Scratch)
 }
 
 // TC-68: offline dependency and toolchain failures are configuration errors,
@@ -493,5 +516,88 @@ func TestRealVetNothingAnalyzable(t *testing.T) {
 	}
 	if doc.Coverage.GoFilesInScope != 2 || doc.Coverage.UnlistedGoFiles != 2 {
 		t.Fatalf("coverage = %+v", doc.Coverage)
+	}
+}
+
+// TC-1337: a package whose test files alone do not type-check is vetted
+// without them (an overlay deletes them for the second run): its own
+// diagnostics are kept, the test files leave go_files and are listed apart,
+// and the task records package_tests_not_analyzed. A package importing one
+// that does not compile is left out as imports_failed_package. With only
+// broken packages the task still fails as before.
+func TestRealVetSplitTestsAndDependents(t *testing.T) {
+	files := map[string]string{
+		"go.mod":      fixGoMod,
+		"a/a.go":      "package a\n\nimport \"fmt\"\n\nfunc P() { fmt.Printf(\"%d\\n\", \"a\") }\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestP(t *testing.T) { _ = onlyWithCgo }\n",
+		"b/b.go":      "package b\n\nfunc B() int { return undefinedThing }\n",
+		"c/c.go":      "package c\n\nimport (\n\t\"fmt\"\n\n\t\"example.test/probe/b\"\n)\n\nfunc C() { fmt.Printf(\"%d\\n\", \"c\"); _ = b.B() }\n",
+		"d/d.go":      "package d\n\nfunc D() int { return 1 }\n",
+	}
+	fx := newFixture(t, "", files, domain.Scope{})
+	h := newHandler(t, Config{})
+	res := runAll(t, h, fx.Job, &executor.Executor{})["go-vet"]
+	doc, raw := readDoc(t, res)
+	if res.Status != domain.TaskSucceeded || !contains(res.Limitations, LimPackagesNotAnalyzed) || !contains(res.Limitations, LimPackageTestsNotAnalyzed) {
+		t.Fatalf("status = %s/%s %v", res.Status, res.Reason, res.Limitations)
+	}
+	if len(doc.Observations) != 1 || doc.Observations[0].Path == nil || *doc.Observations[0].Path != "a/a.go" || doc.Observations[0].PackageKey != "example.test/probe/a" {
+		t.Fatalf("observations %+v", doc.Observations)
+	}
+	for dir, want := range map[string]string{"a": PackageAnalyzedWithFindings, "b": PackageFailedTypecheck, "c": PackageFailedTypecheck, "d": PackageAnalyzedClean} {
+		if got := stateOf(doc, dir); got != want {
+			t.Fatalf("%s state %q, want %q", dir, got, want)
+		}
+	}
+	for _, p := range doc.Inventory {
+		if p.Dir == "a" && (!reflect.DeepEqual(p.GoFiles, []string{"a/a.go"}) || !reflect.DeepEqual(p.TestFilesNotAnalyzed, []string{"a/a_test.go"})) {
+			t.Fatalf("package a %+v", p)
+		}
+	}
+	want := []UnitGap{
+		{Unit: "example.test/probe/b", Path: "b", Scope: GapScopePackage, Reason: GapFailedTypecheck},
+		{Unit: "example.test/probe/c", Path: "c", Scope: GapScopePackage, Reason: GapImportsFailedPackage},
+		{Unit: "example.test/probe/a", Path: "a", Scope: GapScopeTestFiles, Reason: GapTestsFailedTypecheck},
+	}
+	if !reflect.DeepEqual(doc.Coverage.UnitsNotAnalyzed, want) {
+		t.Fatalf("units not analyzed %+v", doc.Coverage.UnitsNotAnalyzed)
+	}
+	if doc.Coverage.ProcessedGoFiles == nil || *doc.Coverage.ProcessedGoFiles != 2 {
+		t.Fatalf("processed %v", doc.Coverage.ProcessedGoFiles)
+	}
+	assertNoNodePaths(t, raw, fx.Job.Snapshot.WorkspaceDir, fx.Job.Scratch)
+	for _, e := range doc.Executions {
+		for _, a := range e.Command.Argv {
+			if strings.Contains(a, "overlay") {
+				t.Fatalf("the overlay's node path reached the argv: %v", e.Command.Argv)
+			}
+		}
+	}
+
+	// Nothing compiles: the first run's failure stands.
+	only := newFixture(t, "", map[string]string{"go.mod": fixGoMod, "b/b.go": files["b/b.go"]}, domain.Scope{})
+	res = runAll(t, h, only.Job, &executor.Executor{})["go-vet"]
+	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors {
+		t.Fatalf("nothing analyzable: %s/%s", res.Status, res.Reason)
+	}
+}
+
+// TC-1336: when every package fails to type-check the compile probe runs
+// but nothing is left to vet again: the task stays failed/package_errors,
+// with the first go.vet and the probe recorded and no second run.
+func TestRealVetNothingCompiles(t *testing.T) {
+	fx := newFixture(t, "", map[string]string{"go.mod": "module example.test/probe\n\ngo 1.22\n", "typeerr/t.go": fixType}, domain.Scope{})
+	h := newHandler(t, Config{})
+	res := runAll(t, h, fx.Job, &executor.Executor{})["go-vet"]
+	doc, _ := readDoc(t, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors || contains(res.Limitations, LimPackagesNotAnalyzed) || doc.Coverage.UnitsNotAnalyzed != nil {
+		t.Fatalf("status = %s/%s %v %+v", res.Status, res.Reason, res.Limitations, doc.Coverage.UnitsNotAnalyzed)
+	}
+	names := []string{}
+	for _, e := range doc.Executions {
+		names = append(names, e.Name)
+	}
+	if strings.Join(names, ",") != "go.version,go.modedit,go.list,go.vet,go.list.compiled" {
+		t.Fatalf("executions %v", names)
 	}
 }

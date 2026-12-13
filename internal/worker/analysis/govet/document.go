@@ -30,6 +30,9 @@ const (
 	execModEdit = "go.modedit"
 	execList    = "go.list"
 	execVet     = "go.vet"
+	// execVetSplit is the second go vet run (A155); when present it is the
+	// task's result and the observations point at it.
+	execVetSplit = "go.vet.split"
 )
 
 // Location states. Only "resolved" observations carry a Location and may
@@ -132,6 +135,10 @@ type PackageScope struct {
 	GoFiles        []string `json:"go_files"`         // snapshot-relative, incl. test files
 	IgnoredGoFiles []string `json:"ignored_go_files"` // excluded by build constraints/cgo
 	Errors         []string `json:"errors"`           // masked go list / stderr text
+	// TestFilesNotAnalyzed are the package's test files the second pass
+	// left out (they do not type-check, A155); they are not in GoFiles.
+	// Absent otherwise.
+	TestFilesNotAnalyzed []string `json:"test_files_not_analyzed,omitempty"`
 }
 
 type Coverage struct {
@@ -140,6 +147,9 @@ type Coverage struct {
 	IgnoredGoFiles   int            `json:"ignored_go_files"`
 	UnlistedGoFiles  int            `json:"unlisted_go_files"` // in scope but in no package go list reported
 	Packages         map[string]int `json:"packages"`          // state → count
+	// UnitsNotAnalyzed: after the second pass (A155), the packages left out
+	// whole or their test files. Absent otherwise.
+	UnitsNotAnalyzed []UnitGap `json:"units_not_analyzed,omitempty"`
 }
 
 type Observation struct {

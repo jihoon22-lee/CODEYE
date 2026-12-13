@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -252,6 +253,9 @@ type Contribution struct {
 type AnalyzerIdentity struct {
 	OmittedModules                         []string
 	ID, Ecosystem, Purpose, Tool, RulePack string
+	// UnitsNotAnalyzed are the units an accepted succeeded task left out,
+	// whole or their test files (Go packages that do not type-check, A155).
+	UnitsNotAnalyzed []obsdoc.UnitGap
 }
 
 // ReviewResult is a decoded model review artifact of one task.

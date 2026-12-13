@@ -385,6 +385,7 @@ builder 7부터 환경 절은 `deps.*` task마다 한 행(`environment.dependenc
     - `go_modules_not_cached` task는 실패가 아니라 미지원이므로 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 세고, 성공하지 않은 필수 task가 이런 미지원뿐이면 그 줄의 색이 실패에서 주의로 바뀐다(`render_reading.go`, 실패가 하나라도 있으면 실패 색이다).
     - 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다.
   - `dependency_versions_not_pinned`: lockfile이 버전을 고정하지 않아 받는 도구가 버전을 골랐다. 받은 것이 있는 기록(`prepared`·`partial`)에만 단다. 받기 전에 건너뛴 기록은 `pinned`가 false여도 달지 않는다.
+  - `lockfile_not_frozen`: lockfile이 package.json과 맞지 않아 고정하지 않은 설치로 받았다(A156, [JS/TS 의존성 받기](ANALYZERS.md#jsts-의존성-받기)). 그 기록에는 `dependency_versions_not_pinned` 대신 이 공백을 단다. `subject`는 task key다.
 - 판정 규칙은 바뀌지 않는다. 의존성 task는 필수가 아니므로 실패해도 그것만으로 보고서가 `partial`이 되지 않는다. 의존성이 없어 분석기가 실패하면 그 분석기 task가 판정에 반영된다.
 - Markdown·HTML은 환경 절에 모듈·받는 도구·결과·받은 수·사유·한계 표를 보인다.
 
@@ -558,6 +559,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `tools` | 분석기 task마다 한 행 |
 
 - 도구 행은 task key, 분석기 ID, 도구 버전, exit class, 부분 파싱 여부, 범위·처리·제외·미목록 파일 수, 패키지 상태별 수, stderr 실패·분석기 오류 수, 행별 한계를 담는다.
+- 성공한 분석기 task가 일부 단위를 빼고 분석했으면(`coverage.units_not_analyzed`, 지금은 Go 분석기의 [두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)) 정적 분석 공백이 단위마다 한 줄 생긴다. 코드는 패키지 전체를 뺐으면 `packages_not_analyzed`, 그 테스트 파일만 뺐으면 `package_tests_not_analyzed`이고, `subject`는 `작업 key · 디렉터리`, `detail`은 사유(`failed_typecheck`, `imports_failed_package`, `tests_failed_typecheck`)다. 판정 규칙은 바뀌지 않는다.
 - Markdown·HTML의 도구 표는 단위 상태(패키지 상태별 수, "분석 완료, 진단 있음: 2"처럼 문구와 수)와 한계를 문구로 보인다.
 - 분석 종류별 절의 정적 분석·구조 지표 행과 웹 화면의 같은 행은 이 둘을 **범위 단위와 한계** 접힘에 문구와 코드로 모은다(행의 사유와 같은 한계, 그 행의 줄에 이미 쓴 `format_input_limit`·`functions_measured`·제외 디렉터리 수·`no_file_reached_clone_thresholds`는 빼서 두 번 말하지 않는다).
 - 처리 경로(`processed_paths`)는 성공·수락된 task의 경로만 싣고, 비교가 사라진 발견의 위치를 다시 검사했는지 판단할 때 쓴다.

@@ -48,6 +48,9 @@ type Job struct {
 	// only because the service does not offer it to the project's owner
 	// (the administrator's switches); the skipped tasks say so.
 	ModelReviewWithheld, RepositoryCodeWithheld bool
+	// RepositoryCodeFromFork: the grant is missing because the run is of a
+	// pull request whose head is in a fork (A157); the skipped tasks say so.
+	RepositoryCodeFromFork bool
 	// AllowDependencyFetch lets the dependency tasks fetch the modules'
 	// third-party dependencies from their registries (the project's
 	// fetch_dependencies choice and the node operator's switch,

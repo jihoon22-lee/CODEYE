@@ -90,6 +90,11 @@ const (
 	// LimVersionsNotPinned: no lockfile pinned the versions; the manager
 	// resolved them for this attempt.
 	LimVersionsNotPinned = "dependency_versions_not_pinned"
+	// LimLockfileNotFrozen: the lockfile did not match the manifest, so the
+	// manager installed once more without holding to it (JS/TS). The
+	// versions the lockfile still pins stay; the rest the manager chose for
+	// this attempt and may differ from the project's.
+	LimLockfileNotFrozen = "lockfile_not_frozen"
 	// LimSeededFromOperatorCache: the fetch read the operator's module
 	// cache before the registry.
 	LimSeededFromOperatorCache = "seeded_from_operator_cache"

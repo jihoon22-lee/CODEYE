@@ -114,12 +114,34 @@ func (c AnalysisChoices) Stored() map[string]any {
 	return m
 }
 
-// DefaultAnalysisChoices apply to a project that recorded none. A local
-// folder is the user's own code: everything on. A Git repository may be
-// anyone's: its source goes to the model and its dependencies are fetched,
-// but its build scripts do not run until the project turns that on.
+// DefaultAnalysisChoices apply to a project whose configuration records
+// none (registered before registration stored its choices, or through a
+// client that sent none for a local folder) and to a node job that carries
+// none. A local folder is the user's own code: everything on. Such a Git
+// project keeps the earlier default, build scripts off, so a project
+// registered before RegistrationAnalysisChoices does not change its runs.
 func DefaultAnalysisChoices(kind SourceKind) AnalysisChoices {
 	return AnalysisChoices{SendSourceToModel: true, RunBuildScripts: kind != SourceGit, FetchDependencies: true}
+}
+
+// RegistrationAnalysisChoices are the choices a project gets when its owner
+// registers it without choosing: everything on for both source kinds, so a
+// Git repository's build-script analyzers (cargo check, Clippy, cargo doc,
+// compile DB generation) run without a settings change (docs/DECISIONS.md
+// A157). The service's offer still caps them: a run started by a user who is
+// not an administrator runs build scripts only when the administrator's
+// switch others_build_scripts is on.
+func RegistrationAnalysisChoices(SourceKind) AnalysisChoices {
+	return AnalysisChoices{SendSourceToModel: true, RunBuildScripts: true, FetchDependencies: true}
+}
+
+// RegistrationNeedsStoredChoices reports whether a registration without
+// choices must store RegistrationAnalysisChoices explicitly: when they
+// differ from what DefaultAnalysisChoices would read back for a
+// configuration that records none. A local folder's configuration keeps
+// its bytes.
+func RegistrationNeedsStoredChoices(kind SourceKind) bool {
+	return RegistrationAnalysisChoices(kind) != DefaultAnalysisChoices(kind)
 }
 
 // ErrAnalysisMalformed marks an "analysis" input that is not an object of the

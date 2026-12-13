@@ -28,6 +28,7 @@ var jobFields = map[string]string{
 	"AllowDependencyFetch":   "kept",
 	"ModelReviewWithheld":    "kept",
 	"RepositoryCodeWithheld": "kept",
+	"RepositoryCodeFromFork": "kept",
 	"Header":                 "per-message envelope",
 	"Attempt":                "per attempt",
 	"Profile":                "kept",

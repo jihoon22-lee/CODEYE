@@ -113,14 +113,14 @@ func TestFolderPathsAndSetup(t *testing.T) {
 	if s := g.body["source"].(map[string]any); s["branch"] != nil || g.body["name"] != "r" {
 		t.Fatalf("%s", g.raw)
 	}
-	// A repository's build scripts do not run unless the project turns that on.
-	if a := g.body["analysis"].(map[string]any); a["send_source_to_model"] != true || a["run_build_scripts"] != false {
+	// The owner's repository runs its build scripts by default (A157).
+	if a := g.body["analysis"].(map[string]any); a["send_source_to_model"] != true || a["run_build_scripts"] != true {
 		t.Fatalf("git defaults %s", g.raw)
 	}
-	// Turning the build scripts on records a new revision and keeps the source.
-	on := e.do("PUT", "/api/v1/projects/"+g.body["id"].(string)+"/analysis", map[string]bool{"send_source_to_model": true, "run_build_scripts": true}, u.o()).want(t, 200, "")
-	if a := on.body["analysis"].(map[string]any); a["run_build_scripts"] != true || on.body["revision"] != float64(2) || on.body["source"].(map[string]any)["repository_url"] != "https://github.com/o/r" {
-		t.Fatalf("analysis put %s", on.raw)
+	// Turning the build scripts off records a new revision and keeps the source.
+	off := e.do("PUT", "/api/v1/projects/"+g.body["id"].(string)+"/analysis", map[string]bool{"send_source_to_model": true, "run_build_scripts": false}, u.o()).want(t, 200, "")
+	if a := off.body["analysis"].(map[string]any); a["run_build_scripts"] != false || off.body["revision"] != float64(2) || off.body["source"].(map[string]any)["repository_url"] != "https://github.com/o/r" {
+		t.Fatalf("analysis put %s", off.raw)
 	}
 	e.do("PUT", "/api/v1/projects/"+g.body["id"].(string)+"/analysis", map[string]bool{"run_build_scripts": true}, u.o()).want(t, 422, "VALIDATION_FAILED")
 	// A body that is not an object of the analysis fields is a bad request,

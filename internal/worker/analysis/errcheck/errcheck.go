@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -136,6 +137,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	mod := run.Exec(ctx, runner, "go.modedit", modSpec)
 	results = append(results, mod)
 	var list, check *executor.Result
+	var split *govet.Split
+	var listed []byte // the first go list: every package of the task
+	checkExec := execCheck
 	if pack.ExitedZero(mod) && pack.StreamsComplete(mod) {
 		_, local, ok := govet.ParseModEdit(mod.Stdout.Data)
 		if !ok || len(govet.EscapingReplaces(local, module)) > 0 {
@@ -154,8 +158,44 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			results = append(results, list)
 			spec.Args = append([]string{modFlag}, run.Task.Patterns...)
 			if pack.ExitedZero(list) && pack.StreamsComplete(list) {
-				check = run.Exec(ctx, runner, "errcheck.check", spec)
+				check = run.Exec(ctx, runner, execCheck, spec)
 				results = append(results, check)
+			}
+			if loadStopped(check) && !run.Cancelled && !govet.ListLookupDisabledOnly(list) && len(checkedFiles(list.Stdout.Data, module, run.Roots, nil, true)) > 0 {
+				// errcheck stops at the first package that does not
+				// type-check. Ask which compile and check those once more
+				// (A155): the go list and the check run again on them, with
+				// the test files of packages whose tests alone fail
+				// deleted through a go build overlay.
+				probe := listSpec
+				probe.Args = govet.CompiledArgs(run.Task.Patterns, modFlag)
+				compiled := run.Exec(ctx, runner, govet.ExecCompiled, probe)
+				results = append(results, compiled)
+				s, parsed := govet.SplitOf(compiled, list)
+				flags, overlayErr := "", error(nil)
+				if parsed && len(s.NoTests) > 0 {
+					pkgs, _, _ := govet.ParseList(list.Stdout.Data)
+					dir, err := run.Mkdir("split")
+					if overlayErr = err; err == nil {
+						flags, overlayErr = govet.WriteOverlay(filepath.Join(dir, "overlay.json"), run.Roots, govet.TestFilesOf(pkgs, s.NoTests, module, run.Roots))
+					}
+				}
+				if parsed && overlayErr == nil && len(s.Patterns()) > 0 {
+					splitEnv := maps.Clone(env)
+					splitEnv["GOFLAGS"] = flags
+					again := listSpec
+					again.Env = splitEnv
+					again.Args = append([]string{"list", modFlag, "-json=" + govet.ListFields}, s.Patterns()...)
+					listed = list.Stdout.Data
+					list, check, checkExec, split = run.Exec(ctx, runner, execListSplit, again), nil, execCheckSplit, &s
+					results = append(results, list)
+					if pack.ExitedZero(list) && pack.StreamsComplete(list) {
+						spec.Env = splitEnv
+						spec.Args = append([]string{modFlag}, s.Patterns()...)
+						check = run.Exec(ctx, runner, execCheckSplit, spec)
+						results = append(results, check)
+					}
+				}
 			}
 		}
 	}
@@ -178,7 +218,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		selected = append(selected, files[p])
 	}
 	if check != nil {
-		doc.Coverage.ProcessedPaths = checkedFiles(list.Stdout.Data, module, run.Roots, selected)
+		doc.Coverage.ProcessedPaths = checkedFiles(list.Stdout.Data, module, run.Roots, selected, false)
 		if len(doc.Coverage.ProcessedPaths) == 0 {
 			outcome.Fail(domain.TaskUnsupported, "go_packages_unavailable", obsdoc.ExitConfigurationError)
 		}
@@ -189,10 +229,21 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			outcome.Fail(domain.TaskFailed, anypack.ReasonWorkspaceDrift, obsdoc.ExitExecutionError)
 		}
 		if pack.ExitCode(check) <= 1 && pack.StreamsComplete(check) {
-			parseDiagnostics(&doc, check.Stdout.Data, module, run.Roots, selected, anypack.NewResolver(job.Snapshot.SnapshotDir, selected, doc.WorkspaceDrift))
+			parseDiagnostics(&doc, checkExec, check.Stdout.Data, module, run.Roots, selected, anypack.NewResolver(job.Snapshot.SnapshotDir, selected, doc.WorkspaceDrift))
 			if doc.Parse.ShapeErrors > 0 || (pack.ExitCode(check) == 1) != (doc.Parse.Records > 0) {
 				outcome.Fail(domain.TaskFailed, anypack.ReasonOutputUnparsed, obsdoc.ExitExecutionError)
 			}
+		}
+	}
+	if split != nil {
+		if pkgs, _, _ := govet.ParseList(listed); len(pkgs) > 0 {
+			doc.Coverage.UnitsNotAnalyzed = govet.UnitGapsOf(*split, pkgs, module, run.Roots)
+		}
+		if len(split.Failed) > 0 {
+			doc.Limitations = append(doc.Limitations, govet.LimPackagesNotAnalyzed)
+		}
+		if len(split.NoTests) > 0 {
+			doc.Limitations = append(doc.Limitations, govet.LimPackageTestsNotAnalyzed)
 		}
 	}
 	doc.Executions = anypack.ExecutionsOf(run.Executions)
@@ -205,8 +256,26 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	return res
 }
 
+// Execution names: the check, and the go list and check of the second
+// pass over the packages that compile.
+const (
+	execCheck      = "errcheck.check"
+	execListSplit  = "go.list.split"
+	execCheckSplit = "errcheck.split"
+)
+
+// loadStopped reports whether errcheck stopped because a package did not
+// load or type-check (exit 2 with errcheck's loader message).
+func loadStopped(check *executor.Result) bool {
+	return check != nil && pack.StreamsComplete(check) && pack.ExitCode(check) > 1 &&
+		bytes.Contains(check.Stderr.Data, []byte("errors while loading package"))
+}
+
+// checkedFiles are the selected files of the listed packages; nil when go
+// list reported a package it could not load. With any, every listed file
+// in the workspace counts (all).
 // The loader uses the same toolchain, package patterns, working directory, cache and build flags.
-func checkedFiles(body []byte, module string, roots []string, selected []source.Entry) []string {
+func checkedFiles(body []byte, module string, roots []string, selected []source.Entry, all bool) []string {
 	pkgs, unparsed, failure := govet.ParseList(body)
 	if unparsed != 0 || failure != "" {
 		return nil
@@ -227,7 +296,7 @@ func checkedFiles(body []byte, module string, roots []string, selected []source.
 		for _, srcs := range [][]string{pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles} {
 			for _, base := range srcs {
 				file := path.Join(dir, base)
-				if allowed[file] {
+				if all || allowed[file] {
 					result = append(result, file)
 				}
 			}
@@ -237,7 +306,7 @@ func checkedFiles(body []byte, module string, roots []string, selected []source.
 	return slices.Compact(result)
 }
 
-func parseDiagnostics(doc *obsdoc.Document, data []byte, module string, roots []string, files []source.Entry, resolver *anypack.Resolver) {
+func parseDiagnostics(doc *obsdoc.Document, execution string, data []byte, module string, roots []string, files []source.Entry, resolver *anypack.Resolver) {
 	scope := map[string]bool{}
 	for _, f := range files {
 		scope[f.Path] = true
@@ -267,7 +336,7 @@ func parseDiagnostics(doc *obsdoc.Document, data []byte, module string, roots []
 				key := position{rel, line, col}
 				ordinal := occurrences[key]
 				occurrences[key]++
-				doc.Observations = append(doc.Observations, obsdoc.Observation{ID: obsdoc.ObservationID("go.errcheck", module, rel, rule, rel, strconv.Itoa(line)+":"+strconv.Itoa(col), message, ordinal), RuleID: rule, Category: "error_handling", RawMessage: message, Path: name, Location: loc, LocationState: state, Unit: rel, Related: []obsdoc.Related{}, RawRef: obsdoc.RawRef{Execution: "errcheck.check", Stream: "stdout", StreamSHA256: sha, RecordIndex: i, ByteStart: int64(start), ByteEnd: int64(end)}})
+				doc.Observations = append(doc.Observations, obsdoc.Observation{ID: obsdoc.ObservationID("go.errcheck", module, rel, rule, rel, strconv.Itoa(line)+":"+strconv.Itoa(col), message, ordinal), RuleID: rule, Category: "error_handling", RawMessage: message, Path: name, Location: loc, LocationState: state, Unit: rel, Related: []obsdoc.Related{}, RawRef: obsdoc.RawRef{Execution: execution, Stream: "stdout", StreamSHA256: sha, RecordIndex: i, ByteStart: int64(start), ByteEnd: int64(end)}})
 			}
 		}
 		start = end

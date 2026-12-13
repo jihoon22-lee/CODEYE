@@ -1,6 +1,7 @@
 package staticcheck
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,7 +70,17 @@ type assembleInput struct {
 	WorkspaceRoots                     []string
 	// ModulesNotCached: govet.Handler.ModulesNotCached for this module.
 	ModulesNotCached bool
+	// Split is the second pass after package type errors (A155): Check is
+	// then the second staticcheck run over Split.Patterns, FirstCheck the
+	// first run and Compiled the compile probe.
+	Split                *govet.Split
+	FirstCheck, Compiled *executor.Result
 }
+
+// LimUnusedDroppedWithoutTests: unused-code results (U1000) of packages
+// checked without their test files were dropped; a function only the tests
+// call would read as unused (A155).
+const LimUnusedDroppedWithoutTests = "unused_findings_dropped_without_tests"
 
 func ptr[T any](v T) *T { return &v }
 
@@ -251,6 +262,11 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 		return ""
 	}
+	checkExec := execCheck
+	splitFailed, unusedDropped := 0, 0
+	if in.Split != nil {
+		checkExec = execCheckSplit
+	}
 	listOK := false
 	var pkgs []*pkgState
 	byImport := map[string]*pkgState{}
@@ -265,11 +281,16 @@ func assemble(in assembleInput) obsdoc.Document {
 			if dir, ok := govet.StripWorkspace(p.Dir, in.ModuleDir, in.WorkspaceRoots, false); ok && p.Dir != "" {
 				ps.Dir = dir
 			}
-			for _, group := range [][]string{p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles} {
+			noTests := in.Split != nil && in.Split.IsNoTests(p.ImportPath)
+			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles} {
 				for _, f := range group {
 					rel := govet.JoinRel(ps.Dir, f)
-					ps.Files = append(ps.Files, rel)
 					listed[rel] = true
+					if noTests && i >= 2 {
+						// The second run deleted these through its overlay.
+						continue
+					}
+					ps.Files = append(ps.Files, rel)
 					byFile[rel] = ps
 				}
 			}
@@ -304,6 +325,19 @@ func assemble(in assembleInput) obsdoc.Document {
 			}
 			if p.Incomplete && ps.State == "" {
 				ps.State = PackageLoadError
+			}
+			if in.Split != nil && ps.State == "" {
+				if _, failed := in.Split.Failed[p.ImportPath]; failed {
+					// The compile probe found its type errors; the second run
+					// left it out.
+					ps.State = PackageFailedTypecheck
+					splitFailed++
+					for _, e := range in.Split.Errors[p.ImportPath] {
+						if len(doc.ToolErrors) < 200 {
+							doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: govet.ExecCompiled, Kind: "typecheck", Unit: p.ImportPath, Message: mask(e)})
+						}
+					}
+				}
 			}
 			if _, dup := byImport[p.ImportPath]; !dup {
 				byImport[p.ImportPath] = ps
@@ -348,7 +382,7 @@ func assemble(in assembleInput) obsdoc.Document {
 				if kind == "" {
 					kind = "fatal"
 				}
-				doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: execCheck, Kind: kind, Message: mask(l.Message)})
+				doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: checkExec, Kind: kind, Message: mask(l.Message)})
 			default:
 				limitations = append(limitations, "tool_stderr_output")
 			}
@@ -372,7 +406,7 @@ func assemble(in assembleInput) obsdoc.Document {
 			// A package the tool could not load or type-check: a tool
 			// error, never an observation of the code.
 			compile = true
-			te := obsdoc.ToolError{Execution: execCheck, Kind: classify(r.Message), Unit: compileUnit(r.Message), Message: msg}
+			te := obsdoc.ToolError{Execution: checkExec, Kind: classify(r.Message), Unit: compileUnit(r.Message), Message: msg}
 			file, line, col := r.Start.File, r.Start.Line, r.Start.Col
 			if file == "" {
 				if m := compilePos.FindStringSubmatch(r.Message); m != nil {
@@ -418,13 +452,19 @@ func assemble(in assembleInput) obsdoc.Document {
 				unit = owner.ImportPath
 			}
 		}
+		if r.Code == "U1000" && owner != nil && in.Split != nil && in.Split.IsNoTests(owner.ImportPath) {
+			// Checked without its test files, code only the tests use reads
+			// as unused: the result is not reported (A155).
+			unusedDropped++
+			continue
+		}
 		normStart, normEnd := mask(posText(r.Start)), mask(posText(r.End))
 		tuple := strings.Join([]string{unit, r.Code, normStart, normEnd, msg}, "\x00")
 		ordinal := ordinals[tuple]
 		ordinals[tuple]++
 		o := obsdoc.Observation{ID: obsdoc.ObservationID(AnalyzerID, in.ModuleDir, unit, r.Code, normStart, normEnd, msg, ordinal), RuleID: r.Code, Category: category(r.Code),
 			RawSeverity: ptr(r.Severity), RawMessage: msg, Path: pathPtr, Location: loc, LocationState: state, Related: []obsdoc.Related{},
-			RawRef: obsdoc.RawRef{Execution: execCheck, Stream: "stdout", StreamSHA256: stdoutSHA, RecordIndex: r.Index, ByteStart: r.ByteStart, ByteEnd: r.ByteEnd}, Unit: unit,
+			RawRef: obsdoc.RawRef{Execution: checkExec, Stream: "stdout", StreamSHA256: stdoutSHA, RecordIndex: r.Index, ByteStart: r.ByteStart, ByteEnd: r.ByteEnd}, Unit: unit,
 			// -show-ignored marks a problem hidden by //lint:ignore or
 			// //lint:file-ignore with severity "ignored".
 			Suppressed: r.Severity == severityIgnored}
@@ -506,7 +546,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 
 	// Outcome: precedence from cleanup to parser state (as go vet).
-	results := []*executor.Result{in.GoVersion, in.Version, in.ModEdit, in.List, in.Check}
+	results := []*executor.Result{in.GoVersion, in.Version, in.ModEdit, in.List, in.FirstCheck, in.Compiled, in.Check}
 	status, reason, class := pack.ExecutionOutcome(results, in.Cancelled)
 	fail := func(s domain.TaskStatus, r, c string) {
 		if reason == "" {
@@ -555,7 +595,9 @@ func assemble(in assembleInput) obsdoc.Document {
 	if in.List != nil && !listOK && pack.ExitedZero(in.List) {
 		fail(domain.TaskFailed, ReasonOutputUnparsed, obsdoc.ExitExecutionError)
 	}
-	if compile || doc.Coverage.Units[PackageFailedTypecheck] > 0 {
+	// After the second pass the packages the compile probe found failing
+	// are known and left out; any other type error still fails the task.
+	if compile || doc.Coverage.Units[PackageFailedTypecheck] > splitFailed {
 		fail(domain.TaskFailed, ReasonPackageErrors, obsdoc.ExitExecutionError)
 	}
 	switch {
@@ -563,7 +605,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	case exit != 0 && exit != 1, fatal:
 		// Usage errors and crashes exit 2; a fatal "err:" is printed with 1.
 		fail(domain.TaskFailed, ReasonFailed, obsdoc.ExitExecutionError)
-	case exit == 1 && len(doc.Observations) == 0:
+	case exit == 1 && len(doc.Observations) == 0 && unusedDropped == 0:
 		// Exit 1 is "problems reported": with no problem record it is a
 		// failure the tool explained only on stderr.
 		fail(domain.TaskFailed, ReasonFailed, obsdoc.ExitExecutionError)
@@ -582,6 +624,10 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	partial := false
 	if reason == "" {
+		// A run that succeeds on the packages that compile names the
+		// ones left out in coverage.units_not_analyzed; the probe's
+		// messages stay in the go.list.compiled output.
+		doc.ToolErrors = slices.DeleteFunc(doc.ToolErrors, func(e obsdoc.ToolError) bool { return e.Execution == govet.ExecCompiled })
 		class = obsdoc.ExitSuccessWithoutFindings
 		if doc.Active() > 0 {
 			class = obsdoc.ExitSuccessWithFindings
@@ -602,6 +648,19 @@ func assemble(in assembleInput) obsdoc.Document {
 		doc.Outcome.Reason = ptr(reason)
 	}
 	doc.Parse.OK = reason == "" && parsed
+	if in.Split != nil {
+		if list, _, _ := govet.ParseList(in.List.Stdout.Data); len(list) > 0 {
+			if gaps := govet.UnitGapsOf(*in.Split, list, in.ModuleDir, in.WorkspaceRoots); len(gaps) > 0 {
+				doc.Coverage.UnitsNotAnalyzed = gaps
+			}
+		}
+		if splitFailed > 0 {
+			limitations = append(limitations, govet.LimPackagesNotAnalyzed)
+		}
+		if len(in.Split.NoTests) > 0 {
+			limitations = append(limitations, govet.LimPackageTestsNotAnalyzed, LimUnusedDroppedWithoutTests)
+		}
+	}
 	doc.Limitations = limitations
 	return doc
 }
