@@ -41,6 +41,9 @@ type sourceCalls struct {
 	read    func(source.Entry) (string, bool, error)
 	goFiles map[string]contractGoFile
 	goMods  map[string]string
+	// jsx reads JSX and TSX files as JavaScript and TypeScript, with the
+	// markup the lead readers know (leadTokens); off, they bind nothing.
+	jsx bool
 }
 
 func manifestCallCatalog(manifest source.Manifest) *sourceCallCatalog {
@@ -87,6 +90,24 @@ func (c *sourceCalls) text(p string) (string, bool, error) {
 	return text, ok && !record.GeneratedHeader([]byte(text)), err
 }
 
+// tokens is the call tokens of file p: a JSX or TSX file's with its markup
+// read as the lead readers read it (jsx), the others' as callTokens.
+func (c *sourceCalls) tokens(p, content string, python bool) []callToken {
+	if c.jsx && jsxSource(p) {
+		return leadTokens(p, content)
+	}
+	return callTokens(content, python)
+}
+
+// jsxSource reports a .jsx or .tsx file.
+func jsxSource(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".jsx", ".tsx":
+		return true
+	}
+	return false
+}
+
 func (c *sourceCalls) from(p, scope string) ([]sourceCall, error) {
 	if !record.ScopeUnder(p, scope) {
 		return nil, nil
@@ -102,6 +123,9 @@ func (c *sourceCalls) from(p, scope string) ([]sourceCall, error) {
 		return c.rustCalls(p, scope)
 	}
 	lang := callLanguage(p)
+	if lang == "" && c.jsx && jsxSource(p) {
+		lang = "javascript"
+	}
 	if lang == "" {
 		return nil, nil
 	}
@@ -111,7 +135,7 @@ func (c *sourceCalls) from(p, scope string) ([]sourceCall, error) {
 	}
 	var out []sourceCall
 	python := lang == "python"
-	for _, site := range importedCalls(callTokens(content, python), python) {
+	for _, site := range importedCalls(c.tokens(p, content, python), python) {
 		callee, symbol, err := c.scriptDefinition(p, scope, site.module, site.symbol, python)
 		if err != nil {
 			return nil, err
@@ -126,7 +150,7 @@ func (c *sourceCalls) from(p, scope string) ([]sourceCall, error) {
 func (c *sourceCalls) scriptDefinition(caller, scope, module, symbol string, python bool) (sourceCallLocation, string, error) {
 	seen := map[string]bool{caller: true}
 	for range 4 {
-		p := directModule(c.files, caller, module, python)
+		p := directModuleIn(c.files, caller, module, python, c.jsx)
 		if p == "" || seen[p] || !record.ScopeUnder(p, scope) {
 			break
 		}
@@ -135,7 +159,7 @@ func (c *sourceCalls) scriptDefinition(caller, scope, module, symbol string, pyt
 		if !ok || err != nil {
 			return sourceCallLocation{}, "", err
 		}
-		tokens := callTokens(text, python)
+		tokens := c.tokens(p, text, python)
 		if first, last := directDefinition(tokens, symbol, python); first > 0 {
 			return sourceCallLocation{p, first, last}, symbol, nil
 		}
