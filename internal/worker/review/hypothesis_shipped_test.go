@@ -376,8 +376,12 @@ func TestEarlierRevisionTreatsLaterMarkersAsModelText(t *testing.T) {
 				old.Observations[i].Reference = ""
 			}
 			old.Findings = slices.Clone(old.Findings)
-			for i, f := range old.Findings {
+			for i := range old.Findings {
 				old.Findings[i].Reference = ""
+			}
+			// Those builders ranked reference results among the priorities.
+			old.Summary = report.ComputeSummary(old.Findings, old.Observations)
+			for i, f := range old.Findings {
 				// Nor excerpt_omitted.
 				old.Findings[i].Evidence = slices.Clone(f.Evidence)
 				for j := range old.Findings[i].Evidence {

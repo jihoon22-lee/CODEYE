@@ -116,7 +116,7 @@ func TestRelatedWorkflowReportKeepsFindingsAndTestStatus(t *testing.T) {
 		}
 	}
 	for name, modify := range map[string]func(*Report){
-		"older version": func(bad *Report) { atBuilder(bad, strconv.Itoa(WorkflowReadingSince - 1)) },
+		"older version": func(bad *Report) { atBuilder(bad, strconv.Itoa(WorkflowReadingSince-1)) },
 		"bad kind": func(bad *Report) {
 			row := &bad.Documents.Comparisons[0]
 			row.RelatedWorkflow.TestEvidenceID = row.CodeEvidenceIDs[0]

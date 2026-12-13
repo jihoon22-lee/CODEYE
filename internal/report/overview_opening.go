@@ -54,6 +54,10 @@ const (
 	OpeningOthersSecondary  = "others_secondary"
 	OpeningOthersMismatch   = "others_mismatch"
 	OpeningNoticesOnly      = "notices_only"
+	// OpeningActionsInfo counts the supported or reproduced findings of
+	// severity info the items to check first leave to the list below
+	// (builder ResultGradeSince on).
+	OpeningActionsInfo = "actions_info"
 )
 
 var openingLeads = map[string]bool{OpeningLeadActions: true, OpeningLeadNoneFound: true, OpeningLeadNoReviewEvidence: true, OpeningLeadNotAssessed: true}
@@ -62,6 +66,7 @@ var openingNotes = map[string]bool{
 	OpeningActionsPartial: true, OpeningModelNotRequested: true, OpeningModelNotPerformed: true, OpeningModelPartial: true,
 	OpeningReviewReason: true, OpeningReviewScope: true, OpeningNonePartial: true, OpeningNoneNotAProof: true, OpeningNotAssessed: true,
 	OpeningOthersCandidates: true, OpeningOthersSecondary: true, OpeningOthersMismatch: true, OpeningNoticesOnly: true,
+	OpeningActionsInfo: true,
 }
 
 // modelNote is the note code of an AI review status that is not performed;
@@ -95,7 +100,9 @@ var noticeAttention = map[string]bool{"secrets_detected": true, "environment_mis
 // validation and no hiding disposition into those on primary paths and those
 // on secondary paths, most severe first. A model sibling of a tool finding
 // counts once. The overview's code count is the length of the first list.
-func actionableFindings(r Report) (primary, secondary []Finding) {
+// From builder ResultGradeSince the secondary ones are those in test or
+// example code (findingTestCode).
+func actionableFindings(r Report, outside func(Finding) bool) (primary, secondary []Finding) {
 	var actionable []Finding
 	for _, finding := range r.Findings {
 		if hiddenDisposition[finding.Disposition] || finding.Validation != ValidationSupported && finding.Validation != ValidationReproduced {
@@ -107,7 +114,7 @@ func actionableFindings(r Report) (primary, secondary []Finding) {
 	for _, finding := range actionable {
 		switch {
 		case duplicates[finding.ID]:
-		case findingSecondary(finding):
+		case outside(finding):
 			secondary = append(secondary, finding)
 		default:
 			primary = append(primary, finding)
@@ -134,7 +141,7 @@ func reproducedRank(f Finding) int {
 // pendingCandidates are the model candidates that still need checking, split
 // into those on primary paths and those on secondary paths (examples and
 // tests), each most severe first.
-func pendingCandidates(r Report) (primary, secondary []Finding) {
+func pendingCandidates(r Report, outside func(Finding) bool) (primary, secondary []Finding) {
 	review := r.CodeReview
 	if review == nil {
 		return nil, nil
@@ -151,7 +158,7 @@ func pendingCandidates(r Report) (primary, secondary []Finding) {
 	for _, f := range pending {
 		switch {
 		case duplicates[f.ID]:
-		case findingSecondary(f):
+		case outside(f):
 			secondary = append(secondary, f)
 		default:
 			primary = append(primary, f)
@@ -256,20 +263,43 @@ func countNote(code string, n int) OpeningNote { return OpeningNote{Code: code, 
 // priorities. Only the builder (and tests) call it; reading a stored report
 // checks the stored model's structure and never recomputes it, so a later
 // release that changes these rules still opens every stored revision.
-func openingOf(r Report) *OverviewOpening { return decideOpening(r, storedReviewReason) }
+// The rule that sends a finding to the secondary list is test or example
+// code by record.ResultPathClass from builder ResultGradeSince, the earlier
+// path rule before it.
+func openingOf(r Report) *OverviewOpening {
+	outside := findingSecondary
+	if builderAtLeast(r.Builder.Version, ResultGradeSince) {
+		outside = findingTestCode
+	}
+	return decideOpening(r, storedReviewReason, outside)
+}
 
 // earlierOpening is the opening of a revision of an earlier builder, decided
 // at render time the way the renderers decided it before it was stored.
-func earlierOpening(r Report) *OverviewOpening { return decideOpening(r, wordedReviewReason) }
+func earlierOpening(r Report) *OverviewOpening {
+	return decideOpening(r, wordedReviewReason, findingSecondary)
+}
 
-func decideOpening(r Report, reviewReason func(AIReview) string) *OverviewOpening {
+func decideOpening(r Report, reviewReason func(AIReview) string, outside func(Finding) bool) *OverviewOpening {
 	o := &OverviewOpening{Notes: []OpeningNote{}, Actions: []string{}, Notices: []Attention{}, Mismatches: mismatchIndexes(r),
 		Candidates: []string{}, Secondary: []string{}, Coverage: []OpeningNote{}, RemainingAttention: []Attention{}, RemainingPriorities: []string{}}
 	ai := r.Coverage.AIReview
 	assessed := (ai.Status == AIReviewPerformed || ai.Status == AIReviewPartial) && r.Status != StatusFailed && r.Status != StatusCancelled
 
-	primary, secondaryActions := actionableFindings(r)
-	pending, secondaryPending := pendingCandidates(r)
+	primary, secondaryActions := actionableFindings(r, outside)
+	// From builder ResultGradeSince a finding of severity info is no item to
+	// check first: it stays in the list below and a note counts it.
+	infoActions := 0
+	if builderAtLeast(r.Builder.Version, ResultGradeSince) {
+		primary = slices.DeleteFunc(primary, func(f Finding) bool {
+			if f.Severity == "info" {
+				infoActions++
+				return true
+			}
+			return false
+		})
+	}
+	pending, secondaryPending := pendingCandidates(r, outside)
 	secondary := append(slices.Clone(secondaryActions), secondaryPending...)
 	// Confirmed findings before unconfirmed ones, most severe first within.
 	slices.SortStableFunc(secondary, func(a, b Finding) int {
@@ -282,6 +312,9 @@ func decideOpening(r Report, reviewReason func(AIReview) string) *OverviewOpenin
 		o.Lead = OpeningLeadActions
 		if ai.Status == AIReviewPartial {
 			o.Notes = append(o.Notes, OpeningNote{Code: OpeningActionsPartial})
+		}
+		if infoActions > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningActionsInfo, infoActions))
 		}
 	case !assessed:
 		o.Lead = OpeningLeadNotAssessed
@@ -307,6 +340,9 @@ func decideOpening(r Report, reviewReason func(AIReview) string) *OverviewOpenin
 		o.Notes = append(o.Notes, OpeningNote{Code: OpeningNotAssessed})
 	}
 	if len(primary) == 0 {
+		if infoActions > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningActionsInfo, infoActions))
+		}
 		if n := len(pending); n > 0 {
 			o.Notes = append(o.Notes, countNote(OpeningOthersCandidates, n))
 		}
@@ -423,7 +459,8 @@ func validateOpening(r Report) error {
 		}
 	}
 	for _, n := range o.Notes {
-		if !openingNotes[n.Code] || (n.Code == OpeningReviewReason) != (n.Reason != "") || (n.Code == OpeningReviewScope) != (n.Scope != nil) {
+		if !openingNotes[n.Code] || (n.Code == OpeningReviewReason) != (n.Reason != "") || (n.Code == OpeningReviewScope) != (n.Scope != nil) ||
+			n.Code == OpeningActionsInfo && (n.count() < 1 || !builderAtLeast(r.Builder.Version, ResultGradeSince)) {
 			return invalidf("overview.opening note %q is invalid", n.Code)
 		}
 	}

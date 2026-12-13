@@ -215,3 +215,45 @@ func TestSecretNamedFilesAreListed(t *testing.T) {
 		t.Errorf("no excluded file: %v", got)
 	}
 }
+
+// TC-1248: from builder 36 the items to check first hold no info-severity
+// item (a note counts them) and nothing in test or example code (the
+// secondary list takes it); the pull request's action items are the same
+// stored list.
+func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
+	base := exampleReport(t)
+	i := slices.IndexFunc(base.Findings, func(f Finding) bool { return f.ID == "review_interpret_1" })
+	if i < 0 || base.Findings[i].Validation != ValidationSupported {
+		t.Fatal("the example lacks its supported finding")
+	}
+	info := base
+	info.Findings = slices.Clone(base.Findings)
+	info.Findings[i].Severity = "info"
+	o := openingOf(info)
+	if len(o.Actions) != 0 || !slices.ContainsFunc(o.Notes, func(n OpeningNote) bool { return n.Code == OpeningActionsInfo && n.count() == 1 }) {
+		t.Errorf("info item: actions %v, notes %+v", o.Actions, o.Notes)
+	}
+	test := base
+	test.Findings = slices.Clone(base.Findings)
+	f := &test.Findings[i]
+	f.Evidence = slices.Clone(f.Evidence)
+	for j := range f.Evidence {
+		if loc := f.Evidence[j].Location; loc != nil {
+			moved := *loc
+			moved.Path = "scripts/gateway_smoke.py"
+			f.Evidence[j].Location = &moved
+		}
+	}
+	o = openingOf(test)
+	if len(o.Actions) != 0 || !slices.Contains(o.Secondary, f.ID) {
+		t.Errorf("test-code item: actions %v, secondary %v", o.Actions, o.Secondary)
+	}
+	// An earlier builder decided with its own path rule and kept info items.
+	atBuilder(&info, "35")
+	if o := openingOf(info); !slices.Contains(o.Actions, "review_interpret_1") {
+		t.Errorf("builder 35 left the info item out: %v", o.Actions)
+	}
+	if items := ActionItems(base); len(items) != 1 || items[0].ID != "review_interpret_1" {
+		t.Errorf("action items %v", items)
+	}
+}

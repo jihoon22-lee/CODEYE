@@ -41,7 +41,21 @@ func reviewText(s string) string {
 // and tests, each most severe first (reproduced before supported at the same
 // severity), the report's order otherwise.
 func ActionItems(r Report) []Finding {
-	primary, secondary := actionableFindings(r)
+	// From builder ResultGradeSince the stored opening's items to check
+	// first are the list: no info-severity item and nothing in test or
+	// example code.
+	if o := r.Overview; o != nil && o.Opening != nil && builderAtLeast(r.Builder.Version, ResultGradeSince) {
+		byID := make(map[string]Finding, len(r.Findings))
+		for _, f := range r.Findings {
+			byID[f.ID] = f
+		}
+		out := []Finding{}
+		for _, id := range o.Opening.Actions {
+			out = append(out, byID[id])
+		}
+		return out
+	}
+	primary, secondary := actionableFindings(r, findingSecondary)
 	out := append([]Finding(nil), primary...)
 	for _, f := range secondary {
 		if !findingHeldBack(f) {
