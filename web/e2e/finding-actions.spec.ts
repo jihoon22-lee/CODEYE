@@ -44,7 +44,7 @@ test('a finding opens from its link, copies its fix request and is judged from i
   await expect(actions.getByText(/수정 요청문을 복사했습니다/)).toBeVisible();
   const request = await page.evaluate(() => navigator.clipboard.readText());
   // The server builds it; its link is on the service's public address when one is set.
-  for (const line of [`- 발견 ID: ${id}`, '- 링크: ', `/#/projects/${project}/runs/${run}/findings/`, `리비전 ${revision}`, '- 출처 구분: 도구 진단: 정적 분석 도구가 보고한 진단', '## 고친 뒤 확인할 것'])
+  for (const line of [`- 발견 ID: ${id}`, '- 링크: ', `/#/projects/${project}/runs/${run}/findings/`, `리비전 ${revision}`, '- 출처 구분: 도구 진단\n', '## 고친 뒤 확인할 것'])
     expect(request).toContain(line);
 
   // A false positive with no reason written: the card shows both judgements and stays in view.
