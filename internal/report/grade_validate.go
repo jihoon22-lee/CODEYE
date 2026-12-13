@@ -1,6 +1,7 @@
 package report
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -11,7 +12,7 @@ import (
 // ResultGradeSince, closed reason codes, none on a suppressed diagnostic,
 // a tool finding graded like its observations, and summary.areas counting
 // exactly the revision's graded findings and measurements.
-func validGrades(r Report) error {
+func validGrades(r Report, x *rules) error {
 	graded := builderAtLeast(r.Builder.Version, ResultGradeSince)
 	obs := make(map[string]Observation, len(r.Observations))
 	for _, o := range r.Observations {
@@ -20,6 +21,11 @@ func validGrades(r Report) error {
 		case o.Reference == "":
 		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed:
 			return invalidf("observation %s reference grade is invalid", o.ID)
+		}
+		// At build time a diagnostic in test or example code is graded so
+		// (the first rule of grading); reading checks only the codes.
+		if x != nil && graded && !o.Suppressed && o.Location != nil && x.resultPathClass(o.Location.Path) != "" && o.Reference != RefTestCode {
+			return invalidf("observation %s in test or example code is not graded so", o.ID)
 		}
 	}
 	ai := aiFindings(r)
@@ -40,7 +46,7 @@ func validGrades(r Report) error {
 	switch {
 	case !graded && r.Summary.Areas != nil:
 		return invalidf("summary areas before builder %d", ResultGradeSince)
-	case graded && (r.Summary.Areas == nil || *r.Summary.Areas != *computeAreas(r)):
+	case graded && (r.Summary.Areas == nil || !reflect.DeepEqual(*r.Summary.Areas, *computeAreas(r))):
 		return invalidf("summary areas differ from the graded results")
 	}
 	return nil

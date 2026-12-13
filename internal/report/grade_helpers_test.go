@@ -13,6 +13,11 @@ func atBuilder(r *Report, version string) {
 		return
 	}
 	r.Summary.Areas = nil
+	if r.Secrets != nil && r.Secrets.ExcludedFiles != nil {
+		s := *r.Secrets
+		s.ExcludedFiles = nil
+		r.Secrets = &s
+	}
 	r.Observations = append([]Observation(nil), r.Observations...)
 	for i := range r.Observations {
 		r.Observations[i].Reference = ""

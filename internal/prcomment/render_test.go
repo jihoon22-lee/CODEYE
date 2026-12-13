@@ -139,3 +139,38 @@ func TestFinishKeepsFooterAndWholeCharacters(t *testing.T) {
 		}
 	}
 }
+
+// TC-1249: a graded report's comment shows the report's own area counts
+// (summary.areas) and lists no reference result in the changes; an earlier
+// revision's comment has no area line.
+func TestCommentShowsTheStoredAreaCounts(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Summary.Areas = &report.AreaCounts{StaticAnalysis: 3, Structure: 1, Secrets: 2, CodeReview: 1, Reference: 9, ByReason: map[string]int{report.RefTestCode: 9}}
+	body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	a := r.Summary.Areas
+	want := fmt.Sprintf("- 정적 분석 %d · 구조 %d · 중복 %d · 비밀정보 %d · AI 코드 검토 %d · 참고 %d\n",
+		a.StaticAnalysis, a.Structure, a.Duplication, a.Secrets, a.CodeReview, a.Reference)
+	if !strings.Contains(body, want) {
+		t.Errorf("comment lacks %q:\n%s", want, body)
+	}
+	if !strings.Contains(body, "#### "+msg("findings")) {
+		t.Fatalf("the example lists no finding in the changes:\n%s", body)
+	}
+	for i := range r.Findings {
+		r.Findings[i].Reference = report.RefTestCode
+	}
+	for i := range r.Observations {
+		r.Observations[i].Reference = report.RefTestCode
+	}
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	if strings.Contains(body, "#### "+msg("findings")) || strings.Contains(body, "#### "+msg("diagnostics")) {
+		t.Errorf("reference results are listed:\n%s", body)
+	}
+	r.Summary.Areas = nil
+	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); strings.Contains(body, "AI 코드 검토 ") {
+		t.Errorf("an earlier revision has an area line:\n%s", body)
+	}
+}

@@ -55,7 +55,10 @@
         "metric_observations": {"type": "integer", "minimum": 1, "description": "docs/ANALYZERS.md: raw_observations 중 구조 지표(복잡도·중복) 관찰 수(0이면 생략). 결함·finding·조치 수가 아니다."},
         "areas": {"type": "object", "additionalProperties": false, "required": ["static_analysis", "structure", "duplication", "secrets", "code_review", "reference"],
           "description": "생성기 36부터(docs/REPORT.md#기본-목록과-참고). 영역별 기본 목록의 수와 참고의 수. 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다: reference가 있으면 참고, 없으면 AI 코드 검토 절의 발견은 code_review, 도구 발견은 첫 관찰의 영역, 구조 지표는 중복(duplicated_lines)이나 구조. 화면·내보내기·PR 댓글이 이 수를 그대로 쓴다.",
-          "properties": {"static_analysis": {"type": "integer", "minimum": 0}, "structure": {"type": "integer", "minimum": 0}, "duplication": {"type": "integer", "minimum": 0}, "secrets": {"type": "integer", "minimum": 0}, "code_review": {"type": "integer", "minimum": 0}, "reference": {"type": "integer", "minimum": 0}}}
+          "properties": {"static_analysis": {"type": "integer", "minimum": 0}, "structure": {"type": "integer", "minimum": 0}, "duplication": {"type": "integer", "minimum": 0}, "secrets": {"type": "integer", "minimum": 0}, "code_review": {"type": "integer", "minimum": 0}, "reference": {"type": "integer", "minimum": 0},
+            "reference_by_reason": {"type": "object", "minProperties": 1, "description": "reference를 참고 사유별로 나눈 수. 수가 0인 사유는 적지 않는다.",
+              "propertyNames": {"enum": ["test_or_example_code", "repository_turned_off", "extra_check", "tool_low_severity", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed"]},
+              "additionalProperties": {"type": "integer", "minimum": 1}}}}
       }
     },
     "coverage": {

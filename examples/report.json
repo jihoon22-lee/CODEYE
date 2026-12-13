@@ -4199,6 +4199,9 @@
       "code_review": 1,
       "duplication": 0,
       "reference": 1,
+      "reference_by_reason": {
+        "not_a_problem": 1
+      },
       "secrets": 1,
       "static_analysis": 2,
       "structure": 1

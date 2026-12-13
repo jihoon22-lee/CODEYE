@@ -100,6 +100,10 @@ type AreaCounts struct {
 	Secrets        int `json:"secrets"`
 	CodeReview     int `json:"code_review"`
 	Reference      int `json:"reference"`
+	// ByReason splits Reference by reference code (codes with none are
+	// left out), so the folded "참고" line lists its reasons without a
+	// recount.
+	ByReason map[string]int `json:"reference_by_reason,omitempty"`
 }
 
 // Of is the count of one area.
@@ -117,6 +121,14 @@ func (a AreaCounts) Of(area string) int {
 		return a.CodeReview
 	}
 	return 0
+}
+
+func (a *AreaCounts) reference(code string) {
+	a.Reference++
+	if a.ByReason == nil {
+		a.ByReason = map[string]int{}
+	}
+	a.ByReason[code]++
 }
 
 func (a *AreaCounts) add(area string) {
@@ -190,7 +202,7 @@ func computeAreas(r Report) *AreaCounts {
 			continue
 		}
 		if o.Reference != "" {
-			a.Reference++
+			a.reference(o.Reference)
 		} else {
 			a.add(ObservationArea(o))
 		}
@@ -199,7 +211,7 @@ func computeAreas(r Report) *AreaCounts {
 		switch {
 		case hiddenDisposition[f.Disposition]:
 		case f.Reference != "":
-			a.Reference++
+			a.reference(f.Reference)
 		case ai[f.ID]:
 			a.CodeReview++
 		default:

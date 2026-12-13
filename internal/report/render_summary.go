@@ -1187,6 +1187,7 @@ func renderMarkdownSummary(r Report, digest string, l Locale) []byte {
 		p("> ", mdText(v.Banner))
 		p()
 	}
+	mdAreaLine(p, v.KeyFacts())
 	if !r.Export.IncludeCode {
 		p(mdText(l.Label("opening.code_free")))
 		p()

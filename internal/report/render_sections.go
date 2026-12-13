@@ -927,6 +927,7 @@ func renderMarkdownSections(r Report, digest string, l Locale) []byte {
 		b.WriteByte('\n')
 	}
 	mdHeader(p, r, v.view, l)
+	mdAreaLine(p, v.KeyFacts())
 	mdPart(p, v.ReadingGuide(), l)
 	mdCoverageLine(p, v.Actions)
 	for _, s := range v.Sections {
@@ -1252,17 +1253,22 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{define "reading_guide"}}{{with .ReadingGuide}}<details class="report-reading-records export-reading-guide"><summary>{{tf $.L "export.reading_guide" (len .Paras)}}</summary>
 {{range .Paras}}<p>{{.}}</p>
 {{end}}</details>{{end}}{{end}}
-{{define "key_facts"}}{{with .KeyFacts}}<dl class="report-keyfacts" aria-label="{{.Label}}">
+{{define "key_facts"}}{{with .KeyFacts}}{{if .Areas}}<div class="report-keyfacts-block"><dl class="report-keyfacts kf-areas" aria-label="{{.Label}}">
+{{range .Areas}}<div class="kf-area"><dt>{{.Label}}</dt><dd data-keyfact="area.{{.Code}}">{{.Count}}</dd></div>
+{{end}}<div class="kf-gaps{{if .Gaps}} kf-warn{{end}}"><dt>{{.GapsLabel}}</dt><dd data-keyfact="gaps">{{.Gaps}}</dd></div>
+</dl>{{with .Reference}}<details class="kf-reference"><summary>{{.Label}} <b data-keyfact="reference">{{.Count}}</b></summary>{{if .Reasons}}<ul>{{range .Reasons}}<li>{{.Label}} <b data-keyfact="reference.{{.Code}}">{{.Count}}</b></li>{{end}}</ul>{{end}}</details>{{end}}</div>{{else}}<dl class="report-keyfacts" aria-label="{{.Label}}">
 <div class="kf-total"><dt>{{.FindingsLabel}}</dt><dd data-keyfact="findings">{{.Findings}}</dd></div>
 {{range .Severities}}<div class="kf-severity{{with .Code}} kf-{{.}}{{end}}"><dt>{{.Label}}</dt><dd data-keyfact="severity{{with .Code}}.{{.}}{{end}}">{{.Count}}</dd></div>
 {{end}}{{if .Refuted}}<div><dt>{{.RefutedLabel}}</dt><dd data-keyfact="refuted">{{.Refuted}}</dd></div>
 {{end}}<div class="kf-gaps{{if .Gaps}} kf-warn{{end}}"><dt>{{.GapsLabel}}</dt><dd data-keyfact="gaps">{{.Gaps}}</dd></div>
-</dl>{{end}}{{end}}
-{{define "finding_index"}}{{with .FindingIndex}}{{if .Rows}}<section class="report-finding-index" aria-labelledby="finding-index-heading">
+</dl>{{end}}{{end}}{{end}}
+{{define "finding_rows"}}<ul>{{range .}}<li data-severity="{{.Severity}}"><span class="fi-severity">{{.SeverityLabel}}</span>{{if .Link}}<a class="fi-title" href="#{{.Link}}">{{.Title}}</a>{{else}}<span class="fi-title">{{.Title}}</span>{{end}}<span class="fi-meta">{{with .Location}}<code>{{.}}</code>{{end}}{{with .Producer}}<span class="fi-ai">{{.}}</span>{{end}}{{with .Validation}}<span>{{.}}</span>{{end}}</span></li>
+{{end}}</ul>{{end}}
+{{define "finding_index"}}{{with .FindingIndex}}{{if or .Rows .Reference .Judged}}<section class="report-finding-index" aria-labelledby="finding-index-heading">
 <h3 id="finding-index-heading">{{.Heading}}</h3>
-<ul>{{range .Rows}}<li data-severity="{{.Severity}}"><span class="fi-severity">{{.SeverityLabel}}</span>{{if .Link}}<a class="fi-title" href="#{{.Link}}">{{.Title}}</a>{{else}}<span class="fi-title">{{.Title}}</span>{{end}}<span class="fi-meta">{{with .Location}}<code>{{.}}</code>{{end}}{{with .Producer}}<span>{{.}}</span>{{end}}<span>{{.Validation}}</span></span></li>
-{{end}}</ul>
-</section>{{end}}{{end}}{{end}}
+{{if .Rows}}{{template "finding_rows" .Rows}}{{end}}{{if .Reference}}<details class="fi-fold" data-fold="reference"><summary>{{.ReferenceHead}}</summary>{{range .Reference}}<details class="fi-fold" data-reference="{{.Code}}"><summary>{{.Label}}</summary>{{template "finding_rows" .Rows}}</details>{{end}}</details>
+{{end}}{{if .Judged}}<details class="fi-fold" data-fold="judged"><summary>{{.JudgedHead}}</summary>{{template "finding_rows" .Judged}}</details>
+{{end}}</section>{{end}}{{end}}{{end}}
 {{define "reading_overview"}}{{$l := .L}}{{with .ReadingOverview}}<section class="report-overview-results" id="coverage" aria-label="{{$l.Label "reading.outcome"}}">
 <h3>{{$l.Label "reading.outcome"}}</h3>
 <table><thead><tr><th scope="col">{{$l.Label "reading.area"}}</th><th scope="col">{{$l.Label "col.status"}}</th><th scope="col">{{$l.Label "reading.result"}}</th></tr></thead>

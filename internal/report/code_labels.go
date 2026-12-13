@@ -33,6 +33,11 @@ type codeLabels struct {
 	// acknowledged, ...). The renderers read them as the labels
 	// disposition.<value>; the web's judgement screens read the same names.
 	Dispositions map[string]string `json:"dispositions"`
+	// Areas name the areas of the first screen and the reference count
+	// (summary.areas, labels area.<code>); Reference names the reference
+	// reasons (labels reference.<code>).
+	Areas     map[string]string `json:"areas"`
+	Reference map[string]string `json:"reference"`
 }
 
 var koreanCodeLabels = func() codeLabels {
@@ -46,6 +51,12 @@ var koreanCodeLabels = func() codeLabels {
 func init() {
 	for value, name := range koreanCodeLabels.Dispositions {
 		Korean.Labels["disposition."+value] = name
+	}
+	for code, name := range koreanCodeLabels.Areas {
+		Korean.Labels["area."+code] = name
+	}
+	for code, name := range koreanCodeLabels.Reference {
+		Korean.Labels["reference."+code] = name
 	}
 }
 

@@ -112,7 +112,7 @@ func validateReport(r Report, x *rules) error {
 	if err := validRepositorySettings(r); err != nil {
 		return err
 	}
-	if err := validGrades(r); err != nil {
+	if err := validGrades(r, x); err != nil {
 		return err
 	}
 	requiredMissing := false

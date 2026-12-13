@@ -92,6 +92,9 @@ func Render(in Input) string {
 		return finish(&b, msg("report_sentence"))
 	}
 	fmt.Fprintf(&b, "- "+msg("status")+"\n", report.Korean.Label("status."+r.Status), report.Korean.Label("verdict."+r.QualityVerdict))
+	if line := areaLine(r); line != "" {
+		b.WriteString("- " + line + "\n")
+	}
 	fmt.Fprintf(&b, "- "+msg("head")+"\n", short(p.HeadSHA), short(p.BaseSHA))
 	if in.CurrentHead != "" && in.CurrentHead != p.HeadSHA {
 		fmt.Fprintf(&b, "- **"+msg("head_moved")+"**\n", short(in.CurrentHead))
@@ -199,6 +202,22 @@ func Render(in Input) string {
 		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
 	}
 	return finish(&b, footer)
+}
+
+// areaLine is the report's default list by area and the reference count,
+// the numbers the report's first screen shows (summary.areas, builder 36
+// on); "" for an earlier revision.
+func areaLine(r *report.Report) string {
+	a := r.Summary.Areas
+	if a == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(report.Areas)+1)
+	for _, area := range report.Areas {
+		parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area."+area), a.Of(area)))
+	}
+	parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area.reference"), a.Reference))
+	return strings.Join(parts, " · ")
 }
 
 // settingsLines say what the repository settings did to the run, from the
@@ -325,7 +344,8 @@ type findingAt struct {
 
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
-// changedItems are the open findings and the diagnostics in the changes:
+// changedItems are the open findings and the diagnostics in the changes on
+// the report's default list (a reference result is counted, not listed):
 // the findings on the changed (or removed) lines before those elsewhere in a
 // changed file whose lines GitHub did not list, then by validation class
 // (reproduced, supported, a triage problem not yet confirmed, other
@@ -348,11 +368,11 @@ func changedItems(r *report.Report, s *report.PullRequestSection) ([]findingAt, 
 			// A candidate that was not sent to verification, or a hypothesis about
 			// diagnostics outside shipped code, is listed in the report, never in
 			// the short list of a comment.
-			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && f.Validation != report.ValidationRefuted && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) {
+			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && f.Validation != report.ValidationRefuted && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) && f.Reference == "" {
 				fs = append(fs, findingAt{f: f, path: it.Path, line: it.Line, scope: it.Scope})
 			}
 		case "observation":
-			if o, ok := observations[it.ID]; ok && o.Location != nil {
+			if o, ok := observations[it.ID]; ok && o.Location != nil && o.Reference == "" {
 				os = append(os, o)
 			}
 		}

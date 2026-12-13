@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -126,7 +127,7 @@ func TestComplexityTopAndDuplication(t *testing.T) {
 		t.Errorf("test function %q, product copy %q, copy into test data %q", got["ct"], got["d1"], got["d2"])
 	}
 	a := computeAreas(r)
-	if *a != (AreaCounts{Structure: ComplexityDefaultTop, Duplication: 1, Reference: 6}) {
+	if !reflect.DeepEqual(*a, AreaCounts{Structure: ComplexityDefaultTop, Duplication: 1, Reference: 6, ByReason: map[string]int{RefLessComplex: 4, RefTestCode: 2}}) {
 		t.Errorf("areas %+v", *a)
 	}
 }
@@ -168,7 +169,7 @@ func TestAreasCountEveryResultOnce(t *testing.T) {
 			t.Errorf("%s: %q, want %q", id, refs[id], w)
 		}
 	}
-	if a := computeAreas(r); *a != (AreaCounts{StaticAnalysis: 1, Structure: 1, Secrets: 1, CodeReview: 2, Reference: 4}) {
+	if a := computeAreas(r); !reflect.DeepEqual(*a, AreaCounts{StaticAnalysis: 1, Structure: 1, Secrets: 1, CodeReview: 2, Reference: 4, ByReason: map[string]int{RefNotAProblem: 1, RefUnreviewed: 1, RefTestCode: 1, RefExtraCheck: 1}}) {
 		t.Errorf("areas %+v", *a)
 	}
 }
