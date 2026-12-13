@@ -111,10 +111,16 @@ LEADS_DECODER = "application/vnd.codeye.review+json;schema_version=0.9"
 
 def without_leads(base: dict) -> dict:
     """A copy of a report without its review records on schema 0.9 and its
-    lead follow-up calls, the two that bind it to builder 26, and without
-    its repository settings section, which binds it to builder 34."""
+    lead follow-up calls, the two that bind it to builder 26, without its
+    repository settings section, which binds it to builder 34, and without
+    the grades and area counts, which bind it to builder 36."""
     report = copy.deepcopy(base)
     report.pop("repository_settings", None)
+    report.get("summary", {}).pop("areas", None)
+    if isinstance(report.get("secrets"), dict):
+        report["secrets"].pop("excluded_files", None)
+    for row in report.get("observations", []) + report.get("findings", []):
+        row.pop("reference", None)
     report["artifacts"] = [a for a in report.get("artifacts", []) if a.get("decoder") != LEADS_DECODER]
     if "review_calls" in report.get("coverage", {}):
         report["coverage"]["review_calls"] = [c for c in report["coverage"]["review_calls"] if c["role"] != "leads"]
@@ -281,7 +287,7 @@ def check_source_credential_contract(validators: dict, report: dict) -> int:
     check_report_schema = validators["report.schema.json"].validate
 
     def with_credential(edit=None, **credential) -> dict:
-        out = copy.deepcopy(report)
+        out = without_leads(report)
         out["inputs"].update(source_kind="git", commit_sha="c" * 40, source_credential={"kind": "personal", "host": "github.com", **credential})
         out["builder"]["version"] = "35"
         if edit:
