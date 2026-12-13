@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -70,6 +71,9 @@ const (
 	execModEdit   = "go.modedit"
 	execList      = "go.list"
 	execCheck     = "staticcheck.check"
+	// execCheckSplit is the second staticcheck run after package type
+	// errors (A155); when present it is the task's result.
+	execCheckSplit = "staticcheck.split"
 )
 
 // Defaults for one execution (as go vet).
@@ -302,9 +306,10 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if err := govet.DisableTelemetry(env, filepath.Join(taskDir, "config")); err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 	}
+	runEnv := env
 	spec := func(exe string, args ...string) executor.Spec {
 		return executor.Spec{Executable: exe, Args: args, WorkspaceRoot: workspace, Dir: filepath.Join(workspace, filepath.FromSlash(pt.Module)),
-			ProtectedRoots: protected, TempParent: dirs["tmp"], Env: env, Timeout: a.cfg.Timeout,
+			ProtectedRoots: protected, TempParent: dirs["tmp"], Env: runEnv, Timeout: a.cfg.Timeout,
 			StdoutLimit: a.cfg.StdoutLimit, StderrLimit: a.cfg.StderrLimit, Redact: append(govet.RedactForms(roots), govet.BuildCacheRedact(job)...)}
 	}
 	goExe := goh.Executable()
@@ -321,37 +326,48 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		{execCheck, a.cfg.Executable, CheckArgs(pt.Patterns), &in.Check},
 	}
 	writeFailed := false
-	for _, s := range steps {
+	// exec runs one step and records it; nil when cancelled before it ran.
+	exec := func(name, exe string, args ...string) *executor.Result {
 		if ctx.Err() != nil {
 			in.Cancelled = true
-			break
+			return nil
 		}
-		res := runner.Run(ctx, spec(s.exe, s.args...))
-		*s.dst = &res
-		e, err := analysis.WriteExecution(dirs["exec"], s.name, res)
+		res := runner.Run(ctx, spec(exe, args...))
+		e, err := analysis.WriteExecution(dirs["exec"], name, res)
 		if err != nil {
 			writeFailed = true
-			break
+			return &res
 		}
 		in.Executions = append(in.Executions, e)
-		if pack.Stoppable(&res) {
+		return &res
+	}
+	for _, s := range steps {
+		res := exec(s.name, s.exe, s.args...)
+		if res == nil {
+			break
+		}
+		*s.dst = res
+		if writeFailed {
+			break
+		}
+		if pack.Stoppable(res) {
 			break
 		}
 		// An unidentified go or staticcheck is never run on the code: the
 		// parser is pinned to the version's output format.
 		if s.name == execGoVersion {
-			if _, _, ok := govet.ParseGoVersion(res.Stdout.Data); !ok || !pack.ExitedZero(&res) {
+			if _, _, ok := govet.ParseGoVersion(res.Stdout.Data); !ok || !pack.ExitedZero(res) {
 				break
 			}
 		}
 		if s.name == execVersion {
-			if _, ok := ParseVersion(res.Stdout.Data); !ok || !pack.ExitedZero(&res) {
+			if _, ok := ParseVersion(res.Stdout.Data); !ok || !pack.ExitedZero(res) {
 				break
 			}
 		}
 		if s.name == execModEdit {
 			_, targets, ok := govet.ParseModEdit(res.Stdout.Data)
-			if !ok || !pack.ExitedZero(&res) || len(govet.EscapingReplaces(targets, pt.Module)) > 0 {
+			if !ok || !pack.ExitedZero(res) || len(govet.EscapingReplaces(targets, pt.Module)) > 0 {
 				break
 			}
 		}
@@ -371,6 +387,26 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		return n, obsdoc.SHA256Hex(b), true
 	}
 	doc := assemble(in)
+	if !writeFailed && !in.Cancelled && govet.SplitTrigger(doc.Outcome.Reason) {
+		// Packages that do not type-check stopped the run: ask which
+		// compile and check those once more (A155).
+		in.Compiled = exec(govet.ExecCompiled, goExe, govet.CompiledArgs(pt.Patterns)...)
+		split, parsed := splitOf(in.Compiled, in.List)
+		flags, overlayErr := "", error(nil)
+		if parsed && len(split.NoTests) > 0 {
+			list, _, _ := govet.ParseList(in.List.Stdout.Data)
+			flags, overlayErr = govet.WriteOverlay(filepath.Join(taskDir, "overlay.json"), roots, govet.TestFilesOf(list, split.NoTests, pt.Module, roots))
+		}
+		if !writeFailed && parsed && overlayErr == nil && len(split.Patterns()) > 0 {
+			in.Split, in.FirstCheck = &split, in.Check
+			runEnv = maps.Clone(env)
+			runEnv["GOFLAGS"] = flags
+			in.Check = exec(execCheckSplit, a.cfg.Executable, CheckArgs(split.Patterns())...)
+			runEnv = env
+			in.Drift = govet.WorkspaceDrift(workspace, files, modules, pt.Module)
+		}
+		doc = assemble(in)
+	}
 	if writeFailed {
 		return analysis.TaskResult{Status: domain.TaskFailed, Reason: analysis.ReasonHandlerError, Executions: in.Executions, Limitations: doc.Limitations}
 	}
@@ -392,4 +428,20 @@ var Selection = []string{"-checks", Checks, "-tests=true", "-show-ignored"}
 // CheckArgs is the staticcheck argv after the executable.
 func CheckArgs(patterns []string) []string {
 	return append(append([]string{"-f", "json"}, Selection...), patterns...)
+}
+
+// splitOf reads the compile probe against the task's go list.
+func splitOf(compiled, list *executor.Result) (govet.Split, bool) {
+	if compiled == nil || list == nil || !pack.ExitedZero(compiled) || !pack.StreamsComplete(compiled) {
+		return govet.Split{}, false
+	}
+	pkgs, unparsed, _ := govet.ParseList(list.Stdout.Data)
+	if unparsed != 0 {
+		return govet.Split{}, false
+	}
+	listed := make([]string, 0, len(pkgs))
+	for _, p := range pkgs {
+		listed = append(listed, p.ImportPath)
+	}
+	return govet.ParseCompiled(compiled.Stdout.Data, listed)
 }

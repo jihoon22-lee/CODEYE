@@ -55,9 +55,12 @@ type replayRunner struct {
 	fake    string
 	version string
 	check   recorded
-	mutate  func(r *executor.Result)
-	specs   []executor.Spec
-	all     []executor.Spec
+	// split answers the second check run (A155) when set.
+	split  *recorded
+	checks int
+	mutate func(r *executor.Result)
+	specs  []executor.Spec
+	all    []executor.Spec
 }
 
 func (r *replayRunner) Run(ctx context.Context, spec executor.Spec) executor.Result {
@@ -76,7 +79,11 @@ func (r *replayRunner) Run(ctx context.Context, spec executor.Spec) executor.Res
 	out, errb, code := []byte(r.version), []byte(nil), 0
 	isCheck := !(len(spec.Args) == 1 && spec.Args[0] == "-version")
 	if isCheck {
+		r.checks++
 		out, errb, code = r.check.stdout, r.check.stderr, r.check.exit
+		if r.checks == 2 && r.split != nil {
+			out, errb, code = r.split.stdout, r.split.stderr, r.split.exit
+		}
 	}
 	res.ExitCode = &code
 	res.Stdout = executor.Stream{Data: append([]byte{}, out...), TotalBytes: int64(len(out))}
@@ -111,6 +118,10 @@ func replay(t *testing.T, files map[string]string, capture string, mutate func(*
 	r := &replayRunner{real: &executor.Executor{}, fake: fake, version: capturedVersion, mutate: mutate}
 	if capture != "" {
 		r.check = loadCapture(t, capture)
+		if _, err := os.Stat(filepath.Join("testdata", capture+"-split.exit")); err == nil {
+			s := loadCapture(t, capture+"-split")
+			r.split = &s
+		}
 	}
 	res := packtest.RunTask(t, a, fx.Job, "staticcheck", r)
 	doc, _ := readEnvelope(t, fx.Job, res)
@@ -234,20 +245,76 @@ func TestReplaySuppressionsReported(t *testing.T) {
 	}
 }
 
-// TC-08: a compile record fails the task, keeps the other package's
-// observations and leaves processed files unknown.
+// TC-08, TC-1338 on captured bytes: the first run's compile record starts
+// the second pass, whose run succeeds on the packages that compile.
 func TestReplayTypeErrorPartial(t *testing.T) {
 	files := findingFiles()
 	files["typeerr/t.go"] = fixType
-	res, doc, _, _ := replay(t, files, "typeerr", nil)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonPackageErrors || doc.Outcome.ExitClass != obsdoc.ExitExecutionError || !doc.Outcome.PartialParse {
-		t.Fatalf("type error %s/%s %+v", res.Status, res.Reason, doc.Outcome)
+	res, _, r, fx := replay(t, files, "typeerr", nil)
+	if r.checks != 2 {
+		t.Fatalf("%d staticcheck runs", r.checks)
 	}
-	if len(doc.Observations) != 7 || len(doc.ToolErrors) != 1 || doc.ToolErrors[0].Kind != "typecheck" || doc.ToolErrors[0].Path == nil || *doc.ToolErrors[0].Path != "typeerr/t.go" {
+	checkTypeErrorSplit(t, fx, res)
+}
+
+// TC-1339 on captured bytes.
+func TestReplayTestsOnlyFailure(t *testing.T) {
+	res, _, r, fx := replay(t, testsOnlyFiles(), "testsonly", nil)
+	if r.checks != 2 || r.specs[len(r.specs)-1].Env["GOFLAGS"] == "" || !strings.HasPrefix(r.specs[len(r.specs)-1].Env["GOFLAGS"], "-overlay=") {
+		t.Fatalf("%d staticcheck runs, last env %v", r.checks, r.specs[len(r.specs)-1].Env["GOFLAGS"])
+	}
+	if args := r.specs[len(r.specs)-1].Args; slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "overlay") }) {
+		t.Fatalf("the overlay reached the argv: %v", args)
+	}
+	checkTestsOnlySplit(t, fx, res)
+}
+
+func checkTypeErrorSplit(t *testing.T, fx fixture, res analysis.TaskResult) {
+	t.Helper()
+	doc, _ := readEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || doc.Outcome.ExitClass != obsdoc.ExitSuccessWithFindings || doc.Outcome.PartialParse || !slices.Contains(res.Limitations, govet.LimPackagesNotAnalyzed) {
+		t.Fatalf("type error %s/%s %+v %v", res.Status, res.Reason, doc.Outcome, res.Limitations)
+	}
+	if len(doc.Observations) != 7 || len(doc.ToolErrors) != 0 {
 		t.Fatalf("observations %d tool errors %+v", len(doc.Observations), doc.ToolErrors)
 	}
-	if doc.Coverage.ProcessedPaths != nil || doc.Coverage.Units[PackageFailedTypecheck] != 1 {
+	for _, o := range doc.Observations {
+		if o.RawRef.Execution != execCheckSplit {
+			t.Fatalf("observation bound to %s", o.RawRef.Execution)
+		}
+	}
+	if doc.Coverage.Units[PackageFailedTypecheck] != 1 || slices.Contains(doc.Coverage.ProcessedPaths, "typeerr/t.go") || len(doc.Coverage.ProcessedPaths) == 0 {
 		t.Fatalf("coverage %+v", doc.Coverage)
+	}
+	if want := []obsdoc.UnitGap{{Unit: "example.test/sc/typeerr", Path: "typeerr", Scope: obsdoc.UnitScopeWhole, Reason: govet.GapFailedTypecheck}}; !slices.Equal(doc.Coverage.UnitsNotAnalyzed, want) {
+		t.Fatalf("units not analyzed %+v", doc.Coverage.UnitsNotAnalyzed)
+	}
+}
+
+func checkTestsOnlySplit(t *testing.T, fx fixture, res analysis.TaskResult) {
+	t.Helper()
+	doc, _ := readEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || !slices.Contains(res.Limitations, govet.LimPackageTestsNotAnalyzed) || !slices.Contains(res.Limitations, LimUnusedDroppedWithoutTests) ||
+		slices.Contains(res.Limitations, govet.LimPackagesNotAnalyzed) {
+		t.Fatalf("tests only %s/%s %v", res.Status, res.Reason, res.Limitations)
+	}
+	unused := 0
+	for _, o := range doc.Observations {
+		if o.RuleID == "U1000" {
+			unused++
+			if o.Unit == "example.test/sc/only" {
+				t.Fatalf("U1000 of a package checked without its tests: %+v", o)
+			}
+		}
+	}
+	if unused != 1 {
+		t.Fatalf("U1000 of the other packages: %d", unused)
+	}
+	if slices.Contains(doc.Coverage.ProcessedPaths, "only/only_test.go") || !slices.Contains(doc.Coverage.ProcessedPaths, "only/only.go") {
+		t.Fatalf("processed %v", doc.Coverage.ProcessedPaths)
+	}
+	if want := []obsdoc.UnitGap{{Unit: "example.test/sc/only", Path: "only", Scope: obsdoc.UnitScopeTestFiles, Reason: govet.GapTestsFailedTypecheck}}; !slices.Equal(doc.Coverage.UnitsNotAnalyzed, want) {
+		t.Fatalf("units not analyzed %+v", doc.Coverage.UnitsNotAnalyzed)
 	}
 }
 
