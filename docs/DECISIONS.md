@@ -2344,6 +2344,23 @@
 - 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
 - 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)
 
+**A156 — JS/TS의 lockfile이 package.json과 맞지 않으면 작업 사본에서 고정하지 않은 설치를 한 번 더 한다.** (기록 2026-12-13) REQ-007/014와 TC-1342~1344에 대해 다음을 확정한다. 기준선의 JS 프로젝트 하나는 lockfile이 설정과 어긋나 고정 설치(`npm ci`, `--frozen-lockfile`)가 `lockfile_outdated`로 실패했고, 그래서 tsc와 type-aware ESLint가 `dependency_unavailable`로 실패해 그 언어의 타입 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - `lockfile_outdated`일 때만 한 번 더 설치한다. 같은 attempt 작업 사본, 같은 위치·캐시·레지스트리·proxy·재시도 값과 환경이고 `--ignore-scripts`와 pnpmfile 무시도 그대로다. 바뀌는 것은 lockfile 방식 하나다(pnpm `--no-frozen-lockfile`, yarn 1 `--pure-lockfile`, npm `install --no-save`).
+  - 다시 시도하기 전에 첫 설치의 트리를 지운다. 끝나면 설치 루트의 lockfile을 스냅샷 바이트로 되돌린 뒤 drift를 검사한다. 관리자가 고친 lockfile은 작업 사본 안에서만 있다가 지워지고, 원본 경로와 스냅샷은 그대로다.
+  - 성공한 기록은 `prepared`, `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`이다. tsc·type-aware ESLint는 그 트리로 타입을 검사하고 `lockfile_not_frozen`을 함께 남긴다. 보고서는 환경 공백 `lockfile_not_frozen`(그 받기 작업)을 `dependency_versions_not_pinned` 대신 보인다.
+  - 다른 사유는 다시 시도하지 않는다. 다시 시도가 실패하면 그 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드와 오프라인 노드의 규칙은 바뀌지 않는다.
+- 근거:
+  - 맞지 않는 lockfile 하나가 그 언어의 타입 검사 전체를 없애는 것보다, 버전이 다를 수 있다는 한계를 적고 결과를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
+  - 고정하지 않은 설치도 lockfile이 고정한 항목은 대부분 그대로 쓴다(pnpm, yarn은 맞는 항목을 유지한다). lockfile을 아예 읽지 않는 설치(`--no-lockfile`, `--no-package-lock`)보다 프로젝트의 버전에 가깝다.
+  - 실측(pnpm, npm 11, yarn 1.22): pnpm만 작업 사본의 lockfile을 고쳐 썼고 셋 다 빠진 패키지를 설치했다.
+- 대안:
+  - lockfile 없이 설치하는 안: 고정된 버전까지 버린다.
+  - 한 번 더 하지 않고 실패를 보고만 하는 안: 지금의 동작이며 타입 진단이 없다.
+- 한계: 고정하지 않은 설치가 고른 버전은 프로젝트의 것과 다를 수 있고, 그 차이로 생긴 타입 오류가 진단에 섞일 수 있다. 설치를 한 번 더 하므로 그 작업의 시간과 내려받기가 늘 수 있다.
+- 자세한 동작: [JS/TS 의존성 받기](ANALYZERS.md#jsts-의존성-받기)
+
 **A157 — 소유자가 등록하는 프로젝트는 Git 저장소도 빌드 스크립트 실행이 기본으로 켜진다.** (기록 2026-12-13) REQ-001/014와 TC-1351에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 기준선 실행에서 Git 저장소로 등록한 프로젝트는 빌드 스크립트 실행이 기본으로 꺼져 Rust 분석(cargo check, Clippy, cargo doc)을 받지 못했다. 소유자는 2026-12-13에 도구 분석이 기본 설정에서 결과를 내야 한다고 정했다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
 
 - 결정:

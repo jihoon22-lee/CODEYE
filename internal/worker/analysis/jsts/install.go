@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,25 +149,30 @@ const (
 
 // PreparedTrees returns the node_modules directories (snapshot-relative)
 // the deps.javascript task of this attempt installed for the module at
-// moduleDir, read and validated again, with the run's limitation. ok is
-// false when there is no usable record: the analyzer then runs exactly as
-// without one.
-func PreparedTrees(job analysis.Job, moduleDir string) (dirs []string, limitation string, ok bool) {
+// moduleDir, read and validated again, with the run's limitations:
+// dependencies_prepared (or dependencies_partially_prepared), and
+// lockfile_not_frozen when the module's install did not hold to its
+// lockfile. ok is false when there is no usable record: the analyzer then
+// runs exactly as without one.
+func PreparedTrees(job analysis.Job, moduleDir string) (dirs []string, limitations []string, ok bool) {
 	roots, _, err := InstallRoots(job.Snapshot.Manifest, job.Scope)
 	if err != nil {
-		return nil, "", false
+		return nil, nil, false
 	}
 	root, found := InstallRootOf(roots, moduleDir)
 	if !found {
-		return nil, "", false
+		return nil, nil, false
 	}
 	rec, ok := depdoc.ReadForModule(job.Scratch, depdoc.TaskKey("javascript", root.Suffix), "javascript", root.Dir, Expect(job))
 	if !ok || !rec.TreeUsable() {
-		return nil, "", false
+		return nil, nil, false
 	}
-	limitation = LimDependenciesPrepared
+	limitations = []string{LimDependenciesPrepared}
 	if rec.State != depdoc.StatePrepared {
-		limitation = LimDependenciesPartiallyPrepared
+		limitations = []string{LimDependenciesPartiallyPrepared}
+	}
+	if slices.Contains(rec.Limitations, depdoc.LimLockfileNotFrozen) {
+		limitations = append(limitations, depdoc.LimLockfileNotFrozen)
 	}
 	dirs = append(dirs, rec.InstalledDirs...)
 	// Node resolution walks up from the module: a node_modules that an
@@ -181,7 +187,7 @@ func PreparedTrees(job analysis.Job, moduleDir string) (dirs []string, limitatio
 			dirs = append(dirs, up.InstalledDirs...)
 		}
 	}
-	return dirs, limitation, true
+	return dirs, limitations, true
 }
 
 // Expect binds dependency records to the job (snapshot, run, attempt and

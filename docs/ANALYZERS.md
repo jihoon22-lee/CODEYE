@@ -941,6 +941,11 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
     - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로, yarn은 `--network-timeout 60000`을 받는다. pnpm에 이 값을 `--config.` 설정으로 주면 pnpm 10이 글자로 비교해(`"2000"`이 `"10000"`보다 큼) 모든 내려받기를 `minTimeout is greater than maxTimeout`으로 끝낸다(10.28.0 실측). 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다(실측).
   - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
   - yarn 1: `install --frozen-lockfile --ignore-scripts --no-bin-links --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
+- **lockfile이 맞지 않을 때 한 번 더.** 고정 설치가 `lockfile_outdated`로 끝나면 같은 작업 사본에서 lockfile을 고정하지 않는 설치를 한 번 더 실행한다([A156](DECISIONS.md)). 다른 사유는 다시 시도하지 않는다.
+  - 바뀌는 것은 lockfile 방식 하나다. pnpm은 `--no-frozen-lockfile`, yarn 1은 `--pure-lockfile`(lockfile을 읽고 쓰지 않음), npm은 `ci` 대신 `install --no-save`(lockfile을 읽고 쓰지 않음)다. `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다. 실행 이름은 `<관리자>.install_unfrozen`이다.
+  - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
+  - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`(맞지 않는 lockfile의 수라서)이며 `counts.prepared`는 설치된 최상위 패키지 수다. tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다. 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
+  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드와 오프라인 노드의 규칙은 첫 설치와 같다(다시 시도도 같은 레지스트리만 쓴다).
 - **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측). 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함). yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
 - **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
 - **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
@@ -949,13 +954,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다.
   - 설치 루트 아래의 모든 `package.json`을 보므로 workspace 멤버가 아닌 시험 자료의 `package.json`도 설치를 막을 수 있다.
 - **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
-- **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
+- **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다. 기록에 `lockfile_not_frozen`이 있으면 그것도 남긴다.
   - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
     - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.
   - 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다.
   - gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
 - **사유.**
-  - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않음)
+  - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않고, 고정하지 않은 설치도 다시 `lockfile_outdated`로 끝남)
   - `lockfile_version_unsupported`
   - `lockfile_format_unsupported`
   - `manifest_invalid`

@@ -73,7 +73,7 @@ var DeniedByDefault = []string{
 	"large_files_read_in_pieces", "lead_result_omitted", "lease_lost", "lfs_object_not_acquired", "lfs_objects_not_acquired",
 	"link_outside_workspace", "linker_from_toolchain_path", "links_outside_workspace_removed", "lints_denied",
 	"lizard_failed", "lizard_not_run", "local_copy_is_not_atomic", "local_dependency_outside_project",
-	"local_replace_outside_snapshot", "lockfile_export_failed", "lockfile_outdated", "manifest_invalid",
+	"local_replace_outside_snapshot", "lockfile_export_failed", "lockfile_not_frozen", "lockfile_outdated", "manifest_invalid",
 	"manifest_malformed", "manifest_not_read", "mechanism_missing", "missing_include_files",
 	"missing_include_in_header", "model_auth_failed", "model_input_not_secret_screened", "model_not_found",
 	"model_output_cap_reached", "model_output_incomplete", "model_rate_limited", "model_setting_not_applied",
