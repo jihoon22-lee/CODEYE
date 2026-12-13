@@ -2343,3 +2343,20 @@
   - 전에 `#error`에서 멈추던 단위가 끝까지 읽히므로 그 단위의 관찰과 구문 오류가 새로 보인다(fmt의 시험 소스 다섯 개: `syntaxError` 4건, `unknownMacro` 1건. 단위를 가리키므로 [A150](DECISIONS.md)대로 그 단위만 `failed_parse`다).
 - 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
 - 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)
+
+**A157 — 소유자가 등록하는 프로젝트는 Git 저장소도 빌드 스크립트 실행이 기본으로 켜진다.** (기록 2026-12-13) REQ-001/014와 TC-1351에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 기준선 실행에서 Git 저장소로 등록한 프로젝트는 빌드 스크립트 실행이 기본으로 꺼져 Rust 분석(cargo check, Clippy, cargo doc)을 받지 못했다. 소유자는 2026-12-13에 도구 분석이 기본 설정에서 결과를 내야 한다고 정했다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - 등록 기본값(`domain.RegistrationAnalysisChoices`)은 로컬 폴더와 Git 저장소 모두 모델 전송·빌드 스크립트 실행·의존성 받기가 켬이다. 등록하는 사용자가 그 프로젝트의 소유자다.
+  - 선택 없이 등록한 Git 프로젝트는 이 값을 설정의 `analysis`에 저장한다. 웹·API·`codeye up` 등록이 모두 같은 저장 경로(`RegisterProject`)를 지난다. 로컬 폴더는 읽을 때의 기본값과 같아 저장하지 않고 설정 바이트가 전과 같다.
+  - 읽을 때의 기본값(`domain.DefaultAnalysisChoices`, `analysis`를 기록하지 않은 설정과 선택이 없는 노드 job)은 바꾸지 않는다. Git이면 빌드 스크립트 실행이 끔이다. 그래서 이미 등록한 프로젝트의 run은 저장했든 안 했든 바뀌지 않는다.
+  - 관리자가 아닌 사용자가 시작한 run의 상한은 그대로다. 관리자 스위치 `others_build_scripts`(기본 끔)가 배정의 `offered`를 정하고 노드는 그것과 프로젝트 선택이 모두 켜졌을 때만 저장소 코드를 실행한다(`agent_attempts`). `GET /setup`의 `analysis_defaults`도 같은 제공 범위를 적용해 보인다.
+- 근거:
+  - 제품 방향은 사용을 막는 관문보다 한계를 기록하는 허용적인 기본값이다. Rust 저장소의 주 언어 분석기는 빌드 스크립트 실행 없이는 시작하지 않는다.
+  - 등록한 사람은 분석하려고 그 저장소를 고른 소유자다. 다른 사용자의 run은 관리자 스위치가 따로 막는다.
+- 대안:
+  - `DefaultAnalysisChoices`를 바꾸는 안: `analysis`를 기록하지 않은 기존 Git 프로젝트의 run이 말없이 빌드 스크립트를 실행하게 된다. 기존 프로젝트의 선택을 지키지 못해 택하지 않았다.
+  - 기존 설정을 migration으로 고치는 안: 소유자가 고르지 않은 변경을 기존 프로젝트에 넣는다. 하지 않는다.
+- 한계:
+  - 켜진 Git 프로젝트는 저장소의 build script·`build.rs`·proc macro와 포크 PR의 head 코드를 서비스 계정 권한으로 격리 없이 실행한다([보안](SECURITY.md)). 믿지 않는 기여자의 PR을 분석하는 프로젝트는 소유자가 끈다.
+- 자세한 동작: [API](API.md#프로젝트-등록), [사용 안내서](GUIDE.md#프로젝트별-분석-선택)
