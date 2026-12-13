@@ -222,6 +222,9 @@ type assembleInput struct {
 	// Read is the read check (A117); nil when the scans did not end so
 	// that it ran.
 	Read *readCheck
+	// Public classifies public-by-design values (A158); used only with a
+	// read check, whose proof keeps their files from the model.
+	Public *publicValues
 }
 
 // assemble builds the envelope and decides the task outcome.
@@ -316,6 +319,17 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	records := 0
 	ordinals := map[string]int{}
+	// public holds the files with a detection classified as a public value
+	// (A158), dropped from the observations; only a read check's proof keeps
+	// such a file from the model, so nothing is classified without one.
+	public := map[string]bool{}
+	isPublic := func(file, rule string, start, end int) bool {
+		if in.Read == nil || !in.Public.Public(file, rule, start, end) {
+			return false
+		}
+		public[file] = true
+		return true
+	}
 	// seen holds the scans' observations by file, rule and start line, so a
 	// read check report of the same match adds nothing; ends are their end
 	// lines. A match whose last line crosses a cut of the scans is reported
@@ -375,6 +389,9 @@ func assemble(in assembleInput) obsdoc.Document {
 				dropped++
 				continue
 			}
+			if isPublic(file, f.Rule, f.StartLine, f.EndLine) {
+				continue
+			}
 			msg := Message(f.Rule)
 			// Columns are parsed for the record shape but not kept
 			// (LimColumnsNotRecorded): 0 is "not recorded".
@@ -429,7 +446,7 @@ func assemble(in assembleInput) obsdoc.Document {
 		return x.Index < y.Index
 	})
 	for _, h := range extra {
-		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) {
+		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) || isPublic(h.Path, h.Rule, h.StartLine, h.EndLine) {
 			continue
 		}
 		replace := -1
@@ -465,6 +482,10 @@ func assemble(in assembleInput) obsdoc.Document {
 	units := map[string]int{}
 	processed := []string{}
 	proven := 0
+	observed := map[string]bool{}
+	for _, o := range doc.Observations {
+		observed[o.Unit] = true
+	}
 	for _, f := range in.Files {
 		var rf *readFile
 		if in.Read != nil {
@@ -486,6 +507,11 @@ func assemble(in assembleInput) obsdoc.Document {
 			units[UnitNotShownRead]++
 		case rf.State != "":
 			units[rf.State]++
+		case public[f.Path] && !observed[f.Path]:
+			// Read, and every detection a public value: not reported and not
+			// claimed processed, so the model never reads it either.
+			proven++
+			units[UnitPublicValue]++
 		case rf.Allowlisted && len(rf.Hits) > 0:
 			proven++
 			units[UnitFlaggedAllowlist]++
@@ -501,6 +527,9 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	if units[UnitNotText] > 0 {
 		lims = append(lims, LimBinaryNotClaimed)
+	}
+	if len(public) > 0 {
+		lims = append(lims, LimPublicValuesNotReported)
 	}
 	if in.Read != nil {
 		doc.Target.Properties[PropReadProof] = ReadProofMarkedPieces

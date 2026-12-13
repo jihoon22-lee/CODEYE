@@ -66,9 +66,9 @@ const Template = `{{ range . }}{"rule":{{ toJson .RuleID }},"file":{{ toJson .Fi
 `
 
 // Selection is the rule pack: the configuration, inline gitleaks:allow
-// comments disabled (every match is reported), no archive traversal and the
-// default decode depth.
-var Selection = []string{"config=extend.useDefault", "--ignore-gitleaks-allow", "--max-archive-depth=0", "--max-decode-depth=5"}
+// comments disabled (every match is reported), no archive traversal, the
+// default decode depth, and public-by-design values not reported (A158).
+var Selection = []string{"config=extend.useDefault", "--ignore-gitleaks-allow", "--max-archive-depth=0", "--max-decode-depth=5", "public-values=not-reported"}
 
 // Execution names.
 const (
@@ -404,5 +404,6 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	in.Executions = r.Executions
 	in.Drift = anypack.Drift(r.Workspace, files)
 	in.Resolver = anypack.NewResolver(job.Snapshot.SnapshotDir, files, in.Drift)
+	in.Public = newPublicValues(job.Snapshot.SnapshotDir, files)
 	return r.Finish(assemble(in))
 }
