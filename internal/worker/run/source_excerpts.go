@@ -414,6 +414,11 @@ func (b *sourceExcerptBudget) admit(item sourceexcerpt.Item, comma bool, floor i
 func diagnosticAnchors(body []byte, task, snapshot string, lookup func(string) (string, bool), withheld map[string]bool, scope domain.Scope) []sourceexcerpt.Key {
 	if d, err := obsdoc.Decode(body, obsdoc.Expect{TaskKey: task, Snapshot: snapshot, Lookup: lookup}); err == nil {
 		if d.Analyzer.IsSecrets() {
+			// Files kept from the model without an observation (public
+			// values, A158) are withheld here too.
+			for _, p := range d.WithheldFromModel {
+				withheld[p] = true
+			}
 			for _, o := range d.Observations {
 				if o.Path != nil {
 					withheld[*o.Path] = true

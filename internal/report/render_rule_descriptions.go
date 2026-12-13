@@ -46,7 +46,8 @@ func genericDiagnosticMessage(analyzer, rule, message string) bool {
 	case "java.spotbugs":
 		return message == "spotbugs reported "+rule
 	case "javascript.dependency_cruiser", "python.import_linter":
-		return message == "Dependency rule violated: "+rule
+		// A cycle names its path after the rule.
+		return message == "Dependency rule violated: "+rule || strings.HasPrefix(message, "Dependency rule violated: "+rule+" (cycle: ")
 	}
 	return false
 }
