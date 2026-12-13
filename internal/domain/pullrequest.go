@@ -265,11 +265,22 @@ type PullRequestJob struct {
 	// RemovedScan (a controller that predates the scan) the node sends no
 	// removed line at all and records why in that controller's terms.
 	RemovedScan bool `json:"removed_scan,omitempty"`
+	// HeadFork: the head is not in the base repository (HeadFromFork). The
+	// node then runs none of the head's repository code (A157).
+	HeadFork bool `json:"head_fork,omitempty"`
+}
+
+// HeadFromFork reports whether the pinned head is outside the base
+// repository: another repository (a fork), or one GitHub no longer names
+// (a deleted fork, or a pin that predates the field). Only a head in the
+// base repository itself is the project's own code.
+func (p PullRequest) HeadFromFork() bool {
+	return p.HeadRepository == "" || !strings.EqualFold(p.HeadRepository, p.Repository)
 }
 
 // Job is the node view of the pin.
 func (p PullRequest) Job() *PullRequestJob {
-	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated, ChangeContext: true, RemovedScan: true}
+	j := &PullRequestJob{Number: p.Number, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Changed: []string{}, Title: p.Title, Description: p.Body, DescriptionTruncated: p.BodyTruncated, ChangeContext: true, RemovedScan: true, HeadFork: p.HeadFromFork()}
 	for _, f := range p.Files {
 		if f.Reviewable() {
 			j.Changed = append(j.Changed, f.Path)

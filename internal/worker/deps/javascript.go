@@ -304,10 +304,9 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 	if lock == nil {
 		out.Limitations = append(out.Limitations, depdoc.LimVersionsNotPinned)
 	}
-	args := installArgs(mgr.name, lock != nil, installDirs{root: rootAbs, cache: cache, task: env.TaskDir, userRC: userRC, globalRC: globalRC}, cfg.NpmRegistry)
+	dirs := installDirs{root: rootAbs, cache: cache, task: env.TaskDir, userRC: userRC, globalRC: globalRC}
 	out.CacheKind = depdoc.CacheAttempt
-	res, ok = env.Exec(ctx, mgr.name+".install", spec(args...), cache)
-	installed, walked := installedTrees(workspace, root.Dir)
+	var installed []string
 	// A failed or stopped install leaves no tree behind: the analyzers then
 	// see the workspace as without a fetch and report the same gap.
 	discard := func() {
@@ -315,20 +314,47 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 			_ = os.RemoveAll(filepath.Join(workspace, filepath.FromSlash(d)))
 		}
 	}
-	if !ok {
-		discard()
-		return stopped()
-	}
-	if drifted := jsDrift(workspace, files, root); drifted {
-		discard()
-		return fail(domain.TaskFailed, depdoc.StateFailed, ReasonWorkspaceDrift)
-	}
-	if !exitedZero(res) {
+	unfrozen := false
+	var walked bool
+	for {
+		name := mgr.name + ".install"
+		if unfrozen {
+			name = mgr.name + ".install_unfrozen"
+		}
+		res, ok = env.Exec(ctx, name, spec(installArgs(mgr.name, lock != nil, unfrozen, dirs, cfg.NpmRegistry)...), cache)
+		installed, walked = installedTrees(workspace, root.Dir)
+		if !ok {
+			discard()
+			return stopped()
+		}
+		if unfrozen && !restoreLockfiles(workspace, files, root, read) {
+			discard()
+			return fail(domain.TaskFailed, depdoc.StateFailed, analysis.ReasonHandlerError)
+		}
+		if drifted := jsDrift(workspace, files, root); drifted {
+			discard()
+			return fail(domain.TaskFailed, depdoc.StateFailed, ReasonWorkspaceDrift)
+		}
+		if exitedZero(res) {
+			break
+		}
 		discard()
 		text := string(res.Stderr.Data) + "\n" + string(res.Stdout.Data)
+		reason := classifyJS(mgr.name, text)
+		if reason == ReasonLockfileOutdated && lock != nil && !unfrozen {
+			// The lockfile does not match package.json: install once more in
+			// the workspace copy without holding to it (A156). Only this
+			// reason retries; the lockfile bytes are put back afterwards, so
+			// nothing the manager rewrote leaves the task.
+			unfrozen = true
+			continue
+		}
 		out.FailedItems = failedPackages(text)
 		out.Counts.Failed = len(out.FailedItems)
-		return fail(domain.TaskFailed, depdoc.StateFailed, classifyJS(mgr.name, text))
+		if unfrozen {
+			out.Limitations = append(out.Limitations, depdoc.LimLockfileNotFrozen)
+		}
+		return fail(domain.TaskFailed, depdoc.StateFailed, reason)
 	}
 	if !walked {
 		discard()
@@ -351,7 +377,14 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 			out.DroppedInputs = append(out.DroppedInputs, depdoc.Dropped{Path: p, Reason: ReasonLinkOutsideWorkspace})
 		}
 	}
-	if counted {
+	if unfrozen {
+		// The lockfile's count is of the lockfile that did not match: the
+		// manager's install is what was prepared, and the versions it chose
+		// are not all pinned.
+		out.Pinned, out.Counts.Declared = false, nil
+		out.Limitations = append(out.Limitations, depdoc.LimLockfileNotFrozen)
+		out.Counts.Prepared = topLevelPackages(workspace, installed)
+	} else if counted {
 		out.Counts.Prepared = declared
 	} else {
 		n := topLevelPackages(workspace, installed)
@@ -439,7 +472,14 @@ type installDirs struct {
 // settings win over both (npm 11, pnpm 10 and 11, yarn 1.22), so the project
 // directory, node_modules, the virtual store, the caches, logs and state, the
 // registry and (npm, pnpm) the proxy are CODEYE's.
-func installArgs(manager string, locked bool, d installDirs, registry string) []string {
+//
+// unfrozen is the one retry after lockfile_outdated (A156): pnpm installs
+// with --no-frozen-lockfile, yarn 1 with --pure-lockfile (reads the
+// lockfile, never writes it), npm with install --no-save instead of ci
+// (reads package-lock.json, does not write it; measured with npm 11). pnpm
+// rewrites pnpm-lock.yaml in the workspace copy; the task puts the
+// snapshot's bytes back before anything reads the copy.
+func installArgs(manager string, locked, unfrozen bool, d installDirs, registry string) []string {
 	var args []string
 	switch manager {
 	case ManagerPnpm:
@@ -448,7 +488,11 @@ func installArgs(manager string, locked bool, d installDirs, registry string) []
 		}
 		// The flags repeat jsEnv's release pinning; the pnpmfile (the
 		// project's and a configured global one) is repository code.
-		args = []string{"install", "--frozen-lockfile", "--ignore-scripts", "--ignore-pnpmfile", "--prefer-offline", "--reporter=append-only",
+		lockMode := "--frozen-lockfile"
+		if unfrozen {
+			lockMode = "--no-frozen-lockfile"
+		}
+		args = []string{"install", lockMode, "--ignore-scripts", "--ignore-pnpmfile", "--prefer-offline", "--reporter=append-only",
 			"--dir", d.root, "--modules-dir", "node_modules", "--virtual-store-dir", "node_modules/.pnpm", "--store-dir", d.cache,
 			"--config.lockfile-dir=" + d.root, "--config.cache-dir=" + filepath.Join(d.task, "pnpm-cache"), "--config.state-dir=" + filepath.Join(d.task, "pnpm-state"),
 			"--config.global-dir=" + filepath.Join(d.task, "pnpm-global"), "--config.registry=" + registry, "--config.proxy=false", "--config.https-proxy=false",
@@ -468,15 +512,22 @@ func installArgs(manager string, locked bool, d installDirs, registry string) []
 		}
 		// yarn 1 reads its settings from .yarnrc only, which the snapshot
 		// leaves out; it has no command-line value that clears a proxy.
-		args = []string{"install", "--frozen-lockfile", "--ignore-scripts", "--no-bin-links", "--non-interactive", "--ignore-engines", "--prefer-offline",
+		lockMode := "--frozen-lockfile"
+		if unfrozen {
+			lockMode = "--pure-lockfile"
+		}
+		args = []string{"install", lockMode, "--ignore-scripts", "--no-bin-links", "--non-interactive", "--ignore-engines", "--prefer-offline",
 			"--no-progress", "--modules-folder", filepath.Join(d.root, "node_modules"), "--cache-folder", d.cache, "--registry", registry, "--network-timeout", "60000"}
 	default:
 		if registry == "" {
 			registry = defaultNpmRegistry
 		}
 		args = []string{"ci"}
-		if !locked {
+		switch {
+		case !locked:
 			args = []string{"install", "--no-package-lock", "--no-save"}
+		case unfrozen:
+			args = []string{"install", "--no-save"}
 		}
 		// --install-links=false keeps file: directory dependencies links,
 		// which the link sweep removes when they leave the workspace.
@@ -715,6 +766,35 @@ func topLevelPackages(workspace string, dirs []string) int {
 		}
 	}
 	return n
+}
+
+// restoreLockfiles writes the snapshot's bytes back over the install root's
+// lockfiles in the workspace copy when an install without a frozen
+// lockfile rewrote them (pnpm does), so the copy equals the snapshot again
+// and the rewrite never leaves the task. false when a lockfile cannot be
+// read from the snapshot or written.
+func restoreLockfiles(workspace string, files map[string]source.Entry, root jsts.InstallRoot, read func(string) ([]byte, bool)) bool {
+	for _, rel := range root.Lockfiles {
+		e, listed := files[rel]
+		if !listed {
+			continue
+		}
+		p := filepath.Join(workspace, filepath.FromSlash(rel))
+		if b, err := os.ReadFile(p); err == nil && sha256Hex(b) == e.SHA256 {
+			continue
+		}
+		want, ok := read(rel)
+		if !ok {
+			return false
+		}
+		if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+			return false
+		}
+		if os.WriteFile(p, want, 0o644) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // jsDrift reports a changed package.json or lockfile of the install root

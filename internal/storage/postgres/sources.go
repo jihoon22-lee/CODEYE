@@ -233,8 +233,10 @@ type ProjectRegistration struct {
 	Name        string
 	Source      domain.Source
 	Description string
-	// Analysis are the project's analysis choices; nil records none (the
-	// defaults of domain.DefaultAnalysisChoices for the source kind apply).
+	// Analysis are the project's analysis choices; nil means the owner chose
+	// none: domain.RegistrationAnalysisChoices apply, stored explicitly
+	// when they differ from what domain.DefaultAnalysisChoices reads back
+	// for a configuration that records none (a Git source).
 	Analysis *domain.AnalysisChoices
 }
 
@@ -300,8 +302,11 @@ func (s *Store) RegisterProject(ctx context.Context, actor string, in ProjectReg
 			}
 		}
 		config := map[string]any{"config_version": 1, "source": in.Source}
-		if in.Analysis != nil {
+		switch {
+		case in.Analysis != nil:
 			config["analysis"] = in.Analysis.Stored()
+		case domain.RegistrationNeedsStoredChoices(in.Source.Kind):
+			config["analysis"] = domain.RegistrationAnalysisChoices(in.Source.Kind).Stored()
 		}
 		if strings.TrimSpace(in.Description) != "" {
 			config["description"] = in.Description

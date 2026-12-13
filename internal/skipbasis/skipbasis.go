@@ -83,6 +83,7 @@ var Allowed = map[string]Category{
 	"dependency_graph_scope_requires_full":         Configuration,
 	"repository_code_not_allowed":                  Configuration,
 	"repository_code_not_offered":                  Configuration,
+	"repository_code_from_fork":                    Configuration,
 	"compile_db_generation_not_allowed":            Configuration,
 	"file_size_limit_exceeded":                     Configuration,
 	"document_limit_exceeded":                      Configuration,

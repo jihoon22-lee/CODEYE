@@ -265,7 +265,7 @@ func (s *Server) getSetup(q *request) {
 	st := s.inst.readSetup()
 	platform := s.inst.platform()
 	v := setupView{IsAdmin: q.session.IsAdmin, ServiceOrigin: optString(s.Origin()), ReadableFolders: []string{}, GitHubConnections: []SetupGitHub{}, Offline: platform.Offline,
-		AnalysisDefaults: analysisDefaults{offered(domain.DefaultAnalysisChoices(domain.SourceLocal), offer), offered(domain.DefaultAnalysisChoices(domain.SourceGit), offer)}}
+		AnalysisDefaults: analysisDefaults{offered(domain.RegistrationAnalysisChoices(domain.SourceLocal), offer), offered(domain.RegistrationAnalysisChoices(domain.SourceGit), offer)}}
 	hosts := []string{}
 	for _, p := range provs {
 		if github.HostAllowed(p.Host, platform.Offline, platform.Hosts) {

@@ -183,7 +183,7 @@ func (s *Server) createProject(q *request) {
 	q.w.Header().Set("Location", apiPrefix+"/projects/"+p.ID)
 	// A new project has no run: an empty activity checked now (server clock).
 	created := postgres.ProjectSummary{ID: p.ID, Name: p.Name, Revision: p.Revision, Source: cfg.Source, Role: postgres.RoleOwner,
-		Analysis: domain.DefaultAnalysisChoices(src.Kind), Activity: postgres.Activity{CheckedAt: time.Now().UTC()}}
+		Analysis: domain.RegistrationAnalysisChoices(src.Kind), Activity: postgres.Activity{CheckedAt: time.Now().UTC()}}
 	if reg.Analysis != nil {
 		created.Analysis = *reg.Analysis
 	}

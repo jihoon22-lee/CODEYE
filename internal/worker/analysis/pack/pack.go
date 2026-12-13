@@ -50,6 +50,10 @@ const (
 	// but the service administrator does not offer that to projects of
 	// other users.
 	ReasonRepositoryCodeNotOffered = "repository_code_not_offered"
+	// ReasonRepositoryCodeFromFork: the run is of a pull request whose head
+	// is in a fork; its repository code does not run whatever the project
+	// chose (docs/DECISIONS.md A157).
+	ReasonRepositoryCodeFromFork = "repository_code_from_fork"
 	// LimRepositoryCodeExecuted marks a task that ran processes under the
 	// repository-code grant.
 	LimRepositoryCodeExecuted = "repository_code_executed"
@@ -464,11 +468,7 @@ func (c *Composite) Run(ctx context.Context, job analysis.Job, task analysis.Tas
 		if nc, ok := m.(notConfigured); ok {
 			also = append(also, nc.reason)
 		}
-		reason := ReasonRepositoryCodeNotAllowed
-		if job.RepositoryCodeWithheld {
-			reason = ReasonRepositoryCodeNotOffered
-		}
-		return NotRun(job, m.Descriptor(), *t, reason, also...)
+		return NotRun(job, m.Descriptor(), *t, RepositoryCodeReason(job), also...)
 	}
 	r := m.Run(ctx, job, task, runner)
 	if len(r.Executions) > 0 {
@@ -611,4 +611,18 @@ type ToolProbe struct {
 	// is executed directly); InterpreterExecutable is its operator path.
 	Interpreter           string
 	InterpreterExecutable string
+}
+
+// RepositoryCodeReason is the reason a task that would run repository code
+// records when the job carries no grant: the pull request's head is in a
+// fork, the service does not offer it to the run's user, or the project or
+// the node did not allow it.
+func RepositoryCodeReason(job analysis.Job) string {
+	switch {
+	case job.RepositoryCodeFromFork:
+		return ReasonRepositoryCodeFromFork
+	case job.RepositoryCodeWithheld:
+		return ReasonRepositoryCodeNotOffered
+	}
+	return ReasonRepositoryCodeNotAllowed
 }

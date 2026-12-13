@@ -204,7 +204,9 @@
   - 앞의 둘은 있어야 한다(아니면 422 `VALIDATION_FAILED`).
   - 분석 선택 필드의 객체가 아니면(JSON이 아님, 다른 타입, 모르는 필드, 필드 값의 타입이 다름) 다른 요청 본문처럼 400 `INVALID_REQUEST`다.
   - 뒤의 넷은 pull request 댓글과 저장소 설정 파일의 선택이다([pull request run](#pull-request-run)).
-  - 없으면 소스 종류의 기본값이다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `send_source_to_model: true`, `run_build_scripts: false`다.
+  - 없으면 등록 기본값이다. 로컬 폴더와 Git 저장소 모두 `send_source_to_model: true`, `run_build_scripts: true`다([A157](DECISIONS.md)). Git 저장소는 이 값을 설정의 `analysis`에 저장한다. 로컬 폴더는 저장하지 않으며 읽을 때의 기본값이 같다.
+  - `analysis`를 기록하지 않은 기존 설정을 읽을 때의 기본값은 그대로다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `run_build_scripts: false`다. 그래서 이미 등록한 프로젝트의 run은 바뀌지 않는다.
+  - `GET /setup`의 `analysis_defaults`는 등록 기본값에 요청자의 제공 범위(관리자가 아닌 사용자에게는 관리자 스위치)를 적용한 값이다.
   - `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다.
   - 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
   - 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다.
@@ -212,9 +214,10 @@
   - 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다.
   - `PUT /projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다.
   - 이 요청은 분석 선택 전체를 교체하므로 보내지 않은 선택 필드는 기본값으로 돌아간다.
-- 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"description"?}`이다.
+- 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"analysis"?,"description"?}`이다. `analysis`는 요청에 있거나 Git 저장소일 때 있다.
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
+- 타입 검사에 실패한 패키지를 빼고 성공한 Go 분석기 작업(go vet·Staticcheck·errcheck)의 관찰 산출물에는 선택 필드 `coverage.units_not_analyzed`(`unit`·`path`·`scope` `package`·`test_files`·`reason`, 64개까지)가 들어간다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)). 보고서 공백은 한 항목에 한 줄로 코드 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject` `작업 key · 디렉터리`, `detail` 사유다.
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
 - Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
   - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).

@@ -410,3 +410,17 @@ func TestWriteEnvelopeIsExclusive(t *testing.T) {
 		t.Fatal("relative scratch accepted")
 	}
 }
+
+// TC-1352: the reason a task records without the repository-code grant: a
+// fork's pull-request head first, then what only the service's offer took
+// away, then not allowed.
+func TestRepositoryCodeReason(t *testing.T) {
+	for _, c := range []struct {
+		fork, withheld bool
+		want           string
+	}{{false, false, ReasonRepositoryCodeNotAllowed}, {false, true, ReasonRepositoryCodeNotOffered}, {true, false, ReasonRepositoryCodeFromFork}, {true, true, ReasonRepositoryCodeFromFork}} {
+		if got := RepositoryCodeReason(analysis.Job{RepositoryCodeFromFork: c.fork, RepositoryCodeWithheld: c.withheld}); got != c.want {
+			t.Fatalf("fork=%v withheld=%v: %s, want %s", c.fork, c.withheld, got, c.want)
+		}
+	}
+}

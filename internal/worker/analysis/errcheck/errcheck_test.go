@@ -68,7 +68,7 @@ func TestDiagnosticRangesAndSelectedPackageFiles(t *testing.T) {
 	data := []byte(first + first + "other.go:1:1:\tother()\n" + "unparseable")
 	out := obsdoc.Document{}
 	out.Analyzer.ID = "go.errcheck"
-	parseDiagnostics(&out, data, ".", []string{snap.WorkspaceDir}, selected, resolver)
+	parseDiagnostics(&out, execCheck, data, ".", []string{snap.WorkspaceDir}, selected, resolver)
 	if out.Parse.Records != 3 || out.Parse.ShapeErrors != 1 || len(out.Observations) != 2 {
 		t.Fatalf("parse %+v observations %d", out.Parse, len(out.Observations))
 	}
