@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -20,7 +22,19 @@ import (
 
 const cruiserExecution = "dependency-cruiser.check"
 
-var managedCruiserRules = []byte(`{"forbidden":[{"name":"no-circular-dependencies","severity":"warn","from":{},"to":{"circular":true}}]}`)
+// managedCruiserRules is the rule CODEYE runs when the repository declares
+// none: a cycle of static imports. A cycle that closes only through a
+// dynamic import() (a lazily loaded code-split boundary) has no load-order
+// risk and is not reported (viaOnly with dependencyTypesNot, measured with
+// 18.8.0: a static cycle next to a dynamic one is still reported through
+// one of its own edges).
+var managedCruiserRules = []byte(`{"forbidden":[{"name":"no-circular-dependencies","severity":"warn","from":{},"to":{"circular":true,"viaOnly":{"dependencyTypesNot":["dynamic-import"]}}}]}`)
+
+// managedCruiserSelection names the managed rule in rule_pack.selection; the
+// name changed with what it reports, so a comparison with runs of the rule
+// that also followed dynamic imports sees a different rule context.
+const managedCruiserSelection = "no-circular-dependencies:static-imports"
+
 var staticCruiserOptions = map[string]bool{"includeOnly": true, "exclude": true, "doNotFollow": true, "tsPreCompilationDeps": true}
 
 func cruiserRules(body []byte) ([]byte, error) {
@@ -113,7 +127,7 @@ func (a *Analyzer) runCruiser(ctx context.Context, run *anypack.Run, runner exec
 	}
 	if e.Path == "" {
 		body = managedCruiserRules
-		doc.RulePack.Selection = append(doc.RulePack.Selection, "no-circular-dependencies")
+		doc.RulePack.Selection = append(doc.RulePack.Selection, managedCruiserSelection)
 	} else if e.Path != ".dependency-cruiser.json" {
 		outcome.Fail(domain.TaskUnsupported, "dependency_cruiser_executable_configuration", obsdoc.ExitNotRun)
 		return
@@ -167,8 +181,12 @@ func (a *Analyzer) runCruiser(ctx context.Context, run *anypack.Run, runner exec
 // (`../package.json`). Those carry coreModule, couldNotResolve,
 // matchesDoNotFollow or followable=false (dependency-cruiser 18.8).
 type cruiseModule struct {
-	Source             string
-	Dependencies       []struct{ CouldNotResolve bool }
+	Source       string
+	Dependencies []struct {
+		CouldNotResolve bool
+		// Module is the import literal, Resolved the path it resolved to.
+		Module, Resolved string
+	}
 	CouldNotParse      bool
 	CoreModule         bool
 	CouldNotResolve    bool
@@ -185,6 +203,51 @@ func (m cruiseModule) target() bool {
 type cruiseViolation struct {
 	From, To, UnresolvedTo, Type string
 	Rule                         struct{ Name string }
+	// Cycle is the path of a circular rule's violation: the modules after
+	// From in import order, the last one From itself (18.8).
+	Cycle []struct{ Name string }
+}
+
+// maxCycleShown bounds the modules a cycle message lists.
+const maxCycleShown = 32
+
+// cycleMembers is the cycle of v in import order starting at From, without
+// the closing repeat; nil when v is not a well-formed cycle.
+func (v cruiseViolation) cycleMembers() []string {
+	if len(v.Cycle) < 1 || v.Cycle[len(v.Cycle)-1].Name != v.From {
+		return nil
+	}
+	members := []string{v.From}
+	for _, c := range v.Cycle[:len(v.Cycle)-1] {
+		if c.Name == "" || slices.Contains(members, c.Name) {
+			return nil
+		}
+		members = append(members, c.Name)
+	}
+	return members
+}
+
+// canonicalCycle rotates members to start at the smallest path, so every
+// edge's report of one cycle names it the same way.
+func canonicalCycle(members []string) []string {
+	start := 0
+	for i, m := range members {
+		if m < members[start] {
+			start = i
+		}
+	}
+	return append(append([]string{}, members[start:]...), members[:start]...)
+}
+
+// cycleMessage is the observation text of a cycle: the rule and the path,
+// closed on its first module.
+func cycleMessage(rule string, cycle []string) string {
+	shown := cycle
+	more := ""
+	if len(shown) > maxCycleShown {
+		shown, more = shown[:maxCycleShown], " -> ... ("+strconv.Itoa(len(cycle))+" modules)"
+	}
+	return "Dependency rule violated: " + rule + " (cycle: " + strings.Join(shown, " -> ") + more + " -> " + cycle[0] + ")"
 }
 
 func parseCruiser(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, outcome *anypack.Outcome, body []byte) {
@@ -261,6 +324,20 @@ func parseCruiser(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, 
 	resolver := anypack.NewResolver(run.Job.Snapshot.SnapshotDir, files, nil)
 	records := jsonRecords{body: body}
 	digest := obsdoc.SHA256Hex(body)
+	imports := map[string]map[string]string{}
+	for _, m := range cruised {
+		imports[m.Source] = map[string]string{}
+		for _, d := range m.Dependencies {
+			if d.Resolved != "" && d.Module != "" {
+				if _, dup := imports[m.Source][d.Resolved]; !dup {
+					imports[m.Source][d.Resolved] = d.Module
+				}
+			}
+		}
+	}
+	// cycles are the cycles already reported, by rule and canonical path:
+	// dependency-cruiser reports one cycle again for other edges on it.
+	cycles := map[string]bool{}
 	for _, raw := range result.Summary.Violations {
 		start, end, ok := records.offsets(raw)
 		var v cruiseViolation
@@ -277,6 +354,21 @@ func parseCruiser(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, 
 		literal := v.UnresolvedTo
 		if literal == "" && targets[v.To] {
 			literal = v.To
+		}
+		if members := v.cycleMembers(); members != nil && !slices.ContainsFunc(members, func(m string) bool { return !seen[m] }) {
+			cycle := canonicalCycle(members)
+			key := v.Rule.Name + "\x00" + strings.Join(cycle, "\x00")
+			if cycles[key] {
+				doc.Coverage.Units["dependency_cycle_repeats_merged"]++
+				continue
+			}
+			cycles[key] = true
+			// One observation per cycle, at the import of its first module
+			// (the smallest path) of the next one.
+			anchor, next := cycle[0], cycle[1%len(cycle)]
+			line := cruiseLocation(run.Job.Snapshot.SnapshotDir, selected[anchor], imports[anchor][next])
+			observationText(doc, resolver, cruiserExecution, digest, anchor, v.Rule.Name, cycleMessage(v.Rule.Name, cycle), line, start, end)
+			continue
 		}
 		line := cruiseLocation(run.Job.Snapshot.SnapshotDir, selected[v.From], literal)
 		observation(doc, resolver, cruiserExecution, digest, v.From, v.Rule.Name, line, start, end)

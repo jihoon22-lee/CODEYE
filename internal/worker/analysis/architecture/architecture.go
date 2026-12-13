@@ -300,8 +300,13 @@ func parseFailure(doc *obsdoc.Document, outcome *anypack.Outcome) {
 }
 
 func observation(doc *obsdoc.Document, resolver *anypack.Resolver, exec, digest, file, rule string, line int, start, end int64) {
+	observationText(doc, resolver, exec, digest, file, rule, "Dependency rule violated: "+rule, line, start, end)
+}
+
+// observationText is observation with its own message (a cycle names its
+// path).
+func observationText(doc *obsdoc.Document, resolver *anypack.Resolver, exec, digest, file, rule, message string, line int, start, end int64) {
 	path, location, state := resolver.Resolve(file, line, line, 0, 0)
-	message := "Dependency rule violated: " + rule
 	pos := fmt.Sprint(line)
 	index := doc.Parse.Records
 	doc.Observations = append(doc.Observations, obsdoc.Observation{

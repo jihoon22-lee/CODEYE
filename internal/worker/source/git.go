@@ -7,11 +7,13 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -66,6 +68,10 @@ type GitOptions struct {
 	BaseScanner     BaseScanner
 	BaseScanTimeout time.Duration
 	BaseScanBytes   int64
+	// ScanWithheld scans the files the snapshot withholds for a secret-like
+	// name with BaseScanner before the repository is removed
+	// (withheld_scan.go); a nil BaseScanner lists them not scanned.
+	ScanWithheld bool
 }
 type capWriter struct {
 	data     []byte
@@ -463,6 +469,10 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	var total int64
 	var inputs []string
 	var entries []Entry
+	// withheldObjects are the objects of the files withheld by name that
+	// the withheld-file scan reads, by path.
+	withheld := newWithheldText()
+	withheldObjects := map[string]string{}
 	for _, r := range records {
 		mode, err := strconv.ParseUint(r.mode, 8, 32)
 		if err != nil {
@@ -500,6 +510,12 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 		entries = append(entries, e)
 		if e.ExcludedReason == "" {
 			inputs = append(inputs, r.oid)
+		}
+		if options.ScanWithheld && options.BaseScanner != nil && withheldScannable(e) && (r.mode == "100644" || r.mode == "100755") {
+			if size, err := strconv.ParseInt(r.size, 10, 64); err == nil && withheld.room(e.Path, size, options.BaseScanner) {
+				withheldObjects[e.Path] = r.oid
+				withheld.total += size
+			}
 		}
 	}
 	// One bounded batch reads object bytes directly: no checkout filters, hooks,
@@ -546,6 +562,12 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 			}
 		}
 	}
+	var withheldScan *WithheldScan
+	if options.ScanWithheld {
+		if withheldScan, err = scanWithheldGit(ctx, run, &s, withheld, withheldObjects, options.BaseScanner, min(defaultWithheldScanTimeout, (options.Timeout-time.Since(started))/2), func() { recovering = true }); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	if err = Remove(gitDir); err != nil {
 		return Snapshot{}, ErrUnavailable
 	}
@@ -553,8 +575,49 @@ func AcquireGit(ctx context.Context, repository, branch, dataRoot string, limits
 	if err = finalize(ctx, &s); err != nil {
 		return Snapshot{}, err
 	}
+	if err = finishWithheld(&s, withheldScan); err != nil {
+		return Snapshot{}, err
+	}
 	success = true
 	return s, nil
+}
+
+// scanWithheldGit reads the objects of the files withheld by name in one
+// bounded batch and scans them (withheld_scan.go). An object that cannot be
+// read is not scanned; only an unconfirmed cleanup stops the acquisition.
+func scanWithheldGit(ctx context.Context, run func(io.Reader, int64, ...string) ([]byte, error), s *Snapshot, text *withheldText, objects map[string]string, scanner BaseScanner, timeout time.Duration, uncertain func()) (*WithheldScan, error) {
+	paths := slices.Sorted(maps.Keys(objects))
+	text.total = 0
+	if len(paths) > 0 {
+		var ids []string
+		for _, p := range paths {
+			ids = append(ids, objects[p])
+		}
+		batch, err := run(strings.NewReader(strings.Join(ids, "\n")+"\n"), maxWithheldScanBytes+int64(len(ids))*256, "cat-file", "--batch")
+		switch {
+		case errors.Is(err, ErrRecoveryRequired):
+			uncertain()
+			return nil, err
+		case err != nil:
+			for _, p := range paths {
+				text.reason[p] = WithheldUnreadable
+			}
+		default:
+			reader := bytes.NewBuffer(batch)
+			for i, p := range paths {
+				data, ok := nextBlob(reader, ids[i])
+				if !ok {
+					// A cut batch: this and every later object unread.
+					for _, q := range paths[i:] {
+						text.reason[q] = WithheldUnreadable
+					}
+					break
+				}
+				text.add(p, data)
+			}
+		}
+	}
+	return scanWithheld(ctx, s.Root, s.Manifest, text, scanner, timeout, uncertain)
 }
 func extractObjects(ctx context.Context, s *Snapshot, entries []Entry, batch []byte, objects []string) error {
 	reader := bytes.NewBuffer(batch)

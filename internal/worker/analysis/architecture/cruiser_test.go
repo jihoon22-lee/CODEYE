@@ -2,6 +2,8 @@ package architecture
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -82,5 +84,67 @@ func TestParseCruiserSkipsTargetsThatWereNotFollowed(t *testing.T) {
 	parseCruiser(&anypack.Run{Job: fx.Job}, files, &doc, &outcome, []byte(`{"modules":[{"source":"fs","coreModule":true,"followable":false,"dependencies":[]}],"summary":{"violations":[],"totalCruised":1}}`))
 	if outcome.Reason != "dependency_cruiser_no_parsed_sources" {
 		t.Fatalf("targets only: %+v", outcome)
+	}
+}
+
+// TC-1356: dependency-cruiser reports one cycle again for other edges on
+// it. Each cycle becomes one observation that names its path from its
+// smallest module, at that module's import of the next one; the repeats are
+// counted, not dropped silently.
+func TestParseCruiserReportsEachCycleOnce(t *testing.T) {
+	fx := packtest.NewFixture(t, "", map[string]string{
+		"a.js": "export const x = 1;\nimport './b.js';\n", "b.js": "import './c.js';\n",
+		"c.js": "import './a.js';\n", "d.js": "import './e.js';\n", "e.js": "import './d.js';\n",
+	}, domain.Scope{})
+	var files []source.Entry
+	for _, e := range fx.Job.Snapshot.Manifest.Entries {
+		if e.Kind == "file" {
+			files = append(files, e)
+		}
+	}
+	dep := func(lit, to string) string {
+		return `{"module":"` + lit + `","resolved":"` + to + `","couldNotResolve":false}`
+	}
+	body := []byte(`{"modules":[
+ {"source":"a.js","dependencies":[` + dep("./b.js", "b.js") + `]},
+ {"source":"b.js","dependencies":[` + dep("./c.js", "c.js") + `]},
+ {"source":"c.js","dependencies":[` + dep("./a.js", "a.js") + `]},
+ {"source":"d.js","dependencies":[` + dep("./e.js", "e.js") + `]},
+ {"source":"e.js","dependencies":[` + dep("./d.js", "d.js") + `]}],
+ "summary":{"violations":[
+ {"type":"cycle","from":"b.js","to":"c.js","unresolvedTo":"./c.js","rule":{"name":"no-circular-dependencies","severity":"warn"},"cycle":[{"name":"c.js"},{"name":"a.js"},{"name":"b.js"}]},
+ {"type":"cycle","from":"c.js","to":"a.js","unresolvedTo":"./a.js","rule":{"name":"no-circular-dependencies","severity":"warn"},"cycle":[{"name":"a.js"},{"name":"b.js"},{"name":"c.js"}]},
+ {"type":"cycle","from":"e.js","to":"d.js","unresolvedTo":"./d.js","rule":{"name":"no-circular-dependencies","severity":"warn"},"cycle":[{"name":"d.js"},{"name":"e.js"}]}],
+ "totalCruised":5}}`)
+	doc := obsdoc.New(obsdoc.Analyzer{ID: "javascript.dependency_cruiser", Ecosystem: "javascript"}, obsdoc.Component{ID: "x", Version: "1"}, obsdoc.Component{ID: "x", Version: "1"}, "dependency-cruiser", fx.Job.Snapshot.Digest)
+	var outcome anypack.Outcome
+	parseCruiser(&anypack.Run{Job: fx.Job}, files, &doc, &outcome, body)
+	if outcome.Failed() || len(doc.Observations) != 2 || doc.Coverage.Units["dependency_cycle_repeats_merged"] != 1 {
+		t.Fatalf("outcome %+v units %+v observations %+v", outcome, doc.Coverage.Units, doc.Observations)
+	}
+	first, second := doc.Observations[0], doc.Observations[1]
+	if first.RawMessage != "Dependency rule violated: no-circular-dependencies (cycle: a.js -> b.js -> c.js -> a.js)" ||
+		first.Location == nil || first.Location.Path != "a.js" || first.Location.StartLine != 2 {
+		t.Fatalf("first cycle %+v %+v", first, first.Location)
+	}
+	if second.RawMessage != "Dependency rule violated: no-circular-dependencies (cycle: d.js -> e.js -> d.js)" || second.Location == nil || second.Location.Path != "d.js" {
+		t.Fatalf("second cycle %+v", second)
+	}
+
+	// A long cycle lists its first modules and its size.
+	long := make([]string, maxCycleShown+3)
+	for i := range long {
+		long[i] = "m" + strconv.Itoa(100+i) + ".js"
+	}
+	if msg := cycleMessage("r", long); !strings.HasSuffix(msg, " -> ... (35 modules) -> m100.js)") || strings.Contains(msg, "m134.js") {
+		t.Fatalf("long cycle %q", msg)
+	}
+}
+
+// The managed rule reports cycles of static imports only.
+func TestManagedCruiserRuleExcludesDynamicImports(t *testing.T) {
+	rules, err := cruiserRules(managedCruiserRules)
+	if err != nil || !strings.Contains(string(rules), `"viaOnly":{"dependencyTypesNot":["dynamic-import"]}`) {
+		t.Fatalf("managed rules %s %v", rules, err)
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // Identity of the envelope (role analysis.RoleObservations, media
@@ -122,6 +123,21 @@ type Document struct {
 	Parse          Parse         `json:"parse"`
 	WorkspaceDrift []string      `json:"workspace_drift"`
 	Limitations    []string      `json:"limitations"`
+	// WithheldFromModel are the snapshot files a secrets analyzer keeps from
+	// every model input without an observation there: files whose every
+	// detection was a public-by-design value the report does not show
+	// (A158). Secrets analyzers only; sorted, unique manifest files; absent
+	// when there are none. The secrets screen withholds them whatever the
+	// task's outcome.
+	WithheldFromModel []string `json:"withheld_from_model,omitempty"`
+	// SecretNamedFiles are the files the snapshot withholds for a
+	// secret-like name (.env, *.pem, a credential directory) as the
+	// acquisition scanned them with the secrets analyzer (A159): clean,
+	// flagged with the rule and lines of each report (never the value), or
+	// not scanned with the reason. They are not snapshot files, so they are
+	// never observations. Secrets analyzers only; sorted by path; absent
+	// when the snapshot withholds nothing by name or was not scanned.
+	SecretNamedFiles []source.BaseScanEntry `json:"secret_named_files,omitempty"`
 	// Rules is the tool's description of its rules (SARIF reporting
 	// descriptors): id, short description and CWE identifiers. Absent for
 	// adapters whose tool does not describe its rules; when present, every
@@ -666,6 +682,18 @@ func Validate(d Document, want Expect) error {
 		return invalid("limitations must be sorted unique codes")
 	case !sortedPaths(d.WorkspaceDrift, nil):
 		return invalid("workspace drift")
+	case d.WithheldFromModel != nil && (!d.Analyzer.IsSecrets() || len(d.WithheldFromModel) == 0 || len(d.WithheldFromModel) > 50000 || !sortedPaths(d.WithheldFromModel, want.Lookup)):
+		return invalid("withheld_from_model")
+	case d.SecretNamedFiles != nil && (!d.Analyzer.IsSecrets() || len(d.SecretNamedFiles) == 0 || len(d.SecretNamedFiles) > 4096 || source.ValidateWithheldEntries(d.SecretNamedFiles) != nil):
+		return invalid("secret_named_files")
+	}
+	for _, f := range d.SecretNamedFiles {
+		if want.Lookup != nil {
+			if _, ok := want.Lookup(f.Path); ok {
+				// A snapshot file is not withheld.
+				return invalid("secret_named_files")
+			}
+		}
 	}
 	for _, p := range d.Patterns {
 		if !SafeText(p, 512) || strings.ContainsAny(p, "\n\t") || p == "" {

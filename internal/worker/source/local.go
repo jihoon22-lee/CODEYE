@@ -94,6 +94,14 @@ func sameLocal(a, b []localFile) bool {
 func AcquireLocal(ctx context.Context, approvedRoot, relative, dataRoot string, limits Limits) (Snapshot, error) {
 	return acquireLocalHooks(ctx, approvedRoot, relative, dataRoot, limits, localHooks{})
 }
+
+// AcquireLocalScanned is AcquireLocal that also scans the files withheld
+// for a secret-like name with scanner before the snapshot is finalized
+// (withheld_scan.go); a nil scanner lists them not scanned
+// (tool_not_configured).
+func AcquireLocalScanned(ctx context.Context, approvedRoot, relative, dataRoot string, limits Limits, scanner BaseScanner) (Snapshot, error) {
+	return acquireLocalHooks(ctx, approvedRoot, relative, dataRoot, limits, localHooks{scanWithheld: true, scanner: scanner})
+}
 func acquireLocal(ctx context.Context, approvedRoot, relative, dataRoot string, limits Limits, afterCopy func(int)) (Snapshot, error) {
 	return acquireLocalHooks(ctx, approvedRoot, relative, dataRoot, limits, localHooks{afterCopy: afterCopy})
 }
@@ -103,6 +111,10 @@ type localHooks struct {
 	afterResolve func()                      // between path validation and opening the root
 	beforeOpen   func(attempt int, p string) // after the scan, before a file is opened
 	afterCopy    func(attempt int)
+	// scanWithheld scans the files withheld by name with scanner
+	// (AcquireLocalScanned).
+	scanWithheld bool
+	scanner      BaseScanner
 }
 
 func acquireLocalHooks(ctx context.Context, approvedRoot, relative, dataRoot string, limits Limits, hooks localHooks) (Snapshot, error) {
@@ -165,16 +177,32 @@ func acquireLocalHooks(ctx context.Context, approvedRoot, relative, dataRoot str
 			return Snapshot{}, err
 		}
 		s.Manifest.Limitations = append(s.Manifest.Limitations, "local_copy_is_not_atomic", "excluded_links_and_special_files_are_not_analyzed")
-		err = copyLocal(ctx, root, &s, limits, attempt, hooks)
+		text := newWithheldText()
+		err = copyLocal(ctx, root, &s, limits, attempt, hooks, text)
 		current, statErr := approved.Stat(rel)
 		if err == nil && (statErr != nil || !os.SameFile(original, current)) {
 			err = ErrUnstable
 		}
+		var withheld *WithheldScan
+		recovering := false
+		if err == nil && hooks.scanWithheld {
+			withheld, err = scanWithheld(ctx, s.Root, s.Manifest, text, hooks.scanner, defaultWithheldScanTimeout, func() { recovering = true })
+		}
+		text.data = nil
 		if err == nil {
 			err = finalize(ctx, &s)
 		}
 		if err == nil {
+			err = finishWithheld(&s, withheld)
+		}
+		if err == nil {
 			return s, nil
+		}
+		if recovering {
+			// A scan process whose cleanup is unconfirmed: the root (with
+			// the scan tree) stays for inspection.
+			_ = os.WriteFile(filepath.Join(s.Root, "recovery-required"), []byte("cleanup_unconfirmed\n"), 0600)
+			return s, err
 		}
 		_ = Remove(s.Root)
 		if !errors.Is(err, ErrUnstable) {
@@ -183,7 +211,29 @@ func acquireLocalHooks(ctx context.Context, approvedRoot, relative, dataRoot str
 	}
 	return Snapshot{}, ErrUnstable
 }
-func copyLocal(ctx context.Context, root *os.Root, s *Snapshot, limits Limits, attempt int, hooks localHooks) error {
+
+// readWithheld reads a withheld regular file through the project root with
+// the copy's identity checks; false when it is not the scanned file any more
+// or cannot be read.
+func readWithheld(ctx context.Context, root *os.Root, item localFile) ([]byte, bool) {
+	file, err := root.OpenFile(filepath.FromSlash(item.Entry.Path), os.O_RDONLY|openNonblock, 0)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	pre, err := file.Stat()
+	if err != nil || !pre.Mode().IsRegular() || !os.SameFile(pre, item.Identity) {
+		return nil, false
+	}
+	data, err := readLimited(ctx, file, pre.Size())
+	post, postErr := file.Stat()
+	if err != nil || postErr != nil || !os.SameFile(pre, post) || pre.Size() != post.Size() || !pre.ModTime().Equal(post.ModTime()) || int64(len(data)) != pre.Size() {
+		return nil, false
+	}
+	return data, true
+}
+
+func copyLocal(ctx context.Context, root *os.Root, s *Snapshot, limits Limits, attempt int, hooks localHooks, text *withheldText) error {
 	before, err := scanLocal(ctx, root, limits)
 	if err != nil {
 		return err
@@ -197,6 +247,16 @@ func copyLocal(ctx context.Context, root *os.Root, s *Snapshot, limits Limits, a
 		}
 		if e.ExcludedReason != "" || e.Kind != "file" {
 			s.Manifest.Entries = append(s.Manifest.Entries, e)
+			if hooks.scanWithheld && hooks.scanner != nil && withheldScannable(e) && e.Size != nil && text.room(e.Path, *e.Size, hooks.scanner) {
+				// Read for the secrets scan only (withheld_scan.go), never
+				// copied; a file that changed or cannot be read is not
+				// scanned and does not fail the copy.
+				if b, ok := readWithheld(ctx, root, item); ok {
+					text.add(e.Path, b)
+				} else {
+					text.reason[e.Path] = WithheldUnreadable
+				}
+			}
 			continue
 		}
 		if hooks.beforeOpen != nil {
