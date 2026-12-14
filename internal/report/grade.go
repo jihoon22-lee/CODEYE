@@ -10,11 +10,14 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gofmtcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/staticcheck"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/tsc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -35,6 +38,11 @@ import (
 // record.ResultPathClass and keeps info-severity items and test code out of
 // the items to check first.
 const ResultGradeSince = 36
+
+// TidyUpSince is the first builder that puts the static analysis results
+// about how code is written rather than a defect on reference as tidy-up
+// (RefTidyUp, docs/DECISIONS.md A161). Earlier revisions keep their grades.
+const TidyUpSince = 37
 
 // ComplexityDefaultTop is how many of the most complex product functions
 // of a run stay on the default list; the rest of the complexity results are
@@ -83,10 +91,16 @@ const (
 	RefMerged = "merged_into_ai_item"
 	// RefUnreviewed: an AI candidate no verification reached.
 	RefUnreviewed = "unreviewed"
+	// RefTidyUp: a static analysis result the tool's own category files as
+	// about how code is written rather than a defect: formatting, style,
+	// documentation, a simpler form, an unused local name or import
+	// (tidyUp). Unused code (functions, types) is not tidy-up. From builder
+	// TidyUpSince.
+	RefTidyUp = "tidy_up"
 )
 
 // ReferenceReasons are the reference codes in the order a reader sees them.
-var ReferenceReasons = []string{RefTestCode, RefRepositoryOff, RefExtraCheck, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
+var ReferenceReasons = []string{RefTestCode, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
 
 // NoisyRule is one rule of the noise list: a rule whose results on the
 // default list were measured wrong far more often than right, for a reason
@@ -486,7 +500,53 @@ func (c gradeContext) observation(o Observation) string {
 	if o.Tool == python.BanditID && (o.RawSeverity != nil && strings.EqualFold(*o.RawSeverity, "low") || o.RawConfidence != nil && strings.EqualFold(*o.RawConfidence, "low")) {
 		return RefLowSeverity
 	}
+	if tidyUp(o) {
+		return RefTidyUp
+	}
 	return ""
+}
+
+// tidyUp reports a static analysis result about how code is written rather
+// than a defect (A161). Two layers decide it, both structured data:
+//   - the tool's own category of the rule: ESLint's rule type (suggestion,
+//     layout), clippy's lint group (style, complexity, pedantic), rustc's
+//     nonstandard-style lints, Staticcheck's S, ST and QF checks,
+//     pycodestyle's E and W rules (not E9), gofmt and rustdoc as a whole;
+//   - the unused local variables, parameters and imports of every tool
+//     (ESLint no-unused-vars, ruff F401/F841/F842, rustc unused_variables,
+//     unused_imports and unused_mut, tsc TS6133 and its kin, pyright
+//     reportUnusedImport/reportUnusedVariable). Unused code (Staticcheck
+//     U1000, rustc dead_code, tsc TS6138, ESLint no-unreachable) is not.
+//
+// A rule the analyzer's severity table names in a family graded medium or
+// above (a swallowed exception, an injection, a type error) stays on the
+// default list whatever the tool's category: CODEYE counts it as a defect
+// class. A rule no table names is not tidy-up.
+func tidyUp(o Observation) bool {
+	tidy := false
+	switch o.Tool {
+	case eslint.AnalyzerID, eslint.TypedAnalyzerID:
+		tidy = eslint.TidyRule(o.RuleID)
+	case rustpack.ClippyAnalyzerID, rustpack.CheckAnalyzerID:
+		tidy = rustpack.TidyLint(o.RuleID)
+	case rustpack.DocAnalyzerID, gofmtcheck.AnalyzerID:
+		tidy = true
+	case staticcheck.AnalyzerID:
+		tidy = staticcheck.Tidy(o.RuleID)
+	case python.RuffID:
+		tidy = python.RuffTidy(o.RuleID)
+	case python.PyrightID:
+		tidy = python.PyrightTidy(o.RuleID)
+	case tsc.AnalyzerID:
+		tidy = tsc.Tidy(o.RuleID)
+	}
+	if !tidy {
+		return false
+	}
+	if f, ok := severity.FamilyOf(severity.RuleFamily(builtin.SeverityTables(), o.Tool, o.RuleID)); ok && severity.Rank(f.Severity) >= severity.Rank(severity.Medium) {
+		return false
+	}
+	return true
 }
 
 // ruffDefault is ruff's own default rule selection (ruff 0.x: E4, E7, E9, F).

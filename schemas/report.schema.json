@@ -57,7 +57,7 @@
           "description": "생성기 36부터(docs/REPORT.md#기본-목록과-참고). 영역별 기본 목록의 수와 참고의 수. 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다: reference가 있으면 참고, 없으면 AI 코드 검토 절의 발견은 code_review, 도구 발견은 첫 관찰의 영역, 구조 지표는 중복(duplicated_lines)이나 구조. 화면·내보내기·PR 댓글이 이 수를 그대로 쓴다.",
           "properties": {"static_analysis": {"type": "integer", "minimum": 0}, "structure": {"type": "integer", "minimum": 0}, "duplication": {"type": "integer", "minimum": 0}, "secrets": {"type": "integer", "minimum": 0}, "code_review": {"type": "integer", "minimum": 0}, "reference": {"type": "integer", "minimum": 0}, "gaps": {"type": "integer", "minimum": 0, "description": "모든 출력이 보이는 분석 공백의 수 하나. AI 코드 검토가 실행되지 않은 실행에서 그 사실만 말하는 공백(코드 분석 절의 공백, model_not_performed, overlap_not_assessed)은 AI 코드 검토 줄이 대신하므로 세지 않는다."},
             "reference_by_reason": {"type": "object", "minProperties": 1, "description": "reference를 참고 사유별로 나눈 수. 수가 0인 사유는 적지 않는다.",
-              "propertyNames": {"enum": ["test_or_example_code", "repository_turned_off", "extra_check", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed"]},
+              "propertyNames": {"enum": ["test_or_example_code", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed"]},
               "additionalProperties": {"type": "integer", "minimum": 1}},
             "reference_by_area": {"type": "object", "minProperties": 1, "description": "reference를 영역별로 나눈 수. 절마다 기본 목록 옆에 참고 수를 이 값으로 보인다. 수가 0인 영역은 적지 않는다.",
               "propertyNames": {"enum": ["static_analysis", "structure", "duplication", "secrets", "code_review"]},
@@ -393,7 +393,7 @@
         "raw_ref": {"$ref": "#/$defs/rawRef"},
         "suggested_fix_count": {"type": "integer", "minimum": 0},
         "path_class": {"enum": ["test", "example", "benchmark", "generated", "vendored"], "description": "builder 23부터. 관찰 위치의 파일이 배포 코드가 아닌 경로일 때 그 종류(record.PathClass, 파일 경로만으로 정한다). 배포 코드, 위치 없는 관찰, builder 22 이전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값 하나를 읽는다."},
-        "reference": {"enum": ["test_or_example_code", "repository_turned_off", "extra_check", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed"], "description": "생성기 36부터. 이 결과가 기본 목록이 아니라 참고인 이유(docs/REPORT.md#기본-목록과-참고). 기본 목록이면, 소스에서 끈 진단이면, 그 전 생성기면 없다. unreviewed는 AI 항목에만 쓴다."},
+        "reference": {"enum": ["test_or_example_code", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed"], "description": "생성기 36부터. 이 결과가 기본 목록이 아니라 참고인 이유(docs/REPORT.md#기본-목록과-참고). 기본 목록이면, 소스에서 끈 진단이면, 그 전 생성기면 없다. unreviewed는 AI 항목에만 쓴다."},
         "suppressed": {"type": "boolean", "description": "도구가 소스 안 억제로 숨겨졌다고 보고한 진단. finding이 되지 않고 비교의 suppressed_in_source 판단에만 쓰인다. false는 생략한다."},
         "related_locations": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/relatedLocation"}},
         "metric": {"type": "object", "additionalProperties": false, "required": ["name", "value", "threshold", "unit"], "description": "docs/ANALYZERS.md: 임계값(value >= threshold)에 닿은 구조·중복 측정값. 이 관찰은 finding의 근거가 될 수 없다(observation_ids에 오면 보고서 무효). 진단에는 없다.", "properties": {

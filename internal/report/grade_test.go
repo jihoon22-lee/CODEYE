@@ -57,10 +57,10 @@ func TestGradeObservationRules(t *testing.T) {
 		{gradeObs("o10", "python.ruff", "ruff", "BLE001", "app/a.py", 1), RefRepositoryOff, ""},
 		{gradeObs("o10b", "python.ruff", "ruff", "BLE001", "other/a.py", 1), RefRepositoryOff, ""},
 		{gradeObs("o11", "python.ruff", "ruff", "B904", "app/a.py", 1), "", ""},
-		{gradeObs("o12", "python.ruff", "ruff", "F841", "app/a.py", 1), "", ""},
+		{gradeObs("o12", "python.ruff", "ruff", "F841", "app/a.py", 1), RefTidyUp, RefTidyUp},
 		{gradeObs("o13", "rust.clippy", "clippy", "clippy::unwrap_in_result", "src/lib.rs", 1), "", ""},
 		{gradeObs("o14", "rust.clippy", "clippy", "clippy::panic_in_result_fn", "src/lib.rs", 1), RefExtraCheck, ""},
-		{gradeObs("o15", "rust.clippy", "clippy", "clippy::len_zero", "src/lib.rs", 1), RefRepositoryOff, ""},
+		{gradeObs("o15", "rust.clippy", "clippy", "clippy::len_zero", "src/lib.rs", 1), RefRepositoryOff, RefTidyUp},
 		{gradeObs("o16", "rust.clippy", "clippy", "clippy::eq_op", "src/lib.rs", 1), "", ""},
 		{gradeObs("o17", "any.gitleaks", "gitleaks", "generic-api-key", "docs/setup.md", 4), RefRepositoryOff, ""},
 		{gradeObs("o18", "any.gitleaks", "gitleaks", "jwt", "app/conf.go", 7), RefRepositoryOff, ""},
@@ -194,7 +194,7 @@ func TestSeverityStaysAtTheToolsGrade(t *testing.T) {
 // repository's: the rules CODEYE adds beyond it are extra checks.
 func TestRuffWithoutConfiguration(t *testing.T) {
 	g := gradeContext{tools: &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}, triage: map[string]string{}, top: map[string]bool{}}
-	for rule, want := range map[string]string{"F401": "", "E711": "", "E501": RefExtraCheck, "B023": RefExtraCheck, "BLE001": RefExtraCheck, "ASYNC109": RefExtraCheck} {
+	for rule, want := range map[string]string{"F401": RefTidyUp, "F811": "", "E711": "", "E501": RefExtraCheck, "B023": RefExtraCheck, "BLE001": RefExtraCheck, "ASYNC109": RefExtraCheck} {
 		if got := g.observation(gradeObs("r", "python.ruff", "ruff", rule, "app/a.py", 1)); got != want {
 			t.Errorf("%s: %q, want %q", rule, got, want)
 		}
@@ -833,4 +833,114 @@ func TestProviderSecretsStayOnTheDefaultListInTestCode(t *testing.T) {
 			t.Errorf("%s %s at %s: %q, want %q", c.o.Tool, c.o.RuleID, c.o.Location.Path, got, c.want)
 		}
 	}
+}
+
+// TC-1377: tidy-up follows each tool's own category of the rule and the
+// unused local names and imports of every tool; unused code, defect
+// categories, a rule the analyzer's severity table puts in a family graded
+// medium or above, and a rule no table names stay on the default list. The
+// other reference reasons come first.
+func TestTidyUpClassification(t *testing.T) {
+	cases := []struct {
+		tool, rule, want string
+	}{
+		// ESLint: suggestion and layout rules, and the unused-variable rules.
+		{"javascript.eslint", "prefer-const", RefTidyUp},
+		{"javascript.eslint", "no-useless-escape", RefTidyUp},
+		{"javascript.eslint", "no-extra-boolean-cast", RefTidyUp},
+		{"javascript.eslint", "@typescript-eslint/no-explicit-any", RefTidyUp},
+		{"javascript.eslint", "@typescript-eslint/no-unused-expressions", RefTidyUp},
+		{"javascript.eslint", "no-unused-vars", RefTidyUp},
+		{"javascript.eslint", "@typescript-eslint/no-unused-vars", RefTidyUp},
+		{"javascript.eslint_typed", "@typescript-eslint/no-unnecessary-type-assertion", RefTidyUp},
+		// ESLint problems stay, and so do suggestions CODEYE files in a
+		// defect family (empty block, rejection reason, eval, enum compare).
+		{"javascript.eslint", "no-useless-assignment", ""},
+		{"javascript.eslint", "no-irregular-whitespace", ""},
+		{"javascript.eslint", "no-unreachable", ""},
+		{"javascript.eslint", "no-unused-private-class-members", ""},
+		{"javascript.eslint", "no-empty", ""},
+		{"javascript.eslint", "no-case-declarations", ""},
+		{"javascript.eslint", "prefer-promise-reject-errors", ""},
+		{"javascript.eslint_typed", "@typescript-eslint/no-implied-eval", ""},
+		{"javascript.eslint_typed", "@typescript-eslint/no-unsafe-enum-comparison", ""},
+		{"javascript.eslint_typed", "@typescript-eslint/no-floating-promises", ""},
+		{"javascript.eslint", "codeye/program-diagnostics", ""},
+		{"javascript.eslint", "parse-error", ""},
+		{"javascript.eslint", "some-future-rule", ""},
+		// Staticcheck: SA and U1000 stay; S, ST and QF would be tidy-up.
+		{"go.staticcheck", "U1000", ""}, {"go.staticcheck", "SA4006", ""}, {"go.staticcheck", "SA4017", ""},
+		{"go.staticcheck", "S1000", RefTidyUp}, {"go.staticcheck", "ST1005", RefTidyUp}, {"go.staticcheck", "QF1001", RefTidyUp},
+		{"go.gofmt", "format_mismatch", RefTidyUp}, {"go.vet", "printf", ""},
+		// Ruff: pycodestyle and the unused pyflakes rules.
+		{"python.ruff", "F401", RefTidyUp}, {"python.ruff", "F841", RefTidyUp}, {"python.ruff", "E401", RefTidyUp},
+		{"python.ruff", "E713", RefTidyUp}, {"python.ruff", "F821", ""}, {"python.ruff", "F811", ""}, {"python.ruff", "E999", ""},
+		{"python.ruff", "E711", ""}, {"python.ruff", "E722", ""},
+		{"python.pyright", "reportUnusedImport", RefTidyUp}, {"python.pyright", "reportUnusedFunction", ""},
+		// Rust: clippy groups, rustc style and unused locals, rustdoc.
+		{"rust.clippy", "clippy::needless_return", RefTidyUp}, {"rust.clippy", "clippy::too_many_arguments", RefTidyUp},
+		{"rust.clippy", "clippy::doc_markdown", RefTidyUp}, {"rust.clippy", "clippy::eq_op", ""},
+		{"rust.clippy", "clippy::await_holding_lock", ""}, {"rust.clippy", "clippy::redundant_clone", ""},
+		{"rust.clippy", "clippy::mut_mutex_lock", ""}, {"rust.clippy", "clippy::transmute_ptr_to_ref", ""},
+		{"rust.clippy", "clippy::unknown_future_lint", ""},
+		{"rust.cargocheck", "unused_variables", RefTidyUp}, {"rust.cargocheck", "non_snake_case", RefTidyUp},
+		{"rust.cargocheck", "dead_code", ""}, {"rust.cargocheck", "unused_must_use", ""}, {"rust.cargocheck", "unused_assignments", ""},
+		{"rust.rustdoc", "rustdoc::broken_intra_doc_links", RefTidyUp},
+		// tsc: unused local names, not unused properties or type errors.
+		{"javascript.tsc", "TS6133", RefTidyUp}, {"javascript.tsc", "TS6138", ""}, {"javascript.tsc", "TS2322", ""},
+		{"javascript.dependency_cruiser", "no-circular", ""},
+	}
+	g := gradeContext{tools: nil, triage: map[string]string{}, top: map[string]bool{}}
+	for _, c := range cases {
+		if got := g.observation(gradeObs("t", c.tool, "task", c.rule, "src/a.x", 3)); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.tool, c.rule, got, c.want)
+		}
+	}
+	// The other reasons come first: test code, the repository's own
+	// choices, an extra check, the noise list.
+	tools := &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}
+	rec := gradeContext{tools: tools, triage: map[string]string{}, top: map[string]bool{}}
+	for _, c := range []struct {
+		o    Observation
+		want string
+	}{
+		{gradeObs("p1", "javascript.eslint", "eslint", "prefer-const", "src/a.test.ts", 3), RefTestCode},
+		{gradeObs("p2", "python.ruff", "ruff", "E501", "app/a.py", 3), RefExtraCheck},
+		{gradeObs("p3", "javascript.eslint_typed", "eslint-typed", "@typescript-eslint/no-unnecessary-type-assertion", "src/a.ts", 3), RefExtraCheck},
+	} {
+		if got := rec.observation(c.o); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.o.Tool, c.o.RuleID, got, c.want)
+		}
+	}
+}
+
+// TC-1378: tidy-up is a grade of builder TidyUpSince on. A builder 36
+// revision with a tidy-up grade is refused, the same revision without it
+// reads as it was stored, and a tool finding takes its observation's grade.
+func TestTidyUpOnlyFromItsBuilder(t *testing.T) {
+	r := tidyReport()
+	if err := validGrades(r, nil); err != nil {
+		t.Fatalf("current builder: %v", err)
+	}
+	if r.Observations[0].Reference != RefTidyUp || r.Findings[0].Reference != RefTidyUp || r.Summary.Areas.ByReason[RefTidyUp] != 1 || r.Summary.Areas.StaticAnalysis != 1 {
+		t.Fatalf("graded %+v %+v areas %+v", r.Observations, r.Findings, r.Summary.Areas)
+	}
+	old := tidyReport()
+	old.Builder.Version = "36"
+	if err := validGrades(old, nil); err == nil {
+		t.Fatal("a builder 36 revision with a tidy-up grade was accepted")
+	}
+	atBuilder(&old, "36")
+	if err := validGrades(old, nil); err != nil || old.Observations[0].Reference != "" || old.Summary.Areas.StaticAnalysis != 2 {
+		t.Fatalf("builder 36: %v %+v areas %+v", err, old.Observations, old.Summary.Areas)
+	}
+}
+
+func tidyReport() Report {
+	r := Report{Builder: Builder{Version: BuilderVersion}}
+	r.Observations = []Observation{gradeObs("o1", "javascript.eslint", "eslint", "prefer-const", "src/a.ts", 3), gradeObs("o2", "go.staticcheck", "staticcheck", "U1000", "internal/a.go", 5)}
+	r.Findings = []Finding{{ID: "f1", ObservationIDs: []string{"o1"}}, {ID: "f2", ObservationIDs: []string{"o2"}}}
+	gradeResults(&r, nil)
+	r.Summary.Areas = computeAreas(r)
+	return r
 }

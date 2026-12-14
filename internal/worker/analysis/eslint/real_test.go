@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -613,6 +615,47 @@ func TestRealESLintUnderscoreNames(t *testing.T) {
 		doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
 		if res.Status != domain.TaskSucceeded || !mapsEqual(packtest.Rules(doc), c.want) || slices.Contains(doc.RulePack.Selection, UnderscoreSelection) == c.config {
 			t.Fatalf("%s %s/%s rules %v selection %v", c.name, res.Status, res.Reason, packtest.Rules(doc), doc.RulePack.Selection)
+		}
+	}
+}
+
+// TC-1376: RuleTypes is the installed releases' own rule categories for
+// every rule the managed selections turn on (both @eslint/js and
+// typescript-eslint rules), and names no rule the selections leave off.
+func TestRealESLintRuleTypes(t *testing.T) {
+	a := newReal(t, false)
+	eslintDir := filepath.Dir(filepath.Dir(a.script.Resolved))
+	script := `const [js, ts, dir] = process.argv.slice(1);
+const { builtinRules } = require(require("path").join(dir, "lib", "unsupported-api.js"));
+const tseslint = require(ts);
+const on = new Set();
+const add = (rules, typed) => { for (const [k, v] of Object.entries(rules || {})) { const l = Array.isArray(v) ? v[0] : v; if (l !== "off" && l !== 0) on.add(k); else if (!typed) on.delete(k); } };
+add(require(js).configs.recommended.rules, false);
+for (const c of tseslint.configs.recommended) add(c.rules, false);
+for (const c of tseslint.configs.recommendedTypeCheckedOnly) if (c.name !== "typescript-eslint/eslint-recommended") add(c.rules, true);
+on.add("prefer-promise-reject-errors"); on.add("@typescript-eslint/prefer-promise-reject-errors");
+const out = {};
+for (const r of on) { const d = r.startsWith("@typescript-eslint/") ? tseslint.plugin.rules[r.slice(19)] : builtinRules.get(r); out[r] = d && d.meta && d.meta.type; }
+process.stdout.write(JSON.stringify(out));`
+	cmd := exec.Command(a.script.Node.Executable, "-e", script, a.plugins.eslintJS.Entry, a.plugins.tseslint.Entry, eslintDir)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("read rule types: %v", err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("rule types %s: %v", out, err)
+	}
+	if !maps.Equal(got, RuleTypes) {
+		for k, v := range got {
+			if RuleTypes[k] != v {
+				t.Errorf("%s: installed %q, table %q", k, v, RuleTypes[k])
+			}
+		}
+		for k := range RuleTypes {
+			if _, ok := got[k]; !ok {
+				t.Errorf("%s: in the table, not in the selections", k)
+			}
 		}
 	}
 }

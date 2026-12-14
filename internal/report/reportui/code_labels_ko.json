@@ -719,6 +719,7 @@
     "test_or_example_code": "테스트·예제 코드",
     "repository_turned_off": "저장소가 끈 규칙",
     "extra_check": "추가 검사",
+    "tidy_up": "코드 정리",
     "tool_low_severity": "도구 등급 낮음",
     "deprecated_api": "사용 중단 API",
     "noisy_rule": "오탐이 잦은 규칙",

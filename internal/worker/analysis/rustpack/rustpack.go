@@ -43,6 +43,7 @@ const (
 	ClippyAnalyzerID = "rust.clippy"
 	ClippyName       = "clippy"
 	ClippyTool       = "clippy"
+	DocAnalyzerID    = "rust.rustdoc"
 	AdapterVersion   = "1"
 )
 
