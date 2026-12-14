@@ -514,7 +514,12 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if staticPlanned > 0 {
 		staticHeadline = tf(l, "reading.static_results", staticAccepted, staticPlanned)
 	}
-	st.Parts = append(st.Parts, secPart{Paras: []string{staticHeadline, l.Label("static.lead")}, Parts: []secPart{{
+	staticParas := []string{staticHeadline, l.Label("static.lead")}
+	areas := r.Summary.Areas
+	if areas != nil {
+		staticParas = []string{AreaLine(l, *areas, AreaStatic), staticHeadline, l.Label("static.lead")}
+	}
+	st.Parts = append(st.Parts, secPart{Paras: staticParas, Parts: []secPart{{
 		Fold:   l.Label("inspection.all_analyzer_counts"),
 		Counts: countsOf(l, SectionStaticAnalysis, overviewCounts(r, SectionStaticAnalysis), countOrder[SectionStaticAnalysis]),
 	}}})
@@ -530,6 +535,9 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if len(diag) > 0 {
 		records := v.observationsPart("", diag, obs, l.Label("static.no_observations"))
 		records.Fold = tf(l, "inspection.all_diagnostics", len(diag))
+		if areas != nil {
+			records.Fold = tf(l, "inspection.raw_diagnostics", len(diag))
+		}
 		st.Parts = append(st.Parts, records)
 	}
 	static := pick(StaticFindingIDs(r))
@@ -539,7 +547,13 @@ func newSecView(r Report, digest string, l Locale) secView {
 	// Metrics.
 	m := r.Metrics
 	mb := secBlock{ID: SectionMetrics, Title: title(SectionMetrics), State: states[SectionMetrics]}
-	mb.Parts = append(mb.Parts, secPart{Paras: []string{stageLine(l, m.Stage), l.Label("metrics.lead")}, Counts: countsOf(l, SectionMetrics, overviewCounts(r, SectionMetrics), countOrder[SectionMetrics])})
+	metricParas := []string{stageLine(l, m.Stage), l.Label("metrics.lead")}
+	metricCounts := countsOf(l, SectionMetrics, overviewCounts(r, SectionMetrics), countOrder[SectionMetrics])
+	if areas != nil {
+		metricParas = append([]string{tf(l, "metrics.areas", AreaLine(l, *areas, AreaStructure), AreaLine(l, *areas, AreaDuplication))}, metricParas...)
+		metricCounts = nil
+	}
+	mb.Parts = append(mb.Parts, secPart{Paras: metricParas, Counts: metricCounts})
 	mb.Parts = append(mb.Parts, v.goDependencyParts(true)...)
 	mb.Parts = append(mb.Parts, v.measurementParts(obs, true)...)
 	v.Sections = append(v.Sections, mb)
@@ -551,22 +565,47 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if n := len(sc.NotScannedFiles); n > 0 {
 		secretParas = append(secretParas, tf(l, "secrets.not_scanned_files", n, strings.Join(sc.NotScannedFiles, ", ")))
 	}
-	sb.Parts = append(sb.Parts, secPart{Paras: secretParas, Counts: countsOf(l, SectionSecrets, overviewCounts(r, SectionSecrets), countOrder[SectionSecrets])})
+	secretCountRows := countsOf(l, SectionSecrets, overviewCounts(r, SectionSecrets), countOrder[SectionSecrets])
+	if areas != nil {
+		secretParas = append([]string{AreaLine(l, *areas, AreaSecrets)}, secretParas...)
+		secretCountRows = nil
+	}
+	sb.Parts = append(sb.Parts, secPart{Paras: secretParas, Counts: secretCountRows})
 	sb.Parts = append(sb.Parts, v.tasksPart(l.Label("secrets.tasks"), sc.TaskKeys))
-	dt := &secTable{Head: []string{l.Label("col.rule"), l.Label("col.location"), l.Label("col.evidence_state"), l.Label("col.finding")}, ObservationIDs: []string{}}
+	newDetections := func() *secTable {
+		return &secTable{Head: []string{l.Label("col.rule"), l.Label("col.location"), l.Label("col.evidence_state"), l.Label("col.finding")}, ObservationIDs: []string{}}
+	}
+	dt := newDetections()
+	// A graded revision lists the detections of its default list and folds
+	// the reference ones by reason (test code, a rule the repository turned
+	// off).
+	byReason := map[string]*secTable{}
 	for _, x := range sc.Detections {
-		dt.ObservationIDs = append(dt.ObservationIDs, x.ObservationID)
 		f := secCell{Text: "-"}
 		if x.FindingID != nil {
 			f = link(*x.FindingID)
 		}
-		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(detectionPlace(l, x)), code(x.EvidenceState), f})
+		t := dt
+		if ref := obs[x.ObservationID].Reference; areas != nil && ref != "" {
+			if byReason[ref] == nil {
+				byReason[ref] = newDetections()
+			}
+			t = byReason[ref]
+		}
+		t.ObservationIDs = append(t.ObservationIDs, x.ObservationID)
+		t.Rows = append(t.Rows, []secCell{code(x.RuleID), code(detectionPlace(l, x)), code(x.EvidenceState), f})
 	}
 	for _, x := range sc.WithheldDetections {
 		dt.ObservationIDs = append(dt.ObservationIDs, "")
 		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file")), {Text: "-"}})
 	}
-	sb.Parts = append(sb.Parts, secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: l.Label("secrets.none")})
+	detections := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: l.Label("secrets.none")}
+	for _, code := range ReferenceReasons {
+		if t := byReason[code]; t != nil {
+			detections.Parts = append(detections.Parts, secPart{Fold: tf(l, "keyfacts.reference_reason", lab(l, "reference", code), len(t.Rows)), Table: t})
+		}
+	}
+	sb.Parts = append(sb.Parts, detections)
 	v.Sections = append(v.Sections, sb)
 
 	// Code review.
@@ -612,13 +651,24 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if c.ReviewOptions != nil {
 		cb.Parts = append(cb.Parts, reviewOptionParts(l, *c.ReviewOptions)...)
 	}
+	if areas != nil {
+		if !AIReviewRan(r) {
+			// An AI review that did not run is one line, not a record of
+			// empty tables.
+			cb.Parts = []secPart{{Paras: []string{aiNotRunText(l, r)}}}
+		} else {
+			cb.Parts[0].Paras = append([]string{AreaLine(l, *areas, AreaCodeReview)}, cb.Parts[0].Paras...)
+		}
+	}
 	reviewed := pick(c.FindingIDs)
 	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: l.Label("review.no_findings")}
 	if c.MergedFindings > 0 {
 		found.Paras = []string{tf(l, "review.merged_count", c.MergedFindings)}
 	}
-	cb.Parts = append(cb.Parts, found)
-	if len(c.Limits) > 0 {
+	if areas == nil || AIReviewRan(r) {
+		cb.Parts = append(cb.Parts, found)
+	}
+	if len(c.Limits) > 0 && (areas == nil || AIReviewRan(r)) {
 		lp := secPart{Heading: l.Label("review.limits"), Model: l.Label("model.performed_observations")}
 		for _, x := range c.Limits {
 			lp.List = append(lp.List, secItem{Text: x.Statement, Link: SectionStaticAnalysis})
@@ -629,15 +679,29 @@ func newSecView(r Report, digest string, l Locale) secView {
 
 	// Gaps.
 	gb := secBlock{ID: SectionGaps, Title: title(SectionGaps)}
-	gt := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.subject"), l.Label("col.detail")}}
-	for _, g := range r.Gaps {
-		detail := "-"
-		if g.Detail != nil {
-			detail = reasonText(l, *g.Detail)
+	gapTable := func(gaps []Gap) *secTable {
+		gt := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.subject"), l.Label("col.detail")}}
+		for _, g := range gaps {
+			detail := "-"
+			if g.Detail != nil {
+				detail = reasonText(l, *g.Detail)
+			}
+			gt.Rows = append(gt.Rows, []secCell{txt(title(g.Section)), txt(lab(l, "gap", g.Code)), code(optText(g.Subject, "-")), txt(detail)})
 		}
-		gt.Rows = append(gt.Rows, []secCell{txt(title(g.Section)), txt(lab(l, "gap", g.Code)), code(optText(g.Subject, "-")), txt(detail)})
+		return gt
 	}
-	gb.Parts = append(gb.Parts, secPart{Paras: []string{l.Label("gaps.lead")}, Table: gt, Empty: l.Label("gaps.none")})
+	if areas == nil {
+		gb.Parts = append(gb.Parts, secPart{Paras: []string{l.Label("gaps.lead")}, Table: gapTable(r.Gaps), Empty: l.Label("gaps.none")})
+	} else {
+		// The one gap count; the gaps that only say the AI review did not
+		// run fold under the line that says so.
+		counted, aiOnly := countedGaps(r)
+		gp := secPart{Paras: []string{tf(l, "reading.gaps_count", groupedCount(areas.Gaps)), l.Label("gaps.lead")}, Table: gapTable(counted), Empty: l.Label("gaps.none")}
+		if len(aiOnly) > 0 {
+			gp.Parts = []secPart{{Fold: tf(l, "gaps.ai_only", len(aiOnly)), Table: gapTable(aiOnly)}}
+		}
+		gb.Parts = append(gb.Parts, gp)
+	}
 	v.Sections = append(v.Sections, gb)
 	for i := range v.Sections {
 		for j := range v.Sections[i].Parts {
@@ -1270,7 +1334,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{range .Paras}}<p>{{.}}</p>
 {{end}}</details>{{end}}{{end}}
 {{define "key_facts"}}{{with .KeyFacts}}{{if .Areas}}<div class="report-keyfacts-block"><dl class="report-keyfacts kf-areas" aria-label="{{.Label}}">
-{{range .Areas}}<div class="kf-area"><dt>{{.Label}}</dt><dd data-keyfact="area.{{.Code}}">{{.Count}}</dd></div>
+{{range .Areas}}<div class="kf-area"><dt>{{.Label}}</dt><dd data-keyfact="area.{{.Code}}">{{.Text}}</dd></div>
 {{end}}<div class="kf-gaps{{if .Gaps}} kf-warn{{end}}"><dt>{{.GapsLabel}}</dt><dd data-keyfact="gaps">{{.Gaps}}</dd></div>
 </dl>{{with .Reference}}<details class="kf-reference"><summary>{{.Label}} <b data-keyfact="reference">{{.Count}}</b></summary>{{if .Reasons}}<ul>{{range .Reasons}}<li>{{.Label}} <b data-keyfact="reference.{{.Code}}">{{.Count}}</b></li>{{end}}</ul>{{end}}</details>{{end}}</div>{{else}}<dl class="report-keyfacts" aria-label="{{.Label}}">
 <div class="kf-total"><dt>{{.FindingsLabel}}</dt><dd data-keyfact="findings">{{.Findings}}</dd></div>
@@ -1291,8 +1355,8 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <table><thead><tr><th scope="col">{{$l.Label "reading.area"}}</th><th scope="col">{{$l.Label "col.status"}}</th><th scope="col">{{$l.Label "reading.result"}}</th></tr></thead>
 <tbody>{{range .}}<tr><th scope="row"><a class="report-overview-link" href="#{{.Section}}" aria-label="{{tf $l "reading.view_area" .Label}}">{{.Label}}{{reportIcon "chevron-right"}}</a></th><td class="report-result-status">{{if .Status}}<span class="report-status-badge" data-tone="{{.Tone}}">{{.Status}}</span>{{end}}</td><td class="report-result-value">{{range .ValueParts}}{{if .Code}}<span class="report-result-number">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</td></tr>{{end}}</tbody></table>
 </section>{{end}}{{end}}
-{{define "report_navigation"}}{{$rows := .ReadingOverview}}{{$codeCount := .CodeIndexCount}}<ul class="nav nav-vertical">
-{{range .Sections}}{{$id := .ID}}<li><a href="#{{.ID}}" class="nav-link">{{reportIcon (sectionIcon .ID)}}<span>{{.Title}}</span>{{if and (eq $id "code_review") $codeCount}}<small class="report-rail-count" aria-hidden="true">{{$codeCount}}</small>{{else}}{{range $rows}}{{if and (eq .Section $id) .Count}}<small class="report-rail-count" aria-hidden="true">{{.Count}}</small>{{break}}{{end}}{{end}}{{end}}</a></li>{{end}}
+{{define "report_navigation"}}<ul class="nav nav-vertical">
+{{range .Sections}}<li><a href="#{{.ID}}" class="nav-link">{{reportIcon (sectionIcon .ID)}}<span>{{.Title}}</span>{{with $.NavCount .ID}}<small class="report-rail-count" aria-hidden="true">{{.}}</small>{{end}}</a></li>{{end}}
 <li><a href="#appendix" class="nav-link">{{reportIcon "list-details"}}<span>{{.L.Label "section.appendix"}}</span></a></li>
 </ul>{{end}}
 {{define "decision"}}{{$l := .L}}{{with .Decision}}

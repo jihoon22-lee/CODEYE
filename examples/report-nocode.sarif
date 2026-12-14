@@ -995,7 +995,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "cbab5fbbac29be92e464a035c420ddb3ba63899d04e6088eef1c1e20c2d580af",
+          "reportSha256": "29b5376ab532094b1e14de3faf0b13044fca8eab5d90aee696fb7db744bdc1fa",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",
@@ -1023,7 +1023,11 @@
               "reference": 1,
               "reference_by_reason": {
                 "not_a_problem": 1
-              }
+              },
+              "reference_by_area": {
+                "code_review": 1
+              },
+              "gaps": 7
             }
           }
         }

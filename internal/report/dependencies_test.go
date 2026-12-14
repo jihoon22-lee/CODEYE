@@ -93,7 +93,16 @@ func TestDependencyRecordsInTheEnvironmentSection(t *testing.T) {
 		r.Counts, r.Cache, r.FailedItems = depdoc.Counts{}, depdoc.Cache{Kind: depdoc.CacheNone}, []depdoc.Failed{}
 	}, "other")
 	r := build(t, f.in, DefaultRegistry())
-	if r.Status != baseline.Status || r.QualityVerdict != baseline.QualityVerdict || !reflect.DeepEqual(r.Summary, baseline.Summary) || !reflect.DeepEqual(r.Limitations, baseline.Limitations) {
+	// The failed deps task is a gap, which the area counts' gap count holds;
+	// every result count stays.
+	results := func(s Summary) Summary {
+		if s.Areas != nil {
+			a := *s.Areas
+			a.Gaps, s.Areas = 0, &a
+		}
+		return s
+	}
+	if r.Status != baseline.Status || r.QualityVerdict != baseline.QualityVerdict || !reflect.DeepEqual(results(r.Summary), results(baseline.Summary)) || !reflect.DeepEqual(r.Limitations, baseline.Limitations) {
 		t.Fatalf("deps tasks changed the report: %s/%s %v (baseline %s/%s %v)", r.Status, r.QualityVerdict, r.Limitations, baseline.Status, baseline.QualityVerdict, baseline.Limitations)
 	}
 	deps := r.Environment.Dependencies

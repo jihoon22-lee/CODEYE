@@ -59,6 +59,11 @@ var Korean = Locale{
 		"reading.view":                      "보기",
 		"reading.view_area":                 "%s 상세 보기",
 		"reading.code_outcome":              "AI 코드 검토",
+		"reading.area_default":              "기본 목록 %s건",
+		"reading.area_default_ref":          "기본 목록 %s건 · 참고 %s건",
+		"reading.ai_not_run":                "실행 안 함",
+		"reading.ai_no_result":              "실행 안 함 · 받은 결과 없음",
+		"reading.gaps_count":                "분석 공백 %s건",
 		"reading.model_scope_label":         "AI 코드 검토 범위",
 		"reading.tests_outcome":             "기존 테스트",
 		"reading.required_outcome":          "필수 분석 작업",
@@ -583,6 +588,8 @@ var koSectionLabels = map[string]string{
 	"overlap.read_by_model":              "문서 역할이 함께 읽음(충돌은 아래 목록)",
 
 	"static.lead":                          "도구별 검사 결과와 확인할 위치입니다.",
+	"static.no_default":                    "기본 목록에 든 진단이 없습니다.",
+	"static.reference_fold":                "참고로 접은 진단",
 	"static.language":                      "언어: %s",
 	"static.language_any":                  "언어 무관(지표·비밀정보 도구)",
 	"static.language_unknown":              "언어 미확정(분석기 결과를 읽지 못한 작업)",
@@ -655,6 +662,7 @@ var koSectionLabels = map[string]string{
 	"task_status.running":                  "◉ 진행 중",
 
 	"metrics.lead":         "기준값을 넘은 측정값입니다. 결함으로 세지 않습니다.",
+	"metrics.areas":        "구조: %s · 중복: %s",
 	"metrics.groups":       "지표별 요약",
 	"metrics.tasks":        "측정 작업",
 	"metrics.observations": "임계 초과 측정",
@@ -766,6 +774,7 @@ var koSectionLabels = map[string]string{
 	"col.largest":                             "큰 값(주요 경로 먼저)",
 
 	"gaps.lead":                          "분석하지 못했거나 일부만 분석한 범위를 모은 목록입니다. 이 범위의 결과는 0건이 아니라 미확인입니다.",
+	"gaps.ai_only":                       "AI 코드 검토를 실행하지 않아 생긴 공백 %d건",
 	"gaps.none":                          "기록된 분석 공백이 없습니다.",
 	"col.gap":                            "공백",
 	"col.subject":                        "대상",

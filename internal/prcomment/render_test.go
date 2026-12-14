@@ -149,9 +149,18 @@ func TestCommentShowsTheStoredAreaCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Summary.Areas = &report.AreaCounts{StaticAnalysis: 3, Structure: 1, Secrets: 2, CodeReview: 1, Reference: 9, ByReason: map[string]int{report.RefTestCode: 9}}
+	// An AI review that did not run shows a dash, not 0 (TC-1258).
+	r.Coverage.AIReview.Status = report.AIReviewNotPerformed
 	body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
 	a := r.Summary.Areas
-	want := fmt.Sprintf("- 정적 분석 %d · 구조 %d · 중복 %d · 비밀정보 %d · AI 코드 검토 %d · 참고 %d\n",
+	want := fmt.Sprintf("- 정적 분석 %d · 구조 %d · 중복 %d · 비밀정보 %d · AI 코드 검토 — · 참고 %d\n",
+		a.StaticAnalysis, a.Structure, a.Duplication, a.Secrets, a.Reference)
+	if !strings.Contains(body, want) {
+		t.Errorf("comment lacks %q:\n%s", want, body)
+	}
+	r.Coverage.AIReview.Status = report.AIReviewPerformed
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	want = fmt.Sprintf("- 정적 분석 %d · 구조 %d · 중복 %d · 비밀정보 %d · AI 코드 검토 %d · 참고 %d\n",
 		a.StaticAnalysis, a.Structure, a.Duplication, a.Secrets, a.CodeReview, a.Reference)
 	if !strings.Contains(body, want) {
 		t.Errorf("comment lacks %q:\n%s", want, body)

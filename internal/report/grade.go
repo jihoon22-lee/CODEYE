@@ -138,6 +138,38 @@ type AreaCounts struct {
 	// left out), so the folded "참고" line lists its reasons without a
 	// recount.
 	ByReason map[string]int `json:"reference_by_reason,omitempty"`
+	// ByArea splits Reference by area (areas with none are left out), so
+	// each section shows its own "참고" count beside its default list.
+	ByArea map[string]int `json:"reference_by_area,omitempty"`
+	// Gaps is the one number of analysis gaps every output shows: every
+	// gap but those that only say the AI review did not run (aiOnlyGap),
+	// which the AI review's own line stands for.
+	Gaps int `json:"gaps"`
+}
+
+// AIReviewRan reports an AI review that ran, whole or in part.
+func AIReviewRan(r Report) bool {
+	s := r.Coverage.AIReview.Status
+	return s == AIReviewPerformed || s == AIReviewPartial
+}
+
+// aiOnlyGap reports a gap that only says the AI review did not run: a gap
+// of the code review section, a model reading not performed or an overlap
+// it did not assess, when the run's AI review did not run at all.
+func aiOnlyGap(r Report, g Gap) bool {
+	return !AIReviewRan(r) && (g.Section == SectionCodeReview || g.Code == "model_not_performed" || g.Code == "overlap_not_assessed")
+}
+
+// countedGaps are the gaps AreaCounts.Gaps counts, in order.
+func countedGaps(r Report) (counted, aiOnly []Gap) {
+	for _, g := range r.Gaps {
+		if aiOnlyGap(r, g) {
+			aiOnly = append(aiOnly, g)
+		} else {
+			counted = append(counted, g)
+		}
+	}
+	return counted, aiOnly
 }
 
 // Of is the count of one area.
@@ -157,12 +189,13 @@ func (a AreaCounts) Of(area string) int {
 	return 0
 }
 
-func (a *AreaCounts) reference(code string) {
+func (a *AreaCounts) reference(area, code string) {
 	a.Reference++
 	if a.ByReason == nil {
-		a.ByReason = map[string]int{}
+		a.ByReason, a.ByArea = map[string]int{}, map[string]int{}
 	}
 	a.ByReason[code]++
+	a.ByArea[area]++
 }
 
 func (a *AreaCounts) add(area string) {
@@ -236,7 +269,7 @@ func computeAreas(r Report) *AreaCounts {
 			continue
 		}
 		if o.Reference != "" {
-			a.reference(o.Reference)
+			a.reference(ObservationArea(o), o.Reference)
 		} else {
 			a.add(ObservationArea(o))
 		}
@@ -244,8 +277,10 @@ func computeAreas(r Report) *AreaCounts {
 	for _, f := range r.Findings {
 		switch {
 		case hiddenDisposition[f.Disposition]:
+		case f.Reference != "" && ai[f.ID]:
+			a.reference(AreaCodeReview, f.Reference)
 		case f.Reference != "":
-			a.reference(f.Reference)
+			a.reference(findingArea(f, byID), f.Reference)
 		case ai[f.ID]:
 			a.CodeReview++
 		default:
@@ -257,6 +292,8 @@ func computeAreas(r Report) *AreaCounts {
 	if s := r.Secrets; s != nil {
 		a.Secrets += len(s.WithheldDetections)
 	}
+	counted, _ := countedGaps(r)
+	a.Gaps = len(counted)
 	return a
 }
 

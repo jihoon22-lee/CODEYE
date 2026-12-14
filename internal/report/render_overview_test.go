@@ -724,7 +724,8 @@ func TestSecretOverviewSeparatesDetectionsFromScreeningState(t *testing.T) {
 		{"skipped", "제외", "neutral", "탐지 결과 미확정", false},
 		{"succeeded", "탐지 없음", "ready", "검사에서 보고한 탐지 0건", false},
 	}
-	for _, version := range []string{"16", BuilderVersion} {
+	// A graded revision's row is the area's stored count (TestOneNumberPerArea).
+	for _, version := range []string{"16", "35"} {
 		atBuilder(&r, version)
 		for _, tc := range cases {
 			r.Secrets.Stage.State = tc.state

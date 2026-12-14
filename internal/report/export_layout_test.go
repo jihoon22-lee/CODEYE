@@ -253,8 +253,8 @@ func TestExportKeepsLimitMarkersVisibleAndFoldsGuidance(t *testing.T) {
 		}
 		// The gap count beside the title.
 		gaps := mustOne(t, v.name, "gap count", page.all(func(x *pageNode) bool { return x.attrs["data-keyfact"] == "gaps" }))
-		if !gaps.visible() || gaps.textContent() != strconv.Itoa(len(r.Gaps)) || !gaps.parent.hasClass("kf-warn") {
-			t.Errorf("%s: gap count %q in view=%v, want %d with the warning mark", v.name, gaps.textContent(), gaps.visible(), len(r.Gaps))
+		if !gaps.visible() || gaps.textContent() != strconv.Itoa(shownGaps(r)) || !gaps.parent.hasClass("kf-warn") {
+			t.Errorf("%s: gap count %q in view=%v, want %d with the warning mark", v.name, gaps.textContent(), gaps.visible(), shownGaps(r))
 		}
 		// The coverage limits: one line with the count of stored limit notes
 		// and the first of them; the whole text folds, the link to the status
@@ -301,8 +301,14 @@ func TestExportKeepsLimitMarkersVisibleAndFoldsGuidance(t *testing.T) {
 				t.Errorf("%s: section %s does not open with a visible line", v.name, st.id)
 				continue
 			}
-			if st.stage != nil && paras[0].textContent() != stageLine(l, *st.stage) {
-				t.Errorf("%s: section %s opens with %q, not its stage line %q", v.name, st.id, paras[0].textContent(), stageLine(l, *st.stage))
+			// A graded revision opens an area's section with the area's
+			// stored counts; its stage line follows.
+			stage := paras[0]
+			if r.Summary.Areas != nil && (st.id == SectionMetrics || st.id == SectionSecrets) && len(paras) > 1 {
+				stage = paras[1]
+			}
+			if st.stage != nil && stage.textContent() != stageLine(l, *st.stage) {
+				t.Errorf("%s: section %s opens with %q, not its stage line %q", v.name, st.id, stage.textContent(), stageLine(l, *st.stage))
 			}
 		}
 		// The gap section's lead (a gap is unknown, not zero) and at least
@@ -527,16 +533,29 @@ func TestExportCountsComeFromTheReportData(t *testing.T) {
 	}
 }
 
+// shownGaps is the gap count beside the title: the stored one from builder
+// 36 (TC-1260), the report's gap list before.
+func shownGaps(r Report) int {
+	if a := r.Summary.Areas; a != nil {
+		return a.Gaps
+	}
+	return len(r.Gaps)
+}
+
 // checkGradedExport (TC-1252): from builder 36 the numbers beside the title are the
 // stored area counts and the gaps, the reference count folds its reasons,
 // the list's open rows are the default list, the most severe first, and
-// every finding has a row (the reference and judged ones folded).
+// every finding has a row (the reference and judged ones folded). An AI
+// review that did not run shows a dash, not 0 (TC-1258).
 func checkGradedExport(t *testing.T, name string, r Report, page *pageNode) {
 	t.Helper()
 	a := *r.Summary.Areas
-	want := map[string]string{"gaps": strconv.Itoa(len(r.Gaps)), "reference": strconv.Itoa(a.Reference)}
+	want := map[string]string{"gaps": strconv.Itoa(a.Gaps), "reference": strconv.Itoa(a.Reference)}
 	for _, area := range Areas {
 		want["area."+area] = strconv.Itoa(a.Of(area))
+		if area == AreaCodeReview && !AIReviewRan(r) {
+			want["area."+area] = "—"
+		}
 	}
 	for code, n := range a.ByReason {
 		want["reference."+code] = strconv.Itoa(n)

@@ -49,9 +49,14 @@ func ActionItems(r Report) []Finding {
 		for _, f := range r.Findings {
 			byID[f.ID] = f
 		}
+		// Line comments carry the AI items of the list; a tool result is
+		// already where the tool reported it.
+		ai := aiFindings(r)
 		out := []Finding{}
 		for _, id := range o.Opening.Actions {
-			out = append(out, byID[id])
+			if ai[id] {
+				out = append(out, byID[id])
+			}
 		}
 		return out
 	}

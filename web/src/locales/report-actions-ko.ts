@@ -3,6 +3,8 @@
 export const reportActionsKo = {
   heading: '먼저 확인할 항목',
   lead: (n: number) => `재현됨·문제 의심 항목 ${n}건입니다. 심각도 순입니다.`,
+  leadFirst: (n: number) => `기본 목록에서 심각도가 높은 결과 ${n}건입니다.`,
+  noneFirst: '기본 목록에 먼저 볼 결과가 없습니다.',
   leadCodeFree: '코드 미포함으로 내보내 서술과 코드 발췌는 생략했습니다. 위치와 검증 상태만 표시합니다.',
   leadPartial: '일부 AI 검토 결과만 확보했습니다. 아래는 확보한 결과에서 근거를 확인한 항목입니다.',
   severity: (name: string) => `심각도 ${name}`,
@@ -12,6 +14,7 @@ export const reportActionsKo = {
   verification: '확인 방법',
   limitation: '판단 범위',
   evidenceLink: (evidence: number, counter: number) => `근거와 반대 근거 보기 (근거 ${evidence}건 · 반대 근거 ${counter}건)`,
+  resultLink: '결과 자세히 보기',
   noticesOnly: '아래 항목은 사람이 확인해야 할 알림입니다.',
   infoBelow: (n: number) => `심각도 ‘정보’ ${n}건은 아래 목록에 있습니다.`,
   notAssessed: '이번 분석에는 AI 코드 검토 결과가 없습니다.',

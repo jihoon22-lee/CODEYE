@@ -404,6 +404,31 @@ func (v secView) staticResults(language StaticLanguage, obs map[string]Observati
 			}
 		}
 	}
+	if v.R.Summary.Areas == nil {
+		return secPart{Table: v.staticTable(language, obs, severity, excerpts)}
+	}
+	// A graded revision lists the rules of its default list and folds the
+	// reference diagnostics apart.
+	listed, reference := map[string]Observation{}, map[string]Observation{}
+	for id, o := range obs {
+		if o.Reference == "" {
+			listed[id] = o
+		} else {
+			reference[id] = o
+		}
+	}
+	part := secPart{Table: v.staticTable(language, listed, severity, excerpts)}
+	if len(part.Table.Rows) == 0 {
+		part.Table, part.Paras = nil, []string{l.Label("static.no_default")}
+	}
+	if more := v.staticTable(language, reference, severity, excerpts); len(more.Rows) > 0 {
+		part.Parts = []secPart{{Fold: l.Label("static.reference_fold"), Table: more}}
+	}
+	return part
+}
+
+func (v secView) staticTable(language StaticLanguage, obs map[string]Observation, severity map[string]string, excerpts map[string]*sourceexcerpt.Excerpt) *secTable {
+	l := v.L
 	table := &secTable{Head: []string{l.Label("col.tool"), l.Label("col.rule"), l.Label("col.message"), l.Label("col.count"),
 		l.Label("col.severity"), l.Label("col.location")}, DetailGroup: "static-detail"}
 	for _, g := range v.staticGroups(language, obs, severity) {
@@ -447,7 +472,7 @@ func (v secView) staticResults(language StaticLanguage, obs map[string]Observati
 		table.Rows = append(table.Rows, []secCell{code(g.Analyzer), code(g.Rule), txt(summary), num(g.Count), txt(lab(l, "severity", g.Severity)), code(location)})
 		table.Details = append(table.Details, detail)
 	}
-	return secPart{Table: table}
+	return table
 }
 
 func (v secView) staticDiagnosticDetail(o Observation, excerpt *sourceexcerpt.Excerpt, shownMessage string) secTableDetail {

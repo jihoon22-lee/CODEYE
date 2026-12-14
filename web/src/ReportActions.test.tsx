@@ -59,11 +59,21 @@ function scenario(): AnalysisReport {
   return asEarlierBuilder(report);
 }
 
-// asEarlierBuilder drops the stored opening of a parsed report a test edited:
-// the screen then decides the opening from the edited report, as it does for a
-// revision of a builder before 29.
+// asEarlierBuilder drops the stored opening and the grades of a parsed report
+// a test edited: the screen then decides the opening from the edited report,
+// as it does for a revision of a builder before 29.
 function asEarlierBuilder(report: AnalysisReport): AnalysisReport {
   report.sections!.opening = null;
+  delete report.areas;
+  for (const row of [...report.findings, ...report.observations]) delete row.reference;
+  return report;
+}
+
+// ungraded drops the grades of a parsed report: the overview of a revision
+// before builder 36, with its AI-centred opening and the diagnostics fold.
+function ungraded(report: AnalysisReport): AnalysisReport {
+  delete report.areas;
+  for (const row of [...report.findings, ...report.observations]) delete row.reference;
   return report;
 }
 
@@ -193,12 +203,12 @@ describe('action-first overview', () => {
   });
 
   it('says plainly what an empty list means for an accepted review, a missing review and a failed run', () => {
-    const accepted = overviewOf(parsed('report-slices.json')).overview;
+    const accepted = overviewOf(asEarlierBuilder(parsed('report-slices.json'))).overview;
     expect(within(accepted).getByText(t.codeReading.none)).toBeTruthy();
     expect(within(accepted).getByText(a.noneNotAProof)).toBeTruthy();
     expect(within(accepted).queryByText(a.notAssessed)).toBeNull();
     cleanup();
-    const missing = overviewOf(parsed('report-pull-request.json')).overview;
+    const missing = overviewOf(asEarlierBuilder(parsed('report-pull-request.json'))).overview;
     expect(within(missing).getByText(a.notAssessed)).toBeTruthy();
     expect(within(missing).queryByText(t.codeReading.none)).toBeNull();
     cleanup();
@@ -253,7 +263,7 @@ describe('action-first overview', () => {
   });
 
   it('splits the diagnostics by triage result with the default severity, the reason and what was not triaged', () => {
-    const { overview } = overviewOf(parsed('report.json'));
+    const { overview } = overviewOf(ungraded(parsed('report.json')));
     const diagnostics = within(overview).getByText(a.diagnosticsTriaged(2, 0, 1, 2, 1)).closest('details')!;
     expect(diagnostics.textContent).toContain(a.diagnosticsTriageNote);
     const buckets = [...diagnostics.querySelectorAll<HTMLElement>('.report-diag-bucket')];
@@ -275,7 +285,7 @@ describe('action-first overview', () => {
     const marked = doc.observations.filter((o: Doc) => o.rule_id === 'SA4006');
     expect(marked).toHaveLength(1);
     marked[0].path_class = 'test';
-    const report = parseAnalysisReport(doc, doc.run_id);
+    const report = ungraded(parseAnalysisReport(doc, doc.run_id));
     expect(report.observations.find(o => o.rule === 'SA4006')!.pathClass).toBe('test');
     const { overview } = overviewOf(report);
     const diagnostics = within(overview).getByText(a.diagnosticsTriaged(2, 0, 1, 2, 1)).closest('details')!;
@@ -286,7 +296,7 @@ describe('action-first overview', () => {
     expect(diagnostics.querySelector('.report-diag-bucket[data-bucket="attention"] .report-diag-paths')).toBeNull();
     // Without a class (the report as stored) the fold shows no such row.
     cleanup();
-    const plain = within(overviewOf(parsed('report.json')).overview).getByText(a.diagnosticsTriaged(2, 0, 1, 2, 1)).closest('details')!;
+    const plain = within(overviewOf(ungraded(parsed('report.json'))).overview).getByText(a.diagnosticsTriaged(2, 0, 1, 2, 1)).closest('details')!;
     expect(plain.querySelectorAll('.report-diag-paths')).toHaveLength(0);
     // A class needs builder 23, a location and one of the five classes.
     const broken = (edit: (d: Doc) => void) => {
@@ -301,7 +311,7 @@ describe('action-first overview', () => {
   });
 
   it('keeps a harmless group with its reason and cited code, and a refuted problem with a link to its finding', () => {
-    const report = parsed('report.json');
+    const report = ungraded(parsed('report.json'));
     const triage = report.sections!.codeReview.triage!;
     const g = triage.groups[0];
     Object.assign(g, { classification: 'harmless', bucket: 'harmless', reason: '앞선 검사가 이 경로를 막는다.', locations: [{ path: 'svc/a/gateway.go', start: 3, end: 9 }] });
@@ -325,7 +335,7 @@ describe('action-first overview', () => {
     const doc = example('report.json');
     delete doc.code_review.diagnostic_triage;
     doc.tasks = doc.tasks.filter((x: Doc) => !/^review\.(triage|verify)\.t/.test(x.key));
-    const older = parseAnalysisReport(doc, doc.run_id);
+    const older = ungraded(parseAnalysisReport(doc, doc.run_id));
     expect(older.sections!.codeReview.triage).toBeNull();
     const { overview } = overviewOf(older);
     const diagnostics = within(overview).getByText(a.diagnostics(2, 2, 1)).closest('details')!;

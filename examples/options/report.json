@@ -53,7 +53,8 @@
       "duplication": 0,
       "secrets": 1,
       "code_review": 3,
-      "reference": 0
+      "reference": 0,
+      "gaps": 7
     }
   },
   "coverage": {
@@ -6574,29 +6575,13 @@
       }
     ],
     "opening": {
-      "lead": "none_found",
-      "notes": [
-        {
-          "code": "review_scope",
-          "scope": {
-            "primary": 23,
-            "primary_sent": 22,
-            "secondary": 0,
-            "secondary_sent": 0
-          }
-        },
-        {
-          "code": "none_not_a_proof"
-        },
-        {
-          "code": "others_candidates",
-          "count": 3
-        },
-        {
-          "code": "notices_only"
-        }
+      "lead": "actions",
+      "notes": [],
+      "actions": [
+        "fnd_e67a73d834b3bddb35e6",
+        "fnd_4bc80f2ae454c254fb78",
+        "fnd_ad49092ef174f1d0949c"
       ],
-      "actions": [],
       "notices": [
         {
           "section": "secrets",
@@ -6647,10 +6632,7 @@
           "count": 3
         }
       ],
-      "remaining_priorities": [
-        "fnd_e67a73d834b3bddb35e6",
-        "fnd_4bc80f2ae454c254fb78"
-      ]
+      "remaining_priorities": []
     }
   },
   "environment": {

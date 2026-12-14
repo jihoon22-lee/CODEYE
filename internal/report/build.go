@@ -556,6 +556,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// renderers show this stored model.
 	if r.Overview != nil {
 		r.Overview.Opening = openingOf(r)
+		// From builder ResultGradeSince the conclusion follows the items to
+		// check first (reportVerdict).
+		r.QualityVerdict = reportVerdict(r)
 	}
 	if err := ValidateBuilt(r); err != nil {
 		return Report{}, err

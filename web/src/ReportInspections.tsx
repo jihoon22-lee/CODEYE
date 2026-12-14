@@ -219,8 +219,27 @@ function InspectionExcerpt({ place, excerpt }: { place?: ObservationPlace | null
   </div>;
 }
 
-export function StaticDiagnosticReading({ languages, findings, byID, severityOf }: {
+// A graded revision (builder 36 on) lists the rules of its default list and folds the reference
+// diagnostics apart; an earlier revision lists every rule.
+export function StaticDiagnosticReading({ languages, findings, byID, severityOf, graded = false }: {
   languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
+  graded?: boolean;
+}) {
+  if (!graded) return <StaticRuleTables languages={languages} findings={findings} byID={byID} severityOf={severityOf} />;
+  const listed = new Map([...byID].filter(([, o]) => !o.reference));
+  const reference = new Map([...byID].filter(([, o]) => o.reference));
+  const tools = languages.flatMap(lang => lang.tools);
+  const has = (m: Map<string, Observation>) => ruleGroups(tools, m, severityOf).length > 0;
+  return <>
+    {has(listed) ? <StaticRuleTables languages={languages} findings={findings} byID={listed} severityOf={severityOf} skipEmpty /> : <p>{reportKo.reading.staticNoDefault}</p>}
+    {has(reference) && <details className="static-reference" data-fold="reference"><summary>{reportKo.reading.staticReferenceFold}</summary>
+      <StaticRuleTables languages={languages} findings={findings} byID={reference} severityOf={severityOf} skipEmpty /></details>}
+  </>;
+}
+
+function StaticRuleTables({ languages, findings, byID, severityOf, skipEmpty = false }: {
+  languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
+  skipEmpty?: boolean;
 }) {
   const [value, set] = useState<string | null>(null);
   const evidenceByObservation = new Map<string, Excerpt>();
@@ -233,6 +252,7 @@ export function StaticDiagnosticReading({ languages, findings, byID, severityOf 
   }
   return <>{languages.map(lang => {
     const groups = ruleGroups(lang.tools, byID, severityOf);
+    if (skipEmpty && !groups.length) return null;
     const rows = groups.map(g => {
       const rank = (o: Observation) => !o.location ? 3 : secondaryReviewPath(o.location.path) ? 2 : evidenceByObservation.has(o.id) ? 0 : 1;
       const severity = (o: Observation) => sevRank(severityOf.get(o.id) ?? o.severity ?? '');

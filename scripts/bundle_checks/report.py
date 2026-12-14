@@ -146,6 +146,14 @@ def area_reference_counts(report: dict) -> tuple[int, dict]:
     return sum(reasons.values()), reasons
 
 
+def stored_gap_count(report: dict) -> int:
+    """The one gap count (docs/REPORT.md#기본-목록과-참고): every gap but those
+    that only say an AI review that did not run did not run."""
+    ran = report["coverage"].get("ai_review", {}).get("status") in ("performed", "partial")
+    return len([g for g in report.get("gaps", []) if ran or not (
+        g.get("section") == "code_review" or g.get("code") in ("model_not_performed", "overlap_not_assessed"))])
+
+
 def check_area_contracts(validators: dict, base: dict) -> int:
     """summary.areas, references and the secrets section's withheld-file
     fields (not_scanned_files, withheld_detections) bind a report to builder
@@ -163,6 +171,8 @@ def check_area_contracts(validators: dict, base: dict) -> int:
     graded += len([f for f in base.get("findings", []) if f.get("disposition") not in HIDDEN_DISPOSITIONS])
     graded += len((base.get("secrets") or {}).get("withheld_detections", []))
     ensure(counted == graded, "summary.areas does not count every graded result once")
+    ensure(sum(areas.get("reference_by_area", {}).values()) == areas["reference"], "summary.areas reference_by_area does not add up")
+    ensure(areas["gaps"] == stored_gap_count(base), "summary.areas gaps differs from the stored gaps")
     negatives = 0
     for name, edit in (
         ("area counts before builder 36", lambda r: r["summary"].__setitem__("areas", copy.deepcopy(areas))),
@@ -184,9 +194,15 @@ def check_area_contracts(validators: dict, base: dict) -> int:
     bad["summary"]["areas"]["reference_by_reason"] = {"boring": 1}
     expect_invalid("an unknown reason in the area counts", check_report_schema, bad)
     bad = copy.deepcopy(base)
+    bad["summary"]["areas"]["reference_by_area"] = {"reference": 1}
+    expect_invalid("an unknown area in the reference counts", check_report_schema, bad)
+    bad = copy.deepcopy(base)
+    del bad["summary"]["areas"]["gaps"]
+    expect_invalid("area counts without the gap count", check_report_schema, bad)
+    bad = copy.deepcopy(base)
     bad["secrets"]["withheld_detections"] = [{"task_key": "secrets.gitleaks", "path": ".env", "rule_id": "generic-api-key", "start_line": 1, "end_line": 1, "value": "x"}]
     expect_invalid("a value beside a report in a withheld file", check_report_schema, bad)
-    return negatives + 3
+    return negatives + 5
 
 
 def check_lead_builder_contract(validators: dict, base: dict) -> int:
@@ -607,7 +623,15 @@ def check_opening(report: dict) -> None:
     listed = opening["actions"] + opening["candidates"] + opening["secondary"] + opening["remaining_priorities"]
     ensure(all(i in findings for i in listed) and len(set(listed)) == len(listed), "Opening lists an unknown finding or one twice")
     ensure((opening["lead"] == "actions") == bool(opening["actions"]), "Opening lead does not match its cards")
-    ensure(all(findings[i]["validation"] in ("supported", "reproduced") for i in opening["actions"]), "Opening card is not supported or reproduced")
+    confirmed = lambda f: f["validation"] in ("supported", "reproduced")
+    if builder >= 36:
+        # From builder 36 the items to check first are default-list results of every area: tool
+        # findings, and the AI items the review confirmed (docs/REPORT.md#기본-목록과-참고).
+        ai = set((report.get("code_review") or {}).get("finding_ids", []))
+        ensure(all(not findings[i].get("reference") and findings[i].get("disposition") not in HIDDEN_DISPOSITIONS
+                   and (i not in ai or confirmed(findings[i])) for i in opening["actions"]), "Opening item is not on the default list")
+    else:
+        ensure(all(confirmed(findings[i]) for i in opening["actions"]), "Opening card is not supported or reproduced")
     ensure(all(findings[i]["validation"] in ("inconclusive", "unreviewed") for i in opening["candidates"]), "Opening candidate is already decided")
     comparisons = report.get("documents", {}).get("comparisons", [])
     ensure(len(set(opening["mismatches"])) == len(opening["mismatches"]) and all(0 <= i < len(comparisons) and comparisons[i]["status"] in ("mismatch", "partial")

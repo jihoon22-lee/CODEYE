@@ -69,6 +69,78 @@ var openingNotes = map[string]bool{
 	OpeningActionsInfo: true,
 }
 
+// OpeningFirstMax is how many results the items to check first hold from
+// builder ResultGradeSince: about one screen.
+const OpeningFirstMax = 10
+
+// modelCoverage are the coverage notes that only say the AI review did not
+// run or ran in part; from builder ResultGradeSince the AI tile and section
+// say it instead.
+var modelCoverage = map[string]bool{OpeningModelNotRequested: true, OpeningModelNotPerformed: true, OpeningModelPartial: true, "model_review_not_performed": true}
+
+// checkFirst are the items to check first of a graded revision: the results
+// of the default list (tool findings, and AI items the review supported or
+// reproduced) without severity info, most severe first and, within a
+// severity, AI items the review confirmed before tool results; one tool
+// result per analyzer and rule, so one noisy rule cannot fill the list (the
+// analyzer and rule survive the code-free projection, the message does not);
+// at most OpeningFirstMax. Structure and duplication measurements are not
+// findings and stay in their section.
+func checkFirst(r Report) []Finding {
+	ai := aiFindings(r)
+	obs := make(map[string]Observation, len(r.Observations))
+	for _, o := range r.Observations {
+		obs[o.ID] = o
+	}
+	var list []Finding
+	for _, f := range r.Findings {
+		if hiddenDisposition[f.Disposition] || f.Reference != "" || f.Severity == "info" ||
+			ai[f.ID] && f.Validation != ValidationSupported && f.Validation != ValidationReproduced {
+			continue
+		}
+		list = append(list, f)
+	}
+	slices.SortStableFunc(list, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)), cmp.Compare(ValidationClass(a), ValidationClass(b)))
+	})
+	seen := map[string]bool{}
+	out := []Finding{}
+	for _, f := range list {
+		if o, ok := obs[firstObservation(f)]; ok && !ai[f.ID] {
+			k := o.Tool + "\x00" + o.RuleID
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
+		if out = append(out, f); len(out) == OpeningFirstMax {
+			break
+		}
+	}
+	return out
+}
+
+func firstObservation(f Finding) string {
+	if len(f.ObservationIDs) == 0 {
+		return ""
+	}
+	return f.ObservationIDs[0]
+}
+
+// defaultListInfo counts the default-list results of severity info the
+// items to check first leave to the list below.
+func defaultListInfo(r Report) int {
+	ai := aiFindings(r)
+	n := 0
+	for _, f := range r.Findings {
+		if !hiddenDisposition[f.Disposition] && f.Reference == "" && f.Severity == "info" &&
+			(!ai[f.ID] || f.Validation == ValidationSupported || f.Validation == ValidationReproduced) {
+			n++
+		}
+	}
+	return n
+}
+
 // modelNote is the note code of an AI review status that is not performed;
 // "" for performed or an unknown status.
 func modelNote(status string) string {
@@ -372,6 +444,27 @@ func decideOpening(r Report, reviewReason func(AIReview) string, outside func(Fi
 	if len(o.Notices) > 0 && len(primary) == 0 {
 		o.Notes = append(o.Notes, OpeningNote{Code: OpeningNoticesOnly})
 	}
+	if builderAtLeast(r.Builder.Version, ResultGradeSince) {
+		// From builder ResultGradeSince the items to check first are the
+		// most severe results of the default list from every area, and the
+		// opening says nothing of the AI review: its tile and section do.
+		primary = checkFirst(r)
+		o.Actions, o.Lead = ids(primary), OpeningLeadActions
+		if len(primary) == 0 {
+			o.Lead = OpeningLeadNoneFound
+		}
+		o.Notes = []OpeningNote{}
+		if n := defaultListInfo(r); n > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningActionsInfo, n))
+		}
+		if n := len(o.Mismatches); n > 0 {
+			o.Notes = append(o.Notes, countNote(OpeningOthersMismatch, n))
+		}
+		if len(o.Notices) > 0 && len(primary) == 0 {
+			o.Notes = append(o.Notes, OpeningNote{Code: OpeningNoticesOnly})
+		}
+		o.Coverage = slices.DeleteFunc(o.Coverage, func(n OpeningNote) bool { return modelCoverage[n.Code] })
+	}
 
 	// What the overview's further-records list still has to show: attention
 	// the opening does not already say and priorities it does not list.
@@ -479,12 +572,21 @@ func validateOpening(r Report) error {
 	pending := func(f Finding) bool {
 		return f.Validation == ValidationInconclusive || f.Validation == ValidationUnreviewed
 	}
+	first := confirmed
+	if builderAtLeast(r.Builder.Version, ResultGradeSince) {
+		// The default list's results: tool findings, and the AI items the
+		// review confirmed.
+		ai := aiFindings(r)
+		first = func(f Finding) bool {
+			return f.Reference == "" && !hiddenDisposition[f.Disposition] && (!ai[f.ID] || confirmed(f))
+		}
+	}
 	seen := map[string]bool{}
 	for _, list := range []struct {
 		ids  []string
 		fits func(Finding) bool
 	}{
-		{o.Actions, confirmed}, {o.Candidates, pending},
+		{o.Actions, first}, {o.Candidates, pending},
 		{o.Secondary, func(f Finding) bool { return confirmed(f) || pending(f) }}, {o.RemainingPriorities, nil},
 	} {
 		for _, id := range list.ids {

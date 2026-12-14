@@ -387,7 +387,8 @@ func TestExampleFormatsShowSameNumbers(t *testing.T) {
 		}
 		for _, s := range r.Overview.Sections {
 			for k, n := range s.Counts {
-				if s.Key == SectionGaps {
+				if s.Key == SectionGaps || r.Summary.Areas != nil && (s.Key == SectionMetrics || s.Key == SectionSecrets ||
+					s.Key == SectionCodeReview && !AIReviewRan(r)) {
 					continue
 				}
 				if !strings.Contains(h, `data-count="`+s.Key+"."+k+`">`+strconv.Itoa(n)+"<") {

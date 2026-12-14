@@ -679,7 +679,11 @@ func TestFormatsShowSameCounts(t *testing.T) {
 	sections := 0
 	for _, s := range back.Overview.Sections {
 		for k, n := range s.Counts {
-			if s.Key == SectionGaps {
+			// A graded revision's structure and secrets sections show the
+			// area's stored count instead, and an AI review that did not run
+			// is one line (docs/REPORT.md#기본-목록과-참고).
+			if s.Key == SectionGaps || back.Summary.Areas != nil && (s.Key == SectionMetrics || s.Key == SectionSecrets ||
+				s.Key == SectionCodeReview && !AIReviewRan(back)) {
 				continue
 			}
 			sections++

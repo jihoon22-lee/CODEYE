@@ -4954,24 +4954,7 @@
       ],
       "lead": "none_found",
       "mismatches": [],
-      "notes": [
-        {
-          "code": "review_scope",
-          "scope": {
-            "primary": 39,
-            "primary_sent": 39,
-            "secondary": 0,
-            "secondary_sent": 0
-          }
-        },
-        {
-          "code": "none_not_a_proof"
-        },
-        {
-          "code": "others_candidates",
-          "count": 6
-        }
-      ],
+      "notes": [],
       "notices": [],
       "remaining_attention": [
         {
@@ -5253,6 +5236,7 @@
     "areas": {
       "code_review": 6,
       "duplication": 0,
+      "gaps": 9,
       "reference": 0,
       "secrets": 0,
       "static_analysis": 0,

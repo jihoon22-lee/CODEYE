@@ -43,7 +43,7 @@ func storedReference(l Locale, a AreaCounts) *exportReference {
 	out := &exportReference{Label: l.Label("area.reference"), Count: a.Reference}
 	for _, code := range ReferenceReasons {
 		if n := a.ByReason[code]; n > 0 {
-			out.Reasons = append(out.Reasons, exportSeverityCount{code, lab(l, "reference", code), n})
+			out.Reasons = append(out.Reasons, exportSeverityCount{Code: code, Label: lab(l, "reference", code), Count: n})
 		}
 	}
 	return out
@@ -53,6 +53,17 @@ type exportSeverityCount struct {
 	// Code is the severity code, "" for a severity outside the known five.
 	Code, Label string
 	Count       int
+	// Absent is an area that did not run (the AI code review without a
+	// review): it shows a dash, not a zero.
+	Absent bool
+}
+
+// Text is the count as shown: a dash for an area that did not run.
+func (c exportSeverityCount) Text() string {
+	if c.Absent {
+		return "—"
+	}
+	return strconv.Itoa(c.Count)
 }
 
 var keyFactSeverities = []string{"critical", "high", "medium", "low", "info"}
@@ -68,9 +79,10 @@ func (v secView) KeyFacts() exportKeyFacts {
 	}
 	if a := r.Summary.Areas; a != nil {
 		for _, area := range Areas {
-			k.Areas = append(k.Areas, exportSeverityCount{area, lab(l, "area", area), a.Of(area)})
+			k.Areas = append(k.Areas, exportSeverityCount{Code: area, Label: lab(l, "area", area), Count: a.Of(area), Absent: area == AreaCodeReview && !AIReviewRan(r)})
 		}
 		k.Reference = storedReference(l, *a)
+		k.Gaps = a.Gaps
 		return k
 	}
 	bySeverity := map[string]int{}
@@ -89,11 +101,11 @@ func (v secView) KeyFacts() exportKeyFacts {
 	}
 	for _, s := range keyFactSeverities {
 		if n := bySeverity[s]; n > 0 {
-			k.Severities = append(k.Severities, exportSeverityCount{s, lab(l, "severity", s), n})
+			k.Severities = append(k.Severities, exportSeverityCount{Code: s, Label: lab(l, "severity", s), Count: n})
 		}
 	}
 	if other > 0 {
-		k.Severities = append(k.Severities, exportSeverityCount{"", l.Label("keyfacts.severity_other"), other})
+		k.Severities = append(k.Severities, exportSeverityCount{Label: l.Label("keyfacts.severity_other"), Count: other})
 	}
 	return k
 }
@@ -346,7 +358,7 @@ func mdAreaLine(p func(...string), k exportKeyFacts) {
 	}
 	parts := make([]string, 0, len(k.Areas)+1)
 	for _, a := range k.Areas {
-		parts = append(parts, "**"+mdText(a.Label)+"** "+strconv.Itoa(a.Count))
+		parts = append(parts, "**"+mdText(a.Label)+"** "+a.Text())
 	}
 	parts = append(parts, mdText(k.GapsLabel)+" "+strconv.Itoa(k.Gaps))
 	p(strings.Join(parts, " · "))

@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { AREAS, REFERENCE_REASONS, sourceEvidenceURL, type AnalysisReport } from './analysisReport';
+import { AREAS, REFERENCE_REASONS, aiReviewRan, sourceEvidenceURL, type AnalysisReport } from './analysisReport';
 import { codeLabels } from './locales/codeLabels';
 import type { Citation } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
@@ -40,15 +40,17 @@ export function useRailHeight(article: RefObject<HTMLElement | null>, rail: RefO
 // The result in numbers, read from the structured findings: how many, how severe, how many were refuted
 // and how many parts of the analysis have a gap. A count of zero gaps is not a pass (the gap list says what ran).
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
-// From builder 36 the numbers are the stored area counts (summary.areas): the default list by area,
-// then one folded line with the reference count and its reasons.
+// From builder 36 the numbers are the stored area counts (summary.areas): the default list by area
+// (a dash for an AI review that did not run), the stored gap count, then one folded line with the
+// reference count and its reasons.
 function AreaFacts({ report, areas }: { report: AnalysisReport; areas: NonNullable<AnalysisReport['areas']> }) {
-  const gaps = report.sections?.gaps.length ?? null;
+  const gaps = areas.gaps;
   const reasons = REFERENCE_REASONS.filter(code => (areas.byReason[code] ?? 0) > 0);
+  const shown = (area: typeof AREAS[number]) => area === 'code_review' && !aiReviewRan(report) ? '—' : areas[area];
   return <div className="report-keyfacts-block">
     <dl className="report-keyfacts kf-areas" aria-label={t.keyFacts.label}>
-      {AREAS.map(area => <div key={area} className="kf-area"><dt>{codeLabels.areas[area]}</dt><dd data-area={area}>{areas[area]}</dd></div>)}
-      {gaps !== null && <div className={gaps > 0 ? 'kf-gaps kf-warn' : 'kf-gaps'}><dt>{t.keyFacts.gaps}</dt><dd>{gaps}</dd></div>}
+      {AREAS.map(area => <div key={area} className="kf-area"><dt>{codeLabels.areas[area]}</dt><dd data-area={area}>{shown(area)}</dd></div>)}
+      <div className={gaps > 0 ? 'kf-gaps kf-warn' : 'kf-gaps'}><dt>{t.keyFacts.gaps}</dt><dd>{gaps}</dd></div>
     </dl>
     <details className="kf-reference">
       <summary>{codeLabels.areas.reference} <b data-area="reference">{areas.reference}</b></summary>

@@ -544,6 +544,10 @@ func (v secView) ReadingOverview() []overviewReadingRow {
 		return &rows[len(rows)-1]
 	}
 
+	if a := v.R.Summary.Areas; a != nil {
+		v.gradedOverview(*a, add)
+		return sortOverview(rows)
+	}
 	// The opening's cards and its confirmed items on secondary paths.
 	opening := v.R.opening()
 	primary, secondary := len(opening.Actions), openingSecondaryActions(v.R, opening)
@@ -641,47 +645,7 @@ func (v secView) ReadingOverview() []overviewReadingRow {
 			row.Tone = "failed"
 		}
 	}
-	if d := v.R.Documents; len(d.Items)+len(d.Comparisons) > 0 {
-		read, assessed := 0, 0
-		for _, item := range d.Items {
-			if item.Status == "selected" {
-				read++
-			}
-		}
-		for _, comparison := range d.Comparisons {
-			if comparison.Status != "unknown" {
-				assessed++
-			}
-		}
-		unknown := len(d.Comparisons) - assessed
-		values := []string{tf(v.L, "reading.documents_count", read)}
-		if assessed > 0 {
-			values = append(values, tf(v.L, "reading.documents_assessed", assessed))
-		}
-		if unknown > 0 {
-			values = append(values, tf(v.L, "reading.documents_unknown", unknown))
-		}
-		row := add(SectionDocuments, "section.documents", strings.Join(values, " · "))
-		row.Count = groupedCount(read)
-		if unknown > 0 {
-			row.Status, row.Tone = v.L.Label("reading.documents_pending"), "attention"
-		} else if read > 0 {
-			row.Status = v.L.Label("reading.documents_read")
-		}
-	}
-	if environment := v.R.Environment; len(environment.Modules) > 0 {
-		mismatches := 0
-		for _, verdict := range environment.Verdicts {
-			if verdict.Status == "mismatch" {
-				mismatches++
-			}
-		}
-		row := add(SectionEnvironment, "section.environment", tf(v.L, "reading.environment_outcome", len(environment.Modules), mismatches))
-		row.Count = groupedCount(len(environment.Modules))
-		if mismatches > 0 {
-			row.Status, row.Tone = v.L.Label("reading.environment_mismatch"), "attention"
-		}
-	}
+	v.contextRows(add)
 	if metrics := v.R.Metrics; len(metrics.TaskKeys) > 0 {
 		for _, metric := range metrics.Metrics {
 			count := groupedCount(len(metric.ObservationIDs))
@@ -751,11 +715,155 @@ func (v secView) ReadingOverview() []overviewReadingRow {
 		row := add(SectionSecrets, "section.secrets", strings.Join(values, " · "))
 		row.Status, row.Tone, row.Count = status, tone, groupedCount(count)
 	}
+	return sortOverview(rows)
+}
+
+func sortOverview(rows []overviewReadingRow) []overviewReadingRow {
 	flow := []string{SectionEnvironment, SectionDocuments, SectionStaticAnalysis, SectionMetrics, SectionSecrets, SectionCodeReview, "test-results", SectionGaps}
 	slices.SortStableFunc(rows, func(a, b overviewReadingRow) int {
 		return cmp.Compare(slices.Index(flow, a.Section), slices.Index(flow, b.Section))
 	})
 	return rows
+}
+
+// areaSections are the sections that list each area's results.
+var areaSections = map[string]string{
+	AreaStatic: SectionStaticAnalysis, AreaStructure: SectionMetrics, AreaDuplication: SectionMetrics,
+	AreaSecrets: SectionSecrets, AreaCodeReview: SectionCodeReview,
+}
+
+// AreaLine is one area's stored numbers as every output shows them: the
+// default list, then the reference count when there is one.
+func AreaLine(l Locale, a AreaCounts, area string) string {
+	if ref := a.ByArea[area]; ref > 0 {
+		return tf(l, "reading.area_default_ref", groupedCount(a.Of(area)), groupedCount(ref))
+	}
+	return tf(l, "reading.area_default", groupedCount(a.Of(area)))
+}
+
+// aiNotRunText is the AI code review's one line when it did not run.
+func aiNotRunText(l Locale, r Report) string {
+	if reason := r.Coverage.AIReview.Reason; reason != nil && *reason == "review_results_not_accepted" {
+		return l.Label("reading.ai_no_result")
+	}
+	return l.Label("reading.ai_not_run")
+}
+
+// gradedOverview is the results table of a graded revision: one row per
+// area with the stored default-list count (the same number as the top
+// tiles, the navigation and the section line), the documents, environment
+// and test rows as before, and one gaps row with the stored gap count.
+func (v secView) gradedOverview(a AreaCounts, add func(section, label, value string) *overviewReadingRow) {
+	for _, area := range Areas {
+		section := areaSections[area]
+		if area == AreaSecrets && (v.R.Secrets == nil || len(v.R.Secrets.TaskKeys) == 0) {
+			continue // no secrets task: no scan result to show
+		}
+		if area == AreaCodeReview && !AIReviewRan(v.R) {
+			row := add(section, "area."+area, aiNotRunText(v.L, v.R))
+			row.Count, row.Status, row.Tone = "—", "", "neutral"
+			continue
+		}
+		row := add(section, "area."+area, AreaLine(v.L, a, area))
+		row.Count = groupedCount(a.Of(area))
+		if area == AreaSecrets && a.Secrets > 0 {
+			row.Status, row.Tone = v.L.Label("reading.secrets_detected"), "attention"
+		}
+	}
+	if test := v.TestRunPart(); test.Fold != "" {
+		status, _, _ := strings.Cut(test.Fold, " · ")
+		add("test-results", "reading.tests_outcome", status)
+	}
+	if a.Gaps > 0 {
+		row := add(SectionGaps, "section.gaps", tf(v.L, "reading.gaps_count", groupedCount(a.Gaps)))
+		row.Count, row.Status, row.Tone = groupedCount(a.Gaps), "", "attention"
+	}
+	v.contextRows(add)
+}
+
+// contextRows are the documents and environment rows of the results table.
+func (v secView) contextRows(add func(section, label, value string) *overviewReadingRow) {
+	if d := v.R.Documents; len(d.Items)+len(d.Comparisons) > 0 {
+		read, assessed := 0, 0
+		for _, item := range d.Items {
+			if item.Status == "selected" {
+				read++
+			}
+		}
+		for _, comparison := range d.Comparisons {
+			if comparison.Status != "unknown" {
+				assessed++
+			}
+		}
+		unknown := len(d.Comparisons) - assessed
+		values := []string{tf(v.L, "reading.documents_count", read)}
+		if assessed > 0 {
+			values = append(values, tf(v.L, "reading.documents_assessed", assessed))
+		}
+		if unknown > 0 {
+			values = append(values, tf(v.L, "reading.documents_unknown", unknown))
+		}
+		row := add(SectionDocuments, "section.documents", strings.Join(values, " · "))
+		row.Count = groupedCount(read)
+		if unknown > 0 {
+			row.Status, row.Tone = v.L.Label("reading.documents_pending"), "attention"
+		} else if read > 0 {
+			row.Status = v.L.Label("reading.documents_read")
+		}
+	}
+	if environment := v.R.Environment; len(environment.Modules) > 0 {
+		mismatches := 0
+		for _, verdict := range environment.Verdicts {
+			if verdict.Status == "mismatch" {
+				mismatches++
+			}
+		}
+		row := add(SectionEnvironment, "section.environment", tf(v.L, "reading.environment_outcome", len(environment.Modules), mismatches))
+		row.Count = groupedCount(len(environment.Modules))
+		if mismatches > 0 {
+			row.Status, row.Tone = v.L.Label("reading.environment_mismatch"), "attention"
+		}
+	}
+}
+
+// NavCount is the count beside a section in the navigation: for a graded
+// revision the stored default-list count of the areas it lists (structure
+// and duplication share one section: "13 · 34"), the gap count, or a dash
+// for an AI review that did not run; for an earlier revision the first
+// results row of the section, and the code review's cards.
+func (v secView) NavCount(id string) string {
+	if a := v.R.Summary.Areas; a != nil {
+		switch id {
+		case SectionMetrics:
+			return groupedCount(a.Structure) + " · " + groupedCount(a.Duplication)
+		case SectionGaps:
+			if a.Gaps == 0 {
+				return ""
+			}
+			return groupedCount(a.Gaps)
+		case SectionCodeReview:
+			if !AIReviewRan(v.R) {
+				return "—"
+			}
+		}
+		for _, area := range Areas {
+			if areaSections[area] == id {
+				return groupedCount(a.Of(area))
+			}
+		}
+		return ""
+	}
+	if id == SectionCodeReview {
+		if n := v.CodeIndexCount(); n > 0 {
+			return strconv.Itoa(n)
+		}
+	}
+	for _, row := range v.ReadingOverview() {
+		if row.Section == id && row.Count != "" {
+			return row.Count
+		}
+	}
+	return ""
 }
 
 func (v secView) CodeIndexCount() int {

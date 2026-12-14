@@ -500,20 +500,31 @@ function referenceCode(v: unknown): string {
   if (!(REFERENCE_REASONS as readonly string[]).includes(code)) invalid();
   return code;
 }
-// summary.areas (builder 36 on): the default list by area, the reference count and its reasons.
-export type AreaCounts = { [K in typeof AREAS[number]]: number } & { reference: number; byReason: Record<string, number> };
-function areaCounts(v: unknown): AreaCounts {
-  const a = object(v);
-  const byReason: Record<string, number> = {};
-  for (const [code, n] of Object.entries(a.reference_by_reason == null ? {} : object(a.reference_by_reason))) {
-    if (!(REFERENCE_REASONS as readonly string[]).includes(code) || count(n) < 1) invalid();
-    byReason[code] = n as number;
+// summary.areas (builder 36 on): the default list by area, the reference count split by reason and
+// by area, and the one gap count every output shows.
+export type AreaCounts = { [K in typeof AREAS[number]]: number } & {
+  reference: number; byReason: Record<string, number>; byArea: Record<string, number>; gaps: number;
+};
+function splitCounts(v: unknown, codes: readonly string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [code, n] of Object.entries(v == null ? {} : object(v))) {
+    if (!codes.includes(code) || count(n) < 1) invalid();
+    out[code] = n as number;
   }
-  const out = { static_analysis: count(a.static_analysis), structure: count(a.structure), duplication: count(a.duplication),
-    secrets: count(a.secrets), code_review: count(a.code_review), reference: count(a.reference), byReason };
-  if (Object.values(byReason).reduce((x, y) => x + y, 0) !== out.reference) invalid();
   return out;
 }
+function areaCounts(v: unknown): AreaCounts {
+  const a = object(v);
+  const byReason = splitCounts(a.reference_by_reason, REFERENCE_REASONS);
+  const byArea = splitCounts(a.reference_by_area, AREAS);
+  const out = { static_analysis: count(a.static_analysis), structure: count(a.structure), duplication: count(a.duplication),
+    secrets: count(a.secrets), code_review: count(a.code_review), reference: count(a.reference), byReason, byArea, gaps: count(a.gaps) };
+  const sum = (x: Record<string, number>) => Object.values(x).reduce((p, q) => p + q, 0);
+  if (sum(byReason) !== out.reference || sum(byArea) !== out.reference) invalid();
+  return out;
+}
+// aiReviewRan reports an AI review that ran, whole or in part (internal/report AIReviewRan).
+export const aiReviewRan = (report: { aiReview: string }) => report.aiReview === 'performed' || report.aiReview === 'partial';
 
 function producer(v: unknown): 'tool' | 'model' {
   return v === 'tool' || v === 'model' ? v : invalid();

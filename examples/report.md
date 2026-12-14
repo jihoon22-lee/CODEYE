@@ -39,7 +39,7 @@ AI 판단\: ‘재현됨’\(실행해서 재현\) · ‘문제 의심’\(근�
 
 ### 먼저 확인할 항목
 
-재현됨·문제 의심 항목 1건입니다\. 심각도 순입니다\.
+기본 목록에서 심각도가 높은 결과 4건입니다\.
 
 1. **재시도 반복에서 앞선 시도의 오류를 덮어씀**
 
@@ -59,9 +59,42 @@ AI 판단\: ‘재현됨’\(실행해서 재현\) · ‘문제 의심’\(근�
 
    [근거와 반대 근거 보기 \(근거 1건 · 반대 근거 0건\)](#review_interpret_1)
 
-2. [비밀정보로 보이는 값이 1곳에서 탐지됐습니다\.](#secrets)
-3. [모듈이 선언한 도구 요구와 노드 관측이 1건 어긋납니다\.](#environment)
-4. [문서 안내끼리 충돌하는 곳이 1건 있습니다\(모델 해석\)\.](#documents)
+2. **go\.staticcheck SA4006\: this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\)**
+
+   <a id="action-fnd_e67a73d834b3bddb35e6"></a>
+
+   **도구** · 심각도 낮음
+
+   `gateway.go:13-13`
+
+   _인용한 줄의 원문을 이 실행의 발췌 묶음에 저장하지 못해 위치만 보임 \(원문 없음\)_
+
+
+3. **go\.staticcheck SA6005\: should use strings\.EqualFold instead \(synthetic example\)**
+
+   <a id="action-fnd_4bc80f2ae454c254fb78"></a>
+
+   **도구** · 심각도 낮음
+
+   `svc/a/normalize.go:8-8`
+
+   _인용한 줄의 원문을 이 실행의 발췌 묶음에 저장하지 못해 위치만 보임 \(원문 없음\)_
+
+
+4. **any\.gitleaks generic\-api\-key\: secret detected by gitleaks rule generic\-api\-key \(value withheld\)**
+
+   <a id="action-fnd_ad49092ef174f1d0949c"></a>
+
+   **도구** · 심각도 낮음
+
+   `svc/b/charge.go:6-6`
+
+   _비밀값 탐지가 가리킨 파일이라 인용한 줄의 원문을 싣지 않음 \(원문 없음\)_
+
+
+5. [비밀정보로 보이는 값이 1곳에서 탐지됐습니다\.](#secrets)
+6. [모듈이 선언한 도구 요구와 노드 관측이 1건 어긋납니다\.](#environment)
+7. [문서 안내끼리 충돌하는 곳이 1건 있습니다\(모델 해석\)\.](#documents)
 
 <a id="tool-diagnostics"></a>
 
@@ -105,12 +138,12 @@ AI가 코드 단위로 묶어 분류했습니다\. 문제 의심 묶음은 AI �
 |---|---|---|
 | 환경 · 요구 불일치 | 모듈 3개 탐색 · 환경 요구 불일치 1건 | [보기](#environment) |
 | 문서 · 대조 보류 | 4개 읽음 · 구현 대조 2건 · 구현 미확인 1건 | [보기](#documents) |
-| 정적 분석 · 일부 수행 | 결과 확보 4/6개 작업 · 주요 코드 진단 2건 | [보기](#static_analysis) |
-| 구조·중복 · 일부 수행 | 복잡도 기준 초과 함수 1개 | [보기](#metrics) |
-| 비밀정보 · 탐지 있음 | 검사에서 보고한 탐지 1건 · Git 이력 미검사 | [보기](#secrets) |
-| AI 코드 검토 · 성공 | 주요 코드 조치 1건 | [보기](#code_review) |
-| AI 코드 검토 범위 · 일부 조사 | 발췌 포함 2/3파일 · 26/26줄 | [보기](#code_review) |
-| 필수 분석 작업 · 미완료 | 실패 1건 | [보기](#gaps) |
+| 정적 분석 · 일부 수행 | 기본 목록 2건 | [보기](#static_analysis) |
+| 구조 · 일부 수행 | 기본 목록 1건 | [보기](#metrics) |
+| 중복 · 일부 수행 | 기본 목록 0건 | [보기](#metrics) |
+| 비밀정보 · 탐지 있음 | 기본 목록 1건 | [보기](#secrets) |
+| AI 코드 검토 · 성공 | 기본 목록 1건 · 참고 1건 | [보기](#code_review) |
+| 분석 공백 | 분석 공백 7건 | [보기](#gaps) |
 
 <details><summary>문서 대조와 판단 근거</summary>
 
@@ -213,9 +246,6 @@ AI가 검토한 문제 2건 중 코드 근거를 확인한 항목 1건 \(문제 
 
 - 확인되지 않은 후보 3개가 남아 있습니다\.
   [보기](#static_analysis)
-- go\.staticcheck SA4006\: this value of err is overwritten before the previous attempt\'s error is logged \(synthetic example\) — 미검토 · 낮음
-- go\.staticcheck SA6005\: should use strings\.EqualFold instead \(synthetic example\) — 미검토 · 낮음
-- any\.gitleaks generic\-api\-key\: secret detected by gitleaks rule generic\-api\-key \(value withheld\) — 미검토 · 낮음
 
 ### 분석 범위
 
@@ -598,6 +628,8 @@ that every tool, including bash and webfetch, is set to "allow".
 
 ## 정적 분석
 
+기본 목록 2건
+
 결과 확보 4/6개 작업
 
 도구별 검사 결과와 확인할 위치입니다\.
@@ -737,15 +769,11 @@ that every tool, including bash and webfetch, is set to "allow".
 
 ## 구조·중복
 
+구조\: 기본 목록 1건 · 중복\: 기본 목록 0건
+
 상태\: △ 일부 수행 · 작업 2개 중 1개 성공
 
 기준값을 넘은 측정값입니다\. 결함으로 세지 않습니다\.
-
-| 항목 | 수 |
-|---|---|
-| 측정 작업 | 2 |
-| 임계 초과 측정 | 1 |
-| 지표 종류 | 1 |
 
 ### 코드 중복
 
@@ -779,17 +807,13 @@ CCN은 함수의 제어 흐름에서 가능한 독립 경로를 나타내는 값
 
 ## 비밀정보
 
+기본 목록 1건
+
 상태\: ✓ 성공 · 작업 1개 중 1개 성공
 
 비밀정보 탐지는 위치와 규칙만 기록합니다\. 값과 그 일부·hash는 저장하지 않습니다\.
 
 탐지된 파일은 모든 모델 입력에서 뺐습니다\.
-
-| 항목 | 수 |
-|---|---|
-| 탐지 작업 | 1 |
-| 탐지 | 1 |
-| 파일 | 1 |
 
 ### 탐지 작업
 
@@ -881,6 +905,8 @@ const MaxRetries = 3
 
 <details>
 <summary>AI 코드 검토 범위와 실행 기록</summary>
+
+기본 목록 1건 · 참고 1건
 
 상태\: ✓ 성공 · 작업 31개 중 6개 성공
 
@@ -1044,7 +1070,7 @@ const MaxRetries = 3
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000504` rev `1` |
-| digest | `71734d223286` |
+| digest | `9b4a368f227a` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000501` |
@@ -1054,4 +1080,4 @@ const MaxRetries = 3
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `71734d223286ba1d88719da423885fac87995d0940aa991694fe338a681d8f39`
+digest sha256: `9b4a368f227ac500eaa19d50d1bc977651a3d0a3c35c82259894b36079bf433f`

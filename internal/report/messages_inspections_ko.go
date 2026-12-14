@@ -105,6 +105,7 @@ func init() {
 		"inspection.open_detail":                      "상세 보기",
 		"inspection.no_excerpt":                       "이 위치에 저장된 코드 발췌가 없습니다.",
 		"inspection.all_diagnostics":                  "전체 진단 %d건 보기",
+		"inspection.raw_diagnostics":                  "도구가 낸 원본 기록 %d건 보기",
 		"inspection.documents_withheld":               "자격증명과 비슷한 내용이 있는 문서가 입력에서 제외되어 검토할 문서가 남지 않음",
 		"measurement.value":                           "측정값",
 		"measurement.counterpart":                     "상대 블록",

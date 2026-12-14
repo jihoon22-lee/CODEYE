@@ -1,5 +1,7 @@
 package report
 
+import "slices"
+
 // atBuilder sets the builder of a report made by this builder to version and
 // takes out what that builder could not have written: the grades and the
 // area counts before ResultGradeSince.
@@ -18,11 +20,11 @@ func atBuilder(r *Report, version string) {
 		s.NotScannedFiles, s.WithheldDetections = nil, nil
 		r.Secrets = &s
 	}
-	r.Observations = append([]Observation(nil), r.Observations...)
+	r.Observations = slices.Clone(r.Observations)
 	for i := range r.Observations {
 		r.Observations[i].Reference, r.Observations[i].RawConfidence = "", nil
 	}
-	r.Findings = append([]Finding(nil), r.Findings...)
+	r.Findings = slices.Clone(r.Findings)
 	for i := range r.Findings {
 		r.Findings[i].Reference = ""
 	}

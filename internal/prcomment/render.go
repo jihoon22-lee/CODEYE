@@ -214,6 +214,11 @@ func areaLine(r *report.Report) string {
 	}
 	parts := make([]string, 0, len(report.Areas)+1)
 	for _, area := range report.Areas {
+		if area == report.AreaCodeReview && !report.AIReviewRan(*r) {
+			// An AI review that did not run has no count: a dash, not 0.
+			parts = append(parts, report.Korean.Label("area."+area)+" —")
+			continue
+		}
 		parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area."+area), a.Of(area)))
 	}
 	parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area.reference"), a.Reference))

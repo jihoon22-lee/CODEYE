@@ -208,7 +208,8 @@ func TestComplexityTopAndDuplication(t *testing.T) {
 		t.Errorf("test function %q, product copy %q, copy into test data %q", got["ct"], got["d1"], got["d2"])
 	}
 	a := computeAreas(r)
-	if !reflect.DeepEqual(*a, AreaCounts{Structure: ComplexityDefaultTop, Duplication: 1, Reference: 6, ByReason: map[string]int{RefLessComplex: 4, RefTestCode: 2}}) {
+	if !reflect.DeepEqual(*a, AreaCounts{Structure: ComplexityDefaultTop, Duplication: 1, Reference: 6, ByReason: map[string]int{RefLessComplex: 4, RefTestCode: 2},
+		ByArea: map[string]int{AreaStructure: 5, AreaDuplication: 1}}) {
 		t.Errorf("areas %+v", *a)
 	}
 }
@@ -250,7 +251,8 @@ func TestAreasCountEveryResultOnce(t *testing.T) {
 			t.Errorf("%s: %q, want %q", id, refs[id], w)
 		}
 	}
-	if a := computeAreas(r); !reflect.DeepEqual(*a, AreaCounts{StaticAnalysis: 1, Structure: 1, Secrets: 1, CodeReview: 2, Reference: 4, ByReason: map[string]int{RefNotAProblem: 1, RefUnreviewed: 1, RefTestCode: 1, RefExtraCheck: 1}}) {
+	if a := computeAreas(r); !reflect.DeepEqual(*a, AreaCounts{StaticAnalysis: 1, Structure: 1, Secrets: 1, CodeReview: 2, Reference: 4, ByReason: map[string]int{RefNotAProblem: 1, RefUnreviewed: 1, RefTestCode: 1, RefExtraCheck: 1},
+		ByArea: map[string]int{AreaCodeReview: 3, AreaStatic: 1}}) {
 		t.Errorf("areas %+v", *a)
 	}
 }
@@ -453,9 +455,9 @@ func TestAreaAndReferenceLabels(t *testing.T) {
 }
 
 // TC-1248: from builder 36 the items to check first hold no info-severity
-// item (a note counts them) and nothing in test or example code (the
-// secondary list takes it); the pull request's action items are the same
-// stored list.
+// item (a note counts them) and nothing in test or example code (its grade
+// puts it in reference); the pull request's action items are the AI items
+// of the same stored list.
 func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
 	base := exampleReport(t)
 	i := slices.IndexFunc(base.Findings, func(f Finding) bool { return f.ID == "review_interpret_1" })
@@ -466,7 +468,7 @@ func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
 	info.Findings = slices.Clone(base.Findings)
 	info.Findings[i].Severity = "info"
 	o := openingOf(info)
-	if len(o.Actions) != 0 || !slices.ContainsFunc(o.Notes, func(n OpeningNote) bool { return n.Code == OpeningActionsInfo && n.count() == 1 }) {
+	if slices.Contains(o.Actions, "review_interpret_1") || !slices.ContainsFunc(o.Notes, func(n OpeningNote) bool { return n.Code == OpeningActionsInfo && n.count() == 1 }) {
 		t.Errorf("info item: actions %v, notes %+v", o.Actions, o.Notes)
 	}
 	// Every export says it in one line.
@@ -489,9 +491,12 @@ func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
 			f.Evidence[j].Location = &moved
 		}
 	}
+	if f.Reference = aiReference(*f); f.Reference != RefTestCode {
+		t.Fatalf("the moved item is graded %q", f.Reference)
+	}
 	o = openingOf(test)
-	if len(o.Actions) != 0 || !slices.Contains(o.Secondary, f.ID) {
-		t.Errorf("test-code item: actions %v, secondary %v", o.Actions, o.Secondary)
+	if slices.Contains(o.Actions, f.ID) {
+		t.Errorf("test-code item: actions %v", o.Actions)
 	}
 	// An earlier builder decided with its own path rule and kept info items.
 	atBuilder(&info, "35")
@@ -505,7 +510,7 @@ func TestItemsToCheckFirstLeaveInfoAndTestCode(t *testing.T) {
 
 // TC-1245: the Go packages a task left out are gaps, not results: a graded
 // report with them validates, counts its results by area as before, and the
-// first screen's gap count is the report's own gap list.
+// first screen's gap count is the stored gap count (summary.areas.gaps).
 func TestPackageGapsStayOutOfTheAreaCounts(t *testing.T) {
 	sc := staticcheckTask(t)
 	plain := build(t, analyzerFixture(t, nil, goVet(t), staticcheckTask(t)).in, DefaultRegistry())
@@ -517,14 +522,15 @@ func TestPackageGapsStayOutOfTheAreaCounts(t *testing.T) {
 	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Summary.Areas == nil || !reflect.DeepEqual(*r.Summary.Areas, *plain.Summary.Areas) || len(r.Gaps) != len(plain.Gaps)+2 {
+	sameResults := func(a, b AreaCounts) bool { a.Gaps, b.Gaps = 0, 0; return reflect.DeepEqual(a, b) }
+	if r.Summary.Areas == nil || !sameResults(*r.Summary.Areas, *plain.Summary.Areas) || r.Summary.Areas.Gaps != plain.Summary.Areas.Gaps+2 || len(r.Gaps) != len(plain.Gaps)+2 {
 		t.Fatalf("areas %+v (without the gaps %+v), gaps %d (%d)", r.Summary.Areas, plain.Summary.Areas, len(r.Gaps), len(plain.Gaps))
 	}
 	k := secView{view: view{L: Korean, R: r}}.KeyFacts()
-	if k.Gaps != len(r.Gaps) || k.Areas == nil {
+	if k.Gaps != r.Summary.Areas.Gaps || k.Areas == nil {
 		t.Fatalf("key facts %+v", k)
 	}
-	if md := string(RenderMarkdown(r, "", Korean)); !strings.Contains(md, mdText(Korean.Label("section.gaps"))+" "+strconv.Itoa(len(r.Gaps))) {
+	if md := string(RenderMarkdown(r, "", Korean)); !strings.Contains(md, mdText(Korean.Label("section.gaps"))+" "+strconv.Itoa(r.Summary.Areas.Gaps)) {
 		t.Fatal("the Markdown area line lacks the gap count")
 	}
 }
@@ -554,5 +560,215 @@ func TestSecretsNoticeCountsTheDefaultList(t *testing.T) {
 	older.Builder.Version = strconv.Itoa(ResultGradeSince - 1)
 	if got := secretsToCheck(older); got != len(r.Secrets.Detections) {
 		t.Errorf("an earlier revision counts %d of %d detections", got, len(r.Secrets.Detections))
+	}
+}
+
+// TC-1257: from builder 36 the items to check first are the most severe
+// results of the default list from every area, at most OpeningFirstMax and
+// one per tool rule, with no AI preamble; the tool-diagnostics fold stays
+// only for what an AI review that ran said of the diagnostics. The verdict
+// never calls such a list "nothing to check", and the pull request's line
+// comments carry its AI items only.
+func TestGradedOpeningListsEveryArea(t *testing.T) {
+	r := exampleReport(t)
+	o := r.opening()
+	ai := aiFindings(r)
+	byID := map[string]Finding{}
+	for _, f := range r.Findings {
+		byID[f.ID] = f
+	}
+	obs := map[string]Observation{}
+	for _, x := range r.Observations {
+		obs[x.ID] = x
+	}
+	tools, rules := 0, map[string]bool{}
+	for i, id := range o.Actions {
+		f := byID[id]
+		if f.Reference != "" || f.Severity == "info" || hiddenDisposition[f.Disposition] {
+			t.Errorf("%s is not a default-list result to check first", id)
+		}
+		if i > 0 && sevRank(f.Severity) > sevRank(byID[o.Actions[i-1]].Severity) {
+			t.Errorf("%s is more severe than the item above it", id)
+		}
+		if !ai[id] {
+			tools++
+			x := obs[firstObservation(f)]
+			if rules[x.Tool+" "+x.RuleID] {
+				t.Errorf("a second item of %s %s", x.Tool, x.RuleID)
+			}
+			rules[x.Tool+" "+x.RuleID] = true
+		}
+	}
+	if tools == 0 || len(o.Actions) > OpeningFirstMax {
+		t.Fatalf("actions %v", o.Actions)
+	}
+	md, html := renderBoth(t, r, DetailSummary)
+	for name, out := range map[string]string{"markdown": md, "html": html} {
+		opening := out[:strings.Index(out, Korean.Label("reading.outcome"))]
+		for _, want := range []string{tf(Korean, "actions.lead_first", len(o.Actions)), Korean.Label("keyfacts.producer_tool")} {
+			if !strings.Contains(opening, want) && !strings.Contains(opening, mdText(want)) {
+				t.Errorf("%s: the opening lacks %q", name, want)
+			}
+		}
+		if strings.Contains(opening, mdText(Korean.Label("opening.model.not_performed"))) {
+			t.Errorf("%s: the opening speaks of the AI review", name)
+		}
+	}
+	if r.CodeReview.DiagnosticTriage == nil || !strings.Contains(html, `id="tool-diagnostics"`) {
+		t.Error("the AI review's triage of the diagnostics is not in the opening")
+	}
+	// Without the AI review: no AI preamble, no diagnostics fold.
+	off := exampleFile(t, "../../examples/report-pull-request.json")
+	if AIReviewRan(off) {
+		t.Fatal("the example ran its AI review")
+	}
+	if _, html := renderBoth(t, off, DetailSummary); strings.Contains(html, `id="tool-diagnostics"`) {
+		t.Error("an opening without an AI review counts the diagnostics again")
+	}
+	if notes := off.opening().Coverage; slices.ContainsFunc(notes, func(n OpeningNote) bool { return modelCoverage[n.Code] }) {
+		t.Errorf("the opening speaks of the AI review: %+v", notes)
+	}
+	// A list to check first is attention, whatever the AI review found.
+	for _, x := range []Report{r, off} {
+		if v := reportVerdict(x); len(x.opening().Actions) > 0 && v == VerdictNoActionable || v != x.QualityVerdict {
+			t.Errorf("verdict %s (stored %s) with %d items to check first", v, x.QualityVerdict, len(x.opening().Actions))
+		}
+	}
+	// Line comments: the AI items of the list only.
+	for _, f := range ActionItems(r) {
+		if !ai[f.ID] || !slices.Contains(o.Actions, f.ID) {
+			t.Errorf("action item %s", f.ID)
+		}
+	}
+}
+
+// TC-1259, TC-1258, TC-1260: every place shows one number per area, the
+// stored one: the tile beside the title, the navigation, the results table
+// and the section's first line. An AI review that did not run is a dash and
+// one line; the gaps are the stored gap count, and the gaps that only say
+// the AI review did not run fold under their own line.
+func TestOneNumberPerArea(t *testing.T) {
+	for _, path := range []string{"../../examples/report.json", "../../examples/report-pull-request.json"} {
+		r := exampleFile(t, path)
+		a := *r.Summary.Areas
+		v := newSecView(r, strings.Repeat("0", 64), Korean)
+		tiles := map[string]string{}
+		for _, x := range v.KeyFacts().Areas {
+			tiles[x.Code] = x.Text()
+		}
+		rows := map[string][]overviewReadingRow{}
+		for _, row := range v.ReadingOverview() {
+			rows[row.Section] = append(rows[row.Section], row)
+		}
+		first := func(section string) string {
+			for _, b := range v.Sections {
+				if b.ID == section && len(b.Parts) > 0 && len(b.Parts[0].Paras) > 0 {
+					return b.Parts[0].Paras[0]
+				}
+			}
+			return ""
+		}
+		for _, area := range Areas {
+			want := groupedCount(a.Of(area))
+			if area == AreaCodeReview && !AIReviewRan(r) {
+				want = "—"
+			}
+			section := areaSections[area]
+			if tiles[area] != want {
+				t.Errorf("%s %s: tile %q, want %q", path, area, tiles[area], want)
+			}
+			noScan := area == AreaSecrets && len(r.Secrets.TaskKeys) == 0
+			if !noScan && !slices.ContainsFunc(rows[section], func(row overviewReadingRow) bool { return row.Count == want && row.Label == Korean.Label("area."+area) }) {
+				t.Errorf("%s %s: no results row with %q: %+v", path, area, want, rows[section])
+			}
+			nav := v.NavCount(section)
+			if section == SectionMetrics {
+				nav, _, _ = strings.Cut(nav, " · ")
+				if area == AreaDuplication {
+					_, nav, _ = strings.Cut(v.NavCount(section), " · ")
+				}
+			}
+			if nav != want {
+				t.Errorf("%s %s: navigation %q, want %q", path, area, nav, want)
+			}
+			line := first(section)
+			if area == AreaCodeReview && !AIReviewRan(r) {
+				if line != aiNotRunText(Korean, r) || len(v.Sections[slices.IndexFunc(v.Sections, func(b secBlock) bool { return b.ID == section })].Parts) != 1 {
+					t.Errorf("%s: the AI review that did not run is not one line: %q", path, line)
+				}
+				continue
+			}
+			if !strings.Contains(line, AreaLine(Korean, a, area)) {
+				t.Errorf("%s %s: section line %q lacks %q", path, area, line, AreaLine(Korean, a, area))
+			}
+		}
+		// The gaps: one number everywhere.
+		counted, aiOnly := countedGaps(r)
+		if a.Gaps != len(counted) || v.KeyFacts().Gaps != a.Gaps || a.Gaps > 0 && v.NavCount(SectionGaps) != groupedCount(a.Gaps) {
+			t.Errorf("%s: gaps stored %d, counted %d, tile %d, navigation %q", path, a.Gaps, len(counted), v.KeyFacts().Gaps, v.NavCount(SectionGaps))
+		}
+		if a.Gaps > 0 && !slices.ContainsFunc(rows[SectionGaps], func(row overviewReadingRow) bool { return row.Count == groupedCount(a.Gaps) }) {
+			t.Errorf("%s: the results table's gap row differs: %+v", path, rows[SectionGaps])
+		}
+		if gp := v.Sections[slices.IndexFunc(v.Sections, func(b secBlock) bool { return b.ID == SectionGaps })].Parts[0]; len(gp.Table.Rows) != len(counted) ||
+			len(aiOnly) > 0 && (len(gp.Parts) != 1 || len(gp.Parts[0].Table.Rows) != len(aiOnly)) {
+			t.Errorf("%s: the gap section lists %d, folds %d", path, len(gp.Table.Rows), len(aiOnly))
+		}
+		if AIReviewRan(r) == (len(aiOnly) > 0) && len(aiOnly) > 0 {
+			t.Errorf("%s: a run with its AI review folds %d gaps", path, len(aiOnly))
+		}
+	}
+}
+
+// TC-1261: a graded secrets section lists the detections of its default
+// list and folds the reference ones by reason; the section's line and the
+// tile count the default list.
+func TestSecretsSectionSplitsDefaultAndReference(t *testing.T) {
+	r := exampleReport(t)
+	if len(r.Secrets.Detections) == 0 {
+		t.Fatal("the example has no secret detection")
+	}
+	d := r.Secrets.Detections[0]
+	extra := d
+	extra.ObservationID = "obs_secret_in_tests"
+	findingID := "fnd_secret_in_tests"
+	extra.FindingID = &findingID
+	r.Findings = slices.Clone(r.Findings)
+	for _, f := range r.Findings {
+		if slices.Contains(f.ObservationIDs, d.ObservationID) {
+			f.ID, f.ObservationIDs, f.Reference = findingID, []string{extra.ObservationID}, RefTestCode
+			r.Findings = append(r.Findings, f)
+			break
+		}
+	}
+	r.Secrets = &SecretsSection{Stage: r.Secrets.Stage, TaskKeys: r.Secrets.TaskKeys, ModelInput: r.Secrets.ModelInput, Detections: []SecretDetection{d, extra}}
+	r.Observations = slices.Clone(r.Observations)
+	for _, x := range r.Observations {
+		if x.ID == d.ObservationID {
+			x.ID, x.Reference = extra.ObservationID, RefTestCode
+			r.Observations = append(r.Observations, x)
+			break
+		}
+	}
+	r.Summary.Areas = computeAreas(r)
+	if r.Summary.Areas.Secrets != 1 || r.Summary.Areas.ByArea[AreaSecrets] != 1 {
+		t.Fatalf("areas %+v", *r.Summary.Areas)
+	}
+	v := newSecView(r, strings.Repeat("0", 64), Korean)
+	b := v.Sections[slices.IndexFunc(v.Sections, func(b secBlock) bool { return b.ID == SectionSecrets })]
+	if b.Parts[0].Paras[0] != AreaLine(Korean, *r.Summary.Areas, AreaSecrets) || b.Parts[0].Counts != nil {
+		t.Errorf("the section opens with %q", b.Parts[0].Paras[0])
+	}
+	list := b.Parts[len(b.Parts)-1]
+	if len(list.Table.Rows) != 1 || len(list.Parts) != 1 || len(list.Parts[0].Table.Rows) != 1 ||
+		list.Parts[0].Fold != tf(Korean, "keyfacts.reference_reason", lab(Korean, "reference", RefTestCode), 1) {
+		t.Errorf("listed %d, folds %+v", len(list.Table.Rows), list.Parts)
+	}
+	// An earlier revision lists every detection in one table.
+	atBuilder(&r, "35")
+	v = newSecView(r, strings.Repeat("0", 64), Korean)
+	b = v.Sections[slices.IndexFunc(v.Sections, func(b secBlock) bool { return b.ID == SectionSecrets })]
+	if list := b.Parts[len(b.Parts)-1]; len(list.Table.Rows) != 2 || len(list.Parts) != 0 {
+		t.Errorf("builder 35 lists %d, folds %d", len(list.Table.Rows), len(list.Parts))
 	}
 }

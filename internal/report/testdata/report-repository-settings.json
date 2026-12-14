@@ -3160,7 +3160,10 @@
     ],
     "opening": {
       "actions": [
-        "review_interpret_1"
+        "review_interpret_1",
+        "fnd_e67a73d834b3bddb35e6",
+        "fnd_4bc80f2ae454c254fb78",
+        "fnd_ad49092ef174f1d0949c"
       ],
       "candidates": [],
       "coverage": [
@@ -3213,11 +3216,7 @@
           "section": "repository_settings"
         }
       ],
-      "remaining_priorities": [
-        "fnd_e67a73d834b3bddb35e6",
-        "fnd_4bc80f2ae454c254fb78",
-        "fnd_ad49092ef174f1d0949c"
-      ],
+      "remaining_priorities": [],
       "secondary": []
     },
     "sections": [
@@ -3727,7 +3726,11 @@
     "areas": {
       "code_review": 1,
       "duplication": 0,
+      "gaps": 6,
       "reference": 1,
+      "reference_by_area": {
+        "code_review": 1
+      },
       "reference_by_reason": {
         "not_a_problem": 1
       },

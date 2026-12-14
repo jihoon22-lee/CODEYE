@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { AnalysisReport, Finding, Observation } from './analysisReport';
+import { aiReviewRan, type AnalysisReport, type Finding, type Observation } from './analysisReport';
 import type { DiagnosticTriage, OpeningNote, Sections } from './parseReportSections';
 import { CitedTextAbsent, Citations, FindingSourceLink, PinnedSourceLink, ReportPath, ReportPreview, explainReason, label, sourceLocation } from './ReportParts';
 import { ReportIcon } from './ReportLayout';
@@ -39,8 +39,12 @@ function uniqueActionConditions(conditions: Finding['conditions']): Finding['con
   });
 }
 
-function ActionCard({ f, included, openFinding }: { f: Finding; included: boolean; openFinding: (id: string) => void }) {
-  const text = (value: string) => included && value.trim() !== '' ? value : '';
+// A tool result on a graded opening (builder 36 on) carries the word "도구" where an AI item
+// carries its judgement.
+function ActionCard({ f, included, openFinding, tool = false }: { f: Finding; included: boolean; openFinding: (id: string) => void; tool?: boolean }) {
+  // A tool result shows what the tool reported and where; the template sentences of a tool finding
+  // add nothing to it.
+  const text = (value: string) => included && !tool && value.trim() !== '' ? value : '';
   const code = f.evidence.find(e => e.kind === 'code' && e.path && e.lines && !f.counter.includes(e.id));
   const stored = included ? code : undefined;
   const location = code?.path && code.lines ? sourceLocation(code.path, code.lines.start, code.lines.end) : f.locations[0];
@@ -54,7 +58,8 @@ function ActionCard({ f, included, openFinding }: { f: Finding; included: boolea
       <header className="report-action-head">
         <h6>{f.displayTitle ?? f.title}</h6>
         <p className="report-action-badges">
-          <span className="report-status-badge" data-tone={tone(f)}>{label(t.validation, f.validation)}</span>
+          {tool ? <span className="report-status-badge" data-tone="neutral" data-producer="tool">{t.keyFacts.producerTool}</span>
+            : <span className="report-status-badge" data-tone={tone(f)}>{label(t.validation, f.validation)}</span>}
           <CitedTextAbsent finding={f} />
           <span className="report-action-severity">{a.severity(label(t.severity, f.severity))}</span>
         </p>
@@ -74,7 +79,7 @@ function ActionCard({ f, included, openFinding }: { f: Finding; included: boolea
         {limits.length > 0 && <Row name={a.limitation}>{limits.map(explainReason).join(' ')}</Row>}
       </dl>}
       <button type="button" className="btn btn-sm btn-ghost-primary report-card-action" onClick={() => openFinding(f.id)}>
-        {a.evidenceLink(f.evidence.length - f.counter.length, f.counter.length)}<ReportIcon name="jump" />
+        {tool ? a.resultLink : a.evidenceLink(f.evidence.length - f.counter.length, f.counter.length)}<ReportIcon name="jump" />
       </button>
     </div>
   </article>;
@@ -231,8 +236,11 @@ function DiagnosticRows({ rows, triage, report, openFinding }: {
   })}</div>;
 }
 
-// openingLead words the lead of the opening; the count is the cards shown.
-function openingLead(plan: ActionPlan): string {
+// openingLead words the lead of the opening; the count is the cards shown. A graded opening
+// (builder 36 on) lists the default list's most severe results of every area.
+function openingLead(plan: ActionPlan, graded: boolean): string {
+  if (graded && plan.opening.lead === 'actions') return plan.actions.length > 0 ? a.leadFirst(plan.actions.length) : a.allJudged(plan.judged);
+  if (graded && plan.opening.lead === 'none_found') return a.noneFirst;
   switch (plan.opening.lead) {
     case 'actions': return plan.actions.length > 0 ? a.lead(plan.actions.length) : a.allJudged(plan.judged);
     case 'none_found': return t.codeReading.none;
@@ -297,7 +305,9 @@ export function ReportActions({ report, sections, plan, openFinding, openCompari
 }) {
   const included = report.includesCode !== false;
   const { actions, candidates, secondary, mismatches } = plan;
-  const lead = openingLead(plan);
+  const graded = report.areas !== undefined;
+  const lead = openingLead(plan, graded);
+  const aiItems = new Set(sections.codeReview.findings);
   const paragraphs: string[] = [];
   let codeFree = !included;
   for (const n of plan.opening.notes) {
@@ -319,7 +329,7 @@ export function ReportActions({ report, sections, plan, openFinding, openCompari
       <p className="report-actions-lead">{lead}</p>
       {paragraphs.filter(Boolean).map((text, i) => <p key={i} className="report-actions-note">{text}</p>)}
       {(actions.length > 0 || notices.length > 0) && <ol className="report-ranked-actions">
-        {actions.map(f => <li key={f.id}><ActionCard f={f} included={included} openFinding={openFinding} /></li>)}
+        {actions.map(f => <li key={f.id}><ActionCard f={f} included={included} openFinding={openFinding} tool={graded && !aiItems.has(f.id)} /></li>)}
         {notices.map(x => <li key={x.code}>
         {sectionKeys.includes(x.section) ?
           <button type="button" className="report-plain-action" onClick={() => openSection(x.section)}>{t.sections.attentionText[x.code](x.count)}</button> :
@@ -341,6 +351,6 @@ export function ReportActions({ report, sections, plan, openFinding, openCompari
     <CandidateList title={a.candidates(candidates.length)} note={a.candidatesNote} findings={candidates} included={included} openFinding={openFinding} />
     <CandidateList title={a.secondary(secondary.length) + (secondary.some(findingNotShipped) ? a.secondaryNotShipped(secondary.filter(findingNotShipped).length) : '') +
       (secondary.some(findingHypothesisNotShipped) ? a.secondaryHypotheses(secondary.filter(findingHypothesisNotShipped).length) : '')} note={a.secondaryNote} findings={secondary} included={included} openFinding={openFinding} />
-    <Diagnostics report={report} sections={sections} openFinding={openFinding} />
+    {(!graded || sections.codeReview.triage && aiReviewRan(report)) && <Diagnostics report={report} sections={sections} openFinding={openFinding} />}
   </section>;
 }
