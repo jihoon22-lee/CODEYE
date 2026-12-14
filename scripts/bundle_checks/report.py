@@ -122,6 +122,7 @@ def without_leads(base: dict) -> dict:
         report["secrets"].pop("withheld_detections", None)
     for row in report.get("observations", []) + report.get("findings", []):
         row.pop("reference", None)
+        row.pop("raw_confidence", None)
     report["artifacts"] = [a for a in report.get("artifacts", []) if a.get("decoder") != LEADS_DECODER]
     if "review_calls" in report.get("coverage", {}):
         report["coverage"]["review_calls"] = [c for c in report["coverage"]["review_calls"] if c["role"] != "leads"]

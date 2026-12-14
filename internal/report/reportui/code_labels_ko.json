@@ -719,6 +719,8 @@
     "repository_turned_off": "저장소가 끈 규칙",
     "extra_check": "추가 검사",
     "tool_low_severity": "도구 등급 낮음",
+    "deprecated_api": "사용 중단 API",
+    "noisy_rule": "오탐이 잦은 규칙",
     "less_complex": "덜 복잡한 함수",
     "not_a_problem": "문제 아님",
     "merged_into_ai_item": "AI 항목으로 합침",

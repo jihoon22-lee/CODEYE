@@ -181,9 +181,11 @@ type banditError struct {
 // banditFinding is one result: from the JSON report (honored run) or one
 // CSV record of stdout (with its byte range).
 type banditFinding struct {
-	index                    int
-	start, end               int64
-	file, test, text, sev    string
+	index                 int
+	start, end            int64
+	file, test, text, sev string
+	// conf is bandit's own confidence in the result (issue_confidence).
+	conf                     string
 	line, col, endLine, endC int
 }
 
@@ -272,7 +274,7 @@ func parseBanditCSV(stdout []byte) banditCSV {
 		for end > start && (stdout[end-1] == '\n' || stdout[end-1] == '\r') {
 			end--
 		}
-		f := banditFinding{index: out.records, start: start, end: end, file: path.Clean(rec[0]), test: rec[2], sev: rec[3], text: rec[6]}
+		f := banditFinding{index: out.records, start: start, end: end, file: path.Clean(rec[0]), test: rec[2], sev: rec[3], conf: rec[4], text: rec[6]}
 		out.records++
 		var lines []int
 		var e1, e2, e3 error
@@ -387,6 +389,13 @@ func (banditRun) assemble(rc *runCtx) obsdoc.Document {
 		ref := obsdoc.RawRef{Execution: execBanditAll, Stream: "stdout", StreamSHA256: sha, RecordIndex: f.index, ByteStart: f.start, ByteEnd: f.end}
 		pl := place{StartLine: f.line, StartCol: f.col + 1, EndLine: f.endLine, EndCol: f.endC + 1, Unit: unitByte}
 		bd.observe(f.test, "security", f.sev, f.text, f.file, pl, ref, suppressed)
+		if rc.job.RawConfidence && obsdoc.RawGradePattern.MatchString(f.conf) && len(bd.doc.Observations) > 0 {
+			// Bandit's own confidence, kept as the tool states it, for a
+			// controller that reads it (analysis.Job.RawConfidence).
+			if o := &bd.doc.Observations[len(bd.doc.Observations)-1]; o.RuleID == f.test && o.RawRef == ref {
+				o.RawConfidence = ptr(f.conf)
+			}
+		}
 	}
 	for _, n := range count {
 		if n > 0 && report.ok && every.decode == "" {

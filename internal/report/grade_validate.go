@@ -17,6 +17,9 @@ func validGrades(r Report, x *rules) error {
 	obs := make(map[string]Observation, len(r.Observations))
 	for _, o := range r.Observations {
 		obs[o.ID] = o
+		if o.RawConfidence != nil && (!graded || o.Metric != nil || !rawSeverityPattern.MatchString(*o.RawConfidence)) {
+			return invalidf("observation %s raw confidence is invalid", o.ID)
+		}
 		switch {
 		case o.Reference == "":
 		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed:

@@ -291,6 +291,27 @@ func TestReplayMypyOverlap(t *testing.T) {
 func TestReplayBanditFindings(t *testing.T) {
 	checkBanditFindings(t, runReplay(t, BanditTool, "findings", nil))
 }
+
+// TC-1254: bandit's own confidence rides on each observation, as bandit
+// states it, only when the job says the controller reads it (a controller
+// of builder 36); an earlier controller gets the envelope it knows.
+func TestReplayBanditConfidence(t *testing.T) {
+	for _, asked := range []bool{false, true} {
+		editJob = func(j *analysis.Job) { j.RawConfidence = asked }
+		r := runReplay(t, BanditTool, "findings", nil)
+		editJob = nil
+		checkBanditFindings(t, r)
+		for _, o := range r.doc.Observations {
+			if got := o.RawConfidence != nil; got != asked || got && !slices.Contains([]string{"HIGH", "MEDIUM", "LOW"}, *o.RawConfidence) {
+				t.Errorf("asked %v: %s confidence %v", asked, o.RuleID, o.RawConfidence)
+			}
+		}
+		if asked == (strings.Contains(string(r.raw), `"raw_confidence"`) == false) {
+			t.Errorf("asked %v: the envelope carries raw_confidence %v", asked, !asked)
+		}
+	}
+}
+
 func TestReplayBanditSuppressions(t *testing.T) {
 	checkBanditSuppressionsReported(t, runReplay(t, BanditTool, "suppressions", nil))
 }

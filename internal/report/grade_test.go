@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -76,6 +79,83 @@ func TestGradeObservationRules(t *testing.T) {
 				t.Errorf("%s %s %s (record %v): %q, want %q", c.o.ID, c.o.Tool, c.o.RuleID, x.tools != nil, got, x.want)
 			}
 		}
+	}
+}
+
+// TC-1254: deprecation notices go to reference as deprecated_api by their
+// severity family in every tool that has one, the noise list's rules as
+// noisy_rule, and a bandit result bandit itself is not confident of
+// (raw_confidence LOW) as tool_low_severity; with or without a
+// configuration record. A bandit result of higher confidence, and a
+// confidence other tools do not give, change nothing.
+func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
+	confident := func(id, level string) Observation {
+		o := gradeObs(id, "python.bandit", "bandit", "B608", "app/db.py", 3)
+		o.RawSeverity, o.RawConfidence = severityOf("MEDIUM"), severityOf(level)
+		return o
+	}
+	// The record here configures no checker: a type checker or typed lint
+	// the repository does not run is an extra check first (A143's order).
+	cases := []struct {
+		o          Observation
+		none, with string
+	}{
+		{gradeObs("d1", "go.staticcheck", "staticcheck", "SA1019", "internal/a.go", 5), RefDeprecated, RefDeprecated},
+		{gradeObs("d2", "python.pyright", "pyright", "reportDeprecated", "app/a.py", 1), RefDeprecated, RefExtraCheck},
+		{gradeObs("d3", "python.mypy", "mypy", "deprecated", "app/a.py", 1), RefDeprecated, RefExtraCheck},
+		{gradeObs("d4", "javascript.eslint_typed", "eslint-typed", "@typescript-eslint/no-deprecated", "web/src/a.ts", 1), RefDeprecated, RefExtraCheck},
+		{gradeObs("d5", "go.staticcheck", "staticcheck", "SA4006", "internal/a.go", 5), "", ""},
+		{gradeObs("n1", "javascript.eslint", "eslint", "no-control-regex", "web/src/a.ts", 1), RefNoisyRule, RefNoisyRule},
+		{gradeObs("n2", "javascript.eslint", "eslint", "no-empty", "web/src/a.ts", 1), "", ""},
+		{gradeObs("n3", "javascript.eslint", "eslint", "no-control-regex", "web/src/a_test.ts", 1), RefTestCode, RefTestCode},
+		{confident("c1", "LOW"), RefLowSeverity, RefLowSeverity},
+		{confident("c2", "MEDIUM"), "", ""},
+		{confident("c3", "HIGH"), "", ""},
+	}
+	for _, c := range cases {
+		for _, x := range []struct {
+			tools *toolsettings.Record
+			want  string
+		}{{nil, c.none}, {&toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}, c.with}} {
+			g := gradeContext{tools: x.tools, triage: map[string]string{}, top: map[string]bool{}}
+			if got := g.observation(c.o); got != x.want {
+				t.Errorf("%s %s %s (record %v): %q, want %q", c.o.ID, c.o.Tool, c.o.RuleID, x.tools != nil, got, x.want)
+			}
+		}
+	}
+	// The confidence is stored from builder 36 only, as a short word.
+	r := exampleReport(t)
+	i := slices.IndexFunc(r.Observations, func(o Observation) bool { return o.Metric == nil })
+	for name, edit := range map[string]func(*Report){
+		"builder 35": func(r *Report) { atBuilder(r, "35"); r.Observations[i].RawConfidence = severityOf("LOW") },
+		"free text":  func(r *Report) { r.Observations[i].RawConfidence = severityOf("not sure") },
+	} {
+		x := r
+		x.Observations = slices.Clone(r.Observations)
+		edit(&x)
+		if err := ValidateStored(x); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// TC-1255: the default severity never rises above the tool's own grade of a
+// result when the tool grades every result (bandit): B608 is injection by
+// group, but bandit's MEDIUM holds it at medium with its own reason, and
+// the triage plan reads the same function.
+func TestSeverityStaysAtTheToolsGrade(t *testing.T) {
+	for grade, want := range map[string]string{"HIGH": "high", "MEDIUM": "medium", "LOW": "low"} {
+		got := builtin.DefaultSeverity("python.bandit", python.BanditRulePackID, python.BanditRulePackVer, "B608", grade, "")
+		if got.Severity != want || got.GradeCapped != (want != "high") {
+			t.Errorf("B608 %s: %+v, want %s", grade, got, want)
+		}
+		if got.GradeCapped && !slices.Contains(severity.Reasons(), severity.Reason(got)) {
+			t.Errorf("B608 %s: its reason is not a known sentence", grade)
+		}
+	}
+	// A tool without grade caps keeps the family's severity.
+	if got := builtin.DefaultSeverity("go.staticcheck", "codeye-go-staticcheck", "", "SA4006", "", ""); got.GradeCapped {
+		t.Errorf("staticcheck: %+v", got)
 	}
 }
 

@@ -51,6 +51,11 @@ type Job struct {
 	// RepositoryCodeFromFork: the grant is missing because the run is of a
 	// pull request whose head is in a fork (A157); the skipped tasks say so.
 	RepositoryCodeFromFork bool
+	// RawConfidence: the controller's report builder reads a tool's own
+	// confidence on an observation (obsdoc raw_confidence, builder 36,
+	// A143). Only then does an analyzer write it, so a worker never sends
+	// an earlier controller a field its strict decoder refuses.
+	RawConfidence bool
 	// AllowDependencyFetch lets the dependency tasks fetch the modules'
 	// third-party dependencies from their registries (the project's
 	// fetch_dependencies choice and the node operator's switch,

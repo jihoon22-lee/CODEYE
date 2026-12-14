@@ -57,9 +57,12 @@ var PyrightSeverity = severity.Table{
 }
 
 // BanditSeverity maps Bandit tests by group; Bandit's own grade decides an
-// unlisted test.
+// unlisted test. Bandit grades every result itself, so no result is rated
+// above that grade (GradeCaps, A143): B608 is injection by group, but
+// bandit reports it MEDIUM and the table follows.
 var BanditSeverity = severity.Table{
-	Analyzer: BanditID, RulePack: BanditRulePackID, RulePackVersions: []string{BanditRulePackVer}, Version: "1",
+	Analyzer: BanditID, RulePack: BanditRulePackID, RulePackVersions: []string{BanditRulePackVer}, Version: "2",
+	GradeCaps: map[string]string{"high": severity.High, "medium": severity.Medium, "low": severity.Low},
 	Rules: []severity.Rule{
 		{Pattern: "B102", Family: "injection"}, {Pattern: "B307", Family: "injection"},
 		{Pattern: "B105", Family: "security_weakness"}, {Pattern: "B106", Family: "security_weakness"}, {Pattern: "B107", Family: "security_weakness"},

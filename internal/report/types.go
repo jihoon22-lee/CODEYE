@@ -430,20 +430,24 @@ type Artifact struct {
 // Observation is one raw tool diagnostic, never rewritten by later stages.
 // RawMessage is null in the code-free export.
 type Observation struct {
-	ID              string               `json:"id"`
-	TaskKey         string               `json:"task_key"`
-	TaskExecutionID string               `json:"task_execution_id"`
-	Tool            string               `json:"tool"`
-	ToolVersion     *string              `json:"tool_version"`
-	RuleID          string               `json:"rule_id"`
-	RawSeverity     *string              `json:"raw_severity"`
-	RawMessage      *string              `json:"raw_message"`
-	Location        *ObservationLocation `json:"location"`
-	LocationState   string               `json:"location_state"`
-	EvidenceState   string               `json:"evidence_state"`
-	RawRef          RawRef               `json:"raw_ref"`
-	Related         []RelatedObservation `json:"related_locations,omitempty"`
-	SuggestedFixes  int                  `json:"suggested_fix_count"`
+	ID              string  `json:"id"`
+	TaskKey         string  `json:"task_key"`
+	TaskExecutionID string  `json:"task_execution_id"`
+	Tool            string  `json:"tool"`
+	ToolVersion     *string `json:"tool_version"`
+	RuleID          string  `json:"rule_id"`
+	RawSeverity     *string `json:"raw_severity"`
+	// RawConfidence is the tool's own confidence in the result as the tool
+	// states it (bandit HIGH, MEDIUM, LOW), from builder ResultGradeSince;
+	// absent when the tool gives none.
+	RawConfidence  *string              `json:"raw_confidence,omitempty"`
+	RawMessage     *string              `json:"raw_message"`
+	Location       *ObservationLocation `json:"location"`
+	LocationState  string               `json:"location_state"`
+	EvidenceState  string               `json:"evidence_state"`
+	RawRef         RawRef               `json:"raw_ref"`
+	Related        []RelatedObservation `json:"related_locations,omitempty"`
+	SuggestedFixes int                  `json:"suggested_fix_count"`
 	// Suppressed marks a diagnostic the tool reported as hidden by an
 	// in-source suppression (builder 4). It is never a finding; a comparison
 	// uses it to tell "suppressed" from "fixed".

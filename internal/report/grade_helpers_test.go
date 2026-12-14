@@ -20,7 +20,7 @@ func atBuilder(r *Report, version string) {
 	}
 	r.Observations = append([]Observation(nil), r.Observations...)
 	for i := range r.Observations {
-		r.Observations[i].Reference = ""
+		r.Observations[i].Reference, r.Observations[i].RawConfidence = "", nil
 	}
 	r.Findings = append([]Finding(nil), r.Findings...)
 	for i := range r.Findings {

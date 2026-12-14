@@ -8,11 +8,13 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -55,8 +57,17 @@ const (
 	// repository's lint table does not turn on, a ruff rule outside ruff's
 	// own default selection in a repository without a ruff configuration.
 	RefExtraCheck = "extra_check"
-	// RefLowSeverity: the tool itself grades the result low (bandit LOW).
+	// RefLowSeverity: the tool itself grades the result low: bandit LOW
+	// severity, or LOW confidence (raw_confidence).
 	RefLowSeverity = "tool_low_severity"
+	// RefDeprecated: a notice that the code uses a deprecated API (the
+	// severity family deprecated_api: Staticcheck SA1019, pyright
+	// reportDeprecated, mypy deprecated, typed ESLint no-deprecated, tsc
+	// TS6385, rustc deprecated). Worth knowing, rarely what to fix first.
+	RefDeprecated = "deprecated_api"
+	// RefNoisyRule: a rule on the short list of rules that are wrong by
+	// design far more often than right on the default list (NoisyRules).
+	RefNoisyRule = "noisy_rule"
 	// RefRepositoryOff: the repository's own configuration turns the rule
 	// off or exempts the place (ruff ignore or a selection without it, a
 	// clippy lint at allow, a gitleaks allowlist path or ignore entry).
@@ -75,7 +86,30 @@ const (
 )
 
 // ReferenceReasons are the reference codes in the order a reader sees them.
-var ReferenceReasons = []string{RefTestCode, RefRepositoryOff, RefExtraCheck, RefLowSeverity, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
+var ReferenceReasons = []string{RefTestCode, RefRepositoryOff, RefExtraCheck, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
+
+// NoisyRule is one rule of the noise list: a rule whose results on the
+// default list were measured wrong far more often than right, for a reason
+// in the rule's design, not in one project. The list is short, every entry
+// names its measurement (docs/EVALUATION-RESULTS.md), and it is reviewed
+// with each measurement of the default list.
+type NoisyRule struct {
+	Tools []string
+	Rule  string
+}
+
+// NoisyRules is the noise list (A143).
+//   - ESLint no-control-regex: it reports every control character in a
+//     regular expression, and code that matches control characters does so
+//     on purpose (input filters, terminal output). 7 of 7 judged results on
+//     the default list were wrong.
+var NoisyRules = []NoisyRule{
+	{Tools: []string{eslint.AnalyzerID, eslint.TypedAnalyzerID}, Rule: "no-control-regex"},
+}
+
+func noisy(o Observation) bool {
+	return slices.ContainsFunc(NoisyRules, func(n NoisyRule) bool { return n.Rule == o.RuleID && slices.Contains(n.Tools, o.Tool) })
+}
 
 // Areas of the first screen (summary.areas).
 const (
@@ -389,7 +423,13 @@ func (c gradeContext) observation(o Observation) string {
 	if code := c.repository(o, path); code != "" {
 		return code
 	}
-	if o.Tool == python.BanditID && o.RawSeverity != nil && strings.EqualFold(*o.RawSeverity, "low") {
+	if severity.RuleFamily(builtin.SeverityTables(), o.Tool, o.RuleID) == severity.FamilyDeprecated {
+		return RefDeprecated
+	}
+	if noisy(o) {
+		return RefNoisyRule
+	}
+	if o.Tool == python.BanditID && (o.RawSeverity != nil && strings.EqualFold(*o.RawSeverity, "low") || o.RawConfidence != nil && strings.EqualFold(*o.RawConfidence, "low")) {
 		return RefLowSeverity
 	}
 	return ""
