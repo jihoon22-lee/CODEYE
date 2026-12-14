@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -637,10 +637,13 @@ on.add("prefer-promise-reject-errors"); on.add("@typescript-eslint/prefer-promis
 const out = {};
 for (const r of on) { const d = r.startsWith("@typescript-eslint/") ? tseslint.plugin.rules[r.slice(19)] : builtinRules.get(r); out[r] = d && d.meta && d.meta.type; }
 process.stdout.write(JSON.stringify(out));`
-	cmd := exec.Command(a.script.Node.Executable, "-e", script, a.plugins.eslintJS.Entry, a.plugins.tseslint.Entry, eslintDir)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("read rule types: %v", err)
+	dir := t.TempDir()
+	res := (&executor.Executor{}).Run(context.Background(), executor.Spec{Executable: a.script.Node.Executable,
+		Args: []string{"-e", script, a.plugins.eslintJS.Entry, a.plugins.tseslint.Entry, eslintDir}, WorkspaceRoot: dir, Dir: dir, TempParent: dir,
+		Env: map[string]string{"PATH": a.script.Node.Dir}, Timeout: 60 * time.Second, StdoutLimit: 1 << 20, StderrLimit: 1 << 16})
+	out := res.Stdout.Data
+	if !pack.ExitedZero(&res) {
+		t.Fatalf("read rule types: %s %s", res.Status, res.Stderr.Data)
 	}
 	var got map[string]string
 	if err := json.Unmarshal(out, &got); err != nil {

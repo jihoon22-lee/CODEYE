@@ -398,7 +398,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	in.Roots = roots
 	in.Mask = jsts.Masker(roots, a.script, a.plugins.dir, job.Scratch, job.Snapshot.Root)
 	configPath := filepath.Join(dirs["cfg"], "eslint.config.cjs")
-	underscore := !a.typed && !repositoryConfig(job.Snapshot, mod.Dir)
+	underscore := !a.typed && !repositoryConfig(job.Snapshot.SnapshotDir, files, mod.Dir)
 	if underscore {
 		in.Selection = append(in.Selection, UnderscoreSelection)
 	}

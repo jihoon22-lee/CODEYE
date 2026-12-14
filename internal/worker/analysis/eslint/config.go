@@ -2,11 +2,13 @@ package eslint
 
 import (
 	"encoding/json"
+	"path"
 	"path/filepath"
 	"strings"
 
-	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -63,11 +65,50 @@ var unusedUnderscoreOptions = map[string]string{"varsIgnorePattern": "^_", "args
 const UnderscoreSelection = "no-unused-vars and @typescript-eslint/no-unused-vars ignore names starting with _ (no repository ESLint configuration)"
 
 // repositoryConfig reports an ESLint configuration of the repository that
-// applies to the module: an eslint.config.*, a legacy .eslintrc* or a
-// package.json eslintConfig in the module directory or above it, read as
-// data by the repository settings record (never run).
-func repositoryConfig(s source.Snapshot, dir string) bool {
-	return len(toolsettings.Make(s).Applies(toolsettings.ESLint, jsts.Join(dir, "x.js"))) > 0
+// applies to the module: an eslint.config.* or a legacy .eslintrc* in the
+// module directory or above it, or a package.json there with an
+// eslintConfig key. The names are only looked up in the manifest and a
+// package.json is read as data (digest-checked); nothing is run, and the
+// repository settings record (internal/toolsettings), which only the report
+// reads, is not used.
+func repositoryConfig(snapshotDir string, files map[string]source.Entry, dir string) bool {
+	for d := dir; ; d = path.Dir(d) {
+		for _, name := range eslintConfigNames {
+			if _, ok := files[jsts.Join(d, name)]; ok {
+				return true
+			}
+		}
+		if packageESLintConfig(snapshotDir, files, jsts.Join(d, "package.json")) {
+			return true
+		}
+		if d == "." || d == "/" || d == "" {
+			return false
+		}
+	}
+}
+
+// eslintConfigNames are the configuration files ESLint 10 and its legacy
+// format read.
+var eslintConfigNames = []string{"eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts",
+	".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"}
+
+// packageESLintConfig reports a package.json of the snapshot with a
+// top-level eslintConfig key.
+func packageESLintConfig(snapshotDir string, files map[string]source.Entry, p string) bool {
+	e, ok := files[p]
+	if !ok {
+		return false
+	}
+	b, err := govet.ReadSnapshotFile(snapshotDir, p)
+	if err != nil || obsdoc.SHA256Hex(b) != e.SHA256 {
+		return false
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil {
+		return false
+	}
+	_, ok = top["eslintConfig"]
+	return ok
 }
 
 func lit(v any) string {
