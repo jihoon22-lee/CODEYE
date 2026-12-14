@@ -387,6 +387,55 @@ func TestSecretNamedFilesAreShown(t *testing.T) {
 	}
 }
 
+// TC-1256: on a graded default list, tool results with the same analyzer,
+// rule and message are one row that names how many places it stands for
+// and folds them; the heading counts both the results and the rows, and
+// the area counts still count the results. An AI item is always its own
+// row.
+func TestDefaultListRepeatsAreOneRow(t *testing.T) {
+	r := exampleReport(t)
+	ai := aiFindings(r)
+	i := slices.IndexFunc(r.Findings, func(f Finding) bool { return !ai[f.ID] && f.Reference == "" && !hiddenDisposition[f.Disposition] && len(f.Locations) > 0 })
+	if i < 0 {
+		t.Fatal("the example has no default-list tool finding")
+	}
+	r.Findings = slices.Clone(r.Findings)
+	for n := 1; n <= 2; n++ {
+		dup := r.Findings[i]
+		dup.ID = dup.ID + "_" + strconv.Itoa(n)
+		dup.Locations = slices.Clone(dup.Locations)
+		dup.Locations[0].StartLine += 100 * n
+		r.Findings = append(r.Findings, dup)
+	}
+	v := newSecView(r, "0", Korean)
+	index := v.FindingIndex()
+	results := 0
+	for _, f := range r.Findings {
+		if f.Reference == "" && !hiddenDisposition[f.Disposition] {
+			results++
+		}
+	}
+	var repeated *exportFindingRow
+	for j := range index.Rows {
+		if index.Rows[j].Title == findingDisplayTitle(Korean, r, r.Findings[i]) {
+			repeated = &index.Rows[j]
+		}
+	}
+	if repeated == nil || len(repeated.Places) != 2 || repeated.PlacesHead != tf(Korean, "keyfacts.index_places", 3) {
+		t.Fatalf("repeated row %+v", repeated)
+	}
+	if want := tf(Korean, "keyfacts.index_default_rows", results, len(index.Rows)); index.Heading != want || len(index.Rows) != results-2 {
+		t.Errorf("heading %q (rows %d), want %q", index.Heading, len(index.Rows), want)
+	}
+	html, err := RenderHTMLAt(r, "0", Korean, DetailFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), `<details class="fi-places"><summary>`+tf(Korean, "keyfacts.index_places", 3)+`</summary>`) {
+		t.Error("the HTML lacks the folded places")
+	}
+}
+
 // TC-1253: every area and reference code has its short label.
 func TestAreaAndReferenceLabels(t *testing.T) {
 	for _, code := range append(slices.Clone(Areas), "reference") {

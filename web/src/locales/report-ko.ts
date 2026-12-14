@@ -334,7 +334,7 @@ export const reportKo = {
   guideLines: guide.web,
   readingGuide: '읽는 법',
   keyFacts: { index: (n: number, refuted: number) => `발견 ${n}건` + (refuted > 0 ? ` · 문제 아님 ${refuted}건` : ''), location: '위치', producerTool: '도구', producerModel: 'AI 코드 검토', label: '결과 요약', findings: '발견', refuted: '문제 아님', gaps: '분석 공백', exportHelp: '내보내기 설명',
-    indexDefault: (n: number) => `기본 목록 ${n}건`, indexReference: (n: number) => `참고 ${n}건`, indexJudged: (n: number) => `판정한 항목 ${n}건`,
+    indexDefault: (n: number) => `기본 목록 ${n}건`, indexDefaultRows: (n: number, rows: number) => `기본 목록 ${n}건 · 같은 진단을 묶어 ${rows}줄`, indexPlaces: (n: number) => `같은 진단 ${n}곳`, indexReference: (n: number) => `참고 ${n}건`, indexJudged: (n: number) => `판정한 항목 ${n}건`,
     indexMeasures: (shown: number, folded: number) => `구조·중복 측정값(기본 목록 ${shown}건, 참고 ${folded}건)은 구조·중복 절에 있습니다.`,
     referenceReason: (label: string, n: number) => `${label} ${n}건`, measurementReference: (n: number) => `참고 ${n}개 위치`,
     secretsNotScanned: (n: number, paths: string) => `비밀정보 검사 밖의 파일 ${n}개: ${paths}`,

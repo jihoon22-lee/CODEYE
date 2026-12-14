@@ -547,6 +547,11 @@
 .review-theme.report-export .report-finding-index a.fi-title:hover { text-decoration: underline; }
 .review-theme.report-export .report-finding-index .fi-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: .1rem .8rem; color: var(--report-muted); font-size: .78rem; }
 .review-theme.report-export .report-finding-index .fi-meta code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
+.review-theme.report-export .report-finding-index .fi-places { grid-column: 2 / -1; font-size: .78rem; color: var(--report-muted); }
+.review-theme.report-export .report-finding-index .fi-places > summary { cursor: pointer; }
+.review-theme.report-export .report-finding-index .fi-places ul { margin: .2rem 0 0; border: 0; background: none; }
+.review-theme.report-export .report-finding-index .fi-places li { display: block; padding: .05rem 0; border: 0; }
+.review-theme.report-export .report-finding-index .fi-places code { overflow-wrap: anywhere; }
 .review-theme.report-export .report-finding-index .fi-measures { margin: 0 0 .45rem; color: var(--report-muted); font-size: .8rem; }
 .review-theme.report-export .report-finding-index .fi-ai { color: var(--report-blue); font-weight: 650; }
 .review-theme.report-export .report-finding-index .fi-fold { margin-top: .5rem; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-canvas); }

@@ -131,6 +131,51 @@ type exportFindingRow struct {
 	Location, Producer, Validation string
 	// AI marks an AI item in a graded revision (Producer is then empty).
 	AI string
+	// Places are the other results this row stands for on a graded
+	// default list: the same tool, rule and message at other places
+	// (repeatKey). PlacesHead counts them all.
+	Places     []exportFindingPlace
+	PlacesHead string
+}
+
+type exportFindingPlace struct{ Location, Link string }
+
+// repeatKey is what makes tool results on the default list one row: the
+// same analyzer, rule and message of their first observation. An AI item,
+// and a result whose message this export withholds (code-free), is always
+// its own row.
+func repeatKey(f Finding, ai map[string]bool, obs map[string]Observation) string {
+	if ai[f.ID] || len(f.ObservationIDs) == 0 {
+		return ""
+	}
+	o, ok := obs[f.ObservationIDs[0]]
+	if !ok || o.RawMessage == nil || *o.RawMessage == "" {
+		return ""
+	}
+	return o.Tool + "\x00" + o.RuleID + "\x00" + *o.RawMessage
+}
+
+// collapseRepeats folds the results of one repeatKey into the first row.
+func collapseRepeats(l Locale, rows []exportFindingRow, keys []string) []exportFindingRow {
+	out := []exportFindingRow{}
+	first := map[string]int{}
+	for i, row := range rows {
+		k := keys[i]
+		if j, ok := first[k]; ok && k != "" {
+			out[j].Places = append(out[j].Places, exportFindingPlace{Location: row.Location, Link: row.Link})
+			continue
+		}
+		if k != "" {
+			first[k] = len(out)
+		}
+		out = append(out, row)
+	}
+	for i := range out {
+		if n := len(out[i].Places); n > 0 {
+			out[i].PlacesHead = tf(l, "keyfacts.index_places", n+1)
+		}
+	}
+	return out
 }
 
 func (v secView) FindingIndex() exportFindingIndex {
@@ -182,6 +227,11 @@ func (v secView) FindingIndex() exportFindingIndex {
 	out := exportFindingIndex{}
 	if a := r.Summary.Areas; a != nil {
 		groups := map[string][]exportFindingRow{}
+		var keys []string
+		obs := make(map[string]Observation, len(r.Observations))
+		for _, o := range r.Observations {
+			obs[o.ID] = o
+		}
 		for _, f := range findings {
 			switch {
 			case hiddenDisposition[f.Disposition]:
@@ -190,8 +240,11 @@ func (v secView) FindingIndex() exportFindingIndex {
 				groups[f.Reference] = append(groups[f.Reference], row(f))
 			default:
 				out.Rows = append(out.Rows, row(f))
+				keys = append(keys, repeatKey(f, ai, obs))
 			}
 		}
+		results := len(out.Rows)
+		out.Rows = collapseRepeats(l, out.Rows, keys)
 		n := 0
 		for _, code := range ReferenceReasons {
 			if rows := groups[code]; len(rows) > 0 {
@@ -199,7 +252,10 @@ func (v secView) FindingIndex() exportFindingIndex {
 				n += len(rows)
 			}
 		}
-		out.Heading = tf(l, "keyfacts.index_default", len(out.Rows))
+		out.Heading = tf(l, "keyfacts.index_default", results)
+		if len(out.Rows) < results {
+			out.Heading = tf(l, "keyfacts.index_default_rows", results, len(out.Rows))
+		}
 		if n > 0 {
 			out.ReferenceHead = tf(l, "keyfacts.index_reference", n)
 		}

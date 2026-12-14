@@ -559,7 +559,8 @@ func checkGradedExport(t *testing.T, name string, r Report, page *pageNode) {
 		}
 		return
 	}
-	rows := index[0].all(func(x *pageNode) bool { return x.tag == "li" })
+	// A row's folded places are a list of their own, not rows.
+	rows := index[0].all(func(x *pageNode) bool { return x.tag == "li" && x.parent != nil && x.parent.parent != nil && x.parent.parent.attrs["class"] != "fi-places" })
 	if len(rows) != len(r.Findings) {
 		t.Fatalf("%s: %d rows for %d findings", name, len(rows), len(r.Findings))
 	}

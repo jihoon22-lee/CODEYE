@@ -127,3 +127,24 @@ describe('files withheld for a secret-like name', () => {
     expect(report.sections!.secrets.notScannedFiles).toEqual([]);
   });
 });
+
+// TC-1256: tool results with the same analyzer, rule and message are one row of the default list; the
+// heading counts the results and the rows, and the row folds every place, each opening its finding.
+describe('repeated tool results', () => {
+  it('shows them as one row with their places folded', () => {
+    const report = shown();
+    const ai = new Set(report.sections!.codeReview.findings);
+    const tool = report.findings.find(f => !ai.has(f.id) && !f.reference && f.observations.length > 0 && f.places?.length)!;
+    const copies = [1, 2].map(n => ({ ...tool, id: `${tool.id}_${n}`, places: [{ ...tool.places![0], start: tool.places![0].start + 100 * n }] }));
+    report.findings.push(...copies);
+    const results = report.findings.filter(f => !f.reference && !['false_positive', 'suppressed', 'accepted_risk', 'fixed_by_user'].includes(f.disposition)).length;
+    render(<ReportDocument report={report} />);
+    const list = document.querySelector('.report-finding-index')!;
+    const rows = list.querySelectorAll(':scope > ul > li');
+    expect(list.querySelector('h6')!.textContent).toBe(t.keyFacts.indexDefaultRows(results, rows.length));
+    expect(rows.length).toBe(results - 2);
+    const places = list.querySelector('.fi-places')!;
+    expect(places.querySelector('summary')!.textContent).toBe(t.keyFacts.indexPlaces(3));
+    expect(places.querySelectorAll('li')).toHaveLength(3);
+  });
+});
