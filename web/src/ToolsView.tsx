@@ -116,7 +116,7 @@ function ToolRow({ tool, admin, status }: { tool: SetupTool; admin: boolean; sta
     <td role="cell" data-label={c3}>{found
       ? <>{tool.version ?? '—'}{admin && tool.path && <><br /><code>{tool.path}</code></>}</>
       : <>
-        <span>{text?.loses ?? t.unknownLoses} {t.zeroIsNotPass}</span>
+        <span>{text?.loses ?? t.unknownLoses}</span>
         {admin && tool.hint && <details className="disclosure install">
           <summary>{t.installCommand}</summary>
           <CopyText text={installCommand(tool.hint)} />

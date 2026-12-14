@@ -49,7 +49,7 @@ func TestCommentStatesTheRepositorySettings(t *testing.T) {
 	applied := settingsSection(reposettings.StateApplied, reposettings.ChangeUnchanged, "gen/", "@settingsowner/**")
 	applied.SHA256, applied.ExcludedFiles, applied.SuppressedObservations = strings.Repeat("c", 64), 3, 4
 	body := render(applied)
-	if !strings.Contains(body, "변경 파일 2개를 분석에서 뺐고(분석하지 않음), 도구 진단 4건을") || strings.Contains(body, msg("settings_changed")) {
+	if !strings.Contains(body, "변경 파일 2개를 분석에서 뺐고, 도구 진단 4건을") || strings.Contains(body, msg("settings_changed")) {
 		t.Fatalf("applied settings:\n%s", body)
 	}
 	// A merge-base scan that withheld removed lines (A116) beside the

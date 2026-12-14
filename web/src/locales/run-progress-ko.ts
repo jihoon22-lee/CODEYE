@@ -10,7 +10,7 @@ export const runProgressKo = {
     build: { now: '빌드를 실행하고 있습니다.', unit: '빌드 작업' },
     test: { now: '기존 테스트를 실행하고 있습니다.', unit: '테스트 작업' },
     static_analysis: { now: '분석기를 실행하고 있습니다.', unit: '검사' },
-    code_review: { now: '모델이 코드를 검토하고 있습니다.', unit: '검토 작업' },
+    code_review: { now: 'AI가 코드를 검토하고 있습니다.', unit: '검토 작업' },
     report: { now: '보고서를 작성하고 있습니다.', unit: null },
   } as Record<string, { now: string; unit: string | null }>,
   stageUnknownNow: '분석의 한 단계를 진행하고 있습니다.',
@@ -20,26 +20,26 @@ export const runProgressKo = {
   stageNounUnknown: '알 수 없는 단계',
 
   // Run-level sentences when the stages do not say more.
-  queued: '분석 요청을 받았고, 시작하기를 기다리고 있습니다.',
-  queuedUnknownReason: '분석을 시작하기를 기다리고 있습니다. 기다리는 이유를 이 화면이 설명하지 못합니다.',
+  queued: '분석 시작을 기다리고 있습니다.',
+  queuedUnknownReason: '분석 시작을 기다리고 있습니다.',
   preparing: '소스 사본을 준비하고 있습니다.',
   planning: '분석할 일을 정하고 있습니다.',
   between: '다음 단계로 넘어가고 있습니다.',
   finalizing: '보고서를 작성하고 있습니다.',
   runningUnrecorded: (tasks: string) => `분석을 진행하고 있습니다. 작업 ${tasks}`,
-  cancelRequested: '취소 요청을 받았습니다. 분석 에이전트가 요청을 받기를 기다리고 있습니다.',
-  cancelling: '실행 중인 도구를 멈추고, 남은 프로세스가 없는지 확인하고 있습니다.',
+  cancelRequested: '취소 요청을 받았습니다.',
+  cancelling: '실행 중인 도구를 멈추고 있습니다.',
   completed: '분석이 끝났습니다.',
   completedReport: '분석이 끝났습니다. 보고서를 볼 수 있습니다.',
-  skipped: '분석하지 않았습니다. 소스·도구·설정이 이 예약의 직전 분석과 같아서 그 보고서가 이 소스의 결과입니다.',
+  skipped: '소스·도구·설정이 직전 예약 분석과 같아 그 보고서를 그대로 씁니다.',
   skippedBasis: (revision: number) => `같은 입력의 보고서(리비전 ${revision}) 열기`,
   skippedBasisGone: '그 실행의 보고서는 더 이상 없습니다. 새로 분석하려면 다시 시도를 누르세요.',
-  unknownStatus: '이 화면이 알지 못하는 상태입니다. 성공이나 완료로 보지 않습니다.',
+  unknownStatus: '이 화면이 모르는 상태입니다.',
   loading: '실행 상태를 불러오는 중입니다.',
 
   // Estimate label next to the percent: the denominator can change while the run is planned.
   estimate: '추정',
-  estimateNote: '추정치입니다. 분석 중에 할 일이 더해지면 숫자가 줄어들 수도 있습니다.',
+  estimateNote: '추정치입니다. 할 일이 더해지면 줄어들 수 있습니다.',
 
   // Elapsed time.
   timing: {
@@ -63,11 +63,11 @@ export const runProgressKo = {
     title: (span: string) => `${span}째 새 진행 기록이 없습니다.`,
     // The time is in the viewer's time zone; a record from another day carries its date.
     last: (when: string) => `마지막 진행 기록은 ${when}입니다(이 화면의 시간대 기준).`,
-    reassure: '큰 빌드나 긴 모델 호출처럼 한동안 조용한 단계도 있어서, 기다리면 이어질 수 있습니다.',
+    reassure: '빌드나 AI 검토는 한동안 기록 없이 진행되기도 합니다.',
     cancelOption: '기다리지 않으려면 분석을 취소할 수 있습니다.',
     cancelNotAllowed: '취소는 소유자·관리 담당·실행 담당이 할 수 있습니다.',
     admin: '서비스 관리자라면 서비스가 도는 컴퓨터에서 codeye status로 분석 에이전트의 상태를 확인할 수 있습니다.',
-    cancelling: '취소 정리가 오래 걸리고 있습니다. 정리를 확인하지 못하면 "중단 확인 필요" 상태로 바뀝니다.',
+    cancelling: '취소 정리가 오래 걸리고 있습니다.',
   },
 
   // The one-line reason under the status badge.
@@ -84,15 +84,15 @@ export const runProgressKo = {
     // The attempt finished with results (recovery.on_confirm finish): only the cleanup
     // confirmation is left. The report is out, or not yet: it comes shortly, or after the
     // confirmation when the analysis result did not record the uncertain cleanup itself.
-    recoveryFinished: '분석은 모두 끝났고 보고서를 볼 수 있습니다. 남은 일은 분석하던 컴퓨터에서 실행한 프로그램이 모두 끝났는지 확인하는 것뿐입니다.',
-    recoveryFinishedNoReport: '분석은 모두 끝났습니다. 남은 일은 분석하던 컴퓨터에서 실행한 프로그램이 모두 끝났는지 확인하는 것뿐입니다. 보고서는 곧 나오며, 몇 분이 지나도 보이지 않으면 확인한 뒤에 나옵니다.',
+    recoveryFinished: '분석은 끝났고 보고서를 볼 수 있습니다. 분석하던 컴퓨터에서 프로그램이 모두 끝났는지 확인만 남았습니다.',
+    recoveryFinishedNoReport: '분석은 끝났습니다. 분석하던 컴퓨터에서 프로그램이 모두 끝났는지 확인만 남았습니다. 보고서는 곧 나오거나 확인 뒤에 나옵니다.',
     noStage: '어느 단계에서 멈췄는지 기록이 없습니다.',
     failedAt: (noun: string) => `멈춘 곳: ${noun}.`,
     notFinished: (noun: string) => `끝나지 못한 곳: ${noun}.`,
     lastStage: (noun: string) => `마지막 단계: ${noun}.`,
     reason: (text: string, hint: string | null) => (hint === null ? `사유: ${text}.` : `사유: ${text}. ${hint}.`),
     skippedAt: (noun: string) => `제외된 곳: ${noun}.`,
-    reasonUnknown: '사유: 이 화면이 설명하지 못하는 코드입니다. 세부 단계에서 확인할 수 있습니다.',
+    reasonUnknown: '사유: 이 화면이 모르는 코드입니다.',
     timedOutCount: (n: number) => `시간 초과 ${n}건.`,
     reportKept: '끝난 부분의 결과는 보고서에서 볼 수 있습니다.',
     reportNone: '보고서는 만들어지지 않았습니다.',
@@ -109,7 +109,7 @@ export const runProgressKo = {
     requested: '취소 요청 접수',
     requestedNow: '분석 에이전트가 요청을 받으면 다음으로 넘어갑니다.',
     stopping: '실행 중인 도구를 멈추고 정리 확인',
-    stoppingNow: '남은 프로세스가 없는지 확인하는 중입니다. 확인하지 못하면 "중단 확인 필요" 상태로 바뀝니다.',
+    stoppingNow: '남은 프로세스가 없는지 확인하고 있습니다.',
     done: '취소됨으로 기록',
     current: '지금',
     finished: '끝남',
@@ -121,8 +121,8 @@ export const runProgressKo = {
 
   // Who may act, shown instead of a control the viewer may not use.
   who: {
-    retry: '🔒 내 역할로는 다시 시도할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있습니다.',
-    recover: '🔒 내 역할로는 이 확인을 할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있으니 그분께 요청해야 합니다.',
+    retry: '🔒 다시 시도는 소유자·관리 담당·실행 담당이 할 수 있습니다.',
+    recover: '🔒 이 확인은 소유자·관리 담당·실행 담당이 할 수 있습니다.',
   },
 
   // recovery_required in the user's question.
@@ -157,8 +157,8 @@ export const runProgressKo = {
       journal_torn: '분석하던 컴퓨터의 작업 기록 끝부분이 깨져, 일부 기록이 빠졌을 수 있습니다.',
       note_not_recorded: '프로그램이 끝났는지 확인하지 못했지만, 그 까닭은 기록되지 않았습니다.',
     } as Record<string, string>,
-    noteUnknown: '이 화면이 설명하지 못하는 까닭입니다. 기술 세부 정보에서 코드를 볼 수 있습니다.',
-    noNotes: '까닭은 기록되지 않았습니다. 까닭을 보내지 않는 이전 버전의 분석 에이전트였을 수 있습니다.',
+    noteUnknown: '이 화면이 모르는 까닭입니다.',
+    noNotes: '까닭은 기록되지 않았습니다.',
     meaning: '확인한다는 것은 그 컴퓨터에서 이 분석의 프로그램이 더 돌고 있지 않다는 것을 알고 있다고 알리는 일입니다. 모르면 서비스를 운영하는 분에게 문의해야 합니다.',
     after: '그다음에는? 확인을 기록하면 같은 입력으로 분석을 처음부터 다시 실행하려고 합니다. 다시 실행하지 못하면 확인만 기록되고 이 실행은 "실패"로 끝납니다. 확인 기록은 감사 기록에 남습니다.',
     afterArchived: '이 프로젝트는 보관되어 있어, 확인을 기록해도 분석을 다시 실행하지 않습니다. 이 실행은 "실패"로 끝나며, 보관을 풀면 새로 분석할 수 있습니다. 확인 기록은 감사 기록에 남습니다.',

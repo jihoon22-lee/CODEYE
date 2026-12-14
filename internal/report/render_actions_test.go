@@ -165,7 +165,7 @@ func TestActionCardsLeadAndCarryTheFixAndTheCheck(t *testing.T) {
 			}
 			// The secondary-path finding and the candidate are not action cards.
 			if strings.Contains(out[:at(Korean.Label("reading.outcome"))], "예제 입력의 검증이 없다") &&
-				strings.Index(out, "예제 입력의 검증이 없다") < strings.Index(out, Korean.Label("actions.secondary")[:len("예제·시험 입력 등에서 발견한 항목")]) {
+				strings.Index(out, "예제 입력의 검증이 없다") < strings.Index(out, Korean.Label("actions.secondary")[:len("테스트·예제 코드의 항목")]) {
 				t.Fatalf("%s %s: a secondary-path finding is shown as an action", detail, name)
 			}
 		}

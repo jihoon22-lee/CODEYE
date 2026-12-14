@@ -7,8 +7,8 @@ var messages = map[string]string{
 	"no_report":       "head %s의 분석에 아직 보고서가 없습니다.",
 	"status":          "상태: %s · 결론: %s",
 	"head":            "분석한 head: %s (base %s)",
-	"head_moved":      "이 분석 뒤 pull request의 head가 %s(으)로 바뀌었습니다. 새 커밋은 아직 분석하지 않았습니다.",
-	"files":           "변경 파일 %d개 중 %d개를 모델에 보냈습니다.",
+	"head_moved":      "이 분석 뒤 pull request의 head가 %s(으)로 바뀌었습니다. 새 커밋은 이 결과에 없습니다.",
+	"files":           "변경 파일 %d개 중 %d개를 AI에 보냈습니다.",
 	"files_no_model":  "AI 검토를 하지 않아 변경 파일 %d개는 정적 분석만 거쳤습니다.",
 	"files_removed":   "삭제된 파일 %d개는 검토하지 않았습니다.",
 	"basis_mixed":     "GitHub이 파일 %d개의 변경 줄을 주지 않아 그 파일은 파일 단위로 셌습니다.",
@@ -16,11 +16,11 @@ var messages = map[string]string{
 	"findings":        "변경 부분의 주요 발견",
 	"diagnostics":     "변경 부분의 도구 진단",
 	"rest":            "그 밖에 변경 부분에 발견 %d건, 도구 진단 %d건이 있고, 변경 밖(기존 코드)에 발견 %d건, 도구 진단 %d건이 있습니다.",
-	"none_in_changes": "변경 부분에서는 발견도 도구 진단도 나오지 않았습니다. 결함이 없다는 뜻은 아닙니다.",
+	"none_in_changes": "변경 부분에서는 발견도 도구 진단도 나오지 않았습니다.",
 	"elsewhere":       "변경 밖(기존 코드)에는 발견 %d건, 도구 진단 %d건이 있습니다.",
 	"gaps":            "분석 공백",
 	"gaps_more":       "그 밖의 공백 %d종",
-	"footer":          "변경 파일을 먼저 검토했습니다. 나머지 코드는 덜 봤을 수 있습니다.",
+	"footer":          "변경 파일을 먼저 검토했습니다.",
 	"report_sentence": "자세한 내용은 CODEYE 보고서에 있습니다.",
 	"report_link":     "자세한 내용은 [CODEYE 보고서](%s)에 있습니다.",
 	"omitted":         "댓글에서 생략한 발견은 %d건입니다.",
@@ -28,7 +28,7 @@ var messages = map[string]string{
 	"finding_link":    "보고서에서 보기",
 	"on_lines":        "변경 줄에 댓글",
 	// The repository settings file (docs/DECISIONS.md A114).
-	"settings_applied":     "기준 커밋 %s의 저장소 설정 파일(.codeye.yml)을 적용했습니다. 변경 파일 %d개를 분석에서 뺐고(분석하지 않음), 도구 진단 %d건을 보고서에서 뺐습니다.",
+	"settings_applied":     "기준 커밋 %s의 저장소 설정 파일(.codeye.yml)을 적용했습니다. 변경 파일 %d개를 분석에서 뺐고, 도구 진단 %d건을 보고서에서 뺐습니다.",
 	"settings_unavailable": "기준 커밋 %s의 저장소 설정 파일을 읽지 못해 설정 없이 분석했습니다.",
 	"settings_changed":     "이 pull request는 저장소 설정 파일(.codeye.yml)을 바꿉니다. 이번 분석은 기준 커밋의 설정을 썼고, 바뀐 설정은 병합한 뒤의 분석부터 적용됩니다.",
 	// The line comments (inline.go) and what the result comment says of them.
@@ -65,7 +65,7 @@ var inlineReasons = map[string]string{
 }
 
 var severities = map[string]string{
-	"critical": "치명",
+	"critical": "매우 높음",
 	"high":     "높음",
 	"medium":   "보통",
 	"low":      "낮음",
