@@ -160,8 +160,9 @@ func aiOnlyGap(r Report, g Gap) bool {
 	return !AIReviewRan(r) && (g.Section == SectionCodeReview || g.Code == "model_not_performed" || g.Code == "overlap_not_assessed")
 }
 
-// countedGaps are the gaps AreaCounts.Gaps counts, in order.
-func countedGaps(r Report) (counted, aiOnly []Gap) {
+// CountedGaps are the gaps AreaCounts.Gaps counts, in order, and the gaps
+// that only say the AI review did not run.
+func CountedGaps(r Report) (counted, aiOnly []Gap) {
 	for _, g := range r.Gaps {
 		if aiOnlyGap(r, g) {
 			aiOnly = append(aiOnly, g)
@@ -292,7 +293,7 @@ func computeAreas(r Report) *AreaCounts {
 	if s := r.Secrets; s != nil {
 		a.Secrets += len(s.WithheldDetections)
 	}
-	counted, _ := countedGaps(r)
+	counted, _ := CountedGaps(r)
 	a.Gaps = len(counted)
 	return a
 }
@@ -438,12 +439,18 @@ func complexityTop(obs []Observation) map[string]bool {
 // providerSecret reports a secrets detection by a rule for one provider's
 // credential format (a code-host token, a cloud or payment key, a private
 // key): such a value is a real credential wherever it sits, so a test path
-// does not put it in reference. Only the generic rules (generic-api-key and
-// the other generic-* entropy and keyword rules) take the test-code grade,
-// as test fixtures fill them with made-up values.
+// does not put it in reference. Only the generic rules take the test-code
+// grade, as test fixtures fill them with made-up values: the generic-*
+// entropy and keyword rules and the rules for a format no provider issues
+// (genericSecretRules).
 func providerSecret(o Observation) bool {
-	return obsdoc.IsSecretTask(o.TaskKey) && !strings.HasPrefix(o.RuleID, "generic-")
+	return obsdoc.IsSecretTask(o.TaskKey) && !strings.HasPrefix(o.RuleID, "generic-") && !slices.Contains(genericSecretRules, o.RuleID)
 }
+
+// genericSecretRules are the gitleaks rules without the generic- prefix
+// that match a format rather than one provider's credential: a password in
+// a curl command line or header, and a JSON Web Token of any issuer.
+var genericSecretRules = []string{"curl-auth-header", "curl-auth-user", "jwt", "jwt-base64"}
 
 // observation grades one unsuppressed observation; the first rule that
 // applies gives the reason.
@@ -487,10 +494,11 @@ var ruffDefault = []string{"E4", "E7", "E9", "F"}
 
 // repository applies the repository's configuration record: what it turns
 // off, and the checks it does not run itself. Without a record nothing
-// applies.
+// applies. A result without a place is read against the settings at the
+// root (and the repository-wide bandit setting).
 func (c gradeContext) repository(o Observation, path string) string {
 	t := c.tools
-	if t == nil || path == "" {
+	if t == nil {
 		return ""
 	}
 	uses := func(tool string) bool { return len(t.Applies(tool, path)) > 0 }
@@ -514,7 +522,7 @@ func (c gradeContext) repository(o Observation, path string) string {
 	case python.BanditID:
 		// A repository that does not run bandit (no bandit configuration,
 		// hook or CI step) did not ask for its results.
-		if !uses(toolsettings.Bandit) {
+		if !runsBandit(t) {
 			return RefExtraCheck
 		}
 	case rustpack.ClippyAnalyzerID:
@@ -551,6 +559,21 @@ func (c gradeContext) repository(o Observation, path string) string {
 		}
 	}
 	return ""
+}
+
+// runsBandit reports a repository that runs bandit: a bandit setting in a
+// file outside test, example and fixture code. A bandit configuration
+// among the fixtures of a test configures no run of the repository.
+func runsBandit(t *toolsettings.Record) bool {
+	for _, f := range t.Files {
+		if record.ResultPathClass(f.Path) != "" {
+			continue
+		}
+		if slices.ContainsFunc(f.Settings, func(s toolsettings.Setting) bool { return s.Tool == toolsettings.Bandit }) {
+			return true
+		}
+	}
+	return false
 }
 
 // ruffSelects reports a rule code matched by one of ruff's selectors: ALL,

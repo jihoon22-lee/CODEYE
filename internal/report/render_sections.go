@@ -695,7 +695,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	} else {
 		// The one gap count; the gaps that only say the AI review did not
 		// run fold under the line that says so.
-		counted, aiOnly := countedGaps(r)
+		counted, aiOnly := CountedGaps(r)
 		gp := secPart{Paras: []string{tf(l, "reading.gaps_count", groupedCount(areas.Gaps)), l.Label("gaps.lead")}, Table: gapTable(counted), Empty: l.Label("gaps.none")}
 		if len(aiOnly) > 0 {
 			gp.Parts = []secPart{{Fold: tf(l, "gaps.ai_only", len(aiOnly)), Table: gapTable(aiOnly)}}

@@ -178,8 +178,22 @@ func TestCommentShowsTheStoredAreaCounts(t *testing.T) {
 	if strings.Contains(body, "#### "+msg("findings")) || strings.Contains(body, "#### "+msg("diagnostics")) {
 		t.Errorf("reference results are listed:\n%s", body)
 	}
+	// The gap list leaves out the gaps that only say the AI review did not
+	// run, as the report's one gap count does (TC-1258); an earlier
+	// revision lists every gap.
+	r.Coverage.AIReview.Status = report.AIReviewNotPerformed
+	r.Gaps = []report.Gap{{Section: report.SectionCodeReview, Code: "model_not_performed"}, {Section: "environment", Code: "dependency_unavailable"}}
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	aiGap := report.Korean.Label("section."+report.SectionCodeReview) + ": "
+	if strings.Contains(body, aiGap) || !strings.Contains(body, report.Korean.Label("section.environment")+": ") {
+		t.Errorf("graded gap list is not the counted gaps:\n%s", body)
+	}
 	r.Summary.Areas = nil
-	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); strings.Contains(body, "AI 코드 검토 ") {
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	if strings.Contains(body, "AI 코드 검토 ") {
 		t.Errorf("an earlier revision has an area line:\n%s", body)
+	}
+	if !strings.Contains(body, aiGap) {
+		t.Errorf("an earlier revision's gap list lacks the AI review gap:\n%s", body)
 	}
 }

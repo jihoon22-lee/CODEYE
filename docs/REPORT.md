@@ -552,12 +552,12 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 | 참고 이유 | 화면 이름 | 조건(위에서부터 처음 맞는 것) |
 |---|---|---|
-| `test_or_example_code` | 테스트·예제 코드 | 결과의 파일(구조 지표는 맞은편 파일까지)이 테스트·예제 코드다. AI 항목은 검토가 그 까닭으로 보류한 것도 포함한다. 비밀정보 탐지는 일반 규칙(`generic-api-key` 등 `generic-*`)만 해당한다. 공급자의 인증정보 형식(코드 호스트 토큰, 클라우드·결제 키, 개인 키 등)은 어느 경로에서든 기본 목록이다. |
+| `test_or_example_code` | 테스트·예제 코드 | 결과의 파일(구조 지표는 맞은편 파일까지)이 테스트·예제 코드다. AI 항목은 검토가 그 까닭으로 보류한 것도 포함한다. 비밀정보 탐지는 일반 규칙(`generic-api-key` 등 `generic-*`)과 공급자가 없는 형식의 규칙(`curl-auth-header`·`curl-auth-user`·`jwt`·`jwt-base64`)만 해당한다. 공급자의 인증정보 형식(코드 호스트 토큰, 클라우드·결제 키, 개인 키 등)은 어느 경로에서든 기본 목록이다. |
 | `less_complex` | 덜 복잡한 함수 | 복잡도 결과 중 제품 코드에서 가장 복잡한 함수 10개(`ComplexityDefaultTop`) 밖이다. |
 | `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. |
 | `merged_into_ai_item` | AI 항목으로 합침 | 분류가 문제로 본 묶음이 기본 목록의 AI 항목이 되었다. 그 AI 항목이 이 진단을 대신한다. |
 | `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. |
-| `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. |
+| `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. |
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |
 | `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. |
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |

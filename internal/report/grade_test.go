@@ -134,6 +134,26 @@ func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
 			t.Errorf("bandit %s in a repository that runs it: %q, want %q", level, got, want)
 		}
 	}
+	// A bandit configuration among test fixtures configures no run of the
+	// repository, and a result without a place is graded too.
+	fixture := &toolsettings.Record{Files: []toolsettings.File{{Path: "fixtures/python/config/.bandit", SHA256: strings.Repeat("a", 64),
+		Settings: []toolsettings.Setting{{Tool: toolsettings.Bandit}}}}, Unread: []toolsettings.Unread{}}
+	nowhere := confident("u", "MEDIUM")
+	nowhere.Location = nil
+	for name, x := range map[string]struct {
+		tools *toolsettings.Record
+		o     Observation
+		want  string
+	}{
+		"fixture configuration":            {fixture, confident("f", "MEDIUM"), RefExtraCheck},
+		"no place, no configuration":       {&toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}, nowhere, RefExtraCheck},
+		"no place, the repository runs it": {runs, nowhere, ""},
+	} {
+		g := gradeContext{tools: x.tools, triage: map[string]string{}, top: map[string]bool{}}
+		if got := g.observation(x.o); got != x.want {
+			t.Errorf("bandit, %s: %q, want %q", name, got, x.want)
+		}
+	}
 	// The confidence is stored from builder 36 only, as a short word.
 	r := exampleReport(t)
 	i := slices.IndexFunc(r.Observations, func(o Observation) bool { return o.Metric == nil })
@@ -714,7 +734,7 @@ func TestOneNumberPerArea(t *testing.T) {
 			}
 		}
 		// The gaps: one number everywhere.
-		counted, aiOnly := countedGaps(r)
+		counted, aiOnly := CountedGaps(r)
 		if a.Gaps != len(counted) || v.KeyFacts().Gaps != a.Gaps || a.Gaps > 0 && v.NavCount(SectionGaps) != groupedCount(a.Gaps) {
 			t.Errorf("%s: gaps stored %d, counted %d, tile %d, navigation %q", path, a.Gaps, len(counted), v.KeyFacts().Gaps, v.NavCount(SectionGaps))
 		}
@@ -803,6 +823,11 @@ func TestProviderSecretsStayOnTheDefaultListInTestCode(t *testing.T) {
 		{gradeObs("s5", "any.gitleaks", "gitleaks", "generic-api-key", "tests/test_client.py", 4), RefTestCode},
 		{gradeObs("s6", "any.gitleaks", "gitleaks", "github-pat", "src/client.py", 3), ""},
 		{gradeObs("s7", "go.staticcheck", "staticcheck", "SA4006", "src/app_test.go", 9), RefTestCode},
+		// A format no provider issues is generic: a password in a curl
+		// command, a JSON Web Token of any issuer.
+		{gradeObs("s8", "any.gitleaks", "gitleaks", "curl-auth-user", "tests/test_client.py", 5), RefTestCode},
+		{gradeObs("s9", "any.gitleaks", "gitleaks", "jwt", "fixtures/token.json", 1), RefTestCode},
+		{gradeObs("s10", "any.gitleaks", "gitleaks", "jwt", "src/client.py", 1), ""},
 	} {
 		if got := g.observation(c.o); got != c.want {
 			t.Errorf("%s %s at %s: %q, want %q", c.o.Tool, c.o.RuleID, c.o.Location.Path, got, c.want)

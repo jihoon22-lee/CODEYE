@@ -403,12 +403,18 @@ func rank(m map[string]int, k string, missing int) int {
 }
 
 // gapLines are the report's gaps grouped by section and code, most
-// frequent first, at most maxGaps lines.
+// frequent first, at most maxGaps lines. A graded report (builder 36 on)
+// lists the gaps its one gap count counts: the gaps that only say the AI
+// review did not run are left out, as on the report's first screen.
 func gapLines(r *report.Report) []string {
 	type key struct{ section, code string }
 	count := map[key]int{}
 	var keys []key
-	for _, g := range r.Gaps {
+	gaps := r.Gaps
+	if r.Summary.Areas != nil {
+		gaps, _ = report.CountedGaps(*r)
+	}
+	for _, g := range gaps {
 		k := key{g.Section, g.Code}
 		if count[k] == 0 {
 			keys = append(keys, k)
