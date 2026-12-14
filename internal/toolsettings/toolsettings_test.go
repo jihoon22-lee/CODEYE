@@ -179,3 +179,42 @@ func TestRecordKeepsNoValuePattern(t *testing.T) {
 		t.Error("a credential-shaped path pattern was accepted")
 	}
 }
+
+// TC-1262: a repository uses bandit when it configures it (.bandit, a
+// bandit YAML file, [tool.bandit]) or runs it from a hook or CI file, read
+// as text for the word. Such a setting applies to every path; a CI file
+// that does not name bandit sets nothing.
+func TestBanditUseIsReadFromConfigHooksAndCI(t *testing.T) {
+	for p, want := range map[string]string{
+		".bandit": ".bandit", "bandit.yaml": ".bandit", "sub/.bandit.yml": ".bandit",
+		".pre-commit-config.yaml": "ci", ".github/workflows/lint.yml": "ci", ".gitlab-ci.yml": "ci", "tox.ini": "ci",
+		"sub/.pre-commit-config.yaml": "", ".github/lint.yml": "", "docs/workflows/a.yml": "",
+	} {
+		if got, ok := kindOf(p); ok != (want != "") || ok && got != want {
+			t.Errorf("%s: kind %q %v, want %q", p, got, ok, want)
+		}
+	}
+	for i, c := range []struct {
+		kind, text string
+		want       []Setting
+	}{
+		{".bandit", "[bandit]\nskips = B101\n", []Setting{{Tool: Bandit}}},
+		{"pyproject.toml", "[tool.bandit]\nexclude_dirs = [\"tests\"]\n[tool.mypy]\n", []Setting{{Tool: Bandit}, {Tool: Mypy}}},
+		{"ci", "repos:\n  - repo: https://github.com/PyCQA/bandit\n    hooks:\n      - id: bandit\n", []Setting{{Tool: Bandit}}},
+		{"ci", "jobs:\n  lint:\n    steps:\n      - run: bandit -r src\n", []Setting{{Tool: Bandit}}},
+		{"ci", "jobs:\n  lint:\n    steps:\n      - run: ruff check . && echo no-bandit-here\n", nil},
+		{"ci", "steps:\n  - run: pytest\n", nil},
+	} {
+		got, err := parse(c.kind, []byte(c.text))
+		if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("case %d: %#v %v, want %#v", i, got, err, c.want)
+		}
+	}
+	r := Record{Files: []File{{Path: ".github/workflows/lint.yml", SHA256: strings.Repeat("a", 64), Settings: []Setting{{Tool: Bandit}}}}, Unread: []Unread{}}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Applies(Bandit, "pkg/app/main.py")) != 1 {
+		t.Error("a CI step that runs bandit does not apply to the repository's code")
+	}
+}

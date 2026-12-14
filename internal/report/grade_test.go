@@ -65,8 +65,8 @@ func TestGradeObservationRules(t *testing.T) {
 		{gradeObs("o17", "any.gitleaks", "gitleaks", "generic-api-key", "docs/setup.md", 4), RefRepositoryOff, ""},
 		{gradeObs("o18", "any.gitleaks", "gitleaks", "jwt", "app/conf.go", 7), RefRepositoryOff, ""},
 		{gradeObs("o19", "any.gitleaks", "gitleaks", "jwt", "app/conf.go", 8), "", ""},
-		{bandit, RefLowSeverity, RefLowSeverity},
-		{banditMedium, "", ""},
+		{bandit, RefExtraCheck, RefLowSeverity}, // the record runs no bandit (TC-1262)
+		{banditMedium, RefExtraCheck, ""},
 		{gradeObs("o20", "go.vet", "go-vet", "printf", "", 0), "", ""},
 	}
 	for _, c := range cases {
@@ -85,9 +85,9 @@ func TestGradeObservationRules(t *testing.T) {
 // TC-1254: deprecation notices go to reference as deprecated_api by their
 // severity family in every tool that has one, the noise list's rules as
 // noisy_rule, and a bandit result bandit itself is not confident of
-// (raw_confidence LOW) as tool_low_severity; with or without a
-// configuration record. A bandit result of higher confidence, and a
-// confidence other tools do not give, change nothing.
+// (raw_confidence LOW) as tool_low_severity when there is no configuration
+// record or the repository runs bandit. A bandit result of higher
+// confidence, and a confidence other tools do not give, change nothing.
 func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
 	confident := func(id, level string) Observation {
 		o := gradeObs(id, "python.bandit", "bandit", "B608", "app/db.py", 3)
@@ -108,9 +108,10 @@ func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
 		{gradeObs("n1", "javascript.eslint", "eslint", "no-control-regex", "web/src/a.ts", 1), RefNoisyRule, RefNoisyRule},
 		{gradeObs("n2", "javascript.eslint", "eslint", "no-empty", "web/src/a.ts", 1), "", ""},
 		{gradeObs("n3", "javascript.eslint", "eslint", "no-control-regex", "web/src/a_test.ts", 1), RefTestCode, RefTestCode},
-		{confident("c1", "LOW"), RefLowSeverity, RefLowSeverity},
-		{confident("c2", "MEDIUM"), "", ""},
-		{confident("c3", "HIGH"), "", ""},
+		// A repository that does not run bandit did not ask for it (TC-1262).
+		{confident("c1", "LOW"), RefLowSeverity, RefExtraCheck},
+		{confident("c2", "MEDIUM"), "", RefExtraCheck},
+		{confident("c3", "HIGH"), "", RefExtraCheck},
 	}
 	for _, c := range cases {
 		for _, x := range []struct {
@@ -121,6 +122,16 @@ func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
 			if got := g.observation(c.o); got != x.want {
 				t.Errorf("%s %s %s (record %v): %q, want %q", c.o.ID, c.o.Tool, c.o.RuleID, x.tools != nil, got, x.want)
 			}
+		}
+	}
+	// TC-1262: a repository that runs bandit (here from a CI step) has its
+	// results graded by bandit's own severity and confidence.
+	runs := &toolsettings.Record{Files: []toolsettings.File{{Path: ".github/workflows/lint.yml", SHA256: strings.Repeat("a", 64),
+		Settings: []toolsettings.Setting{{Tool: toolsettings.Bandit}}}}, Unread: []toolsettings.Unread{}}
+	for level, want := range map[string]string{"LOW": RefLowSeverity, "MEDIUM": "", "HIGH": ""} {
+		g := gradeContext{tools: runs, triage: map[string]string{}, top: map[string]bool{}}
+		if got := g.observation(confident("b", level)); got != want {
+			t.Errorf("bandit %s in a repository that runs it: %q, want %q", level, got, want)
 		}
 	}
 	// The confidence is stored from builder 36 only, as a short word.
@@ -770,5 +781,31 @@ func TestSecretsSectionSplitsDefaultAndReference(t *testing.T) {
 	b = v.Sections[slices.IndexFunc(v.Sections, func(b secBlock) bool { return b.ID == SectionSecrets })]
 	if list := b.Parts[len(b.Parts)-1]; len(list.Table.Rows) != 2 || len(list.Parts) != 0 {
 		t.Errorf("builder 35 lists %d, folds %d", len(list.Table.Rows), len(list.Parts))
+	}
+}
+
+// TC-1263: a secrets detection in test or example code goes to reference
+// only for a generic rule (generic-api-key and the other generic-* rules,
+// which fixtures fill with made-up values). A provider's credential format
+// (code-host token, cloud or payment key, private key) stays on the default
+// list in every path, and other tools' results in test code are reference
+// as before.
+func TestProviderSecretsStayOnTheDefaultListInTestCode(t *testing.T) {
+	g := gradeContext{tools: &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}, triage: map[string]string{}, top: map[string]bool{}}
+	for _, c := range []struct {
+		o    Observation
+		want string
+	}{
+		{gradeObs("s1", "any.gitleaks", "gitleaks", "github-pat", "tests/test_client.py", 3), ""},
+		{gradeObs("s2", "any.gitleaks", "gitleaks", "aws-access-token", "fixtures/conf.json", 2), ""},
+		{gradeObs("s3", "any.gitleaks", "gitleaks", "stripe-access-token", "src/app_test.go", 9), ""},
+		{gradeObs("s4", "any.gitleaks", "gitleaks", "private-key", "testdata/key", 1), ""},
+		{gradeObs("s5", "any.gitleaks", "gitleaks", "generic-api-key", "tests/test_client.py", 4), RefTestCode},
+		{gradeObs("s6", "any.gitleaks", "gitleaks", "github-pat", "src/client.py", 3), ""},
+		{gradeObs("s7", "go.staticcheck", "staticcheck", "SA4006", "src/app_test.go", 9), RefTestCode},
+	} {
+		if got := g.observation(c.o); got != c.want {
+			t.Errorf("%s %s at %s: %q, want %q", c.o.Tool, c.o.RuleID, c.o.Location.Path, got, c.want)
+		}
 	}
 }

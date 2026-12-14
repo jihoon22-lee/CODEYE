@@ -435,6 +435,16 @@ func complexityTop(obs []Observation) map[string]bool {
 	return top
 }
 
+// providerSecret reports a secrets detection by a rule for one provider's
+// credential format (a code-host token, a cloud or payment key, a private
+// key): such a value is a real credential wherever it sits, so a test path
+// does not put it in reference. Only the generic rules (generic-api-key and
+// the other generic-* entropy and keyword rules) take the test-code grade,
+// as test fixtures fill them with made-up values.
+func providerSecret(o Observation) bool {
+	return obsdoc.IsSecretTask(o.TaskKey) && !strings.HasPrefix(o.RuleID, "generic-")
+}
+
 // observation grades one unsuppressed observation; the first rule that
 // applies gives the reason.
 func (c gradeContext) observation(o Observation) string {
@@ -442,7 +452,7 @@ func (c gradeContext) observation(o Observation) string {
 	if o.Location != nil {
 		path = o.Location.Path
 	}
-	if path != "" && record.ResultPathClass(path) != "" {
+	if path != "" && record.ResultPathClass(path) != "" && !providerSecret(o) {
 		return RefTestCode
 	}
 	if o.Metric != nil {
@@ -499,6 +509,12 @@ func (c gradeContext) repository(o Observation, path string) string {
 		}
 	case "go.errcheck":
 		if !uses(toolsettings.Golangci) {
+			return RefExtraCheck
+		}
+	case python.BanditID:
+		// A repository that does not run bandit (no bandit configuration,
+		// hook or CI step) did not ask for its results.
+		if !uses(toolsettings.Bandit) {
 			return RefExtraCheck
 		}
 	case rustpack.ClippyAnalyzerID:

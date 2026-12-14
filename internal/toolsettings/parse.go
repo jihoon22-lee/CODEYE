@@ -47,9 +47,20 @@ func parse(kind string, b []byte) ([]Setting, error) {
 		return gitleaksConfig(b)
 	case ".gitleaksignore":
 		return gitleaksIgnore(b)
+	case ".bandit":
+		return []Setting{{Tool: Bandit}}, nil
+	case "ci":
+		// A hook or CI file that names bandit runs it; the file is text,
+		// read for the word only.
+		if banditWord.Match(b) {
+			return []Setting{{Tool: Bandit}}, nil
+		}
+		return nil, nil
 	}
 	return nil, nil
 }
+
+var banditWord = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_-])bandit([^A-Za-z0-9_-]|$)`)
 
 func pyproject(b []byte) ([]Setting, error) {
 	ruff := Setting{Tool: Ruff}
@@ -60,6 +71,8 @@ func pyproject(b []byte) ([]Setting, error) {
 			seen[Mypy] = true
 		case table == "tool.pyright" || strings.HasPrefix(table, "tool.pyright."):
 			seen[Pyright] = true
+		case table == "tool.bandit" || strings.HasPrefix(table, "tool.bandit."):
+			seen[Bandit] = true
 		case table == "tool.ruff" || table == "tool.ruff.lint":
 			seen[Ruff] = true
 			return ruffKey(&ruff, key, v)
@@ -68,7 +81,7 @@ func pyproject(b []byte) ([]Setting, error) {
 		}
 		return nil
 	}, func(table string) {
-		for _, t := range []string{"tool.mypy", "tool.pyright", "tool.ruff"} {
+		for _, t := range []string{"tool.bandit", "tool.mypy", "tool.pyright", "tool.ruff"} {
 			if table == t || strings.HasPrefix(table, t+".") {
 				seen[strings.TrimPrefix(t, "tool.")] = true
 			}
@@ -78,6 +91,9 @@ func pyproject(b []byte) ([]Setting, error) {
 		return nil, err
 	}
 	var out []Setting
+	if seen[Bandit] {
+		out = append(out, Setting{Tool: Bandit})
+	}
 	if seen[Mypy] {
 		out = append(out, Setting{Tool: Mypy})
 	}

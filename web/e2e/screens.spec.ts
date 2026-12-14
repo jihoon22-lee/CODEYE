@@ -85,9 +85,9 @@ for (const width of [390, 1440]) {
       const index = article.locator('.report-finding-index');
       const actions = article.locator('.report-actions');
       await expect(index).toBeVisible();
-      if (width < 640) expect(await top(index)).toBeLessThan(await top(actions));
-      else {
-        expect(await top(actions)).toBeLessThan(await top(index));
+      // The items to check first come before the finding list at every width.
+      expect(await top(actions)).toBeLessThan(await top(index));
+      if (width >= 640) {
         // Two columns: the items to check first and the side column start on the same band.
         const side = (await article.locator('.report-overview-side').boundingBox())!;
         const first = (await actions.boundingBox())!;

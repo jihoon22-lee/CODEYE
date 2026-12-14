@@ -26,8 +26,9 @@ func validGrades(r Report, x *rules) error {
 			return invalidf("observation %s reference grade is invalid", o.ID)
 		}
 		// At build time a diagnostic in test or example code is graded so
-		// (the first rule of grading); reading checks only the codes.
-		if x != nil && graded && !o.Suppressed && o.Location != nil && x.resultPathClass(o.Location.Path) != "" && o.Reference != RefTestCode {
+		// (the first rule of grading) unless it is a provider's secret
+		// format; reading checks only the codes.
+		if x != nil && graded && !o.Suppressed && o.Location != nil && x.resultPathClass(o.Location.Path) != "" && o.Reference != RefTestCode && !providerSecret(o) {
 			return invalidf("observation %s in test or example code is not graded so", o.ID)
 		}
 	}

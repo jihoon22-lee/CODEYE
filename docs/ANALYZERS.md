@@ -649,8 +649,8 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다(이전 워커·작업에는 기록이 없다). 패키지는 `internal/toolsettings`다.
 
-- **읽는 파일.** 스냅샷 manifest에 포함된 파일 가운데 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`인 것과 루트의 `.gitleaks.toml`·`.gitleaksignore`. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다. 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다. 파일마다 256 KiB, 256개, 항목 512개까지다.
-- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 있는지만 기록한다. pyright·mypy·golangci도 있는지만 기록한다.
+- **읽는 파일.** 스냅샷 manifest에 포함된 파일 가운데 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`인 것, `.github/workflows`·`.circleci`의 YAML, 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다. 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다. 파일마다 256 KiB, 256개, 항목 512개까지다.
+- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 있는지만 기록한다. pyright·mypy·golangci·bandit도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다.
 - **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
 - **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
 - **쓰임.** 보고서 생성기가 결과를 기본 목록과 참고로 나누는 데만 쓴다([기본 목록과 참고](REPORT.md#기본-목록과-참고)). 분석기 실행 인자, 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않는다(TC-1247). 대상 저장소의 설정은 분석 자료일 뿐 플랫폼 정책을 바꾸지 못한다.

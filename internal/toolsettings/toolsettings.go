@@ -1,6 +1,6 @@
 // Package toolsettings reads what a repository's own configuration files
 // say about the analyzers CODEYE runs (docs/DECISIONS.md A143): whether the
-// repository sets up ESLint, pyright, mypy or golangci-lint at all, which
+// repository sets up ESLint, pyright, mypy, golangci-lint or bandit at all, which
 // ruff and clippy rules it turns on and off, and which places its gitleaks
 // allowlist and ignore file exempt.
 //
@@ -35,9 +35,10 @@ const (
 	Ruff     = "ruff"
 	Clippy   = "clippy"
 	Gitleaks = "gitleaks"
+	Bandit   = "bandit"
 )
 
-var tools = []string{Clippy, ESLint, Gitleaks, Golangci, Mypy, Pyright, Ruff}
+var tools = []string{Bandit, Clippy, ESLint, Gitleaks, Golangci, Mypy, Pyright, Ruff}
 
 // Why a configuration file was not read (Unread.Reason).
 const (
@@ -125,6 +126,14 @@ func kindOf(p string) (string, bool) {
 		return ".golangci", true
 	case ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml":
 		return ".eslintrc", true
+	case ".bandit", "bandit.yaml", "bandit.yml", ".bandit.yaml", ".bandit.yml":
+		return ".bandit", true
+	case ".pre-commit-config.yaml", ".pre-commit-config.yml", ".gitlab-ci.yml", "azure-pipelines.yml", "tox.ini":
+		// Hook and CI files are read for whether they run bandit.
+		return "ci", p == base
+	}
+	if dir := path.Dir(p); (dir == ".github/workflows" || dir == ".circleci") && (path.Ext(base) == ".yml" || path.Ext(base) == ".yaml") {
+		return "ci", true
 	}
 	if strings.HasPrefix(base, "eslint.config.") {
 		switch path.Ext(base) {

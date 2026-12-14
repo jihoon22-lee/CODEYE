@@ -111,7 +111,9 @@ func Consistent(r Record, m source.Manifest) bool {
 
 // Applies returns the settings of tool that apply to file p, the nearest
 // file first: those of files in p's directory or above it. gitleaks
-// settings live at the root and apply everywhere.
+// settings live at the root and apply everywhere; a bandit setting (a
+// bandit configuration, a hook or a CI file that runs bandit) says the
+// repository uses bandit and applies everywhere too.
 func (r Record) Applies(tool, p string) []Setting {
 	type found struct {
 		depth int
@@ -120,7 +122,7 @@ func (r Record) Applies(tool, p string) []Setting {
 	var list []found
 	for _, f := range r.Files {
 		dir := path.Dir(f.Path)
-		if dir != "." && !strings.HasPrefix(p, dir+"/") {
+		if dir != "." && tool != Bandit && !strings.HasPrefix(p, dir+"/") {
 			continue
 		}
 		for _, s := range f.Settings {

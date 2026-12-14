@@ -558,10 +558,10 @@
 
 /* overview: the items to check first and the table of what each part did, the limits and the folded
    groups sit side by side; the list of every finding runs below them at the full width, one line per
-   finding. A narrow window stacks them: the finding list first. */
+   finding. A narrow window stacks them: the items to check first, then the finding list. */
 .web-report .report-overview-cols { display: flex; flex-direction: column; gap: 0 1.5rem; }
 .web-report .report-overview-cols > * { min-width: 0; }
-.web-report .report-overview-cols > .report-finding-index { order: -1; margin-top: .6rem; }
+.web-report .report-overview-cols > .report-finding-index { order: 0; margin-top: .6rem; }
 .web-report .report-overview-cols > .report-overview-side { order: 1; }
 @container codeye-report (min-width: 66rem) {
   .web-report .report-overview-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }

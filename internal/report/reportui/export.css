@@ -504,7 +504,7 @@
 /* --- wide reading layout (docs/DECISIONS.md A132) ------------------------------------
    The same composition as the web report: the result in numbers beside the title, the items to
    check first beside the table of what each part did, and the list of every finding under them at
-   the full width. A narrow page is one column with the finding list first. These rules repeat the
+   the full width. A narrow page is one column: the items to check first, then the finding list. These rules repeat the
    web report's `.web-report` rules (web/src/report.css) for the saved page, which does not load
    that file. */
 .review-theme.report-export .report-keyfacts { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
@@ -561,7 +561,7 @@
 
 .review-theme.report-export .report-overview-cols { display: flex; flex-direction: column; gap: 0 1.5rem; }
 .review-theme.report-export .report-overview-cols > * { min-width: 0; }
-.review-theme.report-export .report-overview-cols > .report-finding-index { order: -1; margin-top: .6rem; }
+.review-theme.report-export .report-overview-cols > .report-finding-index { order: 0; margin-top: .6rem; }
 .review-theme.report-export .report-overview-cols > .report-overview-side { order: 1; }
 @container codeye-report (min-width: 66rem) {
   .review-theme.report-export .report-overview-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
