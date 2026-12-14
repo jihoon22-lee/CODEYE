@@ -22,7 +22,9 @@ function load(doc: unknown) {
 
 describe('summary grouping', () => {
   it('links only recorded Go dependency graphs from the summary with their measured scope', () => {
+    // The Go graph row of a revision before builder 36; a graded one shows the area counts.
     const report = load(sectioned);
+    delete report.areas;
     const metrics = report.sections!.metrics;
     metrics.goDependencies = [];
     const graph = () => readingSummary(report).find(row => row.label === t.reading.goGraphLabel);

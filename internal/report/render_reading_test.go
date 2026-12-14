@@ -149,7 +149,7 @@ func TestEmptyCodeReadingUsesAcceptedCodeEvidence(t *testing.T) {
 
 func TestDocumentReadingLabelsPartialStoredCitation(t *testing.T) {
 	r := exampleReport(t)
-	r.Builder.Version = "17"
+	atBuilder(&r, "17")
 	r.Inputs.SourceKind = "git"
 	r.Inputs.CommitSHA = strPtr(strings.Repeat("9", 40))
 	r.Project = &ProjectInfo{Name: "Billing", Source: "https://github.com/example/billing"}

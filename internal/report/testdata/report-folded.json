@@ -479,9 +479,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "9b4e346c7123e3a3d03a395237c412ec52a2e163c20942e38b340ec04845092f",
+    "input_digest": "4e852f93e0fdcb2b36ba1cce1ed585c7a9bff48bc352e215deeb1dbd08b1e6de",
     "result_manifest_artifact_id": null,
-    "version": "35"
+    "version": "36"
   },
   "code_review": {
     "accepted_calls": 14,
@@ -4992,24 +4992,7 @@
       ],
       "lead": "none_found",
       "mismatches": [],
-      "notes": [
-        {
-          "code": "review_scope",
-          "scope": {
-            "primary": 39,
-            "primary_sent": 39,
-            "secondary": 0,
-            "secondary_sent": 0
-          }
-        },
-        {
-          "code": "none_not_a_proof"
-        },
-        {
-          "code": "others_candidates",
-          "count": 6
-        }
-      ],
+      "notes": [],
       "notices": [],
       "remaining_attention": [
         {
@@ -5288,6 +5271,15 @@
   "status": "partial",
   "summary": {
     "actionable_findings": 0,
+    "areas": {
+      "code_review": 6,
+      "duplication": 0,
+      "gaps": 9,
+      "reference": 0,
+      "secrets": 0,
+      "static_analysis": 0,
+      "structure": 0
+    },
     "pending_candidates": 6,
     "priorities": [
       "review_investigate_1",

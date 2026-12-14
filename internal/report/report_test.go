@@ -679,7 +679,11 @@ func TestFormatsShowSameCounts(t *testing.T) {
 	sections := 0
 	for _, s := range back.Overview.Sections {
 		for k, n := range s.Counts {
-			if s.Key == SectionGaps {
+			// A graded revision's structure and secrets sections show the
+			// area's stored count instead, and an AI review that did not run
+			// is one line (docs/REPORT.md#기본-목록과-참고).
+			if s.Key == SectionGaps || back.Summary.Areas != nil && (s.Key == SectionMetrics || s.Key == SectionSecrets ||
+				s.Key == SectionCodeReview && !AIReviewRan(back)) {
 				continue
 			}
 			sections++
@@ -755,7 +759,7 @@ func TestRenderingEscapesHostileText(t *testing.T) {
 	// The sectioned layout (6 observation columns) and the flat layout of
 	// older revisions (7 columns) both keep their table structure.
 	flat := r
-	flat.Builder.Version = "4"
+	atBuilder(&flat, "4")
 	flat.Overview, flat.Environment, flat.Documents, flat.StaticAnalysis, flat.Metrics, flat.Secrets, flat.CodeReview, flat.Gaps = nil, nil, nil, nil, nil, nil, nil, nil
 	for rep, pipes := range map[*Report]int{&r: 7, &flat: 8} {
 		md := string(RenderMarkdown(*rep, Digest(b), Korean))

@@ -624,6 +624,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 문서가 성공인데 DB가 아니면 DB를 따르고 제약을 남긴다.
 3. 문서의 각 실행은 워커가 기록한 실행이어야 한다. stdout·stderr artifact의 SHA-256·크기, 성공 task의 exit code를 대조한다.
 4. `raw_severity`는 짧은 단어(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)일 때만 보고서 관찰로 옮긴다.
+   - 도구 자신의 확신도 `raw_confidence`(같은 모양의 짧은 단어, bandit만 쓴다)는 envelope 검증이 모양을 확인하고 생성기 36부터 보고서 관찰로 옮긴다.
    - byte가 아닌 열은 0으로 두고 제약을 남긴다.
 5. manifest와 맞고 억제되지 않은 비지표 관찰은 **검토 전 도구 finding**이 된다.
    - severity는 [기본 심각도](#기본-심각도) 표가 정한다.
@@ -643,6 +644,16 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 행에는 `rule_context`를 기록한다.
 
 거부된 envelope는 `artifact_rejected:<key>` 제약이 되고, 그 task는 해석되지 않은 것으로, 처리 파일 수는 미확정으로 처리한다.
+
+### 저장소 설정 기록
+
+워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다(이전 워커·작업에는 기록이 없다). 패키지는 `internal/toolsettings`다.
+
+- **읽는 파일.** 스냅샷 manifest에 포함된 파일 가운데 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`인 것, `.github/workflows`·`.circleci`의 YAML, 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다. 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다. 파일마다 256 KiB, 256개, 항목 512개까지다.
+- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 있는지만 기록한다. pyright·mypy·golangci·bandit도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다. 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
+- **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
+- **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
+- **쓰임.** 보고서 생성기가 결과를 기본 목록과 참고로 나누는 데만 쓴다([기본 목록과 참고](REPORT.md#기본-목록과-참고)). 분석기 실행 인자, 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않는다(TC-1247). 대상 저장소의 설정은 분석 자료일 뿐 플랫폼 정책을 바꾸지 못한다.
 
 ### 기본 심각도
 
@@ -765,7 +776,15 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 기본 심각도는 표에 없던 때와 같은 low 상한이다.
   - 이 검출기가 실제 코드에서 보고하는 것을 재지 않았다.
   - 포함 검사를 거친 음성 fixture에서 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고됐다.
-- bandit·clang-tidy 표는 바꾸지 않았다.
+- clang-tidy 표는 바꾸지 않았다.
+
+**bandit 표 2**:
+
+- bandit은 결과마다 자기 등급(`HIGH`·`MEDIUM`·`LOW`)을 매긴다. 표는 도구 등급별 **최고 심각도**(`GradeCaps`)를 두어, 계열이 정한 기본 심각도가 bandit 자신의 등급보다 높으면 bandit의 등급(high·medium·low)을 쓴다.
+  - 예: `B608`(SQL 문자열 조립)은 계열로는 `injection`(high)이지만 bandit은 `MEDIUM`으로 보고하므로 medium이다.
+  - 소유자 프로젝트 여섯 개의 기본 목록에서 판정한 `B608` 4건은 모두 틀렸다. CODEYE가 도구보다 높게 매길 근거는 없다.
+  - 이렇게 정한 심각도의 사유는 별도의 고정 문장(`grade_capped`)이다. 경로 규칙은 그 뒤에 적용한다.
+- 표 버전이 바뀌었으므로 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
 
 ### 규칙 문맥과 소스 안 억제
 
@@ -1903,7 +1922,7 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.
 - 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
-- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다.
+- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다. `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다(결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다). 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
 
 ### Python import 계약
 

@@ -8,10 +8,12 @@ import (
 
 // The names a reader sees (docs/REPORT.md#용어): one name per thing across the web, the
 // exports and the PR comment. The names that were replaced must not come back in the
-// rendered example reports, and the current ones must be there.
+// rendered example reports, and the current ones must be there (TC-1253: the AI
+// judgements, the judgement, the conclusion and "먼저 확인할 항목" by their plain names).
 var (
-	retiredNames = []string{"코드 분석(모델 검토)", "모델 검토", "모델 조사", "구조·중복 지표", "환경 분석", "문서 분석", "분석기 실행", "소스 사본 준비"}
-	currentNames = []string{"AI 코드 검토", "AI 코드 검토 범위", "구조·중복", "비밀정보", "분석 공백", "정적 분석"}
+	retiredNames = []string{"코드 분석(모델 검토)", "모델 검토", "모델 조사", "구조·중복 지표", "환경 분석", "문서 분석", "분석기 실행", "소스 사본 준비",
+		"근거 있음", "미검증", "반증됨", "품질 판정", "사람 판정", "조치 항목", "원시 도구 관찰"}
+	currentNames = []string{"AI 코드 검토", "AI 코드 검토 범위", "구조·중복", "비밀정보", "분석 공백", "정적 분석", "문제 의심", "문제 아님", "먼저 확인할 항목", "참고"}
 )
 
 func TestExampleReportsUseTheCurrentNames(t *testing.T) {

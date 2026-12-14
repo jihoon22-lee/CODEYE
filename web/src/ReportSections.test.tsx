@@ -376,6 +376,7 @@ describe('analysis sections', () => {
   it('counts only successful accepted regular diagnostics in both static summaries', () => {
     const doc = example('report.json');
     const report = parseAnalysisReport(doc, doc.run_id);
+    delete report.areas; // the task-count row of a revision before builder 36
     const sections = report.sections!;
     const source = sections.staticAnalysis.languages.flatMap(language => language.tools)[0];
     const tools = Array.from({length: 119}, (_, index) => ({
@@ -417,6 +418,7 @@ describe('analysis sections', () => {
   it('shows primary action zero and accepted model scope without prompting for empty document comparisons', () => {
     const doc = example('report-slices.json');
     const report = parseAnalysisReport(doc, doc.run_id);
+    delete report.areas; // the action and model rows of a revision before builder 36
     report.findings = [];
     report.sections!.documents.comparisons = [];
     const modules = report.sections!.codeReview.ledger!.modules;
@@ -554,7 +556,7 @@ describe('analysis sections', () => {
 
     const overview = screen.getByRole('tabpanel', { name: t.sections.overview });
     const judgment = within(overview).getByRole('region', { name: finding.title });
-    expect(within(judgment).getByText('코드 검토로 확인')).toBeTruthy();
+    expect(within(judgment).getByText('문제 의심')).toBeTruthy();
     expect(within(judgment).getByText(finding.impact)).toBeTruthy();
     expect(judgment.textContent).toContain(finding.recommendation);
     expect(overview.querySelectorAll('.report-executive')).toHaveLength(1);
@@ -563,7 +565,7 @@ describe('analysis sections', () => {
     expect(within(overview).queryByText(t.counts.total)).toBeNull();
     finding.validation = 'reproduced';
     rerender(<ReportDocument report={report} />);
-    expect(within(judgment).getByText('실행으로 재현')).toBeTruthy();
+    expect(within(judgment).getByText('재현됨')).toBeTruthy();
   });
 
   it('offers one collapsed glossary using only the rendered decision and its citation', () => {
@@ -1265,9 +1267,10 @@ describe('analysis sections', () => {
     expect(total?.querySelector('dd')?.textContent).toBe(String(doc.summary.total_findings));
     expect(within(article).getByText(t.sectionedCounts.raw).nextElementSibling?.textContent).toBe(String(doc.summary.raw_observations));
     expect(within(article).getByText(t.sectionedCounts.unresolved).nextElementSibling?.textContent).toBe('1');
-    // Every section count is the stored number.
+    // Every section count is the stored number; a graded revision's structure and secrets sections
+    // show the area's stored count instead, and an AI review that did not run is one line.
     for (const s of doc.overview.sections) {
-      if (s.key === 'gaps') continue;
+      if (s.key === 'gaps' || r.areas && (s.key === 'metrics' || s.key === 'secrets' || s.key === 'code_review' && r.aiReview !== 'performed' && r.aiReview !== 'partial')) continue;
       const dl = container.querySelector(`[data-section-counts="${s.key}"]`)!;
       for (const [k, n] of Object.entries(s.counts as Record<string, number>)) {
         const row = Array.from(dl.querySelectorAll('div')).find((x) => x.querySelector('dt')?.textContent === t.sections.countLabels[s.key + '.' + k]);
@@ -1563,7 +1566,7 @@ describe('static analysis section page markers', () => {
 
   it('keeps the structure limit line while what CCN and clones mean is in the guide', () => {
     const section = page(/^구조/, 'metrics');
-    expect(section.textContent).toContain('구조 지표는 임계값을 넘은 측정값이며 결함이 아닙니다');
+    expect(section.textContent).toContain('기준값을 넘은 측정값입니다. 결함으로 세지 않습니다');
     expect(section.textContent).not.toContain('독립 경로를 나타내는 값입니다');
     expect(section.textContent).not.toContain('토큰 흐름이 반복되는 블록을 쌍으로 셉니다');
   });

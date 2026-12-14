@@ -353,7 +353,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if len(job.Scope) > 0 {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
-	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
+	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, RawConfidence: job.ToolSettings, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
 	// The repository's settings file narrows the analysis (settings.go);
 	// a run where nothing of it applies keeps the job unchanged.
 	var settings *reposettings.Applied

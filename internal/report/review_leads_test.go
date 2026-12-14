@@ -35,7 +35,7 @@ func TestLeadFollowupsValidation(t *testing.T) {
 		},
 		// The report schema ties only 0.9 records and leads calls to builder
 		// 26; the object itself is checked here.
-		"object in an earlier builder": func(r *Report) { r.Builder.Version = "25" },
+		"object in an earlier builder": func(r *Report) { atBuilder(r, "25") },
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {

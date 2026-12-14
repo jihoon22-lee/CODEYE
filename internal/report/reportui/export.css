@@ -504,7 +504,7 @@
 /* --- wide reading layout (docs/DECISIONS.md A132) ------------------------------------
    The same composition as the web report: the result in numbers beside the title, the items to
    check first beside the table of what each part did, and the list of every finding under them at
-   the full width. A narrow page is one column with the finding list first. These rules repeat the
+   the full width. A narrow page is one column: the items to check first, then the finding list. These rules repeat the
    web report's `.web-report` rules (web/src/report.css) for the saved page, which does not load
    that file. */
 .review-theme.report-export .report-keyfacts { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
@@ -515,11 +515,20 @@
 .review-theme.report-export .report-keyfacts :is(.kf-critical, .kf-high) dd { color: var(--report-bad); }
 .review-theme.report-export .report-keyfacts :is(.kf-medium, .kf-warn) dd { color: var(--report-warn); }
 .review-theme.report-export .report-keyfacts .kf-warn { border-color: var(--report-warn); }
+/* graded reports: the default list by area, then the folded reference line with its reasons */
+.review-theme.report-export .report-keyfacts-block .report-keyfacts { margin: .7rem 0 0; }
+.review-theme.report-export .report-keyfacts-block .kf-reference { margin: .35rem 0 0; color: var(--report-muted); font-size: .8rem; }
+.review-theme.report-export .report-keyfacts-block .kf-reference > summary { cursor: pointer; font-weight: 650; }
+.review-theme.report-export .report-keyfacts-block .kf-reference b { color: var(--report-ink); font-variant-numeric: tabular-nums; }
+.review-theme.report-export .report-keyfacts-block .kf-reference ul { list-style: none; margin: .25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 
 @container codeye-report (min-width: 62rem) {
   .review-theme.report-export .report-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; align-items: start; }
   .review-theme.report-export .report-hero > * { grid-column: 1; }
-  .review-theme.report-export .report-hero > .report-keyfacts { grid-column: 2; grid-row: 1 / span 6; margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
+  .review-theme.report-export .report-hero > .report-keyfacts, .review-theme.report-export .report-hero > .report-keyfacts-block { grid-column: 2; grid-row: 1 / span 6; margin: 0; }
+  .review-theme.report-export .report-hero > .report-keyfacts, .review-theme.report-export .report-keyfacts-block > .report-keyfacts { flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
+  .review-theme.report-export .report-keyfacts-block > .kf-reference { text-align: right; }
+  .review-theme.report-export .report-keyfacts-block .kf-reference ul { justify-content: flex-end; }
   .review-theme.report-export .report-keyfacts > div { min-width: 3.7rem; padding: .25rem .55rem; }
 }
 
@@ -538,10 +547,21 @@
 .review-theme.report-export .report-finding-index a.fi-title:hover { text-decoration: underline; }
 .review-theme.report-export .report-finding-index .fi-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: .1rem .8rem; color: var(--report-muted); font-size: .78rem; }
 .review-theme.report-export .report-finding-index .fi-meta code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
+.review-theme.report-export .report-finding-index .fi-places { grid-column: 2 / -1; font-size: .78rem; color: var(--report-muted); }
+.review-theme.report-export .report-finding-index .fi-places > summary { cursor: pointer; }
+.review-theme.report-export .report-finding-index .fi-places ul { margin: .2rem 0 0; border: 0; background: none; }
+.review-theme.report-export .report-finding-index .fi-places li { display: block; padding: .05rem 0; border: 0; }
+.review-theme.report-export .report-finding-index .fi-places code { overflow-wrap: anywhere; }
+.review-theme.report-export .report-finding-index .fi-measures { margin: 0 0 .45rem; color: var(--report-muted); font-size: .8rem; }
+.review-theme.report-export .report-finding-index .fi-ai { color: var(--report-blue); font-weight: 650; }
+.review-theme.report-export .report-finding-index .fi-fold { margin-top: .5rem; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-canvas); }
+.review-theme.report-export .report-finding-index .fi-fold > summary { padding: .45rem .8rem; cursor: pointer; font-weight: 650; font-size: .88rem; }
+.review-theme.report-export .report-finding-index .fi-fold .fi-fold { margin: 0 .8rem .5rem; background: var(--report-surface); }
+.review-theme.report-export .report-finding-index .fi-fold ul { margin: 0 .8rem .7rem; }
 
 .review-theme.report-export .report-overview-cols { display: flex; flex-direction: column; gap: 0 1.5rem; }
 .review-theme.report-export .report-overview-cols > * { min-width: 0; }
-.review-theme.report-export .report-overview-cols > .report-finding-index { order: -1; margin-top: .6rem; }
+.review-theme.report-export .report-overview-cols > .report-finding-index { order: 0; margin-top: .6rem; }
 .review-theme.report-export .report-overview-cols > .report-overview-side { order: 1; }
 @container codeye-report (min-width: 66rem) {
   .review-theme.report-export .report-overview-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }

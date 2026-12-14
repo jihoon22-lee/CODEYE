@@ -65,6 +65,12 @@ func reportVerdict(r Report) string {
 			}
 		}
 	}
+	// From builder ResultGradeSince the items to check first hold the
+	// default list's most severe results of every area: a list with items
+	// is never "nothing to check". A withheld conclusion stays withheld.
+	if verdict == VerdictNoActionable && builderAtLeast(r.Builder.Version, ResultGradeSince) && r.Overview != nil && r.Overview.Opening != nil && len(r.Overview.Opening.Actions) > 0 {
+		return VerdictAttention
+	}
 	return verdict
 }
 
@@ -138,7 +144,9 @@ func ComputeSummary(findings []Finding, obs []Observation) Summary {
 				continue
 			}
 			s.PendingCandidates++
-			if !hiddenDisposition[f.Disposition] {
+			// A reference result (builder ResultGradeSince) is not one to
+			// check first.
+			if !hiddenDisposition[f.Disposition] && f.Reference == "" {
 				cands = append(cands, cand{f, summaryClass(f)})
 			}
 		case "refuted":

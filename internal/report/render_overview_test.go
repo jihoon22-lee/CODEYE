@@ -65,7 +65,7 @@ func TestProjectOpeningSelectsLocatedProductionReview(t *testing.T) {
 	if decision.Title != "불일치 계약" || len(decision.Sources) != 2 || decision.Sources[0].Location != "README.md:2-7" || decision.Action == nil {
 		t.Fatalf("the documented behavior and independent high priority action should both appear: %+v", decision)
 	}
-	if decision.Action.Title != "재현된 조치" || decision.Action.State != "실행으로 재현" || decision.Action.Source.Location != "store.py:12-27" {
+	if decision.Action.Title != "재현된 조치" || decision.Action.State != "재현됨" || decision.Action.Source.Location != "store.py:12-27" {
 		t.Fatalf("the overview should identify evidence for the strongest independent action: %+v", decision.Action)
 	}
 	v.R.Findings = f[4:6]
@@ -74,7 +74,7 @@ func TestProjectOpeningSelectsLocatedProductionReview(t *testing.T) {
 	}
 	v.R.Documents = &DocumentsSection{}
 	v.R.Findings = f[:1]
-	if state := v.projectDecision().State; state != "코드 검토로 확인" {
+	if state := v.projectDecision().State; state != "문제 의심" {
 		t.Fatalf("the overview should identify code review evidence: %q", state)
 	}
 }
@@ -724,8 +724,9 @@ func TestSecretOverviewSeparatesDetectionsFromScreeningState(t *testing.T) {
 		{"skipped", "제외", "neutral", "탐지 결과 미확정", false},
 		{"succeeded", "탐지 없음", "ready", "검사에서 보고한 탐지 0건", false},
 	}
-	for _, version := range []string{"16", BuilderVersion} {
-		r.Builder.Version = version
+	// A graded revision's row is the area's stored count (TestOneNumberPerArea).
+	for _, version := range []string{"16", "35"} {
+		atBuilder(&r, version)
 		for _, tc := range cases {
 			r.Secrets.Stage.State = tc.state
 			r.Secrets.Detections = nil

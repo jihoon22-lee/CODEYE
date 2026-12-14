@@ -70,8 +70,11 @@ func TestStoredSentencesArePolite(t *testing.T) {
 		}
 	}
 	legacy := append(slices.Clone(legacyTemplates), severity.LegacyReasons()...)
-	if len(legacy) != len(storedSentences())-2 {
-		t.Fatalf("%d legacy sentences for %d current ones", len(legacy), len(storedSentences())-2)
+	// Every current sentence but the two snapshot descriptions and the
+	// tool-grade severity reasons (newer than the plain style) has its
+	// legacy form.
+	if want := len(storedSentences()) - 2 - len(severity.GradeCappedReasons()); len(legacy) != want {
+		t.Fatalf("%d legacy sentences for %d current ones", len(legacy), want)
 	}
 	for _, s := range legacy {
 		if safeText(s) != s {

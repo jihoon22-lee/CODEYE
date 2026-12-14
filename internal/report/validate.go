@@ -102,13 +102,17 @@ func validateReport(r Report, x *rules) error {
 	if err := validIncompleteVerify(r); err != nil {
 		return err
 	}
-	if x.built() && !reflect.DeepEqual(x.summary(r.Findings, r.Observations), r.Summary) {
+	// The area counts are checked with the grades (validGrades).
+	if summary := r.Summary; x.built() && !reflect.DeepEqual(x.summary(r.Findings, r.Observations), func() Summary { summary.Areas = nil; return summary }()) {
 		return invalidf("summary counts differ from findings/observations")
 	}
 	if err := validPullRequestSection(r, x); err != nil {
 		return err
 	}
 	if err := validRepositorySettings(r); err != nil {
+		return err
+	}
+	if err := validGrades(r, x); err != nil {
 		return err
 	}
 	requiredMissing := false

@@ -112,6 +112,11 @@ type Table struct {
 	Version string
 	Rules   []Rule
 	Grades  map[string]string
+	// GradeCaps holds the highest default severity of a result by the
+	// tool's own grade of it (lower case). A table sets it for a tool that
+	// grades every result itself (bandit HIGH, MEDIUM, LOW): the family
+	// table then never rates a result above the tool (A143).
+	GradeCaps map[string]string
 	// Default is the family of every rule neither Rules nor Grades placed
 	// ("": such a rule keeps low as unknown).
 	Default string
@@ -139,6 +144,10 @@ type Result struct {
 	// Capped says the table rule's Cap is below the family's severity:
 	// Severity is the cap and the reason says so.
 	Capped bool
+	// GradeCapped says the tool's own grade (Table.GradeCaps) is below
+	// the severity the table gave: Severity is the tool's and the reason
+	// says so.
+	GradeCapped bool
 	// Lowered says the diagnostic is on a path that is not shipped code and
 	// the family's Lowered severity is below its Severity (after a Cap):
 	// Severity is the lowered one and the reason says so.
@@ -183,6 +192,9 @@ func Lookup(tables []Table, analyzer, rulePack, rulePackVersion, rule, grade str
 		if limit != "" && Rank(limit) < Rank(res.Severity) {
 			res.Severity, res.Capped = limit, true
 		}
+		if most, ok := t.GradeCaps[strings.ToLower(grade)]; ok && Rank(most) < Rank(res.Severity) {
+			res.Severity, res.Capped, res.GradeCapped = most, false, true
+		}
 		// The path rule lowers what the table gave, capped or not.
 		if notShipped && Rank(f.Lowered) < Rank(res.Severity) {
 			res.Severity, res.Lowered = f.Lowered, true
@@ -190,6 +202,28 @@ func Lookup(tables []Table, analyzer, rulePack, rulePackVersion, rule, grade str
 		return res
 	}
 	return out
+}
+
+// FamilyDeprecated is the family of deprecation notices.
+const FamilyDeprecated = "deprecated_api"
+
+// RuleFamily is the family the first table of analyzer gives rule by its
+// rules, whatever rule pack version ran ("" when no rule names it). The
+// report's grading reads it for families every version of a table keeps
+// (deprecated_api).
+func RuleFamily(tables []Table, analyzer, rule string) string {
+	for _, t := range tables {
+		if t.Analyzer != analyzer {
+			continue
+		}
+		for _, r := range t.Rules {
+			if r.matches(rule) {
+				return r.Family
+			}
+		}
+		return ""
+	}
+	return ""
 }
 
 // TableFor is the table of analyzer written for the rule pack id and
@@ -216,6 +250,10 @@ const (
 // the family's.
 const cappedSuffix = "'에 속하지만, 이 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없어 분석기 규칙 팩의 심각도 표가 계열보다 낮게 정한 등급입니다. 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다."
 
+// gradeCappedSuffix ends the reason of a severity held at the tool's own
+// grade (Table.GradeCaps).
+const gradeCappedSuffix = "'에 속하지만, 도구가 이 결과에 매긴 등급보다 높게 정하지 않아 도구의 등급을 따랐습니다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다."
+
 // loweredSuffix ends the reason of a severity the path rule lowered.
 const loweredSuffix = "'에 정한 등급을, 이 위치가 시험·예제·벤치마크·생성물·외부 코드 경로여서 경로 규칙(" + PathRule + ")에 따라 낮춘 것입니다. 분석기 규칙 팩의 심각도 표와 파일 경로만으로 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다."
 
@@ -239,6 +277,9 @@ func Reason(r Result) string {
 		if r.Capped {
 			return reasonPrefix + f.Label + cappedSuffix
 		}
+		if r.GradeCapped {
+			return reasonPrefix + f.Label + gradeCappedSuffix
+		}
 		return reasonPrefix + f.Label + reasonSuffix
 	}
 	if r.Mismatch {
@@ -249,7 +290,20 @@ func Reason(r Result) string {
 
 // Reasons is every sentence Reason can return.
 func Reasons() []string {
-	return reasons(reasonSuffix, ReasonUnknown, ReasonMismatch, cappedSuffix, loweredSuffix)
+	return append(reasons(reasonSuffix, ReasonUnknown, ReasonMismatch, cappedSuffix, loweredSuffix), GradeCappedReasons()...)
+}
+
+// GradeCappedReasons are the sentences of a severity held at the tool's own
+// grade (Table.GradeCaps). They are newer than the plain style and have no
+// legacy form.
+func GradeCappedReasons() []string {
+	var out []string
+	for _, f := range families {
+		if f.Severity != Info {
+			out = append(out, reasonPrefix+f.Label+gradeCappedSuffix)
+		}
+	}
+	return out
 }
 
 // LegacyReasons is every sentence Reason returned for report builders before
@@ -311,6 +365,11 @@ func (t Table) Validate() string {
 	for g, name := range t.Grades {
 		if _, ok := FamilyOf(name); !ok || g != strings.ToLower(g) {
 			return "grade " + g
+		}
+	}
+	for g, most := range t.GradeCaps {
+		if Rank(most) == 0 || g != strings.ToLower(g) {
+			return "grade cap " + g
 		}
 	}
 	if _, ok := FamilyOf(t.Default); t.Default != "" && !ok {

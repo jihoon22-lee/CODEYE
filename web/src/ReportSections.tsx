@@ -1,10 +1,11 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
+import { REFERENCE_REASONS, aiReviewRan, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
 import { reportKo as t, diagnosticDescription } from './locales/report-ko';
 import { inspectionsKo } from './locales/report-inspections-ko';
+import { codeLabels } from './locales/codeLabels';
 import { Citations, FindingList, PinnedSourceLink, ReportCalls, ReportCounts, ReportExports, ReportIdentity, ReportPath, ReportReviewStatus, ReportScope, ReportSourceContext, ReportTasks, TextList, explainReason, label, sourceLocation, type ReportHistory } from './ReportParts';
 import { ReportAction, ReportIcon, ReportLayout } from './ReportLayout';
 import { ProjectOverview } from './ProjectOverview';
@@ -29,6 +30,8 @@ import {
   moduleSecondary,
   overviewFacts,
   readingSummary,
+  areaLine,
+  aiNotRunText,
   regularStaticLanguages,
   secondaryDir,
   secondaryPath,
@@ -719,9 +722,20 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const allDiagnostics = staticTools.flatMap(tool => tool.observations);
   const suppressed = allDiagnostics.filter((id) => byID.get(id)?.suppressed && !byID.get(id)?.metric).length;
 
-  const detectionsPrimary = sc.detections.filter((x) => !secondaryPath(locationPath(x.place)));
-  const detectionsSecondary = sc.detections.filter((x) => secondaryPath(locationPath(x.place)));
+  // A graded revision lists the detections of its default list and folds the reference ones by
+  // reason; an earlier revision folds those on secondary paths.
+  const areas = report.areas;
+  const aiRan = aiReviewRan(report);
+  const detectionReference = (x: (typeof sc.detections)[number]) => byID.get(x.observation)?.reference;
+  const detectionsPrimary = sc.detections.filter((x) => areas ? !detectionReference(x) : !secondaryPath(locationPath(x.place)));
+  const detectionsSecondary = areas ? [] : sc.detections.filter((x) => secondaryPath(locationPath(x.place)));
+  const detectionsByReason = areas ? REFERENCE_REASONS.map(code => [code, sc.detections.filter(x => detectionReference(x) === code)] as const).filter(([, list]) => list.length > 0) : [];
+  // The one gap count leaves out the gaps that only say an AI review that did not run did not run.
+  const aiOnlyGap = (g: (typeof sections.gaps)[number]) => !aiRan && (g.section === 'code_review' || g.code === 'model_not_performed' || g.code === 'overlap_not_assessed');
+  const gapRow = (g: ReturnType<typeof gapGroups>[number]) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>];
   const detectionRow = (x: (typeof sc.detections)[number]) => [<code key="r">{x.rule}</code>, <code key="p">{x.place}</code>];
+  // A report in a file the snapshot withholds for its name: the same row, marked as outside the snapshot.
+  const withheldRow = (x: (typeof sc.withheld)[number]) => [<code key="r">{x.rule}</code>, <span key="p" data-withheld><code>{x.place}</code> <small>{t.keyFacts.withheldFile}</small></span>];
   // Environment and document rows of modules below a secondary path move behind
   // a disclosure; a mismatch stays in view because the overview points at it.
   const envModules = e.modules.filter((x) => !modSecondary(x.id));
@@ -839,8 +853,9 @@ export function SectionedReport({ report, sections, history, links, comparison =
     ),
     static_analysis: (
       <>
+        {areas && <p data-area-line="static_analysis">{areaLine(areas, 'static_analysis')}</p>}
         <p>{staticTools.length ? t.reading.staticResults(staticAccepted, staticTools.length) : inspectionsKo.noStaticTasks}</p>
-        <StaticDiagnosticReading languages={staticLanguages} findings={report.findings} byID={byID} severityOf={sevOf} />
+        <StaticDiagnosticReading languages={staticLanguages} findings={report.findings} byID={byID} severityOf={sevOf} graded={areas !== undefined} />
         {staticLanguages.map(lang => (
           <InspectionReading environment={e} gapTasks={gapTasks} openGap={() => go('gaps')} key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
         ))}
@@ -848,7 +863,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         <details><summary>{t.glossary}</summary><Table head={[s.col.tool,s.col.message]} rows={Object.entries(t.tools)} /></details>
         {/* How the rule tables group and rate diagnostics is in the guide behind the report's help link. */}
         {suppressed > 0 && <p className="small">{sm.suppressedRows(suppressed)}</p>}
-        <More title={sm.allDiagnostics(allDiagnostics.length)} reveal={findingTarget?.section === 'static_analysis' ? findingTarget : undefined}>
+        <More title={areas ? sm.rawDiagnostics(allDiagnostics.length) : sm.allDiagnostics(allDiagnostics.length)} reveal={findingTarget?.section === 'static_analysis' ? findingTarget : undefined}>
           {() => (
             <>
               {staticLanguages.map((lang) => (
@@ -887,15 +902,17 @@ export function SectionedReport({ report, sections, history, links, comparison =
     ),
     metrics: (
       <>
+        {areas && <p data-area-line="metrics">{t.reading.metricsAreas(areaLine(areas, 'structure'), areaLine(areas, 'duplication'))}</p>}
         <StageLine stage={m.stage} />
         <p>{s.metricsLead}</p>
         <ReportGoDependencies graphs={m.goDependencies ?? []} />
-        <MeasurementReading gapTasks={gapTasks} openGap={() => go('gaps')} sections={sections} byID={byID} />
-        <details><summary>{inspectionsKo.counts}</summary><SectionCounts sections={sections} keyName="metrics" /></details>
+        <MeasurementReading gapTasks={gapTasks} openGap={() => go('gaps')} sections={sections} byID={byID} graded={report.areas !== undefined} />
+        {!areas && <details><summary>{inspectionsKo.counts}</summary><SectionCounts sections={sections} keyName="metrics" /></details>}
       </>
     ),
     secrets: (
       <>
+        {areas && <p data-area-line="secrets">{areaLine(areas, 'secrets')}</p>}
         <StageLine stage={sc.stage} />
         <p>{s.secretsLead}</p>
         <p>
@@ -903,7 +920,8 @@ export function SectionedReport({ report, sections, history, links, comparison =
             ? s.modelInputUnusable(unusableScreen.key, label(s.taskStatus, unusableScreen.status), unusableScreen.reason ? explainReason(unusableScreen.reason) : '—')
             : label(s.modelInput, sc.modelInput)}
         </p>
-        <SectionCounts sections={sections} keyName="secrets" />
+        {sc.notScannedFiles.length > 0 && <p data-secrets-not-scanned={sc.notScannedFiles.length}>{t.keyFacts.secretsNotScanned(sc.notScannedFiles.length, sc.notScannedFiles.join(', '))}</p>}
+        {!areas && <SectionCounts sections={sections} keyName="secrets" />}
         <Table
           head={[s.col.task, s.col.status, s.col.reason]}
           rows={sc.tasks.map((k) => {
@@ -914,14 +932,18 @@ export function SectionedReport({ report, sections, history, links, comparison =
         />
         {sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sc.tasks.includes(tool.task))
           .map(tool => <ToolCoverageNotes key={tool.task} tool={tool} />)}
-        <Table head={[s.col.rule, s.col.location]} rows={detectionsPrimary.map(detectionRow)} empty={detectionsSecondary.length > 0 ? undefined : s.noSecrets} />
+        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : s.noSecrets} />
         {detectionsSecondary.length > 0 && (
           <More title={sm.secondaryDetections(detectionsSecondary.length)}>{() => <Table head={[s.col.rule, s.col.location]} rows={detectionsSecondary.map(detectionRow)} />}</More>
         )}
+        {detectionsByReason.map(([code, list]) => (
+          <details key={code} data-reference={code}><summary>{codeLabels.reference[code]} {list.length}건</summary><Table head={[s.col.rule, s.col.location]} rows={list.map(detectionRow)} /></details>
+        ))}
       </>
     ),
-    code_review: (
+    code_review: areas && !aiRan ? <p data-ai-not-run>{aiNotRunText(report)}</p> : (
       <>
+        {areas && <p data-area-line="code_review">{areaLine(areas, 'code_review')}</p>}
         <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>
         {cr.mergedFindings > 0 && <p className="small" data-merged-total={cr.mergedFindings}>{t.mergedTotal(cr.mergedFindings)}</p>}
         {report.changeScope && <ChangeScopeNote scope={report.changeScope} />}
@@ -997,12 +1019,17 @@ export function SectionedReport({ report, sections, history, links, comparison =
     ),
     gaps: (
       <>
+        {areas && <p data-area-line="gaps">{t.reading.gapsCount(areas.gaps)}</p>}
         <p>{s.gapsLead}</p>
         <Table
           head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]}
-          rows={gapGroups(sections.gaps).map((g) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>])}
+          rows={gapGroups(areas ? sections.gaps.filter(g => !aiOnlyGap(g)) : sections.gaps).map(gapRow)}
           empty={s.noGaps}
         />
+        {areas && sections.gaps.some(aiOnlyGap) && (
+          <details data-gaps-ai-only><summary>{t.reading.gapsAIOnly(sections.gaps.filter(aiOnlyGap).length)}</summary>
+            <Table head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]} rows={gapGroups(sections.gaps.filter(aiOnlyGap)).map(gapRow)} /></details>
+        )}
       </>
     ),
   };
@@ -1010,7 +1037,12 @@ export function SectionedReport({ report, sections, history, links, comparison =
   for (const row of readingSignals) {
     if (row.count && !railCounts.has(row.section)) railCounts.set(row.section, row.count);
   }
-  if (reviewable.length) railCounts.set('code_review', String(reviewable.length));
+  if (report.areas) {
+    // A graded revision shows the stored counts: structure and duplication share one section.
+    const n = new Intl.NumberFormat('ko-KR');
+    railCounts.set('metrics', n.format(report.areas.structure) + ' · ' + n.format(report.areas.duplication));
+    if (!report.areas.gaps) railCounts.delete('gaps');
+  } else if (reviewable.length) railCounts.set('code_review', String(reviewable.length));
   const rail = tabbed ? <div role="tablist" aria-label={t.title} className="nav report-tabs">
     {TABS.map((key, i) => <button key={key} id={tabId(key)} type="button" role="tab" className="nav-link" aria-label={key === 'overview' ? s.overview : label(s.titles, key)} aria-selected={active === key}
       aria-controls={anchor(key)} tabIndex={active === key ? 0 : -1} onClick={() => select(key)}

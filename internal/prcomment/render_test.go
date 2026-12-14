@@ -139,3 +139,61 @@ func TestFinishKeepsFooterAndWholeCharacters(t *testing.T) {
 		}
 	}
 }
+
+// TC-1249: a graded report's comment shows the report's own area counts
+// (summary.areas) and lists no reference result in the changes; an earlier
+// revision's comment has no area line.
+func TestCommentShowsTheStoredAreaCounts(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Summary.Areas = &report.AreaCounts{StaticAnalysis: 3, Structure: 1, Secrets: 2, CodeReview: 1, Reference: 9, ByReason: map[string]int{report.RefTestCode: 9}}
+	// An AI review that did not run shows a dash, not 0 (TC-1258).
+	r.Coverage.AIReview.Status = report.AIReviewNotPerformed
+	body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	a := r.Summary.Areas
+	want := fmt.Sprintf("- 정적 분석 %d · 구조 %d · 중복 %d · 비밀정보 %d · AI 코드 검토 — · 참고 %d\n",
+		a.StaticAnalysis, a.Structure, a.Duplication, a.Secrets, a.Reference)
+	if !strings.Contains(body, want) {
+		t.Errorf("comment lacks %q:\n%s", want, body)
+	}
+	r.Coverage.AIReview.Status = report.AIReviewPerformed
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	want = fmt.Sprintf("- 정적 분석 %d · 구조 %d · 중복 %d · 비밀정보 %d · AI 코드 검토 %d · 참고 %d\n",
+		a.StaticAnalysis, a.Structure, a.Duplication, a.Secrets, a.CodeReview, a.Reference)
+	if !strings.Contains(body, want) {
+		t.Errorf("comment lacks %q:\n%s", want, body)
+	}
+	if !strings.Contains(body, "#### "+msg("findings")) {
+		t.Fatalf("the example lists no finding in the changes:\n%s", body)
+	}
+	for i := range r.Findings {
+		r.Findings[i].Reference = report.RefTestCode
+	}
+	for i := range r.Observations {
+		r.Observations[i].Reference = report.RefTestCode
+	}
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	if strings.Contains(body, "#### "+msg("findings")) || strings.Contains(body, "#### "+msg("diagnostics")) {
+		t.Errorf("reference results are listed:\n%s", body)
+	}
+	// The gap list leaves out the gaps that only say the AI review did not
+	// run, as the report's one gap count does (TC-1258); an earlier
+	// revision lists every gap.
+	r.Coverage.AIReview.Status = report.AIReviewNotPerformed
+	r.Gaps = []report.Gap{{Section: report.SectionCodeReview, Code: "model_not_performed"}, {Section: "environment", Code: "dependency_unavailable"}}
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	aiGap := report.Korean.Label("section."+report.SectionCodeReview) + ": "
+	if strings.Contains(body, aiGap) || !strings.Contains(body, report.Korean.Label("section.environment")+": ") {
+		t.Errorf("graded gap list is not the counted gaps:\n%s", body)
+	}
+	r.Summary.Areas = nil
+	body = Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	if strings.Contains(body, "AI 코드 검토 ") {
+		t.Errorf("an earlier revision has an area line:\n%s", body)
+	}
+	if !strings.Contains(body, aiGap) {
+		t.Errorf("an earlier revision's gap list lacks the AI review gap:\n%s", body)
+	}
+}

@@ -404,6 +404,31 @@ func (v secView) staticResults(language StaticLanguage, obs map[string]Observati
 			}
 		}
 	}
+	if v.R.Summary.Areas == nil {
+		return secPart{Table: v.staticTable(language, obs, severity, excerpts)}
+	}
+	// A graded revision lists the rules of its default list and folds the
+	// reference diagnostics apart.
+	listed, reference := map[string]Observation{}, map[string]Observation{}
+	for id, o := range obs {
+		if o.Reference == "" {
+			listed[id] = o
+		} else {
+			reference[id] = o
+		}
+	}
+	part := secPart{Table: v.staticTable(language, listed, severity, excerpts)}
+	if len(part.Table.Rows) == 0 {
+		part.Table, part.Paras = nil, []string{l.Label("static.no_default")}
+	}
+	if more := v.staticTable(language, reference, severity, excerpts); len(more.Rows) > 0 {
+		part.Parts = []secPart{{Fold: l.Label("static.reference_fold"), Table: more}}
+	}
+	return part
+}
+
+func (v secView) staticTable(language StaticLanguage, obs map[string]Observation, severity map[string]string, excerpts map[string]*sourceexcerpt.Excerpt) *secTable {
+	l := v.L
 	table := &secTable{Head: []string{l.Label("col.tool"), l.Label("col.rule"), l.Label("col.message"), l.Label("col.count"),
 		l.Label("col.severity"), l.Label("col.location")}, DetailGroup: "static-detail"}
 	for _, g := range v.staticGroups(language, obs, severity) {
@@ -447,7 +472,7 @@ func (v secView) staticResults(language StaticLanguage, obs map[string]Observati
 		table.Rows = append(table.Rows, []secCell{code(g.Analyzer), code(g.Rule), txt(summary), num(g.Count), txt(lab(l, "severity", g.Severity)), code(location)})
 		table.Details = append(table.Details, detail)
 	}
-	return secPart{Table: table}
+	return table
 }
 
 func (v secView) staticDiagnosticDetail(o Observation, excerpt *sourceexcerpt.Excerpt, shownMessage string) secTableDetail {
@@ -574,7 +599,13 @@ func (v secView) measurementParts(obs map[string]Observation, detail bool) []sec
 		if legacy > 0 {
 			part.Paras = append(part.Paras, tf(l, "measurement.legacy_external", legacy))
 		}
+		// A graded revision (builder 36 on) shows its default list first and
+		// folds the reference results as "참고".
+		graded := v.R.Summary.Areas != nil
 		sort.SliceStable(results, func(i, j int) bool {
+			if a, b := results[i].Reference != "", results[j].Reference != ""; graded && a != b {
+				return !a
+			}
 			if a, b := legacyThirdParty(results[i]), legacyThirdParty(results[j]); a != b {
 				return !a
 			}
@@ -584,12 +615,20 @@ func (v secView) measurementParts(obs map[string]Observation, detail bool) []sec
 			part.Parts = append(part.Parts, v.cloneParts(results, detail)...)
 		} else {
 			first := min(summaryShown, len(results))
+			fold := "measurement.other_locations"
+			if graded {
+				first = slices.IndexFunc(results, func(o Observation) bool { return o.Reference != "" })
+				if first < 0 {
+					first = len(results)
+				}
+				fold = "measurement.reference"
+			}
 			if first > 0 {
 				part.Table = v.measurementTable(results[:first], detail)
 			}
 			if rest := results[first:]; len(rest) > 0 {
 				if detail {
-					part.Parts = append(part.Parts, secPart{Fold: tf(l, "measurement.other_locations", len(rest)), Table: v.measurementTable(rest, true)})
+					part.Parts = append(part.Parts, secPart{Fold: tf(l, fold, len(rest)), Table: v.measurementTable(rest, true)})
 				} else {
 					part.Paras = append(part.Paras, tf(l, "measurement.full", len(rest)))
 				}

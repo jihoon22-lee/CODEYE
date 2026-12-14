@@ -9,6 +9,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -205,6 +206,10 @@ func (w *worker) writeManifest(a *attempt, h analysis.Handler, tasks []*taskRun,
 	if a.settings.State != "" {
 		rec := a.settings
 		m.RepositorySettings = &rec
+	}
+	if a.job.ToolSettings {
+		rec := toolsettings.Make(a.snapshot)
+		m.ToolSettings = &rec
 	}
 	for _, t := range tasks {
 		mt := t.manifest

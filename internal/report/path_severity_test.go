@@ -100,7 +100,7 @@ func TestToolFindingOnATestPathIsLowered(t *testing.T) {
 		t.Fatalf("wrong class accepted: %v", err)
 	}
 	old := clone(t, r)
-	old.Builder.Version = "22"
+	atBuilder(&old, "22")
 	if err := ValidateBuilt(old); err == nil || !strings.Contains(err.Error(), "path class") {
 		t.Fatalf("class in a builder 22 report accepted: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestOverviewCountsDiagnosticsOffShippedCode(t *testing.T) {
 	if n, ok := count(r); !ok || n != off {
 		t.Fatalf("overview counts %d (present %v), want %d", n, ok, off)
 	}
-	r.Builder.Version = "22"
+	atBuilder(&r, "22")
 	if _, ok := count(r); ok {
 		t.Fatal("builder 22 overview has the count")
 	}

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 // examples/report.json ("HTML" and "HTML 전체", with and without code), which the Go test
 // TestExportedHTMLExampleFiles writes to CODEYE_TEST_EXPORT_DIR (scripts/browser_smoke.py does both).
 // At phone and desktop width the page does not scroll sideways and every limit marker is in view
-// without opening anything; at phone width the finding list comes before the items to check first, at
+// without opening anything (the reference rows of the finding list stay behind their one fold); at phone width the finding list comes before the items to check first, at
 // desktop width the overview has two columns (TC-1087). Printed, every finding and marker is on the page (TC-1088).
 const dir = process.env.CODEYE_TEST_EXPORT_DIR;
 const FILES = ['report-summary.html', 'report-summary-nocode.html', 'report-full.html', 'report-full-nocode.html'];
@@ -61,10 +61,17 @@ for (const file of FILES) {
 
       const index = page.locator('.report-finding-index');
       const actions = page.locator('.report-actions');
-      for (const row of await index.locator('li').all()) await inView(page, row);
-      if (width < 640) expect(await top(index)).toBeLessThan(await top(actions));
-      else {
-        expect(await top(actions)).toBeLessThan(await top(index));
+      // The default list is open; the reference rows wait behind one closed fold whose line is in view.
+      const rows = index.locator(':scope > ul > li');
+      expect(await rows.count()).toBeGreaterThan(0);
+      for (const row of await rows.all()) await inView(page, row);
+      const reference = index.locator(':scope > details.fi-fold[data-fold="reference"]');
+      await inView(page, reference.locator(':scope > summary'));
+      await expect(reference.locator(':scope > summary')).toHaveText(/^참고 \d+건$/);
+      expect(await reference.evaluate(d => (d as HTMLDetailsElement).open)).toBe(false);
+      // The items to check first come before the finding list at every width.
+      expect(await top(actions)).toBeLessThan(await top(index));
+      if (width >= 640) {
         const side = (await page.locator('.report-overview-side').boundingBox())!;
         const first = (await actions.boundingBox())!;
         expect(side.x).toBeGreaterThan(first.x + first.width - 1);
@@ -74,12 +81,19 @@ for (const file of FILES) {
         expect((await facts.boundingBox())!.y).toBeLessThan(title.y + title.height);
       }
       // A row of the finding list opens the folds around its finding and brings it into view.
-      const link = index.locator('a.fi-title').last();
-      const target = page.locator(`[id="${(await link.getAttribute('href'))!.slice(1)}"]`);
+      const link = rows.locator('a.fi-title').last();
+      const id = (await link.getAttribute('href'))!.slice(1);
+      const target = page.locator(`[id="${id}"]`);
       await link.click();
-      await expect(target).toBeVisible();
-      await expect(target).toBeInViewport();
+      // The page handles the fragment after the click, on hashchange: wait until it opened the finding.
+      await expect.poll(() => target.evaluate((element, id) => location.hash === `#${id}`
+        && ((element.closest('details.report-result-details') as HTMLDetailsElement | null)?.open ?? true), id)).toBe(true);
       expect(await unfolded(target)).toBe(true);
+      // A narrow page shows an AI item in the compact inspector in place of the list it sits in.
+      const compact = await target.evaluate(element => element.closest('.report-export-workbench')?.getAttribute('data-inspecting') === 'compact');
+      const shown = compact ? page.locator('.report-export-workbench[data-inspecting="compact"] .export-inspector h6') : target;
+      await expect(shown).toBeVisible();
+      await expect(shown).toBeInViewport();
       // Opened, the long paths and code wrap or scroll in their own boxes: the page still does not widen.
       await page.evaluate(() => { for (const fold of document.querySelectorAll('main details')) (fold as HTMLDetailsElement).open = true; });
       expect(await sideways(page)).toBeLessThanOrEqual(0);

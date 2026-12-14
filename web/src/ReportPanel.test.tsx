@@ -98,7 +98,7 @@ describe('published report', () => {
     const r = parseAnalysisReport(doc(), 'run1');
     const { container } = render(<ReportDocument report={r} />);
     expect(screen.getByText('모델 반증 미완료')).toBeTruthy();
-    expect(screen.getByText('미확정')).toBeTruthy();
+    expect(screen.getByText('남은 후보')).toBeTruthy();
     const card = screen.getByText(r.findings[0]!.title).closest('details')!;
     fireEvent.click(card.querySelector('summary')!);
     expect(card.open).toBe(true);

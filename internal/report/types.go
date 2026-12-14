@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "35"
+	BuilderVersion             = "36"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -67,6 +67,7 @@ const (
 	// finding's relation to the change (Finding.ChangeRelation) and the
 	// removed lines an AI review finding cites (Evidence.Removed).
 	ChangeScopeSince = 33
+	// ResultGradeSince (grade.go) is 36.
 )
 
 // Why a located code or document evidence of a finding has no excerpt
@@ -252,6 +253,10 @@ type Summary struct {
 	// are structure metrics (docs/ANALYZERS.md: complexity, duplication). They
 	// are never findings, candidates or actionable; omitted when zero.
 	MetricObservations int `json:"metric_observations,omitempty"`
+
+	// Areas are the default list by area and the reference results
+	// (builder ResultGradeSince on, grade.go); absent in earlier revisions.
+	Areas *AreaCounts `json:"areas,omitempty"`
 }
 
 // ReviewCall records one model request of a review record.
@@ -425,20 +430,24 @@ type Artifact struct {
 // Observation is one raw tool diagnostic, never rewritten by later stages.
 // RawMessage is null in the code-free export.
 type Observation struct {
-	ID              string               `json:"id"`
-	TaskKey         string               `json:"task_key"`
-	TaskExecutionID string               `json:"task_execution_id"`
-	Tool            string               `json:"tool"`
-	ToolVersion     *string              `json:"tool_version"`
-	RuleID          string               `json:"rule_id"`
-	RawSeverity     *string              `json:"raw_severity"`
-	RawMessage      *string              `json:"raw_message"`
-	Location        *ObservationLocation `json:"location"`
-	LocationState   string               `json:"location_state"`
-	EvidenceState   string               `json:"evidence_state"`
-	RawRef          RawRef               `json:"raw_ref"`
-	Related         []RelatedObservation `json:"related_locations,omitempty"`
-	SuggestedFixes  int                  `json:"suggested_fix_count"`
+	ID              string  `json:"id"`
+	TaskKey         string  `json:"task_key"`
+	TaskExecutionID string  `json:"task_execution_id"`
+	Tool            string  `json:"tool"`
+	ToolVersion     *string `json:"tool_version"`
+	RuleID          string  `json:"rule_id"`
+	RawSeverity     *string `json:"raw_severity"`
+	// RawConfidence is the tool's own confidence in the result as the tool
+	// states it (bandit HIGH, MEDIUM, LOW), from builder ResultGradeSince;
+	// absent when the tool gives none.
+	RawConfidence  *string              `json:"raw_confidence,omitempty"`
+	RawMessage     *string              `json:"raw_message"`
+	Location       *ObservationLocation `json:"location"`
+	LocationState  string               `json:"location_state"`
+	EvidenceState  string               `json:"evidence_state"`
+	RawRef         RawRef               `json:"raw_ref"`
+	Related        []RelatedObservation `json:"related_locations,omitempty"`
+	SuggestedFixes int                  `json:"suggested_fix_count"`
 	// Suppressed marks a diagnostic the tool reported as hidden by an
 	// in-source suppression (builder 4). It is never a finding; a comparison
 	// uses it to tell "suppressed" from "fixed".
@@ -454,6 +463,10 @@ type Observation struct {
 	// default severity of a tool finding and the shipped/not-shipped counts
 	// of the diagnostics fold read this one value.
 	PathClass string `json:"path_class,omitempty"`
+	// Reference is why the result is reference rather than on the default
+	// list (grade.go, builder ResultGradeSince); omitted on the default
+	// list, for a suppressed diagnostic and in earlier revisions.
+	Reference string `json:"reference,omitempty"`
 }
 
 // RelatedObservation carries a tool-reported position or note of one diagnostic.
@@ -555,6 +568,10 @@ type Finding struct {
 	// ChangeRelation when a merged finding's place is closer to the change
 	// than this finding's own; empty when its own place gave it.
 	ChangeRelationFrom string `json:"change_relation_from,omitempty"`
+	// Reference is why the finding is reference rather than on the default
+	// list (grade.go, builder ResultGradeSince); omitted on the default list
+	// and in earlier revisions.
+	Reference string `json:"reference,omitempty"`
 }
 
 type Condition struct {

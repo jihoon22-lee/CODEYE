@@ -40,9 +40,8 @@ func TestFixRequestOfAToolDiagnostic(t *testing.T) {
 		"- 고정 입력(스냅샷): " + r.Inputs.SnapshotID,
 		"- 링크: " + link,
 		"- " + fixRange(f.Locations[0].Path, f.Locations[0].StartLine, f.Locations[0].EndLine),
-		"- 출처 구분: 도구 진단: 정적 분석 도구가 보고한 진단",
-		"- 검증: 미검증 (아직 검증하지 않음)",
-		"모델의 확신은 측정한 정확도가 아닙니다",
+		"- 출처 구분: 도구 진단",
+		"- AI 판단: 미검토 (AI가 판단하지 않음)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)
@@ -53,7 +52,7 @@ func TestFixRequestOfAToolDiagnostic(t *testing.T) {
 			t.Fatalf("missing check %q", step)
 		}
 	}
-	if strings.Contains(text, "AI 코드 검토 후보") || strings.Contains(text, f.Fingerprint) || strings.Contains(text, "사람 판정") {
+	if strings.Contains(text, "AI 후보") || strings.Contains(text, f.Fingerprint) || strings.Contains(text, "- 판정: ") {
 		t.Fatalf("origin, identity or judgement out of place:\n%s", text)
 	}
 }
@@ -61,15 +60,15 @@ func TestFixRequestOfAToolDiagnostic(t *testing.T) {
 func TestFixRequestNamesTheCandidateAndItsOutcome(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
 	text := fixRequestOf(t, r, "review_interpret_1", FixRequestInput{}).Body
-	if !strings.Contains(text, "- 출처 구분: AI 코드 검토 후보: 모델이 코드를 읽고 낸 후보") ||
-		!strings.Contains(text, "- 검증: 근거 있음 (검증에서 인용한 코드로 근거를 확인함(실행으로 재현하지는 않음))") {
+	if !strings.Contains(text, "- 출처 구분: AI 후보") ||
+		!strings.Contains(text, "- AI 판단: 문제 의심 (AI가 근거 코드를 들어 문제로 봄)") {
 		t.Fatalf("supported candidate:\n%s", text)
 	}
-	if text := fixRequestOf(t, r, "review_investigate_1", FixRequestInput{}).Body; !strings.Contains(text, "- 검증: 반증됨 (검증에서 반증됨(고칠 필요가 없을 수 있음))") {
+	if text := fixRequestOf(t, r, "review_investigate_1", FixRequestInput{}).Body; !strings.Contains(text, "- AI 판단: 문제 아님 (AI가 반대 근거를 찾음)") {
 		t.Fatalf("refuted candidate:\n%s", text)
 	}
 	// The code-free projection has no producer; the origin still holds.
-	if text := fixRequestOf(t, Project(r, false), "review_interpret_1", FixRequestInput{}).Body; !strings.Contains(text, "AI 코드 검토 후보") {
+	if text := fixRequestOf(t, Project(r, false), "review_interpret_1", FixRequestInput{}).Body; !strings.Contains(text, "- 출처 구분: AI 후보") {
 		t.Fatalf("code-free candidate:\n%s", text)
 	}
 }
@@ -82,7 +81,7 @@ func TestFixRequestIsStableAndShowsBothJudgements(t *testing.T) {
 	}
 	r.Findings[0].Disposition = "false_positive"
 	text := fixRequestOf(t, r, id, FixRequestInput{Current: "open"}).Body
-	if !strings.Contains(text, "- 사람 판정: 게시 시점 오탐 · 현재 열림") {
+	if !strings.Contains(text, "- 판정: 게시 때 오탐 · 현재 열림") {
 		t.Fatalf("judgements:\n%s", text)
 	}
 	if _, err := BuildFixRequest(FixRequestInput{Report: r, FindingID: "nope"}, Korean); err != ErrFindingNotInReport {
@@ -112,7 +111,7 @@ func TestFixRequestKeepsStoredLineBreaksFromForgingStructure(t *testing.T) {
 			t.Fatalf("a line opens a fence: %q", line)
 		}
 	}
-	want := []string{"# 수정 요청: 제목 # 다른 제목", "## 출처", "## 위치", "## 검증 상태", "## 문제", "## 발생 조건", "## 보고서가 인용한 근거", "## 판단 범위(기록된 한계)", "## 개선 방향", "## 고친 뒤 확인할 것"}
+	want := []string{"# 수정 요청: 제목 # 다른 제목", "## 출처", "## 위치", "## AI 판단", "## 문제", "## 발생 조건", "## 근거 코드", "## 한계", "## 개선 방향", "## 고친 뒤 확인할 것"}
 	if strings.Join(headings, "|") != strings.Join(want, "|") {
 		t.Fatalf("headings %q", headings)
 	}
@@ -188,7 +187,7 @@ func TestFixRequestAsAGitHubIssue(t *testing.T) {
 		}
 	}
 	if strings.Contains(free.Body, "octocat") || strings.Contains(free.Body, r.Project.Name) || !strings.Contains(free.Body, permalink) ||
-		!strings.Contains(free.Body, "- 링크: https://codeye.example/#/x") || !strings.Contains(free.Body, "- 심각도: ") || !strings.Contains(free.Body, "- 검증: ") {
+		!strings.Contains(free.Body, "- 링크: https://codeye.example/#/x") || !strings.Contains(free.Body, "- 심각도: ") || !strings.Contains(free.Body, "- AI 판단: ") {
 		t.Fatalf("code-free issue:\n%s", free.Body)
 	}
 	// A long body is cut below GitHub's limit and keeps its marker.

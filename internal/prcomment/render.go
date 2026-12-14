@@ -92,6 +92,9 @@ func Render(in Input) string {
 		return finish(&b, msg("report_sentence"))
 	}
 	fmt.Fprintf(&b, "- "+msg("status")+"\n", report.Korean.Label("status."+r.Status), report.Korean.Label("verdict."+r.QualityVerdict))
+	if line := areaLine(r); line != "" {
+		b.WriteString("- " + line + "\n")
+	}
 	fmt.Fprintf(&b, "- "+msg("head")+"\n", short(p.HeadSHA), short(p.BaseSHA))
 	if in.CurrentHead != "" && in.CurrentHead != p.HeadSHA {
 		fmt.Fprintf(&b, "- **"+msg("head_moved")+"**\n", short(in.CurrentHead))
@@ -199,6 +202,27 @@ func Render(in Input) string {
 		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
 	}
 	return finish(&b, footer)
+}
+
+// areaLine is the report's default list by area and the reference count,
+// the numbers the report's first screen shows (summary.areas, builder 36
+// on); "" for an earlier revision.
+func areaLine(r *report.Report) string {
+	a := r.Summary.Areas
+	if a == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(report.Areas)+1)
+	for _, area := range report.Areas {
+		if area == report.AreaCodeReview && !report.AIReviewRan(*r) {
+			// An AI review that did not run has no count: a dash, not 0.
+			parts = append(parts, report.Korean.Label("area."+area)+" —")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area."+area), a.Of(area)))
+	}
+	parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area.reference"), a.Reference))
+	return strings.Join(parts, " · ")
 }
 
 // settingsLines say what the repository settings did to the run, from the
@@ -325,7 +349,8 @@ type findingAt struct {
 
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
-// changedItems are the open findings and the diagnostics in the changes:
+// changedItems are the open findings and the diagnostics in the changes on
+// the report's default list (a reference result is counted, not listed):
 // the findings on the changed (or removed) lines before those elsewhere in a
 // changed file whose lines GitHub did not list, then by validation class
 // (reproduced, supported, a triage problem not yet confirmed, other
@@ -348,11 +373,11 @@ func changedItems(r *report.Report, s *report.PullRequestSection) ([]findingAt, 
 			// A candidate that was not sent to verification, or a hypothesis about
 			// diagnostics outside shipped code, is listed in the report, never in
 			// the short list of a comment.
-			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && f.Validation != report.ValidationRefuted && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) {
+			if f, ok := findings[it.ID]; ok && f.Disposition == "open" && f.Validation != report.ValidationRefuted && !report.FindingNotShipped(f) && !report.FindingHypothesisNotShipped(f) && f.Reference == "" {
 				fs = append(fs, findingAt{f: f, path: it.Path, line: it.Line, scope: it.Scope})
 			}
 		case "observation":
-			if o, ok := observations[it.ID]; ok && o.Location != nil {
+			if o, ok := observations[it.ID]; ok && o.Location != nil && o.Reference == "" {
 				os = append(os, o)
 			}
 		}
@@ -378,12 +403,18 @@ func rank(m map[string]int, k string, missing int) int {
 }
 
 // gapLines are the report's gaps grouped by section and code, most
-// frequent first, at most maxGaps lines.
+// frequent first, at most maxGaps lines. A graded report (builder 36 on)
+// lists the gaps its one gap count counts: the gaps that only say the AI
+// review did not run are left out, as on the report's first screen.
 func gapLines(r *report.Report) []string {
 	type key struct{ section, code string }
 	count := map[key]int{}
 	var keys []key
-	for _, g := range r.Gaps {
+	gaps := r.Gaps
+	if r.Summary.Areas != nil {
+		gaps, _ = report.CountedGaps(*r)
+	}
+	for _, g := range gaps {
 		k := key{g.Section, g.Code}
 		if count[k] == 0 {
 			keys = append(keys, k)

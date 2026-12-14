@@ -8,6 +8,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
@@ -55,6 +56,9 @@ type taskState struct {
 	scope *record.ScopeDoc
 	// dependencies is the accepted record of a deps.* task.
 	dependencies *depdoc.Record
+	// secretNamed is the secrets analyzer's list of the files withheld for
+	// a secret-like name (A159); nil when its envelope has none.
+	secretNamed []source.BaseScanEntry
 }
 
 // Build validates the input and produces the report. Every refusal wraps
@@ -124,6 +128,18 @@ func Build(in Input, reg *Registry) (Report, error) {
 		lim.add(LimResultManifestRejected + ":repository_settings_mismatch")
 		rm = nil
 		settings, applied, _ = settingsOf(in, nil, manifest)
+	}
+	// The repository's analyzer configuration, read as data by the worker:
+	// it grades results only (grade.go).
+	var toolSettings *toolsettings.Record
+	if rm != nil && rm.ToolSettings != nil {
+		if !toolsettings.Consistent(*rm.ToolSettings, manifest) {
+			lim.add(LimResultManifestRejected + ":tool_settings_mismatch")
+			rm = nil
+			settings, applied, _ = settingsOf(in, nil, manifest)
+		} else {
+			toolSettings = rm.ToolSettings
+		}
 	}
 	index.shipped = shippedOf(in, manifest, applied)
 	r.scopeNonShipped = !index.shipped
@@ -322,6 +338,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 				if c.Dependencies != nil {
 					st.dependencies = c.Dependencies
 				}
+				if c.SecretNamedFiles != nil {
+					st.secretNamed = c.SecretNamedFiles
+				}
 				r.Observations = append(r.Observations, c.Observations...)
 				r.Findings = append(r.Findings, c.Findings...)
 				if c.Tool != nil {
@@ -515,6 +534,16 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// The sections read the finished report and the task states; they never
 	// change a limitation, note, count, status or verdict.
 	composeSections(&r, in, states, keys, rm != nil, oversized, applied)
+	// The grades read the finished sections (triage groups, secrets); the
+	// summary and the overview count them.
+	gradeResults(&r, toolSettings)
+	if r.Secrets != nil {
+		r.Secrets.WithheldDetections, r.Secrets.NotScannedFiles = secretNamedResults(r.Secrets.TaskKeys, states, manifest)
+	}
+	r.Summary = ComputeSummary(r.Findings, r.Observations)
+	r.Summary.Areas = computeAreas(r)
+	overview := overviewOf(r)
+	r.Overview = &overview
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
 	attachExcerpts(&r, snippets, documentSnippets, omittedExcerpts, legacyExcerpts)
@@ -527,6 +556,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// renderers show this stored model.
 	if r.Overview != nil {
 		r.Overview.Opening = openingOf(r)
+		// From builder ResultGradeSince the conclusion follows the items to
+		// check first (reportVerdict).
+		r.QualityVerdict = reportVerdict(r)
 	}
 	if err := ValidateBuilt(r); err != nil {
 		return Report{}, err

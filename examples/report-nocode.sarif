@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CODEYE",
-          "version": "35",
+          "version": "36",
           "rules": [
             {
               "id": "codeye.review/api_contract",
@@ -977,7 +977,7 @@
       "properties": {
         "codeye": {
           "aiReview": "performed",
-          "builder": "codeye-report/35",
+          "builder": "codeye-report/36",
           "includeCode": false,
           "limitations": [
             "caller_expansion_go_only",
@@ -995,7 +995,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "dd732ac682f14d528980e6fa8bcf539c6ce53f6f0d2809b55928903a6584e0a5",
+          "reportSha256": "29b5376ab532094b1e14de3faf0b13044fca8eab5d90aee696fb7db744bdc1fa",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",
@@ -1013,7 +1013,22 @@
               "fnd_4bc80f2ae454c254fb78",
               "fnd_ad49092ef174f1d0949c"
             ],
-            "metric_observations": 1
+            "metric_observations": 1,
+            "areas": {
+              "static_analysis": 2,
+              "structure": 1,
+              "duplication": 0,
+              "secrets": 1,
+              "code_review": 1,
+              "reference": 1,
+              "reference_by_reason": {
+                "not_a_problem": 1
+              },
+              "reference_by_area": {
+                "code_review": 1
+              },
+              "gaps": 7
+            }
           }
         }
       }

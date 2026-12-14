@@ -85,9 +85,9 @@ for (const width of [390, 1440]) {
       const index = article.locator('.report-finding-index');
       const actions = article.locator('.report-actions');
       await expect(index).toBeVisible();
-      if (width < 640) expect(await top(index)).toBeLessThan(await top(actions));
-      else {
-        expect(await top(actions)).toBeLessThan(await top(index));
+      // The items to check first come before the finding list at every width.
+      expect(await top(actions)).toBeLessThan(await top(index));
+      if (width >= 640) {
         // Two columns: the items to check first and the side column start on the same band.
         const side = (await article.locator('.report-overview-side').boundingBox())!;
         const first = (await actions.boundingBox())!;
@@ -150,12 +150,12 @@ for (const width of [390, 1440]) {
         markers: p => [p.locator('#report-section-environment').getByText('✕ 받지 못함')], folded: p => [p.locator('details[data-dependencies-lead]')] },
       { name: 'report structure page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
         before: async p => { await p.getByRole('tab', { name: /^구조/ }).click(); },
-        markers: p => [p.getByText('구조 지표는 임계값을 넘은 측정값이며 결함이 아닙니다.', { exact: false })] },
+        markers: p => [p.getByText('기준값을 넘은 측정값입니다. 결함으로 세지 않습니다.', { exact: false })] },
       { name: 'report gaps page', hash: '#/projects/p1/runs/run-done', anchor: '보고서-읽기',
         before: async p => { await p.getByRole('tab', { name: /^분석 공백/ }).click(); },
         markers: p => [p.getByText(/이 범위의 결과는 0건이 아니라 미확인입니다/)] },
       { name: 'report finding page', hash: '#/projects/p1/runs/run-done/findings/review_investigate_1', anchor: '보고서-읽기',
-        markers: p => [p.getByText('반증됨 · 보통')] },
+        markers: p => [p.getByText('문제 아님 · 보통')] },
       { name: 'pull request run', hash: '#/projects/p1/runs/run-pr', anchor: '보고서-읽기',
         markers: p => [p.getByText(/게시하지 못함 \(permission_denied\)/), p.getByText(/변경 파일 3개를 먼저 검토하고/)] },
       { name: 'project list that failed to load, with a failed deletion', hash: '#/projects', anchor: '프로젝트와-source-root', opts: { fail: /^\/api\/v1\/projects$/ },

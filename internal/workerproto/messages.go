@@ -343,6 +343,10 @@ type Job struct {
 	// neither reads nor applies the settings file and records nothing,
 	// exactly as before the file existed.
 	RepositorySettings bool `json:"repository_settings,omitempty"`
+	// ToolSettings: the controller reads the result manifest's
+	// tool_settings record (nodeproto.Job). Without it the worker reads no
+	// analyzer configuration file and records nothing.
+	ToolSettings bool `json:"tool_settings,omitempty"`
 
 	Header
 	Attempt   AttemptRef      `json:"attempt"`

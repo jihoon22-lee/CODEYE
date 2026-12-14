@@ -66,7 +66,7 @@ func TestExplorationCountsFromTheRecords(t *testing.T) {
 // older revision, and accepts older reports without them. TC-386
 func TestExplorationValidation(t *testing.T) {
 	for name, edit := range map[string]func(r *Report){
-		"older builder":      func(r *Report) { r.Builder.Version = "26" },
+		"older builder":      func(r *Report) { atBuilder(r, "26") },
 		"object missing":     func(r *Report) { r.CodeReview.Exploration = nil },
 		"calls differ":       func(r *Report) { r.CodeReview.Exploration.Run.Calls = 3 },
 		"served over asked":  func(r *Report) { r.CodeReview.Exploration.Run.ReadsServed = 9 },

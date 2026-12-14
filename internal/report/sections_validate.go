@@ -329,13 +329,8 @@ func validateOverviewShape(r Report, o Overview) error {
 		present[SectionMetrics] = line{&m.Stage, map[string]int{"tools": len(m.TaskKeys), "metrics": len(m.Metrics), "observations": observations}}
 	}
 	if s := r.Secrets; s != nil {
-		files := map[string]bool{}
-		for _, d := range s.Detections {
-			if d.Path != nil {
-				files[*d.Path] = true
-			}
-		}
-		present[SectionSecrets] = line{&s.Stage, map[string]int{"tools": len(s.TaskKeys), "detections": len(s.Detections), "files": len(files)}}
+		detections, files := secretCounts(s)
+		present[SectionSecrets] = line{&s.Stage, map[string]int{"tools": len(s.TaskKeys), "detections": detections, "files": files}}
 	}
 	if cr := r.CodeReview; cr != nil {
 		present[SectionCodeReview] = line{&cr.Stage, map[string]int{"calls": cr.Calls}}
@@ -363,7 +358,7 @@ func validateOverviewShape(r Report, o Overview) error {
 			}
 		}
 	}
-	listed := map[string]int{"secrets_detected": present[SectionSecrets].lists["detections"], "analysis_gaps": len(r.Gaps),
+	listed := map[string]int{"secrets_detected": secretsToCheck(r), "analysis_gaps": len(r.Gaps),
 		"document_conflicts": present[SectionDocuments].lists["conflicts"]}
 	codes := map[[2]string]bool{}
 	for _, a := range o.Attention {

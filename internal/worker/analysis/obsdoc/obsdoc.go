@@ -95,9 +95,12 @@ var (
 	componentID       = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 	observationID     = regexp.MustCompile(`^obs_[0-9a-f]{20}$`)
 	code              = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	hex64             = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	propertyKey       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	versionText       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,79}$`)
+	// RawGradePattern is a tool's own grade word (raw_confidence): a
+	// short word, never free text.
+	RawGradePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
+	hex64           = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	propertyKey     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	versionText     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,79}$`)
 )
 
 // Document is the observations envelope of one analyzer task. It holds no
@@ -409,10 +412,15 @@ type ByteSpan struct {
 // Observation is one raw tool diagnostic. RawMessage is the tool text with
 // node paths masked; it is never rewritten by a model.
 type Observation struct {
-	ID             string    `json:"id"`
-	RuleID         string    `json:"rule_id"`
-	Category       string    `json:"category"`
-	RawSeverity    *string   `json:"raw_severity"`
+	ID          string  `json:"id"`
+	RuleID      string  `json:"rule_id"`
+	Category    string  `json:"category"`
+	RawSeverity *string `json:"raw_severity"`
+	// RawConfidence is the tool's own confidence in the result as the tool
+	// states it (bandit issue_confidence: HIGH, MEDIUM, LOW), a short word
+	// (RawGradePattern). Absent when the tool gives none or the job does not
+	// ask for it (analysis.Job.RawConfidence).
+	RawConfidence  *string   `json:"raw_confidence,omitempty"`
 	RawMessage     string    `json:"raw_message"`
 	Path           *string   `json:"path"`
 	Location       *Location `json:"location"`
@@ -933,6 +941,8 @@ func checkObservations(d Document, execs map[string]Execution, lookup func(strin
 			return invalid("observation %s category", o.ID)
 		case o.RawSeverity != nil && (!SafeText(*o.RawSeverity, 32) || *o.RawSeverity == ""):
 			return invalid("observation %s raw severity", o.ID)
+		case o.RawConfidence != nil && (!RawGradePattern.MatchString(*o.RawConfidence) || o.Metric != nil):
+			return invalid("observation %s raw confidence", o.ID)
 		case !SafeText(o.RawMessage, 64<<10) || o.RawMessage == "":
 			return invalid("observation %s message", o.ID)
 		case !checkPlace(o.Path, o.Location, o.LocationState, lookup), o.Related == nil, len(o.Related) > 64:

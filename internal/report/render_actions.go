@@ -154,10 +154,27 @@ func (v secView) buildActions() actionBlock {
 	}
 	anchors := v.anchorSet()
 	o := r.opening()
+	graded := r.Summary.Areas != nil
+	ai := aiFindings(r)
 	for _, f := range pickFindings(findingByID, o.Actions) {
-		a.Cards = append(a.Cards, v.actionCard(f, anchors))
+		c := v.actionCard(f, anchors)
+		if graded && !ai[f.ID] {
+			// A tool result says what the tool reported and where; the
+			// template sentences of a tool finding add nothing to it.
+			c.State, c.ValidationCode, c.Before, c.After = l.Label("keyfacts.producer_tool"), "", nil, nil
+			if c.EvidenceLink != "" {
+				c.EvidenceLabel = l.Label("actions.result_link")
+			}
+		}
+		a.Cards = append(a.Cards, c)
 	}
 	a.Lead = openingLeadText(l, o)
+	if graded {
+		a.Lead = tf(l, "actions.lead_first", len(o.Actions))
+		if len(o.Actions) == 0 {
+			a.Lead = l.Label("actions.none_first")
+		}
+	}
 	codeFree := !r.Export.IncludeCode
 	for _, n := range o.Notes {
 		if n.Code == OpeningNoticesOnly && codeFree {
@@ -211,7 +228,13 @@ func (v secView) buildActions() actionBlock {
 
 	a.Candidates = v.candidateFold("candidates", "actions.candidates", "actions.candidates_note", pickFindings(findingByID, o.Candidates), anchors)
 	a.Secondary = v.candidateFold("secondary-findings", "actions.secondary", "actions.secondary_note", pickFindings(findingByID, o.Secondary), anchors)
-	a.Diagnostics = v.diagnosticFold(findingByID)
+	if !graded || r.CodeReview != nil && r.CodeReview.DiagnosticTriage != nil && AIReviewRan(r) {
+		// From builder ResultGradeSince the tool results are on the default
+		// list and in their sections; the opening keeps the diagnostics
+		// fold only for what an AI review that ran said of them (its
+		// classifications and reasons), never as a second count of them.
+		a.Diagnostics = v.diagnosticFold(findingByID)
+	}
 	return a
 }
 
@@ -267,6 +290,8 @@ func openingNoteText(l Locale, n OpeningNote) string {
 		return tf(l, "actions.others_mismatch", n.count())
 	case OpeningNoticesOnly:
 		return l.Label("actions.notices_only")
+	case OpeningActionsInfo:
+		return tf(l, "actions.info_below", n.count())
 	}
 	// The coverage line's attention codes.
 	return attentionText(l, n.Code, n.count())

@@ -484,6 +484,29 @@ type SecretsSection struct {
 	// ModelInput is how review inputs were screened, as the accepted review
 	// records and task reasons state it.
 	ModelInput string `json:"model_input"`
+	// WithheldDetections are the secrets analyzer's reports in files the
+	// snapshot withholds for a secret-like name (.env, *.pem), as the
+	// acquisition scanned them (obsdoc secret_named_files, A159): a rule and
+	// lines, never the value. They are not snapshot files, so they have no
+	// observation; they count as secret detections on the default list
+	// (builder ResultGradeSince on; omitted when there are none).
+	WithheldDetections []WithheldSecretDetection `json:"withheld_detections,omitempty"`
+	// NotScannedFiles are the files and directories withheld for a
+	// secret-like name that no secrets scan read: the acquisition's scan
+	// marked them not scanned, or no scan was recorded (an earlier worker,
+	// a failed secrets task), when every withheld path is listed (builder
+	// ResultGradeSince on; omitted when there are none).
+	NotScannedFiles []string `json:"not_scanned_files,omitempty"`
+}
+
+// WithheldSecretDetection is one secrets analyzer report in a file the
+// snapshot withholds for its name: the rule and the lines only.
+type WithheldSecretDetection struct {
+	TaskKey   string `json:"task_key"`
+	Path      string `json:"path"`
+	RuleID    string `json:"rule_id"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
 }
 
 type SecretDetection struct {

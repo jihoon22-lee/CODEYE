@@ -135,7 +135,7 @@ func TestReportBindsNamedGoTestFailuresToAcceptedExecution(t *testing.T) {
 	if !slices.Equal(testExecutions(r.Executions)["test.go"].GoTestFailures, want) {
 		t.Fatal("code-free projection changed original evidence")
 	}
-	r.Builder.Version = "17"
+	atBuilder(&r, "17")
 	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("a previous builder accepted new Go test failure evidence")
 	}

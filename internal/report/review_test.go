@@ -112,7 +112,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 		t.Fatal("workflow record accepted on the wrong task")
 	}
 	r := exampleReport(t)
-	r.Builder.Version = "13"
+	atBuilder(&r, "13")
 	fileOnlyLedgerForTest(&r)
 	if err := ValidateBuilt(r); err != nil {
 		t.Fatalf("legacy document record invalid: %v", err)
@@ -129,7 +129,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("old builder claimed a new artifact decoder")
 	}
-	r.Builder.Version = BuilderVersion
+	atBuilder(&r, BuilderVersion)
 	overview := currentOverview(r)
 	r.Overview = &overview
 	if err := ValidateBuilt(r); err != nil {
@@ -154,7 +154,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 		t.Fatalf("workflow call purpose is missing from HTML details: %v", err)
 	}
 	r.Artifacts[i].Decoder = oldDecoder
-	r.Builder.Version = "13"
+	atBuilder(&r, "13")
 	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("old builder claimed a new purpose for a call")
 	}

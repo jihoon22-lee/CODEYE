@@ -219,8 +219,27 @@ function InspectionExcerpt({ place, excerpt }: { place?: ObservationPlace | null
   </div>;
 }
 
-export function StaticDiagnosticReading({ languages, findings, byID, severityOf }: {
+// A graded revision (builder 36 on) lists the rules of its default list and folds the reference
+// diagnostics apart; an earlier revision lists every rule.
+export function StaticDiagnosticReading({ languages, findings, byID, severityOf, graded = false }: {
   languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
+  graded?: boolean;
+}) {
+  if (!graded) return <StaticRuleTables languages={languages} findings={findings} byID={byID} severityOf={severityOf} />;
+  const listed = new Map([...byID].filter(([, o]) => !o.reference));
+  const reference = new Map([...byID].filter(([, o]) => o.reference));
+  const tools = languages.flatMap(lang => lang.tools);
+  const has = (m: Map<string, Observation>) => ruleGroups(tools, m, severityOf).length > 0;
+  return <>
+    {has(listed) ? <StaticRuleTables languages={languages} findings={findings} byID={listed} severityOf={severityOf} skipEmpty /> : <p>{reportKo.reading.staticNoDefault}</p>}
+    {has(reference) && <details className="static-reference" data-fold="reference"><summary>{reportKo.reading.staticReferenceFold}</summary>
+      <StaticRuleTables languages={languages} findings={findings} byID={reference} severityOf={severityOf} skipEmpty /></details>}
+  </>;
+}
+
+function StaticRuleTables({ languages, findings, byID, severityOf, skipEmpty = false }: {
+  languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
+  skipEmpty?: boolean;
 }) {
   const [value, set] = useState<string | null>(null);
   const evidenceByObservation = new Map<string, Excerpt>();
@@ -233,6 +252,7 @@ export function StaticDiagnosticReading({ languages, findings, byID, severityOf 
   }
   return <>{languages.map(lang => {
     const groups = ruleGroups(lang.tools, byID, severityOf);
+    if (skipEmpty && !groups.length) return null;
     const rows = groups.map(g => {
       const rank = (o: Observation) => !o.location ? 3 : secondaryReviewPath(o.location.path) ? 2 : evidenceByObservation.has(o.id) ? 0 : 1;
       const severity = (o: Observation) => sevRank(severityOf.get(o.id) ?? o.severity ?? '');
@@ -359,7 +379,7 @@ function CloneRows({ groups, selection }: { groups: Observation[][]; selection: 
   })}</>;
 }
 
-export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapTasks?: Set<string>; openGap?: (key: string) => void; sections: Pick<Sections, 'staticAnalysis' | 'metrics'>; byID: Map<string, Observation> }) {
+export function MeasurementReading({ sections, byID, gapTasks, openGap, graded = false }: { graded?: boolean; gapTasks?: Set<string>; openGap?: (key: string) => void; sections: Pick<Sections, 'staticAnalysis' | 'metrics'>; byID: Map<string, Observation> }) {
   const [value, set] = useState<string | null>(null);
   const selection = { value, set };
   const tools = sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sections.metrics.tasks.includes(tool.task));
@@ -373,8 +393,10 @@ export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapT
       .sort((a, b) => Number(thirdParty(a.location) || thirdParty(a.metric?.counterpart)) - Number(thirdParty(b.location) || thirdParty(b.metric?.counterpart)) ||
         (b.metric?.value ?? 0) - (a.metric?.value ?? 0));
     const legacy = rows.filter(o => thirdParty(o.location) || thirdParty(o.metric?.counterpart)).length;
+    // A graded revision (builder 36 on) shows its default list and folds the reference results.
+    if (graded) rows.sort((a, b) => Number(a.reference !== undefined) - Number(b.reference !== undefined));
     const clones = name === 'duplicated_lines' ? cloneGroups(rows) : null;
-    const first = rows.slice(0, 5);
+    const first = graded ? rows.filter(o => o.reference === undefined) : rows.slice(0, 5);
     return <section key={tool.task} className="report-inspections">
       <h6>{m?.label ?? tool.task}</h6>
       <p><strong>{m?.engine ?? id}</strong> {tool.version && <code>{tool.version}</code>}
@@ -404,7 +426,7 @@ export function MeasurementReading({ sections, byID, gapTasks, openGap }: { gapT
       {name === 'cyclomatic_complexity' && rows.length > 0 && <>
         <MetricRows rows={first} name={name} selection={selection} />
         {rows.length > first.length && <details className="report-more">
-          <summary>{i.otherLocations(rows.length - first.length)}</summary>
+          <summary>{graded ? reportKo.keyFacts.measurementReference(rows.length - first.length) : i.otherLocations(rows.length - first.length)}</summary>
           <MetricRows rows={rows.slice(first.length)} name={name} selection={selection} />
         </details>}
       </>}

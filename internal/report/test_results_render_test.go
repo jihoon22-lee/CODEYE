@@ -16,7 +16,7 @@ func TestRenderGoTestFailureDeclaration(t *testing.T) {
 	r.Inputs.Profile, r.Inputs.SourceKind = "with-tests", "git"
 	r.Inputs.CommitSHA = strPtr(strings.Repeat("9", 40))
 	r.Export.IncludeCode = true
-	r.Builder.Version = BuilderVersion
+	atBuilder(&r, BuilderVersion)
 	r.Coverage.TestStatus = TestFailed
 	r.Tasks = append(r.Tasks,
 		Task{Key: "test.go", Status: "failed", Reason: strPtr("test_command_failed")},

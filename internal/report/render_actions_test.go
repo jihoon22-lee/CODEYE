@@ -14,7 +14,8 @@ import (
 // actionScenario is the report example with the stored findings and
 // comparisons a reader acts on: an excerpt for the finding to act on, a
 // secondary-path finding, a candidate to check, and documents that disagree
-// with the implementation.
+// with the implementation. It is a builder 35 revision, whose opening holds
+// the AI items only (a graded opening is in TestGradedOpeningListsEveryArea).
 func actionScenario(t *testing.T) Report {
 	t.Helper()
 	r := storedExample(t, "../../examples/report.json")
@@ -56,6 +57,7 @@ func actionScenario(t *testing.T) Report {
 			DocumentEvidenceIDs: r.Documents.Comparisons[0].DocumentEvidenceIDs, CodeEvidenceIDs: r.Documents.Comparisons[0].CodeEvidenceIDs},
 		DocComparison{Status: "mismatch", Statement: "마지막 오류를 호출자에게 돌려준다.", AppliesTo: "svc/a", Reason: "`Forward`는 마지막이 아닌 첫 오류를 돌려준다.",
 			DocumentEvidenceIDs: r.Documents.Comparisons[0].DocumentEvidenceIDs, CodeEvidenceIDs: r.Documents.Comparisons[0].CodeEvidenceIDs})
+	atBuilder(&r, "35")
 	return r
 }
 
@@ -154,7 +156,7 @@ func TestActionCardsLeadAndCarryTheFixAndTheCheck(t *testing.T) {
 			for _, want := range []string{
 				Korean.Label("opening.condition.verified"), "send가 두 번 이상 실패하는 경우", Korean.Label("opening.condition.assumed"),
 				Korean.Label("opening.impact"), "func Forward() error", Korean.Label("opening.recommendation"), "errors", Korean.Label("opening.verification"),
-				"근거 있음", "실행으로 재현", "호출자가 오류를 따로 기록하는지는 확인하지 못했다",
+				"문제 의심", "재현됨", "호출자가 오류를 따로 기록하는지는 확인하지 못했다",
 				"근거와 반대 근거 보기", "반대 근거 1건",
 			} {
 				if !strings.Contains(out, want) && !strings.Contains(out, mdText(want)) {
@@ -172,8 +174,10 @@ func TestActionCardsLeadAndCarryTheFixAndTheCheck(t *testing.T) {
 
 // The number of cards is the number the overview row already prints.
 func TestActionCardCountMatchesTheOverviewRow(t *testing.T) {
-	for _, r := range []Report{storedExample(t, "../../examples/report.json"), actionScenario(t)} {
-		v := withInsights(newSecView(r, strings.Repeat("0", 64), Korean))
+	example := storedExample(t, "../../examples/report.json")
+	atBuilder(&example, "35")
+	for _, r := range []Report{example, actionScenario(t)} {
+		v := withInsights(newSecView(reopened(r), strings.Repeat("0", 64), Korean))
 		want := ""
 		for _, row := range v.ReadingOverview() {
 			if row.Section == SectionCodeReview && strings.Contains(row.Value, "조치") {
@@ -191,6 +195,10 @@ func TestActionCardCountMatchesTheOverviewRow(t *testing.T) {
 func TestActionOpeningNeverReadsMissingWorkAsNothingToDo(t *testing.T) {
 	accepted := exampleFile(t, "../../examples/report-slices.json")
 	pull := exampleFile(t, "../../examples/report-pull-request.json")
+	// The AI-centred opening of a revision before builder 36; a graded one
+	// is in TestGradedOpeningListsEveryArea.
+	atBuilder(&accepted, "35")
+	atBuilder(&pull, "35")
 	failed := accepted
 	failed.Status = StatusFailed
 	for name, row := range map[string]struct {
@@ -320,7 +328,7 @@ func TestCodeFreeActionCards(t *testing.T) {
 				t.Fatalf("%s: a code-free export shows %q", name, hidden)
 			}
 		}
-		for _, want := range []string{"gateway.go:3-16", "근거 있음", Korean.Label("actions.lead_code_free")} {
+		for _, want := range []string{"gateway.go:3-16", "문제 의심", Korean.Label("actions.lead_code_free")} {
 			if !strings.Contains(out, want) && !strings.Contains(out, mdText(want)) {
 				t.Fatalf("%s: a code-free export lacks %q", name, want)
 			}
@@ -340,6 +348,7 @@ func TestCodeFreeActionCards(t *testing.T) {
 func TestPartialReviewWithoutCardsAndFoldSummaries(t *testing.T) {
 	r := exampleFile(t, "../../examples/report-slices.json")
 	r.Coverage.AIReview.Status = AIReviewPartial
+	atBuilder(&r, "35")
 	md, html := renderBoth(t, r, DetailSummary)
 	for name, out := range map[string]string{"markdown": md, "html": html} {
 		if !strings.Contains(out, Korean.Label("actions.none_partial")) && !strings.Contains(out, mdText(Korean.Label("actions.none_partial"))) {
@@ -354,7 +363,7 @@ func TestPartialReviewWithoutCardsAndFoldSummaries(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(md, "<details><summary>도구 진단 2건 · 문제 또는 무해로 분류 0건 · 판단할 수 없음 1건 &#40;규칙 2종, 도구 1종&#41;</summary>") {
+	if !strings.Contains(md, "<details><summary>도구 진단 2건 · AI 분류 0건 · 판단 보류 1건 &#40;규칙 2종, 도구 1종&#41;</summary>") {
 		t.Fatal("the diagnostic fold summary is not entity-encoded")
 	}
 }

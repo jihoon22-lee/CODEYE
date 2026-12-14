@@ -1,10 +1,11 @@
 // Grouping of the summary view (docs/REPORT.md#내보내기-상세도): the same
 // groups and order as the summary Markdown and HTML (internal/report/
 // render_summary.go). Everything is computed from the stored report.
-import type { AnalysisReport, Evidence, Finding, Observation } from './analysisReport';
+import { AREAS, aiReviewRan, type AnalysisReport, type AreaCounts, type Evidence, type Finding, type Observation } from './analysisReport';
 import type { Citation, Ledger, Sections, StaticTool } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
 import { label } from './format';
+import { codeLabels } from './locales/codeLabels';
 
 // The default secondary path rule of review priority (docs/REVIEW.md#검토-우선순위,
 // record.DefaultSecondary). A test checks it against the rule the scope
@@ -288,6 +289,31 @@ export function testResultSummary(results: NonNullable<AnalysisReport['testResul
   return label(t.tests.summary, results.status);
 }
 
+// The area of each graded row and the section that lists it (internal/report areaSections).
+const AREA_SECTIONS = { static_analysis: 'static_analysis', structure: 'metrics', duplication: 'metrics', secrets: 'secrets', code_review: 'code_review' } as const;
+
+// areaLine is one area's stored numbers: the default list, then the reference count when there is one.
+export function areaLine(areas: AreaCounts, area: typeof AREAS[number]) {
+  return t.reading.areaLine(areas[area], areas.byArea[area] ?? 0);
+}
+
+export function aiNotRunText(report: AnalysisReport) {
+  return report.aiReviewReasons.includes('review_results_not_accepted') ? t.reading.aiNoResult : t.reading.aiNotRun;
+}
+
+// gradedSummary is the results table of a graded revision (builder 36 on): one row per area with the
+// stored default-list count, the same number as the top tiles, the navigation and the section line.
+function gradedSummary(report: AnalysisReport, areas: AreaCounts, context: ReadingSummaryRow[]): ReadingSummaryRow[] {
+  const number = new Intl.NumberFormat('ko-KR');
+  const rows: ReadingSummaryRow[] = AREAS.map(area => area === 'code_review' && !aiReviewRan(report)
+    ? { section: AREA_SECTIONS[area], label: codeLabels.areas[area], value: aiNotRunText(report), tone: 'neutral', count: '—' }
+    : { section: AREA_SECTIONS[area], label: codeLabels.areas[area], value: areaLine(areas, area), count: number.format(areas[area]),
+      ...(area === 'secrets' && areas.secrets > 0 ? { status: t.reading.secretsDetected, tone: 'attention' as const } : {}) });
+  rows.push(...context);
+  if (areas.gaps > 0) rows.push({ section: 'gaps', label: t.sections.titles.gaps, value: t.reading.gapsCount(areas.gaps), tone: 'attention', count: number.format(areas.gaps) });
+  return rows;
+}
+
 export function readingSummary(report: AnalysisReport): ReadingSummaryRow[] {
   const recorded = report.findings.filter(f => !hiddenDispositions.has(f.disposition) &&
     (f.validation === 'supported' || f.validation === 'reproduced'));
@@ -392,7 +418,9 @@ export function readingSummary(report: AnalysisReport): ReadingSummaryRow[] {
     }
   }
   const flow = ['environment', 'documents', 'static_analysis', 'metrics', 'secrets', 'code_review', 'tests', 'gaps'];
-  return rows.sort((a, b) => flow.indexOf(a.section) - flow.indexOf(b.section));
+  const order = (list: ReadingSummaryRow[]) => list.sort((a, b) => flow.indexOf(a.section) - flow.indexOf(b.section));
+  if (report.areas) return order(gradedSummary(report, report.areas, rows.filter(row => ['tests', 'documents', 'environment'].includes(row.section))));
+  return order(rows);
 }
 
 const genericTitleWords = new Set([

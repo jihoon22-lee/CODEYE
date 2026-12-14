@@ -377,7 +377,6 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		}
 		status = append(status, "- "+label("fix.disposition")+": "+value)
 	}
-	status = append(status, "- "+label("fix.confidence"))
 	section(label("fix.status"), status)
 
 	section(label("fix.problem"), item(label("fix.impact"), f.Impact))

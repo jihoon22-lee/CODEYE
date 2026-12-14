@@ -501,11 +501,20 @@
 .web-report .report-keyfacts .kf-critical dd, .web-report .report-keyfacts .kf-high dd { color: var(--report-bad); }
 .web-report .report-keyfacts .kf-medium dd, .web-report .report-keyfacts .kf-warn dd { color: var(--report-warn); }
 .web-report .report-keyfacts .kf-warn { border-color: var(--report-warn); }
+/* graded reports: the default list by area, then the folded reference line with its reasons */
+.web-report .report-keyfacts-block .report-keyfacts { margin: .7rem 0 0; }
+.web-report .report-keyfacts-block .kf-reference { margin: .35rem 0 0; color: var(--report-muted); font-size: .8rem; }
+.web-report .report-keyfacts-block .kf-reference > summary { cursor: pointer; font-weight: 650; }
+.web-report .report-keyfacts-block .kf-reference b { color: var(--report-ink); font-variant-numeric: tabular-nums; }
+.web-report .report-keyfacts-block .kf-reference ul { list-style: none; margin: .25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 
 @container codeye-report (min-width: 62rem) {
   .web-report .report-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; align-items: start; }
   .web-report .report-hero > * { grid-column: 1; }
-  .web-report .report-hero > .report-keyfacts { grid-column: 2; grid-row: 1 / span 5; margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
+  .web-report .report-hero > .report-keyfacts, .web-report .report-hero > .report-keyfacts-block { grid-column: 2; grid-row: 1 / span 5; margin: 0; }
+  .web-report .report-hero > .report-keyfacts, .web-report .report-keyfacts-block > .report-keyfacts { flex-wrap: nowrap; justify-content: flex-end; margin: 0; }
+  .web-report .report-keyfacts-block > .kf-reference { text-align: right; }
+  .web-report .report-keyfacts-block .kf-reference ul { justify-content: flex-end; }
   .web-report .report-keyfacts > div { min-width: 3.7rem; padding: .25rem .55rem; }
 }
 
@@ -526,16 +535,33 @@
 .web-report .report-finding-index .fi-title:focus-visible { outline: 3px solid var(--report-blue); outline-offset: 2px; }
 .web-report .report-finding-index .fi-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: .1rem .8rem; color: var(--report-muted); font-size: .78rem; }
 .web-report .report-finding-index .fi-meta code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
+/* the AI mark (AI items only) and the folds that keep every reference and judged finding */
+.web-report .report-finding-index .fi-measures { margin: 0 0 .45rem; color: var(--report-muted); font-size: .8rem; }
+.web-report .report-finding-index .fi-ai { color: var(--report-blue); font-weight: 650; }
+.web-report .report-finding-index .fi-fold { min-width: 0; margin-top: .5rem; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-canvas); overflow: hidden; }
+.web-report .report-finding-index .fi-fold > summary { padding: .45rem .8rem; cursor: pointer; font-weight: 650; font-size: .88rem; color: var(--report-ink); }
+.web-report .report-finding-index .fi-fold .fi-fold { margin: 0 .8rem .5rem; background: var(--report-surface); }
+.web-report .report-finding-index .fi-rows { list-style: none; margin: 0 .8rem .7rem; padding: 0; border: 1px solid var(--report-line); border-radius: .5rem; background: var(--report-surface); overflow: hidden; }
+.web-report .report-finding-index .fi-rows > li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .1rem .7rem; padding: .3rem .8rem; border-bottom: 1px solid var(--report-line); border-left: 4px solid var(--report-line); }
+.web-report .report-finding-index .fi-rows > li:last-child { border-bottom: 0; }
+/* the same tool result at other places, folded under its one row */
+.web-report .report-finding-index .fi-places { grid-column: 2; font-size: .78rem; color: var(--report-muted); }
+.web-report .report-finding-index .fi-places > summary { cursor: pointer; }
+.web-report .report-finding-index .fi-places ul { list-style: none; margin: .2rem 0 0; padding: 0; }
+.web-report .report-finding-index .fi-places button { all: unset; cursor: pointer; }
+.web-report .report-finding-index .fi-places button:hover code { text-decoration: underline; }
+.web-report .report-finding-index .fi-places button:focus-visible { outline: 3px solid var(--report-blue); outline-offset: 2px; }
+.web-report .report-finding-index .fi-places code { padding: 0; background: none; color: inherit; overflow-wrap: anywhere; }
 
 /* the report sits under the project header that already names the project: a smaller title */
 .web-report.review-theme .report-name { font-size: 1.25rem; }
 
 /* overview: the items to check first and the table of what each part did, the limits and the folded
    groups sit side by side; the list of every finding runs below them at the full width, one line per
-   finding. A narrow window stacks them: the finding list first. */
+   finding. A narrow window stacks them: the items to check first, then the finding list. */
 .web-report .report-overview-cols { display: flex; flex-direction: column; gap: 0 1.5rem; }
 .web-report .report-overview-cols > * { min-width: 0; }
-.web-report .report-overview-cols > .report-finding-index { order: -1; margin-top: .6rem; }
+.web-report .report-overview-cols > .report-finding-index { order: 0; margin-top: .6rem; }
 .web-report .report-overview-cols > .report-overview-side { order: 1; }
 @container codeye-report (min-width: 66rem) {
   .web-report .report-overview-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
@@ -557,7 +583,7 @@
 
 /* wide: one line per finding (severity, title, place and source at the right end) */
 @container codeye-report (min-width: 66rem) {
-  .web-report .report-finding-index > ul > li { grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: baseline; padding: .3rem .8rem; }
+  .web-report .report-finding-index > ul > li, .web-report .report-finding-index .fi-rows > li { grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: baseline; padding: .3rem .8rem; }
   .web-report .report-finding-index .fi-meta { grid-column: 3; flex-wrap: nowrap; justify-content: flex-end; white-space: nowrap; }
   .web-report .report-finding-index .fi-meta code { max-width: 15rem; overflow: hidden; text-overflow: ellipsis; }
 }

@@ -72,10 +72,17 @@ func runReal(t *testing.T, a planner, fixtureName, key string, extra ...string) 
 }
 
 // runWith is runReal through runner (the real executor or a replay).
+// editJob, when set by a test, changes the job runWith runs (not in
+// parallel tests).
+var editJob func(*analysis.Job)
+
 func runWith(t *testing.T, a planner, fixtureName, key string, runner executor.Runner, extra ...string) realRun {
 	t.Helper()
 	files := loadFixture(t, fixtureName)
 	fx := newFixture(t, files, domain.Scope{})
+	if editJob != nil {
+		editJob(&fx.Job)
+	}
 	before, snapBefore := packtest.TreeHash(t, fx.SourceRoot), packtest.TreeHash(t, fx.Job.Snapshot.SnapshotDir)
 	rr := &recordingRunner{inner: runner}
 	res := packtest.RunTask(t, a, fx.Job, key, rr)

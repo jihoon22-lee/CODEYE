@@ -189,6 +189,9 @@ func TestSummaryStaticGroupsAddUp(t *testing.T) {
 
 func TestRegularStaticOutcomeExcludesMeasurementsAndSecretScans(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
+	// The results row of a revision before builder 36 counts tasks; a graded
+	// row is the area's stored count (TestOneNumberPerArea).
+	atBuilder(&r, "35")
 	r.StaticAnalysis.Stage.Tasks, r.StaticAnalysis.Stage.Succeeded = 122, 76
 	tools := make([]StaticTool, 0, 122)
 	for n := range 119 {

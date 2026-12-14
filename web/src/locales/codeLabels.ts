@@ -11,6 +11,9 @@ export const codeLabels = catalog as {
   units: Record<string, string>;
   // The names of the human dispositions of a finding (ko.history.dispositions).
   dispositions: Record<string, string>;
+  // The first screen's areas and the reference count (summary.areas), and the reference reasons.
+  areas: Record<string, string>;
+  reference: Record<string, string>;
 };
 
 // The text of a reason or limitation code ("code" or "code:detail"), or null

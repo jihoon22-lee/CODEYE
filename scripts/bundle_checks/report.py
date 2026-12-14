@@ -111,14 +111,98 @@ LEADS_DECODER = "application/vnd.codeye.review+json;schema_version=0.9"
 
 def without_leads(base: dict) -> dict:
     """A copy of a report without its review records on schema 0.9 and its
-    lead follow-up calls, the two that bind it to builder 26, and without
-    its repository settings section, which binds it to builder 34."""
+    lead follow-up calls, the two that bind it to builder 26, without its
+    repository settings section, which binds it to builder 34, and without
+    the grades and area counts, which bind it to builder 36."""
     report = copy.deepcopy(base)
     report.pop("repository_settings", None)
+    report.get("summary", {}).pop("areas", None)
+    if isinstance(report.get("secrets"), dict):
+        report["secrets"].pop("not_scanned_files", None)
+        report["secrets"].pop("withheld_detections", None)
+    for row in report.get("observations", []) + report.get("findings", []):
+        row.pop("reference", None)
+        row.pop("raw_confidence", None)
     report["artifacts"] = [a for a in report.get("artifacts", []) if a.get("decoder") != LEADS_DECODER]
     if "review_calls" in report.get("coverage", {}):
         report["coverage"]["review_calls"] = [c for c in report["coverage"]["review_calls"] if c["role"] != "leads"]
     return report
+
+
+AREAS = ("static_analysis", "structure", "duplication", "secrets", "code_review")
+HIDDEN_DISPOSITIONS = {"false_positive", "suppressed", "accepted_risk", "fixed_by_user"}
+
+
+def area_reference_counts(report: dict) -> tuple[int, dict]:
+    """The reference count and its reasons, recounted from the stored grades
+    (docs/REPORT.md#기본-목록과-참고): structure measurements and findings
+    without a hiding disposition."""
+    reasons: dict = {}
+    rows = [o for o in report.get("observations", []) if o.get("metric") and not o.get("suppressed")]
+    rows += [f for f in report.get("findings", []) if f.get("disposition") not in HIDDEN_DISPOSITIONS]
+    for row in rows:
+        if row.get("reference"):
+            reasons[row["reference"]] = reasons.get(row["reference"], 0) + 1
+    return sum(reasons.values()), reasons
+
+
+def stored_gap_count(report: dict) -> int:
+    """The one gap count (docs/REPORT.md#기본-목록과-참고): every gap but those
+    that only say an AI review that did not run did not run."""
+    ran = report["coverage"].get("ai_review", {}).get("status") in ("performed", "partial")
+    return len([g for g in report.get("gaps", []) if ran or not (
+        g.get("section") == "code_review" or g.get("code") in ("model_not_performed", "overlap_not_assessed"))])
+
+
+def check_area_contracts(validators: dict, base: dict) -> int:
+    """summary.areas, references and the secrets section's withheld-file
+    fields (not_scanned_files, withheld_detections) bind a report to builder
+    36; the stored reference count matches its own grades and every graded
+    finding, measurement or report in a withheld file is counted once.
+    Returns the negative cases run."""
+    check_report_schema = validators["report.schema.json"].validate
+    areas = base["summary"].get("areas")
+    ensure(areas is not None, "the example report has no area counts")
+    total, reasons = area_reference_counts(base)
+    ensure(areas["reference"] == total and areas.get("reference_by_reason", {}) == reasons,
+           "summary.areas reference differs from the stored grades")
+    counted = sum(areas[a] for a in AREAS) + areas["reference"]
+    graded = len([o for o in base.get("observations", []) if o.get("metric") and not o.get("suppressed")])
+    graded += len([f for f in base.get("findings", []) if f.get("disposition") not in HIDDEN_DISPOSITIONS])
+    graded += len((base.get("secrets") or {}).get("withheld_detections", []))
+    ensure(counted == graded, "summary.areas does not count every graded result once")
+    ensure(sum(areas.get("reference_by_area", {}).values()) == areas["reference"], "summary.areas reference_by_area does not add up")
+    ensure(areas["gaps"] == stored_gap_count(base), "summary.areas gaps differs from the stored gaps")
+    negatives = 0
+    for name, edit in (
+        ("area counts before builder 36", lambda r: r["summary"].__setitem__("areas", copy.deepcopy(areas))),
+        ("a reference before builder 36", lambda r: r["findings"][0].__setitem__("reference", "test_or_example_code")),
+        ("not scanned secret files before builder 36", lambda r: r["secrets"].__setitem__("not_scanned_files", [".env"])),
+        ("a report in a withheld file before builder 36", lambda r: r["secrets"].__setitem__("withheld_detections", [
+            {"task_key": "secrets.gitleaks", "path": ".env", "rule_id": "generic-api-key", "start_line": 1, "end_line": 1}])),
+    ):
+        bad = without_leads(base)
+        bad["builder"]["version"] = "35"
+        check_report_schema(bad)
+        edit(bad)
+        expect_invalid(name, check_report_schema, bad)
+        negatives += 1
+    bad = copy.deepcopy(base)
+    bad["findings"][0]["reference"] = "boring"
+    expect_invalid("an unknown reference reason", check_report_schema, bad)
+    bad = copy.deepcopy(base)
+    bad["summary"]["areas"]["reference_by_reason"] = {"boring": 1}
+    expect_invalid("an unknown reason in the area counts", check_report_schema, bad)
+    bad = copy.deepcopy(base)
+    bad["summary"]["areas"]["reference_by_area"] = {"reference": 1}
+    expect_invalid("an unknown area in the reference counts", check_report_schema, bad)
+    bad = copy.deepcopy(base)
+    del bad["summary"]["areas"]["gaps"]
+    expect_invalid("area counts without the gap count", check_report_schema, bad)
+    bad = copy.deepcopy(base)
+    bad["secrets"]["withheld_detections"] = [{"task_key": "secrets.gitleaks", "path": ".env", "rule_id": "generic-api-key", "start_line": 1, "end_line": 1, "value": "x"}]
+    expect_invalid("a value beside a report in a withheld file", check_report_schema, bad)
+    return negatives + 5
 
 
 def check_lead_builder_contract(validators: dict, base: dict) -> int:
@@ -228,7 +312,7 @@ def check_source_credential_contract(validators: dict, report: dict) -> int:
     check_report_schema = validators["report.schema.json"].validate
 
     def with_credential(edit=None, **credential) -> dict:
-        out = copy.deepcopy(report)
+        out = without_leads(report)
         out["inputs"].update(source_kind="git", commit_sha="c" * 40, source_credential={"kind": "personal", "host": "github.com", **credential})
         out["builder"]["version"] = "35"
         if edit:
@@ -539,7 +623,15 @@ def check_opening(report: dict) -> None:
     listed = opening["actions"] + opening["candidates"] + opening["secondary"] + opening["remaining_priorities"]
     ensure(all(i in findings for i in listed) and len(set(listed)) == len(listed), "Opening lists an unknown finding or one twice")
     ensure((opening["lead"] == "actions") == bool(opening["actions"]), "Opening lead does not match its cards")
-    ensure(all(findings[i]["validation"] in ("supported", "reproduced") for i in opening["actions"]), "Opening card is not supported or reproduced")
+    confirmed = lambda f: f["validation"] in ("supported", "reproduced")
+    if builder >= 36:
+        # From builder 36 the items to check first are default-list results of every area: tool
+        # findings, and the AI items the review confirmed (docs/REPORT.md#기본-목록과-참고).
+        ai = set((report.get("code_review") or {}).get("finding_ids", []))
+        ensure(all(not findings[i].get("reference") and findings[i].get("disposition") not in HIDDEN_DISPOSITIONS
+                   and (i not in ai or confirmed(findings[i])) for i in opening["actions"]), "Opening item is not on the default list")
+    else:
+        ensure(all(confirmed(findings[i]) for i in opening["actions"]), "Opening card is not supported or reproduced")
     ensure(all(findings[i]["validation"] in ("inconclusive", "unreviewed") for i in opening["candidates"]), "Opening candidate is already decided")
     comparisons = report.get("documents", {}).get("comparisons", [])
     ensure(len(set(opening["mismatches"])) == len(opening["mismatches"]) and all(0 <= i < len(comparisons) and comparisons[i]["status"] in ("mismatch", "partial")

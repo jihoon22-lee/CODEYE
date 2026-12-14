@@ -13,10 +13,10 @@ import (
 // Analysis summaries and additional evidence can change between revisions
 // that still compare the same findings by fp2 and rule context.
 func TestEarlierBuilderBaselinesAgainstCurrentBuilder(t *testing.T) {
-	if report.BuilderVersion != "35" {
+	if report.BuilderVersion != "36" {
 		t.Fatalf("builder version %s: revisit this test", report.BuilderVersion)
 	}
-	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34"} {
+	for _, version := range []string{"4", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35"} {
 		t.Run(version, func(t *testing.T) { checkHistoricalBaseline(t, version) })
 	}
 }
@@ -61,6 +61,9 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 	// Builder 29 words its own sentences in the polite style.
 	cur.Report.Findings[0].Impact = "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed)."
 	cur.Report.Findings[0].Verification = []string{"같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."}
+	// Builder 36 grades the results and counts the default list by area.
+	cur.Report.Findings[1].Reference = report.RefExtraCheck
+	cur.Report.Summary.Areas = &report.AreaCounts{StaticAnalysis: 1, Reference: 1}
 	want, got := Compare(old, base), Compare(cur, base)
 	var extra []Difference
 	builderChanged := false

@@ -346,15 +346,10 @@ func overviewOf(r Report) Overview {
 		line(SectionMetrics, &m.Stage, n)
 	}
 	if s := r.Secrets; s != nil {
-		files := map[string]bool{}
-		for _, d := range s.Detections {
-			if d.Path != nil {
-				files[*d.Path] = true
-			}
-		}
-		n := map[string]int{"tools": len(s.TaskKeys), "detections": len(s.Detections), "files": len(files)}
+		detections, files := secretCounts(s)
+		n := map[string]int{"tools": len(s.TaskKeys), "detections": detections, "files": files}
 		line(SectionSecrets, &s.Stage, n)
-		need("1", SectionSecrets, "secrets_detected", len(s.Detections))
+		need("1", SectionSecrets, "secrets_detected", secretsToCheck(r))
 	}
 	if cr := r.CodeReview; cr != nil {
 		fs := ComputeSummary(findingsOf(r, cr.FindingIDs), nil)

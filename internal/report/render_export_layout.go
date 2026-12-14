@@ -22,12 +22,48 @@ type exportKeyFacts struct {
 	// Gaps is the number of analysis gaps. Zero is drawn as zero, not as
 	// "everything analysed": the gap section says what ran.
 	Gaps int
+	// Areas are the default list by area as the builder counted them
+	// (summary.areas, builder 36 on); when set they take the place of the
+	// finding and severity counts, and Reference is the folded "참고" line
+	// with its reasons.
+	Areas     []exportSeverityCount
+	Reference *exportReference
+}
+
+// exportReference is the folded "참고" count and its reasons, read from
+// summary.areas.
+type exportReference struct {
+	Label   string
+	Count   int
+	Reasons []exportSeverityCount
+}
+
+// storedReference is the "참고" line of stored area counts.
+func storedReference(l Locale, a AreaCounts) *exportReference {
+	out := &exportReference{Label: l.Label("area.reference"), Count: a.Reference}
+	for _, code := range ReferenceReasons {
+		if n := a.ByReason[code]; n > 0 {
+			out.Reasons = append(out.Reasons, exportSeverityCount{Code: code, Label: lab(l, "reference", code), Count: n})
+		}
+	}
+	return out
 }
 
 type exportSeverityCount struct {
 	// Code is the severity code, "" for a severity outside the known five.
 	Code, Label string
 	Count       int
+	// Absent is an area that did not run (the AI code review without a
+	// review): it shows a dash, not a zero.
+	Absent bool
+}
+
+// Text is the count as shown: a dash for an area that did not run.
+func (c exportSeverityCount) Text() string {
+	if c.Absent {
+		return "—"
+	}
+	return strconv.Itoa(c.Count)
 }
 
 var keyFactSeverities = []string{"critical", "high", "medium", "low", "info"}
@@ -40,6 +76,14 @@ func (v secView) KeyFacts() exportKeyFacts {
 		RefutedLabel:  l.Label("validation.refuted"),
 		GapsLabel:     l.Label("section.gaps"),
 		Gaps:          len(r.Gaps),
+	}
+	if a := r.Summary.Areas; a != nil {
+		for _, area := range Areas {
+			k.Areas = append(k.Areas, exportSeverityCount{Code: area, Label: lab(l, "area", area), Count: a.Of(area), Absent: area == AreaCodeReview && !AIReviewRan(r)})
+		}
+		k.Reference = storedReference(l, *a)
+		k.Gaps = a.Gaps
+		return k
 	}
 	bySeverity := map[string]int{}
 	other := 0
@@ -57,11 +101,11 @@ func (v secView) KeyFacts() exportKeyFacts {
 	}
 	for _, s := range keyFactSeverities {
 		if n := bySeverity[s]; n > 0 {
-			k.Severities = append(k.Severities, exportSeverityCount{s, lab(l, "severity", s), n})
+			k.Severities = append(k.Severities, exportSeverityCount{Code: s, Label: lab(l, "severity", s), Count: n})
 		}
 	}
 	if other > 0 {
-		k.Severities = append(k.Severities, exportSeverityCount{"", l.Label("keyfacts.severity_other"), other})
+		k.Severities = append(k.Severities, exportSeverityCount{Label: l.Label("keyfacts.severity_other"), Count: other})
 	}
 	return k
 }
@@ -72,6 +116,22 @@ func (v secView) KeyFacts() exportKeyFacts {
 type exportFindingIndex struct {
 	Heading string
 	Rows    []exportFindingRow
+	// From builder 36 Rows are the default list; Reference folds the
+	// reference findings by reason and Judged those a person's judgement
+	// closed, so every finding stays one fold away.
+	Reference     []exportReferenceGroup
+	ReferenceHead string
+	Judged        []exportFindingRow
+	JudgedHead    string
+	// Measures says where the structure and duplication measurements the
+	// area counts also hold are (they are not findings), so the list and
+	// the first screen add up.
+	Measures string
+}
+
+type exportReferenceGroup struct {
+	Code, Label string
+	Rows        []exportFindingRow
 }
 
 type exportFindingRow struct {
@@ -81,6 +141,53 @@ type exportFindingRow struct {
 	// lists).
 	Link                           string
 	Location, Producer, Validation string
+	// AI marks an AI item in a graded revision (Producer is then empty).
+	AI string
+	// Places are the other results this row stands for on a graded
+	// default list: the same tool, rule and message at other places
+	// (repeatKey). PlacesHead counts them all.
+	Places     []exportFindingPlace
+	PlacesHead string
+}
+
+type exportFindingPlace struct{ Location, Link string }
+
+// repeatKey is what makes tool results on the default list one row: the
+// same analyzer, rule and message of their first observation. An AI item,
+// and a result whose message this export withholds (code-free), is always
+// its own row.
+func repeatKey(f Finding, ai map[string]bool, obs map[string]Observation) string {
+	if ai[f.ID] || len(f.ObservationIDs) == 0 {
+		return ""
+	}
+	o, ok := obs[f.ObservationIDs[0]]
+	if !ok || o.RawMessage == nil || *o.RawMessage == "" {
+		return ""
+	}
+	return o.Tool + "\x00" + o.RuleID + "\x00" + *o.RawMessage
+}
+
+// collapseRepeats folds the results of one repeatKey into the first row.
+func collapseRepeats(l Locale, rows []exportFindingRow, keys []string) []exportFindingRow {
+	out := []exportFindingRow{}
+	first := map[string]int{}
+	for i, row := range rows {
+		k := keys[i]
+		if j, ok := first[k]; ok && k != "" {
+			out[j].Places = append(out[j].Places, exportFindingPlace{Location: row.Location, Link: row.Link})
+			continue
+		}
+		if k != "" {
+			first[k] = len(out)
+		}
+		out = append(out, row)
+	}
+	for i := range out {
+		if n := len(out[i].Places); n > 0 {
+			out[i].PlacesHead = tf(l, "keyfacts.index_places", n+1)
+		}
+	}
+	return out
 }
 
 func (v secView) FindingIndex() exportFindingIndex {
@@ -91,12 +198,8 @@ func (v secView) FindingIndex() exportFindingIndex {
 	findings := slices.Clone(r.Findings)
 	slices.SortStableFunc(findings, func(a, b Finding) int { return sevRank(b.Severity) - sevRank(a.Severity) })
 	anchors := v.anchorSet()
-	out := exportFindingIndex{}
-	refuted := 0
-	for _, f := range findings {
-		if f.Validation == ValidationRefuted {
-			refuted++
-		}
+	ai := aiFindings(r)
+	row := func(f Finding) exportFindingRow {
 		row := exportFindingRow{
 			Severity:      f.Severity,
 			SeverityLabel: lab(l, "severity", f.Severity),
@@ -109,6 +212,20 @@ func (v secView) FindingIndex() exportFindingIndex {
 		if len(f.Locations) > 0 {
 			row.Location = f.Locations[0].Path + ":" + strconv.Itoa(f.Locations[0].StartLine)
 		}
+		if r.Summary.Areas != nil {
+			// Graded revisions: the AI chip marks AI items only, and a
+			// tool finding shows no validation (a tool result is not checked
+			// by the AI review); a judged one shows its judgement.
+			row.Validation = ""
+			if ai[f.ID] {
+				row.AI = l.Label("keyfacts.producer_model")
+				row.Validation = lab(l, "validation", f.Validation)
+			}
+			if hiddenDisposition[f.Disposition] {
+				row.Validation = lab(l, "disposition", f.Disposition)
+			}
+			return row
+		}
 		if b := f.FingerprintBasis; b != nil {
 			switch b.Producer {
 			case "tool":
@@ -117,7 +234,67 @@ func (v secView) FindingIndex() exportFindingIndex {
 				row.Producer = l.Label("keyfacts.producer_model")
 			}
 		}
-		out.Rows = append(out.Rows, row)
+		return row
+	}
+	out := exportFindingIndex{}
+	if a := r.Summary.Areas; a != nil {
+		groups := map[string][]exportFindingRow{}
+		var keys []string
+		obs := make(map[string]Observation, len(r.Observations))
+		for _, o := range r.Observations {
+			obs[o.ID] = o
+		}
+		for _, f := range findings {
+			switch {
+			case hiddenDisposition[f.Disposition]:
+				out.Judged = append(out.Judged, row(f))
+			case f.Reference != "":
+				groups[f.Reference] = append(groups[f.Reference], row(f))
+			default:
+				out.Rows = append(out.Rows, row(f))
+				keys = append(keys, repeatKey(f, ai, obs))
+			}
+		}
+		results := len(out.Rows)
+		out.Rows = collapseRepeats(l, out.Rows, keys)
+		n := 0
+		for _, code := range ReferenceReasons {
+			if rows := groups[code]; len(rows) > 0 {
+				out.Reference = append(out.Reference, exportReferenceGroup{code, tf(l, "keyfacts.reference_reason", lab(l, "reference", code), len(rows)), rows})
+				n += len(rows)
+			}
+		}
+		out.Heading = tf(l, "keyfacts.index_default", results)
+		if len(out.Rows) < results {
+			out.Heading = tf(l, "keyfacts.index_default_rows", results, len(out.Rows))
+		}
+		if n > 0 {
+			out.ReferenceHead = tf(l, "keyfacts.index_reference", n)
+		}
+		if len(out.Judged) > 0 {
+			out.JudgedHead = tf(l, "keyfacts.index_judged", len(out.Judged))
+		}
+		shown, folded := 0, 0
+		for _, o := range r.Observations {
+			switch {
+			case o.Metric == nil || o.Suppressed:
+			case o.Reference != "":
+				folded++
+			default:
+				shown++
+			}
+		}
+		if shown+folded > 0 {
+			out.Measures = tf(l, "keyfacts.index_measures", shown, folded)
+		}
+		return out
+	}
+	refuted := 0
+	for _, f := range findings {
+		if f.Validation == ValidationRefuted {
+			refuted++
+		}
+		out.Rows = append(out.Rows, row(f))
 	}
 	out.Heading = tf(l, "keyfacts.index", len(findings)-refuted)
 	if refuted > 0 {
@@ -172,3 +349,30 @@ func (a actionBlock) CoverageCount(l Locale) string {
 	return tf(l, "actions.coverage_count", a.coverageNotes)
 }
 func (a actionBlock) CoverageFirst() string { return a.coverageFirst }
+
+// mdAreaLine is the first screen's default list by area and the reference
+// count with its reasons, in the Markdown exports of a graded revision.
+func mdAreaLine(p func(...string), k exportKeyFacts) {
+	if k.Areas == nil {
+		return
+	}
+	parts := make([]string, 0, len(k.Areas)+1)
+	for _, a := range k.Areas {
+		parts = append(parts, "**"+mdText(a.Label)+"** "+a.Text())
+	}
+	parts = append(parts, mdText(k.GapsLabel)+" "+strconv.Itoa(k.Gaps))
+	p(strings.Join(parts, " · "))
+	p()
+	if ref := k.Reference; ref != nil {
+		line := mdText(ref.Label) + " " + strconv.Itoa(ref.Count)
+		if len(ref.Reasons) > 0 {
+			reasons := make([]string, 0, len(ref.Reasons))
+			for _, x := range ref.Reasons {
+				reasons = append(reasons, mdText(x.Label)+" "+strconv.Itoa(x.Count))
+			}
+			line += " (" + strings.Join(reasons, " · ") + ")"
+		}
+		p(line)
+		p()
+	}
+}

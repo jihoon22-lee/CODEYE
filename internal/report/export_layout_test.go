@@ -253,8 +253,8 @@ func TestExportKeepsLimitMarkersVisibleAndFoldsGuidance(t *testing.T) {
 		}
 		// The gap count beside the title.
 		gaps := mustOne(t, v.name, "gap count", page.all(func(x *pageNode) bool { return x.attrs["data-keyfact"] == "gaps" }))
-		if !gaps.visible() || gaps.textContent() != strconv.Itoa(len(r.Gaps)) || !gaps.parent.hasClass("kf-warn") {
-			t.Errorf("%s: gap count %q in view=%v, want %d with the warning mark", v.name, gaps.textContent(), gaps.visible(), len(r.Gaps))
+		if !gaps.visible() || gaps.textContent() != strconv.Itoa(shownGaps(r)) || !gaps.parent.hasClass("kf-warn") {
+			t.Errorf("%s: gap count %q in view=%v, want %d with the warning mark", v.name, gaps.textContent(), gaps.visible(), shownGaps(r))
 		}
 		// The coverage limits: one line with the count of stored limit notes
 		// and the first of them; the whole text folds, the link to the status
@@ -301,8 +301,14 @@ func TestExportKeepsLimitMarkersVisibleAndFoldsGuidance(t *testing.T) {
 				t.Errorf("%s: section %s does not open with a visible line", v.name, st.id)
 				continue
 			}
-			if st.stage != nil && paras[0].textContent() != stageLine(l, *st.stage) {
-				t.Errorf("%s: section %s opens with %q, not its stage line %q", v.name, st.id, paras[0].textContent(), stageLine(l, *st.stage))
+			// A graded revision opens an area's section with the area's
+			// stored counts; its stage line follows.
+			stage := paras[0]
+			if r.Summary.Areas != nil && (st.id == SectionMetrics || st.id == SectionSecrets) && len(paras) > 1 {
+				stage = paras[1]
+			}
+			if st.stage != nil && stage.textContent() != stageLine(l, *st.stage) {
+				t.Errorf("%s: section %s opens with %q, not its stage line %q", v.name, st.id, stage.textContent(), stageLine(l, *st.stage))
 			}
 		}
 		// The gap section's lead (a gap is unknown, not zero) and at least
@@ -423,6 +429,10 @@ func TestExportOrderIsResultThenProcessThenLimits(t *testing.T) {
 func TestExportCountsComeFromTheReportData(t *testing.T) {
 	check := func(name string, r Report, page *pageNode) {
 		t.Helper()
+		if r.Summary.Areas != nil {
+			checkGradedExport(t, name, r, page)
+			return
+		}
 		open, refuted, bySeverity := 0, 0, map[string]int{}
 		for _, f := range r.Findings {
 			if f.Validation == ValidationRefuted {
@@ -493,8 +503,10 @@ func TestExportCountsComeFromTheReportData(t *testing.T) {
 		check(v.name, v.r, v.page)
 	}
 	// Change the data: one more critical finding, one of unknown severity,
-	// every finding refuted but those two, and no gap.
+	// every finding refuted but those two, and no gap, in a revision of a
+	// builder before the area counts.
 	r := storedExample(t, "../../examples/report.json")
+	atBuilder(&r, strconv.Itoa(ResultGradeSince-1))
 	extra := r.Findings[0]
 	extra.ID, extra.Title, extra.Severity, extra.Validation = "export-critical", "치명적인 추가 발견", "critical", ValidationSupported
 	odd := extra
@@ -517,6 +529,94 @@ func TestExportCountsComeFromTheReportData(t *testing.T) {
 		}
 		if first := p.byClass("report-finding-index")[0].all(func(x *pageNode) bool { return x.tag == "li" })[0]; first.attrs["data-severity"] != "critical" {
 			t.Errorf("%s: the critical finding is not first", detail)
+		}
+	}
+}
+
+// shownGaps is the gap count beside the title: the stored one from builder
+// 36 (TC-1260), the report's gap list before.
+func shownGaps(r Report) int {
+	if a := r.Summary.Areas; a != nil {
+		return a.Gaps
+	}
+	return len(r.Gaps)
+}
+
+// checkGradedExport (TC-1252): from builder 36 the numbers beside the title are the
+// stored area counts and the gaps, the reference count folds its reasons,
+// the list's open rows are the default list, the most severe first, and
+// every finding has a row (the reference and judged ones folded). An AI
+// review that did not run shows a dash, not 0 (TC-1258).
+func checkGradedExport(t *testing.T, name string, r Report, page *pageNode) {
+	t.Helper()
+	a := *r.Summary.Areas
+	want := map[string]string{"gaps": strconv.Itoa(a.Gaps), "reference": strconv.Itoa(a.Reference)}
+	for _, area := range Areas {
+		want["area."+area] = strconv.Itoa(a.Of(area))
+		if area == AreaCodeReview && !AIReviewRan(r) {
+			want["area."+area] = "—"
+		}
+	}
+	for code, n := range a.ByReason {
+		want["reference."+code] = strconv.Itoa(n)
+	}
+	facts := map[string]string{}
+	for _, dd := range page.all(func(x *pageNode) bool { return x.attrs["data-keyfact"] != "" }) {
+		key := dd.attrs["data-keyfact"]
+		if !strings.HasPrefix(key, "reference.") && !dd.visible() {
+			t.Errorf("%s: key fact %s is folded", name, key)
+		}
+		facts[key] = dd.textContent()
+	}
+	if fmt.Sprint(facts) != fmt.Sprint(want) {
+		t.Errorf("%s: key facts %v, want %v", name, facts, want)
+	}
+	index := page.byClass("report-finding-index")
+	if len(r.Findings) == 0 {
+		if len(index) != 0 {
+			t.Errorf("%s: a finding list without findings", name)
+		}
+		return
+	}
+	// A row's folded places are a list of their own, not rows.
+	rows := index[0].all(func(x *pageNode) bool {
+		return x.tag == "li" && x.parent != nil && x.parent.parent != nil && x.parent.parent.attrs["class"] != "fi-places"
+	})
+	if len(rows) != len(r.Findings) {
+		t.Fatalf("%s: %d rows for %d findings", name, len(rows), len(r.Findings))
+	}
+	ai := aiFindings(r)
+	var open []*pageNode
+	for _, row := range rows {
+		if row.visible() {
+			open = append(open, row)
+		}
+	}
+	defaults := 0
+	for _, f := range r.Findings {
+		if f.Reference == "" && !hiddenDisposition[f.Disposition] {
+			defaults++
+		}
+	}
+	if len(open) != defaults {
+		t.Errorf("%s: %d open rows for %d findings on the default list", name, len(open), defaults)
+	}
+	if got := mustOne(t, name, "list heading", index[0].all(func(x *pageNode) bool { return x.tag == "h3" })).textContent(); got != tf(Korean, "keyfacts.index_default", defaults) {
+		t.Errorf("%s: list heading %q", name, got)
+	}
+	for i := 1; i < len(open); i++ {
+		if sevRank(open[i].attrs["data-severity"]) > sevRank(open[i-1].attrs["data-severity"]) {
+			t.Errorf("%s: row %d is more severe than the row above it", name, i)
+		}
+	}
+	for _, f := range r.Findings {
+		title := strings.Join(strings.Fields(findingDisplayTitle(Korean, r, f)), " ")
+		if !slices.ContainsFunc(rows, func(row *pageNode) bool {
+			return row.attrs["data-severity"] == f.Severity && mustOne(t, name, "title", row.byClass("fi-title")).textContent() == title &&
+				len(row.byClass("fi-ai")) == map[bool]int{true: 1}[ai[f.ID]] &&
+				(!ai[f.ID] || strings.Contains(row.textContent(), lab(Korean, "validation", f.Validation)))
+		}) {
+			t.Errorf("%s: finding %s has no row with its severity, title, AI mark and validation", name, f.ID)
 		}
 	}
 }

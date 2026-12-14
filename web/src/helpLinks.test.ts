@@ -47,7 +47,7 @@ describe('help links of the screens', () => {
   it('the report section carries the reading guide the overview no longer shows', () => {
     const text = section(ko.help.report);
     for (const state of ['unreviewed', 'inconclusive', 'refuted', 'supported', 'reproduced']) expect(text).toContain(reportKo.validation[state]);
-    for (const words of ['도구 진단', '모델 후보', '분석 공백']) expect(text).toContain(words);
+    for (const words of ['도구 진단', 'AI 후보', '분석 공백', '참고']) expect(text).toContain(words);
     // The static analysis page's note on the rule tables (TC-1081).
     for (const words of ['억제되지 않은 진단', '언어·분석기·규칙', '도구가 보고한 값', '독립 경로', '토큰 흐름이 반복되는 블록을 쌍으로', '같은 공백과 세부를 한 행으로']) expect(text).toContain(words);
   });

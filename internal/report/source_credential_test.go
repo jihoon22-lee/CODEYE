@@ -55,7 +55,7 @@ func TestReportRecordsTheSourceCredential(t *testing.T) {
 	}
 
 	for name, edit := range map[string]func(*Report){
-		"older builder": func(r *Report) { r.Builder.Version = "34" },
+		"older builder": func(r *Report) { atBuilder(r, "34") },
 		"local source":  func(r *Report) { r.Inputs.SourceKind = "local" },
 		"unknown kind":  func(r *Report) { r.Inputs.SourceCredential.Kind = "administrator" },
 		"upper host":    func(r *Report) { r.Inputs.SourceCredential.Host = "GitHub.com" },

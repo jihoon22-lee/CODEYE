@@ -209,13 +209,15 @@ func withLabel(t *testing.T, code, text string) {
 // The stored opening does not depend on which codes the label catalog words:
 // a review reason no label names yet is stored as its code, and a stored
 // revision keeps opening and showing that note when a later release adds the
-// label or takes a known one away.
+// label or takes a known one away. The review reason note is a note of the
+// AI-centred opening before builder 36.
 func TestStoredReviewReasonOutlivesTheCatalog(t *testing.T) {
 	const future = "review_reason_from_a_later_release"
 	if _, ok := Korean.CodeLabel(future); ok {
 		t.Fatal("the code is already worded")
 	}
 	r := exampleFile(t, "../../examples/report-pull-request.json")
+	atBuilder(&r, "35")
 	ai := &r.Coverage.AIReview
 	reason := future
 	ai.Reason = &reason
@@ -243,6 +245,8 @@ func TestStoredReviewReasonOutlivesTheCatalog(t *testing.T) {
 	// A later release takes away the label of the code the example recorded.
 	t.Run("label removed", func(t *testing.T) {
 		known := exampleFile(t, "../../examples/report-pull-request.json")
+		atBuilder(&known, "35")
+		known = reopened(known)
 		code := *known.Coverage.AIReview.Reason
 		if _, ok := Korean.CodeLabel(code); !ok {
 			t.Fatalf("%s has no label", code)
@@ -254,9 +258,12 @@ func TestStoredReviewReasonOutlivesTheCatalog(t *testing.T) {
 
 // Reading a stored revision checks the opening's structure and does not
 // decide it again: a model that differs from what today's rules would decide
-// but is well formed opens, and the outputs show the stored model.
+// but is well formed opens, and the outputs show the stored model (of a
+// builder 35 revision, whose opening holds the AI review's notes).
 func TestStoredOpeningIsNotDecidedAgainOnRead(t *testing.T) {
 	r := storedExample(t, "../../examples/report-slices.json")
+	atBuilder(&r, "35")
+	r = reopened(r)
 	stored := *r.Overview.Opening
 	if len(stored.Candidates) < 2 || !slices.ContainsFunc(stored.Notes, func(n OpeningNote) bool { return n.Code == OpeningNoneNotAProof }) {
 		t.Fatal("the example changed; revisit this test")
@@ -309,6 +316,8 @@ func TestStoredOpeningIsNotDecidedAgainOnRead(t *testing.T) {
 	refuse(r, "a count that is not its list's", func(o *OverviewOpening) { o.Candidates = o.Candidates[1:] })
 	refuse(r, "an unknown note", func(o *OverviewOpening) { o.Notes = append(o.Notes, OpeningNote{Code: "all_clear"}) })
 	actions := storedExample(t, "../../examples/report.json")
+	atBuilder(&actions, "35")
+	actions = reopened(actions)
 	o := actions.Overview.Opening
 	listed := slices.Concat(o.Actions, o.Candidates, o.Secondary, o.RemainingPriorities)
 	i := slices.IndexFunc(actions.Findings, func(f Finding) bool { return f.Validation == ValidationRefuted && !slices.Contains(listed, f.ID) })
@@ -324,11 +333,15 @@ func TestStoredOpeningIsNotDecidedAgainOnRead(t *testing.T) {
 // an opening such a revision claims to have.
 func TestEarlierBuilderOpeningIsDecidedAtRender(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
-	stored := *r.Overview.Opening
+	// The rules before builder 36 decide the same opening at render time;
+	// a graded opening is the builder's own (TestGradedOpeningListsEveryArea).
+	before := r
+	atBuilder(&before, "35")
+	stored := *openingOf(before)
 	overview := *r.Overview
 	overview.Opening = nil
 	r.Overview = &overview
-	r.Builder.Version = "28"
+	atBuilder(&r, "28")
 	if err := ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
@@ -340,17 +353,18 @@ func TestEarlierBuilderOpeningIsDecidedAtRender(t *testing.T) {
 		t.Fatal("a builder-28 revision claimed an opening")
 	}
 	// From OpeningSince the opening is required and must be the builder's.
-	r.Builder.Version = BuilderVersion
+	atBuilder(&r, BuilderVersion)
 	overview.Opening = nil
 	if err := ValidateBuilt(r); err == nil {
 		t.Fatal("a current revision without an opening validated")
 	}
 	// A code-free export keeps the stored model.
-	overview.Opening = &stored
+	graded := *openingOf(r)
+	overview.Opening = &graded
 	if err := ValidateBuilt(Project(r, false)); err != nil {
 		t.Fatal(err)
 	}
-	if p := Project(r, false); p.Overview.Opening == nil || !openingEqual(*p.Overview.Opening, stored) {
+	if p := Project(r, false); p.Overview.Opening == nil || !openingEqual(*p.Overview.Opening, graded) {
 		t.Fatal("the code-free export changed the opening")
 	}
 }

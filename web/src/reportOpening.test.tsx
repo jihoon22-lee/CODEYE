@@ -44,6 +44,18 @@ function earlier(name: string): Doc {
   return doc;
 }
 
+// atBuilder35 is an example as builder 35 published it: the stored opening of the AI review, with
+// its review reason note, and no grades.
+function atBuilder35(name: string): Doc {
+  const doc = example(name);
+  doc.builder.version = '35';
+  delete doc.summary.areas;
+  for (const row of [...doc.findings, ...doc.observations]) { delete row.reference; delete row.raw_confidence; }
+  if (doc.secrets) { delete doc.secrets.not_scanned_files; delete doc.secrets.withheld_detections; }
+  doc.overview.opening.notes.push({ code: 'review_reason', reason: doc.coverage.ai_review.reason });
+  return doc;
+}
+
 function parsed(doc: Doc): AnalysisReport {
   return parseAnalysisReport(doc, doc.run_id);
 }
@@ -89,9 +101,9 @@ describe('the stored overview opening', () => {
       expect(text(coverage!.querySelector('button'))).toBe(a.coverageLink);
     }
     else expect(coverage).toBeNull();
-    // The overview's reading row counts the same cards.
+    // The overview's reading row counts the same cards; a graded revision's rows are the area counts.
     const row = readingSummary(report).find(x => x.section === 'code_review' && x.label === t.reading.codeOutcome);
-    if (want.actions.length > 0) expect(row?.count).toBe(String(want.actions.length));
+    if (want.actions.length > 0 && !report.areas) expect(row?.count).toBe(String(want.actions.length));
   });
 
   it('takes out what a person judged since publication without reordering the rest', () => {
@@ -117,7 +129,8 @@ describe('the stored overview opening', () => {
     expect(report.sections!.opening).toBeNull();
     const plan = actionPlan(report, report.sections!);
     expect(plan.stored).toBe(false);
-    expect(plan.actions.map(f => f.id)).toEqual(expected['report.json'].actions);
+    // The rules before builder 36: the AI items only.
+    expect(plan.actions.map(f => f.id)).toEqual(['review_interpret_1']);
     const overview = overviewOf(report);
     expect(overview.querySelector('.report-actions')!.getAttribute('data-opening')).toBe('derived');
   });
@@ -160,13 +173,13 @@ describe('the stored overview opening', () => {
       cleanup();
       return found;
     };
-    const later = example('report-pull-request.json');
+    const later = atBuilder35('report-pull-request.json');
     const note = later.overview.opening.notes.find((n: { code: string }) => n.code === 'review_reason');
     expect(note).toBeTruthy();
     note.reason = 'review_reason_from_a_later_release';
     expect(notes(later)).toContain('review_reason_from_a_later_release');
 
-    const known = example('report-pull-request.json');
+    const known = atBuilder35('report-pull-request.json');
     const code: string = known.overview.opening.notes.find((n: { code: string }) => n.code === 'review_reason').reason;
     const saved = { reason: codeLabels.reasons[code], model: codeLabels.model_reasons[code] };
     delete codeLabels.reasons[code];
@@ -186,5 +199,21 @@ describe('the stored overview opening', () => {
     const unknown = example('report.json');
     unknown.overview.opening.actions = ['no_such_finding'];
     expect(() => parsed(unknown)).toThrow();
+  });
+});
+
+// TC-1248: from builder 36 the stored opening may count the info-severity items it leaves to the
+// list below (note actions_info); the screen says so in one line.
+describe('the info note of the items to check first', () => {
+  it('says how many info-severity items are in the list below', () => {
+    const doc = example('report.json');
+    const opening = doc.overview.opening;
+    const id = opening.actions[0];
+    doc.findings.find((f: Doc) => f.id === id).severity = 'info';
+    opening.actions = [];
+    opening.lead = 'none_found';
+    opening.notes = [{ code: 'actions_info', count: 1 }];
+    render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+    expect(screen.getAllByText(a.infoBelow(1)).length).toBeGreaterThan(0);
   });
 });
