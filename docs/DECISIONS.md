@@ -2522,3 +2522,45 @@
   - dependency-cruiser는 간선마다 한 순환만 찾는다. 같은 모듈 집합의 다른 경로는 따로 보이지 않을 수 있다.
   - 이 저장소의 웹 소스에서 결과가 19건에서 3건이 됐다. 다른 저장소는 하나뿐이었다.
 - 자세한 동작: [분석기](ANALYZERS.md#jsts-모듈-의존-규칙)
+
+**A161 — 생성기 37부터 결함이 아니라 코드를 쓰는 방식에 관한 정적 분석 결과는 도구 자신의 분류로 참고 "코드 정리"(`tidy_up`)에 접는다.** (기록 2026-12-15) REQ-007/012/013, NFR-006과 TC-1376~TC-1378·TC-1382에 대해 다음을 확정한다. [A143](DECISIONS.md)의 기본 목록을 다시 쟀을 때 정적 분석 기본 목록의 틀림은 4.3%로 기준(10% 이하)을 채웠지만 알 가치가 있는 것은 15%로 기준(절반 이상)에 못 미쳤다. 남은 결과의 대부분은 옳지만 관리자가 손대지 않을 정리 항목(쓰지 않는 변수, 불필요한 이스케이프, `prefer-const`, 서식, 문서 링크)이었다([평가 결과](EVALUATION-RESULTS.md#기본-목록과-참고로-나눈-뒤)). 오탐을 더 거르는 것으로는 이 비율이 오르지 않는다.
+- 결정:
+  - 정적 분석 결과의 등급에 마지막 규칙 하나를 더한다. 다른 참고 이유(테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음)가 맞지 않는 결과 가운데 코드 정리인 것은 참고 `tidy_up`이다. 화면 이름은 "코드 정리"다.
+  - 코드 정리는 두 층으로 정한다. 첫째, 도구 자신이 규칙에 붙인 분류: ESLint 규칙의 `meta.type`이 `suggestion`·`layout`, Clippy lint 묶음 `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 실행 오류 제외), gofmt와 rustdoc 전체. 둘째, 모든 도구의 쓰지 않는 지역 변수·인자·import(ESLint `no-unused-vars` 두 규칙, ruff `F401`·`F841`·`F842`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133` 계열, pyright `reportUnusedImport`·`reportUnusedVariable`). 도구마다 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리)에 있다.
+  - 쓰지 않는 **코드**는 기본 목록에 남는다: Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`. 덮어써 읽지 않는 값(Staticcheck `SA4006`, rustc `unused_assignments`, ESLint `no-useless-assignment`)도 남는다.
+  - 분석기 심각도 표가 규칙 이름으로 중간 이상 계열에 둔 규칙은 도구의 분류가 정리여도 남는다(ESLint `no-empty`·`prefer-promise-reject-errors`·`@typescript-eslint/no-implied-eval`, clippy `mut_mutex_lock`, ruff `E711`·`E722` 등). 표에 없는 규칙은 남는다.
+  - 도구의 분류는 그 판에 고정한 표로 읽는다. ESLint는 관리 선택이 켜는 규칙 93개의 `meta.type`을 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽은 표(`eslint.RuleTypes`)이고 실제 도구 시험이 설치된 규칙과 대조한다. Clippy는 clippy 0.1.99의 `clippy-driver -W help`가 보이는 묶음이다. 등급은 보고서 생성기가 정하므로 노드의 도구가 아니라 생성기의 표를 읽는다.
+  - 생성기를 37로 올린다. 생성기 36까지의 리비전은 저장한 등급 그대로 읽고, `tidy_up`이 있는 생성기 36 리비전은 읽기 검증이 거부한다. 아무것도 지우지 않는다.
+- 근거:
+  - 규칙은 도구가 스스로 정한 분류와 구조 규칙(쓰지 않는 지역 이름)만 본다. 판정한 표본의 규칙을 하나씩 고르지 않았다. 그래서 판정이 사소함이었던 `no-useless-assignment`, `no-irregular-whitespace`, `SA4017`은 도구가 problem·버그로 분류해 기본 목록에 남는다.
+  - 도구의 분류는 그 도구의 관리자가 규칙마다 정한 것이고 판이 바뀔 때 함께 바뀐다. 판을 고정한 표와 대조 시험이 그 변화를 드러낸다.
+  - 심각도 표의 예외는 CODEYE가 이미 결함 종류로 센 규칙(빈 catch, 거부 사유, eval)을 표시 등급이 다시 낮추지 않게 한다. 원시 등급으로 정한 계열은 예외를 만들지 않는다(권장 설정이 모든 규칙을 `error`로 두기 때문이다).
+- 대안:
+  - CODEYE의 심각도 계열만으로 정하는 안: 계열 표는 심각도를 위해 만든 것이고 계열이 없는 규칙이 많다. 도구 자신의 분류가 더 넓고 판마다 검증된다.
+  - 규칙마다 판정한 표본으로 정하는 안: 표본에 맞추게 되고 다른 저장소에서 근거가 없다([A143](DECISIONS.md)과 같다).
+  - 쓰지 않는 지역 이름을 기본 목록에 남기는 안: 기준선과 재측정에서 대부분 사소했다. 다만 ESLint는 쓰지 않는 함수 선언과 변수를 가르지 않아 숨은 죽은 코드도 함께 접힌다. 그 영향은 코드 정리 표본의 판정으로 잰다([평가 결과](EVALUATION-RESULTS.md)).
+- 한계:
+  - 도구의 분류는 결함 여부의 측정이 아니다. `suggestion`인 `@typescript-eslint/no-base-to-string`처럼 결함을 가리킬 수 있는 규칙도 접힌다.
+  - 다른 판의 ESLint·Clippy가 새로 낸 규칙은 표에 없어 기본 목록에 남는다. 도구를 올리면 표를 다시 읽는다.
+  - ruff의 pycodestyle 밖 스타일 linter(isort, pydocstyle 등)는 저장소가 켰을 때만 나오며 기본 목록에 남는다.
+- 자세한 동작: [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리) · [기본 목록과 참고](REPORT.md#기본-목록과-참고)
+
+**A162 — 저장소 ESLint 설정이 없는 모듈에서 CODEYE 관리 설정은 밑줄로 시작하는 이름을 일부러 쓰지 않는 이름으로 본다.** (기록 2026-12-15) REQ-007과 TC-1379에 대해 다음을 확정한다. 기준선에서 판정한 ESLint 쓰지 않는 변수 결과의 상당수가 `_`로 시작하는 인자와 변수였다. 이 관례는 그 이름을 쓰지 않는다는 표시다.
+- 결정:
+  - 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없으면 기준선 관리 설정이 `no-unused-vars`(JS 파일)와 `@typescript-eslint/no-unused-vars`(TS 파일)에 `varsIgnorePattern`·`argsIgnorePattern`·`caughtErrorsIgnorePattern` `^_`를 준다. 권장 설정 뒤에 두고 등급은 권장과 같은 `error`다. core 규칙은 typescript-eslint가 TS 파일에서 끄므로 JS 파일에만 준다.
+  - 설정 여부는 [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)과 같은 파일 분류(`toolsettings`)로 자료로만 읽고 실행하지 않는다. 그 선택을 쓴 작업은 `selection`에 적는다.
+  - 규칙 팩 `codeye-js-eslint`를 v3으로 올린다. 심각도 표는 v2와 v3을 함께 읽는다.
+- 근거: TypeScript의 쓰지 않는 인자 검사와 typescript-eslint 문서의 권장 옵션이 같은 관례를 따른다. 저장소가 자기 ESLint 설정을 두었으면 무엇을 골랐는지 실행하지 않고는 알 수 없으므로 권장 선택을 그대로 둔다.
+- 한계: 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어, 이전 실행과 비교하면 같은 쓰지 않는 변수 진단의 문장이 달라진다. 모듈 안 하위 디렉터리에만 있는 ESLint 설정은 보지 않는다.
+- 자세한 동작: [JS/TS 규칙 문맥과 억제](ANALYZERS.md#jsts-규칙-문맥과-억제)
+
+**A163 — 타입 선언이 없는 모듈의 import(TS7016)는 의존성 공백이 아니라 한계다(A141을 넓힌다).** (기록 2026-12-15) REQ-007/013과 TC-1380·TC-1381에 대해 다음을 확정한다. strict 설정의 TS 모듈에서 타입 선언을 싣지 않은 의존성 하나의 import가 TS7016을 내면, 그 진단이 공백 코드라 tsc와 type-aware ESLint가 `dependency_unavailable`로 끝나고 모듈의 모든 타입 진단을 보류했다.
+- 결정:
+  - TS7016은 공백도 관찰도 아닌 한계 `untyped_modules_as_any`다. 나머지 진단은 보고한다. 같은 실행에 없는 패키지(TS2307 등)가 있으면 전처럼 공백이다. 7016은 type-aware ESLint의 관리 규칙이 어댑터에 알리도록 `jsts.GapCodes`에 남고 어댑터가 공백 판단 전에 가른다([A141](DECISIONS.md)의 TS2882와 같은 자리).
+  - `any`에서 이어지는 진단(tsc TS7006, type-aware ESLint `no-unsafe-*`)도 보고한다.
+- 근거:
+  - TS7016은 import가 JavaScript 파일로 해석되었고 선언만 없다는 뜻이다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인). 모듈이 있으므로 프로그램의 다른 타입은 완전하다.
+  - 의존성을 받은 실행에서 TS7016이 남으면 저장소 자신의 tsc와 type-aware lint도 같은 tsconfig에서 같은 `any`를 본다. 그래서 `any`에서 이어지는 진단도 CODEYE 환경의 부산물이 아니다.
+- 대안: 7016을 공백 코드에서 빼거나 `noImplicitAny`를 끄는 안은 저장소의 설정을 바꾸고 다른 암묵적 any 진단까지 지운다.
+- 한계: 의존성 받기가 `@types` 패키지만 빠뜨린 실행(개발 의존성을 받지 않은 설치)에서는 `any`에서 이어지는 진단이 저장소 자신의 실행에는 없을 수 있다. 규칙 팩 버전은 올리지 않았다(규칙 선택과 플래그가 같다).
+- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)

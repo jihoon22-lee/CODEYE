@@ -33,7 +33,7 @@
 | `python.pyright` | `pyright`, `pyright.mNN` | 아니오 | `--pyright` + `--node` | 아니오 | `codeye-python-pyright` v1 | `overridden` / `honored` |
 | `python.import_linter` | `import-linter` | 아니오 | `--import-linter` | 아니오 | `codeye-import-linter` v1 | `honored` / `none` |
 | `python.bandit` | `bandit`, `bandit.mNN` | 아니오 | `--bandit` | 아니오 | `codeye-python-bandit` v1 | `overridden` / `reported` |
-| `javascript.eslint` | `eslint`, `eslint.mNN` | 예 | `--eslint` + `--node` | 아니오 | `codeye-js-eslint` v2 | `overridden` / `disabled` |
+| `javascript.eslint` | `eslint`, `eslint.mNN` | 예 | `--eslint` + `--node` | 아니오 | `codeye-js-eslint` v3 | `overridden` / `disabled` |
 | `javascript.tsc` | `tsc`, `tsc.mNN` | 아니오 | `--tsc` + `--node` | 아니오 | `codeye-ts-tsc` v1 | `honored` / `honored` |
 | `javascript.dependency_cruiser` | `dependency-cruiser` | 아니오 | `--dependency-cruiser` + `--node` | 아니오 | `codeye-dependency-cruiser` v1 | JSON 규칙 `honored` / `none` |
 | `javascript.eslint_typed` | `eslint-typed`, `eslint-typed.mNN` | 아니오 | `--eslint` + `--node` | 아니오 | `codeye-ts-eslint-typed` v1 또는 `codeye-js-eslint-rejection-types` v1 | TS `honored`, JS `overridden` / `disabled` |
@@ -785,6 +785,32 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 소유자 프로젝트 여섯 개의 기본 목록에서 판정한 `B608` 4건은 모두 틀렸다. CODEYE가 도구보다 높게 매길 근거는 없다.
   - 이렇게 정한 심각도의 사유는 별도의 고정 문장(`grade_capped`)이다. 경로 규칙은 그 뒤에 적용한다.
 - 표 버전이 바뀌었으므로 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
+
+### 결함과 코드 정리
+
+생성기 37부터 보고서는 정적 분석 결과 가운데 결함이 아니라 코드를 쓰는 방식에 관한 결과를 참고 `tidy_up`(코드 정리)으로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고), [A161](DECISIONS.md)). 표본의 판정이 아니라 도구가 규칙에 붙인 분류로 정한다. 두 층이다.
+
+1. **도구 자신의 분류.**
+
+   | 도구 | 코드 정리 | 기본 목록에 남는 것 | 분류의 출처 |
+   |---|---|---|---|
+   | ESLint·type-aware ESLint | 규칙의 `meta.type`이 `suggestion`·`layout`인 것(`prefer-const`, `no-useless-escape`, `no-extra-boolean-cast`, `no-empty-static-block`, `@typescript-eslint/no-explicit-any`, `@typescript-eslint/no-unused-expressions` 등) | `meta.type`이 `problem`인 것(`no-useless-assignment`, `no-irregular-whitespace`, `no-unreachable`, `no-unsafe-*`, `no-floating-promises` 등) | 관리 선택이 켜는 규칙 93개의 `meta.type`을 설치된 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽어 고정한 표(`eslint.RuleTypes`). `TestRealESLintRuleTypes`가 설치된 규칙과 맞는지 확인한다 |
+   | Clippy | lint 묶음이 `style`·`complexity`·`pedantic`인 것 | `correctness`·`suspicious`, 그리고 `perf`·`restriction`·`nursery`·`cargo` | clippy 0.1.99의 `clippy-driver -W help`가 보이는 묶음(`rustpack/clippy_groups.txt`) |
+   | rustc(cargo check·Clippy) | `nonstandard-style` 묶음(`non_camel_case_types`, `non_snake_case`, `non_upper_case_globals`) | 나머지(`dead_code`, `unused_must_use`, `unused_assignments` 포함) | rustc의 lint 묶음 |
+   | rustdoc | 모두(문서 주석 링크) | — | 분석기 자체가 문서 검사다 |
+   | gofmt | 모두(서식) | — | 분석기 자체가 서식 검사다 |
+   | Staticcheck | `S`·`ST`·`QF`(단순화·스타일·빠른 수정) | `SA`(버그), `U1000`(쓰지 않는 코드) | 검사 ID의 접두사. CODEYE 선택은 `SA*`와 `U1000`만 켜므로 지금은 접히는 결과가 없다 |
+   | ruff | pycodestyle의 `E`·`W`(`E9` 실행 오류 제외) | pyflakes의 나머지 `F`(정의되지 않은 이름, 형식 문자열 등), `E9`, 저장소가 켠 다른 linter | ruff의 linter 구분 |
+   | go vet, errcheck, tsc의 타입 오류, pyright·mypy의 타입 오류, bandit | 없음 | 모두 | — |
+
+2. **모든 도구의 쓰지 않는 지역 이름.** 쓰지 않는 지역 변수·인자·import는 도구의 분류와 관계없이 코드 정리다: ESLint `no-unused-vars`·`@typescript-eslint/no-unused-vars`(ESLint는 이를 `problem`으로 분류한다), ruff `F401`·`F841`·`F842`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133`·`TS6192`·`TS6196`·`TS6198`·`TS6199`·`TS6205`(CODEYE의 tsc 실행은 `--noUnusedLocals false`라 지금은 나오지 않는다), pyright `reportUnusedImport`·`reportUnusedVariable`. 쓰지 않는 **코드**(Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`, pyright `reportUnusedFunction`)는 기본 목록에 남는다. ESLint는 쓰지 않는 함수 선언과 변수를 같은 규칙과 같은 문장으로 보고하므로 쓰지 않는 함수 선언도 코드 정리로 접힌다.
+
+예외와 순서.
+
+- 분석기 심각도 표([기본 심각도](#기본-심각도))가 규칙 이름으로 중간 이상 계열에 둔 규칙은 도구의 분류가 정리여도 기본 목록에 남는다. CODEYE가 결함 종류로 세는 규칙이기 때문이다: ESLint `no-empty`(예외 처리), `no-case-declarations`(논리), `prefer-promise-reject-errors`(예외 처리), `@typescript-eslint/no-implied-eval`(주입), `@typescript-eslint/no-unsafe-enum-comparison`(타입), clippy `mut_mutex_lock`(동시성), ruff `E711`·`E712`·`E721`(논리)·`E722`(예외 처리) 등. 원시 등급으로 정한 계열은 이 예외를 만들지 않는다.
+- 표에 없는 규칙(다른 판의 새 규칙, `codeye/program-diagnostics`, 구문 오류)은 기본 목록에 남는다.
+- 다른 참고 이유가 먼저다: 테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음. 코드 정리는 그 뒤에 본다.
+- 접을 뿐 지우지 않는다. 코드 정리 결과는 관찰·발견·절의 자리를 그대로 가지고 한 번 펼치면 보인다.
 
 ### 규칙 문맥과 소스 안 억제
 
@@ -1991,7 +2017,9 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 ### 의존성 공백
 
-해석되지 않는 모듈·타입은 coverage 공백이며 결함이나 clean으로 세지 않는다. 공백 코드는 `jsts.GapCodes`(TS2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026)다.
+해석되지 않는 모듈·타입은 coverage 공백이며 결함이나 clean으로 세지 않는다. 공백 코드는 `jsts.GapCodes`(TS2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026)다. 7016은 type-aware ESLint의 관리 규칙이 어댑터에 알리도록 목록에 남지만 공백으로 세지 않는다(아래).
+
+- **타입 선언이 없는 모듈은 공백이 아니다.** TS7016("Could not find a declaration file for module")은 import가 JavaScript 파일(의존성의 진입 파일이나 저장소 파일)로 해석되었지만 그 모듈에 타입 선언이 없어 타입이 `any`라는 뜻이다. 모듈은 있다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인했다). strict 설정에서 이 진단 하나가 실행 전체를 `dependency_unavailable`로 끝내 모든 타입 진단을 잃었으므로, 이제 tsc와 type-aware ESLint는 이 진단을 공백도 관찰도 아닌 한계 `untyped_modules_as_any`로 남기고 나머지 진단을 보고한다. `any`에서 이어지는 진단(콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`)도 보고한다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다. 같은 실행에 없는 패키지가 있으면 전처럼 공백이다([A163](DECISIONS.md)).
 
 - **부수효과 import의 자산 파일은 공백이 아니다.** TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다. 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일(스타일시트·이미지·글꼴)의 메시지가 같으므로 진단만으로는 가를 수 없다(실제 tsc로 확인했다. 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다). 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 지정자가 `./`·`../`로 시작하고(`?`·`#` 뒤는 번들러의 몫이라 뺀다), 스냅샷 안의 파일을 가리키며, 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니면 자산 import다. 번들러가 읽는 파일이고 import는 타입을 더하지 않으므로 프로그램의 타입은 완전하다. 이 진단은 공백도 관찰도 아니고 한계 `side_effect_asset_imports_unresolved` 하나로 남으며(원시 출력에는 그대로 있다), 나머지 타입 진단은 보류하지 않는다. 패키지 지정자, 스냅샷에 없는 파일, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)는 공백으로 남는다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다. 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다([A141](DECISIONS.md)).
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
@@ -2013,13 +2041,14 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 | 분석기 | 규칙 팩 | repository_config | config_files | source_suppressions |
 |---|---|---|---|---|
-| eslint | `codeye-js-eslint` v2 | `overridden` | `[]` | `disabled` |
+| eslint | `codeye-js-eslint` v3 | `overridden` | `[]` | `disabled` |
 | eslint-typed | `codeye-ts-eslint-typed` v1 | `honored`(tsconfig) | 체인(열거 가능할 때) | `disabled` |
 | eslint-typed 관리 JS | `codeye-js-eslint-rejection-types` v1 | `overridden` | `[]` | `disabled` |
 | tsc | `codeye-ts-tsc` v1 | `honored` | 체인과 참조 체인 | `honored` |
 
 `selection`에는 plugin 버전(예: `@eslint/js@10.0.1 recommended`), 추가 규칙과 해당 범위, 끈 플래그를 적는다. plugin을 올리면 규칙 문맥이 바뀐다. [이전 ESLint 관찰 예시](../examples/observations-eslint.json)는 당시 v1 문맥으로 읽는다.
 
+- **밑줄로 시작하는 이름.** 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없으면 기준선은 `no-unused-vars`(JS 파일)와 `@typescript-eslint/no-unused-vars`(TS 파일)에 `varsIgnorePattern`·`argsIgnorePattern`·`caughtErrorsIgnorePattern` `^_`를 준다. 밑줄로 시작하는 변수·인자·잡은 오류는 일부러 쓰지 않는 이름이다(TypeScript의 쓰지 않는 인자 검사도 같은 관례를 따른다). 설정 여부는 [저장소 설정 기록](#저장소-설정-기록)과 같은 파일 분류로 자료로만 읽는다. 저장소 설정이 있으면 그 설정이 무엇을 골랐는지 실행하지 않고는 알 수 없으므로 권장 선택 그대로 둔다. 이 선택을 쓴 작업은 `selection`에 그 사실을 적는다. 이 변경으로 규칙 팩이 v3이 되었고, 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어 이전 실행과의 비교에서 같은 진단의 문장이 달라진다([A162](DECISIONS.md)).
 - 기준선은 `.js`·`.jsx`·`.mjs`·`.cjs` 파일에 `prefer-promise-reject-errors`를 켠다. 전역 `Promise.reject(value)`와 전역 `new Promise`의 실행자에 전달된 거부 콜백을 직접 호출하는 코드에서 문자열·객체 리터럴처럼 구문상 `Error` 객체가 될 수 없는 인자를 경고한다. 오류의 메시지와 스택이 필요한 곳에서 실패 원인을 추적하는 데 영향을 준다. 인자가 없는 호출은 `allowEmptyReject=true`로 허용한다. 변수·함수 반환값·멤버 접근의 타입은 추론하지 않아, 예를 들어 HTTP 응답 본문에서 받은 문자열을 변수로 전달하면 이 규칙에서 경고가 없을 수 있다.
 - 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다. HTTP 응답 본문에서 받은 문자열이 해당한다. `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다. 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 모델 검토의 보강 관찰 인용도 유효하다. 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
 

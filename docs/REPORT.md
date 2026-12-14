@@ -561,6 +561,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |
 | `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. |
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
+| `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다: ESLint `meta.type`의 `suggestion`·`layout`, clippy `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 제외), gofmt, rustdoc, 그리고 모든 도구의 쓰지 않는 지역 변수·인자·import. 쓰지 않는 코드(`U1000`, `dead_code`)와 분석기 심각도 표가 중간 이상 계열로 이름 붙인 규칙은 남는다. 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리), 결정은 [A161](DECISIONS.md)이다. 생성기 36 리비전은 이 이유를 갖지 않고 저장된 등급 그대로 읽는다. |
 | `unreviewed` | 미검토 | 검증이 닿지 않은 AI 후보다. |
 
 **오탐 목록**(`NoisyRules`)은 규칙의 설계 때문에 기본 목록에서 틀린 결과가 맞은 결과보다 훨씬 많다고 잰 규칙만 담는다. 한 프로젝트 사정으로 넣지 않는다. 항목마다 이유와 측정을 적고, 기본 목록을 다시 잴 때마다 목록을 다시 본다.
