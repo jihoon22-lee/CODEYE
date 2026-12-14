@@ -264,6 +264,11 @@ func assemble(in assembleInput) obsdoc.Document {
 				limitations = append(limitations, jsts.LimAssetImports)
 				continue
 			}
+			if jsts.UntypedModule(rec.Code) {
+				// The module resolved; its type is any, not missing.
+				limitations = append(limitations, jsts.LimUntypedModules)
+				continue
+			}
 			if jsts.IsGap(rec.Code) {
 				gap = true
 				gapFiles[rel] = true

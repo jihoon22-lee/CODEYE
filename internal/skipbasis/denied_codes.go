@@ -144,7 +144,7 @@ var DeniedByDefault = []string{
 	"unattributed_vet_package_key", "unbalanced", "unknown_candidate_id", "unknown_review_role", "unknown_task",
 	"unknown_tool", "unlisted_files", "unlisted_go_files", "unparsable_files_not_analyzed", "unused_findings_dropped_without_tests",
 	"unrecognized_artifact", "unrecorded_execution_ignored", "unresolved_observation_location",
-	"unsupported_constraint", "verification_budget_exceeded", "verification_call_failed",
+	"unsupported_constraint", "untyped_modules_as_any", "verification_budget_exceeded", "verification_call_failed",
 	"verification_excerpt_hashes_omitted", "verification_list_trimmed", "verification_not_completed",
 	"verification_observations_trimmed", "verification_quarantined", "vet_failed", "vet_not_run",
 	"wall_clock_timeout", "workflow_evidence_unavailable", "workflow_selection_invalid",

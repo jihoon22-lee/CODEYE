@@ -46,6 +46,12 @@ const (
 	// the same plus one stylesheet that is not in the snapshot.
 	fixAssetGap = "import \"./styles/main.css\";\nimport \"./styles/missing.css\";\n\nexport const n: number = \"x\";\n"
 	fixStyles   = "body { margin: 0; }\n"
+	// an import of a JavaScript file without declarations (TS7016), a
+	// callback whose parameter is implicitly any because of it (TS7006)
+	// and an independent type error; the same plus a missing package.
+	fixUntyped    = "import legacy from \"./legacy.js\";\n\nexport const v = legacy.run((x) => x + 1);\n\nexport const n: number = \"x\";\n"
+	fixUntypedGap = "import legacy from \"./legacy.js\";\nimport { z } from \"zod\";\n\nexport const v = legacy.run(z);\n\nexport const n: number = \"x\";\n"
+	fixLegacyJS   = "export default { run(f) { return f(1); } };\n"
 	// solution-style config (files: [] plus references), the Vite layout.
 	fixSolution    = "{\"files\":[],\"references\":[{\"path\":\"./tsconfig.app.json\"},{\"path\":\"./tsconfig.node.json\"}]}\n"
 	fixSolutionApp = "{\"compilerOptions\":{" + opts + ",\"composite\":true},\"include\":[\"src\"]}\n"
@@ -177,6 +183,32 @@ func TestRealTscSideEffectAssetImports(t *testing.T) {
 	doc, _ = jststest.ReadEnvelope(t, fx.Job, res)
 	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 {
 		t.Fatalf("assetgap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
+	}
+}
+
+// TS7016 (an import of a JavaScript module without declarations) is not a
+// dependency gap: the module resolved and its type is any. The run reports
+// the other diagnostics, the TS7006 that follows from the any included,
+// and records the limitation. A missing package next to it is still a gap.
+func TestRealTscUntypedModules(t *testing.T) {
+	a := newReal(t)
+	fx := packtest.NewFixture(t, "", caseFiles(map[string]string{"tsconfig.json": fixConfig, "src/main.ts": fixUntyped, "src/legacy.js": fixLegacyJS}), domain.Scope{})
+	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "untyped", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	var rules []string
+	for _, o := range doc.Observations {
+		rules = append(rules, o.RuleID)
+	}
+	if res.Status != domain.TaskSucceeded || !slices.Equal(rules, []string{"TS7006", "TS2322"}) || !slices.Contains(doc.Limitations, jsts.LimUntypedModules) {
+		t.Fatalf("untyped %s/%s %v %v %+v", res.Status, res.Reason, rules, doc.Limitations, doc.ToolErrors)
+	}
+	fx = packtest.NewFixture(t, "", caseFiles(map[string]string{"tsconfig.json": fixConfig, "src/main.ts": fixUntypedGap, "src/legacy.js": fixLegacyJS}), domain.Scope{})
+	res = packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "untypedgap", res)
+	doc, _ = jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 {
+		t.Fatalf("untypedgap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
 	}
 }
 

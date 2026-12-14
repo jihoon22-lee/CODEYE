@@ -30,6 +30,8 @@ func replayFiles(t *testing.T, name string) map[string]string {
 		"deprecated": {"tsconfig.json": fixDeprecated, "src/a.ts": fixTypeErr},
 		"assets":     {"tsconfig.json": fixConfig, "src/main.ts": fixAssets, "src/styles/main.css": fixStyles},
 		"assetgap":   {"tsconfig.json": fixConfig, "src/main.ts": fixAssetGap, "src/styles/main.css": fixStyles},
+		"untyped":    {"tsconfig.json": fixConfig, "src/main.ts": fixUntyped, "src/legacy.js": fixLegacyJS},
+		"untypedgap": {"tsconfig.json": fixConfig, "src/main.ts": fixUntypedGap, "src/legacy.js": fixLegacyJS},
 	}
 	if name == "monorepo" {
 		return jststest.MonorepoFiles(t, 4)
@@ -85,6 +87,8 @@ func TestReplayTscCaptures(t *testing.T) {
 		{"deprecated", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 1},
 		{"assets", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 1},
 		{"assetgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
+		{"untyped", "tsc", domain.TaskSucceeded, "", []string{"TS7006", "TS2322"}, 1},
+		{"untypedgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, doc := replayRun(t, c.name, c.key, nil)
@@ -100,6 +104,17 @@ func TestReplayTscCaptures(t *testing.T) {
 			}
 			if hasAssets := slices.Contains(doc.Limitations, jsts.LimAssetImports); hasAssets != (c.name == "assets" || c.name == "assetgap") {
 				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
+			}
+			if untyped := slices.Contains(doc.Limitations, jsts.LimUntypedModules); untyped != (c.name == "untyped" || c.name == "untypedgap") {
+				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
+			}
+			if c.name == "untypedgap" {
+				// only the missing package is a gap; TS7016 is not.
+				for _, te := range doc.ToolErrors {
+					if te.Kind == "dependency" && !strings.Contains(te.Message, "TS2307") {
+						t.Fatalf("untypedgap dependency error %v", te.Message)
+					}
+				}
 			}
 			if c.name == "assetgap" {
 				// only the stylesheet that is not in the snapshot is a gap.

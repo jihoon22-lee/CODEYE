@@ -684,6 +684,7 @@
     "unrecorded_execution_ignored": "분석기가 보고했으나 노드가 기록하지 않은 실행은 결과에서 무시함 (참고)",
     "unresolved_observation_location": "소스 위치를 확정하지 못한 관찰이 있음 (위치 미확정)",
     "unsupported_constraint": "선언된 버전 조건을 비교할 수 없는 형식이라 비교하지 못함 (미확인)",
+    "untyped_modules_as_any": "타입 선언이 없는 JavaScript 모듈의 import를 any 타입으로 둠. 의존성 공백으로 세지 않고 나머지 타입 진단은 보고함 (참고)",
     "vendor_directory_used": "의존성을 저장소의 vendor 디렉터리에서 읽음 (모듈 캐시·네트워크를 쓰지 않음)",
     "vendored_dependencies": "저장소가 의존성을 vendor 디렉터리에 담고 있어 따로 받지 않음 (할 일 없음, 실패 아님)",
     "verification_budget_exceeded": "요청 크기 한도 때문에 일부 후보를 검증하지 못함 (미검토)",
