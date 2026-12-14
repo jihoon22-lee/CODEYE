@@ -481,8 +481,12 @@ test('published report exposes the same counts, evidence and revision in the bro
     const tabOrder = ['overview', 'environment', 'documents', 'static_analysis', 'metrics', 'secrets', 'code_review', 'gaps'];
     const tabs = report.getByRole('tablist').getByRole('tab');
     expect(await tabs.evaluateAll(elements => elements.map(element => element.getAttribute('aria-controls')))).toEqual(tabOrder.map(key => 'report-section-' + key));
+    // A graded revision (summary.areas) opens the structure and secrets sections with the area's stored
+    // count instead of their count tables, and an AI review that did not run is one line.
+    const aiRan = ['performed', 'partial'].includes(doc.coverage?.ai_review?.status);
     for (const section of doc.overview.sections) {
       if (section.key === 'gaps') continue;
+      if (doc.summary.areas && (section.key === 'metrics' || section.key === 'secrets' || section.key === 'code_review' && !aiRan)) continue;
       await report.getByRole('tablist').locator('[aria-controls="report-section-' + section.key + '"]').click();
       const counts = report.locator('[data-section-counts="' + section.key + '"]');
       const disclosure = counts.locator('xpath=ancestor::details[not(@open)][last()]/summary');
