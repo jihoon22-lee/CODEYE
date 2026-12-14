@@ -624,6 +624,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 문서가 성공인데 DB가 아니면 DB를 따르고 제약을 남긴다.
 3. 문서의 각 실행은 워커가 기록한 실행이어야 한다. stdout·stderr artifact의 SHA-256·크기, 성공 task의 exit code를 대조한다.
 4. `raw_severity`는 짧은 단어(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)일 때만 보고서 관찰로 옮긴다.
+   - 도구 자신의 확신도 `raw_confidence`(같은 모양의 짧은 단어, bandit만 쓴다)는 envelope 검증이 모양을 확인하고 생성기 36부터 보고서 관찰로 옮긴다.
    - byte가 아닌 열은 0으로 두고 제약을 남긴다.
 5. manifest와 맞고 억제되지 않은 비지표 관찰은 **검토 전 도구 finding**이 된다.
    - severity는 [기본 심각도](#기본-심각도) 표가 정한다.
@@ -775,7 +776,15 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 기본 심각도는 표에 없던 때와 같은 low 상한이다.
   - 이 검출기가 실제 코드에서 보고하는 것을 재지 않았다.
   - 포함 검사를 거친 음성 fixture에서 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고됐다.
-- bandit·clang-tidy 표는 바꾸지 않았다.
+- clang-tidy 표는 바꾸지 않았다.
+
+**bandit 표 2**:
+
+- bandit은 결과마다 자기 등급(`HIGH`·`MEDIUM`·`LOW`)을 매긴다. 표는 도구 등급별 **최고 심각도**(`GradeCaps`)를 두어, 계열이 정한 기본 심각도가 bandit 자신의 등급보다 높으면 bandit의 등급(high·medium·low)을 쓴다.
+  - 예: `B608`(SQL 문자열 조립)은 계열로는 `injection`(high)이지만 bandit은 `MEDIUM`으로 보고하므로 medium이다.
+  - 소유자 프로젝트 여섯 개의 기본 목록에서 판정한 `B608` 4건은 모두 틀렸다. CODEYE가 도구보다 높게 매길 근거는 없다.
+  - 이렇게 정한 심각도의 사유는 별도의 고정 문장(`grade_capped`)이다. 경로 규칙은 그 뒤에 적용한다.
+- 표 버전이 바뀌었으므로 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
 
 ### 규칙 문맥과 소스 안 억제
 
@@ -1913,7 +1922,7 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.
 - 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
-- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다.
+- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다. `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다(결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다). 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
 
 ### Python import 계약
 
