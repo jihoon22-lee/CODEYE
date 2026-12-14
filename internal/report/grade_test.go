@@ -395,7 +395,9 @@ func TestSecretNamedFilesAreShown(t *testing.T) {
 func TestDefaultListRepeatsAreOneRow(t *testing.T) {
 	r := exampleReport(t)
 	ai := aiFindings(r)
-	i := slices.IndexFunc(r.Findings, func(f Finding) bool { return !ai[f.ID] && f.Reference == "" && !hiddenDisposition[f.Disposition] && len(f.Locations) > 0 })
+	i := slices.IndexFunc(r.Findings, func(f Finding) bool {
+		return !ai[f.ID] && f.Reference == "" && !hiddenDisposition[f.Disposition] && len(f.Locations) > 0
+	})
 	if i < 0 {
 		t.Fatal("the example has no default-list tool finding")
 	}
