@@ -602,7 +602,7 @@ describe('the headline reads as one plain sentence', () => {
     await open(() => live({ status: 'failed', finished_at: minutesAgo(1), duration_seconds: 60 }, [stage({ key: 'static_analysis', state: 'failed', reasons: ['tool_not_configured'] })]));
     expect(sentence()).not.toMatch(/[()]/);
     expect(sentence()).toContain('사유: 노드 운영자가 이 분석 도구 경로를 지정하지 않아 실행하지 않음. 도구 메뉴에서 설치 방법을 확인하세요.');
-    expect(document.querySelector('.stage-notes')!.textContent).toContain('(미지원, 0건 통과 아님)');
+    expect(document.querySelector('.stage-notes')!.textContent).toContain('(미지원)');
   });
 });
 

@@ -57,7 +57,7 @@ func TestTriageFoldSplitsDiagnosticsByPath(t *testing.T) {
 		t.Fatalf("fixture split %+v", total)
 	}
 	line := func(s split) string {
-		return fmt.Sprintf("경로별: 시험·예제 등 배포 코드가 아닌 경로 %d건, 배포 코드 %d건.", s.off, s.shipped)
+		return fmt.Sprintf("경로별: 테스트·예제 코드 %d건, 주요 코드 %d건.", s.off, s.shipped)
 	}
 	// Markdown escapes punctuation; the text is what is left without it.
 	md := strings.ReplaceAll(string(report.RenderMarkdownAt(r, "", report.Korean, report.DetailSummary)), `\`, "")

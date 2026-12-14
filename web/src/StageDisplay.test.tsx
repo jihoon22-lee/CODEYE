@@ -41,10 +41,10 @@ describe('project list activity', () => {
     expect(orders).toContain(t.stages.otherActive(2));
     expect(orders).not.toContain('소스 준비');
     const billing = row('billing').textContent!;
-    expect(billing).toContain('◷ 대기 중 · 아직 시작하지 않음');
+    expect(billing).toContain('◷ 대기 중 · 시작 전');
     expect(billing).not.toContain('소스 준비');
-    expect(row('empty').textContent).toContain('아직 분석하지 않음');
-    expect(row('legacy').textContent).toContain('✓ 완료 · 세부 단계 미기록');
+    expect(row('empty').textContent).toContain('분석 기록 없음');
+    expect(row('legacy').textContent).toContain('✓ 완료 · 단계 기록 없음');
   });
 
   it('shows the partial stage of a finished run and a report link to that run\'s screen in the app', async () => {
@@ -52,7 +52,7 @@ describe('project list activity', () => {
       { last_report: { run_id: 'run0', revision: 3, published_at: '2026-11-17T00:00:00Z' } }))]));
     await flush();
     const li = row('converter');
-    expect(li.textContent).toContain('△ 일부만 완료 · AI 코드 검토 △ 일부 수행');
+    expect(li.textContent).toContain('△ 일부만 완료 · AI 코드 검토 △ 일부만 완료');
     const link = within(li).getByRole('link');
     // The run the list names, opened in the app (the run screen reads that run's report).
     expect(link.getAttribute('href')).toBe('#/projects/p1/runs/run0');
@@ -62,8 +62,8 @@ describe('project list activity', () => {
   it('falls back to last_run for a server without activity, and to the empty text without a run', async () => {
     renderApp(projects([proj('p1', 'old', undefined, { id: 'r', status: 'failed' }), proj('p2', 'none')]));
     await flush();
-    expect(row('old').textContent).toContain('✕ 실패 · 세부 단계 미기록');
-    expect(row('none').textContent).toContain('아직 분석하지 않음');
+    expect(row('old').textContent).toContain('✕ 실패 · 단계 기록 없음');
+    expect(row('none').textContent).toContain('분석 기록 없음');
   });
 
   it('renders unknown run status, stage and state safely with the raw value, never as success', async () => {
@@ -133,7 +133,7 @@ describe('queued waiting reason', () => {
     expect(row('known').textContent).not.toContain('아직 시작하지 않음');
     expect(row('known').textContent).not.toContain('계획 미확정');
     expect(row('rawone').textContent).toContain('◷ 대기 중 · odd_reason');
-    expect(row('absent').textContent).toContain('◷ 대기 중 · 아직 시작하지 않음');
+    expect(row('absent').textContent).toContain('◷ 대기 중 · 시작 전');
   });
 });
 
@@ -162,10 +162,10 @@ describe('run detail stages', () => {
     const text = document.body.textContent!;
     expect(text).not.toContain('해당 작업 없음');
     expect(Array.from(document.querySelectorAll('.stage-toggle strong')).map(e => e.textContent)).not.toContain('환경');
-    expect(text).toContain('사유: 스냅샷 범위에 문서가 없어 문서 검토를 생략함');
+    expect(text).toContain('사유: 스냅샷 범위에 문서가 없어 문서 검토를 하지 않음');
     expect(text).toContain(t.stages.reasonLabel(t.stages.reasonLabels.model_source_not_approved!));
     expect(text).toContain('실패 1건 · 시간 초과 1건');
-    expect(text).toContain('△ 일부 수행');
+    expect(text).toContain('△ 일부만 완료');
     expect(text).toContain('■ 취소됨');
     expect(text).toContain('✓ 성공');
     // The stages follow the fixed order (read from the stage buttons, not from running text).
@@ -189,19 +189,19 @@ describe('run detail stages', () => {
     expect(screen.getByText('1/3 종료')).toBeTruthy();
     expect(screen.getByText('성공 1건')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /AI 코드 검토/ }));
-    expect(screen.getByText('0건 종료 (계획 수 미확정)')).toBeTruthy();
+    expect(screen.getByText('0건 종료')).toBeTruthy();
     expect(screen.getByText('시작 기록 없음')).toBeTruthy();
     expect(screen.queryByText(/0\/\d+ 종료/)).toBeNull();
     fireEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('shows "세부 단계 미기록" with the run status for legacy runs, with or without the fields', async () => {
+  it('shows "단계 기록 없음" with the run status for legacy runs, with or without the fields', async () => {
     await open(runView({ status: 'completed' }, progress([], { detail: 'not_recorded' })));
-    expect(screen.getByText('세부 단계 미기록 · 실행 상태: ✓ 완료')).toBeTruthy();
+    expect(screen.getByText('단계 기록 없음 · 실행 상태: ✓ 완료')).toBeTruthy();
     cleanup();
     await open(runView({ status: 'completed' }));
-    expect(screen.getByText('세부 단계 미기록 · 실행 상태: ✓ 완료')).toBeTruthy();
+    expect(screen.getByText('단계 기록 없음 · 실행 상태: ✓ 완료')).toBeTruthy();
   });
 
   it('shows an unknown stage, state and detail safely', async () => {

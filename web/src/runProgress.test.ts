@@ -22,7 +22,7 @@ describe('status sentence', () => {
   it('names the running stage in plain words, with its count', () => {
     expect(statusSentence(running([{ key: 'source', state: 'succeeded' }, { key: 'static_analysis', state: 'running', planned: 5, finished: 2 }])))
       .toBe('분석기를 실행하고 있습니다. 검사 5개 중 2개 끝남.');
-    expect(statusSentence(running([{ key: 'code_review', state: 'running', planned: 4, finished: 1 }]))).toBe('모델이 코드를 검토하고 있습니다. 검토 작업 4개 중 1개 끝남.');
+    expect(statusSentence(running([{ key: 'code_review', state: 'running', planned: 4, finished: 1 }]))).toBe('AI가 코드를 검토하고 있습니다. 검토 작업 4개 중 1개 끝남.');
     expect(statusSentence(running([{ key: 'source', state: 'running' }]))).toBe(r.stagePhrases.source!.now);
     expect(statusSentence(running([{ key: 'environment', state: 'running' }]))).toBe(r.stagePhrases.environment!.now);
     expect(statusSentence(running([{ key: 'report', state: 'running' }]))).toBe(r.stagePhrases.report!.now);
@@ -36,7 +36,7 @@ describe('status sentence', () => {
   it('says every running stage when several run together', () => {
     const s = statusSentence(running([{ key: 'static_analysis', state: 'running', planned: 3, finished: 1 }, { key: 'code_review', state: 'running', planned: 2, finished: 0 }]));
     expect(s).toContain('분석기를 실행하고 있습니다. 검사 3개 중 1개 끝남.');
-    expect(s).toContain('함께 모델이 코드를 검토하고 있습니다. 검토 작업 2개 중 0개 끝남.');
+    expect(s).toContain('함께 AI가 코드를 검토하고 있습니다. 검토 작업 2개 중 0개 끝남.');
   });
 
   it('describes a run without a running stage by its status and what the plan says', () => {

@@ -256,7 +256,7 @@ var koSectionLabels = map[string]string{
 	"decision.priority_review":          "우선 검토",
 	"decision.supported":                "문제 의심",
 	"decision.reproduced":               "재현됨",
-	"decision.next":                     "개선 방향",
+	"decision.next":                     "다음에 할 일",
 	"decision.comparison.match":         "문서와 구현 일치",
 	"decision.comparison.partial":       "문서와 구현 일부 일치",
 	"decision.comparison.mismatch":      "문서와 구현 불일치",

@@ -155,7 +155,7 @@ export const reportKo = {
       `발췌 포함 ${n(accepted)}/${n(eligible)}파일${lines?.total ? ` · ${n(lines.accepted)}/${n(lines.total)}줄` : ''}`,
     modelSent: (sent: number, eligible: number) => `발췌 요청 ${n(sent)}/${n(eligible)}파일`,
     incompleteTasks: (states: string) => `필수 분석 작업 · ${states}`,
-    nextAction: '개선 방향', nextCheck: '확인 방법',
+    nextAction: '다음에 할 일', nextCheck: '확인 방법',
     priorityAction: '먼저 확인할 항목',
     followedContract: '추가 코드 근거로 대조했습니다.',
     additionalObservation: '추가 코드에서 확인한 범위',

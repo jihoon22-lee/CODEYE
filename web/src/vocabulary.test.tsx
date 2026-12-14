@@ -11,7 +11,9 @@ import { reportKo as t } from './locales/report-ko';
 // One name per thing on every screen (docs/REPORT.md#용어). The replaced names must not come
 // back on the report screen, and the current ones are there.
 const retired = ['코드 분석(모델 검토)', '모델 검토', '모델 조사', '구조·중복 지표', '환경 분석', '문서 분석', '분석기 실행', '소스 사본 준비',
-  '근거 있음', '미검증', '반증됨', '품질 판정', '사람 판정', '조치 항목', '원시 도구 관찰'];
+  '근거 있음', '미검증', '반증됨', '품질 판정', '사람 판정', '조치 항목', '원시 도구 관찰',
+  // TC-1396: the wording that explained or negated instead of naming.
+  '부차 경로', '반증 검토', '결함 아님', '0건 통과 아님', '0건은 통과가 아님', '계획 미확정', '세부 단계 미기록', '주요 코드 조치', '모델에 보낸 파일'];
 const current = ['AI 코드 검토', 'AI 코드 검토 범위', '구조·중복', '비밀정보', '분석 공백', '정적 분석', '먼저 확인할 항목', '참고'];
 
 afterEach(cleanup);

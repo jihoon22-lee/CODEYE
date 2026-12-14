@@ -404,3 +404,32 @@ func TestDispositionNamesComeFromTheSharedCatalog(t *testing.T) {
 		}
 	}
 }
+
+// A reason text ends in at most one state word in parentheses, from a short
+// list, and never in a negated explanation ("결함 아님", "0건 통과 아님").
+// The state word keeps failed, timed out, unsupported, not run and cancelled
+// apart. TC-1396
+func TestCatalogTailsAreStateWords(t *testing.T) {
+	words := map[string]bool{"참고": true, "실패": true, "시간 초과": true, "미지원": true, "미실행": true, "취소": true, "건너뜀": true,
+		"정책 제외": true, "설정 오류": true, "미확인": true, "미검토": true, "일부만 검토": true, "분석 공백": true,
+		"원문 없음": true, "찾지 못함": true, "제외": true, "보류": true, "실패 또는 미실행": true, "중단 확인 필요": true}
+	tail := regexp.MustCompile(`\(([^()]*)\)$`)
+	c := koreanCodeLabels
+	for name, table := range map[string]map[string]string{"reasons": c.Reasons, "model_reasons": c.ModelReasons, "upstream": c.Upstream, "units": c.Units} {
+		for code, text := range table {
+			for _, negated := range []string{"결함 아님", "통과 아님", "통과가 아님", "0이 아님"} {
+				if strings.Contains(text, negated) {
+					t.Errorf("%s.%s explains by negation: %q", name, code, text)
+				}
+			}
+			if m := tail.FindStringSubmatch(text); m != nil && strings.Contains(text, " (") && strings.HasSuffix(text, " ("+m[1]+")") && !words[m[1]] && !strings.ContainsAny(m[1], "·/.,_") {
+				t.Errorf("%s.%s ends in %q, not a state word", name, code, m[1])
+			}
+		}
+	}
+	for code, want := range map[string]string{"timed_out": "시간 초과", "cancelled": "취소", "analysis_unsupported": "미지원", "dependency_failed": "미실행", "eslint_failed": "실패"} {
+		if !strings.HasSuffix(c.Reasons[code], "("+want+")") {
+			t.Errorf("%s = %q, want the state word %q", code, c.Reasons[code], want)
+		}
+	}
+}

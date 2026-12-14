@@ -22,7 +22,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <table>
 <tr><th scope="row">진행 상태</th><td>부분 결과</td></tr><tr><th scope="row">결론</th><td>보류</td></tr><tr><th scope="row">보고서 작성 시각</th><td>2026-11-17T23:50:09.29466596Z</td></tr>
 </table>
-<p class="banner" role="status">일부 검사를 마치지 못했습니다. 분석 범위에서 해당 항목을 확인할 수 있습니다.</p>
+<p class="banner" role="status">일부 검사를 마치지 못했습니다.</p>
 <details><summary>읽는 법</summary><ul><li>도구 진단은 분석기가 규칙에 걸린 위치를 알린 것입니다. 실제 문제인지는 코드를 보고 판단합니다.</li><li>AI 코드 검토는 AI가 코드를 읽고 낸 후보와 그 판단입니다.</li><li>AI 판단: ‘재현됨’(실행해서 재현) · ‘문제 의심’(근거 코드를 들어 문제로 봄) · ‘판단 보류’ · ‘문제 아님’(반대 근거를 찾음) · ‘미검토’(판단하지 않음).</li><li>테스트·예제 코드와 저장소가 끈 규칙의 결과는 ‘참고’로 접어 두었습니다.</li></ul></details>
 <h2 id="summary">요약</h2>
 <table><tr><th>도구 진단 수와 항목 수</th><th>수</th></tr>
@@ -30,7 +30,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <tr><td>소스 위치를 확인하지 못한 항목</td><td data-count="unresolved_observations">0</td></tr>
 <tr><td>전체 발견</td><td data-count="total_findings">1</td></tr>
 <tr><td>먼저 확인할 항목</td><td data-count="actionable_findings">0</td></tr>
-<tr><td>확인되지 않은 후보</td><td data-count="pending_candidates">1</td></tr>
+<tr><td>판단 보류·미검토 후보</td><td data-count="pending_candidates">1</td></tr>
 <tr><td>문제 아님</td><td data-count="refuted_findings">0</td></tr>
 </table>
 <p>추가 확인 기록</p><ul><li><a href="#fnd_8dc98efebf4ba6bda61d">go.vet printf 진단 (example.go:5)</a></li></ul>
@@ -50,10 +50,10 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <li>tool_processed_files: <span data-count="tool_processed_files">1</span></li>
 <li>llm_exposed_files: 0</li>
 <li>test_status: <code>not_run</code></li>
-<li>inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수임 (언어 무관)</li><li>테스트 실행 작업이 계획되지 않음 (미실행)</li>
+<li>파일 수는 스냅샷에 든 모든 파일의 수임 (참고)</li><li>테스트 실행 작업이 계획되지 않음 (미실행)</li>
 </ul>
 <div class="scroll"><table><tr><th>task</th><th>도구</th><th>버전</th><th>exit class</th><th>범위 파일</th><th>처리 파일</th><th>제외</th><th>미목록</th><th>단위 상태</th><th>한계</th></tr>
-<tr><td><code>go-vet</code></td><td><code>go.vet</code></td><td><code>go1.27.4</code></td><td><code>success_with_findings</code></td><td>1</td><td>1</td><td>0</td><td>0</td><td><span title="analyzed_with_findings">분석 완료, 진단 있음: 1</span></td><td><span title="cgo_disabled">Go: cgo 파일은 분석하지 않음 (범위 공백, 결함 아님)</span><br><span title="default_build_context_only">Go: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 (범위 공백, 결함 아님)</span><br><span title="no_offline_module_cache">Go: 오프라인 모듈 캐시가 없음 (범위 공백)</span></td></tr>
+<tr><td><code>go-vet</code></td><td><code>go.vet</code></td><td><code>go1.27.4</code></td><td><code>success_with_findings</code></td><td>1</td><td>1</td><td>0</td><td>0</td><td><span title="analyzed_with_findings">분석 완료, 진단 있음: 1</span></td><td><span title="cgo_disabled">Go: cgo 파일은 분석하지 않음 (분석 공백)</span><br><span title="default_build_context_only">Go: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 (분석 공백)</span><br><span title="no_offline_module_cache">Go: 오프라인 모듈 캐시가 없음 (분석 공백)</span></td></tr>
 </table></div>
 <h2 id="tasks">작업 상태</h2>
 <table><tr><th>task</th><th>필수</th><th>상태</th><th>사유</th></tr>
@@ -105,7 +105,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 <tr><td><code>bb65a06a-175c-4dd5-b7a3-48ac39dce4d2</code></td><td><code>go-vet</code></td><td><code>stderr</code></td><td><code>text/plain</code></td><td><code>e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</code></td><td>0</td><td><code>-</code></td></tr>
 </table></div>
 <h2 id="limitations">한계와 공백</h2>
-<ul><li>AI 검토를 수행하지 않았거나 그 결과를 검증하지 못함 — 도구 진단만 포함함 (미검토)</li><li>고정 스냅샷에서 표시할 발췌를 확보하지 못함 (참고)</li></ul>
+<ul><li>AI 검토를 하지 않았거나 결과를 검증하지 못해 도구 진단만 실음 (미검토)</li><li>고정 스냅샷에서 표시할 발췌를 확보하지 못함 (참고)</li></ul>
 <details><summary>발견별 기술 참조</summary><div class="scroll"><table><tr><th>발견</th><th>제목</th><th>근거</th><th>관련 도구 진단</th></tr><tr><td>fnd_8dc98efebf4ba6bda61d</td><td>go.vet printf 진단 (example.go:5)</td><td>ev_8dc98efebf4ba6bda61d_code, ev_9a5607ac979b4c2b1416_tool</td><td>obs_9a5607ac979b4c2b1416</td></tr></table></div></details>
 <details><summary>기술 상세</summary>
 <table>
@@ -119,7 +119,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 
 <tr><th>profile</th><td><code>deep-review</code></td></tr>
 <tr><th>created_at</th><td><code>2026-11-17T23:50:09.29466596Z</code></td></tr>
-<tr><th>export</th><td>코드 미포함 내보내기: 도구 원문 메시지와 서술 원문을 생략함</td></tr>
+<tr><th>export</th><td>코드 미포함 내보내기: 코드와 도구 메시지, 서술을 뺐습니다</td></tr>
 </table>
 <p>digest sha256: <code>90b935ba6a3ca1e6eef5e59c4350a66649e6fbcf092ee383a8d2e0816488cfb7</code></p>
 </details>

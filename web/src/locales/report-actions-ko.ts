@@ -19,7 +19,7 @@ export const reportActionsKo = {
   infoBelow: (n: number) => `심각도 ‘정보’ ${n}건은 아래 목록에 있습니다.`,
   notAssessed: 'AI 코드 검토 결과가 없습니다.',
   nonePartial: 'AI 코드 검토 결과를 일부만 받았습니다.',
-  noneNotAProof: '먼저 확인할 항목이 없습니다.',
+  noneNotAProof: '검토한 범위에 문제 의심·재현됨 항목이 없습니다.',
   noAcceptedReview: 'AI 코드 검토 결과가 없습니다.',
   // The AI review state under the lead and in the coverage line, as the exports
   // word it (internal/report/messages_ko.go opening.model.*).
@@ -30,7 +30,7 @@ export const reportActionsKo = {
   },
   // The coverage line's partial review sentence of a revision of an earlier
   // builder, as the screen worded it before the builder stored the opening.
-  modelPartial: 'AI 검토 결과를 일부만 받았습니다.',
+  modelPartial: '일부 AI 검토 결과만 확보했습니다.',
   allJudged: (n: number) => `먼저 확인할 항목 ${n}건은 모두 판정을 기록해 목록에서 뺐습니다.`,
   othersCandidates: (n: number) => `추가 확인이 필요한 후보 ${n}건이 아래에 있습니다.`,
   othersSecondary: (n: number) => `테스트·예제 코드의 항목 ${n}건은 아래에 있습니다.`,
@@ -51,7 +51,7 @@ export const reportActionsKo = {
   secondaryNote: 'AI 판단은 항목마다 표시합니다.',
   secondaryNotShipped: (n: number) => ` · 그중 검증하지 않은 AI 후보 ${n}건`,
   secondaryHypotheses: (n: number) => ` · 그중 테스트·예제 코드 진단의 AI 가설 ${n}건`,
-  hypothesisNotShippedLabel: '테스트·예제 코드',
+  hypothesisNotShippedLabel: 'AI 가설(테스트·예제 코드)',
   hypothesisNotShippedText: '테스트·예제 코드의 도구 진단을 AI가 해석한 것입니다.',
   notShippedLabel: '검증하지 않음',
   notShippedText: '테스트·예제 코드만 가리킨 후보라 검증하지 않았습니다.',

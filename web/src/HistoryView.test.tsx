@@ -240,7 +240,7 @@ describe('report history view', () => {
       { key: 'tool:go.staticcheck:rule_context', baseline: 'codeye-go-staticcheck@1 config=overridden suppressions=honored', current: 'codeye-go-staticcheck@2 config=overridden suppressions=reported' },
     ];
     show(parseComparison(doc, RUN));
-    expect(screen.getByText('도구가 이 진단을 소스 안 억제로 숨겨진 것으로 보고했습니다(억제는 수정이 아닙니다).')).toBeTruthy();
+    expect(screen.getByText('도구가 이 진단을 소스의 억제 주석이 숨겼다고 보고했습니다.')).toBeTruthy();
     expect(screen.getByText(/^도구 go\.staticcheck 규칙 문맥: codeye-go-staticcheck@1 .* → codeye-go-staticcheck@2 /)).toBeTruthy();
     // An unknown future reason reaches the UI raw rather than failing the parse.
     (gone as Record<string, unknown>).reason = 'future_reason';

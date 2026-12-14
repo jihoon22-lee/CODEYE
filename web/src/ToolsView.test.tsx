@@ -54,7 +54,7 @@ describe('tools screen', () => {
     expect(group('go').querySelector('summary')!.textContent).toContain(t.tools.groupCount(1, 2));
   });
 
-  it('gives each tool its purpose and status, and says in words what a missing tool costs (zero is not a pass)', async () => {
+  it('gives each tool its purpose and status, and says in words what a missing tool costs', async () => {
     open(setup({ project_languages: ['go'] }));
     await flush();
     expect(row('go').textContent).toContain(toolTexts.go!.purpose);
@@ -62,7 +62,6 @@ describe('tools screen', () => {
     const missing = row('staticcheck').textContent!;
     expect(missing).toContain(t.tools.statuses.not_found!);
     expect(missing).toContain(toolTexts.staticcheck!.loses);
-    expect(missing).toContain(t.tools.zeroIsNotPass);
     expect(row('cppcheck').textContent).toContain(t.tools.statuses.unusable!);
     expect(row('cppcheck').textContent).toContain(toolTexts.cppcheck!.loses);
     // A tool this screen has no words for still shows, under the common group, with its name.
@@ -114,7 +113,6 @@ describe('tools screen', () => {
     for (const name of ['staticcheck', 'newtool']) {
       expect(inView(row(name))).toBe(true);
       expect(row(name).textContent).toContain(t.tools.statuses.not_found!);
-      expect(row(name).textContent).toContain(t.tools.zeroIsNotPass);
     }
     const addAfter = document.querySelector<HTMLDetailsElement>('details[data-add-after]')!;
     expect(addAfter.open).toBe(false);

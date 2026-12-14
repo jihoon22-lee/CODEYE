@@ -180,7 +180,7 @@ func TestActionCardCountMatchesTheOverviewRow(t *testing.T) {
 		v := withInsights(newSecView(reopened(r), strings.Repeat("0", 64), Korean))
 		want := ""
 		for _, row := range v.ReadingOverview() {
-			if row.Section == SectionCodeReview && strings.Contains(row.Value, "조치") {
+			if row.Section == SectionCodeReview && strings.Contains(row.Value, "먼저 확인할 항목") {
 				want = row.Count
 			}
 		}
@@ -206,7 +206,7 @@ func TestActionOpeningNeverReadsMissingWorkAsNothingToDo(t *testing.T) {
 		want, deny []string
 	}{
 		"accepted review without a finding to act on": {accepted,
-			[]string{Korean.Label("review.reading_none"), Korean.Label("actions.none_not_a_proof"), "모델에 보냈습니다"}, []string{Korean.Label("actions.not_assessed")}},
+			[]string{Korean.Label("review.reading_none"), Korean.Label("actions.none_not_a_proof"), "AI에 보냈습니다"}, []string{Korean.Label("actions.not_assessed")}},
 		"review not performed": {pull,
 			[]string{Korean.Label("actions.not_assessed"), Korean.Label("opening.model.not_performed")}, []string{Korean.Label("review.reading_none")}},
 		"failed run": {failed,
@@ -377,7 +377,7 @@ func TestOverviewReadingOrderAndDisclosures(t *testing.T) {
 			t.Errorf("overview still shows %q", old)
 		}
 	}
-	for _, want := range []string{"읽는 법", "비밀정보로 보이는 값", "확인되지 않은 후보", "파일과 원문 줄 범위"} {
+	for _, want := range []string{"읽는 법", "비밀정보로 보이는 값", "판단 보류·미검토 AI 후보", "파일과 원문 줄 범위"} {
 		if !strings.Contains(md, want) || !strings.Contains(html, want) {
 			t.Errorf("missing %s", want)
 		}
@@ -403,8 +403,8 @@ func TestReportUsesOneGapExplanation(t *testing.T) {
 		if strings.Count(output.body, output.reason) != 1 {
 			t.Error("toolchain gap needs one explanation")
 		}
-		if !strings.Contains(output.body, "0건은 통과가 아님") {
-			t.Error("missing local warning")
+		if !strings.Contains(output.body, Korean.Label("inspection.gap_link")) {
+			t.Error("missing link to the gap")
 		}
 	}
 }

@@ -147,8 +147,8 @@ describe('published report', () => {
     expect(r.metricObservations).toBe(1);
     expect(r.counts.total).toBe(1);
     render(<ReportDocument report={r} />);
-    expect(screen.getByText('그중 구조 지표(결함 아님)')).toBeTruthy();
-    expect(screen.getByText('(구조 지표, 결함 아님: 17 ≥ 16)')).toBeTruthy();
+    expect(screen.getByText('그중 구조 지표')).toBeTruthy();
+    expect(screen.getByText('(구조 지표: 17 ≥ 16)')).toBeTruthy();
     const missing = metricDoc();
     delete (missing.summary as { metric_observations?: number }).metric_observations;
     expect(() => parseAnalysisReport(missing, 'run1')).toThrow();

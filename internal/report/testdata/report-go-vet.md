@@ -6,7 +6,7 @@
 | 결론 | 보류 |
 | 보고서 작성 시각 | 2026\-11\-17T23\:50\:09\.29466596Z |
 
-> 일부 검사를 마치지 못했습니다\. 분석 범위에서 해당 항목을 확인할 수 있습니다\.
+> 일부 검사를 마치지 못했습니다\.
 
 <details>
 <summary>읽는 법</summary>
@@ -29,7 +29,7 @@ AI 판단\: ‘재현됨’\(실행해서 재현\) · ‘문제 의심’\(근�
 | 소스 위치를 확인하지 못한 항목 | 0 |
 | 전체 발견 | 1 |
 | 먼저 확인할 항목 | 0 |
-| 확인되지 않은 후보 | 1 |
+| 판단 보류·미검토 후보 | 1 |
 | 문제 아님 | 0 |
 
 추가 확인 기록
@@ -53,12 +53,12 @@ AI 판단\: ‘재현됨’\(실행해서 재현\) · ‘문제 의심’\(근�
 - tool_processed_files: 1
 - llm_exposed_files: 0
 - test_status: `not_run`
-- inventory 파일 수는 snapshot manifest에 포함된 모든 파일 수임 \(언어 무관\)
+- 파일 수는 스냅샷에 든 모든 파일의 수임 \(참고\)
 - 테스트 실행 작업이 계획되지 않음 \(미실행\)
 
 | task | 도구 | 버전 | exit class | 범위 파일 | 처리 파일 | 제외 | 미목록 | 단위 상태 | 한계 |
 |---|---|---|---|---|---|---|---|---|---|
-| `go-vet` | `go.vet` | `go1.27.4` | `success_with_findings` | 1 | 1 | 0 | 0 | 분석 완료, 진단 있음\: 1 `analyzed_with_findings` | Go\: cgo 파일은 분석하지 않음 \(범위 공백, 결함 아님\) `cgo_disabled`; Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(범위 공백, 결함 아님\) `default_build_context_only`; Go\: 오프라인 모듈 캐시가 없음 \(범위 공백\) `no_offline_module_cache` |
+| `go-vet` | `go.vet` | `go1.27.4` | `success_with_findings` | 1 | 1 | 0 | 0 | 분석 완료, 진단 있음\: 1 `analyzed_with_findings` | Go\: cgo 파일은 분석하지 않음 \(분석 공백\) `cgo_disabled`; Go\: 노드 기본 GOOS/GOARCH와 기본 build tag만 분석함 \(분석 공백\) `default_build_context_only`; Go\: 오프라인 모듈 캐시가 없음 \(분석 공백\) `no_offline_module_cache` |
 
 ## 작업 상태
 
@@ -118,7 +118,7 @@ AI 판단\: ‘재현됨’\(실행해서 재현\) · ‘문제 의심’\(근�
 
 ## 한계와 공백
 
-- AI 검토를 수행하지 않았거나 그 결과를 검증하지 못함 — 도구 진단만 포함함 \(미검토\)
+- AI 검토를 하지 않았거나 결과를 검증하지 못해 도구 진단만 실음 \(미검토\)
 - 고정 스냅샷에서 표시할 발췌를 확보하지 못함 \(참고\)
 
 <details>
@@ -143,6 +143,6 @@ AI 판단\: ‘재현됨’\(실행해서 재현\) · ‘문제 의심’\(근�
 | snapshot | `742de1c6-d825-4b33-8101-b1669082cf18` manifest `934b65c3121b` |
 | profile | `deep-review` |
 | created\_at | `2026-11-17T23:50:09.29466596Z` |
-| export | 코드 미포함 내보내기\: 도구 원문 메시지와 서술 원문을 생략함 |
+| export | 코드 미포함 내보내기\: 코드와 도구 메시지, 서술을 뺐습니다 |
 
 digest sha256: `90b935ba6a3ca1e6eef5e59c4350a66649e6fbcf092ee383a8d2e0816488cfb7`
