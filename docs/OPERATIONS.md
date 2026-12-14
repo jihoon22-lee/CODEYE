@@ -664,6 +664,20 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
+### v0.2.2에서 올릴 때
+
+v0.2.2(migration 24, 보고서 생성기 35, 검토 지침 2.15.0)에서 v0.2.3(migration 26, 생성기 36, 지침 2.15.0)으로 올릴 때 확인할 것이다. v0.2.2보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다. 기능마다 자세한 내용은 연결한 문서에 있다.
+
+- **migration 0025·0026이 적용된다.** 두 migration은 `attempts`에 열(정리를 확인하지 못한 까닭 `cleanup_notes`, 노드가 알린 결과 `completion_outcome`)을 더할 뿐이고 기존 행은 바꾸지 않는다. 관리형 PostgreSQL이면 새 `up`·`start`(그리고 `codeye upgrade`)가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 24 to 26`을 출력한다. 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다. [끝난 실행의 정리 확인](EXECUTION.md#완료와-정리)
+- **보고서 생성기가 36이 된다.** 새 리비전은 도구 결과를 기본 목록과 참고로 나누고 영역별 수를 한 번 세어 저장한다([A143](DECISIONS.md)·[A144](DECISIONS.md)). 저장된 생성기 35 리비전은 그대로 열리고 그때의 수와 목록으로 읽힌다. 새 실행 파일이 저장된 보고서를 모두 여는지는 올리기 전에 `codeye report verify`로 확인한다(`codeye upgrade`도 같은 확인을 한다).
+- **되돌리기는 백업 복원뿐이다.** 0026을 적용한 DB에서는 v0.2.2 실행 파일이 시작하지 않는다(schema `newer`). 업그레이드가 만든 백업 세트를 v0.2.2 실행 파일로 새 `state_dir`에 복원하며, 올린 뒤에 생긴 실행·보고서·판정은 잃는다. 생성기 34·35의 실행 파일이 생성기 36 리비전을 여는지는 확인하지 않았다.
+- **빌드 스크립트 실행의 기본값.** 프로젝트 소유자가 새로 등록하는 Git 저장소는 빌드 스크립트 실행이 기본으로 켜져 Rust 분석(cargo check·Clippy·cargo doc)이 설정 없이 돈다. 이미 등록한 프로젝트는 저장된 선택 그대로다. 다른 사용자의 프로젝트는 관리 설정(`others_build_scripts`)이 그대로 정하고, fork에서 온 PR head는 언제나 저장소 코드를 실행하지 않는다(`repository_code_from_fork`). [A157](DECISIONS.md) · [소스와 네트워크](SECURITY.md#소스와-네트워크)
+- **새 바깥 목적지: Maven 저장소.** 의존성 받기가 켜진 프로젝트의 Maven 모듈은 `deps.java` 작업이 POM을 읽어 JAR를 받는다. 기본 목적지는 Maven Central이고 `agent.dependencies.maven_repository_url`로 바꾼다. 받기를 끈 노드와 프로젝트는 이전과 같다. [A151](DECISIONS.md) · [Java 의존성 받기](ANALYZERS.md#java-의존성-받기)
+- **이름으로 뺀 비밀정보 파일의 검사.** `.env`처럼 이름 때문에 스냅샷에서 빠지는 파일을 소스를 읽는 동안 gitleaks로 검사하고, 위치와 규칙만 남긴다. 파일 내용은 스냅샷·작업 사본·모델 입력에 들어가지 않는 것이 이전과 같다. [A159](DECISIONS.md)
+- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 새 노드는 controller가 요청할 때만 새 필드(bandit의 신뢰도 등)를 쓰고, 새 controller는 fork PR의 제공에서 빌드 스크립트를 빼므로 이전 노드도 fork 코드를 실행하지 않는다. 이 조합들은 코드를 읽어 정리한 것이고 실제로 섞어 시험하지 않았다(확인하지 않음). 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
+- **opengrep은 배포팩에 없다.** 설치하지 않은 노드는 전과 같이 opengrep 작업이 `tool_not_configured`로 끝난다. 소유자 프로젝트 여섯 개에서 잰 결과는 [평가 결과](EVALUATION-RESULTS.md#opengrep을-더한-측정2026-12-14)에 있다.
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+
 ### v0.2.1에서 올릴 때
 
 v0.2.1(migration 24, 보고서 생성기 35, 검토 지침 2.15.0)에서 v0.2.2(migration 24, 생성기 35, 지침 2.15.0)로 올릴 때 확인할 것이다. 세 값은 두 판이 같다: migration은 `migrations/sql/`의 마지막이 0024이고(`codeye version --json`의 `migrations`), 생성기는 `report.BuilderVersion`이며, 지침은 `prompts/review/pack.yaml`의 `version`이다. 기능마다 자세한 내용은 연결한 문서에 있다.
