@@ -1,6 +1,10 @@
 package python
 
-import "github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+import (
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+)
 
 // The default-severity tables of the Python pack (docs/ANALYZERS.md#기본-심각도).
 
@@ -75,4 +79,26 @@ var BanditSeverity = severity.Table{
 		{Pattern: "B5*", Family: "security_weakness"}, {Pattern: "B7*", Family: "injection"},
 	},
 	Grades: map[string]string{"high": "security_weakness", "medium": "security_weakness", "low": "maintainability"},
+}
+
+// RuffTidy reports a ruff rule about how code is written rather than a
+// defect (docs/ANALYZERS.md#결함과-코드-정리): pycodestyle's style rules (E
+// and W, but not E9, the runtime errors) and pyflakes' unused import,
+// unused local variable and unused annotation (F401, F841, F842). The other
+// pyflakes rules (undefined names, wrong format strings, redefinitions)
+// indicate defects.
+func RuffTidy(rule string) bool {
+	switch {
+	case rule == "F401" || rule == "F841" || rule == "F842":
+		return true
+	case strings.HasPrefix(rule, "E9"):
+		return false
+	}
+	return len(rule) > 1 && (rule[0] == 'E' || rule[0] == 'W') && rule[1] >= '0' && rule[1] <= '9'
+}
+
+// PyrightTidy reports a pyright rule about an unused import or local
+// variable; unused functions and classes are unused code and stay.
+func PyrightTidy(rule string) bool {
+	return rule == "reportUnusedImport" || rule == "reportUnusedVariable"
 }

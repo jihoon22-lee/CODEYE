@@ -10,11 +10,14 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gofmtcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/staticcheck"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/tsc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -35,6 +38,11 @@ import (
 // record.ResultPathClass and keeps info-severity items and test code out of
 // the items to check first.
 const ResultGradeSince = 36
+
+// TidyUpSince is the first builder that puts the static analysis results
+// about how code is written rather than a defect on reference as tidy-up
+// (RefTidyUp, docs/DECISIONS.md A161). Earlier revisions keep their grades.
+const TidyUpSince = 37
 
 // ComplexityDefaultTop is how many of the most complex product functions
 // of a run stay on the default list; the rest of the complexity results are
@@ -83,10 +91,22 @@ const (
 	RefMerged = "merged_into_ai_item"
 	// RefUnreviewed: an AI candidate no verification reached.
 	RefUnreviewed = "unreviewed"
+	// RefTidyUp: a static analysis result the tool's own category files as
+	// about how code is written rather than a defect: formatting, style,
+	// documentation, a simpler form, an unused local name or import
+	// (tidyUp). Unused code (functions, types) is not tidy-up. From builder
+	// TidyUpSince.
+	RefTidyUp = "tidy_up"
+	// RefCompilerVersion: a diagnostic of a type-checking task (tsc,
+	// type-aware ESLint) run with a TypeScript release whose major.minor is
+	// not the one the repository pins (jsts.LimCompilerVersionDiffers, A163):
+	// the repository's own compiler may not report it. From builder
+	// TidyUpSince.
+	RefCompilerVersion = "compiler_version_differs"
 )
 
 // ReferenceReasons are the reference codes in the order a reader sees them.
-var ReferenceReasons = []string{RefTestCode, RefRepositoryOff, RefExtraCheck, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
+var ReferenceReasons = []string{RefTestCode, RefCompilerVersion, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
 
 // NoisyRule is one rule of the noise list: a rule whose results on the
 // default list were measured wrong far more often than right, for a reason
@@ -309,6 +329,12 @@ type gradeContext struct {
 	triage map[string]string
 	// top are the complexity observations on the default list.
 	top map[string]bool
+	// compiler are the task keys whose tool row records that the task
+	// checked with another TypeScript release than the repository pins.
+	compiler map[string]bool
+	// security are the observations of tool findings in the security
+	// category.
+	security map[string]bool
 }
 
 // gradeResults stores the grade of every observation and finding. It runs
@@ -319,7 +345,24 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Findings {
 		byID[r.Findings[i].ID] = &r.Findings[i]
 	}
-	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations)}
+	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
+	// The diagnostics of a task are folded for its compiler version only
+	// when the report shows both versions on that task's gap line: the same
+	// condition decides the line and the grade.
+	for _, g := range r.Gaps {
+		if key, _, ok := strings.Cut(deref(g.Subject), " · TypeScript "); ok && g.Code == GapCompilerVersionDiffers {
+			c.compiler[key] = true
+		}
+	}
+	// Tool findings in the security category: their observations are never
+	// tidy-up.
+	for _, f := range r.Findings {
+		if f.Category == "security" {
+			for _, id := range f.ObservationIDs {
+				c.security[id] = true
+			}
+		}
+	}
 	if r.CodeReview != nil && r.CodeReview.DiagnosticTriage != nil {
 		for _, g := range r.CodeReview.DiagnosticTriage.Groups {
 			code := ""
@@ -471,6 +514,9 @@ func (c gradeContext) observation(o Observation) string {
 		}
 		return ""
 	}
+	if c.compiler[o.TaskKey] {
+		return RefCompilerVersion
+	}
 	if code := c.triage[o.ID]; code != "" {
 		return code
 	}
@@ -486,8 +532,54 @@ func (c gradeContext) observation(o Observation) string {
 	if o.Tool == python.BanditID && (o.RawSeverity != nil && strings.EqualFold(*o.RawSeverity, "low") || o.RawConfidence != nil && strings.EqualFold(*o.RawConfidence, "low")) {
 		return RefLowSeverity
 	}
+	if !c.security[o.ID] && tidyUp(o) {
+		return RefTidyUp
+	}
 	return ""
 }
+
+// tidyUp reports a static analysis result about how code is written rather
+// than a defect (A161). Two layers decide it, both structured data:
+//   - the tool's own category of the rule: ESLint's rule type (suggestion,
+//     layout), clippy's lint group (style, complexity, pedantic), rustc's
+//     nonstandard-style lints, Staticcheck's S, ST and QF checks,
+//     pycodestyle's E and W rules (not E9), gofmt and rustdoc as a whole;
+//   - the unused local variables, parameters and imports of every tool
+//     (ESLint no-unused-vars, ruff F401/F841, rustc unused_variables,
+//     unused_imports and unused_mut, tsc TS6133 and its kin, pyright
+//     reportUnusedImport/reportUnusedVariable). Unused code (Staticcheck
+//     U1000, rustc dead_code, tsc TS6138, ESLint no-unreachable) is not.
+//
+// The tool's own category decides: CODEYE's severity table does not outrank
+// it (as for bandit's grade, A143), with one narrow guard. Tidy-up is
+// hygiene, and a security rule is not hygiene whatever the tool calls it: a
+// rule the analyzer's severity table puts in a security family (injection,
+// security weakness), or a finding in the security category (the caller
+// checks that), is never tidy-up. A rule the tables do not name is not
+// tidy-up.
+func tidyUp(o Observation) bool {
+	tidy := false
+	switch o.Tool {
+	case eslint.AnalyzerID, eslint.TypedAnalyzerID:
+		tidy = eslint.TidyRule(o.RuleID)
+	case rustpack.ClippyAnalyzerID, rustpack.CheckAnalyzerID:
+		tidy = rustpack.TidyLint(o.RuleID)
+	case rustpack.DocAnalyzerID, gofmtcheck.AnalyzerID:
+		tidy = true
+	case staticcheck.AnalyzerID:
+		tidy = staticcheck.Tidy(o.RuleID)
+	case python.RuffID:
+		tidy = python.RuffTidy(o.RuleID)
+	case python.PyrightID:
+		tidy = python.PyrightTidy(o.RuleID)
+	case tsc.AnalyzerID:
+		tidy = tsc.Tidy(o.RuleID)
+	}
+	return tidy && !slices.Contains(securityFamilies, severity.RuleFamily(builtin.SeverityTables(), o.Tool, o.RuleID))
+}
+
+// securityFamilies are the severity families of security rules (A161).
+var securityFamilies = []string{"injection", "security_weakness"}
 
 // ruffDefault is ruff's own default rule selection (ruff 0.x: E4, E7, E9, F).
 var ruffDefault = []string{"E4", "E7", "E9", "F"}

@@ -153,6 +153,12 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 							}
 							add(section, code, strPtr(t.TaskKey+" · "+u.Path), strPtr(u.Reason))
 						}
+						// The task checked with another TypeScript release
+						// than the repository pins: its diagnostics are
+						// reference (A163). Repository version first.
+						if v := identity.CompilerVersions; v != nil {
+							add(section, GapCompilerVersionDiffers, strPtr(t.TaskKey+" · TypeScript "+v[0]+" · "+v[1]), nil)
+						}
 					}
 				}
 			}

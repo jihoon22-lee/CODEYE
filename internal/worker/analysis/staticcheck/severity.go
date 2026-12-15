@@ -1,6 +1,10 @@
 package staticcheck
 
-import "github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+import (
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+)
 
 // Severity is the default-severity table of Staticcheck
 // (docs/ANALYZERS.md#기본-심각도). Staticcheck's checks are grouped by their
@@ -25,4 +29,13 @@ var Severity = severity.Table{
 		{Pattern: "ST1*", Family: "style"},
 		{Pattern: "QF*", Family: "style"},
 	},
+}
+
+// Tidy reports a Staticcheck check about how code is written rather than a
+// defect (docs/ANALYZERS.md#결함과-코드-정리): the simplifications (S), style
+// checks (ST) and quick fixes (QF). SA checks are bugs and U1000 is unused
+// code. Checks selects SA and U1000 only, so no result of the pack is tidy
+// today; the rule keeps the split if the selection widens.
+func Tidy(rule string) bool {
+	return strings.HasPrefix(rule, "ST") || strings.HasPrefix(rule, "QF") || len(rule) > 1 && rule[0] == 'S' && rule[1] >= '0' && rule[1] <= '9'
 }

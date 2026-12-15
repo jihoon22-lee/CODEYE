@@ -44,7 +44,7 @@ var eslintRules = []severity.Rule{
 // ESLint analyzers; the type-aware analyzer runs either selection.
 var (
 	Severity = severity.Table{
-		Analyzer: AnalyzerID, RulePack: RulePackID, RulePackVersions: []string{RulePackVersion}, Version: "1",
+		Analyzer: AnalyzerID, RulePack: RulePackID, RulePackVersions: []string{"2", RulePackVersion}, Version: "1",
 		Rules: eslintRules, Grades: map[string]string{"error": "logic_error", "warning": "maintainability"},
 	}
 	TypedSeverity = severity.Table{

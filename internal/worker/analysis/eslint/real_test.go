@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -87,7 +89,7 @@ func checkPromiseRejections(t *testing.T, doc obsdoc.Document) {
 		!slices.Equal(doc.Coverage.ProcessedPaths, []string{"request.js", "src/request.ts"}) || len(doc.Observations) != 2 {
 		t.Fatalf("promise rejection warnings: outcome %+v, coverage %+v, observations %+v", doc.Outcome, doc.Coverage, doc.Observations)
 	}
-	if doc.RulePack.Version != "2" || !slices.Contains(doc.RulePack.Selection, promiseRejectRule+" warn (JS files, allowEmptyReject=true)") {
+	if doc.RulePack.Version != RulePackVersion || !slices.Contains(doc.RulePack.Selection, promiseRejectRule+" warn (JS files, allowEmptyReject=true)") {
 		t.Fatalf("rules %+v", doc.RulePack)
 	}
 	for i, line := range []int{2, 6} {
@@ -572,6 +574,91 @@ func TestRealESLintTypedProgramErrorsOnAFixedFile(t *testing.T) {
 			first = res.Stdout.Data
 		} else if !bytes.Equal(first, res.Stdout.Data) {
 			t.Fatalf("run %d: raw output differs from the first run", run+1)
+		}
+	}
+}
+
+// An import of a JavaScript file without declarations (TS7016) leaves the
+// module's type any; it is a limitation, not a dependency gap, so the
+// type-aware diagnostics of the module are kept, those that follow from the
+// any included (the repository's own type-aware lint sees the same any).
+func TestRealESLintTypedUntypedModules(t *testing.T) {
+	typed := newReal(t, true)
+	fx := packtest.NewFixture(t, "", replayFiles(t, "typed-untyped"), domain.Scope{})
+	res := packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	jststest.Capture(t, "typed-untyped", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || packtest.Rules(doc)["@typescript-eslint/require-await"] != 1 || !slices.Contains(doc.Limitations, jsts.LimUntypedModules) ||
+		slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types") {
+		t.Fatalf("untyped %s/%s %+v rules %v limitations %v %+v", res.Status, res.Reason, doc.Outcome, packtest.Rules(doc), doc.Limitations, doc.ToolErrors)
+	}
+}
+
+// TC-1379: without a repository ESLint configuration both unused-variable
+// rules take a leading underscore as a deliberately unused name (variables,
+// parameters, caught errors), in JS and TS files; other unused names are
+// still reported. A repository with its own ESLint configuration (here a
+// package.json eslintConfig, read as data) keeps the recommended options.
+func TestRealESLintUnderscoreNames(t *testing.T) {
+	base := newReal(t, false)
+	for _, c := range []struct {
+		name   string
+		config bool
+		want   map[string]int
+	}{
+		{"underscore", false, map[string]int{"no-unused-vars": 1, "@typescript-eslint/no-unused-vars": 1}},
+		{"underscore-configured", true, map[string]int{"no-unused-vars": 4, "@typescript-eslint/no-unused-vars": 4}},
+	} {
+		fx := packtest.NewFixture(t, "", replayFiles(t, c.name), domain.Scope{})
+		res := packtest.RunTask(t, base, fx.Job, "eslint", &executor.Executor{})
+		jststest.Capture(t, c.name, res)
+		doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+		if res.Status != domain.TaskSucceeded || !mapsEqual(packtest.Rules(doc), c.want) || slices.Contains(doc.RulePack.Selection, UnderscoreSelection) == c.config {
+			t.Fatalf("%s %s/%s rules %v selection %v", c.name, res.Status, res.Reason, packtest.Rules(doc), doc.RulePack.Selection)
+		}
+	}
+}
+
+// TC-1376: RuleTypes is the installed releases' own rule categories for
+// every rule the managed selections turn on (both @eslint/js and
+// typescript-eslint rules), and names no rule the selections leave off.
+func TestRealESLintRuleTypes(t *testing.T) {
+	a := newReal(t, false)
+	eslintDir := filepath.Dir(filepath.Dir(a.script.Resolved))
+	script := `const [js, ts, dir] = process.argv.slice(1);
+const { builtinRules } = require(require("path").join(dir, "lib", "unsupported-api.js"));
+const tseslint = require(ts);
+const on = new Set();
+const add = (rules, typed) => { for (const [k, v] of Object.entries(rules || {})) { const l = Array.isArray(v) ? v[0] : v; if (l !== "off" && l !== 0) on.add(k); else if (!typed) on.delete(k); } };
+add(require(js).configs.recommended.rules, false);
+for (const c of tseslint.configs.recommended) add(c.rules, false);
+for (const c of tseslint.configs.recommendedTypeCheckedOnly) if (c.name !== "typescript-eslint/eslint-recommended") add(c.rules, true);
+on.add("prefer-promise-reject-errors"); on.add("@typescript-eslint/prefer-promise-reject-errors");
+const out = {};
+for (const r of on) { const d = r.startsWith("@typescript-eslint/") ? tseslint.plugin.rules[r.slice(19)] : builtinRules.get(r); out[r] = d && d.meta && d.meta.type; }
+process.stdout.write(JSON.stringify(out));`
+	dir := t.TempDir()
+	res := (&executor.Executor{}).Run(context.Background(), executor.Spec{Executable: a.script.Node.Executable,
+		Args: []string{"-e", script, a.plugins.eslintJS.Entry, a.plugins.tseslint.Entry, eslintDir}, WorkspaceRoot: dir, Dir: dir, TempParent: dir,
+		Env: map[string]string{"PATH": a.script.Node.Dir}, Timeout: 60 * time.Second, StdoutLimit: 1 << 20, StderrLimit: 1 << 16})
+	out := res.Stdout.Data
+	if !pack.ExitedZero(&res) {
+		t.Fatalf("read rule types: %s %s", res.Status, res.Stderr.Data)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("rule types %s: %v", out, err)
+	}
+	if !maps.Equal(got, RuleTypes) {
+		for k, v := range got {
+			if RuleTypes[k] != v {
+				t.Errorf("%s: installed %q, table %q", k, v, RuleTypes[k])
+			}
+		}
+		for k := range RuleTypes {
+			if _, ok := got[k]; !ok {
+				t.Errorf("%s: in the table, not in the selections", k)
+			}
 		}
 	}
 }

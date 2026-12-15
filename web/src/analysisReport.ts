@@ -489,7 +489,7 @@ function mergedFindings(v: unknown, id: string, builder: unknown): NonNullable<F
 }
 
 // The reference reasons (internal/report/grade.go), in the order a reader sees them.
-export const REFERENCE_REASONS = ['test_or_example_code', 'repository_turned_off', 'extra_check', 'tool_low_severity', 'deprecated_api', 'noisy_rule',
+export const REFERENCE_REASONS = ['test_or_example_code', 'compiler_version_differs', 'repository_turned_off', 'extra_check', 'tidy_up', 'tool_low_severity', 'deprecated_api', 'noisy_rule',
   'less_complex', 'not_a_problem', 'merged_into_ai_item', 'unreviewed'] as const;
 export const AREAS = ['static_analysis', 'structure', 'duplication', 'secrets', 'code_review'] as const;
 export const graded = (builder: unknown) => typeof builder === 'string' && /^(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(builder);
