@@ -87,7 +87,7 @@ func init() {
 		"actions.not_shipped_label":            "검증하지 않음",
 		"actions.not_shipped_text":             "테스트·예제 코드만 가리킨 후보라 검증하지 않았습니다.",
 		"actions.secondary_hypotheses":         "그중 테스트·예제 코드 진단의 AI 가설 %d건",
-		"actions.hypothesis_not_shipped_label": "AI 가설(테스트·예제 코드)",
+		"actions.hypothesis_not_shipped_label": "테스트·예제 코드의 AI 가설",
 		"actions.hypothesis_not_shipped_text":  "테스트·예제 코드의 도구 진단을 AI가 해석한 것입니다.",
 		"actions.open_finding":                 "근거 보기",
 		"actions.diagnostics":                  "도구 진단 %d건 (규칙 %d종, 도구 %d종)",

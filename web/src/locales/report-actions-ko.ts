@@ -51,7 +51,7 @@ export const reportActionsKo = {
   secondaryNote: 'AI 판단은 항목마다 표시합니다.',
   secondaryNotShipped: (n: number) => ` · 그중 검증하지 않은 AI 후보 ${n}건`,
   secondaryHypotheses: (n: number) => ` · 그중 테스트·예제 코드 진단의 AI 가설 ${n}건`,
-  hypothesisNotShippedLabel: 'AI 가설(테스트·예제 코드)',
+  hypothesisNotShippedLabel: '테스트·예제 코드의 AI 가설',
   hypothesisNotShippedText: '테스트·예제 코드의 도구 진단을 AI가 해석한 것입니다.',
   notShippedLabel: '검증하지 않음',
   notShippedText: '테스트·예제 코드만 가리킨 후보라 검증하지 않았습니다.',
