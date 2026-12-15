@@ -50,9 +50,9 @@ describe('summary grouping', () => {
       value: t.reading.secretsOutcome(1) + ' · ' + t.reading.secretsWorkspaceScope });
     secrets.stage.state = 'partial';
     expect(row()).toMatchObject({ status: t.reading.secretsDetected, tone: 'attention',
-      value: expect.stringContaining('일부 수행') });
+      value: expect.stringContaining('일부만 완료') });
     secrets.detections = [];
-    expect(row()).toMatchObject({ status: '일부 수행', tone: 'partial',
+    expect(row()).toMatchObject({ status: '일부만 완료', tone: 'partial',
       value: t.reading.secretsUndetermined + ' · ' + t.reading.secretsWorkspaceScope });
     secrets.stage.state = 'failed';
     expect(row()).toMatchObject({ status: '실패', tone: 'failed' });

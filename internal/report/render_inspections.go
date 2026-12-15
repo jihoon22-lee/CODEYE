@@ -419,7 +419,7 @@ func (v secView) staticResults(language StaticLanguage, obs map[string]Observati
 	}
 	part := secPart{Table: v.staticTable(language, listed, severity, excerpts)}
 	if len(part.Table.Rows) == 0 {
-		part.Table, part.Paras = nil, []string{l.Label("static.no_default")}
+		part.Table, part.Paras = nil, []string{noneText(l, "static.no_default", checkCoverage(toolOutcomes(language.Tools)))}
 	}
 	if more := v.staticTable(language, reference, severity, excerpts); len(more.Rows) > 0 {
 		part.Parts = []secPart{{Fold: l.Label("static.reference_fold"), Table: more}}

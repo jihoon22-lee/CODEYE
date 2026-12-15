@@ -5141,7 +5141,7 @@
   "id": "0195f3a0-0000-7000-8000-000000000904",
   "inputs": {
     "commit_sha": null,
-    "description": "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort).",
+    "description": "로컬 경로를 복사해 고정한 스냅샷입니다. 복사하는 동안 파일이 바뀌지 않았는지 전후를 비교했습니다.",
     "manifest_sha256": "22d1b9e3af626ed1380a0a5502e8ab3793d98308932434fa65f21d9c12ee059a",
     "profile": "deep-review",
     "snapshot_id": "0195f3a0-0000-7000-8000-000000000903",

@@ -295,7 +295,7 @@ describe('analysis sections', () => {
     };
     const doc = withCount('25');
     expect(parseAnalysisReport(doc, doc.run_id).sections!.codeReview.hypothesesNotShipped).toBe(1);
-    expect(t.sections.countLabels['code_review.hypotheses_not_shipped']).toContain('진단에서 나온 가설');
+    expect(t.sections.countLabels['code_review.hypotheses_not_shipped']).toContain('진단의 AI 가설');
     expect(parseAnalysisReport(example('report-slices.json'), doc.run_id).sections!.codeReview.hypothesesNotShipped).toBe(0);
     const old = withCount('24');
     expect(() => parseAnalysisReport(old, old.run_id)).toThrow();
@@ -311,7 +311,7 @@ describe('analysis sections', () => {
     };
     const doc = withCount('24');
     expect(parseAnalysisReport(doc, doc.run_id).sections!.codeReview.candidatesNotShipped).toBe(2);
-    expect(t.sections.countLabels['code_review.candidates_not_shipped']).toContain('부차 경로만 인용');
+    expect(t.sections.countLabels['code_review.candidates_not_shipped']).toContain('테스트·예제 코드만 인용');
     expect(parseAnalysisReport(example('report-slices.json'), doc.run_id).sections!.codeReview.candidatesNotShipped).toBe(0);
     const old = withCount('23');
     expect(() => parseAnalysisReport(old, old.run_id)).toThrow();
@@ -517,7 +517,7 @@ describe('analysis sections', () => {
     const hero = screen.getByRole('heading', { name: 'Billing' }).closest('header')!;
     expect(within(hero).getByText('/srv/billing')).toBeTruthy();
     expect(report.status).toBe('partial');
-    expect(within(hero).getByText('일부 검사 미완료로 종료')).toBeTruthy();
+    expect(within(hero).getByText('일부만 완료')).toBeTruthy();
     const time = (label: string) => within(hero).getByText(label, { exact: true }).parentElement?.querySelector('time');
     expect(time(t.start)?.dateTime).toBe(doc.project.started_at);
     expect(time(t.finish)?.dateTime).toBe(doc.project.finished_at);
@@ -1278,7 +1278,7 @@ describe('analysis sections', () => {
       }
     }
     // States are text with an icon, never color alone.
-    expect(within(article).getAllByText(/△ 일부 수행/).length).toBeGreaterThan(0);
+    expect(within(article).getAllByText(/△ 일부만 완료/).length).toBeGreaterThan(0);
     // The measurement section, separate from regular diagnostics, explains why jscpd did not run.
     const jscpdRow = () => within(article).getAllByText(/^jscpd/).map((x) => x.closest('tr')!).filter(Boolean);
     const measurements = container.querySelector('#report-section-metrics') as HTMLElement;
@@ -1566,14 +1566,14 @@ describe('static analysis section page markers', () => {
 
   it('keeps the structure limit line while what CCN and clones mean is in the guide', () => {
     const section = page(/^구조/, 'metrics');
-    expect(section.textContent).toContain('기준값을 넘은 측정값입니다. 결함으로 세지 않습니다');
+    expect(section.textContent).toContain('기준값을 넘은 측정값입니다.');
     expect(section.textContent).not.toContain('독립 경로를 나타내는 값입니다');
     expect(section.textContent).not.toContain('토큰 흐름이 반복되는 블록을 쌍으로 셉니다');
   });
 
   it('keeps the gaps limit line while how rows are grouped is in the guide', () => {
     const section = page(/^분석 공백/, 'gaps');
-    const limit = within(section).getByText(/이 범위의 결과는 0건이 아니라 미확인입니다/);
+    const limit = within(section).getByText(/분석하지 못했거나 일부만 분석한 범위입니다/);
     expect(limit.closest('details')).toBeNull();
     expect(section.textContent).not.toContain('같은 공백과 세부를 한 행으로 묶었습니다');
   });

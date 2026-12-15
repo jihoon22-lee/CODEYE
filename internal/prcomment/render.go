@@ -178,7 +178,7 @@ func Render(in Input) string {
 		}
 		inF, inO := s.Findings.InChanges(), s.Observations.InChanges()
 		if inF+inO == 0 {
-			b.WriteString(msg("none_in_changes") + "\n\n")
+			b.WriteString(noneInChanges(*r) + "\n\n")
 			fmt.Fprintf(&b, msg("elsewhere")+"\n\n", s.Findings.PreExisting(), s.Observations.PreExisting())
 		} else {
 			fmt.Fprintf(&b, msg("rest")+"\n\n", inF-shownF, inO-shownO, s.Findings.PreExisting(), s.Observations.PreExisting())
@@ -500,4 +500,18 @@ func plain(s string) string {
 func code(s string) string {
 	s = strings.NewReplacer("`", "'", "\n", " ", "\r", " ").Replace(s)
 	return "`" + s + "`"
+}
+
+// noneInChanges says the changes had no finding or diagnostic only of what
+// the run analyzed: as is when every analysis task completed, of the
+// analyzed part when some did, and the analysis state when none did.
+func noneInChanges(r report.Report) string {
+	switch c := report.AnalysisCoverage(r); c {
+	case report.CheckAll:
+		return msg("none_in_changes")
+	case report.CheckSome:
+		return msg("none_in_changes_partial")
+	default:
+		return report.Korean.Label("check." + c)
+	}
 }

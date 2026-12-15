@@ -130,7 +130,7 @@ func TestRepositorySettingsSuppressDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"저장소 설정", "**/*_test.go", "copylocks", "분석하지 않은 것입니다", "파일 2개를 분석에서 뺐습니다"} {
+	for _, want := range []string{"저장소 설정", "**/*_test.go", "copylocks", "분석하지 않았습니다", "파일 2개를 분석에서 뺐습니다"} {
 		if !strings.Contains(md, want) || !strings.Contains(string(html), strings.ReplaceAll(want, "*", "*")) {
 			t.Errorf("rendering lacks %q", want)
 		}

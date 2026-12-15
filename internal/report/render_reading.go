@@ -402,6 +402,9 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 	}
 	if p := &groups[0]; len(p.Findings)+len(p.Cards) == 0 {
 		p.Paras = []string{l.Label("review.reading_none")}
+		if v.R.Coverage.AIReview.Status == AIReviewPartial {
+			p.Paras = []string{l.Label("review.reading_none_partial")}
+		}
 		if !hasCodeReviewEvidence(v.R.CodeReview) {
 			p.Paras = []string{l.Label("review.reading_no_evidence")}
 		}

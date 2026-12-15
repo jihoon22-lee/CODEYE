@@ -140,7 +140,7 @@ func TestTriageAtATightCeilingClassifiesShippedCodeFirst(t *testing.T) {
 		t.Fatalf("overview count of diagnostics off shipped code, want %d", notShipped)
 	}
 	md := strings.ReplaceAll(string(report.RenderMarkdownAt(r, "", report.Korean, report.DetailSummary)), `\`, "")
-	if !strings.Contains(md, fmt.Sprintf("경로별: 시험·예제 등 배포 코드가 아닌 경로 %d건", notShipped)) {
+	if !strings.Contains(md, fmt.Sprintf("경로별: 테스트·예제 코드 %d건", notShipped)) {
 		t.Fatal("the fold does not say how many diagnostics are off shipped code")
 	}
 }

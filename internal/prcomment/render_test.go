@@ -197,3 +197,49 @@ func TestCommentShowsTheStoredAreaCounts(t *testing.T) {
 		t.Errorf("an earlier revision's gap list lacks the AI review gap:\n%s", body)
 	}
 }
+
+// Nothing in the changes is said only of what the run analyzed: as is when
+// every analysis task completed, of the analyzed part when some did, and the
+// analysis state when none did (TC-1398).
+func TestNothingInTheChangesFollowsTheAnalysis(t *testing.T) {
+	for _, c := range []struct {
+		name, status, ai, run, want string
+	}{
+		{"every analysis task completed", "succeeded", report.AIReviewPerformed, report.StatusCompleted, msg("none_in_changes")},
+		{"some completed", "succeeded", report.AIReviewPartial, report.StatusPartial, msg("none_in_changes_partial")},
+		{"none completed", "failed", report.AIReviewNotRequested, report.StatusFailed, "검사하지 못했습니다."},
+	} {
+		r, err := report.Unmarshal(prReport(t, headA))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := r.PullRequest
+		s.Findings.ChangedFileOtherLines += s.Findings.ChangedLines + s.Findings.ChangedFile
+		s.Observations.Elsewhere += s.Observations.ChangedLines + s.Observations.ChangedFile
+		s.Findings.ChangedLines, s.Findings.ChangedFile, s.Observations.ChangedLines, s.Observations.ChangedFile = 0, 0, 0, 0
+		s.Items = []report.PullRequestItem{}
+		// A report without analyzer sections reads it from the run status.
+		r.Status = c.run
+		for i := range sectionLanguages(r) {
+			for j := range r.StaticAnalysis.Languages[i].Tools {
+				r.StaticAnalysis.Languages[i].Tools[j].TaskStatus = c.status
+				r.StaticAnalysis.Languages[i].Tools[j].Result = report.DiscoveryAccepted
+			}
+		}
+		r.Coverage.AIReview.Status = c.ai
+		body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+		if !strings.Contains(body, c.want) {
+			t.Errorf("%s: comment lacks %q:\n%s", c.name, c.want, body)
+		}
+		if c.want != msg("none_in_changes") && strings.Contains(strings.ReplaceAll(body, msg("none_in_changes_partial"), ""), msg("none_in_changes")) {
+			t.Errorf("%s: comment says nothing was found in the changes:\n%s", c.name, body)
+		}
+	}
+}
+
+func sectionLanguages(r report.Report) []report.StaticLanguage {
+	if r.StaticAnalysis == nil {
+		return nil
+	}
+	return r.StaticAnalysis.Languages
+}

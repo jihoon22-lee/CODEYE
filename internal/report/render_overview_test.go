@@ -597,7 +597,7 @@ func TestReportCoverUsesOnlyRegisteredSourceAndRecordedTime(t *testing.T) {
 				t.Fatal("missing report cover")
 			}
 			cover, _, _ := strings.Cut(rest, "</header>")
-			for _, want := range []string{r.Project.Name, source, "일부 검사 미완료로 종료",
+			for _, want := range []string{r.Project.Name, source, "일부만 완료",
 				`시작 시각</dt><dd><time datetime="2026-11-20T21:00:20&#43;09:00">2026-11-20 12:00:20 UTC`,
 				`종료 시각</dt><dd><time datetime="2026-11-20T21:01:52&#43;09:00">2026-11-20 12:01:52 UTC`,
 				"소요 시간</dt><dd>1분 32초"} {
@@ -718,10 +718,10 @@ func TestSecretOverviewSeparatesDetectionsFromScreeningState(t *testing.T) {
 		detected                   bool
 	}{
 		{"succeeded", "탐지 있음", "attention", "검사에서 보고한 탐지 1건", true},
-		{"partial", "탐지 있음", "attention", "검사에서 보고한 탐지 1건 · 일부 수행", true},
-		{"partial", "일부 수행", "partial", "탐지 결과 미확정", false},
-		{"failed", "실패", "failed", "탐지 결과 미확정", false},
-		{"skipped", "제외", "neutral", "탐지 결과 미확정", false},
+		{"partial", "탐지 있음", "attention", "검사에서 보고한 탐지 1건 · 일부만 완료", true},
+		{"partial", "일부만 완료", "partial", "검사 결과 없음", false},
+		{"failed", "실패", "failed", "검사 결과 없음", false},
+		{"skipped", "제외", "neutral", "검사 결과 없음", false},
 		{"succeeded", "탐지 없음", "ready", "검사에서 보고한 탐지 0건", false},
 	}
 	// A graded revision's row is the area's stored count (TestOneNumberPerArea).
@@ -740,7 +740,7 @@ func TestSecretOverviewSeparatesDetectionsFromScreeningState(t *testing.T) {
 				t.Fatal("missing secrets row")
 			}
 			row := rows[i]
-			if row.Status != tc.status || row.Tone != tc.tone || row.Value != tc.value+" · Git 이력 미검사" {
+			if row.Status != tc.status || row.Tone != tc.tone || row.Value != tc.value+" · Git 이력 제외" {
 				t.Fatalf("builder %s, %s, detected=%t: %+v", version, tc.state, tc.detected, row)
 			}
 		}

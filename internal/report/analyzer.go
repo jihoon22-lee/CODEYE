@@ -23,10 +23,10 @@ import (
 // envelope (docs/ANALYZERS.md). They name no tool and hold no code, so the code-free
 // export keeps them verbatim (safeTemplates).
 const (
-	textToolSeverityReason = "분석 도구 진단의 심각도는 검토 전 기본값인 low입니다. 도구가 표시한 원문 등급은 관찰에 그대로 남기며 영향은 검토하지 않았습니다."
+	textToolSeverityReason = "도구 진단의 기본 심각도는 low입니다. 도구가 표시한 등급은 진단에 그대로 남습니다."
 	textToolCondition      = "정적 분석 도구가 이 스냅샷 위치에 진단을 보고했습니다."
-	textToolVerification   = "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
-	textToolEvidence       = "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다."
+	textToolVerification   = "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+	textToolEvidence       = "도구 출력에서 읽은 진단입니다."
 	textRejectImpact       = "문자열·숫자·일반 객체처럼 Error가 아닌 값을 Promise의 거부 사유로 쓰면, 오류 처리부가 Error의 메시지와 스택을 기대할 때 실패 원인을 추적하기 어려울 수 있습니다."
 	textRejectAction       = "근거에 표시된 거부 호출의 인자와 호출부의 오류 처리 계약을 확인합니다. 호출부가 원래 값을 읽는다면 그 동작을 보존하면서 Error 객체를 전달할 수 있는지 검토합니다. 이미 받은 Error 객체는 메시지와 스택을 보존하도록 그대로 전달합니다."
 	textFormatImpact       = "현재 파일의 서식이 기록된 gofmt 버전의 출력과 다릅니다."

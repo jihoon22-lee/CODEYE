@@ -223,7 +223,7 @@ describe('action-first overview', () => {
     const { overview } = overviewOf(scenario());
     const note = overview.querySelector('.report-coverage-note')!;
     expect(note.textContent).toContain(a.coverageLead);
-    expect(note.textContent).toContain('분석하지 못했거나 일부만 분석한 범위가 7건 있습니다.');
+    expect(note.textContent).toContain('분석 공백이 7건 있습니다.');
     // The note is one visible line in the column beside the items to check first, not hidden in a fold.
     expect(note.querySelector('summary')!.textContent).toContain(a.coverageLead);
     expect(overview.querySelector('.report-action-card')).not.toBeNull();
@@ -451,11 +451,11 @@ it('keeps one action group, no inline reading guide and folded coverage records'
   }
 });
 
-it('links failed checks to a single explanation and keeps the zero warning at the check', () => {
+it('links failed checks to a single explanation', () => {
   const doc = example('report.json');
   render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
   fireEvent.click(screen.getByRole('tab', {name: t.sections.titles.static_analysis}));
-  const links = screen.getAllByRole('button', {name: /분석 공백 보기 · 0건은 통과가 아님/});
+  const links = screen.getAllByRole('button', {name: /^분석 공백 보기/});
   expect(links.length).toBeGreaterThan(0);
   fireEvent.click(links[0]);
   expect(screen.getByRole('tab', {name: t.sections.titles.gaps}).getAttribute('aria-selected')).toBe('true');

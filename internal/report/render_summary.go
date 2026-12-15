@@ -401,7 +401,7 @@ func summarySentences(r Report, l Locale, obs map[string]Observation) []string {
 			}
 			out = append(out, s+".")
 		} else if len(c.Roles) > 0 {
-			out = append(out, l.Label("summary.model_none"))
+			out = append(out, aiNoneText(l, "summary.model_none", r.Coverage.AIReview.Status))
 		}
 		if s := reviewScopeLine(l, c); s != "" {
 			out = append(out, s)
@@ -821,7 +821,7 @@ func (v secView) summarySecrets(b secBlock) secBlock {
 		dt.RowIDs = append(dt.RowIDs, "")
 		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file"))})
 	}
-	p := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: l.Label("secrets.none")}
+	p := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: noneText(l, "secrets.none", SecretsCoverage(v.R))}
 	if len(ruleOrder) > 0 {
 		var counts []string
 		n := 0

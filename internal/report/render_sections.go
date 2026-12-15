@@ -541,7 +541,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		st.Parts = append(st.Parts, records)
 	}
 	static := pick(StaticFindingIDs(r))
-	st.Parts = append(st.Parts, secPart{Heading: l.Label("inspection.all_analyzer_findings"), Findings: static, States: findingStates(l, r, static), Empty: l.Label("static.no_findings")})
+	st.Parts = append(st.Parts, secPart{Heading: l.Label("inspection.all_analyzer_findings"), Findings: static, States: findingStates(l, r, static), Empty: noneText(l, "static.no_findings", StaticCoverage(r))})
 	v.Sections = append(v.Sections, st)
 
 	// Metrics.
@@ -599,7 +599,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		dt.ObservationIDs = append(dt.ObservationIDs, "")
 		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file")), {Text: "-"}})
 	}
-	detections := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: l.Label("secrets.none")}
+	detections := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: noneText(l, "secrets.none", SecretsCoverage(r))}
 	for _, code := range ReferenceReasons {
 		if t := byReason[code]; t != nil {
 			detections.Parts = append(detections.Parts, secPart{Fold: tf(l, "keyfacts.reference_reason", lab(l, "reference", code), len(t.Rows)), Table: t})
@@ -661,7 +661,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 	}
 	reviewed := pick(c.FindingIDs)
-	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: l.Label("review.no_findings")}
+	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: aiNoneText(l, "review.no_findings", r.Coverage.AIReview.Status)}
 	if c.MergedFindings > 0 {
 		found.Paras = []string{tf(l, "review.merged_count", c.MergedFindings)}
 	}

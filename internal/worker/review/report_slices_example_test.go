@@ -211,7 +211,7 @@ func TestReportSlicesSecretScreenUnusable(t *testing.T) {
 		t.Fatalf("gaps %+v", r.Gaps)
 	}
 	md := string(report.RenderMarkdown(r, strings.Repeat("0", 64), report.Korean))
-	if !strings.Contains(md, "탐지 작업 gitl"+"eaks의 결과를 쓸 수 없어") || !strings.Contains(md, "기본 읽기 필터") || strings.Contains(md, "탐지 작업이 실행되지 않아") {
+	if !strings.Contains(md, "탐지 작업 gitl"+"eaks의 결과를 쓸 수 없어") || !strings.Contains(md, "기본 필터만 거쳤습니다") || strings.Contains(md, "탐지 작업이 실행되지 않아") {
 		t.Fatal("the secrets section does not name the unusable scan")
 	}
 	for _, name := range []string{"investigate", "verify", "investigate.s001"} {

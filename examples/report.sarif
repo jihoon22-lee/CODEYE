@@ -59,25 +59,25 @@
             {
               "id": "registry_unreachable",
               "shortDescription": {
-                "text": "의존성 저장소(registry·proxy)에 연결하지 못함 (Go 의존성 프록시 설정 확인, 실패)"
+                "text": "의존성 저장소(registry·proxy)에 연결하지 못함 (실패)"
               }
             },
             {
               "id": "no_dependencies",
               "shortDescription": {
-                "text": "받을 외부 의존성이 없음 (할 일 없음, 실패 아님)"
+                "text": "받을 외부 의존성이 없음 (참고)"
               }
             },
             {
               "id": "toolchain_unavailable",
               "shortDescription": {
-                "text": "노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행, 0건 통과 아님)"
+                "text": "노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행)"
               }
             },
             {
               "id": "toolchain_not_configured",
               "shortDescription": {
-                "text": "이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 (미지원, 0건 통과 아님)"
+                "text": "이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 (미지원)"
               }
             },
             {
@@ -127,7 +127,7 @@
               },
               "level": "warning",
               "message": {
-                "text": "deps.go.m01: ✕ 실패 — 의존성 저장소(registry·proxy)에 연결하지 못함 (Go 의존성 프록시 설정 확인, 실패)"
+                "text": "deps.go.m01: ✕ 실패 — 의존성 저장소(registry·proxy)에 연결하지 못함 (실패)"
               },
               "properties": {
                 "requiredForVerdict": false,
@@ -142,7 +142,7 @@
               },
               "level": "note",
               "message": {
-                "text": "deps.go.m02: – 정책 제외 — 받을 외부 의존성이 없음 (할 일 없음, 실패 아님)"
+                "text": "deps.go.m02: – 정책 제외 — 받을 외부 의존성이 없음 (참고)"
               },
               "properties": {
                 "requiredForVerdict": false,
@@ -157,7 +157,7 @@
               },
               "level": "error",
               "message": {
-                "text": "go-vet.m02: ✕ 실패 — 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행, 0건 통과 아님)"
+                "text": "go-vet.m02: ✕ 실패 — 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행)"
               },
               "properties": {
                 "requiredForVerdict": true,
@@ -172,7 +172,7 @@
               },
               "level": "warning",
               "message": {
-                "text": "jscpd: – 실행 안 함(미지원) — 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 (미지원, 0건 통과 아님)"
+                "text": "jscpd: – 실행 안 함(미지원) — 이 분석 도구에 필요한 언어 toolchain이 설정되지 않아 실행하지 않음 (미지원)"
               },
               "properties": {
                 "requiredForVerdict": false,
@@ -562,7 +562,7 @@
               },
               "level": "warning",
               "message": {
-                "text": "staticcheck.m02: ✕ 실패 — 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행, 0건 통과 아님)"
+                "text": "staticcheck.m02: ✕ 실패 — 노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함 (미실행)"
               },
               "properties": {
                 "requiredForVerdict": false,
@@ -829,7 +829,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
+                "text": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다."
               },
               "properties": {
                 "evidenceId": "ev_e67a73d834b3bddb35e6_code",
@@ -894,7 +894,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
+                "text": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다."
               },
               "properties": {
                 "evidenceId": "ev_4bc80f2ae454c254fb78_code",
@@ -959,7 +959,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
+                "text": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다."
               },
               "properties": {
                 "evidenceId": "ev_ad49092ef174f1d0949c_code",
@@ -1010,7 +1010,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "a19ba9b9542a9773d1a7684a53c283c6ab3bec4474c2d28e7f21bb7a155fc175",
+          "reportSha256": "cf50e1522f3e1fce4689ce49ad08a33a7b2c86adcb31a41773888fe0af427abd",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",

@@ -207,7 +207,7 @@ describe('retry, report and hints', () => {
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
     expect(screen.getByText(rp.recovery.title)).toBeTruthy();
-    expect(screen.getByRole('note').textContent).toContain('원시 증거가 삭제됨');
+    expect(screen.getByRole('note').textContent).toContain('도구 출력 삭제됨');
     // No cancel for a run that needs recovery; the button waits for the check box.
     expect(screen.queryByRole('button', { name: t.runs.cancel })).toBeNull();
     const recover = screen.getByRole('button', { name: t.runs.recover }) as HTMLButtonElement;
@@ -377,7 +377,7 @@ describe('the project list folds its guidance and keeps its limits in view', () 
     expect(within(head as HTMLElement).getByRole('link', { name: t.help.label }).getAttribute('href')).toBe(t.help.projects);
     const row = document.querySelector('ul.projects > li')!;
     const marker = within(row as HTMLElement).getByText(/빌드 ✕ 실패/);
-    expect(marker.textContent).toContain('정적 분석 △ 일부 수행');
+    expect(marker.textContent).toContain('정적 분석 △ 일부만 완료');
     expect(inView(marker)).toBe(true);
   });
 });

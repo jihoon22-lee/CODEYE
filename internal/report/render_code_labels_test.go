@@ -46,7 +46,7 @@ func TestFlatRenderWordsCodesAndKeepsTheRawCode(t *testing.T) {
 		"mypy가 구문 오류가 아닌 오류\\(exit 2\\)로 끝나 결과를 만들지 못함 `mypy_failed`",
 		"`no_such_limit`",
 		"tsconfig를 불러오지 못했거나 옵션 오류가 있어 검사 결과를 쓰지 않음 \\(설정 오류\\) `tsconfig_invalid`",
-		"모델 호출이 제한시간 안에 끝나지 않음",
+		"모델 호출이 제한시간",
 		"`model_timeout`",
 	} {
 		if !strings.Contains(md, want) {

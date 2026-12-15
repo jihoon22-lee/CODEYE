@@ -402,7 +402,7 @@ test('published report exposes the same counts, evidence and revision in the bro
   const hero = report.locator('.report-hero');
   await expect(hero.getByRole('heading', { name: project, exact: true })).toBeVisible();
   await expect(hero.getByText(doc.project.source, {exact: true})).toBeVisible();
-  const status = {completed: '분석 완료', partial: '일부 검사 미완료로 종료', failed: '분석 실패', cancelled: '분석 취소됨'}[doc.status as string];
+  const status = {completed: '분석 완료', partial: '일부만 완료', failed: '분석 실패', cancelled: '분석 취소됨'}[doc.status as string];
   await expect(hero.getByText(status!, {exact: true})).toBeVisible();
   const labeledTime = (label: string) => hero.getByText(label, {exact: true}).locator('..').locator('time');
   if (doc.project.started_at) await expect(labeledTime('시작 시각')).toHaveAttribute('datetime', doc.project.started_at);

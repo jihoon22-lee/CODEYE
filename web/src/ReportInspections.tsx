@@ -3,6 +3,7 @@ import type { Finding, Observation, ObservationPlace } from './analysisReport';
 import type { Excerpt, Sections, StaticTool } from './parseReportSections';
 import { explainReason, label, PinnedSourceLink, ReportPreview, sourceLocation } from './ReportParts';
 import { cutLine } from './format';
+import { checkCoverage, noneText, toolOutcomes } from './checkCoverage';
 import { acceptedStaticResult as shown, ruleGroups, secondaryReviewPath, sevRank } from './reportGroups';
 import { reportKo, diagnosticDescription, genericDiagnosticMessage } from './locales/report-ko';
 import { codeText, unitText } from './locales/codeLabels';
@@ -231,7 +232,7 @@ export function StaticDiagnosticReading({ languages, findings, byID, severityOf,
   const tools = languages.flatMap(lang => lang.tools);
   const has = (m: Map<string, Observation>) => ruleGroups(tools, m, severityOf).length > 0;
   return <>
-    {has(listed) ? <StaticRuleTables languages={languages} findings={findings} byID={listed} severityOf={severityOf} skipEmpty /> : <p>{reportKo.reading.staticNoDefault}</p>}
+    {has(listed) ? <StaticRuleTables languages={languages} findings={findings} byID={listed} severityOf={severityOf} skipEmpty /> : <p>{noneText(checkCoverage(toolOutcomes(tools)), reportKo.reading.staticNoDefault, reportKo.reading.staticNoDefaultPartial)}</p>}
     {has(reference) && <details className="static-reference" data-fold="reference"><summary>{reportKo.reading.staticReferenceFold}</summary>
       <StaticRuleTables languages={languages} findings={findings} byID={reference} severityOf={severityOf} skipEmpty /></details>}
   </>;

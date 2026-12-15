@@ -6,7 +6,7 @@ package report
 func init() {
 	for k, v := range map[string]string{
 		"fix.heading":                   "# 수정 요청: %s",
-		"fix.intro":                     "CODEYE 분석 보고서의 발견 하나를 옮긴 글입니다. 보고서에 적힌 내용만 담았습니다.",
+		"fix.intro":                     "CODEYE 보고서의 발견 하나를 옮긴 글입니다.",
 		"fix.source":                    "## 출처",
 		"fix.project":                   "프로젝트",
 		"fix.report":                    "보고서",
@@ -48,9 +48,9 @@ func init() {
 		"review_comment.recommendation": "개선 방향",
 		"review_comment.link":           "CODEYE 보고서에서 이 발견 보기",
 		"review_comment.secret_title":   "비밀값 탐지와 관련된 발견",
-		"review_comment.secret":         "비밀값 탐지와 관련된 발견이라 이 댓글에는 제목과 서술을 싣지 않습니다. 보고서에서 확인하세요.",
+		"review_comment.secret":         "비밀값 탐지와 관련된 발견이라 제목과 서술은 보고서에 있습니다.",
 		"review_comment.footer":         "CODEYE AI 코드 검토가 남긴 댓글입니다.",
-		"fix.issue_cut":                 "(GitHub 이슈 본문 길이 제한으로 나머지를 생략했습니다. 전체 글은 CODEYE의 발견 링크에서 볼 수 있습니다.)",
+		"fix.issue_cut":                 "(GitHub 이슈 길이 제한으로 나머지는 CODEYE의 발견 링크에 있습니다.)",
 	} {
 		Korean.Labels[k] = v
 	}
