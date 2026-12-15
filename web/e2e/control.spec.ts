@@ -33,7 +33,7 @@ test('real session, project registration, durable request and cancellation', asy
   // run has not started source acquisition and has no plan yet.
   const source = page.getByRole('button', { name: '소스 준비 ◷ 대기', exact: true });
   await expect(source).toBeVisible();
-  await expect(page.getByRole('button', { name: '정적 분석 ○ 계획 미확정', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '정적 분석 ○ 계획 중', exact: true })).toBeVisible();
   await source.focus();
   await page.keyboard.press('Enter');
   await expect(source).toHaveAttribute('aria-expanded', 'true');

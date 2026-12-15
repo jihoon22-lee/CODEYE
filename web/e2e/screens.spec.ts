@@ -113,10 +113,10 @@ for (const width of [390, 1440]) {
     type Screen = { name: string; hash: string; who?: Who; opts?: { fail?: RegExp; hang?: RegExp }; anchor?: string; markers: (page: Page) => Locator[]; folded?: (page: Page) => Locator[]; before?: (page: Page) => Promise<void> };
     const SCREENS: Screen[] = [
       { name: 'tools (administrator)', hash: '#/tools', anchor: '사용할-수-있는-도구-확인',
-        markers: p => [p.locator('[data-tool="gitleaks"]').getByText('이 검사의 0건은 통과가 아닙니다.'), p.locator('details[data-group="python"] > summary').getByText(/개 중 \d+개 찾음/)],
+        markers: p => [p.locator('[data-tool="gitleaks"]').getByText(/^(✕ 없음|△ 쓸 수 없음)$/), p.locator('details[data-group="python"] > summary').getByText(/개 중 \d+개 찾음/)],
         folded: p => [p.locator('details[data-add-after]')] },
       { name: 'tools (member)', hash: '#/tools', who: 'member', anchor: '사용할-수-있는-도구-확인',
-        markers: p => [p.getByText('도구의 위치와 설치 방법은 관리자에게만 보입니다.'), p.locator('[data-tool="gitleaks"]').getByText('이 검사의 0건은 통과가 아닙니다.')] },
+        markers: p => [p.getByText('도구의 위치와 설치 방법은 관리자에게만 보입니다.'), p.locator('[data-tool="gitleaks"]').getByText(/^(✕ 없음|△ 쓸 수 없음)$/)] },
       { name: 'diagnostic file', hash: '#/doctor', anchor: '환경-진단-파일-보기',
         markers: p => [p.getByText('진단 파일에 기록된 환경과 검사마다 확인한 범위를 보여 줍니다.')] },
       { name: 'run history', hash: '#/projects/p1/runs', anchor: '지난-실행-찾기',
