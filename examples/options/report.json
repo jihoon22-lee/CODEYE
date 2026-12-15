@@ -19,7 +19,7 @@
   "inputs": {
     "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
     "source_kind": "local",
-    "description": "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort).",
+    "description": "로컬 경로를 복사해 고정한 스냅샷입니다. 복사하는 동안 파일이 바뀌지 않았는지 전후를 비교했습니다.",
     "commit_sha": null,
     "manifest_sha256": "8ad8fa496fbcbddae92f77eea5a8a9fd2ef52b9e48db86be7c13a7405e937b1e",
     "profile": "deep-review"
@@ -6089,7 +6089,7 @@
       "title": "go.staticcheck SA4006: this value of err is overwritten before the previous attempt's error is logged (synthetic example)",
       "category": "correctness",
       "severity": "low",
-      "severity_reason": "기본 심각도: 규칙 계열 '쓰지 않는 코드·값'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다.",
+      "severity_reason": "기본 심각도: 규칙 계열 '쓰지 않는 코드·값'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표로 정했습니다.",
       "validation": "unreviewed",
       "disposition": "open",
       "conditions": [
@@ -6101,7 +6101,7 @@
           ]
         }
       ],
-      "impact": "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed).",
+      "impact": "도구가 보고한 진단입니다.",
       "locations": [
         {
           "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
@@ -6124,7 +6124,7 @@
         {
           "id": "ev_e67a73d834b3bddb35e6_code",
           "kind": "code",
-          "description": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다.",
+          "description": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다.",
           "location": {
             "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
             "path": "gateway.go",
@@ -6137,7 +6137,7 @@
         {
           "id": "ev_26c8b6f61cb6312d0fb3_tool",
           "kind": "tool",
-          "description": "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다.",
+          "description": "도구 출력에서 읽은 진단입니다.",
           "artifact_id": "0195f3a0-0000-7000-8000-000000000dae",
           "task_execution_id": "0195f3a0-0000-7000-8000-000000000882/0195f3a0-0000-7000-8000-000000000dab/1"
         }
@@ -6152,11 +6152,11 @@
         "tradeoffs": []
       },
       "verification": [
-        "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+        "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
       ],
       "limitations": [
-        "사람이나 AI가 검토하지 않은 도구 진단입니다.",
-        "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+        "사람이나 AI가 검토하지 않았습니다.",
+        "실행으로 재현하지 않았습니다."
       ],
       "fingerprint_basis": {
         "scheme": "fp2",
@@ -6268,7 +6268,7 @@
       "title": "go.staticcheck SA6005: should use strings.EqualFold instead (synthetic example)",
       "category": "performance",
       "severity": "low",
-      "severity_reason": "기본 심각도: 규칙 계열 '성능'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다.",
+      "severity_reason": "기본 심각도: 규칙 계열 '성능'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표로 정했습니다.",
       "validation": "unreviewed",
       "disposition": "open",
       "conditions": [
@@ -6280,7 +6280,7 @@
           ]
         }
       ],
-      "impact": "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed).",
+      "impact": "도구가 보고한 진단입니다.",
       "locations": [
         {
           "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
@@ -6303,7 +6303,7 @@
         {
           "id": "ev_4bc80f2ae454c254fb78_code",
           "kind": "code",
-          "description": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다.",
+          "description": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다.",
           "location": {
             "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
             "path": "svc/a/normalize.go",
@@ -6316,7 +6316,7 @@
         {
           "id": "ev_ce1cfe93957ba57dbc4e_tool",
           "kind": "tool",
-          "description": "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다.",
+          "description": "도구 출력에서 읽은 진단입니다.",
           "artifact_id": "0195f3a0-0000-7000-8000-000000000db4",
           "task_execution_id": "0195f3a0-0000-7000-8000-000000000882/0195f3a0-0000-7000-8000-000000000db1/1"
         }
@@ -6331,11 +6331,11 @@
         "tradeoffs": []
       },
       "verification": [
-        "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+        "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
       ],
       "limitations": [
-        "사람이나 AI가 검토하지 않은 도구 진단입니다.",
-        "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+        "사람이나 AI가 검토하지 않았습니다.",
+        "실행으로 재현하지 않았습니다."
       ],
       "fingerprint_basis": {
         "scheme": "fp2",
@@ -6356,7 +6356,7 @@
       "title": "any.gitleaks generic-api-key: secret detected by gitleaks rule generic-api-key (value withheld)",
       "category": "security",
       "severity": "low",
-      "severity_reason": "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았습니다.",
+      "severity_reason": "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없습니다.",
       "validation": "unreviewed",
       "disposition": "open",
       "conditions": [
@@ -6368,7 +6368,7 @@
           ]
         }
       ],
-      "impact": "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed).",
+      "impact": "도구가 보고한 진단입니다.",
       "locations": [
         {
           "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
@@ -6391,7 +6391,7 @@
         {
           "id": "ev_ad49092ef174f1d0949c_code",
           "kind": "code",
-          "description": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다.",
+          "description": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다.",
           "location": {
             "snapshot_id": "0195f3a0-0000-7000-8000-000000000d81",
             "path": "svc/b/charge.go",
@@ -6404,7 +6404,7 @@
         {
           "id": "ev_5d7b53aeeecc5810853b_tool",
           "kind": "tool",
-          "description": "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다.",
+          "description": "도구 출력에서 읽은 진단입니다.",
           "artifact_id": "0195f3a0-0000-7000-8000-000000000dc6",
           "task_execution_id": "0195f3a0-0000-7000-8000-000000000882/0195f3a0-0000-7000-8000-000000000dc3/1"
         }
@@ -6419,11 +6419,11 @@
         "tradeoffs": []
       },
       "verification": [
-        "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+        "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
       ],
       "limitations": [
-        "사람이나 AI가 검토하지 않은 도구 진단입니다.",
-        "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+        "사람이나 AI가 검토하지 않았습니다.",
+        "실행으로 재현하지 않았습니다."
       ],
       "fingerprint_basis": {
         "scheme": "fp2",

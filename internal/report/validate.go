@@ -785,10 +785,10 @@ func init() {
 	// The default-severity reasons are fixed sentences of the tables. Earlier
 	// builders wrote these and the finding templates in the plain style; their
 	// revisions keep them in a code-free export too.
-	for _, s := range append(severity.Reasons(), severity.LegacyReasons()...) {
+	for _, s := range append(append(severity.Reasons(), severity.EarlierReasons()...), severity.LegacyReasons()...) {
 		safeTemplates[s] = true
 	}
-	for _, s := range legacyTemplates {
+	for _, s := range append(legacyTemplates, earlierTemplates...) {
 		safeTemplates[s] = true
 	}
 }

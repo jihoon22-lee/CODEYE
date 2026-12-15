@@ -2686,7 +2686,7 @@
       "evidence": [
         {
           "blob_sha256": "a03fee1a659e56ed4175a7562b7a6838839236d736e602444b8ed2fdb65958d8",
-          "description": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다.",
+          "description": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다.",
           "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_e67a73d834b3bddb35e6_code",
           "kind": "code",
@@ -2699,7 +2699,7 @@
         },
         {
           "artifact_id": "0195f3a0-0000-7000-8000-000000000b9e",
-          "description": "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다.",
+          "description": "도구 출력에서 읽은 진단입니다.",
           "id": "ev_26c8b6f61cb6312d0fb3_tool",
           "kind": "tool",
           "task_execution_id": "0195f3a0-0000-7000-8000-000000000672/0195f3a0-0000-7000-8000-000000000b9b/1"
@@ -2719,10 +2719,10 @@
         "symbols": []
       },
       "id": "fnd_e67a73d834b3bddb35e6",
-      "impact": "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed).",
+      "impact": "도구가 보고한 진단입니다.",
       "limitations": [
-        "사람이나 AI가 검토하지 않은 도구 진단입니다.",
-        "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+        "사람이나 AI가 검토하지 않았습니다.",
+        "실행으로 재현하지 않았습니다."
       ],
       "locations": [
         {
@@ -2741,11 +2741,11 @@
       },
       "schema_version": "0.1",
       "severity": "low",
-      "severity_reason": "기본 심각도: 규칙 계열 '쓰지 않는 코드·값'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다.",
+      "severity_reason": "기본 심각도: 규칙 계열 '쓰지 않는 코드·값'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표로 정했습니다.",
       "title": "go.staticcheck SA4006: this value of err is overwritten before the previous attempt's error is logged (synthetic example)",
       "validation": "unreviewed",
       "verification": [
-        "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+        "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
       ]
     },
     {
@@ -2775,7 +2775,7 @@
       "evidence": [
         {
           "blob_sha256": "2ebaac2aba0720821efc5e7918e69ebf5d29f4af0d88d1bd59124f9b867a89f9",
-          "description": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다.",
+          "description": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다.",
           "excerpt_omitted": "excerpt_not_stored",
           "id": "ev_4bc80f2ae454c254fb78_code",
           "kind": "code",
@@ -2788,7 +2788,7 @@
         },
         {
           "artifact_id": "0195f3a0-0000-7000-8000-000000000ba4",
-          "description": "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다.",
+          "description": "도구 출력에서 읽은 진단입니다.",
           "id": "ev_ce1cfe93957ba57dbc4e_tool",
           "kind": "tool",
           "task_execution_id": "0195f3a0-0000-7000-8000-000000000672/0195f3a0-0000-7000-8000-000000000ba1/1"
@@ -2808,10 +2808,10 @@
         "symbols": []
       },
       "id": "fnd_4bc80f2ae454c254fb78",
-      "impact": "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed).",
+      "impact": "도구가 보고한 진단입니다.",
       "limitations": [
-        "사람이나 AI가 검토하지 않은 도구 진단입니다.",
-        "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+        "사람이나 AI가 검토하지 않았습니다.",
+        "실행으로 재현하지 않았습니다."
       ],
       "locations": [
         {
@@ -2830,11 +2830,11 @@
       },
       "schema_version": "0.1",
       "severity": "low",
-      "severity_reason": "기본 심각도: 규칙 계열 '성능'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표에서 구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다.",
+      "severity_reason": "기본 심각도: 규칙 계열 '성능'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표로 정했습니다.",
       "title": "go.staticcheck SA6005: should use strings.EqualFold instead (synthetic example)",
       "validation": "unreviewed",
       "verification": [
-        "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+        "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
       ]
     },
     {
@@ -2864,7 +2864,7 @@
       "evidence": [
         {
           "blob_sha256": "4d5338492857ca28cf5b13535cdfe0af79fa948928a6b508c6f90aa3fa3b7c78",
-          "description": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다.",
+          "description": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다.",
           "excerpt_omitted": "excerpt_secret_withheld",
           "id": "ev_ad49092ef174f1d0949c_code",
           "kind": "code",
@@ -2877,7 +2877,7 @@
         },
         {
           "artifact_id": "0195f3a0-0000-7000-8000-000000000bb6",
-          "description": "도구 출력 스트림의 원시 진단입니다. 위치는 레코드 순번과 바이트 범위로 지정합니다.",
+          "description": "도구 출력에서 읽은 진단입니다.",
           "id": "ev_5d7b53aeeecc5810853b_tool",
           "kind": "tool",
           "task_execution_id": "0195f3a0-0000-7000-8000-000000000672/0195f3a0-0000-7000-8000-000000000bb3/1"
@@ -2897,10 +2897,10 @@
         "symbols": []
       },
       "id": "fnd_ad49092ef174f1d0949c",
-      "impact": "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed).",
+      "impact": "도구가 보고한 진단입니다.",
       "limitations": [
-        "사람이나 AI가 검토하지 않은 도구 진단입니다.",
-        "정적 도구 관찰만 포함하며 실행으로 재현하지 않았습니다."
+        "사람이나 AI가 검토하지 않았습니다.",
+        "실행으로 재현하지 않았습니다."
       ],
       "locations": [
         {
@@ -2919,11 +2919,11 @@
       },
       "schema_version": "0.1",
       "severity": "low",
-      "severity_reason": "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남고 이 위치의 영향은 검토하지 않았습니다.",
+      "severity_reason": "기본 심각도 low: 이 규칙은 분석기의 심각도 표에 없습니다.",
       "title": "any.gitleaks generic-api-key: secret detected by gitleaks rule generic-api-key (value withheld)",
       "validation": "unreviewed",
       "verification": [
-        "수정 뒤 이 보고서의 실행 기록과 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
+        "수정한 뒤 같은 argv로 같은 도구를 다시 실행해 진단이 사라지는지 확인합니다."
       ]
     }
   ],
@@ -2968,7 +2968,7 @@
   "id": "0195f3a0-0000-7000-8000-000000000b72",
   "inputs": {
     "commit_sha": null,
-    "description": "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort).",
+    "description": "로컬 경로를 복사해 고정한 스냅샷입니다. 복사하는 동안 파일이 바뀌지 않았는지 전후를 비교했습니다.",
     "manifest_sha256": "789ee42808b86d981d379efccbce3b62931f9ad8ee20d11ffdb58e873885f8c4",
     "profile": "deep-review",
     "snapshot_id": "0195f3a0-0000-7000-8000-000000000b71",

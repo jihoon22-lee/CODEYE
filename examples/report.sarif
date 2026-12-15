@@ -829,7 +829,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
+                "text": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다."
               },
               "properties": {
                 "evidenceId": "ev_e67a73d834b3bddb35e6_code",
@@ -894,7 +894,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
+                "text": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다."
               },
               "properties": {
                 "evidenceId": "ev_4bc80f2ae454c254fb78_code",
@@ -959,7 +959,7 @@
                 }
               },
               "message": {
-                "text": "진단 위치입니다. 경로와 blob 해시를 스냅샷 매니페스트와 대조했습니다. 줄 범위는 노드가 매니페스트 해시와 같은 스냅샷 파일로 확인했습니다."
+                "text": "진단 위치입니다. 경로·blob 해시·줄 범위를 스냅샷과 대조했습니다."
               },
               "properties": {
                 "evidenceId": "ev_ad49092ef174f1d0949c_code",
@@ -1010,7 +1010,7 @@
           "profile": "deep-review",
           "qualityVerdict": "attention_required",
           "reportId": "0195f3a0-0000-7000-8000-000000000504",
-          "reportSha256": "a19ba9b9542a9773d1a7684a53c283c6ab3bec4474c2d28e7f21bb7a155fc175",
+          "reportSha256": "cf50e1522f3e1fce4689ce49ad08a33a7b2c86adcb31a41773888fe0af427abd",
           "revision": 1,
           "runId": "0195f3a0-0000-7000-8000-000000000501",
           "snapshotId": "0195f3a0-0000-7000-8000-000000000503",

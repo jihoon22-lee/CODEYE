@@ -658,7 +658,7 @@ func sourceDescription(consistency string) string {
 	if consistency == "git_commit" {
 		return "Git 커밋으로 고정한 스냅샷입니다."
 	}
-	return "승인된 로컬 경로를 복사해 고정한 스냅샷입니다. 복사 전후를 비교해 안정성을 확인하지만 원자적 스냅샷은 아닙니다(stable_copy_best_effort)."
+	return "로컬 경로를 복사해 고정한 스냅샷입니다. 복사하는 동안 파일이 바뀌지 않았는지 전후를 비교했습니다."
 }
 
 // sourceCredentialOf is the recorded credential of a Git snapshot's fetch.

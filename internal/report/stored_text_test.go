@@ -84,4 +84,23 @@ func TestStoredSentencesArePolite(t *testing.T) {
 			t.Errorf("legacy sentence %q is still current", s)
 		}
 	}
+	// Builders 29 through 36 wrote the polite sentences before the plain
+	// short wording (docs/DECISIONS.md A164): the changed finding templates
+	// and every severity reason. Their revisions keep them in a code-free
+	// export too.
+	earlier := append(slices.Clone(earlierTemplates), severity.EarlierReasons()...)
+	if want := len(severity.Reasons()); len(severity.EarlierReasons()) != want {
+		t.Fatalf("%d earlier severity reasons for %d current ones", len(severity.EarlierReasons()), want)
+	}
+	for _, s := range earlier {
+		if safeText(s) != s {
+			t.Errorf("the code-free export of an earlier revision drops %q", s)
+		}
+		if slices.Contains(storedSentences(), s) {
+			t.Errorf("earlier sentence %q is still current", s)
+		}
+		if words := plainSentences(s); len(words) > 0 {
+			t.Errorf("earlier sentence %q is not in the polite style", s)
+		}
+	}
 }
