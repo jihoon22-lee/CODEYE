@@ -146,7 +146,7 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	p(mdText(l.Label("code_excerpt_none")))
 	p()
 	if len(r.Findings) == 0 {
-		p(mdText(l.Label("no_findings")))
+		p(mdText(noneText(l, "no_findings", AnalysisCoverage(r))))
 		p()
 	}
 	for _, f := range r.Findings {
@@ -156,7 +156,7 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	p("## ", mdText(l.Label("observations")))
 	p()
 	if len(r.Observations) == 0 {
-		p(mdText(l.Label("no_observations")))
+		p(mdText(noneText(l, "no_observations", AnalysisCoverage(r))))
 	} else {
 		p("| id | task | rule | 위치 | 상태 | 근거 | 메시지 |")
 		p("|---|---|---|---|---|---|---|")

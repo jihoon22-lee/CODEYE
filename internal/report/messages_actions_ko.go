@@ -8,6 +8,7 @@ func init() {
 		"actions.lead":                 "재현됨·문제 의심 항목 %d건입니다. 심각도 순입니다.",
 		"actions.lead_first":           "기본 목록에서 심각도가 높은 결과 %d건입니다.",
 		"actions.none_first":           "기본 목록에 먼저 볼 결과가 없습니다.",
+		"actions.none_first_partial":   "분석한 범위에서 기본 목록에 먼저 볼 결과가 없습니다.",
 		"actions.lead_code_free":       "코드 미포함 내보내기라 위치와 AI 판단만 있습니다.",
 		"actions.lead_partial":         "AI 검토 결과를 일부만 받았습니다.",
 		"actions.severity":             "심각도 %s",

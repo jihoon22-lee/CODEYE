@@ -172,7 +172,7 @@ func (v secView) buildActions() actionBlock {
 	if graded {
 		a.Lead = tf(l, "actions.lead_first", len(o.Actions))
 		if len(o.Actions) == 0 {
-			a.Lead = l.Label("actions.none_first")
+			a.Lead = noneText(l, "actions.none_first", AnalysisCoverage(r))
 		}
 	}
 	codeFree := !r.Export.IncludeCode
