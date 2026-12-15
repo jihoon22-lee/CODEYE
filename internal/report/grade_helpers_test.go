@@ -12,6 +12,11 @@ func atBuilder(r *Report, version string) {
 			gradeResults(r, nil)
 			r.Summary.Areas = computeAreas(*r)
 		}
+		if !builderAtLeast(version, TidyUpSince) {
+			// That builder had no tidy-up grade: those results were on the
+			// default list.
+			untidy(r)
+		}
 		return
 	}
 	r.Summary.Areas = nil
@@ -28,4 +33,25 @@ func atBuilder(r *Report, version string) {
 	for i := range r.Findings {
 		r.Findings[i].Reference = ""
 	}
+}
+
+// untidy grades a report as a builder before TidyUpSince did: the tidy-up
+// results are on the default list.
+func untidy(r *Report) {
+	r.Observations = slices.Clone(r.Observations)
+	obs := map[string]Observation{}
+	for i := range r.Observations {
+		if r.Observations[i].Reference == RefTidyUp {
+			r.Observations[i].Reference = ""
+		}
+		obs[r.Observations[i].ID] = r.Observations[i]
+	}
+	r.Findings = slices.Clone(r.Findings)
+	ai := aiFindings(*r)
+	for i := range r.Findings {
+		if !ai[r.Findings[i].ID] {
+			r.Findings[i].Reference = toolFindingReference(r.Findings[i], obs)
+		}
+	}
+	r.Summary.Areas = computeAreas(*r)
 }

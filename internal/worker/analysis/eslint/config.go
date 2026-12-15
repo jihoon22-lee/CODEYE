@@ -2,10 +2,14 @@ package eslint
 
 import (
 	"encoding/json"
+	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // The managed configuration replaces the repository's eslint.config.* (and
@@ -51,6 +55,62 @@ func ignores(mod jsts.Module, typed bool) []string {
 	return out
 }
 
+// unusedUnderscoreOptions are the unused-variable options of a module
+// without a repository ESLint configuration: a variable, parameter or caught
+// error whose name starts with an underscore is deliberately unused.
+var unusedUnderscoreOptions = map[string]string{"varsIgnorePattern": "^_", "argsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_"}
+
+// UnderscoreSelection is the selection entry of a baseline task that
+// ignores underscore names.
+const UnderscoreSelection = "no-unused-vars and @typescript-eslint/no-unused-vars ignore names starting with _ (no repository ESLint configuration)"
+
+// repositoryConfig reports an ESLint configuration of the repository that
+// applies to the module: an eslint.config.* or a legacy .eslintrc* in the
+// module directory or above it, or a package.json there with an
+// eslintConfig key. The names are only looked up in the manifest and a
+// package.json is read as data (digest-checked); nothing is run, and the
+// repository settings record (internal/toolsettings), which only the report
+// reads, is not used.
+func repositoryConfig(snapshotDir string, files map[string]source.Entry, dir string) bool {
+	for d := dir; ; d = path.Dir(d) {
+		for _, name := range eslintConfigNames {
+			if _, ok := files[jsts.Join(d, name)]; ok {
+				return true
+			}
+		}
+		if packageESLintConfig(snapshotDir, files, jsts.Join(d, "package.json")) {
+			return true
+		}
+		if d == "." || d == "/" || d == "" {
+			return false
+		}
+	}
+}
+
+// eslintConfigNames are the configuration files ESLint 10 and its legacy
+// format read.
+var eslintConfigNames = []string{"eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts",
+	".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"}
+
+// packageESLintConfig reports a package.json of the snapshot with a
+// top-level eslintConfig key.
+func packageESLintConfig(snapshotDir string, files map[string]source.Entry, p string) bool {
+	e, ok := files[p]
+	if !ok {
+		return false
+	}
+	b, err := govet.ReadSnapshotFile(snapshotDir, p)
+	if err != nil || obsdoc.SHA256Hex(b) != e.SHA256 {
+		return false
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil {
+		return false
+	}
+	_, ok = top["eslintConfig"]
+	return ok
+}
+
 func lit(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
@@ -62,8 +122,13 @@ func lit(v any) string {
 // checks), no-undef off everywhere (TS: tsc reports it; JS: the globals come
 // from the repository's executable configuration, which is not loaded).
 // The core rejection rule runs on JS only; the type-aware task already
-// checks rejection reasons on TS.
-func baselineConfig(p plugins, mod jsts.Module) string {
+// checks rejection reasons on TS. With underscore (the repository has no
+// ESLint configuration for the module) both unused-variable rules take a
+// leading underscore as a deliberately unused name, the convention
+// TypeScript's own unused-parameter check follows; a repository with its
+// own configuration keeps the recommended options, since CODEYE cannot read
+// what that configuration chose without running it.
+func baselineConfig(p plugins, mod jsts.Module, underscore bool) string {
 	var b strings.Builder
 	b.WriteString("\"use strict\";\n")
 	b.WriteString("// CODEYE-managed ESLint configuration " + RulePackID + " v" + RulePackVersion + " (generated for one task; never the repository's).\n")
@@ -78,6 +143,14 @@ func baselineConfig(p plugins, mod jsts.Module) string {
 	b.WriteString("  ...tseslint.configs.recommended.map((c) => ({ ...c, files: TS })),\n")
 	b.WriteString("  { name: \"codeye/no-undef-off\", files: [...JS, ...TS], rules: { \"no-undef\": \"off\" } },\n")
 	b.WriteString("  { name: \"codeye/promise-rejections\", files: JS, rules: { " + lit(promiseRejectRule) + ": [\"warn\", { allowEmptyReject: true }] } },\n")
+	if underscore {
+		// After the recommended spreads, and only where each rule is on: the
+		// core rule on JS (typescript-eslint turns it off on TS), the
+		// typescript-eslint rule on TS. The level restates the recommended one.
+		opts := lit(unusedUnderscoreOptions)
+		b.WriteString("  { name: \"codeye/unused-underscore-js\", files: JS, rules: { \"no-unused-vars\": [\"error\", " + opts + "] } },\n")
+		b.WriteString("  { name: \"codeye/unused-underscore-ts\", files: TS, rules: { \"@typescript-eslint/no-unused-vars\": [\"error\", " + opts + "] } },\n")
+	}
 	b.WriteString("];\n")
 	return b.String()
 }

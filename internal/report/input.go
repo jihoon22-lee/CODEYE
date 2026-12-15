@@ -261,6 +261,10 @@ type AnalyzerIdentity struct {
 	// UnitsNotAnalyzed are the units an accepted succeeded task left out,
 	// whole or their test files (Go packages that do not type-check, A155).
 	UnitsNotAnalyzed []obsdoc.UnitGap
+	// CompilerVersions are the TypeScript version the repository pins and
+	// the one the task checked with, when they differ
+	// (jsts.LimCompilerVersionDiffers, A163); nil otherwise.
+	CompilerVersions *[2]string
 }
 
 // ReviewResult is a decoded model review artifact of one task.

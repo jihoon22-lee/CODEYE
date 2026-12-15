@@ -45,7 +45,7 @@ const (
 	AdapterVersion  = "1"
 	// RulePackID/Version name the baseline selection (baselineConfig).
 	RulePackID      = "codeye-js-eslint"
-	RulePackVersion = "2"
+	RulePackVersion = "3"
 	// TypedRulePackID/Version name the type-aware selection (typedConfig).
 	TypedRulePackID      = "codeye-ts-eslint-typed"
 	TypedRulePackVersion = "1"
@@ -398,7 +398,11 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	in.Roots = roots
 	in.Mask = jsts.Masker(roots, a.script, a.plugins.dir, job.Scratch, job.Snapshot.Root)
 	configPath := filepath.Join(dirs["cfg"], "eslint.config.cjs")
-	body := baselineConfig(a.plugins, mod)
+	underscore := !a.typed && !repositoryConfig(job.Snapshot.SnapshotDir, files, mod.Dir)
+	if underscore {
+		in.Selection = append(in.Selection, UnderscoreSelection)
+	}
+	body := baselineConfig(a.plugins, mod, underscore)
 	args := pt.Patterns
 	if managedJS {
 		args = make([]string, 0, len(in.Expected))

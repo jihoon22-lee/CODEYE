@@ -9,11 +9,13 @@ import (
 
 // validGrades checks the grades and the area counts against the revision's
 // own lists (read and build time, A107): grades only from
-// ResultGradeSince, closed reason codes, none on a suppressed diagnostic,
+// ResultGradeSince, closed reason codes (tidy-up from TidyUpSince), none on
+// a suppressed diagnostic,
 // a tool finding graded like its observations, and summary.areas counting
 // exactly the revision's graded findings and measurements.
 func validGrades(r Report, x *rules) error {
 	graded := builderAtLeast(r.Builder.Version, ResultGradeSince)
+	tidy := builderAtLeast(r.Builder.Version, TidyUpSince)
 	obs := make(map[string]Observation, len(r.Observations))
 	for _, o := range r.Observations {
 		obs[o.ID] = o
@@ -22,7 +24,7 @@ func validGrades(r Report, x *rules) error {
 		}
 		switch {
 		case o.Reference == "":
-		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed:
+		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
 			return invalidf("observation %s reference grade is invalid", o.ID)
 		}
 		// At build time a diagnostic in test or example code is graded so
@@ -34,7 +36,7 @@ func validGrades(r Report, x *rules) error {
 	}
 	ai := aiFindings(r)
 	for _, f := range r.Findings {
-		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference)) {
+		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference) || (f.Reference == RefTidyUp || f.Reference == RefCompilerVersion) && !tidy) {
 			return invalidf("finding %s reference grade is invalid", f.ID)
 		}
 		if graded && !ai[f.ID] && f.Reference != toolFindingReference(f, obs) {

@@ -15,8 +15,10 @@ import (
 // normal case for any project with dependencies. Measured with TypeScript
 // 6.0.3 (fixtures and the CODEYE web sources without node_modules): 2307,
 // 2591, 2593, 2688, 2875, 2882, 6305, 7026. The others are the same messages
-// for other module kinds and runtimes (2792 moduleResolution hint, 7016
-// untyped JavaScript module, 2580 node, 2582 test runner, 2867/2868 Bun).
+// for other module kinds and runtimes (2792 moduleResolution hint, 2580
+// node, 2582 test runner, 2867/2868 Bun). 7016 (an untyped JavaScript
+// module) is listed for the type-aware ESLint program rule to report, but
+// the adapters take it as a limitation, not a gap (UntypedModule).
 var GapCodes = []int{2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026}
 
 // IsGap reports a dependency-gap diagnostic code.
@@ -41,6 +43,25 @@ const SideEffectAssetCode = 2882
 // LimAssetImports is the limitation of a run that left side-effect imports of
 // existing asset files unresolved without treating them as a dependency gap.
 const LimAssetImports = "side_effect_asset_imports_unresolved"
+
+// UntypedModuleCode is TS7016: an import resolved to a JavaScript file (a
+// dependency's entry or a project file) that ships no type declarations, so
+// the import has type any. The module is there; nothing the program needs
+// is missing (a package that is not installed is TS2307, measured with
+// TypeScript 6.0.3). The rest of the program keeps its types, and what
+// follows from the any (an implicitly typed callback parameter, TS7006) is
+// what the repository's own tsc reports under the same tsconfig.
+const UntypedModuleCode = 7016
+
+// LimUntypedModules is the limitation of a run whose imports of untyped
+// JavaScript modules were left as any without treating them as a
+// dependency gap.
+const LimUntypedModules = "untyped_modules_as_any"
+
+// UntypedModule reports a TS7016 diagnostic. It stays in GapCodes, so the
+// type-aware ESLint program rule still reports it to the adapter, which
+// records the limitation instead of a gap.
+func UntypedModule(code int) bool { return code == UntypedModuleCode }
 
 var sideEffectSpecifier = regexp.MustCompile(`side-effect import of '([^'\n]*)'`)
 

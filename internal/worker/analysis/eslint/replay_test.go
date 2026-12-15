@@ -22,6 +22,13 @@ import (
 // capture command in real_test.go). The fixture sources are the ones the
 // captures were taken from; changing them requires a new capture.
 
+// Unused names: three with a leading underscore (a variable, a parameter, a
+// caught error) and one without, in a JS and a TS file.
+const (
+	fixUnderscoreJS = "export function f(b, _a) {\n  const _skip = 1;\n  const unused = 2;\n  try {\n    return b;\n  } catch (_err) {\n    return 0;\n  }\n}\n"
+	fixUnderscoreTS = "export function g(b: number, _a: number): number {\n  const _skip = 1;\n  const unused = 2;\n  try {\n    return b;\n  } catch (_err) {\n    return 0;\n  }\n}\n"
+)
+
 const typedMain = "export async function later(): Promise<number> {\n  return 1;\n}\n"
 
 func replayFiles(t *testing.T, name string) map[string]string {
@@ -44,6 +51,15 @@ func replayFiles(t *testing.T, name string) map[string]string {
 			main = strings.Replace(main, "./styles/main.css?inline", "./styles/missing.css", 1)
 		}
 		return caseFiles(map[string]string{"tsconfig.json": fixGapTSConfig, "src/main.ts": main, "src/styles/main.css": "body { margin: 0; }\n", "vite.config.ts": "export default {};\n"})
+	case name == "underscore" || name == "underscore-configured":
+		pkg := "{\"name\":\"jsts-case\",\"private\":true}\n"
+		if name == "underscore-configured" {
+			pkg = "{\"name\":\"jsts-case\",\"private\":true,\"eslintConfig\":{\"rules\":{}}}\n"
+		}
+		return map[string]string{"package.json": pkg, "a.js": fixUnderscoreJS, "b.ts": fixUnderscoreTS}
+	case name == "typed-untyped":
+		return caseFiles(map[string]string{"tsconfig.json": fixGapTSConfig, "src/legacy.js": "export default { run(n) { return n; } };\n",
+			"src/main.ts": "import legacy from \"./legacy.js\";\n\nexport async function later(): Promise<number> {\n  return legacy.run(1);\n}\n"})
 	case name == "typed-deprecated":
 		return caseFiles(map[string]string{"tsconfig.json": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"commonjs\",\"moduleResolution\":\"node\",\"baseUrl\":\".\",\"lib\":[\"ES2022\"],\"strict\":true},\"include\":[\"src\"]}\n",
 			"src/main.ts": typedMain})
@@ -91,6 +107,10 @@ func TestReplayESLintCaptures(t *testing.T) {
 		{"typed-deprecated", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 1},
 		{"typed-assets", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 1},
 		{"typed-assetgap", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
+		{"underscore", "eslint", false, domain.TaskSucceeded, "", map[string]int{"no-unused-vars": 1, "@typescript-eslint/no-unused-vars": 1}, 2},
+		{"underscore-configured", "eslint", false, domain.TaskSucceeded, "", map[string]int{"no-unused-vars": 4, "@typescript-eslint/no-unused-vars": 4}, 2},
+		{"typed-untyped", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1, "@typescript-eslint/no-unsafe-return": 1,
+			"@typescript-eslint/no-unsafe-call": 1, "@typescript-eslint/no-unsafe-member-access": 1}, 1},
 		{"typed-package-extends", "eslint-typed", true, domain.TaskFailed, ReasonConfig, map[string]int{}, -1},
 		{"overlap", "eslint", false, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/no-unused-vars": 2, "no-unused-vars": 2, "no-fallthrough": 2, "no-dupe-class-members": 1}, 2},
 	} {
@@ -107,6 +127,9 @@ func TestReplayESLintCaptures(t *testing.T) {
 			if c.name == "typed-assets" && (!slices.Contains(doc.Limitations, jsts.LimAssetImports) || !slices.Contains(doc.Limitations, "files_outside_tsconfig_program") ||
 				slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types")) {
 				t.Fatalf("typed-assets: limitations %v", doc.Limitations)
+			}
+			if untyped := slices.Contains(doc.Limitations, jsts.LimUntypedModules); untyped != (c.name == "typed-untyped") {
+				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
 			}
 		})
 	}
@@ -279,5 +302,32 @@ func TestReplayESLintHostResultDropped(t *testing.T) {
 	}
 	if !slices.Contains(doc.Limitations, "results_outside_snapshot") || len(doc.Observations) != 5 {
 		t.Fatalf("%+v %v %d", doc.Outcome, doc.Limitations, len(doc.Observations))
+	}
+}
+
+// TC-1386: neither ESLint task records compiler_version_differs, even when
+// the module pins another TypeScript than the parser's: the fold is for tsc
+// type diagnostics only (docs/DECISIONS.md A163).
+func TestReplayESLintNoCompilerVersion(t *testing.T) {
+	for _, c := range []struct {
+		name, key string
+		typed     bool
+	}{
+		{"typed-assets", "eslint-typed", true},
+		{"clean", "eslint", false},
+	} {
+		files := replayFiles(t, c.name)
+		files["package.json"] = "{\"name\":\"jsts-case\",\"private\":true,\"devDependencies\":{\"typescript\":\"~5.8.3\"}}\n"
+		a := fakeAnalyzer(t, c.typed)
+		fx := packtest.NewFixture(t, "", files, domain.Scope{})
+		r := &jststest.Replay{T: t, Steps: jststest.LoadCapture(t, c.name), Match: func(step jststest.Recorded, s executor.Spec) bool {
+			return (step.Name == execVersion) == slices.Equal(s.Args[1:], []string{"--version"})
+		}}
+		res := packtest.RunTask(t, a, fx.Job, c.key, r)
+		doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+		if res.Status != domain.TaskSucceeded || slices.Contains(doc.Limitations, jsts.LimCompilerVersionDiffers) ||
+			doc.Target.Properties[jsts.PropRepositoryTypeScript] != "" {
+			t.Fatalf("%s: %s limitations %v properties %v", c.name, res.Status, doc.Limitations, doc.Target.Properties)
+		}
 	}
 }

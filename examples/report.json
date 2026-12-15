@@ -794,9 +794,9 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "9dc026b75cd411781f013f4f35562045618ff535ab7bafed9197cf2876aff7fe",
+    "input_digest": "479168c1708a544006e9e4264af08d4b44185bd529ecf5344496e6b841e605e7",
     "result_manifest_artifact_id": null,
-    "version": "36"
+    "version": "37"
   },
   "code_review": {
     "accepted_calls": 6,
