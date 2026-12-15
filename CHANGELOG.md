@@ -4,7 +4,7 @@
 
 | 영역 | 달라진 점 |
 |---|---|
-| 코드 정리, 밑줄 이름, 타입 선언 없는 모듈 | 생성기 37부터 정적 분석 결과 가운데 도구 자신이 결함이 아니라 코드를 쓰는 방식으로 분류한 규칙(ESLint `meta.type`의 suggestion·layout, Clippy style·complexity·pedantic, rustc 이름 규칙, Staticcheck S·ST·QF, pycodestyle E·W, gofmt, rustdoc)과 모든 도구의 쓰지 않는 지역 변수·import를 참고 "코드 정리"로 접는다. 쓰지 않는 코드와 심각도 표가 결함 계열로 둔 규칙은 기본 목록에 남는다([A161](docs/DECISIONS.md)). 저장소 ESLint 설정이 없는 모듈에서는 밑줄로 시작하는 이름을 쓰지 않는 변수로 보고하지 않는다(규칙 팩 `codeye-js-eslint` v3, [A162](docs/DECISIONS.md)). 타입 선언이 없는 모듈의 import(TS7016)는 tsc와 type-aware ESLint의 타입 진단을 모두 보류시키지 않고 한계 `untyped_modules_as_any`로 남는다([A163](docs/DECISIONS.md)). 소유자 프로젝트 여섯 개에서 정적 분석 기본 목록이 38건(코드 정리를 두었다면 150건)이 되었고 독립 판정에서 틀림 0%, 알 가치 16%였다(틀림은 tsc 결과 10건이 TypeScript 판 차이에서 왔다면 26%다). 알 가치 절반 이상의 기준은 아직 채우지 못했다([평가 결과](docs/EVALUATION-RESULTS.md#코드-정리를-접은-뒤2026-12-15)) |
+| 코드 정리, 밑줄 이름, 타입 선언 없는 모듈, 다른 컴파일러 판 | 생성기 37부터 정적 분석 결과 가운데 도구 자신이 결함이 아니라 코드를 쓰는 방식으로 분류한 규칙(ESLint `meta.type`의 suggestion·layout, Clippy style·complexity·pedantic, rustc 이름 규칙, Staticcheck S·ST·QF, pycodestyle E·W, gofmt, rustdoc)과 모든 도구의 쓰지 않는 지역 변수·import를 참고 "코드 정리"로 접는다. 쓰지 않는 코드와 보안 계열 규칙(`no-eval` 등)은 기본 목록에 남는다([A161](docs/DECISIONS.md)). 저장소 ESLint 설정이 없는 모듈에서는 밑줄로 시작하는 이름을 쓰지 않는 변수로 보고하지 않는다(규칙 팩 `codeye-js-eslint` v3, [A162](docs/DECISIONS.md)). 타입 선언이 없는 모듈의 import(TS7016)는 tsc와 type-aware ESLint의 타입 진단을 모두 보류시키지 않고 한계 `untyped_modules_as_any`로 남는다. tsc가 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사하면 두 판을 공백 한 줄에 적고 그 작업의 진단을 참고 "저장소와 다른 컴파일러 판"으로 접는다([A163](docs/DECISIONS.md)). 소유자 프로젝트 여섯 개에서 정적 분석 기본 목록이 38건에서 22건이 되었다. 앞 판정에서 틀림이던 tsc 10건(저장소의 컴파일러는 내지 않는다)이 접혀 틀림은 26%에서 0%가 되었고, 알 가치는 27%로 기준(절반 이상)을 채우지 못했다([평가 결과](docs/EVALUATION-RESULTS.md#보안-예외와-컴파일러-판을-더한-뒤2026-12-15)) |
 
 ## v0.2.3 · 2026-12-14
 
