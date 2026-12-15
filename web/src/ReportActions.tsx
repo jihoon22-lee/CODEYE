@@ -3,6 +3,7 @@ import { aiReviewRan, type AnalysisReport, type Finding, type Observation } from
 import type { DiagnosticTriage, OpeningNote, Sections } from './parseReportSections';
 import { CitedTextAbsent, Citations, FindingSourceLink, PinnedSourceLink, ReportPath, ReportPreview, explainReason, label, sourceLocation } from './ReportParts';
 import { ReportIcon } from './ReportLayout';
+import { analysisCoverage, noneText, type CheckCoverage } from './checkCoverage';
 import { inlineComparisonCode } from './ProjectOverview';
 import { type ActionPlan, DIAGNOSTIC_PLACES, MISMATCH_SHOWN } from './reportActions';
 import { findingHypothesisNotShipped, findingNotShipped, regularStaticLanguages, ruleGroups, severityOf, type RuleGroup } from './reportGroups';
@@ -238,9 +239,9 @@ function DiagnosticRows({ rows, triage, report, openFinding }: {
 
 // openingLead words the lead of the opening; the count is the cards shown. A graded opening
 // (builder 36 on) lists the default list's most severe results of every area.
-function openingLead(plan: ActionPlan, graded: boolean): string {
+function openingLead(plan: ActionPlan, graded: boolean, coverage: CheckCoverage): string {
   if (graded && plan.opening.lead === 'actions') return plan.actions.length > 0 ? a.leadFirst(plan.actions.length) : a.allJudged(plan.judged);
-  if (graded && plan.opening.lead === 'none_found') return a.noneFirst;
+  if (graded && plan.opening.lead === 'none_found') return noneText(coverage, a.noneFirst, a.noneFirstPartial);
   switch (plan.opening.lead) {
     case 'actions': return plan.actions.length > 0 ? a.lead(plan.actions.length) : a.allJudged(plan.judged);
     case 'none_found': return t.codeReading.none;
@@ -306,7 +307,7 @@ export function ReportActions({ report, sections, plan, openFinding, openCompari
   const included = report.includesCode !== false;
   const { actions, candidates, secondary, mismatches } = plan;
   const graded = report.areas !== undefined;
-  const lead = openingLead(plan, graded);
+  const lead = openingLead(plan, graded, analysisCoverage(report.aiReview, sections));
   const aiItems = new Set(sections.codeReview.findings);
   const paragraphs: string[] = [];
   let codeFree = !included;

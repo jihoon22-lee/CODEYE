@@ -5,6 +5,7 @@ export const reportActionsKo = {
   lead: (n: number) => `재현됨·문제 의심 항목 ${n}건입니다. 심각도 순입니다.`,
   leadFirst: (n: number) => `기본 목록에서 심각도가 높은 결과 ${n}건입니다.`,
   noneFirst: '기본 목록에 먼저 볼 결과가 없습니다.',
+  noneFirstPartial: '분석한 범위에서 기본 목록에 먼저 볼 결과가 없습니다.',
   leadCodeFree: '코드 미포함 내보내기라 위치와 AI 판단만 있습니다.',
   leadPartial: 'AI 검토 결과를 일부만 받았습니다.',
   severity: (name: string) => `심각도 ${name}`,

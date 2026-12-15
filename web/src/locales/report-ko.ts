@@ -103,6 +103,7 @@ export const reportKo = {
     relatedRecords: (count: number) => `같은 근거로 묶인 기록(${count}건)`,
     disposition: (count: number) => `처리 상태가 기록된 발견(${count}건)`,
     none: '주요 코드에서 먼저 확인할 항목이 없습니다.',
+    nonePartial: '검토한 범위의 주요 코드에서 먼저 확인할 항목이 없습니다.',
     noEvidence: 'AI 코드 검토 결과가 없습니다.',
     execution: 'AI 코드 검토 범위와 실행 기록',
     withheldStrength: (index: number) => `구현 관찰 ${index}`,
@@ -139,7 +140,7 @@ export const reportKo = {
     aiNotRun: '실행 안 함', aiNoResult: '실행 안 함 · 받은 결과 없음',
     gapsCount: (count: number) => `분석 공백 ${n(count)}건`,
     gapsAIOnly: (count: number) => `AI 코드 검토를 실행하지 않아 생긴 공백 ${count}건`,
-    staticNoDefault: '기본 목록에 든 진단이 없습니다.', staticReferenceFold: '참고로 접은 진단',
+    staticNoDefault: '기본 목록에 든 진단이 없습니다.', staticNoDefaultPartial: '검사한 범위에서 기본 목록에 든 진단이 없습니다.', staticReferenceFold: '참고로 접은 진단',
     secretsDetected: '탐지 있음',
     secretsClear: '탐지 없음',
     secretsUndetermined: '검사 결과 없음',
@@ -582,6 +583,15 @@ export const reportKo = {
     noMetrics: '기준값을 넘은 측정값이 없습니다.',
     secretsLead: '위치와 규칙만 적고 값은 저장하지 않습니다.',
     noSecrets: '찾은 비밀정보가 없습니다.',
+    noSecretsPartial: '검사한 범위에서 찾은 비밀정보가 없습니다.',
+    // What a "none found" sentence says when no task of its check completed (checkCoverage.ts).
+    check: {
+      running: '검사 중입니다.',
+      failed: '검사하지 못했습니다.',
+      cancelled: '검사를 취소했습니다.',
+      unsupported: '이 검사는 지원하지 않습니다.',
+      not_run: '검사하지 않았습니다.',
+    },
     modelInput: {
       withheld: '탐지된 파일은 AI에 보내지 않았습니다.',
       screened: 'AI에 보내기 전에 검사했고 뺀 파일은 없습니다.',
@@ -602,6 +612,7 @@ export const reportKo = {
     staticFindings: '도구 진단의 발견',
     limits: '진단 해석의 한계',
     noFindings: '발견이 없습니다.',
+    noFindingsPartial: '검사한 범위에서 발견이 없습니다.',
     gapsLead: '분석하지 못했거나 일부만 분석한 범위입니다.',
     noGaps: '분석 공백이 없습니다.',
     gapLabels: {

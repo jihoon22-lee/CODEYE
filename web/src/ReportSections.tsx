@@ -16,6 +16,7 @@ import { actionPlan } from './reportActions';
 import { ReportActions, ReportCoverageNote } from './ReportActions';
 import { InspectionReading, MeasurementReading, StaticDiagnosticReading, ToolCoverageNotes } from './ReportInspections';
 import { ReportGoDependencies } from './ReportGoDependencies';
+import { noneText, secretsCoverage, staticCoverage } from './checkCoverage';
 import { ReportCodeStrengths } from './ReportCodeStrengths';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation, type ReportSearchTarget } from './ReportSearch';
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
@@ -894,7 +895,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
               <h6>{t.observations}</h6>
               <ObservationTable ids={allDiagnostics} byID={byID} />
               <h6>{inspectionsKo.allAnalyzerFindings}</h6>
-              <FindingList findings={pick(report.findings, staticFindings)} history={history} empty={s.noFindings} reveal={findingTarget} />
+              <FindingList findings={pick(report.findings, staticFindings)} history={history} empty={noneText(staticCoverage(sections), s.noFindings, s.noFindingsPartial)} reveal={findingTarget} />
             </>
           )}
         </More>
@@ -932,7 +933,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         />
         {sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sc.tasks.includes(tool.task))
           .map(tool => <ToolCoverageNotes key={tool.task} tool={tool} />)}
-        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : s.noSecrets} />
+        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : noneText(secretsCoverage(report.tasks, sections), s.noSecrets, s.noSecretsPartial)} />
         {detectionsSecondary.length > 0 && (
           <More title={sm.secondaryDetections(detectionsSecondary.length)}>{() => <Table head={[s.col.rule, s.col.location]} rows={detectionsSecondary.map(detectionRow)} />}</More>
         )}
@@ -948,7 +949,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         {cr.mergedFindings > 0 && <p className="small" data-merged-total={cr.mergedFindings}>{t.mergedTotal(cr.mergedFindings)}</p>}
         {report.changeScope && <ChangeScopeNote scope={report.changeScope} />}
         <h6>{t.codeReading.results}</h6>
-        <FindingList findings={[...reviewFirst, ...reviewRest, ...reviewSecondary]} history={history} empty={hasCodeReview ? t.codeReading.none : t.codeReading.noEvidence} reveal={findingTarget} groupByCategory={false} inspect={tabbed} />
+        <FindingList findings={[...reviewFirst, ...reviewRest, ...reviewSecondary]} history={history} empty={hasCodeReview ? (report.aiReview === 'partial' ? t.codeReading.nonePartial : t.codeReading.none) : t.codeReading.noEvidence} reveal={findingTarget} groupByCategory={false} inspect={tabbed} />
         <ReportCodeStrengths review={cr} includesCode={report.includesCode !== false} id={id} />
         {refuted.length > 0 && (
           <More title={t.codeReading.refuted(refuted.length)} reveal={refuted.some(f => f.id === findingTarget?.id) ? findingTarget : undefined}>
