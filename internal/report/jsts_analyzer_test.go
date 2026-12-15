@@ -226,3 +226,46 @@ func assertManagedRejectionReviewLineage(t *testing.T, r Report, supplementID st
 		t.Fatalf("interpret or verify lost the supplemental reference: %v", limits)
 	}
 }
+
+// TC-1384: a tsc task that checked with another TypeScript release than the
+// repository pins (limitation compiler_version_differs and the repository's
+// version in the envelope) is one static analysis gap naming both versions,
+// its diagnostics are reference compiler_version_differs, and the same
+// envelope without the limitation stays on the default list.
+func TestCompilerVersionDiffers(t *testing.T) {
+	for _, differs := range []bool{true, false} {
+		tc := taskSpec{key: "tsc.m01", status: "succeeded", required: false, doc: readAnalyzerDoc(t, "../../examples/observations-tsc.json")}
+		if differs {
+			tc.doc["limitations"] = append([]any{"compiler_version_differs"}, tc.doc["limitations"].([]any)...)
+			tc.doc["target"].(map[string]any)["properties"].(map[string]any)["repository_typescript"] = "5.8"
+		}
+		r := build(t, analyzerFixture(t, nil, tc).in, DefaultRegistry())
+		if err := ValidateBuilt(r); err != nil {
+			t.Fatal(err)
+		}
+		gaps := 0
+		for _, g := range r.Gaps {
+			if g.Code == GapCompilerVersionDiffers {
+				gaps++
+				if g.Section != SectionStaticAnalysis || deref(g.Subject) != "tsc.m01 · TypeScript 5.8 · 6.0" {
+					t.Fatalf("gap %+v %s", g, deref(g.Subject))
+				}
+			}
+		}
+		want := ""
+		if differs {
+			want = RefCompilerVersion
+		}
+		for _, o := range r.Observations {
+			if o.Tool == "javascript.tsc" && o.Reference != want {
+				t.Fatalf("differs %v: observation %s graded %q", differs, o.RuleID, o.Reference)
+			}
+		}
+		if (gaps == 1) != differs || len(r.Observations) == 0 {
+			t.Fatalf("differs %v: %d gaps, %d observations %v", differs, gaps, len(r.Observations), r.Limitations)
+		}
+		if differs && r.Summary.Areas.ByReason[RefCompilerVersion] == 0 {
+			t.Fatalf("areas %+v", r.Summary.Areas)
+		}
+	}
+}

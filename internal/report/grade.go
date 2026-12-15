@@ -12,6 +12,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gofmtcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
@@ -97,10 +98,16 @@ const (
 	// (tidyUp). Unused code (functions, types) is not tidy-up. From builder
 	// TidyUpSince.
 	RefTidyUp = "tidy_up"
+	// RefCompilerVersion: a diagnostic of a type-checking task (tsc,
+	// type-aware ESLint) run with a TypeScript release whose major.minor is
+	// not the one the repository pins (jsts.LimCompilerVersionDiffers, A163):
+	// the repository's own compiler may not report it. From builder
+	// TidyUpSince.
+	RefCompilerVersion = "compiler_version_differs"
 )
 
 // ReferenceReasons are the reference codes in the order a reader sees them.
-var ReferenceReasons = []string{RefTestCode, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
+var ReferenceReasons = []string{RefTestCode, RefCompilerVersion, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
 
 // NoisyRule is one rule of the noise list: a rule whose results on the
 // default list were measured wrong far more often than right, for a reason
@@ -323,6 +330,9 @@ type gradeContext struct {
 	triage map[string]string
 	// top are the complexity observations on the default list.
 	top map[string]bool
+	// compiler are the task keys whose tool row records that the task
+	// checked with another TypeScript release than the repository pins.
+	compiler map[string]bool
 }
 
 // gradeResults stores the grade of every observation and finding. It runs
@@ -333,7 +343,12 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Findings {
 		byID[r.Findings[i].ID] = &r.Findings[i]
 	}
-	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations)}
+	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}}
+	for _, t := range r.Coverage.Tools {
+		if slices.Contains(t.Limitations, jsts.LimCompilerVersionDiffers) {
+			c.compiler[t.TaskKey] = true
+		}
+	}
 	if r.CodeReview != nil && r.CodeReview.DiagnosticTriage != nil {
 		for _, g := range r.CodeReview.DiagnosticTriage.Groups {
 			code := ""
@@ -485,6 +500,9 @@ func (c gradeContext) observation(o Observation) string {
 		}
 		return ""
 	}
+	if c.compiler[o.TaskKey] {
+		return RefCompilerVersion
+	}
 	if code := c.triage[o.ID]; code != "" {
 		return code
 	}
@@ -518,10 +536,9 @@ func (c gradeContext) observation(o Observation) string {
 //     reportUnusedImport/reportUnusedVariable). Unused code (Staticcheck
 //     U1000, rustc dead_code, tsc TS6138, ESLint no-unreachable) is not.
 //
-// A rule the analyzer's severity table maps, by its ID or a prefix pattern
-// (ruff F*, so F842 stays), to a family graded medium or above (a swallowed exception, an injection, a type error) stays on the
-// default list whatever the tool's category: CODEYE counts it as a defect
-// class. A rule no table names is not tidy-up.
+// The tool's own category decides alone: CODEYE's severity table does not
+// outrank it (as for bandit's grade, A143). A rule the tables do not name is
+// not tidy-up.
 func tidyUp(o Observation) bool {
 	tidy := false
 	switch o.Tool {
@@ -540,13 +557,7 @@ func tidyUp(o Observation) bool {
 	case tsc.AnalyzerID:
 		tidy = tsc.Tidy(o.RuleID)
 	}
-	if !tidy {
-		return false
-	}
-	if f, ok := severity.FamilyOf(severity.RuleFamily(builtin.SeverityTables(), o.Tool, o.RuleID)); ok && severity.Rank(f.Severity) >= severity.Rank(severity.Medium) {
-		return false
-	}
-	return true
+	return tidy
 }
 
 // ruffDefault is ruff's own default rule selection (ruff 0.x: E4, E7, E9, F).

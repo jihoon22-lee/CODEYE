@@ -330,6 +330,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		in.Selection = a.managedJSSelection()
 	} else if a.typed {
 		in.Expected = mod.TSFiles
+		in.RepositoryTypeScript = jsts.RepositoryTypeScript(job.Snapshot.SnapshotDir, files, mod.Dir)
 	}
 	write := func(doc obsdoc.Document) analysis.TaskResult {
 		res := analysis.TaskResult{Status: doc.Outcome.TaskStatus, Limitations: doc.Limitations}

@@ -106,7 +106,7 @@ func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
 		{gradeObs("d4", "javascript.eslint_typed", "eslint-typed", "@typescript-eslint/no-deprecated", "web/src/a.ts", 1), RefDeprecated, RefExtraCheck},
 		{gradeObs("d5", "go.staticcheck", "staticcheck", "SA4006", "internal/a.go", 5), "", ""},
 		{gradeObs("n1", "javascript.eslint", "eslint", "no-control-regex", "web/src/a.ts", 1), RefNoisyRule, RefNoisyRule},
-		{gradeObs("n2", "javascript.eslint", "eslint", "no-empty", "web/src/a.ts", 1), "", ""},
+		{gradeObs("n2", "javascript.eslint", "eslint", "no-empty", "web/src/a.ts", 1), RefTidyUp, RefTidyUp},
 		{gradeObs("n3", "javascript.eslint", "eslint", "no-control-regex", "web/src/a_test.ts", 1), RefTestCode, RefTestCode},
 		// A repository that does not run bandit did not ask for it (TC-1262).
 		{confident("c1", "LOW"), RefLowSeverity, RefExtraCheck},
@@ -194,7 +194,7 @@ func TestSeverityStaysAtTheToolsGrade(t *testing.T) {
 // repository's: the rules CODEYE adds beyond it are extra checks.
 func TestRuffWithoutConfiguration(t *testing.T) {
 	g := gradeContext{tools: &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}, triage: map[string]string{}, top: map[string]bool{}}
-	for rule, want := range map[string]string{"F401": RefTidyUp, "F811": "", "E711": "", "E501": RefExtraCheck, "B023": RefExtraCheck, "BLE001": RefExtraCheck, "ASYNC109": RefExtraCheck} {
+	for rule, want := range map[string]string{"F401": RefTidyUp, "F811": "", "E711": RefTidyUp, "E501": RefExtraCheck, "B023": RefExtraCheck, "BLE001": RefExtraCheck, "ASYNC109": RefExtraCheck} {
 		if got := g.observation(gradeObs("r", "python.ruff", "ruff", rule, "app/a.py", 1)); got != want {
 			t.Errorf("%s: %q, want %q", rule, got, want)
 		}
@@ -836,10 +836,10 @@ func TestProviderSecretsStayOnTheDefaultListInTestCode(t *testing.T) {
 }
 
 // TC-1377: tidy-up follows each tool's own category of the rule and the
-// unused local names and imports of every tool; unused code, defect
-// categories, a rule the analyzer's severity table puts in a family graded
-// medium or above, and a rule no table names stay on the default list. The
-// other reference reasons come first.
+// unused local names and imports of every tool, whatever family CODEYE's
+// severity table gives the rule; unused code, defect categories and a rule
+// no table names stay on the default list. The other reference reasons come
+// first.
 func TestTidyUpClassification(t *testing.T) {
 	cases := []struct {
 		tool, rule, want string
@@ -853,17 +853,17 @@ func TestTidyUpClassification(t *testing.T) {
 		{"javascript.eslint", "no-unused-vars", RefTidyUp},
 		{"javascript.eslint", "@typescript-eslint/no-unused-vars", RefTidyUp},
 		{"javascript.eslint_typed", "@typescript-eslint/no-unnecessary-type-assertion", RefTidyUp},
-		// ESLint problems stay, and so do suggestions CODEYE files in a
-		// defect family (empty block, rejection reason, eval, enum compare).
+		// ESLint problems stay; suggestions go whatever family CODEYE's
+		// severity table gives them (empty block, rejection reason, eval).
 		{"javascript.eslint", "no-useless-assignment", ""},
 		{"javascript.eslint", "no-irregular-whitespace", ""},
 		{"javascript.eslint", "no-unreachable", ""},
 		{"javascript.eslint", "no-unused-private-class-members", ""},
-		{"javascript.eslint", "no-empty", ""},
-		{"javascript.eslint", "no-case-declarations", ""},
-		{"javascript.eslint", "prefer-promise-reject-errors", ""},
-		{"javascript.eslint_typed", "@typescript-eslint/no-implied-eval", ""},
-		{"javascript.eslint_typed", "@typescript-eslint/no-unsafe-enum-comparison", ""},
+		{"javascript.eslint", "no-empty", RefTidyUp},
+		{"javascript.eslint", "no-case-declarations", RefTidyUp},
+		{"javascript.eslint", "prefer-promise-reject-errors", RefTidyUp},
+		{"javascript.eslint_typed", "@typescript-eslint/no-implied-eval", RefTidyUp},
+		{"javascript.eslint_typed", "@typescript-eslint/no-unsafe-enum-comparison", RefTidyUp},
 		{"javascript.eslint_typed", "@typescript-eslint/no-floating-promises", ""},
 		{"javascript.eslint", "codeye/program-diagnostics", ""},
 		{"javascript.eslint", "parse-error", ""},
@@ -875,19 +875,19 @@ func TestTidyUpClassification(t *testing.T) {
 		// Ruff: pycodestyle and the unused pyflakes rules.
 		{"python.ruff", "F401", RefTidyUp}, {"python.ruff", "F841", RefTidyUp}, {"python.ruff", "E401", RefTidyUp},
 		{"python.ruff", "E713", RefTidyUp}, {"python.ruff", "F821", ""}, {"python.ruff", "F811", ""}, {"python.ruff", "E999", ""},
-		{"python.ruff", "E711", ""}, {"python.ruff", "E722", ""},
+		{"python.ruff", "E711", RefTidyUp}, {"python.ruff", "E722", RefTidyUp},
 		{"python.pyright", "reportUnusedImport", RefTidyUp}, {"python.pyright", "reportUnusedFunction", ""},
 		// Rust: clippy groups, rustc style and unused locals, rustdoc.
 		{"rust.clippy", "clippy::needless_return", RefTidyUp}, {"rust.clippy", "clippy::too_many_arguments", RefTidyUp},
 		{"rust.clippy", "clippy::doc_markdown", RefTidyUp}, {"rust.clippy", "clippy::eq_op", ""},
 		{"rust.clippy", "clippy::await_holding_lock", ""}, {"rust.clippy", "clippy::redundant_clone", ""},
-		{"rust.clippy", "clippy::mut_mutex_lock", ""}, {"rust.clippy", "clippy::transmute_ptr_to_ref", ""},
+		{"rust.clippy", "clippy::mut_mutex_lock", RefTidyUp}, {"rust.clippy", "clippy::transmute_ptr_to_ref", RefTidyUp},
 		{"rust.clippy", "clippy::unknown_future_lint", ""},
 		{"rust.cargocheck", "unused_variables", RefTidyUp}, {"rust.cargocheck", "non_snake_case", RefTidyUp},
 		{"rust.cargocheck", "dead_code", ""}, {"rust.cargocheck", "unused_must_use", ""}, {"rust.cargocheck", "unused_assignments", ""},
 		{"rust.rustdoc", "rustdoc::broken_intra_doc_links", RefTidyUp},
 		// tsc: unused local names, not unused properties or type errors.
-		{"python.ruff", "F842", ""}, {"javascript.tsc", "TS6199", ""},
+		{"python.ruff", "F842", RefTidyUp}, {"javascript.tsc", "TS6199", RefTidyUp},
 		{"javascript.tsc", "TS6133", RefTidyUp}, {"javascript.tsc", "TS6138", ""}, {"javascript.tsc", "TS2322", ""},
 		{"javascript.dependency_cruiser", "no-circular", ""},
 	}

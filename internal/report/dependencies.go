@@ -50,6 +50,11 @@ const (
 	GapPackageTestsNotAnalyzed = "package_tests_not_analyzed"
 )
 
+// GapCompilerVersionDiffers: a type-checking task checked with another
+// TypeScript release than the repository pins; the subject names both
+// versions, the repository's first (A163).
+const GapCompilerVersionDiffers = "compiler_version_differs"
+
 // dependencyReasons are analyzer task reasons that mean "a dependency the
 // code imports could not be resolved". go_modules_not_cached is the Go
 // analyzers' unsupported form on a node that does not fetch (A112).

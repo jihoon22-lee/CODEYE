@@ -24,7 +24,7 @@ func validGrades(r Report, x *rules) error {
 		}
 		switch {
 		case o.Reference == "":
-		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || o.Reference == RefTidyUp && !tidy:
+		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
 			return invalidf("observation %s reference grade is invalid", o.ID)
 		}
 		// At build time a diagnostic in test or example code is graded so
@@ -36,7 +36,7 @@ func validGrades(r Report, x *rules) error {
 	}
 	ai := aiFindings(r)
 	for _, f := range r.Findings {
-		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference) || f.Reference == RefTidyUp && !tidy) {
+		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference) || (f.Reference == RefTidyUp || f.Reference == RefCompilerVersion) && !tidy) {
 			return invalidf("finding %s reference grade is invalid", f.ID)
 		}
 		if graded && !ai[f.ID] && f.Reference != toolFindingReference(f, obs) {

@@ -57,20 +57,23 @@ type assembleInput struct {
 	Files                   map[string]source.Entry
 	NodeVersion             string
 	ModuleName              string
-	Chains                  []jsts.ConfigChain
-	Version                 *executor.Result
-	Projects                []project
-	Solution                bool
-	ForeignReferences       int
-	ReferencesDropped       int
-	Executions              []analysis.Execution
-	Drift                   map[string]bool
-	Resolver                *jsts.Resolver
-	Roots                   []string
-	Mask                    func(string) string
-	Cancelled, Integrity    bool
-	Policy                  string
-	PolicyOptions           []string
+	// RepositoryTypeScript is the TypeScript version the repository pins
+	// (jsts.RepositoryTypeScript), "" when it pins none.
+	RepositoryTypeScript string
+	Chains               []jsts.ConfigChain
+	Version              *executor.Result
+	Projects             []project
+	Solution             bool
+	ForeignReferences    int
+	ReferencesDropped    int
+	Executions           []analysis.Execution
+	Drift                map[string]bool
+	Resolver             *jsts.Resolver
+	Roots                []string
+	Mask                 func(string) string
+	Cancelled, Integrity bool
+	Policy               string
+	PolicyOptions        []string
 	// Dependencies are the limitations of a run that read the dependencies
 	// this attempt installed (jsts.PreparedTrees); empty without them.
 	Dependencies []string
@@ -164,6 +167,10 @@ func assemble(in assembleInput) obsdoc.Document {
 				limitations = append(limitations, "tool_version_untested")
 			}
 		}
+	}
+	if doc.Tool.Version != nil && jsts.CompilerDiffers(in.RepositoryTypeScript, *doc.Tool.Version) {
+		limitations = append(limitations, jsts.LimCompilerVersionDiffers)
+		doc.Target.Properties[jsts.PropRepositoryTypeScript] = in.RepositoryTypeScript
 	}
 	if in.Solution {
 		limitations = append(limitations, "solution_config_references_checked")

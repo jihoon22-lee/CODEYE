@@ -11,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -304,6 +305,7 @@ func (AnalyzerDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (
 	out.Analyzer = &AnalyzerIdentity{OmittedModules: d.Coverage.OmittedModules, ID: d.Analyzer.ID, Ecosystem: d.Analyzer.Ecosystem, Purpose: purpose, Tool: d.Tool.Name, RulePack: d.RulePack.ID + "@" + d.RulePack.Version}
 	if accepted {
 		out.Analyzer.UnitsNotAnalyzed = d.Coverage.UnitsNotAnalyzed
+		out.Analyzer.CompilerVersions = compilerVersions(d)
 	}
 	return out, nil
 }
@@ -359,4 +361,28 @@ func toolFinding(ctx DecodeContext, analyzerID, category string, def severity.Re
 	f.Conditions = []Condition{{Statement: textToolCondition, Status: "verified", EvidenceIDs: append([]string{}, toolIDs...)}}
 	f.Claims = []Claim{{Assertion: analyzerID + " " + first.RuleID + " 진단: " + msg, Kind: "observed", EvidenceIDs: append(append([]string{}, toolIDs...), codeID)}}
 	return f
+}
+
+// shortVersion is a major.minor or major version an envelope property may
+// hold.
+var shortVersion = regexp.MustCompile(`^[0-9]{1,4}(?:\.[0-9]{1,4})?$`)
+
+// compilerVersions are the repository's and the checked TypeScript
+// versions of a task that records jsts.LimCompilerVersionDiffers: the
+// property PropRepositoryTypeScript, and the type-aware ESLint parser's
+// TypeScript or else the tool's own version, as major.minor.
+func compilerVersions(d obsdoc.Document) *[2]string {
+	if !slices.Contains(d.Limitations, jsts.LimCompilerVersionDiffers) {
+		return nil
+	}
+	repo := d.Target.Properties[jsts.PropRepositoryTypeScript]
+	checked := d.Target.Properties["parser_typescript"]
+	if checked == "" && d.Tool.Version != nil {
+		checked = *d.Tool.Version
+	}
+	parts := strings.SplitN(checked, ".", 3)
+	if len(parts) < 2 || !shortVersion.MatchString(repo) || !shortVersion.MatchString(parts[0]+"."+parts[1]) {
+		return nil
+	}
+	return &[2]string{repo, parts[0] + "." + parts[1]}
 }
