@@ -513,13 +513,13 @@ func (c gradeContext) observation(o Observation) string {
 //     nonstandard-style lints, Staticcheck's S, ST and QF checks,
 //     pycodestyle's E and W rules (not E9), gofmt and rustdoc as a whole;
 //   - the unused local variables, parameters and imports of every tool
-//     (ESLint no-unused-vars, ruff F401/F841/F842, rustc unused_variables,
+//     (ESLint no-unused-vars, ruff F401/F841, rustc unused_variables,
 //     unused_imports and unused_mut, tsc TS6133 and its kin, pyright
 //     reportUnusedImport/reportUnusedVariable). Unused code (Staticcheck
 //     U1000, rustc dead_code, tsc TS6138, ESLint no-unreachable) is not.
 //
-// A rule the analyzer's severity table names in a family graded medium or
-// above (a swallowed exception, an injection, a type error) stays on the
+// A rule the analyzer's severity table maps, by its ID or a prefix pattern
+// (ruff F*, so F842 stays), to a family graded medium or above (a swallowed exception, an injection, a type error) stays on the
 // default list whatever the tool's category: CODEYE counts it as a defect
 // class. A rule no table names is not tidy-up.
 func tidyUp(o Observation) bool {

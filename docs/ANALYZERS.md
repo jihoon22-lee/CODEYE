@@ -803,11 +803,11 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    | ruff | pycodestyle의 `E`·`W`(`E9` 실행 오류 제외) | pyflakes의 나머지 `F`(정의되지 않은 이름, 형식 문자열 등), `E9`, 저장소가 켠 다른 linter | ruff의 linter 구분 |
    | go vet, errcheck, tsc의 타입 오류, pyright·mypy의 타입 오류, bandit | 없음 | 모두 | — |
 
-2. **모든 도구의 쓰지 않는 지역 이름.** 쓰지 않는 지역 변수·인자·import는 도구의 분류와 관계없이 코드 정리다: ESLint `no-unused-vars`·`@typescript-eslint/no-unused-vars`(ESLint는 이를 `problem`으로 분류한다), ruff `F401`·`F841`·`F842`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133`·`TS6192`·`TS6196`·`TS6198`·`TS6199`·`TS6205`(CODEYE의 tsc 실행은 `--noUnusedLocals false`라 지금은 나오지 않는다), pyright `reportUnusedImport`·`reportUnusedVariable`. 쓰지 않는 **코드**(Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`, pyright `reportUnusedFunction`)는 기본 목록에 남는다. ESLint는 쓰지 않는 함수 선언과 변수를 같은 규칙과 같은 문장으로 보고하므로 쓰지 않는 함수 선언도 코드 정리로 접힌다.
+2. **모든 도구의 쓰지 않는 지역 이름.** 쓰지 않는 지역 변수·인자·import는 도구의 분류와 관계없이 코드 정리다: ESLint `no-unused-vars`·`@typescript-eslint/no-unused-vars`(ESLint는 이를 `problem`으로 분류한다), ruff `F401`·`F841`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133`·`TS6192`·`TS6196`·`TS6198`·`TS6205`(CODEYE의 tsc 실행은 `--noUnusedLocals false`라 지금은 나오지 않는다), pyright `reportUnusedImport`·`reportUnusedVariable`. 쓰지 않는 **코드**(Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`, pyright `reportUnusedFunction`)는 기본 목록에 남는다. ESLint는 쓰지 않는 함수 선언과 변수를 같은 규칙과 같은 문장으로 보고하므로 쓰지 않는 함수 선언도 코드 정리로 접힌다.
 
 예외와 순서.
 
-- 분석기 심각도 표([기본 심각도](#기본-심각도))가 규칙 이름으로 중간 이상 계열에 둔 규칙은 도구의 분류가 정리여도 기본 목록에 남는다. CODEYE가 결함 종류로 세는 규칙이기 때문이다: ESLint `no-empty`(예외 처리), `no-case-declarations`(논리), `prefer-promise-reject-errors`(예외 처리), `@typescript-eslint/no-implied-eval`(주입), `@typescript-eslint/no-unsafe-enum-comparison`(타입), clippy `mut_mutex_lock`(동시성), ruff `E711`·`E712`·`E721`(논리)·`E722`(예외 처리) 등. 원시 등급으로 정한 계열은 이 예외를 만들지 않는다.
+- 분석기 심각도 표([기본 심각도](#기본-심각도))가 규칙 ID나 접두사 패턴(`F*` 등)으로 중간 이상 계열에 둔 규칙은 도구의 분류가 정리여도 기본 목록에 남는다. CODEYE가 결함 종류로 세는 규칙이기 때문이다: ESLint `no-empty`(예외 처리), `no-case-declarations`(논리), `prefer-promise-reject-errors`(예외 처리), `@typescript-eslint/no-implied-eval`(주입), `@typescript-eslint/no-unsafe-enum-comparison`(타입), clippy `mut_mutex_lock`(동시성), ruff `E711`·`E712`·`E721`(논리)·`E722`(예외 처리) 등. 원시 등급으로 정한 계열은 이 예외를 만들지 않는다. 접두사 패턴도 예외를 만들므로 ruff `F842`(`F*` → 논리)와 tsc `TS6199`는 쓰지 않는 지역 이름이어도 기본 목록에 남는다.
 - 표에 없는 규칙(다른 판의 새 규칙, `codeye/program-diagnostics`, 구문 오류)은 기본 목록에 남는다.
 - 다른 참고 이유가 먼저다: 테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음. 코드 정리는 그 뒤에 본다.
 - 접을 뿐 지우지 않는다. 코드 정리 결과는 관찰·발견·절의 자리를 그대로 가지고 한 번 펼치면 보인다.

@@ -84,7 +84,9 @@ var BanditSeverity = severity.Table{
 // RuffTidy reports a ruff rule about how code is written rather than a
 // defect (docs/ANALYZERS.md#결함과-코드-정리): pycodestyle's style rules (E
 // and W, but not E9, the runtime errors) and pyflakes' unused import,
-// unused local variable and unused annotation (F401, F841, F842). The other
+// unused local variable and unused annotation (F401, F841, F842; the report
+// keeps F842 on the default list, as RuffSeverity maps F* to a medium
+// family). The other
 // pyflakes rules (undefined names, wrong format strings, redefinitions)
 // indicate defects.
 func RuffTidy(rule string) bool {

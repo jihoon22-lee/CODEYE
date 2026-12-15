@@ -887,6 +887,7 @@ func TestTidyUpClassification(t *testing.T) {
 		{"rust.cargocheck", "dead_code", ""}, {"rust.cargocheck", "unused_must_use", ""}, {"rust.cargocheck", "unused_assignments", ""},
 		{"rust.rustdoc", "rustdoc::broken_intra_doc_links", RefTidyUp},
 		// tsc: unused local names, not unused properties or type errors.
+		{"python.ruff", "F842", ""}, {"javascript.tsc", "TS6199", ""},
 		{"javascript.tsc", "TS6133", RefTidyUp}, {"javascript.tsc", "TS6138", ""}, {"javascript.tsc", "TS2322", ""},
 		{"javascript.dependency_cruiser", "no-circular", ""},
 	}
