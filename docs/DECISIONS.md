@@ -2528,15 +2528,17 @@
   - 정적 분석 결과의 등급에 마지막 규칙 하나를 더한다. 다른 참고 이유(테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음)가 맞지 않는 결과 가운데 코드 정리인 것은 참고 `tidy_up`이다. 화면 이름은 "코드 정리"다.
   - 코드 정리는 두 층으로 정한다. 첫째, 도구 자신이 규칙에 붙인 분류: ESLint 규칙의 `meta.type`이 `suggestion`·`layout`, Clippy lint 묶음 `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 실행 오류 제외), gofmt와 rustdoc 전체. 둘째, 모든 도구의 쓰지 않는 지역 변수·인자·import(ESLint `no-unused-vars` 두 규칙, ruff `F401`·`F841`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133` 계열, pyright `reportUnusedImport`·`reportUnusedVariable`). 도구마다 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리)에 있다.
   - 쓰지 않는 **코드**는 기본 목록에 남는다: Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`. 덮어써 읽지 않는 값(Staticcheck `SA4006`, rustc `unused_assignments`, ESLint `no-useless-assignment`)도 남는다.
-  - 분석기 심각도 표가 규칙 ID나 접두사 패턴으로 중간 이상 계열에 둔 규칙은 도구의 분류가 정리여도 남는다(ruff `F842`·tsc `TS6199` 포함, ESLint `no-empty`·`prefer-promise-reject-errors`·`@typescript-eslint/no-implied-eval`, clippy `mut_mutex_lock`, ruff `E711`·`E722` 등). 표에 없는 규칙은 남는다.
+  - 도구의 분류를 따르고 CODEYE의 분석기 심각도 표는 이 구분을 바꾸지 않는다. 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`, ruff `E711`·`E722`·`F842`, tsc `TS6199`, clippy `mut_mutex_lock`도 코드 정리다. 예외는 보안 규칙 하나다: 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙과 보안 범주(`security`)의 도구 발견에 묶인 결과는 코드 정리가 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다. 표에 없는 규칙은 남는다.
   - 도구의 분류는 그 판에 고정한 표로 읽는다. ESLint는 관리 선택이 켜는 규칙 93개의 `meta.type`을 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽은 표(`eslint.RuleTypes`)이고 실제 도구 시험이 설치된 규칙과 대조한다. Clippy는 clippy 0.1.99의 `clippy-driver -W help`가 보이는 묶음이다. 등급은 보고서 생성기가 정하므로 노드의 도구가 아니라 생성기의 표를 읽는다.
   - 생성기를 37로 올린다. 생성기 36까지의 리비전은 저장한 등급 그대로 읽고, `tidy_up`이 있는 생성기 36 리비전은 읽기 검증이 거부한다. 아무것도 지우지 않는다.
 - 근거:
   - 규칙은 도구가 스스로 정한 분류와 구조 규칙(쓰지 않는 지역 이름)만 본다. 판정한 표본의 규칙을 하나씩 고르지 않았다. 그래서 판정이 사소함이었던 `no-useless-assignment`, `no-irregular-whitespace`, `SA4017`은 도구가 problem·버그로 분류해 기본 목록에 남는다.
   - 도구의 분류는 그 도구의 관리자가 규칙마다 정한 것이고 판이 바뀔 때 함께 바뀐다. 판을 고정한 표와 대조 시험이 그 변화를 드러낸다.
-  - 심각도 표의 예외는 CODEYE가 이미 결함 종류로 센 규칙(빈 catch, 거부 사유, eval)을 표시 등급이 다시 낮추지 않게 한다. 원시 등급으로 정한 계열은 예외를 만들지 않는다(권장 설정이 모든 규칙을 `error`로 두기 때문이다).
+  - 심각도 표로 도구의 분류를 넘지 않는 것은 bandit의 등급을 CODEYE 표가 넘지 않는 것([A143](DECISIONS.md))과 같은 원칙이다. 표는 심각도를 위해 만든 것이고 규칙 ID와 접두사 패턴이 섞여 있어, 그것으로 예외를 만들면 도구가 정리로 분류한 규칙이 패턴 하나로 다시 남는다.
+  - 보안 규칙만 예외로 둔다. 코드 정리는 위생이고, 보안 규칙은 도구가 무엇으로 부르든 위생이 아니다. ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `meta.type: suggestion`으로 분류하므로 예외가 없으면 eval 결과가 "코드 정리"로 접힌다.
 - 대안:
   - CODEYE의 심각도 계열만으로 정하는 안: 계열 표는 심각도를 위해 만든 것이고 계열이 없는 규칙이 많다. 도구 자신의 분류가 더 넓고 판마다 검증된다.
+  - 심각도 표가 중간 이상 계열에 둔 규칙을 모두 남기는 안: 처음 측정한 빌드가 이 예외를 두었지만 예외 처리·스타일 계열의 정리 결과까지 남기고, 접두사 패턴 때문에 쓰지 않는 이름(`F842`, `TS6199`)이 문서와 달리 남았다. 보안 계열만 남기는 좁은 예외로 바꿨다.
   - 규칙마다 판정한 표본으로 정하는 안: 표본에 맞추게 되고 다른 저장소에서 근거가 없다([A143](DECISIONS.md)과 같다).
   - 쓰지 않는 지역 이름을 기본 목록에 남기는 안: 기준선과 재측정에서 대부분 사소했다. 다만 ESLint는 쓰지 않는 함수 선언과 변수를 가르지 않아 숨은 죽은 코드도 함께 접힌다. 그 영향은 코드 정리 표본의 판정으로 잰다([평가 결과](EVALUATION-RESULTS.md)).
 - 한계:
@@ -2554,13 +2556,28 @@
 - 한계: 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어, 이전 실행과 비교하면 같은 쓰지 않는 변수 진단의 문장이 달라진다. 모듈 안 하위 디렉터리에만 있는 ESLint 설정은 보지 않는다.
 - 자세한 동작: [JS/TS 규칙 문맥과 억제](ANALYZERS.md#jsts-규칙-문맥과-억제)
 
-**A163 — 타입 선언이 없는 모듈의 import(TS7016)는 의존성 공백이 아니라 한계다(A141을 넓힌다).** (기록 2026-12-15) REQ-007/013과 TC-1380·TC-1381에 대해 다음을 확정한다. strict 설정의 TS 모듈에서 타입 선언을 싣지 않은 의존성 하나의 import가 TS7016을 내면, 그 진단이 공백 코드라 tsc와 type-aware ESLint가 `dependency_unavailable`로 끝나고 모듈의 모든 타입 진단을 보류했다.
+**A163 — 타입 선언이 없는 모듈의 import(TS7016)는 의존성 공백이 아니라 한계이고(A141을 넓힌다), 저장소가 고정한 판 줄을 벗어난 tsc의 진단은 참고로 접는다.** (기록 2026-12-15) REQ-007/012/013과 TC-1380·TC-1381·TC-1383~TC-1386에 대해 다음을 확정한다. strict 설정의 TS 모듈에서 타입 선언을 싣지 않은 의존성 하나의 import가 TS7016을 내면, 그 진단이 공백 코드라 tsc와 type-aware ESLint가 `dependency_unavailable`로 끝나고 모듈의 모든 타입 진단을 보류했다.
 - 결정:
   - TS7016은 공백도 관찰도 아닌 한계 `untyped_modules_as_any`다. 나머지 진단은 보고한다. 같은 실행에 없는 패키지(TS2307 등)가 있으면 전처럼 공백이다. 7016은 type-aware ESLint의 관리 규칙이 어댑터에 알리도록 `jsts.GapCodes`에 남고 어댑터가 공백 판단 전에 가른다([A141](DECISIONS.md)의 TS2882와 같은 자리).
   - `any`에서 이어지는 진단(tsc TS7006, type-aware ESLint `no-unsafe-*`)도 보고한다.
+  - tsc 작업은 저장소가 고정한 TypeScript 판을 자료로 읽는다(`jsts.RepositoryTypeScript`: 모듈 디렉터리부터 위로 가장 가까운, `typescript`를 적은 `package.json`과 그 디렉터리의 lockfile). 지정자는 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor 없는 판은 major다. `>=5`, `^5 || ^6`, `*`, `latest`처럼 검사한 판을 허용할 수 있는 범위, 태그와 별칭, 읽을 수 없거나 지나치게 긴 값은 판을 정하지 않아 아무것도 접지 않는다. 판 숫자는 네 자리까지, 지정자는 64자까지 읽는다.
+  - 검사한 tsc가 그 판 줄을 벗어나면 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다. 보고서는 그 작업에 두 판을 적은 정적 분석 공백 한 줄을 두고, 그 줄이 있는 작업의 진단만 참고 `compiler_version_differs`("저장소와 다른 컴파일러 판")로 접는다. 접는 것과 그 줄은 같은 조건으로 정하고, 두 판이 모두 보이지 않으면 접지 않는다. 생성기 37부터다.
+  - tsc의 타입 진단에만 적용한다. type-aware ESLint와 Rust 도구 모음은 접지 않는다.
+  - 풀 리퀘스트 실행은 분석한 스냅샷(head)의 고정을 읽는다. 풀 리퀘스트가 고정을 바꾸면 접히는 결과도 바뀌고, 공백 줄이 그 판을 보인다.
 - 근거:
   - TS7016은 import가 JavaScript 파일로 해석되었고 선언만 없다는 뜻이다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인). 모듈이 있으므로 프로그램의 다른 타입은 완전하다.
   - 의존성을 받은 실행에서 TS7016이 남으면 저장소 자신의 tsc와 type-aware lint도 같은 tsconfig에서 같은 `any`를 본다. 그래서 `any`에서 이어지는 진단도 CODEYE 환경의 부산물이 아니다.
-- 대안: 7016을 공백 코드에서 빼거나 `noImplicitAny`를 끄는 안은 저장소의 설정을 바꾸고 다른 암묵적 any 진단까지 지운다.
-- 한계: 의존성 받기가 `@types` 패키지만 빠뜨린 실행(개발 의존성을 받지 않은 설치)에서는 `any`에서 이어지는 진단이 저장소 자신의 실행에는 없을 수 있다. 규칙 팩 버전은 올리지 않았다(규칙 선택과 플래그가 같다).
+  - 소유자 프로젝트 둘에서 정적 분석 기본 목록에 남은 tsc 타입 진단 10건(TS2345·TS2769·TS2322)을 의존성을 받은 저장소에서 다시 확인했다. 저장소의 컴파일러(TypeScript 5.9.3과 5.8.3)는 0건, CODEYE가 쓴 6.0.3은 3건과 7건을 냈다. 열 건 모두 판의 차이에서 온 진단이고 그 저장소의 관리자가 볼 수 없는 결과였다([평가 결과](EVALUATION-RESULTS.md#코드-정리를-접은-뒤2026-12-15)).
+  - 범위가 검사한 판을 허용하면 저장소도 그 판으로 빌드할 수 있으므로 차이라고 말할 근거가 없다. 그래서 판 줄을 벗어날 때만 접는다.
+  - type-aware ESLint의 진단은 규칙이 타입 정보를 쓸 뿐 컴파일러 판의 차이에서 왔다는 근거가 없다. 측정한 열 건도 모두 tsc였다.
+- 대안:
+  - 7016을 공백 코드에서 빼거나 `noImplicitAny`를 끄는 안은 저장소의 설정을 바꾸고 다른 암묵적 any 진단까지 지운다.
+  - 저장소가 설치한 컴파일러(`node_modules/typescript`)를 실행하는 안: 저장소의 판으로 검사하므로 접을 필요가 없어진다. 다만 대상 저장소가 받은 코드를 플랫폼 도구로 실행하게 되고, 판마다 다른 출력을 어댑터가 읽어야 한다. 지금은 고정한 판을 자료로 읽어 접는 데서 멈춘다.
+  - 판이 다르면 tsc 작업을 실행하지 않는 안: 판이 달라도 대부분의 진단은 같으므로 결과를 잃는다. 접으면 한 번 펼쳐 볼 수 있다.
+- 한계:
+  - 의존성 받기가 `@types` 패키지만 빠뜨린 실행(개발 의존성을 받지 않은 설치)에서는 `any`에서 이어지는 진단이 저장소 자신의 실행에는 없을 수 있다.
+  - 판이 다른 작업의 진단은 저장소의 컴파일러도 내는 것까지 모두 접힌다. 판이 같거나 범위가 허용하는 작업의 진단 가운데 판의 차이에서 온 것은 접히지 않는다.
+  - 풀 리퀘스트 실행은 base 리비전의 고정을 읽지 않는다.
+  - Rust 도구 모음(`rust-toolchain.toml`)과 type-aware ESLint에는 같은 규칙이 없다.
+  - TS7016 처리의 규칙 팩 버전은 올리지 않았다(규칙 선택과 플래그가 같다).
 - 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)

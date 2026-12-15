@@ -11,20 +11,28 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// LimCompilerVersionDiffers is the limitation of a type-checking task (tsc,
-// type-aware ESLint) run with a TypeScript release whose major.minor is not
-// the one the repository pins (docs/ANALYZERS.md#저장소와-다른-컴파일러-판,
-// docs/DECISIONS.md A163). The envelope property PropRepositoryTypeScript
-// holds the repository's version; the report folds the task's diagnostics.
+// LimCompilerVersionDiffers is the limitation of a tsc task run with a
+// TypeScript release the repository's pin excludes (docs/ANALYZERS.md
+// #저장소와-다른-컴파일러-판, docs/DECISIONS.md A163). The envelope property
+// PropRepositoryTypeScript holds the repository's version; the report shows
+// both versions and folds the task's diagnostics. Type-aware ESLint does not
+// record it.
 const LimCompilerVersionDiffers = "compiler_version_differs"
 
 // PropRepositoryTypeScript is the envelope property with the TypeScript
 // version (major.minor, or major) the repository pins.
 const PropRepositoryTypeScript = "repository_typescript"
 
+// maxSpec bounds the package.json specifier the parser looks at.
+const maxSpec = 64
+
 var (
-	versionPrefix = regexp.MustCompile(`^\s*(?:[~^=]|>=|v)*\s*([0-9]+)(?:\.([0-9]+|[xX*]))?`)
-	pnpmVersion   = regexp.MustCompile(`(?m)^\s+typescript:\s*\n\s+specifier:[^\n]*\n\s+version:\s*'?([0-9]+)\.([0-9]+)\.`)
+	// versionPrefix is a whole single-version specifier: an optional ^, ~,
+	// = or v, then major[.minor[.patch]] where minor and patch may be x or
+	// *, then an optional prerelease. Ranges with an operator such as >=, a
+	// union (||), * or a tag do not match.
+	versionPrefix = regexp.MustCompile(`^(\^|~|=|v)?([0-9]{1,4})(?:\.([0-9]{1,4}|[xX*])(?:\.(?:[0-9]{1,4}|[xX*]))?)?(?:-[0-9A-Za-z.-]{1,32})?$`)
+	pnpmVersion   = regexp.MustCompile(`(?m)^\s+typescript:\s*\n\s+specifier:[^\n]{0,64}\n\s+version:\s*'?([0-9]{1,4})\.([0-9]{1,4})\.[0-9]{1,4}\b`)
 )
 
 // RepositoryTypeScript is the TypeScript version the repository pins for the
@@ -35,7 +43,8 @@ var (
 // agreeing), the resolved version instead of the range. It is major.minor
 // ("5.8"), or the major alone for a range that names no minor ("^5"), and ""
 // when nothing pins a version (a tag, a workspace or alias specifier, no
-// typescript dependency). Nothing is run.
+// typescript dependency, a range such as ">=5" or "^5 || ^6" that names no
+// single major). Nothing is run.
 func RepositoryTypeScript(snapshotDir string, files map[string]source.Entry, dir string) string {
 	for d := dir; ; d = path.Dir(d) {
 		if spec, ok := packageTypeScript(snapshotDir, files, Join(d, "package.json")); ok {
@@ -109,6 +118,9 @@ func lockedTypeScript(snapshotDir string, files map[string]source.Entry, dir str
 
 // exactVersion is the major.minor of a resolved version ("5.8.3").
 func exactVersion(v string) string {
+	if len(v) > maxSpec {
+		return ""
+	}
 	parts := strings.SplitN(v, ".", 3)
 	if len(parts) < 2 || !digits(parts[0]) || !digits(parts[1]) {
 		return ""
@@ -116,27 +128,37 @@ func exactVersion(v string) string {
 	return parts[0] + "." + parts[1]
 }
 
-// rangeVersion is the major.minor (or major) of the lowest version a
-// package.json range names; "" for anything else.
+// rangeVersion is what a single-version package.json specifier allows: the
+// major.minor for an exact version, = or v, a tilde, or a caret on major 0
+// ("~5.8.3", "5.8.3", "^0.9.1"); the major alone for a caret or a version
+// without a numeric minor ("^5.8.0", "5", "5.x"). Anything else, including
+// >=, ||, *, "latest" and over-long input, is "": no single release line,
+// so no difference can be claimed.
 func rangeVersion(spec string) string {
-	if strings.ContainsAny(spec, ":/|") || strings.Contains(spec, " - ") {
+	spec = strings.TrimSpace(spec)
+	if len(spec) > maxSpec {
 		return ""
 	}
 	m := versionPrefix.FindStringSubmatch(spec)
 	if m == nil {
 		return ""
 	}
-	if m[2] == "" || !digits(m[2]) {
-		return m[1]
+	op, major, minor := m[1], m[2], m[3]
+	if !digits(minor) || (op == "^" && major != "0") {
+		return major
 	}
-	return m[1] + "." + m[2]
+	return major + "." + minor
 }
 
-func digits(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
+// digits reports a numeric version part of at most four digits.
+func digits(s string) bool {
+	return s != "" && len(s) <= 4 && strings.Trim(s, "0123456789") == ""
+}
 
 // CompilerDiffers reports a repository version (RepositoryTypeScript) that
-// is not the checked compiler's: major.minor against major.minor, or the
-// major alone when the repository names only a major.
+// excludes the checked compiler: major.minor against major.minor, or the
+// major alone when the repository names only a major. An empty or
+// unparsable version on either side is no difference.
 func CompilerDiffers(repository, checked string) bool {
 	if repository == "" || checked == "" {
 		return false

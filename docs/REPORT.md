@@ -556,12 +556,13 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `less_complex` | 덜 복잡한 함수 | 복잡도 결과 중 제품 코드에서 가장 복잡한 함수 10개(`ComplexityDefaultTop`) 밖이다. |
 | `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. |
 | `merged_into_ai_item` | AI 항목으로 합침 | 분류가 문제로 본 묶음이 기본 목록의 AI 항목이 되었다. 그 AI 항목이 이 진단을 대신한다. |
+| `compiler_version_differs` | 저장소와 다른 컴파일러 판 | 생성기 37부터. 진단을 낸 tsc 작업이 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사했다. 같은 작업에 두 판을 적은 정적 분석 공백 한 줄이 있고, 그 줄이 있는 작업의 진단만 접는다. 저장소의 컴파일러는 내지 않을 수 있는 진단이다. 저장소의 범위가 검사한 판을 허용하면(`>=5`, `^5 \|\| ^6`, `*`, `latest`) 접지 않는다. type-aware ESLint는 접지 않는다([저장소와 다른 컴파일러 판](ANALYZERS.md#의존성-공백), [A163](DECISIONS.md)). |
 | `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. |
 | `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. |
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |
 | `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. |
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
-| `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다: ESLint `meta.type`의 `suggestion`·`layout`, clippy `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 제외), gofmt, rustdoc, 그리고 모든 도구의 쓰지 않는 지역 변수·인자·import. 쓰지 않는 코드(`U1000`, `dead_code`)와 분석기 심각도 표가 중간 이상 계열로 이름 붙인 규칙은 남는다. 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리), 결정은 [A161](DECISIONS.md)이다. 생성기 36 리비전은 이 이유를 갖지 않고 저장된 등급 그대로 읽는다. |
+| `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다: ESLint `meta.type`의 `suggestion`·`layout`, clippy `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 제외), gofmt, rustdoc, 그리고 모든 도구의 쓰지 않는 지역 변수·인자·import. 쓰지 않는 코드(`U1000`, `dead_code`)는 남는다. CODEYE 심각도 표는 이 구분을 바꾸지 않지만, 보안 계열 규칙(`injection`, `security_weakness`)과 보안 범주 발견의 결과는 도구 분류와 관계없이 남는다. 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리), 결정은 [A161](DECISIONS.md)이다. 생성기 36 리비전은 이 이유를 갖지 않고 저장된 등급 그대로 읽는다. |
 | `unreviewed` | 미검토 | 검증이 닿지 않은 AI 후보다. |
 
 **오탐 목록**(`NoisyRules`)은 규칙의 설계 때문에 기본 목록에서 틀린 결과가 맞은 결과보다 훨씬 많다고 잰 규칙만 담는다. 한 프로젝트 사정으로 넣지 않는다. 항목마다 이유와 측정을 적고, 기본 목록을 다시 잴 때마다 목록을 다시 본다.

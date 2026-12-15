@@ -12,7 +12,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gofmtcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
@@ -333,6 +332,9 @@ type gradeContext struct {
 	// compiler are the task keys whose tool row records that the task
 	// checked with another TypeScript release than the repository pins.
 	compiler map[string]bool
+	// security are the observations of tool findings in the security
+	// category.
+	security map[string]bool
 }
 
 // gradeResults stores the grade of every observation and finding. It runs
@@ -343,10 +345,22 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Findings {
 		byID[r.Findings[i].ID] = &r.Findings[i]
 	}
-	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}}
-	for _, t := range r.Coverage.Tools {
-		if slices.Contains(t.Limitations, jsts.LimCompilerVersionDiffers) {
-			c.compiler[t.TaskKey] = true
+	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
+	// The diagnostics of a task are folded for its compiler version only
+	// when the report shows both versions on that task's gap line: the same
+	// condition decides the line and the grade.
+	for _, g := range r.Gaps {
+		if key, _, ok := strings.Cut(deref(g.Subject), " · TypeScript "); ok && g.Code == GapCompilerVersionDiffers {
+			c.compiler[key] = true
+		}
+	}
+	// Tool findings in the security category: their observations are never
+	// tidy-up.
+	for _, f := range r.Findings {
+		if f.Category == "security" {
+			for _, id := range f.ObservationIDs {
+				c.security[id] = true
+			}
 		}
 	}
 	if r.CodeReview != nil && r.CodeReview.DiagnosticTriage != nil {
@@ -518,7 +532,7 @@ func (c gradeContext) observation(o Observation) string {
 	if o.Tool == python.BanditID && (o.RawSeverity != nil && strings.EqualFold(*o.RawSeverity, "low") || o.RawConfidence != nil && strings.EqualFold(*o.RawConfidence, "low")) {
 		return RefLowSeverity
 	}
-	if tidyUp(o) {
+	if !c.security[o.ID] && tidyUp(o) {
 		return RefTidyUp
 	}
 	return ""
@@ -536,9 +550,13 @@ func (c gradeContext) observation(o Observation) string {
 //     reportUnusedImport/reportUnusedVariable). Unused code (Staticcheck
 //     U1000, rustc dead_code, tsc TS6138, ESLint no-unreachable) is not.
 //
-// The tool's own category decides alone: CODEYE's severity table does not
-// outrank it (as for bandit's grade, A143). A rule the tables do not name is
-// not tidy-up.
+// The tool's own category decides: CODEYE's severity table does not outrank
+// it (as for bandit's grade, A143), with one narrow guard. Tidy-up is
+// hygiene, and a security rule is not hygiene whatever the tool calls it: a
+// rule the analyzer's severity table puts in a security family (injection,
+// security weakness), or a finding in the security category (the caller
+// checks that), is never tidy-up. A rule the tables do not name is not
+// tidy-up.
 func tidyUp(o Observation) bool {
 	tidy := false
 	switch o.Tool {
@@ -557,8 +575,11 @@ func tidyUp(o Observation) bool {
 	case tsc.AnalyzerID:
 		tidy = tsc.Tidy(o.RuleID)
 	}
-	return tidy
+	return tidy && !slices.Contains(securityFamilies, severity.RuleFamily(builtin.SeverityTables(), o.Tool, o.RuleID))
 }
+
+// securityFamilies are the severity families of security rules (A161).
+var securityFamilies = []string{"injection", "security_weakness"}
 
 // ruffDefault is ruff's own default rule selection (ruff 0.x: E4, E7, E9, F).
 var ruffDefault = []string{"E4", "E7", "E9", "F"}

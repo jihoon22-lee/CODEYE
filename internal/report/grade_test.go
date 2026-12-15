@@ -837,9 +837,9 @@ func TestProviderSecretsStayOnTheDefaultListInTestCode(t *testing.T) {
 
 // TC-1377: tidy-up follows each tool's own category of the rule and the
 // unused local names and imports of every tool, whatever family CODEYE's
-// severity table gives the rule; unused code, defect categories and a rule
-// no table names stay on the default list. The other reference reasons come
-// first.
+// severity table gives the rule, except a security family or a finding in
+// the security category; unused code, defect categories and a rule no table
+// names stay on the default list. The other reference reasons come first.
 func TestTidyUpClassification(t *testing.T) {
 	cases := []struct {
 		tool, rule, want string
@@ -854,7 +854,9 @@ func TestTidyUpClassification(t *testing.T) {
 		{"javascript.eslint", "@typescript-eslint/no-unused-vars", RefTidyUp},
 		{"javascript.eslint_typed", "@typescript-eslint/no-unnecessary-type-assertion", RefTidyUp},
 		// ESLint problems stay; suggestions go whatever family CODEYE's
-		// severity table gives them (empty block, rejection reason, eval).
+		// severity table gives them (empty block, rejection reason), except
+		// a security family: eval-like rules stay whatever the tool calls
+		// them.
 		{"javascript.eslint", "no-useless-assignment", ""},
 		{"javascript.eslint", "no-irregular-whitespace", ""},
 		{"javascript.eslint", "no-unreachable", ""},
@@ -862,7 +864,9 @@ func TestTidyUpClassification(t *testing.T) {
 		{"javascript.eslint", "no-empty", RefTidyUp},
 		{"javascript.eslint", "no-case-declarations", RefTidyUp},
 		{"javascript.eslint", "prefer-promise-reject-errors", RefTidyUp},
-		{"javascript.eslint_typed", "@typescript-eslint/no-implied-eval", RefTidyUp},
+		{"javascript.eslint_typed", "@typescript-eslint/no-implied-eval", ""},
+		{"javascript.eslint", "no-eval", ""}, {"javascript.eslint", "no-implied-eval", ""},
+		{"javascript.eslint", "no-new-func", ""}, {"javascript.eslint", "no-script-url", ""},
 		{"javascript.eslint_typed", "@typescript-eslint/no-unsafe-enum-comparison", RefTidyUp},
 		{"javascript.eslint_typed", "@typescript-eslint/no-floating-promises", ""},
 		{"javascript.eslint", "codeye/program-diagnostics", ""},
@@ -896,6 +900,15 @@ func TestTidyUpClassification(t *testing.T) {
 		if got := g.observation(gradeObs("t", c.tool, "task", c.rule, "src/a.x", 3)); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.tool, c.rule, got, c.want)
 		}
+	}
+	// A tool finding in the security category keeps its observations on
+	// the default list even when the rule is tidy-up by the tool's type.
+	sec := gradeContext{tools: nil, triage: map[string]string{}, top: map[string]bool{}, security: map[string]bool{"s1": true}}
+	if got := sec.observation(gradeObs("s1", "javascript.eslint", "eslint", "prefer-const", "src/a.ts", 3)); got != "" {
+		t.Errorf("security finding folded: %q", got)
+	}
+	if got := sec.observation(gradeObs("s2", "javascript.eslint", "eslint", "prefer-const", "src/a.ts", 3)); got != RefTidyUp {
+		t.Errorf("other observation: %q", got)
 	}
 	// The other reasons come first: test code, the repository's own
 	// choices, an extra check, the noise list.

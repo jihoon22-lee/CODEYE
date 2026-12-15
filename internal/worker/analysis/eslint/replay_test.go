@@ -305,22 +305,19 @@ func TestReplayESLintHostResultDropped(t *testing.T) {
 	}
 }
 
-// TC-1386: the type-aware task records compiler_version_differs when the
-// module pins another TypeScript major.minor than the parser's; the
-// baseline task never does (it asks no type checker).
-func TestReplayESLintCompilerVersion(t *testing.T) {
+// TC-1386: neither ESLint task records compiler_version_differs, even when
+// the module pins another TypeScript than the parser's: the fold is for tsc
+// type diagnostics only (docs/DECISIONS.md A163).
+func TestReplayESLintNoCompilerVersion(t *testing.T) {
 	for _, c := range []struct {
 		name, key string
 		typed     bool
-		pin       string
-		differs   bool
 	}{
-		{"typed-assets", "eslint-typed", true, "~5.8.3", true},
-		{"typed-assets", "eslint-typed", true, "~6.0.3", false},
-		{"clean", "eslint", false, "~5.8.3", false},
+		{"typed-assets", "eslint-typed", true},
+		{"clean", "eslint", false},
 	} {
 		files := replayFiles(t, c.name)
-		files["package.json"] = "{\"name\":\"jsts-case\",\"private\":true,\"devDependencies\":{\"typescript\":\"" + c.pin + "\"}}\n"
+		files["package.json"] = "{\"name\":\"jsts-case\",\"private\":true,\"devDependencies\":{\"typescript\":\"~5.8.3\"}}\n"
 		a := fakeAnalyzer(t, c.typed)
 		fx := packtest.NewFixture(t, "", files, domain.Scope{})
 		r := &jststest.Replay{T: t, Steps: jststest.LoadCapture(t, c.name), Match: func(step jststest.Recorded, s executor.Spec) bool {
@@ -328,9 +325,9 @@ func TestReplayESLintCompilerVersion(t *testing.T) {
 		}}
 		res := packtest.RunTask(t, a, fx.Job, c.key, r)
 		doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
-		if res.Status != domain.TaskSucceeded || slices.Contains(doc.Limitations, jsts.LimCompilerVersionDiffers) != c.differs ||
-			(doc.Target.Properties[jsts.PropRepositoryTypeScript] != "") != c.differs {
-			t.Fatalf("%s pin %s: %s limitations %v properties %v", c.name, c.pin, res.Status, doc.Limitations, doc.Target.Properties)
+		if res.Status != domain.TaskSucceeded || slices.Contains(doc.Limitations, jsts.LimCompilerVersionDiffers) ||
+			doc.Target.Properties[jsts.PropRepositoryTypeScript] != "" {
+			t.Fatalf("%s: %s limitations %v properties %v", c.name, res.Status, doc.Limitations, doc.Target.Properties)
 		}
 	}
 }

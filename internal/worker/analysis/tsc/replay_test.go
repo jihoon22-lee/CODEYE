@@ -211,11 +211,12 @@ func TestReplayTscHostDiagnosticsWithheld(t *testing.T) {
 	}
 }
 
-// TC-1385: a module whose package.json pins another TypeScript major.minor
-// than the tsc that ran records compiler_version_differs and the pinned
-// version; the same run with a matching pin, or with none, records neither.
+// TC-1385: a module whose package.json pins a TypeScript line that excludes
+// the tsc that ran records compiler_version_differs and the pinned version;
+// the same run with a pin the compiler satisfies (a matching line, >=5,
+// ^5 || ^6, *, latest), or with none, records neither.
 func TestReplayTscCompilerVersion(t *testing.T) {
-	for pin, differs := range map[string]bool{"~5.8.3": true, "^6.0.0": false, "": false} {
+	for pin, differs := range map[string]bool{"~5.8.3": true, "^5.8.0": true, "^6.0.0": false, ">=5": false, "^5 || ^6": false, "*": false, "latest": false, "": false} {
 		files := replayFiles(t, "clean")
 		if pin != "" {
 			files["package.json"] = "{\"name\":\"jsts-case\",\"private\":true,\"devDependencies\":{\"typescript\":\"" + pin + "\"}}\n"
@@ -234,7 +235,7 @@ func TestReplayTscCompilerVersion(t *testing.T) {
 		res := packtest.RunTask(t, a, fx.Job, "tsc", r)
 		doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
 		got := slices.Contains(doc.Limitations, jsts.LimCompilerVersionDiffers)
-		if res.Status != domain.TaskSucceeded || got != differs || (doc.Target.Properties[jsts.PropRepositoryTypeScript] == "5.8") != differs {
+		if res.Status != domain.TaskSucceeded || got != differs || (doc.Target.Properties[jsts.PropRepositoryTypeScript] != "") != differs {
 			t.Fatalf("pin %q: %s limitations %v properties %v", pin, res.Status, doc.Limitations, doc.Target.Properties)
 		}
 	}

@@ -68,11 +68,8 @@ const outsideProgram = "was not found in any of the provided project(s)"
 const tsconfigUnparsed = "Unable to parse the specified 'tsconfig' file"
 
 type assembleInput struct {
-	Typed     bool
-	ManagedJS bool
-	// RepositoryTypeScript is the TypeScript version the repository pins
-	// (jsts.RepositoryTypeScript), "" when it pins none.
-	RepositoryTypeScript    string
+	Typed                   bool
+	ManagedJS               bool
 	TaskKey, ManifestDigest string
 	Module                  jsts.Module
 	Patterns                []string
@@ -249,11 +246,6 @@ func assemble(in assembleInput) obsdoc.Document {
 				addLim(&limitations, "tool_version_untested")
 			}
 		}
-	}
-	// The type-aware rules ask the operator's TypeScript checker.
-	if in.Typed && !in.ManagedJS && jsts.CompilerDiffers(in.RepositoryTypeScript, in.Plugins.typescript.Version) {
-		addLim(&limitations, jsts.LimCompilerVersionDiffers)
-		doc.Target.Properties[jsts.PropRepositoryTypeScript] = in.RepositoryTypeScript
 	}
 
 	var st stream
