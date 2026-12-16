@@ -33,6 +33,6 @@ describe('gap labels', () => {
     ]);
     expect(groups).toHaveLength(2);
     expect(groups[0]!.toolchain).toEqual({ required: '1.27.5', node: '1.27.4' });
-    expect(t.sections.toolchainNote('1.27.5', '1.27.4')).toBe('모듈은 Go 1.27.5를 요구하고 노드의 Go는 1.27.4입니다');
+    expect(t.sections.toolchainNote('1.27.5', '1.27.4')).toBe('모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다');
   });
 });

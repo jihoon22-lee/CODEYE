@@ -21,7 +21,7 @@ func TestToolchainGapNamesBothVersions(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("the example has %d go-vet.m02 toolchain gaps", n)
 	}
-	const sentence = "모듈은 Go 1.27.5를 요구하고 노드의 Go는 1.27.4입니다"
+	const sentence = "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"
 	for _, detail := range []string{DetailSummary, DetailFull} {
 		md, html := renderBoth(t, r, detail)
 		for name, out := range map[string]string{"markdown": md, "html": html} {

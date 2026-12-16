@@ -618,7 +618,7 @@ export const reportKo = {
     noFindingsPartial: '검사한 범위에서 발견이 없습니다.',
     gapsLead: '분석하지 못했거나 일부만 분석한 범위입니다.',
     noGaps: '분석 공백이 없습니다.',
-    toolchainNote: (required: string, node: string) => `모듈은 Go ${required}를 요구하고 노드의 Go는 ${node}입니다`,
+    toolchainNote: (required: string, node: string) => `모듈이 요구하는 Go는 ${required}, 노드의 Go는 ${node}입니다`,
     compilerVersionNote: (repository: string, checked: string) => `저장소는 TypeScript ${repository}, 검사는 ${checked}`,
     gapLabels: {
       tests_not_run: '확인된 테스트 결과 없음',
