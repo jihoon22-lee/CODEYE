@@ -1,6 +1,6 @@
 # 아키텍처
 
-관리 서버는 사용자·프로젝트 권한과 작업 큐를 관리한다. 노드 에이전트는 워커를 실행하고, 워커는 플랫폼 계정으로 확보한 소스에서 분석 결과를 만든다. 실행 정책은 [실행](EXECUTION.md), 분석기와 모델의 입력은 [분석기](ANALYZERS.md)와 [모델 검토](REVIEW.md)에 있다.
+관리 서버는 사용자·프로젝트 권한과 작업 큐를 관리한다. 노드 에이전트는 워커를 실행하고, 워커는 플랫폼 계정으로 확보한 소스에서 분석 결과를 만든다. 실행 정책은 [실행](EXECUTION.md), 분석기와 모델의 입력은 [분석기](ANALYZERS.md)와 [AI 코드 검토](REVIEW.md)에 있다.
 
 **차례**: [배치](#배치) · [기술 선택](#기술-선택) · [구성 요소와 코드 위치](#구성-요소와-코드-위치) · [불변조건](#불변조건) · [데이터 흐름](#데이터-흐름) · [분석 파이프라인](#분석-파이프라인) · [상태 전이](#상태-전이) · [소스 확보와 스냅샷](#소스-확보와-스냅샷) · [모듈·환경·문서 탐색](#모듈환경문서-탐색) · [의존성 준비](#의존성-준비) · [진행 단계 판정](#진행-단계-판정) · [데이터 모델](#데이터-모델)
 
@@ -63,7 +63,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | 검토 엔진 | 문맥·지침 팩·탐색·반증 | [worker/review](../internal/worker/review), [worker/opencode](../internal/worker/opencode) |
 | 기존 테스트 | 테스트 진입점·실행·구조화 케이스·소스 위치 | [worker/testexec](../internal/worker/testexec) |
 | 진행 단계 | 저장 기록에서 단계 상태 계산 | [progress](../internal/progress) |
-| 발견 비교·사람 판정 | fingerprint, run 비교, 판정 | [history](../internal/history) |
+| 발견 비교·사람의 판정 | fingerprint, run 비교, 판정 | [history](../internal/history) |
 | 보고서 | 구조화 결과에서 웹·Markdown·HTML·JSON·SARIF, 발견의 수정 요청문과 GitHub 이슈 | [reportsvc](../internal/reportsvc), [report](../internal/report), [web/src](../web/src) |
 | GitHub 연동 | 플랫폼 계정, PR 조회, 저장소 웹훅·결과 댓글 | [github](../internal/github), [httpapi](../internal/httpapi) |
 
@@ -100,13 +100,13 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | discover | 모듈 지도·환경 사실·문서 맥락 | 문서 없음은 정상, 읽지 못한 범위 표시 | 구현 |
 | prepare | 실행 사본·런타임·도구 manifest, 모듈별 의존성 기록 | 의존성 준비 실패는 그 task만 끝내고 분석 계속 | Go·Rust·JS/TS·Python·Java(Maven) 의존성 받기 구현, C/C++는 CMake configure로 compile DB만 만든다(저장소 코드 실행 허가 필요). C/C++ 의존성 받기와 빌드는 설계 계약(미구현) |
 | analyze | 도구 observation, 맥락 중심 가설 | task별 제한시간과 부분 실패 | 구현 |
-| verify | 지지·기각·보류와 반대 근거 | 예산 종료 시 미검증 유지 | 구현 |
+| verify | 지지·기각·보류와 반대 근거 | 예산 종료 시 미검토 유지 | 구현 |
 | test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | `with-tests`에서 구현, Linux 전용 loopback 필요 |
 | finalize | 결과 manifest, 산출물 확정, 프로세스 정리 확인 | 정리 미확인은 `recovery_required` | 구현 |
 | synthesize | 발견 집계와 범위·한계 | 검증한 근거를 사용 | 구현 |
 | report | 구조화 보고서와 JSON·Markdown·HTML·SARIF 내보내기, 발견의 수정 요청문·이슈 본문 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
 
-`deep-review`는 계획을 확정한 뒤 탐색(`env.discover`, `docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, 모델 검토 순으로 작업을 실행한다. `with-tests`는 기존 테스트 작업(`test.*`)을 추가한다. 모델 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+`deep-review`는 계획을 확정한 뒤 탐색(`env.discover`, `docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, AI 코드 검토 순으로 작업을 실행한다. `with-tests`는 기존 테스트 작업(`test.*`)을 추가한다. AI 코드 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### task 계획 계약
 
@@ -174,7 +174,7 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 - `completed`·`partial`은 `finalizing`에서만 간다. 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 `completed`나 `partial`을 정한다([보고서](REPORT.md)).
 - `completed`는 요청한 필수 작업이 성공하고 산출물이 게시된 상태다. `partial`은 읽을 수 있는 결과가 있으나 필수 작업 일부가 수행되지 않은 상태다. `failed`는 입력 확보 실패 등으로 의미 있는 결과가 없는 상태다. 탐색만 성공하고 정적 분석이 모두 실패한 실행도 탐색 사실이 남으므로 `partial`이다.
 - 선택 작업의 실패도 보고서에 드러낸다.
-- `quality_verdict`(`attention_required`, `no_actionable_findings`, `inconclusive`)는 run 상태와 별개다. 필수 범위가 빠지면 결함 후보가 있더라도 완전한 품질 판정으로 표현하지 않는다. 주요 발견과 판정 보류를 함께 표시할 수 있다. 판정 규칙은 [보고서](REPORT.md)에 있다. 이 필드는 안전 인증이 아니다.
+- `quality_verdict`(`attention_required`, `no_actionable_findings`, `inconclusive`)는 run 상태와 별개다. 필수 범위가 빠지면 결함 후보가 있더라도 완전한 결론으로 표현하지 않는다. 주요 발견과 판정 보류를 함께 표시할 수 있다. 판정 규칙은 [보고서](REPORT.md)에 있다. 이 필드는 안전 인증이 아니다.
 
 ### task 상태
 
@@ -209,7 +209,7 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 
 ### 발견 상태
 
-`finding.validation`(`unreviewed`, `supported`, `reproduced`, `refuted`, `inconclusive`)과 사용자 처리 상태(`disposition`)는 서로 독립이다. 정의와 사람 판정은 [보고서](REPORT.md)에 있다.
+`finding.validation`(`unreviewed`, `supported`, `reproduced`, `refuted`, `inconclusive`)과 사용자 처리 상태(`disposition`)는 서로 독립이다. 정의와 사람의 판정은 [보고서](REPORT.md)에 있다.
 
 ## 소스 확보와 스냅샷
 
@@ -249,7 +249,15 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 | 하위의 `venv`·`.venv` | 그 안에 `pyvenv.cfg`가 있을 때만(로컬은 파일 확인, Git은 트리 경로 확인) | `generated_or_cache` |
 | credential 디렉터리 | `.ssh`, `.aws`, `.gnupg`, `.docker`, `.kube`, `.azure`, `.gcloud` | `credential_directory` |
 | 경로 구성 요소 이름 | `.env`, `.env.*`(`.env.example`·`.env.sample` 제외), `*.pem`, `*.key`, `id_rsa`, `id_ed25519` | `secret_file_policy` |
-| 파일 이름 | `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`, `.pgpass`, `.htpasswd`, `htpasswd`, `.dockercfg`, `kubeconfig`, `.vault_pass`, `.vault-pass`, `id_dsa`, `id_ecdsa`, 파일 `credentials`, `credentials.{json,yml,yaml,toml,ini}`, `secrets.{json,yml,yaml,toml,ini}`, `service-account*`·`service_account*`·`serviceaccount*` JSON, `*.p12`, `*.pfx`, `*.pkcs12`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ppk`, `*.tfstate`, `*.tfstate.backup`, `*.tfvars` | `secret_file_policy` |
+| 파일 이름 | 인증정보를 담는 설정·키 저장소 파일. 목록은 표 아래 | `secret_file_policy` |
+
+`secret_file_policy`가 이름으로 막는 파일:
+
+- 패키지·접속 설정: `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.netrc`, `_netrc`, `.git-credentials`, `.pypirc`, `.pgpass`, `.htpasswd`, `htpasswd`, `.dockercfg`, `kubeconfig`, `.vault_pass`, `.vault-pass`
+- SSH 키: `id_dsa`, `id_ecdsa`
+- 인증정보 파일: 파일 `credentials`, `credentials.{json,yml,yaml,toml,ini}`, `secrets.{json,yml,yaml,toml,ini}`, `service-account*`·`service_account*`·`serviceaccount*` JSON
+- 키 저장소: `*.p12`, `*.pfx`, `*.pkcs12`, `*.jks`, `*.keystore`, `*.kdbx`, `*.ppk`
+- Terraform 상태·변수: `*.tfstate`, `*.tfstate.backup`, `*.tfvars`
 
 - `internal/build`, `src/dist`, `cmd/target` 같은 소스 패키지와 `credentials`라는 이름의 디렉터리(SDK 패키지 등)는 유지한다.
 - 정책에 걸리지 않는 이름의 비밀 파일은 복사된다. 이 정책이 그것을 막는다고 주장하지 않는다.
@@ -546,7 +554,7 @@ task key와 단계의 대응:
 
 새 task 상태를 추가하지 않는다. `skipped_policy`와 통제된 사유 코드를 함께 쓴다. 사유 코드는 task의 `reason`에 저장하고 화면은 코드별 문구로 표시한다.
 
-| 사유 코드 | 의미 | 모델 검토 성공으로 셈 | 단계를 낮춤 |
+| 사유 코드 | 의미 | AI 코드 검토 성공으로 셈 | 단계를 낮춤 |
 |---|---|---|---|
 | `model_source_not_approved` | 소스의 모델 전송 미승인(정책 제외) | 아니오 | 예 |
 | `no_documents` | 스냅샷 범위에 문서가 없어 문서 역할 생략 | 아니오 | 아니오 |
@@ -611,7 +619,7 @@ task key와 단계의 대응:
 | [0005](../migrations/sql/0005_reports.sql) | `reports`, `report_rejections` | attempt와 입력 digest에 묶인 불변 보고서 리비전과 게시 거부 |
 | [0006](../migrations/sql/0006_task_stages.sql) | `tasks.stage`·`started_at`·`finished_at`, `events_lifecycle_idx` 부분 색인 | task 표시 단계(한 번만 기록), 서버가 수용한 시작·종료 DB 시각, 실행 수명 이벤트 색인. 기존 행은 backfill하지 않는다. |
 | [0007](../migrations/sql/0007_schedules_and_plan_progress.sql) | `schedules`, `schedule_occurrences`, `runs.schedule_id`·`scheduled_for`, `tasks.weight`·`created_sequence` | 예약과 occurrence(유일 키, 결정 뒤 불변), run의 예약 출처, task 가중치·생성 순번(한 번 기록) |
-| [0008](../migrations/sql/0008_finding_reviews.sql) | `finding_reviews` | fingerprint별 사람 판정 version(이유 필수, 만료, 경로 범위, 멱등 키, 수정·삭제·truncate 거부) |
+| [0008](../migrations/sql/0008_finding_reviews.sql) | `finding_reviews` | fingerprint별 사람의 판정 version(이유 필수, 만료, 경로 범위, 멱등 키, 수정·삭제·truncate 거부) |
 | [0009](../migrations/sql/0009_storage_quota.sql) | `nodes.storage_quota_exceeded`(영역 배열, 기본 빈 배열), `scheduler_limits.artifact_quota_bytes`(NULL 또는 양수) | 저장 영역 상한. 기존 행은 "한도 없음·초과 없음"으로 읽힌다. |
 | [0010](../migrations/sql/0010_accounts_and_audit.sql) | `users.username`(대소문자 무시 유일, 한 번 정하면 불변)·`is_admin`·`must_change_password`·`password_kdf`·`password_iterations`·`password_salt`·`password_hash`·`password_set_at`, `auth_secrets`(설치별 제한 키 한 행, 불변), `auth_throttle`, `audit_events`(추가 전용, 수정·삭제·truncate 거부) | 로컬 계정과 관리자, DB에 둔 로그인 제한, 통합 감사 기록. 기존 사용자는 사용자 이름·비밀번호 없는 비관리자 로그인 링크 사용자로 남는다. |
 | [0011](../migrations/sql/0011_link_attribution_and_throttle.sql) | `auth_launch_tokens.issued_by`·`purpose`(불변), `auth_sessions.link_issued_by`(불변)·`password_required`(true→false만), `users.password_reset_at`·`password_reset_by`(둘 다 있거나 둘 다 없음), `auth_throttle` 재생성(scope `pair`·`client`, 지연 종료 시각 없음, `last_failure_at` 색인), 감사 action 추가 | 로그인 링크 발급자와 재설정 알림, (이름, 주소) 쌍 중심 로그인 제한. 발급자를 모르는 쓰지 않은 이전 링크는 끝내고 이전 카운터는 버린다. |
@@ -656,7 +664,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 ### 이전 결과 비교
 
 - fingerprint는 줄 번호만으로 식별하지 않는다. 코드 이동·rename은 후보 매칭으로 다루고 애매하면 자동 확정하지 않는다.
-- 비교 상태 `new`, `persisting`, `changed`, `absent_unverified`, `resolved_observed`와 그 판정 규칙, 사람 판정 적용은 [보고서](REPORT.md)에 있다. `fixed_by_user`는 사용자의 주장이며 비교 상태와 별개다.
+- 비교 상태 `new`, `persisting`, `changed`, `absent_unverified`, `resolved_observed`와 그 판정 규칙, 사람의 판정 적용은 [보고서](REPORT.md)에 있다. `fixed_by_user`는 사용자의 주장이며 비교 상태와 별개다.
 - branch·build variant가 다른 결과를 기본 비교 대상으로 고르지 않는다. suppressed 항목도 원시 통계와 변경 추적에서 지우지 않는다.
 
 ### 보고서 리비전
@@ -673,7 +681,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - snapshot 연결은 null → 확정 ID로 한 번만 허용한다. 같은 digest 재전송은 허용하고, 다른 입력으로 교체·해제하지 않는다. 바꾸려면 새 run을 만든다.
 - 상태 변경, 이벤트, 필요한 claim·enqueue는 한 트랜잭션이다. 이벤트 삽입이 실패하면 상태 변경도 rollback한다. artifact bytes 업로드는 DB 트랜잭션 밖이다.
 - lease epoch를 만족하지 않는 완료·근거·보고서 finalize 요청은 거부한다.
-- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다).
+- 식별자·hash·한 번 고정한 값은 트리거로 불변이다. 이벤트·보고서·사람의 판정·예약 occurrence는 수정·삭제·truncate를 거부한다. 예약(schedule) 정의, 자원 예약(`capacity_reservations`), 노드 명령 행도 삭제를 거부한다(조용히 0행 처리하지 않는다).
   - 예외는 프로젝트 삭제뿐이다. 그 트랜잭션이 `codeye.purge_project` 설정에 프로젝트 ID를 두면 그 프로젝트의 행(자원 예약은 해제된 것만)의 DELETE만 통과하고 수정·truncate와 다른 프로젝트의 행은 그대로 거부된다.
   - 소속은 `project_id` 열이 없는 표에서 부모(run, attempt, 예약)로 확인한다(A83).
   - 감사 행은 INSERT 때 `project_id`가 있는 프로젝트를 가리켜야 한다(삭제 기록 `project.deleted`만 예외). 그 trigger는 복원(pg_restore)에서 데이터 다음에 만들어지므로 지운 프로젝트의 옛 행도 그대로 복원되고, 그 행은 프로젝트 경로가 404여서 관리자의 `GET /audit`에서만 읽힌다.

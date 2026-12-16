@@ -41,8 +41,7 @@
   - 멈춤과 기다림 규칙
   - systemd 259 밖의 판, ARM64
   - 살아 있지만 응답하지 않는 프로세스는 다시 띄우지 않는다.
-- **`codeye upgrade`**([배포판 업그레이드](OPERATIONS.md#codeye-upgrade), [A137](DECISIONS.md)). 실제 사용자 unit에서는 v0.2.1에서 v0.2.2로 올리는 성공 경로 하나(migration 없음)만 확인했다. 아래는 가짜 user manager와 네트워크 없는 컨테이너의 두 배포팩으로만 확인했다.
-  - migration이 일어나는 업그레이드
+- **`codeye upgrade`**([배포판 업그레이드](OPERATIONS.md#codeye-upgrade), [A137](DECISIONS.md)). 실제 사용자 unit으로 띄운 서비스에서 성공 경로를 두 번 확인했다. v0.2.1에서 v0.2.2로 올렸고(migration 없음), v0.2.2에서 v0.2.3으로 올렸다(schema 24 → 26). 아래는 가짜 user manager와 네트워크 없는 컨테이너의 두 배포팩으로만 확인했다.
   - 실패 경로 전부: 멈추기 실패, 시작 실패와 이전 판 되돌림, 끝나지 않은 기록의 이어받기, `--accept-checks`
   - 실제 바꾸기 중의 중단과 끊김
   - systemd 259 밖의 판, ARM64
