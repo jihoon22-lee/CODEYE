@@ -1,4 +1,4 @@
-import type { AnalysisReport, Finding } from './analysisReport';
+import { modelInputSent, type AnalysisReport, type Finding } from './analysisReport';
 import type { Opening, OpeningNote, Sections } from './parseReportSections';
 import { duplicateReadingFindings, overviewFacts, secondaryReviewFinding, sevRank, validationClass } from './reportGroups';
 import { reasonWithHint } from './reasonHints';
@@ -27,6 +27,8 @@ export type ActionPlan = {
   // revision of an earlier builder).
   opening: Opening;
   stored: boolean;
+  // The opening's coverage line as shown (shownCoverage).
+  coverage: OpeningNote[];
   actions: Finding[];
   candidates: Finding[];
   secondary: Finding[];
@@ -120,6 +122,19 @@ export function derivedOpening(report: AnalysisReport, sections: Sections, isDis
   };
 }
 
+// shownCoverage is the opening's coverage line as a graded revision shows it (internal/report
+// shownCoverageNote): the gap count is the one stored gap count, and the notes on files not sent to
+// the AI are left out when nothing was sent.
+function shownCoverage(report: AnalysisReport, opening: Opening): OpeningNote[] {
+  const areas = report.areas;
+  if (!areas) return opening.coverage;
+  return opening.coverage.flatMap(n => {
+    if (n.code === 'analysis_gaps') return areas.gaps > 0 ? [{ ...n, count: areas.gaps }] : [];
+    if (n.code === 'review_scope_not_sent' || n.code === 'review_primary_not_sent') return modelInputSent(report) ? [n] : [];
+    return [n];
+  });
+}
+
 // actionPlan is the opening with its findings. isDisposed says whether a
 // person's current judgement hides a finding. A stored opening only loses such
 // findings from its lists; nothing else is reordered or recounted. A revision
@@ -135,6 +150,7 @@ export function actionPlan(report: AnalysisReport, sections: Sections, isDispose
   const actions = pick(opening.actions);
   return {
     opening, stored, actions,
+    coverage: shownCoverage(report, opening),
     candidates: pick(opening.candidates),
     secondary: pick(opening.secondary),
     mismatches: opening.mismatches.flatMap(index => {

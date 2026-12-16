@@ -137,7 +137,7 @@ export const reportKo = {
     secretsOutcome: (count: number) => `검사에서 보고한 탐지 ${count}건`,
     areaLine: (count: number, reference: number) => `기본 목록 ${n(count)}건${reference > 0 ? ` · 참고 ${n(reference)}건` : ''}`,
     metricsAreas: (structure: string, duplication: string) => `구조: ${structure} · 중복: ${duplication}`,
-    aiNotRun: '실행 안 함', aiNoResult: '실행 안 함 · 받은 결과 없음',
+    aiNotRun: '실행 안 함', aiNoResult: '실행 안 함 · 받은 결과 없음', aiNoModel: '실행 안 함 · 모델 없음',
     gapsCount: (count: number) => `분석 공백 ${n(count)}건`,
     gapsAIOnly: (count: number) => `AI 코드 검토를 실행하지 않아 생긴 공백 ${count}건`,
     staticNoDefault: '기본 목록에 든 진단이 없습니다.', staticNoDefaultPartial: '검사한 범위에서 기본 목록에 든 진단이 없습니다.', staticReferenceFold: '참고로 접은 진단',
@@ -232,6 +232,7 @@ export const reportKo = {
     exposed: 'AI에 보낸 파일',
   },
   calls: '모델 호출 기록',
+  callNotSent: '보내지 않은 요청',
   /** What the model provider answered a call that ended because of it (A136). */
   providerAnswer: (status?: number, error?: string) => `공급자 ${status ? `HTTP ${status}` : '상태 없음'}${error ? ` ${error}` : ''}`,
   providerEarlier: '앞선 호출의 공급자 실패로 보내지 않음',
@@ -584,6 +585,8 @@ export const reportKo = {
     secretsLead: '위치와 규칙만 적고 값은 저장하지 않습니다.',
     noSecrets: '찾은 비밀정보가 없습니다.',
     noSecretsPartial: '검사한 범위에서 찾은 비밀정보가 없습니다.',
+    noSecretsDefault: (n: number) => `기본 목록에 탐지가 없습니다. 참고 ${n}건은 아래에 있습니다.`,
+    noSecretsDefaultPartial: (n: number) => `검사한 범위에서 기본 목록에 탐지가 없습니다. 참고 ${n}건은 아래에 있습니다.`,
     // What a "none found" sentence says when no task of its check completed (checkCoverage.ts).
     check: {
       running: '검사 중입니다.',
@@ -844,6 +847,7 @@ export const reportKo = {
       metrics: (n: number, kinds: number) => `구조·중복 기준 초과 ${n}건(지표 ${kinds}종).`,
       secrets: (n: number, files: number) => `비밀정보 탐지 ${n}건(파일 ${files}개).`,
       gaps: (n: number, kinds: number) => `분석 공백 ${n}건(종류 ${kinds}가지).`,
+      gapsAIOnly: (n: number) => `AI 코드 검토를 실행하지 않아 생긴 공백 ${n}건은 분석 공백 절에 따로 있습니다.`,
       tools: '분석기별 결과',
       rules: '규칙별 진단',
       suppressedRows: (n: number) => `소스의 억제 주석이 숨긴 진단 ${n}건은 규칙별 표에 넣지 않았습니다.`,

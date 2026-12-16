@@ -64,6 +64,7 @@ var Korean = Locale{
 		"reading.area_default_ref":          "기본 목록 %s건 · 참고 %s건",
 		"reading.ai_not_run":                "실행 안 함",
 		"reading.ai_no_result":              "실행 안 함 · 받은 결과 없음",
+		"reading.ai_no_model":               "실행 안 함 · 모델 없음",
 		"reading.gaps_count":                "분석 공백 %s건",
 		"reading.model_scope_label":         "AI 코드 검토 범위",
 		"reading.tests_outcome":             "기존 테스트",
@@ -696,6 +697,8 @@ var koSectionLabels = map[string]string{
 	"secrets.tasks":                                     "탐지 작업",
 	"secrets.none":                                      "찾은 비밀정보가 없습니다.",
 	"secrets.none_partial":                              "검사한 범위에서 찾은 비밀정보가 없습니다.",
+	"secrets.none_default":                              "기본 목록에 탐지가 없습니다. 참고 %d건은 아래에 있습니다.",
+	"secrets.none_default_partial":                      "검사한 범위에서 기본 목록에 탐지가 없습니다. 참고 %d건은 아래에 있습니다.",
 	"secrets.model_input.withheld":                      "탐지된 파일은 AI에 보내지 않았습니다.",
 	"secrets.model_input.screened":                      "AI에 보내기 전에 검사했고 뺀 파일은 없습니다.",
 	"secrets.model_input.not_screened":                  "탐지 작업이 실행되지 않아 AI 입력을 비밀값으로 거르지 않았습니다.",
@@ -790,6 +793,7 @@ var koSectionLabels = map[string]string{
 
 	"gaps.lead":                          "분석하지 못했거나 일부만 분석한 범위입니다.",
 	"gaps.ai_only":                       "AI 코드 검토를 실행하지 않아 생긴 공백 %d건",
+	"gaps.ai_only_line":                  "AI 코드 검토를 실행하지 않아 생긴 공백 %d건은 분석 공백 절에 따로 있습니다.",
 	"gaps.none":                          "분석 공백이 없습니다.",
 	"col.gap":                            "공백",
 	"col.subject":                        "대상",
@@ -999,9 +1003,11 @@ var koSectionLabels = map[string]string{
 	"col.completed":                                          "확인 역할 종료",
 	"col.modules":                                            "모듈",
 
-	"appendix.lead":    "아래는 위 절이 근거로 쓴 원 기록입니다.",
-	"appendix.calls":   "모델 호출 기록",
-	"findings_details": "발견 상세",
+	"appendix.lead":          "아래는 위 절이 근거로 쓴 원 기록입니다.",
+	"appendix.calls":         "모델 호출 기록",
+	"appendix.call":          "모델 호출",
+	"appendix.call_not_sent": "보내지 않은 요청",
+	"findings_details":       "발견 상세",
 }
 
 // Code translates a code ("code" or "code:detail"); unknown codes are shown as is.

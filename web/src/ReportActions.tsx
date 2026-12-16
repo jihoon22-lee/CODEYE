@@ -283,7 +283,7 @@ function openingNoteText(n: OpeningNote, plan: ActionPlan): string | null {
 
 // The line under the verdict that says what was not analysed.
 export function ReportCoverageNote({ plan, openCoverage }: { plan: ActionPlan; openCoverage: () => void }) {
-  const sentences = plan.opening.coverage.map(n => openingNoteText(n, plan)).filter((x): x is string => !!x);
+  const sentences = plan.coverage.map(n => openingNoteText(n, plan)).filter((x): x is string => !!x);
   if (sentences.length === 0) return null;
   // One visible line (the lead, the count and the first sentence) that opens to the whole text; the
   // link to the scope and state table stays beside it.

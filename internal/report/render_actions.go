@@ -202,7 +202,9 @@ func (v secView) buildActions() actionBlock {
 
 	var coverage []string
 	for _, n := range o.Coverage {
-		coverage = append(coverage, openingNoteText(l, n))
+		if n, ok := shownCoverageNote(r, n); ok {
+			coverage = append(coverage, openingNoteText(l, n))
+		}
 	}
 	if len(coverage) > 0 {
 		a.CoverageLead = l.Label("actions.coverage_lead")

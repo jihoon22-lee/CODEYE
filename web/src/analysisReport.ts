@@ -525,6 +525,16 @@ function areaCounts(v: unknown): AreaCounts {
 }
 // aiReviewRan reports an AI review that ran, whole or in part (internal/report AIReviewRan).
 export const aiReviewRan = (report: { aiReview: string }) => report.aiReview === 'performed' || report.aiReview === 'partial';
+// sentReviewCalls is the number of model calls the run sent: a call that was never sent (no model
+// configured, a provider failure earlier in the run) has no request digest (internal/report
+// sentReviewCalls).
+export const sentReviewCalls = (report: { calls: { requested?: boolean }[] }) => report.calls.filter(c => c.requested).length;
+// noModel reports an AI review that did not run because no model was configured: a required review
+// task says so and no call was sent (internal/report noModel).
+export const noModel = (report: { aiReviewReasons: string[]; calls: { requested?: boolean }[] }) =>
+  sentReviewCalls(report) === 0 && report.aiReviewReasons.includes('model_not_configured');
+// modelInputSent reports a run that sent source to a model: its AI review ran or a call was sent.
+export const modelInputSent = (report: { aiReview: string; calls: { requested?: boolean }[] }) => aiReviewRan(report) || sentReviewCalls(report) > 0;
 
 function producer(v: unknown): 'tool' | 'model' {
   return v === 'tool' || v === 'model' ? v : invalid();
