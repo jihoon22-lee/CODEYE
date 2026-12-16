@@ -620,15 +620,24 @@ export function shownSectionCounts(report: AnalysisReport, key: string, counts: 
 }
 
 // GapGroup is the gaps of one section, gap and detail.
-export type GapGroup = { section: string; code: string; detail: string | null; subjects: string[] };
+// versions are the repository's and the checking TypeScript release of a compiler_version_differs gap
+// (its subject reads "<task> · TypeScript <repository> · <checked>"), or null.
+export type GapGroup = { section: string; code: string; detail: string | null; versions: [string, string] | null; toolchain: { required: string; node: string } | null; subjects: string[] };
+export function gapVersions(g: Sections['gaps'][number]): [string, string] | null {
+  if (g.code !== 'compiler_version_differs' || g.detail) return null;
+  const rest = (g.subject ?? '').split(' · TypeScript ')[1];
+  const parts = rest?.split(' · ');
+  return parts && parts.length === 2 ? [parts[0]!, parts[1]!] : null;
+}
 export function gapGroups(gaps: Sections['gaps']): GapGroup[] {
   const out: GapGroup[] = [];
   const at = new Map<string, GapGroup>();
   for (const g of gaps) {
-    const key = g.section + '\u0000' + g.code + '\u0000' + (g.detail ?? '');
+    const versions = gapVersions(g);
+    const key = g.section + '\u0000' + g.code + '\u0000' + (g.detail ?? '') + '\u0000' + (versions?.join('|') ?? '') + '\u0000' + (g.toolchain ? g.toolchain.required + '|' + g.toolchain.node : '');
     let x = at.get(key);
     if (!x) {
-      x = { section: g.section, code: g.code, detail: g.detail, subjects: [] };
+      x = { section: g.section, code: g.code, detail: g.detail, versions, toolchain: g.toolchain ?? null, subjects: [] };
       at.set(key, x);
       out.push(x);
     }

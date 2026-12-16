@@ -44,6 +44,10 @@ const ResultGradeSince = 36
 // (RefTidyUp, docs/DECISIONS.md A161). Earlier revisions keep their grades.
 const TidyUpSince = 37
 
+// ToolchainVersionsSince is the first builder that stores the Go versions of a
+// toolchain gap (Gap.Toolchain, A166).
+const ToolchainVersionsSince = 38
+
 // ComplexityDefaultTop is how many of the most complex product functions
 // of a run stay on the default list; the rest of the complexity results are
 // reference. The independent judgement of the owner's six projects found

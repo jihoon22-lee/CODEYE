@@ -579,6 +579,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 **저장소와 다른 컴파일러 판**(`compiler_version_differs`, [A163](DECISIONS.md)).
 
 - 같은 작업에 두 판을 적은 정적 분석 공백 한 줄이 있고, 그 줄이 있는 작업의 진단만 접는다.
+- 공백 표에서 그 줄의 종류는 "저장소와 다른 컴파일러 판", 사유 칸은 "저장소는 TypeScript 5.8, 검사는 6.0"이다. 두 판은 줄의 대상(`tsc.m01 · TypeScript 5.8 · 6.0`)에서 읽어 그린다. 저장하는 값은 바뀌지 않는다.
 - 저장소의 컴파일러는 내지 않을 수 있는 진단이다.
 - 저장소의 범위가 검사한 판을 허용하면(`>=5`, `^5 \|\| ^6`, `*`, `latest`) 접지 않는다.
 - type-aware ESLint는 접지 않는다.
@@ -671,6 +672,8 @@ ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가
 | `tools` | 분석기 task마다 한 행 |
 
 - 도구 행은 task key, 분석기 ID, 도구 버전, exit class, 부분 파싱 여부, 범위·처리·제외·미목록 파일 수, 패키지 상태별 수, stderr 실패·분석기 오류 수, 행별 한계를 담는다.
+- 공백 종류는 화면(`web/src/locales/report-ko.ts`)과 Go 렌더러(`messages_ko.go`)에 모두 한국어 이름이 있다. 빌더가 낼 수 있는 공백 코드에 이름이 없으면 시험(`TestEveryGapCodeHasKoreanLabel`, 웹의 `gapLabels.test.tsx`)이 실패한다. 코드가 낱말 자리에 그대로 보이지 않는다.
+- `toolchain_unavailable`로 끝난 Go 작업이 기록한 go 명령 오류(`go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`)에서 두 판을 읽으면 그 공백 항목이 `toolchain`(`required`, `node`)을 싣고(생성기 38부터, [A166](DECISIONS.md)) 사유 칸이 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"로 바뀐다. 두 판을 읽지 못하면 사유는 이전 문장("노드의 toolchain이 없거나 모듈 요구보다 낮아 실행하지 못함") 그대로다. 생성기 37 이하 리비전은 이 필드가 없고, 있으면 검증이 거부한다. go vet과 Staticcheck가 이 필드를 얻는다. errcheck는 `errcheck_packages_unavailable`로 끝나 해당하지 않고, 의존성 받기(`deps.go`)와 Rust toolchain 사유는 판을 기록하지 않아 이전 문장이다.
 - 성공한 분석기 task가 일부 단위를 빼고 분석했으면(`coverage.units_not_analyzed`, 지금은 Go 분석기의 [두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)) 정적 분석 공백이 단위마다 한 줄 생긴다. 코드는 패키지 전체를 뺐으면 `packages_not_analyzed`, 그 테스트 파일만 뺐으면 `package_tests_not_analyzed`이고, `subject`는 `작업 key · 디렉터리`, `detail`은 사유(`failed_typecheck`, `imports_failed_package`, `tests_failed_typecheck`)다. 판정 규칙은 바뀌지 않는다.
 - Markdown·HTML의 도구 표는 단위 상태(패키지 상태별 수, "분석 완료, 진단 있음: 2"처럼 문구와 수)와 한계를 문구로 보인다.
 - 분석 종류별 절의 정적 분석·구조 지표 행과 웹 화면의 같은 행은 이 둘을 **범위 단위와 한계** 접힘에 문구와 코드로 모은다(행의 사유와 같은 한계, 그 행의 줄에 이미 쓴 `format_input_limit`·`functions_measured`·제외 디렉터리 수·`no_file_reached_clone_thresholds`는 빼서 두 번 말하지 않는다).

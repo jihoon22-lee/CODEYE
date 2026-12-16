@@ -7,6 +7,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -134,6 +135,9 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 					}
 				case t.TaskStatus != string(domain.TaskSucceeded):
 					add(section, "task_"+t.TaskStatus, subject, t.TaskReason)
+					if identity != nil && identity.Toolchain != nil && deref(t.TaskReason) == govet.ReasonToolchain {
+						out[len(out)-1].Toolchain = &GapToolchain{Required: identity.Toolchain[0], Node: identity.Toolchain[1]}
+					}
 				case t.Result != DiscoveryAccepted:
 					add(section, t.Result, subject, nil)
 				default:

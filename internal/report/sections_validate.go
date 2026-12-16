@@ -9,6 +9,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/progress"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
@@ -34,6 +35,10 @@ func sectionsExpected(version string) bool {
 func (r Report) hasSections() bool {
 	return r.Overview != nil || r.Environment != nil || r.Documents != nil || r.StaticAnalysis != nil || r.Metrics != nil || r.Secrets != nil || r.CodeReview != nil || r.Gaps != nil
 }
+
+// goVersionText is a Go release as the go command prints it: 1.27, 1.27.5,
+// 1.28rc1.
+var goVersionText = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+){1,2}(?:rc[0-9]+|beta[0-9]+)?$`)
 
 var gapCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
@@ -264,6 +269,9 @@ func validateSections(r Report, x *rules) error {
 		if _, ok := gapSectionOrder[g.Section]; !ok || !gapCode.MatchString(g.Code) || (g.Detail != nil && !codePattern.MatchString(*g.Detail)) {
 			return invalidf("gap %s/%s is invalid", g.Section, g.Code)
 		}
+	}
+	if err := validateGapToolchains(r); err != nil {
+		return err
 	}
 	if x.built() {
 		stored := *r.Overview
@@ -934,6 +942,20 @@ func validateHypothesisNotShipped(r Report, x *rules) error {
 		}, catalog)
 		if want != marked {
 			return invalidf("finding %s: the hypothesis_not_shipped marker does not match the diagnostics and places it cites", f.ID)
+		}
+	}
+	return nil
+}
+
+// validateGapToolchains checks the Go versions a gap carries: only from the
+// builder that stores them, only on a toolchain_unavailable gap, and only
+// real versions (A166).
+func validateGapToolchains(r Report) error {
+	for _, g := range r.Gaps {
+		if t := g.Toolchain; t != nil {
+			if !builderAtLeast(r.Builder.Version, ToolchainVersionsSince) || deref(g.Detail) != govet.ReasonToolchain || !goVersionText.MatchString(t.Required) || !goVersionText.MatchString(t.Node) {
+				return invalidf("gap %s/%s carries toolchain versions it may not", g.Section, g.Code)
+			}
 		}
 	}
 	return nil

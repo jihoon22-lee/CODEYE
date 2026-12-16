@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -311,6 +312,22 @@ func GoErrorKind(s string) string {
 		return "dependency"
 	}
 	return ""
+}
+
+// toolchainRequirement reads "requires go >= 1.27.5 (running go 1.27.4;
+// GOTOOLCHAIN=local)", the text the go command prints when it may not
+// switch toolchains.
+var toolchainRequirement = regexp.MustCompile(`requires go >= ([0-9]+(?:\.[0-9]+){1,2}(?:rc[0-9]+|beta[0-9]+)?) \(running go ([0-9]+(?:\.[0-9]+){1,2}(?:rc[0-9]+|beta[0-9]+)?)[;)]`)
+
+// ParseToolchainRequirement returns the Go version a module asks for and the
+// version the go command runs, from go command error text; ok is false when
+// the text names no pair.
+func ParseToolchainRequirement(s string) (required, running string, ok bool) {
+	m := toolchainRequirement.FindStringSubmatch(s)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
 }
 
 // SplitPosition splits "path:line[:col]" from the right.

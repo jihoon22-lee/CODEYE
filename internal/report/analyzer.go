@@ -11,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
@@ -307,6 +308,13 @@ func (AnalyzerDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (
 		out.Analyzer.UnitsNotAnalyzed = d.Coverage.UnitsNotAnalyzed
 		out.Analyzer.CompilerVersions = compilerVersions(d)
 	}
+	if d.Outcome.Reason != nil && *d.Outcome.Reason == govet.ReasonToolchain {
+		var texts []string
+		for _, e := range d.ToolErrors {
+			texts = append(texts, e.Message)
+		}
+		out.Analyzer.Toolchain = toolchainVersions(texts)
+	}
 	return out, nil
 }
 
@@ -361,6 +369,18 @@ func toolFinding(ctx DecodeContext, analyzerID, category string, def severity.Re
 	f.Conditions = []Condition{{Statement: textToolCondition, Status: "verified", EvidenceIDs: append([]string{}, toolIDs...)}}
 	f.Claims = []Claim{{Assertion: analyzerID + " " + first.RuleID + " 진단: " + msg, Kind: "observed", EvidenceIDs: append(append([]string{}, toolIDs...), codeID)}}
 	return f
+}
+
+// toolchainVersions are the Go version a module asks for and the one the node
+// runs, read from the recorded go command error texts: the first text that
+// names both. nil when none does.
+func toolchainVersions(texts []string) *[2]string {
+	for _, t := range texts {
+		if req, running, ok := govet.ParseToolchainRequirement(t); ok {
+			return &[2]string{req, running}
+		}
+	}
+	return nil
 }
 
 // shortVersion is a major.minor or major version an envelope property may

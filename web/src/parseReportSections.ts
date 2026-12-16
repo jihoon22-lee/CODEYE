@@ -214,7 +214,8 @@ export type Sections = {
     // (builder 32, code_review.merged_findings; 0 otherwise).
     mergedFindings: number;
   };
-  gaps: { section: string; code: string; subject: string | null; detail: string | null }[];
+  // toolchain: the Go version a module asks for and the node's, on a toolchain gap that recorded both (builder 38).
+  gaps: { section: string; code: string; subject: string | null; detail: string | null; toolchain?: { required: string; node: string } }[];
   // The overview's opening the report builder stored (overview.opening, builder
   // 29); null for a revision of an earlier builder, which the screen derives
   // as before (reportActions.ts derivedOpening).
@@ -947,7 +948,8 @@ export function parseSections(
     },
     gaps: array(r.gaps ?? [], (v) => {
       const x = object(v);
-      return { section: str(x.section), code: str(x.code), subject: nullable(x.subject), detail: nullable(x.detail) };
+      const tc = x.toolchain === undefined ? null : object(x.toolchain);
+      return { section: str(x.section), code: str(x.code), subject: nullable(x.subject), detail: nullable(x.detail), ...(tc ? { toolchain: { required: str(tc.required), node: str(tc.node) } } : {}) };
     }),
     // Only builder 29 and later store the opening the screen shows; the server
     // refuses one in an earlier revision, and the screen never reads it there.

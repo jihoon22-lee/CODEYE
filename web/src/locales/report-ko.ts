@@ -618,6 +618,8 @@ export const reportKo = {
     noFindingsPartial: '검사한 범위에서 발견이 없습니다.',
     gapsLead: '분석하지 못했거나 일부만 분석한 범위입니다.',
     noGaps: '분석 공백이 없습니다.',
+    toolchainNote: (required: string, node: string) => `모듈이 요구하는 Go는 ${required}, 노드의 Go는 ${node}입니다`,
+    compilerVersionNote: (repository: string, checked: string) => `저장소는 TypeScript ${repository}, 검사는 ${checked}`,
     gapLabels: {
       tests_not_run: '확인된 테스트 결과 없음',
       test_results_partial: '일부 테스트의 결과 미확인',
@@ -675,6 +677,7 @@ export const reportKo = {
       dependency_versions_not_pinned: '의존성 버전이 lockfile로 고정되지 않음',
       packages_not_analyzed: '타입 검사에 실패해 분석에서 뺀 패키지',
       package_tests_not_analyzed: '테스트 파일이 타입 검사에 실패해 테스트 파일 없이 분석한 패키지',
+      compiler_version_differs: '저장소와 다른 컴파일러 판',
       lockfile_not_frozen: 'lockfile이 package.json과 달라 고정하지 않은 설치로 받음. 버전이 프로젝트와 다를 수 있음',
       discovery_not_planned: '탐색 작업이 계획되지 않음',
       discovery_not_succeeded: '탐색 작업이 성공하지 않음',

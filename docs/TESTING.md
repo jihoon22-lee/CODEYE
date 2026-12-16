@@ -1220,6 +1220,11 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1384 | 저장소와 다른 컴파일러 판의 보고서(`report`의 `TestCompilerVersionDiffers`) | 한계 `compiler_version_differs`와 `repository_typescript`가 있는 tsc 작업은 정적 분석 공백 한 줄(`tsc.m01 · TypeScript 5.8 · 6.0`)을 갖고 그 작업의 관찰이 모두 참고 `compiler_version_differs`다. 한계가 없으면 줄도 참고도 없다 | REQ-012,013; [A163](DECISIONS.md) |
 | TC-1385 | tsc 작업의 판 비교(`tsc`의 `TestReplayTscCompilerVersion`, 실제 tsc 6.0.3 출력의 재생) | 고정 `~5.8.3`·`^5.8.0`은 한계와 속성 `repository_typescript`를 남기고, `^6.0.0`, `>=5`, `^5 \|\| ^6`, `*`, `latest`, 고정 없음은 둘 다 남기지 않는다. 작업은 모두 `succeeded`다 | REQ-007,013; [A163](DECISIONS.md) |
 | TC-1386 | ESLint는 판을 비교하지 않는다(`eslint`의 `TestReplayESLintNoCompilerVersion`) | 모듈이 `~5.8.3`을 고정해도 기준선과 type-aware ESLint 작업 모두 `compiler_version_differs`와 `repository_typescript`를 남기지 않는다 | REQ-007; [A163](DECISIONS.md) |
+| TC-1410 | 모든 공백 코드의 한국어 이름(`report`의 `TestEveryGapCodeHasKoreanLabel`, 웹의 `gapLabels.test.tsx`) | 빌더 소스(`add` 호출, 한계 switch, 검토 장부 종류)에서 읽은 모든 공백 코드가 Go 라벨 `gap.<코드>`를 갖고, 그 Go 라벨 목록의 모든 코드가 화면 `gapLabels`에도 있다. 이름이 없는 코드가 하나라도 있으면 실패한다 | REQ-012; NFR-007; [A166](DECISIONS.md) |
+| TC-1411 | 컴파일러 판 공백 줄의 이름과 문장(`report`의 `TestCompilerVersionDiffers`, 웹의 `gapLabels.test.tsx`) | 내보낸 Markdown·HTML에서 종류가 "저장소와 다른 컴파일러 판"이고 사유가 "저장소는 TypeScript 5.8, 검사는 6.0"이며 코드가 낱말 자리에 나오지 않는다. 화면은 두 판을 줄의 대상에서 읽는다 | REQ-012; NFR-007; [A163](DECISIONS.md) |
+| TC-1412 | go 명령 toolchain 오류의 두 판(`govet`의 `TestParseToolchainRequirement`) | `requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`에서 요구 판과 실행 판을 읽는다. 의존 모듈의 요구와 `rc` 판도 읽고, 두 판이 없는 `toolchain not available`·판이 아닌 값은 읽지 않는다 | REQ-007; [A166](DECISIONS.md) |
+| TC-1413 | toolchain 공백 줄의 두 판(`report`의 `TestToolchainGapNamesBothVersions`, `TestToolchainVersionsFromRecordedText`, 웹의 `gapLabels.test.tsx`) | 공백 항목의 `toolchain`이 있으면 요약·전체 Markdown과 HTML의 사유 칸이 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"다. 없는 줄은 이전 문장이다. 기록된 오류 문장에서 두 판을 읽는다. 판이 다른 줄은 화면에서 한 줄로 묶이지 않는다. 실제 인스턴스(go 1.99.0 모듈, 노드 Go 1.27.4)의 보고서에서도 같은 문장을 확인했다 | REQ-007,012; [A166](DECISIONS.md) |
+| TC-1414 | `toolchain` 필드의 검증(`report`의 `TestToolchainGapValidation`) | 생성기 38 리비전의 `toolchain_unavailable` 공백만 두 판을 싣고, 생성기 37 리비전이나 판이 아닌 값은 거부한다 | REQ-013; [A166](DECISIONS.md) |
 
 실행 때 배정의 읽는 순서([A142](DECISIONS.md)). 단위 시험이며 실제 큰 저장소의 재실행으로 측정한 것이 아니다.
 

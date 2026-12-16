@@ -1062,7 +1062,7 @@ func (v secView) summaryDocuments(b secBlock) secBlock {
 // summaryGaps groups the gaps by section, gap and detail.
 func (v secView) summaryGaps(b secBlock) secBlock {
 	l := v.L
-	type key struct{ section, code, detail string }
+	type key struct{ section, code, detail, note string }
 	names := map[string]string{}
 	for _, dep := range v.R.Environment.Dependencies {
 		names[dep.TaskKey] = optText(dep.Module, optText(dep.Manager, l.Label("env.dependencies")))
@@ -1083,7 +1083,7 @@ func (v secView) summaryGaps(b secBlock) secBlock {
 		grouped := map[key][]string{}
 		var keys []key
 		for _, g := range gaps {
-			k := key{g.Section, g.Code, optText(g.Detail, "")}
+			k := key{g.Section, g.Code, optText(g.Detail, ""), gapNote(l, g)}
 			if _, ok := grouped[k]; !ok {
 				keys = append(keys, k)
 			}
@@ -1096,7 +1096,9 @@ func (v secView) summaryGaps(b secBlock) secBlock {
 		t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.detail"), l.Label("col.count"), l.Label("col.subject")}}
 		for _, k := range keys {
 			detail := "-"
-			if k.detail != "" {
+			if k.note != "" {
+				detail = k.note
+			} else if k.detail != "" {
 				detail = reasonText(l, k.detail)
 			}
 			t.Rows = append(t.Rows, []secCell{txt(lab(l, "section", k.section)), txt(lab(l, "gap", k.code)), txt(detail), num(len(grouped[k])), txt(strings.Join(grouped[k], ", "))})

@@ -267,5 +267,24 @@ func TestCompilerVersionDiffers(t *testing.T) {
 		if differs && r.Summary.Areas.ByReason[RefCompilerVersion] == 0 {
 			t.Fatalf("areas %+v", r.Summary.Areas)
 		}
+		if differs {
+			// The gap reads as a label and a sentence naming both versions,
+			// never as the code (TC-1411).
+			md := string(RenderMarkdown(r, "", Korean))
+			html, err := RenderHTML(r, "", Korean)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, out := range map[string]string{"markdown": md, "html": string(html)} {
+				if strings.Contains(out, "compiler_version_differs |") || strings.Contains(out, ">compiler_version_differs<") {
+					t.Errorf("%s shows the raw gap code", name)
+				}
+				for _, want := range []string{"저장소와 다른 컴파일러 판", "저장소는 TypeScript 5.8, 검사는 6.0"} {
+					if !strings.Contains(strings.ReplaceAll(out, `\`, ""), want) {
+						t.Errorf("%s lacks %q", name, want)
+					}
+				}
+			}
+		}
 	}
 }
