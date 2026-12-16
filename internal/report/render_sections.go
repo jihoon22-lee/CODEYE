@@ -615,13 +615,21 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if len(c.Roles) == 0 {
 		lead = append(lead, l.Label("review.pack.none"))
 	} else {
-		lead = append(lead, tf(l, "review.pack", optText(c.PackID, "-")+"@"+optText(c.PackVersion, "-")), tf(l, "review.calls", c.Calls, c.AcceptedCalls))
+		calls := c.Calls
+		if graded(r) {
+			// The calls sent: a record of a call never sent is not a call.
+			calls = sentReviewCalls(r)
+		}
+		lead = append(lead, tf(l, "review.pack", optText(c.PackID, "-")+"@"+optText(c.PackVersion, "-")), tf(l, "review.calls", calls, c.AcceptedCalls))
 		if c.RecoveredCalls > 0 {
 			lead = append(lead, tf(l, "review.recovered_calls", c.RecoveredCalls))
 		}
-		if c.RequestBytes != nil {
+		// No request was sent: no request size to state.
+		switch {
+		case graded(r) && calls == 0:
+		case c.RequestBytes != nil:
 			lead = append(lead, tf(l, "review.request_bytes", *c.RequestBytes))
-		} else {
+		default:
 			lead = append(lead, l.Label("review.request_bytes_unknown"))
 		}
 		lead = append(lead, tf(l, "review.exposed", optInt(c.ExposedFiles, l.Label("unknown")), c.InventoryFiles))
@@ -640,7 +648,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		cb.Parts = append(cb.Parts, secPart{Heading: l.Label("review.roles"), Table: rt})
 	}
 	if c.Ledger != nil {
-		cb.Parts = append(cb.Parts, secPart{Fold: ledgerSummary(l, *c.Ledger), Parts: ledgerParts(l, *c.Ledger)})
+		cb.Parts = append(cb.Parts, secPart{Fold: ledgerSummary(l, *c.Ledger), Parts: ledgerParts(l, *c.Ledger, graded(r) && sentReviewCalls(r) == 0)})
 	}
 	if c.Exploration != nil {
 		cb.Parts = append(cb.Parts, explorationParts(l, *c.Exploration)...)
@@ -780,15 +788,23 @@ func ledgerSummary(l Locale, x ReviewLedger) string {
 
 // ledgerParts render the code review ledger: its header, one row per module
 // and the slice tasks with the modules they hold.
-func ledgerParts(l Locale, x ReviewLedger) []secPart {
+//
+// noneSent is a graded revision whose run sent no model call: the ledger
+// then counts no call and states no request size (its records hold the
+// sizes of requests that were never sent).
+func ledgerParts(l Locale, x ReviewLedger, noneSent bool) []secPart {
 	unknown := l.Label("unknown")
 	scope := lab(l, "task_status", optText(x.Scope.TaskStatus, "-"))
 	if x.Scope.Reason != nil {
 		scope += " — " + reasonText(l, *x.Scope.Reason)
 	}
-	head := secPart{Heading: l.Label("ledger.heading"), Paras: []string{l.Label("ledger.lead"), l.Label("ledger.status." + x.Status),
-		tf(l, "ledger.scope", scope), tf(l, "ledger.calls", optInt(x.CallsUsed, unknown), optInt(x.MaxCalls, unknown)),
-		tf(l, "ledger.bytes", optInt(x.RequestBytesSent, unknown), optInt(x.MaxRequestBytes, unknown))}}
+	calls := tf(l, "ledger.calls", optInt(x.CallsUsed, unknown), optInt(x.MaxCalls, unknown))
+	paras := []string{l.Label("ledger.lead"), l.Label("ledger.status." + x.Status), tf(l, "ledger.scope", scope), calls,
+		tf(l, "ledger.bytes", optInt(x.RequestBytesSent, unknown), optInt(x.MaxRequestBytes, unknown))}
+	if noneSent {
+		paras = append(paras[:3], tf(l, "ledger.calls", "0", optInt(x.MaxCalls, unknown)))
+	}
+	head := secPart{Heading: l.Label("ledger.heading"), Paras: paras}
 	if x.ExtendedCoverage {
 		head.Paras = append(head.Paras, l.Label("ledger.extended"))
 	}
@@ -1278,7 +1294,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <h3>{{.L.Label "ai_review"}}</h3>
 <p>상태: <code data-field="ai_review">{{.R.Coverage.AIReview.Status}}</code> {{with .R.Coverage.AIReview.Reason}}{{reasonHTML $l .}}{{end}}</p>
 {{range .R.ProviderAnswers}}<p>모델 공급자 응답: {{if .Status}}HTTP <code>{{.Status}}</code>{{else}}HTTP 상태 없음{{end}}{{if .Error}} <code>{{.Error}}</code>{{end}} · 이 응답으로 끝난 호출 {{.Ended}}개{{if .NotSent}} · 그 때문에 보내지 않은 호출 {{.NotSent}}개{{end}}</p>
-{{end}}{{if .R.Coverage.ReviewCalls}}<ul>{{range .R.Coverage.ReviewCalls}}<li>모델 호출 <code>{{.Role}}</code>{{if .Purpose}} ({{$l.Label (printf "call.%s" .Purpose)}}){{end}} · <code>{{.Model}}</code>{{if .Effort}} · effort <code>{{.Effort}}</code>{{end}}{{if .OutputCap}} · 출력 상한 <code>{{.OutputCap}}</code> 소진{{end}}{{if .ProviderStatus}} · 공급자 HTTP <code>{{.ProviderStatus}}</code>{{end}}{{if .ProviderError}} · 공급자 오류 <code>{{.ProviderError}}</code>{{end}}{{if .ProviderEarlier}} · 앞선 호출의 공급자 실패로 보내지 않음{{end}} · OpenCode <code>{{.Version}}</code> · <code>{{.Outcome}}</code> · 지침{{if .PackID}} <code>{{.PackID}}@{{.PackVersion}}</code>{{end}} <code>{{.PackDigest}}</code></li>{{end}}</ul>{{end}}
+{{end}}{{if .R.Coverage.ReviewCalls}}<ul>{{range .R.Coverage.ReviewCalls}}<li>{{$.CallLabel .}} <code>{{.Role}}</code>{{if .Purpose}} ({{$l.Label (printf "call.%s" .Purpose)}}){{end}} · <code>{{.Model}}</code>{{if .Effort}} · effort <code>{{.Effort}}</code>{{end}}{{if .OutputCap}} · 출력 상한 <code>{{.OutputCap}}</code> 소진{{end}}{{if .ProviderStatus}} · 공급자 HTTP <code>{{.ProviderStatus}}</code>{{end}}{{if .ProviderError}} · 공급자 오류 <code>{{.ProviderError}}</code>{{end}}{{if .ProviderEarlier}} · 앞선 호출의 공급자 실패로 보내지 않음{{end}} · OpenCode <code>{{.Version}}</code> · <code>{{.Outcome}}</code> · 지침{{if .PackID}} <code>{{.PackID}}@{{.PackVersion}}</code>{{end}} <code>{{.PackDigest}}</code></li>{{end}}</ul>{{end}}
 <h3>{{.L.Label "coverage"}}</h3>
 <ul>
 <li>scope: <code>{{.R.Coverage.ScopeMode}}</code></li>

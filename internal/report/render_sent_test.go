@@ -150,3 +150,56 @@ func TestAISectionSaysTheReviewDidNotRun(t *testing.T) {
 		t.Error("the AI section of a review that ran lacks its findings")
 	}
 }
+
+// TC-1401: a graded revision counts and shows only the model calls it sent
+// (a request digest): the AI section's call line, the state table and the
+// ledger count the calls sent, a run that sent none states no request size,
+// and the run records name a call never sent "보내지 않은 요청".
+func TestOnlySentCallsAreCalls(t *testing.T) {
+	r := noModelRun(t)
+	records := len(r.Coverage.ReviewCalls)
+	if records == 0 || r.CodeReview.Calls != records || r.CodeReview.RequestBytes == nil || *r.CodeReview.RequestBytes == 0 {
+		t.Fatal("the example records no call with a request size")
+	}
+	for name, out := range outputs(t, r) {
+		esc := mdText
+		if strings.HasPrefix(name, "html") {
+			esc = html.EscapeString
+		}
+		for _, s := range []string{
+			tf(Korean, "review.calls", records, r.CodeReview.AcceptedCalls),
+			tf(Korean, "review.request_bytes", *r.CodeReview.RequestBytes),
+			Korean.Label("count.code_review.calls") + " " + strconv.Itoa(records),
+		} {
+			if strings.Contains(out, esc(s)) {
+				t.Errorf("%s: shows %q", name, s)
+			}
+		}
+		if strings.Contains(out, esc(strings.SplitN(Korean.Label("ledger.bytes"), "%", 2)[0])) {
+			t.Errorf("%s: states the request size of requests never sent", name)
+		}
+		if strings.HasSuffix(name, DetailFull) && (!strings.Contains(out, esc(Korean.Label("appendix.call_not_sent"))) || strings.Contains(out, Korean.Label("appendix.call")+" <code>") || strings.Contains(out, "- "+Korean.Label("appendix.call")+" `")) {
+			t.Errorf("%s: the run records do not name the requests not sent", name)
+		}
+	}
+	if c := overviewCounts(r, SectionCodeReview); c["calls"] != 0 {
+		t.Errorf("state table calls %d", c["calls"])
+	}
+	// A run that sent some calls counts those.
+	mixed := exampleReport(t)
+	mixed.Coverage.ReviewCalls[0].RequestDigest = ""
+	if c := overviewCounts(mixed, SectionCodeReview); c["calls"] != records-1 {
+		t.Errorf("state table calls %d, want %d", c["calls"], records-1)
+	}
+	md := string(RenderMarkdownAt(mixed, "", Korean, DetailFull))
+	if !strings.Contains(md, mdText(tf(Korean, "review.calls", records-1, mixed.CodeReview.AcceptedCalls))) ||
+		!strings.Contains(md, mdText(tf(Korean, "review.request_bytes", *mixed.CodeReview.RequestBytes))) {
+		t.Error("the AI section of a run that sent calls does not count them with their request size")
+	}
+	// An earlier builder's revision reads as it was stored.
+	old := noModelRun(t)
+	old.Summary.Areas = nil
+	if c := overviewCounts(old, SectionCodeReview); c["calls"] != records {
+		t.Errorf("an ungraded revision's calls %d", c["calls"])
+	}
+}

@@ -635,7 +635,7 @@ func findingSecondary(f Finding) bool {
 // runs of the same state.
 func (v secView) summaryLedger(x ReviewLedger) []secPart {
 	l := v.L
-	parts := ledgerParts(l, x)
+	parts := ledgerParts(l, x, graded(v.R) && sentReviewCalls(v.R) == 0)
 	head := parts[0]
 	if x.PrimarySlotsBudgetExhausted > 0 {
 		head.Paras = append(head.Paras, tf(l, "summary.ledger_refused_slots", x.PrimarySlotsBudgetExhausted))

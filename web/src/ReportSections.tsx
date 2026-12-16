@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { REFERENCE_REASONS, aiReviewRan, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
+import { REFERENCE_REASONS, aiReviewRan, sentReviewCalls, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
@@ -685,6 +685,9 @@ export function SectionedReport({ report, sections, history, links, comparison =
     ? sc.tasks.map((k) => report.tasks.find((x) => x.key === k)).find((r) => r && r.status !== 'succeeded' && r.status !== 'unsupported')
     : undefined;
   const cr = sections.codeReview;
+  // A graded revision counts the calls sent: a record of a call never sent is not a call, and with
+  // none sent there is no request size to state.
+  const calls = report.areas ? sentReviewCalls(report) : cr.calls;
   const investigationRequests = report.calls.filter(call => call.requested && !call.purpose && call.role === 'investigate').length;
   const verificationRequests = report.calls.filter(call => call.requested && !call.purpose && call.role === 'verify').length;
   const staticFindings = sections.staticAnalysis.languages.flatMap(language => language.tools.flatMap(tool => tool.findings));
@@ -993,8 +996,8 @@ export function SectionedReport({ report, sections, history, links, comparison =
         ) : (
           <ul>
             <li>{s.pack(or(cr.packID))}</li>
-            <li>{s.callsLine(cr.calls, cr.acceptedCalls)}</li>
-            <li>{s.requestBytes(cr.requestBytes)}</li>
+            <li>{s.callsLine(calls, cr.acceptedCalls)}</li>
+            {!(report.areas && calls === 0) && <li>{s.requestBytes(cr.requestBytes)}</li>}
             <li>{s.exposedLine(cr.exposed, cr.inventory)}</li>
           </ul>
         )}

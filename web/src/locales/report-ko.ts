@@ -232,6 +232,7 @@ export const reportKo = {
     exposed: 'AI에 보낸 파일',
   },
   calls: '모델 호출 기록',
+  callNotSent: '보내지 않은 요청',
   /** What the model provider answered a call that ended because of it (A136). */
   providerAnswer: (status?: number, error?: string) => `공급자 ${status ? `HTTP ${status}` : '상태 없음'}${error ? ` ${error}` : ''}`,
   providerEarlier: '앞선 호출의 공급자 실패로 보내지 않음',

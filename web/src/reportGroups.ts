@@ -609,12 +609,14 @@ export function aiOnlyGap(report: AnalysisReport, g: Sections['gaps'][number]) {
 }
 
 // shownSectionCounts are a section's stored overview counts as a graded revision shows them
-// (internal/report shownSectionCounts): the gaps section counts the one stored gap count.
+// (internal/report shownSectionCounts): the gaps section counts the one stored gap count, the AI
+// review the calls it sent.
 export function shownSectionCounts(report: AnalysisReport, key: string, counts: Record<string, number>): Record<string, number> {
   const areas = report.areas;
   if (!areas) return counts;
   const out = { ...counts };
   if (key === 'gaps' && Object.hasOwn(out, 'gaps')) out.gaps = areas.gaps;
+  if (key === 'code_review' && Object.hasOwn(out, 'calls')) out.calls = sentReviewCalls(report);
   return out;
 }
 

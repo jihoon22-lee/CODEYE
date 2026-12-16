@@ -1001,9 +1001,11 @@ var koSectionLabels = map[string]string{
 	"col.completed":                                          "확인 역할 종료",
 	"col.modules":                                            "모듈",
 
-	"appendix.lead":    "아래는 위 절이 근거로 쓴 원 기록입니다.",
-	"appendix.calls":   "모델 호출 기록",
-	"findings_details": "발견 상세",
+	"appendix.lead":          "아래는 위 절이 근거로 쓴 원 기록입니다.",
+	"appendix.calls":         "모델 호출 기록",
+	"appendix.call":          "모델 호출",
+	"appendix.call_not_sent": "보내지 않은 요청",
+	"findings_details":       "발견 상세",
 }
 
 // Code translates a code ("code" or "code:detail"); unknown codes are shown as is.

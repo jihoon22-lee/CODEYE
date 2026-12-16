@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import sectioned from '../../examples/report.json';
 import { parseAnalysisReport, type AnalysisReport } from './analysisReport';
 import { ReportDocument } from './ReportPanel';
+import { ReportCalls } from './ReportParts';
 import { reportKo as t } from './locales/report-ko';
 
 afterEach(cleanup);
@@ -70,5 +71,34 @@ describe('the AI section of a review that did not run', () => {
     const { container } = render(<ReportDocument report={parsed(doc)} />);
     fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
     expect(container.querySelector('#report-section-code_review [data-ai-not-run]')!.textContent).toBe(t.reading.aiNoResult);
+  });
+});
+
+// TC-1401: a graded revision counts and shows only the model calls it sent; the run records name a
+// call never sent as not sent.
+describe('only sent calls are calls', () => {
+  it('counts the calls sent in the state table and names the records never sent', () => {
+    const doc = noModelDoc();
+    const records = doc.coverage.review_calls.length;
+    const container = overview(parsed(doc));
+    const fold = screen.getByText(t.reading.operations).closest('details')!;
+    fold.open = true; fireEvent(fold, new Event('toggle'));
+    const text = container.textContent!;
+    expect(text).toContain(t.sections.countLabels['code_review.calls'] + ' 0');
+    expect(text).not.toContain(t.sections.countLabels['code_review.calls'] + ' ' + records);
+    cleanup();
+    const { container: calls } = render(<ReportCalls report={parsed(doc)} />);
+    expect(calls.querySelectorAll('li')).toHaveLength(records);
+    for (const li of calls.querySelectorAll('li')) expect(li.textContent!.startsWith(t.callNotSent + ' · ')).toBe(true);
+  });
+  it('counts the calls sent of a review that ran', () => {
+    const doc = structuredClone(sectioned) as Doc;
+    doc.demo = false;
+    doc.coverage.review_calls[0].request_sha256 = '';
+    const report = parsed(doc);
+    const { container } = render(<ReportDocument report={report} />);
+    fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
+    const body = container.querySelector('#report-section-code_review')!;
+    expect(body.textContent).toContain(t.sections.callsLine(doc.coverage.review_calls.length - 1, doc.code_review.accepted_calls));
   });
 });

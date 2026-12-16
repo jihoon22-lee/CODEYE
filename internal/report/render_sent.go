@@ -48,7 +48,8 @@ func shownCoverageNote(r Report, n OpeningNote) (OpeningNote, bool) {
 }
 
 // shownSectionCounts are a section's stored overview counts as a graded
-// revision shows them: the gaps section counts the one stored gap count.
+// revision shows them: the gaps section counts the one stored gap count,
+// the AI review the calls it sent.
 func shownSectionCounts(r Report, key string, counts map[string]int) map[string]int {
 	if !graded(r) || counts == nil {
 		return counts
@@ -60,5 +61,17 @@ func shownSectionCounts(r Report, key string, counts map[string]int) map[string]
 	if _, ok := out["gaps"]; ok && key == SectionGaps {
 		out["gaps"] = r.Summary.Areas.Gaps
 	}
+	if _, ok := out["calls"]; ok && key == SectionCodeReview {
+		out["calls"] = sentReviewCalls(r)
+	}
 	return out
+}
+
+// CallLabel names a model call record of the run records: a call that was
+// never sent is a request not sent (graded revisions).
+func (v view) CallLabel(c ReviewCall) string {
+	if graded(v.R) && !reviewCallSent(c) {
+		return v.L.Label("appendix.call_not_sent")
+	}
+	return v.L.Label("appendix.call")
 }
