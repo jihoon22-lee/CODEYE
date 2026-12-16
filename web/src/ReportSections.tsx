@@ -755,7 +755,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const detectionsByReason = areas ? REFERENCE_REASONS.map(code => [code, sc.detections.filter(x => detectionReference(x) === code)] as const).filter(([, list]) => list.length > 0) : [];
   // The one gap count leaves out the gaps that only say an AI review that did not run did not run.
   const aiOnlyGap = (g: (typeof sections.gaps)[number]) => aiOnlyGapOf(report, g);
-  const gapRow = (g: ReturnType<typeof gapGroups>[number]) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>];
+  const gapRow = (g: ReturnType<typeof gapGroups>[number]) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : g.versions ? s.compilerVersionNote(g.versions[0], g.versions[1]) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>];
   const detectionRow = (x: (typeof sc.detections)[number]) => [<code key="r">{x.rule}</code>, <code key="p">{x.place}</code>];
   // A report in a file the snapshot withholds for its name: the same row, marked as outside the snapshot.
   const withheldRow = (x: (typeof sc.withheld)[number]) => [<code key="r">{x.rule}</code>, <span key="p" data-withheld><code>{x.place}</code> <small>{t.keyFacts.withheldFile}</small></span>];

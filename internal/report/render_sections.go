@@ -140,6 +140,21 @@ func lab(l Locale, prefix, c string) string {
 	return c
 }
 
+// gapNote is the sentence a gap's subject carries when it has no detail
+// code: the two TypeScript versions of a compiler-version gap, repository
+// first (A163). Empty when the gap has none.
+func gapNote(l Locale, g Gap) string {
+	if g.Code != GapCompilerVersionDiffers || g.Detail != nil {
+		return ""
+	}
+	_, versions, ok := strings.Cut(deref(g.Subject), " · TypeScript ")
+	repo, used, two := strings.Cut(versions, " · ")
+	if !ok || !two {
+		return ""
+	}
+	return tf(l, "gap.compiler_version_differs_note", repo, used)
+}
+
 func tf(l Locale, key string, args ...any) string { return fmt.Sprintf(l.Label(key), args...) }
 
 // attentionText is the sentence of an attention item. A template without a
@@ -696,6 +711,8 @@ func newSecView(r Report, digest string, l Locale) secView {
 			detail := "-"
 			if g.Detail != nil {
 				detail = reasonText(l, *g.Detail)
+			} else if note := gapNote(l, g); note != "" {
+				detail = note
 			}
 			gt.Rows = append(gt.Rows, []secCell{txt(title(g.Section)), txt(lab(l, "gap", g.Code)), code(optText(g.Subject, "-")), txt(detail)})
 		}
