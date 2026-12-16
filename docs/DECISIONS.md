@@ -474,7 +474,7 @@
 - 한계:
   - 열은 gitleaks 8.30.1이 첫 줄 뒤에서 1씩 크게 보고하므로(실측) 기록하지 않는다.
   - builder 버전만으로는 지표 표시 이전·이후를 구분할 수 없다.
-- 자세한 동작: [구조·중복 지표와 비밀값 팩](ANALYZERS.md#구조중복-지표와-비밀값-팩) · [지표는 결함이 아니다](ANALYZERS.md#지표는-결함이-아니다) · [gitleaks](ANALYZERS.md#gitleaks) · [비밀값 처리](ANALYZERS.md#비밀값-처리) · [모델 입력의 비밀값 선별](ANALYZERS.md#모델-입력의-비밀값-선별)
+- 자세한 동작: [구조·중복과 비밀값 팩](ANALYZERS.md#구조중복과-비밀값-팩) · [지표는 결함이 아니다](ANALYZERS.md#지표는-결함이-아니다) · [gitleaks](ANALYZERS.md#gitleaks) · [비밀값 처리](ANALYZERS.md#비밀값-처리) · [모델 입력의 비밀값 선별](ANALYZERS.md#모델-입력의-비밀값-선별)
 
 **A43 — Rust와 JS/TS 의존성 받기.** (기록 2026-11-19) REQ-012/014/015, NFR-006과 TC-200~205에 대해 A42의 틀로 Rust는 공유 `CARGO_HOME`에, JS/TS는 attempt 실행 사본의 `node_modules`에 받는다. Rust 받기는 저장소 코드 실행 허가를 따르고 JS/TS 받기는 허가와 무관하다.
 

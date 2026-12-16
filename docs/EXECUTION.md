@@ -25,7 +25,7 @@
 
 ## 기존 테스트 실행
 
-`with-tests`는 정적 분석 뒤 기존 테스트를 실행한다. 모델 검토를 켜면 독립 조사·도구 해석과 후보 검증 사이에 테스트를 배치한다. 검증 역할은 제시한 테스트 발췌와 실행 위치가 겹칠 때 해당 케이스의 결과를 함께 읽는다. 워커는 [저장소 코드 실행 허가](#신뢰와-실행-권한)를 적용하고, 고정된 스냅샷에서 찾은 테스트를 attempt 작업 사본에서 실행한다. 실행마다 새 home·temp를 사용한다. 선택 범위에 실행할 테스트 진입점이 없으면 `test.unavailable`에 `test_entries_unavailable`을 기록한다.
+`with-tests`는 정적 분석 뒤 기존 테스트를 실행한다. AI 코드 검토를 켜면 독립 조사·도구 해석과 후보 검증 사이에 테스트를 배치한다. 검증 역할은 제시한 테스트 발췌와 실행 위치가 겹칠 때 해당 케이스의 결과를 함께 읽는다. 워커는 [저장소 코드 실행 허가](#신뢰와-실행-권한)를 적용하고, 고정된 스냅샷에서 찾은 테스트를 attempt 작업 사본에서 실행한다. 실행마다 새 home·temp를 사용한다. 선택 범위에 실행할 테스트 진입점이 없으면 `test.unavailable`에 `test_entries_unavailable`을 기록한다.
 
 | 대상 | 실행 범위와 명령 |
 |---|---|
@@ -313,8 +313,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--model-explore`, `--model-explore-budget JSON` | 조사·검증 호출의 모델 직접 읽기와 그 예산(`agent.model.explore`·`explore_budget`과 같은 값, `{tool_calls, bytes, read_lines, read_bytes, grace}`, 0은 기본값). 역할별로 끄거나 켜는 값은 `--model-roles`의 `explore`다. 주지 않으면 어떤 호출도 직접 읽지 않는다. 확인하지 않은 provider 종류, relay, 기록이 담지 못하는 예산은 사용 오류다. Hello `model_explore`·`model_explore_budget`으로 워커에 간다([검토](REVIEW.md#모델-직접-읽기)). |
 | `--opencode-copy-unused` | `--opencode`가 서비스의 OpenCode 사본이 아니다(사본이 없거나 맞지 않거나 복사가 실패함, [운영](OPERATIONS.md#opencode-판-고정)). `up`·`start`가 붙이는 표시일 뿐 부르는 실행 파일은 바꾸지 않으며, 검토 단계 기록에 `opencode_copy_unused`가 남는다. Hello `model_copy_unused`로 워커에 간다. |
 | `--model-investigation-split`, `--model-investigation-perspectives`, `--model-repository-map`, `--model-review-supplements` | 비교 후보 스위치(`agent.model.investigation_split`·`investigation_perspectives`·`repository_map`·`review_supplements`와 같은 값). 주지 않으면 모두 꺼져 요청이 그대로다. Hello `model_review_options`(켠 이름의 정렬된 목록)로 워커에 가고 분석 입력 키에 든다([검토](REVIEW.md#조사-분리와-보충-후보)). |
-| `--review-request-bytes N`, `--review-output-tokens N` | 모델 검토 요청 하나의 메시지 바이트(기본 262,144, 40,000~1,048,576)와 호출당 출력 토큰(기본 16,384, 1,536~65,536). 모든 역할의 코드 원문·단위·서술·후보 상한을 이 둘에서 계산한다. 범위 밖이면 사용 오류다. Hello `review_request_bytes`·`review_output_tokens`로 워커에 간다([검토](REVIEW.md#요청-크기)). |
-| `--review-max-calls N` | attempt당 모델 검토 호출 상한(기본 99, 15~2,013). 일반 검토에는 최대 207회가 적용되고, 그보다 큰 값은 run이 확장 코드 검토를 고를 때만 쓰인다([안내서](GUIDE.md#모델-검토-설정)). 범위 밖이면 사용 오류다. 전체 역할 다섯 개가 최대 15회를 쓰고 남은 호출로 모듈 단위 slice를 차례로 허용한다. Hello `review_max_calls`로 워커에 전달되고 run 요청으로는 바꿀 수 없다([검토](REVIEW.md#모듈-단위-검토-분할)). |
+| `--review-request-bytes N`, `--review-output-tokens N` | AI 코드 검토 요청 하나의 메시지 바이트(기본 262,144, 40,000~1,048,576)와 호출당 출력 토큰(기본 16,384, 1,536~65,536). 모든 역할의 코드 원문·단위·서술·후보 상한을 이 둘에서 계산한다. 범위 밖이면 사용 오류다. Hello `review_request_bytes`·`review_output_tokens`로 워커에 간다([검토](REVIEW.md#요청-크기)). |
+| `--review-max-calls N` | attempt당 AI 코드 검토 호출 상한(기본 99, 15~2,013). 일반 검토에는 최대 207회가 적용되고, 그보다 큰 값은 run이 확장 코드 검토를 고를 때만 쓰인다([안내서](GUIDE.md#모델-검토-설정)). 범위 밖이면 사용 오류다. 전체 역할 다섯 개가 최대 15회를 쓰고 남은 호출로 모듈 단위 slice를 차례로 허용한다. Hello `review_max_calls`로 워커에 전달되고 run 요청으로는 바꿀 수 없다([검토](REVIEW.md#모듈-단위-검토-분할)). |
 | `--review-parallel N` | attempt 안에서 함께 실행할 독립 검토 단위 수(slice 단위(조사·단서 후속 조사·검증), `review.contract`, 분류 쌍. 기본 4, 1~16). 1이면 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `review_parallel`로 워커에 가고, 이 필드가 없는 hello는 1이다. `--model-relay-file`을 쓰거나, 서비스에서 attempt가 읽은 `agent.model.relay_file`이 relay를 고르면 1로 실행한다. relay가 요청을 하나씩 처리하기 때문이다. 호출 수·비용·보고서는 병렬도와 관계없이 같다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). |
 | `--storage-quota AREA=BYTES`, `--storage-log-dir` | 노드 저장 영역 상한(`snapshot`, `workspace`, `cache`, `logs`, 영역마다 한 번)([운영](OPERATIONS.md)). |
 | `--retention-mode`, `--retention-every`, `--retention-older-than` | 노드의 주기적 보존 정리. 기본 `report`(지울 것을 세기만 함), 하루마다, 30일보다 오래된 snapshot·작업 사본·은퇴한 디렉터리. `apply`일 때만 지우고 `off`는 돌지 않는다. 시작 1분 뒤 첫 정리를 한다([보존 정리](OPERATIONS.md#보존-정리), A98). |
@@ -401,7 +401,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 4. 저장소 설정 파일(`.codeye.yml`, A114)을 읽는다.
    - 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다).
    - 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다.
-   - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 모델 검토의 보기와 보고서 생성기의 분류에 쓰인다.
+   - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 AI 코드 검토의 보기와 보고서 생성기의 분류에 쓰인다.
    - 기록은 result manifest의 `repository_settings`에 남는다.
    - 작업에 `tool_settings: true`가 있으면 저장소의 도구 설정 파일(ruff·clippy·gitleaks·타입 검사기 등)을 실행하지 않고 자료로 읽어 result manifest의 `tool_settings`에 싣는다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)). 보고서의 표시 등급에만 쓰인다.
    - 설정 파일은 소스 내용 digest에, 스위치는 분석 환경 digest의 작업 필드에 들어 생략 판단에 반영된다.
@@ -435,8 +435,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 넘는 패턴은 그 항목만 `pattern_budget_exceeded`로 거절한다.
   - 그래서 경로 하나를 맞추는 일은 경로 길이의 고정 배수를 넘지 않고(시험이 일의 양을 센다), 워커와 생성기는 경로마다 결과를 기억해 한 run·한 보고서 생성에서 경로를 한 번만 맞춘다.
   - 16MiB인 스냅샷 manifest의 최악은 생성기 한 번에 수 초다.
-- **`include`.** glob이 아닌 경로 목록(run 범위 `paths`와 같은 검사, 100개)이다. run 범위와 겹치는 부분으로 실제 범위를 좁힌다(요청이 `full`이면 `include`가, `paths`면 겹치는 경로가 범위다). 겹치는 것이 없으면 적용하지 않고 `include_outside_run_scope`로 거절한다. 사람이 고른 범위가 저장소 파일보다 앞선다. 이 범위는 run 범위 `paths`와 같은 길로 탐색·의존성 받기·기존 테스트·분석기 계획·모델 검토에 간다.
-- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. 모델 검토는 제외 경로 파일을 읽지 않고 그 관찰도 해석 요청에 싣지 않는다([모델 검토](REVIEW.md)). 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
+- **`include`.** glob이 아닌 경로 목록(run 범위 `paths`와 같은 검사, 100개)이다. run 범위와 겹치는 부분으로 실제 범위를 좁힌다(요청이 `full`이면 `include`가, `paths`면 겹치는 경로가 범위다). 겹치는 것이 없으면 적용하지 않고 `include_outside_run_scope`로 거절한다. 사람이 고른 범위가 저장소 파일보다 앞선다. 이 범위는 run 범위 `paths`와 같은 길로 탐색·의존성 받기·기존 테스트·분석기 계획·AI 코드 검토에 간다.
+- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. AI 코드 검토는 제외 경로 파일을 읽지 않고 그 관찰도 해석 요청에 싣지 않는다([AI 코드 검토](REVIEW.md)). 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
 - **비밀정보는 설정 밖이다.** 비밀정보 분석기는 요청한 run 범위 전체를 읽고(`include`도 적용하지 않는다) 그 관찰은 제외 경로에 있어도 걸러지지 않는다. 그 규칙은 끌 수 없다(`secrets_not_disableable`). 비밀정보 결과로 모델 입력에서 뺀 파일은 그대로 빠지고, 설정은 모델이 읽을 파일을 줄이기만 한다.
 - **PR 실행.** head 스냅샷이 아니라 고정한 base 커밋의 파일을 쓴다. 읽는 것은 base 커밋의 그 한 파일뿐이다(위 attempt 순서 4). base에 파일이 없으면 설정 없음이고, base를 읽지 못하면 head를 믿지 않고 설정 없이 분석하며 `repository_settings_unavailable`을 남긴다. head의 파일이 base와 다르면 보고서가 그 사실과 두 digest를 보이고 바뀐 설정 파일은 다른 변경 파일처럼 검토 대상이다.
 - **우선순위.** 프로젝트 스위치(`analysis.ignore_repository_settings`) → run 요청 범위 → 파일이다. 파일은 스위치와 요청을 넓히지 못한다. 스위치는 켤 때만 작업 필드로 실리므로 꺼진 값은 JSON에 없어 기존 digest가 바뀌지 않는다.
@@ -639,7 +639,13 @@ codeye serve [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] ...
 - 등록 토큰의 `--source-root`가 그 노드가 claim할 수 있는 local root를 정한다(노드가 알린 능력과 둘 다 필요하다).
 - pool은 이름으로 처음 쓸 때 만든다.
 - `node revoke`는 credential을 즉시 무효화한다. 그 노드의 인증·heartbeat·claim이 바로 거부되고 실행 중인 에이전트는 작업을 취소한 뒤 종료 코드 4로 끝난다. 정리 보고를 보낼 수 없으므로 lease는 만료 뒤 `recovery_required`가 되고, 사람이 정리를 확인한다(`codeye run recover`, [lease와 만료](#lease와-만료)).
-- `codeye run recover --id RUN_ID --confirm-cleanup [--config PATH]`은 `CODEYE_DATABASE_URL`의 DB(`--config`를 주거나 URL이 없으면 서비스 설정 파일의 DB)에서 `recovery_required` run의 정리를 운영자가 확인한 것으로 기록하고(감사 `run.recovery_confirmed`, 행위자 `operator_cli`) 요청자 대신 다시 대기열에 넣는다. 작업을 모두 마친 attempt면 다시 넣지 않고 run을 그 결과로 끝낸다(A140). `--confirm-cleanup`이 없으면 종료 코드 2다. 출력 JSON은 `confirmed_run`, `attempt_id`, `epoch`, `status`(다시 넣으면 `failed`, 결과로 끝내면 `finalizing`이나 보고서의 상태), `retry`(`same_run`·`new_run`·`not_queued`·`finished`), `run`, `not_queued_reason`이다. `codeye run status`는 확인이 할 일을 `on confirm` 줄로 보인다.
+- `codeye run recover --id RUN_ID --confirm-cleanup [--config PATH]`은 `recovery_required` run의 정리를 운영자가 확인한 것으로 기록하고 요청자 대신 다시 대기열에 넣는다.
+  - DB는 `CODEYE_DATABASE_URL`의 것이다. `--config`를 주거나 URL이 없으면 서비스 설정 파일의 DB다.
+  - 감사는 `run.recovery_confirmed`, 행위자는 `operator_cli`다.
+  - 작업을 모두 마친 attempt면 다시 넣지 않고 run을 그 결과로 끝낸다(A140).
+  - `--confirm-cleanup`이 없으면 종료 코드 2다.
+  - 출력 JSON은 `confirmed_run`, `attempt_id`, `epoch`, `status`, `retry`, `run`, `not_queued_reason`이다. `status`는 다시 넣으면 `failed`, 결과로 끝내면 `finalizing`이나 보고서의 상태다. `retry`는 `same_run`·`new_run`·`not_queued`·`finished`다.
+  - `codeye run status`는 확인이 할 일을 `on confirm` 줄로 보인다.
 - `scheduler set`: `--global-max-running`은 0..10000(초기값 2), `--project-max-running`은 1..10000(기본 1), `--artifact-quota-bytes`는 산출물 저장 상한(0이면 제거, [운영](OPERATIONS.md))이다.
 - `serve`의 기본 artifact 디렉터리는 실행 위치 기준 `.codeye/artifacts`다.
 
@@ -711,7 +717,11 @@ claim 응답의 job:
 - `skipped`는 controller가 이 attempt에 `skip`으로 답했고 스냅샷·manifest가 없어야 받는다. run은 `preparing`에서 `skipped`로 끝나고 snapshot·task·보고서를 만들지 않는다. 그 사이 취소가 요청됐으면 run은 `cancelled`다.
 - 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다. `uncertain` 완료는 까닭 `cleanup_notes`(작업 키와 닫힌 코드, 최대 32개)를 실을 수 있고 controller가 `attempts.cleanup_notes`와 `attempt.finished` 이벤트에 남긴다. 에이전트는 워커가 보낸 프로세스별 까닭과 자기 journal의 까닭(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 모아 보낸다(A139).
 - 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 종료 상태를 정한다.
-- 작업을 모두 마친 attempt의 정리만 확인하지 못했으면(완료 `succeeded`·`partial`, 결과 manifest 있음, 정리 `uncertain`) 보고서를 바로 게시한다. 보고서에는 한계 `cleanup_uncertain`이 붙는다. run은 `recovery_required`로 남고 예약도 유지하며, 게시는 run의 version만 올린다. 그래서 상태로 판단하는 삭제·소스 목록·재시도·실행 한도·스케줄러는 이 run을 끝난 것으로 보지 않는다. 노드가 보고한 결과는 `attempts.completion_outcome`에 남는다. `completion_status`는 이때 `recovery_required`라서 그 결과를 담지 못한다. 결과 manifest가 정리를 확인했다고 적은 경우(워커가 manifest를 쓴 뒤 에이전트 journal이 불확실을 찾음)는 생성기가 불확실한 attempt에 대해 그 manifest를 받지 않으므로, 게시를 정리 확인 뒤로 미룬다. 그때 보고서는 보통의 `finalizing` run처럼 지어지고 한계 `cleanup_uncertain`이 없다. (A140)
+- **작업을 모두 마친 attempt의 정리만 확인하지 못했으면** 보고서를 바로 게시한다(A140). 조건은 완료 `succeeded`·`partial`, 결과 manifest 있음, 정리 `uncertain`이다.
+  - 보고서에는 한계 `cleanup_uncertain`이 붙는다.
+  - run은 `recovery_required`로 남고 예약도 유지한다. 게시는 run의 version만 올린다. 그래서 상태로 판단하는 삭제·소스 목록·재시도·실행 한도·스케줄러는 이 run을 끝난 것으로 보지 않는다.
+  - 노드가 보고한 결과는 `attempts.completion_outcome`에 남는다. `completion_status`는 이때 `recovery_required`라서 그 결과를 담지 못한다.
+  - 예외: 결과 manifest가 정리를 확인했다고 적은 경우다(워커가 manifest를 쓴 뒤 에이전트 journal이 불확실을 찾음). 생성기가 불확실한 attempt에 대해 그 manifest를 받지 않으므로 게시를 정리 확인 뒤로 미룬다. 그때 보고서는 보통의 `finalizing` run처럼 지어지고 한계 `cleanup_uncertain`이 없다.
 - 정리 확인 방법: `process_group_empty`, `job_object_closed`, `no_process_started`.
 - 보고서 리비전은 attempt에 묶이고 `(run_id, revision)`·`(run_id, input_digest)`로 유일하다. 같은 완료 메시지 재전송은 같은 응답이다.
 
@@ -1005,7 +1015,7 @@ codeye serve --reconcile-interval 5s
     - 인증정보 파일의 경로 정보(모델과 역할 모델마다 `provider`·`base_url`·`openai_compatible`, `api_key`는 넣지 않고 있는지만)
     - relay 파일이 가리키는 상위 모델과 도구 왕복 수
     - native 설정 파일은 그 digest.
-    - 그리고 job 전체에서 attempt마다 다른 필드(header, attempt, 자원 예약, 고정 스냅샷, run version, 보호 폴더 목록)만 비운 것(profile, scope, 모델 검토·저장소 코드·의존성 받기 허용과 서비스가 빼 둔 것, 소스 위치, PR, 발췌 판)이다.
+    - 그리고 job 전체에서 attempt마다 다른 필드(header, attempt, 자원 예약, 고정 스냅샷, run version, 보호 폴더 목록)만 비운 것(profile, scope, AI 코드 검토·저장소 코드·의존성 받기 허용과 서비스가 빼 둔 것, 소스 위치, PR, 발췌 판)이다.
   - hello·job·모델 설정 구조체의 새 필드는 넣을지 뺄지를 표에 정하지 않으면 시험(`TestHelloFieldsDecided`, `TestModelConfigFieldsDecided`, `TestJobFieldsDecided`)이 실패한다.
   - 워커 ID·data root·scratch 경로·lease 여유 같은 워커별 값은 넣지 않는다.
   - [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)의 위치(hello `go_build_cache_root`)와 그 캐시를 고르는 job의 `project_id`도 넣지 않는다.
@@ -1091,7 +1101,7 @@ codeye serve --reconcile-interval 5s
   - 이는 분석을 한 번 더 하는 쪽의 어긋남이다.
   - 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다.
   - 기본 최대 나이 7일이 이 차이를 한정한다.
-  - 모델 검토는 같은 입력에서도 결과가 달라질 수 있으며, 생략은 같은 입력의 검토를 되풀이하지 않는다는 선택이다.
+  - AI 코드 검토는 같은 입력에서도 결과가 달라질 수 있으며, 생략은 같은 입력의 검토를 되풀이하지 않는다는 선택이다.
   - 생략한 run은 확보한 스냅샷 사본을 그 자리에서 지우고, 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`를 남긴 채 노드 보존 정리가 회수한다.
 
 ### 예약 데이터

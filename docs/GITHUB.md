@@ -152,7 +152,15 @@ PR을 고정하는 요청은 같은 경우에 422 `GIT_PERSONAL_TOKEN_REJECTED`,
 
 **발견의 이슈 단추.** 이슈를 만들 수 있는 사용자가 발견 카드의 **GitHub 이슈 만들기**를 펼치면 같은 확인(10초 제한, 같은 30초 재사용)으로 `write_issues`를 본다. `missing`이면 단추 대신 이유를 보이고(이슈 쓰기 권한 없음, 저장소의 이슈 꺼짐, 보관된 저장소, 저장소 없음, 토큰 거부), `unknown`·`not_checked`이면 단추를 그대로 두고 확인하지 못했다는 말을 덧붙인다. 그때는 GitHub가 만들 때 판단한다. viewer의 카드는 GitHub에 묻지 않는다.
 
-**GitHub 문서의 사실과 추론.** 다음은 GitHub REST 문서([OAuth app scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps), [fine-grained 토큰에 필요한 권한](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens), [이슈 만들기](https://docs.github.com/en/rest/issues/issues#create-an-issue), [REST 문제 해결](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api), [App 설치](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation))에 적힌 동작이다.
+**GitHub 문서의 사실과 추론.** 다음은 GitHub REST 문서에 적힌 동작이다. 참고한 문서:
+
+- [OAuth app scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
+- [fine-grained 토큰에 필요한 권한](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
+- [이슈 만들기](https://docs.github.com/en/rest/issues/issues#create-an-issue)
+- [REST 문제 해결](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api)
+- [App 설치](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation)
+
+문서에 적힌 내용:
 
 - `X-OAuth-Scopes`는 토큰이 가진 scope를 나열한다.
 - `repo`는 공개·비공개 저장소의 읽기·쓰기를, `public_repo`는 공개 저장소의 읽기·쓰기를 준다.
@@ -207,14 +215,14 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
 
 ## 변경 줄 댓글
 
-결과 댓글을 남기는 PR 실행은 변경 줄 위에 있는 조치 항목을 그 줄의 댓글로도 남긴다(REQ-048, 결정 A104). 모든 줄 댓글은 pull request 검토(review) **하나**에 담겨(event `COMMENT`) 작성자는 알림을 한 번 받는다. 결과 댓글을 남기지 않는 실행은 줄 댓글도 남기지 않는다.
+결과 댓글을 남기는 PR 실행은 변경 줄 위에 있는 먼저 확인할 항목을 그 줄의 댓글로도 남긴다(REQ-048, 결정 A104). 모든 줄 댓글은 pull request 검토(review) **하나**에 담겨(event `COMMENT`) 작성자는 알림을 한 번 받는다. 결과 댓글을 남기지 않는 실행은 줄 댓글도 남기지 않는다.
 
-- **무엇을.** 보고서가 조치 항목으로 세는 발견(요약의 `actionable_findings`: 검증 `supported`·`reproduced`, 숨김 판정이 아님, 배포 코드가 아닌 경로의 해석 가설이 아님, 도구 발견과 같은 것을 읽은 모델 발견은 한 번)만 남긴다. 도구 진단(도구 발견)이든 AI 코드 검토 발견이든 같은 규칙이다. 순서는 종합의 조치 카드와 같다(주요 경로 먼저, 그 안에서 심각도, 같은 심각도에서 재현을 먼저, 그 밖에는 보고서의 순서). 확인하지 않은 후보와 도구 진단은 결과 댓글에만 있다.
+- **무엇을.** 보고서가 먼저 확인할 항목으로 세는 발견(요약의 `actionable_findings`: 검증 `supported`·`reproduced`, 숨김 판정이 아님, 배포 코드가 아닌 경로의 해석 가설이 아님, 도구 발견과 같은 것을 읽은 모델 발견은 한 번)만 남긴다. 도구 진단(도구 발견)이든 AI 코드 검토 발견이든 같은 규칙이다. 순서는 종합의 조치 카드와 같다(주요 경로 먼저, 그 안에서 심각도, 같은 심각도에서 재현을 먼저, 그 밖에는 보고서의 순서). 확인하지 않은 후보와 도구 진단은 결과 댓글에만 있다.
 - **어디에.** 발견의 첫 줄 범위 위치를 분석한 head의 diff 위에 놓는다.
   - 위치는 플랫폼 계정으로 읽은 `GET /repos/{o}/{r}/pulls/{n}/files`(쪽마다 100개, 최대 3,000개)의 `patch`에서만 정한다.
   - 각 hunk의 head 쪽 줄(추가한 줄과 바뀌지 않은 문맥 줄)이 댓글을 받는 줄이고, 지운 줄만 있는 hunk는 줄이 없다. 이름을 바꾼 파일은 새 경로로 찾는다.
   - 발견의 범위가 처음 겹치는 hunk 안으로 줄여 여러 줄 댓글(`start_line`~`line`, `side: RIGHT`)로, 한 줄이면 `line`만 보낸다.
-  - hunk와 겹치지 않는 위치, `patch`가 없는 파일(이진·큰 diff), 목록에 없는 파일(3,000개 너머), 지운 파일, fp2 식별이 없는 발견(생성기 3 이전의 보고서)은 줄 댓글을 남기지 않고 결과 댓글에 "변경 줄 밖이거나 위치를 정할 수 없는 조치 항목 N건"으로 센다.
+  - hunk와 겹치지 않는 위치, `patch`가 없는 파일(이진·큰 diff), 목록에 없는 파일(3,000개 너머), 지운 파일, fp2 식별이 없는 발견(생성기 3 이전의 보고서)은 줄 댓글을 남기지 않고 결과 댓글에 "변경 줄 밖이거나 위치를 정할 수 없는 먼저 확인할 항목 N건"으로 센다.
   - 분석 뒤 PR의 head가 바뀌었으면 GitHub의 patch가 분석한 커밋의 것이 아니므로 줄 댓글을 남기지 않는다(`skipped`, `head_moved`).
   - 위치를 추측해 만들지 않는다.
 - **몇 개.** 한 실행이 남기는 줄 댓글은(같은 실행의 이전 시도가 남긴 것 포함) 프로젝트 설정 `analysis.inline_comment_limit`(기본 10, 0~50, 0이면 끔) 이하다. 넘는 것은 결과 댓글에 "상한 N건을 넘은 M건"으로 센다. 설정은 웹의 **고급 > 변경 줄 댓글**(프로젝트 설정 따르기·남기기(최대 10건)·남기지 않기)이나 `PUT /api/v1/projects/{id}/analysis`로 바꾼다. 프로젝트 관리자만 바꿀 수 있고, 결과 댓글의 링크 선택처럼 그 뒤의 게시·재시도에 적용된다.
@@ -223,7 +231,7 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
   - 그 함수는 저장된 글의 양방향 제어 문자(U+202A–202E, U+2066–2069, U+200E·200F·061C)와 폭 없는·보이지 않는 문자(U+200B–200D, U+2060–2064, U+FEFF, U+180E)를 먼저 지우므로, 남는 보이지 않는 문자는 CODEYE가 끊으려고 넣은 U+2060뿐이다.
   - 코드 발췌·근거·도구 원문·주장·fingerprint는 싣지 않고(도구 발견의 제목에는 도구 메시지가 들어 있다) 코드 제안(suggestion) 블록도 만들지 않는다.
   - 링크는 CODEYE의 발견 링크 하나이며 공개 주소가 없거나 프로젝트가 보고서 링크 생략을 골랐으면 없다.
-  - 검토 본문은 "AI 코드 검토가 변경 줄에 조치 항목 N건의 댓글을 남겼다"는 한 문장과 숨은 표지다.
+  - 검토 본문은 "CODEYE AI 코드 검토가 먼저 확인할 항목 N건을 변경 줄에 남겼습니다"로 시작하는 짧은 글과 숨은 표지다.
   - 비밀 탐지와 관련된 발견은 저장된 글을 하나도 싣지 않는다.
   - 보고서에는 처음부터 비밀 값이 없다(비밀 탐지 도구는 고정 문형으로 규칙·파일·줄·entropy만 출력하고, 모델은 탐지가 있는 파일을 읽지 않는다).
   - 그 위에 비밀 탐지 도구의 발견과 탐지가 있는 파일에 위치한 발견은 제목 대신 "비밀값 탐지와 관련된 발견"이라는 고정 제목과 "보고서에서 확인하라"는 고정 문장, 링크만 싣는다.
@@ -234,11 +242,11 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
 - **한 번만.** 한 발견에는 PR마다 줄 댓글을 한 번만 단다.
   - 보내기 전에 줄 댓글마다 DB 행(`pull_request_inline_comments`: 프로젝트, PR, 발견 식별 fp2, ordinal, 커밋, 발견 자신의 경로와 줄 범위, 댓글을 붙인 줄, 임의 ID)을 잡고, GitHub가 검토를 만들면 검토·댓글 ID를 적는다.
   - fingerprint는 묶음 열쇠다(한 파일에서 같은 규칙·메시지의 진단 둘은 같은 fingerprint). 그래서 행은 프로젝트·PR·fp2·ordinal마다 하나이고, ordinal(1, 2, …)이 같은 fingerprint의 occurrence를 가른다.
-  - 실행마다 같은 fingerprint의 조치 항목 k개를 이 PR에 기록된 그 fingerprint의 행 r개와 짝짓는다. 같은 파일에서 겹치는 줄, 같은 파일에서 가까운 줄, 다른 파일 순으로 짝지으므로 실제로 댓글을 받은 항목이 자기 행을 가진다.
+  - 실행마다 같은 fingerprint의 먼저 확인할 항목 k개를 이 PR에 기록된 그 fingerprint의 행 r개와 짝짓는다. 같은 파일에서 겹치는 줄, 같은 파일에서 가까운 줄, 다른 파일 순으로 짝지으므로 실제로 댓글을 받은 항목이 자기 행을 가진다.
   - 짝지은 항목은 이미 단 것이고, r개를 넘는 항목은 새 occurrence라 다음 ordinal로 (변경 줄 위에 있고 상한 안이면) 단다.
   - 줄만 밀린 발견 하나(k=1, r=1)는 다시 달지 않고, 같은 발견이 하나 더 생기면(k=2, r=1) 기록된 행과 짝지어지지 않은 쪽에 하나를 단다.
   - 이 PR에 이미 줄 댓글이 있는 occurrence는 어느 실행이 남겼든 다시 보내지 않는다. 뒤의 커밋에서 줄이 밀렸든, 다른 hunk나 파일로 옮겨졌든, 고쳐져 보고서에서 사라졌다가 다시 나타났든 같다. 지금은 변경 줄 밖에 있어도 같다.
-  - 모든 조치 항목은 `posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted` 가운데 하나에만 들어가 다섯 수의 합이 조치 항목 수다(끈 프로젝트는 모두 0).
+  - 모든 먼저 확인할 항목은 `posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted` 가운데 하나에만 들어가 다섯 수의 합이 먼저 확인할 항목 수다(끈 프로젝트는 모두 0).
   - 결과 댓글의 "변경 줄에 댓글" 표시는 기록된 행과 짝지어졌거나 이번에 단 항목에만 붙는다.
   - 결과 댓글은 이것을 "이전 분석 N건"으로 세고, 그 댓글이 이전 커밋의 줄에 있을 수 있다고 적는다(GitHub는 그 줄이 바뀐 댓글을 outdated로 보일 수 있다).
   - 경로와 줄은 기록으로만 남는다.
@@ -293,7 +301,15 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
   - `posted`는 GitHub가 만들었다고 답한 검토의 댓글만 센다. [API](API.md#pull-request-run)
 - **하지 않는 것.** CODEYE는 GitHub의 검토·댓글·답글을 지우거나 고치거나 접거나(minimize) 해결로 표시하지 않는다. 고쳐진 발견의 이전 줄 댓글도 그대로 남는다. 줄 댓글을 GitHub에서 지운 뒤 다시 분석해도 그 발견에는 다시 남기지 않는다(DB의 기록을 믿는다).
 
-**GitHub 문서의 사실과 추론.** 다음은 GitHub REST 문서([검토 만들기](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request), [검토 댓글 만들기](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request), [PR 파일 목록](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files), [검토 목록](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request), [검토의 댓글 목록](https://docs.github.com/en/rest/pulls/reviews#list-comments-for-a-pull-request-review))에 적힌 사실이다(2026-12-03 확인).
+**GitHub 문서의 사실과 추론.** 다음은 GitHub REST 문서에 적힌 사실이다(2026-12-03 확인). 참고한 문서:
+
+- [검토 만들기](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)
+- [검토 댓글 만들기](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request)
+- [PR 파일 목록](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files)
+- [검토 목록](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request)
+- [검토의 댓글 목록](https://docs.github.com/en/rest/pulls/reviews#list-comments-for-a-pull-request-review)
+
+문서에 적힌 내용:
 
 - 검토 만들기는 `POST /repos/{o}/{r}/pulls/{n}/reviews`이고 본문은 `commit_id`(없으면 최신 커밋), `body`(`COMMENT`·`REQUEST_CHANGES`면 필수), `event`(`APPROVE`·`REQUEST_CHANGES`·`COMMENT`, 비우면 `PENDING`), `comments[]`(`path`·`body` 필수, `line`·`side`·`start_line`·`start_side`·`position`)다.
 - 답은 200·403·422("Validation failed, or the endpoint has been spammed")이고 응답에 `id`·`html_url`·`commit_id`·`state`가 있다.
@@ -331,8 +347,8 @@ CODEYE는 보고서가 게시된 뒤 댓글을 보낸다. PR별로 플랫폼 계
 
 보고서의 발견 카드에서 **GitHub 이슈 만들기**를 누르면 프로젝트의 GitHub 저장소에 그 발견의 이슈를 플랫폼 GitHub 계정으로 만든다. 사용자의 Git 토큰을 묻지 않는다. 프로젝트 소유자·manager·runner가 만들 수 있고 viewer는 만든 이슈를 볼 수만 있다. GitHub.com과 GHES가 같은 경로(`POST /repos/{owner}/{repo}/issues`)를 쓴다. [API](API.md#발견의-수정-요청문과-github-이슈)
 
-- **본문.** 화면의 수정 요청문과 같은 builder가 만든다. 무엇이 잘못됐는지, 분석한 커밋의 위치 링크, 발생 조건, 인용한 근거, 검증 상태와 출처 구분(도구 진단·AI 코드 검토 후보)과 사람 판정, 고친 뒤 확인할 것, CODEYE의 발견 링크(공개 주소를 설정했고 프로젝트가 보고서 링크 생략을 고르지 않았을 때)를 담는다. 만들기 전에 화면에서 제목과 본문 전체를 미리 본다.
-  - "코드 발췌와 서술 포함"은 기본이 꺼짐이고, 그러면 코드 미포함 projection에서 만들어 이슈에는 발견 제목, 위치와 분석한 커밋의 위치 링크, 심각도, 검증 상태와 출처 구분, 사람 판정, 고정 문구, CODEYE의 실행·리비전·스냅샷·발견 ID와 커밋, 발견 링크만 남는다.
+- **본문.** 화면의 수정 요청문과 같은 builder가 만든다. 무엇이 잘못됐는지, 분석한 커밋의 위치 링크, 발생 조건, 인용한 근거, 검증 상태와 출처 구분(도구 진단·AI 코드 검토 후보)과 사람의 판정, 고친 뒤 확인할 것, CODEYE의 발견 링크(공개 주소를 설정했고 프로젝트가 보고서 링크 생략을 고르지 않았을 때)를 담는다. 만들기 전에 화면에서 제목과 본문 전체를 미리 본다.
+  - "코드 발췌와 서술 포함"은 기본이 꺼짐이고, 그러면 코드 미포함 projection에서 만들어 이슈에는 발견 제목, 위치와 분석한 커밋의 위치 링크, 심각도, 검증 상태와 출처 구분, 사람의 판정, 고정 문구, CODEYE의 실행·리비전·스냅샷·발견 ID와 커밋, 발견 링크만 남는다.
   - 발생 조건·주장·근거 설명·발췌·개선 방향 같은 서술과 코드는 켤 때만 실린다. 공개 저장소의 이슈 목록에 결함의 자세한 내용을 사용자가 고르지 않은 채 내보내지 않기 위해서다.
   - 위치 링크는 꺼져 있어도 둔다. 이슈는 그 저장소 안에 있고 이슈를 읽는 사람은 그 줄을 이미 읽을 수 있다.
   - CODEYE의 프로젝트 이름은 어떤 이슈에도 넣지 않는다. 이슈가 이미 그 저장소에 있으므로 필요 없고, 서비스 안의 이름표를 공개 이슈에 내보낼 까닭이 없다.
