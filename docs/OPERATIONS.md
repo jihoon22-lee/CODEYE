@@ -13,6 +13,8 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 
 관련 요구사항은 REQ-018·021·022, NFR-003·006·007이며 수용 시험은 [시험](TESTING.md)의 TC-32, TC-124~127, TC-170~175, TC-246~255, TC-1040~1045에 있다. [보안 경계와 보관 정책](SECURITY.md) · [실행기와 워커 정책](EXECUTION.md)
 
+**차례**: [지원 범위](#지원-범위) · [구성 요소와 수동 실행](#구성-요소와-수동-실행) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) · [서비스 설정 파일](#서비스-설정-파일) · [up, open, start, stop, status](#up-open-start-stop-status) · [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql) · [배포판 업그레이드](#배포판-업그레이드) · [저장 영역과 상한](#저장-영역과-상한) · [백업과 복원](#백업과-복원) · [관측성](#관측성) · [장애 대응 runbook](#장애-대응-runbook) · [보존 정리](#보존-정리) · [사용자 서비스](#사용자-서비스) · [배포 전 점검](#배포-전-점검) · [서버·노드 배포](#서버노드-배포) · [폐쇄망 배포팩](#폐쇄망-배포팩)
+
 ## 지원 범위
 
 배포 파일은 Linux x86-64용과 ARM64용 정적 실행 파일 및 웹 화면을 제공한다. Docker·Podman·Kubernetes 없이 실행한다. 아래는 실제 시험 범위다.

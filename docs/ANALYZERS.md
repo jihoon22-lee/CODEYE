@@ -6,6 +6,8 @@
 - 분석기가 사유·한계·단위 카운터로 내는 코드는 보고서에서 한국어 문구로 읽히므로, 새 코드는 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)에 문구를 더해야 한다. 없으면 시험이 실패한다([보고서](REPORT.md#한계-코드)).
 - 공통 산출물은 [`analyzer_observations` schema](../schemas/analyzer-observations.schema.json), 도구별 실행 서술은 [`analyzer.schema.json`](../schemas/analyzer.schema.json)을 따르는 `examples/analyzer-*.yaml`, 실제 실행으로 얻은 envelope 예시는 `examples/observations-*.json`이다.
 
+**차례**: [선정 원칙](#선정-원칙) · [분석기 목록](#분석기-목록) · [도구 설정](#도구-설정) · [어댑터 계약](#어댑터-계약) · [분석기 팩 계약](#분석기-팩-계약) · [의존성 준비](#의존성-준비) · [Go 팩](#go-팩) · [C/C++ 팩](#cc-팩) · [Python 팩](#python-팩) · [JS/TS 팩](#jsts-팩) · [Rust 팩](#rust-팩) · [Java 팩](#java-팩) · [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사) · [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계) · [구조·중복 지표와 비밀값 팩](#구조중복-지표와-비밀값-팩) · [Opengrep 패턴·taint 팩](#opengrep-패턴taint-팩)
+
 ## 선정 원칙
 
 - 도구를 나열하지 않고 분석 관점의 빈틈을 채운다. 같은 검사기를 포함한 wrapper와 원본을 함께 실행하지 않는다.
