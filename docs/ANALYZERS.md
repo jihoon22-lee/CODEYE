@@ -1,12 +1,12 @@
 # 정적 분석기
 
-정적 분석 도구가 실행되는 조건과 결과를 관찰로 바꾸는 규칙을 다룬다. [분석기 목록](#분석기-목록)에서 도구·규칙 팩을, [도구 설정](#도구-설정)에서 플래그를 찾을 수 있다. [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)와 [구조·중복 지표 및 비밀값](#구조중복-지표와-비밀값-팩)은 보고서의 해당 절로 연결된다. 노드 설정은 [운영](OPERATIONS.md), 테스트 실행은 [실행](EXECUTION.md#기존-테스트-실행), 관찰 표시와 비교는 [보고서](REPORT.md)를 따른다.
+정적 분석 도구가 실행되는 조건과 결과를 관찰로 바꾸는 규칙을 다룬다. [분석기 목록](#분석기-목록)에서 도구·규칙 팩을, [도구 설정](#도구-설정)에서 플래그를 찾을 수 있다. [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)와 [구조·중복 및 비밀값](#구조중복과-비밀값-팩)은 보고서의 해당 절로 연결된다. 노드 설정은 [운영](OPERATIONS.md), 테스트 실행은 [실행](EXECUTION.md#기존-테스트-실행), 관찰 표시와 비교는 [보고서](REPORT.md)를 따른다.
 
 - 구현 위치는 `internal/worker/analysis/` 아래다.
 - 분석기가 사유·한계·단위 카운터로 내는 코드는 보고서에서 한국어 문구로 읽히므로, 새 코드는 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)에 문구를 더해야 한다. 없으면 시험이 실패한다([보고서](REPORT.md#한계-코드)).
 - 공통 산출물은 [`analyzer_observations` schema](../schemas/analyzer-observations.schema.json), 도구별 실행 서술은 [`analyzer.schema.json`](../schemas/analyzer.schema.json)을 따르는 `examples/analyzer-*.yaml`, 실제 실행으로 얻은 envelope 예시는 `examples/observations-*.json`이다.
 
-**차례**: [선정 원칙](#선정-원칙) · [분석기 목록](#분석기-목록) · [도구 설정](#도구-설정) · [어댑터 계약](#어댑터-계약) · [분석기 팩 계약](#분석기-팩-계약) · [의존성 준비](#의존성-준비) · [Go 팩](#go-팩) · [C/C++ 팩](#cc-팩) · [Python 팩](#python-팩) · [JS/TS 팩](#jsts-팩) · [Rust 팩](#rust-팩) · [Java 팩](#java-팩) · [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사) · [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계) · [구조·중복 지표와 비밀값 팩](#구조중복-지표와-비밀값-팩) · [Opengrep 패턴·taint 팩](#opengrep-패턴taint-팩)
+**차례**: [선정 원칙](#선정-원칙) · [분석기 목록](#분석기-목록) · [도구 설정](#도구-설정) · [어댑터 계약](#어댑터-계약) · [분석기 팩 계약](#분석기-팩-계약) · [의존성 준비](#의존성-준비) · [Go 팩](#go-팩) · [C/C++ 팩](#cc-팩) · [Python 팩](#python-팩) · [JS/TS 팩](#jsts-팩) · [Rust 팩](#rust-팩) · [Java 팩](#java-팩) · [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사) · [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계) · [구조·중복과 비밀값 팩](#구조중복과-비밀값-팩) · [Opengrep 패턴·taint 팩](#opengrep-패턴taint-팩)
 
 ## 선정 원칙
 
@@ -279,7 +279,13 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
 - 실패한 작업은 처리 파일을 주장하지 않는다(`processed_paths=null`).
 - 타입·의존 오류처럼 분석하지 못한 단위는 관찰이 아니라 `tool_errors`다. 성공 envelope에는 tool error가 없어야 한다.
-- 파일마다 따로 해석하는 도구(Python 네 도구, ESLint, PMD, cppcheck)는 구문 분석하지 못한 파일을 빼고 나머지를 분석한다. 그 파일은 처리 파일에 없고(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위) 제약 `unparsable_files_not_analyzed`가 남으며, 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다. PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이어서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다. 해석할 수 있는 파일이 없을 때만 실패다. 프로그램·번역 단위를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, cargo)의 단위 오류는 그대로 실패다. Go 분석기(go vet, Staticcheck, errcheck)는 타입 검사에 실패한 패키지를 빼고 나머지를 한 번 더 분석한다([타입 오류 패키지를 뺀 두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행)).
+- **구문 분석하지 못한 파일.** 파일마다 따로 해석하는 도구는 그 파일을 빼고 나머지를 분석한다. Python 네 도구, ESLint, PMD, cppcheck다.
+  - 그 파일은 처리 파일에 없다(`syntax_error`·`parse_error`·`java_unparsable_files`·`failed_parse` 단위). 제약 `unparsable_files_not_analyzed`가 남는다.
+  - 도구가 위치를 주면 구문 오류가 그 파일의 관찰 하나가 된다.
+  - PMD와 cppcheck의 구문 오류는 대개 도구가 그 파일의 문법·매크로를 읽지 못한 것이다. 그래서 관찰로 만들지 않고 대상 속성 `unparsable_files`에 파일 이름만 남긴다.
+  - 해석할 수 있는 파일이 없을 때만 실패다.
+  - 프로그램·번역 단위를 함께 검사하는 도구(tsc, clang-tidy·GCC analyzer, cargo)의 단위 오류는 그대로 실패다.
+  - Go 분석기(go vet, Staticcheck, errcheck)는 타입 검사에 실패한 패키지를 빼고 나머지를 한 번 더 분석한다([타입 오류 패키지를 뺀 두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행)).
 
 ### 관찰과 위치
 
@@ -551,7 +557,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - `any` 생태계 분석기는 언어 공백을 메우지 않는다.
 - **지원 언어 소스가 하나도 없으면** 보고서는 `static_analysis_not_planned` 제약과 함께 `partial`이다.
   - lizard·jscpd는 지원 언어 소스가 범위에 있을 때만 계획된다.
-  - gitleaks는 모델 입력이 될 수 있는 파일이 범위에 있으면 계획된다(아래 [구조·중복 지표와 비밀값 팩](#구조중복-지표와-비밀값-팩)). 그래서 문서·설정 파일만 있는 스냅샷에는 gitleaks 작업 하나만 있고 단계는 그 작업의 결과다.
+  - gitleaks는 모델 입력이 될 수 있는 파일이 범위에 있으면 계획된다(아래 [구조·중복과 비밀값 팩](#구조중복과-비밀값-팩)). 그래서 문서·설정 파일만 있는 스냅샷에는 gitleaks 작업 하나만 있고 단계는 그 작업의 결과다.
   - "정적 분석 계획됨" 판단은 비밀값 작업을 세지 않는다(`obsdoc.IsSecretTask`).
   - 그런 파일도 없으면 단계는 `no_tasks`다.
 
@@ -651,7 +657,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다(이전 워커·작업에는 기록이 없다). 패키지는 `internal/toolsettings`다.
 
-- **읽는 파일.** 스냅샷 manifest에 포함된 파일 가운데 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`인 것, `.github/workflows`·`.circleci`의 YAML, 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다. 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다. 파일마다 256 KiB, 256개, 항목 512개까지다.
+- **읽는 파일.** 스냅샷 manifest에 포함된 아래 파일이다. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다.
+  - 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`인 것
+  - `.github/workflows`·`.circleci`의 YAML
+  - 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`
+  - 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다.
+  - 파일마다 256 KiB, 256개, 항목 512개까지다.
 - **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 있는지만 기록한다. pyright·mypy·golangci·bandit도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다. 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
 - **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
 - **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
@@ -796,7 +807,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
    | 도구 | 코드 정리 | 기본 목록에 남는 것 | 분류의 출처 |
    |---|---|---|---|
-   | ESLint·type-aware ESLint | 규칙의 `meta.type`이 `suggestion`·`layout`인 것(`prefer-const`, `no-useless-escape`, `no-extra-boolean-cast`, `no-empty-static-block`, `@typescript-eslint/no-explicit-any`, `@typescript-eslint/no-unused-expressions` 등) | `meta.type`이 `problem`인 것(`no-useless-assignment`, `no-irregular-whitespace`, `no-unreachable`, `no-unsafe-*`, `no-floating-promises` 등) | 관리 선택이 켜는 규칙 93개의 `meta.type`을 설치된 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽어 고정한 표(`eslint.RuleTypes`). `TestRealESLintRuleTypes`가 설치된 규칙과 맞는지 확인한다 |
+   | ESLint·type-aware ESLint | 규칙의 `meta.type`이 `suggestion`·`layout`인 것(`prefer-const`, `no-useless-escape`, `@typescript-eslint/no-explicit-any` 등) | `meta.type`이 `problem`인 것(`no-useless-assignment`, `no-unreachable`, `no-floating-promises` 등) | 규칙 93개의 `meta.type`을 고정한 표. 표 아래 ESLint 항목 |
    | Clippy | lint 묶음이 `style`·`complexity`·`pedantic`인 것 | `correctness`·`suspicious`, 그리고 `perf`·`restriction`·`nursery`·`cargo` | clippy 0.1.99의 `clippy-driver -W help`가 보이는 묶음(`rustpack/clippy_groups.txt`) |
    | rustc(cargo check·Clippy) | `nonstandard-style` 묶음(`non_camel_case_types`, `non_snake_case`, `non_upper_case_globals`) | 나머지(`dead_code`, `unused_must_use`, `unused_assignments` 포함) | rustc의 lint 묶음 |
    | rustdoc | 모두(문서 주석 링크) | — | 분석기 자체가 문서 검사다 |
@@ -805,7 +816,20 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    | ruff | pycodestyle의 `E`·`W`(`E9` 실행 오류 제외) | pyflakes의 나머지 `F`(정의되지 않은 이름, 형식 문자열 등), `E9`, 저장소가 켠 다른 linter | ruff의 linter 구분 |
    | go vet, errcheck, tsc의 타입 오류, pyright·mypy의 타입 오류, bandit | 없음 | 모두 | — |
 
-2. **모든 도구의 쓰지 않는 지역 이름.** 쓰지 않는 지역 변수·인자·import는 도구의 분류와 관계없이 코드 정리다: ESLint `no-unused-vars`·`@typescript-eslint/no-unused-vars`(ESLint는 이를 `problem`으로 분류한다), ruff `F401`·`F841`·`F842`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133`·`TS6192`·`TS6196`·`TS6198`·`TS6199`·`TS6205`(CODEYE의 tsc 실행은 `--noUnusedLocals false`라 지금은 나오지 않는다), pyright `reportUnusedImport`·`reportUnusedVariable`. 쓰지 않는 **코드**(Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`, pyright `reportUnusedFunction`)는 기본 목록에 남는다. ESLint는 쓰지 않는 함수 선언과 변수를 같은 규칙과 같은 문장으로 보고하므로 쓰지 않는 함수 선언도 코드 정리로 접힌다.
+   ESLint 항목:
+   - 코드 정리의 예는 `prefer-const`, `no-useless-escape`, `no-extra-boolean-cast`, `no-empty-static-block`, `@typescript-eslint/no-explicit-any`, `@typescript-eslint/no-unused-expressions` 등이다.
+   - 기본 목록에 남는 것의 예는 `no-useless-assignment`, `no-irregular-whitespace`, `no-unreachable`, `no-unsafe-*`, `no-floating-promises` 등이다.
+   - 표는 관리 선택이 켜는 규칙 93개의 `meta.type`을 설치된 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽어 고정한 것이다(`eslint.RuleTypes`).
+   - `TestRealESLintRuleTypes`가 설치된 규칙과 맞는지 확인한다.
+
+2. **모든 도구의 쓰지 않는 지역 이름.** 쓰지 않는 지역 변수·인자·import는 도구의 분류와 관계없이 코드 정리다.
+   - ESLint `no-unused-vars`·`@typescript-eslint/no-unused-vars`. ESLint는 이를 `problem`으로 분류한다.
+   - ruff `F401`·`F841`·`F842`
+   - rustc `unused_imports`·`unused_variables`·`unused_mut`
+   - tsc `TS6133`·`TS6192`·`TS6196`·`TS6198`·`TS6199`·`TS6205`. CODEYE의 tsc 실행은 `--noUnusedLocals false`라 지금은 나오지 않는다.
+   - pyright `reportUnusedImport`·`reportUnusedVariable`
+
+   쓰지 않는 **코드**는 기본 목록에 남는다. Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`, pyright `reportUnusedFunction`이다. 다만 ESLint는 쓰지 않는 함수 선언과 변수를 같은 규칙과 같은 문장으로 보고한다. 그래서 쓰지 않는 함수 선언도 코드 정리로 접힌다.
 
 예외와 순서.
 
@@ -1193,7 +1217,7 @@ go vet은 기준 정적 분석기, Staticcheck는 심화 분석기, gofmt는 파
 - `CGO_ENABLED=0`이므로 cgo 파일을 빌드하지 않고 C 컴파일러·`#cgo`·pkg-config를 호출하지 않는다.
 - go.mod의 `go` 줄은 언어 판이다. 일부 analyzer의 대상이 바뀌지만 프로그램 의미의 일부로 본다.
 
-go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)를 함께 남긴다. 문서에 나온 HTTP 처리 경로와 호출·테스트의 연결은 [모델 검토](REVIEW.md#go-http-사용자-동작)에서 다룬다.
+go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)를 함께 남긴다. 문서에 나온 HTTP 처리 경로와 호출·테스트의 연결은 [AI 코드 검토](REVIEW.md#go-http-사용자-동작)에서 다룬다.
 
 ### 모듈과 계획
 
@@ -1630,7 +1654,16 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
   - 읽은 DB는 스냅샷 DB와 같은 [매핑](#compile-db-매핑)과 flag 허용 목록을 지난다.
   - 항목 compiler는 실행하지 않는다.
   - 생성 build 디렉터리 아래 include 경로는 스냅샷에 없어도 없는 경로로 세지 않고 제약 `generated_include_dirs_used`를 남긴다.
-- **envelope 기록.** make 계열은 아래에서 `cmake` 자리에 `make`와 make 버전이 오고, 제약은 `compile_db_generator_make`와 기록에 있는 `compile_db_generator_autotools`·`compile_db_commands_not_static`·`compile_db_dry_run_errors`이며, `rule_pack.config_files`는 스냅샷의 Makefile·`*.mk`·`Makefile.am`·`Makefile.in`·`configure`·`configure.ac`·`*.m4`다(256개를 넘으면 `build_inputs_not_enumerated`). `target.properties.compile_db_source=generated`, `compile_db_generator=cmake`, `compile_db_generator_version`, `rule_pack.selection`의 `compile-db=cmake-<버전>`, 제약 `compile_db_generated`·`compile_db_generator_cmake`(일부 실패면 `compile_db_generation_partial`). `rule_pack.config_files`는 스냅샷의 `CMakeLists.txt`·`*.cmake`와 SHA-256이다. 256개를 넘으면 목록 없이 `cmake_inputs_not_enumerated`다.
+- **envelope 기록.** CMake로 만든 DB는 아래 값을 남긴다.
+  - `target.properties.compile_db_source=generated`, `compile_db_generator=cmake`, `compile_db_generator_version`
+  - `rule_pack.selection`의 `compile-db=cmake-<버전>`
+  - 제약 `compile_db_generated`·`compile_db_generator_cmake`. 일부 실패면 `compile_db_generation_partial`이다.
+  - `rule_pack.config_files`는 스냅샷의 `CMakeLists.txt`·`*.cmake`와 SHA-256이다. 256개를 넘으면 목록 없이 `cmake_inputs_not_enumerated`다.
+
+  make 계열은 다음만 다르다.
+  - `cmake` 자리에 `make`와 make 버전이 온다.
+  - 제약은 `compile_db_generator_make`와, 기록에 있으면 `compile_db_generator_autotools`·`compile_db_commands_not_static`·`compile_db_dry_run_errors`다.
+  - `rule_pack.config_files`는 스냅샷의 Makefile·`*.mk`·`Makefile.am`·`Makefile.in`·`configure`·`configure.ac`·`*.m4`다. 256개를 넘으면 `build_inputs_not_enumerated`다.
 - **한계.** 네트워크를 막지 않는다.
   - `FETCHCONTENT_FULLY_DISCONNECTED`는 FetchContent만 끊으며, configure 중의 `file(DOWNLOAD)`, `execute_process`로 부르는 git·curl, ExternalProject 설정은 노드 계정의 네트워크와 toolchain 경로의 프로그램으로 실행될 수 있다.
   - 이것이 허가가 필요한 이유다.
@@ -1663,7 +1696,15 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 1. `cppcheck --version` → `Cppcheck 2.22.0`. XML의 `<cppcheck version>`이 이와 다르면 형태 오류다.
 2. `cppcheck --xml-version=2 --enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native --error-exitcode=2 --include=<scratch>/work/codeye-platform-macros.h --project=<scratch>/work/compile_commands.json`. `--include`는 노드 플랫폼의 [플랫폼 매크로](#cppcheck의-플랫폼-매크로)이고 표에 없는 플랫폼에서는 주지 않는다. 축소 모드는 `--include` 없이 `--file-list=<scratch>/work/files.txt`다.
 
-결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. XML은 `--xml-version=2`로 받는다. 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 내고(실측), `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 뒤의 것을 `unrecognized command line option`으로 거부하고 exit 1로 끝나 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다. 한 실행이 모든 단위를 본다. XML은 streaming decoder로 읽고 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다. `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이므로 종료 코드 대조에서 이 레코드는 세지 않는다. 범위 레코드(information·missingInclude)는 관찰이 아니라 도구 오류·제약이다.
+결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. 한 실행이 모든 단위를 본다.
+
+- **XML 받기.** `--xml-version=2`로 받는다.
+  - 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 낸다(실측).
+  - `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 그 플래그를 `unrecognized command line option`으로 거부하고 exit 1로 끝났다. 그래서 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 그래서 `--xml-version=2`를 쓴다.
+  - 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
+- **XML 읽기.** streaming decoder로 읽는다. 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다.
+- **종료 코드.** `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이다. 그래서 종료 코드 대조에서 이 레코드는 세지 않는다.
+- **범위 레코드.** information·missingInclude는 관찰이 아니라 도구 오류·제약이다.
 
 | 관측 | 결과 |
 |---|---|
@@ -1715,7 +1756,11 @@ fmt는 이제 끝까지 읽히는 시험 소스 다섯 개에서 `syntaxError` 4
 ### clang-tidy
 
 1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다(Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`, 실측). 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
-2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`. `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다. inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키여서 그보다 앞선 판에는 빼고 준다. 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다(18.1.3 실측, 19.1.1은 받는다). 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못하므로 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
+2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`.
+   - `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다.
+   - inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키다. 그보다 앞선 판에는 빼고 준다.
+   - 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다(18.1.3 실측, 19.1.1은 받는다).
+   - 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못한다. 그래서 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
 
 결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다. `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다. 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않고 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`). stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적되고 `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다. 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
 
@@ -1754,9 +1799,23 @@ GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 실기 
 
 | | cppcheck `codeye-cpp-cppcheck` v1 | clang-tidy `codeye-cpp-clang-tidy` v1 |
 |---|---|---|
-| 선택 | `--enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native`. error 검사는 항상 켜며 information·missingInclude는 범위 판단에 쓴다. style에서는 `redundantAssignment`만 관찰로 제공한다. compile DB 모드는 여기에 `platform-macros=<os>/<arch>-v1`이 붙는다([플랫폼 매크로](#cppcheck의-플랫폼-매크로)). | `-*`, `clang-analyzer-*`(osx·optin·webkit·fuchsia·DeprecatedOrUnsafeBufferHandling·중복 제외), `bugprone-*`(이름·형식·변환 계열과 중복 제외), `performance-*`(avoid-endl, enum-size 제외), `concurrency-thread-canceltype-asynchronous`, `misc-redundant-expression`, `misc-unconventional-assign-operator`, `misc-throw-by-value-catch-by-reference`. 고정 키 `WarningsAsErrors: ""`, `HeaderFilterRegex: .*`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`. 별칭 계열(`cert-*`, `hicpp-*`, `cppcoreguidelines-*`)은 고르지 않음 |
+| 선택 | `--enable=warning,performance,portability,information,missingInclude,style --check-level=normal --platform=native`. 표 아래 | `-*`와 고른 검사 계열. 표 아래 |
 | `repository_config` | compile DB 모드 `honored`, `config_files`=compile DB. 축소 모드 `none` | `honored`, `config_files`=compile DB(`repository_clang_tidy_config=overridden`) |
 | `source_suppressions` | `disabled`. `--inline-suppr`가 없으면 `// cppcheck-suppress`가 효력이 없음 | `honored`. NOLINT·NOLINTNEXTLINE·NOLINTBEGIN을 보고하거나 끌 옵션이 없음. stderr `Suppressed N warnings (K NOLINT)`의 K를 `nolint_suppressed`로 세고 제약 `nolint_suppressed_diagnostics` |
+
+선택 행의 자세한 내용이다.
+
+- **cppcheck.**
+  - error 검사는 항상 켠다. information·missingInclude는 범위 판단에 쓴다.
+  - style에서는 `redundantAssignment`만 관찰로 제공한다.
+  - compile DB 모드는 여기에 `platform-macros=<os>/<arch>-v1`이 붙는다([플랫폼 매크로](#cppcheck의-플랫폼-매크로)).
+- **clang-tidy.** `-*` 뒤에 다음을 고른다.
+  - `clang-analyzer-*`. osx·optin·webkit·fuchsia·DeprecatedOrUnsafeBufferHandling·중복은 뺀다.
+  - `bugprone-*`. 이름·형식·변환 계열과 중복은 뺀다.
+  - `performance-*`. avoid-endl, enum-size는 뺀다.
+  - `concurrency-thread-canceltype-asynchronous`, `misc-redundant-expression`, `misc-unconventional-assign-operator`, `misc-throw-by-value-catch-by-reference`
+  - 고정 키: `WarningsAsErrors: ""`, `HeaderFilterRegex: .*`, `ExcludeHeaderFilterRegex: ""`, `SystemHeaders: false`, `FormatStyle: none`, `CheckOptions: {}`
+  - 별칭 계열(`cert-*`, `hicpp-*`, `cppcoreguidelines-*`)은 고르지 않는다.
 
 compile DB가 바뀌면 설정 digest가 바뀌어 이전 run과 `rule_context_changed`다. 사라진 clang-tidy finding은 언제나 `absent_unverified`이고, cppcheck는 같은 compile DB이면 `resolved_observed`가 될 수 있다.
 
@@ -1836,7 +1895,7 @@ cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 
 
 ruff(기준), mypy·pyright(타입 검사, 서로 대안), bandit(보안)이다. 결정은 A25([결정](DECISIONS.md))다. 모든 task는 `RepositoryCode=false`다. 어떤 도구도 프로젝트의 interpreter·venv·plugin·설정 프로그램을 실행하지 않는다.
 
-Sphinx·Markdown에서 Python docstring, 함수 구현과 테스트 단언을 잇는 스냅샷 탐색은 [모델 검토](REVIEW.md#문서-발췌documents)에서 수행한다. 이 탐색은 팩의 정적 도구 결과에 합산하지 않는다.
+Sphinx·Markdown에서 Python docstring, 함수 구현과 테스트 단언을 잇는 스냅샷 탐색은 [AI 코드 검토](REVIEW.md#문서-발췌documents)에서 수행한다. 이 탐색은 팩의 정적 도구 결과에 합산하지 않는다.
 
 - **기준이 ruff인 이유.** 단일 정적 바이너리라 Python interpreter도 node도 필요 없다. `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다. 선택 규칙(pyflakes·bugbear·오류 흐름)은 파일 단위라 의존성 설치 없이 결과가 안정적이다. ruff만 있는 노드도 deep-review를 광고한다.
 - **모듈.** `pyproject.toml`·`setup.cfg`·`.python-version`·`requirements*.txt`가 있는 디렉터리다.
@@ -2045,7 +2104,12 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 해석되지 않는 모듈·타입은 coverage 공백이며 결함이나 clean으로 세지 않는다. 공백 코드는 `jsts.GapCodes`(TS2307, 2580, 2582, 2591, 2593, 2688, 2792, 2867, 2868, 2875, 2882, 6305, 7016, 7026)다. 7016은 type-aware ESLint의 관리 규칙이 어댑터에 알리도록 목록에 남지만 공백으로 세지 않는다(아래).
 
-- **타입 선언이 없는 모듈은 공백이 아니다.** TS7016("Could not find a declaration file for module")은 import가 JavaScript 파일(의존성의 진입 파일이나 저장소 파일)로 해석되었지만 그 모듈에 타입 선언이 없어 타입이 `any`라는 뜻이다. 모듈은 있다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인했다). strict 설정에서 이 진단 하나가 실행 전체를 `dependency_unavailable`로 끝내 모든 타입 진단을 잃었으므로, 이제 tsc와 type-aware ESLint는 이 진단을 공백도 관찰도 아닌 한계 `untyped_modules_as_any`로 남기고 나머지 진단을 보고한다. `any`에서 이어지는 진단(콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`)도 보고한다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다. 같은 실행에 없는 패키지가 있으면 전처럼 공백이다([A163](DECISIONS.md)).
+- **타입 선언이 없는 모듈은 공백이 아니다.** tsc와 type-aware ESLint는 TS7016을 한계 `untyped_modules_as_any`로 남기고 나머지 진단을 보고한다([A163](DECISIONS.md)).
+  - TS7016("Could not find a declaration file for module")은 import가 JavaScript 파일(의존성의 진입 파일이나 저장소 파일)로 해석되었지만 그 모듈에 타입 선언이 없어 타입이 `any`라는 뜻이다. 모듈은 있다.
+  - 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인했다).
+  - 이유: strict 설정에서 이 진단 하나가 실행 전체를 `dependency_unavailable`로 끝내 모든 타입 진단을 잃었다. 그래서 이 진단을 공백도 관찰도 아닌 한계로 남긴다.
+  - `any`에서 이어지는 진단도 보고한다. 콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다.
+  - 같은 실행에 없는 패키지가 있으면 전처럼 공백이다.
 
 - **저장소와 다른 컴파일러 판**([A163](DECISIONS.md)). 검사한 tsc가 저장소가 고정한 TypeScript 판 줄을 벗어나면, 그 작업의 진단을 참고로 접는다. tsc 작업에만 적용한다.
   - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다. 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)이 먼저이고, 없으면 지정자가 허용하는 판이다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다).
@@ -2058,7 +2122,19 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
     - type-aware ESLint는 접지 않는다. 그 규칙들은 타입 정보를 쓰지만 진단이 컴파일러 판의 차이에서 온다고 말할 근거가 없다.
     - 저장소가 설치한 컴파일러를 실행하지는 않는다.
     - Rust 도구 모음(`rust-toolchain.toml`)에는 같은 규칙이 없다.
-- **부수효과 import의 자산 파일은 공백이 아니다.** TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다. 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일(스타일시트·이미지·글꼴)의 메시지가 같으므로 진단만으로는 가를 수 없다(실제 tsc로 확인했다. 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다). 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 지정자가 `./`·`../`로 시작하고(`?`·`#` 뒤는 번들러의 몫이라 뺀다), 스냅샷 안의 파일을 가리키며, 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니면 자산 import다. 번들러가 읽는 파일이고 import는 타입을 더하지 않으므로 프로그램의 타입은 완전하다. 이 진단은 공백도 관찰도 아니고 한계 `side_effect_asset_imports_unresolved` 하나로 남으며(원시 출력에는 그대로 있다), 나머지 타입 진단은 보류하지 않는다. 패키지 지정자, 스냅샷에 없는 파일, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)는 공백으로 남는다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다. 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다([A141](DECISIONS.md)).
+- **부수효과 import의 자산 파일은 공백이 아니다.** 스타일시트·이미지·글꼴 같은 자산을 바인딩 없이 import한 TS2882는 한계 `side_effect_asset_imports_unresolved` 하나로 남는다. 나머지 타입 진단은 보류하지 않는다([A141](DECISIONS.md)).
+  - TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다.
+  - 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일의 메시지가 같다. 그래서 진단만으로는 가를 수 없다(실제 tsc로 확인했다).
+  - 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다.
+  - 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 다음을 모두 만족하면 자산 import다.
+    - 지정자가 `./`·`../`로 시작한다. `?`·`#` 뒤는 번들러의 몫이라 뺀다.
+    - 스냅샷 안의 파일을 가리킨다.
+    - 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니다.
+  - 자산은 번들러가 읽는 파일이고 import는 타입을 더하지 않는다. 그래서 프로그램의 타입은 완전하다.
+  - 이 진단은 공백도 관찰도 아니다. 원시 출력에는 그대로 있다.
+  - 다음은 공백으로 남는다. 패키지 지정자, 스냅샷에 없는 파일, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)다.
+  - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
+  - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
@@ -2085,9 +2161,16 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 `selection`에는 plugin 버전(예: `@eslint/js@10.0.1 recommended`), 추가 규칙과 해당 범위, 끈 플래그를 적는다. plugin을 올리면 규칙 문맥이 바뀐다. [이전 ESLint 관찰 예시](../examples/observations-eslint.json)는 당시 v1 문맥으로 읽는다.
 
-- **밑줄로 시작하는 이름.** 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없으면 기준선은 `no-unused-vars`(JS 파일)와 `@typescript-eslint/no-unused-vars`(TS 파일)에 `varsIgnorePattern`·`argsIgnorePattern`·`caughtErrorsIgnorePattern` `^_`를 준다. 밑줄로 시작하는 변수·인자·잡은 오류는 일부러 쓰지 않는 이름이다(TypeScript의 쓰지 않는 인자 검사도 같은 관례를 따른다). 설정 여부는 manifest의 파일 이름과 `package.json`의 키로만 본다(실행하지 않고, 보고서만 읽는 [저장소 설정 기록](#저장소-설정-기록)은 쓰지 않는다). 저장소 설정이 있으면 그 설정이 무엇을 골랐는지 실행하지 않고는 알 수 없으므로 권장 선택 그대로 둔다. 이 선택을 쓴 작업은 `selection`에 그 사실을 적는다. 이 변경으로 규칙 팩이 v3이 되었고, 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어 이전 실행과의 비교에서 같은 진단의 문장이 달라진다([A162](DECISIONS.md)).
+- **밑줄로 시작하는 이름.** 저장소에 ESLint 설정이 없으면 밑줄로 시작하는 쓰지 않는 이름을 보고하지 않는다([A162](DECISIONS.md)).
+  - 조건: 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없다.
+  - 그때 기준선은 `no-unused-vars`(JS 파일)와 `@typescript-eslint/no-unused-vars`(TS 파일)에 `varsIgnorePattern`·`argsIgnorePattern`·`caughtErrorsIgnorePattern` `^_`를 준다.
+  - 밑줄로 시작하는 변수·인자·잡은 오류는 일부러 쓰지 않는 이름이다. TypeScript의 쓰지 않는 인자 검사도 같은 관례를 따른다.
+  - 설정 여부는 manifest의 파일 이름과 `package.json`의 키로만 본다. 실행하지 않고, 보고서만 읽는 [저장소 설정 기록](#저장소-설정-기록)은 쓰지 않는다.
+  - 저장소 설정이 있으면 권장 선택 그대로 둔다. 그 설정이 무엇을 골랐는지 실행하지 않고는 알 수 없기 때문이다.
+  - 이 선택을 쓴 작업은 `selection`에 그 사실을 적는다.
+  - 이 변경으로 규칙 팩이 v3이 되었다. 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어 이전 실행과의 비교에서 같은 진단의 문장이 달라진다.
 - 기준선은 `.js`·`.jsx`·`.mjs`·`.cjs` 파일에 `prefer-promise-reject-errors`를 켠다. 전역 `Promise.reject(value)`와 전역 `new Promise`의 실행자에 전달된 거부 콜백을 직접 호출하는 코드에서 문자열·객체 리터럴처럼 구문상 `Error` 객체가 될 수 없는 인자를 경고한다. 오류의 메시지와 스택이 필요한 곳에서 실패 원인을 추적하는 데 영향을 준다. 인자가 없는 호출은 `allowEmptyReject=true`로 허용한다. 변수·함수 반환값·멤버 접근의 타입은 추론하지 않아, 예를 들어 HTTP 응답 본문에서 받은 문자열을 변수로 전달하면 이 규칙에서 경고가 없을 수 있다.
-- 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다. HTTP 응답 본문에서 받은 문자열이 해당한다. `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다. 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 모델 검토의 보강 관찰 인용도 유효하다. 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
+- 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다. HTTP 응답 본문에서 받은 문자열이 해당한다. `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다. 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 AI 코드 검토의 보강 관찰 인용도 유효하다. 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
 
 - ESLint 억제 계열: `eslint-disable`·`-line`·`-next-line`·블록, `/* eslint rule: off */`(기록 없이 진단을 지움), `/* eslint rule: error */`(선택 밖 규칙을 켬), `/* eslint-env */`, cwd의 `eslint-suppressions.json`. `--no-inline-config`와 빈 관리 suppressions 파일이면 모두 꺼져 억제가 0건이므로 `disabled`다. 그 실행에서 억제 메시지가 하나라도 나오면 `source_suppressions_not_disabled`로 실패한다. 없는 `--suppressions-location` 파일은 exit 2다.
 - tsc의 `@ts-ignore`·`@ts-expect-error`·`@ts-nocheck`는 숨긴 진단을 보고하지 않으므로 `honored`다. 기준선 TS 규칙의 `@typescript-eslint/ban-ts-comment`가 이 주석을 볼 수 있다.
@@ -2131,7 +2214,7 @@ Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 �
 
 cargo check(기준)와 clippy(추가 깊이)는 build script(`build.rs`), proc macro, 저장소 Cargo 설정을 사용할 수 있어 `RepositoryCode=true`다. [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 적용한다. 기준 분석이 허가 문제로 `unsupported`이면 보고서는 `partial`(`required_task_not_succeeded`)이다.
 
-README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [모델 검토](REVIEW.md#문서-발췌documents)는 Cargo를 실행하지 않는다. 빌드 구성에서 rustdoc 참조를 검사하는 `cargo-doc`은 [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)에서 다룬다.
+README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [AI 코드 검토](REVIEW.md#문서-발췌documents)는 Cargo를 실행하지 않는다. 빌드 구성에서 rustdoc 참조를 검사하는 `cargo-doc`은 [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)에서 다룬다.
 
 ### 도구와 rustup proxy 거부
 
@@ -2295,7 +2378,12 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - [PMD 배포](https://github.com/pmd/pmd/releases/tag/pmd_releases/7.29.0) · [SpotBugs 배포](https://github.com/spotbugs/spotbugs/releases/tag/4.10.5)
 
 - Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다. 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다. 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다. 확인한 선언과 노드 관측 버전을 구분한다.
-- PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다. 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다. 확인한 release가 있으면 Java 구문 버전으로 지정한다. PMD는 파일마다 따로 해석하므로, 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 빼고 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다. 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다. 규칙 실행 오류, 구성 오류, 선택하지 않은 파일의 오류가 남거나 해석한 파일이 하나도 없으면 `pmd_processing_errors`로 실패한다. 종료 코드는 처리 오류가 없으면 0, 있으면 5여야 하고(7.29.0 실측) 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
+- PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다.
+  - 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다.
+  - 확인한 release가 있으면 Java 구문 버전으로 지정한다.
+  - **구문 오류.** PMD는 파일마다 따로 해석한다. 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 뺀다. 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다. 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다.
+  - **실패.** 규칙 실행 오류, 구성 오류, 선택하지 않은 파일의 오류가 남거나 해석한 파일이 하나도 없으면 `pmd_processing_errors`로 실패한다.
+  - **종료 코드.** 처리 오류가 없으면 0, 있으면 5여야 한다(7.29.0 실측). 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
 - SpotBugs는 같은 JDK의 `javac`로 attempt 작업 사본의 검증된 소스를 컴파일한다.
   - 표준 `src/main/java`가 있으면 같은 모듈의 운영 소스를 컴파일 문맥으로 쓰고 결과의 근거는 사용자가 선택한 운영 소스에만 연결한다.
   - 프로젝트 빌드·플러그인·annotation processor와 저장소의 기존 class/JAR는 사용하지 않는다.
@@ -2363,14 +2451,14 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - 운영 코드의 순환을 관찰하면 연결 하나마다 import 증거를 표시한다.
 - 순환이 여럿 있더라도 한 경로를 표시한다.
 - 간접 소비자는 확인한 두 연결의 예 한 개를 보여 준다.
-- 변경과 테스트 범위를 고를 때 참고할 정보이며 이 결과로 발견 수나 품질 판정을 바꾸지 않는다.
+- 변경과 테스트 범위를 고를 때 참고할 정보이며 이 결과로 발견 수나 결론을 바꾸지 않는다.
 - Go 목록을 확보하지 못한 작업은 그래프를 만들지 않는다.
 - 한 모듈에서 최대 패키지 1,024개·파일 12,000개·연결 12,000개를 기록한다.
 - 한 파일은 최대 1 MiB, 읽기는 64 MiB까지다.
 - 보고서에 붙이는 그래프 산출물의 합은 4 MiB까지다.
 - [그래프 산출물 스키마](../schemas/go-package-graph.schema.json)와 [실제 도구를 거친 합성 예시](../examples/go-package-graph.json)를 참조한다.
 
-## 구조·중복 지표와 비밀값 팩
+## 구조·중복과 비밀값 팩
 
 언어와 무관한(`ecosystem: any`) 추가 깊이 분석기 셋이다. **lizard**는 함수 복잡도, **jscpd**는 중복 블록, **gitleaks**는 비밀값을 본다. 공통 실행부는 `internal/worker/analysis/anypack`, 빌트인 연결은 `builtin/any_ecosystem.go`다.
 
@@ -2378,20 +2466,25 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - 저장소 코드를 실행하지 않는다(`RepositoryCode=false`). lizard는 넘긴 파일의 구문만 세고, jscpd는 토큰을 비교하고, gitleaks는 파일 바이트를 정규식으로 검사한다.
 - 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`, jscpd는 `JSCPD_NO_TIPS=1`·`JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`(scratch)을 받는다. 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.
 - **계획.** 분석 하나당 작업 하나(`lizard`, `jscpd`, `gitleaks`, 모듈 `.`, 패턴은 범위 루트)다. lizard·jscpd는 범위에 지원 언어 소스(`pack.SourceFiles`)가 있고 그 도구가 받을 파일이 하나 이상이면 언어와 관계없이 계획한다.
-- **gitleaks 계획.** gitleaks는 모델 검토의 비밀값 선별이기도 하므로 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`: 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest). 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다. gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
+- **gitleaks 계획.** gitleaks는 AI 코드 검토의 비밀값 선별이기도 하다. 그래서 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`: 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest). 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다. gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
 - **입력 파일.** lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다(lizard는 reader가 있는 확장자만). 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다. `third-party`·`third_party`·`thirdparty`라는 디렉터리 아래 외부 코드도 넘기지 않고 `excluded_third_party_directory`로 따로 센다(디렉터리 이름의 대소문자 무시). gitleaks는 범위의 모든 포함 파일(설정·문서·데이터 포함)을 본다.
-- **링크.** 스냅샷은 symlink를 복사하지 않는다. 작업 사본에 링크나 특수 파일이 생기면 도구를 시작하지 않고 `failed`/`workspace_link_refused`다(lizard·jscpd는 넘길 파일과 조상, gitleaks는 검사 루트 아래 전체). errcheck도 모듈을 읽기 전에 작업 사본 전체를 확인하며 `unsupported`/`workspace_link_refused`다(`go list`가 링크를 따라 작업 사본 밖의 패키지를 읽지 않게 한다). gitleaks와 errcheck는 이 attempt의 의존성 작업이 설치한 `node_modules` 트리(`depdoc.InstalledTrees`)의 안은 걷지 않는다. 패키지 관리자가 만든 링크이고 Go 패키지가 아니기 때문이다. 저장소 자신의 트리와 설치를 기록하지 않은 `node_modules`의 링크는 그대로 거부한다. gitleaks `--follow-symlinks`와 jscpd `followSymlinks`는 꺼져 있다.
+- **링크.** 스냅샷은 symlink를 복사하지 않는다. 작업 사본에 링크나 특수 파일이 생기면 도구를 시작하지 않는다.
+  - lizard·jscpd·gitleaks는 `failed`/`workspace_link_refused`다. lizard·jscpd는 넘길 파일과 조상을, gitleaks는 검사 루트 아래 전체를 본다.
+  - errcheck도 모듈을 읽기 전에 작업 사본 전체를 확인하며 `unsupported`/`workspace_link_refused`다. `go list`가 링크를 따라 작업 사본 밖의 패키지를 읽지 않게 하기 위해서다.
+  - gitleaks와 errcheck는 이 attempt의 의존성 작업이 설치한 `node_modules` 트리(`depdoc.InstalledTrees`)의 안은 걷지 않는다. 패키지 관리자가 만든 링크이고 Go 패키지가 아니기 때문이다.
+  - 저장소 자신의 트리와 설치를 기록하지 않은 `node_modules`의 링크는 그대로 거부한다.
+  - gitleaks `--follow-symlinks`와 jscpd `followSymlinks`는 꺼져 있다.
 - **사본 밖 결과.** 선택된 스냅샷 파일이 아닌 경로의 결과는 버리고 경로·문구를 저장하지 않으며 작업은 `result_outside_snapshot`으로 실패한다. 도구 오류 문구는 고정이고 건수만 담는다. lizard와 jscpd는 목록에 없는 파일의 결과를 형태 오류로 본다.
 - **argv.** lizard·jscpd는 저장소 경로를 argv에 넣지 않고 scratch 목록·설정 파일로 넘긴다. gitleaks는 범위 루트를 `--` 뒤에 `.` 또는 `./<root>`로 넘긴다.
 - stream에 남는 저장소 유래 문자열은 경로, 줄 번호, 규칙 이름, lizard 함수 이름, entropy뿐이다. 함수 이름 자체가 민감한 저장소는 관찰 문구를 비우는 코드 제외 내보내기를 쓴다.
 
 ### 지표는 결함이 아니다
 
-lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 측정값일 뿐이고 결함, finding, 결함 수, 조치 수, 모델 검토 입력이 되지 않는다(결정 A28).
+lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 측정값일 뿐이고 결함, finding, 결함 수, 먼저 확인할 항목 수, AI 코드 검토 입력이 되지 않는다(결정 A28).
 
 - envelope 관찰의 선택 필드 `metric{name, value, threshold, unit}`. `unit`은 `count`·`lines`·`tokens`이고 `value >= threshold`이며 억제될 수 없다.
 - `obsdoc.Document.Active()`는 지표 관찰을 세지 않는다. 지표만 있는 성공은 `success_without_findings`이고, 지표만 있는데 `success_with_findings`를 주장하면 무효다.
-- 보고서 decoder는 지표를 finding으로 만들지 않고, 지표를 `observation_ids`로 인용한 finding이 있는 보고서는 무효다. `summary.metric_observations`는 `raw_observations` 중 지표 관찰 수이며 0이면 생략한다. 화면·Markdown·HTML은 "구조 지표, 결함 아님" 표지를 붙이고, 웹 parser는 요약의 수와 `metric`을 가진 관찰 수가 다르면 보고서를 거부한다([보고서](REPORT.md)).
+- 보고서 decoder는 지표를 finding으로 만들지 않고, 지표를 `observation_ids`로 인용한 finding이 있는 보고서는 무효다. `summary.metric_observations`는 `raw_observations` 중 지표 관찰 수이며 0이면 생략한다. 화면·Markdown·HTML은 "구조 지표" 표지를 붙이고, 웹 parser는 요약의 수와 `metric`을 가진 관찰 수가 다르면 보고서를 거부한다([보고서](REPORT.md)).
 - 검토 해석 역할은 지표 관찰을 읽지 않고 제약 `metrics_not_defects`만 남는다.
 - 지표는 `attention`을 만들지 않는다. 위치를 확인하지 못한 지표(예: `source_drift`)는 미해결로 세어 판정을 `inconclusive`로 둔다.
 - 중복 블록의 상대 위치는 생략 가능한 보고서 필드다. 이전 보고서에서 이 위치를 기록하지 않았으면 저장한 첫 위치와 당시 측정값을 표시한다.
@@ -2554,7 +2647,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 - gitleaks는 CODEYE 보고 템플릿으로만 출력한다. 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽고 `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다(`validate_bundle`이 템플릿 상수를 검사). `--redact=100`은 로그도 가린다. 로그 수준은 info로 고정한다(debug·trace는 원문과 해독값을 찍는다). `-v`는 주지 않는다.
 - 관찰 문구는 고정 템플릿 `secret detected by gitleaks rule <rule> (value withheld)`이며 entropy와 위치도 넣지 않는다.
-- fingerprint는 `report.ToolFingerprint(analyzer, rule, path, "", 고정 문구)`다. 비밀값 hash를 쓰지 않는다. 같은 파일에서 같은 규칙이 두 번 탐지되면 fingerprint가 같은 finding 두 개가 되고, 사람 판정은 이월되지 않으며, run 비교는 `ambiguous`로 표시한다.
+- fingerprint는 `report.ToolFingerprint(analyzer, rule, path, "", 고정 문구)`다. 비밀값 hash를 쓰지 않는다. 같은 파일에서 같은 규칙이 두 번 탐지되면 fingerprint가 같은 finding 두 개가 되고, 사람의 판정은 이월되지 않으며, run 비교는 `ambiguous`로 표시한다.
 - 보고서에는 코드 발췌가 없다. lizard 산출물은 함수 이름·줄·지표, jscpd 산출물은 경로·줄 범위만 담는다.
 - 비밀값 finding 위치의 `blob_sha256`은 파일 전체 hash이며 스냅샷 manifest에도 이미 있다. 짧은 비밀값 한 줄만 담은 파일은 내용을 추측해 대조할 수 있다. 코드 제외 내보내기에서도 지우지 않는다.
 - 비밀값 분석기는 envelope의 `analyzer.purpose=secrets`로 판별한다([분석기 목적](#분석기-목적)). 도구 이름 목록을 두지 않는다.
@@ -2845,4 +2938,4 @@ Opengrep은 [opengrep/opengrep](https://github.com/opengrep/opengrep)의 LGPL-2.
 2. 이름을 `opengrep`으로 바꿔 `~/.local/share/codeye-tools/bin/`에 두고 실행 권한을 준다. 다른 위치면 `agent.tools.opengrep`(에이전트 플래그 `--opengrep`)에 절대 경로를 적는다.
 3. `codeye tools`에서 `opengrep`이 `found`, 버전 2.0.0, `version_tested=true`인지 확인한다. `codeye doctor`도 같은 검사를 한다.
 
-설치하지 않으면 지원 언어 소스가 있는 분석에서 작업이 계획되고 `unsupported`/`tool_not_configured`로 끝난다(0건 통과 아님). 실제 실행은 Linux x86-64에서만 확인했다. macOS·Windows 릴리스 파일은 시험하지 않았다.
+설치하지 않으면 지원 언어 소스가 있는 분석에서 작업이 계획되고 `unsupported`/`tool_not_configured`로 끝나고 분석 공백에 보인다. 실제 실행은 Linux x86-64에서만 확인했다. macOS·Windows 릴리스 파일은 시험하지 않았다.
