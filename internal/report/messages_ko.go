@@ -64,6 +64,7 @@ var Korean = Locale{
 		"reading.area_default_ref":          "기본 목록 %s건 · 참고 %s건",
 		"reading.ai_not_run":                "실행 안 함",
 		"reading.ai_no_result":              "실행 안 함 · 받은 결과 없음",
+		"reading.ai_no_model":               "실행 안 함 · 모델 없음",
 		"reading.gaps_count":                "분석 공백 %s건",
 		"reading.model_scope_label":         "AI 코드 검토 범위",
 		"reading.tests_outcome":             "기존 테스트",

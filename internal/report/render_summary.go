@@ -490,7 +490,11 @@ func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secB
 			ordered = append(ordered, finding)
 		}
 	}
-	parts = append(parts, v.reviewFindingParts(ordered)...)
+	if !graded(v.R) || AIReviewRan(v.R) {
+		// An AI review that did not run has no findings to list: its line
+		// says so.
+		parts = append(parts, v.reviewFindingParts(ordered)...)
+	}
 	for _, p := range b.Parts[1:] {
 		switch {
 		case c.Ledger != nil && p.Fold == ledgerSummary(l, *c.Ledger):

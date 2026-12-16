@@ -51,3 +51,24 @@ describe('one gap count', () => {
   });
 });
 
+
+// TC-1400: when the AI review did not run, the AI section's first line says so with its status
+// words; without a model they are "실행 안 함 · 모델 없음".
+describe('the AI section of a review that did not run', () => {
+  it('says the review did not run, and why', () => {
+    const report = parsed(noModelDoc());
+    const { container } = render(<ReportDocument report={report} />);
+    fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
+    const body = container.querySelector('#report-section-code_review')!;
+    expect(body.querySelector('[data-ai-not-run]')!.textContent).toBe(t.reading.aiNoModel);
+    expect(body.textContent).not.toContain(t.codeReading.noEvidence);
+    expect(container.querySelector('[data-area="code_review"]')!.textContent).toBe('—');
+  });
+  it('keeps the other status words when a model was configured', () => {
+    const doc = noModelDoc();
+    doc.coverage.ai_review.required_tasks[0].reason = 'model_unavailable';
+    const { container } = render(<ReportDocument report={parsed(doc)} />);
+    fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.code_review }));
+    expect(container.querySelector('#report-section-code_review [data-ai-not-run]')!.textContent).toBe(t.reading.aiNoResult);
+  });
+});

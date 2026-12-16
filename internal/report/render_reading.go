@@ -298,6 +298,23 @@ func (v secView) strengthReading(code *CodeReviewSection) *sectionReading {
 
 func (v secView) codeReviewReadingOrder(parts []secPart) []secPart {
 	l := v.L
+	if graded(v.R) && !AIReviewRan(v.R) {
+		// An AI review that did not run: its first visible line says so; the
+		// run's record (ledger, roles) stays folded below.
+		notRun := aiNotRunText(l, v.R)
+		var execution []secPart
+		for _, part := range parts {
+			if len(part.Paras) == 1 && part.Paras[0] == notRun && part.Heading == "" && part.Fold == "" && part.Table == nil {
+				continue
+			}
+			execution = append(execution, part)
+		}
+		out := []secPart{{Paras: []string{notRun}}}
+		if len(execution) > 0 {
+			out = append(out, secPart{Fold: l.Label("review.reading_execution"), Parts: execution})
+		}
+		return out
+	}
 	investigation, verification := 0, 0
 	for _, call := range v.R.Coverage.ReviewCalls {
 		if call.RequestDigest == "" || call.Purpose != "" {
@@ -746,10 +763,24 @@ func AreaLine(l Locale, a AreaCounts, area string) string {
 
 // aiNotRunText is the AI code review's one line when it did not run.
 func aiNotRunText(l Locale, r Report) string {
+	if noModel(r) {
+		return l.Label("reading.ai_no_model")
+	}
 	if reason := r.Coverage.AIReview.Reason; reason != nil && *reason == "review_results_not_accepted" {
 		return l.Label("reading.ai_no_result")
 	}
 	return l.Label("reading.ai_not_run")
+}
+
+// noModel reports an AI review that did not run because no model was
+// configured: a required review task says so and no call was sent.
+func noModel(r Report) bool {
+	if sentReviewCalls(r) > 0 {
+		return false
+	}
+	return slices.ContainsFunc(r.Coverage.AIReview.RequiredTasks, func(t AIReviewTask) bool {
+		return t.Reason != nil && *t.Reason == "model_not_configured"
+	})
 }
 
 // gradedOverview is the results table of a graded revision: one row per
