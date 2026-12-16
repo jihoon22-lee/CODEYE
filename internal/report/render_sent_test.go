@@ -203,3 +203,76 @@ func TestOnlySentCallsAreCalls(t *testing.T) {
 		t.Errorf("an ungraded revision's calls %d", c["calls"])
 	}
 }
+
+// TC-1402: a graded secrets section says what the model input held back
+// only when source went to a model; a run without AI says nothing of AI
+// there. A run that sent a call keeps the sentence.
+func TestSecretsSectionSpeaksOfAIOnlyWhenSourceWentToAModel(t *testing.T) {
+	var sentences []string
+	for _, code := range []string{ScreenScreened, ScreenWithheld, ScreenNotScreened, ScreenFailed, ScreenNoModel} {
+		sentences = append(sentences, lab(Korean, "secrets.model_input", code))
+	}
+	check := func(name string, r Report, want bool) {
+		t.Helper()
+		for out, text := range outputs(t, r) {
+			esc := mdText
+			if strings.HasPrefix(out, "html") {
+				esc = html.EscapeString
+			}
+			sec := section(text, SectionSecrets, SectionCodeReview)
+			got := false
+			for _, s := range sentences {
+				got = got || strings.Contains(sec, esc(s))
+			}
+			if got != want {
+				t.Errorf("%s %s: the secrets section speaks of the model input: %v, want %v", name, out, got, want)
+			}
+		}
+	}
+	check("no model", noModelRun(t), false)
+	check("review ran", exampleReport(t), true)
+	sent := noModelRun(t)
+	sent.Coverage.ReviewCalls[0].RequestDigest = strings.Repeat("a", 64)
+	check("a call sent", sent, true)
+	old := noModelRun(t)
+	old.Summary.Areas = nil
+	if !modelInputShown(old) {
+		t.Error("an ungraded revision loses its model input sentence")
+	}
+}
+
+// TC-1403: a graded secrets section whose default list is empty while its
+// reference holds detections says so under the detections heading, worded
+// by how far the scan ran; with no detection at all it keeps "찾은
+// 비밀정보가 없습니다.".
+func TestSecretsHeadingWithOnlyReferenceDetections(t *testing.T) {
+	r := exampleReport(t)
+	if len(r.Secrets.Detections) != 1 || len(r.Secrets.WithheldDetections) != 0 || SecretsCoverage(r) != CheckAll {
+		t.Fatal("the example has not one detection of a completed scan")
+	}
+	for i := range r.Observations {
+		if r.Observations[i].ID == r.Secrets.Detections[0].ObservationID {
+			r.Observations[i].Reference = "test_or_example_code"
+		}
+	}
+	areas := *r.Summary.Areas
+	areas.Secrets, areas.ByArea = 0, map[string]int{AreaSecrets: 1}
+	r.Summary.Areas = &areas
+	want := tf(Korean, "secrets.none_default", 1)
+	for name, out := range outputs(t, r) {
+		esc := mdText
+		if strings.HasPrefix(name, "html") {
+			esc = html.EscapeString
+		}
+		sec := section(out, SectionSecrets, SectionCodeReview)
+		if !strings.Contains(sec, esc(want)) || strings.Contains(sec, esc(Korean.Label("secrets.none"))) {
+			t.Errorf("%s: the detections heading does not say where the reference detections are", name)
+		}
+		if !strings.Contains(sec, esc(tf(Korean, "keyfacts.reference_reason", lab(Korean, "reference", "test_or_example_code"), 1))) {
+			t.Errorf("%s: the reference detection is not folded by its reason", name)
+		}
+	}
+	if got := secretsNoneText(Korean, exampleReport(t)); got != Korean.Label("secrets.none") {
+		t.Errorf("without reference detections: %q", got)
+	}
+}

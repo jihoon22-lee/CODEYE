@@ -697,6 +697,8 @@ var koSectionLabels = map[string]string{
 	"secrets.tasks":                                     "탐지 작업",
 	"secrets.none":                                      "찾은 비밀정보가 없습니다.",
 	"secrets.none_partial":                              "검사한 범위에서 찾은 비밀정보가 없습니다.",
+	"secrets.none_default":                              "기본 목록에 탐지가 없습니다. 참고 %d건은 아래에 있습니다.",
+	"secrets.none_default_partial":                      "검사한 범위에서 기본 목록에 탐지가 없습니다. 참고 %d건은 아래에 있습니다.",
 	"secrets.model_input.withheld":                      "탐지된 파일은 AI에 보내지 않았습니다.",
 	"secrets.model_input.screened":                      "AI에 보내기 전에 검사했고 뺀 파일은 없습니다.",
 	"secrets.model_input.not_screened":                  "탐지 작업이 실행되지 않아 AI 입력을 비밀값으로 거르지 않았습니다.",

@@ -817,6 +817,39 @@ func (v secView) summarySecrets(b secBlock) secBlock {
 	sc := v.R.Secrets
 	parts := []secPart{b.Parts[0], b.Parts[1]}
 	dt := &secTable{Head: []string{l.Label("col.rule"), l.Label("col.location"), l.Label("col.evidence_state")}, RowIDs: []string{}}
+	if graded(v.R) {
+		// A graded revision lists its default list and folds the reference
+		// detections by reason, as the full layout does: the stored grade,
+		// not the path, decides the list.
+		reference := map[string]string{}
+		for _, o := range v.R.Observations {
+			reference[o.ID] = o.Reference
+		}
+		byReason := map[string]*secTable{}
+		for _, x := range sc.Detections {
+			t := dt
+			if ref := reference[x.ObservationID]; ref != "" {
+				if byReason[ref] == nil {
+					byReason[ref] = &secTable{Head: dt.Head, RowIDs: []string{}}
+				}
+				t = byReason[ref]
+			}
+			t.RowIDs = append(t.RowIDs, x.ObservationID)
+			t.Rows = append(t.Rows, []secCell{code(x.RuleID), code(detectionPlace(l, x)), txt(l.Label("secrets.location_" + x.EvidenceState))})
+		}
+		for _, x := range sc.WithheldDetections {
+			dt.RowIDs = append(dt.RowIDs, "")
+			dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file"))})
+		}
+		p := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: secretsNoneText(l, v.R)}
+		for _, code := range ReferenceReasons {
+			if t := byReason[code]; t != nil {
+				p.Parts = append(p.Parts, secPart{Fold: tf(l, "keyfacts.reference_reason", lab(l, "reference", code), len(t.Rows)), Table: t})
+			}
+		}
+		b.Parts = append(parts, p)
+		return b
+	}
 	rules := map[string]int{}
 	var ruleOrder []string
 	for _, x := range sc.Detections {

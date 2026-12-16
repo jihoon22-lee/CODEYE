@@ -102,3 +102,43 @@ describe('only sent calls are calls', () => {
     expect(body.textContent).toContain(t.sections.callsLine(doc.coverage.review_calls.length - 1, doc.code_review.accepted_calls));
   });
 });
+
+function secretsSection(doc: Doc) {
+  const { container } = render(<ReportDocument report={parsed(doc)} />);
+  fireEvent.click(screen.getByRole('tab', { name: t.sections.titles.secrets }));
+  return container.querySelector('#report-section-secrets')!;
+}
+
+// TC-1402: a graded secrets section says what the model input held back only when source went to a
+// model; a run without AI says nothing of AI there.
+describe('the secrets section and the AI', () => {
+  it('says nothing of the model input without a model', () => {
+    expect(secretsSection(noModelDoc()).querySelector('[data-model-input]')).toBeNull();
+  });
+  it('keeps the sentence when source went to a model', () => {
+    const doc = structuredClone(sectioned) as Doc;
+    doc.demo = false;
+    expect(secretsSection(doc).querySelector('[data-model-input]')!.textContent).toBe(t.sections.modelInput[doc.secrets.model_input as 'withheld']);
+    cleanup();
+    const sent = noModelDoc();
+    sent.coverage.review_calls[0].request_sha256 = 'a'.repeat(64);
+    expect(secretsSection(sent).querySelector('[data-model-input]')).not.toBeNull();
+  });
+});
+
+// TC-1403: an empty default list with detections in the reference says where they are.
+describe('the secrets detections with only reference ones', () => {
+  it('says the reference detections are below', () => {
+    const doc = structuredClone(sectioned) as Doc;
+    doc.demo = false;
+    const id = doc.secrets.detections[0].observation_id;
+    doc.observations.find((o: Doc) => o.id === id).reference = 'test_or_example_code';
+    doc.summary.areas.secrets = 0;
+    doc.summary.areas.reference += 1;
+    doc.summary.areas.reference_by_area = { ...doc.summary.areas.reference_by_area, secrets: 1 };
+    doc.summary.areas.reference_by_reason = { ...doc.summary.areas.reference_by_reason, test_or_example_code: (doc.summary.areas.reference_by_reason?.test_or_example_code ?? 0) + 1 };
+    const text = secretsSection(doc).textContent!;
+    expect(text).toContain(t.sections.noSecretsDefault(1));
+    expect(text).not.toContain(t.sections.noSecrets);
+  });
+});

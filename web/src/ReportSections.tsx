@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { REFERENCE_REASONS, aiReviewRan, sentReviewCalls, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
+import { REFERENCE_REASONS, aiReviewRan, modelInputSent, noModel, sentReviewCalls, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
@@ -684,6 +684,17 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const unusableScreen = sc.modelInput === 'not_screened'
     ? sc.tasks.map((k) => report.tasks.find((x) => x.key === k)).find((r) => r && r.status !== 'succeeded' && r.status !== 'unsupported')
     : undefined;
+  // A graded revision says what the model input held back only when source went to a model (or a
+  // failed screen kept it from a review that had one); a run without AI says nothing of AI there
+  // (internal/report modelInputShown).
+  const modelInputShown = !report.areas || modelInputSent(report) || (sc.modelInput === 'screen_failed' && report.aiReview !== 'not_requested' && !noModel(report));
+  // An empty default list with detections in the reference says where they are (internal/report
+  // secretsNoneText).
+  const secretsChecked = secretsCoverage(report.tasks, sections);
+  const secretsReference = report.areas?.byArea.secrets ?? 0;
+  const secretsNone = report.areas && secretsReference > 0 && (secretsChecked === 'all' || secretsChecked === 'some')
+    ? (secretsChecked === 'all' ? s.noSecretsDefault : s.noSecretsDefaultPartial)(secretsReference)
+    : noneText(secretsChecked, s.noSecrets, s.noSecretsPartial);
   const cr = sections.codeReview;
   // A graded revision counts the calls sent: a record of a call never sent is not a call, and with
   // none sent there is no request size to state.
@@ -922,11 +933,11 @@ export function SectionedReport({ report, sections, history, links, comparison =
         {areas && <p data-area-line="secrets">{areaLine(areas, 'secrets')}</p>}
         <StageLine stage={sc.stage} />
         <p>{s.secretsLead}</p>
-        <p>
+        {modelInputShown && <p data-model-input>
           {unusableScreen
             ? s.modelInputUnusable(unusableScreen.key, label(s.taskStatus, unusableScreen.status), unusableScreen.reason ? explainReason(unusableScreen.reason) : '—')
             : label(s.modelInput, sc.modelInput)}
-        </p>
+        </p>}
         {sc.notScannedFiles.length > 0 && <p data-secrets-not-scanned={sc.notScannedFiles.length}>{t.keyFacts.secretsNotScanned(sc.notScannedFiles.length, sc.notScannedFiles.join(', '))}</p>}
         {!areas && <SectionCounts sections={sections} keyName="secrets" />}
         <Table
@@ -939,7 +950,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         />
         {sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sc.tasks.includes(tool.task))
           .map(tool => <ToolCoverageNotes key={tool.task} tool={tool} />)}
-        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : noneText(secretsCoverage(report.tasks, sections), s.noSecrets, s.noSecretsPartial)} />
+        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : secretsNone} />
         {detectionsSecondary.length > 0 && (
           <More title={sm.secondaryDetections(detectionsSecondary.length)}>{() => <Table head={[s.col.rule, s.col.location]} rows={detectionsSecondary.map(detectionRow)} />}</More>
         )}

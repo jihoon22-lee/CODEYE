@@ -75,3 +75,34 @@ func (v view) CallLabel(c ReviewCall) string {
 	}
 	return v.L.Label("appendix.call")
 }
+
+// modelInputShown reports whether the secrets section says what the model
+// input held back: always for an earlier builder's revision; for a graded
+// one only when source went to a model (modelInputSent), or when a failed
+// screen kept it from a review that had a model. A run without AI says
+// nothing about AI there.
+func modelInputShown(r Report) bool {
+	if !graded(r) || modelInputSent(r) {
+		return true
+	}
+	sc := r.Secrets
+	return sc != nil && sc.ModelInput == ScreenFailed && r.Coverage.AIReview.Status != AIReviewNotRequested && !noModel(r)
+}
+
+// secretsNoneText is the sentence under the detections of a secrets section
+// whose default list is empty. A graded revision with detections in its
+// reference says where they are; otherwise it is the "none found" sentence
+// worded by how far the scan ran (noneText).
+func secretsNoneText(l Locale, r Report) string {
+	coverage := SecretsCoverage(r)
+	if graded(r) && (coverage == CheckAll || coverage == CheckSome) {
+		if n := r.Summary.Areas.ByArea[AreaSecrets]; n > 0 {
+			key := "secrets.none_default"
+			if coverage == CheckSome {
+				key += "_partial"
+			}
+			return tf(l, key, n)
+		}
+	}
+	return noneText(l, "secrets.none", coverage)
+}

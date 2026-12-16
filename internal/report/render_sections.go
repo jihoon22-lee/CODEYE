@@ -561,7 +561,10 @@ func newSecView(r Report, digest string, l Locale) secView {
 	// Secrets.
 	sc := r.Secrets
 	sb := secBlock{ID: SectionSecrets, Title: title(SectionSecrets), State: states[SectionSecrets]}
-	secretParas := []string{stageLine(l, sc.Stage), l.Label("secrets.lead"), v.modelInputText(sc)}
+	secretParas := []string{stageLine(l, sc.Stage), l.Label("secrets.lead")}
+	if modelInputShown(r) {
+		secretParas = append(secretParas, v.modelInputText(sc))
+	}
 	if n := len(sc.NotScannedFiles); n > 0 {
 		secretParas = append(secretParas, tf(l, "secrets.not_scanned_files", n, strings.Join(sc.NotScannedFiles, ", ")))
 	}
@@ -599,7 +602,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		dt.ObservationIDs = append(dt.ObservationIDs, "")
 		dt.Rows = append(dt.Rows, []secCell{code(x.RuleID), code(withheldPlace(x)), txt(l.Label("secrets.withheld_file")), {Text: "-"}})
 	}
-	detections := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: noneText(l, "secrets.none", SecretsCoverage(r))}
+	detections := secPart{Heading: l.Label("secrets.detections"), Table: dt, Empty: secretsNoneText(l, r)}
 	for _, code := range ReferenceReasons {
 		if t := byReason[code]; t != nil {
 			detections.Parts = append(detections.Parts, secPart{Fold: tf(l, "keyfacts.reference_reason", lab(l, "reference", code), len(t.Rows)), Table: t})

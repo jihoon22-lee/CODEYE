@@ -585,6 +585,8 @@ export const reportKo = {
     secretsLead: '위치와 규칙만 적고 값은 저장하지 않습니다.',
     noSecrets: '찾은 비밀정보가 없습니다.',
     noSecretsPartial: '검사한 범위에서 찾은 비밀정보가 없습니다.',
+    noSecretsDefault: (n: number) => `기본 목록에 탐지가 없습니다. 참고 ${n}건은 아래에 있습니다.`,
+    noSecretsDefaultPartial: (n: number) => `검사한 범위에서 기본 목록에 탐지가 없습니다. 참고 ${n}건은 아래에 있습니다.`,
     // What a "none found" sentence says when no task of its check completed (checkCoverage.ts).
     check: {
       running: '검사 중입니다.',

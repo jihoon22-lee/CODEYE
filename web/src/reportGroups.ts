@@ -1,7 +1,7 @@
 // Grouping of the summary view (docs/REPORT.md#내보내기-상세도): the same
 // groups and order as the summary Markdown and HTML (internal/report/
 // render_summary.go). Everything is computed from the stored report.
-import { AREAS, aiReviewRan, sentReviewCalls, type AnalysisReport, type AreaCounts, type Evidence, type Finding, type Observation } from './analysisReport';
+import { AREAS, aiReviewRan, noModel, sentReviewCalls, type AnalysisReport, type AreaCounts, type Evidence, type Finding, type Observation } from './analysisReport';
 import type { Citation, Ledger, Sections, StaticTool } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
 import { label } from './format';
@@ -298,8 +298,7 @@ export function areaLine(areas: AreaCounts, area: typeof AREAS[number]) {
 }
 
 export function aiNotRunText(report: AnalysisReport) {
-  // No model configured: a required review task says so and no call was sent (internal/report noModel).
-  if (sentReviewCalls(report) === 0 && report.aiReviewReasons.includes('model_not_configured')) return t.reading.aiNoModel;
+  if (noModel(report)) return t.reading.aiNoModel;
   return report.aiReviewReasons.includes('review_results_not_accepted') ? t.reading.aiNoResult : t.reading.aiNotRun;
 }
 
