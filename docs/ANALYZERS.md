@@ -6,6 +6,8 @@
 - 분석기가 사유·한계·단위 카운터로 내는 코드는 보고서에서 한국어 문구로 읽히므로, 새 코드는 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)에 문구를 더해야 한다. 없으면 시험이 실패한다([보고서](REPORT.md#한계-코드)).
 - 공통 산출물은 [`analyzer_observations` schema](../schemas/analyzer-observations.schema.json), 도구별 실행 서술은 [`analyzer.schema.json`](../schemas/analyzer.schema.json)을 따르는 `examples/analyzer-*.yaml`, 실제 실행으로 얻은 envelope 예시는 `examples/observations-*.json`이다.
 
+**차례**: [선정 원칙](#선정-원칙) · [분석기 목록](#분석기-목록) · [도구 설정](#도구-설정) · [어댑터 계약](#어댑터-계약) · [분석기 팩 계약](#분석기-팩-계약) · [의존성 준비](#의존성-준비) · [Go 팩](#go-팩) · [C/C++ 팩](#cc-팩) · [Python 팩](#python-팩) · [JS/TS 팩](#jsts-팩) · [Rust 팩](#rust-팩) · [Java 팩](#java-팩) · [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사) · [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계) · [구조·중복 지표와 비밀값 팩](#구조중복-지표와-비밀값-팩) · [Opengrep 패턴·taint 팩](#opengrep-패턴taint-팩)
+
 ## 선정 원칙
 
 - 도구를 나열하지 않고 분석 관점의 빈틈을 채운다. 같은 검사기를 포함한 wrapper와 원본을 함께 실행하지 않는다.
@@ -992,7 +994,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
   - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`(맞지 않는 lockfile의 수라서)이며 `counts.prepared`는 설치된 최상위 패키지 수다. tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다. 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
   - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
-- **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`. `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다. pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다. pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측). 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함). yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
+- **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`이다.
+  - `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다.
+  - pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다.
+  - pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측).
+  - 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함).
+  - yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
 - **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
 - **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
   - 패키지 관리자가 그 디렉터리에 설치하게 되기 때문이다.
@@ -1090,7 +1097,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ### Java 의존성 받기
 
-`deps.java`·`deps.java.mNN` task가 SpotBugs와 같은 모듈 계획으로, `pom.xml`이 있는 모듈마다 컴파일 classpath의 JAR를 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비), 결정 [A151](DECISIONS.md)). SpotBugs를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. Gradle만 있는 모듈에는 task가 없다. Maven·Gradle과 플러그인, 저장소 코드는 실행하지 않는다. 워커가 POM을 데이터로 읽고 저장소에서 POM과 JAR를 HTTP로 직접 받는다.
+**무엇을 하는가.** `deps.java`·`deps.java.mNN` task가 SpotBugs와 같은 모듈 계획으로, `pom.xml`이 있는 모듈마다 컴파일 classpath의 JAR를 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비), 결정 [A151](DECISIONS.md)).
+
+- 워커가 POM을 데이터로 읽고 저장소에서 POM과 JAR를 HTTP로 직접 받는다.
+- Maven·Gradle과 플러그인, 저장소 코드는 실행하지 않는다.
+- SpotBugs를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다.
+- Gradle만 있는 모듈에는 task가 없다.
 
 **classpath 해석.** Maven의 `compile` 범위 classpath(`mvn dependency:build-classpath -DincludeScope=compile`)와 같은 목록과 순서를 낸다.
 
@@ -1114,7 +1126,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 **SpotBugs의 사용.** [Java 팩](#java-팩)을 따른다. 기록이 같은 snapshot·attempt·모듈이고 `prepared`나 `partial`일 때만 쓰며, 그때는 [로컬 클래스패스](#java-로컬-클래스패스) 카탈로그 대신 이 classpath를 쓴다.
 
-**실측.** Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet). 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다. gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패였다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀌었다. 템플릿 소스를 컴파일 문맥에 넣은 뒤([A153](DECISIONS.md)) 20/27→25/27로 SpotBugs 다섯 개(gson 본체는 클래스 228개)가 성공한다. 남은 둘은 시험 소스만 있는 모듈(`test-graal-native-image`, 시험 범위 의존성이 없어 `java_compilation_failed`)과 기술자만 있는 모듈(`test-jpms`)이다. 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
+**실측.**
+
+- Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
+- 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다.
+- gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패였다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀌었다.
+- 템플릿 소스를 컴파일 문맥에 넣은 뒤([A153](DECISIONS.md)) 20/27→25/27로 SpotBugs 다섯 개(gson 본체는 클래스 228개)가 성공한다. 남은 둘은 시험 소스만 있는 모듈(`test-graal-native-image`, 시험 범위 의존성이 없어 `java_compilation_failed`)과 기술자만 있는 모듈(`test-jpms`)이다.
+- 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
 
 ### 받기를 끈 노드의 없는 모듈
 
@@ -1489,7 +1507,11 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 ### 타입 오류 패키지를 뺀 두 번째 실행
 
-go vet, Staticcheck, errcheck는 패키지마다 타입을 검사한다. 한 패키지가 타입 검사에 실패하면 go vet·Staticcheck는 `package_errors`로 끝나고 errcheck는 처음 깨진 패키지에서 멈춘다(종료 2, `errors while loading package`). 시험 파일 하나가 cgo로만 정의되는 이름을 쓰는 것만으로도 그렇다(`CGO_ENABLED=0`). 이때 워커는 컴파일되는 패키지만 한 번 더 분석한다([A155](DECISIONS.md)).
+**무엇을 하는가.** 한 패키지가 타입 검사에 실패해도 go vet, Staticcheck, errcheck가 나머지 패키지의 결과를 내게 한다. 워커는 컴파일되는 패키지만 한 번 더 분석한다([A155](DECISIONS.md)).
+
+- go vet, Staticcheck, errcheck는 패키지마다 타입을 검사한다.
+- 한 패키지가 타입 검사에 실패하면 go vet·Staticcheck는 `package_errors`로 끝나고, errcheck는 처음 깨진 패키지에서 멈춘다(종료 2, `errors while loading package`).
+- 시험 파일 하나가 cgo로만 정의되는 이름을 쓰는 것만으로도 그렇다(`CGO_ENABLED=0`).
 
 1. **컴파일 확인.** `go list -e -export -test -json=ImportPath,ForTest,Incomplete,Error,DepsErrors <patterns>`(`go.list.compiled`, errcheck는 `-mod` 플래그를 함께 준다)로 패키지를 나눈다.
    - 패키지와 시험 변형이 모두 컴파일됨: 그대로 분석한다.
@@ -1504,7 +1526,10 @@ go vet, Staticcheck, errcheck는 패키지마다 타입을 검사한다. 한 패
 4. **미사용 코드.** 시험 파일 없이 분석한 패키지의 Staticcheck U1000 결과는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되기 때문이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 특정 호출의 결과를 버린 곳을 본다), errcheck는 버린 오류만 본다.
 5. **보고서.** 성공한 작업의 `units_not_analyzed`는 정적 분석 공백 한 줄씩이다. 코드는 `packages_not_analyzed` 또는 `package_tests_not_analyzed`, 대상은 `<작업 key> · <디렉터리>`, 상세는 사유다.
 
-분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류, 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
+**한계.**
+
+- 분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다.
+- 타입 오류가 아닌 load 오류와 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
 
 ## C/C++ 팩
 
@@ -2022,7 +2047,17 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 - **타입 선언이 없는 모듈은 공백이 아니다.** TS7016("Could not find a declaration file for module")은 import가 JavaScript 파일(의존성의 진입 파일이나 저장소 파일)로 해석되었지만 그 모듈에 타입 선언이 없어 타입이 `any`라는 뜻이다. 모듈은 있다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인했다). strict 설정에서 이 진단 하나가 실행 전체를 `dependency_unavailable`로 끝내 모든 타입 진단을 잃었으므로, 이제 tsc와 type-aware ESLint는 이 진단을 공백도 관찰도 아닌 한계 `untyped_modules_as_any`로 남기고 나머지 진단을 보고한다. `any`에서 이어지는 진단(콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`)도 보고한다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다. 같은 실행에 없는 패키지가 있으면 전처럼 공백이다([A163](DECISIONS.md)).
 
-- **저장소와 다른 컴파일러 판.** tsc 작업에만 적용한다. 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면, 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)을, 없으면 지정자가 허용하는 판을 저장소의 판으로 읽는다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다). 지정자는 하나의 판 줄만 읽는다: 정확한 판·`=`·`~`는 major.minor, `^`와 minor가 없거나 `x`인 판은 major다(`^0.x`는 major.minor). `>=5`, `^5 || ^6`, `*`, `latest` 같은 범위·태그, `workspace:`·별칭 지정자, 읽을 수 없거나 지나치게 긴 값은 판을 정하지 않는다. 검사한 tsc가 그 판 줄을 벗어날 때만 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다. 보고서는 그 작업에 두 판을 적은 정적 분석 공백 한 줄(`tsc.m01 · TypeScript 5.8 · 6.0`, 저장소 판이 앞)을 두고, 그 줄이 있는 작업의 진단만 참고 `compiler_version_differs`(저장소와 다른 컴파일러 판)로 접는다. 접는 것과 그 줄은 같은 조건이다. type-aware ESLint는 접지 않는다. 그 규칙들은 타입 정보를 쓰지만 진단이 컴파일러 판의 차이에서 온다고 말할 근거가 없다. 풀 리퀘스트 실행은 분석한 스냅샷(head)의 고정을 읽는다. 풀 리퀘스트가 고정을 바꾸면 접히는 결과도 바뀌고 공백 줄이 그 판을 보인다. base 리비전의 고정은 읽지 않는다. 저장소가 설치한 컴파일러를 실행하지는 않는다. Rust 도구 모음(`rust-toolchain.toml`)에는 같은 규칙이 없다([A163](DECISIONS.md)).
+- **저장소와 다른 컴파일러 판**([A163](DECISIONS.md)). 검사한 tsc가 저장소가 고정한 TypeScript 판 줄을 벗어나면, 그 작업의 진단을 참고로 접는다. tsc 작업에만 적용한다.
+  - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다. 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)이 먼저이고, 없으면 지정자가 허용하는 판이다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다).
+  - **지정자.** 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor가 없거나 `x`인 판은 major다(`^0.x`는 major.minor).
+  - **판을 정하지 않는 값.** `>=5`, `^5 || ^6`, `*`, `latest` 같은 범위·태그, `workspace:`·별칭 지정자, 읽을 수 없거나 지나치게 긴 값.
+  - **기록.** 검사한 tsc가 그 판 줄을 벗어날 때만 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다.
+  - **보고서.** 그 작업에 두 판을 적은 정적 분석 공백 한 줄(`tsc.m01 · TypeScript 5.8 · 6.0`, 저장소 판이 앞)을 두고, 그 줄이 있는 작업의 진단만 참고 `compiler_version_differs`(저장소와 다른 컴파일러 판)로 접는다. 접는 것과 그 줄은 같은 조건이다.
+  - **풀 리퀘스트.** 분석한 스냅샷(head)의 고정을 읽는다. 풀 리퀘스트가 고정을 바꾸면 접히는 결과도 바뀌고 공백 줄이 그 판을 보인다. base 리비전의 고정은 읽지 않는다.
+  - **한계.**
+    - type-aware ESLint는 접지 않는다. 그 규칙들은 타입 정보를 쓰지만 진단이 컴파일러 판의 차이에서 온다고 말할 근거가 없다.
+    - 저장소가 설치한 컴파일러를 실행하지는 않는다.
+    - Rust 도구 모음(`rust-toolchain.toml`)에는 같은 규칙이 없다.
 - **부수효과 import의 자산 파일은 공백이 아니다.** TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다. 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일(스타일시트·이미지·글꼴)의 메시지가 같으므로 진단만으로는 가를 수 없다(실제 tsc로 확인했다. 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다). 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 지정자가 `./`·`../`로 시작하고(`?`·`#` 뒤는 번들러의 몫이라 뺀다), 스냅샷 안의 파일을 가리키며, 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니면 자산 import다. 번들러가 읽는 파일이고 import는 타입을 더하지 않으므로 프로그램의 타입은 완전하다. 이 진단은 공백도 관찰도 아니고 한계 `side_effect_asset_imports_unresolved` 하나로 남으며(원시 출력에는 그대로 있다), 나머지 타입 진단은 보류하지 않는다. 패키지 지정자, 스냅샷에 없는 파일, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)는 공백으로 남는다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다. 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다([A141](DECISIONS.md)).
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
@@ -2082,7 +2117,10 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다. 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다. 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다. JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다. 규칙 결과는 도구의 JSON으로 읽으며 선택 소스에서 유일한 import 위치를 확인할 때 근거로 연결한다.
 
 - **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다. 이 항목을 소스로 읽어 출력 전체를 `output_unparsed`로 버리던 결함을 고쳤다.
-- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다. 다만 dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다. 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다. 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
+- **반복 항목.** dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다.
+- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다.
+- 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다.
+- 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
 
 - **관리 순환 규칙**([A160](DECISIONS.md)). 저장소 규칙이 없을 때의 규칙 `no-circular-dependencies`는 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`로 정적 import로 닫히는 순환만 보고한다(선택 `no-circular-dependencies:static-imports`). 지연 `import()`로만 닫히는 순환(코드 분할 경계)은 보고하지 않는다. 18.8.0으로 측정하니 지연 import가 같이 있어도 정적 순환은 그 순환의 다른 간선으로 보고된다.
 - **순환 하나에 관찰 하나.** dependency-cruiser는 같은 순환을 간선마다 다시 보고한다. `cycle`이 있는 위반은 규칙과, 가장 작은 경로에서 시작하도록 돌린 경로로 묶어 하나만 관찰로 남기고(`dependency_cycle_repeats_merged`로 센다), 그 모듈이 다음 모듈을 import한 줄에 놓는다. 문구는 `Dependency rule violated: <규칙> (cycle: a.js -> b.js -> a.js)`다(32개를 넘으면 앞 32개와 모듈 수). 저장소가 선언한 순환 규칙에도 같다.
