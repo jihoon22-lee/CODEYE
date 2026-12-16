@@ -265,6 +265,10 @@ type AnalyzerIdentity struct {
 	// the one the task checked with, when they differ
 	// (jsts.LimCompilerVersionDiffers, A163); nil otherwise.
 	CompilerVersions *[2]string
+	// Toolchain are the Go version the module asks for and the one the node
+	// runs, read from the recorded go command error of a task that ended
+	// toolchain_unavailable (A166); nil when the record names no pair.
+	Toolchain *[2]string
 }
 
 // ReviewResult is a decoded model review artifact of one task.

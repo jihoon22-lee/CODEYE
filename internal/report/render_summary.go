@@ -1096,10 +1096,10 @@ func (v secView) summaryGaps(b secBlock) secBlock {
 		t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.detail"), l.Label("col.count"), l.Label("col.subject")}}
 		for _, k := range keys {
 			detail := "-"
-			if k.detail != "" {
-				detail = reasonText(l, k.detail)
-			} else if k.note != "" {
+			if k.note != "" {
 				detail = k.note
+			} else if k.detail != "" {
+				detail = reasonText(l, k.detail)
 			}
 			t.Rows = append(t.Rows, []secCell{txt(lab(l, "section", k.section)), txt(lab(l, "gap", k.code)), txt(detail), num(len(grouped[k])), txt(strings.Join(grouped[k], ", "))})
 		}

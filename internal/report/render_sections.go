@@ -140,10 +140,14 @@ func lab(l Locale, prefix, c string) string {
 	return c
 }
 
-// gapNote is the sentence a gap's subject carries when it has no detail
-// code: the two TypeScript versions of a compiler-version gap, repository
-// first (A163). Empty when the gap has none.
+// gapNote is the sentence a gap carries beyond its detail code: the two Go
+// versions of a toolchain gap (A166), or the two TypeScript versions a
+// compiler-version gap keeps in its subject, repository first (A163). Empty
+// when the gap has none.
 func gapNote(l Locale, g Gap) string {
+	if g.Toolchain != nil {
+		return tf(l, "gap.toolchain_versions_note", g.Toolchain.Required, g.Toolchain.Node)
+	}
 	if g.Code != GapCompilerVersionDiffers || g.Detail != nil {
 		return ""
 	}
@@ -709,10 +713,10 @@ func newSecView(r Report, digest string, l Locale) secView {
 		gt := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.subject"), l.Label("col.detail")}}
 		for _, g := range gaps {
 			detail := "-"
-			if g.Detail != nil {
-				detail = reasonText(l, *g.Detail)
-			} else if note := gapNote(l, g); note != "" {
+			if note := gapNote(l, g); note != "" {
 				detail = note
+			} else if g.Detail != nil {
+				detail = reasonText(l, *g.Detail)
 			}
 			gt.Rows = append(gt.Rows, []secCell{txt(title(g.Section)), txt(lab(l, "gap", g.Code)), code(optText(g.Subject, "-")), txt(detail)})
 		}

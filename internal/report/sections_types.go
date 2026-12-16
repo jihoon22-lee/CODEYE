@@ -693,4 +693,14 @@ type Gap struct {
 	Code    string  `json:"code"`
 	Subject *string `json:"subject"`
 	Detail  *string `json:"detail"`
+	// Toolchain names the Go version a module asks for and the one the node
+	// runs on a gap whose task ended toolchain_unavailable and recorded both
+	// (A166). Absent otherwise, and in revisions before builder 38.
+	Toolchain *GapToolchain `json:"toolchain,omitempty"`
+}
+
+// GapToolchain is the pair of Go versions behind a toolchain gap.
+type GapToolchain struct {
+	Required string `json:"required"`
+	Node     string `json:"node"`
 }

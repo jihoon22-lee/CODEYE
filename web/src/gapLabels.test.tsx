@@ -1,3 +1,4 @@
+// @ts-expect-error TS2591
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { gapGroups, gapVersions } from './reportGroups';
@@ -22,5 +23,16 @@ describe('gap labels', () => {
     expect(t.sections.gapLabels.compiler_version_differs).toBe('저장소와 다른 컴파일러 판');
     expect(t.sections.compilerVersionNote('5.9', '6.0')).toBe('저장소는 TypeScript 5.9, 검사는 6.0');
     expect(gapVersions({ ...gap, subject: 'tsc.m01' })).toBeNull();
+  });
+
+  it('keeps the Go versions of a toolchain gap apart and words them', () => {
+    const base = { section: 'static_analysis', code: 'task_failed', detail: 'toolchain_unavailable' };
+    const groups = gapGroups([
+      { ...base, subject: 'go-vet.m01', toolchain: { required: '1.27.5', node: '1.27.4' } },
+      { ...base, subject: 'go-vet.m02' },
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.toolchain).toEqual({ required: '1.27.5', node: '1.27.4' });
+    expect(t.sections.toolchainNote('1.27.5', '1.27.4')).toBe('모듈은 Go 1.27.5를 요구하고 노드의 Go는 1.27.4입니다');
   });
 });

@@ -814,6 +814,7 @@ var koSectionLabels = map[string]string{
 	"gap.packages_not_analyzed":          "타입 검사에 실패해 분석에서 뺀 패키지",
 	"gap.package_tests_not_analyzed":     "테스트 파일이 타입 검사에 실패해 테스트 파일 없이 분석한 패키지",
 	"gap.compiler_version_differs":       "저장소와 다른 컴파일러 판",
+	"gap.toolchain_versions_note":        "모듈은 Go %s를 요구하고 노드의 Go는 %s입니다",
 	"gap.compiler_version_differs_note":  "저장소는 TypeScript %s, 검사는 %s",
 	"gap.lockfile_not_frozen":            "lockfile이 package.json과 달라 고정하지 않은 설치로 받음. 버전이 프로젝트와 다를 수 있음",
 	"gap.file_size_limit_exceeded":       "파일 크기 한도를 넘어 뺌",

@@ -180,6 +180,16 @@ func (GoVetDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Con
 	if ctx.Task.Status == string(domain.TaskSucceeded) {
 		out.Analyzer.UnitsNotAnalyzed = d.Coverage.UnitsNotAnalyzed
 	}
+	if d.Outcome.Reason != nil && *d.Outcome.Reason == govet.ReasonToolchain {
+		var texts []string
+		for _, f := range d.StderrFailures {
+			texts = append(texts, f.Message)
+		}
+		for _, p := range d.Inventory {
+			texts = append(texts, p.Errors...)
+		}
+		out.Analyzer.Toolchain = toolchainVersions(texts)
+	}
 	return out, nil
 }
 
