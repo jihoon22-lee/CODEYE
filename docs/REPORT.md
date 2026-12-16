@@ -548,7 +548,14 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 ## 기본 목록과 참고
 
-생성기 36부터 보고서는 도구 결과(관찰과 그 발견)와 AI 코드 검토 항목마다 **기본 목록**인지 **참고**인지를 정해 저장한다(`observations[].reference`, `findings[].reference`). 기본 목록은 관리자가 손볼 만한 결과이고, 참고는 한 번 접어 둔 결과다. 참고는 이유 코드 하나를 가진다. 어떤 결과도 지우지 않는다. 참고 결과도 관찰·발견·절의 자리를 그대로 가지고, 화면과 내보내기에서 한 번 펼치면 보인다. 등급은 구조화 데이터(경로, 분석기·규칙 ID, 도구 자신의 등급, 저장소 설정 기록, 분류 결과, AI 판단)로만 정한다. 모델 서술은 등급을 정하지 않는다. 결정: [A143](DECISIONS.md), [A144](DECISIONS.md).
+**무엇을 하는가.** 생성기 36부터 보고서는 도구 결과(관찰과 그 발견)와 AI 코드 검토 항목마다 **기본 목록**인지 **참고**인지를 정해 저장한다(`observations[].reference`, `findings[].reference`). 결정은 [A143](DECISIONS.md), [A144](DECISIONS.md)다.
+
+- 기본 목록은 관리자가 손볼 만한 결과이고, 참고는 한 번 접어 둔 결과다.
+- 참고는 이유 코드 하나를 가진다.
+- 어떤 결과도 지우지 않는다. 참고 결과도 관찰·발견·절의 자리를 그대로 가지고, 화면과 내보내기에서 한 번 펼치면 보인다.
+- 등급은 구조화 데이터(경로, 분석기·규칙 ID, 도구 자신의 등급, 저장소 설정 기록, 분류 결과, AI 판단)로만 정한다. 모델 서술은 등급을 정하지 않는다.
+
+**참고 이유.** 위에서부터 처음 맞는 이유 하나를 쓴다.
 
 | 참고 이유 | 화면 이름 | 조건(위에서부터 처음 맞는 것) |
 |---|---|---|
@@ -556,14 +563,32 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `less_complex` | 덜 복잡한 함수 | 복잡도 결과 중 제품 코드에서 가장 복잡한 함수 10개(`ComplexityDefaultTop`) 밖이다. |
 | `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. |
 | `merged_into_ai_item` | AI 항목으로 합침 | 분류가 문제로 본 묶음이 기본 목록의 AI 항목이 되었다. 그 AI 항목이 이 진단을 대신한다. |
-| `compiler_version_differs` | 저장소와 다른 컴파일러 판 | 생성기 37부터. 진단을 낸 tsc 작업이 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사했다. 같은 작업에 두 판을 적은 정적 분석 공백 한 줄이 있고, 그 줄이 있는 작업의 진단만 접는다. 저장소의 컴파일러는 내지 않을 수 있는 진단이다. 저장소의 범위가 검사한 판을 허용하면(`>=5`, `^5 \|\| ^6`, `*`, `latest`) 접지 않는다. type-aware ESLint는 접지 않는다([저장소와 다른 컴파일러 판](ANALYZERS.md#의존성-공백), [A163](DECISIONS.md)). |
+| `compiler_version_differs` | 저장소와 다른 컴파일러 판 | 생성기 37부터. 진단을 낸 tsc 작업이 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사했다. 아래 [컴파일러 판](#compiler-version-and-tidy-up) 목록을 본다. |
 | `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. |
 | `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. |
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |
 | `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. |
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
-| `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다: ESLint `meta.type`의 `suggestion`·`layout`, clippy `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 제외), gofmt, rustdoc, 그리고 모든 도구의 쓰지 않는 지역 변수·인자·import. 쓰지 않는 코드(`U1000`, `dead_code`)는 남는다. CODEYE 심각도 표는 이 구분을 바꾸지 않지만, 보안 계열 규칙(`injection`, `security_weakness`)과 보안 범주 발견의 결과는 도구 분류와 관계없이 남는다. 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리), 결정은 [A161](DECISIONS.md)이다. 생성기 36 리비전은 이 이유를 갖지 않고 저장된 등급 그대로 읽는다. |
+| `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다. 아래 [코드 정리](#compiler-version-and-tidy-up) 목록을 본다. |
 | `unreviewed` | 미검토 | 검증이 닿지 않은 AI 후보다. |
+
+<a id="compiler-version-and-tidy-up"></a>
+
+**저장소와 다른 컴파일러 판**(`compiler_version_differs`, [A163](DECISIONS.md)).
+
+- 같은 작업에 두 판을 적은 정적 분석 공백 한 줄이 있고, 그 줄이 있는 작업의 진단만 접는다.
+- 저장소의 컴파일러는 내지 않을 수 있는 진단이다.
+- 저장소의 범위가 검사한 판을 허용하면(`>=5`, `^5 \|\| ^6`, `*`, `latest`) 접지 않는다.
+- type-aware ESLint는 접지 않는다.
+- 판을 읽는 규칙은 [저장소와 다른 컴파일러 판](ANALYZERS.md#의존성-공백)에 있다.
+
+**코드 정리**(`tidy_up`, [A161](DECISIONS.md)).
+
+- 접는 것: ESLint `meta.type`의 `suggestion`·`layout`, clippy `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 제외), gofmt, rustdoc, 그리고 모든 도구의 쓰지 않는 지역 변수·인자·import.
+- 남는 것: 쓰지 않는 코드(`U1000`, `dead_code`). 보안 계열 규칙(`injection`, `security_weakness`)과 보안 범주 발견의 결과는 도구 분류와 관계없이 남는다.
+- CODEYE 심각도 표는 이 구분을 바꾸지 않는다.
+- 생성기 36 리비전은 이 이유를 갖지 않고 저장된 등급 그대로 읽는다.
+- 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리)에 있다.
 
 **오탐 목록**(`NoisyRules`)은 규칙의 설계 때문에 기본 목록에서 틀린 결과가 맞은 결과보다 훨씬 많다고 잰 규칙만 담는다. 한 프로젝트 사정으로 넣지 않는다. 항목마다 이유와 측정을 적고, 기본 목록을 다시 잴 때마다 목록을 다시 본다.
 
@@ -579,7 +604,19 @@ ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가
 
 **저장소 설정 기록.** 워커는 스냅샷에 포함된 설정 파일(pyproject.toml, ruff.toml, setup.cfg, mypy.ini, pyrightconfig.json, package.json, Cargo.toml, 루트의 `.gitleaks.toml`·`.gitleaksignore`, `.golangci.*`, ESLint 설정)을 실행하지 않고 자료로 읽어 결과 manifest의 `tool_settings`에 싣는다([분석기](ANALYZERS.md#저장소-설정-기록)). 보고서는 이 기록을 표시 등급에만 쓴다. 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않으며 저장소의 허용 목록이 그것을 느슨하게 하지 않는다. 기록이 없는 실행(이전 워커)에서는 설정을 보는 규칙을 적용하지 않고 결과는 기본 목록에 남는다. 기록이 manifest와 맞지 않으면 한계 `result_manifest_rejected:tool_settings_mismatch`를 남기고 기록 없이 만든다.
 
-**영역별 수(`summary.areas`).** 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다. 참고면 `reference`(이유별 수는 `reference_by_reason`, 영역별 수는 `reference_by_area`), 아니면 AI 코드 검토 절의 발견은 `code_review`, 도구 발견은 첫 관찰의 영역(비밀정보 작업이면 `secrets`, 의존성 규칙 분석기면 `structure`, 그 밖은 `static_analysis`), 구조 지표는 중복(`duplicated_lines`)이면 `duplication`, 아니면 `structure`다. `gaps`는 모든 출력이 보이는 분석 공백의 수 하나다. AI 코드 검토가 실행되지 않은 실행에서 그 사실만 말하는 공백(AI 코드 검토 절의 공백, `model_not_performed`, `overlap_not_assessed`)은 세지 않는다. AI 코드 검토의 칸과 줄이 그 사실을 말한다. 화면의 첫 줄, 내보낸 HTML·Markdown, PR 결과 댓글이 이 수를 그대로 쓴다. 다시 세지 않는다. 읽기 검증은 저장된 등급과 공백으로 다시 세어 같은지만 본다.
+**영역별 수(`summary.areas`).** 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다.
+
+| 결과 | 세는 곳 |
+|---|---|
+| 참고 | `reference`. 이유별 수는 `reference_by_reason`, 영역별 수는 `reference_by_area` |
+| AI 코드 검토 절의 발견 | `code_review` |
+| 도구 발견 | 첫 관찰의 영역. 비밀정보 작업이면 `secrets`, 의존성 규칙 분석기면 `structure`, 그 밖은 `static_analysis` |
+| 구조 지표 | 중복(`duplicated_lines`)이면 `duplication`, 아니면 `structure` |
+
+- `gaps`는 모든 출력이 보이는 분석 공백의 수 하나다.
+- AI 코드 검토가 실행되지 않은 실행에서 그 사실만 말하는 공백(AI 코드 검토 절의 공백, `model_not_performed`, `overlap_not_assessed`)은 세지 않는다. AI 코드 검토의 칸과 줄이 그 사실을 말한다.
+- 화면의 첫 줄, 내보낸 HTML·Markdown, PR 결과 댓글이 이 수를 그대로 쓴다. 다시 세지 않는다.
+- 읽기 검증은 저장된 등급과 공백으로 다시 세어 같은지만 본다.
 
 **영역마다 수 하나.** 한 영역의 수는 어디서나 같은 저장된 기본 목록의 수다.
 
