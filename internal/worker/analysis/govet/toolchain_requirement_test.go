@@ -3,7 +3,7 @@ package govet
 import "testing"
 
 // The go command names both versions when GOTOOLCHAIN=local stops it; the
-// report words them on the gap line (TC-1414).
+// report words them on the gap line (TC-1412).
 func TestParseToolchainRequirement(t *testing.T) {
 	for _, tc := range []struct {
 		name, text, required, running string

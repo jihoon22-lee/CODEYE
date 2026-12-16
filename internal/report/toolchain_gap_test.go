@@ -7,7 +7,7 @@ import (
 
 // A Go task that ended toolchain_unavailable and recorded both versions says
 // which Go the module asks for and which the node runs, on the screen model,
-// the exported Markdown and HTML, and the grouped summary (TC-1415).
+// the exported Markdown and HTML, and the grouped summary (TC-1413).
 func TestToolchainGapNamesBothVersions(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
 	r.Builder.Version = BuilderVersion
@@ -37,7 +37,7 @@ func TestToolchainGapNamesBothVersions(t *testing.T) {
 	}
 }
 
-// A revision before the builder that stores the versions may not carry them,
+// (TC-1414) A revision before the builder that stores the versions may not carry them,
 // and a pair that is no Go version is refused.
 func TestToolchainGapValidation(t *testing.T) {
 	for _, tc := range []struct {

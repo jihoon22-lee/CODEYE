@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { gapGroups, gapVersions } from './reportGroups';
 import { reportKo as t } from './locales/report-ko';
 
-// A raw gap code is never shown where a word belongs. The Go builder's own test
+// (TC-1410) A raw gap code is never shown where a word belongs. The Go builder's own test
 // (internal/report/gap_labels_test.go) checks that every code it can emit has a
 // Go label; this one checks that the screen has a label for each of those.
 describe('gap labels', () => {

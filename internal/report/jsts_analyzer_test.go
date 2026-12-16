@@ -269,7 +269,7 @@ func TestCompilerVersionDiffers(t *testing.T) {
 		}
 		if differs {
 			// The gap reads as a label and a sentence naming both versions,
-			// never as the code (TC-1410).
+			// never as the code (TC-1411).
 			md := string(RenderMarkdown(r, "", Korean))
 			html, err := RenderHTML(r, "", Korean)
 			if err != nil {

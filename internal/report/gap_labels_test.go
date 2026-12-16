@@ -179,7 +179,7 @@ func emittedGapCodes(t *testing.T) []string {
 	return out
 }
 
-// Every gap code the builder can add reads as a Korean label on the screen
+// (TC-1410) Every gap code the builder can add reads as a Korean label on the screen
 // (web/src/locales), in the exported report and in the pull request comment:
 // a raw code is never shown where a word belongs.
 func TestEveryGapCodeHasKoreanLabel(t *testing.T) {
