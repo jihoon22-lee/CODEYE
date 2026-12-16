@@ -400,7 +400,9 @@ func summarySentences(r Report, l Locale, obs map[string]Observation) []string {
 				s += " (" + strings.Join(rest, ", ") + ")"
 			}
 			out = append(out, s+".")
-		} else if len(c.Roles) > 0 {
+		} else if len(c.Roles) > 0 && (!graded(r) || AIReviewRan(r)) {
+			// An AI review that did not run is said once, by the scope's
+			// limits (openingLimits).
 			out = append(out, aiNoneText(l, "summary.model_none", r.Coverage.AIReview.Status))
 		}
 		if s := reviewScopeLine(l, c); s != "" {

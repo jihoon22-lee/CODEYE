@@ -310,7 +310,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	states := map[string]string{}
 	for _, s := range r.Overview.Sections {
 		if s.State != nil {
-			states[s.Key] = lab(l, "state", *s.State)
+			states[s.Key] = shownSectionState(l, r, s.Key, *s.State)
 		}
 	}
 	staticLanguages := regularStaticLanguages(r)
@@ -327,7 +327,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 		st := "-"
 		if s.State != nil {
-			st = lab(l, "state", *s.State)
+			st = shownSectionState(l, r, s.Key, *s.State)
 		}
 		name := title(s.Key)
 		if s.Key == SectionStaticAnalysis {

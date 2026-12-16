@@ -276,3 +276,66 @@ func TestSecretsHeadingWithOnlyReferenceDetections(t *testing.T) {
 		t.Errorf("without reference detections: %q", got)
 	}
 }
+
+// TC-1404: when the AI review did not run, the AI row of the state table
+// and the AI section's state show the words of the section's first line,
+// not the stage state of its tasks. A review that ran keeps its state.
+func TestAIStateFollowsItsFirstLine(t *testing.T) {
+	r := noModelRun(t)
+	partial := "partial"
+	for i := range r.Overview.Sections {
+		if r.Overview.Sections[i].Key == SectionCodeReview {
+			r.Overview.Sections[i].State = &partial
+		}
+	}
+	want := "– " + Korean.Label("reading.ai_no_model")
+	for name, out := range outputs(t, r) {
+		esc := mdText
+		if strings.HasPrefix(name, "html") {
+			esc = html.EscapeString
+		}
+		if strings.HasSuffix(name, DetailSummary) && !strings.Contains(out, esc(want)) {
+			t.Errorf("%s: the AI state is not %q", name, want)
+		}
+	}
+	v := newSecView(r, "", Korean)
+	for _, b := range v.Sections {
+		if b.ID == SectionCodeReview && b.State != want {
+			t.Errorf("the AI section's state is %q", b.State)
+		}
+	}
+	if got := shownSectionState(Korean, r, SectionCodeReview, partial); got != want {
+		t.Errorf("state %q", got)
+	}
+	ran := exampleReport(t)
+	if got := shownSectionState(Korean, ran, SectionCodeReview, partial); got != Korean.Label("state.partial") {
+		t.Errorf("a review that ran shows %q", got)
+	}
+	old := noModelRun(t)
+	old.Summary.Areas = nil
+	if got := shownSectionState(Korean, old, SectionCodeReview, partial); got != Korean.Label("state.partial") {
+		t.Errorf("an ungraded revision shows %q", got)
+	}
+}
+
+// TC-1405: the scope fold of a run whose AI review did not run says so once.
+func TestReviewNotPerformedSaidOnce(t *testing.T) {
+	r := noModelRun(t)
+	// No AI finding, as in a run without a model.
+	cr := *r.CodeReview
+	cr.FindingIDs = []string{}
+	r.CodeReview = &cr
+	sentence := Korean.Label("opening.model.not_performed")
+	if !strings.Contains(string(RenderMarkdownAt(r, "", Korean, DetailSummary)), mdText(sentence)) {
+		t.Fatal("the scope fold does not say the review did not run")
+	}
+	for name, out := range outputs(t, r) {
+		esc := mdText
+		if strings.HasPrefix(name, "html") {
+			esc = html.EscapeString
+		}
+		if n := strings.Count(out, esc(sentence)); n > 1 {
+			t.Errorf("%s: %q appears %d times", name, sentence, n)
+		}
+	}
+}

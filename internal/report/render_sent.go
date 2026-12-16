@@ -106,3 +106,13 @@ func secretsNoneText(l Locale, r Report) string {
 	}
 	return noneText(l, "secrets.none", coverage)
 }
+
+// shownSectionState is a section's stored stage state as a graded revision
+// shows it: the AI review that did not run shows the words of its section's
+// first line (aiNotRunText), not the stage state of its tasks.
+func shownSectionState(l Locale, r Report, key, state string) string {
+	if key == SectionCodeReview && graded(r) && !AIReviewRan(r) {
+		return "– " + aiNotRunText(l, r)
+	}
+	return lab(l, "state", state)
+}

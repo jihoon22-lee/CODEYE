@@ -142,3 +142,20 @@ describe('the secrets detections with only reference ones', () => {
     expect(text).not.toContain(t.sections.noSecrets);
   });
 });
+
+// TC-1404, TC-1405: the AI row of the state table shows the words of the AI section's first line,
+// and the scope fold says once that the review did not run.
+describe('the AI state of a review that did not run', () => {
+  it('shows the first line\'s words in the state table, and the not-performed sentence once', () => {
+    const doc = noModelDoc();
+    const ov = doc.overview.sections.find((x: Doc) => x.key === 'code_review');
+    ov.state = 'partial';
+    const container = overview(parsed(doc));
+    const fold = screen.getByText(t.reading.operations).closest('details')!;
+    fold.open = true; fireEvent(fold, new Event('toggle'));
+    const cell = fold.querySelector('[data-ai-not-run-state]');
+    expect(cell!.textContent).toBe('– ' + t.reading.aiNoModel);
+    const said = container.textContent!.split('AI 검토를 하지 못했습니다.').length - 1;
+    expect(said).toBeLessThanOrEqual(1);
+  });
+});

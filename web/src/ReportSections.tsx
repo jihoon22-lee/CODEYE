@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { REFERENCE_REASONS, aiReviewRan, modelInputSent, noModel, sentReviewCalls, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
 import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
@@ -656,6 +656,11 @@ export function SectionedReport({ report, sections, history, links, comparison =
       return next;
     });
   const overview = new Map(sections.overview.map((x) => [x.key, { ...x, counts: shownSectionCounts(report, x.key, x.counts) }]));
+  // A graded revision's AI review that did not run shows the words of its section's first line, not
+  // the stage state of its tasks (internal/report shownSectionState).
+  const sectionState = (key: string, value: string | null) => key === 'code_review' && report.areas && !aiReviewRan(report)
+    ? <span className={stateClass('skipped')} data-ai-not-run-state>{'– ' + aiNotRunText(report)}</span>
+    : <span className={stateClass(value)}>{state(value)}</span>;
   const block = (key: string, body: ReactNode) => {
     const st = key === 'static_analysis' ? null : overview.get(key)?.state ?? null;
     if (tabbed) return <section className="card report-card report-tab-content" id={anchor(key)} role="tabpanel" aria-labelledby={tabId(key)} hidden={active!==key} tabIndex={0} key={key}>
@@ -665,7 +670,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
       <details key={key} id={anchor(key)} className="report-section" open={open.has(key)} onToggle={(e) => toggle(key, (e.currentTarget as HTMLDetailsElement).open)}>
         <summary>
           <strong>{label(s.titles, key)}</strong>
-          {st !== null && <span className={stateClass(st)}>{state(st)}</span>}
+          {st !== null && sectionState(key, st)}
         </summary>
         {body}
       </details>
@@ -1149,7 +1154,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
                 const row = overview.get(key);
                 return [
                   <ReportAction key="b" onClick={() => go(key)}>{key === 'static_analysis' ? inspectionsKo.allAnalyzerCounts : label(s.titles, key)}</ReportAction>,
-                  <span key="s" className={stateClass(row?.state ?? null)}>{state(row?.state ?? null)}</span>,
+                  <Fragment key="s">{sectionState(key, row?.state ?? null)}</Fragment>,
                   row && (s.countOrder[key] ?? [])
                     .filter(k => Object.hasOwn(row.counts, k))
                     .map(k => `${label(s.countLabels, key + '.' + k)} ${row.counts[k]}`).join(' · '),
