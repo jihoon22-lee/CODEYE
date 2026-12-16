@@ -790,6 +790,7 @@ var koSectionLabels = map[string]string{
 
 	"gaps.lead":                          "분석하지 못했거나 일부만 분석한 범위입니다.",
 	"gaps.ai_only":                       "AI 코드 검토를 실행하지 않아 생긴 공백 %d건",
+	"gaps.ai_only_line":                  "AI 코드 검토를 실행하지 않아 생긴 공백 %d건은 분석 공백 절에 따로 있습니다.",
 	"gaps.none":                          "분석 공백이 없습니다.",
 	"col.gap":                            "공백",
 	"col.subject":                        "대상",

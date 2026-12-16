@@ -322,7 +322,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.state"), l.Label("col.counts")}}
 	for _, s := range r.Overview.Sections {
 		var parts []string
-		for _, c := range countsOf(l, s.Key, s.Counts, countOrder[s.Key]) {
+		for _, c := range countsOf(l, s.Key, shownSectionCounts(r, s.Key, s.Counts), countOrder[s.Key]) {
 			parts = append(parts, c.Label+" "+c.Value)
 		}
 		st := "-"
@@ -928,7 +928,7 @@ func joinOr(list []string, def string) string {
 func overviewCounts(r Report, key string) map[string]int {
 	for _, s := range r.Overview.Sections {
 		if s.Key == key {
-			return s.Counts
+			return shownSectionCounts(r, key, s.Counts)
 		}
 	}
 	return nil

@@ -22,6 +22,8 @@ import { ReportSearch, focusReportFinding, focusReportSearchLocation, type Repor
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
 import { projectBehaviors } from './reportBehaviors';
 import {
+  aiOnlyGap as aiOnlyGapOf,
+  shownSectionCounts,
   acceptedStaticResult,
   gapGroups,
   duplicateReadingFindings,
@@ -467,6 +469,7 @@ function summaryLines(f: ReturnType<typeof overviewFacts>, aiReview: string): st
   if (f.metrics.kinds > 0) out.push(sm.metrics(f.metrics.observations, f.metrics.kinds));
   if (f.secrets.detections > 0) out.push(sm.secrets(f.secrets.detections, f.secrets.files));
   if (f.gaps.total > 0) out.push(sm.gaps(f.gaps.total, f.gaps.kinds));
+  if (f.gaps.aiOnly > 0) out.push(sm.gapsAIOnly(f.gaps.aiOnly));
   return out;
 }
 
@@ -652,7 +655,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
       else next.delete(key);
       return next;
     });
-  const overview = new Map(sections.overview.map((x) => [x.key, x]));
+  const overview = new Map(sections.overview.map((x) => [x.key, { ...x, counts: shownSectionCounts(report, x.key, x.counts) }]));
   const block = (key: string, body: ReactNode) => {
     const st = key === 'static_analysis' ? null : overview.get(key)?.state ?? null;
     if (tabbed) return <section className="card report-card report-tab-content" id={anchor(key)} role="tabpanel" aria-labelledby={tabId(key)} hidden={active!==key} tabIndex={0} key={key}>
@@ -732,7 +735,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const detectionsSecondary = areas ? [] : sc.detections.filter((x) => secondaryPath(locationPath(x.place)));
   const detectionsByReason = areas ? REFERENCE_REASONS.map(code => [code, sc.detections.filter(x => detectionReference(x) === code)] as const).filter(([, list]) => list.length > 0) : [];
   // The one gap count leaves out the gaps that only say an AI review that did not run did not run.
-  const aiOnlyGap = (g: (typeof sections.gaps)[number]) => !aiRan && (g.section === 'code_review' || g.code === 'model_not_performed' || g.code === 'overlap_not_assessed');
+  const aiOnlyGap = (g: (typeof sections.gaps)[number]) => aiOnlyGapOf(report, g);
   const gapRow = (g: ReturnType<typeof gapGroups>[number]) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.detail ? explainReason(g.detail) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>];
   const detectionRow = (x: (typeof sc.detections)[number]) => [<code key="r">{x.rule}</code>, <code key="p">{x.place}</code>];
   // A report in a file the snapshot withholds for its name: the same row, marked as outside the snapshot.

@@ -600,6 +600,22 @@ export function slotRuns(ledger: Ledger): SlotRun[] {
   return out;
 }
 
+// aiOnlyGap reports a gap that only says the AI review did not run, when it did not run at all; the
+// one gap count (summary.areas.gaps) leaves such gaps out (internal/report aiOnlyGap).
+export function aiOnlyGap(report: AnalysisReport, g: Sections['gaps'][number]) {
+  return !aiReviewRan(report) && (g.section === 'code_review' || g.code === 'model_not_performed' || g.code === 'overlap_not_assessed');
+}
+
+// shownSectionCounts are a section's stored overview counts as a graded revision shows them
+// (internal/report shownSectionCounts): the gaps section counts the one stored gap count.
+export function shownSectionCounts(report: AnalysisReport, key: string, counts: Record<string, number>): Record<string, number> {
+  const areas = report.areas;
+  if (!areas) return counts;
+  const out = { ...counts };
+  if (key === 'gaps' && Object.hasOwn(out, 'gaps')) out.gaps = areas.gaps;
+  return out;
+}
+
 // GapGroup is the gaps of one section, gap and detail.
 export type GapGroup = { section: string; code: string; detail: string | null; subjects: string[] };
 export function gapGroups(gaps: Sections['gaps']): GapGroup[] {
@@ -625,7 +641,7 @@ export type OverviewFacts = {
   diagnostics: { total: number; suppressed: number; secondary: number; rules: number; tools: number; requiredFailed: number };
   metrics: { observations: number; kinds: number };
   secrets: { detections: number; files: number };
-  gaps: { total: number; kinds: number };
+  gaps: { total: number; kinds: number; aiOnly: number };
 };
 export function overviewFacts(report: AnalysisReport, sections: Sections): OverviewFacts {
   const byID = new Map(report.observations.map((o) => [o.id, o]));
@@ -673,13 +689,16 @@ export function overviewFacts(report: AnalysisReport, sections: Sections): Overv
   diagnostics.rules = rules.size;
   diagnostics.tools = tools.size;
   const files = new Set(sections.secrets.detections.filter((d) => d.place !== '—').map((d) => locationPath(d.place)));
+  // A graded revision counts the one gap count and tells the gaps that only say the AI review did
+  // not run apart.
+  const counted = report.areas ? sections.gaps.filter(g => !aiOnlyGap(report, g)) : sections.gaps;
   return {
     model,
     scope,
     diagnostics,
     metrics: { observations: sections.metrics.groups.reduce((n, g) => n + g.observations.length, 0), kinds: sections.metrics.groups.length },
     secrets: { detections: sections.secrets.detections.length, files: files.size },
-    gaps: { total: sections.gaps.length, kinds: new Set(sections.gaps.map((g) => g.section + '\u0000' + g.code)).size },
+    gaps: { total: counted.length, kinds: new Set(counted.map((g) => g.section + '\u0000' + g.code)).size, aiOnly: sections.gaps.length - counted.length },
   };
 }
 

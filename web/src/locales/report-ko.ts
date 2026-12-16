@@ -844,6 +844,7 @@ export const reportKo = {
       metrics: (n: number, kinds: number) => `구조·중복 기준 초과 ${n}건(지표 ${kinds}종).`,
       secrets: (n: number, files: number) => `비밀정보 탐지 ${n}건(파일 ${files}개).`,
       gaps: (n: number, kinds: number) => `분석 공백 ${n}건(종류 ${kinds}가지).`,
+      gapsAIOnly: (n: number) => `AI 코드 검토를 실행하지 않아 생긴 공백 ${n}건은 분석 공백 절에 따로 있습니다.`,
       tools: '분석기별 결과',
       rules: '규칙별 진단',
       suppressedRows: (n: number) => `소스의 억제 주석이 숨긴 진단 ${n}건은 규칙별 표에 넣지 않았습니다.`,

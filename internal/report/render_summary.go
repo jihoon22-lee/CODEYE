@@ -458,12 +458,21 @@ func summarySentences(r Report, l Locale, obs map[string]Observation) []string {
 	if n, files := secretCounts(r.Secrets); n > 0 {
 		out = append(out, tf(l, "summary.secrets", n, files))
 	}
-	if len(r.Gaps) > 0 {
+	gaps, aiOnly := r.Gaps, []Gap(nil)
+	if graded(r) {
+		// The one gap count; the gaps that only say the AI review did not
+		// run are told apart.
+		gaps, aiOnly = CountedGaps(r)
+	}
+	if len(gaps) > 0 {
 		reasons := map[string]bool{}
-		for _, g := range r.Gaps {
+		for _, g := range gaps {
 			reasons[g.Section+"\x00"+g.Code] = true
 		}
-		out = append(out, tf(l, "summary.gaps", len(r.Gaps), len(reasons)))
+		out = append(out, tf(l, "summary.gaps", len(gaps), len(reasons)))
+	}
+	if len(aiOnly) > 0 {
+		out = append(out, tf(l, "gaps.ai_only_line", len(aiOnly)))
 	}
 	return out
 }
@@ -1031,28 +1040,42 @@ func (v secView) summaryGaps(b secBlock) secBlock {
 	for _, role := range v.R.CodeReview.Roles {
 		names[role.Key] = reviewRoleLabel(l, role.Key)
 	}
-	grouped := map[key][]string{}
-	var keys []key
-	for _, g := range v.R.Gaps {
-		k := key{g.Section, g.Code, optText(g.Detail, "")}
-		if _, ok := grouped[k]; !ok {
-			keys = append(keys, k)
+	table := func(gaps []Gap) *secTable {
+		grouped := map[key][]string{}
+		var keys []key
+		for _, g := range gaps {
+			k := key{g.Section, g.Code, optText(g.Detail, "")}
+			if _, ok := grouped[k]; !ok {
+				keys = append(keys, k)
+			}
+			subject := optText(g.Subject, "-")
+			if name := names[subject]; name != "" {
+				subject = name
+			}
+			grouped[k] = append(grouped[k], subject)
 		}
-		subject := optText(g.Subject, "-")
-		if name := names[subject]; name != "" {
-			subject = name
+		t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.detail"), l.Label("col.count"), l.Label("col.subject")}}
+		for _, k := range keys {
+			detail := "-"
+			if k.detail != "" {
+				detail = reasonText(l, k.detail)
+			}
+			t.Rows = append(t.Rows, []secCell{txt(lab(l, "section", k.section)), txt(lab(l, "gap", k.code)), txt(detail), num(len(grouped[k])), txt(strings.Join(grouped[k], ", "))})
 		}
-		grouped[k] = append(grouped[k], subject)
+		return t
 	}
-	t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.gap"), l.Label("col.detail"), l.Label("col.count"), l.Label("col.subject")}}
-	for _, k := range keys {
-		detail := "-"
-		if k.detail != "" {
-			detail = reasonText(l, k.detail)
-		}
-		t.Rows = append(t.Rows, []secCell{txt(lab(l, "section", k.section)), txt(lab(l, "gap", k.code)), txt(detail), num(len(grouped[k])), txt(strings.Join(grouped[k], ", "))})
+	if !graded(v.R) {
+		b.Parts = []secPart{{Paras: []string{l.Label("gaps.lead")}, Table: table(v.R.Gaps), Empty: l.Label("gaps.none")}}
+		return b
 	}
-	b.Parts = []secPart{{Paras: []string{l.Label("gaps.lead")}, Table: t, Empty: l.Label("gaps.none")}}
+	// The one gap count, as the full layout shows it; the gaps that only
+	// say the AI review did not run fold under the line that says so.
+	counted, aiOnly := CountedGaps(v.R)
+	p := secPart{Paras: []string{tf(l, "reading.gaps_count", groupedCount(v.R.Summary.Areas.Gaps)), l.Label("gaps.lead")}, Table: table(counted), Empty: l.Label("gaps.none")}
+	if len(aiOnly) > 0 {
+		p.Parts = []secPart{{Fold: tf(l, "gaps.ai_only", len(aiOnly)), Table: table(aiOnly)}}
+	}
+	b.Parts = []secPart{p}
 	return b
 }
 
