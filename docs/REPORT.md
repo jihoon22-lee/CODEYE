@@ -608,7 +608,7 @@ ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가
 
 **저장소 설정 기록.** 워커는 스냅샷에 포함된 설정 파일(pyproject.toml, ruff.toml, setup.cfg, mypy.ini, pyrightconfig.json, package.json, Cargo.toml, 루트의 `.gitleaks.toml`·`.gitleaksignore`, `.golangci.*`, ESLint 설정)을 실행하지 않고 자료로 읽어 결과 manifest의 `tool_settings`에 싣는다([분석기](ANALYZERS.md#저장소-설정-기록)). 보고서는 이 기록을 표시 등급에만 쓴다.
 
-**설정이 켠 검사를 따른다**([A177](DECISIONS.md)). 설정 파일이 있다는 것만으로 그 검사를 돌린다고 보지 않는다.
+**설정이 켠 검사를 따른다**([A177](DECISIONS.md)). type-aware ESLint·mypy·pyright는 설정 파일이 있다는 것만으로 그 검사를 돌린다고 보지 않는다. 타입 정보를 쓰지 않는 ESLint 규칙(`javascript.eslint`)과 Staticcheck·go vet의 결과는 저장소 설정으로 등급을 나누지 않는다.
 
 - 기록이 옵션 판(`edition: 2`)이면 위 표의 옵션 규칙을 쓴다. 판이 없는 기록(이전 노드)은 설정이 있는지만 본다.
 - typed ESLint는 결과에 적용되는 ESLint 설정 하나라도 type-checked 규칙의 표지(타입 정보 `parserOptions.project`·`projectService`, type-checked preset 이름)를 보여야 기본 목록이다. 공유 설정 패키지 안에서 켠 것은 보이지 않아 추가 검사로 접힌다.
