@@ -15,7 +15,7 @@
 
 ## 신뢰와 실행 권한
 
-- 정적 분석도 JS 설정, build script, compiler plugin, proc macro 등을 실행할 수 있다. "정적"이라는 이름만으로 무실행으로 분류하지 않는다. 지금 허가를 받아야 하는 정적 분석 쪽 실행은 Rust cargo check·clippy·rustdoc과 C/C++ compile DB 생성(CMake configure, [compile DB 생성](ANALYZERS.md#compile-db-생성))이다. 이 작업들은 시스템 C 도구를 이름으로 찾으므로 자식 `PATH`에 `--toolchain-path`가 들어간다. Go 분석기 셋은 cgo 없이 패키지를 뺄 때 같은 허가가 있으면 cgo를 켜고 한 번 더 확인한다. 그 실행은 C 컴파일러와 pkg-config를 실행하고 `PATH`에 `--toolchain-path`가 들어간다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [A179](DECISIONS.md)).
+- 정적 분석도 JS 설정, build script, compiler plugin, proc macro 등을 실행할 수 있다. "정적"이라는 이름만으로 무실행으로 분류하지 않는다. 지금 허가를 받아야 하는 정적 분석 쪽 실행은 Rust cargo check·clippy·rustdoc과 C/C++ compile DB 생성(CMake configure, [compile DB 생성](ANALYZERS.md#compile-db-생성))이다. 이 작업들은 시스템 C 도구를 이름으로 찾으므로 자식 `PATH`에 `--toolchain-path`가 들어간다. Go 분석기 셋도 cgo 없이 패키지를 뺄 때 같은 허가가 있으면 cgo를 켜고 한 번 더 확인한다. 이 확인은 C 컴파일러와 pkg-config를 실행하므로 `PATH`에 `--toolchain-path`가 들어간다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [A179](DECISIONS.md)).
 - Native에서 실행되는 자식은 실행 계정의 권한을 가진다. 디렉터리 복사, venv, 환경변수 allowlist는 보안 샌드박스가 아니다. 신뢰 경계가 다른 프로젝트는 별도 계정·노드를 쓴다.
 - 같은 OS 사용자로 도는 분석 도구는 `<state-dir>/node.json`(노드 비밀값)을 읽을 수 있다. 파일 권한 0600은 같은 사용자를 막지 못한다. 실행 계정 분리는 운영 배치에서 한다.
 - 저장소 코드 실행에는 프로젝트의 `run_build_scripts`, 실행자에 대한 서비스의 허용 범위, 노드의 실행 허가를 모두 적용한다. 프로젝트 기본값은 로컬 폴더는 켬, Git 저장소는 끔이다. 관리자가 시작한 실행에는 다른 사용자용 서비스 스위치를 적용하지 않는다.
@@ -63,7 +63,10 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 - 테스트 명령의 환경에 `USER`·`LOGNAME`으로 플랫폼 계정 이름을 준다. 명령이 직접 정한 값은 그대로 둔다.
 - 테스트 명령의 home·temp는 워커마다 만드는 짧은 디렉터리 `<에이전트 상태 디렉터리>/t/<영숫자 4자>` 아래 `r<숫자>/home|tmp`에 둔다. UNIX 소켓 경로는 107바이트까지라서 깊은 attempt scratch 아래에서는 소켓 테스트가 `AF_UNIX path too long`으로 실패했다.
 - 워커는 hello의 `test_temp_root`와 같은 temp 상위 디렉터리만 그대로 두고, 다른 명령은 전과 같이 attempt scratch의 temp를 쓴다. 실행기는 명령마다 자기 디렉터리를 지운다. 정리가 확인된 attempt가 끝나면 워커가 남은 것을 비우고, 워커가 끝나면 워커 디렉터리와 같은 조건으로 디렉터리를 지운다. 정리가 불확실하면 scratch처럼 남겨 둔다.
-- 에이전트가 죽으면 그 워커의 디렉터리가 남는다. 이름으로는 어느 워커의 것인지 알 수 없다. 그래서 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때(journal이 온전하고, 실행 중으로 남은 워커를 끝냈음을 확인했고, 끝나지 않은 attempt와 끝난 attempt의 정리가 모두 확인되었거나 운영자가 확인한 때)에만 새 워커를 띄우기 전에 `t/` 아래를 모두 지운다. 하나라도 불확실하면 남기고 로그에 `recovery_test_temp_kept`를 쓴다. 그 뒤의 재시작 복구가 다시 확인해 지운다.
+- 에이전트가 죽으면 그 워커의 디렉터리가 남는다. 이름으로는 어느 워커의 것인지 알 수 없다.
+  - 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커를 띄우기 전에 `t/` 아래를 모두 지운다.
+  - 확인한 때란 journal이 온전하고, 실행 중으로 남은 워커를 끝냈음을 확인했고, 끝나지 않은 attempt와 끝난 attempt의 정리가 모두 확인되었거나 운영자가 확인한 때다.
+  - 하나라도 불확실하면 남기고 로그에 `recovery_test_temp_kept`를 쓴다. 그 뒤의 재시작 복구가 다시 확인해 지운다.
 - 테스트가 받는 `TMPDIR`은 에이전트 상태 디렉터리(설치에서는 `<state_dir>/agent`, 심볼릭 링크를 푼 경로)보다 최대 23바이트 길다. 107바이트에서 그 길이를 뺀 만큼이 테스트가 temp 아래에 만드는 소켓 경로의 몫이다. 상태 디렉터리가 깊어 몫이 모자라면 그 테스트는 프로젝트의 실패처럼 `test_command_failed`로 남고 출력에 `AF_UNIX path too long`이 보인다.
 - 실패한 테스트 명령의 출력이 노드에 없는 것을 도구 자신의 문구로 말하면 사유를 바꾼다. 상태는 `failed` 그대로다. 결과가 없는 `go test`의 `go: … requires go >= X (running go Y; GOTOOLCHAIN=local)`는 `toolchain_unavailable`, 통과한 테스트가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다.
 - 파일과 파일 경로의 UNIX 소켓은 여전히 실행 계정 권한 범위에서 접근 가능하므로 신뢰한 소스에만 실행을 허용한다.

@@ -4,17 +4,31 @@
 
 | 영역 | 달라진 점 |
 |---|---|
-| 로드맵 | AI 코드 검토의 품질을 첫 순서로 두고 여섯 작업(판정한 비교 자료, 모델과 검토 구조 가르기, 후보 하나씩 다시 검증하기, 조사 요청의 크기, 지침이 놓이는 자리, 재현 테스트 실행)과 완료 조건, 요금 모델 실행의 사전 규칙을 적었다. 첫 유료 호출 전에 그 실행의 범위(한 프로젝트, 장부 상한 USD 25), effort와 호출 출력 상한, 포착과 미완료 실행의 처리를 고쳐 적었다. 측정 결과를 본 뒤 조사 요청의 크기와 지침이 놓이는 자리는 하지 않기로 했다. 제품 동작은 바뀌지 않는다. [로드맵](docs/ROADMAP.md#ai-코드-검토의-품질) |
-| 평가 | 같은 프로젝트와 커밋을 자체 서빙 모델 두 번과 `claude-sonnet-5-5` 한 번 실행해 맹검 판정한 결과를 적었다. "문제 의심"의 정밀도는 0%, 6%, 45%이고 장부 비용은 USD 10.64이다. 사전 규칙의 중간 구간이라 모델과 검토 구조를 둘 다 원인으로 보고 로드맵의 3~5번을 진행한다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#모델과-검토-구조-가르기2026-12-17) |
-| 평가 | 판정한 "문제 의심" 56건을 자체 서빙 모델에 한 건씩 다시 물은 재생의 결과를 적었다. 실제 결함은 9~45%, 틀린 발견은 33~44%가 빠져 둘이 갈리지 않았고, 그래서 후보 하나씩 다시 검증하는 전환은 만들지 않는다. 앞선 재생 실험은 이 자료로 확인되지 않았다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#후보-하나씩-다시-검증하기의-재생2026-12-17) |
-| JS/TS 테스트 실행 | npm·yarn 1로 받은 의존성에 `node_modules/.bin`이 생겨, `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 테스트 스크립트가 `vitest: not found`로 실패하지 않고 실행된다. lifecycle script는 그대로 실행하지 않고, 작업 사본 밖을 가리키는 실행 링크는 다른 링크처럼 지우고 기록한다. [JS/TS 받기](docs/ANALYZERS.md#jsts-의존성-받기) · [A175](docs/DECISIONS.md) |
-| 평가 | 재현 테스트 실행을 연결하기 전에 판정한 "문제 의심" 56건으로 쟀다. 재현된 8건 가운데 실제 결함은 2건(25%)이어서 미리 적은 규칙의 버리는 조건에 들었다. 그래서 만들지 않기로 했고(소유자 결정, 2026-12-18), 쓰이지 않던 실행기와 시험을 지웠다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) |
-| JS/TS 테스트 실행 | `tsconfig.json`이 없는 JS 프로젝트도 테스트를 실행하는 노드에서는 의존성을 받는다. 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있으면 설치하고, 테스트 없는 분석은 그대로 건너뛴다. 이전에는 이런 프로젝트의 테스트가 `test_dependencies_unavailable`로 끝났다. 스크립트 선택은 테스트 실행과 의존성 받기가 한 함수를 쓴다. [JS/TS 받기](docs/ANALYZERS.md#jsts-의존성-받기), [A176](docs/DECISIONS.md) |
-| 기본 목록 | 저장소의 lint 설정이 실제로 켠 검사만 기본 목록에 둔다. type-aware ESLint는 설정 글에 type-checked 규칙의 표지(타입 정보, type-checked preset)가 있을 때만, mypy는 저장소가 끈 코드·`ignore_errors`를 "저장소가 끈 규칙"으로, CODEYE의 `--check-untyped-defs`로만 나온 결과를 "추가 검사"로, pyright는 저장소가 끈 규칙을 "저장소가 끈 규칙"으로 접는다. 한 도구의 옵션을 읽지 못하면 그 도구만 정하지 않은 것으로 두고 같은 파일의 다른 도구 설정은 남긴다. `pyrightconfig.json`은 주석을 허용해 읽는다. 아무것도 지우지 않는다. 노드는 controller가 `tool_options`를 실을 때만 새 기록을 쓰고, 생성기 판은 38 그대로다. 저장된 보고서 여섯 개의 재생에서 정적 분석 기본 목록이 253건에서 39건이 되었다. [기본 목록과 참고](docs/REPORT.md#기본-목록과-참고) · [A177](docs/DECISIONS.md) · [측정](docs/EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18) |
-| 기존 테스트 실행 | 테스트를 격리 안에서 플랫폼 계정의 uid·gid로 실행해 파일 권한을 보는 테스트가 root 탓에 실패하지 않는다. 테스트는 PID 1이 아니고 `USER`를 받는다. 짧은 temp(`<state>/agent/t/…`)를 써 UNIX 소켓 테스트가 `AF_UNIX path too long`으로 실패하지 않는다. reporter를 정하지 않은 `node --test`의 결과를 읽고, 테스트 없는 unittest는 `no_tests_executed`이며, 낮은 Go toolchain과 설치되지 않은 Playwright 브라우저는 그 사유로 남는다. 계정 대응이 안 되는 노드(util-linux 2.36 미만)는 전처럼 실행하고 `test_ran_as_namespace_root`를 남긴다. [기존 테스트 실행](docs/EXECUTION.md#기존-테스트-실행) · [A178](docs/DECISIONS.md) |
-| JS/TS 분석 | 저장소 안 파일을 찾지 못한 import(빌드 때 만드는 생성 파일 등)가 tsc와 type-aware ESLint 작업 전체를 `failed`로 만들지 않는다. 그 파일을 import한 파일과 상대 경로로 이를 가져오는 파일만 판단하지 않고(한계 `repository_imports_unresolved`, 단위 상태 `dependency_gap`), 나머지 파일의 결과는 그대로 낸다. 보고서는 없는 모듈마다 "저장소 안에서 찾지 못한 모듈" 한 줄을 둔다. 검사한 파일의 절반을 넘게 영향을 받으면 전처럼 실패하고, 없는 패키지는 전처럼 공백이다. 이 저장소의 웹 모듈은 tsc `failed`에서 `succeeded`, type-aware ESLint는 관찰 0건에서 1,110건이 되었다([A180](docs/DECISIONS.md)). |
-| AI 코드 검토 | 모델을 쓸 수 없는 실행에서 요청을 보내지 않은 호출을 호출 상한에 세지 않는다. 이전에는 slice 약 76개가 상한을 채워 나머지가 `budget_exhausted`로 끝났고, 이제 모두 `unsupported`(`model_not_configured`)다. 모델이 있는 실행은 그대로다([A180](docs/DECISIONS.md)). |
-| Go 분석 | cgo 없이 타입 검사에 실패해 빠진 Go 패키지를, 저장소 코드 실행 허가와 노드의 C 컴파일러가 있을 때 cgo를 켜고 한 번 더 분석한다(go vet, Staticcheck, errcheck). go-sqlite3처럼 cgo로만 정의되는 이름을 쓰는 패키지도 결과를 받는다. 실행하는 것은 go 명령의 cgo 도구와 C 컴파일러뿐이고 만든 프로그램은 실행하지 않는다. 허가나 컴파일러가 없으면 전처럼 분석하고 보고서가 무엇이 없었는지 한 줄로 말한다. 기준선의 Go 프로젝트는 세 작업이 모두 성공했다. `go test`는 아직 cgo를 끄고 실행한다. [cgo를 켠 확인](docs/ANALYZERS.md#cgo를-켠-확인) · [A179](docs/DECISIONS.md) |
+
+## v0.2.6 · 2026-12-18
+
+모델 없이 받는 도구 분석의 결과를 고친 배포판이다.
+
+- 정적 분석 기본 목록이 저장소의 lint 설정이 켠 검사만 보인다. 소유자 프로젝트 여섯 개를 다시 실행해 253건이 39건이 된 것을 확인했다. 나머지는 참고 묶음에 있다.
+- 기존 테스트가 서비스 계정으로, 짧은 임시 폴더에서 실행되어 실행 방식 탓의 실패가 줄었다. `tsconfig.json`이 없는 JS 프로젝트와 실행기를 이름으로 부르는 스크립트도 실행된다.
+- cgo가 필요한 Go 패키지와, 생성 파일이 없는 TypeScript 모듈이 분석 결과를 받는다.
+
+DB migration은 26, 보고서 생성기는 38, 검토 지침은 2.15.0이다. [배포 파일](https://github.com/jihoon22-lee/CODEYE/releases/tag/v0.2.6) · [설치와 첫 시작](docs/GUIDE.md#첫-시작)
+
+| 영역 | 달라진 점 |
+|---|---|
+| 기본 목록 | 정적 분석 기본 목록에는 저장소의 lint 설정이 켠 검사만 남는다. type-aware ESLint는 설정에 타입 정보를 쓰는 규칙이 있을 때만 기본 목록이다. mypy와 pyright는 저장소가 끈 규칙을 "저장소가 끈 규칙"으로, CODEYE가 `--check-untyped-defs`를 더해서만 나온 mypy 결과를 "추가 검사"로 접는다. 아무것도 지우지 않는다. 소유자 프로젝트 여섯 개의 재실행에서 253건이 39건이 되었다. [기본 목록과 참고](docs/REPORT.md#기본-목록과-참고) · [A177](docs/DECISIONS.md) · [측정](docs/EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18) |
+| 기존 테스트 실행 | 테스트가 root가 아니라 서비스 계정의 uid·gid로 실행되어, 파일 권한을 보는 테스트가 실패하지 않는다. 테스트는 PID 1이 아니고 `USER`를 받는다. 짧은 임시 폴더(`<state>/agent/t/…`)를 써서 UNIX 소켓 테스트가 `AF_UNIX path too long`으로 실패하지 않는다. reporter를 정하지 않은 `node --test`의 결과를 읽는다. 테스트가 없는 unittest는 `no_tests_executed`로 남는다. 낮은 Go toolchain과 설치되지 않은 Playwright 브라우저는 그 사유로 남는다. util-linux 2.36 미만 노드는 전처럼 실행하고 `test_ran_as_namespace_root`를 남긴다. [기존 테스트 실행](docs/EXECUTION.md#기존-테스트-실행) · [A178](docs/DECISIONS.md) |
+| JS/TS 테스트 실행 | npm·yarn 1로 받은 의존성에 `node_modules/.bin`이 생긴다. `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 테스트 스크립트가 `vitest: not found`로 실패하지 않는다. lifecycle script는 그대로 실행하지 않는다. 작업 사본 밖을 가리키는 실행 링크는 다른 링크처럼 지우고 기록한다. `tsconfig.json`이 없는 JS 프로젝트도 실행할 테스트 스크립트가 있으면 의존성을 받는다. 이전에는 이런 프로젝트의 테스트가 `test_dependencies_unavailable`로 끝났다. [JS/TS 받기](docs/ANALYZERS.md#jsts-의존성-받기) · [A175](docs/DECISIONS.md) · [A176](docs/DECISIONS.md) |
+| JS/TS 분석 | 빌드 때 만드는 생성 파일처럼 저장소 안에서 찾지 못한 import가 있어도 tsc와 type-aware ESLint 작업이 `failed`로 끝나지 않는다. 그 파일을 import한 파일과, 그 파일을 상대 경로로 가져오는 파일만 판단하지 않고 나머지 파일의 결과는 그대로 낸다. 보고서에는 없는 모듈마다 "저장소 안에서 찾지 못한 모듈" 한 줄이 생긴다. 검사한 파일의 절반을 넘게 영향을 받으면 전처럼 실패한다. 없는 패키지는 전처럼 공백이다. 이 저장소의 웹 모듈은 tsc가 `failed`에서 `succeeded`로, type-aware ESLint는 관찰 0건에서 1,110건이 되었다. [A180](docs/DECISIONS.md) |
+| Go 분석 | cgo 없이 타입 검사에 실패해 빠진 Go 패키지를 cgo를 켜고 한 번 더 분석한다(go vet, Staticcheck, errcheck). 프로젝트가 저장소 코드 실행을 허가했고 노드에 C 컴파일러가 있을 때만 한다. go-sqlite3처럼 cgo로만 정의되는 이름을 쓰는 패키지도 결과를 받는다. 만든 프로그램은 실행하지 않는다. 허가나 컴파일러가 없으면 전처럼 분석하고, 보고서가 무엇이 없었는지 한 줄로 말한다. `go test`는 아직 cgo를 끄고 실행한다. [cgo를 켠 확인](docs/ANALYZERS.md#cgo를-켠-확인) · [A179](docs/DECISIONS.md) |
+| AI 코드 검토 | 모델을 쓸 수 없는 실행에서는 요청을 보내지 않은 호출을 호출 상한에 세지 않는다. 이전에는 slice 약 76개가 상한을 채워 나머지가 `budget_exhausted`로 끝났다. 이제 모두 `unsupported`(`model_not_configured`)다. 모델이 있는 실행은 그대로다. [A180](docs/DECISIONS.md) |
+| 평가 | 같은 프로젝트와 커밋을 자체 서빙 모델로 두 번, `claude-sonnet-5-5`로 한 번 실행해 맹검 판정했다. "문제 의심"의 정밀도는 0%, 6%, 45%이고 장부 비용은 USD 10.64이다. 미리 적은 규칙의 중간 구간이라 모델과 검토 구조가 둘 다 원인으로 보인다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#모델과-검토-구조-가르기2026-12-17) |
+| 평가 | 판정한 "문제 의심" 56건을 자체 서빙 모델에 한 건씩 다시 물었다. 실제 결함은 9~45%, 틀린 발견은 33~44%가 빠져 둘이 갈리지 않았다. 그래서 후보를 하나씩 다시 검증하는 전환은 만들지 않는다. 앞선 재생 실험은 이 자료에서 확인되지 않았다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#후보-하나씩-다시-검증하기의-재생2026-12-17) |
+| 평가 | 재현 테스트 실행을 제품에 연결하기 전에 판정한 "문제 의심" 56건으로 쟀다. 재현된 8건 가운데 실제 결함은 2건(25%)이어서 미리 적은 규칙의 버리는 조건에 들었다. 소유자가 만들지 않기로 했고(2026-12-18) 쓰이지 않던 실행기와 시험을 지웠다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) |
+| 로드맵 | AI 코드 검토의 품질을 첫 순서로 두고 여섯 작업과 완료 조건, 요금 모델 실행의 사전 규칙을 적었다. 여섯 작업은 판정한 비교 자료, 모델과 검토 구조 가르기, 후보 하나씩 다시 검증하기, 조사 요청의 크기, 지침이 놓이는 자리, 재현 테스트 실행이다. 첫 유료 호출 전에 그 실행의 범위(한 프로젝트, 장부 상한 USD 25), effort와 호출 출력 상한, 포착과 미완료 실행의 처리를 고쳐 적었다. 측정 결과를 본 뒤 조사 요청의 크기와 지침이 놓이는 자리는 하지 않기로 했다. 제품 동작은 바뀌지 않는다. [로드맵](docs/ROADMAP.md#ai-코드-검토의-품질) |
+
+**v0.2.5에서 업그레이드.** 적용할 migration이 없고(두 판 모두 26) 보고서 생성기도 38 그대로다. 저장된 보고서는 그대로 열린다. 새 실행의 기본 목록은 이전 실행보다 짧아질 수 있다. 새 배포판 폴더에서 `./codeye upgrade --dry-run`으로 확인한 뒤 `./codeye upgrade`를 실행한다. [업그레이드 절차](docs/OPERATIONS.md#배포판-업그레이드) · [v0.2.5에서 올릴 때](docs/OPERATIONS.md#v025에서-올릴-때)
 
 ## v0.2.5 · 2026-12-17
 
