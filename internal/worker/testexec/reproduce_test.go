@@ -14,6 +14,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -630,4 +631,424 @@ func jsRequest(key, body string, imports ...string) ReproductionRequest {
 // exited is a runner result that exited with code.
 func exited(code int) executor.Result {
 	return executor.Result{Status: executor.StatusExited, ExitCode: &code}
+}
+
+// TC-1429: reach is the test's own. Cited lines that run during package
+// initialisation (a variable initialiser, init, a TestMain before m.Run)
+// or on import in Python or JavaScript also run without the test body, so
+// a test that never calls the code does not reach them.
+func TestReproductionReachIsTheTests(t *testing.T) {
+	r := goReproducer()
+	untaken := "if false {\n\tt.Fatal(Clamp(1, 2, 3))\n}"
+	for name, extra := range map[string]map[string]string{
+		"variable": {"calc/seed.go": "package calc\n\nvar seeded = Clamp(10, 0, 5)\n"},
+		"init":     {"calc/seed.go": "package calc\n\nfunc init() { _ = Clamp(10, 0, 5) }\n"},
+		"TestMain": {"calc/main_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\t_ = Clamp(10, 0, 5)\n\tos.Exit(m.Run())\n}\n"},
+	} {
+		got := runReproduction(t, r, goReproductionJob(t, extra), clampRequest("review.reproduce.r01", untaken), &executor.Executor{})
+		if got.Outcome != ReproductionReachMissing || len(got.Runs) != 1 || got.Runs[0].Test != TestPassed {
+			t.Fatalf("go %s: %+v", name, got)
+		}
+	}
+	// The same package with a test that does call the code still reaches it.
+	got := runReproduction(t, r, goReproductionJob(t, map[string]string{"calc/seed.go": "package calc\n\nvar seeded = Clamp(-1, 0, 5)\n"}),
+		clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), &executor.Executor{})
+	if got.Outcome != Reproduced || !slices.Equal(got.Reach.Executed, []int{9}) {
+		t.Fatalf("go with a called claim: %+v", got)
+	}
+
+	py := pythonReproducer(t)
+	pj := pythonReproductionJob(t, "pkg/calc.py", clampPy+"\n\nSEEDED = clamp(10, 0, 5)\n")
+	got = runReproduction(t, py, pj, pyRequest("review.reproduce.r01", "if False:\n    self.assertEqual(clamp(1, 2, 3), 0)\nself.assertTrue(True)", "from pkg.calc import clamp"), &executor.Executor{})
+	if got.Outcome != ReproductionReachMissing {
+		t.Fatalf("python import: %+v\n%s", got, lastStdout(got))
+	}
+
+	node := lookNode(t)
+	js := NewReproducer(Config{Node: node})
+	jj := nodeTestJob(t, map[string]string{"src/calc.js": clampJS + "\nclamp(10, 0, 5);\nmodule.exports = { clamp, other };\n"})
+	got = runReproduction(t, js, jj, jsRequest("review.reproduce.r01", "if (false) {\n  assert.equal(clamp(1, 2, 3), 0);\n}\nassert.ok(true);", "const { clamp } = require(\"./calc\");"), &executor.Executor{})
+	if got.Outcome != ReproductionReachMissing {
+		t.Fatalf("javascript load: %+v\n%s", got, lastStdout(got))
+	}
+	if r := withoutBaseline(ReproductionReach{State: ReachConfirmed, Executed: []int{4, 5}}, TestFailed, ReproductionReach{State: ReachMissing}); r.State != ReachUnavailable {
+		t.Fatalf("failed baseline: %+v", r)
+	}
+	if r := withoutBaseline(ReproductionReach{State: ReachConfirmed, Executed: []int{4, 5}}, TestPassed, ReproductionReach{State: ReachConfirmed, Executed: []int{4}}); !slices.Equal(r.Executed, []int{5}) {
+		t.Fatalf("partial baseline: %+v", r)
+	}
+}
+
+func lookNode(t *testing.T) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not found")
+	}
+	node, _ = filepath.EvalSymlinks(node)
+	return node
+}
+
+func nodeTestJob(t *testing.T, files map[string]string) analysis.Job {
+	t.Helper()
+	all := map[string]string{"package.json": `{"name":"fixture","scripts":{"test":"node --test"}}`, "src/calc.js": clampJS + "\nmodule.exports = { clamp, other };\n"}
+	for k, v := range files {
+		all[k] = v
+	}
+	job := packtest.NewFixture(t, "", all, domain.Scope{}).Job
+	job.RunID, job.AttemptID, job.AllowRepositoryCode = domain.NewID(), domain.NewID(), true
+	return job
+}
+
+// TC-1430: the test file's shape is checked on the assembled text. A
+// Python body or import holding a line break other than a newline is
+// refused before anything runs; the parse of the assembled file accepts only
+// imports and the platform's test function (or class); a JavaScript file
+// is parsed the same way, and a body that closes the test call to add code
+// or a second test is refused without a run.
+func TestReproductionShapeIsTheAssembledFile(t *testing.T) {
+	for name, req := range map[string]ReproductionRequest{
+		"carriage return": pyRequest("k", "self.assertTrue(True)\rdef test_codeye_reproduction(self):\n    pass", "from pkg.calc import clamp"),
+		"line separator":  pyRequest("k", "self.assertTrue(clamp)\u2028x = 1", "from pkg.calc import clamp"),
+		"import newline":  pyRequest("k", "self.assertTrue(clamp)", "from pkg.calc import clamp\nimport os"),
+	} {
+		_, checks := assemblePython("unittest", req, "pkg.calc")
+		if checks[0] != (ReproductionCheck{CheckShape, false}) {
+			t.Fatalf("%s: %+v", name, checks)
+		}
+	}
+	py := pythonReproducer(t)
+	got := runReproduction(t, py, pythonReproductionJob(t), pyRequest("review.reproduce.r01", "self.assertTrue(True)\rimport os", "from pkg.calc import clamp"), &executor.Executor{})
+	if got.Outcome != ReproductionTestRejected || !checkFailed(got, CheckShape) || len(got.Executions) != 0 {
+		t.Fatalf("python carriage return: %+v", got)
+	}
+	got = runReproduction(t, py, pythonReproductionJob(t), pyRequest("review.reproduce.r01", "x = (\nself.assertTrue(clamp)", "from pkg.calc import clamp"), &executor.Executor{})
+	if got.Outcome != ReproductionNotCompiled || len(got.Runs) != 0 || !slices.Equal(runNames(got), []string{"reproduce.isolation", "reproduce.python-shape"}) {
+		t.Fatalf("python syntax: %+v", got)
+	}
+	dir := t.TempDir()
+	checker := writeFile(t, dir, "shape.py", shapeChecker)
+	for name, tc := range map[string]struct{ runner, file, want string }{
+		"pytest":         {"pytest", "import os\nfrom a import b\n\n\ndef test_codeye_reproduction():\n    assert b\n", "ok"},
+		"unittest":       {"unittest", "import unittest\n\n\nclass CodeyeReproductionTest(unittest.TestCase):\n    def test_codeye_reproduction(self):\n        pass\n", "ok"},
+		"second test":    {"pytest", "def test_codeye_reproduction():\n    pass\ndef test_codeye_reproduction():\n    pass\n", "shape"},
+		"top-level code": {"pytest", "import os\nos.getcwd()\ndef test_codeye_reproduction():\n    pass\n", "shape"},
+		"late import":    {"pytest", "def test_codeye_reproduction():\n    pass\nimport os\n", "shape"},
+		"decorated":      {"pytest", "import x\n@x.mark\ndef test_codeye_reproduction():\n    pass\n", "shape"},
+		"fixture arg":    {"pytest", "def test_codeye_reproduction(tmp_path):\n    pass\n", "shape"},
+		"second method":  {"unittest", "import unittest\nclass CodeyeReproductionTest(unittest.TestCase):\n    def test_codeye_reproduction(self):\n        pass\n    def setUp(self):\n        pass\n", "shape"},
+		"syntax":         {"pytest", "def test_codeye_reproduction(:\n", "syntax"},
+	} {
+		file := writeFile(t, dir, "t.py", tc.file)
+		out, err := exec.Command(py.h.tools.Python, "-I", "-B", checker, file, tc.runner).Output()
+		if err != nil || strings.TrimSpace(string(out)) != tc.want {
+			t.Fatalf("%s: %q %v", name, out, err)
+		}
+	}
+
+	node := lookNode(t)
+	js := NewReproducer(Config{Node: node})
+	got = runReproduction(t, js, nodeTestJob(t, nil), jsRequest("review.reproduce.r01", "assert.equal(clamp(10, 0, 5), 0);\n});\nclamp(10, 0, 5);\ntest(\"other\", async () => {", "const { clamp } = require(\"./calc\");"), &executor.Executor{})
+	if got.Outcome != ReproductionTestRejected || !checkFailed(got, CheckShape) || len(got.Runs) != 0 {
+		t.Fatalf("javascript escape: %+v\n%s", got, lastStdout(got))
+	}
+	got = runReproduction(t, js, nodeTestJob(t, nil), jsRequest("review.reproduce.r01", "assert.equal(clamp(10, 0, 5), 0;", "const { clamp } = require(\"./calc\");"), &executor.Executor{})
+	if got.Outcome != ReproductionNotCompiled || len(got.Runs) != 0 {
+		t.Fatalf("javascript syntax: %+v", got)
+	}
+	jsChecker := writeFile(t, dir, "shape.cjs", javascriptShapeChecker)
+	for name, tc := range map[string]struct{ syntax, file, want string }{
+		"esm":       {"js", "import test from \"node:test\";\nimport { a } from \"./a.js\";\n\ntest(\"codeye reproduction\", async () => {\n  a();\n});\n", "ok"},
+		"cjs":       {"js", "const test = require(\"node:test\");\nconst { a } = require(\"./a\");\ntest(\"codeye reproduction\", async () => {\n});\n", "ok"},
+		"ts":        {"ts", "import { a } from \"./a\";\ntest(\"codeye reproduction\", async () => {\n  const x: number = a();\n});\n", "ok"},
+		"two tests": {"js", "test(\"codeye reproduction\", async () => {});\ntest(\"codeye reproduction\", async () => {});\n", "shape"},
+		"top code":  {"js", "const a = require(\"./a\");\na();\ntest(\"codeye reproduction\", async () => {});\n", "shape"},
+		"title":     {"js", "test(\"other\", async () => {});\n", "shape"},
+		"not async": {"js", "test(\"codeye reproduction\", () => {});\n", "shape"},
+		"jsx":       {"jsx", "test(\"codeye reproduction\", async () => { <a/>; });\n", "shape"},
+		"syntax":    {"js", "test(\"codeye reproduction\", async () => {\n", "syntax"},
+	} {
+		file := writeFile(t, dir, "t.js", tc.file)
+		out, err := exec.Command(node, "--no-warnings", "--expose-internals", jsChecker, file, ReproductionTestName, tc.syntax).Output()
+		if err != nil || strings.TrimSpace(string(out)) != tc.want {
+			t.Fatalf("javascript %s: %q %v", name, out, err)
+		}
+	}
+}
+
+// TC-1431: a pass counts only with a zero exit, for every runner's report
+// and in both runs.
+func TestReproductionPassNeedsAZeroExit(t *testing.T) {
+	dir := t.TempDir()
+	if s := classifyJUnit(dir, filepath.Base(writeFile(t, dir, "j.xml", `<testsuite><testcase name="test_codeye_reproduction"/></testsuite>`)), exited(1)); s != TestExitNonZero {
+		t.Fatalf("junit: %s", s)
+	}
+	testFile := writeFile(t, dir, "codeye-reproduction.test.js", "")
+	report := filepath.Base(writeFile(t, dir, "r.json", `{"testResults":[{"name":"`+testFile+`","status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"}]}]}`))
+	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(1)); s != TestExitNonZero {
+		t.Fatalf("jest: %s", s)
+	}
+	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(0)); s != TestPassed {
+		t.Fatalf("jest zero exit: %s", s)
+	}
+	tap := exited(1)
+	tap.Stdout.Data = []byte("ok 1 - codeye reproduction\n")
+	if s := classifyTAP(tap, ReproductionTestName); s != TestExitNonZero {
+		t.Fatalf("tap: %s", s)
+	}
+	unit := exited(1)
+	unit.Stderr.Data = []byte("test_codeye_reproduction (tests.test_codeye_reproduction.CodeyeReproductionTest.test_codeye_reproduction) ... ok\n\nRan 1 test in 0.001s\n")
+	if s := classifyUnittest(unit); s != TestExitNonZero {
+		t.Fatalf("unittest: %s", s)
+	}
+	gr := exited(1)
+	gr.Stdout.Data = []byte(`{"Action":"run","Test":"TestCodeyeReproduction"}` + "\n" + `{"Action":"pass","Test":"TestCodeyeReproduction"}`)
+	if s := classifyGo(gr, "x_test.go", goReproductionName); s != TestExitNonZero {
+		t.Fatalf("go: %s", s)
+	}
+
+	py := pythonReproducer(t)
+	exit := "atexit.register(os._exit, 3)\nself.assertEqual(clamp(10, 0, 5), 0)"
+	got := runReproduction(t, py, pythonReproductionJob(t), pyRequest("review.reproduce.r01", exit, "import atexit", "import os", "from pkg.calc import clamp"), &executor.Executor{})
+	if got.Outcome != ReproductionExitNonZero || len(got.Runs) != 1 || got.Runs[0].Test != TestExitNonZero {
+		t.Fatalf("run 1: %+v\n%s", got, lastStdout(got))
+	}
+	marker := strconv.Quote(filepath.Join(t.TempDir(), "second"))
+	second := "if os.path.exists(" + marker + "):\n    atexit.register(os._exit, 3)\nopen(" + marker + ", \"w\").close()\nself.assertEqual(clamp(10, 0, 5), 0)"
+	got = runReproduction(t, py, pythonReproductionJob(t), pyRequest("review.reproduce.r01", second, "import atexit", "import os", "from pkg.calc import clamp"), &executor.Executor{})
+	if got.Outcome != ReproductionExitNonZero || len(got.Runs) != 2 || got.Runs[1].Test != TestExitNonZero {
+		t.Fatalf("run 2: %+v\n%s", got, lastStdout(got))
+	}
+}
+
+// scriptedRunner answers the calls listed in at and runs the others.
+type scriptedRunner struct {
+	real  executor.Runner
+	calls int
+	at    map[int]func() executor.Result
+}
+
+func (s *scriptedRunner) Run(ctx context.Context, spec executor.Spec) executor.Result {
+	i := s.calls
+	s.calls++
+	if f, ok := s.at[i]; ok {
+		return f()
+	}
+	return s.real.Run(ctx, spec)
+}
+
+// TC-1432: the cleanup state, cancellation and time limit of the execution
+// that just ended decide the outcome before its record is looked at, in the
+// isolation probe, the preparation and the runs; a cancelled context ends a
+// run as cancelled.
+func TestReproductionCleanupBeforeTheRecord(t *testing.T) {
+	saved := writeExecution
+	t.Cleanup(func() { writeExecution = saved })
+	failing := ""
+	writeExecution = func(dir, name string, res executor.Result) (analysis.Execution, error) {
+		if name == failing {
+			return analysis.Execution{}, os.ErrPermission
+		}
+		return saved(dir, name, res)
+	}
+	uncertain := func() executor.Result {
+		r := exited(0)
+		r.Cleanup = executor.CleanupUncertain
+		return r
+	}
+	for call, name := range map[int]string{0: "reproduce.isolation", 1: "reproduce.go-module", 2: "reproduce.run.1"} {
+		failing = name
+		runner := &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{call: uncertain}}
+		got := goReproducer().Run(context.Background(), goReproductionJob(t, nil), clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), runner)
+		if got.Outcome == isolationUnavailable {
+			t.Skip("isolated loopback namespace unavailable")
+		}
+		if got.Status != domain.TaskFailed || got.Outcome != pack.ReasonCleanupUncertain {
+			t.Fatalf("%s: %s/%s", name, got.Status, got.Outcome)
+		}
+	}
+	failing = ""
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runner := &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{2: func() executor.Result {
+		cancel()
+		return executor.Result{Status: executor.StatusCancelled, Cleanup: executor.CleanupConfirmed}
+	}}}
+	got := goReproducer().Run(ctx, goReproductionJob(t, nil), clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), runner)
+	if got.Outcome == isolationUnavailable {
+		t.Skip("isolated loopback namespace unavailable")
+	}
+	if got.Status != domain.TaskCancelled || got.Outcome != pack.ReasonCancelled {
+		t.Fatalf("cancelled: %s/%s", got.Status, got.Outcome)
+	}
+}
+
+// TC-1433: the whole work copy is compared, not only the cited directory:
+// a write elsewhere (even with the modification time set back), a rewrite
+// of the platform's own test file, or a directory replaced by a link is a
+// change; a work copy that already differs from the manifest does not run;
+// a taken test path, a replace outside the snapshot and a package path that
+// reads as a wildcard are refused before the run.
+func TestReproductionWatchesTheWholeWorkCopy(t *testing.T) {
+	r := goReproducer()
+	elsewhere := "info, _ := os.Stat(\"../notes/data.txt\")\n_ = os.WriteFile(\"../notes/data.txt\", []byte(\"changed\"), 0o600)\n_ = os.Chtimes(\"../notes/data.txt\", info.ModTime(), info.ModTime())\nif Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"
+	got := runReproduction(t, r, goReproductionJob(t, map[string]string{"notes/data.txt": "original"}), clampRequest("review.reproduce.r01", elsewhere, "os"), &executor.Executor{})
+	if got.Outcome != ReproductionWorkspaceChanged {
+		t.Fatalf("write elsewhere: %+v", got)
+	}
+	own := "_ = os.WriteFile(\"codeye_reproduction_test.go\", []byte(\"package calc\\n\"), 0o600)\nif Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"
+	got = runReproduction(t, r, goReproductionJob(t, nil), clampRequest("review.reproduce.r01", own, "os"), &executor.Executor{})
+	if got.Outcome != ReproductionWorkspaceChanged || len(got.Runs) != 1 {
+		t.Fatalf("rewritten test file: %+v", got)
+	}
+	swap := "_ = os.Rename(\"../notes\", \"../notes.old\")\n_ = os.Symlink(\"/\", \"../notes\")\nif Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"
+	got = runReproduction(t, r, goReproductionJob(t, map[string]string{"notes/data.txt": "original"}), clampRequest("review.reproduce.r01", swap, "os"), &executor.Executor{})
+	if got.Outcome != ReproductionWorkspaceChanged {
+		t.Fatalf("directory replaced by a link: %+v", got)
+	}
+
+	job := goReproductionJob(t, nil)
+	if err := os.WriteFile(filepath.Join(job.Snapshot.WorkspaceDir, "calc", "calc.go"), []byte(clampGo+"// edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got = runReproduction(t, r, job, clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), &executor.Executor{})
+	if got.Outcome != ReproductionWorkspaceChanged || len(got.Executions) != 0 {
+		t.Fatalf("already different: %+v", got)
+	}
+	for _, taken := range []string{"calc/codeye_reproduction_test.go", "calc/codeye_reproduction_baseline_test.go"} {
+		got = runReproduction(t, r, goReproductionJob(t, map[string]string{taken: "package calc\n"}), clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), &executor.Executor{})
+		if got.Status != domain.TaskUnsupported || got.Outcome != ReproductionPathTaken || len(got.Executions) != 0 {
+			t.Fatalf("taken %s: %+v", taken, got)
+		}
+	}
+	got = runReproduction(t, r, goReproductionJob(t, map[string]string{"go.mod": "module example.test/repro\n\ngo 1.22\n\nreplace example.test/dep => ../dep\n"}),
+		clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), &executor.Executor{})
+	if got.Status != domain.TaskSkippedPolicy || got.Outcome != "replace_outside_snapshot" || len(got.Runs) != 0 {
+		t.Fatalf("replace outside: %+v", got)
+	}
+	wild := goReproductionJob(t, map[string]string{"calc...x/calc.go": clampGo})
+	req := clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}")
+	req.CitedPath = "calc...x/calc.go"
+	got = r.Run(context.Background(), wild, req, &executor.Executor{})
+	if got.Status != domain.TaskUnsupported || got.Outcome != ReproductionPathUnsafe || len(got.Executions) != 0 {
+		t.Fatalf("wildcard package: %+v", got)
+	}
+	node := lookNode(t)
+	dash := nodeTestJob(t, map[string]string{"-r/calc.js": clampJS + "\nmodule.exports = { clamp, other };\n"})
+	jreq := jsRequest("review.reproduce.r01", "assert.equal(clamp(10, 0, 5), 0);", "const { clamp } = require(\"./calc\");")
+	jreq.CitedPath = "-r/calc.js"
+	got = runReproduction(t, NewReproducer(Config{Node: node}), dash, jreq, &executor.Executor{})
+	if got.Outcome != Reproduced {
+		t.Fatalf("directory named like an option: %+v\n%s", got, lastStdout(got))
+	}
+}
+
+// TC-1434: reports and coverage the test process left are read within
+// bounds: a link to another scratch file, deep JUnit nesting, more line
+// numbers than the cited lines, out-of-range coordinates and coverage past
+// the total size are unreadable. Istanbul counts only statements inside a
+// function, V8 never the script's own ranges, and offsets follow what V8
+// compiled (an ES module without its byte order mark).
+func TestReproductionReadsReportsWithinBounds(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "real.xml", `<testsuite><testcase name="test_codeye_reproduction"/></testsuite>`)
+	if err := os.Symlink("real.xml", filepath.Join(dir, "inside.xml")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if s := classifyJUnit(dir, "real.xml", exited(0)); s != TestPassed {
+		t.Fatalf("regular report: %s", s)
+	}
+	if s := classifyJUnit(dir, "inside.xml", exited(0)); s != TestNotRun {
+		t.Fatalf("link inside the scratch: %s", s)
+	}
+	deep := strings.Repeat("<a>", 100_000) + strings.Repeat("</a>", 100_000)
+	if s := classifyJUnit(dir, filepath.Base(writeFile(t, dir, "deep.xml", deep)), exited(0)); s != TestNotRun {
+		t.Fatalf("deep report: %s", s)
+	}
+	for name, tc := range map[string]struct {
+		body string
+		want string
+	}{
+		"in range":     {`{"lines": [4]}`, ReachConfirmed},
+		"too many":     {`{"lines": [` + strings.TrimSuffix(strings.Repeat("4,", 81), ",") + `]}`, ReachUnavailable},
+		"out of range": {`{"lines": [4, 100]}`, ReachUnavailable},
+		"trailing":     {`{"lines": [4]} {}`, ReachUnavailable},
+		"fraction":     {`{"lines": [4.5]}`, ReachUnavailable},
+	} {
+		if r := pythonReach(dir, filepath.Base(writeFile(t, dir, "lines.json", tc.body)), 4, 5); r.State != tc.want {
+			t.Fatalf("python %s: %+v", name, r)
+		}
+	}
+	// A report in the shape jest's V8 provider writes: clamp (lines 1-6) is
+	// a function, lines 7-9 run on loading.
+	cov := `{"/x/calc.js":{"path":"/x/calc.js",
+		"fnMap":{"0":{"name":"clamp","loc":{"start":{"line":1,"column":0},"end":{"line":6,"column":null}}}},
+		"statementMap":{"0":{"start":{"line":2,"column":0},"end":{"line":2,"column":12}},"1":{"start":{"line":3,"column":0},"end":{"line":3,"column":13}},
+			"2":{"start":{"line":5,"column":0},"end":{"line":5,"column":11}},"3":{"start":{"line":7,"column":0},"end":{"line":7,"column":19}},
+			"4":{"start":{"line":8,"column":0},"end":{"line":8,"column":8}}},
+		"s":{"0":2,"1":1,"2":0,"3":1,"4":1}}}`
+	ist := filepath.Base(writeFile(t, dir, "coverage-final.json", cov))
+	if r := istanbulReach(dir, ist, "/x/calc.js", 2, 5); r.State != ReachConfirmed || !slices.Equal(r.Executed, []int{2, 3}) {
+		t.Fatalf("istanbul inside a function: %+v", r)
+	}
+	if r := istanbulReach(dir, ist, "/x/calc.js", 7, 8); r.State != ReachMissing {
+		t.Fatalf("istanbul on loading: %+v", r)
+	}
+	for name, bad := range map[string]string{
+		"huge":     `{"/x/calc.js":{"fnMap":{},"statementMap":{"0":{"start":{"line":1,"column":0},"end":{"line":9000000000000000000,"column":0}}},"s":{"0":1}}}`,
+		"negative": `{"/x/calc.js":{"fnMap":{},"statementMap":{"0":{"start":{"line":-3,"column":0},"end":{"line":1,"column":0}}},"s":{"0":1}}}`,
+		"reversed": `{"/x/calc.js":{"fnMap":{"0":{"loc":{"start":{"line":5,"column":0},"end":{"line":1,"column":0}}}},"statementMap":{},"s":{}}}`,
+	} {
+		if r := istanbulReach(dir, filepath.Base(writeFile(t, dir, "bad.json", bad)), "/x/calc.js", 1, 2); r.State != ReachUnavailable {
+			t.Fatalf("istanbul %s: %+v", name, r)
+		}
+	}
+
+	if got := lineOffsets("a\n  b\n\n\tc"); !slices.Equal(got, []int{0, 4, -1, 8}) {
+		t.Fatalf("offsets: %v", got)
+	}
+	if got := lineOffsets("\U0001F600x\ny"); !slices.Equal(got, []int{0, 4}) {
+		t.Fatalf("surrogate offsets: %v", got)
+	}
+	if got := lineOffsets("\uFEFFab\n c"); !slices.Equal(got, []int{1, 5}) {
+		t.Fatalf("byte order mark offsets: %v", got)
+	}
+	// An ES module is compiled without its byte order mark: line 2 starts
+	// at offset 24, inside f's range and before the block that never ran.
+	src := []byte("\uFEFFexport function f() {\n  return 1;\n}\n")
+	v8dir := filepath.Join(dir, "v8esm")
+	if err := os.Mkdir(v8dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, v8dir, "coverage-1.json", `{"result":[{"url":"file:///x/calc.mjs","functions":[
+		{"functionName":"","ranges":[{"startOffset":0,"endOffset":38,"count":1}]},
+		{"functionName":"f","ranges":[{"startOffset":7,"endOffset":36,"count":1},{"startOffset":25,"endOffset":34,"count":0}]}]}]}`)
+	if r := v8Reach(dir, "v8esm", "/x/calc.mjs", src, true, 2, 2); r.State != ReachConfirmed {
+		t.Fatalf("es module offsets: %+v", r)
+	}
+	if r := v8Reach(dir, "v8esm", "/x/calc.mjs", src, false, 2, 2); r.State != ReachMissing {
+		t.Fatalf("commonjs offsets: %+v", r)
+	}
+	// A block of the script's top level that ran is not reach.
+	top := []byte("if (x) {\n  y();\n}\n")
+	v8top := filepath.Join(dir, "v8top")
+	if err := os.Mkdir(v8top, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, v8top, "coverage-1.json", `{"result":[{"url":"file:///x/top.js","functions":[
+		{"functionName":"","ranges":[{"startOffset":0,"endOffset":18,"count":1},{"startOffset":7,"endOffset":17,"count":1}]}]}]}`)
+	if r := v8Reach(dir, "v8top", "/x/top.js", top, false, 2, 2); r.State != ReachMissing {
+		t.Fatalf("top-level block: %+v", r)
+	}
+	big := filepath.Join(dir, "v8big")
+	if err := os.Mkdir(big, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	chunk := `{"result":[],"pad":"` + strings.Repeat("x", 7<<20) + `"}`
+	for i := range 5 {
+		writeFile(t, big, "coverage-"+itoa(i)+".json", chunk)
+	}
+	if r := v8Reach(dir, "v8big", "/x/calc.js", []byte("a\nb\n"), false, 1, 2); r.State != ReachUnavailable {
+		t.Fatalf("coverage past the total: %+v", r)
+	}
 }

@@ -142,7 +142,9 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 			}
 			return args
 		}
-		return []string{"--test", "--test-reporter=tap", "--test-name-pattern=" + pattern(n), testArg(n)}
+		// node --test hands the path to a child node as given, so it gets
+		// the absolute path, which no option starts like.
+		return []string{"--test", "--test-reporter=tap", "--test-name-pattern=" + pattern(n), testFile(n)}
 	}
 	t.prepare = func(run func(string, []string, time.Duration) (executor.Result, bool)) (string, bool) {
 		res, ok := run("reproduce.javascript-shape", []string{"--no-warnings", "--expose-internals", checker, testFile(1), ReproductionTestName, syntax}, 20*time.Second)
