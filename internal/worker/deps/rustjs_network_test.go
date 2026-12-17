@@ -136,8 +136,9 @@ func TestRealJSFetchThenTsc(t *testing.T) {
 // member gets its own (yarn 1). A bin name that climbs out of the package
 // is cut to its last element inside .bin, a target that climbs out or that
 // the package never shipped gets no link, and the linked targets are
-// executable. It needs
-// CODEYE_TEST_NODE and CODEYE_TEST_NPM, and CODEYE_TEST_YARN for yarn 1.
+// executable. With CODEYE_TEST_TSC the real tsc then checks the module on
+// that tree. It needs CODEYE_TEST_NODE and CODEYE_TEST_NPM, and
+// CODEYE_TEST_YARN for yarn 1.
 func TestRealJSExecutableLinksStayInTheTree(t *testing.T) {
 	npm := os.Getenv("CODEYE_TEST_NPM")
 	if npm == "" {
@@ -173,13 +174,36 @@ func TestRealJSExecutableLinksStayInTheTree(t *testing.T) {
 			}
 			job, src := jsJob(t, fx)
 			cfg.CacheRoot = filepath.Join(t.TempDir(), "cache", "deps")
-			h, err := Wrap(noInner{}, cfg, JSFetcher{})
+			// With the real tsc, it type-checks on the tree as before.
+			var inner analysis.Handler = noInner{}
+			if os.Getenv(jststest.EnvTsc) != "" {
+				a, err := tsc.New(tsc.Config{Script: jststest.Tsc(t), Node: node})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if inner, err = pack.NewComposite(a); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h, err := Wrap(inner, cfg, JSFetcher{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			res := h.Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, &executor.Executor{})
-			if res.Status != domain.TaskSucceeded {
-				t.Fatalf("install: %s/%s", res.Status, res.Reason)
+			tasks, err := h.Plan(context.Background(), job)
+			if err != nil || len(tasks) == 0 || tasks[0].Key != "deps.javascript" {
+				t.Fatalf("plan %v %v", tasks, err)
+			}
+			for _, task := range tasks {
+				res := h.Run(context.Background(), job, task, &executor.Executor{})
+				if res.Status != domain.TaskSucceeded {
+					t.Fatalf("%s: %s/%s", task.Key, res.Status, res.Reason)
+				}
+				if task.Key == "tsc" {
+					if doc, _ := jststest.ReadEnvelope(t, job, res); !slices.Contains(doc.Limitations, "dependencies_prepared") {
+						t.Fatalf("tsc limitations %v", doc.Limitations)
+					}
+					t.Logf("%s: tsc succeeded on the tree", manager)
+				}
 			}
 			rec := readRecord(t, job, "deps.javascript")
 			if !rec.TreeUsable() || len(rec.DroppedInputs) != 0 {

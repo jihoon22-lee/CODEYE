@@ -33,7 +33,7 @@ const (
 	LimMultipleLockfiles = "multiple_lockfiles"
 	// LimLinksOutsideRemoved: links in the installed trees that pointed
 	// outside the workspace copy and the package cache (file: and link:
-	// dependencies) were removed; dropped_inputs lists them (at most
+	// dependencies, executable links in .bin) were removed; dropped_inputs lists them (at most
 	// maxDroppedLinks).
 	LimLinksOutsideRemoved = "links_outside_workspace_removed"
 	// ReasonLinkOutsideWorkspace is the dropped_inputs reason of such a link.
@@ -360,8 +360,9 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 		discard()
 		return fail(domain.TaskFailed, depdoc.StateFailed, analysis.ReasonHandlerError)
 	}
-	// file: and link: dependencies may point outside the workspace copy;
-	// the analyzers would then read host files. Such links are removed and
+	// file: and link: dependencies, and the executable links in .bin, may
+	// point outside the workspace copy; the analyzers and test scripts would
+	// then read or run host files. Such links are removed and
 	// recorded; the rest of the install stays usable.
 	removed, swept := sweepForeignLinks(workspace, installed, []string{workspace, cache})
 	if !swept {

@@ -34,8 +34,9 @@ func (noAnalyzers) Run(context.Context, analysis.Job, analysis.TaskSpec, executo
 // dependency task installs the tree with each package manager from the
 // public registry, then the native test task and a reproduction run the
 // script on it. The download cache was filled before by the resolve that
-// wrote the lockfile (for yarn 1 an install with executable links off, as
-// an older install leaves the cache). It needs the network
+// wrote the lockfile (for yarn 1 an install with executable links off):
+// the links come from the install, whatever filled the cache. It needs the
+// network
 // and the operator's tools: CODEYE_TEST_DEPS_NETWORK=1, CODEYE_TEST_NODE,
 // CODEYE_TEST_NPM, and CODEYE_TEST_YARN and CODEYE_TEST_PNPM for those
 // managers.
