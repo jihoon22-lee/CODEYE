@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
@@ -64,14 +65,24 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 	case ".js", ".ts", ".jsx", ".tsx":
 		module = packageType(job, p.dir) == "module"
 	}
-	t.file, t.checks = assembleJavaScript(p.runner, module, base, req)
+	var imports []string
+	t.file, imports, t.checks = assembleJavaScript(p.runner, module, base, req)
 	// The baseline loads the same imports with an empty test, so code the
 	// imports run on loading is not counted as the test's.
 	t.baselinePath = path.Join(path.Dir(req.CitedPath), "codeye-reproduction-baseline.test"+ext)
-	empty := req
-	empty.Body = "\n"
-	t.baseline, _ = assembleJavaScript(p.runner, module, base, empty)
-	t.baseline = []byte(strings.Replace(string(t.baseline), strconv.Quote(ReproductionTestName), strconv.Quote(reproductionBaselineName), 1))
+	t.baseline = javascriptFile(p.runner, module, imports, reproductionBaselineName, "")
+	checker := filepath.Join(scratch, "codeye_shape.cjs")
+	if err := os.WriteFile(checker, []byte(javascriptShapeChecker), 0o600); err != nil {
+		t.unsupported = "scratch_unavailable"
+		return t
+	}
+	syntax := "js"
+	switch ext {
+	case ".ts", ".mts", ".cts":
+		syntax = "ts"
+	case ".jsx", ".tsx":
+		syntax = "jsx"
+	}
 	workspace := job.Snapshot.WorkspaceDir
 	dir := filepath.Join(workspace, filepath.FromSlash(p.dir))
 	// rel is a module-relative path; positional arguments start with ./ so
@@ -133,6 +144,19 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		}
 		return []string{"--test", "--test-reporter=tap", "--test-name-pattern=" + pattern(n), testArg(n)}
 	}
+	t.prepare = func(run func(string, []string, time.Duration) (executor.Result, bool)) (string, bool) {
+		res, ok := run("reproduce.javascript-shape", []string{"--no-warnings", "--expose-internals", checker, testFile(1), ReproductionTestName, syntax}, 20*time.Second)
+		if !ok || res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != 0 {
+			return "", false
+		}
+		switch strings.TrimSpace(string(res.Stdout.Data)) {
+		case "ok":
+			return "", true
+		case "syntax":
+			return ReproductionNotCompiled, false
+		}
+		return ReproductionTestRejected, false
+	}
 	t.classify = func(n int, res executor.Result) string {
 		if p.runner == "node-test" {
 			return classifyTAP(res, title(n))
@@ -185,11 +209,73 @@ var (
 	jsMockCall    = regexp.MustCompile(`\.(mock|doMock|module)\(`)
 )
 
-// assembleJavaScript writes the runner's test call around the model's body;
-// node --test gets its test and assert imports in the module system of the
-// file, vitest its test and expect, jest uses its globals.
-func assembleJavaScript(runner string, module bool, base string, req ReproductionRequest) ([]byte, []ReproductionCheck) {
+// javascriptShapeChecker is fixed platform text run by the operator's node
+// before the test runs: it parses the assembled file with the acorn parser
+// node carries (no code runs; TypeScript types are erased first) and prints
+// ok only for import and require declarations followed by exactly one
+// top-level call test(title, async () => { ... }); syntax for a file that
+// does not parse. JSX is not parsed and reads as shape.
+const javascriptShapeChecker = `'use strict';
+const acorn = require('internal/deps/acorn/acorn/dist/acorn');
+const fs = require('node:fs');
+const [file, title, syntax] = process.argv.slice(2);
+const say = (s) => { process.stdout.write(s + '\n'); process.exit(0); };
+let src = fs.readFileSync(file, 'utf8');
+if (syntax === 'ts') {
+  try { src = require('node:module').stripTypeScriptTypes(src); } catch (e) { say('syntax'); }
+}
+let ast = null;
+for (const sourceType of ['module', 'script']) {
+  try { ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType }); break; } catch (e) {}
+}
+if (!ast) say(syntax === 'jsx' ? 'shape' : 'syntax');
+const isRequire = (n) => n && n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'require' &&
+  n.arguments.length === 1 && n.arguments[0].type === 'Literal' && typeof n.arguments[0].value === 'string';
+const body = ast.body;
+let ok = body.length >= 1;
+for (const n of body.slice(0, -1)) {
+  if (n.type === 'ImportDeclaration') continue;
+  if (n.type === 'VariableDeclaration' && n.declarations.every((d) => isRequire(d.init))) continue;
+  ok = false;
+}
+const last = body[body.length - 1];
+const call = last && last.type === 'ExpressionStatement' ? last.expression : null;
+const fn = call && call.arguments && call.arguments[1];
+ok = ok && !!call && call.type === 'CallExpression' && call.callee.type === 'Identifier' && call.callee.name === 'test' &&
+  call.arguments.length === 2 && call.arguments[0].type === 'Literal' && call.arguments[0].value === title &&
+  fn.type === 'ArrowFunctionExpression' && fn.async && fn.params.length === 0 && fn.body.type === 'BlockStatement';
+say(ok ? 'ok' : 'shape');
+`
+
+// assembleJavaScript writes the runner's test call around the model's body
+// and checks it; it also returns the accepted import lines.
+func assembleJavaScript(runner string, module bool, base string, req ReproductionRequest) ([]byte, []string, []ReproductionCheck) {
 	shape := len(req.Body) <= maxReproductionBody && len(req.Imports) <= maxImports && strings.TrimSpace(req.Body) != ""
+	var imports []string
+	for _, imp := range req.Imports {
+		imp = strings.TrimSpace(imp)
+		if len(imp) > maxImportBytes || strings.ContainsAny(imp, "\n\r\u2028\u2029") || !jsImportLine.MatchString(imp) {
+			shape = false
+			continue
+		}
+		imports = append(imports, imp)
+	}
+	text := strings.Join(req.Imports, "\n") + "\n" + req.Body
+	mocked := false
+	for _, line := range strings.Split(text, "\n") {
+		if jsMockCall.MatchString(line) && regexp.MustCompile(`["'][^"']*\b`+regexp.QuoteMeta(base)+`(\.[a-z]+)?["']`).MatchString(line) {
+			mocked = true
+		}
+	}
+	return javascriptFile(runner, module, imports, ReproductionTestName, req.Body), imports, []ReproductionCheck{{CheckShape, shape},
+		{CheckReachUntouched, !jsReachTamper.MatchString(text)}, {CheckAssertion, jsAssertion.MatchString(req.Body)},
+		{CheckCitedReference, req.Symbol == "" || wordIn(text, req.Symbol)}, {CheckCitedNotMocked, !mocked}}
+}
+
+// javascriptFile is the test file: node --test gets its test and assert
+// imports in the module system of the file, vitest its test and expect,
+// jest uses its globals.
+func javascriptFile(runner string, module bool, imports []string, title, body string) []byte {
 	var b strings.Builder
 	switch {
 	case runner == "vitest":
@@ -199,27 +285,15 @@ func assembleJavaScript(runner string, module bool, base string, req Reproductio
 	case runner == "node-test":
 		b.WriteString("const test = require(\"node:test\");\nconst assert = require(\"node:assert/strict\");\n")
 	}
-	for _, imp := range req.Imports {
-		imp = strings.TrimSpace(imp)
-		if len(imp) > maxImportBytes || !jsImportLine.MatchString(imp) {
-			shape = false
-			continue
-		}
+	for _, imp := range imports {
 		b.WriteString(imp + "\n")
 	}
-	b.WriteString("\ntest(" + strconv.Quote(ReproductionTestName) + ", async () => {\n")
-	b.WriteString(indent(req.Body, "  "))
-	b.WriteString("});\n")
-	text := strings.Join(req.Imports, "\n") + "\n" + req.Body
-	mocked := false
-	for _, line := range strings.Split(text, "\n") {
-		if jsMockCall.MatchString(line) && regexp.MustCompile(`["'][^"']*\b`+regexp.QuoteMeta(base)+`(\.[a-z]+)?["']`).MatchString(line) {
-			mocked = true
-		}
+	b.WriteString("\ntest(" + strconv.Quote(title) + ", async () => {\n")
+	if strings.TrimSpace(body) != "" {
+		b.WriteString(indent(body, "  "))
 	}
-	return []byte(b.String()), []ReproductionCheck{{CheckShape, shape}, {CheckReachUntouched, !jsReachTamper.MatchString(text)},
-		{CheckAssertion, jsAssertion.MatchString(req.Body)}, {CheckCitedReference, req.Symbol == "" || wordIn(text, req.Symbol)},
-		{CheckCitedNotMocked, !mocked}}
+	b.WriteString("});\n")
+	return []byte(b.String())
 }
 
 // classifyJestReport reads the JSON report jest and vitest write: the test

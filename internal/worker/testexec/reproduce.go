@@ -266,7 +266,6 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 		}
 	}
 	workspace := job.Snapshot.WorkspaceDir
-	testFile := filepath.Join(workspace, filepath.FromSlash(t.testPath))
 	platform := []string{t.testPath}
 	if t.baselinePath != "" {
 		platform = append(platform, t.baselinePath)
@@ -286,16 +285,28 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	if !unchanged(workspace, watched) {
 		return end(domain.TaskFailed, ReproductionWorkspaceChanged)
 	}
-	before, ok := workCopyState(workspace, job.Snapshot.Manifest, platform)
+	before, ok, _ := workCopyState(workspace, job.Snapshot.Manifest, platform, nil)
 	if !ok {
 		return end(domain.TaskUnsupported, ReproductionWorkspaceLarge)
 	}
+	// written holds the size and digest of each platform test file as the
+	// platform wrote it.
+	written := map[string]string{}
 	// intact compares the work copy with its state before the first run:
 	// every manifest file's identity and change time, every manifest
-	// directory's names, and the cited directory's contents.
+	// directory's names, the cited directory's contents, and the platform's
+	// own test files, so run 2 runs the text run 1 ran.
 	intact := func() bool {
-		now, ok := workCopyState(workspace, job.Snapshot.Manifest, platform)
-		return ok && now.equal(before) && unchanged(workspace, watched)
+		_, ok, same := workCopyState(workspace, job.Snapshot.Manifest, platform, &before)
+		if !ok || !same || !unchanged(workspace, watched) {
+			return false
+		}
+		for p, sum := range written {
+			if got, err := fileSHA256(filepath.Join(workspace, filepath.FromSlash(p))); err != nil || got != sum {
+				return false
+			}
+		}
+		return true
 	}
 	dir := filepath.Join(workspace, filepath.FromSlash(t.moduleDir))
 	base := t.spec
@@ -345,16 +356,18 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	if !pack.ExitedZero(&res) {
 		return end(domain.TaskUnsupported, isolationUnavailable)
 	}
-	if err := writeNew(testFile, t.file); err != nil {
-		return end(domain.TaskFailed, "scratch_unavailable")
-	}
-	defer os.Remove(testFile)
+	contents := map[string][]byte{t.testPath: t.file}
 	if t.baselinePath != "" {
-		p := filepath.Join(workspace, filepath.FromSlash(t.baselinePath))
-		if err := writeNew(p, t.baseline); err != nil {
+		contents[t.baselinePath] = t.baseline
+	}
+	for _, rel := range platform {
+		p := filepath.Join(workspace, filepath.FromSlash(rel))
+		if err := writeNew(p, contents[rel]); err != nil {
 			return end(domain.TaskFailed, "scratch_unavailable")
 		}
 		defer os.Remove(p)
+		sum := sha256.Sum256(contents[rel])
+		written[rel] = hex.EncodeToString(sum[:])
 	}
 	isolatedRun := func(name string, args []string, env map[string]string) (executor.Result, bool, bool) {
 		spec := base
@@ -539,67 +552,82 @@ type workState struct {
 	dirs  map[string][]string
 }
 
-func (a workState) equal(b workState) bool {
-	if len(a.files) != len(b.files) || len(a.dirs) != len(b.dirs) {
-		return false
-	}
-	for k, v := range a.files {
-		if w, ok := b.files[k]; !ok || w != v {
-			return false
-		}
-	}
-	for k, v := range a.dirs {
-		if w, ok := b.dirs[k]; !ok || !slices.Equal(v, w) {
-			return false
-		}
-	}
-	return true
-}
-
 // workCopyState reads the state of every included manifest file and of the
-// directories that hold them, leaving out the platform's own test files.
-// Past maxStateEntries files or names it is not read (ok false).
-func workCopyState(workspace string, m source.Manifest, platform []string) (workState, bool) {
-	st := workState{files: map[string]fileStamp{}, dirs: map[string][]string{}}
+// directories that hold them, through a root at the work copy, leaving out
+// the platform's own test files (checked by digest instead). A directory
+// that is no longer a directory (a link, a FIFO) reads as changed. With
+// want it compares as it goes and stops at the first difference (same
+// false). Past maxStateEntries files or names it is not read (ok false).
+func workCopyState(workspace string, m source.Manifest, platform []string, want *workState) (st workState, ok, same bool) {
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return workState{}, false, false
+	}
+	defer root.Close()
+	st = workState{files: map[string]fileStamp{}, dirs: map[string][]string{}}
+	var dirs []string
 	for _, e := range m.Entries {
 		if e.Kind != "file" || e.ExcludedReason != "" {
 			continue
 		}
 		if len(st.files) >= maxStateEntries {
-			return workState{}, false
+			return workState{}, false, false
 		}
-		st.files[e.Path] = stampOf(filepath.Join(workspace, filepath.FromSlash(e.Path)))
+		stamp := stampOf(root, filepath.FromSlash(e.Path))
+		if want != nil && want.files[e.Path] != stamp {
+			return st, true, false
+		}
+		st.files[e.Path] = stamp
 		for d := path.Dir(e.Path); ; d = path.Dir(d) {
 			if _, seen := st.dirs[d]; seen {
 				break
 			}
 			st.dirs[d] = nil
+			dirs = append(dirs, d)
 			if d == "." || d == "/" {
 				break
 			}
 		}
 	}
+	if want != nil && len(want.files) != len(st.files) {
+		return st, true, false
+	}
 	names := 0
-	for d := range st.dirs {
-		f, err := os.Open(filepath.Join(workspace, filepath.FromSlash(d)))
-		if err != nil {
-			st.dirs[d] = []string{"\x00unreadable"}
-			continue
-		}
-		list, err := f.Readdirnames(maxStateEntries + 1)
-		f.Close()
-		if err != nil && !errors.Is(err, io.EOF) {
-			st.dirs[d] = []string{"\x00unreadable"}
-			continue
+	for _, d := range dirs {
+		list, readable := dirList(root, d)
+		if !readable {
+			list = []string{"\x00not a directory"}
 		}
 		list = slices.DeleteFunc(list, func(n string) bool { return slices.Contains(platform, path.Join(d, n)) })
 		if names += len(list); names > maxStateEntries {
-			return workState{}, false
+			return workState{}, false, false
 		}
-		slices.Sort(list)
+		if want != nil && !slices.Equal(want.dirs[d], list) {
+			return st, true, false
+		}
 		st.dirs[d] = list
 	}
-	return st, true
+	return st, true, want == nil || len(want.dirs) == len(st.dirs)
+}
+
+// dirList is the sorted names of one directory of the root; a path that is
+// not a directory itself (Lstat) is not read.
+func dirList(root *os.Root, d string) ([]string, bool) {
+	fi, err := root.Lstat(filepath.FromSlash(d))
+	if err != nil || !fi.IsDir() {
+		return nil, false
+	}
+	f, err := root.Open(filepath.FromSlash(d))
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	list, err := f.Readdirnames(maxStateEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, false
+	}
+	slices.Sort(list)
+	return list, true
 }
 
 // readProduced reads one report or coverage file the test process wrote,

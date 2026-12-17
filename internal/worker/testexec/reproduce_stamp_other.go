@@ -14,8 +14,8 @@ type fileStamp struct {
 	mtime   int64
 }
 
-func stampOf(p string) fileStamp {
-	fi, err := os.Lstat(p)
+func stampOf(root *os.Root, p string) fileStamp {
+	fi, err := root.Lstat(p)
 	if err != nil {
 		return fileStamp{missing: true}
 	}
