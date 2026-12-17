@@ -512,11 +512,21 @@ func TestCrashRecoveryKillsVerifiedGroupAndNeverReruns(t *testing.T) {
 	}
 	eventsBefore := len(crashed.events)
 	h.fc.mu.Unlock()
+	// The killed worker left its short test temp root behind (TC-1493).
+	left, err := os.ReadDir(filepath.Join(h.state, testTempDir))
+	if err != nil || len(left) != 1 {
+		t.Fatalf("test setup: short test temp roots %v, %v", left, err)
+	}
 	// Restart in-process with the same state dir: reconciliation first.
 	startAgent(t, testConfig(h.fc.srv.URL, h.state, "", h.rootID, h.src, "worker"))
 	rep := waitFor(t, h.fc.reportCh, 30*time.Second, "cleanup report")
 	if rep.CleanupState != "confirmed" {
 		t.Fatalf("report %+v", rep)
+	}
+	// Recovery verified every process of the earlier worker gone, so its
+	// root went before any new worker started.
+	if _, err := os.Stat(filepath.Join(h.state, testTempDir, left[0].Name())); !os.IsNotExist(err) {
+		t.Fatalf("earlier worker's short test temp root kept after a confirmed recovery: %v", err)
 	}
 	if !groupEmpty(p.PGID) {
 		t.Fatal("orphaned task group not cleaned")
@@ -575,10 +585,19 @@ func TestRecoveryNeverSignalsReusedPID(t *testing.T) {
 		}
 	}
 	j.Close()
+	// A short test temp root an earlier worker left (TC-1493).
+	left := filepath.Join(h.state, testTempDir, "zz99")
+	if err := os.MkdirAll(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	startAgent(t, testConfig(h.fc.srv.URL, h.state, "", h.rootID, h.src, "worker"))
 	rep := waitFor(t, h.fc.reportCh, 15*time.Second, "cleanup report")
 	if rep.AttemptID != att || rep.CleanupState != "uncertain" || rep.LeaseEpoch != 3 {
 		t.Fatalf("report %+v", rep)
+	}
+	// A process of the earlier worker may be alive: the root stays.
+	if _, err := os.Stat(left); err != nil {
+		t.Fatalf("short test temp root removed after an uncertain recovery: %v", err)
 	}
 	if st, _ := procid.Check(innocent.Process.Pid, id.StartTime); st != procid.Same {
 		t.Fatal("innocent process with reused PID was signalled")

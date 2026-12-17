@@ -77,17 +77,62 @@ exit 0`
 	if res := runner.Run(context.Background(), box.accountProbe(spec, user)); res.ExitCode == nil || *res.ExitCode != 0 {
 		t.Skipf("nested user namespace unavailable: %s", res.Stderr.Data)
 	}
-	res := runner.Run(context.Background(), box.command(spec, filepath.Join(work, "started"), user))
-	if res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != 0 || res.Cleanup != executor.CleanupConfirmed {
-		t.Fatalf("account sandbox check failed (exit %v): %s%s", res.ExitCode, res.Stdout.Data, res.Stderr.Data)
+	// bash and zsh exec the last command of -c in place of the shell, which
+	// would make the test process 1 again. Every launcher shell on the node
+	// is checked, as the node's sh may be any of them.
+	shells := map[string]string{}
+	for _, name := range []string{"sh", "dash", "bash", "zsh"} {
+		if p := findTool(dirs, name); p != "" {
+			resolved, err := filepath.EvalSymlinks(p)
+			if err != nil {
+				resolved = p
+			}
+			if _, seen := shells[resolved]; !seen {
+				shells[resolved] = name
+			}
+		}
 	}
-	if os.Getuid() == 0 {
-		return
+	for shell, name := range shells {
+		t.Run(name, func(t *testing.T) {
+			b := box
+			b.shell = shell
+			res := runner.Run(context.Background(), b.command(spec, filepath.Join(t.TempDir(), "started"), user))
+			if res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != 0 || res.Cleanup != executor.CleanupConfirmed {
+				t.Fatalf("account sandbox check failed (exit %s): %s%s", exitText(res), res.Stdout.Data, res.Stderr.Data)
+			}
+			// The test's exit code passes through the launcher; a test a
+			// signal ends leaves 128 plus the signal number.
+			for _, mode := range []*account{user, nil} {
+				for _, tc := range []struct {
+					script string
+					want   int
+				}{{"exit 7", 7}, {"kill -KILL $$", 137}, {"kill -SEGV $$", 139}} {
+					exit := spec
+					exit.Args = []string{"-c", tc.script}
+					res := runner.Run(context.Background(), b.command(exit, filepath.Join(t.TempDir(), "started"), mode))
+					if res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != tc.want || res.Cleanup != executor.CleanupConfirmed {
+						t.Fatalf("mapped=%v %q: status %s exit %s, want %d", mode != nil, tc.script, res.Status, exitText(res), tc.want)
+					}
+				}
+			}
+			if os.Getuid() == 0 {
+				return
+			}
+			// The namespace root reads the locked file, and the test is not
+			// process 1 there either.
+			root := spec
+			root.Args = []string{"-c", `[ "$(id -u)" = 0 ] && [ "$$" != 1 ] && cat "$1" >/dev/null`, "check", locked}
+			res = runner.Run(context.Background(), b.command(root, filepath.Join(t.TempDir(), "started"), nil))
+			if res.ExitCode == nil || *res.ExitCode != 0 {
+				t.Fatalf("namespace root contrast failed (exit %s): %s", exitText(res), res.Stderr.Data)
+			}
+		})
 	}
-	// The namespace root reads the locked file.
-	spec.Args = []string{"-c", `[ "$(id -u)" = 0 ] && cat "$1" >/dev/null`, "check", locked}
-	res = runner.Run(context.Background(), box.command(spec, filepath.Join(work, "started-root"), nil))
-	if res.ExitCode == nil || *res.ExitCode != 0 {
-		t.Fatalf("namespace root contrast failed: %s", res.Stderr.Data)
+}
+
+func exitText(res executor.Result) string {
+	if res.ExitCode == nil {
+		return "none"
 	}
+	return strconv.Itoa(*res.ExitCode)
 }

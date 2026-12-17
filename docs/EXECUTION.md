@@ -59,10 +59,11 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 - 전제 조건을 충족하지 못한 노드에서는 `test_isolation_unavailable`로 남긴다.
 - loopback을 올린 뒤 안쪽 user namespace를 하나 더 만들어 테스트를 플랫폼 계정의 uid·gid로 실행한다([A178](DECISIONS.md)). 테스트가 보는 파일 권한과 프로세스 소유자는 그 계정의 것이다. 테스트는 네트워크·마운트·PID namespace를 바꿀 권한이 없다.
 - 계정 대응은 `unshare --map-user`·`--map-group`(util-linux 2.36 이상)과 중첩 user namespace를 허용하는 커널(gid 대응에 setgroups 거부가 필요한 Linux 3.19 이상)이 필요하다. util-linux 2.36 미만(예: RHEL 8의 2.32)에는 이 옵션이 없다. `test.isolation-account`가 실패하는 노드는 전과 같이 namespace의 root(uid 0)로 실행하고 작업에 `test_ran_as_namespace_root` 한계를 남긴다.
-- launcher(`sh`)가 PID namespace의 1번 프로세스로 남고 테스트는 그 자식으로 실행한다. 테스트가 자기 PID를 1로 보면 프로세스 신원을 다루는 테스트가 자기를 init으로 여겨 실패했다.
+- launcher(`sh`)가 PID namespace의 1번 프로세스로 남고 테스트는 그 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 셸 대신 exec하므로 launcher는 테스트 뒤에 `exit $?`를 둔다. 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남는다. 테스트가 자기 PID를 1로 보면 프로세스 신원을 다루는 테스트가 자기를 init으로 여겨 실패했다.
 - 테스트 명령의 환경에 `USER`·`LOGNAME`으로 플랫폼 계정 이름을 준다. 명령이 직접 정한 값은 그대로 둔다.
 - 테스트 명령의 home·temp는 워커마다 만드는 짧은 디렉터리 `<에이전트 상태 디렉터리>/t/<영숫자 4자>` 아래 `r<숫자>/home|tmp`에 둔다. UNIX 소켓 경로는 107바이트까지라서 깊은 attempt scratch 아래에서는 소켓 테스트가 `AF_UNIX path too long`으로 실패했다.
 - 워커는 hello의 `test_temp_root`와 같은 temp 상위 디렉터리만 그대로 두고, 다른 명령은 전과 같이 attempt scratch의 temp를 쓴다. 실행기는 명령마다 자기 디렉터리를 지운다. 정리가 확인된 attempt가 끝나면 워커가 남은 것을 비우고, 워커가 끝나면 워커 디렉터리와 같은 조건으로 디렉터리를 지운다. 정리가 불확실하면 scratch처럼 남겨 둔다.
+- 에이전트가 죽으면 그 워커의 디렉터리가 남는다. 이름으로는 어느 워커의 것인지 알 수 없다. 그래서 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때(journal이 온전하고, 실행 중으로 남은 워커를 끝냈음을 확인했고, 끝나지 않은 attempt와 끝난 attempt의 정리가 모두 확인되었거나 운영자가 확인한 때)에만 새 워커를 띄우기 전에 `t/` 아래를 모두 지운다. 하나라도 불확실하면 남기고 로그에 `recovery_test_temp_kept`를 쓴다. 그 뒤의 재시작 복구가 다시 확인해 지운다.
 - 테스트가 받는 `TMPDIR`은 에이전트 상태 디렉터리(설치에서는 `<state_dir>/agent`, 심볼릭 링크를 푼 경로)보다 최대 23바이트 길다. 107바이트에서 그 길이를 뺀 만큼이 테스트가 temp 아래에 만드는 소켓 경로의 몫이다. 상태 디렉터리가 깊어 몫이 모자라면 그 테스트는 프로젝트의 실패처럼 `test_command_failed`로 남고 출력에 `AF_UNIX path too long`이 보인다.
 - 실패한 테스트 명령의 출력이 노드에 없는 것을 도구 자신의 문구로 말하면 사유를 바꾼다. 상태는 `failed` 그대로다. 결과가 없는 `go test`의 `go: … requires go >= X (running go Y; GOTOOLCHAIN=local)`는 `toolchain_unavailable`, 통과한 테스트가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다.
 - 파일과 파일 경로의 UNIX 소켓은 여전히 실행 계정 권한 범위에서 접근 가능하므로 신뢰한 소스에만 실행을 허용한다.

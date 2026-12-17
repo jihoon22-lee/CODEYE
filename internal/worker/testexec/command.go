@@ -185,11 +185,14 @@ func (h *Handler) tool(configured, name string) string {
 // The launcher stays process 1 of the PID namespace and runs the test as its
 // child: a test that is process 1 sees its own PID as 1, which tests of
 // process identity take for init, and the kernel drops signals it has no
-// handler for, so a graceful stop never reached it.
+// handler for. The explicit exit keeps the test from being the last command,
+// which bash and zsh would exec in place of the shell. A test that a signal
+// ends leaves 128 plus the signal number as the exit code.
 const loopbackLauncher = `"$1" link set dev lo up || exit 125
 : > "$2" || exit 125
 shift 2
-"$@"`
+"$@"
+exit $?`
 
 // account is the uid and gid a test sees inside the sandbox. The outer user
 // namespace maps the platform account to root so the launcher can bring the
