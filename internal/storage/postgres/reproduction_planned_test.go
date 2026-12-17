@@ -7,7 +7,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
-// TC-1445: a retry of a run whose earlier attempt planned the reproduction
+// TC-1444: a retry of a run whose earlier attempt planned the reproduction
 // tasks gets reproduction_planned, so its plan holds every task the run
 // already has (a retry completes only when each of them ends); a first
 // attempt and a retry of a run without them do not. Executed only with

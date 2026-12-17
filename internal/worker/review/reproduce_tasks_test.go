@@ -219,7 +219,7 @@ func reproductionStage(ctx context.Context, h Handler, j analysis.Job) *roleStag
 	return &roleStage{h: h, ctx: ctx, j: j.ReviewView(), task: record.ReproduceTaskKey(0), role: record.StageReproduce}
 }
 
-// TC-1437: the candidates and the gates over a run. Supported verdicts
+// TC-1436: the candidates and the gates over a run. Supported verdicts
 // only, high severity first; a candidate whose lines overlap a chosen
 // one's is left out. A chosen candidate in a language without a
 // reproduction runner ends reproduction_language_unsupported, a task past
@@ -271,7 +271,7 @@ func TestReproductionCandidatesAndGates(t *testing.T) {
 	}
 }
 
-// TC-1438: the gates before the candidate, in order, none a model call: no
+// TC-1437: the gates before the candidate, in order, none a model call: no
 // model review (the review's own reason), the setting off on an attempt
 // whose run planned the tasks (reproduction_tests_off), a pull request
 // from a fork and a missing repository-code grant (unsupported, the
@@ -331,7 +331,7 @@ func TestReproductionGatesBeforeTheCandidate(t *testing.T) {
 	}
 }
 
-// TC-1439: the four tasks come last, after the module slices, the lead
+// TC-1438: the four tasks come last, after the module slices, the lead
 // follow-ups and the triage slots, outside the schedule's concurrent
 // region, so each runs alone; they are optional code-review tasks. Off,
 // the plan is the plan without them. An attempt whose run planned them
@@ -384,7 +384,7 @@ func TestReproductionTasksComeLast(t *testing.T) {
 	}
 }
 
-// TC-1440: the choice rules alone. The ranking is by severity (an unknown
+// TC-1439: the choice rules alone. The ranking is by severity (an unknown
 // severity last) and keeps the plan order within one severity; a
 // candidate that overlaps a chosen one is skipped and the next taken; at
 // most four. The target is the first citation that is a narrowed range of
@@ -447,7 +447,7 @@ func TestReproductionChoiceRules(t *testing.T) {
 	}
 }
 
-// TC-1441: the reproduction tasks' calls are outside the call ceiling,
+// TC-1440: the reproduction tasks' calls are outside the call ceiling,
 // with and without a schedule: with the ceiling used up, where a review
 // role's call is refused, each task may still make two calls and no third;
 // the ceiling's count leaves them out, so an attempt makes at most the

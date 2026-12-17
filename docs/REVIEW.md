@@ -1762,6 +1762,68 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 
 테스트가 성공 상태를 단언한 변경 요청 바로 뒤에 같은 경로 변수 값으로 저장소를 읽고 오류 타입을 단언할 수 있다. 두 처리기가 같은 생성자 인자로 초기화한 필드에서 같은 타입의 경로 키를 사용하고, GET 처리기가 그 조회 메서드와 오류 타입으로 HTTP 응답을 결정할 때 관련 변경으로 연결한다. 조건부 빌드 파일에 있는 단순 필드 반환 접근자도 해당 소스 경로의 단서로 사용할 수 있다. 선택된 GET 처리기와 테스트 원문이 함께 전송됐을 때 `related_mutation`에 테스트가 호출한 변경 경로와 전송된 구현 발췌 ID를 표시한다. 전체 조사에서는 기존 여섯 발췌 한도 안에서 조회 등록·조회 처리기·변경 처리기·테스트를 한 건 먼저 배정한다. 나머지 자리는 다른 처리기와 등록부에 쓴다.
 
+## 재현 테스트
+
+설정을 켜면 검토 계획 끝에 재현 테스트 작업 넷(`review.reproduce.r01`~`r04`)을 둔다. 작업마다 검증에서 근거 있음(`supported`)으로 판정한 후보 하나를 맡아, 모델에게 테스트 하나를 받고 [재현 테스트 실행](EXECUTION.md#재현-테스트-실행)으로 확인한다. 재현 여부는 실행 기록에서만 정한다([A167](DECISIONS.md)).
+
+이 빌드에는 계획, 대상 고르기, 실행 전 관문까지만 있다. 모델 요청, 실행 연결, 검토 기록, 보고서 표시는 아직 없다. 그래서 이 빌드는 설정을 켜면 시작하지 않는다. 켜도 아무 일도 하지 않는 설정을 두지 않으려는 것이다([A168](DECISIONS.md)). 아래 내용 가운데 호출과 결과 기록은 설계 계약이다. [작업](../internal/worker/review/reproduce_tasks.go) · [작업 키와 호출 몫](../internal/worker/review/record/reproduce.go)
+
+### 설정
+
+| 서비스 설정 | 에이전트 인자 | 하는 일 |
+|---|---|---|
+| `agent.model.reproduction_tests` | `--model-reproduction-tests` | 검토 계획 끝에 재현 테스트 작업 넷을 둔다. 기본은 끔이고, 이 빌드는 켜면 설정 검사와 인자 검사에서 거절한다 |
+
+- 끄면 계획, 모든 요청의 바이트, 검토 기록, 보고서가 설정이 없을 때와 같다(TC-1435).
+- [비교 후보 스위치](#조사-분리와-보충-후보)가 아니다. Hello에는 켰을 때만 `model_reproduction_tests`로 따로 가고, `model_review_options`와 기록의 `review_options`에는 들지 않는다. 워커는 시도마다 그 시도의 모델 설정에 묻는다(`review.OptionsCaller`). 켠 설정은 분석 입력 키(A97)에 든다(TC-1442).
+- 재시도는 run의 모든 task가 끝나야 완료된다. 그래서 이전 시도가 재현 작업을 계획한 run의 재시도는 설정을 꺼도 같은 작업을 계획한다. controller가 claim의 job에 `reproduction_planned`를 실어 알린다([API](API.md)). 이때 작업은 `reproduction_tests_off`로 끝난다(TC-1438, TC-1444).
+
+### 계획
+
+- 작업 넷은 다른 모든 검토 작업 뒤에 온다. 전체 역할, `review.scope`, 모듈 slice와 단서 후속 조사, `review.contract`, 분류 slot이 앞에 있다.
+- [함께 실행하는 단위](#호출-상한과-승인) 밖에 있어 하나씩 실행한다. 작업 사본을 쓰는 테스트가 다른 작업과 겹치지 않는다.
+- 선택 작업이고(`required_for_verdict` 아님) 표시 단계는 코드 검토다. 작업 사이의 의존은 계획 순서로 정한다.
+- 다른 작업의 요청과 기록, 보고서의 우선순위와 판정은 바꾸지 않는다.
+
+### 대상 고르기
+
+1. 받아들인 검증 기록을 전체 실행(`verify`), 모듈 slice(`verify.sNNN`), 분류 slot(`verify.tNNN`) 순으로 읽는다.
+2. 판정이 `supported`인 후보만 든다.
+3. 후보의 인용 가운데 처음 나오는 좁힌 코드 인용이 테스트가 실행해야 할 줄이다. 후보가 정한 줄 범위(`cited`)나 한 줄 창이어야 하고, 80줄 이하이며, 배포 코드여야 한다. 테스트·생성·외부 파일과 보조 경로(예제·fixture 등)는 빠진다. 그런 인용이 없는 후보는 빠진다.
+4. 심각도 high, medium, low, info, 그 밖의 순으로 늘어놓는다. 같은 심각도는 1의 순서와 기록 안의 순서를 따른다.
+5. 앞에서부터 고르되, 이미 고른 후보와 좁힌 줄이 겹치는 후보([A108](DECISIONS.md)의 겹침 규칙)는 건너뛴다. 넷까지 고른다.
+
+작업 rNN은 NN번째로 고른 후보를 맡는다. 이 규칙은 시험 `TestReproductionCandidatesAndGates`·`TestReproductionChoiceRules`(TC-1436, TC-1439)가 확인한다.
+
+### 관문
+
+작업은 아래 순서로 처음 걸린 것으로 끝난다. 관문은 모델을 부르지 않는다(TC-1436, TC-1437).
+
+| 확인 | 작업 상태 | 이유 |
+|---|---|---|
+| 모델 검토가 없음 | `skipped_policy` | 다른 검토 작업과 같은 이유 |
+| 이 시도의 설정이 꺼짐(이전 시도가 계획) | `skipped_policy` | `reproduction_tests_off` |
+| 포크에서 온 PR head, 저장소 코드 실행 허가 없음 | `unsupported` | `repository_code_from_fork`·`repository_code_not_offered`·`repository_code_not_allowed` |
+| 맡을 후보가 없고 받아들이지 못한 검증 기록이 있음 | `skipped_policy` | `reproduction_verify_not_accepted` |
+| 맡을 후보가 없음 | `skipped_policy` | `no_reproduction_candidate` |
+| 인용한 파일의 언어에 실행기가 없음(Go, Python, JS/TS 밖) | `skipped_policy` | `reproduction_language_unsupported` |
+| 시도가 취소됨 | `cancelled` | `cancelled` |
+| 그 밖 | `skipped_policy` | `reproduction_not_connected`(이 빌드는 여기서 멈춘다) |
+
+- 노드에 실행기의 도구가 있는지는 실행할 때 정한다.
+- `reproduction_tests_off`, `no_reproduction_candidate`, `reproduction_language_unsupported`, `reproduction_not_connected`는 코드 검토 단계를 부분 완료로 만들지 않는다(`domain.SkipKeepsStage`). 재현은 검토 위의 선택 확인이기 때문이다.
+- 허가가 없는 `unsupported`와 `reproduction_verify_not_accepted`는 부분 완료로 만든다. 앞의 것은 설정과 허가가 맞지 않는다는 뜻이고, 뒤의 것은 검증이 끝나지 않아 할 일이 없다고 말할 수 없다는 뜻이다.
+- [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)에서 앞의 네 이유는 같은 입력에서 되풀이되는 이유로 보고(`no_candidates_to_verify`와 같다), `reproduction_verify_not_accepted`는 그렇게 보지 않는다.
+
+### 호출
+
+- 작업 하나는 요청과 형식 복구나 재시도 하나로 2회까지 부른다(`record.ReproduceMaxCalls`). 호출 장부에는 작업 키로 센다. 2회를 넘는 호출은 하지 않고 `review_call_cap_exceeded`다.
+- 재현 작업의 호출은 호출 상한 밖이다(`record.OutsideCeiling`, [목적 교환](#목적-교환의-호출과-실패)과 같다).
+  - 상한은 설정을 끈 검토가 쓸 호출을 묶고, 재현 작업은 자기 몫으로만 묶인다. 그래서 설정을 켜도 다른 작업의 승인과 결과가 끈 실행과 같다.
+  - 상한을 다 쓴 뒤에도 재현 작업은 자기 몫을 부를 수 있다. attempt의 모델 호출은 상한보다 많아야 8회(작업 넷 × 2회, `record.ReproductionCallsMax`) 많다(TC-1440).
+  - 범위 산출물의 `calls_before_slices`는 재현 호출을 세지 않는다.
+- 이 빌드의 작업은 호출하지 않는다. 호출 상한을 보이는 곳(`codeye model probe`, `GET /admin/opencode`, 보고서의 호출 수와 장부)은 상한과 그 밖의 재현 몫을 따로 보이게 하며, 실행 연결과 함께 바뀐다.
+
 ## 모델 입력의 비밀값 선별
 
 검토 역할은 정적 분석 계획의 비밀값 분석 task가 끝난 뒤 실행된다. 각 역할은 시작할 때 그 결과를 읽는다([`screen.go`](../internal/worker/review/screen.go)). 비밀값 분석기 자체는 [분석기](ANALYZERS.md), 비밀정보 정책은 [보안](SECURITY.md)에 있다.

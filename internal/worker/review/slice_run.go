@@ -71,8 +71,8 @@ func callsUsed(j analysis.Job) (int, error) {
 // call except those of the diagnostic triage slots, whose records the
 // report's ledger counts like a slice's. It is the scope artifact's
 // calls_before_slices, which the whole-run call bound still limits. The
-// purpose exchanges' calls are not counted: the call ceiling does not bound
-// them (record.IsPurposeTask).
+// purpose exchanges' and the reproduction tasks' calls are not counted:
+// the call ceiling does not bound them (record.OutsideCeiling).
 func wholeRunCallsUsed(j analysis.Job) (int, error) {
 	b, err := readBounded(callsPath(j), 64<<10)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -944,6 +944,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 인증 실패와 철회된 노드는 401 `NODE_UNAUTHENTICATED`다. 경로의 node ID가 인증한 노드와 다르거나 다른 노드의 attempt면 404다. 다른 worker·이전 epoch·만료·종료된 attempt는 409 `STALE_ATTEMPT`다.
 - 워커에게 node secret을 주지 않고 에이전트가 중계한다.
 - 에이전트가 워커에 넘기는 job의 허가 두 개(`allow_model_review`, `allow_repository_code`)는 노드 운영자 설정에서 나온다. 관리 서버와 run 요청은 정하지 않는다([분석기](ANALYZERS.md), [보안](SECURITY.md)). `allow_dependency_fetch`는 운영자 스위치와 프로젝트 선택 `fetch_dependencies`가 둘 다 켜졌을 때만 참이다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+- claim 응답의 job에는 선택 필드 `reproduction_planned`가 있다. run에 이미 `review.reproduce.*` task가 있을 때만(이전 시도가 재현 테스트를 계획한 run의 재시도) `true`로 실리고, 그 밖에는 없어서 job의 바이트가 이전과 같다. 워커는 이 필드가 있으면 노드의 설정과 관계없이 재현 작업을 계획한다([재현 테스트](REVIEW.md#재현-테스트)). 이전 에이전트는 이 필드를 읽지 않는다.
 
 heartbeat에는 선택 필드가 둘 있다. 응답의 `operator_recoveries`(운영자가 복구를 확인한 이 노드의 attempt: `attempt_id`·`node_id`·`worker_id`·`lease_epoch`·`confirmed_at`, 한 응답에 최대 100개)와 요청의 `operator_recovery_results`(그 답: `attempt_id`·`state`·`code`·`verification`·`processes_alive`, 최대 100개)다. 노드가 답할 때까지 제안은 계속 오고, `acknowledged`·`rejected`로 답한 것은 오지 않는다. 이전 controller는 제안하지 않고 이전 에이전트는 응답의 필드를 읽지 않으므로 어느 쪽이 이전 버전이어도 이전처럼 동작한다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
 

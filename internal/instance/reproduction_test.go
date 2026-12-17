@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TC-1442: this build refuses agent.model.reproduction_tests turned on, so
+// TC-1441: this build refuses agent.model.reproduction_tests turned on, so
 // the setting never is accepted and silently does nothing; off, or absent,
 // the configuration loads as before.
 func TestReproductionSettingIsRefusedOn(t *testing.T) {

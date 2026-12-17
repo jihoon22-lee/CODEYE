@@ -10,7 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
-// TC-1444: the agent passes the reproduction setting in the hello and the
+// TC-1443: the agent passes the reproduction setting in the hello and the
 // controller's reproduction_planned in the job; neither is a comparison
 // option, and off neither appears in the claim job, the worker job or the
 // hello, so their bytes are as before.

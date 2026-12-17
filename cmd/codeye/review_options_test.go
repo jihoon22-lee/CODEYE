@@ -129,7 +129,7 @@ func TestReviewOptionAgentArgs(t *testing.T) {
 	}
 }
 
-// TC-1443: the reproduction setting's path from the agent to the attempt.
+// TC-1442: the reproduction setting's path from the agent to the attempt.
 // This build refuses --model-reproduction-tests (as it refuses
 // agent.model.reproduction_tests); the rest of the path is in place: the
 // configuration passes the flag, the hello carries model_reproduction_tests
