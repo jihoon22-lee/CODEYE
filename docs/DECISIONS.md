@@ -2707,7 +2707,7 @@
 
 - 결정:
   - **언제.** A155의 컴파일 확인(`go.list.compiled`)이 패키지나 시험 파일을 뺄 때만 cgo를 시도한다. 첫 실행이 성공한 프로젝트와 타입 오류가 아닌 실패는 전과 같다.
-  - **조건.** job에 저장소 코드 실행 허가(`AllowRepositoryCode`, Rust 빌드 스크립트와 같은 값, A157의 포크 PR head는 없음)가 있고, 운영자 tool path(`--toolchain-path`)에 `cc`가 있어야 한다. Windows는 시도하지 않는다.
+  - **조건.** job에 저장소 코드 실행 허가(`AllowRepositoryCode`, Rust 빌드 스크립트와 같은 값. 노드 에이전트가 노드 허가, 프로젝트 선택, 배정의 `offered.build_scripts`를 모두 볼 때만 켜고 포크 PR head면 끈다)가 있고, 운영자 tool path(`--toolchain-path`)에 `cc`가 있어야 한다. Windows는 시도하지 않는다.
   - **확인.** cgo를 켠 go list(`go.list.cgo`)와 컴파일 확인(`go.list.compiled.cgo`)을 한 번씩 실행한다. cgo를 켠 확인이 분석하는 패키지가 더 많으면, 같으면 시험 파일까지 분석하는 패키지가 더 많으면, 두 번째 실행을 cgo로 한다. 아니면 A155의 두 번째 실행 그대로이고 제약 `cgo_not_used`가 남는다.
   - **헤더가 없는 패키지.** cgo로도 컴파일되지 않는 패키지는 A155와 같이 `failed_typecheck`로 빠지고 컴파일러의 메시지가 남는다. 나머지 패키지는 cgo로 분석한다.
   - **시도하지 않을 때.** 허가가 없으면 `cgo_not_allowed`, 컴파일러가 없으면 `cgo_compiler_unavailable`이 작업 제약으로 남는다. 보고서는 사유마다 정적 분석 공백 한 줄(대상은 작업 key 목록)로 보인다.

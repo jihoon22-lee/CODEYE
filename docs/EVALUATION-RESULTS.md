@@ -2820,6 +2820,7 @@ OpenCode 2.4.5와 1.19.6 모두에서 확인됐다. 호출 동안 호출의 프�
 
 - 기본 목록에 Go 결과가 없어 판정할 것이 없었다. Staticcheck가 찾은 `SA2001` 3건은 소스의 `//lint:ignore`가 가렸다(관찰로 남고 결과에는 들지 않는다).
 - 참고의 errcheck 추가 검사에서 12건을 골라 코드와 대조했다. 12건 모두 옳지만 고칠 일이 아니다(지연 실행한 `Close`·`Rollback`, 닫는 소켓의 `unix.Close`, HTTP 응답에 쓰는 `Fprint`, `Sync` 뒤의 디렉터리 `Close`).
+- 컴파일러가 없는 노드(도구 경로를 빈 디렉터리로 둠)로 같은 사본을 한 번 더 실행했다. 세 작업은 전과 같이 실패했고(go vet·Staticcheck `package_errors`, errcheck `errcheck_packages_unavailable`), 보고서에 "노드에 C 컴파일러가 없어 cgo 없이 분석함" 한 줄(대상 `errcheck, go-vet, staticcheck`)이 더해졌다.
 - 시간: go vet 작업 70.9초(cgo 컴파일 확인 52.7초, 빈 빌드 캐시), Staticcheck 8.1초, errcheck 4.5초다. cgo 확인이 go vet 작업 시간의 대부분이다.
 - cgo가 필요 없는 이 저장소의 사본을 바꾸기 전 main과 같은 설정으로 두 번씩 실행했다. 발견(errcheck 912, Staticcheck 276, go vet 1, gofmt 2), 작업 상태, 처리한 파일 1,405개, 한계(`cgo_disabled`)가 같았고 cgo 실행은 없었다. 두 번째 실행의 Go 작업 시간은 main 19.3·22.6·1.8초, 바꾼 뒤 20.0·24.2·1.8초(go vet·Staticcheck·errcheck)다.
 
