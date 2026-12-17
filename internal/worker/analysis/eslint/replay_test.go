@@ -60,6 +60,12 @@ func replayFiles(t *testing.T, name string) map[string]string {
 	case name == "typed-untyped":
 		return caseFiles(map[string]string{"tsconfig.json": fixGapTSConfig, "src/legacy.js": "export default { run(n) { return n; } };\n",
 			"src/main.ts": "import legacy from \"./legacy.js\";\n\nexport async function later(): Promise<number> {\n  return legacy.run(1);\n}\n"})
+	case name == "typed-generated":
+		return jststest.GeneratedModuleFiles(false)
+	case name == "typed-generated-package":
+		return jststest.GeneratedModuleWithPackageFiles()
+	case name == "typed-generated-most":
+		return jststest.MostGeneratedModuleFiles()
 	case name == "typed-deprecated":
 		return caseFiles(map[string]string{"tsconfig.json": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"commonjs\",\"moduleResolution\":\"node\",\"baseUrl\":\".\",\"lib\":[\"ES2022\"],\"strict\":true},\"include\":[\"src\"]}\n",
 			"src/main.ts": typedMain})
@@ -112,6 +118,9 @@ func TestReplayESLintCaptures(t *testing.T) {
 		{"typed-untyped", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1, "@typescript-eslint/no-unsafe-return": 1,
 			"@typescript-eslint/no-unsafe-call": 1, "@typescript-eslint/no-unsafe-member-access": 1}, 1},
 		{"typed-package-extends", "eslint-typed", true, domain.TaskFailed, ReasonConfig, map[string]int{}, -1},
+		{"typed-generated", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 4},
+		{"typed-generated-most", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
+		{"typed-generated-package", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
 		{"overlap", "eslint", false, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/no-unused-vars": 2, "no-unused-vars": 2, "no-fallthrough": 2, "no-dupe-class-members": 1}, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -128,8 +137,26 @@ func TestReplayESLintCaptures(t *testing.T) {
 				slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types")) {
 				t.Fatalf("typed-assets: limitations %v", doc.Limitations)
 			}
+			if strings.HasSuffix(c.name, "generated-package") || strings.HasSuffix(c.name, "generated-most") {
+				// A failed task lists the import of the generated module,
+				// also beside a missing package.
+				if !slices.ContainsFunc(doc.ToolErrors, func(te obsdoc.ToolError) bool {
+					return te.Kind == "dependency" && strings.Contains(te.Message, "./generated/v.js")
+				}) {
+					t.Fatalf("%s: tool errors %+v", c.name, doc.ToolErrors)
+				}
+			}
 			if untyped := slices.Contains(doc.Limitations, jsts.LimUntypedModules); untyped != (c.name == "typed-untyped") {
 				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
+			}
+			if repo := slices.Contains(doc.Limitations, jsts.LimRepositoryImports); repo != (c.name == "typed-generated") {
+				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
+			}
+			if c.name == "typed-generated" && (len(doc.ToolErrors) != 0 || len(doc.Coverage.UnitsNotAnalyzed) != 1 || doc.Coverage.Units[FileDependencyGap] != 3) {
+				t.Fatalf("typed-generated: %+v %+v %v", doc.ToolErrors, doc.Coverage.UnitsNotAnalyzed, doc.Coverage.Units)
+			}
+			if c.name == "typed-generated-most" && (len(doc.ToolErrors) == 0 || doc.ToolErrors[0].Kind != "dependency" || !slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types")) {
+				t.Fatalf("typed-generated-most: %+v %v", doc.ToolErrors, doc.Limitations)
 			}
 		})
 	}

@@ -662,3 +662,109 @@ process.stdout.write(JSON.stringify(out));`
 		}
 	}
 }
+
+// TC-1509: a repository import that does not resolve is a limit of the files
+// that import it, as for tsc: the type-aware results of those files and of the
+// files that import them (the any of the missing module reaches
+// no-unsafe-* there) are not judged, the others stay, and every result of
+// the run without the file is also a result of the run with it.
+func TestRealESLintTypedMissingGeneratedModule(t *testing.T) {
+	typed := newReal(t, true)
+	fx := packtest.NewFixture(t, "", jststest.GeneratedModuleFiles(false), domain.Scope{})
+	res := packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	missing := res
+	jststest.Capture(t, "typed-generated", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || !slices.Contains(doc.Limitations, jsts.LimRepositoryImports) || slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types") {
+		t.Fatalf("generated %s/%s %v %+v", res.Status, res.Reason, doc.Limitations, doc.ToolErrors)
+	}
+	got := map[string]bool{}
+	for _, o := range doc.Observations {
+		got[o.RuleID+" "+*o.Path] = true
+	}
+	if len(got) != 1 || !got["@typescript-eslint/require-await src/d.ts"] {
+		t.Fatalf("observations %v", got)
+	}
+	if want := []obsdoc.UnitGap{{Unit: "./generated/v.js", Path: "src/a.ts", Scope: obsdoc.UnitScopeImport, Reason: jsts.ReasonModuleNotFound}}; !slices.Equal(doc.Coverage.UnitsNotAnalyzed, want) {
+		t.Fatalf("units not analyzed %+v", doc.Coverage.UnitsNotAnalyzed)
+	}
+	if doc.Coverage.Units[FileDependencyGap] != 3 || len(doc.Coverage.ProcessedPaths) != 4 {
+		t.Fatalf("units %v processed %v", doc.Coverage.Units, doc.Coverage.ProcessedPaths)
+	}
+	fx = packtest.NewFixture(t, "", jststest.GeneratedModuleFiles(true), domain.Scope{})
+	res = packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	with, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	have := map[string]bool{}
+	for _, o := range with.Observations {
+		have[o.RuleID+" "+*o.Path] = true
+	}
+	for k := range got {
+		if !have[k] {
+			t.Fatalf("%s is a result without the generated module but not with it: %v", k, have)
+		}
+	}
+	// Why the files that import the importing file are not judged: the
+	// run's own output holds no-unsafe-* in b.ts, which does not import the
+	// missing module.
+	if n := rawRulesOf(t, missing, "b.ts"); n == 0 {
+		t.Fatal("the run without the module reports nothing in b.ts: the spread of any is not shown")
+	}
+}
+
+// rawRulesOf counts the rule messages of the file named base in the
+// eslint.check output of a task result.
+func rawRulesOf(t *testing.T, res analysis.TaskResult, base string) int {
+	t.Helper()
+	for _, e := range res.Executions {
+		if e.Name != "eslint.check" {
+			continue
+		}
+		var files []struct {
+			FilePath string `json:"filePath"`
+			Messages []struct {
+				RuleID string `json:"ruleId"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(e.Result.Stdout.Data, &files); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, f := range files {
+			if strings.HasSuffix(f.FilePath, "/"+base) {
+				for _, m := range f.Messages {
+					if strings.HasPrefix(m.RuleID, "@typescript-eslint/no-unsafe-") {
+						n++
+					}
+				}
+			}
+		}
+		return n
+	}
+	return 0
+}
+
+// TC-1510: most files affected by an unresolved repository import leave the
+// program too untyped to judge: the task fails as a dependency gap, as it did.
+func TestRealESLintTypedMostFilesMissingGeneratedModule(t *testing.T) {
+	typed := newReal(t, true)
+	fx := packtest.NewFixture(t, "", jststest.MostGeneratedModuleFiles(), domain.Scope{})
+	res := packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	jststest.Capture(t, "typed-generated-most", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 {
+		t.Fatalf("most %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
+	}
+}
+
+// TC-1512: a package that is not installed is still a dependency gap of the
+// whole type-aware program, next to a missing generated module.
+func TestRealESLintTypedPackageGapNextToGeneratedModule(t *testing.T) {
+	typed := newReal(t, true)
+	fx := packtest.NewFixture(t, "", jststest.GeneratedModuleWithPackageFiles(), domain.Scope{})
+	res := packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
+	jststest.Capture(t, "typed-generated-package", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
+		t.Fatalf("package gap %s/%s %+v %v", res.Status, res.Reason, doc.Observations, doc.Limitations)
+	}
+}

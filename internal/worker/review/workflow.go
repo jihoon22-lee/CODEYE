@@ -411,7 +411,7 @@ func (s *roleStage) supplementWorkflowChoices(routes []workflowRoute, contracts 
 	if size > s.limit().request || s.reserveCall() != nil {
 		return nil
 	}
-	reply := s.h.Caller.Review(s.ctx, s.runner, q)
+	reply := s.callModel(q)
 	call := s.recordCall(reply, size, len(s.rec.Calls)+1)
 	call.Purpose = record.WorkflowSelectionPurpose
 	call.Outcome = reply.Reason

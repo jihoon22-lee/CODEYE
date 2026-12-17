@@ -2136,6 +2136,15 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - `any`에서 이어지는 진단도 보고한다. 콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다.
   - 같은 실행에 없는 패키지가 있으면 전처럼 공백이다.
 
+- **저장소 안 파일을 찾지 못한 import는 공백이 아니라 그 파일들의 한계다**([A180](DECISIONS.md)). tsc와 type-aware ESLint는 나머지 파일의 결과를 그대로 낸다.
+  - 대상: 파일 단위 TS2307(값 import)과 `./`·`../`로 시작하는 TS2882(부수효과 import)가 스냅샷 안을 가리키고 `node_modules`를 지나지 않는 경우다. 저장소가 빌드 때 만드는 파일(`generated/…`), 빌드 산출물(`dist`), 빠뜨린 파일이 여기에 든다. 자산 파일은 위의 자산 규칙이 먼저 가른다.
+  - 공백으로 남는 것: 패키지 지정자, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`), 같은 실행의 없는 패키지(TS2591 등)와 설정 오류.
+  - 판단하지 않는 파일: import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다. 없는 모듈의 값은 `any`가 되고 `any`는 export를 따라 번진다. 실제 tsc 6.0.3에서 없는 모듈을 import한 파일과 그 파일의 export를 쓰는 파일(없는 모듈을 import하지 않는다) 둘 다 TS7006이 났고, type-aware ESLint는 둘 다 `no-unsafe-*`를 냈다.
+  - 그 파일들의 결과는 보고서에 넣지 않는다. 원시 출력에 있다. 단위 상태는 `dependency_gap`이고 처리한 파일에서 뺀다. 작업은 `succeeded`이고 한계 `repository_imports_unresolved`가 있다.
+  - 없는 모듈과 import한 파일은 envelope의 `coverage.units_not_analyzed`(scope `import`, `unit` 지정자, `path` import한 파일, `reason` `module_not_found`, 64개까지)에 있다. 보고서는 없는 모듈마다 정적 분석 공백 한 줄(`repository_import_unresolved`)을 둔다. 줄은 작업 key, 지정자, 처음 import한 파일이고 더 있으면 ` · +N`이 붙는다.
+  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면(정확히 절반은 성공) 전처럼 `failed`(`dependency_unavailable`)다. 프로그램의 대부분이 타입을 잃어 남은 결과를 성공으로 말할 수 없다. 이때 import한 파일의 TS2307은 공백 `dependency` 도구 오류로 남는다.
+  - 한계: 별칭이나 workspace 형제 패키지로 가져오는 파일은 따라가지 못한다. 닫힘은 상대 경로 문자열을 글자 그대로 읽어 주석 안의 import도 센다. 판단하지 않는 파일의 `any`와 무관한 결과도 함께 빠진다.
+  - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
 - **저장소와 다른 컴파일러 판**([A163](DECISIONS.md)). 검사한 tsc가 저장소가 고정한 TypeScript 판 줄을 벗어나면, 그 작업의 진단을 참고로 접는다. tsc 작업에만 적용한다.
   - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다. 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)이 먼저이고, 없으면 지정자가 허용하는 판이다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다).
   - **지정자.** 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor가 없거나 `x`인 판은 major다(`^0.x`는 major.minor).
@@ -2157,7 +2166,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
     - 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니다.
   - 자산은 번들러가 읽는 파일이고 import는 타입을 더하지 않는다. 그래서 프로그램의 타입은 완전하다.
   - 이 진단은 공백도 관찰도 아니다. 원시 출력에는 그대로 있다.
-  - 다음은 공백으로 남는다. 패키지 지정자, 스냅샷에 없는 파일, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)다.
+  - 다음은 공백으로 남는다. 패키지 지정자, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)다. 스냅샷에 없는 파일의 상대 경로는 저장소 안 import 규칙이 맡는다(다음 항목, [A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
   - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
   - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
@@ -2173,7 +2182,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다. `vite.config.ts`처럼 프로그램 밖 설정 파일에 ESLint가 내는 "not found in any of the provided project(s)"는 이 경우이며 한계 `files_outside_tsconfig_program`만 남기고 작업을 실패시키지 않는다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
-- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 import(자기 패키지의 `..`·`dist`)나 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).
+- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남고([A180](DECISIONS.md)), 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).
 
 ### JS/TS 규칙 문맥과 억제
 

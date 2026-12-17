@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -424,6 +426,53 @@ func appendCount(j analysis.Job, task string) error {
 		err = cerr
 	}
 	return err
+}
+
+// notSent reports a reply of a call the client never sent because the model
+// cannot be used at all (not configured, no credential, an unsupported
+// OpenCode): the request was not digested and the task ends unsupported. The
+// reasons stand for the whole run, so no later call could go out either.
+func notSent(reply opencode.Reply) bool {
+	return reply.RequestDigest == "" && failure(reply).Status == domain.TaskUnsupported
+}
+
+// callModel makes the call reserveCall recorded. A call that was never sent
+// (notSent) is taken back from the count: it used nothing of the ceiling,
+// and counting it ended the budget of a run without a model before its last
+// slices (a slice past the ceiling ended review_budget_exhausted, not
+// model_not_configured).
+func (s *roleStage) callModel(q opencode.Request) opencode.Reply {
+	reply := s.h.Caller.Review(s.ctx, s.runner, q)
+	if notSent(reply) {
+		s.uncountCall()
+	}
+	return reply
+}
+
+// uncountCall removes the task's latest line from the count file. Appends
+// happen under the ledger's lock, so the rewrite takes it too; without a
+// ledger the tasks run one after another.
+func (s *roleStage) uncountCall() {
+	if l := ledgerOf(s.ctx); l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+	}
+	b, err := readBounded(callsPath(s.j), 64<<10)
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(b), "\n")
+	key := s.counterKey()
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i] == key {
+			lines = append(lines[:i], lines[i+1:]...)
+			break
+		}
+	}
+	tmp := callsPath(s.j) + ".tmp"
+	if os.WriteFile(tmp, []byte(strings.Join(lines, "\n")), 0o600) == nil {
+		_ = os.Rename(tmp, callsPath(s.j))
+	}
 }
 
 // callsBelow is the one check of the call ceiling: whether the calls of the

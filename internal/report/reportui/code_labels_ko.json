@@ -350,6 +350,7 @@
     "lockfile_format_unsupported": "읽지 않는 lockfile 형식(yarn 2 이상, bun, poetry.lock, Pipfile 등)만 있어 받지 않음 (미지원)",
     "lockfile_missing": "Cargo.lock이 없고 분석은 --locked 오프라인이라 생성하지 않음 (설정 오류)",
     "failed_typecheck": "타입 검사에 실패함 (분석 공백)",
+    "module_not_found": "저장소 파일을 가리키는 import를 찾지 못함 (분석 공백)",
     "imports_failed_package": "타입 검사에 실패한 패키지를 import해서 함께 뺌 (분석 공백)",
     "lockfile_not_frozen": "lockfile이 package.json과 달라 고정하지 않은 설치로 받음. 버전이 프로젝트와 다를 수 있음 (참고)",
     "lockfile_outdated": "lockfile이 manifest(Cargo.toml·package.json)와 맞지 않음. JS/TS는 고정하지 않은 설치를 한 번 더 시도함 (설정 오류)",
@@ -448,6 +449,7 @@
     "outside_workspace_diagnostics_dropped": "작업 사본 밖 파일에 대한 진단 본문은 저장하지 않음 (참고)",
     "package_tests_not_analyzed": "테스트 파일이 타입 검사에 실패한 패키지는 테스트 파일 없이 분석함 (분석 공백)",
     "compiler_version_differs": "저장소가 고정한 TypeScript 판(앞)과 다른 판(뒤)으로 타입 검사해 이 작업의 진단은 참고로 접음 (분석 공백)",
+    "repository_imports_unresolved": "저장소 파일을 가리키는 import 일부를 찾지 못해, 그 파일들과 이를 가져오는 파일의 결과는 판단하지 않고 나머지 파일의 결과를 냄 (분석 공백)",
     "packages_not_analyzed": "타입 검사에 실패한 패키지는 빼고 나머지 패키지를 분석함 (분석 공백)",
     "package_errors": "패키지·crate의 타입·컴파일 오류로 분석을 끝내지 못함 (실패)",
     "package_load_error": "go list가 패키지 로딩 오류를 보고해 일부 패키지를 분석하지 못함 (실패)",
@@ -813,6 +815,7 @@
     "stub_missing": "타입 스텁이 없는 패키지의 import (분석 공백)",
     "syntax_error": "구문 오류로 해석하지 못해 처리 파일에서 뺀 Python 파일 (분석 공백)",
     "test_files": "테스트 파일",
+    "import": "저장소 파일을 가리키는 import",
     "unknown": "처리 결과를 확인하지 못한 단위 (미확인)"
   },
   "upstream": {

@@ -288,3 +288,57 @@ func TestCompilerVersionDiffers(t *testing.T) {
 		}
 	}
 }
+
+// TC-1511: a succeeded tsc task that did not judge the files around imports
+// of repository files that did not resolve (coverage.units_not_analyzed with
+// scope import) is one static analysis gap per missing module, naming the
+// module and the first importing file, and the number of the others. The
+// line reads as a label, not as the code, and no Go package gap is made of
+// it.
+func TestRepositoryImportGaps(t *testing.T) {
+	tc := taskSpec{key: "tsc.m01", status: "succeeded", required: false, doc: readAnalyzerDoc(t, "../../examples/observations-tsc.json")}
+	limits := []string{"repository_imports_unresolved"}
+	for _, l := range tc.doc["limitations"].([]any) {
+		limits = append(limits, l.(string))
+	}
+	slices.Sort(limits)
+	sorted := make([]any, 0, len(limits))
+	for _, l := range limits {
+		sorted = append(sorted, l)
+	}
+	tc.doc["limitations"] = sorted
+	tc.doc["coverage"].(map[string]any)["units_not_analyzed"] = []any{
+		map[string]any{"unit": "./generated/doctor-validator.js", "path": "packages/app/src/index.ts", "scope": "import", "reason": "module_not_found"},
+		map[string]any{"unit": "./generated/doctor-validator.js", "path": "packages/app/src/suppressed.ts", "scope": "import", "reason": "module_not_found"},
+		map[string]any{"unit": "./generated/other.js", "path": "packages/app/src/util.ts", "scope": "import", "reason": "module_not_found"},
+	}
+	r := build(t, analyzerFixture(t, nil, tc).in, DefaultRegistry())
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, g := range r.Gaps {
+		switch g.Code {
+		case GapRepositoryImportUnresolved:
+			if g.Section != SectionStaticAnalysis || g.Detail != nil {
+				t.Fatalf("gap %+v", g)
+			}
+			got = append(got, deref(g.Subject))
+		case GapPackagesNotAnalyzed, GapPackageTestsNotAnalyzed:
+			t.Fatalf("an import gap became a package gap: %+v", g)
+		}
+	}
+	want := []string{"tsc.m01 · ./generated/doctor-validator.js · packages/app/src/index.ts · +1", "tsc.m01 · ./generated/other.js · packages/app/src/util.ts"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("gaps %q, want %q", got, want)
+	}
+	md := strings.ReplaceAll(string(RenderMarkdown(r, "", Korean)), `\`, "")
+	for _, w := range []string{"저장소 안에서 찾지 못한 모듈", "tsc.m01 · ./generated/doctor-validator.js · packages/app/src/index.ts · +1"} {
+		if !strings.Contains(md, w) {
+			t.Errorf("markdown lacks %q", w)
+		}
+	}
+	if strings.Contains(md, "repository_import_unresolved") {
+		t.Error("markdown shows the raw gap code")
+	}
+}

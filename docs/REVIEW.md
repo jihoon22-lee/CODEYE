@@ -975,7 +975,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - [단서 후속 조사](#단서-후속-조사)는 상한의 약 10분의 1을 자기 몫으로 따로 받고, 다른 작업은 그 몫을 뺀 상한을 쓴다([후속 조사 계획과 호출 상한](#후속-조사-계획과-호출-상한)).
   - [도구 진단 분류](#도구-진단-분류) slot은 계획의 끝, 후속 조사와 `review.contract` 뒤에서 같은 상한의 나머지와 분류 몫을 쓴다.
 - slice는 조사와 확인을 위해 두 호출이 남아 있을 때 시작한다. 조사 재시도는 확인에 쓸 한 호출을 보존한다. 후보가 없는 slot은 검증 호출 없이 완료된다. 형식 복구도 같은 상한을 쓰며, 호출을 남김없이 써야 하는 검토는 기존 복구 횟수보다 일찍 종료할 수 있다. 승인되지 않은 slot은 `budget_exhausted`(`review_budget_exhausted`)로 기록한다. 선택적 `review.contract`도 같은 계수의 잔여 호출을 사용한다.
-- 계수 파일(`review.calls`)은 attempt의 scratch에 둔다. 모든 모델 요청은 호출 전에 상한을 판단하고, 승인되면 task 키 한 줄을 기록한 뒤 호출한다. 계수를 읽거나 쓰지 못하면 해당 호출은 `review_call_count_failed`로 끝난다.
+- 계수 파일(`review.calls`)은 attempt의 scratch에 둔다. 모든 모델 요청은 호출 전에 상한을 판단하고, 승인되면 task 키 한 줄을 기록한 뒤 호출한다. 요청을 보내지 않은 호출(요청 digest가 없고 `unsupported`로 끝나는 답: 모델 미설정, 키 없음)은 호출이 끝난 뒤 그 task의 마지막 한 줄을 지운다. 보내지 않은 호출은 상한을 쓰지 않으므로, 모델을 쓸 수 없는 실행의 slice는 모두 `model_not_configured`다([A180](DECISIONS.md)). 계수를 읽거나 쓰지 못하면 해당 호출은 `review_call_count_failed`로 끝난다.
 
 **함께 실행하는 단위.** 전체 역할 다섯 개, `review.leads`, `review.scope`는 계획 순서대로 하나씩 실행한다. 그 뒤의 독립 단위는 정해진 병렬도까지 함께 실행한다. 단위는 모듈 slice 단위(`review.investigate.sNNN` → `review.leads.sNNN` → `review.verify.sNNN`), `review.contract`, 분류 쌍(`review.triage.tNNN` → `review.verify.tNNN`)이다. 병렬도는 `codeye agent --review-parallel N`과 서비스 설정 `agent.model.review_parallel`로 정한다(기본 4, 1~16). [병렬 실행](../internal/worker/review/schedule.go)
 
@@ -2041,7 +2041,7 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 | 모델 전송 미승인 | `skipped_policy`(`model_source_not_approved`) |
 | 서비스가 run을 시작한 사람에게 AI 검토를 제공하지 않음 | `skipped_policy`(`model_review_not_offered`) |
 | slice에 보낼 파일이 없음 | `skipped_policy`(`no_review_scope`) |
-| 호출 상한으로 slice 거절 | `budget_exhausted`(`review_budget_exhausted`) |
+| 호출 상한으로 slice 거절(보낸 호출만 센다. 모델이 없으면 거절하지 않는다) | `budget_exhausted`(`review_budget_exhausted`) |
 | 호출 계수를 쓰거나 읽지 못함 | `failed`(`review_call_count_failed`) |
 | 작업 하나의 호출 상한(역할 3회, `review.contract` 2회)을 넘는 호출 | `failed`(`review_call_cap_exceeded`), 호출하지 않음 |
 | 앞 역할 미수락 | `skipped_policy`(`dependency_failed`) |
