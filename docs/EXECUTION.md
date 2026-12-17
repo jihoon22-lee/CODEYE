@@ -47,7 +47,7 @@
 - Maven·Gradle wrapper가 빌드 도구를 내려받는 경로는 사용하지 않는다.
 - SpotBugs의 정적 컴파일에 쓸 JAR의 출처와 해시는 별도의 [Java 로컬 클래스패스](ANALYZERS.md#java-로컬-클래스패스)에서 설정한다.
 
-의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 의존성 받기는 `tsconfig.json`이 있는 모듈이 있는 설치 루트에서만 실행하므로(`no_dependency_consumer`), `tsconfig.json`이 없는 JS만의 프로젝트는 지금 이 사유로 끝난다.
+의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 테스트를 실행하는 노드의 의존성 받기는 `tsconfig.json`이 없어도, 설치 루트가 맡는 패키지에 실행할 테스트 스크립트가 있으면 설치한다([A176](DECISIONS.md)). 테스트 없는 분석에서는 `tsconfig.json`이 있는 모듈만 받는다.
 
 JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필요한 작업은 파일 선택만으로 실행 범위를 넓히지 않는다. Playwright의 브라우저가 필요한 테스트는 노드에 브라우저와 실행에 필요한 라이브러리가 준비되어 있어야 한다.
 

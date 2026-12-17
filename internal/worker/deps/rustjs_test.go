@@ -11,6 +11,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -782,4 +783,87 @@ func same(a, b string) bool {
 	ra, errA := filepath.EvalSymlinks(a)
 	rb, errB := filepath.EvalSymlinks(b)
 	return errA == nil && errB == nil && ra == rb
+}
+
+// A test run installs the dependencies of an install root that serves a
+// package whose test script it executes, with or without a tsconfig.json;
+// the analysis without tests installs for tsconfig modules only.
+func TestJSFetchConsumersWithTestScripts(t *testing.T) {
+	plain := `{"name":"app","scripts":{"test":"jest"},"dependencies":{"is-number":"7.0.0"}}`
+	member := func(script string) string {
+		return `{"name":"m","scripts":{` + script + `},"dependencies":{"is-number":"7.0.0"}}`
+	}
+	rootNoScript := `{"name":"mono","private":true,"workspaces":["packages/*"],"dependencies":{"is-number":"7.0.0"}}`
+	tools := jsTools(t)
+	analysisCfg := tools
+	testCfg := tools
+	testCfg.JSTests = true
+	testOnly := testCfg
+	testOnly.JSConsumer = false
+	for name, tc := range map[string]struct {
+		files                      map[string]string
+		analysis, tests, testsOnly bool
+	}{
+		"plain js with a test script":        {map[string]string{"package.json": plain, "a.js": ""}, false, true, true},
+		"plain js without a test script":     {map[string]string{"package.json": `{"name":"a","dependencies":{"is-number":"7.0.0"}}`, "a.js": ""}, false, false, false},
+		"empty test script":                  {map[string]string{"package.json": `{"name":"a","scripts":{"test":" ","build":"tsc"},"dependencies":{"is-number":"7.0.0"}}`, "a.js": ""}, false, false, false},
+		"module script runs":                 {map[string]string{"package.json": member(`"test:integration":"node --test"`), "a.js": ""}, false, true, true},
+		"tsconfig without a test script":     {map[string]string{"package.json": pkgJSON, "tsconfig.json": "{}", "a.ts": ""}, true, true, false},
+		"tsconfig with a test script":        {map[string]string{"package.json": `{"name":"a","scripts":{"test":"jest"},"dependencies":{"is-number":"7.0.0"}}`, "tsconfig.json": "{}", "a.ts": ""}, true, true, true},
+		"workspace, script only in a member": {map[string]string{"package.json": rootNoScript, "package-lock.json": npmLock, "packages/a/package.json": member(`"test":"vitest"`), "packages/a/a.js": ""}, false, true, true},
+		"workspace, script only in the root": {map[string]string{"package.json": `{"name":"mono","private":true,"scripts":{"test":"jest"},"workspaces":["packages/*"],"dependencies":{"is-number":"7.0.0"}}`, "package-lock.json": npmLock, "packages/a/package.json": `{"name":"a"}`, "packages/a/a.js": ""}, false, true, true},
+		"workspace, no script anywhere":      {map[string]string{"package.json": rootNoScript, "package-lock.json": npmLock, "packages/a/package.json": member(`"build":"tsc"`), "packages/a/a.js": ""}, false, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, c := range []struct {
+				label string
+				cfg   Config
+				want  bool
+			}{{"analysis", analysisCfg, tc.analysis}, {"tests", testCfg, tc.tests}, {"tests only", testOnly, tc.testsOnly}} {
+				job, _ := jsJob(t, tc.files)
+				ran := false
+				r := &fakeRunner{fn: jsScript(func(executor.Spec) executor.Result { ran = true; return exited(0, "", "") })}
+				res := handler(t, c.cfg).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
+				if c.want {
+					if res.Status != domain.TaskSucceeded {
+						t.Fatalf("%s: result %s/%s, want installed", c.label, res.Status, res.Reason)
+					}
+					continue
+				}
+				if res.Status != domain.TaskSkippedPolicy || res.Reason != depdoc.ReasonNoDependencyConsumer || ran {
+					t.Fatalf("%s: result %s/%s (installed %v), want %s", c.label, res.Status, res.Reason, ran, depdoc.ReasonNoDependencyConsumer)
+				}
+			}
+		})
+	}
+}
+
+// A package that only some files of the scope name is not run, so its
+// install root has no test consumer; a nested root's packages belong to it.
+func TestJSTestConsumerScopeAndNestedRoots(t *testing.T) {
+	files := map[string]string{
+		"package.json": `{"name":"mono","private":true}`, "package-lock.json": npmLock, "r.js": "",
+		"svc/package.json": `{"name":"svc","scripts":{"test":"jest"}}`, "svc/package-lock.json": npmLock, "svc/s.js": "",
+	}
+	job, _ := jsJob(t, files)
+	roots, _, err := jsts.InstallRoots(job.Snapshot.Manifest, job.Scope)
+	if err != nil || len(roots) != 2 {
+		t.Fatalf("roots %+v, %v", roots, err)
+	}
+	pkgs, _, err := jsts.TestPackages(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jsts.RunsTests(roots, roots[0], pkgs) || !jsts.RunsTests(roots, roots[1], pkgs) {
+		t.Fatal("the nested root's test script belongs to the nested root only")
+	}
+	scoped := job
+	scoped.Scope = domain.Scope{Kind: "paths", Paths: []string{"svc/s.js"}}
+	roots, _, _ = jsts.InstallRoots(scoped.Snapshot.Manifest, scoped.Scope)
+	pkgs, _, _ = jsts.TestPackages(scoped)
+	for _, r := range roots {
+		if jsts.RunsTests(roots, r, pkgs) {
+			t.Fatalf("a package the scope names only in part is not run: %+v", r)
+		}
+	}
 }

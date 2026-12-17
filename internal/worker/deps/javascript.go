@@ -87,6 +87,14 @@ func (JSFetcher) Plan(job analysis.Job) ([]Module, error) {
 	return withOmissions(out, omitted), nil
 }
 
+// jsTestConsumer reports whether a test run executes a script of a package
+// the install root serves (jsts.RunsTests, the same script selection the
+// test run uses).
+func jsTestConsumer(job analysis.Job, roots []jsts.InstallRoot, root jsts.InstallRoot) bool {
+	pkgs, _, err := jsts.TestPackages(job)
+	return err == nil && jsts.RunsTests(roots, root, pkgs)
+}
+
 // jsManager is the package manager an install root uses.
 type jsManager struct {
 	name     string
@@ -176,13 +184,18 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 	if root.Dir == "" {
 		return fail(domain.TaskFailed, depdoc.StateFailed, analysis.ReasonHandlerError)
 	}
-	// Only tsc and type-aware ESLint resolve modules; they run on modules
-	// with a tsconfig.json.
+	// tsc and type-aware ESLint resolve modules; they run on modules with a
+	// tsconfig.json. A test run also reads the packages when the root serves
+	// a package whose test script it executes.
 	consumer := false
 	for _, mod := range root.Modules {
 		consumer = consumer || mod.TSConfig
 	}
-	if !consumer || !cfg.JSConsumer {
+	consumer = consumer && cfg.JSConsumer
+	if !consumer && cfg.JSTests {
+		consumer = jsTestConsumer(job, roots, root)
+	}
+	if !consumer {
 		return fail(domain.TaskSkippedPolicy, depdoc.StateSkipped, depdoc.ReasonNoDependencyConsumer)
 	}
 	files := govet.IncludedFiles(job.Snapshot.Manifest)

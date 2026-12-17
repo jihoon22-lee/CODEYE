@@ -559,6 +559,7 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 			// The test suites can consume dependencies on nodes without a
 			// separately configured type checker.
 			testCfg.JSConsumer = true
+			testCfg.JSTests = true
 			testCfg.PythonConsumers = true
 			testCfg.RustConsumer = true
 			testDeps, err := deps.Wrap(generated, testCfg, deps.Fetchers()...)
