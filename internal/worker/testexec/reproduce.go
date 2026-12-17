@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,6 +61,10 @@ const (
 	ReachConfirmed   = "confirmed"
 	ReachMissing     = "missing"
 	ReachUnavailable = "unavailable"
+	// reachAbsent: a readable coverage record without the cited file (the
+	// run never loaded it). The baseline reads it as no lines; run 1 as
+	// unavailable.
+	reachAbsent = "absent"
 )
 
 // States of the named test in one run, read from the runner's report.
@@ -103,6 +108,17 @@ func passedOnZero(state string, res executor.Result) string {
 		return TestExitNonZero
 	}
 	return state
+}
+
+// runScratch is the directory of one execution's outputs and writable
+// state (its HOME and TMPDIR are made inside it): run n, 0 being the
+// baseline, or the preparation for n < 0. It is emptied before each
+// execution, so nothing passes from one execution to the next through it.
+func runScratch(scratch string, n int) string {
+	if n < 0 {
+		return filepath.Join(scratch, "prepare")
+	}
+	return filepath.Join(scratch, "run-"+strconv.Itoa(n))
 }
 
 // writeExecution records one execution (a variable for the record-failure
@@ -310,23 +326,11 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	}
 	dir := filepath.Join(workspace, filepath.FromSlash(t.moduleDir))
 	base := t.spec
-	base.WorkspaceRoot, base.Dir, base.TempParent = workspace, dir, scratch
+	base.WorkspaceRoot, base.Dir = workspace, dir
 	base.ProtectedRoots = []string{job.Snapshot.SnapshotDir}
 	base.Timeout, base.StdoutLimit, base.StderrLimit = reproductionTimeout, 8<<20, 2<<20
 	base.Redact = append(base.Redact, govet.RedactForms([]string{workspace, job.Snapshot.SnapshotDir, job.Scratch, base.Executable, r.h.tools.GoModCache, r.h.tools.DependencyCacheRoot})...)
 	launched := false
-	// run executes one command and records it. The caller checks the
-	// result with stop before it looks at recorded, so a cancellation, a
-	// timeout or an uncertain cleanup is never hidden by a failed record.
-	run := func(name string, spec executor.Spec) (executor.Result, bool) {
-		res := runner.Run(ctx, spec)
-		ex, err := writeExecution(scratch, name, res)
-		if err != nil {
-			return res, false
-		}
-		out.Executions = append(out.Executions, ex)
-		return res, true
-	}
 	// stop ends the run when an execution was cancelled, timed out, could
 	// not be cleaned up, did not start or was not recorded.
 	stop := func(res executor.Result, recorded bool) (Reproduction, bool) {
@@ -345,13 +349,40 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 		}
 		return Reproduction{}, false
 	}
-	probe, _, ok := r.h.isolate(base, filepath.Join(scratch, "isolation.started"))
+	// ended is set by execute when an execution ends the reproduction.
+	var ended *Reproduction
+	// execute runs one command in its own run directory, records it and
+	// judges its cleanup, cancellation, time limit and record at once, so
+	// no step can look at a result that did not end cleanly. ok is false
+	// when it ended the reproduction (ended is set).
+	execute := func(n int, name string, spec executor.Spec) (executor.Result, bool) {
+		spec.TempParent = runScratch(scratch, n)
+		res := runner.Run(ctx, spec)
+		ex, err := writeExecution(scratch, name, res)
+		if err == nil {
+			out.Executions = append(out.Executions, ex)
+		}
+		if o, done := stop(res, err == nil); done {
+			ended = &o
+			return res, false
+		}
+		return res, true
+	}
+	// fresh empties run n's directory; no test process is alive then.
+	fresh := func(n int) bool {
+		d := runScratch(scratch, n)
+		return os.RemoveAll(d) == nil && os.Mkdir(d, 0o700) == nil
+	}
+	if !fresh(-1) {
+		return end(domain.TaskFailed, "scratch_unavailable")
+	}
+	probe, _, ok := r.h.isolate(base, filepath.Join(runScratch(scratch, -1), "isolation.started"))
 	if !ok {
 		return end(domain.TaskUnsupported, isolationUnavailable)
 	}
-	res, recorded := run("reproduce.isolation", probe)
-	if o, done := stop(res, recorded); done {
-		return o
+	res, ok := execute(-1, "reproduce.isolation", probe)
+	if !ok {
+		return *ended
 	}
 	if !pack.ExitedZero(&res) {
 		return end(domain.TaskUnsupported, isolationUnavailable)
@@ -369,32 +400,23 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 		sum := sha256.Sum256(contents[rel])
 		written[rel] = hex.EncodeToString(sum[:])
 	}
-	isolatedRun := func(name string, args []string, env map[string]string) (executor.Result, bool, bool) {
-		spec := base
-		spec.Args, spec.Env = args, env
-		marker := filepath.Join(scratch, name+".started")
-		_, command, _ := r.h.isolate(spec, marker)
-		res, recorded := run(name, command)
-		if testLaunched(marker) && !launched {
-			launched = true
-			out.Limitations = append(out.Limitations, pack.LimRepositoryCodeExecuted)
-		}
-		return res, recorded, testLaunched(marker)
-	}
 	if t.prepare != nil {
-		// The preparation runs a tool command, not repository code.
-		var last executor.Result
-		lastRecorded := true
+		// The preparation runs tool commands, not repository code.
 		reason, ok := t.prepare(func(name string, args []string, timeout time.Duration) (executor.Result, bool) {
-			spec := base
-			spec.Args, spec.Env, spec.Timeout = args, t.env(0), timeout
-			last, lastRecorded = run(name, spec)
-			return last, lastRecorded
-		})
-		if !ok {
-			if o, done := stop(last, lastRecorded); done {
-				return o
+			env := t.env(-1)
+			if env == nil {
+				o := end(domain.TaskFailed, "scratch_unavailable")
+				ended = &o
+				return executor.Result{}, false
 			}
+			spec := base
+			spec.Args, spec.Env, spec.Timeout = args, env, timeout
+			return execute(-1, name, spec)
+		})
+		if ended != nil {
+			return *ended
+		}
+		if !ok {
 			switch reason {
 			case "":
 				reason = analysis.ReasonHandlerError
@@ -412,30 +434,68 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 			return end(status, reason)
 		}
 	}
-	// testRun runs run n (0 is the baseline) and reads the named test's
-	// state; a non-empty outcome ends the reproduction.
-	testRun := func(n int, name string) (string, Reproduction, bool) {
-		res, recorded, started := isolatedRun(name, t.args(n), t.env(n))
-		if o, done := stop(res, recorded); done {
-			return "", o, true
+	// testRun runs run n (0 is the baseline) in an emptied run directory,
+	// reads the named test's state and then its reach before anything else
+	// runs; done ends the reproduction.
+	testRun := func(n int, name string) (string, ReproductionReach, bool) {
+		if !fresh(n) {
+			o := end(domain.TaskFailed, "scratch_unavailable")
+			ended = &o
+			return "", ReproductionReach{}, true
+		}
+		args, env := t.args(n), t.env(n)
+		if args == nil || env == nil {
+			o := end(domain.TaskFailed, "scratch_unavailable")
+			ended = &o
+			return "", ReproductionReach{}, true
+		}
+		spec := base
+		spec.Args, spec.Env = args, env
+		marker := filepath.Join(runScratch(scratch, n), "started")
+		_, command, _ := r.h.isolate(spec, marker)
+		res, ok := execute(n, name, command)
+		started := testLaunched(marker)
+		if started && !launched {
+			launched = true
+			out.Limitations = append(out.Limitations, pack.LimRepositoryCodeExecuted)
+		}
+		if !ok {
+			return "", ReproductionReach{}, true
 		}
 		if !started {
-			return "", end(domain.TaskUnsupported, isolationUnavailable), true
+			o := end(domain.TaskUnsupported, isolationUnavailable)
+			ended = &o
+			return "", ReproductionReach{}, true
 		}
 		state := passedOnZero(t.classify(n, res), res)
+		reach := t.reach(n)
 		if !intact() {
-			return state, end(domain.TaskFailed, ReproductionWorkspaceChanged), true
+			o := end(domain.TaskFailed, ReproductionWorkspaceChanged)
+			ended = &o
+			return state, reach, true
 		}
-		return state, Reproduction{}, false
+		return state, reach, false
+	}
+	// The baseline runs first, before the model's test has run at all, so
+	// nothing the test leaves behind can change what the baseline covers.
+	var baseState string
+	var baseReach ReproductionReach
+	if t.baselinePath != "" {
+		var done bool
+		baseState, baseReach, done = testRun(0, "reproduce.baseline")
+		if done {
+			out.Status, out.Outcome = ended.Status, ended.Outcome
+			return out
+		}
 	}
 	for n := 1; n <= 2; n++ {
 		name := "reproduce.run." + string(rune('0'+n))
-		state, o, done := testRun(n, name)
+		state, reach, done := testRun(n, name)
 		if state != "" {
 			out.Runs = append(out.Runs, ReproductionRun{Execution: name, Test: state})
 		}
 		if done {
-			out.Status, out.Outcome = o.Status, o.Outcome
+			out.Status, out.Outcome = ended.Status, ended.Outcome
 			return out
 		}
 		if state == TestExitNonZero {
@@ -462,14 +522,11 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 		default:
 			return end(domain.TaskFailed, ReproductionNotRun)
 		}
-		reach := t.reach(1)
+		if reach.State == reachAbsent {
+			reach = ReproductionReach{State: ReachUnavailable}
+		}
 		if t.baselinePath != "" && reach.State == ReachConfirmed {
-			bstate, o, done := testRun(0, "reproduce.baseline")
-			if done {
-				out.Status, out.Outcome = o.Status, o.Outcome
-				return out
-			}
-			reach = withoutBaseline(reach, bstate, t.reach(0))
+			reach = withoutBaseline(reach, baseState, baseReach)
 		}
 		out.Reach = reach
 		out.Reach.Path, out.Reach.Start, out.Reach.End = req.CitedPath, req.CitedStart, req.CitedEnd
@@ -488,9 +545,10 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 
 // withoutBaseline removes from reach the cited lines the baseline run also
 // executed. A baseline that did not pass or has no readable record leaves
-// the reach unavailable.
+// the reach unavailable; one that never loaded the cited file executed
+// none of its lines.
 func withoutBaseline(reach ReproductionReach, state string, baseline ReproductionReach) ReproductionReach {
-	if state != TestPassed || baseline.State == ReachUnavailable {
+	if state != TestPassed || baseline.State == ReachUnavailable || baseline.State == "" {
 		return ReproductionReach{State: ReachUnavailable}
 	}
 	var lines []int

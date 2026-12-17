@@ -71,11 +71,7 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 	// imports run on loading is not counted as the test's.
 	t.baselinePath = path.Join(path.Dir(req.CitedPath), "codeye-reproduction-baseline.test"+ext)
 	t.baseline = javascriptFile(p.runner, module, imports, reproductionBaselineName, "")
-	checker := filepath.Join(scratch, "codeye_shape.cjs")
-	if err := os.WriteFile(checker, []byte(javascriptShapeChecker), 0o600); err != nil {
-		t.unsupported = "scratch_unavailable"
-		return t
-	}
+	checker := filepath.Join(runScratch(scratch, -1), "codeye_shape.cjs")
 	syntax := "js"
 	switch ext {
 	case ".ts", ".mts", ".cts":
@@ -115,8 +111,8 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 	env := nativeEnv(joinPath([]string{filepath.Dir(r.h.tools.Node)}, r.h.toolPath()))
 	env["npm_config_offline"], env["npm_config_audit"], env["npm_config_fund"], env["CI"] = "true", "false", "false", "true"
 	t.spec = executor.Spec{Executable: r.h.tools.Node}
-	report := func(n int) string { return filepath.Join(scratch, "report-"+strconv.Itoa(n)+".json") }
-	coverage := func(n int) string { return filepath.Join(scratch, "coverage-"+strconv.Itoa(n)) }
+	report := func(n int) string { return filepath.Join(runScratch(scratch, n), "report.json") }
+	coverage := func(n int) string { return filepath.Join(runScratch(scratch, n), "coverage") }
 	pattern := func(n int) string { return "^" + title(n) + "$" }
 	vitestCoverage := p.runner == "vitest" && hasPackage(workspace, dir, "@vitest/coverage-v8")
 	t.env = func(n int) map[string]string {
@@ -127,8 +123,6 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		return e
 	}
 	t.args = func(n int) []string {
-		os.Remove(report(n))
-		os.RemoveAll(coverage(n))
 		switch p.runner {
 		case "jest":
 			return []string{r.h.tools.Npm, "--offline", "run", p.args[0], "--", "--json", "--outputFile=" + report(n), "--runTestsByPath", testArg(n),
@@ -147,6 +141,9 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		return []string{"--test", "--test-reporter=tap", "--test-name-pattern=" + pattern(n), testFile(n)}
 	}
 	t.prepare = func(run func(string, []string, time.Duration) (executor.Result, bool)) (string, bool) {
+		if os.WriteFile(checker, []byte(javascriptShapeChecker), 0o600) != nil {
+			return "", false
+		}
 		res, ok := run("reproduce.javascript-shape", []string{"--no-warnings", "--expose-internals", checker, testFile(1), ReproductionTestName, syntax}, 20*time.Second)
 		if !ok || res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != 0 {
 			return "", false
@@ -163,15 +160,15 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		if p.runner == "node-test" {
 			return classifyTAP(res, title(n))
 		}
-		return classifyJestReport(scratch, filepath.Base(report(n)), testFile(n), title(n), res)
+		return classifyJestReport(runScratch(scratch, n), "report.json", testFile(n), title(n), res)
 	}
 	source, _ := govet.ReadSnapshotFile(job.Snapshot.SnapshotDir, req.CitedPath)
 	t.reach = func(n int) ReproductionReach {
 		switch {
 		case p.runner == "node-test":
-			return v8Reach(scratch, filepath.Base(coverage(n)), cited, source, module, req.CitedStart, req.CitedEnd)
+			return v8Reach(runScratch(scratch, n), "coverage", cited, source, module, req.CitedStart, req.CitedEnd)
 		case p.runner == "jest" || vitestCoverage:
-			return istanbulReach(scratch, filepath.Join(filepath.Base(coverage(n)), "coverage-final.json"), cited, req.CitedStart, req.CitedEnd)
+			return istanbulReach(runScratch(scratch, n), filepath.Join("coverage", "coverage-final.json"), cited, req.CitedStart, req.CitedEnd)
 		}
 		return ReproductionReach{State: ReachUnavailable}
 	}
@@ -488,7 +485,7 @@ func istanbulReach(scratch, name, cited string, start, end int) ReproductionReac
 		}
 		return reachOf(executed, start, end)
 	}
-	return ReproductionReach{State: ReachUnavailable}
+	return ReproductionReach{State: reachAbsent}
 }
 
 // narrower reports whether a spans fewer lines than b, or as many lines and
@@ -555,7 +552,7 @@ func v8Reach(scratch, dir, cited string, source []byte, module bool, start, end 
 		}
 	}
 	if !seen {
-		return ReproductionReach{State: ReachUnavailable}
+		return ReproductionReach{State: reachAbsent}
 	}
 	offsets := lineOffsets(string(source))
 	executed := map[int]bool{}

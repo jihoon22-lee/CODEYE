@@ -8,7 +8,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -67,13 +66,17 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 	if cache == "" {
 		cache = filepath.Join(scratch, "mod-cache")
 	}
-	env := r.h.goTool.Env(filepath.Join(scratch, "go-cache"), filepath.Join(scratch, "gopath"), cache)
-	if err := govet.DisableTelemetry(env, filepath.Join(scratch, "config")); err != nil {
-		t.unsupported = "scratch_unavailable"
-		return t
-	}
+	// The build cache and the module cache are keyed by content and
+	// shared; GOPATH and the go command's configuration are the run's own.
 	t.spec = executor.Spec{Executable: r.h.goTool.Executable()}
-	t.env = func(int) map[string]string { return copyEnv(env) }
+	t.env = func(n int) map[string]string {
+		run := runScratch(scratch, n)
+		env := r.h.goTool.Env(filepath.Join(scratch, "go-cache"), filepath.Join(run, "gopath"), cache)
+		if err := govet.DisableTelemetry(env, filepath.Join(run, "config")); err != nil {
+			return nil
+		}
+		return env
+	}
 	rel := "."
 	if mod.ModuleDir != "." {
 		rel = strings.TrimPrefix(pkgDir, mod.ModuleDir+"/")
@@ -93,16 +96,13 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 	if rel == "." {
 		pattern = "."
 	}
-	coverName := func(n int) string { return "cover-" + strconv.Itoa(n) + ".out" }
-	cover := func(n int) string { return filepath.Join(scratch, coverName(n)) }
 	t.args = func(n int) []string {
-		os.Remove(cover(n))
 		name := goReproductionName
 		if n == 0 {
 			name = goBaselineName
 		}
 		return []string{"test", "-json", "-vet=off", "-count=1", "-timeout=150s", "-run", "^" + name + "$",
-			"-covermode=set", "-coverprofile=" + cover(n), pattern}
+			"-covermode=set", "-coverprofile=" + filepath.Join(runScratch(scratch, n), "cover.out"), pattern}
 	}
 	testRel := strings.TrimPrefix(t.testPath, mod.ModuleDir+"/")
 	if mod.ModuleDir == "." {
@@ -138,7 +138,7 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 		if modulePath == "" {
 			return ReproductionReach{State: ReachUnavailable}
 		}
-		return goReach(scratch, coverName(n), modulePath+"/"+citedRel, req.CitedStart, req.CitedEnd)
+		return goReach(runScratch(scratch, n), "cover.out", modulePath+"/"+citedRel, req.CitedStart, req.CitedEnd)
 	}
 	return t
 }

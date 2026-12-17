@@ -126,11 +126,11 @@ func TestReproductionOfAGoClaim(t *testing.T) {
 	if len(got.Checks) != 5 || slices.ContainsFunc(got.Checks, func(c ReproductionCheck) bool { return !c.Passed }) {
 		t.Fatalf("checks %+v", got.Checks)
 	}
-	if !slices.Equal(runNames(got), []string{"reproduce.isolation", "reproduce.go-module", "reproduce.run.1", "reproduce.baseline", "reproduce.run.2"}) ||
+	if !slices.Equal(runNames(got), []string{"reproduce.isolation", "reproduce.go-module", "reproduce.baseline", "reproduce.run.1", "reproduce.run.2"}) ||
 		!slices.Contains(got.Limitations, "repository_code_executed") {
 		t.Fatalf("executions %v, limitations %v", runNames(got), got.Limitations)
 	}
-	run := got.Executions[2].Result
+	run := got.Executions[3].Result
 	if !slices.Contains(run.Command.Argv, "^TestCodeyeReproduction$") || run.Cleanup != executor.CleanupConfirmed {
 		t.Fatalf("run %+v", run.Command.Argv)
 	}
@@ -543,13 +543,17 @@ func TestReproductionInPythonAndJavaScript(t *testing.T) {
 		"python no lines":  pythonReach(dir, filepath.Base(writeFile(t, dir, "empty.json", "{}")), 1, 2),
 		"istanbul missing": istanbulReach(dir, "none", "/x/calc.js", 1, 2),
 		"istanbul garbled": istanbulReach(dir, "garbled", "/x/calc.js", 1, 2),
-		"istanbul no file": istanbulReach(dir, filepath.Base(writeFile(t, dir, "cov.json", `{"/x/other.js":{"path":"/x/other.js","statementMap":{},"s":{}}}`)), "/x/calc.js", 1, 2),
 		"v8 missing":       v8Reach(dir, "none", "/x/calc.js", []byte("a\nb\n"), false, 1, 2),
 		"v8 garbled":       v8Reach(dir, "v8", "/x/calc.js", []byte("a\nb\n"), false, 1, 2),
 	} {
 		if reach.State != ReachUnavailable {
 			t.Errorf("%s: %+v", name, reach)
 		}
+	}
+	// A readable report without the cited file is absent, which run 1
+	// reads as unavailable and the baseline as no lines.
+	if r := istanbulReach(dir, filepath.Base(writeFile(t, dir, "cov.json", `{"/x/other.js":{"path":"/x/other.js","statementMap":{},"s":{}}}`)), "/x/calc.js", 1, 2); r.State != reachAbsent {
+		t.Errorf("istanbul no file: %+v", r)
 	}
 }
 
@@ -838,9 +842,11 @@ func (s *scriptedRunner) Run(ctx context.Context, spec executor.Spec) executor.R
 }
 
 // TC-1432: the cleanup state, cancellation and time limit of the execution
-// that just ended decide the outcome before its record is looked at, in the
-// isolation probe, the preparation and the runs; a cancelled context ends a
-// run as cancelled.
+// that just ended decide the outcome at once, whether its record was
+// written or not and whether the step looks successful: a preparation
+// with exit 0 and a usable answer (Go module JSON, a shape check's "ok")
+// that did not clean up is cleanup_uncertain, never reproduced. A
+// cancelled context ends a run as cancelled.
 func TestReproductionCleanupBeforeTheRecord(t *testing.T) {
 	saved := writeExecution
 	t.Cleanup(func() { writeExecution = saved })
@@ -851,33 +857,56 @@ func TestReproductionCleanupBeforeTheRecord(t *testing.T) {
 		}
 		return saved(dir, name, res)
 	}
-	uncertain := func() executor.Result {
-		r := exited(0)
-		r.Cleanup = executor.CleanupUncertain
-		return r
-	}
-	for call, name := range map[int]string{0: "reproduce.isolation", 1: "reproduce.go-module", 2: "reproduce.run.1"} {
-		failing = name
-		runner := &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{call: uncertain}}
-		got := goReproducer().Run(context.Background(), goReproductionJob(t, nil), clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), runner)
-		if got.Outcome == isolationUnavailable {
-			t.Skip("isolated loopback namespace unavailable")
+	answer := func(stdout string, status executor.Status, cleanup executor.Cleanup) func() executor.Result {
+		return func() executor.Result {
+			r := exited(0)
+			r.Status, r.Cleanup, r.Stdout.Data = status, cleanup, []byte(stdout)
+			return r
 		}
-		if got.Status != domain.TaskFailed || got.Outcome != pack.ReasonCleanupUncertain {
-			t.Fatalf("%s: %s/%s", name, got.Status, got.Outcome)
+	}
+	module := `{"Module":{"Path":"example.test/repro"},"Go":"1.22"}`
+	goReq := clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}")
+	for _, recorded := range []bool{true, false} {
+		for call, name := range map[int]string{0: "reproduce.isolation", 1: "reproduce.go-module", 2: "reproduce.baseline", 3: "reproduce.run.1"} {
+			failing = ""
+			if !recorded {
+				failing = name
+			}
+			runner := &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{call: answer(module, executor.StatusExited, executor.CleanupUncertain)}}
+			got := goReproducer().Run(context.Background(), goReproductionJob(t, nil), goReq, runner)
+			if got.Outcome == isolationUnavailable {
+				t.Skip("isolated loopback namespace unavailable")
+			}
+			if got.Status != domain.TaskFailed || got.Outcome != pack.ReasonCleanupUncertain {
+				t.Fatalf("%s (recorded %v): %s/%s", name, recorded, got.Status, got.Outcome)
+			}
 		}
 	}
 	failing = ""
+	runner := &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{1: answer(module, executor.StatusTimedOut, executor.CleanupConfirmed)}}
+	if got := goReproducer().Run(context.Background(), goReproductionJob(t, nil), goReq, runner); got.Status != domain.TaskTimedOut || got.Outcome != ReproductionTimeout {
+		t.Fatalf("preparation timed out: %s/%s", got.Status, got.Outcome)
+	}
+	py := pythonReproducer(t)
+	runner = &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{1: answer("ok\n", executor.StatusExited, executor.CleanupUncertain)}}
+	got := py.Run(context.Background(), pythonReproductionJob(t), pyRequest("review.reproduce.r01", "self.assertEqual(clamp(10, 0, 5), 0)", "from pkg.calc import clamp"), runner)
+	if got.Status != domain.TaskFailed || got.Outcome != pack.ReasonCleanupUncertain || len(got.Runs) != 0 {
+		t.Fatalf("python shape: %s/%s", got.Status, got.Outcome)
+	}
+	js := NewReproducer(Config{Node: lookNode(t)})
+	runner = &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{1: answer("ok\n", executor.StatusExited, executor.CleanupUncertain)}}
+	got = js.Run(context.Background(), nodeTestJob(t, nil), jsRequest("review.reproduce.r01", "assert.equal(clamp(10, 0, 5), 0);", "const { clamp } = require(\"./calc\");"), runner)
+	if got.Status != domain.TaskFailed || got.Outcome != pack.ReasonCleanupUncertain || len(got.Runs) != 0 {
+		t.Fatalf("javascript shape: %s/%s", got.Status, got.Outcome)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	runner := &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{2: func() executor.Result {
+	runner = &scriptedRunner{real: &executor.Executor{}, at: map[int]func() executor.Result{3: func() executor.Result {
 		cancel()
 		return executor.Result{Status: executor.StatusCancelled, Cleanup: executor.CleanupConfirmed}
 	}}}
-	got := goReproducer().Run(ctx, goReproductionJob(t, nil), clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), runner)
-	if got.Outcome == isolationUnavailable {
-		t.Skip("isolated loopback namespace unavailable")
-	}
+	got = goReproducer().Run(ctx, goReproductionJob(t, nil), goReq, runner)
 	if got.Status != domain.TaskCancelled || got.Outcome != pack.ReasonCancelled {
 		t.Fatalf("cancelled: %s/%s", got.Status, got.Outcome)
 	}

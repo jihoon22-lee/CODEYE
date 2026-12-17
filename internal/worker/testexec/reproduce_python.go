@@ -20,10 +20,12 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// reachWrapper is fixed platform text, written to the run's scratch and run
-// by the operator's interpreter: it records the cited lines executed in
-// function bodies of the cited file while the platform's test function is
-// running (sys.monitoring, or a trace function before Python 3.12), and runs
+// reachWrapper is fixed platform text, written to each run's directory and
+// run by the operator's interpreter: it records the cited lines executed in
+// function bodies of the cited file on the thread running the platform's
+// test function, from a call chain that reaches that function without
+// passing a module body (sys.monitoring, or a trace function before Python
+// 3.12), and runs
 // the test runner module as python -m would, with the start directory first
 // on sys.path. Code run on import or collection, and module and class
 // bodies, do not count. The lines are written when the runner returns.
@@ -33,56 +35,43 @@ test_file = os.path.realpath(sys.argv[2])
 first, last = int(sys.argv[3]), int(sys.argv[4])
 out = sys.argv[5]
 hits = set()
-active = [0]
 def _counted(code):
     return code.co_flags & 1 and os.path.realpath(code.co_filename) == target
 def _test(code):
     return code.co_name == "test_codeye_reproduction" and os.path.realpath(code.co_filename) == test_file
-def _hit(line):
-    if active[0] > 0 and first <= line <= last:
+def _by_test(frame):
+    # The line counts when the platform test function is on this thread's
+    # stack with no module body between: not import-time code, not code of
+    # another thread.
+    f = frame.f_back
+    while f is not None:
+        if _test(f.f_code):
+            return True
+        if f.f_code.co_name == "<module>":
+            return False
+        f = f.f_back
+    return False
+def _hit(frame, line):
+    if first <= line <= last and line not in hits and _by_test(frame):
         hits.add(line)
 mon = getattr(sys, "monitoring", None)
 if mon is not None:
     tool = mon.PROFILER_ID
     mon.use_tool_id(tool, "codeye-reach")
-    ev = mon.events
-    def _start(code, offset):
-        if _test(code):
-            active[0] += 1
-            return None
-        return mon.DISABLE
-    def _return(code, offset, value):
-        if _test(code):
-            active[0] -= 1
-            return None
-        return mon.DISABLE
-    def _unwind(code, offset, exc):
-        if _test(code):
-            active[0] -= 1
     def _line(code, line):
         if _counted(code):
-            _hit(line)
+            _hit(sys._getframe(1), line)
             return None
         return mon.DISABLE
-    mon.register_callback(tool, ev.PY_START, _start)
-    mon.register_callback(tool, ev.PY_RETURN, _return)
-    mon.register_callback(tool, ev.PY_UNWIND, _unwind)
-    mon.register_callback(tool, ev.LINE, _line)
-    mon.set_events(tool, ev.PY_START | ev.PY_RETURN | ev.PY_UNWIND | ev.LINE)
+    mon.register_callback(tool, mon.events.LINE, _line)
+    mon.set_events(tool, mon.events.LINE)
 else:
     import threading
     def _local(frame, event, arg):
         if event == "line":
-            _hit(frame.f_lineno)
+            _hit(frame, frame.f_lineno)
         return _local
-    def _in_test(frame, event, arg):
-        if event == "return":
-            active[0] -= 1
-        return _in_test
     def _global(frame, event, arg):
-        if _test(frame.f_code):
-            active[0] += 1
-            return _in_test
         if _counted(frame.f_code):
             return _local
         return None
@@ -175,11 +164,6 @@ func (r *Reproducer) pythonTarget(job analysis.Job, req ReproductionRequest, fil
 	}
 	modulePath := strings.TrimSuffix(strings.TrimPrefix(req.CitedPath, strings.TrimPrefix(mod.Dir+"/", "./")), ".py")
 	t.file, t.checks = assemblePython(t.runner, req, strings.ReplaceAll(modulePath, "/", "."))
-	wrapper := filepath.Join(scratch, "codeye_reach.py")
-	if err := os.WriteFile(wrapper, []byte(reachWrapper), 0o600); err != nil {
-		t.unsupported = "scratch_unavailable"
-		return t
-	}
 	env := nativeEnv(joinPath([]string{filepath.Dir(r.h.tools.Python)}, r.h.toolPath()))
 	env["PYTHONNOUSERSITE"], env["PYTHONDONTWRITEBYTECODE"], env["PYTHONIOENCODING"] = "1", "1", "utf-8"
 	if site := python.PreparedSite(job, r.h.tools.DependencyCacheRoot, pythonKey+mod.Suffix, pythonKey, mod.Dir); site != "" {
@@ -187,18 +171,21 @@ func (r *Reproducer) pythonTarget(job analysis.Job, req ReproductionRequest, fil
 	}
 	t.spec = executor.Spec{Executable: r.h.tools.Python}
 	t.env = func(int) map[string]string { return copyEnv(env) }
+	// Each run gets its own copy of the wrapper and its own outputs.
+	wrapper := func(n int) string { return filepath.Join(runScratch(scratch, n), "codeye_reach.py") }
 	cited := filepath.Join(job.Snapshot.WorkspaceDir, filepath.FromSlash(req.CitedPath))
-	reachFile := func(n int) string { return filepath.Join(scratch, "reach-"+strconv.Itoa(n)+".json") }
-	junit := func(n int) string { return filepath.Join(scratch, "junit-"+strconv.Itoa(n)+".xml") }
+	reachFile := func(n int) string { return filepath.Join(runScratch(scratch, n), "reach.json") }
+	junit := func(n int) string { return filepath.Join(runScratch(scratch, n), "junit.xml") }
 	dotted := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(rel, "./"), ".py"), "/", ".")
 	if strings.HasPrefix(dotted, "-") {
 		t.unsupported = ReproductionPathUnsafe
 		return t
 	}
 	t.args = func(n int) []string {
-		os.Remove(reachFile(n))
-		os.Remove(junit(n))
-		args := []string{"-B", wrapper, cited, filepath.Join(job.Snapshot.WorkspaceDir, filepath.FromSlash(t.testPath)),
+		if os.WriteFile(wrapper(n), []byte(reachWrapper), 0o600) != nil {
+			return nil
+		}
+		args := []string{"-B", wrapper(n), cited, filepath.Join(job.Snapshot.WorkspaceDir, filepath.FromSlash(t.testPath)),
 			strconv.Itoa(req.CitedStart), strconv.Itoa(req.CitedEnd), reachFile(n), "-m"}
 		if t.runner == "pytest" {
 			return append(args, "pytest", "-p", "no:cacheprovider", "-p", "no:xdist", "-p", "no:randomly", "-o", "junit_family=xunit1",
@@ -211,17 +198,16 @@ func (r *Reproducer) pythonTarget(job analysis.Job, req ReproductionRequest, fil
 			return ReproductionFramework
 		}
 		if t.runner == "pytest" {
-			return classifyJUnit(scratch, filepath.Base(junit(n)), res)
+			return classifyJUnit(runScratch(scratch, n), "junit.xml", res)
 		}
 		return classifyUnittest(res)
 	}
-	checker := filepath.Join(scratch, "codeye_shape.py")
-	if err := os.WriteFile(checker, []byte(shapeChecker), 0o600); err != nil {
-		t.unsupported = "scratch_unavailable"
-		return t
-	}
+	checker := filepath.Join(runScratch(scratch, -1), "codeye_shape.py")
 	testFile := filepath.Join(job.Snapshot.WorkspaceDir, filepath.FromSlash(t.testPath))
 	t.prepare = func(run func(string, []string, time.Duration) (executor.Result, bool)) (string, bool) {
+		if os.WriteFile(checker, []byte(shapeChecker), 0o600) != nil {
+			return "", false
+		}
 		res, ok := run("reproduce.python-shape", []string{"-I", "-B", checker, testFile, t.runner}, 20*time.Second)
 		if !ok || res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != 0 {
 			return "", false
@@ -235,7 +221,7 @@ func (r *Reproducer) pythonTarget(job analysis.Job, req ReproductionRequest, fil
 		return ReproductionTestRejected, false
 	}
 	t.reach = func(n int) ReproductionReach {
-		return pythonReach(scratch, filepath.Base(reachFile(n)), req.CitedStart, req.CitedEnd)
+		return pythonReach(runScratch(scratch, n), "reach.json", req.CitedStart, req.CitedEnd)
 	}
 	return t
 }
