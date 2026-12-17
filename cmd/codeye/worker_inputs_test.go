@@ -32,7 +32,7 @@ func TestAttemptEnvironmentFacts(t *testing.T) {
 		model := &instanceModelCaller{static: cfg}
 		paths := &workerRuntimePaths{caller: model}
 		h := &workerproto.Hello{WorkerID: workerID, ScratchRoot: filepath.Join(dir, workerID), DataRoot: filepath.Join(dir, "data", workerID),
-			AnalyzerTools: map[string]string{"staticcheck": tool}}
+			TestTempRoot: filepath.Join(dir, "t", workerID), AnalyzerTools: map[string]string{"staticcheck": tool}}
 		paths.setFacts(h, versions, []string{"ruff:not_configured"})
 		scratch := filepath.Join(dir, "scratch-"+workerID)
 		model.prepareAttempt(scratch)

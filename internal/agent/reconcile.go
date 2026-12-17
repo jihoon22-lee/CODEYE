@@ -1,11 +1,15 @@
 package agent
 
 import (
+	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 const (
@@ -33,9 +37,24 @@ func (ag *Agent) reconcileStartup() {
 		}
 	})
 	workerOK := map[string]bool{}
+	// gone stays true while every process an earlier worker may have left
+	// is verified gone: the journal is whole, each worker still marked
+	// running is terminated and verified, each unfinished attempt's cleanup
+	// is confirmed here, and each finished attempt's cleanup was confirmed
+	// by the node or by an operator.
+	gone := true
+	ag.journal.With(func(j *Journal) {
+		gone = !j.Torn
+		for _, a := range j.Attempts {
+			if a.Done && a.CleanupState != nodeproto.CleanupConfirmed && a.CleanupState != CleanupOperatorConfirmed {
+				gone = false
+			}
+		}
+	})
 	for _, w := range workers {
 		empty, err := procid.TerminateVerifiedGroup(w.PGID, w.StartTime, recoverGrace, recoverWait)
 		workerOK[w.ID] = err == nil && empty
+		gone = gone && workerOK[w.ID]
 		if workerOK[w.ID] {
 			_ = ag.journal.Append(Record{Kind: RecWorkerExited, WorkerID: w.ID, PID: w.PID, StartTime: w.StartTime, Exit: "reconciled"})
 		}
@@ -45,9 +64,30 @@ func (ag *Agent) reconcileStartup() {
 		var a JAttempt
 		ag.journal.With(func(j *Journal) { a = *j.Attempts[id] })
 		state, method := ag.reconcileAttempt(id, workerOK)
+		gone = gone && state == nodeproto.CleanupConfirmed
 		_ = ag.journal.Append(Record{Kind: RecCleanupPending, AttemptID: id, WorkerID: a.WorkerID, Epoch: a.Epoch, CleanupState: state, Method: method, VerifiedAt: time.Now().UTC()})
 		_ = ag.journal.Append(Record{Kind: RecAttemptDone, AttemptID: id, Outcome: "abandoned", CleanupState: state})
 		ag.log("warn", "recovery_cleanup", "attempt_id", id, "cleanup_state", state)
+	}
+	if gone {
+		ag.removeTestTemps()
+	} else if entries, err := os.ReadDir(filepath.Join(ag.cfg.StateDir, testTempDir)); err == nil && len(entries) > 0 {
+		ag.log("warn", "recovery_test_temp_kept", "entries", strconv.Itoa(len(entries)))
+	}
+}
+
+// removeTestTemps removes the short test temp roots earlier workers left
+// (<state>/t/*). Their names do not say which worker they belonged to, so
+// they go only at start-up, before any worker of this agent starts, and
+// only when no process of an earlier worker can still be alive.
+func (ag *Agent) removeTestTemps() {
+	parent := filepath.Join(ag.cfg.StateDir, testTempDir)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		_ = source.Remove(filepath.Join(parent, e.Name()))
 	}
 }
 

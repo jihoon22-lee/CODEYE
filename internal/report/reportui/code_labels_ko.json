@@ -620,6 +620,7 @@
     "test_execution_unverified": "테스트 명령의 종료 상태와 프로세스 정리를 확인할 수 없음 (미확인)",
     "test_isolation_unavailable": "테스트에 필요한 로컬 네트워크 격리를 사용할 수 없음 (미실행)",
     "test_preparation_failed": "테스트 준비 명령이 실패함 (실패)",
+    "test_ran_as_namespace_root": "테스트를 격리 공간의 root 계정(uid 0)으로 실행함 (참고)",
     "test_results_unavailable": "개별 테스트 결과를 확인할 수 없음 (미확인)",
     "test_scope_unsupported": "선택한 파일만 따로 실행할 수 있는 테스트 명령이 없음 (미지원)",
     "test_script_reported_exit_only": "JS 테스트 스크립트가 종료 상태만 알려 개별 테스트 결과는 없음 (참고)",

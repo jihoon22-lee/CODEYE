@@ -30,8 +30,8 @@
 | 대상 | 실행 범위와 명령 |
 |---|---|
 | Go | 범위에 `_test.go`가 있는 모듈에 `go test -json -vet=off -count=1`과 모듈·패키지 패턴을 넘긴다. `go mod edit -json`으로 사본 밖 모듈 경로를 먼저 확인한다. `go vet`은 별도 정적 분석 작업이다. 운영자는 `-run`의 Go 정규식으로 하위 테스트를 고르고 `-race`를 켤 수 있다. |
-| JS/TS | `package.json`에 선언된 `test:unit` 또는 `test`, `test:module` 또는 `test:integration`, `test:e2e` 또는 `e2e`를 `npm run`으로 실행한다. 동일한 명령을 한 번만 실행하며 전용 스크립트를 호출하는 묶음 `test`도 제외한다. Jest·Vitest·Playwright를 직접 실행하는 스크립트에 JSON reporter를 지정하고, `node --test`에서는 TAP을 읽는다. 다른 스크립트의 실행과 종료 코드는 기록되며 개별 테스트 근거가 없으면 `test_results_unavailable`로 끝난다. 스크립트가 부르는 `jest`·`vitest` 같은 명령은 이번 attempt의 의존성 설치가 만든 `node_modules/.bin`에서 찾는다([JS/TS 받기](ANALYZERS.md#jsts-의존성-받기)). |
-| Python | `test*.py`·`*_test.py`가 있는 모듈에서 pytest 설정·`conftest.py`·pytest 테스트 선언이 보이면 pytest와 JUnit XML을 사용한다. 다른 모듈은 `python -B -m unittest discover --verbose`를 쓴다. pytest는 다른 Python 모듈의 하위 디렉터리를 제외하고 프로젝트의 수집 설정을 따른다. 두 방식 모두 준비된 해당 모듈의 site-packages를 읽을 수 있다. |
+| JS/TS | `package.json`에 선언된 `test:unit` 또는 `test`, `test:module` 또는 `test:integration`, `test:e2e` 또는 `e2e`를 `npm run`으로 실행한다. 동일한 명령을 한 번만 실행하며 전용 스크립트를 호출하는 묶음 `test`도 제외한다. Jest·Vitest·Playwright를 직접 실행하는 스크립트에 JSON reporter를 지정하고, `node --test`에서는 TAP을 읽는다. Node 24는 파이프로 출력할 때도 기본 reporter가 TAP이 아니어서, reporter를 정하지 않은 `node --test` 스크립트에는 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 직접 정하면 그대로 둔다. 다른 스크립트의 실행과 종료 코드는 기록되며 개별 테스트 근거가 없으면 `test_results_unavailable`로 끝난다. 스크립트가 부르는 `jest`·`vitest` 같은 명령은 이번 attempt의 의존성 설치가 만든 `node_modules/.bin`에서 찾는다([JS/TS 받기](ANALYZERS.md#jsts-의존성-받기)). |
+| Python | `test*.py`·`*_test.py`가 있는 모듈에서 pytest 설정·`conftest.py`·pytest 테스트 선언이 보이면 pytest와 JUnit XML을 사용한다. 다른 모듈은 `python -B -m unittest discover --verbose`를 쓴다. unittest가 테스트를 하나도 찾지 못해 `Ran 0 tests`·`NO TESTS RAN`과 종료 코드 5로 끝나면(Python 3.12 이상) pytest의 종료 코드 5와 같이 `no_tests_executed`다. pytest는 다른 Python 모듈의 하위 디렉터리를 제외하고 프로젝트의 수집 설정을 따른다. 두 방식 모두 준비된 해당 모듈의 site-packages를 읽을 수 있다. |
 | C/C++ | `enable_testing()` 또는 `include(CTest)`와 정적으로 확인할 수 있는 테스트 등록이 있는 CMake 프로젝트를 configure·build한 뒤 CTest를 실행한다. `add_subdirectory`로 포함된 하위 디렉터리는 상위 빌드와 함께 실행한다. 구성·빌드가 실패하면 `test_preparation_failed`이고 종료까지 도달한 CTest의 JUnit XML로 건수를 센다. |
 | Java | `src/test`·`src/integrationTest`의 Java 테스트를 포함하는 Maven reactor 또는 Gradle 빌드 루트를 한 번 실행한다. Maven은 오프라인 `verify`로 Surefire 테스트와 POM에 연결된 Failsafe 테스트를 실행한다. Gradle은 오프라인 `test`를 실행한다. 빌드 설정의 provider가 JUnit 4·5 또는 TestNG를 실행해 표준 XML을 써야 테스트를 확인할 수 있다. |
 | Rust | Cargo 모듈에서 `cargo test --workspace --offline`을 실행한다. `Cargo.lock`이 있으면 `--locked`를 추가한다. 모듈에 `.config/nextest.toml`이 있으면 nextest가 일반 테스트를 한 번 실행하고, 라이브러리 소스가 있으면 `cargo test --doc`이 문서 예제를 별도로 실행한다. 운영자가 설치한 `cargo-nextest`가 필요하며 nextest 재시도는 끈다. |
@@ -57,6 +57,15 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 - 호스트의 IP 루프백 서비스와 외부 IP 라우트는 이 네트워크에 없다.
 - 테스트 프로세스가 끝나면 PID namespace에 남은 프로세스도 종료한다.
 - 전제 조건을 충족하지 못한 노드에서는 `test_isolation_unavailable`로 남긴다.
+- loopback을 올린 뒤 안쪽 user namespace를 하나 더 만들어 테스트를 플랫폼 계정의 uid·gid로 실행한다([A178](DECISIONS.md)). 테스트가 보는 파일 권한과 프로세스 소유자는 그 계정의 것이다. 테스트는 네트워크·마운트·PID namespace를 바꿀 권한이 없다.
+- 계정 대응은 `unshare --map-user`·`--map-group`(util-linux 2.36 이상)과 중첩 user namespace를 허용하는 커널(gid 대응에 setgroups 거부가 필요한 Linux 3.19 이상)이 필요하다. util-linux 2.36 미만(예: RHEL 8의 2.32)에는 이 옵션이 없다. `test.isolation-account`가 실패하는 노드는 전과 같이 namespace의 root(uid 0)로 실행하고 작업에 `test_ran_as_namespace_root` 한계를 남긴다.
+- launcher(`sh`)가 PID namespace의 1번 프로세스로 남고 테스트는 그 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 셸 대신 exec하므로 launcher는 테스트 뒤에 `exit $?`를 둔다. 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남는다. 테스트가 자기 PID를 1로 보면 프로세스 신원을 다루는 테스트가 자기를 init으로 여겨 실패했다.
+- 테스트 명령의 환경에 `USER`·`LOGNAME`으로 플랫폼 계정 이름을 준다. 명령이 직접 정한 값은 그대로 둔다.
+- 테스트 명령의 home·temp는 워커마다 만드는 짧은 디렉터리 `<에이전트 상태 디렉터리>/t/<영숫자 4자>` 아래 `r<숫자>/home|tmp`에 둔다. UNIX 소켓 경로는 107바이트까지라서 깊은 attempt scratch 아래에서는 소켓 테스트가 `AF_UNIX path too long`으로 실패했다.
+- 워커는 hello의 `test_temp_root`와 같은 temp 상위 디렉터리만 그대로 두고, 다른 명령은 전과 같이 attempt scratch의 temp를 쓴다. 실행기는 명령마다 자기 디렉터리를 지운다. 정리가 확인된 attempt가 끝나면 워커가 남은 것을 비우고, 워커가 끝나면 워커 디렉터리와 같은 조건으로 디렉터리를 지운다. 정리가 불확실하면 scratch처럼 남겨 둔다.
+- 에이전트가 죽으면 그 워커의 디렉터리가 남는다. 이름으로는 어느 워커의 것인지 알 수 없다. 그래서 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때(journal이 온전하고, 실행 중으로 남은 워커를 끝냈음을 확인했고, 끝나지 않은 attempt와 끝난 attempt의 정리가 모두 확인되었거나 운영자가 확인한 때)에만 새 워커를 띄우기 전에 `t/` 아래를 모두 지운다. 하나라도 불확실하면 남기고 로그에 `recovery_test_temp_kept`를 쓴다. 그 뒤의 재시작 복구가 다시 확인해 지운다.
+- 테스트가 받는 `TMPDIR`은 에이전트 상태 디렉터리(설치에서는 `<state_dir>/agent`, 심볼릭 링크를 푼 경로)보다 최대 23바이트 길다. 107바이트에서 그 길이를 뺀 만큼이 테스트가 temp 아래에 만드는 소켓 경로의 몫이다. 상태 디렉터리가 깊어 몫이 모자라면 그 테스트는 프로젝트의 실패처럼 `test_command_failed`로 남고 출력에 `AF_UNIX path too long`이 보인다.
+- 실패한 테스트 명령의 출력이 노드에 없는 것을 도구 자신의 문구로 말하면 사유를 바꾼다. 상태는 `failed` 그대로다. 결과가 없는 `go test`의 `go: … requires go >= X (running go Y; GOTOOLCHAIN=local)`는 `toolchain_unavailable`, 통과한 테스트가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다.
 - 파일과 파일 경로의 UNIX 소켓은 여전히 실행 계정 권한 범위에서 접근 가능하므로 신뢰한 소스에만 실행을 허용한다.
 - 실행 환경에 브라우저·데이터베이스·외부 서비스 등 별도 테스트 구성요소를 설치하거나 시작하는 기능은 제공 범위 밖이다.
 
@@ -103,6 +112,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 | `WorkspaceRoot`, `Dir` | 절대 경로. symlink 해석 뒤 `Dir`은 `WorkspaceRoot` 안이어야 한다. |
 | `ProtectedRoots` | snapshot·원본 경로. workspace·temp와 겹치면 거부한다. 호출자가 넘기지 않으면 실행기는 그 경로를 알 수 없다. |
 | `TempParent` | 실행별 home·temp를 만들 위치(기본 OS temp). `ProtectedRoots`와 겹치면 거부한다. |
+| `TempPrefix` | 실행별 디렉터리 이름의 앞부분(기본 `codeye-exec-`). 영문자·숫자·`-`·`_` 1~16자이고 그 밖은 `invalid_temp_prefix`로 거부한다. 테스트 명령은 UNIX 소켓 경로를 줄이려고 `r`을 쓴다. |
 | `Env` | 실행기가 정하는 home·temp 외의 전체 환경. 부모 환경을 상속하지 않는다. |
 | `Stdin` | 바이트. nil이면 null device다. |
 | `Timeout` | wall clock 한도. 필수이며 0보다 커야 한다. |
@@ -122,7 +132,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 ### 환경변수
 
 - 부모 환경을 상속하지 않는다. `PATH`가 필요하면 호출자가 명시한다. Windows `os/exec`는 `SYSTEMROOT`가 없으면 부모 값을 더한다.
-- `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`는 실행기가 실행별 `codeye-exec-*/home|tmp`로 정하며 호출자가 덮어쓸 수 없다.
+- `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`는 실행기가 실행별 `<TempPrefix>*/home|tmp`(기본 `codeye-exec-*`)로 정하며 호출자가 덮어쓸 수 없다.
 - 자격증명형 키는 값과 무관하게 거부한다.
   - 정확한 이름: `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `SSH_ASKPASS`, `GIT_ASKPASS`, `DATABASE_URL`, `PGPASSWORD`, `PGPASSFILE`, `PGSERVICE`, `PGSERVICEFILE`, `PGSSLKEY`, `KUBECONFIG`, `NETRC`, `GOOGLE_APPLICATION_CREDENTIALS`, `DOCKER_CONFIG`, `NPM_CONFIG_USERCONFIG`.
   - 포함 문자열: `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY`, `CREDENTIAL`, `ACCESS_KEY`, `DATABASE_URL`, `_DSN`.
@@ -360,7 +370,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 ### 워커 프로세스
 
 - argv는 `<codeye> worker`다.
-- 환경은 `HOME`·`TMPDIR`·`TMP`·`TEMP`(`<state-dir>/workers/<id>/` 아래), `LANG=C.UTF-8`, `PATH`(`--toolchain-path`)만 쓴다. Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.
+- 환경은 `HOME`·`TMPDIR`·`TMP`·`TEMP`(`<state-dir>/workers/<id>/` 아래), `LANG=C.UTF-8`, `PATH`(`--toolchain-path`)만 쓴다. 테스트 명령의 home·temp를 둘 짧은 디렉터리(`<state-dir>/t/<영숫자 4자>`)는 hello의 `test_temp_root`로 준다([기존 테스트 실행](#기존-테스트-실행)). Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.
 - Linux: 자체 process group(pgid = pid)으로 만들고 `PR_SET_PDEATHSIG=SIGTERM`을 건다. PDEATHSIG는 fork한 OS thread가 끝날 때 발동하므로 agent 수명 동안 유지하는 전용 locked thread에서 시작한다.
 - Windows: suspended 워커를 전용 Job에 넣고 시작한다. 에이전트가 강제 종료되면 Job이 닫혀 워커와 자손이 종료된다. 재시작 뒤 이전 Job의 상태를 확인할 수 없으면 복구 상태를 유지한다.
 - 시작 직후 `/proc` identity를 journal에 fsync하고 나서 `hello`를 보낸다. `hello` 뒤 `ready`까지 최대 60초를 기다린다(도구 probe가 이 사이에 실행된다).
@@ -512,7 +522,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 ### runner 감싸기
 
 - 워커는 handler에게 감싼 runner를 넘긴다. 이 runner는 매 호출 전에 intent `task_exec_started`를 journal에 남긴다.
-- `ProtectedRoots`에 snapshot과 승인 원본 root를 덧붙인다(덮어쓰지 않는다). `TempParent`, `TaskID`, `AttemptEpoch`, `OnStarted`를 설정한다.
+- `ProtectedRoots`에 snapshot과 승인 원본 root를 덧붙인다(덮어쓰지 않는다). `TempParent`, `TaskID`, `AttemptEpoch`, `OnStarted`를 설정한다. `TempParent`는 hello의 `test_temp_root`와 같을 때만 그대로 둔다.
 - 결과는 모두 워커가 직접 기록한다. 정리 상태와 "종료했는가" 판정은 이 기록에서 나오며 handler가 주장할 수 없다.
 - handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`로 낮춘다.
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).

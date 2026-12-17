@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +35,9 @@ type workerProc struct {
 	stderr *ringBuffer
 	// release is the idempotent platform hook (Windows: close the worker Job).
 	release func()
+	// testTemp is the worker's short temp root for test commands
+	// (workerTestTemp); it goes with dir.
+	testTemp string
 
 	// guarded by Agent.mu
 	state      string
@@ -102,6 +107,48 @@ func (ag *Agent) workerEnv(dir string) []string {
 	return platformEnv(env)
 }
 
+// testTempDir holds the workers' short temp roots for test commands. The
+// executor makes each command's home and temp below one of them, and tests
+// put UNIX sockets there: a socket path holds at most 107 bytes, too few
+// below workers/<id>/scratch/<attempt>/tests/<task>. "" when it cannot be
+// made; the worker then uses its task scratch.
+const testTempDir = "t"
+
+func (ag *Agent) workerTestTemp() string {
+	parent := filepath.Join(ag.cfg.StateDir, testTempDir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return ""
+	}
+	// Four random characters keep the root short; a name in use is
+	// another worker's, so draw again.
+	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for range 32 {
+		var b [4]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return ""
+		}
+		for i := range b {
+			b[i] = letters[int(b[i])%len(letters)]
+		}
+		dir := filepath.Join(parent, string(b[:]))
+		if err := os.Mkdir(dir, 0o700); err == nil {
+			return dir
+		} else if !errors.Is(err, fs.ErrExist) {
+			return ""
+		}
+	}
+	return ""
+}
+
+// removeDirs removes the worker's directories once nothing in them needs
+// keeping.
+func (w *workerProc) removeDirs() {
+	_ = os.RemoveAll(w.dir)
+	if w.testTemp != "" {
+		_ = os.RemoveAll(w.testTemp)
+	}
+}
+
 // startWorker spawns and handshakes one worker. It journals worker_started
 // (identity read after spawn) before sending hello.
 func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error) {
@@ -111,6 +158,14 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 			return nil, err
 		}
 	}
+	testTemp := ag.workerTestTemp()
+	started := false
+	defer func() {
+		// A worker that never became ready ran no test there.
+		if !started && testTemp != "" {
+			_ = os.RemoveAll(testTemp)
+		}
+	}()
 	argv := ag.cfg.WorkerCommand
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
@@ -123,7 +178,7 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	if err != nil {
 		return nil, err
 	}
-	w := &workerProc{id: id, dir: dir, cmd: cmd, stdin: stdin, exited: make(chan struct{}), stderr: &ringBuffer{n: 64 << 10}, state: nodeproto.WorkerStarting, uplink: make(chan any, 64)}
+	w := &workerProc{id: id, dir: dir, testTemp: testTemp, cmd: cmd, stdin: stdin, exited: make(chan struct{}), stderr: &ringBuffer{n: 64 << 10}, state: nodeproto.WorkerStarting, uplink: make(chan any, 64)}
 	cmd.Stderr = w.stderr
 	release, err := ag.spawner.start(cmd)
 	if err != nil {
@@ -165,6 +220,7 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	hello.Tests = ag.cfg.Tests
 	hello.JavaClasspathCatalog = ag.cfg.JavaClasspathCatalog
 	hello.Dependencies = ag.dependencies()
+	hello.TestTempRoot = testTemp
 	if err := w.conn.Send(hello); err != nil {
 		ag.killWorker(w)
 		return nil, err
@@ -194,6 +250,7 @@ handshake:
 		}
 	}
 	w.state = nodeproto.WorkerIdle
+	started = true
 	go ag.serveUplink(w)
 	go ag.readWorker(w)
 	return w, nil

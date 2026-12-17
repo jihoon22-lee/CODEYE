@@ -40,6 +40,7 @@ type prepared struct {
 	dir        string // resolved cwd
 	protected  []string
 	tempParent string
+	tempPrefix string
 	env        map[string]string
 	stdoutCap  int64
 	stderrCap  int64
@@ -170,6 +171,13 @@ func prepare(spec Spec) (*prepared, *specError) {
 		}
 	}
 	p.tempParent = tp
+	p.tempPrefix = spec.TempPrefix
+	if p.tempPrefix == "" {
+		p.tempPrefix = "codeye-exec-"
+	}
+	if !validTempPrefix(p.tempPrefix) {
+		return nil, reject("invalid_temp_prefix", "temp prefix must be 1 to 16 ASCII letters, digits, '-' or '_'")
+	}
 
 	env, serr := validateEnv(spec.Env)
 	if serr != nil {
@@ -431,4 +439,16 @@ func recordArgv(spec Spec, secrets []string) []string {
 		argv = append(argv, redactString(a, secrets))
 	}
 	return argv
+}
+
+func validTempPrefix(s string) bool {
+	if len(s) < 1 || len(s) > 16 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
