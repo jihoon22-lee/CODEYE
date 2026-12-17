@@ -258,11 +258,11 @@ func TestReproductionReadsTheOneNamedTest(t *testing.T) {
 		t.Fatalf("junit failure: %s", s)
 	}
 	testFile := filepath.Join(dir, write("codeye-reproduction.test.js", ""))
-	report := write("two.json", `{"testResults":[{"name":"`+testFile+`","status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"},{"title":"other","status":"passed"}]}]}`)
+	report := write("two.json", `{"testResults":[{"name":`+strconv.Quote(testFile)+`,"status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"},{"title":"other","status":"passed"}]}]}`)
 	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(0)); s != TestNotRun {
 		t.Fatalf("jest: %s", s)
 	}
-	report = write("load.json", `{"testResults":[{"name":"`+testFile+`","status":"failed","assertionResults":[]}]}`)
+	report = write("load.json", `{"testResults":[{"name":`+strconv.Quote(testFile)+`,"status":"failed","assertionResults":[]}]}`)
 	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(0)); s != TestNotCompiled {
 		t.Fatalf("jest load failure: %s", s)
 	}
@@ -784,7 +784,7 @@ func TestReproductionPassNeedsAZeroExit(t *testing.T) {
 		t.Fatalf("junit: %s", s)
 	}
 	testFile := writeFile(t, dir, "codeye-reproduction.test.js", "")
-	report := filepath.Base(writeFile(t, dir, "r.json", `{"testResults":[{"name":"`+testFile+`","status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"}]}]}`))
+	report := filepath.Base(writeFile(t, dir, "r.json", `{"testResults":[{"name":`+strconv.Quote(testFile)+`,"status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"}]}]}`))
 	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(1)); s != TestExitNonZero {
 		t.Fatalf("jest: %s", s)
 	}
