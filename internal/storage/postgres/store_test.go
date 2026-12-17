@@ -43,6 +43,12 @@ func testStore(t *testing.T) *Store {
 	if _, err = conn.Exec(ctx, "SET search_path TO "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}
+	// Test packages run at the same time on one database and the migration
+	// lock is database-wide, so this session waits longer than the product's
+	// limits. The store's own sessions keep those.
+	if _, err = conn.Exec(ctx, "SET lock_timeout='120s'; SET statement_timeout='120s'"); err != nil {
+		t.Fatal(err)
+	}
 	if err = migrations.Apply(ctx, conn); err != nil {
 		t.Fatal(err)
 	}
