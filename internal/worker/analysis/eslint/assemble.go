@@ -47,7 +47,10 @@ const (
 	FileParseError      = "parse_error"
 	FileOutsideTSConfig = "outside_tsconfig_program"
 	FileNotLinted       = "not_linted"
-	FileUnknown         = "unknown"
+	// FileDependencyGap is a type-aware file whose types may follow from an
+	// import of a repository file that did not resolve.
+	FileDependencyGap = "dependency_gap"
+	FileUnknown       = "unknown"
 )
 
 // ParseErrorRule is the rule of the observation for a file ESLint could not
@@ -279,6 +282,8 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	var cands []obsdoc.Observation
 	var withheld []obsdoc.ToolError
+	var repoImports []jsts.ImportGap
+	var repoErrors []obsdoc.ToolError
 	states := map[string]string{}
 	suppressedActive, gap, config, parseErr, configReported := false, false, false, false, false
 	errorsN := 0
@@ -365,6 +370,10 @@ func assemble(in assembleInput) obsdoc.Document {
 				continue
 			case m.RuleID == "codeye/program-diagnostics":
 				code, scope, body, ok := parseProgramDiagnostic(m.Text)
+				spec, repo := "", false
+				if scope == "file" {
+					spec, repo = jsts.RepositoryImport(code, rel, body)
+				}
 				te := obsdoc.ToolError{Execution: execCheck, Kind: "config", Unit: "program", Message: jsts.WithholdHostPaths(mask(body))}
 				if scope == "file" {
 					te.Unit, te.Path, te.Line, te.Column = rel, ptr(rel), m.Line, m.Col
@@ -378,6 +387,14 @@ func assemble(in assembleInput) obsdoc.Document {
 					continue
 				case scope == "file" && jsts.UntypedModule(code):
 					addLim(&limitations, jsts.LimUntypedModules)
+					continue
+				case repo:
+					// A file of the repository that did not resolve: a limit
+					// of the files that import it, decided below.
+					te.Kind = "dependency"
+					te.Message = "TS" + strconv.Itoa(code) + ": " + te.Message
+					repoImports = append(repoImports, jsts.ImportGap{File: rel, Spec: spec})
+					repoErrors = append(repoErrors, te)
 					continue
 				case jsts.IsGap(code):
 					gap = true
@@ -412,6 +429,48 @@ func assemble(in assembleInput) obsdoc.Document {
 	// configuration did not load, has incomplete types: every type-aware
 	// diagnostic may follow from that (measured, docs/ANALYZERS.md#의존성-공백), so none is an
 	// observation. They stay in stdout and are listed as withheld.
+	if in.Typed && len(repoImports) > 0 && !gap && !config && in.Resolver != nil {
+		// As in tsc: the importing files and the files that import those
+		// are not judged; the others keep their results; most files
+		// affected is a dependency gap (jsts.MostlyAffected).
+		affected := jsts.AffectedFiles(repoImports, in.Module.Files, in.Resolver.SnapshotDir, in.Files)
+		linted, hit := 0, 0
+		for _, f := range in.Expected {
+			if s := states[f]; s == FileClean || s == FileWithFindings {
+				linted++
+				if affected[f] {
+					hit++
+				}
+			}
+		}
+		if jsts.MostlyAffected(hit, linted) {
+			gap = true
+			for _, te := range repoErrors {
+				toolError(te)
+			}
+		} else {
+			addLim(&limitations, jsts.LimRepositoryImports)
+			doc.Coverage.UnitsNotAnalyzed = jsts.UnitGaps(repoImports)
+			for f := range affected {
+				if s := states[f]; s == FileClean || s == FileWithFindings {
+					states[f] = FileDependencyGap
+				}
+			}
+			kept := cands[:0]
+			for _, o := range cands {
+				if !affected[o.Unit] {
+					kept = append(kept, o)
+				}
+			}
+			cands = kept
+		}
+	} else {
+		// The task fails for another reason: these imports stay listed
+		// beside it.
+		for _, te := range repoErrors {
+			toolError(te)
+		}
+	}
 	if in.Typed && (gap || config) {
 		addLim(&limitations, "diagnostics_withheld_incomplete_types")
 		for _, te := range withheld {

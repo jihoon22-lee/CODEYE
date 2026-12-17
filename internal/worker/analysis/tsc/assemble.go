@@ -187,6 +187,8 @@ func assemble(in assembleInput) obsdoc.Document {
 	all = append(all, in.Version)
 	parsedAll, truncated, configFailed, mismatch, cliFailed := true, false, false, false, false
 	var gapFiles = map[string]bool{}
+	var repoImports []jsts.ImportGap
+	var repoErrors []obsdoc.ToolError
 	var cands []obsdoc.Observation
 	var withheld, syntax []obsdoc.ToolError
 	gap, config, extends, noInputs, nonSyntax, outsideFiles := false, false, false, false, false, 0
@@ -276,6 +278,14 @@ func assemble(in assembleInput) obsdoc.Document {
 				limitations = append(limitations, jsts.LimUntypedModules)
 				continue
 			}
+			if spec, ok := jsts.RepositoryImport(rec.Code, rel, rec.Text); ok {
+				// A file of the repository that did not resolve (a generated
+				// module, a build output): a limit of the files that import
+				// it, decided below.
+				repoImports = append(repoImports, jsts.ImportGap{File: rel, Spec: spec})
+				repoErrors = append(repoErrors, obsdoc.ToolError{Execution: exec, Kind: "dependency", Unit: rel, Message: "TS" + strconv.Itoa(rec.Code) + ": " + text, Path: ptr(rel), Line: rec.Line, Column: rec.Col})
+				continue
+			}
 			if jsts.IsGap(rec.Code) {
 				gap = true
 				gapFiles[rel] = true
@@ -351,7 +361,6 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 	}
 	doc.Parse.Records, doc.Parse.UnparsedBytes, doc.Parse.ShapeErrors = records, unparsed, shape
-	syntaxOnly := len(syntax) > 0 && !nonSyntax && !gap && !config
 	// The program's own files that tsc took as roots and the module owns.
 	var processed []string
 	for f := range roots {
@@ -360,6 +369,55 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 	}
 	sort.Strings(processed)
+	// Imports of the repository's own files that did not resolve limit the
+	// files that import them, and those that import these, whose types may
+	// follow from the any the missing module gives. The other files keep
+	// their results. A real missing package, a configuration error, or most
+	// files affected leave the program too untyped: the task fails as a
+	// dependency gap (jsts.MostlyAffected).
+	checkedRoots := processed
+	if len(repoImports) > 0 && !gap && !config {
+		affected := jsts.AffectedFiles(repoImports, in.Module.Files, in.Resolver.SnapshotDir, in.Files)
+		var clean []string
+		for _, f := range processed {
+			if !affected[f] {
+				clean = append(clean, f)
+			}
+		}
+		if jsts.MostlyAffected(len(processed)-len(clean), len(processed)) {
+			gap = true
+			for _, g := range repoImports {
+				gapFiles[g.File] = true
+			}
+			for _, te := range repoErrors {
+				toolError(te)
+			}
+		} else {
+			limitations = append(limitations, jsts.LimRepositoryImports)
+			doc.Coverage.UnitsNotAnalyzed = jsts.UnitGaps(repoImports)
+			for f := range affected {
+				gapFiles[f] = true
+			}
+			kept := cands[:0]
+			for _, o := range cands {
+				if !affected[o.Unit] {
+					kept = append(kept, o)
+				}
+			}
+			cands = kept
+			processed = clean
+		}
+	} else if len(repoImports) > 0 {
+		// The task fails for another reason: these imports stay listed
+		// beside it.
+		for _, g := range repoImports {
+			gapFiles[g.File] = true
+		}
+		for _, te := range repoErrors {
+			toolError(te)
+		}
+	}
+	syntaxOnly := len(syntax) > 0 && !nonSyntax && !gap && !config
 	if outsideFiles > 0 {
 		limitations = append(limitations, "program_files_outside_snapshot")
 	}
@@ -440,7 +498,7 @@ func assemble(in assembleInput) obsdoc.Document {
 		fail(domain.TaskUnsupported, ReasonNoInputs, obsdoc.ExitConfigurationError)
 	}
 	// Units: the module's root files, checked or not verified.
-	for _, f := range processed {
+	for _, f := range checkedRoots {
 		switch {
 		case gapFiles[f]:
 			doc.Coverage.Units[FileGap]++
@@ -475,7 +533,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	// include, or JavaScript without allowJs) are skipped, never claimed.
 	if checks > 0 {
 		root := map[string]bool{}
-		for _, f := range processed {
+		for _, f := range checkedRoots {
 			root[f] = true
 		}
 		skipped := 0

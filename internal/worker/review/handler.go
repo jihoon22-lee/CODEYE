@@ -581,7 +581,7 @@ func (s *roleStage) exchange(contract string, input func(*outputRepair) ([]byte,
 		if s.sending != nil {
 			s.sending()
 		}
-		reply := s.h.Caller.Review(s.ctx, s.runner, q)
+		reply := s.callModel(q)
 		call := s.recordCall(reply, size, first+attempt)
 		call.Purpose = s.purpose
 		if reply.Reason != "" && reply.Reason != "model_output_invalid" {

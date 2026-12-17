@@ -287,3 +287,51 @@ func EnvAllowlisted(env map[string]string) bool {
 	_, lang := env["LANG"]
 	return path && lang && len(env) <= want
 }
+
+// GeneratedModuleFiles is a TypeScript module whose source imports a module
+// the repository generates (src/generated/v.js, not in the snapshot) from
+// two files, a.ts directly and b.ts through what a.ts exports; c.ts imports
+// a.ts too. d.ts to g.ts are independent. d.ts holds a type error (TS2322
+// for tsc) and an async function without await (type-aware ESLint). With
+// stub the generated module exists with its types, which is how the results
+// of the run without it are compared to the run with it.
+func GeneratedModuleFiles(stub bool) map[string]string {
+	files := map[string]string{
+		"package.json":  "{\"name\":\"jsts-case\",\"private\":true}\n",
+		"tsconfig.json": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"ESNext\",\"moduleResolution\":\"Bundler\",\"lib\":[\"ES2022\"],\"strict\":true},\"include\":[\"src\"]}\n",
+		"src/a.ts":      "import { validate } from \"./generated/v.js\";\n\nexport const v = validate({ x: 1 });\nexport const items = v.list.map((i) => i.n);\nexport function typed(): number {\n  return 1;\n}\nexport const bad: number = \"a\";\n",
+		"src/b.ts":      "import { typed, v } from \"./a.js\";\n\nexport const r = v.list.map((i) => i.n);\nexport const t: string = typed();\n",
+		"src/c.ts":      "import { typed } from \"./a.js\";\n\nexport const t: string = typed();\n",
+		"src/d.ts":      "export const q: number = \"d\";\n\nexport async function later(): Promise<number> {\n  return 1;\n}\n",
+		"src/e.ts":      "export const e = 1;\n",
+		"src/f.ts":      "export const f = 2;\n",
+		"src/g.ts":      "export const g = 3;\n",
+	}
+	if stub {
+		files["src/generated/v.ts"] = "export function validate(_x: unknown): { list: { n: number }[] } {\n  return { list: [] };\n}\n"
+	}
+	return files
+}
+
+// MostGeneratedModuleFiles is a module of three files, two of them affected
+// by one missing generated module (a.ts imports it, b.ts imports a.ts):
+// more than half. c.ts holds a type error and an async function without
+// await.
+func MostGeneratedModuleFiles() map[string]string {
+	return map[string]string{
+		"package.json":  "{\"name\":\"jsts-case\",\"private\":true}\n",
+		"tsconfig.json": "{\"compilerOptions\":{\"target\":\"ES2022\",\"module\":\"ESNext\",\"moduleResolution\":\"Bundler\",\"lib\":[\"ES2022\"],\"strict\":true},\"include\":[\"src\"]}\n",
+		"src/a.ts":      "import { validate } from \"./generated/v.js\";\n\nexport const v = validate(1);\n",
+		"src/b.ts":      "import { v } from \"./a.js\";\n\nexport const w = v;\n",
+		"src/c.ts":      "export const q: number = \"c\";\n\nexport async function later(): Promise<number> {\n  return 1;\n}\n",
+	}
+}
+
+// GeneratedModuleWithPackageFiles is GeneratedModuleFiles(false) and one file
+// that also imports a package the snapshot does not hold: a real dependency
+// gap next to the missing generated module.
+func GeneratedModuleWithPackageFiles() map[string]string {
+	files := GeneratedModuleFiles(false)
+	files["src/h.ts"] = "import { z } from \"zod\";\n\nexport const h = z.string();\n"
+	return files
+}

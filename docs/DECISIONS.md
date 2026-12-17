@@ -421,7 +421,7 @@
 - 근거:
   - 스냅샷에 node_modules가 없어 tsc는 실제 저장소에서 대부분 의존성 공백으로 끝난다(실측). 구문 규칙만이 모듈 전반에서 끝까지 실행된다.
   - 저장소 ESLint 설정은 실행 가능한 JS이므로 관리 설정과 `--no-config-lookup`·`--no-inline-config`·빈 suppressions 파일을 쓰고, plugin은 도구 디렉터리 절대 경로로만 읽는다.
-  - 의존성 공백이 있는 tsc·type-aware 실행은 실패이며 진단을 모두 보류한다. 공백 실행의 TS2322가 의존성 누락의 결과였다(실측).
+  - 의존성 공백이 있는 tsc·type-aware 실행은 실패이며 진단을 모두 보류한다. 공백 실행의 TS2322가 의존성 누락의 결과였다(실측). 저장소 안 파일을 가리키는 import는 공백이 아니다([A180](DECISIONS.md)).
   - eslint JSON은 `-o` 파일이 아닌 stdout으로 받는다. `raw_ref`가 기록된 흐름에 묶여야 하기 때문이다.
   - tsconfig는 비신뢰 입력이다. `generateTrace`·`generateCpuProfile`은 값과 무관하게, emit·tsbuildinfo 경로와 읽기 경로 옵션은 스냅샷 밖일 때 거부하고 옵션 이름만 기록한다.
   - 저장소에서 온 위치 인자는 `./` 접두로 넘기고 eslint는 `--` 뒤에 둔다.
@@ -2735,3 +2735,41 @@
   - 처음 C 컴파일은 오래 걸린다. 소유자 프로젝트의 첫 cgo 컴파일 확인은 53초였다(SQLite 소스 포함). 실행마다 제한시간은 같다.
   - Windows와 `cc`가 없는 노드는 전과 같다.
 - 자세한 동작: [cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [보안](SECURITY.md)
+
+**A180 — 저장소 안 파일을 가리키는 import를 찾지 못하면 그 파일들만 판단하지 않는다. 모델을 쓸 수 없는 실행은 호출 상한을 쓰지 않는다(A141·A163을 넓힌다).** (기록 2026-12-18) REQ-007/013, REQ-015와 TC-1506~TC-1515에 대해 다음을 확정한다. 모델 없이 돌린 이 저장소의 실행에서 웹 모듈의 tsc는 오류가 하나(`TS2307`, `./generated/doctor-validator.js`)였다. 의존성은 모두 받았다. 그런데 tsc와 type-aware ESLint가 `failed`(`dependency_unavailable`)로 끝나, ESLint가 파일 180개에 낸 결과까지 버렸다. 같은 실행에서 `review.investigate`·`review.verify` 작업 몇십 개가 `budget_exhausted`(`review_budget_exhausted`)였고 나머지 검토 작업은 `unsupported`(`model_not_configured`)였다.
+- 원인 1:
+  - `generated/doctor-validator.js`는 저장소가 빌드 때 만드는 파일이고 git이 무시한다. 스냅샷에는 없다.
+  - TS2307은 공백 코드다. 공백이 하나라도 있으면 tsc·type-aware 실행은 실패이고 진단을 모두 보류한다([A26](DECISIONS.md)). A141(자산 import)과 A163(TS7016)은 공백이 아닌 경우를 가려냈지만, 상대 경로의 import 하나가 프로그램 전체를 실패시키는 경우는 가려내지 않았다.
+  - 같은 실행의 `tsc.m05`는 원인이 다르다. `node:test`의 타입 정의(`@types/node`)가 없어 TS2591이다. 설치되지 않은 패키지이므로 전과 같이 공백이다.
+- 원인 2:
+  - 에이전트는 모델이 없어도 호출기를 둔다. 호출기는 요청을 보내지 않고 `model_not_configured`로 답한다.
+  - 호출 상한은 요청을 보내기 전에 task 키 한 줄을 세고, 호출이 끝난 뒤에도 지우지 않았다. 보내지 않은 호출이 slice마다 한 줄씩 쌓여 상한(99)에서 예비를 뺀 문턱에 닿았다. 그 뒤의 slice가 `review_budget_exhausted`였다.
+- 결정(TS/JS):
+  - 파일 단위 TS2307, 그리고 `./`·`../`로 시작하는 TS2882가 스냅샷 안을 가리키고 `node_modules`를 지나지 않으면 저장소 안 import다. 패키지, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`)은 전과 같이 공백이다. 자산 파일(A141)은 먼저 가린다.
+  - 저장소 안 import를 찾지 못하면 공백이 아니라 그 파일들의 한계다(`repository_imports_unresolved`). 작업은 성공하고 나머지 파일의 결과는 그대로다.
+  - 판단하지 않는 파일은 import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다(import 그래프의 닫힘). 이유는 실측이다. 모듈이 없으면 그 값은 `any`가 되고, `any`는 export를 따라 번진다. 실제 tsc 6.0.3으로, 없는 모듈을 import한 `a.ts`와 `a.ts`가 내보낸 값을 쓰는 `b.ts`에서 둘 다 `TS7006`(암묵적 any 매개변수)이 났다. `b.ts`는 없는 모듈을 import하지 않는다. type-aware ESLint는 `b.ts`에도 `no-unsafe-assignment`·`no-unsafe-call`·`no-unsafe-member-access`·`no-unsafe-return`을 냈다. 모듈이 있으면 둘 다 나지 않는다.
+  - 판단하지 않는 파일의 결과는 보고서에 넣지 않는다. 원시 출력에는 그대로 있다. 파일은 단위 상태 `dependency_gap`이고 처리한 파일에서 뺀다.
+  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면 전과 같이 `failed`(`dependency_unavailable`)다. 대부분의 파일이 타입을 잃은 프로그램에서 남은 결과로 성공이라고 말하지 않기 위해서다. 정확히 절반은 성공이다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
+  - 공백이 하나라도 더 있으면(없는 패키지, 설정 오류) 전과 같이 실패다. 저장소 안 import의 도구 오류(`dependency`)는 성공한 작업의 envelope에 둘 수 없으므로 `coverage.units_not_analyzed`(scope `import`, `unit`은 지정자, `path`는 import한 파일, 사유 `module_not_found`, 64개까지)에 적는다. 실패로 끝나는 경우에는 도구 오류로도 남긴다.
+  - 보고서는 없는 모듈마다 정적 분석 공백 한 줄을 둔다. 코드 `repository_import_unresolved`, 이름 "저장소 안에서 찾지 못한 모듈", `subject`는 `작업 key · 지정자 · 처음 import한 파일`이고 import한 파일이 더 있으면 ` · +N`이 붙는다.
+- 결정(호출 상한):
+  - 보내지 않은 호출(요청 digest가 없고 작업이 `unsupported`로 끝나는 답: 모델 미설정, 키 없음 등)은 호출이 끝난 뒤 계수 파일에서 그 task의 마지막 한 줄을 지운다. 계수를 쓰는 때와 같은 잠금 아래에서 한다.
+  - 모델이 쓸 수 있는 실행은 달라지지 않는다. 보낸 호출은 실패해도 센다.
+  - 모델을 쓸 수 없는 실행의 slice는 모두 `unsupported`(`model_not_configured`)다. `review_budget_exhausted`는 모델이 있는 실행에서만 나온다.
+- 근거:
+  - 소유자의 규칙은 한 부분의 실패가 한 언어의 결과 전체를 없애지 않고 빠진 것을 한 줄로 보이는 것이다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)). Go(A155)와 파일 단위(A150)가 같은 방향이다.
+  - 저장소 안 파일은 플랫폼이 받을 수 있는 의존성이 아니다. 저장소가 만들거나 빠뜨린 파일이다.
+  - 닫힘을 쓰는 불변식은 실측으로 확인한다. 없는 모듈의 실행에서 보고한 결과는 모두 모듈이 있는 실행(타입을 쓴 stub)에서도 나온다. 이 저장소의 사본에서는 웹 모듈의 tsc가 `failed`에서 `succeeded`(파일 167개 중 25개를 판단하지 않음)로, type-aware ESLint가 `failed`·결과 0건에서 `succeeded`·결과 1,110건으로 바뀌었다.
+- 대안:
+  - 진단이 난 파일만 뺀다: `b.ts`처럼 모듈을 import하지 않는 파일의 `any` 결과가 샌다(위 실측).
+  - ESLint의 문구("could not be resolved", "error typed")로 `any`에서 온 진단만 가른다: 문구가 규칙마다 다르고(`on an any value`), 컴파일러 판에 묶인다.
+  - TS2307을 공백 코드에서 빼거나 `noImplicitAny`를 끈다: 없는 패키지까지 조용히 지우고 저장소 설정을 바꾼다(A141·A163과 같은 이유로 택하지 않는다).
+  - 모델이 없으면 호출기를 두지 않는다: 보고서의 호출 기록(보내지 않은 호출, A165)이 사라진다.
+- 한계:
+  - 별칭(`paths`, `#imports`)과 workspace 형제 패키지로 가져오는 파일은 닫힘이 따라가지 못한다. 그런 import를 찾지 못하면 전과 같이 공백이다.
+  - 닫힘은 `import`·`export ... from`·`import()`·`require()`의 상대 경로 문자열을 글자 그대로 읽는다. 주석 안의 import 문도 센다(더 많이 뺀다). 파일은 2MB, 20,000개까지 읽는다.
+  - 판단하지 않는 파일에는 `any`와 무관한 실제 결과도 있다. 위 실험에서 `b.ts`의 `TS2322`는 모듈이 있어도 나온다. 보고서에서는 빠지고 원시 출력에 남는다.
+  - 가져오는 파일이 많은 모듈을 없애면 절반을 넘어 전체가 실패한다. 이 문턱은 실측이 아니라 정한 값이다.
+  - 호출 상한: 계수 파일을 다시 쓰는 동안 같은 잠금 밖의 쓰기는 없다는 가정에 기댄다(계수는 모두 같은 잠금 아래에서 쓴다). 모델 없는 실행이 이미 저장한 보고서는 바꾸지 않는다.
+  - 보고서 생성기 판은 올리지 않았다. 같은 입력에서 보고서가 달라지지 않고, 새 envelope(scope `import`)만 새 공백 줄을 만든다.
+- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백) · [호출 상한과 승인](REVIEW.md#호출-상한과-승인)

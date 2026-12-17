@@ -152,11 +152,17 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 						// One line per package the task left out, whole or
 						// its test files, and why (A155).
 						for _, u := range identity.UnitsNotAnalyzed {
+							if u.Scope == obsdoc.UnitScopeImport {
+								continue
+							}
 							code := GapPackagesNotAnalyzed
 							if u.Scope == obsdoc.UnitScopeTestFiles {
 								code = GapPackageTestsNotAnalyzed
 							}
 							add(section, code, strPtr(t.TaskKey+" · "+u.Path), strPtr(u.Reason))
+						}
+						for _, subject := range importGapSubjects(t.TaskKey, identity.UnitsNotAnalyzed) {
+							add(section, GapRepositoryImportUnresolved, strPtr(subject), nil)
 						}
 						// The task checked with another TypeScript release
 						// than the repository pins: its diagnostics are

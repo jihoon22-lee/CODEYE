@@ -816,6 +816,7 @@ var koSectionLabels = map[string]string{
 	"gap.compiler_version_differs":       "저장소와 다른 컴파일러 판",
 	"gap.cgo_not_allowed":                "저장소 코드 실행 허가가 없어 cgo 없이 분석함",
 	"gap.cgo_compiler_unavailable":       "노드에 C 컴파일러가 없어 cgo 없이 분석함",
+	"gap.repository_import_unresolved":   "저장소 안에서 찾지 못한 모듈",
 	"gap.toolchain_versions_note":        "모듈이 요구하는 Go는 %s, 노드의 Go는 %s입니다",
 	"gap.compiler_version_differs_note":  "저장소는 TypeScript %s, 검사는 %s",
 	"gap.lockfile_not_frozen":            "lockfile이 package.json과 달라 고정하지 않은 설치로 받음. 버전이 프로젝트와 다를 수 있음",

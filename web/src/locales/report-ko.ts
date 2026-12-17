@@ -680,6 +680,7 @@ export const reportKo = {
       cgo_not_allowed: '저장소 코드 실행 허가가 없어 cgo 없이 분석함',
       cgo_compiler_unavailable: '노드에 C 컴파일러가 없어 cgo 없이 분석함',
       compiler_version_differs: '저장소와 다른 컴파일러 판',
+      repository_import_unresolved: '저장소 안에서 찾지 못한 모듈',
       lockfile_not_frozen: 'lockfile이 package.json과 달라 고정하지 않은 설치로 받음. 버전이 프로젝트와 다를 수 있음',
       discovery_not_planned: '탐색 작업이 계획되지 않음',
       discovery_not_succeeded: '탐색 작업이 성공하지 않음',

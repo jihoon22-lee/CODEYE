@@ -396,3 +396,89 @@ func TestRealTscCancelAndTimeout(t *testing.T) {
 		}
 	}
 }
+
+// TC-1507: an import of a repository file that does not resolve (a generated module
+// the snapshot lacks) is a limit of the files that import it, not a missing
+// dependency of the program: the task succeeds, the importing files and the
+// files that import those are not judged (the any of the missing module
+// reaches them: TS7006 in b.ts, which does not import the module), and the
+// others keep their results. Every result of the run without the file is
+// also a result of the run with it.
+func TestRealTscMissingGeneratedModule(t *testing.T) {
+	a := newReal(t)
+	fx := packtest.NewFixture(t, "", jststest.GeneratedModuleFiles(false), domain.Scope{})
+	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "generated", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskSucceeded || !slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
+		t.Fatalf("generated %s/%s %v %+v", res.Status, res.Reason, doc.Limitations, doc.ToolErrors)
+	}
+	got := map[string]bool{}
+	for _, o := range doc.Observations {
+		got[o.RuleID+" "+*o.Path] = true
+	}
+	if len(got) != 1 || !got["TS2322 src/d.ts"] {
+		t.Fatalf("observations %v", got)
+	}
+	if want := []obsdoc.UnitGap{{Unit: "./generated/v.js", Path: "src/a.ts", Scope: obsdoc.UnitScopeImport, Reason: jsts.ReasonModuleNotFound}}; !slices.Equal(doc.Coverage.UnitsNotAnalyzed, want) {
+		t.Fatalf("units not analyzed %+v", doc.Coverage.UnitsNotAnalyzed)
+	}
+	if doc.Coverage.Units[FileGap] != 3 || doc.Coverage.Units[FileChecked] != 4 || len(doc.Coverage.ProcessedPaths) != 4 {
+		t.Fatalf("units %v processed %v", doc.Coverage.Units, doc.Coverage.ProcessedPaths)
+	}
+	// With the generated module present every result stands, and more
+	// appear in the three files that were not judged.
+	fx = packtest.NewFixture(t, "", jststest.GeneratedModuleFiles(true), domain.Scope{})
+	res = packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	with, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	have := map[string]bool{}
+	for _, o := range with.Observations {
+		have[o.RuleID+" "+*o.Path] = true
+	}
+	for k := range got {
+		if !have[k] {
+			t.Fatalf("%s is a result without the generated module but not with it: %v", k, have)
+		}
+	}
+	if len(have) <= len(got) || slices.Contains(with.Limitations, jsts.LimRepositoryImports) {
+		t.Fatalf("with the module %v %v", have, with.Limitations)
+	}
+}
+
+// TC-1508: most files affected by an unresolved repository import leave the
+// program too untyped to judge: the task fails as a dependency gap, as it did.
+func TestRealTscMostFilesMissingGeneratedModule(t *testing.T) {
+	a := newReal(t)
+	files := jststest.MostGeneratedModuleFiles()
+	fx := packtest.NewFixture(t, "", files, domain.Scope{})
+	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "generated-most", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 {
+		t.Fatalf("most %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
+	}
+}
+
+// TC-1512: a package that is not installed is still a dependency gap of the
+// whole program, whatever else is missing: the generated module does not
+// make the task succeed, and the gap tool errors name both.
+func TestRealTscPackageGapNextToGeneratedModule(t *testing.T) {
+	a := newReal(t)
+	fx := packtest.NewFixture(t, "", jststest.GeneratedModuleWithPackageFiles(), domain.Scope{})
+	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
+	jststest.Capture(t, "generated-package", res)
+	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
+		t.Fatalf("package gap %s/%s %+v %v", res.Status, res.Reason, doc.Observations, doc.Limitations)
+	}
+	deps := 0
+	for _, te := range doc.ToolErrors {
+		if te.Kind == "dependency" {
+			deps++
+		}
+	}
+	// the missing package and the missing generated module
+	if deps != 2 {
+		t.Fatalf("dependency tool errors %+v", doc.ToolErrors)
+	}
+}

@@ -36,6 +36,15 @@ func replayFiles(t *testing.T, name string) map[string]string {
 	if name == "monorepo" {
 		return jststest.MonorepoFiles(t, 4)
 	}
+	if name == "generated" {
+		return jststest.GeneratedModuleFiles(false)
+	}
+	if name == "generated-package" {
+		return jststest.GeneratedModuleWithPackageFiles()
+	}
+	if name == "generated-most" {
+		return jststest.MostGeneratedModuleFiles()
+	}
 	files, ok := cases[name]
 	if !ok {
 		t.Fatalf("no fixture for %s", name)
@@ -89,6 +98,9 @@ func TestReplayTscCaptures(t *testing.T) {
 		{"assetgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
 		{"untyped", "tsc", domain.TaskSucceeded, "", []string{"TS7006", "TS2322"}, 1},
 		{"untypedgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
+		{"generated", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 4},
+		{"generated-most", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
+		{"generated-package", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, doc := replayRun(t, c.name, c.key, nil)
@@ -101,6 +113,15 @@ func TestReplayTscCaptures(t *testing.T) {
 			}
 			if (c.processed < 0) != (doc.Coverage.ProcessedPaths == nil) || (c.processed >= 0 && len(doc.Coverage.ProcessedPaths) != c.processed) {
 				t.Fatalf("%s: processed %v", c.name, doc.Coverage.ProcessedPaths)
+			}
+			if strings.HasSuffix(c.name, "generated-package") || strings.HasSuffix(c.name, "generated-most") {
+				// A failed task lists the import of the generated module,
+				// also beside a missing package.
+				if !slices.ContainsFunc(doc.ToolErrors, func(te obsdoc.ToolError) bool {
+					return te.Kind == "dependency" && strings.Contains(te.Message, "./generated/v.js")
+				}) {
+					t.Fatalf("%s: tool errors %+v", c.name, doc.ToolErrors)
+				}
 			}
 			if hasAssets := slices.Contains(doc.Limitations, jsts.LimAssetImports); hasAssets != (c.name == "assets" || c.name == "assetgap") {
 				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
@@ -126,6 +147,19 @@ func TestReplayTscCaptures(t *testing.T) {
 				}
 				if len(deps) != 1 || !strings.Contains(deps[0], "missing.css") {
 					t.Fatalf("assetgap dependency errors %v", deps)
+				}
+			}
+			if repo := slices.Contains(doc.Limitations, jsts.LimRepositoryImports); repo != (c.name == "generated") {
+				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
+			}
+			if c.name == "generated" && (len(doc.ToolErrors) != 0 || len(doc.Coverage.UnitsNotAnalyzed) != 1 || doc.Coverage.Units[FileGap] != 3) {
+				t.Fatalf("generated: %+v %+v %v", doc.ToolErrors, doc.Coverage.UnitsNotAnalyzed, doc.Coverage.Units)
+			}
+			if c.name == "generated-most" {
+				// the missing module is a dependency tool error of the importing
+				// file; the independent type error is withheld with the rest.
+				if len(doc.ToolErrors) != 2 || doc.ToolErrors[0].Kind != "dependency" || *doc.ToolErrors[0].Path != "src/a.ts" || doc.ToolErrors[1].Kind != "withheld" {
+					t.Fatalf("generated-most tool errors %+v", doc.ToolErrors)
 				}
 			}
 			if c.name == "gap" {
