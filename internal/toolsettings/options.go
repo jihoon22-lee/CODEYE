@@ -399,7 +399,15 @@ func (r *mypyReader) setting(options bool) (Setting, error) {
 		mod := Module{Off: codes(m.values.off)}
 		seen := make(map[string]bool, len(m.patterns))
 		for _, p := range m.patterns {
-			if p = strings.TrimSpace(p); ValidModulePattern(p) && !seen[p] {
+			p = strings.TrimSpace(p)
+			switch {
+			case len(p) > maxValue || strings.Count(p, ".") >= MaxModuleDepth:
+				// Past what a record keeps: the file is unread as a whole,
+				// never kept without the section.
+				return Setting{}, errTooMany
+			case !ValidModulePattern(p):
+				return Setting{}, errMalformed
+			case !seen[p]:
 				seen[p] = true
 				mod.Patterns = append(mod.Patterns, p)
 			}
@@ -415,8 +423,7 @@ func (r *mypyReader) setting(options bool) (Setting, error) {
 			mod.Options = append(mod.Options, OptionIgnoreErrors)
 		}
 		slices.Sort(mod.Options)
-		// A section without a pattern this record can match, or that
-		// changes nothing read here, is left out.
+		// A section that changes nothing read here is left out.
 		if len(mod.Patterns) > 0 && len(mod.Off)+len(mod.Options) > 0 {
 			s.Modules = append(s.Modules, mod)
 		}
@@ -472,6 +479,20 @@ func (r Record) nearest(tool, p string, order []string) (Setting, string, bool) 
 	}
 	if best < 0 {
 		return Setting{}, "", false
+	}
+	// A candidate file left unread that the tool would take before the
+	// chosen one (nearer, or first in the same directory) leaves the
+	// configuration undecided: it is not replaced by a file the tool would
+	// not read.
+	for _, u := range r.Unread {
+		dir := path.Dir(u.Path)
+		rank := slices.Index(order, path.Base(u.Path))
+		if rank < 0 || dir != "." && !strings.HasPrefix(p, dir+"/") {
+			continue
+		}
+		if depth := strings.Count(u.Path, "/"); depth > bestDepth || depth == bestDepth && rank < bestRank {
+			return Setting{}, "", false
+		}
 	}
 	for _, s := range r.Files[best].Settings {
 		if s.Tool == tool {

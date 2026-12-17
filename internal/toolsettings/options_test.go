@@ -278,9 +278,15 @@ func TestMypyConfigurationBounds(t *testing.T) {
 	if _, err := parseFile("pyproject.toml", "pyproject.toml", []byte(toml.String()), true); !errors.Is(err, errTooMany) {
 		t.Errorf("pyproject over the bound: %v", err)
 	}
-	got, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\ndisable_error_code = misc, misc, index\n[mypy-a.*, a.*, "+strings.Repeat("x.", 300)+"y]\nignore_errors = 1\n"), true)
+	got, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\ndisable_error_code = misc, misc, index\n[mypy-a.*, a.*]\nignore_errors = 1\n"), true)
 	if err != nil || !reflect.DeepEqual(got[0].Off, []string{"index", "misc"}) || !reflect.DeepEqual(got[0].Modules[0].Patterns, []string{"a.*"}) {
-		t.Errorf("repeats and long pattern: %+v %v", got, err)
+		t.Errorf("repeats: %+v %v", got, err)
+	}
+	// A pattern past the record's bounds refuses the whole file.
+	for _, p := range []string{strings.Repeat("x", maxValue+1), strings.Repeat("x.", MaxModuleDepth) + "y"} {
+		if _, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\n[mypy-a, "+p+"]\nignore_errors = 1\n"), true); !errors.Is(err, errTooMany) {
+			t.Errorf("pattern of %d bytes: %v", len(p), err)
+		}
 	}
 	long := strings.TrimSuffix(strings.Repeat("*.", 63), ".") + ".z"
 	name := strings.TrimSuffix(strings.Repeat("a.", 4000), ".")
@@ -329,5 +335,21 @@ func TestMypyModuleDepthBound(t *testing.T) {
 	// A setting without module sections decides any depth.
 	if _, _, _, decided := (Setting{Tool: Mypy}).MypyFor(path(MaxModuleDepth*4), "."); !decided {
 		t.Error("no module sections")
+	}
+}
+
+// TC-1478: a candidate file left unread that mypy would take before the
+// chosen one leaves the file's mypy configuration undecided; one mypy
+// would not take first does not.
+func TestMypyUnreadConfigurationIsUndecided(t *testing.T) {
+	rec := Record{Edition: OptionsEdition, Files: []File{
+		{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []Setting{{Tool: Mypy}}},
+		{Path: "svc/pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []Setting{{Tool: Mypy}}},
+	}, Unread: []Unread{{Path: "mypy.ini", Reason: ReasonTooLarge}, {Path: "svc/setup.cfg", Reason: ReasonTooLarge}}}
+	if _, _, ok := rec.Mypy("app/a.py"); ok {
+		t.Error("an unread mypy.ini next to pyproject.toml is taken first")
+	}
+	if _, dir, ok := rec.Mypy("svc/a.py"); !ok || dir != "svc" {
+		t.Errorf("an unread setup.cfg after pyproject.toml: %q %v", dir, ok)
 	}
 }

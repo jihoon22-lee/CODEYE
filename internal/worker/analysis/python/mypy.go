@@ -286,20 +286,32 @@ checks:
 	mypyTypedPass(rc, lastArgs)
 }
 
+// mypyTypedMargin is the time beyond twice the last check the typed pass
+// needs left before it starts.
+const mypyTypedMargin = 5 * time.Second
+
 // mypyTypedPass runs mypy once more without --check-untyped-defs when the
 // last check reported errors and the repository's own mypy configuration
 // leaves untyped definitions unchecked somewhere (analysis.Job.MypyTypedPass,
 // A177). A result of the last check that this run does not report exists
 // only because CODEYE checks the bodies of functions without annotations;
 // the observation records that (extra_option). The run shares the task's
-// time limit and decides nothing else: if it does not finish cleanly no
-// result is marked and the task is as without it.
+// time limit; when it exits (with any code) without a clean record of its
+// results no result is marked. Like every execution, it fails the task if
+// it does not end cleanly (time out, truncated output), so it starts only
+// when twice the last check's time is left.
 func mypyTypedPass(rc *runCtx, args []string) {
 	if !rc.job.ToolOptions || !rc.job.MypyTypedPass || len(rc.checks) == 0 || args == nil || time.Until(rc.deadline) <= 0 {
 		return
 	}
 	last := rc.results[rc.checks[len(rc.checks)-1]]
 	if last == nil || last.Status != executor.StatusExited || pack.ExitCode(last) != 1 || !pack.StreamsComplete(last) || rc.stopped {
+		return
+	}
+	// The pass runs only with time for it: at least twice what the last
+	// check took, so a pass that cannot finish is not started (a timeout
+	// would end the task as timed out).
+	if took := last.EndedAt.Sub(last.StartedAt); took < 0 || time.Until(rc.deadline) < 2*took+mypyTypedMargin {
 		return
 	}
 	typed := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--check-untyped-defs" })
@@ -477,19 +489,15 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 		checks = []string{execMypyCheck}
 	}
 	outcome := append([]string{execMypyVersion}, checks...)
-	if r := rc.results[execMypyTyped]; r != nil && r.Cleanup == executor.CleanupUncertain {
-		// The typed pass decides no outcome, except a process it could not
-		// clean up.
+	if rc.results[execMypyTyped] != nil {
+		// Like every execution of a task, the typed pass must end cleanly
+		// for the task to succeed (a succeeded task records no execution
+		// that timed out or was truncated); mypyTypedPass starts it only
+		// with time for it.
 		outcome = append(outcome, execMypyTyped)
 	}
 	bd.executions(outcome...)
 	typedKeys := mypyTypedKeys(rc.results[execMypyTyped])
-	if r := rc.results[execMypyTyped]; r != nil && r.Cleanup != executor.CleanupUncertain && (r.Status != executor.StatusExited || !pack.StreamsComplete(r)) {
-		// A typed pass that did not finish (time out) is not part of the
-		// document: the checks' outcome stands. The result manifest still
-		// records it.
-		bd.doc.Executions = slices.DeleteFunc(bd.doc.Executions, func(e obsdoc.Execution) bool { return e.Name == execMypyTyped })
-	}
 	if rc.budgetSpent {
 		// The time limit ran out before a rerun without the unparsable
 		// files: the syntax errors found so far stay, nothing was

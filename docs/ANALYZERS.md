@@ -668,7 +668,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - ESLint: 주석을 뺀 설정 글(flat·이전 형식·`package.json`의 `eslintConfig`)에 type-checked 규칙의 표지가 있으면 `options: ["type_checked"]`. 표지는 `parserOptions.project`·`projectService`와 type-checked preset 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. `disableTypeChecked`·`recommended`는 표지가 아니다. 불러온 공유 설정 패키지의 내용은 보이지 않는다.
   - mypy: `mypy.ini`·`.mypy.ini`·`setup.cfg`의 `[mypy]`와 `[mypy-패턴,…]` 절, `pyproject.toml`의 `[tool.mypy]`와 `[[tool.mypy.overrides]]`(인라인 `overrides`도)에서 `disable_error_code`(`off`), `check_untyped_defs`·`strict`(`options: ["check_untyped_defs"]`), `ignore_errors`를 읽는다. 모듈 절은 `modules`에 패턴과 함께 남고, 모듈 절의 `check_untyped_defs = false`는 `no_check_untyped_defs`다. INI 값은 Python configparser처럼 읽는다(`key = value`·`key: value`, 들여 쓴 다음 줄, `1/yes/true/on`).
   - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`인 `report…` 규칙(`off`). `typeCheckingMode`는 읽지 않는다.
-  - 한도: 설정 글은 분석하는 저장소의 것이라 읽는 동안 센다. mypy 파일 하나에서 남기는 절·패턴·코드와 읽는 값 줄이 512개(`MaxEntries`)를 넘으면 그 파일은 일부만 읽지 않고 통째로 `too_large`로 남는다(읽지 못한 설정과 같다). 같은 패턴·코드는 한 번만 남는다. 모듈 패턴은 512바이트, 64부분까지만 남는다. 보고서는 패턴을 정규식 없이 점 부분 단위로 맞추고(`*` 부분 하나가 되돌아갈 자리 하나를 가진다), 한 파일의 답을 한 번만 구해 그 파일의 모든 결과에 쓴다. 모듈 이름이 64부분(`MaxModuleDepth`)보다 깊은 파일은 모듈 절을 맞추지 않고 그 파일의 설정을 정하지 않는다. 그 결과는 설정을 읽지 못한 파일처럼 참고 "추가 검사"다.
+  - 한도: 설정 글은 분석하는 저장소의 것이라 읽는 동안 센다. mypy 파일 하나에서 남기는 절·패턴·코드와 읽는 값 줄이 512개(`MaxEntries`)를 넘으면 그 파일은 일부만 읽지 않고 통째로 `too_large`로 남는다(읽지 못한 설정과 같다). 같은 패턴·코드는 한 번만 남는다. 모듈 패턴 하나가 512바이트나 64부분을 넘어도 파일을 통째로 `too_large`로 둔다. 읽지 못한 설정 파일이 고른 파일보다 mypy가 먼저 읽을 자리에 있으면 그 아래 파일의 설정은 정하지 않는다(추가 검사). 보고서는 패턴을 정규식 없이 점 부분 단위로 맞추고(`*` 부분 하나가 되돌아갈 자리 하나를 가진다), 한 파일의 답을 한 번만 구해 그 파일의 모든 결과에 쓴다. 모듈 이름이 64부분(`MaxModuleDepth`)보다 깊은 파일은 모듈 절을 맞추지 않고 그 파일의 설정을 정하지 않는다. 그 결과는 설정을 읽지 못한 파일처럼 참고 "추가 검사"다.
   - mypy 설정 하나 고르기: 파일 위 가장 가까운 디렉터리에서 `mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg` 순서의 첫 파일이다. 같은 디렉터리의 pyright 설정은 `pyrightconfig.json`이 먼저다. mypy 2.4.1로 잰 순서와 상위 디렉터리 검색을 따랐다.
 - **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
 - **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
@@ -1974,8 +1974,8 @@ env.discover와 같은 규칙으로 모듈 선언에서 읽는다. 순서는 `py
 
 - 작업에 `tool_options`가 있고 저장소의 mypy 설정이 어딘가에서 그 본문을 검사하지 않으면, 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행을 한 번 더 한다.
 - 이 실행에 없는 결과는 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 보고서는 그 모듈의 저장소 설정이 `check_untyped_defs`를 켜지 않았으면 이 결과를 참고 "추가 검사"로 접는다.
-- 이 실행은 작업의 남은 시간을 나눠 쓰고 작업 상태를 정하지 않는다. 시간이 없으면 하지 않고, 끝나지 못하면 표시하지 않으며 문서의 실행 목록에서도 뺀다(결과 manifest에는 남는다). 정리를 확인하지 못한 프로세스는 다른 실행처럼 작업 결과를 바꾼다.
-- 옵션을 뺀 실행은 옵션을 켠 실행에 없는 결과를 내지 않았다(mypy 2.4.1, 여섯 프로젝트).
+- 이 실행은 작업의 남은 시간을 나눠 쓰고, 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로, 시간 초과·잘린 출력·정리 불확실로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 오류 코드로 끝나면 아무것도 표시하지 않고 작업은 그대로다.
+- 옵션을 뺀 실행은 옵션을 켠 실행에 없는 결과를 내지 않았다(mypy 2.4.1, 다섯 프로젝트).
 
 ### Python 엔진 중복
 

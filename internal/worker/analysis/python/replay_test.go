@@ -366,30 +366,50 @@ func TestReplayMypyUntypedDefinitions(t *testing.T) {
 	}
 }
 
-// TC-1484: the typed pass decides nothing but the marks: when it times out
-// or fails no result is marked and the task is as without it.
+// TC-1484: the typed pass marks nothing unless it records its results
+// cleanly. A pass that exits with an error marks nothing and the task
+// succeeds; one that times out ends the task as timed out, like any
+// execution (a succeeded task records no unclean execution); and the pass
+// does not start without twice the last check's time left.
 func TestReplayMypyTypedPassFailureMarksNothing(t *testing.T) {
 	defer func() { editJob = nil }()
-	for _, mutate := range []func(string, executor.Spec, *executor.Result){
-		func(name string, _ executor.Spec, r *executor.Result) {
-			if name == execMypyTyped {
-				r.Status, r.ExitCode = executor.StatusTimedOut, nil
-			}
-		},
-		func(name string, _ executor.Spec, r *executor.Result) {
+	editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = true, true }
+	cases := []struct {
+		name   string
+		mutate func(string, executor.Spec, *executor.Result)
+		status domain.TaskStatus
+		ran    bool
+	}{
+		{"exit 2", func(name string, _ executor.Spec, r *executor.Result) {
 			if name == execMypyTyped {
 				code := 2
 				r.ExitCode = &code
 			}
-		},
-	} {
-		editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = true, true }
-		r := runReplay(t, MypyTool, "untyped", mutate)
-		editJob = nil
-		wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+		}, domain.TaskSucceeded, true},
+		{"timed out", func(name string, _ executor.Spec, r *executor.Result) {
+			if name == execMypyTyped {
+				r.Status, r.ExitCode = executor.StatusTimedOut, nil
+			}
+		}, domain.TaskTimedOut, true},
+		{"no time left", func(name string, _ executor.Spec, r *executor.Result) {
+			if name == execMypyCheck {
+				r.StartedAt = time.Now().Add(-1000 * time.Hour)
+				r.EndedAt = time.Now()
+			}
+		}, domain.TaskSucceeded, false},
+	}
+	for _, c := range cases {
+		r := runReplay(t, MypyTool, "untyped", c.mutate)
+		if r.res.Status != c.status {
+			t.Errorf("%s: status %s/%s", c.name, r.res.Status, r.res.Reason)
+		}
+		ran := slices.ContainsFunc(r.doc.Executions, func(e obsdoc.Execution) bool { return e.Name == execMypyTyped })
+		if ran != c.ran {
+			t.Errorf("%s: typed pass ran %v", c.name, ran)
+		}
 		for _, o := range r.doc.Observations {
 			if o.ExtraOption != "" {
-				t.Errorf("marked %s %d after a failed typed pass", o.RuleID, o.Location.StartLine)
+				t.Errorf("%s: marked %s %d", c.name, o.RuleID, o.Location.StartLine)
 			}
 		}
 	}
