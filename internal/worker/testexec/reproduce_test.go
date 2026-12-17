@@ -640,7 +640,9 @@ func exited(code int) executor.Result {
 // TC-1429: reach is the test's own. Cited lines that run during package
 // initialisation (a variable initialiser, init, a TestMain before m.Run)
 // or on import in Python or JavaScript also run without the test body, so
-// a test that never calls the code does not reach them.
+// a test that never calls the code does not reach them, also when the
+// package keeps state between executions, imports from the test body or
+// starts a thread on import.
 func TestReproductionReachIsTheTests(t *testing.T) {
 	r := goReproducer()
 	untaken := "if false {\n\tt.Fatal(Clamp(1, 2, 3))\n}"
@@ -674,6 +676,64 @@ func TestReproductionReachIsTheTests(t *testing.T) {
 	got = runReproduction(t, js, jj, jsRequest("review.reproduce.r01", "if (false) {\n  assert.equal(clamp(1, 2, 3), 0);\n}\nassert.ok(true);", "const { clamp } = require(\"./calc\");"), &executor.Executor{})
 	if got.Outcome != ReproductionReachMissing {
 		t.Fatalf("javascript load: %+v\n%s", got, lastStdout(got))
+	}
+	// State left by one execution for the next: a package that calls the
+	// cited code on its first run only (a flag file in the directory that
+	// holds the execution's HOME and TMPDIR) or on every run after the
+	// first. The baseline runs first and every run
+	// has its own emptied directory, so neither is reach.
+	flagGo := func(first bool) map[string]string {
+		cond := "err != nil"
+		if !first {
+			cond = "err == nil"
+		}
+		return map[string]string{"calc/seed.go": "package calc\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n)\n\nfunc init() {\n\tflag := filepath.Join(filepath.Dir(filepath.Dir(os.TempDir())), \"flag\")\n" +
+			"\t_, err := os.Stat(flag)\n\tif " + cond + " {\n\t\t_ = Clamp(10, 0, 5)\n\t}\n\t_ = os.WriteFile(flag, nil, 0o600)\n}\n"}
+	}
+	for _, first := range []bool{true, false} {
+		got := runReproduction(t, r, goReproductionJob(t, flagGo(first)), clampRequest("review.reproduce.r01", untaken), &executor.Executor{})
+		if got.Outcome != ReproductionReachMissing {
+			t.Fatalf("go flag file (first %v): %+v", first, got)
+		}
+	}
+	flagJS := clampJS + "\nconst fs = require(\"fs\"), os = require(\"os\"), path = require(\"path\");\nconst flag = path.join(path.dirname(path.dirname(os.tmpdir())), \"flag\");\n" +
+		"if (!fs.existsSync(flag)) {\n  fs.writeFileSync(flag, \"\");\n  clamp(10, 0, 5);\n}\nmodule.exports = { clamp, other };\n"
+	got = runReproduction(t, js, nodeTestJob(t, map[string]string{"src/calc.js": flagJS}), jsRequest("review.reproduce.r01", "if (false) {\n  assert.equal(clamp(1, 2, 3), 0);\n}\nassert.ok(true);", "const { clamp } = require(\"./calc\");"), &executor.Executor{})
+	if got.Outcome != ReproductionReachMissing {
+		t.Fatalf("javascript flag file: %+v\n%s", got, lastStdout(got))
+	}
+	// A module whose top level calls the cited code reaches it from a
+	// module body even when the test imports it; a thread started on
+	// import is not the test's.
+	seeder := "pkg/seeder.py"
+	for name, tc := range map[string]struct{ module, body string }{
+		"body import": {"from pkg.calc import clamp\nclamp(10, 0, 5)\n", "import pkg.seeder\nself.assertTrue(clamp)"},
+		"thread":      {"import threading, time\nfrom pkg.calc import clamp\n\n\ndef _go():\n    time.sleep(0.3)\n    clamp(10, 0, 5)\n\n\nthreading.Thread(target=_go).start()\n", "import time\ntime.sleep(1.5)\nself.assertTrue(clamp)"},
+	} {
+		imports := []string{"from pkg.calc import clamp"}
+		if name == "thread" {
+			imports = append(imports, "import pkg.seeder")
+		}
+		got = runReproduction(t, py, pythonReproductionJob(t, seeder, tc.module), pyRequest("review.reproduce.r01", tc.body, imports...), &executor.Executor{})
+		if got.Outcome != ReproductionReachMissing {
+			t.Fatalf("python %s: %+v\n%s", name, got, lastStdout(got))
+		}
+	}
+	// A coroutine and a generator the test drives are the test's.
+	for name, body := range map[string]string{
+		"coroutine": "import asyncio\n\nasync def go():\n    return clamp(10, 0, 5)\n\nself.assertEqual(asyncio.run(go()), 0)",
+		"generator": "def gen():\n    yield clamp(10, 0, 5)\n\nself.assertEqual(next(gen()), 0)",
+	} {
+		got = runReproduction(t, py, pythonReproductionJob(t), pyRequest("review.reproduce.r01", body, "from pkg.calc import clamp"), &executor.Executor{})
+		if got.Outcome != Reproduced || !slices.Equal(got.Reach.Executed, []int{4, 5}) {
+			t.Fatalf("python %s: %+v\n%s", name, got, lastStdout(got))
+		}
+	}
+	// A JavaScript test that loads the cited module itself: the baseline
+	// never loads it, which is no lines rather than no record.
+	got = runReproduction(t, js, nodeTestJob(t, nil), jsRequest("review.reproduce.r01", "const { clamp } = await import(\"./calc.js\");\nassert.equal(clamp(10, 0, 5), 0);"), &executor.Executor{})
+	if got.Outcome != Reproduced || !slices.Equal(got.Reach.Executed, []int{5, 6}) {
+		t.Fatalf("javascript dynamic import: %+v\n%s", got, lastStdout(got))
 	}
 	if r := withoutBaseline(ReproductionReach{State: ReachConfirmed, Executed: []int{4, 5}}, TestFailed, ReproductionReach{State: ReachMissing}); r.State != ReachUnavailable {
 		t.Fatalf("failed baseline: %+v", r)
