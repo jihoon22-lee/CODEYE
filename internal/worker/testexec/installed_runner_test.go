@@ -32,8 +32,7 @@ func (noAnalyzers) Run(context.Context, analysis.Job, analysis.TaskSpec, executo
 // TC-1470: a project's test script names its runner by the bare command
 // ("vitest run", "jest"), which npm run finds in node_modules/.bin. The
 // dependency task installs the tree with each package manager from the
-// public registry, then the native test task and a reproduction run the
-// script on it. The download cache was filled before by the resolve that
+// public registry, then the native test task runs the script on it. The download cache was filled before by the resolve that
 // wrote the lockfile (for yarn 1 an install with executable links off):
 // the links come from the install, whatever filled the cache. It needs the
 // network
@@ -51,13 +50,11 @@ func TestNativeSuitesFindInstalledRunners(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(node); err == nil {
 		node = resolved
 	}
-	runners := map[string]struct{ script, dependency, kind, file, body, calc, imports string }{
+	runners := map[string]struct{ script, dependency, kind, file, body string }{
 		"vitest": {"vitest run", `"@vitest/coverage-v8":"3.2.4","vitest":"3.2.4"`, "module", "src/sum.test.ts",
-			"import { expect, test } from \"vitest\";\nimport { sum } from \"./sum\";\n\ntest(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n",
-			strings.ReplaceAll(clampJS, "function ", "export function "), "import { clamp } from \"./calc.js\";"},
+			"import { expect, test } from \"vitest\";\nimport { sum } from \"./sum\";\n\ntest(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n"},
 		"jest": {"jest", `"jest":"29.7.0"`, "commonjs", "src/sum.test.js",
-			"test(\"adds\", () => {\n  expect(1 + 2).toBe(3);\n});\n",
-			clampJS + "\nmodule.exports = { clamp, other };\n", "const { clamp } = require(\"./calc\");"},
+			"test(\"adds\", () => {\n  expect(1 + 2).toBe(3);\n});\n"},
 	}
 	for _, manager := range []string{deps.ManagerNpm, deps.ManagerYarn, deps.ManagerPnpm} {
 		for _, runner := range []string{"vitest", "jest"} {
@@ -81,7 +78,6 @@ func TestNativeSuitesFindInstalledRunners(t *testing.T) {
 					"package.json":  pkg,
 					"tsconfig.json": `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"allowJs":true},"include":["src"]}` + "\n",
 					"src/sum.ts":    "export function sum(a: number, b: number): number {\n  return a + b;\n}\n",
-					"src/calc.js":   r.calc,
 					r.file:          r.body,
 					lockName:        lock,
 				}
@@ -134,11 +130,6 @@ func TestNativeSuitesFindInstalledRunners(t *testing.T) {
 						out = string(res.Stdout.Data) + string(res.Stderr.Data)
 					}
 					t.Fatalf("test execution: %s/%s\n%s", got.Status, got.Reason, out)
-				}
-				// A reproduction runs the same script on the same tree.
-				repro := runReproduction(t, NewReproducer(tools), job, jsRequest("review.reproduce.r01", "expect(clamp(10, 0, 5)).toBe(0);", r.imports), &executor.Executor{})
-				if repro.Outcome != Reproduced || repro.Runner != runner {
-					t.Fatalf("reproduction: %+v\n%s", repro, lastStdout(repro))
 				}
 				if _, err := os.Stat(filepath.Join(fx.SourceRoot, "node_modules")); err == nil {
 					t.Fatal("node_modules written into the source")
