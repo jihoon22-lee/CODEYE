@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/agent"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
@@ -124,5 +126,58 @@ func TestReviewOptionAgentArgs(t *testing.T) {
 		if !strings.Contains(args, flag) {
 			t.Fatalf("%s missing: %s", flag, args)
 		}
+	}
+}
+
+// TC-1443: the reproduction setting's path from the agent to the attempt.
+// This build refuses --model-reproduction-tests (as it refuses
+// agent.model.reproduction_tests); the rest of the path is in place: the
+// configuration passes the flag, the hello carries model_reproduction_tests
+// only when on, the worker's caller answers it, and it is part of the
+// attempt's analysis input key without being a comparison option.
+func TestReproductionSettingPath(t *testing.T) {
+	dir := t.TempDir()
+	var stderr strings.Builder
+	if code := runAgent(t.Context(), []string{"--controller", "http://127.0.0.1:1", "--state-dir", dir, "--model-reproduction-tests"}, &stderr); code != agent.ExitUsage ||
+		!strings.Contains(stderr.String(), "--model-reproduction-tests is not available in this build") {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	m := &instance.ResolvedModel{OpenCode: "/opt/opencode", ID: "anthropic/claude-sonnet-5-5", Timeout: opencode.DefaultTimeout}
+	if slices.Contains(resolvedModelArgs(m), "--model-reproduction-tests") {
+		t.Fatal("the flag is passed with the setting off")
+	}
+	m.Review.ReproductionTests = true
+	if !slices.Contains(resolvedModelArgs(m), "--model-reproduction-tests") {
+		t.Fatal("the flag is not passed with the setting on")
+	}
+
+	base := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "codeye-gateway/claude-sonnet-5-5", ModelRelayFile: filepath.Join(dir, "relay.json")}
+	if b, err := json.Marshal(base); err != nil || strings.Contains(string(b), "model_reproduction_tests") {
+		t.Fatalf("the hello names the setting while off: %s %v", b, err)
+	}
+	key := func(h *workerproto.Hello, scratch string) (string, opencode.ReviewOptions) {
+		t.Helper()
+		caller := &instanceModelCaller{static: workerModel(h)}
+		paths := &workerRuntimePaths{caller: caller}
+		paths.setFacts(h, map[string]string{}, nil)
+		caller.prepareAttempt(scratch)
+		doc, err := paths.attemptEnvironment(scratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(doc), caller.ReviewOptions(scratch)
+	}
+	off, offOpts := key(base, filepath.Join(dir, "off"))
+	on := *base
+	on.ModelReproductionTests = true
+	if b, err := json.Marshal(&on); err != nil || !strings.Contains(string(b), `"model_reproduction_tests":true`) {
+		t.Fatalf("hello %s %v", b, err)
+	}
+	onKey, onOpts := key(&on, filepath.Join(dir, "on"))
+	if offOpts.ReproductionTests || !onOpts.ReproductionTests || onOpts.Names() != nil {
+		t.Fatalf("caller answers %+v off and %+v on", offOpts, onOpts)
+	}
+	if onKey == off {
+		t.Fatal("the setting does not change the input key")
 	}
 }

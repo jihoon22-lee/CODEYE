@@ -94,7 +94,9 @@ type Config struct {
 	ModelOpenCodeHome    string
 	// ModelReviewOptions are the review's comparison options
 	// (--model-investigation-split and the others,
-	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.
+	// docs/REVIEW.md#조사-분리와-보충-후보) and the reproduction setting
+	// (--model-reproduction-tests, sent in the hello on its own); all off
+	// by default.
 	ModelReviewOptions opencode.ReviewOptions
 	ModelSourceRoots   map[string]bool
 	ControllerURL      string
