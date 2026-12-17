@@ -30,10 +30,10 @@
         {"if": {"properties": {"task_status": {"not": {"const": "succeeded"}}}}, "then": {"properties": {"reason": {"type": "string"}, "exit_class": {"not": {"enum": ["success_without_findings", "success_with_findings"]}}}}}
       ]
     },
-    "executions": {"type": "array", "maxItems": 6, "items": {
+    "executions": {"type": "array", "maxItems": 8, "items": {
       "type": "object", "additionalProperties": false, "required": ["name", "status", "exit_code", "cleanup", "command", "stdout", "stderr"],
       "properties": {
-        "name": {"enum": ["go.version", "go.modedit", "go.list", "go.vet", "go.list.compiled", "go.vet.split"]},
+        "name": {"enum": ["go.version", "go.modedit", "go.list", "go.vet", "go.list.compiled", "go.list.cgo", "go.list.compiled.cgo", "go.vet.split"]},
         "status": {"enum": ["exited", "timed_out", "cancelled", "rejected", "start_failed", "unsupported"]},
         "reason": {"type": "string"},
         "exit_code": {"type": ["integer", "null"]},
@@ -90,7 +90,7 @@
     "analyzer_errors": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["package_key", "analyzer", "message", "raw_ref"], "properties": {
       "package_key": {"type": "string"}, "analyzer": {"type": "string"}, "message": {"type": "string"}, "raw_ref": {"$ref": "#/$defs/rawref"}}}},
     "stderr_failures": {"type": "array", "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["execution", "kind", "package", "path", "line", "column", "message", "byte_offset"], "properties": {
-      "execution": {"enum": ["go.list", "go.vet", "go.vet.split"]}, "kind": {"enum": ["typecheck", "position", "go_command", "other"]}, "package": {"type": "string"},
+      "execution": {"enum": ["go.list", "go.list.cgo", "go.vet", "go.vet.split"]}, "kind": {"enum": ["typecheck", "position", "go_command", "other"]}, "package": {"type": "string"},
       "path": {"anyOf": [{"$ref": "#/$defs/relpath"}, {"type": "null"}]}, "line": {"type": "integer", "minimum": 0}, "column": {"type": "integer", "minimum": 0},
       "message": {"type": "string"}, "byte_offset": {"type": "integer", "minimum": 0}}}},
     "parse": {"type": "object", "additionalProperties": false, "required": ["ok", "stdout_values", "empty_values", "unparsed_bytes", "shape_errors", "list_unparsed_bytes", "stderr_lines_dropped", "observations", "unresolved_observations"], "properties": {

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -170,6 +171,7 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 		if tools == 0 {
 			add(SectionStaticAnalysis, "not_planned", nil, nil)
 		}
+		c.cgoGaps(add)
 		c.buildContextGap(add)
 	}
 	if m := r.Metrics; m != nil && len(m.TaskKeys) == 0 && len(m.Metrics) == 0 {
@@ -432,4 +434,40 @@ func overviewOf(r Report) Overview {
 		o.Attention = append(o.Attention, attention[rank]...)
 	}
 	return o
+}
+
+// Gap codes of a Go task that left packages out without trying cgo (A179).
+const (
+	GapCgoNotAllowed          = "cgo_not_allowed"
+	GapCgoCompilerUnavailable = "cgo_compiler_unavailable"
+)
+
+// cgoGaps adds one line per reason the Go analyzers left packages out
+// without trying cgo: the run's repository-code grant or the node's C
+// compiler was missing. The subject names the tasks.
+func (c sectionContext) cgoGaps(add func(section, code string, subject, detail *string)) {
+	tasks := map[string][]string{}
+	for _, k := range c.keys {
+		st := c.states[k]
+		if st == nil {
+			continue
+		}
+		var lims []string
+		switch {
+		case st.tool != nil:
+			lims = st.tool.Limitations
+		case st.manifest != nil:
+			lims = st.manifest.Limitations
+		}
+		for _, code := range []string{GapCgoNotAllowed, GapCgoCompilerUnavailable} {
+			if slices.Contains(lims, code) {
+				tasks[code] = append(tasks[code], k)
+			}
+		}
+	}
+	for _, code := range []string{GapCgoNotAllowed, GapCgoCompilerUnavailable} {
+		if len(tasks[code]) > 0 {
+			add(SectionStaticAnalysis, code, strPtr(strings.Join(tasks[code], ", ")), nil)
+		}
+	}
 }

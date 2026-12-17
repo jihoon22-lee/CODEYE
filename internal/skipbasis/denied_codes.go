@@ -14,6 +14,9 @@ var DeniedByDefault = []string{
 	"binary_files_not_claimed_processed", "build_exit_mismatch", "build_script_executed", "build_script_failed",
 	"build_scripts_used_toolchain_path", "callers_outside_review_context", "cancelled",
 	"cancelled_before_start", "candidate_not_shipped", "cargo_failed", "cargo_not_run",
+	// The cgo pass (A179): a cgo result depends on the node's C compiler,
+	// headers and pkg-config files, none of which is in the key.
+	"cgo_compiler_unavailable", "cgo_enabled", "cgo_not_allowed", "cgo_not_used", "unused_not_reported_in_cgo_files",
 	"change_context_omitted", "change_context_trimmed", "change_context_unavailable", "change_files_truncated",
 	"change_hunks_not_computed", "change_removed_lines_not_kept",
 	"cargo_version_untested", "check_level_branches_limited", "checksum_mismatch", "citation_list_trimmed",

@@ -392,14 +392,28 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		// compile and check those once more (A155).
 		in.Compiled = exec(govet.ExecCompiled, goExe, govet.CompiledArgs(pt.Patterns)...)
 		split, parsed := govet.SplitOf(in.Compiled, in.List)
+		// Packages left out may compile with cgo (A179).
+		cgoEnv, stopped := env, false
+		if !writeFailed {
+			choice := goh.ChooseCgo(job, split, parsed, func(name string, args ...string) *executor.Result {
+				runEnv = goh.CgoEnv(env)
+				defer func() { runEnv = env }()
+				return exec(name, goExe, args...)
+			}, append([]string{"list", "-e", "-json=" + govet.ListFields}, pt.Patterns...), govet.CompiledArgs(pt.Patterns))
+			in.Cgo = &choice
+			stopped = choice.Stopped()
+			if choice.Used {
+				split, cgoEnv, in.List = choice.Split, goh.CgoEnv(env), choice.List
+			}
+		}
 		flags, overlayErr := "", error(nil)
 		if parsed && len(split.NoTests) > 0 {
 			list, _, _ := govet.ParseList(in.List.Stdout.Data)
 			flags, overlayErr = govet.WriteOverlay(filepath.Join(taskDir, "overlay.json"), roots, govet.TestFilesOf(list, split.NoTests, pt.Module, roots))
 		}
-		if !writeFailed && parsed && overlayErr == nil && len(split.Patterns()) > 0 {
+		if !writeFailed && !stopped && parsed && overlayErr == nil && len(split.Patterns()) > 0 {
 			in.Split, in.FirstCheck = &split, in.Check
-			runEnv = maps.Clone(env)
+			runEnv = maps.Clone(cgoEnv)
 			runEnv["GOFLAGS"] = flags
 			in.Check = exec(execCheckSplit, a.cfg.Executable, CheckArgs(split.Patterns())...)
 			runEnv = env

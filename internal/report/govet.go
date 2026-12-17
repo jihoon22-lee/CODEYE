@@ -239,7 +239,13 @@ func validateGoVetDocument(d *govet.Document, acceptedStatus string) error {
 	if split {
 		// The first go vet stopped on packages that do not type-check; the
 		// compile probe and the second run decide (A155).
-		names = append(names, "go.list.compiled", goVetSplit)
+		names = append(names, "go.list.compiled")
+		if slices.Contains(d.Limitations, govet.LimCgoEnabled) {
+			// The second run had cgo on: its go list and compile probe
+			// (A179).
+			names = append(names, govet.ExecListCgo, govet.ExecCompiledCgo)
+		}
+		names = append(names, goVetSplit)
 	}
 	if len(d.Executions) != len(names) || !obsdoc.ValidUnitGaps(d.Coverage.UnitsNotAnalyzed) || (d.Coverage.UnitsNotAnalyzed != nil && !split) {
 		return invalidf("missing go vet execution")

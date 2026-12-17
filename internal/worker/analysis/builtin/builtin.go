@@ -55,8 +55,10 @@ type Config struct {
 	// (e.g. the worker scratch root) used for toolchain probes.
 	ProbeDir string
 	// ToolPath is the operator's --toolchain-path list (hello tool_path). It
-	// is only searched, once, for the system linker `cc` of the Rust pack
-	// (docs/ANALYZERS.md#rust-환경); it is never given to an analyzer as PATH.
+	// is searched, once, for the system linker `cc` of the Rust pack
+	// (docs/ANALYZERS.md#rust-환경) and for the C compiler of the Go
+	// analyzers' cgo pass (A179). Only the cargo runs and the executions of
+	// the cgo pass get its directories on PATH.
 	ToolPath string
 	// JavaClasspathCatalog pins operator-provided local Java dependencies.
 	JavaClasspathCatalog string
@@ -331,7 +333,7 @@ func goHandler(cfg Config) *govet.Handler {
 	if cfg.GoExecutable == "" {
 		return nil
 	}
-	h, err := govet.New(govet.Config{GoExecutable: cfg.GoExecutable, GoModCache: cfg.GoModCache, DependencyCacheRoot: cfg.DependencyCacheRoot})
+	h, err := govet.New(govet.Config{GoExecutable: cfg.GoExecutable, GoModCache: cfg.GoModCache, DependencyCacheRoot: cfg.DependencyCacheRoot, ToolPath: cfg.ToolPath})
 	if err != nil {
 		return nil
 	}

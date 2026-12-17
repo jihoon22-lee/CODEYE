@@ -75,7 +75,17 @@ type assembleInput struct {
 	// first run and Compiled the compile probe.
 	Split                *govet.Split
 	FirstCheck, Compiled *executor.Result
+	// Cgo is the cgo pass after the compile probe (A179), nil when the
+	// probe did not run. When Cgo.Used, List is the cgo pass's go list and
+	// the second run had cgo on; Executions then hold the pass, otherwise
+	// only its executions that decide the outcome (govet.Kept).
+	Cgo *govet.CgoChoice
 }
+
+// LimUnusedNotReportedInCgoFiles: with cgo on, Staticcheck reads the files
+// the cgo tool generated for a file that imports "C" and does not report
+// unused code (U1000) in them (measured with 2026.2.2, A179).
+const LimUnusedNotReportedInCgoFiles = "unused_not_reported_in_cgo_files"
 
 // LimUnusedDroppedWithoutTests: unused-code results (U1000) of packages
 // checked without their test files were dropped; a function only the tests
@@ -185,11 +195,28 @@ func assemble(in assembleInput) obsdoc.Document {
 	doc.RulePack = obsdoc.RulePack{ID: RulePackID, Version: RulePackVersion, Selection: append([]string{}, Selection...),
 		RepositoryConfig: obsdoc.RepoConfigOverridden, SourceSuppressions: obsdoc.SuppressReported, ConfigFiles: []obsdoc.ConfigFile{},
 		UnreportedSuppressionRules: append([]string{}, UnreportedSuppressionRules...)}
-	doc.Target.Properties = map[string]string{"cgo_enabled": "0", "build_tags": "", "go_flags": "", "tests": "true", "go_version_target": "module"}
+	cgoUsed := in.Cgo != nil && in.Cgo.Used
+	cgoFlag, context := "0", govet.LimCgoDisabled
+	if cgoUsed {
+		cgoFlag, context = "1", govet.LimCgoEnabled
+	}
+	doc.Target.Properties = map[string]string{"cgo_enabled": cgoFlag, "build_tags": "", "go_flags": "", "tests": "true", "go_version_target": "module"}
 	doc.Coverage.Unit = "package"
 	doc.Coverage.FilesInScope = ptr(len(in.ScopeGoFiles))
-	limitations := append([]string{"default_build_context_only", "cgo_disabled", "go_vet_overlap_checks_excluded"}, in.ExtraLimitations...)
+	limitations := append([]string{"default_build_context_only", context, "go_vet_overlap_checks_excluded"}, in.ExtraLimitations...)
+	if in.Cgo != nil && in.Cgo.Limitation != "" && !cgoUsed {
+		limitations = append(limitations, in.Cgo.Limitation)
+	}
+	listExec := execList
+	if cgoUsed {
+		listExec = govet.ExecListCgo
+	}
 	for _, e := range in.Executions {
+		if !cgoUsed && (e.Name == govet.ExecListCgo || e.Name == govet.ExecCompiledCgo) && !govet.Kept(&e.Result) {
+			// A cgo pass that was not used is not part of the result; the
+			// task's execution record keeps it.
+			continue
+		}
 		doc.Executions = append(doc.Executions, obsdoc.ExecutionOf(e.Name, e.Result))
 	}
 	if in.Integrity {
@@ -273,11 +300,13 @@ func assemble(in assembleInput) obsdoc.Document {
 	byFile := map[string]*pkgState{}
 	byDir := map[string]*pkgState{}
 	listed := map[string]bool{}
+	hasCgoFiles := false
 	if in.List != nil {
 		packages, unparsed, _ := govet.ParseList(in.List.Stdout.Data)
 		listOK = pack.ExitedZero(in.List) && pack.StreamsComplete(in.List) && unparsed == 0
 		for _, p := range packages {
 			ps := &pkgState{ImportPath: p.ImportPath}
+			hasCgoFiles = hasCgoFiles || cgoUsed && len(p.CgoFiles) > 0
 			if dir, ok := govet.StripWorkspace(p.Dir, in.ModuleDir, in.WorkspaceRoots, false); ok && p.Dir != "" {
 				ps.Dir = dir
 			}
@@ -320,7 +349,7 @@ func assemble(in assembleInput) obsdoc.Document {
 					kind = "load"
 				}
 				if i < 20 && len(doc.ToolErrors) < 200 {
-					doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: execList, Kind: kind, Unit: p.ImportPath, Message: mask(e)})
+					doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: listExec, Kind: kind, Unit: p.ImportPath, Message: mask(e)})
 				}
 			}
 			if p.Incomplete && ps.State == "" {
@@ -334,7 +363,11 @@ func assemble(in assembleInput) obsdoc.Document {
 					splitFailed++
 					for _, e := range in.Split.Errors[p.ImportPath] {
 						if len(doc.ToolErrors) < 200 {
-							doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: govet.ExecCompiled, Kind: "typecheck", Unit: p.ImportPath, Message: mask(e)})
+							probe := govet.ExecCompiled
+							if cgoUsed {
+								probe = govet.ExecCompiledCgo
+							}
+							doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: probe, Kind: "typecheck", Unit: p.ImportPath, Message: mask(e)})
 						}
 					}
 				}
@@ -353,7 +386,7 @@ func assemble(in assembleInput) obsdoc.Document {
 				noPackages = true
 			case strings.TrimSpace(l) != "":
 				if kind := classify(l); kind != "" && len(doc.ToolErrors) < 200 {
-					doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: execList, Kind: kind, Message: mask(strings.TrimSpace(l))})
+					doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: listExec, Kind: kind, Message: mask(strings.TrimSpace(l))})
 				}
 			}
 		}
@@ -547,6 +580,14 @@ func assemble(in assembleInput) obsdoc.Document {
 
 	// Outcome: precedence from cleanup to parser state (as go vet).
 	results := []*executor.Result{in.GoVersion, in.Version, in.ModEdit, in.List, in.FirstCheck, in.Compiled, in.Check}
+	if in.Cgo != nil {
+		results = append(results, in.Cgo.List, in.Cgo.Compiled)
+		if !cgoUsed {
+			results = slices.DeleteFunc(results, func(r *executor.Result) bool {
+				return r != nil && (r == in.Cgo.List || r == in.Cgo.Compiled) && !govet.Kept(r)
+			})
+		}
+	}
 	status, reason, class := pack.ExecutionOutcome(results, in.Cancelled)
 	fail := func(s domain.TaskStatus, r, c string) {
 		if reason == "" {
@@ -621,6 +662,9 @@ func assemble(in assembleInput) obsdoc.Document {
 	}
 	if suppressed {
 		limitations = append(limitations, "source_suppressed_observations")
+	}
+	if hasCgoFiles {
+		limitations = append(limitations, LimUnusedNotReportedInCgoFiles)
 	}
 	partial := false
 	if reason == "" {
