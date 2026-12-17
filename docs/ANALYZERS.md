@@ -526,7 +526,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
-현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다.
+현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다. Go 분석기 셋의 [cgo를 켠 확인](#cgo를-켠-확인)도 같은 허가를 조건으로 쓴다. 저장소가 정한 프로그램을 실행하지 않아 선언 없이 작업 안에서 허가를 본다.
 
 - C/C++ [compile DB 생성](#compile-db-생성) 작업과 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
 - 저장소 ESLint 설정 실행과 Meson·`bear`로 감싼 build로 compile DB를 만드는 일은 후속 작업이다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
@@ -1255,7 +1255,7 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 | `GOENV=off`, `GOWORK=off`, `GOFLAGS=`(빈 값) | 저장소·사용자 설정이 명령 옵션을 바꾸지 못함 |
 | `GOTOOLCHAIN=local` | go.mod의 `toolchain`·`go` 줄이 다른 toolchain을 내려받거나 실행하게 하지 못함 |
 | `GOPROXY=off`, `GOSUMDB=off`, `GOVCS=*:off` | 모듈 다운로드·VCS 명령 없음 |
-| `CGO_ENABLED=0` | cgo 끔 |
+| `CGO_ENABLED=0` | cgo 끔. 패키지를 뺀 작업의 [cgo를 켠 확인](#cgo를-켠-확인)만 켠다 |
 | `GOCACHE`, `STATICCHECK_CACHE` | attempt마다 한 번 정한 [Go 빌드 캐시](#go-빌드-캐시)의 `go`·`staticcheck`. 세 Go 분석기가 함께 쓴다 |
 | `GOPATH` | task scratch |
 | `GOMODCACHE` | 이 attempt의 `deps.go` 기록이 쓸 수 있으면 받기 캐시(보호 경로), 아니면 `--go-mod-cache`(읽기 전용 보호) 또는 빈 scratch 캐시 |
@@ -1263,7 +1263,7 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 
 - **Go telemetry를 끈다.** mode 파일이 없으면 go 명령은 사용자 설정 디렉터리에 counter를 쓰고 분리된(setsid) upload 자식을 시작한다. 그 자식은 정리 확인 뒤에도 실행별 디렉터리에 쓴다. `GOTELEMETRY=off` 환경변수는 효과가 없다. 그래서 go vet·Staticcheck 실행과 probe, env.discover의 go probe는 mode 파일로 끈다(`govet.DisableTelemetry`). darwin은 `XDG_CONFIG_HOME`을 읽지 않아 끌 수단이 없고, Windows는 executor 환경에 `AppData`가 없어 telemetry가 꺼진다(소스 확인).
 - **toolchain이 모듈보다 낮을 때.** `GOTOOLCHAIN=local`이라 go.mod의 `go` 줄이 노드의 Go보다 높으면 go 명령이 `go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`을 내고 go vet·Staticcheck 작업은 failed / `toolchain_unavailable`로 끝난다. 이 설정은 바꾸지 않고 toolchain도 내려받지 않는다. 보고서가 기록된 그 오류에서 두 판을 읽어 공백 줄에 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"를 적는다(`govet.ParseToolchainRequirement`, [분석 공백](REPORT.md#분석-범위와-한계), [A166](DECISIONS.md)). 노드가 보내는 문서의 모양은 바뀌지 않는다. 오류가 두 판을 말하지 않으면 이전 문장이다. 의존성 받기(`deps.go`)와 errcheck, Rust 도구 모음의 같은 사유는 판을 적지 않는다.
-- **빌드 문맥은 하나다.** 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔. `GOFLAGS`를 비워 Go 기본값(vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`)을 따른다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다. 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다. 다른 tag·CGO·target 조합은 계획하지 않는다. build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
+- **빌드 문맥은 하나다.** 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔(예외는 [cgo를 켠 확인](#cgo를-켠-확인)이고 그때는 `cgo_enabled`). `GOFLAGS`를 비워 Go 기본값(vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`)을 따른다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다. 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다. 다른 tag·CGO·target 조합은 계획하지 않는다. build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
 - **go.mod 검사.** 실행 전에 go.mod hash를 manifest와 대조한다(다르면 `snapshot_integrity_failed`). `replace` 판정은 `go mod edit -json` 결과로 한다. 마스킹 표지(`[REDACTED]`)가 든 대상과 절대 경로·스냅샷 밖 디렉터리 `replace`는 `skipped_policy`(`replace_outside_snapshot`)로 끝내고 `go list`·분석을 실행하지 않는다. 스냅샷 안 `replace`는 허용한다.
 - 운영자 모듈 캐시의 무결성은 go.sum 대조에 의존하고 `GOSUMDB=off`다. 원시 stderr에는 모듈 캐시나 GOROOT 절대 경로가 남을 수 있으므로 원시 bytes를 렌더링하지 않는다.
 
@@ -1282,7 +1282,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - 노드끼리 캐시를 나누지 않는다.
   - 다른 프로젝트의 캐시는 읽지 않는다.
 - **도구 키.** go, Staticcheck, errcheck 실행 파일의 실제 경로·크기·수정 시각의 hash다(A97의 실행 파일 정체와 같은 사실). 도구를 바꾸면 빈 캐시로 시작한다. 두 캐시는 항목마다 입력(파일 내용, toolchain build ID, 플래그, 패키지 디렉터리, Staticcheck는 자기 build ID를 salt로)을 key로 쓰므로 도구 키는 정확성을 위한 것이 아니라 바뀐 도구의 항목이 남지 않게 하는 것이다. 한 주 동안 쓰지 않은 다른 도구 키 디렉터리는 그 프로젝트를 준비할 때 지운다.
-- **결과는 같다.** 캐시는 결과의 입력이 아니다. go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`, cgo로 가져온 C 라이브러리 변경만 예외이고 CGO는 꺼져 있다). Staticcheck 캐시는 Go 캐시를 옮긴 것으로 key가 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다(honnef.co/go/tools v0.8.2 `lintcmd/runner`·`go/loader/hash.go` 확인). 실제 도구로 잰 동일성은 아래 측정에 있다.
+- **결과는 같다.** 캐시는 결과의 입력이 아니다. go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`, cgo로 가져온 C 라이브러리 변경만 예외다. CGO는 [cgo를 켠 확인](#cgo를-켠-확인)에서만 켜고, 그 한계는 거기에 있다). Staticcheck 캐시는 Go 캐시를 옮긴 것으로 key가 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다(honnef.co/go/tools v0.8.2 `lintcmd/runner`·`go/loader/hash.go` 확인). 실제 도구로 잰 동일성은 아래 측정에 있다.
 - **동시 사용.** 같은 attempt의 읽기 전용 분석기([분석기 동시 실행](EXECUTION.md#분석기-동시-실행))와 한 노드에서 함께 도는 같은 프로젝트의 두 attempt가 한 캐시를 쓴다. go 명령은 "cache는 go 명령의 동시 호출에 안전하다"고 문서화하고, Staticcheck 캐시는 같은 구현(항목을 임시 파일에 쓰고 rename)이다. 캐시 안의 항목을 지우는 일은 아래 정리뿐이고, 그것은 다른 attempt가 쓰는 동안 하지 않는다.
 - **쓰지 않은 항목 정리.** 패키지 디렉터리가 key에 들어가고 attempt마다 작업 사본 경로(`ws-<attempt>`)가 다르므로 프로젝트 자기 패키지의 항목은 다음 attempt가 읽지 못하고 attempt마다 쌓인다(아래 측정에서 attempt마다 캐시의 약 4분의 1).
   - 두 캐시는 항목을 쓸 때 수정 시각을 한 시간에 한 번 갱신한다.
@@ -1558,7 +1558,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
    - 패키지와 시험 변형이 모두 컴파일됨: 그대로 분석한다.
    - 패키지는 컴파일되고 시험 변형(`ForTest`가 그 패키지)만 안 됨: 시험 파일 없이 분석한다(사유 `tests_failed_typecheck`).
    - 패키지 자신이 안 됨(`failed_typecheck`) 또는 그런 패키지를 import해 `DepsErrors`만 있음(`imports_failed_package`): 뺀다.
-2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay(`{"Replace":{"<파일>":""}}`, 작업 사본의 두 경로 형태 모두)가 그 파일을 지운다. overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다. 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다.
+2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay(`{"Replace":{"<파일>":""}}`, 작업 사본의 두 경로 형태 모두)가 그 파일을 지운다. overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다. 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다. 컴파일 확인이 패키지를 빼면 그 전에 [cgo를 켠 확인](#cgo를-켠-확인)을 할 수 있다.
 3. **결과.** 두 번째 실행이 정본이다. 관찰의 `raw_ref`는 그 실행을 가리키고, 첫 실행과 컴파일 확인도 실행 기록과 stream으로 남는다. 분석한 패키지가 하나 이상이고 두 번째 실행이 성공 조건을 채우면 작업은 성공한다.
    - 뺀 패키지는 inventory(go vet)·단위(Staticcheck)에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다. 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다(go vet inventory의 `test_files_not_analyzed`).
    - `coverage.units_not_analyzed`에 패키지마다 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이 남는다. 64개까지다.
@@ -1571,6 +1571,35 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 - 분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다.
 - 타입 오류가 아닌 load 오류와 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
+
+### cgo를 켠 확인
+
+**무엇을 하는가.** cgo로만 정의되는 이름을 쓰는 패키지는 `CGO_ENABLED=0`에서 타입 검사에 실패한다. 의존 모듈(go-sqlite3의 `sqlite3.Error` 등)이 그 이름을 정하면 저장소 패키지가 모두 빠질 수 있다. 위 컴파일 확인이 패키지나 시험 파일을 빼면 워커는 cgo를 켜고 한 번 더 확인한다([A179](DECISIONS.md)).
+
+1. **조건.** job에 [저장소 코드 실행 허가](#저장소-코드-실행-허가)가 있고(포크 PR head는 없음) 운영자 tool path(`--toolchain-path`)에 `cc`가 있다. Windows는 시도하지 않는다.
+   - 허가가 없으면 제약 `cgo_not_allowed`, 컴파일러가 없으면 `cgo_compiler_unavailable`이다. 보고서는 사유마다 정적 분석 공백 한 줄이다. 공백 이름은 "저장소 코드 실행 허가가 없어 cgo 없이 분석함"과 "노드에 C 컴파일러가 없어 cgo 없이 분석함"이고 대상은 작업 key 목록이다.
+2. **확인.** cgo를 켠 `go list`(`go.list.cgo`)와 컴파일 확인(`go.list.compiled.cgo`)을 실행한다. errcheck는 `-mod` 플래그를 함께 준다.
+3. **선택.** cgo 확인이 분석하는 패키지가 더 많으면, 같으면 시험 파일까지 분석하는 패키지가 더 많으면 두 번째 실행(`go.vet.split`, `staticcheck.split`, `go.list.split`·`errcheck.split`)을 cgo로 한다. 아니면 cgo 없는 두 번째 실행이고 제약 `cgo_not_used`다.
+   - cgo로도 컴파일되지 않는 패키지(헤더 없음 등)는 `failed_typecheck`로 빠지고 나머지는 cgo로 분석한다.
+   - 쓰지 않은 cgo 확인은 문서의 실행 목록에 없고 작업의 실행 기록에만 있다. 시간 초과면 cgo 없는 결과로 돌아가고, 정리가 불확실하거나 취소되면 작업이 그 실행으로 끝난다.
+4. **환경.** `CGO_ENABLED=1`, `CC`와, 있으면 `CXX`·`PKG_CONFIG`는 tool path에서 찾은 절대 경로다. `PATH`는 go 디렉터리 뒤에 tool path 디렉터리다. `CGO_CFLAGS` 같은 플래그 변수, `CGO_*_ALLOW`·`CGO_*_DISALLOW`, `PKG_CONFIG_PATH`는 넘기지 않는다. 나머지 환경은 위 표와 같다.
+5. **기록.** inventory와 처리 파일은 cgo go list의 것이다. 제약은 `cgo_disabled` 대신 `cgo_enabled`이고 Staticcheck의 `target.properties.cgo_enabled`는 `"1"`이다.
+6. **위치.** cgo가 만든 Go 파일의 `//line`이 원본 줄을 가리키므로 진단은 저장소 파일의 줄이다. 캐시를 가리키는 진단은 스냅샷 밖 위치다. Staticcheck는 cgo 파일의 U1000을 보고하지 않는다. 그 파일이 있으면 제약 `unused_not_reported_in_cgo_files`가 남는다.
+
+**실행되는 것.** go 명령은 빌드에 드는 cgo 패키지(저장소, 의존 모듈, `runtime/cgo`)마다 cgo 도구를 실행한다. cgo 도구는 C 컴파일러로 전처리하고 형식을 알아보려고 컴파일한다. go 명령은 그 패키지의 C·어셈블리 파일을 컴파일하고 `_cgo_.o`를 시험 link한다. `#cgo pkg-config:`가 있으면 pkg-config를 실행한다. 만든 것은 실행하지 않는다.
+
+- go 명령은 `#cgo` 플래그와 pkg-config 출력을 허용 목록으로 거른다. `-fplugin`, `-B`, `-specs`, `@파일`, `-wrapper`, linker `--plugin`·`-T`, 출력 위치를 바꾸는 `-o`·`-M*`·`-save-temps`는 막힌다.
+- `-I/절대/경로`와 `#include "/절대/경로"`는 막지 않는다. 컴파일러는 서비스 계정이 읽을 수 있는 호스트 파일을 읽고, 오류 메시지가 그 줄을 인용할 수 있다. 그래서 저장소 코드 실행 허가가 있을 때만 시도한다.
+- 저장소가 정한 프로그램을 실행하지 않으므로 `pack.Task.RepositoryCode` 선언과 관계없고, 작업은 [동시 실행 등급](#동시-실행-등급)이 그대로다. 쓰는 곳은 task temp와 Go 빌드 캐시다.
+
+**한계.**
+
+- 타입 오류가 아닌 첫 실패에는 시도하지 않는다. 모든 파일이 `import "C"`인 저장소 패키지를 다른 패키지가 import하면 첫 go vet이 `vet_failed`다.
+- 시험 파일이 직접 `import "C"`하면 go 명령이 두 문맥 모두에서 거부한다.
+- Go 빌드 캐시는 패키지 디렉터리 밖 헤더의 변경을 모른다. 저장소 패키지는 attempt마다 작업 사본 경로가 달라 다시 컴파일하지만, 모듈 캐시 안 패키지는 시스템 라이브러리를 올려도 프로젝트 캐시가 남은 동안 옛 형식을 쓸 수 있다.
+- 첫 C 컴파일은 오래 걸린다(소유자 프로젝트의 cgo 컴파일 확인 53초, SQLite 소스 포함).
+- 새 제약은 입력이 같은 예약 실행의 생략 기준이 되지 않는다. 헤더와 pkg-config 파일을 입력 key에 넣을 수 없기 때문이다.
+- 기존 테스트의 `go test`는 cgo를 켜지 않는다.
 
 ## C/C++ 팩
 
