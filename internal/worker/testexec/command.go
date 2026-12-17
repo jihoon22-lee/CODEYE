@@ -2,8 +2,10 @@ package testexec
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +68,14 @@ func (h *Handler) command(job analysis.Job, p testPlan, key, scratch, dir string
 		case "playwright":
 			args = append(args, "--", "--reporter=json", "--retries=0")
 			env["PLAYWRIGHT_JSON_OUTPUT_FILE"] = report
+		case "node-test":
+			// Node 24 prints the spec reporter by default, also to a pipe.
+			// TAP is the format nodeResults reads. A script that
+			// names its own reporter keeps it: two reporters without
+			// destinations stop node before any test runs.
+			if !p.nodeReporter {
+				env["NODE_OPTIONS"] = "--test-reporter=tap"
+			}
 		}
 		return executor.Spec{Executable: h.tools.Node, Args: args, Env: env, Redact: []string{h.tools.Npm}}, ""
 	case key == "python":
@@ -172,30 +182,107 @@ func (h *Handler) tool(configured, name string) string {
 // The launcher is fixed text. The validated tool paths, script name and
 // arguments remain positional arguments throughout. The marker records that
 // the private loopback is ready and the launcher reached the test command.
+// The launcher stays process 1 of the PID namespace and runs the test as its
+// child: a test that is process 1 sees its own PID as 1, which tests of
+// process identity take for init, and the kernel drops signals it has no
+// handler for. The explicit exit keeps the test from being the last command,
+// which bash and zsh would exec in place of the shell. A test that a signal
+// ends leaves 128 plus the signal number as the exit code.
 const loopbackLauncher = `"$1" link set dev lo up || exit 125
 : > "$2" || exit 125
 shift 2
-exec "$@"`
+"$@"
+exit $?`
 
-func (h *Handler) isolate(spec executor.Spec, startedPath string) (executor.Spec, executor.Spec, bool) {
+// account is the uid and gid a test sees inside the sandbox. The outer user
+// namespace maps the platform account to root so the launcher can bring the
+// loopback up. A nested user namespace then maps that root back to the
+// platform account's own IDs before the test command starts.
+type account struct{ uid, gid int }
+
+func (a *account) args(unshare string) []string {
+	if a == nil {
+		return nil
+	}
+	return []string{unshare, "--user", "--map-user=" + strconv.Itoa(a.uid), "--map-group=" + strconv.Itoa(a.gid), "--"}
+}
+
+// sandbox holds the namespace tools found on the node's tool path.
+type sandbox struct{ unshare, ip, shell string }
+
+// The PID namespace prevents a test's detached children from outliving
+// the suite. The launcher is its init and is killed if unshare exits; the
+// namespace's other processes go with it.
+var namespacePrefix = []string{"--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--"}
+
+func (h *Handler) sandbox() (sandbox, bool) {
 	if runtime.GOOS != "linux" {
-		return executor.Spec{}, executor.Spec{}, false
+		return sandbox{}, false
 	}
 	dirs := h.toolPath()
-	unshare, ip, shell := findTool(dirs, "unshare"), findTool(append(dirs, "/usr/sbin", "/sbin"), "ip"), findTool(dirs, "sh")
-	if unshare == "" || ip == "" || shell == "" {
-		return executor.Spec{}, executor.Spec{}, false
-	}
-	// The PID namespace prevents a test's detached children from outliving
-	// the suite. The launcher is its init and is killed if unshare exits.
-	prefix := []string{"--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--"}
-	probe := spec
-	probe.Executable, probe.Args = unshare, append(prefix, ip, "link", "set", "dev", "lo", "up")
+	s := sandbox{unshare: findTool(dirs, "unshare"), ip: findTool(append(dirs, "/usr/sbin", "/sbin"), "ip"), shell: findTool(dirs, "sh")}
+	return s, s.unshare != "" && s.ip != "" && s.shell != ""
+}
+
+func (s sandbox) spec(spec executor.Spec, args ...string) executor.Spec {
+	out := spec
+	out.Executable, out.Args = s.unshare, append(append([]string{}, namespacePrefix...), args...)
+	out.Redact = append(append([]string{}, spec.Redact...), s.unshare, s.ip, s.shell, spec.Executable)
+	return out
+}
+
+// loopbackProbe checks that the node can create the namespaces and bring
+// their loopback up.
+func (s sandbox) loopbackProbe(spec executor.Spec) executor.Spec {
+	probe := s.spec(spec, s.ip, "link", "set", "dev", "lo", "up")
 	probe.Timeout, probe.StdoutLimit, probe.StderrLimit = 10*time.Second, 64<<10, 64<<10
-	probe.Redact = append(probe.Redact, unshare, ip)
-	isolated := spec
-	isolated.Executable = unshare
-	isolated.Args = append(append(append([]string{}, prefix...), shell, "-c", loopbackLauncher, "codeye-test", ip, startedPath, spec.Executable), spec.Args...)
-	isolated.Redact = append(isolated.Redact, unshare, ip, shell, spec.Executable)
-	return probe, isolated, true
+	return probe
+}
+
+// accountProbe checks that the namespace root can map itself back to the
+// platform account. util-linux unshare before 2.36 has no --map-user.
+func (s sandbox) accountProbe(spec executor.Spec, a *account) executor.Spec {
+	probe := s.spec(spec, append(a.args(s.unshare), s.ip, "link", "show", "dev", "lo")...)
+	probe.Timeout, probe.StdoutLimit, probe.StderrLimit = 10*time.Second, 64<<10, 64<<10
+	return probe
+}
+
+// command runs spec in the namespaces, as the platform account when a is
+// set and as the namespace root otherwise.
+func (s sandbox) command(spec executor.Spec, startedPath string, a *account) executor.Spec {
+	args := append([]string{s.shell, "-c", loopbackLauncher, "codeye-test", s.ip, startedPath}, a.args(s.unshare)...)
+	return s.spec(spec, append(append(args, spec.Executable), spec.Args...)...)
+}
+
+// platformAccount is the worker's own uid and gid.
+func platformAccount() *account {
+	return &account{uid: os.Getuid(), gid: os.Getgid()}
+}
+
+// platformUserName is the platform account's login name, "" when the account
+// database does not name the uid.
+func platformUserName() string {
+	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
+	if err != nil {
+		return ""
+	}
+	return u.Username
+}
+
+// withAccount names the platform account in USER and LOGNAME, which a
+// login shell sets and tests read for the current user, unless the command
+// sets them itself.
+func withAccount(env map[string]string) {
+	if env == nil || runtime.GOOS == "windows" {
+		return
+	}
+	name := platformUserName()
+	if name == "" {
+		return
+	}
+	for _, key := range []string{"USER", "LOGNAME"} {
+		if _, ok := env[key]; !ok {
+			env[key] = name
+		}
+	}
 }

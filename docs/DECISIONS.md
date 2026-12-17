@@ -2683,3 +2683,22 @@
   - `pyproject.toml`에서 ruff 규칙 목록의 값이 목록이 아니면 이전처럼 파일 전체를 읽지 않는다. 그러면 같은 파일의 mypy·pyright 설정도 정하지 않는다. 이전 판과 같은 동작이다.
   - golangci-lint 설정은 여전히 있는지만 본다. 설정이 errcheck를 끄거나(`disable`, `default: none`) 기본 제외 규칙(닫기·출력 함수의 오류)을 두어도 CODEYE의 errcheck 결과는 기본 목록이다. YAML 해석기 없이 이 구조를 안전하게 읽을 수 없어 미뤘다. 측정한 여섯 프로젝트 가운데 golangci 설정을 둔 곳은 없다.
 - 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록) · [측정](EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18)
+
+**A178 — 기존 테스트는 격리 안에서 플랫폼 계정으로, 짧은 temp 아래에서, launcher의 자식으로 실행하고, 실행 방식 탓의 결과 오류를 고친다.** (기록 2026-12-18) REQ-014, REQ-015와 TC-1486~TC-1495에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개를 `with-tests`로 실행하자 프로젝트가 아니라 CODEYE의 실행 방식 때문에 틀린 테스트 결과가 나왔다. 실제로 실행해 확인한 원인은 이렇다.
+- `node --test`: Node 24.18.0은 stdout이 파이프여도 spec reporter를 쓴다. TAP만 읽는 CODEYE는 13개가 통과한 실행을 `test_results_unavailable`로 남겼다.
+- unittest: Python 3.12 이상은 테스트가 없으면 `NO TESTS RAN`과 종료 코드 5로 끝난다. CODEYE는 이를 `test_command_failed`로 셌다. pytest의 같은 경우는 이미 `no_tests_executed`였다.
+- 테스트는 user namespace의 root(uid 0)로 실행됐다. root는 자기 계정 파일의 권한 비트를 무시하므로 권한·소유자를 보는 테스트가 실패했다.
+- 테스트 명령이 PID namespace의 1번 프로세스였다(launcher가 `exec`). 자기 PID를 보는 테스트가 자기를 init으로 여겨 실패했다.
+- 테스트 환경에 `USER`가 없어 현재 사용자 이름을 `USER`로 찾는 테스트가 실패했다.
+- 테스트의 temp가 `<state>/agent/workers/<id>/scratch/<attempt>/tmp/codeye-exec-*/tmp`로 깊어 UNIX 소켓 경로가 107바이트를 넘었다(`AF_UNIX path too long`).
+- 결정:
+  - reporter를 정하지 않은 `node --test` 스크립트에 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 정하면 두지 않는다. 두 reporter가 목적지 없이 겹치면 node가 테스트 전에 멈추기 때문이다.
+  - unittest의 `Ran 0 tests`·`NO TESTS RAN`·종료 코드 5는 `no_tests_executed`다. 셋 중 하나라도 다르면 전과 같다.
+  - loopback을 올린 namespace root가 `unshare --user --map-user=<uid> --map-group=<gid>`로 안쪽 user namespace를 만들고 그 안에서 테스트를 실행한다. 테스트는 플랫폼 계정의 uid·gid를 보고 네트워크·마운트·PID namespace를 바꿀 권한이 없다. 네트워크(loopback만), 자기 PID namespace, 취소·제한시간의 전체 종료와 정리 확인은 그대로다. `test.isolation-account` 확인이 실패하는 노드(util-linux 2.36 미만, 중첩 user namespace를 막은 커널)는 전과 같이 namespace root로 실행하고 `test_ran_as_namespace_root`를 남긴다.
+  - launcher `sh`가 PID namespace의 1번으로 남고 테스트를 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 exec하므로 테스트 뒤에 `exit $?`를 둔다(dash·bash·zsh로 확인). 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남고 상태는 실패다. launcher가 죽으면 namespace의 모든 프로세스가 끝나는 것은 같다.
+  - 테스트 명령의 환경에 `USER`·`LOGNAME`(플랫폼 계정 이름)을 준다.
+  - 에이전트가 워커마다 `<에이전트 상태 디렉터리>/t/<영숫자 4자>`를 만들어 hello `test_temp_root`로 준다. 테스트 명령은 그 아래 `r<숫자>/home|tmp`를 쓴다(실행기의 새 `TempPrefix`). 워커의 runner는 그 경로만 temp 상위로 인정한다. 정리가 확인된 attempt 끝에 비우고, 워커 디렉터리를 지우는 때에 지운다. 에이전트가 죽어 남은 디렉터리는 이름으로 워커를 알 수 없으므로, 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커 전에 모두 지우고, 불확실하면 남긴다. `TMPDIR`은 에이전트 상태 디렉터리보다 최대 23바이트 길다(전에는 약 120바이트 길었다).
+  - 실패한 테스트의 출력이 도구 자신의 문구로 노드에 없는 것을 말할 때만 사유를 바꾼다. 결과가 없는 `go test`의 `go: … requires go >= … (running go …; GOTOOLCHAIN=local)` 줄은 `toolchain_unavailable`, 통과가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다. 상태는 `failed` 그대로다. 같은 형식의 `test_dependencies_unavailable`이 이미 있다.
+- 근거: 개발자가 자기 계정으로 테스트를 돌리는 환경이 프로젝트가 기대하는 환경이다. 안쪽 user namespace의 프로세스는 바깥 namespace에 아무 권한이 없으므로 격리는 약해지지 않고, root가 무시하던 권한 비트를 다시 따르므로 파일 접근은 좁아진다. 짧은 temp를 상태 디렉터리 안에 두어 CODEYE가 소유하고 지우는 저장소 밖으로 나가지 않는다.
+- 대안: OS temp(`/tmp`)를 쓰는 안은 짧지만 CODEYE가 소유하고 정리하는 저장소 밖이어서 택하지 않았다. 바깥 namespace에서 바로 계정을 대응시키는 안은 loopback을 올릴 권한이 없어 택하지 않았다. 소켓 경로를 줄이는 심볼릭 링크는 pytest의 `tmp_path`처럼 경로를 푸는 도구에서 효과가 없다.
+- 한계: 상태 디렉터리가 깊으면 temp 아래 소켓 경로가 여전히 한도를 넘을 수 있다(`test_command_failed`, 출력에 `AF_UNIX path too long`). 플랫폼 계정이 실제 root면 테스트도 root다. 보조 그룹은 안쪽 namespace에서 `nogroup`으로 보인다. 정리가 불확실한 attempt가 운영자 확인을 기다리는 동안에는 죽은 에이전트의 `t/` 디렉터리가 남는다. 사유를 바꾸는 문구는 두 가지뿐이고, 그 밖의 환경 부족(브라우저 실행 라이브러리, 다른 언어의 낮은 toolchain)은 `test_command_failed`로 남는다.

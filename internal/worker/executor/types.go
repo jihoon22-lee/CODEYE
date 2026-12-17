@@ -85,6 +85,10 @@ type Spec struct {
 	// TempParent is where the per-run temp/home directory is created
 	// (default os.TempDir()). It must not overlap ProtectedRoots.
 	TempParent string `json:"temp_parent,omitempty"`
+	// TempPrefix starts the name of that per-run directory (default
+	// "codeye-exec-"): one to 16 ASCII letters, digits, '-' or '_'. A short
+	// prefix keeps UNIX socket paths below the per-run temp short.
+	TempPrefix string `json:"temp_prefix,omitempty"`
 
 	// Env is the complete explicit environment besides HOME/TMP variables
 	// set by the executor. Nothing is inherited from the agent process. On

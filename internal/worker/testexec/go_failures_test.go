@@ -87,11 +87,11 @@ func TestGoFailureReceiptFromScopedWorkerExecution(t *testing.T) {
 				code := 0
 				r := executor.Result{Status: executor.StatusExited, Cleanup: executor.CleanupConfirmed, ExitCode: &code}
 				switch calls {
-				case 1:
+				case 1, 2:
 					return r
-				case 2:
-					r.Stdout.Data = fmt.Appendf(nil, `{"Module":{"Path":%q}}`, module)
 				case 3:
+					r.Stdout.Data = fmt.Appendf(nil, `{"Module":{"Path":%q}}`, module)
+				case 4:
 					marker := filepath.Join(job.Scratch, "tests", goKey, "started")
 					if err := os.WriteFile(marker, nil, 0o600); err != nil {
 						t.Fatal(err)
@@ -119,7 +119,7 @@ func TestGoFailureReceiptFromScopedWorkerExecution(t *testing.T) {
 					failures = append(failures, a)
 				}
 			}
-			if result.Status != wantStatus || calls != 3 || (len(failures) == 1) != tc.want {
+			if result.Status != wantStatus || calls != 4 || (len(failures) == 1) != tc.want {
 				t.Fatalf("status %s, calls %d, artifacts %+v", result.Status, calls, result.Artifacts)
 			}
 			if tc.reason != "" && result.Reason != tc.reason {

@@ -260,6 +260,7 @@ func (w *worker) runJob(parent context.Context, a *attempt) {
 		if a.scratch != "" {
 			_ = source.Remove(a.scratch)
 		}
+		w.clearTestTemp()
 	}
 	id, epoch := a.ref()
 	_ = w.request(a, &workerproto.Complete{AttemptID: id, Epoch: epoch, Outcome: outcome, CleanupState: cleanup, ResultManifestClientArtifact: manifestID, Reason: reasonPtr, CleanupMethod: method}, 0, nil)
@@ -736,7 +737,12 @@ func (r *journalRunner) Run(ctx context.Context, spec executor.Spec) executor.Re
 		// also holds the installed tools and CODEYE's state).
 		spec.ProtectedRoots = append(spec.ProtectedRoots, filepath.Join(a.job.Source.ApprovedRoot, filepath.FromSlash(a.job.Source.RelativePath)))
 	}
-	spec.TempParent = filepath.Join(a.scratch, "tmp")
+	// Test commands may keep their home and temp below the worker's short
+	// test temp root (hello test_temp_root); every other command and any
+	// other parent gets the attempt's own temp.
+	if root := w.hello.TestTempRoot; root == "" || !filepath.IsAbs(root) || spec.TempParent != filepath.Clean(root) {
+		spec.TempParent = filepath.Join(a.scratch, "tmp")
+	}
 	spec.TaskID = r.taskID
 	spec.AttemptEpoch = a.job.Attempt.Epoch
 	id, epoch := a.ref()
@@ -792,4 +798,22 @@ func fileDigest(path string) (string, int64) {
 	h := sha256.New()
 	n, _ := io.Copy(h, f)
 	return hex.EncodeToString(h.Sum(nil)), n
+}
+
+// clearTestTemp removes what the attempt's test commands left below the
+// worker's short test temp root, as the attempt scratch is removed: the
+// executor removes each command's directory itself unless its cleanup was
+// uncertain, and the worker runs one attempt at a time.
+func (w *worker) clearTestTemp() {
+	root := w.hello.TestTempRoot
+	if root == "" || !filepath.IsAbs(root) {
+		return
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		_ = source.Remove(filepath.Join(root, e.Name()))
+	}
 }

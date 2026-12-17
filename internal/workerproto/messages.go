@@ -173,6 +173,10 @@ type Hello struct {
 	// of each project between attempts (<root>/<project>/<tools>, A105);
 	// absent: one cache per attempt in its scratch.
 	GoBuildCacheRoot string `json:"go_build_cache_root,omitempty"`
+	// TestTempRoot is a short per-worker directory for the home and temp of
+	// test commands, so that UNIX socket paths below it fit; absent: the
+	// task scratch.
+	TestTempRoot string `json:"test_temp_root,omitempty"`
 	// ReclaimCache: the agent answers reclaim_cache (ReclaimCache). A worker
 	// sends it only then: an agent from before the message treats an
 	// unknown message as a protocol error and stops the worker, and the

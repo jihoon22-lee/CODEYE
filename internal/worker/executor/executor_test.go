@@ -175,6 +175,8 @@ func TestSpecGuards(t *testing.T) {
 		{"bad sensitive index", func(s *Spec) { s.SensitiveArgs = []int{99} }, "invalid_sensitive_arg"},
 		{"negative cap", func(s *Spec) { s.StdoutLimit = -1 }, "invalid_limit"},
 		{"NUL argument", func(s *Spec) { s.Args = append(s.Args, "a\x00b") }, "invalid_argument"},
+		{"temp prefix with a separator", func(s *Spec) { s.TempPrefix = "a/b" }, "invalid_temp_prefix"},
+		{"temp prefix too long", func(s *Spec) { s.TempPrefix = "abcdefghijklmnopq" }, "invalid_temp_prefix"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -672,5 +674,22 @@ func TestExecutesResolvedTargetKeepsAliasArgv0(t *testing.T) {
 	real, _ := filepath.EvalSymlinks(helperExe(t))
 	if string(res.Stdout.Data) != link || res.Command.Executable != link || !strings.EqualFold(res.Command.ResolvedExecutable, real) {
 		t.Fatalf("argv0=%q record=%+v", res.Stdout.Data, res.Command)
+	}
+}
+
+// TC-1492 (executor): a temp prefix names the per-run directory; without one
+// it stays codeye-exec-.
+func TestTempPrefixNamesThePerRunDirectory(t *testing.T) {
+	ws := newWorkspace(t)
+	for _, tc := range []struct{ prefix, want string }{{"", "codeye-exec-"}, {"r", "r"}} {
+		spec := helperSpec(t, ws, "env")
+		spec.TempPrefix = tc.prefix
+		res := run(t, spec)
+		if res.Status != StatusExited || !strings.HasPrefix(filepath.Base(res.Command.TempDir), tc.want) {
+			t.Fatalf("prefix %q: %s %q", tc.prefix, res.Status, res.Command.TempDir)
+		}
+		if _, err := os.Stat(res.Command.TempDir); !os.IsNotExist(err) {
+			t.Fatalf("per-run directory kept: %v", err)
+		}
 	}
 }
