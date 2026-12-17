@@ -643,7 +643,10 @@ func (c gradeContext) repository(o Observation, path string) string {
 			s, dir, found := t.Mypy(path)
 			m = mypyFile{found: found}
 			if found {
-				m.off, m.untyped, m.ignored = s.MypyFor(path, dir)
+				// A file the configuration's module sections cannot be
+				// matched for is treated like one whose configuration
+				// could not be read.
+				m.off, m.untyped, m.ignored, m.found = s.MypyFor(path, dir)
 			}
 			if c.mypy != nil {
 				c.mypy[path] = m

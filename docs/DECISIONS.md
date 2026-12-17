@@ -2674,6 +2674,7 @@
 - 한계:
   - ESLint 설정이 공유 설정 패키지(`eslint-config-…`)를 불러 그 안에서 type-checked 규칙과 타입 정보를 켜면 글에서 보이지 않는다. 그 저장소의 type-aware 결과는 `extra_check`로 접힌다. 접힐 뿐 지우지 않는다.
   - mypy 모듈 패턴은 파일 경로의 점 경로로 맞추므로 mypy가 실제로 쓰는 모듈 이름과 다를 수 있다. 모듈별 `enable_error_code`가 전역에서 끈 코드를 다시 켜는 것은 읽지 않는다. 저장소가 CODEYE보다 더 엄격하게 켠 옵션(`disallow_untyped_defs`, `warn_return_any` 등)의 결과는 CODEYE의 실행에 없다. `follow_imports`·`python_version`·`plugins` 등 결과를 바꾸는 다른 옵션의 차이는 따르지 않는다.
+  - 설정 글은 분석하는 저장소의 것이라 읽기와 맞추기에 한도를 둔다. mypy 파일 하나의 절·패턴·코드·값 줄이 512개를 넘으면 그 파일을 읽지 않은 것(`too_large`)으로 두고, 모듈 이름이 64부분보다 깊은 파일은 모듈 절을 맞추지 않는다. 둘 다 정할 수 없는 경우라 설정이 없는 것처럼 "추가 검사"로 접힌다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)).
   - pyright `typeCheckingMode`(basic·standard·strict·off)의 차이와 `executionEnvironments`·`ignore`는 읽지 않는다. 저장소가 basic이어도 CODEYE의 standard 결과는 기본 목록이다.
   - golangci-lint 설정은 여전히 있는지만 본다. 설정이 errcheck를 끄거나(`disable`, `default: none`) 기본 제외 규칙(닫기·출력 함수의 오류)을 두어도 CODEYE의 errcheck 결과는 기본 목록이다. YAML 해석기 없이 이 구조를 안전하게 읽을 수 없어 미뤘다. 측정한 여섯 프로젝트 가운데 golangci 설정을 둔 곳은 없다.
 - 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록) · [측정](EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18)

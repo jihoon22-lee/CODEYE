@@ -163,7 +163,7 @@ func TestMypyConfigurationOfAFile(t *testing.T) {
 		if !ok || dir != "svc" {
 			t.Fatalf("%s: %q %v", c.path, dir, ok)
 		}
-		off, untyped, ignored := s.MypyFor(c.path, dir)
+		off, untyped, ignored, _ := s.MypyFor(c.path, dir)
 		if !reflect.DeepEqual(off, c.off) && (len(off) > 0 || len(c.off) > 0) || untyped != c.untyped || ignored != c.ignored {
 			t.Errorf("%s: off %v untyped %v ignored %v, want %v %v %v", c.path, off, untyped, ignored, c.off, c.untyped, c.ignored)
 		}
@@ -297,5 +297,37 @@ func TestMypyConfigurationBounds(t *testing.T) {
 		if got := moduleMatch(c.pattern, c.name); got != c.want {
 			t.Errorf("%s ~ %s: %v", c.pattern, c.name, got)
 		}
+	}
+}
+
+// TC-1478: a path at MaxModuleDepth parts is matched against every module
+// section, with work bounded by sections × path parts × pattern parts; a
+// deeper path is not matched at all and the file's configuration is not
+// decided (the report treats it like an unread configuration).
+func TestMypyModuleDepthBound(t *testing.T) {
+	stars := strings.TrimSuffix(strings.Repeat("*.", 63), ".") + ".zz"
+	var modules []Module
+	for range MaxEntries / 2 {
+		modules = append(modules, Module{Patterns: []string{stars}, Off: []string{"misc"}})
+	}
+	s := Setting{Tool: Mypy, Modules: modules}
+	path := func(parts int) string { return strings.Repeat("p/", parts-1) + "m.py" }
+	steps := 0
+	off, _, _, decided := s.mypyFor(path(MaxModuleDepth), ".", &steps)
+	if !decided || len(off) != 0 {
+		t.Fatalf("at the bound: decided %v off %v", decided, off)
+	}
+	// Each pattern is tried on each suffix; each try is at most
+	// (pattern parts + 1) × (suffix parts + 1) steps.
+	if bound := len(modules) * MaxModuleDepth * 65 * (MaxModuleDepth + 1); steps == 0 || steps > bound {
+		t.Errorf("steps %d, bound %d", steps, bound)
+	}
+	steps = 0
+	if _, _, _, decided := s.mypyFor(path(MaxModuleDepth+1), ".", &steps); decided || steps != 0 {
+		t.Errorf("over the bound: decided %v after %d steps", decided, steps)
+	}
+	// A setting without module sections decides any depth.
+	if _, _, _, decided := (Setting{Tool: Mypy}).MypyFor(path(MaxModuleDepth*4), "."); !decided {
+		t.Error("no module sections")
 	}
 }

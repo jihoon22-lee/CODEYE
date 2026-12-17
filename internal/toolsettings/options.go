@@ -481,6 +481,12 @@ func (r Record) nearest(tool, p string, order []string) (Setting, string, bool) 
 	return Setting{}, "", false
 }
 
+// MaxModuleDepth bounds the parts of a module name the record matches mypy
+// module sections against. A Python package is far shallower; a deeper
+// path (repository data) is not matched at all and its configuration
+// cannot be decided (MypyFor).
+const MaxModuleDepth = 64
+
 // MypyFor is what a mypy setting says for the module of file p (relative to
 // the repository; dir is the configuration file's directory): the error
 // codes it disables there, whether it checks untyped definitions and
@@ -488,15 +494,36 @@ func (r Record) nearest(tool, p string, order []string) (Setting, string, bool) 
 // patterns matches a module name p can have: the dotted path from dir or
 // from any directory below it (mypy's name depends on where it runs and on
 // the package bases). Sections apply in file order, each option set by the
-// last section that sets it; disabled codes add up.
-func (s Setting) MypyFor(p, dir string) (off []string, checkUntypedDefs, ignoreErrors bool) {
+// last section that sets it; disabled codes add up. decided is false for a
+// file deeper than MaxModuleDepth parts when the setting has module
+// sections: they are not matched, and the caller treats the file like one
+// whose configuration could not be read.
+func (s Setting) MypyFor(p, dir string) (off []string, checkUntypedDefs, ignoreErrors, decided bool) {
+	return s.mypyFor(p, dir, nil)
+}
+
+// mypyFor is MypyFor counting matching steps in steps (when not nil).
+func (s Setting) mypyFor(p, dir string, steps *int) (off []string, checkUntypedDefs, ignoreErrors, decided bool) {
 	off = slices.Clone(s.Off)
 	checkUntypedDefs = slices.Contains(s.Options, OptionCheckUntypedDefs)
 	ignoreErrors = slices.Contains(s.Options, OptionIgnoreErrors)
-	names := moduleNames(p, dir)
+	if len(s.Modules) == 0 {
+		return off, checkUntypedDefs, ignoreErrors, true
+	}
+	parts := moduleParts(p, dir)
+	if len(parts) > MaxModuleDepth {
+		return nil, false, false, false
+	}
 	for _, m := range s.Modules {
 		if !slices.ContainsFunc(m.Patterns, func(pat string) bool {
-			return slices.ContainsFunc(names, func(n string) bool { return moduleMatch(pat, n) })
+			pp := strings.Split(pat, ".")
+			// Every suffix of the path is a name the module can have.
+			for i := range parts {
+				if matchParts(pp, parts[i:], steps) {
+					return true
+				}
+			}
+			return false
 		}) {
 			continue
 		}
@@ -511,11 +538,12 @@ func (s Setting) MypyFor(p, dir string) (off []string, checkUntypedDefs, ignoreE
 			ignoreErrors = true
 		}
 	}
-	return off, checkUntypedDefs, ignoreErrors
+	return off, checkUntypedDefs, ignoreErrors, true
 }
 
-// moduleNames are the dotted module names file p can have below dir.
-func moduleNames(p, dir string) []string {
+// moduleParts are the parts of the dotted module name of file p below dir
+// (package __init__ dropped), split once.
+func moduleParts(p, dir string) []string {
 	if dir != "." {
 		p = strings.TrimPrefix(p, dir+"/")
 	}
@@ -524,21 +552,27 @@ func moduleNames(p, dir string) []string {
 	if len(parts) > 1 && parts[len(parts)-1] == "__init__" {
 		parts = parts[:len(parts)-1]
 	}
-	out := make([]string, 0, len(parts))
-	for i := range parts {
-		out = append(out, strings.Join(parts[i:], "."))
-	}
-	return out
+	return parts
 }
 
-// moduleMatch is mypy's module pattern match on dotted parts: "a.b" names
+// moduleMatch is matchParts on dotted text.
+func moduleMatch(pattern, name string) bool {
+	return matchParts(strings.Split(pattern, "."), strings.Split(name, "."), nil)
+}
+
+// matchParts is mypy's module pattern match on dotted parts: "a.b" names
 // a.b, a trailing ".*" names the module and every module below it, and a *
 // part between others one or more parts ("a.*.c" names a.x.c and a.x.y.c).
 // It compares parts without regular expressions; a * part keeps one
 // backtrack point, so the work is bounded by the product of the two part
 // counts (both bounded by the record).
-func moduleMatch(pattern, name string) bool {
-	pat, parts := strings.Split(pattern, "."), strings.Split(name, ".")
+func matchParts(pat, parts []string, steps *int) bool {
+	count := func() {
+		if steps != nil {
+			*steps++
+		}
+	}
+	count()
 	trailing := len(pat) > 1 && pat[len(pat)-1] == "*"
 	if trailing {
 		pat = pat[:len(pat)-1]
@@ -546,6 +580,7 @@ func moduleMatch(pattern, name string) bool {
 	pi, ni := 0, 0
 	star, starEnd := -1, 0
 	for ni < len(parts) {
+		count()
 		switch {
 		case pi < len(pat) && pat[pi] == "*":
 			star, starEnd = pi, ni+1

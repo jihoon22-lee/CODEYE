@@ -1048,6 +1048,9 @@ func TestMypyFollowsTheRepositoryOptions(t *testing.T) {
 		{mypy("m8", "operator", "tools/gen.py", true), rec, ""},
 		{mypy("m9", "var-annotated", "app/db.py", true), earlier, ""},
 		{mypy("m10", "operator", "app/db.py", true), nil, ""},
+		// Deeper than the module depth bound with module sections: not
+		// decided, like an unread configuration.
+		{mypy("m12", "operator", strings.Repeat("d/", toolsettings.MaxModuleDepth)+"x.py", false), rec, RefExtraCheck},
 		// No configuration: an extra check as before.
 		{mypy("m11", "operator", "x.py", false), optionsRecord(), RefExtraCheck},
 	}
