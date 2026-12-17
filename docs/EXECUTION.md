@@ -73,6 +73,41 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 - 이 근거는 기존 실행에서 추출한다.
 - [합성 예시](../examples/go-test-failures.json) · [보고서의 테스트 결과](REPORT.md#테스트-결과)
 
+### 재현 테스트 실행
+
+AI 검토가 문제로 본 후보 하나에 대해, 모델이 쓴 테스트 한 개를 플랫폼이 작업 사본에서 실행하고 그 결과로 재현 여부를 정한다. 이 절은 실행기 부분이다. 모델 요청·계획·보고서 연결은 아직 없고, 실행 코드는 [`internal/worker/testexec/reproduce.go`](../internal/worker/testexec/reproduce.go)에 있다. 방향과 판정 규칙은 [A167](DECISIONS.md)이다.
+
+- **허가.** 저장소 코드 실행 허가가 있어야 하고 포크에서 온 PR head에는 실행하지 않는다(`repository_code_not_allowed`·`repository_code_not_offered`·`repository_code_from_fork`). 기존 테스트와 같은 namespace 격리를 거치며, 격리를 확인하지 못하면 테스트 파일을 쓰지도 않는다(`test_isolation_unavailable`).
+- **테스트 파일.** 모델은 import 줄과 테스트 함수의 본문만 낸다. 파일 이름·패키지·함수 머리·테스트 이름은 플랫폼이 정한다. 파일은 실행 직전에 새로 만들고 끝나면 지운다. 같은 이름의 파일이 있으면 실행하지 않는다(`reproduction_test_path_taken`).
+
+| 언어 | 놓는 곳과 이름 | 실행 | 인용한 줄의 실행 |
+|---|---|---|---|
+| Go | 인용한 파일의 디렉터리에 같은 패키지의 `codeye_reproduction_test.go`, `TestCodeyeReproduction` | 모듈 디렉터리에서 `go test -json -vet=off -count=1 -run '^TestCodeyeReproduction$' -covermode=set -coverprofile=… ./<패키지>`. 먼저 `go mod edit -json`으로 모듈 경로를 읽는다 | cover profile의 블록 |
+| Python | 모듈의 테스트 디렉터리(`tests` 또는 모듈 루트)에 `test_codeye_reproduction.py`. 모듈이 pytest를 쓰면 함수 `test_codeye_reproduction`, 아니면 `CodeyeReproductionTest.test_codeye_reproduction` | 플랫폼의 고정 감싸개를 거쳐 `-m pytest … <파일>::test_codeye_reproduction`(JUnit XML) 또는 `-m unittest -v <모듈>.CodeyeReproductionTest.test_codeye_reproduction` | 감싸개가 인용한 파일의 함수 본문에서 실행된 줄을 기록한다(`sys.monitoring`, 3.12 전은 trace 함수) |
+| JS/TS | 인용한 파일 옆에 같은 확장자의 `codeye-reproduction.test.<확장자>`, 테스트 이름 `codeye reproduction` | jest·vitest는 모듈의 npm 스크립트에 파일 하나와 이름 패턴을 넘기고 JSON 보고를 쓰게 한다. `node --test`는 node로 직접 실행하고 TAP을 읽는다 | jest는 V8 coverage, vitest는 `@vitest/coverage-v8`이 설치된 모듈에서만, `node --test`는 `NODE_V8_COVERAGE` |
+
+- **실행.** 실행마다 3분 상한이고 출력 한도는 기존 테스트와 같다. 같은 테스트를 두 번 실행한다.
+- **판정.** 아래 순서로 처음 걸린 것이 결과다. `reproduced`만 재현이고 나머지는 모두 후보의 판정을 그대로 둔다.
+
+| 확인 | 작업 상태 | 결과 코드 |
+|---|---|---|
+| 정적 검사 실패. 검사마다 이름(`shape`, `reach_untouched`, `assertion`, `cited_reference`, `cited_not_mocked`)과 통과 여부를 남긴다 | `failed` | `reproduction_test_rejected` |
+| 테스트 파일의 문법 오류(Go는 실행 전에), 빌드·수집 오류가 테스트 파일을 가리킴 | `failed` | `reproduction_test_not_compiled` |
+| 빌드 오류가 패키지의 다른 파일을 가리킴 | `unsupported` | `reproduction_package_not_buildable` |
+| 이름 붙인 테스트가 돌지 않았거나 다른 테스트도 돌았음(실행기의 구조화 보고로 판단) | `failed` | `reproduction_test_not_run` |
+| 테스트가 건너뜀 | `failed` | `reproduction_test_skipped` |
+| 테스트가 실패 | `succeeded` | `reproduction_not_observed`(판정은 그대로다) |
+| 통과했지만 인용한 줄이 실행되지 않음 | `failed` | `reproduction_reach_missing` |
+| 통과했지만 줄 실행 기록이 없거나 읽을 수 없음 | `failed` | `reproduction_reach_unavailable` |
+| 두 번째 실행이 통과하지 못함 | `failed` | `reproduction_unstable` |
+| 인용한 파일의 디렉터리에서 manifest 파일 하나라도 내용이 달라짐(실행 전후 SHA-256) | `failed` | `reproduction_workspace_changed` |
+| 제한시간 | `timed_out` | `reproduction_timeout` |
+| 모두 통과 | `succeeded` | `reproduced` |
+
+- 그 밖의 사유: 지원하지 않는 확장자 `reproduction_language_unsupported`, 테스트 실행기(Go 모듈, Python 모듈, jest·vitest·`node --test` 스크립트)가 없음 `reproduction_framework_unavailable`, 의존성 없음 `reproduction_dependencies_unavailable`, 도구 없음 `reproduction_tool_unavailable`. 취소와 정리 불확실은 [실행기 규칙](#결과-상태)을 따른다.
+- **줄 실행.** 인용한 줄 가운데 하나 이상이 테스트 실행 중에 실행돼야 한다. 모듈·클래스 본문과 스크립트 최상위처럼 불러오기만 해도 실행되는 줄은 세지 않는다. Go는 블록이 끝 줄의 첫 칸에서 끝나면 그 줄을 세지 않는다. 기록이 없거나 형식이 틀리거나 인용한 파일이 빠지면 `reproduction_reach_unavailable`이며 통과로 보지 않는다.
+- **한계.** 줄 실행 기록과 통과는 모델이 쓴 코드가 도는 프로세스 안에서 만들어진다. 실수는 잡지만 일부러 꾸민 기록은 막지 못한다. 정적 검사는 보조 검사이고 실수를 설명하는 데 쓴다. 단언이 주장과 맞는지는 플랫폼이 확인하지 못한다. 노드에서 이 테스트가 읽을 수 있는 것은 [보안](SECURITY.md#소스와-네트워크)에 있다.
+
 ## Native 실행기
 
 코드: [`internal/worker/executor`](../internal/worker/executor). zero value `executor.Executor`를 쓰며 동시 `Run`이 안전하다. 분석기는 `executor.Runner` 인터페이스에 의존한다. 결과는 `Result` 하나이고 오류를 따로 반환하지 않는다.

@@ -582,6 +582,14 @@ TC-165·167·169는 확장 범위와 고정한 스냅샷을 재시도하면서 �
 | TC-1146 | 판정과 취소·정리(`opencode`의 `TestCallerCancelBeforeTheVerdict`, `TestStopWithUncertainCleanupIsRecoveryRequired`) | 호출자의 취소 뒤에 끝낼 알림이 와도 `cancelled`이고 공급자 상세와 보류 파일이 없다. 알림이 호출을 끝냈는데 실행기가 정리를 확인하지 못하면 `recovery_required`이고 공급자 상세와 보류 파일이 없다 | REQ-026; NFR-006 |
 | TC-1147 | 보류 파일 읽기(`opencode`의 `TestHoldRecordIsReadOnlyFromASmallRegularFile`, Windows 외) | 일반 파일의 보류는 읽고, 같은 이름의 FIFO·올바른 기록을 가리키는 링크·4 KiB를 넘는 파일·디렉터리는 막히지 않고 보류 없음으로 읽는다 | REQ-026 |
 | TC-1148 | 오류 종류 목록(`opencode`의 `TestProviderErrorsAreTheRecordsList`, `record`의 `TestValidCallProvider`) | 작업자의 목록과 기록 검증의 목록이 같고, `other`는 받으며 목록 밖의 종류(`provider.network`)와 빈 값은 받지 않는다 | REQ-026; NFR-006 |
+| TC-1420 | Go 재현(`testexec`의 `TestReproductionOfAGoClaim`) | 결함을 주장대로 단언하는 테스트는 두 번 통과하고 인용한 줄이 실행돼 `succeeded`·`reproduced`이고 실행 기록이 네 개(격리 확인, 모듈 읽기, 두 실행), 검사 다섯 개가 모두 통과다. 테스트 파일은 끝난 뒤 없고 스냅샷은 그대로다. 허가가 없거나 포크 head면 아무것도 쓰거나 실행하지 않고 `unsupported`와 허가 사유다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1421 | 인용한 줄의 실행(`TestReproductionNeedsTheCitedLinesToRun`) | 인용한 함수가 아닌 다른 함수만 부르는 Go 테스트는 통과해도 `reproduction_reach_missing`이다. Python에서 인용한 함수를 `patch`로 바꾸면 실행 전에 `reproduction_test_rejected`(`cited_not_mocked` 실패)이고, 대입으로 바꾸면 `reproduction_reach_missing`이다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1422 | 컴파일 오류의 귀속(`TestReproductionCompileErrorsAreAttributed`) | 테스트가 없는 이름을 쓰면 `reproduction_test_not_compiled`, 패키지의 다른 파일이 깨졌으면 `unsupported`·`reproduction_package_not_buildable`, Go 문법 오류는 실행 없이 `reproduction_test_not_compiled`다. `TestMain` 같은 다른 선언, 단언 없음, 인용한 이름 없음, `//go:` 지시문은 이름 붙은 검사의 실패로 `reproduction_test_rejected`다. Python 불러오기 오류는 `reproduction_test_not_compiled`다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1423 | 이름 붙인 테스트 하나(`TestReproductionReadsTheOneNamedTest`) | 실패한 테스트는 `succeeded`·`reproduction_not_observed`다. Go JSON 이벤트, JUnit XML, jest JSON, TAP, unittest 출력 읽기는 이름 붙인 테스트 하나가 돈 경우만 통과로 보고, 다른 테스트가 함께 돌았거나 이름이 다르거나 아무것도 돌지 않았으면 `reproduction_test_not_run`, 건너뛰면 `reproduction_test_skipped`다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1424 | 안정성과 작업 사본(`TestReproductionIsStableAndLeavesTheCodeAlone`) | 첫 실행만 통과하는 테스트는 `reproduction_unstable`이고, 인용한 파일을 고치는 테스트는 `reproduction_workspace_changed`다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1425 | 제한시간과 프로세스 트리(`TestReproductionTimeoutStopsTheTree`, Linux) | 새 세션으로 떨어져 나간 자식을 둔 테스트는 제한시간에 `timed_out`·`reproduction_timeout`이고 정리가 확인되며 자식이 더 이상 돌지 않는다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1426 | 격리 없음(`TestReproductionNeedsIsolation`) | namespace 격리를 확인하지 못하면 `unsupported`·`test_isolation_unavailable`이고 테스트 파일을 쓰지 않으며 테스트를 실행하지 않는다 | REQ-054; [A167](DECISIONS.md) |
+| TC-1427 | Python·JS/TS(`TestReproductionInPythonAndJavaScript`) | unittest와 pytest(설치돼 있을 때), `node --test`의 재현은 `reproduced`이고 인용한 줄을 기록한다. `node --test`에서 다른 함수만 부르면 `reproduction_reach_missing`이다. jest·vitest는 `CODEYE_TEST_JEST_MODULES`·`CODEYE_TEST_VITEST_MODULES`와 `CODEYE_TEST_NPM`을 줄 때만 실행한다. 모든 줄 실행 읽기(Go cover profile, Python 기록, istanbul JSON, V8 coverage)는 파일 없음·형식 오류·다른 파일만 있음을 `reproduction_reach_unavailable`로 읽는다 | REQ-054; [A167](DECISIONS.md) |
 
 ## 보고서·화면
 
@@ -1328,6 +1336,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
+| REQ-054 | EXECUTION, SECURITY | TC-1420~1427 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, [UI 성능](#고위험-시나리오) |
