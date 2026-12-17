@@ -47,7 +47,8 @@ func TestJavaScriptEntriesGateOnNode(t *testing.T) {
 }
 
 // With CODEYE_TEST_NODE, CODEYE_TEST_ESLINT and CODEYE_TEST_TSC the real
-// probes make the three analyzers members; the JS/TS baseline alone is
+// probes make the three analyzers members (dependency-cruiser, not configured
+// here, stays a member that reports so); the JS/TS baseline alone is
 // enough to advertise deep-review.
 func TestHandlersProbeRealJavaScriptTools(t *testing.T) {
 	node, eslint, tsc := os.Getenv("CODEYE_TEST_NODE"), os.Getenv("CODEYE_TEST_ESLINT"), os.Getenv("CODEYE_TEST_TSC")
@@ -66,7 +67,7 @@ func TestHandlersProbeRealJavaScriptTools(t *testing.T) {
 			ids = append(ids, d.ID)
 		}
 	}
-	if !slices.Equal(ids, []string{"javascript.eslint", "javascript.tsc", "javascript.eslint_typed"}) {
+	if !slices.Equal(ids, []string{"javascript.eslint", "javascript.tsc", "javascript.eslint_typed", "javascript.dependency_cruiser"}) {
 		t.Fatalf("members %v", ids)
 	}
 	if entries, _ := os.ReadDir(probe); len(entries) != 0 {
