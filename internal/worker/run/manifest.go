@@ -208,8 +208,13 @@ func (w *worker) writeManifest(a *attempt, h analysis.Handler, tasks []*taskRun,
 		m.RepositorySettings = &rec
 	}
 	if a.job.ToolSettings {
-		rec := toolsettings.Make(a.snapshot)
-		m.ToolSettings = &rec
+		if a.tools != nil {
+			rec := *a.tools
+			m.ToolSettings = &rec
+		} else {
+			rec := toolsettings.Make(a.snapshot, a.job.ToolOptions)
+			m.ToolSettings = &rec
+		}
 	}
 	for _, t := range tasks {
 		mt := t.manifest

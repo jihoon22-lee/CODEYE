@@ -4,41 +4,70 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/jsonc"
 )
 
 var errMalformed = errors.New("malformed")
 
-// parse reads one configuration file. kind is kindOf's name; the result is
-// sorted by tool and holds only the tools the file sets up.
+// parse reads one configuration file for a record without options. kind
+// is kindOf's name; the result is sorted by tool and holds only the tools
+// the file sets up.
 func parse(kind string, b []byte) ([]Setting, error) {
+	return parseFile(kind, kind, b, false)
+}
+
+// parseFile reads one configuration file named base; with options it also
+// reads the options of an options edition record (OptionsEdition).
+func parseFile(kind, base string, b []byte, options bool) ([]Setting, error) {
 	switch kind {
 	case "pyproject.toml":
-		return pyproject(b)
+		return pyproject(b, options)
 	case "ruff.toml", ".ruff.toml":
 		return ruffFile(b)
 	case "setup.cfg":
-		if iniHasSection(b, func(s string) bool { return s == "mypy" || strings.HasPrefix(s, "mypy-") }) {
-			return []Setting{{Tool: Mypy}}, nil
+		if !iniHasSection(b, func(s string) bool { return s == "mypy" || strings.HasPrefix(s, "mypy-") }) {
+			return nil, nil
 		}
-		return nil, nil
+		if options {
+			return mypyFile(b), nil
+		}
+		return []Setting{{Tool: Mypy}}, nil
 	case "mypy.ini", ".mypy.ini":
+		if options {
+			return mypyFile(b), nil
+		}
 		return []Setting{{Tool: Mypy}}, nil
 	case "pyrightconfig.json":
+		if options {
+			// pyright reads its configuration as JSON with comments and
+			// trailing commas. What cannot be read leaves pyright
+			// undecided, never absent.
+			var top map[string]json.RawMessage
+			if json.Unmarshal(jsonc.StripJSONC(b), &top) != nil {
+				return []Setting{undecided(Pyright)}, nil
+			}
+			return []Setting{{Tool: Pyright, Off: pyrightOffJSON(top)}}, nil
+		}
 		return []Setting{{Tool: Pyright}}, nil
 	case "package.json":
 		var top map[string]json.RawMessage
 		if json.Unmarshal(b, &top) != nil {
 			return nil, errMalformed
 		}
-		if _, ok := top["eslintConfig"]; ok {
-			return []Setting{{Tool: ESLint}}, nil
+		if cfg, ok := top["eslintConfig"]; ok {
+			return []Setting{eslintSetting(cfg, false, options)}, nil
 		}
 		return nil, nil
 	case ".eslintrc":
-		return []Setting{{Tool: ESLint}}, nil
+		// .eslintrc without an extension is JSON or YAML.
+		ext := path.Ext(base)
+		yaml := ext == ".yml" || ext == ".yaml" || base == ".eslintrc" && !bytes.HasPrefix(bytes.TrimSpace(b), []byte("{"))
+		return []Setting{eslintSetting(b, yaml, options)}, nil
 	case ".golangci":
 		return []Setting{{Tool: Golangci}}, nil
 	case "Cargo.toml":
@@ -62,15 +91,27 @@ func parse(kind string, b []byte) ([]Setting, error) {
 
 var banditWord = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_-])bandit([^A-Za-z0-9_-]|$)`)
 
-func pyproject(b []byte) ([]Setting, error) {
+func pyproject(b []byte, options bool) ([]Setting, error) {
 	ruff := Setting{Tool: Ruff}
 	seen := map[string]bool{}
+	mypy := &mypyReader{}
+	// mypyErr: mypy's options could not be read (a value of the wrong
+	// kind, a pattern or count past the bounds). Only mypy is then
+	// undecided; the file's other tools keep their settings.
+	var mypyErr error
+	pyright := Setting{Tool: Pyright}
 	err := tomlEach(b, func(table string, _ bool, key string, v tomlValue) error {
 		switch {
 		case table == "tool.mypy" || strings.HasPrefix(table, "tool.mypy."):
 			seen[Mypy] = true
+			if options && mypyErr == nil {
+				mypyErr = mypy.tomlKey(table, key, v)
+			}
 		case table == "tool.pyright" || strings.HasPrefix(table, "tool.pyright."):
 			seen[Pyright] = true
+			if options && table == "tool.pyright" && pyrightOff(key, v.kind == kindString && v.text == "none" || v.kind == kindScalar && v.text == "false") {
+				pyright.Off = append(pyright.Off, key)
+			}
 		case table == "tool.bandit" || strings.HasPrefix(table, "tool.bandit."):
 			seen[Bandit] = true
 		case table == "tool.ruff" || table == "tool.ruff.lint":
@@ -86,6 +127,9 @@ func pyproject(b []byte) ([]Setting, error) {
 				seen[strings.TrimPrefix(t, "tool.")] = true
 			}
 		}
+		if options && table == "tool.mypy.overrides" && mypyErr == nil {
+			_, mypyErr = mypy.section(nil)
+		}
 	})
 	if err != nil {
 		return nil, err
@@ -95,10 +139,14 @@ func pyproject(b []byte) ([]Setting, error) {
 		out = append(out, Setting{Tool: Bandit})
 	}
 	if seen[Mypy] {
-		out = append(out, Setting{Tool: Mypy})
+		s, err := mypy.setting(options)
+		if mypyErr != nil || err != nil {
+			s = undecided(Mypy)
+		}
+		out = append(out, s)
 	}
 	if seen[Pyright] {
-		out = append(out, Setting{Tool: Pyright})
+		out = append(out, pyright.sorted())
 	}
 	if seen[Ruff] {
 		out = append(out, ruff.sorted())

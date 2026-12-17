@@ -135,9 +135,14 @@ func TestMakeReadsTheSnapshot(t *testing.T) {
 		entries = append(entries, source.Entry{Path: p, Kind: "file", Size: &size, SHA256: digest})
 	}
 	entries = append(entries, source.Entry{Path: "big/ruff.toml", Kind: "file", ExcludedReason: source.ExcludedFileSize})
-	rec := Make(source.Snapshot{SnapshotDir: dir, Manifest: source.Manifest{Entries: entries}})
-	if err := rec.Validate(); err != nil {
-		t.Fatal(err)
+	rec := Make(source.Snapshot{SnapshotDir: dir, Manifest: source.Manifest{Entries: entries}}, false)
+	if err := rec.Validate(); err != nil || rec.Edition != 0 {
+		t.Fatal(rec.Edition, err)
+	}
+	// TC-1480: asked for the options, the record is of the options edition
+	// and reads the same files.
+	if opt := Make(source.Snapshot{SnapshotDir: dir, Manifest: source.Manifest{Entries: entries}}, true); opt.Validate() != nil || opt.Edition != OptionsEdition || len(opt.Files) != len(rec.Files) {
+		t.Errorf("options edition: %+v %v", opt, opt.Validate())
 	}
 	var paths []string
 	for _, f := range rec.Files {

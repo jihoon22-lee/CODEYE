@@ -347,6 +347,10 @@ type Job struct {
 	// tool_settings record (nodeproto.Job). Without it the worker reads no
 	// analyzer configuration file and records nothing.
 	ToolSettings bool `json:"tool_settings,omitempty"`
+	// ToolOptions: the controller reads the options of the tool_settings
+	// record (its options edition) and the observation fact extra_option
+	// (nodeproto.Job). Without it the worker records neither.
+	ToolOptions bool `json:"tool_options,omitempty"`
 
 	Header
 	Attempt   AttemptRef      `json:"attempt"`

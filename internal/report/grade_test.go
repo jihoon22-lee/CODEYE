@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -957,4 +959,167 @@ func tidyReport() Report {
 	gradeResults(&r, nil)
 	r.Summary.Areas = computeAreas(r)
 	return r
+}
+
+// optionsRecord is an options edition record (A177) of the given files.
+func optionsRecord(files ...toolsettings.File) *toolsettings.Record {
+	for i := range files {
+		files[i].SHA256 = strings.Repeat("a", 64)
+	}
+	return &toolsettings.Record{Edition: toolsettings.OptionsEdition, Files: files, Unread: []toolsettings.Unread{}}
+}
+
+// TC-1481: with an options edition record a type-aware ESLint result is on
+// the default list only where an ESLint configuration that applies to it
+// shows type-checked rules; elsewhere, and where no configuration applies,
+// it is an extra check. A record without options keeps the earlier rule
+// (a configuration is enough).
+func TestTypedESLintFollowsTheTypeCheckedSign(t *testing.T) {
+	rec := optionsRecord(
+		toolsettings.File{Path: "web/eslint.config.js", Settings: []toolsettings.Setting{{Tool: toolsettings.ESLint}}},
+		toolsettings.File{Path: "api/eslint.config.mjs", Settings: []toolsettings.Setting{{Tool: toolsettings.ESLint, Options: []string{toolsettings.OptionTypeChecked}}}},
+	)
+	earlier := &toolsettings.Record{Files: []toolsettings.File{
+		{Path: "web/eslint.config.js", SHA256: strings.Repeat("a", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.ESLint}}},
+	}, Unread: []toolsettings.Unread{}}
+	typed := func(id, path string) Observation {
+		return gradeObs(id, "javascript.eslint_typed", "eslint-typed", "@typescript-eslint/no-floating-promises", path, 3)
+	}
+	cases := []struct {
+		o    Observation
+		rec  *toolsettings.Record
+		want string
+	}{
+		{typed("t1", "web/src/a.ts"), rec, RefExtraCheck},
+		{typed("t2", "api/src/a.ts"), rec, ""},
+		{typed("t3", "cli/a.ts"), rec, RefExtraCheck},
+		{typed("t4", "web/src/a.ts"), earlier, ""},
+		{typed("t5", "web/src/a.ts"), nil, ""},
+		// The plain ESLint baseline is CODEYE's own selection and keeps its
+		// rules.
+		{gradeObs("t6", "javascript.eslint", "eslint", "no-useless-assignment", "web/src/a.ts", 3), rec, ""},
+	}
+	for _, c := range cases {
+		g := gradeContext{tools: c.rec, triage: map[string]string{}, top: map[string]bool{}}
+		if got := g.observation(c.o); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.o.ID, c.o.Location.Path, got, c.want)
+		}
+	}
+}
+
+// TC-1482: with an options edition record a mypy result follows the mypy
+// configuration of its file: a code the configuration disables there, or
+// a module whose errors it ignores, is repository_turned_off; a result the
+// analyzer marks as reported only with check_untyped_defs is an extra
+// check unless that configuration checks untyped definitions for the
+// module. Without the record's options, or without the mark, nothing
+// changes.
+func TestMypyFollowsTheRepositoryOptions(t *testing.T) {
+	rec := optionsRecord(
+		toolsettings.File{Path: "pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy, Off: []string{"var-annotated"}, Modules: []toolsettings.Module{
+			{Patterns: []string{"app.core.*"}, Options: []string{toolsettings.OptionCheckUntypedDefs}},
+			{Patterns: []string{"app.vendored_copy"}, Options: []string{toolsettings.OptionIgnoreErrors}},
+			{Patterns: []string{"app.views"}, Off: []string{"union-attr"}},
+		}}}},
+		toolsettings.File{Path: "tools/mypy.ini", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy, Options: []string{toolsettings.OptionCheckUntypedDefs}}}},
+	)
+	earlier := &toolsettings.Record{Files: []toolsettings.File{
+		{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy}}},
+	}, Unread: []toolsettings.Unread{}}
+	undecided := optionsRecord(
+		toolsettings.File{Path: "pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy}}},
+		toolsettings.File{Path: "svc/pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy, Options: []string{toolsettings.OptionUndecided}}, {Tool: toolsettings.Ruff}}},
+	)
+	mypy := func(id, rule, path string, untyped bool) Observation {
+		o := gradeObs(id, "python.mypy", "mypy", rule, path, 7)
+		if untyped {
+			o.extraOption = obsdoc.ExtraOptionCheckUntypedDefs
+		}
+		return o
+	}
+	cases := []struct {
+		o    Observation
+		rec  *toolsettings.Record
+		want string
+	}{
+		{mypy("m1", "var-annotated", "app/db.py", false), rec, RefRepositoryOff},
+		{mypy("m2", "operator", "app/db.py", true), rec, RefExtraCheck},
+		{mypy("m3", "operator", "app/db.py", false), rec, ""},
+		{mypy("m4", "operator", "app/core/calc.py", true), rec, ""},
+		{mypy("m5", "operator", "app/vendored_copy.py", false), rec, RefRepositoryOff},
+		{mypy("m6", "union-attr", "app/views.py", false), rec, RefRepositoryOff},
+		{mypy("m7", "union-attr", "app/models.py", false), rec, ""},
+		{mypy("m8", "operator", "tools/gen.py", true), rec, ""},
+		{mypy("m9", "var-annotated", "app/db.py", true), earlier, ""},
+		{mypy("m10", "operator", "app/db.py", true), nil, ""},
+		// Deeper than the module depth bound with module sections: not
+		// decided, like an unread configuration.
+		{mypy("m12", "operator", strings.Repeat("d/", toolsettings.MaxModuleDepth)+"x.py", false), rec, RefExtraCheck},
+		// No configuration: an extra check as before.
+		{mypy("m11", "operator", "x.py", false), optionsRecord(), RefExtraCheck},
+		// A nearer configuration whose mypy options could not be read is
+		// undecided; the farther one does not replace it.
+		{mypy("m13", "operator", "svc/a.py", false), undecided, RefExtraCheck},
+		{mypy("m14", "operator", "a.py", false), undecided, ""},
+	}
+	for _, c := range cases {
+		g := gradeContext{tools: c.rec, triage: map[string]string{}, top: map[string]bool{}}
+		if got := g.observation(c.o); got != c.want {
+			t.Errorf("%s %s %s: %q, want %q", c.o.ID, c.o.RuleID, c.o.Location.Path, got, c.want)
+		}
+	}
+}
+
+// TC-1483: with an options edition record a pyright rule the nearest
+// pyright configuration sets to false or "none" is repository_turned_off;
+// other rules are on the default list, and an earlier record keeps the
+// earlier rule. The mark extra_option is read at build time and never
+// stored in the report.
+func TestPyrightRulesTurnedOffAndTheMarkIsNotStored(t *testing.T) {
+	rec := optionsRecord(toolsettings.File{Path: "pyrightconfig.json", Settings: []toolsettings.Setting{{Tool: toolsettings.Pyright, Off: []string{"reportOptionalMemberAccess"}}}})
+	earlier := &toolsettings.Record{Files: []toolsettings.File{
+		{Path: "pyrightconfig.json", SHA256: strings.Repeat("a", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Pyright}}},
+	}, Unread: []toolsettings.Unread{}}
+	off := gradeObs("p1", "python.pyright", "pyright", "reportOptionalMemberAccess", "app/a.py", 2)
+	on := gradeObs("p2", "python.pyright", "pyright", "reportCallIssue", "app/a.py", 2)
+	for _, c := range []struct {
+		o    Observation
+		rec  *toolsettings.Record
+		want string
+	}{{off, rec, RefRepositoryOff}, {on, rec, ""}, {off, earlier, ""},
+		// A pyright configuration that could not be read is undecided.
+		{on, optionsRecord(toolsettings.File{Path: "pyrightconfig.json", Settings: []toolsettings.Setting{{Tool: toolsettings.Pyright, Options: []string{toolsettings.OptionUndecided}}}}), RefExtraCheck}} {
+		g := gradeContext{tools: c.rec, triage: map[string]string{}, top: map[string]bool{}}
+		if got := g.observation(c.o); got != c.want {
+			t.Errorf("%s: %q, want %q", c.o.ID, got, c.want)
+		}
+	}
+	marked := gradeObs("m1", "python.mypy", "mypy", "operator", "app/a.py", 2)
+	marked.extraOption = obsdoc.ExtraOptionCheckUntypedDefs
+	b, err := json.Marshal(marked)
+	if err != nil || strings.Contains(string(b), "extra") || strings.Contains(string(b), obsdoc.ExtraOptionCheckUntypedDefs) {
+		t.Errorf("stored observation %s %v", b, err)
+	}
+}
+
+// TC-1482: the mypy configuration is matched once per file, not per
+// result: grading many results of a few files with many module sections
+// looks the configuration up once for each file (a lookup stores its
+// answer), so the work grows with files × sections, not results × sections.
+func TestMypyConfigurationOncePerFile(t *testing.T) {
+	var modules []toolsettings.Module
+	for i := range 200 {
+		modules = append(modules, toolsettings.Module{Patterns: []string{fmt.Sprintf("pkg.m%d.*", i), "pkg.*.gen"}, Off: []string{"misc"}})
+	}
+	rec := optionsRecord(toolsettings.File{Path: "pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy, Modules: modules}}})
+	c := gradeContext{tools: rec, mypy: map[string]mypyFile{}, triage: map[string]string{}, top: map[string]bool{}}
+	for i := range 5000 {
+		o := gradeObs(fmt.Sprintf("m%d", i), "python.mypy", "mypy", "misc", fmt.Sprintf("pkg/m%d/a.py", i%20), i+1)
+		if got := c.observation(o); got != RefRepositoryOff {
+			t.Fatalf("%s: %q", o.ID, got)
+		}
+	}
+	if len(c.mypy) != 20 {
+		t.Errorf("lookups %d, want one per file (20)", len(c.mypy))
+	}
 }

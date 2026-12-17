@@ -1,0 +1,2 @@
+{"file": "app/calc.py", "line": 5, "column": 25, "end_line": 5, "end_column": 28, "message": "Unsupported operand types for + (\"int\" and \"str\")", "hint": null, "code": "operator", "severity": "error"}
+{"file": "app/calc.py", "line": 9, "column": 4, "end_line": 9, "end_column": 23, "message": "By default the bodies of untyped functions are not checked, consider using --check-untyped-defs", "hint": null, "code": "annotation-unchecked", "severity": "note"}

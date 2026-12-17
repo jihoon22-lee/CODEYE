@@ -2647,3 +2647,39 @@
 - 근거: 설치 루트의 설치는 한 번이고, 테스트 스크립트가 실행기(`jest`, `vitest`)와 프로젝트 의존성을 `node_modules`에서 찾는 것이 프로젝트가 기대하는 환경이다(A175). 입력 비교 키(A97)는 바꿀 필요가 없다. job의 `Profile`이 환경 digest에 들어 있어(`internal/worker/run/inputs.go`) 테스트를 같이 실행하는 run과 그렇지 않은 run은 같은 소스여도 키가 다르다. 소스 digest가 `package.json`의 스크립트를 담고, 환경 digest가 워커 빌드와 노드의 도구를 담으며, 이 동작은 그 둘로만 정해진다. 건너뜀 근거(`no_dependency_consumer`)의 뜻도 같다.
 - 대안: 분석 처리기에서도 스크립트가 있으면 설치하는 안은 테스트를 실행하지 않는 분석이 아무도 읽지 않는 패키지를 받게 되어 택하지 않았다.
 - 한계: 모든 테스트 스크립트가 설치를 필요로 한다고 가정하지 않는다. 의존성을 선언하지 않은 패키지는 설치할 것이 없어 `no_dependencies`다. 설치 루트가 맡는 패키지 하나에라도 실행할 스크립트가 있으면 루트 전체를 설치하므로 workspace에서 스크립트 없는 멤버의 의존성도 함께 받는다. 패키지는 자기 위의 가장 가까운 설치 루트 하나에 속한다고 보므로, 모듈로 잡히지 않는 하위 lockfile은 따로 세지 않는다.
+
+**A177 — 기본 목록은 저장소의 lint 설정이 실제로 켠 검사를 따른다. 설정 파일이 있다는 것만으로는 부족하다(A143을 좁힌다).** (기록 2026-12-18) REQ-007/012/013과 TC-1476~TC-1485에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 정적 분석 기본 목록이 22건(2026-12-15)에서 253건(2026-12-18)으로 늘었다. 두 프로젝트가 그 사이 작은 lint 설정을 더했고, CODEYE는 "설정이 있다"를 "저장소가 이 검사를 돌린다"로 읽었다. 한 프로젝트는 type-checked 규칙이 없는 ESLint 설정을 더해 type-aware ESLint 결과 40건이, 다른 프로젝트는 `tseslint.configs.recommended`(type-checked가 아님)로 12건이 기본 목록에 올랐다. 그 프로젝트는 `[tool.mypy]`에 `disable_error_code = ["var-annotated"]`를 두었는데 mypy 결과 169건이 기본 목록에 올랐다. lint를 쓰기 시작한 프로젝트의 첫 화면이 더 나빠졌다.
+- 사실(mypy 2.4.1, 같은 방식으로 받은 의존성, 같은 파일 목록): 저장소 설정으로 돌린 mypy는 오류 37건, CODEYE의 선택은 444건을 냈다. 저장소 쪽에만 있는 결과는 없었다. 차이 407건은 저장소가 끈 `var-annotated` 116건, 저장소가 켠 `ignore_missing_imports`로 빠지는 import 오류 30건(CODEYE는 이것을 결과가 아니라 공백으로 센다), 그리고 CODEYE의 `--check-untyped-defs`로만 나온 261건이다. 기본 목록의 169건은 `var-annotated` 98, `--check-untyped-defs`로만 나온 것 64, 저장소 자신의 mypy도 내는 것 7이다.
+- 결정:
+  - **설정 기록의 옵션 판.** 워커는 설정 기록(`tool_settings`)에 판 `edition: 2`를 적고 다음을 더 읽는다. 여전히 실행하지 않고 자료로만 읽는다(A25·A26).
+    - ESLint: 설정 글에서 주석을 뺀 뒤 type-checked 규칙의 표지를 찾는다. 표지는 parser의 타입 정보(`parserOptions.project`, `projectService`)와 type-checked preset의 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, 이전 형식의 `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. 타입 정보 없이는 type-checked 규칙이 돌지 않는다. `disableTypeChecked`와 `recommended`는 표지가 아니다. 표지가 있으면 `options: ["type_checked"]`다.
+    - mypy: mypy가 읽는 네 파일(`mypy.ini`·`.mypy.ini`·`pyproject.toml`·`setup.cfg`)의 전역 절에서 `disable_error_code`(끈 코드), `check_untyped_defs`·`strict`(`strict`는 같은 절이 `check_untyped_defs = false`를 두지 않으면 켬), `ignore_errors`를, 모듈별 절(`[mypy-…]`, `[[tool.mypy.overrides]]`, 인라인 `overrides`)에서 같은 값과 모듈 패턴을 읽는다.
+    - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`으로 둔 `report…` 규칙(끈 규칙). `pyrightconfig.json`은 pyright처럼 주석과 끝 쉼표를 허용해 읽는다.
+    - 한 도구의 옵션을 읽지 못해도 같은 파일의 다른 도구 설정은 남는다. mypy 옵션(값의 종류가 틀림, 한도를 넘음)이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]` 하나를 가진 설정이 된다. 이 값은 옵션 판의 mypy·pyright에만 있고 다른 칸과 함께 쓰지 않는다. 파일 전체를 읽지 못하는 경우(TOML·JSON 문법 오류, ruff 규칙 목록의 값이 목록이 아님 등)는 이전처럼 `unread`에 남는다.
+  - **mypy의 추가 검사 사실.** 옵션 판을 받은 작업에서 저장소의 mypy 설정이 어딘가에서 타입 없는 함수 본문을 검사하지 않으면, mypy 작업은 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행(`mypy.check.typed`)을 한 번 더 한다. 이 실행에 없는 결과는 그 옵션으로만 나온 것이고 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 이 실행은 작업의 남은 시간을 나눠 쓴다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로(결과 manifest의 규칙), 이 실행이 시간 초과나 잘린 출력으로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 그래서 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 오류 코드로 끝나면 표시만 하지 않는다.
+  - **등급(옵션 판의 기록이 있을 때).**
+    - type-aware ESLint: 결과에 적용되는 ESLint 설정 가운데 표지가 있는 것이 있을 때만 기본 목록이다. 없으면 `extra_check`다.
+    - mypy: 그 파일의 mypy 설정(파일 위 가장 가까운 디렉터리에서 mypy가 고르는 순서의 첫 파일)이 그 모듈에서 끄는 코드나 `ignore_errors`면 `repository_turned_off`, `extra_option`이 있고 그 모듈에서 `check_untyped_defs`를 켜지 않았으면 `extra_check`다. 모듈 이름은 설정 디렉터리부터의 점 경로와 그 아래 디렉터리부터의 점 경로를 모두 후보로 본다.
+    - pyright: 가장 가까운 pyright 설정(같은 디렉터리면 `pyrightconfig.json`)이 끈 규칙은 `repository_turned_off`다.
+    - mypy·pyright 설정이 `undecided`면 읽지 못한 파일과 같다. 그 도구의 결과는 설정이 없는 것처럼 `extra_check`이고, 더 먼 설정 파일이 대신하지 않는다.
+    - 새 참고 이유는 없다. 아무것도 지우지 않는다.
+  - **호환.** controller는 작업에 `tool_options: true`를 싣고, 에이전트는 `tool_settings`와 함께 있을 때만 워커에 넘긴다. 워커는 그때만 옵션 판과 `extra_option`을 쓴다. 이전 controller는 두 필드를 엄격히 거부하지만 받지 않는다. 이전 노드의 기록(판 없음)을 받은 새 controller는 A143의 규칙(설정이 있는지)을 그대로 쓴다. 같은 입력이면 같은 보고서이므로 생성기 판(38)은 올리지 않는다. `extra_option`은 생성할 때 등급에만 쓰고 보고서에 저장하지 않는다.
+  - 설정 기록을 읽는 패키지는 그대로 보고서·워커 실행·분석 manifest뿐이다(TC-1247). 워커 실행이 기록에서 "mypy 추가 실행을 할지"라는 값 하나를 정해 분석기에 넘긴다. 분석기의 검사 선택, 비밀값 선별, 후보 검증, 모델 입력은 바뀌지 않는다.
+- 근거:
+  - A143의 원칙(저장소의 선택을 따른다)은 그대로다. 저장소가 무엇을 켰는지 볼 수 있는 곳에서 "설정이 있다"를 그 선택으로 바꿨다.
+  - mypy의 `--check-untyped-defs`로만 나온 결과는 결과만으로 알 수 없다. mypy 자신의 다른 실행으로 가르는 것이 정확하다. mypy의 line coverage 보고서(타입 있는 함수의 줄 목록)로 가르는 안을 다섯 프로젝트에서 재 보았다(이 저장소의 실행은 같은 이름의 모듈 오류로 멈춰 쓸 수 없었다). 두 실행의 차이와 비교해 한 프로젝트에서 2건을 잘못 접고 다른 프로젝트에서 3건을 놓쳐 쓰지 않았다. 옵션을 뺀 실행은 다섯 프로젝트 모두에서 옵션을 켠 실행에 없는 결과를 하나도 내지 않아 차집합이 깨끗하다.
+  - 재생(아래 측정)에서 저장소의 mypy가 내는 7건은 그대로 남았고, 옮겨진 결과에서 고를 만한 결함은 찾지 못했다.
+- 대안:
+  - mypy를 저장소 설정으로 돌리는 안: 설정 파일이 plugin을 불러 저장소 코드를 실행할 수 있다(A26).
+  - 저장소 설정을 CODEYE의 설정으로 옮겨 두 번째 실행에 쓰는 안: 모듈별 절과 우선순위를 mypy가 직접 적용해 더 정확하지만, 옮길 키의 목록과 검증이 커진다. 지금 차이의 대부분은 `--check-untyped-defs`와 끈 코드라 작은 방법을 골랐다.
+  - ESLint 설정을 실행해 켠 규칙을 읽는 안: 대상 저장소의 코드를 실행하게 된다(A143과 같다).
+- 한계:
+  - ESLint 설정이 공유 설정 패키지(`eslint-config-…`)를 불러 그 안에서 type-checked 규칙과 타입 정보를 켜면 글에서 보이지 않는다. 그 저장소의 type-aware 결과는 `extra_check`로 접힌다. 접힐 뿐 지우지 않는다.
+  - mypy 모듈 패턴은 파일 경로의 점 경로로 맞추므로 mypy가 실제로 쓰는 모듈 이름과 다를 수 있다. 모듈별 `enable_error_code`가 전역에서 끈 코드를 다시 켜는 것은 읽지 않는다. 저장소가 CODEYE보다 더 엄격하게 켠 옵션(`disallow_untyped_defs`, `warn_return_any` 등)의 결과는 CODEYE의 실행에 없다. `follow_imports`·`python_version`·`plugins` 등 결과를 바꾸는 다른 옵션의 차이는 따르지 않는다.
+  - 설정 글은 분석하는 저장소의 것이라 읽기와 맞추기에 한도를 둔다. mypy 파일 하나의 절·패턴·코드·값 줄이 512개를 넘거나 패턴 하나가 512바이트나 64부분을 넘으면 그 파일의 mypy를 `undecided`로 두고(같은 파일의 다른 도구는 남는다), 모듈 이름이 64부분보다 깊은 파일은 모듈 절을 맞추지 않는다. 읽지 못한 설정 파일을 mypy가 고른 파일보다 먼저 읽을 자리(더 가까운 디렉터리, 같은 디렉터리의 앞 순서)에 있으면 그 파일의 설정도 정하지 않는다. 모두 정할 수 없는 경우라 설정이 없는 것처럼 "추가 검사"로 접힌다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)).
+  - pyright `typeCheckingMode`(basic·standard·strict·off)의 차이와 `executionEnvironments`·`ignore`는 읽지 않는다. 저장소가 basic이어도 CODEYE의 standard 결과는 기본 목록이다.
+  - ESLint 표지 `project:`는 import resolver 설정(`settings['import/resolver'].typescript.project`)에도 맞아, 그런 저장소는 type-checked 규칙을 켜지 않아도 type-aware 결과가 기본 목록에 남는다. 기본 목록에 남기는 쪽으로 틀린다.
+  - mypy 설정이 한도를 넘거나 읽히지 않으면 그 설정 아래의 mypy 결과는 모두 "추가 검사"다.
+  - `pyproject.toml`에서 ruff 규칙 목록의 값이 목록이 아니면 이전처럼 파일 전체를 읽지 않는다. 그러면 같은 파일의 mypy·pyright 설정도 정하지 않는다. 이전 판과 같은 동작이다.
+  - golangci-lint 설정은 여전히 있는지만 본다. 설정이 errcheck를 끄거나(`disable`, `default: none`) 기본 제외 규칙(닫기·출력 함수의 오류)을 두어도 CODEYE의 errcheck 결과는 기본 목록이다. YAML 해석기 없이 이 구조를 안전하게 읽을 수 없어 미뤘다. 측정한 여섯 프로젝트 가운데 golangci 설정을 둔 곳은 없다.
+- 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록) · [측정](EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18)

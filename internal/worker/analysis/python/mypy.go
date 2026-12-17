@@ -64,6 +64,9 @@ var MypySelection = func() []string {
 const (
 	execMypyVersion = "mypy.version"
 	execMypyCheck   = "mypy.check"
+	// execMypyTyped is the run without --check-untyped-defs that tells the
+	// results only that option reports (mypyTypedPass).
+	execMypyTyped = "mypy.check.typed"
 )
 
 // MypyDescriptor is mypy's pack identity (extra depth, not required).
@@ -216,9 +219,11 @@ func (mypyRun) execute(rc *runCtx) {
 		}
 	}
 	var skipped []string
+	var lastArgs []string
 	// The first run and its reruns share the task's one time limit: each
 	// rerun gets only what is left.
 	rc.deadline = time.Now().Add(rc.b.cfg.Timeout)
+checks:
 	for i := 0; i <= MypyMaxReruns; i++ {
 		name := "files.txt"
 		if i > 0 {
@@ -244,13 +249,14 @@ func (mypyRun) execute(rc *runCtx) {
 			}
 		}
 		exec := mypyCheckName(i)
+		lastArgs = mypyArgs(minor, rc.dirs["cache"], filepath.Join(rc.dirs["cfg"], "typed-report"), list, skipConfig, pythonExe)
 		r := rc.exec(exec, mypyArgs(minor, rc.dirs["cache"], rc.dirs["report"], list, skipConfig, pythonExe), nil)
 		if r == nil {
 			return
 		}
 		rc.checks = append(rc.checks, exec)
 		if r.Status != executor.StatusExited || pack.ExitCode(r) != 2 || !pack.StreamsComplete(r) {
-			return
+			break checks
 		}
 		// Exit 2 with syntax records of listed files: run again without
 		// them. Anything else that stops mypy is the run's outcome.
@@ -277,6 +283,77 @@ func (mypyRun) execute(rc *runCtx) {
 			return
 		}
 	}
+	mypyTypedPass(rc, lastArgs)
+}
+
+// mypyTypedMargin is the time beyond twice the last check the typed pass
+// needs left before it starts.
+const mypyTypedMargin = 5 * time.Second
+
+// mypyTypedPass runs mypy once more without --check-untyped-defs when the
+// last check reported errors and the repository's own mypy configuration
+// leaves untyped definitions unchecked somewhere (analysis.Job.MypyTypedPass,
+// A177). A result of the last check that this run does not report exists
+// only because CODEYE checks the bodies of functions without annotations;
+// the observation records that (extra_option). The run shares the task's
+// time limit; when it exits (with any code) without a clean record of its
+// results no result is marked. Like every execution, it fails the task if
+// it does not end cleanly (time out, truncated output), so it starts only
+// when twice the last check's time is left.
+func mypyTypedPass(rc *runCtx, args []string) {
+	if !rc.job.ToolOptions || !rc.job.MypyTypedPass || len(rc.checks) == 0 || args == nil || time.Until(rc.deadline) <= 0 {
+		return
+	}
+	last := rc.results[rc.checks[len(rc.checks)-1]]
+	if last == nil || last.Status != executor.StatusExited || pack.ExitCode(last) != 1 || !pack.StreamsComplete(last) || rc.stopped {
+		return
+	}
+	// The pass runs only with time for it: at least twice what the last
+	// check took, so a pass that cannot finish is not started (a timeout
+	// would end the task as timed out).
+	if took := last.EndedAt.Sub(last.StartedAt); took < 0 || time.Until(rc.deadline) < 2*took+mypyTypedMargin {
+		return
+	}
+	typed := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--check-untyped-defs" })
+	spent := rc.budgetSpent
+	if rc.exec(execMypyTyped, typed, nil) == nil && !rc.cancelled && !rc.writeFail {
+		// No time was left: the checks' outcome stands.
+		rc.budgetSpent, rc.stopped = spent, false
+	}
+}
+
+// mypyTypedKeys are the records of a clean run of the typed pass, as text
+// (file, place, code, severity, message); nil when the pass did not run or
+// did not finish cleanly.
+func mypyTypedKeys(r *executor.Result) map[string]bool {
+	if r == nil || r.Status != executor.StatusExited || (pack.ExitCode(r) != 0 && pack.ExitCode(r) != 1) || !pack.StreamsComplete(r) || r.Cleanup == executor.CleanupUncertain {
+		return nil
+	}
+	keys := map[string]bool{}
+	for _, el := range parseJSONLines(r.Stdout.Data).Values {
+		var rec mypyRecord
+		if decodeStrict(el.Raw, &rec) == nil {
+			keys[rec.key()] = true
+		}
+	}
+	return keys
+}
+
+// key is the identity of a record across the check and the typed pass.
+func (rec mypyRecord) key() string {
+	part := func(s *string) string {
+		if s == nil {
+			return "\x01"
+		}
+		return *s
+	}
+	num := func(n *int) string {
+		if n == nil {
+			return "\x01"
+		}
+		return strconv.Itoa(*n)
+	}
+	return strings.Join([]string{part(rec.File), num(rec.Line), num(rec.Column), num(rec.EndLine), num(rec.EndColumn), part(rec.Code), part(rec.Severity), part(rec.Message)}, "\x00")
 }
 
 // mypyStubShadowed splits the module's files into the files mypy is given
@@ -411,7 +488,16 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 	if len(checks) == 0 {
 		checks = []string{execMypyCheck}
 	}
-	bd.executions(append([]string{execMypyVersion}, checks...)...)
+	outcome := append([]string{execMypyVersion}, checks...)
+	if rc.results[execMypyTyped] != nil {
+		// Like every execution of a task, the typed pass must end cleanly
+		// for the task to succeed (a succeeded task records no execution
+		// that timed out or was truncated); mypyTypedPass starts it only
+		// with time for it.
+		outcome = append(outcome, execMypyTyped)
+	}
+	bd.executions(outcome...)
+	typedKeys := mypyTypedKeys(rc.results[execMypyTyped])
 	if rc.budgetSpent {
 		// The time limit ran out before a rerun without the unparsable
 		// files: the syntax errors found so far stay, nothing was
@@ -507,7 +593,11 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 				rule = "mypy-" + sev
 			}
 			pl := place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}
+			n := len(bd.doc.Observations)
 			bd.observe(rule, mypyCategory(code, sev), sev, *rec.Message, *rec.File, pl, ref, false)
+			if typedKeys != nil && !typedKeys[rec.key()] && len(bd.doc.Observations) > n {
+				bd.doc.Observations[n].ExtraOption = obsdoc.ExtraOptionCheckUntypedDefs
+			}
 		}
 		if bd.doc.Parse.ShapeErrors > 0 || ls.UnparsedBytes > 0 || ls.DecodeError != "" {
 			bd.unparsed()

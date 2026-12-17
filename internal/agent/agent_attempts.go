@@ -266,6 +266,7 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	// Only a controller that reads the record gets one.
 	job.RepositorySettings = j.RepositorySettings
 	job.ToolSettings = j.ToolSettings
+	job.ToolOptions = j.ToolSettings && j.ToolOptions
 	// The model and build scripts need the node's bound, the project's
 	// choice and the service's offer. Without a model the review handler
 	// records model_not_configured.

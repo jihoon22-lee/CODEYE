@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -316,6 +317,48 @@ func checkRuffOverlap(t *testing.T, r realRun) {
 
 func TestRealMypyFindings(t *testing.T) {
 	checkMypyFindings(t, runReal(t, newMypyT(t), "findings", "mypy"))
+}
+
+// TC-1484: asked for the options (analysis.Job.ToolOptions) and with a
+// repository configuration that leaves untyped definitions unchecked
+// (MypyTypedPass), mypy runs once more without --check-untyped-defs and
+// marks the results only the option reports (extra_option); the checks,
+// their results and the task outcome are as without the pass.
+func TestRealMypyUntypedDefinitions(t *testing.T) {
+	a := newMypyT(t)
+	defer func() { editJob = nil }()
+	editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = true, true }
+	r := runReal(t, a, "untyped", "mypy")
+	editJob = nil
+	checkMypyUntyped(t, r, true)
+}
+
+func checkMypyUntyped(t *testing.T, r realRun, typed bool) {
+	t.Helper()
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+	marks := map[int]string{}
+	for _, o := range r.doc.Observations {
+		marks[o.Location.StartLine] = o.ExtraOption
+	}
+	want := map[int]string{5: "", 9: ""}
+	if typed {
+		want[9] = obsdoc.ExtraOptionCheckUntypedDefs
+	}
+	if !reflect.DeepEqual(marks, want) {
+		t.Fatalf("typed pass %v: marks %v, want %v", typed, marks, want)
+	}
+	ran := false
+	for _, s := range r.rr.specs {
+		if !slices.Contains(s.Args, "--version") && !slices.Contains(s.Args, "--check-untyped-defs") {
+			ran = true
+			if !slices.Contains(s.Args, "--config-file=") || slices.ContainsFunc(s.Args, func(a string) bool { return strings.HasSuffix(a, "pyproject.toml") }) {
+				t.Fatalf("typed pass argv %v", s.Args)
+			}
+		}
+	}
+	if ran != typed || strings.Contains(string(r.raw), `"extra_option"`) != typed {
+		t.Fatalf("typed pass %v: ran %v", typed, ran)
+	}
 }
 
 func checkMypyFindings(t *testing.T, r realRun) {
