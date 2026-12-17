@@ -100,12 +100,13 @@ AI 검토가 문제로 본 후보 하나에 대해, 모델이 쓴 테스트 한 
 | 통과했지만 인용한 줄이 실행되지 않음 | `failed` | `reproduction_reach_missing` |
 | 통과했지만 줄 실행 기록이 없거나 읽을 수 없음 | `failed` | `reproduction_reach_unavailable` |
 | 두 번째 실행이 통과하지 못함 | `failed` | `reproduction_unstable` |
-| 인용한 파일의 디렉터리에서 manifest 파일 하나라도 내용이 달라짐(실행 전후 SHA-256) | `failed` | `reproduction_workspace_changed` |
+| 인용한 파일의 디렉터리에서 manifest 파일 하나라도 내용이 달라짐(실행 전후 SHA-256)이나 파일 이름 목록이 달라짐(테스트 파일 제외) | `failed` | `reproduction_workspace_changed` |
 | 제한시간 | `timed_out` | `reproduction_timeout` |
 | 모두 통과 | `succeeded` | `reproduced` |
 
-- 그 밖의 사유: 지원하지 않는 확장자 `reproduction_language_unsupported`, 테스트 실행기(Go 모듈, Python 모듈, jest·vitest·`node --test` 스크립트)가 없음 `reproduction_framework_unavailable`, 의존성 없음 `reproduction_dependencies_unavailable`, 도구 없음 `reproduction_tool_unavailable`. 취소와 정리 불확실은 [실행기 규칙](#결과-상태)을 따른다.
-- **줄 실행.** 인용한 줄 가운데 하나 이상이 테스트 실행 중에 실행돼야 한다. 모듈·클래스 본문과 스크립트 최상위처럼 불러오기만 해도 실행되는 줄은 세지 않는다. Go는 블록이 끝 줄의 첫 칸에서 끝나면 그 줄을 세지 않는다. 기록이 없거나 형식이 틀리거나 인용한 파일이 빠지면 `reproduction_reach_unavailable`이며 통과로 보지 않는다.
+- 그 밖의 사유: 인용한 파일의 디렉터리를 모두 해시할 수 없음(파일 512개 또는 64 MiB 초과, manifest 해시가 없는 파일) `reproduction_workspace_too_large`(실행 전, `unsupported`), 지원하지 않는 확장자 `reproduction_language_unsupported`, 테스트 실행기(Go 모듈, Python 모듈, jest·vitest·`node --test` 스크립트)가 없음 `reproduction_framework_unavailable`, 의존성 없음 `reproduction_dependencies_unavailable`, 도구 없음 `reproduction_tool_unavailable`. 취소와 정리 불확실은 [실행기 규칙](#결과-상태)을 따른다.
+- **줄 실행.** 인용한 줄 가운데 하나 이상이 테스트 실행 중에 실행돼야 한다. 모듈·클래스 본문과 스크립트 최상위처럼 불러오기만 해도 실행되는 줄은 세지 않는다. Go는 블록이 끝 줄의 첫 칸에서 끝나면 그 줄을 세지 않는다. 기록이 없거나 형식이 틀리거나 인용한 파일이 빠지면 `reproduction_reach_unavailable`이며 통과로 보지 않는다. Go profile의 블록은 인용한 줄 안으로만 읽고, 거꾸로 되거나 음수인 범위는 읽을 수 없는 기록이다.
+- **산출물 읽기.** 테스트 보고와 줄 실행 기록은 모델이 쓴 코드가 도는 프로세스가 남긴 파일이다. 모두 실행별 작업 디렉터리를 뿌리로 한 `os.Root`로 읽고, 링크가 아닌 일반 파일이며 8 MiB 이하여야 한다. V8 coverage 디렉터리는 항목 64개, 합계 32 MiB까지다. 그렇지 않으면 보고는 `reproduction_test_not_run`, 줄 실행 기록은 `reproduction_reach_unavailable`이다.
 - **한계.** 줄 실행 기록과 통과는 모델이 쓴 코드가 도는 프로세스 안에서 만들어진다. 실수는 잡지만 일부러 꾸민 기록은 막지 못한다. 정적 검사는 보조 검사이고 실수를 설명하는 데 쓴다. 단언이 주장과 맞는지는 플랫폼이 확인하지 못한다. 노드에서 이 테스트가 읽을 수 있는 것은 [보안](SECURITY.md#소스와-네트워크)에 있다.
 
 ## Native 실행기

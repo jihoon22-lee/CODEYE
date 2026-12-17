@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // The platform-written fixture tests below stand in for model answers; no
@@ -245,22 +247,22 @@ func TestReproductionReadsTheOneNamedTest(t *testing.T) {
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return p
+		return name
 	}
 	junit := write("two.xml", `<testsuites><testsuite><testcase name="test_codeye_reproduction"/><testcase name="test_other"/></testsuite></testsuites>`)
-	if s := classifyJUnit(junit); s != TestNotRun {
+	if s := classifyJUnit(dir, junit); s != TestNotRun {
 		t.Fatalf("junit: %s", s)
 	}
-	if s := classifyJUnit(write("one.xml", `<testsuite><testcase name="test_codeye_reproduction"><failure/></testcase></testsuite>`)); s != TestFailed {
+	if s := classifyJUnit(dir, write("one.xml", `<testsuite><testcase name="test_codeye_reproduction"><failure/></testcase></testsuite>`)); s != TestFailed {
 		t.Fatalf("junit failure: %s", s)
 	}
-	testFile := write("codeye-reproduction.test.js", "")
+	testFile := filepath.Join(dir, write("codeye-reproduction.test.js", ""))
 	report := write("two.json", `{"testResults":[{"name":"`+testFile+`","status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"},{"title":"other","status":"passed"}]}]}`)
-	if s := classifyJestReport(report, testFile); s != TestNotRun {
+	if s := classifyJestReport(dir, report, testFile); s != TestNotRun {
 		t.Fatalf("jest: %s", s)
 	}
 	report = write("load.json", `{"testResults":[{"name":"`+testFile+`","status":"failed","assertionResults":[]}]}`)
-	if s := classifyJestReport(report, testFile); s != TestNotCompiled {
+	if s := classifyJestReport(dir, report, testFile); s != TestNotCompiled {
 		t.Fatalf("jest load failure: %s", s)
 	}
 	tap := func(text string) executor.Result {
@@ -296,7 +298,114 @@ func TestReproductionIsStableAndLeavesTheCodeAlone(t *testing.T) {
 	if got.Status != domain.TaskFailed || got.Outcome != ReproductionWorkspaceChanged {
 		t.Fatalf("rewritten code: %+v", got)
 	}
+	added := "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}\n_ = os.WriteFile(\"zz_added.go\", []byte(\"package calc\\n\"), 0o600)"
+	got = runReproduction(t, r, goReproductionJob(t, nil), clampRequest("review.reproduce.r01", added, "os"), &executor.Executor{})
+	if got.Status != domain.TaskFailed || got.Outcome != ReproductionWorkspaceChanged {
+		t.Fatalf("added file: %+v", got)
+	}
 }
+
+// TC-1428: the report, coverage and work-copy checks read what a process
+// running model-written code left behind, so each one refuses what it
+// cannot read in full: links, oversized or crowded output, profile ranges
+// outside the cited lines, and a cited directory past the hashing bounds.
+func TestReproductionDistrustsWhatTheTestWrote(t *testing.T) {
+	dir := t.TempDir()
+	outside := writeFile(t, t.TempDir(), "outside", "mode: set\nexample.test/x/calc.go:1.1,2.2 1 1\n")
+	link := func(name string) string {
+		if err := os.Symlink(outside, filepath.Join(dir, name)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		return name
+	}
+	junitBody := `<testsuite><testcase name="test_codeye_reproduction"/></testsuite>`
+	if err := os.WriteFile(outside, []byte(junitBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := classifyJUnit(dir, link("junit.xml")); s != TestNotRun {
+		t.Fatalf("linked junit report: %s", s)
+	}
+	if s := classifyJestReport(dir, link("report.json"), "/x/codeye-reproduction.test.js"); s != TestNotRun {
+		t.Fatalf("linked jest report: %s", s)
+	}
+	if err := os.WriteFile(outside, []byte("mode: set\nexample.test/x/calc.go:1.1,2.2 1 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := goReach(dir, link("cover.out"), "example.test/x/calc.go", 1, 2); r.State != ReachUnavailable {
+		t.Fatalf("linked profile: %+v", r)
+	}
+	if r := pythonReach(dir, link("reach.json"), 1, 2); r.State != ReachUnavailable {
+		t.Fatalf("linked line file: %+v", r)
+	}
+	big := writeFile(t, dir, "big.out", "mode: set\n"+strings.Repeat("x", maxResultFile))
+	if r := goReach(dir, filepath.Base(big), "example.test/x/calc.go", 1, 2); r.State != ReachUnavailable {
+		t.Fatalf("oversized profile: %+v", r)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "v8link")); err == nil {
+		if r := v8Reach(dir, "v8link", "/x/calc.js", []byte("a\nb\n"), 1, 2); r.State != ReachUnavailable {
+			t.Fatalf("linked coverage directory: %+v", r)
+		}
+	}
+	crowded := filepath.Join(dir, "v8crowded")
+	if err := os.Mkdir(crowded, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxCoverageFiles + 1 {
+		writeFile(t, crowded, "f"+itoa(i)+".txt", "x")
+	}
+	if r := v8Reach(dir, "v8crowded", "/x/calc.js", []byte("a\nb\n"), 1, 2); r.State != ReachUnavailable {
+		t.Fatalf("crowded coverage directory: %+v", r)
+	}
+
+	// Profile ranges are clamped to the cited lines; a reversed or
+	// negative range is unreadable.
+	huge := writeFile(t, dir, "huge.out", "mode: set\nexample.test/x/calc.go:1.1,2000000000.2 1 1\n")
+	if r := goReach(dir, filepath.Base(huge), "example.test/x/calc.go", 5, 6); r.State != ReachConfirmed || !slices.Equal(r.Executed, []int{5, 6}) {
+		t.Fatalf("wide block: %+v", r)
+	}
+	for name, body := range map[string]string{
+		"reversed.out": "mode: set\nexample.test/x/calc.go:9.1,3.2 1 1\n",
+		"negative.out": "mode: set\nexample.test/x/calc.go:-4.1,3.2 1 1\n",
+		"count.out":    "mode: set\nexample.test/x/calc.go:1.1,3.2 1 -1\n",
+	} {
+		if r := goReach(dir, filepath.Base(writeFile(t, dir, name, body)), "example.test/x/calc.go", 1, 2); r.State != ReachUnavailable {
+			t.Fatalf("%s: %+v", name, r)
+		}
+	}
+
+	// The cited directory is hashed in full or not at all.
+	size := func(n int64) *int64 { return &n }
+	cited := source.Entry{Path: "calc/calc.go", Kind: "file", Size: size(10), SHA256: strings.Repeat("a", 64)}
+	m := source.Manifest{Entries: []source.Entry{cited}}
+	if list, ok := watchedFiles(m, "calc", cited); !ok || len(list) != 1 {
+		t.Fatalf("small directory: %v %v", list, ok)
+	}
+	m.Entries = append(m.Entries, source.Entry{Path: "calc/nohash.go", Kind: "file", Size: size(1)})
+	if _, ok := watchedFiles(m, "calc", cited); ok {
+		t.Fatal("a file without a hash was left out")
+	}
+	m.Entries = []source.Entry{cited}
+	for i := range maxHashedFiles {
+		m.Entries = append(m.Entries, source.Entry{Path: "calc/f" + itoa(i) + ".go", Kind: "file", Size: size(1), SHA256: strings.Repeat("b", 64)})
+	}
+	if _, ok := watchedFiles(m, "calc", cited); ok {
+		t.Fatal("a directory past the file bound was compared in part")
+	}
+	m.Entries = []source.Entry{cited, {Path: "calc/large.bin", Kind: "file", Size: size(maxHashedBytes), SHA256: strings.Repeat("c", 64)}}
+	if _, ok := watchedFiles(m, "calc", cited); ok {
+		t.Fatal("a directory past the byte bound was compared in part")
+	}
+	crowdedPkg := map[string]string{}
+	for i := range maxHashedFiles {
+		crowdedPkg["calc/gen"+itoa(i)+".go"] = "package calc\n"
+	}
+	got := runReproduction(t, goReproducer(), goReproductionJob(t, crowdedPkg), clampRequest("review.reproduce.r01", "if Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"), &executor.Executor{})
+	if got.Status != domain.TaskUnsupported || got.Outcome != ReproductionWorkspaceLarge || len(got.Runs) != 0 {
+		t.Fatalf("crowded package: %+v", got)
+	}
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }
 
 // TC-1425: a run that does not end in time is stopped with its process
 // tree: timed out, and a detached child never outlives it.
@@ -424,17 +533,17 @@ func TestReproductionInPythonAndJavaScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, reach := range map[string]ReproductionReach{
-		"go missing":       goReach(filepath.Join(dir, "none"), "example.test/x/calc.go", 1, 2),
-		"go garbled":       goReach(garbled, "example.test/x/calc.go", 1, 2),
-		"go other file":    goReach(writeFile(t, dir, "cover", "mode: set\nexample.test/x/other.go:1.1,2.2 1 1\n"), "example.test/x/calc.go", 1, 2),
-		"python missing":   pythonReach(filepath.Join(dir, "none"), 1, 2),
-		"python garbled":   pythonReach(garbled, 1, 2),
-		"python no lines":  pythonReach(writeFile(t, dir, "empty.json", "{}"), 1, 2),
-		"istanbul missing": istanbulReach(filepath.Join(dir, "none"), "/x/calc.js", 1, 2),
-		"istanbul garbled": istanbulReach(garbled, "/x/calc.js", 1, 2),
-		"istanbul no file": istanbulReach(writeFile(t, dir, "cov.json", `{"/x/other.js":{"path":"/x/other.js","statementMap":{},"s":{}}}`), "/x/calc.js", 1, 2),
-		"v8 missing":       v8Reach(filepath.Join(dir, "none"), "/x/calc.js", []byte("a\nb\n"), 1, 2),
-		"v8 garbled":       v8Reach(filepath.Join(dir, "v8"), "/x/calc.js", []byte("a\nb\n"), 1, 2),
+		"go missing":       goReach(dir, "none", "example.test/x/calc.go", 1, 2),
+		"go garbled":       goReach(dir, "garbled", "example.test/x/calc.go", 1, 2),
+		"go other file":    goReach(dir, filepath.Base(writeFile(t, dir, "cover", "mode: set\nexample.test/x/other.go:1.1,2.2 1 1\n")), "example.test/x/calc.go", 1, 2),
+		"python missing":   pythonReach(dir, "none", 1, 2),
+		"python garbled":   pythonReach(dir, "garbled", 1, 2),
+		"python no lines":  pythonReach(dir, filepath.Base(writeFile(t, dir, "empty.json", "{}")), 1, 2),
+		"istanbul missing": istanbulReach(dir, "none", "/x/calc.js", 1, 2),
+		"istanbul garbled": istanbulReach(dir, "garbled", "/x/calc.js", 1, 2),
+		"istanbul no file": istanbulReach(dir, filepath.Base(writeFile(t, dir, "cov.json", `{"/x/other.js":{"path":"/x/other.js","statementMap":{},"s":{}}}`)), "/x/calc.js", 1, 2),
+		"v8 missing":       v8Reach(dir, "none", "/x/calc.js", []byte("a\nb\n"), 1, 2),
+		"v8 garbled":       v8Reach(dir, "v8", "/x/calc.js", []byte("a\nb\n"), 1, 2),
 	} {
 		if reach.State != ReachUnavailable {
 			t.Errorf("%s: %+v", name, reach)

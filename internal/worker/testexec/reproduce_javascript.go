@@ -110,15 +110,15 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		if p.runner == "node-test" {
 			return classifyTAP(res)
 		}
-		return classifyJestReport(report(n), testFile)
+		return classifyJestReport(scratch, filepath.Base(report(n)), testFile)
 	}
 	source, _ := govet.ReadSnapshotFile(job.Snapshot.SnapshotDir, req.CitedPath)
 	t.reach = func(n int) ReproductionReach {
 		switch {
 		case p.runner == "node-test":
-			return v8Reach(coverage(n), cited, source, req.CitedStart, req.CitedEnd)
+			return v8Reach(scratch, filepath.Base(coverage(n)), cited, source, req.CitedStart, req.CitedEnd)
 		case p.runner == "jest" || vitestCoverage:
-			return istanbulReach(filepath.Join(coverage(n), "coverage-final.json"), cited, req.CitedStart, req.CitedEnd)
+			return istanbulReach(scratch, filepath.Join(filepath.Base(coverage(n)), "coverage-final.json"), cited, req.CitedStart, req.CitedEnd)
 		}
 		return ReproductionReach{State: ReachUnavailable}
 	}
@@ -198,9 +198,9 @@ func assembleJavaScript(runner string, module bool, base string, req Reproductio
 // classifyJestReport reads the JSON report jest and vitest write: the test
 // file failing with no test results did not load (not compiled); exactly
 // one test may have run, the platform's.
-func classifyJestReport(p, testFile string) string {
-	b, err := os.ReadFile(p)
-	if err != nil {
+func classifyJestReport(scratch, name, testFile string) string {
+	b, ok := readProduced(scratch, name)
+	if !ok {
 		return TestNotRun
 	}
 	var doc struct {
@@ -291,9 +291,9 @@ func classifyTAP(res executor.Result) string {
 // istanbulReach reads coverage-final.json: a cited line is executed when
 // the narrowest statement that holds it has a count. The cited file must be
 // in the report; anything unreadable is unavailable.
-func istanbulReach(p, cited string, start, end int) ReproductionReach {
-	b, err := os.ReadFile(p)
-	if err != nil {
+func istanbulReach(scratch, name, cited string, start, end int) ReproductionReach {
+	b, ok := readProduced(scratch, name)
+	if !ok {
 		return ReproductionReach{State: ReachUnavailable}
 	}
 	type pos struct{ Line, Column int }
@@ -343,9 +343,9 @@ func istanbulReach(p, cited string, start, end int) ReproductionReach {
 // a count and is not the script's own top-level range (module loading runs
 // that whether or not the test calls the code). Offsets are UTF-16 units of
 // the cited file's text.
-func v8Reach(dir, cited string, source []byte, start, end int) ReproductionReach {
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(source) == 0 {
+func v8Reach(scratch, dir, cited string, source []byte, start, end int) ReproductionReach {
+	files, ok := readProducedDir(scratch, dir)
+	if !ok || len(source) == 0 {
 		return ReproductionReach{State: ReachUnavailable}
 	}
 	type rng struct {
@@ -356,14 +356,7 @@ func v8Reach(dir, cited string, source []byte, start, end int) ReproductionReach
 	}
 	var ranges []rng
 	seen := false
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return ReproductionReach{State: ReachUnavailable}
-		}
+	for _, b := range files {
 		var doc struct {
 			Result []struct {
 				URL       string `json:"url"`

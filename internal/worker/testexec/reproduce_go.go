@@ -85,7 +85,8 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 	if rel == "." {
 		pattern = "."
 	}
-	cover := func(n int) string { return filepath.Join(scratch, "cover-"+strconv.Itoa(n)+".out") }
+	coverName := func(n int) string { return "cover-" + strconv.Itoa(n) + ".out" }
+	cover := func(n int) string { return filepath.Join(scratch, coverName(n)) }
 	t.args = func(n int) []string {
 		os.Remove(cover(n))
 		return []string{"test", "-json", "-vet=off", "-count=1", "-timeout=150s", "-run", "^" + goReproductionName + "$",
@@ -120,7 +121,7 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 		if modulePath == "" {
 			return ReproductionReach{State: ReachUnavailable}
 		}
-		return goReach(cover(n), modulePath+"/"+citedRel, req.CitedStart, req.CitedEnd)
+		return goReach(scratch, coverName(n), modulePath+"/"+citedRel, req.CitedStart, req.CitedEnd)
 	}
 	return t
 }
@@ -297,9 +298,9 @@ func classifyGo(res executor.Result, testRel string) string {
 // lines executed (the end line only when the block reaches into it). The
 // profile must be complete and name the cited file; anything else is
 // unavailable, never a pass.
-func goReach(profile, file string, start, end int) ReproductionReach {
-	b, err := os.ReadFile(profile)
-	if err != nil || !bytes.HasPrefix(b, []byte("mode: ")) {
+func goReach(scratch, profile, file string, start, end int) ReproductionReach {
+	b, ok := readProduced(scratch, profile)
+	if !ok || !bytes.HasPrefix(b, []byte("mode: ")) {
 		return ReproductionReach{State: ReachUnavailable}
 	}
 	seen := false
@@ -316,6 +317,9 @@ func goReach(profile, file string, start, end int) ReproductionReach {
 		if _, err := fmt.Sscanf(rest, "%d.%d,%d.%d %d %d", &sl, &sc, &el, &ec, &stmts, &count); err != nil {
 			return ReproductionReach{State: ReachUnavailable}
 		}
+		if sl < 1 || el < sl || sc < 0 || ec < 0 || stmts < 0 || count < 0 {
+			return ReproductionReach{State: ReachUnavailable}
+		}
 		if name != file {
 			continue
 		}
@@ -327,7 +331,9 @@ func goReach(profile, file string, start, end int) ReproductionReach {
 		if ec <= 1 {
 			last = el - 1
 		}
-		for l := sl; l <= last; l++ {
+		// Only the cited lines matter; the profile is written by the test
+		// process, so its ranges are never walked beyond them.
+		for l := max(sl, start); l <= min(last, end); l++ {
 			executed[l] = true
 		}
 	}

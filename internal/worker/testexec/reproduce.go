@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ const (
 	ReproductionReachUnavailable = "reproduction_reach_unavailable"
 	ReproductionUnstable         = "reproduction_unstable"
 	ReproductionWorkspaceChanged = "reproduction_workspace_changed"
+	ReproductionWorkspaceLarge   = "reproduction_workspace_too_large"
 	ReproductionTimeout          = "reproduction_timeout"
 	ReproductionLanguage         = "reproduction_language_unsupported"
 	ReproductionFramework        = "reproduction_framework_unavailable"
@@ -83,6 +85,8 @@ const (
 	maxImportBytes       = 200
 	maxHashedFiles       = 512
 	maxHashedBytes       = 64 << 20
+	maxCoverageFiles     = 64
+	maxCoverageBytes     = 32 << 20
 	reproductionScratch  = "reproduce"
 )
 
@@ -243,9 +247,17 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	if _, err := os.Lstat(testFile); !errors.Is(err, os.ErrNotExist) {
 		return end(domain.TaskUnsupported, ReproductionPathTaken)
 	}
-	watched := watchedFiles(job.Snapshot.Manifest, path.Dir(req.CitedPath), cited)
+	citedDir := filepath.Join(workspace, filepath.FromSlash(path.Dir(req.CitedPath)))
+	watched, complete := watchedFiles(job.Snapshot.Manifest, path.Dir(req.CitedPath), cited)
+	if !complete {
+		return end(domain.TaskUnsupported, ReproductionWorkspaceLarge)
+	}
 	if !unchanged(workspace, watched) {
 		return end(domain.TaskFailed, ReproductionWorkspaceChanged)
+	}
+	listing, ok := dirNames(citedDir)
+	if !ok {
+		return end(domain.TaskUnsupported, ReproductionWorkspaceLarge)
 	}
 	dir := filepath.Join(workspace, filepath.FromSlash(t.moduleDir))
 	base := t.spec
@@ -373,7 +385,11 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 			return end(domain.TaskFailed, ReproductionUnstable)
 		}
 	}
-	if !unchanged(workspace, watched) {
+	after, ok := dirNames(citedDir)
+	if filepath.Dir(testFile) == citedDir {
+		after = slices.DeleteFunc(after, func(n string) bool { return n == filepath.Base(testFile) })
+	}
+	if !unchanged(workspace, watched) || !ok || !slices.Equal(listing, after) {
 		return end(domain.TaskFailed, ReproductionWorkspaceChanged)
 	}
 	return end(domain.TaskSucceeded, Reproduced)
@@ -400,25 +416,93 @@ func writeNew(p string, body []byte) error {
 }
 
 // watchedFiles are the manifest files of the cited file's directory, the
-// cited file first, within the hashing bounds: a test that rewrote the code
-// it runs could make any behaviour appear.
-func watchedFiles(m source.Manifest, dir string, cited source.Entry) []source.Entry {
-	list := []source.Entry{cited}
-	total := int64(0)
-	if cited.Size != nil {
-		total = *cited.Size
+// cited file first: a test that rewrote the code it runs could make any
+// behaviour appear. complete is false when a file of the directory has no
+// manifest hash or the directory is past the hashing bounds, so the check
+// never compares a partial list.
+func watchedFiles(m source.Manifest, dir string, cited source.Entry) (list []source.Entry, complete bool) {
+	list = []source.Entry{cited}
+	if cited.Size == nil || cited.SHA256 == "" {
+		return nil, false
 	}
+	total := *cited.Size
 	for _, e := range m.Entries {
-		if e.Kind != "file" || e.ExcludedReason != "" || e.SHA256 == "" || e.Path == cited.Path || path.Dir(e.Path) != dir || e.Size == nil {
+		if e.Kind != "file" || e.ExcludedReason != "" || e.Path == cited.Path || path.Dir(e.Path) != dir {
 			continue
 		}
-		if len(list) >= maxHashedFiles || total+*e.Size > maxHashedBytes {
-			break
+		if e.SHA256 == "" || e.Size == nil || len(list) >= maxHashedFiles || total+*e.Size > maxHashedBytes {
+			return nil, false
 		}
 		total += *e.Size
 		list = append(list, e)
 	}
-	return list
+	return list, true
+}
+
+// dirNames lists the names in the cited file's directory (the test file is
+// removed before the second listing), so a file the test added is seen.
+func dirNames(dir string) ([]string, bool) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(maxHashedFiles * 4)
+	if (err != nil && !errors.Is(err, io.EOF)) || len(names) >= maxHashedFiles*4 {
+		return nil, false
+	}
+	slices.Sort(names)
+	return names, true
+}
+
+// readProduced reads one report or coverage file the test process wrote,
+// through a root at the scratch directory: a regular file (not a link) of
+// at most maxResultFile bytes. Anything else reads as missing.
+func readProduced(scratch, name string) ([]byte, bool) {
+	root, err := os.OpenRoot(scratch)
+	if err != nil {
+		return nil, false
+	}
+	defer root.Close()
+	return readTestReport(root, name)
+}
+
+// readProducedDir reads the .json files of one coverage directory under
+// the scratch directory: a real directory of at most maxCoverageFiles
+// entries whose files are regular, each within maxResultFile and together
+// within maxCoverageBytes.
+func readProducedDir(scratch, name string) ([][]byte, bool) {
+	root, err := os.OpenRoot(scratch)
+	if err != nil {
+		return nil, false
+	}
+	defer root.Close()
+	if fi, err := root.Lstat(name); err != nil || !fi.IsDir() {
+		return nil, false
+	}
+	d, err := root.Open(name)
+	if err != nil {
+		return nil, false
+	}
+	defer d.Close()
+	entries, err := d.ReadDir(maxCoverageFiles + 1)
+	if (err != nil && !errors.Is(err, io.EOF)) || len(entries) > maxCoverageFiles {
+		return nil, false
+	}
+	var out [][]byte
+	total := 0
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		b, ok := readTestReport(root, filepath.Join(name, e.Name()))
+		total += len(b)
+		if !ok || total > maxCoverageBytes {
+			return nil, false
+		}
+		out = append(out, b)
+	}
+	return out, true
 }
 
 // unchanged reports whether every watched file of the work copy still has

@@ -141,11 +141,13 @@ func (r *Reproducer) pythonTarget(job analysis.Job, req ReproductionRequest, fil
 			return ReproductionFramework
 		}
 		if t.runner == "pytest" {
-			return classifyJUnit(junit(n))
+			return classifyJUnit(scratch, filepath.Base(junit(n)))
 		}
 		return classifyUnittest(res)
 	}
-	t.reach = func(n int) ReproductionReach { return pythonReach(reachFile(n), req.CitedStart, req.CitedEnd) }
+	t.reach = func(n int) ReproductionReach {
+		return pythonReach(scratch, filepath.Base(reachFile(n)), req.CitedStart, req.CitedEnd)
+	}
 	return t
 }
 
@@ -221,9 +223,9 @@ type reproductionCase struct {
 // classifyJUnit reads pytest's JUnit XML (every testcase element, whatever
 // the nesting). A collection error is reported as a case named after the
 // module; the named test must be the only case.
-func classifyJUnit(p string) string {
-	b, err := os.ReadFile(p)
-	if err != nil {
+func classifyJUnit(scratch, name string) string {
+	b, ok := readProduced(scratch, name)
+	if !ok {
 		return TestNotRun
 	}
 	var cases []reproductionCase
@@ -299,9 +301,9 @@ func classifyUnittest(res executor.Result) string {
 
 // pythonReach reads the wrapper's line file; a missing or unreadable file is
 // unavailable.
-func pythonReach(p string, start, end int) ReproductionReach {
-	b, err := os.ReadFile(p)
-	if err != nil {
+func pythonReach(scratch, name string, start, end int) ReproductionReach {
+	b, ok := readProduced(scratch, name)
+	if !ok {
 		return ReproductionReach{State: ReachUnavailable}
 	}
 	var doc struct {
