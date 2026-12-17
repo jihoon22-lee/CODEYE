@@ -814,6 +814,8 @@ var koSectionLabels = map[string]string{
 	"gap.packages_not_analyzed":          "타입 검사에 실패해 분석에서 뺀 패키지",
 	"gap.package_tests_not_analyzed":     "테스트 파일이 타입 검사에 실패해 테스트 파일 없이 분석한 패키지",
 	"gap.compiler_version_differs":       "저장소와 다른 컴파일러 판",
+	"gap.cgo_not_allowed":                "저장소 코드 실행 허가가 없어 cgo 없이 분석함",
+	"gap.cgo_compiler_unavailable":       "노드에 C 컴파일러가 없어 cgo 없이 분석함",
 	"gap.repository_import_unresolved":   "저장소 안에서 찾지 못한 모듈",
 	"gap.toolchain_versions_note":        "모듈이 요구하는 Go는 %s, 노드의 Go는 %s입니다",
 	"gap.compiler_version_differs_note":  "저장소는 TypeScript %s, 검사는 %s",

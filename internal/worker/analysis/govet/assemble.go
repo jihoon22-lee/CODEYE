@@ -72,6 +72,29 @@ type assembleInput struct {
 	// their GoFiles.
 	Split              *Split
 	FirstVet, Compiled *executor.Result
+	// Cgo is the cgo pass after the compile probe (A179), nil when the
+	// probe did not run. When Cgo.Used the inventory is its go list and the
+	// second run had cgo on; a pass that was not used is left out of the
+	// document unless an execution of it decides the outcome (Kept).
+	Cgo *CgoChoice
+}
+
+// cgoResults are the cgo pass's executions the document records: all of
+// them when the pass was used, otherwise only those that decide the task.
+func (in assembleInput) cgoResults() (list, compiled *executor.Result) {
+	if in.Cgo == nil {
+		return nil, nil
+	}
+	if in.Cgo.Used {
+		return in.Cgo.List, in.Cgo.Compiled
+	}
+	if Kept(in.Cgo.List) {
+		list = in.Cgo.List
+	}
+	if Kept(in.Cgo.Compiled) {
+		compiled = in.Cgo.Compiled
+	}
+	return list, compiled
 }
 
 func execSummary(name string, r *executor.Result) ExecSummary {
@@ -214,7 +237,16 @@ func assemble(in assembleInput) Document {
 		AnalyzerErrors: []AnalyzerError{}, StderrFailures: []StderrFailure{}, WorkspaceDrift: []string{},
 		Coverage: Coverage{GoFilesInScope: len(in.ScopeGoFiles), Packages: map[string]int{}},
 	}
-	limitations := append([]string{"default_build_context_only", "cgo_disabled"}, in.ExtraLimitations...)
+	cgoUsed := in.Cgo != nil && in.Cgo.Used
+	cgoList, cgoCompiled := in.cgoResults()
+	context := LimCgoDisabled
+	if cgoUsed {
+		context = LimCgoEnabled
+	}
+	limitations := append([]string{"default_build_context_only", context}, in.ExtraLimitations...)
+	if in.Cgo != nil && in.Cgo.Limitation != "" && !cgoUsed {
+		limitations = append(limitations, in.Cgo.Limitation)
+	}
 	for p := range in.Drift {
 		doc.WorkspaceDrift = append(doc.WorkspaceDrift, p)
 	}
@@ -271,9 +303,16 @@ func assemble(in assembleInput) Document {
 	}
 	if in.List != nil {
 		doc.Executions = append(doc.Executions, execSummary(execList, in.List))
-		stream = parseListStream(in.List.Stdout.Data)
+	}
+	// The inventory is the go list of the second run's build context.
+	inventory, inventoryExec := in.List, execList
+	if cgoUsed {
+		inventory, inventoryExec = in.Cgo.List, ExecListCgo
+	}
+	if inventory != nil {
+		stream = parseListStream(inventory.Stdout.Data)
 		doc.Parse.ListUnparsedBytes, doc.Parse.ListDecodeError = stream.UnparsedBytes, stream.DecodeError
-		listOK = pack.ExitedZero(in.List) && pack.StreamsComplete(in.List) && stream.UnparsedBytes == 0
+		listOK = pack.ExitedZero(inventory) && pack.StreamsComplete(inventory) && stream.UnparsedBytes == 0
 		for _, p := range stream.Packages {
 			ps := &PackageScope{ImportPath: p.ImportPath, GoFiles: []string{}, IgnoredGoFiles: []string{}, Errors: []string{}}
 			if dir, ok := in.strip(p.Dir, false); ok && p.Dir != "" {
@@ -351,6 +390,12 @@ func assemble(in assembleInput) Document {
 	if in.Compiled != nil && in.FirstVet != nil {
 		doc.Executions = append(doc.Executions, execSummary(ExecCompiled, in.Compiled))
 	}
+	if cgoList != nil && in.FirstVet != nil {
+		doc.Executions = append(doc.Executions, execSummary(ExecListCgo, cgoList))
+	}
+	if cgoCompiled != nil && in.FirstVet != nil {
+		doc.Executions = append(doc.Executions, execSummary(ExecCompiledCgo, cgoCompiled))
+	}
 	if in.Vet != nil {
 		doc.Executions = append(doc.Executions, execSummary(vetExec, in.Vet))
 		vs = parseVetStream(in.Vet.Stdout.Data)
@@ -359,6 +404,12 @@ func assemble(in assembleInput) Document {
 	}
 	if in.Compiled != nil && in.FirstVet == nil {
 		doc.Executions = append(doc.Executions, execSummary(ExecCompiled, in.Compiled))
+	}
+	if cgoList != nil && in.FirstVet == nil {
+		doc.Executions = append(doc.Executions, execSummary(ExecListCgo, cgoList))
+	}
+	if cgoCompiled != nil && in.FirstVet == nil {
+		doc.Executions = append(doc.Executions, execSummary(ExecCompiledCgo, cgoCompiled))
 	}
 	doc.Parse.StdoutValues, doc.Parse.EmptyValues = vs.Values, vs.EmptyValues
 	doc.Parse.UnparsedBytes, doc.Parse.ShapeErrors, doc.Parse.DecodeError = vs.UnparsedBytes, vs.ShapeErrors, vs.DecodeError
@@ -465,10 +516,10 @@ func assemble(in assembleInput) Document {
 		}
 	}
 	addFailures(vetExec, vetLines)
-	if in.List != nil {
-		listLines, dropped := parseStderr(in.List.Stderr.Data)
+	if inventory != nil {
+		listLines, dropped := parseStderr(inventory.Stderr.Data)
 		doc.Parse.StderrLinesDropped += dropped
-		addFailures(execList, listLines)
+		addFailures(inventoryExec, listLines)
 	}
 	for _, p := range order {
 		for _, e := range p.Errors {
@@ -550,7 +601,7 @@ func assemble(in assembleInput) Document {
 	}
 
 	// Outcome: precedence from cleanup to parser state.
-	results := []*executor.Result{in.Version, in.ModEdit, in.List, in.FirstVet, in.Compiled, in.Vet}
+	results := []*executor.Result{in.Version, in.ModEdit, in.List, in.FirstVet, in.Compiled, cgoList, cgoCompiled, in.Vet}
 	status, reason, class := pack.ExecutionOutcome(results, in.Cancelled)
 	partial := false
 	fail := func(s domain.TaskStatus, r, c string) {
@@ -592,10 +643,10 @@ func assemble(in assembleInput) Document {
 		// matched none: vet ran on nothing, which is not a clean result.
 		fail(domain.TaskUnsupported, ReasonNoPackages, ExitConfigurationError)
 	}
-	if in.Vet != nil && !pack.StreamsComplete(in.Vet) || in.List != nil && !pack.StreamsComplete(in.List) {
+	if in.Vet != nil && !pack.StreamsComplete(in.Vet) || inventory != nil && !pack.StreamsComplete(inventory) {
 		fail(domain.TaskFailed, ReasonOutputTruncated, ExitExecutionError)
 	}
-	if in.Vet != nil && !vetParsed || in.List != nil && stream.UnparsedBytes > 0 {
+	if in.Vet != nil && !vetParsed || inventory != nil && stream.UnparsedBytes > 0 {
 		fail(domain.TaskFailed, ReasonOutputUnparsed, ExitExecutionError)
 	}
 	// After the second pass the packages the compile probe found failing

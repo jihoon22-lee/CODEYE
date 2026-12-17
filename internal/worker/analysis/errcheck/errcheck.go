@@ -138,7 +138,8 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	results = append(results, mod)
 	var list, check *executor.Result
 	var split *govet.Split
-	var listed []byte // the first go list: every package of the task
+	var listed []byte // the go list of every package of the task in the second run's build context
+	var cgo govet.CgoChoice
 	checkExec := execCheck
 	if pack.ExitedZero(mod) && pack.StreamsComplete(mod) {
 		_, local, ok := govet.ParseModEdit(mod.Stdout.Data)
@@ -172,21 +173,38 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 				compiled := run.Exec(ctx, runner, govet.ExecCompiled, probe)
 				results = append(results, compiled)
 				s, parsed := govet.SplitOf(compiled, list)
+				// Packages left out may compile with cgo (A179).
+				listed = list.Stdout.Data
+				cgo = a.goTool.ChooseCgo(job, s, parsed, func(name string, args ...string) *executor.Result {
+					cgoSpec := listSpec
+					cgoSpec.Env, cgoSpec.Args = a.goTool.CgoEnv(env), args
+					return run.Exec(ctx, runner, name, cgoSpec)
+				}, listSpec.Args, probe.Args)
+				baseEnv := env
+				if cgo.Used {
+					s, baseEnv, listed = cgo.Split, a.goTool.CgoEnv(env), cgo.List.Stdout.Data
+					results = append(results, cgo.List, cgo.Compiled)
+				} else {
+					for _, r := range []*executor.Result{cgo.List, cgo.Compiled} {
+						if govet.Kept(r) {
+							results = append(results, r)
+						}
+					}
+				}
 				flags, overlayErr := "", error(nil)
 				if parsed && len(s.NoTests) > 0 {
-					pkgs, _, _ := govet.ParseList(list.Stdout.Data)
+					pkgs, _, _ := govet.ParseList(listed)
 					dir, err := run.Mkdir("split")
 					if overlayErr = err; err == nil {
 						flags, overlayErr = govet.WriteOverlay(filepath.Join(dir, "overlay.json"), run.Roots, govet.TestFilesOf(pkgs, s.NoTests, module, run.Roots))
 					}
 				}
-				if parsed && overlayErr == nil && len(s.Patterns()) > 0 {
-					splitEnv := maps.Clone(env)
+				if parsed && overlayErr == nil && !cgo.Stopped() && len(s.Patterns()) > 0 {
+					splitEnv := maps.Clone(baseEnv)
 					splitEnv["GOFLAGS"] = flags
 					again := listSpec
 					again.Env = splitEnv
 					again.Args = append([]string{"list", modFlag, "-json=" + govet.ListFields}, s.Patterns()...)
-					listed = list.Stdout.Data
 					list, check, checkExec, split = run.Exec(ctx, runner, execListSplit, again), nil, execCheckSplit, &s
 					results = append(results, list)
 					if pack.ExitedZero(list) && pack.StreamsComplete(list) {
@@ -235,6 +253,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			}
 		}
 	}
+	if cgo.Limitation != "" {
+		doc.Limitations = append(doc.Limitations, cgo.Limitation)
+	}
 	if split != nil {
 		if pkgs, _, _ := govet.ParseList(listed); len(pkgs) > 0 {
 			doc.Coverage.UnitsNotAnalyzed = govet.UnitGapsOf(*split, pkgs, module, run.Roots)
@@ -246,7 +267,15 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			doc.Limitations = append(doc.Limitations, govet.LimPackageTestsNotAnalyzed)
 		}
 	}
-	doc.Executions = anypack.ExecutionsOf(run.Executions)
+	executions := run.Executions
+	if !cgo.Used {
+		// A cgo pass that was not used is not part of the result; the
+		// task's execution record keeps it.
+		executions = slices.DeleteFunc(slices.Clone(executions), func(e analysis.Execution) bool {
+			return (e.Name == govet.ExecListCgo || e.Name == govet.ExecCompiledCgo) && !govet.Kept(&e.Result)
+		})
+	}
+	doc.Executions = anypack.ExecutionsOf(executions)
 	doc.Parse.OK = !outcome.Failed()
 	outcome.Apply(&doc, doc.Parse.Records > 0)
 	res := run.Finish(doc)
@@ -293,7 +322,7 @@ func checkedFiles(body []byte, module string, roots []string, selected []source.
 		if !ok {
 			continue
 		}
-		for _, srcs := range [][]string{pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles} {
+		for _, srcs := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.TestGoFiles, pkg.XTestGoFiles} {
 			for _, base := range srcs {
 				file := path.Join(dir, base)
 				if all || allowed[file] {

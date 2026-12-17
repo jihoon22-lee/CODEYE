@@ -14,6 +14,7 @@
 | 기존 테스트 실행 | 테스트를 격리 안에서 플랫폼 계정의 uid·gid로 실행해 파일 권한을 보는 테스트가 root 탓에 실패하지 않는다. 테스트는 PID 1이 아니고 `USER`를 받는다. 짧은 temp(`<state>/agent/t/…`)를 써 UNIX 소켓 테스트가 `AF_UNIX path too long`으로 실패하지 않는다. reporter를 정하지 않은 `node --test`의 결과를 읽고, 테스트 없는 unittest는 `no_tests_executed`이며, 낮은 Go toolchain과 설치되지 않은 Playwright 브라우저는 그 사유로 남는다. 계정 대응이 안 되는 노드(util-linux 2.36 미만)는 전처럼 실행하고 `test_ran_as_namespace_root`를 남긴다. [기존 테스트 실행](docs/EXECUTION.md#기존-테스트-실행) · [A178](docs/DECISIONS.md) |
 | JS/TS 분석 | 저장소 안 파일을 찾지 못한 import(빌드 때 만드는 생성 파일 등)가 tsc와 type-aware ESLint 작업 전체를 `failed`로 만들지 않는다. 그 파일을 import한 파일과 상대 경로로 이를 가져오는 파일만 판단하지 않고(한계 `repository_imports_unresolved`, 단위 상태 `dependency_gap`), 나머지 파일의 결과는 그대로 낸다. 보고서는 없는 모듈마다 "저장소 안에서 찾지 못한 모듈" 한 줄을 둔다. 검사한 파일의 절반을 넘게 영향을 받으면 전처럼 실패하고, 없는 패키지는 전처럼 공백이다. 이 저장소의 웹 모듈은 tsc `failed`에서 `succeeded`, type-aware ESLint는 관찰 0건에서 1,110건이 되었다([A180](docs/DECISIONS.md)). |
 | AI 코드 검토 | 모델을 쓸 수 없는 실행에서 요청을 보내지 않은 호출을 호출 상한에 세지 않는다. 이전에는 slice 약 76개가 상한을 채워 나머지가 `budget_exhausted`로 끝났고, 이제 모두 `unsupported`(`model_not_configured`)다. 모델이 있는 실행은 그대로다([A180](docs/DECISIONS.md)). |
+| Go 분석 | cgo 없이 타입 검사에 실패해 빠진 Go 패키지를, 저장소 코드 실행 허가와 노드의 C 컴파일러가 있을 때 cgo를 켜고 한 번 더 분석한다(go vet, Staticcheck, errcheck). go-sqlite3처럼 cgo로만 정의되는 이름을 쓰는 패키지도 결과를 받는다. 실행하는 것은 go 명령의 cgo 도구와 C 컴파일러뿐이고 만든 프로그램은 실행하지 않는다. 허가나 컴파일러가 없으면 전처럼 분석하고 보고서가 무엇이 없었는지 한 줄로 말한다. 기준선의 Go 프로젝트는 세 작업이 모두 성공했다. `go test`는 아직 cgo를 끄고 실행한다. [cgo를 켠 확인](docs/ANALYZERS.md#cgo를-켠-확인) · [A179](docs/DECISIONS.md) |
 
 ## v0.2.5 · 2026-12-17
 

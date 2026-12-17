@@ -2415,7 +2415,7 @@
   - 패키지 하나의 타입 오류, 특히 cgo로만 정의되는 이름을 쓰는 시험 파일 하나가 그 언어의 진단 전체를 없애는 것보다, 뺀 패키지를 적고 나머지를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다. A150이 파일 단위 도구에 준 규칙을 패키지 단위 도구에 맞춘 것이다.
   - 성공한 envelope에는 tool error가 없어야 하므로 Staticcheck가 성공할 때 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled`의 stream에 있다.
 - 대안:
-  - `CGO_ENABLED=1`로 실행하는 안: 노드에 C 컴파일러와 그 라이브러리 헤더가 있어야 하고 cgo 코드를 컴파일한다. cgo 없는 분석이라는 지금의 범위를 그대로 둔다.
+  - `CGO_ENABLED=1`로 실행하는 안: 노드에 C 컴파일러와 그 라이브러리 헤더가 있어야 하고 cgo 코드를 컴파일한다. cgo 없는 분석이라는 지금의 범위를 그대로 둔다. 이 두 번째 실행이 패키지를 뺄 때 조건부로 cgo를 켜는 확인은 A179가 더했다.
   - 시험을 빼고(`-tests=false`, `go vet`의 시험 제외) 처음부터 실행하는 안: 시험 파일의 진단을 모든 프로젝트에서 잃는다.
   - 실패한 패키지를 tool error로 두고 작업을 실패로 남기는 안: 지금까지의 동작이며 결과가 없다.
 - 한계:
@@ -2702,6 +2702,39 @@
 - 근거: 개발자가 자기 계정으로 테스트를 돌리는 환경이 프로젝트가 기대하는 환경이다. 안쪽 user namespace의 프로세스는 바깥 namespace에 아무 권한이 없으므로 격리는 약해지지 않고, root가 무시하던 권한 비트를 다시 따르므로 파일 접근은 좁아진다. 짧은 temp를 상태 디렉터리 안에 두어 CODEYE가 소유하고 지우는 저장소 밖으로 나가지 않는다.
 - 대안: OS temp(`/tmp`)를 쓰는 안은 짧지만 CODEYE가 소유하고 정리하는 저장소 밖이어서 택하지 않았다. 바깥 namespace에서 바로 계정을 대응시키는 안은 loopback을 올릴 권한이 없어 택하지 않았다. 소켓 경로를 줄이는 심볼릭 링크는 pytest의 `tmp_path`처럼 경로를 푸는 도구에서 효과가 없다.
 - 한계: 상태 디렉터리가 깊으면 temp 아래 소켓 경로가 여전히 한도를 넘을 수 있다(`test_command_failed`, 출력에 `AF_UNIX path too long`). 플랫폼 계정이 실제 root면 테스트도 root다. 보조 그룹은 안쪽 namespace에서 `nogroup`으로 보인다. 정리가 불확실한 attempt가 운영자 확인을 기다리는 동안에는 죽은 에이전트의 `t/` 디렉터리가 남는다. 사유를 바꾸는 문구는 두 가지뿐이고, 그 밖의 환경 부족(브라우저 실행 라이브러리, 다른 언어의 낮은 toolchain)은 `test_command_failed`로 남는다.
+
+**A179 — cgo 없이 타입 검사에 실패한 Go 패키지는 저장소 코드 실행 허가와 C 컴파일러가 있을 때 cgo를 켜고 한 번 더 확인한다(A155를 넓힌다).** (기록 2026-12-18) REQ-007/008/013과 TC-1496~TC-1505에 대해 다음을 확정한다. 기준선의 Go 프로젝트(소유자 프로젝트)는 패키지가 둘이다. 라이브러리 패키지(파일 260개)의 제품 파일이 go-sqlite3의 cgo로만 정의되는 이름(`sqlite3.Error` 등)을 쓰고, 유일한 명령 패키지가 그 패키지를 import한다. A155의 두 번째 실행은 둘 다 빼므로 go vet·Staticcheck·errcheck 결과가 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - **언제.** A155의 컴파일 확인(`go.list.compiled`)이 패키지나 시험 파일을 뺄 때만 cgo를 시도한다. 첫 실행이 성공한 프로젝트와 타입 오류가 아닌 실패는 전과 같다.
+  - **조건.** job에 저장소 코드 실행 허가(`AllowRepositoryCode`, Rust 빌드 스크립트와 같은 값. 노드 에이전트가 노드 허가, 프로젝트 선택, 배정의 `offered.build_scripts`를 모두 볼 때만 켜고 포크 PR head면 끈다)가 있고, 운영자 tool path(`--toolchain-path`)에 `cc`가 있어야 한다. Windows는 시도하지 않는다.
+  - **확인.** cgo를 켠 go list(`go.list.cgo`)와 컴파일 확인(`go.list.compiled.cgo`)을 한 번씩 실행한다. cgo를 켠 확인이 분석하는 패키지가 더 많으면, 같으면 시험 파일까지 분석하는 패키지가 더 많으면, 두 번째 실행을 cgo로 한다. 아니면 A155의 두 번째 실행 그대로이고 제약 `cgo_not_used`가 남는다.
+  - **헤더가 없는 패키지.** cgo로도 컴파일되지 않는 패키지는 A155와 같이 `failed_typecheck`로 빠지고 컴파일러의 메시지가 남는다. 나머지 패키지는 cgo로 분석한다.
+  - **시도하지 않을 때.** 허가가 없으면 `cgo_not_allowed`, 컴파일러가 없으면 `cgo_compiler_unavailable`이 작업 제약으로 남는다. 보고서는 사유마다 정적 분석 공백 한 줄(대상은 작업 key 목록)로 보인다.
+  - **환경.** cgo 실행만 `CGO_ENABLED=1`이다. `CC`와, 있으면 `CXX`·`PKG_CONFIG`는 tool path에서 찾은 절대 경로다. `PATH`는 go 실행 파일 디렉터리 뒤에 tool path 디렉터리를 둔다(컴파일러 드라이버가 `as`·`ld`를 거기서 찾는다. go 디렉터리만 두면 `cannot execute 'as'`로 실패한다). 환경은 명시적이므로 `CGO_CFLAGS`·`CGO_LDFLAGS` 같은 플래그 변수, `CGO_*_ALLOW`·`CGO_*_DISALLOW`, `PKG_CONFIG_PATH`는 넘기지 않는다. go 명령의 기본값(`-O2 -g`)과 플래그 허용 목록이 그대로 적용된다. `GOFLAGS`(overlay만), `GOPROXY=off`, 캐시, temp, 제한시간, 출력 한도는 같다.
+  - **기록.** cgo로 분석하면 inventory와 처리 파일은 cgo go list의 것이고, `cgo_disabled` 대신 `cgo_enabled`가 남으며, Staticcheck의 `target.properties.cgo_enabled`는 `"1"`이다. 쓰지 않은 cgo 확인은 문서에 싣지 않고 작업의 실행 기록에만 남는다. 그 실행의 정리가 불확실하거나 취소됐으면 작업은 그 실행으로 끝난다. 시간 초과는 A155 결과로 돌아간다.
+  - **실행되는 것.** go 명령은 빌드에 드는 cgo 패키지(저장소, 그 모듈, `runtime/cgo`)마다 cgo 도구를 실행한다. cgo 도구는 C 컴파일러로 전처리와 형식 확인용 컴파일을 한다. go 명령은 그 패키지의 C·어셈블리 파일을 컴파일하고 `_cgo_.o`를 시험 link한다. `#cgo pkg-config:` 줄이 있으면 pkg-config를 실행한다. 만든 것은 실행하지 않는다. go 명령은 `#cgo` 플래그와 pkg-config 출력을 허용 목록으로 거른다. `-fplugin`, `-B`, `-specs`, `@파일`, `-wrapper`, linker `--plugin`·`-T`는 막힌다(실측: `invalid flag in #cgo CFLAGS: -fplugin=…`). `-I`의 절대 경로와 `#include "/절대/경로"`는 막지 않으므로 컴파일러는 서비스 계정이 읽을 수 있는 파일을 읽고, 오류 메시지가 그 줄을 인용할 수 있다.
+  - **작업 등급.** cgo 실행은 저장소가 정한 프로그램을 실행하지 않으므로 `pack.Task.RepositoryCode` 선언과 관계없다. 작업은 계획대로 읽기 전용 분석기(`Slots`)다. 쓰는 곳은 task temp와 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)뿐이다. 허용 목록이 출력 위치를 바꾸는 플래그(`-o`, `-M*`, `-save-temps`)를 막는다. 소유자 프로젝트 실측에서 작업 사본 변경 제약은 없었다.
+  - **위치.** cgo가 만든 Go 파일은 `//line`으로 원본 줄을 가리키므로 진단은 저장소 파일의 줄에 붙는다. 캐시나 작업 디렉터리를 가리키는 진단은 지금처럼 스냅샷 밖 위치로 남는다. Staticcheck는 cgo 파일의 미사용 코드(U1000)를 보고하지 않는다(실측). 그 파일이 있으면 `unused_not_reported_in_cgo_files`가 남는다.
+  - **입력 key와 생략 기준.** 새 제약 다섯 개(`cgo_enabled`, `cgo_not_allowed`, `cgo_compiler_unavailable`, `cgo_not_used`, `unused_not_reported_in_cgo_files`)는 생략 기준이 되지 않는다(`skipbasis.DeniedByDefault`). cgo 결과는 노드의 컴파일러, 헤더, pkg-config 파일에 달렸는데 헤더와 pkg-config 파일은 key에 넣을 수 없다. 그래서 컴파일러를 노드 사실에 더하지 않는다. cgo를 시도하지 않은 실행은 key가 전과 같다.
+  - **기존 테스트.** `go test`(`internal/worker/testexec`)도 `CGO_ENABLED=0`이라 같은 프로젝트의 테스트가 같은 이름으로 빌드에 실패한다. 이 결정은 그것을 바꾸지 않는다.
+- 근거:
+  - cgo 이름을 쓰는 프로젝트는 개발자의 빌드가 cgo다. 그 빌드 문맥으로 분석하는 것이 결과를 버리는 것보다 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
+  - 컴파일러는 저장소의 C 코드와 `#cgo` 플래그를 읽고 호스트 파일을 읽을 수 있다. 저장소 코드 실행 허가가 이미 그 저장소의 코드(빌드 스크립트, 기존 테스트)를 서비스 계정으로 실행하게 하므로 이 범위를 덮는다. 허가가 없는 job(관리자 스위치가 끈 다른 사용자의 실행, 포크 PR head)은 시도하지 않는다.
+  - 두 번 확인해 고르면 헤더 하나가 없는 노드에서 cgo 없이 분석되던 패키지를 잃지 않는다.
+  - Go 빌드 캐시는 `CC`, cgo 플래그, 컴파일러 판, 패키지 디렉터리를 key에 넣으므로 cgo와 cgo 없는 항목이 섞여 다른 결과를 내지 않는다. 같은 파일과 의존성의 패키지는 두 문맥에서 같은 결과다. 이 저장소 루트 모듈의 실행은 바꾸기 전과 관찰·처리 파일·제약이 같았다.
+- 대안:
+  - 늘 cgo를 켜는 안(A155가 버린 안): 모든 Go 프로젝트의 빌드 문맥과 컴파일러 의존이 바뀐다. 택하지 않았다.
+  - cgo를 먼저 시도하는 안: 첫 실행이 성공하는 프로젝트도 C 컴파일을 하게 된다.
+  - 허가 없이도 cgo를 켜는 안: 컴파일러가 호스트 파일을 읽는 범위가 허가 밖으로 넓어진다.
+  - 패키지마다 문맥을 골라 두 실행의 결과를 합치는 안: 작업 하나가 두 빌드 문맥의 관찰을 섞는다.
+- 한계:
+  - 첫 실행이 타입 오류가 아닌 이유로 실패하면 시도하지 않는다. 모든 파일이 `import "C"`인 저장소 패키지를 다른 패키지가 import하면 cgo 없는 첫 go vet이 `vet_failed`로 끝나므로 이 경우다(실측).
+  - 시험 파일이 직접 `import "C"`하면 go 명령이 두 문맥 모두에서 거부한다(`use of cgo in test not supported`).
+  - Go 빌드 캐시는 패키지 디렉터리 밖 헤더의 변경을 모른다(실측). 작업 사본 경로가 attempt마다 달라 저장소 패키지는 다시 컴파일하지만, 모듈 캐시 안 패키지의 cgo 결과는 시스템 라이브러리를 올려도 프로젝트 캐시가 남은 동안 옛 형식을 쓴다.
+  - 처음 C 컴파일은 오래 걸린다. 소유자 프로젝트의 첫 cgo 컴파일 확인은 53초였다(SQLite 소스 포함). 실행마다 제한시간은 같다.
+  - Windows와 `cc`가 없는 노드는 전과 같다.
+- 자세한 동작: [cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [보안](SECURITY.md)
 
 **A180 — 저장소 안 파일을 가리키는 import를 찾지 못하면 그 파일들만 판단하지 않는다. 모델을 쓸 수 없는 실행은 호출 상한을 쓰지 않는다(A141·A163을 넓힌다).** (기록 2026-12-18) REQ-007/013, REQ-015와 TC-1506~TC-1515에 대해 다음을 확정한다. 모델 없이 돌린 이 저장소의 실행에서 웹 모듈의 tsc는 오류가 하나(`TS2307`, `./generated/doctor-validator.js`)였다. 의존성은 모두 받았다. 그런데 tsc와 type-aware ESLint가 `failed`(`dependency_unavailable`)로 끝나, ESLint가 파일 180개에 낸 결과까지 버렸다. 같은 실행에서 `review.investigate`·`review.verify` 작업 몇십 개가 `budget_exhausted`(`review_budget_exhausted`)였고 나머지 검토 작업은 `unsupported`(`model_not_configured`)였다.
 - 원인 1:

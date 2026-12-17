@@ -60,9 +60,14 @@ type Config struct {
 	// dependency task of the attempt prepared this module's dependencies
 	// there (its record says so), go vet reads that module cache instead.
 	DependencyCacheRoot string
-	Timeout             time.Duration
-	StdoutLimit         int64
-	StderrLimit         int64
+	// ToolPath is the operator's --toolchain-path list. It is searched once,
+	// here, for the C compiler, C++ compiler and pkg-config of the cgo pass
+	// (A179); its directories follow the go binary's on PATH only in the
+	// executions of that pass.
+	ToolPath    string
+	Timeout     time.Duration
+	StdoutLimit int64
+	StderrLimit int64
 }
 
 // Handler implements analysis.Handler for go vet.
@@ -71,6 +76,7 @@ type Handler struct {
 	resolvedGo string
 	goroot     string
 	modcache   string
+	cgo        cgoTools
 }
 
 var _ analysis.Handler = (*Handler)(nil)
@@ -92,7 +98,7 @@ func New(cfg Config) (*Handler, error) {
 	if st, err := os.Stat(filepath.Join(goroot, "src", "runtime")); err != nil || !st.IsDir() {
 		return nil, errors.New("go executable is not inside a GOROOT (bin/go)")
 	}
-	h := &Handler{cfg: cfg, resolvedGo: resolved, goroot: goroot}
+	h := &Handler{cfg: cfg, resolvedGo: resolved, goroot: goroot, cgo: findCgoTools(cfg.ToolPath)}
 	if cfg.GoModCache != "" {
 		if !filepath.IsAbs(cfg.GoModCache) {
 			return nil, errors.New("go module cache must be an absolute path")
@@ -422,15 +428,36 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 		in.Compiled = compiled
 		writeFailed = writeFailed || (compiled != nil && !ok)
 		split, parsed := SplitOf(compiled, in.List)
+		// Packages left out may compile with cgo (A179).
+		listArgs := append([]string{"list", "-e", "-json=" + listFields}, pt.Patterns...)
+		cgoEnv, stopped := env, false
+		if !writeFailed {
+			choice := h.ChooseCgo(job, split, parsed, func(name string, args ...string) *executor.Result {
+				runEnv = h.CgoEnv(env)
+				defer func() { runEnv = env }()
+				res, ok := run(name, args...)
+				writeFailed = writeFailed || (res != nil && !ok)
+				return res
+			}, listArgs, CompiledArgs(pt.Patterns))
+			in.Cgo = &choice
+			stopped = choice.Stopped()
+			if choice.Used {
+				split, cgoEnv = choice.Split, h.CgoEnv(env)
+			}
+		}
+		listed := in.List
+		if in.Cgo != nil && in.Cgo.Used {
+			listed = in.Cgo.List
+		}
 		flags, overlayErr := "", error(nil)
 		if parsed && len(split.NoTests) > 0 {
-			stream, _, _ := ParseList(in.List.Stdout.Data)
+			stream, _, _ := ParseList(listed.Stdout.Data)
 			flags, overlayErr = WriteOverlay(filepath.Join(taskDir, "overlay.json"), roots, TestFilesOf(stream, split.NoTests, pt.ModuleDir, roots))
 		}
-		if !writeFailed && parsed && overlayErr == nil && len(split.Patterns()) > 0 {
+		if !writeFailed && !stopped && parsed && overlayErr == nil && len(split.Patterns()) > 0 {
 			second := in
 			second.Split, second.FirstVet = &split, in.Vet
-			runEnv = maps.Clone(env)
+			runEnv = maps.Clone(cgoEnv)
 			runEnv["GOFLAGS"] = flags
 			second.Vet, ok = run(execVetSplit, append([]string{"vet", "-json"}, split.Patterns()...)...)
 			runEnv = env

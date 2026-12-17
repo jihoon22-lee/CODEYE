@@ -677,6 +677,8 @@ export const reportKo = {
       dependency_versions_not_pinned: '의존성 버전이 lockfile로 고정되지 않음',
       packages_not_analyzed: '타입 검사에 실패해 분석에서 뺀 패키지',
       package_tests_not_analyzed: '테스트 파일이 타입 검사에 실패해 테스트 파일 없이 분석한 패키지',
+      cgo_not_allowed: '저장소 코드 실행 허가가 없어 cgo 없이 분석함',
+      cgo_compiler_unavailable: '노드에 C 컴파일러가 없어 cgo 없이 분석함',
       compiler_version_differs: '저장소와 다른 컴파일러 판',
       repository_import_unresolved: '저장소 안에서 찾지 못한 모듈',
       lockfile_not_frozen: 'lockfile이 package.json과 달라 고정하지 않은 설치로 받음. 버전이 프로젝트와 다를 수 있음',
