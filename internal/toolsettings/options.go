@@ -268,6 +268,21 @@ func commaList(s string) []string {
 	return out
 }
 
+// mypyFile is the mypy setting of a mypy.ini, .mypy.ini or setup.cfg: the
+// options read, or mypy undecided when they cannot be read.
+func mypyFile(b []byte) []Setting {
+	if s, err := mypyINI(b); err == nil {
+		return s
+	}
+	return []Setting{undecided(Mypy)}
+}
+
+// undecided is the setting of a tool the file sets up but whose options
+// could not be read (OptionUndecided).
+func undecided(tool string) Setting {
+	return Setting{Tool: tool, Options: []string{OptionUndecided}}
+}
+
 // mypyINI reads a mypy.ini, .mypy.ini or setup.cfg: the [mypy] section and
 // the [mypy-<patterns>] sections, as Python's configparser reads them
 // (key = value or key: value, indented continuation lines, # and ; comment
@@ -496,6 +511,11 @@ func (r Record) nearest(tool, p string, order []string) (Setting, string, bool) 
 	}
 	for _, s := range r.Files[best].Settings {
 		if s.Tool == tool {
+			// A file whose options could not be read is taken like an
+			// unread one: undecided, and no farther file replaces it.
+			if slices.Contains(s.Options, OptionUndecided) {
+				return Setting{}, "", false
+			}
 			return s, path.Dir(r.Files[best].Path), true
 		}
 	}

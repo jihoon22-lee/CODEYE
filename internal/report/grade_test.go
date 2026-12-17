@@ -1026,6 +1026,10 @@ func TestMypyFollowsTheRepositoryOptions(t *testing.T) {
 	earlier := &toolsettings.Record{Files: []toolsettings.File{
 		{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy}}},
 	}, Unread: []toolsettings.Unread{}}
+	undecided := optionsRecord(
+		toolsettings.File{Path: "pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy}}},
+		toolsettings.File{Path: "svc/pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy, Options: []string{toolsettings.OptionUndecided}}, {Tool: toolsettings.Ruff}}},
+	)
 	mypy := func(id, rule, path string, untyped bool) Observation {
 		o := gradeObs(id, "python.mypy", "mypy", rule, path, 7)
 		if untyped {
@@ -1053,6 +1057,10 @@ func TestMypyFollowsTheRepositoryOptions(t *testing.T) {
 		{mypy("m12", "operator", strings.Repeat("d/", toolsettings.MaxModuleDepth)+"x.py", false), rec, RefExtraCheck},
 		// No configuration: an extra check as before.
 		{mypy("m11", "operator", "x.py", false), optionsRecord(), RefExtraCheck},
+		// A nearer configuration whose mypy options could not be read is
+		// undecided; the farther one does not replace it.
+		{mypy("m13", "operator", "svc/a.py", false), undecided, RefExtraCheck},
+		{mypy("m14", "operator", "a.py", false), undecided, ""},
 	}
 	for _, c := range cases {
 		g := gradeContext{tools: c.rec, triage: map[string]string{}, top: map[string]bool{}}
@@ -1078,7 +1086,9 @@ func TestPyrightRulesTurnedOffAndTheMarkIsNotStored(t *testing.T) {
 		o    Observation
 		rec  *toolsettings.Record
 		want string
-	}{{off, rec, RefRepositoryOff}, {on, rec, ""}, {off, earlier, ""}} {
+	}{{off, rec, RefRepositoryOff}, {on, rec, ""}, {off, earlier, ""},
+		// A pyright configuration that could not be read is undecided.
+		{on, optionsRecord(toolsettings.File{Path: "pyrightconfig.json", Settings: []toolsettings.Setting{{Tool: toolsettings.Pyright, Options: []string{toolsettings.OptionUndecided}}}}), RefExtraCheck}} {
 		g := gradeContext{tools: c.rec, triage: map[string]string{}, top: map[string]bool{}}
 		if got := g.observation(c.o); got != c.want {
 			t.Errorf("%s: %q, want %q", c.o.ID, got, c.want)

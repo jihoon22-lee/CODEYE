@@ -1,7 +1,6 @@
 package toolsettings
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -111,8 +110,8 @@ func TestMypyOptions(t *testing.T) {
 		{"pyproject.toml", "[tool.mypy]\nstrict = \"yes\"\n"},
 		{"pyproject.toml", "[tool.mypy]\ndisable_error_code = [1]\n"},
 	} {
-		if _, err := parseFile(bad.kind, bad.kind, []byte(bad.text), true); err == nil {
-			t.Errorf("%s %q: read", bad.kind, bad.text)
+		if got, err := parseFile(bad.kind, bad.kind, []byte(bad.text), true); err != nil || !reflect.DeepEqual(got, []Setting{undecided(Mypy)}) {
+			t.Errorf("%s %q: %v %v, want mypy undecided", bad.kind, bad.text, got, err)
 		}
 	}
 }
@@ -246,8 +245,8 @@ func TestOptionsEdition(t *testing.T) {
 
 // TC-1478: the configuration text comes from the analysed repository. A
 // mypy configuration up to MaxEntries kept entries is read; one over it is
-// refused as a whole while it is read (errTooMany, unread as too_large),
-// never kept in part. Repeated patterns and codes are kept once, a pattern
+// refused while it is read and mypy is undecided for that file, never kept
+// in part. Repeated patterns and codes are kept once, a pattern
 // longer than the record's value bound is not kept, and matching a long
 // many-star pattern against a long module name stays bounded.
 func TestMypyConfigurationBounds(t *testing.T) {
@@ -266,7 +265,7 @@ func TestMypyConfigurationBounds(t *testing.T) {
 		"[mypy]\ndisable_error_code = c0\n" + strings.Repeat("    c1\n", MaxEntries+1),
 		strings.Repeat("[mypy-a]\nignore_errors = True\n", MaxEntries),
 	} {
-		if _, err := parseFile("mypy.ini", "mypy.ini", []byte(text), true); !errors.Is(err, errTooMany) {
+		if got, err := parseFile("mypy.ini", "mypy.ini", []byte(text), true); err != nil || !reflect.DeepEqual(got, []Setting{undecided(Mypy)}) {
 			t.Errorf("over the bound (%d bytes): %v", len(text), err)
 		}
 	}
@@ -275,7 +274,7 @@ func TestMypyConfigurationBounds(t *testing.T) {
 	for range MaxEntries {
 		toml.WriteString("[[tool.mypy.overrides]]\nmodule = \"a\"\nignore_errors = true\n")
 	}
-	if _, err := parseFile("pyproject.toml", "pyproject.toml", []byte(toml.String()), true); !errors.Is(err, errTooMany) {
+	if got, err := parseFile("pyproject.toml", "pyproject.toml", []byte(toml.String()), true); err != nil || !reflect.DeepEqual(got, []Setting{undecided(Mypy)}) {
 		t.Errorf("pyproject over the bound: %v", err)
 	}
 	got, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\ndisable_error_code = misc, misc, index\n[mypy-a.*, a.*]\nignore_errors = 1\n"), true)
@@ -284,7 +283,7 @@ func TestMypyConfigurationBounds(t *testing.T) {
 	}
 	// A pattern past the record's bounds refuses the whole file.
 	for _, p := range []string{strings.Repeat("x", maxValue+1), strings.Repeat("x.", MaxModuleDepth) + "y"} {
-		if _, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\n[mypy-a, "+p+"]\nignore_errors = 1\n"), true); !errors.Is(err, errTooMany) {
+		if got, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\n[mypy-a, "+p+"]\nignore_errors = 1\n"), true); err != nil || !reflect.DeepEqual(got, []Setting{undecided(Mypy)}) {
 			t.Errorf("pattern of %d bytes: %v", len(p), err)
 		}
 	}
@@ -351,5 +350,64 @@ func TestMypyUnreadConfigurationIsUndecided(t *testing.T) {
 	}
 	if _, dir, ok := rec.Mypy("svc/a.py"); !ok || dir != "svc" {
 		t.Errorf("an unread setup.cfg after pyproject.toml: %q %v", dir, ok)
+	}
+}
+
+// TC-1477: one tool's options that cannot be read leave only that tool
+// undecided. The file's other tools keep their settings (ruff next to a
+// broken or oversized [tool.mypy]); the undecided file is taken like an
+// unread one, so a farther configuration does not replace it; a
+// pyrightconfig.json with comments and trailing commas is read as JSONC.
+func TestUndecidedToolKeepsTheOthers(t *testing.T) {
+	ruff := Setting{Tool: Ruff, On: []string{"B", "F"}, Replaces: true}
+	var big strings.Builder
+	big.WriteString("[tool.ruff.lint]\nselect = [\"F\", \"B\"]\n[tool.mypy]\n")
+	for range MaxEntries {
+		big.WriteString("[[tool.mypy.overrides]]\nmodule = \"a\"\nignore_errors = true\n")
+	}
+	big.WriteString("[tool.pyright]\nreportCallIssue = false\n")
+	for name, text := range map[string]string{
+		"wrong kind":     "[tool.ruff.lint]\nselect = [\"F\", \"B\"]\n[tool.mypy]\ncheck_untyped_defs = \"true\"\n[tool.pyright]\nreportCallIssue = false\n",
+		"bad pattern":    "[tool.ruff.lint]\nselect = [\"F\", \"B\"]\n[tool.mypy]\n[[tool.mypy.overrides]]\nmodule = \"a-b\"\nignore_errors = true\n[tool.pyright]\nreportCallIssue = false\n",
+		"over the limit": big.String(),
+	} {
+		got, err := parseFile("pyproject.toml", "pyproject.toml", []byte(text), true)
+		want := []Setting{undecided(Mypy), {Tool: Pyright, Off: []string{"reportCallIssue"}}, ruff}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+		rec := Record{Edition: OptionsEdition, Files: []File{
+			{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []Setting{{Tool: Mypy}}},
+			{Path: "svc/pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: got},
+		}, Unread: []Unread{}}
+		if err := rec.Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, _, ok := rec.Mypy("svc/a.py"); ok {
+			t.Errorf("%s: the parent configuration replaces the undecided one", name)
+		}
+		if _, ok := rec.Pyright("svc/a.py"); !ok {
+			t.Errorf("%s: pyright lost", name)
+		}
+	}
+	got, err := parseFile("pyrightconfig.json", "pyrightconfig.json", []byte("{\n  // the team's choice\n  \"typeCheckingMode\": \"basic\", /* off */\n  \"reportOptionalMemberAccess\": false,\n}\n"), true)
+	if err != nil || !reflect.DeepEqual(got, []Setting{{Tool: Pyright, Off: []string{"reportOptionalMemberAccess"}}}) {
+		t.Errorf("commented pyrightconfig.json: %+v %v", got, err)
+	}
+	got, err = parseFile("pyrightconfig.json", "pyrightconfig.json", []byte("{ not json"), true)
+	if err != nil || !reflect.DeepEqual(got, []Setting{undecided(Pyright)}) {
+		t.Errorf("unreadable pyrightconfig.json: %+v %v", got, err)
+	}
+	rec := Record{Edition: OptionsEdition, Files: []File{{Path: "pyrightconfig.json", SHA256: strings.Repeat("a", 64), Settings: got}}, Unread: []Unread{}}
+	if _, ok := rec.Pyright("a.py"); ok || rec.Validate() != nil {
+		t.Error("an undecided pyright configuration is decided")
+	}
+	for _, s := range []Setting{{Tool: Mypy, Off: []string{"misc"}, Options: []string{OptionUndecided}}, {Tool: Ruff, Options: []string{OptionUndecided}}, {Tool: ESLint, Options: []string{OptionUndecided}}} {
+		if (Record{Edition: OptionsEdition, Files: []File{{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []Setting{s}}}, Unread: []Unread{}}).Validate() == nil {
+			t.Errorf("valid %+v", s)
+		}
+	}
+	if (Record{Files: []File{{Path: "pyproject.toml", SHA256: strings.Repeat("a", 64), Settings: []Setting{undecided(Mypy)}}}, Unread: []Unread{}}).Validate() == nil {
+		t.Error("undecided in a record without options")
 	}
 }

@@ -79,6 +79,12 @@ const (
 	OptionNoCheckUntypedDefs = "no_check_untyped_defs"
 	// OptionIgnoreErrors: mypy reports no error (ignore_errors).
 	OptionIgnoreErrors = "ignore_errors"
+	// OptionUndecided: the file sets the tool up (mypy, pyright) but its
+	// options could not be read (a value of the wrong kind, past the
+	// bounds, unparsable JSON). The setting holds nothing else; the report
+	// takes the tool's configuration there as undecided, like an unread
+	// file, while the file's other tools keep their settings.
+	OptionUndecided = "undecided"
 )
 
 // Record is what the worker read of the snapshot's configuration files.
@@ -259,9 +265,15 @@ func (s Setting) valid(options bool) bool {
 	case ESLint:
 		return len(s.On)+len(s.Off)+len(s.Ignored)+len(s.Allow)+len(s.Modules) == 0 && !s.Replaces && allText(s.Options, func(o string) bool { return o == OptionTypeChecked })
 	case Mypy:
+		if slices.Contains(s.Options, OptionUndecided) {
+			return n == 1 && len(s.Modules) == 0 && len(s.Allow) == 0 && !s.Replaces
+		}
 		return len(s.On)+len(s.Ignored)+len(s.Allow) == 0 && !s.Replaces && sortedSet(s.Off) &&
 			allText(s.Options, func(o string) bool { return o == OptionCheckUntypedDefs || o == OptionIgnoreErrors })
 	case Pyright:
+		if slices.Contains(s.Options, OptionUndecided) {
+			return n == 1 && len(s.Modules) == 0 && len(s.Allow) == 0 && !s.Replaces
+		}
 		return len(s.On)+len(s.Ignored)+len(s.Allow)+len(s.Options)+len(s.Modules) == 0 && !s.Replaces && sortedSet(s.Off)
 	}
 	// golangci-lint and bandit: present, nothing else read.

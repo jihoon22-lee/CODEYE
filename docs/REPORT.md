@@ -611,7 +611,8 @@ ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가
 
 - 기록이 옵션 판(`edition: 2`)이면 위 표의 옵션 규칙을 쓴다. 판이 없는 기록(이전 노드)은 설정이 있는지만 본다.
 - typed ESLint는 결과에 적용되는 ESLint 설정 하나라도 type-checked 규칙의 표지(타입 정보 `parserOptions.project`·`projectService`, type-checked preset 이름)를 보여야 기본 목록이다. 공유 설정 패키지 안에서 켠 것은 보이지 않아 추가 검사로 접힌다.
-- mypy는 파일 위 가장 가까운 설정을 mypy의 순서(`mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg`)로 하나 고르고 그 모듈에 맞는 절까지 적용한다. 한도를 넘어 읽지 못한 설정이나 너무 깊은 경로처럼 정할 수 없으면 설정이 없는 것처럼 추가 검사다.
+- mypy는 파일 위 가장 가까운 설정을 mypy의 순서(`mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg`)로 하나 고르고 그 모듈에 맞는 절까지 적용한다. 한도를 넘거나 값이 틀려 읽지 못한 설정(`undecided`)이나 너무 깊은 경로처럼 정할 수 없으면 설정이 없는 것처럼 추가 검사다. 더 먼 설정이 대신하지 않는다.
+- pyright 설정을 읽지 못하면(`undecided`) 그 아래 pyright 결과도 추가 검사다. 한 도구의 설정을 읽지 못해도 같은 파일의 다른 도구 설정은 그대로 쓴다.
 - 관찰의 `extra_option`은 생성할 때 등급에만 쓰고 보고서에 저장하지 않는다. 같은 입력이면 같은 보고서라 생성기 판은 그대로다. 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않으며 저장소의 허용 목록이 그것을 느슨하게 하지 않는다. 기록이 없는 실행(이전 워커)에서는 설정을 보는 규칙을 적용하지 않고 결과는 기본 목록에 남는다. 기록이 manifest와 맞지 않으면 한계 `result_manifest_rejected:tool_settings_mismatch`를 남기고 기록 없이 만든다.
 
 **영역별 수(`summary.areas`).** 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다.
