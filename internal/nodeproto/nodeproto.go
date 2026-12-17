@@ -401,6 +401,12 @@ type Job struct {
 	// record them. Absent from older controllers, whose strict result
 	// manifest decoder would refuse the record.
 	ToolSettings bool `json:"tool_settings,omitempty"`
+	// ReproductionPlanned: the run already has reproduction test tasks
+	// (review.reproduce.*) from an earlier attempt. A retry requeues every
+	// task of the run and the run completes only when each ends, so the
+	// node plans them again whatever its setting
+	// (docs/REVIEW.md#재현-테스트). Absent for every other run.
+	ReproductionPlanned bool `json:"reproduction_planned,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

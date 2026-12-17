@@ -83,7 +83,7 @@ func wholeRunCallsUsed(j analysis.Job) (int, error) {
 	}
 	n := 0
 	for line := range strings.SplitSeq(string(b), "\n") {
-		if _, _, triage := record.TriageTask(line); line != "" && !triage && !record.IsPurposeTask(line) {
+		if _, _, triage := record.TriageTask(line); line != "" && !triage && !record.OutsideCeiling(line) {
 			n++
 		}
 	}

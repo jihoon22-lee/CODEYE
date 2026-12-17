@@ -89,6 +89,9 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	for _, name := range m.Review.Names() {
 		args = append(args, "--model-"+strings.ReplaceAll(name, "_", "-"))
 	}
+	if m.Review.ReproductionTests {
+		args = append(args, "--model-reproduction-tests")
+	}
 	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
 }
 

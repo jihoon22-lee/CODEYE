@@ -302,12 +302,16 @@ type Model struct {
 	InvestigationPerspectives bool `json:"investigation_perspectives,omitempty"`
 	RepositoryMap             bool `json:"repository_map,omitempty"`
 	ReviewSupplements         bool `json:"review_supplements,omitempty"`
+	// ReproductionTests plans the reproduction test tasks after the review
+	// (codeye agent --model-reproduction-tests; docs/REVIEW.md#재현-테스트).
+	// This build refuses it on: the tasks do not write or run a test yet.
+	ReproductionTests bool `json:"reproduction_tests,omitempty"`
 }
 
 // ReviewOptions are the model's review comparison options.
 func (m *Model) ReviewOptions() opencode.ReviewOptions {
 	return opencode.ReviewOptions{InvestigationSplit: m.InvestigationSplit, InvestigationPerspectives: m.InvestigationPerspectives,
-		RepositoryMap: m.RepositoryMap, ReviewSupplements: m.ReviewSupplements}
+		RepositoryMap: m.RepositoryMap, ReviewSupplements: m.ReviewSupplements, ReproductionTests: m.ReproductionTests}
 }
 
 // Quota are storage area limits in bytes (0 = no limit).
@@ -852,6 +856,9 @@ func (c *Config) validate(knownTools []string) error {
 		}
 		if m.ReviewMaxCalls != 0 && !record.ValidMaxCalls(m.ReviewMaxCalls) {
 			return errors.New("agent.model.review_max_calls must be between 15 and 2013")
+		}
+		if m.ReproductionTests {
+			return errors.New("agent.model.reproduction_tests " + record.ReproductionTestsUnavailable)
 		}
 		if m.ReviewParallel != 0 && !record.ValidParallel(m.ReviewParallel) {
 			return fmt.Errorf("agent.model.review_parallel must be between 1 and %d", record.MaxParallel)

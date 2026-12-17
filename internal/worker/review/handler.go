@@ -157,6 +157,11 @@ func (h Handler) Plan(ctx context.Context, j analysis.Job) ([]analysis.TaskSpec,
 			analysis.TaskSpec{Key: tri, Required: false, Title: "도구 진단 분류 " + triageKey(i), Stage: domain.StageCodeReview},
 			analysis.TaskSpec{Key: ver, Required: false, Title: "분류 후보 검증 " + triageKey(i), Stage: domain.StageCodeReview})
 	}
+	// The reproduction tasks come last, outside the schedule's concurrent
+	// region: each runs alone in the work copy (reproduce_tasks.go).
+	if h.reproductionPlanned(j) {
+		plan = append(plan, reproductionTasks()...)
+	}
 	return plan, nil
 }
 
@@ -189,6 +194,7 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 		return h.Static.Run(ctx, j, t, runner)
 	}
 	slice, triage := "", ""
+	reproduce, isReproduce := record.ReproduceTask(t.Key)
 	tStage, tKey, isTriage := record.TriageTask(t.Key)
 	leadsSlot, isLeads := record.LeadsTask(t.Key)
 	switch stage, key, isSlice := record.SliceTask(t.Key); {
@@ -199,6 +205,8 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 		role, triage = tStage, tKey
 	case isLeads:
 		role = record.StageLeads
+	case isReproduce:
+		role = record.StageReproduce
 	case !slices.Contains(reviewpack.Roles, role):
 		return result(domain.TaskFailed, reasonUnknownRole)
 	}
@@ -225,6 +233,9 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 	}
 	if isLeads {
 		return s.leadsTask(leadsSlot)
+	}
+	if isReproduce {
+		return s.reproduceTask(reproduce)
 	}
 	switch role {
 	case record.StageEnvironment:

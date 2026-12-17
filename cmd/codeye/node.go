@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"io"
 	"os"
 	"path/filepath"
@@ -94,6 +95,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
 	modelMap := fs.Bool("model-repository-map", false, "")
 	modelSupplements := fs.Bool("model-review-supplements", false, "")
+	modelReproduction := fs.Bool("model-reproduction-tests", false, "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -186,6 +188,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	flagsDefined(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *controller == "" || *stateDir == "" {
 		fmt.Fprintln(stderr, "invalid agent options; use codeye --help")
+		return agent.ExitUsage
+	}
+	if *modelReproduction {
+		fmt.Fprintln(stderr, "--model-reproduction-tests "+record.ReproductionTestsUnavailable)
 		return agent.ExitUsage
 	}
 	if !review.ValidMaxCalls(*reviewMaxCalls) {
@@ -285,7 +291,8 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GitUserCredentialDir: *gitUserCredentials, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
 		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore, ModelCopyUnused: *modelCopyUnused,
-		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements},
+		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements,
+			ReproductionTests: *modelReproduction},
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
@@ -422,7 +429,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions),
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions, h.ModelReproductionTests),
 		CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
@@ -437,8 +444,9 @@ func checkHelloOptions(h *workerproto.Hello) error {
 
 // helloReviewOptions is the hello's review options; runWorker refuses a
 // hello whose list does not parse before anything uses it.
-func helloReviewOptions(names []string) opencode.ReviewOptions {
+func helloReviewOptions(names []string, reproduction bool) opencode.ReviewOptions {
 	o, _ := opencode.ParseReviewOptions(names)
+	o.ReproductionTests = reproduction
 	return o
 }
 

@@ -318,8 +318,8 @@ func (l *callLedger) span(per map[string]int, task string) (low, high int) {
 	lead := followupTask(task)
 	byUnit := make([]int, len(l.caps))
 	for k, n := range per {
-		if record.IsPurposeTask(k) || followupTask(k) != lead {
-			continue // outside the ceiling (record.IsPurposeTask) or the other pool
+		if record.OutsideCeiling(k) || followupTask(k) != lead {
+			continue // outside the ceiling (record.OutsideCeiling) or the other pool
 		}
 		u, ok := l.unitOf[k]
 		if !ok {
@@ -363,11 +363,12 @@ func followupTask(key string) bool {
 
 // poolCalls is the number of counted calls the pool of task bounds: the lead
 // follow-ups' for a follow-up, every other call's for any other task; the
-// purpose exchanges are outside both (record.IsPurposeTask).
+// purpose exchanges and the reproduction tasks are outside both
+// (record.OutsideCeiling).
 func poolCalls(per map[string]int, task string) int {
 	lead, n := followupTask(task), 0
 	for k, c := range per {
-		if !record.IsPurposeTask(k) && followupTask(k) == lead {
+		if !record.OutsideCeiling(k) && followupTask(k) == lead {
 			n += c
 		}
 	}
@@ -383,12 +384,12 @@ func (l *callLedger) capOf(task string) int {
 }
 
 // ceilingCalls is the number of counted calls the call ceiling bounds, both
-// pools together: every one but those of the purpose exchanges
-// (record.IsPurposeTask).
+// pools together: every one but those outside it (the purpose exchanges
+// and the reproduction tasks, record.OutsideCeiling).
 func ceilingCalls(counts []byte) int {
 	n := 0
 	for k, c := range countsByTask(counts) {
-		if !record.IsPurposeTask(k) {
+		if !record.OutsideCeiling(k) {
 			n += c
 		}
 	}

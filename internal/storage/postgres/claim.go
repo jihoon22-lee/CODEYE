@@ -601,6 +601,10 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		offer.BuildScripts = false
 	}
 	resp.Job.Offered = &offer
+	// A retry plans the reproduction tasks an earlier attempt planned.
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE run_id=$1 AND key LIKE 'review.reproduce.%')", r.ID).Scan(&resp.Job.ReproductionPlanned); err != nil {
+		return nil, false, err
+	}
 	switch c.source.Kind {
 	case domain.SourceLocal:
 		resp.Job.Source = nodeproto.JobSource{Kind: "local", SourceRootID: c.source.SourceRootID, RelativePath: c.source.RelativePath}

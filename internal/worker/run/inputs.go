@@ -29,6 +29,7 @@ var jobFields = map[string]string{
 	"ModelReviewWithheld":    "kept",
 	"RepositoryCodeWithheld": "kept",
 	"RepositoryCodeFromFork": "kept",
+	"ReproductionPlanned":    "kept",
 	"Header":                 "per-message envelope",
 	"Attempt":                "per attempt",
 	"Profile":                "kept",

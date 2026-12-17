@@ -19,6 +19,9 @@ func TaskMaxCalls(task string) int {
 	if _, ok := purposeOf(task); ok {
 		return PurposeMaxCalls
 	}
+	if _, ok := ReproduceTask(task); ok {
+		return ReproduceMaxCalls
+	}
 	return RoleMaxCalls
 }
 

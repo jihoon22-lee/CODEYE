@@ -20,6 +20,10 @@ type ReviewOptions struct {
 	RepositoryMap bool `json:"repository_map,omitempty"`
 	// ReviewSupplements attaches the supplementary instruction files.
 	ReviewSupplements bool `json:"review_supplements,omitempty"`
+	// ReproductionTests plans the reproduction test tasks after the review
+	// (docs/REVIEW.md#재현-테스트). It is not a comparison option: Names
+	// leaves it out, so the records of the other roles stay as they are.
+	ReproductionTests bool `json:"reproduction_tests,omitempty"`
 }
 
 // The option names, in the order Names lists them (sorted).

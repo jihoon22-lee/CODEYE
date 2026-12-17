@@ -155,6 +155,10 @@ type Hello struct {
 	// turned on, sorted (codeye agent --model-investigation-split and the
 	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
 	ModelReviewOptions []string `json:"model_review_options,omitempty"`
+	// ModelReproductionTests plans the reproduction test tasks
+	// (agent.model.reproduction_tests; docs/REVIEW.md#재현-테스트); absent:
+	// off.
+	ModelReproductionTests bool `json:"model_reproduction_tests,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers
@@ -334,6 +338,10 @@ type Job struct {
 	// another repository (a fork): code nobody on the project wrote does not
 	// run (docs/DECISIONS.md A157). The tasks record their own reason.
 	RepositoryCodeFromFork bool `json:"repository_code_from_fork,omitempty"`
+	// ReproductionPlanned: the controller's run already has reproduction
+	// test tasks (nodeproto.Job.ReproductionPlanned); the review plans them
+	// whatever this node's setting. Absent for every other job.
+	ReproductionPlanned bool `json:"reproduction_planned,omitempty"`
 	// IgnoreRepositorySettings: the project's ignore_repository_settings
 	// choice. The worker reads the repository's settings file and applies
 	// none of it (docs/DECISIONS.md A114, 7). Absent means apply.

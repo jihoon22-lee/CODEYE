@@ -143,6 +143,12 @@ var Allowed = map[string]Category{
 	"review_tasks_not_planned":      ReviewPolicy,
 	"role_not_planned":              ReviewPolicy,
 	"tests_not_planned":             ReviewPolicy,
+	// The reproduction tasks follow the setting and the accepted verify
+	// records the same inputs give again (docs/REVIEW.md#재현-테스트).
+	"reproduction_tests_off":            ReviewPolicy,
+	"no_reproduction_candidate":         ReviewPolicy,
+	"reproduction_language_unsupported": ReviewPolicy,
+	"reproduction_not_connected":        ReviewPolicy,
 
 	"ai_review_not_performed":     ReportGated,
 	"ai_review_partial":           ReportGated,

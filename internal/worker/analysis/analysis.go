@@ -51,6 +51,11 @@ type Job struct {
 	// RepositoryCodeFromFork: the grant is missing because the run is of a
 	// pull request whose head is in a fork (A157); the skipped tasks say so.
 	RepositoryCodeFromFork bool
+	// ReproductionPlanned: an earlier attempt of the run planned the
+	// reproduction test tasks (workerproto.Job.ReproductionPlanned), so this
+	// attempt plans them too whatever its setting
+	// (docs/REVIEW.md#재현-테스트).
+	ReproductionPlanned bool
 	// RawConfidence: the controller's report builder reads a tool's own
 	// confidence on an observation (obsdoc raw_confidence, builder 36,
 	// A143). Only then does an analyzer write it, so a worker never sends

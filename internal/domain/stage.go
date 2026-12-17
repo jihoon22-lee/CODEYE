@@ -83,6 +83,31 @@ func NothingToFetch(reason string) bool {
 	return false
 }
 
+// Reasons of a reproduction test task that ran nothing
+// (docs/REVIEW.md#재현-테스트): ReasonReproductionTestsOff, the setting is
+// off on this attempt but an earlier attempt of the run planned the task;
+// ReasonNoReproductionCandidate, fewer supported candidates than the
+// task's number; ReasonReproductionNotConnected, the task found its
+// candidate but this build does not write or run the test yet. Stored with
+// status skipped_policy.
+const (
+	ReasonReproductionTestsOff     = "reproduction_tests_off"
+	ReasonNoReproductionCandidate  = "no_reproduction_candidate"
+	ReasonReproductionNotConnected = "reproduction_not_connected"
+)
+
+// ReproductionNotRun reports a reproduction test task that ran no test, for
+// any reason. Reproduction is an optional check on top of the review: such
+// a task never makes the review stage partial (SkipKeepsStage) and its
+// reason stays visible.
+func ReproductionNotRun(reason string) bool {
+	switch reason {
+	case ReasonReproductionTestsOff, ReasonNoReproductionCandidate, ReasonReproductionNotConnected:
+		return true
+	}
+	return false
+}
+
 // NothingToDo reports whether a skipped_policy task with this reason had no
 // input (a review role with nothing to review, a dependency task with
 // nothing to fetch). Such a skip does not make an otherwise successful stage
@@ -97,7 +122,7 @@ func NothingToDo(reason string) bool { return NothingToReview(reason) || Nothing
 // leads to read, so unlike a task with nothing to do the report lists it
 // with its reason among the tasks that did not run.
 func SkipKeepsStage(reason string) bool {
-	return NothingToDo(reason) || reason == ReasonLeadsNotAdmitted
+	return NothingToDo(reason) || reason == ReasonLeadsNotAdmitted || ReproductionNotRun(reason)
 }
 
 // NothingToReview reports whether reason marks a planned role skipped because

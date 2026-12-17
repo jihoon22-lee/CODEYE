@@ -317,6 +317,7 @@ var helloFields = map[string]string{
 	"ModelOpenCodeHome":        "kept; in the model facts' config",
 	"ModelExploreBudget":       "kept",
 	"ModelReviewOptions":       "kept",
+	"ModelReproductionTests":   "kept",
 	"GitCredentialFile":        "kept; a token decides access, not results",
 	"Protocol":                 "kept",
 	"Limits":                   "kept",

@@ -280,6 +280,7 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	job.ModelReviewWithheld = nodeModel && choices.SendSourceToModel && !offer.ModelReview
 	job.RepositoryCodeWithheld = nodeCode && choices.RunBuildScripts && !offer.BuildScripts && !fork
 	job.RepositoryCodeFromFork = nodeCode && choices.RunBuildScripts && fork
+	job.ReproductionPlanned = j.ReproductionPlanned
 	if j.Snapshot != nil {
 		job.Snapshot = &workerproto.JobSnapshot{ID: j.Snapshot.ID, ManifestDigest: j.Snapshot.ManifestDigest, Root: ag.cache.get(j.Snapshot.ManifestDigest)}
 	}
