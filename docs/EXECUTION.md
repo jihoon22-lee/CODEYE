@@ -30,7 +30,7 @@
 | 대상 | 실행 범위와 명령 |
 |---|---|
 | Go | 범위에 `_test.go`가 있는 모듈에 `go test -json -vet=off -count=1`과 모듈·패키지 패턴을 넘긴다. `go mod edit -json`으로 사본 밖 모듈 경로를 먼저 확인한다. `go vet`은 별도 정적 분석 작업이다. 운영자는 `-run`의 Go 정규식으로 하위 테스트를 고르고 `-race`를 켤 수 있다. |
-| JS/TS | `package.json`에 선언된 `test:unit` 또는 `test`, `test:module` 또는 `test:integration`, `test:e2e` 또는 `e2e`를 `npm run`으로 실행한다. 동일한 명령을 한 번만 실행하며 전용 스크립트를 호출하는 묶음 `test`도 제외한다. Jest·Vitest·Playwright를 직접 실행하는 스크립트에 JSON reporter를 지정하고, `node --test`에서는 TAP을 읽는다. 다른 스크립트의 실행과 종료 코드는 기록되며 개별 테스트 근거가 없으면 `test_results_unavailable`로 끝난다. |
+| JS/TS | `package.json`에 선언된 `test:unit` 또는 `test`, `test:module` 또는 `test:integration`, `test:e2e` 또는 `e2e`를 `npm run`으로 실행한다. 동일한 명령을 한 번만 실행하며 전용 스크립트를 호출하는 묶음 `test`도 제외한다. Jest·Vitest·Playwright를 직접 실행하는 스크립트에 JSON reporter를 지정하고, `node --test`에서는 TAP을 읽는다. 다른 스크립트의 실행과 종료 코드는 기록되며 개별 테스트 근거가 없으면 `test_results_unavailable`로 끝난다. 스크립트가 부르는 `jest`·`vitest` 같은 명령은 이번 attempt의 의존성 설치가 만든 `node_modules/.bin`에서 찾는다([JS/TS 받기](ANALYZERS.md#jsts-의존성-받기)). |
 | Python | `test*.py`·`*_test.py`가 있는 모듈에서 pytest 설정·`conftest.py`·pytest 테스트 선언이 보이면 pytest와 JUnit XML을 사용한다. 다른 모듈은 `python -B -m unittest discover --verbose`를 쓴다. pytest는 다른 Python 모듈의 하위 디렉터리를 제외하고 프로젝트의 수집 설정을 따른다. 두 방식 모두 준비된 해당 모듈의 site-packages를 읽을 수 있다. |
 | C/C++ | `enable_testing()` 또는 `include(CTest)`와 정적으로 확인할 수 있는 테스트 등록이 있는 CMake 프로젝트를 configure·build한 뒤 CTest를 실행한다. `add_subdirectory`로 포함된 하위 디렉터리는 상위 빌드와 함께 실행한다. 구성·빌드가 실패하면 `test_preparation_failed`이고 종료까지 도달한 CTest의 JUnit XML로 건수를 센다. |
 | Java | `src/test`·`src/integrationTest`의 Java 테스트를 포함하는 Maven reactor 또는 Gradle 빌드 루트를 한 번 실행한다. Maven은 오프라인 `verify`로 Surefire 테스트와 POM에 연결된 Failsafe 테스트를 실행한다. Gradle은 오프라인 `test`를 실행한다. 빌드 설정의 provider가 JUnit 4·5 또는 TestNG를 실행해 표준 XML을 써야 테스트를 확인할 수 있다. |
@@ -46,6 +46,8 @@
 - 별도 노드의 플래그는 `--test-maven-repository DIR`와 `--test-gradle-home DIR`다.
 - Maven·Gradle wrapper가 빌드 도구를 내려받는 경로는 사용하지 않는다.
 - SpotBugs의 정적 컴파일에 쓸 JAR의 출처와 해시는 별도의 [Java 로컬 클래스패스](ANALYZERS.md#java-로컬-클래스패스)에서 설정한다.
+
+의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 의존성 받기는 `tsconfig.json`이 있는 모듈이 있는 설치 루트에서만 실행하므로(`no_dependency_consumer`), `tsconfig.json`이 없는 JS만의 프로젝트는 지금 이 사유로 끝난다.
 
 JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필요한 작업은 파일 선택만으로 실행 범위를 넓히지 않는다. Playwright의 브라우저가 필요한 테스트는 노드에 브라우저와 실행에 필요한 라이브러리가 준비되어 있어야 한다.
 

@@ -33,7 +33,7 @@ const (
 	LimMultipleLockfiles = "multiple_lockfiles"
 	// LimLinksOutsideRemoved: links in the installed trees that pointed
 	// outside the workspace copy and the package cache (file: and link:
-	// dependencies) were removed; dropped_inputs lists them (at most
+	// dependencies, executable links in .bin) were removed; dropped_inputs lists them (at most
 	// maxDroppedLinks).
 	LimLinksOutsideRemoved = "links_outside_workspace_removed"
 	// ReasonLinkOutsideWorkspace is the dropped_inputs reason of such a link.
@@ -360,8 +360,9 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 		discard()
 		return fail(domain.TaskFailed, depdoc.StateFailed, analysis.ReasonHandlerError)
 	}
-	// file: and link: dependencies may point outside the workspace copy;
-	// the analyzers would then read host files. Such links are removed and
+	// file: and link: dependencies, and the executable links in .bin, may
+	// point outside the workspace copy; the analyzers and test scripts would
+	// then read or run host files. Such links are removed and
 	// recorded; the rest of the install stays usable.
 	removed, swept := sweepForeignLinks(workspace, installed, []string{workspace, cache})
 	if !swept {
@@ -466,11 +467,16 @@ type installDirs struct {
 // installArgs is the install argv after the entry script. Lifecycle
 // scripts never run; the lockfile is never rewritten; the download cache
 // is the shared one; the user's and the global configuration are empty
-// files. A repository .npmrc, .yarnrc or .yarnrc.yml never reaches the
-// workspace copy (the snapshot leaves them out as secret files), but
-// pnpm-workspace.yaml and package.json can carry pnpm settings. Command-line
-// settings win over both (npm 11, pnpm 10 and 11, yarn 1.22), so the project
-// directory, node_modules, the virtual store, the caches, logs and state, the
+// files. Every manager links the installed packages' executables into
+// node_modules/.bin (pnpm always does, npm and yarn 1 unless told
+// otherwise): a test script such as "vitest run" or "jest" finds its
+// runner there through npm run. Those links point into the tree; the link
+// sweep removes one that leaves the workspace copy. A repository .npmrc,
+// .yarnrc or .yarnrc.yml never reaches the workspace copy (the snapshot
+// leaves them out as secret files), but pnpm-workspace.yaml and
+// package.json can carry pnpm settings. Command-line settings win over
+// both (npm 11, pnpm 10 and 11, yarn 1.22), so the project directory,
+// node_modules, the virtual store, the caches, logs and state, the
 // registry and (npm, pnpm) the proxy are CODEYE's.
 //
 // unfrozen is the one retry after lockfile_outdated (A156): pnpm installs
@@ -516,7 +522,7 @@ func installArgs(manager string, locked, unfrozen bool, d installDirs, registry 
 		if unfrozen {
 			lockMode = "--pure-lockfile"
 		}
-		args = []string{"install", lockMode, "--ignore-scripts", "--no-bin-links", "--non-interactive", "--ignore-engines", "--prefer-offline",
+		args = []string{"install", lockMode, "--ignore-scripts", "--non-interactive", "--ignore-engines", "--prefer-offline",
 			"--no-progress", "--modules-folder", filepath.Join(d.root, "node_modules"), "--cache-folder", d.cache, "--registry", registry, "--network-timeout", "60000"}
 	default:
 		if registry == "" {
@@ -533,7 +539,7 @@ func installArgs(manager string, locked, unfrozen bool, d installDirs, registry 
 		// which the link sweep removes when they leave the workspace.
 		// --git names no program: the PATH holds node only, so a git
 		// dependency fails instead of running a git a project .npmrc names.
-		args = append(args, "--ignore-scripts", "--no-bin-links", "--no-audit", "--no-fund", "--include=dev", "--include=optional", "--include=peer",
+		args = append(args, "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev", "--include=optional", "--include=peer",
 			"--engine-strict=false", "--prefer-offline", "--no-update-notifier", "--no-progress", "--prefix", d.root, "--cache", d.cache,
 			"--logs-dir", filepath.Join(d.task, "npm-logs"), "--userconfig", d.userRC, "--globalconfig", d.globalRC,
 			"--registry", registry, "--proxy=null", "--https-proxy=null", "--install-links=false",

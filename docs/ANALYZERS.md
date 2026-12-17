@@ -1007,12 +1007,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - yarn 2 이상(`__metadata:`)과 bun lockfile은 `unsupported`/`lockfile_format_unsupported`다.
   - tsconfig가 있는 모듈이 없거나 tsc·type-aware ESLint를 쓸 수 없으면 `no_dependency_consumer`, 받을 패키지가 없으면 `no_dependencies`다.
 - **명령.** `<node> <entry script>`로 실행한다. 먼저 `--version`(pnpm은 `--config.pm-on-fail=ignore --version`), 그다음 설치다.
-  - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-bin-links --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.
+  - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.
     - 기본 재시도로는 닿지 않는 레지스트리에서 npm 11이 5분 넘게 재시도했다(실측).
     - 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
     - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로, yarn은 `--network-timeout 60000`을 받는다. pnpm에 이 값을 `--config.` 설정으로 주면 pnpm 10이 글자로 비교해(`"2000"`이 `"10000"`보다 큼) 모든 내려받기를 `minTimeout is greater than maxTimeout`으로 끝낸다(10.28.0 실측). 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다(실측).
   - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
-  - yarn 1: `install --frozen-lockfile --ignore-scripts --no-bin-links --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
+  - yarn 1: `install --frozen-lockfile --ignore-scripts --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
 - **lockfile이 맞지 않을 때 한 번 더.** 고정 설치가 `lockfile_outdated`로 끝나면 같은 작업 사본에서 lockfile을 고정하지 않는 설치를 한 번 더 실행한다([A156](DECISIONS.md)). 다른 사유는 다시 시도하지 않는다.
   - 바뀌는 것은 lockfile 방식 하나다. pnpm은 `--no-frozen-lockfile`, yarn 1은 `--pure-lockfile`(lockfile을 읽고 쓰지 않음), npm은 `ci` 대신 `install --no-save`(lockfile을 읽고 쓰지 않음)다. `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다. 실행 이름은 `<관리자>.install_unfrozen`이다.
   - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
@@ -1030,7 +1030,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - `skipped_policy`/`local_dependency_outside_project`이고 `failed_items`가 그 의존성을 적으며 분석기는 받기가 없을 때처럼 실행한다.
   - 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다.
   - 설치 루트 아래의 모든 `package.json`을 보므로 workspace 멤버가 아닌 시험 자료의 `package.json`도 설치를 막을 수 있다.
-- **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
+- **실행 링크.** 세 관리자 모두 설치한 패키지의 `bin`을 `node_modules/.bin`에 링크한다([A175](DECISIONS.md)). pnpm은 늘 그렇게 하고 npm·yarn 1은 `--no-bin-links`를 주지 않아서다. 테스트 스크립트의 `vitest run`·`jest` 같은 명령은 `npm run`이 이 디렉터리에서 찾는다.
+  - lifecycle script는 그대로 실행하지 않는다. 링크는 패키지 안의 파일을 가리키고, 관리자가 링크한 파일에 실행 비트를 준다. 스냅샷 안의 `file:` 패키지는 npm이 작업 사본의 그 파일에 실행 비트를 준다(내용은 그대로, 스냅샷은 그대로).
+  - 아래 링크 훑기가 `.bin`도 훑어, 작업 사본 밖을 가리키는 링크(직접이든 밖을 가리키는 패키지 링크를 거쳐서든)를 지우고 기록한다. 가리키는 파일이 없는 링크는 대상이 작업 사본 안이면 남긴다.
+  - 패키지 밖으로 올라가는 `bin` 이름은 npm 11이 마지막 이름으로 줄여 `.bin`에 두고 yarn 1.22는 만들지 않는다. 패키지 밖이나 없는 파일을 가리키는 `bin`은 두 관리자 모두 링크하지 않는다(스냅샷 안 `file:` 패키지로 npm 11.16·yarn 1.22.22 실측).
+  - yarn 1은 workspace 멤버의 의존성 실행 링크를 멤버의 `node_modules/.bin`에 둔다. 그래서 그 멤버의 `node_modules`가 생기고 `installed_dirs`에 들어가 256개 상한에 함께 센다(pnpm은 이미 멤버마다 만든다). 상한을 넘으면 설치가 `handler_error`로 끝나고 트리를 지운다.
+  - Windows에서 npm·yarn 1은 링크 대신 `.cmd`·`.ps1`·셸 shim 파일을 쓴다. 이 경우는 실측하지 않았다.
+- **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, `.bin`의 실행 링크, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
 - **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다. 기록에 `lockfile_not_frozen`이 있으면 그것도 남긴다.
   - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
     - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.

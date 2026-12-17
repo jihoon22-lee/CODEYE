@@ -281,9 +281,9 @@ func TestJSFetchArgvEnvAndRecord(t *testing.T) {
 		wantArgs                []string
 		pinned                  bool
 	}{
-		"npm":         {"package-lock.json", npmLock, "npm", []string{"ci", "--ignore-scripts", "--no-bin-links"}, true},
+		"npm":         {"package-lock.json", npmLock, "npm", []string{"ci", "--ignore-scripts", "--no-audit"}, true},
 		"pnpm":        {"pnpm-lock.yaml", pnpmLock, "pnpm", []string{"install", "--frozen-lockfile", "--ignore-scripts", "--ignore-pnpmfile"}, true},
-		"yarn":        {"yarn.lock", yarnLock, "yarn", []string{"install", "--frozen-lockfile", "--ignore-scripts", "--no-bin-links"}, true},
+		"yarn":        {"yarn.lock", yarnLock, "yarn", []string{"install", "--frozen-lockfile", "--ignore-scripts", "--non-interactive"}, true},
 		"no lockfile": {"", "", "npm", []string{"install", "--no-package-lock", "--no-save", "--ignore-scripts"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -609,6 +609,78 @@ func TestJSFetchRemovesLinksOutsideTheWorkspace(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatal("the link target was removed")
+	}
+}
+
+// TC-1471: every manager links the installed packages' executables into
+// node_modules/.bin, where npm run finds a test script's runner; npm and
+// yarn 1 are not told otherwise. The links stay when they point into the
+// tree: a scoped package's, one in a member's own node_modules (yarn 1
+// puts the member's there), one whose target the package never shipped.
+// One that leaves the workspace copy, directly or through a package link
+// that does, is removed and recorded like any other such link.
+func TestJSFetchKeepsExecutableLinksInTheTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need privileges on Windows")
+	}
+	for name, lock := range map[string][2]string{
+		"npm": {"package-lock.json", npmLock}, "pnpm": {"pnpm-lock.yaml", pnpmLock}, "yarn": {"yarn.lock", yarnLock},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, _ := jsJob(t, map[string]string{
+				"package.json": `{"name":"mono","private":true,"workspaces":["packages/*"],"devDependencies":{"typescript":"6.0.3"}}`, lock[0]: lock[1],
+				"tsconfig.json": "{}", "src/r.ts": "",
+				"packages/a/package.json": `{"name":"a","scripts":{"test":"runner"}}`, "packages/a/a.ts": "",
+			})
+			outside := t.TempDir()
+			r := &fakeRunner{fn: jsScript(func(s executor.Spec) executor.Result {
+				nm := filepath.Join(s.Dir, "node_modules")
+				member := filepath.Join(s.Dir, "packages", "a", "node_modules", ".bin")
+				for _, d := range []string{filepath.Join(nm, ".bin"), filepath.Join(nm, "@scope", "runner", "bin"), member} {
+					_ = os.MkdirAll(d, 0o700)
+				}
+				_ = os.WriteFile(filepath.Join(nm, "@scope", "runner", "bin", "runner.js"), []byte("#!/usr/bin/env node\n"), 0o755)
+				_ = os.Symlink(outside, filepath.Join(nm, "host"))
+				for link, target := range map[string]string{
+					filepath.Join(nm, ".bin", "runner"):  "../@scope/runner/bin/runner.js",
+					filepath.Join(member, "runner"):      "../../../../node_modules/@scope/runner/bin/runner.js",
+					filepath.Join(nm, ".bin", "gone"):    "../is-number/missing.js",
+					filepath.Join(nm, ".bin", "escape"):  filepath.Join(outside, "tool.js"),
+					filepath.Join(nm, ".bin", "through"): "../host/tool.js",
+				} {
+					_ = os.Symlink(target, link)
+				}
+				_ = os.WriteFile(filepath.Join(outside, "tool.js"), nil, 0o755)
+				return exited(0, "", "")
+			}, "packages/a")}
+			cfg := jsTools(t)
+			res := handler(t, cfg).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
+			if res.Status != domain.TaskSucceeded {
+				t.Fatalf("result %+v", res)
+			}
+			if args := r.specs[len(r.specs)-1].Args; slices.Contains(args, "--no-bin-links") {
+				t.Fatalf("install argv %v turns the executable links off", args)
+			}
+			rec := readRecord(t, job, "deps.javascript")
+			var dropped []string
+			for _, d := range rec.DroppedInputs {
+				dropped = append(dropped, d.Path)
+			}
+			if !slices.Equal(rec.InstalledDirs, []string{"node_modules", "packages/a/node_modules"}) || !rec.TreeUsable() ||
+				!slices.Equal(dropped, []string{"node_modules/.bin/escape", "node_modules/.bin/through", "node_modules/host"}) {
+				t.Fatalf("record %+v", rec)
+			}
+			ws := job.Snapshot.WorkspaceDir
+			for rel, want := range map[string]bool{"node_modules/.bin/runner": true, "packages/a/node_modules/.bin/runner": true, "node_modules/.bin/gone": true,
+				"node_modules/.bin/escape": false, "node_modules/.bin/through": false} {
+				if _, err := os.Lstat(filepath.Join(ws, filepath.FromSlash(rel))); (err == nil) != want {
+					t.Errorf("%s present=%v", rel, err == nil)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(outside, "tool.js")); err != nil {
+				t.Fatal("the link target was removed")
+			}
+		})
 	}
 }
 
