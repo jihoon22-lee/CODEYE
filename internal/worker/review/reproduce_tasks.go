@@ -130,13 +130,14 @@ func chooseReproduction(all []reproductionCandidate) []reproductionCandidate {
 }
 
 // reproductionTarget is the first of evidence that is a narrowed citation
-// of shipped code (a cited code range, or a one-line window) of at most
-// 80 lines.
+// (a cited code range, or a one-line window) of at most 80 lines of shipped
+// code: not a test, generated or third-party file (record.PathClass) and
+// not on a secondary path such as examples or fixtures.
 func (s *roleStage) reproductionTarget(evidence []string, catalog map[string]record.Excerpt) (record.Excerpt, bool) {
 	for _, id := range evidence {
 		e, ok := catalog[id]
 		if !ok || e.Kind != "code" || (e.Origin != record.OriginCited && e.End != e.Start) || e.Start < 1 || e.End < e.Start ||
-			e.End-e.Start >= 80 || s.h.secondary().Match(e.Path) != "" {
+			e.End-e.Start >= 80 || record.PathClass(e.Path) != "" || s.h.secondary().Match(e.Path) != "" {
 			continue
 		}
 		return e, true

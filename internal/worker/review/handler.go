@@ -711,9 +711,10 @@ func (s *roleStage) reserveCall() *analysis.TaskResult {
 	if s.slice != nil || s.role == record.StageContract {
 		reserve += s.triageHold()
 	}
-	// A purpose exchange of the whole-run investigation is outside the
-	// ceiling (record.IsPurposeTask): only its own bound applies.
-	if s.purpose != "" {
+	// A purpose exchange of the whole-run investigation and a reproduction
+	// task are outside the ceiling (record.OutsideCeiling): only their own
+	// bound applies.
+	if s.purpose != "" || record.OutsideCeiling(s.task) {
 		return s.callResult(s.callsBelow(math.MaxInt, true))
 	}
 	return s.callResult(s.callsBelow(s.h.maxCalls(s.j.Scope)-reserve, true))
