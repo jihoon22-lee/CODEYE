@@ -388,7 +388,7 @@ builder 7부터 환경 절은 `deps.*` task마다 한 행(`environment.dependenc
     - 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다.
   - `dependency_versions_not_pinned`: lockfile이 버전을 고정하지 않아 받는 도구가 버전을 골랐다. 받은 것이 있는 기록(`prepared`·`partial`)에만 단다. 받기 전에 건너뛴 기록은 `pinned`가 false여도 달지 않는다.
   - `lockfile_not_frozen`: lockfile이 package.json과 맞지 않아 고정하지 않은 설치로 받았다(A156, [JS/TS 의존성 받기](ANALYZERS.md#jsts-의존성-받기)). 그 기록에는 `dependency_versions_not_pinned` 대신 이 공백을 단다. `subject`는 task key다.
-- 판정 규칙은 바뀌지 않는다. 의존성 task는 필수가 아니므로 실패해도 그것만으로 보고서가 `partial`이 되지 않는다. 의존성이 없어 분석기가 실패하면 그 분석기 task가 판정에 반영된다.
+- 판정 규칙은 바뀌지 않는다. JS/TS 분석기가 저장소 안 파일을 가리키는 import를 찾지 못했으면(scope `import`) 없는 모듈마다 한 줄, 코드 `repository_import_unresolved`다. 의존성 task는 필수가 아니므로 실패해도 그것만으로 보고서가 `partial`이 되지 않는다. 의존성이 없어 분석기가 실패하면 그 분석기 task가 판정에 반영된다.
 - Markdown·HTML은 환경 절에 모듈·받는 도구·결과·받은 수·사유·한계 표를 보인다.
 
 
@@ -566,6 +566,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. |
 | `merged_into_ai_item` | AI 항목으로 합침 | 분류가 문제로 본 묶음이 기본 목록의 AI 항목이 되었다. 그 AI 항목이 이 진단을 대신한다. |
 | `compiler_version_differs` | 저장소와 다른 컴파일러 판 | 생성기 37부터. 진단을 낸 tsc 작업이 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사했다. 아래 [컴파일러 판](#compiler-version-and-tidy-up) 목록을 본다. |
+| `repository_import_unresolved` | 저장소 안에서 찾지 못한 모듈 | JS/TS 분석 작업이 저장소 안 파일을 가리키는 import를 찾지 못해 그 파일과 이를 가져오는 파일을 판단하지 않았다(생성 파일, 빌드 산출물). `subject`는 `작업 key · 지정자 · 처음 import한 파일`이고 더 있으면 ` · +N`이 붙는다. 나머지 파일의 결과는 그대로다([A180](DECISIONS.md)). |
 | `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. 옵션 판의 설정 기록이 있으면 mypy `disable_error_code`(전역과 그 모듈의 절)와 `ignore_errors`, pyright에서 `false`·`"none"`으로 둔 규칙도 해당한다. |
 | `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. 옵션 판의 설정 기록이 있으면 type-checked 규칙의 표지가 없는 ESLint 설정 아래의 typed ESLint 결과, 그리고 CODEYE의 `--check-untyped-defs`로만 나온 mypy 결과(관찰의 `extra_option`)도 해당한다. 단, 그 모듈의 mypy 설정이 `check_untyped_defs`나 `strict`를 켰으면 해당하지 않는다. |
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |

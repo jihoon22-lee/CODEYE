@@ -564,7 +564,7 @@ func (s *roleStage) runTriage(bin []*triageGroup, plan triagePlan, upstream []re
 			failed = r
 			break
 		}
-		reply := s.h.Caller.Review(s.ctx, s.runner, q)
+		reply := s.callModel(q)
 		call := s.recordCall(reply, size, attempt)
 		if reply.Reason != "" && reply.Reason != "model_output_invalid" {
 			call.Outcome = reply.Reason

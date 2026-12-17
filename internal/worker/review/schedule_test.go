@@ -102,6 +102,10 @@ func (c *pairsCaller) Review(ctx context.Context, _ executor.Runner, q opencode.
 		}
 	}
 	r.Model, r.Version, r.RequestDigest = reply.Model, reply.Version, digest
+	if r.Reason == "model_not_configured" {
+		// The client sends nothing without a model and digests nothing.
+		r.Model, r.Version, r.RequestDigest = "", "", ""
+	}
 	if r.Usage == nil {
 		r.Usage = &opencode.Usage{Input: int64(len(q.Input)), Output: 50}
 	}
@@ -871,5 +875,69 @@ func TestLedgerDecidesInPlanOrder(t *testing.T) {
 	}
 	if _, err := l.below(ctx, j, "review.investigate.s002", 100, true); err == nil {
 		t.Fatal("unreadable count accepted")
+	}
+}
+
+// TC-1513: a run whose model cannot be used makes no call, so it spends none of the
+// ceiling: every slice ends model_not_configured however many slots the
+// plan holds, never review_budget_exhausted. The same plan with a model
+// still reaches its ceiling (TestPairsCeilingReachedMidway).
+func TestPairsWithoutAModelSpendNoCalls(t *testing.T) {
+	t.Parallel()
+	f := newPairsFixture(t, 30, 40, 20)
+	f.caller.fault = func(opencode.Request) (opencode.Reply, bool) {
+		return opencode.Reply{Reason: "model_not_configured"}, true
+	}
+	ref, _ := checkPairs(t, f, nil)
+	if n := statusOf(ref)[domain.TaskBudgetExhausted]; n != 0 {
+		t.Fatalf("%d tasks budget_exhausted although no call could be made: %v", n, statusOf(ref))
+	}
+	for key, res := range ref.results {
+		slot := res.Status == domain.TaskSkippedPolicy && res.Reason == domain.ReasonNoReviewScope
+		if strings.HasPrefix(key, "review.investigate.s") && !slot && (res.Status != domain.TaskUnsupported || res.Reason != "model_not_configured") {
+			t.Fatalf("%s ended %s/%s", key, res.Status, res.Reason)
+		}
+	}
+	if n := len(ref.counts) - len(countedCallsBefore(t, f)); n != 0 {
+		t.Fatalf("%d calls counted in the region without a model", n)
+	}
+}
+
+// TC-1514: only a call the client never sent, because the model cannot be
+// used at all, is taken back from the count; a call that went out and failed
+// stays counted, and one task's line is removed, never another's.
+func TestOnlyANeverSentCallIsTakenBack(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		reply opencode.Reply
+		want  bool
+	}{
+		{"not configured", opencode.Reply{Reason: "model_not_configured"}, true},
+		{"no credential", opencode.Reply{Reason: opencode.ReasonCredentialUnavailable}, true},
+		{"not configured but sent", opencode.Reply{Reason: "model_not_configured", RequestDigest: "sha256:x"}, false},
+		{"timeout", opencode.Reply{Reason: "model_timeout"}, false},
+		{"rate limited", opencode.Reply{Reason: "model_rate_limited"}, false},
+		{"answered", opencode.Reply{}, false},
+	} {
+		if got := notSent(c.reply); got != c.want {
+			t.Errorf("%s: notSent %v, want %v", c.name, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	j := analysis.Job{Scratch: dir}
+	for _, task := range []string{"review.investigate.s001", "review.verify.s001", "review.investigate.s001"} {
+		if err := appendCount(j, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &roleStage{j: j, task: "review.investigate.s001", ctx: t.Context()}
+	s.uncountCall()
+	b, err := os.ReadFile(callsPath(j))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countsByTask(b); got["review.investigate.s001"] != 1 || got["review.verify.s001"] != 1 || len(got) != 2 {
+		t.Fatalf("counts %v after taking one call back", got)
 	}
 }

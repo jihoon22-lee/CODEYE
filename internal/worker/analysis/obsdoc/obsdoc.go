@@ -325,6 +325,10 @@ type UnitGap struct {
 const (
 	UnitScopeWhole     = "package"
 	UnitScopeTestFiles = "test_files"
+	// UnitScopeImport is an import of a repository file that did not
+	// resolve: Unit is the specifier, Path the importing file (the JS/TS
+	// analyzers, docs/ANALYZERS.md#의존성-공백).
+	UnitScopeImport = "import"
 )
 
 // MaxUnitGaps bounds UnitsNotAnalyzed.
@@ -337,7 +341,7 @@ func ValidUnitGaps(gaps []UnitGap) bool {
 	}
 	for _, g := range gaps {
 		if g.Unit == "" || len(g.Unit) > 512 || !utf8.ValidString(g.Unit) || (g.Path != "." && domain.ValidateEvidencePath(g.Path) != nil) ||
-			(g.Scope != UnitScopeWhole && g.Scope != UnitScopeTestFiles) || !code.MatchString(g.Reason) {
+			(g.Scope != UnitScopeWhole && g.Scope != UnitScopeTestFiles && g.Scope != UnitScopeImport) || !code.MatchString(g.Reason) {
 			return false
 		}
 	}
