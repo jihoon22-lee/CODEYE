@@ -47,7 +47,7 @@ const (
 	ReproductionWorkspaceChanged = "reproduction_workspace_changed"
 	ReproductionWorkspaceLarge   = "reproduction_workspace_too_large"
 	ReproductionTimeout          = "reproduction_timeout"
-	ReproductionLanguage         = "reproduction_language_unsupported"
+	ReproductionLanguage         = domain.ReasonReproductionLanguage
 	ReproductionFramework        = "reproduction_framework_unavailable"
 	ReproductionDependencies     = "reproduction_dependencies_unavailable"
 	ReproductionTool             = "reproduction_tool_unavailable"
@@ -770,13 +770,32 @@ func fileSHA256(p string) (string, error) {
 // target locates the language, runner, module and test path of req and
 // assembles the test.
 func (r *Reproducer) target(job analysis.Job, req ReproductionRequest, files map[string]source.Entry, scratch string) reproductionTarget {
-	switch ext := strings.ToLower(path.Ext(req.CitedPath)); ext {
-	case ".go":
+	switch reproductionLanguage(req.CitedPath) {
+	case "go":
 		return r.goTarget(job, req, files, scratch)
-	case ".py":
+	case "python":
 		return r.pythonTarget(job, req, files, scratch)
-	case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx":
+	case "javascript":
 		return r.javascriptTarget(job, req, scratch)
 	}
 	return reproductionTarget{unsupported: ReproductionLanguage}
 }
+
+// reproductionLanguage is the reproduction runner family of a cited file,
+// or "" when none runs it.
+func reproductionLanguage(cited string) string {
+	switch strings.ToLower(path.Ext(cited)) {
+	case ".go":
+		return "go"
+	case ".py":
+		return "python"
+	case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx":
+		return "javascript"
+	}
+	return ""
+}
+
+// ReproducibleLanguage reports whether a reproduction runner exists for
+// the cited file's language. Whether the node has the runner's tools is
+// decided when the test runs.
+func ReproducibleLanguage(cited string) bool { return reproductionLanguage(cited) != "" }

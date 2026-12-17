@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
@@ -23,6 +24,7 @@ type reproductionRun struct {
 	results  map[string]analysis.TaskResult
 	records  map[string][]byte
 	requests [][]byte
+	report   []byte
 	j        analysis.Job
 }
 
@@ -52,6 +54,13 @@ func runReproductionExample(t *testing.T, opts *opencode.ReviewOptions, edit fun
 		out.plan = append(out.plan, task.Key)
 		out.results[task.Key] = h.Run(t.Context(), j, task, nil)
 	}
+	r, err := report.Build(exampleInput(t, j, h, plan, out.results, &exampleIDs{n: 0x1435}), report.DefaultRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.report, err = json.Marshal(r); err != nil {
+		t.Fatal(err)
+	}
 	files, _ := filepath.Glob(filepath.Join(j.Scratch, "review.*.json"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -75,7 +84,8 @@ func runReproductionExample(t *testing.T, opts *opencode.ReviewOptions, edit fun
 
 // TC-1435: the setting off is the review as it was: a caller without
 // options and one with every option off plan the same tasks, send the same
-// requests and write the same records; neither plans a reproduction task.
+// requests, write the same records and build the same report; neither
+// plans a reproduction task.
 // On, the plan is the same with the four reproduction tasks after every
 // other task, and every request and record of the other tasks is the same
 // byte for byte: the tasks make no call and change no other record.
@@ -86,6 +96,9 @@ func TestReproductionSettingOffIsTheReviewAsItWas(t *testing.T) {
 	on := runReproductionExample(t, &opencode.ReviewOptions{ReproductionTests: true}, grant)
 	if !slices.Equal(plain.plan, off.plan) || slices.ContainsFunc(off.plan, func(k string) bool { return strings.HasPrefix(k, "review.reproduce.") }) {
 		t.Fatalf("plans differ while off:\n%v\n%v", plain.plan, off.plan)
+	}
+	if !bytes.Equal(plain.report, off.report) || bytes.Contains(plain.report, []byte("reproduc")) {
+		t.Fatal("the report differs while off, or names the reproduction tests")
 	}
 	var want []string
 	for i := range record.MaxReproductionTasks {

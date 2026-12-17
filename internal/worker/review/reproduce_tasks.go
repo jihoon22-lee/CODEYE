@@ -2,7 +2,6 @@ package review
 
 import (
 	"cmp"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 )
 
 // The reproduction test tasks (docs/REVIEW.md#재현-테스트): with the
@@ -19,17 +19,16 @@ import (
 // so each runs alone in the work copy. Task rNN takes the NN-th candidate
 // of reproductionCandidates and checks, without a model call, whether its
 // test can run: the model review and the repository-code grant, the
-// candidate, its language. This build stops there
+// candidate, its language (whether the node has the runner's tools is
+// decided when the test runs). This build stops there
 // (domain.ReasonReproductionNotConnected); the setting is refused on
 // (record.ReproductionTestsUnavailable).
 
-// reasonReproductionLanguage is the testexec outcome of a cited file in a
-// language without a reproduction runner; the gate gives it before any run.
-const reasonReproductionLanguage = "reproduction_language_unsupported"
-
-// reproductionExtensions are the cited file extensions with a reproduction
-// runner (testexec.Reproducer.target).
-var reproductionExtensions = []string{".go", ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}
+// reasonReproductionVerifyNotAccepted is a reproduction task without a
+// candidate while a verify record of the attempt was not accepted (failed,
+// invalid or missing): the review did not finish, so the task cannot say
+// there was nothing to test.
+const reasonReproductionVerifyNotAccepted = "reproduction_verify_not_accepted"
 
 // reproductionOn reports the attempt's setting.
 func (h Handler) reproductionOn(j analysis.Job) bool {
@@ -75,11 +74,14 @@ type reproductionCandidate struct {
 // order (whole run, slices, triage slots) and the candidate's place in it.
 // A candidate whose narrowed lines overlap a chosen one's (A108,
 // record.NarrowedOverlap) is left out. At most MaxReproductionTasks.
-func (s *roleStage) reproductionCandidates() []reproductionCandidate {
+// complete is false when a verify record was not accepted.
+func (s *roleStage) reproductionCandidates() (chosen []reproductionCandidate, complete bool) {
 	var all []reproductionCandidate
+	complete = true
 	for _, name := range verifyRecordNames(s.j) {
 		r, u := s.prior(name)
 		if u.State != record.UpstreamAccepted {
+			complete = complete && u.State == record.UpstreamSkipped
 			continue
 		}
 		catalog := make(map[string]record.Excerpt, len(r.Evidence))
@@ -103,7 +105,7 @@ func (s *roleStage) reproductionCandidates() []reproductionCandidate {
 				lines: record.NarrowedLines(c.Evidence, catalog)})
 		}
 	}
-	return chooseReproduction(all)
+	return chooseReproduction(all), complete
 }
 
 // chooseReproduction orders the candidates by severity, keeping their plan
@@ -183,12 +185,15 @@ func (s *roleStage) reproduceTask(n int) analysis.TaskResult {
 	if !s.j.AllowRepositoryCode {
 		return result(domain.TaskUnsupported, pack.RepositoryCodeReason(s.j))
 	}
-	candidates := s.reproductionCandidates()
+	candidates, complete := s.reproductionCandidates()
+	if n >= len(candidates) && !complete {
+		return result(domain.TaskSkippedPolicy, reasonReproductionVerifyNotAccepted)
+	}
 	if n >= len(candidates) {
 		return result(domain.TaskSkippedPolicy, domain.ReasonNoReproductionCandidate)
 	}
-	if !slices.Contains(reproductionExtensions, strings.ToLower(path.Ext(candidates[n].Path))) {
-		return result(domain.TaskUnsupported, reasonReproductionLanguage)
+	if !testexec.ReproducibleLanguage(candidates[n].Path) {
+		return result(domain.TaskSkippedPolicy, domain.ReasonReproductionLanguage)
 	}
 	if s.ctx.Err() != nil {
 		return result(domain.TaskCancelled, "cancelled")

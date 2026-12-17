@@ -396,6 +396,7 @@
     "reproduction_tests_off": "재현 테스트 설정이 꺼져 있음 (미실행)",
     "reproduction_not_connected": "재현 테스트를 작성하고 실행하는 단계가 이 빌드에 없음 (미실행)",
     "reproduction_language_unsupported": "지적한 코드의 언어로 재현 테스트를 실행할 수 없음 (미지원)",
+    "reproduction_verify_not_accepted": "후보 검증이 끝나지 않아 재현 테스트 대상을 고르지 못함 (미실행)",
     "no_dependencies": "받을 외부 의존성이 없음 (참고)",
     "no_dependency_consumer": "받은 의존성을 쓸 분석기가 없어 받지 않음 (참고)",
     "no_document_in_selected_context": "선택된 범위에서 설명 문서를 찾지 못함 (참고)",

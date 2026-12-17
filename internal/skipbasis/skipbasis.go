@@ -143,8 +143,10 @@ var Allowed = map[string]Category{
 	"review_tasks_not_planned":      ReviewPolicy,
 	"role_not_planned":              ReviewPolicy,
 	"tests_not_planned":             ReviewPolicy,
-	// The reproduction tasks follow the setting and the accepted verify
-	// records the same inputs give again (docs/REVIEW.md#재현-테스트).
+	// A reproduction task that ran no test: the setting, or the accepted
+	// verify records' candidates and their cited files, as for
+	// no_candidates_to_verify (docs/REVIEW.md#재현-테스트). A verify record
+	// that was not accepted is reproduction_verify_not_accepted, not listed.
 	"reproduction_tests_off":            ReviewPolicy,
 	"no_reproduction_candidate":         ReviewPolicy,
 	"reproduction_language_unsupported": ReviewPolicy,

@@ -102,7 +102,7 @@ var DeniedByDefault = []string{
 	"references_outside_module", "registry_auth_required", "rejected_option_gitleaksignore",
 	"related_locations_truncated", "removed_lines_pattern_screened", "removed_lines_secret_scanned", "removed_lines_withheld", "replace_outside_snapshot", "repository_code_executed",
 	"repository_config_not_enumerated", "repository_config_rejected", "repository_eslint_config_not_loaded",
-	"reproduction_claim_rejected", "request_input_sources_only", "required_review_incomplete",
+	"reproduction_claim_rejected", "reproduction_verify_not_accepted", "request_input_sources_only", "required_review_incomplete",
 	"requirement_hashes_not_checked", "requirement_source_omitted", "requirements_outside_input",
 	"resolution_conflict", "result_manifest_rejected", "result_manifest_unavailable", "result_outside_snapshot",
 	"results_outside_module", "results_outside_snapshot", "review_budget_exhausted", "review_call_cap_exceeded",

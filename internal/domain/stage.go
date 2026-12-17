@@ -87,12 +87,14 @@ func NothingToFetch(reason string) bool {
 // (docs/REVIEW.md#재현-테스트): ReasonReproductionTestsOff, the setting is
 // off on this attempt but an earlier attempt of the run planned the task;
 // ReasonNoReproductionCandidate, fewer supported candidates than the
-// task's number; ReasonReproductionNotConnected, the task found its
-// candidate but this build does not write or run the test yet. Stored with
-// status skipped_policy.
+// task's number; ReasonReproductionLanguage, the candidate's cited file is
+// in a language without a reproduction runner; ReasonReproductionNotConnected,
+// the task found its candidate but this build does not write or run the
+// test yet. Stored with status skipped_policy.
 const (
 	ReasonReproductionTestsOff     = "reproduction_tests_off"
 	ReasonNoReproductionCandidate  = "no_reproduction_candidate"
+	ReasonReproductionLanguage     = "reproduction_language_unsupported"
 	ReasonReproductionNotConnected = "reproduction_not_connected"
 )
 
@@ -102,7 +104,7 @@ const (
 // reason stays visible.
 func ReproductionNotRun(reason string) bool {
 	switch reason {
-	case ReasonReproductionTestsOff, ReasonNoReproductionCandidate, ReasonReproductionNotConnected:
+	case ReasonReproductionTestsOff, ReasonNoReproductionCandidate, ReasonReproductionLanguage, ReasonReproductionNotConnected:
 		return true
 	}
 	return false
