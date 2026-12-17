@@ -114,6 +114,15 @@ func TestReplayTscCaptures(t *testing.T) {
 			if (c.processed < 0) != (doc.Coverage.ProcessedPaths == nil) || (c.processed >= 0 && len(doc.Coverage.ProcessedPaths) != c.processed) {
 				t.Fatalf("%s: processed %v", c.name, doc.Coverage.ProcessedPaths)
 			}
+			if strings.HasSuffix(c.name, "generated-package") || strings.HasSuffix(c.name, "generated-most") {
+				// A failed task lists the import of the generated module,
+				// also beside a missing package.
+				if !slices.ContainsFunc(doc.ToolErrors, func(te obsdoc.ToolError) bool {
+					return te.Kind == "dependency" && strings.Contains(te.Message, "./generated/v.js")
+				}) {
+					t.Fatalf("%s: tool errors %+v", c.name, doc.ToolErrors)
+				}
+			}
 			if hasAssets := slices.Contains(doc.Limitations, jsts.LimAssetImports); hasAssets != (c.name == "assets" || c.name == "assetgap") {
 				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
 			}

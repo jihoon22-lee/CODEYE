@@ -477,7 +477,8 @@ func TestRealTscPackageGapNextToGeneratedModule(t *testing.T) {
 			deps++
 		}
 	}
-	if deps != 1 {
+	// the missing package and the missing generated module
+	if deps != 2 {
 		t.Fatalf("dependency tool errors %+v", doc.ToolErrors)
 	}
 }

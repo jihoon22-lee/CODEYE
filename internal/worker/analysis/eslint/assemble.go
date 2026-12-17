@@ -433,7 +433,7 @@ func assemble(in assembleInput) obsdoc.Document {
 		// As in tsc: the importing files and the files that import those
 		// are not judged; the others keep their results; most files
 		// affected is a dependency gap (jsts.MostlyAffected).
-		affected := jsts.AffectedFiles(repoImports, in.Expected, in.Resolver.SnapshotDir, in.Files)
+		affected := jsts.AffectedFiles(repoImports, in.Module.Files, in.Resolver.SnapshotDir, in.Files)
 		linted, hit := 0, 0
 		for _, f := range in.Expected {
 			if s := states[f]; s == FileClean || s == FileWithFindings {
@@ -463,6 +463,12 @@ func assemble(in assembleInput) obsdoc.Document {
 				}
 			}
 			cands = kept
+		}
+	} else {
+		// The task fails for another reason: these imports stay listed
+		// beside it.
+		for _, te := range repoErrors {
+			toolError(te)
 		}
 	}
 	if in.Typed && (gap || config) {

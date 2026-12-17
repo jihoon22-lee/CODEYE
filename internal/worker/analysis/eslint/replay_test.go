@@ -137,6 +137,15 @@ func TestReplayESLintCaptures(t *testing.T) {
 				slices.Contains(doc.Limitations, "diagnostics_withheld_incomplete_types")) {
 				t.Fatalf("typed-assets: limitations %v", doc.Limitations)
 			}
+			if strings.HasSuffix(c.name, "generated-package") || strings.HasSuffix(c.name, "generated-most") {
+				// A failed task lists the import of the generated module,
+				// also beside a missing package.
+				if !slices.ContainsFunc(doc.ToolErrors, func(te obsdoc.ToolError) bool {
+					return te.Kind == "dependency" && strings.Contains(te.Message, "./generated/v.js")
+				}) {
+					t.Fatalf("%s: tool errors %+v", c.name, doc.ToolErrors)
+				}
+			}
 			if untyped := slices.Contains(doc.Limitations, jsts.LimUntypedModules); untyped != (c.name == "typed-untyped") {
 				t.Fatalf("%s: limitations %v", c.name, doc.Limitations)
 			}

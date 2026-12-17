@@ -407,6 +407,15 @@ func assemble(in assembleInput) obsdoc.Document {
 			cands = kept
 			processed = clean
 		}
+	} else if len(repoImports) > 0 {
+		// The task fails for another reason: these imports stay listed
+		// beside it.
+		for _, g := range repoImports {
+			gapFiles[g.File] = true
+		}
+		for _, te := range repoErrors {
+			toolError(te)
+		}
 	}
 	syntaxOnly := len(syntax) > 0 && !nonSyntax && !gap && !config
 	if outsideFiles > 0 {
