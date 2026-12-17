@@ -186,13 +186,14 @@ func (JSFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 	}
 	// tsc and type-aware ESLint resolve modules; they run on modules with a
 	// tsconfig.json. A test run also reads the packages when the root serves
-	// a package whose test script it executes.
+	// a package whose test script it executes; a job that does not allow
+	// repository code runs no test task, so nothing would read them.
 	consumer := false
 	for _, mod := range root.Modules {
 		consumer = consumer || mod.TSConfig
 	}
 	consumer = consumer && cfg.JSConsumer
-	if !consumer && cfg.JSTests {
+	if !consumer && cfg.JSTests && job.AllowRepositoryCode {
 		consumer = jsTestConsumer(job, roots, root)
 	}
 	if !consumer {

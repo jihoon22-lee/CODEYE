@@ -1007,7 +1007,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - yarn 2 이상(`__metadata:`)과 bun lockfile은 `unsupported`/`lockfile_format_unsupported`다.
   - 이 설치 루트의 패키지를 읽는 쪽이 없으면 `no_dependency_consumer`, 받을 패키지가 없으면 `no_dependencies`다. 읽는 쪽은 둘이다.
     - tsc·type-aware ESLint: `tsconfig.json`이 있는 모듈이 있고 둘 중 하나를 이 노드에서 쓸 수 있다.
-    - 테스트 실행(테스트를 실행하는 노드에서만, [A176](DECISIONS.md)): 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있다. `tsconfig.json`은 보지 않는다. 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다. 패키지는 자기 위에서 가장 가까운 설치 루트에 속하고, 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
+    - 테스트 실행(테스트를 실행하는 노드에서만, [A176](DECISIONS.md)): 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용한다(허용하지 않으면 테스트 task가 모두 거부되어 받아도 읽는 쪽이 없다). `tsconfig.json`은 보지 않는다. 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다. 패키지는 자기 위에서 가장 가까운 설치 루트에 속하고, 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
     - 테스트 없는 분석은 앞의 하나만 본다. `tsconfig.json`이 없는 JS만의 프로젝트는 그대로 `no_dependency_consumer`다.
 - **명령.** `<node> <entry script>`로 실행한다. 먼저 `--version`(pnpm은 `--config.pm-on-fail=ignore --version`), 그다음 설치다.
   - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.

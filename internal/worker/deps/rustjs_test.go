@@ -821,6 +821,7 @@ func TestJSFetchConsumersWithTestScripts(t *testing.T) {
 				want  bool
 			}{{"analysis", analysisCfg, tc.analysis}, {"tests", testCfg, tc.tests}, {"tests only", testOnly, tc.testsOnly}} {
 				job, _ := jsJob(t, tc.files)
+				job.AllowRepositoryCode = true
 				ran := false
 				r := &fakeRunner{fn: jsScript(func(executor.Spec) executor.Result { ran = true; return exited(0, "", "") })}
 				res := handler(t, c.cfg).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
@@ -833,6 +834,30 @@ func TestJSFetchConsumersWithTestScripts(t *testing.T) {
 				if res.Status != domain.TaskSkippedPolicy || res.Reason != depdoc.ReasonNoDependencyConsumer || ran {
 					t.Fatalf("%s: result %s/%s (installed %v), want %s", c.label, res.Status, res.Reason, ran, depdoc.ReasonNoDependencyConsumer)
 				}
+			}
+		})
+	}
+}
+
+// Without permission to run repository code no test task runs, so the
+// test scripts are not a consumer; a tsconfig root installs regardless.
+func TestJSFetchTestScriptsNeedRepositoryCode(t *testing.T) {
+	cfg := jsTools(t)
+	cfg.JSTests = true
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  bool
+	}{
+		"plain js with a test script": {map[string]string{"package.json": `{"name":"a","scripts":{"test":"jest"},"dependencies":{"is-number":"7.0.0"}}`, "a.js": ""}, false},
+		"tsconfig root":               {map[string]string{"package.json": pkgJSON, "tsconfig.json": "{}", "a.ts": ""}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, _ := jsJob(t, tc.files)
+			job.AllowRepositoryCode = false
+			r := &fakeRunner{fn: jsScript(func(executor.Spec) executor.Result { return exited(0, "", "") })}
+			res := handler(t, cfg).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
+			if tc.want != (res.Status == domain.TaskSucceeded) || !tc.want && res.Reason != depdoc.ReasonNoDependencyConsumer {
+				t.Fatalf("result %s/%s, installed wanted %v", res.Status, res.Reason, tc.want)
 			}
 		})
 	}

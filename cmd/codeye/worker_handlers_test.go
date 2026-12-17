@@ -318,7 +318,7 @@ func TestWorkerHandlersInstallForJSTestsOnly(t *testing.T) {
 	}{{domain.TaskSkippedPolicy, "no_dependency_consumer"}, {domain.TaskUnsupported, "package_manager_not_configured"}} {
 		fx := packtest.NewFixture(t, "", files, domain.Scope{})
 		fx.Job.RunID, fx.Job.AttemptID = domain.NewID(), domain.NewID()
-		fx.Job.AllowDependencyFetch = true
+		fx.Job.AllowDependencyFetch, fx.Job.AllowRepositoryCode = true, true
 		res := hs[i].Run(ctx, fx.Job, analysis.TaskSpec{Key: "deps.javascript"}, &executor.Executor{})
 		if res.Status != want.status || res.Reason != want.reason {
 			t.Fatalf("%s: %s/%s, want %s/%s", hs[i].Info().Capability, res.Status, res.Reason, want.status, want.reason)
