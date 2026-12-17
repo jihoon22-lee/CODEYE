@@ -123,6 +123,8 @@ func TestValidateRejects(t *testing.T) {
 		"resolved without location": func(d map[string]any) { obs0(d)["location"] = nil },
 		"location path differs":     func(d map[string]any) { obs0(d)["path"] = "find/other.go" },
 		"unknown category":          func(d map[string]any) { obs0(d)["category"] = "style" },
+		// TC-1485: extra_option is a closed word.
+		"unknown extra option": func(d map[string]any) { obs0(d)["extra_option"] = "strict" },
 		"duplicate observation id": func(d map[string]any) {
 			d["observations"].([]any)[1].(map[string]any)["id"] = obs0(d)["id"]
 		},

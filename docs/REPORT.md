@@ -566,8 +566,8 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. |
 | `merged_into_ai_item` | AI 항목으로 합침 | 분류가 문제로 본 묶음이 기본 목록의 AI 항목이 되었다. 그 AI 항목이 이 진단을 대신한다. |
 | `compiler_version_differs` | 저장소와 다른 컴파일러 판 | 생성기 37부터. 진단을 낸 tsc 작업이 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사했다. 아래 [컴파일러 판](#compiler-version-and-tidy-up) 목록을 본다. |
-| `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. |
-| `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. |
+| `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. 옵션 판의 설정 기록이 있으면 mypy `disable_error_code`(전역과 그 모듈의 절)와 `ignore_errors`, pyright에서 `false`·`"none"`으로 둔 규칙도 해당한다. |
+| `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. 옵션 판의 설정 기록이 있으면 type-checked 규칙의 표지가 없는 ESLint 설정 아래의 typed ESLint 결과, 그리고 CODEYE의 `--check-untyped-defs`로만 나온 mypy 결과(관찰의 `extra_option`)도 해당한다. 단, 그 모듈의 mypy 설정이 `check_untyped_defs`나 `strict`를 켰으면 해당하지 않는다. |
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |
 | `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. |
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
@@ -605,7 +605,15 @@ ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가
 
 **테스트·예제 코드**는 경로만 보는 규칙 하나(`record.ResultPathClass`)가 정한다. 후보 검토와 기본 심각도에 쓰는 `record.PathClass`(테스트·예제·벤치마크·생성·외부 코드)가 정하는 경로는 모두 들어가고, 그 밖에 어느 깊이에서든 fixtures·testdata·tests·`__tests__`·e2e·mocks 디렉터리, 소스 트리 표지(src·lib·main·internal·pkg·app·cmd·include·source) 밖의 test·spec·examples·samples·demo·benchmarks 디렉터리, `conftest.py`·`test_*`·`*_test.*`·`*-test.*`·`*_smoke.*`·`*.test.*`·`*.spec.*`·`*Test.java` 같은 이름, 생성 파일 이름(`.pb.go`·`_pb2.py`·`.min.js`·`_generated.` 등)이 들어간다. `record.PathClass`는 그대로 두므로 검증 대상과 기본 심각도는 바뀌지 않는다. 이전 리비전의 화면은 그 리비전이 저장한 값과 출력 쪽의 고정 사본(`secondaryPath`)을 쓴다.
 
-**저장소 설정 기록.** 워커는 스냅샷에 포함된 설정 파일(pyproject.toml, ruff.toml, setup.cfg, mypy.ini, pyrightconfig.json, package.json, Cargo.toml, 루트의 `.gitleaks.toml`·`.gitleaksignore`, `.golangci.*`, ESLint 설정)을 실행하지 않고 자료로 읽어 결과 manifest의 `tool_settings`에 싣는다([분석기](ANALYZERS.md#저장소-설정-기록)). 보고서는 이 기록을 표시 등급에만 쓴다. 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않으며 저장소의 허용 목록이 그것을 느슨하게 하지 않는다. 기록이 없는 실행(이전 워커)에서는 설정을 보는 규칙을 적용하지 않고 결과는 기본 목록에 남는다. 기록이 manifest와 맞지 않으면 한계 `result_manifest_rejected:tool_settings_mismatch`를 남기고 기록 없이 만든다.
+**저장소 설정 기록.** 워커는 스냅샷에 포함된 설정 파일(pyproject.toml, ruff.toml, setup.cfg, mypy.ini, pyrightconfig.json, package.json, Cargo.toml, 루트의 `.gitleaks.toml`·`.gitleaksignore`, `.golangci.*`, ESLint 설정)을 실행하지 않고 자료로 읽어 결과 manifest의 `tool_settings`에 싣는다([분석기](ANALYZERS.md#저장소-설정-기록)). 보고서는 이 기록을 표시 등급에만 쓴다.
+
+**설정이 켠 검사를 따른다**([A177](DECISIONS.md)). 설정 파일이 있다는 것만으로 그 검사를 돌린다고 보지 않는다.
+
+- 기록이 옵션 판(`edition: 2`)이면 위 표의 옵션 규칙을 쓴다. 판이 없는 기록(이전 노드)은 설정이 있는지만 본다.
+- typed ESLint는 결과에 적용되는 ESLint 설정 하나라도 type-checked 규칙의 표지(타입 정보 `parserOptions.project`·`projectService`, type-checked preset 이름)를 보여야 기본 목록이다. 공유 설정 패키지 안에서 켠 것은 보이지 않아 추가 검사로 접힌다.
+- mypy는 파일 위 가장 가까운 설정을 mypy의 순서(`mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg`)로 하나 고르고 그 모듈에 맞는 절까지 적용한다. 한도를 넘거나 값이 틀려 읽지 못한 설정(`undecided`)이나 너무 깊은 경로처럼 정할 수 없으면 설정이 없는 것처럼 추가 검사다. 더 먼 설정이 대신하지 않는다.
+- pyright 설정을 읽지 못하면(`undecided`) 그 아래 pyright 결과도 추가 검사다. 한 도구의 설정을 읽지 못해도 같은 파일의 다른 도구 설정은 그대로 쓴다.
+- 관찰의 `extra_option`은 생성할 때 등급에만 쓰고 보고서에 저장하지 않는다. 같은 입력이면 같은 보고서라 생성기 판은 그대로다. 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않으며 저장소의 허용 목록이 그것을 느슨하게 하지 않는다. 기록이 없는 실행(이전 워커)에서는 설정을 보는 규칙을 적용하지 않고 결과는 기본 목록에 남는다. 기록이 manifest와 맞지 않으면 한계 `result_manifest_rejected:tool_settings_mismatch`를 남기고 기록 없이 만든다.
 
 **영역별 수(`summary.areas`).** 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다.
 

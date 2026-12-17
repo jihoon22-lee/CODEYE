@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
@@ -615,5 +617,64 @@ make_validators()["go-vet-observations.schema.json"].validate(json.load(sys.stdi
 	cmd.Stdin = bytes.NewReader(body)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// TC-1483: from the worker's envelope to the grade. A result manifest with
+// an options edition record is accepted, the observation fact extra_option
+// reaches grading through the analyzer decoder without being stored, and an
+// execution the worker recorded but the document does not name (a typed
+// pass that exited with an error) leaves a succeeded task as it is.
+func TestExtraOptionReachesGradingThroughTheBuild(t *testing.T) {
+	sc := staticcheckTask(t)
+	first := sc.doc["observations"].([]any)[0].(map[string]any)
+	first["extra_option"] = obsdoc.ExtraOptionCheckUntypedDefs
+	f := analyzerFixture(t, nil, goVet(t), sc)
+	var rm analysis.ResultManifest
+	if err := json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm); err != nil {
+		t.Fatal(err)
+	}
+	rm.ToolSettings = &toolsettings.Record{Edition: toolsettings.OptionsEdition, Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}}
+	for i := range rm.Tasks {
+		if rm.Tasks[i].Key == "staticcheck" {
+			code := 2
+			rm.Tasks[i].Executions = append(rm.Tasks[i].Executions, analysis.ManifestExecution{Name: "mypy.check.typed", Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed,
+				Command: analysis.ManifestCommand{Argv: []string{"mypy"}, Dir: ".", EnvKeys: []string{}}, StartedAt: "2026-11-18T00:00:01Z", EndedAt: "2026-11-18T00:00:02Z"})
+		}
+	}
+	body, err := rm.MarshalCanonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.in.Bodies[f.in.ResultManifest.ID] = body
+	for i := range f.in.Artifacts {
+		if f.in.Artifacts[i].ID == f.in.ResultManifest.ID {
+			f.in.Artifacts[i].SHA256, f.in.Artifacts[i].SizeBytes = domain.Digest(body), int64(len(body))
+			*f.in.ResultManifest = f.in.Artifacts[i]
+		}
+	}
+	r := build(t, f.in, DefaultRegistry())
+	for _, l := range r.Limitations {
+		if strings.Contains(l, "tool_settings") || strings.Contains(l, LimTaskStatusMismatch) {
+			t.Fatalf("limitation %s", l)
+		}
+	}
+	marked := 0
+	for _, o := range r.Observations {
+		if o.ID == first["id"] {
+			if o.extraOption != obsdoc.ExtraOptionCheckUntypedDefs {
+				t.Fatalf("extra_option lost before grading: %+v", o)
+			}
+			marked++
+		} else if o.extraOption != "" {
+			t.Fatalf("unmarked observation %s carries %q", o.ID, o.extraOption)
+		}
+	}
+	if marked != 1 || r.Tasks[slices.IndexFunc(r.Tasks, func(x Task) bool { return x.Key == "staticcheck" })].Status != "succeeded" {
+		t.Fatalf("marked %d tasks %+v", marked, r.Tasks)
+	}
+	b, err := Marshal(r)
+	if err != nil || strings.Contains(string(b), "extra_option") || strings.Contains(string(b), obsdoc.ExtraOptionCheckUntypedDefs) {
+		t.Fatalf("stored report carries the fact (%v)", err)
 	}
 }

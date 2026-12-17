@@ -2766,6 +2766,44 @@ OpenCode 2.4.5와 1.19.6 모두에서 확인됐다. 호출 동안 호출의 프�
 
 이 측정의 한계: 판정은 앞 절의 판정자 하나의 것을 그대로 썼다. 기본 목록이 22건으로 작아 비율의 흔들림이 크다. 저장소의 컴파일러로 확인한 것은 앞 절의 tsc 10건뿐이고, 이번에 접히지 않은 다른 작업의 진단은 확인하지 않았다.
 
+## lint 설정을 따르게 한 뒤(2026-12-18)
+
+같은 여섯 프로젝트의 정적 분석 기본 목록이 22건(2026-12-15)에서 253건(2026-12-18, main `fd3f1a54`, 모델 없음)으로 늘었다. 그 사이 두 프로젝트가 lint 설정을 더했고, CODEYE는 설정이 있다는 것만 보고 그 검사의 결과를 기본 목록에 두었다. [A177](DECISIONS.md)로 저장소 설정이 실제로 켠 검사를 따르게 한 뒤 다시 쟀다.
+
+**이 측정은 재생이다. 실제 실행이 아니다.**
+
+- 저장된 보고서 여섯 개의 관찰과 발견에 새 등급 규칙을 다시 적용했다.
+- 설정 기록은 각 프로젝트를 기록된 커밋으로 받은 사본에서 새 코드(`toolsettings.Make`, 옵션 판)로 다시 만들었다.
+- mypy의 `extra_option`은 따로 돌린 mypy 2.4.1 두 실행(CODEYE의 인자 그대로, 그리고 `--check-untyped-defs`만 뺀 것)의 차이로 정했다. 의존성은 워커와 같은 방식(`uv export`의 모든 extra·group, `--no-build`)으로 받았다. 결과는 (경로, 줄, 열, 코드)로 짝지었다.
+- 재생을 믿을 수 있는지 먼저 보았다. 판이 없는 기록으로 다시 등급을 매기면 저장된 발견 19,107건의 등급이 모두 같았다.
+
+| 프로젝트 | 도구 | 전 | 후 |
+|---|---|---:|---:|
+| 이 저장소 | Staticcheck · ESLint | 10 · 1 | 10 · 1 |
+| 소유자 프로젝트(설정 변화 없음) | ESLint | 3 | 3 |
+| 소유자 프로젝트(설정 변화 없음) | ESLint | 12 | 12 |
+| 소유자 프로젝트(ESLint 설정을 더함) | ESLint · type-aware ESLint | 5 · 40 | 5 · 0 |
+| 소유자 프로젝트(ESLint·mypy 설정을 더함) | type-aware ESLint · mypy | 12 · 169 | 0 · 7 |
+| 소유자 프로젝트(설정 변화 없음) | ESLint | 1 | 1 |
+| 합 | | 253 | 39 |
+
+- **기본 목록에서 나간 214건**은 모두 참고에 남았다.
+  - type-aware ESLint 52건은 `extra_check`다. 두 설정 모두 type-checked 규칙의 표지가 없다(규칙 세 개만 켠 설정, type-checked가 아닌 `tseslint.configs.recommended`).
+  - mypy 98건은 `repository_turned_off`다. 저장소가 `var-annotated`를 껐다.
+  - mypy 64건은 `extra_check`다. CODEYE의 `--check-untyped-defs`로만 나온다.
+  - 나간 type-aware 결과의 규칙은 `no-misused-promises` 21, `unbound-method` 14, `no-unsafe-*` 13, `only-throw-error` 2, `no-floating-promises` 2다. mypy 64건은 `operator` 25, `union-attr` 11, `arg-type` 10, `index` 9, `call-overload` 6, `assignment` 2, `attr-defined` 1이다.
+- **mypy 사실.** 같은 의존성과 파일 목록에서 저장소 설정의 mypy는 오류 37건, CODEYE의 선택은 444건을 냈다.
+  - 저장소 쪽에만 있는 결과는 없었다.
+  - 차이 407건은 `var-annotated` 116, `ignore_missing_imports`로 빠지는 import 오류 30(CODEYE는 공백으로 셈), `--check-untyped-defs`로만 나온 것 261이다.
+  - 기본 목록의 169건으로 보면 98건, 64건, 저장소 자신의 mypy도 내는 7건이다. 남은 7건이 그 7건이다.
+- **표본 판정.** 나간 결과에서 18건을 seed 20261218로 골랐다. mypy `extra_check` 8, type-aware ESLint 8(두 프로젝트 5와 3), `var-annotated` 2다.
+  - 독립 판정자 하나(Opus 5.5)가 등급 없이 받고 사본의 코드와 대조했다.
+  - 실제 결함 0, 옳지만 고칠 일이 아님 18, 틀림 0이다.
+  - mypy 결과는 앞선 검사가 이미 값을 거른 경우와 주석 없는 dict의 추론 결과였다. promise 규칙 결과는 처리기가 스스로 오류를 잡는 경우였다.
+- 39건은 2026-12-15의 22건보다 많다. 그 사이 코드와 분석기가 함께 바뀌었고, 남은 차이의 원인은 이 측정에서 가르지 않았다.
+
+이 측정의 한계: 재생이고 서비스의 실제 실행이 아니다. 노드의 mypy 추가 실행은 실제 mypy 시험(TC-1484)으로만 확인했다. `extra_option`의 짝짓기에 메시지는 쓰지 않았다. 판정은 표본 18건과 판정자 하나이고, 내보낸 보고서에 메시지가 없어 판정자는 코드에서 주장을 추론했다. 남은 mypy 7건과 type-aware ESLint를 켠 저장소의 결과는 이번에 판정하지 않았다.
+
 ## 모델과 검토 구조 가르기(2026-12-17)
 
 AI 발견의 낮은 정밀도가 모델 때문인지 검토 구조 때문인지 가르려고 같은 프로젝트를 자체 서빙 모델과 `claude-sonnet-5-5`로 실행해 같은 묶음에서 판정했다. 규칙은 [로드맵](ROADMAP.md#ai-코드-검토의-품질)의 2번에 첫 유료 호출 전에 적었고, 결과를 본 뒤 바꾸지 않았다.

@@ -81,6 +81,10 @@ var Ecosystems = []string{"any", "cpp", "go", "java", "javascript", "python", "r
 // Categories are the report finding categories an adapter policy may assign.
 var Categories = []string{"api_contract", "concurrency", "correctness", "data_integrity", "error_handling", "maintainability", "performance", "resource_lifecycle", "security", "test_gap"}
 
+// ExtraOptionCheckUntypedDefs is the extra_option of a mypy result that
+// only mypy's check_untyped_defs reports (Observation.ExtraOption).
+const ExtraOptionCheckUntypedDefs = "check_untyped_defs"
+
 var (
 	locationStates = []string{LocationResolved, LocationNoPosition, LocationOutsideSnapshot, LocationMissingFile, LocationLineOutOfRange, LocationSourceDrift}
 	exitClasses    = []string{ExitSuccessWithoutFindings, ExitSuccessWithFindings, ExitConfigurationError, ExitExecutionError, ExitTimeout, ExitCancelled, ExitNotRun}
@@ -420,7 +424,14 @@ type Observation struct {
 	// states it (bandit issue_confidence: HIGH, MEDIUM, LOW), a short word
 	// (RawGradePattern). Absent when the tool gives none or the job does not
 	// ask for it (analysis.Job.RawConfidence).
-	RawConfidence  *string   `json:"raw_confidence,omitempty"`
+	RawConfidence *string `json:"raw_confidence,omitempty"`
+	// ExtraOption names the option of CODEYE's selection without which
+	// the tool does not report this result, when the repository's own
+	// configuration does not turn that option on (ExtraOptionCheckUntypedDefs:
+	// mypy reports it only because CODEYE checks the bodies of functions
+	// without annotations). Absent unless the job asks for it
+	// (analysis.Job.ToolOptions, A177).
+	ExtraOption    string    `json:"extra_option,omitempty"`
 	RawMessage     string    `json:"raw_message"`
 	Path           *string   `json:"path"`
 	Location       *Location `json:"location"`
@@ -943,6 +954,8 @@ func checkObservations(d Document, execs map[string]Execution, lookup func(strin
 			return invalid("observation %s raw severity", o.ID)
 		case o.RawConfidence != nil && (!RawGradePattern.MatchString(*o.RawConfidence) || o.Metric != nil):
 			return invalid("observation %s raw confidence", o.ID)
+		case o.ExtraOption != "" && (o.ExtraOption != ExtraOptionCheckUntypedDefs || o.Metric != nil):
+			return invalid("observation %s extra option", o.ID)
 		case !SafeText(o.RawMessage, 64<<10) || o.RawMessage == "":
 			return invalid("observation %s message", o.ID)
 		case !checkPlace(o.Path, o.Location, o.LocationState, lookup), o.Related == nil, len(o.Related) > 64:

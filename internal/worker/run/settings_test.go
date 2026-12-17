@@ -14,6 +14,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -133,5 +134,66 @@ func TestTheGuideExampleParsesWithTheCatalog(t *testing.T) {
 	s, reason := reposettings.Parse([]byte(example), analyzerCatalog())
 	if reason != "" || len(s.Rejected) != 0 || len(s.Exclude) == 0 || len(s.Include) == 0 || len(s.DisableRules) == 0 {
 		t.Fatalf("guide example: reason %q settings %+v", reason, s)
+	}
+}
+
+// TC-1485: through the worker, a controller that announces the record
+// (tool_settings) gets it in the result manifest, and one that also
+// announces the options (tool_options) gets the options edition and a job
+// that asks analyzers for the extra_option fact, with mypy's typed pass
+// when the repository's mypy configuration leaves untyped definitions
+// unchecked. An earlier controller gets the earlier record or none.
+func TestToolOptionsThroughTheWorker(t *testing.T) {
+	for _, tc := range []struct{ settings, options bool }{{true, true}, {true, false}, {false, false}} {
+		e := newEnv(t)
+		for name, body := range map[string]string{
+			"app/a.py":             "x = 1\n",
+			"pyproject.toml":       "[tool.mypy]\ndisable_error_code = [\"var-annotated\"]\n",
+			"web/eslint.config.js": "export default [...tseslint.configs.recommendedTypeChecked]\n",
+		} {
+			p := filepath.Join(e.src, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h := &settingsHandler{}
+		fa, in, done, _ := startWorker(t, h)
+		fa.hello(e)
+		job := localJob(e)
+		job.ToolSettings, job.ToolOptions = tc.settings, tc.options
+		if err := fa.conn.Send(job); err != nil {
+			t.Fatal(err)
+		}
+		c := waitComplete(t, fa)
+		if c.ResultManifestClientArtifact == nil {
+			t.Fatalf("complete %+v", c)
+		}
+		fa.mu.Lock()
+		var m analysis.ResultManifest
+		raw := fa.artifacts[*c.ResultManifestClientArtifact]
+		err := json.Unmarshal(raw, &m)
+		fa.mu.Unlock()
+		in.Close()
+		<-done
+		h.mu.Lock()
+		j := h.job
+		h.mu.Unlock()
+		if err != nil || (m.ToolSettings != nil) != tc.settings || j.ToolOptions != tc.options || j.MypyTypedPass != tc.options {
+			t.Fatalf("%+v: manifest %s, job %v %v", tc, raw, j.ToolOptions, j.MypyTypedPass)
+		}
+		if !tc.settings {
+			continue
+		}
+		rec := *m.ToolSettings
+		wantEdition := 0
+		if tc.options {
+			wantEdition = toolsettings.OptionsEdition
+		}
+		if rec.Edition != wantEdition || rec.Validate() != nil || strings.Contains(string(raw), `"options"`) != tc.options {
+			t.Fatalf("%+v: record %s", tc, raw)
+		}
 	}
 }

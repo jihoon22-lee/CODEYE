@@ -3,6 +3,7 @@ package toolsettings
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path"
@@ -16,8 +17,12 @@ import (
 // copy, and a file whose bytes do not match its manifest digest is unread.
 // Files below a vendored directory are not the repository's own and are
 // skipped. The record is complete for every snapshot (empty without files).
-func Make(s source.Snapshot) Record {
+// With options the record is of the options edition (OptionsEdition).
+func Make(s source.Snapshot, options bool) Record {
 	rec := Record{Files: []File{}, Unread: []Unread{}}
+	if options {
+		rec.Edition = OptionsEdition
+	}
 	root, err := os.OpenRoot(s.SnapshotDir)
 	if err != nil {
 		root = nil
@@ -42,18 +47,24 @@ func Make(s source.Snapshot) Record {
 			rec.Unread = append(rec.Unread, Unread{Path: e.Path, Reason: ReasonUnreadable})
 			continue
 		}
-		settings, err := parse(kind, raw)
+		settings, err := parseFile(kind, path.Base(e.Path), raw, options)
 		if err == nil {
 			f := File{Path: e.Path, SHA256: e.SHA256, Settings: settings}
 			if len(settings) == 0 {
 				continue
 			}
-			if (Record{Files: []File{f}, Unread: []Unread{}}).Validate() == nil {
+			if (Record{Edition: rec.Edition, Files: []File{f}, Unread: []Unread{}}).Validate() == nil {
 				rec.Files = append(rec.Files, f)
 				continue
 			}
 		}
-		rec.Unread = append(rec.Unread, Unread{Path: e.Path, Reason: ReasonMalformed})
+		reason := ReasonMalformed
+		if errors.Is(err, errTooMany) {
+			// More than a record keeps: unread as a whole, like a file over
+			// the size bound, never kept in part.
+			reason = ReasonTooLarge
+		}
+		rec.Unread = append(rec.Unread, Unread{Path: e.Path, Reason: reason})
 	}
 	sortRecord(&rec)
 	return rec

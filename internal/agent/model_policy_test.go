@@ -223,3 +223,19 @@ func TestDependencyFetchNeedsSwitchAndChoice(t *testing.T) {
 		}
 	}
 }
+
+// TC-1485: the controller's announcement that it reads the options of the
+// tool settings record (tool_options, A177) reaches the worker only with
+// the record itself (tool_settings): an earlier controller sends neither
+// and gets neither the options edition nor the extra_option fact.
+func TestToolOptionsReachTheJobWithTheRecord(t *testing.T) {
+	ag := Agent{cfg: Config{}}
+	for _, tc := range []struct{ settings, options, want bool }{{true, true, true}, {true, false, false}, {false, true, false}, {false, false, false}} {
+		a := activeAttempt{}
+		a.job.Source = nodeproto.JobSource{Kind: "git"}
+		a.job.ToolSettings, a.job.ToolOptions = tc.settings, tc.options
+		if j := ag.buildJob(&a); j.ToolSettings != tc.settings || j.ToolOptions != tc.want {
+			t.Errorf("settings %v options %v: job %v %v", tc.settings, tc.options, j.ToolSettings, j.ToolOptions)
+		}
+	}
+}

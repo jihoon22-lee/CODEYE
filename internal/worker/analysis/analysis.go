@@ -56,6 +56,16 @@ type Job struct {
 	// A143). Only then does an analyzer write it, so a worker never sends
 	// an earlier controller a field its strict decoder refuses.
 	RawConfidence bool
+	// ToolOptions: the controller's report builder reads the observation
+	// fact extra_option (A177); only then does an analyzer write it.
+	// MypyTypedPass is set with it when the repository's own mypy
+	// configuration leaves the bodies of untyped functions unchecked
+	// somewhere (the worker reads that from its tool_settings record): mypy
+	// then runs once more without --check-untyped-defs to tell which
+	// results only that option reports. Neither changes what an analyzer
+	// checks or reports; analyzers never read the record itself (TC-1247).
+	ToolOptions   bool
+	MypyTypedPass bool
 	// AllowDependencyFetch lets the dependency tasks fetch the modules'
 	// third-party dependencies from their registries (the project's
 	// fetch_dependencies choice and the node operator's switch,

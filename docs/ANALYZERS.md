@@ -663,10 +663,17 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`
   - 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다.
   - 파일마다 256 KiB, 256개, 항목 512개까지다.
-- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 있는지만 기록한다. pyright·mypy·golangci·bandit도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다. 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
+- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 실행하지 않고 글로만 본다. golangci·bandit은 있는지만 기록한다. 판이 없는 기록(controller가 `tool_options`를 싣지 않은 작업)은 ESLint·pyright·mypy도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다. 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
+- **옵션 판**(`edition: 2`, [A177](DECISIONS.md)). controller가 작업에 `tool_options: true`를 실으면 다음도 읽는다.
+  - ESLint: 주석을 뺀 설정 글(flat·이전 형식·`package.json`의 `eslintConfig`)에 type-checked 규칙의 표지가 있으면 `options: ["type_checked"]`. 표지는 `parserOptions.project`·`projectService`와 type-checked preset 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. `disableTypeChecked`·`recommended`는 표지가 아니다. 불러온 공유 설정 패키지의 내용은 보이지 않는다.
+  - mypy: `mypy.ini`·`.mypy.ini`·`setup.cfg`의 `[mypy]`와 `[mypy-패턴,…]` 절, `pyproject.toml`의 `[tool.mypy]`와 `[[tool.mypy.overrides]]`(인라인 `overrides`도)에서 `disable_error_code`(`off`), `check_untyped_defs`·`strict`(`options: ["check_untyped_defs"]`), `ignore_errors`를 읽는다. 모듈 절은 `modules`에 패턴과 함께 남고, 모듈 절의 `check_untyped_defs = false`는 `no_check_untyped_defs`다. INI 값은 Python configparser처럼 읽는다(`key = value`·`key: value`, 들여 쓴 다음 줄, `1/yes/true/on`).
+  - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`인 `report…` 규칙(`off`). `pyrightconfig.json`은 주석과 끝 쉼표를 허용해 읽는다. `typeCheckingMode`는 읽지 않는다.
+  - 읽지 못한 옵션: mypy 옵션이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]`이고 같은 파일의 다른 도구 설정은 남는다. 보고서는 이 설정을 읽지 못한 파일처럼 다룬다(추가 검사, 더 먼 설정이 대신하지 않음). 파일 전체의 문법 오류는 이전처럼 `malformed`로 남는다.
+  - 한도: 설정 글은 분석하는 저장소의 것이라 읽는 동안 센다. mypy 파일 하나에서 남기는 절·패턴·코드와 읽는 값 줄이 512개(`MaxEntries`)를 넘으면 일부만 남기지 않고 그 파일의 mypy를 `undecided`로 둔다. 같은 패턴·코드는 한 번만 남는다. 모듈 패턴 하나가 512바이트나 64부분을 넘어도 mypy는 `undecided`다. 읽지 못한 설정 파일이 고른 파일보다 mypy가 먼저 읽을 자리에 있으면 그 아래 파일의 설정은 정하지 않는다(추가 검사). 보고서는 패턴을 정규식 없이 점 부분 단위로 맞추고(`*` 부분 하나가 되돌아갈 자리 하나를 가진다), 한 파일의 답을 한 번만 구해 그 파일의 모든 결과에 쓴다. 모듈 이름이 64부분(`MaxModuleDepth`)보다 깊은 파일은 모듈 절을 맞추지 않고 그 파일의 설정을 정하지 않는다. 그 결과는 설정을 읽지 못한 파일처럼 참고 "추가 검사"다.
+  - mypy 설정 하나 고르기: 파일 위 가장 가까운 디렉터리에서 `mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg` 순서의 첫 파일이다. 같은 디렉터리의 pyright 설정은 `pyrightconfig.json`이 먼저다. mypy 2.4.1로 잰 순서와 상위 디렉터리 검색을 따랐다.
 - **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
 - **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
-- **쓰임.** 보고서 생성기가 결과를 기본 목록과 참고로 나누는 데만 쓴다([기본 목록과 참고](REPORT.md#기본-목록과-참고)). 분석기 실행 인자, 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않는다(TC-1247). 대상 저장소의 설정은 분석 자료일 뿐 플랫폼 정책을 바꾸지 못한다.
+- **쓰임.** 보고서 생성기가 결과를 기본 목록과 참고로 나누는 데만 쓴다([기본 목록과 참고](REPORT.md#기본-목록과-참고)). 워커 실행은 옵션 판에서 mypy의 [타입 없는 함수만의 결과](#python-규칙-팩)를 가를 실행을 할지만 정해 분석기에 넘긴다. 분석기 실행 인자, 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않는다(TC-1247). 대상 저장소의 설정은 분석 자료일 뿐 플랫폼 정책을 바꾸지 못한다.
 
 ### 기본 심각도
 
@@ -1960,8 +1967,16 @@ env.discover와 같은 규칙으로 모듈 선언에서 읽는다. 순서는 `py
 |---|---|
 | `codeye-python-ruff` v1 | `--isolated --no-respect-gitignore --select E711,E712,E713,E714,E721,E722,E9,F,B,BLE,PLE,ASYNC --ignore B905,B911,B912 --unfixable ALL`. 비교·bare except·IO/구문, pyflakes, bugbear, blind except, pylint 오류, async. 스타일 규칙과 S(flake8-bandit)는 고르지 않음. B905·B911·B912는 `strict=` 명시 요구라 제외 |
 | `codeye-python-mypy` v1 | `--config-file= --no-site-packages --explicit-package-bases --follow-imports=silent --check-untyped-defs --no-native-parser --disable-error-code=await-not-async --disable-error-code=name-defined --disable-error-code=no-redef --disable-error-code=str-format`. `--no-native-parser`는 비 ASCII 줄에서 native parser의 열이 틀려서 |
+
 | `codeye-python-pyright` v1 | `config=codeye-managed typeCheckingMode=standard`, `reportAssertAlwaysTrue`·`reportRedeclaration`·`reportUndefinedVariable`·`reportUnsupportedDunderAll`·`reportUnusedExpression`을 `none` |
 | `codeye-python-bandit` v1 | `--ini=codeye-managed --skip B101,B105,B106,B107,B613`. B101 assert는 pytest assert마다 나옴, B105~B107은 메시지에 값 자체가 들어감(비밀값은 gitleaks가 다룸), B613은 ruff PLE2502와 같은 구성 |
+
+**타입 없는 함수만의 결과(`mypy.check.typed`).** mypy 선택의 `--check-untyped-defs`는 저장소의 mypy가 보통 검사하지 않는 타입 없는 함수 본문도 검사한다([A177](DECISIONS.md)).
+
+- 작업에 `tool_options`가 있고 저장소의 mypy 설정이 어딘가에서 그 본문을 검사하지 않으면, 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행을 한 번 더 한다.
+- 이 실행에 없는 결과는 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 보고서는 그 모듈의 저장소 설정이 `check_untyped_defs`를 켜지 않았으면 이 결과를 참고 "추가 검사"로 접는다.
+- 이 실행은 작업의 남은 시간을 나눠 쓰고, 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로, 시간 초과·잘린 출력·정리 불확실로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 오류 코드로 끝나면 아무것도 표시하지 않고 작업은 그대로다.
+- 옵션을 뺀 실행은 옵션을 켠 실행에 없는 결과를 내지 않았다(mypy 2.4.1, 다섯 프로젝트).
 
 ### Python 엔진 중복
 

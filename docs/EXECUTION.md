@@ -416,6 +416,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
    - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 AI 코드 검토의 보기와 보고서 생성기의 분류에 쓰인다.
    - 기록은 result manifest의 `repository_settings`에 남는다.
    - 작업에 `tool_settings: true`가 있으면 저장소의 도구 설정 파일(ruff·clippy·gitleaks·타입 검사기 등)을 실행하지 않고 자료로 읽어 result manifest의 `tool_settings`에 싣는다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)). 보고서의 표시 등급에만 쓰인다.
+   - `tool_options: true`도 있으면 그 기록이 옵션 판(`edition: 2`)이고 mypy 관찰에 `extra_option`이 실릴 수 있다([A177](DECISIONS.md)). 에이전트는 `tool_settings`와 함께일 때만 이 표지를 넘긴다. 이전 controller는 이 표지를 싣지 않아 이전 기록을 받는다.
    - 설정 파일은 소스 내용 digest에, 스위치는 분석 환경 digest의 작업 필드에 들어 생략 판단에 반영된다.
 5. `Plan` → `task_created` × n → `run_advance running`.
 6. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태.

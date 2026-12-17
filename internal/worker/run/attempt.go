@@ -19,6 +19,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/toolsettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -62,6 +63,10 @@ type attempt struct {
 	// settings is the repository settings record of the attempt
 	// (settings.go); it goes into the result manifest.
 	settings reposettings.Record
+	// tools is the record of the repository's analyzer configuration
+	// files when the job asks for it (tool_settings); it goes into the
+	// result manifest.
+	tools *toolsettings.Record
 
 	manifestClientID string
 }
@@ -355,6 +360,15 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
 	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, RawConfidence: job.ToolSettings, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
+	if job.ToolSettings {
+		rec := toolsettings.Make(a.snapshot, job.ToolOptions)
+		a.tools = &rec
+		if job.ToolOptions {
+			// The record decides only which facts an analyzer records for
+			// the report (mypy's extra_option), never what it checks.
+			ajob.ToolOptions, ajob.MypyTypedPass = true, rec.MypyLeavesUntyped()
+		}
+	}
 	// The repository's settings file narrows the analysis (settings.go);
 	// a run where nothing of it applies keeps the job unchanged.
 	var settings *reposettings.Applied

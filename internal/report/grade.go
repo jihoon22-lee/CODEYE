@@ -322,8 +322,17 @@ func computeAreas(r Report) *AreaCounts {
 	return a
 }
 
+// mypyFile is what the repository's mypy configuration says for one file
+// (toolsettings.Setting.MypyFor), kept per path while grading.
+type mypyFile struct {
+	found, untyped, ignored bool
+	off                     []string
+}
+
 // gradeContext is what grading reads besides the observation itself.
 type gradeContext struct {
+	// mypy holds the answer of the mypy configuration per file path.
+	mypy map[string]mypyFile
 	// tools is the repository's configuration record; nil when the run has
 	// none (a worker or job without it): the rules that need it do not
 	// apply and the results stay on the default list.
@@ -349,7 +358,7 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Findings {
 		byID[r.Findings[i].ID] = &r.Findings[i]
 	}
-	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
+	c := gradeContext{tools: tools, mypy: map[string]mypyFile{}, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
 	// The diagnostics of a task are folded for its compiler version only
 	// when the report shows both versions on that task's gap line: the same
 	// condition decides the line and the grade.
@@ -598,17 +607,58 @@ func (c gradeContext) repository(o Observation, path string) string {
 		return ""
 	}
 	uses := func(tool string) bool { return len(t.Applies(tool, path)) > 0 }
+	// An options edition record also says which checks the repository's
+	// configuration turns on and off (A177); an earlier record says only
+	// that the checker is set up.
+	options := t.Edition == toolsettings.OptionsEdition
 	switch o.Tool {
 	case eslint.TypedAnalyzerID:
-		if !uses(toolsettings.ESLint) {
+		// Type-checked rules run only where the repository's ESLint setup
+		// turns them on; a configuration without that sign runs none.
+		settings := t.Applies(toolsettings.ESLint, path)
+		if len(settings) == 0 || options && !slices.ContainsFunc(settings, func(s toolsettings.Setting) bool {
+			return slices.Contains(s.Options, toolsettings.OptionTypeChecked)
+		}) {
 			return RefExtraCheck
 		}
 	case python.PyrightID:
-		if !uses(toolsettings.Pyright) {
+		s, ok := t.Pyright(path)
+		if !ok {
 			return RefExtraCheck
+		}
+		if options && slices.Contains(s.Off, o.RuleID) {
+			return RefRepositoryOff
 		}
 	case python.MypyID:
 		if !uses(toolsettings.Mypy) {
+			return RefExtraCheck
+		}
+		if !options {
+			break
+		}
+		m, ok := c.mypy[path]
+		if !ok {
+			// Once per file: the configuration and its module sections
+			// are the same for every result of the file.
+			s, dir, found := t.Mypy(path)
+			m = mypyFile{found: found}
+			if found {
+				// A file the configuration's module sections cannot be
+				// matched for is treated like one whose configuration
+				// could not be read.
+				m.off, m.untyped, m.ignored, m.found = s.MypyFor(path, dir)
+			}
+			if c.mypy != nil {
+				c.mypy[path] = m
+			}
+		}
+		if !m.found {
+			return RefExtraCheck
+		}
+		if m.ignored || slices.Contains(m.off, o.RuleID) {
+			return RefRepositoryOff
+		}
+		if o.extraOption == obsdoc.ExtraOptionCheckUntypedDefs && !m.untyped {
 			return RefExtraCheck
 		}
 	case "go.errcheck":
