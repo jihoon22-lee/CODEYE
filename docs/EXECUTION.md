@@ -87,11 +87,13 @@ AI 검토가 문제로 본 후보 하나에 대해, 모델이 쓴 테스트 한 
 
 | 언어 | 놓는 곳과 이름 | 실행 | 인용한 줄의 실행 |
 |---|---|---|---|
-| Go | 인용한 파일의 디렉터리에 같은 패키지의 `codeye_reproduction_test.go`, `TestCodeyeReproduction` | 모듈 디렉터리에서 `go test -json -vet=off -count=1 -run '^TestCodeyeReproduction$' -covermode=set -coverprofile=… ./<패키지>`. 먼저 `go mod edit -json`으로 모듈 경로를 읽는다. 패키지 경로에 `...`가 있으면 wildcard가 되므로 실행하지 않는다 | cover profile의 블록에서, 같은 바이너리로 기준 테스트(`TestCodeyeReproductionBaseline`)만 실행했을 때도 실행된 줄을 뺀다. 변수 초기화·`init`·`TestMain`이 실행한 줄은 빠진다 |
-| Python | 모듈의 테스트 디렉터리(`tests` 또는 모듈 루트)에 `test_codeye_reproduction.py`. 모듈이 pytest를 쓰면 함수 `test_codeye_reproduction`, 아니면 `CodeyeReproductionTest.test_codeye_reproduction` | 플랫폼의 고정 감싸개를 거쳐 `-m pytest … ./<파일>::test_codeye_reproduction`(JUnit XML) 또는 `-m unittest -v <모듈>.CodeyeReproductionTest.test_codeye_reproduction` | 감싸개가 플랫폼 테스트 함수가 실행 중인 동안에만 인용한 파일의 함수 본문에서 실행된 인용한 줄을 기록한다(`sys.monitoring`, 3.12 전은 trace 함수). import·수집 때 실행된 줄은 빠진다 |
-| JS/TS | 인용한 파일 옆에 같은 확장자의 `codeye-reproduction.test.<확장자>`, 테스트 이름 `codeye reproduction` | jest·vitest는 모듈의 npm 스크립트에 `./`로 시작하는 파일 경로 하나와 이름 패턴을 넘기고 JSON 보고를 쓰게 한다. `node --test`는 node로 직접 실행하고(파일은 절대 경로) TAP을 읽는다 | jest는 V8 coverage(istanbul 형식, 함수 안의 문장만), vitest는 `@vitest/coverage-v8`이 설치된 모듈에서만, `node --test`는 `NODE_V8_COVERAGE`(스크립트 최상위 범위 제외). 같은 import를 가진 기준 테스트만 실행했을 때도 실행된 줄을 뺀다 |
+| Go | 인용한 파일의 디렉터리에 같은 패키지의 `codeye_reproduction_test.go`, `TestCodeyeReproduction` | 모듈 디렉터리에서 `go test -json -vet=off -count=1 -run '^TestCodeyeReproduction$' -covermode=set -coverprofile=… ./<패키지>`. 먼저 `go mod edit -json`으로 모듈 경로를 읽는다. 패키지 경로에 `...`가 있으면 wildcard가 되므로 실행하지 않는다 | cover profile의 블록에서, 같은 패키지로 기준 테스트(`TestCodeyeReproductionBaseline`)만 실행했을 때도 실행된 줄을 뺀다. 변수 초기화·`init`·`TestMain`이 실행한 줄은 빠진다 |
+| Python | 모듈의 테스트 디렉터리(`tests` 또는 모듈 루트)에 `test_codeye_reproduction.py`. 모듈이 pytest를 쓰면 함수 `test_codeye_reproduction`, 아니면 `CodeyeReproductionTest.test_codeye_reproduction` | 플랫폼의 고정 감싸개를 거쳐 `-m pytest … ./<파일>::test_codeye_reproduction`(JUnit XML) 또는 `-m unittest -v <모듈>.CodeyeReproductionTest.test_codeye_reproduction` | 감싸개가 인용한 파일의 함수 본문에서 실행된 인용한 줄 가운데, 같은 스레드의 호출 사슬을 거슬러 올라가 모듈 본문(`<module>`)을 거치지 않고 플랫폼 테스트 함수에 닿는 줄만 기록한다(`sys.monitoring`, 3.12 전은 trace 함수). import·수집 때, 테스트 본문의 import가 실행한 모듈 본문에서, 다른 스레드에서 실행된 줄은 빠진다. 테스트가 부르는 코루틴과 생성기는 센다 |
+| JS/TS | 인용한 파일 옆에 같은 확장자의 `codeye-reproduction.test.<확장자>`, 테스트 이름 `codeye reproduction` | jest·vitest는 모듈의 npm 스크립트에 `./`로 시작하는 파일 경로 하나와 이름 패턴을 넘기고 JSON 보고를 쓰게 한다. `node --test`는 node로 직접 실행하고(파일은 절대 경로) TAP을 읽는다 | jest는 V8 coverage(istanbul 형식, 함수 안의 문장만), vitest는 `@vitest/coverage-v8`이 설치된 모듈에서만, `node --test`는 `NODE_V8_COVERAGE`(스크립트 최상위 범위 제외). 같은 import를 가진 기준 테스트만 실행했을 때도 실행된 줄을 뺀다. 기준 테스트가 인용한 파일을 불러오지 않았으면(테스트 본문의 `await import()`) 뺄 줄이 없다 |
 
-- **실행.** 실행마다 3분 상한이고 출력 한도는 기존 테스트와 같다. 같은 테스트를 두 번 실행하고, Go와 JS/TS는 첫 실행이 인용한 줄에 닿았을 때 기준 테스트를 한 번 실행한다(`reproduce.baseline`).
+- **실행.** 실행마다 3분 상한이고 출력 한도는 기존 테스트와 같다. 순서는 격리 확인, 준비(Go 모듈 읽기, Python·JS 모양 확인), 기준 테스트(Go·JS/TS, `reproduce.baseline`), 첫 실행, 두 번째 실행이다. 기준 테스트는 모델의 테스트가 실행되기 전에 돌아, 그 테스트가 남긴 것이 기준에 들지 않는다.
+- **실행별 디렉터리.** 실행마다 작업 디렉터리 아래 자기 디렉터리(`run-0`·`run-1`·`run-2`, 준비는 `prepare`)를 실행 직전에 비우고 만든다. 그 안에 HOME·TMPDIR, Go의 GOPATH와 설정, 보고·coverage 파일, Python 감싸개를 둔다. Go 빌드 캐시와 모듈 캐시는 내용으로 키를 정하므로 함께 쓴다.
+- **바로 판정.** 모든 실행은 끝나는 즉시 정리 불확실·취소·제한시간·기록 실패를 판정한다. 준비 단계가 0으로 끝나고 쓸 수 있는 답을 냈어도 정리가 불확실하면 `cleanup_uncertain`이다.
 - **판정.** 아래 순서로 처음 걸린 것이 결과다. `reproduced`만 재현이고 나머지는 모두 후보의 판정을 그대로 둔다.
 
 | 확인 | 작업 상태 | 결과 코드 |
@@ -110,12 +112,13 @@ AI 검토가 문제로 본 후보 하나에 대해, 모델이 쓴 테스트 한 
 | 제한시간 | `timed_out` | `reproduction_timeout` |
 | 모두 통과 | `succeeded` | `reproduced` |
 
-- **작업 사본 비교.** 실행 전 상태와 각 실행(첫 실행, 기준 테스트, 두 번째 실행) 뒤를 비교한다. 작업 사본을 뿌리로 한 `os.Root`로 읽는다.
+- **작업 사본 비교.** 실행 전 상태와 각 실행(기준 테스트, 첫 실행, 두 번째 실행) 뒤를 비교한다. 작업 사본을 뿌리로 한 `os.Root`로 읽는다.
   - manifest에 있는 모든 파일의 장치·inode·크기·모드·수정 시각·변경 시각(ctime)을 비교한다. 내용을 쓰거나 바꿔 넣거나 모드를 바꾸면 변경 시각이 움직이고, 프로세스는 그것을 되돌리지 못한다. 파일 수는 20만 개까지다.
   - 그 파일들이 있는 모든 디렉터리의 이름 목록을 비교한다. 디렉터리가 링크나 FIFO 같은 다른 것으로 바뀌면 변경이다.
   - 인용한 파일의 디렉터리에 있는 manifest 파일은 실행 전과 뒤에 내용(SHA-256)도 manifest와 비교한다. 실행 전에 이미 다르면 실행하지 않는다.
   - 플랫폼이 쓴 테스트 파일과 기준 파일은 쓴 내용의 SHA-256과 비교한다. 두 번째 실행은 첫 실행과 같은 글을 실행한다.
   - 비교하지 않는 것: manifest에 없는 디렉터리 안(예: 의존성 준비가 만든 `node_modules`, 캐시), manifest에서 제외된 항목.
+- **실행 사이에 남는 것.** 실행별 디렉터리 밖에서 서비스 계정이 쓸 수 있는 곳은 실행 사이에 그대로다. 작업 디렉터리 자체(`run-*`의 부모)와 앞선 실행의 기록 파일, Go 빌드·모듈 캐시, 의존성 캐시, manifest에 없는 작업 사본 디렉터리(`node_modules` 등), `/tmp`·`/var/tmp` 같은 절대 경로다. 기준 실행과 첫 실행이 이런 곳으로 상태를 주고받는 저장소(예: 두 번째 실행부터 인용한 코드를 부르는 초기화)는 잘못된 `reproduced`를 얻을 수 있다. mount namespace로 이를 막는 일은 아직 하지 않는다.
 - 그 밖의 사유:
   - `reproduction_workspace_too_large`(실행 전, `unsupported`): 인용한 파일의 디렉터리를 모두 해시할 수 없다(파일 512개 또는 64 MiB 초과, manifest 해시가 없는 파일). 또는 작업 사본의 파일·이름이 20만 개를 넘는다.
   - `reproduction_test_path_unsafe`(`unsupported`): 패키지 경로가 Go wildcard(`...`)가 되거나 unittest 이름이 옵션처럼 읽힌다.
@@ -128,7 +131,7 @@ AI 검토가 문제로 본 후보 하나에 대해, 모델이 쓴 테스트 한 
   - 모두 실행별 작업 디렉터리를 뿌리로 한 `os.Root`로 읽고, 링크가 아닌 일반 파일이며 8 MiB 이하여야 한다.
   - V8 coverage 디렉터리는 항목 64개, 합계 32 MiB까지다. JUnit XML은 요소 깊이 16, 테스트 케이스 1000개까지 읽는다. Python 줄 기록은 인용한 줄 안의 정수 80개까지다. istanbul·V8 좌표는 2^30 이하의 바른 범위여야 한다.
   - 그렇지 않으면 보고는 `reproduction_test_not_run`, 줄 실행 기록은 `reproduction_reach_unavailable`이다.
-- **한계.** 줄 실행 기록과 통과 보고는 모델이 쓴 코드가 도는 프로세스 안에서 만들어진다. TAP과 unittest 결과는 테스트가 쓰는 출력 스트림에서 읽는다. 실수는 잡지만 일부러 꾸민 기록은 막지 못한다. 정적 검사는 보조 검사이고 실수를 설명하는 데 쓴다. 단언이 주장과 맞는지는 플랫폼이 확인하지 못한다. Python 3.12 전의 trace 함수 경로는 이 기계에서 시험하지 않았다. 노드에서 이 테스트가 읽을 수 있는 것은 [보안](SECURITY.md#소스와-네트워크)에 있다.
+- **한계.** 줄 실행 기록과 통과 보고는 모델이 쓴 코드가 도는 프로세스 안에서 만들어진다. TAP과 unittest 결과는 테스트가 쓰는 출력 스트림에서 읽고, Python 줄 기록은 같은 프로세스의 감싸개가 만든다(테스트가 `sys.modules`·`gc`로 감싸개의 상태를 바꿀 수 있다). 실수는 잡지만 일부러 꾸민 기록은 막지 못한다. 테스트가 직접 띄운 스레드·프로세스에서 실행된 Python 줄은 세지 않으므로 그런 재현은 `reproduction_reach_missing`이 된다. 정적 검사는 보조 검사이고 실수를 설명하는 데 쓴다. 단언이 주장과 맞는지는 플랫폼이 확인하지 못한다. Python 3.12 전의 trace 함수 경로는 이 기계에서 시험하지 않았다. 노드에서 이 테스트가 읽을 수 있는 것은 [보안](SECURITY.md#소스와-네트워크)에 있다.
 
 ## Native 실행기
 
