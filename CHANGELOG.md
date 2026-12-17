@@ -4,12 +4,14 @@
 
 | 영역 | 달라진 점 |
 |---|---|
+| 문서 | v0.2.6의 기본 목록 설명을 바로잡았다. 배포팩에 든 변경 이력은 기본 목록이 저장소의 lint 설정이 켠 검사만 보인다고 적었지만, 타입 정보를 쓰지 않는 ESLint 규칙은 저장소 설정을 보지 않고 기본 목록에 나온다. 제품 동작은 바뀌지 않는다. [A177](docs/DECISIONS.md) |
+| 평가 | 알려진 결함 37개 가운데 일반 규칙으로 찾을 수 있는 것을 다시 셌다. 4개이고 모두 심각도가 낮다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#일반-규칙으로-찾을-수-있는-결함의-수2026-12-18) |
 
 ## v0.2.6 · 2026-12-18
 
 모델 없이 받는 도구 분석의 결과를 고친 배포판이다.
 
-- 정적 분석 기본 목록이 저장소의 lint 설정이 켠 검사만 보인다. 소유자 프로젝트 여섯 개를 다시 실행해 253건이 39건이 된 것을 확인했다. 나머지는 참고 묶음에 있다.
+- 저장소가 끈 mypy·pyright 규칙, CODEYE가 추가한 옵션으로만 나온 mypy 결과, 타입 정보를 쓰는 규칙을 켜지 않은 저장소의 type-aware ESLint 결과가 참고로 갔다. 소유자 프로젝트 여섯 개를 다시 실행해 253건이 39건이 된 것을 확인했다. 나머지는 참고 묶음에 있다.
 - 기존 테스트가 서비스 계정으로, 짧은 임시 폴더에서 실행되어 실행 방식 탓의 실패가 줄었다. `tsconfig.json`이 없는 JS 프로젝트와 실행기를 이름으로 부르는 스크립트도 실행된다.
 - cgo가 필요한 Go 패키지와, 생성 파일이 없는 TypeScript 모듈이 분석 결과를 받는다.
 
@@ -17,7 +19,7 @@ DB migration은 26, 보고서 생성기는 38, 검토 지침은 2.15.0이다. [�
 
 | 영역 | 달라진 점 |
 |---|---|
-| 기본 목록 | 정적 분석 기본 목록에는 저장소의 lint 설정이 켠 검사만 남는다. type-aware ESLint는 설정에 타입 정보를 쓰는 규칙이 있을 때만 기본 목록이다. mypy와 pyright는 저장소가 끈 규칙을 "저장소가 끈 규칙"으로, CODEYE가 `--check-untyped-defs`를 더해서만 나온 mypy 결과를 "추가 검사"로 접는다. 아무것도 지우지 않는다. 소유자 프로젝트 여섯 개의 재실행에서 253건이 39건이 되었다. [기본 목록과 참고](docs/REPORT.md#기본-목록과-참고) · [A177](docs/DECISIONS.md) · [측정](docs/EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18) |
+| 기본 목록 | type-aware ESLint·mypy·pyright 결과의 등급이 저장소의 설정을 더 자세히 따른다. type-aware ESLint는 설정에 타입 정보를 쓰는 규칙이 있을 때만 기본 목록이다. mypy와 pyright는 저장소가 끈 규칙을 "저장소가 끈 규칙"으로, CODEYE가 `--check-untyped-defs`를 더해서만 나온 mypy 결과를 "추가 검사"로 접는다. 아무것도 지우지 않는다. 소유자 프로젝트 여섯 개의 재실행에서 253건이 39건이 되었다. [기본 목록과 참고](docs/REPORT.md#기본-목록과-참고) · [A177](docs/DECISIONS.md) · [측정](docs/EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18) |
 | 기존 테스트 실행 | 테스트가 root가 아니라 서비스 계정의 uid·gid로 실행되어, 파일 권한을 보는 테스트가 실패하지 않는다. 테스트는 PID 1이 아니고 `USER`를 받는다. 짧은 임시 폴더(`<state>/agent/t/…`)를 써서 UNIX 소켓 테스트가 `AF_UNIX path too long`으로 실패하지 않는다. reporter를 정하지 않은 `node --test`의 결과를 읽는다. 테스트가 없는 unittest는 `no_tests_executed`로 남는다. 낮은 Go toolchain과 설치되지 않은 Playwright 브라우저는 그 사유로 남는다. util-linux 2.36 미만 노드는 전처럼 실행하고 `test_ran_as_namespace_root`를 남긴다. [기존 테스트 실행](docs/EXECUTION.md#기존-테스트-실행) · [A178](docs/DECISIONS.md) |
 | JS/TS 테스트 실행 | npm·yarn 1로 받은 의존성에 `node_modules/.bin`이 생긴다. `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 테스트 스크립트가 `vitest: not found`로 실패하지 않는다. lifecycle script는 그대로 실행하지 않는다. 작업 사본 밖을 가리키는 실행 링크는 다른 링크처럼 지우고 기록한다. `tsconfig.json`이 없는 JS 프로젝트도 실행할 테스트 스크립트가 있으면 의존성을 받는다. 이전에는 이런 프로젝트의 테스트가 `test_dependencies_unavailable`로 끝났다. [JS/TS 받기](docs/ANALYZERS.md#jsts-의존성-받기) · [A175](docs/DECISIONS.md) · [A176](docs/DECISIONS.md) |
 | JS/TS 분석 | 빌드 때 만드는 생성 파일처럼 저장소 안에서 찾지 못한 import가 있어도 tsc와 type-aware ESLint 작업이 `failed`로 끝나지 않는다. 그 파일을 import한 파일과, 그 파일을 상대 경로로 가져오는 파일만 판단하지 않고 나머지 파일의 결과는 그대로 낸다. 보고서에는 없는 모듈마다 "저장소 안에서 찾지 못한 모듈" 한 줄이 생긴다. 검사한 파일의 절반을 넘게 영향을 받으면 전처럼 실패한다. 없는 패키지는 전처럼 공백이다. 이 저장소의 웹 모듈은 tsc가 `failed`에서 `succeeded`로, type-aware ESLint는 관찰 0건에서 1,110건이 되었다. [A180](docs/DECISIONS.md) |
