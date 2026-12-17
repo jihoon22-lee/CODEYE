@@ -322,8 +322,17 @@ func computeAreas(r Report) *AreaCounts {
 	return a
 }
 
+// mypyFile is what the repository's mypy configuration says for one file
+// (toolsettings.Setting.MypyFor), kept per path while grading.
+type mypyFile struct {
+	found, untyped, ignored bool
+	off                     []string
+}
+
 // gradeContext is what grading reads besides the observation itself.
 type gradeContext struct {
+	// mypy holds the answer of the mypy configuration per file path.
+	mypy map[string]mypyFile
 	// tools is the repository's configuration record; nil when the run has
 	// none (a worker or job without it): the rules that need it do not
 	// apply and the results stay on the default list.
@@ -349,7 +358,7 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Findings {
 		byID[r.Findings[i].ID] = &r.Findings[i]
 	}
-	c := gradeContext{tools: tools, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
+	c := gradeContext{tools: tools, mypy: map[string]mypyFile{}, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
 	// The diagnostics of a task are folded for its compiler version only
 	// when the report shows both versions on that task's gap line: the same
 	// condition decides the line and the grade.
@@ -627,15 +636,26 @@ func (c gradeContext) repository(o Observation, path string) string {
 		if !options {
 			break
 		}
-		s, dir, ok := t.Mypy(path)
+		m, ok := c.mypy[path]
 		if !ok {
+			// Once per file: the configuration and its module sections
+			// are the same for every result of the file.
+			s, dir, found := t.Mypy(path)
+			m = mypyFile{found: found}
+			if found {
+				m.off, m.untyped, m.ignored = s.MypyFor(path, dir)
+			}
+			if c.mypy != nil {
+				c.mypy[path] = m
+			}
+		}
+		if !m.found {
 			return RefExtraCheck
 		}
-		off, untyped, ignored := s.MypyFor(path, dir)
-		if ignored || slices.Contains(off, o.RuleID) {
+		if m.ignored || slices.Contains(m.off, o.RuleID) {
 			return RefRepositoryOff
 		}
-		if o.extraOption == obsdoc.ExtraOptionCheckUntypedDefs && !untyped {
+		if o.extraOption == obsdoc.ExtraOptionCheckUntypedDefs && !m.untyped {
 			return RefExtraCheck
 		}
 	case "go.errcheck":

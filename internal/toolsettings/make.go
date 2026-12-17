@@ -3,6 +3,7 @@ package toolsettings
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path"
@@ -57,7 +58,13 @@ func Make(s source.Snapshot, options bool) Record {
 				continue
 			}
 		}
-		rec.Unread = append(rec.Unread, Unread{Path: e.Path, Reason: ReasonMalformed})
+		reason := ReasonMalformed
+		if errors.Is(err, errTooMany) {
+			// More than a record keeps: unread as a whole, like a file over
+			// the size bound, never kept in part.
+			reason = ReasonTooLarge
+		}
+		rec.Unread = append(rec.Unread, Unread{Path: e.Path, Reason: reason})
 	}
 	sortRecord(&rec)
 	return rec

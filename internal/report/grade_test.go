@@ -1088,3 +1088,25 @@ func TestPyrightRulesTurnedOffAndTheMarkIsNotStored(t *testing.T) {
 		t.Errorf("stored observation %s %v", b, err)
 	}
 }
+
+// TC-1482: the mypy configuration is matched once per file, not per
+// result: grading many results of a few files with many module sections
+// looks the configuration up once for each file (a lookup stores its
+// answer), so the work grows with files × sections, not results × sections.
+func TestMypyConfigurationOncePerFile(t *testing.T) {
+	var modules []toolsettings.Module
+	for i := range 200 {
+		modules = append(modules, toolsettings.Module{Patterns: []string{fmt.Sprintf("pkg.m%d.*", i), "pkg.*.gen"}, Off: []string{"misc"}})
+	}
+	rec := optionsRecord(toolsettings.File{Path: "pyproject.toml", Settings: []toolsettings.Setting{{Tool: toolsettings.Mypy, Modules: modules}}})
+	c := gradeContext{tools: rec, mypy: map[string]mypyFile{}, triage: map[string]string{}, top: map[string]bool{}}
+	for i := range 5000 {
+		o := gradeObs(fmt.Sprintf("m%d", i), "python.mypy", "mypy", "misc", fmt.Sprintf("pkg/m%d/a.py", i%20), i+1)
+		if got := c.observation(o); got != RefRepositoryOff {
+			t.Fatalf("%s: %q", o.ID, got)
+		}
+	}
+	if len(c.mypy) != 20 {
+		t.Errorf("lookups %d, want one per file (20)", len(c.mypy))
+	}
+}

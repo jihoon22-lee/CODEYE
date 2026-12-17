@@ -234,7 +234,7 @@ func (s Setting) valid(options bool) bool {
 	}
 	for _, m := range s.Modules {
 		n += len(m.Patterns) + len(m.Off) + len(m.Options)
-		if len(m.Patterns) == 0 || len(m.Off)+len(m.Options) == 0 || !allText(m.Patterns, mypyModulePattern.MatchString) || !allText(m.Off, ruleText.MatchString) ||
+		if len(m.Patterns) == 0 || len(m.Off)+len(m.Options) == 0 || !allText(m.Patterns, ValidModulePattern) || !allText(m.Off, ruleText.MatchString) ||
 			!sortedSet(m.Off) || !sortedSet(m.Options) || !allText(m.Options, func(o string) bool {
 			return o == OptionCheckUntypedDefs || o == OptionNoCheckUntypedDefs || o == OptionIgnoreErrors
 		}) || slices.Contains(m.Options, OptionCheckUntypedDefs) && slices.Contains(m.Options, OptionNoCheckUntypedDefs) {

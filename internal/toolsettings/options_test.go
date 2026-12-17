@@ -1,6 +1,8 @@
 package toolsettings
 
 import (
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -239,5 +241,61 @@ func TestOptionsEdition(t *testing.T) {
 	}
 	if err := (Record{Edition: 3, Files: []File{}, Unread: []Unread{}}).Validate(); err == nil {
 		t.Error("unknown edition")
+	}
+}
+
+// TC-1478: the configuration text comes from the analysed repository. A
+// mypy configuration up to MaxEntries kept entries is read; one over it is
+// refused as a whole while it is read (errTooMany, unread as too_large),
+// never kept in part. Repeated patterns and codes are kept once, a pattern
+// longer than the record's value bound is not kept, and matching a long
+// many-star pattern against a long module name stays bounded.
+func TestMypyConfigurationBounds(t *testing.T) {
+	codesText := func(n int) string {
+		list := make([]string, n)
+		for i := range list {
+			list[i] = fmt.Sprintf("c%d", i)
+		}
+		return strings.Join(list, ", ")
+	}
+	if got, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\ndisable_error_code = "+codesText(MaxEntries)+"\n"), true); err != nil || len(got[0].Off) != MaxEntries {
+		t.Errorf("at the bound: %v", err)
+	}
+	for _, text := range []string{
+		"[mypy]\ndisable_error_code = " + codesText(MaxEntries+1) + "\n",
+		"[mypy]\ndisable_error_code = c0\n" + strings.Repeat("    c1\n", MaxEntries+1),
+		strings.Repeat("[mypy-a]\nignore_errors = True\n", MaxEntries),
+	} {
+		if _, err := parseFile("mypy.ini", "mypy.ini", []byte(text), true); !errors.Is(err, errTooMany) {
+			t.Errorf("over the bound (%d bytes): %v", len(text), err)
+		}
+	}
+	var toml strings.Builder
+	toml.WriteString("[tool.mypy]\n")
+	for range MaxEntries {
+		toml.WriteString("[[tool.mypy.overrides]]\nmodule = \"a\"\nignore_errors = true\n")
+	}
+	if _, err := parseFile("pyproject.toml", "pyproject.toml", []byte(toml.String()), true); !errors.Is(err, errTooMany) {
+		t.Errorf("pyproject over the bound: %v", err)
+	}
+	got, err := parseFile("mypy.ini", "mypy.ini", []byte("[mypy]\ndisable_error_code = misc, misc, index\n[mypy-a.*, a.*, "+strings.Repeat("x.", 300)+"y]\nignore_errors = 1\n"), true)
+	if err != nil || !reflect.DeepEqual(got[0].Off, []string{"index", "misc"}) || !reflect.DeepEqual(got[0].Modules[0].Patterns, []string{"a.*"}) {
+		t.Errorf("repeats and long pattern: %+v %v", got, err)
+	}
+	long := strings.TrimSuffix(strings.Repeat("*.", 63), ".") + ".z"
+	name := strings.TrimSuffix(strings.Repeat("a.", 4000), ".")
+	if !ValidModulePattern(long) || moduleMatch(long, name) || !moduleMatch(long, name+".z") {
+		t.Error("many-star pattern")
+	}
+	for _, c := range []struct {
+		pattern, name string
+		want          bool
+	}{
+		{"a.b", "a.b", true}, {"a.b", "a.b.c", false}, {"a.b.*", "a.b", true}, {"a.b.*", "a.b.c.d", true}, {"a.b.*", "a.bc", false},
+		{"a.*.c", "a.x.c", true}, {"a.*.c", "a.x.y.c", true}, {"a.*.c", "a.c", false}, {"*", "anything.at.all", true}, {"a.*.c.*", "a.x.c.d", true},
+	} {
+		if got := moduleMatch(c.pattern, c.name); got != c.want {
+			t.Errorf("%s ~ %s: %v", c.pattern, c.name, got)
+		}
 	}
 }

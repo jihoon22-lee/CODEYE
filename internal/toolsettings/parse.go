@@ -90,12 +90,16 @@ func pyproject(b []byte, options bool) ([]Setting, error) {
 	ruff := Setting{Tool: Ruff}
 	seen := map[string]bool{}
 	mypy := &mypyReader{}
+	var sectionErr error
 	pyright := Setting{Tool: Pyright}
 	err := tomlEach(b, func(table string, _ bool, key string, v tomlValue) error {
 		switch {
 		case table == "tool.mypy" || strings.HasPrefix(table, "tool.mypy."):
 			seen[Mypy] = true
 			if options {
+				if sectionErr != nil {
+					return sectionErr
+				}
 				return mypy.tomlKey(table, key, v)
 			}
 		case table == "tool.pyright" || strings.HasPrefix(table, "tool.pyright."):
@@ -118,10 +122,13 @@ func pyproject(b []byte, options bool) ([]Setting, error) {
 				seen[strings.TrimPrefix(t, "tool.")] = true
 			}
 		}
-		if options && table == "tool.mypy.overrides" {
-			mypy.section(nil)
+		if options && table == "tool.mypy.overrides" && sectionErr == nil {
+			_, sectionErr = mypy.section(nil)
 		}
 	})
+	if err == nil {
+		err = sectionErr
+	}
 	if err != nil {
 		return nil, err
 	}

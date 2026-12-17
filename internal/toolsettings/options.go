@@ -3,6 +3,7 @@ package toolsettings
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
@@ -126,10 +127,26 @@ type mypyValues struct {
 }
 
 // mypyReader collects mypy's global section and its per-module sections in
-// file order.
+// file order. It counts what it keeps as it reads (sections, patterns,
+// codes) and stops past MaxEntries: a configuration over the bound is not
+// read at all (errTooMany), never taken as complete when read in part.
 type mypyReader struct {
 	global  mypyValues
 	modules []*mypyModule
+	entries int
+}
+
+// errTooMany: the file holds more than a record keeps (MaxEntries); the
+// file is unread (too_large), like a file over the size bound.
+var errTooMany = errors.New("too many entries")
+
+// count adds n kept entries and refuses the file past MaxEntries.
+func (r *mypyReader) count(n int) error {
+	r.entries += n
+	if r.entries > MaxEntries {
+		return errTooMany
+	}
+	return nil
 }
 
 type mypyModule struct {
@@ -138,10 +155,13 @@ type mypyModule struct {
 }
 
 // section starts a per-module section.
-func (r *mypyReader) section(patterns []string) *mypyModule {
+func (r *mypyReader) section(patterns []string) (*mypyModule, error) {
+	if err := r.count(1 + len(patterns)); err != nil {
+		return nil, err
+	}
 	m := &mypyModule{patterns: patterns}
 	r.modules = append(r.modules, m)
-	return m
+	return m, nil
 }
 
 // tomlKey reads a key of [tool.mypy] or of one [[tool.mypy.overrides]].
@@ -154,59 +174,70 @@ func (r *mypyReader) tomlKey(table, key string, v tomlValue) error {
 				if x.kind != kindTable {
 					return errMalformed
 				}
-				m := r.section(nil)
+				m, err := r.section(nil)
+				if err != nil {
+					return err
+				}
 				for k, val := range x.table {
-					if err := m.tomlKey(k, val); err != nil {
+					if err := m.tomlKey(r, k, val); err != nil {
 						return err
 					}
 				}
 			}
 			return nil
 		}
-		return r.global.tomlKey(key, v)
+		return r.global.tomlKey(r, key, v)
 	case "tool.mypy.overrides":
 		if len(r.modules) == 0 {
 			return errMalformed
 		}
-		return r.modules[len(r.modules)-1].tomlKey(key, v)
+		return r.modules[len(r.modules)-1].tomlKey(r, key, v)
 	}
 	return nil
 }
 
-func (m *mypyModule) tomlKey(key string, v tomlValue) error {
+func (m *mypyModule) tomlKey(r *mypyReader, key string, v tomlValue) error {
 	if key == "module" {
+		var list []string
 		switch v.kind {
 		case kindString:
-			m.patterns = append(m.patterns, v.text)
+			list = []string{v.text}
 		case kindArray:
-			list, ok := v.strings()
-			if !ok {
+			var ok bool
+			if list, ok = v.strings(); !ok {
 				return errMalformed
 			}
-			m.patterns = append(m.patterns, list...)
 		default:
 			return errMalformed
 		}
+		if err := r.count(len(list)); err != nil {
+			return err
+		}
+		m.patterns = append(m.patterns, list...)
 		return nil
 	}
-	return m.values.tomlKey(key, v)
+	return m.values.tomlKey(r, key, v)
 }
 
-func (mv *mypyValues) tomlKey(key string, v tomlValue) error {
+func (mv *mypyValues) tomlKey(r *mypyReader, key string, v tomlValue) error {
 	switch key {
 	case "disable_error_code":
+		var list []string
 		switch v.kind {
 		case kindString:
-			mv.off = append(mv.off, commaList(v.text)...)
+			list = commaList(v.text)
 		case kindArray:
-			list, ok := v.strings()
-			if !ok {
+			var ok bool
+			if list, ok = v.strings(); !ok {
 				return errMalformed
 			}
-			mv.off = append(mv.off, list...)
 		default:
 			return errMalformed
 		}
+		if err := r.count(len(list)); err != nil {
+			return err
+		}
+		mv.off = append(mv.off, list...)
 	case "check_untyped_defs", "strict", "ignore_errors":
 		if v.kind != kindScalar || v.text != "true" && v.text != "false" {
 			return errMalformed
@@ -240,16 +271,19 @@ func commaList(s string) []string {
 // mypyINI reads a mypy.ini, .mypy.ini or setup.cfg: the [mypy] section and
 // the [mypy-<patterns>] sections, as Python's configparser reads them
 // (key = value or key: value, indented continuation lines, # and ; comment
-// lines, booleans 1/yes/true/on and 0/no/false/off).
+// lines, booleans 1/yes/true/on and 0/no/false/off). Only the keys read are
+// kept, each line of them counted against MaxEntries as it is read.
 func mypyINI(b []byte) ([]Setting, error) {
 	r := &mypyReader{}
 	var cur *mypyValues
 	type entry struct {
-		key, value string
-		into       *mypyValues
+		key   string
+		parts []string
+		into  *mypyValues
 	}
 	var entries []*entry
 	var last *entry
+	lines := 0
 	for _, raw := range strings.Split(string(b), "\n") {
 		line := strings.TrimRight(raw, "\r")
 		trimmed := strings.TrimSpace(line)
@@ -258,7 +292,10 @@ func mypyINI(b []byte) ([]Setting, error) {
 			continue
 		case line[0] == ' ' || line[0] == '\t':
 			if last != nil {
-				last.value += "\n" + trimmed
+				if lines++; lines > MaxEntries {
+					return nil, errTooMany
+				}
+				last.parts = append(last.parts, trimmed)
 			}
 			continue
 		case strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]"):
@@ -268,7 +305,10 @@ func mypyINI(b []byte) ([]Setting, error) {
 			case name == "mypy":
 				cur = &r.global
 			case strings.HasPrefix(name, "mypy-"):
-				m := r.section(commaList(strings.TrimPrefix(name, "mypy-")))
+				m, err := r.section(commaList(strings.TrimPrefix(name, "mypy-")))
+				if err != nil {
+					return nil, err
+				}
 				cur = &m.values
 			}
 			continue
@@ -281,15 +321,28 @@ func mypyINI(b []byte) ([]Setting, error) {
 		if i < 0 {
 			continue
 		}
-		last = &entry{key: strings.TrimSpace(trimmed[:i]), value: strings.TrimSpace(trimmed[i+1:]), into: cur}
+		key := strings.TrimSpace(trimmed[:i])
+		switch key {
+		case "disable_error_code", "check_untyped_defs", "strict", "ignore_errors":
+		default:
+			continue
+		}
+		if lines++; lines > MaxEntries {
+			return nil, errTooMany
+		}
+		last = &entry{key: key, parts: []string{strings.TrimSpace(trimmed[i+1:])}, into: cur}
 		entries = append(entries, last)
 	}
 	for _, e := range entries {
 		switch e.key {
 		case "disable_error_code":
-			e.into.off = append(e.into.off, commaList(strings.ReplaceAll(e.value, "\n", ","))...)
-		case "check_untyped_defs", "strict", "ignore_errors":
-			switch strings.ToLower(e.value) {
+			list := commaList(strings.Join(e.parts, ","))
+			if err := r.count(len(list)); err != nil {
+				return nil, err
+			}
+			e.into.off = append(e.into.off, list...)
+		default:
+			switch strings.ToLower(strings.Join(e.parts, " ")) {
 			case "1", "yes", "true", "on":
 				e.into.set(e.key, true)
 			case "0", "no", "false", "off":
@@ -306,16 +359,25 @@ func mypyINI(b []byte) ([]Setting, error) {
 	return []Setting{s}, nil
 }
 
-// codes are the error codes of a list that a record keeps, sorted.
+// codes are the error codes of a list that a record keeps, sorted and
+// without repeats.
 func codes(list []string) []string {
+	seen := make(map[string]bool, len(list))
 	var out []string
 	for _, c := range list {
-		if c = strings.TrimSpace(c); ruleText.MatchString(c) {
+		if c = strings.TrimSpace(c); ruleText.MatchString(c) && !seen[c] {
+			seen[c] = true
 			out = append(out, c)
 		}
 	}
 	slices.Sort(out)
-	return slices.Compact(out)
+	return out
+}
+
+// ValidModulePattern is a mypy module pattern a record keeps: dotted names
+// and * parts, at most maxValue bytes.
+func ValidModulePattern(p string) bool {
+	return len(p) <= maxValue && mypyModulePattern.MatchString(p)
 }
 
 // setting is the mypy setting of the sections read. strict turns on
@@ -335,8 +397,10 @@ func (r *mypyReader) setting(options bool) (Setting, error) {
 	}
 	for _, m := range r.modules {
 		mod := Module{Off: codes(m.values.off)}
+		seen := make(map[string]bool, len(m.patterns))
 		for _, p := range m.patterns {
-			if p = strings.TrimSpace(p); mypyModulePattern.MatchString(p) && !slices.Contains(mod.Patterns, p) {
+			if p = strings.TrimSpace(p); ValidModulePattern(p) && !seen[p] {
+				seen[p] = true
 				mod.Patterns = append(mod.Patterns, p)
 			}
 		}
@@ -467,18 +531,38 @@ func moduleNames(p, dir string) []string {
 	return out
 }
 
-// moduleMatch is mypy's module pattern match: "a.b" names a.b, "a.b.*"
-// a.b and every module below it, and a * between parts any parts.
+// moduleMatch is mypy's module pattern match on dotted parts: "a.b" names
+// a.b, a trailing ".*" names the module and every module below it, and a *
+// part between others one or more parts ("a.*.c" names a.x.c and a.x.y.c).
+// It compares parts without regular expressions; a * part keeps one
+// backtrack point, so the work is bounded by the product of the two part
+// counts (both bounded by the record).
 func moduleMatch(pattern, name string) bool {
-	if rest, ok := strings.CutSuffix(pattern, ".*"); ok && !strings.Contains(rest, "*") {
-		return name == rest || strings.HasPrefix(name, rest+".")
+	pat, parts := strings.Split(pattern, "."), strings.Split(name, ".")
+	trailing := len(pat) > 1 && pat[len(pat)-1] == "*"
+	if trailing {
+		pat = pat[:len(pat)-1]
 	}
-	if !strings.Contains(pattern, "*") {
-		return name == pattern
+	pi, ni := 0, 0
+	star, starEnd := -1, 0
+	for ni < len(parts) {
+		switch {
+		case pi < len(pat) && pat[pi] == "*":
+			star, starEnd = pi, ni+1
+			pi, ni = pi+1, ni+1
+		case pi < len(pat) && pat[pi] == parts[ni]:
+			pi, ni = pi+1, ni+1
+		case pi == len(pat) && trailing:
+			// The rest is below the matched module.
+			return true
+		case star >= 0:
+			starEnd++
+			pi, ni = star+1, starEnd
+		default:
+			return false
+		}
 	}
-	expr := "^" + strings.ReplaceAll(regexp.QuoteMeta(pattern), `\*`, `.*`) + "$"
-	ok, err := regexp.MatchString(expr, name)
-	return err == nil && ok
+	return pi == len(pat)
 }
 
 // MypyLeavesUntyped reports a mypy configuration that leaves the bodies of
