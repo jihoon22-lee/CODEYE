@@ -25,9 +25,9 @@ import (
 // imports and body for one review candidate, writes next to the cited code in
 // the attempt work copy and runs itself (docs/EXECUTION.md#재현-테스트-실행,
 // A167). The test asserts the claimed faulty behaviour: only a pass of the
-// one named test, twice, that executed a cited line, with the cited
-// directory unchanged, is reproduced. Every other result keeps the
-// candidate's verdict and names why.
+// one named test, twice and with a zero exit, that executed a cited line
+// the test itself reached, with the work copy unchanged, is reproduced.
+// Every other result keeps the candidate's verdict and names why.
 
 // Outcome codes of a reproduction run. Reproduced is the only one that
 // reproduces; NotObserved is a test that ran and failed and refutes nothing.
@@ -39,6 +39,7 @@ const (
 	ReproductionNotBuildable     = "reproduction_package_not_buildable"
 	ReproductionNotRun           = "reproduction_test_not_run"
 	ReproductionSkipped          = "reproduction_test_skipped"
+	ReproductionExitNonZero      = "reproduction_runner_exit_nonzero"
 	ReproductionReachMissing     = "reproduction_reach_missing"
 	ReproductionReachUnavailable = "reproduction_reach_unavailable"
 	ReproductionUnstable         = "reproduction_unstable"
@@ -50,6 +51,7 @@ const (
 	ReproductionDependencies     = "reproduction_dependencies_unavailable"
 	ReproductionTool             = "reproduction_tool_unavailable"
 	ReproductionPathTaken        = "reproduction_test_path_taken"
+	ReproductionPathUnsafe       = "reproduction_test_path_unsafe"
 	ReproductionRequestInvalid   = "reproduction_request_invalid"
 )
 
@@ -71,24 +73,41 @@ const (
 	TestNotBuildable = "not_buildable"
 	// TestNotRun: the named test did not run, or other tests ran too.
 	TestNotRun = "not_run"
+	// TestExitNonZero: the report says passed but the runner exited non-zero.
+	TestExitNonZero = "exit_nonzero"
 )
 
 // The fixed test names and the limits of a request.
 const (
-	ReproductionTestName = "codeye reproduction"
-	goReproductionName   = "TestCodeyeReproduction"
-	pyReproductionName   = "test_codeye_reproduction"
-	pyReproductionClass  = "CodeyeReproductionTest"
-	maxReproductionBody  = 16 << 10
-	maxReproductionLines = 80
-	maxImports           = 32
-	maxImportBytes       = 200
-	maxHashedFiles       = 512
-	maxHashedBytes       = 64 << 20
-	maxCoverageFiles     = 64
-	maxCoverageBytes     = 32 << 20
-	reproductionScratch  = "reproduce"
+	ReproductionTestName     = "codeye reproduction"
+	reproductionBaselineName = "codeye reproduction baseline"
+	goReproductionName       = "TestCodeyeReproduction"
+	goBaselineName           = "TestCodeyeReproductionBaseline"
+	pyReproductionName       = "test_codeye_reproduction"
+	pyReproductionClass      = "CodeyeReproductionTest"
+	maxReproductionBody      = 16 << 10
+	maxReproductionLines     = 80
+	maxImports               = 32
+	maxImportBytes           = 200
+	maxHashedFiles           = 512
+	maxHashedBytes           = 64 << 20
+	maxStateEntries          = 200_000
+	maxCoverageFiles         = 64
+	maxCoverageBytes         = 32 << 20
+	reproductionScratch      = "reproduce"
 )
+
+// passedOnZero keeps a passing report only for a runner that exited 0.
+func passedOnZero(state string, res executor.Result) string {
+	if state == TestPassed && !pack.ExitedZero(&res) {
+		return TestExitNonZero
+	}
+	return state
+}
+
+// writeExecution records one execution (a variable for the record-failure
+// test).
+var writeExecution = analysis.WriteExecution
 
 // reproductionTimeout bounds each run of the test (a variable for the
 // timeout test).
@@ -179,9 +198,16 @@ type reproductionTarget struct {
 	// assembled file and its checks.
 	file   []byte
 	checks []ReproductionCheck
-	// prepare runs before the first run (the Go module path).
+	// baselinePath and baseline are a second platform test with an empty
+	// body, in the same package or with the same imports, run as run 0
+	// with the same flags: what it covers ran without the model's body
+	// (package initialisation, imports, TestMain) and is not reach.
+	baselinePath string
+	baseline     []byte
+	// prepare runs tool commands before the first run (the Go module path,
+	// the Python file's shape); a failed shape check is ReproductionTestRejected.
 	prepare func(run func(name string, args []string, timeout time.Duration) (executor.Result, bool)) (string, bool)
-	// classify and reach read one run's results.
+	// classify and reach read one run's results (run 0 is the baseline).
 	classify func(run int, res executor.Result) string
 	reach    func(run int) ReproductionReach
 	// unsupported is a reason found while locating the target.
@@ -241,13 +267,18 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	}
 	workspace := job.Snapshot.WorkspaceDir
 	testFile := filepath.Join(workspace, filepath.FromSlash(t.testPath))
-	if _, taken := files[t.testPath]; taken {
-		return end(domain.TaskUnsupported, ReproductionPathTaken)
+	platform := []string{t.testPath}
+	if t.baselinePath != "" {
+		platform = append(platform, t.baselinePath)
 	}
-	if _, err := os.Lstat(testFile); !errors.Is(err, os.ErrNotExist) {
-		return end(domain.TaskUnsupported, ReproductionPathTaken)
+	for _, p := range platform {
+		if _, taken := files[p]; taken {
+			return end(domain.TaskUnsupported, ReproductionPathTaken)
+		}
+		if _, err := os.Lstat(filepath.Join(workspace, filepath.FromSlash(p))); !errors.Is(err, os.ErrNotExist) {
+			return end(domain.TaskUnsupported, ReproductionPathTaken)
+		}
 	}
-	citedDir := filepath.Join(workspace, filepath.FromSlash(path.Dir(req.CitedPath)))
 	watched, complete := watchedFiles(job.Snapshot.Manifest, path.Dir(req.CitedPath), cited)
 	if !complete {
 		return end(domain.TaskUnsupported, ReproductionWorkspaceLarge)
@@ -255,9 +286,16 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	if !unchanged(workspace, watched) {
 		return end(domain.TaskFailed, ReproductionWorkspaceChanged)
 	}
-	listing, ok := dirNames(citedDir)
+	before, ok := workCopyState(workspace, job.Snapshot.Manifest, platform)
 	if !ok {
 		return end(domain.TaskUnsupported, ReproductionWorkspaceLarge)
+	}
+	// intact compares the work copy with its state before the first run:
+	// every manifest file's identity and change time, every manifest
+	// directory's names, and the cited directory's contents.
+	intact := func() bool {
+		now, ok := workCopyState(workspace, job.Snapshot.Manifest, platform)
+		return ok && now.equal(before) && unchanged(workspace, watched)
 	}
 	dir := filepath.Join(workspace, filepath.FromSlash(t.moduleDir))
 	base := t.spec
@@ -266,9 +304,12 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	base.Timeout, base.StdoutLimit, base.StderrLimit = reproductionTimeout, 8<<20, 2<<20
 	base.Redact = append(base.Redact, govet.RedactForms([]string{workspace, job.Snapshot.SnapshotDir, job.Scratch, base.Executable, r.h.tools.GoModCache, r.h.tools.DependencyCacheRoot})...)
 	launched := false
+	// run executes one command and records it. The caller checks the
+	// result with stop before it looks at recorded, so a cancellation, a
+	// timeout or an uncertain cleanup is never hidden by a failed record.
 	run := func(name string, spec executor.Spec) (executor.Result, bool) {
 		res := runner.Run(ctx, spec)
-		ex, err := analysis.WriteExecution(scratch, name, res)
+		ex, err := writeExecution(scratch, name, res)
 		if err != nil {
 			return res, false
 		}
@@ -276,29 +317,29 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 		return res, true
 	}
 	// stop ends the run when an execution was cancelled, timed out, could
-	// not be cleaned up or did not start.
-	stop := func(res executor.Result) (Reproduction, bool) {
+	// not be cleaned up, did not start or was not recorded.
+	stop := func(res executor.Result, recorded bool) (Reproduction, bool) {
 		status, reason, _ := pack.ExecutionOutcome([]*executor.Result{&res}, ctx.Err() != nil)
-		if reason == "" {
-			if !pack.StreamsComplete(&res) {
-				return end(domain.TaskFailed, "output_truncated"), true
+		if reason != "" {
+			if status == domain.TaskTimedOut {
+				reason = ReproductionTimeout
 			}
-			return Reproduction{}, false
+			return end(status, reason), true
 		}
-		if status == domain.TaskTimedOut {
-			reason = ReproductionTimeout
+		if !recorded {
+			return end(domain.TaskFailed, analysis.ReasonHandlerError), true
 		}
-		return end(status, reason), true
+		if !pack.StreamsComplete(&res) {
+			return end(domain.TaskFailed, "output_truncated"), true
+		}
+		return Reproduction{}, false
 	}
 	probe, _, ok := r.h.isolate(base, filepath.Join(scratch, "isolation.started"))
 	if !ok {
 		return end(domain.TaskUnsupported, isolationUnavailable)
 	}
 	res, recorded := run("reproduce.isolation", probe)
-	if !recorded {
-		return end(domain.TaskFailed, analysis.ReasonHandlerError)
-	}
-	if o, done := stop(res); done {
+	if o, done := stop(res, recorded); done {
 		return o
 	}
 	if !pack.ExitedZero(&res) {
@@ -308,6 +349,13 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 		return end(domain.TaskFailed, "scratch_unavailable")
 	}
 	defer os.Remove(testFile)
+	if t.baselinePath != "" {
+		p := filepath.Join(workspace, filepath.FromSlash(t.baselinePath))
+		if err := writeNew(p, t.baseline); err != nil {
+			return end(domain.TaskFailed, "scratch_unavailable")
+		}
+		defer os.Remove(p)
+	}
 	isolatedRun := func(name string, args []string, env map[string]string) (executor.Result, bool, bool) {
 		spec := base
 		spec.Args, spec.Env = args, env
@@ -322,17 +370,27 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 	}
 	if t.prepare != nil {
 		// The preparation runs a tool command, not repository code.
+		var last executor.Result
+		lastRecorded := true
 		reason, ok := t.prepare(func(name string, args []string, timeout time.Duration) (executor.Result, bool) {
 			spec := base
 			spec.Args, spec.Env, spec.Timeout = args, t.env(0), timeout
-			return run(name, spec)
+			last, lastRecorded = run(name, spec)
+			return last, lastRecorded
 		})
 		if !ok {
-			if o, done := stop(lastResult(out.Executions)); done {
+			if o, done := stop(last, lastRecorded); done {
 				return o
 			}
-			if reason == "" {
+			switch reason {
+			case "":
 				reason = analysis.ReasonHandlerError
+			case ReproductionTestRejected:
+				for i := range out.Checks {
+					if out.Checks[i].Name == CheckShape {
+						out.Checks[i].Passed = false
+					}
+				}
 			}
 			status := domain.TaskFailed
 			if reason == "replace_outside_snapshot" {
@@ -341,65 +399,97 @@ func (r *Reproducer) Run(ctx context.Context, job analysis.Job, req Reproduction
 			return end(status, reason)
 		}
 	}
-	for n := 1; n <= 2; n++ {
-		name := "reproduce.run." + string(rune('0'+n))
+	// testRun runs run n (0 is the baseline) and reads the named test's
+	// state; a non-empty outcome ends the reproduction.
+	testRun := func(n int, name string) (string, Reproduction, bool) {
 		res, recorded, started := isolatedRun(name, t.args(n), t.env(n))
-		if !recorded {
-			return end(domain.TaskFailed, analysis.ReasonHandlerError)
-		}
-		if o, done := stop(res); done {
-			return o
+		if o, done := stop(res, recorded); done {
+			return "", o, true
 		}
 		if !started {
-			return end(domain.TaskUnsupported, isolationUnavailable)
+			return "", end(domain.TaskUnsupported, isolationUnavailable), true
 		}
-		state := t.classify(n, res)
-		out.Runs = append(out.Runs, ReproductionRun{Execution: name, Test: state})
-		if n == 1 {
-			switch state {
-			case TestPassed:
-			case TestFailed:
-				return end(domain.TaskSucceeded, ReproductionNotObserved)
-			case TestSkipped:
-				return end(domain.TaskFailed, ReproductionSkipped)
-			case TestNotCompiled:
-				return end(domain.TaskFailed, ReproductionNotCompiled)
-			case TestNotBuildable:
-				return end(domain.TaskUnsupported, ReproductionNotBuildable)
-			case ReproductionFramework, ReproductionDependencies:
-				return end(domain.TaskUnsupported, state)
-			default:
-				return end(domain.TaskFailed, ReproductionNotRun)
-			}
-			out.Reach = t.reach(n)
-			out.Reach.Path, out.Reach.Start, out.Reach.End = req.CitedPath, req.CitedStart, req.CitedEnd
-			switch out.Reach.State {
-			case ReachConfirmed:
-			case ReachMissing:
-				return end(domain.TaskFailed, ReproductionReachMissing)
-			default:
-				out.Reach.State, out.Reach.Executed = ReachUnavailable, nil
-				return end(domain.TaskFailed, ReproductionReachUnavailable)
-			}
-		} else if state != TestPassed {
-			return end(domain.TaskFailed, ReproductionUnstable)
+		state := passedOnZero(t.classify(n, res), res)
+		if !intact() {
+			return state, end(domain.TaskFailed, ReproductionWorkspaceChanged), true
 		}
+		return state, Reproduction{}, false
 	}
-	after, ok := dirNames(citedDir)
-	if filepath.Dir(testFile) == citedDir {
-		after = slices.DeleteFunc(after, func(n string) bool { return n == filepath.Base(testFile) })
-	}
-	if !unchanged(workspace, watched) || !ok || !slices.Equal(listing, after) {
-		return end(domain.TaskFailed, ReproductionWorkspaceChanged)
+	for n := 1; n <= 2; n++ {
+		name := "reproduce.run." + string(rune('0'+n))
+		state, o, done := testRun(n, name)
+		if state != "" {
+			out.Runs = append(out.Runs, ReproductionRun{Execution: name, Test: state})
+		}
+		if done {
+			out.Status, out.Outcome = o.Status, o.Outcome
+			return out
+		}
+		if state == TestExitNonZero {
+			return end(domain.TaskFailed, ReproductionExitNonZero)
+		}
+		if n == 2 {
+			if state != TestPassed {
+				return end(domain.TaskFailed, ReproductionUnstable)
+			}
+			continue
+		}
+		switch state {
+		case TestPassed:
+		case TestFailed:
+			return end(domain.TaskSucceeded, ReproductionNotObserved)
+		case TestSkipped:
+			return end(domain.TaskFailed, ReproductionSkipped)
+		case TestNotCompiled:
+			return end(domain.TaskFailed, ReproductionNotCompiled)
+		case TestNotBuildable:
+			return end(domain.TaskUnsupported, ReproductionNotBuildable)
+		case ReproductionFramework, ReproductionDependencies:
+			return end(domain.TaskUnsupported, state)
+		default:
+			return end(domain.TaskFailed, ReproductionNotRun)
+		}
+		reach := t.reach(1)
+		if t.baselinePath != "" && reach.State == ReachConfirmed {
+			bstate, o, done := testRun(0, "reproduce.baseline")
+			if done {
+				out.Status, out.Outcome = o.Status, o.Outcome
+				return out
+			}
+			reach = withoutBaseline(reach, bstate, t.reach(0))
+		}
+		out.Reach = reach
+		out.Reach.Path, out.Reach.Start, out.Reach.End = req.CitedPath, req.CitedStart, req.CitedEnd
+		switch out.Reach.State {
+		case ReachConfirmed:
+		case ReachMissing:
+			out.Reach.Executed = nil
+			return end(domain.TaskFailed, ReproductionReachMissing)
+		default:
+			out.Reach.State, out.Reach.Executed = ReachUnavailable, nil
+			return end(domain.TaskFailed, ReproductionReachUnavailable)
+		}
 	}
 	return end(domain.TaskSucceeded, Reproduced)
 }
 
-func lastResult(list []analysis.Execution) executor.Result {
-	if len(list) == 0 {
-		return executor.Result{}
+// withoutBaseline removes from reach the cited lines the baseline run also
+// executed. A baseline that did not pass or has no readable record leaves
+// the reach unavailable.
+func withoutBaseline(reach ReproductionReach, state string, baseline ReproductionReach) ReproductionReach {
+	if state != TestPassed || baseline.State == ReachUnavailable {
+		return ReproductionReach{State: ReachUnavailable}
 	}
-	return list[len(list)-1].Result
+	var lines []int
+	for _, l := range reach.Executed {
+		if !slices.Contains(baseline.Executed, l) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		return ReproductionReach{State: ReachMissing}
+	}
+	return ReproductionReach{State: ReachConfirmed, Executed: lines}
 }
 
 // writeNew creates the test file; an existing file is never overwritten.
@@ -439,20 +529,77 @@ func watchedFiles(m source.Manifest, dir string, cited source.Entry) (list []sou
 	return list, true
 }
 
-// dirNames lists the names in the cited file's directory (the test file is
-// removed before the second listing), so a file the test added is seen.
-func dirNames(dir string) ([]string, bool) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return nil, false
+// workState is what the work copy looks like to the reproduction: the
+// identity, size, mode and modification and change times of every
+// manifest file and the names in every directory that holds one. A write,
+// a replacement, a new name or a removal changes it, whatever the test sets
+// the modification time to.
+type workState struct {
+	files map[string]fileStamp
+	dirs  map[string][]string
+}
+
+func (a workState) equal(b workState) bool {
+	if len(a.files) != len(b.files) || len(a.dirs) != len(b.dirs) {
+		return false
 	}
-	defer f.Close()
-	names, err := f.Readdirnames(maxHashedFiles * 4)
-	if (err != nil && !errors.Is(err, io.EOF)) || len(names) >= maxHashedFiles*4 {
-		return nil, false
+	for k, v := range a.files {
+		if w, ok := b.files[k]; !ok || w != v {
+			return false
+		}
 	}
-	slices.Sort(names)
-	return names, true
+	for k, v := range a.dirs {
+		if w, ok := b.dirs[k]; !ok || !slices.Equal(v, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// workCopyState reads the state of every included manifest file and of the
+// directories that hold them, leaving out the platform's own test files.
+// Past maxStateEntries files or names it is not read (ok false).
+func workCopyState(workspace string, m source.Manifest, platform []string) (workState, bool) {
+	st := workState{files: map[string]fileStamp{}, dirs: map[string][]string{}}
+	for _, e := range m.Entries {
+		if e.Kind != "file" || e.ExcludedReason != "" {
+			continue
+		}
+		if len(st.files) >= maxStateEntries {
+			return workState{}, false
+		}
+		st.files[e.Path] = stampOf(filepath.Join(workspace, filepath.FromSlash(e.Path)))
+		for d := path.Dir(e.Path); ; d = path.Dir(d) {
+			if _, seen := st.dirs[d]; seen {
+				break
+			}
+			st.dirs[d] = nil
+			if d == "." || d == "/" {
+				break
+			}
+		}
+	}
+	names := 0
+	for d := range st.dirs {
+		f, err := os.Open(filepath.Join(workspace, filepath.FromSlash(d)))
+		if err != nil {
+			st.dirs[d] = []string{"\x00unreadable"}
+			continue
+		}
+		list, err := f.Readdirnames(maxStateEntries + 1)
+		f.Close()
+		if err != nil && !errors.Is(err, io.EOF) {
+			st.dirs[d] = []string{"\x00unreadable"}
+			continue
+		}
+		list = slices.DeleteFunc(list, func(n string) bool { return slices.Contains(platform, path.Join(d, n)) })
+		if names += len(list); names > maxStateEntries {
+			return workState{}, false
+		}
+		slices.Sort(list)
+		st.dirs[d] = list
+	}
+	return st, true
 }
 
 // readProduced reads one report or coverage file the test process wrote,

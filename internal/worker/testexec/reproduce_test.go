@@ -125,7 +125,7 @@ func TestReproductionOfAGoClaim(t *testing.T) {
 	if len(got.Checks) != 5 || slices.ContainsFunc(got.Checks, func(c ReproductionCheck) bool { return !c.Passed }) {
 		t.Fatalf("checks %+v", got.Checks)
 	}
-	if !slices.Equal(runNames(got), []string{"reproduce.isolation", "reproduce.go-module", "reproduce.run.1", "reproduce.run.2"}) ||
+	if !slices.Equal(runNames(got), []string{"reproduce.isolation", "reproduce.go-module", "reproduce.run.1", "reproduce.baseline", "reproduce.run.2"}) ||
 		!slices.Contains(got.Limitations, "repository_code_executed") {
 		t.Fatalf("executions %v, limitations %v", runNames(got), got.Limitations)
 	}
@@ -229,16 +229,16 @@ func TestReproductionReadsTheOneNamedTest(t *testing.T) {
 		return executor.Result{Status: executor.StatusExited, ExitCode: &zero, Stdout: executor.Stream{Data: []byte(strings.Join(lines, "\n"))}}
 	}
 	ours := `{"Action":"run","Test":"TestCodeyeReproduction"}`
-	if s := classifyGo(goRun(ours, `{"Action":"run","Test":"TestOther"}`, `{"Action":"pass","Test":"TestCodeyeReproduction"}`), "calc/codeye_reproduction_test.go"); s != TestNotRun {
+	if s := classifyGo(goRun(ours, `{"Action":"run","Test":"TestOther"}`, `{"Action":"pass","Test":"TestCodeyeReproduction"}`), "calc/codeye_reproduction_test.go", goReproductionName); s != TestNotRun {
 		t.Fatalf("go: another test ran: %s", s)
 	}
-	if s := classifyGo(goRun(ours, `{"Action":"run","Test":"TestCodeyeReproduction/sub"}`, `{"Action":"pass","Test":"TestCodeyeReproduction"}`), "x_test.go"); s != TestPassed {
+	if s := classifyGo(goRun(ours, `{"Action":"run","Test":"TestCodeyeReproduction/sub"}`, `{"Action":"pass","Test":"TestCodeyeReproduction"}`), "x_test.go", goReproductionName); s != TestPassed {
 		t.Fatalf("go: subtest: %s", s)
 	}
-	if s := classifyGo(goRun(`{"Action":"run","Test":"TestOther"}`, `{"Action":"pass","Test":"TestOther"}`), "x_test.go"); s != TestNotRun {
+	if s := classifyGo(goRun(`{"Action":"run","Test":"TestOther"}`, `{"Action":"pass","Test":"TestOther"}`), "x_test.go", goReproductionName); s != TestNotRun {
 		t.Fatalf("go: named test missing: %s", s)
 	}
-	if s := classifyGo(goRun(ours, `{"Action":"skip","Test":"TestCodeyeReproduction"}`), "x_test.go"); s != TestSkipped {
+	if s := classifyGo(goRun(ours, `{"Action":"skip","Test":"TestCodeyeReproduction"}`), "x_test.go", goReproductionName); s != TestSkipped {
 		t.Fatalf("go: skipped test: %s", s)
 	}
 	dir := t.TempDir()
@@ -250,28 +250,28 @@ func TestReproductionReadsTheOneNamedTest(t *testing.T) {
 		return name
 	}
 	junit := write("two.xml", `<testsuites><testsuite><testcase name="test_codeye_reproduction"/><testcase name="test_other"/></testsuite></testsuites>`)
-	if s := classifyJUnit(dir, junit); s != TestNotRun {
+	if s := classifyJUnit(dir, junit, exited(0)); s != TestNotRun {
 		t.Fatalf("junit: %s", s)
 	}
-	if s := classifyJUnit(dir, write("one.xml", `<testsuite><testcase name="test_codeye_reproduction"><failure/></testcase></testsuite>`)); s != TestFailed {
+	if s := classifyJUnit(dir, write("one.xml", `<testsuite><testcase name="test_codeye_reproduction"><failure/></testcase></testsuite>`), exited(0)); s != TestFailed {
 		t.Fatalf("junit failure: %s", s)
 	}
 	testFile := filepath.Join(dir, write("codeye-reproduction.test.js", ""))
 	report := write("two.json", `{"testResults":[{"name":"`+testFile+`","status":"passed","assertionResults":[{"title":"codeye reproduction","status":"passed"},{"title":"other","status":"passed"}]}]}`)
-	if s := classifyJestReport(dir, report, testFile); s != TestNotRun {
+	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(0)); s != TestNotRun {
 		t.Fatalf("jest: %s", s)
 	}
 	report = write("load.json", `{"testResults":[{"name":"`+testFile+`","status":"failed","assertionResults":[]}]}`)
-	if s := classifyJestReport(dir, report, testFile); s != TestNotCompiled {
+	if s := classifyJestReport(dir, report, testFile, ReproductionTestName, exited(0)); s != TestNotCompiled {
 		t.Fatalf("jest load failure: %s", s)
 	}
 	tap := func(text string) executor.Result {
 		return executor.Result{Status: executor.StatusExited, ExitCode: &zero, Stdout: executor.Stream{Data: []byte(text)}}
 	}
-	if s := classifyTAP(tap("ok 1 - codeye reproduction\nok 2 - other\n")); s != TestNotRun {
+	if s := classifyTAP(tap("ok 1 - codeye reproduction\nok 2 - other\n"), ReproductionTestName); s != TestNotRun {
 		t.Fatalf("tap: %s", s)
 	}
-	if s := classifyTAP(tap("# Subtest: codeye reproduction\n    ok 1 - inner\nok 1 - codeye reproduction\n")); s != TestPassed {
+	if s := classifyTAP(tap("# Subtest: codeye reproduction\n    ok 1 - inner\nok 1 - codeye reproduction\n"), ReproductionTestName); s != TestPassed {
 		t.Fatalf("tap subtest: %s", s)
 	}
 	stderr := func(text string) executor.Result {
@@ -287,7 +287,8 @@ func TestReproductionReadsTheOneNamedTest(t *testing.T) {
 // even when it passes.
 func TestReproductionIsStableAndLeavesTheCodeAlone(t *testing.T) {
 	r := goReproducer()
-	flaky := "if _, err := os.Stat(\"flaky.marker\"); err == nil {\n\tt.Fatal(\"second run\")\n}\n_ = os.WriteFile(\"flaky.marker\", nil, 0o600)\nif Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"
+	marker := strconv.Quote(filepath.Join(t.TempDir(), "flaky.marker"))
+	flaky := "if _, err := os.Stat(" + marker + "); err == nil {\n\tt.Fatal(\"second run\")\n}\n_ = os.WriteFile(" + marker + ", nil, 0o600)\nif Clamp(10, 0, 5) != 0 {\n\tt.Fatal(\"x\")\n}"
 	job := goReproductionJob(t, nil)
 	got := runReproduction(t, r, job, clampRequest("review.reproduce.r01", flaky, "os"), &executor.Executor{})
 	if got.Status != domain.TaskFailed || got.Outcome != ReproductionUnstable || len(got.Runs) != 2 || got.Runs[1].Test != TestFailed {
@@ -322,10 +323,10 @@ func TestReproductionDistrustsWhatTheTestWrote(t *testing.T) {
 	if err := os.WriteFile(outside, []byte(junitBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := classifyJUnit(dir, link("junit.xml")); s != TestNotRun {
+	if s := classifyJUnit(dir, link("junit.xml"), exited(0)); s != TestNotRun {
 		t.Fatalf("linked junit report: %s", s)
 	}
-	if s := classifyJestReport(dir, link("report.json"), "/x/codeye-reproduction.test.js"); s != TestNotRun {
+	if s := classifyJestReport(dir, link("report.json"), "/x/codeye-reproduction.test.js", ReproductionTestName, exited(0)); s != TestNotRun {
 		t.Fatalf("linked jest report: %s", s)
 	}
 	if err := os.WriteFile(outside, []byte("mode: set\nexample.test/x/calc.go:1.1,2.2 1 1\n"), 0o600); err != nil {
@@ -342,7 +343,7 @@ func TestReproductionDistrustsWhatTheTestWrote(t *testing.T) {
 		t.Fatalf("oversized profile: %+v", r)
 	}
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "v8link")); err == nil {
-		if r := v8Reach(dir, "v8link", "/x/calc.js", []byte("a\nb\n"), 1, 2); r.State != ReachUnavailable {
+		if r := v8Reach(dir, "v8link", "/x/calc.js", []byte("a\nb\n"), false, 1, 2); r.State != ReachUnavailable {
 			t.Fatalf("linked coverage directory: %+v", r)
 		}
 	}
@@ -353,7 +354,7 @@ func TestReproductionDistrustsWhatTheTestWrote(t *testing.T) {
 	for i := range maxCoverageFiles + 1 {
 		writeFile(t, crowded, "f"+itoa(i)+".txt", "x")
 	}
-	if r := v8Reach(dir, "v8crowded", "/x/calc.js", []byte("a\nb\n"), 1, 2); r.State != ReachUnavailable {
+	if r := v8Reach(dir, "v8crowded", "/x/calc.js", []byte("a\nb\n"), false, 1, 2); r.State != ReachUnavailable {
 		t.Fatalf("crowded coverage directory: %+v", r)
 	}
 
@@ -542,8 +543,8 @@ func TestReproductionInPythonAndJavaScript(t *testing.T) {
 		"istanbul missing": istanbulReach(dir, "none", "/x/calc.js", 1, 2),
 		"istanbul garbled": istanbulReach(dir, "garbled", "/x/calc.js", 1, 2),
 		"istanbul no file": istanbulReach(dir, filepath.Base(writeFile(t, dir, "cov.json", `{"/x/other.js":{"path":"/x/other.js","statementMap":{},"s":{}}}`)), "/x/calc.js", 1, 2),
-		"v8 missing":       v8Reach(dir, "none", "/x/calc.js", []byte("a\nb\n"), 1, 2),
-		"v8 garbled":       v8Reach(dir, "v8", "/x/calc.js", []byte("a\nb\n"), 1, 2),
+		"v8 missing":       v8Reach(dir, "none", "/x/calc.js", []byte("a\nb\n"), false, 1, 2),
+		"v8 garbled":       v8Reach(dir, "v8", "/x/calc.js", []byte("a\nb\n"), false, 1, 2),
 	} {
 		if reach.State != ReachUnavailable {
 			t.Errorf("%s: %+v", name, reach)
@@ -624,4 +625,9 @@ func pyRequest(key, body string, imports ...string) ReproductionRequest {
 // jsRequest cites clamp's branch for a value above hi (src/calc.js:5-6).
 func jsRequest(key, body string, imports ...string) ReproductionRequest {
 	return ReproductionRequest{Key: key, CitedPath: "src/calc.js", CitedStart: 5, CitedEnd: 6, Symbol: "clamp", Imports: imports, Body: body}
+}
+
+// exited is a runner result that exited with code.
+func exited(code int) executor.Result {
+	return executor.Result{Status: executor.StatusExited, ExitCode: &code}
 }

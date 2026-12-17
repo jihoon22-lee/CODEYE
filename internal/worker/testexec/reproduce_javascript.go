@@ -1,6 +1,7 @@
 package testexec
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -64,26 +65,52 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		module = packageType(job, p.dir) == "module"
 	}
 	t.file, t.checks = assembleJavaScript(p.runner, module, base, req)
+	// The baseline loads the same imports with an empty test, so code the
+	// imports run on loading is not counted as the test's.
+	t.baselinePath = path.Join(path.Dir(req.CitedPath), "codeye-reproduction-baseline.test"+ext)
+	empty := req
+	empty.Body = "\n"
+	t.baseline, _ = assembleJavaScript(p.runner, module, base, empty)
+	t.baseline = []byte(strings.Replace(string(t.baseline), strconv.Quote(ReproductionTestName), strconv.Quote(reproductionBaselineName), 1))
 	workspace := job.Snapshot.WorkspaceDir
 	dir := filepath.Join(workspace, filepath.FromSlash(p.dir))
+	// rel is a module-relative path; positional arguments start with ./ so
+	// a directory name never reads as an option.
 	rel := func(snapshotPath string) string {
 		if p.dir == "." {
 			return snapshotPath
 		}
 		return strings.TrimPrefix(snapshotPath, p.dir+"/")
 	}
-	testFile := filepath.Join(workspace, filepath.FromSlash(t.testPath))
+	testArg := func(n int) string {
+		if n == 0 {
+			return "./" + rel(t.baselinePath)
+		}
+		return "./" + rel(t.testPath)
+	}
+	title := func(n int) string {
+		if n == 0 {
+			return reproductionBaselineName
+		}
+		return ReproductionTestName
+	}
+	testFile := func(n int) string {
+		if n == 0 {
+			return filepath.Join(workspace, filepath.FromSlash(t.baselinePath))
+		}
+		return filepath.Join(workspace, filepath.FromSlash(t.testPath))
+	}
 	cited := filepath.Join(workspace, filepath.FromSlash(req.CitedPath))
 	env := nativeEnv(joinPath([]string{filepath.Dir(r.h.tools.Node)}, r.h.toolPath()))
 	env["npm_config_offline"], env["npm_config_audit"], env["npm_config_fund"], env["CI"] = "true", "false", "false", "true"
 	t.spec = executor.Spec{Executable: r.h.tools.Node}
 	report := func(n int) string { return filepath.Join(scratch, "report-"+strconv.Itoa(n)+".json") }
 	coverage := func(n int) string { return filepath.Join(scratch, "coverage-"+strconv.Itoa(n)) }
-	pattern := "^" + ReproductionTestName + "$"
+	pattern := func(n int) string { return "^" + title(n) + "$" }
 	vitestCoverage := p.runner == "vitest" && hasPackage(workspace, dir, "@vitest/coverage-v8")
 	t.env = func(n int) map[string]string {
 		e := copyEnv(env)
-		if p.runner == "node-test" && n > 0 {
+		if p.runner == "node-test" {
 			e["NODE_V8_COVERAGE"] = coverage(n)
 		}
 		return e
@@ -93,30 +120,30 @@ func (r *Reproducer) javascriptTarget(job analysis.Job, req ReproductionRequest,
 		os.RemoveAll(coverage(n))
 		switch p.runner {
 		case "jest":
-			return []string{r.h.tools.Npm, "--offline", "run", p.args[0], "--", "--json", "--outputFile=" + report(n), "--runTestsByPath", rel(t.testPath),
-				"--testNamePattern", pattern, "--coverage", "--coverageProvider=v8", "--collectCoverageFrom=" + rel(req.CitedPath),
+			return []string{r.h.tools.Npm, "--offline", "run", p.args[0], "--", "--json", "--outputFile=" + report(n), "--runTestsByPath", testArg(n),
+				"--testNamePattern=" + pattern(n), "--coverage", "--coverageProvider=v8", "--collectCoverageFrom=" + rel(req.CitedPath),
 				"--coverageReporters=json", "--coverageDirectory=" + coverage(n), "--coverageThreshold={}"}
 		case "vitest":
-			args := []string{r.h.tools.Npm, "--offline", "run", p.args[0], "--", "--run", rel(t.testPath), "-t", pattern, "--reporter=json", "--outputFile=" + report(n)}
+			args := []string{r.h.tools.Npm, "--offline", "run", p.args[0], "--", "--run", testArg(n), "--testNamePattern=" + pattern(n), "--reporter=json", "--outputFile=" + report(n)}
 			if vitestCoverage {
 				args = append(args, "--coverage.enabled", "--coverage.provider=v8", "--coverage.include="+rel(req.CitedPath),
 					"--coverage.reporter=json", "--coverage.reportsDirectory="+coverage(n))
 			}
 			return args
 		}
-		return []string{"--test", "--test-reporter=tap", "--test-name-pattern=" + pattern, rel(t.testPath)}
+		return []string{"--test", "--test-reporter=tap", "--test-name-pattern=" + pattern(n), testArg(n)}
 	}
 	t.classify = func(n int, res executor.Result) string {
 		if p.runner == "node-test" {
-			return classifyTAP(res)
+			return classifyTAP(res, title(n))
 		}
-		return classifyJestReport(scratch, filepath.Base(report(n)), testFile)
+		return classifyJestReport(scratch, filepath.Base(report(n)), testFile(n), title(n), res)
 	}
 	source, _ := govet.ReadSnapshotFile(job.Snapshot.SnapshotDir, req.CitedPath)
 	t.reach = func(n int) ReproductionReach {
 		switch {
 		case p.runner == "node-test":
-			return v8Reach(scratch, filepath.Base(coverage(n)), cited, source, req.CitedStart, req.CitedEnd)
+			return v8Reach(scratch, filepath.Base(coverage(n)), cited, source, module, req.CitedStart, req.CitedEnd)
 		case p.runner == "jest" || vitestCoverage:
 			return istanbulReach(scratch, filepath.Join(filepath.Base(coverage(n)), "coverage-final.json"), cited, req.CitedStart, req.CitedEnd)
 		}
@@ -197,8 +224,9 @@ func assembleJavaScript(runner string, module bool, base string, req Reproductio
 
 // classifyJestReport reads the JSON report jest and vitest write: the test
 // file failing with no test results did not load (not compiled); exactly
-// one test may have run, the platform's.
-func classifyJestReport(scratch, name, testFile string) string {
+// one test may have run, the platform's (title), and a pass needs a zero
+// exit.
+func classifyJestReport(scratch, name, testFile, title string, res executor.Result) string {
 	b, ok := readProduced(scratch, name)
 	if !ok {
 		return TestNotRun
@@ -226,11 +254,11 @@ func classifyJestReport(scratch, name, testFile string) string {
 			switch a.Status {
 			case "passed", "failed":
 				active++
-				if ours && a.Title == ReproductionTestName {
+				if ours && a.Title == title {
 					state = a.Status
 				}
 			case "pending", "skipped", "todo", "disabled":
-				if ours && a.Title == ReproductionTestName && state == "" {
+				if ours && a.Title == title && state == "" {
 					state = TestSkipped
 				}
 			}
@@ -238,7 +266,7 @@ func classifyJestReport(scratch, name, testFile string) string {
 	}
 	switch {
 	case active == 1 && state == "passed":
-		return TestPassed
+		return passedOnZero(TestPassed, res)
 	case active == 1 && state == "failed":
 		return TestFailed
 	case active == 0 && state == TestSkipped:
@@ -260,7 +288,7 @@ var tapLine = regexp.MustCompile(`^(not )?ok \d+ - (.*?)(?: # (SKIP|TODO)\b.*)?$
 
 // classifyTAP reads node --test's TAP: the top-level results at column 0.
 // One result named after the test file is the file failing to load.
-func classifyTAP(res executor.Result) string {
+func classifyTAP(res executor.Result, title string) string {
 	var results [][]string
 	for _, line := range strings.Split(string(res.Stdout.Data), "\n") {
 		if m := tapLine.FindStringSubmatch(line); m != nil {
@@ -271,8 +299,8 @@ func classifyTAP(res executor.Result) string {
 		return TestNotRun
 	}
 	m := results[0]
-	if m[2] != ReproductionTestName {
-		if m[1] != "" && strings.Contains(m[2], "codeye-reproduction.test") {
+	if m[2] != title {
+		if m[1] != "" && strings.Contains(m[2], "codeye-reproduction") {
 			return TestNotCompiled
 		}
 		return TestNotRun
@@ -282,27 +310,60 @@ func classifyTAP(res executor.Result) string {
 		return TestSkipped
 	case m[1] != "":
 		return TestFailed
-	case res.ExitCode != nil && *res.ExitCode == 0:
-		return TestPassed
 	}
-	return TestNotRun
+	return passedOnZero(TestPassed, res)
 }
 
+// maxCoordinate bounds a line or column of a coverage report, so span
+// arithmetic cannot overflow.
+const maxCoordinate = 1 << 30
+
+// istanbulPos is a line and column of istanbul's report; a null or absent
+// column is the end of the line.
+type istanbulPos struct {
+	Line   int  `json:"line"`
+	Column *int `json:"column"`
+}
+
+func (p istanbulPos) col() int {
+	if p.Column == nil {
+		return maxCoordinate
+	}
+	return *p.Column
+}
+
+func (p istanbulPos) valid() bool {
+	return p.Line >= 1 && p.Line <= maxCoordinate && p.col() >= 0 && p.col() <= maxCoordinate
+}
+
+// before reports whether p is at or before q.
+func (p istanbulPos) before(q istanbulPos) bool {
+	return p.Line < q.Line || p.Line == q.Line && p.col() <= q.col()
+}
+
+type istanbulRange struct {
+	Start istanbulPos `json:"start"`
+	End   istanbulPos `json:"end"`
+}
+
+func (r istanbulRange) valid() bool { return r.Start.valid() && r.End.valid() && r.Start.before(r.End) }
+
 // istanbulReach reads coverage-final.json: a cited line is executed when
-// the narrowest statement that holds it has a count. The cited file must be
-// in the report; anything unreadable is unavailable.
+// the narrowest statement that holds it lies inside a function (fnMap) and
+// has a count. Statements outside every function run on loading and do not
+// count. The cited file must be in the report; anything unreadable is
+// unavailable.
 func istanbulReach(scratch, name, cited string, start, end int) ReproductionReach {
 	b, ok := readProduced(scratch, name)
 	if !ok {
 		return ReproductionReach{State: ReachUnavailable}
 	}
-	type pos struct{ Line, Column int }
 	var doc map[string]struct {
-		Path         string `json:"path"`
-		StatementMap map[string]struct {
-			Start pos `json:"start"`
-			End   pos `json:"end"`
-		} `json:"statementMap"`
+		Path         string                   `json:"path"`
+		StatementMap map[string]istanbulRange `json:"statementMap"`
+		FnMap        map[string]struct {
+			Loc istanbulRange `json:"loc"`
+		} `json:"fnMap"`
 		S map[string]int `json:"s"`
 	}
 	if json.Unmarshal(b, &doc) != nil {
@@ -312,16 +373,25 @@ func istanbulReach(scratch, name, cited string, start, end int) ReproductionReac
 		if !samePath(key, cited) && !samePath(file.Path, cited) {
 			continue
 		}
+		for _, st := range file.StatementMap {
+			if !st.valid() {
+				return ReproductionReach{State: ReachUnavailable}
+			}
+		}
+		for _, fn := range file.FnMap {
+			if !fn.Loc.valid() {
+				return ReproductionReach{State: ReachUnavailable}
+			}
+		}
 		executed := map[int]bool{}
 		for l := start; l <= end; l++ {
-			best, span := "", -1
+			best := ""
 			for id, st := range file.StatementMap {
 				if st.Start.Line > l || st.End.Line < l {
 					continue
 				}
-				w := (st.End.Line-st.Start.Line)*1_000_000 + st.End.Column - st.Start.Column
-				if span < 0 || w < span {
-					best, span = id, w
+				if best == "" || narrower(st, file.StatementMap[best]) {
+					best = id
 				}
 			}
 			if best == "" {
@@ -331,22 +401,43 @@ func istanbulReach(scratch, name, cited string, start, end int) ReproductionReac
 			if !ok {
 				return ReproductionReach{State: ReachUnavailable}
 			}
-			executed[l] = count > 0
+			st := file.StatementMap[best]
+			inFunction := false
+			for _, fn := range file.FnMap {
+				if fn.Loc.Start.before(st.Start) && st.End.before(fn.Loc.End) {
+					inFunction = true
+				}
+			}
+			executed[l] = inFunction && count > 0
 		}
 		return reachOf(executed, start, end)
 	}
 	return ReproductionReach{State: ReachUnavailable}
 }
 
+// narrower reports whether a spans fewer lines than b, or as many lines and
+// fewer columns; coordinates are bounded by maxCoordinate.
+func narrower(a, b istanbulRange) bool {
+	al, bl := a.End.Line-a.Start.Line, b.End.Line-b.Start.Line
+	if al != bl {
+		return al < bl
+	}
+	return a.End.col()-a.Start.col() < b.End.col()-b.Start.col()
+}
+
 // v8Reach reads the NODE_V8_COVERAGE files of every process: a cited line
 // is executed when the narrowest range at its first non-blank character has
 // a count and is not the script's own top-level range (module loading runs
 // that whether or not the test calls the code). Offsets are UTF-16 units of
-// the cited file's text.
-func v8Reach(scratch, dir, cited string, source []byte, start, end int) ReproductionReach {
+// the cited file's text; an ES module's text is compiled without a leading
+// byte order mark, a CommonJS module's with it.
+func v8Reach(scratch, dir, cited string, source []byte, module bool, start, end int) ReproductionReach {
 	files, ok := readProducedDir(scratch, dir)
 	if !ok || len(source) == 0 {
 		return ReproductionReach{State: ReachUnavailable}
+	}
+	if module {
+		source = bytes.TrimPrefix(source, []byte("\uFEFF"))
 	}
 	type rng struct {
 		Start  int `json:"startOffset"`
@@ -378,6 +469,9 @@ func v8Reach(scratch, dir, cited string, source []byte, start, end int) Reproduc
 			for i, f := range script.Functions {
 				top := i == 0 && f.FunctionName == "" && len(f.Ranges) > 0 && f.Ranges[0].Start == 0
 				for _, r := range f.Ranges {
+					if r.Start < 0 || r.End < r.Start || r.End > maxCoordinate {
+						return ReproductionReach{State: ReachUnavailable}
+					}
 					r.script = top
 					ranges = append(ranges, r)
 				}

@@ -61,6 +61,8 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 		return t
 	}
 	t.file, t.checks = assembleGo(clause.Name.Name, req)
+	t.baselinePath = path.Join(pkgDir, "codeye_reproduction_baseline_test.go")
+	t.baseline = []byte("package " + clause.Name.Name + "\n\nimport \"testing\"\n\nfunc " + goBaselineName + "(t *testing.T) {}\n")
 	cache, _, _ := r.h.goTool.ModuleCache(job, mod.Key, goKey, mod.ModuleDir)
 	if cache == "" {
 		cache = filepath.Join(scratch, "mod-cache")
@@ -81,6 +83,12 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 	} else {
 		rel = pkgDir
 	}
+	// A directory name holding "..." would make the package path a
+	// wildcard that runs other packages' tests.
+	if strings.Contains(rel, "...") {
+		t.unsupported = ReproductionPathUnsafe
+		return t
+	}
 	pattern := "./" + rel
 	if rel == "." {
 		pattern = "."
@@ -89,14 +97,23 @@ func (r *Reproducer) goTarget(job analysis.Job, req ReproductionRequest, files m
 	cover := func(n int) string { return filepath.Join(scratch, coverName(n)) }
 	t.args = func(n int) []string {
 		os.Remove(cover(n))
-		return []string{"test", "-json", "-vet=off", "-count=1", "-timeout=150s", "-run", "^" + goReproductionName + "$",
+		name := goReproductionName
+		if n == 0 {
+			name = goBaselineName
+		}
+		return []string{"test", "-json", "-vet=off", "-count=1", "-timeout=150s", "-run", "^" + name + "$",
 			"-covermode=set", "-coverprofile=" + cover(n), pattern}
 	}
 	testRel := strings.TrimPrefix(t.testPath, mod.ModuleDir+"/")
 	if mod.ModuleDir == "." {
 		testRel = t.testPath
 	}
-	t.classify = func(_ int, res executor.Result) string { return classifyGo(res, testRel) }
+	t.classify = func(n int, res executor.Result) string {
+		if n == 0 {
+			return classifyGo(res, testRel, goBaselineName)
+		}
+		return classifyGo(res, testRel, goReproductionName)
+	}
 	var modulePath string
 	t.prepare = func(run func(string, []string, time.Duration) (executor.Result, bool)) (string, bool) {
 		res, ok := run("reproduce.go-module", []string{"mod", "edit", "-json"}, 20*time.Second)
@@ -237,8 +254,9 @@ type goEvent struct {
 
 // classifyGo reads go test -json: a build failure whose message names the
 // test file is the test's (not compiled), any other is the package's; else
-// exactly the named test must have run at the top level.
-func classifyGo(res executor.Result, testRel string) string {
+// exactly the named test must have run at the top level, and a pass needs
+// a zero exit.
+func classifyGo(res executor.Result, testRel, test string) string {
 	var buildFailed, inTest bool
 	ran := map[string]bool{}
 	final := ""
@@ -262,7 +280,7 @@ func classifyGo(res executor.Result, testRel string) string {
 			case "run":
 				ran[e.Test] = true
 			case "pass", "fail", "skip":
-				if e.Test == goReproductionName {
+				if e.Test == test {
 					final = e.Action
 				}
 			}
@@ -277,15 +295,12 @@ func classifyGo(res executor.Result, testRel string) string {
 		}
 		return TestNotBuildable
 	}
-	if len(ran) != 1 || !ran[goReproductionName] {
+	if len(ran) != 1 || !ran[test] {
 		return TestNotRun
 	}
 	switch final {
 	case "pass":
-		if res.ExitCode != nil && *res.ExitCode == 0 {
-			return TestPassed
-		}
-		return TestNotRun
+		return passedOnZero(TestPassed, res)
 	case "fail":
 		return TestFailed
 	case "skip":
