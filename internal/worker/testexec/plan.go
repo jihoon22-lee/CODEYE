@@ -1,8 +1,6 @@
 package testexec
 
 import (
-	"encoding/json"
-	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -185,87 +183,32 @@ func usesPytest(job analysis.Job, dir string, moduleDirs []string, files map[str
 	return false
 }
 
-type packageScripts struct {
-	Scripts              map[string]string `json:"scripts"`
-	Dependencies         json.RawMessage   `json:"dependencies"`
-	DevDependencies      json.RawMessage   `json:"devDependencies"`
-	OptionalDependencies json.RawMessage   `json:"optionalDependencies"`
-}
-
 func javascriptPlans(job analysis.Job) ([]testPlan, error) {
-	mods, err := jsts.Modules(job.Snapshot.Manifest, job.Scope)
+	pkgs, omitted, err := jsts.TestPackages(job)
 	if err != nil {
 		return nil, err
 	}
-	var omitted []string
-	excluded := map[string]bool{}
-	for _, m := range mods {
-		if m.BeyondLimit {
-			omitted = append(omitted, m.Dir)
-			excluded[m.Dir] = true
-		}
-	}
-
 	var out []testPlan
-	var n int
-	full := job
-	full.Scope = domain.Scope{Kind: "full"}
-	for _, file := range anypack.Files(full, func(p string) bool { return path.Base(p) == "package.json" }, true) {
-		if excluded[path.Dir(file.Path)] || file.Size == nil || *file.Size > 1<<20 || anypack.ThirdPartyDirectory(file.Path) {
-			continue
-		}
-		body, err := govet.ReadSnapshotFile(job.Snapshot.SnapshotDir, file.Path)
-		var pkg packageScripts
-		if err != nil || json.Unmarshal(body, &pkg) != nil {
-			continue
-		}
-		dir := path.Dir(file.Path)
-		wholeModule := pack.PathInScope(dir, job.Scope)
-		if !wholeModule && dir != "." && !slices.ContainsFunc(job.Scope.Paths, func(p string) bool { return pack.UnderDir(strings.TrimPrefix(p, "./"), dir) }) {
-			continue
-		}
-		var suffix string
-		if dir != "." {
-			n++
-			suffix = fmt.Sprintf(".m%02d", n)
-		}
-		seenCommands := map[string]bool{}
-		for _, candidate := range []struct {
-			key, title string
-			scripts    []string
-		}{
-			{jsUnit, "JavaScript 단위 테스트", []string{"test:unit", "test"}},
-			{jsModule, "JavaScript 모듈 테스트", []string{"test:module", "test:integration"}},
-			{jsE2E, "JavaScript E2E 테스트", []string{"test:e2e", "e2e"}},
-		} {
-			for _, script := range candidate.scripts {
-				command := strings.TrimSpace(pkg.Scripts[script])
-				if command == "" || seenCommands[command] || script == "test" && aggregateScript(command, pkg.Scripts) {
-					continue
-				}
-				seenCommands[command] = true
-				p := task(candidate.key+suffix, dir, candidate.title, script)
-				p.unsupportedScope = !wholeModule
-				p.runner = javascriptRunner(command)
-				if script == "test" {
-					p.spec.Title = "JavaScript 테스트"
-				}
-				p.dependencies = declaredDependencies(pkg.Dependencies, pkg.DevDependencies, pkg.OptionalDependencies)
-				out = append(out, p)
-				break
+	for _, pkg := range pkgs {
+		for _, script := range pkg.Scripts {
+			key, title := jsUnit, "JavaScript 단위 테스트"
+			switch script.Kind {
+			case jsts.TestModule:
+				key, title = jsModule, "JavaScript 모듈 테스트"
+			case jsts.TestE2E:
+				key, title = jsE2E, "JavaScript E2E 테스트"
 			}
+			p := task(key+pkg.Suffix, pkg.Dir, title, script.Name)
+			p.unsupportedScope = !pkg.WholeModule
+			p.runner = javascriptRunner(script.Command)
+			if script.Name == "test" {
+				p.spec.Title = "JavaScript 테스트"
+			}
+			p.dependencies = pkg.Dependencies
+			out = append(out, p)
 		}
 	}
 	return withOmissions(out, "javascript", omitted), nil
-}
-
-func aggregateScript(command string, scripts map[string]string) bool {
-	for _, name := range []string{"test:module", "test:integration", "test:e2e", "e2e"} {
-		if scripts[name] != "" && (strings.Contains(command, "npm run "+name) || strings.Contains(command, "npm run-script "+name)) {
-			return true
-		}
-	}
-	return false
 }
 
 // A simple direct invocation lets us add the framework's reporter arguments
@@ -291,14 +234,4 @@ func javascriptRunner(command string) string {
 		}
 	}
 	return ""
-}
-
-func declaredDependencies(groups ...json.RawMessage) bool {
-	for _, group := range groups {
-		var values map[string]json.RawMessage
-		if len(group) != 0 && (json.Unmarshal(group, &values) != nil || len(values) != 0) {
-			return true
-		}
-	}
-	return false
 }

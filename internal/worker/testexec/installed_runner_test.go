@@ -139,6 +139,80 @@ func TestNativeSuitesFindInstalledRunners(t *testing.T) {
 	}
 }
 
+// TC-1475: a project without tsconfig.json has no type checker reading its
+// packages, but its test script still needs them: the test run installs the
+// dependencies and the script finds its runner in node_modules/.bin. The
+// same job without the test run's setting installs nothing. It needs the
+// network and the operator's node and npm (CODEYE_TEST_DEPS_NETWORK=1,
+// CODEYE_TEST_NODE, CODEYE_TEST_NPM).
+func TestNativeSuitesInstallWithoutTSConfig(t *testing.T) {
+	if os.Getenv("CODEYE_TEST_DEPS_NETWORK") != "1" {
+		t.Skip("set CODEYE_TEST_DEPS_NETWORK=1 to install from the npm registry")
+	}
+	node, npm := os.Getenv("CODEYE_TEST_NODE"), os.Getenv("CODEYE_TEST_NPM")
+	if node == "" || npm == "" {
+		t.Skip("set CODEYE_TEST_NODE and CODEYE_TEST_NPM to the node binary and the npm entry script")
+	}
+	if resolved, err := filepath.EvalSymlinks(node); err == nil {
+		node = resolved
+	}
+	pkg := `{"name":"plain-js","private":true,"scripts":{"test":"jest"},"devDependencies":{"jest":"29.7.0"}}` + "\n"
+	base := t.TempDir()
+	cacheRoot := filepath.Join(base, "cache", "deps")
+	lockName, lock := lockfileFor(t, node, deps.ManagerNpm, npm, pkg, filepath.Join(cacheRoot, "javascript", deps.ManagerNpm))
+	files := map[string]string{
+		"package.json":    pkg,
+		"src/sum.js":      "exports.sum = (a, b) => a + b;\n",
+		"src/sum.test.js": "const { sum } = require(\"./sum\");\ntest(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n",
+		lockName:          lock,
+	}
+	fx := packtest.NewFixture(t, filepath.Join(base, "fixture"), files, domain.Scope{})
+	job := fx.Job
+	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
+	job.AllowRepositoryCode, job.AllowDependencyFetch = true, true
+	cfg := deps.Config{CacheRoot: cacheRoot, NodeExecutable: node, NpmScript: npm, JSConsumer: true}
+	ctx := context.Background()
+
+	analysisOnly, err := deps.Wrap(noAnalyzers{}, cfg, deps.JSFetcher{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another scratch: each attempt keeps one record per dependency task.
+	other := job
+	other.Scratch = t.TempDir()
+	skipped := analysisOnly.Run(ctx, other, analysis.TaskSpec{Key: "deps.javascript"}, &executor.Executor{})
+	if skipped.Status != domain.TaskSkippedPolicy || skipped.Reason != "no_dependency_consumer" {
+		t.Fatalf("analysis without tests: %s/%s", skipped.Status, skipped.Reason)
+	}
+
+	cfg.JSTests = true
+	wrapped, err := deps.Wrap(noAnalyzers{}, cfg, deps.JSFetcher{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(wrapped, Config{Node: node, Npm: npm, DependencyCacheRoot: cacheRoot})
+	installed := h.Run(ctx, job, analysis.TaskSpec{Key: "deps.javascript"}, &executor.Executor{})
+	if installed.Status != domain.TaskSucceeded {
+		t.Fatalf("install: %s/%s", installed.Status, installed.Reason)
+	}
+	got := h.Run(ctx, job, analysis.TaskSpec{Key: jsUnit}, &executor.Executor{})
+	if got.Status == domain.TaskUnsupported && got.Reason == isolationUnavailable {
+		assertNoTestRun(t, got)
+		t.Skip("isolated loopback namespace unavailable")
+	}
+	if got.Status != domain.TaskSucceeded || len(got.Executions) == 0 {
+		var out string
+		if n := len(got.Executions); n > 0 {
+			res := got.Executions[n-1].Result
+			out = string(res.Stdout.Data) + string(res.Stderr.Data)
+		}
+		t.Fatalf("test execution: %s/%s\n%s", got.Status, got.Reason, out)
+	}
+	if _, err := os.Stat(filepath.Join(fx.SourceRoot, "node_modules")); err == nil {
+		t.Fatal("node_modules written into the source")
+	}
+}
+
 // lockfileFor resolves the package with the manager outside the fixture
 // and returns the name and content of the lockfile the project would
 // commit. The download cache is the one the dependency task uses next.

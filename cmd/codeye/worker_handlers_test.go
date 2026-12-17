@@ -293,3 +293,35 @@ func TestWorkerHandlersPlanCompileDBGeneration(t *testing.T) {
 		}
 	}
 }
+
+// The with-tests handler installs a plain-JS project's dependencies for its
+// test script, while the deep-review handler (no type checker here) does
+// not. With no package manager configured the install stops at the
+// package-manager check, which only happens after the consumer check.
+func TestWorkerHandlersInstallForJSTestsOnly(t *testing.T) {
+	ctx := context.Background()
+	hs, _, err := workerHandlers(ctx, &workerproto.Hello{ScratchRoot: t.TempDir(), AdvertiseWithoutBaseline: true,
+		Dependencies: &workerproto.Dependencies{CacheRoot: t.TempDir()}}, &executor.Executor{})
+	if err != nil || len(hs) != 2 {
+		t.Fatalf("handlers %d, %v", len(hs), err)
+	}
+	if hs[0].Info().Capability != "analysis:deep-review" || hs[1].Info().Capability != "analysis:with-tests" {
+		t.Fatalf("identities %+v %+v", hs[0].Info(), hs[1].Info())
+	}
+	files := map[string]string{
+		"package.json": `{"name":"plain","scripts":{"test":"jest"},"dependencies":{"is-number":"7.0.0"}}`,
+		"a.js":         "exports.a = 1\n",
+	}
+	for i, want := range []struct {
+		status domain.TaskStatus
+		reason string
+	}{{domain.TaskSkippedPolicy, "no_dependency_consumer"}, {domain.TaskUnsupported, "package_manager_not_configured"}} {
+		fx := packtest.NewFixture(t, "", files, domain.Scope{})
+		fx.Job.RunID, fx.Job.AttemptID = domain.NewID(), domain.NewID()
+		fx.Job.AllowDependencyFetch, fx.Job.AllowRepositoryCode = true, true
+		res := hs[i].Run(ctx, fx.Job, analysis.TaskSpec{Key: "deps.javascript"}, &executor.Executor{})
+		if res.Status != want.status || res.Reason != want.reason {
+			t.Fatalf("%s: %s/%s, want %s/%s", hs[i].Info().Capability, res.Status, res.Reason, want.status, want.reason)
+		}
+	}
+}

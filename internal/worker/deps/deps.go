@@ -85,7 +85,9 @@ type Config struct {
 	// NodeExecutable is the shared node toolchain (--node); NpmScript,
 	// PnpmScript and YarnScript the package managers' entry scripts (--npm,
 	// --pnpm, --yarn), run as <node> <script>. JSConsumer: tsc or
-	// type-aware ESLint is usable on this node. NpmRegistry is the
+	// type-aware ESLint is usable on this node. JSTests: this node runs
+	// JS/TS tests, so an install root that serves a package with a test
+	// script is installed too, with or without a tsconfig.json. NpmRegistry is the
 	// registry URL given to every JS package manager ("" = npm's, or
 	// yarn's for yarn).
 	NodeExecutable string
@@ -93,6 +95,7 @@ type Config struct {
 	PnpmScript     string
 	YarnScript     string
 	JSConsumer     bool
+	JSTests        bool
 	NpmRegistry    string
 	// Python fetch (python.go): the operator's interpreter (--python), uv
 	// (--uv, used instead of pip when set), the package index
