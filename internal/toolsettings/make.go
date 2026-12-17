@@ -16,8 +16,12 @@ import (
 // copy, and a file whose bytes do not match its manifest digest is unread.
 // Files below a vendored directory are not the repository's own and are
 // skipped. The record is complete for every snapshot (empty without files).
-func Make(s source.Snapshot) Record {
+// With options the record is of the options edition (OptionsEdition).
+func Make(s source.Snapshot, options bool) Record {
 	rec := Record{Files: []File{}, Unread: []Unread{}}
+	if options {
+		rec.Edition = OptionsEdition
+	}
 	root, err := os.OpenRoot(s.SnapshotDir)
 	if err != nil {
 		root = nil
@@ -42,13 +46,13 @@ func Make(s source.Snapshot) Record {
 			rec.Unread = append(rec.Unread, Unread{Path: e.Path, Reason: ReasonUnreadable})
 			continue
 		}
-		settings, err := parse(kind, raw)
+		settings, err := parseFile(kind, path.Base(e.Path), raw, options)
 		if err == nil {
 			f := File{Path: e.Path, SHA256: e.SHA256, Settings: settings}
 			if len(settings) == 0 {
 				continue
 			}
-			if (Record{Files: []File{f}, Unread: []Unread{}}).Validate() == nil {
+			if (Record{Edition: rec.Edition, Files: []File{f}, Unread: []Unread{}}).Validate() == nil {
 				rec.Files = append(rec.Files, f)
 				continue
 			}

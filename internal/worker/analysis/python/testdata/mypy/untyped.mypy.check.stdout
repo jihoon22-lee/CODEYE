@@ -1,0 +1,2 @@
+{"file": "app/calc.py", "line": 5, "column": 25, "end_line": 5, "end_column": 28, "message": "Unsupported operand types for + (\"int\" and \"str\")", "hint": null, "code": "operator", "severity": "error"}
+{"file": "app/calc.py", "line": 9, "column": 17, "end_line": 9, "end_column": 23, "message": "Incompatible types in assignment (expression has type \"str\", variable has type \"int\")", "hint": null, "code": "assignment", "severity": "error"}

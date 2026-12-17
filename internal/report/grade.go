@@ -598,17 +598,44 @@ func (c gradeContext) repository(o Observation, path string) string {
 		return ""
 	}
 	uses := func(tool string) bool { return len(t.Applies(tool, path)) > 0 }
+	// An options edition record also says which checks the repository's
+	// configuration turns on and off (A177); an earlier record says only
+	// that the checker is set up.
+	options := t.Edition == toolsettings.OptionsEdition
 	switch o.Tool {
 	case eslint.TypedAnalyzerID:
-		if !uses(toolsettings.ESLint) {
+		// Type-checked rules run only where the repository's ESLint setup
+		// turns them on; a configuration without that sign runs none.
+		settings := t.Applies(toolsettings.ESLint, path)
+		if len(settings) == 0 || options && !slices.ContainsFunc(settings, func(s toolsettings.Setting) bool {
+			return slices.Contains(s.Options, toolsettings.OptionTypeChecked)
+		}) {
 			return RefExtraCheck
 		}
 	case python.PyrightID:
-		if !uses(toolsettings.Pyright) {
+		s, ok := t.Pyright(path)
+		if !ok {
 			return RefExtraCheck
+		}
+		if options && slices.Contains(s.Off, o.RuleID) {
+			return RefRepositoryOff
 		}
 	case python.MypyID:
 		if !uses(toolsettings.Mypy) {
+			return RefExtraCheck
+		}
+		if !options {
+			break
+		}
+		s, dir, ok := t.Mypy(path)
+		if !ok {
+			return RefExtraCheck
+		}
+		off, untyped, ignored := s.MypyFor(path, dir)
+		if ignored || slices.Contains(off, o.RuleID) {
+			return RefRepositoryOff
+		}
+		if o.extraOption == obsdoc.ExtraOptionCheckUntypedDefs && !untyped {
 			return RefExtraCheck
 		}
 	case "go.errcheck":

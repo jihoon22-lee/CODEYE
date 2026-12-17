@@ -440,8 +440,11 @@ type Observation struct {
 	// RawConfidence is the tool's own confidence in the result as the tool
 	// states it (bandit HIGH, MEDIUM, LOW), from builder ResultGradeSince;
 	// absent when the tool gives none.
-	RawConfidence  *string              `json:"raw_confidence,omitempty"`
-	RawMessage     *string              `json:"raw_message"`
+	RawConfidence *string `json:"raw_confidence,omitempty"`
+	RawMessage    *string `json:"raw_message"`
+	// extraOption is the analyzer's extra_option fact (A177): read when
+	// the report is built to grade the result, not stored.
+	extraOption    string
 	Location       *ObservationLocation `json:"location"`
 	LocationState  string               `json:"location_state"`
 	EvidenceState  string               `json:"evidence_state"`

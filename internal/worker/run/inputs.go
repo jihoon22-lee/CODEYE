@@ -46,6 +46,7 @@ var jobFields = map[string]string{
 	"IgnoreRepositorySettings": "kept",
 	"RepositorySettings":       "kept",
 	"ToolSettings":             "kept",
+	"ToolOptions":              "kept",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields

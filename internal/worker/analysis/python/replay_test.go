@@ -45,6 +45,10 @@ func execNameOf(tool string, args []string) string {
 	case tool == BanditTool && slices.Contains(args, "--ignore-nosec"):
 		return "bandit.check-ignore-nosec"
 	}
+	if tool == MypyTool && !slices.Contains(args, "--check-untyped-defs") {
+		// The pass that tells the results only --check-untyped-defs reports.
+		return execMypyTyped
+	}
 	if tool == MypyTool {
 		// A rerun without unparsable files reads files.rNN.txt.
 		for _, a := range args {
@@ -351,6 +355,44 @@ func TestReplayMypyStoppedFileWithOtherRecords(t *testing.T) {
 }
 func TestReplayMypyUnparsableFiles(t *testing.T) {
 	checkMypyUnparsable(t, runReplay(t, MypyTool, "syntaxmix", nil))
+}
+func TestReplayMypyUntypedDefinitions(t *testing.T) {
+	defer func() { editJob = nil }()
+	for _, asked := range []struct{ options, typed bool }{{false, false}, {true, false}, {true, true}} {
+		editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = asked.options, asked.typed }
+		r := runReplay(t, MypyTool, "untyped", nil)
+		editJob = nil
+		checkMypyUntyped(t, r, asked.options && asked.typed)
+	}
+}
+
+// TC-1484: the typed pass decides nothing but the marks: when it times out
+// or fails no result is marked and the task is as without it.
+func TestReplayMypyTypedPassFailureMarksNothing(t *testing.T) {
+	defer func() { editJob = nil }()
+	for _, mutate := range []func(string, executor.Spec, *executor.Result){
+		func(name string, _ executor.Spec, r *executor.Result) {
+			if name == execMypyTyped {
+				r.Status, r.ExitCode = executor.StatusTimedOut, nil
+			}
+		},
+		func(name string, _ executor.Spec, r *executor.Result) {
+			if name == execMypyTyped {
+				code := 2
+				r.ExitCode = &code
+			}
+		},
+	} {
+		editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = true, true }
+		r := runReplay(t, MypyTool, "untyped", mutate)
+		editJob = nil
+		wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+		for _, o := range r.doc.Observations {
+			if o.ExtraOption != "" {
+				t.Errorf("marked %s %d after a failed typed pass", o.RuleID, o.Location.StartLine)
+			}
+		}
+	}
 }
 
 // mypy's reruns without the unparsable files share the task's one time

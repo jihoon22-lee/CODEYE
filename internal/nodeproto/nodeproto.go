@@ -401,6 +401,12 @@ type Job struct {
 	// record them. Absent from older controllers, whose strict result
 	// manifest decoder would refuse the record.
 	ToolSettings bool `json:"tool_settings,omitempty"`
+	// ToolOptions: the report builder also reads the options of the
+	// tool_settings record (ESLint's type-checked sign, mypy's codes and
+	// options, pyright's rules turned off) and the observation fact
+	// extra_option (A177). Only then does a node record them. Absent from
+	// older controllers, whose strict decoders would refuse both.
+	ToolOptions bool `json:"tool_options,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.
