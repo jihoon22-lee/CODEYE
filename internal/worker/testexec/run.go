@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -23,13 +24,20 @@ const (
 	Capability              = "analysis:with-tests"
 	runName                 = "test.run"
 	isolationName           = "test.isolation"
+	accountName             = "test.isolation-account"
 	commandTimeout          = 10 * time.Minute
 	toolUnavailable         = "test_tool_unavailable"
 	dependenciesUnavailable = "test_dependencies_unavailable"
 	isolationUnavailable    = "test_isolation_unavailable"
+	// LimRunAsNamespaceRoot: the tests ran as root (uid 0) of their user
+	// namespace because the node could not map the platform account there.
+	LimRunAsNamespaceRoot = "test_ran_as_namespace_root"
 )
 
 type Config struct {
+	// TempRoot is a short directory the worker owns for the per-run home and
+	// temp of test commands (see tempParent); empty: the task scratch.
+	TempRoot                                                                string
 	Go, GoModCache, Node, Npm, Python, Cargo, ToolPath, DependencyCacheRoot string
 	CMake, CTest, Java, Maven, Gradle, MavenRepository, GradleHome, Nextest string
 	GoTestRun                                                               string
@@ -146,13 +154,17 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		return unsupported(reason)
 	}
 	fullSpec := func(spec executor.Spec) executor.Spec {
-		spec.WorkspaceRoot, spec.Dir, spec.TempParent = workspace, dir, scratch
+		spec.WorkspaceRoot, spec.Dir, spec.TempParent = workspace, dir, h.tempParent(scratch)
+		if spec.TempParent != scratch {
+			spec.TempPrefix = shortTempPrefix
+		}
 		spec.ProtectedRoots = []string{job.Snapshot.SnapshotDir}
 		if spec.Timeout == 0 {
 			spec.Timeout = commandTimeout
 		}
 		spec.StdoutLimit, spec.StderrLimit = 8<<20, 2<<20
-		spec.Redact = append(spec.Redact, govet.RedactForms([]string{workspace, job.Snapshot.SnapshotDir, job.Scratch, spec.Executable, h.tools.GoModCache, h.tools.DependencyCacheRoot})...)
+		withAccount(spec.Env)
+		spec.Redact = append(spec.Redact, govet.RedactForms([]string{workspace, job.Snapshot.SnapshotDir, job.Scratch, h.tools.TempRoot, spec.Executable, h.tools.GoModCache, h.tools.DependencyCacheRoot})...)
 		return spec
 	}
 	spec = fullSpec(spec)
@@ -166,11 +178,11 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		return res, err
 	}
 	startedPath := filepath.Join(scratch, "started")
-	probe, isolated, ok := h.isolate(spec, startedPath)
+	box, ok := h.sandbox()
 	if !ok {
 		return unsupported(isolationUnavailable)
 	}
-	isolation, err := run(isolationName, probe)
+	isolation, err := run(isolationName, box.loopbackProbe(spec))
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}
@@ -180,11 +192,26 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	if !pack.ExitedZero(&isolation) || !pack.StreamsComplete(&isolation) {
 		return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: isolationUnavailable, Executions: executions}
 	}
+	// Tests run as the platform account when the node can map it inside
+	// the namespace; otherwise as the namespace root, which the result says.
+	user := h.account()
+	var limitations []string
+	accountCheck, err := run(accountName, box.accountProbe(spec, user))
+	if err != nil {
+		return pack.Failed(analysis.ReasonHandlerError)
+	}
+	if status, reason, _ := pack.ExecutionOutcome([]*executor.Result{&accountCheck}, ctx.Err() != nil); reason != "" {
+		return analysis.TaskResult{Status: status, Reason: reason, Executions: executions}
+	}
+	if !pack.ExitedZero(&accountCheck) || !pack.StreamsComplete(&accountCheck) {
+		user = nil
+		limitations = append(limitations, LimRunAsNamespaceRoot)
+	}
+	isolated := box.command(spec, startedPath, user)
 	for _, step := range before {
 		marker := filepath.Join(scratch, step.name+".started")
-		_, command, _ := h.isolate(fullSpec(step.spec), marker)
-		res, err := run(step.name, command)
-		out := analysis.TaskResult{Executions: executions}
+		res, err := run(step.name, box.command(fullSpec(step.spec), marker, user))
+		out := analysis.TaskResult{Executions: executions, Limitations: limitations}
 		if testLaunched(marker) {
 			out.Limitations = append(out.Limitations, pack.LimRepositoryCodeExecuted)
 		}
@@ -231,7 +258,7 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	}
 	res, err := run(runName, isolated)
 	launched := testLaunched(startedPath)
-	out := analysis.TaskResult{Executions: executions}
+	out := analysis.TaskResult{Executions: executions, Limitations: limitations}
 	if launched || len(before) > 0 {
 		out.Limitations = append(out.Limitations, pack.LimRepositoryCodeExecuted)
 	}
@@ -271,10 +298,12 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		out.Status, out.Reason = domain.TaskUnsupported, "no_tests_executed"
 	case p.runner == "ctest" && results.confirmed && !results.hasTests() && pack.ExitCode(&res) == 8:
 		out.Status, out.Reason = domain.TaskUnsupported, "no_tests_executed"
+	case p.runner == "unittest" && pack.ExitCode(&res) == 5 && unittestRanNone(res.Stderr.Data):
+		out.Status, out.Reason = domain.TaskUnsupported, "no_tests_executed"
 	case !pack.ExitedZero(&res):
 		out.Status, out.Reason = domain.TaskFailed, "test_command_failed"
-		if missingDependencies(key, res) {
-			out.Reason = dependenciesUnavailable
+		if reason := missingEnvironment(key, p.runner, res, results); reason != "" {
+			out.Reason = reason
 		}
 	case results.counts.Failed > 0:
 		out.Status, out.Reason = domain.TaskFailed, "test_command_failed"
@@ -293,6 +322,24 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	}
 	return out
 }
+
+// shortTempPrefix names a test command's per-run directory below the short
+// temp root; the executor appends up to ten digits.
+const shortTempPrefix = "r"
+
+// tempParent is where the executor creates a test command's home and
+// temp. Tests put UNIX sockets there, whose path may hold at most 107
+// bytes, so the worker's short temp root wins over the deep task scratch.
+func (h *Handler) tempParent(scratch string) string {
+	if root := h.tools.TempRoot; filepath.IsAbs(root) {
+		if info, err := os.Stat(root); err == nil && info.IsDir() {
+			return root
+		}
+	}
+	return scratch
+}
+
+func (h *Handler) account() *account { return platformAccount() }
 
 func testLaunched(marker string) bool {
 	info, err := os.Lstat(marker)
@@ -315,6 +362,45 @@ func regularPath(p string, executable bool) string {
 	}
 	return r
 }
+
+// missingEnvironment names what the node lacks when a failed test command
+// says so in a form only the tool prints: a dependency that was not
+// prepared, a Go toolchain older than the module requires, or a Playwright
+// browser that was never installed. The task stays failed; only the reason
+// changes. "" keeps test_command_failed.
+func missingEnvironment(key, runner string, res executor.Result, results testResults) string {
+	switch {
+	case missingDependencies(key, res):
+		return dependenciesUnavailable
+	case key == "go" && results.counts.Total() == 0 && goToolchainTooOld.Match(res.Stderr.Data):
+		return govet.ReasonToolchain
+	case runner == "playwright" && results.counts.Passed == 0 && playwrightBrowserMissing(res):
+		return toolUnavailable
+	}
+	return ""
+}
+
+// goToolchainTooOld is the go command's own refusal to run a module that
+// requires a newer Go while it may not switch toolchains.
+var goToolchainTooOld = regexp.MustCompile(`(?m)^go: [^\r\n]*requires go >= [0-9][^ \r\n]* \(running go [0-9][^ \r\n;]*; GOTOOLCHAIN=local\)\r?$`)
+
+// playwrightBrowserMissing: Playwright could not launch a browser because
+// its executable is not in the browser cache (playwright install not run).
+func playwrightBrowserMissing(res executor.Result) bool {
+	combined := string(res.Stdout.Data) + "\n" + string(res.Stderr.Data)
+	return strings.Contains(combined, ".launch: Executable doesn't exist at ") && strings.Contains(combined, "ms-playwright")
+}
+
+// unittestRanNone: Python 3.12 and later end a discovery that found no
+// test with exit code 5 and this summary.
+func unittestRanNone(stderr []byte) bool {
+	return len(unittestRun.FindAllSubmatch(stderr, 2)) == 1 && unittestNone.Match(stderr) && unittestRanZero.Match(stderr)
+}
+
+var (
+	unittestNone    = regexp.MustCompile(`(?m)^NO TESTS RAN\r?$`)
+	unittestRanZero = regexp.MustCompile(`(?m)^Ran 0 tests in [0-9.]+s\r?$`)
+)
 
 func missingDependencies(key string, res executor.Result) bool {
 	combined := string(res.Stderr.Data) + "\n" + string(res.Stdout.Data)

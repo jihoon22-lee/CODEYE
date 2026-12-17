@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -111,7 +110,7 @@ func (ag *Agent) probe(ctx context.Context) {
 	ag.stopWorker(w)
 	select {
 	case <-w.exited:
-		_ = os.RemoveAll(w.dir)
+		w.removeDirs()
 	case <-time.After(10 * time.Second):
 		ag.log("warn", "capability_probe_worker_not_exited", "worker_id", w.id)
 	}
@@ -169,7 +168,7 @@ func (ag *Agent) awaitExit(w *workerProc) {
 		}
 	})
 	if !uncertain {
-		_ = os.RemoveAll(w.dir)
+		w.removeDirs()
 	}
 	if !shutting {
 		ag.log("warn", "worker_exited", "worker_id", w.id)

@@ -105,7 +105,7 @@ add_test(NAME value_returns_failure COMMAND answer fail)
 		"suite/main.c": "int main(int argc, char **argv) { return argc == 1 ? 0 : 1; }\n",
 	}, "test.cmake", func(doc resultdoc.Document, task analysis.TaskResult) {
 		if doc.Runner != "ctest" || doc.Counts != (resultdoc.Counts{Passed: 1, Failed: 1}) || task.Status != domain.TaskFailed ||
-			len(task.Executions) != 4 || task.Executions[1].Name != "test.cmake-configure" || task.Executions[2].Name != "test.cmake-build" {
+			len(task.Executions) != 5 || task.Executions[2].Name != "test.cmake-configure" || task.Executions[3].Name != "test.cmake-build" {
 			t.Fatalf("CTest result: %+v, %s, %d commands", doc, task.Status, len(task.Executions))
 		}
 	})
@@ -131,7 +131,7 @@ func TestChoose(t *testing.T) {
 			len(doc.Cases) != 1 || doc.Cases[0].Name != "TestChoose/picked_case" || doc.Cases[0].Path != "choose_test.go" || doc.Cases[0].Line != 4 {
 			t.Fatalf("Go selection: %+v, %s", doc, task.Status)
 		}
-		if !slices.Contains(task.Executions[2].Result.Command.Argv, "-race") {
+		if !slices.Contains(task.Executions[3].Result.Command.Argv, "-race") {
 			t.Fatal("did not enable the race detector")
 		}
 	})
@@ -228,7 +228,7 @@ public class ExampleIT {
 `,
 	}, "test.maven", func(doc resultdoc.Document, task analysis.TaskResult) {
 		if doc.Runner != "maven" || doc.Counts != (resultdoc.Counts{Passed: 1, Failed: 1}) || task.Status != domain.TaskFailed ||
-			len(task.Executions) != 2 {
+			len(task.Executions) != 3 {
 			t.Fatalf("Maven result: %+v, task %s", doc, task.Status)
 		}
 		if !slices.ContainsFunc(doc.Cases, func(c resultdoc.Case) bool {
@@ -276,7 +276,7 @@ public class NegativeTest {
 	}
 	runFramework(t, Config{Java: availableTool(t, "java"), Gradle: gradle}, files, "test.gradle", func(doc resultdoc.Document, task analysis.TaskResult) {
 		if doc.Runner != "gradle" || doc.Counts != (resultdoc.Counts{Passed: 1, Failed: 1}) || task.Status != domain.TaskFailed ||
-			len(task.Executions) != 2 {
+			len(task.Executions) != 3 {
 			t.Fatalf("Gradle result: %+v, task %s", doc, task.Status)
 		}
 		if !slices.ContainsFunc(doc.Cases, func(c resultdoc.Case) bool {
@@ -357,7 +357,7 @@ func TestNpmExitZeroWithoutCasesAndScriptAliases(t *testing.T) {
 		t.Skip("isolation unavailable")
 	}
 	if got.Status != domain.TaskUnsupported || got.Reason != "test_results_unavailable" || len(got.Artifacts) != 0 ||
-		len(got.Executions) != 2 || got.Executions[1].Result.ExitCode == nil || *got.Executions[1].Result.ExitCode != 0 {
+		len(got.Executions) != 3 || got.Executions[2].Result.ExitCode == nil || *got.Executions[2].Result.ExitCode != 0 {
 		t.Fatalf("an unstructured script exit produced test success: %s %s, %d executions, %d artifacts",
 			got.Status, got.Reason, len(got.Executions), len(got.Artifacts))
 	}

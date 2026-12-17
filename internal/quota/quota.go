@@ -113,7 +113,7 @@ func Measure(l Layout, area string) (Usage, error) {
 		}
 		var roots []string
 		if l.AgentStateDir != "" {
-			roots = append(roots, filepath.Join(l.AgentStateDir, "workers"), filepath.Join(l.AgentStateDir, "cache"))
+			roots = append(roots, filepath.Join(l.AgentStateDir, "workers"), filepath.Join(l.AgentStateDir, "t"), filepath.Join(l.AgentStateDir, "cache"))
 		}
 		roots = append(roots, l.GoModCache, l.DependencyCache)
 		for i, r := range roots {

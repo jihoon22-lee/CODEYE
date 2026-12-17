@@ -295,6 +295,7 @@ var helloFields = map[string]string{
 	"WorkerID":                 "per worker",
 	"DataRoot":                 "per worker directory",
 	"ScratchRoot":              "per worker directory",
+	"TestTempRoot":             "per worker directory",
 	"LeaseMarginSeconds":       "lease timing, not a result",
 	"ModelExecutable":          "kept; its identity is in executables",
 	"ReviewMaxCalls":           "kept",
@@ -365,7 +366,7 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 		model = &m
 	}
 	// Per-worker values that change nothing in a result (helloFields).
-	h.Header, h.WorkerID, h.DataRoot, h.ScratchRoot, h.LeaseMarginSeconds = workerproto.Header{}, "", "", "", 0
+	h.Header, h.WorkerID, h.DataRoot, h.ScratchRoot, h.TestTempRoot, h.LeaseMarginSeconds = workerproto.Header{}, "", "", "", "", 0
 	// The build cache never changes a result (helloFields).
 	h.GoBuildCacheRoot, h.ReclaimCache = "", false
 	paths := helloPathsOf(&h)

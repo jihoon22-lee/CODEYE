@@ -34,6 +34,9 @@ type testPlan struct {
 	dependencies     bool
 	unsupportedScope bool
 	runner           string
+	// nodeReporter: a node-test script names its own --test-reporter, so
+	// the runner's output is whatever that reporter writes.
+	nodeReporter bool
 }
 
 func task(key, dir, title string, args ...string) testPlan {
@@ -201,6 +204,7 @@ func javascriptPlans(job analysis.Job) ([]testPlan, error) {
 			p := task(key+pkg.Suffix, pkg.Dir, title, script.Name)
 			p.unsupportedScope = !pkg.WholeModule
 			p.runner = javascriptRunner(script.Command)
+			p.nodeReporter = p.runner == "node-test" && strings.Contains(script.Command, "--test-reporter")
 			if script.Name == "test" {
 				p.spec.Title = "JavaScript 테스트"
 			}

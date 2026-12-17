@@ -58,10 +58,10 @@ func TestSelected(t *testing.T) {
 		assertNoTestRun(t, got)
 		t.Skip("isolated loopback namespace unavailable")
 	}
-	if got.Status != domain.TaskSucceeded || len(got.Executions) != 3 || got.Executions[2].Name != runName {
+	if got.Status != domain.TaskSucceeded || len(got.Executions) != 4 || got.Executions[3].Name != runName {
 		t.Fatalf("test execution: %+v", got)
 	}
-	result := got.Executions[2].Result
+	result := got.Executions[3].Result
 	if !strings.Contains(string(result.Stdout.Data), "TestSelected") || strings.Contains(string(result.Stdout.Data), "TestOutside") || strings.Contains(strings.Join(result.Command.Argv, " "), "./...") {
 		t.Fatalf("outside test package was considered: %v\n%s", result.Command.Argv, result.Stdout.Data)
 	}
@@ -174,10 +174,10 @@ func TestNativePythonAndRustSuites(t *testing.T) {
 				assertNoTestRun(t, got)
 				t.Skip("isolated loopback namespace unavailable")
 			}
-			if got.Status != domain.TaskSucceeded || len(got.Executions) != 2 {
+			if got.Status != domain.TaskSucceeded || len(got.Executions) != 3 {
 				t.Fatalf("test execution: %+v", got)
 			}
-			r := got.Executions[1].Result
+			r := got.Executions[2].Result
 			if !strings.Contains(string(r.Stdout.Data)+string(r.Stderr.Data), tc.success) {
 				t.Fatalf("successful test output missing: %s\n%s", r.Stdout.Data, r.Stderr.Data)
 			}
@@ -222,6 +222,9 @@ func TestIsolationFailurePreventsRepositoryCommands(t *testing.T) {
 	assertNoTestRun(t, got)
 }
 
+// TC-1490 adds the platform account mode: cancellation and timeout kill
+// the detached grandchild and confirm cleanup whether the test runs as the
+// platform account or, as the fallback, as the namespace root.
 func TestIsolatedCancellationAndTimeoutCleanDetachedChild(t *testing.T) {
 	h := New(nil, Config{})
 	dirs := h.toolPath()
@@ -229,55 +232,66 @@ func TestIsolatedCancellationAndTimeoutCleanDetachedChild(t *testing.T) {
 	if shell == "" || setsid == "" || sleep == "" {
 		t.Skip("native detached-child fixture tools unavailable")
 	}
-	for _, state := range []executor.Status{executor.StatusCancelled, executor.StatusTimedOut} {
-		t.Run(string(state), func(t *testing.T) {
-			work := t.TempDir()
-			ready, leaked := filepath.Join(work, "child-ready"), filepath.Join(work, "child-leaked")
-			launch := `"$1" "$2" -c ': > "$1"; "$2" 1.3; : > "$3"' child "$4" "$3" "$5" &
+	box, ok := h.sandbox()
+	if !ok {
+		t.Skip("namespace tools unavailable")
+	}
+	for _, mode := range []struct {
+		name string
+		user *account
+	}{{"account", platformAccount()}, {"namespace-root", nil}} {
+		for _, state := range []executor.Status{executor.StatusCancelled, executor.StatusTimedOut} {
+			t.Run(mode.name+"/"+string(state), func(t *testing.T) {
+				work := t.TempDir()
+				ready, leaked := filepath.Join(work, "child-ready"), filepath.Join(work, "child-leaked")
+				launch := `"$1" "$2" -c ': > "$1"; "$2" 1.3; : > "$3"' child "$4" "$3" "$5" &
 exec "$3" 60`
-			spec := executor.Spec{Executable: shell, WorkspaceRoot: work, Dir: work, TempParent: work,
-				Env: nativeEnv(joinPath(nil, dirs)), Args: []string{"-c", launch, "fixture", setsid, shell, sleep, ready, leaked},
-				Timeout: 500 * time.Millisecond, Grace: 50 * time.Millisecond}
-			probe, isolated, ok := h.isolate(spec, filepath.Join(work, "started"))
-			runner := &executor.Executor{}
-			if !ok {
-				t.Skip("namespace tools unavailable")
-			}
-			if res := runner.Run(context.Background(), probe); res.ExitCode == nil || *res.ExitCode != 0 {
-				t.Skipf("namespace unavailable: %s", res.Stderr.Data)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-			defer cancel()
-			if state == executor.StatusCancelled {
-				isolated.Timeout = 5 * time.Second
-				go func() {
-					ticker := time.NewTicker(20 * time.Millisecond)
-					defer ticker.Stop()
-					for {
-						select {
-						case <-ctx.Done():
-							return
-						case <-ticker.C:
-							if _, err := os.Stat(ready); err == nil {
-								cancel()
+				spec := executor.Spec{Executable: shell, WorkspaceRoot: work, Dir: work, TempParent: work,
+					Env: nativeEnv(joinPath(nil, dirs)), Args: []string{"-c", launch, "fixture", setsid, shell, sleep, ready, leaked},
+					Timeout: 500 * time.Millisecond, Grace: 50 * time.Millisecond}
+				runner := &executor.Executor{}
+				if res := runner.Run(context.Background(), box.loopbackProbe(spec)); res.ExitCode == nil || *res.ExitCode != 0 {
+					t.Skipf("namespace unavailable: %s", res.Stderr.Data)
+				}
+				if mode.user != nil {
+					if res := runner.Run(context.Background(), box.accountProbe(spec, mode.user)); res.ExitCode == nil || *res.ExitCode != 0 {
+						t.Skipf("nested user namespace unavailable: %s", res.Stderr.Data)
+					}
+				}
+				isolated := box.command(spec, filepath.Join(work, "started"), mode.user)
+				ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+				defer cancel()
+				if state == executor.StatusCancelled {
+					isolated.Timeout = 5 * time.Second
+					go func() {
+						ticker := time.NewTicker(20 * time.Millisecond)
+						defer ticker.Stop()
+						for {
+							select {
+							case <-ctx.Done():
 								return
+							case <-ticker.C:
+								if _, err := os.Stat(ready); err == nil {
+									cancel()
+									return
+								}
 							}
 						}
-					}
-				}()
-			}
-			result := runner.Run(ctx, isolated)
-			if result.Status != state || result.Cleanup != executor.CleanupConfirmed {
-				t.Fatalf("namespace cleanup: %+v", result)
-			}
-			if _, err := os.Stat(ready); err != nil {
-				t.Fatalf("detached child did not reach the fixture checkpoint: %v", err)
-			}
-			time.Sleep(1400 * time.Millisecond)
-			if _, err := os.Stat(leaked); !os.IsNotExist(err) {
-				t.Fatal("detached test child kept running after cleanup")
-			}
-		})
+					}()
+				}
+				result := runner.Run(ctx, isolated)
+				if result.Status != state || result.Cleanup != executor.CleanupConfirmed {
+					t.Fatalf("namespace cleanup: %+v", result)
+				}
+				if _, err := os.Stat(ready); err != nil {
+					t.Fatalf("detached child did not reach the fixture checkpoint: %v", err)
+				}
+				time.Sleep(1400 * time.Millisecond)
+				if _, err := os.Stat(leaked); !os.IsNotExist(err) {
+					t.Fatal("detached test child kept running after cleanup")
+				}
+			})
+		}
 	}
 }
 

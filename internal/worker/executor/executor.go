@@ -94,7 +94,7 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (out Result) {
 	}
 
 	// Per-run temp/home outside protected roots.
-	tempDir, err := os.MkdirTemp(p.tempParent, "codeye-exec-")
+	tempDir, err := os.MkdirTemp(p.tempParent, p.tempPrefix)
 	if err != nil {
 		res.Status, res.Reason, res.Detail = StatusStartFailed, "temp_unavailable", "cannot create per-run temp directory"
 		return finish()

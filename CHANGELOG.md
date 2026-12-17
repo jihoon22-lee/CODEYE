@@ -10,6 +10,7 @@
 | JS/TS 테스트 실행 | npm·yarn 1로 받은 의존성에 `node_modules/.bin`이 생겨, `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 테스트 스크립트가 `vitest: not found`로 실패하지 않고 실행된다. lifecycle script는 그대로 실행하지 않고, 작업 사본 밖을 가리키는 실행 링크는 다른 링크처럼 지우고 기록한다. [JS/TS 받기](docs/ANALYZERS.md#jsts-의존성-받기) · [A175](docs/DECISIONS.md) |
 | 평가 | 재현 테스트 실행을 연결하기 전에 판정한 "문제 의심" 56건으로 쟀다. 재현된 8건 가운데 실제 결함은 2건(25%)이어서 미리 적은 규칙의 버리는 조건에 들었다. 그래서 만들지 않기로 했고(소유자 결정, 2026-12-18), 쓰이지 않던 실행기와 시험을 지웠다. 제품 동작은 바뀌지 않는다. [평가 결과](docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) |
 | JS/TS 테스트 실행 | `tsconfig.json`이 없는 JS 프로젝트도 테스트를 실행하는 노드에서는 의존성을 받는다. 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있으면 설치하고, 테스트 없는 분석은 그대로 건너뛴다. 이전에는 이런 프로젝트의 테스트가 `test_dependencies_unavailable`로 끝났다. 스크립트 선택은 테스트 실행과 의존성 받기가 한 함수를 쓴다. [JS/TS 받기](docs/ANALYZERS.md#jsts-의존성-받기), [A176](docs/DECISIONS.md) |
+| 기존 테스트 실행 | 테스트를 격리 안에서 플랫폼 계정의 uid·gid로 실행해 파일 권한을 보는 테스트가 root 탓에 실패하지 않는다. 테스트는 PID 1이 아니고 `USER`를 받는다. 짧은 temp(`<state>/agent/t/…`)를 써 UNIX 소켓 테스트가 `AF_UNIX path too long`으로 실패하지 않는다. reporter를 정하지 않은 `node --test`의 결과를 읽고, 테스트 없는 unittest는 `no_tests_executed`이며, 낮은 Go toolchain과 설치되지 않은 Playwright 브라우저는 그 사유로 남는다. 계정 대응이 안 되는 노드(util-linux 2.36 미만)는 전처럼 실행하고 `test_ran_as_namespace_root`를 남긴다. [기존 테스트 실행](docs/EXECUTION.md#기존-테스트-실행) · [A178](docs/DECISIONS.md) |
 
 ## v0.2.5 · 2026-12-17
 

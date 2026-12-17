@@ -1077,7 +1077,7 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 |---|---|---|
 | `snapshot` | `agent/data/acquire-*`(그 안의 `workspace` 제외) | 에이전트가 직접 잰다. heartbeat `storage_quota_exceeded` |
 | `workspace` | `agent/data/acquire-*/workspace`, `agent/data/ws-*` | 같음 |
-| `cache` | `agent/workers`(워커 home·scratch), `agent/cache`(프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) `agent/cache/go-build` 포함), 받은 의존성(`state_dir/cache/deps` 또는 `agent.dependencies.cache_dir`), `agent.go_mod_cache`. 겹치는 디렉터리는 한 번만 센다 | 같음. 아래 `cache` 영역의 규칙 |
+| `cache` | `agent/workers`(워커 home·scratch), `agent/t`(테스트 명령의 home·temp), `agent/cache`(프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) `agent/cache/go-build` 포함), 받은 의존성(`state_dir/cache/deps` 또는 `agent.dependencies.cache_dir`), `agent.go_mod_cache`. 겹치는 디렉터리는 한 번만 센다 | 같음. 아래 `cache` 영역의 규칙 |
 | `logs` | `state_dir/logs` | 같음(`--storage-log-dir`) |
 | `artifacts` | controller 산출물 | DB 집계. `artifacts`에서 sha256마다 한 번 센 크기 합 |
 

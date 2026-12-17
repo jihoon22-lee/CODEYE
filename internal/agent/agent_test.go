@@ -5,6 +5,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -767,5 +768,48 @@ func TestLocalAgentFollowsLoopbackControllerAddress(t *testing.T) {
 	}
 	if kept, _ := loadIdentity(h.state); kept.Controller != "http://127.0.0.1:7332" {
 		t.Fatalf("a refused start rewrote the identity: %+v", kept)
+	}
+}
+
+// TC-1493: each worker gets a short temp root for test commands below
+// <state>/t, named in its hello, and the root goes with the worker's
+// directory when the worker exits.
+func TestWorkerTestTempRootFollowsTheWorker(t *testing.T) {
+	h := newHarness(t, "succeed")
+	h.fc.addJob(h.job())
+	transcript := &lockedBuf{}
+	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker")
+	cfg.Transcript = transcript
+	_, cancel, done := startAgent(t, cfg)
+	if c := waitFor(t, h.fc.completeCh, 30*time.Second, "complete"); c.CleanupState != "confirmed" {
+		t.Fatalf("complete %+v", c)
+	}
+	parent := filepath.Join(h.state, testTempDir)
+	roots, err := os.ReadDir(parent)
+	if err != nil || len(roots) != 1 || !roots[0].IsDir() || len(roots[0].Name()) != 4 {
+		t.Fatalf("short temp roots %v, %v", roots, err)
+	}
+	root := filepath.Join(parent, roots[0].Name())
+	if info, err := os.Stat(root); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("short temp root mode %v, %v", info, err)
+	}
+	quoted, _ := json.Marshal(root)
+	if !strings.Contains(transcript.String(), `"test_temp_root":`+string(quoted)) {
+		t.Fatal("hello does not name the short temp root")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	done <- nil
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("short temp root kept after the worker exited")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
