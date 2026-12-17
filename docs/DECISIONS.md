@@ -2646,3 +2646,12 @@
   - 이 기계(go 1.27.4, Python 3.14.4·pytest 9, node 24.18, jest 30, vitest 4)에서 확인한 것에 맞춰 정했다. Python은 감싸개가 작업 디렉터리를 `sys.path` 첫 칸에 두고(`python -m`과 같게) 함수 코드의 줄만 센다. `node --test`는 V8 coverage에서 그 줄을 덮는 가장 안쪽 범위를 쓰고 스크립트 최상위 범위는 세지 않는다. ES 모듈의 V8 offset은 첫 BOM을 세지 않고 CommonJS는 센다. Go cover profile은 빌드가 실패해도 남아 있어 통과한 뒤에만 읽고 실행마다 먼저 지운다. Go 블록이 끝 줄의 첫 칸에서 끝나면 그 줄은 세지 않는다. `node --test`는 받은 경로를 자식 node에 그대로 넘기므로 절대 경로를 준다. Python 3.12 전의 trace 함수 경로와 Windows는 시험하지 않았다.
   - JS의 모양 확인은 node 내부 모듈(`--expose-internals`의 acorn)과 실험 기능(`stripTypeScriptTypes`)에 기댄다. node가 이를 바꾸면 모양 확인이 실패해 실행하지 않는다. JSX 본문은 받지 않는다.
   - 모델 요청·계획·보고서 표시는 아직 없다. 노드에서 이 테스트가 읽을 수 있는 범위는 [보안](SECURITY.md#소스와-네트워크)에 있다.
+
+**A175 — JS/TS 의존성 설치는 실행 링크를 만들고, 링크 훑기가 그 링크도 판정한다.** (기록 2026-12-18) REQ-007, REQ-014와 TC-1470~TC-1472에 대해 다음을 확정한다. npm과 yarn 1 설치가 `--no-bin-links`로 실행돼 `node_modules/.bin`이 없었다. 그래서 `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 스크립트의 기존 테스트 작업과 재현 테스트가 `sh: 1: vitest: not found`(종료 127)로 `test_command_failed`가 됐다. pnpm 설치는 늘 `.bin`을 만들어 같은 프로젝트가 통과했다. 이 플래그를 고른 이유는 기록에 없다. 설치 트리를 tsc·type-aware ESLint의 모듈 해석에만 쓰던 때에 들어갔고, 그 해석은 `.bin`을 쓰지 않는다.
+- 결정:
+  - npm·yarn 1 설치 명령에서 `--no-bin-links`를 뺀다. 세 관리자가 모두 관리자 자신의 규칙으로 실행 링크를 만든다. `--ignore-scripts`, 위치·캐시·레지스트리 고정, lockfile 처리는 그대로다.
+  - 설치 뒤의 링크 훑기가 `.bin`의 링크도 판정한다. 작업 사본과 패키지 캐시 밖을 가리키면 지우고 `dropped_inputs`·`links_outside_workspace_removed`로 남긴다. 새 사유나 기록 필드는 없다.
+  - 설치 트리는 attempt마다 작업 사본에 새로 만들고(`cache.kind=attempt`) 공유 캐시는 내려받은 패키지만 담는다. 이전 플래그로 채운 캐시에서도 링크가 생기므로(yarn 1 실측) 캐시 키를 바꾸거나 고치지 않는다.
+- 근거: 테스트 실행기는 대부분 `.bin`의 이름으로 불리고, `npm run`이 `PATH`에 `.bin`을 더하는 것이 프로젝트가 기대하는 환경이다. 링크는 관리자가 패키지의 `bin`을 정규화해 만들고(npm 11은 올라가는 이름을 마지막 이름으로 줄이고, 패키지 밖이나 없는 대상은 두 관리자 모두 링크하지 않음, 실측), 남는 위험인 밖을 가리키는 링크는 이미 있는 훑기가 막는다. pnpm 트리가 이미 `.bin`과 링크를 담고 있어 분석기와 gitleaks의 처리도 바뀌지 않는다.
+- 대안: 플랫폼이 설치한 패키지의 `bin` 필드를 읽어 링크를 직접 만드는 안은 문자열·객체 형식, scope 이름, Windows shim을 다시 구현해야 하고 관리자와 다른 결과를 낼 수 있다.
+- 한계: yarn 1은 workspace 멤버의 실행 링크를 멤버의 `node_modules/.bin`에 두어 멤버 트리가 늘고, 이 트리도 `installed_dirs` 상한 256에 센다. npm은 스냅샷 안 `file:` 패키지의 대상 파일에 작업 사본에서 실행 비트를 준다. Windows의 shim 파일은 실측하지 않았다. 의존성 받기는 여전히 `tsconfig.json`이 있는 모듈이 있어야 실행하므로 JS만의 프로젝트의 테스트는 `test_dependencies_unavailable`이다.
