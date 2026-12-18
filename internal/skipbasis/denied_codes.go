@@ -124,6 +124,12 @@ var DeniedByDefault = []string{
 	"direct_review_not_shown", "review_input_unavailable", "review_path_changed",
 	"session_final_text_candidates", "session_no_result", "session_not_planned", "session_retried",
 	"session_time_limit", "session_tool_budget_spent", "session_tool_log_cut",
+	"session_no_tool_use", "session_texts_cut", "session_areas_fewer", "review_path_configured",
+	// The report of the direct review path (docs/REPORT.md#직접-검토).
+	"session_coverage_incomplete",
+	// The recheck of the direct path's candidates (docs/REVIEW.md#후보-다시-확인).
+	"no_recheck_candidate", "recheck_candidates_over_limit", "recheck_wall_time", "recheck_run_retried",
+	"recheck_second_run_skipped", "recheck_run_failed", "recheck_no_questions", "recheck_answer_unparsed",
 	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",

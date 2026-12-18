@@ -20,5 +20,12 @@
   {"example": "triage/verify.t001.json", "call": 0, "request_sha256": "f30be46a12d3e2618800cdcefb9bcb4da6dcb89fcd1e44127abad0828753d418", "request_bytes": 19773},
   {"example": "verify.json", "call": 0, "request_sha256": "880d0aab7c3c27a07660b3e599bf8d5f0ca67178d412e440f12c2af730ec76da", "request_bytes": 19441},
   {"example": "session.json", "call": 0, "request_sha256": "22b18d9ee4eb00e7f038eb130a400f28ceb582b65582a2e18f26a6f204bb5593", "request_bytes": 588},
-  {"example": "session.json", "call": 1, "request_sha256": "45e35ea6478e6d46f114de59928ec2d560536178e05ed5ec9998479f040c948c", "request_bytes": 380}
+  {"example": "session.json", "call": 1, "request_sha256": "45e35ea6478e6d46f114de59928ec2d560536178e05ed5ec9998479f040c948c", "request_bytes": 380},
+  {"example": "recheck.json", "call": 0, "request_sha256": "3b3526f7be5cb143998e9be8b5dc1f3986a7dfd0fa309c2f7cfd179402ea2453", "request_bytes": 985},
+  {"example": "recheck.json", "call": 1, "request_sha256": "98f7793980bd7f41e02d2b9532867bb8cdeda9cb11c3de6c07fa5bad34c6b65f", "request_bytes": 534},
+  {"example": "recheck.json", "call": 2, "request_sha256": "ad0a67ae97937510f297f0ca7d67981b2598dffab9f5bb900b6bde0f8c3579a9", "request_bytes": 1314},
+  {"example": "recheck.json", "call": 3, "request_sha256": "2d8d7eb69576d2e85fb52051ddf284749f7110282c5df7db3c9727853e915c1d", "request_bytes": 619},
+  {"example": "recheck.json", "call": 4, "request_sha256": "3b3526f7be5cb143998e9be8b5dc1f3986a7dfd0fa309c2f7cfd179402ea2453", "request_bytes": 985},
+  {"example": "recheck.json", "call": 5, "request_sha256": "98f7793980bd7f41e02d2b9532867bb8cdeda9cb11c3de6c07fa5bad34c6b65f", "request_bytes": 534},
+  {"example": "recheck.json", "call": 6, "request_sha256": "2b9516bceb596fe95ae1babdd04b11cc42a4be6b09640e231bf45888d0901af8", "request_bytes": 1174}
 ]

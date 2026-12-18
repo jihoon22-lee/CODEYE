@@ -24,7 +24,7 @@ func validGrades(r Report, x *rules) error {
 		}
 		switch {
 		case o.Reference == "":
-		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
+		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || o.Reference == RefRecheckRefuted || o.Reference == RefRecheckInconclusive || o.Reference == RefRecheckNotDone || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
 			return invalidf("observation %s reference grade is invalid", o.ID)
 		}
 		// At build time a diagnostic in test or example code is graded so
@@ -38,6 +38,10 @@ func validGrades(r Report, x *rules) error {
 	for _, f := range r.Findings {
 		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference) || (f.Reference == RefTidyUp || f.Reference == RefCompilerVersion) && !tidy) {
 			return invalidf("finding %s reference grade is invalid", f.ID)
+		}
+		if direct := f.Reference == RefRecheckRefuted || f.Reference == RefRecheckInconclusive || f.Reference == RefRecheckNotDone; direct && f.Recheck == nil ||
+			f.Recheck != nil && !recheckGrade(f.Recheck.Outcome, f.Reference) {
+			return invalidf("finding %s recheck grade is invalid", f.ID)
 		}
 		if graded && !ai[f.ID] && f.Reference != toolFindingReference(f, obs) {
 			return invalidf("finding %s is graded unlike its observations", f.ID)
@@ -67,4 +71,20 @@ func validGrades(r Report, x *rules) error {
 		return invalidf("summary areas differ from the graded results")
 	}
 	return nil
+}
+
+// recheckGrade reports a grade a direct review finding of this recheck
+// outcome can have (aiReference without the path rule, which reading does
+// not apply): refuted is recheck_refuted; otherwise its own reason or test
+// code, and supported is on the default list or test code.
+func recheckGrade(outcome, ref string) bool {
+	switch outcome {
+	case RecheckOutcomeRefuted:
+		return ref == RefRecheckRefuted
+	case RecheckOutcomeSupported:
+		return ref == "" || ref == RefTestCode
+	case RecheckOutcomeInconclusive:
+		return ref == RefRecheckInconclusive || ref == RefTestCode
+	}
+	return ref == RefRecheckNotDone || ref == RefTestCode
 }

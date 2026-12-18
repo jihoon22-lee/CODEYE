@@ -163,6 +163,8 @@ var (
 		"dependency_failed": true, "no_review_scope": true, "no_documents": true, "documents_not_selected": true,
 		"no_environment_gap": true, "no_tool_observations": true, "leads_not_offered": true, "no_leads": true,
 		"no_leads_resolved": true, "leads_replaced_by_exploration": true,
+		// A recheck slot with no candidate: no session made one.
+		"no_recheck_candidate": true,
 	}
 )
 
@@ -241,10 +243,6 @@ func decideAIReview(states map[string]*taskState, calls []ReviewCall) AIReview {
 		out.Status = AIReviewNotRequested
 	case accepted > 0:
 		out.Status, out.Reason = AIReviewPartial, reason("required_review_incomplete")
-	case planned == 0 && directSessions(states):
-		// The direct path's sessions ran or were planned; this builder does
-		// not show their candidates (record.LimDirectReviewNotShown).
-		out.Status, out.Reason = AIReviewNotPerformed, reason(record.LimDirectReviewNotShown)
 	case planned == 0:
 		out.Status, out.Reason = AIReviewNotPerformed, reason("review_tasks_not_planned")
 	default:

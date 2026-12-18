@@ -24,9 +24,9 @@ except ImportError as exc:
 
 # Other scripts import these names from validate_bundle.
 from bundle_checks.common import ROOT, ensure, expect_invalid, json_file, make_validators, within_root, yaml_file
-from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work
+from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_direct_review_report, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work
 from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_contracts, check_opengrep_pack, check_python_pack, check_rust_pack, check_staticcheck_pack_contracts, check_structure_pack_contracts
-from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report, check_options_example, check_session_log_example, check_session_record_example
+from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report, check_options_example, check_session_log_example, check_session_record_example, check_recheck_record_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
 from bundle_checks.sarif import check_sarif_examples
 from bundle_checks.docs import cited_requirement_ids, requirement_ids, check_code_doc_refs, check_doc_ids, check_doc_names, check_holdout_corpus, check_project_defect_corpus, check_markdown_anchors, check_mode_names, check_stage_labels, heading_anchors
@@ -229,6 +229,20 @@ def main() -> None:
     bad = copy.deepcopy(not_requested)
     bad["builder"]["version"] = "38"
     expect_invalid("completed builder-38 report without a performed AI review", check_required_work, bad)
+    # A direct review run (builder 40, A187): every recheck outcome, the counts and the status.
+    direct = json_file(ROOT / "examples/report-direct.json")
+    validators["report.schema.json"].validate(direct)
+    check_direct_review_report(direct)
+    for name, edit in (("recheck counts that do not sum", lambda d: d["code_review"]["recheck"].update(supported=d["code_review"]["recheck"]["supported"] + 1)),
+                       ("session counts that do not sum", lambda d: d["code_review"]["sessions"].update(failed=1)),
+                       ("a refuted finding on the default list", lambda d: next(f for f in d["findings"] if f.get("recheck", {}).get("outcome") == "refuted").pop("reference")),
+                       ("an AI review status the counts do not give", lambda d: d["coverage"]["ai_review"].update(status="performed", reason=None))):
+        bad = copy.deepcopy(direct)
+        edit(bad)
+        expect_invalid("direct review report with " + name, check_direct_review_report, bad)
+    bad = copy.deepcopy(direct)
+    bad["builder"]["version"] = "39"
+    expect_invalid("builder-39 report with direct review parts", validators["report.schema.json"].validate, bad)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     ensure(pull_request["inputs"]["source_kind"] == "git"
@@ -354,6 +368,8 @@ def main() -> None:
     print(f"PASS: review session tool log (schema, digest chained over the entries, counts; {session_negatives} negative cases)")
     session_record_negatives = check_session_record_example(validators)
     print(f"PASS: direct review session record (schema, tool counts, candidates bound to the submissions, message order; {session_record_negatives} negative cases)")
+    recheck_record_negatives = check_recheck_record_example(validators)
+    print(f"PASS: recheck record (schema, combined outcome from the runs, served citations, refuting evidence, target upstream, step order; {recheck_record_negatives} negative cases)")
     options_negatives = check_options_example(validators)
     print(f"PASS: review comparison candidates (option files, purpose calls and passes of the example record, report counts; {options_negatives} negative cases)")
     # Review 2.0.0 (docs/REVIEW.md#복구-경로): a stage keeps at most three calls (the

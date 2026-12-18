@@ -576,6 +576,15 @@ func validateLedger(r Report, x *rules) error {
 		if _, leads := record.LeadsTask(c.TaskKey); leads {
 			stage, slice = record.StageLeads, true
 		}
+		// A direct review session's or recheck's call (DirectReviewSince).
+		if _, ok := record.SessionTask(c.TaskKey); ok {
+			stage, slice = record.StageSession, true
+		} else if _, ok := record.RecheckTask(c.TaskKey); ok {
+			stage, slice = record.StageRecheck, true
+		}
+		if (stage == record.StageSession || stage == record.StageRecheck) && n < DirectReviewSince {
+			return invalidf("direct review call in a builder %s revision", r.Builder.Version)
+		}
 		if leads := c.Role == record.StageLeads; leads && n < LeadsSince {
 			return invalidf("lead follow-up call in a builder %s revision", r.Builder.Version)
 		}

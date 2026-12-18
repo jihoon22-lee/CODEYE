@@ -263,11 +263,13 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup, issu
             <IssueBadge issue={issue} />
           </>}
           {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)}{f.citedTextAbsent && <> · {t.reading.citedTextAbsent}</>} · {label(t.severity, f.severity)}
+            {f.recheck && <> · <span data-recheck={f.recheck.outcome}>{label(t.recheck.outcome, f.recheck.outcome)}</span></>}
             {secondaryReviewFinding(f) && <small className="report-item-category">{t.reading.secondary}</small>}</span>
             <span className="report-index-location">{location ? <code>{location}</code> : '—'}</span></> : <span>
             <span className={'badge pill sev sev-' + known(t.severity, f.severity)}>{t.severityBadge(label(t.severity, f.severity))}</span>
             <span className={'badge pill val val-' + known(t.validation, f.validation)}>{label(t.validation, f.validation)}</span>
             <CitedTextAbsent finding={f} />
+            {f.recheck && <span className={'badge pill recheck recheck-' + f.recheck.outcome} data-recheck={f.recheck.outcome}>{label(t.recheck.outcome, f.recheck.outcome)}</span>}
             {showCategory && <span className="badge pill tone-plain">{label(t.categories, f.category)}</span>}
             {badge && <span className="badge pill tone-plain">{badge}</span>}
             {secondaryReviewFinding(f) && <span className="badge pill tone-plain">{t.reading.secondary}</span>}
@@ -277,6 +279,40 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup, issu
         <FindingDetails f={f} history={history} merged={merged} />
       </details>
     </div>
+  );
+}
+
+// RecheckDetails is what the recheck did with a direct review finding: its
+// outcome and runs, the sessions that found it, and for a refuted finding the
+// questions asked and the lines cited against it (the code when the report
+// holds it, else the place).
+function RecheckDetails({ f, recheck }: { f: Finding; recheck: NonNullable<Finding['recheck']> }) {
+  const r = t.recheck;
+  const refuting = f.evidence.filter(e => recheck.refuting.includes(e.id));
+  return (
+    <>
+      <dt>{r.label}</dt>
+      <dd data-recheck-runs={`${recheck.runsDone}/${recheck.runsPlanned}`}>
+        {label(r.outcome, recheck.outcome)}{recheck.runsPlanned > 0 && <> · {r.runs(recheck.runsDone, recheck.runsPlanned)}</>}
+        <div className="small">{r.sessions(recheck.sessions)}</div>
+      </dd>
+      {recheck.questions.length > 0 && (
+        <>
+          <dt>{r.questions}</dt>
+          <dd><TextList values={recheck.questions} /></dd>
+        </>
+      )}
+      {refuting.length > 0 && (
+        <>
+          <dt>{r.refuting}</dt>
+          <dd data-refuting={refuting.map(e => e.id).join(',')}>
+            {refuting.map(e => e.excerpt && e.path && e.lines
+              ? <ReportPreview key={e.id} path={e.path} start={e.lines.start} end={e.lines.end} excerpt={e.excerpt} />
+              : <div key={e.id}><code>{e.path}{e.lines && `:${e.lines.start}-${e.lines.end}`}</code></div>)}
+          </dd>
+        </>
+      )}
+    </>
   );
 }
 
@@ -300,6 +336,7 @@ function FindingDetails({ f, history, merged }: { f: Finding; history?: ReactNod
         </dd>
         <dt>{t.severityReason}</dt>
         <dd>{f.severityReason}</dd>
+        {f.recheck && <RecheckDetails f={f} recheck={f.recheck} />}
         {f.refinement && (
           <>
             <dt>{t.refinement}</dt>

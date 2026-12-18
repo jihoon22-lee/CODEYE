@@ -1,0 +1,988 @@
+package report
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"html"
+	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+)
+
+// A direct review run is built around the go vet fixture: session and
+// recheck tasks with records written here in the shape the worker writes
+// (examples/review/session.json gives the calls). The snapshot holds
+// bad/bad.go (shipped code) and bad/bad_test.go, bad/x_test.go (tests).
+
+type testSubmission struct {
+	title, claim, category, severity, path string
+	start, end                             int
+}
+
+type sessionSpec struct {
+	slot, outcome, reason string
+	submit                []testSubmission
+	// reads are the read ranges of bad/bad.go the log serves; searchHits
+	// the files a search showed.
+	reads      [][2]int
+	searchHits []string
+	noLog      bool
+	logCut     bool
+	// noRecord: the task failed before it wrote a record, or with status
+	// set ended so without running (reason is then the task's reason).
+	noRecord bool
+	status   string
+}
+
+type recheckSpec struct {
+	slot, session, title, outcome string
+	// noRecord: the slot's task failed before it wrote a record.
+	noRecord bool
+}
+
+type directRun struct {
+	f       *fixture
+	next    int
+	records map[string][]byte
+}
+
+func callTemplate(t *testing.T) record.Call {
+	t.Helper()
+	var ex record.Record
+	b, err := os.ReadFile("../../examples/review/session.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &ex); err != nil {
+		t.Fatal(err)
+	}
+	return ex.Calls[1]
+}
+
+func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, recheckSlots int) *directRun {
+	t.Helper()
+	tasks := []taskSpec{goVet(t)}
+	for _, s := range sessions {
+		status := "succeeded"
+		if s.outcome != record.SessionCompleted && s.outcome != record.SessionTimeLimit {
+			status = "failed"
+		}
+		tasks = append(tasks, taskSpec{key: record.TaskSessionPrefix + s.slot, status: cmp.Or(s.status, status)})
+	}
+	byslot := map[string]recheckSpec{}
+	for _, k := range rechecks {
+		byslot[k.slot] = k
+	}
+	for i := range recheckSlots {
+		slot := record.RecheckSlot(i)
+		status := "skipped_policy"
+		if k, ok := byslot[slot]; ok {
+			status = "failed"
+			if record.RecheckAnswered(k.outcome) && !k.noRecord {
+				status = "succeeded"
+			}
+		}
+		tasks = append(tasks, taskSpec{key: record.TaskRecheckPrefix + slot, status: status})
+	}
+	d := &directRun{f: newFixture(t, tasks...), next: 0x900, records: map[string][]byte{}}
+	reasons := map[string]string{}
+	for _, s := range sessions {
+		if s.noRecord {
+			reasons[record.TaskSessionPrefix+s.slot] = cmp.Or(s.reason, "model_unavailable")
+			continue
+		}
+		rec, log := d.sessionRecord(t, s)
+		body := d.encode(t, rec)
+		d.records[record.TaskSessionPrefix+s.slot] = body
+		d.attach(t, record.TaskSessionPrefix+s.slot, record.MediaType, body)
+		if log != nil {
+			d.attach(t, record.TaskSessionPrefix+s.slot, explore.SessionLogMediaType, log)
+		}
+		if rec.Outcome != record.OutcomeAccepted {
+			reasons[record.TaskSessionPrefix+s.slot] = rec.FailureReason
+		}
+	}
+	var accepted []testSubmission
+	for _, s := range sessions {
+		if s.outcome == record.SessionCompleted || s.outcome == record.SessionTimeLimit {
+			accepted = append(accepted, s.submit...)
+		}
+	}
+	candidates := len(distinctTitles(accepted))
+	for _, k := range rechecks {
+		if k.noRecord {
+			reasons[record.TaskRecheckPrefix+k.slot] = "model_unavailable"
+			continue
+		}
+		rec := d.recheckRecord(t, k, candidates)
+		body := d.encode(t, rec)
+		d.attach(t, record.TaskRecheckPrefix+k.slot, record.MediaType, body)
+		if rec.Outcome != record.OutcomeAccepted {
+			reasons[record.TaskRecheckPrefix+k.slot] = rec.FailureReason
+		}
+	}
+	for i := range recheckSlots {
+		if _, ok := byslot[record.RecheckSlot(i)]; !ok {
+			reasons[record.TaskRecheckPrefix+record.RecheckSlot(i)] = "no_recheck_candidate"
+		}
+	}
+	d.setReasons(t, reasons)
+	return d
+}
+
+func distinctTitles(list []testSubmission) []string {
+	var out []string
+	for _, s := range list {
+		if !slices.Contains(out, s.title) {
+			out = append(out, s.title)
+		}
+	}
+	return out
+}
+
+func (d *directRun) id() string {
+	d.next++
+	return fmt.Sprintf("0195f3a0-0000-7000-8000-%012x", d.next)
+}
+
+func (d *directRun) encode(t *testing.T, rec record.Record) []byte {
+	t.Helper()
+	want := record.Expect{Snapshot: d.f.in.Snapshot.ManifestDigest, RunID: d.f.runID, AttemptID: d.f.attempt, Lookup: d.lookup(t)}
+	if err := record.Validate(rec, want); err != nil {
+		t.Fatalf("test record %s: %v", rec.Stage, err)
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func (d *directRun) lookup(t *testing.T) func(string) (string, bool) {
+	var m struct {
+		Entries []struct{ Path, SHA256 string }
+	}
+	if err := json.Unmarshal(d.f.in.SourceManifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	return func(p string) (string, bool) {
+		for _, e := range m.Entries {
+			if e.Path == p {
+				return e.SHA256, true
+			}
+		}
+		return "", false
+	}
+}
+
+func (d *directRun) manifest(t *testing.T) analysis.ResultManifest {
+	var rm analysis.ResultManifest
+	if err := json.Unmarshal(d.f.in.Bodies[d.f.in.ResultManifest.ID], &rm); err != nil {
+		t.Fatal(err)
+	}
+	return rm
+}
+
+// attach adds an artifact to a task in the result manifest.
+func (d *directRun) attach(t *testing.T, task, media string, body []byte) {
+	t.Helper()
+	a := ArtifactRef{ID: d.id(), RunID: d.f.runID, AttemptID: d.f.attempt, Role: "other", MediaType: media, SHA256: domain.Digest(body), SizeBytes: int64(len(body))}
+	d.f.in.Artifacts = append(d.f.in.Artifacts, a)
+	d.f.in.Bodies[a.ID] = body
+	rm := d.manifest(t)
+	for i := range rm.Tasks {
+		if rm.Tasks[i].Key == task {
+			rm.Tasks[i].Artifacts = append(rm.Tasks[i].Artifacts, analysis.ManifestArtifact{ArtifactID: a.ID, Role: a.Role, MediaType: a.MediaType, SHA256: a.SHA256, SizeBytes: a.SizeBytes})
+		}
+	}
+	d.f.setManifest(t, rm)
+}
+
+func (d *directRun) setReasons(t *testing.T, reasons map[string]string) {
+	t.Helper()
+	rm := d.manifest(t)
+	for i := range rm.Tasks {
+		if r, ok := reasons[rm.Tasks[i].Key]; ok {
+			rm.Tasks[i].Reason = &r
+		}
+	}
+	d.f.setManifest(t, rm)
+	for i := range d.f.in.Tasks {
+		if r, ok := reasons[d.f.in.Tasks[i].Key]; ok {
+			d.f.in.Tasks[i].Reason = &r
+		}
+	}
+}
+
+func (d *directRun) base(t *testing.T, stage string) record.Record {
+	return record.Record{Schema: record.SchemaVersionSession, Pack: record.PackRef{ID: "review", Version: "2.16.0"}, Snapshot: d.f.in.Snapshot.ManifestDigest,
+		RunID: d.f.runID, AttemptID: d.f.attempt, Stage: stage, Outcome: record.OutcomeAccepted, Upstream: []record.Upstream{}, Evidence: []record.Excerpt{},
+		Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{}}
+}
+
+func (d *directRun) sessionRecord(t *testing.T, s sessionSpec) (record.Record, []byte) {
+	t.Helper()
+	rec := d.base(t, record.StageSession)
+	call := callTemplate(t)
+	call.Attempt, call.SessionStep = 1, record.StepFirst
+	sess := &record.Session{Key: s.slot, Kind: record.SessionKindCode, ReviewPath: record.PathRef{Setting: "direct", Path: "direct", Reason: "review_path_configured"},
+		Areas: []string{"bad"}, Limits: record.SessionLimits{TimeSeconds: 2400, WrapUpPercent: 80, ToolCalls: 800, Bytes: 8 << 20, FollowupSeconds: 600},
+		Outcome: s.outcome, Reason: s.reason, Findings: []record.SessionFinding{}, Candidates: []record.SessionCandidate{}, PlainWanted: 2, PlainPlanned: 2}
+	accepted := s.outcome == record.SessionCompleted || s.outcome == record.SessionTimeLimit
+	if !accepted {
+		rec.Outcome, rec.FailureReason = record.OutcomeFailed, s.reason
+		call.Outcome, call.Model, call.Version, call.RequestDigest, call.Usage = "model_timeout", "", "", "", nil
+	}
+	rec.Calls = []record.Call{call}
+	var calls []explore.SessionCall
+	for _, r := range s.reads {
+		calls = append(calls, explore.SessionCall{Call: explore.Call{Tool: explore.ToolRead, Path: "bad/bad.go", StartLine: r[0], EndLine: r[1], EvidenceID: "ev_x", Bytes: 40}, Message: 1})
+	}
+	if len(s.searchHits) > 0 {
+		lines := make([][]int, len(s.searchHits))
+		for i := range lines {
+			lines[i] = []int{3}
+		}
+		calls = append(calls, explore.SessionCall{Call: explore.Call{Tool: explore.ToolSearch, Query: "Close", Hits: len(s.searchHits), HitPaths: s.searchHits, HitLines: lines, Bytes: 20}, Message: 1})
+	}
+	byTitle := map[string]string{}
+	for _, x := range s.submit {
+		locs := []record.SessionLocation{{Path: x.path, StartLine: x.start, EndLine: x.end, Overlaps: true, Contained: true}}
+		id := fmt.Sprintf("F%d", len(sess.Findings)+1)
+		sess.Findings = append(sess.Findings, record.SessionFinding{ID: id, Title: x.title, Claim: x.claim, Reason: "the loop reads it", Category: x.category, Severity: x.severity,
+			Locations: locs, Message: 1, Call: len(calls) + 1})
+		calls = append(calls, explore.SessionCall{Call: explore.Call{Tool: explore.ToolSubmit, Bytes: 10}, Finding: id, Message: 1})
+		if !accepted {
+			continue
+		}
+		cid := record.SessionCandidateID(x.title, locs)
+		if prior, ok := byTitle[x.title]; ok {
+			for i := range sess.Candidates {
+				if sess.Candidates[i].ID == prior {
+					sess.Candidates[i].Findings = append(sess.Candidates[i].Findings, id)
+				}
+			}
+			continue
+		}
+		byTitle[x.title] = cid
+		sess.Candidates = append(sess.Candidates, record.SessionCandidate{ID: cid, Origin: record.OriginSession, Findings: []string{id}, State: record.ReviewStateUnreviewed})
+	}
+	if !accepted {
+		// A failed session's submissions stay in its record only.
+		sess.Findings = []record.SessionFinding{}
+	}
+	tools := record.SessionTools{Calls: len(calls)}
+	for _, c := range calls {
+		switch c.Tool {
+		case explore.ToolRead:
+			tools.Reads++
+		case explore.ToolSearch:
+			tools.Searches++
+		case explore.ToolSubmit:
+			tools.Submissions++
+		}
+		tools.Served++
+	}
+	var log []byte
+	if len(calls) > 0 {
+		tools.Digest = explore.SessionDigest(calls)
+		doc := explore.SessionLog{SchemaVersion: explore.SessionLogSchema, Digest: tools.Digest, LogCut: s.logCut, Calls: calls}
+		b, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !s.noLog {
+			log = b
+			tools.LogSHA256 = domain.Digest(b)
+		}
+		if s.logCut {
+			tools.LogCut = true
+			rec.Limitations = append(rec.Limitations, record.LimSessionLogCut)
+		}
+	}
+	sess.Tools = tools
+	rec.Session = sess
+	return rec, log
+}
+
+func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) record.Record {
+	t.Helper()
+	rec := d.base(t, record.StageRecheck)
+	session := record.TaskSessionPrefix + k.session
+	var src record.Record
+	if err := json.Unmarshal(d.records[session], &src); err != nil {
+		t.Fatal(err)
+	}
+	var target record.SessionCandidate
+	sev := ""
+	for _, c := range src.Session.Candidates {
+		if f := src.Session.CandidateFinding(c); f != nil && f.Title == k.title {
+			target, sev = c, f.Severity
+		}
+	}
+	sha := domain.Digest(d.records[session])
+	rec.Upstream = []record.Upstream{{Source: session, State: record.UpstreamAccepted, SHA256: sha}}
+	x := &record.Recheck{Slot: k.slot, Target: record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: session, CandidateID: target.ID, RecordSHA256: sha, Severity: sev},
+		Candidates: candidates, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
+		Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: 300, AnswerSeconds: 900, FollowupSeconds: 600, WallSeconds: 14400}}
+	run := func(n int, outcome, answered, failure string) record.RecheckRun {
+		return record.RecheckRun{Run: n, Outcome: outcome, Answered: answered, Failure: failure, Followups: []string{}, QuestionCount: 2,
+			Questions: []record.RecheckQuestion{{Number: 1, Text: "Where is the file closed?"}, {Number: 2, Text: "Which caller reaches it?"}}, Citations: []record.RecheckCitation{}}
+	}
+	switch k.outcome {
+	case record.RecheckSupported:
+		x.Runs = []record.RecheckRun{run(1, record.RunStands, record.RunStands, ""), run(2, record.RunStands, record.RunStands, "")}
+	case record.RecheckInconclusive:
+		x.Runs = []record.RecheckRun{run(1, record.RunStands, record.RunStands, ""), run(2, record.RunUndetermined, record.RunUndetermined, "")}
+	case record.RecheckRefuted:
+		lookup := d.lookup(t)
+		blob, _ := lookup("bad/bad.go")
+		ev := record.Excerpt{ID: record.ExcerptID(rec.Snapshot, "bad/bad.go", blob, 2, 4), Path: "bad/bad.go", SHA256: blob, Start: 2, End: 4, Kind: "code", Origin: record.OriginCited}
+		rec.Evidence = []record.Excerpt{ev}
+		r1 := run(1, record.RunRefuted, record.RunRefuted, "")
+		r1.Citations = []record.RecheckCitation{{Path: "bad/bad.go", StartLine: 2, EndLine: 4, Valid: true, Overlaps: true, Contained: true, EvidenceID: ev.ID}}
+		r1.ReasonText = "The caller closes the file first."
+		x.Runs, x.SecondRunSkipped = []record.RecheckRun{r1}, true
+	case record.RecheckNotRechecked:
+		x.Runs = []record.RecheckRun{run(1, record.RunStands, record.RunStands, ""), run(2, record.RunFailed, "", "model_unavailable")}
+		x.Runs[1].Questions, x.Runs[1].QuestionCount = []record.RecheckQuestion{}, 0
+		x.Reason = "recheck_run_failed"
+	case record.RecheckNotRun:
+		x.Reason = "recheck_wall_time"
+	}
+	x.Outcome = k.outcome
+	if !record.RecheckAnswered(k.outcome) {
+		rec.Outcome, rec.FailureReason = record.OutcomeFailed, x.Reason
+	}
+	tmpl := callTemplate(t)
+	for _, r := range x.Runs {
+		c := tmpl
+		c.Role, c.Run, c.SessionStep, c.Attempt = record.StageRecheck, r.Run, record.StepQuestions, len(rec.Calls)+1
+		c.PackFiles = []string{"pack.yaml", "recheck-questions.md"}
+		rec.Calls = append(rec.Calls, c)
+	}
+	rec.Recheck = x
+	return rec
+}
+
+func (d *directRun) build(t *testing.T) Report {
+	t.Helper()
+	return build(t, d.f.in, mustRegistry(t))
+}
+
+var (
+	leakTitle  = testSubmission{title: "The file handle leaks on error", claim: "When Read fails the handle stays open.", category: "resource_lifecycle", severity: "high", path: "bad/bad.go", start: 3, end: 5}
+	raceTitle  = testSubmission{title: "The counter is written without a lock", claim: "Two callers can write it at once.", category: "concurrency", severity: "medium", path: "bad/bad.go", start: 7, end: 7}
+	limitTitle = testSubmission{title: "The retry limit is off by one", claim: "It retries once more than configured.", category: "correctness", severity: "low", path: "bad/bad.go", start: 9, end: 10}
+	testTitle  = testSubmission{title: "The test helper ignores the error", claim: "The helper drops the error.", category: "test_gap", severity: "low", path: "bad/bad_test.go", start: 2, end: 2}
+)
+
+func findingByTitle(r Report, title string) *Finding {
+	for i := range r.Findings {
+		if r.Findings[i].Title == title {
+			return &r.Findings[i]
+		}
+	}
+	return nil
+}
+
+// TC-1558: every candidate of the accepted sessions is an AI review finding
+// with its recheck. Only a supported one is on the default list ("문제
+// 의심"); refuted, inconclusive and not rechecked ones are reference with
+// their reason, none is deleted. A candidate two sessions submitted is one
+// finding naming both. Severity and category are the model's. A refuted
+// finding carries the lines the recheck cited and its questions; the
+// code-free export drops the questions.
+func TestDirectReviewFindings(t *testing.T) {
+	d := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle, limitTitle}, reads: [][2]int{{1, 12}}},
+		{slot: "d02", outcome: record.SessionTimeLimit, submit: []testSubmission{leakTitle, testTitle}, reads: [][2]int{{1, 4}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted},
+		{slot: "r003", session: "d01", title: limitTitle.title, outcome: record.RecheckInconclusive},
+		{slot: "r004", session: "d02", title: testTitle.title, outcome: record.RecheckNotRechecked},
+	}, 6)
+	r := d.build(t)
+	if len(r.Findings) != 4+len(r.Findings)-len(r.CodeReview.FindingIDs) || len(r.CodeReview.FindingIDs) != 4 {
+		t.Fatalf("AI review findings %v", r.CodeReview.FindingIDs)
+	}
+	want := map[string]struct{ outcome, validation, ref, severity, category string }{
+		leakTitle.title:  {RecheckOutcomeSupported, "supported", "", "high", "resource_lifecycle"},
+		raceTitle.title:  {RecheckOutcomeRefuted, "refuted", RefRecheckRefuted, "medium", "concurrency"},
+		limitTitle.title: {RecheckOutcomeInconclusive, "inconclusive", RefRecheckInconclusive, "low", "correctness"},
+		testTitle.title:  {RecheckOutcomeNotRechecked, "unreviewed", RefTestCode, "low", "test_gap"},
+	}
+	for title, w := range want {
+		f := findingByTitle(r, title)
+		if f == nil || f.Recheck == nil {
+			t.Fatalf("no finding %q", title)
+		}
+		if f.Recheck.Outcome != w.outcome || f.Validation != w.validation || f.Reference != w.ref || f.Severity != w.severity || f.Category != w.category ||
+			f.SeverityReason != "AI가 매긴 심각도입니다." {
+			t.Errorf("%q: recheck %+v validation %s reference %q severity %s %s", title, *f.Recheck, f.Validation, f.Reference, f.Severity, f.Category)
+		}
+	}
+	leak := findingByTitle(r, leakTitle.title)
+	if !reflect.DeepEqual(leak.Recheck.Sessions, []string{"d01", "d02"}) || leak.Recheck.RunsDone != 2 || leak.Recheck.RunsPlanned != 2 {
+		t.Errorf("merged candidate %+v", *leak.Recheck)
+	}
+	if !slices.Contains(r.Summary.Priorities, leak.ID) || r.Summary.ActionableFindings != 1 {
+		t.Errorf("supported finding is not an item to check first: %v %d", r.Summary.Priorities, r.Summary.ActionableFindings)
+	}
+	race := findingByTitle(r, raceTitle.title)
+	if len(race.Recheck.RefutingEvidenceIDs) != 1 || !slices.Equal(race.CounterevidenceIDs, race.Recheck.RefutingEvidenceIDs) || race.Recheck.RunsPlanned != 1 ||
+		len(race.Recheck.Questions) != 2 {
+		t.Fatalf("refuted finding %+v counter %v", *race.Recheck, race.CounterevidenceIDs)
+	}
+	ev := race.Evidence[len(race.Evidence)-1]
+	if ev.ID != race.Recheck.RefutingEvidenceIDs[0] || ev.Location == nil || ev.Location.StartLine != 2 || ev.Location.EndLine != 4 {
+		t.Fatalf("refuting evidence %+v", ev)
+	}
+	if a := r.Summary.Areas; a.CodeReview != 1 || a.ByReason[RefRecheckRefuted] != 1 || a.ByReason[RefRecheckInconclusive] != 1 {
+		t.Errorf("areas %+v", *a)
+	}
+	exampleFiles(t, r, "../../examples/report-direct")
+	free := Project(r, false)
+	for _, f := range free.Findings {
+		if f.Recheck != nil && len(f.Recheck.Questions) != 0 {
+			t.Fatalf("code-free export keeps questions of %s", f.ID)
+		}
+	}
+}
+
+// exampleFiles compares the report's stored JSON and Markdown with the
+// example (stem.json, stem.md), or rewrites them when
+// CODEYE_UPDATE_EXAMPLES=1: examples/report-direct is a direct review run
+// with every recheck outcome, built from the go vet fixture.
+func exampleFiles(t *testing.T, r Report, stem string) {
+	t.Helper()
+	body, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := RenderMarkdown(r, Digest(body), Korean)
+	for path, got := range map[string][]byte{stem + ".json": body, stem + ".md": md} {
+		if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
+			if err := os.WriteFile(path, got, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(path)
+		if err != nil || string(want) != string(got) {
+			t.Fatalf("%s is not what the builder writes; rerun with CODEYE_UPDATE_EXAMPLES=1 (%v)", path, err)
+		}
+	}
+}
+
+// TC-1559: the counts of a direct run: sessions by outcome, candidates by
+// recheck outcome summing to the candidates, the runs, and the path that
+// ran. Candidates past the planned recheck slots are not run, with the
+// limitation, and do not make the AI review partial by themselves.
+func TestDirectReviewCounts(t *testing.T) {
+	d := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle, limitTitle}, reads: [][2]int{{1, 12}}},
+		{slot: "d02", outcome: record.SessionCompleted, submit: []testSubmission{testTitle}, reads: [][2]int{{1, 4}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted},
+	}, 2)
+	r := d.build(t)
+	cr := r.CodeReview
+	if cr.ReviewPath == nil || *cr.ReviewPath != (ReviewPathChoice{Setting: "direct", Path: "direct", Reason: "review_path_configured"}) {
+		t.Fatalf("review path %+v", cr.ReviewPath)
+	}
+	if *cr.Sessions != (SessionCounts{Planned: 2, Accepted: 2, Completed: 2}) {
+		t.Errorf("sessions %+v", *cr.Sessions)
+	}
+	want := RecheckCounts{Candidates: 4, Planned: 2, Answered: 2, Supported: 1, Refuted: 1, NotRun: 2, RunsPlanned: 3, RunsAnswered: 3}
+	if *cr.Recheck != want {
+		t.Errorf("recheck %+v, want %+v", *cr.Recheck, want)
+	}
+	if !slices.Contains(r.Limitations, record.LimRecheckOverLimit) || r.Coverage.AIReview.Status != AIReviewPerformed {
+		t.Errorf("limitations %v status %s", r.Limitations, r.Coverage.AIReview.Status)
+	}
+	for _, f := range []string{limitTitle.title, testTitle.title} {
+		if x := findingByTitle(r, f); x.Recheck.Outcome != RecheckOutcomeNotRun || x.Recheck.RunsPlanned != 0 || x.Reference == "" {
+			t.Errorf("%q %+v %q", f, *x.Recheck, x.Reference)
+		}
+	}
+	if len(cr.SessionList) != 2 || cr.SessionList[0].Candidates != 3 || cr.SessionList[0].Submissions != 3 || cr.SessionList[0].TimeLimitSeconds != 2400 {
+		t.Errorf("session list %+v", cr.SessionList)
+	}
+	for _, c := range r.Coverage.ReviewCalls {
+		if c.Role != record.StageSession && c.Role != record.StageRecheck {
+			t.Errorf("call %+v", c)
+		}
+	}
+	if cr.Calls != 2+3 {
+		t.Errorf("calls %d", cr.Calls)
+	}
+}
+
+// TC-1560: the AI review status of a direct run: performed when every
+// session was accepted and every planned recheck slot answered, partial
+// when a session failed or a slot did not answer, not performed when no
+// session was accepted; the run status and verdict follow it as for the
+// excerpt path. A direct run without a model is not requested.
+func TestDirectReviewStatus(t *testing.T) {
+	performed := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 2).build(t)
+	if performed.Coverage.AIReview.Status != AIReviewPerformed || performed.QualityVerdict != VerdictAttention {
+		t.Errorf("performed: %s %s %s", performed.Coverage.AIReview.Status, performed.Status, performed.QualityVerdict)
+	}
+	slotFailed := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckNotRechecked}}, 2).build(t)
+	if slotFailed.Coverage.AIReview.Status != AIReviewPartial || slotFailed.Status != StatusPartial || slotFailed.QualityVerdict != VerdictInconclusive {
+		t.Errorf("slot failed: %s %s %s", slotFailed.Coverage.AIReview.Status, slotFailed.Status, slotFailed.QualityVerdict)
+	}
+	oneFailed := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}},
+		{slot: "d02", outcome: record.SessionFailed, reason: "session_no_result"},
+	}, []recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	if oneFailed.Coverage.AIReview.Status != AIReviewPartial || *oneFailed.CodeReview.Sessions != (SessionCounts{Planned: 2, Accepted: 1, Completed: 1, Failed: 1}) {
+		t.Errorf("one failed: %s %+v", oneFailed.Coverage.AIReview.Status, *oneFailed.CodeReview.Sessions)
+	}
+	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
+	if none.Coverage.AIReview.Status != AIReviewNotPerformed || deref(none.Coverage.AIReview.Reason) != "review_results_not_accepted" || none.Status != StatusPartial {
+		t.Errorf("none: %s %v %s", none.Coverage.AIReview.Status, none.Coverage.AIReview.Reason, none.Status)
+	}
+	// Nothing to recheck: the sessions alone decide.
+	empty := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, reads: [][2]int{{1, 2}}}}, nil, 2).build(t)
+	if empty.Coverage.AIReview.Status != AIReviewPerformed || empty.CodeReview.Recheck.Candidates != 0 || empty.Status != StatusCompleted {
+		t.Errorf("empty: %s %+v %s", empty.Coverage.AIReview.Status, *empty.CodeReview.Recheck, empty.QualityVerdict)
+	}
+}
+
+// TC-1561: the session coverage holds per file the merged ranges the
+// sessions' reads served and which sessions read it, and the shipped code
+// files no session read. The exposed files count served reads and search
+// results. A log the record does not name in full leaves the coverage
+// incomplete: no file is said to be unopened and the exposure is unknown.
+func TestDirectReviewCoverage(t *testing.T) {
+	r := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, reads: [][2]int{{1, 4}, {3, 8}, {20, 22}}, searchHits: []string{"bad/x_test.go"}},
+		{slot: "d02", outcome: record.SessionCompleted, reads: [][2]int{{9, 10}}},
+	}, nil, 1).build(t)
+	c := r.CodeReview.SessionCoverage
+	want := []CoveredFile{{Path: "bad/bad.go", Ranges: []ServedRange{{1, 10}, {20, 22}}, Sessions: []string{"d01", "d02"}}}
+	if !c.Complete || !reflect.DeepEqual(c.Files, want) || c.LinesRead != 13 || c.FilesSearched != 1 || c.FilesInScope != 1 || c.NotOpenedFiles == nil || *c.NotOpenedFiles != 0 {
+		t.Fatalf("coverage %+v", *c)
+	}
+	if r.Coverage.LLMExposedFiles == nil || *r.Coverage.LLMExposedFiles != 2 {
+		t.Fatalf("exposed %v", r.Coverage.LLMExposedFiles)
+	}
+	unread := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, searchHits: []string{"bad/bad_test.go"}}}, nil, 1).build(t)
+	if c := unread.CodeReview.SessionCoverage; !slices.Equal(c.NotOpened, []string{"bad/bad.go"}) || c.NotOpenedFiles == nil || *c.NotOpenedFiles != 1 {
+		t.Fatalf("unread %+v", *c)
+	}
+	for name, s := range map[string]sessionSpec{
+		"no log":  {slot: "d01", outcome: record.SessionCompleted, reads: [][2]int{{1, 4}}, noLog: true},
+		"log cut": {slot: "d01", outcome: record.SessionCompleted, reads: [][2]int{{1, 4}}, logCut: true},
+	} {
+		r := newDirectRun(t, []sessionSpec{s}, nil, 1).build(t)
+		c := r.CodeReview.SessionCoverage
+		if c.Complete || c.NotOpened != nil || c.NotOpenedFiles != nil || r.Coverage.LLMExposedFiles != nil || !slices.Contains(r.Limitations, LimSessionCoverageIncomplete) {
+			t.Errorf("%s: coverage %+v exposed %v limitations %v", name, *c, r.Coverage.LLMExposedFiles, r.Limitations)
+		}
+	}
+}
+
+// TC-1562: compatibility. Rebuilding an excerpt-path run with this builder
+// changes nothing but the builder number and the input digest (which holds
+// it): testdata/builder39 holds the same examples as builder 39 published
+// them, the current ones are what this builder writes. A stored builder-39
+// revision of a direct run (direct_review_not_shown) still reads and
+// renders as it was.
+func TestDirectReviewCompatibility(t *testing.T) {
+	for _, name := range []string{"report-folded.json", "report-not-requested.json"} {
+		old, now := map[string]any{}, map[string]any{}
+		for path, into := range map[string]map[string]any{"testdata/builder39/" + name: old, "testdata/" + name: now} {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(b, &into); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if old["builder"].(map[string]any)["version"] != "39" || now["builder"].(map[string]any)["version"] != BuilderVersion {
+			t.Fatalf("%s builders %v %v", name, old["builder"], now["builder"])
+		}
+		for _, doc := range []map[string]any{old, now} {
+			delete(doc["builder"].(map[string]any), "version")
+			delete(doc["builder"].(map[string]any), "input_digest")
+		}
+		if !reflect.DeepEqual(old, now) {
+			t.Errorf("%s differs beyond the builder number", name)
+		}
+	}
+	b, err := os.ReadFile("testdata/builder39/report-direct.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Unmarshal(b)
+	if err != nil {
+		t.Fatalf("stored builder-39 direct run: %v", err)
+	}
+	if r.Coverage.AIReview.Status != AIReviewNotPerformed || deref(r.Coverage.AIReview.Reason) != record.LimDirectReviewNotShown || r.CodeReview.Sessions != nil {
+		t.Fatalf("stored builder-39 direct run %+v", r.Coverage.AIReview)
+	}
+	md := string(RenderMarkdown(r, Digest(b), Korean))
+	if !strings.Contains(md, "직접 검토 세션의 결과") {
+		t.Errorf("the builder-39 direct run no longer says its sessions were not shown")
+	}
+	if _, err := RenderHTML(r, Digest(b), Korean); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TC-1563: reading checks the direct review parts against the revision's
+// own lists: a recheck or the direct review counts before builder 40, counts
+// that do not sum or do not match the findings, an AI review status that
+// does not follow them, a reference grade that does not follow the recheck,
+// and a recheck on a finding outside a direct review are rejected.
+func TestDirectReviewValidation(t *testing.T) {
+	r := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}, {slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted}}, 2).build(t)
+	if err := ValidateStored(r); err != nil {
+		t.Fatal(err)
+	}
+	clone := func() Report {
+		b, err := encodeCanonical(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var x Report
+		if err := json.Unmarshal(b, &x); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	for name, edit := range map[string]func(*Report){
+		"earlier builder":   func(x *Report) { x.Builder.Version = "39" },
+		"counts do not sum": func(x *Report) { x.CodeReview.Recheck.Supported++ },
+		"sessions":          func(x *Report) { x.CodeReview.Sessions.Failed++ },
+		"status": func(x *Report) {
+			reason := "required_review_incomplete"
+			x.Coverage.AIReview.Status, x.Coverage.AIReview.Reason = AIReviewPartial, &reason
+		},
+		"grade":              func(x *Report) { findingByTitle(*x, raceTitle.title).Reference = "" },
+		"outcome":            func(x *Report) { findingByTitle(*x, raceTitle.title).Recheck.Outcome = RecheckOutcomeSupported },
+		"parts apart":        func(x *Report) { x.CodeReview.SessionCoverage = nil },
+		"unknown session":    func(x *Report) { findingByTitle(*x, leakTitle.title).Recheck.Sessions = []string{"d05"} },
+		"coverage ranges":    func(x *Report) { x.CodeReview.SessionCoverage.Files[0].Ranges[0].End = 0 },
+		"session reason":     func(x *Report) { x.CodeReview.SessionList[0].Reason = "session_no_result:d01" },
+		"session sum":        func(x *Report) { x.CodeReview.Sessions.NotRun++ },
+		"refuting not count": func(x *Report) { findingByTitle(*x, raceTitle.title).CounterevidenceIDs = []string{} },
+	} {
+		x := clone()
+		edit(&x)
+		if err := ValidateStored(x); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// TC-1573: the Markdown and HTML exports, full and summary, show the
+// recheck of each AI review finding, the questions and the refuting lines
+// of a refuted one, the three reference labels, the path that ran, the
+// list of reviews and what the AI read. TC-1575: their wording uses none
+// of the internal words (outside the machine codes a task table quotes).
+func TestDirectReviewExports(t *testing.T) {
+	body, err := os.ReadFile("../../examples/report-direct.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Unmarshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := []string{
+		"다시 확인: 문제 의심 · 확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음",
+		"다시 확인한 질문 · Where is the file closed?",
+		"다시 확인에서 문제가 아니라는 근거로 든 줄",
+		"다시 확인: 문제 아님", "다시 확인: 판단 보류",
+		"AI가 저장소를 직접 읽음", "AI 코드 검토 2번 중 2번 결과를 받음",
+		"시간 한도에서 마무리", "40분", "AI가 읽은 범위", "제품 코드 파일 1개 중 1개를 읽음",
+	}
+	for _, detail := range []string{DetailFull, DetailSummary} {
+		md := string(RenderMarkdownAt(r, Digest(body), Korean, detail))
+		page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := full
+		if detail == DetailSummary {
+			want = []string{"다시 확인: 문제 의심", "확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음"}
+		}
+		for _, w := range want {
+			if !strings.Contains(md, mdText(w)) && !strings.Contains(md, w) {
+				t.Errorf("%s markdown lacks %q", detail, w)
+			}
+			if !strings.Contains(html.UnescapeString(string(page)), w) {
+				t.Errorf("%s HTML lacks %q", detail, w)
+			}
+		}
+		// Words outside code spans and anchors: the codes a task table
+		// quotes are machine codes, not wording.
+		words := regexp.MustCompile("`[^`]*`|<a id=\"[^\"]*\"></a>").ReplaceAllString(md, "")
+		for _, internal := range []string{"candidate", "slot", "barrier", "session profile"} {
+			if strings.Contains(words, internal) {
+				t.Errorf("%s markdown uses %q", detail, internal)
+			}
+		}
+	}
+}
+
+// TC-1574: the JSON export carries each finding's recheck, the counts, the
+// list of reviews and what the AI read; the code-free export keeps them
+// and the refuting place but drops the questions, which quote the model.
+func TestDirectReviewJSONExport(t *testing.T) {
+	body, err := os.ReadFile("../../examples/report-direct.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Unmarshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, includeCode := range []bool{true, false} {
+		out, err := Marshal(Project(r, includeCode))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Findings []struct {
+				Recheck *struct {
+					Outcome   string   `json:"outcome"`
+					Refuting  []string `json:"refuting_evidence_ids"`
+					Questions []string `json:"questions"`
+				} `json:"recheck"`
+			} `json:"findings"`
+			CodeReview struct {
+				ReviewPath      *ReviewPathChoice `json:"review_path"`
+				Sessions        *SessionCounts    `json:"sessions"`
+				Recheck         *RecheckCounts    `json:"recheck"`
+				SessionList     []DirectSession   `json:"session_list"`
+				SessionCoverage *SessionCoverage  `json:"session_coverage"`
+			} `json:"code_review"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatal(err)
+		}
+		c := doc.CodeReview
+		if c.ReviewPath == nil || c.Sessions == nil || c.Recheck == nil || len(c.SessionList) != 2 || c.SessionCoverage == nil {
+			t.Fatalf("code %v: direct parts %+v", includeCode, c)
+		}
+		rechecked, questions := 0, 0
+		for _, f := range doc.Findings {
+			if f.Recheck == nil {
+				continue
+			}
+			rechecked++
+			questions += len(f.Recheck.Questions)
+			if f.Recheck.Outcome == RecheckOutcomeRefuted && len(f.Recheck.Refuting) != 1 {
+				t.Errorf("code %v: refuted finding without its refuting lines", includeCode)
+			}
+		}
+		if rechecked != 4 || (questions == 0) == includeCode {
+			t.Errorf("code %v: %d rechecked findings, %d questions", includeCode, rechecked, questions)
+		}
+	}
+}
+
+// TC-1573: a product-code candidate the recheck did not reach is in the
+// reference group as "다시 확인 못 함"; a run no review of which ended with
+// a result still lists how each ended, after the line that says the AI
+// review gave no result.
+func TestDirectReviewExportsEdges(t *testing.T) {
+	render := func(r Report) []string {
+		t.Helper()
+		body, err := Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, detail := range []string{DetailFull, DetailSummary} {
+			page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, strings.ReplaceAll(string(RenderMarkdownAt(r, Digest(body), Korean, detail)), "\\", ""), html.UnescapeString(string(page)))
+		}
+		return out
+	}
+	notDone := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle, limitTitle}, reads: [][2]int{{1, 12}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted},
+	}, 2).build(t)
+	if n := notDone.Summary.Areas.ByReason[RefRecheckNotDone]; n != 1 {
+		t.Fatalf("not rechecked product code in reference: %d", n)
+	}
+	for i, page := range render(notDone) {
+		if !strings.Contains(page, "다시 확인: 문제 아님 1") || !strings.Contains(page, "다시 확인 못 함 1") {
+			t.Errorf("export %d lacks the reference labels", i)
+		}
+	}
+	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
+	for i, page := range render(none)[:2] {
+		for _, want := range []string{"AI 코드 검토 2번 중 0번 결과를 받음", "| d01 |", "실패"} {
+			if i == 1 {
+				want = strings.Trim(strings.ReplaceAll(want, "| ", ""), " |")
+			}
+			if !strings.Contains(page, want) {
+				t.Errorf("export %d of a run without a result lacks %q", i, want)
+			}
+		}
+	}
+}
+
+func reviewGaps(r Report) []string {
+	var out []string
+	for _, g := range r.Gaps {
+		if g.Section == SectionCodeReview {
+			out = append(out, g.Code+"@"+deref(g.Subject))
+		}
+	}
+	return out
+}
+
+// TC-1560: the direct path has no role tasks, so no "AI review tasks not
+// planned" gap; each review that ended without a result is a gap of its own.
+func TestDirectReviewGaps(t *testing.T) {
+	ran := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	if g := reviewGaps(ran); len(g) != 0 {
+		t.Errorf("performed direct run has code review gaps %v", g)
+	}
+	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
+	if g := reviewGaps(none); !slices.Equal(g, []string{"session_failed@review.session.d01", "session_failed@review.session.d02"}) {
+		t.Errorf("failed sessions: gaps %v", g)
+	}
+}
+
+// TC-1560: a session task that never ran (skipped by policy, unsupported,
+// stopped by the time budget before it started) counts as not run with the
+// task's reason, not as failed. With the source not approved for the AI the
+// review was not requested.
+func TestDirectReviewSessionsNotRun(t *testing.T) {
+	skipped := func(slot string) sessionSpec {
+		return sessionSpec{slot: slot, noRecord: true, status: string(domain.TaskSkippedPolicy), reason: domain.ReasonModelSourceNotApproved, outcome: SessionNotRun}
+	}
+	notApproved := newDirectRun(t, []sessionSpec{skipped("d01"), skipped("d02")}, nil, 0).build(t)
+	if notApproved.Coverage.AIReview.Status != AIReviewNotRequested || *notApproved.CodeReview.Sessions != (SessionCounts{Planned: 2, NotRun: 2}) {
+		t.Fatalf("not approved: %s %+v", notApproved.Coverage.AIReview.Status, *notApproved.CodeReview.Sessions)
+	}
+	for _, x := range notApproved.CodeReview.SessionList {
+		if x.Outcome != SessionNotRun || x.Reason != domain.ReasonModelSourceNotApproved {
+			t.Errorf("not approved session %+v", x)
+		}
+	}
+	// As a skipped role task, each says why it did not run; the AI review
+	// did not run, so the gap count leaves them out.
+	if g := reviewGaps(notApproved); !slices.Equal(g, []string{"session_not_run@review.session.d01", "session_not_run@review.session.d02"}) {
+		t.Errorf("not requested review: gaps %v", g)
+	}
+	if _, aiOnly := CountedGaps(notApproved); len(aiOnly) < 2 {
+		t.Errorf("not requested review: gaps counted %v", aiOnly)
+	}
+	if err := ValidateStored(notApproved); err != nil {
+		t.Fatal(err)
+	}
+	stopped := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}},
+		{slot: "d02", noRecord: true, status: string(domain.TaskBudgetExhausted), reason: "run_time_budget_exhausted", outcome: SessionNotRun},
+	}, []recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	if stopped.Coverage.AIReview.Status != AIReviewPartial || *stopped.CodeReview.Sessions != (SessionCounts{Planned: 2, Accepted: 1, Completed: 1, NotRun: 1}) {
+		t.Errorf("stopped: %s %+v", stopped.Coverage.AIReview.Status, *stopped.CodeReview.Sessions)
+	}
+	if g := reviewGaps(stopped); !slices.Equal(g, []string{"session_not_run@review.session.d02"}) {
+		t.Errorf("stopped: gaps %v", g)
+	}
+}
+
+// TC-1559: a candidate past the planned slots was not run, while the one
+// whose slot ended without a record was not rechecked: the slots take the
+// candidates in the worker's order (severity, then submission order).
+func TestDirectReviewSlotOrder(t *testing.T) {
+	r := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{limitTitle, raceTitle, leakTitle}, reads: [][2]int{{1, 12}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckSupported, noRecord: true},
+	}, 2).build(t)
+	for title, want := range map[string]string{leakTitle.title: RecheckOutcomeSupported, raceTitle.title: RecheckOutcomeNotRechecked, limitTitle.title: RecheckOutcomeNotRun} {
+		if f := findingByTitle(r, title); f == nil || f.Recheck.Outcome != want {
+			t.Errorf("%q: want %s, got %+v", title, want, f.Recheck)
+		}
+	}
+	if k := r.CodeReview.Recheck; k.NotRechecked != 1 || k.NotRun != 1 || k.Planned != 2 {
+		t.Errorf("counts %+v", *k)
+	}
+}
+
+// TC-1559: from this builder a supported finding in the reference group
+// (here its evidence is all test code) is neither actionable nor an item to
+// check first, and does not decide the verdict; an earlier builder's rule
+// counted it.
+func TestDirectReviewReferenceNotActionable(t *testing.T) {
+	r := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{testTitle}, reads: [][2]int{{1, 4}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: testTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	f := findingByTitle(r, testTitle.title)
+	if f.Validation != ValidationSupported || f.Reference != RefTestCode {
+		t.Fatalf("finding %s %q", f.Validation, f.Reference)
+	}
+	if r.Summary.ActionableFindings != 0 || slices.Contains(r.Summary.Priorities, f.ID) || r.Summary.Areas.CodeReview != 0 || slices.Contains(r.Overview.Opening.Actions, f.ID) {
+		t.Errorf("summary %+v verdict %s", r.Summary, r.QualityVerdict)
+	}
+	if old := ComputeSummaryAt("39", r.Findings, r.Observations); old.ActionableFindings != 1 || !slices.Contains(old.Priorities, f.ID) {
+		t.Errorf("builder 39 summary %+v", old)
+	}
+}
+
+// TC-1573: a review not requested (source not approved for the AI) draws no
+// list of reviews or read coverage; a cut list of files not opened says how
+// many it leaves out.
+func TestDirectReviewExportsNotRequested(t *testing.T) {
+	skipped := func(slot string) sessionSpec {
+		return sessionSpec{slot: slot, noRecord: true, status: string(domain.TaskSkippedPolicy), reason: domain.ReasonModelSourceNotApproved, outcome: SessionNotRun}
+	}
+	r := newDirectRun(t, []sessionSpec{skipped("d01"), skipped("d02")}, nil, 0).build(t)
+	md := string(RenderMarkdown(r, "", Korean))
+	page, err := RenderHTML(r, "", Korean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{md, html.UnescapeString(string(page))} {
+		if strings.Contains(out, "AI가 저장소를 직접 읽은 검토") || strings.Contains(out, "AI가 읽은 범위") {
+			t.Error("a review not requested draws the direct block")
+		}
+	}
+	n := 5
+	c := CodeReviewSection{ReviewPath: &ReviewPathChoice{Setting: "direct", Path: "direct"}, Sessions: &SessionCounts{}, Recheck: &RecheckCounts{},
+		SessionCoverage: &SessionCoverage{Complete: true, FilesInScope: 5, NotOpened: []string{"a.go", "b.go"}, NotOpenedFiles: &n}}
+	var text []string
+	for _, p := range directParts(Korean, c) {
+		for _, q := range p.Parts {
+			for _, it := range q.List {
+				text = append(text, it.Text)
+			}
+		}
+	}
+	if !slices.Contains(text, "외 3개") {
+		t.Errorf("not opened list %q", text)
+	}
+}

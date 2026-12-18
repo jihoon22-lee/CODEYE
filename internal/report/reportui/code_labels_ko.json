@@ -734,7 +734,7 @@
     "direct_review_not_shown": "직접 검토 세션의 결과는 재확인을 거친 뒤에 보여 줌 — 이 보고서에는 아직 싣지 않음 (참고)",
     "review_input_unavailable": "검토 입력을 준비하지 못해 모델을 부르지 않음 (실패)",
     "review_path_changed": "계획과 실행 사이에 검토 경로가 바뀌어 세션을 열지 않음 (실패)",
-    "review_path_configured": "설정한 검토 경로로 검토함 (참고)",
+    "review_path_configured": "설정에서 고른 검토 경로 (참고)",
     "review_path_tools_verified": "OpenCode 2.x와 도구 호출을 확인한 공급자라 직접 검토로 함 (참고)",
     "review_path_opencode_unsupported": "OpenCode 1.x라 직접 검토 대신 발췌 검토로 함 (참고)",
     "review_path_opencode_unknown": "OpenCode 판을 알 수 없어 직접 검토 대신 발췌 검토로 함 (참고)",
@@ -745,7 +745,20 @@
     "session_retried": "첫 메시지가 공급자에서 바로 실패해 새 세션으로 한 번 다시 보냄 (참고)",
     "session_time_limit": "세션이 시간 제한에 닿아 후속 메시지로 마무리함 (참고)",
     "session_tool_budget_spent": "세션이 도구 호출 예산을 다 씀 (참고)",
-    "session_tool_log_cut": "도구 기록이 크기 한도에 닿아 뒤쪽 항목을 싣지 못함 — 요약과 digest는 모든 호출을 셈 (참고)"
+    "session_tool_log_cut": "도구 기록이 크기 한도에 닿아 뒤쪽 항목을 싣지 못함 — 요약과 digest는 모든 호출을 셈 (참고)",
+    "session_no_tool_use": "세션이 코드를 읽거나 검색하지 않아 결과를 받지 않음 (실패)",
+    "session_texts_cut": "기록 크기 한도 때문에 발견의 설명을 줄임 — 제목·심각도·위치는 그대로 (참고)",
+    "session_areas_fewer": "서로 다른 시작 영역이 적어 일반 세션을 줄여 계획함 (참고)",
+    "no_recheck_candidate": "다시 확인할 후보가 이 순번까지 없음 (건너뜀)",
+    "recheck_candidates_over_limit": "후보가 다시 확인 한도(30개)보다 많아 나머지는 다시 확인하지 않음 (참고)",
+    "recheck_wall_time": "다시 확인 단계의 시간 한도(4시간)가 지나 이 후보는 다시 확인하지 않음 (미실행)",
+    "recheck_run_retried": "다시 확인 실행이 일시적인 실패로 끝나 한 번 다시 함 (참고)",
+    "recheck_second_run_skipped": "첫 실행이 근거를 들어 반박해 두 번째 실행은 하지 않음 (참고)",
+    "recheck_run_failed": "다시 확인 실행이 답을 내지 못해 후보를 판단하지 못함 (실패)",
+    "recheck_no_questions": "질문 만들기 호출이 형식에 맞는 질문을 내지 않음 (실패)",
+    "recheck_answer_unparsed": "다시 확인 답에서 결론 줄을 읽지 못함 (실패)",
+    "refutation_citation_invalid": "반박 답의 인용이 그 실행이 읽은 코드와 맞지 않아 판단 보류로 둠 (참고)",
+    "session_coverage_incomplete": "AI가 읽은 범위의 기록 일부가 없어 읽지 않은 파일을 적지 않음 (참고)"
   },
   "reference": {
     "test_or_example_code": "테스트·예제 코드",
@@ -759,7 +772,10 @@
     "less_complex": "덜 복잡한 함수",
     "not_a_problem": "문제 아님",
     "merged_into_ai_item": "AI 항목으로 합침",
-    "unreviewed": "미검토"
+    "unreviewed": "미검토",
+    "recheck_refuted": "다시 확인: 문제 아님",
+    "recheck_inconclusive": "다시 확인: 판단 보류",
+    "recheck_not_done": "다시 확인 못 함"
   },
   "units": {
     "allowlist_name_unscreenable": "기본 허용 목록 경로이고 허용 목록에 걸리지 않는 이름이 없어 읽지 못한 파일",

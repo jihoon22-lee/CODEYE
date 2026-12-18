@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -68,6 +69,10 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 				rec, err := record.Decode(body, record.Expect{RunID: a.job.Attempt.RunID, AttemptID: a.job.Attempt.ID,
 					Snapshot: a.snapshot.Digest, Slice: slice, Lookup: lookup})
 				if err != nil || !rec.Accepted() {
+					continue
+				}
+				if rec.Session != nil || rec.Recheck != nil {
+					g.addDirect(rec, lookup)
 					continue
 				}
 				g.addRecord(rec, task.spec.Key == "review.investigate")
@@ -152,6 +157,33 @@ func (g *excerptGroups) addRecord(rec record.Record, investigate bool) {
 	}
 	if investigate && rec.WorkflowReading != nil {
 		g.workflow = append(g.workflow, g.model(rec.WorkflowReadingEvidence()))
+	}
+}
+
+// addDirect asks for the windows a direct review finding shows
+// (docs/REPORT.md#직접-검토): the locations of an accepted session's
+// candidates and the code a refuting recheck cited.
+func (g *excerptGroups) addDirect(rec record.Record, lookup func(string) (string, bool)) {
+	var evidence []record.Excerpt
+	if s := rec.Session; s != nil {
+		for _, c := range s.Candidates {
+			locs := c.Locations
+			if f := s.CandidateFinding(c); f != nil {
+				locs = f.Locations
+			}
+			for _, l := range locs {
+				if sha, ok := lookup(l.Path); ok {
+					evidence = append(evidence, record.Excerpt{Path: l.Path, SHA256: sha, Start: l.StartLine, End: l.EndLine,
+						Kind: cmp.Or(record.SourceKind(l.Path), "document")})
+				}
+			}
+		}
+	}
+	if rec.Recheck != nil {
+		evidence = append(evidence, rec.Evidence...)
+	}
+	if keys := g.model(evidence); len(keys) > 0 {
+		g.findings = append(g.findings, keys)
 	}
 }
 

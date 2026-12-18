@@ -212,6 +212,9 @@ type Call struct {
 	// SessionStep is the step of a direct review session's message
 	// (SessionSteps); absent on every call of the excerpt path.
 	SessionStep string `json:"session_step,omitempty"`
+	// Run is the recheck run (1 or 2) a recheck call belongs to; absent on
+	// every other call.
+	Run int `json:"run,omitempty"`
 }
 
 // ProviderOutcome reports whether a call outcome is one a provider's answer
@@ -352,6 +355,9 @@ type Record struct {
 	// Session is the session part of a 0.10 record (session.go); absent
 	// on every other record.
 	Session *Session `json:"session,omitempty"`
+	// Recheck is the recheck part of a 0.10 record (recheck.go); absent on
+	// every other record.
+	Recheck *Recheck `json:"recheck,omitempty"`
 }
 
 // Accepted reports whether the record carries an accepted stage result.
@@ -500,9 +506,12 @@ func Marshal(r Record, want Expect) ([]byte, error) {
 // accepts what the worker would have rejected.
 func Validate(r Record, want Expect) error {
 	if r.Schema == SchemaVersionSession {
+		if r.Stage == StageRecheck {
+			return validateRecheck(r, want)
+		}
 		return validateSession(r, want)
 	}
-	if r.Session != nil || r.Stage == StageSession {
+	if r.Session != nil || r.Stage == StageSession || r.Recheck != nil || r.Stage == StageRecheck {
 		return invalid("session content on an excerpt-path record")
 	}
 	switch r.Schema {
@@ -1114,7 +1123,7 @@ func checkCalls(r Record) error {
 	}
 	accepted, degraded := false, slices.Contains(r.Limitations, LimOutputDegraded)
 	for i, c := range r.Calls {
-		if c.Role != r.Stage || c.Attempt != i+1 || c.SessionStep != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
+		if c.Role != r.Stage || c.Attempt != i+1 || c.SessionStep != "" || c.Run != 0 || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
 			!hex64.MatchString(c.PackDigest) || len(c.PackFiles) == 0 || len(c.PackFiles) > 24 || c.RequestBytes < 0 || c.OutputErrors == nil || !codes(c.OutputErrors) ||
 			(c.Usage != nil && (c.Usage.Input < 0 || c.Usage.Output < 0)) {
 			return invalid("call provenance")
