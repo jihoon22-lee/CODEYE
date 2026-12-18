@@ -22,7 +22,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -94,35 +93,38 @@ type Candidate struct {
 	Executable string
 }
 
-// Find lists the usable toolchains of the module cache modcache that satisfy
-// required, the lowest version first; refused says that one that satisfies it
-// is in the cache but failed a check. Every
-// path component from the cache down to bin/go must be a real directory or
-// file under the cache (no link), and bin/go must be executable. A name in
-// the cache is never taken from anywhere else.
-func Find(modcache, required string) (found []Candidate, refused bool) {
+// ErrNotInCache is what Find returns when the module cache holds no
+// toolchain that satisfies the requirement.
+var ErrNotInCache = errors.New("no toolchain that satisfies the requirement is in the module cache")
+
+// Find names the toolchain a requirement is run with: the lowest version in
+// the module cache that satisfies required, chosen by the directory names
+// alone, and only that one is then checked. It is verified, never
+// replaced by another when it fails: the error says which check failed
+// (ErrNotInCache when no directory satisfies the requirement at all).
+//
+// The checks: the cache root, golang.org and every directory and file of the
+// toolchain are real (no link), belong to the service account, are closed to
+// group and others, and a file has one hard link; bin/go is executable; and
+// the "h1:" hash recomputed from all the files is in the signed log of the
+// checksum database (see trusted).
+func Find(modcache, required string) (Candidate, error) {
 	if modcache == "" || required == "" || !filepath.IsAbs(modcache) {
-		return nil, false
+		return Candidate{}, ErrNotInCache
 	}
 	real, err := nativepath.Resolve(modcache)
 	if err != nil {
-		return nil, false
+		return Candidate{}, ErrNotInCache
 	}
 	parent := filepath.Join(real, "golang.org")
-	if !realDir(parent) {
-		return nil, false
-	}
 	entries, err := os.ReadDir(parent)
 	if err != nil {
-		return nil, false
+		return Candidate{}, ErrNotInCache
 	}
 	const prefix = "toolchain@v0.0.1-"
 	suffix := "." + runtime.GOOS + "-" + runtime.GOARCH
-	exe := "go"
-	if runtime.GOOS == "windows" {
-		exe = "go.exe"
-	}
-	var out []Candidate
+	var best Candidate
+	var bestName string
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
@@ -132,23 +134,31 @@ func Find(modcache, required string) (found []Candidate, refused bool) {
 		if !version.IsValid(v) || version.Compare(v, required) < 0 {
 			continue
 		}
-		root := filepath.Join(parent, name)
-		bin := filepath.Join(root, "bin", exe)
-		if !realDir(root) || !realDir(filepath.Join(root, "bin")) || !realDir(filepath.Join(root, "src", "runtime")) || !realExecutable(bin) {
-			continue
+		if best.Version == "" || version.Compare(v, best.Version) < 0 {
+			best, bestName = Candidate{Version: v}, name
 		}
-		// A link anywhere on the way would put the binary outside the cache.
-		if resolved, err := filepath.EvalSymlinks(bin); err != nil || !sameFile(resolved, bin) {
-			continue
-		}
-		if !trusted(real, name, v, parent, root, bin) {
-			refused = true
-			continue
-		}
-		out = append(out, Candidate{Version: v, Root: root, Executable: bin})
 	}
-	slices.SortFunc(out, func(a, b Candidate) int { return version.Compare(a.Version, b.Version) })
-	return out, refused
+	if best.Version == "" {
+		return Candidate{}, ErrNotInCache
+	}
+	exe := "go"
+	if runtime.GOOS == "windows" {
+		exe = "go.exe"
+	}
+	root := filepath.Join(parent, bestName)
+	bin := filepath.Join(root, "bin", exe)
+	if !realDir(parent) || !realDir(root) || !realDir(filepath.Join(root, "bin")) || !realDir(filepath.Join(root, "src", "runtime")) || !realExecutable(bin) {
+		return Candidate{}, errors.New("toolchain directory is not a plain directory tree with an executable go")
+	}
+	// A link anywhere on the way would put the binary outside the cache.
+	if resolved, err := filepath.EvalSymlinks(bin); err != nil || !sameFile(resolved, bin) {
+		return Candidate{}, errors.New("toolchain go is reached through a link")
+	}
+	if err := trusted(real, bestName, parent, root); err != nil {
+		return Candidate{}, err
+	}
+	best.Root, best.Executable = root, bin
+	return best, nil
 }
 
 func realDir(p string) bool {
@@ -194,10 +204,14 @@ type Choice struct {
 	// Root is the toolchain's Go root; Version its verified version.
 	Root    string
 	Version string
-	// Uncertain: the probe's process cleanup could not be confirmed.
+	// Uncertain: the probe's process cleanup could not be confirmed; Probe is
+	// its result. The caller ends the task recovery_required and starts
+	// nothing else.
 	Uncertain bool
+	Probe     executor.Result
 	// Unverified: a toolchain that satisfies the module is in the cache but
-	// failed a check (Limitation Unverified), so the node's go stays.
+	// failed a check (LimitationUnverified), so the node's go stays. No other
+	// toolchain is tried in its place.
 	Unverified bool
 }
 
@@ -208,10 +222,12 @@ type Choice struct {
 // service account and can change the files while another task runs.
 //
 // Select decides whether the module needs a toolchain other than the node's
-// and, if one that satisfies it is in the node's module cache, verifies it
-// with `go version`. With no requirement, a node that satisfies it, an
-// unreadable node version, no such toolchain or a failed check the result is
-// empty and the module runs with the node's go as before.
+// and, if the module cache holds one that satisfies it, verifies that one
+// (Find) and its `go version`. With no requirement, a node that satisfies it,
+// an unreadable node version or no such toolchain the result is empty and
+// the module runs with the node's go as before. A toolchain that is there
+// but fails a check gives Unverified, and the node's go stays: no other
+// toolchain is tried. An unconfirmed cleanup of the probe gives Uncertain.
 func Select(ctx context.Context, runner executor.Runner, p Params) Choice {
 	required := Required(p.GoMod)
 	if required == "" || p.Go == "" || p.Modcache == "" || runner == nil {
@@ -225,26 +241,31 @@ func Select(ctx context.Context, runner executor.Runner, p Params) Choice {
 	if node == "" || version.Compare(node, required) >= 0 {
 		return Choice{}
 	}
-	cands, refused := Find(p.Modcache, required)
-	for _, c := range cands {
-		ok, uncertain := verify(ctx, runner, c, p)
-		if uncertain {
-			return Choice{Uncertain: true}
-		}
-		if ok {
-			return Choice{Executable: c.Executable, Root: c.Root, Version: c.Version}
-		}
+	c, err := Find(p.Modcache, required)
+	if errors.Is(err, ErrNotInCache) {
+		return Choice{}
 	}
-	return Choice{Unverified: refused || len(cands) > 0}
+	if err != nil {
+		return Choice{Unverified: true}
+	}
+	ok, res := verify(ctx, runner, c, p)
+	if res.Cleanup == executor.CleanupUncertain {
+		return Choice{Uncertain: true, Probe: res}
+	}
+	if !ok {
+		return Choice{Unverified: true}
+	}
+	return Choice{Executable: c.Executable, Root: c.Root, Version: c.Version}
 }
 
 // verify runs the candidate's `go version` and accepts it only when it
-// reports the version its directory names.
-func verify(ctx context.Context, runner executor.Runner, c Candidate, p Params) (ok, uncertain bool) {
+// reports the version its directory names. The probe's result comes back
+// so a caller can record it, and see an unconfirmed cleanup.
+func verify(ctx context.Context, runner executor.Runner, c Candidate, p Params) (bool, executor.Result) {
 	ws := filepath.Join(p.Scratch, "go-toolchain-probe")
 	tmp := filepath.Join(ws, "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
-		return false, false
+		return false, executor.Result{}
 	}
 	env := map[string]string{}
 	for k, v := range p.Env {
@@ -255,14 +276,11 @@ func verify(ctx context.Context, runner executor.Runner, c Candidate, p Params) 
 	delete(env, "GOROOT")
 	res := runner.Run(ctx, executor.Spec{Executable: c.Executable, Args: []string{"version"}, WorkspaceRoot: ws, Dir: ws,
 		TempParent: tmp, Env: env, Timeout: probeTimeout, StdoutLimit: 64 << 10, StderrLimit: 64 << 10})
-	if res.Cleanup == executor.CleanupUncertain {
-		return false, true
-	}
 	if res.Status != executor.StatusExited || res.ExitCode == nil || *res.ExitCode != 0 {
-		return false, false
+		return false, res
 	}
 	got, err := parseVersion(string(res.Stdout.Data))
-	return err == nil && got == c.Version, false
+	return err == nil && got == c.Version, res
 }
 
 func parseVersion(out string) (string, error) {
@@ -274,23 +292,24 @@ func parseVersion(out string) (string, error) {
 }
 
 // trusted checks the toolchain against what the cache and the checksum
-// database say: the directories down to bin/go belong to the service account
-// and are closed to group and others, and the "h1:" hash recomputed from the
-// extracted files is in the signed log of the checksum database, proved from
-// the records the go command cached (verifyLogged). Same-account code can
-// rewrite the cache's own ziphash, but not a signature of the database's key,
-// so a toolchain that passes holds the bytes the Go project published. It does
-// not protect against code running as the same account that changes the files
-// after this check.
-func trusted(cache, name, ver, parent, root, bin string) bool {
-	for _, p := range []string{parent, root, filepath.Join(root, "bin"), bin} {
+// database say: the cache root, golang.org and every directory and file of the
+// toolchain belong to the service account, are closed to group and others,
+// are not links, and a file has one hard link; and the "h1:" hash recomputed
+// from all the extracted files is in the signed log of the checksum database,
+// proved from the records the go command cached (verifyLogged). Same-account
+// code can rewrite the cache's own ziphash, but not a signature of the
+// database's key, so a toolchain that passes holds the bytes the Go project
+// published. It does not protect against code running as the same account
+// that changes the files after this check.
+func trusted(cache, name, parent, root string) error {
+	for _, p := range []string{cache, parent} {
 		if !nativepath.OwnedAndClosed(p) {
-			return false
+			return errors.New("module cache directory is not owned and closed: " + p)
 		}
 	}
-	got, err := DirHash(root, "golang.org/"+name)
+	got, err := dirHash(root, "golang.org/"+name, nativepath.OwnedClosedInfo)
 	if err != nil {
-		return false
+		return err
 	}
-	return verifyLogged(cache, "golang.org/toolchain", strings.TrimPrefix(name, "toolchain@"), got) == nil
+	return verifyLogged(cache, "golang.org/toolchain", strings.TrimPrefix(name, "toolchain@"), got)
 }

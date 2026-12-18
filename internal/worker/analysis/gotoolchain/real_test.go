@@ -62,11 +62,11 @@ func realSetup(t *testing.T) setup {
 		t.Skip("set CODEYE_TEST_GO_TOOLCHAIN_CACHE to a Go module cache that holds a newer toolchain")
 	}
 	node := packtest.GoExecutable(t)
-	found, _ := gotoolchain.Find(cache, "go1.0")
-	if len(found) == 0 {
-		t.Skip("the module cache holds no toolchain")
+	found, err := gotoolchain.Find(cache, "go1.0")
+	if err != nil {
+		t.Skipf("the module cache holds no toolchain that passes the checks: %v", err)
 	}
-	want := found[len(found)-1].Version
+	want := found.Version
 	h, err := govet.New(govet.Config{GoExecutable: node})
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +234,8 @@ func TestRealGoTestsRunWithTheCachedToolchain(t *testing.T) {
 // changed is not.
 func TestRealToolchainIsInTheSignedLog(t *testing.T) {
 	s := realSetup(t)
-	found, refused := gotoolchain.Find(s.cache, s.want)
-	if len(found) == 0 || refused {
-		t.Fatalf("the cached %s is not accepted: %v %v", s.want, found, refused)
+	found, err := gotoolchain.Find(s.cache, s.want)
+	if err != nil || found.Version != s.want {
+		t.Fatalf("the cached %s is not accepted: %v %v", s.want, found, err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain/gotoolchaintest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -86,4 +87,32 @@ func tempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// uncertainRunner answers every process as one whose cleanup is not confirmed.
+type uncertainRunner struct{ specs []executor.Spec }
+
+func (r *uncertainRunner) Run(_ context.Context, spec executor.Spec) executor.Result {
+	r.specs = append(r.specs, spec)
+	return executor.Result{Status: executor.StatusTimedOut, Cleanup: executor.CleanupUncertain}
+}
+
+// A check of the cached toolchain whose cleanup is not confirmed ends the
+// task cleanup_uncertain with the check as its only execution: no other go
+// runs, and the result is not a plain failure that lets the attempt go on.
+func TestUncertainToolchainCheckStopsTheTask(t *testing.T) {
+	mc := tempDir(t)
+	cachedRoot := filepath.Join(mc, "golang.org", "toolchain@v0.0.1-go1.99.0."+runtime.GOOS+"-"+runtime.GOARCH)
+	fakeGoRoot(t, cachedRoot, "go1.99.0")
+	gotoolchaintest.Record(t, cachedRoot)
+	fx := newFixture(t, "", map[string]string{"go.mod": "module example.test/probe\n\ngo 1.99.0\n", "clean/c.go": fixClean}, domain.Scope{})
+	h := newHandler(t, Config{GoModCache: mc})
+	runner := &uncertainRunner{}
+	res := runAll(t, h, fx.Job, runner)["go-vet"]
+	if res.Status != domain.TaskFailed || res.Reason != ReasonCleanupUncertain {
+		t.Fatalf("status %s reason %s", res.Status, res.Reason)
+	}
+	if len(runner.specs) != 1 || len(res.Executions) != 1 || res.Executions[0].Name != "go-toolchain-probe" || res.Executions[0].Result.Cleanup != executor.CleanupUncertain {
+		t.Fatalf("processes %d, executions %+v", len(runner.specs), res.Executions)
+	}
 }

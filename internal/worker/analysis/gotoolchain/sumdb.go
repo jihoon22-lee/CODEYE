@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -38,7 +39,7 @@ var sumdbKey = "sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8O
 // is fetched.
 func verifyLogged(modcache, module, version, hash string) error {
 	root := filepath.Join(modcache, "cache", "download", "sumdb", sumdbName)
-	raw, err := readLimited(filepath.Join(root, "lookup", module+"@"+version))
+	raw, err := readLimited(filepath.Join(root, "lookup", module+"@"+version), maxSumdbRec)
 	if err != nil {
 		return err
 	}
@@ -75,12 +76,28 @@ func verifyLogged(modcache, module, version, hash string) error {
 	return nil
 }
 
-func readLimited(p string) ([]byte, error) {
-	st, err := os.Stat(p)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > maxSumdbRec {
+// readLimited reads a cache file that must be a regular file (not a link,
+// FIFO or device, which could block the read) of at most max bytes.
+func readLimited(p string, max int64) ([]byte, error) {
+	st, err := os.Lstat(p)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > max {
 		return nil, errors.New("file unreadable")
 	}
-	return os.ReadFile(p)
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// The open file is the one that was checked, and the read stops at the cap
+	// even if the file grew meanwhile.
+	if now, err := f.Stat(); err != nil || !os.SameFile(st, now) || !now.Mode().IsRegular() {
+		return nil, errors.New("file unreadable")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || int64(len(b)) > max {
+		return nil, errors.New("file unreadable")
+	}
+	return b, nil
 }
 
 // verifyHead checks the signed note "go.sum database tree\n<size>\n<root>\n"
@@ -263,7 +280,7 @@ func (t *tiles) tile(level int, n int64, need int) ([][]byte, error) {
 }
 
 func readTile(p string, width int) ([][]byte, error) {
-	b, err := os.ReadFile(p)
+	b, err := readLimited(p, int64(width*sha256.Size))
 	if err != nil {
 		return nil, err
 	}

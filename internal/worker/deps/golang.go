@@ -230,6 +230,15 @@ func (GoFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 	// the toolchain comes from is then not one.
 	protectedCache := cfg.GoModCache
 	tc := gotoolchain.Select(ctx, env.runner, gotoolchain.Params{Go: goExe, Modcache: cfg.GoModCache, GoMod: gomod, Env: vars, Scratch: filepath.Join(env.TaskDir, "go-toolchain")})
+	if tc.Uncertain {
+		// The check left a process that may still run: nothing else starts.
+		if x, err := analysis.WriteExecution(env.execDir, "go-toolchain-probe", tc.Probe); err == nil {
+			env.executions = append(env.executions, x)
+		}
+		env.stop = depdoc.ReasonCleanupUncertain
+		status, reason := StopOutcome(env.Stop())
+		return fail(status, depdoc.StateFailed, reason)
+	}
 	if tc.Executable != "" {
 		goExe, protectedCache = tc.Executable, ""
 		vars["PATH"] = filepath.Dir(goExe)

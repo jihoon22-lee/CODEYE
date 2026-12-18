@@ -104,6 +104,9 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	// A module that asks for a newer Go than the node's runs with the
 	// toolchain the node's module cache holds for it, when it holds one.
 	goTool := a.goTool.ForSnapshotModule(ctx, runner, job.Snapshot.SnapshotDir, files, module, run.Dir)
+	if probe := goTool.ToolchainUncertain(); probe != nil {
+		return govet.UncertainToolchainTask(filepath.Join(run.Dir, "exec"), probe)
+	}
 	if l := goTool.ToolchainLimitation(); l != "" {
 		doc.Limitations = append(doc.Limitations, l)
 	}

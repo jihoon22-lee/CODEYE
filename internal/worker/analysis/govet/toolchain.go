@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 
 	"github.com/jihoon22-lee/CODEYE/internal/nativepath"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
@@ -21,6 +23,11 @@ func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod [
 		return h
 	}
 	tc := h.toolchainChoice(ctx, runner, gomod, scratch)
+	if tc.Uncertain {
+		cp := *h
+		cp.toolchainProbe = &tc.Probe
+		return &cp
+	}
 	if tc.Unverified {
 		cp := *h
 		cp.toolchainNote = gotoolchain.LimitationUnverified
@@ -49,6 +56,26 @@ func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, g
 		return gotoolchain.Choice{}
 	}
 	return gotoolchain.Select(ctx, runner, gotoolchain.Params{Go: h.cfg.GoExecutable, Modcache: h.modcache, GoMod: gomod, Env: env, Scratch: work})
+}
+
+// ToolchainUncertain is the check of a cached toolchain whose process
+// cleanup was not confirmed, nil otherwise. A task whose handler has one
+// starts nothing else and ends with UncertainToolchainTask: the machine may
+// still hold a process, so the attempt needs recovery, and the task must
+// not go on with another go or report a plain failure.
+func (h *Handler) ToolchainUncertain() *executor.Result { return h.toolchainProbe }
+
+// UncertainToolchainTask is the result of a task that stopped because its
+// toolchain check left an unconfirmed cleanup; it keeps the probe as an
+// execution (streams below dir, inside the attempt scratch).
+func UncertainToolchainTask(dir string, probe *executor.Result) analysis.TaskResult {
+	res := pack.Failed(pack.ReasonCleanupUncertain)
+	if probe != nil {
+		if e, err := analysis.WriteExecution(dir, "go-toolchain-probe", *probe); err == nil {
+			res.Executions = []analysis.Execution{e}
+		}
+	}
+	return res
 }
 
 // ToolchainLimitation is the note of a handler returned by ForModule that

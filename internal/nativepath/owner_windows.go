@@ -2,6 +2,11 @@
 
 package nativepath
 
+import "io/fs"
+
 // OwnedAndClosed: Windows has no owner and mode bits to read here; the
-// module cache's ziphash check is the only check there.
+// signed checksum record is the only check there.
 func OwnedAndClosed(string) bool { return true }
+
+// OwnedClosedInfo: see OwnedAndClosed.
+func OwnedClosedInfo(fs.FileInfo) bool { return true }

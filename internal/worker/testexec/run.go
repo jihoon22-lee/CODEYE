@@ -150,6 +150,9 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 			// A module that asks for a newer Go than the node's is tested
 			// with the toolchain the node's module cache holds for it.
 			goTool = goTool.ForSnapshotModule(ctx, runner, job.Snapshot.SnapshotDir, govet.IncludedFiles(job.Snapshot.Manifest), p.dir, scratch)
+			if probe := goTool.ToolchainUncertain(); probe != nil {
+				return govet.UncertainToolchainTask(filepath.Join(scratch, "exec"), probe)
+			}
 			toolchainNote = goTool.ToolchainLimitation()
 		}
 		spec, reason = h.commandWith(goTool, job, p, key, scratch, dir)

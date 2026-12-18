@@ -11,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain/gotoolchaintest"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
@@ -111,4 +112,27 @@ func tempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// A check of the cached toolchain whose cleanup is not confirmed ends the
+// fetch cleanup_uncertain: the check is the only process, it is kept as an
+// execution, and the node's go is not used instead.
+func TestGoFetchStopsWhenTheToolchainCheckCleanupIsUncertain(t *testing.T) {
+	const want = "go1.27.5"
+	job, _ := jobOf(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27.5\n\nrequire github.com/spf13/pflag v1.0.5\n", "go.sum": goSum, "main.go": "package main\n"})
+	operator := tempDir(t)
+	cachedRoot := filepath.Join(operator, "golang.org", "toolchain@v0.0.1-"+want+"."+runtime.GOOS+"-"+runtime.GOARCH)
+	goRootAt(t, cachedRoot, want)
+	gotoolchaintest.Record(t, cachedRoot)
+	nodeGo := goRootAt(t, filepath.Join(tempDir(t), "node"), "go1.27.4")
+	r := &fakeRunner{fn: func(context.Context, executor.Spec) executor.Result {
+		return executor.Result{Status: executor.StatusTimedOut, Cleanup: executor.CleanupUncertain}
+	}}
+	res := handler(t, Config{GoExecutable: nodeGo, GoModCache: operator}).Run(context.Background(), job, analysis.TaskSpec{Key: "deps.go"}, r)
+	if res.Status != domain.TaskFailed || res.Reason != depdoc.ReasonCleanupUncertain {
+		t.Fatalf("result = %s/%s", res.Status, res.Reason)
+	}
+	if len(r.specs) != 1 || len(res.Executions) != 1 || res.Executions[0].Name != "go-toolchain-probe" {
+		t.Fatalf("processes %d, executions %+v", len(r.specs), res.Executions)
+	}
 }
