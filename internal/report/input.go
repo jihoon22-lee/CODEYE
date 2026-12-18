@@ -251,6 +251,9 @@ type Contribution struct {
 	// the snapshot withholds for a secret-like name, as the acquisition
 	// scanned them (A159); nil when the envelope has none.
 	SecretNamedFiles []source.BaseScanEntry
+	// SessionLog is the tool log of a direct review session or recheck
+	// (SessionLogDecoder); only composeDirect reads it.
+	SessionLog *SessionLogRef
 }
 
 // AnalyzerIdentity is the decoded envelope identity of one analyzer task.

@@ -59,6 +59,9 @@ type taskState struct {
 	// secretNamed is the secrets analyzer's list of the files withheld for
 	// a secret-like name (A159); nil when its envelope has none.
 	secretNamed []source.BaseScanEntry
+	// sessionLogs are the accepted tool logs of a direct review session or
+	// recheck task (SessionLogDecoder).
+	sessionLogs []SessionLogRef
 }
 
 // Build validates the input and produces the report. Every refusal wraps
@@ -341,6 +344,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 				if c.SecretNamedFiles != nil {
 					st.secretNamed = c.SecretNamedFiles
 				}
+				if c.SessionLog != nil {
+					st.sessionLogs = append(st.sessionLogs, *c.SessionLog)
+				}
 				r.Observations = append(r.Observations, c.Observations...)
 				r.Findings = append(r.Findings, c.Findings...)
 				if c.Tool != nil {
@@ -382,6 +388,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 	deduplicateManagedJSRejections(&r, states)
 	composeReviews(&r, states, lim)
+	composeDirect(&r, states, lim, index.entries)
 	applyDispositions(&r, in.Reviews, in.Now)
 	// After the dispositions: only findings a person judged alike fold, so
 	// no judgement is hidden in or lost to another finding.
@@ -423,6 +430,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 
 	r.Coverage.AIReview = decideAIReview(states, r.Coverage.ReviewCalls)
+	if r.direct != nil && r.Coverage.AIReview.Status != AIReviewNotRequested {
+		r.Coverage.AIReview.Status, r.Coverage.AIReview.Reason = r.direct.status()
+	}
 	if x := reviewOptionCounts(states); x != nil {
 		r.Coverage.AIReview.ReviewOptions, r.reviewOptions = x.Options, x
 	}

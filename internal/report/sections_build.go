@@ -538,7 +538,9 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 	for _, t := range append(append([]AIReviewTask{}, ai.RequiredTasks...), ai.OptionalTasks...) {
 		// The scope and slice tasks are the ledger's rows, the triage slots
 		// the diagnostic triage's, not roles.
-		if t.Key == record.TaskScope || isSliceTask(t.Key) || isTriageTask(t.Key) || isLeadsSlotTask(t.Key) {
+		// The direct review's session and recheck tasks are counted in
+		// sessions and recheck.
+		if t.Key == record.TaskScope || isSliceTask(t.Key) || isTriageTask(t.Key) || isLeadsSlotTask(t.Key) || isDirectTask(t.Key) {
 			continue
 		}
 		if t.Key != "review.environment" && t.Key != "review.documents" && (c.reviewPlanned || t.Result != "not_planned") {
@@ -603,6 +605,10 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 	s.HypothesesNotShipped = countHypothesesNotShipped(c.r.Findings, s.FindingIDs)
 	if c.r.scopeNonShipped {
 		s.Subject = record.SubjectNonShipped
+	}
+	if d := c.r.direct; d != nil {
+		path, sessions, recheck, coverage := d.path, d.sessions, d.recheck, d.coverage
+		s.ReviewPath, s.Sessions, s.Recheck, s.SessionList, s.SessionCoverage = &path, &sessions, &recheck, d.list, &coverage
 	}
 	c.addStrengths(s)
 	return s
