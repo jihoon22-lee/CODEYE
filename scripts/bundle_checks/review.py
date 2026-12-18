@@ -1147,6 +1147,47 @@ def check_explore_example(validators: dict) -> int:
     return negatives
 
 
+def check_session_log_example(validators: dict) -> int:
+    """Validate the session tool log example (docs/REVIEW.md#세션-프로필),
+    which the tool server's test writes; returns the negative cases run.
+    Beyond the schema: an uncut log's digest chains its entries, holds every
+    counted call, and its counts add up."""
+    log_v = validators["review-session.schema.json"]
+    doc = json.loads((ROOT / "examples/review-session.json").read_text(encoding="utf-8"))
+
+    def check(doc: dict) -> None:
+        log_v.validate(doc)
+        counts, calls = doc["counts"], doc["calls"]
+        ensure(counts["logged"] == len(calls) <= counts["calls"], "session log entries and their count")
+        ensure(counts["served"] + counts["refused"] == counts["calls"], "served and refused calls")
+        ensure(counts["reads"] + counts["searches"] + counts["lists"] + counts["submissions"] + counts["unknown"] == counts["calls"], "calls by tool")
+        ensure(len({c["finding"] for c in calls if "finding" in c}) <= counts["findings"] or doc["log_cut"], "findings")
+        if not doc["log_cut"]:
+            ensure(counts["logged"] == counts["calls"], "an uncut session log holds every call")
+            ensure(doc["tool_calls_sha256"] == tool_digest(calls), "session log digest")
+
+    check(doc)
+    negatives = 0
+
+    def bad(name: str, edit) -> None:
+        nonlocal negatives
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, check, broken)
+        negatives += 1
+
+    submit = next(i for i, c in enumerate(doc["calls"]) if c["tool"] == "submit_finding" and "finding" in c)
+    refused = next(i for i, c in enumerate(doc["calls"]) if "refusal" in c)
+    bad("reordered session calls", lambda d: d["calls"].reverse())
+    bad("a dropped entry of an uncut log", lambda d: d["calls"].pop())
+    bad("a refused call with a finding", lambda d: d["calls"][refused].update(finding="F9"))
+    bad("a submission that served bytes", lambda d: d["calls"][submit].update(bytes=5))
+    bad("an unknown session refusal", lambda d: d["calls"][refused].update(refusal="not_allowed"))
+    bad("a pattern beside a query", lambda d: d["calls"][refused].update(tool="search_source", pattern="a+", query="a"))
+    bad("counts that do not add up", lambda d: d["counts"].update(served=d["counts"]["served"] + 1))
+    return negatives
+
+
 def check_explore_report(validators: dict, report: dict) -> int:
     """The report's exploration fields (docs/REPORT.md#모델-직접-읽기):
     an exploring call of investigate or verify carries turns, its tool call

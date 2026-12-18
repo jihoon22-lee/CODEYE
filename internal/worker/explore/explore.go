@@ -6,7 +6,8 @@
 // tool call, served or refused, is logged in arrival order and the log is
 // chained into one digest. The server lives for one call, binds 127.0.0.1
 // on a port the OS chooses and answers only requests that carry the call's
-// bearer token.
+// bearer token. The session profile (session.go) serves one message of a
+// long review session per server and keeps the session's state across them.
 package explore
 
 import (

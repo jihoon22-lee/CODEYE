@@ -66,6 +66,7 @@ type sessionTurn struct {
 	text        string
 	timeout     time.Duration
 	budget      *explore.Budget
+	tools       *explore.Session
 }
 
 // Message is one message of a session.
@@ -79,6 +80,13 @@ type Message struct {
 	// Budget bounds the message's tools; nil is the configured exploration
 	// budget.
 	Budget *explore.Budget
+	// Tools, when set with Explore, serves the message's tools in the
+	// session profile (docs/REVIEW.md#세션-프로필) on this state, which the
+	// caller created once for the session (explore.NewSession): counts,
+	// budget, served ranges, findings and the tool log continue from the
+	// earlier messages, and Budget is not used. nil serves the per-call
+	// profile.
+	Tools *explore.Session
 	// Timeout is the message's time limit (0: the role's call limit), at
 	// most MaxSessionMessageTimeout.
 	Timeout time.Duration
@@ -147,12 +155,12 @@ func (s *Session) Send(ctx context.Context, m Message) Reply {
 		return Reply{Reason: ReasonSessionClosed, Cleanup: executor.CleanupNotStarted}
 	case s.broken != "":
 		return Reply{Reason: s.broken, Cleanup: executor.CleanupNotStarted}
-	case m.Timeout < 0 || m.Timeout > MaxSessionMessageTimeout:
+	case m.Timeout < 0 || m.Timeout > MaxSessionMessageTimeout, m.Tools != nil && m.Explore == nil:
 		return Reply{Reason: "invalid_review_input", Cleanup: executor.CleanupNotStarted}
 	}
 	q := Request{Scratch: s.scratch, SnapshotDigest: s.snapshot, Role: s.role, ProtectedRoots: s.protected, Explore: m.Explore, Input: json.RawMessage(`{}`)}
 	reply := s.cfg.call(ctx, s.runner, q, &sessionTurn{dir: s.dir, data: s.data, id: s.id, version: s.version,
-		text: m.Text, timeout: m.Timeout, budget: m.Budget})
+		text: m.Text, timeout: m.Timeout, budget: m.Budget, tools: m.Tools})
 	if s.version == "" && reply.Version != "" && reply.Reason != ReasonSessionUnsupported {
 		s.version = reply.Version
 	}
@@ -164,7 +172,7 @@ func (s *Session) Send(ctx context.Context, m Message) Reply {
 		s.broken = ReasonSessionVersionChanged
 	case s.id == "" && reply.SessionID != "":
 		s.id = reply.SessionID
-	case s.id == "" && ran && reply.RequestDigest != "" && startedModel(reply):
+	case s.id == "" && ran && reply.modelStarted:
 		// The process started the conversation but named no session: a
 		// further message would start a new one without this one's context.
 		s.broken = ReasonSessionLost
@@ -172,21 +180,6 @@ func (s *Session) Send(ctx context.Context, m Message) Reply {
 		s.broken = ReasonSessionLost
 	}
 	return reply
-}
-
-// startedModel reports whether a message's process got as far as the model
-// run (not only the version probe): its release is known and it was not
-// refused before the run.
-func startedModel(r Reply) bool {
-	if r.Version == "" {
-		return false
-	}
-	switch r.Reason {
-	case ReasonSessionUnsupported, ReasonSystemConfigPresent, ReasonCompatibilityUnsupported, ReasonInvalidShare, ReasonSettingsInvalid,
-		"opencode_version_unsupported", ReasonVersionTimeout:
-		return false
-	}
-	return true
 }
 
 // Close removes the session's directory (its store for a managed call) and
@@ -238,10 +231,11 @@ func sessionOf(raw []byte) string {
 // collectText reads a session message's answer: the steps of one session,
 // each opened by step_start and closed by step_finish; a step that ends with
 // tool calls is followed by the next, and the text of the step that ends
-// with stop is the answer. Only the platform's codeye_* tools may appear;
-// any other tool or a permission request is policy_blocked. Usage is summed
+// with stop is the answer. Only the platform's codeye_* tools may appear,
+// and only in a message sent with tools (tools); any other tool use or a
+// permission request is policy_blocked. Usage is summed
 // over the steps.
-func collectText(raw []byte) (string, *Usage, int, string, string) {
+func collectText(raw []byte, tools bool) (string, *Usage, int, string, string) {
 	var buf bytes.Buffer
 	var session, message string
 	var open, done bool
@@ -266,7 +260,7 @@ func collectText(raw []byte) (string, *Usage, int, string, string) {
 		switch {
 		case event.Type == "permission":
 			return "", nil, turns, session, "policy_blocked"
-		case event.Type == "tool_use" && !strings.HasPrefix(event.Part.Tool, executor.ToolServer+"_"):
+		case event.Type == "tool_use" && (!tools || !strings.HasPrefix(event.Part.Tool, executor.ToolServer+"_")):
 			return "", nil, turns, session, "policy_blocked"
 		case event.Type == "error":
 			return "", nil, turns, session, errorEventReason(line)
