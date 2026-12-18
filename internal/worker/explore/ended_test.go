@@ -15,12 +15,12 @@ func TestResultCutByTheEndOfTheCall(t *testing.T) {
 	defer s.Close()
 	s.stop()
 	var c Call
-	text, code, err := s.search(&c, "Needle", "", 1<<16, 1<<16)
+	text, code, err := s.search(&c, "Needle", "", filter{}, 1<<16, 1<<16)
 	if err != nil || code != "" || !c.Truncated || strings.Contains(text, "budget") || !strings.Contains(text, "(search cut: the request has ended)") {
 		t.Fatalf("search %q %q %v %+v", text, code, err, c)
 	}
 	c = Call{}
-	text, code, err = s.list(&c, "", 1<<16)
+	text, code, err = s.list(&c, "", filter{}, 1<<16)
 	if err != nil || code != "" || !c.Truncated || strings.Contains(text, "budget") || !strings.Contains(text, "(list cut: the request has ended)") {
 		t.Fatalf("list %q %q %v %+v", text, code, err, c)
 	}

@@ -354,6 +354,9 @@ type Reply struct {
 	// providerRepeated: the provider failed request after request before
 	// the call ended (retryWatch.repeated).
 	providerRepeated bool
+	// modelStarted: the call got as far as starting the model's process
+	// (not only the version probe).
+	modelStarted bool
 	// EnvelopeMissing: the answer was one JSON object holding neither
 	// workspace_proof nor result, and Reason is model_output_invalid. The
 	// reply is rejected like any invalid answer; only the cause is named,
@@ -836,7 +839,20 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 	watch := newRetryWatch(ctx, stop)
 	spec.OnStdout = watch.feed
 	var tools *explore.Server
-	if exploring {
+	if exploring && st != nil && st.tools != nil {
+		// The session profile: this message's server continues the
+		// session's state; its stdout share is bounded by the session's
+		// whole budget and the submissions it may take.
+		tools, err = explore.StartSession(q.Explore, st.tools, stop)
+		if err != nil {
+			reply.Reason = ReasonExplorationUnavailable
+			return
+		}
+		defer tools.Close()
+		spec.OpenCodeTools = tools.Endpoint()
+		p := st.tools.Profile()
+		spec.StdoutLimit += int64(8*p.Bytes + 8<<10*(p.ToolCalls+p.Grace+1+2*explore.MaxFindings))
+	} else if exploring {
 		tools, err = explore.Start(q.Explore, budget, stop)
 		if err != nil {
 			reply.Reason = ReasonExplorationUnavailable
@@ -850,6 +866,9 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		// stdout is the served bytes, JSON-escaped, and each call's framing.
 		spec.StdoutLimit += int64(8*budget.Bytes + 8<<10*(budget.ToolCalls+budget.Grace+1))
 	}
+	// From here a model process was started: a session message that names
+	// no session has lost its conversation (Session.Send).
+	reply.modelStarted = true
 	run = runner.Run(ctx, spec)
 	if st != nil {
 		// Whatever the outcome, the session the output named (a message cut
@@ -920,7 +939,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		var turns int
 		var usage *Usage
 		var session string
-		reply.Text, usage, turns, session, reply.Reason = collectText(run.Stdout.Data)
+		reply.Text, usage, turns, session, reply.Reason = collectText(run.Stdout.Data, tools != nil)
 		if usage != nil {
 			reply.Usage = usage
 		}
