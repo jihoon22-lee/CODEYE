@@ -763,6 +763,14 @@ func AreaLine(l Locale, a AreaCounts, area string) string {
 
 // aiNotRunText is the AI code review's one line when it did not run.
 func aiNotRunText(l Locale, r Report) string {
+	// An AI review the run did not ask for (builder AIReviewOptionalSince;
+	// no earlier builder stored the status) says so.
+	if r.Coverage.AIReview.Status == AIReviewNotRequested {
+		if noModel(r) {
+			return l.Label("reading.ai_not_requested_no_model")
+		}
+		return l.Label("reading.ai_not_requested")
+	}
 	if noModel(r) {
 		return l.Label("reading.ai_no_model")
 	}

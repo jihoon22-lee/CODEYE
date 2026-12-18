@@ -137,7 +137,7 @@ export const reportKo = {
     secretsOutcome: (count: number) => `검사에서 보고한 탐지 ${count}건`,
     areaLine: (count: number, reference: number) => `기본 목록 ${n(count)}건${reference > 0 ? ` · 참고 ${n(reference)}건` : ''}`,
     metricsAreas: (structure: string, duplication: string) => `구조: ${structure} · 중복: ${duplication}`,
-    aiNotRun: '실행 안 함', aiNoResult: '실행 안 함 · 받은 결과 없음', aiNoModel: '실행 안 함 · 모델 없음',
+    aiNotRun: '실행 안 함', aiNoResult: '실행 안 함 · 받은 결과 없음', aiNoModel: '실행 안 함 · 모델 없음', aiNotRequested: '요청하지 않음', aiNotRequestedNoModel: '요청하지 않음 · 모델 없음',
     gapsCount: (count: number) => `분석 공백 ${n(count)}건`,
     gapsAIOnly: (count: number) => `AI 코드 검토를 실행하지 않아 생긴 공백 ${count}건`,
     staticNoDefault: '기본 목록에 든 진단이 없습니다.', staticNoDefaultPartial: '검사한 범위에서 기본 목록에 든 진단이 없습니다.', staticReferenceFold: '참고로 접은 진단',

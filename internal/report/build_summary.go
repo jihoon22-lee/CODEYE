@@ -59,10 +59,10 @@ func reportVerdict(r Report) string {
 	if ai == AIReviewNotRequested && !reviewNotRequestedRule(r) {
 		ai = AIReviewNotPerformed // no earlier builder set it
 	}
-	// Without a requested AI review no model reviews the tool results, so
-	// the items to check first decide the conclusion ahead of the rules
-	// that withhold it (A181).
-	if ai == AIReviewNotRequested && r.Overview != nil && r.Overview.Opening != nil && len(r.Overview.Opening.Actions) > 0 {
+	// A completed run without a requested AI review: no model reviews the
+	// tool results, so the items to check first decide the conclusion ahead
+	// of the rules that withhold it (A181).
+	if ai == AIReviewNotRequested && r.Status == StatusCompleted && r.Overview != nil && r.Overview.Opening != nil && len(r.Overview.Opening.Actions) > 0 {
 		return VerdictAttention
 	}
 	verdict := DecideVerdict(r.Status, r.Summary, ai)

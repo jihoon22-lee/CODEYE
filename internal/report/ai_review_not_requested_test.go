@@ -1,7 +1,9 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -108,9 +110,9 @@ func TestRunWithoutRequestedAIReviewCompletes(t *testing.T) {
 			t.Fatalf("%s: the AI review counts as run", reason)
 		}
 		md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean))
-		line := Korean.Label("reading.ai_not_run")
+		line := Korean.Label("reading.ai_not_requested")
 		if reason == "model_not_configured" {
-			line = Korean.Label("reading.ai_no_model")
+			line = Korean.Label("reading.ai_not_requested_no_model")
 		}
 		if !strings.Contains(md, "| AI 코드 검토 | "+mdText(line)+" |") {
 			t.Fatalf("%s: markdown does not say the AI review was not part of the run", reason)
@@ -176,8 +178,9 @@ func TestRunWithoutRequestedAIReviewKeepsOtherGaps(t *testing.T) {
 	if r.Status != StatusPartial || r.Coverage.AIReview.Status != AIReviewNotRequested || !has(r.Limitations, LimRequiredTaskIncomplete) {
 		t.Fatalf("tool: %s %s %v", r.Status, r.Coverage.AIReview.Status, r.Limitations)
 	}
-	if r.QualityVerdict != VerdictAttention {
-		t.Fatalf("tool: items to check first give %s", r.QualityVerdict)
+	// A partial report keeps the earlier conclusion rules.
+	if r.QualityVerdict != VerdictInconclusive {
+		t.Fatalf("tool: a partial report concludes %s", r.QualityVerdict)
 	}
 }
 
@@ -239,5 +242,33 @@ func TestSARIFNotRequestedIsANote(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no ai_review_not_requested notification:\n%s", out)
+	}
+}
+
+// TC-1519: the stored example of a completed run without a requested AI
+// review (testdata/report-not-requested.json) is what the builder writes;
+// the bundle checks and the web read it. CODEYE_UPDATE_EXAMPLES=1 rewrites it.
+func TestNotRequestedStoredExample(t *testing.T) {
+	r := build(t, reviewRun(t, noModelRows("model_not_configured")...).in, mustRegistry(t))
+	got, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "testdata/report-not-requested.json"
+	if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
+		if err := os.WriteFile(name, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is not what the builder writes; rerun with CODEYE_UPDATE_EXAMPLES=1", name)
+	}
+	stored, err := Unmarshal(want)
+	if err != nil || stored.Status != StatusCompleted || stored.Coverage.AIReview.Status != AIReviewNotRequested {
+		t.Fatalf("stored example: %v %s %s", err, stored.Status, stored.Coverage.AIReview.Status)
 	}
 }

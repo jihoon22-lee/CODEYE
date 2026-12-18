@@ -170,9 +170,28 @@ def review_not_requested(tasks: list) -> bool:
     return cause
 
 
+def ai_review_status(report: dict):
+    return ((report.get("coverage") or {}).get("ai_review") or {}).get("status")
+
+
 def not_requested_rule(report: dict) -> bool:
-    return (report["coverage"]["ai_review"]["status"] == "not_requested"
-            and int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE)
+    return ai_review_status(report) == "not_requested" and int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE
+
+
+def check_required_work(report: dict) -> bool:
+    """The status rules on the task rows (docs/REPORT.md#상태와-판정): from builder 39 not_requested follows
+    the review tasks and their rows are not required work; a completed report has no required task that
+    did not succeed and an AI review that was performed or not requested. Returns whether required work
+    is missing."""
+    not_requested = not_requested_rule(report)
+    if int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE and ai_review_status(report) in ("not_requested", "not_performed"):
+        ensure(not_requested == review_not_requested(report["tasks"]), "AI review not_requested does not follow the review tasks")
+    missing_required = any(task["required_for_verdict"] and task["status"] != "succeeded"
+                           and not (not_requested and task["key"].startswith("review.")) for task in report["tasks"])
+    ensure(not (report["status"] == "completed" and missing_required), "Completed report has incomplete required work")
+    ensure(not (report["status"] == "completed" and ai_review_status(report) not in (None, "performed") and not not_requested),
+           "Completed report without a performed or not requested AI review")
+    return missing_required
 
 
 def stored_gap_count(report: dict) -> int:
@@ -489,7 +508,8 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
             if hypothesis or (f["validation"] == "unreviewed" and candidate_marks and CANDIDATE_NOT_SHIPPED in limits):
                 continue
             pending += 1
-            if not hidden:
+            # A reference result (builder 36) is no candidate to check first (ComputeSummary).
+            if not hidden and not f.get("reference"):
                 candidates.append((2 if TRIAGE_FINDING_ID.match(f["id"]) else 3, f))
         elif f["validation"] == "refuted":
             refuted += 1
@@ -516,12 +536,7 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
            "Summary priorities are not the best-ranked candidates")
     task_ids = [task["id"] for task in report["tasks"]]
     ensure(len(task_ids) == len(set(task_ids)), "Duplicate report task")
-    not_requested = not_requested_rule(report)
-    if int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE and report["coverage"]["ai_review"]["status"] in ("not_requested", "not_performed"):
-        ensure(not_requested == review_not_requested(report["tasks"]), "AI review not_requested does not follow the review tasks")
-    missing_required = any(task["required_for_verdict"] and task["status"] != "succeeded"
-                           and not (not_requested and task["key"].startswith("review.")) for task in report["tasks"])
-    ensure(not (report["status"] == "completed" and missing_required), "Completed report has incomplete required work")
+    missing_required = check_required_work(report)
     ensure(not (report["quality_verdict"] == "no_actionable_findings" and (missing_required or actionable)), "Unsupported clean verdict")
     if "observations" in report:
         observations = report["observations"]

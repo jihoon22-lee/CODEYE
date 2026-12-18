@@ -2784,9 +2784,10 @@
 - 결정(생성기 39):
   - 검토 task(`review.scope` 제외, 모델을 부르지 않는다)가 모두 `unsupported`(`model_not_configured`)이거나, `skipped_policy`이면서 사유가 `model_source_not_approved` 또는 그 결과의 생략(`dependency_failed`, `no_review_scope`, `no_documents`, `documents_not_selected`, `no_environment_gap`, `no_tool_observations`, `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_replaced_by_exploration`, `no_candidates_to_verify`, `role_not_planned`)이고, 그 가운데 하나 이상이 앞의 두 사유이면 `coverage.ai_review.status`는 `not_requested`이고 사유는 없다. 이런 task는 호출을 보내지 않는다.
   - 그 실행의 검토 task는 필수 작업으로 세지 않는다. 그 task 때문에 `required_task_not_succeeded`·`ai_review_not_performed`가 남지 않고, 다른 원인이 없으면 `completed`다. task 행의 `required_for_verdict`와 `coverage.ai_review.required_tasks`는 저장된 사실 그대로다.
-  - 결론: 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 없으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단, `completed`가 아닌 상태, 문서 대조의 판단 불가는 전과 같이 보류다.
-  - 종합 주의 항목에 `model_review_not_performed`·`review_scope_not_sent`·`review_primary_not_sent`를 두지 않는다. 화면과 내보내기의 AI 코드 검토 칸("실행 안 함 · 모델 없음" 또는 "실행 안 함")과 SARIF 실행 알림 `ai_review_not_requested`(수준 `note`)가 AI 코드 검토가 이번 실행에 없었다고 말한다. 둘 다 상태와 결론을 바꾸지 않는다. 검토 task의 공백은 전과 같이 "AI 코드 검토를 실행하지 않아 생긴 공백 N건" 한 줄 아래에 접힌다.
+  - 결론(`completed` 보고서): 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 없으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단과 문서 대조의 판단 불가는 전과 같이 보류다. `partial` 보고서의 결론 규칙은 바꾸지 않는다(요청한 것의 일부가 빠진 보고서는 전과 같이 보류다).
+  - 종합 주의 항목에 `model_review_not_performed`·`review_scope_not_sent`·`review_primary_not_sent`를 두지 않는다. 화면과 내보내기의 AI 코드 검토 칸("요청하지 않음 · 모델 없음" 또는 "요청하지 않음")과 SARIF 실행 알림 `ai_review_not_requested`(수준 `note`)가 AI 코드 검토가 이번 실행에 없었다고 말한다. 둘 다 상태와 결론을 바꾸지 않는다. 검토 task의 공백은 전과 같이 "AI 코드 검토를 실행하지 않아 생긴 공백 N건" 한 줄 아래에 접힌다.
   - 실행 비교에서 한쪽이 `not_requested`이면 AI 검토 발견의 차이는 `model_review_not_requested`(해결로 볼 수 없는 이유, 새로 생긴 것의 표시)다. 해결도 악화도 아닌 다른 범위다.
+  - 입력이 같은 예약 실행의 생략(A97): 이제 모델 없는 실행의 보고서도 `completed`일 수 있어 생략의 기준이 될 수 있다. 생략 키에 attempt의 모델 설정 전체가 들어 있으므로 모델을 설정한 뒤의 실행은 생략되지 않는다.
   - 다른 `partial` 원인은 그대로다: 정적 분석 공백·미계획, 필수 도구 task 미성공, 산출물 누락·거부, 모듈 한도, 정리 미확인, `with-tests`의 테스트 결과.
   - 검증은 저장 시와 조회 시에 생성기 39 이상 보고서의 `not_requested`가 검토 task 행에서 나오는지, `completed` 보고서의 필수 작업(요청하지 않은 실행의 검토 task 제외)이 모두 성공했는지 다시 본다. 묶음 검사(`scripts/bundle_checks/report.py`)도 같다.
 - 근거:
