@@ -1276,6 +1276,11 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1529 | 실제 OpenCode의 세션(`opencode`의 `TestLiveSessionContinues`·`TestLiveSessionCompactionOffersNoTool`, `CODEYE_TEST_OPENCODE_BIN`, 프로세스 안의 loopback 가짜 upstream) | 둘째 메시지 요청이 첫 메시지와 그 답을 담고, 도구를 쓰는 메시지가 플랫폼 서버에서 읽기 하나를 받으며, 15초 제한시간에 끊긴 메시지 뒤 후속 메시지가 끊긴 메시지를 본 채 같은 세션에서 답한다. 저장소가 세션의 `data`에 있고 `Close` 뒤 디렉터리가 없다. 모든 에이전트에 도구를 허용한 설정 파일의 작은 컨텍스트 모델로 compaction이 일어나도 어떤 요청도 `codeye_*` 밖의 도구를 광고하지 않는다. 2026-12-18 OpenCode 2.6.3과 2.4.5(서비스가 쓰는 사본)로 통과. 두 판 모두 `--standalone`·`--title`·`--session`과 이벤트의 `sessionID`가 같게 동작했고, 제한시간에 끊긴 메시지의 출력에는 `sessionID`가 없었다. 유료 호출 없음, CI에서는 건너뜀 | REQ-026; [A182](DECISIONS.md) |
 | TC-1530 | OpenCode 2.6.3의 내장 도구 차단(`opencode`의 `TestLiveRequestedToolIsNotRun`·`TestLiveRequestedToolIsNotRunWithRegisteredModelFile`·`TestLiveRequestedToolIsNotRunWithHomeLogin`·`TestLiveNativeConfigForeignToolIsBlocked`, 대조 `TestLiveRequestedToolRunsWhenAllowed`, `review`의 `TestLiveExploration`) | 키 파일, 모든 도구를 허용한 2.x 설정 파일, 계정 설정이 기본·하위·compaction·title·summary 에이전트에 모든 도구를 허용한 home 로그인(일반·직접 읽기), 설정 파일 모델의 직접 읽기에서 공급자 답이 부른 shell·write·edit·read·webfetch·하위 에이전트·MCP 이름이 실행되지 않고(파일 미작성, 심은 파일 불변, 외부 요청 0) 호출은 `policy_blocked`다. 요청은 도구를 광고하지 않거나 `codeye_*`만 광고한다. 대조 시험에서 같은 답은 도구를 허용한 설정으로 파일을 쓴다. 2026-12-18 OpenCode 2.6.3으로 모두 통과. 2.4.5(서비스가 쓰는 사본)로는 `opencode`의 네 `TestLiveRequestedTool…` 시험을 다시 돌려 통과. 유료 호출 없음, CI에서는 건너뜀 | REQ-026; NFR-006; [A182](DECISIONS.md) |
 | TC-1531 | 시험한 판 목록(`opencode`의 `TestTestedVersions`, `toolfind`의 `TestChecklistCoversEveryTool`) | 2.6.3이 시험한 판이고(`opencode_version_untested`가 남지 않음) 목록 표시는 `1.19.5, 1.19.6, 2.4.5, 2.6.3`이다 | REQ-026; [A182](DECISIONS.md) |
+| TC-1539 | 검토 경로 지침의 바이트와 목록(`reviewpack`의 `TestReviewPathTextsAreTheMeasuredBytes`·`TestReviewPathListed`·`TestReviewPathRefusesBadSections`, `scripts/bundle_checks/review.py`) | 측정 글을 그대로 옮긴 파일은 측정 때 고정한 SHA-256과 같다. 두 직접 리뷰 글과 시간 초과 후속 글은 고정 바이트 뒤에 적힌 문단만 더했고, 답하는 단계의 글은 작업 디렉터리 문장 하나만 다르다. 파일마다 전체 해시도 고정한다. `pack.yaml`의 `review_path`는 세 목록과 모든 이름을 갖고, 목록·이름이 빠지거나 겹치거나, 없는 파일·역할·공통 파일을 가리키거나, 한 목록에서 한 파일을 두 이름이 가리키면 로더가 거부한다. 메시지는 파일에서 끝 줄바꿈만 뗀 글이다 | REQ-027; [A184](DECISIONS.md) |
+| TC-1540 | 역할 지침은 그대로(`reviewpack`의 `TestRoleTextsUnchangedByReviewPath`, `TestGoSelectionDigestsPinned`, 예시 생성기 `CODEYE_UPDATE_EXAMPLES=1`) | 역할 여덟과 생태계 없음·Go·여섯 생태계의 지침 텍스트 24개가 2.15.0의 해시와 같고, `pack.yaml`과 검토 경로 파일 밖의 지침 파일 26개의 해시도 같다. 어느 역할 선택도 검토 경로 파일을 고르지 않는다. 역할 digest, 예시 기록·보고서의 팩 판(2.16.0)과 digest만 바뀐다 | REQ-027,052; [A184](DECISIONS.md) |
+| TC-1541 | 자리 표시 채우기(`reviewpack`의 `TestFillIsOnePass`·`TestReviewPathPlaceholders`) | 값 안의 `{format}`·`{title}`은 다시 바뀌지 않는다. 글에 있는 자리 표시의 값이 없거나 글에 없는 값을 주면 오류다. 비교 메시지는 형식 글을 끝 줄바꿈 없이 끝에 담고, 시간 안내 글은 채운 비교 메시지를 통째로 뒤에 담는다. 위치는 `- 경로:시작-끝`(한 줄이면 `- 경로:줄`) 줄이다. 각 글의 자리 표시가 그 단계가 채우는 것과 같다 | REQ-027; [A184](DECISIONS.md) |
+| TC-1542 | 질문 줄과 결론 줄 읽기(`reviewanswer`의 `TestQuestions`·`TestOutcome`, 측정 파서의 출력 `testdata/measured-rules.json`) | 꾸밈·전각 콜론·전각 숫자·줄을 넘은 번호를 포함해 질문 줄 수가 측정 파서와 같고, 질문 줄이 없는 답은 0이다. 각 질문의 시작 파일을 읽는다. 결론은 맞는 줄 가운데 마지막 것의 소문자 단어이고, 맞는 줄이 없으면 결론이 없다. 전각 공백과 다음 줄로 넘어간 단어도 측정 파서와 같다 | REQ-010,011,027; [A184](DECISIONS.md) |
+| TC-1543 | 인용·끝이 같은 경로·번호 항목 읽기(`reviewanswer`의 `TestCitations`·`TestResolveSuffix`·`TestLineWordLocations`·`TestSplitItems`) | 인용(`L`, 네 구분자, `./` 제거, 중복 제거, 경로 문자 묶음 안에서 시작하지 않음, 전각 숫자)과 줄 단어 위치(확장자 목록, 사이에 다른 파일 이름 없음)가 측정 파서와 같다. 끝이 같은 경로는 후보 하나일 때만 그 경로이고 없음·여럿을 구분한다. 최종 글의 번호 항목(형식 순서, 가장 얕은 제목, 첫 수열, 항목의 끝, 다시 시작하는 수열의 메모, 제목·본문·근거·두 위치)이 측정 파서와 같다 | REQ-010,011; [A184](DECISIONS.md) |
 | TC-1351 | Git 저장소 등록의 빌드 스크립트 기본값(`httpapi`의 `TestGitRegistrationRunsBuildScriptsByDefault`, `TestFolderPathsAndSetup`, 웹 `quickStart.test.ts`) | 선택 없이 등록한 Git 프로젝트는 관리자와 다른 사용자 모두 응답과 저장된 설정의 `analysis`가 `run_build_scripts: true`다. `GET /setup`의 Git 기본값은 관리자에게 켬, 관리자 스위치가 꺼진 다른 사용자에게 끔이다. `analysis`를 기록하지 않은 설정은 Git이면 끔으로 읽는다. 설정이 없을 때 웹의 등록 화면 기본값은 두 종류 모두 켬이다 | REQ-001, REQ-014; [A157](DECISIONS.md) |
 | TC-1352 | 다른 사용자의 run과 포크 PR head의 저장소 코드(`postgres`의 `TestBuildScriptsOfferForOtherUsersAndForkHeads`, `agent`의 `TestOfferAndControllerSources`, `pack`의 `TestRepositoryCodeReason`, `domain`의 `TestPullRequestHeadFromFork`) | 선택 없이 등록한 Git 프로젝트의 job은 `run_build_scripts: true`이고, 관리자가 아닌 실행자의 배정은 기본 설정에서 `offered.build_scripts=false`다. 관리자의 run이라도 head 저장소가 base와 다르거나 비어 있으면 `pull_request.head_fork=true`와 `offered.build_scripts=false`이고, 대소문자만 다른 같은 저장소는 둘 다 아니다. 에이전트는 포크 head에서 저장소 코드를 허가하지 않고 `repository_code_from_fork` 표시를 준다. 작업 사유의 순서는 포크, 제공 범위, 허가 없음이다 | REQ-014, REQ-024; [A157](DECISIONS.md) |
 | TC-1356 | 순환 하나에 결과 하나(`architecture`의 `TestParseCruiserReportsEachCycleOnce`, `TestManagedCruiserRuleExcludesDynamicImports`) | 같은 순환을 다른 import에서 다시 보고한 위반은 하나로 합쳐 `dependency_cycle_repeats_merged`로 세고, 관찰 하나가 가장 작은 경로의 모듈에서 다음 모듈을 import한 줄에 놓이며 문구가 순환 경로(`(cycle: a.js -> b.js -> c.js -> a.js)`)를 싣는다. 32개를 넘는 경로는 앞 32개와 모듈 수만 싣는다. 관리 규칙은 `viaOnly.dependencyTypesNot: ["dynamic-import"]`를 쓴다 | REQ-007,012; [A160](DECISIONS.md) |
@@ -1377,7 +1382,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264, TC-1077,1079 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354 |
-| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296 |
+| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
@@ -1387,7 +1392,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
 | REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531 |
-| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526 |
+| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1539~1542 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |
@@ -1403,7 +1408,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~689, TC-710~719, TC-800~819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
-| REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869 |
+| REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869, TC-1540 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
