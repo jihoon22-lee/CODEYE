@@ -345,7 +345,7 @@ func validateSession(r Record, want Expect) error {
 	case s.PlainPlanned < 0 || s.PlainPlanned > s.PlainWanted || s.PlainWanted > MaxSessions || (s.PlainPlanned < s.PlainWanted) != slices.Contains(r.Limitations, LimSessionAreasFewer) ||
 		s.FindingsDropped < 0 || (s.TextsCut || s.FindingsDropped > 0) != slices.Contains(r.Limitations, LimSessionTextsCut) || (s.FindingsDropped > 0 && !s.TextsCut):
 		return invalid("session plan or cut")
-	case s.Restarts != countSteps(r.Calls, StepRestart) || stepCut(r.Calls) != slices.Contains(r.Limitations, LimSessionStepCut):
+	case s.Restarts > SessionRestarts || s.Restarts != countSteps(r.Calls, StepRestart) || stepCut(r.Calls) != slices.Contains(r.Limitations, LimSessionStepCut):
 		return invalid("session restarts or step cut")
 	case s.Limits.TimeSeconds <= 0 || s.Limits.WrapUpPercent <= 0 || s.Limits.WrapUpPercent > 100 || s.Limits.ToolCalls <= 0 || s.Limits.Bytes <= 0 || s.Limits.FollowupSeconds <= 0:
 		return invalid("session limits")

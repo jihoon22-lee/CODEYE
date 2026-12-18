@@ -182,7 +182,7 @@ func noteStep(scratch, model string, reply Reply) {
 	}
 }
 
-// Leading reasoning blocks a session answer may open with (Rule E of A190):
+// Leading reasoning blocks a session answer may open with (A190):
 // some models put their reasoning into the visible text.
 var reasoningTags = [][2]string{{"[THINK]", "[/THINK]"}, {"<think>", "</think>"}}
 

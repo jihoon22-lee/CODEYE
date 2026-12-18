@@ -595,7 +595,14 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 	if run.lead+1 < len(run.replies) {
 		follow = &run.replies[run.lead+1]
 	}
-	reached := first.Reason == "" || limitReached(first.Reason)
+	// A first message the attempt's step-limit hold kept from being sent
+	// fails with its own reason, as one held for the provider does. A
+	// restart follows a first message the step limit cut: whatever ends the
+	// restart, the session reached a limit, and what was submitted before
+	// stays.
+	restarted := run.lead > 0 && run.lead < len(run.steps) && run.steps[run.lead] == record.StepRestart
+	limited := limitReached(first.Reason) && !first.StepEarlier || restarted && first.Reason != ""
+	reached := first.Reason == "" || limited
 	switch {
 	case first.Reason == "cancelled":
 		return record.SessionCancelled, "cancelled"
@@ -607,14 +614,14 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 	switch {
 	case first.Reason == "":
 		return record.SessionCompleted, ""
-	case limitReached(first.Reason):
+	case limited:
 		if follow != nil && follow.Reason == "" || findings > 0 {
 			return record.SessionTimeLimit, ""
 		}
 		if follow != nil {
 			return record.SessionFailed, failureCode(follow.Reason, reasonSessionNothing)
 		}
-		return record.SessionFailed, first.Reason
+		return record.SessionFailed, failureCode(first.Reason, "model_unavailable")
 	}
 	return record.SessionFailed, failureCode(first.Reason, "model_unavailable")
 }

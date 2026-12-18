@@ -89,8 +89,9 @@ func TestSessionRestartKeepsTheToolState(t *testing.T) {
 // TC-1588: no restart when less than five minutes of SessionTime are left
 // or after two restarts: the cut first message then gets the follow-up, as
 // the other limits do, and the outcome rules are unchanged. A message the
-// attempt's hold kept from being sent is never restarted and gets no
-// follow-up. A cut session that never read a line of code still fails with
+// attempt's hold kept from being sent is never restarted, gets no
+// follow-up and fails with model_step_timeout. What was submitted before a
+// restart that then fails stays (time_limit). A cut session that never read a line of code still fails with
 // session_no_tool_use, and its record names the cut.
 func TestSessionRestartBounds(t *testing.T) {
 	reads := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
@@ -99,6 +100,14 @@ func TestSessionRestartBounds(t *testing.T) {
 	}
 	cut := func(func(string, any) string, opencode.Message) opencode.Reply { return stepCutReply() }
 	held := func(func(string, any) string, opencode.Message) opencode.Reply { return stepHeldReply() }
+	submits := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
+		tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))
+		return stepCutReply()
+	}
+	provider := func(func(string, any) string, opencode.Message) opencode.Reply {
+		return opencode.Reply{Reason: "model_unavailable", Provider: &opencode.ProviderFailure{Status: 503, Error: "provider.internal"}}
+	}
 	followup := func(_ func(string, any) string, m opencode.Message) opencode.Reply {
 		if m.Timeout != SessionFollowup {
 			t.Errorf("follow-up limit %v", m.Timeout)
@@ -117,8 +126,10 @@ func TestSessionRestartBounds(t *testing.T) {
 			[]string{record.StepFirst, record.StepFollowup}},
 		{"after two restarts", [][]sessionStep{{reads}, {cut}, {cut, followup}}, false, record.SessionTimeLimit, "",
 			[]string{record.StepFirst, record.StepRestart, record.StepRestart, record.StepFollowup}},
-		{"held", [][]sessionStep{{held}}, false, record.SessionFailed, reasonSessionNoToolUse, []string{record.StepFirst}},
+		{"held", [][]sessionStep{{held}}, false, record.SessionFailed, opencode.ReasonStepTimeout, []string{record.StepFirst}},
 		{"cut, then held", [][]sessionStep{{reads}, {held}}, false, record.SessionFailed, opencode.ReasonStepTimeout,
+			[]string{record.StepFirst, record.StepRestart}},
+		{"submitted, then the restart failed", [][]sessionStep{{submits}, {provider}}, false, record.SessionTimeLimit, "",
 			[]string{record.StepFirst, record.StepRestart}},
 		{"never read", [][]sessionStep{{cut}, {cut}, {cut, followup}}, false, record.SessionFailed, reasonSessionNoToolUse,
 			[]string{record.StepFirst, record.StepRestart, record.StepRestart, record.StepFollowup}},

@@ -744,7 +744,7 @@
     "session_no_result": "시간 제한 뒤 후속 메시지에도 답이나 제출이 없음 (실패)",
     "session_not_planned": "계획에 없는 세션이라 실행하지 않음 (실패)",
     "session_retried": "첫 메시지가 공급자에서 바로 실패해 새 세션으로 한 번 다시 보냄 (참고)",
-    "session_step_cut": "모델이 한 번의 답을 5분 넘게 끝내지 못해 끊고 다시 보냄 (참고)",
+    "session_step_cut": "모델이 한 번의 답을 5분 넘게 끝내지 못해 끊음 (참고)",
     "session_time_limit": "세션이 시간 제한에 닿아 후속 메시지로 마무리함 (참고)",
     "session_tool_budget_spent": "세션이 도구 호출 예산을 다 씀 (참고)",
     "session_tool_log_cut": "도구 기록이 크기 한도에 닿아 뒤쪽 항목을 싣지 못함 — 요약과 digest는 모든 호출을 셈 (참고)",

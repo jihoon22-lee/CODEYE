@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // sessionLine is one event of a session message's stream.
@@ -124,6 +125,31 @@ func TestSessionStepLimitCutsASilentStream(t *testing.T) {
 			t.Fatalf("%+v", got)
 		}
 	})
+}
+
+// TC-1584: a step cut whose cleanup is not confirmed is recovery_required
+// and leaves no strike; the record's outcome code is the adapter's.
+func TestStepCutWithUncertainCleanup(t *testing.T) {
+	if record.StepTimeoutOutcome != ReasonStepTimeout {
+		t.Fatal("record and adapter name the step limit differently")
+	}
+	cfg := keyConfig(t)
+	cfg.stepLimit = 50 * time.Millisecond
+	scratch := t.TempDir()
+	runner := runnerFunc(func(ctx context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		<-ctx.Done()
+		return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupUncertain}
+	})
+	got := stepSession(t, cfg, scratch, SessionRoleReview, runner).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
+	if got.Reason != "recovery_required" || got.Cleanup != executor.CleanupUncertain {
+		t.Fatalf("%+v", got)
+	}
+	if n := countStrikes(scratch, stepBase(cfg.Model)); n != 0 {
+		t.Fatalf("%d strikes", n)
+	}
 }
 
 // TC-1584: a single-answer call has no step limit: a silent wait longer
