@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "39"
+	BuilderVersion             = "40"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -68,7 +68,8 @@ const (
 	// removed lines an AI review finding cites (Evidence.Removed).
 	ChangeScopeSince = 33
 	// ResultGradeSince (grade.go) is 36, TidyUpSince 37, ToolchainVersionsSince 38,
-	// AIReviewOptionalSince (build_ai_review.go) 39.
+	// AIReviewOptionalSince (build_ai_review.go) 39, DirectReviewSince
+	// (review_direct.go) 40.
 )
 
 // Why a located code or document evidence of a finding has no excerpt
@@ -130,7 +131,11 @@ type Report struct {
 	// pointed at with a line range of its own (record.OriginCited), as Build
 	// read them from the review records. Folding compares these lines only
 	// (foldDuplicateFindings); a stored revision does not carry them.
-	narrowed       map[string]map[string][]lineSpan
+	narrowed map[string]map[string][]lineSpan
+	// direct is what composeDirect derived of a direct review run; the
+	// sections store it (code_review.sessions, recheck, review_path,
+	// session_list, session_coverage).
+	direct         *directReview
 	Project        *ProjectInfo  `json:"project,omitempty"`
 	SchemaVersion  string        `json:"schema_version"`
 	Demo           bool          `json:"demo"`
@@ -576,6 +581,10 @@ type Finding struct {
 	// list (grade.go, builder ResultGradeSince); omitted on the default list
 	// and in earlier revisions.
 	Reference string `json:"reference,omitempty"`
+	// Recheck is what the recheck did with a direct review finding's
+	// candidate (builder DirectReviewSince on, review_direct.go); absent on
+	// every other finding.
+	Recheck *FindingRecheck `json:"recheck,omitempty"`
 }
 
 type Condition struct {

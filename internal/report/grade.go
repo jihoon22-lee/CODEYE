@@ -110,7 +110,8 @@ const (
 )
 
 // ReferenceReasons are the reference codes in the order a reader sees them.
-var ReferenceReasons = []string{RefTestCode, RefCompilerVersion, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed}
+var ReferenceReasons = []string{RefTestCode, RefCompilerVersion, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed,
+	RefRecheckRefuted, RefRecheckInconclusive, RefRecheckNotDone}
 
 // NoisyRule is one rule of the noise list: a rule whose results on the
 // default list were measured wrong far more often than right, for a reason
@@ -437,6 +438,21 @@ func toolFindingReference(f Finding, obs map[string]Observation) string {
 // all test or example code is test code; the rest (reproduced, supported,
 // inconclusive) is the AI code review area's default list.
 func aiReference(f Finding) string {
+	if x := f.Recheck; x != nil {
+		// A direct review finding: only a supported recheck is on the
+		// default list (DirectReviewSince).
+		switch {
+		case x.Outcome == RecheckOutcomeRefuted:
+			return RefRecheckRefuted
+		case findingTestCode(f):
+			return RefTestCode
+		case x.Outcome == RecheckOutcomeInconclusive:
+			return RefRecheckInconclusive
+		case x.Outcome != RecheckOutcomeSupported:
+			return RefRecheckNotDone
+		}
+		return ""
+	}
 	switch {
 	case f.Validation == ValidationRefuted:
 		return RefNotAProblem

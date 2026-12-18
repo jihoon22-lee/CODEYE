@@ -202,13 +202,31 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 		}
 	}
 	if cr := r.CodeReview; cr != nil {
-		if len(cr.Roles) == 0 {
-			reason := "review_tasks_not_planned"
-			if ai := r.Coverage.AIReview.Reason; ai != nil && *ai == record.LimDirectReviewNotShown {
-				// The direct path's sessions ran; this builder does not show them.
-				reason = record.LimDirectReviewNotShown
+		if len(cr.Roles) == 0 && cr.Sessions == nil {
+			add(SectionCodeReview, "review_tasks_not_planned", nil, nil)
+		}
+		// The direct path has no role tasks: each review that did not end
+		// with a result is a gap, as a role task is; one skipped for a
+		// reason that keeps the stage (nothing to do) is not.
+		for _, x := range cr.SessionList {
+			subject := strPtr(TaskSessionKey(x.Key))
+			var detail *string
+			if x.Reason != "" {
+				detail = strPtr(x.Reason)
 			}
-			add(SectionCodeReview, reason, nil, nil)
+			switch x.Outcome {
+			case record.SessionFailed:
+				add(SectionCodeReview, "session_failed", subject, detail)
+			case record.SessionCancelled:
+				add(SectionCodeReview, "session_cancelled", subject, detail)
+			case record.SessionRecoveryRequired:
+				add(SectionCodeReview, "session_recovery_required", subject, detail)
+			case SessionNotRun:
+				if detail != nil && domain.SkipKeepsStage(*detail) {
+					continue
+				}
+				add(SectionCodeReview, "session_not_run", subject, detail)
+			}
 		}
 		for _, t := range cr.Roles {
 			if t.Result == "accepted" || (t.Reason != nil && domain.SkipKeepsStage(*t.Reason)) {

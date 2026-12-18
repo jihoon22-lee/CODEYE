@@ -586,6 +586,15 @@ type CodeReviewSection struct {
 	// the review then treats that code as its subject and sets no candidate
 	// aside. Absent otherwise (builder 24).
 	Subject string `json:"subject,omitempty"`
+	// ReviewPath, Sessions, Recheck, SessionList and SessionCoverage are
+	// the direct review path's (builder DirectReviewSince on,
+	// review_direct.go); present together on a run that planned direct
+	// review sessions and absent otherwise.
+	ReviewPath      *ReviewPathChoice `json:"review_path,omitempty"`
+	Sessions        *SessionCounts    `json:"sessions,omitempty"`
+	Recheck         *RecheckCounts    `json:"recheck,omitempty"`
+	SessionList     []DirectSession   `json:"session_list,omitempty"`
+	SessionCoverage *SessionCoverage  `json:"session_coverage,omitempty"`
 }
 
 // ReviewLedger tells, per module, how much of the eligible code and test

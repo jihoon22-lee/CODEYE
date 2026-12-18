@@ -559,10 +559,10 @@ func (p *pathScripted) OpenReviewSession(executor.Runner, string, string, string
 	return nil, os.ErrClosed
 }
 
-// TC-1549: today's builder makes a valid report of a direct run: the AI
-// review is not performed for want of the shown results
-// (direct_review_not_shown), the report says so as a limitation, and no
-// session record is set aside. A failed session's record reads as well.
+// TC-1549: today's builder makes a valid report of a direct run: the
+// accepted session's candidate is a finding, the AI review is partial for
+// the failed sessions, and no session record is set aside. A failed
+// session's record reads as well.
 func TestDirectRunReport(t *testing.T) {
 	j := modulesJob(t, nil)
 	j.RunID, j.AttemptID = "0195f3a0-0000-7000-8000-000000000f01", "0195f3a0-0000-7000-8000-000000000f02"
@@ -602,9 +602,17 @@ func TestDirectRunReport(t *testing.T) {
 	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
+	// Two sessions accepted and one failed: the AI review is partial, and
+	// the one candidate both submitted is a finding the recheck supported
+	// (report.DirectReviewSince).
 	ai := r.Coverage.AIReview
-	if ai.Status != report.AIReviewNotPerformed || ai.Reason == nil || *ai.Reason != record.LimDirectReviewNotShown || !slices.Contains(r.Limitations, record.LimDirectReviewNotShown) {
-		t.Fatalf("ai review %+v limitations %v", ai, r.Limitations)
+	if ai.Status != report.AIReviewPartial || slices.Contains(r.Limitations, record.LimDirectReviewNotShown) || r.CodeReview.Sessions == nil ||
+		r.CodeReview.Sessions.Accepted != 2 || r.CodeReview.Recheck.Candidates != 1 || r.CodeReview.Recheck.Supported != 1 || r.CodeReview.Recheck.Planned != 1 {
+		t.Fatalf("ai review %+v limitations %v code review %+v", ai, r.Limitations, r.CodeReview)
+	}
+	if n := slices.IndexFunc(r.Findings, func(f report.Finding) bool { return f.Recheck != nil }); n < 0 || r.Findings[n].Validation != "supported" ||
+		len(r.Findings[n].Recheck.Sessions) != 2 || r.Findings[n].Reference != "" {
+		t.Fatalf("direct finding %+v", r.Findings)
 	}
 	for _, lim := range r.Limitations {
 		if strings.HasPrefix(lim, "artifact_rejected:review") || strings.HasPrefix(lim, "unrecognized_artifact") {
