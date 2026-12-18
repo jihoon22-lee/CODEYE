@@ -119,6 +119,14 @@ type Spec struct {
 	// (docs/REVIEW.md#opencode-로그인-방식). nil is the managed call: an
 	// isolated home and the key in the profile.
 	OpenCodeShare *OpenCodeShare `json:"-"`
+	// OpenCodeDataHome is the data directory (XDG_DATA_HOME) of a managed
+	// call that continues or starts a session the next call continues
+	// (docs/REVIEW.md#세션-호출): an existing directory inside WorkspaceRoot,
+	// kept by the caller across the calls. The per-run home is removed with
+	// each run, so the session's store cannot stay there. Empty keeps
+	// OpenCode's default under the per-run home; a shared login
+	// (OpenCodeShare) keeps its own store and does not take it.
+	OpenCodeDataHome string `json:"-"`
 
 	// OnStdout, if set, sees each chunk of standard output as it is read,
 	// while the process runs: before the StdoutLimit cut and before Redact

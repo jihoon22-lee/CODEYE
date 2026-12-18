@@ -78,7 +78,7 @@ var DeniedByDefault = []string{
 	"lizard_failed", "lizard_not_run", "local_copy_is_not_atomic", "local_dependency_outside_project",
 	"local_replace_outside_snapshot", "lockfile_export_failed", "lockfile_not_frozen", "lockfile_outdated", "manifest_invalid",
 	"manifest_malformed", "manifest_not_read", "mechanism_missing", "missing_include_files",
-	"missing_include_in_header", "model_auth_failed", "model_input_not_secret_screened", "model_not_found",
+	"missing_include_in_header", "model_answer_empty", "model_auth_failed", "model_input_not_secret_screened", "model_not_found",
 	"model_output_cap_reached", "model_output_incomplete", "model_rate_limited", "model_setting_not_applied",
 	"model_settings_invalid", "model_timeout", "model_unavailable", "module_not_found", "module_not_on_proxy", "mypy_failed",
 	"mypy_reruns_time_limit_reached", "navigation_choice_invalid", "navigation_no_choice",
@@ -118,6 +118,8 @@ var DeniedByDefault = []string{
 	"rustc_wrapper_overridden", "rustdoc_module_coverage_partial", "scan_incomplete", "scope_unsupported",
 	"scratch_unavailable", "secondary_path", "secret_columns_not_recorded", "secret_file_withheld",
 	"secret_files_withheld", "secret_named_files_flagged", "secret_named_files_not_scanned", "secret_values_withheld", "seeded_from_operator_cache",
+	// A session message (docs/REVIEW.md#세션-호출): the session of the moment.
+	"session_closed", "session_lost", "session_opencode_changed", "session_opencode_unsupported",
 	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",
