@@ -1234,14 +1234,18 @@ def check_session_record_example(validators: dict) -> int:
 
 
 def check_recheck_record_example(validators: dict) -> int:
-    """Validate the recheck record example (docs/REVIEW.md#후보-다시-확인), which
-    the worker's test writes; returns the negative cases run. Beyond the
-    schema: the combined outcome follows from the runs, a refuting run has a
-    valid citation, every evidence entry is a refuting run's cited lines,
-    the target is an accepted upstream with the same digest, and the calls
-    keep each run's step order."""
+    """Validate the recheck record examples (docs/REVIEW.md#후보-다시-확인 and
+    #정적-분석-결과-다시-확인), which the worker's tests write; returns the
+    negative cases run. Beyond the schema: the combined outcome follows from
+    the runs, a refuting run has a valid citation, every evidence entry is a
+    refuting run's cited lines, the target is an accepted upstream with the
+    same digest, a static slot names an analyzer result and its upstream is
+    analyzer tasks only, an answered run used the read, search or list
+    tools, a run cut by the tool budget says so in the record's limitations,
+    and the calls keep each run's step order."""
     review_v = validators["review-record.schema.json"]
     doc = json.loads((ROOT / "examples/review/recheck.json").read_text(encoding="utf-8"))
+    static_doc = json.loads((ROOT / "examples/review/recheck-static.json").read_text(encoding="utf-8"))
     steps = ["questions", "questions_fix", "answers", "compare", "limit", "parse"]
 
     def combine(runs: list, planned: int) -> str:
@@ -1262,8 +1266,16 @@ def check_recheck_record_example(validators: dict) -> int:
             ensure(combine(k["runs"], k["runs_planned"]) == k["outcome"], "combined outcome")
         cited = {e["id"] for e in doc["evidence"]}
         used = set()
+        static = k["slot"].startswith("o")
+        ensure(static == (k["target"]["kind"] == "observation"), "slot and target kind")
+        ensure(all(u["source"].startswith("review.session.") != static for u in doc["upstream"]), "upstream of the slot's kind")
+        budget_cut = False
         for r in k["runs"]:
             ensure(r["tools"]["submissions"] == 0, "a submission in a recheck session")
+            tools = r["tools"]
+            ensure(r["outcome"] == "failed" or tools["reads"] + tools["searches"] + tools["lists"] > 0, "an answer without tool use")
+            ensure(not r.get("answers_budget_cut") or r.get("answers_cut"), "a budget cut without cut answers")
+            budget_cut = budget_cut or bool(r.get("answers_budget_cut"))
             ensure(r["outcome"] != "refuted" or any(c["valid"] for c in r["citations"]), "refutation without a valid citation")
             for c in r["citations"]:
                 ensure(c["valid"] == ("invalid_reason" not in c), "citation validity")
@@ -1272,6 +1284,7 @@ def check_recheck_record_example(validators: dict) -> int:
                     ensure(c["valid"] and r["outcome"] == "refuted" and c["evidence_id"] in cited, "cited evidence")
                     used.add(c["evidence_id"])
         ensure(used == cited, "evidence of the refuting runs only")
+        ensure(budget_cut == ("recheck_answers_budget_cut" in doc["limitations"]), "budget cut limitation")
         t = k["target"]
         ensure(any(u["source"] == t["task"] and u["state"] == "accepted" and u.get("sha256") == t["record_sha256"] for u in doc["upstream"]), "target upstream")
         last = {}
@@ -1283,11 +1296,12 @@ def check_recheck_record_example(validators: dict) -> int:
         ensure([c["attempt"] for c in doc["calls"]] == list(range(1, len(doc["calls"]) + 1)), "recheck call numbers")
 
     check(doc)
+    check(static_doc)
     negatives = 0
 
-    def bad(name: str, edit) -> None:
+    def bad(name: str, edit, base: dict = doc) -> None:
         nonlocal negatives
-        broken = copy.deepcopy(doc)
+        broken = copy.deepcopy(base)
         edit(broken)
         expect_invalid(name, check, broken)
         negatives += 1
@@ -1302,6 +1316,11 @@ def check_recheck_record_example(validators: dict) -> int:
     bad("a third run", lambda d: d["recheck"]["runs"].append(copy.deepcopy(d["recheck"]["runs"][0])))
     bad("a session step on a recheck call", lambda d: d["calls"][0].update(session_step="first"))
     bad("a submission in a recheck session", lambda d: d["recheck"]["runs"][0]["tools"].update(submissions=1))
+    bad("an answered run without tool use", lambda d: d["recheck"]["runs"][1]["tools"].update(reads=0, searches=0, lists=0), static_doc)
+    bad("a budget cut the limitations do not name", lambda d: d["limitations"].remove("recheck_answers_budget_cut"), static_doc)
+    bad("a candidate target on a static slot", lambda d: d["recheck"].update(slot="r001"), static_doc)
+    bad("a session record upstream of a static slot",
+        lambda d: d["upstream"].append({"source": "review.session.d01", "state": "unavailable", "reason": "review_record_missing"}), static_doc)
     return negatives
 
 

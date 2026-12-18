@@ -195,6 +195,11 @@ type Config struct {
 	// of the configuration's JSON, so its digest is the one before the
 	// setting). NormalReviewPath writes excerpt as "".
 	ReviewPath string `json:",omitempty"`
+	// RecheckStaticOff turns off the recheck of the static analysis results
+	// the report shows first, which the direct path runs by default
+	// (docs/REVIEW.md#정적-분석-결과-다시-확인). Off is left out of the JSON
+	// when false, so the digest is the one before the setting.
+	RecheckStaticOff bool `json:",omitempty"`
 	// CopyUnused: the service keeps its own copy of the OpenCode executable
 	// and this configuration runs the configured one instead (the copy could
 	// not be taken or used); every call's record carries

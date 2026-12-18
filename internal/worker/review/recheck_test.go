@@ -467,6 +467,10 @@ func TestRecheckObservationTarget(t *testing.T) {
 		t.Fatal("an observation target on a candidate slot")
 	}
 	r.Recheck.Slot = "o001"
+	if err := record.Validate(r, expectStage(j, record.StageRecheck)); err == nil {
+		t.Fatal("a session record upstream of a static slot")
+	}
+	r.Upstream = r.Upstream[len(r.Upstream)-1:]
 	if err := record.Validate(r, expectStage(j, record.StageRecheck)); err != nil {
 		t.Fatal(err)
 	}

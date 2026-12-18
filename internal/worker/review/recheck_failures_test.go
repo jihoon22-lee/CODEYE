@@ -182,7 +182,7 @@ func TestRecheckSessionsFromSchedule(t *testing.T) {
 	}
 }
 
-// TC-1544: the direct path chosen on a snapshot with nothing a session can
+// TC-1551: the direct path chosen on a snapshot with nothing a session can
 // read plans the excerpt path's roles, and their records say why.
 func TestDirectPathWithoutSessionSaysSo(t *testing.T) {
 	j := modulesJob(t, nil)

@@ -158,6 +158,10 @@ type Hello struct {
 	// ModelReviewPath is the review path (codeye agent --model-review-path;
 	// docs/REVIEW.md#검토-경로): direct or auto; absent: the excerpt path.
 	ModelReviewPath string `json:"model_review_path,omitempty"`
+	// ModelRecheckStaticOff turns off the direct path's recheck of the
+	// static analysis results (codeye agent --model-recheck-static-off;
+	// docs/REVIEW.md#정적-분석-결과-다시-확인); absent: on.
+	ModelRecheckStaticOff bool `json:"model_recheck_static_off,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers

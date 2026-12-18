@@ -57,12 +57,29 @@ const (
 	reasonRecheckUnparsed    = "recheck_answer_unparsed"
 )
 
-// recheckItem is one candidate of the run with what the recheck sends of it.
+// recheckItem is one target of the run with what the recheck sends of it:
+// a candidate (title, claim, locations) or, on a static slot, a static
+// analysis result (tool, rule, message and place; id is its observation).
 type recheckItem struct {
 	id, task, digest, severity string
 	title, claim               string
 	locations                  []reviewpack.Location
+	tool, rule, message, path  string
+	line                       int
 	order                      int
+}
+
+// sortRecheckItems orders targets by severity, then plan order, then ID.
+func sortRecheckItems(items []recheckItem) {
+	sort.SliceStable(items, func(a, b int) bool {
+		if ra, rb := rankOf(items[a].severity), rankOf(items[b].severity); ra != rb {
+			return ra < rb
+		}
+		if items[a].order != items[b].order {
+			return items[a].order < items[b].order
+		}
+		return items[a].id < items[b].id
+	})
 }
 
 var severityRank = map[string]int{"high": 0, "medium": 1, "low": 2}
@@ -136,26 +153,21 @@ func (s *roleStage) recheckItems() ([]recheckItem, []record.Upstream, error) {
 			items = append(items, it)
 		}
 	}
-	sort.SliceStable(items, func(a, b int) bool {
-		if ra, rb := rankOf(items[a].severity), rankOf(items[b].severity); ra != rb {
-			return ra < rb
-		}
-		if items[a].order != items[b].order {
-			return items[a].order < items[b].order
-		}
-		return items[a].id < items[b].id
-	})
+	sortRecheckItems(items)
 	return items, ups, nil
 }
 
-// recheckTexts are the filled texts of one item.
+// recheckTexts are the filled texts of one item; answers is the answers
+// text before the questions fill it.
 type recheckTexts struct {
 	questions, questionsFix, answers, answersLimit, compare, limit, parse string
 }
 
-func recheckMessages(it recheckItem) (recheckTexts, error) {
+// recheckMessages fills the texts of list (reviewpack.ListRecheck for a
+// candidate, ListRecheckStatic for a static analysis result) for it.
+func recheckMessages(list string, it recheckItem) (recheckTexts, error) {
 	get := func(name string) string {
-		t, err := reviewpack.ReviewPathText(reviewpack.ListRecheck, name)
+		t, err := reviewpack.ReviewPathText(list, name)
 		if err != nil {
 			return ""
 		}
@@ -163,6 +175,10 @@ func recheckMessages(it recheckItem) (recheckTexts, error) {
 	}
 	format := get(reviewpack.TextFormat)
 	finding := map[string]string{reviewpack.PlaceTitle: it.title, reviewpack.PlaceClaim: it.claim, reviewpack.PlaceLocations: reviewpack.RenderLocations(it.locations)}
+	if list == reviewpack.ListRecheckStatic {
+		finding = map[string]string{reviewpack.PlaceTool: it.tool, reviewpack.PlaceRule: it.rule, reviewpack.PlaceMessage: it.message,
+			reviewpack.PlacePath: it.path, reviewpack.PlaceLine: strconv.Itoa(it.line)}
+	}
 	var out recheckTexts
 	var errs []error
 	fill := func(name string, values map[string]string) string {
@@ -180,7 +196,8 @@ func recheckMessages(it recheckItem) (recheckTexts, error) {
 	out.answersLimit = fill(reviewpack.TextAnswersLimit, map[string]string{reviewpack.PlaceComparison: out.compare})
 	out.limit = fill(reviewpack.TextLimit, map[string]string{reviewpack.PlaceFormat: format})
 	out.parse = fill(reviewpack.TextParse, map[string]string{reviewpack.PlaceFormat: format})
-	if format == "" {
+	out.answers = get(reviewpack.TextAnswers)
+	if format == "" || out.answers == "" {
 		errs = append(errs, errors.New("no format text"))
 	}
 	return out, errors.Join(errs...)
@@ -228,8 +245,16 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 	if sc == nil || !choice.Direct() {
 		return result(domain.TaskFailed, reasonReviewPathChanged)
 	}
+	static := record.StaticSlot(slot)
+	if static && !choice.RecheckStatic {
+		return result(domain.TaskFailed, reasonReviewPathChanged)
+	}
 	k := slotIndex(slot)
-	items, ups, err := s.recheckItems()
+	list, nothing, read := reviewpack.ListRecheck, domain.ReasonNoRecheckCandidate, s.recheckItems
+	if static {
+		list, nothing, read = reviewpack.ListRecheckStatic, domain.ReasonNoStaticRecheckRow, s.staticRecheckItems
+	}
+	items, ups, err := read()
 	switch {
 	case err != nil && s.ctx.Err() != nil:
 		return result(domain.TaskCancelled, "cancelled")
@@ -237,23 +262,36 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 		return result(domain.TaskFailed, "review_input_unavailable")
 	}
 	if k >= len(items) {
-		return result(domain.TaskSkippedPolicy, domain.ReasonNoRecheckCandidate)
+		return result(domain.TaskSkippedPolicy, nothing)
 	}
 	it := items[k]
-	sel, err := reviewpack.ForReviewPath(reviewpack.ListRecheck, reviewpack.ReviewPathNames(reviewpack.ListRecheck)...)
+	sel, err := reviewpack.ForReviewPath(list, reviewpack.ReviewPathNames(list)...)
 	if err != nil {
 		return result(domain.TaskFailed, "review_instructions_invalid")
 	}
-	texts, err := recheckMessages(it)
+	var lims []string
+	if static {
+		// The tool's message reaches the model as the other roles show it:
+		// a message that may hold a value is replaced (shownMessage).
+		msg, lim := s.shownMessage(toolObservation{RawMessage: it.message, Location: &toolLocation{Path: it.path, StartLine: it.line, EndLine: it.line}})
+		it.message = msg
+		if lim != "" {
+			lims = addLim(lims, lim)
+		}
+	}
+	texts, err := recheckMessages(list, it)
 	if err != nil {
 		return result(domain.TaskFailed, "review_instructions_invalid")
+	}
+	target := record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: it.task, CandidateID: it.id, RecordSHA256: it.digest, Severity: it.severity}
+	if static {
+		target = record.RecheckTarget{Kind: record.RecheckTargetObservation, Task: it.task, ObservationID: it.id, RecordSHA256: it.digest, Severity: it.severity}
 	}
 	s.pack = sel
 	s.rec = record.Record{Schema: record.SchemaVersionSession, Pack: record.PackRef{ID: sel.ID, Version: sel.Version}, Snapshot: s.j.Snapshot.Digest,
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: record.StageRecheck, Outcome: record.OutcomeAccepted, Upstream: ups,
-		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{},
-		Recheck: &record.Recheck{Slot: slot, Target: record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: it.task, CandidateID: it.id,
-			RecordSHA256: it.digest, Severity: it.severity}, Candidates: len(items), RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
+		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: append([]string{}, lims...), Calls: []record.Call{},
+		Recheck: &record.Recheck{Slot: slot, Target: target, Candidates: len(items), RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
 			Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: int(RecheckQuestionTime / time.Second),
 				AnswerSeconds: int(RecheckAnswerTime / time.Second), FollowupSeconds: int(RecheckFollowupTime / time.Second), WallSeconds: int(RecheckWallTime / time.Second)}}}
 	if len(items) > record.MaxRecheckSlots {
@@ -441,7 +479,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		}
 		out.rec.Questions = append(out.rec.Questions, record.RecheckQuestion{Number: max(1, x.Number), Text: text, StartFile: start})
 	}
-	answers, err := reviewpack.Fill(reviewpackAnswers(), map[string]string{reviewpack.PlaceQuestions: q.Text})
+	answers, err := reviewpack.Fill(texts.answers, map[string]string{reviewpack.PlaceQuestions: q.Text})
 	if err != nil {
 		return fail(opencode.Reply{}, "review_instructions_invalid")
 	}
@@ -526,11 +564,6 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		out.rec.Outcome = record.RunUndetermined
 	}
 	return out
-}
-
-func reviewpackAnswers() string {
-	t, _ := reviewpack.ReviewPathText(reviewpack.ListRecheck, reviewpack.TextAnswers)
-	return t
 }
 
 // reasonText is the explanation after the last conclusion line of an

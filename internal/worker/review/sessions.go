@@ -119,6 +119,15 @@ func (h Handler) planSessions(ctx context.Context, j analysis.Job, plan []analys
 	for i := range record.MaxRecheckSlots {
 		plan = append(plan, analysis.TaskSpec{Key: record.TaskRecheckPrefix + record.RecheckSlot(i), Required: false, Title: "후보 다시 확인 " + record.RecheckSlot(i), Stage: domain.StageCodeReview})
 	}
+	// The static analysis results the report shows first are rechecked in
+	// slots of their own after the candidates' (static_recheck.go), unless
+	// the configuration turns that off.
+	if choice, _ := h.pathChoice(j); choice.RecheckStatic {
+		for i := range record.MaxRecheckSlots {
+			slot := record.StaticRecheckSlot(i)
+			plan = append(plan, analysis.TaskSpec{Key: record.TaskRecheckPrefix + slot, Required: false, Title: "정적 분석 결과 다시 확인 " + slot, Stage: domain.StageCodeReview})
+		}
+	}
 	return plan, true, nil
 }
 

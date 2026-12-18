@@ -331,6 +331,9 @@ func validateRecheck(r Record, want Expect) error {
 	if StaticSlot(k.Slot) != (k.Target.Kind == RecheckTargetObservation) {
 		return invalid("recheck slot of another target kind")
 	}
+	if err := checkRecheckUpstream(r.Upstream, StaticSlot(k.Slot)); err != nil {
+		return err
+	}
 	answered := RecheckAnswered(k.Outcome)
 	switch {
 	case answered && (r.Outcome != OutcomeAccepted || r.FailureReason != "" || k.Reason != ""):
@@ -382,6 +385,26 @@ func slotIndex(slot string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n - 1
+}
+
+// checkRecheckUpstream checks the inputs a recheck names: the run's
+// session records for a candidate slot, the analyzer tasks' observation
+// artifacts for a static slot, each once, with its digest when accepted.
+func checkRecheckUpstream(upstream []Upstream, static bool) error {
+	seen := map[string]bool{}
+	for _, u := range upstream {
+		_, session := SessionTask(u.Source)
+		switch {
+		case seen[u.Source] || static && !AnalyzerTaskKey(u.Source) || !static && !session:
+			return invalid("upstream source")
+		case u.State == UpstreamAccepted && (!hex64.MatchString(u.SHA256) || u.Reason != ""):
+			return invalid("accepted upstream without its artifact digest")
+		case u.State != UpstreamAccepted && (u.State != UpstreamFailed && u.State != UpstreamUnavailable && u.State != UpstreamSkipped || u.SHA256 != "" || !ValidCode(u.Reason)):
+			return invalid("upstream state")
+		}
+		seen[u.Source] = true
+	}
+	return nil
 }
 
 // checkRecheckTarget checks the target and that the record names its source

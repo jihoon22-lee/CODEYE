@@ -1264,7 +1264,8 @@ PURPOSE_SWITCHES = ("model_investigation_split", "model_investigation_perspectiv
 PURPOSE_CALLS = 2
 # Why a variant whose report names other comparison candidates than its arm is not measured.
 REVIEW_OPTIONS_MISMATCH = "review_options_mismatch"
-ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget", *REVIEW_OPTION_SWITCHES, "model_review_path")
+ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget", *REVIEW_OPTION_SWITCHES, "model_review_path",
+                "model_recheck_static_off")
 
 # The review paths (codeye agent --model-review-path; docs/REVIEW.md#검토-경로). excerpt is the
 # default and is never recorded, so a run without the option keeps its agent arguments.
@@ -1578,6 +1579,10 @@ def agent_budget(args):
         raise SystemExit(f"--model-review-path must be one of {', '.join(REVIEW_PATHS)}, got {path!r}")
     if path and path != "excerpt":
         out["model_review_path"] = path
+    # The direct path's recheck of static analysis results is on by default; only turning it off
+    # is recorded (docs/REVIEW.md#정적-분석-결과-다시-확인).
+    if getattr(args, "model_recheck_static_off", False):
+        out["model_recheck_static_off"] = True
     return out or None
 
 
@@ -2386,6 +2391,9 @@ def add_review_path(p):
     p.add_argument("--model-review-path", choices=REVIEW_PATHS, help="review path (codeye agent "
                    "--model-review-path; docs/REVIEW.md#검토-경로): excerpt (the default), direct or auto; "
                    "recorded in agent_budget unless excerpt")
+    p.add_argument("--model-recheck-static-off", action="store_true", help="turn off the direct path's recheck of "
+                   "static analysis results (codeye agent --model-recheck-static-off; "
+                   "docs/REVIEW.md#정적-분석-결과-다시-확인); recorded in agent_budget when given")
 
 
 def add_review_options(p):

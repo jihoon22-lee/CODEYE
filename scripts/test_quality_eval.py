@@ -455,6 +455,17 @@ class DirectModelRunTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "sideways"})
 
+    def test_recheck_static_off_variable(self):
+        # CODEYE_PILOT_RECHECK_STATIC_OFF=1 becomes the agents' --model-recheck-static-off; the
+        # default (on) passes nothing; another value stops the run.
+        import quality_eval
+        budget, timeout = self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "direct", "CODEYE_PILOT_RECHECK_STATIC_OFF": "1"})
+        self.assertIn("--model-recheck-static-off", quality_eval.agent_setting_args(budget, timeout))
+        budget, timeout = self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "direct", "CODEYE_PILOT_RECHECK_STATIC_OFF": "0"})
+        self.assertNotIn("--model-recheck-static-off", quality_eval.agent_setting_args(budget, timeout))
+        with self.assertRaises(SystemExit):
+            self.pilot.pilot_settings({"CODEYE_PILOT_RECHECK_STATIC_OFF": "yes"})
+
     def test_direct_reading_with_a_credential_file_names_the_product_rule(self):
         with self.assertRaises(SystemExit) as stop:
             self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential), ("investigate",))
