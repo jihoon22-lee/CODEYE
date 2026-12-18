@@ -94,6 +94,21 @@ describe('the AI review that read the repository', () => {
     expect(container.querySelector('.report-direct')?.textContent).toContain(t.sections.direct.outcome.time_limit);
   });
 
+  it('draws no reviews for a review not requested and counts the files it does not list', () => {
+    const notRequested = { ...example(direct), aiReview: 'not_requested' };
+    const { container } = render(<ReportDocument report={notRequested} />);
+    expect(container.querySelector('.report-direct')).toBeNull();
+    cleanup();
+    const cut = example(direct, doc => {
+      const c = doc.code_review.session_coverage;
+      c.not_opened = ['bad/a.go'];
+      c.not_opened_files = 3;
+      c.files_in_scope += 3;
+    });
+    const page = render(<ReportDocument report={cut} />).container;
+    expect(page.querySelector('[data-not-listed]')?.textContent).toBe(t.sections.direct.notListed(2));
+  });
+
   it('takes a recheck only from builder 40 on and reads a run without the path', () => {
     expect(() => example(direct, doc => { doc.builder.version = '39'; })).toThrow('invalid report');
     const plain = example(sectioned);

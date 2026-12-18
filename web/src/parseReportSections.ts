@@ -414,13 +414,13 @@ const EXPLORATION_ROLES = ['investigate', 'verify'];
 export type DirectSession = { key: string; kind: string; outcome: string; reason: string | null; timeLimit: number; tools: number; reads: number; searches: number; candidates: number };
 export type DirectReview = {
   path: { setting: string; path: string; reason: string };
-  sessions: Record<'planned' | 'accepted' | 'completed' | 'time_limit' | 'failed' | 'cancelled' | 'recovery_required', number>;
+  sessions: Record<'planned' | 'accepted' | 'completed' | 'time_limit' | 'failed' | 'cancelled' | 'recovery_required' | 'not_run', number>;
   recheck: Record<'candidates' | 'planned' | 'answered' | 'supported' | 'refuted' | 'inconclusive' | 'not_rechecked' | 'not_run' | 'runs_planned' | 'runs_answered' | 'runs_failed', number>;
   list: DirectSession[];
   coverage: { complete: boolean; inScope: number; read: number; searched: number; lines: number;
     files: { path: string; ranges: { start: number; end: number }[]; sessions: string[] }[]; notOpened: string[]; notOpenedFiles: number | null };
 };
-const SESSION_COUNTS = ['planned', 'accepted', 'completed', 'time_limit', 'failed', 'cancelled', 'recovery_required'] as const;
+const SESSION_COUNTS = ['planned', 'accepted', 'completed', 'time_limit', 'failed', 'cancelled', 'recovery_required', 'not_run'] as const;
 const RECHECK_COUNTS = ['candidates', 'planned', 'answered', 'supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run', 'runs_planned', 'runs_answered', 'runs_failed'] as const;
 
 function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview | null {
@@ -447,7 +447,7 @@ function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview
     },
   };
   const s = out.sessions, r = out.recheck;
-  if (s.accepted !== s.completed + s.time_limit || s.completed + s.time_limit + s.failed + s.cancelled + s.recovery_required !== s.planned || out.list.length !== s.planned ||
+  if (s.accepted !== s.completed + s.time_limit || s.completed + s.time_limit + s.failed + s.cancelled + s.recovery_required + s.not_run !== s.planned || out.list.length !== s.planned ||
     r.supported + r.refuted + r.inconclusive + r.not_rechecked + r.not_run !== r.candidates || r.answered !== r.supported + r.refuted + r.inconclusive ||
     out.coverage.files.length !== out.coverage.read || out.coverage.complete !== (out.coverage.notOpenedFiles !== null)) invalid();
   return out;

@@ -257,7 +257,8 @@ function DirectReviewBlock({ d }: { d: DirectReview }) {
       {c.notOpenedFiles !== null && c.notOpenedFiles > 0 && (
         <details data-not-opened={c.notOpenedFiles}>
           <summary>{x.notOpened(c.notOpenedFiles)}</summary>
-          <ul>{c.notOpened.map((p) => <li key={p}><code>{p}</code></li>)}</ul>
+          <ul>{c.notOpened.map((p) => <li key={p}><code>{p}</code></li>)}
+            {c.notOpenedFiles > c.notOpened.length && <li data-not-listed>{x.notListed(c.notOpenedFiles - c.notOpened.length)}</li>}</ul>
         </details>
       )}
     </section>
@@ -1003,7 +1004,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         ))}
       </>
     ),
-    code_review: areas && !aiRan ? <><p data-ai-not-run>{aiNotRunText(report)}</p>{cr.direct && <DirectReviewBlock d={cr.direct} />}</> : (
+    code_review: areas && !aiRan ? <><p data-ai-not-run>{aiNotRunText(report)}</p>{cr.direct && report.aiReview !== 'not_requested' && <DirectReviewBlock d={cr.direct} />}</> : (
       <>
         {areas && <p data-area-line="code_review">{areaLine(areas, 'code_review')}</p>}
         {!cr.direct && <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>}

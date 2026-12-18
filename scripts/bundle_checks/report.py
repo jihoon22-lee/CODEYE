@@ -1235,7 +1235,7 @@ def check_direct_review_report(report: dict) -> None:
     s, k = cr["sessions"], cr["recheck"]
     ensure(int(report["builder"]["version"]) >= 40, "direct review parts before builder 40")
     ensure(s["accepted"] == s["completed"] + s["time_limit"]
-           and sum(s[x] for x in ("completed", "time_limit", "failed", "cancelled", "recovery_required")) == s["planned"] == len(cr["session_list"]),
+           and sum(s[x] for x in ("completed", "time_limit", "failed", "cancelled", "recovery_required", "not_run")) == s["planned"] == len(cr["session_list"]),
            "code_review.sessions counts do not sum")
     rechecked = [f for f in report["findings"] if "recheck" in f]
     counts = {o: sum(1 for f in rechecked if f["recheck"]["outcome"] == o) for o in DIRECT_OUTCOMES}

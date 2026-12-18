@@ -122,8 +122,23 @@ func summaryClass(f Finding) int {
 	return max(1, ValidationClass(f))
 }
 
-// ComputeSummary is the single source of every count a format shows.
+// ReferenceNotActionableSince is the first builder whose summary keeps a
+// supported or reproduced finding in the reference group (findings[].reference)
+// out of the actionable count and the items to check first, as it already
+// kept the pending ones out of them. Earlier builders counted it.
+const ReferenceNotActionableSince = DirectReviewSince
+
+// ComputeSummary is the single source of every count a format shows, by the
+// rules of this builder.
 func ComputeSummary(findings []Finding, obs []Observation) Summary {
+	return ComputeSummaryAt(BuilderVersion, findings, obs)
+}
+
+// ComputeSummaryAt is ComputeSummary by the rules of builder version: a
+// revision's counts recomputed under another disposition view follow the
+// rules its builder applied.
+func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Summary {
+	referenceOut := builderAtLeast(version, ReferenceNotActionableSince)
 	s := Summary{TotalFindings: len(findings), RawObservations: len(obs), Priorities: []string{}}
 	for _, o := range obs {
 		if o.EvidenceState != EvidenceVerified {
@@ -144,8 +159,11 @@ func ComputeSummary(findings []Finding, obs []Observation) Summary {
 		}
 		switch f.Validation {
 		case "supported", "reproduced":
-			if FindingHypothesisNotShipped(f) {
-				// Listed with its verified state, not an action item.
+			if FindingHypothesisNotShipped(f) || (referenceOut && f.Reference != "") {
+				// Listed with its verified state, not an action item: a
+				// hypothesis about diagnostics outside shipped code, or a
+				// reference result (test or example code, a rule the
+				// repository turned off).
 				continue
 			}
 			if !hiddenDisposition[f.Disposition] {
