@@ -603,6 +603,12 @@ func TestSessionRecordExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(have, pretty.Bytes()) {
+		a, b := strings.Split(string(have), "\n"), strings.Split(pretty.String(), "\n")
+		for i := range min(len(a), len(b)) {
+			if a[i] != b[i] {
+				t.Fatalf("%s differs from the regenerated record at line %d:\n have %s\n want %s\nrerun with CODEYE_UPDATE_EXAMPLES=1 and review the diff", path, i+1, a[i], b[i])
+			}
+		}
 		t.Fatalf("%s differs from the regenerated record; rerun with CODEYE_UPDATE_EXAMPLES=1 and review the diff", path)
 	}
 }
