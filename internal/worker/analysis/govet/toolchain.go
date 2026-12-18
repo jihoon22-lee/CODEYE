@@ -16,11 +16,16 @@ import (
 // satisfies it (gotoolchain.Select). The copy has its own go, GOROOT and
 // PATH for every execution; h is not changed. scratch is an existing
 // directory outside the source where the check of the cached go runs.
-func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod []byte, scratch string, repositoryCode bool) *Handler {
+func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod []byte, scratch string) *Handler {
 	if h.modcache == "" {
 		return h
 	}
-	tc := h.toolchainChoice(ctx, runner, gomod, scratch, repositoryCode)
+	tc := h.toolchainChoice(ctx, runner, gomod, scratch)
+	if tc.Unverified {
+		cp := *h
+		cp.toolchainNote = gotoolchain.LimitationUnverified
+		return &cp
+	}
 	if tc.Executable == "" {
 		return h
 	}
@@ -34,7 +39,7 @@ func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod [
 	return &cp
 }
 
-func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, gomod []byte, scratch string, repositoryCode bool) gotoolchain.Choice {
+func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, gomod []byte, scratch string) gotoolchain.Choice {
 	if gotoolchain.Required(gomod) == "" {
 		return gotoolchain.Choice{}
 	}
@@ -43,16 +48,17 @@ func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, g
 	if DisableTelemetry(env, filepath.Join(work, "config")) != nil {
 		return gotoolchain.Choice{}
 	}
-	return gotoolchain.Select(ctx, runner, gotoolchain.Params{Go: h.cfg.GoExecutable, Modcache: h.modcache, GoMod: gomod, Env: env, Scratch: work, RepositoryCode: repositoryCode})
+	return gotoolchain.Select(ctx, runner, gotoolchain.Params{Go: h.cfg.GoExecutable, Modcache: h.modcache, GoMod: gomod, Env: env, Scratch: work})
 }
 
 // ToolchainLimitation is the note of a handler returned by ForModule that
-// runs a cached toolchain, "" for the node's own go.
+// runs a cached toolchain, go_toolchain_unverified when the cache holds a
+// toolchain the module needs that failed the checks, "" otherwise.
 func (h *Handler) ToolchainLimitation() string {
-	if h.cachedGoVersion == "" {
-		return ""
+	if h.cachedGoVersion != "" {
+		return gotoolchain.Limitation
 	}
-	return gotoolchain.Limitation
+	return h.toolchainNote
 }
 
 // ProtectedModCache is the operator module cache the executor must keep
@@ -69,7 +75,7 @@ func (h *Handler) ProtectedModCache() string {
 // ForSnapshotModule is ForModule for a caller that has not read go.mod: it
 // reads the module's go.mod from the snapshot and uses it only when it matches
 // the manifest. A go.mod it cannot read or verify leaves h.
-func (h *Handler) ForSnapshotModule(ctx context.Context, runner executor.Runner, snapshotDir string, files map[string]source.Entry, moduleDir, scratch string, repositoryCode bool) *Handler {
+func (h *Handler) ForSnapshotModule(ctx context.Context, runner executor.Runner, snapshotDir string, files map[string]source.Entry, moduleDir, scratch string) *Handler {
 	e, ok := files[joinRel(moduleDir, "go.mod")]
 	if !ok {
 		return h
@@ -78,5 +84,5 @@ func (h *Handler) ForSnapshotModule(ctx context.Context, runner executor.Runner,
 	if err != nil || sha256Hex(b) != e.SHA256 {
 		return h
 	}
-	return h.ForModule(ctx, runner, b, scratch, repositoryCode)
+	return h.ForModule(ctx, runner, b, scratch)
 }

@@ -1,15 +1,23 @@
-package gotoolchain
+package gotoolchain_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain/gotoolchaintest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
+
+func find(mc, required string) []gotoolchain.Candidate {
+	c, _ := gotoolchain.Find(mc, required)
+	return c
+}
 
 func exeName() string {
 	if runtime.GOOS == "windows" {
@@ -35,30 +43,13 @@ func goRoot(t *testing.T, root, ver string) string {
 	return filepath.Join(root, "bin", exeName())
 }
 
-// record writes the ziphash the go command keeps for the toolchain at root.
-func record(t *testing.T, root string) {
-	t.Helper()
-	name := filepath.Base(root)
-	h, err := DirHash(root, "golang.org/"+name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(filepath.Dir(filepath.Dir(root)), "cache", "download", "golang.org", "toolchain", "@v")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(name, "toolchain@")+".ziphash"), []byte(h), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // cached writes a toolchain of the module cache the way the go command
 // leaves it.
 func cached(t *testing.T, modcache, ver string) string {
 	t.Helper()
 	root := filepath.Join(modcache, "golang.org", "toolchain@v0.0.1-"+ver+"."+runtime.GOOS+"-"+runtime.GOARCH)
 	exe := goRoot(t, root, ver)
-	record(t, root)
+	gotoolchaintest.Record(t, root)
 	return exe
 }
 
@@ -86,8 +77,8 @@ func TestRequiredTakesTheHigherOfGoAndToolchainLines(t *testing.T) {
 		{"module m\n\ngo not-a-version\n", ""},
 		{"module m\nrequire (\n\tgo 1.99\n)\n", ""},
 	} {
-		if got := Required([]byte(c.gomod)); got != c.want {
-			t.Errorf("Required(%q) = %q, want %q", c.gomod, got, c.want)
+		if got := gotoolchain.Required([]byte(c.gomod)); got != c.want {
+			t.Errorf("gotoolchain.Required(%q) = %q, want %q", c.gomod, got, c.want)
 		}
 	}
 }
@@ -101,7 +92,7 @@ func TestFindPicksTheLowestSatisfyingToolchain(t *testing.T) {
 	// A toolchain of another platform is not usable.
 	other := filepath.Join(mc, "golang.org", "toolchain@v0.0.1-go1.27.5.plan9-arm")
 	goRoot(t, other, "go1.27.5")
-	got := Find(mc, "go1.27.5")
+	got := find(mc, "go1.27.5")
 	var vs []string
 	for _, c := range got {
 		vs = append(vs, c.Version)
@@ -112,7 +103,7 @@ func TestFindPicksTheLowestSatisfyingToolchain(t *testing.T) {
 	if want := filepath.Join(mc, "golang.org", "toolchain@v0.0.1-go1.27.5."+runtime.GOOS+"-"+runtime.GOARCH, "bin", exeName()); got[0].Executable != want {
 		t.Fatalf("executable %s, want %s", got[0].Executable, want)
 	}
-	if Find(mc, "go1.29") != nil || Find("", "go1.27.5") != nil || Find(mc, "") != nil || Find("relative", "go1.27.5") != nil {
+	if find(mc, "go1.29") != nil || find("", "go1.27.5") != nil || find(mc, "") != nil || find("relative", "go1.27.5") != nil {
 		t.Fatal("no toolchain satisfies, or the input is not usable")
 	}
 }
@@ -139,7 +130,7 @@ func TestFindRefusesLinksAndNonExecutables(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "root", "bin", exeName()), exe); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if got := Find(mc, "go1.27.5"); len(got) != 0 {
+	if got := find(mc, "go1.27.5"); len(got) != 0 {
 		t.Fatalf("a toolchain behind a link was found: %+v", got)
 	}
 	if runtime.GOOS != "windows" {
@@ -147,7 +138,7 @@ func TestFindRefusesLinksAndNonExecutables(t *testing.T) {
 		if err := os.Chmod(filepath.Join(parent, "toolchain@v0.0.1-go1.27.7"+suffix, "bin", "go"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := Find(mc, "go1.27.5"); len(got) != 0 {
+		if got := find(mc, "go1.27.5"); len(got) != 0 {
 			t.Fatalf("a non-executable go was found: %+v", got)
 		}
 	}
@@ -160,22 +151,22 @@ func TestFindFollowsAModuleCacheThatIsItselfALink(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if got := Find(link, "go1.27.5"); len(got) != 1 {
+	if got := find(link, "go1.27.5"); len(got) != 1 {
 		t.Fatalf("the operator's own cache path may be a link: %+v", got)
 	}
 }
 
-func selectParams(t *testing.T, node, gomod string, mc string) Params {
+func selectParams(t *testing.T, node, gomod string, mc string) gotoolchain.Params {
 	t.Helper()
 	nodeExe := goRoot(t, filepath.Join(tempDir(t), "node"), node)
-	return Params{Go: nodeExe, Modcache: mc, GoMod: []byte(gomod), Env: map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "off", "PATH": filepath.Dir(nodeExe), "GOROOT": "/node/root"}, Scratch: tempDir(t)}
+	return gotoolchain.Params{Go: nodeExe, Modcache: mc, GoMod: []byte(gomod), Env: map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "off", "PATH": filepath.Dir(nodeExe), "GOROOT": "/node/root"}, Scratch: tempDir(t)}
 }
 
 func TestSelectUsesTheCachedToolchainOnlyWhenTheNodeIsTooOld(t *testing.T) {
 	mc := tempDir(t)
 	want := cached(t, mc, "go1.27.5")
 	run := &fakeRunner{version: func(string) string { return "go1.27.5" }}
-	got := Select(context.Background(), run, selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc))
+	got := gotoolchain.Select(context.Background(), run, selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc))
 	if got.Executable != want || got.Version != "go1.27.5" || got.Root != filepath.Dir(filepath.Dir(want)) {
 		t.Fatalf("choice %+v", got)
 	}
@@ -193,7 +184,7 @@ func TestSelectUsesTheCachedToolchainOnlyWhenTheNodeIsTooOld(t *testing.T) {
 
 	// Nothing to switch to: the node satisfies the module, the module names no
 	// version, the node's version is unknown or the cache is empty.
-	for name, p := range map[string]Params{
+	for name, p := range map[string]gotoolchain.Params{
 		"node new enough": selectParams(t, "go1.27.5", "module m\n\ngo 1.27.5\n", mc),
 		"no requirement":  selectParams(t, "go1.27.4", "module m\n", mc),
 		"unknown node":    selectParams(t, "devel", "module m\n\ngo 1.27.5\n", mc),
@@ -202,7 +193,7 @@ func TestSelectUsesTheCachedToolchainOnlyWhenTheNodeIsTooOld(t *testing.T) {
 		"cache too old":   selectParams(t, "go1.27.4", "module m\n\ngo 1.28.0\n", mc),
 	} {
 		run := &fakeRunner{version: func(string) string { return "go1.27.5" }}
-		if got := Select(context.Background(), run, p); got.Executable != "" || len(run.runs) != 0 {
+		if got := gotoolchain.Select(context.Background(), run, p); got.Executable != "" || len(run.runs) != 0 {
 			t.Errorf("%s: choice %+v, runs %d", name, got, len(run.runs))
 		}
 	}
@@ -219,11 +210,11 @@ func TestSelectWantsTheVersionTheDirectoryNames(t *testing.T) {
 		}
 		return "go1.27.4"
 	}}
-	if got := Select(context.Background(), run, selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc)); got.Executable != good {
+	if got := gotoolchain.Select(context.Background(), run, selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc)); got.Executable != good {
 		t.Fatalf("choice %+v", got)
 	}
 	run = &fakeRunner{version: func(string) string { return "go1.27.5" }, exit: 2}
-	if got := Select(context.Background(), run, selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc)); got.Executable != "" {
+	if got := gotoolchain.Select(context.Background(), run, selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc)); got.Executable != "" {
 		t.Fatalf("a failing go was chosen: %+v", got)
 	}
 }
@@ -239,50 +230,92 @@ func tempDir(t *testing.T) string {
 	return d
 }
 
-func TestFindChecksTheRecordedHashAndTheOwnerOnly(t *testing.T) {
+func TestFindAcceptsOnlyWhatTheSignedLogHolds(t *testing.T) {
 	mc := tempDir(t)
 	exe := cached(t, mc, "go1.27.5")
-	if len(Find(mc, "go1.27.5")) != 1 {
-		t.Fatal("an intact toolchain is found")
+	root := filepath.Dir(filepath.Dir(exe))
+	if got, refused := gotoolchain.Find(mc, "go1.27.5"); len(got) != 1 || refused {
+		t.Fatalf("an intact toolchain is found: %v %v", got, refused)
 	}
-	// A file changed after the cache recorded its hash.
+	lookup := gotoolchaintest.Lookup(mc, "golang.org/toolchain", "v0.0.1-go1.27.5."+runtime.GOOS+"-"+runtime.GOARCH)
+	original, err := os.ReadFile(lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tile := gotoolchaintest.Tile(mc)
+	tileOriginal, err := os.ReadFile(tile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(why string) {
+		t.Helper()
+		if got, refused := gotoolchain.Find(mc, "go1.27.5"); len(got) != 0 || !refused {
+			t.Fatalf("%s: found %v refused %v", why, got, refused)
+		}
+	}
+
+	// Forged: a changed file with a log that was rewritten to match. The log
+	// is signed by a key that is not the database's.
 	if err := os.WriteFile(exe, []byte("planted"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := Find(mc, "go1.27.5"); len(got) != 0 {
-		t.Fatalf("a toolchain that no longer matches its ziphash was found: %+v", got)
+	refuse("changed file against the old record")
+	gotoolchaintest.RecordUntrusted(t, root)
+	refuse("record signed by another key")
+	if err := os.WriteFile(exe, []byte("fake"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	record(t, filepath.Dir(filepath.Dir(exe)))
-	if len(Find(mc, "go1.27.5")) != 1 {
-		t.Fatal("a re-recorded toolchain matches")
+	if err := os.WriteFile(lookup, original, 0o644); err != nil {
+		t.Fatal(err)
 	}
+
+	// Tampered records.
+	for name, mutate := range map[string]func([]byte) []byte{
+		"hash line": func(b []byte) []byte { return bytes.Replace(b, []byte(" h1:"), []byte(" h1:AAAA"), 1) },
+		"signature": func(b []byte) []byte { i := bytes.LastIndex(b, []byte(" ")); b[i+5] ^= 1; return b },
+		"tree size": func(b []byte) []byte { return bytes.Replace(b, []byte("tree\n7\n"), []byte("tree\n9\n"), 1) },
+		"record id": func(b []byte) []byte { return append([]byte("4"), b[1:]...) },
+	} {
+		if err := os.WriteFile(lookup, mutate(bytes.Clone(original)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		refuse("tampered " + name)
+	}
+	if err := os.WriteFile(lookup, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	flipped := bytes.Clone(tileOriginal)
+	flipped[2*sha256.Size] ^= 1
+	if err := os.WriteFile(tile, flipped, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refuse("tampered tile")
+	if err := os.Remove(tile); err != nil {
+		t.Fatal(err)
+	}
+	refuse("missing tile")
+	if err := os.WriteFile(tile, tileOriginal, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(lookup); err != nil {
+		t.Fatal(err)
+	}
+	refuse("missing record")
+	if err := os.WriteFile(lookup, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := gotoolchain.Find(mc, "go1.27.5"); len(got) != 1 {
+		t.Fatal("restored cache is accepted again")
+	}
+
 	if runtime.GOOS != "windows" {
 		// Group-writable directories are refused.
 		if err := os.Chmod(filepath.Dir(exe), 0o775); err != nil {
 			t.Fatal(err)
 		}
-		if got := Find(mc, "go1.27.5"); len(got) != 0 {
-			t.Fatalf("a group-writable bin was accepted: %+v", got)
-		}
+		refuse("group-writable bin")
 		if err := os.Chmod(filepath.Dir(exe), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// No recorded hash, no toolchain.
-	other := tempDir(t)
-	goRoot(t, filepath.Join(other, "golang.org", "toolchain@v0.0.1-go1.27.5."+runtime.GOOS+"-"+runtime.GOARCH), "go1.27.5")
-	if got := Find(other, "go1.27.5"); len(got) != 0 {
-		t.Fatalf("a toolchain without a ziphash was found: %+v", got)
-	}
-}
-
-func TestSelectTakesNothingWhenTheJobRunsRepositoryCode(t *testing.T) {
-	mc := tempDir(t)
-	cached(t, mc, "go1.27.5")
-	p := selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc)
-	p.RepositoryCode = true
-	run := &fakeRunner{version: func(string) string { return "go1.27.5" }}
-	if got := Select(context.Background(), run, p); got.Executable != "" || len(run.runs) != 0 {
-		t.Fatalf("choice %+v", got)
 	}
 }

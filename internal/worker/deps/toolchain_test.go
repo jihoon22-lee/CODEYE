@@ -6,12 +6,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain/gotoolchaintest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
@@ -42,7 +41,7 @@ func TestGoFetchUsesTheToolchainOfTheModuleCache(t *testing.T) {
 	operator := tempDir(t)
 	cachedRoot := filepath.Join(operator, "golang.org", "toolchain@v0.0.1-"+want+"."+runtime.GOOS+"-"+runtime.GOARCH)
 	cachedGo := goRootAt(t, cachedRoot, want)
-	recordToolchain(t, cachedRoot)
+	gotoolchaintest.Record(t, cachedRoot)
 	nodeGo := goRootAt(t, filepath.Join(tempDir(t), "node"), "go1.27.4")
 	r := &fakeRunner{fn: func(ctx context.Context, s executor.Spec) executor.Result {
 		if slices.Equal(s.Args, []string{"version"}) {
@@ -112,21 +111,4 @@ func tempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return d
-}
-
-// recordToolchain writes the ziphash the go command keeps for the toolchain at root.
-func recordToolchain(t *testing.T, root string) {
-	t.Helper()
-	name := filepath.Base(root)
-	h, err := gotoolchain.DirHash(root, "golang.org/"+name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(filepath.Dir(filepath.Dir(root)), "cache", "download", "golang.org", "toolchain", "@v")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(name, "toolchain@")+".ziphash"), []byte(h), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }

@@ -34,6 +34,10 @@ import (
 // from the node's module cache instead of the node's own go.
 const Limitation = "go_toolchain_from_module_cache"
 
+// LimitationUnverified is the note a task carries when the module cache holds a toolchain
+// the module needs but it failed the checks, so it was not used.
+const LimitationUnverified = "go_toolchain_unverified"
+
 const probeTimeout = 20 * time.Second
 
 // Required is the Go version a go.mod asks for: the higher of its go and
@@ -91,25 +95,26 @@ type Candidate struct {
 }
 
 // Find lists the usable toolchains of the module cache modcache that satisfy
-// required, the lowest version first. It reads directory entries only. Every
+// required, the lowest version first; refused says that one that satisfies it
+// is in the cache but failed a check. Every
 // path component from the cache down to bin/go must be a real directory or
 // file under the cache (no link), and bin/go must be executable. A name in
 // the cache is never taken from anywhere else.
-func Find(modcache, required string) []Candidate {
+func Find(modcache, required string) (found []Candidate, refused bool) {
 	if modcache == "" || required == "" || !filepath.IsAbs(modcache) {
-		return nil
+		return nil, false
 	}
 	real, err := nativepath.Resolve(modcache)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	parent := filepath.Join(real, "golang.org")
 	if !realDir(parent) {
-		return nil
+		return nil, false
 	}
 	entries, err := os.ReadDir(parent)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	const prefix = "toolchain@v0.0.1-"
 	suffix := "." + runtime.GOOS + "-" + runtime.GOARCH
@@ -137,12 +142,13 @@ func Find(modcache, required string) []Candidate {
 			continue
 		}
 		if !trusted(real, name, v, parent, root, bin) {
+			refused = true
 			continue
 		}
 		out = append(out, Candidate{Version: v, Root: root, Executable: bin})
 	}
 	slices.SortFunc(out, func(a, b Candidate) int { return version.Compare(a.Version, b.Version) })
-	return out
+	return out, refused
 }
 
 func realDir(p string) bool {
@@ -177,10 +183,6 @@ type Params struct {
 	// (GOTOOLCHAIN=local, GOPROXY=off, ...). The probe runs with a copy
 	// whose PATH names the toolchain's bin directory.
 	Env map[string]string
-	// RepositoryCode: the job runs repository code on this node. Code that
-	// runs as the service account can write the node's module cache, so no
-	// toolchain is taken from it then (the result is empty).
-	RepositoryCode bool
 	// Scratch is an existing directory outside the source the probe may
 	// use for its working directory and temporary files.
 	Scratch string
@@ -194,6 +196,9 @@ type Choice struct {
 	Version string
 	// Uncertain: the probe's process cleanup could not be confirmed.
 	Uncertain bool
+	// Unverified: a toolchain that satisfies the module is in the cache but
+	// failed a check (Limitation Unverified), so the node's go stays.
+	Unverified bool
 }
 
 // Select decides whether the module needs a toolchain other than the node's
@@ -203,7 +208,7 @@ type Choice struct {
 // empty and the module runs with the node's go as before.
 func Select(ctx context.Context, runner executor.Runner, p Params) Choice {
 	required := Required(p.GoMod)
-	if required == "" || p.Go == "" || p.Modcache == "" || runner == nil || p.RepositoryCode {
+	if required == "" || p.Go == "" || p.Modcache == "" || runner == nil {
 		return Choice{}
 	}
 	resolved, err := nativepath.Resolve(p.Go)
@@ -214,7 +219,8 @@ func Select(ctx context.Context, runner executor.Runner, p Params) Choice {
 	if node == "" || version.Compare(node, required) >= 0 {
 		return Choice{}
 	}
-	for _, c := range Find(p.Modcache, required) {
+	cands, refused := Find(p.Modcache, required)
+	for _, c := range cands {
 		ok, uncertain := verify(ctx, runner, c, p)
 		if uncertain {
 			return Choice{Uncertain: true}
@@ -223,7 +229,7 @@ func Select(ctx context.Context, runner executor.Runner, p Params) Choice {
 			return Choice{Executable: c.Executable, Root: c.Root, Version: c.Version}
 		}
 	}
-	return Choice{}
+	return Choice{Unverified: refused || len(cands) > 0}
 }
 
 // verify runs the candidate's `go version` and accepts it only when it
@@ -261,24 +267,24 @@ func parseVersion(out string) (string, error) {
 	return f[2], nil
 }
 
-// trusted checks what the cache itself says about the toolchain: the
-// directories down to bin/go belong to the service account and are closed to
-// group and others, and the extracted files hash to the "h1:" the go command
-// recorded in cache/download/golang.org/toolchain/@v/<version>.ziphash. These
-// catch a damaged, half-extracted or foreign-owned toolchain. They are not a
-// defence against code running as the service account: that code can rewrite
-// the files and the ziphash alike (see Params.RepositoryCode).
+// trusted checks the toolchain against what the cache and the checksum
+// database say: the directories down to bin/go belong to the service account
+// and are closed to group and others, and the "h1:" hash recomputed from the
+// extracted files is in the signed log of the checksum database, proved from
+// the records the go command cached (verifyLogged). Same-account code can
+// rewrite the cache's own ziphash, but not a signature of the database's key,
+// so a toolchain that passes holds the bytes the Go project published. It does
+// not protect against code running as the same account that changes the files
+// after this check.
 func trusted(cache, name, ver, parent, root, bin string) bool {
 	for _, p := range []string{parent, root, filepath.Join(root, "bin"), bin} {
 		if !nativepath.OwnedAndClosed(p) {
 			return false
 		}
 	}
-	module := strings.TrimPrefix(name, "toolchain@")
-	rec, err := os.ReadFile(filepath.Join(cache, "cache", "download", "golang.org", "toolchain", "@v", module+".ziphash"))
+	got, err := DirHash(root, "golang.org/"+name)
 	if err != nil {
 		return false
 	}
-	got, err := DirHash(root, "golang.org/"+name)
-	return err == nil && got == strings.TrimSpace(string(rec))
+	return verifyLogged(cache, "golang.org/toolchain", strings.TrimPrefix(name, "toolchain@"), got) == nil
 }

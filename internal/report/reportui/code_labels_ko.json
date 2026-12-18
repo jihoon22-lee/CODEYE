@@ -241,6 +241,7 @@
     "go_packages_unavailable": "errcheck가 검사한 Go 패키지·파일이 하나도 없음 (미지원)",
     "go_sum_incomplete": "go.sum에 빠진 항목이 있어 오프라인 분석기가 그 모듈을 확인할 수 없음",
     "go_toolchain_from_module_cache": "프로젝트가 요구하는 Go 판이 노드의 모듈 캐시에 있어 그 도구로 분석함 (참고)",
+    "go_toolchain_unverified": "프로젝트가 요구하는 Go 판이 노드의 모듈 캐시에 있으나 체크섬 DB의 서명 기록으로 확인하지 못해 쓰지 않음 (분석 공백)",
     "go_version_untested": "시험하지 않은 Go 버전으로 분석함 (참고)",
     "go_vet_overlap_checks_excluded": "go vet과 겹치는 Staticcheck 검사(SA1014·SA1017·SA2000 등)는 실행하지 않음 (참고)",
     "go_work_ignored": "go.work 파일이 있으나 GOWORK=off로 분석해 workspace 설정은 적용하지 않음 (참고)",
