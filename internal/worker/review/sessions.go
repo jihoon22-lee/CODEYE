@@ -111,6 +111,11 @@ func (h Handler) planSessions(ctx context.Context, j analysis.Job, plan []analys
 		}
 		plan = append(plan, analysis.TaskSpec{Key: record.TaskSessionPrefix + record.SessionSlot(i), Required: false, Title: title, Stage: domain.StageCodeReview})
 	}
+	// The recheck slots wait for every session (schedule.go); a slot past
+	// the run's candidates ends with nothing to do.
+	for i := range record.MaxRecheckSlots {
+		plan = append(plan, analysis.TaskSpec{Key: record.TaskRecheckPrefix + record.RecheckSlot(i), Required: false, Title: "후보 다시 확인 " + record.RecheckSlot(i), Stage: domain.StageCodeReview})
+	}
 	return plan, true, nil
 }
 

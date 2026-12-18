@@ -1,6 +1,7 @@
 package record
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -326,7 +327,7 @@ func validateRecheck(r Record, want Expect) error {
 	for _, e := range r.Evidence {
 		sha, ok := want.Lookup(e.Path)
 		switch {
-		case e.Origin != OriginCited || e.Kind != SourceKind(e.Path) || e.Text != "" || e.Within != "" || e.PathClass != "" || e.Symbol != "" || e.DirectivePath != "":
+		case e.Origin != OriginCited || e.Kind != cmp.Or(SourceKind(e.Path), "document") || e.Text != "" || e.Within != "" || e.PathClass != "" || e.Symbol != "" || e.DirectivePath != "":
 			return invalid("recheck evidence shape")
 		case !ok || e.SHA256 != sha || e.Start < 1 || e.End < e.Start || e.ID != ExcerptID(r.Snapshot, e.Path, sha, e.Start, e.End):
 			return invalid("recheck evidence identity")

@@ -199,8 +199,9 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 	tStage, tKey, isTriage := record.TriageTask(t.Key)
 	leadsSlot, isLeads := record.LeadsTask(t.Key)
 	sessionSlot, isSession := record.SessionTask(t.Key)
+	recheckSlot, isRecheck := record.RecheckTask(t.Key)
 	switch stage, key, isSlice := record.SliceTask(t.Key); {
-	case t.Key == record.TaskScope, isSession:
+	case t.Key == record.TaskScope, isSession, isRecheck:
 	case isSlice:
 		role, slice = stage, key
 	case isTriage:
@@ -227,6 +228,9 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 	}
 	if isSession {
 		return s.sessionTask(sessionSlot)
+	}
+	if isRecheck {
+		return s.recheckTask(recheckSlot)
 	}
 	if slice != "" {
 		return s.sliceTask(slice)
