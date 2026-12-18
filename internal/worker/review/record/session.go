@@ -1,0 +1,421 @@
+package record
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+)
+
+// The record of one direct review session (docs/REVIEW.md#직접-검토-세션,
+// A185): schema 0.10, stage session, on the task review.session.dNN. A
+// session reads the snapshot through the platform's tools and submits what
+// it finds; the record keeps the session's outcome, its messages as calls,
+// the tool summary, the accepted submissions and the candidates the platform
+// made of them. The tool log is a separate artifact (explore.SessionLogMediaType)
+// whose digest the record names.
+const (
+	SchemaVersionSession = "0.10"
+	StageSession         = "session"
+	// TaskSessionPrefix starts the key of a session task; the slot is d01..d06.
+	TaskSessionPrefix = "review." + StageSession + "."
+	// MaxSessions bounds the sessions a run plans.
+	MaxSessions = 6
+	// SessionMaxCalls bounds the messages of one session task: the first
+	// message and its time-limit follow-up, and once more in a new session
+	// after a provider failure before any output.
+	SessionMaxCalls = 4
+	// MaxSessionCandidates bounds a record's candidates (the findings one
+	// session accepts, explore.MaxFindings).
+	MaxSessionCandidates = 60
+	// MaxSessionLocations bounds one finding's or candidate's locations.
+	MaxSessionLocations = 10
+	// MaxSessionTitle and MaxSessionProse bound a submission's title and its
+	// claim and reason (the tool server's own bounds).
+	MaxSessionTitle = 200
+	MaxSessionProse = 2400
+	// MaxSessionAreas bounds the starting areas a message names.
+	MaxSessionAreas = 8
+)
+
+// Session kinds: a plain session, and the session that compares the
+// documents with the code.
+const (
+	SessionKindCode      = "code"
+	SessionKindDocuments = "documents"
+)
+
+// Session outcomes (Session.Outcome).
+const (
+	// SessionCompleted: the session ended its first message itself.
+	SessionCompleted = "completed"
+	// SessionTimeLimit: the first message reached its time limit and the
+	// follow-up was answered or something was submitted; accepted.
+	SessionTimeLimit = "time_limit"
+	// SessionFailed: no usable result (provider failure, tools never
+	// offered, a source failure, nothing at all after the follow-up).
+	SessionFailed = "failed"
+	// SessionCancelled: the attempt was cancelled.
+	SessionCancelled = "cancelled"
+	// SessionRecoveryRequired: a process or the session's directory could
+	// not be confirmed cleaned up.
+	SessionRecoveryRequired = "recovery_required"
+)
+
+// SessionOutcomes are the session outcomes, in documentation order.
+var SessionOutcomes = []string{SessionCompleted, SessionTimeLimit, SessionFailed, SessionCancelled, SessionRecoveryRequired}
+
+// Session steps of a session's calls (Call.SessionStep).
+const (
+	StepFirst          = "first"
+	StepFollowup       = "followup"
+	StepRetry          = "retry"
+	StepRetryFollowup  = "retry_followup"
+	OriginSession      = "session"
+	OriginSessionFinal = "session_final_text"
+	// ReviewStateUnreviewed: no recheck decided the candidate yet.
+	ReviewStateUnreviewed = "unreviewed"
+)
+
+// SessionSteps are the steps in the order a task sends them.
+var SessionSteps = []string{StepFirst, StepFollowup, StepRetry, StepRetryFollowup}
+
+// Limitations of a session record.
+const (
+	// LimDirectReviewNotShown: the report does not show the direct review's
+	// candidates yet; the recheck decides them.
+	LimDirectReviewNotShown = "direct_review_not_shown"
+	// LimSessionFinalText: the session submitted nothing and its candidates
+	// were read from the numbered items of its final answer.
+	LimSessionFinalText = "session_final_text_candidates"
+	// LimSessionLogCut: the tool log artifact stopped taking entries.
+	LimSessionLogCut = "session_tool_log_cut"
+	// LimSessionToolBudget: the session spent its tool budget.
+	LimSessionToolBudget = "session_tool_budget_spent"
+	// LimSessionRetried: the first message failed at the provider before
+	// any output and the task started a new session.
+	LimSessionRetried = "session_retried"
+)
+
+// PathRef is the review path the attempt runs and why (opencode.PathChoice).
+type PathRef struct {
+	Setting string `json:"setting"`
+	Path    string `json:"path"`
+	Reason  string `json:"reason"`
+}
+
+// SessionLimits are the bounds the session ran with.
+type SessionLimits struct {
+	TimeSeconds     int `json:"time_seconds"`
+	WrapUpPercent   int `json:"wrap_up_percent"`
+	ToolCalls       int `json:"tool_calls"`
+	Bytes           int `json:"bytes"`
+	FollowupSeconds int `json:"followup_seconds"`
+}
+
+// SessionTools summarises the session's tool calls (explore.SessionSummary);
+// LogSHA256 is the SHA-256 of the tool log artifact's bytes, "" when no log
+// was written.
+type SessionTools struct {
+	Calls       int    `json:"calls"`
+	Reads       int    `json:"reads"`
+	Searches    int    `json:"searches"`
+	Lists       int    `json:"lists"`
+	Submissions int    `json:"submissions"`
+	Unknown     int    `json:"unknown"`
+	Served      int    `json:"served"`
+	Refused     int    `json:"refused"`
+	OverBudget  int    `json:"over_budget"`
+	Bytes       int    `json:"bytes"`
+	FilesRead   int    `json:"files_read"`
+	WrapUpCall  int    `json:"wrap_up_call,omitempty"`
+	Exhausted   bool   `json:"exhausted,omitempty"`
+	LogCut      bool   `json:"log_cut,omitempty"`
+	Digest      string `json:"tool_calls_sha256,omitempty"`
+	LogSHA256   string `json:"log_sha256,omitempty"`
+}
+
+// SessionLocation is one cited range with the platform's checks against
+// what the session's tools served: Overlaps (it overlaps a served read),
+// Contained (it lies inside one), SearchHit (a search of the session showed
+// one of its lines). Valid is Overlaps or SearchHit.
+type SessionLocation struct {
+	Path      string `json:"path"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+	Overlaps  bool   `json:"overlaps_read"`
+	Contained bool   `json:"contained_in_read"`
+	SearchHit bool   `json:"search_hit"`
+	// ResolvedBySuffix: a final-text citation whose path matched one
+	// snapshot path by its ending.
+	ResolvedBySuffix bool `json:"resolved_by_suffix,omitempty"`
+}
+
+// Valid reports a citation the session's own tools back.
+func (l SessionLocation) Valid() bool { return l.Overlaps || l.SearchHit }
+
+// SessionFinding is one accepted submission (explore.Finding): the model's
+// text, screened and bounded by the tool server, with locations it checked.
+type SessionFinding struct {
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	Claim     string            `json:"claim"`
+	Reason    string            `json:"reason"`
+	Category  string            `json:"category"`
+	Severity  string            `json:"severity"`
+	Locations []SessionLocation `json:"locations"`
+	Message   int               `json:"message"`
+	Call      int               `json:"call"`
+}
+
+// SessionCandidate is a candidate of the direct path: an accepted
+// submission (origin session) or, for a session that submitted nothing, a
+// numbered item of its final answer whose citation resolves in the snapshot
+// (origin session_final_text). ID is the same for the same title and
+// locations in every session of the run (SessionCandidateID), which is how
+// the recheck and the report merge them. State is unreviewed until a
+// recheck decides it.
+type SessionCandidate struct {
+	ID        string            `json:"id"`
+	Origin    string            `json:"origin"`
+	Findings  []string          `json:"findings,omitempty"`
+	Title     string            `json:"title"`
+	Claim     string            `json:"claim"`
+	Reason    string            `json:"reason,omitempty"`
+	Category  string            `json:"category,omitempty"`
+	Severity  string            `json:"severity,omitempty"`
+	Locations []SessionLocation `json:"locations"`
+	State     string            `json:"review_state"`
+}
+
+// Session is the session part of a 0.10 record.
+type Session struct {
+	Key        string             `json:"key"`
+	Kind       string             `json:"kind"`
+	ReviewPath PathRef            `json:"review_path"`
+	Areas      []string           `json:"areas"`
+	Limits     SessionLimits      `json:"limits"`
+	Outcome    string             `json:"outcome"`
+	Reason     string             `json:"reason,omitempty"`
+	Retried    bool               `json:"retried,omitempty"`
+	Followup   bool               `json:"followup_sent,omitempty"`
+	Tools      SessionTools       `json:"tools"`
+	Findings   []SessionFinding   `json:"findings"`
+	Candidates []SessionCandidate `json:"candidates"`
+	// FinalTextItems counts the numbered items of the session's last
+	// answer; FinalTextUnsubmitted those that became no candidate.
+	FinalTextItems       int    `json:"final_text_items"`
+	FinalTextUnsubmitted int    `json:"final_text_unsubmitted"`
+	Tokens               *Usage `json:"tokens,omitempty"`
+}
+
+var sessionKey = regexp.MustCompile(`^d0[1-6]$`)
+
+// SessionSlot is the slot key of session i (0-based): d01..d06.
+func SessionSlot(i int) string { return fmt.Sprintf("d%02d", i+1) }
+
+// SessionTask reports a session task key and its slot.
+func SessionTask(key string) (string, bool) {
+	slot, ok := strings.CutPrefix(key, TaskSessionPrefix)
+	return slot, ok && sessionKey.MatchString(slot)
+}
+
+// SessionCandidateID is the candidate ID of a title and its locations:
+// equal for the same whitespace-normalised title and the same set of
+// ranges, whatever their order.
+func SessionCandidateID(title string, locs []SessionLocation) string {
+	keys := make([]string, len(locs))
+	for i, l := range locs {
+		keys[i] = fmt.Sprintf("%s:%d-%d", l.Path, l.StartLine, l.EndLine)
+	}
+	sort.Strings(keys)
+	keys = slices.Compact(keys)
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(title), " ") + "\x00" + strings.Join(keys, "\x00")))
+	return "sc_" + hex.EncodeToString(sum[:])[:20]
+}
+
+var (
+	sessionCandidateID = regexp.MustCompile(`^sc_[0-9a-f]{20}$`)
+	sessionFindingID   = regexp.MustCompile(`^F[1-9][0-9]{0,2}$`)
+)
+
+// validateSession checks a 0.10 record: the common identity, then the
+// session part. The record's evidence, observations and upstream are empty
+// lists: a session reads the snapshot itself and its tool log holds what it
+// read.
+func validateSession(r Record, want Expect) error {
+	s := r.Session
+	switch {
+	case r.Stage != StageSession || (want.Stage != "" && want.Stage != r.Stage):
+		return invalid("stage")
+	case s == nil || r.Slice != nil || want.Slice != "":
+		return invalid("session record shape")
+	case !packID.MatchString(r.Pack.ID) || !version.MatchString(r.Pack.Version):
+		return invalid("pack identity")
+	case !hex64.MatchString(r.Snapshot) || !domain.ValidID(r.RunID) || !domain.ValidID(r.AttemptID):
+		return invalid("snapshot or attempt identifiers")
+	case want.Lookup == nil || r.Snapshot != want.Snapshot || r.RunID != want.RunID || r.AttemptID != want.AttemptID:
+		return invalid("record belongs to another snapshot or attempt")
+	case r.Upstream == nil || r.Evidence == nil || r.Observations == nil || r.Limitations == nil || r.Calls == nil:
+		return invalid("missing list")
+	case len(r.Upstream) != 0 || len(r.Evidence) != 0 || len(r.Observations) != 0 || len(r.Candidates) != 0 || len(r.Verifications) != 0 ||
+		r.EnvironmentNotes != nil || r.Contracts != nil || r.Conflicts != nil || r.Questions != nil || r.InstructionNotes != nil ||
+		r.DocumentQuality != nil || r.WorkflowSelections != nil || r.WorkflowReading != nil || r.Strengths != nil ||
+		r.ContractComparisons != nil || r.PartialSupport != nil || r.ContractProbe != nil || r.Limits != nil ||
+		r.TriageGroups != nil || r.LeadLimit != 0 || r.Leads != nil || r.LeadFollowup != nil || r.SearchShown != nil ||
+		r.ChangeContext != nil || r.ReviewOptions != nil || r.Passes != nil || r.RepositoryMap != nil:
+		return invalid("excerpt-path content on a session record")
+	case !codes(r.Limitations):
+		return invalid("limitations")
+	case !sessionKey.MatchString(s.Key) || (s.Kind != SessionKindCode && s.Kind != SessionKindDocuments):
+		return invalid("session key or kind")
+	case !validPathRef(s.ReviewPath):
+		return invalid("review path")
+	case len(s.Areas) > MaxSessionAreas:
+		return invalid("areas")
+	case !slices.Contains(SessionOutcomes, s.Outcome) || (s.Reason != "" && !ValidCode(s.Reason)):
+		return invalid("session outcome")
+	case s.Findings == nil || s.Candidates == nil || len(s.Findings) > MaxSessionCandidates || len(s.Candidates) > MaxSessionCandidates:
+		return invalid("session findings")
+	case s.FinalTextItems < 0 || s.FinalTextUnsubmitted < 0 || s.FinalTextUnsubmitted > s.FinalTextItems:
+		return invalid("final text counts")
+	case s.Tokens != nil && (s.Tokens.Input < 0 || s.Tokens.Output < 0):
+		return invalid("tokens")
+	case !validSessionTools(s.Tools):
+		return invalid("tool summary")
+	case s.Limits.TimeSeconds <= 0 || s.Limits.WrapUpPercent <= 0 || s.Limits.WrapUpPercent > 100 || s.Limits.ToolCalls <= 0 || s.Limits.Bytes <= 0 || s.Limits.FollowupSeconds <= 0:
+		return invalid("session limits")
+	}
+	accepted := s.Outcome == SessionCompleted || s.Outcome == SessionTimeLimit
+	switch {
+	case accepted && (r.Outcome != OutcomeAccepted || r.FailureReason != ""):
+		return invalid("accepted session with a failed record")
+	case !accepted && (r.Outcome != OutcomeFailed || !ValidCode(r.FailureReason)):
+		return invalid("failed session without failure_reason")
+	case !accepted && len(s.Candidates) != 0:
+		return invalid("candidates of a failed session")
+	}
+	for _, a := range s.Areas {
+		if !ValidScopePath(a) || Sensitive([]byte(a)) {
+			return invalid("area path")
+		}
+	}
+	ids := map[string]bool{}
+	for _, f := range s.Findings {
+		if !sessionFindingID.MatchString(f.ID) || ids[f.ID] || f.Message < 1 || f.Message > SessionMaxCalls || f.Call < 1 {
+			return invalid("finding identity")
+		}
+		ids[f.ID] = true
+		if err := checkSessionText(f.Title, f.Claim, f.Reason, f.Category, f.Severity, f.Locations, want, true); err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range s.Candidates {
+		switch {
+		case !sessionCandidateID.MatchString(c.ID) || seen[c.ID] || c.ID != SessionCandidateID(c.Title, c.Locations):
+			return invalid("candidate identity")
+		case c.State != ReviewStateUnreviewed:
+			return invalid("candidate review state")
+		case c.Origin == OriginSession && (len(c.Findings) == 0 || slices.ContainsFunc(c.Findings, func(id string) bool { return !ids[id] })):
+			return invalid("candidate findings")
+		case c.Origin == OriginSessionFinal && (len(s.Findings) != 0 || c.Findings != nil):
+			return invalid("final-text candidate of a session that submitted")
+		case c.Origin != OriginSession && c.Origin != OriginSessionFinal:
+			return invalid("candidate origin")
+		}
+		seen[c.ID] = true
+		if err := checkSessionText(c.Title, c.Claim, c.Reason, c.Category, c.Severity, c.Locations, want, c.Origin == OriginSession); err != nil {
+			return err
+		}
+	}
+	return checkSessionCalls(r)
+}
+
+func validPathRef(p PathRef) bool {
+	return (p.Setting == "direct" || p.Setting == "auto") && p.Path == "direct" && ValidCode(p.Reason)
+}
+
+func validSessionTools(t SessionTools) bool {
+	for _, n := range []int{t.Calls, t.Reads, t.Searches, t.Lists, t.Submissions, t.Unknown, t.Served, t.Refused, t.OverBudget, t.Bytes, t.FilesRead, t.WrapUpCall} {
+		if n < 0 {
+			return false
+		}
+	}
+	return t.Reads+t.Searches+t.Lists+t.Submissions+t.Unknown == t.Calls && t.Served+t.Refused == t.Calls && t.WrapUpCall <= t.Calls &&
+		(t.Digest == "" || hex64.MatchString(t.Digest)) && (t.LogSHA256 == "" || hex64.MatchString(t.LogSHA256)) && (t.Calls == 0) == (t.Digest == "")
+}
+
+// checkSessionText bounds a finding's or candidate's text and checks its
+// locations against the snapshot manifest. A submission carries every
+// field; a final-text candidate's reason, category and severity may be
+// empty (its item names none).
+func checkSessionText(title, claim, reason, category, severity string, locs []SessionLocation, want Expect, submitted bool) error {
+	switch {
+	case !SafeText(title) || len(title) > MaxSessionTitle || strings.ContainsAny(title, "\r\n"):
+		return invalid("session title")
+	case !SafeText(claim) || len(claim) > MaxSessionProse:
+		return invalid("session claim")
+	case (submitted || reason != "") && (!SafeText(reason) || len(reason) > MaxSessionProse):
+		return invalid("session reason")
+	case (submitted || category != "") && !slices.Contains(Categories, category):
+		return invalid("session category")
+	case (submitted || severity != "") && severity != "high" && severity != "medium" && severity != "low":
+		return invalid("session severity")
+	case len(locs) == 0 || len(locs) > MaxSessionLocations:
+		return invalid("session locations")
+	}
+	for _, l := range locs {
+		if domain.ValidateEvidencePath(l.Path) != nil || Sensitive([]byte(l.Path)) || l.StartLine < 1 || l.EndLine < l.StartLine {
+			return invalid("session location")
+		}
+		if _, ok := want.Lookup(l.Path); !ok {
+			return invalid("session location outside the snapshot")
+		}
+		if l.Contained && !l.Overlaps {
+			return invalid("session location checks")
+		}
+	}
+	return nil
+}
+
+// checkSessionCalls checks the messages of a session record: role session,
+// numbered in order, the steps in the order a task sends them, the same
+// provenance rules as the excerpt path's calls.
+func checkSessionCalls(r Record) error {
+	if len(r.Calls) > SessionMaxCalls {
+		return invalid("too many calls")
+	}
+	last := -1
+	for i, c := range r.Calls {
+		step := slices.Index(SessionSteps, c.SessionStep)
+		if c.Role != StageSession || c.Attempt != i+1 || step <= last || c.Purpose != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
+			!hex64.MatchString(c.PackDigest) || len(c.PackFiles) == 0 || len(c.PackFiles) > 24 || c.RequestBytes < 0 || c.OutputErrors == nil || !codes(c.OutputErrors) ||
+			(c.Usage != nil && (c.Usage.Input < 0 || c.Usage.Output < 0)) || len(c.ToolCalls) != 0 || c.Turns != 0 {
+			return invalid("call provenance")
+		}
+		last = step
+		for j, f := range c.PackFiles {
+			if domain.ValidateEvidencePath(f) != nil || Sensitive([]byte(f)) || slices.Contains(c.PackFiles[:j], f) {
+				return invalid("pack file")
+			}
+		}
+		ok := c.Outcome == OutcomeAccepted
+		switch {
+		case (ok || c.Model != "") && !ValidModelIdentity(c.Model):
+			return invalid("model identity")
+		case !ValidCallEffort(c.Effort) || !ValidCallOutputCap(c.OutputCap, c.Outcome) || !ValidCallProvider(c):
+			return invalid("model settings")
+		case (ok || c.Version != "") && !ValidClientVersion(c.Version):
+			return invalid("model client version")
+		case (ok || c.RequestDigest != "" || c.Usage != nil) && !hex64.MatchString(c.RequestDigest):
+			return invalid("request digest")
+		}
+	}
+	return nil
+}

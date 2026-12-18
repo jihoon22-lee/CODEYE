@@ -1288,6 +1288,13 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1541 | 자리 표시 채우기(`reviewpack`의 `TestFillIsOnePass`·`TestReviewPathPlaceholders`) | 값 안의 `{format}`·`{title}`은 다시 바뀌지 않는다. 글에 있는 자리 표시의 값이 없거나 글에 없는 값을 주면 오류다. 비교 메시지는 형식 글을 끝 줄바꿈 없이 끝에 담고, 시간 안내 글은 채운 비교 메시지를 통째로 뒤에 담는다. 위치는 `- 경로:시작-끝`(한 줄이면 `- 경로:줄`) 줄이다. 각 글의 자리 표시가 그 단계가 채우는 것과 같다 | REQ-027; [A184](DECISIONS.md) |
 | TC-1542 | 질문 줄과 결론 줄 읽기(`reviewanswer`의 `TestQuestions`·`TestOutcome`, 측정 파서의 출력 `testdata/measured-rules.json`) | 꾸밈·전각 콜론·전각 숫자·줄을 넘은 번호를 포함해 질문 줄 수가 측정 파서와 같고, 질문 줄이 없는 답은 0이다. 각 질문의 시작 파일을 읽는다. 결론은 맞는 줄 가운데 마지막 것의 소문자 단어이고, 맞는 줄이 없으면 결론이 없다. 전각 공백과 다음 줄로 넘어간 단어도 측정 파서와 같다 | REQ-010,011,027; [A184](DECISIONS.md) |
 | TC-1543 | 인용·끝이 같은 경로·번호 항목 읽기(`reviewanswer`의 `TestCitations`·`TestResolveSuffix`·`TestLineWordLocations`·`TestSplitItems`) | 인용(`L`, 네 구분자, `./` 제거, 중복 제거, 경로 문자 묶음 안에서 시작하지 않음, 전각 숫자)과 줄 단어 위치(확장자 목록, 사이에 다른 파일 이름 없음)가 측정 파서와 같다. 끝이 같은 경로는 후보 하나일 때만 그 경로이고 없음·여럿을 구분한다. 최종 글의 번호 항목(형식 순서, 가장 얕은 제목, 첫 수열, 항목의 끝, 다시 시작하는 수열의 메모, 제목·본문·근거·두 위치)이 측정 파서와 같다 | REQ-010,011; [A184](DECISIONS.md) |
+| TC-1544 | 검토 경로 설정이 호출자에 닿고 기본은 그대로(`review`의 `TestExcerptPathUnchanged`, `codeye`의 `TestReviewPathReachesTheCaller`) | 설정 없음과 `excerpt`가 같은 계획과 바이트까지 같은 역할 기록을 낸다. 1.x에서 `auto`는 발췌 경로이고 역할 기록에 `review_path_opencode_unsupported`를 남긴다. 에이전트 플래그(Hello)와 서비스 설정의 `direct`·`auto`가 attempt의 호출자에 닿고, `excerpt`는 플래그·Hello 필드가 없으며, 모르는 값은 Hello와 설정 읽기에서 거부된다. `auto`는 실행 파일의 판을 워커당 한 번 읽고 준비하지 않은 attempt는 발췌 경로다 | REQ-026,027; [A185](DECISIONS.md) |
+| TC-1545 | `auto`의 경로 선택(`opencode`의 `TestDirectReviewChoice`) | `excerpt`·`direct`는 설정대로다. `auto`는 2.x와 도구 호출을 확인한 키 파일·설정 파일 패키지에서 직접 경로(`review_path_tools_verified`)이고, 1.x, 판 모름, 모델 없음, 확인하지 않은 공급자·패키지에서 발췌 경로와 그 이유다. 모르는 설정 값은 설정 확인에서 거부된다 | REQ-026,027; [A185](DECISIONS.md) |
+| TC-1546 | 직접 경로의 계획(`review`의 `TestDirectPlanHoldsSessions`·`TestDirectPlanGrowsWithShippedLines`) | 검토 역할과 슬롯 없이 분석기·환경 탐색·문서 목록과 세션 셋(일반 둘, 문서 대조 하나)을 계획하고 일반 세션의 시작 영역이 다르다. 세션마다 스케줄 단위 하나다. 출하 코드가 첫 40,000줄을 넘는 40,000줄마다 일반 세션이 하나 늘고 테스트 코드는 세지 않으며 모두 6개를 넘지 않는다 | REQ-012,013,027; [A185](DECISIONS.md) |
+| TC-1547 | 세션의 결과(`review`의 `TestDirectSessionCompleted`·`TestDirectSessionOutcomes`) | 도구로 읽고 제출한 뒤 끝난 세션은 `completed`이고 기록·도구 기록 artifact·토큰·위치 검사가 맞다. 시간 제한 뒤 후속이 답하거나 제출이 있으면 `time_limit`, 둘 다 없으면 `failed`다. 출력 없는 공급자 실패는 새 세션으로 한 번 다시 보내고(`retry` 단계, `session_retried`), 다시 실패하면 `failed`다. 정리 불확실은 `recovery_required`, 취소된 attempt는 `cancelled`이고 실패한 세션은 후보가 없다. 연 세션은 모두 닫는다 | REQ-026,027, NFR-007; [A185](DECISIONS.md) |
+| TC-1548 | 세션 후보와 기록 규칙(`review`의 `TestDirectSessionFinalTextCandidates`·`TestSessionRecordRules`·`TestSessionRecordExample`, `validate_bundle.py`) | 같은 제목·위치의 제출은 한 후보이고 후보 ID는 위치 순서와 공백에 상관없이 같다. 제출이 없는 세션은 스냅샷에서 풀리는 인용(끝이 같은 경로 포함)이 있는 번호 항목만 후보로 만들고 나머지를 센다. 기록은 맞지 않는 후보 ID, `unreviewed`가 아닌 상태, 후보가 있는 실패, 발췌 경로 필드, 스냅샷 밖 위치, 단계 순서, 맞지 않는 도구 수, 0.7의 세션 내용, 직접 아닌 경로, 겹침 없는 포함을 거부한다. 예시 기록은 생성한 기록과 같고 스키마와 묶음 검사의 부정 사례를 통과하지 못한다 | REQ-010,011,027, NFR-008; [A185](DECISIONS.md) |
+| TC-1549 | 직접 경로 실행의 보고서(`review`의 `TestDirectRunReport`) | 세션 하나가 공급자 실패로 끝난 직접 경로 실행에서 오늘의 빌더가 검증을 통과하는 보고서를 만든다. AI 검토는 `not_performed`, 이유 `direct_review_not_shown`이고 같은 제한이 있다. 세션 기록과 도구 기록은 거부되거나 알 수 없는 artifact가 되지 않는다 | REQ-012,013; [A185](DECISIONS.md) |
+| TC-1550 | 임대보다 훨씬 긴 작업 중 임대 갱신(`agent`의 `TestLeaseRenewedThroughALongTask`, Linux) | 작업이 임대 시간의 세 배 동안 돌아도 에이전트의 감시가 임대를 갱신해 만료가 늘 앞에 있고 attempt가 끝나지 않는다. 그 뒤 취소로만 끝나고 프로세스 정리가 확인된다 | REQ-026, NFR-007; [A185](DECISIONS.md) |
 | TC-1580 | go.mod의 요구와 캐시의 toolchain 찾기(`gotoolchain`의 `TestRequiredTakesTheHigherOfGoAndToolchainLines`·`TestFindPicksTheLowestSatisfyingToolchain`·`TestFindRefusesLinksAndNonExecutables`·`TestFindFollowsAModuleCacheThatIsItselfALink`) | `go`·`toolchain` 줄 가운데 높은 쪽이 요구다(`default`·`local`·블록 안 줄은 무시). 다른 플랫폼의 toolchain은 건너뛰고 요구를 채우는 것 가운데 가장 낮은 판이 첫째다. 링크로 캐시 밖을 가리키는 디렉터리·`bin/go`, 실행 권한 없는 `bin/go`, 그룹이 쓸 수 있는 디렉터리는 찾지 않는다. 체크섬 DB의 서명된 로그가 증명하지 못하는 것은 쓰지 않는다(`TestFindAcceptsOnlyWhatTheSignedLogHolds`): 파일을 바꾸고 로그를 맞게 다시 쓴 위조(다른 키로 서명), 조작한 조회 기록(해시 줄·서명·트리 크기·기록 번호), 조작하거나 없는 타일, 없는 기록은 모두 거절하고 `refused`가 켜진다. 캐시 경로 자체가 링크인 것은 따라간다. |
 | TC-1581 | 선택과 확인(`gotoolchain`의 `TestSelectUsesTheCachedToolchainOnlyWhenTheNodeIsTooOld`·`TestSelectWantsTheVersionTheDirectoryNames`, `govet`의 `TestForModuleRunsTheModuleWithTheCachedToolchain`) | 노드가 요구를 채우거나 요구·노드 판·캐시 toolchain이 없으면 아무것도 실행하지 않고 노드의 Go를 쓴다. 노드가 낮으면 후보의 `go version`을 `GOTOOLCHAIN=local`·`GOPROXY=off`, `PATH`=그 `bin`, `GOROOT` 없이 한 번 돌리고, 디렉터리의 판과 다르거나 실패하면 다음 후보로 간다. 선택한 handler 사본은 go·GOROOT·`PATH`가 바뀌고 한계 코드를 갖고 노드의 모듈 캐시를 보호 경로에서 빼며, 원래 handler는 그대로다. |
 | TC-1582 | 의존성 받기(`deps`의 `TestGoFetchUsesTheToolchainOfTheModuleCache`·`TestGoFetchWithoutACachedToolchainKeepsTheNodesGo`) | 캐시에 맞는 toolchain이 있으면 `go version`·`go mod edit`·`go mod download`가 모두 그 `go`와 그 `bin`의 `PATH`로 돌고, 운영자 캐시가 보호 경로에 없으며, 기록에 `go_toolchain_from_module_cache`와 쓴 판(`manager.version`)이 남는다. 없으면 노드의 Go로 돌고 `toolchain_unavailable`로 끝나며 한계 코드가 없다. |
@@ -1393,8 +1400,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264, TC-1077,1079 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354, TC-1580~1583 |
-| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543 |
-| REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088 |
+| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548 |
+| REQ-012,013 | ARCHITECTURE, REPORT | TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1546,1549 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597 |
@@ -1402,8 +1409,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
-| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531 |
-| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542 |
+| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550 |
+| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |
@@ -1425,8 +1432,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, [UI 성능](#고위험-시나리오) |
-| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163 |
-| NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33 |
+| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163, TC-1547,1550 |
+| NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33, TC-1548 |
 
 주요 문서 열의 이름은 `docs/` 아래 같은 이름의 `.md` 파일이다. 이 표는 요구별 대표 시험이며, 나머지 연결은 영역별 표의 요구 열에 있다.
 

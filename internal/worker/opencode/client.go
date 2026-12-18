@@ -190,6 +190,11 @@ type Config struct {
 	// (docs/REVIEW.md#조사-분리와-보충-후보); all off, it is left out of the
 	// configuration's JSON, so its digest is the one before the options.
 	Options ReviewOptions `json:",omitzero"`
+	// ReviewPath is the review path setting (ReviewPaths; "" is the
+	// excerpt path, the review before the setting existed, and is left out
+	// of the configuration's JSON, so its digest is the one before the
+	// setting). NormalReviewPath writes excerpt as "".
+	ReviewPath string `json:",omitempty"`
 	// CopyUnused: the service keeps its own copy of the OpenCode executable
 	// and this configuration runs the configured one instead (the copy could
 	// not be taken or used); every call's record carries

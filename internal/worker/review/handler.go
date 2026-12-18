@@ -116,6 +116,11 @@ func (h Handler) Plan(ctx context.Context, j analysis.Job) ([]analysis.TaskSpec,
 	// The review roles plan over the files the repository settings leave
 	// in (analysis.Job.ReviewView); the analyzers above saw them all.
 	j = j.ReviewView()
+	// The direct path plans its sessions instead of the model roles below
+	// (sessions.go); the excerpt path, the default, plans as before.
+	if choice, _ := h.pathChoice(j); choice.Direct() {
+		return h.planSessions(j, plan), nil
+	}
 	docs := len(discovery.EligibleDocuments(j.Snapshot.Manifest, j.Scope)) > 0
 	if !docs {
 		docs, err = discovery.HasJavaAPIDocuments(ctx, j.Snapshot, j.Scope, j.PullRequest)
@@ -191,8 +196,9 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 	slice, triage := "", ""
 	tStage, tKey, isTriage := record.TriageTask(t.Key)
 	leadsSlot, isLeads := record.LeadsTask(t.Key)
+	sessionSlot, isSession := record.SessionTask(t.Key)
 	switch stage, key, isSlice := record.SliceTask(t.Key); {
-	case t.Key == record.TaskScope:
+	case t.Key == record.TaskScope, isSession:
 	case isSlice:
 		role, slice = stage, key
 	case isTriage:
@@ -216,6 +222,9 @@ func (h Handler) Run(ctx context.Context, j analysis.Job, t analysis.TaskSpec, r
 	s := &roleStage{h: h, ctx: ctx, j: j.ReviewView(), full: &j, runner: runner, task: t.Key, role: role, screen: screenSecrets(ctx, h.Static, j)}
 	if t.Key == record.TaskScope {
 		return s.scopeTask()
+	}
+	if isSession {
+		return s.sessionTask(sessionSlot)
 	}
 	if slice != "" {
 		return s.sliceTask(slice)
@@ -353,6 +362,10 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: s.role, Outcome: record.OutcomeAccepted, Upstream: upstream,
 		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{},
 		ReviewOptions: s.optionNames()}
+	if choice, sc := s.h.pathChoice(s.j); sc != nil && choice.Setting == opencode.ReviewPathAuto {
+		// auto chose the excerpt path: the record says why.
+		s.rec.Limitations = addLim(s.rec.Limitations, choice.Reason)
+	}
 	if s.slice != nil {
 		s.rec.Slice = &record.SliceRef{Key: s.slice.Key, Modules: append([]string{}, s.slice.Modules...)}
 	}

@@ -51,6 +51,7 @@ func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpap
 			OpenCodeLogin: m.OpenCodeLogin, OpenCodeDataDir: m.OpenCodeDataDir}
 		view.Effort, view.Roles, view.Explore, view.ExploreBudget = m.Effort, m.Roles, m.Explore, m.ExploreBudget
 		view.ReviewOptions = m.ReviewOptions().Names()
+		view.ReviewPath = opencode.NormalReviewPath(m.ReviewPath)
 	}
 	if view.OpenCodeLogin == "" {
 		view.OpenCodeLogin = executor.LoginManaged

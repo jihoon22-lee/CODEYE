@@ -59,6 +59,10 @@ type OpenCodeSettings struct {
 	// others, docs/REVIEW.md#조사-분리와-보충-후보), sorted; shown and not
 	// changed by this API.
 	ReviewOptions []string `json:"review_options,omitempty"`
+	// ReviewPath is agent.model.review_path (docs/REVIEW.md#검토-경로):
+	// direct or auto; absent for the excerpt path, the default. Shown and
+	// not changed by this API.
+	ReviewPath string `json:"review_path,omitempty"`
 	// Models are the models the selected OpenCode configuration file
 	// registers (the default OpenCode configuration of the service account
 	// when no file is selected), by name only: ID, display names and whether

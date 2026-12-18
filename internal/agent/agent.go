@@ -96,11 +96,15 @@ type Config struct {
 	// (--model-investigation-split and the others,
 	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.
 	ModelReviewOptions opencode.ReviewOptions
-	ModelSourceRoots   map[string]bool
-	ControllerURL      string
-	StateDir           string
-	Name               string
-	EnrollTokenFile    string
+	// ModelReviewPath is the review path (--model-review-path,
+	// docs/REVIEW.md#검토-경로) as opencode.Config holds it: "" (excerpt),
+	// direct or auto.
+	ModelReviewPath  string
+	ModelSourceRoots map[string]bool
+	ControllerURL    string
+	StateDir         string
+	Name             string
+	EnrollTokenFile  string
 	// SourceRoots is the private mapping source_root_id → absolute path.
 	SourceRoots map[string]string
 	// RepositoryCodeSourceRoots are the local source roots whose jobs may run
@@ -398,6 +402,9 @@ func New(cfg Config) (*Agent, error) {
 	// With a model the settings are checked against it now (a role model of
 	// the same provider; through the relay, the relay's model), not at each
 	// call where every review would fail model_not_configured.
+	if !opencode.ValidReviewPath(cfg.ModelReviewPath) {
+		return nil, &ExitError{ExitUsage, "--model-review-path must be one of " + strings.Join(opencode.ReviewPaths, ", ")}
+	}
 	if cfg.ModelName != "" {
 		check := opencode.Config{Model: cfg.ModelName, RelayFile: cfg.ModelRelayFile, CredentialFile: cfg.ModelCredentialFile, ConfigFile: cfg.ModelConfigFile,
 			Effort: cfg.ModelEffort, Roles: cfg.ModelRoles, Explore: cfg.ModelExplore, ExploreBudget: cfg.ModelExploreBudget,

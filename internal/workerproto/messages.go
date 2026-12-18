@@ -155,6 +155,9 @@ type Hello struct {
 	// turned on, sorted (codeye agent --model-investigation-split and the
 	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
 	ModelReviewOptions []string `json:"model_review_options,omitempty"`
+	// ModelReviewPath is the review path (codeye agent --model-review-path;
+	// docs/REVIEW.md#검토-경로): direct or auto; absent: the excerpt path.
+	ModelReviewPath string `json:"model_review_path,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers

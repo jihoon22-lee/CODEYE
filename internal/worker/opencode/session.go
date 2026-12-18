@@ -47,11 +47,17 @@ const (
 // MaxTimeout (30 minutes) is the bound of a single-answer call.
 const MaxSessionMessageTimeout = 2 * time.Hour
 
+// The session roles: a direct review session and a recheck of a candidate.
+const (
+	SessionRoleReview  = "session"
+	SessionRoleRecheck = "recheck"
+)
+
 // SessionRole reports a role whose calls are session messages: a direct
 // review session and a recheck of a candidate.
 func SessionRole(role string) bool {
 	switch role {
-	case "session", "recheck":
+	case SessionRoleReview, SessionRoleRecheck:
 		return true
 	}
 	return false
