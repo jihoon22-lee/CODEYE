@@ -100,6 +100,17 @@ const (
 	// LimSessionRetried: the first message failed at the provider before
 	// any output and the task started a new session.
 	LimSessionRetried = "session_retried"
+	// LimSessionTextsCut: the record would not fit MaxBytes, so the
+	// findings' and candidates' claims and reasons were cut
+	// (Session.TextsCut) and, past that, the last findings left out
+	// (Session.FindingsDropped); titles, severities and locations stay.
+	LimSessionTextsCut = "session_texts_cut"
+	// LimSessionAreasFewer: the snapshot had fewer distinct starting areas
+	// than plain sessions the run's size wanted, so fewer were planned
+	// (Session.PlainPlanned against Session.PlainWanted).
+	LimSessionAreasFewer = "session_areas_fewer"
+	// SessionCutText is the length a cut claim or reason keeps.
+	SessionCutText = 240
 )
 
 // PathRef is the review path the attempt runs and why (opencode.PathChoice).
@@ -173,24 +184,43 @@ type SessionFinding struct {
 	Call      int               `json:"call"`
 }
 
-// SessionCandidate is a candidate of the direct path: an accepted
-// submission (origin session) or, for a session that submitted nothing, a
-// numbered item of its final answer whose citation resolves in the snapshot
-// (origin session_final_text). ID is the same for the same title and
-// locations in every session of the run (SessionCandidateID), which is how
-// the recheck and the report merge them. State is unreviewed until a
-// recheck decides it.
+// SessionCandidate is a candidate of the direct path: the accepted
+// submissions of one title and set of locations (origin session) or, for a
+// session that submitted nothing, a numbered item of its final answer whose
+// citation the session's own tools back (origin session_final_text). ID is
+// the same for the same title and locations in every session of the run
+// (SessionCandidateID), which is how the recheck and the report merge them.
+// A session candidate holds no text of its own: Findings name the record's
+// findings it stands for, the first of which gives its title, claim,
+// reason, category, severity and locations, so a record never holds a
+// submission's text twice. A final-text candidate carries its own title,
+// claim and locations. State is unreviewed until a recheck decides it.
 type SessionCandidate struct {
 	ID        string            `json:"id"`
 	Origin    string            `json:"origin"`
 	Findings  []string          `json:"findings,omitempty"`
-	Title     string            `json:"title"`
-	Claim     string            `json:"claim"`
+	Title     string            `json:"title,omitempty"`
+	Claim     string            `json:"claim,omitempty"`
 	Reason    string            `json:"reason,omitempty"`
 	Category  string            `json:"category,omitempty"`
 	Severity  string            `json:"severity,omitempty"`
-	Locations []SessionLocation `json:"locations"`
+	Locations []SessionLocation `json:"locations,omitempty"`
 	State     string            `json:"review_state"`
+}
+
+// CandidateFinding is the finding whose texts a session candidate stands
+// for: its first finding for origin session, nil for a final-text
+// candidate.
+func (s *Session) CandidateFinding(c SessionCandidate) *SessionFinding {
+	if c.Origin != OriginSession || len(c.Findings) == 0 {
+		return nil
+	}
+	for i := range s.Findings {
+		if s.Findings[i].ID == c.Findings[0] {
+			return &s.Findings[i]
+		}
+	}
+	return nil
 }
 
 // Session is the session part of a 0.10 record.
@@ -212,6 +242,14 @@ type Session struct {
 	FinalTextItems       int    `json:"final_text_items"`
 	FinalTextUnsubmitted int    `json:"final_text_unsubmitted"`
 	Tokens               *Usage `json:"tokens,omitempty"`
+	// PlainWanted is the plain sessions the shipped lines asked for and
+	// PlainPlanned those planned: fewer when the snapshot has fewer
+	// distinct starting areas (no two plain sessions get the same areas).
+	PlainWanted  int `json:"plain_wanted"`
+	PlainPlanned int `json:"plain_planned"`
+	// TextsCut and FindingsDropped: see LimSessionTextsCut.
+	TextsCut        bool `json:"texts_cut,omitempty"`
+	FindingsDropped int  `json:"findings_dropped,omitempty"`
 }
 
 var sessionKey = regexp.MustCompile(`^d0[1-6]$`)
@@ -253,7 +291,7 @@ func validateSession(r Record, want Expect) error {
 	switch {
 	case r.Stage != StageSession || (want.Stage != "" && want.Stage != r.Stage):
 		return invalid("stage")
-	case s == nil || r.Slice != nil || want.Slice != "":
+	case s == nil || r.Recheck != nil || r.Slice != nil || want.Slice != "":
 		return invalid("session record shape")
 	case !packID.MatchString(r.Pack.ID) || !version.MatchString(r.Pack.Version):
 		return invalid("pack identity")
@@ -288,6 +326,9 @@ func validateSession(r Record, want Expect) error {
 		return invalid("tokens")
 	case !validSessionTools(s.Tools):
 		return invalid("tool summary")
+	case s.PlainPlanned < 0 || s.PlainPlanned > s.PlainWanted || s.PlainWanted > MaxSessions || (s.PlainPlanned < s.PlainWanted) != slices.Contains(r.Limitations, LimSessionAreasFewer) ||
+		s.FindingsDropped < 0 || (s.TextsCut || s.FindingsDropped > 0) != slices.Contains(r.Limitations, LimSessionTextsCut) || (s.FindingsDropped > 0 && !s.TextsCut):
+		return invalid("session plan or cut")
 	case s.Limits.TimeSeconds <= 0 || s.Limits.WrapUpPercent <= 0 || s.Limits.WrapUpPercent > 100 || s.Limits.ToolCalls <= 0 || s.Limits.Bytes <= 0 || s.Limits.FollowupSeconds <= 0:
 		return invalid("session limits")
 	}
@@ -301,41 +342,63 @@ func validateSession(r Record, want Expect) error {
 		return invalid("candidates of a failed session")
 	}
 	for _, a := range s.Areas {
-		if !ValidScopePath(a) || Sensitive([]byte(a)) {
+		if !ValidSessionArea(a) {
 			return invalid("area path")
 		}
 	}
-	ids := map[string]bool{}
-	for _, f := range s.Findings {
-		if !sessionFindingID.MatchString(f.ID) || ids[f.ID] || f.Message < 1 || f.Message > SessionMaxCalls || f.Call < 1 {
+	ids := map[string]*SessionFinding{}
+	for i := range s.Findings {
+		f := &s.Findings[i]
+		if !sessionFindingID.MatchString(f.ID) || ids[f.ID] != nil || f.Message < 1 || f.Message > SessionMaxCalls || f.Call < 1 {
 			return invalid("finding identity")
 		}
-		ids[f.ID] = true
+		ids[f.ID] = f
 		if err := checkSessionText(f.Title, f.Claim, f.Reason, f.Category, f.Severity, f.Locations, want, true); err != nil {
 			return err
 		}
 	}
-	seen := map[string]bool{}
+	seen, member := map[string]bool{}, map[string]bool{}
 	for _, c := range s.Candidates {
 		switch {
-		case !sessionCandidateID.MatchString(c.ID) || seen[c.ID] || c.ID != SessionCandidateID(c.Title, c.Locations):
+		case !sessionCandidateID.MatchString(c.ID) || seen[c.ID]:
 			return invalid("candidate identity")
 		case c.State != ReviewStateUnreviewed:
 			return invalid("candidate review state")
-		case c.Origin == OriginSession && (len(c.Findings) == 0 || slices.ContainsFunc(c.Findings, func(id string) bool { return !ids[id] })):
-			return invalid("candidate findings")
-		case c.Origin == OriginSessionFinal && (len(s.Findings) != 0 || c.Findings != nil):
-			return invalid("final-text candidate of a session that submitted")
-		case c.Origin != OriginSession && c.Origin != OriginSessionFinal:
+		case c.Origin == OriginSession:
+			if len(c.Findings) == 0 || c.Title != "" || c.Claim != "" || c.Reason != "" || c.Category != "" || c.Severity != "" || c.Locations != nil {
+				return invalid("candidate findings")
+			}
+			for _, id := range c.Findings {
+				f := ids[id]
+				if f == nil || member[id] || SessionCandidateID(f.Title, f.Locations) != c.ID {
+					return invalid("candidate findings")
+				}
+				member[id] = true
+			}
+		case c.Origin == OriginSessionFinal:
+			if len(s.Findings) != 0 || c.Findings != nil || c.ID != SessionCandidateID(c.Title, c.Locations) {
+				return invalid("final-text candidate of a session that submitted")
+			}
+			if err := checkSessionText(c.Title, c.Claim, c.Reason, c.Category, c.Severity, c.Locations, want, false); err != nil {
+				return err
+			}
+			if slices.ContainsFunc(c.Locations, func(l SessionLocation) bool { return !l.Valid() }) {
+				return invalid("final-text candidate location not backed by the session")
+			}
+		default:
 			return invalid("candidate origin")
 		}
 		seen[c.ID] = true
-		if err := checkSessionText(c.Title, c.Claim, c.Reason, c.Category, c.Severity, c.Locations, want, c.Origin == OriginSession); err != nil {
-			return err
-		}
+	}
+	if accepted && len(s.Findings) != len(member) {
+		return invalid("finding without a candidate")
 	}
 	return checkSessionCalls(r)
 }
+
+// ValidSessionArea reports a starting area a record holds: "." or a
+// snapshot-relative path that is not credential-shaped.
+func ValidSessionArea(a string) bool { return ValidScopePath(a) && !Sensitive([]byte(a)) }
 
 func validPathRef(p PathRef) bool {
 	return (p.Setting == "direct" || p.Setting == "auto") && p.Path == "direct" && ValidCode(p.Reason)
@@ -394,7 +457,7 @@ func checkSessionCalls(r Record) error {
 	last := -1
 	for i, c := range r.Calls {
 		step := slices.Index(SessionSteps, c.SessionStep)
-		if c.Role != StageSession || c.Attempt != i+1 || step <= last || c.Purpose != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
+		if c.Role != StageSession || c.Attempt != i+1 || step <= last || c.Run != 0 || c.Purpose != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
 			!hex64.MatchString(c.PackDigest) || len(c.PackFiles) == 0 || len(c.PackFiles) > 24 || c.RequestBytes < 0 || c.OutputErrors == nil || !codes(c.OutputErrors) ||
 			(c.Usage != nil && (c.Usage.Input < 0 || c.Usage.Output < 0)) || len(c.ToolCalls) != 0 || c.Turns != 0 {
 			return invalid("call provenance")

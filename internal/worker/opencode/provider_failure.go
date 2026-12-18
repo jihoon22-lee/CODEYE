@@ -550,3 +550,38 @@ func readHeld(scratch, model string) (heldFailure, bool) {
 	}
 	return h, true
 }
+
+// TransientFailure reports whether a call that ended before any output may
+// succeed if sent again in a new session: a rate limit, a timeout, or a
+// provider that failed in transport or on its side (5xx, 408, 429, a
+// transport, timeout, internal or unknown error type). An authentication
+// failure, a model the provider does not serve, a request the provider
+// refuses as such (invalid request, content filter, a quota or budget, an
+// unsupported operation) and any other 4xx answer the same way again, so
+// they are not transient.
+func TransientFailure(r Reply) bool {
+	switch r.Reason {
+	case "model_rate_limited", "model_timeout":
+		return true
+	case "model_unavailable":
+	default:
+		return false
+	}
+	f := r.Provider
+	if f == nil {
+		return true
+	}
+	switch f.Error {
+	case "provider.auth", "ProviderAuthError", "provider.no-route", "ProviderModelNotFoundError", "ModelNotFoundError",
+		"provider.invalid-request", "provider.content-filter", "provider.budget-limit", "provider.model-budget-limit", "provider.quota",
+		"provider.chatgpt-limit", "provider.chatgpt-workspace-limit", "provider.go-limit", "provider.unsupported-operation":
+		return false
+	}
+	switch {
+	case f.Status == 408 || f.Status == 429 || f.Status >= 500:
+		return true
+	case f.Status >= 400:
+		return false
+	}
+	return true
+}

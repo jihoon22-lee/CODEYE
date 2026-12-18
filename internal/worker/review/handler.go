@@ -119,7 +119,9 @@ func (h Handler) Plan(ctx context.Context, j analysis.Job) ([]analysis.TaskSpec,
 	// The direct path plans its sessions instead of the model roles below
 	// (sessions.go); the excerpt path, the default, plans as before.
 	if choice, _ := h.pathChoice(j); choice.Direct() {
-		return h.planSessions(j, plan), nil
+		if out, ok, err := h.planSessions(ctx, j, plan); err != nil || ok {
+			return out, err
+		}
 	}
 	docs := len(discovery.EligibleDocuments(j.Snapshot.Manifest, j.Scope)) > 0
 	if !docs {

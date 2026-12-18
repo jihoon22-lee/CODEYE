@@ -50,7 +50,10 @@ const (
 	reasonReviewPathChanged = "review_path_changed"
 	reasonSessionNotPlanned = "session_not_planned"
 	reasonSessionNothing    = "session_no_result"
-	limSessionTimeLimit     = "session_time_limit"
+	// reasonSessionNoToolUse: the session never read, searched or listed
+	// the snapshot.
+	reasonSessionNoToolUse = "session_no_tool_use"
+	limSessionTimeLimit    = "session_time_limit"
 )
 
 // SessionCaller is a Caller that can run the direct path's sessions. The
@@ -85,85 +88,144 @@ type sessionPlan struct {
 	areas []string
 }
 
-// planSessions appends the direct path's session tasks to plan.
-func (h Handler) planSessions(j analysis.Job, plan []analysis.TaskSpec) []analysis.TaskSpec {
-	for i, p := range sessionLayout(j, h.secondary()) {
+// sessionLayoutDoc is the run's planned sessions and how many plain
+// sessions the shipped lines wanted (record.Session.PlainWanted).
+type sessionLayoutDoc struct {
+	sessions    []sessionPlan
+	plainWanted int
+	plain       int
+}
+
+// planSessions appends the direct path's session tasks to plan; ok is false
+// when there is nothing a session could read (no eligible source and no
+// eligible document), and the caller plans as the excerpt path does.
+func (h Handler) planSessions(ctx context.Context, j analysis.Job, plan []analysis.TaskSpec) ([]analysis.TaskSpec, bool, error) {
+	layout, err := sessionLayout(ctx, j, h.secondary())
+	if err != nil || len(layout.sessions) == 0 {
+		return plan, false, err
+	}
+	for i, p := range layout.sessions {
 		title := "직접 코드 검토 " + record.SessionSlot(i)
 		if p.kind == record.SessionKindDocuments {
 			title = "문서와 코드 대조 " + record.SessionSlot(i)
 		}
 		plan = append(plan, analysis.TaskSpec{Key: record.TaskSessionPrefix + record.SessionSlot(i), Required: false, Title: title, Stage: domain.StageCodeReview})
 	}
-	return plan
+	return plan, true, nil
 }
 
 // sessionLayout is the run's sessions: two plain sessions, one more for
 // each full sessionLinesPerExtra lines of shipped code past the first
-// sessionLinesPerExtra, and the document comparison
-// when the snapshot has eligible documents, at most record.MaxSessions in
-// all; none without eligible source. Each plain session starts at other
-// areas: the directories of shipped code ranked by their lines, dealt out
-// in turn. It reads the snapshot's files but runs nothing, and the same
-// snapshot always gives the same layout (Plan and every session task
+// sessionLinesPerExtra, and the document comparison when the snapshot has
+// eligible documents (or Java API documents), at most record.MaxSessions in
+// all. Each plain session starts at other areas: the directories of shipped
+// code ranked by their lines, dealt out in turn. No two plain sessions get
+// the same areas: when the areas cut to sessionAreaDepth levels are fewer
+// than the sessions, the areas go deeper (up to sessionAreaMaxDepth), and
+// when they are still fewer, fewer plain sessions are planned. Without
+// eligible source only the document comparison is planned, and without
+// either nothing. It reads the snapshot's files but runs nothing, and the
+// same snapshot always gives the same layout (Plan and every session task
 // compute it).
-func sessionLayout(j analysis.Job, rule record.SecondaryRule) []sessionPlan {
-	groups := codeGroupsFor(j.Snapshot.Manifest, j.Scope, rule, changedPaths(j), true)
-	if groups.eligible == 0 {
-		return nil
-	}
-	areas, total := shippedAreas(j, groups)
+func sessionLayout(ctx context.Context, j analysis.Job, rule record.SecondaryRule) (sessionLayoutDoc, error) {
+	var out sessionLayoutDoc
 	docs := len(discovery.EligibleDocuments(j.Snapshot.Manifest, j.Scope)) > 0
-	plain := sessionPlain + max(0, total-sessionLinesPerExtra)/sessionLinesPerExtra
-	limit := record.MaxSessions
-	if docs {
-		limit--
-	}
-	plain = min(plain, limit)
-	var out []sessionPlan
-	for i := range plain {
-		out = append(out, sessionPlan{kind: record.SessionKindCode, areas: dealAreas(areas, i, plain)})
-	}
-	if docs {
-		out = append(out, sessionPlan{kind: record.SessionKindDocuments, areas: areas[:min(len(areas), sessionAreaCount)]})
-	}
-	return out
-}
-
-// dealAreas are the starting areas of plain session i of n: areas i, i+n,
-// i+2n, …; when there are fewer areas than sessions, the list read from
-// area i on, so two sessions still start apart where they can.
-func dealAreas(areas []string, i, n int) []string {
-	if len(areas) == 0 {
-		return nil
-	}
-	var out []string
-	if len(areas) > i {
-		for k := i; k < len(areas) && len(out) < sessionAreaCount; k += n {
-			out = append(out, areas[k])
+	if !docs {
+		var err error
+		if docs, err = discovery.HasJavaAPIDocuments(ctx, j.Snapshot, j.Scope, j.PullRequest); err != nil {
+			return out, err
 		}
-		return out
 	}
-	for k := range min(len(areas), sessionAreaCount) {
-		out = append(out, areas[(i+k)%len(areas)])
+	groups := codeGroupsFor(j.Snapshot.Manifest, j.Scope, rule, changedPaths(j), true)
+	var areas []string
+	if groups.eligible > 0 {
+		limit := record.MaxSessions
+		if docs {
+			limit--
+		}
+		total := shippedLines(j, groups)
+		out.plainWanted = min(sessionPlain+max(0, total-sessionLinesPerExtra)/sessionLinesPerExtra, limit)
+		areas = distinctAreas(j, groups, out.plainWanted)
+		out.plain = min(out.plainWanted, len(areas))
+		for i := range out.plain {
+			out.sessions = append(out.sessions, sessionPlan{kind: record.SessionKindCode, areas: dealAreas(areas, i, out.plain)})
+		}
+	}
+	if docs {
+		out.sessions = append(out.sessions, sessionPlan{kind: record.SessionKindDocuments, areas: areas[:min(len(areas), sessionAreaCount)]})
+	}
+	return out, nil
+}
+
+// dealAreas are the starting areas of plain session i of n (n at most the
+// areas): areas i, i+n, i+2n, …, so the sessions' areas never repeat.
+func dealAreas(areas []string, i, n int) []string {
+	var out []string
+	for k := i; k < len(areas) && len(out) < sessionAreaCount; k += n {
+		out = append(out, areas[k])
 	}
 	return out
 }
 
-// shippedAreas ranks the areas of the eligible source by their lines of
-// shipped code (not test, vendored, generated or secondary material) and
-// returns them with the total. Without shipped code the areas of every
-// eligible file count. A file that cannot be read counts nothing.
-func shippedAreas(j analysis.Job, groups codeGroups) ([]string, int) {
-	lines := map[string]int{}
-	all := map[string]int{}
+// sessionAreaMaxDepth bounds how deep areas go to find distinct ones.
+const sessionAreaMaxDepth = 6
+
+// shippedLines are the lines of shipped code (not test, vendored, generated
+// or secondary material) of the eligible source.
+func shippedLines(j analysis.Job, groups codeGroups) int {
+	total := 0
+	lines, _ := areaLines(j, groups, sessionAreaDepth)
+	for _, n := range lines {
+		total += n
+	}
+	return total
+}
+
+// distinctAreas ranks the areas of the eligible source by their lines of
+// shipped code (without shipped code, by their files), with the areas cut
+// to the shallowest depth from sessionAreaDepth on that gives want of them,
+// else the deepest's. An area the record could not hold (not a path, or
+// credential-shaped) is left out.
+func distinctAreas(j analysis.Job, groups codeGroups, want int) []string {
+	var best []string
+	for depth := sessionAreaDepth; depth <= sessionAreaMaxDepth; depth++ {
+		rank, all := areaLines(j, groups, depth)
+		if len(rank) == 0 {
+			rank = all
+		}
+		out := make([]string, 0, len(rank))
+		for a := range rank {
+			if record.ValidSessionArea(a) {
+				out = append(out, a)
+			}
+		}
+		sort.Slice(out, func(x, y int) bool {
+			if rank[out[x]] != rank[out[y]] {
+				return rank[out[x]] > rank[out[y]]
+			}
+			return out[x] < out[y]
+		})
+		if len(out) > len(best) {
+			best = out
+		}
+		if len(best) >= want {
+			break
+		}
+	}
+	return best
+}
+
+// areaLines counts the shipped lines of each area at depth, and each area's
+// eligible files. A file that cannot be read counts no line.
+func areaLines(j analysis.Job, groups codeGroups, depth int) (lines, all map[string]int) {
+	lines, all = map[string]int{}, map[string]int{}
 	root, err := os.OpenRoot(j.Snapshot.SnapshotDir)
 	if err == nil {
 		defer root.Close()
 	}
-	total := 0
 	for _, k := range groups.order {
 		for _, e := range groups.files[k] {
-			a := sessionArea(e.Path)
+			a := sessionArea(e.Path, depth)
 			all[a]++
 			if root == nil || record.PathClass(e.Path) != "" || groups.secondary[e.Path] != "" || record.SourceKind(e.Path) != "code" || *e.Size > maxFileBytes {
 				continue
@@ -177,35 +239,20 @@ func shippedAreas(j analysis.Job, groups codeGroups) ([]string, int) {
 				n++
 			}
 			lines[a] += n
-			total += n
 		}
 	}
-	rank := lines
-	if len(rank) == 0 {
-		rank = all
-	}
-	out := make([]string, 0, len(rank))
-	for a := range rank {
-		out = append(out, a)
-	}
-	sort.Slice(out, func(x, y int) bool {
-		if rank[out[x]] != rank[out[y]] {
-			return rank[out[x]] > rank[out[y]]
-		}
-		return out[x] < out[y]
-	})
-	return out, total
+	return lines, all
 }
 
-// sessionArea is the directory of p cut to sessionAreaDepth levels ("."
-// for a file at the root).
-func sessionArea(p string) string {
+// sessionArea is the directory of p cut to depth levels ("." for a file at
+// the root).
+func sessionArea(p string, depth int) string {
 	d := path.Dir(p)
 	if d == "." {
 		return d
 	}
 	segs := strings.Split(d, "/")
-	return strings.Join(segs[:min(len(segs), sessionAreaDepth)], "/")
+	return strings.Join(segs[:min(len(segs), depth)], "/")
 }
 
 // sessionAttempt is one session of a task: its tool state, its replies and
@@ -235,9 +282,12 @@ func (s *roleStage) sessionTask(slot string) analysis.TaskResult {
 	if sc == nil || !choice.Direct() {
 		return result(domain.TaskFailed, reasonReviewPathChanged)
 	}
-	layout := sessionLayout(s.j, s.h.secondary())
+	layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
+	if err != nil {
+		return result(domain.TaskFailed, "review_input_unavailable")
+	}
 	i := -1
-	for k := range layout {
+	for k := range layout.sessions {
 		if record.SessionSlot(k) == slot {
 			i = k
 		}
@@ -245,7 +295,7 @@ func (s *roleStage) sessionTask(slot string) analysis.TaskResult {
 	if i < 0 {
 		return result(domain.TaskFailed, reasonSessionNotPlanned)
 	}
-	p := layout[i]
+	p := layout.sessions[i]
 	name := reviewpack.TextReview
 	if p.kind == record.SessionKindDocuments {
 		name = reviewpack.TextReviewDocs
@@ -273,7 +323,10 @@ func (s *roleStage) sessionTask(slot string) analysis.TaskResult {
 		Session: &record.Session{Key: slot, Kind: p.kind, ReviewPath: record.PathRef{Setting: choice.Setting, Path: choice.Path, Reason: choice.Reason},
 			Areas: areas, Limits: record.SessionLimits{TimeSeconds: int(SessionTime / time.Second), WrapUpPercent: explore.WrapUpPercent,
 				ToolCalls: profile.ToolCalls, Bytes: profile.Bytes, FollowupSeconds: int(SessionFollowup / time.Second)},
-			Findings: []record.SessionFinding{}, Candidates: []record.SessionCandidate{}}}
+			Findings: []record.SessionFinding{}, Candidates: []record.SessionCandidate{}, PlainWanted: layout.plainWanted, PlainPlanned: layout.plain}}
+	if layout.plain < layout.plainWanted {
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimSessionAreasFewer)
+	}
 	src := s.newExploreSource()
 	dir := filepath.Join(s.j.Scratch, "review.session."+slot)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -323,7 +376,10 @@ func (s *roleStage) runSession(sc SessionCaller, src *exploreSource, dir, msg, w
 	}
 	reply := sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: SessionTime})
 	out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, first), append(out.sent, len(msg))
-	out.early = opencode.ProviderReason(reply.Reason) && reply.Text == "" && reply.Usage == nil && state.Summary().Counts.Calls == 0
+	// Only a transient failure is tried again: an authentication failure or
+	// a model the provider does not serve fails the same way in a new
+	// session.
+	out.early = opencode.ProviderReason(reply.Reason) && opencode.TransientFailure(reply) && reply.Text == "" && reply.Usage == nil && state.Summary().Counts.Calls == 0
 	if limitReached(reply.Reason) && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
 		state.WrapUpNow()
 		f := sess.Send(s.ctx, opencode.Message{Text: follow, Explore: src, Tools: state, Timeout: SessionFollowup})
@@ -405,7 +461,11 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 			art, sess.Tools.LogSHA256 = &a, sum
 		}
 	}
-	outcome, reason := sessionOutcome(s.ctx, run, len(findings))
+	var sum explore.SessionSummary
+	if run.state != nil {
+		sum = run.state.Summary()
+	}
+	outcome, reason := sessionOutcome(s.ctx, run, len(findings), sum)
 	if outcome == record.SessionCompleted || outcome == record.SessionTimeLimit {
 		if outcome == record.SessionTimeLimit {
 			s.rec.Limitations = addLim(s.rec.Limitations, limSessionTimeLimit)
@@ -416,9 +476,11 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 }
 
 // sessionOutcome is the session's outcome from structured facts: the
-// replies' reasons and cleanup, the attempt's context and the accepted
-// submissions.
-func sessionOutcome(ctx context.Context, run sessionAttempt, findings int) (string, string) {
+// replies' reasons and cleanup, the attempt's context, the session's tool
+// summary and the accepted submissions. A session whose source reads failed
+// fails with that reason, and one that never read, searched or listed
+// fails with reasonSessionNoToolUse, whatever its answer said.
+func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum explore.SessionSummary) (string, string) {
 	switch {
 	case run.cleanup == executor.CleanupUncertain:
 		return record.SessionRecoveryRequired, "recovery_required"
@@ -428,6 +490,15 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int) (stri
 		return record.SessionFailed, "review_input_unavailable"
 	}
 	first := run.replies[0]
+	reached := first.Reason == "" || limitReached(first.Reason)
+	switch {
+	case first.Reason == "cancelled":
+		return record.SessionCancelled, "cancelled"
+	case reached && (sum.SourceFailed || slices.ContainsFunc(run.replies, func(r opencode.Reply) bool { return r.Reason == opencode.ReasonExplorationSourceFailed })):
+		return record.SessionFailed, opencode.ReasonExplorationSourceFailed
+	case reached && sum.Counts.Reads+sum.Counts.Searches+sum.Counts.Lists == 0:
+		return record.SessionFailed, reasonSessionNoToolUse
+	}
 	switch {
 	case first.Reason == "":
 		return record.SessionCompleted, ""
@@ -439,8 +510,6 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int) (stri
 			return record.SessionFailed, failureCode(run.replies[1].Reason, reasonSessionNothing)
 		}
 		return record.SessionFailed, first.Reason
-	case first.Reason == "cancelled":
-		return record.SessionCancelled, "cancelled"
 	}
 	return record.SessionFailed, failureCode(first.Reason, "model_unavailable")
 }
@@ -497,8 +566,7 @@ func (s *roleStage) sessionCandidates(run sessionAttempt, src *exploreSource, co
 				continue
 			}
 			byID[id] = len(sess.Candidates)
-			sess.Candidates = append(sess.Candidates, record.SessionCandidate{ID: id, Origin: record.OriginSession, Findings: []string{f.ID}, Title: f.Title,
-				Claim: f.Claim, Reason: f.Reason, Category: f.Category, Severity: f.Severity, Locations: f.Locations, State: record.ReviewStateUnreviewed})
+			sess.Candidates = append(sess.Candidates, record.SessionCandidate{ID: id, Origin: record.OriginSession, Findings: []string{f.ID}, State: record.ReviewStateUnreviewed})
 		}
 		return
 	}
@@ -520,7 +588,9 @@ func (s *roleStage) sessionCandidates(run sessionAttempt, src *exploreSource, co
 // finalTextCandidate is the candidate of one numbered item: its title
 // (bounded, one line) and its text, with the item's path:line citations
 // that name a file the session's tools may read (as written or, when one
-// snapshot path ends with it, by that ending) and lines within it.
+// snapshot path ends with it, by that ending), lines within it, and that
+// the session's own tools back (record.SessionLocation.Valid: the lines
+// overlap a read or hold a search hit of the session).
 func finalTextCandidate(it reviewanswer.Item, src *exploreSource, cov explore.Coverage) (record.SessionCandidate, bool) {
 	title := strings.Join(strings.Fields(it.Title), " ")
 	claim := strings.TrimSpace(it.Claim)
@@ -553,6 +623,9 @@ func finalTextCandidate(it reviewanswer.Item, src *exploreSource, cov explore.Co
 			continue
 		}
 		chk := explore.CheckCitation(cov, p, c.Start, end)
+		if !chk.Overlaps && !chk.SearchHit {
+			continue
+		}
 		locs = append(locs, record.SessionLocation{Path: p, StartLine: c.Start, EndLine: end, Overlaps: chk.Overlaps, Contained: chk.Contained,
 			SearchHit: chk.SearchHit, ResolvedBySuffix: suffix})
 		if len(locs) == record.MaxSessionLocations {
@@ -607,7 +680,7 @@ func (s *roleStage) endSession(log *analysis.ArtifactFile, outcome, reason strin
 	if log != nil {
 		res.Artifacts = append(res.Artifacts, *log)
 	}
-	b, err := record.Marshal(s.rec, expectStage(s.j, record.StageSession))
+	b, err := s.marshalSession()
 	if err == nil {
 		p := filepath.Join(s.j.Scratch, "review.session."+sess.Key+".json")
 		if err = os.WriteFile(p, bytes.TrimSpace(b), 0o600); err == nil {
@@ -627,4 +700,71 @@ func (s *roleStage) endSession(log *analysis.ArtifactFile, outcome, reason strin
 		return result(domain.TaskFailed, "review_record_invalid")
 	}
 	return res
+}
+
+// marshalSession encodes the session record. A record that is valid but
+// would not fit record.MaxBytes is not lost: the findings' claims and
+// reasons and the final-text candidates' claims are cut to
+// record.SessionCutText (Session.TextsCut), and while it still does not
+// fit the last findings and candidates are left out
+// (Session.FindingsDropped); titles, severities and locations of the rest
+// stay, and the record names the cut (record.LimSessionTextsCut).
+func (s *roleStage) marshalSession() ([]byte, error) {
+	want := expectStage(s.j, record.StageSession)
+	b, err := record.Marshal(s.rec, want)
+	if err == nil || record.Validate(s.rec, want) != nil {
+		return b, err
+	}
+	sess := s.rec.Session
+	sess.TextsCut = true
+	s.rec.Limitations = addLim(s.rec.Limitations, record.LimSessionTextsCut)
+	for i := range sess.Findings {
+		f := &sess.Findings[i]
+		f.Claim, f.Reason = cutSessionText(f.Claim), cutSessionText(f.Reason)
+	}
+	for i := range sess.Candidates {
+		if c := &sess.Candidates[i]; c.Origin == record.OriginSessionFinal {
+			c.Claim = cutSessionText(c.Claim)
+			if c.Reason != "" {
+				c.Reason = cutSessionText(c.Reason)
+			}
+		}
+	}
+	for {
+		if b, err = record.Marshal(s.rec, want); err == nil {
+			return b, nil
+		}
+		switch {
+		case len(sess.Findings) > 0:
+			last := sess.Findings[len(sess.Findings)-1].ID
+			sess.Findings = sess.Findings[:len(sess.Findings)-1]
+			sess.FindingsDropped++
+			kept := sess.Candidates[:0]
+			for _, c := range sess.Candidates {
+				c.Findings = slices.DeleteFunc(c.Findings, func(id string) bool { return id == last })
+				if c.Origin != record.OriginSession || len(c.Findings) > 0 {
+					kept = append(kept, c)
+				}
+			}
+			sess.Candidates = kept
+		case len(sess.Candidates) > 0:
+			sess.Candidates = sess.Candidates[:len(sess.Candidates)-1]
+			sess.FindingsDropped++
+		default:
+			return nil, err
+		}
+	}
+}
+
+// cutSessionText keeps the first record.SessionCutText bytes of a claim or
+// reason on a rune boundary.
+func cutSessionText(t string) string {
+	c, cut := clipUTF8(strings.TrimSpace(t), record.SessionCutText)
+	if !cut {
+		return t
+	}
+	if strings.TrimSpace(c) == "" {
+		return "…"
+	}
+	return c + "…"
 }
