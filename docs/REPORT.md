@@ -354,6 +354,44 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 - Markdown·HTML의 코드 분석 절과 웹 보고서 패널의 코드 분석 탭은 장부 다음에 "모델 직접 읽기" 단락으로 실행 전체의 수, 역할별 표, 거절 사유별 표를 보인다.
 - 직접 읽는 조사의 후속 조사 task는 `tasks_not_run.leads_replaced_by_exploration`으로 센다([단서 후속 조사](#단서-후속-조사)).
 
+### 직접 검토
+
+생성기 40부터 직접 검토 세션([검토](REVIEW.md#직접-검토-세션))이 계획된 실행의 보고서는 세션의 후보를 다시 확인([검토](REVIEW.md#후보-다시-확인)) 결과와 함께 AI 코드 검토 발견으로 싣는다. 이전 생성기는 세션 기록을 검증하고 제한 `direct_review_not_shown`만 실었고, 그 리비전은 저장된 그대로 읽히고 그려진다. 발췌 경로 실행을 이 생성기로 다시 만들면 생성기 번호(와 그것을 담은 입력 digest)와 아래 "먼저 확인할 항목"의 규칙 말고는 같다(`TestDirectReviewCompatibility`). [생성과 검증](../internal/report/review_direct.go) · [결정 A187](DECISIONS.md)
+
+- **발견.** 받은 세션(`completed`, `time_limit`)의 후보마다 발견 하나다. ID는 `review_` + 후보 ID(`sc_…`)이고, 같은 후보를 여러 세션이 냈으면 한 발견에 그 세션들(`recheck.sessions`)을 적는다. 글은 가장 앞 slot의 세션이 제출한 것이다. 제목·주장·이유·범주·심각도는 모델이 제출한 값 그대로이며 측정한 사실이 아니다(심각도 이유 "AI가 매긴 심각도입니다."). 위치는 제출한 줄 범위이고 근거 발췌가 붙는다.
+- **다시 확인 결과(`findings[].recheck`).** `outcome`, `runs_done`(답으로 끝난 실행), `runs_planned`(slot이 필요로 한 실행: 둘, 첫 실행이 반박하면 하나, slot 밖이면 0), `refuting_evidence_ids`, `questions`, `sessions`다.
+
+| `outcome` | 뜻 | 검증 상태 | 목록 |
+|---|---|---|---|
+| `supported` | 두 실행 모두 주장이 선다고 답했다 | `supported`(문제 의심) | 기본 목록, 먼저 확인할 항목 |
+| `refuted` | 한 실행이 그 실행이 읽은 코드를 인용해 반박했다 | `refuted` | 참고 `recheck_refuted`(다시 확인: 문제 아님) |
+| `inconclusive` | 두 실행 모두 답했지만 함께 서지 않았다 | `inconclusive` | 참고 `recheck_inconclusive`(다시 확인: 판단 보류) |
+| `not_rechecked` | slot이 답 없이 끝났다(실패, 취소, 정리 불확실, 쓸 수 없는 기록) | `unreviewed` | 참고 `recheck_not_done`(다시 확인 못 함) |
+| `not_run` | slot 한도(30) 밖이거나 단계 시간 한도로 시작하지 않았다 | `unreviewed` | 참고 `recheck_not_done`(다시 확인 못 함) |
+
+  - 아무것도 지우지 않는다. 시험·예제 코드의 후보는 반박되지 않았으면 다른 결과처럼 `test_or_example_code`다.
+  - 반박된 발견은 반박한 실행의 유효한 인용 줄을 근거(`counterevidence_ids`, `refuting_evidence_ids`)로 싣고 화면이 그 줄의 코드를 보인다. 80줄을 넘는 인용은 기록에 발췌가 없어 경로와 줄 범위만 보인다. `questions`는 반박한 실행의 질문(모델 글)이고 코드 미포함 내보내기에는 없다. 근거 글(`reason_text`)은 싣지 않는다.
+  - 기록이 없는 후보는 계획한 slot마다 기록이 있으면 slot 밖(`not_run`)이고, 기록 없이 끝난 slot이 있으면 어느 후보였는지 알 수 없어 `not_rechecked`다(둘 다 "다시 확인 못 함"). 시간 한도로 시작하지 않은 slot(`budget_exhausted`)은 `not_run`으로 센다.
+  - 식별(fp2)은 후보 ID에서 만든다. 제목과 위치가 같으면 실행이 달라도 같은 발견으로 비교한다.
+- **수(`code_review`).** 상태와 통계의 유일한 원천이고 읽기 검증이 발견과 다시 대조한다.
+  - `review_path`: 실행한 경로와 이유(`setting`, `path`, `reason`). `auto`가 골랐으면 그 이유다.
+  - `sessions`: `planned`(세션 작업 수), `accepted`(= `completed` + `time_limit`), `completed`, `time_limit`, `failed`, `cancelled`, `recovery_required`, `not_run`. 여섯 결과의 합이 `planned`다. 기록 없이 끝난 작업은 작업 상태로 센다. 시작하지 않은 작업(`skipped_policy`, `unsupported`, `budget_exhausted`)은 `not_run`이고 사유는 작업의 사유다. 취소면 `cancelled`, 그 밖은 `failed`다.
+  - `recheck`: `candidates`(받은 세션의 서로 다른 후보), `planned`(후보가 있던 slot, 30 이하; `no_recheck_candidate`로 건너뛴 slot은 계획이 아니다), `answered`, `supported`, `refuted`, `inconclusive`, `not_rechecked`, `not_run`(다섯 결과의 합이 `candidates`), `runs_planned`, `runs_answered`, `runs_failed`.
+  - 계획한 분석 중 받은 결과로 끝난 비율은 (`sessions.accepted` + `recheck.runs_answered`) / (`sessions.planned` + `recheck.runs_planned`)로 글 없이 계산한다.
+  - 기록이 없는 후보는 다시 확인의 slot 순서(심각도 높음·보통·낮음·그 밖, 세션이 낸 순서, ID)로 자기 slot을 찾는다. 계획한 slot 밖이거나 slot이 시작 전에 시간 한도로 멈췄으면 `not_run`, slot이 쓸 수 있는 기록 없이 끝났으면 `not_rechecked`다.
+  - `session_list`: 세션마다 slot, 종류, 결과·사유, 시간 한도, 시작 영역, 도구 호출·읽기·검색·제출 수, 후보 수, 잘라 뺀 발견 수.
+- **분석 공백.** 직접 경로에는 역할 작업이 없으므로 "AI 검토 작업이 계획되지 않음"을 남기지 않는다. 결과를 받지 못한 세션마다 공백 하나다(`session_failed`, `session_cancelled`, `session_recovery_required`, `session_not_run`, 주제는 세션 작업 키). 모델에 소스를 보내도록 승인되지 않아 AI 검토를 요청하지 않은 실행처럼 AI 검토가 돌지 않았으면 이 공백은 공백 수에 들지 않는다.
+- **먼저 확인할 항목.** 이 생성기부터 참고로 간 발견(`findings[].reference`가 있는 것)은 문제 의심(`supported`)이어도 조치 항목 수(`actionable_findings`)와 먼저 확인할 항목(`priorities`)에 들지 않고 결론을 정하지 않는다. 시험·예제 코드만 근거로 든 문제 의심이 그렇다. 이전 생성기의 리비전은 그때 규칙대로 센다(`ComputeSummaryAt`).
+- **AI 검토 상태.** 계획한 세션이 모두 받아지고 계획한 slot이 모두 답으로 끝나면 `performed`, 받은 세션이 하나라도 있으면 `partial`(`required_review_incomplete`), 없으면 `not_performed`(`review_results_not_accepted`)다. slot 밖의 후보는 한계 `recheck_candidates_over_limit`이고 그것만으로 `partial`이 되지 않는다. 모델이 없는 실행은 그대로 `not_requested`다. 보고서 상태와 결론 규칙은 그대로이므로 판단 보류·다시 확인 못 함 후보와 미검토 도구 결과가 남으면 먼저 확인할 항목이 없을 때 결론은 보류다.
+- **AI가 읽은 범위(`session_coverage`).** 발췌 경로의 모듈별 검토 장부 대신이다. 세션 도구 기록(기록이 SHA-256으로 가리킨 것)에서 파일마다 읽기가 보낸 줄 범위(합침)와 읽은 세션, 검색 줄만 보인 파일 수, 어느 세션도 읽지 않은 출하 코드 파일(정렬, 200개까지 이름, 수는 전부)을 싣는다. 보낸 것만 말하고 "이해함"이나 "검토함"을 말하지 않는다. 도구를 쓴 세션의 기록이 없거나 잘렸으면 `complete: false`, 읽지 않은 파일을 적지 않고 한계 `session_coverage_incomplete`를 남긴다.
+- **모델에 노출한 파일(`llm_exposed_files`).** 세션과 다시 확인의 도구 기록에서 읽기가 보낸 파일과 검색 결과에 줄이 나온 파일의 합집합이다. 도구를 쓴 작업의 기록이 온전하지 않으면 모름(null)이다. 다시 확인 작업은 지금 도구 기록을 남기지 않으므로 실행이 도구를 썼으면 모름이다.
+- **다른 절.** 문서 절은 플랫폼의 문서 목록과 문서 대조 세션의 발견, 환경 절은 플랫폼 탐색만, 도구 진단은 AI 분류 없는 도구 결과다. 세션과 다시 확인의 호출은 `coverage.review_calls`에 역할 `session`·`recheck`와 작업 키로 오른다.
+- **화면과 내보내기.** 웹 화면, HTML·Markdown 보고서(전체·요약)와 PR 댓글이 같은 말로 보인다. [보고서 문구](../internal/report/messages_ko.go) · [화면 문구](../web/src/locales/report-ko.ts)
+  - 발견마다 다시 확인 결과("다시 확인: 문제 의심", 확인한 실행 수, 찾은 AI 코드 검토 순번)를 보인다. 반박된 발견은 다시 확인한 질문과 문제가 아니라는 근거로 든 줄을 보인다. 참고 이유는 "다시 확인: 문제 아님", "다시 확인: 판단 보류", "다시 확인 못 함"이다.
+  - 코드 분석 절은 역할 표 대신 실행한 경로("AI가 저장소를 직접 읽음"), 세션과 다시 확인의 수, AI 코드 검토 목록(순번, 종류, 결과, 시간 한도, 도구 사용, 찾은 문제), "AI가 읽은 범위"(읽은 제품 코드 파일 수와 줄, 파일별 읽은 줄, 읽지 않은 파일)를 보인다. 세션의 실제 걸린 시간은 기록에 없어 시간 한도만 보인다. 읽지 않은 파일은 200개까지 이름을 적고 나머지는 "외 N개"로 센다. AI 검토를 요청하지 않은 실행(예: 소스 미승인)은 이 부분을 그리지 않는다.
+  - JSON 내보내기는 위 필드를 그대로 싣고, 코드 미포함 내보내기는 `questions`만 뺀다.
+  - PR 댓글은 찾은 문제 수를 다시 확인 결과별로 한 줄에 적고, 목록의 발견마다 다시 확인 결과를 적는다. 참고로 간 발견은 세기만 하고 나열하지 않는다. 결과를 받은 세션이 없으면 그 줄이 없고, 화면과 보고서는 AI 검토를 하지 못했다는 줄 아래에 세션 표를 남긴다.
+
 ### 조사 분리와 보충 후보
 
 비교 후보 스위치([검토](REVIEW.md#조사-분리와-보충-후보))를 하나라도 켠 실행의 보고서는 `coverage.ai_review.review_options`(켠 이름의 정렬된 목록)와 코드 분석 절의 `review_options`를 싣는다. 모두 끈 실행에는 두 필드가 없어 보고서가 그대로이고, 보고서 생성기는 34 그대로다(새 필드는 지금의 생성기가 받지 않던 기록 필드에만 있다). [생성과 검증](../internal/report/review_options.go)
@@ -504,7 +542,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 |---|---|
 | `performed` | 필수 검토 task가 하나 이상이고 모두 수락됐다. |
 | `partial` | 일부만 수락됐다(`reason: required_review_incomplete`). |
-| `not_performed` | 필수 검토 task가 계획되지 않았거나(`review_tasks_not_planned`) 수락된 것이 없다(`review_results_not_accepted`). 직접 경로의 세션만 있는 실행은 이유가 `direct_review_not_shown`이고 같은 제한을 싣는다. 이 빌더는 세션의 후보와 다시 확인 결과를 아직 보여 주지 않고 두 기록을 검증해 제한만 싣는다([직접 검토 세션](REVIEW.md#직접-검토-세션), [후보 다시 확인](REVIEW.md#후보-다시-확인)). |
+| `not_performed` | 필수 검토 task가 계획되지 않았거나(`review_tasks_not_planned`) 수락된 것이 없다(`review_results_not_accepted`). 생성기 39의 직접 경로 실행은 이유가 `direct_review_not_shown`이었다. 생성기 40부터 직접 경로는 세션과 다시 확인의 수로 정한다([직접 검토](#직접-검토)). |
 | `not_requested` | 생성기 39부터: 이 실행은 AI 검토를 요청하지 않았다(모델 없음 또는 소스 미승인, 위 조건). 사유는 없다. 생성기 38 이하는 쓰지 않았다. |
 
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.
@@ -584,6 +622,9 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
 | `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다. 아래 [코드 정리](#compiler-version-and-tidy-up) 목록을 본다. |
 | `unreviewed` | 미검토 | 검증이 닿지 않은 AI 후보다. |
+| `recheck_refuted` | 다시 확인: 문제 아님 | 생성기 40부터. 다시 확인이 반박한 직접 검토 발견이다([직접 검토](#직접-검토)). |
+| `recheck_inconclusive` | 다시 확인: 판단 보류 | 생성기 40부터. 다시 확인이 판단을 보류한 직접 검토 발견이다. |
+| `recheck_not_done` | 다시 확인 못 함 | 생성기 40부터. 다시 확인하지 못한 직접 검토 발견이다(slot 밖, 시간 한도, 답 없이 끝난 slot). |
 
 <a id="compiler-version-and-tidy-up"></a>
 

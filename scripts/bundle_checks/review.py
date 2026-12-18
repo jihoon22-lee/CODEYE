@@ -1273,7 +1273,8 @@ def check_recheck_record_example(validators: dict) -> int:
         for r in k["runs"]:
             ensure(r["tools"]["submissions"] == 0, "a submission in a recheck session")
             tools = r["tools"]
-            ensure(r["outcome"] == "failed" or tools["reads"] + tools["searches"] + tools["lists"] > 0, "an answer without tool use")
+            ensure(r["outcome"] == "failed" or r["code_lines_served"] > 0, "an answer without code served")
+            ensure(r["code_lines_served"] == 0 or tools["served"] > 0, "lines served without a served call")
             ensure(not r.get("answers_budget_cut") or r.get("answers_cut"), "a budget cut without cut answers")
             budget_cut = budget_cut or bool(r.get("answers_budget_cut"))
             ensure(r["outcome"] != "refuted" or any(c["valid"] for c in r["citations"]), "refutation without a valid citation")
@@ -1316,7 +1317,7 @@ def check_recheck_record_example(validators: dict) -> int:
     bad("a third run", lambda d: d["recheck"]["runs"].append(copy.deepcopy(d["recheck"]["runs"][0])))
     bad("a session step on a recheck call", lambda d: d["calls"][0].update(session_step="first"))
     bad("a submission in a recheck session", lambda d: d["recheck"]["runs"][0]["tools"].update(submissions=1))
-    bad("an answered run without tool use", lambda d: d["recheck"]["runs"][1]["tools"].update(reads=0, searches=0, lists=0), static_doc)
+    bad("an answered run without code served", lambda d: d["recheck"]["runs"][1].update(code_lines_served=0), static_doc)
     bad("a budget cut the limitations do not name", lambda d: d["limitations"].remove("recheck_answers_budget_cut"), static_doc)
     bad("a candidate target on a static slot", lambda d: d["recheck"].update(slot="r001"), static_doc)
     bad("a session record upstream of a static slot",

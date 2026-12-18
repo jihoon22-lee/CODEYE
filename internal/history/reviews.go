@@ -123,7 +123,7 @@ func (o *Overlay) SetIssues(issues map[string]IssueLink) {
 
 // Counts are the summary counts of one revision under one disposition view.
 // They are recomputed with report.ComputeSummary, so they follow the same
-// rules as the stored summary.
+// rules as the stored summary of the revision's builder.
 type Counts struct {
 	Total      int `json:"total_findings"`
 	Actionable int `json:"actionable_findings"`
@@ -132,8 +132,8 @@ type Counts struct {
 	Hidden     int `json:"hidden_findings"`
 }
 
-func countsOf(findings []report.Finding, obs []report.Observation) Counts {
-	s := report.ComputeSummary(findings, obs)
+func countsOf(builder string, findings []report.Finding, obs []report.Observation) Counts {
+	s := report.ComputeSummaryAt(builder, findings, obs)
 	return Counts{Total: s.TotalFindings, Actionable: s.ActionableFindings, Pending: s.PendingCandidates, Refuted: s.RefutedFindings, Hidden: s.HiddenFindings}
 }
 
@@ -219,7 +219,7 @@ func ApplyReviews(c *Comparison, cur Side, reviews map[string]Review, now time.T
 		current[i] = g
 		o.Findings = append(o.Findings, v)
 	}
-	o.Summary.AtPublication = countsOf(cur.Report.Findings, cur.Report.Observations)
-	o.Summary.Current = countsOf(current, cur.Report.Observations)
+	o.Summary.AtPublication = countsOf(cur.Report.Builder.Version, cur.Report.Findings, cur.Report.Observations)
+	o.Summary.Current = countsOf(cur.Report.Builder.Version, current, cur.Report.Observations)
 	return o
 }

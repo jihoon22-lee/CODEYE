@@ -71,7 +71,21 @@ export type Finding = {
   // the verification record's, but the lines it rests on are not visible.
   // The Go renderers add the same note (citedTextAbsent).
   citedTextAbsent?: true;
+  // What the recheck did with a direct review finding's candidate (builder
+  // 40, findings[].recheck): the outcome, runs, the evidence IDs of the lines
+  // a refuting run cited, its questions (absent in a code-free export) and
+  // the sessions that found it.
+  recheck?: FindingRecheck;
 };
+export type FindingRecheck = { outcome: string; runsDone: number; runsPlanned: number; refuting: string[]; questions: string[]; sessions: string[] };
+const RECHECK_OUTCOMES = ['supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run'];
+function findingRecheck(v: unknown, builder: unknown): FindingRecheck {
+  const x = object(v);
+  const outcome = str(x.outcome);
+  if (!(typeof builder === 'string' && Number(builder) >= 40) || !RECHECK_OUTCOMES.includes(outcome)) invalid();
+  return { outcome, runsDone: count(x.runs_done), runsPlanned: count(x.runs_planned), refuting: array(x.refuting_evidence_ids, str),
+    questions: array(x.questions ?? [], str), sessions: array(x.sessions, str) };
+}
 export type MergedFinding = {
   id: string;
   task: string;
@@ -446,6 +460,7 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown, inclu
     ...(f.merged_findings == null ? {} : { merged: mergedFindings(f.merged_findings, str(f.id), builder) }),
     ...(f.change_relation == null ? {} : { changeRelation: changeRelation(f.change_relation, builder) }),
     ...(f.change_relation_from == null ? {} : { changeRelationFrom: str(f.change_relation_from) }),
+    ...(f.recheck == null ? {} : { recheck: findingRecheck(f.recheck, builder) }),
   });
 }
 
@@ -490,7 +505,7 @@ function mergedFindings(v: unknown, id: string, builder: unknown): NonNullable<F
 
 // The reference reasons (internal/report/grade.go), in the order a reader sees them.
 export const REFERENCE_REASONS = ['test_or_example_code', 'compiler_version_differs', 'repository_turned_off', 'extra_check', 'tidy_up', 'tool_low_severity', 'deprecated_api', 'noisy_rule',
-  'less_complex', 'not_a_problem', 'merged_into_ai_item', 'unreviewed'] as const;
+  'less_complex', 'not_a_problem', 'merged_into_ai_item', 'unreviewed', 'recheck_refuted', 'recheck_inconclusive', 'recheck_not_done'] as const;
 export const AREAS = ['static_analysis', 'structure', 'duplication', 'secrets', 'code_review'] as const;
 export const graded = (builder: unknown) => typeof builder === 'string' && /^(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(builder);
 // The graded fields are read only from builder 36 on; the server's reader refuses them in an

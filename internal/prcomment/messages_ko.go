@@ -27,6 +27,8 @@ var messages = map[string]string{
 	"omitted":                 "댓글에서 생략한 발견은 %d건입니다.",
 	"cut":                     "(길이 제한으로 줄였습니다.)",
 	"finding_link":            "보고서에서 보기",
+	"direct":                  "AI 코드 검토가 찾은 문제 %d건: 문제 의심 %d · 참고(다시 확인: 문제 아님 %d · 판단 보류 %d · 다시 확인 못 함 %d)",
+	"recheck":                 "%s (확인 %d번 중 %d번 답함)",
 	"on_lines":                "변경 줄에 댓글",
 	// The repository settings file (docs/DECISIONS.md A114).
 	"settings_applied":     "기준 커밋 %s의 저장소 설정 파일(.codeye.yml)을 적용했습니다. 변경 파일 %d개를 분석에서 뺐고, 도구 진단 %d건을 보고서에서 뺐습니다.",

@@ -22,8 +22,10 @@ import (
 // staticRecheckItems reads every planned analyzer task's observations
 // artifact and returns the rows the report shows first in recheck order,
 // with the upstream entry of every analyzer task and the number of rows left
-// out because the secrets screen withholds their file from the model: no
-// session could read it, so they are not rechecked and keep their place.
+// out because the session's tools would refuse to read their file (the
+// secrets screen withholds it, its path looks like a credential, or another
+// gate of the read tool refuses it): no session could read it, so they are
+// not rechecked and keep their place.
 func (s *roleStage) staticRecheckItems() ([]recheckItem, []record.Upstream, int, error) {
 	full := s.fullJob()
 	plan, err := s.h.Static.Plan(s.ctx, full)
@@ -31,6 +33,20 @@ func (s *roleStage) staticRecheckItems() ([]recheckItem, []record.Upstream, int,
 		return nil, nil, 0, err
 	}
 	withheld := 0
+	// The read tool's own gates decide which files a session can read.
+	src := s.newExploreSource()
+	readable := map[string]bool{}
+	canRead := func(p string) (bool, error) {
+		if ok, seen := readable[p]; seen {
+			return ok, nil
+		}
+		_, refused, err := src.Lines(p)
+		if err != nil {
+			return false, err
+		}
+		readable[p] = refused == ""
+		return readable[p], nil
+	}
 	files := s.fullEntries()
 	lookup := func(p string) (string, bool) { e, ok := files[p]; return e.SHA256, ok }
 	// The configuration record the report grades with: the run records it
@@ -57,7 +73,11 @@ func (s *roleStage) staticRecheckItems() ([]recheckItem, []record.Upstream, int,
 		u.State, u.SHA256 = record.UpstreamAccepted, digestOf(b)
 		ups = append(ups, u)
 		for _, r := range rows {
-			if s.secretFiles()[r.Path] {
+			ok, err := canRead(r.Path)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			if !ok {
 				withheld++
 				continue
 			}

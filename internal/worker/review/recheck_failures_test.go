@@ -28,6 +28,10 @@ func TestRecheckRunFailures(t *testing.T) {
 		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 16})
 		return opencode.Reply{Reason: opencode.ReasonExplorationBudget}
 	}
+	refusedRead := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "missing.go", "start_line": 1, "end_line": 5})
+		return answered("1. 읽었다 — missing.go:1")
+	}
 	budget := func(func(string, any) string, opencode.Message) opencode.Reply {
 		return opencode.Reply{Reason: opencode.ReasonExplorationBudget}
 	}
@@ -51,6 +55,13 @@ func TestRecheckRunFailures(t *testing.T) {
 				if len(rec.Recheck.Runs) != 2 || one.Outcome != record.RunFailed || one.Failure != record.RecheckNoToolUse || one.Answered != "" || one.Retried ||
 					rec.Recheck.Runs[1].Outcome != record.RunStands {
 					t.Fatalf("%+v", rec.Recheck.Runs)
+				}
+			}},
+		{name: "refused read only", rest: cat([][]sessionStep{{askQuestions}, {refusedRead, concludes(stands)}}, runOf(stands)), outcome: record.RecheckNotRechecked,
+			check: func(t *testing.T, rec record.Record) {
+				one := rec.Recheck.Runs[0]
+				if one.Outcome != record.RunFailed || one.Failure != record.RecheckNoToolUse || one.CodeLinesServed != 0 || one.Tools.Reads != 1 || one.Tools.Refused != 1 {
+					t.Fatalf("%+v", one)
 				}
 			}},
 		{name: "answers budget cut", rest: cat([][]sessionStep{{askQuestions}, {budgetAnswers, concludes(stands)}}, runOf(stands)), outcome: record.RecheckSupported,
@@ -128,6 +139,10 @@ func TestRecheckRecordToolUseRules(t *testing.T) {
 			r.Recheck.Runs[0].AnswersCut, r.Recheck.Runs[0].AnswersBudgetCut = true, true
 		},
 		"limitation without budget cut": func(r *record.Record) { r.Limitations = append(r.Limitations, record.LimRecheckAnswersBudgetCut) },
+		"answered without code served":  func(r *record.Record) { r.Recheck.Runs[1].CodeLinesServed = 0 },
+		"lines served without a served call": func(r *record.Record) {
+			r.Recheck.Runs[0].Tools.Served, r.Recheck.Runs[0].Tools.Refused = 0, r.Recheck.Runs[0].Tools.Calls
+		},
 		"answered run without calls": func(r *record.Record) {
 			r.Calls = slices.DeleteFunc(r.Calls, func(c record.Call) bool { return c.Run == 2 })
 		},
@@ -206,5 +221,31 @@ func TestDirectPathWithoutSessionSaysSo(t *testing.T) {
 	}
 	if said == 0 {
 		t.Fatal("no record says the direct path planned no session")
+	}
+}
+
+// TC-1556: a run the tool budget cut, then a cancelled attempt: the record
+// still names the cut and is written.
+func TestRecheckBudgetCutThenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	budgetAnswers := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 16})
+		return opencode.Reply{Reason: opencode.ReasonExplorationBudget}
+	}
+	cancelling := func(func(string, any) string, opencode.Message) opencode.Reply {
+		cancel()
+		return answered(stands)
+	}
+	c, j, _ := recheckSetup(t, [][]sessionStep{oneSession("Forward retries once too often", "medium")},
+		[][]sessionStep{{askQuestions}, {budgetAnswers, cancelling}})
+	h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}
+	s := &roleStage{h: h, ctx: ctx, j: j.ReviewView(), full: &j, task: "review.recheck.r001", role: record.StageRecheck, screen: screenSecrets(t.Context(), h.Static, j)}
+	if r := s.recheckTask("r001"); r.Status != domain.TaskCancelled || len(r.Artifacts) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	rec := readRecheck(t, j, "r001")
+	if rec.Recheck.Outcome != record.RecheckCancelled || !rec.Recheck.Runs[0].AnswersBudgetCut || !slices.Contains(rec.Limitations, record.LimRecheckAnswersBudgetCut) {
+		t.Fatalf("%+v %v", rec.Recheck, rec.Limitations)
 	}
 }

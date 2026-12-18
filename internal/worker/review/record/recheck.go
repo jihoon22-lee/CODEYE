@@ -200,8 +200,9 @@ type RecheckCitation struct {
 // failure (the calls of both tries are in the record). AnswersCut: the
 // answers step hit its limit (its time, or with AnswersBudgetCut the
 // session's tool budget) and the comparison carried the answers-limit text.
-// A run whose session never read, searched or listed is failed
-// (RecheckNoToolUse) whatever it answered. Followups are the follow-up
+// CodeLinesServed is the lines of code the answering session's tools served
+// (read ranges and search hit lines); a run whose session served none is
+// failed (RecheckNoToolUse) whatever it answered. Followups are the follow-up
 // steps the run sent, in order.
 // QuestionCount is the question lines of the question call's last answer;
 // Questions those of them the record keeps (screened, bounded).
@@ -215,6 +216,7 @@ type RecheckRun struct {
 	Retried           bool              `json:"retried,omitempty"`
 	AnswersCut        bool              `json:"answers_cut,omitempty"`
 	AnswersBudgetCut  bool              `json:"answers_budget_cut,omitempty"`
+	CodeLinesServed   int               `json:"code_lines_served"`
 	Followups         []string          `json:"followups"`
 	QuestionCount     int               `json:"question_count"`
 	Questions         []RecheckQuestion `json:"questions"`
@@ -464,8 +466,10 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 		return invalid("recheck tool summary")
 	case run.AnswersBudgetCut && !run.AnswersCut:
 		return invalid("recheck answers cut")
-	case run.Outcome != RunFailed && run.Tools.Reads+run.Tools.Searches+run.Tools.Lists == 0:
-		return invalid("recheck answer without tool use")
+	case run.CodeLinesServed < 0 || run.CodeLinesServed > 0 && run.Tools.Served == 0 || run.Tools.FilesRead > 0 && run.CodeLinesServed == 0:
+		return invalid("recheck lines served")
+	case run.Outcome != RunFailed && run.CodeLinesServed == 0:
+		return invalid("recheck answer without code served")
 	}
 	last := -1
 	for _, f := range run.Followups {

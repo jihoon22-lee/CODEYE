@@ -1,6 +1,8 @@
 package review
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -154,5 +156,39 @@ func TestDirectRunReportWithStaticRecheck(t *testing.T) {
 		if strings.HasPrefix(lim, "artifact_rejected:review") || strings.HasPrefix(lim, "unrecognized_artifact") {
 			t.Fatalf("limitation %s", lim)
 		}
+	}
+}
+
+// TC-1567: a row on a path the read tool refuses for its shape (it looks
+// like a credential) takes no slot either and counts in withheld_rows.
+func TestStaticRecheckSkipsRefusedPaths(t *testing.T) {
+	name := "sk-" + "abcdefghijklmnopqrstu.go"
+	j := modulesJob(t, func(root string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("package gateway\n\nfunc unused() {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	obs := func(j analysis.Job) []govet.Observation {
+		out := gatewayObservation(j)
+		o := out[0]
+		loc := *o.Location
+		loc.Path, loc.StartLine, loc.EndLine = name, 3, 3
+		for _, e := range j.Snapshot.Manifest.Entries {
+			if e.Path == name {
+				loc.BlobSHA256 = e.SHA256
+			}
+		}
+		p := name
+		o.Path, o.Location, o.ID, o.RawMessage = &p, &loc, "obs_00000000000000000098", "synthetic diagnostic on a credential-shaped path"
+		return append(out, o)
+	}
+	h := Handler{Static: vetStub{obs: obs}, Caller: &sessionCaller{t: t, choice: staticChoice}}
+	if r := h.Static.Run(t.Context(), j, analysis.TaskSpec{Key: "go-vet"}, nil); r.Status != domain.TaskSucceeded {
+		t.Fatalf("%+v", r)
+	}
+	s := &roleStage{h: h, ctx: t.Context(), j: j.ReviewView(), full: &j, task: "review.recheck.o001", role: record.StageRecheck, screen: screenSecrets(t.Context(), h.Static, j)}
+	items, _, withheld, err := s.staticRecheckItems()
+	if err != nil || withheld != 1 || len(items) != 1 || items[0].path != "gateway.go" {
+		t.Fatalf("%d withheld, items %+v %v", withheld, items, err)
 	}
 }

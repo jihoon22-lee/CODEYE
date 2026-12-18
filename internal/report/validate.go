@@ -389,6 +389,9 @@ func validateReport(r Report, x *rules) error {
 	if err := validateMergedFindings(r, x); err != nil {
 		return err
 	}
+	if err := validDirectReview(r); err != nil {
+		return err
+	}
 	return validateSections(r, x)
 }
 
@@ -767,6 +770,13 @@ func project(r Report, includeCode bool, sensitive func([]byte) bool) Report {
 				m.Fingerprint, m.FingerprintBasis = "", nil
 				g.MergedFindings[j] = m
 			}
+		}
+		if x := f.Recheck; x != nil {
+			// The recheck's questions are model text.
+			copy := *x
+			copy.Questions = nil
+			copy.RefutingEvidenceIDs, copy.Sessions = slices.Clone(x.RefutingEvidenceIDs), slices.Clone(x.Sessions)
+			g.Recheck = &copy
 		}
 		if x := f.LeadRefinement; x != nil {
 			// The original title is model text like the title.

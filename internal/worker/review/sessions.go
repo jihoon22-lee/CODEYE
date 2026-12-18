@@ -50,8 +50,8 @@ const (
 	reasonReviewPathChanged = "review_path_changed"
 	reasonSessionNotPlanned = "session_not_planned"
 	reasonSessionNothing    = "session_no_result"
-	// reasonSessionNoToolUse: the session never read, searched or listed
-	// the snapshot.
+	// reasonSessionNoToolUse: the session's tools never served a line of
+	// code (codeLinesServed): no read was served and no search showed a line.
 	reasonSessionNoToolUse = "session_no_tool_use"
 	// reasonPathNoSession: the direct path was chosen, but the snapshot held
 	// nothing a session could read, so the excerpt path's roles ran.
@@ -280,6 +280,23 @@ func areaLines(groups codeGroups, counted map[string]int, depth int) (lines, all
 	return lines, all
 }
 
+// codeLinesServed is the lines of code a session's tools served: the lines
+// of its reads' served ranges and the lines its searches showed. A call the
+// server refused, a listing and a search without a hit serve none; a session
+// (or a recheck's answering session) that served none never read code.
+func codeLinesServed(cov explore.Coverage) int {
+	n := 0
+	for _, f := range cov.Served {
+		for _, r := range f.Ranges {
+			n += r.End - r.Start + 1
+		}
+	}
+	for _, f := range cov.Hits {
+		n += len(f.Lines)
+	}
+	return n
+}
+
 // sessionArea is the directory of p cut to depth levels ("." for a file at
 // the root).
 func sessionArea(p string, depth int) string {
@@ -504,7 +521,7 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 	if run.state != nil {
 		sum = run.state.Summary()
 	}
-	outcome, reason := sessionOutcome(s.ctx, run, len(findings), sum)
+	outcome, reason := sessionOutcome(s.ctx, run, len(findings), sum, cov)
 	if outcome == record.SessionCompleted || outcome == record.SessionTimeLimit {
 		if outcome == record.SessionTimeLimit {
 			s.rec.Limitations = addLim(s.rec.Limitations, limSessionTimeLimit)
@@ -516,10 +533,10 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 
 // sessionOutcome is the session's outcome from structured facts: the
 // replies' reasons and cleanup, the attempt's context, the session's tool
-// summary and the accepted submissions. A session whose source reads failed
-// fails with that reason, and one that never read, searched or listed
-// fails with reasonSessionNoToolUse, whatever its answer said.
-func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum explore.SessionSummary) (string, string) {
+// summary and coverage and the accepted submissions. A session whose source
+// reads failed fails with that reason, and one whose tools served no line of
+// code fails with reasonSessionNoToolUse, whatever its answer said.
+func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum explore.SessionSummary, cov explore.Coverage) (string, string) {
 	switch {
 	case run.cleanup == executor.CleanupUncertain:
 		return record.SessionRecoveryRequired, "recovery_required"
@@ -535,7 +552,7 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 		return record.SessionCancelled, "cancelled"
 	case reached && (sum.SourceFailed || slices.ContainsFunc(run.replies, func(r opencode.Reply) bool { return r.Reason == opencode.ReasonExplorationSourceFailed })):
 		return record.SessionFailed, opencode.ReasonExplorationSourceFailed
-	case reached && sum.Counts.Reads+sum.Counts.Searches+sum.Counts.Lists == 0:
+	case reached && codeLinesServed(cov) == 0:
 		return record.SessionFailed, reasonSessionNoToolUse
 	}
 	switch {

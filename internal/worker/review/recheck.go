@@ -337,11 +337,12 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 		}
 		s.rec.Recheck.Runs = append(s.rec.Recheck.Runs, run.rec)
 		s.rec.Evidence = append(s.rec.Evidence, run.evidence...)
-		if cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
-			break
-		}
+		// The record names every run the budget cut, whatever ends the slot.
 		if run.rec.AnswersBudgetCut {
 			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckAnswersBudgetCut)
+		}
+		if cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
+			break
 		}
 		if n == 1 && run.rec.Outcome == record.RunRefuted {
 			s.rec.Recheck.SecondRunSkipped = true
@@ -501,6 +502,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		out.rec.Tools = record.SessionTools{Calls: c.Calls, Reads: c.Reads, Searches: c.Searches, Lists: c.Lists, Submissions: c.Submissions, Unknown: c.Unknown,
 			Served: c.Served, Refused: c.Refused, OverBudget: c.OverBudget, Bytes: c.Bytes, FilesRead: len(sum.Served), WrapUpCall: sum.WrapUpCall,
 			Exhausted: sum.Exhausted, LogCut: sum.LogCut, Digest: sum.Digest}
+		out.rec.CodeLinesServed = codeLinesServed(state.Coverage())
 		if err := state.Close(); err != nil {
 			out.cleanup = executor.CleanupUncertain
 		}
@@ -550,9 +552,9 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	case !ok:
 		return fail(c, reasonRecheckUnparsed)
 	}
-	// An answer of a session that never read, searched or listed is no
-	// answer, whatever its conclusion line says.
-	if c := state.Summary().Counts; c.Reads+c.Searches+c.Lists == 0 {
+	// An answer of a session whose tools served no line of code (a refused
+	// read serves none) is no answer, whatever its conclusion line says.
+	if codeLinesServed(state.Coverage()) == 0 {
 		return fail(opencode.Reply{}, record.RecheckNoToolUse)
 	}
 	out.rec.Answered = word

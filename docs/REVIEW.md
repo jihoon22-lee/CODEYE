@@ -2404,7 +2404,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
 
 ### 직접 검토 세션
 
-직접 경로에서 모델이 플랫폼 도구로 스냅샷을 직접 읽고 찾은 결함을 바로 제출하는 검토다. 상태와 후보는 도구 서버와 기록의 구조화 데이터로 정하고 모델의 글로 정하지 않는다. 이 빌더는 세션의 후보를 아직 보여 주지 않는다. 후보는 [다시 확인](#후보-다시-확인)이 정하고, 그 전까지 세션 기록의 후보는 `unreviewed`다. [코드](../internal/worker/review/sessions.go) · [기록](../internal/worker/review/record/session.go) · [결정 A185](DECISIONS.md)
+직접 경로에서 모델이 플랫폼 도구로 스냅샷을 직접 읽고 찾은 결함을 바로 제출하는 검토다. 상태와 후보는 도구 서버와 기록의 구조화 데이터로 정하고 모델의 글로 정하지 않는다. 보고서는 후보를 다시 확인 결과와 함께 싣는다([직접 검토](REPORT.md#직접-검토)). 후보는 [다시 확인](#후보-다시-확인)이 정하고, 그 전까지 세션 기록의 후보는 `unreviewed`다. [코드](../internal/worker/review/sessions.go) · [기록](../internal/worker/review/record/session.go) · [결정 A185](DECISIONS.md)
 
 - **계획.** 직접 경로의 계획은 분석기, 환경 탐색, 문서 목록을 그대로 두고 검토 역할(환경·문서·조사·해석·단서·검증·범위·계약·분류) 대신 `review.session.dNN` 작업과 그 뒤의 [다시 확인](#후보-다시-확인) 작업 `review.recheck.r001`~`r030`을 둔다. [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인)이 켜져 있으면 그 뒤에 `review.recheck.o001`~`o030`을 더 둔다. 모두 판정에 필요하지 않은 작업이다.
   - 일반 세션 둘. 출하 코드(테스트·외부·생성·보조 경로가 아닌 코드 파일)의 첫 40,000줄을 넘는 40,000줄마다 하나를 더한다(`plain_wanted`).
@@ -2420,7 +2420,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
 - **결과.**
   - `completed`: 첫 메시지가 스스로 끝났다.
   - `time_limit`: 시간 제한이나 도구 호출 예산에 걸렸고 후속 메시지가 답했거나 제출이 있었다. 받는다.
-  - `failed`: 그 밖의 실패(공급자, 도구 서버, 후속에도 아무것도 없음, `session_no_result`). 원문 읽기가 실패한 세션(`exploration_source_failed`, 세션 요약이나 후속의 이유)과 읽기·검색·목록을 한 번도 쓰지 않은 세션(`session_no_tool_use`)도 답이나 제출과 관계없이 실패다. 제출이 있었어도 후보를 만들지 않고 기록에만 둔다.
+  - `failed`: 그 밖의 실패(공급자, 도구 서버, 후속에도 아무것도 없음, `session_no_result`). 원문 읽기가 실패한 세션(`exploration_source_failed`, 세션 요약이나 후속의 이유)과 코드를 한 줄도 받지 못한 세션(`session_no_tool_use`)도 답이나 제출과 관계없이 실패다. 제출이 있었어도 후보를 만들지 않고 기록에만 둔다.
   - `cancelled`: attempt가 취소됐다.
   - `recovery_required`: 메시지의 프로세스 정리, 세션 디렉터리 삭제, 발견 파일 닫기 중 하나를 확인하지 못했다.
 - **후보.** 받은 세션만 후보를 만든다.
@@ -2428,7 +2428,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
   - 제출이 하나도 없는 세션은 마지막 답의 번호 항목 가운데 `경로:줄` 인용이 세션 도구가 읽을 수 있는 스냅샷 파일(그대로, 또는 끝이 같은 경로 하나)과 그 파일의 줄 안으로 풀리고, 그 세션이 읽거나 검색으로 보여 준 줄과 겹치는 항목을 후보로 만든다(`origin: session_final_text`, 제한 `session_final_text_candidates`). 그런 위치만 싣는다. 나머지 항목은 `final_text_unsubmitted`로 센다.
   - 위치마다 그 세션의 도구가 준 것과 비교한 값을 둔다. `overlaps_read`(읽은 범위와 겹침), `contained_in_read`(한 범위 안), `search_hit`(검색이 보여 준 줄). 유효한 인용은 겹침이나 검색 줄이다.
 - **기록(스키마 0.10, 단계 `session`).** 결과, 메시지별 호출(`session_step`: `first`, `followup`, `retry`, `retry_followup`), 도구 요약(종류별 수, 거절, 바이트, 읽은 파일 수, 마무리 시작 호출, 기록 digest와 도구 기록 artifact의 SHA-256), 받은 제출, 후보, 최종 글 항목 수, 토큰, `plain_wanted`·`plain_planned`다. 기록이 크기 한도(1 MiB)를 넘으면 잃지 않는다. 발견의 주장·이유와 최종 글 후보의 주장을 240바이트로 자르고(`texts_cut`), 그래도 넘으면 뒤의 발견부터 뺀다(`findings_dropped`). 제목·심각도·위치는 남고 제한 `session_texts_cut`이 붙는다. 발췌 경로의 필드(근거, 관측, 상류, 후보, 검증 등)는 비어 있다. 도구 기록은 따로 artifact(`application/vnd.codeye.review-session+json`)로 둔다. [예시](../examples/review/session.json)
-- **보고서.** 이 빌더는 세션 기록을 검증하고 후보를 싣지 않는다. 보고서 제한 `direct_review_not_shown`을 싣고, AI 검토 상태는 `not_performed`, 이유 `direct_review_not_shown`이다. 세션이 실패해도 보고서는 정상으로 만들어진다(`TestDirectRunReport`).
+- **보고서.** 생성기 40부터 받은 세션의 후보마다 AI 코드 검토 발견이 다시 확인 결과와 함께 실리고, 세션 수·결과와 AI가 읽은 범위가 실린다([직접 검토](REPORT.md#직접-검토)). 세션이 실패해도 보고서는 정상으로 만들어진다(`TestDirectRunReport`). 생성기 39는 제한 `direct_review_not_shown`만 실었다.
 - **자체 서빙 모델 확인(OpenCode 2.4.5 사본, 비공개 소스 하나, 유료 호출 없음).**
   - 12분 세션: 9분 49초에 스스로 끝났다. 도구 호출 183회(읽기 109, 검색 62, 목록 5, 제출 7), 거절 0. 제출 7건이 모두 받아졌고(위치 8개) 6건은 마무리 안내 전, 1건은 안내 뒤였다. 안내는 182번째 호출부터 붙었고 세션은 바로 마무리했다.
   - 75초 세션: 60초에 붙은 마무리 안내 뒤 제출 2건을 내고 69초에 스스로 끝났다.
@@ -2437,7 +2437,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
 
 ### 후보 다시 확인
 
-직접 경로의 후보를 다른 세션이 코드에서 다시 확인한다. 상태는 결론 줄과 인용을 플랫폼이 검사한 구조화 데이터로만 정한다. 모델이 쓴 근거 글(`reason_text`)은 설명에만 쓰고 아무것도 정하지 않는다. 이 빌더는 결과를 아직 보여 주지 않는다. [코드](../internal/worker/review/recheck.go) · [기록](../internal/worker/review/record/recheck.go) · [결정 A186](DECISIONS.md)
+직접 경로의 후보를 다른 세션이 코드에서 다시 확인한다. 상태는 결론 줄과 인용을 플랫폼이 검사한 구조화 데이터로만 정한다. 모델이 쓴 근거 글(`reason_text`)은 설명에만 쓰고 아무것도 정하지 않는다. 보고서는 결과를 발견의 `recheck`로 싣는다([직접 검토](REPORT.md#직접-검토)). [코드](../internal/worker/review/recheck.go) · [기록](../internal/worker/review/record/recheck.go) · [결정 A186](DECISIONS.md)
 
 - **작업.** 직접 경로의 계획은 세션 뒤에 `review.recheck.r001`~`r030`을 둔다. 각 작업은 실행의 모든 세션이 끝난 뒤 시작하고 서로를 기다리지 않는다. `review_parallel`만큼 함께 돈다.
   - slot k는 받은 세션들의 서로 다른 후보(ID 기준) 가운데 k번째를 맡는다. 순서는 심각도(high, medium, low, 없음), 계획 순서(세션 순번, 기록 안의 순서), ID다.
@@ -2457,7 +2457,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
 - **실행 결과.**
   - `refuted`: 반박 답에 유효한 인용이 하나 이상 있다. 그 인용 줄은 기록의 근거에 `origin: cited` 발췌로 남는다(발췌 경로의 인용처럼 80줄까지. 더 긴 인용은 유효한 인용으로만 남는다). 유효한 인용이 없으면 `undetermined`(`refutation_citation_invalid`)다.
   - `stands`, `undetermined`: 답한 것이다. 인용은 유효 여부와 함께 남는다.
-  - `failed`: 공급자 실패, 한도 뒤 후속도 한도, 후속 뒤에도 읽지 못한 답(`recheck_answer_unparsed`), 질문 없음. 답하기 세션이 읽기·검색·목록을 한 번도 쓰지 않았으면 결론 단어와 관계없이(`refuted`·`stands`·`undetermined` 모두) 실패(`recheck_no_tool_use`)다. 답한 실행은 늘 코드를 읽은 실행이고 기록 검증도 그렇게 요구한다. 세션을 열지 못해 호출 하나 없이 실패한 실행도 기록에 남는다.
+  - `failed`: 공급자 실패, 한도 뒤 후속도 한도, 후속 뒤에도 읽지 못한 답(`recheck_answer_unparsed`), 질문 없음. 답하기 세션에 코드가 한 줄도 주어지지 않았으면 결론 단어와 관계없이(`refuted`·`stands`·`undetermined` 모두) 실패(`recheck_no_tool_use`)다. 주어진 줄은 읽기로 준 줄 범위와 검색 결과 줄을 더한 것이고 실행의 `code_lines_served`에 남는다. 거절된 읽기·검색과 목록은 세지 않는다. 답한 실행은 늘 코드를 받은 실행이고 기록 검증도 `code_lines_served`가 0보다 크기를 요구한다. 세션 결과의 `session_no_tool_use`도 같은 뜻이다. 세션을 열지 못해 호출 하나 없이 실패한 실행도 기록에 남는다.
   - 실패의 갈래가 다음을 정한다.
     - 일시적인 실패(`opencode.TransientFailure`: 시간 한도, 전송·5xx·408·429): 새 질문 호출과 새 세션으로 한 번 더 한다(`retried`, 제한 `recheck_run_retried`).
     - 되풀이될 실패: 인증 실패, 없는 모델, 쓸 수 없는 설정(`model_not_configured`, `model_configuration_unusable`, `model_endpoint_not_configured`, `model_name_invalid`, `model_compatibility_unsupported`, `invalid_opencode_share`), 지침 오류(`review_instructions_invalid`), 도구를 쓸 수 없음(`exploration_unavailable`), 세션이나 세션 상태를 열지 못함(`review_input_unavailable`), 그 밖에 일시적이지 않은 공급자 답. 다시 하지 않고, 실행 1이 이렇게 끝나면 실행 2도 시작하지 않는다. 결합 결과는 `not_rechecked`다.
@@ -2465,7 +2465,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
 - **결합 결과.** 실행 1이 유효하게 반박하면 실행 2는 보내지 않는다(`second_run_skipped`). 반박한 실행이 있으면 `refuted`, 계획한 두 실행이 모두 `stands`면 `supported`, 둘 다 답했으면 `inconclusive`, 그 밖은 `not_rechecked`(후보는 `unreviewed`)다. 실패한 실행은 `stands`나 `refuted`로 세지 않는다. 기록 결과는 앞의 셋이면 받음이고 나머지는 실패 이유(`recheck_run_failed`, `recheck_wall_time`, `cancelled`, `recovery_required`)를 둔다.
 - **정리.** 세션 닫기, 프로세스 정리, 세션 상태 닫기 중 하나라도 확인하지 못하면 `recovery_required`, attempt가 취소되면 `cancelled`다.
 - **기록(스키마 0.10, 단계 `recheck`).** 대상(`target`: 종류 `candidate`, 후보를 가진 세션 작업, 후보 ID, 그 세션 기록의 SHA-256, 심각도), 결합 결과, 후보 수, 실행별 결과·모델이 쓴 결론 단어(`answered`)·실패 이유·후속·질문·인용·근거 글(걸러 내고 2,400바이트까지)·도구 요약, 메시지별 호출(`session_step`과 `run`)이다. 대상 세션 기록은 상류에 같은 digest로 있고, 상류는 실행의 세션 작업뿐이다. 같은 기록 모양으로 [정적 분석 결과](#정적-분석-결과-다시-확인)도 다시 확인한다. [예시](../examples/review/recheck.json)
-- **보고서.** 이 빌더는 다시 확인 기록을 검증하고 제한만 싣는다.
+- **보고서.** 생성기 40부터 후보의 발견에 결과·실행 수·반박 근거 줄·질문을 싣고 `code_review.recheck`가 결과별로 센다. `supported`만 문제 의심으로 기본 목록에 있다([직접 검토](REPORT.md#직접-검토)).
 
 ### 정적 분석 결과 다시 확인
 
@@ -2476,7 +2476,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
 - **대상.** 보고서가 먼저 보여 줄 정적 분석 행이다. 구조 측정, 중복, 비밀정보는 대상이 아니다.
   - 행은 보고서의 도구 발견 하나다. 디코더처럼 같은 규칙·위치·메시지의 관측(go vet은 규칙·경로·줄·메시지)을 묶고, 위치가 스냅샷과 같은 관측만 넣는다. 도구가 소스 안에서 억제한 관측과 저장소 설정이 뺀 관측은 넣지 않는다.
   - 먼저 보여 줄지는 보고서의 등급 규칙 그대로다(`report.StaticRowsShownFirst`, `report.GoVetRowsShownFirst`). 같은 함수가 보고서의 등급 함수(`gradeContext.observation`)를 부르므로 워커와 보고서가 같은 행을 고른다. 저장소의 분석기 설정 기록(실행이 그 기록을 남길 때 스냅샷에서 다시 만든다. 기록을 만들고 읽는 것은 보고서 패키지뿐이고 워커는 받은 값을 돌려줄 뿐이다), 컴파일러 판 차이, 보안 분류, 저장소 설정을 읽는다. 직접 경로에는 진단 분류가 없으므로 분류 결과는 읽지 않는다.
-  - 비밀정보 선별이 모델에 보내지 않는 파일의 행은 고르지 않는다. 세션이 그 파일을 읽을 수 없어서다. 그 행은 slot을 받지 않고 다시 확인하지 않으며 자리에 그대로 있다. 이것은 플랫폼의 정책이지 실패가 아니므로 실패 기록이나 실패한 작업을 남기지 않는다. `candidates`는 다시 확인할 수 있는 행만 세고, 그렇게 뺀 행의 수는 정적 기록의 `withheld_rows`에 있다.
+  - 비밀정보 선별이 모델에 보내지 않는 파일의 행과, 비밀정보처럼 보이는 경로처럼 읽기 도구가 거절할 파일의 행은 고르지 않는다. 세션이 그 파일을 읽을 수 없어서다. 그 행은 slot을 받지 않고 다시 확인하지 않으며 자리에 그대로 있다. 이것은 플랫폼의 정책이지 실패가 아니므로 실패 기록이나 실패한 작업을 남기지 않는다. `candidates`는 다시 확인할 수 있는 행만 세고, 그렇게 뺀 행의 수는 정적 기록의 `withheld_rows`에 있다.
   - slot k는 k번째 행을 맡는다. 순서는 심각도(행의 기본 심각도), 계획 순서(분석기 작업 순서, 문서 안의 발견 순서), 관측 ID다. 행이 그보다 적으면 `skipped_policy`(`no_static_recheck_row`)로 끝난다. 30개를 넘는 행은 다시 확인하지 않고 기록마다 제한 `recheck_candidates_over_limit`이 남는다. 그 행은 자리에 그대로 있다.
 - **실행.** 실행 둘, 질문 호출, 답하기, 비교, 후속, 실패의 갈래, 인용 검사, 결합 결과가 후보 다시 확인과 같다. 글은 묶음 `review_path.recheck_static`의 것을 바꾸지 않고 도구·규칙·메시지·경로·줄로 채운다. 메시지는 다른 역할이 보여 주는 것처럼 거른다. 값이 있을 수 있는 메시지는 바꿔 넣고 그 제한을 기록에 남긴다. 실행 1이 유효하게 반박하지 않는 한 실행 2는 늘 돈다.
 - **배치(A188).** `recheck.outcome`만 읽는다.
@@ -2489,7 +2489,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까
   | `not_rechecked`(실행 하나가 `undetermined`나 `stands`이고 다른 하나가 실패한 경우 포함), `not_run`, `cancelled`, `recovery_required`, 기록 없음 | 자리에 그대로 있다 |
 
   참고로 옮기는 이유 코드와 표시는 보고서가 정한다.
-- **기록.** 후보 다시 확인과 같은 0.10 기록이다. `recheck.slot`은 `oNNN`, `target`은 종류 `observation`, 분석기 작업 키, 행의 첫 관측 ID(`observation_id`), 그 분석기 관측 artifact 바이트의 SHA-256, 행의 기본 심각도다. `candidates`는 실행의 다시 확인할 수 있는 먼저 보여 줄 정적 행 수, `withheld_rows`는 파일이 모델에 보내지지 않아 뺀 행 수(정적 slot에만, 0이면 생략)다. 상류는 계획의 모든 분석기 작업이고 세션 작업은 들어가지 않는다. slot과 대상 종류가 어긋나면 기록이 거절된다. [예시](../examples/review/recheck-static.json)
+- **기록.** 후보 다시 확인과 같은 0.10 기록이다. `recheck.slot`은 `oNNN`, `target`은 종류 `observation`, 분석기 작업 키, 행의 첫 관측 ID(`observation_id`), 그 분석기 관측 artifact 바이트의 SHA-256, 행의 기본 심각도다. `candidates`는 실행의 다시 확인할 수 있는 먼저 보여 줄 정적 행 수, `withheld_rows`는 파일이 모델에 보내지지 않거나 읽기 도구가 거절해서 뺀 행 수(정적 slot에만, 0이면 생략)다. 상류는 계획의 모든 분석기 작업이고 세션 작업은 들어가지 않는다. slot과 대상 종류가 어긋나면 기록이 거절된다. [예시](../examples/review/recheck-static.json) 기록의 `record_sha256`은 같은 기록의 상류 분석기 artifact와만 검사된다. 행의 자리를 정하는 쪽은 그 값을 같은 시도에서 받아진 분석기 artifact와 비교해야 한다. 사람이 이미 처리한 행도 다시 확인한다. 워커는 처리 결과를 보지 않기 때문이다. 보고서는 그런 행을 전처럼 가린다.
 - **보고서.** 이 빌더는 기록을 검증하고 제한만 싣는다. 배치 표를 따르는 보고서 표시는 보고서 빌더가 한다.
 
 
