@@ -16,11 +16,11 @@ import (
 // satisfies it (gotoolchain.Select). The copy has its own go, GOROOT and
 // PATH for every execution; h is not changed. scratch is an existing
 // directory outside the source where the check of the cached go runs.
-func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod []byte, scratch string) *Handler {
+func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod []byte, scratch string, repositoryCode bool) *Handler {
 	if h.modcache == "" {
 		return h
 	}
-	tc := h.toolchainChoice(ctx, runner, gomod, scratch)
+	tc := h.toolchainChoice(ctx, runner, gomod, scratch, repositoryCode)
 	if tc.Executable == "" {
 		return h
 	}
@@ -34,7 +34,7 @@ func (h *Handler) ForModule(ctx context.Context, runner executor.Runner, gomod [
 	return &cp
 }
 
-func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, gomod []byte, scratch string) gotoolchain.Choice {
+func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, gomod []byte, scratch string, repositoryCode bool) gotoolchain.Choice {
 	if gotoolchain.Required(gomod) == "" {
 		return gotoolchain.Choice{}
 	}
@@ -43,7 +43,7 @@ func (h *Handler) toolchainChoice(ctx context.Context, runner executor.Runner, g
 	if DisableTelemetry(env, filepath.Join(work, "config")) != nil {
 		return gotoolchain.Choice{}
 	}
-	return gotoolchain.Select(ctx, runner, gotoolchain.Params{Go: h.cfg.GoExecutable, Modcache: h.modcache, GoMod: gomod, Env: env, Scratch: work})
+	return gotoolchain.Select(ctx, runner, gotoolchain.Params{Go: h.cfg.GoExecutable, Modcache: h.modcache, GoMod: gomod, Env: env, Scratch: work, RepositoryCode: repositoryCode})
 }
 
 // ToolchainLimitation is the note of a handler returned by ForModule that
@@ -69,7 +69,7 @@ func (h *Handler) ProtectedModCache() string {
 // ForSnapshotModule is ForModule for a caller that has not read go.mod: it
 // reads the module's go.mod from the snapshot and uses it only when it matches
 // the manifest. A go.mod it cannot read or verify leaves h.
-func (h *Handler) ForSnapshotModule(ctx context.Context, runner executor.Runner, snapshotDir string, files map[string]source.Entry, moduleDir, scratch string) *Handler {
+func (h *Handler) ForSnapshotModule(ctx context.Context, runner executor.Runner, snapshotDir string, files map[string]source.Entry, moduleDir, scratch string, repositoryCode bool) *Handler {
 	e, ok := files[joinRel(moduleDir, "go.mod")]
 	if !ok {
 		return h
@@ -78,5 +78,5 @@ func (h *Handler) ForSnapshotModule(ctx context.Context, runner executor.Runner,
 	if err != nil || sha256Hex(b) != e.SHA256 {
 		return h
 	}
-	return h.ForModule(ctx, runner, b, scratch)
+	return h.ForModule(ctx, runner, b, scratch, repositoryCode)
 }

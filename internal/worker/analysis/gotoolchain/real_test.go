@@ -12,11 +12,9 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/errcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/staticcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 )
 
 // The real-tool checks run only with CODEYE_TEST_GO_TOOLCHAIN_CACHE naming a
@@ -188,43 +186,5 @@ func TestRealStaticcheckAndErrcheckRunWithTheCachedToolchain(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-type emptyBase struct{}
-
-func (emptyBase) Info() analysis.HandlerInfo { return analysis.HandlerInfo{Name: "base", Version: "1"} }
-func (emptyBase) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
-	return nil, nil
-}
-func (emptyBase) Run(context.Context, analysis.Job, analysis.TaskSpec, executor.Runner) analysis.TaskResult {
-	return pack.Failed("unknown_task")
-}
-
-func TestRealGoTestsRunWithTheCachedToolchain(t *testing.T) {
-	s := realSetup(t)
-	for name, cache := range map[string]string{"cached": s.cache, "empty": t.TempDir()} {
-		t.Run(name, func(t *testing.T) {
-			h := testexec.New(emptyBase{}, testexec.Config{Go: s.node, GoModCache: cache})
-			job := s.job(t)
-			job.Profile, job.AllowRepositoryCode = "with-tests", true
-			tasks, err := h.Plan(context.Background(), job)
-			if err != nil || len(tasks) != 1 {
-				t.Fatalf("plan %v %v", tasks, err)
-			}
-			res := h.Run(context.Background(), job, tasks[0], &executor.Executor{})
-			if res.Status == domain.TaskUnsupported && res.Reason == "test_isolation_unavailable" {
-				t.Skip("isolated loopback namespace unavailable")
-			}
-			if name == "empty" {
-				if res.Status == domain.TaskSucceeded || slices.Contains(res.Limitations, gotoolchain.Limitation) {
-					t.Fatalf("empty cache: %s/%s %v", res.Status, res.Reason, res.Limitations)
-				}
-				return
-			}
-			if res.Status != domain.TaskSucceeded || !slices.Contains(res.Limitations, gotoolchain.Limitation) {
-				t.Fatalf("%s/%s %v", res.Status, res.Reason, res.Limitations)
-			}
-		})
 	}
 }

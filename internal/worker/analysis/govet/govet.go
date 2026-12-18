@@ -313,7 +313,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	}
 	// A module that asks for a newer Go than the node's runs with the
 	// toolchain the node's module cache holds for it, when it holds one.
-	h = h.ForModule(ctx, runner, gomodBytes, taskDir)
+	h = h.ForModule(ctx, runner, gomodBytes, taskDir, job.AllowRepositoryCode)
 	if l := h.ToolchainLimitation(); l != "" {
 		in.ExtraLimitations = append(in.ExtraLimitations, l)
 	}

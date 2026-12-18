@@ -2875,9 +2875,13 @@
 - 결정:
   - 요구하는 판은 go.mod의 `go` 줄과 `toolchain` 줄 가운데 높은 쪽이다(`default`·`local`은 판이 아니다). 노드의 판은 GOROOT의 `VERSION`에서 읽는다. 요구가 없거나 노드가 채우거나 노드의 판을 읽지 못하면 노드의 Go 그대로다.
   - 서비스가 이미 찾은 노드의 모듈 캐시에서만 찾는다. 저장소의 경로는 쓰지 않는다. 요구를 채우는 판 가운데 가장 낮은 것(같은 판이 있으면 그것)을 고른다. 캐시에서 `bin/go`까지 링크 없는 실제 디렉터리·파일이고 `bin/go`가 실행 가능하며 `src/runtime`이 있어야 한다. 그 `go version`이 디렉터리 이름의 판을 보고해야 쓴다. 맞는 것이 없거나 확인이 실패하면 노드의 Go로 돌고 결과는 이전과 같다.
-  - 그 모듈의 의존성 받기·go vet·Staticcheck·errcheck·`go test`가 같은 toolchain을 쓴다. `PATH`는 그 toolchain의 `bin`이고 `GOROOT`는 주지 않는다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 그대로 돈다(이 노드에서 시험했다). 의존성 받기와 go vet·Staticcheck의 첫 실행은 `go version`이어서 쓴 판이 기록에 남는다.
+  - 그 모듈의 의존성 받기·go vet·Staticcheck·errcheck가 같은 toolchain을 쓴다. `go test`는 쓰지 않는다(아래 위협). `PATH`는 그 toolchain의 `bin`이고 `GOROOT`는 주지 않는다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 그대로 돈다(이 노드에서 시험했다). 의존성 받기와 go vet·Staticcheck의 첫 실행은 `go version`이어서 쓴 판이 기록에 남는다.
   - 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고, 실패 아님)를 붙인다. 노드의 모듈 캐시를 나중에 채우면 같은 입력이 다르게 분석될 수 있어 건너뜀 근거의 거부 목록에 둔다.
   - 실행 파일 검사가 보호 경로 안의 파일을 거부하므로, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다. 작업 사본과 스냅샷의 보호는 그대로다.
+- 위협과 확인: 노드의 모듈 캐시를 저장소 코드가 쓸 수 있으면 한 저장소가 toolchain을 심어 다른 프로젝트의 분석에서 실행되게 할 수 있다.
+  - 사실: 의존성 받기는 run별 캐시에 쓰고 운영자 캐시는 `file://` 출처로 읽기만 한다. go vet·Staticcheck·errcheck는 저장소 코드를 실행하지 않는다(cgo 끔). 그러나 `go test`와 허용된 빌드 스크립트는 저장소 코드이고, 받기 캐시가 없으면 운영자 캐시를 `GOMODCACHE`로 받아 서비스 계정으로 돈다. 네임스페이스(user·net·pid)는 있으나 파일 시스템 제한은 없고, executor의 보호 경로는 위생일 뿐 격리가 아니다. 즉 저장소 코드는 그 캐시와 노드의 `go`를 같은 권한으로 고칠 수 있다(기존 경계, [보안](SECURITY.md)).
+  - 확인하는 것: 저장소 코드를 실행하도록 허용한 run과 `go test` 작업은 모듈 캐시의 toolchain을 쓰지 않는다. 쓸 때는 경로의 소유자(서비스 계정)·그룹/다른 사용자 쓰기 금지·링크 없음·`go version`의 판, 그리고 추출 파일에서 다시 계산한 `h1:` 해시가 캐시가 기록한 ziphash와 같은지 본다.
+  - 확인하지 못하는 것: 서비스 계정으로 도는 코드는 파일과 ziphash(와 sumdb 캐시)를 함께 고칠 수 있어, 오프라인에서 같은 계정의 쓰기를 막는 검사는 없다. 이전에 코드를 실행한 run이 캐시를 고쳤다면 이후 코드를 실행하지 않는 run이 그것을 쓸 수 있다. 이 위험은 노드의 `go`가 같은 계정에 쓰기 가능할 때의 위험과 같고 더 넓히지 않는다. 막으려면 run별 `GOMODCACHE`로 가고 운영자 캐시를 읽기 전용 출처로만 쓰는 구조가 필요하다(하지 않았다).
 - 대안:
   - 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸게 한다(`GOPROXY=off`): go는 toolchain을 모듈로 받아 캐시에 없는 파일을 프록시와 체크섬 DB에 묻는다. 이 노드에서 `GOSUMDB=off`와 함께 `verifying module: checksum database disabled`로 실패했다. 네트워크에 닿을 길이 남는 방식이라 쓰지 않는다.
   - 없는 toolchain을 내려받는다: 서비스는 아무것도 내려받지 않는다.

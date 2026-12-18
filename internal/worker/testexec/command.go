@@ -17,24 +17,18 @@ import (
 )
 
 func (h *Handler) command(job analysis.Job, p testPlan, key, scratch, dir string) (executor.Spec, string) {
-	return h.commandWith(h.goTool, job, p, key, scratch, dir)
-}
-
-// commandWith is command with the go toolchain a Go module's tests run with
-// (the configured one, or the one its go.mod needs from the node's module cache).
-func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPlan, key, scratch, dir string) (executor.Spec, string) {
 	suffix := strings.TrimPrefix(p.spec.Key, "test."+key)
 	toolPath := h.toolPath()
 	switch {
 	case key == "go":
-		if goTool == nil {
+		if h.goTool == nil {
 			return executor.Spec{}, toolUnavailable
 		}
-		cache, _, _ := goTool.ModuleCache(job, p.spec.Key, goKey, p.dir)
+		cache, _, _ := h.goTool.ModuleCache(job, p.spec.Key, goKey, p.dir)
 		if cache == "" {
 			cache = filepath.Join(scratch, "mod-cache")
 		}
-		env := goTool.Env(filepath.Join(scratch, "go-cache"), filepath.Join(scratch, "gopath"), cache)
+		env := h.goTool.Env(filepath.Join(scratch, "go-cache"), filepath.Join(scratch, "gopath"), cache)
 		if err := govet.DisableTelemetry(env, filepath.Join(scratch, "config")); err != nil {
 			return executor.Spec{}, "scratch_unavailable"
 		}
@@ -48,10 +42,10 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 				return executor.Spec{}, toolUnavailable
 			}
 			env["CGO_ENABLED"], env["CC"] = "1", cc
-			env["PATH"] = joinPath([]string{filepath.Dir(goTool.Executable())}, toolPath)
+			env["PATH"] = joinPath([]string{filepath.Dir(h.goTool.Executable())}, toolPath)
 			args = append(args, "-race")
 		}
-		return executor.Spec{Executable: goTool.Executable(), Args: args, Env: env}, ""
+		return executor.Spec{Executable: h.goTool.Executable(), Args: args, Env: env}, ""
 	case isJavaScript(key):
 		if h.tools.Node == "" || h.tools.Npm == "" {
 			return executor.Spec{}, toolUnavailable

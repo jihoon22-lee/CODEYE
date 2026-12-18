@@ -136,6 +136,9 @@ func Find(modcache, required string) []Candidate {
 		if resolved, err := filepath.EvalSymlinks(bin); err != nil || !sameFile(resolved, bin) {
 			continue
 		}
+		if !trusted(real, name, v, parent, root, bin) {
+			continue
+		}
 		out = append(out, Candidate{Version: v, Root: root, Executable: bin})
 	}
 	slices.SortFunc(out, func(a, b Candidate) int { return version.Compare(a.Version, b.Version) })
@@ -174,6 +177,10 @@ type Params struct {
 	// (GOTOOLCHAIN=local, GOPROXY=off, ...). The probe runs with a copy
 	// whose PATH names the toolchain's bin directory.
 	Env map[string]string
+	// RepositoryCode: the job runs repository code on this node. Code that
+	// runs as the service account can write the node's module cache, so no
+	// toolchain is taken from it then (the result is empty).
+	RepositoryCode bool
 	// Scratch is an existing directory outside the source the probe may
 	// use for its working directory and temporary files.
 	Scratch string
@@ -196,7 +203,7 @@ type Choice struct {
 // empty and the module runs with the node's go as before.
 func Select(ctx context.Context, runner executor.Runner, p Params) Choice {
 	required := Required(p.GoMod)
-	if required == "" || p.Go == "" || p.Modcache == "" || runner == nil {
+	if required == "" || p.Go == "" || p.Modcache == "" || runner == nil || p.RepositoryCode {
 		return Choice{}
 	}
 	resolved, err := nativepath.Resolve(p.Go)
@@ -252,4 +259,26 @@ func parseVersion(out string) (string, error) {
 		return "", errors.New("go version output not recognized")
 	}
 	return f[2], nil
+}
+
+// trusted checks what the cache itself says about the toolchain: the
+// directories down to bin/go belong to the service account and are closed to
+// group and others, and the extracted files hash to the "h1:" the go command
+// recorded in cache/download/golang.org/toolchain/@v/<version>.ziphash. These
+// catch a damaged, half-extracted or foreign-owned toolchain. They are not a
+// defence against code running as the service account: that code can rewrite
+// the files and the ziphash alike (see Params.RepositoryCode).
+func trusted(cache, name, ver, parent, root, bin string) bool {
+	for _, p := range []string{parent, root, filepath.Join(root, "bin"), bin} {
+		if !nativepath.OwnedAndClosed(p) {
+			return false
+		}
+	}
+	module := strings.TrimPrefix(name, "toolchain@")
+	rec, err := os.ReadFile(filepath.Join(cache, "cache", "download", "golang.org", "toolchain", "@v", module+".ziphash"))
+	if err != nil {
+		return false
+	}
+	got, err := DirHash(root, "golang.org/"+name)
+	return err == nil && got == strings.TrimSpace(string(rec))
 }

@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
@@ -44,18 +46,20 @@ func (r versionRunner) Run(_ context.Context, spec executor.Spec) executor.Resul
 // toolchain of the node's module cache and leaves the configured handler as it was.
 func TestForModuleRunsTheModuleWithTheCachedToolchain(t *testing.T) {
 	mc := tempDir(t)
-	cached := fakeGoRoot(t, filepath.Join(mc, "golang.org", "toolchain@v0.0.1-go1.27.5."+runtime.GOOS+"-"+runtime.GOARCH), "go1.27.5")
+	cachedRoot := filepath.Join(mc, "golang.org", "toolchain@v0.0.1-go1.27.5."+runtime.GOOS+"-"+runtime.GOARCH)
+	cached := fakeGoRoot(t, cachedRoot, "go1.27.5")
+	recordToolchain(t, cachedRoot)
 	node := fakeGoRoot(t, filepath.Join(tempDir(t), "node"), "go1.27.4")
 	h, err := New(Config{GoExecutable: node, GoModCache: mc})
 	if err != nil {
 		t.Fatal(err)
 	}
 	scratch := tempDir(t)
-	same := h.ForModule(context.Background(), versionRunner{"go1.27.5"}, []byte("module m\n\ngo 1.27.4\n"), scratch)
+	same := h.ForModule(context.Background(), versionRunner{"go1.27.5"}, []byte("module m\n\ngo 1.27.4\n"), scratch, false)
 	if same != h || h.ToolchainLimitation() != "" || h.ProtectedModCache() == "" {
 		t.Fatal("a node that satisfies the module keeps its own go")
 	}
-	got := h.ForModule(context.Background(), versionRunner{"go1.27.5"}, []byte("module m\n\ngo 1.27.5\n"), scratch)
+	got := h.ForModule(context.Background(), versionRunner{"go1.27.5"}, []byte("module m\n\ngo 1.27.5\n"), scratch, false)
 	if got == h || got.Executable() != cached || got.GoRoot() != filepath.Dir(filepath.Dir(cached)) {
 		t.Fatalf("go %s root %s", got.Executable(), got.GoRoot())
 	}
@@ -68,8 +72,11 @@ func TestForModuleRunsTheModuleWithTheCachedToolchain(t *testing.T) {
 	if h.Executable() != node || h.ToolchainLimitation() != "" {
 		t.Fatal("the configured handler changed")
 	}
+	if code := h.ForModule(context.Background(), versionRunner{"go1.27.5"}, []byte("module m\n\ngo 1.27.5\n"), scratch, true); code != h {
+		t.Fatal("a job that runs repository code takes no toolchain from the module cache")
+	}
 	// A cached go that reports another version is not used.
-	if bad := h.ForModule(context.Background(), versionRunner{"go1.27.4"}, []byte("module m\n\ngo 1.27.5\n"), scratch); bad != h {
+	if bad := h.ForModule(context.Background(), versionRunner{"go1.27.4"}, []byte("module m\n\ngo 1.27.5\n"), scratch, false); bad != h {
 		t.Fatal("an unverified toolchain was used")
 	}
 }
@@ -83,4 +90,21 @@ func tempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// recordToolchain writes the ziphash the go command keeps for the toolchain at root.
+func recordToolchain(t *testing.T, root string) {
+	t.Helper()
+	name := filepath.Base(root)
+	h, err := gotoolchain.DirHash(root, "golang.org/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(filepath.Dir(root)), "cache", "download", "golang.org", "toolchain", "@v")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(name, "toolchain@")+".ziphash"), []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }

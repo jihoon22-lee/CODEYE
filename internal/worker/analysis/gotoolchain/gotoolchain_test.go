@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -34,12 +35,31 @@ func goRoot(t *testing.T, root, ver string) string {
 	return filepath.Join(root, "bin", exeName())
 }
 
+// record writes the ziphash the go command keeps for the toolchain at root.
+func record(t *testing.T, root string) {
+	t.Helper()
+	name := filepath.Base(root)
+	h, err := DirHash(root, "golang.org/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(filepath.Dir(root)), "cache", "download", "golang.org", "toolchain", "@v")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(name, "toolchain@")+".ziphash"), []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // cached writes a toolchain of the module cache the way the go command
 // leaves it.
 func cached(t *testing.T, modcache, ver string) string {
 	t.Helper()
 	root := filepath.Join(modcache, "golang.org", "toolchain@v0.0.1-"+ver+"."+runtime.GOOS+"-"+runtime.GOARCH)
-	return goRoot(t, root, ver)
+	exe := goRoot(t, root, ver)
+	record(t, root)
+	return exe
 }
 
 type fakeRunner struct {
@@ -217,4 +237,52 @@ func tempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return d
+}
+
+func TestFindChecksTheRecordedHashAndTheOwnerOnly(t *testing.T) {
+	mc := tempDir(t)
+	exe := cached(t, mc, "go1.27.5")
+	if len(Find(mc, "go1.27.5")) != 1 {
+		t.Fatal("an intact toolchain is found")
+	}
+	// A file changed after the cache recorded its hash.
+	if err := os.WriteFile(exe, []byte("planted"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := Find(mc, "go1.27.5"); len(got) != 0 {
+		t.Fatalf("a toolchain that no longer matches its ziphash was found: %+v", got)
+	}
+	record(t, filepath.Dir(filepath.Dir(exe)))
+	if len(Find(mc, "go1.27.5")) != 1 {
+		t.Fatal("a re-recorded toolchain matches")
+	}
+	if runtime.GOOS != "windows" {
+		// Group-writable directories are refused.
+		if err := os.Chmod(filepath.Dir(exe), 0o775); err != nil {
+			t.Fatal(err)
+		}
+		if got := Find(mc, "go1.27.5"); len(got) != 0 {
+			t.Fatalf("a group-writable bin was accepted: %+v", got)
+		}
+		if err := os.Chmod(filepath.Dir(exe), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// No recorded hash, no toolchain.
+	other := tempDir(t)
+	goRoot(t, filepath.Join(other, "golang.org", "toolchain@v0.0.1-go1.27.5."+runtime.GOOS+"-"+runtime.GOARCH), "go1.27.5")
+	if got := Find(other, "go1.27.5"); len(got) != 0 {
+		t.Fatalf("a toolchain without a ziphash was found: %+v", got)
+	}
+}
+
+func TestSelectTakesNothingWhenTheJobRunsRepositoryCode(t *testing.T) {
+	mc := tempDir(t)
+	cached(t, mc, "go1.27.5")
+	p := selectParams(t, "go1.27.4", "module m\n\ngo 1.27.5\n", mc)
+	p.RepositoryCode = true
+	run := &fakeRunner{version: func(string) string { return "go1.27.5" }}
+	if got := Select(context.Background(), run, p); got.Executable != "" || len(run.runs) != 0 {
+		t.Fatalf("choice %+v", got)
+	}
 }

@@ -141,18 +141,11 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	dir := filepath.Join(workspace, filepath.FromSlash(p.dir))
 	var before []preparation
 	var spec executor.Spec
-	var reason, toolchainNote string
+	var reason string
 	if key == "cmake" {
 		spec, before, reason = h.cmakeCommand(scratch, dir)
 	} else {
-		goTool := h.goTool
-		if key == "go" && goTool != nil {
-			// A module that asks for a newer Go than the node's is tested
-			// with the toolchain the node's module cache holds for it.
-			goTool = goTool.ForSnapshotModule(ctx, runner, job.Snapshot.SnapshotDir, govet.IncludedFiles(job.Snapshot.Manifest), p.dir, scratch)
-			toolchainNote = goTool.ToolchainLimitation()
-		}
-		spec, reason = h.commandWith(goTool, job, p, key, scratch, dir)
+		spec, reason = h.command(job, p, key, scratch, dir)
 	}
 	if reason == "scratch_unavailable" {
 		return pack.Failed(reason)
@@ -203,9 +196,6 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	// the namespace; otherwise as the namespace root, which the result says.
 	user := h.account()
 	var limitations []string
-	if toolchainNote != "" {
-		limitations = append(limitations, toolchainNote)
-	}
 	accountCheck, err := run(accountName, box.accountProbe(spec, user))
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError)

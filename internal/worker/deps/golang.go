@@ -229,7 +229,7 @@ func (GoFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 	// executor refuses an executable inside a protected root, so the cache
 	// the toolchain comes from is then not one.
 	protectedCache := cfg.GoModCache
-	if tc := gotoolchain.Select(ctx, env.runner, gotoolchain.Params{Go: goExe, Modcache: cfg.GoModCache, GoMod: gomod, Env: vars, Scratch: filepath.Join(env.TaskDir, "go-toolchain")}); tc.Executable != "" {
+	if tc := gotoolchain.Select(ctx, env.runner, gotoolchain.Params{Go: goExe, Modcache: cfg.GoModCache, GoMod: gomod, Env: vars, Scratch: filepath.Join(env.TaskDir, "go-toolchain"), RepositoryCode: job.AllowRepositoryCode}); tc.Executable != "" {
 		goExe, protectedCache = tc.Executable, ""
 		vars["PATH"] = filepath.Dir(goExe)
 		out.Limitations = append(out.Limitations, gotoolchain.Limitation)
