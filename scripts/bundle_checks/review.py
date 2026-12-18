@@ -1233,6 +1233,78 @@ def check_session_record_example(validators: dict) -> int:
     return negatives
 
 
+def check_recheck_record_example(validators: dict) -> int:
+    """Validate the recheck record example (docs/REVIEW.md#후보-다시-확인), which
+    the worker's test writes; returns the negative cases run. Beyond the
+    schema: the combined outcome follows from the runs, a refuting run has a
+    valid citation, every evidence entry is a refuting run's cited lines,
+    the target is an accepted upstream with the same digest, and the calls
+    keep each run's step order."""
+    review_v = validators["review-record.schema.json"]
+    doc = json.loads((ROOT / "examples/review/recheck.json").read_text(encoding="utf-8"))
+    steps = ["questions", "questions_fix", "answers", "compare", "limit", "parse"]
+
+    def combine(runs: list, planned: int) -> str:
+        if any(r["outcome"] == "refuted" for r in runs):
+            return "refuted"
+        stands = sum(r["outcome"] == "stands" for r in runs)
+        answered = sum(r["outcome"] in ("stands", "undetermined") for r in runs)
+        if stands == planned:
+            return "supported"
+        if answered == planned:
+            return "inconclusive"
+        return "not_rechecked"
+
+    def check(doc: dict) -> None:
+        review_v.validate(doc)
+        k = doc["recheck"]
+        if k["outcome"] not in ("not_run", "cancelled", "recovery_required"):
+            ensure(combine(k["runs"], k["runs_planned"]) == k["outcome"], "combined outcome")
+        cited = {e["id"] for e in doc["evidence"]}
+        used = set()
+        for r in k["runs"]:
+            ensure(r["tools"]["submissions"] == 0, "a submission in a recheck session")
+            ensure(r["outcome"] != "refuted" or any(c["valid"] for c in r["citations"]), "refutation without a valid citation")
+            for c in r["citations"]:
+                ensure(c["valid"] == ("invalid_reason" not in c), "citation validity")
+                ensure(not c["valid"] or c["overlaps_read"] or c["search_hit"], "a valid citation its session never served")
+                if "evidence_id" in c:
+                    ensure(c["valid"] and r["outcome"] == "refuted" and c["evidence_id"] in cited, "cited evidence")
+                    used.add(c["evidence_id"])
+        ensure(used == cited, "evidence of the refuting runs only")
+        t = k["target"]
+        ensure(any(u["source"] == t["task"] and u["state"] == "accepted" and u.get("sha256") == t["record_sha256"] for u in doc["upstream"]), "target upstream")
+        last = {}
+        for c in doc["calls"]:
+            i = steps.index(c["session_step"])
+            ensure(c["run"] >= max(last or {0: 0}), "runs in order")
+            ensure(i > last.get(c["run"], -1) or i == 0, "steps in order")
+            last[c["run"]] = i
+        ensure([c["attempt"] for c in doc["calls"]] == list(range(1, len(doc["calls"]) + 1)), "recheck call numbers")
+
+    check(doc)
+    negatives = 0
+
+    def bad(name: str, edit) -> None:
+        nonlocal negatives
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, check, broken)
+        negatives += 1
+
+    bad("an outcome the runs do not give", lambda d: d["recheck"].update(outcome="supported"))
+    bad("a refutation without a valid citation", lambda d: [c.update(valid=False, invalid_reason="citation_not_served") for c in d["recheck"]["runs"][1]["citations"]])
+    bad("evidence nothing cites", lambda d: [c.pop("evidence_id", None) for c in d["recheck"]["runs"][1]["citations"]])
+    bad("a target that is not upstream", lambda d: d["recheck"]["target"].update(record_sha256="0" * 64))
+    bad("a call without its run", lambda d: d["calls"][0].pop("run"))
+    bad("steps out of order", lambda d: d["calls"].reverse())
+    bad("an accepted record not rechecked", lambda d: d["recheck"].update(outcome="not_rechecked"))
+    bad("a third run", lambda d: d["recheck"]["runs"].append(copy.deepcopy(d["recheck"]["runs"][0])))
+    bad("a session step on a recheck call", lambda d: d["calls"][0].update(session_step="first"))
+    bad("a submission in a recheck session", lambda d: d["recheck"]["runs"][0]["tools"].update(submissions=1))
+    return negatives
+
+
 def check_explore_report(validators: dict, report: dict) -> int:
     """The report's exploration fields (docs/REPORT.md#모델-직접-읽기):
     an exploring call of investigate or verify carries turns, its tool call

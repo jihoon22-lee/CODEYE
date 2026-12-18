@@ -38,6 +38,12 @@ type sessionCaller struct {
 	opened int
 	closed int
 	leave  executor.Cleanup
+	// roles are the roles of the sessions opened, in order; texts the
+	// messages sent.
+	roles []string
+	texts []string
+	// auto, when set, answers every message past the script by its text.
+	auto func(m opencode.Message) sessionStep
 }
 
 func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Request) opencode.Reply {
@@ -48,7 +54,7 @@ func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Reques
 func (c *sessionCaller) ReviewPath(string) opencode.PathChoice { return c.choice }
 
 func (c *sessionCaller) OpenReviewSession(_ executor.Runner, _, _, role string, protected []string) (ReviewSession, error) {
-	if role != opencode.SessionRoleReview || len(protected) != 1 {
+	if (role != opencode.SessionRoleReview && role != opencode.SessionRoleRecheck) || len(protected) != 1 {
 		c.t.Errorf("session role %q protected %v", role, protected)
 	}
 	c.mu.Lock()
@@ -59,26 +65,46 @@ func (c *sessionCaller) OpenReviewSession(_ executor.Runner, _, _, role string, 
 	if n < len(c.script) {
 		steps = c.script[n]
 	}
-	return &fakeSession{c: c, steps: steps}, nil
+	c.roles = append(c.roles, role)
+	return &fakeSession{c: c, steps: steps, role: role}, nil
 }
 
 type fakeSession struct {
 	c     *sessionCaller
 	steps []sessionStep
 	sent  int
+	role  string
 }
 
 func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Reply {
 	t := f.c.t
-	if m.Tools == nil || m.Explore == nil || m.Text == "" {
+	f.c.mu.Lock()
+	f.c.texts = append(f.c.texts, m.Text)
+	f.c.mu.Unlock()
+	if (f.role == opencode.SessionRoleReview && (m.Tools == nil || m.Explore == nil)) || m.Text == "" {
 		t.Error("a session message without its tools or text")
 	}
-	if f.sent >= len(f.steps) {
+	var step sessionStep
+	switch {
+	case f.sent < len(f.steps):
+		step = f.steps[f.sent]
+	case f.c.auto != nil:
+		step = f.c.auto(m)
+	default:
 		f.sent++
 		return opencode.Reply{Reason: "model_unavailable", Cleanup: executor.CleanupConfirmed, Model: "fake/session", Version: opencode.Version}
 	}
-	step := f.steps[f.sent]
 	f.sent++
+	if m.Tools == nil {
+		r := step(func(string, any) string { t.Error("a tool call in a message without tools"); return "" }, m)
+		if r.Cleanup == "" {
+			r.Cleanup = executor.CleanupConfirmed
+		}
+		if r.Reason == "" || r.Reason == "model_timeout" {
+			r.Model, r.Version, r.RequestDigest = "fake/session", "2.4.5", domain.Digest([]byte(m.Text))
+		}
+		return r
+	}
 	srv, err := explore.StartSession(m.Explore, m.Tools, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -177,11 +203,12 @@ func TestDirectPlanHoldsSessions(t *testing.T) {
 		}
 	}
 	// Each session is a unit of its own: they run review_parallel at once.
-	if sch := NewSchedule(plan); len(sch.units) != 3 || sch.end-sch.start != 3 {
+	if sch := NewSchedule(plan); len(sch.units) != 3+record.MaxRecheckSlots || sch.end-sch.start != 3+record.MaxRecheckSlots {
 		t.Fatalf("schedule %+v", sch.units)
 	}
-	layout := sessionLayout(j.ReviewView(), record.DefaultSecondary)
-	if layout[0].kind != record.SessionKindCode || layout[2].kind != record.SessionKindDocuments || slices.Equal(layout[0].areas, layout[1].areas) {
+	doc, err := sessionLayout(t.Context(), j.ReviewView(), record.DefaultSecondary)
+	layout := doc.sessions
+	if err != nil || layout[0].kind != record.SessionKindCode || layout[2].kind != record.SessionKindDocuments || slices.Equal(layout[0].areas, layout[1].areas) {
 		t.Fatalf("layout %+v", layout)
 	}
 }
@@ -196,13 +223,14 @@ func TestDirectPlanGrowsWithShippedLines(t *testing.T) {
 	}{{0, 0, 3}, {1, 0, 3}, {2, 0, 4}, {2, 4, 4}, {9, 0, 6}} {
 		j := modulesJob(t, func(root string) {
 			for i := range tc.files {
-				writeFile(t, root, filepath.Join("svc/big", string(rune('a'+i))+".go"), lines(45000))
+				writeFile(t, root, filepath.Join("svc/big"+string(rune('a'+i)), "x.go"), lines(45000))
 			}
 			for i := range tc.tests {
 				writeFile(t, root, filepath.Join("svc/big", string(rune('a'+i))+"_test.go"), lines(45000))
 			}
 		})
-		if got := len(sessionLayout(j.ReviewView(), record.DefaultSecondary)); got != tc.want {
+		doc, _ := sessionLayout(t.Context(), j.ReviewView(), record.DefaultSecondary)
+		if got := len(doc.sessions); got != tc.want {
 			t.Fatalf("%d shipped files of 45k lines, %d test files: %d sessions, want %d", tc.files, tc.tests, got, tc.want)
 		}
 	}
@@ -286,7 +314,12 @@ func TestDirectSessionCompleted(t *testing.T) {
 		t.Fatalf("findings %+v candidates %+v", s.Findings, s.Candidates)
 	}
 	// The read served lines 1-20: lines 10-14 overlap and lie inside it.
-	if l := s.Candidates[0].Locations[0]; !l.Overlaps || !l.Contained || !l.Valid() {
+	// The candidate holds no text of its own: its first finding gives it.
+	f := s.CandidateFinding(s.Candidates[0])
+	if f == nil || s.Candidates[0].Title != "" || s.Candidates[0].Locations != nil {
+		t.Fatalf("candidate %+v", s.Candidates[0])
+	}
+	if l := f.Locations[0]; !l.Overlaps || !l.Contained || !l.Valid() {
 		t.Fatalf("location checks %+v", l)
 	}
 	if s.FinalTextItems != 1 || s.FinalTextUnsubmitted != 1 {
@@ -302,13 +335,15 @@ func TestDirectSessionCompleted(t *testing.T) {
 func TestDirectSessionOutcomes(t *testing.T) {
 	timeout := func(submits bool) sessionStep {
 		return func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+			tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
 			if submits {
 				tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))
 			}
 			return opencode.Reply{Reason: "model_timeout"}
 		}
 	}
-	silent := func(func(string, any) string, opencode.Message) opencode.Reply {
+	silent := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolList, map[string]any{"path": "."})
 		return opencode.Reply{Reason: "model_timeout"}
 	}
 	followup := func(_ func(string, any) string, m opencode.Message) opencode.Reply {
@@ -324,10 +359,14 @@ func TestDirectSessionOutcomes(t *testing.T) {
 		return opencode.Reply{Reason: "model_unavailable", Provider: &opencode.ProviderFailure{Status: 503, Error: "provider.internal"},
 			ProviderEarlier: true, Cleanup: executor.CleanupNotStarted}
 	}
-	budget := func(func(string, any) string, opencode.Message) opencode.Reply {
+	budget := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolList, map[string]any{"path": "."})
 		return opencode.Reply{Reason: opencode.ReasonExplorationBudget}
 	}
-	done := func(func(string, any) string, opencode.Message) opencode.Reply { return answered("결함 없음") }
+	done := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolList, map[string]any{"path": "."})
+		return answered("결함 없음")
+	}
 	for _, tc := range []struct {
 		name    string
 		script  [][]sessionStep
@@ -386,7 +425,10 @@ func TestDirectSessionOutcomes(t *testing.T) {
 func TestDirectSessionFinalTextCandidates(t *testing.T) {
 	j := modulesJob(t, nil)
 	text := "## 1. Forward retries once too often\n근거: b/charge.go:3-4 의 반복문\n\n## 2. A file that is not there\n근거: nowhere.go:3\n\n## 3. No citation at all\n설명만 있다\n"
-	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{func(func(string, any) string, opencode.Message) opencode.Reply { return answered(text) }}}}
+	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "svc/b/charge.go", "start_line": 1, "end_line": 4})
+		return answered(text)
+	}}}}
 	h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}
 	s := &roleStage{h: h, ctx: t.Context(), j: j.ReviewView(), full: &j, task: "review.session.d01", role: record.StageSession, screen: screenSecrets(t.Context(), h.Static, j)}
 	if r := s.sessionTask("d01"); r.Status != domain.TaskSucceeded {
@@ -399,7 +441,7 @@ func TestDirectSessionFinalTextCandidates(t *testing.T) {
 	}
 	c0 := got.Candidates[0]
 	if c0.Origin != record.OriginSessionFinal || c0.Title != "Forward retries once too often" || c0.Locations[0].Path != "svc/b/charge.go" ||
-		!c0.Locations[0].ResolvedBySuffix || c0.Locations[0].Valid() || c0.ID != record.SessionCandidateID(c0.Title, c0.Locations) {
+		!c0.Locations[0].ResolvedBySuffix || !c0.Locations[0].Valid() || c0.ID != record.SessionCandidateID(c0.Title, c0.Locations) {
 		t.Fatalf("candidate %+v", c0)
 	}
 }
@@ -416,6 +458,7 @@ func TestSessionRecordRules(t *testing.T) {
 	}
 	j := modulesJob(t, nil)
 	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
 		tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))
 		return answered("끝")
 	}}}}
@@ -438,10 +481,17 @@ func TestSessionRecordRules(t *testing.T) {
 			r.Calls[1].Attempt = 2
 			r.Calls[1].SessionStep = record.StepFirst
 		},
-		"tool counts":        func(r *record.Record) { r.Session.Tools.Calls++ },
-		"session on 0.7":     func(r *record.Record) { r.Schema = record.SchemaVersionCitedLines },
-		"path not direct":    func(r *record.Record) { r.Session.ReviewPath.Path = "excerpt" },
-		"contained, no read": func(r *record.Record) { r.Session.Findings[0].Locations[0].Contained = true },
+		"tool counts":     func(r *record.Record) { r.Session.Tools.Calls++ },
+		"session on 0.7":  func(r *record.Record) { r.Schema = record.SchemaVersionCitedLines },
+		"path not direct": func(r *record.Record) { r.Session.ReviewPath.Path = "excerpt" },
+		"contained, no read": func(r *record.Record) {
+			r.Session.Findings[0].Locations[0].Contained, r.Session.Findings[0].Locations[0].Overlaps = true, false
+		},
+		"candidate with text":       func(r *record.Record) { r.Session.Candidates[0].Title = r.Session.Findings[0].Title },
+		"finding without candidate": func(r *record.Record) { r.Session.Candidates = []record.SessionCandidate{} },
+		"area not a path":           func(r *record.Record) { r.Session.Areas = []string{"../up"} },
+		"fewer without the limit":   func(r *record.Record) { r.Session.PlainPlanned = r.Session.PlainWanted - 1 },
+		"cut without the limit":     func(r *record.Record) { r.Session.TextsCut = true },
 	} {
 		b, _ := json.Marshal(good)
 		var r record.Record
@@ -525,7 +575,10 @@ func TestDirectRunReport(t *testing.T) {
 	failed := func(func(string, any) string, opencode.Message) opencode.Reply {
 		return opencode.Reply{Reason: "model_auth_failed", Provider: &opencode.ProviderFailure{Status: 401}}
 	}
-	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{done}, {failed}, {failed}, {done}}}
+	// d01 and d03 submit the same finding (one candidate), d02 fails at the
+	// provider for good (no retry); the candidate's recheck stands twice.
+	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{done}, {failed}, {done},
+		{askQuestions}, {readsGateway, concludes(stands)}, {askQuestions}, {readsGateway, concludes(stands)}}}
 	h, err := discovery.Wrap(Handler{Static: vetStub{}, Caller: c}, discovery.Config{Observer: exampleObserver{t: t}})
 	if err != nil {
 		t.Fatal(err)
@@ -538,8 +591,9 @@ func TestDirectRunReport(t *testing.T) {
 	for _, task := range plan {
 		results[task.Key] = h.Run(t.Context(), j, task, nil)
 	}
-	if results["review.session.d02"].Status != domain.TaskFailed {
-		t.Fatalf("d02 %+v", results["review.session.d02"])
+	if results["review.session.d02"].Status != domain.TaskFailed || results["review.recheck.r001"].Status != domain.TaskSucceeded ||
+		results["review.recheck.r002"].Reason != domain.ReasonNoRecheckCandidate {
+		t.Fatalf("d02 %+v r001 %+v r002 %+v", results["review.session.d02"], results["review.recheck.r001"], results["review.recheck.r002"])
 	}
 	r, err := report.Build(exampleInput(t, j, h, plan, results, &exampleIDs{n: 0xf00}), report.DefaultRegistry())
 	if err != nil {
@@ -587,12 +641,20 @@ func TestSessionRecordExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	matchExample(t, raw, "session.json")
+}
+
+// matchExample compares a written record with its example under
+// examples/review (indented), or rewrites the example when
+// CODEYE_UPDATE_EXAMPLES=1.
+func matchExample(t *testing.T, raw []byte, name string) {
+	t.Helper()
 	var pretty bytes.Buffer
 	if err := json.Indent(&pretty, raw, "", "  "); err != nil {
 		t.Fatal(err)
 	}
 	pretty.WriteByte('\n')
-	path := filepath.Join(exampleDir, "session.json")
+	path := filepath.Join(exampleDir, name)
 	if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
 		if err := os.WriteFile(path, pretty.Bytes(), 0o644); err != nil {
 			t.Fatal(err)

@@ -132,21 +132,6 @@
         "findings": [
           "F1"
         ],
-        "title": "Forward retries once too often",
-        "claim": "Forward retries one time more than MaxRetries says.",
-        "reason": "the loop starts after the first send",
-        "category": "correctness",
-        "severity": "medium",
-        "locations": [
-          {
-            "path": "gateway.go",
-            "start_line": 10,
-            "end_line": 14,
-            "overlaps_read": true,
-            "contained_in_read": true,
-            "search_hit": false
-          }
-        ],
         "review_state": "unreviewed"
       }
     ],
@@ -155,6 +140,8 @@
     "tokens": {
       "input": 18500,
       "output": 780
-    }
+    },
+    "plain_wanted": 2,
+    "plain_planned": 2
   }
 }

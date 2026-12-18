@@ -1,0 +1,673 @@
+package review
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reviewanswer"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
+)
+
+// The recheck of the direct path's candidates (docs/REVIEW.md#후보-다시-확인,
+// A186). After every session of the run has ended, slot k (review.recheck.rNNN)
+// takes the k-th candidate of the run in severity order, then plan order,
+// then ID, and examines it in up to two independent runs. A run asks a call
+// without tools for neutral questions about the claim, has a new session
+// answer them with the platform's read, search and list tools, and in the
+// same session compares the answers with the claim. The platform reads the
+// conclusion line and the citations of the comparison and decides the run's
+// and the candidate's outcome from them (record.CombineRecheck).
+
+// Bounds of the recheck.
+const (
+	RecheckQuestionTime = 10 * time.Minute
+	// RecheckAnswerTime bounds the answers and the comparison together.
+	RecheckAnswerTime = 15 * time.Minute
+	// RecheckFollowupTime bounds each follow-up (the questions' format, the
+	// comparison after a step that hit its limit, the limit and the parse
+	// follow-ups).
+	RecheckFollowupTime = 10 * time.Minute
+	// RecheckWallTime bounds the whole recheck phase of an attempt: a slot
+	// that starts later is not run.
+	RecheckWallTime = 4 * time.Hour
+	// recheckMinCompare is the least time the comparison gets of what the
+	// answers left.
+	recheckMinCompare = time.Minute
+	// recheckStartFile records when the attempt's first recheck started.
+	recheckStartFile = "review.recheck.start"
+)
+
+// Task reasons of the recheck.
+const (
+	reasonRecheckRunFailed   = "recheck_run_failed"
+	reasonRecheckNoQuestions = "recheck_no_questions"
+	reasonRecheckUnparsed    = "recheck_answer_unparsed"
+)
+
+// recheckItem is one candidate of the run with what the recheck sends of it.
+type recheckItem struct {
+	id, task, digest, severity string
+	title, claim               string
+	locations                  []reviewpack.Location
+	order                      int
+}
+
+var severityRank = map[string]int{"high": 0, "medium": 1, "low": 2}
+
+func rankOf(sev string) int {
+	if r, ok := severityRank[sev]; ok {
+		return r
+	}
+	return len(severityRank)
+}
+
+// recheckItems reads the records of the run's planned sessions and returns
+// the distinct candidates of the accepted ones in recheck order, with the
+// upstream entry of every planned session.
+func (s *roleStage) recheckItems() ([]recheckItem, []record.Upstream, error) {
+	layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
+	if err != nil {
+		return nil, nil, err
+	}
+	var items []recheckItem
+	ups := []record.Upstream{}
+	seen := map[string]bool{}
+	for i := range layout.sessions {
+		slot := record.SessionSlot(i)
+		task := record.TaskSessionPrefix + slot
+		u := record.Upstream{Source: task}
+		b, err := readBounded(filepath.Join(s.j.Scratch, "review.session."+slot+".json"), record.MaxBytes)
+		if err != nil {
+			u.State, u.Reason = record.UpstreamUnavailable, reasonRecordMissing
+			ups = append(ups, u)
+			continue
+		}
+		r, err := record.Decode(b, expectStage(s.j, record.StageSession))
+		switch {
+		case err != nil:
+			u.State, u.Reason = record.UpstreamUnavailable, reasonRecordInvalid
+		case !r.Accepted():
+			u.State, u.Reason = record.UpstreamFailed, r.FailureReason
+		default:
+			u.State, u.SHA256 = record.UpstreamAccepted, digestOf(b)
+		}
+		ups = append(ups, u)
+		if u.State != record.UpstreamAccepted {
+			continue
+		}
+		for _, c := range r.Session.Candidates {
+			if seen[c.ID] {
+				continue
+			}
+			seen[c.ID] = true
+			it := recheckItem{id: c.ID, task: task, digest: u.SHA256, order: len(items)}
+			title, claim, reason, sev, locs := c.Title, c.Claim, c.Reason, c.Severity, c.Locations
+			if f := r.Session.CandidateFinding(c); f != nil {
+				title, claim, reason, sev, locs = f.Title, f.Claim, f.Reason, f.Severity, f.Locations
+			}
+			it.title, it.severity = title, sev
+			it.claim = strings.TrimSpace(claim)
+			if reason = strings.TrimSpace(reason); reason != "" {
+				it.claim += "\n" + reason
+			}
+			for _, l := range locs {
+				it.locations = append(it.locations, reviewpack.Location{Path: l.Path, Start: l.StartLine, End: l.EndLine})
+			}
+			items = append(items, it)
+		}
+	}
+	sort.SliceStable(items, func(a, b int) bool {
+		if ra, rb := rankOf(items[a].severity), rankOf(items[b].severity); ra != rb {
+			return ra < rb
+		}
+		if items[a].order != items[b].order {
+			return items[a].order < items[b].order
+		}
+		return items[a].id < items[b].id
+	})
+	return items, ups, nil
+}
+
+// recheckTexts are the filled texts of one item.
+type recheckTexts struct {
+	questions, questionsFix, answers, answersLimit, compare, limit, parse string
+}
+
+func recheckMessages(it recheckItem) (recheckTexts, error) {
+	get := func(name string) string {
+		t, err := reviewpack.ReviewPathText(reviewpack.ListRecheck, name)
+		if err != nil {
+			return ""
+		}
+		return t
+	}
+	format := get(reviewpack.TextFormat)
+	finding := map[string]string{reviewpack.PlaceTitle: it.title, reviewpack.PlaceClaim: it.claim, reviewpack.PlaceLocations: reviewpack.RenderLocations(it.locations)}
+	var out recheckTexts
+	var errs []error
+	fill := func(name string, values map[string]string) string {
+		t, err := reviewpack.Fill(get(name), values)
+		errs = append(errs, err)
+		return t
+	}
+	out.questions = fill(reviewpack.TextQuestions, finding)
+	out.questionsFix = fill(reviewpack.TextQuestionsFix, map[string]string{})
+	compare := map[string]string{reviewpack.PlaceFormat: format}
+	for k, v := range finding {
+		compare[k] = v
+	}
+	out.compare = fill(reviewpack.TextCompare, compare)
+	out.answersLimit = fill(reviewpack.TextAnswersLimit, map[string]string{reviewpack.PlaceComparison: out.compare})
+	out.limit = fill(reviewpack.TextLimit, map[string]string{reviewpack.PlaceFormat: format})
+	out.parse = fill(reviewpack.TextParse, map[string]string{reviewpack.PlaceFormat: format})
+	if format == "" {
+		errs = append(errs, errors.New("no format text"))
+	}
+	return out, errors.Join(errs...)
+}
+
+// recheckStarted returns when the attempt's recheck phase started,
+// recording now when this is its first slot.
+func (s *roleStage) recheckStarted() (time.Time, error) {
+	// The slots start together once the sessions end: the time is written
+	// to a file of its own and linked into place, so a slot never reads a
+	// start file before its time is in it.
+	p := filepath.Join(s.j.Scratch, recheckStartFile)
+	now := time.Now().UTC()
+	f, err := os.CreateTemp(s.j.Scratch, recheckStartFile+".*")
+	if err != nil {
+		return time.Time{}, err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	_, werr := f.WriteString(now.Format(time.RFC3339Nano))
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return time.Time{}, werr
+	}
+	if err := os.Link(tmp, p); err == nil {
+		return now, nil
+	} else if !errors.Is(err, os.ErrExist) {
+		return time.Time{}, err
+	}
+	b, err := readBounded(p, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339Nano, strings.TrimSpace(string(b)))
+}
+
+// recheckTask runs recheck slot.
+func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
+	if s.h.Caller == nil {
+		return result(domain.TaskUnsupported, "model_not_configured")
+	}
+	choice, sc := s.h.pathChoice(s.j)
+	if sc == nil || !choice.Direct() {
+		return result(domain.TaskFailed, reasonReviewPathChanged)
+	}
+	k := slotIndex(slot)
+	items, ups, err := s.recheckItems()
+	if err != nil {
+		return result(domain.TaskFailed, "review_input_unavailable")
+	}
+	if k >= len(items) {
+		return result(domain.TaskSkippedPolicy, domain.ReasonNoRecheckCandidate)
+	}
+	it := items[k]
+	sel, err := reviewpack.ForReviewPath(reviewpack.ListRecheck, reviewpack.ReviewPathNames(reviewpack.ListRecheck)...)
+	if err != nil {
+		return result(domain.TaskFailed, "review_instructions_invalid")
+	}
+	texts, err := recheckMessages(it)
+	if err != nil {
+		return result(domain.TaskFailed, "review_instructions_invalid")
+	}
+	s.pack = sel
+	s.rec = record.Record{Schema: record.SchemaVersionSession, Pack: record.PackRef{ID: sel.ID, Version: sel.Version}, Snapshot: s.j.Snapshot.Digest,
+		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: record.StageRecheck, Outcome: record.OutcomeAccepted, Upstream: ups,
+		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{},
+		Recheck: &record.Recheck{Slot: slot, Target: record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: it.task, CandidateID: it.id,
+			RecordSHA256: it.digest, Severity: it.severity}, Candidates: len(items), RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
+			Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: int(RecheckQuestionTime / time.Second),
+				AnswerSeconds: int(RecheckAnswerTime / time.Second), FollowupSeconds: int(RecheckFollowupTime / time.Second), WallSeconds: int(RecheckWallTime / time.Second)}}}
+	if len(items) > record.MaxRecheckSlots {
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckOverLimit)
+	}
+	start, err := s.recheckStarted()
+	if err != nil {
+		return result(domain.TaskFailed, "review_input_unavailable")
+	}
+	if time.Since(start) > RecheckWallTime {
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckWallTime)
+		return s.endRecheck(record.RecheckNotRun, record.LimRecheckWallTime)
+	}
+	src := s.newExploreSource()
+	cleanup := executor.CleanupConfirmed
+	for n := 1; n <= record.RecheckRuns; n++ {
+		var run recheckRun
+		for try := 1; try <= 2; try++ {
+			run = s.recheckRun(sc, src, texts, n)
+			if try == 2 {
+				run.rec.Retried = true
+				s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckRunRetried)
+			}
+			s.rec.Calls = append(s.rec.Calls, run.calls...)
+			if run.cleanup == executor.CleanupUncertain {
+				cleanup = executor.CleanupUncertain
+			}
+			if !run.transient || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
+				break
+			}
+		}
+		for i := range s.rec.Calls {
+			s.rec.Calls[i].Attempt = i + 1
+		}
+		s.rec.Recheck.Runs = append(s.rec.Recheck.Runs, run.rec)
+		s.rec.Evidence = append(s.rec.Evidence, run.evidence...)
+		if cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
+			break
+		}
+		if n == 1 && run.rec.Outcome == record.RunRefuted {
+			s.rec.Recheck.SecondRunSkipped = true
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckSecondRunSkipped)
+			break
+		}
+	}
+	switch {
+	case cleanup == executor.CleanupUncertain:
+		return s.endRecheck(record.RecheckRecoveryRequired, "recovery_required")
+	case s.ctx.Err() != nil:
+		return s.endRecheck(record.RecheckCancelled, "cancelled")
+	}
+	outcome := record.CombineRecheck(s.rec.Recheck.Runs, record.RecheckRuns)
+	if outcome == record.RecheckNotRechecked {
+		return s.endRecheck(outcome, reasonRecheckRunFailed)
+	}
+	return s.endRecheck(outcome, "")
+}
+
+func slotIndex(slot string) int {
+	n := 0
+	for _, c := range slot[1:] {
+		n = n*10 + int(c-'0')
+	}
+	return n - 1
+}
+
+// recheckRun is one try of one run: its record entry, its calls, the cited
+// excerpts of a refutation, its cleanup and whether it failed for a
+// transient cause (a provider failure TransientFailure admits or a time
+// limit) and may be tried once more.
+type recheckRun struct {
+	rec       record.RecheckRun
+	calls     []record.Call
+	evidence  []record.Excerpt
+	cleanup   executor.Cleanup
+	transient bool
+}
+
+// recheckRun runs one try of run n: the question call, then the answers and
+// the comparison in a new session with tools.
+func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts recheckTexts, n int) (out recheckRun) {
+	out = recheckRun{rec: record.RecheckRun{Run: n, Followups: []string{}, Questions: []record.RecheckQuestion{}, Citations: []record.RecheckCitation{}},
+		cleanup: executor.CleanupConfirmed}
+	// stopped is the failure code of a run its cleanup or the attempt's
+	// cancellation ended.
+	stopped := func() string {
+		if out.cleanup == executor.CleanupUncertain {
+			return "recovery_required"
+		}
+		return "cancelled"
+	}
+	fail := func(reply opencode.Reply, code string) recheckRun {
+		out.rec.Outcome, out.rec.Answered, out.rec.Failure = record.RunFailed, "", code
+		out.transient = opencode.TransientFailure(reply) || reply.Reason == opencode.ReasonExplorationBudget
+		return out
+	}
+	send := func(sess ReviewSession, m opencode.Message, step string) opencode.Reply {
+		r := sess.Send(s.ctx, m)
+		out.calls = append(out.calls, s.sessionCall(r, record.StageRecheck, step, n, len(m.Text)))
+		if r.Cleanup == executor.CleanupUncertain {
+			out.cleanup = executor.CleanupUncertain
+		}
+		return r
+	}
+	closeSession := func(sess ReviewSession) {
+		if sess.Close() == executor.CleanupUncertain {
+			out.cleanup = executor.CleanupUncertain
+		}
+	}
+	// The question call: no tool.
+	qs, err := sc.OpenReviewSession(s.runner, s.j.Scratch, s.j.Snapshot.Digest, opencode.SessionRoleRecheck, []string{s.j.Snapshot.SnapshotDir})
+	if err != nil {
+		return fail(opencode.Reply{Reason: "review_input_unavailable"}, "review_input_unavailable")
+	}
+	q := send(qs, opencode.Message{Text: texts.questions, Timeout: RecheckQuestionTime}, record.StepQuestions)
+	if q.Reason == "" && reviewanswer.QuestionCount(q.Text) == 0 && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+		out.rec.Followups = append(out.rec.Followups, record.StepQuestionsFix)
+		q = send(qs, opencode.Message{Text: texts.questionsFix, Timeout: RecheckFollowupTime}, record.StepQuestionsFix)
+	}
+	closeSession(qs)
+	switch {
+	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
+		return fail(q, stopped())
+	case q.Reason != "":
+		return fail(q, failureCode(q.Reason, "model_unavailable"))
+	}
+	out.rec.QuestionCount = reviewanswer.QuestionCount(q.Text)
+	if out.rec.QuestionCount == 0 {
+		return fail(q, reasonRecheckNoQuestions)
+	}
+	for _, x := range reviewanswer.Questions(q.Text) {
+		if len(out.rec.Questions) == record.MaxRecheckQuestions {
+			break
+		}
+		text, _ := clipUTF8(x.Text, record.MaxRecheckQuestionText)
+		start, _ := clipUTF8(x.StartFile, record.MaxRecheckQuestionText)
+		if !record.SafeText(text) || strings.ContainsAny(text, "\r\n") {
+			continue
+		}
+		if !record.SafeText(start) || strings.ContainsAny(start, "\r\n") {
+			start = ""
+		}
+		out.rec.Questions = append(out.rec.Questions, record.RecheckQuestion{Number: max(1, x.Number), Text: text, StartFile: start})
+	}
+	answers, err := reviewpack.Fill(reviewpackAnswers(), map[string]string{reviewpack.PlaceQuestions: q.Text})
+	if err != nil {
+		return fail(opencode.Reply{}, "review_instructions_invalid")
+	}
+	// The answers and the comparison: a new session with read, search and
+	// list only.
+	state, err := explore.NewSession(explore.Profile{Timeout: RecheckAnswerTime})
+	if err != nil {
+		return fail(opencode.Reply{}, "review_input_unavailable")
+	}
+	defer func() {
+		sum := state.Summary()
+		c := sum.Counts
+		out.rec.Tools = record.SessionTools{Calls: c.Calls, Reads: c.Reads, Searches: c.Searches, Lists: c.Lists, Submissions: c.Submissions, Unknown: c.Unknown,
+			Served: c.Served, Refused: c.Refused, OverBudget: c.OverBudget, Bytes: c.Bytes, FilesRead: len(sum.Served), WrapUpCall: sum.WrapUpCall,
+			Exhausted: sum.Exhausted, LogCut: sum.LogCut, Digest: sum.Digest}
+		if err := state.Close(); err != nil {
+			out.cleanup = executor.CleanupUncertain
+		}
+	}()
+	as, err := sc.OpenReviewSession(s.runner, s.j.Scratch, s.j.Snapshot.Digest, opencode.SessionRoleRecheck, []string{s.j.Snapshot.SnapshotDir})
+	if err != nil {
+		return fail(opencode.Reply{Reason: "review_input_unavailable"}, "review_input_unavailable")
+	}
+	defer closeSession(as)
+	began := time.Now()
+	a := send(as, opencode.Message{Text: answers, Explore: src, Tools: state, Timeout: RecheckAnswerTime}, record.StepAnswers)
+	compare, limit := texts.compare, RecheckAnswerTime-time.Since(began)
+	switch {
+	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
+		return fail(a, stopped())
+	case limitReached(a.Reason):
+		out.rec.AnswersCut = true
+		compare, limit = texts.answersLimit, RecheckFollowupTime
+	case a.Reason != "":
+		return fail(a, failureCode(a.Reason, "model_unavailable"))
+	}
+	limit = max(limit, recheckMinCompare)
+	var said []string
+	c := send(as, opencode.Message{Text: compare, Explore: src, Tools: state, Timeout: limit}, record.StepCompare)
+	if limitReached(c.Reason) && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+		out.rec.Followups = append(out.rec.Followups, record.StepLimit)
+		c = send(as, opencode.Message{Text: texts.limit, Explore: src, Tools: state, Timeout: RecheckFollowupTime}, record.StepLimit)
+	}
+	if c.Reason == "" {
+		said = append(said, c.Text)
+	}
+	word, ok := reviewanswer.Outcome(c.Text)
+	if c.Reason == "" && !ok && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+		out.rec.Followups = append(out.rec.Followups, record.StepParse)
+		c = send(as, opencode.Message{Text: texts.parse, Explore: src, Tools: state, Timeout: RecheckFollowupTime}, record.StepParse)
+		if c.Reason == "" {
+			said = append(said, c.Text)
+			word, ok = reviewanswer.Outcome(c.Text)
+		}
+	}
+	switch {
+	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
+		return fail(c, stopped())
+	case c.Reason != "":
+		return fail(c, failureCode(c.Reason, "model_unavailable"))
+	case !ok:
+		return fail(c, reasonRecheckUnparsed)
+	}
+	out.rec.Answered = word
+	out.rec.ReasonText = reasonText(said[len(said)-1])
+	valid := s.checkCitations(&out, src, state.Coverage(), said)
+	switch {
+	case word == reviewanswer.Refuted && valid == 0:
+		out.rec.Outcome, out.rec.Failure = record.RunUndetermined, record.RecheckCitationInvalid
+	case word == reviewanswer.Refuted:
+		out.rec.Outcome = record.RunRefuted
+		out.evidence = s.refutingEvidence(&out.rec)
+	case word == reviewanswer.Stands:
+		out.rec.Outcome = record.RunStands
+	default:
+		out.rec.Outcome = record.RunUndetermined
+	}
+	return out
+}
+
+func reviewpackAnswers() string {
+	t, _ := reviewpack.ReviewPathText(reviewpack.ListRecheck, reviewpack.TextAnswers)
+	return t
+}
+
+// reasonText is the explanation after the last conclusion line of an
+// answer (or the answer's end), screened and bounded; "" when none can be
+// kept. It never decides anything.
+func reasonText(answer string) string {
+	t := answer
+	if i := strings.LastIndex(t, "결론"); i >= 0 {
+		t = t[i:]
+		if _, after, ok := strings.Cut(t, "\n"); ok {
+			t = after
+		}
+	}
+	t, _ = clipUTF8(strings.TrimSpace(t), record.MaxRecheckReason)
+	if !record.SafeText(t) {
+		return ""
+	}
+	return t
+}
+
+// checkCitations records the citations of the comparison's answers, each
+// checked against the snapshot and what the run's session served, and
+// returns how many are valid.
+func (s *roleStage) checkCitations(out *recheckRun, src *exploreSource, cov explore.Coverage, texts []string) int {
+	var files []string
+	for _, f := range src.Files() {
+		files = append(files, f.Path)
+	}
+	keys := map[string]bool{}
+	valid := 0
+	for _, text := range texts {
+		for _, c := range reviewanswer.Citations(text) {
+			end := c.Start
+			if c.HasEnd {
+				end = c.End
+			}
+			cit := record.RecheckCitation{Path: c.Path, StartLine: c.Start, EndLine: end}
+			if end < c.Start {
+				cit.EndLine = c.Start
+			}
+			if !slices.Contains(files, c.Path) {
+				m, res, _ := reviewanswer.ResolveSuffix(c.Path, files)
+				switch res {
+				case reviewanswer.SuffixOne:
+					cit.Path, cit.ResolvedBySuffix = m, true
+				case reviewanswer.SuffixAmbiguous:
+					cit.InvalidReason = record.CitationPathAmbiguous
+				default:
+					cit.InvalidReason = record.CitationNotInSnapshot
+				}
+			}
+			if domain.ValidateEvidencePath(cit.Path) != nil || record.Sensitive([]byte(cit.Path)) {
+				out.rec.CitationsWithheld++
+				continue
+			}
+			key := cit.Path + "\x00" + strconv.Itoa(cit.StartLine) + "\x00" + strconv.Itoa(cit.EndLine)
+			if keys[key] {
+				continue
+			}
+			keys[key] = true
+			if cit.InvalidReason == "" {
+				lines, refused, err := src.Lines(cit.Path)
+				switch {
+				case err != nil || refused != "":
+					cit.InvalidReason = record.CitationNotInSnapshot
+				case end < c.Start || end > len(lines):
+					cit.InvalidReason = record.CitationOutsideFile
+				default:
+					chk := explore.CheckCitation(cov, cit.Path, cit.StartLine, cit.EndLine)
+					cit.Overlaps, cit.Contained, cit.SearchHit = chk.Overlaps, chk.Contained, chk.SearchHit
+					if !chk.Overlaps && !chk.SearchHit {
+						cit.InvalidReason = record.CitationNotServed
+					}
+				}
+			}
+			if cit.InvalidReason == record.CitationNotInSnapshot {
+				// A path the snapshot does not hold is not checked further.
+				cit.Overlaps, cit.Contained, cit.SearchHit = false, false, false
+			}
+			cit.Valid = cit.InvalidReason == ""
+			if len(out.rec.Citations) == record.MaxRecheckCitations {
+				out.rec.CitationsWithheld++
+				continue
+			}
+			if cit.Valid {
+				valid++
+			}
+			out.rec.Citations = append(out.rec.Citations, cit)
+		}
+	}
+	return valid
+}
+
+// refutingEvidence makes the cited excerpts of a refuting run's valid
+// citations and names them on the citations.
+func (s *roleStage) refutingEvidence(run *record.RecheckRun) []record.Excerpt {
+	index := map[string]string{}
+	for _, e := range s.j.Snapshot.Manifest.Entries {
+		if e.Kind == "file" && e.SHA256 != "" && e.ExcludedReason == "" {
+			index[e.Path] = e.SHA256
+		}
+	}
+	var out []record.Excerpt
+	have := map[string]bool{}
+	for _, e := range s.rec.Evidence {
+		have[e.ID] = true
+	}
+	for i := range run.Citations {
+		c := &run.Citations[i]
+		sha, ok := index[c.Path]
+		// A cited range longer than a citation of the excerpt path holds
+		// stays a valid citation without an excerpt: the evidence keeps
+		// only ranges a reader can be shown whole.
+		if !c.Valid || !ok || c.EndLine-c.StartLine+1 > record.MaxCitedLines {
+			continue
+		}
+		id := record.ExcerptID(s.j.Snapshot.Digest, c.Path, sha, c.StartLine, c.EndLine)
+		c.EvidenceID = id
+		if have[id] {
+			continue
+		}
+		have[id] = true
+		kind := record.SourceKind(c.Path)
+		if kind == "" {
+			kind = "document"
+		}
+		out = append(out, record.Excerpt{ID: id, Path: c.Path, SHA256: sha, Start: c.StartLine, End: c.EndLine, Kind: kind, Origin: record.OriginCited})
+	}
+	return out
+}
+
+// sessionCall is the record of one message of a session or recheck.
+func (s *roleStage) sessionCall(r opencode.Reply, role, step string, run, sent int) record.Call {
+	s.rec.Limitations = noteVersion(s.rec.Limitations, r)
+	call := record.Call{Role: role, Model: r.Model, Effort: r.Effort, Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
+		PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: r.RequestDigest, Usage: usage(r.Usage),
+		Outcome: callAccepted, OutputErrors: []string{}, SessionStep: step, Run: run}
+	if r.RequestDigest != "" {
+		call.RequestBytes = sent
+	}
+	if r.Reason != "" {
+		call.Outcome = r.Reason
+		if !record.ValidCode(call.Outcome) {
+			call.Outcome = "model_unavailable"
+		}
+	}
+	noteProvider(&call, r)
+	if r.Cleanup == executor.CleanupNotStarted && r.RequestDigest == "" {
+		call.Version, call.Usage = "", nil
+	}
+	return call
+}
+
+// endRecheck writes the recheck record and returns the task's result:
+// succeeded for an answered recheck, budget_exhausted for one not run,
+// otherwise its failure, cancellation or recovery.
+func (s *roleStage) endRecheck(outcome, reason string) analysis.TaskResult {
+	k := s.rec.Recheck
+	k.Outcome, k.Reason = outcome, reason
+	res := analysis.TaskResult{Status: domain.TaskSucceeded}
+	switch outcome {
+	case record.RecheckSupported, record.RecheckRefuted, record.RecheckInconclusive:
+	case record.RecheckCancelled:
+		res = result(domain.TaskCancelled, "cancelled")
+	case record.RecheckNotRun:
+		res = result(domain.TaskBudgetExhausted, reason)
+	default:
+		res = result(domain.TaskFailed, reason)
+	}
+	if !record.RecheckAnswered(outcome) {
+		s.rec.Outcome, s.rec.FailureReason = record.OutcomeFailed, reason
+		for i := range s.rec.Calls {
+			if s.rec.Calls[i].Outcome == callAccepted {
+				s.rec.Calls[i].Outcome = callDiscarded
+			}
+		}
+	}
+	s.rec.Limitations = s.screenLimitation(s.rec.Limitations)
+	b, err := record.Marshal(s.rec, expectStage(s.j, record.StageRecheck))
+	if err == nil {
+		p := filepath.Join(s.j.Scratch, "review.recheck."+k.Slot+".json")
+		if err = os.WriteFile(p, bytes.TrimSpace(b), 0o600); err == nil {
+			res.Artifacts = append(res.Artifacts, analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType})
+		} else {
+			err = recordWriteError{err}
+		}
+	}
+	switch {
+	case err == nil:
+		res.Limitations = addLim(res.Limitations, s.rec.PublicLimitations()...)
+	case res.Status != domain.TaskSucceeded:
+		res.Limitations = addLim(res.Limitations, "review_record_invalid")
+	case errors.As(err, new(recordWriteError)):
+		return result(domain.TaskFailed, "review_record_failed")
+	default:
+		return result(domain.TaskFailed, "review_record_invalid")
+	}
+	return res
+}
