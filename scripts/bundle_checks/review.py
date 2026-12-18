@@ -138,6 +138,35 @@ def compact_json(text: str) -> bytes:
 # The example snapshot has Go source only; TestReviewExampleRecords checks
 # that selection against the worker.
 ROLE_LANGUAGES = ("cpp", "go", "java", "javascript", "python", "rust")
+# The review-path lists (docs/REVIEW.md#검토-경로-지침, reviewpack.ReviewPathNames):
+# each text is sent on its own, so no list may name a core, role, domain,
+# language, exploration, change or option file.
+REVIEW_PATH_NAMES = {
+    "direct": ("review", "review_docs", "timeout_followup", "wrapup"),
+    "recheck": ("questions", "questions_fix", "answers", "answers_limit", "compare", "format", "limit", "parse"),
+    "recheck_static": ("questions", "questions_fix", "answers", "answers_limit", "compare", "format", "limit", "parse"),
+}
+
+
+def check_review_path(pack: dict, pack_dir: Path) -> None:
+    """The review_path section: the three lists with every name, each file
+    in the pack, ending with one line feed, and none of them a file a role
+    selection uses."""
+    section = pack.get("review_path")
+    ensure(isinstance(section, dict) and tuple(section) == tuple(REVIEW_PATH_NAMES), "review path lists")
+    reserved = {"pack.yaml", pack["core"], pack["domains"], pack["exploration"], pack["change"], *pack["roles"].values(), *pack["languages"].values()}
+    for value in pack["options"].values():
+        reserved |= set(value.values()) if isinstance(value, dict) else {value}
+    for name, names in REVIEW_PATH_NAMES.items():
+        entries = section[name]
+        ensure(isinstance(entries, dict) and sorted(entries) == sorted(names), "review path names: " + name)
+        ensure(len(set(entries.values())) == len(entries), "review path file under two names: " + name)
+        for key, file in entries.items():
+            ensure(file not in reserved, f"review path {name}.{key} names a role-selection file")
+            path = within_root(pack_dir / file)
+            ensure(path.is_file(), "Missing review path text: " + file)
+            body = path.read_bytes()
+            ensure(body.endswith(b"\n") and not body.endswith(b"\n\n") and b"\r" not in body, "review path text line ends: " + file)
 ROLE_EXAMPLE_LANGUAGES = ("go",)
 
 
@@ -155,6 +184,7 @@ def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES, exploration=False, change=F
     ensure(tuple(pack["roles"]) == PACK_ROLES, "review roles")
     ensure(pack.get("exploration") == "exploration.md" and pack.get("change") == "change.md", "review optional instructions")
     ensure(tuple(pack["languages"]) == ROLE_LANGUAGES and all(f == f"languages/{eco}.md" for eco, f in pack["languages"].items()), "review language guides")
+    check_review_path(pack, pack_file.parent)
     for guide in pack["languages"].values():
         ensure(within_root(pack_file.parent / guide).is_file(), "Missing review prompt: " + guide)
     selected = [pack["languages"][eco] for eco in sorted(set(languages)) if eco in pack["languages"]]
