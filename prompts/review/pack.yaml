@@ -1,5 +1,5 @@
 id: review
-version: 2.15.0
+version: 2.16.0
 schema_version: '0.2'
 language: ko
 status: default
@@ -36,6 +36,31 @@ languages:
   python: languages/python.md
   rust: languages/rust.md
 language_selection: guides of the snapshot's in-scope source ecosystems (the analyzer packs' rule), sorted; none when no supported ecosystem is in scope
+review_path:
+  direct:
+    review: direct-review.md
+    review_docs: direct-review-docs.md
+    timeout_followup: direct-timeout-followup.md
+    wrapup: direct-wrapup.md
+  recheck:
+    questions: recheck-questions.md
+    questions_fix: recheck-questions-fix.md
+    answers: recheck-answers.md
+    answers_limit: recheck-answers-limit.md
+    compare: recheck-compare.md
+    format: recheck-format.md
+    limit: recheck-limit.md
+    parse: recheck-parse.md
+  recheck_static:
+    questions: recheck-static-questions.md
+    questions_fix: recheck-questions-fix.md
+    answers: recheck-answers.md
+    answers_limit: recheck-answers-limit.md
+    compare: recheck-static-compare.md
+    format: recheck-static-format.md
+    limit: recheck-limit.md
+    parse: recheck-parse.md
+review_path_selection: each file is used on its own, without the core, role, domain or language files; the caller fills its placeholders
 digest_policy:
   algorithm: sha256
   inputs: manifest-and-selected-files
