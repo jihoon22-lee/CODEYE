@@ -2045,7 +2045,8 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 | 호출 계수를 쓰거나 읽지 못함 | `failed`(`review_call_count_failed`) |
 | 작업 하나의 호출 상한(역할 3회, `review.contract` 2회)을 넘는 호출 | `failed`(`review_call_cap_exceeded`), 호출하지 않음 |
 | 앞 역할 미수락 | `skipped_policy`(`dependency_failed`) |
-| 모델 미설정 | `unsupported`(`model_not_configured`) |
+| 모델 미설정(서비스·에이전트에 모델이 없음) | `unsupported`(`model_not_configured`) |
+| 모델을 설정했으나 호출할 때 그 설정을 쓸 수 없음(설정 파일을 읽지 못함·형식 오류, 설정 값 오류, 모델을 찾지 못함) | `unsupported`(`model_configuration_unusable`). 호출하지 않는다. 요청한 AI 검토가 실패한 것으로 본다([A181](DECISIONS.md)) |
 | 오프라인 모드인데 운영자의 endpoint(`base_url`)가 없는 키·키 없는 공급자 모델 | `failed`(`model_endpoint_not_configured`). 호출하지 않는다. 같은 설정 문제인 `model_not_configured`와 달리 `unsupported`가 아니다([다음 작업](ROADMAP.md#서비스-수준-개선)) |
 | API 키 파일이 없음·다른 사용자가 읽을 수 있음·공급자 항목 없음 | `unsupported`(`model_credential_unavailable`) |
 | `--version` 응답이 OpenCode 릴리스 형식이 아님 | `unsupported`(`opencode_version_unsupported`) |
@@ -2642,6 +2643,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 - 필수 검토 역할은 계획된 `review.*` task의 `required_for_verdict`로 정한다.
   - 하나 이상이고 모두 수락됐을 때만 `ai_review: performed`, 하나도 없으면 `not_performed`다.
+  - 생성기 39부터 검토 task가 모두 모델 없음(`model_not_configured`)·소스 미승인(`model_source_not_approved`)과 그 결과의 생략으로 끝난 실행은 `not_requested`이고, 그 검토 task는 필수 작업으로 세지 않는다([AI 검토 상태](REPORT.md#ai-검토-상태), A181).
   - 생성기 21부터 일부 후보만 판정하고 실패한 verify task(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice)는 결과가 `accepted_incomplete`다.
     - 계보 검사를 통과한 수락 기록의 판정을 발견에 싣고 판정하지 못한 후보만 사유와 함께 `unreviewed`로 둔다.
     - 이 결과는 수락으로 센다.

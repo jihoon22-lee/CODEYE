@@ -467,16 +467,25 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 |---|---|
 | `cancelled` | run이 취소로 끝났다. |
 | `failed` | run이 실패했거나, 수락된 결과 manifest와 함께 성공하고 거부되지 않은 task가 하나도 없다. |
-| `partial` | 필수 task 미성공(정적 분석이 모두 실패하고 탐색만 성공한 실행도 여기다), 성공한 필수 task의 산출물 누락, 산출물 거부, 검사기 모듈 한도로 일부 미분석, 정적 분석 공백(`static_analysis_gap`) 또는 미계획(`static_analysis_not_planned`), 정리 미확인, `with-tests`의 테스트 결과가 `passed`가 아닌 경우, 또는 AI 검토가 `performed`가 아니다. |
+| `partial` | 필수 task 미성공(정적 분석이 모두 실패하고 탐색만 성공한 실행도 여기다), 성공한 필수 task의 산출물 누락, 산출물 거부, 검사기 모듈 한도로 일부 미분석, 정적 분석 공백(`static_analysis_gap`) 또는 미계획(`static_analysis_not_planned`), 정리 미확인, `with-tests`의 테스트 결과가 `passed`가 아닌 경우, 또는 AI 검토가 `performed`도 `not_requested`도 아니다(요청한 AI 검토를 하지 못했거나 일부만 했다). |
 | `completed` | 위 어느 것도 아니다. |
 
 | `quality_verdict`(화면: 결론) | 조건(처음 맞는 것) |
 |---|---|
 | `attention_required`(확인할 항목 있음) | 먼저 확인할 항목이 있거나, 문서와 구현 대조에서 불일치·부분 일치가 확인됐다. 문서 대조 결과는 발견 건수와 별도로 센다. 확인할 항목이 없고 근거가 부족한 문서 계약만 남으면 판정을 보류한다. |
-| `inconclusive`(보류) | 상태가 `completed`가 아니거나, AI 검토가 `performed`가 아니거나, 미확정 후보나 위치 미확인 진단이 남아 있거나, 형식 복구 뒤 근거 위치를 확정하지 못해 뺀 모델 후보·해석 가설이 있다(한계 `review_candidate_omitted`·`interpretation_items_omitted`). |
+| `inconclusive`(보류) | 상태가 `completed`가 아니거나, AI 검토가 `performed`도 `not_requested`도 아니거나, 미확정 후보(AI 검토를 요청하지 않은 실행에서는 세지 않는다)나 위치 미확인 진단이 남아 있거나, 형식 복구 뒤 근거 위치를 확정하지 못해 뺀 모델 후보·해석 가설이 있다(한계 `review_candidate_omitted`·`interpretation_items_omitted`). |
 | `no_actionable_findings`(확인할 항목 없음) | 확인한 범위에서 먼저 확인할 항목을 찾지 못했다. |
 
-`completed` 보고서는 필수 task가 모두 성공하고 AI 검토가 `performed`여야 한다. 검증이 이 규칙과 판정 규칙을 저장 시와 조회 시에 다시 확인한다. 검토가 수행되지 않은 보고서의 builder 문구에는 "검토 완료", "문제 없음" 같은 완료 주장을 넣지 못한다. 검토 기록이 없거나 필수 도구 결과가 누락되면 `no_actionable_findings`를 게시할 수 없다.
+`completed` 보고서는 필수 task가 모두 성공하고 AI 검토가 `performed` 또는 `not_requested`여야 한다. 검증이 이 규칙과 판정 규칙을 저장 시와 조회 시에 다시 확인한다.
+
+**AI 검토를 요청하지 않은 실행(생성기 39부터, [A181](DECISIONS.md)).** AI 코드 검토는 분석의 선택 부분이다.
+- 노드에 모델이 없거나(`model_not_configured`) 소스를 모델에 보내도록 승인하지 않은(`model_source_not_approved`) 실행은 AI 검토가 `not_requested`이고 사유는 없다.
+  - 조건: 검토 task(`review.scope` 제외)가 모두 이 두 사유로 끝났거나 그 결과로 생략됐다(`dependency_failed`, `no_review_scope` 같은 생략). 그런 task는 호출을 보내지 않는다.
+  - 프로젝트가 AI 검토를 끈 경우와 노드가 소스 root를 허가하지 않은 경우는 사유가 같아 구별하지 않는다. 둘 다 요청하지 않음이다.
+- 그 실행의 검토 task는 필수 작업으로 세지 않는다. `required_task_not_succeeded`와 `ai_review_not_performed`가 그 task 때문에 남지 않고, 다른 원인이 없으면 보고서는 `completed`다. task 행과 `coverage.ai_review.required_tasks`는 저장된 사실(`required_for_verdict`, 상태, 사유) 그대로다.
+- 결론은 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 도구 결과를 검토하지 않으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단과 `completed`가 아닌 상태는 그대로 보류다.
+- 종합 주의 항목에 `model_review_not_performed`, `review_scope_not_sent`·`review_primary_not_sent`를 두지 않는다. AI 코드 검토 칸과 줄("실행 안 함 · 모델 없음" 또는 "실행 안 함")과 SARIF의 알림(`ai_review_not_requested`, 수준 `note`)이 AI 코드 검토가 이번 실행에 없었다는 것을 말한다. AI 검토 task의 공백은 "AI 코드 검토를 실행하지 않아 생긴 공백 N건" 한 줄 아래에 접힌다.
+- 요청했으나 하지 못한 AI 검토는 그대로 `partial`이다: 설정한 모델을 쓸 수 없음(`model_configuration_unusable`), 관리자가 제공하지 않음(`model_review_not_offered`), 공급자 실패, 호출 상한, 거절된 출력. 생성기 38 이하의 리비전은 이전 규칙으로 검증하고 그린다. 검토가 수행되지 않은 보고서의 builder 문구에는 "검토 완료", "문제 없음" 같은 완료 주장을 넣지 못한다. 검토 기록이 없거나 필수 도구 결과가 누락되면 `no_actionable_findings`를 게시할 수 없다.
 
 ### AI 검토 상태
 
@@ -495,7 +504,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `performed` | 필수 검토 task가 하나 이상이고 모두 수락됐다. |
 | `partial` | 일부만 수락됐다(`reason: required_review_incomplete`). |
 | `not_performed` | 필수 검토 task가 계획되지 않았거나(`review_tasks_not_planned`) 수락된 것이 없다(`review_results_not_accepted`). |
-| `not_requested` | 스키마 enum에 있으나 현재 builder는 쓰지 않는다. |
+| `not_requested` | 생성기 39부터: 이 실행은 AI 검토를 요청하지 않았다(모델 없음 또는 소스 미승인, 위 조건). 사유는 없다. 생성기 38 이하는 쓰지 않았다. |
 
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.
 
@@ -747,7 +756,7 @@ ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가
 | `review_verification_incomplete` | 검증 task가 일부 후보만 판정하고 끝났다. 수락한 판정은 발견에 싣고 나머지 후보는 사유와 함께 미검토로 남겼다. |
 | `review_candidate_omitted`, `interpretation_items_omitted`, `document_items_omitted`, `environment_notes_omitted` | 형식 복구 뒤에도 규칙을 통과하지 못한 모델 출력 항목을 뺐다. 각각 AI 코드 검토·문서·환경 절의 분석 공백으로도 보인다. [출력 오류 분류](REVIEW.md#출력-오류-분류) |
 | `result_manifest_unavailable`, `result_manifest_rejected:<사유>` | 결과 manifest가 없거나 거부돼 DB task 행만 보여준다. |
-| `required_task_not_succeeded` | 성공하지 않은 필수 task가 있다. |
+| `required_task_not_succeeded` | 성공하지 않은 필수 task가 있다. AI 검토를 요청하지 않은 실행의 검토 task는 세지 않는다. |
 | `analysis_artifact_missing:<task>`, `artifact_rejected:<task>` | 분석 산출물을 읽지 못했거나 검증에 실패해 그 task 결과를 뺐다. |
 | `unrecognized_artifact:<task>` | decoder가 없는 JSON 산출물이 있다(결과에 반영하지 않음). |
 | `task_not_in_result_manifest:<task>`, `artifact_status_differs_from_accepted_task:<task>` | manifest와 DB 행이 어긋나 DB 행을 따랐다. |
@@ -1228,6 +1237,7 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 | `rule_context_unknown`, `rule_context_changed` | 한쪽 규칙 문맥을 모르거나(문맥이 없는 행, 저장소 설정을 읽으면서 파일을 기록하지 못함) 규칙 팩·버전·선택·저장소 설정 모드·설정 digest·억제 처리 중 하나가 다르다. |
 | `source_suppressions_hidden` | 현재 쪽 도구가 그 규칙의 억제를 적용하고 숨긴 진단을 보고하지 않는다(예: staticcheck U1000). |
 | `model_review_not_performed`, `model_review_partial` | 관찰한 쪽 AI 검토가 수행되지 않았거나 일부만 수행됐다. |
+| `model_review_not_requested` | 관찰한 쪽 실행이 AI 검토를 요청하지 않았다(`not_requested`). 해결도 악화도 아닌 다른 범위다. |
 | `model_absence_not_observation` | AI 검토는 같은 조건으로 수행됐지만 다시 내지 않은 것은 해결 관찰이 아니다. |
 
 도구 발견의 이유는 source variant → 저장소 설정(제외 → 끈 규칙) → scope → 미실행·실패 → 위치 미검사 → `suppressed_in_source` → `active_observation_remains` → 도구 버전 → 규칙 문맥 → `source_suppressions_hidden` 순으로 처음 맞는 하나다. go vet 문서에는 규칙 팩이 없어 builder 4 decoder가 `codeye-go-vet-default` v1을 합성해 행에 쓰고, 문맥이 없는 builder 3 go vet 행은 비교가 같은 문맥을 합성한다. 그래서 builder 3과 4의 go vet 보고서는 서로 비교된다. 다른 분석기의 문맥 없는 행은 `rule_context_unknown`이다.

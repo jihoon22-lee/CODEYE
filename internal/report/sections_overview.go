@@ -414,12 +414,18 @@ func overviewOf(r Report) Overview {
 		}
 		line(SectionCodeReview, &cr.Stage, n)
 		need("0", SectionCodeReview, "actionable_findings", fs.ActionableFindings)
-		if r.Coverage.AIReview.Status != AIReviewPerformed {
+		// A run that did not ask for an AI review sent nothing by choice:
+		// no attention says the review or its scope is missing (A181).
+		switch {
+		case reviewNotRequestedRule(r):
+		case r.Coverage.AIReview.Status != AIReviewPerformed:
 			need("5", SectionCodeReview, "model_review_not_performed", 1)
 		}
-		if primaryNotSent >= 0 {
+		switch {
+		case reviewNotRequestedRule(r):
+		case primaryNotSent >= 0:
 			need("5", SectionCodeReview, "review_primary_not_sent", primaryNotSent)
-		} else {
+		default:
 			need("5", SectionCodeReview, "review_scope_not_sent", notSent)
 		}
 		need("6", SectionCodeReview, "pending_candidates", fs.PendingCandidates)

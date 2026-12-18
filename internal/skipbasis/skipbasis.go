@@ -219,6 +219,7 @@ var Denied = map[string]string{
 	"registry_unreachable":            "the network",
 	"model_credential_unavailable":    "a credential file of the moment",
 	"model_name_invalid":              "a model name the operator entered of the moment",
+	"model_configuration_unusable":    "a model configuration the call could not use at the moment",
 	"model_compatibility_unsupported": "a configuration file and an OpenCode release of the moment",
 	"test_execution_unverified":       "a test result that was not read",
 	"required_tests_not_performed":    "tests that did not run",

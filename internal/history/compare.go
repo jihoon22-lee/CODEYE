@@ -44,6 +44,10 @@ const (
 	ReasonLocationNotChecked = "location_not_inspected"
 	ReasonModelNotPerformed  = "model_review_not_performed"
 	ReasonModelPartial       = "model_review_partial"
+	// ReasonModelNotRequested: the observed run did not ask for an AI
+	// review (report.AIReviewNotRequested): a narrower scope, neither a
+	// resolved finding nor a failed review.
+	ReasonModelNotRequested = "model_review_not_requested"
 	// A model that does not raise a candidate again has not observed that
 	// it was fixed: model candidates are never resolved_observed.
 	ReasonModelAbsence = "model_absence_not_observation"
@@ -516,6 +520,8 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 		case report.AIReviewPerformed:
 		case report.AIReviewPartial:
 			return ReasonModelPartial
+		case report.AIReviewNotRequested:
+			return ReasonModelNotRequested
 		default:
 			return ReasonModelNotPerformed
 		}

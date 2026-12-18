@@ -687,6 +687,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 권한은 프로젝트 읽기(viewer 포함)다. 비구성원 404, 게시 보고서가 없는 run 404, 기준 run이 다른 프로젝트이거나 없으면 404, 자기 자신을 기준으로 주면 422다.
 - 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`, `baseline`(`run_id`, `revision`, `report_created_at`, `selection`) 또는 null, 비교 결과(`comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`), 판정 오버레이(`findings`, `summary.at_publication`, `summary.current`), `can_review`, `checked_at`(DB 시각)을 담는다.
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
+- 한쪽 실행이 AI 검토를 요청하지 않았으면(`coverage.ai_review.status: not_requested`, 생성기 39부터) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
 - 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
   - 값은 만든 상태(`created`)의 `finding_issues` 행에서 한 번의 조회로 읽으며 GitHub를 호출하지 않는다.
   - 식별이 없는 발견에는 붙지 않는다.
@@ -705,7 +706,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 점의 필드:
   - `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`)
   - 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`
-  - `report`: 최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`. 없으면 null이다.
+  - `report`: 최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`. 없으면 null이다. `ai_review`가 `not_requested`(AI 검토를 요청하지 않은 실행)인 점은 `status`가 `completed`일 수 있다. `not_performed`·`partial`(요청했으나 하지 못함)은 늘 `partial` 이하다.
   - `baseline`: `GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`과 그 보고서의 `status`(`completed`·`partial`). 없으면 null이다.
   - `comparable`
   - `not_comparable_reason`: `no_report`·`not_computed_yet`·`report_unreadable`·`report_failed`·`report_cancelled`·`no_baseline`·`fingerprint_scheme_differs`·`baseline_unreadable`

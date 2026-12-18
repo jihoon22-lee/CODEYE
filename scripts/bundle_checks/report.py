@@ -146,6 +146,35 @@ def area_reference_counts(report: dict) -> tuple[int, dict]:
     return sum(reasons.values()), reasons
 
 
+# docs/DECISIONS.md A181: from builder 39 an AI review the run did not ask
+# for (no model on the agent, or the source not approved for the model) is
+# not_requested, decided from the review task rows (report.reviewNotRequested).
+AI_REVIEW_OPTIONAL_SINCE = 39
+NOT_REQUESTED_SKIPS = {"model_source_not_approved", "dependency_failed", "no_review_scope", "no_documents", "documents_not_selected",
+                       "no_environment_gap", "no_tool_observations", "leads_not_offered", "no_leads", "no_leads_resolved",
+                       "leads_replaced_by_exploration", "no_candidates_to_verify", "role_not_planned"}
+
+
+def review_not_requested(tasks: list) -> bool:
+    cause = False
+    for task in tasks:
+        if not task["key"].startswith("review.") or task["key"] == "review.scope":
+            continue
+        reason = task.get("reason")
+        if task["status"] == "unsupported" and reason == "model_not_configured":
+            cause = True
+        elif task["status"] == "skipped_policy" and reason in NOT_REQUESTED_SKIPS:
+            cause = cause or reason == "model_source_not_approved"
+        else:
+            return False
+    return cause
+
+
+def not_requested_rule(report: dict) -> bool:
+    return (report["coverage"]["ai_review"]["status"] == "not_requested"
+            and int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE)
+
+
 def stored_gap_count(report: dict) -> int:
     """The one gap count (docs/REPORT.md#기본-목록과-참고): every gap but those
     that only say an AI review that did not run did not run."""
@@ -487,7 +516,11 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
            "Summary priorities are not the best-ranked candidates")
     task_ids = [task["id"] for task in report["tasks"]]
     ensure(len(task_ids) == len(set(task_ids)), "Duplicate report task")
-    missing_required = any(task["required_for_verdict"] and task["status"] != "succeeded" for task in report["tasks"])
+    not_requested = not_requested_rule(report)
+    if int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE and report["coverage"]["ai_review"]["status"] in ("not_requested", "not_performed"):
+        ensure(not_requested == review_not_requested(report["tasks"]), "AI review not_requested does not follow the review tasks")
+    missing_required = any(task["required_for_verdict"] and task["status"] != "succeeded"
+                           and not (not_requested and task["key"].startswith("review.")) for task in report["tasks"])
     ensure(not (report["status"] == "completed" and missing_required), "Completed report has incomplete required work")
     ensure(not (report["quality_verdict"] == "no_actionable_findings" and (missing_required or actionable)), "Unsupported clean verdict")
     if "observations" in report:
@@ -542,7 +575,7 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
         # A diagnostic the tool reported as suppressed in source never becomes a finding.
         suppressed = {o["id"] for o in observations if o.get("suppressed")}
         ensure(not any(suppressed & set(f.get("observation_ids", [])) for f in findings), "Finding built from a suppressed observation")
-        if report["coverage"]["ai_review"]["status"] != "performed":
+        if report["coverage"]["ai_review"]["status"] != "performed" and not not_requested_rule(report):
             ensure(report["status"] != "completed" and report["quality_verdict"] != "no_actionable_findings", "Incomplete AI review marked clean")
     for graph in report.get("metrics", {}).get("go_package_dependencies", []):
         ensure(graph["snapshot_manifest_digest"] == report["inputs"]["manifest_sha256"],

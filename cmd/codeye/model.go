@@ -191,7 +191,7 @@ func (r modelProbeResult) exploreChecked() bool {
 
 func probeStage(reply opencode.Reply) string {
 	switch reply.Reason {
-	case "model_not_configured", opencode.ReasonModelNameInvalid:
+	case "model_not_configured", opencode.ReasonConfigurationUnusable, opencode.ReasonModelNameInvalid:
 		return probeStageConfig
 	case opencode.ReasonCompatibilityUnsupported:
 		return probeStageOpenCode
@@ -213,7 +213,8 @@ func probeStage(reply opencode.Reply) string {
 
 // probeHints explain a failed probe in one line.
 var probeHints = map[string]string{
-	"model_not_configured":                  "the OpenCode path, PROVIDER/MODEL or timeout is not usable",
+	"model_not_configured":                  "no model is set: give the OpenCode path and PROVIDER/MODEL",
+	opencode.ReasonConfigurationUnusable:    "the OpenCode path, PROVIDER/MODEL, configuration file, settings or timeout is not usable",
 	opencode.ReasonModelNameInvalid:         "the model must be PROVIDER/MODEL: a lowercase provider, then a model name of letters, digits and . _ : @ + / - with single spaces inside it (no leading or trailing space, no other whitespace)",
 	opencode.ReasonCompatibilityUnsupported: "the model entry of the OpenCode 2.x configuration file has a compatibility setting this OpenCode release cannot apply (only 2.x does; 1.x carries maxTokensField max_tokens, streamUsage and reasoningField): use an OpenCode 2.x executable or remove the setting",
 	opencode.ReasonCredentialUnavailable:    "the API key file is missing, readable by others (needs mode 0600) or has no key for this provider",

@@ -554,6 +554,11 @@ def main() -> None:
         bad = copy.deepcopy(report)
         edit(bad)
         expect_invalid(name, lambda d: check_report(d, modules_root), bad)
+    # An AI review the run requested and that ran cannot pass as one it did not request (A181).
+    bad = copy.deepcopy(report)
+    bad["coverage"]["ai_review"].update(status="not_requested", reason=None)
+    bad["status"] = "completed"
+    expect_invalid("requested AI review passed as not requested", lambda d: check_report(d, modules_root), bad)
     bad = copy.deepcopy(published)
     bad["gaps"] = []
     expect_invalid("flat revision with a sections block", lambda d: check_report(d, ROOT / "fixtures/go-vet"), bad)

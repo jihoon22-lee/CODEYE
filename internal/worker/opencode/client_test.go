@@ -290,7 +290,7 @@ func TestCredentialReadAtCallTime(t *testing.T) {
 	} {
 		want := ReasonCredentialUnavailable
 		if name == "gateway with key" {
-			want = "model_not_configured"
+			want = ReasonConfigurationUnusable
 		}
 		if runtime.GOOS == "windows" && name == "readable by all" {
 			continue

@@ -52,7 +52,7 @@ export function improvementHints(gaps: Gap[], setup: Setup | null, project: Proj
       push({ key: `tool:${name}`, text: tool?.hint ? t.improve.tool(name, tool.hint) : t.improve.toolGeneric(name) });
     } else if (detail === 'toolchain_not_configured' && g.subject) {
       push({ key: `toolchain:${taskOf(g.subject)}`, text: t.improve.toolchain(taskOf(g.subject)) });
-    } else if (detail === 'model_not_configured') {
+    } else if (detail === 'model_not_configured' || detail === 'model_configuration_unusable') {
       push({ key: 'model', text: setup?.is_admin ? (followsProject ? t.improve.model : t.improve.modelOperator) : t.improve.askAdminModel });
     } else if (g.code === 'review_scope_budget_exhausted') {
       push(budgetHint(ledger));

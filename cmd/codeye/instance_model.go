@@ -134,12 +134,27 @@ type instanceModelCaller struct {
 	// (docs/OPERATIONS.md#opencode-판-고정); nil when they run another
 	// executable.
 	copy *instance.OpenCodeCopy
+	// unusable: the attempt's configuration sets a model (or could not be
+	// read) but the model could not be resolved; its calls end
+	// model_configuration_unusable, not model_not_configured.
+	unusable bool
 }
 
 var _ review.Caller = (*instanceModelCaller)(nil)
 
 func (c *instanceModelCaller) Review(ctx context.Context, runner executor.Runner, q opencode.Request) opencode.Reply {
+	if c.unusableFor(q.Scratch) {
+		return opencode.Reply{Reason: opencode.ReasonConfigurationUnusable, Cleanup: executor.CleanupNotStarted}
+	}
 	return c.checked(q.Scratch).Review(ctx, runner, q)
+}
+
+// unusableFor reports an attempt whose configuration sets a model that could
+// not be resolved (prepareAttempt).
+func (c *instanceModelCaller) unusableFor(scratch string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return scratch == c.scratch && c.unusable
 }
 
 // checked is selected with the service's copy checked again before the
@@ -208,7 +223,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	if c.scratch == scratch {
 		return c.protected
 	}
-	c.scratch, c.caller, c.copy = scratch, opencode.Config{}, nil
+	c.scratch, c.caller, c.copy, c.unusable = scratch, opencode.Config{}, nil, false
 	c.protected = nil
 	if c.settings == nil {
 		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile, c.static.RelayFile)
@@ -238,6 +253,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 			c.settings.Home, c.settings.OpenCodeDataHome, c.settings.OpenCodeConfig)...)
 	}
 	if err != nil || filepath.Clean(cfg.StateDir) != c.settings.StateDir {
+		c.unusable = true
 		c.protected = append(c.protected, c.nativePath)
 		c.protected = append(c.protected, c.nativeRefs...)
 		return c.protected
@@ -258,6 +274,11 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 		c.protected = append(c.protected, model.CredentialFile)
 		c.pinNative(model.ConfigFile, model.ID, env.Home)
 	} else if m := cfg.Agent.Model; m != nil {
+		// A file with registered models and no default is a model not
+		// chosen yet, as on the setup page; so is a model entry that only
+		// holds budgets.
+		set := m.Name != "" || m.ConfigFile != "" || m.CredentialFile != "" || m.RelayFile != "" || m.OpenCodeLogin != ""
+		c.unusable = err != nil && set && !errors.Is(err, opencode.ErrNativeModelUnset)
 		c.pinNative(m.ConfigFile, m.Name, env.Home)
 	} else {
 		c.nativePath, c.nativeRefs = "", nil

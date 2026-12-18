@@ -1072,7 +1072,7 @@ AI에 보낸 파일 7개 / 스냅샷 파일 10개\.
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000504` rev `1` |
-| digest | `e67164df5b30` |
+| digest | `29079ef6ccb4` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000501` |
@@ -1082,4 +1082,4 @@ AI에 보낸 파일 7개 / 스냅샷 파일 10개\.
 | created\_at | `2026-11-18T00:10:00Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `e67164df5b305d3ec551ebd3f7e3eadf4f1a9946210d67438c617ea2883df220`
+digest sha256: `29079ef6ccb4162c6d63c3cb1329a973dcb4bae9ea12fb787707ca332916c4f1`

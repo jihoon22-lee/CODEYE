@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -245,6 +246,12 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	if worker.caller.Model != "" {
 		t.Fatal("the initial configuration unexpectedly enables model review")
 	}
+	// No model set: the call says so; the report reads it as an AI review
+	// that was not requested (A181).
+	call := opencode.Request{Scratch: first, SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Input: json.RawMessage(`{}`)}
+	if r := worker.Review(t.Context(), nil, call); r.Reason != opencode.ReasonNotConfigured {
+		t.Fatalf("no model: %q", r.Reason)
+	}
 	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"config_file":%q,"credential_file":%q}}}`, filepath.Join(root, "opencode"), profile, credential))
 	write(profile, `{"model":"corp/default","provider":{"corp":{"options":{"baseURL":"http://127.0.0.1:9000/v1","headers":{"X-Token":"{file:../tokens/private-header}"}}}}}`)
 	write(credential, `{"corp":{"type":"api","key":"credential-fixture"}}`)
@@ -269,6 +276,11 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	protected = worker.prepareAttempt(filepath.Join(root, "after"))
 	if worker.caller.Model != "" {
 		t.Fatal("an unreadable native configuration left a stale caller active")
+	}
+	// A model is set but cannot be used: a requested review that failed.
+	call.Scratch = filepath.Join(root, "after")
+	if r := worker.Review(t.Context(), nil, call); r.Reason != opencode.ReasonConfigurationUnusable {
+		t.Fatalf("unusable model: %q", r.Reason)
 	}
 	for _, name := range []string{"settings", "auth", "tokens"} {
 		if err := source.CheckProtected(root, name, protected); !errors.Is(err, source.ErrHoldsProtected) {
