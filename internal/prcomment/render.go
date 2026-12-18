@@ -242,7 +242,13 @@ func directLine(r *report.Report) string {
 		return ""
 	}
 	k := c.Recheck
-	return fmt.Sprintf(msg("direct"), k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)
+	line := fmt.Sprintf(msg("direct"), k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)
+	if o := c.StaticRecheck; o != nil {
+		// The static analysis rows the recheck examined: the area line
+		// above already counts them where they were placed.
+		line += "\n- " + fmt.Sprintf(msg("static_recheck"), o.Rows, o.Supported, o.Refuted, o.Inconclusive, o.NotRechecked+o.NotRun)
+	}
+	return line
 }
 
 // settingsLines say what the repository settings did to the run, from the

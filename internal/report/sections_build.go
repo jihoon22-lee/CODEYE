@@ -609,6 +609,7 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 	if d := c.r.direct; d != nil {
 		path, sessions, recheck, coverage := d.path, d.sessions, d.recheck, d.coverage
 		s.ReviewPath, s.Sessions, s.Recheck, s.SessionList, s.SessionCoverage = &path, &sessions, &recheck, d.list, &coverage
+		s.StaticRecheck = d.static
 	}
 	c.addStrengths(s)
 	return s

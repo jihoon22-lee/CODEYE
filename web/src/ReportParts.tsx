@@ -294,7 +294,8 @@ function RecheckDetails({ f, recheck }: { f: Finding; recheck: NonNullable<Findi
       <dt>{r.label}</dt>
       <dd data-recheck-runs={`${recheck.runsDone}/${recheck.runsPlanned}`}>
         {label(r.outcome, recheck.outcome)}{recheck.runsPlanned > 0 && <> · {r.runs(recheck.runsDone, recheck.runsPlanned)}</>}
-        <div className="small">{r.sessions(recheck.sessions)}</div>
+        {recheck.investigationCut && <div className="small" data-investigation-cut>{r.cut}</div>}
+        {recheck.sessions.length > 0 && <div className="small">{r.sessions(recheck.sessions)}</div>}
       </dd>
       {recheck.questions.length > 0 && (
         <>
@@ -314,6 +315,24 @@ function RecheckDetails({ f, recheck }: { f: Finding; recheck: NonNullable<Findi
       )}
     </>
   );
+}
+
+// StaticRecheckLines are a static analysis row's recheck in the row's detail
+// (builder 41): the outcome and runs, a cut investigation, the questions and
+// the lines a refuting run cited. The tool's diagnostic stays as it was.
+export function StaticRecheckLines({ f, about }: { f: Pick<Finding, 'evidence' | 'recheck'>; about?: string }) {
+  const recheck = f.recheck;
+  if (!recheck) return null;
+  const r = t.recheck;
+  const refuting = f.evidence.filter(e => recheck.refuting.includes(e.id));
+  return <section className="report-inspection-notes" data-recheck={recheck.outcome}>
+    <p><strong>{label(r.outcome, recheck.outcome)}</strong>{about && <> · {about}</>}{recheck.runsPlanned > 0 && <> · {r.runs(recheck.runsDone, recheck.runsPlanned)}</>}{recheck.investigationCut && <> · {r.cut}</>}</p>
+    {recheck.questions.length > 0 && <><p>{r.questions}</p><TextList values={recheck.questions} /></>}
+    {refuting.length > 0 && <div data-refuting={refuting.map(e => e.id).join(',')}><p>{r.refuting}</p>
+      {refuting.map(e => e.excerpt && e.path && e.lines
+        ? <ReportPreview key={e.id} path={e.path} start={e.lines.start} end={e.lines.end} excerpt={e.excerpt} />
+        : <div key={e.id}><code>{e.path}{e.lines && `:${e.lines.start}-${e.lines.end}`}</code></div>)}</div>}
+  </section>;
 }
 
 function FindingDetails({ f, history, merged }: { f: Finding; history?: ReactNode; merged?: FindingStatus['merged'] }) {

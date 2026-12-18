@@ -139,6 +139,7 @@ func ComputeSummary(findings []Finding, obs []Observation) Summary {
 // rules its builder applied.
 func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Summary {
 	referenceOut := builderAtLeast(version, ReferenceNotActionableSince)
+	staticRecheck := builderAtLeast(version, StaticRecheckSince)
 	s := Summary{TotalFindings: len(findings), RawObservations: len(obs), Priorities: []string{}}
 	for _, o := range obs {
 		if o.EvidenceState != EvidenceVerified {
@@ -156,6 +157,13 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 	for _, f := range findings {
 		if hiddenDisposition[f.Disposition] {
 			s.HiddenFindings++
+		}
+		// A static analysis row with an answered recheck counts as a
+		// candidate with that recheck does (StaticRecheckSince): supported
+		// is actionable, refuted neither actionable nor pending,
+		// inconclusive pending.
+		if x := f.Recheck; staticRecheck && x != nil && record.RecheckAnswered(x.Outcome) {
+			f.Validation = x.Outcome
 		}
 		switch f.Validation {
 		case "supported", "reproduced":

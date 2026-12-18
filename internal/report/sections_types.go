@@ -595,6 +595,10 @@ type CodeReviewSection struct {
 	Recheck         *RecheckCounts    `json:"recheck,omitempty"`
 	SessionList     []DirectSession   `json:"session_list,omitempty"`
 	SessionCoverage *SessionCoverage  `json:"session_coverage,omitempty"`
+	// StaticRecheck counts the recheck of the static analysis rows the
+	// report shows first (StaticRecheckSince); absent when the run planned
+	// none.
+	StaticRecheck *StaticRecheckCounts `json:"static_recheck,omitempty"`
 }
 
 // ReviewLedger tells, per module, how much of the eligible code and test
