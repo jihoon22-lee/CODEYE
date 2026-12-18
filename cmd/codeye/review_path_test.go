@@ -107,4 +107,37 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	if args := strings.Join(resolvedModelArgs(m), " "); !strings.Contains(args, "--model-review-path auto") {
 		t.Fatalf("args %s", args)
 	}
+	// The static recheck (docs/REVIEW.md#정적-분석-결과-다시-확인): on by
+	// default on the direct path; recheck_static_off turns it off in the
+	// service's configuration, the agent's flag and the hello alike.
+	if !svcChoice(t, svc, dir, "s3", write, `,"review_path":"direct"`).RecheckStatic {
+		t.Fatal("the static recheck is off by default")
+	}
+	if svcChoice(t, svc, dir, "s4", write, `,"review_path":"direct","recheck_static_off":true`).RecheckStatic {
+		t.Fatal("recheck_static_off left the static recheck on")
+	}
+	if slices.Contains(resolvedModelArgs(m), "--model-recheck-static-off") {
+		t.Fatal("the default passes the off flag")
+	}
+	m.RecheckStaticOff = true
+	if !slices.Contains(resolvedModelArgs(m), "--model-recheck-static-off") {
+		t.Fatal("the off flag is not passed")
+	}
+	off := *base
+	off.ModelReviewPath, off.ModelRecheckStaticOff = opencode.ReviewPathDirect, true
+	if got := opencode.DirectReviewChoice(workerModel(&off), "2.4.5"); !got.Direct() || got.RecheckStatic {
+		t.Fatalf("hello off: %+v", got)
+	}
+	on := *base
+	on.ModelReviewPath = opencode.ReviewPathDirect
+	if got := opencode.DirectReviewChoice(workerModel(&on), "2.4.5"); !got.RecheckStatic {
+		t.Fatalf("hello default: %+v", got)
+	}
+}
+
+func svcChoice(t *testing.T, svc *instanceModelCaller, dir, attempt string, write func(string), extra string) opencode.PathChoice {
+	t.Helper()
+	write(extra)
+	svc.prepareAttempt(filepath.Join(dir, attempt))
+	return svc.ReviewPath(filepath.Join(dir, attempt))
 }

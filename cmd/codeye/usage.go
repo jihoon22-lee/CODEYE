@@ -102,7 +102,7 @@ var usageGroups = []usageGroup{
 			"             [--model-explore] [--model-explore-budget JSON] [--opencode-copy-unused]\n" +
 			"             [--opencode-login managed|store|home [--opencode-data-dir /abs/xdg-data-home]]\n" +
 			"             [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] [--model-review-supplements]\n" +
-			"             [--model-review-path excerpt|direct|auto]\n" +
+			"             [--model-review-path excerpt|direct|auto] [--model-recheck-static-off]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
 			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes; --opencode-login store|home: the model calls use the service account's own OpenCode login (its data directory, or its whole OpenCode home) instead of a key file."},
 	}},

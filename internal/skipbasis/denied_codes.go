@@ -130,6 +130,9 @@ var DeniedByDefault = []string{
 	// The recheck of the direct path's candidates (docs/REVIEW.md#후보-다시-확인).
 	"no_recheck_candidate", "recheck_candidates_over_limit", "recheck_wall_time", "recheck_run_retried",
 	"recheck_second_run_skipped", "recheck_run_failed", "recheck_no_questions", "recheck_answer_unparsed",
+	"recheck_answers_budget_cut", "review_path_no_session",
+	// The recheck of static analysis results (docs/REVIEW.md#정적-분석-결과-다시-확인).
+	"no_static_recheck_row",
 	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",

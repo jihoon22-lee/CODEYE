@@ -746,7 +746,7 @@
     "session_time_limit": "세션이 시간 제한에 닿아 후속 메시지로 마무리함 (참고)",
     "session_tool_budget_spent": "세션이 도구 호출 예산을 다 씀 (참고)",
     "session_tool_log_cut": "도구 기록이 크기 한도에 닿아 뒤쪽 항목을 싣지 못함 — 요약과 digest는 모든 호출을 셈 (참고)",
-    "session_no_tool_use": "세션이 코드를 읽거나 검색하지 않아 결과를 받지 않음 (실패)",
+    "session_no_tool_use": "세션이 코드를 한 줄도 받지 못해 결과를 받지 않음 (실패)",
     "session_texts_cut": "기록 크기 한도 때문에 발견의 설명을 줄임 — 제목·심각도·위치는 그대로 (참고)",
     "session_areas_fewer": "서로 다른 시작 영역이 적어 일반 세션을 줄여 계획함 (참고)",
     "no_recheck_candidate": "다시 확인할 후보가 이 순번까지 없음 (건너뜀)",
@@ -758,6 +758,10 @@
     "recheck_no_questions": "질문 만들기 호출이 형식에 맞는 질문을 내지 않음 (실패)",
     "recheck_answer_unparsed": "다시 확인 답에서 결론 줄을 읽지 못함 (실패)",
     "refutation_citation_invalid": "반박 답의 인용이 그 실행이 읽은 코드와 맞지 않아 판단 보류로 둠 (참고)",
+    "recheck_no_tool_use": "다시 확인 실행이 코드를 한 줄도 받지 못해 답을 받지 않음 (실패)",
+    "recheck_answers_budget_cut": "다시 확인 실행이 도구 호출 예산에 닿아 조사를 줄이고 결론을 냄 (참고)",
+    "review_path_no_session": "직접 검토로 정했지만 세션이 읽을 소스나 문서가 없어 발췌 검토로 함 (참고)",
+    "no_static_recheck_row": "다시 확인할 정적 분석 결과가 이 순번까지 없음 (건너뜀)",
     "session_coverage_incomplete": "AI가 읽은 범위의 기록 일부가 없어 읽지 않은 파일을 적지 않음 (참고)"
   },
   "reference": {

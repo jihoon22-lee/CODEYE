@@ -27,5 +27,11 @@
   {"example": "recheck.json", "call": 3, "request_sha256": "2d8d7eb69576d2e85fb52051ddf284749f7110282c5df7db3c9727853e915c1d", "request_bytes": 619},
   {"example": "recheck.json", "call": 4, "request_sha256": "3b3526f7be5cb143998e9be8b5dc1f3986a7dfd0fa309c2f7cfd179402ea2453", "request_bytes": 985},
   {"example": "recheck.json", "call": 5, "request_sha256": "98f7793980bd7f41e02d2b9532867bb8cdeda9cb11c3de6c07fa5bad34c6b65f", "request_bytes": 534},
-  {"example": "recheck.json", "call": 6, "request_sha256": "2b9516bceb596fe95ae1babdd04b11cc42a4be6b09640e231bf45888d0901af8", "request_bytes": 1174}
+  {"example": "recheck.json", "call": 6, "request_sha256": "2b9516bceb596fe95ae1babdd04b11cc42a4be6b09640e231bf45888d0901af8", "request_bytes": 1174},
+  {"example": "recheck-static.json", "call": 0, "request_sha256": "cebe2b1478d18061cc6116d42b86b414f34376f1580061f3e0890075b94b7eab", "request_bytes": 1063},
+  {"example": "recheck-static.json", "call": 1, "request_sha256": "", "request_bytes": 0},
+  {"example": "recheck-static.json", "call": 2, "request_sha256": "661912de8a66eeba023b99d80d7c81ce73d7728ea4b64cbfe935533f54e58f69", "request_bytes": 1653},
+  {"example": "recheck-static.json", "call": 3, "request_sha256": "cebe2b1478d18061cc6116d42b86b414f34376f1580061f3e0890075b94b7eab", "request_bytes": 1063},
+  {"example": "recheck-static.json", "call": 4, "request_sha256": "98f7793980bd7f41e02d2b9532867bb8cdeda9cb11c3de6c07fa5bad34c6b65f", "request_bytes": 534},
+  {"example": "recheck-static.json", "call": 5, "request_sha256": "7ff907dbfda9fc71b49a19aea266e26da65103a6559fb609cfabec96c460188f", "request_bytes": 1513}
 ]

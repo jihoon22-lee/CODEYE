@@ -23,10 +23,11 @@ import (
 const (
 	StageRecheck = "recheck"
 	// TaskRecheckPrefix starts the key of a recheck task; the slot is
-	// r001..r030.
+	// r001..r030 for the direct review's candidates and o001..o030 for the
+	// static analysis results the report shows first.
 	TaskRecheckPrefix = "review." + StageRecheck + "."
-	// MaxRecheckSlots bounds the targets one run rechecks; the rest are
-	// not run (Recheck.Candidates says how many there were).
+	// MaxRecheckSlots bounds the targets of each kind one run rechecks; the
+	// rest are not run (Recheck.Candidates says how many there were).
 	MaxRecheckSlots = 30
 	// RecheckRuns is the independent runs planned for each target.
 	RecheckRuns = 2
@@ -47,7 +48,8 @@ const (
 const (
 	// RecheckTargetCandidate: a candidate of a direct review session.
 	RecheckTargetCandidate = "candidate"
-	// RecheckTargetObservation: a static analysis result (not planned yet).
+	// RecheckTargetObservation: a static analysis result on the report's
+	// default list (docs/REVIEW.md#정적-분석-결과-다시-확인, A188).
 	RecheckTargetObservation = "observation"
 )
 
@@ -130,6 +132,13 @@ const (
 	// LimRecheckSecondRunSkipped: run 1 refuted with a valid citation, so
 	// run 2 was not sent.
 	LimRecheckSecondRunSkipped = "recheck_second_run_skipped"
+	// LimRecheckAnswersBudgetCut: a run's answers step ended on the
+	// session's tool budget (RecheckRun.AnswersBudgetCut); its conclusion
+	// counts, but the investigation was cut.
+	LimRecheckAnswersBudgetCut = "recheck_answers_budget_cut"
+	// RecheckNoToolUse: the failure of a run whose answering session never
+	// read, searched or listed; whatever it concluded is not an answer.
+	RecheckNoToolUse = "recheck_no_tool_use"
 )
 
 // RecheckTarget is what a recheck examines: a candidate (Kind candidate,
@@ -189,8 +198,12 @@ type RecheckCitation struct {
 // of a failed run, or RecheckCitationInvalid on an undetermined run that
 // answered refuted. Retried: the run was tried once more after a transient
 // failure (the calls of both tries are in the record). AnswersCut: the
-// answers step hit its limit and the comparison carried the answers-limit
-// text. Followups are the follow-up steps the run sent, in order.
+// answers step hit its limit (its time, or with AnswersBudgetCut the
+// session's tool budget) and the comparison carried the answers-limit text.
+// CodeLinesServed is the lines of code the answering session's tools served
+// (read ranges and search hit lines); a run whose session served none is
+// failed (RecheckNoToolUse) whatever it answered. Followups are the follow-up
+// steps the run sent, in order.
 // QuestionCount is the question lines of the question call's last answer;
 // Questions those of them the record keeps (screened, bounded).
 // CitationsWithheld counts citations not kept (a path the record cannot
@@ -202,6 +215,8 @@ type RecheckRun struct {
 	Failure           string            `json:"failure,omitempty"`
 	Retried           bool              `json:"retried,omitempty"`
 	AnswersCut        bool              `json:"answers_cut,omitempty"`
+	AnswersBudgetCut  bool              `json:"answers_budget_cut,omitempty"`
+	CodeLinesServed   int               `json:"code_lines_served"`
 	Followups         []string          `json:"followups"`
 	QuestionCount     int               `json:"question_count"`
 	Questions         []RecheckQuestion `json:"questions"`
@@ -212,8 +227,11 @@ type RecheckRun struct {
 }
 
 // Recheck is the recheck part of a 0.10 record. Candidates is the number of
-// distinct candidates the run's accepted sessions made (the slots past
-// MaxRecheckSlots are not run); Target is the slot's target. RunsPlanned is
+// distinct candidates the run's accepted sessions made, or on a static slot
+// the rows the report shows first that can be rechecked (the slots past
+// MaxRecheckSlots are not run); WithheldRows, on a static slot only, counts
+// the rows shown first left out because their file is withheld from the
+// model (they keep their place). Target is the slot's target. RunsPlanned is
 // RecheckRuns; Runs holds the runs sent (one when run 1 refuted, none when
 // the recheck was not run).
 type Recheck struct {
@@ -222,6 +240,7 @@ type Recheck struct {
 	Outcome          string        `json:"outcome"`
 	Reason           string        `json:"reason,omitempty"`
 	Candidates       int           `json:"candidates"`
+	WithheldRows     int           `json:"withheld_rows,omitempty"`
 	RunsPlanned      int           `json:"runs_planned"`
 	SecondRunSkipped bool          `json:"second_run_skipped,omitempty"`
 	Runs             []RecheckRun  `json:"runs"`
@@ -229,12 +248,19 @@ type Recheck struct {
 }
 
 var (
-	recheckKey     = regexp.MustCompile(`^r0(0[1-9]|[12][0-9]|30)$`)
+	recheckKey     = regexp.MustCompile(`^[ro]0(0[1-9]|[12][0-9]|30)$`)
 	observationKey = observationID
 )
 
-// RecheckSlot is the slot key of recheck i (0-based): r001..r030.
+// RecheckSlot is the slot key of candidate recheck i (0-based): r001..r030.
 func RecheckSlot(i int) string { return fmt.Sprintf("r%03d", i+1) }
+
+// StaticRecheckSlot is the slot key of static recheck i (0-based):
+// o001..o030.
+func StaticRecheckSlot(i int) string { return fmt.Sprintf("o%03d", i+1) }
+
+// StaticSlot reports a slot of the static recheck.
+func StaticSlot(slot string) bool { return strings.HasPrefix(slot, "o") }
 
 // RecheckTask reports a recheck task key and its slot.
 func RecheckTask(key string) (string, bool) {
@@ -297,6 +323,8 @@ func validateRecheck(r Record, want Expect) error {
 		return invalid("recheck slot")
 	case !slices.Contains(RecheckOutcomes, k.Outcome) || (k.Reason != "" && !ValidCode(k.Reason)):
 		return invalid("recheck outcome")
+	case k.WithheldRows < 0 || k.WithheldRows > 0 && !StaticSlot(k.Slot):
+		return invalid("recheck withheld rows")
 	case k.Candidates < 1 || k.RunsPlanned != RecheckRuns || k.Runs == nil || len(k.Runs) > RecheckRuns:
 		return invalid("recheck runs")
 	case k.Limits.Candidates != MaxRecheckSlots || k.Limits.Runs != RecheckRuns || k.Limits.QuestionSeconds <= 0 || k.Limits.AnswerSeconds <= 0 ||
@@ -306,6 +334,12 @@ func validateRecheck(r Record, want Expect) error {
 		return invalid("recheck slot past the candidates")
 	}
 	if err := checkRecheckTarget(k.Target, r.Upstream); err != nil {
+		return err
+	}
+	if StaticSlot(k.Slot) != (k.Target.Kind == RecheckTargetObservation) {
+		return invalid("recheck slot of another target kind")
+	}
+	if err := checkRecheckUpstream(r.Upstream, StaticSlot(k.Slot)); err != nil {
 		return err
 	}
 	answered := RecheckAnswered(k.Outcome)
@@ -337,13 +371,18 @@ func validateRecheck(r Record, want Expect) error {
 		cited[e.ID] = e
 	}
 	used := map[string]bool{}
+	budgetCut := false
 	for i, run := range k.Runs {
+		budgetCut = budgetCut || run.AnswersBudgetCut
 		if err := checkRecheckRun(run, i+1, want, cited, used); err != nil {
 			return err
 		}
 	}
 	if len(used) != len(cited) {
 		return invalid("recheck evidence not cited")
+	}
+	if budgetCut != slices.Contains(r.Limitations, LimRecheckAnswersBudgetCut) {
+		return invalid("recheck answers budget limitation")
 	}
 	return checkRecheckCalls(r)
 }
@@ -354,6 +393,26 @@ func slotIndex(slot string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n - 1
+}
+
+// checkRecheckUpstream checks the inputs a recheck names: the run's
+// session records for a candidate slot, the analyzer tasks' observation
+// artifacts for a static slot, each once, with its digest when accepted.
+func checkRecheckUpstream(upstream []Upstream, static bool) error {
+	seen := map[string]bool{}
+	for _, u := range upstream {
+		_, session := SessionTask(u.Source)
+		switch {
+		case seen[u.Source] || static && !AnalyzerTaskKey(u.Source) || !static && !session:
+			return invalid("upstream source")
+		case u.State == UpstreamAccepted && (!hex64.MatchString(u.SHA256) || u.Reason != ""):
+			return invalid("accepted upstream without its artifact digest")
+		case u.State != UpstreamAccepted && (u.State != UpstreamFailed && u.State != UpstreamUnavailable && u.State != UpstreamSkipped || u.SHA256 != "" || !ValidCode(u.Reason)):
+			return invalid("upstream state")
+		}
+		seen[u.Source] = true
+	}
+	return nil
 }
 
 // checkRecheckTarget checks the target and that the record names its source
@@ -405,6 +464,12 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 		return invalid("recheck reason text")
 	case !validSessionTools(run.Tools) || run.Tools.Submissions != 0:
 		return invalid("recheck tool summary")
+	case run.AnswersBudgetCut && !run.AnswersCut:
+		return invalid("recheck answers cut")
+	case run.CodeLinesServed < 0 || run.CodeLinesServed > 0 && run.Tools.Served == 0 || run.Tools.FilesRead > 0 && run.CodeLinesServed == 0:
+		return invalid("recheck lines served")
+	case run.Outcome != RunFailed && run.CodeLinesServed == 0:
+		return invalid("recheck answer without code served")
 	}
 	last := -1
 	for _, f := range run.Followups {
@@ -511,8 +576,10 @@ func checkRecheckCalls(r Record) error {
 			return invalid("request digest")
 		}
 	}
+	// A run without calls failed before it could send one (its session
+	// could not be opened).
 	for _, run := range r.Recheck.Runs {
-		if !slices.ContainsFunc(r.Calls, func(c Call) bool { return c.Run == run.Run }) {
+		if run.Outcome != RunFailed && !slices.ContainsFunc(r.Calls, func(c Call) bool { return c.Run == run.Run }) {
 			return invalid("recheck run without calls")
 		}
 	}

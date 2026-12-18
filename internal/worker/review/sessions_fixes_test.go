@@ -110,16 +110,25 @@ func TestSessionAreasStayDistinct(t *testing.T) {
 	}
 }
 
-// TC-1547: a session that never read, searched or listed fails with its own
-// reason, completed or time-limited, and a final-text item whose citation
-// the session's tools never served is no candidate.
+// TC-1547: a session whose tools served no line of code fails with its own
+// reason, completed or time-limited, also when it only listed or its only
+// read was refused; and a final-text item whose citation the session's tools
+// never served is no candidate.
 func TestSessionWithoutToolUseFails(t *testing.T) {
 	text := "## 1. Forward retries once too often\n근거: gateway.go:10-14\n"
 	bare := func(func(string, any) string, opencode.Message) opencode.Reply { return answered(text) }
 	timeout := func(func(string, any) string, opencode.Message) opencode.Reply {
 		return opencode.Reply{Reason: "model_timeout"}
 	}
-	for name, script := range map[string][]sessionStep{"completed": {bare}, "time limit": {timeout, bare}} {
+	refused := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "missing.go", "start_line": 1, "end_line": 5})
+		return answered(text)
+	}
+	listed := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolList, map[string]any{"path": "."})
+		return answered(text)
+	}
+	for name, script := range map[string][]sessionStep{"completed": {bare}, "time limit": {timeout, bare}, "refused read": {refused}, "list only": {listed}} {
 		j := modulesJob(t, nil)
 		c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{script}}
 		h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}
@@ -133,7 +142,7 @@ func TestSessionWithoutToolUseFails(t *testing.T) {
 	// A read elsewhere: the item's lines were never served.
 	j := modulesJob(t, nil)
 	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
-		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 30, "end_line": 32})
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 3})
 		return answered(text)
 	}}}}
 	h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}

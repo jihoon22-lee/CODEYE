@@ -123,9 +123,12 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 			reasons[record.TaskRecheckPrefix+k.slot] = "model_unavailable"
 			continue
 		}
-		rec := d.recheckRecord(t, k, candidates)
+		rec, log := d.recheckRecord(t, k, candidates)
 		body := d.encode(t, rec)
 		d.attach(t, record.TaskRecheckPrefix+k.slot, record.MediaType, body)
+		if slices.ContainsFunc(rec.Recheck.Runs, func(r record.RecheckRun) bool { return r.Tools.Calls > 0 }) {
+			d.attach(t, record.TaskRecheckPrefix+k.slot, explore.SessionLogMediaType, log)
+		}
 		if rec.Outcome != record.OutcomeAccepted {
 			reasons[record.TaskRecheckPrefix+k.slot] = rec.FailureReason
 		}
@@ -314,7 +317,7 @@ func (d *directRun) sessionRecord(t *testing.T, s sessionSpec) (record.Record, [
 	return rec, log
 }
 
-func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) record.Record {
+func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) (record.Record, []byte) {
 	t.Helper()
 	rec := d.base(t, record.StageRecheck)
 	session := record.TaskSessionPrefix + k.session
@@ -334,9 +337,23 @@ func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) r
 	x := &record.Recheck{Slot: k.slot, Target: record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: session, CandidateID: target.ID, RecordSHA256: sha, Severity: sev},
 		Candidates: candidates, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
 		Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: 300, AnswerSeconds: 900, FollowupSeconds: 600, WallSeconds: 14400}}
+	calls := []explore.SessionCall{{Call: explore.Call{Tool: explore.ToolRead, Path: "bad/bad.go", StartLine: 1, EndLine: 5, EvidenceID: "ev_x", Bytes: 40}, Message: 1}}
+	logDigest := explore.SessionDigest(calls)
+	log, err := json.Marshal(explore.SessionLog{SchemaVersion: explore.SessionLogSchema, Digest: logDigest, Calls: calls})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logSHA := domain.Digest(log)
 	run := func(n int, outcome, answered, failure string) record.RecheckRun {
-		return record.RecheckRun{Run: n, Outcome: outcome, Answered: answered, Failure: failure, Followups: []string{}, QuestionCount: 2,
+		r := record.RecheckRun{Run: n, Outcome: outcome, Answered: answered, Failure: failure, Followups: []string{}, QuestionCount: 2,
 			Questions: []record.RecheckQuestion{{Number: 1, Text: "Where is the file closed?"}, {Number: 2, Text: "Which caller reaches it?"}}, Citations: []record.RecheckCitation{}}
+		if outcome != record.RunFailed {
+			// An answer counts only when code reached the session: each
+			// answering run read the first lines of the file it was asked about.
+			r.Tools = record.SessionTools{Calls: 1, Reads: 1, Served: 1, FilesRead: 1, Digest: logDigest, LogSHA256: logSHA}
+			r.CodeLinesServed = 5
+		}
+		return r
 	}
 	switch k.outcome {
 	case record.RecheckSupported:
@@ -371,7 +388,7 @@ func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) r
 		rec.Calls = append(rec.Calls, c)
 	}
 	rec.Recheck = x
-	return rec
+	return rec, log
 }
 
 func (d *directRun) build(t *testing.T) Report {

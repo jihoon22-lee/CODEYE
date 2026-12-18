@@ -92,6 +92,9 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.ReviewPath != "" {
 		args = append(args, "--model-review-path", m.ReviewPath)
 	}
+	if m.RecheckStaticOff {
+		args = append(args, "--model-recheck-static-off")
+	}
 	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
 }
 

@@ -280,6 +280,7 @@
         "outcome": "stands",
         "answered": "stands",
         "answers_cut": true,
+        "code_lines_served": 20,
         "followups": [
           "limit"
         ],
@@ -327,6 +328,7 @@
         "run": 2,
         "outcome": "refuted",
         "answered": "refuted",
+        "code_lines_served": 16,
         "followups": [],
         "question_count": 2,
         "questions": [

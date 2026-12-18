@@ -57,12 +57,29 @@ const (
 	reasonRecheckUnparsed    = "recheck_answer_unparsed"
 )
 
-// recheckItem is one candidate of the run with what the recheck sends of it.
+// recheckItem is one target of the run with what the recheck sends of it:
+// a candidate (title, claim, locations) or, on a static slot, a static
+// analysis result (tool, rule, message and place; id is its observation).
 type recheckItem struct {
 	id, task, digest, severity string
 	title, claim               string
 	locations                  []reviewpack.Location
+	tool, rule, message, path  string
+	line                       int
 	order                      int
+}
+
+// sortRecheckItems orders targets by severity, then plan order, then ID.
+func sortRecheckItems(items []recheckItem) {
+	sort.SliceStable(items, func(a, b int) bool {
+		if ra, rb := rankOf(items[a].severity), rankOf(items[b].severity); ra != rb {
+			return ra < rb
+		}
+		if items[a].order != items[b].order {
+			return items[a].order < items[b].order
+		}
+		return items[a].id < items[b].id
+	})
 }
 
 var severityRank = map[string]int{"high": 0, "medium": 1, "low": 2}
@@ -78,14 +95,21 @@ func rankOf(sev string) int {
 // the distinct candidates of the accepted ones in recheck order, with the
 // upstream entry of every planned session.
 func (s *roleStage) recheckItems() ([]recheckItem, []record.Upstream, error) {
-	layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
-	if err != nil {
-		return nil, nil, err
+	// The schedule holds the plan's session tasks; only a run without one
+	// (sequential execution) computes the layout again, which reads the
+	// snapshot's files.
+	sessions, ok := plannedSessions(s.ctx)
+	if !ok {
+		layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
+		if err != nil {
+			return nil, nil, err
+		}
+		sessions = len(layout.sessions)
 	}
 	var items []recheckItem
 	ups := []record.Upstream{}
 	seen := map[string]bool{}
-	for i := range layout.sessions {
+	for i := range sessions {
 		slot := record.SessionSlot(i)
 		task := record.TaskSessionPrefix + slot
 		u := record.Upstream{Source: task}
@@ -129,26 +153,21 @@ func (s *roleStage) recheckItems() ([]recheckItem, []record.Upstream, error) {
 			items = append(items, it)
 		}
 	}
-	sort.SliceStable(items, func(a, b int) bool {
-		if ra, rb := rankOf(items[a].severity), rankOf(items[b].severity); ra != rb {
-			return ra < rb
-		}
-		if items[a].order != items[b].order {
-			return items[a].order < items[b].order
-		}
-		return items[a].id < items[b].id
-	})
+	sortRecheckItems(items)
 	return items, ups, nil
 }
 
-// recheckTexts are the filled texts of one item.
+// recheckTexts are the filled texts of one item; answers is the answers
+// text before the questions fill it.
 type recheckTexts struct {
 	questions, questionsFix, answers, answersLimit, compare, limit, parse string
 }
 
-func recheckMessages(it recheckItem) (recheckTexts, error) {
+// recheckMessages fills the texts of list (reviewpack.ListRecheck for a
+// candidate, ListRecheckStatic for a static analysis result) for it.
+func recheckMessages(list string, it recheckItem) (recheckTexts, error) {
 	get := func(name string) string {
-		t, err := reviewpack.ReviewPathText(reviewpack.ListRecheck, name)
+		t, err := reviewpack.ReviewPathText(list, name)
 		if err != nil {
 			return ""
 		}
@@ -156,6 +175,10 @@ func recheckMessages(it recheckItem) (recheckTexts, error) {
 	}
 	format := get(reviewpack.TextFormat)
 	finding := map[string]string{reviewpack.PlaceTitle: it.title, reviewpack.PlaceClaim: it.claim, reviewpack.PlaceLocations: reviewpack.RenderLocations(it.locations)}
+	if list == reviewpack.ListRecheckStatic {
+		finding = map[string]string{reviewpack.PlaceTool: it.tool, reviewpack.PlaceRule: it.rule, reviewpack.PlaceMessage: it.message,
+			reviewpack.PlacePath: it.path, reviewpack.PlaceLine: strconv.Itoa(it.line)}
+	}
 	var out recheckTexts
 	var errs []error
 	fill := func(name string, values map[string]string) string {
@@ -173,7 +196,8 @@ func recheckMessages(it recheckItem) (recheckTexts, error) {
 	out.answersLimit = fill(reviewpack.TextAnswersLimit, map[string]string{reviewpack.PlaceComparison: out.compare})
 	out.limit = fill(reviewpack.TextLimit, map[string]string{reviewpack.PlaceFormat: format})
 	out.parse = fill(reviewpack.TextParse, map[string]string{reviewpack.PlaceFormat: format})
-	if format == "" {
+	out.answers = get(reviewpack.TextAnswers)
+	if format == "" || out.answers == "" {
 		errs = append(errs, errors.New("no format text"))
 	}
 	return out, errors.Join(errs...)
@@ -221,36 +245,69 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 	if sc == nil || !choice.Direct() {
 		return result(domain.TaskFailed, reasonReviewPathChanged)
 	}
+	static := record.StaticSlot(slot)
+	if static && !choice.RecheckStatic {
+		return result(domain.TaskFailed, reasonReviewPathChanged)
+	}
 	k := slotIndex(slot)
-	items, ups, err := s.recheckItems()
-	if err != nil {
+	list, nothing := reviewpack.ListRecheck, domain.ReasonNoRecheckCandidate
+	var items []recheckItem
+	var ups []record.Upstream
+	var withheld int
+	var err error
+	if static {
+		list, nothing = reviewpack.ListRecheckStatic, domain.ReasonNoStaticRecheckRow
+		items, ups, withheld, err = s.staticRecheckItems()
+	} else {
+		items, ups, err = s.recheckItems()
+	}
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		return result(domain.TaskCancelled, "cancelled")
+	case err != nil:
 		return result(domain.TaskFailed, "review_input_unavailable")
 	}
 	if k >= len(items) {
-		return result(domain.TaskSkippedPolicy, domain.ReasonNoRecheckCandidate)
+		return result(domain.TaskSkippedPolicy, nothing)
 	}
 	it := items[k]
-	sel, err := reviewpack.ForReviewPath(reviewpack.ListRecheck, reviewpack.ReviewPathNames(reviewpack.ListRecheck)...)
+	sel, err := reviewpack.ForReviewPath(list, reviewpack.ReviewPathNames(list)...)
 	if err != nil {
 		return result(domain.TaskFailed, "review_instructions_invalid")
 	}
-	texts, err := recheckMessages(it)
+	var lims []string
+	if static {
+		// The tool's message reaches the model as the other roles show it:
+		// a message that may hold a value is replaced (shownMessage).
+		msg, lim := s.shownMessage(toolObservation{RawMessage: it.message, Location: &toolLocation{Path: it.path, StartLine: it.line, EndLine: it.line}})
+		it.message = msg
+		if lim != "" {
+			lims = addLim(lims, lim)
+		}
+	}
+	texts, err := recheckMessages(list, it)
 	if err != nil {
 		return result(domain.TaskFailed, "review_instructions_invalid")
+	}
+	target := record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: it.task, CandidateID: it.id, RecordSHA256: it.digest, Severity: it.severity}
+	if static {
+		target = record.RecheckTarget{Kind: record.RecheckTargetObservation, Task: it.task, ObservationID: it.id, RecordSHA256: it.digest, Severity: it.severity}
 	}
 	s.pack = sel
 	s.rec = record.Record{Schema: record.SchemaVersionSession, Pack: record.PackRef{ID: sel.ID, Version: sel.Version}, Snapshot: s.j.Snapshot.Digest,
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: record.StageRecheck, Outcome: record.OutcomeAccepted, Upstream: ups,
-		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{},
-		Recheck: &record.Recheck{Slot: slot, Target: record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: it.task, CandidateID: it.id,
-			RecordSHA256: it.digest, Severity: it.severity}, Candidates: len(items), RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
+		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: append([]string{}, lims...), Calls: []record.Call{},
+		Recheck: &record.Recheck{Slot: slot, Target: target, Candidates: len(items), WithheldRows: withheld, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
 			Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: int(RecheckQuestionTime / time.Second),
 				AnswerSeconds: int(RecheckAnswerTime / time.Second), FollowupSeconds: int(RecheckFollowupTime / time.Second), WallSeconds: int(RecheckWallTime / time.Second)}}}
 	if len(items) > record.MaxRecheckSlots {
 		s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckOverLimit)
 	}
 	start, err := s.recheckStarted()
-	if err != nil {
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		return result(domain.TaskCancelled, "cancelled")
+	case err != nil:
 		return result(domain.TaskFailed, "review_input_unavailable")
 	}
 	if time.Since(start) > RecheckWallTime {
@@ -271,7 +328,7 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 			if run.cleanup == executor.CleanupUncertain {
 				cleanup = executor.CleanupUncertain
 			}
-			if !run.transient || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
+			if run.class != failureTransient || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
 				break
 			}
 		}
@@ -280,12 +337,20 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 		}
 		s.rec.Recheck.Runs = append(s.rec.Recheck.Runs, run.rec)
 		s.rec.Evidence = append(s.rec.Evidence, run.evidence...)
+		// The record names every run the budget cut, whatever ends the slot.
+		if run.rec.AnswersBudgetCut {
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckAnswersBudgetCut)
+		}
 		if cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
 			break
 		}
 		if n == 1 && run.rec.Outcome == record.RunRefuted {
 			s.rec.Recheck.SecondRunSkipped = true
 			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckSecondRunSkipped)
+			break
+		}
+		// Run 2 would fail the same way: it is not started.
+		if run.rec.Outcome == record.RunFailed && run.class == failureRepeating {
 			break
 		}
 	}
@@ -311,15 +376,42 @@ func slotIndex(slot string) int {
 }
 
 // recheckRun is one try of one run: its record entry, its calls, the cited
-// excerpts of a refutation, its cleanup and whether it failed for a
-// transient cause (a provider failure TransientFailure admits or a time
-// limit) and may be tried once more.
+// excerpts of a refutation, its cleanup and the class of its failure.
 type recheckRun struct {
-	rec       record.RecheckRun
-	calls     []record.Call
-	evidence  []record.Excerpt
-	cleanup   executor.Cleanup
-	transient bool
+	rec      record.RecheckRun
+	calls    []record.Call
+	evidence []record.Excerpt
+	cleanup  executor.Cleanup
+	class    failureClass
+}
+
+// failureClass says what a failed run allows next. A transient failure (a
+// provider failure opencode.TransientFailure admits: a rate limit, a time
+// limit, a provider that failed on its side) is tried once more. A repeating
+// one (repeatingFailure: the settings, the credentials, the instructions or a
+// session that could not be opened) would fail run 2 the same way, so run 2
+// is not started. Any other failure is the model's behaviour (no questions,
+// an answer that could not be read, no tool use, the tool budget): it is not
+// tried again, and run 2 still runs.
+type failureClass int
+
+const (
+	failureModel failureClass = iota
+	failureTransient
+	failureRepeating
+)
+
+// repeatingFailure reports a failure code run 2 would end with again.
+func repeatingFailure(reply opencode.Reply, code string) bool {
+	switch code {
+	case "review_input_unavailable", "review_instructions_invalid", "model_not_configured", opencode.ReasonAuthFailed, opencode.ReasonModelNotFound,
+		opencode.ReasonConfigurationUnusable, opencode.ReasonEndpointNotConfigured, opencode.ReasonModelNameInvalid, opencode.ReasonCompatibilityUnsupported,
+		opencode.ReasonInvalidShare, opencode.ReasonExplorationUnavailable:
+		return true
+	}
+	// A provider answer that is not transient (an authentication failure, a
+	// model the provider does not serve, a refused request, a quota).
+	return opencode.ProviderReason(reply.Reason) && !opencode.TransientFailure(reply)
 }
 
 // recheckRun runs one try of run n: the question call, then the answers and
@@ -337,7 +429,13 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	}
 	fail := func(reply opencode.Reply, code string) recheckRun {
 		out.rec.Outcome, out.rec.Answered, out.rec.Failure = record.RunFailed, "", code
-		out.transient = opencode.TransientFailure(reply) || reply.Reason == opencode.ReasonExplorationBudget
+		switch {
+		case code == "cancelled" || code == "recovery_required":
+		case opencode.TransientFailure(reply):
+			out.class = failureTransient
+		case repeatingFailure(reply, code):
+			out.class = failureRepeating
+		}
 		return out
 	}
 	send := func(sess ReviewSession, m opencode.Message, step string) opencode.Reply {
@@ -388,7 +486,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		}
 		out.rec.Questions = append(out.rec.Questions, record.RecheckQuestion{Number: max(1, x.Number), Text: text, StartFile: start})
 	}
-	answers, err := reviewpack.Fill(reviewpackAnswers(), map[string]string{reviewpack.PlaceQuestions: q.Text})
+	answers, err := reviewpack.Fill(texts.answers, map[string]string{reviewpack.PlaceQuestions: q.Text})
 	if err != nil {
 		return fail(opencode.Reply{}, "review_instructions_invalid")
 	}
@@ -404,6 +502,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		out.rec.Tools = record.SessionTools{Calls: c.Calls, Reads: c.Reads, Searches: c.Searches, Lists: c.Lists, Submissions: c.Submissions, Unknown: c.Unknown,
 			Served: c.Served, Refused: c.Refused, OverBudget: c.OverBudget, Bytes: c.Bytes, FilesRead: len(sum.Served), WrapUpCall: sum.WrapUpCall,
 			Exhausted: sum.Exhausted, LogCut: sum.LogCut, Digest: sum.Digest}
+		out.rec.CodeLinesServed = codeLinesServed(state.Coverage())
 		if err := state.Close(); err != nil {
 			out.cleanup = executor.CleanupUncertain
 		}
@@ -421,6 +520,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		return fail(a, stopped())
 	case limitReached(a.Reason):
 		out.rec.AnswersCut = true
+		out.rec.AnswersBudgetCut = a.Reason == opencode.ReasonExplorationBudget
 		compare, limit = texts.answersLimit, RecheckFollowupTime
 	case a.Reason != "":
 		return fail(a, failureCode(a.Reason, "model_unavailable"))
@@ -452,6 +552,11 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	case !ok:
 		return fail(c, reasonRecheckUnparsed)
 	}
+	// An answer of a session whose tools served no line of code (a refused
+	// read serves none) is no answer, whatever its conclusion line says.
+	if codeLinesServed(state.Coverage()) == 0 {
+		return fail(opencode.Reply{}, record.RecheckNoToolUse)
+	}
 	out.rec.Answered = word
 	out.rec.ReasonText = reasonText(said[len(said)-1])
 	valid := s.checkCitations(&out, src, state.Coverage(), said)
@@ -467,11 +572,6 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		out.rec.Outcome = record.RunUndetermined
 	}
 	return out
-}
-
-func reviewpackAnswers() string {
-	t, _ := reviewpack.ReviewPathText(reviewpack.ListRecheck, reviewpack.TextAnswers)
-	return t
 }
 
 // reasonText is the explanation after the last conclusion line of an

@@ -99,12 +99,15 @@ type Config struct {
 	// ModelReviewPath is the review path (--model-review-path,
 	// docs/REVIEW.md#검토-경로) as opencode.Config holds it: "" (excerpt),
 	// direct or auto.
-	ModelReviewPath  string
-	ModelSourceRoots map[string]bool
-	ControllerURL    string
-	StateDir         string
-	Name             string
-	EnrollTokenFile  string
+	ModelReviewPath string
+	// ModelRecheckStaticOff turns off the direct path's recheck of the
+	// static analysis results (--model-recheck-static-off).
+	ModelRecheckStaticOff bool
+	ModelSourceRoots      map[string]bool
+	ControllerURL         string
+	StateDir              string
+	Name                  string
+	EnrollTokenFile       string
 	// SourceRoots is the private mapping source_root_id → absolute path.
 	SourceRoots map[string]string
 	// RepositoryCodeSourceRoots are the local source roots whose jobs may run

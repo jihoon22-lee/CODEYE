@@ -47,9 +47,20 @@ SETTING_VARIABLES = {
     "model_review_supplements": "CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS",
     # The review path (docs/REVIEW.md#검토-경로): excerpt, direct or auto.
     "model_review_path": "CODEYE_PILOT_REVIEW_PATH",
+    # The direct path's recheck of static analysis results (docs/REVIEW.md#정적-분석-결과-다시-확인):
+    # 1 turns it off.
+    "model_recheck_static_off": "CODEYE_PILOT_RECHECK_STATIC_OFF",
 }
 SWITCH_SETTINGS = ("model_explore", "model_investigation_split", "model_investigation_perspectives",
                    "model_repository_map", "model_review_supplements")
+
+
+def recheck_static_off(environ):
+    """Whether environ turns off the static recheck: 1 or 0 (or nothing, on)."""
+    text = environ.get(SETTING_VARIABLES["model_recheck_static_off"], "").strip()
+    if text not in ("", "0", "1"):
+        raise SystemExit(f"{SETTING_VARIABLES['model_recheck_static_off']} must be 1 or 0, got {text!r}")
+    return text == "1"
 
 
 def pilot_settings(environ):
@@ -80,7 +91,8 @@ def pilot_settings(environ):
         model_effort=environ.get(SETTING_VARIABLES["model_effort"]) or None,
         model_roles=environ.get(SETTING_VARIABLES["model_roles"]) or None,
         model_timeout=number("model_timeout"), review_output_tokens=number("review_output_tokens"),
-        review_request_bytes=None, model_review_path=environ.get(SETTING_VARIABLES["model_review_path"], "").strip() or None)
+        review_request_bytes=None, model_review_path=environ.get(SETTING_VARIABLES["model_review_path"], "").strip() or None,
+        model_recheck_static_off=recheck_static_off(environ))
     return quality_eval.agent_budget(args) or {}, quality_eval.model_timeout(args)
 
 
@@ -1035,6 +1047,7 @@ def dry_run(args, root):
                 SETTING_VARIABLES["model_timeout"]: args.model_timeout,
                 SETTING_VARIABLES["review_output_tokens"]: args.review_output_tokens,
                 SETTING_VARIABLES["model_review_path"]: args.model_review_path,
+                SETTING_VARIABLES["model_recheck_static_off"]: "1" if args.model_recheck_static_off else None,
                 RUN_DEADLINE_VARIABLE: args.run_deadline}
     for key, value in (("CODEYE_PILOT_GITLEAKS", args.gitleaks), ("CODEYE_PILOT_REVIEW_MAX_CALLS", args.max_calls), ("CODEYE_PILOT_COMMIT", args.pilot_commit),
                        ("CODEYE_PILOT_TOOLS", " ".join(args.tool or [])), *settings.items()):
@@ -1086,6 +1099,9 @@ if __name__ == "__main__":
                             help="review comparison candidate (docs/REVIEW.md#조사-분리와-보충-후보)")
     parser.add_argument("--model-review-path", choices=("excerpt", "direct", "auto"),
                         help="review path (docs/REVIEW.md#검토-경로); --pilot takes it as CODEYE_PILOT_REVIEW_PATH")
+    parser.add_argument("--model-recheck-static-off", action="store_true",
+                        help="turn off the direct path's recheck of static analysis results "
+                        "(docs/REVIEW.md#정적-분석-결과-다시-확인); --pilot takes it as CODEYE_PILOT_RECHECK_STATIC_OFF")
     parser.add_argument("--run-deadline", type=int, metavar="SECONDS", help="how long the run waits for all its "
                         f"reports, {RUN_DEADLINE_BOUNDS[0]}..{RUN_DEADLINE_BOUNDS[1]} seconds (default {DEFAULT_RUN_DEADLINE}); "
                         "--pilot takes it as " + RUN_DEADLINE_VARIABLE)

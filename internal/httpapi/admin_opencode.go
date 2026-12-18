@@ -63,6 +63,11 @@ type OpenCodeSettings struct {
 	// direct or auto; absent for the excerpt path, the default. Shown and
 	// not changed by this API.
 	ReviewPath string `json:"review_path,omitempty"`
+	// RecheckStaticOff is agent.model.recheck_static_off
+	// (docs/REVIEW.md#정적-분석-결과-다시-확인): present when the direct path's
+	// recheck of static analysis results is turned off. Shown and not
+	// changed by this API.
+	RecheckStaticOff bool `json:"recheck_static_off,omitempty"`
 	// Models are the models the selected OpenCode configuration file
 	// registers (the default OpenCode configuration of the service account
 	// when no file is selected), by name only: ID, display names and whether

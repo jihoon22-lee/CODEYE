@@ -66,6 +66,10 @@ type PathChoice struct {
 	// Rule says, for PathToolsNotVerified, which rule refused the tools;
 	// it names settings, never a credential or an address.
 	Rule string `json:"rule,omitempty"`
+	// RecheckStatic: on the direct path, the static analysis results the
+	// report shows first are rechecked (on unless the configuration turns
+	// it off, Config.RecheckStaticOff).
+	RecheckStatic bool `json:"recheck_static,omitempty"`
 }
 
 // Direct reports the direct path.
@@ -85,7 +89,7 @@ func DirectReviewChoice(cfg Config, version string) PathChoice {
 	case "", ReviewPathExcerpt:
 		return PathChoice{Setting: ReviewPathExcerpt, Path: ReviewPathExcerpt, Reason: PathConfigured}
 	case ReviewPathDirect:
-		return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathConfigured}
+		return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathConfigured, RecheckStatic: !cfg.RecheckStaticOff}
 	}
 	excerpt := func(reason, rule string) PathChoice {
 		return PathChoice{Setting: setting, Path: ReviewPathExcerpt, Reason: reason, Rule: rule}
@@ -115,5 +119,5 @@ func DirectReviewChoice(cfg Config, version string) PathChoice {
 	if !cfg.Shared() && !executor.ToolCallVerifiedOn(p, true) {
 		return excerpt(PathToolsNotVerified, "tool calls of the model's provider were not verified")
 	}
-	return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathToolsVerified}
+	return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathToolsVerified, RecheckStatic: !cfg.RecheckStaticOff}
 }
