@@ -101,6 +101,15 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if modFlag == "-mod=vendor" {
 		doc.Limitations = append(doc.Limitations, "vendor_directory_used")
 	}
+	// A module that asks for a newer Go than the node's runs with the
+	// toolchain the node's module cache holds for it, when it holds one.
+	goTool := a.goTool.ForSnapshotModule(ctx, runner, job.Snapshot.SnapshotDir, files, module, run.Dir)
+	if probe := goTool.ToolchainUncertain(); probe != nil {
+		return govet.UncertainToolchainTask(filepath.Join(run.Dir, "exec"), probe)
+	}
+	if l := goTool.ToolchainLimitation(); l != "" {
+		doc.Limitations = append(doc.Limitations, l)
+	}
 	cache, _, shared := job.GoCacheDirs()
 	if !shared {
 		var err error
@@ -112,27 +121,27 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if err != nil {
 		return pack.Failed("scratch_unavailable")
 	}
-	modcache, prepared, lim := a.goTool.ModuleCache(job, task.Key, Name, module)
+	modcache, prepared, lim := goTool.ModuleCache(job, task.Key, Name, module)
 	if modcache == "" {
 		modcache = filepath.Join(gopath, "pkg", "mod")
 	}
 	if lim != "" {
 		doc.Limitations = append(doc.Limitations, lim)
 	}
-	env := a.goTool.Env(cache, gopath, modcache)
+	env := goTool.Env(cache, gopath, modcache)
 	if err := govet.DisableTelemetry(env, run.Dir); err != nil {
 		return pack.Failed("scratch_unavailable")
 	}
 	spec := run.Spec(a.tool, env, anypack.DefaultTimeout, 8<<20, 1<<20)
 	spec.Dir = filepath.Join(run.Workspace, filepath.FromSlash(module))
-	spec.Redact = append(spec.Redact, govet.RedactForms([]string{a.goTool.GoRoot(), a.goTool.Executable(), modcache})...)
+	spec.Redact = append(spec.Redact, govet.RedactForms([]string{goTool.GoRoot(), goTool.Executable(), modcache})...)
 	spec.Redact = append(spec.Redact, govet.BuildCacheRedact(job)...)
 	var outcome anypack.Outcome
 	var results []*executor.Result
 	// go mod edit reads the manifest without loading packages. Inspect local
 	// replacements before allowing the analyzer's go/packages loader to run.
 	modSpec := spec
-	modSpec.Executable = a.goTool.Executable()
+	modSpec.Executable = goTool.Executable()
 	modSpec.Args = []string{"mod", "edit", "-json"}
 	mod := run.Exec(ctx, runner, "go.modedit", modSpec)
 	results = append(results, mod)
@@ -153,7 +162,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			outcome.Fail(domain.TaskUnsupported, anypack.ReasonWorkspaceLink, obsdoc.ExitNotRun)
 		} else {
 			listSpec := spec
-			listSpec.Executable = a.goTool.Executable()
+			listSpec.Executable = goTool.Executable()
 			listSpec.Args = append([]string{"list", modFlag, "-json=" + govet.ListFields}, run.Task.Patterns...)
 			list = run.Exec(ctx, runner, "go.list", listSpec)
 			results = append(results, list)
@@ -175,14 +184,14 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 				s, parsed := govet.SplitOf(compiled, list)
 				// Packages left out may compile with cgo (A179).
 				listed = list.Stdout.Data
-				cgo = a.goTool.ChooseCgo(job, s, parsed, func(name string, args ...string) *executor.Result {
+				cgo = goTool.ChooseCgo(job, s, parsed, func(name string, args ...string) *executor.Result {
 					cgoSpec := listSpec
-					cgoSpec.Env, cgoSpec.Args = a.goTool.CgoEnv(env), args
+					cgoSpec.Env, cgoSpec.Args = goTool.CgoEnv(env), args
 					return run.Exec(ctx, runner, name, cgoSpec)
 				}, listSpec.Args, probe.Args)
 				baseEnv := env
 				if cgo.Used {
-					s, baseEnv, listed = cgo.Split, a.goTool.CgoEnv(env), cgo.List.Stdout.Data
+					s, baseEnv, listed = cgo.Split, goTool.CgoEnv(env), cgo.List.Stdout.Data
 					results = append(results, cgo.List, cgo.Compiled)
 				} else {
 					for _, r := range []*executor.Result{cgo.List, cgo.Compiled} {
@@ -221,7 +230,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	// errcheck could not check the packages: the go list before it failed
 	// (errcheck did not run) or errcheck itself failed.
 	if !outcome.Failed() && (check == nil || !pack.StreamsComplete(check) || pack.ExitCode(check) > 1 || len(check.Stderr.Data) > 0) {
-		if list != nil && govet.ListLookupDisabledOnly(list) && a.goTool.ModulesNotCached(job, module, prepared, govet.Outputs(list, check)...) {
+		if list != nil && govet.ListLookupDisabledOnly(list) && goTool.ModulesNotCached(job, module, prepared, govet.Outputs(list, check)...) {
 			// errcheck's loader does not name the cause; the go list it ran
 			// before says every error is a module the node's offline cache
 			// lacks, and names only versions recorded as missing (A112).
