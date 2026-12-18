@@ -2274,7 +2274,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 - **답.** `stop`으로 끝난 마지막 단계의 글이 답(`Reply.Text`)이다. 글이 비면 `model_answer_empty`다. 답의 세션이 이어 보낸 세션과 다르면 받지 않는다. 답은 상태를 정하지 않는다. 쓰는 작업이 자기 고정 규칙으로 읽는다.
 - **이어 보내기와 끝.** 제한시간이나 공급자 실패로 끝난 메시지 뒤에도 같은 세션에 다음 메시지를 보낼 수 있다(제한시간에 걸린 출력에는 세션 ID가 없을 수 있다). 정리가 확인되지 않은 메시지 뒤, 그리고 모델을 실행했는데 세션 이름이 없었던 첫 메시지 뒤에는 세션이 끝나고 다음 메시지는 보내지 않는다(`recovery_required`, `session_lost`).
 - **제한시간.** 메시지마다 자기 제한시간을 줄 수 있다. 최대 2시간(`MaxSessionMessageTimeout`)이고, 0이면 역할의 호출 제한시간이다. 검토 요청의 최대 30분은 답 하나를 위한 값이라 세션 메시지에 쓰지 않는다.
-- **확인(OpenCode 2.6.3, 가짜 upstream, 유료 호출 없음).** 둘째 메시지 요청이 첫 메시지와 그 답을 담고, 도구를 쓰는 메시지가 플랫폼 서버에 닿고, 제한시간에 끊긴 메시지 뒤 후속 메시지가 그 메시지를 본 채 답하며, 저장소가 세션 디렉터리에 있고 `Close`가 디렉터리를 지운다(`TestLiveSessionContinues`). 모든 에이전트에 도구를 허용한 설정 파일의 작은 컨텍스트 모델로 OpenCode가 대화를 요약(compaction)하게 했을 때 요약 요청을 포함한 어떤 요청도 플랫폼 도구 밖의 도구를 광고하지 않았다(`TestLiveSessionCompactionOffersNoTool`).
+- **확인(OpenCode 2.6.3과 서비스가 쓰는 2.4.5 사본, 가짜 upstream, 유료 호출 없음).** 두 판에서 같은 결과였다. 둘째 메시지 요청이 첫 메시지와 그 답을 담고, 도구를 쓰는 메시지가 플랫폼 서버에 닿고, 제한시간에 끊긴 메시지 뒤 후속 메시지가 그 메시지를 본 채 답하며, 저장소가 세션 디렉터리에 있고 `Close`가 디렉터리를 지운다(`TestLiveSessionContinues`). 모든 에이전트에 도구를 허용한 설정 파일의 작은 컨텍스트 모델로 OpenCode가 대화를 요약(compaction)하게 했을 때 요약 요청을 포함한 어떤 요청도 플랫폼 도구 밖의 도구를 광고하지 않았다(`TestLiveSessionCompactionOffersNoTool`). home 로그인의 내장 도구 차단 시험(`TestLiveRequestedToolIsNotRunWithHomeLogin`)도 두 판에서 통과했다.
 
 ## 모델 설정
 
