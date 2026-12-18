@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -861,4 +862,99 @@ func directEvidenceKind(kind string) string {
 		return "document"
 	}
 	return "code"
+}
+
+// recheckText is the one line a renderer shows for a direct review
+// finding's recheck: its outcome, then recheckDetail; "" for every other
+// finding.
+func recheckText(l Locale, f Finding) string {
+	if f.Recheck == nil {
+		return ""
+	}
+	return lab(l, "recheck", f.Recheck.Outcome) + " · " + recheckDetail(l, *f.Recheck)
+}
+
+// recheckDetail is the runs that answered and the reviews that found it.
+func recheckDetail(l Locale, x FindingRecheck) string {
+	parts := []string{}
+	if x.RunsPlanned > 0 {
+		parts = append(parts, tf(l, "finding.recheck_runs", x.RunsPlanned, x.RunsDone))
+	}
+	parts = append(parts, tf(l, "finding.recheck_sessions", strings.Join(x.Sessions, ", ")))
+	return strings.Join(parts, " · ")
+}
+
+// recheckQuestions are the questions of the run that refuted a direct
+// review finding (none in a code-free export).
+func recheckQuestions(f Finding) []string {
+	if f.Recheck == nil {
+		return nil
+	}
+	return f.Recheck.Questions
+}
+
+// directParts render the direct review path in the code review section:
+// the path that ran, the counts, the list of reviews and what their tools
+// served.
+func directParts(l Locale, c CodeReviewSection) []secPart {
+	k, cov := c.Recheck, c.SessionCoverage
+	path := l.Label("direct.path")
+	if c.ReviewPath.Setting == "auto" {
+		path = l.Label("direct.path_auto")
+	}
+	paras := []string{path, tf(l, "direct.sessions", c.Sessions.Planned, c.Sessions.Accepted),
+		tf(l, "direct.recheck", k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)}
+	if k.RunsPlanned > 0 {
+		paras = append(paras, tf(l, "direct.runs", k.RunsPlanned, k.RunsAnswered))
+	}
+	list := &secTable{Head: []string{l.Label("direct.col.key"), l.Label("direct.col.kind"), l.Label("direct.col.outcome"), l.Label("direct.col.time"),
+		l.Label("direct.col.tools"), l.Label("direct.col.found")}}
+	for _, s := range c.SessionList {
+		kind, limit := "-", "-"
+		if s.Kind != "" {
+			kind = lab(l, "direct.kind", s.Kind)
+		}
+		if s.TimeLimitSeconds > 0 {
+			limit = tf(l, "direct.minutes", (s.TimeLimitSeconds+30)/60)
+		}
+		outcome := lab(l, "direct.outcome", s.Outcome)
+		if s.Reason != "" {
+			outcome += " · " + reasonText(l, s.Reason)
+		}
+		list.Rows = append(list.Rows, []secCell{txt(s.Key), txt(kind), txt(outcome), txt(limit), txt(tf(l, "direct.tools", s.ToolCalls, s.Reads, s.Searches)), num(s.Candidates)})
+	}
+	covParas := []string{tf(l, "direct.coverage_line", cov.FilesInScope, cov.FilesRead, cov.LinesRead)}
+	if cov.FilesSearched > 0 {
+		covParas = append(covParas, tf(l, "direct.searched", cov.FilesSearched))
+	}
+	if !cov.Complete {
+		covParas = append(covParas, l.Label("direct.coverage_incomplete"))
+	}
+	out := []secPart{{Heading: l.Label("direct.heading"), Paras: paras}, {Heading: l.Label("direct.list"), Table: list}, {Heading: l.Label("direct.coverage"), Paras: covParas}}
+	if len(cov.Files) > 0 {
+		files := &secTable{Head: []string{l.Label("direct.col.path"), l.Label("direct.col.ranges"), l.Label("direct.col.sessions")}}
+		for _, f := range cov.Files {
+			var rs []string
+			for _, r := range f.Ranges {
+				if r.Start == r.End {
+					rs = append(rs, strconv.Itoa(r.Start))
+				} else {
+					rs = append(rs, strconv.Itoa(r.Start)+"-"+strconv.Itoa(r.End))
+				}
+			}
+			files.Rows = append(files.Rows, []secCell{code(f.Path), txt(strings.Join(rs, ", ")), txt(strings.Join(f.Sessions, ", "))})
+		}
+		out = append(out, secPart{Fold: tf(l, "direct.files", len(cov.Files)), Parts: []secPart{{Table: files}}})
+	}
+	if cov.NotOpenedFiles != nil && *cov.NotOpenedFiles > 0 {
+		var items []secItem
+		for _, p := range cov.NotOpened {
+			items = append(items, secItem{Codes: []string{p}})
+		}
+		if more := *cov.NotOpenedFiles - len(cov.NotOpened); more > 0 {
+			items = append(items, secItem{Text: tf(l, "direct.not_listed", more)})
+		}
+		out = append(out, secPart{Fold: tf(l, "direct.not_opened", *cov.NotOpenedFiles), Parts: []secPart{{List: items}}})
+	}
+	return out
 }

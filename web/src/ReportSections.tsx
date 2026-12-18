@@ -1,6 +1,6 @@
 import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { REFERENCE_REASONS, aiReviewRan, modelInputSent, noModel, sentReviewCalls, sourceEvidenceURL, type AnalysisReport, type ChangeScope, type RepositorySettings, type Finding, type GoTestFailure, type Observation } from './analysisReport';
-import type { Dependency, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
+import type { Dependency, DirectReview, Exploration, LeadFollowups, Ledger, LedgerModule, ModelState, SectionStage, Sections } from './parseReportSections';
 import { ComparisonSection, HIDDEN } from './HistoryView';
 import { ko } from './locales/ko';
 import { reportKo as t, diagnosticDescription } from './locales/report-ko';
@@ -222,6 +222,46 @@ function ObservationTable({ ids, byID }: { ids: string[]; byID: Map<string, Obse
         ];
       })}
     />
+  );
+}
+
+// DirectReviewBlock is the direct review path: the path that ran, how many
+// AI code reviews gave a result and what the recheck said of what they
+// found, the list of reviews, and what their tools served (only what was
+// served, never what was understood).
+function DirectReviewBlock({ d }: { d: DirectReview }) {
+  const x = s.direct;
+  const k = d.recheck, c = d.coverage;
+  return (
+    <section className="report-direct" data-review-path={d.path.path}>
+      <ul>
+        <li data-review-path-reason={d.path.reason}>{x.path(d.path.setting)}</li>
+        <li>{x.sessions(d.sessions.planned, d.sessions.accepted)}</li>
+        <li data-recheck-candidates={k.candidates}>{x.recheck(k.candidates, k.supported, k.refuted, k.inconclusive, k.not_rechecked + k.not_run)}</li>
+        {k.runs_planned > 0 && <li>{x.runs(k.runs_planned, k.runs_answered)}</li>}
+      </ul>
+      <h6>{x.listHeading}</h6>
+      <Table compact head={[x.col.key, x.col.kind, x.col.outcome, x.col.time, x.col.tools, x.col.found]}
+        rows={d.list.map((v) => [v.key, label(x.kind, v.kind), <span key="o" data-outcome={v.outcome}>{label(x.outcome, v.outcome)}{v.reason && <small> · {explainReason(v.reason)}</small>}</span>,
+          v.timeLimit > 0 ? x.minutes(v.timeLimit) : '—', x.tools(v.tools, v.reads, v.searches), v.candidates])} />
+      <h6>{x.coverageHeading}</h6>
+      <p className="small">{x.coverageLine(c.read, c.inScope, c.lines)}{c.searched > 0 && <> · {x.searched(c.searched)}</>}</p>
+      {!c.complete && <p className="small">{x.coverageIncomplete}</p>}
+      {c.files.length > 0 && (
+        <details>
+          <summary>{x.coverageLine(c.read, c.inScope, c.lines)}</summary>
+          <Table compact head={[x.colFile.path, x.colFile.ranges, x.colFile.sessions]}
+            rows={c.files.map((f) => [<code key="p">{f.path}</code>, f.ranges.map((r) => r.start === r.end ? `${r.start}` : `${r.start}-${r.end}`).join(', '), f.sessions.join(', ')])} />
+        </details>
+      )}
+      {c.notOpenedFiles !== null && c.notOpenedFiles > 0 && (
+        <details data-not-opened={c.notOpenedFiles}>
+          <summary>{x.notOpened(c.notOpenedFiles)}</summary>
+          <ul>{c.notOpened.map((p) => <li key={p}><code>{p}</code></li>)}
+            {c.notOpenedFiles > c.notOpened.length && <li data-not-listed>{x.notListed(c.notOpenedFiles - c.notOpened.length)}</li>}</ul>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -964,10 +1004,10 @@ export function SectionedReport({ report, sections, history, links, comparison =
         ))}
       </>
     ),
-    code_review: areas && !aiRan ? <p data-ai-not-run>{aiNotRunText(report)}</p> : (
+    code_review: areas && !aiRan ? <><p data-ai-not-run>{aiNotRunText(report)}</p>{cr.direct && report.aiReview !== 'not_requested' && <DirectReviewBlock d={cr.direct} />}</> : (
       <>
         {areas && <p data-area-line="code_review">{areaLine(areas, 'code_review')}</p>}
-        <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>
+        {!cr.direct && <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>}
         {cr.mergedFindings > 0 && <p className="small" data-merged-total={cr.mergedFindings}>{t.mergedTotal(cr.mergedFindings)}</p>}
         {report.changeScope && <ChangeScopeNote scope={report.changeScope} />}
         <h6>{t.codeReading.results}</h6>
@@ -1004,6 +1044,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
           </>
         )}
 
+        {cr.direct && <DirectReviewBlock d={cr.direct} />}
         <details className="report-reading-records">
           <summary>{t.codeReading.execution}</summary>
         <StageLine stage={cr.stage} />

@@ -251,6 +251,22 @@ export const reportKo = {
   inferred: '추론',
   severityReason: '심각도 근거',
   refinement: '단서 후속 조사가 고친 후보',
+  // A direct review finding's recheck (docs/REPORT.md#직접-검토).
+  recheck: {
+    label: '다시 확인',
+    outcome: {
+      supported: '다시 확인: 문제 의심',
+      refuted: '다시 확인: 문제 아님',
+      inconclusive: '다시 확인: 판단 보류',
+      not_rechecked: '다시 확인 못 함',
+      not_run: '다시 확인 못 함',
+    } as Record<string, string>,
+    runs: (done: number, planned: number) => `확인 ${planned}번 중 ${done}번 답함`,
+    questions: '다시 확인한 질문',
+    refuting: '문제가 아니라는 근거로 든 줄',
+    sessions: (keys: string[]) => `AI 코드 검토 ${keys.join(', ')}에서 찾음`,
+    modelValues: 'AI가 매긴 값',
+  },
   merged: '같은 결함으로 합친 다른 검토 범위의 결과',
   mergedCount: (n: number) => `${n}건`,
   changeRelation: 'PR 변경과의 관계',
@@ -799,6 +815,28 @@ export const reportKo = {
         reason: '이유',
         modules: '모듈',
       },
+    },
+    // The direct review path (docs/REPORT.md#직접-검토); the same words as
+    // the Markdown and HTML report (internal/report/messages_ko.go, direct.*).
+    direct: {
+      path: (setting: string) => setting === 'auto' ? 'AI가 저장소를 직접 읽음 (자동으로 고름)' : 'AI가 저장소를 직접 읽음',
+      sessions: (planned: number, accepted: number) => `AI 코드 검토 ${planned}번 중 ${accepted}번 결과를 받음`,
+      recheck: (candidates: number, supported: number, refuted: number, inconclusive: number, notDone: number) =>
+        `찾은 문제 ${candidates}건: 문제 의심 ${supported} · 문제 아님 ${refuted} · 판단 보류 ${inconclusive} · 다시 확인 못 함 ${notDone}`,
+      runs: (planned: number, answered: number) => `다시 확인 ${planned}번 중 ${answered}번 답함`,
+      listHeading: 'AI 코드 검토',
+      col: { key: '순번', kind: '종류', outcome: '결과', time: '시간 한도', tools: '도구 사용', found: '찾은 문제' },
+      kind: { code: '코드', documents: '문서와 코드', '': '—' } as Record<string, string>,
+      outcome: { completed: '끝남', time_limit: '시간 한도에서 마무리', failed: '실패', cancelled: '취소', recovery_required: '정리 확인 필요', not_run: '실행 안 함' } as Record<string, string>,
+      minutes: (seconds: number) => `${Math.round(seconds / 60)}분`,
+      tools: (calls: number, reads: number, searches: number) => `${calls}번 (읽기 ${reads} · 검색 ${searches})`,
+      coverageHeading: 'AI가 읽은 범위',
+      coverageLine: (read: number, scope: number, lines: number) => `제품 코드 파일 ${scope}개 중 ${read}개를 읽음 · ${lines}줄`,
+      coverageIncomplete: '기록 일부가 없어 읽지 않은 파일은 적지 않습니다.',
+      searched: (n: number) => `검색 결과로만 본 파일 ${n}개`,
+      notOpened: (n: number) => `읽지 않은 제품 코드 파일 ${n}개`,
+      notListed: (n: number) => `외 ${n}개`,
+      colFile: { path: '파일', ranges: '읽은 줄', sessions: '읽은 순번' },
     },
     // Read-only exploration (docs/REPORT.md#모델-직접-읽기); the same words as
     // the Markdown and HTML report (internal/report/messages_ko.go, explore.*).

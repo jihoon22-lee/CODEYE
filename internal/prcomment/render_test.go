@@ -243,3 +243,35 @@ func sectionLanguages(r report.Report) []report.StaticLanguage {
 	}
 	return r.StaticAnalysis.Languages
 }
+
+// TC-1576: the comment on a run of the AI review that read the repository
+// says what it found by recheck result and gives the recheck of each
+// listed finding; a reference result is counted, never listed.
+func TestCommentShowsTheDirectReview(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.CodeReview = &report.CodeReviewSection{Recheck: &report.RecheckCounts{Candidates: 4, Supported: 1, Refuted: 1, Inconclusive: 1, NotRun: 1}}
+	r.Findings[0].Recheck = &report.FindingRecheck{Outcome: report.RecheckOutcomeSupported, RunsDone: 2, RunsPlanned: 2, Sessions: []string{"d01"}}
+	r.CodeReview.Sessions = &report.SessionCounts{Planned: 2, Accepted: 2, Completed: 2}
+	body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	for _, want := range []string{
+		"- AI 코드 검토가 찾은 문제 4건: 문제 의심 1 · 참고(다시 확인: 문제 아님 1 · 판단 보류 1 · 다시 확인 못 함 1)\n",
+		"   다시 확인: 문제 의심 (확인 2번 중 2번 답함)\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("comment lacks %q:\n%s", want, body)
+		}
+	}
+	// No review ended with a result: no count line beside the area dash.
+	r.CodeReview.Sessions = &report.SessionCounts{Planned: 2, Failed: 2}
+	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); strings.Contains(body, "AI 코드 검토가 찾은 문제") {
+		t.Errorf("a run without an accepted review shows found problems:\n%s", body)
+	}
+	r.CodeReview = nil
+	r.Findings[0].Recheck = nil
+	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); strings.Contains(body, "다시 확인") {
+		t.Errorf("a run without the direct review shows a recheck:\n%s", body)
+	}
+}

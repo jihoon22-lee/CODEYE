@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"html"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -692,6 +694,162 @@ func TestDirectReviewValidation(t *testing.T) {
 	}
 }
 
+// TC-1573: the Markdown and HTML exports, full and summary, show the
+// recheck of each AI review finding, the questions and the refuting lines
+// of a refuted one, the three reference labels, the path that ran, the
+// list of reviews and what the AI read. TC-1575: their wording uses none
+// of the internal words (outside the machine codes a task table quotes).
+func TestDirectReviewExports(t *testing.T) {
+	body, err := os.ReadFile("../../examples/report-direct.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Unmarshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := []string{
+		"다시 확인: 문제 의심 · 확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음",
+		"다시 확인한 질문 · Where is the file closed?",
+		"다시 확인에서 문제가 아니라는 근거로 든 줄",
+		"다시 확인: 문제 아님", "다시 확인: 판단 보류",
+		"AI가 저장소를 직접 읽음", "AI 코드 검토 2번 중 2번 결과를 받음",
+		"시간 한도에서 마무리", "40분", "AI가 읽은 범위", "제품 코드 파일 1개 중 1개를 읽음",
+	}
+	for _, detail := range []string{DetailFull, DetailSummary} {
+		md := string(RenderMarkdownAt(r, Digest(body), Korean, detail))
+		page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := full
+		if detail == DetailSummary {
+			want = []string{"다시 확인: 문제 의심", "확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음"}
+		}
+		for _, w := range want {
+			if !strings.Contains(md, mdText(w)) && !strings.Contains(md, w) {
+				t.Errorf("%s markdown lacks %q", detail, w)
+			}
+			if !strings.Contains(html.UnescapeString(string(page)), w) {
+				t.Errorf("%s HTML lacks %q", detail, w)
+			}
+		}
+		// Words outside code spans and anchors: the codes a task table
+		// quotes are machine codes, not wording.
+		words := regexp.MustCompile("`[^`]*`|<a id=\"[^\"]*\"></a>").ReplaceAllString(md, "")
+		for _, internal := range []string{"candidate", "slot", "barrier", "session profile"} {
+			if strings.Contains(words, internal) {
+				t.Errorf("%s markdown uses %q", detail, internal)
+			}
+		}
+	}
+}
+
+// TC-1574: the JSON export carries each finding's recheck, the counts, the
+// list of reviews and what the AI read; the code-free export keeps them
+// and the refuting place but drops the questions, which quote the model.
+func TestDirectReviewJSONExport(t *testing.T) {
+	body, err := os.ReadFile("../../examples/report-direct.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Unmarshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, includeCode := range []bool{true, false} {
+		out, err := Marshal(Project(r, includeCode))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Findings []struct {
+				Recheck *struct {
+					Outcome   string   `json:"outcome"`
+					Refuting  []string `json:"refuting_evidence_ids"`
+					Questions []string `json:"questions"`
+				} `json:"recheck"`
+			} `json:"findings"`
+			CodeReview struct {
+				ReviewPath      *ReviewPathChoice `json:"review_path"`
+				Sessions        *SessionCounts    `json:"sessions"`
+				Recheck         *RecheckCounts    `json:"recheck"`
+				SessionList     []DirectSession   `json:"session_list"`
+				SessionCoverage *SessionCoverage  `json:"session_coverage"`
+			} `json:"code_review"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatal(err)
+		}
+		c := doc.CodeReview
+		if c.ReviewPath == nil || c.Sessions == nil || c.Recheck == nil || len(c.SessionList) != 2 || c.SessionCoverage == nil {
+			t.Fatalf("code %v: direct parts %+v", includeCode, c)
+		}
+		rechecked, questions := 0, 0
+		for _, f := range doc.Findings {
+			if f.Recheck == nil {
+				continue
+			}
+			rechecked++
+			questions += len(f.Recheck.Questions)
+			if f.Recheck.Outcome == RecheckOutcomeRefuted && len(f.Recheck.Refuting) != 1 {
+				t.Errorf("code %v: refuted finding without its refuting lines", includeCode)
+			}
+		}
+		if rechecked != 4 || (questions == 0) == includeCode {
+			t.Errorf("code %v: %d rechecked findings, %d questions", includeCode, rechecked, questions)
+		}
+	}
+}
+
+// TC-1573: a product-code candidate the recheck did not reach is in the
+// reference group as "다시 확인 못 함"; a run no review of which ended with
+// a result still lists how each ended, after the line that says the AI
+// review gave no result.
+func TestDirectReviewExportsEdges(t *testing.T) {
+	render := func(r Report) []string {
+		t.Helper()
+		body, err := Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, detail := range []string{DetailFull, DetailSummary} {
+			page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, strings.ReplaceAll(string(RenderMarkdownAt(r, Digest(body), Korean, detail)), "\\", ""), html.UnescapeString(string(page)))
+		}
+		return out
+	}
+	notDone := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle, limitTitle}, reads: [][2]int{{1, 12}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted},
+	}, 2).build(t)
+	if n := notDone.Summary.Areas.ByReason[RefRecheckNotDone]; n != 1 {
+		t.Fatalf("not rechecked product code in reference: %d", n)
+	}
+	for i, page := range render(notDone) {
+		if !strings.Contains(page, "다시 확인: 문제 아님 1") || !strings.Contains(page, "다시 확인 못 함 1") {
+			t.Errorf("export %d lacks the reference labels", i)
+		}
+	}
+	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
+	for i, page := range render(none)[:2] {
+		for _, want := range []string{"AI 코드 검토 2번 중 0번 결과를 받음", "| d01 |", "실패"} {
+			if i == 1 {
+				want = strings.Trim(strings.ReplaceAll(want, "| ", ""), " |")
+			}
+			if !strings.Contains(page, want) {
+				t.Errorf("export %d of a run without a result lacks %q", i, want)
+			}
+		}
+	}
+}
+
 func reviewGaps(r Report) []string {
 	var out []string
 	for _, g := range r.Gaps {
@@ -792,5 +950,39 @@ func TestDirectReviewReferenceNotActionable(t *testing.T) {
 	}
 	if old := ComputeSummaryAt("39", r.Findings, r.Observations); old.ActionableFindings != 1 || !slices.Contains(old.Priorities, f.ID) {
 		t.Errorf("builder 39 summary %+v", old)
+	}
+}
+
+// TC-1573: a review not requested (source not approved for the AI) draws no
+// list of reviews or read coverage; a cut list of files not opened says how
+// many it leaves out.
+func TestDirectReviewExportsNotRequested(t *testing.T) {
+	skipped := func(slot string) sessionSpec {
+		return sessionSpec{slot: slot, noRecord: true, status: string(domain.TaskSkippedPolicy), reason: domain.ReasonModelSourceNotApproved, outcome: SessionNotRun}
+	}
+	r := newDirectRun(t, []sessionSpec{skipped("d01"), skipped("d02")}, nil, 0).build(t)
+	md := string(RenderMarkdown(r, "", Korean))
+	page, err := RenderHTML(r, "", Korean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{md, html.UnescapeString(string(page))} {
+		if strings.Contains(out, "AI가 저장소를 직접 읽은 검토") || strings.Contains(out, "AI가 읽은 범위") {
+			t.Error("a review not requested draws the direct block")
+		}
+	}
+	n := 5
+	c := CodeReviewSection{ReviewPath: &ReviewPathChoice{Setting: "direct", Path: "direct"}, Sessions: &SessionCounts{}, Recheck: &RecheckCounts{},
+		SessionCoverage: &SessionCoverage{Complete: true, FilesInScope: 5, NotOpened: []string{"a.go", "b.go"}, NotOpenedFiles: &n}}
+	var text []string
+	for _, p := range directParts(Korean, c) {
+		for _, q := range p.Parts {
+			for _, it := range q.List {
+				text = append(text, it.Text)
+			}
+		}
+	}
+	if !slices.Contains(text, "외 3개") {
+		t.Errorf("not opened list %q", text)
 	}
 }
