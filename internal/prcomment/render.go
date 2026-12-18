@@ -233,10 +233,12 @@ func areaLine(r *report.Report) string {
 
 // directLine is what the AI review that read the repository found: the
 // problems it suspects after the recheck and the ones the recheck moved to
-// the reference group, by result; "" when that path did not run.
+// the reference group, by result; "" when that path did not run or no
+// review of it ended with a result.
 func directLine(r *report.Report) string {
 	c := r.CodeReview
-	if c == nil || c.Recheck == nil {
+	if c == nil || c.Recheck == nil || c.Sessions == nil || c.Sessions.Accepted == 0 {
+		// No review ended with a result: the area line's dash says so.
 		return ""
 	}
 	k := c.Recheck

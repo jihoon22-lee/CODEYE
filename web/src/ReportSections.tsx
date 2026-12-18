@@ -1003,7 +1003,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         ))}
       </>
     ),
-    code_review: areas && !aiRan ? <p data-ai-not-run>{aiNotRunText(report)}</p> : (
+    code_review: areas && !aiRan ? <><p data-ai-not-run>{aiNotRunText(report)}</p>{cr.direct && <DirectReviewBlock d={cr.direct} />}</> : (
       <>
         {areas && <p data-area-line="code_review">{areaLine(areas, 'code_review')}</p>}
         {!cr.direct && <p className="small">{t.codeReading.requestCounts(investigationRequests, verificationRequests)}</p>}

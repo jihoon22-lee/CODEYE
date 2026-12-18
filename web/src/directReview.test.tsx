@@ -52,7 +52,14 @@ describe('the AI review that read the repository', () => {
     const outcomes = [...container.querySelectorAll('[data-recheck]')].map(e => e.getAttribute('data-recheck'));
     expect(new Set(outcomes)).toEqual(new Set(['supported', 'inconclusive', 'not_rechecked']));
     expect(container.textContent).toContain(t.codeReading.refuted(1));
-    expect(container.textContent).toContain(codeLabels.reference.recheck_inconclusive);
+    // The reference group: the reasons on the first screen and the folds of
+    // the finding index carry the recheck labels.
+    const reasons = [...container.querySelectorAll('.kf-reference li')].map(e => e.textContent);
+    expect(reasons).toContain(`${codeLabels.reference.recheck_refuted} 1`);
+    expect(reasons).toContain(`${codeLabels.reference.recheck_inconclusive} 1`);
+    for (const code of ['recheck_refuted', 'recheck_inconclusive']) {
+      expect(container.querySelector(`.fi-fold[data-fold="${code}"] > summary`)?.textContent).toContain(codeLabels.reference[code]);
+    }
     expect(codeLabels.reference.recheck_refuted).toBe('다시 확인: 문제 아님');
     expect(codeLabels.reference.recheck_inconclusive).toBe('다시 확인: 판단 보류');
     expect(codeLabels.reference.recheck_not_done).toBe('다시 확인 못 함');
@@ -66,6 +73,25 @@ describe('the AI review that read the repository', () => {
     const text = card.textContent ?? '';
     for (const want of [t.recheck.runs(1, 1), t.recheck.sessions(['d01']), t.recheck.questions, 'Which caller reaches it?', t.recheck.refuting, 'bad/bad.go']) expect(text).toContain(want);
     for (const internal of ['candidate', 'slot', 'barrier', 'session profile']) expect(text).not.toContain(internal);
+  });
+
+  it('names a product-code finding the recheck did not reach as not rechecked', () => {
+    const report = example(direct, doc => {
+      // The test-code finding the recheck did not reach, as if it were product code.
+      const f = doc.findings.find((x: Doc) => x.recheck?.outcome === 'not_rechecked');
+      f.reference = 'recheck_not_done';
+      doc.summary.areas.reference_by_reason.test_or_example_code -= 1;
+      doc.summary.areas.reference_by_reason.recheck_not_done = 1;
+    });
+    const { container } = render(<ReportDocument report={report} />);
+    expect(container.querySelector('.fi-fold[data-fold="recheck_not_done"] > summary')?.textContent).toContain(codeLabels.reference.recheck_not_done);
+  });
+
+  it('keeps the list of reviews when none ended with a result', () => {
+    const report = { ...example(direct), aiReview: 'not_performed' };
+    const { container } = render(<ReportDocument report={report} />);
+    expect(container.querySelector('[data-ai-not-run]')).not.toBeNull();
+    expect(container.querySelector('.report-direct')?.textContent).toContain(t.sections.direct.outcome.time_limit);
   });
 
   it('takes a recheck only from builder 40 on and reads a run without the path', () => {

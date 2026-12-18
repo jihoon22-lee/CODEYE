@@ -698,7 +698,7 @@ func TestDirectReviewExports(t *testing.T) {
 		t.Fatal(err)
 	}
 	full := []string{
-		"다시 확인 · 문제 의심 · 확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음",
+		"다시 확인: 문제 의심 · 확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음",
 		"다시 확인한 질문 · Where is the file closed?",
 		"다시 확인에서 문제가 아니라는 근거로 든 줄",
 		"다시 확인: 문제 아님", "다시 확인: 판단 보류",
@@ -713,7 +713,7 @@ func TestDirectReviewExports(t *testing.T) {
 		}
 		want := full
 		if detail == DetailSummary {
-			want = []string{"다시 확인 · 문제 의심 · 확인 2번 중 2번 답함"}
+			want = []string{"다시 확인: 문제 의심", "확인 2번 중 2번 답함 · AI 코드 검토 d01, d02에서 찾음"}
 		}
 		for _, w := range want {
 			if !strings.Contains(md, mdText(w)) && !strings.Contains(md, w) {
@@ -787,6 +787,54 @@ func TestDirectReviewJSONExport(t *testing.T) {
 		}
 		if rechecked != 4 || (questions == 0) == includeCode {
 			t.Errorf("code %v: %d rechecked findings, %d questions", includeCode, rechecked, questions)
+		}
+	}
+}
+
+// TC-1573: a product-code candidate the recheck did not reach is in the
+// reference group as "다시 확인 못 함"; a run no review of which ended with
+// a result still lists how each ended, after the line that says the AI
+// review gave no result.
+func TestDirectReviewExportsEdges(t *testing.T) {
+	render := func(r Report) []string {
+		t.Helper()
+		body, err := Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, detail := range []string{DetailFull, DetailSummary} {
+			page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, strings.ReplaceAll(string(RenderMarkdownAt(r, Digest(body), Korean, detail)), "\\", ""), html.UnescapeString(string(page)))
+		}
+		return out
+	}
+	notDone := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle, limitTitle}, reads: [][2]int{{1, 12}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted},
+	}, 2).build(t)
+	if n := notDone.Summary.Areas.ByReason[RefRecheckNotDone]; n != 1 {
+		t.Fatalf("not rechecked product code in reference: %d", n)
+	}
+	for i, page := range render(notDone) {
+		if !strings.Contains(page, "다시 확인: 문제 아님 1") || !strings.Contains(page, "다시 확인 못 함 1") {
+			t.Errorf("export %d lacks the reference labels", i)
+		}
+	}
+	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
+	for i, page := range render(none)[:2] {
+		for _, want := range []string{"AI 코드 검토 2번 중 0번 결과를 받음", "| d01 |", "실패"} {
+			if i == 1 {
+				want = strings.Trim(strings.ReplaceAll(want, "| ", ""), " |")
+			}
+			if !strings.Contains(page, want) {
+				t.Errorf("export %d of a run without a result lacks %q", i, want)
+			}
 		}
 	}
 }

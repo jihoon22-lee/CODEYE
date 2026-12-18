@@ -794,14 +794,18 @@ func directEvidenceKind(kind string) string {
 }
 
 // recheckText is the one line a renderer shows for a direct review
-// finding's recheck: its outcome, the runs that answered and the reviews
-// that found it; "" for every other finding.
+// finding's recheck: its outcome, then recheckDetail; "" for every other
+// finding.
 func recheckText(l Locale, f Finding) string {
-	x := f.Recheck
-	if x == nil {
+	if f.Recheck == nil {
 		return ""
 	}
-	parts := []string{l.Label("finding.recheck") + " · " + lab(l, "recheck", x.Outcome)}
+	return lab(l, "recheck", f.Recheck.Outcome) + " · " + recheckDetail(l, *f.Recheck)
+}
+
+// recheckDetail is the runs that answered and the reviews that found it.
+func recheckDetail(l Locale, x FindingRecheck) string {
+	parts := []string{}
 	if x.RunsPlanned > 0 {
 		parts = append(parts, tf(l, "finding.recheck_runs", x.RunsPlanned, x.RunsDone))
 	}

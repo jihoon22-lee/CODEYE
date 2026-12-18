@@ -693,6 +693,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 			// An AI review that did not run is one line, not a record of
 			// empty tables.
 			cb.Parts = []secPart{{Paras: []string{aiNotRunText(l, r)}}}
+			if c.Sessions != nil {
+				// The reviews that ended without a result still show
+				// how each ended.
+				cb.Parts = append(cb.Parts, directParts(l, *c)...)
+			}
 		} else {
 			cb.Parts[0].Paras = append([]string{AreaLine(l, *areas, AreaCodeReview)}, cb.Parts[0].Paras...)
 		}
