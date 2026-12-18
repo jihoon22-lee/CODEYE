@@ -122,7 +122,7 @@ var DeniedByDefault = []string{
 	"session_closed", "session_lost", "session_opencode_changed", "session_opencode_unsupported",
 	// The direct review path (docs/REVIEW.md#직접-검토-세션).
 	"direct_review_not_shown", "review_input_unavailable", "review_path_changed",
-	"session_final_text_candidates", "session_no_result", "session_not_planned", "session_retried",
+	"session_final_text_candidates", "session_no_result", "session_not_planned", "session_retried", "session_step_cut",
 	"session_time_limit", "session_tool_budget_spent", "session_tool_log_cut",
 	"session_no_tool_use", "session_texts_cut", "session_areas_fewer",
 	// The report of the direct review path (docs/REPORT.md#직접-검토).
@@ -130,7 +130,7 @@ var DeniedByDefault = []string{
 	// The recheck of the direct path's candidates (docs/REVIEW.md#후보-다시-확인).
 	"no_recheck_candidate", "recheck_candidates_over_limit", "recheck_wall_time", "recheck_run_retried",
 	"recheck_second_run_skipped", "recheck_run_failed", "recheck_no_questions", "recheck_answer_unparsed",
-	"recheck_answers_budget_cut", "review_path_no_session",
+	"recheck_answers_budget_cut", "recheck_step_cut", "model_step_timeout", "review_path_no_session",
 	// The recheck of static analysis results (docs/REVIEW.md#정적-분석-결과-다시-확인).
 	"no_static_recheck_row",
 	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",

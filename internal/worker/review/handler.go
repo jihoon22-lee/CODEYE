@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
@@ -268,10 +269,13 @@ type roleStage struct {
 	// (nil: j itself).
 	full   *analysis.Job
 	runner executor.Runner
-	task   string // the task key (review.investigate.s001 for a slice)
-	role   string
-	pack   reviewpack.Selection
-	rec    record.Record
+	// clock replaces time.Now in tests of the session restarts (nil: the
+	// wall clock).
+	clock func() time.Time
+	task  string // the task key (review.investigate.s001 for a slice)
+	role  string
+	pack  reviewpack.Selection
+	rec   record.Record
 	// screen is the secrets screen of the run's model inputs (screen.go).
 	screen secretScreen
 	// slice is set for a slice task: its entry of the review.scope artifact
