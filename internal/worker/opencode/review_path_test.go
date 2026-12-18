@@ -19,7 +19,16 @@ func TestDirectReviewChoice(t *testing.T) {
 		}
 		return p
 	}
-	key := Config{Model: "openai/gpt-x", CredentialFile: "/k"}
+	credential := func(name, extra string) string {
+		p := filepath.Join(dir, name)
+		body := `{"schema_version":"0.1","provider":"openai","api_key":"` + "fake-key-" + "0123456789" + `"` + extra + `}`
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	key := Config{Model: "openai/gpt-x", CredentialFile: credential("key.json", "")}
+	compatible := Config{Model: "openai/gpt-x", CredentialFile: credential("compatible.json", `,"base_url":"http://127.0.0.1:9/v1","openai_compatible":true`)}
 	for _, tc := range []struct {
 		name    string
 		cfg     Config
@@ -33,6 +42,8 @@ func TestDirectReviewChoice(t *testing.T) {
 		{"auto, key file, 2.x", with(key, ReviewPathAuto), "2.4.5", ReviewPathDirect, PathToolsVerified},
 		{"auto, key file, 1.x", with(key, ReviewPathAuto), "1.19.5", ReviewPathExcerpt, PathOpenCodeUnsupported},
 		{"auto, version unknown", with(key, ReviewPathAuto), "", ReviewPathExcerpt, PathOpenCodeUnknown},
+		{"auto, OpenAI-compatible key file", with(compatible, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
+		{"auto, unreadable key file", with(Config{Model: "openai/gpt-x", CredentialFile: filepath.Join(dir, "none.json")}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
 		{"auto, no model", Config{ReviewPath: ReviewPathAuto}, "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
 		{"auto, other provider", with(Config{Model: "zai/glm", CredentialFile: "/k"}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
 		{"auto, verified package", with(Config{Model: "local/m", ConfigFile: native("@ai-sdk/openai-compatible")}, ReviewPathAuto), "2.6.3", ReviewPathDirect, PathToolsVerified},

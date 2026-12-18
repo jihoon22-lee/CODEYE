@@ -28,7 +28,11 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 		probes++
 		return []instance.FoundOpenCode{{Path: paths[0], Version: "2.4.5"}}
 	}
-	base := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "openai/gpt-x", ModelCredentialFile: filepath.Join(dir, "key.json")}
+	key := filepath.Join(dir, "key.json")
+	if err := os.WriteFile(key, []byte(`{"schema_version":"0.1","provider":"openai","api_key":"`+"fake-key-"+"0123456789"+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "openai/gpt-x", ModelCredentialFile: key}
 	if workerModel(base).ReviewPath != "" || checkHelloOptions(base) != nil {
 		t.Fatal("the default hello")
 	}

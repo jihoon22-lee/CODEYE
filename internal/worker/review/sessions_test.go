@@ -320,6 +320,13 @@ func TestDirectSessionOutcomes(t *testing.T) {
 	provider := func(func(string, any) string, opencode.Message) opencode.Reply {
 		return opencode.Reply{Reason: "model_unavailable", Provider: &opencode.ProviderFailure{Status: 503, Error: "provider.internal"}}
 	}
+	held := func(func(string, any) string, opencode.Message) opencode.Reply {
+		return opencode.Reply{Reason: "model_unavailable", Provider: &opencode.ProviderFailure{Status: 503, Error: "provider.internal"},
+			ProviderEarlier: true, Cleanup: executor.CleanupNotStarted}
+	}
+	budget := func(func(string, any) string, opencode.Message) opencode.Reply {
+		return opencode.Reply{Reason: opencode.ReasonExplorationBudget}
+	}
 	done := func(func(string, any) string, opencode.Message) opencode.Reply { return answered("결함 없음") }
 	for _, tc := range []struct {
 		name    string
@@ -334,6 +341,8 @@ func TestDirectSessionOutcomes(t *testing.T) {
 		{"time limit with a submission", [][]sessionStep{{timeout(true), silent}}, "", false, record.SessionTimeLimit, domain.TaskSucceeded, []string{record.StepFirst, record.StepFollowup}},
 		{"time limit, nothing", [][]sessionStep{{silent, silent}}, "", false, record.SessionFailed, domain.TaskFailed, []string{record.StepFirst, record.StepFollowup}},
 		{"provider, retried", [][]sessionStep{{provider}, {done}}, "", false, record.SessionCompleted, domain.TaskSucceeded, []string{record.StepFirst, record.StepRetry}},
+		{"tool budget, follow-up answered", [][]sessionStep{{budget, followup}}, "", false, record.SessionTimeLimit, domain.TaskSucceeded, []string{record.StepFirst, record.StepFollowup}},
+		{"provider, retry held", [][]sessionStep{{provider}, {held}}, "", false, record.SessionFailed, domain.TaskFailed, []string{record.StepFirst, record.StepRetry}},
 		{"provider twice", [][]sessionStep{{provider}, {provider}}, "", false, record.SessionFailed, domain.TaskFailed, []string{record.StepFirst, record.StepRetry}},
 		{"cleanup uncertain", [][]sessionStep{{done}}, executor.CleanupUncertain, false, record.SessionRecoveryRequired, domain.TaskFailed, []string{record.StepFirst}},
 		{"cancelled", [][]sessionStep{{done}}, "", true, record.SessionCancelled, domain.TaskCancelled, []string{record.StepFirst}},

@@ -379,6 +379,7 @@
     - 다른 원인은 그대로 실패이고, 유료 실행에는 이 예외가 없다.
   - relay 장부에 `refused`·`blocked` 요청이 없다.
 - 검토 설정: `CODEYE_PILOT_MODEL_EXPLORE`(`1`이면 직접 읽기를 켠다), `CODEYE_PILOT_MODEL_EXPLORE_BUDGET`(JSON), `CODEYE_PILOT_MODEL_EFFORT`, `CODEYE_PILOT_MODEL_ROLES`(JSON), `CODEYE_PILOT_MODEL_TIMEOUT`(초), `CODEYE_PILOT_REVIEW_OUTPUT_TOKENS`가 두 에이전트의 `--model-explore`·`--model-explore-budget`·`--model-effort`·`--model-roles`·`--model-timeout <초>s`·`--review-output-tokens`가 된다.
+  - `CODEYE_PILOT_REVIEW_PATH`(`excerpt`·`direct`·`auto`, 비우거나 `excerpt`면 인자를 넘기지 않는다)는 두 에이전트의 `--model-review-path`가 된다. `direct`는 발췌 검토 대신 직접 검토 세션을 돈다([검토 경로](REVIEW.md#검토-경로)).
   - 비교 후보 스위치는 `CODEYE_PILOT_MODEL_INVESTIGATION_SPLIT`·`CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES`·`CODEYE_PILOT_MODEL_REPOSITORY_MAP`·`CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS`(각각 `1`이면 켠다)이고 같은 이름의 에이전트 인자(`--model-investigation-split` 등)가 된다.
   - `--dry-run`은 같은 이름의 옵션을 받는다([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)).
   - 값은 평가 runner `run`의 같은 옵션과 같은 코드(`quality_eval.agent_budget`·`model_timeout`)로 검사하고, 틀리면 DB와 빌드 전에 멈춘다.

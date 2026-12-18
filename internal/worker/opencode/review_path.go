@@ -96,32 +96,24 @@ func DirectReviewChoice(cfg Config, version string) PathChoice {
 	if cfg.homeWithoutDirectReading() {
 		return excerpt(PathToolsNotVerified, "the account's provider is not one whose tool calls were verified")
 	}
-	if err := cfg.exploreSettingsError(SessionRoleReview, nil, false); err != nil {
-		return excerpt(PathToolsNotVerified, err.Error())
-	}
 	if version == "" {
 		return excerpt(PathOpenCodeUnknown, "")
 	}
 	if releaseMajor(version) < serverGeneration {
 		return excerpt(PathOpenCodeUnsupported, fmt.Sprintf("OpenCode %s: sessions were verified with %d.x only", version, serverGeneration))
 	}
-	if cfg.ConfigFile != "" {
-		// The provider entry decides; a file whose entry cannot be read
-		// is not one whose tool calls were verified.
-		p, err := cfg.nativeProvider()
-		if err != nil || p == nil || !executor.ToolCallVerifiedOn(p, true) {
-			return excerpt(PathToolsNotVerified, "tool calls of the OpenCode configuration file's provider were not verified")
-		}
+	// The provider as a session message resolves it (call): an
+	// OpenAI-compatible key file, a relay without a tool front or a
+	// package nothing verified gives the excerpt path.
+	p, why := cfg.provider(true)
+	if why != "" {
+		return excerpt(PathToolsNotVerified, "the model's provider cannot be read: "+why)
+	}
+	if err := cfg.exploreSettingsError(SessionRoleReview, p, true); err != nil {
+		return excerpt(PathToolsNotVerified, err.Error())
+	}
+	if !cfg.Shared() && !executor.ToolCallVerifiedOn(p, true) {
+		return excerpt(PathToolsNotVerified, "tool calls of the model's provider were not verified")
 	}
 	return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathToolsVerified}
-}
-
-// nativeProvider is the provider entry of cfg's OpenCode configuration file
-// as read without its key.
-func (cfg Config) nativeProvider() (*executor.ModelProvider, error) {
-	if cfg.ConfigFile == "" {
-		return nil, nil
-	}
-	_, p, err := NativeSelectionKeyless(cfg.ConfigFile, cfg.Model, cfg.Offline, cfg.NativeHome)
-	return p, err
 }

@@ -280,6 +280,14 @@ func (s *roleStage) sessionTask(slot string) analysis.TaskResult {
 		return s.endSession(nil, record.SessionFailed, "review_input_unavailable")
 	}
 	run := s.runSession(sc, src, filepath.Join(dir, "first"), msg, wrap, follow, record.StepFirst, record.StepFollowup)
+	if run.early && run.state != nil {
+		// The first session's state is done with: its findings file is
+		// closed before a new session starts.
+		if err := run.state.Close(); err != nil {
+			run.cleanup = executor.CleanupUncertain
+		}
+		run.state = nil
+	}
 	if run.early && s.ctx.Err() == nil && run.cleanup == executor.CleanupConfirmed {
 		// The first message failed at the provider before anything came
 		// back: one more try in a new session. A provider the attempt
@@ -316,7 +324,7 @@ func (s *roleStage) runSession(sc SessionCaller, src *exploreSource, dir, msg, w
 	reply := sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: SessionTime})
 	out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, first), append(out.sent, len(msg))
 	out.early = opencode.ProviderReason(reply.Reason) && reply.Text == "" && reply.Usage == nil && state.Summary().Counts.Calls == 0
-	if reply.Reason == "model_timeout" && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
+	if limitReached(reply.Reason) && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
 		state.WrapUpNow()
 		f := sess.Send(s.ctx, opencode.Message{Text: follow, Explore: src, Tools: state, Timeout: SessionFollowup})
 		out.replies, out.steps, out.sent = append(out.replies, f), append(out.steps, followup), append(out.sent, len(follow))
@@ -423,18 +431,27 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int) (stri
 	switch {
 	case first.Reason == "":
 		return record.SessionCompleted, ""
-	case first.Reason == "model_timeout":
+	case limitReached(first.Reason):
 		if len(run.replies) > 1 && run.replies[1].Reason == "" || findings > 0 {
 			return record.SessionTimeLimit, ""
 		}
 		if len(run.replies) > 1 {
 			return record.SessionFailed, failureCode(run.replies[1].Reason, reasonSessionNothing)
 		}
-		return record.SessionFailed, "model_timeout"
+		return record.SessionFailed, first.Reason
 	case first.Reason == "cancelled":
 		return record.SessionCancelled, "cancelled"
 	}
 	return record.SessionFailed, failureCode(first.Reason, "model_unavailable")
+}
+
+// limitReached reports a first message the platform ended at a session
+// limit: its time (model_timeout) or its tool budget past the grace
+// (exploration_budget_exceeded). Both get the follow-up and count as the
+// time_limit outcome: what was submitted stays, the follow-up may submit
+// the rest.
+func limitReached(reason string) bool {
+	return reason == "model_timeout" || reason == opencode.ReasonExplorationBudget
 }
 
 func failureCode(reason, fallback string) string {
