@@ -283,6 +283,8 @@ type ResolvedModel struct {
 	// ReviewPath is agent.model.review_path as opencode.Config holds it
 	// (opencode.NormalReviewPath: excerpt, the default, is "").
 	ReviewPath string
+	// RecheckStaticOff is agent.model.recheck_static_off.
+	RecheckStaticOff bool
 	// Login is store or home when the calls use the service account's own
 	// OpenCode login (agent.model.opencode_login); "" is the managed mode.
 	// DataDir (store) and AccountHome (home) are the directories the calls
@@ -311,7 +313,7 @@ func (m *ResolvedModel) Provider() string {
 func (m *ResolvedModel) Caller() opencode.Config {
 	return opencode.Config{Executable: m.OpenCode, Model: m.ID, RelayFile: m.RelayFile, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
 		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes,
-		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review, ReviewPath: m.ReviewPath,
+		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review, ReviewPath: m.ReviewPath, RecheckStaticOff: m.RecheckStaticOff,
 		CopyUnused: m.OpenCodeCopy.Unused, Login: m.Login, DataDir: m.DataDir, AccountHome: m.AccountHome}
 }
 
@@ -345,7 +347,7 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	}
 	res := &ResolvedModel{RelayFile: m.RelayFile, Timeout: opencode.DefaultTimeout, ReviewMaxCalls: m.ReviewMaxCalls, ReviewParallel: m.ReviewParallel,
 		ReviewRequestBytes: m.ReviewRequestBytes, ReviewOutputTokens: m.ReviewOutputTokens, Effort: m.Effort, Roles: m.Roles,
-		Explore: m.Explore, Review: m.ReviewOptions(), ReviewPath: opencode.NormalReviewPath(m.ReviewPath), Offline: cfg.Offline, CABundle: cfg.CABundle}
+		Explore: m.Explore, Review: m.ReviewOptions(), ReviewPath: opencode.NormalReviewPath(m.ReviewPath), RecheckStaticOff: m.RecheckStaticOff, Offline: cfg.Offline, CABundle: cfg.CABundle}
 	if m.ExploreBudget != nil {
 		res.ExploreBudget = *m.ExploreBudget
 	}

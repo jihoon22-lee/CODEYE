@@ -96,6 +96,9 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelSupplements := fs.Bool("model-review-supplements", false, "")
 	// The review path (docs/REVIEW.md#검토-경로): excerpt, direct or auto.
 	modelReviewPath := fs.String("model-review-path", "", "")
+	// The direct path's recheck of static analysis results
+	// (docs/REVIEW.md#정적-분석-결과-다시-확인): on unless turned off.
+	modelRecheckStaticOff := fs.Bool("model-recheck-static-off", false, "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -300,6 +303,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	cfg.ModelConfigFile = *modelConfig
 	cfg.ModelReviewPath = opencode.NormalReviewPath(*modelReviewPath)
+	cfg.ModelRecheckStaticOff = *modelRecheckStaticOff
 	cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir = *openCodeLogin, *openCodeDataDir
 	switch *openCodeLogin {
 	case executor.LoginStore:
@@ -426,7 +430,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
 		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: h.ModelReviewPath,
-		CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
+		RecheckStaticOff: h.ModelRecheckStaticOff, CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
 // checkHelloOptions refuses a hello whose review option list does not

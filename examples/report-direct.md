@@ -692,7 +692,7 @@ AI 코드 검토 2번 중 2번 결과를 받음
 | id | task | role | media | sha256 | bytes | decoder |
 |---|---|---|---|---|---|---|
 | `0195f3a0-0000-7000-8000-000000000706` | `-` | `source_manifest` | `application/vnd.codeye.snapshot-manifest+json` | `74b5b0f479db9bbb68fa856e105c0936c5d0fab1a5471cd9db107b471c851e9c` | 811 | `-` |
-| `0195f3a0-0000-7000-8000-000000000719` | `-` | `result_manifest` | `application/vnd.codeye.result-manifest+json` | `f4fc2efa740626cd0d167bdb6cd9c7c4931b9cabbcc21eecbb91e885097fc8e6` | 6344 | `-` |
+| `0195f3a0-0000-7000-8000-000000000719` | `-` | `result_manifest` | `application/vnd.codeye.result-manifest+json` | `b62d5f2c49f9349b51472a31d4d6b89d153ff8f907c07724cb7de3c0e9abcdcf` | 7228 | `-` |
 | `0195f3a0-0000-7000-8000-000000000710` | `go-vet` | `observations` | `application/vnd.codeye.observations+json` | `75f9384ade457914d13a8277ed01a8e1296005951434fa8c7784fa3c9a734110` | 8146 | `application/vnd.codeye.observations+json;schema_version=0.1;kind=go_vet_observations` |
 | `0195f3a0-0000-7000-8000-000000000708` | `go-vet` | `stdout` | `text/plain` | `a29205bd83967c2f70e6768fae009600038d6056499fa289de9d5f9b79beaef4` | 32 | `-` |
 | `0195f3a0-0000-7000-8000-00000000070a` | `go-vet` | `stdout` | `text/plain` | `b8a368da5010751776991ffbe559eb90823e94f713dc8ec41155d7165aa2e405` | 66 | `-` |
@@ -706,10 +706,14 @@ AI 코드 검토 2번 중 2번 결과를 받음
 | `0195f3a0-0000-7000-8000-000000000902` | `review.session.d01` | `other` | `application/vnd.codeye.review-session+json` | `7da85a9b0d3575074b41ead764eb7109ac484c877dd758b6af89d97a3fd0bbee` | 626 | `application/vnd.codeye.review-session+json;schema_version=0.1` |
 | `0195f3a0-0000-7000-8000-000000000903` | `review.session.d02` | `other` | `application/vnd.codeye.review+json` | `2df44733cc95e7ea7108724dd8c382339651fd6982c03964d8d71b8a64e7012f` | 2411 | `application/vnd.codeye.review+json;schema_version=0.10` |
 | `0195f3a0-0000-7000-8000-000000000904` | `review.session.d02` | `other` | `application/vnd.codeye.review-session+json` | `35f966c18f8258321cdfef080408afc19353b3c1b4aad4f327a51bf52a84148f` | 561 | `application/vnd.codeye.review-session+json;schema_version=0.1` |
-| `0195f3a0-0000-7000-8000-000000000905` | `review.recheck.r001` | `other` | `application/vnd.codeye.review+json` | `3cf26e5646b6d9c44a6561ae42c7c2026bb55063740b780f6be6696dbdc64cbf` | 2554 | `application/vnd.codeye.review+json;schema_version=0.10` |
-| `0195f3a0-0000-7000-8000-000000000906` | `review.recheck.r002` | `other` | `application/vnd.codeye.review+json` | `93a8270349fd61ad727d254c21fe0fd246a5cd35a9dcf9be4a59ded0efe75bbb` | 2173 | `application/vnd.codeye.review+json;schema_version=0.10` |
-| `0195f3a0-0000-7000-8000-000000000907` | `review.recheck.r003` | `other` | `application/vnd.codeye.review+json` | `df544406f5bd3485f1b0f10e1c320340ef0717e49837665fc8e3c705042e5d7c` | 2568 | `application/vnd.codeye.review+json;schema_version=0.10` |
-| `0195f3a0-0000-7000-8000-000000000908` | `review.recheck.r004` | `other` | `application/vnd.codeye.review+json` | `df08f421f641079126fff3515f962f3bb729f425e2244ce4cc947befa182a028` | 2539 | `application/vnd.codeye.review+json;schema_version=0.10` |
+| `0195f3a0-0000-7000-8000-000000000905` | `review.recheck.r001` | `other` | `application/vnd.codeye.review+json` | `6f889fb5fc92d17565ef4de559fc05f53edb9e8a0f968a1414db5eb82a882066` | 2932 | `application/vnd.codeye.review+json;schema_version=0.10` |
+| `0195f3a0-0000-7000-8000-000000000906` | `review.recheck.r001` | `other` | `application/vnd.codeye.review-session+json` | `f6fd9da281b8a212b7f33f251d077296e7e787e72cb9e58a21b85a73724988dd` | 433 | `application/vnd.codeye.review-session+json;schema_version=0.1` |
+| `0195f3a0-0000-7000-8000-000000000907` | `review.recheck.r002` | `other` | `application/vnd.codeye.review+json` | `d8788e441cd4b3ec58f78dc5ff3f8112c1e6766f5e9331026d20639d528ec253` | 2362 | `application/vnd.codeye.review+json;schema_version=0.10` |
+| `0195f3a0-0000-7000-8000-000000000908` | `review.recheck.r002` | `other` | `application/vnd.codeye.review-session+json` | `f6fd9da281b8a212b7f33f251d077296e7e787e72cb9e58a21b85a73724988dd` | 433 | `application/vnd.codeye.review-session+json;schema_version=0.1` |
+| `0195f3a0-0000-7000-8000-000000000909` | `review.recheck.r003` | `other` | `application/vnd.codeye.review+json` | `a92511082809da3e03c38f81ea710e7c5a2546110fefc0a596b9998a21312a3a` | 2946 | `application/vnd.codeye.review+json;schema_version=0.10` |
+| `0195f3a0-0000-7000-8000-00000000090a` | `review.recheck.r003` | `other` | `application/vnd.codeye.review-session+json` | `f6fd9da281b8a212b7f33f251d077296e7e787e72cb9e58a21b85a73724988dd` | 433 | `application/vnd.codeye.review-session+json;schema_version=0.1` |
+| `0195f3a0-0000-7000-8000-00000000090b` | `review.recheck.r004` | `other` | `application/vnd.codeye.review+json` | `167bdcd94bb6ce014c6011a46a3f60d98bb64d616861d677cd22e806fdaeb6ea` | 2750 | `application/vnd.codeye.review+json;schema_version=0.10` |
+| `0195f3a0-0000-7000-8000-00000000090c` | `review.recheck.r004` | `other` | `application/vnd.codeye.review-session+json` | `f6fd9da281b8a212b7f33f251d077296e7e787e72cb9e58a21b85a73724988dd` | 433 | `application/vnd.codeye.review-session+json;schema_version=0.1` |
 
 ### 한계와 공백
 
@@ -739,7 +743,7 @@ AI 코드 검토 2번 중 2번 결과를 받음
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000704` rev `1` |
-| digest | `49c6bea4cf0e` |
+| digest | `a0a9bfd88270` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000701` |
@@ -749,4 +753,4 @@ AI 코드 검토 2번 중 2번 결과를 받음
 | created\_at | `2026-11-18T01:02:03Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `49c6bea4cf0ebb300b462d9788e3fd43bf5f93ba4c898e10b0903c4090c5b6b8`
+digest sha256: `a0a9bfd882708da1118f7f712746a5ff0db841d9bef0b28fbbfd0174335e8b83`

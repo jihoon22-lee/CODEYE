@@ -305,6 +305,11 @@ type Model struct {
 	// ReviewPath is the review path (codeye agent --model-review-path;
 	// docs/REVIEW.md#검토-경로): excerpt, the default, direct or auto.
 	ReviewPath string `json:"review_path,omitempty"`
+	// RecheckStaticOff turns off the direct path's recheck of the static
+	// analysis results the report shows first (codeye agent
+	// --model-recheck-static-off; docs/REVIEW.md#정적-분석-결과-다시-확인); it is on
+	// by default.
+	RecheckStaticOff bool `json:"recheck_static_off,omitempty"`
 }
 
 // ReviewOptions are the model's review comparison options.

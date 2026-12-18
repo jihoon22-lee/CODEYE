@@ -651,6 +651,7 @@ func setModelRoles(hello *workerproto.Hello, cfg Config) {
 	hello.ModelOpenCodeLogin, hello.ModelOpenCodeDataDir, hello.ModelOpenCodeHome = cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir, cfg.ModelOpenCodeHome
 	hello.ModelReviewOptions = cfg.ModelReviewOptions.Names()
 	hello.ModelReviewPath = opencode.NormalReviewPath(cfg.ModelReviewPath)
+	hello.ModelRecheckStaticOff = cfg.ModelRecheckStaticOff
 	if b := cfg.ModelExploreBudget; b != (explore.Budget{}) {
 		hello.ModelExploreBudget = &workerproto.ExploreBudget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
 	}

@@ -50,10 +50,13 @@ const (
 	reasonReviewPathChanged = "review_path_changed"
 	reasonSessionNotPlanned = "session_not_planned"
 	reasonSessionNothing    = "session_no_result"
-	// reasonSessionNoToolUse: the session never read, searched or listed
-	// the snapshot.
+	// reasonSessionNoToolUse: the session's tools never served a line of
+	// code (codeLinesServed): no read was served and no search showed a line.
 	reasonSessionNoToolUse = "session_no_tool_use"
-	limSessionTimeLimit    = "session_time_limit"
+	// reasonPathNoSession: the direct path was chosen, but the snapshot held
+	// nothing a session could read, so the excerpt path's roles ran.
+	reasonPathNoSession = "review_path_no_session"
+	limSessionTimeLimit = "session_time_limit"
 )
 
 // SessionCaller is a Caller that can run the direct path's sessions. The
@@ -116,6 +119,15 @@ func (h Handler) planSessions(ctx context.Context, j analysis.Job, plan []analys
 	for i := range record.MaxRecheckSlots {
 		plan = append(plan, analysis.TaskSpec{Key: record.TaskRecheckPrefix + record.RecheckSlot(i), Required: false, Title: "후보 다시 확인 " + record.RecheckSlot(i), Stage: domain.StageCodeReview})
 	}
+	// The static analysis results the report shows first are rechecked in
+	// slots of their own after the candidates' (static_recheck.go), unless
+	// the configuration turns that off.
+	if choice, _ := h.pathChoice(j); choice.RecheckStatic {
+		for i := range record.MaxRecheckSlots {
+			slot := record.StaticRecheckSlot(i)
+			plan = append(plan, analysis.TaskSpec{Key: record.TaskRecheckPrefix + slot, Required: false, Title: "정적 분석 결과 다시 확인 " + slot, Stage: domain.StageCodeReview})
+		}
+	}
 	return plan, true, nil
 }
 
@@ -149,9 +161,13 @@ func sessionLayout(ctx context.Context, j analysis.Job, rule record.SecondaryRul
 		if docs {
 			limit--
 		}
-		total := shippedLines(j, groups)
+		counted := countedLines(j, groups)
+		total := 0
+		for _, n := range counted {
+			total += n
+		}
 		out.plainWanted = min(sessionPlain+max(0, total-sessionLinesPerExtra)/sessionLinesPerExtra, limit)
-		areas = distinctAreas(j, groups, out.plainWanted)
+		areas = distinctAreas(groups, counted, out.plainWanted)
 		// No more than two plain sessions start at the same areas.
 		out.plain = min(out.plainWanted, 2*len(areas))
 		for i := range out.plain {
@@ -185,26 +201,15 @@ func dealAreas(areas []string, i, n int) []string {
 // sessionAreaMaxDepth bounds how deep areas go to find distinct ones.
 const sessionAreaMaxDepth = 6
 
-// shippedLines are the lines of shipped code (not test, vendored, generated
-// or secondary material) of the eligible source.
-func shippedLines(j analysis.Job, groups codeGroups) int {
-	total := 0
-	lines, _ := areaLines(j, groups, sessionAreaDepth)
-	for _, n := range lines {
-		total += n
-	}
-	return total
-}
-
 // distinctAreas ranks the areas of the eligible source by their lines of
 // shipped code (without shipped code, by their files), with the areas cut
 // to the shallowest depth from sessionAreaDepth on that gives want of them,
 // else the deepest's. An area the record could not hold (not a path, or
 // credential-shaped) is left out.
-func distinctAreas(j analysis.Job, groups codeGroups, want int) []string {
+func distinctAreas(groups codeGroups, counted map[string]int, want int) []string {
 	var best []string
 	for depth := sessionAreaDepth; depth <= sessionAreaMaxDepth; depth++ {
-		rank, all := areaLines(j, groups, depth)
+		rank, all := areaLines(groups, counted, depth)
 		if len(rank) == 0 {
 			rank = all
 		}
@@ -230,19 +235,19 @@ func distinctAreas(j analysis.Job, groups codeGroups, want int) []string {
 	return best
 }
 
-// areaLines counts the shipped lines of each area at depth, and each area's
-// eligible files. A file that cannot be read counts no line.
-func areaLines(j analysis.Job, groups codeGroups, depth int) (lines, all map[string]int) {
-	lines, all = map[string]int{}, map[string]int{}
+// countedLines are the lines of each eligible file of shipped code (not
+// test, vendored, generated or secondary material), read once for every
+// depth the areas try. A file that cannot be read is left out.
+func countedLines(j analysis.Job, groups codeGroups) map[string]int {
+	out := map[string]int{}
 	root, err := os.OpenRoot(j.Snapshot.SnapshotDir)
-	if err == nil {
-		defer root.Close()
+	if err != nil {
+		return out
 	}
+	defer root.Close()
 	for _, k := range groups.order {
 		for _, e := range groups.files[k] {
-			a := sessionArea(e.Path, depth)
-			all[a]++
-			if root == nil || record.PathClass(e.Path) != "" || groups.secondary[e.Path] != "" || record.SourceKind(e.Path) != "code" || *e.Size > maxFileBytes {
+			if record.PathClass(e.Path) != "" || groups.secondary[e.Path] != "" || record.SourceKind(e.Path) != "code" || *e.Size > maxFileBytes {
 				continue
 			}
 			b, err := readVerified(root, e)
@@ -253,10 +258,43 @@ func areaLines(j analysis.Job, groups codeGroups, depth int) (lines, all map[str
 			if len(b) > 0 && b[len(b)-1] != '\n' {
 				n++
 			}
-			lines[a] += n
+			out[e.Path] = n
+		}
+	}
+	return out
+}
+
+// areaLines counts the shipped lines of each area at depth (counted), and
+// each area's eligible files.
+func areaLines(groups codeGroups, counted map[string]int, depth int) (lines, all map[string]int) {
+	lines, all = map[string]int{}, map[string]int{}
+	for _, k := range groups.order {
+		for _, e := range groups.files[k] {
+			a := sessionArea(e.Path, depth)
+			all[a]++
+			if n, ok := counted[e.Path]; ok {
+				lines[a] += n
+			}
 		}
 	}
 	return lines, all
+}
+
+// codeLinesServed is the lines of code a session's tools served: the lines
+// of its reads' served ranges and the lines its searches showed. A call the
+// server refused, a listing and a search without a hit serve none; a session
+// (or a recheck's answering session) that served none never read code.
+func codeLinesServed(cov explore.Coverage) int {
+	n := 0
+	for _, f := range cov.Served {
+		for _, r := range f.Ranges {
+			n += r.End - r.Start + 1
+		}
+	}
+	for _, f := range cov.Hits {
+		n += len(f.Lines)
+	}
+	return n
 }
 
 // sessionArea is the directory of p cut to depth levels ("." for a file at
@@ -298,7 +336,10 @@ func (s *roleStage) sessionTask(slot string) analysis.TaskResult {
 		return result(domain.TaskFailed, reasonReviewPathChanged)
 	}
 	layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
-	if err != nil {
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		return result(domain.TaskCancelled, "cancelled")
+	case err != nil:
 		return result(domain.TaskFailed, "review_input_unavailable")
 	}
 	i := -1
@@ -480,7 +521,7 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 	if run.state != nil {
 		sum = run.state.Summary()
 	}
-	outcome, reason := sessionOutcome(s.ctx, run, len(findings), sum)
+	outcome, reason := sessionOutcome(s.ctx, run, len(findings), sum, cov)
 	if outcome == record.SessionCompleted || outcome == record.SessionTimeLimit {
 		if outcome == record.SessionTimeLimit {
 			s.rec.Limitations = addLim(s.rec.Limitations, limSessionTimeLimit)
@@ -492,10 +533,10 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 
 // sessionOutcome is the session's outcome from structured facts: the
 // replies' reasons and cleanup, the attempt's context, the session's tool
-// summary and the accepted submissions. A session whose source reads failed
-// fails with that reason, and one that never read, searched or listed
-// fails with reasonSessionNoToolUse, whatever its answer said.
-func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum explore.SessionSummary) (string, string) {
+// summary and coverage and the accepted submissions. A session whose source
+// reads failed fails with that reason, and one whose tools served no line of
+// code fails with reasonSessionNoToolUse, whatever its answer said.
+func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum explore.SessionSummary, cov explore.Coverage) (string, string) {
 	switch {
 	case run.cleanup == executor.CleanupUncertain:
 		return record.SessionRecoveryRequired, "recovery_required"
@@ -511,7 +552,7 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 		return record.SessionCancelled, "cancelled"
 	case reached && (sum.SourceFailed || slices.ContainsFunc(run.replies, func(r opencode.Reply) bool { return r.Reason == opencode.ReasonExplorationSourceFailed })):
 		return record.SessionFailed, opencode.ReasonExplorationSourceFailed
-	case reached && sum.Counts.Reads+sum.Counts.Searches+sum.Counts.Lists == 0:
+	case reached && codeLinesServed(cov) == 0:
 		return record.SessionFailed, reasonSessionNoToolUse
 	}
 	switch {

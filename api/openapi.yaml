@@ -3638,6 +3638,7 @@ components:
           items: {enum: [investigation_perspectives, investigation_split, repository_map, review_supplements]}
           description: '설정 파일이 켠 비교 후보 스위치(agent.model.investigation_split 등)의 정렬된 이름. 모두 끄면 생략. 읽기 전용(docs/REVIEW.md#조사-분리와-보충-후보)'
         review_path: {enum: [direct, auto], description: '설정 파일의 agent.model.review_path(검토 경로). 기본인 발췌 경로(excerpt)면 생략. 읽기 전용(docs/REVIEW.md#검토-경로)'}
+        recheck_static_off: {const: true, description: '설정 파일의 agent.model.recheck_static_off. 직접 경로의 정적 분석 결과 다시 확인을 껐을 때만 있음(기본은 켬). 읽기 전용(docs/REVIEW.md#정적-분석-결과-다시-확인)'}
         explore_budget:
           type: object
           additionalProperties: false
