@@ -602,12 +602,17 @@ func TestDirectRunReport(t *testing.T) {
 	if err := report.ValidateBuilt(r); err != nil {
 		t.Fatal(err)
 	}
-	// One session accepted, two failed: the AI review is partial and the
-	// accepted session's candidate is a finding (report.DirectReviewSince).
+	// Two sessions accepted and one failed: the AI review is partial, and
+	// the one candidate both submitted is a finding the recheck supported
+	// (report.DirectReviewSince).
 	ai := r.Coverage.AIReview
 	if ai.Status != report.AIReviewPartial || slices.Contains(r.Limitations, record.LimDirectReviewNotShown) || r.CodeReview.Sessions == nil ||
-		r.CodeReview.Sessions.Accepted != 1 || r.CodeReview.Recheck.Candidates != 1 {
-		t.Fatalf("ai review %+v limitations %v", ai, r.Limitations)
+		r.CodeReview.Sessions.Accepted != 2 || r.CodeReview.Recheck.Candidates != 1 || r.CodeReview.Recheck.Supported != 1 || r.CodeReview.Recheck.Planned != 1 {
+		t.Fatalf("ai review %+v limitations %v code review %+v", ai, r.Limitations, r.CodeReview)
+	}
+	if n := slices.IndexFunc(r.Findings, func(f report.Finding) bool { return f.Recheck != nil }); n < 0 || r.Findings[n].Validation != "supported" ||
+		len(r.Findings[n].Recheck.Sessions) != 2 || r.Findings[n].Reference != "" {
+		t.Fatalf("direct finding %+v", r.Findings)
 	}
 	for _, lim := range r.Limitations {
 		if strings.HasPrefix(lim, "artifact_rejected:review") || strings.HasPrefix(lim, "unrecognized_artifact") {

@@ -1220,3 +1220,42 @@ def check_analyzer_observations(doc: dict) -> None:
         ensure(not observations and processed == [] and not outcome["partial_parse"], "not_run claims processed files or observations")
     for e in doc["executions"]:
         ensure(not any(ABSOLUTE.match(a) for a in e["command"]["argv"]) and "/" not in e["command"]["argv"][0], "Node path in command")
+
+
+DIRECT_OUTCOMES = ("supported", "refuted", "inconclusive", "not_rechecked", "not_run")
+DIRECT_REFERENCE = {"supported": {None, "test_or_example_code"}, "refuted": {"recheck_refuted"},
+                    "inconclusive": {"recheck_inconclusive", "test_or_example_code"},
+                    "not_rechecked": {"recheck_not_done", "test_or_example_code"}, "not_run": {"recheck_not_done", "test_or_example_code"}}
+
+
+def check_direct_review_report(report: dict) -> None:
+    """A direct review report (builder 40, docs/REPORT.md#직접-검토): the counts sum as
+    defined, match the findings that carry a recheck, and decide the AI review status."""
+    cr = report["code_review"]
+    s, k = cr["sessions"], cr["recheck"]
+    ensure(int(report["builder"]["version"]) >= 40, "direct review parts before builder 40")
+    ensure(s["accepted"] == s["completed"] + s["time_limit"]
+           and sum(s[x] for x in ("completed", "time_limit", "failed", "cancelled", "recovery_required")) == s["planned"] == len(cr["session_list"]),
+           "code_review.sessions counts do not sum")
+    rechecked = [f for f in report["findings"] if "recheck" in f]
+    counts = {o: sum(1 for f in rechecked if f["recheck"]["outcome"] == o) for o in DIRECT_OUTCOMES}
+    ensure(k["candidates"] == len(rechecked) and all(k[o] == counts[o] for o in DIRECT_OUTCOMES)
+           and k["answered"] == k["supported"] + k["refuted"] + k["inconclusive"] <= k["planned"] <= min(k["candidates"], 30)
+           and k["runs_answered"] == sum(f["recheck"]["runs_done"] for f in rechecked)
+           and k["runs_answered"] + k["runs_failed"] <= k["runs_planned"], "code_review.recheck counts do not follow the findings")
+    validation = {"supported": "supported", "refuted": "refuted", "inconclusive": "inconclusive"}
+    for f in rechecked:
+        x = f["recheck"]
+        ensure(f["id"].startswith("review_sc_") and f["id"] in cr["finding_ids"]
+               and f["validation"] == validation.get(x["outcome"], "unreviewed")
+               and f.get("reference") in DIRECT_REFERENCE[x["outcome"]]
+               and set(x["refuting_evidence_ids"]) <= set(f["counterevidence_ids"]), f"direct review finding {f['id']} does not follow its recheck")
+    ai = report["coverage"]["ai_review"]
+    if ai["status"] != "not_requested":
+        want = ("not_performed" if s["accepted"] == 0 else
+                "performed" if s["accepted"] == s["planned"] and k["answered"] == k["planned"] else "partial")
+        ensure(ai["status"] == want, "AI review status does not follow the direct review counts")
+    cov = cr["session_coverage"]
+    ensure(cov["files_read"] == len(cov["files"]) and cov["complete"] == ("not_opened_files" in cov)
+           and cov["lines_read"] == sum(r["end_line"] - r["start_line"] + 1 for f in cov["files"] for r in f["ranges"]),
+           "code_review.session_coverage does not sum")

@@ -440,10 +440,36 @@ func TestDirectReviewFindings(t *testing.T) {
 	if a := r.Summary.Areas; a.CodeReview != 1 || a.ByReason[RefRecheckRefuted] != 1 || a.ByReason[RefRecheckInconclusive] != 1 {
 		t.Errorf("areas %+v", *a)
 	}
+	exampleFiles(t, r, "../../examples/report-direct")
 	free := Project(r, false)
 	for _, f := range free.Findings {
 		if f.Recheck != nil && len(f.Recheck.Questions) != 0 {
 			t.Fatalf("code-free export keeps questions of %s", f.ID)
+		}
+	}
+}
+
+// exampleFiles compares the report's stored JSON and Markdown with the
+// example (stem.json, stem.md), or rewrites them when
+// CODEYE_UPDATE_EXAMPLES=1: examples/report-direct is a direct review run
+// with every recheck outcome, built from the go vet fixture.
+func exampleFiles(t *testing.T, r Report, stem string) {
+	t.Helper()
+	body, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := RenderMarkdown(r, Digest(body), Korean)
+	for path, got := range map[string][]byte{stem + ".json": body, stem + ".md": md} {
+		if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
+			if err := os.WriteFile(path, got, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(path)
+		if err != nil || string(want) != string(got) {
+			t.Fatalf("%s is not what the builder writes; rerun with CODEYE_UPDATE_EXAMPLES=1 (%v)", path, err)
 		}
 	}
 }
