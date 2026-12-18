@@ -352,6 +352,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 직접 읽기(`agent.model.explore`)는 설정 파일의 모델도 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 쓸 수 있다. 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 `model_settings_invalid`다.
   - 모델이 도구 호출을 하지 못하는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보이고(`--json`의 `explore_check`) 확인은 서비스 시작을 막지 않는다.
   - 서비스 설정을 바꾸기 전에는 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델 --explore`로 켜 본다([A125](DECISIONS.md)).
+  - 검토 경로(`agent.model.review_path`)는 `excerpt`(기본, 지금의 검토), `direct`(직접 검토 세션), `auto`(세션이 도구를 쓸 수 있는 노드에서만 직접)다. 직접 경로는 기본으로 꺼져 있고 그 결과는 아직 보고서에 보이지 않는다. 바꾼 값은 다음 분석부터 쓴다. `auto`는 OpenCode 판을 워커당 한 번 읽는다([검토 경로](REVIEW.md#검토-경로)).
 - **OpenCode 2.x로 넣은 키.** 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않는다.
   - 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다.
   - 또는 `agent.model.opencode_login`을 `store`·`home`으로 해 OpenCode가 그 데이터베이스를 직접 쓰게 한다. 그때 doctor의 `credential.state`는 `opencode_login`이고 `login`이 모드다.

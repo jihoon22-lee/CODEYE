@@ -3,6 +3,8 @@ package reviewpack
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"sort"
@@ -282,4 +284,41 @@ func RenderLocations(locs []Location) string {
 // starting areas in the given order, separated by ", ".
 func RenderAreas(areas []string) string {
 	return strings.Join(areas, ", ")
+}
+
+// ForReviewPath is the pack identity of the review-path texts names of list
+// a session sends: Files are pack.yaml and their files, sorted, and Digest
+// is computed over them as For computes a role's. Text is empty: each
+// message is one text, filled (Fill).
+func ForReviewPath(list string, names ...string) (Selection, error) {
+	id, version, err := Identity()
+	if err != nil {
+		return Selection{}, err
+	}
+	m, err := reviewPath()
+	if err != nil {
+		return Selection{}, err
+	}
+	set := []string{"pack.yaml"}
+	for _, name := range names {
+		file, ok := m[list][name]
+		if !ok {
+			return Selection{}, fmt.Errorf("unknown review-path text %s.%s", list, name)
+		}
+		if !slices.Contains(set, file) {
+			set = append(set, file)
+		}
+	}
+	sort.Strings(set)
+	h := sha256.New()
+	for _, name := range set {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			return Selection{}, err
+		}
+		fmt.Fprintf(h, "%s%c", name, 0)
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	return Selection{ID: id, Version: version, Files: set, Digest: hex.EncodeToString(h.Sum(nil))}, nil
 }

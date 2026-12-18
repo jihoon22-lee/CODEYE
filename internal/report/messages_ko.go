@@ -854,6 +854,7 @@ var koSectionLabels = map[string]string{
 	"gap.model_input_not_screened":       "AI 입력을 비밀값으로 거르지 않음",
 	"gap.model_input_screen_failed":      "비밀값 탐지 결과를 쓸 수 없음",
 	"gap.review_tasks_not_planned":       "AI 검토 작업이 계획되지 않음",
+	"gap.direct_review_not_shown":        "직접 검토 세션의 결과는 아직 보여 주지 않음",
 	"gap.role_not_planned":               "AI 검토 역할 작업이 계획되지 않음",
 	"gap.role_not_succeeded":             "AI 검토 역할 작업이 성공하지 않음",
 	"gap.role_accepted_incomplete":       "검증 역할이 일부 후보만 판단함(나머지는 미검토)",

@@ -1,0 +1,160 @@
+{
+  "schema_version": "0.10",
+  "pack": {
+    "id": "review",
+    "version": "2.16.0"
+  },
+  "snapshot_manifest_digest": "6666666666666666666666666666666666666666666666666666666666666666",
+  "run_id": "0195f3a0-0000-7000-8000-000000000f11",
+  "attempt_id": "0195f3a0-0000-7000-8000-000000000f12",
+  "stage": "session",
+  "outcome": "accepted",
+  "upstream": [],
+  "evidence": [],
+  "observations": [],
+  "limitations": [
+    "direct_review_not_shown",
+    "model_input_not_secret_screened",
+    "session_time_limit"
+  ],
+  "calls": [
+    {
+      "role": "session",
+      "model": "fake/session",
+      "opencode_version": "2.4.5",
+      "pack_id": "review",
+      "pack_version": "2.16.0",
+      "pack_sha256": "73a0915f2b7c6df470efae1c5df0f8b0b913396048c82ee38077e5d428928a70",
+      "pack_files": [
+        "direct-review.md",
+        "direct-timeout-followup.md",
+        "direct-wrapup.md",
+        "pack.yaml"
+      ],
+      "request_sha256": "22b18d9ee4eb00e7f038eb130a400f28ceb582b65582a2e18f26a6f204bb5593",
+      "request_bytes": 588,
+      "usage": {
+        "input": 9000,
+        "output": 700
+      },
+      "attempt": 1,
+      "outcome": "model_timeout",
+      "output_errors": [],
+      "session_step": "first"
+    },
+    {
+      "role": "session",
+      "model": "fake/session",
+      "opencode_version": "2.4.5",
+      "pack_id": "review",
+      "pack_version": "2.16.0",
+      "pack_sha256": "73a0915f2b7c6df470efae1c5df0f8b0b913396048c82ee38077e5d428928a70",
+      "pack_files": [
+        "direct-review.md",
+        "direct-timeout-followup.md",
+        "direct-wrapup.md",
+        "pack.yaml"
+      ],
+      "request_sha256": "45e35ea6478e6d46f114de59928ec2d560536178e05ed5ec9998479f040c948c",
+      "request_bytes": 380,
+      "usage": {
+        "input": 9500,
+        "output": 80
+      },
+      "attempt": 2,
+      "outcome": "accepted",
+      "output_errors": [],
+      "session_step": "followup"
+    }
+  ],
+  "session": {
+    "key": "d01",
+    "kind": "code",
+    "review_path": {
+      "setting": "direct",
+      "path": "direct",
+      "reason": "review_path_configured"
+    },
+    "areas": [
+      ".",
+      "svc/b"
+    ],
+    "limits": {
+      "time_seconds": 2400,
+      "wrap_up_percent": 80,
+      "tool_calls": 800,
+      "bytes": 8388608,
+      "followup_seconds": 600
+    },
+    "outcome": "time_limit",
+    "followup_sent": true,
+    "tools": {
+      "calls": 4,
+      "reads": 1,
+      "searches": 0,
+      "lists": 0,
+      "submissions": 3,
+      "unknown": 0,
+      "served": 3,
+      "refused": 1,
+      "over_budget": 0,
+      "bytes": 531,
+      "files_read": 1,
+      "tool_calls_sha256": "f25b91b1b89afd2aa62c45049365058499fec5f15b3b91b6b64d7960dadf50bc",
+      "log_sha256": "3c335b5c1896837e3b25f4d13f9be8dc3cb018ae7563db08956bb7982874b9ae"
+    },
+    "findings": [
+      {
+        "id": "F1",
+        "title": "Forward retries once too often",
+        "claim": "Forward retries one time more than MaxRetries says.",
+        "reason": "the loop starts after the first send",
+        "category": "correctness",
+        "severity": "medium",
+        "locations": [
+          {
+            "path": "gateway.go",
+            "start_line": 10,
+            "end_line": 14,
+            "overlaps_read": true,
+            "contained_in_read": true,
+            "search_hit": false
+          }
+        ],
+        "message": 1,
+        "call": 2
+      }
+    ],
+    "candidates": [
+      {
+        "id": "sc_78b1a7ae110a24053ae0",
+        "origin": "session",
+        "findings": [
+          "F1"
+        ],
+        "title": "Forward retries once too often",
+        "claim": "Forward retries one time more than MaxRetries says.",
+        "reason": "the loop starts after the first send",
+        "category": "correctness",
+        "severity": "medium",
+        "locations": [
+          {
+            "path": "gateway.go",
+            "start_line": 10,
+            "end_line": 14,
+            "overlaps_read": true,
+            "contained_in_read": true,
+            "search_hit": false
+          }
+        ],
+        "review_state": "unreviewed"
+      }
+    ],
+    "final_text_items": 1,
+    "final_text_unsubmitted": 1,
+    "tokens": {
+      "input": 18500,
+      "output": 780
+    }
+  }
+}

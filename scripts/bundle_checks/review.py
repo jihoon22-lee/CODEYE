@@ -1188,6 +1188,51 @@ def check_session_log_example(validators: dict) -> int:
     return negatives
 
 
+def check_session_record_example(validators: dict) -> int:
+    """Validate the direct review session record example (docs/REVIEW.md#직접-검토-세션),
+    which the worker's test writes; returns the negative cases run. Beyond the
+    schema: the tool counts add up, every candidate of a submission names
+    findings of the record, and the messages keep the order a task sends them."""
+    review_v = validators["review-record.schema.json"]
+    doc = json.loads((ROOT / "examples/review/session.json").read_text(encoding="utf-8"))
+    steps = ["first", "followup", "retry", "retry_followup"]
+
+    def check(doc: dict) -> None:
+        review_v.validate(doc)
+        s, t = doc["session"], doc["session"]["tools"]
+        ensure(t["reads"] + t["searches"] + t["lists"] + t["submissions"] + t["unknown"] == t["calls"], "session tools by kind")
+        ensure(t["served"] + t["refused"] == t["calls"], "session tools served and refused")
+        found = {f["id"] for f in s["findings"]}
+        for c in s["candidates"]:
+            ensure(c["origin"] != "session" or set(c.get("findings", [])) <= found and c.get("findings"), "candidate findings")
+            ensure(c["origin"] != "session_final_text" or not s["findings"], "final-text candidates of a session that submitted")
+        order = [steps.index(c["session_step"]) for c in doc["calls"]]
+        ensure(order == sorted(set(order)), "session steps in order")
+        ensure([c["attempt"] for c in doc["calls"]] == list(range(1, len(doc["calls"]) + 1)), "session call numbers")
+
+    check(doc)
+    negatives = 0
+
+    def bad(name: str, edit) -> None:
+        nonlocal negatives
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, check, broken)
+        negatives += 1
+
+    bad("a failed session with candidates", lambda d: (d.update(outcome="failed", failure_reason="model_unavailable"), d["session"].update(outcome="failed")))
+    bad("an accepted record of a failed session", lambda d: d["session"].update(outcome="failed"))
+    bad("evidence on a session record", lambda d: d["evidence"].append({}))
+    bad("a call without its step", lambda d: d["calls"][0].pop("session_step"))
+    bad("a session call with tool calls", lambda d: d["calls"][0].update(tool_calls=[{}]))
+    bad("steps out of order", lambda d: d["calls"].reverse())
+    bad("a reviewed candidate", lambda d: d["session"]["candidates"][0].update(review_state="supported"))
+    bad("a candidate naming no finding", lambda d: d["session"]["candidates"][0].update(findings=["F9"]))
+    bad("counts that do not add up", lambda d: d["session"]["tools"].update(calls=d["session"]["tools"]["calls"] + 1))
+    bad("an excerpt path", lambda d: d["session"]["review_path"].update(path="excerpt"))
+    return negatives
+
+
 def check_explore_report(validators: dict, report: dict) -> int:
     """The report's exploration fields (docs/REPORT.md#모델-직접-읽기):
     an exploring call of investigate or verify carries turns, its tool call

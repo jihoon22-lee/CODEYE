@@ -94,6 +94,8 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
 	modelMap := fs.Bool("model-repository-map", false, "")
 	modelSupplements := fs.Bool("model-review-supplements", false, "")
+	// The review path (docs/REVIEW.md#검토-경로): excerpt, direct or auto.
+	modelReviewPath := fs.String("model-review-path", "", "")
 	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
 	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
 	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
@@ -297,6 +299,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		Log:                       stderr,
 	}
 	cfg.ModelConfigFile = *modelConfig
+	cfg.ModelReviewPath = opencode.NormalReviewPath(*modelReviewPath)
 	cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir = *openCodeLogin, *openCodeDataDir
 	switch *openCodeLogin {
 	case executor.LoginStore:
@@ -422,7 +425,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions),
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: h.ModelReviewPath,
 		CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
@@ -431,6 +434,9 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 func checkHelloOptions(h *workerproto.Hello) error {
 	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
 		return fmt.Errorf("hello model_review_options: %w", err)
+	}
+	if h.ModelReviewPath == opencode.ReviewPathExcerpt || !opencode.ValidReviewPath(h.ModelReviewPath) {
+		return fmt.Errorf("hello model_review_path: %q is not direct or auto", h.ModelReviewPath)
 	}
 	return nil
 }

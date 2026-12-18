@@ -103,6 +103,10 @@ func NewSchedule(keys []string) *Schedule {
 		if _, slot, ok := record.TriageTask(k); ok {
 			return "t:" + slot, record.TaskMaxCalls(k), true
 		}
+		// Each direct review session is a unit of its own.
+		if slot, ok := record.SessionTask(k); ok {
+			return "d:" + slot, record.TaskMaxCalls(k), true
+		}
 		return "", 0, false
 	}
 	l := &callLedger{unitOf: map[string]int{}, taskCap: map[string]int{}, changed: make(chan struct{})}

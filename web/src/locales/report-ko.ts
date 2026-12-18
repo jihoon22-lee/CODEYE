@@ -657,6 +657,7 @@ export const reportKo = {
       model_input_not_screened: 'AI 입력을 비밀값으로 거르지 않음',
       model_input_screen_failed: '비밀값 탐지 결과를 쓸 수 없음',
       review_tasks_not_planned: 'AI 검토 작업이 계획되지 않음',
+      direct_review_not_shown: '직접 검토 세션의 결과는 아직 보여 주지 않음',
       exposure_unknown: 'AI에 보낸 파일 수 미확인',
       review_scope_budget_exhausted: '호출 상한 때문에 요청에 넣지 못한 소스 범위',
       review_scope_line_input_limit: '입력 크기 한도로 요청에 넣지 못한 소스 범위',
