@@ -1228,6 +1228,40 @@ DIRECT_REFERENCE = {"supported": {None, "test_or_example_code"}, "refuted": {"re
                     "not_rechecked": {"recheck_not_done", "test_or_example_code"}, "not_run": {"recheck_not_done", "test_or_example_code"}}
 
 
+STATIC_PLACEMENT = {"refuted": "recheck_refuted", "inconclusive": "recheck_inconclusive"}
+
+
+def check_static_recheck(report: dict) -> None:
+    """The static analysis rows a direct review rechecked (builder 41,
+    docs/REPORT.md#정적-분석-결과-다시-확인): the counts follow the tool findings that carry
+    a recheck, and a row its recheck refuted or left unconfirmed has moved its default-list
+    observations to that reason and no other observation carries it."""
+    cr = report["code_review"]
+    rows = [f for f in report["findings"] if "recheck" in f and f["id"] not in cr["finding_ids"]]
+    o = cr.get("static_recheck")
+    if o is None:
+        ensure(not rows, "a tool finding carries a recheck without code_review.static_recheck")
+        return
+    ensure(int(report["builder"]["version"]) >= 41, "static recheck before builder 41")
+    by = {x: sum(1 for f in rows if f["recheck"]["outcome"] == x) for x in DIRECT_OUTCOMES}
+    ensure(o["supported"] == by["supported"] and o["refuted"] == by["refuted"] and o["inconclusive"] == by["inconclusive"]
+           and o["not_rechecked"] >= by["not_rechecked"] and o["not_run"] >= by["not_run"]
+           and sum(o[x] for x in DIRECT_OUTCOMES) == o["rows"] and o["answered"] == o["supported"] + o["refuted"] + o["inconclusive"] <= o["planned"] <= min(o["rows"], 30)
+           and o["runs_answered"] == sum(f["recheck"]["runs_done"] for f in rows), "code_review.static_recheck counts do not follow the rows")
+    observations = {x["id"]: x for x in report["observations"]}
+    moved = set()
+    for f in rows:
+        ensure(f["recheck"]["sessions"] == [], f"static row {f['id']} names a session")
+        code = STATIC_PLACEMENT.get(f["recheck"]["outcome"])
+        for oid in f["observation_ids"]:
+            ref = observations.get(oid, {}).get("reference")
+            if code and ref == code:
+                moved.add(oid)
+    for oid, x in observations.items():
+        if x.get("reference") in STATIC_PLACEMENT.values():
+            ensure(oid in moved, f"observation {oid} carries a recheck reason without its row's recheck")
+
+
 def check_direct_review_report(report: dict) -> None:
     """A direct review report (builder 40, docs/REPORT.md#직접-검토): the counts sum as
     defined, match the findings that carry a recheck, and decide the AI review status."""
@@ -1237,7 +1271,8 @@ def check_direct_review_report(report: dict) -> None:
     ensure(s["accepted"] == s["completed"] + s["time_limit"]
            and sum(s[x] for x in ("completed", "time_limit", "failed", "cancelled", "recovery_required", "not_run")) == s["planned"] == len(cr["session_list"]),
            "code_review.sessions counts do not sum")
-    rechecked = [f for f in report["findings"] if "recheck" in f]
+    rechecked = [f for f in report["findings"] if "recheck" in f and f["id"] in cr["finding_ids"]]
+    check_static_recheck(report)
     counts = {o: sum(1 for f in rechecked if f["recheck"]["outcome"] == o) for o in DIRECT_OUTCOMES}
     ensure(k["candidates"] == len(rechecked) and all(k[o] == counts[o] for o in DIRECT_OUTCOMES)
            and k["answered"] == k["supported"] + k["refuted"] + k["inconclusive"] <= k["planned"] <= min(k["candidates"], 30)
@@ -1251,9 +1286,10 @@ def check_direct_review_report(report: dict) -> None:
                and f.get("reference") in DIRECT_REFERENCE[x["outcome"]]
                and set(x["refuting_evidence_ids"]) <= set(f["counterevidence_ids"]), f"direct review finding {f['id']} does not follow its recheck")
     ai = report["coverage"]["ai_review"]
+    o = cr.get("static_recheck", {"planned": 0, "answered": 0})
     if ai["status"] != "not_requested":
         want = ("not_performed" if s["accepted"] == 0 else
-                "performed" if s["accepted"] == s["planned"] and k["answered"] == k["planned"] else "partial")
+                "performed" if s["accepted"] == s["planned"] and k["answered"] == k["planned"] and o["answered"] == o["planned"] else "partial")
         ensure(ai["status"] == want, "AI review status does not follow the direct review counts")
     cov = cr["session_coverage"]
     ensure(cov["files_read"] == len(cov["files"]) and cov["complete"] == ("not_opened_files" in cov)

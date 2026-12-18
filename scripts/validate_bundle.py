@@ -243,6 +243,18 @@ def main() -> None:
     bad = copy.deepcopy(direct)
     bad["builder"]["version"] = "39"
     expect_invalid("builder-39 report with direct review parts", validators["report.schema.json"].validate, bad)
+    # The static analysis rows a direct run rechecked (builder 41, A188): four placements.
+    static = json_file(ROOT / "examples/report-direct-static.json")
+    validators["report.schema.json"].validate(static)
+    check_direct_review_report(static)
+    for name, edit in (("static counts that do not follow the rows", lambda d: d["code_review"]["static_recheck"].update(supported=0)),
+                       ("a supported row moved to reference", lambda d: next(o for o in d["observations"] if o["id"] == "obs_8352168de05d1b2815a3").update(reference="recheck_refuted"))):
+        bad = copy.deepcopy(static)
+        edit(bad)
+        expect_invalid("static recheck report with " + name, check_direct_review_report, bad)
+    bad = copy.deepcopy(static)
+    bad["builder"]["version"] = "40"
+    expect_invalid("builder-40 report with static recheck counts", validators["report.schema.json"].validate, bad)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     ensure(pull_request["inputs"]["source_kind"] == "git"

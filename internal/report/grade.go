@@ -404,6 +404,13 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 		}
 		obsByID[o.ID] = *o
 	}
+	// A static analysis row its recheck refuted or left unconfirmed goes to
+	// reference (StaticRecheckSince; only a run with static rechecks has a
+	// tool finding with a recheck).
+	placeStatic(r, ai)
+	for _, o := range r.Observations {
+		obsByID[o.ID] = o
+	}
 	for i := range r.Findings {
 		f := &r.Findings[i]
 		if ai[f.ID] {

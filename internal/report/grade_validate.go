@@ -17,6 +17,8 @@ func validGrades(r Report, x *rules) error {
 	graded := builderAtLeast(r.Builder.Version, ResultGradeSince)
 	tidy := builderAtLeast(r.Builder.Version, TidyUpSince)
 	obs := make(map[string]Observation, len(r.Observations))
+	ai := aiFindings(r)
+	owners := staticOwners(r, ai)
 	for _, o := range r.Observations {
 		obs[o.ID] = o
 		if o.RawConfidence != nil && (!graded || o.Metric != nil || !rawSeverityPattern.MatchString(*o.RawConfidence)) {
@@ -24,6 +26,8 @@ func validGrades(r Report, x *rules) error {
 		}
 		switch {
 		case o.Reference == "":
+		case (o.Reference == RefRecheckRefuted || o.Reference == RefRecheckInconclusive) && !o.Suppressed && validStaticGrade(r, o, owners):
+			// A static analysis row its recheck moved (StaticRecheckSince).
 		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || o.Reference == RefRecheckRefuted || o.Reference == RefRecheckInconclusive || o.Reference == RefRecheckNotDone || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
 			return invalidf("observation %s reference grade is invalid", o.ID)
 		}
@@ -34,13 +38,13 @@ func validGrades(r Report, x *rules) error {
 			return invalidf("observation %s in test or example code is not graded so", o.ID)
 		}
 	}
-	ai := aiFindings(r)
 	for _, f := range r.Findings {
 		if f.Reference != "" && (!graded || !slices.Contains(ReferenceReasons, f.Reference) || (f.Reference == RefTidyUp || f.Reference == RefCompilerVersion) && !tidy) {
 			return invalidf("finding %s reference grade is invalid", f.ID)
 		}
 		if direct := f.Reference == RefRecheckRefuted || f.Reference == RefRecheckInconclusive || f.Reference == RefRecheckNotDone; direct && f.Recheck == nil ||
-			f.Recheck != nil && !recheckGrade(f.Recheck.Outcome, f.Reference) {
+			ai[f.ID] && f.Recheck != nil && !recheckGrade(f.Recheck.Outcome, f.Reference) ||
+			!ai[f.ID] && direct && f.Reference != staticPlacement(f.Recheck) {
 			return invalidf("finding %s recheck grade is invalid", f.ID)
 		}
 		if graded && !ai[f.ID] && f.Reference != toolFindingReference(f, obs) {

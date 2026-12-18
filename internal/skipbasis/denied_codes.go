@@ -124,7 +124,7 @@ var DeniedByDefault = []string{
 	"direct_review_not_shown", "review_input_unavailable", "review_path_changed",
 	"session_final_text_candidates", "session_no_result", "session_not_planned", "session_retried",
 	"session_time_limit", "session_tool_budget_spent", "session_tool_log_cut",
-	"session_no_tool_use", "session_texts_cut", "session_areas_fewer", "review_path_configured",
+	"session_no_tool_use", "session_texts_cut", "session_areas_fewer",
 	// The report of the direct review path (docs/REPORT.md#직접-검토).
 	"session_coverage_incomplete",
 	// The recheck of the direct path's candidates (docs/REVIEW.md#후보-다시-확인).

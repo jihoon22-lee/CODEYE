@@ -70,7 +70,55 @@ func callTemplate(t *testing.T) record.Call {
 
 func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, recheckSlots int) *directRun {
 	t.Helper()
-	tasks := []taskSpec{goVet(t)}
+	return newDirectRunWith(t, sessions, rechecks, recheckSlots, nil, 0)
+}
+
+// staticSpec is the record of a static recheck slot: the row (the first
+// observation of a go vet finding), its outcome, whether the tool budget
+// cut an answer, or no record at all (the task failed or, with status,
+// did not run).
+type staticSpec struct {
+	slot, obs, outcome string
+	budgetCut          bool
+	noRecord           bool
+	status             string
+	// otherDigest: the record names another analyzer artifact digest.
+	otherDigest bool
+}
+
+// The go vet rows the report shows first with four rows: the fixture's
+// three and one more product row (fourthRow).
+const fourthRow = "obs_aaaaaaaaaaaaaaaaaaaa"
+
+// vetFourRows is the go vet document with a fourth product row.
+func vetFourRows(t *testing.T) map[string]any {
+	doc := readDoc(t)
+	obs := doc["observations"].([]any)
+	c := map[string]any{}
+	for k, v := range obs[2].(map[string]any) {
+		c[k] = v
+	}
+	loc := map[string]any{}
+	for k, v := range c["location"].(map[string]any) {
+		loc[k] = v
+	}
+	loc["start_line"], loc["end_line"] = 11.0, 11.0
+	c["id"], c["rule_id"], c["raw_message"], c["location"] = fourthRow, "unusedresult", "result of fmt.Sprintf call not used", loc
+	doc["observations"] = append(obs, c)
+	doc["parse"].(map[string]any)["observations"] = float64(len(obs) + 1)
+	return doc
+}
+
+// newDirectRunWith is newDirectRun with static recheck slots (o001..) on a
+// go vet document with four product rows; staticSlots 0 keeps the plain
+// fixture.
+func newDirectRunWith(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, recheckSlots int, statics []staticSpec, staticSlots int) *directRun {
+	t.Helper()
+	vet := goVet(t)
+	if len(statics) > 0 {
+		vet.doc = vetFourRows(t)
+	}
+	tasks := []taskSpec{vet}
 	for _, s := range sessions {
 		status := "succeeded"
 		if s.outcome != record.SessionCompleted && s.outcome != record.SessionTimeLimit {
@@ -87,6 +135,21 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 		status := "skipped_policy"
 		if k, ok := byslot[slot]; ok {
 			status = "failed"
+			if record.RecheckAnswered(k.outcome) && !k.noRecord {
+				status = "succeeded"
+			}
+		}
+		tasks = append(tasks, taskSpec{key: record.TaskRecheckPrefix + slot, status: status})
+	}
+	bystatic := map[string]staticSpec{}
+	for _, k := range statics {
+		bystatic[k.slot] = k
+	}
+	for i := range staticSlots {
+		slot := record.StaticRecheckSlot(i)
+		status := "skipped_policy"
+		if k, ok := bystatic[slot]; ok {
+			status = cmp.Or(k.status, "failed")
 			if record.RecheckAnswered(k.outcome) && !k.noRecord {
 				status = "succeeded"
 			}
@@ -136,6 +199,26 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 	for i := range recheckSlots {
 		if _, ok := byslot[record.RecheckSlot(i)]; !ok {
 			reasons[record.TaskRecheckPrefix+record.RecheckSlot(i)] = "no_recheck_candidate"
+		}
+	}
+	for i := range staticSlots {
+		key := record.TaskRecheckPrefix + record.StaticRecheckSlot(i)
+		k, ok := bystatic[record.StaticRecheckSlot(i)]
+		switch {
+		case !ok:
+			reasons[key] = "no_static_recheck_row"
+		case k.noRecord:
+			reasons[key] = cmp.Or(map[string]string{"budget_exhausted": "run_time_budget_exhausted"}[k.status], "model_unavailable")
+		default:
+			rec, log := d.staticRecord(t, k, 4)
+			body := d.encode(t, rec)
+			d.attach(t, key, record.MediaType, body)
+			if slices.ContainsFunc(rec.Recheck.Runs, func(r record.RecheckRun) bool { return r.Tools.Calls > 0 }) {
+				d.attach(t, key, explore.SessionLogMediaType, log)
+			}
+			if rec.Outcome != record.OutcomeAccepted {
+				reasons[key] = rec.FailureReason
+			}
 		}
 	}
 	d.setReasons(t, reasons)
@@ -337,6 +420,41 @@ func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) (
 	x := &record.Recheck{Slot: k.slot, Target: record.RecheckTarget{Kind: record.RecheckTargetCandidate, Task: session, CandidateID: target.ID, RecordSHA256: sha, Severity: sev},
 		Candidates: candidates, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
 		Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: 300, AnswerSeconds: 900, FollowupSeconds: 600, WallSeconds: 14400}}
+	log := d.fillRecheck(t, &rec, x, k.outcome, false)
+	return rec, log
+}
+
+// staticRecord is the record of a static recheck slot on the go vet row
+// whose first observation is k.obs.
+func (d *directRun) staticRecord(t *testing.T, k staticSpec, rows int) (record.Record, []byte) {
+	t.Helper()
+	rec := d.base(t, record.StageRecheck)
+	sha := ""
+	for _, task := range d.manifest(t).Tasks {
+		for _, a := range task.Artifacts {
+			if task.Key == "go-vet" && a.MediaType == analysis.MediaObservations {
+				sha = a.SHA256
+			}
+		}
+	}
+	if k.otherDigest {
+		sha = strings.Repeat("ab", 32)
+	}
+	rec.Upstream = []record.Upstream{{Source: "go-vet", State: record.UpstreamAccepted, SHA256: sha}}
+	x := &record.Recheck{Slot: k.slot, Target: record.RecheckTarget{Kind: record.RecheckTargetObservation, Task: "go-vet", ObservationID: k.obs, RecordSHA256: sha, Severity: "medium"},
+		Candidates: rows, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
+		Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: 300, AnswerSeconds: 900, FollowupSeconds: 600, WallSeconds: 14400}}
+	log := d.fillRecheck(t, &rec, x, k.outcome, k.budgetCut)
+	return rec, log
+}
+
+// fillRecheck gives x the runs of outcome (cut: the first run's answers
+// ended on the tool budget) and rec their calls, and returns the runs'
+// session log.
+func (d *directRun) fillRecheck(t *testing.T, recp *record.Record, x *record.Recheck, outcome string, cut bool) []byte {
+	t.Helper()
+	rec := *recp
+	k := struct{ outcome string }{outcome}
 	calls := []explore.SessionCall{{Call: explore.Call{Tool: explore.ToolRead, Path: "bad/bad.go", StartLine: 1, EndLine: 5, EvidenceID: "ev_x", Bytes: 40}, Message: 1}}
 	logDigest := explore.SessionDigest(calls)
 	log, err := json.Marshal(explore.SessionLog{SchemaVersion: explore.SessionLogSchema, Digest: logDigest, Calls: calls})
@@ -387,8 +505,13 @@ func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) (
 		c.PackFiles = []string{"pack.yaml", "recheck-questions.md"}
 		rec.Calls = append(rec.Calls, c)
 	}
+	if cut && len(x.Runs) > 0 {
+		x.Runs[0].AnswersCut, x.Runs[0].AnswersBudgetCut = true, true
+		rec.Limitations = append(rec.Limitations, record.LimRecheckAnswersBudgetCut)
+	}
 	rec.Recheck = x
-	return rec, log
+	*recp = rec
+	return log
 }
 
 func (d *directRun) build(t *testing.T) Report {
@@ -643,6 +766,53 @@ func TestDirectReviewCompatibility(t *testing.T) {
 		if !reflect.DeepEqual(old, now) {
 			t.Errorf("%s differs beyond the builder number", name)
 		}
+	}
+	// A direct run without static recheck records: builder 41 wrote what
+	// builder 40 wrote (testdata/builder40), but for the version.
+	old, now := map[string]any{}, map[string]any{}
+	for path, into := range map[string]map[string]any{"testdata/builder40/report-direct.json": old, "../../examples/report-direct.json": now} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &into); err != nil {
+			t.Fatal(err)
+		}
+		delete(into["builder"].(map[string]any), "version")
+		delete(into["builder"].(map[string]any), "input_digest")
+	}
+	if !reflect.DeepEqual(old, now) {
+		t.Error("a direct run without static rechecks differs from builder 40 beyond the builder number")
+	}
+	// A run whose static slots all found no row (every o slot ended
+	// no_static_recheck_row) reports what the same run without the slots
+	// reports: no static counts, no line, the same findings, counts, status
+	// and gaps (its task list names the slots, as it lists every task).
+	sessions := []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle}, reads: [][2]int{{1, 12}}}}
+	rechecks := []recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}, {slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted}}
+	without := newDirectRun(t, sessions, rechecks, 2).build(t)
+	with := newDirectRunWith(t, sessions, rechecks, 2, nil, 6).build(t)
+	if with.CodeReview.StaticRecheck != nil || strings.Contains(string(RenderMarkdown(with, "", Korean)), "정적 분석 결과") && strings.Contains(string(RenderMarkdown(with, "", Korean)), "다시 확인함") {
+		t.Errorf("a run without static rows shows static counts %+v", with.CodeReview.StaticRecheck)
+	}
+	for name, pair := range map[string][2]any{
+		"findings":  {without.Findings, with.Findings},
+		"summary":   {without.Summary, with.Summary},
+		"ai review": {[]any{without.Coverage.AIReview.Status, without.Coverage.AIReview.Reason}, []any{with.Coverage.AIReview.Status, with.Coverage.AIReview.Reason}},
+		"verdict":   {without.QualityVerdict, with.QualityVerdict},
+		"gaps":      {without.Gaps, with.Gaps},
+		"recheck":   {without.CodeReview.Recheck, with.CodeReview.Recheck},
+	} {
+		if !reflect.DeepEqual(pair[0], pair[1]) {
+			t.Errorf("static slots without rows change the %s: %+v\n%+v", name, pair[0], pair[1])
+		}
+	}
+	if b, err := os.ReadFile("testdata/builder40/report-direct.json"); err != nil {
+		t.Fatal(err)
+	} else if r, err := Unmarshal(b); err != nil || r.Builder.Version != "40" {
+		t.Fatalf("stored builder-40 direct run: %v", err)
+	} else if _, err := RenderHTML(r, Digest(b), Korean); err != nil {
+		t.Fatal(err)
 	}
 	b, err := os.ReadFile("testdata/builder39/report-direct.json")
 	if err != nil {
@@ -919,6 +1089,25 @@ func TestDirectReviewSessionsNotRun(t *testing.T) {
 	if err := ValidateStored(notApproved); err != nil {
 		t.Fatal(err)
 	}
+	// No record says which setting chose the path or why: the report says
+	// the path the planned tasks prove and nothing more.
+	if p := *notApproved.CodeReview.ReviewPath; p != (ReviewPathChoice{Path: "direct"}) {
+		t.Errorf("path choice %+v", p)
+	}
+	for name, edit := range map[string]func(*ReviewPathChoice){
+		"setting without reason": func(p *ReviewPathChoice) { p.Setting = "direct" },
+		"reason without setting": func(p *ReviewPathChoice) { p.Reason = "review_path_configured" },
+	} {
+		b, _ := encodeCanonical(notApproved)
+		var x Report
+		if err := json.Unmarshal(b, &x); err != nil {
+			t.Fatal(err)
+		}
+		edit(x.CodeReview.ReviewPath)
+		if ValidateStored(x) == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
 	stopped := newDirectRun(t, []sessionSpec{
 		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}},
 		{slot: "d02", noRecord: true, status: string(domain.TaskBudgetExhausted), reason: "run_time_budget_exhausted", outcome: SessionNotRun},
@@ -1001,5 +1190,153 @@ func TestDirectReviewExportsNotRequested(t *testing.T) {
 	}
 	if !slices.Contains(text, "외 3개") {
 		t.Errorf("not opened list %q", text)
+	}
+}
+
+// staticRun is a direct run with every static placement: a supported row,
+// a refuted one, an inconclusive one whose investigation the tool budget
+// cut, and one whose slot ended without a record.
+func staticRun(t *testing.T) *directRun {
+	return newDirectRunWith(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1,
+		[]staticSpec{
+			{slot: "o001", obs: "obs_8352168de05d1b2815a3", outcome: record.RecheckSupported},
+			{slot: "o002", obs: "obs_67f58fb65302db399bb2", outcome: record.RecheckRefuted},
+			{slot: "o003", obs: "obs_f0f3d4d047014cdcc1e4", outcome: record.RecheckInconclusive, budgetCut: true},
+			{slot: "o004", obs: fourthRow, noRecord: true},
+		}, 6)
+}
+
+func findingOfObservation(r Report, id string) *Finding {
+	for i := range r.Findings {
+		if slices.Contains(r.Findings[i].ObservationIDs, id) {
+			return &r.Findings[i]
+		}
+	}
+	return nil
+}
+
+// TC-1570: a static analysis row the report shows first is placed by its
+// recheck alone: supported stays on the default list, refuted and
+// inconclusive go to reference with their own reason, a slot without an
+// answer leaves the row where it was. The tool's diagnostic is unchanged;
+// a moved row carries the recheck, and a refuted one the questions and the
+// cited lines. The counts follow the placement.
+func TestStaticRecheckPlacement(t *testing.T) {
+	r := staticRun(t).build(t)
+	exampleFiles(t, r, "../../examples/report-direct-static")
+	want := map[string]struct{ outcome, ref string }{
+		"obs_8352168de05d1b2815a3": {RecheckOutcomeSupported, ""},
+		"obs_67f58fb65302db399bb2": {RecheckOutcomeRefuted, RefRecheckRefuted},
+		"obs_f0f3d4d047014cdcc1e4": {RecheckOutcomeInconclusive, RefRecheckInconclusive},
+		fourthRow:                  {"", ""},
+	}
+	vet := readDoc(t)
+	messages := map[string]string{}
+	for _, o := range vet["observations"].([]any) {
+		m := o.(map[string]any)
+		messages[m["id"].(string)] = m["raw_message"].(string)
+	}
+	for id, w := range want {
+		f := findingOfObservation(r, id)
+		if f == nil {
+			t.Fatalf("no finding of %s", id)
+		}
+		outcome := ""
+		if f.Recheck != nil {
+			outcome = f.Recheck.Outcome
+		}
+		if outcome != w.outcome || f.Reference != w.ref {
+			t.Errorf("%s: recheck %q reference %q", id, outcome, f.Reference)
+		}
+		for _, o := range r.Observations {
+			if o.ID == id && (o.Reference != w.ref || messages[id] != "" && deref(o.RawMessage) != messages[id]) {
+				t.Errorf("%s observation %q %q", id, o.Reference, deref(o.RawMessage))
+			}
+		}
+	}
+	refuted := findingOfObservation(r, "obs_67f58fb65302db399bb2")
+	if len(refuted.Recheck.RefutingEvidenceIDs) != 1 || len(refuted.Recheck.Questions) != 2 || len(refuted.Recheck.Sessions) != 0 {
+		t.Errorf("refuted row recheck %+v", *refuted.Recheck)
+	}
+	if cut := findingOfObservation(r, "obs_f0f3d4d047014cdcc1e4"); !cut.Recheck.InvestigationCut {
+		t.Error("the cut investigation is not shown")
+	}
+	if o := r.CodeReview.StaticRecheck; o == nil || *o != (StaticRecheckCounts{Rows: 4, Planned: 4, Answered: 3, Supported: 1, Refuted: 1, Inconclusive: 1, NotRechecked: 1,
+		RunsPlanned: 7, RunsAnswered: 5, RunsFailed: 0}) {
+		t.Errorf("static counts %+v", r.CodeReview.StaticRecheck)
+	}
+	a := r.Summary.Areas
+	if a.StaticAnalysis != 2 || a.ByReason[RefRecheckRefuted] != 1 || a.ByReason[RefRecheckInconclusive] != 1 {
+		t.Errorf("areas %+v", *a)
+	}
+	if r.Coverage.AIReview.Status != AIReviewPartial {
+		t.Errorf("a static slot without an answer leaves the review %s", r.Coverage.AIReview.Status)
+	}
+	// The counts follow the recheck as a candidate's do: the supported row
+	// is actionable and checked first, the refuted one is neither actionable
+	// nor pending, the inconclusive one and the row without an answer are
+	// pending. Builder 40's rule counted every tool row as pending.
+	supported := findingOfObservation(r, "obs_8352168de05d1b2815a3")
+	if s := r.Summary; s.ActionableFindings != 2 || s.RefutedFindings != 1 || !slices.Contains(s.Priorities, supported.ID) || slices.Contains(s.Priorities, refuted.ID) {
+		t.Errorf("summary %+v", s)
+	}
+	old := ComputeSummaryAt("40", r.Findings, r.Observations)
+	if old.RefutedFindings != 0 || old.PendingCandidates != r.Summary.PendingCandidates+2 {
+		t.Errorf("builder 40 summary %+v, builder 41 %+v", old, r.Summary)
+	}
+}
+
+// TC-1571: a static record places a row only when it binds: the digest of
+// the analyzer's accepted artifact and an observation of this report; one
+// that does not bind places nothing and is a limitation. A row the report
+// folds anyway keeps its reason and shows the recheck. A slot the time
+// budget stopped is not run. Reading checks the placement and the counts.
+func TestStaticRecheckBinding(t *testing.T) {
+	session := []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}}
+	candidate := []recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}
+	r := newDirectRunWith(t, session, candidate, 1, []staticSpec{
+		{slot: "o001", obs: "obs_8352168de05d1b2815a3", outcome: record.RecheckRefuted, otherDigest: true},
+		{slot: "o002", obs: "obs_bc956c2ff583a31b30fe", outcome: record.RecheckRefuted},
+		{slot: "o003", obs: fourthRow, noRecord: true, status: string(domain.TaskBudgetExhausted)},
+	}, 4).build(t)
+	unbound := findingOfObservation(r, "obs_8352168de05d1b2815a3")
+	if unbound.Recheck != nil || unbound.Reference != "" || !slices.Contains(r.Limitations, LimReviewLineage+":review.recheck.o001") {
+		t.Errorf("unbound record placed the row: %+v %q %v", unbound.Recheck, unbound.Reference, r.Limitations)
+	}
+	folded := findingOfObservation(r, "obs_bc956c2ff583a31b30fe")
+	if folded.Recheck == nil || folded.Recheck.Outcome != RecheckOutcomeRefuted || folded.Reference != RefTestCode {
+		t.Errorf("a folded row: recheck %+v reference %q", folded.Recheck, folded.Reference)
+	}
+	if o := *r.CodeReview.StaticRecheck; o.Rows != 4 || o.Planned != 3 || o.Refuted != 1 || o.NotRechecked != 1 || o.NotRun != 2 {
+		t.Errorf("static counts %+v", o)
+	}
+	clone := func() Report {
+		b, err := encodeCanonical(staticRun(t).build(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var x Report
+		if err := json.Unmarshal(b, &x); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	for name, edit := range map[string]func(*Report){
+		"earlier builder": func(x *Report) { x.Builder.Version = "40" },
+		"counts":          func(x *Report) { x.CodeReview.StaticRecheck.Supported++ },
+		"placement": func(x *Report) {
+			findingOfObservation(*x, "obs_8352168de05d1b2815a3").Recheck.Outcome = RecheckOutcomeRefuted
+		},
+		"row without its recheck": func(x *Report) { findingOfObservation(*x, "obs_67f58fb65302db399bb2").Recheck = nil },
+		"sessions on a row": func(x *Report) {
+			findingOfObservation(*x, "obs_8352168de05d1b2815a3").Recheck.Sessions = []string{"d01"}
+		},
+	} {
+		x := clone()
+		edit(&x)
+		if err := ValidateStored(x); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
