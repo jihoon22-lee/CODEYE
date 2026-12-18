@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { Finding, Observation, ObservationPlace } from './analysisReport';
 import type { Excerpt, Sections, StaticTool } from './parseReportSections';
-import { explainReason, label, PinnedSourceLink, ReportPreview, sourceLocation } from './ReportParts';
+import { explainReason, label, PinnedSourceLink, ReportPreview, sourceLocation, StaticRecheckLines } from './ReportParts';
 import { cutLine } from './format';
 import { checkCoverage, noneText, toolOutcomes } from './checkCoverage';
 import { acceptedStaticResult as shown, ruleGroups, secondaryReviewPath, sevRank } from './reportGroups';
@@ -223,7 +223,7 @@ function InspectionExcerpt({ place, excerpt }: { place?: ObservationPlace | null
 // A graded revision (builder 36 on) lists the rules of its default list and folds the reference
 // diagnostics apart; an earlier revision lists every rule.
 export function StaticDiagnosticReading({ languages, findings, byID, severityOf, graded = false }: {
-  languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
+  languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations' | 'recheck'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
   graded?: boolean;
 }) {
   if (!graded) return <StaticRuleTables languages={languages} findings={findings} byID={byID} severityOf={severityOf} />;
@@ -239,7 +239,7 @@ export function StaticDiagnosticReading({ languages, findings, byID, severityOf,
 }
 
 function StaticRuleTables({ languages, findings, byID, severityOf, skipEmpty = false }: {
-  languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
+  languages: Sections['staticAnalysis']['languages']; findings: Pick<Finding, 'evidence' | 'observations' | 'recheck'>[]; byID: Map<string, Observation>; severityOf: Map<string, string>;
   skipEmpty?: boolean;
 }) {
   const [value, set] = useState<string | null>(null);
@@ -260,16 +260,18 @@ function StaticRuleTables({ languages, findings, byID, severityOf, skipEmpty = f
       const candidates = g.observations.map(id => byID.get(id)!).sort((a, b) => severity(b) - severity(a) || rank(a) - rank(b));
       const o = candidates[0];
       const message = diagnosticDescription(g.analyzer, g.rule, o.message) ?? cutLine(o.message);
+      const rechecked = findings.filter(f => f.recheck && f.observations.some(id => g.observations.includes(id)));
       return {
         id: 'static-' + o.id,
         cells: [<><code>{g.rule}</code><br /><small>{g.analyzer}</small></>,
-          message, g.count,
+          <>{message}{rechecked.map((f, n) => <small key={n} className="d-block" data-recheck-line={f.recheck!.outcome}>{label(reportKo.recheck.outcome, f.recheck!.outcome)}</small>)}</>, g.count,
           g.severity ? <span className={'pill sev sev-' + (Object.hasOwn(reportKo.severity, g.severity) ? g.severity : 'unknown')}>{label(reportKo.severity, g.severity)}</span> : '—',
           <Place value={o.location} />],
         detail: () => <>
           <InspectionExcerpt place={o.location} excerpt={evidenceByObservation.get(o.id)} />
           {o.message && o.message.trim() !== message && !genericDiagnosticMessage(g.analyzer, g.rule, o.message) && <p>{o.message}</p>}
           <RelatedEvidence observation={o} />
+          {rechecked.map((f, n) => <StaticRecheckLines key={n} f={f} />)}
           {candidates.length > 1 && <details className="inspection-paths"><summary>{i.otherLocations(candidates.length - 1)}</summary>
             <ul className="plain">{candidates.slice(1).map(other => <li key={other.id}>{other.related?.length
               ? <details><summary>{other.path ?? i.noLocation}</summary><RelatedEvidence observation={other} /></details>

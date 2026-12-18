@@ -164,7 +164,7 @@ var (
 		"no_environment_gap": true, "no_tool_observations": true, "leads_not_offered": true, "no_leads": true,
 		"no_leads_resolved": true, "leads_replaced_by_exploration": true,
 		// A recheck slot with no candidate: no session made one.
-		"no_recheck_candidate": true,
+		"no_recheck_candidate": true, noStaticRecheckRow: true,
 	}
 )
 

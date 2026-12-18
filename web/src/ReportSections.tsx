@@ -239,6 +239,8 @@ function DirectReviewBlock({ d }: { d: DirectReview }) {
         <li>{x.sessions(d.sessions.planned, d.sessions.accepted)}</li>
         <li data-recheck-candidates={k.candidates}>{x.recheck(k.candidates, k.supported, k.refuted, k.inconclusive, k.not_rechecked + k.not_run)}</li>
         {k.runs_planned > 0 && <li>{x.runs(k.runs_planned, k.runs_answered)}</li>}
+        {d.static && <li data-static-recheck={d.static.rows}>{x.static(d.static.rows, d.static.supported, d.static.refuted, d.static.inconclusive, d.static.not_rechecked + d.static.not_run)}</li>}
+        {d.static && d.static.withheld > 0 && <li>{x.staticWithheld(d.static.withheld)}</li>}
       </ul>
       <h6>{x.listHeading}</h6>
       <Table compact head={[x.col.key, x.col.kind, x.col.outcome, x.col.time, x.col.tools, x.col.found]}

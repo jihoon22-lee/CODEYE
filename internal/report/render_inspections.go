@@ -469,6 +469,13 @@ func (v secView) staticTable(language StaticLanguage, obs map[string]Observation
 				detail.OtherDiagnostics = append(detail.OtherDiagnostics, v.staticDiagnosticDetail(other, excerpts[id], ""))
 			}
 		}
+		// The rows its recheck examined (StaticRecheckSince) say so in
+		// the detail, one line each; the tool's diagnostic stays as it was.
+		for _, f := range v.R.Findings {
+			if f.Recheck != nil && slices.ContainsFunc(f.ObservationIDs, func(id string) bool { return slices.Contains(g.ObservationIDs, id) }) && !aiFindings(v.R)[f.ID] {
+				detail.Notes = append(detail.Notes, v.staticRecheckNotes(f)...)
+			}
+		}
 		table.Rows = append(table.Rows, []secCell{code(g.Analyzer), code(g.Rule), txt(summary), num(g.Count), txt(lab(l, "severity", g.Severity)), code(location)})
 		table.Details = append(table.Details, detail)
 	}

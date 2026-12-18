@@ -585,6 +585,9 @@ func validateLedger(r Report, x *rules) error {
 		if (stage == record.StageSession || stage == record.StageRecheck) && n < DirectReviewSince {
 			return invalidf("direct review call in a builder %s revision", r.Builder.Version)
 		}
+		if staticRecheckSlot(c.TaskKey) && n < StaticRecheckSince {
+			return invalidf("static recheck call in a builder %s revision", r.Builder.Version)
+		}
 		if leads := c.Role == record.StageLeads; leads && n < LeadsSince {
 			return invalidf("lead follow-up call in a builder %s revision", r.Builder.Version)
 		}

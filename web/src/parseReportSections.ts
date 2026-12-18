@@ -417,10 +417,13 @@ export type DirectReview = {
   sessions: Record<'planned' | 'accepted' | 'completed' | 'time_limit' | 'failed' | 'cancelled' | 'recovery_required' | 'not_run', number>;
   recheck: Record<'candidates' | 'planned' | 'answered' | 'supported' | 'refuted' | 'inconclusive' | 'not_rechecked' | 'not_run' | 'runs_planned' | 'runs_answered' | 'runs_failed', number>;
   list: DirectSession[];
+  // The static analysis rows the recheck examined (builder 41); null without.
+  static: Record<'rows' | 'withheld' | 'planned' | 'answered' | 'supported' | 'refuted' | 'inconclusive' | 'not_rechecked' | 'not_run' | 'runs_planned' | 'runs_answered' | 'runs_failed', number> | null;
   coverage: { complete: boolean; inScope: number; read: number; searched: number; lines: number;
     files: { path: string; ranges: { start: number; end: number }[]; sessions: string[] }[]; notOpened: string[]; notOpenedFiles: number | null };
 };
 const SESSION_COUNTS = ['planned', 'accepted', 'completed', 'time_limit', 'failed', 'cancelled', 'recovery_required', 'not_run'] as const;
+const STATIC_COUNTS = ['rows', 'withheld', 'planned', 'answered', 'supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run', 'runs_planned', 'runs_answered', 'runs_failed'] as const;
 const RECHECK_COUNTS = ['candidates', 'planned', 'answered', 'supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run', 'runs_planned', 'runs_answered', 'runs_failed'] as const;
 
 function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview | null {
@@ -432,6 +435,7 @@ function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview
     path: { setting: str(p.setting), path: str(p.path), reason: str(p.reason) },
     sessions: pick(sess, SESSION_COUNTS),
     recheck: pick(k, RECHECK_COUNTS),
+    static: cr.static_recheck == null ? null : pick(object(cr.static_recheck), STATIC_COUNTS),
     list: array(cr.session_list, (v) => {
       const x = object(v);
       return { key: str(x.key), kind: str(x.kind), outcome: str(x.outcome), reason: x.reason === undefined ? null : str(x.reason), timeLimit: count(x.time_limit_seconds),
@@ -446,7 +450,8 @@ function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview
       notOpened: array(c.not_opened ?? [], str), notOpenedFiles: c.not_opened_files === undefined ? null : count(c.not_opened_files),
     },
   };
-  const s = out.sessions, r = out.recheck;
+  const s = out.sessions, r = out.recheck, o = out.static;
+  if (o && (builder < 41 || o.supported + o.refuted + o.inconclusive + o.not_rechecked + o.not_run !== o.rows || o.answered !== o.supported + o.refuted + o.inconclusive)) invalid();
   if (s.accepted !== s.completed + s.time_limit || s.completed + s.time_limit + s.failed + s.cancelled + s.recovery_required + s.not_run !== s.planned || out.list.length !== s.planned ||
     r.supported + r.refuted + r.inconclusive + r.not_rechecked + r.not_run !== r.candidates || r.answered !== r.supported + r.refuted + r.inconclusive ||
     out.coverage.files.length !== out.coverage.read || out.coverage.complete !== (out.coverage.notOpenedFiles !== null)) invalid();

@@ -265,6 +265,7 @@ export const reportKo = {
     questions: '다시 확인한 질문',
     refuting: '문제가 아니라는 근거로 든 줄',
     sessions: (keys: string[]) => `AI 코드 검토 ${keys.join(', ')}에서 찾음`,
+    cut: '도구 사용 한도에서 조사를 마침',
     modelValues: 'AI가 매긴 값',
   },
   merged: '같은 결함으로 합친 다른 검토 범위의 결과',
@@ -824,6 +825,9 @@ export const reportKo = {
       recheck: (candidates: number, supported: number, refuted: number, inconclusive: number, notDone: number) =>
         `찾은 문제 ${candidates}건: 문제 의심 ${supported} · 문제 아님 ${refuted} · 판단 보류 ${inconclusive} · 다시 확인 못 함 ${notDone}`,
       runs: (planned: number, answered: number) => `다시 확인 ${planned}번 중 ${answered}번 답함`,
+      static: (rows: number, supported: number, refuted: number, inconclusive: number, notDone: number) =>
+        `먼저 보일 정적 분석 결과 ${rows}건을 다시 확인함: 문제 의심 ${supported} · 문제 아님 ${refuted} · 판단 보류 ${inconclusive} · 다시 확인 못 함 ${notDone}`,
+      staticWithheld: (n: number) => `모델에 보내지 않는 파일의 정적 분석 결과 ${n}건은 자리에 그대로 둠`,
       listHeading: 'AI 코드 검토',
       col: { key: '순번', kind: '종류', outcome: '결과', time: '시간 한도', tools: '도구 사용', found: '찾은 문제' },
       kind: { code: '코드', documents: '문서와 코드', '': '—' } as Record<string, string>,

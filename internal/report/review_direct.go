@@ -70,6 +70,10 @@ type FindingRecheck struct {
 	RefutingEvidenceIDs []string `json:"refuting_evidence_ids"`
 	Questions           []string `json:"questions,omitempty"`
 	Sessions            []string `json:"sessions"`
+	// InvestigationCut: a run's answers ended on the session's tool budget
+	// and its conclusion stands on what it read by then
+	// (record.RecheckRun.AnswersBudgetCut; StaticRecheckSince).
+	InvestigationCut bool `json:"investigation_cut,omitempty"`
 }
 
 // ReviewPathChoice is the review path that ran and why: the setting
@@ -196,6 +200,9 @@ type directReview struct {
 	recheck  RecheckCounts
 	list     []DirectSession
 	coverage SessionCoverage
+	// static is the recheck of the static analysis rows (StaticRecheckSince);
+	// nil when the run planned none.
+	static *StaticRecheckCounts
 }
 
 // status is the AI review status of a direct run: performed when every
@@ -204,10 +211,16 @@ type directReview struct {
 // Candidates past the recheck limit are a limitation, not a part of the
 // status.
 func (d *directReview) status() (string, *string) {
-	return directStatus(d.sessions, d.recheck)
+	return directStatus(d.sessions, d.recheck, d.static)
 }
 
-func directStatus(s SessionCounts, k RecheckCounts) (string, *string) {
+// directStatus decides the status from the counts. A static recheck slot
+// is planned recheck work as a candidate slot is.
+func directStatus(s SessionCounts, k RecheckCounts, o *StaticRecheckCounts) (string, *string) {
+	if o != nil {
+		k.Planned += o.Planned
+		k.Answered += o.Answered
+	}
 	reason := func(x string) *string { return &x }
 	switch {
 	case s.Accepted == 0:
@@ -248,11 +261,13 @@ type directCandidate struct {
 // does nothing for a run without session tasks. entries are the snapshot's
 // included files and their SHA-256.
 func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, entries map[string]string) {
-	var sessionKeys, recheckKeys []string
+	var sessionKeys, recheckKeys, staticKeys []string
 	for k := range states {
 		if _, ok := record.SessionTask(k); ok {
 			sessionKeys = append(sessionKeys, k)
-		} else if _, ok := record.RecheckTask(k); ok {
+		} else if slot, ok := record.RecheckTask(k); ok && record.StaticSlot(slot) {
+			staticKeys = append(staticKeys, k)
+		} else if ok {
 			recheckKeys = append(recheckKeys, k)
 		}
 	}
@@ -261,6 +276,7 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 	}
 	sort.Strings(sessionKeys)
 	sort.Strings(recheckKeys)
+	sort.Strings(staticKeys)
 	d := &directReview{list: []DirectSession{}}
 	usable := func(st *taskState) *record.Record {
 		if st == nil || st.rejected || st.reviewResult == nil || st.reviewResult.Record == nil {
@@ -270,7 +286,7 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 	}
 	// The calls of every decoded record, as composeReviews lists the excerpt
 	// path's: a model request was made and cost something.
-	for _, k := range append(slices.Clone(sessionKeys), recheckKeys...) {
+	for _, k := range slices.Concat(sessionKeys, recheckKeys, staticKeys) {
 		st := states[k]
 		if st == nil || st.reviewResult == nil || st.reviewResult.Record == nil {
 			continue
@@ -449,11 +465,73 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 	// Planned slots that left no usable record planned their two runs.
 	d.recheck.RunsPlanned += (slotsWithoutRecord + notRunSlots) * record.RecheckRuns
 	d.recheck.Answered = d.recheck.Supported + d.recheck.Refuted + d.recheck.Inconclusive
-	d.coverage, r.Coverage.LLMExposedFiles = sessionCoverage(states, sessionKeys, recheckKeys, entries)
+	if len(staticKeys) > 0 {
+		d.static = composeStatic(r, states, limits, staticKeys, evidenceSHA)
+	}
+	d.coverage, r.Coverage.LLMExposedFiles = sessionCoverage(states, sessionKeys, slices.Concat(recheckKeys, staticKeys), entries)
 	if !d.coverage.Complete {
 		limits.add(LimSessionCoverageIncomplete)
 	}
 	r.direct = d
+}
+
+// recheckOf is what a usable recheck record did with the finding f: the
+// combined outcome (a slot ended cancelled or recovery_required is not
+// rechecked), the runs it planned and answered, whether the tool budget cut
+// an investigation, and for a refuted target the questions of the refuting
+// run and the lines it cited, which become f's counterevidence.
+func recheckOf(f *Finding, rec *record.Record, snapshot string, sha func(string) string) FindingRecheck {
+	rc := FindingRecheck{RefutingEvidenceIDs: []string{}, Sessions: []string{}}
+	k := rec.Recheck
+	rc.Outcome = k.Outcome
+	if !record.RecheckAnswered(k.Outcome) && k.Outcome != record.RecheckNotRun {
+		// cancelled and recovery_required are a slot without an answer.
+		rc.Outcome = RecheckOutcomeNotRechecked
+	}
+	rc.RunsPlanned = k.RunsPlanned
+	if k.SecondRunSkipped {
+		rc.RunsPlanned = 1
+	}
+	cited := map[string]record.Excerpt{}
+	for _, e := range rec.Evidence {
+		cited[e.ID] = e
+	}
+	for _, run := range k.Runs {
+		if run.Outcome != record.RunFailed {
+			rc.RunsDone++
+		}
+		if run.Outcome != record.RunRefuted || k.Outcome != record.RecheckRefuted {
+			continue
+		}
+		for _, c := range run.Citations {
+			e, ok := cited[c.EvidenceID]
+			if c.Valid && c.EvidenceID == "" {
+				// A valid citation longer than the record keeps as an
+				// excerpt (record.MaxCitedLines): its place, without code.
+				blob := sha(c.Path)
+				e, ok = record.Excerpt{ID: record.ExcerptID(rec.Snapshot, c.Path, blob, c.StartLine, c.EndLine), Path: c.Path, SHA256: blob,
+					Start: c.StartLine, End: c.EndLine, Kind: cmp.Or(record.SourceKind(c.Path), "document")}, blob != ""
+			}
+			if !ok || slices.Contains(rc.RefutingEvidenceIDs, e.ID) {
+				continue
+			}
+			rc.RefutingEvidenceIDs = append(rc.RefutingEvidenceIDs, e.ID)
+			if !slices.ContainsFunc(f.Evidence, func(x Evidence) bool { return x.ID == e.ID }) {
+				loc := Location{SnapshotID: snapshot, Path: e.Path, StartLine: e.Start, EndLine: e.End}
+				f.Evidence = append(f.Evidence, Evidence{ID: e.ID, Kind: directEvidenceKind(e.Kind), Description: "다시 확인에서 문제가 아니라는 근거로 든 줄", Location: &loc, BlobSHA256: e.SHA256})
+			}
+		}
+		if len(rc.Questions) == 0 {
+			for _, q := range run.Questions {
+				rc.Questions = append(rc.Questions, q.Text)
+			}
+		}
+	}
+	f.CounterevidenceIDs = append(f.CounterevidenceIDs, rc.RefutingEvidenceIDs...)
+	for _, run := range rec.Recheck.Runs {
+		rc.InvestigationCut = rc.InvestigationCut || run.AnswersBudgetCut
+	}
+	return rc
 }
 
 // recheckOrder is the candidates in the order the worker assigns recheck
@@ -541,52 +619,8 @@ func directFinding(snapshot string, x *directCandidate, sha func(string) string)
 	}
 	rc := FindingRecheck{RefutingEvidenceIDs: []string{}, Sessions: slices.Clone(x.slots)}
 	if x.rec != nil {
-		k := x.rec.Recheck
-		rc.Outcome = k.Outcome
-		if !record.RecheckAnswered(k.Outcome) && k.Outcome != record.RecheckNotRun {
-			// cancelled and recovery_required are a slot without an answer.
-			rc.Outcome = RecheckOutcomeNotRechecked
-		}
-		rc.RunsPlanned = k.RunsPlanned
-		if k.SecondRunSkipped {
-			rc.RunsPlanned = 1
-		}
-		cited := map[string]record.Excerpt{}
-		for _, e := range x.rec.Evidence {
-			cited[e.ID] = e
-		}
-		for _, run := range k.Runs {
-			if run.Outcome != record.RunFailed {
-				rc.RunsDone++
-			}
-			if run.Outcome != record.RunRefuted || k.Outcome != record.RecheckRefuted {
-				continue
-			}
-			for _, c := range run.Citations {
-				e, ok := cited[c.EvidenceID]
-				if c.Valid && c.EvidenceID == "" {
-					// A valid citation longer than the record keeps as an
-					// excerpt (record.MaxCitedLines): its place, without code.
-					blob := sha(c.Path)
-					e, ok = record.Excerpt{ID: record.ExcerptID(x.session.Snapshot, c.Path, blob, c.StartLine, c.EndLine), Path: c.Path, SHA256: blob,
-						Start: c.StartLine, End: c.EndLine, Kind: cmp.Or(record.SourceKind(c.Path), "document")}, blob != ""
-				}
-				if !ok || slices.Contains(rc.RefutingEvidenceIDs, e.ID) {
-					continue
-				}
-				rc.RefutingEvidenceIDs = append(rc.RefutingEvidenceIDs, e.ID)
-				if !slices.ContainsFunc(f.Evidence, func(x Evidence) bool { return x.ID == e.ID }) {
-					loc := Location{SnapshotID: snapshot, Path: e.Path, StartLine: e.Start, EndLine: e.End}
-					f.Evidence = append(f.Evidence, Evidence{ID: e.ID, Kind: directEvidenceKind(e.Kind), Description: "다시 확인에서 문제가 아니라는 근거로 든 줄", Location: &loc, BlobSHA256: e.SHA256})
-				}
-			}
-			if len(rc.Questions) == 0 {
-				for _, q := range run.Questions {
-					rc.Questions = append(rc.Questions, q.Text)
-				}
-			}
-		}
-		f.CounterevidenceIDs = append(f.CounterevidenceIDs, rc.RefutingEvidenceIDs...)
+		rc = recheckOf(&f, x.rec, snapshot, sha)
+		rc.Sessions = slices.Clone(x.slots)
 	}
 	b := FingerprintBasis{Producer: ProducerModel, Analyzer: AnalyzerReview, Rule: CauseCandidate + ":direct", Paths: paths}
 	// The candidate ID is equal for the same title and locations in every
@@ -753,22 +787,35 @@ func validDirectReview(r Report) error {
 	}
 	recheck := map[string]int{}
 	runsPlanned, runsDone, findings := 0, 0, 0
+	ai := aiFindings(r)
+	if err := validStaticRecheck(r, ai); err != nil {
+		return err
+	}
 	for _, f := range r.Findings {
 		x := f.Recheck
 		if x == nil {
 			continue
 		}
-		findings++
+		// A static analysis row's recheck (StaticRecheckSince): no
+		// session found it and its validation is the tool's.
+		static := !ai[f.ID]
+		if !static {
+			findings++
+		}
 		switch {
-		case !has || !slices.Contains(cr.FindingIDs, f.ID) || !strings.HasPrefix(f.ID, "review_sc_"):
+		case x.InvestigationCut && !builderAtLeast(r.Builder.Version, StaticRecheckSince):
+			return invalidf("finding %s recheck investigation cut before builder %d", f.ID, StaticRecheckSince)
+		case static && (len(x.Sessions) != 0 || strings.HasPrefix(f.ID, "review_")):
+			return invalidf("finding %s static recheck is invalid", f.ID)
+		case !static && (!has || !slices.Contains(cr.FindingIDs, f.ID) || !strings.HasPrefix(f.ID, "review_sc_")):
 			return invalidf("finding %s carries a recheck outside a direct review", f.ID)
-		case !slices.Contains(FindingRecheckOutcomes, x.Outcome) || f.Validation != recheckValidation(x.Outcome):
+		case !slices.Contains(FindingRecheckOutcomes, x.Outcome) || !static && f.Validation != recheckValidation(x.Outcome):
 			return invalidf("finding %s recheck outcome is invalid", f.ID)
 		case x.RunsPlanned < 0 || x.RunsPlanned > record.RecheckRuns || x.RunsDone < 0 || x.RunsDone > x.RunsPlanned ||
 			x.Outcome == RecheckOutcomeNotRun && x.RunsDone != 0 || x.Outcome == RecheckOutcomeRefuted && x.RunsDone == 0 || (x.Outcome == RecheckOutcomeSupported) && x.RunsDone != record.RecheckRuns:
 			return invalidf("finding %s recheck runs are invalid", f.ID)
 		case x.RefutingEvidenceIDs == nil || (len(x.RefutingEvidenceIDs) > 0) != (x.Outcome == RecheckOutcomeRefuted) && r.Export.IncludeCode ||
-			len(x.Questions) > 0 && (x.Outcome != RecheckOutcomeRefuted || !r.Export.IncludeCode) || len(x.Sessions) == 0:
+			len(x.Questions) > 0 && (x.Outcome != RecheckOutcomeRefuted || !r.Export.IncludeCode) || !static && len(x.Sessions) == 0:
 			return invalidf("finding %s recheck evidence is invalid", f.ID)
 		}
 		for _, id := range x.RefutingEvidenceIDs {
@@ -780,6 +827,9 @@ func validDirectReview(r Report) error {
 			if !slices.ContainsFunc(cr.SessionList, func(d DirectSession) bool { return d.Key == s }) {
 				return invalidf("finding %s names an unknown session", f.ID)
 			}
+		}
+		if static {
+			continue
 		}
 		recheck[x.Outcome]++
 		runsPlanned += x.RunsPlanned
@@ -808,7 +858,7 @@ func validDirectReview(r Report) error {
 	case cr.ReviewPath.Path != "direct" || cr.ReviewPath.Setting != "direct" && cr.ReviewPath.Setting != "auto" || !plainCodePattern.MatchString(cr.ReviewPath.Reason):
 		return invalidf("code_review.review_path is invalid")
 	}
-	if status, reason := directStatus(s, k); r.Coverage.AIReview.Status != AIReviewNotRequested &&
+	if status, reason := directStatus(s, k, cr.StaticRecheck); r.Coverage.AIReview.Status != AIReviewNotRequested &&
 		(r.Coverage.AIReview.Status != status || deref(r.Coverage.AIReview.Reason) != deref(reason)) {
 		return invalidf("ai_review status does not follow the direct review counts")
 	}
@@ -874,14 +924,45 @@ func recheckText(l Locale, f Finding) string {
 	return lab(l, "recheck", f.Recheck.Outcome) + " · " + recheckDetail(l, *f.Recheck)
 }
 
-// recheckDetail is the runs that answered and the reviews that found it.
+// recheckDetail is the runs that answered, whether the tool budget ended an
+// investigation, and the reviews that found it (none for a static analysis
+// row, which a tool found).
 func recheckDetail(l Locale, x FindingRecheck) string {
 	parts := []string{}
 	if x.RunsPlanned > 0 {
 		parts = append(parts, tf(l, "finding.recheck_runs", x.RunsPlanned, x.RunsDone))
 	}
-	parts = append(parts, tf(l, "finding.recheck_sessions", strings.Join(x.Sessions, ", ")))
+	if x.InvestigationCut {
+		parts = append(parts, l.Label("finding.recheck_cut"))
+	}
+	if len(x.Sessions) > 0 {
+		parts = append(parts, tf(l, "finding.recheck_sessions", strings.Join(x.Sessions, ", ")))
+	}
 	return strings.Join(parts, " · ")
+}
+
+// staticRecheckNotes are the lines of a static analysis row's recheck in
+// its detail: the outcome with the runs, the questions of a refuting run
+// and the lines it cited.
+func (v secView) staticRecheckNotes(f Finding) []inspectionNote {
+	x := f.Recheck
+	if x == nil {
+		return nil
+	}
+	l := v.L
+	notes := []inspectionNote{{Label: lab(l, "recheck", x.Outcome), Text: recheckDetail(l, *x)}}
+	for _, q := range x.Questions {
+		notes = append(notes, inspectionNote{Label: l.Label("finding.recheck_questions"), Text: q})
+	}
+	for _, e := range f.Evidence {
+		if !slices.Contains(x.RefutingEvidenceIDs, e.ID) || e.Location == nil {
+			continue
+		}
+		loc := &ObservationLocation{Path: e.Location.Path, StartLine: e.Location.StartLine, EndLine: e.Location.EndLine}
+		source := v.inspectionCitation(loc, e.Excerpt)
+		notes = append(notes, inspectionNote{Label: l.Label("finding.recheck_refuting"), Source: &source})
+	}
+	return notes
 }
 
 // recheckQuestions are the questions of the run that refuted a direct
@@ -906,6 +987,12 @@ func directParts(l Locale, c CodeReviewSection) []secPart {
 		tf(l, "direct.recheck", k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)}
 	if k.RunsPlanned > 0 {
 		paras = append(paras, tf(l, "direct.runs", k.RunsPlanned, k.RunsAnswered))
+	}
+	if o := c.StaticRecheck; o != nil {
+		paras = append(paras, tf(l, "direct.static", o.Rows, o.Supported, o.Refuted, o.Inconclusive, o.NotRechecked+o.NotRun))
+		if o.Withheld > 0 {
+			paras = append(paras, tf(l, "direct.static_withheld", o.Withheld))
+		}
 	}
 	list := &secTable{Head: []string{l.Label("direct.col.key"), l.Label("direct.col.kind"), l.Label("direct.col.outcome"), l.Label("direct.col.time"),
 		l.Label("direct.col.tools"), l.Label("direct.col.found")}}

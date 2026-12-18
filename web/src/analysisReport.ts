@@ -77,14 +77,16 @@ export type Finding = {
   // the sessions that found it.
   recheck?: FindingRecheck;
 };
-export type FindingRecheck = { outcome: string; runsDone: number; runsPlanned: number; refuting: string[]; questions: string[]; sessions: string[] };
+export type FindingRecheck = { outcome: string; runsDone: number; runsPlanned: number; refuting: string[]; questions: string[]; sessions: string[]; investigationCut: boolean };
 const RECHECK_OUTCOMES = ['supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run'];
 function findingRecheck(v: unknown, builder: unknown): FindingRecheck {
   const x = object(v);
   const outcome = str(x.outcome);
   if (!(typeof builder === 'string' && Number(builder) >= 40) || !RECHECK_OUTCOMES.includes(outcome)) invalid();
+  // A cut investigation is stated from builder 41 (docs/REPORT.md#정적-분석-결과-다시-확인).
+  if (x.investigation_cut !== undefined && (x.investigation_cut !== true || Number(builder) < 41)) invalid();
   return { outcome, runsDone: count(x.runs_done), runsPlanned: count(x.runs_planned), refuting: array(x.refuting_evidence_ids, str),
-    questions: array(x.questions ?? [], str), sessions: array(x.sessions, str) };
+    questions: array(x.questions ?? [], str), sessions: array(x.sessions, str), investigationCut: x.investigation_cut === true };
 }
 export type MergedFinding = {
   id: string;

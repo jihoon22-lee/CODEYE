@@ -264,6 +264,13 @@ func TestCommentShowsTheDirectReview(t *testing.T) {
 			t.Errorf("comment lacks %q:\n%s", want, body)
 		}
 	}
+	// TC-1571: the static analysis rows the recheck examined, one line.
+	r.CodeReview.StaticRecheck = &report.StaticRecheckCounts{Rows: 4, Planned: 4, Answered: 3, Supported: 1, Refuted: 1, Inconclusive: 1, NotRechecked: 1}
+	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); !strings.Contains(body,
+		"- 먼저 보일 정적 분석 결과 4건을 다시 확인함: 문제 의심 1 · 참고(다시 확인: 문제 아님 1 · 판단 보류 1) · 다시 확인 못 함 1\n") {
+		t.Errorf("comment lacks the static recheck line:\n%s", body)
+	}
+	r.CodeReview.StaticRecheck = nil
 	// No review ended with a result: no count line beside the area dash.
 	r.CodeReview.Sessions = &report.SessionCounts{Planned: 2, Failed: 2}
 	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); strings.Contains(body, "AI 코드 검토가 찾은 문제") {
