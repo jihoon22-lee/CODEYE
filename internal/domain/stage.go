@@ -47,6 +47,9 @@ const (
 	// ReasonNoRecheckCandidate: a recheck slot past the run's candidates
 	// (docs/REVIEW.md#후보-다시-확인).
 	ReasonNoRecheckCandidate = "no_recheck_candidate"
+	// ReasonNoStaticRecheckRow: a static recheck slot past the run's static
+	// analysis results on the default list (docs/REVIEW.md#정적-분석-결과-다시-확인).
+	ReasonNoStaticRecheckRow = "no_static_recheck_row"
 	// Lead follow-ups that made no call (docs/REVIEW.md#단서-후속-조사):
 	// ReasonLeadsNotOffered, the investigate request held its whole scope and
 	// offered no leads; ReasonNoLeads, it offered leads and the investigation
@@ -112,7 +115,7 @@ func SkipKeepsStage(reason string) bool {
 // and unreadable inputs are not in this set.
 func NothingToReview(reason string) bool {
 	switch reason {
-	case ReasonNoDocuments, ReasonNoToolObservations, ReasonNoEnvironmentGap, ReasonNoReviewScope, ReasonNoRecheckCandidate:
+	case ReasonNoDocuments, ReasonNoToolObservations, ReasonNoEnvironmentGap, ReasonNoReviewScope, ReasonNoRecheckCandidate, ReasonNoStaticRecheckRow:
 		return true
 	}
 	return LeadsNotRun(reason) && reason != ReasonLeadsNotAdmitted

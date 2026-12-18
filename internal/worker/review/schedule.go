@@ -174,6 +174,22 @@ func WithSchedule(ctx context.Context, s *Schedule) context.Context {
 	return context.WithValue(ctx, scheduleKey{}, s.ledger)
 }
 
+// plannedSessions is the number of direct review sessions the attempt's
+// plan holds, read from the schedule's task keys; ok is false without a
+// schedule or without a planned session.
+func plannedSessions(ctx context.Context) (n int, ok bool) {
+	l := ledgerOf(ctx)
+	if l == nil {
+		return 0, false
+	}
+	for k := range l.unitOf {
+		if _, ok := record.SessionTask(k); ok {
+			n++
+		}
+	}
+	return n, n > 0
+}
+
 func ledgerOf(ctx context.Context) *callLedger {
 	if ctx == nil {
 		return nil

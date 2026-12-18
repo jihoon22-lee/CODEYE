@@ -78,14 +78,21 @@ func rankOf(sev string) int {
 // the distinct candidates of the accepted ones in recheck order, with the
 // upstream entry of every planned session.
 func (s *roleStage) recheckItems() ([]recheckItem, []record.Upstream, error) {
-	layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
-	if err != nil {
-		return nil, nil, err
+	// The schedule holds the plan's session tasks; only a run without one
+	// (sequential execution) computes the layout again, which reads the
+	// snapshot's files.
+	sessions, ok := plannedSessions(s.ctx)
+	if !ok {
+		layout, err := sessionLayout(s.ctx, s.j, s.h.secondary())
+		if err != nil {
+			return nil, nil, err
+		}
+		sessions = len(layout.sessions)
 	}
 	var items []recheckItem
 	ups := []record.Upstream{}
 	seen := map[string]bool{}
-	for i := range layout.sessions {
+	for i := range sessions {
 		slot := record.SessionSlot(i)
 		task := record.TaskSessionPrefix + slot
 		u := record.Upstream{Source: task}
@@ -223,7 +230,10 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 	}
 	k := slotIndex(slot)
 	items, ups, err := s.recheckItems()
-	if err != nil {
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		return result(domain.TaskCancelled, "cancelled")
+	case err != nil:
 		return result(domain.TaskFailed, "review_input_unavailable")
 	}
 	if k >= len(items) {
@@ -250,7 +260,10 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 		s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckOverLimit)
 	}
 	start, err := s.recheckStarted()
-	if err != nil {
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		return result(domain.TaskCancelled, "cancelled")
+	case err != nil:
 		return result(domain.TaskFailed, "review_input_unavailable")
 	}
 	if time.Since(start) > RecheckWallTime {
@@ -271,7 +284,7 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 			if run.cleanup == executor.CleanupUncertain {
 				cleanup = executor.CleanupUncertain
 			}
-			if !run.transient || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
+			if run.class != failureTransient || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
 				break
 			}
 		}
@@ -283,9 +296,16 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 		if cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
 			break
 		}
+		if run.rec.AnswersBudgetCut {
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckAnswersBudgetCut)
+		}
 		if n == 1 && run.rec.Outcome == record.RunRefuted {
 			s.rec.Recheck.SecondRunSkipped = true
 			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckSecondRunSkipped)
+			break
+		}
+		// Run 2 would fail the same way: it is not started.
+		if run.rec.Outcome == record.RunFailed && run.class == failureRepeating {
 			break
 		}
 	}
@@ -311,15 +331,42 @@ func slotIndex(slot string) int {
 }
 
 // recheckRun is one try of one run: its record entry, its calls, the cited
-// excerpts of a refutation, its cleanup and whether it failed for a
-// transient cause (a provider failure TransientFailure admits or a time
-// limit) and may be tried once more.
+// excerpts of a refutation, its cleanup and the class of its failure.
 type recheckRun struct {
-	rec       record.RecheckRun
-	calls     []record.Call
-	evidence  []record.Excerpt
-	cleanup   executor.Cleanup
-	transient bool
+	rec      record.RecheckRun
+	calls    []record.Call
+	evidence []record.Excerpt
+	cleanup  executor.Cleanup
+	class    failureClass
+}
+
+// failureClass says what a failed run allows next. A transient failure (a
+// provider failure opencode.TransientFailure admits: a rate limit, a time
+// limit, a provider that failed on its side) is tried once more. A repeating
+// one (repeatingFailure: the settings, the credentials, the instructions or a
+// session that could not be opened) would fail run 2 the same way, so run 2
+// is not started. Any other failure is the model's behaviour (no questions,
+// an answer that could not be read, no tool use, the tool budget): it is not
+// tried again, and run 2 still runs.
+type failureClass int
+
+const (
+	failureModel failureClass = iota
+	failureTransient
+	failureRepeating
+)
+
+// repeatingFailure reports a failure code run 2 would end with again.
+func repeatingFailure(reply opencode.Reply, code string) bool {
+	switch code {
+	case "review_input_unavailable", "review_instructions_invalid", "model_not_configured", opencode.ReasonAuthFailed, opencode.ReasonModelNotFound,
+		opencode.ReasonConfigurationUnusable, opencode.ReasonEndpointNotConfigured, opencode.ReasonModelNameInvalid, opencode.ReasonCompatibilityUnsupported,
+		opencode.ReasonInvalidShare, opencode.ReasonExplorationUnavailable:
+		return true
+	}
+	// A provider answer that is not transient (an authentication failure, a
+	// model the provider does not serve, a refused request, a quota).
+	return opencode.ProviderReason(reply.Reason) && !opencode.TransientFailure(reply)
 }
 
 // recheckRun runs one try of run n: the question call, then the answers and
@@ -337,7 +384,13 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	}
 	fail := func(reply opencode.Reply, code string) recheckRun {
 		out.rec.Outcome, out.rec.Answered, out.rec.Failure = record.RunFailed, "", code
-		out.transient = opencode.TransientFailure(reply) || reply.Reason == opencode.ReasonExplorationBudget
+		switch {
+		case code == "cancelled" || code == "recovery_required":
+		case opencode.TransientFailure(reply):
+			out.class = failureTransient
+		case repeatingFailure(reply, code):
+			out.class = failureRepeating
+		}
 		return out
 	}
 	send := func(sess ReviewSession, m opencode.Message, step string) opencode.Reply {
@@ -421,6 +474,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		return fail(a, stopped())
 	case limitReached(a.Reason):
 		out.rec.AnswersCut = true
+		out.rec.AnswersBudgetCut = a.Reason == opencode.ReasonExplorationBudget
 		compare, limit = texts.answersLimit, RecheckFollowupTime
 	case a.Reason != "":
 		return fail(a, failureCode(a.Reason, "model_unavailable"))
@@ -451,6 +505,11 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		return fail(c, failureCode(c.Reason, "model_unavailable"))
 	case !ok:
 		return fail(c, reasonRecheckUnparsed)
+	}
+	// An answer of a session that never read, searched or listed is no
+	// answer, whatever its conclusion line says.
+	if c := state.Summary().Counts; c.Reads+c.Searches+c.Lists == 0 {
+		return fail(opencode.Reply{}, record.RecheckNoToolUse)
 	}
 	out.rec.Answered = word
 	out.rec.ReasonText = reasonText(said[len(said)-1])

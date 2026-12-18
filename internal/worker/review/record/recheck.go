@@ -23,10 +23,11 @@ import (
 const (
 	StageRecheck = "recheck"
 	// TaskRecheckPrefix starts the key of a recheck task; the slot is
-	// r001..r030.
+	// r001..r030 for the direct review's candidates and o001..o030 for the
+	// static analysis results the report shows first.
 	TaskRecheckPrefix = "review." + StageRecheck + "."
-	// MaxRecheckSlots bounds the targets one run rechecks; the rest are
-	// not run (Recheck.Candidates says how many there were).
+	// MaxRecheckSlots bounds the targets of each kind one run rechecks; the
+	// rest are not run (Recheck.Candidates says how many there were).
 	MaxRecheckSlots = 30
 	// RecheckRuns is the independent runs planned for each target.
 	RecheckRuns = 2
@@ -47,7 +48,8 @@ const (
 const (
 	// RecheckTargetCandidate: a candidate of a direct review session.
 	RecheckTargetCandidate = "candidate"
-	// RecheckTargetObservation: a static analysis result (not planned yet).
+	// RecheckTargetObservation: a static analysis result on the report's
+	// default list (docs/REVIEW.md#정적-분석-결과-다시-확인, A188).
 	RecheckTargetObservation = "observation"
 )
 
@@ -130,6 +132,13 @@ const (
 	// LimRecheckSecondRunSkipped: run 1 refuted with a valid citation, so
 	// run 2 was not sent.
 	LimRecheckSecondRunSkipped = "recheck_second_run_skipped"
+	// LimRecheckAnswersBudgetCut: a run's answers step ended on the
+	// session's tool budget (RecheckRun.AnswersBudgetCut); its conclusion
+	// counts, but the investigation was cut.
+	LimRecheckAnswersBudgetCut = "recheck_answers_budget_cut"
+	// RecheckNoToolUse: the failure of a run whose answering session never
+	// read, searched or listed; whatever it concluded is not an answer.
+	RecheckNoToolUse = "recheck_no_tool_use"
 )
 
 // RecheckTarget is what a recheck examines: a candidate (Kind candidate,
@@ -189,8 +198,11 @@ type RecheckCitation struct {
 // of a failed run, or RecheckCitationInvalid on an undetermined run that
 // answered refuted. Retried: the run was tried once more after a transient
 // failure (the calls of both tries are in the record). AnswersCut: the
-// answers step hit its limit and the comparison carried the answers-limit
-// text. Followups are the follow-up steps the run sent, in order.
+// answers step hit its limit (its time, or with AnswersBudgetCut the
+// session's tool budget) and the comparison carried the answers-limit text.
+// A run whose session never read, searched or listed is failed
+// (RecheckNoToolUse) whatever it answered. Followups are the follow-up
+// steps the run sent, in order.
 // QuestionCount is the question lines of the question call's last answer;
 // Questions those of them the record keeps (screened, bounded).
 // CitationsWithheld counts citations not kept (a path the record cannot
@@ -202,6 +214,7 @@ type RecheckRun struct {
 	Failure           string            `json:"failure,omitempty"`
 	Retried           bool              `json:"retried,omitempty"`
 	AnswersCut        bool              `json:"answers_cut,omitempty"`
+	AnswersBudgetCut  bool              `json:"answers_budget_cut,omitempty"`
 	Followups         []string          `json:"followups"`
 	QuestionCount     int               `json:"question_count"`
 	Questions         []RecheckQuestion `json:"questions"`
@@ -229,12 +242,19 @@ type Recheck struct {
 }
 
 var (
-	recheckKey     = regexp.MustCompile(`^r0(0[1-9]|[12][0-9]|30)$`)
+	recheckKey     = regexp.MustCompile(`^[ro]0(0[1-9]|[12][0-9]|30)$`)
 	observationKey = observationID
 )
 
-// RecheckSlot is the slot key of recheck i (0-based): r001..r030.
+// RecheckSlot is the slot key of candidate recheck i (0-based): r001..r030.
 func RecheckSlot(i int) string { return fmt.Sprintf("r%03d", i+1) }
+
+// StaticRecheckSlot is the slot key of static recheck i (0-based):
+// o001..o030.
+func StaticRecheckSlot(i int) string { return fmt.Sprintf("o%03d", i+1) }
+
+// StaticSlot reports a slot of the static recheck.
+func StaticSlot(slot string) bool { return strings.HasPrefix(slot, "o") }
 
 // RecheckTask reports a recheck task key and its slot.
 func RecheckTask(key string) (string, bool) {
@@ -308,6 +328,9 @@ func validateRecheck(r Record, want Expect) error {
 	if err := checkRecheckTarget(k.Target, r.Upstream); err != nil {
 		return err
 	}
+	if StaticSlot(k.Slot) != (k.Target.Kind == RecheckTargetObservation) {
+		return invalid("recheck slot of another target kind")
+	}
 	answered := RecheckAnswered(k.Outcome)
 	switch {
 	case answered && (r.Outcome != OutcomeAccepted || r.FailureReason != "" || k.Reason != ""):
@@ -337,13 +360,18 @@ func validateRecheck(r Record, want Expect) error {
 		cited[e.ID] = e
 	}
 	used := map[string]bool{}
+	budgetCut := false
 	for i, run := range k.Runs {
+		budgetCut = budgetCut || run.AnswersBudgetCut
 		if err := checkRecheckRun(run, i+1, want, cited, used); err != nil {
 			return err
 		}
 	}
 	if len(used) != len(cited) {
 		return invalid("recheck evidence not cited")
+	}
+	if budgetCut != slices.Contains(r.Limitations, LimRecheckAnswersBudgetCut) {
+		return invalid("recheck answers budget limitation")
 	}
 	return checkRecheckCalls(r)
 }
@@ -405,6 +433,10 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 		return invalid("recheck reason text")
 	case !validSessionTools(run.Tools) || run.Tools.Submissions != 0:
 		return invalid("recheck tool summary")
+	case run.AnswersBudgetCut && !run.AnswersCut:
+		return invalid("recheck answers cut")
+	case run.Outcome != RunFailed && run.Tools.Reads+run.Tools.Searches+run.Tools.Lists == 0:
+		return invalid("recheck answer without tool use")
 	}
 	last := -1
 	for _, f := range run.Followups {
@@ -511,8 +543,10 @@ func checkRecheckCalls(r Record) error {
 			return invalid("request digest")
 		}
 	}
+	// A run without calls failed before it could send one (its session
+	// could not be opened).
 	for _, run := range r.Recheck.Runs {
-		if !slices.ContainsFunc(r.Calls, func(c Call) bool { return c.Run == run.Run }) {
+		if run.Outcome != RunFailed && !slices.ContainsFunc(r.Calls, func(c Call) bool { return c.Run == run.Run }) {
 			return invalid("recheck run without calls")
 		}
 	}

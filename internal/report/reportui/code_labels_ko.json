@@ -755,7 +755,11 @@
     "recheck_run_failed": "다시 확인 실행이 답을 내지 못해 후보를 판단하지 못함 (실패)",
     "recheck_no_questions": "질문 만들기 호출이 형식에 맞는 질문을 내지 않음 (실패)",
     "recheck_answer_unparsed": "다시 확인 답에서 결론 줄을 읽지 못함 (실패)",
-    "refutation_citation_invalid": "반박 답의 인용이 그 실행이 읽은 코드와 맞지 않아 판단 보류로 둠 (참고)"
+    "refutation_citation_invalid": "반박 답의 인용이 그 실행이 읽은 코드와 맞지 않아 판단 보류로 둠 (참고)",
+    "recheck_no_tool_use": "다시 확인 실행이 코드를 읽거나 검색하지 않아 답을 받지 않음 (실패)",
+    "recheck_answers_budget_cut": "다시 확인 실행이 도구 호출 예산에 닿아 조사를 줄이고 결론을 냄 (참고)",
+    "review_path_no_session": "직접 검토로 정했지만 세션이 읽을 소스나 문서가 없어 발췌 검토로 함 (참고)",
+    "no_static_recheck_row": "다시 확인할 정적 분석 결과가 이 순번까지 없음 (건너뜀)"
   },
   "reference": {
     "test_or_example_code": "테스트·예제 코드",

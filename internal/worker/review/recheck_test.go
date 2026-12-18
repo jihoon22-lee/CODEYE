@@ -463,6 +463,10 @@ func TestRecheckObservationTarget(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	r.Recheck.Target = record.RecheckTarget{Kind: record.RecheckTargetObservation, Task: "go-vet", ObservationID: "obs_" + strings.Repeat("0", 20), RecordSHA256: digest, Severity: "low"}
 	r.Upstream = append(r.Upstream, record.Upstream{Source: "go-vet", State: record.UpstreamAccepted, SHA256: digest})
+	if err := record.Validate(r, expectStage(j, record.StageRecheck)); err == nil {
+		t.Fatal("an observation target on a candidate slot")
+	}
+	r.Recheck.Slot = "o001"
 	if err := record.Validate(r, expectStage(j, record.StageRecheck)); err != nil {
 		t.Fatal(err)
 	}

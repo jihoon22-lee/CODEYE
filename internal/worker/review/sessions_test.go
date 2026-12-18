@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,6 +45,8 @@ type sessionCaller struct {
 	texts []string
 	// auto, when set, answers every message past the script by its text.
 	auto func(m opencode.Message) sessionStep
+	// failOpen makes the n-th session (0-based) fail to open.
+	failOpen map[int]bool
 }
 
 func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Request) opencode.Reply {
@@ -61,6 +64,9 @@ func (c *sessionCaller) OpenReviewSession(_ executor.Runner, _, _, role string, 
 	defer c.mu.Unlock()
 	n := c.opened
 	c.opened++
+	if c.failOpen[n] {
+		return nil, errors.New("session could not be opened")
+	}
 	var steps []sessionStep
 	if n < len(c.script) {
 		steps = c.script[n]

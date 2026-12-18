@@ -368,7 +368,12 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: s.role, Outcome: record.OutcomeAccepted, Upstream: upstream,
 		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: []string{}, Calls: []record.Call{},
 		ReviewOptions: s.optionNames()}
-	if choice, sc := s.h.pathChoice(s.j); sc != nil && choice.Setting == opencode.ReviewPathAuto {
+	switch choice, sc := s.h.pathChoice(s.j); {
+	case sc != nil && choice.Direct():
+		// The direct path was chosen but Plan found nothing a session could
+		// read and planned these roles: the record says so.
+		s.rec.Limitations = addLim(s.rec.Limitations, reasonPathNoSession)
+	case sc != nil && choice.Setting == opencode.ReviewPathAuto:
 		// auto chose the excerpt path: the record says why.
 		s.rec.Limitations = addLim(s.rec.Limitations, choice.Reason)
 	}
