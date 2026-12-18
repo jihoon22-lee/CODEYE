@@ -48,14 +48,13 @@ type StaticRecheckCounts struct {
 	RunsFailed   int `json:"runs_failed"`
 }
 
-// noStaticRecheckRow is the skip reason of a static slot past the rows.
-const noStaticRecheckRow = "no_static_recheck_row"
-
 // composeStatic binds the static slots' records to the report's tool
 // findings and counts them. A record binds when it targets an observation,
 // its record_sha256 is the digest of the analyzer task's accepted
 // observations artifact, the observation is one of that task's in this
-// report, and the tool finding holding it has no recheck yet. The finding
+// report and a static analysis diagnostic (not a secret or a measurement),
+// and the tool finding holding it has no recheck yet. A run whose static
+// slots all found no row gets no counts (nil). The finding
 // then carries the recheck (recheckOf); gradeResults places it.
 func composeStatic(r *Report, states map[string]*taskState, limits *stringSet, keys []string, sha func(string) string) *StaticRecheckCounts {
 	obs := make(map[string]Observation, len(r.Observations))
@@ -75,7 +74,7 @@ func composeStatic(r *Report, states map[string]*taskState, limits *stringSet, k
 	c := &StaticRecheckCounts{}
 	for _, k := range keys {
 		st := states[k]
-		if st.facts.Status == string(domain.TaskSkippedPolicy) && deref(st.facts.Reason) == noStaticRecheckRow {
+		if st.facts.Status == string(domain.TaskSkippedPolicy) && deref(st.facts.Reason) == domain.ReasonNoStaticRecheckRow {
 			continue
 		}
 		c.Planned++
@@ -98,7 +97,7 @@ func composeStatic(r *Report, states map[string]*taskState, limits *stringSet, k
 		o, held := obs[t.ObservationID]
 		f := owner[t.ObservationID]
 		up := states[t.Task]
-		if t.Kind != record.RecheckTargetObservation || !held || o.TaskKey != t.Task || f == nil || f.Recheck != nil ||
+		if t.Kind != record.RecheckTargetObservation || !held || o.TaskKey != t.Task || ObservationArea(o) != AreaStatic || o.Metric != nil || f == nil || f.Recheck != nil ||
 			up == nil || up.rejected || up.decodedSHA[analysis.MediaObservations] != t.RecordSHA256 {
 			limits.add(LimReviewLineage + ":" + k)
 			st.lineageRejected = true
@@ -127,6 +126,11 @@ func composeStatic(r *Report, states map[string]*taskState, limits *stringSet, k
 				c.RunsFailed++
 			}
 		}
+	}
+	if c.Planned == 0 {
+		// Every slot found no row: nothing was rechecked and no record
+		// says how many rows were withheld.
+		return nil
 	}
 	c.Rows = max(c.Rows, c.Planned)
 	c.NotRun += c.Rows - c.Planned

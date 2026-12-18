@@ -119,9 +119,9 @@ When Read fails the handle stays open\.
 | 도구가 보고한 항목 | 6 |
 | 소스 위치를 확인하지 못한 항목 | 0 |
 | 전체 발견 | 7 |
-| 먼저 확인할 항목 | 1 |
-| 판단 보류·미검토 후보 | 6 |
-| 문제 아님 | 0 |
+| 먼저 확인할 항목 | 2 |
+| 판단 보류·미검토 후보 | 4 |
+| 문제 아님 | 1 |
 
 ### 분석 종류별 상태
 
@@ -129,7 +129,7 @@ When Read fails the handle stays open\.
 |---|---|---|
 | 환경 | · 단계 기록 없음 | 분석 대상 모듈 0 · 선언 요구 0 · 충족 0 · 불일치 0 · 판단 불가 0 · AI 해석 메모 0 |
 | 문서 | · 단계 기록 없음 | 발견 문서 0 · 읽은 문서 0 · 읽지 않은 문서 0 · 문서 없는 모듈 0 · 계약 0 · 충돌 0 · 질문 0 · 지침 메모 0 |
-| 전체 분석기 작업 집계 \(구조·중복 및 비밀 탐지 포함\) | · 단계 기록 없음 | 분석 작업 1 · 성공 1 · 성공하지 않음 0 · 진단 6 · 발견 6 · 먼저 확인 0 · 남은 후보 6 |
+| 전체 분석기 작업 집계 \(구조·중복 및 비밀 탐지 포함\) | · 단계 기록 없음 | 분석 작업 1 · 성공 1 · 성공하지 않음 0 · 진단 6 · 발견 6 · 먼저 확인 1 · 남은 후보 4 |
 | 구조·중복 | · 단계 기록 없음 | 측정 작업 0 · 기준 초과 측정 0 · 지표 종류 0 |
 | 비밀정보 | · 단계 기록 없음 | 탐지 작업 0 · 탐지 0 · 파일 0 |
 | AI 코드 검토 | · 단계 기록 없음 | 모델 호출 8 · 발견 1 · 먼저 확인 1 · 남은 후보 0 · 문제 아님 0 |
@@ -137,7 +137,9 @@ When Read fails the handle stays open\.
 
 ### 추가 확인 기록
 
-- 판단 보류·미검토 AI 후보가 6개 있습니다\.
+- 먼저 확인할 항목이 1건 있습니다\.
+  [보기](#static_analysis)
+- 판단 보류·미검토 AI 후보가 4개 있습니다\.
   [보기](#static_analysis)
 
 </details>
@@ -213,14 +215,14 @@ AI 해석 없음\: 이 역할의 작업이 계획되지 않음 \(미실행\)\.
 | 성공하지 않음 | 0 |
 | 진단 | 6 |
 | 발견 | 6 |
-| 먼저 확인 | 0 |
-| 남은 후보 | 6 |
+| 먼저 확인 | 1 |
+| 남은 후보 | 4 |
 
 </details>
 
 | 도구 | 규칙 | 메시지 | 수 | 심각도 | 위치 | 상세 |
 |---|---|---|---|---|---|---|
-| `go.vet` | `printf` | fmt\.Printf format \%d has arg \"x\" of wrong type string | 1 | 보통 | `bad/bad.go:12-12` | [상세 보기](#static-detail-obs_8352168de05d1b2815a3) |
+| `go.vet` | `printf` | fmt\.Printf format \%d has arg \"x\" of wrong type string · 다시 확인\: 문제 의심 | 1 | 보통 | `bad/bad.go:12-12` | [상세 보기](#static-detail-obs_8352168de05d1b2815a3) |
 | `go.vet` | `unusedresult` | result of fmt\.Sprintf call not used | 1 | 보통 | `bad/bad.go:11-11` | [상세 보기](#static-detail-obs_aaaaaaaaaaaaaaaaaaaa) |
 
 <a id="static-detail-obs_8352168de05d1b2815a3"></a>
@@ -252,7 +254,7 @@ AI 해석 없음\: 이 역할의 작업이 계획되지 않음 \(미실행\)\.
 
 | 도구 | 규칙 | 메시지 | 수 | 심각도 | 위치 | 상세 |
 |---|---|---|---|---|---|---|
-| `go.vet` | `copylocks` | Copy passes lock by value\: example\.test/probe/bad\.T contains sync\.Mutex | 2 | 높음 | `bad/bad.go:10-10` | [상세 보기](#static-detail-obs_67f58fb65302db399bb2) |
+| `go.vet` | `copylocks` | Copy passes lock by value\: example\.test/probe/bad\.T contains sync\.Mutex · 다시 확인\: 판단 보류 · 다시 확인\: 문제 아님 | 2 | 높음 | `bad/bad.go:10-10` | [상세 보기](#static-detail-obs_67f58fb65302db399bb2) |
 | `go.vet` | `printf` | fmt\.Printf format \%s has arg 1 of wrong type int | 2 | 낮음 | `bad/bad_test.go:8-8` | [상세 보기](#static-detail-obs_bc956c2ff583a31b30fe) |
 
 <a id="static-detail-obs_67f58fb65302db399bb2"></a>
@@ -262,9 +264,9 @@ AI 해석 없음\: 이 역할의 작업이 계획되지 않음 \(미실행\)\.
 
 `bad/bad.go:10-10`
 
-**다시 확인\: 판단 보류** 확인 2번 중 2번 답함 · 도구 사용 한도에서 조사를 마침
+**다시 확인\: 판단 보류** return copies lock value\: example\.test/probe/bad\.T contains sync\.Mutex · 확인 2번 중 2번 답함 · 도구 사용 한도에서 조사를 마침
 
-**다시 확인\: 문제 아님** 확인 1번 중 1번 답함
+**다시 확인\: 문제 아님** Copy passes lock by value\: example\.test/probe/bad\.T contains sync\.Mutex · 확인 1번 중 1번 답함
 
 **다시 확인한 질문** Where is the file closed?
 
@@ -696,7 +698,7 @@ AI 코드 검토 1번 중 1번 결과를 받음
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000704` rev `1` |
-| digest | `051b2e5803f9` |
+| digest | `e58b05b13523` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000701` |
@@ -706,4 +708,4 @@ AI 코드 검토 1번 중 1번 결과를 받음
 | created\_at | `2026-11-18T01:02:03Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `051b2e5803f97a4ab721679061cc7414e966f2c33b3efd365c48465936bb9daf`
+digest sha256: `e58b05b13523f4af16f6d3802208d918c10f8786a1ac6624f9b28a8aadd312ec`

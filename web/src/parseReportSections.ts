@@ -432,7 +432,8 @@ function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview
   const p = object(cr.review_path), sess = object(cr.sessions), k = object(cr.recheck), c = object(cr.session_coverage);
   const pick = <K extends string>(o: Record<string, unknown>, keys: readonly K[]) => Object.fromEntries(keys.map(key => [key, count(o[key])])) as Record<K, number>;
   const out: DirectReview = {
-    path: { setting: str(p.setting), path: str(p.path), reason: str(p.reason) },
+    // Setting and reason are absent from builder 41 when no record said them.
+    path: { setting: p.setting === undefined ? '' : str(p.setting), path: str(p.path), reason: p.reason === undefined ? '' : str(p.reason) },
     sessions: pick(sess, SESSION_COUNTS),
     recheck: pick(k, RECHECK_COUNTS),
     static: cr.static_recheck == null ? null : pick(object(cr.static_recheck), STATIC_COUNTS),
@@ -451,6 +452,7 @@ function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview
     },
   };
   const s = out.sessions, r = out.recheck, o = out.static;
+  if ((out.path.setting === '') !== (out.path.reason === '') || out.path.setting === '' && builder < 41) invalid();
   if (o && (builder < 41 || o.supported + o.refuted + o.inconclusive + o.not_rechecked + o.not_run !== o.rows || o.answered !== o.supported + o.refuted + o.inconclusive)) invalid();
   if (s.accepted !== s.completed + s.time_limit || s.completed + s.time_limit + s.failed + s.cancelled + s.recovery_required + s.not_run !== s.planned || out.list.length !== s.planned ||
     r.supported + r.refuted + r.inconclusive + r.not_rechecked + r.not_run !== r.candidates || r.answered !== r.supported + r.refuted + r.inconclusive ||

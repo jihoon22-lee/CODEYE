@@ -115,7 +115,7 @@ func vetFourRows(t *testing.T) map[string]any {
 func newDirectRunWith(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, recheckSlots int, statics []staticSpec, staticSlots int) *directRun {
 	t.Helper()
 	vet := goVet(t)
-	if staticSlots > 0 {
+	if len(statics) > 0 {
 		vet.doc = vetFourRows(t)
 	}
 	tasks := []taskSpec{vet}
@@ -784,6 +784,29 @@ func TestDirectReviewCompatibility(t *testing.T) {
 	if !reflect.DeepEqual(old, now) {
 		t.Error("a direct run without static rechecks differs from builder 40 beyond the builder number")
 	}
+	// A run whose static slots all found no row (every o slot ended
+	// no_static_recheck_row) reports what the same run without the slots
+	// reports: no static counts, no line, the same findings, counts, status
+	// and gaps (its task list names the slots, as it lists every task).
+	sessions := []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle}, reads: [][2]int{{1, 12}}}}
+	rechecks := []recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}, {slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted}}
+	without := newDirectRun(t, sessions, rechecks, 2).build(t)
+	with := newDirectRunWith(t, sessions, rechecks, 2, nil, 6).build(t)
+	if with.CodeReview.StaticRecheck != nil || strings.Contains(string(RenderMarkdown(with, "", Korean)), "정적 분석 결과") && strings.Contains(string(RenderMarkdown(with, "", Korean)), "다시 확인함") {
+		t.Errorf("a run without static rows shows static counts %+v", with.CodeReview.StaticRecheck)
+	}
+	for name, pair := range map[string][2]any{
+		"findings":  {without.Findings, with.Findings},
+		"summary":   {without.Summary, with.Summary},
+		"ai review": {[]any{without.Coverage.AIReview.Status, without.Coverage.AIReview.Reason}, []any{with.Coverage.AIReview.Status, with.Coverage.AIReview.Reason}},
+		"verdict":   {without.QualityVerdict, with.QualityVerdict},
+		"gaps":      {without.Gaps, with.Gaps},
+		"recheck":   {without.CodeReview.Recheck, with.CodeReview.Recheck},
+	} {
+		if !reflect.DeepEqual(pair[0], pair[1]) {
+			t.Errorf("static slots without rows change the %s: %+v\n%+v", name, pair[0], pair[1])
+		}
+	}
 	if b, err := os.ReadFile("testdata/builder40/report-direct.json"); err != nil {
 		t.Fatal(err)
 	} else if r, err := Unmarshal(b); err != nil || r.Builder.Version != "40" {
@@ -1066,6 +1089,25 @@ func TestDirectReviewSessionsNotRun(t *testing.T) {
 	if err := ValidateStored(notApproved); err != nil {
 		t.Fatal(err)
 	}
+	// No record says which setting chose the path or why: the report says
+	// the path the planned tasks prove and nothing more.
+	if p := *notApproved.CodeReview.ReviewPath; p != (ReviewPathChoice{Path: "direct"}) {
+		t.Errorf("path choice %+v", p)
+	}
+	for name, edit := range map[string]func(*ReviewPathChoice){
+		"setting without reason": func(p *ReviewPathChoice) { p.Setting = "direct" },
+		"reason without setting": func(p *ReviewPathChoice) { p.Reason = "review_path_configured" },
+	} {
+		b, _ := encodeCanonical(notApproved)
+		var x Report
+		if err := json.Unmarshal(b, &x); err != nil {
+			t.Fatal(err)
+		}
+		edit(x.CodeReview.ReviewPath)
+		if ValidateStored(x) == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
 	stopped := newDirectRun(t, []sessionSpec{
 		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}},
 		{slot: "d02", noRecord: true, status: string(domain.TaskBudgetExhausted), reason: "run_time_budget_exhausted", outcome: SessionNotRun},
@@ -1230,6 +1272,18 @@ func TestStaticRecheckPlacement(t *testing.T) {
 	}
 	if r.Coverage.AIReview.Status != AIReviewPartial {
 		t.Errorf("a static slot without an answer leaves the review %s", r.Coverage.AIReview.Status)
+	}
+	// The counts follow the recheck as a candidate's do: the supported row
+	// is actionable and checked first, the refuted one is neither actionable
+	// nor pending, the inconclusive one and the row without an answer are
+	// pending. Builder 40's rule counted every tool row as pending.
+	supported := findingOfObservation(r, "obs_8352168de05d1b2815a3")
+	if s := r.Summary; s.ActionableFindings != 2 || s.RefutedFindings != 1 || !slices.Contains(s.Priorities, supported.ID) || slices.Contains(s.Priorities, refuted.ID) {
+		t.Errorf("summary %+v", s)
+	}
+	old := ComputeSummaryAt("40", r.Findings, r.Observations)
+	if old.RefutedFindings != 0 || old.PendingCandidates != r.Summary.PendingCandidates+2 {
+		t.Errorf("builder 40 summary %+v, builder 41 %+v", old, r.Summary)
 	}
 }
 

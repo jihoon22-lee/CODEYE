@@ -260,7 +260,11 @@ function StaticRuleTables({ languages, findings, byID, severityOf, skipEmpty = f
       const candidates = g.observations.map(id => byID.get(id)!).sort((a, b) => severity(b) - severity(a) || rank(a) - rank(b));
       const o = candidates[0];
       const message = diagnosticDescription(g.analyzer, g.rule, o.message) ?? cutLine(o.message);
-      const rechecked = findings.filter(f => f.recheck && f.observations.some(id => g.observations.includes(id)));
+      // A row that holds several tool findings (one rule and place, other
+      // messages) names the message each recheck is about.
+      const owners = findings.filter(f => f.observations.some(id => g.observations.includes(id)));
+      const rechecked = owners.filter(f => f.recheck);
+      const about = (f: Pick<Finding, 'observations'>) => owners.length > 1 ? byID.get(f.observations[0])?.message ?? undefined : undefined;
       return {
         id: 'static-' + o.id,
         cells: [<><code>{g.rule}</code><br /><small>{g.analyzer}</small></>,
@@ -271,7 +275,7 @@ function StaticRuleTables({ languages, findings, byID, severityOf, skipEmpty = f
           <InspectionExcerpt place={o.location} excerpt={evidenceByObservation.get(o.id)} />
           {o.message && o.message.trim() !== message && !genericDiagnosticMessage(g.analyzer, g.rule, o.message) && <p>{o.message}</p>}
           <RelatedEvidence observation={o} />
-          {rechecked.map((f, n) => <StaticRecheckLines key={n} f={f} />)}
+          {rechecked.map((f, n) => <StaticRecheckLines key={n} f={f} about={about(f)} />)}
           {candidates.length > 1 && <details className="inspection-paths"><summary>{i.otherLocations(candidates.length - 1)}</summary>
             <ul className="plain">{candidates.slice(1).map(other => <li key={other.id}>{other.related?.length
               ? <details><summary>{other.path ?? i.noLocation}</summary><RelatedEvidence observation={other} /></details>

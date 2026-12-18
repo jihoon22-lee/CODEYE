@@ -374,7 +374,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
   - 기록이 없는 후보는 계획한 slot마다 기록이 있으면 slot 밖(`not_run`)이고, 기록 없이 끝난 slot이 있으면 어느 후보였는지 알 수 없어 `not_rechecked`다(둘 다 "다시 확인 못 함"). 시간 한도로 시작하지 않은 slot(`budget_exhausted`)은 `not_run`으로 센다.
   - 식별(fp2)은 후보 ID에서 만든다. 제목과 위치가 같으면 실행이 달라도 같은 발견으로 비교한다.
 - **수(`code_review`).** 상태와 통계의 유일한 원천이고 읽기 검증이 발견과 다시 대조한다.
-  - `review_path`: 실행한 경로와 이유(`setting`, `path`, `reason`). `auto`가 골랐으면 그 이유다.
+  - `review_path`: 실행한 경로와 이유(`setting`, `path`, `reason`). `auto`가 골랐으면 그 이유다. 생성기 41부터 어느 세션 기록도 남지 않아 설정과 이유를 모르면 `setting`과 `reason`이 없고 계획된 세션 작업이 보여 주는 `path`만 있다(생성기 40은 이때 `direct`·`review_path_configured`를 적었다).
   - `sessions`: `planned`(세션 작업 수), `accepted`(= `completed` + `time_limit`), `completed`, `time_limit`, `failed`, `cancelled`, `recovery_required`, `not_run`. 여섯 결과의 합이 `planned`다. 기록 없이 끝난 작업은 작업 상태로 센다. 시작하지 않은 작업(`skipped_policy`, `unsupported`, `budget_exhausted`)은 `not_run`이고 사유는 작업의 사유다. 취소면 `cancelled`, 그 밖은 `failed`다.
   - `recheck`: `candidates`(받은 세션의 서로 다른 후보), `planned`(후보가 있던 slot, 30 이하; `no_recheck_candidate`로 건너뛴 slot은 계획이 아니다), `answered`, `supported`, `refuted`, `inconclusive`, `not_rechecked`, `not_run`(다섯 결과의 합이 `candidates`), `runs_planned`, `runs_answered`, `runs_failed`.
   - 계획한 분석 중 받은 결과로 끝난 비율은 (`sessions.accepted` + `recheck.runs_answered`) / (`sessions.planned` + `recheck.runs_planned`)로 글 없이 계산한다.
@@ -411,8 +411,10 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
   - 모델에 보내지 않는 파일과 읽기 도구가 거절하는 파일의 행은 다시 확인하지 않고 자리에 그대로 있다. 그 수는 `withheld`다.
 - **수(`code_review.static_recheck`).** 후보의 수(`code_review.recheck`)와 따로 센다. `rows`(다시 확인할 수 있던 먼저 보일 행), `withheld`, `planned`(행이 있던 slot, 30 이하), `answered`, `supported`, `refuted`, `inconclusive`, `not_rechecked`(답 없이 끝난 slot과 묶이지 않은 기록), `not_run`(slot 밖의 행과 시간 한도로 시작하지 않은 slot), `runs_planned`, `runs_answered`, `runs_failed`다. 다섯 결과의 합이 `rows`다.
   - 첫 화면의 영역 수, 먼저 확인할 항목, 결론, PR 댓글, 내보내기는 모두 배치를 따른다. 참고로 간 행은 조치 항목이 아니다.
+  - 답으로 끝난 다시 확인이 있는 행은 같은 결과의 후보처럼 센다. `supported`는 조치 항목이고 먼저 확인할 항목에 들 수 있다. `refuted`는 조치 항목도 미확정 후보도 아니고 반박된 수로 센다. `inconclusive`는 미확정 후보다. 답으로 끝난 다시 확인이 없는 행은 전처럼 미확정 후보다. 이전 생성기의 리비전과 그 이력 수는 그때 규칙대로 센다(`ComputeSummaryAt`).
+  - 모든 정적 slot이 행 없이 끝난 실행(`no_static_recheck_row`)에는 `static_recheck`가 없고 그 줄도 없다.
 - **조사가 끊긴 실행(`findings[].recheck.investigation_cut`).** 실행의 답하기가 세션의 도구 호출 한도에서 끝나 그때까지 읽은 것으로 결론을 냈으면 참이다. 후보와 정적 행 모두에 쓰고 "도구 사용 한도에서 조사를 마침"으로 보인다. 결론은 그대로 센다.
-- **표시.** 정적 분석 절의 행 상세에 다시 확인 결과, 질문, 반박 줄을 한 줄씩 보이고 도구의 메시지는 그대로다. 코드 분석 절은 다시 확인한 정적 분석 결과의 수를 한 줄로 보인다. PR 댓글도 같은 수를 한 줄로 적는다.
+- **표시.** 정적 분석 표의 메시지 칸 옆에 다시 확인 결과를 짧게 붙이고, 행 상세에 다시 확인 결과, 질문, 반박 줄을 한 줄씩 보인다. 도구의 메시지는 그대로다. 한 표 행이 같은 규칙·위치의 다른 메시지 발견을 함께 묶으면 각 다시 확인 줄이 어느 메시지에 대한 것인지 적는다. 코드 분석 절은 다시 확인한 정적 분석 결과의 수를 한 줄로 보인다. PR 댓글도 같은 수를 한 줄로 적는다.
 
 ### 조사 분리와 보충 후보
 

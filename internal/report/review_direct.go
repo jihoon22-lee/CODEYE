@@ -79,9 +79,9 @@ type FindingRecheck struct {
 // ReviewPathChoice is the review path that ran and why: the setting
 // (direct or auto), the path (direct) and the worker's reason code.
 type ReviewPathChoice struct {
-	Setting string `json:"setting"`
+	Setting string `json:"setting,omitempty"`
 	Path    string `json:"path"`
-	Reason  string `json:"reason"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // SessionCounts count the planned session tasks by how they ended. Accepted
@@ -366,7 +366,9 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 	d.sessions.Accepted = d.sessions.Completed + d.sessions.TimeLimit
 	if d.path.Path == "" {
 		// No session left a usable record: the path is what was planned.
-		d.path = ReviewPathChoice{Setting: "direct", Path: "direct", Reason: "review_path_configured"}
+		// The planned session tasks prove the path; which setting chose it
+		// and why only a record says (StaticRecheckSince: unknown, absent).
+		d.path = ReviewPathChoice{Path: "direct"}
 	}
 	// Rechecks: bind each usable record to its candidate.
 	sessionSHA := map[string]string{}
@@ -855,7 +857,7 @@ func validDirectReview(r Report) error {
 		k.Answered != k.Supported+k.Refuted+k.Inconclusive || k.Planned > min(k.Candidates, record.MaxRecheckSlots) || k.Answered > k.Planned ||
 		k.RunsAnswered != runsDone || k.RunsPlanned < runsPlanned || k.RunsAnswered+k.RunsFailed > k.RunsPlanned:
 		return invalidf("code_review.recheck counts are invalid")
-	case cr.ReviewPath.Path != "direct" || cr.ReviewPath.Setting != "direct" && cr.ReviewPath.Setting != "auto" || !plainCodePattern.MatchString(cr.ReviewPath.Reason):
+	case cr.ReviewPath.Path != "direct" || !validPathChoice(r.Builder.Version, *cr.ReviewPath):
 		return invalidf("code_review.review_path is invalid")
 	}
 	if status, reason := directStatus(s, k, cr.StaticRecheck); r.Coverage.AIReview.Status != AIReviewNotRequested &&
@@ -884,6 +886,15 @@ func validDirectReview(r Report) error {
 		return invalidf("code_review.session_coverage is invalid")
 	}
 	return nil
+}
+
+// validPathChoice: a setting (direct or auto) with its reason code; from
+// StaticRecheckSince both may be absent together when no record said them.
+func validPathChoice(version string, p ReviewPathChoice) bool {
+	if p.Setting == "" && p.Reason == "" {
+		return builderAtLeast(version, StaticRecheckSince)
+	}
+	return (p.Setting == "direct" || p.Setting == "auto") && plainCodePattern.MatchString(p.Reason)
 }
 
 // plainCodePattern is the schema's pattern of a reason code without a

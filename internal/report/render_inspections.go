@@ -469,14 +469,32 @@ func (v secView) staticTable(language StaticLanguage, obs map[string]Observation
 				detail.OtherDiagnostics = append(detail.OtherDiagnostics, v.staticDiagnosticDetail(other, excerpts[id], ""))
 			}
 		}
-		// The rows its recheck examined (StaticRecheckSince) say so in
-		// the detail, one line each; the tool's diagnostic stays as it was.
+		// The rows its recheck examined (StaticRecheckSince) say so beside
+		// the message and in the detail; the tool's diagnostic stays as it
+		// was. A table row that holds several tool findings (one rule and
+		// place, other messages) names the message each recheck is about.
+		ai := aiFindings(v.R)
+		var rechecked []Finding
+		owners := 0
 		for _, f := range v.R.Findings {
-			if f.Recheck != nil && slices.ContainsFunc(f.ObservationIDs, func(id string) bool { return slices.Contains(g.ObservationIDs, id) }) && !aiFindings(v.R)[f.ID] {
-				detail.Notes = append(detail.Notes, v.staticRecheckNotes(f)...)
+			if ai[f.ID] || !slices.ContainsFunc(f.ObservationIDs, func(id string) bool { return slices.Contains(g.ObservationIDs, id) }) {
+				continue
+			}
+			owners++
+			if f.Recheck != nil {
+				rechecked = append(rechecked, f)
 			}
 		}
-		table.Rows = append(table.Rows, []secCell{code(g.Analyzer), code(g.Rule), txt(summary), num(g.Count), txt(lab(l, "severity", g.Severity)), code(location)})
+		cell := summary
+		for _, f := range rechecked {
+			cell += " · " + lab(l, "recheck", f.Recheck.Outcome)
+			notes := v.staticRecheckNotes(f)
+			if owners > 1 && len(notes) > 0 && len(f.ObservationIDs) > 0 {
+				notes[0].Text = cutLine(v.Message[f.ObservationIDs[0]], summaryMessageRunes) + " · " + notes[0].Text
+			}
+			detail.Notes = append(detail.Notes, notes...)
+		}
+		table.Rows = append(table.Rows, []secCell{code(g.Analyzer), code(g.Rule), txt(cell), num(g.Count), txt(lab(l, "severity", g.Severity)), code(location)})
 		table.Details = append(table.Details, detail)
 	}
 	return table

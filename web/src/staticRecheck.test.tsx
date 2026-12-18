@@ -53,3 +53,13 @@ describe('the recheck of static analysis rows', () => {
     expect(() => example(doc => { doc.builder.version = '40'; })).toThrow('invalid report');
   });
 });
+
+// A path no record named: from builder 41 the setting and reason are absent
+// together, and the screen says the path alone.
+describe('a review path no record named', () => {
+  it('reads the path without a setting and refuses half of one', () => {
+    const report = example(doc => { delete doc.code_review.review_path.setting; delete doc.code_review.review_path.reason; });
+    expect(report.sections?.codeReview.direct?.path).toEqual({ setting: '', path: 'direct', reason: '' });
+    expect(() => example(doc => { delete doc.code_review.review_path.reason; })).toThrow('invalid report');
+  });
+});
