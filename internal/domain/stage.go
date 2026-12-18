@@ -44,6 +44,9 @@ const (
 	// ReasonNoReviewScope: a review slice whose planned files the overview
 	// already sent, or that are all withheld or unreadable.
 	ReasonNoReviewScope = "no_review_scope"
+	// ReasonNoRecheckCandidate: a recheck slot past the run's candidates
+	// (docs/REVIEW.md#후보-다시-확인).
+	ReasonNoRecheckCandidate = "no_recheck_candidate"
 	// Lead follow-ups that made no call (docs/REVIEW.md#단서-후속-조사):
 	// ReasonLeadsNotOffered, the investigate request held its whole scope and
 	// offered no leads; ReasonNoLeads, it offered leads and the investigation
@@ -109,7 +112,7 @@ func SkipKeepsStage(reason string) bool {
 // and unreadable inputs are not in this set.
 func NothingToReview(reason string) bool {
 	switch reason {
-	case ReasonNoDocuments, ReasonNoToolObservations, ReasonNoEnvironmentGap, ReasonNoReviewScope:
+	case ReasonNoDocuments, ReasonNoToolObservations, ReasonNoEnvironmentGap, ReasonNoReviewScope, ReasonNoRecheckCandidate:
 		return true
 	}
 	return LeadsNotRun(reason) && reason != ReasonLeadsNotAdmitted

@@ -1,6 +1,7 @@
 package record
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -229,7 +230,7 @@ type Recheck struct {
 
 var (
 	recheckKey     = regexp.MustCompile(`^r0(0[1-9]|[12][0-9]|30)$`)
-	observationKey = regexp.MustCompile(`^obs_[0-9a-f]{20}$`)
+	observationKey = observationID
 )
 
 // RecheckSlot is the slot key of recheck i (0-based): r001..r030.
@@ -326,7 +327,7 @@ func validateRecheck(r Record, want Expect) error {
 	for _, e := range r.Evidence {
 		sha, ok := want.Lookup(e.Path)
 		switch {
-		case e.Origin != OriginCited || e.Kind != SourceKind(e.Path) || e.Text != "" || e.Within != "" || e.PathClass != "" || e.Symbol != "" || e.DirectivePath != "":
+		case e.Origin != OriginCited || e.Kind != cmp.Or(SourceKind(e.Path), "document") || e.Text != "" || e.Within != "" || e.PathClass != "" || e.Symbol != "" || e.DirectivePath != "":
 			return invalid("recheck evidence shape")
 		case !ok || e.SHA256 != sha || e.Start < 1 || e.End < e.Start || e.ID != ExcerptID(r.Snapshot, e.Path, sha, e.Start, e.End):
 			return invalid("recheck evidence identity")
@@ -364,7 +365,7 @@ func checkRecheckTarget(t RecheckTarget, upstream []Upstream) error {
 			return invalid("recheck target")
 		}
 	case RecheckTargetObservation:
-		if !observationKey.MatchString(t.ObservationID) || t.CandidateID != "" || !ValidCode(strings.ReplaceAll(t.Task, ".", "_")) {
+		if !observationKey.MatchString(t.ObservationID) || t.CandidateID != "" || !taskKey.MatchString(t.Task) {
 			return invalid("recheck target")
 		}
 	default:
@@ -438,7 +439,7 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 			return invalid("recheck citation outside the snapshot")
 		case c.InvalidReason == CitationNotServed && (c.Overlaps || c.SearchHit):
 			return invalid("recheck citation reason")
-		case c.EvidenceID != "" && (!c.Valid || run.Outcome != RunRefuted):
+		case c.EvidenceID != "" && (!c.Valid || run.Outcome != RunRefuted || c.EndLine-c.StartLine+1 > MaxCitedLines):
 			return invalid("recheck citation evidence")
 		}
 		if c.EvidenceID != "" {

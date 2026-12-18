@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -49,6 +50,20 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	caller.prepareAttempt(filepath.Join(dir, "a1"))
 	if got := caller.ReviewPath(filepath.Join(dir, "a1")); !got.Direct() || got.Reason != opencode.PathToolsVerified {
 		t.Fatalf("auto on 2.4.5: %+v", got)
+	}
+	// The recheck's sessions open on the same caller (role recheck); an
+	// unknown role is refused.
+	if err := os.MkdirAll(filepath.Join(dir, "a1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for role, ok := range map[string]bool{opencode.SessionRoleReview: true, opencode.SessionRoleRecheck: true, "investigate": false} {
+		s, err := caller.OpenReviewSession(&executor.Executor{}, filepath.Join(dir, "a1"), strings.Repeat("0", 64), role, nil)
+		if (err == nil) != ok {
+			t.Fatalf("role %s: %v", role, err)
+		}
+		if err == nil {
+			s.Close()
+		}
 	}
 	caller.prepareAttempt(filepath.Join(dir, "a2"))
 	if probes != 1 {

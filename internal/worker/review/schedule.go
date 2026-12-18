@@ -72,8 +72,11 @@ type callUnit struct {
 	// cap bounds the calls the unit's tasks may make together.
 	cap int
 	// barrier: the unit reads the records of the units before it and
-	// starts only once they have all ended (the contract follow-up).
+	// starts only once the first after of them have all ended (the
+	// contract follow-up waits for every unit before it, a recheck slot for
+	// the sessions).
 	barrier bool
+	after   int
 }
 
 // Schedule is the region of a plan whose units may run concurrently and the
@@ -103,14 +106,18 @@ func NewSchedule(keys []string) *Schedule {
 		if _, slot, ok := record.TriageTask(k); ok {
 			return "t:" + slot, record.TaskMaxCalls(k), true
 		}
-		// Each direct review session is a unit of its own.
+		// Each direct review session is a unit of its own, and so is each
+		// recheck slot.
 		if slot, ok := record.SessionTask(k); ok {
 			return "d:" + slot, record.TaskMaxCalls(k), true
+		}
+		if slot, ok := record.RecheckTask(k); ok {
+			return "r:" + slot, record.TaskMaxCalls(k), true
 		}
 		return "", 0, false
 	}
 	l := &callLedger{unitOf: map[string]int{}, taskCap: map[string]int{}, changed: make(chan struct{})}
-	last := ""
+	last, firstRecheck := "", -1
 	for i, k := range keys {
 		id, calls, ok := unitKey(k)
 		if !ok {
@@ -123,7 +130,15 @@ func NewSchedule(keys []string) *Schedule {
 			s.start = i
 		}
 		if id != last || id == record.TaskContract {
-			s.units = append(s.units, callUnit{barrier: id == record.TaskContract})
+			u := callUnit{barrier: id == record.TaskContract, after: len(s.units)}
+			if strings.HasPrefix(id, "r:") {
+				// A recheck slot reads every session's record.
+				u.barrier, u.after = true, firstRecheck
+				if firstRecheck < 0 {
+					firstRecheck, u.after = len(s.units), len(s.units)
+				}
+			}
+			s.units = append(s.units, u)
 			l.caps = append(l.caps, 0)
 			l.leadCaps = append(l.leadCaps, 0)
 			l.settled = append(l.settled, false)
@@ -201,7 +216,7 @@ func (s *Schedule) Run(ctx context.Context, parallel int, run func(i int) bool) 
 
 func (s *Schedule) runUnit(ctx context.Context, u int, run func(int) bool) {
 	defer s.ledger.settle(u)
-	if s.units[u].barrier && !s.ledger.awaitSettled(ctx, u) {
+	if s.units[u].barrier && !s.ledger.awaitSettled(ctx, s.units[u].after) {
 		// Cancelled while waiting: the unit's tasks stay not started.
 		return
 	}

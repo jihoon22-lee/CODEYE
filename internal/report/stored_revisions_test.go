@@ -811,7 +811,7 @@ func TestRenderPathAppliesOnlyDeclaredRules(t *testing.T) {
 // on the builder version) or copy the old rule here; then pin the new digest
 // (docs/DECISIONS.md A107).
 var pinnedOutsideRules = map[string]string{
-	"domain":                    "7f301f5552949577cb34fed00e037521ec1209cd091ff3434a1a08f1e0a59c73",
+	"domain":                    "8593d0ad29e2dacc30f77ae7fcd73186d97c690760d4f2804ef35952825699a1",
 	"progress":                  "46433e4eea307be9ff120c9abb8e1fe9e915d06755baa1449e1165c3d41c491c",
 	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
 	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",

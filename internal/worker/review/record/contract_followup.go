@@ -19,6 +19,9 @@ func TaskMaxCalls(task string) int {
 	if _, ok := SessionTask(task); ok {
 		return SessionMaxCalls
 	}
+	if _, ok := RecheckTask(task); ok {
+		return RecheckMaxCalls
+	}
 	if _, ok := purposeOf(task); ok {
 		return PurposeMaxCalls
 	}

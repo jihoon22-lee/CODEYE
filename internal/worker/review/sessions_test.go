@@ -38,6 +38,12 @@ type sessionCaller struct {
 	opened int
 	closed int
 	leave  executor.Cleanup
+	// roles are the roles of the sessions opened, in order; texts the
+	// messages sent.
+	roles []string
+	texts []string
+	// auto, when set, answers every message past the script by its text.
+	auto func(m opencode.Message) sessionStep
 }
 
 func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Request) opencode.Reply {
@@ -48,7 +54,7 @@ func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Reques
 func (c *sessionCaller) ReviewPath(string) opencode.PathChoice { return c.choice }
 
 func (c *sessionCaller) OpenReviewSession(_ executor.Runner, _, _, role string, protected []string) (ReviewSession, error) {
-	if role != opencode.SessionRoleReview || len(protected) != 1 {
+	if (role != opencode.SessionRoleReview && role != opencode.SessionRoleRecheck) || len(protected) != 1 {
 		c.t.Errorf("session role %q protected %v", role, protected)
 	}
 	c.mu.Lock()
@@ -59,26 +65,46 @@ func (c *sessionCaller) OpenReviewSession(_ executor.Runner, _, _, role string, 
 	if n < len(c.script) {
 		steps = c.script[n]
 	}
-	return &fakeSession{c: c, steps: steps}, nil
+	c.roles = append(c.roles, role)
+	return &fakeSession{c: c, steps: steps, role: role}, nil
 }
 
 type fakeSession struct {
 	c     *sessionCaller
 	steps []sessionStep
 	sent  int
+	role  string
 }
 
 func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Reply {
 	t := f.c.t
-	if m.Tools == nil || m.Explore == nil || m.Text == "" {
+	f.c.mu.Lock()
+	f.c.texts = append(f.c.texts, m.Text)
+	f.c.mu.Unlock()
+	if (f.role == opencode.SessionRoleReview && (m.Tools == nil || m.Explore == nil)) || m.Text == "" {
 		t.Error("a session message without its tools or text")
 	}
-	if f.sent >= len(f.steps) {
+	var step sessionStep
+	switch {
+	case f.sent < len(f.steps):
+		step = f.steps[f.sent]
+	case f.c.auto != nil:
+		step = f.c.auto(m)
+	default:
 		f.sent++
 		return opencode.Reply{Reason: "model_unavailable", Cleanup: executor.CleanupConfirmed, Model: "fake/session", Version: opencode.Version}
 	}
-	step := f.steps[f.sent]
 	f.sent++
+	if m.Tools == nil {
+		r := step(func(string, any) string { t.Error("a tool call in a message without tools"); return "" }, m)
+		if r.Cleanup == "" {
+			r.Cleanup = executor.CleanupConfirmed
+		}
+		if r.Reason == "" || r.Reason == "model_timeout" {
+			r.Model, r.Version, r.RequestDigest = "fake/session", "2.4.5", domain.Digest([]byte(m.Text))
+		}
+		return r
+	}
 	srv, err := explore.StartSession(m.Explore, m.Tools, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +203,7 @@ func TestDirectPlanHoldsSessions(t *testing.T) {
 		}
 	}
 	// Each session is a unit of its own: they run review_parallel at once.
-	if sch := NewSchedule(plan); len(sch.units) != 3 || sch.end-sch.start != 3 {
+	if sch := NewSchedule(plan); len(sch.units) != 3+record.MaxRecheckSlots || sch.end-sch.start != 3+record.MaxRecheckSlots {
 		t.Fatalf("schedule %+v", sch.units)
 	}
 	doc, err := sessionLayout(t.Context(), j.ReviewView(), record.DefaultSecondary)
@@ -549,7 +575,10 @@ func TestDirectRunReport(t *testing.T) {
 	failed := func(func(string, any) string, opencode.Message) opencode.Reply {
 		return opencode.Reply{Reason: "model_auth_failed", Provider: &opencode.ProviderFailure{Status: 401}}
 	}
-	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{done}, {failed}, {failed}, {done}}}
+	// d01 and d03 submit the same finding (one candidate), d02 fails at the
+	// provider for good (no retry); the candidate's recheck stands twice.
+	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{done}, {failed}, {done},
+		{askQuestions}, {readsGateway, concludes(stands)}, {askQuestions}, {readsGateway, concludes(stands)}}}
 	h, err := discovery.Wrap(Handler{Static: vetStub{}, Caller: c}, discovery.Config{Observer: exampleObserver{t: t}})
 	if err != nil {
 		t.Fatal(err)
@@ -562,8 +591,9 @@ func TestDirectRunReport(t *testing.T) {
 	for _, task := range plan {
 		results[task.Key] = h.Run(t.Context(), j, task, nil)
 	}
-	if results["review.session.d02"].Status != domain.TaskFailed {
-		t.Fatalf("d02 %+v", results["review.session.d02"])
+	if results["review.session.d02"].Status != domain.TaskFailed || results["review.recheck.r001"].Status != domain.TaskSucceeded ||
+		results["review.recheck.r002"].Reason != domain.ReasonNoRecheckCandidate {
+		t.Fatalf("d02 %+v r001 %+v r002 %+v", results["review.session.d02"], results["review.recheck.r001"], results["review.recheck.r002"])
 	}
 	r, err := report.Build(exampleInput(t, j, h, plan, results, &exampleIDs{n: 0xf00}), report.DefaultRegistry())
 	if err != nil {
@@ -614,12 +644,20 @@ func TestSessionRecordExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	matchExample(t, raw, "session.json")
+}
+
+// matchExample compares a written record with its example under
+// examples/review (indented), or rewrites the example when
+// CODEYE_UPDATE_EXAMPLES=1.
+func matchExample(t *testing.T, raw []byte, name string) {
+	t.Helper()
 	var pretty bytes.Buffer
 	if err := json.Indent(&pretty, raw, "", "  "); err != nil {
 		t.Fatal(err)
 	}
 	pretty.WriteByte('\n')
-	path := filepath.Join(exampleDir, "session.json")
+	path := filepath.Join(exampleDir, name)
 	if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
 		if err := os.WriteFile(path, pretty.Bytes(), 0o644); err != nil {
 			t.Fatal(err)

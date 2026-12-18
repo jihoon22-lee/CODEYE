@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -332,7 +333,7 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 			sessionSHA[k] = st.decodedSHA[record.MediaType]
 		}
 	}
-	slotsWithoutRecord := 0
+	slotsWithoutRecord, notRunSlots := 0, 0
 	planned := 0
 	if len(recheckKeys) > 0 {
 		planned = min(len(byID), record.MaxRecheckSlots, len(recheckKeys))
@@ -354,7 +355,13 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 			}
 		}
 		if target == nil {
-			slotsWithoutRecord++
+			// A slot the recheck phase's wall time stopped before it
+			// started ends budget_exhausted: its candidate was not run.
+			if st := states[k]; rec == nil && st.facts.Status == string(domain.TaskBudgetExhausted) {
+				notRunSlots++
+			} else {
+				slotsWithoutRecord++
+			}
 			continue
 		}
 		target.rec = rec
@@ -404,7 +411,7 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 		r.Findings = append(r.Findings, f)
 	}
 	// Planned slots that left no usable record planned their two runs.
-	d.recheck.RunsPlanned += slotsWithoutRecord * record.RecheckRuns
+	d.recheck.RunsPlanned += (slotsWithoutRecord + notRunSlots) * record.RecheckRuns
 	d.recheck.Answered = d.recheck.Supported + d.recheck.Refuted + d.recheck.Inconclusive
 	d.coverage, r.Coverage.LLMExposedFiles = sessionCoverage(states, sessionKeys, recheckKeys, entries)
 	if !d.coverage.Complete {
@@ -492,7 +499,14 @@ func directFinding(snapshot string, x *directCandidate, sha func(string) string)
 			}
 			for _, c := range run.Citations {
 				e, ok := cited[c.EvidenceID]
-				if c.EvidenceID == "" || !ok || slices.Contains(rc.RefutingEvidenceIDs, e.ID) {
+				if c.Valid && c.EvidenceID == "" {
+					// A valid citation longer than the record keeps as an
+					// excerpt (record.MaxCitedLines): its place, without code.
+					blob := sha(c.Path)
+					e, ok = record.Excerpt{ID: record.ExcerptID(x.session.Snapshot, c.Path, blob, c.StartLine, c.EndLine), Path: c.Path, SHA256: blob,
+						Start: c.StartLine, End: c.EndLine, Kind: cmp.Or(record.SourceKind(c.Path), "document")}, blob != ""
+				}
+				if !ok || slices.Contains(rc.RefutingEvidenceIDs, e.ID) {
 					continue
 				}
 				rc.RefutingEvidenceIDs = append(rc.RefutingEvidenceIDs, e.ID)
