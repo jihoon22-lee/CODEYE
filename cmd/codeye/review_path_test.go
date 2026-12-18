@@ -38,7 +38,13 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	if workerModel(base).ReviewPath != "" || checkHelloOptions(base) != nil {
 		t.Fatal("the default hello")
 	}
-	for _, bad := range []string{"auto", "both"} {
+	// An older supervisor's explicit "auto" reads as the default.
+	older := *base
+	older.ModelReviewPath = opencode.ReviewPathAuto
+	if checkHelloOptions(&older) != nil || workerModel(&older).ReviewPath != "" {
+		t.Fatal("an explicit auto in the hello")
+	}
+	for _, bad := range []string{"sideways", "both"} {
 		h := *base
 		h.ModelReviewPath = bad
 		if checkHelloOptions(&h) == nil {
@@ -47,7 +53,7 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	}
 	caller := &instanceModelCaller{static: workerModel(base)}
 	caller.prepareAttempt(filepath.Join(dir, "a1"))
-	if got := caller.ReviewPath(filepath.Join(dir, "a1")); !got.Direct() || got.Reason != opencode.PathToolsVerified {
+	if got := caller.ReviewPath(filepath.Join(dir, "a1")); !got.Direct() || got.Reason != opencode.ReasonPathToolsVerified {
 		t.Fatalf("the default on 2.4.5: %+v", got)
 	}
 	excerpt := *base
@@ -102,7 +108,7 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	// auto, here on a relay file that cannot be read.
 	write(``)
 	svc.prepareAttempt(filepath.Join(dir, "s2b"))
-	if got := svc.ReviewPath(filepath.Join(dir, "s2b")); got.Setting != opencode.ReviewPathAuto || got.Direct() || got.Reason != opencode.PathToolsNotVerified {
+	if got := svc.ReviewPath(filepath.Join(dir, "s2b")); got.Setting != opencode.ReviewPathAuto || got.Direct() || got.Reason != opencode.ReasonPathToolsNotVerified {
 		t.Fatalf("service without the key: %+v", got)
 	}
 	write(`,"review_path":"sideways"`)
@@ -206,10 +212,10 @@ func TestDefaultReviewPathOnTheKeptCopy(t *testing.T) {
 		t.Fatalf("the copy does not run: %+v", got)
 	}
 	got := worker.ReviewPath(scratch)
-	if !got.Direct() || got.Setting != opencode.ReviewPathAuto || got.Reason != opencode.PathToolsVerified || !got.RecheckStatic || worker.version != "2.4.5" {
+	if !got.Direct() || got.Setting != opencode.ReviewPathAuto || got.Reason != opencode.ReasonPathToolsVerified || !got.RecheckStatic || worker.version != "2.4.5" {
 		t.Fatalf("default on the kept 2.4.5 copy: %+v (release %q)", got, worker.version)
 	}
-	if got.ForRun(true).Reason != opencode.PathPullRequest {
+	if got.ForRun(true).Reason != opencode.ReasonPathPullRequest {
 		t.Fatal("a pull request's run took the direct path")
 	}
 }

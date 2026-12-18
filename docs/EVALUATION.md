@@ -379,7 +379,7 @@
     - 다른 원인은 그대로 실패이고, 유료 실행에는 이 예외가 없다.
   - relay 장부에 `refused`·`blocked` 요청이 없다.
 - 검토 설정: `CODEYE_PILOT_MODEL_EXPLORE`(`1`이면 직접 읽기를 켠다), `CODEYE_PILOT_MODEL_EXPLORE_BUDGET`(JSON), `CODEYE_PILOT_MODEL_EFFORT`, `CODEYE_PILOT_MODEL_ROLES`(JSON), `CODEYE_PILOT_MODEL_TIMEOUT`(초), `CODEYE_PILOT_REVIEW_OUTPUT_TOKENS`가 두 에이전트의 `--model-explore`·`--model-explore-budget`·`--model-effort`·`--model-roles`·`--model-timeout <초>s`·`--review-output-tokens`가 된다.
-  - `CODEYE_PILOT_REVIEW_PATH`(`excerpt`·`direct`·`auto`, 비우거나 `excerpt`면 인자를 넘기지 않는다)는 두 에이전트의 `--model-review-path`가 된다. `direct`는 발췌 검토 대신 직접 검토 세션을 돈다([검토 경로](REVIEW.md#검토-경로)).
+  - `CODEYE_PILOT_REVIEW_PATH`(`auto`·`excerpt`·`direct`)는 두 에이전트의 `--model-review-path`가 된다. 비우거나 `auto`면 인자를 넘기지 않아 기본인 `auto`이고, `excerpt`·`direct`는 넘긴다. `auto`도 PR 실행은 발췌 검토이므로 PR 사례의 직접 검토는 `direct`로 돈다([검토 경로](REVIEW.md#검토-경로)).
   - `CODEYE_PILOT_RECHECK_STATIC_OFF=1`은 두 에이전트의 `--model-recheck-static-off`가 되어 직접 경로의 [정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)을 끈다. 비우거나 `0`이면 켠 그대로다.
     - `direct` 회귀 실행의 구조 기준(모두 0이어야 한다): 유효한 인용 없는 반박(`recheck` 기록의 `refuted` 실행에 `valid` 인용이 없음), 글에서 정한 상태(상태는 기록의 `outcome`·`review_state`에서만 읽는다), 정리를 확인하지 못한 세션·다시 확인(`recovery_required`), 남은 파일. 결함 사례마다 세션 제출(`review.session.dNN` 기록의 후보)에 들었는지, 다시 확인(`review.recheck.rNNN` 기록)이 반박했는지를 정답 라벨과 대조해 적는다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
   - 비교 후보 스위치는 `CODEYE_PILOT_MODEL_INVESTIGATION_SPLIT`·`CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES`·`CODEYE_PILOT_MODEL_REPOSITORY_MAP`·`CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS`(각각 `1`이면 켠다)이고 같은 이름의 에이전트 인자(`--model-investigation-split` 등)가 된다.
@@ -458,7 +458,7 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
 
 ### 검토 경로 지침의 회귀 실행
 
-검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 지침 글과 답 읽기 규칙은 들어갔지만 그 글을 보내는 검토 작업은 아직 없다. 그래서 이 실행은 아직 하지 않았고, 워커가 직접 리뷰 세션과 다시 따져 보기를 실행하게 된 뒤 한 번 한다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
+검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 리뷰 세션과 다시 따져 보기에서 이 글을 보낸다. 이 실행은 아직 하지 않았다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
 
 - **실행.** `python3 scripts/test_postgres.py --pilot` 한 번이다. 모델은 운영자의 자체 서빙 모델을 비용 없는 relay로 쓴다([자체 서빙 모델의 평가와 회귀 실행](#자체-서빙-모델의-평가와-회귀-실행), `--unmetered local --served-config-file`). 유료 모델은 쓰지 않는다. 새 경로를 고르는 실행 설정(직접 리뷰 경로, 그리고 정적 결과의 다시 따져 보기가 생기면 그 스위치)은 워커 변경이 정하고, 이 절에 그 이름을 더한다.
 - **대상.** 합성 쌍 Q01~Q10의 수정 전과 수정 후, 반박이 후보를 거두는 경로를 보는 `caller-closes`, 그리고 `modules`.

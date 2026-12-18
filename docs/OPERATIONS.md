@@ -322,6 +322,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 공급자 사용량 제한(HTTP 429)에 걸리면 낮춘다.
   - `relay_file`을 쓰면 1로 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)).
 - **검토 경로.** `review_path`는 `auto`(기본, 키가 없을 때도), `excerpt`, `direct`이고 `excerpt`·`direct`만 에이전트의 `--model-review-path`로 간다. `recheck_static_off: true`는 직접 경로의 정적 분석 결과 다시 확인을 끄고 `--model-recheck-static-off`로 간다. 전의 발췌 검토로 돌아가려면 `review_path: excerpt`를 넣는다([검토 경로](REVIEW.md#검토-경로), [v0.2.6에서 올릴 때](#v026에서-올릴-때)).
+  - 직접 경로가 쓰는 설정은 모델, 모델 전체의 `effort`, `review_parallel`, `recheck_static_off`다. `review_max_calls`, `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`, `explore`·`explore_budget`, 비교 후보 옵션은 발췌 경로에만 쓰인다. 직접 경로의 시간은 메시지마다 정해져 있다([직접 경로에 닿는 설정](REVIEW.md#검토-경로)).
 - **effort와 역할.** `effort`는 검토 호출의 추론 effort 기본값이다. `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`다. 둘은 `--model-effort`·`--model-roles`로 간다.
   - Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이다.
   - 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
@@ -867,7 +868,8 @@ v0.2.6에서 올릴 때 AI 검토가 달라지는 점이다. 판마다의 migrat
 
 - **AI 검토의 기본 경로가 직접 검토가 된다.** 설정에 `agent.model.review_path`가 없으면 `auto`로 읽는다. OpenCode 2.x이고 도구 호출을 확인한 공급자(OpenCode 설정 파일의 모델이면 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`)인 노드에서는 모델이 코드를 직접 읽는 세션으로 검토하고, 찾은 결과마다 두 번 따로 다시 확인한다([검토 경로](REVIEW.md#검토-경로)). 판은 서비스가 실제로 부르는 OpenCode(서비스 사본이면 사본)의 판이다. 설정 파일은 고치지 않아도 된다.
 - **PR 실행과 조건이 맞지 않는 노드는 전처럼 발췌 검토다.** 그 이유(`review_path_pull_request`, `review_path_opencode_unsupported` 등)가 기록과 보고서에 남는다. 모델이 없으면 전처럼 AI 검토 없이 끝난다.
-- **실행이 길어진다.** 세션은 하나에 40분(마무리 후속 10분 별도)까지이고 6개까지 `review_parallel`(기본 4)만큼 함께 돈다. 그 뒤의 다시 확인은 후보와 정적 분석 결과마다 두 번 따로 하고(실행 하나에 질문·답하기·후속을 합쳐 30분까지), 단계 시작 뒤 4시간 안에 시작한 것만 한다. 모델이 느리면 AI 검토만으로 한 실행이 몇 시간 걸릴 수 있다.
+- **실행이 길어진다.** 세션은 하나에 40분(마무리 후속 10분 별도)까지이고 6개까지 `review_parallel`(기본 4)만큼 함께 돈다. 그 뒤의 다시 확인은 후보와 정적 분석 결과마다 두 번 따로 하고(실행 하나에 질문 10분, 답하기와 비교 15분, 후속마다 10분까지), 단계 시작 뒤 4시간 안에 시작한 것만 한다. 모델이 느리면 AI 검토만으로 한 실행이 몇 시간 걸릴 수 있다.
+- **발췌 경로의 한도 설정은 직접 경로에 닿지 않는다.** `review_max_calls`(호출 상한), `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`의 역할별 값, `explore`·`explore_budget`은 직접 경로의 세션과 다시 확인에 쓰이지 않는다. 모델과 모델 전체의 `effort`, `review_parallel`은 쓰인다. 호출 수로 비용을 묶어 두었다면 직접 경로에서는 그 상한이 걸리지 않는다는 점을 확인한다.
 - **보고서가 먼저 보여 줄 정적 분석 결과도 다시 확인한다.** 직접 경로에서만이다. `agent.model.recheck_static_off: true`로 끈다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
 - **되돌리려면** 설정에 `agent.model.review_path: excerpt`를 넣고 서비스를 다시 시작한다. 다음 분석부터 전의 발췌 검토로 돈다.
 - **올리는 중에 돌던 실행.** 실행은 계획한 경로로 끝난다. 이전 판이 발췌 경로로 계획한 실행은 업그레이드 뒤에 이어져도 발췌 검토로 끝나고 기록에 `review_path_changed`를 남긴다.

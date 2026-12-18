@@ -74,7 +74,7 @@ func TestDefaultReviewPathPlans(t *testing.T) {
 			t.Fatalf("%s planned %v", name, keys)
 		}
 	}
-	for version, reason := range map[string]string{"1.19.5": opencode.PathOpenCodeUnsupported, "": opencode.PathOpenCodeUnknown} {
+	for version, reason := range map[string]string{"1.19.5": opencode.ReasonPathOpenCodeUnsupported, "": opencode.ReasonPathOpenCodeUnknown} {
 		job := j
 		job.Scratch = t.TempDir()
 		runRole(t, job, vetStub{obs: gatewayObservation}, &pathScripted{scriptedCaller: scriptedCaller{script: validScript(t)}, choice: defaultChoice(t, version)}, "1.27.4")
@@ -87,12 +87,12 @@ func TestDefaultReviewPathPlans(t *testing.T) {
 	if keys := plannedKeys(t, pr, &pathScripted{choice: def}); hasSessions(keys) || !slices.Contains(keys, "review.investigate") {
 		t.Fatalf("pull request under auto planned %v", keys)
 	}
-	if got, _ := (Handler{Caller: &pathScripted{choice: def}}).pathChoice(pr); got.Reason != opencode.PathPullRequest || got.Direct() {
+	if got, _ := (Handler{Caller: &pathScripted{choice: def}}).pathChoice(pr); got.Reason != opencode.ReasonPathPullRequest || got.Direct() {
 		t.Fatalf("pull request choice %+v", got)
 	}
 	pr.Scratch = t.TempDir()
 	runRole(t, pr, vetStub{obs: gatewayObservation}, &pathScripted{scriptedCaller: scriptedCaller{script: validScript(t)}, choice: def}, "1.27.4")
-	if lims := investigateLimitations(t, pr); !slices.Contains(lims, opencode.PathPullRequest) {
+	if lims := investigateLimitations(t, pr); !slices.Contains(lims, opencode.ReasonPathPullRequest) {
 		t.Fatalf("pull request: investigate limitations %v", lims)
 	}
 	if keys := plannedKeys(t, pr, &pathScripted{choice: directChoice}); !hasSessions(keys) {

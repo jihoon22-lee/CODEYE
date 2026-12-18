@@ -41,25 +41,25 @@ func TestDirectReviewChoice(t *testing.T) {
 		path    string
 		reason  string
 	}{
-		{"default without a model", Config{}, "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
-		{"default, key file, 2.x", key, "2.4.5", ReviewPathDirect, PathToolsVerified},
-		{"default, key file, 1.x", key, "1.19.5", ReviewPathExcerpt, PathOpenCodeUnsupported},
-		{"default, version unknown", key, "", ReviewPathExcerpt, PathOpenCodeUnknown},
+		{"default without a model", Config{}, "2.4.5", ReviewPathExcerpt, ReasonPathToolsNotVerified},
+		{"default, key file, 2.x", key, "2.4.5", ReviewPathDirect, ReasonPathToolsVerified},
+		{"default, key file, 1.x", key, "1.19.5", ReviewPathExcerpt, ReasonPathOpenCodeUnsupported},
+		{"default, version unknown", key, "", ReviewPathExcerpt, ReasonPathOpenCodeUnknown},
 		// The common setup: a model of an OpenCode 2.x configuration file
 		// whose package was verified, managed login, the kept copy's 2.4.5.
-		{"default, configuration file of 2.x, 2.4.5", Config{Model: "local/Local LLM", ConfigFile: twoPointXFile}, "2.4.5", ReviewPathDirect, PathToolsVerified},
-		{"default, configuration file of 2.x, untested 2.x", Config{Model: "local/Local LLM", ConfigFile: twoPointXFile}, "2.9.0", ReviewPathDirect, PathToolsVerified},
-		{"excerpt", Config{ReviewPath: ReviewPathExcerpt}, "2.4.5", ReviewPathExcerpt, PathConfigured},
-		{"direct on 1.x", Config{ReviewPath: ReviewPathDirect}, "1.19.5", ReviewPathDirect, PathConfigured},
-		{"auto, key file, 2.x", with(key, ReviewPathAuto), "2.4.5", ReviewPathDirect, PathToolsVerified},
-		{"auto, key file, 1.x", with(key, ReviewPathAuto), "1.19.5", ReviewPathExcerpt, PathOpenCodeUnsupported},
-		{"auto, version unknown", with(key, ReviewPathAuto), "", ReviewPathExcerpt, PathOpenCodeUnknown},
-		{"auto, OpenAI-compatible key file", with(compatible, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
-		{"auto, unreadable key file", with(Config{Model: "openai/gpt-x", CredentialFile: filepath.Join(dir, "none.json")}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
-		{"auto, no model", Config{ReviewPath: ReviewPathAuto}, "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
-		{"auto, other provider", with(Config{Model: "zai/glm", CredentialFile: "/k"}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
-		{"auto, verified package", with(Config{Model: "local/m", ConfigFile: native("@ai-sdk/openai-compatible")}, ReviewPathAuto), "2.6.3", ReviewPathDirect, PathToolsVerified},
-		{"auto, other package", with(Config{Model: "local/m", ConfigFile: native("@ai-sdk/other")}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
+		{"default, configuration file of 2.x, 2.4.5", Config{Model: "local/Local LLM", ConfigFile: twoPointXFile}, "2.4.5", ReviewPathDirect, ReasonPathToolsVerified},
+		{"default, configuration file of 2.x, untested 2.x", Config{Model: "local/Local LLM", ConfigFile: twoPointXFile}, "2.9.0", ReviewPathDirect, ReasonPathToolsVerified},
+		{"excerpt", Config{ReviewPath: ReviewPathExcerpt}, "2.4.5", ReviewPathExcerpt, ReasonPathConfigured},
+		{"direct on 1.x", Config{ReviewPath: ReviewPathDirect}, "1.19.5", ReviewPathDirect, ReasonPathConfigured},
+		{"auto, key file, 2.x", with(key, ReviewPathAuto), "2.4.5", ReviewPathDirect, ReasonPathToolsVerified},
+		{"auto, key file, 1.x", with(key, ReviewPathAuto), "1.19.5", ReviewPathExcerpt, ReasonPathOpenCodeUnsupported},
+		{"auto, version unknown", with(key, ReviewPathAuto), "", ReviewPathExcerpt, ReasonPathOpenCodeUnknown},
+		{"auto, OpenAI-compatible key file", with(compatible, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, ReasonPathToolsNotVerified},
+		{"auto, unreadable key file", with(Config{Model: "openai/gpt-x", CredentialFile: filepath.Join(dir, "none.json")}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, ReasonPathToolsNotVerified},
+		{"auto, no model", Config{ReviewPath: ReviewPathAuto}, "2.4.5", ReviewPathExcerpt, ReasonPathToolsNotVerified},
+		{"auto, other provider", with(Config{Model: "zai/glm", CredentialFile: "/k"}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, ReasonPathToolsNotVerified},
+		{"auto, verified package", with(Config{Model: "local/m", ConfigFile: native("@ai-sdk/openai-compatible")}, ReviewPathAuto), "2.6.3", ReviewPathDirect, ReasonPathToolsVerified},
+		{"auto, other package", with(Config{Model: "local/m", ConfigFile: native("@ai-sdk/other")}, ReviewPathAuto), "2.4.5", ReviewPathExcerpt, ReasonPathToolsNotVerified},
 	} {
 		got := DirectReviewChoice(tc.cfg, tc.version)
 		if got.Path != tc.path || got.Reason != tc.reason {
@@ -81,7 +81,7 @@ func TestDirectReviewChoice(t *testing.T) {
 	// A pull request's run: auto keeps the excerpt path and says why; a
 	// configured path stays as it is.
 	direct := DirectReviewChoice(key, "2.4.5")
-	if got := direct.ForRun(true); got.Path != ReviewPathExcerpt || got.Reason != PathPullRequest || got.Setting != ReviewPathAuto || got.RecheckStatic {
+	if got := direct.ForRun(true); got.Path != ReviewPathExcerpt || got.Reason != ReasonPathPullRequest || got.Setting != ReviewPathAuto || got.RecheckStatic {
 		t.Fatalf("auto on a pull request: %+v", got)
 	}
 	if got := direct.ForRun(false); got != direct {

@@ -42,24 +42,24 @@ func NormalReviewPath(s string) string {
 // Reasons of a review path choice (PathChoice.Reason): why the path the
 // attempt runs is the one it runs. They are record codes.
 const (
-	// PathConfigured: the setting named the path (excerpt or direct).
-	PathConfigured = "review_path_configured"
-	// PathToolsVerified: auto, and the node's OpenCode is 2.x with a
+	// ReasonPathConfigured: the setting named the path (excerpt or direct).
+	ReasonPathConfigured = "review_path_configured"
+	// ReasonPathToolsVerified: auto, and the node's OpenCode is 2.x with a
 	// provider whose tool calls were verified.
-	PathToolsVerified = "review_path_tools_verified"
-	// PathOpenCodeUnsupported: auto, and the node's OpenCode is 1.x, whose
+	ReasonPathToolsVerified = "review_path_tools_verified"
+	// ReasonPathOpenCodeUnsupported: auto, and the node's OpenCode is 1.x, whose
 	// sessions were not verified.
-	PathOpenCodeUnsupported = "review_path_opencode_unsupported"
-	// PathOpenCodeUnknown: auto, and the node's OpenCode release is not
+	ReasonPathOpenCodeUnsupported = "review_path_opencode_unsupported"
+	// ReasonPathOpenCodeUnknown: auto, and the node's OpenCode release is not
 	// known to the worker.
-	PathOpenCodeUnknown = "review_path_opencode_unknown"
-	// PathToolsNotVerified: auto, and the configuration's provider is not one
+	ReasonPathOpenCodeUnknown = "review_path_opencode_unknown"
+	// ReasonPathToolsNotVerified: auto, and the configuration's provider is not one
 	// whose tool calls were verified (or the model is not configured).
-	PathToolsNotVerified = "review_path_tools_not_verified"
-	// PathPullRequest: auto, and the run reviews a pull request. The direct
+	ReasonPathToolsNotVerified = "review_path_tools_not_verified"
+	// ReasonPathPullRequest: auto, and the run reviews a pull request. The direct
 	// path's sessions are not told which files the pull request changed,
 	// while the excerpt path's roles review the changed files first.
-	PathPullRequest = "review_path_pull_request"
+	ReasonPathPullRequest = "review_path_pull_request"
 )
 
 // PathChoice is the review path an attempt runs and why.
@@ -69,7 +69,7 @@ type PathChoice struct {
 	Setting string `json:"setting"`
 	Path    string `json:"path"`
 	Reason  string `json:"reason"`
-	// Rule says, for PathToolsNotVerified, which rule refused the tools;
+	// Rule says, for ReasonPathToolsNotVerified, which rule refused the tools;
 	// it names settings, never a credential or an address.
 	Rule string `json:"rule,omitempty"`
 	// RecheckStatic: on the direct path, the static analysis results the
@@ -82,11 +82,11 @@ type PathChoice struct {
 func (c PathChoice) Direct() bool { return c.Path == ReviewPathDirect }
 
 // ForRun is the choice for one run: auto keeps the excerpt path for a
-// pull request's run (PathPullRequest), the last check of auto. A
+// pull request's run (ReasonPathPullRequest), the last check of auto. A
 // configured path is kept as it is.
 func (c PathChoice) ForRun(pullRequest bool) PathChoice {
 	if c.Setting == ReviewPathAuto && c.Direct() && pullRequest {
-		return PathChoice{Setting: c.Setting, Path: ReviewPathExcerpt, Reason: PathPullRequest}
+		return PathChoice{Setting: c.Setting, Path: ReviewPathExcerpt, Reason: ReasonPathPullRequest}
 	}
 	return c
 }
@@ -103,57 +103,57 @@ func (c PathChoice) ForRun(pullRequest bool) PathChoice {
 // the first that does not:
 //
 //  1. a model is configured (a model name or an OpenCode configuration
-//     file) - PathToolsNotVerified;
+//     file) - ReasonPathToolsNotVerified;
 //  2. the calls do not use the account's own (home) login with a provider
-//     whose tool calls were not verified - PathToolsNotVerified;
-//  3. the OpenCode release is known - PathOpenCodeUnknown;
+//     whose tool calls were not verified - ReasonPathToolsNotVerified;
+//  3. the OpenCode release is known - ReasonPathOpenCodeUnknown;
 //  4. it is 2.x or later; an untested 2.x release also counts and its calls
-//     carry LimVersionUntested - PathOpenCodeUnsupported;
-//  5. the model's provider can be read - PathToolsNotVerified;
+//     carry LimVersionUntested - ReasonPathOpenCodeUnsupported;
+//  5. the model's provider can be read - ReasonPathToolsNotVerified;
 //  6. the provider may explore (exploreSettingsError: an OpenCode
 //     configuration file's provider package is one of
 //     executor.NativeToolPackages, a relay declares a tool front, a key
-//     file is OpenAI's or Anthropic's) - PathToolsNotVerified;
+//     file is OpenAI's or Anthropic's) - ReasonPathToolsNotVerified;
 //  7. outside a shared login, the provider's tool calls were verified on
-//     this generation (executor.ToolCallVerifiedOn) - PathToolsNotVerified;
+//     this generation (executor.ToolCallVerifiedOn) - ReasonPathToolsNotVerified;
 //  8. the run is not a pull request's (PathChoice.ForRun, applied by the
-//     review handler, which knows the run) - PathPullRequest.
+//     review handler, which knows the run) - ReasonPathPullRequest.
 func DirectReviewChoice(cfg Config, version string) PathChoice {
 	setting := cfg.ReviewPath
 	switch setting {
 	case ReviewPathExcerpt:
-		return PathChoice{Setting: ReviewPathExcerpt, Path: ReviewPathExcerpt, Reason: PathConfigured}
+		return PathChoice{Setting: ReviewPathExcerpt, Path: ReviewPathExcerpt, Reason: ReasonPathConfigured}
 	case ReviewPathDirect:
-		return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathConfigured, RecheckStatic: !cfg.RecheckStaticOff}
+		return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: ReasonPathConfigured, RecheckStatic: !cfg.RecheckStaticOff}
 	}
 	setting = ReviewPathAuto
 	excerpt := func(reason, rule string) PathChoice {
 		return PathChoice{Setting: setting, Path: ReviewPathExcerpt, Reason: reason, Rule: rule}
 	}
 	if cfg.Model == "" && cfg.ConfigFile == "" {
-		return excerpt(PathToolsNotVerified, "no model is configured")
+		return excerpt(ReasonPathToolsNotVerified, "no model is configured")
 	}
 	if cfg.homeWithoutDirectReading() {
-		return excerpt(PathToolsNotVerified, "the account's provider is not one whose tool calls were verified")
+		return excerpt(ReasonPathToolsNotVerified, "the account's provider is not one whose tool calls were verified")
 	}
 	if version == "" {
-		return excerpt(PathOpenCodeUnknown, "")
+		return excerpt(ReasonPathOpenCodeUnknown, "")
 	}
 	if releaseMajor(version) < serverGeneration {
-		return excerpt(PathOpenCodeUnsupported, fmt.Sprintf("OpenCode %s: sessions were verified with %d.x only", version, serverGeneration))
+		return excerpt(ReasonPathOpenCodeUnsupported, fmt.Sprintf("OpenCode %s: sessions were verified with %d.x only", version, serverGeneration))
 	}
 	// The provider as a session message resolves it (call): an
 	// OpenAI-compatible key file, a relay without a tool front or a
 	// package nothing verified gives the excerpt path.
 	p, why := cfg.provider(true)
 	if why != "" {
-		return excerpt(PathToolsNotVerified, "the model's provider cannot be read: "+why)
+		return excerpt(ReasonPathToolsNotVerified, "the model's provider cannot be read: "+why)
 	}
 	if err := cfg.exploreSettingsError(SessionRoleReview, p, true); err != nil {
-		return excerpt(PathToolsNotVerified, err.Error())
+		return excerpt(ReasonPathToolsNotVerified, err.Error())
 	}
 	if !cfg.Shared() && !executor.ToolCallVerifiedOn(p, true) {
-		return excerpt(PathToolsNotVerified, "tool calls of the model's provider were not verified")
+		return excerpt(ReasonPathToolsNotVerified, "tool calls of the model's provider were not verified")
 	}
-	return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathToolsVerified, RecheckStatic: !cfg.RecheckStaticOff}
+	return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: ReasonPathToolsVerified, RecheckStatic: !cfg.RecheckStaticOff}
 }

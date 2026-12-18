@@ -83,7 +83,7 @@ var _ ReviewSession = (*opencode.Session)(nil)
 func (h Handler) pathChoice(j analysis.Job) (opencode.PathChoice, SessionCaller) {
 	sc, ok := h.Caller.(SessionCaller)
 	if !ok {
-		return opencode.PathChoice{Setting: opencode.ReviewPathExcerpt, Path: opencode.ReviewPathExcerpt, Reason: opencode.PathConfigured}, nil
+		return opencode.PathChoice{Setting: opencode.ReviewPathExcerpt, Path: opencode.ReviewPathExcerpt, Reason: opencode.ReasonPathConfigured}, nil
 	}
 	return sc.ReviewPath(j.Scratch).ForRun(j.PullRequest != nil), sc
 }

@@ -733,7 +733,7 @@
     "source_unsupported": "이 종류의 소스는 노드가 확보할 수 없음 (미지원)",
     "direct_review_not_shown": "직접 검토 세션의 결과는 재확인을 거친 뒤에 보여 줌 — 이 보고서에는 아직 싣지 않음 (참고)",
     "review_input_unavailable": "검토 입력을 준비하지 못해 모델을 부르지 않음 (실패)",
-    "review_path_changed": "계획한 뒤 검토 경로가 바뀌어 계획한 대로만 함: 계획한 역할은 그대로 하고 계획한 세션은 열지 않음 (참고)",
+    "review_path_changed": "이 실행을 계획할 때와 검토 경로가 달라짐",
     "review_path_configured": "설정에서 고른 검토 경로 (참고)",
     "review_path_tools_verified": "OpenCode 2.x와 도구 호출을 확인한 공급자라 직접 검토로 함 (참고)",
     "review_path_opencode_unsupported": "OpenCode 1.x라 직접 검토 대신 발췌 검토로 함 (참고)",

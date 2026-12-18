@@ -429,7 +429,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: h.ModelReviewPath,
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: opencode.NormalReviewPath(h.ModelReviewPath),
 		RecheckStaticOff: h.ModelRecheckStaticOff, CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
@@ -439,8 +439,10 @@ func checkHelloOptions(h *workerproto.Hello) error {
 	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
 		return fmt.Errorf("hello model_review_options: %w", err)
 	}
-	if h.ModelReviewPath == opencode.ReviewPathAuto || !opencode.ValidReviewPath(h.ModelReviewPath) {
-		return fmt.Errorf("hello model_review_path: %q is not excerpt or direct", h.ModelReviewPath)
+	// An explicit "auto" (a supervisor that wrote the setting before auto
+	// was the default) reads as the empty form (workerModel normalises it).
+	if !opencode.ValidReviewPath(h.ModelReviewPath) {
+		return fmt.Errorf("hello model_review_path: %q is not auto, excerpt or direct", h.ModelReviewPath)
 	}
 	return nil
 }

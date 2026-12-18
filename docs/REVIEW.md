@@ -842,7 +842,7 @@ manifest(config)는 아래 파일이다.
 - 비용은 요청과 출력 크기에 비례한다.
   - 요청 바이트를 줄이면 한 번에 읽는 코드가 줄고 남은 줄은 slice로 넘어간다.
   - 출력 토큰을 줄이면 서술과 후보 수가 준다.
-  - 호출 수는 `review_max_calls`가 정한다.
+  - 호출 수는 `review_max_calls`가 정한다(발췌 경로).
   - 실제 비용과 지연 시간은 측정하지 않았다.
 
 #### 추론 토큰
@@ -970,7 +970,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 ### 호출 상한과 승인
 
-- `codeye agent --review-max-calls N`과 서비스 설정 `agent.model.review_max_calls`는 attempt당 호출 수를 제한한다(기본 99, 15~2,013).
+- `codeye agent --review-max-calls N`과 서비스 설정 `agent.model.review_max_calls`는 발췌 경로의 attempt당 호출 수를 제한한다(기본 99, 15~2,013). 직접 경로의 세션과 다시 확인은 이 상한을 세지 않는다([직접 경로에 닿는 설정](#검토-경로)).
   - 일반 검토에는 최대 207회가 적용된다.
   - `scope.review_coverage: "extended"`를 선택하고 노드 상한이 207회를 넘을 때 96개 이후의 후속 조사도 실행할 수 있다.
   - 전체 역할 다섯 개와 전체 조사의 단서 후속 조사(`review.leads`)의 최대 호출은 합쳐 15회이며 후속 조사보다 먼저 실행된다.
@@ -1511,7 +1511,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 
 ### 세션 프로필
 
-도구 서버에는 호출 하나를 위한 지금의 프로필 곁에 긴 검토 세션을 위한 세션 프로필이 있다. [세션 호출](#세션-호출)의 메시지가 세션 상태를 실으면(`Message.Tools`) 이 프로필로 서버를 연다. **아직 이 프로필을 쓰는 검토 작업은 없다.** 워커 연결과 지침 텍스트는 뒤따르는 변경이 더한다. 지금의 호출은 도구 목록, 도구 결과, 기록, digest가 바이트 단위로 그대로다(`TestPerCallProfileIsUnchanged`, [A183](DECISIONS.md)).
+도구 서버에는 호출 하나를 위한 지금의 프로필 곁에 긴 검토 세션을 위한 세션 프로필이 있다. [세션 호출](#세션-호출)의 메시지가 세션 상태를 실으면(`Message.Tools`) 이 프로필로 서버를 연다. [직접 검토 세션](#직접-검토-세션)과 [다시 확인](#후보-다시-확인)이 이 프로필을 쓴다. 지금의 호출은 도구 목록, 도구 결과, 기록, digest가 바이트 단위로 그대로다(`TestPerCallProfileIsUnchanged`, [A183](DECISIONS.md)).
 
 세션은 메시지 여럿으로 된 한 대화다. 메시지마다 OpenCode 프로세스와 도구 서버가 따로 열리고 닫힌다. 워커는 세션마다 상태(`explore.NewSession`)를 한 번 만들고, 메시지마다 그 상태로 서버를 연다(`explore.StartSession`). 다음 값은 메시지를 넘어 이어진다.
 
@@ -2334,7 +2334,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 ### 세션 호출
 
-직접 리뷰 세션과 다시 따져 보기는 한 대화에 메시지를 여러 번 보낸다. 검토 요청(`Config.Review`)은 메시지 하나와 JSON 답 하나라서 이 모양을 담지 못한다. 세션 호출(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`)이 그 일을 한다. [직접 검토 세션](#직접-검토-세션)이 이 호출을 쓴다. 다시 따져 보기는 아직 쓰지 않는다. [어댑터](../internal/worker/opencode/session.go) · [결정 A182](DECISIONS.md)
+직접 리뷰 세션과 다시 따져 보기는 한 대화에 메시지를 여러 번 보낸다. 검토 요청(`Config.Review`)은 메시지 하나와 JSON 답 하나라서 이 모양을 담지 못한다. 세션 호출(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`)이 그 일을 한다. [직접 검토 세션](#직접-검토-세션)과 [다시 확인](#후보-다시-확인)이 이 호출을 쓴다. [어댑터](../internal/worker/opencode/session.go) · [결정 A182](DECISIONS.md)
 
 - **역할.** `session`(직접 리뷰 세션)과 `recheck`(다시 따져 보기)만 세션을 연다. 검토 역할은 세션을 열 수 없고 세션 역할은 검토 요청을 보낼 수 없다(`invalid_review_role`).
 - **프로세스.** 메시지마다 OpenCode 프로세스 하나다. 첫 메시지는 `run --standalone … --title "CODEYE 역할"`, 다음 메시지부터는 `run --standalone … --session ID`이다. ID는 첫 메시지 출력의 `sessionID`다.
@@ -2354,7 +2354,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 ### 검토 경로 지침
 
-모델이 저장소를 직접 읽는 새 검토 경로(직접 리뷰 세션과 다시 따져 보기)의 지침이다. `direct` 목록은 [직접 검토 세션](#직접-검토-세션)이 쓴다. `recheck`·`recheck_static` 목록을 쓰는 작업은 아직 없다. 발췌 경로의 요청 바이트는 바뀌지 않는다. [팩 코드](../prompts/review/reviewpath.go) · [결정 A184](DECISIONS.md)
+모델이 저장소를 직접 읽는 새 검토 경로(직접 리뷰 세션과 다시 따져 보기)의 지침이다. `direct` 목록은 [직접 검토 세션](#직접-검토-세션)이, `recheck` 목록은 [후보 다시 확인](#후보-다시-확인)이, `recheck_static` 목록은 [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인)이 쓴다. 발췌 경로의 요청 바이트는 바뀌지 않는다. [팩 코드](../prompts/review/reviewpath.go) · [결정 A184](DECISIONS.md)
 
 - **목록.** `pack.yaml`의 `review_path`에 세 목록이 있다. 로더(`reviewpack.ReviewPathText`·`ReviewPathFile`)가 이름으로 글을 돌려주고, 세 목록과 이름이 모두 있는지, 파일이 팩에 있는지, 역할·공통·영역·언어·직접 읽기·변경·선택 지침 파일이 아닌지 확인한다.
 
@@ -2395,7 +2395,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이고, 흔한 설정(OpenCode 2.x, 도구 호출을 확인한 공급자)에서는 모델이 코드를 직접 읽는 [직접 검토 세션](#직접-검토-세션)으로 검토한다. 지금까지의 발췌 경로는 `excerpt`로 고를 수 있다. [코드](../internal/worker/opencode/review_path.go) · [결정 A185](DECISIONS.md) · [결정 A189](DECISIONS.md)
 
-- **설정.** `agent.model.review_path` 또는 `codeye agent --model-review-path`이고 값은 `auto`(기본), `excerpt`, `direct`다. 키가 없는 설정(기본이 바뀌기 전에 쓴 설정 포함)은 `auto`로 읽는다. Hello의 `model_review_path`로 워커에 가며 `auto`는 싣지 않는다. 관리 API `GET /admin/opencode`가 `excerpt`·`direct`만 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_REVIEW_PATH`(`quality_eval.py --model-review-path`)로 정하고, 정하지 않으면 `auto`다.
+- **설정.** `agent.model.review_path` 또는 `codeye agent --model-review-path`이고 값은 `auto`(기본), `excerpt`, `direct`다. 키가 없는 설정(기본이 바뀌기 전에 쓴 설정 포함)은 `auto`로 읽는다. Hello의 `model_review_path`로 워커에 가며 `auto`는 싣지 않는다. 이전 감독자가 `auto`를 실어 보내도 워커는 기본과 같게 읽는다. 관리 API `GET /admin/opencode`가 `excerpt`·`direct`만 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_REVIEW_PATH`(`quality_eval.py --model-review-path`)로 정하고, 정하지 않으면 `auto`다.
   - `excerpt`: 역할마다 발췌를 실은 요청을 보내는 발췌 경로다. 계획, 요청, 기록이 경로 설정이 없던 때의 검토와 바이트까지 같다(`TestExcerptPathUnchanged`).
   - `direct`: [직접 검토 세션](#직접-검토-세션)을 계획한다. 세션이 도구를 쓸 수 없는 노드에서는 각 세션이 자기 이유로 실패한다. PR 실행도 직접 경로다.
   - `auto`: 아래를 이 순서로 모두 만족하면 직접 경로이고, 아니면 처음 어긋난 조건의 이유로 발췌 경로다. 조건은 `opencode.DirectReviewChoice`의 주석 한 곳에 있다.
@@ -2408,6 +2408,9 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     7. 공유 로그인이 아니면 그 공급자의 도구 호출을 이 세대에서 확인했다(`ToolCallVerifiedOn`). 아니면 `review_path_tools_not_verified`.
     8. PR 실행이 아니다. 아니면 `review_path_pull_request`. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하지만 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다.
   - 판은 계획 밖에서 읽고, 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판이고, 아니면 워커가 그 실행 파일에 `--version`을 한 번 묻는다.
+  - **직접 경로에 닿는 설정.** 세션과 다시 확인은 발췌 경로의 호출 예산과 역할 설정을 쓰지 않는다. 아래가 전부다.
+    - 쓴다: 모델(`name`·`config_file`·키·로그인), 모델 전체의 `effort`(세션과 다시 확인 메시지에도 같은 effort가 간다), `review_parallel`(함께 도는 세션·다시 확인 수), `recheck_static_off`.
+    - 쓰지 않는다: `review_max_calls`(세션과 다시 확인은 호출 상한을 세지 않는다. 세션은 6개, 다시 확인은 종류마다 30개까지다), `timeout_seconds`(메시지마다 정한 시간을 쓴다. 세션 40분과 후속 10분, 다시 확인 질문 10분, 답하기와 비교 15분, 후속 10분), `review_output_tokens`·`review_request_bytes`(평가 relay 밖에서는 세션 메시지에 출력 상한을 보내지 않고, 메시지 글은 1 MiB까지다), `roles.<역할>`의 `model`·`effort`·`output_tokens`·`timeout_seconds`(세션과 다시 확인은 설정할 수 있는 역할이 아니다), `explore`·`explore_budget`(세션은 자기 예산을 쓴다), 비교 후보 옵션.
   - 실행 프로필: `deep-review`, `focused`, `with-tests` 모두 위 규칙을 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실리지만, 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이다. 직접 경로의 세션은 테스트 결과를 받지 않는다.
 - **정적 분석 결과 다시 확인 스위치.** 직접 경로는 [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인)을 기본으로 켠다. `agent.model.recheck_static_off: true` 또는 `codeye agent --model-recheck-static-off`로 끈다. Hello의 `model_recheck_static_off`로 워커에 가고, 관리 API `GET /admin/opencode`가 `recheck_static_off`로 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_RECHECK_STATIC_OFF=1`(`quality_eval.py --model-recheck-static-off`)이다. 발췌 경로에서는 아무 일도 하지 않는다.
 - **기록.** 직접 경로의 세션 기록은 설정, 고른 경로, 이유(`review_path_configured`, `review_path_tools_verified`)를 `session.review_path`에 담는다. `auto`가 발췌 경로를 고르면 역할 기록마다 이유를 제한 코드로 남긴다(`review_path_opencode_unsupported`, `review_path_opencode_unknown`, `review_path_tools_not_verified`, `review_path_pull_request`). 보고서는 그 제한으로 발췌 경로가 돌았고 왜인지 보여 주고, 직접 경로가 돌았으면 `code_review.review_path`로 보여 준다. 직접 경로를 골랐지만 세션이 읽을 소스도 문서도 없어 발췌 경로처럼 계획했으면 역할 기록마다 `review_path_no_session`을 남긴다. 조용히 바꾸지 않는다.

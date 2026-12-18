@@ -2968,13 +2968,15 @@
 **A189 — 검토 경로의 기본을 `auto`로 바꾼다. 키가 없는 설정도 `auto`이고, `auto`는 PR 실행에서 발췌 경로를 지킨다.** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1577~TC-1579에 대해 다음을 확정한다.
 - 배경: 직접 검토 세션(A185), 후보 다시 확인(A186), 보고서 표시(A187), 정적 분석 결과 다시 확인(A188)이 모두 들어왔다. 로드맵은 새 경로를 측정이 목표를 넘을 때 기본으로 한다. 측정은 업그레이드 뒤의 서비스와 똑같이 돌아야 하고, 그런 서비스의 설정에는 `review_path` 키가 없다. 그래서 기본값 자체가 직접 경로를 골라야 한다.
 - 결정:
-  - 기본은 `auto`다. 설정 JSON, `codeye agent --model-review-path`, Hello `model_review_path`, 관리 API의 `review_path`, 회귀 실행의 `CODEYE_PILOT_REVIEW_PATH`에서 값이 없으면 `auto`이고, `auto`는 싣지 않는다. 명시한 `excerpt`·`direct`는 뜻이 그대로이고 플래그와 Hello에 실린다. 이전 판이 쓴 설정과 저장한 설정은 키가 없으므로 `auto`로 읽는다. 프로젝트나 실행에는 경로 설정이 따로 없다.
+  - 기본은 `auto`다. 설정 JSON, `codeye agent --model-review-path`, Hello `model_review_path`, 관리 API의 `review_path`, 회귀 실행의 `CODEYE_PILOT_REVIEW_PATH`에서 값이 없으면 `auto`이고(이전 감독자의 Hello가 실은 `auto`도 같게 읽는다), `auto`는 싣지 않는다. 명시한 `excerpt`·`direct`는 뜻이 그대로이고 플래그와 Hello에 실린다. 이전 판이 쓴 설정과 저장한 설정은 키가 없으므로 `auto`로 읽는다. 프로젝트나 실행에는 경로 설정이 따로 없다.
   - `auto`의 조건은 `opencode.DirectReviewChoice`의 주석 한 곳에 순서대로 둔다: 모델 설정, home 로그인의 공급자, 판을 앎, 2.x 이상, 공급자를 읽음, 직접 읽기 설정, 도구 호출 확인, PR 실행 아님. 처음 어긋난 조건의 이유로 발췌 경로를 고르고 역할 기록마다 그 이유를 제한으로 남긴다. 조용히 바꾸지 않는다.
   - 판은 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판(예: PATH의 실행 파일이 다른 판이어도 사본의 2.4.5)이다. 설정 파일의 모델, 확인한 패키지, 관리형 로그인, 2.4.5 사본이면 직접 경로다(`TestDefaultReviewPathOnTheKeptCopy`).
   - 시험하지 않은 2.x 판도 직접 경로다. 사용을 막지 않고 호출에 `opencode_version_untested`가 남는다(허용적인 기본값과 한계 기록).
   - PR 실행: `auto`는 발췌 경로를 지키고 `review_path_pull_request`를 남긴다. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하는데, 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다. 명시한 `direct`는 PR에서도 직접 경로다. PR 댓글은 두 경로를 모두 싣는다.
   - 실행 프로필: `deep-review`, `focused`(전용 워커가 없어 같은 처리기다), `with-tests` 모두 `auto`를 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실린다. 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이고 직접 경로의 세션은 받지 않는다.
   - 모델이 없으면 바뀌는 것이 없다. 실행은 전처럼 AI 검토 없이 끝난다.
+  - 입력이 같은 예약 실행의 생략(A97)에서 `review_path_pull_request`는 같은 입력이면 되풀이되는 것(실행 종류와 설정이 키에 있다)이다. OpenCode 판과 모델 설정을 그때 읽어 정하는 `review_path_opencode_unknown`·`review_path_opencode_unsupported`·`review_path_tools_not_verified`·`review_path_tools_verified`는 `opencode_version_unsupported`처럼 되풀이된다고 보지 않는다. 경로 이유 상수는 `Reason` 이름으로 두어 코드 검사가 찾고, 워커의 `review_path_`·`session_`·`recheck_` 상수를 검사가 못 찾으면 시험이 실패한다.
+  - 직접 경로에 닿는 설정을 문서에 그대로 적는다. 모델, 모델 전체의 `effort`(세션·다시 확인 메시지에도 간다), `review_parallel`, `recheck_static_off`는 쓰인다. `review_max_calls`(세션과 다시 확인은 호출 상한을 세지 않는다), `timeout_seconds`(메시지마다 정한 시간), `review_output_tokens`·`review_request_bytes`, `roles.<역할>`의 값, `explore`·`explore_budget`, 비교 후보 옵션은 쓰이지 않는다. 이 변경은 새 동작을 더하지 않는다. 발췌 경로의 호출 상한으로 비용을 묶은 운영자는 업그레이드 안내에서 그 상한이 직접 경로에 걸리지 않는다는 것을 읽는다.
   - 계획한 경로는 실행 끝까지 간다. 업그레이드 전에 발췌 경로로 계획한 실행이 업그레이드 뒤에 이어지면(이제 `auto`가 직접 경로를 고르는 노드) 역할은 계획대로 돌고 기록마다 `review_path_changed`를 남긴다. 전에는 `review_path_no_session`이 남아 읽을 것이 없었다는 잘못된 이유가 되었다. 반대로 직접 경로로 계획한 세션과 다시 확인 작업은 발췌 경로에서 `review_path_changed`로 실패한다.
 - 대안:
   - `auto`에 시험한 OpenCode 판만 받는 조건을 더한다: 새 2.x 판으로 올린 노드가 목록을 고칠 때까지 발췌 경로로 돌아간다. 막지 않고 한계를 기록한다.
