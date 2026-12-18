@@ -250,11 +250,17 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 		return result(domain.TaskFailed, reasonReviewPathChanged)
 	}
 	k := slotIndex(slot)
-	list, nothing, read := reviewpack.ListRecheck, domain.ReasonNoRecheckCandidate, s.recheckItems
+	list, nothing := reviewpack.ListRecheck, domain.ReasonNoRecheckCandidate
+	var items []recheckItem
+	var ups []record.Upstream
+	var withheld int
+	var err error
 	if static {
-		list, nothing, read = reviewpack.ListRecheckStatic, domain.ReasonNoStaticRecheckRow, s.staticRecheckItems
+		list, nothing = reviewpack.ListRecheckStatic, domain.ReasonNoStaticRecheckRow
+		items, ups, withheld, err = s.staticRecheckItems()
+	} else {
+		items, ups, err = s.recheckItems()
 	}
-	items, ups, err := read()
 	switch {
 	case err != nil && s.ctx.Err() != nil:
 		return result(domain.TaskCancelled, "cancelled")
@@ -291,7 +297,7 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 	s.rec = record.Record{Schema: record.SchemaVersionSession, Pack: record.PackRef{ID: sel.ID, Version: sel.Version}, Snapshot: s.j.Snapshot.Digest,
 		RunID: s.j.RunID, AttemptID: s.j.AttemptID, Stage: record.StageRecheck, Outcome: record.OutcomeAccepted, Upstream: ups,
 		Evidence: []record.Excerpt{}, Observations: []record.ObservationRef{}, Limitations: append([]string{}, lims...), Calls: []record.Call{},
-		Recheck: &record.Recheck{Slot: slot, Target: target, Candidates: len(items), RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
+		Recheck: &record.Recheck{Slot: slot, Target: target, Candidates: len(items), WithheldRows: withheld, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
 			Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: int(RecheckQuestionTime / time.Second),
 				AnswerSeconds: int(RecheckAnswerTime / time.Second), FollowupSeconds: int(RecheckFollowupTime / time.Second), WallSeconds: int(RecheckWallTime / time.Second)}}}
 	if len(items) > record.MaxRecheckSlots {

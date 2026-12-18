@@ -21,13 +21,16 @@ import (
 
 // staticRecheckItems reads every planned analyzer task's observations
 // artifact and returns the rows the report shows first in recheck order,
-// with the upstream entry of every analyzer task.
-func (s *roleStage) staticRecheckItems() ([]recheckItem, []record.Upstream, error) {
+// with the upstream entry of every analyzer task and the number of rows left
+// out because the secrets screen withholds their file from the model: no
+// session could read it, so they are not rechecked and keep their place.
+func (s *roleStage) staticRecheckItems() ([]recheckItem, []record.Upstream, int, error) {
 	full := s.fullJob()
 	plan, err := s.h.Static.Plan(s.ctx, full)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
+	withheld := 0
 	files := s.fullEntries()
 	lookup := func(p string) (string, bool) { e, ok := files[p]; return e.SHA256, ok }
 	// The configuration record the report grades with: the run records it
@@ -54,12 +57,16 @@ func (s *roleStage) staticRecheckItems() ([]recheckItem, []record.Upstream, erro
 		u.State, u.SHA256 = record.UpstreamAccepted, digestOf(b)
 		ups = append(ups, u)
 		for _, r := range rows {
+			if s.secretFiles()[r.Path] {
+				withheld++
+				continue
+			}
 			items = append(items, recheckItem{id: r.ObservationID, task: t.Key, digest: u.SHA256, severity: r.Severity, tool: r.Tool, rule: r.RuleID,
 				message: r.Message, path: r.Path, line: r.StartLine, order: len(items)})
 		}
 	}
 	sortRecheckItems(items)
-	return items, ups, nil
+	return items, ups, withheld, nil
 }
 
 // staticRows decodes one analyzer task's observations artifact (the generic

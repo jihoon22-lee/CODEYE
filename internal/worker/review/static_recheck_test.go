@@ -94,8 +94,8 @@ func TestStaticRecheckSelection(t *testing.T) {
 		return concludes(stands)
 	}
 	s := &roleStage{h: Handler{Static: vetStub{obs: vetRows(32)}, Caller: c}, ctx: t.Context(), j: j.ReviewView(), full: &j}
-	items, ups, err := s.staticRecheckItems()
-	if err != nil || len(items) != 32 || len(ups) != 1 || ups[0].State != record.UpstreamAccepted {
+	items, ups, withheld, err := s.staticRecheckItems()
+	if err != nil || len(items) != 32 || withheld != 0 || len(ups) != 1 || ups[0].State != record.UpstreamAccepted {
 		t.Fatalf("%d items %+v %v", len(items), ups, err)
 	}
 	for i := 1; i < len(items); i++ {

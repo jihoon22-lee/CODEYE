@@ -225,8 +225,11 @@ type RecheckRun struct {
 }
 
 // Recheck is the recheck part of a 0.10 record. Candidates is the number of
-// distinct candidates the run's accepted sessions made (the slots past
-// MaxRecheckSlots are not run); Target is the slot's target. RunsPlanned is
+// distinct candidates the run's accepted sessions made, or on a static slot
+// the rows the report shows first that can be rechecked (the slots past
+// MaxRecheckSlots are not run); WithheldRows, on a static slot only, counts
+// the rows shown first left out because their file is withheld from the
+// model (they keep their place). Target is the slot's target. RunsPlanned is
 // RecheckRuns; Runs holds the runs sent (one when run 1 refuted, none when
 // the recheck was not run).
 type Recheck struct {
@@ -235,6 +238,7 @@ type Recheck struct {
 	Outcome          string        `json:"outcome"`
 	Reason           string        `json:"reason,omitempty"`
 	Candidates       int           `json:"candidates"`
+	WithheldRows     int           `json:"withheld_rows,omitempty"`
 	RunsPlanned      int           `json:"runs_planned"`
 	SecondRunSkipped bool          `json:"second_run_skipped,omitempty"`
 	Runs             []RecheckRun  `json:"runs"`
@@ -317,6 +321,8 @@ func validateRecheck(r Record, want Expect) error {
 		return invalid("recheck slot")
 	case !slices.Contains(RecheckOutcomes, k.Outcome) || (k.Reason != "" && !ValidCode(k.Reason)):
 		return invalid("recheck outcome")
+	case k.WithheldRows < 0 || k.WithheldRows > 0 && !StaticSlot(k.Slot):
+		return invalid("recheck withheld rows")
 	case k.Candidates < 1 || k.RunsPlanned != RecheckRuns || k.Runs == nil || len(k.Runs) > RecheckRuns:
 		return invalid("recheck runs")
 	case k.Limits.Candidates != MaxRecheckSlots || k.Limits.Runs != RecheckRuns || k.Limits.QuestionSeconds <= 0 || k.Limits.AnswerSeconds <= 0 ||
