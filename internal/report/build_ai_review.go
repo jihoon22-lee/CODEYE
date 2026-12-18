@@ -241,6 +241,10 @@ func decideAIReview(states map[string]*taskState, calls []ReviewCall) AIReview {
 		out.Status = AIReviewNotRequested
 	case accepted > 0:
 		out.Status, out.Reason = AIReviewPartial, reason("required_review_incomplete")
+	case planned == 0 && directSessions(states):
+		// The direct path's sessions ran or were planned; this builder does
+		// not show their candidates (record.LimDirectReviewNotShown).
+		out.Status, out.Reason = AIReviewNotPerformed, reason(record.LimDirectReviewNotShown)
 	case planned == 0:
 		out.Status, out.Reason = AIReviewNotPerformed, reason("review_tasks_not_planned")
 	default:

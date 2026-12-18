@@ -318,6 +318,9 @@ func (cfg Config) ValidSettings() error {
 	if err := ValidExploreBudget(cfg.ExploreBudget); err != nil {
 		return err
 	}
+	if !ValidReviewPath(cfg.ReviewPath) {
+		return &SettingsError{Field: "review_path", Rule: fmt.Sprintf("must be one of %s, got %q", strings.Join(ReviewPaths, ", "), cfg.ReviewPath)}
+	}
 	for _, role := range []string{"investigate", "verify"} {
 		if cfg.Explores(role) {
 			if err := cfg.exploreSettingsError(role, nil, false); err != nil {

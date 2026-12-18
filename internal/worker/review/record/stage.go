@@ -209,6 +209,9 @@ type Call struct {
 	ProviderStatus  int    `json:"provider_status,omitempty"`
 	ProviderError   string `json:"provider_error,omitempty"`
 	ProviderEarlier bool   `json:"provider_failure_earlier,omitempty"`
+	// SessionStep is the step of a direct review session's message
+	// (SessionSteps); absent on every call of the excerpt path.
+	SessionStep string `json:"session_step,omitempty"`
 }
 
 // ProviderOutcome reports whether a call outcome is one a provider's answer
@@ -346,6 +349,9 @@ type Record struct {
 	OutOfPlaceComparisons int      `json:"out_of_place_comparisons,omitempty"`
 	Limitations           []string `json:"limitations"`
 	Calls                 []Call   `json:"calls"`
+	// Session is the session part of a 0.10 record (session.go); absent
+	// on every other record.
+	Session *Session `json:"session,omitempty"`
 }
 
 // Accepted reports whether the record carries an accepted stage result.
@@ -493,6 +499,12 @@ func Marshal(r Record, want Expect) ([]byte, error) {
 // Model content is checked again with the worker's rules, so a decoder never
 // accepts what the worker would have rejected.
 func Validate(r Record, want Expect) error {
+	if r.Schema == SchemaVersionSession {
+		return validateSession(r, want)
+	}
+	if r.Session != nil || r.Stage == StageSession {
+		return invalid("session content on an excerpt-path record")
+	}
 	switch r.Schema {
 	case SchemaVersion:
 		if r.Slice != nil || want.Slice != "" || r.Stage == StageContract || r.ContractProbe != nil {
@@ -1102,7 +1114,7 @@ func checkCalls(r Record) error {
 	}
 	accepted, degraded := false, slices.Contains(r.Limitations, LimOutputDegraded)
 	for i, c := range r.Calls {
-		if c.Role != r.Stage || c.Attempt != i+1 || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
+		if c.Role != r.Stage || c.Attempt != i+1 || c.SessionStep != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
 			!hex64.MatchString(c.PackDigest) || len(c.PackFiles) == 0 || len(c.PackFiles) > 24 || c.RequestBytes < 0 || c.OutputErrors == nil || !codes(c.OutputErrors) ||
 			(c.Usage != nil && (c.Usage.Input < 0 || c.Usage.Output < 0)) {
 			return invalid("call provenance")

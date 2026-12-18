@@ -1264,7 +1264,11 @@ PURPOSE_SWITCHES = ("model_investigation_split", "model_investigation_perspectiv
 PURPOSE_CALLS = 2
 # Why a variant whose report names other comparison candidates than its arm is not measured.
 REVIEW_OPTIONS_MISMATCH = "review_options_mismatch"
-ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget", *REVIEW_OPTION_SWITCHES)
+ARM_SWITCHES = ("model_effort", "model_explore", "model_explore_budget", *REVIEW_OPTION_SWITCHES, "model_review_path")
+
+# The review paths (codeye agent --model-review-path; docs/REVIEW.md#검토-경로). excerpt is the
+# default and is never recorded, so a run without the option keeps its agent arguments.
+REVIEW_PATHS = ("excerpt", "direct", "auto")
 ARM_ROLE_SWITCHES = ("effort", "explore")
 # The effort a Claude model runs at when a request on the Messages front names none (the request
 # omits output_config.effort): the provider's default, per the Anthropic effort documentation
@@ -1569,6 +1573,11 @@ def agent_budget(args):
     for name in REVIEW_OPTION_SWITCHES:
         if getattr(args, name, False):
             out[name] = True
+    path = getattr(args, "model_review_path", None)
+    if path is not None and path not in REVIEW_PATHS:
+        raise SystemExit(f"--model-review-path must be one of {', '.join(REVIEW_PATHS)}, got {path!r}")
+    if path and path != "excerpt":
+        out["model_review_path"] = path
     return out or None
 
 
@@ -2373,6 +2382,12 @@ def add_exploration(p):
                    "agent_budget. The estimate bounds an exploring call's turns and input by it")
 
 
+def add_review_path(p):
+    p.add_argument("--model-review-path", choices=REVIEW_PATHS, help="review path (codeye agent "
+                   "--model-review-path; docs/REVIEW.md#검토-경로): excerpt (the default), direct or auto; "
+                   "recorded in agent_budget unless excerpt")
+
+
 def add_review_options(p):
     """The review comparison candidates (codeye agent's options of the same names), each recorded
     in agent_budget and an arm switch (docs/REVIEW.md#조사-분리와-보충-후보)."""
@@ -2414,6 +2429,7 @@ def main(argv=None):
                    "agent_budget")
     add_exploration(p)
     add_review_options(p)
+    add_review_path(p)
     p.add_argument("--messages-front", action="store_true",
                    help="price every call as one on a Claude relay started with --messages-front (implied when a "
                         "role explores): input at the 5-minute cache write rate, the provider's default effort for "
@@ -2468,6 +2484,7 @@ def main(argv=None):
                    "agent_budget")
     add_exploration(r)
     add_review_options(r)
+    add_review_path(r)
     r.add_argument("--arm-of", action="append", type=Path, metavar="BATCH",
                    help="a review batch this one is compared with as another arm (repeatable): refused before "
                         "start unless the two differ only in the registered switches (effort, exploration)")

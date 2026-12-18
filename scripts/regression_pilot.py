@@ -45,6 +45,8 @@ SETTING_VARIABLES = {
     "model_investigation_perspectives": "CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES",
     "model_repository_map": "CODEYE_PILOT_MODEL_REPOSITORY_MAP",
     "model_review_supplements": "CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS",
+    # The review path (docs/REVIEW.md#검토-경로): excerpt, direct or auto.
+    "model_review_path": "CODEYE_PILOT_REVIEW_PATH",
 }
 SWITCH_SETTINGS = ("model_explore", "model_investigation_split", "model_investigation_perspectives",
                    "model_repository_map", "model_review_supplements")
@@ -78,7 +80,7 @@ def pilot_settings(environ):
         model_effort=environ.get(SETTING_VARIABLES["model_effort"]) or None,
         model_roles=environ.get(SETTING_VARIABLES["model_roles"]) or None,
         model_timeout=number("model_timeout"), review_output_tokens=number("review_output_tokens"),
-        review_request_bytes=None)
+        review_request_bytes=None, model_review_path=environ.get(SETTING_VARIABLES["model_review_path"], "").strip() or None)
     return quality_eval.agent_budget(args) or {}, quality_eval.model_timeout(args)
 
 
@@ -1032,6 +1034,7 @@ def dry_run(args, root):
                 SETTING_VARIABLES["model_effort"]: args.model_effort, SETTING_VARIABLES["model_roles"]: args.model_roles,
                 SETTING_VARIABLES["model_timeout"]: args.model_timeout,
                 SETTING_VARIABLES["review_output_tokens"]: args.review_output_tokens,
+                SETTING_VARIABLES["model_review_path"]: args.model_review_path,
                 RUN_DEADLINE_VARIABLE: args.run_deadline}
     for key, value in (("CODEYE_PILOT_GITLEAKS", args.gitleaks), ("CODEYE_PILOT_REVIEW_MAX_CALLS", args.max_calls), ("CODEYE_PILOT_COMMIT", args.pilot_commit),
                        ("CODEYE_PILOT_TOOLS", " ".join(args.tool or [])), *settings.items()):
@@ -1081,6 +1084,8 @@ if __name__ == "__main__":
     for name in SWITCH_SETTINGS[1:]:
         parser.add_argument("--" + name.replace("_", "-"), action="store_true",
                             help="review comparison candidate (docs/REVIEW.md#조사-분리와-보충-후보)")
+    parser.add_argument("--model-review-path", choices=("excerpt", "direct", "auto"),
+                        help="review path (docs/REVIEW.md#검토-경로); --pilot takes it as CODEYE_PILOT_REVIEW_PATH")
     parser.add_argument("--run-deadline", type=int, metavar="SECONDS", help="how long the run waits for all its "
                         f"reports, {RUN_DEADLINE_BOUNDS[0]}..{RUN_DEADLINE_BOUNDS[1]} seconds (default {DEFAULT_RUN_DEADLINE}); "
                         "--pilot takes it as " + RUN_DEADLINE_VARIABLE)

@@ -89,6 +89,9 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	for _, name := range m.Review.Names() {
 		args = append(args, "--model-"+strings.ReplaceAll(name, "_", "-"))
 	}
+	if m.ReviewPath != "" {
+		args = append(args, "--model-review-path", m.ReviewPath)
+	}
 	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
 }
 
@@ -138,6 +141,11 @@ type instanceModelCaller struct {
 	// read) but the model could not be resolved; its calls end
 	// model_configuration_unusable, not model_not_configured.
 	unusable bool
+	// version is the OpenCode release of the attempt's executable, read
+	// when its review path is auto (prepareAttempt), and versions the
+	// releases read so far by executable path.
+	version  string
+	versions map[string]string
 }
 
 var _ review.Caller = (*instanceModelCaller)(nil)
@@ -223,7 +231,8 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	if c.scratch == scratch {
 		return c.protected
 	}
-	c.scratch, c.caller, c.copy, c.unusable = scratch, opencode.Config{}, nil, false
+	c.scratch, c.caller, c.copy, c.unusable, c.version = scratch, opencode.Config{}, nil, false, ""
+	defer c.readVersion()
 	c.protected = nil
 	if c.settings == nil {
 		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile, c.static.RelayFile)
@@ -285,6 +294,70 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	}
 	return c.protected
 }
+
+// readVersion reads the release of the attempt's OpenCode when its review
+// path is auto (opencode.DirectReviewChoice needs it): the kept copy's
+// recorded release, else the release read from the executable once per
+// worker. Called with c.mu held, before the attempt's source is acquired,
+// never while a plan is made.
+func (c *instanceModelCaller) readVersion() {
+	if c.caller.ReviewPath != opencode.ReviewPathAuto || c.caller.Executable == "" {
+		return
+	}
+	if c.copy != nil && c.caller.Executable == c.copy.Path && c.copy.Version != "" {
+		c.version = c.copy.Version
+		return
+	}
+	if v, ok := c.versions[c.caller.Executable]; ok {
+		c.version = v
+		return
+	}
+	found := readOpenCodeVersions(context.Background(), []string{c.caller.Executable})
+	if c.versions == nil {
+		c.versions = map[string]string{}
+	}
+	if len(found) == 1 {
+		c.version = found[0].Version
+	}
+	c.versions[c.caller.Executable] = c.version
+}
+
+// readOpenCodeVersions reads releases as the setup page does; tests
+// replace it.
+var readOpenCodeVersions = instance.DetectOpenCode
+
+// ReviewPath answers from the configuration the attempt in scratch selected
+// and its OpenCode release (prepareAttempt): an attempt it did not prepare
+// runs the excerpt path.
+func (c *instanceModelCaller) ReviewPath(scratch string) opencode.PathChoice {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if scratch != c.scratch {
+		return opencode.DirectReviewChoice(opencode.Config{}, "")
+	}
+	return opencode.DirectReviewChoice(c.caller, c.version)
+}
+
+// OpenReviewSession opens a session of the configuration the attempt's
+// calls use (checked, as Review).
+func (c *instanceModelCaller) OpenReviewSession(runner executor.Runner, scratch, snapshotDigest, role string, protected []string) (review.ReviewSession, error) {
+	if c.unusableFor(scratch) {
+		return unusableSession{}, nil
+	}
+	return c.checked(scratch).OpenSession(runner, scratch, snapshotDigest, role, protected)
+}
+
+// unusableSession answers every message of an attempt whose configuration
+// sets a model that could not be resolved, as Review does.
+type unusableSession struct{}
+
+func (unusableSession) Send(context.Context, opencode.Message) opencode.Reply {
+	return opencode.Reply{Reason: opencode.ReasonConfigurationUnusable, Cleanup: executor.CleanupNotStarted}
+}
+
+func (unusableSession) Close() executor.Cleanup { return executor.CleanupConfirmed }
+
+var _ review.SessionCaller = (*instanceModelCaller)(nil)
 
 // sharedLoginPaths are the places a shared OpenCode login reads and writes,
 // which an analysed project must not be or contain: for store the OpenCode

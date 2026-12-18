@@ -302,6 +302,9 @@ type Model struct {
 	InvestigationPerspectives bool `json:"investigation_perspectives,omitempty"`
 	RepositoryMap             bool `json:"repository_map,omitempty"`
 	ReviewSupplements         bool `json:"review_supplements,omitempty"`
+	// ReviewPath is the review path (codeye agent --model-review-path;
+	// docs/REVIEW.md#검토-경로): excerpt, the default, direct or auto.
+	ReviewPath string `json:"review_path,omitempty"`
 }
 
 // ReviewOptions are the model's review comparison options.
@@ -869,6 +872,9 @@ func (c *Config) validate(knownTools []string) error {
 			if err := opencode.ValidExploreBudget(*m.ExploreBudget); err != nil {
 				return fmt.Errorf("agent.model.%w", err)
 			}
+		}
+		if !opencode.ValidReviewPath(m.ReviewPath) {
+			return fmt.Errorf("agent.model.review_path must be one of %s", strings.Join(opencode.ReviewPaths, ", "))
 		}
 	}
 	for _, v := range []int64{c.Quota.SnapshotBytes, c.Quota.WorkspaceBytes, c.Quota.CacheBytes, c.Quota.LogsBytes, c.Quota.ArtifactsBytes} {
