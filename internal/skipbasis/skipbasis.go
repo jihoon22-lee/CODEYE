@@ -202,8 +202,10 @@ var Allowed = map[string]Category{
 	"repository_settings_rules_disabled": Configuration,
 	"repository_settings_rejected":       Configuration,
 
-	// auto keeps the excerpt path for a pull request's run: the run kind
-	// and the review path setting are in the key (A189).
+	// The review path the setting names, and auto's excerpt path for a pull
+	// request's run: the run kind and the review path setting are in the
+	// key (A189).
+	"review_path_configured":   Configuration,
 	"review_path_pull_request": Configuration,
 }
 
