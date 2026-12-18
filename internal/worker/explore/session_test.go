@@ -80,7 +80,7 @@ func loc(p string, a, b int) map[string]any {
 // are pinned by TestPerCallProfileIsUnchanged), the session profile offers
 // all four tools.
 func TestSessionProfileDefaultsAndTools(t *testing.T) {
-	r := Profile{}.Resolved()
+	r := Profile{OfferSubmit: true}.Resolved()
 	if r.ToolCalls != 800 || r.Bytes != 8<<20 || r.SearchFiles != 50000 || r.SearchBytes != 512<<20 || r.ReadLines != DefaultReadLines || r.Grace != DefaultGrace {
 		t.Fatalf("defaults %+v", r)
 	}
@@ -92,7 +92,7 @@ func TestSessionProfileDefaultsAndTools(t *testing.T) {
 			t.Fatalf("NewSession accepted %+v", bad)
 		}
 	}
-	if f, _ := (Profile{ToolCalls: 1500}).Validate(); f != "" {
+	if f, _ := (Profile{OfferSubmit: true, ToolCalls: 1500}).Validate(); f != "" {
 		t.Fatal(f)
 	}
 	per, _ := Start(source(), Budget{}, nil)
@@ -100,7 +100,7 @@ func TestSessionProfileDefaultsAndTools(t *testing.T) {
 	if got := toolNames(t, per); !slices.Equal(got, []string{ToolRead, ToolSearch, ToolList}) {
 		t.Fatalf("per-call tools %v", got)
 	}
-	x := newSession(t, Profile{})
+	x := newSession(t, Profile{OfferSubmit: true})
 	s := startSession(t, x, nil)
 	if got := toolNames(t, s); !slices.Equal(got, []string{ToolRead, ToolSearch, ToolList, ToolSubmit}) {
 		t.Fatalf("session tools %v", got)
@@ -119,7 +119,7 @@ func TestSessionProfileDefaultsAndTools(t *testing.T) {
 // grace counted per message; the submission tool is still served once the
 // budget is spent.
 func TestSessionBudgetSpansMessages(t *testing.T) {
-	x := newSession(t, Profile{ToolCalls: 150, Bytes: 1 << 20, Grace: 1})
+	x := newSession(t, Profile{OfferSubmit: true, ToolCalls: 150, Bytes: 1 << 20, Grace: 1})
 	s1 := startSession(t, x, nil)
 	for i := range 120 {
 		texts, isErr := callAll(t, s1, "codeye_read_source", loc("app/b.go", 1+i%100, 200))
@@ -192,7 +192,7 @@ func TestSessionSearchPatternAndGlob(t *testing.T) {
 	for i := range 300 {
 		src.files[fmt.Sprintf("pkg/d%d/f%03d.go", i%3, i)] = fmt.Sprintf("package d\nvar v%03d = %d\n", i, i)
 	}
-	x := newSession(t, Profile{})
+	x := newSession(t, Profile{OfferSubmit: true})
 	s, err := StartSession(src, x, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestGlobRegexp(t *testing.T) {
 // (overlap, strict containment, search hit), and the coverage continues
 // across messages.
 func TestSessionCoverageAndCitationCheck(t *testing.T) {
-	x := newSession(t, Profile{})
+	x := newSession(t, Profile{OfferSubmit: true})
 	s1 := startSession(t, x, nil)
 	callAll(t, s1, "codeye_read_source", loc("app/b.go", 10, 20))
 	callAll(t, s1, "codeye_read_source", loc("app/b.go", 30, 40))
@@ -330,7 +330,7 @@ func TestSessionCoverageAndCitationCheck(t *testing.T) {
 // chains every call; past MaxSessionLogBytes the log stops taking entries
 // and says so, while the digest and counts still cover every call.
 func TestSessionLogArtifact(t *testing.T) {
-	x := newSession(t, Profile{WrapUpNote: "note", ToolCalls: 10})
+	x := newSession(t, Profile{OfferSubmit: true, WrapUpNote: "note", ToolCalls: 10})
 	s, err := StartSession(platformIDs{source()}, x, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestSessionLogArtifact(t *testing.T) {
 	}
 
 	// The cut: a session whose entries pass the bound.
-	y := newSession(t, Profile{ToolCalls: 1500, Bytes: MaxSessionBytes})
+	y := newSession(t, Profile{OfferSubmit: true, ToolCalls: 1500, Bytes: MaxSessionBytes})
 	y.mu.Lock()
 	big := strings.Repeat("p/", 2000) + "x.go"
 	for range 2500 {
@@ -425,7 +425,7 @@ make_validators()[sys.argv[1]].validate(json.load(sys.stdin))`, schema)
 // across messages, and the sixty-first finding is refused.
 func TestSubmitFinding(t *testing.T) {
 	dir := t.TempDir()
-	x := newSession(t, Profile{Dir: dir})
+	x := newSession(t, Profile{OfferSubmit: true, Dir: dir})
 	s1 := startSession(t, x, nil)
 	key := "api_key = \"" + "abcdefgh" + "ijklmnop\""
 	for _, c := range []struct {
@@ -505,14 +505,14 @@ func TestSubmitFinding(t *testing.T) {
 		t.Fatal("a broken line was read")
 	}
 	// A second session cannot take over the same store.
-	if _, err := NewSession(Profile{Dir: dir}); err == nil {
+	if _, err := NewSession(Profile{OfferSubmit: true, Dir: dir}); err == nil {
 		t.Fatal("two sessions share one findings file")
 	}
 }
 
 // A store that cannot take the finding answers a refusal and keeps nothing.
 func TestSubmitFindingStoreFailure(t *testing.T) {
-	x := newSession(t, Profile{Dir: t.TempDir()})
+	x := newSession(t, Profile{OfferSubmit: true, Dir: t.TempDir()})
 	_ = x.store.Close()
 	s := startSession(t, x, nil)
 	if texts, isErr := callAll(t, s, "codeye_submit_finding", finding("Empty list", loc("app/a.go", 2, 2))); !isErr || texts[0] != "refused: "+RefuseStoreFailed {
@@ -529,7 +529,7 @@ func TestSubmitFindingStoreFailure(t *testing.T) {
 // empty note appends nothing.
 func TestWrapUpNote(t *testing.T) {
 	const note = "fixed note"
-	x := newSession(t, Profile{ToolCalls: 10, WrapUpNote: note})
+	x := newSession(t, Profile{OfferSubmit: true, ToolCalls: 10, WrapUpNote: note})
 	s := startSession(t, x, nil)
 	for i := range 12 {
 		texts, _ := callAll(t, s, "codeye_read_source", loc("app/a.go", 1, 1))
@@ -547,7 +547,7 @@ func TestWrapUpNote(t *testing.T) {
 
 	// By time: the clock starts with the first message.
 	now := time.Unix(1000, 0)
-	y := newSession(t, Profile{Timeout: 10 * time.Minute, WrapUpNote: note})
+	y := newSession(t, Profile{OfferSubmit: true, Timeout: 10 * time.Minute, WrapUpNote: note})
 	y.now = func() time.Time { return now }
 	s2 := startSession(t, y, nil)
 	now = now.Add(7*time.Minute + 59*time.Second)
@@ -560,13 +560,13 @@ func TestWrapUpNote(t *testing.T) {
 	}
 
 	// Started by the worker; no note, nothing appended.
-	z := newSession(t, Profile{WrapUpNote: note})
+	z := newSession(t, Profile{OfferSubmit: true, WrapUpNote: note})
 	s3 := startSession(t, z, nil)
 	z.WrapUpNow()
 	if texts, _ := callAll(t, s3, "codeye_list_files", nil); !strings.HasSuffix(texts[0], "\n\n"+note) {
 		t.Fatal(texts)
 	}
-	w := newSession(t, Profile{ToolCalls: 2})
+	w := newSession(t, Profile{OfferSubmit: true, ToolCalls: 2})
 	s4 := startSession(t, w, nil)
 	w.WrapUpNow()
 	for range 3 {
@@ -583,7 +583,7 @@ func TestWrapUpNote(t *testing.T) {
 // request and marks the session.
 func TestSessionSourceFailure(t *testing.T) {
 	var cause error
-	x := newSession(t, Profile{})
+	x := newSession(t, Profile{OfferSubmit: true})
 	s, _ := StartSession(failing{source()}, x, func(c error) { cause = c })
 	defer s.Close()
 	if texts, _ := callAll(t, s, "codeye_submit_finding", finding("Empty list", loc("app/a.go", 2, 2))); texts[0] != "refused: unreadable (locations[0])" {
@@ -628,7 +628,7 @@ func TestSessionSchemaVocabulary(t *testing.T) {
 // durable store did not take.
 func TestClosedSessionStoresNothing(t *testing.T) {
 	dir := t.TempDir()
-	x := newSession(t, Profile{Dir: dir})
+	x := newSession(t, Profile{OfferSubmit: true, Dir: dir})
 	s := startSession(t, x, nil)
 	if texts, _ := callAll(t, s, "codeye_submit_finding", finding("Empty list", loc("app/a.go", 2, 2))); texts[0] != "accepted: F1" {
 		t.Fatal(texts)
@@ -692,7 +692,7 @@ func (f *failingStore) Truncate(n int64) error {
 // every later finding.
 func TestFindingStoreTakesBackAFailedWrite(t *testing.T) {
 	dir := t.TempDir()
-	x := newSession(t, Profile{Dir: dir})
+	x := newSession(t, Profile{OfferSubmit: true, Dir: dir})
 	fs := &failingStore{File: x.store.(*os.File)}
 	x.store = fs
 	s := startSession(t, x, nil)
@@ -768,7 +768,7 @@ func letters(total, lineBytes int) bigSource {
 // pattern found within the bounds is measured on a 4 MiB file.
 func TestPatternSearchIsBounded(t *testing.T) {
 	for _, p := range []string{`\pL{1000}x`, `.{300}x`, `(a*){100}x`} {
-		x := newSession(t, Profile{})
+		x := newSession(t, Profile{OfferSubmit: true})
 		s := startSession(t, x, nil)
 		if texts, isErr := callAll(t, s, "codeye_search_source", map[string]any{"pattern": p}); !isErr || !strings.HasPrefix(texts[0], "refused: invalid_pattern (the pattern compiles to ") {
 			t.Fatalf("%s: %q", p, texts)
@@ -792,7 +792,7 @@ func TestPatternSearchIsBounded(t *testing.T) {
 	t.Logf("costliest pattern %s: %v per %d-byte line", worst, cost, MaxPatternLineBytes)
 
 	for _, src := range []bigSource{letters(4<<20, 4096), letters(4<<20, 4<<20)} {
-		x := newSession(t, Profile{})
+		x := newSession(t, Profile{OfferSubmit: true})
 		s, err := StartSession(src, x, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -812,7 +812,7 @@ func TestPatternSearchIsBounded(t *testing.T) {
 	}
 
 	// Close ends a running search within one line's matching.
-	x := newSession(t, Profile{})
+	x := newSession(t, Profile{OfferSubmit: true})
 	s, err := StartSession(letters(64<<20, 4096), x, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -829,4 +829,36 @@ func TestPatternSearchIsBounded(t *testing.T) {
 		t.Fatalf("Close waited %v for a search", took)
 	}
 	<-done
+}
+
+// TC-1532: a session that does not choose OfferSubmit (a recheck session,
+// which reads and searches only) lists three tools and no word of the
+// submission tool, refuses a call to it as an unknown tool, stores
+// nothing, answers a spent budget without naming it, and cannot be given
+// a findings folder.
+func TestReadOnlySessionOffersNoSubmission(t *testing.T) {
+	if _, err := NewSession(Profile{Dir: t.TempDir()}); err == nil {
+		t.Fatal("a findings folder without the submission tool")
+	}
+	x := newSession(t, Profile{ToolCalls: 1})
+	s := startSession(t, x, nil)
+	if got := toolNames(t, s); !slices.Equal(got, []string{ToolRead, ToolSearch, ToolList}) {
+		t.Fatalf("tools %v", got)
+	}
+	_, out := rpc(t, s, s.token, "tools/list", nil)
+	if b, _ := json.Marshal(out); strings.Contains(string(b), ToolSubmit) {
+		t.Fatal("the tool list names the submission tool")
+	}
+	if texts, isErr := callAll(t, s, "codeye_submit_finding", finding("Empty list", loc("app/a.go", 2, 2))); !isErr || texts[0] != "refused: "+RefuseInvalid {
+		t.Fatal(texts)
+	}
+	if texts, _ := callAll(t, s, "codeye_list_files", nil); texts[0] != ReadOnlyBudgetMessage {
+		t.Fatal(texts)
+	}
+	art, _ := x.Artifact()
+	var doc SessionLog
+	_ = json.Unmarshal(art, &doc)
+	if len(x.Findings()) != 0 || x.store != nil || doc.Calls[0].Tool != record.ToolUnknown || doc.Counts.Submissions != 0 || doc.Counts.Unknown != 1 {
+		t.Fatalf("%+v", doc)
+	}
 }

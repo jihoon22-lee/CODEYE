@@ -52,7 +52,7 @@ func TestSessionMessagesShareTheToolState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	state, err := explore.NewSession(explore.Profile{})
+	state, err := explore.NewSession(explore.Profile{OfferSubmit: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestSessionMessageWithoutAStartedModelOrTools(t *testing.T) {
 		runs = append(runs, spec.Args)
 		return successful(stream)
 	})
-	closed, err := explore.NewSession(explore.Profile{})
+	closed, err := explore.NewSession(explore.Profile{OfferSubmit: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,9 +93,12 @@ const (
 )
 
 // SessionBudgetMessage is the fixed result of a read, search or listing
-// once the session's tool budget is spent.
-const SessionBudgetMessage = "The tool budget of this session is spent: read, search and list calls are refused from now on, and more of them end this message's request. " +
-	executor.ToolServer + "_" + ToolSubmit + " still stores findings."
+// once the session's tool budget is spent; ReadOnlyBudgetMessage is that of
+// a session that offers no submission tool.
+const (
+	ReadOnlyBudgetMessage = "The tool budget of this session is spent: read, search and list calls are refused from now on, and more of them end this message's request."
+	SessionBudgetMessage  = ReadOnlyBudgetMessage + " " + executor.ToolServer + "_" + ToolSubmit + " still stores findings."
+)
 
 // Profile configures a session. A zero field takes its default.
 type Profile struct {
@@ -121,6 +125,11 @@ type Profile struct {
 	// time or of the tool calls is used; "" appends nothing. Its text comes
 	// from the instruction pack.
 	WrapUpNote string `json:"-"`
+	// OfferSubmit offers codeye_submit_finding. Without it (a recheck
+	// session, which reads and searches only) the tool is not listed, a
+	// call to it is refused as an unknown tool, and Dir must be empty: no
+	// findings file is opened.
+	OfferSubmit bool `json:"-"`
 	// Dir, when set, holds the durable findings file (findings.jsonl): each
 	// accepted finding is written and synced before it is answered, so the
 	// worker reads it back (ReadFindings) whatever happened to the session.
@@ -169,6 +178,8 @@ func (p Profile) Validate() (field, rule string) {
 		return "wrap_up_note", "must be at most " + itoa(MaxWrapUpNote) + " bytes"
 	case p.Dir != "" && !filepath.IsAbs(p.Dir):
 		return "dir", "must be absolute"
+	case p.Dir != "" && !p.OfferSubmit:
+		return "dir", "is only for a session that offers " + executor.ToolServer + "_" + ToolSubmit
 	}
 	return "", ""
 }
@@ -378,7 +389,10 @@ func NewSession(p Profile) (*Session, error) {
 	s := &Session{p: p.Resolved(), now: time.Now, served: map[string][]LineRange{}, hits: map[string]map[int]bool{}, keys: map[string]string{}}
 	s.digest = sha256.Sum256(nil)
 	if p.Dir != "" {
-		f, err := os.OpenFile(filepath.Join(p.Dir, findingsFile), os.O_WRONLY|os.O_CREATE|os.O_APPEND|os.O_EXCL, 0o600)
+		// Not O_APPEND: on Windows an append-only handle cannot truncate,
+		// and taking back a failed write needs it. The session is the
+		// file's only writer and writes at its end (storeFinding).
+		f, err := os.OpenFile(filepath.Join(p.Dir, findingsFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return nil, err
 		}
@@ -625,23 +639,27 @@ func (s *Session) storeFinding(f Finding) error {
 	if err != nil {
 		return err
 	}
+	size := info.Size()
+	if _, err = s.store.Seek(size, io.SeekStart); err != nil {
+		return err
+	}
 	if _, err = s.store.Write(append(b, '\n')); err == nil {
 		if err = s.store.Sync(); err == nil {
 			return nil
 		}
 	}
-	if s.store.Truncate(info.Size()) != nil || s.store.Sync() != nil {
+	if s.store.Truncate(size) != nil || s.store.Sync() != nil {
 		s.broken = true
 	}
 	return err
 }
 
-// findingStore is the durable findings file (an *os.File opened for
-// appending).
+// findingStore is the durable findings file (an *os.File).
 type findingStore interface {
 	Write([]byte) (int, error)
 	Sync() error
 	Truncate(size int64) error
+	Seek(offset int64, whence int) (int64, error)
 	Stat() (os.FileInfo, error)
 	Close() error
 }

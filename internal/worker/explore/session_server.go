@@ -44,9 +44,10 @@ const (
 		"the code (such as not_in_snapshot, secret_withheld, generated_file, outside_scope, outside_change, not_project_source, file_too_large, " +
 		"line_too_long, line_exceeds_remaining_budget, unreadable, invalid_arguments, invalid_pattern) says why the file or argument cannot be " +
 		"served, not what the file contains. "
-	sessionBudgetText = "Every read, search and list call, served or refused, counts against this session's tool budget; once it is spent " +
-		"they return a fixed message, and " + executor.ToolServer + "_" + ToolSubmit + " is still served."
-	globText = "Optional file name pattern: * matches within one path segment, ** across segments, ? one character, {a,b} either " +
+	readOnlyBudgetText = "Every read, search and list call, served or refused, counts against this session's tool budget; once it is spent " +
+		"they return a fixed message."
+	sessionBudgetText = readOnlyBudgetText + " " + executor.ToolServer + "_" + ToolSubmit + " is still served."
+	globText          = "Optional file name pattern: * matches within one path segment, ** across segments, ? one character, {a,b} either " +
 		"alternative; a pattern without \"/\" matches the file name in any directory, one with \"/\" the whole path from the snapshot root."
 	sessionQueryText = "Exact text to find: one line of at most %d bytes. Give text or pattern, not both."
 	patternText      = "Go RE2 regular expression matched against each line, at most %d bytes. Give text or pattern, not both."
@@ -59,13 +60,16 @@ func (s *Server) sessionTools() []map[string]any {
 		return map[string]any{"type": "integer", "minimum": 1, "description": text}
 	}
 	end := sessionRefusalText + sessionBudgetText
+	if !s.sess.p.OfferSubmit {
+		end = sessionRefusalText + readOnlyBudgetText
+	}
 	location := map[string]any{"type": "object", "properties": map[string]any{"path": arg("string", pathText), "start_line": line("First cited line, 1-based."),
 		"end_line": line("Last cited line, inclusive; not below start_line and at most the file's line count.")},
 		"required": []string{"path", "start_line", "end_line"}}
 	text := func(desc string, max int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": max, "description": desc}
 	}
-	return []map[string]any{
+	tools := []map[string]any{
 		{"name": ToolRead, "description": fmt.Sprintf(sessionReadText, b.ReadLines, b.ReadBytes) + end,
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": arg("string", pathText), "start_line": line(startText), "end_line": line(endText)},
 				"required": []string{"path", "start_line", "end_line"}}},
@@ -86,6 +90,10 @@ func (s *Server) sessionTools() []map[string]any {
 					"description": "The line ranges that show the problem."},
 			}, "required": []string{"title", "claim", "reason", "category", "severity", "locations"}}},
 	}
+	if !s.sess.p.OfferSubmit {
+		tools = tools[:3]
+	}
+	return tools
 }
 
 // maxProse is the bound of model prose a record keeps (record.SafeText).
@@ -137,8 +145,8 @@ func (s *Server) sessionCall(name string, raw json.RawMessage) toolResult {
 	}
 	tool := strings.TrimPrefix(name, executor.ToolServer+"_")
 	e := SessionCall{Call: Call{Tool: tool}, Message: s.message}
-	switch tool {
-	case ToolRead, ToolSearch, ToolList, ToolSubmit:
+	switch {
+	case tool == ToolRead, tool == ToolSearch, tool == ToolList, tool == ToolSubmit && x.p.OfferSubmit:
 	default:
 		e.Tool = record.ToolUnknown
 	}
@@ -174,6 +182,16 @@ func refusal(e *SessionCall, code, detail string) toolResult {
 		return toolResult{Content: []textContent{{"text", SessionBudgetMessage}}, IsError: true}
 	}
 	return toolResult{Content: []textContent{{"text", "refused: " + code}}, IsError: true}
+}
+
+// budgetRefusal answers a call past the session's tool budget with the
+// fixed message of the session's tools.
+func (s *Server) budgetRefusal(e *SessionCall) toolResult {
+	res := refusal(e, RefuseBudget, "")
+	if !s.sess.p.OfferSubmit {
+		res.Content[0].Text = ReadOnlyBudgetMessage
+	}
+	return res
 }
 
 // sourceFailed ends the message's request on a source that could not be
@@ -218,7 +236,7 @@ func (s *Server) sessionExplore(e *SessionCall, a sessionArgs, bad bool) toolRes
 			s.endSessionCall(ErrBudgetExceeded)
 		}
 		s.mu.Unlock()
-		return refusal(e, RefuseBudget, "")
+		return s.budgetRefusal(e)
 	}
 	x.mu.Lock()
 	x.counted++
@@ -254,7 +272,7 @@ func (s *Server) sessionExplore(e *SessionCall, a sessionArgs, bad bool) toolRes
 		return refusal(e, code, text)
 	}
 	if c.Bytes > remain {
-		return refusal(e, RefuseBudget, "")
+		return s.budgetRefusal(e)
 	}
 	x.mu.Lock()
 	x.used += c.Bytes
