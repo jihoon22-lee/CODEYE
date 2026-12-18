@@ -76,6 +76,14 @@ const (
 	// WrapUpPercent is the share of the session's time or tool calls after
 	// which every tool result carries the wrap-up note.
 	WrapUpPercent = 80
+	// MaxPatternInsts bounds the program a search pattern compiles to, and
+	// MaxPatternLineBytes the bytes of a line a pattern is matched against:
+	// together they bound one match (measured in TestPatternSearchIsBounded).
+	MaxPatternInsts     = 256
+	MaxPatternLineBytes = 4096
+	// SearchTime bounds the wall-clock time of one session search; past it
+	// the search returns what it found with a cut note.
+	SearchTime = 20 * time.Second
 	// The served ranges and search-hit lines a session keeps; no session
 	// within its call bound can reach them (one range per read, at most
 	// maxSearchHits lines per search).
@@ -354,8 +362,11 @@ type Session struct {
 
 	findings []Finding
 	keys     map[string]string
-	store    *os.File
-	closed   bool
+	store    findingStore
+	// broken: a failed write could not be taken back, so the file may
+	// hold a partial line; every later submission is refused.
+	broken bool
+	closed bool
 }
 
 // NewSession validates p and creates the state of one session; with p.Dir
@@ -591,18 +602,48 @@ func (s *Session) wrapping() bool {
 
 // storeFinding writes f to the durable file and syncs it. Called with s.mu
 // held.
+//
+// A write or sync that fails is taken back: the file is cut to its size
+// before the write and synced, so no partial line and no line of a refused
+// finding stays to break or duplicate a later one. When that cannot be
+// confirmed the store is marked broken and takes nothing more. A session
+// with a Dir whose store is closed or broken stores nothing.
 func (s *Session) storeFinding(f Finding) error {
-	if s.store == nil {
+	switch {
+	case s.p.Dir == "":
 		return nil
+	case s.store == nil:
+		return errors.New("findings store closed")
+	case s.broken:
+		return errors.New("findings store failed")
 	}
 	b, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
-	if _, err := s.store.Write(append(b, '\n')); err != nil {
+	info, err := s.store.Stat()
+	if err != nil {
 		return err
 	}
-	return s.store.Sync()
+	if _, err = s.store.Write(append(b, '\n')); err == nil {
+		if err = s.store.Sync(); err == nil {
+			return nil
+		}
+	}
+	if s.store.Truncate(info.Size()) != nil || s.store.Sync() != nil {
+		s.broken = true
+	}
+	return err
+}
+
+// findingStore is the durable findings file (an *os.File opened for
+// appending).
+type findingStore interface {
+	Write([]byte) (int, error)
+	Sync() error
+	Truncate(size int64) error
+	Stat() (os.FileInfo, error)
+	Close() error
 }
 
 // ReadFindings reads the durable findings of a session whose Profile.Dir

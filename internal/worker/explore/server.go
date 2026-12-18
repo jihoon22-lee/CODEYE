@@ -58,8 +58,10 @@ type Server struct {
 	// per-call profile); message is that message's number in the session.
 	sess    *Session
 	message int
-	// scan bounds the files one search or listing checks.
-	scan scanBounds
+	// scan bounds the files one search or listing checks; searchTime the
+	// wall-clock time of one session search.
+	scan       scanBounds
+	searchTime time.Duration
 }
 
 // scanBounds are the files and manifest bytes one search or listing checks.
@@ -120,7 +122,7 @@ func StartSession(src Source, sess *Session, cancel func(cause error)) (*Server,
 	sess.mu.Unlock()
 	s := &Server{src: src, cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{}), sess: sess, message: message,
 		budget: Budget{ToolCalls: p.ToolCalls, Bytes: p.Bytes, ReadLines: p.ReadLines, ReadBytes: p.ReadBytes, Grace: p.Grace},
-		scan:   scanBounds{searchFiles: p.SearchFiles, listFiles: p.SearchFiles, bytes: p.SearchBytes}}
+		scan:   scanBounds{searchFiles: p.SearchFiles, listFiles: p.SearchFiles, bytes: p.SearchBytes}, searchTime: SearchTime}
 	s.serve()
 	return s, nil
 }
@@ -559,6 +561,12 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 // file name pattern.
 type filter struct {
 	re, glob *regexp.Regexp
+	// deadline, when set, bounds the search's wall-clock time: it is
+	// checked before every file and every line, as the end of the request
+	// is (a pattern's match of one line can take milliseconds); past it the search returns what it found with a cut
+	// note. The per-call profile sets none (its search is bounded by its
+	// file and byte limits and exact text).
+	deadline time.Time
 }
 
 func (f filter) file(p string) bool { return f.glob == nil || f.glob.MatchString(p) }
@@ -579,12 +587,16 @@ func (s *Server) search(c *Call, query, prefix string, flt filter, remain, room 
 	// file's path and line numbers as the hits are added.
 	room -= entryBytes(*c) + 64
 	var out strings.Builder
-	used, scanned, ended := 0, 0, false
+	used, scanned, ended, late := 0, 0, false, false
 	var scannedBytes int64
 	match := func(line string) bool { return strings.Contains(line, query) }
 	if flt.re != nil {
-		match = flt.re.MatchString
+		// A pattern is matched against a line's first MaxPatternLineBytes
+		// bytes: one match costs the program's size times the text, and
+		// a single match cannot be stopped.
+		match = func(line string) bool { return flt.re.MatchString(line[:min(len(line), MaxPatternLineBytes)]) }
 	}
+	expired := func() bool { return !flt.deadline.IsZero() && !time.Now().Before(flt.deadline) }
 	for _, f := range s.files0() {
 		if !under(f.Path, c.Path) || !flt.file(f.Path) {
 			continue
@@ -592,6 +604,10 @@ func (s *Server) search(c *Call, query, prefix string, flt filter, remain, room 
 		if s.ctx.Err() != nil {
 			// The call has ended: what was found is not shown anyway.
 			c.Truncated, ended = true, true
+			break
+		}
+		if expired() {
+			c.Truncated, late = true, true
 			break
 		}
 		if scanned >= s.scan.searchFiles || scannedBytes+f.Size > s.scan.bytes {
@@ -613,6 +629,16 @@ func (s *Server) search(c *Call, query, prefix string, flt filter, remain, room 
 		var hits []int
 		var shown strings.Builder
 		for i, line := range lines {
+			if !flt.deadline.IsZero() {
+				if s.ctx.Err() != nil {
+					c.Truncated, ended = true, true
+					break
+				}
+				if expired() {
+					c.Truncated, late = true, true
+					break
+				}
+			}
 			if !match(line) {
 				continue
 			}
@@ -645,6 +671,8 @@ func (s *Server) search(c *Call, query, prefix string, flt filter, remain, room 
 	}
 	text := out.String()
 	switch {
+	case c.Hits == 0 && late:
+		text = "no match in the lines searched before the time limit\n"
 	case c.Hits == 0 && ended:
 		text = "nothing is shown\n"
 	case c.Hits == 0 && c.Truncated:
@@ -657,6 +685,8 @@ func (s *Server) search(c *Call, query, prefix string, flt filter, remain, room 
 	switch {
 	case ended:
 		text += "(search cut: the request has ended)\n"
+	case late:
+		text += fmt.Sprintf("(search cut: one search runs at most %d seconds; narrow it with %s)\n", int(s.searchTime/time.Second), s.narrow())
 	case c.ScanLimited:
 		text += fmt.Sprintf("(search cut: searched the first %d files; one search reads at most %d files or %d MiB; narrow it with %s)\n",
 			scanned, s.scan.searchFiles, s.scan.bytes>>20, s.narrow())

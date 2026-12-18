@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
@@ -26,7 +28,9 @@ const (
 		"give exactly one of text and pattern. path_prefix and glob limit the files searched. Output: for each file with matches a line " +
 		"\"path: <path>\", then each match as \"  line <n>: <text>\" (a line longer than %d bytes is shortened and ends in \"…\"). " +
 		"One search shows at most %d matching lines and reads at most %d files or %d MiB. A final line in parentheses starting with " +
-		"\"search cut\" means the search stopped early and more matches may exist. A pattern that does not compile is refused with invalid_pattern. "
+		"\"search cut\" means the search stopped early and more matches may exist. A pattern is matched against the first %d bytes of " +
+		"each line; one that does not compile, or compiles to more than %d instructions, is refused with invalid_pattern. One search runs at " +
+		"most %d seconds. "
 	sessionListText = "List the files of the review snapshot a read can return, one path per line in path order, without sizes; path_prefix " +
 		"and glob limit the files listed. Files a read would refuse are not listed. One listing shows at most %d paths and checks at most %d " +
 		"files or %d MiB. A final line in parentheses starting with \"list cut\" means the listing stopped early and more files may exist. "
@@ -65,7 +69,8 @@ func (s *Server) sessionTools() []map[string]any {
 		{"name": ToolRead, "description": fmt.Sprintf(sessionReadText, b.ReadLines, b.ReadBytes) + end,
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": arg("string", pathText), "start_line": line(startText), "end_line": line(endText)},
 				"required": []string{"path", "start_line", "end_line"}}},
-		{"name": ToolSearch, "description": fmt.Sprintf(sessionSearchText, maxHitBytes, maxSearchHits, s.scan.searchFiles, s.scan.bytes>>20) + end,
+		{"name": ToolSearch, "description": fmt.Sprintf(sessionSearchText, maxHitBytes, maxSearchHits, s.scan.searchFiles, s.scan.bytes>>20,
+			MaxPatternLineBytes, MaxPatternInsts, int(s.searchTime/time.Second)) + end,
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": arg("string", fmt.Sprintf(sessionQueryText, record.MaxToolQuery)),
 				"pattern": arg("string", fmt.Sprintf(patternText, record.MaxToolQuery)), "path_prefix": arg("string", prefixText), "glob": arg("string", globText)}}},
 		{"name": ToolList, "description": fmt.Sprintf(sessionListText, maxListEntries, s.scan.listFiles, s.scan.bytes>>20) + end,
@@ -122,7 +127,12 @@ func (s *Server) sessionCall(name string, raw json.RawMessage) toolResult {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
+	x.mu.Lock()
+	closed = closed || x.closed
+	x.mu.Unlock()
 	if closed {
+		// A call after the message's server or the session was closed is
+		// refused unrecorded, as the per-call profile refuses it.
 		return toolResult{Content: []textContent{{"text", "refused: the model call has ended"}}, IsError: true}
 	}
 	tool := strings.TrimPrefix(name, executor.ToolServer+"_")
@@ -230,6 +240,7 @@ func (s *Server) sessionExplore(e *SessionCall, a sessionArgs, bad bool) toolRes
 			return refusal(e, code, text)
 		}
 		if c.Tool == ToolSearch {
+			flt.deadline = time.Now().Add(s.searchTime)
 			text, code, err = s.search(c, a.Text, a.PathPrefix, flt, remain, 1<<62)
 		} else {
 			text, code, err = s.list(c, a.PathPrefix, flt, remain)
@@ -298,8 +309,25 @@ func (s *Server) sessionFilter(e *SessionCall, a sessionArgs, search bool) (filt
 	if err != nil {
 		return flt, RefuseInvalidPattern, cut(err.Error(), 200)
 	}
+	if n := patternSize(a.Pattern); n > MaxPatternInsts {
+		return flt, RefuseInvalidPattern, fmt.Sprintf("the pattern compiles to %d instructions; at most %d", n, MaxPatternInsts)
+	}
 	e.Pattern, flt.re = a.Pattern, re
 	return flt, "", ""
+}
+
+// patternSize is the number of instructions Go's regexp compiles a
+// pattern (that already compiled) to: a match's cost grows with it.
+func patternSize(pattern string) int {
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return 0
+	}
+	prog, err := syntax.Compile(re.Simplify())
+	if err != nil {
+		return 0
+	}
+	return len(prog.Inst)
 }
 
 // globRegexp turns a file name pattern into an anchored regular

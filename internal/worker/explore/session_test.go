@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -620,4 +621,212 @@ func TestSessionSchemaVocabulary(t *testing.T) {
 	if !slices.Equal(p.Refusal.Enum, SessionRefusals) || !slices.Equal(p.Tool.Enum, []string{ToolRead, ToolSearch, ToolList, ToolSubmit, record.ToolUnknown}) {
 		t.Fatalf("schema %v %v", p.Tool.Enum, p.Refusal.Enum)
 	}
+}
+
+// A session that was closed takes no further call, even on a message
+// server that is still open: nothing is answered as accepted that the
+// durable store did not take.
+func TestClosedSessionStoresNothing(t *testing.T) {
+	dir := t.TempDir()
+	x := newSession(t, Profile{Dir: dir})
+	s := startSession(t, x, nil)
+	if texts, _ := callAll(t, s, "codeye_submit_finding", finding("Empty list", loc("app/a.go", 2, 2))); texts[0] != "accepted: F1" {
+		t.Fatal(texts)
+	}
+	_ = x.Close()
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{{"codeye_submit_finding", finding("Another", loc("app/a.go", 1, 1))}, {"codeye_read_source", loc("app/a.go", 1, 1)}} {
+		if texts, isErr := callAll(t, s, c.tool, c.args); !isErr || strings.HasPrefix(texts[0], "accepted") || !strings.HasPrefix(texts[0], "refused") {
+			t.Fatalf("%s after Close: %q", c.tool, texts)
+		}
+	}
+	got, err := ReadFindings(dir)
+	if err != nil || len(got) != 1 || len(x.Findings()) != 1 || x.Summary().Counts.Calls != 1 {
+		t.Fatalf("%v %d %d %+v", err, len(got), len(x.Findings()), x.Summary().Counts)
+	}
+	// The store refuses on its own too, whatever reaches it after Close.
+	x.mu.Lock()
+	err = x.storeFinding(Finding{ID: "F2"})
+	x.mu.Unlock()
+	if err == nil {
+		t.Fatal("a closed store took a finding")
+	}
+}
+
+// failingStore is the findings file with one write or sync made to fail,
+// a write after writing half of its bytes.
+type failingStore struct {
+	*os.File
+	failWrite, failSync, failTruncate bool
+}
+
+func (f *failingStore) Write(b []byte) (int, error) {
+	if f.failWrite {
+		f.failWrite = false
+		n, _ := f.File.Write(b[:len(b)/2])
+		return n, errors.New("disk full")
+	}
+	return f.File.Write(b)
+}
+
+func (f *failingStore) Sync() error {
+	if f.failSync {
+		f.failSync = false
+		return errors.New("sync failed")
+	}
+	return f.File.Sync()
+}
+
+func (f *failingStore) Truncate(n int64) error {
+	if f.failTruncate {
+		return errors.New("truncate failed")
+	}
+	return f.File.Truncate(n)
+}
+
+// A write or sync that fails is taken back: the refused finding leaves no
+// partial line and no line on disk, its ID is not used, and the next
+// finding is read back whole. A failure that cannot be taken back refuses
+// every later finding.
+func TestFindingStoreTakesBackAFailedWrite(t *testing.T) {
+	dir := t.TempDir()
+	x := newSession(t, Profile{Dir: dir})
+	fs := &failingStore{File: x.store.(*os.File)}
+	x.store = fs
+	s := startSession(t, x, nil)
+	submit := func(title string, line int) string {
+		texts, _ := callAll(t, s, "codeye_submit_finding", finding(title, loc("app/b.go", line, line)))
+		return texts[0]
+	}
+	fs.failWrite = true
+	if got := submit("Torn", 1); got != "refused: "+RefuseStoreFailed {
+		t.Fatal(got)
+	}
+	if got := submit("After the torn write", 2); got != "accepted: F1" {
+		t.Fatal(got)
+	}
+	fs.failSync = true
+	if got := submit("Not synced", 3); got != "refused: "+RefuseStoreFailed {
+		t.Fatal(got)
+	}
+	if got := submit("Not synced", 3); got != "accepted: F2" {
+		t.Fatal(got)
+	}
+	got, err := ReadFindings(dir)
+	if err != nil || len(got) != 2 || got[0].Title != "After the torn write" || got[1].ID != "F2" || got[1].Title != "Not synced" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	fs.failWrite, fs.failTruncate = true, true
+	if got := submit("Cannot take back", 4); got != "refused: "+RefuseStoreFailed {
+		t.Fatal(got)
+	}
+	fs.failTruncate = false
+	if got := submit("Later", 5); got != "refused: "+RefuseStoreFailed {
+		t.Fatalf("a broken store took a finding: %q", got)
+	}
+	if len(x.Findings()) != 2 {
+		t.Fatal(x.Findings())
+	}
+}
+
+// bigSource is one file of size bytes of letters, in lines of lineBytes.
+type bigSource struct{ lines []string }
+
+func (b bigSource) Files() []File {
+	n := 0
+	for _, l := range b.lines {
+		n += len(l) + 1
+	}
+	return []File{{Path: "big/letters.go", Size: int64(n)}}
+}
+
+func (b bigSource) Lines(p string) ([]string, string, error) {
+	if p != "big/letters.go" {
+		return nil, RefuseNotInSnapshot, nil
+	}
+	return b.lines, "", nil
+}
+
+func (bigSource) EvidenceID(string, int, int) string { return "ev_big" }
+
+func letters(total, lineBytes int) bigSource {
+	var lines []string
+	for total > 0 {
+		n := min(total, lineBytes)
+		lines = append(lines, strings.Repeat("a", n))
+		total -= n
+	}
+	return bigSource{lines}
+}
+
+// A pattern search is bounded: a pattern that compiles to a large program
+// is refused, a match reads a line's first MaxPatternLineBytes bytes, and
+// one search stops at its time limit with a cut note; the request's end
+// stops it within a line, so Close does not wait for it. The costliest
+// pattern found within the bounds is measured on a 4 MiB file.
+func TestPatternSearchIsBounded(t *testing.T) {
+	for _, p := range []string{`\pL{1000}x`, `.{300}x`, `(a*){100}x`} {
+		x := newSession(t, Profile{})
+		s := startSession(t, x, nil)
+		if texts, isErr := callAll(t, s, "codeye_search_source", map[string]any{"pattern": p}); !isErr || !strings.HasPrefix(texts[0], "refused: invalid_pattern (the pattern compiles to ") {
+			t.Fatalf("%s: %q", p, texts)
+		}
+	}
+	// The costliest of these candidates on a line of letters, at most
+	// MaxPatternInsts instructions each.
+	line := strings.Repeat("a", MaxPatternLineBytes)
+	worst, cost := "", time.Duration(0)
+	for _, p := range []string{`\pL{250}x`, `.{250}x`, `(?:a?){80}a{80}x`, `(a*){60}x`, `(\pL|\pN){80}x`, `[\pL\pN]{250}x`} {
+		if n := patternSize(p); n > MaxPatternInsts {
+			t.Fatalf("%s: %d instructions", p, n)
+		}
+		re := regexp.MustCompile(p)
+		start := time.Now()
+		re.MatchString(line)
+		if d := time.Since(start); d > cost {
+			worst, cost = p, d
+		}
+	}
+	t.Logf("costliest pattern %s: %v per %d-byte line", worst, cost, MaxPatternLineBytes)
+
+	for _, src := range []bigSource{letters(4<<20, 4096), letters(4<<20, 4<<20)} {
+		x := newSession(t, Profile{})
+		s, err := StartSession(src, x, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.searchTime = time.Second
+		start := time.Now()
+		texts, _ := callAll(t, s, "codeye_search_source", map[string]any{"pattern": worst})
+		took := time.Since(start)
+		t.Logf("%d lines: %v, %q", len(src.lines), took, texts[0])
+		if took > time.Second+4*cost+2*time.Second {
+			t.Fatalf("search took %v", took)
+		}
+		if len(src.lines) > 1 && !strings.Contains(texts[0], "(search cut: one search runs at most 1 seconds") {
+			t.Fatalf("no time cut: %q", texts[0])
+		}
+		s.Close()
+	}
+
+	// Close ends a running search within one line's matching.
+	x := newSession(t, Profile{})
+	s, err := StartSession(letters(64<<20, 4096), x, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan []string, 1)
+	go func() {
+		texts, _ := callAll(t, s, "codeye_search_source", map[string]any{"pattern": worst})
+		done <- texts
+	}()
+	time.Sleep(300 * time.Millisecond)
+	start := time.Now()
+	s.Close()
+	if took := time.Since(start); took > 4*cost+2*time.Second {
+		t.Fatalf("Close waited %v for a search", took)
+	}
+	<-done
 }
