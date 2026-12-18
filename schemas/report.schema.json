@@ -201,7 +201,7 @@
       "additionalProperties": false,
       "required": ["status", "reason", "required_tasks"],
       "properties": {
-        "status": {"enum": ["performed", "partial", "not_requested", "not_performed"]},
+        "status": {"enum": ["performed", "partial", "not_requested", "not_performed"], "description": "not_requested는 생성기 39부터: 검토 task가 모두 모델 없음(model_not_configured)·소스 미승인(model_source_not_approved)과 그 결과의 생략으로 끝난 실행이다. 그 검토 task는 필수 작업으로 세지 않는다(docs/REPORT.md#상태와-판정, A181)."},
         "reason": {"type": ["string", "null"]},
         "required_tasks": {"type": "array", "items": {"$ref": "#/$defs/reviewTask"}},
         "optional_tasks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/reviewTask"}, "description": "planned review tasks not required for the verdict; never counted as performed"},

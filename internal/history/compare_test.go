@@ -186,7 +186,7 @@ func TestModelAbsenceIsNotResolution(t *testing.T) {
 	calls := []report.ReviewCall{{Role: "investigate", Model: "m", PackDigest: "p"}}
 	base.Report.Coverage.AIReview.Status, base.Report.Coverage.ReviewCalls = report.AIReviewPerformed, calls
 	cur := vetRun("cur", "succeeded", "go1.27.4", []string{"a.go"})
-	for status, want := range map[string]string{report.AIReviewPerformed: ReasonModelAbsence, report.AIReviewPartial: ReasonModelPartial, report.AIReviewNotPerformed: ReasonModelNotPerformed} {
+	for status, want := range map[string]string{report.AIReviewPerformed: ReasonModelAbsence, report.AIReviewPartial: ReasonModelPartial, report.AIReviewNotPerformed: ReasonModelNotPerformed, report.AIReviewNotRequested: ReasonModelNotRequested} {
 		cur.Report.Coverage.AIReview.Status, cur.Report.Coverage.ReviewCalls = status, calls
 		if e := only(t, Compare(cur, base), StateAbsentUnverified); reason(e) != want {
 			t.Fatalf("%s: %q want %q", status, reason(e), want)

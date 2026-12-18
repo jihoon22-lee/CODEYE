@@ -115,6 +115,13 @@ func validateReport(r Report, x *rules) error {
 	if err := validGrades(r, x); err != nil {
 		return err
 	}
+	// From builder AIReviewOptionalSince not_requested is decided from the
+	// review task rows, and those rows are then not required work (A181).
+	notRequested := reviewNotRequestedRule(r)
+	if builderAtLeast(r.Builder.Version, AIReviewOptionalSince) && notRequested != reviewNotRequested(r.Tasks, sentReviewCalls(r) > 0) &&
+		(notRequested || r.Coverage.AIReview.Status == AIReviewNotPerformed) {
+		return invalidf("ai_review not_requested does not follow the review tasks")
+	}
 	requiredMissing := false
 	taskKeys := map[string]bool{}
 	for _, t := range r.Tasks {
@@ -122,11 +129,11 @@ func validateReport(r Report, x *rules) error {
 			return invalidf("task %s is not terminal", t.Key)
 		}
 		taskKeys[t.Key] = true
-		if t.RequiredForVerdict && t.Status != "succeeded" {
+		if t.RequiredForVerdict && t.Status != "succeeded" && !(notRequested && strings.HasPrefix(t.Key, "review.")) {
 			requiredMissing = true
 		}
 	}
-	if r.Status == StatusCompleted && (requiredMissing || r.Coverage.AIReview.Status != AIReviewPerformed) {
+	if r.Status == StatusCompleted && (requiredMissing || r.Coverage.AIReview.Status != AIReviewPerformed && !notRequested) {
 		return invalidf("completed report with incomplete required work or AI review")
 	}
 	// A clean verdict needs a completed report (the database checks it too).

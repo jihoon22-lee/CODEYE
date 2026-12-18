@@ -15,19 +15,24 @@ func decideStatus(final string, readable, incomplete bool, ai string) string {
 		return StatusCancelled
 	case final == StatusFailed, !readable:
 		return StatusFailed
-	case incomplete || ai != AIReviewPerformed:
+	case incomplete || ai != AIReviewPerformed && ai != AIReviewNotRequested:
 		return StatusPartial
 	}
 	return StatusCompleted
 }
 
 // DecideVerdict: the first matching rule wins. A clean verdict needs a
-// completed report, performed AI review and no pending candidate.
+// completed report, an AI review that was performed or not requested
+// (builder AIReviewOptionalSince), and no pending candidate. A run without a
+// requested AI review has no model candidates: its pending findings are the
+// tool results no model reviewed, and the items to check first already come
+// from them (reportVerdict), so they do not withhold the verdict.
 func DecideVerdict(status string, s Summary, ai string) string {
+	notRequested := ai == AIReviewNotRequested
 	switch {
 	case s.ActionableFindings > 0:
 		return VerdictAttention
-	case status != StatusCompleted, ai != AIReviewPerformed, s.PendingCandidates > 0, s.UnresolvedObservations > 0:
+	case status != StatusCompleted, ai != AIReviewPerformed && !notRequested, s.PendingCandidates > 0 && !notRequested, s.UnresolvedObservations > 0:
 		return VerdictInconclusive
 	}
 	return VerdictNoActionable
@@ -50,7 +55,17 @@ func reportVerdict(r Report) string {
 	if contractDifferences(r.Documents) > 0 {
 		return VerdictAttention
 	}
-	verdict := DecideVerdict(r.Status, r.Summary, r.Coverage.AIReview.Status)
+	ai := r.Coverage.AIReview.Status
+	if ai == AIReviewNotRequested && !reviewNotRequestedRule(r) {
+		ai = AIReviewNotPerformed // no earlier builder set it
+	}
+	// A completed run without a requested AI review: no model reviews the
+	// tool results, so the items to check first decide the conclusion ahead
+	// of the rules that withhold it (A181).
+	if ai == AIReviewNotRequested && r.Status == StatusCompleted && r.Overview != nil && r.Overview.Opening != nil && len(r.Overview.Opening.Actions) > 0 {
+		return VerdictAttention
+	}
+	verdict := DecideVerdict(r.Status, r.Summary, ai)
 	// A model candidate or hypothesis left out after the format repair
 	// (its location could not be fixed) is not an absence of findings.
 	if verdict == VerdictNoActionable && slices.ContainsFunc(r.Limitations, func(l string) bool {

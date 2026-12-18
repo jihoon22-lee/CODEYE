@@ -298,6 +298,8 @@ export function areaLine(areas: AreaCounts, area: typeof AREAS[number]) {
 }
 
 export function aiNotRunText(report: AnalysisReport) {
+  // An AI review the run did not ask for (builder 39 on) says so.
+  if (report.aiReview === 'not_requested') return noModel(report) ? t.reading.aiNotRequestedNoModel : t.reading.aiNotRequested;
   if (noModel(report)) return t.reading.aiNoModel;
   return report.aiReviewReasons.includes('review_results_not_accepted') ? t.reading.aiNoResult : t.reading.aiNotRun;
 }

@@ -422,7 +422,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 		}
 	}
 
-	r.Coverage.AIReview = decideAIReview(states)
+	r.Coverage.AIReview = decideAIReview(states, r.Coverage.ReviewCalls)
 	if x := reviewOptionCounts(states); x != nil {
 		r.Coverage.AIReview.ReviewOptions, r.reviewOptions = x.Options, x
 	}
@@ -473,7 +473,10 @@ func Build(in Input, reg *Registry) (Report, error) {
 		if st.facts.Status == string(domain.TaskUnsupported) && st.facts.Reason != nil && (*st.facts.Reason == obsdoc.ReasonModuleLimit || omissionReason != "" && *st.facts.Reason == omissionReason) {
 			incompleteResult = true
 		}
-		if st.facts.Required && st.facts.Status != string(domain.TaskSucceeded) {
+		// The review tasks of a run that did not ask for an AI review are
+		// not required work (A181).
+		if st.facts.Required && st.facts.Status != string(domain.TaskSucceeded) &&
+			!(r.Coverage.AIReview.Status == AIReviewNotRequested && strings.HasPrefix(k, "review.")) {
 			requiredMissing = true
 		}
 		if st.facts.Stage == string(domain.StageTest) && testTaskKey(k) {

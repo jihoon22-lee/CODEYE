@@ -4,13 +4,14 @@ import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import sectioned from '../../examples/report.json';
 import withSlices from '../../examples/report-slices.json';
 import scope from '../../examples/review/slices/scope.json';
+import notRequested from '../../internal/report/testdata/report-not-requested.json';
 import { parseAnalysisReport } from './analysisReport';
 import { improvementHints } from './improve';
 import { ko } from './locales/ko';
 import { reportKo as t } from './locales/report-ko';
 import { ReportDocument } from './ReportPanel';
 import { actionPlan } from './reportActions';
-import { SECONDARY_NOT_FOR_GO, SECONDARY_SEGMENTS, gapGroups, overviewFacts, places, projectReadings, readingSummary, ruleGroups, secondaryPath, secondaryReviewPath, severityOf, slotRuns } from './reportGroups';
+import { aiNotRunText, SECONDARY_NOT_FOR_GO, SECONDARY_SEGMENTS, gapGroups, overviewFacts, places, projectReadings, readingSummary, ruleGroups, secondaryPath, secondaryReviewPath, severityOf, slotRuns } from './reportGroups';
 
 afterEach(cleanup);
 
@@ -256,5 +257,17 @@ describe('summary grouping', () => {
     const gaps = container.querySelector('#report-section-gaps') as HTMLElement;
     expect(gaps.querySelectorAll('table')).toHaveLength(1);
     expect(gaps.querySelectorAll('tbody tr')).toHaveLength(gapGroups(r.sections!.gaps).length);
+  });
+});
+
+// TC-1519: a completed run whose AI review was not requested (builder 39,
+// docs/DECISIONS.md A181) says so in its AI code review line.
+describe('AI review not requested', () => {
+  it('names the run as one without a requested AI review', () => {
+    const d = structuredClone(notRequested) as Record<string, any>;
+    const r = parseAnalysisReport(d, d.run_id);
+    expect(r.status).toBe('completed');
+    expect(r.aiReview).toBe('not_requested');
+    expect(aiNotRunText(r)).toBe(t.reading.aiNotRequestedNoModel);
   });
 });

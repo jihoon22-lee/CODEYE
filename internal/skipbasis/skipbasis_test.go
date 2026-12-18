@@ -54,6 +54,8 @@ func TestTaskGap(t *testing.T) {
 // without an accepted result, an unread test result) do not.
 func TestReport(t *testing.T) {
 	const review = `"ai_review":{"required_tasks":[{"key":"review.code","task_status":"unsupported","result":"not_succeeded","reason":"model_not_configured"}]}`
+	const noModelRows = `{"key":"review.investigate","task_status":"unsupported","result":"not_succeeded","reason":"model_not_configured"},` +
+		`{"key":"review.verify","task_status":"skipped_policy","result":"skipped","reason":"dependency_failed"}`
 	for _, c := range []struct {
 		name, status, body string
 		want               bool
@@ -78,6 +80,11 @@ func TestReport(t *testing.T) {
 		{"unknown limitation", "partial", `{"status":"partial","limitations":["something_new"],"coverage":{"test_status":"not_run"}}`, false},
 		{"body disagrees", "partial", `{"status":"completed"}`, false},
 		{"unreadable", "partial", `not json`, false},
+		// A181: the review rows of a run that did not ask for an AI review do not keep it from being
+		// a basis; only builder 39 on says not_requested.
+		{"not requested, review rows behind the missing model", "partial", `{"status":"partial","builder":{"version":"39"},"limitations":["static_analysis_gap:rust"],"coverage":{"test_status":"not_run","ai_review":{"status":"not_requested","required_tasks":[` + noModelRows + `]}}}`, true},
+		{"not requested on an earlier builder", "partial", `{"status":"partial","builder":{"version":"38"},"limitations":["static_analysis_gap:rust"],"coverage":{"test_status":"not_run","ai_review":{"status":"not_requested","required_tasks":[` + noModelRows + `]}}}`, false},
+		{"not performed with the same rows", "partial", `{"status":"partial","builder":{"version":"39"},"limitations":["static_analysis_gap:rust"],"coverage":{"test_status":"not_run","ai_review":{"status":"not_performed","required_tasks":[` + noModelRows + `]}}}`, false},
 	} {
 		if got, why := Report(c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%s: %v (%s), want %v", c.name, got, why, c.want)

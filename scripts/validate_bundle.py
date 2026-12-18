@@ -24,7 +24,7 @@ except ImportError as exc:
 
 # Other scripts import these names from validate_bundle.
 from bundle_checks.common import ROOT, ensure, expect_invalid, json_file, make_validators, within_root, yaml_file
-from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report
+from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work
 from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_contracts, check_opengrep_pack, check_python_pack, check_rust_pack, check_staticcheck_pack_contracts, check_structure_pack_contracts
 from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report, check_options_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
@@ -211,6 +211,24 @@ def main() -> None:
            and any(l.startswith("repository_settings_excluded_files:") for l in settings_report["limitations"])
            and not any(d["status"] == "selected" and d["path"].startswith("docs/") for d in settings_report["documents"]["items"]),
            "Repository settings report without its applied section, its sums or its excluded document")
+    # A completed run whose AI review was not requested (A181): no model on the agent, the
+    # review tasks unsupported or skipped as their consequence, and still completed.
+    not_requested = json_file(ROOT / "internal/report/testdata/report-not-requested.json")
+    validators["report.schema.json"].validate(not_requested)
+    check_required_work(not_requested)
+    ensure(not_requested["status"] == "completed" and not_requested["coverage"]["ai_review"]["status"] == "not_requested"
+           and not_requested["coverage"]["ai_review"]["reason"] is None
+           and any(t["required_for_verdict"] and t["key"].startswith("review.") and t["status"] != "succeeded" for t in not_requested["tasks"])
+           and "required_task_not_succeeded" not in not_requested["limitations"], "Not-requested report without its completed state or its review tasks")
+    bad = copy.deepcopy(not_requested)
+    next(t for t in bad["tasks"] if t["key"] == "review.investigate").update(status="failed", reason="model_unavailable")
+    expect_invalid("failed AI review in a completed not-requested report", check_required_work, bad)
+    bad = copy.deepcopy(not_requested)
+    bad["coverage"].setdefault("review_calls", []).append({"role": "investigate", "task_key": "review.investigate", "request_sha256": "a" * 64, "outcome": "model_unavailable"})
+    expect_invalid("completed not-requested report with a sent review call", check_required_work, bad)
+    bad = copy.deepcopy(not_requested)
+    bad["builder"]["version"] = "38"
+    expect_invalid("completed builder-38 report without a performed AI review", check_required_work, bad)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     ensure(pull_request["inputs"]["source_kind"] == "git"
@@ -554,6 +572,11 @@ def main() -> None:
         bad = copy.deepcopy(report)
         edit(bad)
         expect_invalid(name, lambda d: check_report(d, modules_root), bad)
+    # An AI review the run requested and that ran cannot pass as one it did not request (A181).
+    bad = copy.deepcopy(report)
+    bad["coverage"]["ai_review"].update(status="not_requested", reason=None)
+    bad["status"] = "completed"
+    expect_invalid("requested AI review passed as not requested", lambda d: check_report(d, modules_root), bad)
     bad = copy.deepcopy(published)
     bad["gaps"] = []
     expect_invalid("flat revision with a sections block", lambda d: check_report(d, ROOT / "fixtures/go-vet"), bad)

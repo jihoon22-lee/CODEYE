@@ -281,7 +281,7 @@ func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error)
 	case errors.Is(err, ErrOpenCodeValidation):
 		details := map[string]any{}
 		switch settings.Reason {
-		case "opencode_unavailable", "opencode_data_dir_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
+		case "opencode_unavailable", "opencode_data_dir_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "model_configuration_unusable", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
 			details["reason"] = settings.Reason
 		}
 		writeErrorDetails(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "check the service paths and model name", false, details)

@@ -68,7 +68,7 @@ func TestNativeExploreSettings(t *testing.T) {
 		return executor.Result{}
 	}),
 		Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`), Explore: nopSource{}})
-	if reply.Reason != "model_not_configured" {
+	if reply.Reason != ReasonConfigurationUnusable {
 		t.Fatalf("unreadable file: %q", reply.Reason)
 	}
 	// A call asked to explore with an unverified package ends at once with

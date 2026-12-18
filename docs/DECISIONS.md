@@ -2774,3 +2774,33 @@
   - 호출 상한: 계수 파일을 다시 쓰는 동안 같은 잠금 밖의 쓰기는 없다는 가정에 기댄다(계수는 모두 같은 잠금 아래에서 쓴다). 모델 없는 실행이 이미 저장한 보고서는 바꾸지 않는다.
   - 보고서 생성기 판은 올리지 않았다. 같은 입력에서 보고서가 달라지지 않고, 새 envelope(scope `import`)만 새 공백 줄을 만든다.
 - 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백) · [호출 상한과 승인](REVIEW.md#호출-상한과-승인)
+
+**A181 — AI 검토를 요청하지 않은 실행은 요청한 것이 모두 성공하면 `completed`다. 요청했으나 하지 못한 AI 검토는 그대로 `partial`이다(생성기 39).** (기록 2026-12-18) REQ-012/013, REQ-039와 TC-1516~TC-1524에 대해 다음을 확정한다. CODEYE는 일반 분석 플랫폼이고 AI 코드 검토는 그 선택 부분이다(소유자 결정 2026-12-18). 이전에는 AI 검토가 `performed`가 아니면 보고서가 `completed`일 수 없었다. 모델 없이 돌린 소유자 프로젝트 여섯 개는 모두 `partial`·`inconclusive`였고, 원인에는 늘 검토 task 때문의 `required_task_not_succeeded`와 `ai_review_not_performed`가 있었다. 스키마에는 `not_requested`가 있었으나 생성기가 쓰지 않았다.
+- 요청하지 않음과 요청했으나 하지 못함을 가르는 사실:
+  - 요청하지 않음: 노드에 모델이 없음(`model_not_configured`), 소스를 모델에 보내도록 승인하지 않음(`model_source_not_approved`).
+    - `model_source_not_approved`는 프로젝트가 AI 검토를 끈 경우와 노드가 그 소스 root를 허가하지 않은 경우가 같은 사유다. 보고서는 둘을 구별하지 못하고 둘 다 요청하지 않음으로 보인다.
+  - 요청했으나 하지 못함: 모델을 설정했지만 호출할 때 그 설정을 쓸 수 없음, 관리자가 그 사람에게 AI 검토를 제공하지 않음(`model_review_not_offered`), 공급자 실패, 호출 상한, 거절된 출력.
+  - 이전에는 설정한 모델을 쓸 수 없을 때도 호출이 `model_not_configured`로 답했다. 이제 그 경우는 `model_configuration_unusable`이다: 설정 파일을 읽지 못하거나 형식이 틀림, 설정 값 오류, 서비스 설정에 모델이 있는데 풀어내지 못함. 서비스 설정이 등록 모델만 있고 기본 모델을 고르지 않았거나(설정 화면의 "모델 미설정"과 같다) 예산 값만 있으면 모델이 없는 것이다. 새 사유도 `unsupported`이고 요청을 보내지 않으므로 호출 상한에 세지 않는다(A180). 입력이 같은 예약 실행 생략에서는 되풀이되지 않는 사유다.
+- 결정(생성기 39):
+  - 검토 task(`review.scope` 제외, 모델을 부르지 않는다)가 모두 `unsupported`(`model_not_configured`)이거나, `skipped_policy`이면서 사유가 `model_source_not_approved` 또는 그 결과의 생략(`dependency_failed`, `no_review_scope`, `no_documents`, `documents_not_selected`, `no_environment_gap`, `no_tool_observations`, `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_replaced_by_exploration`, 모두 검토 작업이 실제로 남기는 사유다)이고, 그 가운데 하나 이상이 앞의 두 사유이고, 보낸 검토 호출(요청 digest가 있는 호출)이 하나도 없으면 `coverage.ai_review.status`는 `not_requested`이고 사유는 없다. 보낸 호출은 보고서의 `coverage.review_calls`와 그 attempt의 검토 기록(받아들였든 계보 검사로 뺐든)에서 센다. 하나라도 있으면 작업 행이 어떻든 요청한 검토이고 `partial`이다.
+  - 그 실행의 검토 task는 필수 작업으로 세지 않는다. 그 task 때문에 `required_task_not_succeeded`·`ai_review_not_performed`가 남지 않고, 다른 원인이 없으면 `completed`다. task 행의 `required_for_verdict`와 `coverage.ai_review.required_tasks`는 저장된 사실 그대로다.
+  - 결론(`completed` 보고서): 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 없으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단과 문서 대조의 판단 불가는 전과 같이 보류다. `partial` 보고서의 결론 규칙은 바꾸지 않는다(요청한 것의 일부가 빠진 보고서는 전과 같이 보류다).
+  - 종합 주의 항목에 `model_review_not_performed`·`review_scope_not_sent`·`review_primary_not_sent`를 두지 않는다. 화면과 내보내기의 AI 코드 검토 칸("요청하지 않음 · 모델 없음" 또는 "요청하지 않음")과 SARIF 실행 알림 `ai_review_not_requested`(수준 `note`)가 AI 코드 검토가 이번 실행에 없었다고 말한다. 둘 다 상태와 결론을 바꾸지 않는다. 검토 task의 공백은 전과 같이 "AI 코드 검토를 실행하지 않아 생긴 공백 N건" 한 줄 아래에 접힌다.
+  - 실행 비교에서 한쪽이 `not_requested`이면 AI 검토 발견의 차이는 `model_review_not_requested`(해결로 볼 수 없는 이유, 새로 생긴 것의 표시)다. 해결도 악화도 아닌 다른 범위다.
+  - 입력이 같은 예약 실행의 생략(A97): `completed` 보고서는 전부터 그대로 기준이 되므로, 이제 모델 없이 `completed`로 끝난 실행도 기준이 된다. `partial` 보고서에서는 검토 작업 행이 기준을 막았다(`review.verify` 같은 행이 `dependency_failed`로 끝나고 그 사유는 되풀이되지 않는 사유다). 생성기 39 이상의 `not_requested` 보고서에서는 검토 작업 행을 보지 않는다. 그 행은 모델 없음·소스 미승인과 그 결과이고, 생략 키에 attempt의 모델 설정 전체와 프로젝트의 선택이 들어 있어 같은 입력이면 같게 끝난다. 모델을 설정한 뒤의 실행은 키가 달라 생략되지 않는다. 한계 목록의 나머지 코드는 전과 같이 본다(모델 없는 실행의 검토 기록이 남기는 `upstream_documents_failed` 같은 코드는 되풀이되는 사유로 등록돼 있지 않아 지금도 `partial` 보고서를 기준에서 뺀다).
+  - 다른 `partial` 원인은 그대로다: 정적 분석 공백·미계획, 필수 도구 task 미성공, 산출물 누락·거부, 모듈 한도, 정리 미확인, `with-tests`의 테스트 결과.
+  - 검증은 저장 시와 조회 시에 생성기 39 이상 보고서의 `not_requested`가 검토 task 행에서 나오는지, `completed` 보고서의 필수 작업(요청하지 않은 실행의 검토 task 제외)이 모두 성공했는지 다시 본다. 묶음 검사(`scripts/bundle_checks/report.py`)도 같다.
+- 근거:
+  - 상태는 구조화된 사실에서만 정한다. task 행의 상태와 사유가 요청 여부를 말하고, 모델 서술은 쓰지 않는다.
+  - 실패를 성공으로 바꾸지 않는다. 설정한 모델을 쓸 수 없는 것은 요청한 검토의 실패라서 사유를 나눴다. 나누지 않으면 그 실패가 `completed`로 보인다.
+  - 모델 없이 쓰는 사람에게 모든 보고서가 `partial`·보류이면 상태와 결론이 정보를 주지 못한다.
+- 대안:
+  - 계획에서 검토 task를 필수로 두지 않는다: 워커 계약이 바뀌고 옛 노드가 섞이면 같은 상황이 노드마다 달라진다. 보고서가 task 사실로 정하면 한 곳에서 정해진다.
+  - 검토 task 행의 `required_for_verdict`를 고쳐 저장한다: DB 사실과 보고서가 달라진다.
+  - 결론에서 미검토 도구 결과를 계속 보류로 센다: 모델 없는 실행은 도구 결과가 하나라도 있으면 늘 보류가 된다.
+- 한계:
+  - 생성기 38 이하의 리비전은 바꾸지 않고 이전 규칙으로 검증하고 그린다. 이 변경 전에 실행한 run을 다시 게시하면 설정한 모델을 쓸 수 없어 실패한 호출도 `model_not_configured`로 기록돼 있어 요청하지 않음으로 보일 수 있다.
+  - 노드 운영자가 소스 root를 허가하지 않아 막힌 AI 검토도 요청하지 않음으로 보인다(위 `model_source_not_approved`).
+  - 보고서는 게시한 attempt 하나의 산출물만 읽는다(생성기는 다른 attempt의 산출물을 거부한다). 모델이 있는 노드의 attempt 1이 호출을 보내고 lease를 잃은 뒤 모델이 없는 노드의 attempt 2가 `model_not_configured`로 끝나면, attempt 1의 호출은 `coverage.review_calls`에 오르지 않고 보고서는 attempt 2의 사실대로 `not_requested`다. task 행도 attempt 2의 상태다. 보고서가 말하는 범위는 게시한 attempt다.
+  - 모델이 없는 실행의 검토 기록이 남기는 다른 한계 코드(`upstream_documents_failed` 등)는 그대로 한계 목록에 남는다. 상태와 결론은 바꾸지 않는다.
+- 자세한 동작: [상태와 판정](REPORT.md#상태와-판정) · [AI 검토 상태](REPORT.md#ai-검토-상태) · [실패 사유](REVIEW.md#보고서-연결)

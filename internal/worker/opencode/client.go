@@ -260,6 +260,17 @@ const ReasonCompatibilityUnsupported = "model_compatibility_unsupported"
 // through a provider's public default endpoint (no base_url).
 const ReasonEndpointNotConfigured = "model_endpoint_not_configured"
 
+// ReasonNotConfigured: the attempt has no model (none is set for the
+// service or the agent). Nothing was called. ReasonConfigurationUnusable:
+// a model is set but its configuration cannot be used when the call is made
+// (an unreadable or invalid configuration file, invalid settings). Nothing
+// was called. The report reads the first as an AI review that was not
+// requested and the second as one that failed (docs/DECISIONS.md A181).
+const (
+	ReasonNotConfigured         = "model_not_configured"
+	ReasonConfigurationUnusable = "model_configuration_unusable"
+)
+
 type Request struct {
 	Scratch        string
 	SnapshotDigest string
@@ -476,7 +487,7 @@ func (cfg Config) provider(exploring bool) (*executor.ModelProvider, string) {
 		case errors.Is(err, ErrNativeModelInvalid):
 			return nil, ReasonModelNameInvalid
 		case err != nil:
-			return nil, "model_not_configured"
+			return nil, ReasonConfigurationUnusable
 		}
 		return p, ""
 	case cfg.CredentialFile != "":
@@ -510,7 +521,7 @@ func (cfg Config) sharedProvider() (*executor.ModelProvider, string) {
 		case errors.Is(err, ErrNativeModelInvalid):
 			return nil, ReasonModelNameInvalid
 		case err != nil:
-			return nil, "model_not_configured"
+			return nil, ReasonConfigurationUnusable
 		}
 		return p, ""
 	}
@@ -604,8 +615,12 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Reason = ReasonModelNameInvalid
 		return
 	}
+	if cfg.Model == "" && cfg.ConfigFile == "" {
+		reply.Reason = ReasonNotConfigured
+		return
+	}
 	if !cfg.valid() || runner == nil || settingsErr != nil {
-		reply.Reason = "model_not_configured"
+		reply.Reason = ReasonConfigurationUnusable
 		return
 	}
 	digest, err := hex.DecodeString(q.SnapshotDigest)

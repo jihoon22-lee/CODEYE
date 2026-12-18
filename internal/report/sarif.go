@@ -489,7 +489,13 @@ func sarifNotifications(r Report, l Locale) ([]sarifNotification, []sarifRule) {
 			text += " — " + l.Code(*a.Reason)
 			props["reason"] = *a.Reason
 		}
-		add(code, "warning", text, props)
+		// An AI review the run did not ask for is information, not a
+		// warning (A181).
+		level := "warning"
+		if a.Status == AIReviewNotRequested {
+			level = "note"
+		}
+		add(code, level, text, props)
 	}
 	return notes, descriptors
 }

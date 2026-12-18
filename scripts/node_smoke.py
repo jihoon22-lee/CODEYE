@@ -137,7 +137,7 @@ def published_report(session, run_id):
     state = session.request("GET", f"runs/{run_id}")
     if state["status"] in {"failed", "recovery_required", "cancelled"}:
         raise RuntimeError(f"Go 보고서 게시 실패 ({state['status']})")
-    return state["report"] if state["status"] == "partial" else None
+    return state["report"] if state["status"] in {"partial", "completed"} else None
 
 
 def comparison_history(session, project_id, first_run, first_report, go_source, original, publish):
@@ -211,7 +211,10 @@ def project_trend(session, cli, user, directory, root, env, origin, project_id, 
     assert points[first]["not_comparable_reason"] == "no_baseline" and points[first]["change"] is None, points[first]
     for run, new, resolved in ((second, 1, 0), (third, 0, 1)):
         p = points[run]
-        assert p["comparable"] and p["report"]["status"] == p["baseline"]["status"] == "partial", p
+        # The runs differ only in source: the same status on both sides (A181: completed
+        # when nothing but the not-requested AI review is missing).
+        assert p["comparable"] and p["report"]["status"] == p["baseline"]["status"] == points[first]["report"]["status"], p
+        assert p["report"]["ai_review"] == "not_requested", p
         assert (p["change"]["new"], p["change"]["counts"]["resolved_observed"], p["change"]["new_left_out"]) == (new, resolved, 0), p["change"]
     link = directory / "trend-login"
     cli("login-link", "--user", user, "--output", link, "--origin", origin)
@@ -558,7 +561,7 @@ def run(base, root, env, *, browser=False):
             state = session.request("GET", f"runs/{actual}")
             if state["status"] in {"failed", "recovery_required", "cancelled"}:
                 raise RuntimeError(f"Go 보고서 게시 실패 ({state['status']})")
-            return state["report"] if state["status"] == "partial" else None
+            return state["report"] if state["status"] in {"partial", "completed"} else None
         revision = wait_for("실제 Go vet 보고서 게시", published, children)
         assert revision["revision"] == 1
         # The product handlers declare a stage for every planned task,
@@ -604,8 +607,17 @@ def run(base, root, env, *, browser=False):
         decoders = {a["task_key"]: a["decoder"] for a in full["artifacts"] if a["role"] == "observations"}
         assert decoders["staticcheck"] == "application/vnd.codeye.observations+json;schema_version=0.1;kind=analyzer_observations", decoders
         assert full["summary"]["pending_candidates"] > 0 and full["summary"]["actionable_findings"] == 0
-        assert full["coverage"]["ai_review"]["status"] == "not_performed"
-        assert full["quality_verdict"] == "inconclusive"
+        # The model is not approved for this source: the AI review was not requested (A181),
+        # its review tasks are not required work, and the conclusion follows the items to
+        # check first of a completed report.
+        assert full["coverage"]["ai_review"]["status"] == "not_requested" and full["coverage"]["ai_review"]["reason"] is None, full["coverage"]["ai_review"]
+        assert "required_task_not_succeeded" not in full["limitations"] and "ai_review_not_performed" not in full["limitations"], full["limitations"]
+        actions = full["overview"]["opening"]["actions"]
+        if full["status"] == "completed":
+            assert full["quality_verdict"] == ("attention_required" if actions else "no_actionable_findings"), (full["quality_verdict"], actions)
+        else:
+            assert full["quality_verdict"] in ("inconclusive", "attention_required"), full["quality_verdict"]
+        print(f"  실제 Go run: {full['status']} · {full['quality_verdict']} · AI 검토 not_requested · 한계 {sorted(full['limitations'])}")
         # The real worker's discovery artifacts pass the report decoder.
         environment = [a for a in full["artifacts"] if a["media_type"] == "application/vnd.codeye.environment+json"]
         assert sorted(a["task_key"] for a in environment) == ["docs.discover", "env.discover"]
