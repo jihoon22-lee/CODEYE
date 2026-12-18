@@ -521,7 +521,7 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 	case first+1 > s.budget.ReadBytes:
 		return fmt.Sprintf("line %d is %d bytes; one read serves at most %d bytes", start, first, s.budget.ReadBytes), "", RefuseLineTooLong, nil
 	case first+1 > remain:
-		return fmt.Sprintf("line %d is %d bytes; %d bytes of this request's budget are left", start, first, remain), "", RefuseLineOverBudget, nil
+		return fmt.Sprintf("line %d is %d bytes; %d bytes of %s budget are left", start, first, remain, s.whose()), "", RefuseLineOverBudget, nil
 	}
 	limit := min(s.budget.ReadBytes, remain)
 	var body strings.Builder

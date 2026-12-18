@@ -111,7 +111,8 @@ type sessionArgs struct {
 // one at a time across the session's servers; every call, served or
 // refused, is chained into the session's digest and counted, and its entry
 // goes to the session's log while the log has room. Once the wrap-up has
-// started, the result carries the profile's note as a second text.
+// started, the result's one text ends with a blank line and the profile's
+// note (one text, as every tool result has, so no client drops a part).
 func (s *Server) sessionCall(name string, raw json.RawMessage) toolResult {
 	s.work.Lock()
 	defer s.work.Unlock()
@@ -146,7 +147,7 @@ func (s *Server) sessionCall(name string, raw json.RawMessage) toolResult {
 		if x.wrapCall == 0 {
 			x.wrapCall = x.counts.Calls + 1
 		}
-		res.Content = append(res.Content, textContent{"text", x.p.WrapUpNote})
+		res.Content[0].Text += "\n\n" + x.p.WrapUpNote
 	}
 	x.note(e)
 	return res

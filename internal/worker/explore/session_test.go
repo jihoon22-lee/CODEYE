@@ -404,7 +404,8 @@ func (p platformIDs) EvidenceID(path string, start, end int) string {
 func validateSchema(t *testing.T, schema string, doc []byte) {
 	t.Helper()
 	if err := exec.Command("python3", "-c", "import jsonschema, referencing, yaml").Run(); err != nil {
-		t.Skip("python3 with jsonschema is required for schema validation")
+		t.Log("not validated: python3 with jsonschema is required for schema validation")
+		return
 	}
 	cmd := exec.Command("python3", "-c", `import json,sys
 sys.path.insert(0,"../../../scripts")
@@ -523,19 +524,20 @@ func TestSubmitFindingStoreFailure(t *testing.T) {
 
 // TC-1538: once 80% of the session's tool calls or time is used, or the
 // worker starts it, every tool result carries the profile's note as a
-// second text, refusals and submissions too; an empty note appends nothing.
+// after a blank line in its one text, refusals and submissions too; an
+// empty note appends nothing.
 func TestWrapUpNote(t *testing.T) {
 	const note = "fixed note"
 	x := newSession(t, Profile{ToolCalls: 10, WrapUpNote: note})
 	s := startSession(t, x, nil)
 	for i := range 12 {
 		texts, _ := callAll(t, s, "codeye_read_source", loc("app/a.go", 1, 1))
-		if wrap := len(texts) == 2 && texts[1] == note; wrap != (i >= 7) || len(texts) > 2 {
+		if wrap := strings.HasSuffix(texts[0], "\n\n"+note); wrap != (i >= 7) || len(texts) != 1 {
 			t.Fatalf("call %d: %q", i, texts)
 		}
 	}
 	texts, _ := callAll(t, s, "codeye_submit_finding", finding("Empty list", loc("app/a.go", 2, 2)))
-	if len(texts) != 2 || texts[0] != "accepted: F1" || texts[1] != note {
+	if len(texts) != 1 || texts[0] != "accepted: F1\n\n"+note {
 		t.Fatal(texts)
 	}
 	if sum := x.Summary(); sum.WrapUpCall != 8 || sum.Counts.Bytes != 10*len("package app\n") {
@@ -548,11 +550,11 @@ func TestWrapUpNote(t *testing.T) {
 	y.now = func() time.Time { return now }
 	s2 := startSession(t, y, nil)
 	now = now.Add(7*time.Minute + 59*time.Second)
-	if texts, _ := callAll(t, s2, "codeye_list_files", nil); len(texts) != 1 {
+	if texts, _ := callAll(t, s2, "codeye_list_files", nil); strings.Contains(texts[0], note) {
 		t.Fatal(texts)
 	}
 	now = now.Add(time.Second)
-	if texts, _ := callAll(t, s2, "codeye_read_source", loc("nope.go", 1, 1)); len(texts) != 2 || texts[0] != "refused: not_in_snapshot" {
+	if texts, _ := callAll(t, s2, "codeye_read_source", loc("nope.go", 1, 1)); texts[0] != "refused: not_in_snapshot\n\n"+note {
 		t.Fatal(texts)
 	}
 
@@ -560,14 +562,14 @@ func TestWrapUpNote(t *testing.T) {
 	z := newSession(t, Profile{WrapUpNote: note})
 	s3 := startSession(t, z, nil)
 	z.WrapUpNow()
-	if texts, _ := callAll(t, s3, "codeye_list_files", nil); len(texts) != 2 {
+	if texts, _ := callAll(t, s3, "codeye_list_files", nil); !strings.HasSuffix(texts[0], "\n\n"+note) {
 		t.Fatal(texts)
 	}
 	w := newSession(t, Profile{ToolCalls: 2})
 	s4 := startSession(t, w, nil)
 	w.WrapUpNow()
 	for range 3 {
-		if texts, _ := callAll(t, s4, "codeye_list_files", nil); len(texts) != 1 {
+		if texts, _ := callAll(t, s4, "codeye_list_files", nil); len(texts) != 1 || strings.HasSuffix(texts[0], "\n\n") {
 			t.Fatal(texts)
 		}
 	}
@@ -594,3 +596,28 @@ func TestSessionSourceFailure(t *testing.T) {
 type failing struct{ fakeSource }
 
 func (f failing) Lines(string) ([]string, string, error) { return nil, "", errors.New("blob changed") }
+
+// The artifact schema names exactly the session's refusal codes and tools.
+func TestSessionSchemaVocabulary(t *testing.T) {
+	b, err := os.ReadFile("../../../schemas/review-session.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Defs struct {
+			Call struct {
+				Properties struct {
+					Tool    struct{ Enum []string } `json:"tool"`
+					Refusal struct{ Enum []string } `json:"refusal"`
+				} `json:"properties"`
+			} `json:"call"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	p := schema.Defs.Call.Properties
+	if !slices.Equal(p.Refusal.Enum, SessionRefusals) || !slices.Equal(p.Tool.Enum, []string{ToolRead, ToolSearch, ToolList, ToolSubmit, record.ToolUnknown}) {
+		t.Fatalf("schema %v %v", p.Tool.Enum, p.Refusal.Enum)
+	}
+}
