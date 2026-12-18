@@ -1531,7 +1531,8 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | `search_files`·`search_bytes` | 50,000개·512 MiB | 0 이상 | 검색·목록 한 번이 확인하는 파일 수와 manifest 크기. 워커가 그 실행의 스냅샷 한도(`source.Limits`의 `MaxFiles`·`MaxTotalBytes`)를 넘기므로 검색 한 번이 스냅샷 전체를 덮는다 |
 | 세션 시간 | 없음 | 0 이상 | 마무리 시계의 기준. 0이면 도구 호출 수로만 마무리를 시작한다 |
 | 마무리 문장 | 빈 문장 | 2,048바이트까지 | 지침 팩이 준다. 비어 있으면 아무것도 붙이지 않는다 |
-| 발견 폴더 | 없음 | 절대 경로 | 받은 발견을 바로 쓰는 파일(`findings.jsonl`)의 자리 |
+| 발견 제출 제공(`OfferSubmit`) | 끔 | 켬·끔 | 켜야 `codeye_submit_finding`을 보인다. 끄면(다시 따져 보기처럼 읽고 찾기만 하는 세션) 도구 목록에 없고, 그 이름의 호출은 모르는 도구처럼 `invalid_arguments`로 거절하며, 예산 소진 답도 제출을 말하지 않는다 |
+| 발견 폴더 | 없음 | 절대 경로 | 받은 발견을 바로 쓰는 파일(`findings.jsonl`)의 자리. 발견 제출을 켠 세션만 가질 수 있다 |
 
 - **관문.** 모든 경로는 호출 하나의 프로필과 같은 관문을 지난다(위 표). 세션 프로필이 넓히는 것은 한도뿐이다. 거절 코드도 같다.
 - **검색.**
@@ -1555,7 +1556,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
     - 합친 범위 안에 모두 듦(엄격한 포함)
     - 검색 일치 줄을 품음
   - 세션의 인용 규칙(`Valid`)은 "겹침 또는 검색 일치 줄"이다. 이 규칙을 쓰는 인용 검사는 뒤따르는 변경이 더한다.
-- **발견 제출(`codeye_submit_finding`).** 세션 프로필에만 있다.
+- **발견 제출(`codeye_submit_finding`).** 세션 프로필에서 발견 제출을 켠 세션에만 있다.
   - 인자는 `title`(한 줄, 200바이트까지), `claim`(무엇이 어떤 조건에서 잘못되는지), `reason`, `category`, `severity`, `locations`(1~10개의 `{path, start_line, end_line}`)다.
   - `category`는 후보와 같은 목록(`record.Categories`)이고 `severity`는 `high`·`medium`·`low`다.
   - 문장은 기록이 받는 다른 모델 문장처럼 거른다(`record.SafeText`: 비어 있지 않고 2,400바이트 이하이며 비밀값 패턴이 없다). 비밀값처럼 보이면 `secret_withheld (필드)`, 다른 위반은 `invalid_arguments (필드)`다.
