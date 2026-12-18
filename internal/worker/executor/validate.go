@@ -205,6 +205,21 @@ func prepare(spec Spec) (*prepared, *specError) {
 	if spec.OpenCodeProvider.keyless() && spec.OpenCodeShare == nil {
 		return nil, reject("invalid_opencode_model", "a provider without a key needs a shared OpenCode login")
 	}
+	if spec.OpenCodeDataHome != "" {
+		if spec.OpenCodeModel == "" || spec.OpenCodeShare != nil || !filepath.IsAbs(spec.OpenCodeDataHome) {
+			return nil, reject("invalid_opencode_data_home", "a data home is for a managed OpenCode call and must be absolute")
+		}
+		data, err := resolveDir(spec.OpenCodeDataHome)
+		if err != nil || data == ws || !within(data, ws) {
+			return nil, reject("invalid_opencode_data_home", "the data home must be an existing directory inside the workspace root")
+		}
+		for _, pr := range p.protected {
+			if overlaps(data, pr) {
+				return nil, reject("invalid_opencode_data_home", "the data home overlaps a protected source path")
+			}
+		}
+		env["XDG_DATA_HOME"] = data
+	}
 	if spec.OpenCodeShare != nil {
 		if spec.OpenCodeModel == "" || (spec.OpenCodeProvider != nil && !spec.OpenCodeProvider.keyless()) {
 			return nil, reject("invalid_opencode_share", "a shared OpenCode login call names a model and carries no key of its own")

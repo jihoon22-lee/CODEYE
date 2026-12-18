@@ -2168,6 +2168,13 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
     - 실모델로 확인하지 않은 것은 다음이다.
     - `openai`·`anthropic` 공급자 ID로 직접 쓰는 공급자 키와 CODEYE 키 파일 경로, 탐색(읽기 전용 도구) 호출, Windows·macOS의 2.x. 앞의 둘은 탐색 호출과 함께 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)으로만 확인했고 Windows·macOS는 실행하지 않았다.
     - 요금 모델의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.x와 `claude-sonnet-5-5`로 한 것이고 2.4.5로 다시 재지 않았다. 2.4.5의 측정은 자체 서빙 모델 하나의 것이다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델의-프로젝트-규모-집합-실행opencode-245-2026-12-08)).
+  - 2.6.3: 이 서비스 머신의 OpenCode가 2.6.3이 되어 2026-12-18에 이 판과 가짜 upstream으로 다시 확인했다(유료 호출 없음).
+    - 오늘의 모든 호출 모양에서 OpenCode 내장 도구(shell, write, edit, read, webfetch, 하위 에이전트)가 모델에 광고되지 않고, 공급자 답이 그 도구를 불러도 실행되지 않으며 호출은 `policy_blocked`로 끝난다.
+      - 키 파일(`TestLiveRequestedToolIsNotRun`), 모든 도구를 허용하는 2.x 설정 파일(`TestLiveRequestedToolIsNotRunWithRegisteredModelFile`), 계정 설정이 기본·하위·compaction·title·summary 에이전트에 모든 도구를 허용한 home 로그인의 일반·직접 읽기 호출(`TestLiveRequestedToolIsNotRunWithHomeLogin`), 설정 파일 모델의 직접 읽기(`TestLiveNativeConfigForeignToolIsBlocked`, `review`의 `TestLiveExploration`)다.
+      - 같은 답이 도구를 허용한 설정에서는 실제로 파일을 쓴다(`TestLiveRequestedToolRunsWhenAllowed`). 그래서 위 시험은 실행되는 도구를 볼 수 있다.
+      - 이 판에서 도구를 끄는 것은 관리 설정의 최상위 `tools: {"*": false}`(직접 읽기는 `codeye_*`만 `true`)다. 최상위 `permission`만으로 막는다고 보지 않는다.
+    - 직접 읽기 왕복(OpenAI·Anthropic 키, 설정 파일, home 로그인), effort와 출력 상한 전달, 상한 정지, 제한시간의 프로세스 트리 정리, 로컬 모델 서버 조회 끔, [세션 호출](#세션-호출)의 이어 보내기와 compaction도 이 판으로 통과했다.
+    - 확인하지 못한 것: 시스템 설정 디렉터리 시험(`TestLiveSystemConfigCannotOpenTools`, 마운트 이름공간이 필요), 평가 relay를 거치는 시험, 실모델 호출.
   - 호출마다 먼저 `--version`을 실행하며 확인에는 설정한 호출 제한시간과 30초 중 짧은 값을 적용한다.
     - 실행 중인 버전 확인이 제한시간을 넘기면 모델 호출 전에 `opencode_version_timeout`을 기록한다. 확인과 요청은 호출당 전체 제한시간을 함께 사용한다.
     - 답은 1.x의 `1.19.6`과 2.x의 `opencode v2.4.5`를 모두 릴리스로 읽는다(`opencode.ParseVersion`, 앞뒤 공백 허용, 그 밖의 글자가 붙으면 릴리스가 아님).
@@ -2317,6 +2324,25 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 - Anthropic 키 직접 호출은 앞단과 provider 이름 문장과 `POST /v1/messages?beta=true`만 다르다. OpenAI Responses는 developer 프롬프트가 4,415 → 8,544바이트로 커지고 `text.verbosity: low`가 붙으며 정하지 않은 상한이 빠진다.
 
 그래서 1.19.x로 잰 토큰·비용·지연·검토 품질은 2.4.5에 옮기지 않는다. 진행 중인 유료 실행은 "OpenCode 1.19.6으로 측정"으로 적는다. 2.4.5의 품질은 따로 재야 한다.
+
+### 세션 호출
+
+직접 리뷰 세션과 다시 따져 보기는 한 대화에 메시지를 여러 번 보낸다. 검토 요청(`Config.Review`)은 메시지 하나와 JSON 답 하나라서 이 모양을 담지 못한다. 세션 호출(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`)이 그 일을 한다. 이 호출을 쓰는 검토 작업은 아직 없다. [어댑터](../internal/worker/opencode/session.go) · [결정 A182](DECISIONS.md)
+
+- **역할.** `session`(직접 리뷰 세션)과 `recheck`(다시 따져 보기)만 세션을 연다. 검토 역할은 세션을 열 수 없고 세션 역할은 검토 요청을 보낼 수 없다(`invalid_review_role`).
+- **프로세스.** 메시지마다 OpenCode 프로세스 하나다. 첫 메시지는 `run --standalone … --title "CODEYE 역할"`, 다음 메시지부터는 `run --standalone … --session ID`이다. ID는 첫 메시지 출력의 `sessionID`다.
+  - 메시지는 표준 입력으로 적힌 그대로 보낸다. 검토 요청의 감싸는 문장, `identity.txt` 첨부, `workspace_proof`가 없다.
+  - 그 밖의 것은 검토 요청과 같은 경로다: `--version` 확인, 설정·공급자·관리 설정, 공급자 실패 보류(A136), 출력 상한, home 로그인의 전용 에이전트, 제한시간과 프로세스 트리 정리.
+  - OpenCode 2.x에서만 보낸다. 1.x는 `session_opencode_unsupported`이고 프로세스를 시작하지 않는다. 첫 메시지 뒤 실행 파일의 판이 바뀌면 `session_opencode_changed`로 세션이 끝난다.
+- **저장.** 세션은 attempt scratch 아래 자기 디렉터리(`session-*`)를 갖고 메시지 프로세스의 작업 디렉터리로 쓴다.
+  - 관리 호출(키 파일, 설정 파일, relay)은 실행별 홈을 프로세스가 끝날 때 지우므로 세션 저장소를 그 디렉터리의 `data`에 둔다(`executor.Spec.OpenCodeDataHome` → `XDG_DATA_HOME`). 실행기는 이 경로가 작업 디렉터리 아래의 기존 디렉터리이고 보호 경로와 겹치지 않으며 공유 로그인이 아닐 때만 받는다(`invalid_opencode_data_home`).
+  - 서비스 계정의 OpenCode 로그인(store, home)은 다른 모든 호출처럼 그 로그인의 저장소에 세션을 둔다.
+  - `Close`가 디렉터리를 지운다. 지우지 못하거나 메시지의 정리가 확인되지 않았으면 `Close`가 정리 불확실을 돌려주고 작업은 `recovery_required`로 끝내야 한다.
+- **도구.** 메시지마다 도구 사용 여부를 정한다. 도구를 쓰는 메시지는 그 메시지 동안만 플랫폼 도구 서버를 열고 닫는다(직접 읽기와 같은 서버, 관문, 기록). 직접 읽기 스위치가 아니라 공급자의 도구 호출 확인(`ToolCallVerifiedOn`, home 로그인은 확인한 공급자)만 요구한다. 플랫폼 도구가 아닌 도구 호출이나 권한 요청 이벤트는 `policy_blocked`다.
+- **답.** `stop`으로 끝난 마지막 단계의 글이 답(`Reply.Text`)이다. 글이 비면 `model_answer_empty`다. 답의 세션이 이어 보낸 세션과 다르면 받지 않는다. 답은 상태를 정하지 않는다. 쓰는 작업이 자기 고정 규칙으로 읽는다.
+- **이어 보내기와 끝.** 제한시간이나 공급자 실패로 끝난 메시지 뒤에도 같은 세션에 다음 메시지를 보낼 수 있다(제한시간에 걸린 출력에는 세션 ID가 없을 수 있다). 정리가 확인되지 않은 메시지 뒤, 그리고 모델을 실행했는데 세션 이름이 없었던 첫 메시지 뒤에는 세션이 끝나고 다음 메시지는 보내지 않는다(`recovery_required`, `session_lost`).
+- **제한시간.** 메시지마다 자기 제한시간을 줄 수 있다. 최대 2시간(`MaxSessionMessageTimeout`)이고, 0이면 역할의 호출 제한시간이다. 검토 요청의 최대 30분은 답 하나를 위한 값이라 세션 메시지에 쓰지 않는다.
+- **확인(OpenCode 2.6.3과 서비스가 쓰는 2.4.5 사본, 가짜 upstream, 유료 호출 없음).** 두 판에서 같은 결과였다. 둘째 메시지 요청이 첫 메시지와 그 답을 담고, 도구를 쓰는 메시지가 플랫폼 서버에 닿고, 제한시간에 끊긴 메시지 뒤 후속 메시지가 그 메시지를 본 채 답하며, 저장소가 세션 디렉터리에 있고 `Close`가 디렉터리를 지운다(`TestLiveSessionContinues`). 모든 에이전트에 도구를 허용한 설정 파일의 작은 컨텍스트 모델로 OpenCode가 대화를 요약(compaction)하게 했을 때 요약 요청을 포함한 어떤 요청도 플랫폼 도구 밖의 도구를 광고하지 않았다(`TestLiveSessionCompactionOffersNoTool`). home 로그인의 내장 도구 차단 시험(`TestLiveRequestedToolIsNotRunWithHomeLogin`)도 두 판에서 통과했다.
 
 ## 모델 설정
 

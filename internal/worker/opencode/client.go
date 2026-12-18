@@ -34,12 +34,12 @@ const Version = "1.19.5"
 // evidence for each is in docs/REVIEW.md (OpenCode 어댑터 계약, 버전). Other
 // releases run too; their calls carry the opencode_version_untested
 // limitation.
-var TestedVersions = []string{"1.19.5", "1.19.6", "2.4.5"}
+var TestedVersions = []string{"1.19.5", "1.19.6", "2.4.5", "2.6.3"}
 
 // VersionTested reports whether v is one of TestedVersions.
 func VersionTested(v string) bool { return slices.Contains(TestedVersions, v) }
 
-// TestedVersionList is TestedVersions for display ("1.19.5, 1.19.6, 2.4.5").
+// TestedVersionList is TestedVersions for display ("1.19.5, 1.19.6, 2.4.5, 2.6.3").
 func TestedVersionList() string { return strings.Join(TestedVersions, ", ") }
 
 // The review request budget (codeye agent --review-request-bytes,
@@ -296,7 +296,13 @@ type Usage struct {
 
 type Reply struct {
 	Output json.RawMessage
-	Usage  *Usage
+	// Text is the answer of a session message (Session.Send): the text of
+	// the step that ended with stop, as written; "" for a review request
+	// and for a message that failed. SessionID is the OpenCode session the
+	// message's output named, kept whatever the outcome.
+	Text      string
+	SessionID string
+	Usage     *Usage
 	// Model is the model the call used and Effort the reasoning effort it
 	// sent ("" when none was sent). SettingNotApplied: an effort or output
 	// cap was set and the provider kind cannot carry it (LimSettingNotApplied).
@@ -590,11 +596,27 @@ func ReviewRole(role string) bool {
 
 // Review bounds a request including process cleanup. The raw event stream and
 // private reasoning stay out of Reply, journals, logs and report artifacts.
-func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request) (reply Reply) {
+func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request) Reply {
+	return cfg.call(ctx, runner, q, nil)
+}
+
+// call is one OpenCode process of a review request (st nil: one message,
+// a JSON answer bound to the workspace proof) or of a session message
+// (session.go: plain text in a session kept across messages).
+func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, st *sessionTurn) (reply Reply) {
 	settingsErr := cfg.ValidSettings()
 	exploring := q.Explore != nil
 	explores := cfg.Explores(q.Role)
 	budget := cfg.ExploreBudget.Resolved()
+	if st != nil {
+		// A session's tools are its own: they need a provider whose tool
+		// calls were verified, not the direct-reading switch of the
+		// excerpt roles.
+		explores = SessionRole(q.Role) && !cfg.homeWithoutDirectReading()
+		if st.budget != nil {
+			budget = st.budget.Resolved()
+		}
+	}
 	cfg, effort, outputCap := cfg.forRole(q.Role)
 	reply.Model = cfg.Model
 	reply.CopyUnused = cfg.CopyUnused
@@ -623,13 +645,21 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		reply.Reason = ReasonConfigurationUnusable
 		return
 	}
+	if st != nil && st.timeout > 0 {
+		// A session message's own limit (at most MaxSessionMessageTimeout)
+		// replaces the role's call limit, which bounds single answers.
+		cfg.Timeout = st.timeout
+	}
 	digest, err := hex.DecodeString(q.SnapshotDigest)
-	if err != nil || len(digest) != sha256.Size || !filepath.IsAbs(q.Scratch) ||
-		len(q.Input)+len(q.Instructions) > MaxRequestBytes || !json.Valid(q.Input) {
+	badInput := len(q.Input)+len(q.Instructions) > MaxRequestBytes || !json.Valid(q.Input)
+	if st != nil {
+		badInput = st.text == "" || len(st.text) > MaxRequestBytes
+	}
+	if err != nil || len(digest) != sha256.Size || !filepath.IsAbs(q.Scratch) || badInput {
 		reply.Reason = "invalid_review_input"
 		return
 	}
-	if !ReviewRole(q.Role) {
+	if (st == nil && !ReviewRole(q.Role)) || (st != nil && !SessionRole(q.Role)) {
 		reply.Reason = "invalid_review_role"
 		return
 	}
@@ -654,34 +684,42 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	// The platform's cap cancels an exploring call the model will not end.
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	dir, err := os.MkdirTemp(q.Scratch, "review-")
-	if err != nil {
-		reply.Reason = "workspace_unreachable"
-		return
-	}
-	defer func() {
-		if reply.Cleanup != executor.CleanupUncertain {
-			if err := os.RemoveAll(dir); err != nil {
-				reply.Cleanup = executor.CleanupUncertain
-				// The cap stop is no longer the outcome it explained.
-				reply.Reason, reply.OutputCapReached = "recovery_required", false
-			}
+	var dir, prompt, proof, marker string
+	if st != nil {
+		// The session's directory lives until the session closes
+		// (Session.Close); a message sends its text as written.
+		dir, prompt = st.dir, st.text
+		reply.RequestDigest = domain.Digest([]byte(prompt))
+	} else {
+		dir, err = os.MkdirTemp(q.Scratch, "review-")
+		if err != nil {
+			reply.Reason = "workspace_unreachable"
+			return
 		}
-	}()
-	// The attachment carries the proof, not the prompt. Its unpredictable value
-	// binds a response to this projected workspace and this exact input.
-	var nonce [32]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
-		reply.Reason = "workspace_unreachable"
-		return
-	}
-	prompt := Prompt(q)
-	reply.RequestDigest = domain.Digest([]byte(prompt))
-	proof := domain.Digest([]byte(q.SnapshotDigest + reply.RequestDigest + hex.EncodeToString(nonce[:])))
-	marker := filepath.Join(dir, "identity.txt")
-	if err = os.WriteFile(marker, []byte(proof+"\n"), 0600); err != nil {
-		reply.Reason = "workspace_unreachable"
-		return
+		defer func() {
+			if reply.Cleanup != executor.CleanupUncertain {
+				if err := os.RemoveAll(dir); err != nil {
+					reply.Cleanup = executor.CleanupUncertain
+					// The cap stop is no longer the outcome it explained.
+					reply.Reason, reply.OutputCapReached = "recovery_required", false
+				}
+			}
+		}()
+		// The attachment carries the proof, not the prompt. Its unpredictable value
+		// binds a response to this projected workspace and this exact input.
+		var nonce [32]byte
+		if _, err = rand.Read(nonce[:]); err != nil {
+			reply.Reason = "workspace_unreachable"
+			return
+		}
+		prompt = Prompt(q)
+		reply.RequestDigest = domain.Digest([]byte(prompt))
+		proof = domain.Digest([]byte(q.SnapshotDigest + reply.RequestDigest + hex.EncodeToString(nonce[:])))
+		marker = filepath.Join(dir, "identity.txt")
+		if err = os.WriteFile(marker, []byte(proof+"\n"), 0600); err != nil {
+			reply.Reason = "workspace_unreachable"
+			return
+		}
 	}
 	spec := executor.Spec{Executable: cfg.Executable, Args: []string{"--version"}, WorkspaceRoot: dir, Dir: dir,
 		TempParent: q.Scratch, ProtectedRoots: q.ProtectedRoots, OpenCodeModel: cfg.Model,
@@ -726,6 +764,17 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 	}
 	reply.Version = release
 	major := releaseMajor(release)
+	if st != nil && major < serverGeneration {
+		// Continuing a session (run --session) was verified with OpenCode
+		// 2.x only.
+		reply.Reason = ReasonSessionUnsupported
+		return
+	}
+	if st != nil && st.version != "" && st.version != release {
+		// The session's store was written by another release.
+		reply.Reason = ReasonSessionVersionChanged
+		return
+	}
 	if cfg.Login == executor.LoginHome && major < serverGeneration {
 		// The dedicated agent, its selection and the disabling of the
 		// account's MCP servers were measured with OpenCode 2.4.5 only.
@@ -755,6 +804,15 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		spec.OpenCodeProvider, spec.OpenCodeShare = provider, shared
 	}
 	spec.Args = runArgs(major, cfg.Model, q.Role, dir, marker)
+	if st != nil {
+		spec.Args = sessionArgs(cfg.Model, q.Role, st.id)
+		if spec.OpenCodeShare == nil {
+			// A managed call's home is removed when its process ends: the
+			// session's store stays in the session's directory. A shared
+			// login keeps its sessions where it keeps every call's.
+			spec.OpenCodeDataHome = st.data
+		}
+	}
 	if cfg.Login == executor.LoginHome {
 		// The call runs as the dedicated agent the executor defines, never
 		// as one the account's own configuration may have loosened.
@@ -793,6 +851,15 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 		spec.StdoutLimit += int64(8*budget.Bytes + 8<<10*(budget.ToolCalls+budget.Grace+1))
 	}
 	run = runner.Run(ctx, spec)
+	if st != nil {
+		// Whatever the outcome, the session the output named (a message cut
+		// by its time limit can still be continued) and the tokens of the
+		// steps it finished.
+		reply.SessionID = sessionOf(run.Stdout.Data)
+		if tools == nil {
+			_, reply.Usage = stepsSeen(run.Stdout.Data, 0)
+		}
+	}
 	if tools != nil {
 		// The endpoint closes with the call; what it served is kept for the
 		// record whatever the call's outcome.
@@ -842,6 +909,30 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 			reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
 			reply.providerRepeated = watch.repeated()
 		}
+		if reply.Reason == LimOutputCapReached {
+			reply.OutputCapReached = true
+			reply.Reason = "model_output_incomplete"
+			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
+		}
+		return
+	}
+	if st != nil {
+		var turns int
+		var usage *Usage
+		var session string
+		reply.Text, usage, turns, session, reply.Reason = collectText(run.Stdout.Data)
+		if usage != nil {
+			reply.Usage = usage
+		}
+		if reply.Exploration != nil {
+			reply.Exploration.Turns = max(turns, reply.Exploration.Turns)
+		}
+		if reply.Reason == "" && (session == "" || (st.id != "" && session != st.id)) {
+			// The answer belongs to another session than the one continued.
+			reply.Reason, reply.Text = invalidAnswer, ""
+		}
+		reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
+		reply.providerRepeated = watch.repeated()
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
 			reply.Reason = "model_output_incomplete"
