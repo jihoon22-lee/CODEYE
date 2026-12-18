@@ -70,7 +70,9 @@ func transcript(t *testing.T, src Source, budget Budget, calls [][2]any) []any {
 // were before the session profile existed (testdata/per-call-profile.json,
 // written from that code). CODEYE_UPDATE_GOLDEN=1 rewrites the file.
 func TestPerCallProfileIsUnchanged(t *testing.T) {
-	read := func(p string, a, b int) map[string]any { return map[string]any{"path": p, "start_line": a, "end_line": b} }
+	read := func(p string, a, b int) map[string]any {
+		return map[string]any{"path": p, "start_line": a, "end_line": b}
+	}
 	calls := [][2]any{
 		{"codeye_read_source", read("app/b.go", 10, 500)},
 		{"codeye_read_source", read("secret/key.go", 1, 1)},

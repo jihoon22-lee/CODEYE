@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,19 @@ type Server struct {
 	stored   int // JSON bytes the log adds to the call's record
 	closed   bool
 	closeLog Log
+
+	// sess is the session this server serves one message of (nil: the
+	// per-call profile); message is that message's number in the session.
+	sess    *Session
+	message int
+	// scan bounds the files one search or listing checks.
+	scan scanBounds
+}
+
+// scanBounds are the files and manifest bytes one search or listing checks.
+type scanBounds struct {
+	searchFiles, listFiles int
+	bytes                  int64
 }
 
 // Start binds a fresh loopback port and serves src under budget until
@@ -67,14 +81,47 @@ func Start(src Source, budget Budget, cancel func(cause error)) (*Server, error)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{src: src, budget: budget.Resolved(), cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{})}
+	s := &Server{src: src, budget: budget.Resolved(), cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{}),
+		scan: scanBounds{searchFiles: MaxSearchFiles, listFiles: maxListEntries, bytes: MaxSearchBytes}}
+	s.serve()
+	return s, nil
+}
+
+// StartSession starts the tool server of one message of sess: the session
+// profile's tools and bounds over src, continuing the session's counts,
+// budget, served ranges, findings and log. cancel is as Start's; the
+// grace after the budget message is counted per message.
+func StartSession(src Source, sess *Session, cancel func(cause error)) (*Server, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return nil, err
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	p := sess.p
+	sess.mu.Lock()
+	sess.counts.Messages++
+	message := sess.counts.Messages
+	if sess.started.IsZero() {
+		sess.started = sess.now()
+	}
+	sess.mu.Unlock()
+	s := &Server{src: src, cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{}), sess: sess, message: message,
+		budget: Budget{ToolCalls: p.ToolCalls, Bytes: p.Bytes, ReadLines: p.ReadLines, ReadBytes: p.ReadBytes, Grace: p.Grace},
+		scan:   scanBounds{searchFiles: p.SearchFiles, listFiles: p.SearchFiles, bytes: p.SearchBytes}}
+	s.serve()
+	return s, nil
+}
+
+func (s *Server) serve() {
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	s.http = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		defer close(s.done)
-		_ = s.http.Serve(ln)
+		_ = s.http.Serve(s.ln)
 	}()
-	return s, nil
 }
 
 // Endpoint is the URL and token OpenCode's managed profile names.
@@ -244,6 +291,9 @@ const (
 )
 
 func (s *Server) tools() []map[string]any {
+	if s.sess != nil {
+		return s.sessionTools()
+	}
 	b := s.budget
 	arg := func(typ, text string) map[string]any { return map[string]any{"type": typ, "description": text} }
 	line := func(text string) map[string]any {
@@ -282,6 +332,9 @@ func (s *Server) endCall(cause error) {
 // the model call. A call that arrives once the server is closed is refused
 // unrecorded and changes nothing.
 func (s *Server) call(name string, raw json.RawMessage) toolResult {
+	if s.sess != nil {
+		return s.sessionCall(name, raw)
+	}
 	s.work.Lock()
 	defer s.work.Unlock()
 	s.mu.Lock()
@@ -357,9 +410,9 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	case ToolRead:
 		text, served, code, err = s.read(&c, args.Path, args.Start, args.End, remain)
 	case ToolSearch:
-		text, code, err = s.search(&c, args.Text, args.PathPrefix, remain, s.recordRoom())
+		text, code, err = s.search(&c, args.Text, args.PathPrefix, filter{}, remain, s.recordRoom())
 	case ToolList:
-		text, code, err = s.list(&c, args.PathPrefix, remain)
+		text, code, err = s.list(&c, args.PathPrefix, filter{}, remain)
 	}
 	if err != nil {
 		// The platform fails a task whose source it cannot read; so does a
@@ -491,8 +544,17 @@ func (s *Server) read(c *Call, path string, start, end, remain int) (string, str
 		strings.Join(lines[start-1:last], "\n"), "", nil
 }
 
-func (s *Server) search(c *Call, query, prefix string, remain, room int) (string, string, error) {
-	if !record.RecordableQuery(query) {
+// filter is what only the session profile's search and listing take: a
+// regular expression a line must match instead of the exact text, and a
+// file name pattern.
+type filter struct {
+	re, glob *regexp.Regexp
+}
+
+func (f filter) file(p string) bool { return f.glob == nil || f.glob.MatchString(p) }
+
+func (s *Server) search(c *Call, query, prefix string, flt filter, remain, room int) (string, string, error) {
+	if flt.re == nil && !record.RecordableQuery(query) {
 		c.ArgumentBytes = min(len(query), record.MaxArgumentBytes)
 		return "", RefuseInvalid, nil
 	}
@@ -509,8 +571,12 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 	var out strings.Builder
 	used, scanned, ended := 0, 0, false
 	var scannedBytes int64
+	match := func(line string) bool { return strings.Contains(line, query) }
+	if flt.re != nil {
+		match = flt.re.MatchString
+	}
 	for _, f := range s.files0() {
-		if !under(f.Path, c.Path) {
+		if !under(f.Path, c.Path) || !flt.file(f.Path) {
 			continue
 		}
 		if s.ctx.Err() != nil {
@@ -518,7 +584,7 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 			c.Truncated, ended = true, true
 			break
 		}
-		if scanned >= MaxSearchFiles || scannedBytes+f.Size > MaxSearchBytes {
+		if scanned >= s.scan.searchFiles || scannedBytes+f.Size > s.scan.bytes {
 			c.ScanLimited = true
 			break
 		}
@@ -537,7 +603,7 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 		var hits []int
 		var shown strings.Builder
 		for i, line := range lines {
-			if !strings.Contains(line, query) {
+			if !match(line) {
 				continue
 			}
 			// A file's first hit also shows and records its path; every hit
@@ -582,12 +648,14 @@ func (s *Server) search(c *Call, query, prefix string, remain, room int) (string
 	case ended:
 		text += "(search cut: the request has ended)\n"
 	case c.ScanLimited:
-		text += fmt.Sprintf("(search cut: searched the first %d files; one search reads at most %d files or %d MiB; narrow it with path_prefix)\n",
-			scanned, MaxSearchFiles, MaxSearchBytes>>20)
+		text += fmt.Sprintf("(search cut: searched the first %d files; one search reads at most %d files or %d MiB; narrow it with %s)\n",
+			scanned, s.scan.searchFiles, s.scan.bytes>>20, s.narrow())
+	case c.Truncated && c.Hits == maxSearchHits && s.sess != nil:
+		text += fmt.Sprintf("(search cut at %d matching lines: narrow it with path_prefix, glob, a longer text or a narrower pattern)\n", maxSearchHits)
 	case c.Truncated && c.Hits == maxSearchHits:
 		text += fmt.Sprintf("(search cut at %d matching lines: narrow it with path_prefix or a longer text)\n", maxSearchHits)
 	case c.Truncated:
-		text += "(search cut: the rest of this request's budget does not hold more matching lines)\n"
+		text += "(search cut: the rest of " + s.whose() + " budget does not hold more matching lines)\n"
 	}
 	c.Bytes = len(text)
 	return text, "", nil
@@ -602,7 +670,7 @@ const noteBytes = 160
 // once its content passed every gate (Source.Lines), so no withheld,
 // generated or unreadable file is named; the files checked are bounded as a
 // search's are (maxListEntries files, MaxSearchBytes bytes).
-func (s *Server) list(c *Call, prefix string, remain int) (string, string, error) {
+func (s *Server) list(c *Call, prefix string, flt filter, remain int) (string, string, error) {
 	if prefix = strings.TrimSuffix(prefix, "/"); prefix != "" {
 		var code string
 		if prefix, code = argument(c, prefix); code != "" {
@@ -614,7 +682,7 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string, error
 	n, scanned, bound, ended := 0, 0, false, false
 	var scannedBytes int64
 	for _, f := range s.files0() {
-		if !under(f.Path, c.Path) {
+		if !under(f.Path, c.Path) || !flt.file(f.Path) {
 			continue
 		}
 		line := f.Path + "\n"
@@ -624,7 +692,7 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string, error
 			c.Truncated, ended = true, true
 		case n == maxListEntries || out.Len()+len(line) > remain-noteBytes:
 			c.Truncated = true
-		case scanned >= maxListEntries || scannedBytes+f.Size > MaxSearchBytes:
+		case scanned >= s.scan.listFiles || scannedBytes+f.Size > s.scan.bytes:
 			c.Truncated, bound = true, true
 		}
 		if c.Truncated {
@@ -653,17 +721,33 @@ func (s *Server) list(c *Call, prefix string, remain int) (string, string, error
 	case ended:
 		text += "(list cut: the request has ended)\n"
 	case bound:
-		text += fmt.Sprintf("(list cut: one listing checks at most %d files or %d MiB; narrow it with path_prefix)\n", maxListEntries, MaxSearchBytes>>20)
+		text += fmt.Sprintf("(list cut: one listing checks at most %d files or %d MiB; narrow it with %s)\n", s.scan.listFiles, s.scan.bytes>>20, s.narrow())
 	case c.Truncated && n == maxListEntries:
-		text += fmt.Sprintf("(list cut at %d paths: narrow it with path_prefix)\n", maxListEntries)
+		text += fmt.Sprintf("(list cut at %d paths: narrow it with %s)\n", maxListEntries, s.narrow())
 	case c.Truncated:
-		text += "(list cut: the rest of this request's budget does not hold more paths)\n"
+		text += "(list cut: the rest of " + s.whose() + " budget does not hold more paths)\n"
 	}
 	c.Bytes = len(text)
 	return text, "", nil
 }
 
 func (s *Server) files0() []File { return s.src.Files() }
+
+// narrow names the arguments that narrow a search or listing.
+func (s *Server) narrow() string {
+	if s.sess != nil {
+		return "path_prefix or glob"
+	}
+	return "path_prefix"
+}
+
+// whose names the budget a cut note refers to.
+func (s *Server) whose() string {
+	if s.sess != nil {
+		return "this session's"
+	}
+	return "this request's"
+}
 
 func under(p, prefix string) bool {
 	return prefix == "" || p == prefix || strings.HasPrefix(p, prefix+"/")
