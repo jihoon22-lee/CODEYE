@@ -159,8 +159,8 @@ func (a *Analyzer) Plan(ctx context.Context, job analysis.Job) ([]pack.Task, err
 // env is the complete explicit environment: go vet's (PATH is the go
 // binary directory only, so `go list` resolves to the configured go) plus
 // staticcheck's own cache in task scratch.
-func (a *Analyzer) env(gocache, gopath, modcache, cache string) map[string]string {
-	env := a.cfg.Go.Env(gocache, gopath, modcache)
+func (a *Analyzer) env(goh *govet.Handler, gocache, gopath, modcache, cache string) map[string]string {
+	env := goh.Env(gocache, gopath, modcache)
 	env["STATICCHECK_CACHE"] = cache
 	return env
 }
@@ -182,7 +182,7 @@ func (a *Analyzer) Probe(ctx context.Context, runner executor.Runner, dir string
 		}
 	}
 	ws := filepath.Join(work, "ws")
-	env := a.env(filepath.Join(work, "gocache"), filepath.Join(work, "gopath"), filepath.Join(work, "gopath", "pkg", "mod"), filepath.Join(work, "cache"))
+	env := a.env(a.cfg.Go, filepath.Join(work, "gocache"), filepath.Join(work, "gopath"), filepath.Join(work, "gopath", "pkg", "mod"), filepath.Join(work, "cache"))
 	if err := govet.DisableTelemetry(env, filepath.Join(work, "config")); err != nil {
 		return "", err
 	}
@@ -268,7 +268,12 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			in.ExtraLimitations = append(in.ExtraLimitations, "vendor_directory_used")
 		}
 	}
-	goh := a.cfg.Go
+	// A module that asks for a newer Go than the node's runs with the
+	// toolchain the node's module cache holds for it, when it holds one.
+	goh := a.cfg.Go.ForModule(ctx, runner, gomodBytes, taskDir)
+	if l := goh.ToolchainLimitation(); l != "" {
+		in.ExtraLimitations = append(in.ExtraLimitations, l)
+	}
 	modcache, prepared, lim := goh.ModuleCache(job, pt.Spec.Key, Name, pt.Module)
 	switch {
 	case prepared:
@@ -292,8 +297,8 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		return mask(s)
 	}
 	protected := []string{job.Snapshot.SnapshotDir}
-	if goh.ModCache() != "" {
-		protected = append(protected, goh.ModCache())
+	if mc := goh.ProtectedModCache(); mc != "" {
+		protected = append(protected, mc)
 	}
 	if prepared {
 		protected = append(protected, modcache)
@@ -302,7 +307,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if !shared {
 		gocache, sccache = dirs["gocache"], dirs["cache"]
 	}
-	env := a.env(gocache, dirs["gopath"], modcache, sccache)
+	env := a.env(goh, gocache, dirs["gopath"], modcache, sccache)
 	if err := govet.DisableTelemetry(env, filepath.Join(taskDir, "config")); err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 	}
