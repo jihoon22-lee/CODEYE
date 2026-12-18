@@ -634,7 +634,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 	c := r.CodeReview
 	cb := secBlock{ID: SectionCodeReview, Title: title(SectionCodeReview), State: states[SectionCodeReview]}
 	lead = []string{stageLine(l, c.Stage)}
-	if len(c.Roles) == 0 {
+	if c.Sessions != nil {
+		// The review that read the repository has no role tasks: its path,
+		// reviews and counts are its own parts below.
+		lead = nil
+	} else if len(c.Roles) == 0 {
 		lead = append(lead, l.Label("review.pack.none"))
 	} else {
 		calls := c.Calls
@@ -671,6 +675,9 @@ func newSecView(r Report, digest string, l Locale) secView {
 	}
 	if c.Ledger != nil {
 		cb.Parts = append(cb.Parts, secPart{Fold: ledgerSummary(l, *c.Ledger), Parts: ledgerParts(l, *c.Ledger, graded(r) && sentReviewCalls(r) == 0)})
+	}
+	if c.Sessions != nil {
+		cb.Parts = append(cb.Parts, directParts(l, *c)...)
 	}
 	if c.Exploration != nil {
 		cb.Parts = append(cb.Parts, explorationParts(l, *c.Exploration)...)
@@ -1514,7 +1521,9 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <h4>{{.Title}}</h4>
 <ul>
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
-<li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with .LeadRefinement}}
+<li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with recheckText $l .}}
+<li data-recheck>{{.}}</li>{{end}}{{range recheckQuestions .}}
+<li data-recheck-question>{{$l.Label "finding.recheck_questions"}} · {{.}}</li>{{end}}{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}
 <li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$l.Label "finding.merged"}} · {{mergedText $l .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $l .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}{{if .ChangeRelation}}
 <li data-change-relation="{{.ChangeRelation}}"{{with .ChangeRelationFrom}} data-change-relation-from="{{.}}"{{end}}>{{$l.Label "finding.change_relation"}} · {{relationText $l .}}</li>{{end}}

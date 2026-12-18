@@ -573,6 +573,12 @@ func (v secView) findingCard(f Finding) secCard {
 	add(&c.Lines, "opening.impact", f.Impact, impactRefs)
 	add(&c.Lines, "opening.recommendation", f.Recommendation.Summary, nil)
 	add(&c.Lines, "opening.severity_reason", f.SeverityReason, nil)
+	if x := recheckText(l, f); x != "" {
+		add(&c.Context, "finding.recheck", x, nil)
+		for _, q := range recheckQuestions(f) {
+			add(&c.Context, "finding.recheck_questions", q, nil)
+		}
+	}
 	if x := f.LeadRefinement; x != nil {
 		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
 	}

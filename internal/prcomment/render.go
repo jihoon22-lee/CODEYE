@@ -95,6 +95,9 @@ func Render(in Input) string {
 	if line := areaLine(r); line != "" {
 		b.WriteString("- " + line + "\n")
 	}
+	if line := directLine(r); line != "" {
+		b.WriteString("- " + line + "\n")
+	}
 	fmt.Fprintf(&b, "- "+msg("head")+"\n", short(p.HeadSHA), short(p.BaseSHA))
 	if in.CurrentHead != "" && in.CurrentHead != p.HeadSHA {
 		fmt.Fprintf(&b, "- **"+msg("head_moved")+"**\n", short(in.CurrentHead))
@@ -159,6 +162,9 @@ func Render(in Input) string {
 					b.WriteString(" · [" + msg("finding_link") + "](" + link + ")")
 				}
 				b.WriteString("\n")
+				if x := f.f.Recheck; x != nil {
+					fmt.Fprintf(&b, "   "+msg("recheck")+"\n", report.Korean.Label("recheck."+x.Outcome), x.RunsPlanned, x.RunsDone)
+				}
 				if impact := oneLine(f.f.Impact); impact != "" {
 					b.WriteString("   " + impact + "\n")
 				}
@@ -223,6 +229,18 @@ func areaLine(r *report.Report) string {
 	}
 	parts = append(parts, fmt.Sprintf("%s %d", report.Korean.Label("area.reference"), a.Reference))
 	return strings.Join(parts, " · ")
+}
+
+// directLine is what the AI review that read the repository found: the
+// problems it suspects after the recheck and the ones the recheck moved to
+// the reference group, by result; "" when that path did not run.
+func directLine(r *report.Report) string {
+	c := r.CodeReview
+	if c == nil || c.Recheck == nil {
+		return ""
+	}
+	k := c.Recheck
+	return fmt.Sprintf(msg("direct"), k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)
 }
 
 // settingsLines say what the repository settings did to the run, from the

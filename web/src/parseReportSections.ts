@@ -203,6 +203,8 @@ export type Sections = {
     leadFollowups: LeadFollowups | null;
     // The read-only exploration (builder 27), null when no call explored.
     exploration: Exploration | null;
+    // The direct review path (builder 40), null when no session was planned.
+    direct: DirectReview | null;
     // Investigation candidates left out of the findings because all their
     // evidence is on paths that are not shipped code (builder 24; 0 otherwise).
     candidatesNotShipped: number;
@@ -405,6 +407,51 @@ export type ExplorationCounts = {
 export type Exploration = { run: ExplorationCounts; roles: ExplorationCounts[]; refusals: Record<string, number> };
 
 const EXPLORATION_ROLES = ['investigate', 'verify'];
+
+// DirectReview is the direct review path's part of the code review section
+// (builder 40, docs/REPORT.md#직접-검토): the path that ran, the session and
+// recheck counts, the session list and what the sessions' tools served.
+export type DirectSession = { key: string; kind: string; outcome: string; reason: string | null; timeLimit: number; tools: number; reads: number; searches: number; candidates: number };
+export type DirectReview = {
+  path: { setting: string; path: string; reason: string };
+  sessions: Record<'planned' | 'accepted' | 'completed' | 'time_limit' | 'failed' | 'cancelled' | 'recovery_required', number>;
+  recheck: Record<'candidates' | 'planned' | 'answered' | 'supported' | 'refuted' | 'inconclusive' | 'not_rechecked' | 'not_run' | 'runs_planned' | 'runs_answered' | 'runs_failed', number>;
+  list: DirectSession[];
+  coverage: { complete: boolean; inScope: number; read: number; searched: number; lines: number;
+    files: { path: string; ranges: { start: number; end: number }[]; sessions: string[] }[]; notOpened: string[]; notOpenedFiles: number | null };
+};
+const SESSION_COUNTS = ['planned', 'accepted', 'completed', 'time_limit', 'failed', 'cancelled', 'recovery_required'] as const;
+const RECHECK_COUNTS = ['candidates', 'planned', 'answered', 'supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run', 'runs_planned', 'runs_answered', 'runs_failed'] as const;
+
+function parseDirect(cr: Record<string, unknown>, builder: number): DirectReview | null {
+  if (cr.sessions == null && cr.recheck == null && cr.review_path == null && cr.session_list == null && cr.session_coverage == null) return null;
+  if (builder < 40) invalid();
+  const p = object(cr.review_path), sess = object(cr.sessions), k = object(cr.recheck), c = object(cr.session_coverage);
+  const pick = <K extends string>(o: Record<string, unknown>, keys: readonly K[]) => Object.fromEntries(keys.map(key => [key, count(o[key])])) as Record<K, number>;
+  const out: DirectReview = {
+    path: { setting: str(p.setting), path: str(p.path), reason: str(p.reason) },
+    sessions: pick(sess, SESSION_COUNTS),
+    recheck: pick(k, RECHECK_COUNTS),
+    list: array(cr.session_list, (v) => {
+      const x = object(v);
+      return { key: str(x.key), kind: str(x.kind), outcome: str(x.outcome), reason: x.reason === undefined ? null : str(x.reason), timeLimit: count(x.time_limit_seconds),
+        tools: count(x.tool_calls), reads: count(x.reads), searches: count(x.searches), candidates: count(x.candidates) };
+    }),
+    coverage: {
+      complete: c.complete === true, inScope: count(c.files_in_scope), read: count(c.files_read), searched: count(c.files_searched), lines: count(c.lines_read),
+      files: array(c.files, (v) => {
+        const x = object(v);
+        return { path: str(x.path), ranges: array(x.ranges, (r) => ({ start: count(object(r).start_line), end: count(object(r).end_line) })), sessions: array(x.sessions, str) };
+      }),
+      notOpened: array(c.not_opened ?? [], str), notOpenedFiles: c.not_opened_files === undefined ? null : count(c.not_opened_files),
+    },
+  };
+  const s = out.sessions, r = out.recheck;
+  if (s.accepted !== s.completed + s.time_limit || s.completed + s.time_limit + s.failed + s.cancelled + s.recovery_required !== s.planned || out.list.length !== s.planned ||
+    r.supported + r.refuted + r.inconclusive + r.not_rechecked + r.not_run !== r.candidates || r.answered !== r.supported + r.refuted + r.inconclusive ||
+    out.coverage.files.length !== out.coverage.read || out.coverage.complete !== (out.coverage.notOpenedFiles !== null)) invalid();
+  return out;
+}
 
 function explorationCounts(v: unknown): ExplorationCounts {
   const x = object(v);
@@ -942,6 +989,7 @@ export function parseSections(
       triage: parseTriage(cr.diagnostic_triage),
       leadFollowups: parseLeadFollowups(cr.lead_followups),
       exploration: parseExploration(cr.exploration),
+      direct: parseDirect(cr, Number(str(object(r.builder).version))),
       candidatesNotShipped: cr.candidates_not_shipped === undefined ? 0 : count(cr.candidates_not_shipped),
       hypothesesNotShipped: cr.hypotheses_not_shipped === undefined ? 0 : count(cr.hypotheses_not_shipped),
       mergedFindings: cr.merged_findings === undefined ? 0 : count(cr.merged_findings),
