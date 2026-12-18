@@ -56,7 +56,7 @@ var DeniedByDefault = []string{
 	"files_over_size_limit_skipped", "fixture_mode_unsupported", "flow_steps_truncated", "format_input_limit",
 	"gcc_analyzer_failed", "gcc_analyzer_too_complex", "generated_file", "generated_include_dirs_used",
 	"gitleaks_failed", "gitleaks_not_run", "go_list_incomplete", "go_list_rows_unverified", "go_mod_unreadable",
-	"go_module_missing", "go_sum_incomplete", "go_version_untested", "go_vet_overlap_checks_excluded",
+	"go_module_missing", "go_sum_incomplete", "go_toolchain_from_module_cache", "go_toolchain_unverified", "go_version_untested", "go_vet_overlap_checks_excluded",
 	"go_workspace_drift", "gofmt_failed", "handler_error", "hash_mismatch", "history_not_scanned",
 	"hypothesis_not_shipped", "import_contract_witness_unmapped", "import_linter_failed",
 	"import_sources_missing", "imports_unresolved", "inputs_unchanged", "interpretation_items_omitted",

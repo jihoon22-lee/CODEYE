@@ -18,6 +18,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gotoolchain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -223,10 +224,32 @@ func (GoFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 	if govet.DisableTelemetry(vars, work["config"]) != nil {
 		return fail(domain.TaskFailed, depdoc.StateFailed, analysis.ReasonHandlerError)
 	}
+	// A module that asks for a newer Go than the node's is fetched with the
+	// toolchain the node's module cache holds for it, when it holds one. The
+	// executor refuses an executable inside a protected root, so the cache
+	// the toolchain comes from is then not one.
+	protectedCache := cfg.GoModCache
+	tc := gotoolchain.Select(ctx, env.runner, gotoolchain.Params{Go: goExe, Modcache: cfg.GoModCache, GoMod: gomod, Env: vars, Scratch: filepath.Join(env.TaskDir, "go-toolchain")})
+	if tc.Uncertain {
+		// The check left a process that may still run: nothing else starts.
+		if x, err := analysis.WriteExecution(env.execDir, "go-toolchain-probe", tc.Probe); err == nil {
+			env.executions = append(env.executions, x)
+		}
+		env.stop = depdoc.ReasonCleanupUncertain
+		status, reason := StopOutcome(env.Stop())
+		return fail(status, depdoc.StateFailed, reason)
+	}
+	if tc.Executable != "" {
+		goExe, protectedCache = tc.Executable, ""
+		vars["PATH"] = filepath.Dir(goExe)
+		out.Limitations = append(out.Limitations, gotoolchain.Limitation)
+	} else if tc.Unverified {
+		out.Limitations = append(out.Limitations, gotoolchain.LimitationUnverified)
+	}
 	workspace := job.Snapshot.WorkspaceDir
 	spec := func(args ...string) executor.Spec {
 		return executor.Spec{Executable: goExe, Args: args, WorkspaceRoot: workspace, Dir: filepath.Join(workspace, filepath.FromSlash(m.Dir)),
-			ProtectedRoots: protectedRoots(job, env.Config.GoModCache), Env: vars, Redact: []string{env.Config.CacheRoot}}
+			ProtectedRoots: protectedRoots(job, protectedCache), Env: vars, Redact: []string{env.Config.CacheRoot}}
 	}
 	stopped := func() Outcome {
 		status, reason := StopOutcome(env.Stop())

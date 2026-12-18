@@ -77,6 +77,14 @@ type Handler struct {
 	goroot     string
 	modcache   string
 	cgo        cgoTools
+	// cachedGoVersion is the version of the toolchain taken from the module
+	// cache (ForModule); "" when the handler runs the configured go.
+	cachedGoVersion string
+	// toolchainNote is a note ForModule leaves when it refused a toolchain.
+	toolchainNote string
+	// toolchainProbe is set when the check of a cached toolchain left a
+	// process whose cleanup is not confirmed (ToolchainUncertain).
+	toolchainProbe *executor.Result
 }
 
 var _ analysis.Handler = (*Handler)(nil)
@@ -308,6 +316,15 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 			return pack.Failed(analysis.ReasonHandlerError, "scratch_unavailable")
 		}
 	}
+	// A module that asks for a newer Go than the node's runs with the
+	// toolchain the node's module cache holds for it, when it holds one.
+	h = h.ForModule(ctx, runner, gomodBytes, taskDir)
+	if probe := h.ToolchainUncertain(); probe != nil {
+		return UncertainToolchainTask(dirs["exec"], probe)
+	}
+	if l := h.ToolchainLimitation(); l != "" {
+		in.ExtraLimitations = append(in.ExtraLimitations, l)
+	}
 	modcache, prepared, lim := h.moduleCache(job, pt.Key, HandlerName, pt.ModuleDir)
 	switch {
 	case prepared:
@@ -325,8 +342,8 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskS
 	redact := append(redactForms(roots), BuildCacheRedact(job)...)
 	// GOROOT is not a protected root: the executor refuses executables inside one.
 	protected := []string{job.Snapshot.SnapshotDir}
-	if h.modcache != "" {
-		protected = append(protected, h.modcache)
+	if mc := h.ProtectedModCache(); mc != "" {
+		protected = append(protected, mc)
 	}
 	if prepared {
 		protected = append(protected, modcache)
