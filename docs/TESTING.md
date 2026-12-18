@@ -1329,6 +1329,8 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1588 | 다시 보내기의 한계(`review`의 `TestSessionRestartBounds`) | 5분 미만이 남았거나 두 번 다시 보낸 뒤에는 후속 메시지(10분)를 보내고 결과 규칙은 그대로다. 보류로 보내지 않은 첫 메시지는 다시 보내지도 후속을 받지도 않고 `model_step_timeout`으로 실패한다. 제출 뒤 다시 보낸 메시지가 공급자 실패로 끝나도 제출을 잃지 않고 `time_limit`이다. 코드를 한 줄도 읽지 못하고 끊긴 세션은 지금처럼 `session_no_tool_use`로 실패하고, 실패한 기록에도 `session_step_cut`이 남는다 | REQ-010,026; [A190](DECISIONS.md) |
 | TC-1589 | 다시 확인의 단계 제한(`review`의 `TestRecheckStepLimit`) | 질문 호출이나 한도 후속이 끊기면 일시적인 실패로 실행을 한 번 더 한다. 답하기가 끊기면 한도 갈래(`answers_cut`, `answers_step_cut`)이고 결론을 센다. 비교가 끊기면 한도 후속을 보낸다. 보류로 보내지 않은 질문 호출은 다시 하지 않고 실행 2도 시작하지 않는다. 기록마다 `recheck_step_cut`이 남는다 | REQ-026,027; [A190](DECISIONS.md) |
 | TC-1590 | 단계 제한의 기록 규칙(`record`의 `TestStepLimitRecordRules`, `validate_bundle.py`) | `restart`는 첫 메시지·`retry`·`restart` 뒤에 연달아 둘까지이고 개수가 `restarts`와 맞아야 한다. 제한 `session_step_cut`·`recheck_step_cut`은 `model_step_timeout` 호출이 있을 때만 있다. `step_limit_earlier` 호출은 그 결과이고 보낸 것이 없다. `answers_step_cut`은 예산 끊김이 아닌 끊긴 답하기다. 묶음 검사가 같은 규칙의 양성·음성 예를 돈다 | REQ-026; [A190](DECISIONS.md) |
+| TC-1591 | 세션의 빈 답(`review`의 `TestSessionEmptyAnswerIsAnswered`) | 제출 뒤 빈 글로 끝난 세션은 `completed`이고 후보를 만든다. 코드를 한 줄도 받지 못하고 빈 글로 끝난 세션은 `session_no_tool_use`다. 한도에 닿은 세션의 빈 후속은 답한 후속이라 `time_limit`이다. 호출 결과는 `model_answer_empty`로 남는다 | REQ-010,026; [A190](DECISIONS.md) |
+| TC-1592 | 다시 확인의 빈 답(`review`의 `TestRecheckEmptyAnswers`, `opencode`의 `TestSessionStaysOpenAfterAnEmptyAnswer`) | 빈 질문 답에는 형식 후속을 보내고 그것도 비면 `recheck_no_questions`다. 빈 답하기는 비교로 간다. 빈 비교에는 형식 후속을 보내고 그것도 비면 `recheck_answer_unparsed`다. 빈 답 뒤에도 세션은 열려 있어 다음 메시지가 같은 세션을 잇는다 | REQ-026,027; [A190](DECISIONS.md) |
 | TC-1351 | Git 저장소 등록의 빌드 스크립트 기본값(`httpapi`의 `TestGitRegistrationRunsBuildScriptsByDefault`, `TestFolderPathsAndSetup`, 웹 `quickStart.test.ts`) | 선택 없이 등록한 Git 프로젝트는 관리자와 다른 사용자 모두 응답과 저장된 설정의 `analysis`가 `run_build_scripts: true`다. `GET /setup`의 Git 기본값은 관리자에게 켬, 관리자 스위치가 꺼진 다른 사용자에게 끔이다. `analysis`를 기록하지 않은 설정은 Git이면 끔으로 읽는다. 설정이 없을 때 웹의 등록 화면 기본값은 두 종류 모두 켬이다 | REQ-001, REQ-014; [A157](DECISIONS.md) |
 | TC-1352 | 다른 사용자의 run과 포크 PR head의 저장소 코드(`postgres`의 `TestBuildScriptsOfferForOtherUsersAndForkHeads`, `agent`의 `TestOfferAndControllerSources`, `pack`의 `TestRepositoryCodeReason`, `domain`의 `TestPullRequestHeadFromFork`) | 선택 없이 등록한 Git 프로젝트의 job은 `run_build_scripts: true`이고, 관리자가 아닌 실행자의 배정은 기본 설정에서 `offered.build_scripts=false`다. 관리자의 run이라도 head 저장소가 base와 다르거나 비어 있으면 `pull_request.head_fork=true`와 `offered.build_scripts=false`이고, 대소문자만 다른 같은 저장소는 둘 다 아니다. 에이전트는 포크 head에서 저장소 코드를 허가하지 않고 `repository_code_from_fork` 표시를 준다. 작업 사유의 순서는 포크, 제공 범위, 허가 없음이다 | REQ-014, REQ-024; [A157](DECISIONS.md) |
 | TC-1356 | 순환 하나에 결과 하나(`architecture`의 `TestParseCruiserReportsEachCycleOnce`, `TestManagedCruiserRuleExcludesDynamicImports`) | 같은 순환을 다른 import에서 다시 보고한 위반은 하나로 합쳐 `dependency_cycle_repeats_merged`로 세고, 관찰 하나가 가장 작은 경로의 모듈에서 다음 모듈을 import한 줄에 놓이며 문구가 순환 경로(`(cycle: a.js -> b.js -> c.js -> a.js)`)를 싣는다. 32개를 넘는 경로는 앞 32개와 모듈 수만 싣는다. 관리 규칙은 `viaOnly.dependencyTypesNot: ["dynamic-import"]`를 쓴다 | REQ-007,012; [A160](DECISIONS.md) |
@@ -1430,7 +1432,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264, TC-1077,1079 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354, TC-1580~1583 |
-| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548, TC-1552,1553,1557, TC-1567,1568, TC-1587,1588 |
+| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548, TC-1552,1553,1557, TC-1567,1568, TC-1587,1588,1591 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-1558~1563, TC-1570~1576, TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1546,1549, TC-1551,1557, TC-1567,1569 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
@@ -1439,8 +1441,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
-| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1584~1590 |
-| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548, TC-1551~1555, TC-1567,1568, TC-1586,1587,1589 |
+| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1584~1592 |
+| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548, TC-1551~1555, TC-1567,1568, TC-1586,1587,1589,1592 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |

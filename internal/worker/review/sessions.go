@@ -601,8 +601,8 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 	// restart, the session reached a limit, and what was submitted before
 	// stays.
 	restarted := run.lead > 0 && run.lead < len(run.steps) && run.steps[run.lead] == record.StepRestart
-	limited := limitReached(first.Reason) && !first.StepEarlier || restarted && first.Reason != ""
-	reached := first.Reason == "" || limited
+	limited := limitReached(first.Reason) && !first.StepEarlier || restarted && !answeredMessage(first)
+	reached := answeredMessage(first) || limited
 	switch {
 	case first.Reason == "cancelled":
 		return record.SessionCancelled, "cancelled"
@@ -612,10 +612,10 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 		return record.SessionFailed, reasonSessionNoToolUse
 	}
 	switch {
-	case first.Reason == "":
+	case answeredMessage(first):
 		return record.SessionCompleted, ""
 	case limited:
-		if follow != nil && follow.Reason == "" || findings > 0 {
+		if follow != nil && answeredMessage(*follow) || findings > 0 {
 			return record.SessionTimeLimit, ""
 		}
 		if follow != nil {
@@ -633,6 +633,15 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 // stays, the follow-up may submit the rest.
 func limitReached(reason string) bool {
 	return reason == "model_timeout" || reason == opencode.ReasonExplorationBudget || reason == opencode.ReasonStepTimeout
+}
+
+// answeredMessage reports a session message that ended by itself: with an
+// answer, or with an empty one (model_answer_empty, also a text that was
+// only reasoning). A session's result is what it submitted through the
+// tool, so an empty last text does not fail it (A190); the call keeps its
+// outcome.
+func answeredMessage(r opencode.Reply) bool {
+	return r.Reason == "" || r.Reason == opencode.ReasonAnswerEmpty
 }
 
 // stepCutRan reports a call the step limit cut whose process ran and was

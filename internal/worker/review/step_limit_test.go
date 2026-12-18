@@ -247,3 +247,116 @@ func TestRecheckStepLimit(t *testing.T) {
 		})
 	}
 }
+
+// emptyReply is a message that ended by itself with no text (or only a
+// reasoning block).
+func emptyReply() opencode.Reply {
+	return opencode.Reply{Reason: opencode.ReasonAnswerEmpty, Usage: &opencode.Usage{Input: 10, Output: 5}}
+}
+
+// TC-1591: in a review session an empty last text is an answer without
+// content, not a failed message: a session that submitted is completed with
+// its candidates, one that read no code still fails session_no_tool_use,
+// and an empty follow-up of a limited session is an answered follow-up. The
+// calls keep model_answer_empty as their outcome.
+func TestSessionEmptyAnswerIsAnswered(t *testing.T) {
+	submitsEmpty := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
+		tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))
+		return emptyReply()
+	}
+	empty := func(func(string, any) string, opencode.Message) opencode.Reply { return emptyReply() }
+	readsTimeout := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 5})
+		return opencode.Reply{Reason: "model_timeout"}
+	}
+	for _, tc := range []struct {
+		name       string
+		script     [][]sessionStep
+		outcome    string
+		reason     string
+		candidates int
+	}{
+		{"submitted, empty text", [][]sessionStep{{submitsEmpty}}, record.SessionCompleted, "", 1},
+		{"no code read, empty text", [][]sessionStep{{empty}}, record.SessionFailed, reasonSessionNoToolUse, 0},
+		{"limited, empty follow-up", [][]sessionStep{{readsTimeout, empty}}, record.SessionTimeLimit, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := modulesJob(t, nil)
+			c := &sessionCaller{t: t, choice: directChoice, script: tc.script}
+			h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}
+			s := &roleStage{h: h, ctx: t.Context(), j: j.ReviewView(), full: &j, task: "review.session.d01", role: record.StageSession, screen: screenSecrets(t.Context(), h.Static, j)}
+			s.sessionTask("d01")
+			rec := readSession(t, j, "d01")
+			if rec.Session.Outcome != tc.outcome || rec.Session.Reason != tc.reason || len(rec.Session.Candidates) != tc.candidates {
+				t.Fatalf("outcome %s %s candidates %d", rec.Session.Outcome, rec.Session.Reason, len(rec.Session.Candidates))
+			}
+			if last := rec.Calls[len(rec.Calls)-1]; last.Outcome != opencode.ReasonAnswerEmpty {
+				t.Fatalf("call outcome %s", last.Outcome)
+			}
+		})
+	}
+}
+
+// TC-1592: in a recheck an empty answer is an answer without content: an
+// empty question reply gets the questions follow-up (and fails with no
+// questions when that is empty too), an empty answers reply goes on to the
+// comparison, and an empty comparison gets the parse follow-up (and fails
+// unparsed when that is empty too).
+func TestRecheckEmptyAnswers(t *testing.T) {
+	empty := func(func(string, any) string, opencode.Message) opencode.Reply { return emptyReply() }
+	readsEmpty := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 16})
+		return emptyReply()
+	}
+	runOf := func(conclusion string) [][]sessionStep {
+		return [][]sessionStep{{askQuestions}, {readsGateway, concludes(conclusion)}}
+	}
+	for _, tc := range []struct {
+		name    string
+		rest    [][]sessionStep
+		outcome string
+		check   func(t *testing.T, one record.RecheckRun)
+	}{
+		{"empty questions, fixed", slices.Concat([][]sessionStep{{empty, askQuestions}, {readsGateway, concludes(stands)}}, runOf(stands)), record.RecheckSupported,
+			func(t *testing.T, one record.RecheckRun) {
+				if !slices.Equal(one.Followups, []string{record.StepQuestionsFix}) || one.Outcome != record.RunStands {
+					t.Fatalf("%+v", one)
+				}
+			}},
+		{"empty questions twice", slices.Concat([][]sessionStep{{empty, empty}}, runOf(stands)), record.RecheckNotRechecked,
+			func(t *testing.T, one record.RecheckRun) {
+				if one.Failure != reasonRecheckNoQuestions || one.Retried {
+					t.Fatalf("%+v", one)
+				}
+			}},
+		{"empty answers", slices.Concat([][]sessionStep{{askQuestions}, {readsEmpty, concludes(stands)}}, runOf(stands)), record.RecheckSupported,
+			func(t *testing.T, one record.RecheckRun) {
+				if one.AnswersCut || one.Outcome != record.RunStands || len(one.Followups) != 0 {
+					t.Fatalf("%+v", one)
+				}
+			}},
+		{"empty comparison, parsed", slices.Concat([][]sessionStep{{askQuestions}, {readsGateway, empty, concludes(stands)}}, runOf(stands)), record.RecheckSupported,
+			func(t *testing.T, one record.RecheckRun) {
+				if !slices.Equal(one.Followups, []string{record.StepParse}) || one.Outcome != record.RunStands {
+					t.Fatalf("%+v", one)
+				}
+			}},
+		{"empty comparison and parse", slices.Concat([][]sessionStep{{askQuestions}, {readsGateway, empty, empty}}, runOf(stands)), record.RecheckNotRechecked,
+			func(t *testing.T, one record.RecheckRun) {
+				if one.Failure != reasonRecheckUnparsed || !slices.Equal(one.Followups, []string{record.StepParse}) {
+					t.Fatalf("%+v", one)
+				}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, j, run := recheckSetup(t, [][]sessionStep{oneSession("Forward retries once too often", "medium")}, tc.rest)
+			run("r001")
+			rec := readRecheck(t, j, "r001")
+			if rec.Recheck.Outcome != tc.outcome {
+				t.Fatalf("%+v", rec.Recheck)
+			}
+			tc.check(t, rec.Recheck.Runs[0])
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -319,5 +320,34 @@ func TestSessionAnswerDropsALeadingReasoningBlock(t *testing.T) {
 	got := localConfig(t, 30*time.Second).Review(t.Context(), runner, probeRequest(t, t.TempDir()))
 	if got.Reason == "" && len(got.Recovered) == 0 {
 		t.Fatalf("the excerpt path removed the block: %+v", got)
+	}
+}
+
+// TC-1592: a message whose answer is empty finished normally: the session
+// stays open and the next message continues it.
+func TestSessionStaysOpenAfterAnEmptyAnswer(t *testing.T) {
+	cfg := keyConfig(t)
+	var args [][]string
+	runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		args = append(args, s.Args)
+		text := "[THINK]생각뿐"
+		if len(args) > 1 {
+			text = "질문 1: 무엇인가?"
+		}
+		return successful(strings.Join(answerLines(text), ""))
+	})
+	s := stepSession(t, cfg, t.TempDir(), SessionRoleRecheck, runner)
+	if got := s.Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second}); got.Reason != ReasonAnswerEmpty || got.SessionID != "ses_s" {
+		t.Fatalf("%+v", got)
+	}
+	got := s.Send(t.Context(), Message{Text: "형식", Timeout: 30 * time.Second})
+	if got.Reason != "" || got.Text != "질문 1: 무엇인가?" {
+		t.Fatalf("%+v", got)
+	}
+	if i := slices.Index(args[1], "--session"); i < 0 || args[1][i+1] != "ses_s" {
+		t.Fatalf("second run %v", args[1])
 	}
 }

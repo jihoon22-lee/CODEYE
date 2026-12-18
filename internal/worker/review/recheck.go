@@ -467,7 +467,8 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		return fail(opencode.Reply{Reason: "review_input_unavailable"}, "review_input_unavailable")
 	}
 	q := send(qs, opencode.Message{Text: texts.questions, Timeout: RecheckQuestionTime}, record.StepQuestions)
-	if q.Reason == "" && reviewanswer.QuestionCount(q.Text) == 0 && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+	// An empty answer (model_answer_empty) is an answer without questions.
+	if answeredMessage(q) && reviewanswer.QuestionCount(q.Text) == 0 && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
 		out.rec.Followups = append(out.rec.Followups, record.StepQuestionsFix)
 		q = send(qs, opencode.Message{Text: texts.questionsFix, Timeout: RecheckFollowupTime}, record.StepQuestionsFix)
 	}
@@ -475,7 +476,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
 		return fail(q, stopped())
-	case q.Reason != "":
+	case !answeredMessage(q):
 		return fail(q, failureCode(q.Reason, "model_unavailable"))
 	}
 	out.rec.QuestionCount = reviewanswer.QuestionCount(q.Text)
@@ -533,7 +534,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		out.rec.AnswersBudgetCut = a.Reason == opencode.ReasonExplorationBudget
 		out.rec.AnswersStepCut = a.Reason == opencode.ReasonStepTimeout
 		compare, limit = texts.answersLimit, RecheckFollowupTime
-	case a.Reason != "":
+	case !answeredMessage(a):
 		return fail(a, failureCode(a.Reason, "model_unavailable"))
 	}
 	limit = max(limit, recheckMinCompare)
@@ -546,8 +547,10 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	if c.Reason == "" {
 		said = append(said, c.Text)
 	}
+	// An empty comparison or limit answer is an answer without a
+	// conclusion: it gets the parse follow-up.
 	word, ok := reviewanswer.Outcome(c.Text)
-	if c.Reason == "" && !ok && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+	if answeredMessage(c) && !ok && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
 		out.rec.Followups = append(out.rec.Followups, record.StepParse)
 		c = send(as, opencode.Message{Text: texts.parse, Explore: src, Tools: state, Timeout: RecheckFollowupTime}, record.StepParse)
 		if c.Reason == "" {
@@ -558,7 +561,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
 		return fail(c, stopped())
-	case c.Reason != "":
+	case !answeredMessage(c):
 		return fail(c, failureCode(c.Reason, "model_unavailable"))
 	case !ok:
 		return fail(c, reasonRecheckUnparsed)
