@@ -201,6 +201,12 @@ type Choice struct {
 	Unverified bool
 }
 
+// Select runs at the start of every task that uses a toolchain, and Find
+// hashes and checks the files again each time; nothing is remembered between
+// tasks. That bounds the window between the check and the use. It does not
+// close it: code the operator allowed to run from a repository runs as the
+// service account and can change the files while another task runs.
+//
 // Select decides whether the module needs a toolchain other than the node's
 // and, if one that satisfies it is in the node's module cache, verifies it
 // with `go version`. With no requirement, a node that satisfies it, an
