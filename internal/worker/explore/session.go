@@ -355,6 +355,7 @@ type Session struct {
 	findings []Finding
 	keys     map[string]string
 	store    *os.File
+	closed   bool
 }
 
 // NewSession validates p and creates the state of one session; with p.Dir
@@ -378,10 +379,12 @@ func NewSession(p Profile) (*Session, error) {
 // findingsFile is the durable store's name under Profile.Dir.
 const findingsFile = "findings.jsonl"
 
-// Close closes the durable findings file; the findings stay readable.
+// Close closes the durable findings file; the findings, coverage, summary
+// and artifact stay readable, and no further message server starts on it.
 func (s *Session) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	if s.store == nil {
 		return nil
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -92,6 +93,15 @@ func Start(src Source, budget Budget, cancel func(cause error)) (*Server, error)
 // budget, served ranges, findings and log. cancel is as Start's; the
 // grace after the budget message is counted per message.
 func StartSession(src Source, sess *Session, cancel func(cause error)) (*Server, error) {
+	if sess == nil {
+		return nil, errors.New("no session")
+	}
+	sess.mu.Lock()
+	closed := sess.closed
+	sess.mu.Unlock()
+	if closed {
+		return nil, errors.New("session closed")
+	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, err
