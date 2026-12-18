@@ -2,6 +2,7 @@ package report
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -79,9 +80,10 @@ type ReviewPathChoice struct {
 }
 
 // SessionCounts count the planned session tasks by how they ended. Accepted
-// is Completed plus TimeLimit; the five outcomes sum to Planned. A task
-// without a usable record counts by its task status (cancelled, else
-// failed).
+// is Completed plus TimeLimit; the six outcomes sum to Planned. A task
+// without a usable record counts by its task status: one that did not run
+// (skipped by policy, unsupported, stopped by the run's time budget before
+// it started) is NotRun, a cancelled one Cancelled, any other Failed.
 type SessionCounts struct {
 	Planned          int `json:"planned"`
 	Accepted         int `json:"accepted"`
@@ -90,6 +92,23 @@ type SessionCounts struct {
 	Failed           int `json:"failed"`
 	Cancelled        int `json:"cancelled"`
 	RecoveryRequired int `json:"recovery_required"`
+	NotRun           int `json:"not_run"`
+}
+
+// SessionNotRun is the outcome of a session task that ended without
+// running: the record has no such outcome, the task status says it.
+const SessionNotRun = "not_run"
+
+// sessionOutcomes are the outcomes a session list entry may carry.
+var sessionOutcomes = append(slices.Clone(record.SessionOutcomes), SessionNotRun)
+
+// sessionDidNotRun reports a task status of a task that never started.
+func sessionDidNotRun(status string) bool {
+	switch domain.TaskStatus(status) {
+	case domain.TaskSkippedPolicy, domain.TaskUnsupported, domain.TaskBudgetExhausted:
+		return true
+	}
+	return false
 }
 
 // RecheckCounts count the run's candidates by their recheck outcome and the
@@ -272,9 +291,13 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 		item := DirectSession{Key: slot, Areas: []string{}}
 		d.sessions.Planned++
 		if rec == nil {
-			item.Outcome = record.SessionFailed
-			if st.facts.Status == string(domain.TaskCancelled) {
+			switch {
+			case sessionDidNotRun(st.facts.Status):
+				item.Outcome = SessionNotRun
+			case st.facts.Status == string(domain.TaskCancelled):
 				item.Outcome = record.SessionCancelled
+			default:
+				item.Outcome = record.SessionFailed
 			}
 			item.Reason = deref(st.facts.Reason)
 		} else {
@@ -316,6 +339,8 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 			d.sessions.Cancelled++
 		case record.SessionRecoveryRequired:
 			d.sessions.RecoveryRequired++
+		case SessionNotRun:
+			d.sessions.NotRun++
 		default:
 			d.sessions.Failed++
 		}
@@ -338,6 +363,14 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 	if len(recheckKeys) > 0 {
 		planned = min(len(byID), record.MaxRecheckSlots, len(recheckKeys))
 	}
+	// Slot k took the k-th candidate in the worker's recheck order
+	// (internal/worker/review/recheck.go): severity high, medium, low, any
+	// other, then the order the accepted sessions submitted them, then ID.
+	slotOf := map[string]int{}
+	for i, id := range recheckOrder(order, byID) {
+		slotOf[id] = i
+	}
+	slotEnded := make([]string, planned) // "" bound, else how the slot ended
 	for i, k := range recheckKeys {
 		if i >= planned {
 			break
@@ -359,8 +392,10 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 			// started ends budget_exhausted: its candidate was not run.
 			if st := states[k]; rec == nil && st.facts.Status == string(domain.TaskBudgetExhausted) {
 				notRunSlots++
+				slotEnded[i] = RecheckOutcomeNotRun
 			} else {
 				slotsWithoutRecord++
+				slotEnded[i] = RecheckOutcomeNotRechecked
 			}
 			continue
 		}
@@ -375,13 +410,13 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 	for _, id := range order {
 		x := byID[id]
 		f, rc := directFinding(r.Inputs.SnapshotID, x, evidenceSHA)
-		// A candidate without a usable record had no slot when every
-		// planned slot has one; otherwise it cannot be told from a slot
-		// that left none, and both read "다시 확인 못 함".
+		// A candidate without a usable record is the one its slot in the
+		// recheck order took: past the planned slots it was not run, in a
+		// slot the wall time stopped before it started likewise, in a slot
+		// that ended without a usable record it was not rechecked.
 		if x.rec == nil {
-			if slotsWithoutRecord == 0 {
-				rc.Outcome = RecheckOutcomeNotRun
-			} else {
+			rc.Outcome = RecheckOutcomeNotRun
+			if i := slotOf[x.id]; i < planned && slotEnded[i] == RecheckOutcomeNotRechecked {
 				rc.Outcome = RecheckOutcomeNotRechecked
 			}
 		}
@@ -418,6 +453,35 @@ func composeDirect(r *Report, states map[string]*taskState, limits *stringSet, e
 		limits.add(LimSessionCoverageIncomplete)
 	}
 	r.direct = d
+}
+
+// recheckOrder is the candidates in the order the worker assigns recheck
+// slots: by severity (high, medium, low, any other), then submission order,
+// then ID.
+func recheckOrder(order []string, byID map[string]*directCandidate) []string {
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	rankOf := func(sev string) int {
+		if r, ok := rank[sev]; ok {
+			return r
+		}
+		return len(rank)
+	}
+	out := slices.Clone(order)
+	pos := map[string]int{}
+	for i, id := range order {
+		pos[id] = i
+	}
+	sort.SliceStable(out, func(a, b int) bool {
+		x, y := byID[out[a]], byID[out[b]]
+		if ra, rb := rankOf(x.severity), rankOf(y.severity); ra != rb {
+			return ra < rb
+		}
+		if pos[x.id] != pos[y.id] {
+			return pos[x.id] < pos[y.id]
+		}
+		return x.id < y.id
+	})
+	return out
 }
 
 // recheckValidation is the finding validation a recheck outcome gives:
@@ -726,21 +790,21 @@ func validDirectReview(r Report) error {
 	s, k := *cr.Sessions, *cr.Recheck
 	planned := 0
 	for _, d := range cr.SessionList {
-		if !sessionKeyPattern(d.Key) || !slices.Contains(record.SessionOutcomes, d.Outcome) || d.Kind != "" && d.Kind != record.SessionKindCode && d.Kind != record.SessionKindDocuments ||
-			d.Areas == nil || d.Reason != "" && !codePattern.MatchString(d.Reason) {
+		if !sessionKeyPattern(d.Key) || !slices.Contains(sessionOutcomes, d.Outcome) || d.Kind != "" && d.Kind != record.SessionKindCode && d.Kind != record.SessionKindDocuments ||
+			d.Areas == nil || d.Reason != "" && !plainCodePattern.MatchString(d.Reason) {
 			return invalidf("code_review session %s is invalid", d.Key)
 		}
 		planned++
 	}
 	switch {
-	case s.Planned != planned || s.Accepted != s.Completed+s.TimeLimit || s.Completed+s.TimeLimit+s.Failed+s.Cancelled+s.RecoveryRequired != s.Planned:
+	case s.Planned != planned || s.Accepted != s.Completed+s.TimeLimit || s.Completed+s.TimeLimit+s.Failed+s.Cancelled+s.RecoveryRequired+s.NotRun != s.Planned:
 		return invalidf("code_review.sessions counts are invalid")
 	case k.Candidates != findings || k.Supported != recheck[RecheckOutcomeSupported] || k.Refuted != recheck[RecheckOutcomeRefuted] ||
 		k.Inconclusive != recheck[RecheckOutcomeInconclusive] || k.NotRechecked != recheck[RecheckOutcomeNotRechecked] || k.NotRun != recheck[RecheckOutcomeNotRun] ||
 		k.Answered != k.Supported+k.Refuted+k.Inconclusive || k.Planned > min(k.Candidates, record.MaxRecheckSlots) || k.Answered > k.Planned ||
 		k.RunsAnswered != runsDone || k.RunsPlanned < runsPlanned || k.RunsAnswered+k.RunsFailed > k.RunsPlanned:
 		return invalidf("code_review.recheck counts are invalid")
-	case cr.ReviewPath.Path != "direct" || cr.ReviewPath.Setting != "direct" && cr.ReviewPath.Setting != "auto" || !codePattern.MatchString(cr.ReviewPath.Reason):
+	case cr.ReviewPath.Path != "direct" || cr.ReviewPath.Setting != "direct" && cr.ReviewPath.Setting != "auto" || !plainCodePattern.MatchString(cr.ReviewPath.Reason):
 		return invalidf("code_review.review_path is invalid")
 	}
 	if status, reason := directStatus(s, k); r.Coverage.AIReview.Status != AIReviewNotRequested &&
@@ -770,6 +834,13 @@ func validDirectReview(r Report) error {
 	}
 	return nil
 }
+
+// plainCodePattern is the schema's pattern of a reason code without a
+// subject (no "." or ":").
+var plainCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// TaskSessionKey is the task key of session slot dNN.
+func TaskSessionKey(slot string) string { return record.TaskSessionPrefix + slot }
 
 func sessionKeyPattern(k string) bool {
 	_, ok := record.SessionTask(record.TaskSessionPrefix + k)

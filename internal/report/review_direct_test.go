@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -34,12 +35,16 @@ type sessionSpec struct {
 	searchHits []string
 	noLog      bool
 	logCut     bool
-	// noRecord: the task failed before it wrote a record.
+	// noRecord: the task failed before it wrote a record, or with status
+	// set ended so without running (reason is then the task's reason).
 	noRecord bool
+	status   string
 }
 
 type recheckSpec struct {
 	slot, session, title, outcome string
+	// noRecord: the slot's task failed before it wrote a record.
+	noRecord bool
 }
 
 type directRun struct {
@@ -69,7 +74,7 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 		if s.outcome != record.SessionCompleted && s.outcome != record.SessionTimeLimit {
 			status = "failed"
 		}
-		tasks = append(tasks, taskSpec{key: record.TaskSessionPrefix + s.slot, status: status})
+		tasks = append(tasks, taskSpec{key: record.TaskSessionPrefix + s.slot, status: cmp.Or(s.status, status)})
 	}
 	byslot := map[string]recheckSpec{}
 	for _, k := range rechecks {
@@ -80,7 +85,7 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 		status := "skipped_policy"
 		if k, ok := byslot[slot]; ok {
 			status = "failed"
-			if record.RecheckAnswered(k.outcome) {
+			if record.RecheckAnswered(k.outcome) && !k.noRecord {
 				status = "succeeded"
 			}
 		}
@@ -90,7 +95,7 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 	reasons := map[string]string{}
 	for _, s := range sessions {
 		if s.noRecord {
-			reasons[record.TaskSessionPrefix+s.slot] = "model_unavailable"
+			reasons[record.TaskSessionPrefix+s.slot] = cmp.Or(s.reason, "model_unavailable")
 			continue
 		}
 		rec, log := d.sessionRecord(t, s)
@@ -112,6 +117,10 @@ func newDirectRun(t *testing.T, sessions []sessionSpec, rechecks []recheckSpec, 
 	}
 	candidates := len(distinctTitles(accepted))
 	for _, k := range rechecks {
+		if k.noRecord {
+			reasons[record.TaskRecheckPrefix+k.slot] = "model_unavailable"
+			continue
+		}
 		rec := d.recheckRecord(t, k, candidates)
 		body := d.encode(t, rec)
 		d.attach(t, record.TaskRecheckPrefix+k.slot, record.MediaType, body)
@@ -671,6 +680,8 @@ func TestDirectReviewValidation(t *testing.T) {
 		"parts apart":        func(x *Report) { x.CodeReview.SessionCoverage = nil },
 		"unknown session":    func(x *Report) { findingByTitle(*x, leakTitle.title).Recheck.Sessions = []string{"d05"} },
 		"coverage ranges":    func(x *Report) { x.CodeReview.SessionCoverage.Files[0].Ranges[0].End = 0 },
+		"session reason":     func(x *Report) { x.CodeReview.SessionList[0].Reason = "session_no_result:d01" },
+		"session sum":        func(x *Report) { x.CodeReview.Sessions.NotRun++ },
 		"refuting not count": func(x *Report) { findingByTitle(*x, raceTitle.title).CounterevidenceIDs = []string{} },
 	} {
 		x := clone()
@@ -678,5 +689,108 @@ func TestDirectReviewValidation(t *testing.T) {
 		if err := ValidateStored(x); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func reviewGaps(r Report) []string {
+	var out []string
+	for _, g := range r.Gaps {
+		if g.Section == SectionCodeReview {
+			out = append(out, g.Code+"@"+deref(g.Subject))
+		}
+	}
+	return out
+}
+
+// TC-1560: the direct path has no role tasks, so no "AI review tasks not
+// planned" gap; each review that ended without a result is a gap of its own.
+func TestDirectReviewGaps(t *testing.T) {
+	ran := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	if g := reviewGaps(ran); len(g) != 0 {
+		t.Errorf("performed direct run has code review gaps %v", g)
+	}
+	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
+	if g := reviewGaps(none); !slices.Equal(g, []string{"session_failed@review.session.d01", "session_failed@review.session.d02"}) {
+		t.Errorf("failed sessions: gaps %v", g)
+	}
+}
+
+// TC-1560: a session task that never ran (skipped by policy, unsupported,
+// stopped by the time budget before it started) counts as not run with the
+// task's reason, not as failed. With the source not approved for the AI the
+// review was not requested.
+func TestDirectReviewSessionsNotRun(t *testing.T) {
+	skipped := func(slot string) sessionSpec {
+		return sessionSpec{slot: slot, noRecord: true, status: string(domain.TaskSkippedPolicy), reason: domain.ReasonModelSourceNotApproved, outcome: SessionNotRun}
+	}
+	notApproved := newDirectRun(t, []sessionSpec{skipped("d01"), skipped("d02")}, nil, 0).build(t)
+	if notApproved.Coverage.AIReview.Status != AIReviewNotRequested || *notApproved.CodeReview.Sessions != (SessionCounts{Planned: 2, NotRun: 2}) {
+		t.Fatalf("not approved: %s %+v", notApproved.Coverage.AIReview.Status, *notApproved.CodeReview.Sessions)
+	}
+	for _, x := range notApproved.CodeReview.SessionList {
+		if x.Outcome != SessionNotRun || x.Reason != domain.ReasonModelSourceNotApproved {
+			t.Errorf("not approved session %+v", x)
+		}
+	}
+	// As a skipped role task, each says why it did not run; the AI review
+	// did not run, so the gap count leaves them out.
+	if g := reviewGaps(notApproved); !slices.Equal(g, []string{"session_not_run@review.session.d01", "session_not_run@review.session.d02"}) {
+		t.Errorf("not requested review: gaps %v", g)
+	}
+	if _, aiOnly := CountedGaps(notApproved); len(aiOnly) < 2 {
+		t.Errorf("not requested review: gaps counted %v", aiOnly)
+	}
+	if err := ValidateStored(notApproved); err != nil {
+		t.Fatal(err)
+	}
+	stopped := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}},
+		{slot: "d02", noRecord: true, status: string(domain.TaskBudgetExhausted), reason: "run_time_budget_exhausted", outcome: SessionNotRun},
+	}, []recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	if stopped.Coverage.AIReview.Status != AIReviewPartial || *stopped.CodeReview.Sessions != (SessionCounts{Planned: 2, Accepted: 1, Completed: 1, NotRun: 1}) {
+		t.Errorf("stopped: %s %+v", stopped.Coverage.AIReview.Status, *stopped.CodeReview.Sessions)
+	}
+	if g := reviewGaps(stopped); !slices.Equal(g, []string{"session_not_run@review.session.d02"}) {
+		t.Errorf("stopped: gaps %v", g)
+	}
+}
+
+// TC-1559: a candidate past the planned slots was not run, while the one
+// whose slot ended without a record was not rechecked: the slots take the
+// candidates in the worker's order (severity, then submission order).
+func TestDirectReviewSlotOrder(t *testing.T) {
+	r := newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{limitTitle, raceTitle, leakTitle}, reads: [][2]int{{1, 12}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckSupported, noRecord: true},
+	}, 2).build(t)
+	for title, want := range map[string]string{leakTitle.title: RecheckOutcomeSupported, raceTitle.title: RecheckOutcomeNotRechecked, limitTitle.title: RecheckOutcomeNotRun} {
+		if f := findingByTitle(r, title); f == nil || f.Recheck.Outcome != want {
+			t.Errorf("%q: want %s, got %+v", title, want, f.Recheck)
+		}
+	}
+	if k := r.CodeReview.Recheck; k.NotRechecked != 1 || k.NotRun != 1 || k.Planned != 2 {
+		t.Errorf("counts %+v", *k)
+	}
+}
+
+// TC-1559: from this builder a supported finding in the reference group
+// (here its evidence is all test code) is neither actionable nor an item to
+// check first, and does not decide the verdict; an earlier builder's rule
+// counted it.
+func TestDirectReviewReferenceNotActionable(t *testing.T) {
+	r := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{testTitle}, reads: [][2]int{{1, 4}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: testTitle.title, outcome: record.RecheckSupported}}, 1).build(t)
+	f := findingByTitle(r, testTitle.title)
+	if f.Validation != ValidationSupported || f.Reference != RefTestCode {
+		t.Fatalf("finding %s %q", f.Validation, f.Reference)
+	}
+	if r.Summary.ActionableFindings != 0 || slices.Contains(r.Summary.Priorities, f.ID) || r.Summary.Areas.CodeReview != 0 || slices.Contains(r.Overview.Opening.Actions, f.ID) {
+		t.Errorf("summary %+v verdict %s", r.Summary, r.QualityVerdict)
+	}
+	if old := ComputeSummaryAt("39", r.Findings, r.Observations); old.ActionableFindings != 1 || !slices.Contains(old.Priorities, f.ID) {
+		t.Errorf("builder 39 summary %+v", old)
 	}
 }
