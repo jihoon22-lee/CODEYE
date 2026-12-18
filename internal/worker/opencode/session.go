@@ -1,0 +1,330 @@
+package opencode
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+)
+
+// Session calls (docs/REVIEW.md#세션-호출): the platform sends messages one by
+// one into one OpenCode session and reads each answer as plain text. Every
+// message is its own OpenCode process (`run`, then `run --session ID`) with
+// the same checks, provider, profile and cleanup as a review request; the
+// session's store is kept between the processes in a directory the session
+// owns and removes when it closes. Nothing of the answer decides a state:
+// the caller parses the text with its own fixed rules.
+
+// Reasons of a session message that was not sent or could not continue.
+const (
+	// ReasonSessionUnsupported: continuing a session was verified with
+	// OpenCode 2.x only; the executable is 1.x.
+	ReasonSessionUnsupported = "session_opencode_unsupported"
+	// ReasonSessionVersionChanged: the executable's release changed after
+	// the session's first message.
+	ReasonSessionVersionChanged = "session_opencode_changed"
+	// ReasonSessionLost: an earlier message ran a process but no session
+	// was named, or its cleanup was not confirmed, so a further message
+	// cannot continue the same conversation.
+	ReasonSessionLost = "session_lost"
+	// ReasonSessionClosed: the session was closed.
+	ReasonSessionClosed = "session_closed"
+	// ReasonAnswerEmpty: the message's last step ended with stop and
+	// carried no text.
+	ReasonAnswerEmpty = "model_answer_empty"
+)
+
+// MaxSessionMessageTimeout bounds the time limit of one session message.
+// A direct review session runs for tens of minutes; the review request's
+// MaxTimeout (30 minutes) is the bound of a single-answer call.
+const MaxSessionMessageTimeout = 2 * time.Hour
+
+// SessionRole reports a role whose calls are session messages: a direct
+// review session and a recheck of a candidate.
+func SessionRole(role string) bool {
+	switch role {
+	case "session", "recheck":
+		return true
+	}
+	return false
+}
+
+// sessionTurn is what call needs of one session message.
+type sessionTurn struct {
+	dir, data string
+	// id is the session to continue ("" for the first message) and version
+	// the release its first message ran with.
+	id, version string
+	text        string
+	timeout     time.Duration
+	budget      *explore.Budget
+}
+
+// Message is one message of a session.
+type Message struct {
+	// Text is sent as written: no wrapper, no attachment.
+	Text string
+	// Explore, when set, offers the platform's read-only tools over this
+	// screened snapshot for this message (its own tool server, opened and
+	// closed with the message's process); nil offers no tool.
+	Explore explore.Source
+	// Budget bounds the message's tools; nil is the configured exploration
+	// budget.
+	Budget *explore.Budget
+	// Timeout is the message's time limit (0: the role's call limit), at
+	// most MaxSessionMessageTimeout.
+	Timeout time.Duration
+}
+
+// Session is one OpenCode session of a review task. Its messages are sent
+// one at a time; it is not for concurrent use beyond that.
+type Session struct {
+	cfg       Config
+	runner    executor.Runner
+	scratch   string
+	snapshot  string
+	role      string
+	protected []string
+
+	mu      sync.Mutex
+	dir     string
+	data    string
+	id      string
+	version string
+	broken  string
+	closed  bool
+	cleanup executor.Cleanup
+}
+
+// OpenSession prepares a session of role under scratch (the attempt's
+// scratch directory): its own directory, which holds the session's store
+// for a managed call. Nothing is sent until the first Send.
+func (cfg Config) OpenSession(runner executor.Runner, scratch, snapshotDigest, role string, protected []string) (*Session, error) {
+	if !SessionRole(role) {
+		return nil, errors.New("not a session role")
+	}
+	if !filepath.IsAbs(scratch) {
+		return nil, errors.New("scratch must be absolute")
+	}
+	dir, err := os.MkdirTemp(scratch, "session-")
+	if err != nil {
+		return nil, err
+	}
+	data := filepath.Join(dir, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	return &Session{cfg: cfg, runner: runner, scratch: scratch, snapshot: snapshotDigest, role: role,
+		protected: append([]string(nil), protected...), dir: dir, data: data}, nil
+}
+
+// ID is the OpenCode session the first message named ("" before).
+func (s *Session) ID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.id
+}
+
+// Send sends m and waits for its answer (Reply.Text) or its failure. A
+// message whose process was stopped by its time limit or by the provider
+// leaves the session open for a follow-up; a message whose cleanup was not
+// confirmed, or that ran without the session being named, ends it
+// (ReasonSessionLost for every later message).
+func (s *Session) Send(ctx context.Context, m Message) Reply {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.closed:
+		return Reply{Reason: ReasonSessionClosed, Cleanup: executor.CleanupNotStarted}
+	case s.broken != "":
+		return Reply{Reason: s.broken, Cleanup: executor.CleanupNotStarted}
+	case m.Timeout < 0 || m.Timeout > MaxSessionMessageTimeout:
+		return Reply{Reason: "invalid_review_input", Cleanup: executor.CleanupNotStarted}
+	}
+	q := Request{Scratch: s.scratch, SnapshotDigest: s.snapshot, Role: s.role, ProtectedRoots: s.protected, Explore: m.Explore, Input: json.RawMessage(`{}`)}
+	reply := s.cfg.call(ctx, s.runner, q, &sessionTurn{dir: s.dir, data: s.data, id: s.id, version: s.version,
+		text: m.Text, timeout: m.Timeout, budget: m.Budget})
+	if s.version == "" && reply.Version != "" && reply.Reason != ReasonSessionUnsupported {
+		s.version = reply.Version
+	}
+	ran := reply.Cleanup != executor.CleanupNotStarted && reply.Cleanup != ""
+	switch {
+	case reply.Cleanup == executor.CleanupUncertain:
+		s.broken = "recovery_required"
+	case reply.Reason == ReasonSessionVersionChanged:
+		s.broken = ReasonSessionVersionChanged
+	case s.id == "" && reply.SessionID != "":
+		s.id = reply.SessionID
+	case s.id == "" && ran && reply.RequestDigest != "" && startedModel(reply):
+		// The process started the conversation but named no session: a
+		// further message would start a new one without this one's context.
+		s.broken = ReasonSessionLost
+	case s.id != "" && reply.SessionID != "" && reply.SessionID != s.id:
+		s.broken = ReasonSessionLost
+	}
+	return reply
+}
+
+// startedModel reports whether a message's process got as far as the model
+// run (not only the version probe): its release is known and it was not
+// refused before the run.
+func startedModel(r Reply) bool {
+	if r.Version == "" {
+		return false
+	}
+	switch r.Reason {
+	case ReasonSessionUnsupported, ReasonSystemConfigPresent, ReasonCompatibilityUnsupported, ReasonInvalidShare, ReasonSettingsInvalid,
+		"opencode_version_unsupported", ReasonVersionTimeout:
+		return false
+	}
+	return true
+}
+
+// Close removes the session's directory (its store for a managed call) and
+// reports whether that was confirmed: CleanupUncertain means the task must
+// end recovery_required. Close may be called again and returns the same.
+func (s *Session) Close() executor.Cleanup {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return s.cleanup
+	}
+	s.closed = true
+	s.cleanup = executor.CleanupConfirmed
+	if s.broken == "recovery_required" {
+		// A process of the session may still hold the directory.
+		s.cleanup = executor.CleanupUncertain
+		return s.cleanup
+	}
+	if err := os.RemoveAll(s.dir); err != nil {
+		s.cleanup = executor.CleanupUncertain
+	}
+	return s.cleanup
+}
+
+// sessionArgs is the `opencode run` command of a session message (2.x):
+// a private server, the message on standard input, and the session to
+// continue after the first message.
+func sessionArgs(model, role, id string) []string {
+	args := []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", model, "--format", "json"}
+	if id == "" {
+		return append(args, "--title", "CODEYE "+role)
+	}
+	return append(args, "--session", id)
+}
+
+// sessionOf is the first session ID the event stream names ("" when none).
+func sessionOf(raw []byte) string {
+	for line := range bytes.Lines(raw) {
+		var event struct {
+			Session string `json:"sessionID"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Session != "" && !strings.ContainsAny(event.Session, " \t\r\n\x00") && len(event.Session) <= 128 {
+			return event.Session
+		}
+	}
+	return ""
+}
+
+// collectText reads a session message's answer: the steps of one session,
+// each opened by step_start and closed by step_finish; a step that ends with
+// tool calls is followed by the next, and the text of the step that ends
+// with stop is the answer. Only the platform's codeye_* tools may appear;
+// any other tool or a permission request is policy_blocked. Usage is summed
+// over the steps.
+func collectText(raw []byte) (string, *Usage, int, string, string) {
+	var buf bytes.Buffer
+	var session, message string
+	var open, done bool
+	var usage *Usage
+	turns := 0
+	for line := range bytes.Lines(raw) {
+		var event struct {
+			Type    string `json:"type"`
+			Session string `json:"sessionID"`
+			Part    struct {
+				Session string `json:"sessionID"`
+				Message string `json:"messageID"`
+				Reason  string `json:"reason"`
+				Text    string `json:"text"`
+				Tool    string `json:"tool"`
+				Tokens  *Usage `json:"tokens"`
+			} `json:"part"`
+		}
+		if json.Unmarshal(line, &event) != nil || event.Session == "" {
+			return "", nil, turns, session, invalidAnswer
+		}
+		switch {
+		case event.Type == "permission":
+			return "", nil, turns, session, "policy_blocked"
+		case event.Type == "tool_use" && !strings.HasPrefix(event.Part.Tool, executor.ToolServer+"_"):
+			return "", nil, turns, session, "policy_blocked"
+		case event.Type == "error":
+			return "", nil, turns, session, errorEventReason(line)
+		case event.Type == retryEvent:
+			if done || (session != "" && event.Session != session) {
+				return "", nil, turns, session, invalidAnswer
+			}
+			continue
+		}
+		if event.Session != event.Part.Session || event.Part.Message == "" || done || (session != "" && session != event.Session) {
+			return "", nil, turns, session, invalidAnswer
+		}
+		session = event.Session
+		if event.Type == "step_start" {
+			if open {
+				return "", nil, turns, session, invalidAnswer
+			}
+			open, message = true, event.Part.Message
+			buf.Reset()
+			continue
+		}
+		if !open || message != event.Part.Message {
+			return "", nil, turns, session, invalidAnswer
+		}
+		switch event.Type {
+		case "text":
+			if buf.Len()+len(event.Part.Text) > maxOutput {
+				return "", nil, turns, session, "model_output_incomplete"
+			}
+			buf.WriteString(event.Part.Text)
+		case "reasoning", "tool_use":
+		case "step_finish":
+			open = false
+			turns++
+			if t := event.Part.Tokens; t != nil {
+				if usage == nil {
+					usage = &Usage{}
+				}
+				usage.Input += t.Input
+				usage.Output += t.Output
+			}
+			switch event.Part.Reason {
+			case "stop":
+				done = true
+			case "tool-calls":
+			default:
+				return "", usage, turns, session, finishIncomplete(event.Part.Reason)
+			}
+		default:
+			return "", nil, turns, session, invalidAnswer
+		}
+	}
+	if !done {
+		return "", usage, turns, session, "model_output_incomplete"
+	}
+	text := buf.String()
+	if strings.TrimSpace(text) == "" {
+		return "", usage, turns, session, ReasonAnswerEmpty
+	}
+	return text, usage, turns, session, ""
+}
