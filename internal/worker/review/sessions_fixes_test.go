@@ -75,8 +75,8 @@ func TestSessionAreasAreScreened(t *testing.T) {
 }
 
 // TC-1546: areas that collapse at two levels go deeper until the plain
-// sessions start apart; with fewer distinct areas than the sessions wanted,
-// fewer are planned and the record says so.
+// sessions start apart; no more than two plain sessions share their areas,
+// and with fewer areas than that, fewer are planned and the record says so.
 func TestSessionAreasStayDistinct(t *testing.T) {
 	j := filesJob(t, map[string]string{
 		"src/main/java/a/A.go": goFile("a", 300), "src/main/java/b/B.go": goFile("b", 200), "src/main/java/c/C.go": goFile("c", 100),
@@ -88,10 +88,14 @@ func TestSessionAreasStayDistinct(t *testing.T) {
 	if a := doc.sessions[0].areas[0]; a != "src/main/java/a" {
 		t.Fatalf("first area %q", a)
 	}
-	one := filesJob(t, map[string]string{"main.go": goFile("main", 50), "util.go": goFile("main", 50)})
+	pair := layoutOf(t, filesJob(t, map[string]string{"main.go": goFile("main", 50), "util.go": goFile("main", 50)}))
+	if pair.plainWanted != 2 || pair.plain != 2 || !slices.Equal(pair.sessions[0].areas, pair.sessions[1].areas) {
+		t.Fatalf("one area, two sessions: %+v", pair)
+	}
+	one := filesJob(t, map[string]string{"a.go": goFile("main", 30000), "b.go": goFile("main", 30000), "c.go": goFile("main", 30000)})
 	doc = layoutOf(t, one)
-	if doc.plainWanted != 2 || doc.plain != 1 || len(doc.sessions) != 1 {
-		t.Fatalf("one area: %+v", doc)
+	if doc.plainWanted != 3 || doc.plain != 2 || len(doc.sessions) != 2 {
+		t.Fatalf("one area, three wanted: %+v", doc)
 	}
 	c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
 		tool(explore.ToolList, map[string]any{"path": "."})
@@ -101,7 +105,7 @@ func TestSessionAreasStayDistinct(t *testing.T) {
 	s := &roleStage{h: h, ctx: t.Context(), j: one.ReviewView(), full: &one, task: "review.session.d01", role: record.StageSession, screen: screenSecrets(t.Context(), h.Static, one)}
 	s.sessionTask("d01")
 	rec := readSession(t, one, "d01")
-	if rec.Session.PlainWanted != 2 || rec.Session.PlainPlanned != 1 || !slices.Contains(rec.Limitations, record.LimSessionAreasFewer) {
+	if rec.Session.PlainWanted != 3 || rec.Session.PlainPlanned != 2 || !slices.Contains(rec.Limitations, record.LimSessionAreasFewer) {
 		t.Fatalf("record %+v %v", rec.Session, rec.Limitations)
 	}
 }
@@ -148,6 +152,22 @@ func TestDirectPlanWithoutCode(t *testing.T) {
 	doc := layoutOf(t, docs)
 	if len(doc.sessions) != 1 || doc.sessions[0].kind != record.SessionKindDocuments {
 		t.Fatalf("documents only: %+v", doc)
+	}
+	// The documents session reads a document through the tools and its
+	// record, without areas, holds.
+	c0 := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		if out := tool(explore.ToolRead, map[string]any{"path": "README.md", "start_line": 1, "end_line": 3}); !strings.Contains(out, "retries") {
+			t.Errorf("the document was not served: %q", out)
+		}
+		return answered("문서와 코드가 맞다")
+	}}}}
+	h0 := Handler{Static: vetStub{}, Caller: c0}
+	s0 := &roleStage{h: h0, ctx: t.Context(), j: docs.ReviewView(), full: &docs, task: "review.session.d01", role: record.StageSession, screen: screenSecrets(t.Context(), h0.Static, docs)}
+	if r := s0.sessionTask("d01"); r.Status != domain.TaskSucceeded {
+		t.Fatalf("documents session: %s %s", r.Status, r.Reason)
+	}
+	if rec := readSession(t, docs, "d01"); rec.Session.Kind != record.SessionKindDocuments || len(rec.Session.Areas) != 0 || rec.Session.Tools.Reads != 1 {
+		t.Fatalf("documents record %+v", rec.Session)
 	}
 	empty := filesJob(t, map[string]string{"data.bin": "\x00\x01"})
 	c := &sessionCaller{t: t, choice: directChoice}
@@ -202,7 +222,9 @@ func TestSessionRecordTooLargeIsCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := got.Session
-	if !g.TextsCut || !slices.Contains(got.Limitations, record.LimSessionTextsCut) || len(g.Findings)+g.FindingsDropped != record.MaxSessionCandidates || len(g.Findings) == 0 {
+	// Cutting the texts is enough for the tool server's worst case: no
+	// finding is left out.
+	if !g.TextsCut || !slices.Contains(got.Limitations, record.LimSessionTextsCut) || g.FindingsDropped != 0 || len(g.Findings) != record.MaxSessionCandidates {
 		t.Fatalf("cut %v dropped %d kept %d", g.TextsCut, g.FindingsDropped, len(g.Findings))
 	}
 	for _, f := range g.Findings {

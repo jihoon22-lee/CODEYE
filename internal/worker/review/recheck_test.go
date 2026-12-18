@@ -411,3 +411,59 @@ func TestRecheckRecordExample(t *testing.T) {
 	}
 	matchExample(t, raw, "recheck.json")
 }
+
+// TC-1556: the slots the barrier releases together each get their
+// candidate and one start of the phase; every record holds.
+func TestRecheckSlotsTogether(t *testing.T) {
+	session := []sessionStep{func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 16})
+		for i, title := range []string{"First", "Second", "Third", "Fourth"} {
+			tool(explore.ToolSubmit, submit(title+" finding", i+1, i+2))
+		}
+		return answered("끝")
+	}}
+	c, j, run := recheckSetup(t, [][]sessionStep{session}, nil)
+	c.mu.Lock()
+	c.auto = func(m opencode.Message) sessionStep {
+		switch {
+		case m.Tools == nil:
+			return askQuestions
+		case strings.HasPrefix(m.Text, "이 저장소의 코드에 대한 질문들이야"):
+			return readsGateway
+		}
+		return concludes(stands)
+	}
+	c.mu.Unlock()
+	var wg sync.WaitGroup
+	results := make([]analysis.TaskResult, 4)
+	for i := range 4 {
+		wg.Go(func() { results[i] = run(record.RecheckSlot(i)) })
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for i, r := range results {
+		if r.Status != domain.TaskSucceeded {
+			t.Fatalf("slot %d: %+v", i, r)
+		}
+		k := readRecheck(t, j, record.RecheckSlot(i)).Recheck
+		if k.Outcome != record.RecheckSupported || seen[k.Target.CandidateID] {
+			t.Fatalf("slot %d: %+v", i, k)
+		}
+		seen[k.Target.CandidateID] = true
+	}
+}
+
+// TC-1557: the record holds a static analysis result as its target too
+// (observation ID, the analyzer's task key), which the static recheck uses.
+func TestRecheckObservationTarget(t *testing.T) {
+	_, j, run := recheckSetup(t, [][]sessionStep{oneSession("Forward retries once too often", "medium")},
+		[][]sessionStep{{askQuestions}, {readsGateway, concludes(refutes)}})
+	run("r001")
+	r := readRecheck(t, j, "r001")
+	digest := strings.Repeat("a", 64)
+	r.Recheck.Target = record.RecheckTarget{Kind: record.RecheckTargetObservation, Task: "go-vet", ObservationID: "obs_" + strings.Repeat("0", 20), RecordSHA256: digest, Severity: "low"}
+	r.Upstream = append(r.Upstream, record.Upstream{Source: "go-vet", State: record.UpstreamAccepted, SHA256: digest})
+	if err := record.Validate(r, expectStage(j, record.StageRecheck)); err != nil {
+		t.Fatal(err)
+	}
+}

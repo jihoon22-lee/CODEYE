@@ -182,17 +182,27 @@ func recheckMessages(it recheckItem) (recheckTexts, error) {
 // recheckStarted returns when the attempt's recheck phase started,
 // recording now when this is its first slot.
 func (s *roleStage) recheckStarted() (time.Time, error) {
+	// The slots start together once the sessions end: the time is written
+	// to a file of its own and linked into place, so a slot never reads a
+	// start file before its time is in it.
 	p := filepath.Join(s.j.Scratch, recheckStartFile)
 	now := time.Now().UTC()
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err == nil {
-		_, werr := f.WriteString(now.Format(time.RFC3339Nano))
-		if cerr := f.Close(); werr == nil {
-			werr = cerr
-		}
-		return now, werr
+	f, err := os.CreateTemp(s.j.Scratch, recheckStartFile+".*")
+	if err != nil {
+		return time.Time{}, err
 	}
-	if !errors.Is(err, os.ErrExist) {
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	_, werr := f.WriteString(now.Format(time.RFC3339Nano))
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return time.Time{}, werr
+	}
+	if err := os.Link(tmp, p); err == nil {
+		return now, nil
+	} else if !errors.Is(err, os.ErrExist) {
 		return time.Time{}, err
 	}
 	b, err := readBounded(p, 64)
@@ -317,6 +327,14 @@ type recheckRun struct {
 func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts recheckTexts, n int) (out recheckRun) {
 	out = recheckRun{rec: record.RecheckRun{Run: n, Followups: []string{}, Questions: []record.RecheckQuestion{}, Citations: []record.RecheckCitation{}},
 		cleanup: executor.CleanupConfirmed}
+	// stopped is the failure code of a run its cleanup or the attempt's
+	// cancellation ended.
+	stopped := func() string {
+		if out.cleanup == executor.CleanupUncertain {
+			return "recovery_required"
+		}
+		return "cancelled"
+	}
 	fail := func(reply opencode.Reply, code string) recheckRun {
 		out.rec.Outcome, out.rec.Answered, out.rec.Failure = record.RunFailed, "", code
 		out.transient = opencode.TransientFailure(reply) || reply.Reason == opencode.ReasonExplorationBudget
@@ -348,7 +366,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	closeSession(qs)
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
-		return fail(q, failureCode(q.Reason, "cancelled"))
+		return fail(q, stopped())
 	case q.Reason != "":
 		return fail(q, failureCode(q.Reason, "model_unavailable"))
 	}
@@ -400,7 +418,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	compare, limit := texts.compare, RecheckAnswerTime-time.Since(began)
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
-		return fail(a, failureCode(a.Reason, "cancelled"))
+		return fail(a, stopped())
 	case limitReached(a.Reason):
 		out.rec.AnswersCut = true
 		compare, limit = texts.answersLimit, RecheckFollowupTime
@@ -428,7 +446,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	}
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
-		return fail(c, failureCode(c.Reason, "cancelled"))
+		return fail(c, stopped())
 	case c.Reason != "":
 		return fail(c, failureCode(c.Reason, "model_unavailable"))
 	case !ok:
@@ -564,7 +582,10 @@ func (s *roleStage) refutingEvidence(run *record.RecheckRun) []record.Excerpt {
 	for i := range run.Citations {
 		c := &run.Citations[i]
 		sha, ok := index[c.Path]
-		if !c.Valid || !ok {
+		// A cited range longer than a citation of the excerpt path holds
+		// stays a valid citation without an excerpt: the evidence keeps
+		// only ranges a reader can be shown whole.
+		if !c.Valid || !ok || c.EndLine-c.StartLine+1 > record.MaxCitedLines {
 			continue
 		}
 		id := record.ExcerptID(s.j.Snapshot.Digest, c.Path, sha, c.StartLine, c.EndLine)

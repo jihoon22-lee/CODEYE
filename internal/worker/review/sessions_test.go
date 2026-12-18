@@ -42,6 +42,8 @@ type sessionCaller struct {
 	// messages sent.
 	roles []string
 	texts []string
+	// auto, when set, answers every message past the script by its text.
+	auto func(m opencode.Message) sessionStep
 }
 
 func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Request) opencode.Reply {
@@ -82,11 +84,16 @@ func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Rep
 	if (f.role == opencode.SessionRoleReview && (m.Tools == nil || m.Explore == nil)) || m.Text == "" {
 		t.Error("a session message without its tools or text")
 	}
-	if f.sent >= len(f.steps) {
+	var step sessionStep
+	switch {
+	case f.sent < len(f.steps):
+		step = f.steps[f.sent]
+	case f.c.auto != nil:
+		step = f.c.auto(m)
+	default:
 		f.sent++
 		return opencode.Reply{Reason: "model_unavailable", Cleanup: executor.CleanupConfirmed, Model: "fake/session", Version: opencode.Version}
 	}
-	step := f.steps[f.sent]
 	f.sent++
 	if m.Tools == nil {
 		r := step(func(string, any) string { t.Error("a tool call in a message without tools"); return "" }, m)

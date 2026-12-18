@@ -124,10 +124,11 @@ func (h Handler) planSessions(ctx context.Context, j analysis.Job, plan []analys
 // sessionLinesPerExtra, and the document comparison when the snapshot has
 // eligible documents (or Java API documents), at most record.MaxSessions in
 // all. Each plain session starts at other areas: the directories of shipped
-// code ranked by their lines, dealt out in turn. No two plain sessions get
-// the same areas: when the areas cut to sessionAreaDepth levels are fewer
-// than the sessions, the areas go deeper (up to sessionAreaMaxDepth), and
-// when they are still fewer, fewer plain sessions are planned. Without
+// code ranked by their lines, dealt out in turn. No more than two plain
+// sessions get the same areas: when the areas cut to sessionAreaDepth levels
+// are fewer than the sessions, the areas go deeper (up to
+// sessionAreaMaxDepth), and when twice their number is still fewer, fewer
+// plain sessions are planned. Without
 // eligible source only the document comparison is planned, and without
 // either nothing. It reads the snapshot's files but runs nothing, and the
 // same snapshot always gives the same layout (Plan and every session task
@@ -151,7 +152,8 @@ func sessionLayout(ctx context.Context, j analysis.Job, rule record.SecondaryRul
 		total := shippedLines(j, groups)
 		out.plainWanted = min(sessionPlain+max(0, total-sessionLinesPerExtra)/sessionLinesPerExtra, limit)
 		areas = distinctAreas(j, groups, out.plainWanted)
-		out.plain = min(out.plainWanted, len(areas))
+		// No more than two plain sessions start at the same areas.
+		out.plain = min(out.plainWanted, 2*len(areas))
 		for i := range out.plain {
 			out.sessions = append(out.sessions, sessionPlan{kind: record.SessionKindCode, areas: dealAreas(areas, i, out.plain)})
 		}
@@ -162,12 +164,20 @@ func sessionLayout(ctx context.Context, j analysis.Job, rule record.SecondaryRul
 	return out, nil
 }
 
-// dealAreas are the starting areas of plain session i of n (n at most the
-// areas): areas i, i+n, i+2n, …, so the sessions' areas never repeat.
+// dealAreas are the starting areas of plain session i of n: areas i, i+n,
+// i+2n, … when there are at least n areas, so no two sessions share one;
+// otherwise (n at most twice the areas) the areas from i mod their number
+// on, so sessions i and i+len(areas) alone start at the same areas.
 func dealAreas(areas []string, i, n int) []string {
 	var out []string
-	for k := i; k < len(areas) && len(out) < sessionAreaCount; k += n {
-		out = append(out, areas[k])
+	if len(areas) >= n {
+		for k := i; k < len(areas) && len(out) < sessionAreaCount; k += n {
+			out = append(out, areas[k])
+		}
+		return out
+	}
+	for m := range min(len(areas), sessionAreaCount) {
+		out = append(out, areas[(i+m)%len(areas)])
 	}
 	return out
 }

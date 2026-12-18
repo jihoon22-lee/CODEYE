@@ -230,7 +230,7 @@ type Recheck struct {
 
 var (
 	recheckKey     = regexp.MustCompile(`^r0(0[1-9]|[12][0-9]|30)$`)
-	observationKey = regexp.MustCompile(`^obs_[0-9a-f]{20}$`)
+	observationKey = observationID
 )
 
 // RecheckSlot is the slot key of recheck i (0-based): r001..r030.
@@ -365,7 +365,7 @@ func checkRecheckTarget(t RecheckTarget, upstream []Upstream) error {
 			return invalid("recheck target")
 		}
 	case RecheckTargetObservation:
-		if !observationKey.MatchString(t.ObservationID) || t.CandidateID != "" || !ValidCode(strings.ReplaceAll(t.Task, ".", "_")) {
+		if !observationKey.MatchString(t.ObservationID) || t.CandidateID != "" || !taskKey.MatchString(t.Task) {
 			return invalid("recheck target")
 		}
 	default:
@@ -439,7 +439,7 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 			return invalid("recheck citation outside the snapshot")
 		case c.InvalidReason == CitationNotServed && (c.Overlaps || c.SearchHit):
 			return invalid("recheck citation reason")
-		case c.EvidenceID != "" && (!c.Valid || run.Outcome != RunRefuted):
+		case c.EvidenceID != "" && (!c.Valid || run.Outcome != RunRefuted || c.EndLine-c.StartLine+1 > MaxCitedLines):
 			return invalid("recheck citation evidence")
 		}
 		if c.EvidenceID != "" {
