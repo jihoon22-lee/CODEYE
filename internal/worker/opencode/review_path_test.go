@@ -6,11 +6,16 @@ import (
 	"testing"
 )
 
-// TC-1545: the review path choice. excerpt and direct are taken as
-// configured; auto takes the direct path only on OpenCode 2.x with a
-// configuration whose tool calls were verified, and says why otherwise.
+// TC-1545, TC-1577: the review path choice. excerpt and direct are taken as
+// configured; auto, the default (a setting without the key), takes the
+// direct path only on OpenCode 2.x with a configuration whose tool calls
+// were verified and outside a pull request's run, and says why otherwise.
 func TestDirectReviewChoice(t *testing.T) {
 	dir := t.TempDir()
+	twoPointXFile := filepath.Join(dir, "opencode.json")
+	if err := os.WriteFile(twoPointXFile, []byte(twoPointX("")), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	native := func(pkg string) string {
 		p := filepath.Join(dir, filepath.Base(pkg)+".json")
 		body := `{"provider":{"local":{"npm":"` + pkg + `","options":{"baseURL":"http://127.0.0.1:9/v1"},"models":{"m":{}}}},"model":"local/m"}`
@@ -36,7 +41,14 @@ func TestDirectReviewChoice(t *testing.T) {
 		path    string
 		reason  string
 	}{
-		{"default", Config{}, "2.4.5", ReviewPathExcerpt, PathConfigured},
+		{"default without a model", Config{}, "2.4.5", ReviewPathExcerpt, PathToolsNotVerified},
+		{"default, key file, 2.x", key, "2.4.5", ReviewPathDirect, PathToolsVerified},
+		{"default, key file, 1.x", key, "1.19.5", ReviewPathExcerpt, PathOpenCodeUnsupported},
+		{"default, version unknown", key, "", ReviewPathExcerpt, PathOpenCodeUnknown},
+		// The common setup: a model of an OpenCode 2.x configuration file
+		// whose package was verified, managed login, the kept copy's 2.4.5.
+		{"default, configuration file of 2.x, 2.4.5", Config{Model: "local/Local LLM", ConfigFile: twoPointXFile}, "2.4.5", ReviewPathDirect, PathToolsVerified},
+		{"default, configuration file of 2.x, untested 2.x", Config{Model: "local/Local LLM", ConfigFile: twoPointXFile}, "2.9.0", ReviewPathDirect, PathToolsVerified},
 		{"excerpt", Config{ReviewPath: ReviewPathExcerpt}, "2.4.5", ReviewPathExcerpt, PathConfigured},
 		{"direct on 1.x", Config{ReviewPath: ReviewPathDirect}, "1.19.5", ReviewPathDirect, PathConfigured},
 		{"auto, key file, 2.x", with(key, ReviewPathAuto), "2.4.5", ReviewPathDirect, PathToolsVerified},
@@ -60,8 +72,26 @@ func TestDirectReviewChoice(t *testing.T) {
 	if err := (Config{Model: "openai/gpt-x", ReviewPath: "both"}).ValidSettings(); err == nil {
 		t.Fatal("an unknown review path passed the settings check")
 	}
-	if NormalReviewPath(ReviewPathExcerpt) != "" || NormalReviewPath(ReviewPathAuto) != ReviewPathAuto {
+	if NormalReviewPath(ReviewPathAuto) != "" || NormalReviewPath(ReviewPathExcerpt) != ReviewPathExcerpt || NormalReviewPath(ReviewPathDirect) != ReviewPathDirect {
 		t.Fatal("NormalReviewPath")
+	}
+	if got := DirectReviewChoice(Config{}, "").Setting; got != ReviewPathAuto {
+		t.Fatalf("a setting without the key reads as %q", got)
+	}
+	// A pull request's run: auto keeps the excerpt path and says why; a
+	// configured path stays as it is.
+	direct := DirectReviewChoice(key, "2.4.5")
+	if got := direct.ForRun(true); got.Path != ReviewPathExcerpt || got.Reason != PathPullRequest || got.Setting != ReviewPathAuto || got.RecheckStatic {
+		t.Fatalf("auto on a pull request: %+v", got)
+	}
+	if got := direct.ForRun(false); got != direct {
+		t.Fatalf("auto outside a pull request: %+v", got)
+	}
+	for _, path := range []string{ReviewPathDirect, ReviewPathExcerpt} {
+		c := DirectReviewChoice(with(key, path), "2.4.5")
+		if got := c.ForRun(true); got != c {
+			t.Fatalf("configured %s on a pull request: %+v", path, got)
+		}
 	}
 }
 

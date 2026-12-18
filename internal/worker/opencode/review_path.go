@@ -11,8 +11,9 @@ import (
 // review the platform ran before the setting existed: roles that answer
 // from the excerpts their requests carry. The direct path runs review
 // sessions that read the snapshot through the platform's tools and submit
-// what they find. auto takes the direct path when a session can use the
-// tools on this node (DirectReviewChoice), the excerpt path otherwise.
+// what they find. auto, the default, takes the direct path when a session
+// can use the tools on this node and the run is not a pull request's
+// (DirectReviewChoice, PathChoice.ForRun), the excerpt path otherwise.
 const (
 	ReviewPathExcerpt = "excerpt"
 	ReviewPathDirect  = "direct"
@@ -23,15 +24,16 @@ const (
 var ReviewPaths = []string{ReviewPathExcerpt, ReviewPathDirect, ReviewPathAuto}
 
 // ValidReviewPath reports an accepted setting; "" is the default
-// (ReviewPathExcerpt).
+// (ReviewPathAuto). A configuration or a stored setting without the key
+// therefore reads as auto.
 func ValidReviewPath(s string) bool {
 	return s == "" || s == ReviewPathExcerpt || s == ReviewPathDirect || s == ReviewPathAuto
 }
 
-// NormalReviewPath is the setting as Config.ReviewPath holds it: excerpt,
-// the default, as "".
+// NormalReviewPath is the setting as Config.ReviewPath holds it: auto, the
+// default, as "". An explicit excerpt or direct is kept.
 func NormalReviewPath(s string) string {
-	if s == ReviewPathExcerpt {
+	if s == ReviewPathAuto {
 		return ""
 	}
 	return s
@@ -54,11 +56,15 @@ const (
 	// PathToolsNotVerified: auto, and the configuration's provider is not one
 	// whose tool calls were verified (or the model is not configured).
 	PathToolsNotVerified = "review_path_tools_not_verified"
+	// PathPullRequest: auto, and the run reviews a pull request. The direct
+	// path's sessions are not told which files the pull request changed,
+	// while the excerpt path's roles review the changed files first.
+	PathPullRequest = "review_path_pull_request"
 )
 
 // PathChoice is the review path an attempt runs and why.
 type PathChoice struct {
-	// Setting is the configured setting ("" reads as excerpt), Path the
+	// Setting is the configured setting ("" reads as auto), Path the
 	// path chosen (ReviewPathExcerpt or ReviewPathDirect).
 	Setting string `json:"setting"`
 	Path    string `json:"path"`
@@ -75,22 +81,52 @@ type PathChoice struct {
 // Direct reports the direct path.
 func (c PathChoice) Direct() bool { return c.Path == ReviewPathDirect }
 
+// ForRun is the choice for one run: auto keeps the excerpt path for a
+// pull request's run (PathPullRequest), the last check of auto. A
+// configured path is kept as it is.
+func (c PathChoice) ForRun(pullRequest bool) PathChoice {
+	if c.Setting == ReviewPathAuto && c.Direct() && pullRequest {
+		return PathChoice{Setting: c.Setting, Path: ReviewPathExcerpt, Reason: PathPullRequest}
+	}
+	return c
+}
+
 // DirectReviewChoice decides the review path of cfg on a node whose
 // OpenCode answered version ("" when the worker does not know it). It runs
-// nothing: the version comes from the worker's probe at start or from the
-// service's kept copy. excerpt and direct are taken as configured (a direct
-// session that cannot use its tools fails with its own reason); auto
-// chooses direct only for OpenCode 2.x and a configuration whose tool calls
-// were verified, the rule the session messages apply (call: a session's
-// tools need a provider whose tool calls were verified).
+// nothing: the version is the release of the executable the calls use (the
+// kept copy's recorded release, else the worker's probe of the executable).
+// excerpt and direct are taken as configured (a direct session that cannot
+// use its tools fails with its own reason). auto, the default, is the rule
+// the session messages apply (call: a session's tools need a provider whose
+// tool calls were verified). It takes the direct path when all of these
+// hold, in this order, and otherwise the excerpt path with the reason of
+// the first that does not:
+//
+//  1. a model is configured (a model name or an OpenCode configuration
+//     file) - PathToolsNotVerified;
+//  2. the calls do not use the account's own (home) login with a provider
+//     whose tool calls were not verified - PathToolsNotVerified;
+//  3. the OpenCode release is known - PathOpenCodeUnknown;
+//  4. it is 2.x or later; an untested 2.x release also counts and its calls
+//     carry LimVersionUntested - PathOpenCodeUnsupported;
+//  5. the model's provider can be read - PathToolsNotVerified;
+//  6. the provider may explore (exploreSettingsError: an OpenCode
+//     configuration file's provider package is one of
+//     executor.NativeToolPackages, a relay declares a tool front, a key
+//     file is OpenAI's or Anthropic's) - PathToolsNotVerified;
+//  7. outside a shared login, the provider's tool calls were verified on
+//     this generation (executor.ToolCallVerifiedOn) - PathToolsNotVerified;
+//  8. the run is not a pull request's (PathChoice.ForRun, applied by the
+//     review handler, which knows the run) - PathPullRequest.
 func DirectReviewChoice(cfg Config, version string) PathChoice {
 	setting := cfg.ReviewPath
 	switch setting {
-	case "", ReviewPathExcerpt:
+	case ReviewPathExcerpt:
 		return PathChoice{Setting: ReviewPathExcerpt, Path: ReviewPathExcerpt, Reason: PathConfigured}
 	case ReviewPathDirect:
 		return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathConfigured, RecheckStatic: !cfg.RecheckStaticOff}
 	}
+	setting = ReviewPathAuto
 	excerpt := func(reason, rule string) PathChoice {
 		return PathChoice{Setting: setting, Path: ReviewPathExcerpt, Reason: reason, Rule: rule}
 	}

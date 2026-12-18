@@ -878,7 +878,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - **설정 파일의 effort와 역할.** 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
 - **직접 읽기.** 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
 - **비교 후보 스위치.** 켰으면 그 이름의 정렬된 목록을 `review_options`로 싣는다([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)).
-- **검토 경로.** `agent.model.review_path`가 `direct`나 `auto`면 `review_path`로 싣는다. 기본인 발췌 경로(`excerpt`)면 생략한다. 읽기 전용이다([검토 경로](REVIEW.md#검토-경로)).
+- **검토 경로.** `agent.model.review_path`가 `excerpt`나 `direct`면 `review_path`로 싣는다. 기본인 `auto`면(키가 없을 때도) 생략한다. 읽기 전용이다([검토 경로](REVIEW.md#검토-경로)).
 - **정적 분석 결과 다시 확인.** `agent.model.recheck_static_off`가 켜져 있으면 `recheck_static_off: true`를 싣는다. 기본(켬)이면 생략한다. 읽기 전용이다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
 - **설정 오류.** 설정이 규칙을 어기면(다른 provider의 역할 모델 등) `reason: model_settings_invalid`와 어긴 설정·규칙을 적은 `settings_error`를 싣는다. 모델 이름이 형식에 맞지 않으면 `reason: model_name_invalid`다.
 - **등록 모델 `models`.** 선택한 OpenCode 설정 파일이 등록한 모델이다. 항목은 `{id, name, provider, default}`이고 `PROVIDER/MODEL`, 모델과 공급자의 표시 이름, 파일 자체의 기본 모델인지를 뜻한다.

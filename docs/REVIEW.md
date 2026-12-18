@@ -2393,14 +2393,25 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 
 ### 검토 경로
 
-AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 지금까지의 발췌 경로이고 아무것도 바뀌지 않는다. 직접 경로는 기본으로 꺼져 있다. [코드](../internal/worker/opencode/review_path.go) · [결정 A185](DECISIONS.md)
+AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이고, 흔한 설정(OpenCode 2.x, 도구 호출을 확인한 공급자)에서는 모델이 코드를 직접 읽는 [직접 검토 세션](#직접-검토-세션)으로 검토한다. 지금까지의 발췌 경로는 `excerpt`로 고를 수 있다. [코드](../internal/worker/opencode/review_path.go) · [결정 A185](DECISIONS.md) · [결정 A189](DECISIONS.md)
 
-- **설정.** `agent.model.review_path` 또는 `codeye agent --model-review-path`이고 값은 `excerpt`(기본), `direct`, `auto`다. Hello의 `model_review_path`로 워커에 가며 `excerpt`는 싣지 않는다. 관리 API `GET /admin/opencode`가 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_REVIEW_PATH`(`quality_eval.py --model-review-path`)로 정한다.
-  - `excerpt`: 역할마다 발췌를 실은 요청을 보내는 지금의 검토다. 계획, 요청, 기록이 설정이 없을 때와 바이트까지 같다(`TestExcerptPathUnchanged`).
-  - `direct`: [직접 검토 세션](#직접-검토-세션)을 계획한다. 세션이 도구를 쓸 수 없는 노드에서는 각 세션이 자기 이유로 실패한다.
-  - `auto`: 세션이 이 노드에서 도구를 쓸 수 있으면 직접 경로, 아니면 발췌 경로다(`opencode.DirectReviewChoice`). OpenCode 2.x이고 설정의 공급자가 도구 호출을 확인한 종류(`ToolCallVerifiedOn`, home 로그인은 확인한 공급자)여야 한다. 판은 계획 밖에서 읽는다. 서비스 사본을 쓰면 사본 기록의 판, 아니면 워커가 실행 파일에 `--version`을 한 번 묻는다.
+- **설정.** `agent.model.review_path` 또는 `codeye agent --model-review-path`이고 값은 `auto`(기본), `excerpt`, `direct`다. 키가 없는 설정(기본이 바뀌기 전에 쓴 설정 포함)은 `auto`로 읽는다. Hello의 `model_review_path`로 워커에 가며 `auto`는 싣지 않는다. 관리 API `GET /admin/opencode`가 `excerpt`·`direct`만 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_REVIEW_PATH`(`quality_eval.py --model-review-path`)로 정하고, 정하지 않으면 `auto`다.
+  - `excerpt`: 역할마다 발췌를 실은 요청을 보내는 발췌 경로다. 계획, 요청, 기록이 경로 설정이 없던 때의 검토와 바이트까지 같다(`TestExcerptPathUnchanged`).
+  - `direct`: [직접 검토 세션](#직접-검토-세션)을 계획한다. 세션이 도구를 쓸 수 없는 노드에서는 각 세션이 자기 이유로 실패한다. PR 실행도 직접 경로다.
+  - `auto`: 아래를 이 순서로 모두 만족하면 직접 경로이고, 아니면 처음 어긋난 조건의 이유로 발췌 경로다. 조건은 `opencode.DirectReviewChoice`의 주석 한 곳에 있다.
+    1. 모델이 설정되어 있다(모델 이름이나 OpenCode 설정 파일). 아니면 `review_path_tools_not_verified`. 모델이 없는 실행은 전처럼 AI 검토 없이 끝난다.
+    2. 서비스 계정 자신의 로그인(`home`)이면 그 공급자가 도구 호출을 확인한 종류다. 아니면 `review_path_tools_not_verified`.
+    3. 호출하는 OpenCode 실행 파일의 판을 안다. 아니면 `review_path_opencode_unknown`.
+    4. 그 판이 2.x 이상이다. 아니면 `review_path_opencode_unsupported`. 시험하지 않은 2.x 판도 직접 경로이고 호출에 `opencode_version_untested`가 남는다.
+    5. 모델의 공급자를 읽을 수 있다. 아니면 `review_path_tools_not_verified`.
+    6. 공급자가 직접 읽을 수 있다. 설정 파일의 모델은 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이고, 키 파일은 OpenAI·Anthropic이고, 평가 relay는 도구 front를 선언한다. 아니면 `review_path_tools_not_verified`.
+    7. 공유 로그인이 아니면 그 공급자의 도구 호출을 이 세대에서 확인했다(`ToolCallVerifiedOn`). 아니면 `review_path_tools_not_verified`.
+    8. PR 실행이 아니다. 아니면 `review_path_pull_request`. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하지만 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다.
+  - 판은 계획 밖에서 읽고, 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판이고, 아니면 워커가 그 실행 파일에 `--version`을 한 번 묻는다.
+  - 실행 프로필: `deep-review`, `focused`, `with-tests` 모두 위 규칙을 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실리지만, 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이다. 직접 경로의 세션은 테스트 결과를 받지 않는다.
 - **정적 분석 결과 다시 확인 스위치.** 직접 경로는 [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인)을 기본으로 켠다. `agent.model.recheck_static_off: true` 또는 `codeye agent --model-recheck-static-off`로 끈다. Hello의 `model_recheck_static_off`로 워커에 가고, 관리 API `GET /admin/opencode`가 `recheck_static_off`로 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_RECHECK_STATIC_OFF=1`(`quality_eval.py --model-recheck-static-off`)이다. 발췌 경로에서는 아무 일도 하지 않는다.
-- **기록.** 직접 경로의 세션 기록은 설정, 고른 경로, 이유(`review_path_configured`, `review_path_tools_verified`)를 `session.review_path`에 담는다. `auto`가 발췌 경로를 고르면 역할 기록마다 이유를 제한 코드로 남긴다(`review_path_opencode_unsupported`, `review_path_opencode_unknown`, `review_path_tools_not_verified`). 직접 경로를 골랐지만 세션이 읽을 소스도 문서도 없어 발췌 경로처럼 계획했으면 역할 기록마다 `review_path_no_session`을 남긴다. 조용히 바꾸지 않는다.
+- **기록.** 직접 경로의 세션 기록은 설정, 고른 경로, 이유(`review_path_configured`, `review_path_tools_verified`)를 `session.review_path`에 담는다. `auto`가 발췌 경로를 고르면 역할 기록마다 이유를 제한 코드로 남긴다(`review_path_opencode_unsupported`, `review_path_opencode_unknown`, `review_path_tools_not_verified`, `review_path_pull_request`). 보고서는 그 제한으로 발췌 경로가 돌았고 왜인지 보여 주고, 직접 경로가 돌았으면 `code_review.review_path`로 보여 준다. 직접 경로를 골랐지만 세션이 읽을 소스도 문서도 없어 발췌 경로처럼 계획했으면 역할 기록마다 `review_path_no_session`을 남긴다. 조용히 바꾸지 않는다.
+- **계획한 경로는 실행 끝까지 간다.** 경로는 계획할 때 정해지고 계획은 실행의 장부에 있다. 업그레이드나 설정 변경 뒤 다시 이어진 실행은 계획한 작업만 한다. 발췌 경로로 계획한 실행을 지금은 직접 경로를 고르는 노드가 이으면 역할은 계획대로 돌고 기록마다 `review_path_changed`를 남긴다. 직접 경로로 계획한 세션과 다시 확인 작업을 지금은 발췌 경로를 고르는 노드가 이으면 그 작업은 `review_path_changed`로 실패한다.
 
 ### 직접 검토 세션
 

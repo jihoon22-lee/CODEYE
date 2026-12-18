@@ -299,12 +299,13 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 }
 
 // readVersion reads the release of the attempt's OpenCode when its review
-// path is auto (opencode.DirectReviewChoice needs it): the kept copy's
+// path is auto, the default (opencode.DirectReviewChoice needs it): the
+// release of the executable the calls use, that is the kept copy's
 // recorded release, else the release read from the executable once per
 // worker. Called with c.mu held, before the attempt's source is acquired,
 // never while a plan is made.
 func (c *instanceModelCaller) readVersion() {
-	if c.caller.ReviewPath != opencode.ReviewPathAuto || c.caller.Executable == "" {
+	if opencode.NormalReviewPath(c.caller.ReviewPath) != "" || c.caller.Executable == "" {
 		return
 	}
 	if c.copy != nil && c.caller.Executable == c.copy.Path && c.copy.Version != "" {
@@ -336,7 +337,7 @@ func (c *instanceModelCaller) ReviewPath(scratch string) opencode.PathChoice {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if scratch != c.scratch {
-		return opencode.DirectReviewChoice(opencode.Config{}, "")
+		return opencode.DirectReviewChoice(opencode.Config{ReviewPath: opencode.ReviewPathExcerpt}, "")
 	}
 	return opencode.DirectReviewChoice(c.caller, c.version)
 }

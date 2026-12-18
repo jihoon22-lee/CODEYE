@@ -281,7 +281,7 @@ type ResolvedModel struct {
 	// and the others; all off by default).
 	Review opencode.ReviewOptions
 	// ReviewPath is agent.model.review_path as opencode.Config holds it
-	// (opencode.NormalReviewPath: excerpt, the default, is "").
+	// (opencode.NormalReviewPath: auto, the default, is "").
 	ReviewPath string
 	// RecheckStaticOff is agent.model.recheck_static_off.
 	RecheckStaticOff bool

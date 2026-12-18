@@ -97,8 +97,8 @@ type Config struct {
 	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.
 	ModelReviewOptions opencode.ReviewOptions
 	// ModelReviewPath is the review path (--model-review-path,
-	// docs/REVIEW.md#검토-경로) as opencode.Config holds it: "" (excerpt),
-	// direct or auto.
+	// docs/REVIEW.md#검토-경로) as opencode.Config holds it: "" (auto, the
+	// default), excerpt or direct.
 	ModelReviewPath string
 	// ModelRecheckStaticOff turns off the direct path's recheck of the
 	// static analysis results (--model-recheck-static-off).

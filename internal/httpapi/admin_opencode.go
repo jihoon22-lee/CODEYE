@@ -60,7 +60,7 @@ type OpenCodeSettings struct {
 	// changed by this API.
 	ReviewOptions []string `json:"review_options,omitempty"`
 	// ReviewPath is agent.model.review_path (docs/REVIEW.md#검토-경로):
-	// direct or auto; absent for the excerpt path, the default. Shown and
+	// excerpt or direct; absent for auto, the default. Shown and
 	// not changed by this API.
 	ReviewPath string `json:"review_path,omitempty"`
 	// RecheckStaticOff is agent.model.recheck_static_off

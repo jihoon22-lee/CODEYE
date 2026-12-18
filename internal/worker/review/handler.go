@@ -370,9 +370,17 @@ func (s *roleStage) begin(upstream []record.Upstream) *analysis.TaskResult {
 		ReviewOptions: s.optionNames()}
 	switch choice, sc := s.h.pathChoice(s.j); {
 	case sc != nil && choice.Direct():
-		// The direct path was chosen but Plan found nothing a session could
-		// read and planned these roles: the record says so.
-		s.rec.Limitations = addLim(s.rec.Limitations, reasonPathNoSession)
+		// The direct path is chosen now but the plan holds these roles. If
+		// the snapshot has something a session could read, the plan was made
+		// on the excerpt path before the path changed (a run resumed after an
+		// upgrade or a settings change): the roles run as planned and the
+		// record says the path changed. Otherwise Plan found nothing a
+		// session could read.
+		lim := reasonPathNoSession
+		if layout, err := sessionLayout(s.ctx, s.j, s.h.secondary()); err == nil && len(layout.sessions) > 0 {
+			lim = reasonReviewPathChanged
+		}
+		s.rec.Limitations = addLim(s.rec.Limitations, lim)
 	case sc != nil && choice.Setting == opencode.ReviewPathAuto:
 		// auto chose the excerpt path: the record says why.
 		s.rec.Limitations = addLim(s.rec.Limitations, choice.Reason)

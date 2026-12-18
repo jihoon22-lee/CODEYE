@@ -156,7 +156,7 @@ type Hello struct {
 	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
 	ModelReviewOptions []string `json:"model_review_options,omitempty"`
 	// ModelReviewPath is the review path (codeye agent --model-review-path;
-	// docs/REVIEW.md#검토-경로): direct or auto; absent: the excerpt path.
+	// docs/REVIEW.md#검토-경로): excerpt or direct; absent: auto, the default.
 	ModelReviewPath string `json:"model_review_path,omitempty"`
 	// ModelRecheckStaticOff turns off the direct path's recheck of the
 	// static analysis results (codeye agent --model-recheck-static-off;

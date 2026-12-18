@@ -94,7 +94,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
 	modelMap := fs.Bool("model-repository-map", false, "")
 	modelSupplements := fs.Bool("model-review-supplements", false, "")
-	// The review path (docs/REVIEW.md#검토-경로): excerpt, direct or auto.
+	// The review path (docs/REVIEW.md#검토-경로): auto (the default), excerpt or direct.
 	modelReviewPath := fs.String("model-review-path", "", "")
 	// The direct path's recheck of static analysis results
 	// (docs/REVIEW.md#정적-분석-결과-다시-확인): on unless turned off.
@@ -439,8 +439,8 @@ func checkHelloOptions(h *workerproto.Hello) error {
 	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
 		return fmt.Errorf("hello model_review_options: %w", err)
 	}
-	if h.ModelReviewPath == opencode.ReviewPathExcerpt || !opencode.ValidReviewPath(h.ModelReviewPath) {
-		return fmt.Errorf("hello model_review_path: %q is not direct or auto", h.ModelReviewPath)
+	if h.ModelReviewPath == opencode.ReviewPathAuto || !opencode.ValidReviewPath(h.ModelReviewPath) {
+		return fmt.Errorf("hello model_review_path: %q is not excerpt or direct", h.ModelReviewPath)
 	}
 	return nil
 }
