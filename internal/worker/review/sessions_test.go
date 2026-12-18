@@ -564,8 +564,9 @@ func TestDirectRunReport(t *testing.T) {
 // time limit and its follow-up); CODEYE_UPDATE_EXAMPLES=1 rewrites it.
 func TestSessionRecordExample(t *testing.T) {
 	j := modulesJob(t, nil)
-	j.RunID, j.AttemptID = "0195f3a0-0000-7000-8000-000000000f11", "0195f3a0-0000-7000-8000-000000000f12"
-	pinExampleSnapshot(t, &j)
+	// A fixed snapshot digest, as the stage record examples use: the
+	// fixture manifest's own digest differs between operating systems.
+	j.Snapshot.Digest, j.RunID, j.AttemptID = exampleSnapshot, "0195f3a0-0000-7000-8000-000000000f11", "0195f3a0-0000-7000-8000-000000000f12"
 	first := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
 		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
 		tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))

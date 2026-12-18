@@ -4,7 +4,7 @@
     "id": "review",
     "version": "2.16.0"
   },
-  "snapshot_manifest_digest": "789ee42808b86d981d379efccbce3b62931f9ad8ee20d11ffdb58e873885f8c4",
+  "snapshot_manifest_digest": "6666666666666666666666666666666666666666666666666666666666666666",
   "run_id": "0195f3a0-0000-7000-8000-000000000f11",
   "attempt_id": "0195f3a0-0000-7000-8000-000000000f12",
   "stage": "session",
@@ -100,8 +100,8 @@
       "over_budget": 0,
       "bytes": 531,
       "files_read": 1,
-      "tool_calls_sha256": "d47989fd5b4cef39230c40c61997ab285a7e16df5b2ab6eeba181c4a7ad6f708",
-      "log_sha256": "a1a63ecbb9e6a1c79c2c416f280fe97c2f8888469f5e85151f7ac1158b35e7b7"
+      "tool_calls_sha256": "f25b91b1b89afd2aa62c45049365058499fec5f15b3b91b6b64d7960dadf50bc",
+      "log_sha256": "3c335b5c1896837e3b25f4d13f9be8dc3cb018ae7563db08956bb7982874b9ae"
     },
     "findings": [
       {
