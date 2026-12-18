@@ -152,10 +152,14 @@ def area_reference_counts(report: dict) -> tuple[int, dict]:
 AI_REVIEW_OPTIONAL_SINCE = 39
 NOT_REQUESTED_SKIPS = {"model_source_not_approved", "dependency_failed", "no_review_scope", "no_documents", "documents_not_selected",
                        "no_environment_gap", "no_tool_observations", "leads_not_offered", "no_leads", "no_leads_resolved",
-                       "leads_replaced_by_exploration", "no_candidates_to_verify", "role_not_planned"}
+                       "leads_replaced_by_exploration"}
 
 
-def review_not_requested(tasks: list) -> bool:
+def review_not_requested(tasks: list, calls: list = ()) -> bool:
+    """report.reviewNotRequested: no sent call (a request digest), and the review rows end for want of a
+    model or of the source approval, or as their consequence."""
+    if any(c.get("request_sha256") for c in calls):
+        return False
     cause = False
     for task in tasks:
         if not task["key"].startswith("review.") or task["key"] == "review.scope":
@@ -185,7 +189,8 @@ def check_required_work(report: dict) -> bool:
     is missing."""
     not_requested = not_requested_rule(report)
     if int(report["builder"]["version"]) >= AI_REVIEW_OPTIONAL_SINCE and ai_review_status(report) in ("not_requested", "not_performed"):
-        ensure(not_requested == review_not_requested(report["tasks"]), "AI review not_requested does not follow the review tasks")
+        calls = report["coverage"].get("review_calls") or []
+        ensure(not_requested == review_not_requested(report["tasks"], calls), "AI review not_requested does not follow the review tasks and calls")
     missing_required = any(task["required_for_verdict"] and task["status"] != "succeeded"
                            and not (not_requested and task["key"].startswith("review.")) for task in report["tasks"])
     ensure(not (report["status"] == "completed" and missing_required), "Completed report has incomplete required work")

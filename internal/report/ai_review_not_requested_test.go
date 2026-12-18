@@ -272,3 +272,32 @@ func TestNotRequestedStoredExample(t *testing.T) {
 		t.Fatalf("stored example: %v %s %s", err, stored.Status, stored.Coverage.AIReview.Status)
 	}
 }
+
+// TC-1523: a review call that went out makes the AI review requested
+// whatever the task rows say: the rule needs zero sent calls, so a run whose
+// rows look like "no model" but that sent a call is partial, and a stored
+// not_requested report listing a sent call is rejected.
+func TestSentCallIsARequestedReview(t *testing.T) {
+	str := func(s string) *string { return &s }
+	states := map[string]*taskState{
+		"review.investigate": {facts: TaskFacts{Key: "review.investigate", Status: "unsupported", Reason: str("model_not_configured"), Required: true}},
+		"review.verify":      {facts: TaskFacts{Key: "review.verify", Status: "skipped_policy", Reason: str("dependency_failed"), Required: true}},
+	}
+	if got := decideAIReview(states, nil); got.Status != AIReviewNotRequested {
+		t.Fatalf("no call: %s", got.Status)
+	}
+	sent := []ReviewCall{{Role: "investigate", RequestDigest: strings.Repeat("a", 64), Outcome: "model_unavailable"}}
+	got := decideAIReview(states, sent)
+	if got.Status != AIReviewNotPerformed || decideStatus("", true, false, got.Status) != StatusPartial {
+		t.Fatalf("sent call: %s", got.Status)
+	}
+	// A call that was never sent (no request digest) changes nothing.
+	if got := decideAIReview(states, []ReviewCall{{Role: "investigate", Outcome: "model_not_configured"}}); got.Status != AIReviewNotRequested {
+		t.Fatalf("unsent call: %s", got.Status)
+	}
+	r := build(t, reviewRun(t, noModelRows("model_not_configured")...).in, mustRegistry(t))
+	r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: "investigate", TaskKey: "review.investigate", RequestDigest: strings.Repeat("a", 64), Outcome: "model_unavailable"})
+	if err := ValidateStored(r); err == nil || !strings.Contains(err.Error(), "not_requested") {
+		t.Fatalf("a completed not_requested report with a sent call: %v", err)
+	}
+}

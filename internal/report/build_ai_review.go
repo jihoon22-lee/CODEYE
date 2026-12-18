@@ -162,17 +162,20 @@ var (
 		// source, never from a model call.
 		"dependency_failed": true, "no_review_scope": true, "no_documents": true, "documents_not_selected": true,
 		"no_environment_gap": true, "no_tool_observations": true, "leads_not_offered": true, "no_leads": true,
-		"no_leads_resolved": true, "leads_replaced_by_exploration": true, "no_candidates_to_verify": true, "role_not_planned": true,
+		"no_leads_resolved": true, "leads_replaced_by_exploration": true,
 	}
 )
 
-// reviewNotRequested reports a run whose AI review was not requested: one
-// review task at least ended for want of a model or of the source approval,
-// and every review task but review.scope (which reads no model) ended
-// unsupported for want of a model or was skipped for one of those reasons
-// or as their consequence. Such tasks send no call. tasks are the run's
-// task rows: key, status, reason.
-func reviewNotRequested(tasks []Task) bool {
+// reviewNotRequested reports a run whose AI review was not requested: no
+// review call was sent (sent: a call with a request digest), one review task
+// at least ended for want of a model or of the source approval, and every
+// review task but review.scope (which reads no model) ended unsupported for
+// want of a model or was skipped for one of those reasons or as their
+// consequence. tasks are the run's task rows: key, status, reason.
+func reviewNotRequested(tasks []Task, sent bool) bool {
+	if sent {
+		return false
+	}
 	cause := false
 	for _, t := range tasks {
 		if !strings.HasPrefix(t.Key, "review.") || t.Key == record.TaskScope {
@@ -191,13 +194,19 @@ func reviewNotRequested(tasks []Task) bool {
 	return cause
 }
 
-// reviewNotRequestedIn is reviewNotRequested of the task states.
-func reviewNotRequestedIn(states map[string]*taskState) bool {
+// reviewNotRequestedIn is reviewNotRequested of the task states: a call is
+// sent when the report lists one (calls) or any decoded review record of the
+// attempt, accepted or set aside, holds one.
+func reviewNotRequestedIn(states map[string]*taskState, calls []ReviewCall) bool {
+	sent := modelRequested(calls)
 	tasks := make([]Task, 0, len(states))
 	for k, st := range states {
 		tasks = append(tasks, Task{Key: k, Status: st.facts.Status, Reason: st.facts.Reason})
+		if st.reviewResult != nil && st.reviewResult.Record != nil {
+			sent = sent || slices.ContainsFunc(st.reviewResult.Record.Calls, func(c record.Call) bool { return c.RequestDigest != "" })
+		}
 	}
-	return reviewNotRequested(tasks)
+	return reviewNotRequested(tasks, sent)
 }
 
 // reviewNotRequestedRule reports a report whose rules read not_requested as
@@ -206,7 +215,7 @@ func reviewNotRequestedRule(r Report) bool {
 	return r.Coverage.AIReview.Status == AIReviewNotRequested && builderAtLeast(r.Builder.Version, AIReviewOptionalSince)
 }
 
-func decideAIReview(states map[string]*taskState) AIReview {
+func decideAIReview(states map[string]*taskState, calls []ReviewCall) AIReview {
 	out := AIReview{RequiredTasks: []AIReviewTask{}}
 	required, optional := requiredReviewKeys(states)
 	accepted, planned := 0, 0
@@ -228,7 +237,7 @@ func decideAIReview(states map[string]*taskState) AIReview {
 	switch {
 	case len(required) > 0 && accepted == len(required):
 		out.Status = AIReviewPerformed
-	case accepted == 0 && reviewNotRequestedIn(states):
+	case accepted == 0 && reviewNotRequestedIn(states, calls):
 		out.Status = AIReviewNotRequested
 	case accepted > 0:
 		out.Status, out.Reason = AIReviewPartial, reason("required_review_incomplete")

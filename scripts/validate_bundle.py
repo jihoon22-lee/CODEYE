@@ -224,6 +224,9 @@ def main() -> None:
     next(t for t in bad["tasks"] if t["key"] == "review.investigate").update(status="failed", reason="model_unavailable")
     expect_invalid("failed AI review in a completed not-requested report", check_required_work, bad)
     bad = copy.deepcopy(not_requested)
+    bad["coverage"].setdefault("review_calls", []).append({"role": "investigate", "task_key": "review.investigate", "request_sha256": "a" * 64, "outcome": "model_unavailable"})
+    expect_invalid("completed not-requested report with a sent review call", check_required_work, bad)
+    bad = copy.deepcopy(not_requested)
     bad["builder"]["version"] = "38"
     expect_invalid("completed builder-38 report without a performed AI review", check_required_work, bad)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")

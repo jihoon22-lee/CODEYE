@@ -480,7 +480,8 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 
 **AI 검토를 요청하지 않은 실행(생성기 39부터, [A181](DECISIONS.md)).** AI 코드 검토는 분석의 선택 부분이다.
 - 노드에 모델이 없거나(`model_not_configured`) 소스를 모델에 보내도록 승인하지 않은(`model_source_not_approved`) 실행은 AI 검토가 `not_requested`이고 사유는 없다.
-  - 조건: 검토 task(`review.scope` 제외)가 모두 이 두 사유로 끝났거나 그 결과로 생략됐다(`dependency_failed`, `no_review_scope` 같은 생략). 그런 task는 호출을 보내지 않는다.
+  - 조건: 검토 task(`review.scope` 제외)가 모두 이 두 사유로 끝났거나 그 결과로 생략됐고(`dependency_failed`, `no_review_scope` 같은 생략), 보낸 검토 호출(요청 digest가 있는 호출)이 하나도 없다. 보낸 호출이 하나라도 있으면 요청한 검토이고 `partial`이다.
+  - 보고서는 게시한 attempt의 산출물만 읽는다. lease를 잃은 앞 attempt가 보낸 호출은 `coverage.review_calls`에 없다.
   - 프로젝트가 AI 검토를 끈 경우와 노드가 소스 root를 허가하지 않은 경우는 사유가 같아 구별하지 않는다. 둘 다 요청하지 않음이다.
 - 그 실행의 검토 task는 필수 작업으로 세지 않는다. `required_task_not_succeeded`와 `ai_review_not_performed`가 그 task 때문에 남지 않고, 다른 원인이 없으면 보고서는 `completed`다. task 행과 `coverage.ai_review.required_tasks`는 저장된 사실(`required_for_verdict`, 상태, 사유) 그대로다.
 - `completed` 보고서의 결론은 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 도구 결과를 검토하지 않으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단은 그대로 보류다. `partial` 보고서의 결론 규칙은 전과 같다.

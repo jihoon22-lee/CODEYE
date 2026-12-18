@@ -163,7 +163,7 @@ func TestWorkflowReviewDecoderAndOlderBuilder(t *testing.T) {
 func compose(states map[string]*taskState, r Report) (Report, AIReview, []string) {
 	lim := newSet()
 	composeReviews(&r, states, lim)
-	return r, decideAIReview(states), lim.list()
+	return r, decideAIReview(states, r.Coverage.ReviewCalls), lim.list()
 }
 
 func taskKeys(l []AIReviewTask) []string {
@@ -246,7 +246,7 @@ func TestNoRequiredReviewTaskIsNotPerformed(t *testing.T) {
 		"review.environment": {facts: TaskFacts{Key: "review.environment", Status: "skipped_policy", Reason: &no}},
 		"review.interpret":   {facts: TaskFacts{Key: "review.interpret", Status: "succeeded"}, review: true},
 	}
-	ai := decideAIReview(states)
+	ai := decideAIReview(states, nil)
 	if ai.Status != AIReviewNotPerformed || ai.Reason == nil || *ai.Reason != "review_tasks_not_planned" || len(ai.RequiredTasks) != 0 || len(ai.OptionalTasks) != 2 {
 		t.Fatalf("%+v", ai)
 	}
@@ -255,7 +255,7 @@ func TestNoRequiredReviewTaskIsNotPerformed(t *testing.T) {
 	}
 	// A required role that was skipped is not accepted.
 	states["review.verify"] = &taskState{facts: TaskFacts{Key: "review.verify", Status: "skipped_policy", Required: true}}
-	if ai = decideAIReview(states); ai.Status != AIReviewNotPerformed || ai.RequiredTasks[0].Result != "skipped" {
+	if ai = decideAIReview(states, nil); ai.Status != AIReviewNotPerformed || ai.RequiredTasks[0].Result != "skipped" {
 		t.Fatalf("%+v", ai)
 	}
 }

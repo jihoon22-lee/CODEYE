@@ -118,7 +118,7 @@ func validateReport(r Report, x *rules) error {
 	// From builder AIReviewOptionalSince not_requested is decided from the
 	// review task rows, and those rows are then not required work (A181).
 	notRequested := reviewNotRequestedRule(r)
-	if builderAtLeast(r.Builder.Version, AIReviewOptionalSince) && notRequested != reviewNotRequested(r.Tasks) &&
+	if builderAtLeast(r.Builder.Version, AIReviewOptionalSince) && notRequested != reviewNotRequested(r.Tasks, sentReviewCalls(r) > 0) &&
 		(notRequested || r.Coverage.AIReview.Status == AIReviewNotPerformed) {
 		return invalidf("ai_review not_requested does not follow the review tasks")
 	}

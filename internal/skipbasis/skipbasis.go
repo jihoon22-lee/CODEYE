@@ -12,6 +12,7 @@ package skipbasis
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -260,13 +261,21 @@ func TaskGap(status, reason string) bool {
 // rejected, accepted but incomplete) is not repeatable.
 var gapResults = map[string]bool{"not_planned": true, "skipped": true, "not_succeeded": true}
 
+// aiReviewOptionalSince is report.AIReviewOptionalSince (this package does
+// not import the report builder).
+const aiReviewOptionalSince = 39
+
 // reportGaps are the parts of a stored report that say why it is partial.
 type reportGaps struct {
 	Status      string   `json:"status"`
 	Limitations []string `json:"limitations"`
-	Coverage    struct {
+	Builder     struct {
+		Version string `json:"version"`
+	} `json:"builder"`
+	Coverage struct {
 		TestStatus string `json:"test_status"`
 		AIReview   struct {
+			Status        string       `json:"status"`
 			RequiredTasks []reviewTask `json:"required_tasks"`
 			OptionalTasks []reviewTask `json:"optional_tasks"`
 		} `json:"ai_review"`
@@ -302,7 +311,19 @@ func Report(status string, body []byte) (bool, string) {
 			return false, "limitation:" + base(l)
 		}
 	}
+	// A run that did not ask for an AI review (report builder 39 on,
+	// docs/DECISIONS.md A181): its review rows ended for want of a model or
+	// of the source approval, or were skipped behind those rows
+	// (dependency_failed). The model settings and the project's choices are
+	// in the key, so the same inputs end them the same way.
+	notRequested := false
+	if v, err := strconv.Atoi(r.Builder.Version); err == nil && v >= aiReviewOptionalSince && r.Coverage.AIReview.Status == "not_requested" {
+		notRequested = true
+	}
 	for _, list := range [][]reviewTask{r.Coverage.AIReview.RequiredTasks, r.Coverage.AIReview.OptionalTasks} {
+		if notRequested {
+			break
+		}
 		for _, t := range list {
 			if t.Result == "accepted" {
 				continue

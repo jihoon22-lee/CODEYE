@@ -422,7 +422,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 		}
 	}
 
-	r.Coverage.AIReview = decideAIReview(states)
+	r.Coverage.AIReview = decideAIReview(states, r.Coverage.ReviewCalls)
 	if x := reviewOptionCounts(states); x != nil {
 		r.Coverage.AIReview.ReviewOptions, r.reviewOptions = x.Options, x
 	}
