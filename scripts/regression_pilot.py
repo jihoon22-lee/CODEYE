@@ -384,7 +384,7 @@ DEFAULT_MAX_CALLS = 99
 
 
 # Every review record schema version (schemas/review-record.schema.json).
-RECORD_VERSIONS = ("0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
+RECORD_VERSIONS = ("0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10")
 
 
 def _kept_docs(directory):

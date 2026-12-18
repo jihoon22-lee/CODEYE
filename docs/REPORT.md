@@ -504,7 +504,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 |---|---|
 | `performed` | 필수 검토 task가 하나 이상이고 모두 수락됐다. |
 | `partial` | 일부만 수락됐다(`reason: required_review_incomplete`). |
-| `not_performed` | 필수 검토 task가 계획되지 않았거나(`review_tasks_not_planned`) 수락된 것이 없다(`review_results_not_accepted`). |
+| `not_performed` | 필수 검토 task가 계획되지 않았거나(`review_tasks_not_planned`) 수락된 것이 없다(`review_results_not_accepted`). 직접 경로의 세션만 있는 실행은 이유가 `direct_review_not_shown`이고 같은 제한을 싣는다. 이 빌더는 세션의 후보를 아직 보여 주지 않는다([직접 검토 세션](REVIEW.md#직접-검토-세션)). |
 | `not_requested` | 생성기 39부터: 이 실행은 AI 검토를 요청하지 않았다(모델 없음 또는 소스 미승인, 위 조건). 사유는 없다. 생성기 38 이하는 쓰지 않았다. |
 
 필수 역할은 계획에서 정한다. `required_for_verdict`인 `review.*` task가 필수이고, 나머지는 `optional_tasks`에 결과·사유와 함께 적으며 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없고 AI 검토는 `not_performed`(`review_tasks_not_planned`)다. task별 `result`는 `accepted`, `accepted_incomplete`(일부 후보만 판정한 verify), `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`(정책 생략)다.

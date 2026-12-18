@@ -1,6 +1,9 @@
 package report
 
 import (
+	"encoding/json"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -40,4 +43,26 @@ func directSessions(states map[string]*taskState) bool {
 		}
 	}
 	return false
+}
+
+// SessionLogDecoder reads the tool log of a direct review session
+// (explore.SessionLogMediaType) attached to its session task. This builder
+// shows nothing of it; it checks that the log is the session task's and
+// well formed, so the artifact is not reported unrecognized.
+type SessionLogDecoder struct{}
+
+func (SessionLogDecoder) Key() DecoderKey {
+	return DecoderKey{MediaType: explore.SessionLogMediaType, SchemaVersion: explore.SessionLogSchema}
+}
+
+func (SessionLogDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
+	if _, ok := record.SessionTask(ctx.Task.Key); !ok || art.Role != "other" || ctx.Task.Required {
+		return Contribution{}, invalidf("session log attached to unexpected task or role")
+	}
+	var doc explore.SessionLog
+	if err := json.Unmarshal(body, &doc); err != nil || doc.SchemaVersion != explore.SessionLogSchema || doc.Calls == nil ||
+		(doc.Digest != "" && !hex64.MatchString(doc.Digest)) {
+		return Contribution{}, invalidf("session log")
+	}
+	return Contribution{}, nil
 }

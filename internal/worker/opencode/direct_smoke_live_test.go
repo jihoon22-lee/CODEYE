@@ -171,7 +171,7 @@ func TestLiveDirectReviewSmoke(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		state, err := explore.NewSession(explore.Profile{Timeout: limit, WrapUpNote: wrap, Dir: dir, SearchFiles: len(source.files) + 1})
+		state, err := explore.NewSession(explore.Profile{Timeout: limit, WrapUpNote: wrap, Dir: dir, OfferSubmit: true, SearchFiles: len(source.files) + 1})
 		if err != nil {
 			t.Fatal(err)
 		}

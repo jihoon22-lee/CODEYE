@@ -105,15 +105,19 @@ func DirectReviewChoice(cfg Config, version string) PathChoice {
 	if releaseMajor(version) < serverGeneration {
 		return excerpt(PathOpenCodeUnsupported, fmt.Sprintf("OpenCode %s: sessions were verified with %d.x only", version, serverGeneration))
 	}
-	if p, _ := cfg.nativeProvider(); p != nil && !executor.ToolCallVerifiedOn(p, true) {
-		return excerpt(PathToolsNotVerified, "tool calls of the OpenCode configuration file's provider were not verified")
+	if cfg.ConfigFile != "" {
+		// The provider entry decides; a file whose entry cannot be read
+		// is not one whose tool calls were verified.
+		p, err := cfg.nativeProvider()
+		if err != nil || p == nil || !executor.ToolCallVerifiedOn(p, true) {
+			return excerpt(PathToolsNotVerified, "tool calls of the OpenCode configuration file's provider were not verified")
+		}
 	}
 	return PathChoice{Setting: setting, Path: ReviewPathDirect, Reason: PathToolsVerified}
 }
 
 // nativeProvider is the provider entry of cfg's OpenCode configuration file
-// as read without its key (nil without a configuration file or when it
-// cannot be read: the session's own call then names the reason).
+// as read without its key.
 func (cfg Config) nativeProvider() (*executor.ModelProvider, error) {
 	if cfg.ConfigFile == "" {
 		return nil, nil

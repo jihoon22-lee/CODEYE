@@ -20,6 +20,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -649,7 +650,7 @@ func setModelRoles(hello *workerproto.Hello, cfg Config) {
 	hello.ModelCopyUnused = cfg.ModelCopyUnused
 	hello.ModelOpenCodeLogin, hello.ModelOpenCodeDataDir, hello.ModelOpenCodeHome = cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir, cfg.ModelOpenCodeHome
 	hello.ModelReviewOptions = cfg.ModelReviewOptions.Names()
-	hello.ModelReviewPath = cfg.ModelReviewPath
+	hello.ModelReviewPath = opencode.NormalReviewPath(cfg.ModelReviewPath)
 	if b := cfg.ModelExploreBudget; b != (explore.Budget{}) {
 		hello.ModelExploreBudget = &workerproto.ExploreBudget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
 	}

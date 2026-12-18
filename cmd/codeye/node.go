@@ -435,6 +435,9 @@ func checkHelloOptions(h *workerproto.Hello) error {
 	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
 		return fmt.Errorf("hello model_review_options: %w", err)
 	}
+	if h.ModelReviewPath == opencode.ReviewPathExcerpt || !opencode.ValidReviewPath(h.ModelReviewPath) {
+		return fmt.Errorf("hello model_review_path: %q is not direct or auto", h.ModelReviewPath)
+	}
 	return nil
 }
 

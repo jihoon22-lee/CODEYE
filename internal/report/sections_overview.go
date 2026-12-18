@@ -203,7 +203,12 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 	}
 	if cr := r.CodeReview; cr != nil {
 		if len(cr.Roles) == 0 {
-			add(SectionCodeReview, "review_tasks_not_planned", nil, nil)
+			reason := "review_tasks_not_planned"
+			if ai := r.Coverage.AIReview.Reason; ai != nil && *ai == record.LimDirectReviewNotShown {
+				// The direct path's sessions ran; this builder does not show them.
+				reason = record.LimDirectReviewNotShown
+			}
+			add(SectionCodeReview, reason, nil, nil)
 		}
 		for _, t := range cr.Roles {
 			if t.Result == "accepted" || (t.Reason != nil && domain.SkipKeepsStage(*t.Reason)) {

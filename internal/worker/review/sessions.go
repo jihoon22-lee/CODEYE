@@ -97,8 +97,9 @@ func (h Handler) planSessions(j analysis.Job, plan []analysis.TaskSpec) []analys
 	return plan
 }
 
-// sessionLayout is the run's sessions: two plain sessions, one more per
-// sessionLinesPerExtra lines of shipped code, and the document comparison
+// sessionLayout is the run's sessions: two plain sessions, one more for
+// each full sessionLinesPerExtra lines of shipped code past the first
+// sessionLinesPerExtra, and the document comparison
 // when the snapshot has eligible documents, at most record.MaxSessions in
 // all; none without eligible source. Each plain session starts at other
 // areas: the directories of shipped code ranked by their lines, dealt out
@@ -112,7 +113,7 @@ func sessionLayout(j analysis.Job, rule record.SecondaryRule) []sessionPlan {
 	}
 	areas, total := shippedAreas(j, groups)
 	docs := len(discovery.EligibleDocuments(j.Snapshot.Manifest, j.Scope)) > 0
-	plain := sessionPlain + total/sessionLinesPerExtra
+	plain := sessionPlain + max(0, total-sessionLinesPerExtra)/sessionLinesPerExtra
 	limit := record.MaxSessions
 	if docs {
 		limit--
@@ -214,8 +215,12 @@ type sessionAttempt struct {
 	replies []opencode.Reply
 	steps   []string
 	// sent is the bytes of each message's text.
-	sent    []int
-	cleanup executor.Cleanup
+	sent []int
+	// earlier are the messages of the session a retry replaced.
+	earlier      []opencode.Reply
+	earlierSteps []string
+	earlierSent  []int
+	cleanup      executor.Cleanup
 	// early: the first message ended for the provider and nothing came back
 	// (no text, no token, no tool call).
 	early bool
@@ -281,7 +286,11 @@ func (s *roleStage) sessionTask(slot string) analysis.TaskResult {
 		// already holds as failing (A136) ends the retry at once.
 		s.rec.Limitations = addLim(s.rec.Limitations, record.LimSessionRetried)
 		s.rec.Session.Retried = true
-		run = s.runSession(sc, src, filepath.Join(dir, "retry"), msg, wrap, follow, record.StepRetry, record.StepRetryFollowup)
+		retry := s.runSession(sc, src, filepath.Join(dir, "retry"), msg, wrap, follow, record.StepRetry, record.StepRetryFollowup)
+		// The record keeps both sessions' messages; the outcome is the
+		// new session's.
+		retry.earlier, retry.earlierSteps, retry.earlierSent = run.replies, run.steps, run.sent
+		run = retry
 	}
 	return s.concludeSession(run, src)
 }
@@ -293,7 +302,7 @@ func (s *roleStage) runSession(sc SessionCaller, src *exploreSource, dir, msg, w
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return out
 	}
-	state, err := explore.NewSession(explore.Profile{Timeout: SessionTime, WrapUpNote: wrap, Dir: dir})
+	state, err := explore.NewSession(explore.Profile{Timeout: SessionTime, WrapUpNote: wrap, Dir: dir, OfferSubmit: true})
 	if err != nil {
 		return out
 	}
@@ -329,13 +338,14 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 	sess := s.rec.Session
 	var tokens record.Usage
 	counted := false
-	for i, r := range run.replies {
+	replies, steps, sent := append(slices.Clone(run.earlier), run.replies...), append(slices.Clone(run.earlierSteps), run.steps...), append(slices.Clone(run.earlierSent), run.sent...)
+	for i, r := range replies {
 		s.rec.Limitations = noteVersion(s.rec.Limitations, r)
 		call := record.Call{Role: record.StageSession, Model: r.Model, Effort: r.Effort, Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 			PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: r.RequestDigest, Usage: usage(r.Usage), Attempt: len(s.rec.Calls) + 1,
-			Outcome: callAccepted, OutputErrors: []string{}, SessionStep: run.steps[i]}
+			Outcome: callAccepted, OutputErrors: []string{}, SessionStep: steps[i]}
 		if r.RequestDigest != "" {
-			call.RequestBytes = run.sent[i]
+			call.RequestBytes = sent[i]
 		}
 		if r.Reason != "" {
 			call.Outcome = r.Reason

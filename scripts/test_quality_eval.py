@@ -443,6 +443,18 @@ class DirectModelRunTests(unittest.TestCase):
         self.assertEqual(self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CONFIG_FILE=self.config), explorers)["model"],
                          "local/Local LLM")
 
+    def test_review_path_variable(self):
+        # CODEYE_PILOT_REVIEW_PATH becomes the agents' --model-review-path through the function
+        # the relay mode uses; excerpt, the default, passes nothing; another value stops the run.
+        import quality_eval
+        budget, timeout = self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "direct"})
+        args = quality_eval.agent_setting_args(budget, timeout)
+        self.assertEqual(args[args.index("--model-review-path") + 1], "direct")
+        budget, timeout = self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "excerpt"})
+        self.assertNotIn("--model-review-path", quality_eval.agent_setting_args(budget, timeout))
+        with self.assertRaises(SystemExit):
+            self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "sideways"})
+
     def test_direct_reading_with_a_credential_file_names_the_product_rule(self):
         with self.assertRaises(SystemExit) as stop:
             self.pilot.direct_model(self.env(CODEYE_PILOT_DIRECT_CREDENTIAL_FILE=self.credential), ("investigate",))
@@ -578,13 +590,14 @@ class RegressionPilotCoverageTests(unittest.TestCase):
     def test_kept_records_of_every_schema_version(self):
         # A kept record of any schema version counts; current records are 0.7
         # (whole run, slices), 0.8 (diagnostic triage) and 0.9 (investigations
-        # that name leads, lead follow-ups).
+        # that name leads, lead follow-ups) and 0.10 (direct review sessions).
         schema = json.loads((SCRIPTS.parent / "schemas/review-record.schema.json").read_text())
-        self.assertEqual(list(self.rp.RECORD_VERSIONS), schema["$defs"]["record"]["properties"]["schema_version"]["enum"])
-        for version, name in (("0.7", "investigate.s001"), ("0.8", "triage.t001"), ("0.9", "leads.s001")):
+        versions = schema["$defs"]["excerpt_record"]["properties"]["schema_version"]["enum"] + [schema["$defs"]["session_record"]["properties"]["schema_version"]["const"]]
+        self.assertEqual(list(self.rp.RECORD_VERSIONS), versions)
+        for version, name in (("0.7", "investigate.s001"), ("0.8", "triage.t001"), ("0.9", "leads.s001"), ("0.10", "session.d01")):
             (self.out / "pilot" / (name + ".json")).write_text(json.dumps({"schema_version": version, "stage": name.split(".")[0]}))
         records, _ = self.rp._kept_docs(self.out / "pilot")
-        self.assertEqual(sorted(r["schema_version"] for r in records), ["0.7", "0.8", "0.9"])
+        self.assertEqual(sorted(r["schema_version"] for r in records), ["0.10", "0.7", "0.8", "0.9"])
 
     def record(self, name, stage, files, calls, slice_key=None, line=1):
         doc = {"schema_version": "0.3" if slice_key else "0.2", "stage": stage, "calls": [{}] * calls,

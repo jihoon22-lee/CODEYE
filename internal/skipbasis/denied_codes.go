@@ -120,6 +120,10 @@ var DeniedByDefault = []string{
 	"secret_files_withheld", "secret_named_files_flagged", "secret_named_files_not_scanned", "secret_values_withheld", "seeded_from_operator_cache",
 	// A session message (docs/REVIEW.md#세션-호출): the session of the moment.
 	"session_closed", "session_lost", "session_opencode_changed", "session_opencode_unsupported",
+	// The direct review path (docs/REVIEW.md#직접-검토-세션).
+	"direct_review_not_shown", "review_input_unavailable", "review_path_changed",
+	"session_final_text_candidates", "session_no_result", "session_not_planned", "session_retried",
+	"session_time_limit", "session_tool_budget_spent", "session_tool_log_cut",
 	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",
