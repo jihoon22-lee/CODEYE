@@ -61,6 +61,25 @@ func failure(reply opencode.Reply) analysis.TaskResult {
 	return result(domain.TaskFailed, reply.Reason)
 }
 
+// sessionReply is a session message's reply as the stage reads it. A
+// message the provider stopped at its output cap ends with
+// opencode.ReasonStepOutputCap only when the controller reads that outcome
+// (analysis.Job.SessionCapStops, A196); for an earlier controller it is
+// model_output_incomplete, the outcome its record decoder knows, and the
+// stage reads it as before (no restart, no further try).
+func (s *roleStage) sessionReply(r opencode.Reply) opencode.Reply {
+	if r.Reason == opencode.ReasonStepOutputCap && !s.j.SessionCapStops {
+		r.Reason = "model_output_incomplete"
+	}
+	return r
+}
+
+// capStopRan reports a session message the provider stopped at its output
+// cap whose process was confirmed cleaned up (A196).
+func capStopRan(r opencode.Reply) bool {
+	return r.Reason == opencode.ReasonStepOutputCap && r.Cleanup == executor.CleanupConfirmed
+}
+
 // outputCapReached is the output cap a call record names: the cap the call
 // declared when the provider stopped it there, 0 otherwise (also when the
 // call declared none).
@@ -84,7 +103,9 @@ func noteVersion(lims []string, reply opencode.Reply) []string {
 	if reply.SettingNotApplied {
 		lims = addLim(lims, opencode.LimSettingNotApplied)
 	}
-	if reply.CapStopped() {
+	if reply.CapStopped() || reply.CappedSteps > 0 {
+		// A message that went on after steps the cap ended empty says so
+		// too, whatever its outcome (A196).
 		lims = addLim(lims, opencode.LimOutputCapReached)
 	}
 	if reply.CopyUnused {

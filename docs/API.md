@@ -264,6 +264,7 @@
 - 타입 검사에 실패한 패키지를 빼고 성공한 Go 분석기 작업(go vet·Staticcheck·errcheck)의 관찰 산출물에는 선택 필드 `coverage.units_not_analyzed`(`unit`·`path`·`scope` `package`·`test_files`·`reason`, 64개까지)가 들어간다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)). 보고서 공백은 한 항목에 한 줄로 코드 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject` `작업 key · 디렉터리`, `detail` 사유다. JS/TS 분석기(tsc·type-aware ESLint)는 저장소 안 파일을 찾지 못한 import마다 `scope` `import`(`unit` 지정자, `path` import한 파일, `reason` `module_not_found`)를 적고, 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](DECISIONS.md)).
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
 - 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`(`true`만 쓴다)가 있다. 작업의 handler가 자기 호출이 한도로 직접 끝냈고 결과 판단에 넣었다고 적은 실행이다. `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 붙고, `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다. 노드는 controller가 작업(claim 응답의 job)에 `limit_stops: true`를 실을 때만 이 필드를 쓴다. 없는 manifest는 이전과 같이 읽는다([결정 A195](DECISIONS.md)).
+- 검토 기록(`application/vnd.codeye.review+json`, 스키마 0.10)의 세션·다시 확인 호출은 공급자가 출력 상한에서 멈춘 메시지를 결과 `model_step_output_cap`과 선언한 상한 `output_cap`으로 적는다. 다시 확인 실행은 그런 메시지 뒤 셋째 시도를 할 수 있어 호출이 36개까지다. 보고서의 `coverage.review_calls[].output_cap`도 이 결과에서 허용된다. 노드는 controller가 작업에 `session_cap_stops: true`를 실을 때만 이렇게 쓰고, 표지가 없으면 그 메시지를 `model_output_incomplete`로 적고 셋째 시도를 하지 않는다([결정 A196](DECISIONS.md)).
 - Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
   - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다.
@@ -877,7 +878,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 **`GET /admin/opencode`.** [모델 설정](REVIEW.md#모델-설정)
 
 - 인증 파일 내용은 전달하지 않는다.
-- **설정 파일의 effort와 역할.** 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
+- **설정 파일의 effort와 역할.** 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`, 세션 역할 `session`·`recheck`은 `effort`·`output_tokens`만)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
 - **직접 읽기.** 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
 - **비교 후보 스위치.** 켰으면 그 이름의 정렬된 목록을 `review_options`로 싣는다([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)).
 - **검토 경로.** `agent.model.review_path`가 `direct`나 `auto`면 `review_path`로 싣는다. 기본인 발췌 경로(`excerpt`)면 생략한다. 읽기 전용이다([검토 경로](REVIEW.md#검토-경로)).

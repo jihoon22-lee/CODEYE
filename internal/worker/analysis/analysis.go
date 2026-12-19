@@ -66,6 +66,11 @@ type Job struct {
 	// checks or reports; analyzers never read the record itself (TC-1247).
 	ToolOptions   bool
 	MypyTypedPass bool
+	// SessionCapStops: the controller's report builder reads a session-role
+	// call recorded with the outcome model_step_output_cap and a recheck
+	// run tried a third time after one (A196). Without it the review
+	// handler reads such a call as model_output_incomplete, as before.
+	SessionCapStops bool
 	// AllowDependencyFetch lets the dependency tasks fetch the modules'
 	// third-party dependencies from their registries (the project's
 	// fetch_dependencies choice and the node operator's switch,

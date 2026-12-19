@@ -178,7 +178,8 @@ type Call struct {
 	// the setting existed read.
 	Effort string `json:"effort,omitempty"`
 	// OutputCap is the output cap a call the provider stopped at that cap
-	// declared (its outcome is model_output_incomplete); absent on every
+	// declared (its outcome is model_output_incomplete, or
+	// model_step_output_cap for a session-role message); absent on every
 	// other call and when the call declared no cap.
 	OutputCap     int      `json:"output_cap,omitempty"`
 	Version       string   `json:"opencode_version"`
@@ -450,9 +451,10 @@ func ValidCallEffort(s string) bool { return s == "" || domain.ValidModelEffort(
 const MaxCallOutputCap = 65536
 
 // ValidCallOutputCap reports whether a call record's output cap is absent
-// (0) or, on a call that ended model_output_incomplete, 1..MaxCallOutputCap.
+// (0) or, on a call that ended at its cap (model_output_incomplete, or
+// StepOutputCapOutcome for a session-role message), 1..MaxCallOutputCap.
 func ValidCallOutputCap(outputCap int, outcome string) bool {
-	return outputCap == 0 || (outcome == "model_output_incomplete" && outputCap > 0 && outputCap <= MaxCallOutputCap)
+	return outputCap == 0 || ((outcome == "model_output_incomplete" || outcome == StepOutputCapOutcome) && outputCap > 0 && outputCap <= MaxCallOutputCap)
 }
 
 // ModelText bounds one review model text field (JSON-encoded size, credentials,

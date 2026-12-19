@@ -816,7 +816,7 @@ var pinnedOutsideRules = map[string]string{
 	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
 	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",
 	"worker/discovery/envdoc":   "96d574c869d65d7e25c81c8ada42d4ed989433e1158427d4e5d07b599fa132bd",
-	"worker/review/record":      "6aa8a8990f9c2e9d8ee18b745f7402b7fc9de72e780d2db1dc869e5569688d3e",
+	"worker/review/record":      "843c47a6f7662ce09050a71cf2a40ea76be7915ca794af641766aeac368096a6",
 	"worker/testexec/faildoc":   "bc07a68a2c8f65630e1d0e4d2f6209c2ade6e95862a029f8888cef8509710df2",
 	"worker/testexec/resultdoc": "537edeba4e26c34230ca58c29e80d2692aad92189c3710144104b6622bdb38d7",
 }

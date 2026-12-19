@@ -414,6 +414,14 @@ type Job struct {
 	// Absent from older controllers, whose strict result manifest decoder
 	// would refuse the mark: such a task fails as before.
 	LimitStops bool `json:"limit_stops,omitempty"`
+	// SessionCapStops: the controller's report builder reads a session or
+	// recheck call that ended at its output cap with the outcome
+	// model_step_output_cap and its output_cap, and a recheck run tried a
+	// third time after such a call (A196). Only then does a node write
+	// them. Absent from older controllers, whose strict record decoder
+	// would refuse both: such a call is recorded as model_output_incomplete
+	// and read as before.
+	SessionCapStops bool `json:"session_cap_stops,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

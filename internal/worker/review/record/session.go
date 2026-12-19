@@ -123,6 +123,11 @@ const (
 	LimSessionStepCut = "session_step_cut"
 	// StepTimeoutOutcome is the call outcome of the step limit.
 	StepTimeoutOutcome = "model_step_timeout"
+	// StepOutputCapOutcome is the call outcome of a session-role message the
+	// provider stopped at its output cap (A196). Like
+	// model_output_incomplete on a review request, it may carry the cap the
+	// call declared (Call.OutputCap).
+	StepOutputCapOutcome = "model_step_output_cap"
 	// SessionCutText is the length a cut claim or reason keeps.
 	SessionCutText = 240
 )

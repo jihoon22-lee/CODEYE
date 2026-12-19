@@ -1335,12 +1335,22 @@ def check_recheck_record_example(validators: dict) -> int:
         ensure(any(c["outcome"] == "model_step_timeout" for c in doc["calls"]) == ("recheck_step_cut" in doc["limitations"]), "step cut limitation")
         t = k["target"]
         ensure(any(u["source"] == t["task"] and u["state"] == "accepted" and u.get("sha256") == t["record_sha256"] for u in doc["upstream"]), "target upstream")
-        last = {}
+        last, tries, capped = {}, {}, {}
+        retried = {r["run"]: bool(r.get("retried")) for r in k["runs"]}
         for c in doc["calls"]:
             i = steps.index(c["session_step"])
-            ensure(c["run"] >= max(last or {0: 0}), "runs in order")
-            ensure(i > last.get(c["run"], -1) or i == 0, "steps in order")
-            last[c["run"]] = i
+            run = c["run"]
+            ensure(run >= max(last or {0: 0}), "runs in order")
+            ensure(i > last.get(run, -1) or i == 0, "steps in order")
+            if run not in tries:
+                tries[run], capped[run] = 1, False
+            elif i <= last[run]:
+                # A run is tried once more after a failed try, and a third
+                # time only after a try that ended at the output cap (A196).
+                ensure(retried.get(run) and (tries[run] == 1 or tries[run] == 2 and capped[run]), "a try the run may not make")
+                tries[run], capped[run] = tries[run] + 1, False
+            capped[run] = capped[run] or c["outcome"] == "model_step_output_cap"
+            last[run] = i
         ensure([c["attempt"] for c in doc["calls"]] == list(range(1, len(doc["calls"]) + 1)), "recheck call numbers")
 
     check(doc)
@@ -1375,6 +1385,29 @@ def check_recheck_record_example(validators: dict) -> int:
     step_cut["limitations"].append("recheck_step_cut")
     check(step_cut)
     bad("a step-cut call the limitations do not name", lambda d: d["calls"][0].update(outcome="model_step_timeout"))
+    # A run whose tries end at the output cap (A196) is tried up to three
+    # times; each capped call may name its cap.
+    first_try = [copy.deepcopy(c) for c in doc["calls"] if c["run"] == 1]
+
+    def tries(d: dict, outcomes: list) -> None:
+        rest = [c for c in d["calls"] if c["run"] != 1]
+        calls = []
+        for outcome in outcomes:
+            calls.append(dict(copy.deepcopy(first_try[0]), outcome=outcome, usage=None, request_sha256="", request_bytes=0))
+        calls += [copy.deepcopy(c) for c in first_try] + rest
+        for n, c in enumerate(calls, 1):
+            c["attempt"] = n
+        d["calls"] = calls
+        d["recheck"]["runs"][0]["retried"] = True
+        d["limitations"].append("recheck_run_retried")
+
+    capped_run = copy.deepcopy(doc)
+    tries(capped_run, ["model_step_output_cap", "model_step_output_cap"])
+    capped_run["calls"][0]["output_cap"] = 2000
+    check(capped_run)
+    bad("a third try after a try that did not end at the cap", lambda d: tries(d, ["model_unavailable", "model_unavailable"]))
+    bad("a fourth try", lambda d: tries(d, ["model_step_output_cap"] * 3))
+    bad("an output cap on a call that did not end at it", lambda d: d["calls"][0].update(output_cap=2000))
     bad("a candidate target on a static slot", lambda d: d["recheck"].update(slot="r001"), static_doc)
     bad("a session record upstream of a static slot",
         lambda d: d["upstream"].append({"source": "review.session.d01", "state": "unavailable", "reason": "review_record_missing"}), static_doc)

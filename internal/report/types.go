@@ -274,7 +274,8 @@ type ReviewCall struct {
 	// none (and in reports of records without the field).
 	Effort string `json:"effort,omitempty"`
 	// OutputCap is the output cap of a call the provider stopped at that
-	// cap (outcome model_output_incomplete); absent otherwise.
+	// cap (outcome model_output_incomplete, or model_step_output_cap for a
+	// session-role message); absent otherwise.
 	OutputCap int `json:"output_cap,omitempty"`
 	// OutputRecovered names what the client changed to read the answer of an
 	// accepted call (record.RecoveryCode: output_trailing_text_dropped,
