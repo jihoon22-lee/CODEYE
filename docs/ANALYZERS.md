@@ -13,7 +13,7 @@
 - 도구를 나열하지 않고 분석 관점의 빈틈을 채운다. 같은 검사기를 포함한 wrapper와 원본을 함께 실행하지 않는다.
 - 도구가 진단한 사실과 실제 결함 여부를 분리한다. 모든 도구 진단은 검토 전의 낮은 등급 관찰이다.
 - 모든 도구를 필수로 설치하지 않는다. 생태계마다 기준 분석기 하나만 판정 필수이고 나머지는 추가 깊이다.
-- 실제로 실행해 확인한 버전에 parser와 종료 코드 해석을 고정한다. 확인하지 않은 OS·버전의 호환성을 주장하지 않는다.
+- parser와 종료 코드 해석은 실제로 실행한 도구 버전에 고정한다. 그 범위 밖의 버전은 `version_tested=false`로 표시한다([확인한 도구 버전](#확인한-도구-버전)).
 - 기본 정적 규칙은 동작·오류·보안·성능 위험을 우선한다. Go의 서식 비교는 독립 작업이다. 모든 규칙 일괄 활성화를 기본으로 삼지 않는다.
 - 의존성 CVE 검사, 상용 분석 엔진, 자동 수정 적용은 하지 않는다. suggested fix는 개수만 센다.
 
@@ -108,12 +108,20 @@
 | `--pip-index-url URL` | Python 패키지 index(`--index-url`). 비우면 설치 도구 기본값(PyPI). 인증정보가 든 URL은 거부 | `deps.python` |
 | `--maven-repository-url URL` | Java 의존성의 POM과 JAR를 받을 Maven 저장소. 인증정보 없는 http(s) URL만. 비우면 Maven Central(`https://repo.maven.apache.org/maven2`)([Java 의존성 받기](#java-의존성-받기)) | `deps.java` |
 
-- 도구 플래그는 분석기 카탈로그에서 자동으로 만든다(`builtin.ToolFlags()`, `builtin.ToolchainFlags()`). 플래그 이름은 Descriptor의 `Tool`이고 `--eslint` 하나가 두 분석기에 쓰인다.
+- 도구 플래그는 분석기 카탈로그의 `builtin.ToolFlags()`와 `builtin.ToolchainFlags()`가 만든다.
+- 플래그 이름은 Descriptor의 `Tool`이다. `--eslint` 하나가 두 분석기에 쓰인다.
 - 모든 경로는 절대 경로다. PATH를 검색하지 않고, 내려받지 않으며, 다른 위치로 대체하지 않는다. 셸·`.cmd` shim은 받지 않는다.
 - `--mypy`와 `--pyright`를 함께 주면서 `--python-both-type-checkers`가 없거나, 이 플래그만 있고 두 경로가 다 없으면 agent는 사용법 오류(exit 2)로 시작하지 않는다.
-- agent는 값을 worker hello로 넘긴다. `go_executable`, `go_mod_cache`, `tool_path`, `analyzer_tools`(도구 이름 → 경로, 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어감), 그리고 스위치가 켜졌을 때만 `dependencies`(캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`, `maven_repository_url`)다. 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
+- agent는 다음 값을 worker hello로 넘긴다.
+  - `go_executable`, `go_mod_cache`, `tool_path`.
+  - `analyzer_tools`: 도구 이름 → 경로. 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어간다.
+  - `dependencies`: 스위치가 켜졌을 때만 넘긴다. 캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`, `maven_repository_url`이 들어 있다.
+- 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
 
-- 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `maven_repository_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
+- 서비스 설정 파일(`config.json`)의 다음 키가 위 플래그가 된다.
+  - `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.python_both_type_checkers`.
+  - `agent.tools`: 도구 플래그 이름 → 절대 경로. `node`도 들어간다.
+  - `agent.dependencies`: `enabled`(기본 켜짐), `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `maven_repository_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`.
 - 패키지 관리자 `agent.tools.npm`·`pnpm`·`yarn`·`uv`·`python`은 같은 이름의 플래그다.
 - 저장소 코드 실행은 `codeye up`의 에이전트에서 프로젝트별 선택이다(관리자가 아닌 사람이 시작한 run은 관리자 스위치 안에서). `source_roots[].repository_code`는 쓰이지 않는다(결정 A40). [예시](../examples/config.json)
 - `agent.tools`에 모르는 이름이 있으면 설정 오류다.
@@ -124,7 +132,13 @@
 
 로컬 워커가 사용할 Python, JDK, Go, Cargo, Node.js는 관리 화면에서 지정할 수 있다. 실행 파일이나 설치 디렉터리를 저장하면 다음 분석에서 그 도구를 사용한다. 분석기 자체의 실행 파일은 기존 설정 키로 지정한다. [언어 도구 경로](GUIDE.md#언어-도구-경로)
 
-**찾는 대상.** go, git, node, java, OpenCode와 이 빌드의 분석기 도구 전부다(staticcheck, errcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser), 그리고 의존성을 받는 패키지 관리자 npm, pnpm, yarn, uv, python이다. 결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
+**찾는 대상.**
+
+- go, git, node, java, OpenCode.
+- 이 빌드의 분석기 도구 전부: staticcheck, errcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser.
+- 의존성을 받는 패키지 관리자: npm, pnpm, yarn, uv, python.
+
+결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
 
 **찾는 위치.** 순서대로 사용자의 `PATH`, `~/.local/bin`, `~/go/bin`, `/usr/local/go/bin`과 시스템 디렉터리, `~/.opencode/bin`, CODEYE 도구 접두사 `~/.local/share/codeye-tools/{bin,cpp/bin,go/bin}`이다. 모양이 정해진 도구는 다음처럼 찾는다.
 
@@ -138,7 +152,12 @@
 | go | 실행 파일이 GOROOT의 `bin/go`여야 한다. |
 | uv, python | 실행 파일 `uv`와 `python3`(Windows `python`)을 같은 위치에서 찾는다. python은 3.8 이상이어야 하고 `python -I -m pip --version`이 pip을 보여야 한다. pip이 없는 interpreter는 uv를 찾았을 때만 쓴다(uv가 그 interpreter에 설치한다). 시험한 계열은 uv 0.12, Python 3.11 이상이다. |
 
-**검증.** 후보마다 에이전트가 시작할 때 하는 것과 같은 검증을 한다. 분석기를 만들고(모양 규칙) 버전 probe를 실행한다(`builtin.CheckTool`). 패키지 관리자는 분석기가 아니므로 받기 task가 실행하는 방식대로 검증한다(npm·pnpm·yarn은 node와 진입 스크립트, uv·python은 버전과 pip). 그래서 `found`인 도구는 에이전트가 받아들이는 도구다. git과 OpenCode는 `--version`만 실행한다. 한 도구의 후보가 여러 개면 버전이 시험한 계열(위 [확인한 도구 버전](#확인한-도구-버전))인 첫 후보를 쓰고, 없으면 쓸 수 있는 첫 후보를 쓴다.
+**검증.** 후보마다 에이전트가 시작할 때 하는 것과 같은 검증을 한다. 그래서 `found`인 도구는 에이전트가 받아들이는 도구다.
+
+- 분석기 도구: 분석기를 만들어 모양 규칙을 검사하고, `builtin.CheckTool`로 버전 probe를 실행한다.
+- 패키지 관리자: 받기 task가 실행하는 방식대로 검증한다. npm·pnpm·yarn은 node와 진입 스크립트, uv·python은 버전과 pip이다.
+- git과 OpenCode: `--version`만 실행한다.
+- 한 도구의 후보가 여러 개면 버전이 시험한 계열([확인한 도구 버전](#확인한-도구-버전))인 첫 후보를 쓴다. 그런 후보가 없으면 쓸 수 있는 첫 후보를 쓴다.
 
 | 상태 | 뜻 |
 |---|---|
@@ -152,12 +171,17 @@
 
 **함께 정하는 값.**
 
-- **Go 모듈 캐시.** 찾은 go의 `go env GOMODCACHE`(사용자의 실제 환경 기준)가 실제 디렉터리이면 `--go-mod-cache`로 넘긴다. go vet은 `GOPROXY=off`로 실행하므로 의존성이 있는 모듈은 이 캐시가 있어야 분석된다. 캐시는 저장 영역 상한의 `cache` 영역에 센다([운영](OPERATIONS.md#저장-영역과-상한)). 명시한 `agent.go_mod_cache`가 있으면 그것이 우선한다. 의존성 받기를 켜면 의존성은 이 캐시가 아니라 받기 캐시에서 읽고, 이 캐시는 받기의 첫 출처가 된다([Go 의존성 받기](#go-의존성-받기)).
+- **Go 모듈 캐시.** 찾은 go가 사용자의 실제 환경에서 내는 `go env GOMODCACHE`가 실제 디렉터리이면 `--go-mod-cache`로 넘긴다.
+  - go vet은 `GOPROXY=off`로 실행하므로 의존성이 있는 모듈은 이 캐시가 있어야 분석된다.
+  - 캐시는 저장 영역 상한의 `cache` 영역에 센다([운영](OPERATIONS.md#저장-영역과-상한)).
+  - 명시한 `agent.go_mod_cache`가 있으면 그것이 우선한다.
+  - 의존성 받기를 켜면 의존성은 받기 캐시에서 읽고, 이 캐시는 받기의 첫 출처가 된다([Go 의존성 받기](#go-의존성-받기)).
 - **Go 받기 설정.** 같은 go로 `go env -json GOPROXY GOSUMDB GOPRIVATE GONOPROXY GONOSUMDB`를 읽어 Go 기본값과 다른 값만 `tools.json`의 `go_settings`에 남기고, 설정 파일이 비워 둔 `agent.dependencies`의 Go 값을 채운다. 의존성 받기가 꺼져 있으면 채우지 않는다.
 - **npm 레지스트리.** 찾은 npm으로 사용자의 실제 환경에서 `npm config get registry`를 읽어, npm 기본값과 다르고 인증정보가 없으면 `tools.json`의 `npm_registry`에 남기고 설정 파일이 비워 둔 `agent.dependencies.npm_registry`를 채운다. 인증정보가 든 값은 버린다(공개 레지스트리로 받는다).
 - **설정 probe는 홈에 쓰지 않는다.** 위 세 probe는 사용자의 설정을 읽어야 하므로 사용자 환경으로 실행하지만, 쓰는 위치는 탐색의 임시 probe 디렉터리로 옮기고 끝나면 지운다.
-  - npm은 명령마다 `~/.npm/_logs`에 debug log를, 캐시에 파일을 쓰고, go 명령은 `go env`에서도 사용자 설정 디렉터리에 telemetry counter를 쓴다(실측).
-  - 그래서 npm probe는 `HOME`·캐시(`npm_config_cache`)·로그 디렉터리를 probe 디렉터리에 두고 로그 파일을 끄며(`npm_config_logs_max=0`) 사용자 설정 파일은 `npm_config_userconfig`(사용자가 정했으면 그 값, 아니면 `~/.npmrc`)로 그대로 읽는다.
+  - npm은 명령마다 `~/.npm/_logs`에 debug log를, 캐시에 파일을 쓰고, go 명령은 `go env`에서도 사용자 설정 디렉터리에 telemetry counter를 쓴다.
+  - 그래서 npm probe는 `HOME`, 캐시(`npm_config_cache`), 로그 디렉터리를 probe 디렉터리에 두고 `npm_config_logs_max=0`으로 로그 파일을 끈다.
+  - 사용자 설정 파일은 `npm_config_userconfig`로 그대로 읽는다. 사용자가 정한 값이 있으면 그 값, 없으면 `~/.npmrc`다.
   - go probe는 `HOME`을 그대로 두고(기본 GOPATH·모듈 캐시가 그 아래다) `XDG_CONFIG_HOME`을 telemetry를 끈 probe 디렉터리로, `GOENV`를 사용자의 go env 파일(사용자가 정했으면 그 값)로 준다.
   - darwin·Windows는 go가 `XDG_CONFIG_HOME`을 읽지 않으므로 go probe의 환경은 바꾸지 않는다(TC-319).
 - **Python 타입 검사기.** 결과 도구 집합에 mypy와 pyright가 모두 있으면 `--python-both-type-checkers`를 함께 준다([타입 검사기 선택](#타입-검사기-선택)). 하나만 있으면 주지 않는다. 에이전트의 검사는 그대로이며(둘 다 있으면서 플래그가 없거나 그 반대면 사용법 오류), `codeye up`은 값을 정할 때 그 규칙을 맞춘다.
@@ -183,7 +207,7 @@
 
 ### 확인한 도구 버전
 
-실제 도구 실행은 Linux x86-64에서만 확인했다. Windows는 단위 시험과 캡처 재생 시험만, macOS는 실행하지 않았다. CI에는 Go toolchain에 든 go vet·gofmt 밖의 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
+아래 버전은 Linux x86-64에서 실제로 실행한 도구다. CI에는 Go toolchain에 든 go vet·gofmt 밖의 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
 
 | 도구 | 확인한 버전 | `version_tested=true`인 범위 |
 |---|---|---|
@@ -215,7 +239,12 @@
 
 ### 실제 도구 시험과 출력 캡처
 
-실제 도구 시험(`TestReal*`)은 도구 경로 변수가 있을 때만 실행하고 없으면 건너뛴다. 같은 실행에 캡처 변수를 주면 고정 버전의 stdout·stderr·종료 코드(Rust는 dep-info도)를 패키지의 `testdata/`에 다시 쓰고, CI의 재생 시험(`TestReplay*`)이 그 바이트로 같은 판정 경로를 검사한다. 덤프 변수는 `examples/observations-*.json`을 만든 envelope를 꺼낸다. **fixture나 parser가 바라는 도구 버전을 바꾸면 다시 캡처한다.** 캡처는 노드 경로를 표지(`@MODULE@`, `@HOME@`, `$HOME`, `$SCRATCH`, `$TOOLCHAIN`)로 바꿔 저장하고, 노드 경로나 생성 비밀값이 든 출력은 쓰지 않는다. 변수 이름은 코드의 식별자 그대로다.
+- 실제 도구 시험(`TestReal*`)은 도구 경로 변수가 있을 때만 실행하고 없으면 건너뛴다.
+- 같은 실행에 캡처 변수를 주면 고정 버전의 stdout·stderr·종료 코드를 패키지의 `testdata/`에 다시 쓴다. Rust는 dep-info도 쓴다. CI의 재생 시험(`TestReplay*`)이 그 바이트로 같은 판정 경로를 검사한다.
+- 덤프 변수는 `examples/observations-*.json`을 만든 envelope를 꺼낸다.
+- **fixture나 parser가 바라는 도구 버전을 바꾸면 다시 캡처한다.**
+- 캡처는 노드 경로를 표지 `@MODULE@`, `@HOME@`, `$HOME`, `$SCRATCH`, `$TOOLCHAIN`으로 바꿔 저장한다. 노드 경로나 생성 비밀값이 든 출력은 쓰지 않는다.
+- 변수 이름은 코드의 식별자 그대로다.
 
 | 대상 | 도구 경로 변수 | 캡처·덤프 변수 | 시험 선택 |
 |---|---|---|---|
@@ -243,7 +272,8 @@
 - 한 attempt의 작업은 작업 사본 하나를 함께 쓴다.
   - 혼자 실행하는 작업은 차례로 쓰고, 읽기 전용 분석기는 함께 읽는다([동시 실행 등급](#동시-실행-등급)).
   - 워커는 혼자 실행한 작업이 끝날 때마다, 읽기 전용 분석기가 이어진 구간은 구간이 끝난 뒤 사본을 스냅샷 내용으로 되돌린다.
-    - 바뀐 manifest 파일(크기·수정 시각·권한, Linux에서는 inode·ctime이 다르면 내용 hash로 확인)은 스냅샷에서 다시 쓰고, manifest에 없는 파일·디렉터리는 지운다.
+    - 바뀐 manifest 파일은 스냅샷에서 다시 쓴다. 크기·수정 시각·권한이 다르거나 Linux에서 inode·ctime이 다르면 내용 hash로 바뀌었는지 가린다.
+    - manifest에 없는 파일·디렉터리는 지운다.
     - manifest에 없는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`, 분석기가 소스로 보지 않는 이름)은 남기고 그 안을 읽지 않는다. 준비한 의존성이 그곳에 있다.
   - 그 작업의 결과에는 `workspace_restored_after_task`·`workspace_leftovers_removed`가 남는다.
   - 공유 구간 뒤에는 바꾼 작업을 가릴 수 없으므로 구간의 작업 모두에 `workspace_changed_in_shared_span`이 남는다.
@@ -251,12 +281,17 @@
   - 그래서 한 작업이 남긴 파일(build script가 고쳐 쓴 소스, 생성물)이 뒤 작업의 `workspace_drift`가 되지 않는다. 자기 실행 중에 사본을 바꾼 작업은 여전히 `workspace_drift`로 실패한다.
 - 저장소에서 온 위치 인자는 옵션으로 읽히지 않게 한다. `--` 뒤에 두거나, `./` 접두를 붙이거나, 절대 경로로 바꾸거나, scratch 목록 파일로만 넘긴다.
 - 작업 사본 절대 경로는 executor 마스킹으로 기록 stream과 명령에서 `[REDACTED]`가 된다. 구조화 산출물에는 노드 절대 경로와 환경변수 값을 넣지 않는다. result manifest에는 실행 파일 base name만 남는다.
-- 도구의 백그라운드 자식(데몬, telemetry, 언어 서버)은 팩마다 측정하고 끈다. executor는 setsid로 프로세스 그룹을 벗어난 자손을 추적하지 않으므로 정리 확인이 자손 전체를 보장하지 않는다.
+- 도구의 백그라운드 자식(데몬, telemetry, 언어 서버)은 팩마다 끈다. executor는 setsid로 프로세스 그룹을 벗어난 자손을 추적하지 않으므로 정리 확인이 자손 전체를 보장하지 않는다.
 
 ### 분석기 서술 파일
 
 - `examples/analyzer-<tool>.yaml`은 도구별 실행 계약이다.
-- 필수 필드는 `id`, `languages`, `planned_platforms`(`windows`·`linux`·`macos`), `availability`(`unverified`·`verified`·`unavailable`), `version_contract`, `analysis_scope`(`text`·`syntax`·`typed`·`intraprocedural`·`interprocedural`·`interfile`·`structural` 중 실제 활성 범위), `executes_repository_code`, `requires_build`, `network_policy`, `version_probe`, `execute`(argv·cwd·제한시간·출력 상한·env allowlist), `exit_codes`, `parser`다.
+- 필수 필드는 다음과 같다.
+  - `id`, `languages`, `version_contract`, `executes_repository_code`, `requires_build`, `network_policy`, `version_probe`, `exit_codes`, `parser`.
+  - `planned_platforms`: `windows`·`linux`·`macos`.
+  - `availability`: `unverified`·`verified`·`unavailable`.
+  - `analysis_scope`: `text`·`syntax`·`typed`·`intraprocedural`·`interprocedural`·`interfile`·`structural` 중 실제 활성 범위.
+  - `execute`: argv·cwd·제한시간·출력 상한·env allowlist.
 - `scripts/validate_bundle.py`가 서술의 argv·규칙 팩 상수를 Go 코드와 대조한다.
 - schema를 바꾸면 서술·예시·검증 스크립트·시험을 함께 고친다.
 
@@ -273,7 +308,7 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 | `timeout`, `cancelled` | 제한시간 초과, 취소. 종료 코드와 별도로 기록 |
 | `not_run` | 도구 실행을 시도하지 않음. 관찰 0, `processed_paths=[]` |
 
-- 도구마다 실제 종료 코드를 측정해 매핑한다. 종료 코드만으로 결과를 정하지 않는 도구가 많다. 레코드 유무와 종료 코드가 어긋나면 `exit_status_mismatch`로 실패한다.
+- 종료 코드는 도구마다 실제 동작대로 매핑한다. 종료 코드만으로 결과를 정하지 않는 도구가 많다. 레코드 유무와 종료 코드가 어긋나면 `exit_status_mismatch`로 실패한다.
 - 성공은 완전한 parse, 도구 오류·drift 없음, 실행 1개 이상, 모든 실행의 정상 종료·정리 확인·잘림 없음, 비어 있지 않은 `processed_paths`일 때만이다.
 - 출력이 잘리면 `output_truncated`, 해석하지 못하면 `output_unparsed`다. 일부를 읽었으면 `partial_parse=true`로 두고 이미 읽은 관찰은 보존한다. **parse 실패를 빈 결과로 바꾸지 않는다.** 알 수 없는 필드·빠진 필드·잘못된 타입은 형태 오류다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
@@ -299,23 +334,44 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 
 ### 범위 정보
 
-`coverage`는 `unit`(`crate`·`file`·`module`·`package`·`project`·`translation_unit`), `files_in_scope`(null=셀 수 없음), `processed_paths`(null=모름, []=0), `files_skipped`, `files_unlisted`, 단위 상태별 수를 담는다. 도구가 주지 않는 상세 범위는 모름으로 남긴다.
+`coverage`는 다음 값을 담는다. 도구가 주지 않는 상세 범위는 모름으로 남긴다.
+
+- `unit`: `crate`·`file`·`module`·`package`·`project`·`translation_unit`.
+- `files_in_scope`: null이면 셀 수 없음.
+- `processed_paths`: null이면 모름, []이면 0.
+- `files_skipped`, `files_unlisted`, 단위 상태별 수.
 
 ### SARIF 입력 어댑터
 
 `internal/worker/analysis/sarif`는 팩이 실행한 도구의 SARIF 2.1.0 출력을 공통 관찰 모델로 옮기는 입력 어댑터다. 팩 안에서 도구 출력을 읽는 데만 쓰며, 다른 곳에서 만든 SARIF를 올려 결과로 받는 경로는 없다. 지금 쓰는 팩은 [Opengrep 패턴 taint 팩](#opengrep-패턴taint-팩)이다.
 
 - **원시 stream이 근거다.** SARIF는 도구의 stdout으로 받아 그대로 기록한다. 결과마다 `/runs/i/results/j` JSON pointer와 그 결과의 byte 범위를, 위치·관련 위치·흐름 단계마다 자기 byte 범위를 기록하므로 관찰의 `raw_ref`와 관련 위치의 `raw_span`이 원시 파일의 바이트를 가리킨다.
-- **옮기는 것.** `results`(규칙 ID, level, 메시지, 주 위치), `locations`, `relatedLocations`, `codeFlows/threadFlows/locations`(흐름·스레드·순서·`kinds`·`nestingLevel`을 보존하고 도구가 만든 흐름 단계로 표시), `partialFingerprints`·`fingerprints`, `suppressions`(종류), driver의 규칙 메타데이터(ID, 짧은·긴 설명, 기본 level, `CWE-<n>` 태그), 실행 알림(`toolExecutionNotifications`)과 `executionSuccessful`이다.
-- **엄격한 검증.** 모델링한 부분집합 밖의 필드, 중복 키, 64단계를 넘는 중첩, 뒤에 붙은 데이터, 크기 상한(32 MiB)·결과 수 상한(100000)·결과당 흐름 단계 상한(4096) 초과, `kind`가 `fail`이 아닌 결과는 모두 형태 오류(`sarif.ErrShape`)다. 형태 오류는 결과 0건이 아니라 `output_unparsed`다.
+- **옮기는 것.**
+  - `results`: 규칙 ID, level, 메시지, 주 위치.
+  - `locations`, `relatedLocations`, `partialFingerprints`·`fingerprints`, `suppressions`의 종류.
+  - `codeFlows/threadFlows/locations`: 흐름·스레드·순서·`kinds`·`nestingLevel`을 보존하고 도구가 만든 흐름 단계로 표시한다.
+  - driver의 규칙 메타데이터: ID, 짧은·긴 설명, 기본 level, `CWE-<n>` 태그.
+  - 실행 알림 `toolExecutionNotifications`와 `executionSuccessful`.
+- **엄격한 검증.** 다음은 모두 형태 오류(`sarif.ErrShape`)다. 형태 오류는 결과 0건이 아니라 `output_unparsed`다.
+  - 모델링한 부분집합 밖의 필드, 중복 키, 64단계를 넘는 중첩, 뒤에 붙은 데이터.
+  - 크기 상한 32 MiB, 결과 수 상한 100000, 결과당 흐름 단계 상한 4096을 넘는 출력.
+  - `kind`가 `fail`이 아닌 결과.
   - 키는 정확히 일치해야 한다. 모델링한 멤버와 대소문자만 다른 키(`Results`, `startline`)는 모르는 필드로 넘기지 않고 형태 오류다. JSON 디코더가 대소문자를 무시하고 같은 멤버로 읽는 것을 막는다. 이름이 자유로운 객체(`properties`, `fingerprints`, `partialFingerprints`, `originalUriBaseIds`)만 예외다.
   - 위치에 `region`의 시작 줄이 없으면 형태 오류다. 0–0 범위의 위치로 만들지 않는다.
-  - 쓰지 않는 문구는 내용을 검사하지 않는다. 코드 조각(`snippet`), 알림·위치·관련 위치·흐름 단계 메시지, 규칙의 `help`·`helpUri`, 억제의 `justification`이 그렇다. 실제 C 프로젝트(civetweb)의 알림 메시지에 제어 문자가 있어 스캔 전체가 `output_unparsed`가 됐다. 관찰에 옮기는 문구(결과 메시지, 규칙 설명)는 그대로 검사한다.
-- **실행 상태.** run의 `invocations[].executionSuccessful`이 false면 팩은 결과를 쓰지 않고 실패로 본다. 반대로 true라고 해서 모든 파일을 해석했다는 뜻은 아니다. Opengrep 2.0.0은 문법 오류가 있어도 true를 쓴다(측정). 파일별 완전성은 팩이 따로 판정한다.
-- **열 단위.** `Options.ColumnKind`는 도구가 쓰는 열 단위다(`bytes`·`utf16CodeUnits`·`unicodeCodePoints`). run의 `columnKind`가 있고 이 값과 다르면 형태 오류다. 없으면 팩이 정한 값을 쓴다. Opengrep은 `columnKind`를 쓰지 않고 열을 바이트로 센다(측정: 한국어 두 글자와 이모지 뒤의 호출이 바이트 열 28, 코드 포인트 열 21, UTF-16 열 22에서 바이트 열 28로 나왔다). 관찰의 `column_unit`은 `byte`다.
-- **경로.** `artifactLocation.uri`는 작업 사본 상대 경로로만 받는다. 절대 경로, 스킴(`file:` 포함), `..`, 역슬래시, 드라이브 문자(`C:`, `C:/…`), `./` 뒤의 절대 경로(`.//etc/passwd`), 모르는 `uriBaseId`는 작업 사본을 벗어난 위치로 표시되고, 팩은 그 결과를 버리고 작업을 실패시킨다(`result_outside_snapshot`). `a:b.py`처럼 두 번째 글자가 콜론이지만 드라이브가 아닌 이름은 POSIX 상대 이름으로 받는다. URI 형식(퍼센트 인코딩 여부)과 허용 `uriBaseId`는 팩이 도구의 실측 출력대로 고른다.
-  - 허용한 `uriBaseId`를 run의 `originalUriBaseIds`가 정의하면 형태 오류다. 기준을 작업 사본 밖으로 옮길 수 있기 때문이다. 다른 ID의 정의는 쓰지 않으므로 받는다. Opengrep 출력에는 이 멤버가 없다(측정).
-  - `sarif.Maps(path, opt)`는 작업 사본 경로가 도구가 쓸 URI로 갔다가 같은 경로로 돌아오는지 알려준다. 팩은 돌아오지 않는 파일을 도구에 넘기지 않는다(Opengrep은 `skipped_unmappable_name`으로 센다). 스냅샷이 역슬래시·콜론 이름을 이미 받지 않으므로(`source_unsupported`) 지금 이 경로는 방어선이다.
+  - 쓰지 않는 문구는 내용을 검사하지 않는다. 코드 조각(`snippet`), 알림·위치·관련 위치·흐름 단계 메시지, 규칙의 `help`·`helpUri`, 억제의 `justification`이 그렇다. 그래서 알림 메시지에 제어 문자가 있어도 스캔이 `output_unparsed`가 되지 않는다.
+  - 관찰에 옮기는 문구(결과 메시지, 규칙 설명)는 그대로 검사한다.
+- **실행 상태.** run의 `invocations[].executionSuccessful`이 false면 팩은 결과를 쓰지 않고 실패로 본다. 반대로 true라고 해서 모든 파일을 해석했다는 뜻은 아니다. Opengrep 2.0.0은 문법 오류가 있어도 true를 쓴다. 파일별 완전성은 팩이 따로 판정한다.
+- **열 단위.** `Options.ColumnKind`는 도구가 쓰는 열 단위다(`bytes`·`utf16CodeUnits`·`unicodeCodePoints`). run의 `columnKind`가 있고 이 값과 다르면 형태 오류다. 없으면 팩이 정한 값을 쓴다. Opengrep은 `columnKind`를 쓰지 않고 열을 바이트로 센다. 관찰의 `column_unit`은 `byte`다.
+- **경로.** `artifactLocation.uri`는 작업 사본 상대 경로로만 받는다.
+  - 다음은 작업 사본을 벗어난 위치로 표시된다. 팩은 그 결과를 버리고 작업을 실패시킨다(`result_outside_snapshot`).
+    - 절대 경로, `file:`을 포함한 스킴, `..`, 역슬래시.
+    - 드라이브 문자(`C:`, `C:/…`), `./` 뒤의 절대 경로(`.//etc/passwd`), 모르는 `uriBaseId`.
+  - `a:b.py`처럼 두 번째 글자가 콜론이지만 드라이브가 아닌 이름은 POSIX 상대 이름으로 받는다.
+  - URI 형식(퍼센트 인코딩 여부)과 허용 `uriBaseId`는 팩이 도구의 실제 출력대로 고른다.
+  - 허용한 `uriBaseId`를 run의 `originalUriBaseIds`가 정의하면 형태 오류다. 기준을 작업 사본 밖으로 옮길 수 있기 때문이다. 다른 ID의 정의는 쓰지 않으므로 받는다. Opengrep 출력에는 이 멤버가 없다.
+  - `sarif.Maps(path, opt)`는 작업 사본 경로가 도구가 쓸 URI로 갔다가 같은 경로로 돌아오는지 알려준다.
+  - 팩은 돌아오지 않는 파일을 도구에 넘기지 않는다. Opengrep은 이 파일을 `skipped_unmappable_name`으로 센다.
+  - 스냅샷이 역슬래시·콜론 이름을 이미 받지 않으므로(`source_unsupported`) 이 경로는 방어선이다.
 - 관련 위치의 종류 `tool_flow_step`은 도구가 보고한 데이터 흐름 단계다. 순서는 원시 stream 순서이며 보고서까지 그대로 간다([보고서](REPORT.md)).
 
 ### 설계 계약(미구현)
@@ -526,10 +582,10 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
-현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다. Go 분석기 셋의 [cgo를 켠 확인](#cgo를-켠-확인)도 같은 허가를 조건으로 쓴다. 저장소가 정한 프로그램을 실행하지 않아 선언 없이 작업 안에서 허가를 본다.
+분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다. Go 분석기 셋의 [cgo를 켠 확인](#cgo를-켠-확인)도 같은 허가를 조건으로 쓴다. cgo 확인은 저장소가 정한 프로그램을 실행하지 않으므로 선언 없이 작업 안에서 허가를 본다.
 
 - C/C++ [compile DB 생성](#compile-db-생성) 작업과 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
-- 저장소 ESLint 설정 실행과 Meson·`bear`로 감싼 build로 compile DB를 만드는 일은 후속 작업이다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
+- 저장소 ESLint 설정은 실행하지 않는다. Meson·`bear`로 감싼 build로는 compile DB를 만들지 않는다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
 
 ### 범위에 없는 생태계와 팩 공백
 
@@ -620,7 +676,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 값은 `pack.Descriptor.Purpose`에서 오며 같은 분석기의 모든 envelope(설정되지 않은 도구의 `not_run` envelope 포함)에 같은 값이 들어간다. 그래서 관찰이 없어도 보고서가 그 작업을 지표·비밀정보 절에 놓을 수 있다.
 - 진단 분석기는 필드를 쓰지 않는다. 다른 분석기 envelope의 바이트는 바뀌지 않는다.
 - 이 필드 이전에 쓴 envelope는 진단으로 읽고, 그 안의 지표 관찰은 그대로 지표다.
-- 서술 파일(`examples/analyzer-*.yaml`)의 `purpose`는 envelope 값과 같아야 한다(`validate_bundle`이 확인).
+- 서술 파일(`examples/analyzer-*.yaml`)의 `purpose`는 envelope 값과 같아야 한다. `validate_bundle`이 대조한다.
 
 ### 보고서로 옮기는 규칙
 
@@ -655,28 +711,45 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ### 저장소 설정 기록
 
-워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다(이전 워커·작업에는 기록이 없다). 패키지는 `internal/toolsettings`다.
+워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다. 이 표지를 모르는 이전 워커·작업에는 기록이 없다. 패키지는 `internal/toolsettings`다.
 
 - **읽는 파일.** 스냅샷 manifest에 포함된 아래 파일이다. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다.
-  - 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`인 것
+  - 이름이 다음과 같은 파일: pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`
   - `.github/workflows`·`.circleci`의 YAML
   - 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`
   - 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다.
   - 파일마다 256 KiB, 256개, 항목 512개까지다.
-- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 실행하지 않고 글로만 본다. golangci·bandit은 있는지만 기록한다. 판이 없는 기록(controller가 `tool_options`를 싣지 않은 작업)은 ESLint·pyright·mypy도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다. 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
+- **실행하지 않는다.**
+  - TOML·INI·JSON만 작은 해석기로 읽는다.
+  - JS 설정(ESLint flat config)은 코드이므로 실행하지 않고 글로만 본다.
+  - golangci·bandit은 있는지만 기록한다.
+  - 판이 없는 기록(controller가 `tool_options`를 싣지 않은 작업)은 ESLint·pyright·mypy도 있는지만 기록한다.
+  - bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일이 있으면 "쓴다"이다. hook·CI 파일은 글로만 읽는다. 그 기록은 저장소 전체에 적용된다.
+  - 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
 - **옵션 판**(`edition: 2`, [A177](DECISIONS.md)). controller가 작업에 `tool_options: true`를 실으면 다음도 읽는다.
-  - ESLint: 주석을 뺀 설정 글(flat·이전 형식·`package.json`의 `eslintConfig`)에 type-checked 규칙의 표지가 있으면 `options: ["type_checked"]`. 표지는 `parserOptions.project`·`projectService`와 type-checked preset 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. `disableTypeChecked`·`recommended`는 표지가 아니다. 불러온 공유 설정 패키지의 내용은 보이지 않는다.
-  - mypy: `mypy.ini`·`.mypy.ini`·`setup.cfg`의 `[mypy]`와 `[mypy-패턴,…]` 절, `pyproject.toml`의 `[tool.mypy]`와 `[[tool.mypy.overrides]]`(인라인 `overrides`도)에서 `disable_error_code`(`off`), `check_untyped_defs`·`strict`(`options: ["check_untyped_defs"]`), `ignore_errors`를 읽는다. 모듈 절은 `modules`에 패턴과 함께 남고, 모듈 절의 `check_untyped_defs = false`는 `no_check_untyped_defs`다. INI 값은 Python configparser처럼 읽는다(`key = value`·`key: value`, 들여 쓴 다음 줄, `1/yes/true/on`).
+  - ESLint: 주석을 뺀 설정 글에 type-checked 규칙의 표지가 있으면 `options: ["type_checked"]`.
+    - 설정 글은 flat 형식, 이전 형식, `package.json`의 `eslintConfig`다.
+    - 표지는 `parserOptions.project`·`projectService`와 type-checked preset 이름이다. preset 이름은 `recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`이다.
+    - `disableTypeChecked`·`recommended`는 표지가 아니다.
+    - 불러온 공유 설정 패키지의 내용은 보이지 않는다.
+  - mypy: 다음 절에서 값을 읽는다.
+    - 읽는 절: `mypy.ini`·`.mypy.ini`·`setup.cfg`의 `[mypy]`와 `[mypy-패턴,…]` 절, `pyproject.toml`의 `[tool.mypy]`와 `[[tool.mypy.overrides]]`(인라인 `overrides`도).
+    - 읽는 값: `disable_error_code`(`off`), `check_untyped_defs`·`strict`(`options: ["check_untyped_defs"]`), `ignore_errors`.
+    - 모듈 절은 `modules`에 패턴과 함께 남는다. 모듈 절의 `check_untyped_defs = false`는 `no_check_untyped_defs`다.
+    - INI 값은 Python configparser처럼 읽는다. `key = value`·`key: value`, 들여 쓴 다음 줄, `1/yes/true/on`을 받는다.
   - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`인 `report…` 규칙(`off`). `pyrightconfig.json`은 주석과 끝 쉼표를 허용해 읽는다. `typeCheckingMode`는 읽지 않는다.
-  - 읽지 못한 옵션: mypy 옵션이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]`이고 같은 파일의 다른 도구 설정은 남는다. 보고서는 이 설정을 읽지 못한 파일처럼 다룬다(추가 검사, 더 먼 설정이 대신하지 않음). 파일 전체의 문법 오류는 이전처럼 `malformed`로 남는다.
+  - 읽지 못한 옵션: mypy 옵션이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]`이고 같은 파일의 다른 도구 설정은 남는다. 보고서는 이 설정을 읽지 못한 파일처럼 다룬다(추가 검사, 더 먼 설정이 대신하지 않음). 파일 전체의 문법 오류는 `malformed`로 남는다.
   - 한도: 설정 글은 분석하는 저장소의 것이라 읽는 동안 개수를 센다.
     - mypy 파일 하나에서 남기는 절·패턴·코드와 읽는 값 줄이 512개(`MaxEntries`)를 넘으면 일부만 남기지 않는다. 그 파일의 mypy를 `undecided`로 둔다. 같은 패턴·코드는 한 번만 센다.
     - 모듈 패턴 하나가 512바이트나 64부분을 넘어도 mypy는 `undecided`다.
     - 읽지 못한 설정 파일이 고른 파일보다 mypy가 먼저 읽을 자리에 있으면 그 아래 파일의 설정은 정하지 않는다(추가 검사).
     - 보고서는 패턴을 정규식 없이 점 부분 단위로 맞춘다(`*` 부분 하나가 되돌아갈 자리 하나를 가진다). 한 파일의 답은 한 번만 구해 그 파일의 모든 결과에 쓴다.
     - 모듈 이름이 64부분(`MaxModuleDepth`)보다 깊은 파일은 모듈 절을 맞추지 않고 그 파일의 설정을 정하지 않는다. 그 결과는 설정을 읽지 못한 파일처럼 참고 "추가 검사"다.
-  - mypy 설정 하나 고르기: 파일 위 가장 가까운 디렉터리에서 `mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg` 순서의 첫 파일이다. 같은 디렉터리의 pyright 설정은 `pyrightconfig.json`이 먼저다. mypy 2.4.1로 잰 순서와 상위 디렉터리 검색을 따랐다.
-- **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
+  - mypy 설정 하나 고르기: 파일 위 가장 가까운 디렉터리에서 `mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg` 순서의 첫 파일이다. 같은 디렉터리의 pyright 설정은 `pyrightconfig.json`이 먼저다. 이 순서와 상위 디렉터리 검색은 mypy 2.4.1의 동작을 따른다.
+- **남기는 것.**
+  - ruff: `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지.
+  - clippy: `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔).
+  - gitleaks: 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않는다. 값 조건이 AND로 걸린 허용 항목은 버린다. 보고서는 값을 모르므로 경로만으로 판단할 수 없기 때문이다.
 - **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
 - **쓰임.** 보고서 생성기가 결과를 기본 목록과 참고로 나누는 데만 쓴다([기본 목록과 참고](REPORT.md#기본-목록과-참고)). 워커 실행은 옵션 판에서 mypy의 [타입 없는 함수만의 결과](#python-규칙-팩)를 가를 실행을 할지만 정해 분석기에 넘긴다. 분석기 실행 인자, 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않는다(TC-1247). 대상 저장소의 설정은 분석 자료일 뿐 플랫폼 정책을 바꾸지 못한다.
 
@@ -697,7 +770,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 표가 없는 분석기, 대응이 없는 규칙도 `low`다.
 3. 원시 등급은 관찰에 그대로 남는다. 표는 원시 등급을 고치지 않는다.
 4. `critical`은 기본값이 될 수 없다. 실행 근거나 사람의 판단이 필요하다.
-5. 보고서 도구 행에는 쓰인 표와 경로 규칙이 `severity_table`(`<규칙 팩>/<표 버전>+<경로 규칙>`, 예: `codeye-go-vet-default/1+paths.2`)로 남는다.
+5. 보고서 도구 행에는 쓰인 표와 경로 규칙이 `severity_table`로 남는다. 형식은 `<규칙 팩>/<표 버전>+<경로 규칙>`이다. 예: `codeye-go-vet-default/1+paths.2`.
    - builder 22 보고서는 `+<경로 규칙>` 없이 표만 적는다.
    - builder 23 보고서는 `+paths.1`을 적는다.
    - 표가 없는 행은 이 필드를 생략한다.
@@ -711,8 +784,8 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 낮춘 finding의 심각도 사유는 계열 이름과 경로 규칙 버전을 담은 고정 문장이다(`severity.Reasons()`가 모두 싣는다).
    - 원시 등급은 관찰에 그대로 남는다.
    - 표에 없는 규칙과 다른 규칙 팩 버전은 경로와 상관없이 `low`다.
-   - 배포 코드의 진단은 이전과 같다.
-   - 근거는 실제 프로젝트 하나의 분류 측정이다([평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정)).
+   - 배포 코드의 진단은 낮추지 않는다.
+   - 근거: [평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정).
 9. 경로의 종류는 하나의 공용 규칙([`record.PathClass`](../internal/worker/review/record/priority.go))이 파일 경로만 보고 **확실한 것만** 정한다.
    - 요청의 `path_class`, 조사 후보를 검증에서 빼는 결정, 도구 진단의 심각도와 분류 순서가 모두 이 값 하나를 읽는다.
    - 확실한 것은 언어의 시험 파일 이름 규칙과 잘 알려진 뿌리 아래의 파일이다.
@@ -723,8 +796,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
      - `vendored`: `vendor`·`third_party`·`node_modules`.
    - 소스 트리 안은 앞선 디렉터리에 `src`·`lib`·`main`·`internal`·`pkg`·`app`·`cmd`·`include`가 있는 경우다.
    - 소스 트리 안의 `test`·`demo`·`gen`·`build`·`fixtures`·`mocks`·`dist`·`generated` 같은 디렉터리 이름은 추측이라 쓰지 않고 그 코드는 배포 코드로 남는다.
-     - builder 23의 규칙은 이것들을 시험·예제·생성물로 보았다.
-     - `record.LegacyPathClass`가 builder 23 보고서의 검증에만 남는다.
+     - builder 23 보고서의 검증에만 이것들을 시험·예제·생성물로 보는 `record.LegacyPathClass`를 쓴다.
    - 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도와 후보 결정에는 쓰지 않는다.
      - 모델 요청에서 파일의 첫 줄을 싣는 발췌에만 그 표지가 있으면 `path_class: generated`로 알린다(`record.GeneratedHeader`).
      - 경로 종류 `generated`는 그래서 보고서의 관찰에는 나타나지 않는다.
@@ -788,9 +860,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 무엇이 드러나는지는 서버가 닿을 수 있는 곳에 달려 있어 `security_weakness` 계열이다.
   - 다른 도구 보고와 합치지 않는다.
 - **기본 심각도는 상한으로 낮춘다.** `injection` 규칙은 medium, SSRF는 low다.
-  - 오탐 없는 높은 재현율은 한 파일짜리 벤치마크 코드에서만 쟀다.
-  - 실제 애플리케이션 27개에서는 진단 10건 중 실제 흐름이 0건이었다(오탐 9, 설계상 무해 1, [측정](#opengrep-규칙-측정)).
-  - 실제 애플리케이션의 정확도를 재지 못했거나 낮으므로, high로 두면 오탐이 목록과 분류의 맨 앞에 선다.
+  - 실제 애플리케이션에서 잰 정확도가 낮다([측정](#opengrep-규칙-측정)). high로 두면 오탐이 목록과 분류의 맨 앞에 선다.
   - 상한을 올리려면 실제 애플리케이션에서 잰 보고 전용 근거가 있어야 한다.
   - 분류가 `problem`으로 보고 검증이 지지한 묶음은 검증이 정한 심각도를 가진 모델 finding이 되므로, 실제 흐름은 이 상한 때문에 낮아지지 않는다(`TestOpengrepDiagnosticTriage`).
 - 규칙을 더하면 계열과 상한을 정해야 한다(`TestSeverityCoversEveryRule`).
@@ -798,18 +868,15 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 **SpotBugs 표 2**:
 
 - [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기를 `injection` 계열로 더해 같은 줄 보고를 한 묶음으로 만든다.
-- 기본 심각도는 표에 없던 때와 같은 low 상한이다.
-  - 이 검출기가 실제 코드에서 보고하는 것을 재지 않았다.
-  - 포함 검사를 거친 음성 fixture에서 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고됐다.
-- clang-tidy 표는 바꾸지 않았다.
+- 기본 심각도는 low 상한이다. 포함 검사를 거친 음성 fixture에서도 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고된다.
 
 **bandit 표 2**:
 
-- bandit은 결과마다 자기 등급(`HIGH`·`MEDIUM`·`LOW`)을 매긴다. 표는 도구 등급별 **최고 심각도**(`GradeCaps`)를 두어, 계열이 정한 기본 심각도가 bandit 자신의 등급보다 높으면 bandit의 등급(high·medium·low)을 쓴다.
+- bandit은 결과마다 자기 등급(`HIGH`·`MEDIUM`·`LOW`)을 매긴다.
+- 표는 도구 등급별 **최고 심각도**(`GradeCaps`)를 둔다. 계열이 정한 기본 심각도가 bandit 자신의 등급보다 높으면 bandit의 등급을 high·medium·low로 옮겨 쓴다. 근거는 [A143](DECISIONS.md)이다.
   - 예: `B608`(SQL 문자열 조립)은 계열로는 `injection`(high)이지만 bandit은 `MEDIUM`으로 보고하므로 medium이다.
-  - 소유자 프로젝트 여섯 개의 기본 목록에서 판정한 `B608` 4건은 모두 틀렸다. CODEYE가 도구보다 높게 매길 근거는 없다.
   - 이렇게 정한 심각도의 사유는 별도의 고정 문장(`grade_capped`)이다. 경로 규칙은 그 뒤에 적용한다.
-- 표 버전이 바뀌었으므로 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
+- 표 버전이 다른 보고서와 비교하면 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
 
 ### 결함과 코드 정리
 
@@ -845,8 +912,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 예외와 순서.
 
-- 도구 자신의 분류를 따른다. CODEYE의 분석기 심각도 표([기본 심각도](#기본-심각도))는 심각도를 정할 뿐 이 구분을 바꾸지 않는다(bandit의 등급을 CODEYE 표가 넘지 않는 것과 같은 원칙, [A143](DECISIONS.md)). 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`(suggestion), ruff `E711`·`E722`·`F842`, clippy `mut_mutex_lock`(style)도 코드 정리다.
-- 보안 규칙은 하나뿐인 예외다. 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙과 보안 범주(`security`)의 도구 발견에 묶인 결과는 도구가 무엇으로 분류하든 코드 정리가 아니다. ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `suggestion`으로 분류한다. 코드 정리는 위생이고 보안 규칙은 위생이 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다.
+- 도구 자신의 분류를 따른다.
+  - CODEYE의 분석기 심각도 표([기본 심각도](#기본-심각도))는 심각도를 정할 뿐 이 구분을 바꾸지 않는다. bandit의 등급을 CODEYE 표가 넘지 않는 것과 같은 원칙이다([A143](DECISIONS.md)).
+  - 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`(suggestion), ruff `E711`·`E722`·`F842`, clippy `mut_mutex_lock`(style)도 코드 정리다.
+- 보안 규칙은 하나뿐인 예외다.
+  - 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙의 결과는 도구가 무엇으로 분류하든 코드 정리가 아니다. 보안 범주(`security`)의 도구 발견에 묶인 결과도 같다.
+  - 예: ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `suggestion`으로 분류하지만 코드 정리가 아니다.
+  - 코드 정리는 위생이고 보안 규칙은 위생이 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다.
 - 표에 없는 규칙(다른 판의 새 규칙, `codeye/program-diagnostics`, 구문 오류)은 기본 목록에 남는다.
 - 다른 참고 이유가 먼저다: 테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음. 코드 정리는 그 뒤에 본다.
 - 접을 뿐 지우지 않는다. 코드 정리 결과는 관찰·발견·절의 자리를 그대로 가지고 한 번 펼치면 보인다.
