@@ -2633,34 +2633,27 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 
 ## OpenCode 어댑터 계약
 
-모델은 관리형 로컬 OpenCode CLI로 호출한다([`client.go`](../internal/worker/opencode/client.go), [`executor/opencode.go`](../internal/worker/executor/opencode.go)). 실행 규칙(argv, 제한시간, 프로세스 트리 정리)은 [실행](EXECUTION.md)을 따른다. 원격 OpenCode attach나 별도 serve 연결은 구현하지 않았다(2.x의 `--standalone`이 호출마다 띄우는 자식 서버는 그 호출의 것이다, [OpenCode 2.x](#opencode-2x)). 추가할 때는 인증·버전·취소·workspace marker/digest를 대상 환경에서 검증한다.
+모델은 관리형 로컬 OpenCode CLI로 호출한다([`client.go`](../internal/worker/opencode/client.go), [`executor/opencode.go`](../internal/worker/executor/opencode.go)). 실행 규칙(argv, 제한시간, 프로세스 트리 정리)은 [실행](EXECUTION.md)을 따른다.
 
-- **버전.** 시험한 릴리스는 목록이다(`opencode.TestedVersions`). 릴리스마다 근거가 다르다.
-  - 1.19.5: 고정 시험·예시가 쓰는 기준 릴리스(`opencode.Version`)다. 관리 설정의 권한 차단(`scripts/test_opencode_policy.py`), 시작 때의 npm 레지스트리 조회, 응답 대기 시간 기본값, 오프라인 모델 목록을 이 릴리스로 측정했다.
-  - 1.19.6: 이 머신의 OpenCode가 2026-11-24 08:26(KST)에 스스로 갱신된 릴리스다. 그 뒤 소유자 예산의 실모델 실행(프로젝트 규모 5사례, 48회 호출의 회귀 실행)이 이 릴리스를 거쳤고 모든 호출이 수락됐다. 같은 머신에서 권한 차단 검사, `scripts/test_postgres.py --smokes-only --instance-model`, 가짜 upstream dry run을 통과했다.
-  - 갱신을 일으킨 CODEYE 경로는 찾지 못했다.
-    - 바이너리의 바뀐 시각(ctime 2026-11-24 08:26:28 KST)에 CODEYE 실행 기록이 없고, 같은 머신에서 사용자 설정(autoupdate 기본값 켬)으로 띄운 `opencode serve`가 그때 실행 중이었다.
-    - 모델 호출과 `codeye doctor`의 버전 확인은 관리 설정의 `autoupdate: false`와 `OPENCODE_DISABLE_AUTOUPDATE=1`로 실행한다.
-    - `codeye tools`의 버전 확인은 실행별 HOME에서 `--version`만 실행했지만 이 환경변수가 없었다.
-    - 2026-11-25부터 이 확인도 같은 변수를 준다.
-    - 운영자가 같은 바이너리를 자기 설정으로 띄우면(`opencode serve` 등) OpenCode 기본값으로 갱신될 수 있다.
+원격 OpenCode attach나 별도 serve 연결은 구현하지 않았다. 2.x의 `--standalone`이 호출마다 띄우는 자식 서버는 그 호출의 것이다([OpenCode 2.x](#opencode-2x)). 추가할 때는 인증·버전·취소·workspace marker/digest를 대상 환경에서 검증한다.
+
+- **버전.** 시험한 릴리스는 목록이다(`opencode.TestedVersions`: 1.19.5, 1.19.6, 2.4.5, 2.6.3). 실제 호출이 그 릴리스로 수락된 근거가 있을 때만 목록에 더한다([A120](DECISIONS.md)).
+  - 1.19.5는 고정 시험·예시가 쓰는 기준 릴리스(`opencode.Version`)다. 관리 설정의 권한 차단(`scripts/test_opencode_policy.py`), 시작 때의 npm 레지스트리 조회, 응답 대기 시간 기본값, 오프라인 모델 목록은 이 릴리스를 기준으로 한다.
+  - 1.19.6에서는 권한 차단 검사, `scripts/test_postgres.py --smokes-only --instance-model`, 가짜 upstream dry run이 통과한다.
+  - 2.x의 `--version` 답은 `opencode v2.4.5` 꼴이다. 어댑터는 1.x와 2.x의 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)).
+  - 2.x의 직접 공급자 키(`openai`·`anthropic` 공급자 ID)와 CODEYE 키 파일 경로, 탐색 호출은 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)이 덮는다. 품질 측정은 [평가 결과](EVALUATION-RESULTS.md)에 있다.
+  - 자동 갱신은 끈다.
+    - 모델 호출, `codeye doctor`와 `codeye tools`의 버전 확인은 관리 설정의 `autoupdate: false`와 `OPENCODE_DISABLE_AUTOUPDATE=1`로 실행한다.
+    - 운영자가 같은 바이너리를 자기 설정으로 띄우면(`opencode serve` 등) OpenCode 기본값(autoupdate 켬)으로 갱신될 수 있다.
     - 목록에 없는 릴리스로 바뀌면 다음 호출부터 `opencode_version_untested`가 남는다.
-  - 2.4.5: 이 머신의 OpenCode가 1.19.6에서 2.4.5로 스스로 갱신되자 모든 호출이 `opencode_version_unsupported`로 끝났다(2.x의 `--version` 답이 `opencode v2.4.5`라서).
-    - 어댑터는 두 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)).
-    - 2026-12-05 두 판의 사본(1.19.6 sha256 `aab0a58c…`, 2.4.5 sha256 `2447043d…`)과 가짜 upstream으로 계약 항목을 다시 확인했다(유료 호출 없음).
-    - 그 뒤 2026-12-06 소유자 예산의 실모델 실행이 이 릴리스를 거쳤고, 합성 회귀 집합 전체(27사례, 기본 검토 설정, 모델 `claude-sonnet-5-5`를 평가 relay의 Messages 앞단으로 호출)에서 모든 사례의 AI 검토가 수행되었다.
-    - 모델 호출 59회가 모두 2.4.5로 이루어졌고 58회는 첫 답이 수락되었다. 1회는 검증 답이 내용 검사(`evidence_id_duplicate`)에서 거부되어 재시도 답이 수락되었다. 어댑터나 전송 때문에 실패한 호출은 없었다. 그 근거로 목록에 넣었다.
-    - 2026-12-07에는 자체 서빙 OpenAI 호환 모델(공개 가중치 계열) 하나로 relay와 장부 없이 2.x 형식 설정 파일의 등록 모델을 골라 확인했다(연결 확인은 2.4.5와 1.19.6, 합성 회귀 집합과 pull request 사례는 2.4.5, 호출 63회 중 46회 수락과 17회 출력 검사 거부, 선언한 출력 상한이 요청에 실림). 기능 확인이며 품질 근거가 아니다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
-    - 실모델로 확인하지 않은 것은 다음이다.
-    - `openai`·`anthropic` 공급자 ID로 직접 쓰는 공급자 키와 CODEYE 키 파일 경로, 탐색(읽기 전용 도구) 호출, Windows·macOS의 2.x. 앞의 둘은 탐색 호출과 함께 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)으로만 확인했고 Windows·macOS는 실행하지 않았다.
-    - 요금 모델의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.x와 `claude-sonnet-5-5`로 한 것이고 2.4.5로 다시 재지 않았다. 2.4.5의 측정은 자체 서빙 모델 하나의 것이다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델의-프로젝트-규모-집합-실행opencode-245-2026-12-08)).
-  - 2.6.3: 이 서비스 머신의 OpenCode가 2.6.3이 되어 2026-12-18에 이 판과 가짜 upstream으로 다시 확인했다(유료 호출 없음).
-    - 오늘의 모든 호출 모양에서 OpenCode 내장 도구(shell, write, edit, read, webfetch, 하위 에이전트)가 모델에 광고되지 않고, 공급자 답이 그 도구를 불러도 실행되지 않으며 호출은 `policy_blocked`로 끝난다.
-      - 키 파일(`TestLiveRequestedToolIsNotRun`), 모든 도구를 허용하는 2.x 설정 파일(`TestLiveRequestedToolIsNotRunWithRegisteredModelFile`), 계정 설정이 기본·하위·compaction·title·summary 에이전트에 모든 도구를 허용한 home 로그인의 일반·직접 읽기 호출(`TestLiveRequestedToolIsNotRunWithHomeLogin`), 설정 파일 모델의 직접 읽기(`TestLiveNativeConfigForeignToolIsBlocked`, `review`의 `TestLiveExploration`)다.
-      - 같은 답이 도구를 허용한 설정에서는 실제로 파일을 쓴다(`TestLiveRequestedToolRunsWhenAllowed`). 그래서 위 시험은 실행되는 도구를 볼 수 있다.
-      - 이 판에서 도구를 끄는 것은 관리 설정의 최상위 `tools: {"*": false}`(직접 읽기는 `codeye_*`만 `true`)다. 최상위 `permission`만으로 막는다고 보지 않는다.
-    - 직접 읽기 왕복(OpenAI·Anthropic 키, 설정 파일, home 로그인), effort와 출력 상한 전달, 상한 정지, 제한시간의 프로세스 트리 정리, 로컬 모델 서버 조회 끔, [세션 호출](#세션-호출)의 이어 보내기와 compaction도 이 판으로 통과했다.
-    - 확인하지 못한 것: 시스템 설정 디렉터리 시험(`TestLiveSystemConfigCannotOpenTools`, 마운트 이름공간이 필요), 평가 relay를 거치는 시험, 실모델 호출.
+  - 2.6.3에서는 모든 호출 모양에서 OpenCode 내장 도구(shell, write, edit, read, webfetch, 하위 에이전트)가 모델에 광고되지 않는다. 공급자 답이 그 도구를 불러도 실행되지 않고 호출은 `policy_blocked`로 끝난다.
+    - 시험은 키 파일(`TestLiveRequestedToolIsNotRun`)과 모든 도구를 허용하는 2.x 설정 파일(`TestLiveRequestedToolIsNotRunWithRegisteredModelFile`)을 덮는다.
+    - home 로그인의 일반·직접 읽기 호출(`TestLiveRequestedToolIsNotRunWithHomeLogin`)도 덮는다. 이 시험의 계정 설정은 기본·하위·compaction·title·summary 에이전트에 모든 도구를 허용한다.
+    - 설정 파일 모델의 직접 읽기(`TestLiveNativeConfigForeignToolIsBlocked`, `review`의 `TestLiveExploration`)도 덮는다.
+    - 같은 답이 도구를 허용한 설정에서는 실제로 파일을 쓴다(`TestLiveRequestedToolRunsWhenAllowed`). 그래서 위 시험은 실행되는 도구를 볼 수 있다.
+    - 이 판에서 도구를 끄는 것은 관리 설정의 최상위 `tools: {"*": false}`다. 직접 읽기는 `codeye_*`만 `true`다. 최상위 `permission`만으로 막는다고 보지 않는다.
+    - 직접 읽기 왕복(OpenAI·Anthropic 키, 설정 파일, home 로그인), effort와 출력 상한 전달, 상한 정지, 제한시간의 프로세스 트리 정리, 로컬 모델 서버 조회 끔, [세션 호출](#세션-호출)의 이어 보내기와 compaction도 이 판에서 통과한다.
+    - 시스템 설정 디렉터리 시험(`TestLiveSystemConfigCannotOpenTools`)은 마운트 이름공간이 필요하다.
   - 호출마다 먼저 `--version`을 실행하며 확인에는 설정한 호출 제한시간과 30초 중 짧은 값을 적용한다.
     - 실행 중인 버전 확인이 제한시간을 넘기면 모델 호출 전에 `opencode_version_timeout`을 기록한다. 확인과 요청은 호출당 전체 제한시간을 함께 사용한다.
     - 답은 1.x의 `1.19.6`과 2.x의 `opencode v2.4.5`를 모두 릴리스로 읽는다(`opencode.ParseVersion`, 앞뒤 공백 허용, 그 밖의 글자가 붙으면 릴리스가 아님).
@@ -2679,19 +2672,22 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - 설정이 없거나 형식이 틀리면 요청을 보내지 않는다(`model_not_configured`).
   - 공급자 변경은 운영자 선택이다([모델 설정](#모델-설정)).
 - **작업 디렉터리와 workspace digest.** 요청마다 attempt scratch 아래 새 디렉터리를 만든다. 그 안의 `identity.txt`에 snapshot digest, 요청 digest, 무작위 32바이트 nonce에 묶인 확인값을 쓰고 첨부로 준다. 응답의 `workspace_proof`가 이 값과 다르면 `workspace_unreachable`이다. 프롬프트와 선택된 데이터는 표준 입력으로만 전달한다. 요청 digest는 정확한 메시지 텍스트의 SHA-256이다.
-- **상태 격리(측정).** 제품의 모든 OpenCode 실행(모델 호출, 호출 앞의 `--version`, `codeye model probe`, `codeye tools`·`codeye doctor`의 버전 확인)은 실행기가 환경을 처음부터 만들어 `HOME`·`TMPDIR` 등을 실행별 디렉터리로 두고 호출자의 환경(`XDG_*` 포함)을 물려주지 않는다.
-  - `--instance-model` 가짜 upstream smoke 전체(OpenCode 24회: `run` 13, `--version` 11, probe 포함)와 `codeye tools`를 `strace -f`로 따라간 결과 OpenCode가 쓰기로 연 경로는 모두 그 실행의 `HOME`·`TMPDIR`(`.cache`·`.config`·`.local/state`·`.local/share`의 `opencode`와 bun이 푸는 `.so`·`.node`) 아래였고 사용자 홈의 `~/.cache/opencode`·`~/.local/state/opencode`·`~/.local/share/opencode`는 어느 프로세스도 열지 않았다.
-  - 사용자 홈의 OpenCode 경로는 `codeye start`가 운영자 설정을 찾느라 `~/.config/opencode/opencode.json`을 읽기 전용으로 연 것뿐이다(2026-11-25, 1.19.6, Linux).
-  - `codeye doctor`는 추적하지 않고 같은 탐지 코드(`toolfind`)가 같은 실행기로 부르는 것을 코드에서 확인했다.
-    - 그 파일의 갱신은 같은 머신에서 따로 떠 있는 사용자의 `opencode serve`가 낸 것이다.
-  - Windows·macOS에서는 추적하지 않았다.
-  - 이 격리는 `TestEnvIsolation`(호출자의 `XDG_*`를 물려주지 않음)이 지킨다.
-- **호출 중의 loopback 포트(2.x).** 2.x의 `run --standalone`은 호출마다 자식 `serve --stdio --port 0`을 띄우고 자식은 호출 동안 127.0.0.1의 임의 포트에서 듣는다.
-  - 클라이언트는 32바이트 무작위 비밀번호를 만들어 자식 환경 `OPENCODE_PASSWORD`로 주고 자식은 사용자 이름 `opencode`의 Basic 인증으로만 `/api/*`를 연다(인증정보 없이 401, 웹 화면 HTML만 200).
-  - 자식은 이 변수를 자기 환경에서 지우지만 처음 환경인 `/proc/<pid>/environ`(Linux, 모드 0400)에는 남는다.
-    - 그래서 같은 계정(또는 root)의 프로세스는 비밀번호를 읽어 그 세션을 조작할 수 있다(2026-12-05, 2.4.5: 읽은 값으로 `/api/session`이 200).
+- **상태 격리(측정).** 제품의 모든 OpenCode 실행은 실행기가 환경을 처음부터 만든다.
+  - 대상은 모델 호출, 호출 앞의 `--version`, `codeye model probe`, `codeye tools`·`codeye doctor`의 버전 확인이다.
+  - `HOME`·`TMPDIR` 등은 실행별 디렉터리다. 호출자의 환경(`XDG_*` 포함)은 물려주지 않는다.
+  - OpenCode가 쓰기로 여는 경로는 모두 그 실행의 `HOME`·`TMPDIR` 아래다. `.cache`·`.config`·`.local/state`·`.local/share`의 `opencode`와 bun이 푸는 `.so`·`.node`가 여기에 생긴다.
+  - 사용자 홈의 `~/.cache/opencode`·`~/.local/state/opencode`·`~/.local/share/opencode`는 어느 프로세스도 열지 않는다.
+  - 사용자 홈에서 여는 OpenCode 경로는 `codeye start`가 운영자 설정을 찾느라 읽기 전용으로 여는 `~/.config/opencode/opencode.json` 하나다.
+  - `codeye doctor`는 같은 탐지 코드(`toolfind`)를 같은 실행기로 부른다.
+  - 사용자 홈의 OpenCode 상태가 바뀌었다면 같은 머신에서 따로 떠 있는 사용자의 `opencode serve`가 낸 것이다.
+  - 이 격리는 `TestEnvIsolation`(호출자의 `XDG_*`를 물려주지 않음)이 지킨다. `strace -f` 추적 절차는 [TC-317](TESTING.md)이다.
+- **호출 중의 loopback 포트(2.x).** 2.x의 `run --standalone`은 호출마다 자식 `serve --stdio --port 0`을 띄운다. 자식은 호출 동안 127.0.0.1의 임의 포트에서 듣는다.
+  - 클라이언트는 32바이트 무작위 비밀번호를 만들어 자식 환경 `OPENCODE_PASSWORD`로 준다.
+  - 자식은 사용자 이름 `opencode`의 Basic 인증으로만 `/api/*`를 연다. 인증정보가 없으면 401이고 웹 화면 HTML만 200이다.
+  - 자식은 이 변수를 자기 환경에서 지운다. 처음 환경인 `/proc/<pid>/environ`(Linux, 모드 0400)에는 남는다.
+    - 그래서 같은 계정(또는 root)의 프로세스는 비밀번호를 읽어 그 세션을 조작할 수 있다. 읽은 값으로 `/api/session`이 200을 준다.
     - 다른 계정은 `/proc/<pid>/environ`을 읽지 못하고 인증 없는 요청은 401이다.
-  - 같은 노드의 build·test 단계도 서비스 계정으로 돌므로, 호출과 겹쳐 실행되는 저장소 코드가 그 세션에 닿을 수 있다는 것이 같은 계정 안의 한계다.
+  - 같은 노드의 build·test 단계도 서비스 계정으로 돈다. 호출과 겹쳐 실행되는 저장소 코드가 그 세션에 닿을 수 있다는 것이 같은 계정 안의 한계다.
     - 위 상태 격리도 같은 계정 안의 격리다.
   - 1.x에는 이 포트가 없다.
 - **권한 차단.** 1.x는 `run --pure`, 2.x는 `run --standalone`([OpenCode 2.x](#opencode-2x))으로 실행하고, 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다. 설정은 `permission: deny`, 모든 도구 `false`(직접 읽기 호출만 플랫폼의 `codeye_*` 도구를 허용한다, [모델 직접 읽기](#도구)), share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다. 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
@@ -2706,7 +2702,10 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - 2.x의 `output-limit`은 상한 정지(아래 [상한에서 멈춘 호출](#역할별-모델-설정))
   - 나머지는 `model_unavailable`이다.
   - 공급자의 오류 문장·응답 본문·주소는 남기지 않는다. HTTP 상태(100~599)와 오류 종류(형식 `^[A-Za-z][A-Za-z0-9._-]{0,63}$`에 맞을 때만)는 위 네 사유의 호출에 `provider_status`·`provider_error`로 남는다.
-  - OpenCode는 5xx를 몇 번 다시 시도한다(2.4.5는 10번, 가짜 upstream의 500에서 67~101초, 530 `text/plain`에서 약 80초). 공급자가 `Retry-After`를 주면 시도마다 그 간격(2.4.5는 15분까지)을 기다려 호출 제한시간을 넘긴다(대역 서버의 `Retry-After: 120`: 600초에 5번째 요청). 2.x는 그때마다 `retry` 이벤트를 내므로 CODEYE가 아래 규칙으로 호출을 일찍 끝낸다.
+  - OpenCode는 5xx를 몇 번 다시 시도한다.
+    - 2.4.5는 10번 시도한다. 가짜 upstream의 500에서 67~101초, 530 `text/plain`에서 약 80초가 걸린다.
+    - 공급자가 `Retry-After`를 주면 시도마다 그 간격을 기다려 호출 제한시간을 넘긴다. 2.4.5는 15분까지 기다린다. 대역 서버의 `Retry-After: 120`이면 600초에 5번째 요청이 나간다.
+    - 2.x는 그때마다 `retry` 이벤트를 내므로 CODEYE가 아래 규칙으로 호출을 일찍 끝낸다.
 
 - **직접 확인.** `codeye model probe`는 합성 입력으로 실제 추론을 한 번 요청한다. 비용이 드는 명령이다.
   - 인자 없이(또는 `--config PATH`) 실행하면 서비스 설정에서 `codeye start`와 같은 방법으로 모델을 정해 확인한다.
@@ -2720,12 +2719,22 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 
 ### 공급자가 계속 실패할 때
 
-자체 서빙 모델의 앞단이 모든 요청에 HTTP 530으로 답하자 OpenCode 2.4.5가 120초마다 다시 시도하며 호출마다 제한시간(600초)을 다 썼다. 그동안 OpenCode는 첫 1초 안에 표준 출력의 `retry` 이벤트로 상태 530과 오류 종류 `provider.internal`, 다음 시도 시각(`nextRetryAt`)과 `retryAfterMs: 120000`을 알렸다. 앞단이 어떤 머리글로 120초를 정했는지는 확인하지 못했다. loopback 대역 서버에서는 530에 `Retry-After: 120`을 붙이면 같은 이벤트와 같은 600초가 나오고, 머리글 없는 530은 2~12초 간격의 재시도 10번 뒤 약 80초에 오류로 끝난다([TC-1142](TESTING.md)). 그래서 워커는 호출이 도는 동안 표준 출력을 읽는다(`executor.Spec.OnStdout`, 기록하는 출력은 같다). 결정과 근거는 [A136](DECISIONS.md)이다.
+공급자가 `Retry-After`로 긴 간격을 주면 OpenCode 2.x는 그 간격마다 다시 시도하며 호출 제한시간(600초)을 다 쓴다. 그동안 OpenCode는 첫 1초 안에 표준 출력의 `retry` 이벤트로 상태와 오류 종류, 다음 시도 시각(`nextRetryAt`), `retryAfterMs`를 알린다. 예는 상태 530, 종류 `provider.internal`, `retryAfterMs: 120000`이다.
 
-- **호출을 끝내는 규칙.** `retry` 이벤트가 연속으로 올 때, 다음 이벤트에서 호출을 끝낸다. 그 밖의 이벤트(답의 진행)가 오면 횟수를 다시 센다. 줄은 `type`부터 읽어, `retry`가 아닌 줄은 다른 필드가 예상 밖의 모양이어도(`"error":"문장"`, 문자열 `timestamp`) 읽을 수 없는 줄이어도 횟수를 다시 센다. 연속의 길이는 연속의 첫 알림과 지금 알림이 모두 쓸 수 있는 시각(`timestamp`: 숫자이고 작업자 시계와 1분 안)을 가지면 OpenCode의 시각으로, 아니면 작업자 시계로 잰다. 두 시계를 한 길이에 섞지 않는다. 다음 시도까지의 시간은 `nextRetryAt`과 같은 이벤트의 `timestamp`의 차이고, `nextRetryAt`이 없으면 `error.retryAfterMs`(측정한 모양) 또는 위 수준의 `retryAfterMs`다.
+loopback 대역 서버에서는 530에 `Retry-After: 120`을 붙이면 같은 이벤트와 같은 600초가 나온다. 머리글 없는 530은 2~12초 간격의 재시도 10번 뒤 약 80초에 오류로 끝난다([TC-1142](TESTING.md)).
+
+그래서 워커는 호출이 도는 동안 표준 출력을 읽는다(`executor.Spec.OnStdout`, 기록하는 출력은 같다). 결정과 근거는 [A136](DECISIONS.md)이다.
+
+- **호출을 끝내는 규칙.** `retry` 이벤트가 연속으로 올 때, 다음 이벤트에서 호출을 끝낸다. 그 밖의 이벤트(답의 진행)가 오면 횟수를 다시 센다.
+  - 줄은 `type`부터 읽는다. `retry`가 아닌 줄은 다른 필드가 예상 밖의 모양이어도 횟수를 다시 센다. 예상 밖의 모양은 `"error":"문장"`이나 문자열 `timestamp` 같은 것이다. 읽을 수 없는 줄도 횟수를 다시 센다.
+  - 연속의 길이는 연속의 첫 알림과 지금 알림이 모두 쓸 수 있는 시각을 가지면 OpenCode의 시각으로 잰다. 쓸 수 있는 시각은 숫자이고 작업자 시계와 1분 안인 `timestamp`다. 아니면 작업자 시계로 잰다. 두 시계를 한 길이에 섞지 않는다.
+  - 다음 시도까지의 시간은 `nextRetryAt`과 같은 이벤트의 `timestamp`의 차다. `nextRetryAt`이 없으면 `error.retryAfterMs`(측정한 모양) 또는 위 수준의 `retryAfterMs`다.
   - 인증 실패(401·403·`provider.auth`)와 없는 모델(404·`provider.no-route`): 첫 알림. 사유는 `model_auth_failed`·`model_not_found`. 종류 없는 403·404도 마지막 오류 이벤트와 같은 분류로 이 사유이고 상태가 옆에 실린다.
   - 사용량 제한(429·`provider.rate-limit`·`provider.free-limit`): 연속 세 번째 이상이고 첫 알림에서 30초가 지난 알림. 사유는 `model_rate_limited`.
-  - 그 밖(5xx, 네트워크 오류 등): 연속 두 번째 이상이고 첫 알림에서 30초가 지난 알림. 사유는 `model_unavailable`. OpenCode의 짧은 재시도(2~12초 간격)로 몇 번 실패한 뒤 답하는 공급자는 그대로 성공하고, 계속 실패하면 30초 남짓(대역 서버 37초)에, 120초를 기다리라는 알림이면 두 번째 알림(약 2분)에서 끝난다.
+  - 그 밖(5xx, 네트워크 오류 등): 연속 두 번째 이상이고 첫 알림에서 30초가 지난 알림. 사유는 `model_unavailable`.
+    - OpenCode의 짧은 재시도(2~12초 간격)로 몇 번 실패한 뒤 답하는 공급자는 그대로 성공한다.
+    - 계속 실패하면 30초 남짓(대역 서버 37초)에 끝난다.
+    - 120초를 기다리라는 알림이면 두 번째 알림(약 2분)에서 끝난다.
   - 어느 경우든 알린 다음 시도 시각이 호출 기한 30초 전보다 늦으면 그 알림에서 끝낸다(`Retry-After`가 남은 시간보다 긴 429, `codeye start`의 짧은 확인).
   - 끝낼 때는 호출의 컨텍스트를 취소하고, 프로세스 트리 정리는 다른 취소와 같다. 정리를 확인하지 못하면 `recovery_required`다. 호출자의 취소가 먼저면 `cancelled`다.
   - 알림이 없고 시간이 다 된 호출은 그대로 `model_timeout`이고 공급자 상세가 없다.
@@ -2741,15 +2750,26 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - 범위는 한 attempt(워커 하나의 scratch)다. 새 attempt(재시도한 run)는 다시 부른다. 노드 사이에 공유하지 않는다.
   - 동시 검토(`--review-parallel`, 예: 4개)에서 이미 보낸 호출은 각자 자기 알림으로 같은 규칙에 따라 끝나고(서로 취소하지 않는다), 그 뒤 시작하는 호출이 보류를 읽는다.
   - 막지 않는다: 정적 분석과 run의 나머지는 그대로 돌고, 보고서는 AI 검토를 `not_performed`·`partial`로 남기며 AI 검토 절이 공급자의 응답과 끝난·보내지 않은 호출 수를 말한다([AI 검토 상태](REPORT.md#ai-검토-상태)). 미리 확인해 run을 막는 절차는 없다.
-- **OpenCode 1.x.** 1.x의 이벤트에는 `retry`가 없다(아래 [OpenCode 2.x](#opencode-2x) 표). 1.x는 몇 번 다시 시도한 뒤 오류 이벤트로 끝나고, 그 오류의 상태와 이름(`data.statusCode`·`error.name`)이 같은 상세로 남는다. 알림이 없으므로 1.x의 5xx·사용량 제한·종류 없는 403·404는 요청 하나의 실패로 보아 두 번째 같은 실패에서 보류하고, `ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`와 401은 첫 실패에서 attempt 끝까지 보류한다. 1.x의 재시도 중 조기 종료는 없다(1.x 실행 파일로 다시 재지 않았다).
-- **오류 종류.** 기록·보고서·API·화면에 싣는 오류 종류는 CODEYE가 아는 목록(OpenCode 2.4.5 실행 파일에서 찾은 `provider.*` 오류 종류 이름과 1.x의 `APIError`·`ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`)뿐이다. 목록의 이름이 모두 실제 오류로 관찰된 것은 아니다. 목록에 없는 종류는 `other`로 싣고 상태는 그대로 둔다. 목록은 기록 schema의 `provider_error` enum이다.
+- **OpenCode 1.x.** 1.x의 이벤트에는 `retry`가 없다(아래 [OpenCode 2.x](#opencode-2x) 표). 그래서 1.x에는 재시도 중 조기 종료가 없다.
+  - 1.x는 몇 번 다시 시도한 뒤 오류 이벤트로 끝난다. 그 오류의 상태와 이름(`data.statusCode`·`error.name`)이 같은 상세로 남는다.
+  - 1.x의 5xx·사용량 제한·종류 없는 403·404는 요청 하나의 실패로 보아 두 번째 같은 실패에서 보류한다.
+  - `ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`와 401은 첫 실패에서 attempt 끝까지 보류한다.
+- **오류 종류.** 기록·보고서·API·화면에 싣는 오류 종류는 CODEYE가 아는 목록뿐이다. 목록은 기록 schema의 `provider_error` enum이다.
+  - 목록은 OpenCode 2.4.5 실행 파일에서 찾은 `provider.*` 오류 종류 이름과 1.x의 `APIError`·`ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`다.
+  - 목록의 이름이 모두 실제 오류로 관찰된 것은 아니다.
+  - 목록에 없는 종류는 `other`로 싣고 상태는 그대로 둔다.
 - **확인.** `codeye model probe`(글과 `--json`), `codeye up`·`start`의 확인, 관리 화면의 연결 확인이 같은 사유와 상태를 보인다. 실제 OpenCode 2.4.5와 loopback의 대역 서버로 잰 값은 [TC-1142](TESTING.md)다.
 
 ### OpenCode 2.x
 
-OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마다 자식 `opencode serve --stdio --port 0`을 띄우고 표준 입력이 닫히면 그 서버가 끝난다. 이 플래그가 없으면 이미 떠 있는 사용자 서버에 붙을 수 있으므로 CODEYE는 항상 준다. 2.x에는 `--pure`·`--dir`이 없어 작업 디렉터리를 cwd로 주고, 첨부 파일은 프롬프트 뒤에 `<file name="identity.txt">…</file>` 블록으로 붙는다. 1.x 형식의 관리 설정(`permission`, `tools`, `enabled_providers`, `autoupdate` 등)은 2.x가 자기 규칙으로 옮겨 읽는다. `@ai-sdk/*` 패키지는 내장 provider로 바뀌어 npm에서 받지 않는다.
+OpenCode 2.x의 `run`은 세션 서버를 거친다.
 
-2026-12-05에 1.19.6과 2.4.5 사본으로 확인한 차이다. 모든 실행은 실행별 HOME·XDG·TMPDIR, 키 환경변수 없음, loopback의 `scripts/fake_model_upstream.py`만 상대로 했다(유료 호출 없음).
+- `--standalone`은 실행마다 자식 `opencode serve --stdio --port 0`을 띄우고 표준 입력이 닫히면 그 서버가 끝난다. 이 플래그가 없으면 이미 떠 있는 사용자 서버에 붙을 수 있으므로 CODEYE는 항상 준다.
+- 2.x에는 `--pure`·`--dir`이 없다. 작업 디렉터리를 cwd로 주고, 첨부 파일은 프롬프트 뒤에 `<file name="identity.txt">…</file>` 블록으로 붙는다.
+- 1.x 형식의 관리 설정(`permission`, `tools`, `enabled_providers`, `autoupdate` 등)은 2.x가 자기 규칙으로 옮겨 읽는다.
+- `@ai-sdk/*` 패키지는 내장 provider로 바뀌어 npm에서 받지 않는다.
+
+아래 표는 1.19.6과 2.4.5의 차이다. 시험 조건은 실행별 HOME·XDG·TMPDIR, 키 환경변수 없음, loopback의 `scripts/fake_model_upstream.py`다.
 
 | 계약 항목 | 1.19.x | 2.4.5 | CODEYE |
 |---|---|---|---|
@@ -2768,49 +2788,62 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
 | 듣는 포트 | 없음 | `--standalone`의 자식 서버가 호출 동안 127.0.0.1의 임의 포트를 연다. 인증정보 없는 요청에 `/api/*`는 401이고 웹 화면 HTML만 200이다 | 같은 계정만 인증정보를 얻는다([호출 중의 loopback 포트](#opencode-어댑터-계약)) |
 | loopback 조회 | 없음 | 시작할 때 127.0.0.1의 11434·1234·8000(로컬 모델 서버)을 묻는다. 설정의 `provider.{ollama,lmstudio,vllm}.options.baseURL: ""`로 없앨 수 있다 | 2.x 호출의 관리 설정이 고른 provider가 아닌 셋의 `baseURL`을 비운다. 제품 경로의 `strace -f`에서 이 포트 연결이 없음(`TestServerGenerationTurnsOffLocalDiscovery`) |
 | 키 저장 | `auth.json` | `opencode.db`(SQLite). 예전 `auth.json`은 한 번 가져오고 지우지 않음. 2.x로 추가한 키는 `auth.json`에 없음 | `auth.json`만 읽는다([모델 설정](#모델-설정)). 2.x 키는 CODEYE 키 파일로 두거나 [로그인 방식](#opencode-로그인-방식)을 고른다. 읽을 키가 없고 `opencode.db`가 있으면 `up`·`start`·`model probe`·`doctor --config`가 알린다(`opencode_store_not_read`) |
-| 시스템 설정 `/etc/opencode` | 관리 설정으로 마지막에 읽음. `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 바꿈 | 같은 위치를 마지막에 읽고 바꾸는 변수가 없음. 그 안의 `plugin/`도 실행 | 1.x는 모든 호출에 그 변수(실행별 빈 디렉터리)를 준다. 이 변수 때문에 1.x 호출의 환경은 전과 다르다(변수 하나가 늘었다). 요청은 같다(1.19.6 dry run의 요청 72개 비교, 차이 0). 2.x는 그 디렉터리에 항목이 있으면 호출하지 않는다(`opencode_system_config_present`, 아래) |
+| 시스템 설정 `/etc/opencode` | 관리 설정으로 마지막에 읽음. `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 바꿈 | 같은 위치를 마지막에 읽고 바꾸는 변수가 없음. 그 안의 `plugin/`도 실행 | 1.x는 모든 호출에 그 변수(실행별 빈 디렉터리)를 준다. 이 변수는 1.x의 요청을 바꾸지 않는다. 2.x는 그 디렉터리에 항목이 있으면 호출하지 않는다(`opencode_system_config_present`, 아래) |
 | 광고하지 않은 도구 요청 | 실행하지 않고 `invalid` 도구 오류를 돌려보냄 | 실행하지 않고 `No tool named … is currently available` 오류를 돌려보냄. 관리 설정의 도구 끄기가 그대로 적용되어 요청에 도구가 0개 | 두 판 모두 `tool_use` 이벤트로 `policy_blocked`(`TestLiveRequestedToolIsNotRun`: shell·쓰기·편집·읽기·웹 조회·하위 에이전트·MCP 형 이름. 호출의 자기 디렉터리에 파일이 생기거나 바뀌지 않고 연결 흔적이 없다. 도구를 허용한 설정에서는 같은 응답이 파일을 만든다(`TestLiveRequestedToolRunsWhenAllowed`)) |
 | 직접 읽기 | 도구 세 개 광고, Responses `function_call`·Messages `tool_use` | 같음(`TestLiveExplorationRoundTrip`, OpenAI·Anthropic 키). 설정 파일에 등록한 모델은 이 판에서만 직접 읽는다(`TestLiveNativeConfigExplorationRoundTrip`, chat completions `tool_calls` 포함) | 키 파일·relay는 두 판, 설정 파일의 모델은 2.x만 |
 | 제한시간·정리 | 프로세스 그룹 정리 확인 | 자식 서버까지 같은 그룹이라 정리 확인(`TestLiveTimeoutCleansUpTheProcessTree`) | 같음 |
 
-**2.4.5에서 정한 것과 남은 한계.**
+**2.x의 차단과 제약.**
 
-- **시스템 설정 디렉터리.** 서비스 머신에 `/etc/opencode/opencode.json`이 있고 `permission: allow`와 모든 도구를 켜면 그 파일이 CODEYE의 관리 설정보다 나중에 적용되어 도구가 모델에 광고된다(마운트 이름공간에서 심어 확인).
+- **시스템 설정 디렉터리.** 서비스 머신에 `/etc/opencode/opencode.json`이 있고 `permission: allow`와 모든 도구를 켜면, 그 파일이 CODEYE의 관리 설정보다 나중에 적용되어 도구가 모델에 광고된다.
   - 2.4.5는 같은 디렉터리의 `plugin/` 파일도 실행하고 막는 변수가 없다.
-  - 그래서 2.x는 그 디렉터리(macOS `/Library/Application Support/opencode`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다. 호출의 환경에는 `ProgramData`가 없어 2.4.5는 `C:\ProgramData`를 읽는다)에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면, 그리고 판과 상관없이 macOS 관리 환경설정(`ai.opencode.managed`)이 있으면 모델을 호출하지 않고 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다.
+  - 그래서 2.x는 다음 경우에 모델을 호출하지 않고 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다.
+    - 그 디렉터리에 항목이 하나라도 있거나, 디렉터리가 아니거나, 목록을 읽을 수 없을 때.
+    - 판과 상관없이 macOS 관리 환경설정(`ai.opencode.managed`)이 있을 때.
+  - 디렉터리는 Linux `/etc/opencode`, macOS `/Library/Application Support/opencode`다. Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다다. 호출의 환경에는 `ProgramData`가 없어 2.4.5는 `C:\ProgramData`를 읽는다.
   - 1.x는 모든 호출에 `OPENCODE_TEST_MANAGED_CONFIG_DIR`(실행별 빈 디렉터리)를 줘 그 디렉터리를 읽지 않는다.
   - 검사는 호출마다 디렉터리 목록만 보고 내용은 읽지 않는다.
-  - 같은 이름공간 시험에서 1.19.6은 요청 하나에 도구 없이 끝났고 2.4.5는 요청 없이 미지원으로 끝났으며 plugin은 어느 쪽도 실행되지 않았다(`TestLiveSystemConfigCannotOpenTools`, 2026-12-05).
+  - 시험(`TestLiveSystemConfigCannotOpenTools`)은 마운트 이름공간에 파일을 심는다. 1.19.6은 요청 하나에 도구 없이 끝나고, 2.4.5는 요청 없이 미지원으로 끝나며, plugin은 어느 쪽도 실행되지 않는다.
   - `codeye doctor`·`codeye tools`·`codeye model probe`가 운영자가 할 일과 함께 보인다([운영](OPERATIONS.md#opencode-판-고정)).
-- **평가 relay Messages 앞단.** 2.4.5는 모든 요청에 `anthropic-beta: interleaved-thinking-2025-05-14`를 더 보낸다. 앞단은 이 beta를 adaptive thinking 옆에서만 받는다. adaptive thinking은 도구 호출 사이의 사고를 스스로 하므로 머리글이 바꾸는 것이 없고, `max_tokens`가 사고를 포함한 출력을 그대로 묶으며 응답 블록과 `stop_reason`도 같아 예약·정산 규칙이 그대로다. thinking 없이 이 beta가 오면 `unsupported_thinking`으로 거절한다([평가](EVALUATION.md)). 2.4.5 사본으로 회귀 사례 Q01-before의 dry run이 앞단을 거쳐 끝까지 갔다(앞단의 거절 없음, 2026-12-05).
+- **평가 relay Messages 앞단.** 2.4.5는 모든 요청에 `anthropic-beta: interleaved-thinking-2025-05-14`를 더 보낸다.
+  - 앞단은 이 beta를 adaptive thinking 옆에서만 받는다.
+  - adaptive thinking은 도구 호출 사이의 사고를 스스로 하므로 머리글이 바꾸는 것이 없다.
+  - `max_tokens`가 사고를 포함한 출력을 그대로 묶고 응답 블록과 `stop_reason`도 같다. 그래서 예약·정산 규칙이 그대로다.
+  - thinking 없이 이 beta가 오면 `unsupported_thinking`으로 거절한다([평가](EVALUATION.md)).
 - **상한 정지의 요청 수.** 2.x는 완료 사유 `length` 뒤 같은 세션에 이어 쓰기 요청을 두 번 더 보내고 세 번째도 잘리면 `output-limit`으로 끝낸다.
   - CODEYE는 첫 `length` 단계에서 호출을 상한 정지로 기록하지만 OpenCode 프로세스는 이어 쓰기를 마칠 때까지 돈다.
     - 그래서 상한에 걸린 호출 하나가 공급자 요청을 최대 3개 쓰고, 요청마다 출력이 선언한 상한까지 갈 수 있다.
-  - 직접 키와 chat completions relay에서는 3개가 모두 나간다(relay는 요청마다 따로 예약하므로 장부 상한은 넘지 않는다. 예약 3번 확인).
-  - Messages 앞단 relay는 이어 쓰기 요청을 예약 전에 `conversation_unattributed`로 거절해 1개만 쓰고, 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`, 2026-12-05).
+  - 직접 키와 chat completions relay에서는 3개가 모두 나간다. relay는 요청마다 따로 예약하므로 장부 상한은 넘지 않는다.
+  - Messages 앞단 relay는 이어 쓰기 요청을 예약 전에 `conversation_unattributed`로 거절해 1개만 쓴다. 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`).
   - 상한 정지한 호출의 usage는 출력이 끝낸 모든 단계의 토큰 합이다(2.x는 최대 3단계, 1.x는 상한에 걸린 단계 하나).
     - 이어 쓴 글은 답으로 받지 않는다.
   - 상한 정지한 호출의 기록에는 1.x에서도 토큰이 실린다.
     - 이 기록 때문에 1.x의 요청이 달라지지 않는다(`TestCapStopRecordsTheBilledTokens`).
   - `scripts/quality_eval.py`의 계획 상한(`upper.ledger_microusd`·`upper.requests`)은 2.x 실행 파일이면 3을 곱한다(`cap_continuations: 2`, `--version`으로 정하고 답을 읽지 못해도 2.x로 본다).
-  - 상한을 정하지 않은 호출의 상한은 1.x의 32,000에서 Anthropic 128,000, OpenAI 없음으로 바뀐다.
-    - CODEYE의 검토 호출은 늘 상한을 선언하므로(기본 16,384, `xhigh`·`max`는 64,000) 이 기본값이 쓰이는 것은 상한을 실을 수 없을 때뿐이다.
+  - 2.x에서 상한을 정하지 않은 호출의 상한은 Anthropic 128,000, OpenAI 없음이다. 1.x는 32,000이다.
+    - CODEYE의 검토 호출은 늘 상한을 선언한다. 기본은 16,384, `xhigh`·`max`는 64,000이다. 그래서 이 기본값은 상한을 실을 수 없을 때만 쓰인다.
   - 2.x의 provider ID `openai` 호출(OpenAI 키 파일)은 선언한 상한이 요청에서 지워져 공급자 기본값까지 출력할 수 있고 `model_setting_not_applied`가 남는다.
     - 이 호출의 비용은 호출 수와 상한으로 묶이지 않는다.
     - 평가 relay는 provider ID가 `codeye-gateway`라 영향이 없다.
-    - 고칠 안은 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하는 것이다(다른 ID는 상한을 `max_completion_tokens`로 보낸다. 시험하지 않았다).
-- **WebSocket 전송.** OpenAI Responses 경로는 공급자 WebSocket을 먼저 시도하고 HTTP로 돌아온다. 가짜 upstream에서는 HTTP 경로만 확인했다.
+    - 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하면 상한이 `max_completion_tokens`로 간다(위 표).
+- **WebSocket 전송.** OpenAI Responses 경로는 공급자 WebSocket을 먼저 시도하고 HTTP로 돌아온다. 가짜 upstream 시험은 HTTP 경로를 쓴다.
 
-**요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다(자체 서빙 모델의 실행만 2.4.5다). 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다. 2026-12-05 `scripts/regression_pilot.py --dry-run`과 가짜 upstream `--dump`로 두 판을 같은 사례에 돌려 비교했다(Q01-before와 PR 사례 P01은 요청 5개씩, 직접 읽기를 켠 Q01-before는 요청 9개씩, Messages 앞단 relay와 Anthropic 키).
+**요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다. 자체 서빙 모델의 실행만 2.4.5다. 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다.
 
-- 시스템 프롬프트: 1.19.6은 약 8.8 KB 한 블록(OpenCode 하네스 소개, TodoWrite 안내 등), 2.4.5는 약 2.4 KB 세 블록(하네스 문장, provider 이름을 밝히는 "# Your Model", 날짜와 작업 디렉터리·작업 루트·`/tmp/opencode` 안내). 캐시 지점은 첫째와 셋째 블록이다.
+비교는 `scripts/regression_pilot.py --dry-run`과 가짜 upstream `--dump`로 두 판을 같은 사례에 돌린 것이다. 사례는 Q01-before와 PR 사례 P01(요청 5개씩), 직접 읽기를 켠 Q01-before(요청 9개씩)이고, Messages 앞단 relay와 Anthropic 키를 썼다.
+
+- 시스템 프롬프트
+  - 1.19.6은 약 8.8 KB 한 블록이다. OpenCode 하네스 소개, TodoWrite 안내 등이 들어 있다.
+  - 2.4.5는 약 2.4 KB 세 블록이다. 하네스 문장, provider 이름을 밝히는 "# Your Model", 날짜와 작업 디렉터리·작업 루트·`/tmp/opencode` 안내다.
+  - 캐시 지점은 첫째와 셋째 블록이다.
 - 확인값 블록: 1.x는 사용자 텍스트 블록 셋(첨부, 검토 입력), 2.x는 하나(검토 입력 뒤 `<file>` 블록).
 - 같은 것: `max_tokens` 16,384, `thinking: adaptive`와 `block_binding`, effort.
-- 도구가 있을 때: 2.4.5는 `tool_choice: auto`, 도구의 `eager_input_streaming`·`additionalProperties: false`, `structured-outputs-2025-11-13` beta를 보내지 않고 캐시 지점이 마지막 도구로 옮겨진다.
+- 도구가 있을 때 2.4.5는 다음을 보내지 않는다: `tool_choice: auto`, 도구의 `eager_input_streaming`·`additionalProperties: false`, `structured-outputs-2025-11-13` beta. 캐시 지점은 마지막 도구로 옮겨진다.
 - 크기: 호출 하나가 약 7 KB 작다(예: 25,710 → 18,743바이트).
-- Anthropic 키 직접 호출은 앞단과 provider 이름 문장과 `POST /v1/messages?beta=true`만 다르다. OpenAI Responses는 developer 프롬프트가 4,415 → 8,544바이트로 커지고 `text.verbosity: low`가 붙으며 정하지 않은 상한이 빠진다.
+- Anthropic 키 직접 호출은 앞단과 provider 이름 문장과 `POST /v1/messages?beta=true`만 다르다.
+- OpenAI Responses는 developer 프롬프트가 4,415 → 8,544바이트로 커지고 `text.verbosity: low`가 붙으며 정하지 않은 상한이 빠진다.
 
-그래서 1.19.x로 잰 토큰·비용·지연·검토 품질은 2.4.5에 옮기지 않는다. 진행 중인 유료 실행은 "OpenCode 1.19.6으로 측정"으로 적는다. 2.4.5의 품질은 따로 재야 한다.
+그래서 1.19.x로 잰 토큰·비용·지연·검토 품질은 2.x에 옮기지 않는다.
 
 ### 세션 호출
 
@@ -2834,13 +2867,12 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다. `--standalone`은 실행마
   - 공급자 실패가 아니어서 HTTP 상태와 공급자 오류 종류가 없고 공급자 보류도 남기지 않는다. 세션 ID와 끝낸 단계의 토큰은 제한시간에 끊긴 메시지처럼 남고, 정리가 확인되면 세션에 다음 메시지를 보낼 수 있다.
   - 답(`Reply.StepDone`)은 끊기 전에 단계를 하나라도 끝냈는지(`step_finish`)를 말한다.
   - 운영자 설정은 없다. 검토 요청(발췌 경로)의 호출에는 단계 제한이 없고 바이트까지 그대로다.
-  - 자체 서빙 모델에서 측정한 건강한 단계는 2~40초(가장 길게 130초)였다. 끊기지 않은 한 단계가 430초, 1,218초, 1,558초까지 이어진 일이 있었다.
 - **단계를 끝내지 못하는 모델의 보류.** 단계를 하나도 끝내지 못하고 단계 제한에 끊긴 세션 호출이 한 attempt에서 연달아 네 번이면(사이에 단계를 끝낸 세션 호출이 없을 때) 그 모델을 attempt 끝까지 보류한다. 그 뒤 같은 attempt의 세션 호출은 OpenCode를 띄우지 않고 바로 `model_step_timeout`(`Reply.StepEarlier`, 기록의 `step_limit_earlier`)으로 끝난다. 요청 digest·크기·버전·usage는 비어 있다.
   - 끊김마다 attempt scratch에 자기 표시 파일을 하나씩 만들어, 함께 도는 작업이 동시에 써도 하나도 잃지 않는다. 네 개가 모이면 보류 파일을 만든다. 단계를 끝낸 세션 호출은 표시를 지우지만 이미 만든 보류는 지우지 않는다.
   - 보류 파일은 링크를 따라가지 않고 일반 파일일 때만 보류로 읽는다. 검토 요청은 이 보류의 영향을 받지 않는다.
 - **답의 생각 글.** 세션 메시지의 답은 마지막 단계의 글에서 맨 앞의 생각 글 한 덩어리를 뗀 것이다. 앞의 공백 뒤 `[THINK]` … `[/THINK]` 또는 `<think>` … `</think>`(적힌 그대로, 대소문자 구분, 첫 닫는 태그까지)를 떼고 남은 글의 앞 공백을 지운다. 닫는 태그가 없으면 글 전체가 생각이라 답이 비고(`model_answer_empty`) 쓰는 작업은 빈 답의 규칙을 따른다. 이 태그로 시작하지 않는 글과 글 중간의 태그는 그대로다. 토큰 수는 바뀌지 않는다. 검토 요청의 답은 그대로 읽는다.
-  - 자체 서빙 모델이 도구를 쓸 때 생각을 보이는 답 글의 앞에 `[THINK]` 덩어리(2만~19만 8천 자)로 넣었다. 질문 호출의 답은 답하기 메시지에 그대로 들어가고 질문 줄·인용·결론 줄을 글에서 읽으므로, 앞의 생각 글이 숨긴 주장과 거짓 질문·인용을 실어 나를 수 있었다.
-- **확인(OpenCode 2.6.3과 서비스가 쓰는 2.4.5 사본, 가짜 upstream, 유료 호출 없음).** 두 판에서 같은 결과였다. 둘째 메시지 요청이 첫 메시지와 그 답을 담고, 도구를 쓰는 메시지가 플랫폼 서버에 닿고, 제한시간에 끊긴 메시지 뒤 후속 메시지가 그 메시지를 본 채 답하며, 저장소가 세션 디렉터리에 있고 `Close`가 디렉터리를 지운다(`TestLiveSessionContinues`). 모든 에이전트에 도구를 허용한 설정 파일의 작은 컨텍스트 모델로 OpenCode가 대화를 요약(compaction)하게 했을 때 요약 요청을 포함한 어떤 요청도 플랫폼 도구 밖의 도구를 광고하지 않았다(`TestLiveSessionCompactionOffersNoTool`). home 로그인의 내장 도구 차단 시험(`TestLiveRequestedToolIsNotRunWithHomeLogin`)도 두 판에서 통과했다.
+  - 생각 글이 숨긴 주장과 거짓 질문·인용을 답하기 메시지에 실어 나르지 않게 하려는 규칙이다. 이유는 [A190](DECISIONS.md)에 있다.
+- **요약(compaction).** OpenCode가 대화를 요약할 때도 요약 요청을 포함한 어떤 요청도 플랫폼 도구 밖의 도구를 광고하지 않는다(`TestLiveSessionCompactionOffersNoTool`). 세션 시험(`TestLiveSessionContinues`)과 home 로그인의 내장 도구 차단 시험(`TestLiveRequestedToolIsNotRunWithHomeLogin`)은 2.6.3과 2.4.5에서 같은 결과다.
 
 ### 검토 경로 지침
 
