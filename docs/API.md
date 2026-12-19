@@ -2,7 +2,9 @@
 
 관리 서버(`codeye serve`, `codeye up`·`codeye start`가 띄우는 controller)가 제공하는 HTTP API와 실행 이벤트 스트림의 규칙이다. 필드와 응답 형식의 기계 판독 기준은 [`api/openapi.yaml`](../api/openapi.yaml)이다. 이 문서는 필드를 되풀이하지 않고 OpenAPI가 표현하지 못하는 규칙을 적는다. 보고서 내용·비교 상태·판정 적용 규칙과 화면은 [보고서와 화면](REPORT.md), 노드 프로토콜의 lease·fencing·완료 절차는 [실행](EXECUTION.md), 위협 모델과 비밀정보 정책은 [보안](SECURITY.md)에 있다.
 
-**차례**: [구현 범위](#구현-범위) · [공통 규칙](#공통-규칙) · [인증](#인증) · [오류](#오류) · [멱등성과 동시 변경](#멱등성과-동시-변경) · [목록과 pagination](#목록과-pagination) · [자원 개요](#자원-개요) · [프로젝트 등록](#프로젝트-등록) · [프로젝트 관리](#프로젝트-관리) · [실행 요청과 취소](#실행-요청과-취소) · [실행 조회와 진행](#실행-조회와-진행) · [실행 이벤트 스트림](#실행-이벤트-스트림) · [예약](#예약) · [보고서 경로](#보고서-경로) · [비교와 판정 경로](#비교와-판정-경로) · [구성원](#구성원) · [계정과 관리자](#계정과-관리자) · [노드 API 요약](#노드-api-요약) · [호환과 버전](#호환과-버전)
+**차례**: [구현 범위](#구현-범위) · [공통 규칙](#공통-규칙) · [인증](#인증) · [오류](#오류) · [멱등성과 동시 변경](#멱등성과-동시-변경) · [목록과 pagination](#목록과-pagination) · [자원 개요](#자원-개요)
+· [프로젝트 등록](#프로젝트-등록) · [프로젝트 관리](#프로젝트-관리) · [실행 요청과 취소](#실행-요청과-취소) · [실행 조회와 진행](#실행-조회와-진행) · [실행 이벤트 스트림](#실행-이벤트-스트림) · [예약](#예약)
+· [보고서 경로](#보고서-경로) · [비교와 판정 경로](#비교와-판정-경로) · [구성원](#구성원) · [계정과 관리자](#계정과-관리자) · [노드 API 요약](#노드-api-요약) · [호환과 버전](#호환과-버전)
 
 ## 구현 범위
 
@@ -38,7 +40,7 @@
 
 - `codeye start`, `codeye serve --user`, `codeye login-link`가 일회용 launch token(32 byte 난수, base64url 43자, 10분, 한 번만 교환)을 발급해 `<origin>/#launch=<token>` 링크를 0600 파일에 쓴다. `codeye up`·`codeye open`은 같은 링크를 터미널에 출력하고 브라우저로 연다(A38). DB에는 SHA-256만 저장한다. CLI 사용법은 [사용 안내](GUIDE.md)에 있다.
 - `codeye up PATH`의 링크는 토큰 뒤에 깊은 링크 `&project=<ID>&run=<ID>`를 붙인다. 웹 앱은 토큰을 지울 때 이 두 키(canonical UUID)만 fragment에 남기고 그 프로젝트와 실행을 연다.
-- 관리자 API의 사용자 생성과 비밀번호 재설정도 같은 링크를 응답의 `login_link`로 한 번 준다([계정과 관리자](#계정과-관리자)). origin은 관리자가 지금 연 주소(그 요청의 scheme + Host)다. 공개 서비스를 loopback 주소로 열었으면 알려 줄 주소(`service_origin`)다.
+- 관리자 API의 사용자 생성과 비밀번호 재설정도 같은 링크를 응답의 `login_link`로 한 번 준다. 경로는 [계정과 관리자](#계정과-관리자)에 있다. 이 링크의 origin은 관리자가 지금 연 주소, 곧 그 요청의 scheme + Host다. 공개 서비스를 loopback 주소로 열었으면 알려 줄 주소인 `service_origin`이다.
 - 토큰은 URL fragment에 있으므로 HTTP 요청·서버 로그에 실리지 않는다. 웹 앱은 fragment를 읽은 즉시 주소창에서 지우고 `POST /session`으로 교환한다.
 - 세션 수명은 12시간이다. `codeye up`·`start`가 띄우는 controller(`codeye serve --session-ttl 168h`)는 7일이다(저장 계층의 상한과 같다).
 
@@ -55,11 +57,13 @@
   - 비밀번호: 이메일의 앞뒤 공백과 대소문자, 기존 사용자 이름의 대소문자는 무시한다. 없는 사용자·틀린 비밀번호·비활성·비밀번호 없는 사용자는 모두 같은 401 `login identifier or password is incorrect`다. 실패가 한도를 넘으면 429 `RATE_LIMITED`이고 `Retry-After` 헤더와 `details.retry_after_seconds`가 같은 초다. 429 동안은 맞는 비밀번호도 거절한다. 서버의 KDF 계산 자리가 3초 안에 나지 않으면 503 `UNAVAILABLE`이고 시도로 세지 않는다.
 - 응답은 201 [`SessionView`](../api/openapi.yaml)와 세션 cookie다. 이메일로 가입한 계정은 `email`을 포함한다. `password_reset`은 관리자가 한 가장 최근의 비밀번호 재설정(재설정 뒤 30일 동안, 아니면 null)이며 `reset_at`, `reset_by_user_id`, `reset_by_username`을 담는다. 로그인 횟수와 무관하게 30일 동안 나오고 지우는 경로는 없다.
 - cookie는 평문(loopback과 공개 평문 HTTP)에서 `codeye_session`, TLS에서 `__Host-codeye_session`(Secure)이다. HttpOnly, SameSite=Strict, Path=/, 절대 만료 12시간이며 sliding 연장은 없다. 만료는 DB 시각으로 판단한다. TLS 서버는 평문 이름의 cookie를 읽지 않는다.
-- `GET /session`은 같은 형태의 현재 세션을 준다. `DELETE /session`은 세션을 폐기하고 cookie를 지운다(204, CSRF 필요). 사용자 비활성화(`codeye user disable`, `POST /admin/users/{id}/disable`)와 비밀번호 재설정은 그 사용자의 모든 세션을 폐기한다. 되살리기(`POST /admin/users/{id}/enable`)는 폐기한 세션을 되돌리지 않는다.
+- `GET /session`은 같은 형태의 현재 세션을 준다.
+- `DELETE /session`은 세션을 폐기하고 cookie를 지운다. 응답은 204이고 CSRF가 필요하다.
+- 사용자 비활성화(`codeye user disable`, `POST /admin/users/{id}/disable`)와 비밀번호 재설정은 그 사용자의 모든 세션을 폐기한다. 되살리기(`POST /admin/users/{id}/enable`)는 폐기한 세션을 되돌리지 않는다.
 
 ### 비밀번호 변경
 
-- `POST /session/password` `{current_password?, new_password}`(CSRF 필요). 비밀번호가 있는 사용자(`has_password: true`)는 `current_password`가 필수다(없으면 400). 비밀번호가 없는 사용자는 세션만으로 처음 정한다.
+- `POST /session/password` `{current_password?, new_password}`. CSRF가 필요하다. 비밀번호가 있는 사용자(`has_password: true`)는 `current_password`가 필수이고 없으면 400이다. 비밀번호가 없는 사용자는 세션만으로 처음 정한다.
 - 새 비밀번호가 규칙(12~256자, 이메일·사용자 이름·표시 이름과 다름, 한 문자 반복 아님)을 어기면 422 `VALIDATION_FAILED`이고 시도로 세지 않는다. 현재 비밀번호가 틀리면 403 `PASSWORD_INCORRECT`이고 로그인 실패 한도에 센다(넘으면 429). 로그인 링크 전용 계정, 확인 뒤 비밀번호가 바뀐 경우는 409다.
 - 성공하면 200 `SessionView`(`must_change_password: false`, `has_password: true`)이고 그 사용자의 다른 세션과 쓰지 않은 로그인 링크는 모두 끝난다. 이 세션과 cookie는 그대로다.
 - `must_change_password`가 true인 세션은 `GET/DELETE /session`과 `POST /session/password`만 쓸 수 있다. 다른 사용자 경로(이벤트 스트림 포함)는 403 `PASSWORD_CHANGE_REQUIRED`다.
@@ -99,16 +103,22 @@
 
 - 프로젝트 보기(`Project`)의 `owner_personal_token`은 소유자가 그 프로젝트 호스트의 개인 토큰을 저장했는지다. 구성원에게도 이 사실만 보이고 계정 이름은 없다.
 - 목록과 각 항목(저장·다시 확인·지우기의 답 포함)의 `personal_fetch_available`은 지금 개인 토큰으로 가져올 수 있는 서비스 에이전트가 있는지다(표시됨, 철회되지 않음, heartbeat가 신선함, 개인 토큰 폴더를 받음). false인 동안 개인 토큰으로 읽는 run은 `personal_token_not_available_on_node`로 기다리고, 계정 화면은 토큰을 저장한 사용자에게 이를 한 줄로 알린다.
-- 실행 보기(`RunView`)의 `source_credential`은 Git 가져오기에 쓴(또는 쓰려 한) 인증정보 `{kind, host}`(`personal`·`platform`·`none`·`unknown`)이고, 아직 맡지 않았거나 Git이 아니면 null이다. `platform`·`none`은 서비스 에이전트가 맡은 시도에만 적고, 다른 노드는 자기 머신의 인증정보 파일을 읽으므로 `unknown`이다.
+- 실행 보기 `RunView`의 `source_credential`은 Git 가져오기에 쓴 인증정보 `{kind, host}`다. 쓰려 한 인증정보도 같이 적는다.
+  - `kind`는 `personal`·`platform`·`none`·`unknown`이다.
+  - 아직 맡지 않았거나 Git이 아니면 null이다.
+  - `platform`·`none`은 서비스 에이전트가 맡은 시도에만 적는다. 다른 노드는 자기 머신의 인증정보 파일을 읽으므로 `unknown`이다.
 - 개인 토큰이 있는 프로젝트의 PR 고정은 그 토큰으로 묻는다. 거부되면 플랫폼 토큰으로 다시 묻지 않고 422 `GIT_PERSONAL_TOKEN_REJECTED`, 파일을 읽지 못하면 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`, 소유자가 비활성이면 409 `GIT_PERSONAL_TOKEN_OWNER_DISABLED`다([pull request run](#pull-request-run)).
 
 ### CSRF
 
-`X-CODEYE-CSRF` 값은 base64url(SHA-256(`"codeye-csrf\0"` + 세션 토큰))이다. 세션 토큰을 가진 서버만 계산할 수 있고 `SessionView`의 `csrf_token`으로 전달한다. 웹 앱은 이 값을 메모리에만 둔다. 세션이 필요한 상태 변경 요청(POST·PATCH·PUT·DELETE)에 필수이며 없거나 틀리면 403 `CSRF_REJECTED`다.
+`X-CODEYE-CSRF` 값은 base64url(SHA-256(`"codeye-csrf\0"` + 세션 토큰))이다. 세션 토큰을 가진 서버만 계산할 수 있고 `SessionView`의 `csrf_token`으로 전달한다. 웹 앱은 이 값을 메모리에만 둔다. 세션이 필요한 상태 변경 요청, 곧 POST·PATCH·PUT·DELETE에 필수다. 없거나 틀리면 403 `CSRF_REJECTED`다.
 
 ### Host와 Origin
 
-- `Host`는 loopback이 아닌 주소로 들으면 이 머신의 이름과 주소에 listen 포트(`localhost`, loopback 주소, 호스트 이름, 인터페이스 주소. [받는 주소](OPERATIONS.md#받는-주소))와 `--public-origin`의 host다. loopback으로만 들으면 loopback 이름(`127.0.0.1`, `localhost`, `[::1]`, 듣는 주소)과 `--public-origin`의 host만이다. 기본 포트(평문 80, TLS 443)면 포트 없는 Host도 받는다.
+- 받는 `Host`는 듣는 주소에 따라 다르다.
+  - loopback이 아닌 주소로 들으면 이 머신의 이름과 주소에 listen 포트를 붙인 값과 `--public-origin`의 host다. 이 머신의 이름과 주소는 `localhost`, loopback 주소, 호스트 이름, 인터페이스 주소다([받는 주소](OPERATIONS.md#받는-주소)).
+  - loopback으로만 들으면 loopback 이름(`127.0.0.1`, `localhost`, `[::1]`, 듣는 주소)과 `--public-origin`의 host만이다.
+  - 기본 포트(평문 80, TLS 443)면 포트 없는 Host도 받는다.
 - 상태 변경 요청의 `Origin`은 그 요청의 scheme + Host(`http://` 또는 `https://`)와 정확히 같아야 한다.
 - TLS는 모든 응답에 `Strict-Transport-Security: max-age=31536000`을 보낸다.
 - `--local-listen`의 loopback 수신 주소는 평문 loopback 규칙을 따른다. 규칙은 요청이 들어온 수신 주소가 정한다.
@@ -190,11 +200,13 @@
 
 ## 목록과 pagination
 
-- `GET /projects`: `?cursor&limit`(1..100, 기본 20), 최신순 keyset. 응답은 `{items, next_cursor}`이고 마지막 페이지의 `next_cursor`는 null이다. 형식이 틀린 cursor는 400이다. `name`(이름 일부, 대소문자 무시, 200자까지)과 `archived`(`false` 기본, `true`면 보관한 프로젝트만)로 거른다([프로젝트 관리](#프로젝트-관리)).
+- `GET /projects`: `?cursor&limit`(1..100, 기본 20), 최신순 keyset. 응답은 `{items, next_cursor}`이고 마지막 페이지의 `next_cursor`는 null이다. 형식이 틀린 cursor는 400이다.
+  - `name`으로 거른다. 이름 일부이고 대소문자를 무시하며 200자까지다.
+  - `archived`로 거른다. 기본은 `false`이고 `true`면 보관한 프로젝트만이다([프로젝트 관리](#프로젝트-관리)).
 - `GET /projects/{id}/runs`: `?cursor&limit`(1..100, 기본 20), 요청 시각과 ID의 최신순 keyset. cursor는 앞 페이지의 `next_cursor`를 그대로 보낸다. 형식이 틀린 cursor와 모르는 query 인자는 400이다.
 - `GET /projects/{id}/finding-reviews`: `?cursor&limit`(1..200, 기본 50). cursor는 fp2 fingerprint이며 `fingerprint`와 함께 쓸 수 없다.
 - `GET /admin/users`: `?cursor&limit`(1..200, 기본 50), 생성순 keyset. cursor는 앞 페이지의 `next_cursor`(사용자 ID)다.
-- `GET /audit`, `GET /projects/{id}/audit`: `?since&until&actor&action&cursor&limit`(`/audit`은 `project`도). 최신순(id 내림차순) keyset이고 cursor는 앞 페이지의 `next_cursor`(행 id 문자열)다. `since`는 포함, `until`은 제외하는 RFC 3339 시각이다. 모르는 action·형식 오류는 400이다.
+- `GET /audit`, `GET /projects/{id}/audit`: `?since&until&actor&action&cursor&limit`를 받고 `/audit`은 `project`도 받는다. id 내림차순인 최신순 keyset이고 cursor는 앞 페이지의 `next_cursor`(행 id 문자열)다. `since`는 포함, `until`은 제외하는 RFC 3339 시각이다. 모르는 action·형식 오류는 400이다.
 - `GET /source-roots`, `GET /providers`, `GET /projects/{id}/schedules`, `GET /runs/{id}/reports`, `GET /projects/{id}/members`, `GET /admin/source-roots`, `GET /admin/providers`는 `{items, …}` 객체를 준다. 맨 배열을 반환하는 경로는 없다.
 
 ## 자원 개요
