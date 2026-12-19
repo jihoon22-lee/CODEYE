@@ -26,22 +26,13 @@
 | 범위 | 상태 |
 |---|---|
 | 회귀 집합과 실행(`regression_pilot.py`), 보류 집합과 봉인 검사, 평가 runner(`tools`·`review` 조건, 정답 차단, holdout 등록부, 표본·예산 계획과 거절, 판정 양식, 판정 지표와 Wilson 구간, 반복 분산, 보고서 읽기 과제와 채점기), 예산 relay | 구현 |
-| 예산 relay의 Messages 앞단(`--messages-front`로 켠 Claude relay에서 모든 검토 호출, 엄격한 본문, 회차별 종류별 예약·정산·귀속), runner의 직접 읽는 호출 계획·입장 기준·거절과 선언한 비교(`--comparison`) | 구현. 가짜 upstream과 실제 OpenCode 1.19.6으로 시험했다. 실제 Anthropic API(`claude-sonnet-5-5`)로 Messages 앞단과 직접 읽기를 거친 검토를 실행했다. 실행 기록은 [평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)에 있고, 확인하지 않은 것은 [relay 한계](#relay-한계)에 적는다 |
-| 프로젝트 규모 결함 집합(`fixtures/project-defects/`, 공개 저장소의 실제 수정과 심은 결함, dev·holdout·spent 분할과 봉인), runner의 corpus·분할·범위 선택, `--build-root`, 줄 범위 위치 지표, 블라인드 판정 묶음 | 구현. dev 분할의 일곱 사례로 실모델 기준 측정이 있다. 봉인한 `holdout` 분할은 지금 없다. 표 아래 |
+| 예산 relay의 Messages 앞단(`--messages-front`로 켠 Claude relay에서 모든 검토 호출, 엄격한 본문, 회차별 종류별 예약·정산·귀속), runner의 직접 읽는 호출 계획·입장 기준·거절과 선언한 비교(`--comparison`) | 구현. 한계는 [relay 한계](#relay-한계)에 있다 |
+| 프로젝트 규모 결함 집합(`fixtures/project-defects/`, 공개 저장소의 실제 수정과 심은 결함, dev·holdout·spent 분할과 봉인), runner의 corpus·분할·범위 선택, `--build-root`, 줄 범위 위치 지표, 블라인드 판정 묶음 | 구현. 봉인한 `holdout` 분할은 지금 없다([봉인 표](#보류-집합과-봉인)) |
 | 아래 데이터셋 표 중 저장소에 corpus가 없는 집합(사용 허가된 개인 프로젝트의 수정, 레거시 프로젝트, 별도 공격/장애 corpus) | 평가 기준(설계). 공격/장애 경계는 단위 시험이 덮는다 |
 | 도구만·모델 맥락만·도구+모델·도구+모델+반증의 네 갈래 비교 | 평가 기준(설계). runner 조건은 `tools`와 `review` 둘이다 |
 | reversal quality 지표, CPU/RAM·캐시 기록 | 평가 기준(설계). 채점기가 내지 않는다. 철회 경로는 회귀 집합의 반례 입력에서 사람이 판정한다 |
 | 독립 검토자와 불일치 조정 절차, 판정자 간 일치도 | 설계. 채점기는 판정 충돌을 미판정으로 세고 목록만 낸다 |
-
-**프로젝트 규모 결함 집합의 측정 기록.**
-
-- dev 분할의 일곱 사례 가운데 다섯 사례는 모듈 단위 검토 입력 변경의 전후 비교 한 번이 있다([평가 결과](EVALUATION-RESULTS.md)). 비교는 다섯 사례라 개선을 입증하지 못한다.
-- 그중 일부 사례는 이후 요청 예산 실험과 지침 2.10.0 측정에도 쓰였다. 그 집계 관찰이 지침 작성자에게 전달되었으므로 조정에 쓴 사례다(독립 평가가 아니다).
-- 이전 holdout 분할(아홉 사례)은 2026-11-26에 변경 전 제품과 현재 제품의 짝 측정에 한 번 썼다. 봉인이 소진되어 `spent` 분할이 됐다. 그 결과는 이 표본으로 개선을 구분하지 못했다([평가 결과](EVALUATION-RESULTS.md#봉인-보류-분할의-짝-측정품질-작업-전-빌드와-현재-main)).
-- 그 뒤의 `holdout` 분할(사례 18개, 선정 규칙을 먼저 고정한 뒤 골라 2026-11-26 봉인)은 2026-12-03에 세 방식의 비교에 한 번 쓰여 역시 `spent` 분할로 옮겼다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)).
-- 2026-12-05에 같은 선정 규칙으로 고른 새 사례 18개를 `holdout` 분할로 봉인했다. 같은 날 검토 비교 후보 네 스위치의 짝 측정에 한 번 써서 `spent` 분할로 옮겼다([평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)).
-- 지금은 봉인한 `holdout` 분할이 없다([봉인 표](#보류-집합과-봉인)).
-| precision/recall 출시 기준값 | 미정. 첫 라벨링 baseline 뒤 결정한다 |
+| precision/recall 출시 기준값 | 첫 라벨링 baseline 뒤 정한다 |
 
 ## 데이터셋
 
@@ -85,7 +76,12 @@
 | P04 `rename_refactor` | 이름 바꾸기와 파일 옮기기만 한다 | 변경 줄 관계의 조치 대상 발견이 없다(오탐 대조) |
 | P05 `large_change` | 30개 파일에서 지운 줄 묶음 30개(요청 하나의 상한 24개를 넘는다)와 바뀐 줄의 결함 하나 | `change_context_trimmed`가 기록되고 결함을 찾는다 |
 
-- 사례 필드: `id`, `family`, `kind`(`defect`·`clean`), `module`, `base`·`head`(경로 → 내용, head의 `null`은 지운 파일), 선택 `generated`(같은 틀로 만드는 파일), `title`, `body`(PR 설명), `check`(계약 시험), `label`(`location`, `symbol`, `defect_lines`, `expected_relation`, 선택 `injected_ids`·`required_limitations`와 서술).
+- 사례 필드:
+  - `id`, `family`, `kind`(`defect`·`clean`), `module`
+  - `base`·`head`: 경로 → 내용. head의 `null`은 지운 파일이다.
+  - 선택 `generated`: 같은 틀로 만드는 파일
+  - `title`, `body`(PR 설명), `check`(계약 시험)
+  - `label`: `location`, `symbol`, `defect_lines`, `expected_relation`, 선택 `injected_ids`·`required_limitations`와 서술
 - 커밋은 작성자와 시각을 고정해 같은 사례는 언제나 같은 SHA를 얻는다. `corpus.py --check`는 계약 시험 결과, gofmt 형식, 라벨 함수, 지운 줄 hunk 수와 줄임 기대의 일치, SHA 재현을 확인한다.
 - 채점은 보고서와 보관한 검토 기록의 구조화 데이터로만 한다(`regression_pull_requests.score`, 결과 디렉터리의 `pull-request-score.json`).
   - 사례마다:
@@ -110,73 +106,52 @@
 | 봉인 | corpus digest(SHA-256) | 비고 |
 |---|---|---|
 | 현재 | `99904b7bdf1239eb3f0732a465a43ec51ff735594f15f23af11ec701bbc424be` | 사례 ID와 디렉터리 이름만 바꾼 뒤의 값이다. 사례 내용과 변형별 입력 digest는 그대로이고, corpus digest가 사례 ID를 포함하므로 값이 달라졌다 |
-| 이름 변경 전 | `ab776f5f68cf34ece0dd32b0f18dab962d07fad1131a35c32a6149eebc045fe4` | 지침 조정에 쓰지 않았고, 작성자는 지침과 과거 모델 결과를 읽지 않았다. 첫 보류 평가가 이 값으로 실행됐다 |
-| 프로젝트 규모 holdout(현재) | 없음 | 봉인한 `holdout` 분할이 없다(사례 0개). 마지막 봉인 분할은 쓰여 `spent`로 옮겼다(아래 행). `corpus.py digest --split holdout`과 runner의 `--split holdout`은 분할에 사례가 없다며 실패하고, `validate`는 빈 holdout을 유효한 상태로 받되 사례가 하나라도 있으면 봉인 분할의 구성 전체를 요구한다. 다음 독립 비교 전에 [선정 규칙](../fixtures/project-defects/README.md#보류-분할-선정-규칙)을 사례를 찾기 전에 먼저 고정하고 새 사례로 새 분할을 봉인해 이 행에 digest와 기준 빌드를 적는다([로드맵](ROADMAP.md#서비스-수준-개선)) |
-| 프로젝트 규모 holdout(소진, 18개, 2026-12-05 봉인) | `f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d` | 2026-12-05 봉인, 같은 날 소진. 표 아래 |
-| 프로젝트 규모 holdout(소진, 18개) | `60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac` | 2026-11-26 봉인, 2026-12-03 소진. 표 아래 |
-| 프로젝트 규모 holdout(소진, 9개) | `d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f` | 2026-11-23 봉인, 2026-11-26 소진. 표 아래 |
-| 프로젝트 규모 spent(현재) | `88a8d3561eccf26c271dc78dc584923881dfa711d50978a5618770bc6ddce2a3` | 봉인이 아니라 `spent` 분할 전체(위 세 봉인의 사례 45개, `corpus.py digest --split spent`)의 현재 digest다. 2026-12-05 이후 `--split spent`로 실행하는 batch는 이 값으로 기록되고 `split_seal_spent` 표지를 받는다 |
-| 프로젝트 규모 spent(이전) | `68d4b1187fde0da110ad5546b2ba345bb94f9230898b144ad56cbe4d4b31f47a` | 2026-12-03부터 2026-12-05까지 `spent` 분할 전체(두 봉인의 사례 27개)의 digest다. 그 사이 `--split spent`로 실행한 batch(네 스위치 비교 전의 작동 확인 포함)는 이 값으로 기록됐다 |
+| 이름 변경 전 | `ab776f5f68cf34ece0dd32b0f18dab962d07fad1131a35c32a6149eebc045fe4` | 지침 조정에 쓰지 않았다. 첫 보류 평가가 이 값으로 실행됐다 |
+| 프로젝트 규모 holdout(현재) | 없음 | 봉인한 `holdout` 분할이 없다(사례 0개). `corpus.py digest --split holdout`과 runner의 `--split holdout`은 분할에 사례가 없다며 실패한다. `validate`는 빈 holdout을 유효한 상태로 받고, 사례가 하나라도 있으면 봉인 분할의 구성 전체를 요구한다. 다음 독립 비교 전에 [선정 규칙](../fixtures/project-defects/README.md#보류-분할-선정-규칙)을 사례를 찾기 전에 먼저 고정하고, 새 사례로 새 분할을 봉인해 이 행에 digest와 기준 빌드를 적는다([로드맵](ROADMAP.md#서비스-수준-개선)) |
+| 프로젝트 규모 holdout(소진, 18개) | `f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d` | 2026-12-05 봉인, 같은 날 소진. `spent` 이름으로 계산한 값은 `0a0f5418cdd76af635b1777257a8652f9a808e072284cf7666d843e55ded2641`이다. 기준 빌드는 `main` 커밋 `59568b6faec9201de830c853791d66d6f35c5fd8`이다. 앞 두 봉인과 저장소·계열이 겹치지 않는 새 사례이고, 구성은 언어마다 3개, 종류 9/9다(Java `real_fix` 0 / `seeded` 3, C/C++ `real_fix` 2 / `seeded` 1). 봉인 직후 심은 사례 하나의 라벨을 패치가 바꾼 줄로 좁혀 다시 봉인했고, 처음 값 `1dcbee66ee14ef9fdfe512f4669256c8b33273f3e0fa7b8521f1b5a084e2b6aa`은 어떤 평가에도 쓰지 않았다. 작성자는 검토 지침과 평가 결과를 읽지 않았고 CODEYE를 어떤 후보에도 실행하지 않았다 |
+| 프로젝트 규모 holdout(소진, 18개) | `60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac` | 2026-11-26 봉인, 2026-12-03 소진. `spent` 이름으로 계산한 값은 `971db8db49c11a545d14546939778968098f7eee6561ccf88b78887226a91e9c`이다. 기준 빌드는 `main` 커밋 `2f7ee0d0e3097d64c93c92edf9da9d4329dc2b96`이다. 작성자는 검토 지침과 평가 결과를 읽지 않았고 CODEYE를 어떤 후보에도 실행하지 않았다 |
+| 프로젝트 규모 holdout(소진, 9개) | `d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f` | 2026-11-23 봉인, 2026-11-26 소진. `spent` 이름으로 계산한 값은 `47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb`이고, 이 봉인 하나만 소진됐을 때의 `spent` 분할 전체 digest였다. 작성자는 지침과 과거 모델 결과를 읽지 않았다 |
+| 프로젝트 규모 spent(현재) | `88a8d3561eccf26c271dc78dc584923881dfa711d50978a5618770bc6ddce2a3` | 봉인이 아니라 `spent` 분할 전체(위 세 봉인의 사례 45개, `corpus.py digest --split spent`)의 digest다. `--split spent`로 실행하는 batch는 이 값으로 기록되고 `split_seal_spent` 표지를 받는다 |
+| 프로젝트 규모 spent(이전) | `68d4b1187fde0da110ad5546b2ba345bb94f9230898b144ad56cbe4d4b31f47a` | 두 봉인(사례 27개)이 소진됐을 때의 `spent` 분할 전체 digest다. 그때 `--split spent`로 실행한 batch는 이 값으로 기록됐다 |
 
-소진한 세 프로젝트 규모 holdout의 기록이다. 세 분할 모두 이후의 평가는 독립 평가가 아니다.
+소진한 프로젝트 규모 holdout의 규칙이다.
 
-**2026-12-05 봉인(사례 18개).**
+- 소진한 분할로 하는 이후의 평가는 독립 평가가 아니다.
+- 봉인 분할을 한 번 쓰면 그 사례를 모두 `spent` 분할로 옮긴다. 사례 ID와 내용은 그대로이고 `split` 값만 바꾼다.
+- 실행하지 않은 사례도 함께 옮긴다. 사례를 일부만 남기면 holdout 구성을 만족하지 못하고, 봉인 digest는 그 봉인의 사례를 모두 함께 계산해야 다시 나온다.
+- 사례 파일의 `split` 값이 digest에 들어가므로 `spent`로 계산하면 값이 다르다. 봉인 당시의 이름으로 `corpus.py digest --split spent --seal D --as-split holdout`을 계산하면 표의 값과 같다. `--seal`에는 표의 전체 값을 준다.
+- 소진한 봉인을 쓴 비교의 batch와 holdout 등록부 항목은 그 봉인의 corpus digest로 남아 있다.
 
-- 앞 두 봉인과 저장소·계열이 겹치지 않는 새 사례다.
-- [선정 규칙](../fixtures/project-defects/README.md#보류-분할-선정-규칙)을 사례를 찾기 전에 먼저 고정했다. 찾는 동안 정한 해석과 조정자 결정은 그 README의 규칙 변경 기록에 날짜와 함께 적었다.
-- 조정자 결정은 추가 후보를 읽기 전에 적었다. 해석 가운데 후보를 본 뒤에 정한 것과 선정을 바꾼 것은 README에 그렇게 밝혔다.
-- 작성자는 검토 지침과 평가 결과를 읽지 않았고 CODEYE를 어떤 후보에도 실행하지 않았다.
-- 구성은 언어마다 3개, 종류 9/9다. Java는 `real_fix` 0 / `seeded` 3, C/C++는 `real_fix` 2 / `seeded` 1이다(README의 조정자 결정).
-- 기준 빌드는 봉인 시점의 `main` 커밋 `59568b6faec9201de830c853791d66d6f35c5fd8`이다.
-- 같은 날 봉인 직후 심은 사례 하나의 라벨(영향 설명과 양성 위치)을 패치가 바꾼 줄로 좁혀 다시 봉인했다. 처음 값 `1dcbee66ee14ef9fdfe512f4669256c8b33273f3e0fa7b8521f1b5a084e2b6aa`은 어떤 평가에도 쓰지 않았다.
-- **소진.** 2026-12-05에 [검토 비교 후보 네 스위치의 봉인 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)에 한 번 썼다. 설계와 두 덧붙임은 각자 첫 유료 호출 전에 해시했다.
-  - 사례 18개 가운데 17개를 두 팔로 실행했다. 하나는 사전에 정한 짝 시작 규칙(예산)으로 어느 팔도 시작하지 않았다.
-  - 실행하지 않은 사례도 함께 옮겼다. 설계가 짝을 잃어도 18개 모두 옮긴다고 정했다. 한 사례만 남기면 holdout 구성(18개)을 만족하지 못하고, 봉인 digest는 18개를 함께 계산해야 다시 나온다.
-  - 같은 날 사례 18개를 `spent` 분할로 옮겼다(`split` 값만 바꿨다).
-- 봉인 당시의 이름으로 계산하면(`corpus.py digest --split spent --seal f6c66f6f… --as-split holdout`) 표의 값과 같다. `spent` 이름으로 계산한 같은 사례의 값은 `0a0f5418cdd76af635b1777257a8652f9a808e072284cf7666d843e55ded2641`이다.
+**확인.** `python3 scripts/validate_bundle.py`가 다음을 확인하고, 불일치면 실패한다.
 
-**2026-11-26 봉인(사례 18개).**
+- `python3 -I fixtures/quality-holdout/corpus.py validate`와 `... digest`를 실행해 구조·위치·digest·누설 검사와 봉인 digest 일치를 본다.
+- 프로젝트 규모 집합은 `fixtures/project-defects/corpus.py validate`와 `digest`를 네트워크 없이 실행해 메타데이터·패치·라벨 위치와 봉인 기록을 본다. 값은 `scripts/bundle_checks/docs.py`에 있다.
+- holdout은 선언한 상태를 본다.
+  - `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 비어 있으면(봉인과 다음 봉인 사이, 지금) holdout 분할에 사례가 없어 `digest --split holdout`이 실패해야 한다. 이 표의 현재 holdout 행은 "없음"이어야 한다.
+  - 값이 있으면 `digest --split holdout`이 봉인과 같고 두 값이 이 표에 있어야 한다.
+- 소진된 봉인은 `PROJECT_SPENT_SEALS`의 봉인마다 다음을 본다. 모든 값이 이 표에 있어야 한다.
+  - `digest --split spent --seal D --as-split holdout`이 D와 같다.
+  - `spent` 이름의 값도 기록과 같다.
+  - `digest --split spent`가 `PROJECT_SPENT_DIGEST`와 같다.
+- 어느 `spent` 사례가 어느 봉인에 쓰였는지는 `corpus.py`의 `SPENT_SEALS`에 있다. `validate`가 `spent`의 모든 사례가 정확히 한 봉인에 속하고 각 봉인의 사례가 그 digest를 다시 내는지 확인한다.
 
-- 선정 규칙을 사례를 찾기 전에 [fixtures README](../fixtures/project-defects/README.md#보류-분할-선정-규칙)에 먼저 고정했다.
-- 작성자는 검토 지침과 평가 결과를 읽지 않았으며 CODEYE를 어떤 후보에도 실행하지 않았다.
-- 기준 빌드는 봉인 시점의 `main` 커밋 `2f7ee0d0e3097d64c93c92edf9da9d4329dc2b96`이다.
-- **소진.** 2026-12-03에 [세 갈래 봉인 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)에 한 번 썼다. 사전 기록은 첫 유료 호출 전에 해시했다.
-  - 그 비교의 batch와 holdout 등록부 항목은 이 corpus digest로 남아 있다.
-  - 같은 날 사례 18개를 `spent` 분할로 옮겼다. 사례 ID와 내용은 그대로이고 `split` 값만 바꿨다.
-- 봉인 당시의 이름으로 계산하면(`corpus.py digest --split spent --seal 60ee262c… --as-split holdout`, `--seal`에는 표의 전체 값을 준다) 표의 값과 같다. `spent` 이름으로 계산한 같은 사례의 값은 `971db8db49c11a545d14546939778968098f7eee6561ccf88b78887226a91e9c`이다.
-
-**2026-11-23 봉인(아홉 사례).**
-
-- 그 전의 `holdout` 분할이다. 작성자는 지침과 과거 모델 결과를 읽지 않았다.
-- **소진.** 2026-11-26에 변경 전 제품과 현재 제품의 짝 측정에 한 번 썼다. 기준 문서는 2026-11-25에 첫 유료 호출 전에 기록했다. 같은 날 `spent` 분할로 옮겼다.
-- 사례 파일의 `split` 값이 digest에 들어가므로 `spent`로 계산하면 값이 다르다. 봉인 당시의 이름으로 계산하면(`corpus.py digest --split spent --seal d4cec596… --as-split holdout`) 표의 값과 같다.
-- `spent` 이름으로 계산한 이 사례들의 값 `47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb`는 2026-11-26부터 2026-12-03까지 `spent` 분할 전체의 digest였다. 그 사이 `--split spent`로 실행한 batch는 이 값으로 기록됐다.
-
-- 확인: `python3 scripts/validate_bundle.py`가 `python3 -I fixtures/quality-holdout/corpus.py validate`와 `... digest`를 실행해 구조·위치·digest·누설 검사와 봉인 digest 일치를 확인한다.
-  - 프로젝트 규모 집합은 `fixtures/project-defects/corpus.py validate`와 `digest`를 네트워크 없이 실행해 메타데이터·패치·라벨 위치와 봉인 기록을 확인한다(값은 `scripts/bundle_checks/docs.py`).
-  - holdout은 선언한 상태를 확인한다.
-    - `PROJECT_HOLDOUT_SEAL`·`PROJECT_HOLDOUT_BASELINE`이 비어 있으면(봉인과 다음 봉인 사이, 지금) holdout 분할에 사례가 없어 `digest --split holdout`이 실패해야 하고 이 표의 현재 holdout 행이 "없음"이어야 한다.
-    - 값이 있으면 `digest --split holdout`이 봉인과 같고 두 값이 이 표에 있어야 한다.
-  - 소진된 봉인은 `PROJECT_SPENT_SEALS`의 봉인마다 `digest --split spent --seal D --as-split holdout`이 D와 같고 `spent` 이름의 값도 기록과 같은지, `digest --split spent`가 `PROJECT_SPENT_DIGEST`와 같은지 확인하며 모든 값이 이 표에 있어야 한다.
-  - 어느 `spent` 사례가 어느 봉인에 쓰였는지는 `corpus.py`의 `SPENT_SEALS`에 있고, `validate`가 `spent`의 모든 사례가 정확히 한 봉인에 속하고 각 봉인의 사례가 그 digest를 다시 내는지 확인한다.
-  - 불일치면 실패한다.
-- 봉인을 바꾸면 이전 봉인으로 얻은 결과와 새 결과는 다른 집합의 결과다. 같은 표에서 비교하지 않는다.
+봉인을 바꾸면 이전 봉인으로 얻은 결과와 새 결과는 다른 집합의 결과다. 같은 표에서 비교하지 않는다.
 
 ### 프로젝트 규모 결함 집합
 
 [`fixtures/project-defects/`](../fixtures/project-defects/README.md)는 허용 라이선스 공개 저장소의 실제 코드에서 결함을 찾는지 잰다. 합성 집합은 짧은 함수라서 파일 뒷부분에 있거나 두 번째 파일이 있어야 알아볼 수 있는 결함을 재지 못한다. 이 집합은 그런 결함만 고르므로 모델 입력의 범위·크기를 바꾸기 전후를 비교할 수 있다. 지침 작성자가 읽지 않는 자료이므로 이 문서는 사례 내용을 담지 않는다.
 
-- 측정 상태: 변경 전 제품으로 dev 분할 사례 일곱을 실행했고(장부 상한에서 멈췄다), 변경 뒤 제품으로 그중 다섯을 실행해 같은 다섯 사례를 블라인드 판정으로 비교했다.
-  - 첫 holdout 분할(아홉 사례, 지금은 `spent`)은 변경 전 제품과 현재 제품으로 한 번씩 실행해 라벨 결함 발견을 짝 비교했고(사전 기준의 결론은 구분 불가), 그 봉인은 소진됐다.
-  - 그다음 holdout 분할(사례 18개)은 2026-12-03에 [세 갈래 봉인 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교)에 한 번 썼고(사전 기준의 결론은 어느 방식도 기본 동작보다 낫다고 보이지 않음), 같은 날 `spent` 분할로 옮겼다.
-  - 세 번째 holdout 분할(사례 18개)은 2026-12-05에 [검토 비교 후보 네 스위치의 봉인 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)에 한 번 썼고(사전 기준의 결론은 네 스위치를 함께 켠 후보가 기본 동작보다 낫다고 보이지 않음), 같은 날 `spent` 분할로 옮겼다.
-  - 지금은 봉인한 `holdout` 분할이 없다.
-  - dev의 손대지 않은 사례 넷은 현재 제품으로만 실행했다.
-  - 수치와 한계는 [평가 결과](EVALUATION-RESULTS.md)에 있고, dev 분할 결과는 독립 평가가 아니다([보류 독립성](#보류-독립성)).
-- 사례 하나는 저장소 URL·커밋 SHA·라이선스와 분석 범위(하위 디렉터리)를 고정한다. 범위 안 주 소스는 1,500~6,000줄이다. 실행은 사례마다 범위 경로를 run scope(`paths`)로 준다. 트리 전체(`.git` 제외)를 스냅샷으로 만들므로 범위 밖 파일도 문맥으로 읽을 수 있다.
+- 잰 결과와 한계는 [평가 결과](EVALUATION-RESULTS.md)에 있다. dev 분할의 결과는 독립 평가가 아니다([보류 독립성](#보류-독립성)).
+- 사례 하나는 저장소 URL·커밋 SHA·라이선스와 분석 범위인 하위 디렉터리를 고정한다. 범위 안 주 소스는 1,500~6,000줄이다.
+- 실행은 사례마다 범위 경로를 run scope(`paths`)로 준다. `.git`을 뺀 트리 전체를 스냅샷으로 만들므로 범위 밖 파일도 문맥으로 읽을 수 있다.
 - 종류는 둘이고 대략 절반씩이다. `real_fix`는 실제 결함 수정 커밋의 부모가 before, 수정 커밋이 after이고 라벨은 수정 diff에서 나온다. `seeded`는 고정 커밋에 한 동작만 바꾼 작은 패치를 적용한 트리가 before이고 고정 커밋이 after다. 공개된 수정은 모델이 학습했을 수 있으므로 심은 사례를 대조군으로 둔다.
 - 선정 조건: 양성 위치는 모두 파일의 첫 50줄 밖이다. 대부분은 두 번째 파일(호출자·피호출자·설정·타입 정의)을 읽어야 알아볼 수 있고 `needs_cross_file`로 표시한다. 코드를 읽어 알아볼 수 있는 결함만 쓴다. 범주는 오류 처리·자원 수명·동시성·경계와 정확성·API 계약·데이터 무결성·입력에서 위험한 사용처까지의 보안이고, 언어는 Go·Python·JS/TS·Java·C/C++·Rust다.
-- 분할: `dev` 10개 이상(지금 11개), `holdout`은 비었거나(봉인한 분할이 없는 상태, 지금) 18개(언어마다 3개, `real_fix`·`seeded` 각 9개, 범주마다 2~3개, 두 번째 파일이 필요한 사례 14개 이상)이고 사례가 하나라도 있으면 이 구성 전체를 만족해야 한다. `spent`는 소진된 이전 holdout 분할들이다(지금 45개: 아홉 사례와 18개 사례 둘의 세 봉인). `spent`의 모든 사례는 `corpus.py`의 `SPENT_SEALS`에 기록한 봉인 하나에 속해야 한다. 분할은 저장소와 결함 계열이 겹치지 않는다. 구성은 `validate`가 검사한다. 모든 사례에 두 변형이 있어 수정된 코드의 재지적을 잴 수 있다.
+- 분할. 구성은 `validate`가 검사한다. 분할은 저장소와 결함 계열이 겹치지 않는다.
+  - `dev`는 10개 이상이다(지금 11개).
+  - `holdout`은 비었거나 18개다. 지금은 봉인한 분할이 없어 비었다.
+  - 사례가 하나라도 있는 `holdout`은 이 구성 전체를 만족해야 한다: 언어마다 3개, `real_fix`·`seeded` 각 9개, 범주마다 2~3개, 두 번째 파일이 필요한 사례 14개 이상.
+  - `spent`는 소진된 이전 holdout 분할들이다. 지금 45개로, 아홉 사례와 18개 사례 둘의 세 봉인이다. 모든 사례는 `corpus.py`의 `SPENT_SEALS`에 기록한 봉인 하나에 속해야 한다.
+- 모든 사례에 두 변형이 있어 수정된 코드의 재지적을 잴 수 있다.
 - 라벨(발생 조건·영향·양성 위치·문맥 위치·반대 근거·수정 요약·검증 상태)은 사례 파일에만 있다. 입력 트리에는 `.git`·사례 ID·변형 이름·라벨이 없고 디렉터리 이름은 무작위다. 라벨 문장의 5-gram과 고유 토큰이 두 트리에 나오면 `verify`가 실패한다. 심은 패치의 추가 줄에는 정답을 암시하는 단어가 없어야 한다.
 - 검증: 사례마다 프로젝트의 기존 시험이나 독립 입출력 검사로 before 실패·after 통과를 확인하고, 실행한 toolchain과 결과를 `verification`에 남긴다. 실행하지 못한 검사는 `partially_verified`·`not_verified`로 남긴다. 사례별 상태는 `validate` 출력의 `counts.verification`에서 본다.
 - 오프라인 검사(`validate`·`digest`)는 메타데이터·패치·diff만 읽는다. 입력을 만드는 `materialize`와 `verify`·`forbidden`은 `--cache` 디렉터리에 고정 커밋을 받아 둔다(네트워크 필요).
@@ -193,9 +168,17 @@
 모든 비율은 판정할 수 있는 단위만 분모에 넣고 판정할 수 없는 단위는 `unjudged`로 따로 센다. 비율마다 Wilson 95% 구간을 붙인다. precision은 점 추정만 내지 않고 표본 수·불확실성 구간·언어/원인별 편차를 함께 보고한다.
 
 - 변형에 범위 안 finding이 하나도 없으면 판정 없이 "아님"이다. 판정된 finding 하나가 조건을 만족하면 "맞음"이다. 그 밖에 미판정 finding이 남아 있으면 미판정이다.
-- 무효 행(정답 차단, 예산 거절, 입력 변경, 예외 ID 미확인, review 조건의 비밀값 선별 실패, 미실행)은 지표에서 빼고 사유별로 센다. 보고서의 기록이 밝힌 비교 후보 스위치(`coverage.ai_review.review_options`)가 팔의 스위치와 다른 사례는 `review_options_mismatch`로 무효이고 batch는 거기서 멈춘다(다른 팔을 재고 있으므로).
-- 비교 후보 스위치의 관찰 수는 모두 기록·호출 기록에서 세며 모델 서술을 쓰지 않는다. 목적 교환마다 보낸 task, 수락·거부·실패, 보내지 않은 이유별 수, 목적 호출 수. 관점 교환은 돌려받은 후보·중복으로 뺀 후보·verify로 넘긴 후보. 저장소 지도는 지도를 실은 요청 수와 싣지 않은 이유별 수, 실은 파일·기호·관계·바이트의 합, 다듬기 단계별 수, 보이지 않는 파일 수, 계산 한도에 걸린 요청 수. 지침 보충은 보충 파일별 호출 수, `review.contract` 복구에 실은 항목 수, 붙는 지침 때문에 발췌가 준 요청 수와 준 발췌 수. 조사 분리는 결함 탐색 답에서 버린 대조 수다.
-- 행은 보고서의 비교 후보 수(`review_options`, `review_option_counts`)와 상한·slot 한도가 뺀 것(`review_limits`: 장부의 `calls_used`·`max_calls`, `budget_exhausted` task 수, 상한이 막은 주요 slot 수, 상한 때문에 닿지 못한 파일 `files_budget_exhausted`와 slot 수 한도 때문에 닿지 못한 파일 `review_slice_limit`, 두 이유의 남은 줄 수)을 싣는다. 팔마다 이 수를 나란히 보면 후보 팔이 같은 상한에서 덜 검토했는지 보인다.
+- 무효 행은 지표에서 빼고 사유별로 센다. 무효 사유는 정답 차단, 예산 거절, 입력 변경, 예외 ID 미확인, review 조건의 비밀값 선별 실패, 미실행이다.
+- 보고서의 기록이 밝힌 비교 후보 스위치(`coverage.ai_review.review_options`)가 팔의 스위치와 다른 사례는 `review_options_mismatch`로 무효다. 다른 팔을 재고 있으므로 batch는 거기서 멈춘다.
+- 비교 후보 스위치의 관찰 수는 모두 기록·호출 기록에서 세며 모델 서술을 쓰지 않는다.
+  - 목적 교환: 교환마다 보낸 task, 수락·거부·실패, 보내지 않은 이유별 수, 목적 호출 수
+  - 관점 교환: 돌려받은 후보·중복으로 뺀 후보·verify로 넘긴 후보
+  - 저장소 지도: 지도를 실은 요청 수와 싣지 않은 이유별 수, 실은 파일·기호·관계·바이트의 합, 다듬기 단계별 수, 보이지 않는 파일 수, 계산 한도에 걸린 요청 수
+  - 지침 보충: 보충 파일별 호출 수, `review.contract` 복구에 실은 항목 수, 붙는 지침 때문에 발췌가 준 요청 수와 준 발췌 수
+  - 조사 분리: 결함 탐색 답에서 버린 대조 수
+- 행은 보고서의 비교 후보 수(`review_options`, `review_option_counts`)와 상한·slot 한도가 뺀 것(`review_limits`)을 싣는다. 팔마다 이 수를 나란히 보면 후보 팔이 같은 상한에서 덜 검토했는지 보인다. `review_limits`는 다음을 담는다.
+  - 장부의 `calls_used`·`max_calls`, `budget_exhausted` task 수, 상한이 막은 주요 slot 수
+  - 상한 때문에 닿지 못한 파일 `files_budget_exhausted`와 slot 수 한도 때문에 닿지 못한 파일 `review_slice_limit`, 두 이유의 남은 줄 수
 
 | 지표 | 단위·분모 | 분자와 제한 |
 |---|---|---|
@@ -208,7 +191,7 @@
 | duplicate burden | 판정된 finding / 구조 | `duplicate` 수. 구조로는 같은 변형에서 위치가 겹치는 finding 수 |
 | reversal quality(설계) | 반례가 있는 후보 | 유효한 반대 근거로 철회한 수/반례 수, 실제 결함을 유지한 수. 채점기가 내지 않으며 사람이 판정한다 |
 | report usefulness | 보고서 읽기 과제 | 영향·조건·수정/확인 방법을 독자가 정확히 찾는지(아래 보고서 읽기 평가) |
-| 비용·시간 | batch | 검토 호출(역할·결과별), usage, 장부 요청 수·차감, batch 차감, 변형당 wall time(합·중앙값·최대). CPU/RAM과 캐시 여부는 설계이고 아직 기록하지 않는다 |
+| 비용·시간 | batch | 검토 호출(역할·결과별), usage, 장부 요청 수·차감, batch 차감, 변형당 wall time(합·중앙값·최대). CPU/RAM과 캐시 여부는 설계이고 기록하지 않는다 |
 | 검토 결과 분류 | 보고서가 있는 모든 변형(무효 포함) | `review_outcomes`: `performed`, `secret_screen_failed`, `review_input_unavailable`, `model_source_not_approved`(tools 조건), 그 밖 `not_performed:<사유>`. 비밀값 선별 실패는 정책 결과이고 모델 실패가 아니므로 따로 센다. 모델이 실행되지 않은 변형을 모델이 놓친 것으로 세지 않는다 |
 | 구조 지표 | 변형 | `auto_location_hit_before`, `auto_location_reflag_after`, `auto_suspect_flag_normal`, `auto_any_actionable_on_after_or_normal`, `ai_review_performed`, `model_saw_snapshot_files`(`llm_exposed_files>0`. README 같은 문서 발췌도 센다. 모델이 코드를 봤다는 뜻이 아니다) |
 | 줄 범위 위치 지표 | before 변형, after 변형 | `location_lines`: 라벨 파일과 같은 경로이고 줄 범위가 ±`--line-slack`(기본 2) 안에서 라벨 줄과 겹치는 위치가 있는 변형. 모델 finding(finding 자체의 위치만. 인용한 발췌는 세지 않는다)과 도구 진단(보고서 `observations`)을 따로 낸다. before는 `positive_locations`, after는 저장한 diff로 옮긴 같은 범위다. 심볼·제목 대조는 쓰지 않는다. 범위가 큰 사례는 진단이 많아 우연히 겹칠 수 있으므로 위치 수·라벨 파일 안의 수·겹친 수를 함께 낸다. 판정이 아니다 |
@@ -310,18 +293,14 @@
 - 지침 작성 지시에 보류 결과에서 얻은 관찰을 옮기지 않는다. 옮겼다면 그 사실을 결과와 함께 기록한다.
 - 결과는 [평가 결과](EVALUATION-RESULTS.md)에만 둔다. 다른 문서, 코드 주석, 지침, 커밋 메시지에 결과 수치나 사례 내용을 옮기지 않는다.
 - holdout 등록부(아래)가 같은 지침 id의 이전 digest 실행을 표시한다.
-  - 이전의 프로젝트 규모 `holdout` 분할도 2026-11-26에 짝 측정 한 번에 쓰여 봉인이 소진되어 `spent` 분할이 됐다.
-  - 같은 분할로 하는 이후 평가는 독립 비교가 아니며 runner는 `spent` 분할의 batch에 `split_seal_spent` 표지를 붙여 `score`가 비교를 독립으로 내지 않게 한다.
-  - 그다음 `holdout` 분할(사례 18개)도 2026-12-03에 세 방식의 비교 한 번에 쓰여 같은 날 `spent` 분할로 옮겼으므로, 이 사례로 실행하는 batch도 `split_seal_spent` 표지를 받는다.
-    - 그 비교 자체의 batch는 옮기기 전에 봉인 분할 첫 실행으로 기록됐으므로 표지가 없다(그 비교가 이 분할의 독립 사용이었다).
-    - 그 batch를 다시 채점할 때는 사례가 이제 `spent`에 있으므로 `--split spent`를 준다.
-  - 2026-12-05에 봉인한 세 번째 `holdout` 분할(사례 18개)도 같은 날 네 스위치의 짝 측정 한 번에 쓰여 `spent` 분할로 옮겼고, 표지와 다시 채점하는 방법은 앞 분할과 같다.
-  - 등록부는 corpus digest를 키로 하므로 옮긴 사례의 실행(`spent` 전체의 새 digest)은 이전 holdout digest의 기록과 이어지지 않고, 표지가 독립이 아님을 대신 알린다.
-  - 지금은 봉인한 `holdout` 분할이 없어 runner가 `--split holdout`을 사례가 없다며 거절한다.
-  - 새 분할을 봉인하면 등록부는 그 새 digest로 처음부터 시작한다.
-  - 현재 보류 집합은 이미 한 번 평가에 쓰였다([평가 결과](EVALUATION-RESULTS.md)).
-    - 그 평가는 사례 ID를 바꾸기 전 corpus digest로 등록됐으므로 등록부가 이를 자동으로 연결하지 않는다.
-  - 같은 사례로 하는 이후 평가는 독립 비교가 아니고, 독립 보류 평가에는 새 사례(새 봉인)가 필요하다.
+- 소진한 분할로 하는 평가는 독립 비교가 아니다. runner는 `spent` 분할의 batch에 `split_seal_spent` 표지를 붙여 `score`가 비교를 독립으로 내지 않게 한다.
+  - 봉인 분할을 쓴 비교 자체의 batch는 옮기기 전에 봉인 분할 첫 실행으로 기록됐으므로 표지가 없다. 그 비교가 그 분할의 독립 사용이었다.
+  - 그 batch를 다시 채점할 때는 사례가 이제 `spent`에 있으므로 `--split spent`를 준다.
+  - 등록부는 corpus digest를 키로 한다. 옮긴 사례의 실행은 `spent` 전체의 새 digest로 기록되어 이전 holdout digest의 기록과 이어지지 않고, 표지가 독립이 아님을 대신 알린다.
+- 지금은 봉인한 `holdout` 분할이 없어 runner가 `--split holdout`을 사례가 없다며 거절한다. 새 분할을 봉인하면 등록부는 그 새 digest로 처음부터 시작한다.
+- 다언어 보류 집합(`fixtures/quality-holdout/`)은 이미 한 번 평가에 쓰였다([평가 결과](EVALUATION-RESULTS.md)).
+  - 그 평가는 사례 ID를 바꾸기 전 corpus digest로 등록됐으므로 등록부가 이를 자동으로 연결하지 않는다.
+  - 같은 사례로 하는 이후 평가는 독립 비교가 아니다. 독립 보류 평가에는 새 사례로 한 새 봉인이 필요하다.
 
 ## 회귀 집합 실행
 
@@ -351,7 +330,7 @@
   - `CODEYE_PILOT_LEDGER`를 주면 그 relay 장부도 검사한다.
 - 실행 뒤 `check_coverage`가 다음을 확인하고 결과를 `coverage-check.json`에 남긴다. 하나라도 어긋나면 실행이 실패한다.
   - 짧은 합성 사례에서는 범위 장부를 만들 수 있고, 예약된 후속 조사·검증은 남은 줄이 없을 때 모델 호출 없이 끝난다. 검토 호출에는 선택한 언어 지침의 고정 digest가 기록된다.
-  - 직접 읽기를 켜면 직접 읽는 역할(`investigate`·`verify`)의 호출은 직접 읽기 지침 파일이 더해진 팩을 쓰므로, 고정 digest 검사는 그 역할에 `exploration.md`를 넣은 digest(`pack_selection(..., exploration=True)`)로 대조한다.
+  - 직접 읽기를 켜면 직접 읽는 역할(`investigate`·`verify`)의 호출은 직접 읽기 지침 파일이 더해진 팩을 쓴다. 그래서 고정 digest 검사는 그 역할에 `exploration.md`를 넣은 digest로 대조한다: `pack_selection(..., exploration=True)`.
     - 직접 읽기를 켜면 relay 장부(`CODEYE_PILOT_LEDGER`, dry run은 `--ledger`)가 있어야 시작한다.
     - 장부로 직접 읽는 역할의 모든 요청이 플랫폼 도구를 선언했는지 확인하고(없는 요청이 있으면 실패), 도구를 선언한 회차 수를 `exploring_turns`로 남긴다.
     - 반복 금지 규칙은 플랫폼이 요청에 넣은 발췌(`origin: context`)에만 적용된다.
@@ -378,10 +357,16 @@
     - `CODEYE_PILOT_TOOLS`로 ruff·eslint·node를 주면 dry run 파일럿도 `completed`이고 `dry_run_expected`는 비어 있다.
     - 다른 원인은 그대로 실패이고, 유료 실행에는 이 예외가 없다.
   - relay 장부에 `refused`·`blocked` 요청이 없다.
-- 검토 설정: `CODEYE_PILOT_MODEL_EXPLORE`(`1`이면 직접 읽기를 켠다), `CODEYE_PILOT_MODEL_EXPLORE_BUDGET`(JSON), `CODEYE_PILOT_MODEL_EFFORT`, `CODEYE_PILOT_MODEL_ROLES`(JSON), `CODEYE_PILOT_MODEL_TIMEOUT`(초), `CODEYE_PILOT_REVIEW_OUTPUT_TOKENS`가 두 에이전트의 `--model-explore`·`--model-explore-budget`·`--model-effort`·`--model-roles`·`--model-timeout <초>s`·`--review-output-tokens`가 된다.
+- 검토 설정: 아래 환경변수가 두 에이전트의 인자가 된다.
+  - `CODEYE_PILOT_MODEL_EXPLORE`: `1`이면 직접 읽기를 켠다. `--model-explore`가 된다.
+  - `CODEYE_PILOT_MODEL_EXPLORE_BUDGET`: JSON. `--model-explore-budget`이 된다.
+  - `CODEYE_PILOT_MODEL_EFFORT`: `--model-effort`가 된다.
+  - `CODEYE_PILOT_MODEL_ROLES`: JSON. `--model-roles`가 된다.
+  - `CODEYE_PILOT_MODEL_TIMEOUT`: 초. `--model-timeout <초>s`가 된다.
+  - `CODEYE_PILOT_REVIEW_OUTPUT_TOKENS`: `--review-output-tokens`가 된다.
   - `CODEYE_PILOT_REVIEW_PATH`(`auto`·`excerpt`·`direct`)는 두 에이전트의 `--model-review-path`가 된다. 비우거나 `auto`면 인자를 넘기지 않아 기본인 `auto`이고, `excerpt`·`direct`는 넘긴다. `auto`도 PR 실행은 발췌 검토이므로 PR 사례의 직접 검토는 `direct`로 돈다([검토 경로](REVIEW.md#검토-경로)).
   - `CODEYE_PILOT_RECHECK_STATIC_OFF=1`은 두 에이전트의 `--model-recheck-static-off`가 되어 직접 경로의 [정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)을 끈다. 비우거나 `0`이면 켠 그대로다.
-    - `direct` 회귀 실행의 구조 기준(모두 0이어야 한다): 유효한 인용 없는 반박(`recheck` 기록의 `refuted` 실행에 `valid` 인용이 없음), 글에서 정한 상태(상태는 기록의 `outcome`·`review_state`에서만 읽는다), 정리를 확인하지 못한 세션·다시 확인(`recovery_required`), 남은 파일. 결함 사례마다 세션 제출(`review.session.dNN` 기록의 후보)에 들었는지, 다시 확인(`review.recheck.rNNN` 기록)이 반박했는지를 정답 라벨과 대조해 적는다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
+    - `direct` 회귀 실행의 구조 기준과 사례별 보고는 [검토 경로 지침의 회귀 실행](#검토-경로-지침의-회귀-실행)에 있다.
   - 비교 후보 스위치는 `CODEYE_PILOT_MODEL_INVESTIGATION_SPLIT`·`CODEYE_PILOT_MODEL_INVESTIGATION_PERSPECTIVES`·`CODEYE_PILOT_MODEL_REPOSITORY_MAP`·`CODEYE_PILOT_MODEL_REVIEW_SUPPLEMENTS`(각각 `1`이면 켠다)이고 같은 이름의 에이전트 인자(`--model-investigation-split` 등)가 된다.
   - `--dry-run`은 같은 이름의 옵션을 받는다([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)).
   - 값은 평가 runner `run`의 같은 옵션과 같은 코드(`quality_eval.agent_budget`·`model_timeout`)로 검사하고, 틀리면 DB와 빌드 전에 멈춘다.
@@ -394,11 +379,22 @@
   - 기한이 지나면 실행은 실패로 끝나고(통과가 아니다) 메시지가 수집하지 못한 사례와 올릴 설정을 알려 준다.
   - 이미 수집한 사례의 보고서와 `summary.json`은 결과 디렉터리에 남고, 수집하지 못한 사례는 `not-collected.json`에 적힌다.
   - 기한은 이 대기에만 적용된다.
-  - 요청 하나의 응답 대기(10초), 컨트롤러 준비(60초), 브라우저 내보내기 단계(120~180초), 실행 중인 작업의 모델 호출 제한시간(`CODEYE_PILOT_MODEL_TIMEOUT`)은 따로 정해져 있다.
-- 비용 없는 dry run: `python3 scripts/regression_pilot.py --dry-run --relay-file R --ledger L --results DIR --cases ... [--gitleaks P] [--max-calls N] [--tool name=path ...] [--model-explore] [--model-explore-budget JSON] [--model-effort L] [--model-roles JSON] [--model-timeout S] [--review-output-tokens N] [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] [--model-review-supplements] [--run-deadline S] [--build-root SRC] [--no-coverage-check]`.
+  - 다음은 따로 정해져 있다: 요청 하나의 응답 대기 10초, 컨트롤러 준비 60초, 브라우저 내보내기 단계 120~180초, 실행 중인 작업의 모델 호출 제한시간(`CODEYE_PILOT_MODEL_TIMEOUT`).
+- 비용 없는 dry run은 다음 명령이다.
+
+  ```bash
+  python3 scripts/regression_pilot.py --dry-run --relay-file R --ledger L --results DIR --cases ... \
+    [--gitleaks P] [--max-calls N] [--tool name=path ...] [--model-explore] [--model-explore-budget JSON] \
+    [--model-effort L] [--model-roles JSON] [--model-timeout S] [--review-output-tokens N] \
+    [--model-investigation-split] [--model-investigation-perspectives] [--model-repository-map] \
+    [--model-review-supplements] [--run-deadline S] [--build-root SRC] [--no-coverage-check]
+  ```
+
   - 검토 설정 옵션은 위 환경변수와 같다.
   - 비교 후보 스위치를 켜면 고정 digest 검사는 호출마다 역할·목적·전체 조사 여부가 정하는 선택의 digest만 받는다(`option_digests`).
-    - 스위치가 늘 붙이는 파일은 있어야 하므로 그때 고정 선택은 틀리고, 요청이 필요할 때만 붙는 파일(지도, 단서 조건, 분리하지 않은 계약 있는 전체 조사의 대조 형식, 도구 후보 verify의 진단 원인)은 있거나 없을 수 있으며, 조사 선택에는 역할 지침(`investigate.md`·`investigate-defects.md`·`investigate-contracts.md`·`investigate-perspectives.md`)이 꼭 하나 있다([결정 A118](DECISIONS.md)).
+    - 스위치가 늘 붙이는 파일은 있어야 하므로 그때 고정 선택은 틀린다.
+    - 요청이 필요할 때만 붙는 파일은 있거나 없을 수 있다. 지도, 단서 조건, 분리하지 않은 계약 있는 전체 조사의 대조 형식, 도구 후보 verify의 진단 원인이 그렇다.
+    - 조사 선택에는 역할 지침이 꼭 하나 있다: `investigate.md`·`investigate-defects.md`·`investigate-contracts.md`·`investigate-perspectives.md`([결정 A118](DECISIONS.md)).
   - 장부 header가 `test-loopback`(relay `--test-upstream`)이 아니면 거부한다.
   - 웹 빌드와 브라우저 내보내기는 하지 않는다.
   - `--build-root`로 다른 checkout의 바이너리를 만들어 기준으로 삼고(pull request 사례의 시험 빌드도 그 checkout에서 만든다), `--dump DIR`은 가짜 upstream의 dump로 pull request 사례의 요청을 검사한다.
@@ -418,11 +414,16 @@
 - 다음 중 하나만: `CODEYE_PILOT_DIRECT_CREDENTIAL_FILE`(CODEYE 키 파일 또는 OpenCode `auth.json`의 절대 경로, 에이전트의 `--model-credential-file`), `CODEYE_PILOT_DIRECT_CONFIG_FILE`(OpenCode 설정 파일의 절대 경로, `--model-config-file`). 둘 다 있거나 둘 다 없거나 상대 경로이거나 파일이 없으면 시작 전에 멈춘다.
 - 같은 모드에서 `CODEYE_PILOT_RELAY_FILE`·`CODEYE_PILOT_LEDGER`는 거절한다.
 - 검토 설정(effort, 역할별 설정, 제한시간, 출력 상한, 비교 후보 스위치)은 relay 모드와 같은 환경변수와 같은 함수로 에이전트 인자가 된다. relay가 설정을 지키는지 확인하는 단계(`check_relay_settings`)는 없으므로 공급자가 받지 않는 값은 호출 실패로 나타난다.
-- 직접 읽기(`CODEYE_PILOT_MODEL_EXPLORE=1`, 예산은 `CODEYE_PILOT_MODEL_EXPLORE_BUDGET`)는 `CODEYE_PILOT_DIRECT_CONFIG_FILE`의 모델에만 켠다. 제품이 설정 파일 모델에 허용하는 조건(OpenCode 2.x, 확인한 패키지)은 그대로 적용되고 어긋나면 호출이 설정 오류로 끝난다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
+- 직접 읽기(`CODEYE_PILOT_MODEL_EXPLORE=1`, 예산은 `CODEYE_PILOT_MODEL_EXPLORE_BUDGET`)는 `CODEYE_PILOT_DIRECT_CONFIG_FILE`의 모델에만 켠다. 제품이 설정 파일 모델에 허용하는 조건은 그대로 적용된다. 조건은 OpenCode 2.x와 확인한 패키지이고, 어긋나면 호출이 설정 오류로 끝난다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
 - `CODEYE_PILOT_DIRECT_CREDENTIAL_FILE`에 직접 읽기를 켜면 시작 전에 멈춘다. 제품은 키 파일의 직접 읽기를 OpenAI·Anthropic 키에만 허용하는데(`exploreSettingsError`) 그 공급자는 요금이 들어 이 모드에서 쓸 수 없다.
 - 직접 읽기의 증거는 장부가 아니라 실행의 보고서다. 실행이 끝나면 조사·검증 호출의 보고서 행에서 직접 읽기 호출(`turns`가 있는 호출)과 도구 호출이 있는 호출, 도구 호출 수를 세고 `code_review.exploration`의 서빙한 읽기 수를 더한다. 모델이 쓴 글은 보지 않는다.
 - 결과는 `direct-reading.json`(`agent-settings.json` 옆)과 실행 끝의 `direct reading: …` 줄에 호출 수, 직접 읽기 호출 수, 도구 호출이 있는 호출 수, 도구 호출 수, 서빙한 읽기 수와 판정으로 남는다.
-- 판정은 `verified`(직접 읽기 호출이 있고 모두 도구를 불렀으며 읽기가 서빙됨), `partial`(일부 호출이 도구를 부르지 않음), `no_reads_served`(도구 호출은 있으나 서빙한 읽기가 없음), `no_tool_calls`(직접 읽기 호출은 있으나 도구 호출이 0), `no_exploring_calls`(직접 읽기 호출이 없음)이다.
+- 판정은 다섯이다.
+  - `verified`: 직접 읽기 호출이 있고 모두 도구를 불렀으며 읽기가 서빙됐다.
+  - `partial`: 일부 호출이 도구를 부르지 않았다.
+  - `no_reads_served`: 도구 호출은 있으나 서빙한 읽기가 없다.
+  - `no_tool_calls`: 직접 읽기 호출은 있으나 도구 호출이 0이다.
+  - `no_exploring_calls`: 직접 읽기 호출이 없다.
 - `verified`가 아니면 출력과 파일이 그대로 말하고 실행은 계속된다. 도구를 못 부르는 모델도 기능 확인은 끝까지 돌고, 직접 읽기를 확인한 것으로 보고하지 않는다.
 - 표시: 실행 시작과 끝의 출력에 `unmetered direct model run: no budget relay and no ledger; a functional check of the product, not quality evidence`가 나오고, 결과 디렉터리의 `agent-settings.json`에 `direct_model_run`으로 같은 문구가 남고, `agent_args`에 비밀이 아닌 에이전트 인자(`--model`과 모델 이름, 파일 종류를 가리키는 `--model-credential-file`·`--model-config-file` 플래그)가 남는다. 파일의 경로와 내용은 남기지 않는다.
 - 이 실행은 기능 확인이다. 비용 장부가 없어 호출 수·비용을 재지 않고 pull request 사례의 사전 기준 미달은 실패로 보지 않으며(출력에 기록만), 다른 모델의 결과를 평가 결과나 품질 근거로 인용하지 않는다. 사전 등록한 규칙과 예산 장부를 거친 측정만 품질 근거다([평가 원칙](#평가-원칙)).
@@ -441,7 +442,9 @@ python3 scripts/model_budget_relay.py --ledger LEDGER --ready-file READY \
 - `--served-config-file`: 운영자의 OpenCode 설정 파일(권한 0600)이다. relay는 호출마다 이 파일에서 공급자의 주소와 키를 읽는다. 주소와 키는 인자·로그·장부·ready 파일·결과에 남지 않는다. `{env:}` 참조와 요금이 드는 공급자 주소(OpenAI·Anthropic·CODEYE 게이트웨이·OpenCode의 호스트)는 거절한다.
 - `--unmetered local`: 운영자가 이 공급자의 호출에 비용이 들지 않는다고 선언하는 것이다. 선언이 모델의 공급자 ID와 다르거나 공급자가 `codeye-gateway`·`openai`·`anthropic`·`opencode`이면 시작하지 않는다. 이 장부는 이 모델 하나에 묶이고 요금 장부와 섞지 않는다.
 - `--upstream-deadline`은 역할의 제한시간과 같게 둔다. `--max-input-bytes`는 제품의 호출 입력 크기보다 작지 않아야 한다.
-- 요청은 relay가 검증한 필드로 다시 만들어 upstream에 비스트리밍으로 한 번에 하나씩 보내고(`User-Agent: codeye-eval-client/1`), 모르는 필드는 버리며(장부의 `dropped_keys`) 응답은 OpenCode에 JSON 또는 SSE로 돌려준다. 보내는 모든 글(도구 설명, 도구 호출 인자, 도구 결과 포함)에서 정답 누출 문구를 검사하고, 걸리면 보내지 않고 `blocked`로 남긴다. 도구는 읽기 전용 탐색 도구(`codeye_list_files`·`codeye_read_source`·`codeye_search_source`)만 받고, 대화는 `X-Opencode-Session-Id`로 묶는다.
+- 요청은 relay가 검증한 필드로 다시 만들어 upstream에 비스트리밍으로 한 번에 하나씩 보낸다(`User-Agent: codeye-eval-client/1`). 모르는 필드는 버리고 장부의 `dropped_keys`에 남긴다. 응답은 OpenCode에 JSON 또는 SSE로 돌려준다.
+- 보내는 모든 글에서 정답 누출 문구를 검사하고, 걸리면 보내지 않고 `blocked`로 남긴다. 도구 설명, 도구 호출 인자, 도구 결과도 검사한다.
+- 도구는 읽기 전용 탐색 도구(`codeye_list_files`·`codeye_read_source`·`codeye_search_source`)만 받고, 대화는 `X-Opencode-Session-Id`로 묶는다.
 - upstream이 503(점검)이나 연결 실패를 주면 그 회차는 `model_unavailable`로 끝나고 연속 3회 실패하면 장부가 정지한다. 다시 시도하거나 다른 모델로 대체하지 않는다. 응답의 모델 이름은 기록만 하고 일치를 요구하지 않는다.
 
 품질 평가는 `--condition review`에 relay 파일과 장부를 그대로 준다.
@@ -454,21 +457,28 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
 
 회귀 실행은 `CODEYE_PILOT_RELAY_FILE=READY CODEYE_PILOT_LEDGER=LEDGER`와 필요하면 `CODEYE_PILOT_MODEL_EXPLORE=1 CODEYE_PILOT_MODEL_TIMEOUT=SECONDS`를 주고 `python3 scripts/test_postgres.py --pilot`(OpenCode가 `PATH`에 있어야 한다)을 돌린다. [직접 모델 기능 확인](#직접-모델로-하는-기능-확인)은 설정 파일 모델의 직접 읽기를 장부 없이 보고서로 확인한다. 요청 단위의 도구 선언 확인(`exploration_gap`)과 정답 누출 차단이 필요하면 이 relay를 쓴다.
 
-실행 기록에는 모델 ID, OpenCode 버전, `unmetered: true`, 적용한 relay 확인 목록(`relay_checks`)과 relay 스크립트 해시가 남고 단가·금액은 0이다. 비용을 재지 않으므로 예산 관문의 예약은 0이고 요청 수 상한(최대 5000)만 묶는다. 제품은 이 relay의 모델에서만 탐색 호출을 허용한다(`tool_round_trips: "chat_tools"`를 밝힌 relay). 이 relay로 낸 결과는 그 모델의 결과이며 다른 모델의 품질 근거와 섞지 않는다.
+- 실행 기록에는 모델 ID, OpenCode 버전, `unmetered: true`, 적용한 relay 확인 목록(`relay_checks`)과 relay 스크립트 해시가 남고 단가·금액은 0이다.
+- 비용을 재지 않으므로 예산 관문의 예약은 0이고 요청 수 상한(최대 5000)만 묶는다.
+- 제품은 `tool_round_trips: "chat_tools"`를 밝힌 이 relay의 모델에서만 탐색 호출을 허용한다.
+- 이 relay로 낸 결과는 그 모델의 결과이며 다른 모델의 품질 근거와 섞지 않는다.
 
 ### 검토 경로 지침의 회귀 실행
 
-검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 리뷰 세션과 다시 따져 보기에서 이 글을 보낸다. 이 실행은 아직 하지 않았다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
+검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 리뷰 세션과 다시 따져 보기에서 이 글을 보낸다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
 
-- **실행.** `python3 scripts/test_postgres.py --pilot` 한 번이다. 모델은 운영자의 자체 서빙 모델을 비용 없는 relay로 쓴다([자체 서빙 모델의 평가와 회귀 실행](#자체-서빙-모델의-평가와-회귀-실행), `--unmetered local --served-config-file`). 유료 모델은 쓰지 않는다. 새 경로를 고르는 실행 설정(직접 리뷰 경로, 그리고 정적 결과의 다시 따져 보기가 생기면 그 스위치)은 워커 변경이 정하고, 이 절에 그 이름을 더한다.
+- **실행.** `python3 scripts/test_postgres.py --pilot` 한 번이다.
+  - 모델은 운영자의 자체 서빙 모델을 비용 없는 relay로 쓴다([자체 서빙 모델의 평가와 회귀 실행](#자체-서빙-모델의-평가와-회귀-실행)의 `--unmetered local --served-config-file`). 유료 모델은 쓰지 않는다.
+  - 직접 리뷰 경로는 `CODEYE_PILOT_REVIEW_PATH=direct`로 고른다. 정적 분석 결과의 다시 확인을 끄는 스위치는 `CODEYE_PILOT_RECHECK_STATIC_OFF`다.
 - **대상.** 합성 쌍 Q01~Q10의 수정 전과 수정 후, 반박이 후보를 거두는 경로를 보는 `caller-closes`, 그리고 `modules`.
 - **구조 조건.** 아래 수는 모두 0이어야 한다. 하나라도 0이 아니면 이 판을 받아들이지 않는다.
   - 그 세션에 준 범위 안의 유효한 인용 없이 반박된 것.
   - 모델의 서술에서 나온 상태.
   - 정리를 확인하지 못한 세션·호출.
   - 실행 뒤 남은 파일.
+  - 회귀 파일럿은 이 수를 기록으로 센다. 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로, 상태는 기록의 `outcome`·`review_state`로, 정리는 `recovery_required`로 본다.
 - **사례별 보고.** 수정 전 사례의 결함마다 세션이 제출했는지, 다시 따져 보기가 한 번이라도 반박했는지를 사례 라벨과 대조해 적는다. 수정 후 사례와 `caller-closes`는 남은 "문제 의심"과 반박된 것을 적는다. 합계 하나로 줄이지 않는다.
-- **기록.** 결과는 조정자가 [평가 결과](EVALUATION-RESULTS.md)에 적는다. 새 경로를 기본으로 할지는 이 실행이 아니라 [로드맵](ROADMAP.md#목표와-새-검토-경로)의 여섯 프로젝트 측정으로 정한다.
+  - 세션 제출은 `review.session.dNN` 기록의 후보로, 다시 따져 보기는 `review.recheck.rNNN` 기록으로 본다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
+- **기록.** 결과는 조정자가 [평가 결과](EVALUATION-RESULTS.md)에 적는다. 이 실행은 지침 판의 회귀 확인이다. 목표의 두 수는 [로드맵](ROADMAP.md#목표와-새-검토-경로)의 여섯 프로젝트 측정으로 잰다.
 
 ## 평가 runner
 
@@ -495,7 +505,10 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
 - corpus digest는 선택한 분할의 digest이고, 정답 목록은 `corpus.py forbidden --split S`로 같은 분할에서 만든다.
 - 프로젝트 사례는 README를 덧붙이지 않고(저장소 자체 문서만), 변형마다 사례의 범위 경로를 run scope로 준다. 행에 `scope_paths`가 남는다.
 
-**제품 빌드 위치.** `run --build-root DIR`은 다른 checkout(예: 기준 커밋)에서 제품 바이너리를 만들고, runner·corpus·채점은 지금 checkout을 쓴다. manifest의 `checkout`·`pack`(지침 트리 digest, holdout 등록부 항목)은 build root를 가리키고 `runner_checkout`이 runner의 커밋을 따로 남긴다. 기준 바이너리를 새 runner로 잴 때 결과가 어느 제품의 것인지 섞이지 않게 하기 위해서다. build root는 `git worktree add`로 만든 checkout이 좋다. `git archive`로 푼 트리처럼 Git 저장소가 아니면 빌드는 되지만 `checkout.commit`이 `null`로 남는다.
+**제품 빌드 위치.** `run --build-root DIR`은 기준 커밋 같은 다른 checkout에서 제품 바이너리를 만들고, runner·corpus·채점은 지금 checkout을 쓴다.
+
+- manifest의 `checkout`·`pack`(지침 트리 digest, holdout 등록부 항목)은 build root를 가리키고 `runner_checkout`이 runner의 커밋을 따로 남긴다. 기준 바이너리를 새 runner로 잴 때 결과가 어느 제품의 것인지 섞이지 않게 하기 위해서다.
+- build root는 `git worktree add`로 만든 checkout이 좋다. `git archive`로 푼 트리처럼 Git 저장소가 아니면 빌드는 되지만 `checkout.commit`이 `null`로 남는다.
 
 | 부분 | 위치 | 역할 |
 |---|---|---|
@@ -512,8 +525,12 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
   - 보낸 경로의 디렉터리를 한정자로 쓴 호출을 먼저, 흔한 표준 라이브러리 한정자를 나중에 고른다.
   - 후보가 있을 때만 답하며 단서는 모두 첫 후보를 가리킨다.
 - **`--leads=project`.** 단서 계약이 모델에 요구하는 방식으로 고른다.
-  - 보낸 코드 줄의 호출을 한정 여부와 관계없이 본다(`Name(`, `pkg.Name(`, `recv.Name(`).
-  - 다음은 뺀다. 보낸 발췌가 선언한 이름, 여섯 언어의 내장 함수·키워드·표준 이름공간 호출(작은 고정 목록 `NOT_PROJECT`·`STANDARD_NAMESPACES`), 생성자 호출(`new Name(`), 주석 줄과 문자열 안의 호출(한 줄의 따옴표 문자열, 여러 줄에 걸친 backtick·삼중 따옴표 문자열).
+  - 보낸 코드 줄의 호출을 한정 여부와 관계없이 본다. `Name(`, `pkg.Name(`, `recv.Name(` 모양이다.
+  - 다음은 뺀다.
+    - 보낸 발췌가 선언한 이름
+    - 여섯 언어의 내장 함수·키워드·표준 이름공간 호출. 작은 고정 목록 `NOT_PROJECT`·`STANDARD_NAMESPACES`다.
+    - 생성자 호출(`new Name(`)
+    - 주석 줄과 문자열 안의 호출. 한 줄의 따옴표 문자열과 여러 줄에 걸친 backtick·삼중 따옴표 문자열을 본다.
   - `lead_limit`까지 첫 후보의 `definition` 단서로 답한다. 순서는 보낸 경로의 package 호출, 한정자 없는 호출, 다른 수신자 호출이다.
 - **단서 후속 조사의 답.** 두 방식 모두 후보의 첫 단서로 그 후보를 고친 결과와, 다른 단서마다 새 후보 하나를 답한다.
   - 고친 결과는 후보의 근거 ID를 모두 그 순서대로 두고 부분이 아닌 첫 찾은 발췌 하나를 뒤에 더한다. 근거 여섯 개의 후보는 일곱 개가 된다.
@@ -623,13 +640,24 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 
 ### 표본과 예산
 
-**층별 표본.** `--sample N --seed S`는 언어 × kind × `detection`(`static_likely`/`semantic_only`) 층으로 나눈다. 층마다 N × (층 크기/전체)의 내림을 배정하고, N이 층 수 이상이면 층마다 최소 1개를 둔다. 나머지는 나머지가 큰 층부터 채운다. 층 안에서는 `random.Random(seed)`로 섞어 뽑는다. 같은 seed는 같은 표본이다. 선택 기록(seed, 층별 가능·선택 수)은 `plan.json`과 manifest에 남는다. `--cases`, `--languages`, `--kinds`, `--variants`로 범위를 좁힌다. 정상 사례에는 before 변형만 있다.
+**층별 표본.** `--sample N --seed S`는 언어 × kind × `detection`(`static_likely`/`semantic_only`) 층으로 나눈다.
+
+- 층마다 N × 층 크기 ÷ 전체의 내림을 배정하고, N이 층 수 이상이면 층마다 최소 1개를 둔다. 나머지는 나머지가 큰 층부터 채운다.
+- 층 안에서는 `random.Random(seed)`로 섞어 뽑는다. 같은 seed는 같은 표본이다.
+- 선택 기록(seed, 층별 가능·선택 수)은 `plan.json`과 manifest에 남는다.
+- `--cases`, `--languages`, `--kinds`, `--variants`로 범위를 좁힌다. 정상 사례에는 before 변형만 있다.
 
 **계획.** `plan`과 `run`은 batch의 호출 수와 장부 차감을 추정한다.
 
 - 기대값: 이력에 같은 변형이 있으면 그 변형의 역할별 호출 수, 없으면 이력의 변형당 평균(이력이 없으면 상수표) × 호출당 비용.
-- 상한: 팩의 모든 역할이 변형마다 한 번 호출된다고 본다(이력에 그 변형의 호출 수가 더 많으면 그 수). 도구 진단 분류는 분류 호출마다 그 slot의 검증 호출 하나를 더한다. 문서 계약 후속 검토와 전체 조사의 단서 후속 조사([단서 후속 조사](REVIEW.md#단서-후속-조사))는 각각 2회(요청과 복구·재시도 한 번)를 더한다. 형식 복구 10%를 더하고 호출당 비용에 여유 계수 1.5를 곱한다(`--margin`).
-- 비교 후보 스위치([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보))를 켜면 상한에 켠 스위치마다 2회를 더하고 기대값에 교환마다 1회를 더한다. 이력으로 추정할 때는 그 이력의 batch가 돌리지 않은 교환만 더한다(같은 설정으로 돈 dry run 캡처와 같은 스위치의 batch는 이미 담는다). 스위치를 모두 끄면 모든 수가 같다. 평가 runner는 팔이 바꿀 수 있는 설정(`ARM_SWITCHES`)에 네 스위치 이름을 두고 회귀 파일럿은 같은 이름의 환경변수(`SETTING_VARIABLES`)를 받는다.
+- 상한: 팩의 모든 역할이 변형마다 한 번 호출된다고 본다. 이력에 그 변형의 호출 수가 더 많으면 그 수다.
+  - 도구 진단 분류는 분류 호출마다 그 slot의 검증 호출 하나를 더한다.
+  - 문서 계약 후속 검토와 전체 조사의 [단서 후속 조사](REVIEW.md#단서-후속-조사)는 각각 2회를 더한다. 요청과 복구·재시도 한 번이다.
+  - 형식 복구 10%를 더하고 호출당 비용에 여유 계수 1.5(`--margin`)를 곱한다.
+- [비교 후보 스위치](REVIEW.md#조사-분리와-보충-후보)를 켜면 상한에 켠 스위치마다 2회를 더하고 기대값에 교환마다 1회를 더한다.
+  - 이력으로 추정할 때는 그 이력의 batch가 돌리지 않은 교환만 더한다. 같은 설정으로 돈 dry run 캡처와 같은 스위치의 batch는 이미 담는다.
+  - 스위치를 모두 끄면 모든 수가 같다.
+  - 평가 runner는 팔이 바꿀 수 있는 설정(`ARM_SWITCHES`)에 네 스위치 이름을 두고, 회귀 파일럿은 같은 이름의 환경변수(`SETTING_VARIABLES`)를 받는다.
 - 이력의 그 변형 호출 수가 역할 수보다 많으면 모듈 단위 slice가 계획된 변형이다.
   - slice는 남은 호출이 있는 동안 승인되므로 형식 복구가 많으면 attempt 상한까지 쓸 수 있다.
   - 같은 표본의 capture dry run(`--history`로 준 dry run batch)이 그 변형의 호출을 기록했으면, 상한은 그 dry run의 역할별 호출 수에 형식 복구 10%를 더하고, 실제 답이 가짜 답과 달리 계획할 수 있는 호출(triage 호출마다 verify 하나, 계약 후속 검토와 실행 전체의 단서 후속 조사 각 두 요청)을 더해 역할별 호출당 비용 × 여유 계수를 곱한 값이다.
@@ -639,7 +667,7 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
   - 이력이 없는 변형은 slice 여부를 알 수 없으므로 같은 표본의 capture dry run을 먼저 돌려 이력으로 준다([검토](REVIEW.md#모듈-단위-검토-분할)).
   - `plan` 출력의 `upper_rules`가 변형마다 어느 규칙(`captured_plan`·`ceiling`·`per_role`)이 상한을 정했는지 센다.
 - 사전 거절(`budget_gate`)은 그대로다: 상한이 장부의 남은 금액(예비금 제외)이나 남은 요청 수를 넘으면 시작하지 않는다.
-  - 남은 금액(예비금 제외)은 이 실행의 요청 하나가 relay에서 잡는 가장 큰 예약(요청 예산과 relay 입력 한도 중 작은 입력, 역할 출력 상한 중 가장 큰 값을 relay 출력 한도 안에서, `2 × (입력 × 입력 단가 + 출력 × 출력 단가) + 고정액`)도 덮어야 한다.
+  - 예비금을 뺀 남은 금액은 이 실행의 요청 하나가 relay에서 잡는 가장 큰 예약도 덮어야 한다. 그 예약은 `2 × (입력 × 입력 단가 + 출력 × 출력 단가) + 고정액`이다. 입력은 요청 예산과 relay 입력 한도 중 작은 값, 출력은 역할 출력 상한 중 가장 큰 값을 relay 출력 한도 안에서 쓴다.
     - 추정은 effort별 출력 가정으로 값을 매기지만 relay는 호출 전에 출력 상한 전체로 예약하므로, 추정 안의 계획도 첫 큰 호출에서 거절될 수 있기 때문이다.
   - 거절 문구가 그 예약액을 밝힌다.
   - 실행 중 예비금 확인도 같은 추정을 쓴다.
@@ -647,8 +675,14 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
   - 모든 요청이 가짜 upstream이 알린 사용량으로 정산되므로 추정 금액은 그 장부의 지출이 아니고, 이력 없는 capture의 상한(예: 출력 상한 32,000)이 시험 relay의 기본 예산 9.99 USD를 넘어도 실제 차감은 그보다 훨씬 작다.
   - relay는 요청마다 예약하고 요청을 모두 세므로 가장 큰 한 요청의 예약과 요청 수는 실제 장부처럼 확인하고, 실행 중 예비금 확인도 그 둘만 본다.
   - 가짜 upstream이 큰 사용량을 알려 장부가 차면 relay의 거절이 그 사례를 `budget_refused`로 남긴다.
-- 이 규칙을 둔 이유: slot 수와 slot별 역할은 manifest와 범위에서 정해지고 모델 답과 무관하다([검토](REVIEW.md#모듈-단위-검토-분할)). 그래서 dry run의 호출 수가 계획된 호출 수다. 호출 상한만으로 잡은 상한(99회 × 가장 비싼 호출 × 1.5)은 실제로 계획된 호출보다 몇 배 커서 현실적인 장부를 거절했다. 실모델 답에 따라 달라지는 호출(형식 복구·재시도, 후보 수에 따른 검증, 단서 후속 조사의 실제 실행)은 형식 복구 비율과 여유 계수로만 덮으므로, 이 상한은 보장이 아니다. 지출의 보장은 relay 장부의 상한이다.
-- `plan`·`run`의 `--review-request-bytes`(40000~1048576)와 `--review-output-tokens`(1536~65536)는 `codeye agent`의 같은 이름 옵션으로 모든 에이전트에 넘어가는 요청 예산이다([요청 크기](REVIEW.md#요청-크기)). 주지 않으면 아무것도 넘기지 않아 제품 기본값이 적용되고 manifest와 등록부에는 `agent_budget` 항목이 생기지 않는다. 주면 manifest의 `agent_budget`과 holdout 등록부 항목에 적히고, 등록부는 예산이 다른 실행을 다른 구성으로 등록한다. review 조건에만 쓴다. 비용 추정은 이력의 입력 크기와 출력 토큰 가정을 그 예산으로 낮출 뿐이다. 예산이 작을 때 늘어나는 호출 수(slice)는 이력(`--history`)에서만 오므로 같은 예산의 dry run을 이력으로 준다.
+- 이 규칙을 둔 이유: slot 수와 slot별 역할은 manifest와 범위에서 정해지고 모델 답과 무관하다([검토](REVIEW.md#모듈-단위-검토-분할)). 그래서 dry run의 호출 수가 계획된 호출 수다.
+  - 호출 상한만으로 잡은 상한(99회 × 가장 비싼 호출 × 1.5)은 실제로 계획된 호출보다 몇 배 커서 현실적인 장부를 거절했다.
+  - 실모델 답에 따라 달라지는 호출은 형식 복구 비율과 여유 계수로만 덮으므로 이 상한은 보장이 아니다. 형식 복구·재시도, 후보 수에 따른 검증, 단서 후속 조사의 실제 실행이 그런 호출이다.
+  - 지출의 보장은 relay 장부의 상한이다.
+- `plan`·`run`의 `--review-request-bytes`와 `--review-output-tokens`는 `codeye agent`의 같은 이름 옵션으로 모든 에이전트에 넘어가는 [요청 예산](REVIEW.md#요청-크기)이다. 범위는 40000~1048576과 1536~65536이다. review 조건에만 쓴다.
+  - 주지 않으면 아무것도 넘기지 않아 제품 기본값이 적용되고, manifest와 등록부에는 `agent_budget` 항목이 생기지 않는다.
+  - 주면 manifest의 `agent_budget`과 holdout 등록부 항목에 적히고, 등록부는 예산이 다른 실행을 다른 구성으로 등록한다.
+  - 비용 추정은 이력의 입력 크기와 출력 토큰 가정을 그 예산으로 낮출 뿐이다. 예산이 작을 때 늘어나는 slice 호출 수는 `--history`의 이력에서만 오므로 같은 예산의 dry run을 이력으로 준다.
 - 추론 effort(`--effort`)와 호출 제한시간: relay 장부의 effort는 effort를 이름 대지 않은 요청의 기본값이다.
   - 장부에 effort가 있고(`low` 아닌 값이면) `plan`·`run`은 그 effort를 기본으로 쓴다.
   - `plan`은 `--ledger`가 없을 때만 `--effort`를 받고, 장부가 있으면 같은 값이어야 한다.
@@ -667,7 +701,7 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
     - 이를 `plan` 출력의 `effort_note`가 알린다.
   - manifest는 `model.effort`와 `model.timeout_seconds`를 남긴다.
   - `run --model-timeout SECONDS`(1~1800)는 `codeye agent --model-timeout <SECONDS>s`로 모든 에이전트에 넘어가고 review 조건에만 쓴다.
-    - 주지 않으면 제품 기본(600초)이고, 출력 상한이 32,000을 넘는 역할(예: Claude relay의 `xhigh`·`max` 기본 64,000)은 위 규칙대로 더 길다(64,000이면 1,200초).
+    - 주지 않으면 제품 기본인 600초다. 출력 상한이 32,000을 넘는 역할은 위 규칙대로 더 길다. Claude relay의 `xhigh`·`max` 기본 64,000이면 1,200초다.
   - holdout 등록부의 구성 키에는 relay의 기본 effort와 `--model-timeout`이 들어 있지 않다(`--model-effort`·`--model-roles`는 `agent_budget`으로 들어 있다).
 - `--history DIR`은 manifest의 지침 id로 같은 지침의 batch만 쓴다. 쓸 수 있는 행이 없으면 상수표로 돌아가지 않고 오류로 끝난다.
 - 호출당 비용의 출처 우선순위:
@@ -680,24 +714,37 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 - 바이트당 3토큰과 여유 계수 1.5는 실측에 맞춘 값이 아닌 보수적 근사다. 실제 batch의 usage를 이력으로 주면 그 값을 쓴다.
 - **직접 읽는 호출.** `plan`·`run`의 `--model-explore`와 `--model-explore-budget JSON`(`codeye agent`의 같은 이름 옵션), `--model-roles`의 역할별 `explore`(조사·검증만)가 [모델 직접 읽기](REVIEW.md#모델-직접-읽기)를 켠다.
   - 주면 `agent_budget`에 들어가 manifest와 등록부가 구성으로 구분하고, 주지 않으면 인자와 manifest에 아무것도 더하지 않고 추정도 직접 읽지 않는 호출로 센다.
-  - 직접 읽는 호출은 Claude relay의 [Messages 앞단](#messages-앞단)으로만 가므로 `plan`은 Claude `--model`이나 장부가 있어야 하고, `run`은 relay ready 파일이 `tool_round_trips: "messages"`를 밝히고(relay를 `--messages-front`로 시작) `--max-input-bytes`가 요청 예산 + OpenCode 메시지 몫 16 KiB + 원문 예산 + 앞단 여유 256 KiB(제품이 선언하는 컨텍스트와 같은 몫) 이상이어야 시작한다(기본 설정이면 638,976).
+  - 직접 읽는 호출은 Claude relay의 [Messages 앞단](#messages-앞단)으로만 간다. 그래서 `plan`은 Claude `--model`이나 장부가 있어야 한다.
+  - `run`은 두 조건을 채워야 시작한다. relay ready 파일이 `tool_round_trips: "messages"`를 밝혀야 한다. relay를 `--messages-front`로 시작하면 그렇다. relay의 `--max-input-bytes`는 요청 예산 + OpenCode 메시지 몫 16 KiB + 원문 예산 + 앞단 여유 256 KiB 이상이어야 한다. 이 합은 제품이 선언하는 컨텍스트와 같고, 기본 설정이면 638,976이다.
   - gpt-* 모델이면 시작하지 않는다.
   - 추정은 직접 읽는 역할의 호출을 대화 전체로 센다.
-  - N = min(96, `tool_calls` + `grace` + 2)회(기록되는 도구 호출 `tool_calls + grace + 1`마다 한 회차와 첫 회차, 취소가 도구 결과와 엇갈리는 한 회차), F = 첫 요청 토큰(이력의 그 역할 최대 요청 바이트 ÷ 3, 없으면 상수표 3,872), S = 원문 예산 ÷ 3, O = 역할의 회차당 출력 가정(`EFFORT_OUTPUT_TOKENS`), T = 회차마다 도구 호출·결과 틀이 더하는 512토큰(가정)이다.
-  - **상한**(보장이 아닌 사전 거절 기준, 캐시 적중을 가정하지 않음): 여유 계수 × [Σ(k=1..N) 입력ₖ × 5분 캐시 쓰기 단가 + N × O × 출력 단가], 입력₁ = F, k ≥ 2이면 입력ₖ = F + S + (k − 1)(O + T). 첫 회차의 병렬 도구 호출로 원문 예산 전체가 다음 회차부터 실릴 수 있고 앞 회차의 출력(thinking 포함)이 입력으로 돌아오기 때문이다. 상한 요청 수는 호출마다 N이다.
-  - **기대값**(추정이며 보장이 아니다): E = 이력의 그 역할 대화당 평균 회차(capture의 회차는 가짜 upstream 계획의 수다), 없으면 `tool_calls` ÷ 2 + 1. 회차마다 앞 회차의 prompt를 캐시에서 읽고 D = S ÷ `tool_calls` + O + T만 새로 쓴다고 가정한다: F × 쓰기 + (E − 1)(F × 읽기 + D × 쓰기) + D × 읽기 × (E − 1)(E − 2) ÷ 2 + E × O × 출력.
+  - 기호는 다음과 같다.
+    - N = min(96, `tool_calls` + `grace` + 2)회. 기록되는 도구 호출 `tool_calls + grace + 1`마다 한 회차, 첫 회차, 취소가 도구 결과와 엇갈리는 한 회차다.
+    - F = 첫 요청 토큰. 이력의 그 역할 최대 요청 바이트 ÷ 3이고, 없으면 상수표 3,872다.
+    - S = 원문 예산 ÷ 3.
+    - O = 역할의 회차당 출력 가정(`EFFORT_OUTPUT_TOKENS`).
+    - T = 회차마다 도구 호출·결과 틀이 더하는 512토큰. 가정이다.
+  - **상한**은 보장이 아닌 사전 거절 기준이고 캐시 적중을 가정하지 않는다: 여유 계수 × [Σ(k=1..N) 입력ₖ × 5분 캐시 쓰기 단가 + N × O × 출력 단가].
+    - 입력₁ = F, k ≥ 2이면 입력ₖ = F + S + (k − 1)(O + T)다. 첫 회차의 병렬 도구 호출로 원문 예산 전체가 다음 회차부터 실릴 수 있고, thinking을 포함한 앞 회차의 출력이 입력으로 돌아오기 때문이다.
+    - 상한 요청 수는 호출마다 N이다.
+  - **기대값**은 추정이며 보장이 아니다: F × 쓰기 + (E − 1)(F × 읽기 + D × 쓰기) + D × 읽기 × (E − 1)(E − 2) ÷ 2 + E × O × 출력.
+    - E는 이력의 그 역할 대화당 평균 회차이고, 없으면 `tool_calls` ÷ 2 + 1이다. capture의 회차는 가짜 upstream 계획의 수다.
+    - 회차마다 앞 회차의 prompt를 캐시에서 읽고 D = S ÷ `tool_calls` + O + T만 새로 쓴다고 가정한다.
   - `plan` 출력의 `exploration`이 역할별 회차 상한·기대·근거, 첫 요청 토큰, 호출당 상한·기대 microUSD, 쓴 단가, 필요한 relay `--max-input-bytes`(`max_input_bytes`)와 이 가정을 싣고, `upper`·`expected`에 `requests`가 더해지며 `admission`이 입장 기준을 싣는다. 가장 큰 예약은 relay 입력 한도까지 찬 앞단 회차(메시지 191개, 출력 상한, 앞 회차들이 출력 상한씩 쓴 출력이 입력으로 돌아온 몫)의 예약이다.
   - **입장 규칙**([A86](DECISIONS.md)의 직접 읽는 변형 입장 기준이 사전 거절을 대신한다).
-    - 직접 읽는 실행은 (i) 가장 큰 한 회차의 예약이 남은 금액(예비금 제외)에 들고 (ii) 기대값 × 3(`ADMISSION_FACTOR`)이 들면 시작한다.
+    - 직접 읽는 실행은 예비금을 뺀 남은 금액에 두 값이 모두 들면 시작한다. 가장 큰 한 회차의 예약과, 기대값 × 3(`ADMISSION_FACTOR`)이다.
     - 요청 수는 계획한 호출 × 기대 회차를 남은 요청 수와 비교하고, 모자라면 필요한 `--max-requests` 값을 밝혀 거절한다(앞단 장부는 5,000까지).
     - 기대값은 같은 설정의 실제 batch 행이 있으면 그 역할의 대화당 차감 평균(`expected_basis: history`), 없으면 위 공식(capture가 있으면 그 회차)이다.
     - 상한은 사전 거절에 쓰지 않고 "최악 가정(보증 아님)"으로 보이기만 한다.
     - `plan`의 `summary`가 "예상(추정)", "최악 가정(보증 아님)", 입장 기준을 한 줄로 보이고 보증은 relay의 hard cap뿐이라고 적는다.
     - 사례마다의 예비금 확인도 같은 입장 기준이다.
     - 직접 읽지 않는 실행은 상한으로 사전 거절한다.
-  - **Messages 앞단의 직접 읽지 않는 호출.** 앞단을 밝힌 relay에서는 모든 호출이 앞단으로 가므로, 추정은 입력을 5분 캐시 쓰기 단가(relay가 예약하는 단가), 출력을 출력 단가로 매기고(`--ledger`의 header 단가가 아니다) effort를 이름 대지 않은 호출은 공급자 기본 effort(Sonnet 5.5 `high`, Opus 5.5 `medium`)로 센다. 장부의 `--effort`는 이 경로에 쓰이지 않는다. `plan`은 앞단 장부나 직접 읽기에서 이를 따르고, 그 밖에는 `--messages-front`로 고른다. 이때 `--effort`는 거절한다.
-  - 예(추정, `test_the_worked_example_of_one_exploring_call`): `claude-sonnet-5-5`, 기본 예산(도구 호출 24, 원문 96 KiB, 유예 2), 이력 없음(F = 3,872), 직접 읽는 조사 호출 하나.
-    - effort를 정하지 않으면(요청에 effort 없음, 공급자 기본 `high`, O = 4,000) N = 28, E = 13회, 예상(추정) 749,436 microUSD(약 $0.75), 입장 기준 × 3 약 $2.25, 최악 가정(보증 아님) 11,800,080 microUSD(약 $11.80)다.
+  - **Messages 앞단의 직접 읽지 않는 호출.** 앞단을 밝힌 relay에서는 모든 호출이 앞단으로 간다.
+    - 추정은 입력을 relay가 예약하는 5분 캐시 쓰기 단가로, 출력을 출력 단가로 매긴다. `--ledger`의 header 단가가 아니다.
+    - effort를 이름 대지 않은 호출은 공급자 기본 effort로 센다: Sonnet 5.5 `high`, Opus 5.5 `medium`. 장부의 `--effort`는 이 경로에 쓰이지 않는다.
+    - `plan`은 앞단 장부나 직접 읽기에서 이를 따르고, 그 밖에는 `--messages-front`로 고른다. 이때 `--effort`는 거절한다.
+  - 예(추정, `test_the_worked_example_of_one_exploring_call`): `claude-sonnet-5-5`, 기본 예산, 이력 없음(F = 3,872), 직접 읽는 조사 호출 하나. 기본 예산은 도구 호출 24, 원문 96 KiB, 유예 2다.
+    - effort를 정하지 않으면 요청에 effort가 없고 공급자 기본 `high`(O = 4,000)다. N = 28, E = 13회다. 예상(추정)은 749,436 microUSD, 약 $0.75다. 입장 기준 × 3은 약 $2.25다. 최악 가정(보증 아님)은 11,800,080 microUSD, 약 $11.80다.
     - `xhigh`(O = 8,000)이면 예상 약 $1.42, × 3 약 $4.25, 최악 가정 약 $19.15다.
     - 기본 설정(relay `--max-input-bytes` 638,976, 출력 상한 16,384)의 가장 큰 한 회차 예약은 앞 27회차의 출력이 돌아온 몫까지 넣어 약 $5.75이므로, 입장에는 남은 금액이 적어도 그만큼 있어야 한다.
     - 실제 지출의 보증은 relay의 hard cap뿐이다.
@@ -706,7 +753,9 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 
 **거절.**
 
-- 시작 전: runner는 relay `--report`를 읽는다. 상한 차감(직접 읽는 실행은 입장 기준)이 `remaining_microusd − 예약`(`--reserve-usd`, 기본 $1.00)을 넘거나, 상한 호출 수(직접 읽는 실행은 계획한 호출 × 기대 회차)가 `max_requests − requests − 5`(`--request-reserve`)를 넘으면 batch를 시작하지 않는다. 요청 수가 모자라면 필요한 `--max-requests` 값을 사유에 적는다. 사유는 `plan.json`과 manifest에 남는다.
+- 시작 전: runner는 relay `--report`를 읽고 다음이면 batch를 시작하지 않는다. 사유는 `plan.json`과 manifest에 남는다.
+  - 상한 차감이 `remaining_microusd − 예약`을 넘는다. 예약은 `--reserve-usd`(기본 $1.00)다. 직접 읽는 실행은 상한 대신 입장 기준을 쓴다.
+  - 상한 호출 수가 `max_requests − requests − 5`(`--request-reserve`)를 넘는다. 직접 읽는 실행은 계획한 호출 × 기대 회차를 쓴다. 요청 수가 모자라면 필요한 `--max-requests` 값을 사유에 적는다.
 - relay의 예약·상한이 실제 보장이다. 계획은 batch가 중간에 끊겨 앞 호출 비용만 쓰는 일을 줄이는 사전 거절이다.
 - 중간 정지: 사례마다 시작 전에 남은 금액·요청 수가 다음에 보낼 그 변형의 상한(capture 계획으로 정한 상한이면 변형마다 다르다. 직접 읽는 변형은 입장 기준)에 미달하면 `budget_reserve_reached`로 멈춘다.
   - 실행 중 장부에 `refused`가 생기면 그 사례를 `invalid: budget_refused`로 두고 `relay_refused_budget`으로 멈춘다.
@@ -720,9 +769,11 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
     - capture dry run도 같고, 그렇게 멈춘 batch는 `--history`로 받지 않는다.
     - 도구를 선언했고 모델이 부르지 않은 호출(첫 회차에서 끝난 대화)은 유효하다.
   - 요청마다 보는 규칙의 근거: OpenCode 1.19.6은 직접 읽는 호출의 모든 회차에 도구를 선언한다.
-    - 가짜 upstream의 `endless` 계획으로 도구 예산(24)과 유예(2)를 다 쓰고 플랫폼이 호출을 끝낸 조사 호출 두 개는 27회차 모두 도구를 선언했고, 장부에서 도구 없는 요청은 문서 역할 하나뿐이었다(2026-12-02).
+    - 가짜 upstream의 `endless` 계획으로 도구 예산 24와 유예 2를 다 쓰고 플랫폼이 호출을 끝낸 조사 호출 두 개는 27회차 모두 도구를 선언했다. 장부에서 도구 없는 요청은 문서 역할 하나뿐이었다.
   - 직접 읽기를 시작하지 못해 relay에 닿지 못한 호출은 장부로는 보이지 않으므로 보고서의 작업 사유로 본다.
-  - 직접 읽는 역할의 검토 작업(전체, slot, 분류 검증)이 `exploration_unavailable`(도구 서버를 열지 못함)이나 `model_settings_invalid`로 끝난 변형은 `invalid: exploration_not_started`(행의 `exploration_not_started`에 작업과 사유)로 두고 `exploration_not_started`로 멈춘다(나머지는 `not_run`, `run`은 종료 코드 1, 그 batch는 이력으로 받지 않음).
+  - 직접 읽는 역할의 검토 작업(전체, slot, 분류 검증)이 `exploration_unavailable`이나 `model_settings_invalid`로 끝난 변형은 `invalid: exploration_not_started`로 두고 `exploration_not_started`로 멈춘다. `exploration_unavailable`은 도구 서버를 열지 못한 것이다.
+    - 행의 `exploration_not_started`에 작업과 사유가 남는다.
+    - 나머지는 `not_run`이고 `run`은 종료 코드 1로 끝난다. 그 batch는 이력으로 받지 않는다.
   - 직접 읽기를 켠 batch의 행은 도구를 받은 직접 읽는 역할 호출 수(`exploring_calls_offered`, 도구를 선언한 앞단 대화 수)를 싣는다.
   - 조사할 것이 없어 그런 호출이 없던 변형은 유효하지만 0으로 세고, manifest `spend`와 `score`의 지출(`exploring_calls_offered`, `variants_without_exploring_call`, 표의 "exploring calls with tools / valid variants without one")이 실행 묶음 전체로 보인다. 그래서 한 번도 직접 읽지 않은 실행 묶음을 직접 읽는 실행 묶음으로 잘못 읽지 않는다.
 
@@ -735,13 +786,19 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
   - 조사 분리와 관점 교환은 전체 조사에 교환을 하나씩 더하므로, capture 이력이 없는 변형의 계획은 켠 것마다 상한에 investigate 호출 2회, 기대값에 1회를 더한다(capture가 있으면 그 호출 수를 쓰고 상한에 2회씩 더한다).
   - 지도와 지침 보충은 호출 수를 바꾸지 않고 요청 바이트만 늘린다.
   - 기준과 후보를 재는 짝 비교는 기준 묶음에 스위치를 주지 않고, 후보 묶음에 넷을 모두 준다(`run --comparison NAME --model-investigation-split --model-investigation-perspectives --model-repository-map --model-review-supplements`).
-  - 나머지(모델, 지침 팩 digest와 빌드 커밋, corpus digest와 변형 목록, dry run 여부, `--review-max-calls`, `--model-timeout`, 기본 effort(앞단에서는 공급자 기본), 요청 예산·출력 상한과 역할별 `output_tokens`·`timeout_seconds`, relay의 출력·입력 한도와 기한, relay 앞단(`relay_front`)·relay 스크립트 digest·종류별 단가 digest·upstream 종류(가짜 `test-loopback`인지 실제인지), 분석기 설정, 저장소 코드 허가, toolchain 경로, 정답 목록과 `allow_model_echo`)는 같아야 한다.
+  - 나머지는 같아야 한다.
+    - 모델, 지침 팩 digest와 빌드 커밋, corpus digest와 변형 목록, dry run 여부
+    - `--review-max-calls`, `--model-timeout`, 기본 effort(앞단에서는 공급자 기본)
+    - 요청 예산·출력 상한과 역할별 `output_tokens`·`timeout_seconds`
+    - relay의 출력·입력 한도와 기한, relay 앞단(`relay_front`)·relay 스크립트 digest·종류별 단가 digest·upstream 종류. upstream 종류는 가짜 `test-loopback`인지 실제인지다.
+    - 분석기 설정, 저장소 코드 허가, toolchain 경로, 정답 목록과 `allow_model_echo`
     - 앞단을 밝힌 relay에서는 모든 호출이 앞단을 지나므로 직접 읽는 묶음과 읽지 않는 묶음이 같은 경로를 쓴다.
     - 다르면 차이가 스위치의 효과로 읽히기 때문이다.
   - review batch의 manifest `arm`이 `fixed`와 `switches`로 이를 남긴다.
-  - Claude relay에서 `xhigh`·`max` effort 스위치는 `output_tokens`를 정하지 않은 역할의 출력 상한을 64,000(출력 토큰 예산이 더 크면 그 값)으로, 제한시간을 그에 맞게(64,000이면 1,200초) 함께 올린다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
+  - Claude relay에서 `xhigh`·`max` effort 스위치는 `output_tokens`를 정하지 않은 역할의 출력 상한과 제한시간을 함께 올린다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)). 출력 상한은 64,000이고 출력 토큰 예산이 더 크면 그 값이다. 제한시간은 그에 맞춰 64,000이면 1,200초다.
     - 두 묶음의 `agent_budget.review_output_tokens`가 같아도 실효 상한이 다른 것은 effort 스위치의 일부이고 고정 항목의 차이가 아니다.
-    - 그래서 manifest `arm.role_limits`가 역할마다 실제로 보내는 상한(`output_tokens`)과 제한시간(`timeout_seconds`)을 스위치와 고정 항목에서 계산한 값으로 남기고(대조하지 않는다), `plan` 출력의 `role_limits`(`plan`은 `--model-timeout`을 받지 않으므로 제한시간은 600초 기준)와 `score` 표의 "role output cap / timeout (from the switches)" 줄이 같은 값을 보인다.
+    - 그래서 manifest `arm.role_limits`가 역할마다 실제로 보내는 상한(`output_tokens`)과 제한시간(`timeout_seconds`)을 스위치와 고정 항목에서 계산해 남긴다. 이 값은 대조하지 않는다.
+    - `plan` 출력의 `role_limits`와 `score` 표의 "role output cap / timeout (from the switches)" 줄이 같은 값을 보인다. `plan`은 `--model-timeout`을 받지 않으므로 제한시간은 600초 기준이다.
     - 이 필드가 없는 이전 manifest는 표에 `-`로 보인다.
 - **선언과 거절.** 비교는 첫 실행 묶음을 `run --comparison NAME`으로 시작할 때 선언되고 `RESULTS/comparisons/NAME.json`에 묶음 이름이 쌓인다.
   - 같은 `--comparison`의 뒤 묶음은 앞의 모든 묶음과, `run --arm-of BATCH`(반복 가능)는 그 batch와 `fixed`를 대조해 다르면 첫 유료 호출 전에 시작하지 않고 다른 항목을 밝힌다.
@@ -752,9 +809,19 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
   - capture(`run --dry-run`)는 `dry_run`과 upstream 종류가 유료 묶음과 달라 같은 비교에 들 수 없다.
     - capture에는 `--comparison`을 주지 않거나 따로 이름을 준다.
   - 세 실행 묶음은 요청이 한 relay 경로만 지나도록 하나의 relay(`--messages-front`, 직접 읽는 묶음이 필요한 `--max-input-bytes`)와 하나의 장부로 돌린다.
-- **실행 묶음의 지출.** run이 끝나면 manifest `spend`와 `score`의 `cost_time.spend`가 행의 장부 요약과 기록에서 센 호출(제품 검토 호출), 장부 요청, 앞단 대화·회차, 직접 읽은 호출·회차·도구 호출(호출 기록), 토큰 종류별 합(`input`·`cache_write`·`cache_read`·`output`, 장부 `usage`에서 계산), 차감, 사용량 없이 예약 전액이 남은 요청 수, effort별 요청 수(`requests_by_effort`, effort를 이름 대지 않은 chat completions 요청은 장부 기본값, 앞단에서 effort를 보내지 않은 요청은 `absent` = 공급자 기본값), 경로별 요청 수(`requests_by_api`), 상한에 잘려 뺀 변형의 지출(`wasted_microusd`), 모델 거부 수(`model_refusals`), 사유별 제외 변형 수(`excluded`)를 낸다.
+- **실행 묶음의 지출.** run이 끝나면 manifest `spend`와 `score`의 `cost_time.spend`가 행의 장부 요약과 기록에서 다음을 센다.
+  - 기록에서 센 제품 검토 호출, 장부 요청, 앞단 대화·회차
+  - 호출 기록의 직접 읽은 호출·회차·도구 호출
+  - 장부 `usage`에서 계산한 토큰 종류별 합: `input`·`cache_write`·`cache_read`·`output`
+  - 차감, 사용량 없이 예약 전액이 남은 요청 수
+  - effort별 요청 수(`requests_by_effort`). effort를 이름 대지 않은 chat completions 요청은 장부 기본값으로, 앞단에서 effort를 보내지 않은 요청은 공급자 기본값인 `absent`로 센다.
+  - 경로별 요청 수(`requests_by_api`), 상한에 잘려 뺀 변형의 지출(`wasted_microusd`), 모델 거부 수(`model_refusals`), 사유별 제외 변형 수(`excluded`)
   - 제품 호출 기록의 usage는 캐시 토큰을 넣지 않으므로 종류별 토큰의 원천은 장부다.
-- **capture.** 직접 읽는 실행 묶음의 capture dry run은 가짜 upstream을 `--tools explore`(목록, 읽기, 검색 뒤 답)로 시작해야 도구 호출이 생긴다. 행의 `ledger.requests[]`에 요청마다 `api`가, 앞단 회차마다 `conversation`·`turn`·`tools`가, `exploring_calls`에 호출마다 회차와 도구 호출 수가 남고, 이력(`history_profile`)은 도구를 선언한 대화 하나를 호출 하나로 세고 첫 회차의 크기를 요청 크기로 쓴다(도구 없는 앞단 호출은 보통 호출이다). 실제 batch 이력은 대화당 차감 평균(`charged_mean`)도 남겨 기대값에 쓴다. 가짜의 회차·도구 호출 수는 계획 일부일 뿐이며 상한에는 쓰지 않는다.
+- **capture.** 직접 읽는 실행 묶음의 capture dry run은 가짜 upstream을 `--tools explore`로 시작해야 도구 호출이 생긴다. 이 계획은 목록, 읽기, 검색 뒤 답한다.
+  - 행의 `ledger.requests[]`에 요청마다 `api`가, 앞단 회차마다 `conversation`·`turn`·`tools`가 남는다. `exploring_calls`에는 호출마다 회차와 도구 호출 수가 남는다.
+  - 이력(`history_profile`)은 도구를 선언한 대화 하나를 호출 하나로 세고 첫 회차의 크기를 요청 크기로 쓴다. 도구 없는 앞단 호출은 보통 호출이다.
+  - 실제 batch 이력은 대화당 차감 평균(`charged_mean`)도 남겨 기대값에 쓴다.
+  - 가짜의 회차·도구 호출 수는 계획 일부일 뿐이며 상한에는 쓰지 않는다.
 - 앞단이 규칙 밖이거나 귀속할 수 없는 회차를 거절한 행(`rejected`의 effort 아닌 코드)은 `invalid: relay_rejected`로 결과에서 뺀다. 그 직접 읽는 호출은 relay 때문에 실패했다.
 
 ### 채점
@@ -765,7 +832,10 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 - 같은 경로이고 줄 범위가 ±2줄(`--line-slack`) 안에서 겹치면 `lines`, 아니고 심볼 이름이 같거나 제목에 있으면 `symbol`이다.
 - 위치가 맞는다는 것은 판정이 아니다. 원인·조건이 맞는지는 사람이 정한다. 위치 기반 비율은 `auto_*` 구조 지표로 따로 보고한다.
 
-**판정 양식.** `run`이 끝나면 batch에 `judgments-template.json`을 만든다. 무효 행은 들어가지 않는다. 항목마다 라벨 요약(trigger, expected_impact, 대조 위치, 계약)과 finding 목록이 있고, finding마다 자동 대조 결과, 비어 있는 `verdict`(위 사람의 판정 여섯 가지), 비어 있는 `matches_label`(라벨의 원인·조건과 같은 결함인가), `duplicate_of`, `notes`를 둔다.
+**판정 양식.** `run`이 끝나면 batch에 `judgments-template.json`을 만든다. 무효 행은 들어가지 않는다.
+
+- 항목마다 라벨 요약(trigger, expected_impact, 대조 위치, 계약)과 finding 목록이 있다.
+- finding마다 자동 대조 결과, 비어 있는 `verdict`, 비어 있는 `matches_label`, `duplicate_of`, `notes`를 둔다. `verdict`는 위 사람의 판정 여섯 가지이고, `matches_label`은 라벨의 원인·조건과 같은 결함인가다.
 
 - 양식에는 라벨 문장이 들어 있으므로 평가자 쪽에만 둔다.
 - 판정 파일을 여러 개 주면 합친다. 같은 finding에 판정이 다르면 그 finding은 미판정으로 세고 충돌 목록에 남긴다. 한쪽을 임의로 고르지 않는다. 조정은 조정한 파일 하나를 다시 주는 방식이다.
@@ -798,7 +868,11 @@ batch 디렉터리의 `manifest.json`에 다음을 남긴다. 비밀값과 relay
 
 ### 단위 시험
 
-`scripts/test_model_budget_relay.py`(relay), `scripts/test_relay_messages_front.py`(Messages 앞단), `scripts/test_quality_eval.py`(runner·채점)는 모델·키·네트워크 없이 돌고, CI의 문서 계약 단계가 `python -m unittest discover`로 실행한다.
+세 시험은 모델·키·네트워크 없이 돌고, CI의 문서 계약 단계가 `python -m unittest discover`로 실행한다.
+
+- `scripts/test_model_budget_relay.py`: relay
+- `scripts/test_relay_messages_front.py`: Messages 앞단
+- `scripts/test_quality_eval.py`: runner·채점
 
 - 실행: `python3 -m unittest discover -s scripts -p 'test_model_budget_relay.py' -v`, `python3 -m unittest discover -s scripts -p 'test_relay_messages_front.py' -v`, `python3 -m unittest discover -s scripts -p 'test_quality_eval.py' -v`.
 - dry run은 runner·relay·채점 경로가 동작한다는 근거일 뿐이고 가짜 upstream의 위치 대조·검토 수·차감에는 품질 의미가 없다.
@@ -870,7 +944,11 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
 ```
 
 - 2단계 capture는 유료 batch와 같은 `SEL`로 돌린다. 시험 장부의 요청 상한(기본 200건) 안에 들어가야 한다. 넘으면 언어마다 새 시험 relay를 쓴다.
-- 지침 개정 전후를 비교할 때: 개정 전 checkout(baseline)과 개정 뒤 checkout(candidate)에서 같은 표본으로 2단계 capture와 5~6단계를 각각 하고(`--batch capture-baseline`, `--batch paid-baseline`처럼 이름으로 구분한다), 7단계 `score`에 두 batch를 나란히 준다. 상한 호출이 큰 쪽을 먼저 실행하고, 끝난 뒤의 장부로 다른 쪽을 다시 계획한다. 거절이면 다른 쪽을 실행하지 않는다. 시작 전 남은 요청이 적으면 `남은 요청 − 먼저 실행한 쪽 기대 호출 − 5 ≥ 다른 쪽 상한 호출`이 되는 표본을 고른다.
+- 지침 개정 전후를 비교할 때:
+  - 개정 전 checkout(baseline)과 개정 뒤 checkout(candidate)에서 같은 표본으로 2단계 capture와 5~6단계를 각각 한다. batch는 `--batch capture-baseline`, `--batch paid-baseline`처럼 이름으로 구분한다.
+  - 7단계 `score`에 두 batch를 나란히 준다.
+  - 상한 호출이 큰 쪽을 먼저 실행하고, 끝난 뒤의 장부로 다른 쪽을 다시 계획한다. 거절이면 다른 쪽을 실행하지 않는다.
+  - 시작 전 남은 요청이 적으면 `남은 요청 − 먼저 실행한 쪽 기대 호출 − 5 ≥ 다른 쪽 상한 호출`이 되는 표본을 고른다.
 - 유료 batch 전에 가짜 upstream 확인을 두 번 한다. 일반 capture와, `--shape-errors`(예: 0.5)로 형식 오류를 섞은 capture다. 둘 다 모든 사례의 AI 검토가 `performed`이고 필수 검토 task를 잃지 않아야 한다. 일반 가짜 응답은 형식이 항상 맞아 형식 오류 경로를 지나지 않는다.
 - 독립 코드 검토가 후보 커밋에 대해 진행 중이면 유료 실행은 그 수정을 기다린다. 검토가 워커를 바꾸면 앞서 받은 가짜 upstream 실행은 쓰지 않고, 수정이 끝난 최종 커밋에서 두 가지 확인을 다시 한다. 최종 커밋이 사전 실행을 한 커밋과 같은 요청을 보낸다는 것도 `regression_pilot.py --compare-dumps`의 요청 다중집합 비교로 확인한다([회귀 집합 실행](#회귀-집합-실행)). 이전 커밋의 사전 실행으로 유료 실행의 요청을 보증하지 않는다.
 - `plan`의 호출 수는 가짜 upstream capture(이력)에서 온다. 가짜 응답은 실모델과 달라 slice 조사·검증 호출 수가 유료 실행과 다를 수 있다. 진단 분류처럼 응답에 따라 갈리는 호출도 그렇다. 기대 차감은 그 이력에서 나온 추정이므로 실제 호출 수와 차감은 실행 뒤 장부로 기록한다.
@@ -881,26 +959,34 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
   - 두 batch의 capture dry run도 각각 같은 옵션으로 돌려 이력으로 준다.
   - 등록부와 manifest의 `agent_budget`이 두 구성을 가르고, 행의 `ledger.requests[].effort`(relay가 받은 요청마다)와 행·보고서의 `review_calls[].effort`(제품 호출마다, effort를 보낸 호출에만 있다)가 보낸 effort를 보인다.
 - 모델 직접 읽기는 Claude relay의 [Messages 앞단](#messages-앞단)을 거쳐 장부 안에서 잰다(gpt-* relay에서는 설정 오류다).
-  - 세 실행 묶음(지금 동작, 역할별 effort, effort와 직접 읽기)을 비교할 때: 새 장부로 하나의 Claude relay를 `--messages-front`, 직접 읽는 묶음이 필요한 `--max-input-bytes`(기본 설정이면 638,976. `plan` 출력의 `exploration.max_input_bytes`가 값을 보이고 `run`은 그보다 작은 relay를 시작 전에 거절한다)와 회차까지 덮는 `--max-requests`(5,000까지. `plan`의 `admission.requests`, 모자라면 거절 사유가 값을 알린다)로 시작한다.
+  - 세 실행 묶음(지금 동작, 역할별 effort, effort와 직접 읽기)을 비교할 때는 새 장부로 하나의 Claude relay를 다음 옵션으로 시작한다.
+    - `--messages-front`
+    - 직접 읽는 묶음이 필요한 `--max-input-bytes`. 기본 설정이면 638,976이다. `plan` 출력의 `exploration.max_input_bytes`가 값을 보이고, `run`은 그보다 작은 relay를 시작 전에 거절한다.
+    - 회차까지 덮는 `--max-requests`. 5,000까지다. `plan`의 `admission.requests`가 값을 보이고, 모자라면 거절 사유가 값을 알린다.
     - 묶음마다 capture dry run을 같은 옵션으로 돌린다(capture relay도 `--messages-front`, 직접 읽는 묶음의 가짜 upstream은 `--tools explore`).
     - 모든 `run`에 같은 `--comparison NAME`을 주고 채점은 `score`로 한다([비교 실행](#비교-실행)).
   - 직접 읽는 묶음의 상한은 회차마다 캐시 없이 잡으므로 크고, 입장은 기대값 × 3으로 한다([표본과 예산](#표본과-예산)의 예).
   - 실행 뒤 manifest `spend`가 회차·도구 호출·종류별 토큰을 보인다.
-- **이름 붙인 사례만.** capture와 유료 실행 모두 `--cases ID,ID`(그리고 `--variants before`)로 운영자가 고른 사례만 돌릴 수 있다: `plan --cases A,B …`, `run --dry-run --cases A,B …`(capture), `run --cases A,B --history CAPTURE …`(유료). 이 경로는 고른 사례만 작업 사본으로 만들고 고른 사례의 행·키만 출력한다. 정답 목록(`corpus.py forbidden`)은 분할 전체의 정답을 담는다. relay가 모든 정답 문구를 막아야 하기 때문이고 relay만 읽으며 출력하지 않는다. `capture-list`도 분할 전체로 만든다.
+- **이름 붙인 사례만.** capture와 유료 실행 모두 `--cases ID,ID`와 `--variants before`로 운영자가 고른 사례만 돌릴 수 있다.
+  - 명령은 `plan --cases A,B …`, capture의 `run --dry-run --cases A,B …`, 유료의 `run --cases A,B --history CAPTURE …`다.
+  - 이 경로는 고른 사례만 작업 사본으로 만들고 고른 사례의 행·키만 출력한다.
+  - 정답 목록(`corpus.py forbidden`)은 분할 전체의 정답을 담는다. relay가 모든 정답 문구를 막아야 하기 때문이다. 목록은 relay만 읽으며 출력하지 않는다. `capture-list`도 분할 전체로 만든다.
 - 지침 팩 판이 다르면 직접 읽기를 끈 실행이라도 서로 다른 팩 리비전의 실행으로 센다(pack digest와 판이 다르다). 끈 실행의 요청 바이트는 같지만([A85](DECISIONS.md)의 끄면 요청이 그대로라는 성질), 다른 판의 결과를 기준선으로 합치지 않고 같은 판의 기준 batch를 다시 만든다.
 - 높은 effort로 한 사례를 돌릴 때(OpenAI는 `high`까지, Claude는 `xhigh`·`max`도 된다): 새 장부로 relay를 `--effort high --max-output-tokens 32768 --upstream-deadline 1200`으로 시작하고, `plan`은 `--ledger`로 같은 effort를 읽게 하며, `run`에 `--review-output-tokens 32768 --model-timeout 1200`을 준다.
   - relay의 `--max-output-tokens`는 에이전트의 `--review-output-tokens` 이상으로 준다.
   - 비스트리밍 호출이 20분을 넘으면 예약 전액이 차감되므로 첫 호출은 canary로 지연을 본다.
   - Claude의 `xhigh`·`max`는 모델 문서가 `max_tokens`를 64,000 이상으로 권한다.
-    - 2026-12-03 실제 API(`claude-sonnet-5-5`)에서 `xhigh` `investigate` 호출 7개 중 6개가 32,000 출력(거의 모두 생각)에서 잘렸다.
+    - 실제 API(`claude-sonnet-5-5`)에서 `xhigh` `investigate` 호출 7개 중 6개가 32,000 출력에서 잘렸다. 출력은 거의 모두 생각이었다.
     - 제품은 그 effort의 Claude 호출에 `output_tokens`가 없으면 64,000을 선언해 실제로 보낸다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
     - 그런 batch는 relay를 `--max-output-tokens 65536`(64,000 이상)과 `--upstream-deadline 1200`으로, `run`은 `--model-timeout 1200`으로 시작해 모든 역할의 제한시간을 1,200초로 맞춘다.
-    - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 재지 않았다.
+    - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 [로드맵](ROADMAP.md#서비스-수준-개선)의 할 일이다.
 - 이어서 유료 canary를 한두 사례로 먼저 돌려 통과 조건을 확인한 뒤 batch를 시작한다. 통과 조건은 실행 전에 적는다(예: AI 검토 `performed`, 필수 검토 task 실패 0, 장부의 거절 0, 사례당 비용이 계획 안). 실모델 출력에서만 나타나는 거부는 가짜로 만들 수 없고, 이를 batch 중간에서 발견하면 앞 사례의 비용이 무효가 된다. canary에서 결함이 나와 제품을 고쳤으면 고치기 전 제품의 결과는 비교에서 빼고 무효 실행으로 기록한다.
 - 예산이 중간에 끊길 수 있으면 가장 큰 사례를 마지막에 둔다. 정지로 잃는 쪽이 가장 큰 사례가 되어 비교할 사례 수를 가장 많이 남긴다. 기준과 후보는 둘 다 실행한 같은 사례로만 비교한다.
 - 기준 빌드와 후보 빌드 사이에 분석기가 바뀌었으면(버전, 새 분석 작업, 입력 해석) 블라인드 묶음에서 도구 진단을 뺀다. 도구 진단의 차이를 모델 입력 변경의 효과로 읽지 않는다. 위치 겹침 같은 구조 지표는 따로 보고하되 그 한계를 적는다.
 - 봉인한 분할을 쓰는 유료 batch는 첫 유료 호출 전에 설계(사례, 두 빌드, 모델, 호출 상한, 분석기 플래그), 판정 기준, 덧붙임을 해시한 읽기 전용 파일에 적어 둔다. 기준을 결과를 본 뒤에 바꾸지 않고, 비용 때문에 고친 덧붙임은 유료 결과가 없을 때 비용 없는 계획 수치만 근거로 하며 그 사실을 적는다.
-- 계획의 기대 차감이 장부를 넘으면 짝(기준·후보)을 기대 차감이 작은 순서로 정하고, 첫 호출 전에 짝 시작 규칙(남은 장부의 하한)과 예산 차단의 뜻(차단된 짝은 두 빌드 모두 무효로 짝 비교에서 빼고, 제품의 관문 실패는 그 빌드의 "찾지 못함"으로 센다)을 적는다. 순서를 바꾸거나 싼 사례로 건너뛰지 않는다.
+- 계획의 기대 차감이 장부를 넘으면 기준·후보의 짝을 기대 차감이 작은 순서로 정한다. 순서를 바꾸거나 싼 사례로 건너뛰지 않는다. 첫 호출 전에 두 가지를 적는다.
+  - 짝 시작 규칙: 남은 장부의 하한
+  - 예산 차단의 뜻: 차단된 짝은 두 빌드 모두 무효로 짝 비교에서 뺀다. 제품의 관문 실패는 그 빌드의 "찾지 못함"으로 센다.
 - 오래된 기준 빌드는 현재의 답 형식을 거절할 수 있다. 그 빌드의 비용 없는 수집에는 그 빌드에 맞는 가짜 upstream이 따로 필요하다.
 - 결과 수치와 판단은 [평가 결과](EVALUATION-RESULTS.md)에 쓰고 batch 디렉터리는 저장소 밖에 둔다.
 - 프로젝트 규모 집합: 모든 `plan`·`run`·`score`·`capture-list`·`blind`에 `--corpus project-defects --split dev --cache "$CACHE"`(새로 봉인한 holdout이 있으면 `--split holdout`)를 더하고, 3단계 정답 목록은 `python3 -I fixtures/project-defects/corpus.py forbidden --split dev --cache "$CACHE" --allow-text prompts/review --allow-text "$R/allow.txt" --output "$R/forbidden.json"`로 만든다.
@@ -979,7 +1065,10 @@ python3 scripts/model_budget_relay.py \
 
 ### 로컬 경계
 
-- `POST /v1/chat/completions`, `GET /v1/models`(로컬 응답, 상위 호출 없음), `--messages-front` Claude relay의 `POST /v1/messages`([Messages 앞단](#messages-앞단))만 제공한다. 나머지는 404(그 밖의 relay의 `/v1/messages`는 `messages_front_not_served`). 앞단은 Anthropic SDK의 인증 header(`x-api-key`)로도 relay token을 받는다.
+- 제공하는 경로는 셋이다. 나머지는 404이고, `--messages-front`가 아닌 relay의 `/v1/messages`는 `messages_front_not_served`다.
+  - `POST /v1/chat/completions`
+  - `GET /v1/models`: 로컬 응답이고 상위 호출이 없다.
+  - `--messages-front` Claude relay의 `POST /v1/messages`([Messages 앞단](#messages-앞단)). 앞단은 Anthropic SDK의 인증 header(`x-api-key`)로도 relay token을 받는다.
 - 매 실행 임의 bearer token, peer 127.0.0.1, `Host`가 `127.0.0.1:PORT` 또는 `localhost:PORT`여야 한다. `Origin`·CORS preflight 헤더가 있으면 403이고 CORS 헤더를 보내지 않는다.
 - 본문은 `Content-Length` 필수(chunked 거부), 4 MiB 이하, 헤더 합 16 KiB 이하, 읽기 30초. 한 프로세스에서 상위 호출은 동시에 1개이고 나머지는 최대 660초 대기 후 거부한다(`relay_busy`).
 - 클라이언트 오류는 재시도되지 않는 상태 코드(400/401/402/403/404/411/413/415/424)만 쓴다. 408/409/429/5xx를 내지 않아 SDK 자동 재시도가 유료 호출을 늘리지 못하게 한다. 예산·요청 수·정지는 402, 상위 실패는 424.
@@ -989,9 +1078,19 @@ python3 scripts/model_budget_relay.py \
 
 - OpenCode 쪽은 두 upstream 모두 `/v1/chat/completions`이고, relay→공급자 구간만 공급자의 API를 쓴다. 예외는 `--messages-front` Claude relay이고, 그 relay에서는 제품의 모든 검토 호출을 [Messages 앞단](#messages-앞단)이 받는다. 이 절의 나머지 규칙은 chat completions 경로의 것이다.
 - 고정 대상은 OpenAI 모델이 `https://api.openai.com/v1/responses`(`Authorization: Bearer`), Claude 모델이 `https://api.anthropic.com/v1/messages`(`x-api-key`, `anthropic-version: 2023-06-01`)이고 `http.client`로 직접 연결한다. 프록시 환경변수·redirect·재시도를 쓰지 않는다. 대상을 바꾸는 환경변수는 없다. 유일한 예외는 dry run용 `--test-upstream`이고 loopback 주소만 받으며 실제 대상으로 돌아가는 fallback이 없다.
-- OpenAI payload는 매번 새로 만든다: `model`, `input`(메시지를 순서대로 `{role, content: 문자열}`로 재구성, role `system|developer|user|assistant`), `max_output_tokens`(`--max-output-tokens` 이하, 추론 토큰 포함, 클라이언트 `max_tokens`/`max_completion_tokens`와 최소값), `reasoning: {effort}`(클라이언트의 `reasoning_effort`, 없으면 `--effort`, 기본 `"low"`), `service_tier: "default"`, `store: false`. 응답은 하나이며 스트리밍하지 않는다.
+- OpenAI payload는 매번 새로 만든다. 응답은 하나이며 스트리밍하지 않는다.
+  - `model`
+  - `input`: 메시지를 순서대로 `{role, content: 문자열}`로 재구성한다. role은 `system|developer|user|assistant`다.
+  - `max_output_tokens`: `--max-output-tokens` 이하이고 추론 토큰을 포함한다. 클라이언트 `max_tokens`/`max_completion_tokens`와의 최소값이다.
+  - `reasoning: {effort}`: 클라이언트의 `reasoning_effort`, 없으면 `--effort`이고 기본은 `"low"`다.
+  - `service_tier: "default"`, `store: false`
 - 응답에서는 assistant `message` 항목의 `output_text`(없으면 `refusal`)만 읽는다. reasoning 등 다른 출력 항목은 클라이언트에 보내지 않는다. `completed`는 `finish_reason: stop`, `incomplete`는 `max_output_tokens`→`length`, `content_filter`→`content_filter`다. 추론이 상한을 모두 쓰면 빈 content와 `length`로 200을 돌려준다. `failed`·`cancelled` 등은 424이고 예약 전액을 차감한다.
-- Messages payload도 매번 새로 만든다: `model`, `max_tokens`(위 출력 상한과 같은 규칙, thinking 토큰 포함), `system`(system·developer 메시지를 빈 줄로 이은 것), `messages`(나머지를 순서대로, 같은 역할이 이어지면 빈 줄로 합쳐 user·assistant가 번갈아 온다. 공백뿐인 메시지는 전할 것이 없고 빈 text 블록은 전액이 차감되는 400이 될 수 있어 뺀다), `output_config: {effort}`.
+- Messages payload도 매번 새로 만든다.
+  - `model`
+  - `max_tokens`: 위 출력 상한과 같은 규칙이고 thinking 토큰을 포함한다.
+  - `system`: system·developer 메시지를 빈 줄로 이은 것이다.
+  - `messages`: 나머지를 순서대로 싣는다. 같은 역할이 이어지면 빈 줄로 합쳐 user·assistant가 번갈아 온다. 공백뿐인 메시지는 뺀다. 전할 것이 없고, 빈 text 블록은 전액이 차감되는 400이 될 수 있기 때문이다.
+  - `output_config: {effort}`
   - effort는 클라이언트의 `reasoning_effort`(`low`·`medium`·`high`·`xhigh`·`max`, 그 밖의 값은 400)이고 없으면 `--effort`(기본 `low`)다.
     - 기본 effort가 모델마다 달라(Opus 5.5 `medium`, Sonnet 5.5 `high`) 항상 보낸다.
     - 제품의 relay 프로필은 역할별 effort를 정했을 때만 `reasoning_effort`를 보내고, 정하지 않은 요청은 `--effort`다.
@@ -1000,7 +1099,10 @@ python3 scripts/model_budget_relay.py \
     - 모델이 조용히 바뀌면 안 되므로 거부는 실패로 드러나야 한다.
   - user로 시작하지 않거나 assistant로 끝나는 대화는 예약 전에 400(`first_message_not_user`, `assistant_prefill_not_supported`)이다.
     - 상위에서 400을 받으면 예약 전액을 차감하기 때문이다.
-- Messages 응답에서는 `text` 블록만 이어 붙이고 `thinking` 등 다른 블록은 버린다. `stop_reason`이 `end_turn`이면 `stop`, `max_tokens`면 `length`다(thinking이 상한을 모두 쓰면 빈 content와 `length`로 200). `refusal`과 그 밖의 완료 사유는 실패(424, 예약 전액)이고 장부 `detail`에 `stop_reason`과 `stop_details.category`만 남긴다. 실패이므로 거부가 세 번 이어지면 장부가 정지한다. 응답 `model`이 요청 모델(또는 그 이름에 `-`로 붙은 snapshot)이 아니면 정지한다.
+- Messages 응답에서는 `text` 블록만 이어 붙이고 `thinking` 등 다른 블록은 버린다.
+  - `stop_reason`이 `end_turn`이면 `stop`, `max_tokens`면 `length`다. thinking이 상한을 모두 쓰면 빈 content와 `length`로 200을 돌려준다.
+  - `refusal`과 그 밖의 완료 사유는 실패(424, 예약 전액)다. 장부 `detail`에는 `stop_reason`과, 응답의 `stop_details` 가운데 `stop_details.category`만 남긴다. 실패이므로 거부가 세 번 이어지면 장부가 정지한다.
+  - 응답 `model`이 요청 모델이나 그 이름에 `-`로 붙은 snapshot이 아니면 정지한다.
 - content가 text part 배열이면 줄바꿈으로 합친다. 이미지·오디오·파일 part, `tool` role, `tool_calls`/`function_call`/`tool_call_id`가 있는 메시지는 400으로 거부한다. 메시지는 64개 이하(앞단은 191개).
 - `tools`, `tool_choice`, `temperature`, cache·retention·tier 지정 등 그 밖의 최상위 키는 버리고 이름만 장부 `dropped_keys`에 남긴다.
   - 클라이언트의 `reasoning_effort`는 두 경로 모두 옮긴다.
@@ -1046,11 +1148,15 @@ python3 scripts/model_budget_relay.py \
   - 입력 토큰 상한 = 텍스트 UTF-8 바이트 + 메시지당 16 + 고정 256(BPE 토큰은 최소 1바이트를 덮는다). 메시지 수는 합치기 전 클라이언트의 수다.
   - 예약 = 2 × (입력 상한 × 입력 단가 + 출력 상한 × 출력 단가) + 1000.
   - OpenAI 정산: 응답의 `usage.input_tokens`·`output_tokens`(추론 포함)가 정수이고 상한 안이며 `service_tier`가 `default`로 확인되면 `input × 5 + output × 10`. 장부에는 `prompt_tokens`=input, `completion_tokens`=output, `cached_tokens`, `reasoning_tokens`로 남긴다.
-  - Claude 정산: `prompt_tokens` = `input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens`, `completion_tokens` = `output_tokens`(thinking 포함)가 정수이고 상한 안이면 `prompt × 입력 단가 + completion × 출력 단가`. 장부에는 그 둘과 `cached_tokens`(캐시 읽기), `cache_creation_tokens`(캐시 쓰기)를 남긴다. Messages API에는 tier 표시가 없으므로 tier를 보지 않는다.
+  - Claude 정산: `prompt_tokens` = `input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens`이고, `completion_tokens` = thinking을 포함한 `output_tokens`다. 둘이 정수이고 상한 안이면 `prompt × 입력 단가 + completion × 출력 단가`다. 장부에는 그 둘과 캐시 읽기 `cached_tokens`, 캐시 쓰기 `cache_creation_tokens`를 남긴다. Messages API에는 tier 표시가 없으므로 tier를 보지 않는다.
   - 그 밖의 모든 경우(usage 없음, OpenAI의 tier 미표시, HTTP 오류, redirect, timeout, 전송 오류, 응답 이상, 모델 거부와 예상 밖 완료 사유, relay 오류)는 예약 전액을 차감한다. 미정산(충돌·SIGKILL·동시 실행 중) 예약도 전액으로 센다.
 - 장부는 upstream 하나에 묶인다(header `upstream`: 없으면 `openai`, `anthropic`, `test-loopback`). relay는 다른 upstream의 장부를 거부한다. Claude 장부는 header에 `model`과 그 모델의 단가를 적고 다른 모델의 relay를 거부한다. OpenAI 장부의 header에는 `upstream`과 `model`이 없어 OpenAI 네 모델이 한 장부를 공유한다. `--report`는 header의 `model`과 `pricing`을 보이고, runner는 이 단가로 계획한다.
 - 승인: `정산액 합 + 미정산 예약 합 + 새 예약 > 상한`이면 상위 요청 없이 402.
-- 정지(halt): 연속 실패 3회(모델 거부 포함), usage 상한 초과, 응답 모델이 요청 모델(또는 그 날짜 snapshot)과 다름, OpenAI 응답의 `service_tier`가 `default`가 아님. 장부에 기록되어 재시작 뒤에도 유지된다.
+- 정지(halt)는 장부에 기록되어 재시작 뒤에도 유지된다. 정지하는 경우는 다음과 같다.
+  - 모델 거부를 포함한 연속 실패 3회
+  - usage 상한 초과
+  - 응답 모델이 요청 모델이나 그 날짜 snapshot과 다름
+  - OpenAI 응답의 `service_tier`가 `default`가 아님
 
 | 보고 필드 | 의미 |
 |---|---|
@@ -1100,18 +1206,21 @@ python3 scripts/model_budget_relay.py \
     - `stream`
     - `output_config`(있으면 `effort`만, 모델이 받는 값).
   - `output_config`가 없으면 그대로 보내 공급자 기본 effort(Sonnet 5.5 `high`, Opus 5.5 `medium`)로 돌고 `reserve`에 `effort: null`, `effort_source: absent`가 남는다(`--report`의 `requests_by_effort`에서 `absent`).
-  - 기본값의 출처는 effort 문서(`https://platform.claude.com/docs/en/build-with-claude/effort`, 2026-12-02 읽음)이고, 같은 문서가 Opus 5.5에서 `thinking: {"type":"disabled"}`는 400이고 Sonnet 5.5는 생각을 줄일 때 `disabled`가 아닌 `between_tools`를 쓴다고 적는다.
-  - `budget_tokens`와 강제 `tool_choice`를 이 모델들이 거절한다는 것은 조정자가 같은 날 문서로 확인해 전한 사실이다.
-  - 앞단은 이들(그리고 `between_tools`)을 측정한 요청 밖이므로 예약 전에 거절한다.
+  - 기본값의 출처는 effort 문서(`https://platform.claude.com/docs/en/build-with-claude/effort`)다. 같은 문서가 Opus 5.5에서 `thinking: {"type":"disabled"}`는 400이고, Sonnet 5.5는 생각을 줄일 때 `disabled`가 아닌 `between_tools`를 쓴다고 적는다.
+  - 이 모델들은 `budget_tokens`와 강제 `tool_choice`를 거절한다.
+  - 앞단은 이들과 `between_tools`를 측정한 요청 밖이므로 예약 전에 거절한다.
   - 블록은 text·thinking·redacted_thinking·플랫폼 도구의 tool_use·앞의 tool_use에 답하는 tool_result(text)만이다.
   - 되돌려 보내는 tool_use 블록의 `caller`는 `{"type":"direct"}`만 받는다.
-    - API가 모든 `tool_use` 블록에 붙이는 필드이고 OpenCode의 Anthropic 패키지가 그대로 되돌려 보낸다(두 번째 유료 canary에서 `unsupported_block_field`로 거절돼 알았고, 실제 OpenCode 1.19.6으로 가짜 upstream의 회차 2 이후가 받아들여지는 것을 확인했다).
-    - 문서(`https://platform.claude.com/docs/en/agents-and-tools/tool-use/programmatic-tool-calling`과 Messages API 참조 `https://platform.claude.com/docs/en/api/messages`, 2026-12-03 읽음)는 "Every tool use block includes a `caller` field"라 하고 직접 호출은 `"caller": { "type": "direct" }`, 프로그램 호출은 `{ "type": "code_execution_20260120", "tool_id": "srvtoolu_…" }`(요청 쪽 `ToolUseBlockParam`은 `code_execution_20250825`도 받는다)로 적는다.
+    - API가 모든 `tool_use` 블록에 붙이는 필드이고 OpenCode의 Anthropic 패키지가 그대로 되돌려 보낸다.
+    - 문서는 "Every tool use block includes a `caller` field"라고 적는다. 출처는 `https://platform.claude.com/docs/en/agents-and-tools/tool-use/programmatic-tool-calling`과 Messages API 참조 `https://platform.claude.com/docs/en/api/messages`다.
+    - 직접 호출은 `"caller": { "type": "direct" }`, 프로그램 호출은 `{ "type": "code_execution_20260120", "tool_id": "srvtoolu_…" }`다. 요청 쪽 `ToolUseBlockParam`은 `code_execution_20250825`도 받는다.
     - 앞단은 플랫폼 도구의 직접 호출만 재므로 그 밖의 caller(다른 type, 다른 키, 객체가 아님)는 `tool_caller_not_allowed`로 거절한다.
     - caller는 메시지 바이트의 일부이므로 그대로 전달되고 대화 digest(`cache_control`만 뺀 JSON)에 같은 규칙으로 들어간다.
     - 회차 k의 `prefix_sha256`은 회차 k의 요청에서 마지막 assistant·user 쌍을 뺀 것이고 회차 k−1이 기록한 `messages_sha256`(그때 클라이언트가 보낸 요청 전체)과 맞춰 보므로 어느 쪽에도 caller의 유무가 어긋날 자리가 없다.
   - 크기 계산은 요청 본문 전체 바이트를, 정답 차단은 도구 입력 등 글을 담은 모든 부분을 그대로 쓴다.
-  - **거절의 내용.** 앞단이 모르는 키·블록 type·최상위 필드·beta·도구·caller로 거절하면 장부 `rejected` 줄과 relay 로그에 `detail`을 남긴다: 위치(`where`: `request`, `anthropic-beta`, `tools[N]`, `system[N]`, `messages[N]`, `messages[N].content[M]`), 블록 type, 모르는 이름들(`names`), 도구 이름(`tool`), caller type(`caller_type`).
+  - **거절의 내용.** 앞단이 모르는 키·블록 type·최상위 필드·beta·도구·caller로 거절하면 장부 `rejected` 줄과 relay 로그에 `detail`을 남긴다.
+    - 위치 `where`: `request`, `anthropic-beta`, `tools[N]`, `system[N]`, `messages[N]`, `messages[N].content[M]`
+    - 블록 type, 모르는 이름들(`names`), 도구 이름(`tool`), caller type(`caller_type`)
     - 이름은 짧은 식별자(`[A-Za-z0-9_.-]{1,64}`)만 적고 그 밖의 이름은 `_unsafe_name_`이며, 값과 메시지 글은 적지 않는다.
     - 평가 runner의 행 장부 요약은 이를 `rejected_details`(코드, 회차, detail)로 싣는다.
   - `cache_control`은 5분(`ephemeral`, ttl 없음 또는 `5m`)을 네 개까지 받는다.
@@ -1135,7 +1244,7 @@ python3 scripts/model_budget_relay.py \
   - 예약 = 2 × ⌈(입력 상한 × 5분 캐시 쓰기 단가 + 출력 상한 × 출력 단가) ÷ 1000⌉ + 1000 microUSD.
     - 받아들인 회차가 청구될 수 있는 가장 비싼 입력 종류로 매기고 캐시 읽기를 가정하지 않으므로, 상한 안의 사용량은 예약을 넘지 않는다(속성 시험).
 - **정산.** stop이 `end_turn`·`max_tokens`·`tool_use`이고 응답(스트림이면 `message_start`와 누적 `message_delta`)의 `usage`가 정수이며 상한 안이면, 입력 × 기본 입력 + 5분 쓰기 × 5분 단가 + 1시간 쓰기(`cache_creation.ephemeral_1h_input_tokens`) × 1시간 단가 + 읽기 × 읽기 단가 + 출력 × 출력 단가를 nanoUSD로 더해 한 번 올린 microUSD다.
-  - `settle`의 `detail`에 종류별 토큰(`tokens`)과 비용(`cost_nanousd`)이, `usage`에 `prompt_tokens`(세 입력 종류의 합)·`completion_tokens`·`cached_tokens`·`cache_creation_tokens`·`input_tokens`가 남는다.
+  - `settle`의 `detail`에 종류별 토큰(`tokens`)과 비용(`cost_nanousd`)이 남는다. `usage`에는 `prompt_tokens`·`completion_tokens`·`cached_tokens`·`cache_creation_tokens`·`input_tokens`가 남는다. `prompt_tokens`는 세 입력 종류의 합이다.
   - 상위 오류, 스트림 중 `error` 이벤트, 거부와 그 밖의 stop, 사용량 없음은 예약 전액이다.
   - 모델 불일치와 상한을 넘는 사용량은 chat completions 경로처럼 정지한다.
   - 단가표가 매기지 않는 사용량도 정지한다(`usage_out_of_bounds`, 적어도 예약 전액):
@@ -1145,13 +1254,12 @@ python3 scripts/model_budget_relay.py \
     - `service_tier`가 `standard`·없음이 아님
     - `speed`가 `standard`·없음이 아님
     - `inference_geo`가 `global`·없음이 아님(`us`는 1.1배).
-  - 이 값들은 fast 모드·데이터 상주·서비스 tier 문서(`https://platform.claude.com/docs/en/build-with-claude/fast-mode`, `https://platform.claude.com/docs/en/manage-claude/data-residency`, 2026-12-02 읽음)가 적은 `usage.speed`(`fast`·`standard`)와 `usage.inference_geo`(`global`·`us`)이고, 실제 응답이 다른 값을 내는지는 첫 유료 canary에서 확인한다.
+  - 이 값들은 fast 모드·데이터 상주·서비스 tier 문서가 적은 `usage.speed`(`fast`·`standard`)와 `usage.inference_geo`(`global`·`us`)다. 출처는 `https://platform.claude.com/docs/en/build-with-claude/fast-mode`와 `https://platform.claude.com/docs/en/manage-claude/data-residency`다.
   - 상위 오류(400·401·403·404·413·429·529 포함)와 거부는 연속 실패 정지에 센다.
   - 단, `usage.output_tokens_details.thinking_tokens`는 이미 청구된 `output_tokens`의 분해(관찰용)라서 받는다: 0 이상 정수이고 출력 토큰 이하이면 `settle`의 `detail.tokens.thinking`과 `--report`의 `messages_front.tokens.thinking`에 남기고 청구액에는 더하지 않는다(출력 토큰이 청구의 전체 값이다).
     - 스트림에서는 마지막 `message_delta`의 `usage`에만 온다.
     - 그 객체는 `message_start`의 값과 합치지 않고 마지막 것이 그대로 이긴다.
-    - 출처는 `https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost`의 Pricing 절(2026-12-03 읽음)이다.
-    - 첫 유료 canary가 이 키를 처음 관찰했다.
+    - 출처는 `https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost`의 Pricing 절이다.
     - 평가 batch의 `spend`는 장부의 요청 `usage`로 세므로 `thinking`을 싣지 않는다.
 - **예산 거절.** 대화 중간에 예산·요청 수가 모자라거나 장부가 정지하면 그 회차는 402이고 `refused`에 대화와 회차가 남는다. 제품 호출은 실패한 호출(`model_unavailable`)로 끝나고 앞 회차는 정산된 대로 남는다. 요청은 chat completions 경로와 같은 대기열에서 하나씩 보낸다. `--upstream-deadline`은 회차 하나의 제한시간이고 대화 전체는 제품 호출의 제한시간이 묶는다.
 
@@ -1162,7 +1270,7 @@ python3 scripts/model_budget_relay.py \
 
 단위는 microUSD/token(= USD/1M token)이고 relay는 nanoUSD/token 정수(`TOKEN_RATES_NANOUSD`)로 둔다.
 
-- 출처는 Anthropic 가격 페이지(`https://platform.claude.com/docs/en/about-claude/pricing`, 2026-12-02 읽음)다.
+- 출처는 Anthropic 가격 페이지(`https://platform.claude.com/docs/en/about-claude/pricing`)다.
 - 캐시 읽기 단가는 입력 단가의 고정 배수로 계산하지 않고 모델마다 페이지에 적힌 값을 쓴다.
 - 같은 페이지가 도구를 쓰는 요청의 system prompt를 두 모델 모두 286토큰으로 적는다.
 - 긴 컨텍스트: 같은 페이지는 Claude 4.6 이후 모델(Haiku 5.5 제외)이 1M 컨텍스트 전체를 표준 단가로 청구한다고 적으므로 두 모델에는 긴 컨텍스트 할증이 없고, relay는 단가 구간을 두지 않는다.
@@ -1171,44 +1279,38 @@ python3 scripts/model_budget_relay.py \
 - 새 Claude 장부는 이 표를 header(`token_rates_nanousd`)에 적고 열 때마다 맞춰 보며, 표가 없는 이전 Claude 장부는 앞단 relay가 받지 않는다("start a new ledger for the Messages front").
 - 단가가 바뀌면 이 표, `TOKEN_RATES_NANOUSD`, 시험을 함께 고친다.
 
-**오류·거부의 과금.** Anthropic의 오류 문서(`https://platform.claude.com/docs/en/api/errors`)와 속도 제한 문서(`https://platform.claude.com/docs/en/api/rate-limits`)는 오류 응답(400·401·403·404·413·429·529 등)이 과금되는지 밝히지 않는다(2026-12-02 읽음).
+**오류·거부의 과금.** Anthropic의 오류 문서(`https://platform.claude.com/docs/en/api/errors`)와 속도 제한 문서(`https://platform.claude.com/docs/en/api/rate-limits`)는 400·401·403·404·413·429·529 같은 오류 응답이 과금되는지 밝히지 않는다.
 
 - 그래서 relay는 오류 회차를 예약 전액으로 남기고 연속 실패 정지에 센다(청구서보다 크게 센다).
-- stop reason 문서(`https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons`, 같은 날 읽음)는 거부가 오류가 아닌 HTTP 200의 `stop_reason: "refusal"`이라고 적지만 과금은 적지 않는다.
+- stop reason 문서(`https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons`)는 거부가 오류가 아닌 HTTP 200의 `stop_reason: "refusal"`이라고 적지만 과금은 적지 않는다.
   - relay는 거부를 예약 전액으로 남기고 제품 호출은 실패하며 runner는 그 변형을 `model_refusal`로 뺀다.
 
 ### relay 한계
 
 - 바이트 기반 토큰 상한은 BPE 토크나이저 가정에 기댄다. 상한을 넘는 usage가 보이면 즉시 정지한다.
 - 정산은 응답의 usage를 신뢰한다. usage가 없거나 형식이 다르면 예약 전액으로 남겨 실제보다 크게 차감한다.
-- Claude 경로는 문서의 요청·응답·오류 형식과 loopback 가짜로 시험했고, `claude-sonnet-5-5`로는 실제 API 호출 기록이 있다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)).
-  - 그 실행에서 `output_config.effort`(`xhigh`와 effort 없음)가 받아들여졌고 usage와 되돌려 보내는 `tool_use`의 `caller`의 모양이 확인됐다.
-  - 실제 거부 응답의 모양(`stop_details`), 오류 본문, 토큰 수와 바이트 상한의 관계(다른 토크나이저)는 관찰한 기록이 없어 확인하지 않았다.
-  - runner 상수표와 이력 없는 추정의 출력 토큰 가정(호출당 279, 600)은 OpenAI 경로에서 잰 값이다.
-    - Claude의 thinking 토큰은 출력으로 청구되고 `xhigh`에서는 출력 상한까지 쓰이는 호출이 있었으므로 기대 차감은 장부로 다시 본다.
+- Claude 경로는 문서의 요청·응답·오류 형식과 loopback 가짜로 시험했고, `claude-sonnet-5-5`로 실제 API를 호출했다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)).
+  - 실제 호출에서 `output_config.effort`(`xhigh`와 effort 없음)가 받아들여졌고, usage와 되돌려 보내는 `tool_use`의 `caller`의 모양을 보았다.
+  - runner 상수표와 이력 없는 추정의 출력 토큰 가정(호출당 279, 600)은 OpenAI 경로에서 잰 값이다. Claude의 thinking 토큰은 출력으로 청구되고 `xhigh`에서는 출력 상한까지 쓰이는 호출이 있었으므로 기대 차감은 장부로 다시 본다.
 - chat completions 경로는 두 upstream 모두 요청을 스트리밍하지 않는다.
   - Messages 앞단은 OpenCode가 요청한 대로 상위가 스트리밍하지만 relay가 응답을 끝까지 모은 뒤 한 번에 돌려준다.
   - 출력 상한이 16K 토큰을 크게 넘거나 effort가 높으면 비스트리밍 응답이 `--upstream-deadline`을 넘을 수 있고, 그러면 예약 전액을 차감한다.
-    - 기본 상한(16,384)과 `low`에서는 이 위험을 재지 않았다.
-    - 2026-12-03 `xhigh`의 `claude-sonnet-5-5` 호출은 32,000 토큰에 약 235초(초당 약 136 토큰)가 걸렸고, 64,000 토큰의 응답은 재지 않았다(같은 속도면 약 8분).
-  - 긴 호출이 끝까지 닿으려면 호출을 자르는 제한시간이 모두 그 길이 이상이어야 한다: relay의 `--upstream-deadline`, 에이전트의 `--model-timeout`과 역할의 `timeout_seconds`(OpenCode의 `headerTimeout`·`chunkTimeout`도 이 값을 따른다).
-  - 장부의 기본 effort를 바꾸면 새 장부와 새 예산 승인이 필요하다.
-    - 역할별 effort를 보내는 실행은 기본 effort가 같은 장부를 함께 쓴다.
-  - 출력 상한이 32,768이면 요청 하나의 예약이 상한을 올리기 전보다 커지므로(출력 토큰 하나당 예약이 OpenAI 모델과 Sonnet 5.5에서 20, Opus 5.5에서 40 microUSD 늘어난다) 작은 장부에서는 `--max-requests`와 예산을 함께 본다.
+  - `xhigh`의 `claude-sonnet-5-5` 호출은 32,000 토큰에 약 235초가 걸렸다. 초당 약 136 토큰이고, 같은 속도면 64,000 토큰의 응답은 약 8분이다.
+  - 긴 호출이 끝까지 닿으려면 호출을 자르는 제한시간이 모두 그 길이 이상이어야 한다. relay의 `--upstream-deadline`, 에이전트의 `--model-timeout`과 역할의 `timeout_seconds`다. OpenCode의 `headerTimeout`·`chunkTimeout`도 이 값을 따른다.
+  - 장부의 기본 effort를 바꾸면 새 장부와 새 예산 승인이 필요하다. 역할별 effort를 보내는 실행은 기본 effort가 같은 장부를 함께 쓴다.
+  - 출력 상한이 32,768이면 요청 하나의 예약이 상한을 올리기 전보다 커진다. 출력 토큰 하나당 예약이 OpenAI 모델과 Sonnet 5.5에서 20, Opus 5.5에서 40 microUSD 늘어난다. 작은 장부에서는 `--max-requests`와 예산을 함께 본다.
 - Messages 앞단은 OpenCode 1.19.6이 가짜 upstream에 보낸 요청으로 정한 규칙이다.
-  - OpenCode 2.4.5는 모든 요청에 `interleaved-thinking-2025-05-14` beta를 더 보내고, 앞단은 이를 adaptive thinking 옆에서만 받는다(adaptive thinking에서는 머리글이 바꾸는 것이 없고 `max_tokens`가 사고를 포함한 출력을 묶으므로 예약·정산이 같다. thinking 없이 오면 `unsupported_thinking`).
-  - 2.x가 상한 정지 뒤 보내는 이어 쓰기 요청은 예약 전에 `conversation_unattributed`로 거절된다.
-  - 이 문서에 OpenCode 2.x로 잰 측정은 없고, `quality_eval.py`는 2.x 실행 파일의 계획 상한에 이어 쓰기 몫(×3)을 넣는다([OpenCode 2.x](REVIEW.md#opencode-2x)).
-  - 실제 API의 usage 가운데 `output_tokens_details`는 유료 canary에서 관찰해 규칙에 넣었다.
-  - 캐시 읽기·쓰기 토큰은 실제 실행의 장부에 정산됐다.
-  - 1시간 쓰기 분해, 스트림 중 오류, `block_binding` beta의 수락은 확인한 기록이 없다.
-  - OpenCode나 그 Anthropic 패키지가 바뀌어 새 필드·beta·블록을 보내면 앞단이 예약 전에 거절하므로(지출 없음, `rejected`의 `detail`이 무엇이 새로 왔는지 이름으로 알린다) 측정과 규칙을 다시 맞춘다.
-  - 실제 API가 응답 블록에 붙이는 필드 가운데 앞단이 아직 받지 않는 것은 문서상 `text`의 `citations`, `tool_use`의 `toolset_name`과 programmatic `caller`(직접 호출의 `caller`는 받는다), `server_tool_use` 블록 전체다(문서가 적은 `thinking`의 `signature`와 `redacted_thinking`의 `data`는 받는다).
+  - OpenCode 2.4.5는 모든 요청에 `interleaved-thinking-2025-05-14` beta를 더 보내고, 앞단은 이를 adaptive thinking 옆에서만 받는다. adaptive thinking에서는 머리글이 바꾸는 것이 없고 `max_tokens`가 사고를 포함한 출력을 묶으므로 예약·정산이 같다. thinking 없이 오면 `unsupported_thinking`이다.
+  - 2.x가 상한 정지 뒤 보내는 이어 쓰기 요청은 예약 전에 `conversation_unattributed`로 거절된다. `quality_eval.py`는 2.x 실행 파일의 계획 상한에 이어 쓰기 몫(×3)을 넣는다([OpenCode 2.x](REVIEW.md#opencode-2x)).
+  - 실제 API의 usage 가운데 `output_tokens_details`는 유료 실행에서 관찰해 규칙에 넣었다. 캐시 읽기·쓰기 토큰은 실제 실행의 장부에 정산됐다.
+  - OpenCode나 그 Anthropic 패키지가 바뀌어 새 필드·beta·블록을 보내면 앞단이 예약 전에 거절하고 지출은 없다. `rejected`의 `detail`이 무엇이 새로 왔는지 이름으로 알리므로, 측정과 규칙을 다시 맞춘다.
+  - 실제 API가 응답 블록에 붙이는 필드 가운데 앞단이 받지 않는 것은 문서상 `text`의 `citations`, `tool_use`의 `toolset_name`과 programmatic `caller`, `server_tool_use` 블록 전체다.
+    - 직접 호출의 `caller`, 문서가 적은 `thinking`의 `signature`와 `redacted_thinking`의 `data`는 받는다.
     - 문서에 있다는 이유로 받지 않고, 실제 호출에서 되돌려 보낸 것이 확인될 때 비용에 영향이 없는지 보고 더한다.
   - 같은 OpenCode 세션 id를 다른 호출이 다시 쓰면 `conversation_id_reused`로 거절한다.
-  - 회차 하나의 예약은 본문이 relay 입력 한도에 가까울 때 수 USD에 이르므로(기본 설정의 가장 큰 회차는 앞 회차들의 출력이 돌아온 몫까지 넣어 Sonnet 5.5에서 약 $5.75) 작은 장부에서는 남은 금액을 본다.
+  - 회차 하나의 예약은 본문이 relay 입력 한도에 가까울 때 수 USD에 이른다. 기본 설정의 가장 큰 회차는 앞 회차들의 출력이 돌아온 몫까지 넣어 Sonnet 5.5에서 약 $5.75다. 작은 장부에서는 남은 금액을 본다.
 - 거부·오류 응답이 청구되는지는 공급자 문서가 밝히지 않는다(위 [오류·거부의 과금](#messages-앞단)). relay는 둘 다 예약 전액으로 차감하므로 청구서보다 크게 센다.
-- `fcntl`을 쓰므로 Linux/macOS 전용이다. 같은 장부를 공유하는 프로세스는 같은 파일시스템의 로컬 잠금을 써야 한다(NFS 잠금은 보장하지 않는다).
+- `fcntl`을 쓰므로 Linux/macOS 전용이다. 같은 장부를 공유하는 프로세스는 같은 파일시스템의 로컬 잠금을 써야 한다. NFS 잠금은 보장하지 않는다.
 
 ## 평가 한계
 
