@@ -945,9 +945,9 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
   - PATH: unit이 있으면 unit의 PATH, 없으면 실행한 셸의 PATH
 
   셸에 있는 모델 키·Git 토큰·`CODEYE_DATABASE_URL`·`PG*`는 넘기지 않는다. 그래서 업그레이드 중에 키가 저장되지 않는다(`start`도 환경의 모델 키를 저장한다). `github.token_env`로만 토큰을 주던 설치는 unit으로 띄울 때처럼 시작 출력이 `token_env_empty`를 알리고 저장된 인증정보가 남는다.
-- **감시와의 관계.** 업그레이드는 확인부터 끝까지 감시 잠금(`run/service-watch.lock`)을 쥔다. 그동안 timer가 돌린 감시는 `another watch is running` 한 줄로 끝나므로 이전 판을 다시 띄우지도, 복구를 기록하지도 않는다. 업그레이드 프로세스가 끝나면(끊겨도) 잠금이 풀린다. 끝에 서비스를 멈춰 둘 때는 `codeye stop`의 운영자 정지 표지가 남는다. [자동 복구](#자동-복구)
+- **감시와의 관계.** 업그레이드는 확인부터 끝까지 감시 잠금(`run/service-watch.lock`)을 쥔다. 그동안 timer가 돌린 감시는 `service watch: another watch is running` 한 줄을 출력하고 0으로 끝나므로 이전 판을 다시 띄우지도, 복구를 기록하지도 않는다. 업그레이드 프로세스가 끝나면(끊겨도) 잠금이 풀린다. 끝에 서비스를 멈춰 둘 때는 `codeye stop`의 운영자 정지 표지가 남는다. [자동 복구](#자동-복구)
 - **출력.** 텍스트는 단계마다 한 줄과 요약(이전 → 새 판, schema 앞 → 뒤, 백업 경로, PostgreSQL 프로그램, 감시 timer, 이전 배포판 디렉터리를 더 쓰지 않는지, 서비스 상태, 다음 할 일)이다. `--format json`은 `schemas/upgrade.schema.json`이고 예시는 `examples/upgrade.json`이다.
-- **종료 코드.** 0 올림(`--dry-run`이면 확인이 모두 통과), 2 사용법, 3 올릴 것이 없음, 4 바꾸기 전에 멈춤(서비스는 그대로), 5 바꾼 뒤에 실패.
+- **종료 코드.** 0 올림(결과 `upgraded`, `--dry-run`이면 확인이 모두 통과), 2 사용법, 3 올릴 것이 없음, 4 바꾸기 전에 멈춤(서비스는 그대로), 5 바꾼 뒤에 실패.
 - **이전 배포판 디렉터리.** 뒤의 확인이 그 디렉터리에서 도는 이 사용자의 프로세스가 없다고 하면 서비스는 더 쓰지 않는다. 지우는 것은 운영자가 하며, 백업의 되돌리기에 이전 실행 파일이 필요하므로 그 백업이 필요 없을 때 지운다.
 - **시험.** [시험](TESTING.md)의 TC-1150~TC-1169다.
 
@@ -1687,9 +1687,9 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
   - 무언가 죽어 보일 때만 서비스 잠금을 잠깐 잡고 unit과 프로세스를 다시 본 뒤 정한다. 그동안 같은 순간에 시작한 `codeye up`·`start`·`stop`·백업은 잠금이 바빠 거부될 수 있다.
   - 감시 둘은 겹치지 않는다. `run/service-watch.lock`을 못 잡은 감시는 `another watch is running` 한 줄로 끝난다.
   - 로그인 링크, 감사 기록, 도구 재탐색, 모델 확인은 이 길에서 일어나지 않는다.
-- 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
+- 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 출력은 `service watch: not running: agent; systemctl --user reload <name>`처럼 죽은 것과 부른 명령을 적는다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
   - unit 전체가 `failed`로 끝났으면(예: 메모리 부족으로 `Result: oom-kill`) `systemctl --user start <name>`이다. 다시 시작하면 PostgreSQL이 스스로 복구하고 `start`가 남은 controller·에이전트 기록을 지운 뒤 띄운다.
-  - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. ExecReload의 `codeye start --requested-by-watch`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
+  - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. 기록의 동작은 `reload_unit`이다. ExecReload의 `codeye start --requested-by-watch`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
   - 감시가 요청한 시작(ExecReload, 또는 감시가 기다리는 동안의 ExecStart)은 운영자 정지 표지를 지우지 않는다. 표지가 있으면 `not starting for the service watch: …` 한 줄을 남기고 시작하지 않는다.
     - 감시가 요청한 사이에 운영자가 `codeye stop`을 해도 서비스가 다시 뜨지 않는다. 감시는 그 복구를 실패와 사유로 기록한다.
     - 감시가 기다리는 동안 운영자가 `systemctl --user start <name>`을 하면 같은 작업으로 합쳐져 거부된다. 감시가 끝난 뒤 다시 한다.
