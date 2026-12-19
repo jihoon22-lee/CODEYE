@@ -352,7 +352,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 직접 읽기(`agent.model.explore`)는 설정 파일의 모델도 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 쓸 수 있다. 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 `model_settings_invalid`다.
   - 모델이 도구 호출을 하지 못하는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보이고(`--json`의 `explore_check`) 확인은 서비스 시작을 막지 않는다.
   - 서비스 설정을 바꾸기 전에는 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델 --explore`로 켜 본다([A125](DECISIONS.md)).
-  - 검토 경로(`agent.model.review_path`)는 `excerpt`(기본, 지금의 검토), `direct`(직접 검토 세션), `auto`(세션이 도구를 쓸 수 있는 노드에서만 직접)다. 직접 경로는 기본으로 꺼져 있고 그 결과는 아직 보고서에 보이지 않는다. 바꾼 값은 다음 분석부터 쓴다. `auto`는 OpenCode 판을 워커당 한 번 읽는다([검토 경로](REVIEW.md#검토-경로)).
+  - 검토 경로(`agent.model.review_path`)는 `excerpt`(기본, 지금의 검토), `direct`(직접 검토 세션), `auto`(세션이 도구를 쓸 수 있는 노드에서만 직접)다. 직접 경로는 기본으로 꺼져 있다. 켜면 그 결과가 보고서에 보인다([직접 검토](REPORT.md#직접-검토)). 바꾼 값은 다음 분석부터 쓴다. `auto`는 OpenCode 판을 워커당 한 번 읽는다([검토 경로](REVIEW.md#검토-경로)).
   - 직접 경로는 보고서가 먼저 보여 줄 정적 분석 결과도 기본으로 다시 확인한다. `agent.model.recheck_static_off: true`로 끈다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
 - **OpenCode 2.x로 넣은 키.** 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않는다.
   - 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다.
@@ -705,7 +705,8 @@ cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
 
 | 판 | migration | 이 판에서 올릴 때 |
 |---|---|---|
-| v0.2.6 | 26 | — |
+| v0.2.7 | 26 | — |
+| v0.2.6 | 26 | [v0.2.6에서 올릴 때](#v026에서-올릴-때) |
 | v0.2.5 | 26 | [v0.2.5에서 올릴 때](#v025에서-올릴-때) |
 | v0.2.4 | 26 | [v0.2.4에서 올릴 때](#v024에서-올릴-때) |
 | v0.2.3 | 26 | [v0.2.3에서 올릴 때](#v023에서-올릴-때) |
@@ -859,6 +860,28 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
+
+### v0.2.6에서 올릴 때
+
+v0.2.6에서 v0.2.7로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+
+| | v0.2.6 | v0.2.7 |
+|---|---|---|
+| migration | 26 | 26 |
+| 보고서 생성기 | 38 | 41 |
+| 검토 지침 | 2.15.0 | 2.16.0 |
+
+v0.2.6보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다.
+
+- **적용할 migration이 없다.** 두 판의 migration 번호가 같다.
+- **보고서 생성기가 41이 된다.** AI 검토를 요청하지 않은 실행은 요청한 것이 모두 성공하면 `completed`다([A181](DECISIONS.md), 생성기 39). 직접 검토의 결과를 싣는다(생성기 40·41, [A187](DECISIONS.md)·[A188](DECISIONS.md)). 저장된 생성기 38 이하 리비전은 그대로 열린다. 올리기 전에 `codeye report verify`로 확인한다(`codeye upgrade`도 같은 확인을 한다).
+- **기본 검토는 그대로다.** 검토 경로의 기본은 발췌 검토(`excerpt`)다. 직접 검토는 `agent.model.review_path: direct`로 켠다([검토 경로](REVIEW.md#검토-경로)). 이 경로는 답을 끝내는 모델로 제품 안에서 재지 않았다([평가 결과](EVALUATION-RESULTS.md#v027-목표의-측정2026-12-19)).
+- **기본 목록이 짧아질 수 있다.** Opengrep 팩의 결과([A192](DECISIONS.md))와 이름이 테스트 지원 파일인 파일의 결과([A193](DECISIONS.md))가 참고로 간다. 아무것도 지우지 않는다.
+- **Go toolchain.** 모듈이 노드의 Go보다 높은 Go를 요구하면 노드의 Go 모듈 캐시에 있는 toolchain을 확인해 쓴다. 캐시에 없으면 전처럼 `toolchain_unavailable`이다. CODEYE는 toolchain을 내려받지 않는다([A191](DECISIONS.md), [Go 공통 환경과 빌드 문맥](ANALYZERS.md#go-공통-환경과-빌드-문맥)).
+- **OpenCode 2.6.3.** 시험한 판에 들었다. 이 판으로 한 검토에 `opencode_version_untested`가 남지 않는다([A182](DECISIONS.md)).
+- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 세션이 한도로 끝낸 프로세스를 성공의 근거로 받는 규칙은 controller가 작업에 `limit_stops`를 실을 때만 쓴다. 이전 controller나 이전 노드와 섞이면 전처럼 그 작업이 실패로 끝난다([A195](DECISIONS.md)). 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
+- **되돌릴 때.** migration 번호가 같아 실행 파일만 v0.2.6으로 되돌릴 수 있다. v0.2.6 실행 파일은 생성기 39~41 리비전과 결과 manifest의 `stopped_at_limit`을 모른다. 그런 기록을 여는지는 확인하지 않았다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라진다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 ### v0.2.5에서 올릴 때
 
