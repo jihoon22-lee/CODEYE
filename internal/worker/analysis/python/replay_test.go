@@ -45,17 +45,25 @@ func execNameOf(tool string, args []string) string {
 	case tool == BanditTool && slices.Contains(args, "--ignore-nosec"):
 		return "bandit.check-ignore-nosec"
 	}
-	if tool == MypyTool && !slices.Contains(args, "--check-untyped-defs") {
-		// The pass that tells the results only --check-untyped-defs reports.
-		return execMypyTyped
-	}
 	if tool == MypyTool {
-		// A rerun without unparsable files reads files.rNN.txt.
+		// The file list names the run: files[.gNN][.rNN].txt for the
+		// group of same-named modules and the rerun without unparsable files.
+		tag := ""
 		for _, a := range args {
-			if base := filepath.Base(a); strings.HasPrefix(a, "@") && strings.HasPrefix(base, "files.r") {
-				return "mypy.check." + strings.TrimSuffix(strings.TrimPrefix(base, "files."), ".txt")
+			if base := filepath.Base(a); strings.HasPrefix(a, "@") && strings.HasPrefix(base, "files") {
+				tag = strings.TrimSuffix(strings.TrimPrefix(base, "files"), ".txt")
 			}
 		}
+		if !slices.Contains(args, "--check-untyped-defs") {
+			// The pass that tells the results only --check-untyped-defs
+			// reports, once per group.
+			group, _, _ := strings.Cut(strings.TrimPrefix(tag, "."), ".")
+			if !strings.HasPrefix(group, "g") {
+				return execMypyTyped
+			}
+			return "mypy.check." + group + ".typed"
+		}
+		return "mypy.check" + tag
 	}
 	return tool + ".check"
 }
@@ -347,6 +355,148 @@ func TestReplayRuffUnparsableFiles(t *testing.T) {
 func TestReplayMypyStubNextToSource(t *testing.T) {
 	checkMypyStubNextToSource(t, runReplay(t, MypyTool, "stubpair", nil))
 }
+func TestReplayMypySameNameModules(t *testing.T) {
+	checkMypySameNameModules(t, runReplay(t, MypyTool, "samename", nil))
+}
+func TestReplayMypySameNameTypedPass(t *testing.T) {
+	defer func() { editJob = nil }()
+	editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = true, true }
+	r := runReplay(t, MypyTool, "samename", nil)
+	editJob = nil
+	checkMypySameNameTypedPass(t, r)
+}
+func TestReplayMypySameNameModulesUnparsableGroup(t *testing.T) {
+	checkMypySameNameUnparsableGroup(t, runReplay(t, MypyTool, "samenamesyntax", nil))
+}
+
+// TC-1602: a run of a split scope that times out or whose cleanup is
+// uncertain ends the task by the rules of any execution, and no later group
+// starts; when the time limit is spent before a group's first run, the task
+// times out and claims no file.
+func TestReplayMypySplitRunsStop(t *testing.T) {
+	ranSecond := func(r realRun) bool {
+		return slices.ContainsFunc(r.rr.specs, func(s executor.Spec) bool {
+			return slices.ContainsFunc(s.Args, func(a string) bool { return strings.Contains(a, "files.g02") })
+		})
+	}
+	for _, c := range []struct {
+		name   string
+		mutate func(*executor.Result)
+		status domain.TaskStatus
+		reason string
+	}{
+		{"cleanup uncertain", func(r *executor.Result) { r.Cleanup = executor.CleanupUncertain }, domain.TaskFailed, ReasonCleanupUncertain},
+		{"timeout", func(r *executor.Result) { r.Status, r.ExitCode = executor.StatusTimedOut, nil }, domain.TaskTimedOut, ReasonTimeout},
+	} {
+		r := runReplay(t, MypyTool, "samename", func(name string, _ executor.Spec, res *executor.Result) {
+			if name == execMypyCheck {
+				c.mutate(res)
+			}
+		})
+		if r.res.Status != c.status || r.res.Reason != c.reason || ranSecond(r) || r.doc.Coverage.ProcessedPaths != nil {
+			t.Fatalf("%s: %s/%s second run %v processed %v", c.name, r.res.Status, r.res.Reason, ranSecond(r), r.doc.Coverage.ProcessedPaths)
+		}
+	}
+	const limit = time.Second
+	a, fake := replayAnalyzer(t, MypyTool)
+	a, err := NewMypy(Config{Executable: fake, Timeout: limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := func(name string, _ executor.Spec, _ *executor.Result) {
+		if name == execMypyCheck {
+			time.Sleep(limit + limit/4)
+		}
+	}
+	r := runWith(t, a, "samename", MypyTool, &replayRunner{t: t, tool: MypyTool, fake: fake, fixture: "samename", mutate: slow}, filepath.Dir(fake))
+	wantStatus(t, r, domain.TaskTimedOut, obsdoc.ExitTimeout)
+	if ranSecond(r) || r.res.Reason != ReasonTimeout || slices.Contains(r.doc.Limitations, LimMypyRerunsTimedOut) ||
+		!slices.Contains(r.doc.Limitations, LimMypySplitRuns) || r.doc.Coverage.ProcessedPaths != nil {
+		t.Fatalf("reason %s limitations %v processed %v", r.res.Reason, r.doc.Limitations, r.doc.Coverage.ProcessedPaths)
+	}
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check")
+}
+
+// TC-1602: a run that stops at a syntax error of another group's planned
+// file skips that module and runs again; when the same stop comes back with
+// nothing new to leave out, the pack does not loop to the rerun bound but
+// ends the task as source_syntax_errors.
+func TestReplayMypySplitRunsNoProgress(t *testing.T) {
+	stop := []byte(`{"file": "main.py", "line": 1, "column": 0, "end_line": 1, "end_column": 1, "message": "Invalid syntax", "hint": null, "code": "syntax", "severity": "error"}` + "\n")
+	two := 2
+	a, fake := replayAnalyzer(t, MypyTool)
+	rr := &replayRunner{t: t, tool: MypyTool, fake: fake, fixture: "samename", override: map[string]string{"mypy.check.g02.r01": "samenamesyntax"},
+		mutate: func(name string, _ executor.Spec, res *executor.Result) {
+			if name == "mypy.check.g02" || name == "mypy.check.g02.r01" {
+				res.Stdout.Data, res.ExitCode = stop, &two
+			}
+		}}
+	r := runWith(t, a, "samename", MypyTool, rr, filepath.Dir(fake))
+	if r.res.Status != domain.TaskFailed || r.res.Reason != ReasonSyntaxErrors || r.doc.Coverage.ProcessedPaths != nil {
+		t.Fatalf("%s/%s processed %v", r.res.Status, r.res.Reason, r.doc.Coverage.ProcessedPaths)
+	}
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.g02", "mypy.check.g02.r01")
+	if b, err := os.ReadFile(filepath.Join(r.fx.Job.Scratch, "analyzers", "mypy", "cfg", "mypy.g02.r01.ini")); err != nil || !strings.Contains(string(b), "[mypy-main]") {
+		t.Fatalf("skip config %q %v", b, err)
+	}
+}
+
+// TC-1603: a duplicate module the partition did not foresee (here put into
+// the first run's output) makes the pack run the group again without the
+// later file of the pair, which is recorded as not checked; a duplicate that
+// does not name two listed files fails the task as before, and no later
+// group starts.
+func TestReplayMypyDuplicateFallback(t *testing.T) {
+	dup := []byte(`{"file": "tool-a/run.py", "line": -1, "column": -1, "end_line": -1, "end_column": 0, "message": "Duplicate module named \"run\" (also at \"main.py\")", "hint": null, "code": null, "severity": "error"}` + "\n")
+	two := 2
+	a, fake := replayAnalyzer(t, MypyTool)
+	rr := &replayRunner{t: t, tool: MypyTool, fake: fake, fixture: "samename", override: map[string]string{"mypy.check.r01": "samenamedup"},
+		mutate: func(name string, spec executor.Spec, res *executor.Result) {
+			switch name {
+			case execMypyCheck:
+				res.Stdout.Data, res.ExitCode = dup, &two
+			case "mypy.check.r01":
+				// mypy named both files "run": the rerun's report lists that
+				// name for the kept file.
+				lp := filepath.Join(argAfter(spec.Args, "--lineprecision-report"), "lineprecision.txt")
+				b, err := os.ReadFile(lp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b = append(b, "run         3        2          0    0      1           0\n"...)
+				if err := os.WriteFile(lp, b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}}
+	r := runWith(t, a, "samename", MypyTool, rr, filepath.Dir(fake))
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.r01", "mypy.check.g02")
+	wantProcessed(t, r.doc, "main.py", "tool-a/corpus.py", "tool-b/corpus.py", "tool-b/run.py")
+	if !slices.Contains(r.doc.Limitations, LimMypySameNameUnchecked) || !slices.Contains(r.doc.Limitations, LimFilesNotProcessed) ||
+		r.doc.Target.Properties[PropSameNameUnchecked] != "tool-a/run.py" || r.doc.Coverage.Units[UnitNotAnalyzed] != 1 ||
+		len(r.doc.ToolErrors) != 0 {
+		t.Fatalf("limitations %v properties %v coverage %+v tool errors %+v", r.doc.Limitations, r.doc.Target.Properties, r.doc.Coverage, r.doc.ToolErrors)
+	}
+	for _, o := range r.doc.Observations {
+		if *o.Path == "tool-a/run.py" {
+			t.Fatalf("observation of a file mypy did not check: %+v", o)
+		}
+	}
+
+	// The same record again: its file is no longer listed.
+	rr.mutate = func(name string, _ executor.Spec, res *executor.Result) {
+		if name == execMypyCheck || name == "mypy.check.r01" {
+			res.Stdout.Data, res.ExitCode = dup, &two
+		}
+	}
+	r = runWith(t, a, "samename", MypyTool, rr, filepath.Dir(fake))
+	if r.res.Status != domain.TaskFailed || r.res.Reason != "mypy_failed" || r.doc.Coverage.ProcessedPaths != nil {
+		t.Fatalf("%s/%s processed %v", r.res.Status, r.res.Reason, r.doc.Coverage.ProcessedPaths)
+	}
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.r01")
+}
+
 func TestReplayMypySyntaxCodeWithoutStop(t *testing.T) {
 	checkMypySyntaxCodeWithoutStop(t, runReplay(t, MypyTool, "typecomment", nil))
 }

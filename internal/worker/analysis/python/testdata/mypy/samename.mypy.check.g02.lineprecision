@@ -1,0 +1,4 @@
+Name    Lines  Precise  Imprecise  Any  Empty  Unanalyzed
+---------------------------------------------------------
+corpus     11        5          0    2      4           0
+run         3        2          0    0      1           0

@@ -1,0 +1,1 @@
+{"file": "tool-b/run.py", "line": 3, "column": 9, "end_line": 3, "end_column": 10, "message": "'(' was never closed", "hint": null, "code": "syntax", "severity": "error"}
