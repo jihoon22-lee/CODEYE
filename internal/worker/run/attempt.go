@@ -617,6 +617,11 @@ func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Ha
 	if restore {
 		res.Limitations = append(res.Limitations, w.restoreWorkspace(a).limitations()...)
 	}
+	if !a.job.LimitStops {
+		// A controller that does not read the stopped_at_limit mark would
+		// refuse the manifest that carries it (A195).
+		res.StoppedAtLimit = nil
+	}
 	t.result = res
 	status, reason := w.verifyTaskResult(a, t.spec.Key, res)
 	t.manifest, status, reason = w.manifestForTask(a, t, status, reason, res)

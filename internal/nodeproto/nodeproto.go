@@ -407,6 +407,13 @@ type Job struct {
 	// extra_option (A177). Only then does a node record them. Absent from
 	// older controllers, whose strict decoders would refuse both.
 	ToolOptions bool `json:"tool_options,omitempty"`
+	// LimitStops: the controller's report builder accepts a result
+	// manifest execution marked stopped_at_limit, and a succeeded task
+	// with such an execution (A195). Only then does a node let a handler's
+	// process that its own call ended at a limit support a succeeded task.
+	// Absent from older controllers, whose strict result manifest decoder
+	// would refuse the mark: such a task fails as before.
+	LimitStops bool `json:"limit_stops,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

@@ -239,3 +239,18 @@ func TestToolOptionsReachTheJobWithTheRecord(t *testing.T) {
 		}
 	}
 }
+
+// TC-1606: the controller's limit_stops sign reaches the worker's job as it
+// came; without it the worker ignores the handler's limit-stopped
+// processes (A195).
+func TestLimitStopsReachTheJob(t *testing.T) {
+	ag := Agent{cfg: Config{}}
+	for _, want := range []bool{true, false} {
+		a := activeAttempt{}
+		a.job.Source = nodeproto.JobSource{Kind: "git"}
+		a.job.LimitStops = want
+		if j := ag.buildJob(&a); j.LimitStops != want {
+			t.Errorf("limit_stops %v: job %v", want, j.LimitStops)
+		}
+	}
+}

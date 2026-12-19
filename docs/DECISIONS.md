@@ -3055,6 +3055,7 @@
   - 세션·다시 확인 작업은 모든 메시지의 식별자를 모은다(`roleStage.stopped`). 결과가 성공일 때(`completed`·`time_limit` 세션, `supported`·`refuted`·`inconclusive` slot)만 작업 결과에 적는다(`analysis.TaskResult.StoppedAtLimit`). 그 메시지들은 모두 끝난 이유와 함께 기록의 호출로 남고 결과 판단에 들어갔기 때문이다. 실패·취소·복구 필요인 작업은 아무것도 적지 않는다.
   - 워커의 검사(`executionsSupportSuccess`)는 실행마다 이전 규칙을 그대로 적용한다. 다만 적힌 식별자(PID와 시작 시각이 모두 같음)의 실행이 `cancelled`나 `timed_out`이고, 정리가 `confirmed`이고, stdout이 잘리거나 불완전하지 않으면 받는다(`analysis.LimitStopped`). 적히지 않은 프로세스, 다른 방식으로 끝난 프로세스(신호로 스스로 죽음, 시작 실패, 거부), 정리가 불확실한 프로세스, 잘린 stdout은 예전처럼 성공을 막는다. 이렇게 하는 handler는 세션과 다시 확인뿐이다.
   - 결과 manifest의 실행에 선택 필드 `stopped_at_limit`(`true`만 쓴다)을 둔다. 워커가 같은 규칙으로 받은 실행에만 붙는다. manifest 검증은 성공한 작업에 `exited`가 아닌 실행이 있으면 이 표시를 요구하고, 이 표시는 `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 허용한다. 보고서 builder는 같은 검증으로 manifest를 읽는다. 표시가 없는 manifest는 이전과 같다.
+  - 호환: 이전 controller의 보고서 builder는 결과 manifest를 엄격히 읽어 `stopped_at_limit`을 모르고, 성공한 작업의 `cancelled` 실행도 거절한다. 그러면 그 attempt의 manifest 전체가 거절된다. 그래서 controller가 작업에 표지 `limit_stops: true`를 실을 때만(에이전트가 그대로 넘긴다) 워커가 `StoppedAtLimit`을 따른다. 표지가 없으면 워커는 그것을 지우고 이전처럼 그 작업을 `handler_error`로 끝내며 표시도 쓰지 않는다(`repository_settings`·`tool_settings`와 같은 방식, A114·A143). 표지는 분석 환경 digest의 작업 필드에 든다.
   - 판 번호: 결과 manifest의 `schema_version`(0.1)은 그대로다. 필드는 선택이고 이전 manifest는 그대로 읽히기 때문이다. 보고서 스키마와 생성기 번호도 그대로다. 보고서의 실행 목록은 이 표시를 옮기지 않고, 세션 수·단계 상태·AI 검토 상태는 이제 같은 작업 상태에서 나온다.
 - 대안:
   - 검사가 `context_cancelled`·`context_deadline`을 모두 받는다: 어떤 handler든 한도 아닌 취소를 성공으로 바꿀 수 있어 검사가 전부 약해진다.

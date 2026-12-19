@@ -214,8 +214,9 @@ type Execution struct {
 type ArtifactFile struct{ Path, Role, MediaType string }
 
 // TaskResult is the handler's structured outcome for one task. Status is never
-// succeeded if a required execution did not exit, its output was
-// truncated/unparsed, or the parser failed. The worker may still downgrade it.
+// succeeded if a required execution did not exit (except a process the
+// handler names in StoppedAtLimit), its output was truncated/unparsed, or
+// the parser failed. The worker may still downgrade it.
 type TaskResult struct {
 	Status      domain.TaskStatus
 	Reason      string

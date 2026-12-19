@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
@@ -80,6 +81,18 @@ func TestLimitStoppedMessagesNamedOnSuccess(t *testing.T) {
 			}
 		})
 	}
+
+	// Through the handler's entry point, as the worker calls it: the names
+	// reach the task result the worker checks.
+	t.Run("handler entry", func(t *testing.T) {
+		j := modulesJob(t, nil)
+		c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{submitsThenCut}, {timedOut(102), timedOut(103)}}}
+		h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}
+		r := h.Run(t.Context(), j, analysis.TaskSpec{Key: record.TaskSessionPrefix + "d01"}, nil)
+		if r.Status != domain.TaskSucceeded || !slices.Equal(pids(r.StoppedAtLimit), []int{101, 102, 103}) {
+			t.Fatalf("task %s %s stopped %v", r.Status, r.Reason, pids(r.StoppedAtLimit))
+		}
+	})
 
 	answersCut := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
 		tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 16})
