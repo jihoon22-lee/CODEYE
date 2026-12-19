@@ -145,6 +145,7 @@ func (w *worker) manifestForTask(a *attempt, t *taskRun, status domain.TaskStatu
 		// returned explicitly (it may have redacted them); an unreported run
 		// is listed without argv or output.
 		me := w.manifestExec(a, red, name, rec)
+		me.StoppedAtLimit = analysis.LimitStopped(rec, res.StoppedAtLimit)
 		if ex == nil {
 			me.Command = analysis.ManifestCommand{Argv: []string{}, Dir: analysis.RedactedMarker, EnvKeys: []string{}}
 			me.StdoutTruncated, me.StderrTruncated = false, false

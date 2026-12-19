@@ -1340,3 +1340,41 @@ func TestStaticRecheckBinding(t *testing.T) {
 		}
 	}
 }
+
+// TC-1609: a session task the worker kept succeeded although the platform
+// ended some of its processes at a limit (the manifest marks them
+// stopped_at_limit) is read whole: the manifest is accepted, the session
+// counts accepted and time_limit, and the AI review is performed, as the
+// task status says.
+func TestDirectReviewLimitStoppedSession(t *testing.T) {
+	d := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionTimeLimit, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported}}, 1)
+	rm := d.manifest(t)
+	code, killed := 0, 143
+	for i := range rm.Tasks {
+		if rm.Tasks[i].Key != record.TaskSessionPrefix+"d01" {
+			continue
+		}
+		cmd := analysis.ManifestCommand{Argv: []string{"opencode"}, Dir: ".", EnvKeys: []string{}}
+		rm.Tasks[i].Executions = []analysis.ManifestExecution{
+			{Name: "unreported", Status: "exited", ExitCode: &code, Cleanup: "confirmed", Command: cmd},
+			{Name: "unreported", Status: "cancelled", ExitCode: &killed, Reason: "context_cancelled", Cleanup: "confirmed", Command: cmd, StoppedAtLimit: true},
+			{Name: "unreported", Status: "cancelled", ExitCode: &killed, Reason: "context_deadline", Cleanup: "confirmed", Command: cmd, StoppedAtLimit: true},
+		}
+	}
+	d.f.setManifest(t, rm)
+	r := d.build(t)
+	for _, l := range r.Limitations {
+		if strings.HasPrefix(l, LimResultManifestRejected) {
+			t.Fatalf("manifest rejected: %v", r.Limitations)
+		}
+	}
+	if *r.CodeReview.Sessions != (SessionCounts{Planned: 1, Accepted: 1, TimeLimit: 1}) || r.Coverage.AIReview.Status != AIReviewPerformed {
+		t.Fatalf("sessions %+v status %s", *r.CodeReview.Sessions, r.Coverage.AIReview.Status)
+	}
+	for _, task := range r.Tasks {
+		if task.Key == record.TaskSessionPrefix+"d01" && task.Status != "succeeded" {
+			t.Fatalf("task %+v", task)
+		}
+	}
+}

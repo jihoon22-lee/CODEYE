@@ -450,6 +450,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	}
 	send := func(sess ReviewSession, m opencode.Message, step string) opencode.Reply {
 		r := sess.Send(s.ctx, m)
+		s.noteStopped(r)
 		out.calls = append(out.calls, s.sessionCall(r, record.StageRecheck, step, n, len(m.Text)))
 		if r.Cleanup == executor.CleanupUncertain {
 			out.cleanup = executor.CleanupUncertain
@@ -764,6 +765,12 @@ func (s *roleStage) endRecheck(outcome, reason string) analysis.TaskResult {
 		}
 	}
 	s.rec.Limitations = s.screenLimitation(s.rec.Limitations)
+	if res.Status == domain.TaskSucceeded {
+		// An answered recheck accounts for every message the platform ended
+		// at a limit: its record lists each as a call of its run with the
+		// reason it ended (A190, A195).
+		res.StoppedAtLimit = slices.Clone(s.stopped)
+	}
 	b, err := record.Marshal(s.rec, expectStage(s.j, record.StageRecheck))
 	if err == nil {
 		p := filepath.Join(s.j.Scratch, "review.recheck."+k.Slot+".json")

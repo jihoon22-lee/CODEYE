@@ -362,6 +362,11 @@ type Job struct {
 	// record (its options edition) and the observation fact extra_option
 	// (nodeproto.Job). Without it the worker records neither.
 	ToolOptions bool `json:"tool_options,omitempty"`
+	// LimitStops: the controller reads the result manifest's
+	// stopped_at_limit mark (nodeproto.Job). Without it the worker ignores
+	// TaskResult.StoppedAtLimit: a task with a process its call ended at a
+	// limit fails with handler_error and nothing is marked.
+	LimitStops bool `json:"limit_stops,omitempty"`
 
 	Header
 	Attempt   AttemptRef      `json:"attempt"`

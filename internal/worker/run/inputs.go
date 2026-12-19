@@ -47,6 +47,7 @@ var jobFields = map[string]string{
 	"RepositorySettings":       "kept",
 	"ToolSettings":             "kept",
 	"ToolOptions":              "kept",
+	"LimitStops":               "kept",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields

@@ -279,3 +279,49 @@ func TestModuleOmissionManifest(t *testing.T) {
 		}
 	}
 }
+
+// TC-1608: a succeeded task may list a cancelled or timed-out execution only
+// when it is marked stopped_at_limit, and the mark is valid only on such an
+// execution with confirmed cleanup and complete stdout. A manifest without
+// the field reads as before.
+func TestResultManifestStoppedAtLimit(t *testing.T) {
+	stopped := func(mod func(*ManifestExecution)) ResultManifest {
+		m := validManifest()
+		m.Tasks[0].Status, m.Tasks[0].Reason = domain.TaskSucceeded, nil
+		e := ManifestExecution{Name: "review.session.d01", Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed,
+			Command: ManifestCommand{Argv: []string{"opencode"}, Dir: ".", EnvKeys: []string{}}, StoppedAtLimit: true}
+		if mod != nil {
+			mod(&e)
+		}
+		m.Tasks[0].Executions = append(m.Tasks[0].Executions, e)
+		return m
+	}
+	raw, err := stopped(nil).MarshalCanonical()
+	if err != nil || !strings.Contains(string(raw), `"stopped_at_limit":true`) {
+		t.Fatalf("marked execution %s %v", raw, err)
+	}
+	if raw, err := validManifest().MarshalCanonical(); err != nil || strings.Contains(string(raw), "stopped_at_limit") {
+		t.Fatalf("unmarked manifest %s %v", raw, err)
+	}
+	if err := stopped(func(e *ManifestExecution) { e.Status, e.Reason = executor.StatusTimedOut, "wall_clock_timeout" }).Validate(); err != nil {
+		t.Fatalf("timed out: %v", err)
+	}
+	for name, mod := range map[string]func(*ManifestExecution){
+		"unmarked cut":        func(e *ManifestExecution) { e.StoppedAtLimit = false },
+		"marked exited":       func(e *ManifestExecution) { code := 0; e.Status, e.ExitCode = executor.StatusExited, &code },
+		"marked start failed": func(e *ManifestExecution) { e.Status = executor.StatusStartFailed },
+		"not started":         func(e *ManifestExecution) { e.Cleanup = executor.CleanupNotStarted },
+		"truncated":           func(e *ManifestExecution) { e.StdoutTruncated = true },
+	} {
+		if err := stopped(mod).Validate(); err == nil {
+			t.Errorf("%s: manifest accepted", name)
+		}
+	}
+	// A failed task may keep the mark (an upload failure after the guard).
+	failed := stopped(nil)
+	reason := "artifact_upload_failed"
+	failed.Tasks[0].Status, failed.Tasks[0].Reason = domain.TaskFailed, &reason
+	if err := failed.Validate(); err != nil {
+		t.Fatalf("failed task: %v", err)
+	}
+}

@@ -177,6 +177,24 @@ type ManifestExecution struct {
 	StderrTruncated  bool            `json:"stderr_truncated"`
 	StartedAt        string          `json:"started_at"`
 	EndedAt          string          `json:"ended_at"`
+	// StoppedAtLimit: the task's handler ended this process itself at a
+	// limit it applies and accounted for it in the task's outcome
+	// (TaskResult.StoppedAtLimit). Only a cancelled or timed-out execution
+	// with confirmed cleanup and complete stdout carries it; absent
+	// otherwise and in manifests written before it (A195).
+	StoppedAtLimit bool `json:"stopped_at_limit,omitempty"`
+}
+
+// LimitStopped reports a recorded execution that the worker accepts on a
+// succeeded task because the handler named its process in
+// TaskResult.StoppedAtLimit: it ended cancelled or timed out, its cleanup
+// was confirmed and its stdout is complete.
+func LimitStopped(r executor.Result, named []executor.ProcessIdentity) bool {
+	if r.Process.PID == 0 || !slices.Contains(named, r.Process) {
+		return false
+	}
+	return (r.Status == executor.StatusCancelled || r.Status == executor.StatusTimedOut) && r.Cleanup == executor.CleanupConfirmed &&
+		!r.Stdout.Truncated && !r.Stdout.Incomplete
 }
 
 // ManifestCommand is a path-free command record: argv[0] is a base name, Dir
@@ -358,7 +376,11 @@ func (m ResultManifest) Validate() error {
 			if e.Cleanup == executor.CleanupUncertain && t.Status == domain.TaskSucceeded {
 				return invalidf("task %s succeeded with uncertain cleanup", t.Key)
 			}
-			if t.Status == domain.TaskSucceeded && (e.Status != executor.StatusExited || e.StdoutTruncated) {
+			stopped := e.Status == executor.StatusCancelled || e.Status == executor.StatusTimedOut
+			if e.StoppedAtLimit && (!stopped || e.Cleanup != executor.CleanupConfirmed || e.StdoutTruncated) {
+				return invalidf("task %s marks an execution stopped at a limit that did not end that way", t.Key)
+			}
+			if t.Status == domain.TaskSucceeded && ((e.Status != executor.StatusExited && !e.StoppedAtLimit) || e.StdoutTruncated) {
 				return invalidf("task %s succeeded with an execution that did not exit or was truncated", t.Key)
 			}
 			if e.Command.Dir != "." && e.Command.Dir != RedactedMarker && domain.ValidateEvidencePath(e.Command.Dir) != nil {
