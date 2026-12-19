@@ -214,14 +214,26 @@ type Execution struct {
 type ArtifactFile struct{ Path, Role, MediaType string }
 
 // TaskResult is the handler's structured outcome for one task. Status is never
-// succeeded if a required execution did not exit, its output was
-// truncated/unparsed, or the parser failed. The worker may still downgrade it.
+// succeeded if a required execution did not exit (except a process the
+// handler names in StoppedAtLimit), its output was truncated/unparsed, or
+// the parser failed. The worker may still downgrade it.
 type TaskResult struct {
 	Status      domain.TaskStatus
 	Reason      string
 	Executions  []Execution
 	Artifacts   []ArtifactFile
 	Limitations []string
+
+	// StoppedAtLimit names, by process identity, the processes the
+	// handler's own calls ended at a limit they apply (a model call's time
+	// limit, its step limit, its tool budget) and that the task's outcome
+	// accounts for: the task's record lists each such call with the reason
+	// it ended. On a succeeded task the worker accepts exactly these
+	// executions when they ended cancelled or timed out with confirmed
+	// cleanup and complete output, and the manifest marks them
+	// (ManifestExecution.StoppedAtLimit); every other execution must still
+	// have exited (A195).
+	StoppedAtLimit []executor.ProcessIdentity
 
 	// OmittedModules lists the dependency or test module paths left outside the plan.
 	OmittedModules []string

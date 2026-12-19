@@ -371,6 +371,12 @@ type Reply struct {
 	// (A190).
 	StepDone    bool
 	StepEarlier bool
+	// Stopped is the model process of a session-role call that the call
+	// itself ended at a limit it applies (stoppedAtLimit), with its end
+	// confirmed; zero for every other call. A handler that accounts for
+	// such a call in its outcome names it in its task result
+	// (analysis.TaskResult.StoppedAtLimit).
+	Stopped executor.ProcessIdentity
 	// providerRepeated: the provider failed request after request before
 	// the call ended (retryWatch.repeated).
 	providerRepeated bool
@@ -591,6 +597,27 @@ const relayOverheadTokens = 16384
 // blocks each turn adds besides the served source.
 const frontOverheadTokens = 256 << 10
 
+// stoppedAtLimit reports a model process the call ended itself at a limit
+// it applies, with its end confirmed: its own time limit (the process timer
+// or the call's deadline), the step limit, the tool budget, or the watch
+// that ends a call whose provider keeps failing. ctx is the call's own
+// context. A process the caller's context ended (the attempt's
+// cancellation) is not one, nor is one whose cleanup was not confirmed.
+func stoppedAtLimit(ctx context.Context, r executor.Result) bool {
+	if r.Cleanup != executor.CleanupConfirmed || r.Process.PID == 0 {
+		return false
+	}
+	switch r.Status {
+	case executor.StatusTimedOut:
+		return true
+	case executor.StatusCancelled:
+		cause := context.Cause(ctx)
+		return errors.Is(cause, errReviewDeadline) || errors.Is(cause, errStepLimit) || errors.Is(cause, explore.ErrBudgetExceeded) ||
+			errors.Is(cause, errProviderFailing)
+	}
+	return false
+}
+
 func outcome(r executor.Result) string {
 	switch {
 	case r.Cleanup == executor.CleanupUncertain:
@@ -786,6 +813,11 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		errors.Is(context.Cause(ctx), errReviewDeadline)) {
 		reply.Reason = ReasonVersionTimeout
 	}
+	if st != nil && stoppedAtLimit(ctx, run) {
+		// The probe's own time limit ended it: the message ends with that
+		// reason and no model process.
+		reply.Stopped = run.Process
+	}
 	if reply.Reason != "" {
 		return
 	}
@@ -918,6 +950,9 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 	run = runner.Run(ctx, spec)
 	if steps != nil {
 		steps.close()
+	}
+	if st != nil && stoppedAtLimit(ctx, run) {
+		reply.Stopped = run.Process
 	}
 	if st != nil {
 		reply.StepDone = stepFinished(run.Stdout.Data)

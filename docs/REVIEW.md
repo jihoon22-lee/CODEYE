@@ -2449,6 +2449,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
   - `failed`: 그 밖의 실패(공급자, 도구 서버, 후속에도 아무것도 없음, `session_no_result`, 단계 제한 보류로 보내지 않은 첫 메시지 `model_step_timeout`). 원문 읽기가 실패한 세션(`exploration_source_failed`, 세션 요약이나 후속의 이유)과 코드를 한 줄도 받지 못한 세션(`session_no_tool_use`)도 답이나 제출과 관계없이 실패다. 제출이 있었어도 후보를 만들지 않고 기록에만 둔다.
   - `cancelled`: attempt가 취소됐다.
   - `recovery_required`: 메시지의 프로세스 정리, 세션 디렉터리 삭제, 발견 파일 닫기 중 하나를 확인하지 못했다.
+  - 작업 상태: `completed`와 `time_limit`인 세션 작업은 `succeeded`이고 `time_limit`은 제약 `session_time_limit`을 남긴다. 단계 제한, 메시지 시간 제한, 도구 호출 예산, 반복 실패하는 공급자를 끊는 감시가 메시지의 프로세스를 끝내면 그 실행은 `cancelled`(또는 `timed_out`)로 기록된다. 세션은 그 메시지를 호출 기록에 끝난 이유와 함께 남기고 결과 판단에 넣었으므로, 받은 세션은 그 프로세스들을 작업 결과에 적는다. 워커는 정리가 확인된 그 실행만 성공의 근거로 받는다([runner 감싸기](EXECUTION.md#runner-감싸기)). 그래서 받은 세션과 작업 상태가 어긋나지 않는다. 실패한 세션은 아무것도 적지 않는다. [결정 A195](DECISIONS.md)
 - **후보.** 받은 세션만 후보를 만든다.
   - 받은 제출이 후보다(`origin: session`). 같은 제목(공백 정리)과 같은 위치 집합은 하나로 묶고 후보 ID(`sc_…`)가 같다. ID가 실행의 모든 세션에서 같으므로 세션 사이의 병합은 ID로 한다. 이 후보는 글을 다시 싣지 않고 발견 ID(`findings`)만 가리킨다. 제목·주장·이유·분류·심각도·위치는 첫 발견의 것이다.
   - 제출이 하나도 없는 세션은 마지막 답의 번호 항목 가운데 `경로:줄` 인용이 세션 도구가 읽을 수 있는 스냅샷 파일(그대로, 또는 끝이 같은 경로 하나)과 그 파일의 줄 안으로 풀리고, 그 세션이 읽거나 검색으로 보여 준 줄과 겹치는 항목을 후보로 만든다(`origin: session_final_text`, 제한 `session_final_text_candidates`). 그런 위치만 싣는다. 나머지 항목은 `final_text_unsubmitted`로 센다.
@@ -2491,6 +2492,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     - 모델의 행동(질문 없음, 읽지 못한 답, 도구를 쓰지 않음, 도구 호출 예산에서 끝남): 다시 하지 않는다. 실행 2는 그대로 돈다.
 - **결합 결과.** 실행 1이 유효하게 반박하면 실행 2는 보내지 않는다(`second_run_skipped`). 반박한 실행이 있으면 `refuted`, 계획한 두 실행이 모두 `stands`면 `supported`, 둘 다 답했으면 `inconclusive`, 그 밖은 `not_rechecked`(후보는 `unreviewed`)다. 실패한 실행은 `stands`나 `refuted`로 세지 않는다. 기록 결과는 앞의 셋이면 받음이고 나머지는 실패 이유(`recheck_run_failed`, `recheck_wall_time`, `cancelled`, `recovery_required`)를 둔다.
 - **정리.** 세션 닫기, 프로세스 정리, 세션 상태 닫기 중 하나라도 확인하지 못하면 `recovery_required`, attempt가 취소되면 `cancelled`다.
+- **작업 상태.** 결합 결과가 `supported`·`refuted`·`inconclusive`인 slot은 `succeeded`다. 한도(단계 제한, 메시지 시간 제한, 도구 호출 예산, 반복 실패하는 공급자를 끊는 감시)로 끝난 메시지의 프로세스는 세션과 같이 작업 결과에 적어, 워커가 그 실행 때문에 성공을 `handler_error`로 낮추지 않는다. 끊긴 답하기 뒤에 비교한 실행, 끊긴 비교 뒤 한도 후속이 답한 실행, 끊겨 실패한 뒤 다시 한 실행, 실패한 실행 옆에서 다른 실행이 반박한 slot이 그렇다. [결정 A195](DECISIONS.md)
 - **기록(스키마 0.10, 단계 `recheck`).** 단계 제한에 끊기거나 보류로 보내지 않은 메시지가 있으면 제한 `recheck_step_cut`이 붙는다. 대상(`target`: 종류 `candidate`, 후보를 가진 세션 작업, 후보 ID, 그 세션 기록의 SHA-256, 심각도), 결합 결과, 후보 수, 실행별 결과·모델이 쓴 결론 단어(`answered`)·실패 이유·후속·질문·인용·근거 글(걸러 내고 2,400바이트까지)·도구 요약, 메시지별 호출(`session_step`과 `run`)이다. 대상 세션 기록은 상류에 같은 digest로 있고, 상류는 실행의 세션 작업뿐이다. 같은 기록 모양으로 [정적 분석 결과](#정적-분석-결과-다시-확인)도 다시 확인한다. [예시](../examples/review/recheck.json)
 - **보고서.** 생성기 40부터 후보의 발견에 결과·실행 수·반박 근거 줄·질문을 싣고 `code_review.recheck`가 결과별로 센다. `supported`만 문제 의심으로 기본 목록에 있다([직접 검토](REPORT.md#직접-검토)).
 

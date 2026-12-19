@@ -499,6 +499,7 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 	counted := false
 	replies, steps, sent := append(slices.Clone(run.earlier), run.replies...), append(slices.Clone(run.earlierSteps), run.steps...), append(slices.Clone(run.earlierSent), run.sent...)
 	for i, r := range replies {
+		s.noteStopped(r)
 		s.rec.Limitations = noteVersion(s.rec.Limitations, r)
 		call := record.Call{Role: record.StageSession, Model: r.Model, Effort: r.Effort, Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 			PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: r.RequestDigest, Usage: usage(r.Usage), Attempt: len(s.rec.Calls) + 1,
@@ -645,6 +646,14 @@ func limitReached(reason string) bool {
 // outcome.
 func answeredMessage(r opencode.Reply) bool {
 	return r.Reason == "" || r.Reason == opencode.ReasonAnswerEmpty
+}
+
+// noteStopped keeps the process of a message the call ended at a limit it
+// applies (opencode.Reply.Stopped).
+func (s *roleStage) noteStopped(r opencode.Reply) {
+	if r.Stopped.PID != 0 {
+		s.stopped = append(s.stopped, r.Stopped)
+	}
 }
 
 // stepCutRan reports a call the step limit cut whose process ran and was
@@ -815,6 +824,12 @@ func (s *roleStage) endSession(log *analysis.ArtifactFile, outcome, reason strin
 		}
 	}
 	s.rec.Limitations = s.screenLimitation(s.rec.Limitations)
+	if res.Status == domain.TaskSucceeded {
+		// A completed or time-limited session accounts for every message the
+		// platform ended at a limit: its record lists each as a call with
+		// the reason it ended, and what was submitted stays (A185, A195).
+		res.StoppedAtLimit = slices.Clone(s.stopped)
+	}
 	if log != nil {
 		res.Artifacts = append(res.Artifacts, *log)
 	}
