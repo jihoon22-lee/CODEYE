@@ -975,7 +975,6 @@ codeye serve --reconcile-interval 5s
 - 전체 smoke는 이 호스트에서 약 2분이다(빌드 포함, `--smokes-only`).
 - 시각은 측정값이며 보장값이 아니다. 노드 stale 20초, lease 30초, sweep 5초, 에이전트 여유 10초가 결정한다.
 - **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않는다(A51).
-- 실제 환경에서만 검증할 수 있는 것은 [로드맵](ROADMAP.md#실제-환경에서만-검증할-수-있는-것)에 있다.
 
 ## 예약
 
