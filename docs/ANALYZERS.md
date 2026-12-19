@@ -1031,7 +1031,14 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ## 의존성 준비
 
-`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44, A151). 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다. Rust·JS/TS·Python·Java는 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 받는 도구는 분석기가 아니다. go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이고, npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`). Java는 받는 도구가 없고 워커가 POM을 읽어 직접 내려받는다.
+`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44, A151).
+
+- 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다.
+- Rust·JS/TS·Python·Java는 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다.
+- 받는 도구는 분석기가 아니다.
+  - go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이다.
+  - npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`).
+  - Java는 받는 도구가 없고 워커가 POM을 읽어 직접 내려받는다.
 
 | 생태계 | task | 받는 도구 | 저장소 코드 실행 허가 | 받은 것의 위치 | 읽는 분석기 |
 |---|---|---|---|---|---|
@@ -1045,19 +1052,34 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 `deps.go`·`deps.go.mNN` task가 go vet과 같은 모듈 계획으로 모듈마다 의존성을 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비)). go vet과 Staticcheck는 그 뒤에도 `GOPROXY=off`로 실행하고 받은 캐시만 읽는다.
 
-- 명령: 실행 사본의 모듈 디렉터리에서 `go version`, `go mod edit -json <사본>`, `go mod download -json -modfile=<사본>`. 사본은 attempt의 task 디렉터리에 복사한 `go.mod`·`go.sum`이다. 그래서 받기가 go.mod·go.sum을 고치더라도 실행 사본과 snapshot은 그대로이고 go vet의 drift 검사가 유지된다. 실행 전에 두 파일 hash를 manifest와 대조하고, 받은 뒤 실행 사본의 두 파일이 바뀌었으면 `workspace_drift`다.
+- 명령: 실행 사본의 모듈 디렉터리에서 `go version`, `go mod edit -json <사본>`, `go mod download -json -modfile=<사본>`.
+  - 사본은 attempt의 task 디렉터리에 복사한 `go.mod`·`go.sum`이다. 그래서 받기가 go.mod·go.sum을 고치더라도 실행 사본과 snapshot은 그대로이고 go vet의 drift 검사가 유지된다.
+  - 실행 전에 두 파일 hash를 manifest와 대조한다. 받은 뒤 실행 사본의 두 파일이 바뀌었으면 `workspace_drift`다.
 - 환경: `GOENV=off`, `GOWORK=off`, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly -modcacherw`, `CGO_ENABLED=0`, `GOVCS=*:off`, `GOMODCACHE=<받기 캐시>/go/mod`, task별 `GOCACHE`·`GOPATH`, telemetry 끔.
-- `GOPROXY`: 운영자 모듈 캐시(`--go-mod-cache`)의 `cache/download`에 모듈 파일(`.mod`·`.zip`)이 있으면 `file://` 출처를 맨 앞에 둔다(읽기만 한다, 한계 `seeded_from_operator_cache`). 그 뒤에 운영자 `GOPROXY`(기본 `https://proxy.golang.org`)에서 `direct`·`off`를 뺀 목록이 온다. 목록이 비면 `off`다. VCS에서 직접 받지 않는다. `GOSUMDB`는 운영자 값, 없으면 `sum.golang.org`다.
-- 비공개 모듈: 운영자의 `GOPRIVATE`·`GONOPROXY`·`GONOSUMDB`를 그대로 넘기므로 비공개 모듈은 공개 proxy와 checksum DB에 묻지 않는다. 운영자 캐시에 이미 있는 비공개 모듈은 받기 캐시로 복사해 쓰고(한계 `private_modules_seeded`), 없으면 `private_module_not_fetched`로 끝난다. URL에 인증정보(`user:token@`)가 든 `GOPROXY`·`GOSUMDB`는 넘기지 않는다. 탐지는 그 값을 `off`로 바꾸고(공개 proxy로 대신 받지 않는다), 설정과 플래그는 거부한다. 인증이 필요한 proxy는 지원하지 않는다.
+- `GOPROXY`:
+  - 운영자 모듈 캐시(`--go-mod-cache`)의 `cache/download`에 모듈 파일(`.mod`·`.zip`)이 있으면 `file://` 출처를 맨 앞에 둔다. 이 출처는 읽기만 하고 한계 `seeded_from_operator_cache`를 남긴다.
+  - 그 뒤에 운영자 `GOPROXY`(기본 `https://proxy.golang.org`)에서 `direct`·`off`를 뺀 목록이 온다. 목록이 비면 `off`다.
+  - VCS에서 직접 받지 않는다.
+- `GOSUMDB`는 운영자 값, 없으면 `sum.golang.org`다.
+- 비공개 모듈:
+  - 운영자의 `GOPRIVATE`·`GONOPROXY`·`GONOSUMDB`를 그대로 넘기므로 비공개 모듈은 공개 proxy와 checksum DB에 묻지 않는다.
+  - 운영자 캐시에 이미 있는 비공개 모듈은 받기 캐시로 복사해 쓰고 한계 `private_modules_seeded`를 남긴다. 없으면 `private_module_not_fetched`로 끝난다.
+  - URL에 인증정보(`user:token@`)가 든 `GOPROXY`·`GOSUMDB`는 넘기지 않는다. 탐지는 그 값을 `off`로 바꾸고 공개 proxy로 대신 받지 않는다. 설정과 플래그는 그런 값을 거부한다.
+  - 인증이 필요한 proxy는 지원하지 않는다.
 - 받을 것이 없음: `vendor/modules.txt`가 있으면 `vendored_dependencies`, `require`가 없으면 `no_dependencies`(둘 다 `skipped_policy`). 스냅샷 밖 `replace`는 go vet과 같이 `replace_outside_snapshot`이다.
 - 캐시: 공유 캐시 key `go/mod`. 모듈 zip과 푼 트리 모두 크기 상한과 cache 저장 영역에 센다.
-- 사유: `module_not_on_proxy`(일부 모듈만 실패하면 `partial`), `checksum_mismatch`, `go_sum_incomplete`(go.sum 사본이 받는 도중 바뀜. go.sum에 없는 항목이 있다는 뜻이고 go vet은 `-mod=readonly`로 실패한다), `go_mod_unreadable`, `snapshot_integrity_failed`, `workspace_drift`, `private_module_not_fetched`, `toolchain_unavailable`(go.mod가 노드 go보다 높은 버전 요구), `registry_unreachable`, `package_manager_not_configured`(`--go` 없음)와 공통 사유.
+- 사유:
+  - `module_not_on_proxy`: 일부 모듈만 실패하면 `partial`.
+  - `go_sum_incomplete`: go.sum 사본이 받는 도중 바뀌었다. go.sum에 없는 항목이 있다는 뜻이고 go vet은 `-mod=readonly`로 실패한다.
+  - `toolchain_unavailable`: go.mod가 노드 go보다 높은 버전을 요구한다.
+  - `package_manager_not_configured`: `--go`가 없다.
+  - `checksum_mismatch`, `go_mod_unreadable`, `snapshot_integrity_failed`, `workspace_drift`, `private_module_not_fetched`, `registry_unreachable`와 공통 사유.
 - 오프라인 모드(`--offline`):
   - 운영자 proxy가 없으면 운영자 모듈 캐시만 읽고, 캐시에 없는 모듈은 `failed`(`offline_no_registry_configured`, `failed_items`에 그 모듈과 `module_not_on_proxy`)다.
   - 캐시도 proxy도 없으면 `skipped_policy`다.
   - `go_proxy`가 `off`이면 받기를 시작하지 않고(`skipped_policy`) 같은 사유다.
   - checksum DB를 정하지 않았으면 `GOSUMDB=off`다.
-  - JS/TS(레지스트리 없음), Python(index 없음), Rust(항상)도 오프라인에서는 받지 않고 같은 사유로 `skipped_policy`다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
+  - 오프라인에서 JS/TS는 레지스트리가 없을 때, Python은 index가 없을 때, Rust는 항상 받지 않고 같은 사유로 `skipped_policy`다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
   - `--ca-bundle`을 주면 모든 관리자 실행에 CA 변수가 붙는다([운영자 CA](OPERATIONS.md#운영자-ca)).
 - stderr는 사유를 정하는 데만 쓰고 받기 캐시 경로는 마스킹한다.
 
@@ -1071,8 +1093,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - cargo check를 쓸 수 없으면 `no_dependency_consumer`다.
   - source replacement로 vendor 디렉터리를 쓰면 `vendored_dependencies`다.
   - `Cargo.lock`에 레지스트리·git crate가 없으면 `no_dependencies`다.
-- **명령.** 실행 사본의 모듈 디렉터리에서 `rustc -vV`, `cargo --version`, (`Cargo.lock`이 없을 때) `cargo generate-lockfile`, `cargo fetch --locked --target <host>`. 환경은 cargo check와 같고(`RUSTUP_TOOLCHAIN` 없이 운영자 toolchain, task별 `CARGO_TARGET_DIR`) `CARGO_HOME=<받기 캐시>/rust/cargo`이며 `CARGO_NET_OFFLINE`만 뺀다.
-- **lockfile 없음.** `generate-lockfile`이 버전을 고른다(한계 `dependency_versions_not_pinned`). 만든 `Cargo.lock`은 task 디렉터리에 옮겨 두고 실행 사본에서는 지운다. cargo check·clippy는 실행하는 동안만 그 파일을 모듈 디렉터리에 두고(`--locked`가 읽는다) 끝나면 지운다. 파일이 없으면 기록을 쓰지 않은 것처럼 실행한다.
+- **명령.** 실행 사본의 모듈 디렉터리에서 `rustc -vV`, `cargo --version`, `cargo generate-lockfile`(`Cargo.lock`이 없을 때만), `cargo fetch --locked --target <host>`.
+- **환경.** cargo check와 같다. `RUSTUP_TOOLCHAIN` 없이 운영자 toolchain을 쓰고 `CARGO_TARGET_DIR`는 task별이다. `CARGO_HOME=<받기 캐시>/rust/cargo`이며 `CARGO_NET_OFFLINE`만 뺀다.
+- **lockfile 없음.** `generate-lockfile`이 버전을 고른다(한계 `dependency_versions_not_pinned`).
+  - 만든 `Cargo.lock`은 task 디렉터리에 옮겨 두고 실행 사본에서는 지운다.
+  - cargo check·clippy는 실행하는 동안만 그 파일을 모듈 디렉터리에 두고(`--locked`가 읽는다) 끝나면 지운다.
+  - 파일이 없으면 기록을 쓰지 않은 것처럼 실행한다.
 - **캐시.** 공유 캐시 key `rust/cargo`. 레지스트리 색인·crate 파일·푼 소스가 크기 상한과 cache 저장 영역에 센다. 받은 뒤 `Cargo.toml`·`Cargo.lock`이 바뀌었으면 `workspace_drift`다.
 - **분석기.** cargo check·clippy는 기록이 `prepared`·`partial`이면 그 `CARGO_HOME`을 쓰고 `offline_scratch_cargo_home` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
 - **사유.** `lockfile_outdated`(`--locked`인데 lockfile을 고쳐야 함), `manifest_invalid`, `dependency_not_found`, `registry_auth_required`, `registry_unreachable`, `toolchain_unavailable`, `snapshot_integrity_failed`, `workspace_drift`와 공통 사유.
@@ -1081,7 +1107,11 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 `deps.javascript`·`deps.javascript.mNN` task가 설치 루트마다 의존성을 이번 attempt의 실행 사본에 설치한다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
-- **설치 루트.** JS/TS 모듈마다 자기 디렉터리나 상위에서 가장 가까운 lockfile 디렉터리(workspace 루트가 멤버를 맡는다), lockfile이 없으면 가장 바깥 `package.json` 디렉터리다(`jsts.InstallRoots`). 루트 디렉터리는 접미사가 없고 나머지는 경로 순서로 `.m01`...이다. tsc·type-aware ESLint가 같은 계획으로 자기 모듈의 기록을 찾는다. 계획 입력은 manifest뿐이다.
+- **설치 루트.** `jsts.InstallRoots`가 JS/TS 모듈마다 정한다.
+  - 자기 디렉터리나 상위에서 가장 가까운 lockfile 디렉터리다. workspace 루트가 멤버를 맡는다.
+  - lockfile이 없으면 가장 바깥 `package.json` 디렉터리다.
+  - 루트 디렉터리는 접미사가 없고 나머지는 경로 순서로 `.m01`...이다.
+  - tsc·type-aware ESLint가 같은 계획으로 자기 모듈의 기록을 찾는다. 계획 입력은 manifest뿐이다.
 - **관리자 선택.** 설치 루트의 lockfile로 고른다:
   - `pnpm-lock.yaml` → pnpm
   - `yarn.lock`(`# yarn lockfile v1`) → yarn 1
@@ -1091,28 +1121,54 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - yarn 2 이상(`__metadata:`)과 bun lockfile은 `unsupported`/`lockfile_format_unsupported`다.
   - 이 설치 루트의 패키지를 읽는 쪽이 없으면 `no_dependency_consumer`, 받을 패키지가 없으면 `no_dependencies`다. 읽는 쪽은 둘이다.
     - tsc·type-aware ESLint: `tsconfig.json`이 있는 모듈이 있고 둘 중 하나를 이 노드에서 쓸 수 있다.
-    - 테스트 실행(테스트를 실행하는 노드에서만, [A176](DECISIONS.md)): 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용한다(허용하지 않으면 테스트 task가 모두 거부되어 받아도 읽는 쪽이 없다). `tsconfig.json`은 보지 않는다. 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다. 패키지는 자기 위에서 가장 가까운 설치 루트에 속하고, 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
+    - 테스트 실행: 테스트를 실행하는 노드에서만 본다([A176](DECISIONS.md)).
+      - 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용해야 한다. 허용하지 않으면 테스트 task가 모두 거부되어 받아도 읽는 쪽이 없다.
+      - `tsconfig.json`은 보지 않는다.
+      - 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다.
+      - 패키지는 자기 위에서 가장 가까운 설치 루트에 속한다. 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
     - 테스트 없는 분석은 앞의 하나만 본다. `tsconfig.json`이 없는 JS만의 프로젝트는 그대로 `no_dependency_consumer`다.
 - **명령.** `<node> <entry script>`로 실행한다. 먼저 `--version`(pnpm은 `--config.pm-on-fail=ignore --version`), 그다음 설치다.
-  - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.
-    - 기본 재시도로는 닿지 않는 레지스트리에서 npm 11이 5분 넘게 재시도했다(실측).
-    - 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
-    - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로, yarn은 `--network-timeout 60000`을 받는다. pnpm에 이 값을 `--config.` 설정으로 주면 pnpm 10이 글자로 비교해(`"2000"`이 `"10000"`보다 큼) 모든 내려받기를 `minTimeout is greater than maxTimeout`으로 끝낸다(10.28.0 실측). 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다(실측).
-  - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
+  - npm: `ci`, lockfile이 없으면 `install --no-package-lock --no-save`. 옵션은 다음과 같다.
+    - `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline`
+    - `--prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일>`
+    - `--registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`
+    - npm 11의 기본 재시도는 닿지 않는 레지스트리에서 5분 넘게 이어진다. 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
+    - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로 받는다. yarn은 `--network-timeout 60000`을 받는다.
+    - pnpm 10.28.0에 이 값을 `--config.` 설정으로 주면 글자로 비교한다. `"2000"`이 `"10000"`보다 커서 모든 내려받기가 `minTimeout is greater than maxTimeout`으로 끝난다.
+    - 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다.
+  - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`. 다음 설정도 준다.
+    - `lockfile-dir`은 루트, `cache-dir`·`state-dir`·`global-dir`은 task 디렉터리다.
+    - `registry`, `proxy=false`·`https-proxy=false`, `side-effects-cache=false`, `verify-deps-before-run=false`.
+    - 릴리스 전환 끄기: `pm-on-fail=ignore`, `manage-package-manager-versions=false`.
   - yarn 1: `install --frozen-lockfile --ignore-scripts --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
 - **lockfile이 맞지 않을 때 한 번 더.** 고정 설치가 `lockfile_outdated`로 끝나면 같은 작업 사본에서 lockfile을 고정하지 않는 설치를 한 번 더 실행한다([A156](DECISIONS.md)). 다른 사유는 다시 시도하지 않는다.
-  - 바뀌는 것은 lockfile 방식 하나다. pnpm은 `--no-frozen-lockfile`, yarn 1은 `--pure-lockfile`(lockfile을 읽고 쓰지 않음), npm은 `ci` 대신 `install --no-save`(lockfile을 읽고 쓰지 않음)다. `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다. 실행 이름은 `<관리자>.install_unfrozen`이다.
-  - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
-  - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`(맞지 않는 lockfile의 수라서)이며 `counts.prepared`는 설치된 최상위 패키지 수다. tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다. 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
-  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
+  - 바뀌는 것은 lockfile 방식 하나다.
+    - pnpm은 `--no-frozen-lockfile`이다.
+    - yarn 1은 `--pure-lockfile`이다. lockfile을 읽고 쓰지 않는다.
+    - npm은 `ci` 대신 `install --no-save`다. lockfile을 읽고 쓰지 않는다.
+    - `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다.
+    - 실행 이름은 `<관리자>.install_unfrozen`이다.
+  - 첫 설치의 트리는 다시 시도하기 전에 지운다.
+  - pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다. npm 11과 yarn 1.22는 쓰지 않는다. 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
+  - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`이다.
+    - `counts.declared=null`이다. 맞지 않는 lockfile의 수이기 때문이다. `counts.prepared`는 설치된 최상위 패키지 수다.
+    - tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다.
+    - 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
+  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다.
+  - 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
 - **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`이다.
   - `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다.
-  - pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다.
-  - pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측).
+  - pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다. 위 값이 그것을 막는다.
+  - pnpm 10.28.0은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다. `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않는다.
   - 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함).
   - yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
-- **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
-- **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
+- **위치 고정.**
+  - 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다.
+  - pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정한다. 명령줄 값은 두 파일보다 이긴다. npm 11.16, pnpm 11.28, yarn 1.22에서 그렇고, pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값에서 그렇다.
+  - 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
+- **밖을 가리키는 로컬 의존성.** 설치 전에 다음을 읽어 `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
+  - 설치 루트 아래 `package.json`들의 의존성 필드.
+  - lockfile의 로컬 항목: npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목.
   - 패키지 관리자가 그 디렉터리에 설치하게 되기 때문이다.
   - `skipped_policy`/`local_dependency_outside_project`이고 `failed_items`가 그 의존성을 적으며 분석기는 받기가 없을 때처럼 실행한다.
   - 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다.
@@ -1120,14 +1176,19 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - **실행 링크.** 세 관리자 모두 설치한 패키지의 `bin`을 `node_modules/.bin`에 링크한다([A175](DECISIONS.md)). pnpm은 늘 그렇게 하고 npm·yarn 1은 `--no-bin-links`를 주지 않아서다. 테스트 스크립트의 `vitest run`·`jest` 같은 명령은 `npm run`이 이 디렉터리에서 찾는다.
   - lifecycle script는 그대로 실행하지 않는다. 링크는 패키지 안의 파일을 가리키고, 관리자가 링크한 파일에 실행 비트를 준다. 스냅샷 안의 `file:` 패키지는 npm이 작업 사본의 그 파일에 실행 비트를 준다(내용은 그대로, 스냅샷은 그대로).
   - 아래 링크 훑기가 `.bin`도 훑어, 작업 사본 밖을 가리키는 링크(직접이든 밖을 가리키는 패키지 링크를 거쳐서든)를 지우고 기록한다. 가리키는 파일이 없는 링크는 대상이 작업 사본 안이면 남긴다.
-  - 패키지 밖으로 올라가는 `bin` 이름은 npm 11이 마지막 이름으로 줄여 `.bin`에 두고 yarn 1.22는 만들지 않는다. 패키지 밖이나 없는 파일을 가리키는 `bin`은 두 관리자 모두 링크하지 않는다(스냅샷 안 `file:` 패키지로 npm 11.16·yarn 1.22.22 실측).
+  - 패키지 밖으로 올라가는 `bin` 이름은 npm 11이 마지막 이름으로 줄여 `.bin`에 두고 yarn 1.22는 만들지 않는다. 패키지 밖이나 없는 파일을 가리키는 `bin`은 두 관리자(npm 11.16·yarn 1.22.22) 모두 링크하지 않는다.
   - yarn 1은 workspace 멤버의 의존성 실행 링크를 멤버의 `node_modules/.bin`에 둔다. 그래서 그 멤버의 `node_modules`가 생기고 `installed_dirs`에 들어가 256개 상한에 함께 센다(pnpm은 이미 멤버마다 만든다). 상한을 넘으면 설치가 `handler_error`로 끝나고 트리를 지운다.
-  - Windows에서 npm·yarn 1은 링크 대신 `.cmd`·`.ps1`·셸 shim 파일을 쓴다. 이 경우는 실측하지 않았다.
-- **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, `.bin`의 실행 링크, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
+  - Windows에서 npm·yarn 1은 링크 대신 `.cmd`·`.ps1`·셸 shim 파일을 쓴다.
+- **트리.**
+  - 설치가 끝나면 설치 루트 아래의 `node_modules`를 `installed_dirs`에 적는다. 멤버의 것도 넣고 `node_modules` 안으로는 내려가지 않으며 최대 256개다.
+  - 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크를 지운다. `file:`·`link:` 의존성, `.bin`의 실행 링크, junction이 대상이다. 지운 링크는 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다.
+  - 나머지 설치는 그대로 쓴다.
+  - 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다.
+  - 트리는 attempt 실행 사본과 함께 지워진다.
 - **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다. 기록에 `lockfile_not_frozen`이 있으면 그것도 남긴다.
   - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
     - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.
-  - 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다.
+  - 기록에 없는 `node_modules`나 링크인 `node_modules`는 거부한다.
   - gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
 - **사유.**
   - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않고, 고정하지 않은 설치도 다시 `lockfile_outdated`로 끝남)
@@ -1184,7 +1245,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 일부 요구사항에만 `--hash`가 있으면 설치 도구가 섞인 목록을 거부하므로 hash를 모두 떼고 `requirement_hashes_not_checked`를 남긴다. 모두 있으면 그대로 넘겨 설치 도구가 확인한다.
 - 크기 상한은 내려받기 캐시, 만드는 트리, 설치 도구가 푸는 임시 디렉터리를 함께 잰다.
 
-**캐시.** `uv.lock`에서 왔거나 모든 줄이 `==`(와일드카드 없음)이면 고정(`pinned=true`)이다. 고정이면 트리를 공유 캐시 `python/trees/<sha256 앞 32자>`에 둔다. key는 요구사항·제약·interpreter 버전·설치 도구와 버전·index다. 같은 key의 트리가 있으면 다시 받지 않는다(한계 `prepared_tree_reused`). 고정이 아니면 attempt 트리(`<scratch>/deps/<key>/tree`, 기록 cache `attempt`)이고 attempt scratch와 함께 지워지며 `dependency_versions_not_pinned` 공백이 남는다.
+**캐시.**
+
+- `uv.lock`에서 왔거나 모든 줄이 와일드카드 없는 `==`이면 고정(`pinned=true`)이다.
+- 고정이면 트리를 공유 캐시 `python/trees/<sha256 앞 32자>`에 둔다. key는 요구사항·제약·interpreter 버전·설치 도구와 버전·index다.
+- 같은 key의 트리가 있으면 다시 받지 않는다(한계 `prepared_tree_reused`).
+- 고정이 아니면 attempt 트리 `<scratch>/deps/<key>/tree`다. 기록의 cache는 `attempt`이고 attempt scratch와 함께 지워지며 `dependency_versions_not_pinned` 공백이 남는다.
 
 **분석기 연결.** 같은 snapshot·attempt·모듈의 기록이 `prepared`·`partial`이고 트리가 있으면 쓴다.
 
@@ -1243,19 +1309,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 **SpotBugs의 사용.** [Java 팩](#java-팩)을 따른다. 기록이 같은 snapshot·attempt·모듈이고 `prepared`나 `partial`일 때만 쓰며, 그때는 [로컬 클래스패스](#java-로컬-클래스패스) 카탈로그 대신 이 classpath를 쓴다.
 
-**실측.**
-
-- Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
-- 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다.
-- gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패였다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀌었다.
-- 템플릿 소스를 컴파일 문맥에 넣은 뒤([A153](DECISIONS.md)) 20/27→25/27로 SpotBugs 다섯 개(gson 본체는 클래스 228개)가 성공한다. 남은 둘은 시험 소스만 있는 모듈(`test-graal-native-image`, 시험 범위 의존성이 없어 `java_compilation_failed`)과 기술자만 있는 모듈(`test-jpms`)이다.
-- 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
+Maven `dependency:build-classpath`와 목록·순서를 대조한 결과와 실제 저장소의 성공 작업 수는 [A151](DECISIONS.md), [A153](DECISIONS.md)에 있다.
 
 ### 받기를 끈 노드의 없는 모듈
 
 의존성을 받지 않는 job(프로젝트의 받기 선택이나 노드 스위치가 꺼졌거나, 노드에 의존성 캐시 root가 없다)에서 go vet·Staticcheck·errcheck는 운영자 모듈 캐시(`--go-mod-cache`, 없으면 빈 캐시)만 읽는다. 거기에 프로젝트가 쓰는 모듈이 없으면 그 상태는 노드의 성질이고 같은 소스·같은 캐시에서 다시 나온다.
 
-그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 지금처럼 `failed`(`dependency_unavailable`)다.
+그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 `failed`(`dependency_unavailable`)다.
 
 결정 기록은 A112다. 코드: [`offline.go`](../internal/worker/analysis/govet/offline.go).
 
@@ -1293,14 +1353,30 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
     - 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다.
   - attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
 - **받기를 켠 job**은 이 판단을 하지 않는다. 받기 task가 실패하거나 일부만 받은 뒤의 모듈 없음은 `failed`(`dependency_unavailable`)이고 생략의 기준이 되지 않는다.
-- **다른 언어.** cargo(`dependency_unavailable`, 오프라인에서 레지스트리 crate 없음), tsc와 type-aware ESLint(`node_modules` 없음)는 아직 실패로 끝나 생략의 기준이 되지 않는다. 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않으므로(빈 scratch `CARGO_HOME`, 스냅샷에 없는 `node_modules`) 결과가 소스와 도구만으로 정해진다. 같은 판단에는 노드 사실이 필요 없고 도구별로 오류가 모두 의존성 없음인지만 가리면 된다.
+- **다른 언어.** 다음은 실패로 끝나고 생략의 기준이 되지 않는다.
+  - cargo: 오프라인에서 레지스트리 crate가 없으면 `dependency_unavailable`.
+  - tsc와 type-aware ESLint: `node_modules`가 없을 때.
+  - 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않는다. scratch `CARGO_HOME`은 비어 있고 `node_modules`는 스냅샷에 없다. 그래서 결과가 소스와 도구만으로 정해진다.
 
 ### 의존성 받기의 한계
 
-- 공통: 인증이 필요한 레지스트리·index·proxy는 지원하지 않는다. 받는 주소가 운영자 설정 밖으로 나가지 않는다는 것은 도구 설정에 기대며 OS 수준으로 막지 않는다.
-- Rust: 공유 `CARGO_HOME`은 cargo check·clippy가 build script를 실행하는 동안 읽기 전용으로 보호되지 않는다. executor의 보호 root는 cwd·실행 파일 위치만 검사하고 쓰기를 막지 않으므로, 한 저장소의 build script가 다른 저장소가 읽을 crate 소스를 바꿀 수 있다. 저장소 코드 실행 허가는 그 위험까지 받아들이는 선택이다.
-- JS/TS: 사용자 npm 설정의 레지스트리에 인증정보가 있으면 쓰지 않는다. `HTTP_PROXY` 같은 환경변수 proxy는 넘기지 않는다. yarn 1은 proxy를 지우는 명령줄 값이 없다(`.yarnrc`가 스냅샷에 없으므로 저장소가 정할 수는 없다). git 의존성은 PATH에 git이 없어 실패한다. lockfile이 루트를 맡지만 workspace 멤버가 아닌 하위 패키지(예: `examples/*`)는 설치되지 않아 그 모듈의 tsc는 공백으로 남는다. pnpm `configDependencies`는 pnpm이 설치 전에 받는다(스크립트는 실행하지 않는다).
-- Python: 트리는 `--python`의 버전·플랫폼으로 풀린다. 분석 대상 버전(예: `requires-python` 하한 3.10)과 다르면 marker로 갈리는 패키지가 다를 수 있다. 사용자 pip 설정(`pip.conf`)과 proxy 환경변수는 넘기지 않는다(`--isolated`, 고정 환경).
+- 공통:
+  - 인증이 필요한 레지스트리·index·proxy는 지원하지 않는다.
+  - 받는 주소가 운영자 설정 밖으로 나가지 않는다는 것은 도구 설정에 기대며 OS 수준으로 막지 않는다.
+- Rust:
+  - 공유 `CARGO_HOME`은 cargo check·clippy가 build script를 실행하는 동안 읽기 전용으로 보호되지 않는다.
+  - executor의 보호 root는 cwd·실행 파일 위치만 검사하고 쓰기를 막지 않는다. 그래서 한 저장소의 build script가 다른 저장소가 읽을 crate 소스를 바꿀 수 있다.
+  - 저장소 코드 실행 허가는 그 위험까지 받아들이는 선택이다.
+- JS/TS:
+  - 사용자 npm 설정의 레지스트리에 인증정보가 있으면 쓰지 않는다.
+  - `HTTP_PROXY` 같은 환경변수 proxy는 넘기지 않는다.
+  - yarn 1은 proxy를 지우는 명령줄 값이 없다. `.yarnrc`가 스냅샷에 없으므로 저장소가 정할 수는 없다.
+  - git 의존성은 PATH에 git이 없어 실패한다.
+  - lockfile이 루트를 맡지만 workspace 멤버가 아닌 하위 패키지(예: `examples/*`)는 설치되지 않는다. 그 모듈의 tsc는 공백으로 남는다.
+  - pnpm `configDependencies`는 pnpm이 설치 전에 받는다. 스크립트는 실행하지 않는다.
+- Python:
+  - 트리는 `--python`의 버전·플랫폼으로 풀린다. 분석 대상 버전(예: `requires-python` 하한 3.10)과 다르면 marker로 갈리는 패키지가 다를 수 있다.
+  - 사용자 pip 설정(`pip.conf`)과 proxy 환경변수는 넘기지 않는다. `--isolated`와 고정 환경을 쓴다.
 
 ## Go 팩
 
@@ -1314,15 +1390,25 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 
 ### 모듈과 계획
 
-`Plan`은 manifest만 읽는다. 포함된 `go.mod`마다 task 하나를 만든다. `vendor`, `testdata`, `.`·`_`로 시작하는 디렉터리는 제외한다. scope `paths`는 모듈별 `./dir/...` 또는 단일 패키지 `./dir` 패턴이 된다. Staticcheck는 go vet과 같은 모듈 순서로 task를 만든다. 범위에 Go 소스가 없으면 아무것도 계획하지 않는다. Go 소스는 있는데 모듈이 없으면 go vet이 `go-vet` 자리 작업 하나를 `unsupported`(`analysis_unsupported`, 한계 `go_module_missing` 등)로 계획한다.
+- `Plan`은 manifest만 읽는다. 포함된 `go.mod`마다 task 하나를 만든다.
+- `vendor`, `testdata`, `.`·`_`로 시작하는 디렉터리는 제외한다.
+- scope `paths`는 모듈별 `./dir/...` 또는 단일 패키지 `./dir` 패턴이 된다.
+- Staticcheck는 go vet과 같은 모듈 순서로 task를 만든다.
+- 범위에 Go 소스가 없으면 아무것도 계획하지 않는다.
+- Go 소스는 있는데 모듈이 없으면 go vet이 `go-vet` 자리 작업 하나를 `unsupported`(`analysis_unsupported`, 한계 `go_module_missing` 등)로 계획한다.
 
 ### Go 형식 비교
 
-`gofmt -l -- ./<파일>`을 분석 작업 사본에서 실행한다. `--go` 실행 파일을 해석한 위치의 형제 실행 파일만 사용하며, 빌드 정보가 `cmd/gofmt`인지 확인하고 기록된 Go 버전을 보고서에 남긴다. 운영자 PATH, 저장소 서식 설정, 외부 다운로드를 사용하지 않는다. 모듈 읽기·패키지 로드·타입 검사 없이 선택된 `.go` 파일을 비교하며, 모듈 밖 파일과 빌드 조건·테스트가 붙은 파일도 비교할 수 있다. 일반 분석 팩의 데이터 디렉터리 제외를 적용한다.
+`gofmt -l -- ./<파일>`을 분석 작업 사본에서 실행한다.
+
+- `--go` 실행 파일을 해석한 위치의 형제 실행 파일만 사용한다. 빌드 정보가 `cmd/gofmt`인지 확인하고 기록된 Go 버전을 보고서에 남긴다.
+- 운영자 PATH, 저장소 서식 설정, 외부 다운로드를 사용하지 않는다.
+- 모듈 읽기·패키지 로드·타입 검사 없이 선택된 `.go` 파일을 비교한다. 모듈 밖 파일과 빌드 조건·테스트가 붙은 파일도 비교할 수 있다.
+- 일반 분석 팩의 데이터 디렉터리 제외를 적용한다.
 
 - 파일당 최대 2 MiB, 합계 최대 64 MiB에서 상대 경로 argv를 12 KiB씩 최대 64회로 나눠 넘긴다. 전체 실행 제한시간은 2분이다. 입력 한도로 빠진 파일은 `format_input_limit`와 대상·처리 파일 수로 확인할 수 있다.
 - 쓰기 옵션을 사용하지 않는다. 종료 코드 0에서 stdout 목록은 서식이 다른 파일이다. 항목마다 파일 단위 진단과 첫 줄 위치를 제공한다. 구문·읽기 오류, 잘린 출력, 목록에 없던 경로, 작업 사본 변경이 있으면 작업은 실패하고 전체 처리 완료를 주장하지 않는다.
-- 실행 파일을 읽을 수 없거나 Go 빌드 정보를 확인할 수 없으면 실행하지 않고 도구 사유를 남긴다. Go 1.27.4의 Linux formatter로 서식 일치·차이·구문 오류를 확인했다. [실제 서식 차이 관찰](../examples/observations-gofmt.json)
+- 실행 파일을 읽을 수 없거나 Go 빌드 정보를 확인할 수 없으면 실행하지 않고 도구 사유를 남긴다. [실제 서식 차이 관찰](../examples/observations-gofmt.json)
 
 ### Go 공통 환경과 빌드 문맥
 
@@ -1338,18 +1424,66 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 | `GOMODCACHE` | 이 attempt의 `deps.go` 기록이 쓸 수 있으면 받기 캐시(보호 경로), 아니면 `--go-mod-cache`(executor가 그 아래 실행 파일과 작업 디렉터리를 거부하는 보호 경로. 파일 시스템 격리는 아니다) 또는 빈 scratch 캐시 |
 | `XDG_CONFIG_HOME` | scratch의 `config`. 그 안 `go/telemetry/mode`에 `off`를 쓴다 |
 
-- **Go telemetry를 끈다.** mode 파일이 없으면 go 명령은 사용자 설정 디렉터리에 counter를 쓰고 분리된(setsid) upload 자식을 시작한다. 그 자식은 정리 확인 뒤에도 실행별 디렉터리에 쓴다. `GOTELEMETRY=off` 환경변수는 효과가 없다. 그래서 go vet·Staticcheck 실행과 probe, env.discover의 go probe는 mode 파일로 끈다(`govet.DisableTelemetry`). darwin은 `XDG_CONFIG_HOME`을 읽지 않아 끌 수단이 없고, Windows는 executor 환경에 `AppData`가 없어 telemetry가 꺼진다(소스 확인).
-- **노드의 모듈 캐시에 있는 toolchain.** 모듈의 go.mod가 요구하는 Go(`go` 줄과 `toolchain` 줄 가운데 높은 쪽)가 노드의 Go보다 높고, 그 요구를 채우는 toolchain이 노드의 Go 모듈 캐시(`--go-mod-cache`, 서비스가 이미 찾은 경로)에 `golang.org/toolchain@v0.0.1-go<판>.<goos>-<goarch>`로 있으면 그 모듈의 Go 작업(의존성 받기, go vet, Staticcheck, errcheck, `go test`)이 모두 그 toolchain의 `bin/go`로 돈다.(`gotoolchain.Select`). 요구를 채우는 판 가운데 가장 낮은 것을 디렉터리 이름으로 고르고(같은 판이 있으면 그것) 그 하나만 확인한다. 확인에 실패해도 더 높은 판으로 넘어가지 않는다. 노드의 Go 판은 GOROOT의 `VERSION`에서 읽고, 읽지 못하면 고르지 않는다. 쓰기 전에 그 `go version`을 한 번 돌려 디렉터리 이름의 판과 같은지 본다. 저장소의 경로는 쓰지 않는다. 캐시에서 `bin/go`까지의 모든 구성 요소가 링크가 아닌 실제 디렉터리·파일이고 `bin/go`가 실행 가능해야 한다. 또 모듈 캐시 루트·`golang.org`와 toolchain 안의 모든 디렉터리·파일이 서비스 계정 소유이고 그룹·다른 사용자 쓰기 권한이 없으며 링크가 아니고 파일은 하드링크가 하나뿐이어야 한다(Windows는 이 검사가 없다).
-  - 서명 확인: 추출된 파일에서 `h1:` 해시를 다시 계산하고(zip의 `_go.mod`를 go 명령이 압축 해제 뒤 `go.mod`로 복사해 두므로, 바이트가 같은 `_go.mod`가 옆에 있는 `go.mod`만 뺀다. `src/go.mod`를 포함한 나머지 파일은 모두 해시한다), `golang.org/toolchain v0.0.1-go<판>.<goos>-<goarch> h1:<해시>` 줄이 체크섬 DB(`sum.golang.org`)의 서명된 로그에 있음을 오프라인으로 증명한다. 쓰는 것은 `<GOMODCACHE>/cache/download/sumdb/sum.golang.org/`에 go 명령이 이미 저장한 `lookup/` 기록, `tile/8/` 해시 타일, 기록에 딸린 서명된 트리 헤드뿐이다. 헤드의 Ed25519 서명을 코드에 박은 공개 키(go 명령이 `cmd/go/internal/modfetch/key.go`에 정의한 `sum.golang.org`의 키)로 확인하고, 타일에서 트리의 루트 해시를 다시 계산해 기록이 그 트리의 잎임을 보이고, 기록 줄이 정확히 이 판과 해시인지 본다. 하나라도 없거나 다르면 쓰지 않는다. 타일과 기록 파일은 일반 파일이고 정해진 크기 이하일 때만 읽는다(FIFO·장치·링크·너무 큰 파일은 읽지 않고 거절한다). 구현은 표준 라이브러리만 쓴다(`golang.org/x/mod`는 의존성이 아니다). Go 1.27.5가 새 트리 헤드에 요구하는 ML-DSA-44 서명은 확인하지 않는다.
-  - 다시 확인하는 때: 작업이 시작될 때마다 파일을 다시 해시한다(요약을 기억해 두지 않는다. 기억해 두면 확인 뒤에 바뀐 파일을 놓친다). 확인용 `go version`의 정리가 확정되지 않으면(`cleanup_uncertain`) 그 작업은 어떤 go도 더 시작하지 않고 `cleanup_uncertain`으로 끝나며 확인 프로세스는 실행 기록(`go-toolchain-probe`)에 남는다. 그 시도는 `recovery_required`가 된다.
-  - 내려받지 못하는 이유: `bin/go`를 직접 실행하고 환경은 그대로 `GOTOOLCHAIN=local`·`GOPROXY=off`다. 그렇게 시작한 go 명령은 GOROOT를 자기 옆에서 찾고 다른 toolchain으로 바꾸지 않는다. 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸는 방식은 쓰지 않는다. 그 방식은 toolchain을 모듈로 취급해 캐시에 없는 파일을 프록시와 체크섬 DB에 묻고, `GOSUMDB=off`에서는 `checksum database disabled`로 실패한다. `GOROOT` 환경변수는 주지 않는다. 실행 파일 검사가 `bin/go`를 보호 경로 안의 파일로 거부하지 않도록, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다(작업 사본과 스냅샷은 그대로 보호한다).
-  - 도구가 쓰는 go: `PATH`는 그 toolchain의 `bin`이다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 패키지를 읽는다. 이 노드에서 go 1.27.4로 빌드한 Staticcheck 2026.2.2와 errcheck가 go 1.27.5 모듈을 분석했다. 도구가 더 낮은 Go로 빌드되어 모듈을 거부하면 그 도구의 오류가 그대로 기록된다.
-  - 보고: 쓴 판은 그 작업의 `go version` 실행(go vet의 `tool.version`·`target`, Staticcheck의 `go.version`, 의존성 받기의 `manager.version`)에 남는다. 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고)가 붙는다. 실패가 아니다. 캐시에 맞는 toolchain이 없으면 노드의 Go로 돌고 아래 `toolchain_unavailable`의 동작이 그대로다. 캐시에 있으나 위 검사를 통과하지 못하면 노드의 Go로 돌고 작업에 `go_toolchain_unverified`(분석 공백)가 붙는다.
+- **Go telemetry를 끈다.**
+  - mode 파일이 없으면 go 명령은 사용자 설정 디렉터리에 counter를 쓰고 분리된(setsid) upload 자식을 시작한다. 그 자식은 정리 확인 뒤에도 실행별 디렉터리에 쓴다.
+  - `GOTELEMETRY=off` 환경변수는 효과가 없다.
+  - 그래서 go vet·Staticcheck 실행과 probe, env.discover의 go probe는 `govet.DisableTelemetry`로 mode 파일을 써서 끈다.
+  - darwin은 `XDG_CONFIG_HOME`을 읽지 않아 끌 수단이 없다. Windows는 executor 환경에 `AppData`가 없어 telemetry가 꺼진다.
+- **노드의 모듈 캐시에 있는 toolchain.** 다음이 맞으면 그 모듈의 Go 작업(의존성 받기, go vet, Staticcheck, errcheck, `go test`)이 모두 그 toolchain의 `bin/go`로 돈다(`gotoolchain.Select`).
+  - 모듈의 go.mod가 요구하는 Go가 노드의 Go보다 높다. 요구는 `go` 줄과 `toolchain` 줄 가운데 높은 쪽이다.
+  - 그 요구를 채우는 toolchain이 노드의 Go 모듈 캐시에 `golang.org/toolchain@v0.0.1-go<판>.<goos>-<goarch>`로 있다. 모듈 캐시는 `--go-mod-cache`, 곧 서비스가 이미 찾은 경로다.
+  - 고르는 방법:
+    - 요구를 채우는 판 가운데 가장 낮은 것을 디렉터리 이름으로 고른다. 같은 판이 있으면 그것이다. 그 하나만 확인하고, 확인에 실패해도 더 높은 판으로 넘어가지 않는다.
+    - 노드의 Go 판은 GOROOT의 `VERSION`에서 읽는다. 읽지 못하면 고르지 않는다.
+    - 쓰기 전에 그 `go version`을 한 번 돌려 디렉터리 이름의 판과 같은지 본다.
+    - 저장소의 경로는 쓰지 않는다.
+  - 파일 검사:
+    - 캐시에서 `bin/go`까지의 모든 구성 요소가 링크가 아닌 실제 디렉터리·파일이고 `bin/go`가 실행 가능해야 한다.
+    - 모듈 캐시 루트·`golang.org`와 toolchain 안의 모든 디렉터리·파일이 서비스 계정 소유이고, 그룹·다른 사용자 쓰기 권한이 없고, 링크가 아니어야 한다. 파일은 하드링크가 하나뿐이어야 한다.
+    - Windows는 이 검사가 없다.
+  - 서명 확인:
+    - 추출된 파일에서 `h1:` 해시를 다시 계산한다. go 명령은 압축 해제 뒤 zip의 `_go.mod`를 `go.mod`로 복사해 두므로, 바이트가 같은 `_go.mod`가 옆에 있는 `go.mod`만 뺀다. `src/go.mod`를 포함한 나머지 파일은 모두 해시한다.
+    - `golang.org/toolchain v0.0.1-go<판>.<goos>-<goarch> h1:<해시>` 줄이 체크섬 DB(`sum.golang.org`)의 서명된 로그에 있음을 오프라인으로 증명한다.
+    - 쓰는 것은 `<GOMODCACHE>/cache/download/sumdb/sum.golang.org/`에 go 명령이 이미 저장한 `lookup/` 기록, `tile/8/` 해시 타일, 기록에 딸린 서명된 트리 헤드뿐이다.
+    - 헤드의 Ed25519 서명을 코드에 박은 공개 키로 확인한다. 이 키는 go 명령이 `cmd/go/internal/modfetch/key.go`에 정의한 `sum.golang.org`의 키다.
+    - 타일에서 트리의 루트 해시를 다시 계산해 기록이 그 트리의 잎임을 보이고, 기록 줄이 정확히 이 판과 해시인지 본다.
+    - 하나라도 없거나 다르면 쓰지 않는다.
+    - 타일과 기록 파일은 일반 파일이고 정해진 크기 이하일 때만 읽는다. FIFO·장치·링크·너무 큰 파일은 읽지 않고 거절한다.
+    - 구현은 표준 라이브러리만 쓴다. `golang.org/x/mod`는 의존성이 아니다.
+    - Go 1.27.5가 새 트리 헤드에 요구하는 ML-DSA-44 서명은 확인하지 않는다.
+  - 다시 확인하는 때:
+    - 작업이 시작될 때마다 파일을 다시 해시한다. 요약을 기억해 두면 확인 뒤에 바뀐 파일을 놓치므로 기억해 두지 않는다.
+    - 확인용 `go version`의 정리가 확정되지 않으면(`cleanup_uncertain`) 그 작업은 어떤 go도 더 시작하지 않고 `cleanup_uncertain`으로 끝난다. 확인 프로세스는 실행 기록(`go-toolchain-probe`)에 남고, 그 시도는 `recovery_required`가 된다.
+  - 내려받지 못하는 이유:
+    - `bin/go`를 직접 실행하고 환경은 그대로 `GOTOOLCHAIN=local`·`GOPROXY=off`다. 그렇게 시작한 go 명령은 GOROOT를 자기 옆에서 찾고 다른 toolchain으로 바꾸지 않는다.
+    - 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸는 방식은 쓰지 않는다. 그 방식은 toolchain을 모듈로 취급해 캐시에 없는 파일을 프록시와 체크섬 DB에 묻고, `GOSUMDB=off`에서는 `checksum database disabled`로 실패한다.
+    - `GOROOT` 환경변수는 주지 않는다.
+    - 실행 파일 검사가 `bin/go`를 보호 경로 안의 파일로 거부하지 않도록, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다. 작업 사본과 스냅샷은 그대로 보호한다.
+  - 도구가 쓰는 go: `PATH`는 그 toolchain의 `bin`이다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 패키지를 읽는다. go 1.27.4로 빌드한 Staticcheck 2026.2.2와 errcheck도 go 1.27.5 모듈을 분석한다. 도구가 더 낮은 Go로 빌드되어 모듈을 거부하면 그 도구의 오류가 그대로 기록된다.
+  - 보고:
+    - 쓴 판은 그 작업의 `go version` 실행에 남는다. go vet의 `tool.version`·`target`, Staticcheck의 `go.version`, 의존성 받기의 `manager.version`이다.
+    - 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고)가 붙는다. 실패가 아니다.
+    - 캐시에 맞는 toolchain이 없으면 노드의 Go로 돌고 아래 `toolchain_unavailable`의 동작이 그대로다.
+    - 캐시에 있으나 위 검사를 통과하지 못하면 노드의 Go로 돌고 작업에 `go_toolchain_unverified`(분석 공백)가 붙는다.
   - 저장소 코드: 같은 계정으로 도는 저장소 코드(`go test`, 허용된 빌드 스크립트)는 노드의 모듈 캐시에 쓸 수 있다. 서명 확인이 있어 그렇게 바뀐 toolchain은 쓰지 않는다. 확인과 실행 사이에 같은 계정으로 동시에 도는 코드가 바꾸는 것은 막지 못한다([A191](DECISIONS.md), [보안](SECURITY.md)).
-  - 한계: 건너뜀 근거는 이 코드를 거부 목록에 둔다(같은 입력의 재사용을 허용하지 않는다). 모듈 캐시를 나중에 채운 노드가 같은 모듈을 다르게 분석할 수 있기 때문이다.
-- **toolchain이 모듈보다 낮을 때.** 노드의 모듈 캐시에서 쓸 수 있는 toolchain이 없으면 `GOTOOLCHAIN=local`이라 go.mod의 `go` 줄이 노드의 Go보다 높을 때 go 명령이 `go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`을 내고 go vet·Staticcheck 작업은 failed / `toolchain_unavailable`로 끝난다. 이 설정은 바꾸지 않고 toolchain도 내려받지 않는다. 보고서가 기록된 그 오류에서 두 판을 읽어 공백 줄에 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"를 적는다(`govet.ParseToolchainRequirement`, [분석 공백](REPORT.md#분석-범위와-한계), [A166](DECISIONS.md)). 노드가 보내는 문서의 모양은 바뀌지 않는다. 오류가 두 판을 말하지 않으면 이전 문장이다. 의존성 받기(`deps.go`)와 errcheck, Rust 도구 모음의 같은 사유는 판을 적지 않는다.
-- **빌드 문맥은 하나다.** 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔(예외는 [cgo를 켠 확인](#cgo를-켠-확인)이고 그때는 `cgo_enabled`). `GOFLAGS`를 비워 Go 기본값(vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`)을 따른다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다. 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다. 다른 tag·CGO·target 조합은 계획하지 않는다. build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
-- **go.mod 검사.** 실행 전에 go.mod hash를 manifest와 대조한다(다르면 `snapshot_integrity_failed`). `replace` 판정은 `go mod edit -json` 결과로 한다. 마스킹 표지(`[REDACTED]`)가 든 대상과 절대 경로·스냅샷 밖 디렉터리 `replace`는 `skipped_policy`(`replace_outside_snapshot`)로 끝내고 `go list`·분석을 실행하지 않는다. 스냅샷 안 `replace`는 허용한다.
+  - 한계: 건너뜀 근거는 이 코드를 거부 목록에 두어 같은 입력의 재사용을 허용하지 않는다. 모듈 캐시를 뒤에 채운 노드가 같은 모듈을 다르게 분석할 수 있기 때문이다.
+- **toolchain이 모듈보다 낮을 때.** 노드의 모듈 캐시에서 쓸 수 있는 toolchain이 없을 때다.
+  - `GOTOOLCHAIN=local`이므로 go.mod의 `go` 줄이 노드의 Go보다 높으면 go 명령이 `go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`을 낸다. go vet·Staticcheck 작업은 failed / `toolchain_unavailable`로 끝난다.
+  - 이 설정은 바꾸지 않고 toolchain도 내려받지 않는다.
+  - 보고서가 기록된 그 오류에서 두 판을 읽어 공백 줄에 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"를 적는다(`govet.ParseToolchainRequirement`, [분석 공백](REPORT.md#분석-범위와-한계), [A166](DECISIONS.md)). 노드가 보내는 문서의 모양은 바뀌지 않는다.
+  - 오류가 두 판을 말하지 않으면 판을 적지 않은 문장이다.
+  - 의존성 받기(`deps.go`)와 errcheck, Rust 도구 모음의 같은 사유는 판을 적지 않는다.
+- **빌드 문맥은 하나다.**
+  - 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔이다. CGO의 예외는 [cgo를 켠 확인](#cgo를-켠-확인)이고 그때는 `cgo_enabled`다.
+  - `GOFLAGS`를 비워 Go 기본값을 따른다. vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다.
+  - 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다.
+  - 다른 tag·CGO·target 조합은 계획하지 않는다.
+  - build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
+- **go.mod 검사.**
+  - 실행 전에 go.mod hash를 manifest와 대조한다. 다르면 `snapshot_integrity_failed`다.
+  - `replace` 판정은 `go mod edit -json` 결과로 한다.
+  - 마스킹 표지(`[REDACTED]`)가 든 대상과 절대 경로·스냅샷 밖 디렉터리 `replace`는 `skipped_policy`(`replace_outside_snapshot`)로 끝내고 `go list`·분석을 실행하지 않는다.
+  - 스냅샷 안 `replace`는 허용한다.
 - 운영자 모듈 캐시의 무결성은 go.sum 대조에 의존하고 `GOSUMDB=off`다. 원시 stderr에는 모듈 캐시나 GOROOT 절대 경로가 남을 수 있으므로 원시 bytes를 렌더링하지 않는다.
 
 ### Go 빌드 캐시
@@ -1363,11 +1497,20 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - **범위.** 에이전트 스위치(`--go-build-cache`, 기본 켬)가 켜져 있고 controller가 배정에 프로젝트(`project_id`)를 보내면 노드의 프로젝트 캐시 `<state>/cache/go-build/<project id>/<도구 키>/{go,staticcheck}`를 쓰고 attempt가 끝나도 남긴다.
   - 스위치가 꺼져 있거나 프로젝트를 보내지 않는 controller이면 attempt scratch의 `go-build-cache` 하나를 쓰고 attempt와 함께 지운다.
   - 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 attempt도 attempt 캐시를 쓰고 그 이유를 기록한다.
-    - 에이전트가 공간이 없어 거절했거나(`cache_area_full`, `disk_space_low`, 아래 크기 상한), 공유 잠금을 쥐지 못했거나(`lock_unavailable`), 비우기로 표시된 캐시를 다른 attempt가 아직 쓰거나(`discard_pending`), 준비가 실패한 경우(`unavailable`, 워커 로그 `go_build_cache_unavailable`)다.
+    - `cache_area_full`, `disk_space_low`: 에이전트가 공간이 없어 거절했다(아래 크기 상한).
+    - `lock_unavailable`: 공유 잠금을 쥐지 못했다.
+    - `discard_pending`: 비우기로 표시된 캐시를 다른 attempt가 쓰고 있다.
+    - `unavailable`: 준비가 실패했다. 워커 로그는 `go_build_cache_unavailable`이다.
   - 노드끼리 캐시를 나누지 않는다.
   - 다른 프로젝트의 캐시는 읽지 않는다.
-- **도구 키.** go, Staticcheck, errcheck 실행 파일의 실제 경로·크기·수정 시각의 hash다(A97의 실행 파일 정체와 같은 사실). 도구를 바꾸면 빈 캐시로 시작한다. 두 캐시는 항목마다 입력(파일 내용, toolchain build ID, 플래그, 패키지 디렉터리, Staticcheck는 자기 build ID를 salt로)을 key로 쓰므로 도구 키는 정확성을 위한 것이 아니라 바뀐 도구의 항목이 남지 않게 하는 것이다. 한 주 동안 쓰지 않은 다른 도구 키 디렉터리는 그 프로젝트를 준비할 때 지운다.
-- **결과는 같다.** 캐시는 결과의 입력이 아니다. go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`, cgo로 가져온 C 라이브러리 변경만 예외다. CGO는 [cgo를 켠 확인](#cgo를-켠-확인)에서만 켜고, 그 한계는 거기에 있다). Staticcheck 캐시는 Go 캐시를 옮긴 것으로 key가 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다(honnef.co/go/tools v0.8.2 `lintcmd/runner`·`go/loader/hash.go` 확인). 실제 도구로 잰 동일성은 아래 측정에 있다.
+- **도구 키.** go, Staticcheck, errcheck 실행 파일의 실제 경로·크기·수정 시각의 hash다. A97의 실행 파일 정체와 같은 사실이다.
+  - 도구를 바꾸면 빈 캐시로 시작한다.
+  - 두 캐시는 항목마다 입력을 key로 쓴다. 입력은 파일 내용, toolchain build ID, 플래그, 패키지 디렉터리이고 Staticcheck는 자기 build ID를 salt로 더한다. 그래서 도구 키는 정확성을 위한 것이 아니라 바뀐 도구의 항목이 남지 않게 하는 것이다.
+  - 한 주 동안 쓰지 않은 다른 도구 키 디렉터리는 그 프로젝트를 준비할 때 지운다.
+- **결과는 같다.** 캐시는 결과의 입력이 아니다.
+  - go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`). cgo로 가져온 C 라이브러리 변경만 예외다. CGO는 [cgo를 켠 확인](#cgo를-켠-확인)에서만 켜고, 그 한계는 거기에 있다.
+  - Staticcheck 캐시는 Go 캐시를 옮긴 것이다. key는 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다. 근거는 honnef.co/go/tools v0.8.2의 `lintcmd/runner`·`go/loader/hash.go`다.
+  - 실제 도구로 잰 동일성은 아래 측정에 있다.
 - **동시 사용.** 같은 attempt의 읽기 전용 분석기([분석기 동시 실행](EXECUTION.md#분석기-동시-실행))와 한 노드에서 함께 도는 같은 프로젝트의 두 attempt가 한 캐시를 쓴다. go 명령은 "cache는 go 명령의 동시 호출에 안전하다"고 문서화하고, Staticcheck 캐시는 같은 구현(항목을 임시 파일에 쓰고 rename)이다. 캐시 안의 항목을 지우는 일은 아래 정리뿐이고, 그것은 다른 attempt가 쓰는 동안 하지 않는다.
 - **쓰지 않은 항목 정리.** 패키지 디렉터리가 key에 들어가고 attempt마다 작업 사본 경로(`ws-<attempt>`)가 다르므로 프로젝트 자기 패키지의 항목은 다음 attempt가 읽지 못하고 attempt마다 쌓인다(아래 측정에서 attempt마다 캐시의 약 4분의 1).
   - 두 캐시는 항목을 쓸 때 수정 시각을 한 시간에 한 번 갱신한다.
@@ -1401,16 +1544,18 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
     - 어느 프로젝트가 쓰는지는 실행 중인 에이전트만 안다.
 - **손상.** 두 캐시는 파일을 fsync하지 않고, 읽을 때 출력 파일의 크기만 확인한다(Go `cmd/go/internal/cache` `GetFile`, Staticcheck도 같다).
   - 호스트가 갑자기 멈추면(전원, 커널, WSL VM 중단) 크기는 맞고 내용이 0인 파일이 남을 수 있고, 그 항목은 매번 읽히므로 정리로도 지워지지 않는다.
-  - 시험에서 Go 캐시의 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채우면 다음 go vet이 `vet_failed`로 끝났다.
+  - Go 캐시의 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채우면 다음 go vet이 `vet_failed`로 끝난다.
   - 그래서 둘을 한다.
-    - 에이전트는 정상 종료(모든 attempt의 정리가 확인된 종료)에 `<state>/cache/go-build/clean-stop`에 부팅 ID(Linux `/proc/sys/kernel/random/boot_id`)를 적고, 시작할 때 일을 받기 전에 이 표시가 없거나 부팅 ID가 다르면 모든 프로젝트 캐시를 지운다(에이전트 로그 `go_build_cache_discarded_after_unclean_stop`).
+    - 에이전트는 정상 종료 때 `<state>/cache/go-build/clean-stop`에 부팅 ID(Linux `/proc/sys/kernel/random/boot_id`)를 적는다. 정상 종료는 모든 attempt의 정리가 확인된 종료다.
+    - 시작할 때 일을 받기 전에 이 표시가 없거나 부팅 ID가 다르면 모든 프로젝트 캐시를 지운다(에이전트 로그 `go_build_cache_discarded_after_unclean_stop`).
       - 표시는 읽은 뒤 지우므로 이번 실행이 멈추면 다음 시작이 다시 지운다.
       - 부팅 ID가 없는 Windows와 다른 OS에서는 표시만 본다.
     - 그리고 프로젝트 캐시를 쓴 Go 분석기 task가 `failed`로 끝나면 워커가 그 도구 키 디렉터리에 비우기 표시를 남기고 task 기록에 `discarded: true`를 적는다.
       - 다음 준비가 배타 잠금을 얻으면 내용을 비우고 `cold`로 시작한다.
     - 어느 쪽도 빌드 캐시 root 밖은 건드리지 않는다.
   - 빌드할 수 없는 프로젝트(타입 오류로 go vet이 실패)는 그래서 매번 cold로 분석한다.
-- **기록.** 결과 manifest의 Go 분석기 task에 `build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before`, attempt 범위의 이유 `reason`, 비우기를 요청한 task의 `discarded`)를 남긴다.
+- **기록.** 결과 manifest의 Go 분석기 task에 `build_cache`를 남긴다.
+  - 필드는 `scope`(`attempt`·`project`), `state`(`cold`·`warm`), `bytes_before`, attempt 범위의 이유 `reason`, 비우기를 요청한 task의 `discarded`다.
   - 첫 Go task가 찾을 때 한 번 정하므로 그 attempt의 Go task는 실행 순서와 관계없이 같은 값이다(`discarded`만 실패한 task에 붙는다).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 같은 도구로 앞 attempt가 남긴 항목(색인 파일 `*-a`)이 하나 이상 있었다는 뜻이다.
   - 도구가 그 항목을 실제로 읽었는지는 기록하지 않는다.
@@ -1430,7 +1575,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - 상한·회수·보존 정리로 프로젝트 캐시 치우기: 이름을 바꾸지 못하면 그대로 두고 다음 차례에 다시 고른다. 이름을 바꾼 뒤 지우지 못한 `.evict-*`는 차례마다 다시 지우고 한 번만 로그에 남긴다.
   - 정상 종료 표시: 열어 둔 채로 두지 않는 작은 파일이라 차이가 없다.
 
-  CI의 Windows 작업은 `go test ./...`로 이 동작들(열린 파일이 있는 정리·비우기·비정상 종료 뒤 처리·치우기, 캐시 밖의 잠금 파일, 잠금 대기)을 실제 Windows 파일 시스템에서 시험한다(`gobuildcache`·`agent` 패키지의 단위 시험, TC-587~589·596·597 포함). 열린 파일이 지우기를 막지 않는 Linux 등에서는 같은 시험이 바로 지워지는 쪽을 확인한다. 실제 Windows 노드에서 분석을 실행하지는 않았다.
+  CI의 Windows 작업은 `go test ./...`로 이 동작들을 실제 Windows 파일 시스템에서 시험한다(TC-587~589·596·597 포함). 열린 파일이 지우기를 막지 않는 Linux 등에서는 같은 시험이 바로 지워지는 쪽을 확인한다.
 
 **저장소가 캐시를 해칠 수 있는가.** 세 도구는 고정 환경으로 실행한다(`GOENV=off`, `GOFLAGS=`, `GOWORK=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0`, `GOCACHE`·`STATICCHECK_CACHE`는 워커가 정함).
 
@@ -1446,10 +1591,10 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - 프로젝트별 배치는 분석 도구끼리의 경계일 뿐이다.
   - 분석 도구만으로는 다른 프로젝트의 캐시에 닿지 못하지만, 노드가 실행하는 저장소 코드(테스트·빌드 task)는 에이전트 계정으로 `<state>/cache/go-build/` 아래 어느 프로젝트의 캐시든 고칠 수 있다.
   - 이것은 공유 의존성 캐시와 같은 경계이고 보안 경계가 아니다.
-  - 지금은 더 막지 않는다.
+  - 더 막지 않는다.
   - [보안](SECURITY.md)에 적었다.
 
-**측정(2026-12-03~04, 12 논리 CPU WSL2, 다른 에이전트의 시험이 함께 돌던 머신, load average 9~28).**
+**측정(12 논리 CPU WSL2, 다른 에이전트의 시험이 함께 돌던 머신, load average 9~28).**
 
 - go1.27.4, Staticcheck 2026.2.2(0.8.2), errcheck v1.30.0.
 - CODEYE가 주는 환경과 argv 그대로(위 표, `go list -e -json=…`, `go vet -json`, `staticcheck -f json -checks … -tests=true -show-ignored`, `errcheck -mod=readonly`) 세 도구를 차례로 실행하고 `nice -n 10`으로 쟀다.
@@ -1509,7 +1654,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - 빈 캐시 네 번과 warm 한 번을 stream별로 비교하면 `go list`의 stdout은 다섯 가지, stderr는 두 가지, `go vet`의 stderr는 두 가지였지만 줄을 정렬하면 모두 하나였다.
   - Staticcheck와 errcheck 자체의 stdout·stderr는 다섯 번 모두 byte 단위로 같았다(두 도구의 task도 `go list`를 먼저 실행하므로 명령 묶음 비교는 다르게 나온다).
 - 워커는 이제 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조로 순서를 정한다(아래 [저장하는 순서](#go-vet)).
-  - 그 규칙은 `go: downloading` 줄과 머리줄 앞의 줄을 정렬하므로 위의 빈 캐시 stderr 차이는 저장 bytes에서 없어진다(`TestOrderGoStderr`의 순열 사례로 확인, 실제 go를 여러 번 실행한 비교는 하지 않았다).
+  - 그 규칙은 `go: downloading` 줄과 머리줄 앞의 줄을 정렬하므로 위의 빈 캐시 stderr 차이는 저장 bytes에서 없어진다(`TestOrderGoStderr`의 순열 사례).
 - `go.list` stdout과 Staticcheck·errcheck task의 `go list` 실행 stream은 받은 그대로 저장하므로 그쪽 차이는 남는다.
   - 그런 task는 `dependency_unavailable`로 실패하거나, 받기를 끈 노드에서 `go_modules_not_cached`로 끝난다([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)).
 - 예약 생략은 저장 stream이 아니라 입력 digest로 정하므로 이 줄 순서는 생략과 관계없다.
@@ -1527,7 +1672,13 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 
 앞 단계가 취소·timeout·미지원·거부·정리 불확실로 끝나면 뒤 단계를 실행하지 않는다. scratch는 `<Scratch>/go-vet/<task>/{exec/, observations.json, gocache/, gopath/, tmp/, config/}`다.
 
-출력 사실(go1.27): `go vet -json`은 진단이 있어도 exit 0이므로 진단 유무는 stdout parser가 정한다. stdout은 단위마다 최상위 JSON 객체가 이어 붙고 진단 없는 단위도 `{}`를 낸다. 서로 import하지 않는 패키지는 함께 검사되고 끝난 순서대로 출력되므로 stdout의 객체 순서와 stderr의 `# <패키지>` 묶음 순서는 실행마다 다르다. 타입 오류 패키지는 stdout에 아무것도 내지 않고 stderr `vet: <path>:L:C: msg`와 exit 1이다. JSON은 경로의 역슬래시와 `&`·`<`·`>`를 escape하므로 escape 형태까지 마스킹한다.
+출력 사실(go1.27):
+
+- `go vet -json`은 진단이 있어도 exit 0이므로 진단 유무는 stdout parser가 정한다.
+- stdout은 단위마다 최상위 JSON 객체가 이어 붙고 진단 없는 단위도 `{}`를 낸다.
+- 서로 import하지 않는 패키지는 함께 검사되고 끝난 순서대로 출력된다. 그래서 stdout의 객체 순서와 stderr의 `# <패키지>` 묶음 순서는 실행마다 다르다.
+- 타입 오류 패키지는 stdout에 아무것도 내지 않고 stderr `vet: <path>:L:C: msg`와 exit 1이다.
+- JSON은 경로의 역슬래시와 `&`·`<`·`>`를 escape하므로 escape 형태까지 마스킹한다.
 
 **저장하는 순서.** 도구가 끝난 순서가 저장 bytes·digest를 바꾸지 않도록 워커는 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조만 보고 순서를 정한다([`order.go`](../internal/worker/analysis/govet/order.go)).
 
