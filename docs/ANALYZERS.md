@@ -2579,7 +2579,9 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 같은 실행에 없는 패키지가 있으면 공백이다.
 
 - **저장소 안 파일을 찾지 못한 import는 공백이 아니라 그 파일들의 한계다**([A180](DECISIONS.md)). tsc와 type-aware ESLint는 나머지 파일의 결과를 그대로 낸다.
-  - 대상: 파일 단위 TS2307(값 import)과 `./`·`../`로 시작하는 TS2882(부수효과 import)가 스냅샷 안을 가리키고 `node_modules`를 지나지 않는 경우다. 저장소가 빌드 때 만드는 파일(`generated/…`), 빌드 산출물(`dist`), 빠뜨린 파일이 여기에 든다. 자산 파일은 위의 자산 규칙이 먼저 가른다.
+  - 대상: 파일 단위 TS2307(값 import)과 `./`·`../`로 시작하는 TS2882(부수효과 import)가 스냅샷 안을 가리키고 `node_modules`를 지나지 않는 경우다.
+    - 저장소가 빌드 때 만드는 파일(`generated/…`), 빌드 산출물(`dist`), 빠뜨린 파일이 여기에 든다.
+    - 자산 파일은 아래 자산 규칙이 먼저 가른다.
   - 공백으로 남는 것: 패키지 지정자, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`), 같은 실행의 없는 패키지(TS2591 등)와 설정 오류.
   - 판단하지 않는 파일: import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다. 없는 모듈의 값은 `any`가 되고 `any`는 export를 따라 번진다. tsc 6.0.3에서 없는 모듈을 import한 파일과 그 파일의 export를 쓰는 파일(없는 모듈을 import하지 않는다) 둘 다 TS7006이 나고, type-aware ESLint는 둘 다 `no-unsafe-*`를 낸다.
   - 그 파일들의 결과는 보고서에 넣지 않는다. 원시 출력에 있다. 단위 상태는 `dependency_gap`이고 처리한 파일에서 뺀다. 작업은 `succeeded`이고 한계 `repository_imports_unresolved`가 있다.
@@ -2589,7 +2591,9 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 한계: 별칭이나 workspace 형제 패키지로 가져오는 파일은 따라가지 못한다. 닫힘은 상대 경로 문자열을 글자 그대로 읽어 주석 안의 import도 센다. 판단하지 않는 파일의 `any`와 무관한 결과도 함께 빠진다.
   - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
 - **저장소와 다른 컴파일러 판**([A163](DECISIONS.md)). 검사한 tsc가 저장소가 고정한 TypeScript 판 줄을 벗어나면, 그 작업의 진단을 참고로 접는다. tsc 작업에만 적용한다.
-  - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다. 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)이 먼저이고, 없으면 지정자가 허용하는 판이다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다).
+  - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다(`jsts.RepositoryTypeScript`). 자료로만 읽고 실행하지 않는다.
+    - 그 디렉터리의 lockfile이 하나로 정하는 판이 먼저다. `package-lock.json`의 `node_modules/typescript`, 또는 `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판일 때다.
+    - 그런 판이 없으면 지정자가 허용하는 판이다.
   - **지정자.** 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor가 없거나 `x`인 판은 major다(`^0.x`는 major.minor).
   - **판을 정하지 않는 값.** `>=5`, `^5 || ^6`, `*`, `latest` 같은 범위·태그, `workspace:`·별칭 지정자, 읽을 수 없거나 지나치게 긴 값.
   - **기록.** 검사한 tsc가 그 판 줄을 벗어날 때만 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다.
@@ -2601,7 +2605,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
     - Rust 도구 모음(`rust-toolchain.toml`)에는 같은 규칙이 없다.
 - **부수효과 import의 자산 파일은 공백이 아니다.** 스타일시트·이미지·글꼴 같은 자산을 바인딩 없이 import한 TS2882는 한계 `side_effect_asset_imports_unresolved` 하나로 남는다. 나머지 타입 진단은 보류하지 않는다([A141](DECISIONS.md)).
   - TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다.
-  - 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일의 메시지가 같다. 그래서 진단만으로는 가를 수 없다(실제 tsc로 확인했다).
+  - 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일의 메시지가 같다. 그래서 진단만으로는 가를 수 없다.
   - 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다.
   - 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 다음을 모두 만족하면 자산 import다.
     - 지정자가 `./`·`../`로 시작한다. `?`·`#` 뒤는 번들러의 몫이라 뺀다.
@@ -2609,10 +2613,11 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
     - 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니다.
   - 자산은 번들러가 읽는 파일이고 import는 타입을 더하지 않는다. 그래서 프로그램의 타입은 완전하다.
   - 이 진단은 공백도 관찰도 아니다. 원시 출력에는 그대로 있다.
-  - 다음은 공백으로 남는다. 패키지 지정자, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)다. 스냅샷에 없는 파일의 상대 경로는 저장소 안 import 규칙이 맡는다(다음 항목, [A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
+  - 다음은 공백으로 남는다. 패키지 지정자, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로와 `paths` 별칭이다.
+  - 스냅샷에 없는 파일의 상대 경로는 위의 저장소 안 import 규칙이 맡는다([A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
   - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
   - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
-- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
+- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과일 수 있다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
     - ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다.
@@ -2625,7 +2630,8 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다. `vite.config.ts`처럼 프로그램 밖 설정 파일에 ESLint가 내는 "not found in any of the provided project(s)"는 이 경우이며 한계 `files_outside_tsconfig_program`만 남기고 작업을 실패시키지 않는다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
-- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남고([A180](DECISIONS.md)), 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).
+- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다.
+- 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남는다([A180](DECISIONS.md)). 선언하지 않은 `@types`는 공백으로 남는다. 빌드는 하지 않는다.
 
 ### JS/TS 규칙 문맥과 억제
 
@@ -2636,7 +2642,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 | eslint-typed 관리 JS | `codeye-js-eslint-rejection-types` v1 | `overridden` | `[]` | `disabled` |
 | tsc | `codeye-ts-tsc` v1 | `honored` | 체인과 참조 체인 | `honored` |
 
-`selection`에는 plugin 버전(예: `@eslint/js@10.0.1 recommended`), 추가 규칙과 해당 범위, 끈 플래그를 적는다. plugin을 올리면 규칙 문맥이 바뀐다. [이전 ESLint 관찰 예시](../examples/observations-eslint.json)는 당시 v1 문맥으로 읽는다.
+`selection`에는 plugin 버전(예: `@eslint/js@10.0.1 recommended`), 추가 규칙과 해당 범위, 끈 플래그를 적는다. plugin을 올리면 규칙 문맥이 바뀐다. [ESLint 관찰 예시](../examples/observations-eslint.json)는 규칙 팩 v1 문맥의 예시다.
 
 - **밑줄로 시작하는 이름.** 저장소에 ESLint 설정이 없으면 밑줄로 시작하는 쓰지 않는 이름을 보고하지 않는다([A162](DECISIONS.md)).
   - 조건: 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없다.
@@ -2645,16 +2651,25 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 설정 여부는 manifest의 파일 이름과 `package.json`의 키로만 본다. 실행하지 않고, 보고서만 읽는 [저장소 설정 기록](#저장소-설정-기록)은 쓰지 않는다.
   - 저장소 설정이 있으면 권장 선택 그대로 둔다. 그 설정이 무엇을 골랐는지 실행하지 않고는 알 수 없기 때문이다.
   - 이 선택을 쓴 작업은 `selection`에 그 사실을 적는다.
-  - 이 변경으로 규칙 팩이 v3이 되었다. 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어 이전 실행과의 비교에서 같은 진단의 문장이 달라진다.
-- 기준선은 `.js`·`.jsx`·`.mjs`·`.cjs` 파일에 `prefer-promise-reject-errors`를 켠다. 전역 `Promise.reject(value)`와 전역 `new Promise`의 실행자에 전달된 거부 콜백을 직접 호출하는 코드에서 문자열·객체 리터럴처럼 구문상 `Error` 객체가 될 수 없는 인자를 경고한다. 오류의 메시지와 스택이 필요한 곳에서 실패 원인을 추적하는 데 영향을 준다. 인자가 없는 호출은 `allowEmptyReject=true`로 허용한다. 변수·함수 반환값·멤버 접근의 타입은 추론하지 않아, 예를 들어 HTTP 응답 본문에서 받은 문자열을 변수로 전달하면 이 규칙에서 경고가 없을 수 있다.
-- 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다. HTTP 응답 본문에서 받은 문자열이 해당한다. `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다. 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 AI 코드 검토의 보강 관찰 인용도 유효하다. 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
+  - 이 선택은 규칙 팩 v3에 들어 있다. 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙으므로 v3 전 실행과 비교하면 같은 진단의 문장이 다르다.
+- 기준선은 `.js`·`.jsx`·`.mjs`·`.cjs` 파일에 `prefer-promise-reject-errors`를 켠다.
+  - 대상은 전역 `Promise.reject(value)`와, 전역 `new Promise`의 실행자에 전달된 거부 콜백을 직접 호출하는 코드다.
+  - 문자열·객체 리터럴처럼 구문상 `Error` 객체가 될 수 없는 인자를 경고한다. 오류의 메시지와 스택이 필요한 곳에서 실패 원인을 추적하는 데 영향을 준다.
+  - 인자가 없는 호출은 `allowEmptyReject=true`로 허용한다.
+  - 변수·함수 반환값·멤버 접근의 타입은 추론하지 않는다. 예를 들어 HTTP 응답 본문에서 받은 문자열을 변수로 전달하면 이 규칙에서 경고가 없을 수 있다.
+- 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다.
+  - HTTP 응답 본문에서 받은 문자열이 해당한다.
+  - `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다.
+  - 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 AI 코드 검토의 보강 관찰 인용도 유효하다.
+  - 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
 
 - ESLint 억제 계열: `eslint-disable`·`-line`·`-next-line`·블록, `/* eslint rule: off */`(기록 없이 진단을 지움), `/* eslint rule: error */`(선택 밖 규칙을 켬), `/* eslint-env */`, cwd의 `eslint-suppressions.json`. `--no-inline-config`와 빈 관리 suppressions 파일이면 모두 꺼져 억제가 0건이므로 `disabled`다. 그 실행에서 억제 메시지가 하나라도 나오면 `source_suppressions_not_disabled`로 실패한다. 없는 `--suppressions-location` 파일은 exit 2다.
 - tsc의 `@ts-ignore`·`@ts-expect-error`·`@ts-nocheck`는 숨긴 진단을 보고하지 않으므로 `honored`다. 기준선 TS 규칙의 `@typescript-eslint/ban-ts-comment`가 이 주석을 볼 수 있다.
 
 ### JS/TS 엔진 중복
 
-- typescript-eslint recommended의 eslint-recommended는 tsc가 검사하는 core 규칙 22개를 TS 파일에서 끈다(constructor-super, getter-return, no-array-constructor, no-class-assign, no-const-assign, no-dupe-args, no-dupe-class-members, no-dupe-keys, no-func-assign, no-import-assign, no-new-native-nonconstructor, no-new-symbol, no-obj-calls, no-redeclare, no-setter-return, no-this-before-super, no-undef, no-unreachable, no-unsafe-negation, no-unused-expressions, no-unused-vars, no-with).
+- typescript-eslint recommended의 eslint-recommended는 tsc가 검사하는 core 규칙 22개를 TS 파일에서 끈다.
+  - 끄는 규칙: constructor-super, getter-return, no-array-constructor, no-class-assign, no-const-assign, no-dupe-args, no-dupe-class-members, no-dupe-keys, no-func-assign, no-import-assign, no-new-native-nonconstructor, no-new-symbol, no-obj-calls, no-redeclare, no-setter-return, no-this-before-super, no-undef, no-unreachable, no-unsafe-negation, no-unused-expressions, no-unused-vars, no-with.
 - tsc의 `noUnusedLocals`·`noUnusedParameters`·`noFallthroughCasesInSwitch`는 저장소 설정과 무관하게 끈다. 기준선의 `@typescript-eslint/no-unused-vars`·`no-fallthrough`가 같은 구성을 보고한다.
 - type-aware 규칙(`recommendedTypeCheckedOnly`)은 eslint-recommended를 빼서 기준선과 겹치지 않는다. async·경계 검사(no-floating-promises, no-misused-promises, require-await, no-unsafe-*)는 이 규칙이 맡는다.
 - TypeScript의 Promise 거부 사유는 기존 `@typescript-eslint/prefer-promise-reject-errors`로 tsconfig 프로그램 안에서 검사한다. 기준선에는 이 검사가 없으므로 타입 검사 작업을 계획할 수 없거나 타입 공백으로 작업이 실패하면 TS 파일에서 해당 진단을 얻을 수 없다.
@@ -2672,24 +2687,39 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 ### JS/TS 모듈 의존 규칙
 
-[dependency-cruiser](https://github.com/sverweij/dependency-cruiser/blob/main/doc/cli.md)는 전체 소스 범위에서 모듈 의존과 순환을 확인한다. 루트에 `.dependency-cruiser.json`이 있으면 선언된 JSON 규칙을 읽는다. 파일이 없으면 관리되는 순환 규칙을 사용한다. JavaScript·TypeScript 형식의 실행 가능한 설정과 webpack·resolver 등 프로젝트 모듈을 불러오는 옵션은 지원하지 않는다. 독립된 Node 도구 설치에 TypeScript가 있으면 TS 모듈도 읽을 수 있다.
+[dependency-cruiser](https://github.com/sverweij/dependency-cruiser/blob/main/doc/cli.md)는 전체 소스 범위에서 모듈 의존과 순환을 확인한다.
 
-Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다. 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다. 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다. JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다. 규칙 결과는 도구의 JSON으로 읽으며 선택 소스에서 유일한 import 위치를 확인할 때 근거로 연결한다.
+- 루트에 `.dependency-cruiser.json`이 있으면 선언된 JSON 규칙을 읽는다. 파일이 없으면 관리되는 순환 규칙을 사용한다.
+- JavaScript·TypeScript 형식의 실행 가능한 설정과 webpack·resolver 등 프로젝트 모듈을 불러오는 옵션은 지원하지 않는다.
+- 독립된 Node 도구 설치에 TypeScript가 있으면 TS 모듈도 읽을 수 있다.
 
-- **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다. 이 항목을 소스로 읽어 출력 전체를 `output_unparsed`로 버리던 결함을 고쳤다.
-- **반복 항목.** dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다.
-- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다.
+- Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다.
+- 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다.
+- 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다.
+- JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다.
+- 규칙 결과는 도구의 JSON으로 읽는다. 선택 소스에서 유일한 import 위치를 확인하면 근거로 연결한다.
+
+- **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다.
+- **반복 항목.** dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다.
+- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 `output_unparsed`다.
 - 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다.
 - 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
 
-- **관리 순환 규칙**([A160](DECISIONS.md)). 저장소 규칙이 없을 때의 규칙 `no-circular-dependencies`는 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`로 정적 import로 닫히는 순환만 보고한다(선택 `no-circular-dependencies:static-imports`). 지연 `import()`로만 닫히는 순환(코드 분할 경계)은 보고하지 않는다. 18.8.0으로 측정하니 지연 import가 같이 있어도 정적 순환은 그 순환의 다른 간선으로 보고된다.
-- **순환 하나에 관찰 하나.** dependency-cruiser는 같은 순환을 간선마다 다시 보고한다. `cycle`이 있는 위반은 규칙과, 가장 작은 경로에서 시작하도록 돌린 경로로 묶어 하나만 관찰로 남기고(`dependency_cycle_repeats_merged`로 센다), 그 모듈이 다음 모듈을 import한 줄에 놓는다. 문구는 `Dependency rule violated: <규칙> (cycle: a.js -> b.js -> a.js)`다(32개를 넘으면 앞 32개와 모듈 수). 저장소가 선언한 순환 규칙에도 같다.
+- **관리 순환 규칙**([A160](DECISIONS.md)).
+  - 저장소 규칙이 없을 때의 규칙 `no-circular-dependencies`는 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`로 정적 import로 닫히는 순환만 보고한다. 선택에는 `no-circular-dependencies:static-imports`로 적는다.
+  - 지연 `import()`로만 닫히는 순환(코드 분할 경계)은 보고하지 않는다.
+  - 18.8.0에서는 지연 import가 같이 있어도 정적 순환은 그 순환의 다른 간선으로 보고된다.
+- **순환 하나에 관찰 하나.** dependency-cruiser는 같은 순환을 간선마다 다시 보고한다.
+  - `cycle`이 있는 위반은 규칙과, 가장 작은 경로에서 시작하도록 돌린 경로로 묶어 하나만 관찰로 남긴다. 합친 수는 `dependency_cycle_repeats_merged`로 센다.
+  - 관찰은 그 모듈이 다음 모듈을 import한 줄에 놓는다.
+  - 문구는 `Dependency rule violated: <규칙> (cycle: a.js -> b.js -> a.js)`다. 모듈이 32개를 넘으면 앞 32개와 모듈 수를 적는다.
+  - 저장소가 선언한 순환 규칙에도 같다.
 
-실제 18.8.0으로 정상·순환·실행 가능한 설정 제외, 외부 패키지 import, core·미해석 대상 금지 규칙을 확인했다. [분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
+[분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
 
 ## Rust 팩
 
-cargo check(기준)와 clippy(추가 깊이)는 build script(`build.rs`), proc macro, 저장소 Cargo 설정을 사용할 수 있어 `RepositoryCode=true`다. [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 적용한다. 기준 분석이 허가 문제로 `unsupported`이면 보고서는 `partial`(`required_task_not_succeeded`)이다.
+cargo check(기준)와 clippy(추가 깊이)는 build script `build.rs`, proc macro, 저장소 Cargo 설정을 사용할 수 있어 `RepositoryCode=true`다. [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 적용한다. 기준 분석이 허가 문제로 `unsupported`이면 보고서는 `partial`(`required_task_not_succeeded`)이다.
 
 README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [AI 코드 검토](REVIEW.md#문서-발췌documents)는 Cargo를 실행하지 않는다. 빌드 구성에서 rustdoc 참조를 검사하는 `cargo-doc`은 [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)에서 다룬다.
 
@@ -2720,10 +2750,18 @@ README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [AI
 
 ### 저장소 Cargo 설정과 features·target
 
-cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.cargo/config`)을 읽는다. 모듈 디렉터리와 스냅샷 안 조상, 작업 사본 위의 디렉터리들(노드 data·scratch와 그 조상), `CARGO_HOME`(빈 scratch)이다. clippy의 `clippy.toml`도 조상에서 읽는다.
+cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.cargo/config`)을 읽는다.
 
-- 환경이 설정 파일보다 우선하는 키만 고정한다. `CARGO_TARGET_DIR`은 `build.target-dir`보다, `CARGO_BUILD_TARGET`은 `build.target`보다, 빈 `RUSTC_WRAPPER`는 `build.rustc-wrapper`보다 앞선다. 그래서 target은 항상 host, wrapper는 항상 없음이다(`host_target_only`, `rustc_wrapper_overridden`).
-- **features와 target은 기본 feature와 host target 하나다**(`default_features_only`, `host_target_only`). `--all-features`는 쓰지 않는다. 서로 배타적인 feature와 선택 의존성이 오프라인에서 구해지지 않는 경우가 흔하기 때문이다. 다른 조합·교차 target은 계획하지 않는다. 명시 `--target`이면 cargo 문서상 `rustflags`가 build script·proc macro에 적용되지 않으므로, 그 부분에 `rustflags`가 필요한 저장소는 다르게 빌드될 수 있다.
+- 읽는 곳은 모듈 디렉터리와 스냅샷 안 조상, 작업 사본 위의 디렉터리들(노드 data·scratch와 그 조상), 빈 scratch인 `CARGO_HOME`이다.
+- clippy의 `clippy.toml`도 조상에서 읽는다.
+
+- 환경이 설정 파일보다 우선하는 키만 고정한다.
+  - `CARGO_TARGET_DIR`은 `build.target-dir`보다, `CARGO_BUILD_TARGET`은 `build.target`보다, 빈 `RUSTC_WRAPPER`는 `build.rustc-wrapper`보다 앞선다.
+  - 그래서 target은 항상 host, wrapper는 항상 없음이다(`host_target_only`, `rustc_wrapper_overridden`).
+- **features와 target은 기본 feature와 host target 하나다**(`default_features_only`, `host_target_only`).
+  - `--all-features`는 쓰지 않는다. 서로 배타적인 feature와 선택 의존성이 오프라인에서 구해지지 않는 경우가 흔하기 때문이다.
+  - 다른 조합·교차 target은 계획하지 않는다.
+  - 명시 `--target`이면 cargo 문서상 `rustflags`가 build script·proc macro에 적용되지 않는다. 그래서 그 부분에 `rustflags`가 필요한 저장소는 다르게 빌드될 수 있다.
 - 그 밖의 설정(`rustflags`, `[env]`, `[alias]`, `[lints]`, profile)은 저장소 것을 따르고 규칙 문맥에 기록한다.
 
 ### 링커와 `--toolchain-path`
@@ -2732,7 +2770,7 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 - 분석기 생성 시 한 번 `--toolchain-path`의 절대 디렉터리에서 실행 가능한 `cc`를 찾아 그 절대 경로를 host linker 변수로 준다.
 - build script는 링크된 뒤 실행되면서 다시 C 도구를 이름으로 찾는다(`cc` crate는 `cc`·`ar`를, 어셈블러가 필요하면 `as`를 부른다).
   - 그래서 cargo check·clippy·rustdoc의 자식 PATH는 toolchain 디렉터리 뒤에 `--toolchain-path`의 디렉터리를 붙이고 `build_scripts_used_toolchain_path`를 남긴다([도구 경로](#도구-경로)).
-  - 이 PATH가 없으면 C 코드를 빌드하는 build script가 있는 crate가 모두 `build_script_failed`였다.
+  - 이 PATH가 없으면 C 코드를 빌드하는 build script가 있는 crate가 모두 `build_script_failed`가 된다.
 - 찾지 못하면 링크가 필요한 작업만 `failed`/`linker_unavailable`(configuration_error)이고 build script·proc macro가 없는 crate는 그대로 분석된다.
 - 사용하면 `linker_from_toolchain_path`를 남긴다.
 - 이 `cc`는 버전을 식별하지 않는다.
@@ -2742,7 +2780,9 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 
 - 의존성 받기가 없으면 `CARGO_HOME`은 scratch의 빈 디렉터리이고 cargo는 오프라인에서도 여기에 캐시를 쓴다.
 - 운영자 레지스트리 캐시를 주는 방식은 없다.
-- 의존성은 (1) 경로 의존성, (2) 저장소가 `cargo vendor`로 둔 소스와 그 source replacement 설정(`[source.crates-io] replace-with`)으로만 구한다.
+- 의존성은 다음으로만 구한다.
+  - 경로 의존성.
+  - 저장소가 `cargo vendor`로 둔 소스와 그 source replacement 설정 `[source.crates-io] replace-with`.
 - `deps.rust`가 받았으면 그 `CARGO_HOME`을 쓴다([Rust 의존성 받기](#rust-의존성-받기)).
 - 스냅샷 안 디렉터리로의 source replacement는 자료로 허용한다.
 - 저장소의 `[registries]`·`[net]`·`[http]`가 네트워크를 가리켜도 `--offline`과 `CARGO_NET_OFFLINE=true`가 막는다.
@@ -2751,10 +2791,16 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 
 ### Rust 계획
 
-- 모듈은 상위 디렉터리에 `Cargo.toml`이 없는 `Cargo.toml`의 디렉터리다(가장 바깥 판단은 조상의 `Cargo.toml` 유무). 가상 workspace와 멤버는 한 모듈이고 `--workspace`로 한 번에 실행한다. 멤버는 `coverage.units`(crate)로 보인다. `vendor`·`node_modules`·`target`도 제외한다.
+- 모듈은 상위 디렉터리에 `Cargo.toml`이 없는 `Cargo.toml`의 디렉터리다. 가장 바깥인지는 조상의 `Cargo.toml` 유무로 판단한다.
+  - 가상 workspace와 멤버는 한 모듈이고 `--workspace`로 한 번에 실행한다. 멤버는 `coverage.units`(crate)로 보인다.
+  - `vendor`·`node_modules`·`target`도 제외한다.
 - 멤버가 아닌 중첩 crate는 빌드에 들어가지 않는다. 실행 뒤 처리 파일과 범위 파일의 차이가 `files_unlisted`와 `rust_files_not_compiled`로 보이며 깨끗한 것으로 세지 않는다.
-- 경로 범위는 범위와 겹치는 모듈의 작업만 만든다. cargo는 패키지 단위로만 범위를 줄이므로 모듈 전체를 컴파일하되 범위 밖 진단은 버리고 `observations_outside_scope_omitted`를 남긴다. 처리 파일과 `files_in_scope`도 범위 안만 센다.
-- 범위에 `.rs`가 있는데 모듈이 없으면 `cargo-check` 자리 작업 하나(필수, `RepositoryCode=false`)가 `unsupported`(`cargo_manifest_missing` 또는 `scope_has_no_cargo_package`)로 끝난다. `RepositoryCode=false`인 이유는 허가 사유가 진짜 사유를 가리지 않게 하기 위해서다. clippy는 이 경우 아무것도 계획하지 않는다.
+- 경로 범위는 범위와 겹치는 모듈의 작업만 만든다.
+  - cargo는 패키지 단위로만 범위를 줄이므로 모듈 전체를 컴파일한다. 범위 밖 진단은 버리고 `observations_outside_scope_omitted`를 남긴다.
+  - 처리 파일과 `files_in_scope`도 범위 안만 센다.
+- 범위에 `.rs`가 있는데 모듈이 없으면 `cargo-check` 자리 작업 하나(필수, `RepositoryCode=false`)가 `unsupported`(`cargo_manifest_missing` 또는 `scope_has_no_cargo_package`)로 끝난다.
+  - `RepositoryCode=false`인 이유는 허가 사유가 진짜 사유를 가리지 않게 하기 위해서다.
+  - clippy는 이 경우 아무것도 계획하지 않는다.
 
 ### Rust 실행과 lint 수준
 
@@ -2763,22 +2809,35 @@ cargo check --offline --locked --message-format=json --workspace --all-targets
 cargo-clippy clippy --offline --locked --message-format=json --workspace --all-targets -- --cap-lints warn -W clippy::undocumented_unsafe_blocks -W clippy::multiple_unsafe_ops_per_block -W clippy::panic_in_result_fn -W clippy::unwrap_in_result -W clippy::todo -W clippy::unimplemented
 ```
 
-- 실행 순서는 `rustc.version`(`rustc -vV`) → `cargo.version` → (clippy: `clippy.version`) → `cargo.check` 또는 `clippy.check`다(아래 재실행이 있으면 그 뒤 `cargo.check.targets`·`clippy.check.targets`). 모듈 `Cargo.toml`은 실행 전에 manifest SHA-256과 대조한다.
+- 실행 순서는 `rustc.version`(`rustc -vV`) → `cargo.version` → `clippy.version`(clippy만) → `cargo.check` 또는 `clippy.check`다.
+  - 아래 재실행이 있으면 그 뒤에 `cargo.check.targets`·`clippy.check.targets`가 온다.
+  - 모듈 `Cargo.toml`은 실행 전에 manifest SHA-256과 대조한다.
 - `--all-targets`는 라이브러리, 바이너리, 통합 시험, 예제, 벤치, 단위 시험 하니스를 모두 검사한다. 개발 의존성도 오프라인으로 구해져야 한다. 같은 소스가 두 번 컴파일되어 같은 진단이 두 번 나오므로 코드·수준·위치·메시지가 같은 진단은 합치고 `duplicate_diagnostics_merged`를 남긴다.
 - **시험·벤치·예제 대상만 컴파일되지 않으면 그 종류를 빼고 다시 실행한다.**
-  - 첫 실행이 exit 101로 끝났고, stdout을 끝까지 읽었고, lint가 아닌 컴파일 오류가 모두 대상 종류 `test`·`bench`·`example`인 대상에서 났고, stderr가 의존성·lockfile·linker·build script·toolchain 같은 다른 원인을 말하지 않으면, 실패한 종류만 뺀 대상 플래그(`--lib --bins --tests --benches --examples` 중 남은 것)로 한 번 더 실행한다.
-  - 안정 toolchain에서 `#![feature]`를 쓰는 nightly 전용 벤치(E0554)가 실제 프로젝트에서 잰 경우다.
+  - 조건은 다음이 모두 맞는 것이다.
+    - 첫 실행이 exit 101로 끝났고 stdout을 끝까지 읽었다.
+    - lint가 아닌 컴파일 오류가 모두 대상 종류 `test`·`bench`·`example`인 대상에서 났다.
+    - stderr가 의존성·lockfile·linker·build script·toolchain 같은 다른 원인을 말하지 않는다.
+  - 그러면 실패한 종류만 뺀 대상 플래그(`--lib --bins --tests --benches --examples` 중 남은 것)로 한 번 더 실행한다.
+  - 예: 안정 toolchain에서 `#![feature]`를 쓰는 nightly 전용 벤치(E0554).
   - 재실행은 새 `CARGO_TARGET_DIR`을 쓴다.
     - 실패한 대상이 남긴 dep-info가 처리 파일로 읽히지 않게 하기 위해서다.
-  - 결과는 재실행의 판정이고 한계 `failing_target_kinds_excluded`, `target.properties.excluded_target_kinds`(뺀 종류)·`targets`(남은 선택), 선택(`rule_pack.selection`)에는 `--all-targets` 대신 남은 플래그를 적는다.
+  - 결과는 재실행의 판정이다.
+    - 한계 `failing_target_kinds_excluded`를 남긴다.
+    - `target.properties.excluded_target_kinds`에 뺀 종류, `targets`에 남은 선택을 적는다.
+    - `rule_pack.selection`에는 `--all-targets` 대신 남은 플래그를 적는다.
   - 뺀 대상의 소스는 처리 파일이 아니어서 `rust_files_not_compiled`로 보인다.
   - `--tests`를 빼면 라이브러리의 `#[cfg(test)]` 코드도 검사하지 않는다.
   - 첫 실행의 원시 stream은 실행 기록으로 남는다.
-  - 오류가 하나라도 배포 대상(lib·bin·build script·proc macro)에 있으면 재실행하지 않고 전처럼 `package_errors`다.
+  - 오류가 하나라도 배포 대상(lib·bin·build script·proc macro)에 있으면 재실행하지 않고 `package_errors`다.
   - [A69](DECISIONS.md)
 - **clippy는 `cargo-clippy clippy`로 직접 실행한다.** `cargo clippy`는 외부 하위 명령이라 저장소 `[alias] clippy = ...`가 가릴 수 있다. 내장 명령 `check`는 alias로 가릴 수 없다.
 - **rustc 진단 중복 제거.** clippy는 rustc 진단도 함께 내므로 clippy 작업은 코드가 `clippy::`로 시작하는 진단만 남긴다(`rustc_diagnostics_excluded`). clippy 출력의 rustc 진단 집합은 cargo check 관찰 집합과 같다.
-- **deny lint.** deny가 기본인 lint(rustc `overflowing_literals`, clippy correctness 그룹)가 있으면 exit 101이고 의존 crate가 컴파일되지 않는다. cargo check에서 lint 이름 코드의 `error`는 관찰(`raw_severity=error`)로 남기되 작업은 `failed`/`lints_denied`이고 처리 파일은 주장하지 않는다. 저장소가 `-D warnings`나 `#![deny(warnings)]`를 쓰면 경고가 있는 한 cargo check는 실패한다. clippy는 `--cap-lints warn`으로 수준을 낮춰 correctness lint가 실패한 작업에 갇히지 않게 한다(`cap_lints_warn`).
+- **deny lint.**
+  - deny가 기본인 lint(rustc `overflowing_literals`, clippy correctness 그룹)가 있으면 exit 101이고 의존 crate가 컴파일되지 않는다.
+  - cargo check에서 lint 이름 코드의 `error`는 관찰(`raw_severity=error`)로 남긴다. 작업은 `failed`/`lints_denied`이고 처리 파일은 주장하지 않는다.
+  - 저장소가 `-D warnings`나 `#![deny(warnings)]`를 쓰면 경고가 있는 한 cargo check는 실패한다.
+  - clippy는 `--cap-lints warn`으로 수준을 낮춰 correctness lint가 실패한 작업에 갇히지 않게 한다(`cap_lints_warn`).
 
 ### unsafe·panic lint
 
