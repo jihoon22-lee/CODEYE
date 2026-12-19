@@ -2090,14 +2090,22 @@ cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_co
 
 ### clang-tidy
 
-1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다. 예: Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`. 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
+1. `clang-tidy --version` → `LLVM version 23.1.5`.
+   - 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다. 예: Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`.
+   - 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다.
+   - 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
 2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`.
    - `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다.
    - inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키다. 그보다 앞선 판에는 빼고 준다.
    - 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다. 18.1.3이 그렇고 19.1.1은 받는다.
    - 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못한다. 그래서 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
 
-결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다. `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다. 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않고 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`). stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적되고 `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다. 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
+결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다.
+
+- `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다.
+- 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않는다. 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`).
+- stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적된다. `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다.
+- 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
 
 | 관측 | 결과 |
 |---|---|
@@ -2116,16 +2124,16 @@ cppcheck CTU와 clang-tidy CSA는 한 실행 안의 단위만 본다. clang-tidy
 
 ### GCC 파일 디스크립터 검사
 
-GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 실기 시험은 Linux의 13.4.0과 15.2.0에서 한 C 번역 단위씩 실행했다. `.c` 파일이 compile DB에서 C++이나 헤더 언어로 지정되면 제외한다. compile DB가 없으면 `unsupported / compile_db_missing`이다.
+GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 한 C 번역 단위씩 실행한다. `.c` 파일이 compile DB에서 C++이나 헤더 언어로 지정되면 제외한다. compile DB가 없으면 `unsupported / compile_db_missing`이다.
 
 - 설정한 GCC에 정제한 컴파일 인자와 `-fanalyzer -Wanalyzer-too-complex -fdiagnostics-format=json -fdiagnostics-column-unit=byte -fdiagnostics-color=never -fdiagnostics-show-option -S -o /dev/null` 및 작업 사본 파일의 절대 경로를 준다. `-S`의 컴파일러 프런트엔드는 실행되며 어셈블리 출력은 버린다. 프로젝트의 빌드 스크립트·컴파일러 wrapper·플러그인·응답 파일은 사용하지 않는다. 컴파일러 환경변수는 전달하지 않는다.
-- 파일 디스크립터의 접근 모드·유형·상태 오류, 중복 닫기, 누수, 닫힌 디스크립터 사용, 확인하지 않은 디스크립터 사용 등 `-Wanalyzer-fd-*` 일곱 규칙만 게시한다. 다른 GCC 경고는 발견 수에서 제외한다. 닫은 디스크립터를 읽은 합성 예제는 GCC에서 보고하고, 같은 입력을 기본 검사로 실행한 clang-tidy 21.1.8과 cppcheck 2.22.0은 이 진단을 보고하지 않았다. [실측 관찰 예시](../examples/observations-gcc-analyzer.json)
+- 파일 디스크립터의 접근 모드·유형·상태 오류, 중복 닫기, 누수, 닫힌 디스크립터 사용, 확인하지 않은 디스크립터 사용 등 `-Wanalyzer-fd-*` 일곱 규칙만 게시한다. 다른 GCC 경고는 발견 수에서 제외한다. 닫은 디스크립터를 읽은 합성 예제를 GCC는 보고하고, 같은 입력을 기본 검사로 실행한 clang-tidy 21.1.8과 cppcheck 2.22.0은 보고하지 않는다. [관찰 예시](../examples/observations-gcc-analyzer.json)
 - 경고가 있어도 종료 코드 0이며 정상 예제는 게시할 경고가 없다. 실패한 단위, 시간 초과, 잘리거나 파싱할 수 없는 진단은 실패 또는 미완료 범위로 남긴다. 종료 코드가 성공한 단위의 분석 내용이 남을 수 있어도 실패한 작업 전체는 처리 완료로 기록하지 않는다.
 - **복잡도 한도는 그 단위의 한계다.** GCC가 `-Wanalyzer-too-complex`로 한 단위의 경로 탐색을 일부 멈추면 그 단위는 `partial_too_complex`다.
   - 그 단위에서 찾은 진단은 남지만 처리 파일이 아니다.
   - 끝까지 분석한 단위가 하나라도 있으면 작업은 성공하고 한계 `gcc_analyzer_too_complex`와 `target.properties.units_too_complex`(한도에 걸린 단위 수)를 남긴다.
   - 모든 단위가 한도에 걸리면 끝까지 분석한 것이 없으므로 `failed / gcc_analyzer_too_complex`다.
-  - 다른 단위의 컴파일 실패·시간 초과·출력 오류는 전과 같이 작업을 실패시키고 그 사유가 앞선다.
+  - 다른 단위의 컴파일 실패·시간 초과·출력 오류는 작업을 실패시키고 그 사유가 앞선다.
   - 탐색 한도(`--param analyzer-*`, `-fanalyzer-call-summaries`)는 GCC 기본값 그대로다.
   - [A67](DECISIONS.md)
 - 저장 stderr는 작업 사본에 위치를 확인한 진단의 구조화된 원문만 사용한다. 기본 진단과 상태 전이의 위치는 스냅샷 해시·줄 및 저장된 JSON의 바이트 범위에 연결한다. 컴파일 DB digest와 소스 안 억제 상태를 함께 기록한다. [GCC 13 정적 분석 옵션](https://gcc.gnu.org/onlinedocs/gcc-13.4.0/gcc/Static-Analyzer-Options.html)
@@ -2171,7 +2179,7 @@ compile DB가 바뀌면 설정 digest가 바뀌어 이전 run과 `rule_context_c
 | clang-tidy | `deadcode` | maintainability |
 | clang-tidy | 나머지 | correctness |
 
-Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 없어 `style` 그룹을 실행한다. 값이 사용되기 전에 같은 필드를 다시 쓰는 진단은 두 대입 위치와 함께 관찰로 남긴다. 나머지 style 결과는 원시 XML과 종료 코드 판단에 남고 관찰·발견 수에서는 제외한다. C 구조체의 연속 대입, 앞 대입을 지운 수정본, 두 대입 사이에 값을 읽는 대조군, 다른 style만 나온 파일을 실제 도구와 재생 시험으로 확인한다.
+Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 없어 `style` 그룹을 실행한다. 값이 사용되기 전에 같은 필드를 다시 쓰는 진단은 두 대입 위치와 함께 관찰로 남긴다. 나머지 style 결과는 원시 XML과 종료 코드 판단에 남고 관찰·발견 수에서는 제외한다.
 
 ### 번역 단위 범위와 생성 헤더
 
@@ -2201,7 +2209,10 @@ Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 �
 
 ### C/C++ 엔진 중복
 
-cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 실행)는 서로 감싸지 않으므로 둘 다 실행한다. 기준 분석기가 같은 줄에서 함께 보고한 것만 보고한 clang-tidy 검사와, clang-tidy 안에서 bugprone 검사와 같은 것만 보고한 Analyzer 검사는 뺐다(`fixtures/cpp/overlap/`에서 측정).
+cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 실행)는 서로 감싸지 않으므로 둘 다 실행한다. 다음 검사는 뺀다. 근거 fixture는 `fixtures/cpp/overlap/`이다.
+
+- 기준 분석기가 같은 줄에서 함께 보고한 것만 보고한 clang-tidy 검사.
+- clang-tidy 안에서 bugprone 검사와 같은 것만 보고한 Analyzer 검사.
 
 | 제외한 clang-tidy 검사 | 같은 구성을 보고한 검사 |
 |---|---|
@@ -2228,11 +2239,15 @@ cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 
 
 ## Python 팩
 
-ruff(기준), mypy·pyright(타입 검사, 서로 대안), bandit(보안)이다. 결정은 A25([결정](DECISIONS.md))다. 모든 task는 `RepositoryCode=false`다. 어떤 도구도 프로젝트의 interpreter·venv·plugin·설정 프로그램을 실행하지 않는다.
+ruff가 기준이고 mypy·pyright는 서로 대안인 타입 검사, bandit은 보안 검사다. 결정은 [A25](DECISIONS.md)다. 모든 task는 `RepositoryCode=false`다. 어떤 도구도 프로젝트의 interpreter·venv·plugin·설정 프로그램을 실행하지 않는다.
 
 Sphinx·Markdown에서 Python docstring, 함수 구현과 테스트 단언을 잇는 스냅샷 탐색은 [AI 코드 검토](REVIEW.md#문서-발췌documents)에서 수행한다. 이 탐색은 팩의 정적 도구 결과에 합산하지 않는다.
 
-- **기준이 ruff인 이유.** 단일 정적 바이너리라 Python interpreter도 node도 필요 없다. `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다. 선택 규칙(pyflakes·bugbear·오류 흐름)은 파일 단위라 의존성 설치 없이 결과가 안정적이다. ruff만 있는 노드도 deep-review를 광고한다.
+- **기준이 ruff인 이유.**
+  - 단일 정적 바이너리라 Python interpreter도 node도 필요 없다.
+  - `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다.
+  - 선택 규칙(pyflakes·bugbear·오류 흐름)은 파일 단위라 의존성 설치 없이 결과가 안정적이다.
+  - ruff만 있는 노드도 deep-review를 광고한다.
 - **모듈.** `pyproject.toml`·`setup.cfg`·`.python-version`·`requirements*.txt`가 있는 디렉터리다.
   - 모듈마다 도구별 task를 계획한다.
   - 숨김 디렉터리·숨김 파일·`__pycache__`·`__pypackages__`·`node_modules`·`site-packages`·`testdata`·`vendor`·`venv`는 분석하지 않는다.
@@ -2293,7 +2308,9 @@ env.discover와 같은 규칙으로 모듈 선언에서 읽는다. 순서는 `py
 
 - 작업에 `tool_options`가 있고 저장소의 mypy 설정이 어딘가에서 그 본문을 검사하지 않으면, 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행을 한 번 더 한다.
 - 이 실행에 없는 결과는 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 보고서는 그 모듈의 저장소 설정이 `check_untyped_defs`를 켜지 않았으면 이 결과를 참고 "추가 검사"로 접는다.
-- 이 실행은 작업의 남은 시간을 나눠 쓰고, 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로, 시간 초과·잘린 출력·정리 불확실로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 오류 코드로 끝나면 아무것도 표시하지 않고 작업은 그대로다.
+- 이 실행은 작업의 남은 시간을 나눠 쓴다. 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다.
+- 성공한 작업의 실행은 모두 깨끗이 끝나야 한다. 그래서 시간 초과·잘린 출력·정리 불확실로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다.
+- 오류 코드로 끝나면 아무것도 표시하지 않고 작업은 그대로다.
 - 옵션을 뺀 실행은 옵션을 켠 실행에 없는 결과를 내지 않았다(mypy 2.4.1, 다섯 프로젝트).
 
 ### Python 엔진 중복
@@ -2326,8 +2343,14 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 
 ### Python 입력 보호
 
-- 도구가 보고한 파일이 작업 사본 밖으로 풀리면(절대 경로, `..`) 그 관찰과 tool error를 메시지째 버리고 개수만 `diagnostics_outside_workspace_dropped`로 남긴다. 처리 파일로 세지 않는다. 원시 stdout artifact에는 도구가 낸 그대로 남는다(executor 경로 마스킹은 적용).
-- 수집 stream에 소스 줄을 두지 않는다. ruff는 fix edit에 원본 소스를 옮기므로 `--unfixable ALL`로 비운다. bandit JSON은 `code`에 소스 줄을 담으므로 scratch 파일(`-o`)로만 쓰고 관찰은 소스 줄이 없는 CSV stream에서 읽는다. mypy `-O json`, pyright `--outputjson`에는 소스 줄이 없다. pyright 메시지는 문자열 literal 타입을 값째 적으며 이 팩은 메시지를 가리지 않는다.
+- 도구가 보고한 파일이 작업 사본 밖으로 풀리면(절대 경로, `..`) 그 관찰과 tool error를 메시지째 버린다.
+  - 개수만 `diagnostics_outside_workspace_dropped`로 남기고 처리 파일로 세지 않는다.
+  - 원시 stdout artifact에는 도구가 낸 그대로 남는다. executor 경로 마스킹은 적용한다.
+- 수집 stream에 소스 줄을 두지 않는다.
+  - ruff는 fix edit에 원본 소스를 옮기므로 `--unfixable ALL`로 비운다.
+  - bandit JSON은 `code`에 소스 줄을 담으므로 scratch 파일(`-o`)로만 쓴다. 관찰은 소스 줄이 없는 CSV stream에서 읽는다.
+  - mypy `-O json`, pyright `--outputjson`에는 소스 줄이 없다.
+  - pyright 메시지는 문자열 literal 타입을 값째 적으며 이 팩은 메시지를 가리지 않는다.
 - ruff·bandit 대상은 `--` 뒤에 두고 `.`이 아니면 `./`를 붙인다. mypy `@` 파일 목록의 각 줄과 pyright stdin 목록도 `./`로 시작한다.
 
 ### import·stub 공백
@@ -2336,10 +2359,10 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
   - 같은 attempt의 `deps.python` 기록이 쓸 수 있으면 그 트리를 읽는다([Python 의존성 받기](#python-의존성-받기)).
 - 해결되지 않은 import는 결함이 아니라 범위 공백이다.
   - 두 검사기 모두 해결되지 않은 모듈을 `Any`로 다루지만 후속 오류가 없지는 않다.
-  - 해결되지 않은 decorator가 만드는 생성자를 모르면 그 호출이 오류가 된다(attrs 클래스의 `call-arg`·`reportCallIssue`, 실측).
+  - 해결되지 않은 decorator가 만드는 생성자를 모르면 그 호출이 오류가 된다(attrs 클래스의 `call-arg`·`reportCallIssue`).
   - 후속 오류를 따로 거르지 않으므로 받기를 켜는 것이 해결책이다.
 - 받은 트리가 없으면 타입 검사기 task에 `third_party_packages_not_installed`가 붙고, 있으면 `third_party_packages_prepared`(일부만 받았으면 `third_party_packages_partially_prepared`)다.
-- 프로젝트 venv를 쓰는 방식은 저장소 코드 실행이라 두지 않았다.
+- 프로젝트 venv를 쓰는 방식은 저장소 코드 실행이라 두지 않는다.
 
 | 도구 | 진단 | coverage 단위 | 제약 |
 |---|---|---|---|
@@ -2364,27 +2387,38 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 | bandit | 두 실행 모두 0 + 결과 없음 / 1 + 결과 | 성공. 처리 파일은 scratch JSON `metrics`에서 `errors` 파일을 뺀 `.py` |
 | bandit | 결과와 어긋남 / 2 | `exit_status_mismatch` / `bandit_failed` |
 
-- 구문 오류(ruff `invalid-syntax`·`E999`·`E902`, mypy `syntax`, pyright 규칙 없는 오류, bandit `errors` 항목)가 난 파일은 `syntax_error` 단위로 세고 처리 파일에서 빼며 제약 `unparsable_files_not_analyzed`를 남긴다. 나머지 파일의 결과로 작업은 성공한다. 위치가 있는 구문 오류는 파일마다 첫 하나가 관찰이다(ruff·mypy는 그 규칙, pyright는 `syntax`). 줄 끝을 넘는 열은 줄 끝으로 맞춘다. bandit은 위치를 주지 않아 관찰이 없다. 네 도구 모두 그 파일 이름을 대상 속성 `unparsable_files`(정렬, 쉼표 구분, 256바이트를 넘는 나머지는 `+N more`)에 적는다.
+- 구문 오류가 난 파일은 `syntax_error` 단위로 세고 처리 파일에서 빼며 제약 `unparsable_files_not_analyzed`를 남긴다. 나머지 파일의 결과로 작업은 성공한다.
+  - 구문 오류는 ruff `invalid-syntax`·`E999`·`E902`, mypy `syntax`, pyright 규칙 없는 오류, bandit `errors` 항목이다.
+  - 위치가 있는 구문 오류는 파일마다 첫 하나가 관찰이다. ruff·mypy는 그 규칙, pyright는 `syntax`다. 줄 끝을 넘는 열은 줄 끝으로 맞춘다.
+  - bandit은 위치를 주지 않아 관찰이 없다.
+  - 네 도구 모두 그 파일 이름을 대상 속성 `unparsable_files`에 적는다. 정렬하고 쉼표로 구분하며, 256바이트를 넘는 나머지는 `+N more`다.
 - mypy는 첫 구문 오류에서 멈추므로(exit 2, 레코드 하나) 보고된 파일을 목록에서 빼고 다시 실행한다.
   - 첫 실행과 재실행은 작업 제한시간 하나를 나눠 쓰며 재실행은 남은 시간만 받는다.
   - 남은 시간이 없으면 재실행을 시작하지 않고 찾은 구문 오류를 남긴 채 `timed_out`이다.
   - 재실행은 빠진 파일의 모듈을 scratch 설정의 모듈 절(`follow_imports = skip`)로 건너뛴다.
-    - 남은 파일이 그 모듈을 import하면 mypy가 같은 구문 오류에서 다시 멈추기 때문이다(실측).
-  - mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 준다(2.4.1 실측: `Type signature has too few parameters`는 exit 1이고 모든 파일을 검사한다). exit 1인 실행의 `syntax` 레코드는 처리한 파일의 보통 관찰이고, 그 파일은 구문 오류 파일로 세지 않는다.
-  - 멈춘 실행(exit 2)에서는 멈춘 파일에 `syntax`가 아닌 레코드가 함께 나올 수 있다(같은 파일의 `Function has duplicate type signatures`, 실측). 그 레코드는 건너뛰고 파일의 첫 구문 오류만 관찰로 남긴다. 멈춘 파일이 아닌 파일의 레코드가 섞이면 여전히 `output_unparsed`다.
-- 구문 오류에서 멈추는 실행은 빠르므로(실측: 파일 세 개, 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
+    - 남은 파일이 그 모듈을 import하면 mypy가 같은 구문 오류에서 다시 멈추기 때문이다.
+  - mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 준다. 2.4.1에서 `Type signature has too few parameters`는 exit 1이고 모든 파일을 검사한다. exit 1인 실행의 `syntax` 레코드는 처리한 파일의 보통 관찰이고, 그 파일은 구문 오류 파일로 세지 않는다.
+  - 멈춘 실행(exit 2)에서는 멈춘 파일에 `syntax`가 아닌 레코드가 함께 나올 수 있다(같은 파일의 `Function has duplicate type signatures`). 그 레코드는 건너뛰고 파일의 첫 구문 오류만 관찰로 남긴다. 멈춘 파일이 아닌 파일의 레코드가 섞이면 `output_unparsed`다.
+- 구문 오류에서 멈추는 실행은 빠르므로(파일 세 개에서 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
   - 그래서 구문 오류 파일이 32개를 넘으면 작업은 `source_syntax_errors`로 실패한다.
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.
-- 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
+- 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다.
+  - 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고 아무것도 검사하지 않는다. 2.4.1에서 exit 2다.
+  - 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다. 설치된 패키지에서와 같다.
+  - 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다.
+  - ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
-- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다. `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다(결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다). 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
+- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다.
+- bandit `issue_severity`는 `raw_severity`로만 남는다.
+- `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다. 결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다.
+- 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
 
 ### mypy 같은 이름 모듈
 
-mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 같으면 아무것도 검사하지 않고 멈춘다. 위치 없는 레코드 하나(`Duplicate module named "corpus" (also at "my-app/corpus.py")`)와 exit 2다. 레코드의 파일은 목록에서 뒤에 있는 파일이고, 메시지는 앞의 파일을 적는다. 이 팩의 플래그(`--explicit-package-bases`, 기본으로 켜진 namespace package)에서 이름은 다음처럼 정해진다. mypy 2.4.1에서 재고 그 소스(`find_sources.py`의 `crawl_up`)와 맞췄다.
+mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 같으면 아무것도 검사하지 않고 멈춘다. 위치 없는 레코드 하나(`Duplicate module named "corpus" (also at "my-app/corpus.py")`)와 exit 2다. 레코드의 파일은 목록에서 뒤에 있는 파일이고, 메시지는 앞의 파일을 적는다. 이 팩의 플래그(`--explicit-package-bases`, 기본으로 켜진 namespace package)에서 이름은 다음처럼 정해진다. 이 규칙은 mypy 2.4.1과 그 소스(`find_sources.py`의 `crawl_up`)를 따른다.
 
 - 기준 디렉터리는 모듈 디렉터리(작업 디렉터리)이고, src 배치면 `src`(MYPYPATH)도 기준이다. 파일의 디렉터리에서 위로 올라가다 기준 디렉터리에서 멈춘다.
-- `__init__.py`나 `__init__.pyi`가 있는 디렉터리는 이름에 들어간다. 그 디렉터리 이름이 식별자가 아니면 mypy가 `... is not a valid Python package name`으로 멈춘다. 이것은 같은 이름 문제가 아니어서 지금처럼 `mypy_failed`다.
+- `__init__.py`나 `__init__.pyi`가 있는 디렉터리는 이름에 들어간다. 그 디렉터리 이름이 식별자가 아니면 mypy가 `... is not a valid Python package name`으로 멈춘다. 이것은 같은 이름 문제가 아니어서 `mypy_failed`다.
 - `__init__`이 없는 디렉터리는 위쪽이 기준 디렉터리나 패키지에 닿을 때만 이름에 들어간다. 이름이 식별자가 아닌 디렉터리(`my-app`, `2024`, `v1.0`, 공백이 든 이름)에서 멈추고 그 위는 버린다. 디렉터리 이름 끝의 `-stubs`는 뺀다.
 
 | 파일 | 모듈 이름 |
@@ -2402,29 +2436,32 @@ mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 
 **나눠 실행하기.**
 
 - 실행 전에 같은 규칙으로 파일마다 모듈 이름과 기준 디렉터리를 계산한다. `__init__` 파일은 계획 파일이 아니라 작업 사본에 있는 파일(스냅샷의 포함 파일)에서 찾는다.
-- 이름이 겹치지 않으면 지금처럼 한 번 실행한다. 실행 이름, 인자, 기록이 바이트까지 같다.
+- 이름이 겹치지 않으면 한 번 실행한다.
 - 이름이 겹치면 파일을 묶음으로 나눠 묶음마다 mypy를 한 번 실행한다.
   - 같은 기준 디렉터리의 파일은 한 단위로 같은 묶음에 둔다. 모듈 디렉터리의 단위가 먼저이고 나머지는 경로 순이다. 한 단위에 같은 이름이 둘 있으면(`foo/x.py`와 `foo-stubs/x.pyi`) 첫째들과 둘째들로 나눈다.
   - 단위는 그 이름을 하나도 갖지 않은 첫 묶음에 들어가고, 그런 묶음이 없으면 새 묶음을 연다. 묶음 안의 파일은 경로 순이다. 같은 입력은 같은 묶음과 같은 실행 순서를 낸다. 단위들이 서로 다른 이름으로 겹치면 가장 적은 묶음 수보다 많을 수 있다.
-  - 묶음은 16개까지다. 작은 묶음 하나의 실행은 공유 캐시로 약 0.75초였다(실측). 번호 붙은 예제 디렉터리마다 `main.py`가 있는 저장소를 덮고, 모든 실행이 작업의 제한시간 하나를 나눠 쓴다. 넘는 단위의 파일은 검사하지 않는다.
-  - 첫 묶음의 실행 이름은 지금과 같다(`mypy.check`, 재실행 `mypy.check.r01`, 타입 지정 실행 `mypy.check.typed`). 둘째 묶음부터 `mypy.check.g02`, `mypy.check.g02.r01`, `mypy.check.g02.typed`다. 플래그, 캐시, 출력 한도가 같고 line precision 보고만 묶음마다 따로 둔다.
+  - 묶음은 16개까지다. 번호 붙은 예제 디렉터리마다 `main.py`가 있는 저장소를 덮는다. 작은 묶음 하나의 실행은 공유 캐시로 약 0.75초 걸린다.
+  - 모든 실행이 작업의 제한시간 하나를 나눠 쓴다. 넘는 단위의 파일은 검사하지 않는다.
+  - 첫 묶음의 실행 이름은 나누지 않을 때와 같다(`mypy.check`, 재실행 `mypy.check.r01`, 타입 지정 실행 `mypy.check.typed`). 둘째 묶음부터 `mypy.check.g02`, `mypy.check.g02.r01`, `mypy.check.g02.typed`다. 플래그, 캐시, 출력 한도가 같고 line precision 보고만 묶음마다 따로 둔다.
   - 관찰은 묶음 순서로, 묶음 안에서는 실행 순서와 도구 출력 순서로 합친다. 처리 파일은 각 묶음의 마지막 실행이 낸 line precision 보고에 그 묶음 파일의 모듈 이름이 있을 때만 센다.
-- 이 이름 계산은 처리 파일 대조에도 쓴다. 이전에는 디렉터리를 모두 이어 붙인 이름(`scripts-dev.check`)으로 찾아서, 식별자가 아닌 디렉터리 안의 파일은 mypy가 검사하고도 처리하지 않은 파일로 셌다.
+- 이 이름 계산은 처리 파일 대조에도 쓴다. 그래서 식별자가 아닌 디렉터리 안의 파일도 mypy가 검사했으면 처리 파일로 센다.
 
 **import 해석.**
 
-- 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다(실측). 같은 디렉터리의 파일을 함께 두므로 `tool-b/run.py`의 `import corpus`는 `tool-b/corpus.py`로 풀린다. Python이 스크립트의 디렉터리를 경로 맨 앞에 두는 것과 같다. 파일 하나씩 나누면 `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류(`attr-defined`)를 냈다(실측).
-- 그 실행에 같은 이름의 파일이 없으면 그 실행의 검색 경로(MYPYPATH, 그 실행 파일들의 기준 디렉터리)에서 찾는다. 다른 묶음에만 있는 이름은 찾지 못해 `import-not-found`(범위 공백)가 될 수 있다. 따라 읽은 모듈(`--follow-imports=silent`)의 오류는 보고되지 않고 line precision 보고에도 없다(실측).
+- 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다.
+  - 같은 디렉터리의 파일을 함께 두므로 `tool-b/run.py`의 `import corpus`는 `tool-b/corpus.py`로 풀린다. Python이 스크립트의 디렉터리를 경로 맨 앞에 두는 것과 같다.
+  - 파일 하나씩 나누면 `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류(`attr-defined`)를 낸다.
+- 그 실행에 같은 이름의 파일이 없으면 그 실행의 검색 경로(MYPYPATH, 그 실행 파일들의 기준 디렉터리)에서 찾는다. 다른 묶음에만 있는 이름은 찾지 못해 `import-not-found`(범위 공백)가 될 수 있다. 따라 읽은 모듈(`--follow-imports=silent`)의 오류는 보고되지 않고 line precision 보고에도 없다.
 - 그래서 이런 저장소의 진단은 어느 파일과 함께 실행했는지에 달릴 수 있다. 나눠 실행한 작업에는 제약 `mypy_same_name_modules_split_runs`가 붙는다.
-- 공유 캐시는 같은 이름의 다른 파일을 섞지 않았다. 두 묶음을 공유 캐시와 빈 캐시로 돌린 출력이 같았다.
-- 중첩 모듈(작업 디렉터리가 `sub`)에서도 같았다. `sub/my-app`과 `sub/other-tool`의 `corpus.py`·`run.py`가 두 실행으로 검사되고 각 `run.py`가 자기 디렉터리의 `corpus`를 읽었다(실측).
+- 공유 캐시는 같은 이름의 다른 파일을 섞지 않는다. 두 묶음을 공유 캐시와 빈 캐시로 돌린 출력이 같다.
+- 중첩 모듈(작업 디렉터리가 `sub`)에서도 같다. `sub/my-app`과 `sub/other-tool`의 `corpus.py`·`run.py`가 두 실행으로 검사되고 각 `run.py`가 자기 디렉터리의 `corpus`를 읽는다.
 
 **실패와 남는 공백.**
 
-- 구문 오류 재실행은 묶음마다 하고, 재실행 32회 한도는 작업 전체에 하나다. 빠진 파일의 모듈은 뒤 묶음에서도 건너뛴다. 다른 묶음의 파일이 import로 그 파일을 찾을 수 있기 때문이다. 뒤 묶음의 목록에 같은 이름의 파일이 있으면 그 파일은 그대로 검사되고 import도 그 파일로 풀린다(실측: `tool-a/corpus.py`가 구문 오류일 때 `tool-b/corpus.py`의 오류가 보고됐다).
+- 구문 오류 재실행은 묶음마다 하고, 재실행 32회 한도는 작업 전체에 하나다. 빠진 파일의 모듈은 뒤 묶음에서도 건너뛴다. 다른 묶음의 파일이 import로 그 파일을 찾을 수 있기 때문이다. 뒤 묶음의 목록에 같은 이름의 파일이 있으면 그 파일은 그대로 검사되고 import도 그 파일로 풀린다. 예: `tool-a/corpus.py`가 구문 오류이면 `tool-b/corpus.py`의 오류가 보고된다.
 - 다른 묶음의 계획 파일에서 멈추면 그 모듈을 건너뛰고 다시 실행한다. 빼거나 건너뛸 것이 새로 없는데 같은 곳에서 멈추면 다시 실행하지 않고 `source_syntax_errors`로 끝낸다.
-- 묶음이 둘 이상일 때 한 묶음의 파일이 모두 구문 오류면 그 묶음은 끝난 것이고, 작업은 나머지 묶음의 결과로 성공할 수 있다. 묶음이 하나뿐이면 지금처럼 `source_syntax_errors`다.
-- 계산한 이름이 mypy와 달라 나눈 뒤에도 `Duplicate module named`가 나오면 그 묶음을 목록의 뒤 파일(레코드의 파일) 없이 다시 실행한다. 예를 들면 ASCII가 아닌 디렉터리 이름의 식별자 판정이 다를 때다. 레코드가 하나뿐이고 위치와 코드가 없으며 두 파일이 모두 그 실행의 목록에 있을 때만 그렇게 한다. 작업마다 4번까지이고, 그 밖이면 지금처럼 `mypy_failed`다.
+- 묶음이 둘 이상일 때 한 묶음의 파일이 모두 구문 오류면 그 묶음은 끝난 것이고, 작업은 나머지 묶음의 결과로 성공할 수 있다. 묶음이 하나뿐이면 `source_syntax_errors`다.
+- 계산한 이름이 mypy와 달라 나눈 뒤에도 `Duplicate module named`가 나오면 그 묶음을 목록의 뒤 파일(레코드의 파일) 없이 다시 실행한다. 예를 들면 ASCII가 아닌 디렉터리 이름의 식별자 판정이 다를 때다. 레코드가 하나뿐이고 위치와 코드가 없으며 두 파일이 모두 그 실행의 목록에 있을 때만 그렇게 한다. 작업마다 4번까지이고, 그 밖이면 `mypy_failed`다.
 - 검사하지 않은 파일(묶음 한도를 넘은 단위, 중복으로 뺀 파일)은 제약 `mypy_same_name_modules_not_type_checked`와 대상 속성 `same_name_files_not_type_checked`에 남는다. 처리하지 않은 계획 파일(`files_unlisted`, `not_analyzed`, `planned_files_not_processed`)로도 센다. ruff, bandit, pyright는 그 파일을 그대로 분석한다.
 - 실행이 여럿이어도 실행마다 정리 확인을 기록하고 결과 규칙은 같다. 한 실행이 제한시간을 넘거나 정리가 확정되지 않거나 취소되면 그 뒤의 실행은 시작하지 않고, 작업은 그 실행의 결과(`timed_out`, `cleanup_uncertain`, `cancelled`)로 끝난다.
 - 다음 묶음의 첫 실행 전에 제한시간이 다하면 작업은 `timed_out`이고 처리 파일을 주장하지 않는다. `mypy_reruns_time_limit_reached`는 구문 오류 재실행 전에 다했을 때만 붙는다.
@@ -2433,15 +2470,27 @@ mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 
 
 ### Python import 계약
 
-[Import Linter](https://import-linter.readthedocs.io/en/stable/index.html)는 루트의 `.importlinter`, `setup.cfg`, `pyproject.toml` 순으로 실제 선언을 찾는다. 번들된 계약 종류(`forbidden`, `layers`, `independence`, `protected`, `private_modules`, `acyclic_siblings`)를 평가하고 사용자 정의 계약과 외부 패키지를 포함하는 계약은 사유를 남긴다. 루트 또는 `src/` 아래의 최상위 Python 패키지에서만 그래프를 만든다. 한 분석에서 두 배치를 섞거나 점을 포함한 하위 패키지를 루트로 사용하지 않는다.
+[Import Linter](https://import-linter.readthedocs.io/en/stable/index.html)는 루트의 `.importlinter`, `setup.cfg`, `pyproject.toml` 순으로 실제 선언을 찾는다.
 
-운영자가 설치한 Python 환경의 Import Linter가 스냅샷에서 확인한 소스만 복사한 임시 디렉터리를 읽는다. 사용자 설정을 프로그램으로 로드하지 않고 Python 격리 모드, 사용자 소스 실행 감시, 캐시 끄기를 적용한다. 계약 결과가 첫 import 연결과 줄 번호를 제공하면 그 위치를 기록한다. 연결을 확인할 수 없는 위반도 도구 관찰로 남는다. 선언이 없거나 파일·폴더만 골라 전체 그래프를 볼 수 없는 실행에는 미실행 사유가 표시된다. 실제 2.17로 정상·위반·사용자 정의 계약 제외를 확인했다. [분석기 계약](../examples/analyzer-import-linter.yaml) · [관찰 예시](../examples/observations-import-linter.json)
+- 번들된 계약 종류 `forbidden`, `layers`, `independence`, `protected`, `private_modules`, `acyclic_siblings`를 평가한다.
+- 사용자 정의 계약과 외부 패키지를 포함하는 계약은 사유를 남긴다.
+- 루트 또는 `src/` 아래의 최상위 Python 패키지에서만 그래프를 만든다. 한 분석에서 두 배치를 섞거나 점을 포함한 하위 패키지를 루트로 사용하지 않는다.
+
+- 운영자가 설치한 Python 환경의 Import Linter가 스냅샷에서 확인한 소스만 복사한 임시 디렉터리를 읽는다.
+- 사용자 설정을 프로그램으로 로드하지 않는다. Python 격리 모드, 사용자 소스 실행 감시, 캐시 끄기를 적용한다.
+- 계약 결과가 첫 import 연결과 줄 번호를 제공하면 그 위치를 기록한다. 연결을 확인할 수 없는 위반도 도구 관찰로 남는다.
+- 선언이 없거나 파일·폴더만 골라 전체 그래프를 볼 수 없는 실행에는 미실행 사유가 표시된다.
+
+[분석기 계약](../examples/analyzer-import-linter.yaml) · [관찰 예시](../examples/observations-import-linter.json)
 
 ## JS/TS 팩
 
-ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `--node` toolchain으로 실행한다. 구현은 `internal/worker/analysis/{jsts,eslint,tsc}`, 결정은 A26([결정](DECISIONS.md))이다. 세 작업 모두 `RepositoryCode=false`다.
+ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `--node` toolchain으로 실행한다. 구현은 `internal/worker/analysis/{jsts,eslint,tsc}`, 결정은 [A26](DECISIONS.md)이다. 세 작업 모두 `RepositoryCode=false`다.
 
-- **기준이 ESLint 구문 규칙인 이유.** 스냅샷은 `node_modules`를 항상 제외하므로 실제 저장소에서 tsc는 대부분 의존성 공백으로 끝난다. 구문 규칙(`@eslint/js` recommended, TS 파일에는 typescript-eslint recommended)은 타입 정보 없이 JS·TS 모듈 모두에서 끝까지 실행된다. `--node`와 `--eslint`만 있는 노드도 deep-review를 광고한다.
+- **기준이 ESLint 구문 규칙인 이유.**
+  - 스냅샷은 `node_modules`를 항상 제외하므로 실제 저장소에서 tsc는 대부분 의존성 공백으로 끝난다.
+  - 구문 규칙(`@eslint/js` recommended, TS 파일에는 typescript-eslint recommended)은 타입 정보 없이 JS·TS 모듈 모두에서 끝까지 실행된다.
+  - `--node`와 `--eslint`만 있는 노드도 deep-review를 광고한다.
 
 ### 모듈과 tsconfig
 
@@ -2451,7 +2500,10 @@ ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `-
 | tsc | `tsconfig.json`이 있는 모듈 |
 | ESLint type-aware | `tsconfig.json`과 TS 소스가 있는 모듈 또는 `tsconfig.json` 없이 범위에 JS 소스가 있는 모듈 |
 
-- `package.json`이 있는 디렉터리(testdata·숨김 디렉터리 제외)가 모듈이고, 어느 모듈에도 속하지 않는 소스는 루트 모듈(`.`)에 둔다. 루트에 `package.json`이 없으면 `no_package_json_module` 제약을 남긴다. 중첩 모듈의 파일은 그 모듈의 작업이 맡는다. `jsts.PackageModules`는 env.discover의 모듈 탐지와 같은 결과를 내도록 시험으로 묶었다.
+- `package.json`이 있는 디렉터리(testdata·숨김 디렉터리 제외)가 모듈이다.
+  - 어느 모듈에도 속하지 않는 소스는 루트 모듈(`.`)에 둔다. 루트에 `package.json`이 없으면 `no_package_json_module` 제약을 남긴다.
+  - 중첩 모듈의 파일은 그 모듈의 작업이 맡는다.
+  - `jsts.PackageModules`는 env.discover의 모듈 탐지와 같은 결과를 내도록 시험으로 묶었다.
 - tsconfig는 `<모듈>/tsconfig.json` 하나다. tsc와 TS용 type-aware 작업은 그 체인(`extends`·`references`)을 `config_files`에 기록한다.
 - `tsconfig.json`이 없는 JS 모듈은 기준선과 선택 보강 작업을 받는다. 보강은 격리된 관리 프로그램에서만 `checkJs`를 켠다. 저장소 tsconfig가 `allowJs`·`checkJs`를 켜면 tsc가 따른다.
 - 도구 스크립트는 같은 이름의 npm 패키지 안에 있어야 하고 `<node> <script> <args>`로 실행한다. `--node` 없이 도구만 지정하면 `toolchain_not_configured`다.
@@ -2480,19 +2532,38 @@ tsc:    <node> <tsc> --noEmit --pretty false --incremental false --composite fal
 - **ESLint 설정.** 저장소 `eslint.config.*`·`.eslintrc.*`는 실행 가능한 JS이므로 `--no-config-lookup -c <관리 설정>`으로 읽지 않는다.
   - 관리 설정은 `@eslint/js`·`typescript-eslint`를 eslint와 같은 도구 `node_modules`의 절대 진입 경로로 `require`하고 저장소 `node_modules`에서 plugin·parser를 찾지 않는다.
   - `repository_config=overridden`과 `repository_eslint_config_not_loaded`를 기록한다.
-  - 저장소 설정을 따르는 실행은 구현하지 않았으므로 저장소가 정한 규칙·plugin 결과는 보이지 않는다.
+  - 저장소 설정을 따르는 실행은 없으므로 저장소가 정한 규칙·plugin 결과는 보이지 않는다.
   - `.eslintignore`는 eslint 10이 읽지 않으며 `eslintignore_unsupported`로 남긴다.
   - `package.json`의 `eslintConfig`는 flat config가 읽지 않고, cwd의 `eslint-suppressions.json`은 관리 경로가 대신한다.
 - **tsc.** `tsconfig.json`은 JSONC 데이터로 읽는다. tsc와 typescript-eslint `parserOptions.project` 프로그램은 tsconfig 언어 서비스 `plugins`를 읽지 않는다. `NODE_ENV`는 넘기지 않는다.
 - **TS type-aware.** 관리 설정의 `project`는 `./tsconfig.json`, `tsconfigRootDir`는 모듈 디렉터리다. 절대 작업 경로의 `(`·`[`·`*`를 typescript-eslint가 glob으로 확장하므로 상대 경로를 쓴다. projectService 방식은 쓰지 않는다.
-- **관리 JS 타입 보강.** `tsconfig.json`이 없는 모듈에서 범위 내 일반 `.js`·`.jsx`·`.mjs`·`.cjs` 파일만 스냅샷 해시와 대조해 별도 임시 디렉터리에 복제한다. 링크, 벤더·생성·예제 경로, 최소화 파일과 ESLint 설정 파일을 입력으로 받지 않는다. 선택한 파일과 운영자가 설치한 TypeScript의 ES2022·DOM 표준 타입 파일만 읽는 컴파일러를 사용한다. 모듈 import·파일 경로와 패키지에 대한 타입 참조·`@types`·프로젝트 설정은 해석하지 않는다. 관찰 문서에 `type_analysis=isolated_javascript_primitive_rejections`를 기록하고, 보고서에서 규칙 팩·표준 타입 가정·검사 한계를 확인할 수 있다.
-- 관리 JS 타입 보강은 모듈당 최대 48개 파일, 파일당 128 KiB, 소스 합계 1 MiB, 실행 단계당 25초다. Node old-space를 192 MiB로 제한한다. 소스가 한도를 넘으면 `javascript_type_input_budget_exceeded`, 지원하지 않는 텍스트면 `javascript_type_input_unsupported`로 보강 작업을 건너뛴다. `third-party`나 `third_party` 등 보강 대상이 아닌 파일은 관찰 문서에 제외 수를 남긴다. 선택 범위의 JS 파일이 모두 제외되면 `javascript_type_no_eligible_files`로 표시한다. 실행기 또는 도구가 실패하면 결과와 사유를 남긴다. 필수 구문 분석 작업은 따로 실행한다.
-- **의존성 코드.** 모듈 경로나 그 상위에 `node_modules`가 있으면 tsc와 TS용 type-aware 작업은 실행 전에 `skipped_policy`(`node_modules_outside_snapshot`)다. 출처를 manifest에 묶을 수 없기 때문이다. 예외는 이번 attempt의 `deps.javascript` 기록이 `installed_dirs`로 적은 디렉터리이며, 링크가 아닌 실제 디렉터리일 때만 받아들인다([JS/TS 의존성 받기](#jsts-의존성-받기)). 기준선과 관리 JS 타입 보강은 의존성 디렉터리를 사용하지 않는다.
+- **관리 JS 타입 보강.** `tsconfig.json`이 없는 모듈에서 범위 내 일반 `.js`·`.jsx`·`.mjs`·`.cjs` 파일만 스냅샷 해시와 대조해 별도 임시 디렉터리에 복제한다.
+  - 링크, 벤더·생성·예제 경로, 최소화 파일과 ESLint 설정 파일을 입력으로 받지 않는다.
+  - 선택한 파일과 운영자가 설치한 TypeScript의 ES2022·DOM 표준 타입 파일만 읽는 컴파일러를 사용한다.
+  - 모듈 import·파일 경로와 패키지에 대한 타입 참조·`@types`·프로젝트 설정은 해석하지 않는다.
+  - 관찰 문서에 `type_analysis=isolated_javascript_primitive_rejections`를 기록한다. 보고서에서 규칙 팩·표준 타입 가정·검사 한계를 확인할 수 있다.
+- 관리 JS 타입 보강의 한도:
+  - 모듈당 최대 48개 파일, 파일당 128 KiB, 소스 합계 1 MiB, 실행 단계당 25초다. Node old-space를 192 MiB로 제한한다.
+  - 소스가 한도를 넘으면 `javascript_type_input_budget_exceeded`, 지원하지 않는 텍스트면 `javascript_type_input_unsupported`로 보강 작업을 건너뛴다.
+  - `third-party`나 `third_party` 등 보강 대상이 아닌 파일은 관찰 문서에 제외 수를 남긴다.
+  - 선택 범위의 JS 파일이 모두 제외되면 `javascript_type_no_eligible_files`로 표시한다.
+  - 실행기 또는 도구가 실패하면 결과와 사유를 남긴다. 필수 구문 분석 작업은 따로 실행한다.
+- **의존성 코드.** 모듈 경로나 그 상위에 `node_modules`가 있으면 tsc와 TS용 type-aware 작업은 실행 전에 `skipped_policy`(`node_modules_outside_snapshot`)다. 출처를 manifest에 묶을 수 없기 때문이다.
+  - 예외는 이번 attempt의 `deps.javascript` 기록이 `installed_dirs`로 적은 디렉터리다. 링크가 아닌 실제 디렉터리일 때만 받아들인다([JS/TS 의존성 받기](#jsts-의존성-받기)).
+  - 기준선과 관리 JS 타입 보강은 의존성 디렉터리를 사용하지 않는다.
 
 tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 `extends`, `references`)를 검사한다. 기록에는 옵션 이름만 남긴다(`tsconfig_option_<snake_name>`).
 
-- **쓰기 옵션 → `skipped_policy`(`tsconfig_write_option`).** `generateTrace`·`generateCpuProfile`은 값과 무관하게 거부한다. `outDir`·`declarationDir`·`outFile`·`tsBuildInfoFile`은 적용 플래그 아래에서 아무것도 쓰지 않으므로 스냅샷 안을 가리키면 허용하고, 절대 경로이거나 스냅샷을 벗어나면 거부한다. 실효 설정(`--showConfig`)에서 `noEmit`이 true가 아니거나 `incremental`·`composite`가 켜져 있으면 거부한다.
-- **호스트 경로 → `skipped_policy`(`tsconfig_outside_snapshot`).** `files`·`include`·`exclude`·`baseUrl`·`rootDir`·`rootDirs`·`typeRoots`, 경로 모양 `types`, `paths`(자기 `baseUrl` 또는 설정 디렉터리 기준), `extends`·`references`가 절대 경로이거나 정규화 후 스냅샷을 벗어나면 거부한다. `${configDir}`는 검사 대상 설정 디렉터리로 푼다. 작업 사본 안 symlink를 따라 밖으로 나가는 경로도 거부한다(`tsconfig_option_symlink`). `--showConfig` 결과도 같은 검사를 거친다. 루트 파일이 스냅샷 밖이면 `program_files_outside_snapshot`이다.
+- **쓰기 옵션 → `skipped_policy`(`tsconfig_write_option`).**
+  - `generateTrace`·`generateCpuProfile`은 값과 무관하게 거부한다.
+  - `outDir`·`declarationDir`·`outFile`·`tsBuildInfoFile`은 적용 플래그 아래에서 아무것도 쓰지 않는다. 그래서 스냅샷 안을 가리키면 허용하고, 절대 경로이거나 스냅샷을 벗어나면 거부한다.
+  - 실효 설정(`--showConfig`)에서 `noEmit`이 true가 아니거나 `incremental`·`composite`가 켜져 있으면 거부한다.
+- **호스트 경로 → `skipped_policy`(`tsconfig_outside_snapshot`).**
+  - 다음이 절대 경로이거나 정규화 후 스냅샷을 벗어나면 거부한다: `files`·`include`·`exclude`·`baseUrl`·`rootDir`·`rootDirs`·`typeRoots`, 경로 모양 `types`, `paths`(자기 `baseUrl` 또는 설정 디렉터리 기준), `extends`·`references`.
+  - `${configDir}`는 검사 대상 설정 디렉터리로 푼다.
+  - 작업 사본 안 symlink를 따라 밖으로 나가는 경로도 거부한다(`tsconfig_option_symlink`).
+  - `--showConfig` 결과도 같은 검사를 거친다.
+  - 루트 파일이 스냅샷 밖이면 `program_files_outside_snapshot`이다.
 - **진단 본문.** 메시지의 작업·도구 경로는 표지로 바꾸고 남은 따옴표 안 절대 경로는 `[host path withheld]`로 바꾼다. 작업 사본 밖 설정 파일의 진단은 본문 없이 기록한다.
 - **argv.** eslint는 `--` 뒤에 `./` 접두 경로를 둔다. tsc는 `--`를 받지 않으므로(TS5023) `-p` 값에 항상 `./`를 붙인다.
 
@@ -2502,20 +2573,21 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 - **타입 선언이 없는 모듈은 공백이 아니다.** tsc와 type-aware ESLint는 TS7016을 한계 `untyped_modules_as_any`로 남기고 나머지 진단을 보고한다([A163](DECISIONS.md)).
   - TS7016("Could not find a declaration file for module")은 import가 JavaScript 파일(의존성의 진입 파일이나 저장소 파일)로 해석되었지만 그 모듈에 타입 선언이 없어 타입이 `any`라는 뜻이다. 모듈은 있다.
-  - 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인했다).
-  - 이유: strict 설정에서 이 진단 하나가 실행 전체를 `dependency_unavailable`로 끝내 모든 타입 진단을 잃었다. 그래서 이 진단을 공백도 관찰도 아닌 한계로 남긴다.
+  - 설치되지 않은 패키지는 TS2307이다.
+  - 이 진단은 공백도 관찰도 아닌 한계로 남긴다. strict 설정에서 이 진단 하나로 실행 전체가 `dependency_unavailable`이 되면 모든 타입 진단을 잃기 때문이다.
   - `any`에서 이어지는 진단도 보고한다. 콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다.
-  - 같은 실행에 없는 패키지가 있으면 전처럼 공백이다.
+  - 같은 실행에 없는 패키지가 있으면 공백이다.
 
 - **저장소 안 파일을 찾지 못한 import는 공백이 아니라 그 파일들의 한계다**([A180](DECISIONS.md)). tsc와 type-aware ESLint는 나머지 파일의 결과를 그대로 낸다.
   - 대상: 파일 단위 TS2307(값 import)과 `./`·`../`로 시작하는 TS2882(부수효과 import)가 스냅샷 안을 가리키고 `node_modules`를 지나지 않는 경우다. 저장소가 빌드 때 만드는 파일(`generated/…`), 빌드 산출물(`dist`), 빠뜨린 파일이 여기에 든다. 자산 파일은 위의 자산 규칙이 먼저 가른다.
   - 공백으로 남는 것: 패키지 지정자, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`), 같은 실행의 없는 패키지(TS2591 등)와 설정 오류.
-  - 판단하지 않는 파일: import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다. 없는 모듈의 값은 `any`가 되고 `any`는 export를 따라 번진다. 실제 tsc 6.0.3에서 없는 모듈을 import한 파일과 그 파일의 export를 쓰는 파일(없는 모듈을 import하지 않는다) 둘 다 TS7006이 났고, type-aware ESLint는 둘 다 `no-unsafe-*`를 냈다.
+  - 판단하지 않는 파일: import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다. 없는 모듈의 값은 `any`가 되고 `any`는 export를 따라 번진다. tsc 6.0.3에서 없는 모듈을 import한 파일과 그 파일의 export를 쓰는 파일(없는 모듈을 import하지 않는다) 둘 다 TS7006이 나고, type-aware ESLint는 둘 다 `no-unsafe-*`를 낸다.
   - 그 파일들의 결과는 보고서에 넣지 않는다. 원시 출력에 있다. 단위 상태는 `dependency_gap`이고 처리한 파일에서 뺀다. 작업은 `succeeded`이고 한계 `repository_imports_unresolved`가 있다.
-  - 없는 모듈과 import한 파일은 envelope의 `coverage.units_not_analyzed`(scope `import`, `unit` 지정자, `path` import한 파일, `reason` `module_not_found`, 64개까지)에 있다. 보고서는 없는 모듈마다 정적 분석 공백 한 줄(`repository_import_unresolved`)을 둔다. 줄은 작업 key, 지정자, 처음 import한 파일이고 더 있으면 ` · +N`이 붙는다.
-  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면(정확히 절반은 성공) 전처럼 `failed`(`dependency_unavailable`)다. 프로그램의 대부분이 타입을 잃어 남은 결과를 성공으로 말할 수 없다. 이때 import한 파일의 TS2307은 공백 `dependency` 도구 오류로 남는다.
+  - 없는 모듈과 import한 파일은 envelope의 `coverage.units_not_analyzed`에 64개까지 있다. scope `import`, `unit`은 지정자, `path`는 import한 파일, `reason`은 `module_not_found`다.
+  - 보고서는 없는 모듈마다 정적 분석 공백 한 줄(`repository_import_unresolved`)을 둔다. 줄은 작업 key, 지정자, 처음 import한 파일이고 더 있으면 ` · +N`이 붙는다.
+  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면(정확히 절반은 성공) `failed`(`dependency_unavailable`)다. 프로그램의 대부분이 타입을 잃어 남은 결과를 성공으로 말할 수 없다. 이때 import한 파일의 TS2307은 공백 `dependency` 도구 오류로 남는다.
   - 한계: 별칭이나 workspace 형제 패키지로 가져오는 파일은 따라가지 못한다. 닫힘은 상대 경로 문자열을 글자 그대로 읽어 주석 안의 import도 센다. 판단하지 않는 파일의 `any`와 무관한 결과도 함께 빠진다.
-  - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
+  - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
 - **저장소와 다른 컴파일러 판**([A163](DECISIONS.md)). 검사한 tsc가 저장소가 고정한 TypeScript 판 줄을 벗어나면, 그 작업의 진단을 참고로 접는다. tsc 작업에만 적용한다.
   - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다. 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)이 먼저이고, 없으면 지정자가 허용하는 판이다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다).
   - **지정자.** 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor가 없거나 `x`인 판은 major다(`^0.x`는 major.minor).
@@ -2539,7 +2611,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 이 진단은 공백도 관찰도 아니다. 원시 출력에는 그대로 있다.
   - 다음은 공백으로 남는다. 패키지 지정자, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)다. 스냅샷에 없는 파일의 상대 경로는 저장소 안 import 규칙이 맡는다(다음 항목, [A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
   - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
-  - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
+  - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
 - 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
