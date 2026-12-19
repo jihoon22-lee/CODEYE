@@ -34,7 +34,7 @@ func TestResultPathClass(t *testing.T) {
 		{"crates/a/src/parser_tests.rs", PathTest},
 		{"web/src/a.test.tsx", PathTest},
 		// Test support data and doubles named as such, next to product code.
-		{"web/src/terminal-view-fixture.ts", PathTest},
+		{"web/src/list-view-fixture.ts", PathTest},
 		{"app/user_fixtures.py", PathTest},
 		{"web/src/api.mock.ts", PathTest},
 		{"internal/client_mock.go", PathTest},

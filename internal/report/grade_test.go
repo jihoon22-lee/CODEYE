@@ -1136,8 +1136,8 @@ func TestMypyConfigurationOncePerFile(t *testing.T) {
 // build-time validation holds the rule.
 func TestTestSupportNamedFilesAreGradedTestCode(t *testing.T) {
 	obs := []Observation{
-		gradeObs("s1", "go.staticcheck", "staticcheck", "SA4006", "web/src/terminal-view-fixture.ts", 1),
-		gradeObs("s2", "go.staticcheck", "staticcheck", "SA4006", "web/src/terminal-view.ts", 1),
+		gradeObs("s1", "go.staticcheck", "staticcheck", "SA4006", "web/src/list-view-fixture.ts", 1),
+		gradeObs("s2", "go.staticcheck", "staticcheck", "SA4006", "web/src/list-view.ts", 1),
 		gradeObs("s3", "go.staticcheck", "staticcheck", "SA4006", "app/api.mock.py", 1),
 	}
 	var findings []Finding
@@ -1161,7 +1161,7 @@ func TestTestSupportNamedFilesAreGradedTestCode(t *testing.T) {
 	for i, o := range stored.Observations {
 		if !o.Suppressed && o.Location != nil && o.Reference == "" && o.Tool != "any.gitleaks" && o.Metric == nil {
 			loc := *o.Location
-			loc.Path = "web/src/terminal-view-fixture.ts"
+			loc.Path = "web/src/list-view-fixture.ts"
 			stored.Observations[i].Location = &loc
 			set = true
 			break

@@ -78,7 +78,7 @@ func resultTestName(base string) bool {
 // testSupportName is a file name that says it is test support data or a
 // test double: its name, without the last extension, is fixture, fixtures,
 // mock or mocks, or ends with one of them after "-", "_" or ".":
-// terminal-view-fixture.ts, user_fixtures.py, api.mock.ts, client_mock.go,
+// list-view-fixture.ts, user_fixtures.py, api.mock.ts, client_mock.go,
 // data.fixture.json, fixtures.ts. The word must stand alone, so
 // mockingbird.ts, hammock.ts, unmock.ts, fixtureless.ts and the CamelCase
 // UserFixture.ts do not match, and a file with no extension does not. The
