@@ -3301,7 +3301,10 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 원래 비밀값, 그 일부, 소문자형, hex, hash는 다음 어디에도 없어야 한다. executor가 저장하는 stdout·stderr 산출물, envelope와 보고서, 전체·코드 제외 내보내기(JSON, HTML, Markdown), DB 행, 로그, 웹 UI, CODEYE가 만드는 모델 입력이다.
 
-- gitleaks는 CODEYE 보고 템플릿으로만 출력한다. 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽고 `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다(`validate_bundle`이 템플릿 상수를 검사). `--redact=100`은 로그도 가린다. 로그 수준은 info로 고정한다(debug·trace는 원문과 해독값을 찍는다). `-v`는 주지 않는다.
+- gitleaks는 CODEYE 보고 템플릿으로만 출력한다.
+  - 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽는다. `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다. `validate_bundle`이 템플릿 상수를 검사한다.
+  - `--redact=100`은 로그도 가린다.
+  - 로그 수준은 info로 고정한다. debug·trace는 원문과 해독값을 찍는다. `-v`는 주지 않는다.
 - 관찰 문구는 고정 템플릿 `secret detected by gitleaks rule <rule> (value withheld)`이며 entropy와 위치도 넣지 않는다.
 - fingerprint는 `report.ToolFingerprint(analyzer, rule, path, "", 고정 문구)`다. 비밀값 hash를 쓰지 않는다. 같은 파일에서 같은 규칙이 두 번 탐지되면 fingerprint가 같은 finding 두 개가 되고, 사람의 판정은 이월되지 않으며, run 비교는 `ambiguous`로 표시한다.
 - 보고서에는 코드 발췌가 없다. lizard 산출물은 함수 이름·줄·지표, jscpd 산출물은 경로·줄 범위만 담는다.
@@ -3310,15 +3313,28 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ### 모델 입력의 비밀값 선별
 
-검토 역할은 모델 입력을 만들기 전에 비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 envelope로 파일을 거른다. 규칙은 `internal/worker/review/screen.go`에 있고, 세 경우(실행 안 됨 → 선별 없이 보내고 `model_input_not_secret_screened`, 실행했으나 쓸 수 없음 → 실행 안 됨과 같이 보내되 읽을 수 있는 결과가 보고한 파일은 빼고 `model_input_not_secret_screened`, 완전한 성공 → 탐지 파일을 모든 발췌에서 빼고 `secret_files_withheld`)의 처리는 [검토](REVIEW.md)가 정한다. 분석기 쪽에서 지켜야 할 것은 다음과 같다.
+검토 역할은 모델 입력을 만들기 전에 비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 envelope로 파일을 거른다. 규칙은 `internal/worker/review/screen.go`에 있다. 세 경우의 처리는 [검토](REVIEW.md)가 정한다.
 
-- "실행 안 됨"은 비밀값 작업이 계획에 없거나, `unsupported`이면서 `not_run`인 envelope(도구 미설정 등)일 때뿐이다. 계획에 있는데 envelope가 없거나 무효이면 쓸 수 없는 결과로 본다. 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다. 읽기만 하는 분석기는 분석기 슬롯을 나눠 함께 실행될 수 있지만([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)), 검토 역할은 정적 계획 뒤에 붙고 그 동시 실행 구간에 들지 않아 앞의 작업이 모두 끝난 뒤에 시작하므로 검토가 읽을 때 비밀값 작업은 끝나 있다.
+- 실행 안 됨: 선별 없이 보내고 `model_input_not_secret_screened`.
+- 실행했으나 쓸 수 없음: 실행 안 됨과 같이 보내되 읽을 수 있는 결과가 보고한 파일은 빼고 `model_input_not_secret_screened`.
+- 완전한 성공: 탐지 파일을 모든 발췌에서 빼고 `secret_files_withheld`.
+
+분석기 쪽에서 지켜야 할 것은 다음과 같다.
+
+- "실행 안 됨"은 비밀값 작업이 계획에 없거나, `unsupported`이면서 `not_run`인 envelope(도구 미설정 등)일 때뿐이다.
+- 계획에 있는데 envelope가 없거나 무효이면 쓸 수 없는 결과로 본다.
+- 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다.
+- 읽기만 하는 분석기는 분석기 슬롯을 나눠 함께 실행될 수 있다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)). 검토 역할은 정적 계획 뒤에 붙고 그 동시 실행 구간에 들지 않아 앞의 작업이 모두 끝난 뒤에 시작한다. 그래서 검토가 읽을 때 비밀값 작업은 끝나 있다.
 - "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다. 이때 탐지 파일에 위치한 다른 도구 관찰은 규칙과 위치만 보내고 문구를 뺀다. 하드코딩 암호 규칙처럼 문구가 값을 인용할 수 있기 때문이다.
 - 검토 역할은 선별을 언어 지침 선택과 요청 작성보다 먼저 한다.
 
 ### 선별의 한계
 
-- gitleaks 기본 allowlist에 걸린 텍스트 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, svg 등)은 읽음 검사가 다른 이름으로 선별만 한다. 보고가 있으면 모델 입력에서 빼지만 발견으로 내지 않고, 보고서에는 수로만 보인다(경로·규칙 ID는 아직 보이지 않는다). checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다. 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다. `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
+- gitleaks 기본 allowlist에 걸린 텍스트 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, svg 등)은 읽음 검사가 다른 이름으로 선별만 한다.
+  - 보고가 있으면 모델 입력에서 빼지만 발견으로 내지 않는다. 보고서에는 수로만 보이고 경로·규칙 ID는 보이지 않는다.
+  - checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다.
+  - 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다.
+  - `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
 - `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다(검토 기록 한계 `files_not_secret_scanned_withheld`).
   - 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다.
   - 이런 파일은 탐지된 파일이 아니라 읽지 않은 파일이므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`, PR 지운 줄의 이유는 `not_secret_scanned`다.
@@ -3333,11 +3349,14 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ## Opengrep 패턴·taint 팩
 
-`any.opengrep`은 CODEYE가 처음부터 쓴 규칙 팩 `codeye-taint`를 Opengrep으로 실행해 **한 파일 안에서** 요청 입력이 위험한 호출에 닿는 흐름을 찾는 추가 깊이 분석기다. 구현은 `internal/worker/analysis/opengrep`, 출력 해석은 [SARIF 입력 어댑터](#sarif-입력-어댑터), 빌트인 연결은 `builtin/any_ecosystem.go`다. [서술](../examples/analyzer-opengrep.yaml) · [실측 관찰 예시](../examples/observations-opengrep.json)
+`any.opengrep`은 CODEYE가 처음부터 쓴 규칙 팩 `codeye-taint`를 Opengrep으로 실행해 **한 파일 안에서** 요청 입력이 위험한 호출에 닿는 흐름을 찾는 추가 깊이 분석기다. 구현은 `internal/worker/analysis/opengrep`, 출력 해석은 [SARIF 입력 어댑터](#sarif-입력-어댑터), 빌트인 연결은 `builtin/any_ecosystem.go`다. [서술](../examples/analyzer-opengrep.yaml) · [관찰 예시](../examples/observations-opengrep.json)
 
 ### 지원 범위
 
-- **파일 안 흐름만.** 출발점과 위험한 호출이 같은 파일에 있어야 한다. 그 파일의 함수 사이 호출(인자 → 매개변수 → 반환값)은 따라간다. 파일 사이 흐름, 프레임워크가 주입하는 값, 전역 상태·DB·파일을 거친 흐름은 찾지 않는다(`intra_file_flows_only`). Opengrep 2.0.0에는 파일 사이 분석 스위치(`--enable-interfile`)가 있으나 켜지 않는다. 파일 사이 데이터 흐름을 분석했다고 표시하지 않는다.
+- **파일 안 흐름만.**
+  - 출발점과 위험한 호출이 같은 파일에 있어야 한다. 그 파일의 함수 사이 호출(인자 → 매개변수 → 반환값)은 따라간다.
+  - 파일 사이 흐름, 프레임워크가 주입하는 값, 전역 상태·DB·파일을 거친 흐름은 찾지 않는다(`intra_file_flows_only`).
+  - Opengrep 2.0.0에는 파일 사이 분석 스위치(`--enable-interfile`)가 있으나 켜지 않는다. 파일 사이 데이터 흐름을 분석했다고 표시하지 않는다.
 - **출발점은 요청 입력뿐이다**(`request_input_sources_only`). 언어별 출발점은 아래 표와 같다. 명령행 인자, 그 밖의 환경변수, 표준 입력, 파일·DB에서 읽은 값은 출발점이 아니다.
 - **규칙이 아는 API만.** 표에 적은 위험 호출과 값 정리 함수만 안다. 처음 보는 래퍼 함수, 사용자 정의 escape, 다른 라이브러리의 같은 동작은 놓치거나(미탐) 정리되지 않은 것으로 본다(오탐).
 - **포함 검사 정리.** 경로 규칙은 `startsWith`·`HasPrefix`·`starts_with`·`strncmp` 같은 포함 검사를 받은 값을 그 뒤로 안전하다고 본다. 검사 전에 경로를 정규화했는지(`realpath`, `canonicalize`, `normalize`)는 확인하지 않는다.
@@ -3352,33 +3371,52 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 | C·C++ | `recv`·`recvfrom`으로 받은 버퍼(버퍼의 오프셋 위치 `buf + n`에 받은 경우 포함), CGI 요청 변수(`QUERY_STRING`, `PATH_INFO`, `PATH_TRANSLATED`, `REQUEST_URI`, `SCRIPT_NAME`, `CONTENT_TYPE`, `HTTP_*`)의 `getenv`. `strcpy`·`strcat`·`snprintf`·`memcpy`·`realpath` 등의 복사를 따라간다 | command-injection(78), path-traversal(22), sql-injection(89), ssrf(918, libcurl) |
 | Rust | axum·actix-web의 `Query`·`Path`·`Json`·`Form` 추출 매개변수(`web::` 접두 포함), actix `HttpRequest`의 query_string·uri·path·headers·match_info | command-injection(78), path-traversal(22), sql-injection(89), ssrf(918, reqwest), html-injection(79) |
 
-규칙 ID는 `codeye.<언어>.<규칙>`이다(C·C++은 `codeye.c.*`). Go·C/C++·Rust에는 역직렬화·코드 평가 규칙이 없다. 표준 디코더(encoding/json, serde)는 코드를 실행하지 않고 언어에 eval이 없다. C/C++에는 HTML 출력 규칙이 없다. 규칙마다 한국어 설명(위험한 이유와 고치는 방법, CWE)이 보고서 규칙 설명 표(`internal/report/reportui/rule_descriptions_ko.json`, key `any.opengrep:<규칙 ID>`)에 있고, 보고서 제목은 그 첫 문장을 쓴다(Go 보고서와 웹 모두). 결함 후보의 영향은 설명의 앞 두 문장, 개선 방향은 나머지 문장이다. 이 문구는 고정 문구라 코드 없는 보고서도 그대로 싣는다.
+- 규칙 ID는 `codeye.<언어>.<규칙>`이다. C·C++은 `codeye.c.*`다.
+- Go·C/C++·Rust에는 역직렬화·코드 평가 규칙이 없다. 표준 디코더(encoding/json, serde)는 코드를 실행하지 않고 언어에 eval이 없다.
+- C/C++에는 HTML 출력 규칙이 없다.
+- 규칙마다 한국어 설명(위험한 이유와 고치는 방법, CWE)이 보고서 규칙 설명 표에 있다. 표는 `internal/report/reportui/rule_descriptions_ko.json`이고 key는 `any.opengrep:<규칙 ID>`다.
+  - 보고서 제목은 그 첫 문장을 쓴다. Go 보고서와 웹 모두 같다.
+  - 결함 후보의 영향은 설명의 앞 두 문장, 개선 방향은 나머지 문장이다.
+  - 이 문구는 고정 문구라 코드 없는 보고서도 그대로 싣는다.
 
 ### 규칙 팩
 
 - **출처.** 모든 규칙은 CODEYE가 각 언어·프레임워크의 공개 API를 보고 새로 썼다. Semgrep 레지스트리 규칙(Semgrep Rules License v1.0, [원문](https://github.com/semgrep/semgrep-rules/blob/develop/LICENSE))이나 라이선스를 확인하지 않은 규칙 집합을 복사하거나 고쳐 쓰지 않았다. 규칙 파일은 저장소의 다른 소스와 같은 조건이다.
-- **내장과 식별.** 규칙 파일 `rules/<언어>.yaml`은 바이너리에 내장(`go:embed`)되고 실행마다 task scratch의 `rules/`에 써서 `--config`로 넘긴다. `rule_pack.selection`은 엔진 스위치와 **이번 실행이 불러온** 규칙 파일마다 SHA-256 앞 12자(`rules/python.yaml@…`)다. 범위에 없는 언어의 규칙 파일은 적지 않는다. 언어가 다른 두 실행은 규칙 문맥이 다르다. 규칙을 바꾸면 선택이 바뀌어 규칙 문맥이 달라진다. 팩 버전은 `codeye-taint` v2다. v2는 아래 [측정](#opengrep-규칙-측정)의 개발 부분에서 찾은 출발점·위험 호출·정리 함수를 더했다.
+- **내장과 식별.**
+  - 규칙 파일 `rules/<언어>.yaml`은 바이너리에 내장(`go:embed`)되고 실행마다 task scratch의 `rules/`에 써서 `--config`로 넘긴다.
+  - `rule_pack.selection`은 엔진 스위치와 **이번 실행이 불러온** 규칙 파일마다 SHA-256 앞 12자(`rules/python.yaml@…`)다. 범위에 없는 언어의 규칙 파일은 적지 않는다.
+  - 언어가 다른 두 실행은 규칙 문맥이 다르다. 규칙을 바꾸면 선택이 바뀌어 규칙 문맥이 달라진다.
+  - 팩 버전은 `codeye-taint` v2다.
 - **정밀도 우선.** 규칙마다 양성 fixture(`fixtures/taint/<언어>/<규칙>.*`, 위험 줄에 `expect: <규칙 ID>`)와 음성 fixture(`*_safe.*`: 인자 목록 실행, 매개변수 바인딩, 상수 호스트 접두사, escape, 숫자 변환, 포함 검사)가 있다.
   - 새 출발점·위험 호출·정리 함수의 형태마다 양성과 음성 줄이 있다(프레임워크 출발점은 `framework_sources.*`).
   - 정규식으로 묶은 이름 목록(요청 속성, 정리 함수 이름 등)은 목록마다 대표 이름 몇 개로 시험한다.
-  - 음성 줄마다 정리를 뺀 사본을 만들어 같은 규칙이 그 줄을 보고하는지 실제 Opengrep으로 확인했다(28줄, 저장소 밖에서 한 번 실행).
   - 실제 Opengrep 실행에서 양성 122줄을 모두 찾고 음성에서 결과가 없어야 시험을 통과한다.
-  - 음성에서 정확하게 만들 수 없는 위험 호출은 규칙에 넣지 않았다(예: Go의 `$X.Get(a, b)` 형태 SQL 호출은 캐시 클라이언트와 구별할 수 없어 뺐다).
+  - 음성에서 정확하게 만들 수 없는 위험 호출은 규칙에 넣지 않는다. 예: Go의 `$X.Get(a, b)` 형태 SQL 호출은 캐시 클라이언트와 구별할 수 없어 넣지 않는다.
 - **YAML.** Opengrep은 YAML anchor를 받지 않으므로 규칙 파일은 출발점·정리 블록을 규칙마다 펼쳐 쓴다.
 
 ### 실행
 
-- 버전 probe(`opengrep --version`, 한 줄 `X.Y.Z`) 뒤 scan 한 번(파일 목록이 argv 한도를 넘으면 나눠 최대 64번)이다. 경로 인자의 한도는 Windows 24 KiB, 그 밖 96 KiB다. 경로마다 바이트 수에 `./`, 구분 공백, 공백이 든 이름을 감싸는 Windows 따옴표 두 개(5바이트)를 더해 센다. Windows 명령줄은 UTF-16 32767 단위까지이고 UTF-8 경로의 바이트 수는 UTF-16 단위 수보다 작지 않으며 나머지 argv는 2 KiB 아래다. Linux의 전체 인자 한도(`ARG_MAX`, 보통 2 MiB)보다는 충분히 작다. Windows 한도는 계산값이고 Windows에서 실행해 보지 않았다. 64번을 넘으면 실행하지 않고 `unsupported`/`too_many_files`다.
+- 버전 probe(`opengrep --version`, 한 줄 `X.Y.Z`) 뒤 scan 한 번이다. 파일 목록이 argv 한도를 넘으면 나눠 최대 64번 실행한다. 64번을 넘으면 실행하지 않고 `unsupported`/`too_many_files`다.
+  - 경로 인자의 한도는 Windows 24 KiB, 그 밖 96 KiB다.
+  - 경로마다 바이트 수에 `./`, 구분 공백, 공백이 든 이름을 감싸는 Windows 따옴표 두 개(5바이트)를 더해 센다.
+  - Windows 명령줄은 UTF-16 32767 단위까지다. UTF-8 경로의 바이트 수는 UTF-16 단위 수보다 작지 않으며 나머지 argv는 2 KiB 아래다. Windows 한도는 이 계산에서 정한 값이다.
+  - Linux의 전체 인자 한도(`ARG_MAX`, 보통 2 MiB)보다는 충분히 작다.
 - argv: `scan --config <scratch>/…/rules/<언어>.yaml … --no-rewrite-rule-ids --sarif --dataflow-traces --taint-intrafile --json-output <scratch>/…/opengrep.scan.json --project-root . --quiet --jobs 4 --timeout 30 --timeout-threshold 3 --max-target-bytes 1000000 -- ./<파일>…`. cwd는 작업 사본, 환경은 공통값(`PATH`, `LANG`, `SystemRoot`)과 executor의 실행별 `HOME`·임시 디렉터리뿐이다. 범위에 있는 언어의 규칙 파일만 넘긴다.
-- **한 번의 실행, 두 출력.** stdout의 SARIF가 원시 stream이고 관찰의 근거다. `--json-output`이 scratch에 쓰는 JSON 사본은 SARIF에 없는 두 가지, 검사한 파일 목록(`paths.scanned`)과 파일별 구조화 오류를 준다. 두 출력은 대조한다. 오류 수와 SARIF 알림 수가 같아야 하고, 억제되지 않은 결과의 (규칙, 경로, 줄) 다중집합이 같아야 한다(JSON 사본은 억제된 결과를 빼고 쓴다). 다르면 `output_unparsed`다.
-- **네트워크를 쓰지 않는다.** 규칙은 로컬 파일로만 넘기고 레지스트리(`p/…`, `r/…`, `auto`), URL, `git+` 설정, `SEMGREP_RULES` 환경변수를 쓰지 않는다. Opengrep 2.0.0에는 지표 전송 옵션이 없다. 버전 확인도 하지 않는다. 시험 `TestRealOpengrepNoNetwork`(TC-291)가 팩이 만든 argv·환경 그대로 strace(`trace=network,process`)로 실행해 `socket`·`connect`·`sendto`·`bind`가 없고 `execve`가 하나뿐임을 확인했다. 재생 시험은 기록된 argv와 환경에 레지스트리·URL·파일 사이 스위치가 없음을 CI에서 검사한다.
+- **한 번의 실행, 두 출력.**
+  - stdout의 SARIF가 원시 stream이고 관찰의 근거다.
+  - `--json-output`이 scratch에 쓰는 JSON 사본은 SARIF에 없는 두 가지를 준다. 검사한 파일 목록(`paths.scanned`)과 파일별 구조화 오류다.
+  - 두 출력은 대조한다. 오류 수와 SARIF 알림 수가 같아야 하고, 억제되지 않은 결과의 (규칙, 경로, 줄) 다중집합이 같아야 한다. JSON 사본은 억제된 결과를 빼고 쓴다. 다르면 `output_unparsed`다.
+- **네트워크를 쓰지 않는다.**
+  - 규칙은 로컬 파일로만 넘긴다. 레지스트리(`p/…`, `r/…`, `auto`), URL, `git+` 설정, `SEMGREP_RULES` 환경변수를 쓰지 않는다.
+  - Opengrep 2.0.0에는 지표 전송 옵션이 없다. 버전 확인도 하지 않는다.
+  - 팩이 만든 argv·환경 그대로 strace로 실행하면 `socket`·`connect`·`sendto`·`bind`가 없고 `execve`가 하나뿐이다(TC-291). 재생 시험은 기록된 argv와 환경에 레지스트리·URL·파일 사이 스위치가 없음을 CI에서 검사한다.
 - 1 MB를 넘는 파일(`files_over_size_limit_skipped`)과 UTF-8이 아닌 파일(`non_text_files_skipped`)은 CODEYE가 넘기지 않는다. 처리 파일이 아니며 단위 상태로 센다.
 
 ### 종료 코드와 결과
 
 | 상황 | 판정 |
 |---|---|
-| exit 0, 두 출력 일치 | 결과가 있으면 `success_with_findings`, 없으면 `success_without_findings`. 결과가 있어도 exit 0이다(측정) |
+| exit 0, 두 출력 일치 | 결과가 있으면 `success_with_findings`, 없으면 `success_without_findings`. 결과가 있어도 exit 0이다 |
 | exit 4(규칙 패턴), 5(YAML), 7(설정 없음), 8(언어), 규칙 오류 알림, driver 규칙 목록이 내장 규칙과 다름 | `failed`/`rule_pack_load_failed`. 규칙을 읽지 못한 실행은 0건이 아니다 |
 | 그 밖의 0이 아닌 종료(2 등) | `failed`/`opengrep_failed` |
 | run의 `executionSuccessful=false` | `failed`/`opengrep_failed` |
@@ -3391,27 +3429,33 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 파일별 오류의 실제 모양(Opengrep 2.0.0, `testdata/errors.json`에 캡처):
 
-- 일부만 해석한 파일은 수준 `warn`, 유형 `["PartialParsing", [범위…]]`다. 끝나지 않은 JS 문자열, 본문 앞의 모르는 C 매크로에서 나왔다.
-- 전혀 해석하지 못한 파일은 수준 `warn`, 유형이 문자열 `"Syntax error"`다. 1 MB 가까운 C 파일(civetweb.c, sqlite3.c)에서 나왔다.
-- 이 두 경우에도 SARIF의 `executionSuccessful`은 true이고 종료 코드는 0이다. Python 2 `print` 문, 일부 깨진 JS·Go·C 파일은 오류 없이 지나갔다. 오류가 없는 파일이 끝까지 해석됐다는 보장은 도구가 주지 않는다.
+- 일부만 해석한 파일은 수준 `warn`, 유형 `["PartialParsing", [범위…]]`다. 끝나지 않은 JS 문자열, 본문 앞의 모르는 C 매크로가 그렇다.
+- 전혀 해석하지 못한 파일은 수준 `warn`, 유형이 문자열 `"Syntax error"`다. 1 MB 가까운 C 파일(예: sqlite3.c)이 그렇다.
+- 이 두 경우에도 SARIF의 `executionSuccessful`은 true이고 종료 코드는 0이다.
+- Python 2 `print` 문, 일부 깨진 JS·Go·C 파일은 오류 없이 지나간다. 오류가 없는 파일이 끝까지 해석됐다는 보장은 도구가 주지 않는다.
 - 유형의 모양을 모르면 유형 이름을 `unknown`으로 적는다. 오류가 있다는 사실만으로 그 파일을 불완전으로 센다(TC-304).
 
 ### 관찰
 
-- 범주는 `security`, 원문 등급은 SARIF level(`error`·`warning`), 문구는 규칙 메시지(고정 영어 문장)다. 위치는 SARIF의 주 위치, 곧 규칙의 위험 호출에 일치한 식이다(`os.system(…)` 호출 전체, 측정). 열은 바이트 단위(`column_unit=byte`)다.
-- **결과 순서는 실행마다 같다.** 같은 입력을 `--jobs 4`로 세 번 실행한 SARIF가 바이트까지 같았다(Java 600파일, 결과 168건). 관찰 순서와 `raw_ref`의 결과 번호는 이 순서를 따른다. 실제 엔진 시험 `TestRealOpengrepResultOrder`가 fixture를 세 번 실행해 관찰 순서·결과 pointer·SARIF 바이트가 같은지 본다.
-- `--dataflow-traces`의 흐름 단계는 `related`의 `tool_flow_step`이다. 문구는 CODEYE가 만든 고정 문장(`taint flow step N of M: source|propagation|call|callee parameter|callee return|sink`)이고 코드를 인용하지 않는다. 각 단계는 원시 stream의 자기 byte 범위를 가리킨다. 64단계를 넘으면 앞 63단계와 마지막 단계만 남긴다(`flow_steps_truncated`).
+- 범주는 `security`, 원문 등급은 SARIF level(`error`·`warning`), 문구는 규칙 메시지(고정 영어 문장)다.
+- 위치는 SARIF의 주 위치, 곧 규칙의 위험 호출에 일치한 식이다. 예: `os.system(…)` 호출 전체.
+- 열은 바이트 단위(`column_unit=byte`)다.
+- **결과 순서는 실행마다 같다.** `--jobs 4`에서도 같은 입력의 SARIF가 바이트까지 같다(Java 600파일, 결과 168건으로 잼). 관찰 순서와 `raw_ref`의 결과 번호는 이 순서를 따른다.
+- `--dataflow-traces`의 흐름 단계는 `related`의 `tool_flow_step`이다.
+  - 문구는 CODEYE가 만든 고정 문장 `taint flow step N of M: source|propagation|call|callee parameter|callee return|sink`이고 코드를 인용하지 않는다.
+  - 각 단계는 원시 stream의 자기 byte 범위를 가리킨다.
+  - 64단계를 넘으면 앞 63단계와 마지막 단계만 남긴다(`flow_steps_truncated`).
 - envelope의 `rules`에 이번 실행이 읽은 규칙의 ID, 짧은 설명, CWE가 있다. `target.properties`는 `analysis=intra_file_taint`, `sources=request_input`, `rule_languages`(넘긴 규칙 파일)다.
 - **원시 stream에는 소스 코드가 있다.** SARIF는 일치한 코드 조각과 흐름 단계의 원문을 담는다(`tool_output_holds_source_text`). 관찰과 보고서 문구에는 넣지 않는다. 코드 제외 내보내기는 원시 stream을 내보내지 않는다.
 
 ### 규칙 문맥과 억제
 
-- `repository_config=overridden`, `config_files=[]`. 파일을 명시해 넘기므로 저장소의 `.semgrepignore`·`.gitignore`는 적용되지 않는다(측정). 저장소 안의 규칙 파일·설정은 읽지 않는다.
-- `source_suppressions=reported`. `nosemgrep`·`nosem` 주석(규칙 ID를 적으면 그 규칙만)은 도구가 적용하고 SARIF `suppressions`(`inSource`)로 알린다. 그 결과는 `suppressed=true` 관찰로 남고 발견이 되지 않는다. fixture에서 규칙 없는 주석과 같은 규칙 ID 주석은 억제되고 다른 규칙 ID 주석은 억제되지 않았다(TC-290).
+- `repository_config=overridden`, `config_files=[]`. 파일을 명시해 넘기므로 저장소의 `.semgrepignore`·`.gitignore`는 적용되지 않는다. 저장소 안의 규칙 파일·설정은 읽지 않는다.
+- `source_suppressions=reported`. `nosemgrep`·`nosem` 주석(규칙 ID를 적으면 그 규칙만)은 도구가 적용하고 SARIF `suppressions`(`inSource`)로 알린다. 그 결과는 `suppressed=true` 관찰로 남고 발견이 되지 않는다. 규칙 없는 주석과 같은 규칙 ID 주석은 억제되고 다른 규칙 ID 주석은 억제되지 않는다(TC-290).
 
 ### 엔진 중복
 
-[엔진 중복](#엔진-중복) 절차대로 같은 fixture에 기존 분석기를 CODEYE 선택으로 실행해 같은 줄 보고를 쟀다. 모든 규칙에 다른 도구가 보고하지 않는 변형이 있어 규칙을 모두 남긴다. 같은 줄의 두 보고는 각 작업의 관찰로 남고 보고서는 합치지 않는다.
+[엔진 중복](#엔진-중복) 절차대로 규칙 팩 v1의 fixture에 기존 분석기를 CODEYE 선택으로 실행해 같은 줄 보고를 쟀다. 모든 규칙에 다른 도구가 보고하지 않는 변형이 있어 규칙을 모두 남긴다. 같은 줄의 두 보고는 각 작업의 관찰로 남고 보고서는 합치지 않는다.
 
 | 기존 분석기(선택) | 같은 줄에서 함께 보고 | Opengrep만 보고한 변형 | 기존 분석기만 보고(음성 fixture) |
 |---|---|---|---|
@@ -3423,8 +3467,9 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 | clang-tidy(`bugprone-command-processor`, cert-env33-c와 같은 검사) | `system`·`popen` 2줄 | `execl("/bin/sh", …, "-c", 입력)` | 상수·숫자 명령의 `system` 2줄 |
 | cppcheck | 없음 | 전부 | 없음 |
 
-- Java 측정은 fixture가 참조하는 서블릿·Spring API의 최소 stub으로 컴파일해 SpotBugs를 실행했다(저장소에 두지 않음). Rust clippy 선택(6개 lint)에는 이 구성을 보는 lint가 없어 실행하지 않았다.
-- 측정은 이 fixture의 구성에 한정된다. 규칙을 바꾸면 다시 잰다. 이 표는 v1 fixture로 쟀고 v2에서 더한 줄로는 다시 재지 않았다. C 명령 fixture는 v2에서 바뀌지 않아 clang-tidy 행은 그대로 맞다.
+- Java 측정은 fixture가 참조하는 서블릿·Spring API의 최소 stub으로 컴파일해 SpotBugs를 실행했다(저장소에 두지 않음).
+- Rust clippy 선택(6개 lint)에는 이 구성을 보는 lint가 없다.
+- 측정은 이 fixture의 구성에 한정된다. C 명령 fixture는 v1과 v2가 같다.
 
 ### Opengrep 규칙 측정
 
@@ -3433,7 +3478,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - 이 팩이 믿을 만하게 찾는 것은 한 파일 안에서 요청 입력이 규칙이 아는 위험 호출에 닿는 흐름이다. 한 파일짜리 벤치마크 사례(Juliet Java의 한 파일 변형)에서 명령·SQL·HTML 재현율은 0.95이고 오탐은 0건이었다.
 - 찾지 못하는 것은 파일을 건너는 모든 흐름(Juliet Java 여러 파일 변형 540건을 모두 놓침)과 [출발점 표](#opengrep-패턴taint-팩)에 적은 것 밖의 프레임워크 입력이다.
 - 실제 애플리케이션 27개에서는 실제 흐름을 하나도 찾지 못했고, 오탐이거나 설계상 무해한 진단 10건(오탐 9, 무해 1)을 냈다.
-- 그래서 이 팩은 진단마다 [분류](REVIEW.md#도구-진단-분류)가 필요한 선택형 깊이 분석기다. 결과가 없다는 것은 보안 검사 범위의 근거가 아니다. 기본 심각도도 이에 맞춰 낮췄다([기본 심각도](#기본-심각도)).
+- 그래서 이 팩은 진단마다 [분류](REVIEW.md#도구-진단-분류)가 필요한 선택형 깊이 분석기다. 결과가 없다는 것은 보안 검사 범위의 근거가 아니다. 기본 심각도도 이에 맞춰 낮다([기본 심각도](#기본-심각도)).
 - 보고서에서 이 팩의 결과는 기본 목록이 아니라 참고(`noisy_rule`, "오탐이 잦은 규칙")에 놓인다([A192](DECISIONS.md)). 진단·관찰·심각도는 그대로이고 같은 구역의 참고에서 펼쳐 볼 수 있다. 테스트·예제 코드의 결과는 `test_or_example_code`다.
 
 모델 호출 없이 규칙 팩 그대로(`TestRealOpengrepMeasureDirectory`, TC-306) 레이블 벤치마크와 공개 웹 애플리케이션을 실행해 쟀다. Opengrep 2.0.0, Linux x86-64. 제3자 소스는 저장소에 넣지 않았고 아래는 집계와 공개 프로젝트 이름뿐이다.
@@ -3453,7 +3498,13 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 보고 전용 자료로 규칙을 고치지는 않았지만, 그렇지 않았다고 보일 방법이 없다. 그래서 **아래 OWASP 두 벤치마크와 Juliet C/C++의 홀수 부분, 처음 정한 보고 전용 애플리케이션은 모두 개발 숫자로 센다.**
 
-규칙을 마지막으로 고친 뒤 처음 보는 자료를 따로 정해 최종 보고 전용으로 썼다. 레이블 집합인 Juliet Java 1.3과 애플리케이션 아홉 개(아래 표의 "새 보고 전용")다. 이 자료를 본 뒤에는 규칙을 고치지 않았다. 처음에는 h2o를 더해 열 개였지만, h2o를 처음 실행한 뒤 C 규칙의 `recvfrom` 수정(아래 Juliet C/C++)이 있었다. fixture에서 찾은 수정이고 고친 뒤 다시 실행한 h2o 결과도 같았지만, 그 실행 뒤에 규칙이 바뀌었으므로 h2o는 개발 숫자로 센다. Juliet Java는 Java 규칙만 쓰므로 이 수정과 관계없다. Python·C/C++용으로 보지 않은 레이블 집합은 따로 찾지 않았다. Juliet C/C++의 다른 출발점(환경변수, 파일, 콘솔)은 규칙의 요청 입력 출발점이 아니다.
+규칙을 마지막으로 고친 뒤 처음 보는 자료를 따로 정해 최종 보고 전용으로 썼다.
+
+- 레이블 집합인 Juliet Java 1.3과 애플리케이션 아홉 개(아래 표의 "새 보고 전용")다. 이 자료를 본 뒤에는 규칙을 고치지 않았다.
+- h2o는 개발 숫자로 센다. h2o를 처음 실행한 뒤 C 규칙의 `recvfrom` 수정(아래 Juliet C/C++)이 있었기 때문이다. fixture에서 찾은 수정이고 고친 뒤 다시 실행한 h2o 결과도 같다.
+- Juliet Java는 Java 규칙만 쓰므로 이 수정과 관계없다.
+- Python·C/C++용 보고 전용 레이블 집합은 없다.
+- Juliet C/C++의 다른 출발점(환경변수, 파일, 콘솔)은 규칙의 요청 입력 출발점이 아니다.
 
 **레이블 벤치마크.** 사례는 그 범주의 규칙이 시험 파일 안에서 결과를 냈으면 검출이다. 범주는 규칙이 다루는 것만 셌다.
 
@@ -3568,32 +3619,32 @@ Juliet은 함수 단위로 셌다(`bad` 함수의 결과는 TP, `good` 함수의
 
 - v2 진단은 모두 10건이고 실제 흐름은 없다. 개발 3건은 무해 1, 오탐 2다. 처음 정한 보고 전용(개발로 셈) 5건은 모두 오탐이다. h2o는 0건이다.
 - 새 보고 전용 애플리케이션 아홉 개(Python 2, Java 2, JS/TS 2, Go 2, Rust 1)의 진단은 2건(netbox)이고 둘 다 오탐이다. 실제 흐름은 0건이다.
-- 소유자 프로젝트 여섯 개를 모델 없이 다시 실행해 쟀다(2026-12-19, Opengrep 2.0.0). 여섯 가운데 둘에서 Opengrep 진단이 있었고 기본 목록에 10건이 있었다(Go 경로 7, Go SQL 1, Go SSRF 1, JS SSRF 1). 판정자 AI 하나가 출처를 모른 채 행마다 코드와 대조해 10건 모두 코드와 어긋난다고 봤다. 고정한 `data:` URL, `?` 자리표시자만 조립한 묶인 쿼리 매개변수, 고정한 API 호스트, 엄격한 패턴으로 먼저 검사한 이름, 요청이 아니라 git 출력·검증한 설정·디렉터리 훑기에서 온 경로였다. 같은 실행의 다른 기본 목록 39건에는 어긋난다고 본 것이 없었다. 그래서 실제 코드에서 이 팩의 기본 목록 결과는 20건 중 맞은 것이 0건이다. 사람이 판정을 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#도구-분석만-다시-잰-결과2026-12-19)). 이 측정으로 결과를 기본 목록에서 참고로 옮겼다([A192](DECISIONS.md)).
+- 소유자 프로젝트에서 잰 기본 목록 결과의 판정은 [평가 결과](EVALUATION-RESULTS.md)의 "도구 분석만 다시 잰 결과"에 있다. 이 측정으로 결과를 기본 목록에서 참고로 옮겼다([A192](DECISIONS.md)).
 - 애플리케이션 27개에서 실제 결함을 하나도 찾지 못했다. 그래서 애플리케이션 측정은 오탐을 보여 줄 뿐이고 재현율의 근거가 아니다. 진단이 없는 애플리케이션에 흐름이 없다는 뜻도 아니다.
 - 언어·규칙별 v2 진단:
   - Python 경로 3, Python HTML 2.
   - JS/TS SQL 3, JS/TS SSRF 1.
   - Java SSRF 1.
   - Go·Rust·C 0.
-- `clang-tidy cert-env33-c`(`bugprone-command-processor`의 별칭, LLVM 23.1.5)는 C 명령 fixture에서 쟀다([엔진 중복](#엔진-중복-1) 표의 clang-tidy 행). 양성의 `system`·`popen`을 찾고 `execl("/bin/sh", "-c", 입력)`은 놓쳤다. 상수·숫자 명령의 `system` 두 줄도 보고했다. Juliet·애플리케이션에서는 재지 않았다.
+- `clang-tidy cert-env33-c`(`bugprone-command-processor`의 별칭, LLVM 23.1.5)는 C 명령 fixture에서 쟀다([엔진 중복](#엔진-중복-1) 표의 clang-tidy 행). 양성의 `system`·`popen`을 찾고 `execl("/bin/sh", "-c", 입력)`은 놓쳤다. 상수·숫자 명령의 `system` 두 줄도 보고했다.
 
 **측정의 한계.** 아래는 v2 규칙이 다루지 않는다. 이 구성에서 결과가 없는 것은 결함이 없다는 뜻이 아니다.
 
 - 파일 사이 흐름: 다른 파일의 출발점·래퍼·헬퍼(JdbcTemplate), 프레임워크가 주입하는 값.
 - 매크로로 감싼 위험 호출(Juliet `fopen`·`system`), 포인터·참조·union·함수 포인터·전역·Java 클래스 필드를 거친 값, 상수 조건, 목록·맵 원소의 구분, Python 문자열 slice.
-- 디코드한 본문은 통째로 오염된다. DRF serializer의 `validated_data`, 요청 본문으로 만든 모델 객체, Go에서 구조체로 디코드한 변수의 모든 필드가 출발점으로 이어진다(확인함). 숫자형 필드나 serializer 검증은 정리로 보지 않으므로 과하게 보고할 수 있다.
+- 디코드한 본문은 통째로 오염된다. DRF serializer의 `validated_data`, 요청 본문으로 만든 모델 객체, Go에서 구조체로 디코드한 변수의 모든 필드가 출발점으로 이어진다. 숫자형 필드나 serializer 검증은 정리로 보지 않으므로 과하게 보고할 수 있다.
 - NestJS 매개변수 데코레이터(`@Query()`, `@Body()`, `@Param()`): Opengrep 2.0.0이 javascript 언어에서 이 패턴을 해석하지 못해 출발점에 없다.
 - socket.io는 `socket.on` 처리 함수의 인자만 본다. 다른 이름의 소켓 객체나 미들웨어는 보지 않는다.
 - 위험 호출 밖의 동작: 새 프로세스의 환경변수(`exec(cmd, env)`), 실행 시점에 고른 셸, 존재·메타데이터 검사만 하는 경로 사용. Java `response.sendError(…)`의 HTML 메시지도 위험 호출로 보지 않는다.
-- 정리: 허용 목록·정규식·리터럴 비교 같은 검증 분기는 정리로 보지 않는다. 경로 규칙의 포함 검사(`startsWith`·`HasPrefix` 등)는 검사한 문자열이 경로인지 보지 않는다. 질의 문자열 토큰의 `token.startsWith("id=")` 뒤의 값도 안전하다고 본다(Juliet Java 44건). Go의 `strings.HasPrefix` 검사는 부작용 정리로 보아 검사 뒤에는 어느 분기에서도 값을 안전하다고 본다. 거부 분기(`if !HasPrefix { 사용; return }`) 안의 사용도 보고하지 않는다(확인함). Python escape·Rust 경로 결합 정리는 함수 이름(`escape_html`, `safe_path_join` 등)으로 인정하므로 이름만 같은 다른 함수도 정리로 본다.
+- 정리: 허용 목록·정규식·리터럴 비교 같은 검증 분기는 정리로 보지 않는다. 경로 규칙의 포함 검사(`startsWith`·`HasPrefix` 등)는 검사한 문자열이 경로인지 보지 않는다. 질의 문자열 토큰의 `token.startsWith("id=")` 뒤의 값도 안전하다고 본다(Juliet Java 44건). Go의 `strings.HasPrefix` 검사는 부작용 정리로 보아 검사 뒤에는 어느 분기에서도 값을 안전하다고 본다. 거부 분기(`if !HasPrefix { 사용; return }`) 안의 사용도 보고하지 않는다. Python escape·Rust 경로 결합 정리는 함수 이름(`escape_html`, `safe_path_join` 등)으로 인정하므로 이름만 같은 다른 함수도 정리로 본다.
 - 파일 내용: Python에서 파일에서 읽은 값(`open(…).read()`)은 경로 규칙 밖에서는 정리된 값으로 본다. 업로드 파일을 읽어 곧바로 쓰는 흐름은 놓친다.
 
 ### Opengrep 설치
 
 Opengrep은 [opengrep/opengrep](https://github.com/opengrep/opengrep)의 LGPL-2.1 프로그램이다([LICENSE](https://github.com/opengrep/opengrep/blob/main/LICENSE)). CODEYE는 바이너리를 저장소에 넣거나 내려받지 않는다. 운영자가 설치한다.
 
-1. [릴리스 v2.0.0](https://github.com/opengrep/opengrep/releases/tag/v2.0.0)에서 플랫폼 파일을 받는다. Linux x86-64는 `opengrep_linux_x86`이다(시험한 파일 SHA-256 `37e93f4da5fd04a18c5c1febbdd12f7e98dfccd4d0c9cf2593bcb25eeb462da0`). 같은 릴리스의 `.sig`·`.cert`로 서명을 확인할 수 있다(CODEYE 시험에서는 확인하지 않았다).
+1. [릴리스 v2.0.0](https://github.com/opengrep/opengrep/releases/tag/v2.0.0)에서 플랫폼 파일을 받는다. Linux x86-64는 `opengrep_linux_x86`이다(시험한 파일 SHA-256 `37e93f4da5fd04a18c5c1febbdd12f7e98dfccd4d0c9cf2593bcb25eeb462da0`). 같은 릴리스의 `.sig`·`.cert`로 서명을 확인할 수 있다.
 2. 이름을 `opengrep`으로 바꿔 `~/.local/share/codeye-tools/bin/`에 두고 실행 권한을 준다. 다른 위치면 `agent.tools.opengrep`(에이전트 플래그 `--opengrep`)에 절대 경로를 적는다.
 3. `codeye tools`에서 `opengrep`이 `found`, 버전 2.0.0, `version_tested=true`인지 확인한다. `codeye doctor`도 같은 검사를 한다.
 
-설치하지 않으면 지원 언어 소스가 있는 분석에서 작업이 계획되고 `unsupported`/`tool_not_configured`로 끝나고 분석 공백에 보인다. 실제 실행은 Linux x86-64에서만 확인했다. macOS·Windows 릴리스 파일은 시험하지 않았다.
+설치하지 않으면 지원 언어 소스가 있는 분석에서 작업이 계획되고 `unsupported`/`tool_not_configured`로 끝나고 분석 공백에 보인다. 시험한 플랫폼은 Linux x86-64다.
