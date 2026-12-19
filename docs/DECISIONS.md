@@ -78,6 +78,14 @@
   - session·group을 떠난 자손은 신호를 보내지 않고 생존만 본다. 그 관측은 reap 뒤 짧은 창 안에서 한다(A138).
 - 자세한 동작: [실행](EXECUTION.md#native-실행기)
 
+**A138 — 떨어져 나간 자손의 생존은 reap 뒤 1초 창 안에서 다시 보고 판정한다(A17을 다듬는다).** (기록 2026-12-12) REQ-022, NFR-003과 TC-1172·TC-1173에 대해 다음을 확정한다. 운영 중인 설치에서 365개 작업이 모두 끝난 실행이 모델 호출 프로세스 하나(7초 실행, 정상 종료)의 정리 `uncertain` 때문에 보고서 없이 `recovery_required`로 끝났고, 몇 분 뒤 그 group의 프로세스는 남아 있지 않았다. 실행기가 그 까닭을 버렸으므로 원인은 되찾을 수 없다.
+
+- 재현: 주 프로세스가 정상 종료한 뒤 group에 남은 구성원의 자식이 setsid로 떨어져 나가 있으면, 실행기는 구성원을 멈추며 그 자식을 탈출 후보로 기록하고, 구성원이 죽은 직후 한 번만 생존을 봤다. 부모가 죽은 것을 알아차리고 0.3초 뒤 스스로 끝나는 자식도 그 순간에는 살아 있어 `escaped_descendant_alive`였다. 주 프로세스의 직접 자식은 주 프로세스가 끝나는 순간 부모가 바뀌어 탈출 후보로 잡히지 않으므로, 정상 종료한 실행에서 이 까닭이 나오려면 이런 구성원이 있어야 한다. 운영 실행의 까닭이 이것이었는지는 모른다(A139가 다음부터 까닭을 남긴다).
+- 판정: 탈출 후보의 생존은 `terminate`가 아니라 reap 뒤(`afterReap`)에서 본다. group probe와 같은 1초 창 안에서 group이 비고 모든 후보가 끝나면 `confirmed`이고, 창이 끝날 때 살아 있는 후보가 있으면 `escaped_descendant_alive`다. 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 주 프로세스를 reap하지 못한 실행은 이 판정 없이 `uncertain`이다.
+- 보장은 약해지지 않는다. 관측은 여전히 "살아 남은 자손을 보지 못했다"이고, 짧게 기다린 뒤에 할 뿐이다. 후보는 PID와 starttime으로 확인하고, 읽을 수 없는 후보는 살아 있는 것으로 센다. 떨어져 나간 프로세스에는 여전히 신호를 보내지 않는다(다른 session의 프로세스를 죽이지 않는다). 출력 pipe를 쥔 경우(`output_pipe_held_open`, 3초)와 `/proc` 조사 실패(`proc_scan_failed`)는 그대로 `uncertain`이다.
+- 창은 새 설정을 만들지 않고 group probe의 1초를 함께 쓴다. 더 늦게 끝나는 자손은 여전히 `uncertain`이고, 그런 경우가 까닭과 함께 관측되면 창을 다시 정한다.
+- 대안으로 탈출 후보에게 신호 보내기, 창을 설정으로 열기를 검토했다. 앞의 것은 A17의 경계를 넘고, 뒤의 것은 근거 없는 조절 값을 늘린다.
+- 자세한 동작: [Linux 프로세스 종료](EXECUTION.md#linux-프로세스-종료)
 **A89 — 한 attempt 안의 읽기 전용 분석기는 분석기 슬롯 안에서 함께 실행하고, 그 밖의 task는 계획 위치에서 혼자 실행한다.** (기록 2026-12-02) REQ-018, NFR-009와 TC-440~443에 대해 분석기 서술의 `Slots`가 1 이상인 task만 계획에서 이어진 구간 안에서 함께 실행하고, 구간 뒤에 작업 사본을 한 번 되돌린다.
 
 - 근거:
@@ -164,6 +172,44 @@
   - 보고서 생성기 34는 모든 리비전에 `repository_settings` 절을 쓰므로 되돌린 실행 파일은 그 리비전을 열지 못한다(다시 올리면 열린다). 스위치를 저장한 프로젝트는 되돌리기 전에 스위치를 끄고 다시 저장한다([운영](OPERATIONS.md)).
 - 자세한 동작: [실행](EXECUTION.md#저장소-설정-파일-해석과-적용), 보고서의 기록과 비교는 [보고서](REPORT.md#저장소-설정), 사용자 안내는 [사용 안내서](GUIDE.md#저장소-설정-파일codeyeyml)
 
+**A159 — 이름 때문에 스냅샷에서 뺀 파일은 소스 확보가 비밀정보 분석기로 검사하고 결과만 넘긴다.** (기록 2026-12-14) REQ-003/007/012/015와 TC-1361~1363에 대해 다음을 확정한다. 기준선의 시험 저장소에서 커밋된 `.env`의 키 둘이 스냅샷 제외(`secret_file_policy`) 때문에 검사되지 않았고 보고서는 그 사실을 말하지 않았다. 같은 파일을 gitleaks로 직접 검사하면 둘 다 찾는다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
+
+- 결정:
+  - 이름으로 빼는 파일을 읽는 곳은 소스 확보뿐이므로 확보가 검사한다. 로컬 확보는 복사와 같은 신원 확인(같은 파일, 같은 크기·수정 시각)으로 그 파일을 읽고, Git 확보는 저장소를 지우기 전에 그 object를 한 번의 제한된 묶음으로 읽는다. 대상은 `secret_file_policy`로 뺀 일반 파일이다. credential 디렉터리와 그 안의 파일, 이름 때문에 뺀 폴더는 읽지 않고 이유와 함께 적는다.
+  - 바이트는 확보 root의 `withheld-scan/tree`(스냅샷과 작업 사본 밖)에만 쓰고 노드의 비밀정보 분석기(PR merge base 검사와 같은 `BaseScanner`, HEAD 검사의 설정과 읽음 표지)로 검사한 뒤 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패하고 확보 root를 지운다. 정리를 확인하지 못한 프로세스는 `recovery_required`다.
+  - 파일마다 `clean`, 규칙과 줄의 `flagged`, 이유가 있는 `not_scanned`(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`, `unreadable`, `directory_not_scanned`, `credential_directory_not_scanned`)를 manifest 옆 `withheld-scan.json`에 남기고 manifest digest에 묶는다. 고정 재시도의 `Load`가 다시 읽는다. 값, 그 일부, hash는 어디에도 없다.
+  - gitleaks 작업이 이 결과를 envelope의 `secret_named_files`에 싣고 한계 `secret_named_files_flagged`·`secret_named_files_not_scanned`를 남긴다. 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 되지 않는다. 보고서가 이 목록을 보이는 방법은 A144가 정한다.
+  - 예산은 파일 하나가 분석기의 한 조각(gitleaks 99,952바이트) 이하, 합계 16 MiB, 4,096개, 시간 1분(Git은 남은 확보 시간의 절반 이하)이다. 넘으면 `size_budget`·`time_budget`이고 확보는 계속된다.
+- 근거:
+  - 제외는 그 파일이 도구와 모델에 가지 않게 하려는 것이고 검사하지 않으려는 것이 아니다. 확보 안에서 검사하면 스냅샷·작업 사본 분리와 모델 입력 경계가 그대로이고, PR merge base 검사([A116](DECISIONS.md))가 이미 같은 방식을 쓴다.
+- 대안:
+  - 그 파일을 스냅샷이나 따로 둔 사본에 남겨 gitleaks 작업이 읽게 하는 안: 비밀값이 실행 내내, 고정 재시도용 캐시에까지 디스크에 남는다. 택하지 않았다.
+  - 탐지를 관찰로 넣는 안: 관찰의 위치는 스냅샷 파일의 digest에 묶여 있어 뺀 파일을 가리킬 수 없고, 그 불변식을 풀면 근거 검증이 약해진다. 택하지 않았다.
+  - manifest 항목에 결과를 넣는 안: manifest는 스냅샷의 내용이고 분석 입력 키([A97](DECISIONS.md))가 된다. 노드의 도구 유무에 따라 같은 소스의 키가 달라진다. 택하지 않았다.
+  - 검사하지 않고 보고서에 "N개 파일을 검사하지 않았다"만 적는 안: 확보 안의 검사가 경계를 지키므로 더 좁은 대안을 택했다. 검사하지 못한 파일은 그렇게 적힌다.
+- 한계:
+  - 비밀정보 분석기가 없는 노드는 모든 파일이 `tool_not_configured`이고, gitleaks 작업이 계획되지 않은 실행(모델 입력이 될 파일이 없는 저장소)에는 결과가 envelope에 실리지 않는다.
+  - 이진 키 저장소(`*.p12`, `*.jks`)는 분석기가 읽었다고 보이지 않으면 `path_not_read`다. credential 디렉터리 안은 검사하지 않는다.
+  - 원격 노드의 확보도 같은 코드지만 실기로 확인하지 않았다.
+- 자세한 동작: [보안](SECURITY.md#소스와-네트워크), [분석기](ANALYZERS.md#gitleaks)
+**A178 — 기존 테스트는 격리 안에서 플랫폼 계정으로, 짧은 temp 아래에서, launcher의 자식으로 실행하고, 실행 방식 탓의 결과 오류를 고친다.** (기록 2026-12-18) REQ-014, REQ-015와 TC-1486~TC-1495에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개를 `with-tests`로 실행하자 프로젝트가 아니라 CODEYE의 실행 방식 때문에 틀린 테스트 결과가 나왔다. 실제로 실행해 확인한 원인은 이렇다.
+- `node --test`: Node 24.18.0은 stdout이 파이프여도 spec reporter를 쓴다. TAP만 읽는 CODEYE는 13개가 통과한 실행을 `test_results_unavailable`로 남겼다.
+- unittest: Python 3.12 이상은 테스트가 없으면 `NO TESTS RAN`과 종료 코드 5로 끝난다. CODEYE는 이를 `test_command_failed`로 셌다. pytest의 같은 경우는 이미 `no_tests_executed`였다.
+- 테스트는 user namespace의 root(uid 0)로 실행됐다. root는 자기 계정 파일의 권한 비트를 무시하므로 권한·소유자를 보는 테스트가 실패했다.
+- 테스트 명령이 PID namespace의 1번 프로세스였다(launcher가 `exec`). 자기 PID를 보는 테스트가 자기를 init으로 여겨 실패했다.
+- 테스트 환경에 `USER`가 없어 현재 사용자 이름을 `USER`로 찾는 테스트가 실패했다.
+- 테스트의 temp가 `<state>/agent/workers/<id>/scratch/<attempt>/tmp/codeye-exec-*/tmp`로 깊어 UNIX 소켓 경로가 107바이트를 넘었다(`AF_UNIX path too long`).
+- 결정:
+  - reporter를 정하지 않은 `node --test` 스크립트에 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 정하면 두지 않는다. 두 reporter가 목적지 없이 겹치면 node가 테스트 전에 멈추기 때문이다.
+  - unittest의 `Ran 0 tests`·`NO TESTS RAN`·종료 코드 5는 `no_tests_executed`다. 셋 중 하나라도 다르면 전과 같다.
+  - loopback을 올린 namespace root가 `unshare --user --map-user=<uid> --map-group=<gid>`로 안쪽 user namespace를 만들고 그 안에서 테스트를 실행한다. 테스트는 플랫폼 계정의 uid·gid를 보고 네트워크·마운트·PID namespace를 바꿀 권한이 없다. 네트워크(loopback만), 자기 PID namespace, 취소·제한시간의 전체 종료와 정리 확인은 그대로다. `test.isolation-account` 확인이 실패하는 노드(util-linux 2.36 미만, 중첩 user namespace를 막은 커널)는 전과 같이 namespace root로 실행하고 `test_ran_as_namespace_root`를 남긴다.
+  - launcher `sh`가 PID namespace의 1번으로 남고 테스트를 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 exec하므로 테스트 뒤에 `exit $?`를 둔다(dash·bash·zsh로 확인). 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남고 상태는 실패다. launcher가 죽으면 namespace의 모든 프로세스가 끝나는 것은 같다.
+  - 테스트 명령의 환경에 `USER`·`LOGNAME`(플랫폼 계정 이름)을 준다.
+  - 에이전트가 워커마다 `<에이전트 상태 디렉터리>/t/<영숫자 4자>`를 만들어 hello `test_temp_root`로 준다. 테스트 명령은 그 아래 `r<숫자>/home|tmp`를 쓴다(실행기의 새 `TempPrefix`). 워커의 runner는 그 경로만 temp 상위로 인정한다. 정리가 확인된 attempt 끝에 비우고, 워커 디렉터리를 지우는 때에 지운다. 에이전트가 죽어 남은 디렉터리는 이름으로 워커를 알 수 없으므로, 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커 전에 모두 지우고, 불확실하면 남긴다. `TMPDIR`은 에이전트 상태 디렉터리보다 최대 23바이트 길다(전에는 약 120바이트 길었다).
+  - 실패한 테스트의 출력이 도구 자신의 문구로 노드에 없는 것을 말할 때만 사유를 바꾼다. 결과가 없는 `go test`의 `go: … requires go >= … (running go …; GOTOOLCHAIN=local)` 줄은 `toolchain_unavailable`, 통과가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다. 상태는 `failed` 그대로다. 같은 형식의 `test_dependencies_unavailable`이 이미 있다.
+- 근거: 개발자가 자기 계정으로 테스트를 돌리는 환경이 프로젝트가 기대하는 환경이다. 안쪽 user namespace의 프로세스는 바깥 namespace에 아무 권한이 없으므로 격리는 약해지지 않고, root가 무시하던 권한 비트를 다시 따르므로 파일 접근은 좁아진다. 짧은 temp를 상태 디렉터리 안에 두어 CODEYE가 소유하고 지우는 저장소 밖으로 나가지 않는다.
+- 대안: OS temp(`/tmp`)를 쓰는 안은 짧지만 CODEYE가 소유하고 정리하는 저장소 밖이어서 택하지 않았다. 바깥 namespace에서 바로 계정을 대응시키는 안은 loopback을 올릴 권한이 없어 택하지 않았다. 소켓 경로를 줄이는 심볼릭 링크는 pytest의 `tmp_path`처럼 경로를 푸는 도구에서 효과가 없다.
+- 한계: 상태 디렉터리가 깊으면 temp 아래 소켓 경로가 여전히 한도를 넘을 수 있다(`test_command_failed`, 출력에 `AF_UNIX path too long`). 플랫폼 계정이 실제 root면 테스트도 root다. 보조 그룹은 안쪽 namespace에서 `nogroup`으로 보인다. 정리가 불확실한 attempt가 운영자 확인을 기다리는 동안에는 죽은 에이전트의 `t/` 디렉터리가 남는다. 사유를 바꾸는 문구는 두 가지뿐이고, 그 밖의 환경 부족(브라우저 실행 라이브러리, 다른 언어의 낮은 toolchain)은 `test_command_failed`로 남는다.
 ## 노드 프로토콜
 
 **A18 — 노드 프로토콜 계약과 migration 0003.** (기록 2026-11-18) REQ-018/019/022/035, NFR-002/003/006, TC-21에 대해 노드 HTTP를 다음으로 확정한다.
@@ -298,6 +344,24 @@
   - 다른 머신의 노드는 올리지 않는다.
 - 자세한 동작: [배포판 업그레이드](OPERATIONS.md#배포판-업그레이드)
 
+**A130 — PostgreSQL 서버 프로그램을 배포팩에 싣고, 설치된 PostgreSQL은 그대로 쓸 수 있다.** (기록 2026-12-09) REQ-001/004/030, NFR-006과 TC-1040~1045에 대해 배포 파일을 풀고 `./codeye up`만 하면 되도록, 소스에서 최소 구성으로 빌드한 PostgreSQL 17.12 프로그램을 팩의 `postgres/`에 싣는다. A38의 "설치된 프로그램만 쓴다"를 이 범위에서 바꾼다. 내려받기 금지, 명시한 디렉터리의 배타성, 주 버전 거부, 백업·복원은 그대로다.
+
+- 근거:
+  - 첫 시작의 가장 큰 걸림이 PostgreSQL 설치(권한·버전·패키지 이름)였다. 배포 파일에 두면 일반 계정 하나로 시작하고, 폐쇄망에서도 팩 하나로 시작한다. 설치 때 내려받지 않는다.
+  - 찾는 순서는 새 설치에서 번들이 먼저, 기존 cluster에서는 같은 주 버전의 설치본이 먼저(이전 동작 유지), 번들은 주 버전이 같을 때만이다. 명시한 설정이 있으면 번들을 보지 않는다. 번들은 `<실행 파일 디렉터리>/postgres/bin`이라 `web/dist`처럼 실행 파일 옆의 배포 구조에 기댄다. 실행 파일만 복사한 경우는 이전과 같다.
+  - external 모드는 번들을 쓰지 않는다. 번들이 OpenSSL 없이 빌드되어 `pg_dump`가 `sslmode=require` 이상의 TLS 연결을 하지 못한다. 관리형 cluster는 `127.0.0.1`과 Unix socket만 쓰므로 영향이 없다.
+  - 번들은 AlmaLinux 8(glibc 2.28) 이미지에서 빌드해 glibc 2.28 이상 배포판(UBI 8.10 포함)에서 돈다. 빌드와 증명은 [postgres-bundle 워크플로](../.github/workflows/postgres-bundle.yml)가 하고(소스·zlib·이미지의 해시와 다이제스트 고정), 팩은 게시한 번들을 `scripts/postgres_bundle.json`의 SHA-256으로만 받는다. 이미지의 패키지 버전을 고정하지 않아 같은 입력의 재빌드가 같은 바이트라는 보장이 없으므로 팩 빌드는 번들을 다시 만들지 않는다. 해시가 아직 없으면 `offline_pack.py build --postgres-bundle`이 실패한다.
+  - 번들에 `psql`을 넣어(0.5 MB) doctor의 프로그램 목록과 연결 확인을 바꾸지 않았다.
+- 대안:
+  - 설치 때 내려받는 안: 외부 다운로드를 조용히 쓰지 않는 방침과 폐쇄망에 맞지 않는다.
+  - 미리 빌드된 배포본(바이너리 아카이브) 사용: 확인한 것은 필요한 프로그램(`initdb`·`pg_dump` 등)이 빠진 것, glibc 2.34 이상을 요구하는 것, 17이 없는 것, 많은 공유 라이브러리를 끌고 오는 것이었다. 지원 범위의 가장 낮은 배포판(UBI 8.10, glibc 2.28)에서 돌 수 있어야 해서 쓰지 않았다.
+  - OpenSSL을 넣는 안: 라이브러리와 보안 갱신 책임이 팩으로 온다. 관리형 cluster에 TLS가 필요 없어 넣지 않았고, 그 결과가 위의 external 모드 제한이다.
+  - 시스템 패키지(deb·rpm): 배포판마다 다르고 root가 필요하다.
+- 한계:
+  - 번들은 `C` 로케일(CODEYE cluster와 같다), ICU·readline·OpenSSL·libxml·확장(contrib) 없이 만든다. `psql`에 줄 편집이 없다.
+  - amd64·arm64 번들은 `postgres-bundle` 워크플로가 GitHub 러너에서 빌드·증명해 사전 릴리스(`postgres-bundle-17.12-1`)로 게시했고, 번들을 담은 팩의 `up`(TC-1045)은 `install` 워크플로가 amd64·arm64 러너의 UBI 8.10·Ubuntu 24.04 컨테이너에서 실행해 통과했다. SELinux가 켜진 호스트에서는 확인하지 않았다.
+  - 번들의 주 버전(17)이 기존 cluster와 다르면 시작하지 않고 `database.postgres_bin_dir`를 안내한다. 주 버전을 올리는 길은 백업·복원이다.
+- 자세한 동작: [프로그램 찾기와 번들](OPERATIONS.md#관리형-postgresql) · [배포팩](OPERATIONS.md#폐쇄망-배포팩) · [첫 시작](GUIDE.md#첫-시작)
 ## 여러 노드와 운영 수용
 
 **A48 — 사람의 정리 확인으로 `recovery_required`를 끝낸다.** (기록 2026-11-20) REQ-021/022, NFR-003과 TC-246·TC-247에 대해 다음을 확정한다. A32 6과 A40의 열린 항목(정리를 확인하지 못한 실행의 복구)을 닫는다.
@@ -313,6 +377,29 @@
 
 대안으로 일정 시간 뒤 자동 해제, 노드 재등록 때 자동 해제를 검토했다. 둘 다 확인되지 않은 정리를 깨끗하다고 간주해 같은 작업이 두 번 실행될 수 있어 채택하지 않았다. migration 0013이 감사 action을 더한다. [실행](EXECUTION.md#장애-처리) · [API](API.md#정리-확인)
 
+**A139 — 정리를 확인하지 못한 까닭을 닫힌 코드로 끝까지 싣고, `recovery_required` 화면은 원인을 둘로 나눠 말한다.** (기록 2026-12-12) REQ-021/022, NFR-005와 TC-1174~TC-1181에 대해 다음을 확정한다. 위 운영 실행에서 화면은 원인과 다르게 "분석하던 컴퓨터가 응답하지 않아"라고 말했고, 모든 단계가 끝났는데도 앞에서 스스로 실패한 단계를 "마지막 단계"로 적었다.
+
+- 까닭은 자유 문장이 아니라 닫힌 코드 목록이다(`nodeproto.CleanupNoteCodes`: 실행기의 13개와 에이전트의 5개, [결과 상태](EXECUTION.md#결과-상태)). 실행기 → 워커의 `process_ended` → 에이전트 journal → 결과 manifest의 실행 기록 → 완료 요청(작업 키와 함께, 최대 32개) → `attempts.cleanup_notes`(migration 0025)·`attempt.finished` → run 화면 `recovery`·`codeye run status`로 간다.
+- 각 단계는 목록 밖의 코드를 버리고 그 때문에 기록·완료를 거절하지 않는다. 거절하면 열린 intent나 lease 만료로 이어져 더 나쁜(그리고 원인이 틀린) `recovery_required`가 되기 때문이다. 결과 manifest만은 검증 규칙으로 막으며, 워커가 manifest에 쓰기 전에 걸러 낸다. 필드가 없는 이전 journal·manifest·행은 "까닭이 기록되지 않음"으로 읽는다.
+- 까닭은 완료 digest에 들어가되, 까닭이 없으면 digest가 이전과 바이트까지 같다. 그래서 이전 노드의 재전송도 같은 영수증을 받는다.
+- 원인은 저장하지 않고 attempt에서 정한다. 완료 보고(digest)가 있으면 `cleanup_unconfirmed`, 없으면 lease가 만료된 것이므로 `lease_expired`다. `recovery_required` attempt를 만드는 길은 이 둘뿐이다.
+- 화면은 원인을 쉬운 말로, 까닭을 코드마다 쉬운 말 한 문장으로 보이고, 코드와 작업 키는 기술 세부 정보에만 둔다. 모르는 원인·코드는 중립 문장이다. "마지막 단계"는 아직 돌던 단계가 있을 때 그 마지막 것만 말하고, 모든 단계가 끝났으면 말하지 않는다. 확인 권한이 없는 사람에게도 원인과 까닭은 보인다.
+- 보고서와 보고서 생성기는 바뀌지 않는다. 생성기는 manifest의 실행 기록에서 필요한 필드만 옮긴다.
+- journal 압축은 끝나지 않은 attempt의 "소스 확보가 정리를 확인하지 못함" 기록도 다시 쓴다. 그래야 압축 뒤의 재시작 복구와 완료의 까닭이 그 불확실성을 잃지 않는다.
+- 한계: 완료를 끝낸 실행도 확인하면 처음부터 다시 실행되는 것과, 끝난 실행의 보고서가 확인 전까지 게시되지 않는 것은 그대로다. 그것은 A140이 다룬다.
+- 자세한 동작: [결과 상태](EXECUTION.md#결과-상태) · [lease와 만료](EXECUTION.md#lease와-만료) · [중단 확인 필요](GUIDE.md#중단-확인-필요) · [정리 확인](API.md#정리-확인)
+**A140 — 작업을 모두 마친 run은 정리 확인 전에 보고서를 게시하고, 확인은 그 run을 결과로 끝내며 다시 실행하지 않는다(A48을 다듬는다).** (기록 2026-12-12) REQ-021/022, NFR-003/005와 TC-1182~TC-1190에 대해 다음을 확정한다. A138의 운영 실행처럼 작업을 모두 마치고 결과 manifest까지 올린 run이 정리 하나를 확인하지 못해 보고서 없이 기다렸고, 확인하면 A48 3에 따라 처음부터 다시 실행됐다. 결과는 이미 있는데 사용자는 그것을 볼 수 없었고 같은 분석에 자원을 다시 썼다.
+
+- **"불확실하면 recovery_required로 남긴다"는 글자 그대로 지킨다.** 이런 run도 사람이나 노드가 정리를 확인할 때까지 `recovery_required`이고, attempt도 `recovery_required`(cleanup `uncertain`)이며 노드 예약과 노드의 작업 사본 보호도 그대로다. 상태로 판단하는 모든 곳(프로젝트 삭제, 소스 목록, 재시도 거절, 프로젝트·노드 실행 한도, 스케줄러, 보존 정리)은 바뀌지 않으므로 이 run을 끝난 것으로 보지 않는다. 보고서 게시는 run의 상태를 바꾸지 않고 version만 올린다(화면이 새 보고서를 다시 읽도록).
+- **무엇이 "작업을 모두 마친" attempt인가.** 노드가 완료를 `succeeded`나 `partial`로 보고했고(그 보고는 run이 `finalizing`이고 task가 모두 끝났을 때만 받는다), finalized 결과 manifest가 있고, 보고서 거절이 없는 attempt다. 노드의 보고는 `attempts.completion_outcome`(migration 0026)에 남긴다. `completion_status`는 controller가 정한 run 상태라서 정리가 불확실하면 `recovery_required`가 되어 그 결과를 잃기 때문이다. 이 열이 생기기 전의 attempt는 NULL이고 이전처럼 다룬다.
+- **게시.** 게시기는 이런 run을 `finalizing`과 같은 입력으로 짓는다(최종 상태 미정). 생성기는 이미 attempt의 cleanup `uncertain`을 받아 한계 `cleanup_uncertain`을 붙이고 상태를 `completed`가 아닌 `partial` 이하로 정하므로 생성기와 그 판(`BuilderVersion`)은 바뀌지 않는다. 같은 입력이면 같은 보고서다. 게시는 평소처럼 pull request 댓글을 넣고, 추세·기준선은 run 상태가 아니라 보고서 상태로 고르므로 이 보고서를 쓴다. 입력이 같아 건너뛰기(A97)는 기준 run이 `completed`·`partial`이어야 하므로 확인 전에는 이 run을 기준으로 삼지 않는다.
+- **미루는 경우.** 결과 manifest가 정리를 `confirmed`라 적었는데 attempt는 `uncertain`인 경우가 있다. 워커가 manifest를 쓴 뒤 에이전트가 자기 journal에서 불확실(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 찾아 완료를 `uncertain`으로 보낸 경우다. 생성기는 불확실한 attempt에 대해 정리를 확인했다는 manifest를 `cleanup_mismatch`로 받지 않고 task 행만으로 보고서를 짓는다(`internal/report/build_contributions.go`). 그러면 확인이 run을 분석 결과가 빠진 보고서로 끝내게 되므로, 게시기는 이 경우 게시를 확인 뒤로 미룬다(거절은 기록하지 않고, 한 controller에서 manifest를 한 번만 읽는다). 확인 뒤에는 attempt와 manifest가 모두 `confirmed`라 보통의 `finalizing` 게시이고 한계 `cleanup_uncertain`이 없다. 노드의 정리 확인 뒤 게시해 온 것과 같다. 생성기 규칙을 바꾸면 미루지 않아도 되지만 생성기 판을 올려야 하므로 이 결정에서는 하지 않는다.
+- **확인.** 사람의 확인(`POST /runs/{id}/recover`, `codeye run recover`)이나 소유 노드의 `confirmed` 정리 보고가 오면, 한 트랜잭션에서 attempt와 예약을 풀고 run을 `finalizing`으로 옮긴다(이벤트 `attempt.cleanup_confirmed`, 페이로드 `ends_with: results`). 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝낸다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 보통의 `finalizing` run처럼 게시하며 끝낸다. 다시 실행하지 않으며 API는 200과 `retry: "finished"`, CLI는 `"retry": "finished"`다. 보관한 프로젝트도 같다. 감사 `run.recovery_confirmed`와 노드에 전하는 운영자 확인(A110)은 그대로다.
+- **나머지는 A48 그대로다.** lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, NULL 결과의 attempt는 확인하면 run을 `failed`로 두고 다시 실행한다.
+- **상태 기계.** run 전이에 `recovery_required → finalizing` 하나를 더한다. DB의 `codeye_runs_guard`는 이 전이와 이어지는 `finalizing → completed·partial·failed`를 이미 허용하므로 바꾸지 않는다. 호출하는 쪽(확인 두 곳)이 위 조건을 확인한 뒤에만 이 전이를 쓴다.
+- **화면.** run 화면의 `recovery.on_confirm`(`finish`·`retry`)이 확인 전에 할 일을 말한다. `finish`면 화면은 보고서를 보이고, "분석은 끝났고 정리 확인만 남았다", "확인해도 다시 실행하지 않는다"고 말하며 단추는 **확인만 기록**이다. `codeye run status`는 `on confirm` 줄을 적는다.
+- 대안으로 게시와 함께 run을 `completed`·`partial`로 끝내고 attempt만 `recovery_required`로 남기는 것을 검토했다. 그러면 run 상태로 판단하는 곳마다 attempt를 따로 봐야 하고, 하나라도 놓치면 확인되지 않은 정리를 끝난 것으로 다루게 되므로 채택하지 않았다.
+- 자세한 동작: [완료와 정리](EXECUTION.md#완료와-정리) · [lease와 만료](EXECUTION.md#lease와-만료) · [정리 확인](API.md#정리-확인) · [중단 확인 필요](GUIDE.md#중단-확인-필요)
 **A49 — 보존 정리(retention).** (기록 2026-11-20) REQ-018, NFR-006/007과 TC-248에 대해 다음을 확정한다. A32 4의 "정리 정책은 후속"을 닫는다.
 
 1. **명시적 명령, 기본은 dry run.** `codeye cleanup --older-than 30d`가 지울 것을 보여 주고 `--apply`가 있을 때만 지운다. 기준은 1시간보다 짧을 수 없다. (A98이 바꿈: controller와 노드의 주기적 정리가 더해졌고, 기본 방식 `report`는 세기만 하므로 "설정하지 않으면 아무것도 자동으로 지우지 않는다"는 그대로다.)
@@ -530,6 +617,21 @@
   - "더 나은 결과를 얻으려면"의 필요 상한은 장부로 센 추정이며, 상한을 올려도 slot 상한 밖 파일에는 닿지 않는다.
 - 자세한 동작: [검토 우선순위](REVIEW.md#검토-우선순위) · [호출 상한과 승인](REVIEW.md#호출-상한과-승인) · [내보내기 상세도](REPORT.md#내보내기-상세도) · [모듈별 검토 장부](REPORT.md#모듈별-검토-장부) · [모듈 단위 검토 분할](REVIEW.md#모듈-단위-검토-분할)
 
+**A142 — 주요 단위가 남아 있는 동안 부차 단위에 slot을 쓰지 않고, 주요 파일이 없는 모듈은 부차다(A45를 다듬는다).** (기록 2026-12-12) REQ-009/027, NFR-007과 TC-1220~TC-1225에 대해 다음을 확정한다. 큰 저장소의 운영 실행(호출 상한 99, 계획 slot 96개)에서 앞의 slot 일곱 개가 모두 `fixtures/` 아래 시험 입력 모듈 51개의 첫 단위(794줄)였고 호출 18회를 썼으며, 호출 상한에 막힌 60개 slot에는 주요 제품 코드 246,286줄이 있었다. A45는 주요를 먼저 본다고 정했으나 실행 때 배정이 두 곳에서 어긋났다.
+- 근거:
+  - 실행 때 배정은 overview가 아직 보여 주지 않은 모듈마다 첫 단위를 분류와 관계없이 한 번에 배정한 뒤에야 분류별로 채웠다. 주요 모듈이 모두 overview에 있고 시험 입력 모듈 51개가 없으면 그 첫 단위가 처음 slot을 받는다. 이제 분류마다(주요, 그다음 부차) 모듈의 첫 단위, 파일의 첫 단위, 남은 단위를 차례로 배정한다. 폭 우선은 분류 안에서 그대로다.
+  - 모듈 분류가 디렉터리만 보면 `.`가 언제나 주요가 되어 시험 입력만 든 루트 모듈(`cpp:.`는 23개 중 23개, `rust:.`는 15개 중 15개가 부차)이 주요 묶음에 들어갔고 overview 파일 48개 가운데 25개가 부차 파일이었다. 이제 모듈은 주요 파일이 하나라도 있을 때만 주요다. overview 순회는 주요 파일을 모두 돈 뒤 부차 파일을 돈다.
+  - 계획 때 `packSlots`는 이미 주요 조각을 부차보다 앞에 두므로 계획 slot 수와 task key를 정하는 규칙은 바꾸지 않는다. 이 변경이 고치는 것은 실행 때 채우는 순서와 overview 순회이고, 두 순서가 같은 규칙을 따른다. 계획 slot 수를 세는 모의(`planSlicesFor`)는 overview의 이전 순회(디렉터리의 분류만으로 묶음을 나눈 순서)를 그대로 쓴다. 수가 task key를 정하고 재시도가 처음 계획한 key를 다시 올리므로, overview 순회가 바뀌어도 수가 바뀌면 안 된다. 무작위 트리 3,000개(시험 입력 디렉터리와 시험 입력만 있는 루트 모듈 포함)에서 이 변경 전후의 계획 slot 수, 조각 수, overview·나머지 파일 수가 모두 같았다.
+  - 장부의 모듈 분류는 디렉터리 분류가 아니라 파일 수로 정한다(범위 산출물의 모양은 그대로). 이전 산출물은 그런 루트 모듈을 주요로 기록했고 그대로 읽힌다.
+- 대안:
+  - 부차 모듈의 slot 수를 상한으로 막는 안: 새 설정이 필요하고, 호출이 남으면 부차도 읽는다는 A45와 어긋난다.
+  - 시험 입력을 계획에서 빼는 안: 시험 입력 자체의 결함을 볼 길이 막힌다.
+- 한계:
+  - 오래된 산출물과 실행 중이던 재시도는 이전 순서로 만든 slot 배정을 그대로 가진다.
+  - 생성 표지(첫 10줄)로만 부차인 파일은 경로로 순서를 정하는 overview 순회에 쓰이지 않는다(원문을 읽기 전에 정하는 순서다). 그 파일은 slot 배정과 장부에서 부차로 다뤄진다.
+  - 계획 slot 수의 모의가 overview의 이전 순회를 쓰므로, 주요와 부차 파일이 섞인 모듈이 있는 저장소에서는 모의가 가정하는 overview 앞부분이 실제와 조금 다를 수 있다. 수는 어림이고 여유 slot이 그 차이를 받는다.
+  - 이 변경의 효과(실제 큰 저장소 재실행에서 제품 slot이 남은 동안 시험 입력 slot이 0개)는 단위 시험으로만 확인했고 재실행으로 측정하지 않았다.
+- 자세한 동작: [검토 우선순위](REVIEW.md#검토-우선순위)
 **A46 — GitHub pull request 분석과 결과 댓글.** (기록 2026-11-20) REQ-024/025, NFR-006과 TC-227~236에 대해 pull request는 run을 넣을 때 controller가 한 번 고정하고, 변경 파일을 먼저 검토하며, 결과 댓글은 선택이고 PR마다 하나다. 개인 모드의 token 출처(`gh` 로그인 등)와 개인·서버 모드 구분은 A53·A54가 플랫폼 GitHub 계정으로 대체했다.
 
 - 근거:
@@ -581,6 +683,23 @@
   - 구문 오류가 있는 파일은 처리 파일이 아니다. 위 단위 검사 도구의 단위 오류는 그대로 실패다.
 - 자세한 동작: [작업 사본 되돌리기](ANALYZERS.md#실행-규칙) · [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과) · [Python 결과 판정](ANALYZERS.md#python-결과-판정) · [모델 입력의 비밀값 선별](REVIEW.md#모델-입력의-비밀값-선별)
 
+**A150 — PMD와 cppcheck도 구문을 해석하지 못한 파일만 뺀다(A41의 한계를 바꾼다).** (기록 2026-12-12) REQ-007/008/013과 TC-1315~TC-1316에 대해 다음을 확정한다. 소유자가 실제 저장소 21개의 실행 결과를 보고 정했다. gson은 운영 소스의 release 8로 읽은 시험 파일이 더 새 문법을 써서 PMD 작업 셋이 `pmd_processing_errors`로 실패했고(한 모듈은 파일 17개의 구문 오류 때문에 위반 346건을 버렸다), leveldb는 cppcheck가 모르는 시험 매크로를 쓰는 파일 24개 때문에 나머지 단위의 결과까지 `translation_unit_errors`로 버렸다.
+
+- 근거:
+  - 두 도구 모두 파일(번역 단위)마다 따로 해석한다. 한 파일의 구문 오류는 다른 파일의 결과를 바꾸지 않는다. 실측: PMD 7.29.0은 gson 핵심 모듈 214개 파일에서 구문 오류 17개를 뺀 목록으로 다시 돌려도 위반이 같았고(규칙 셋으로 확인), cppcheck 2.22.0은 fixture의 구문 오류 단위가 있을 때와 없을 때 다른 단위의 관찰 3건이 같았다. A41이 Python 도구와 ESLint에 준 규칙과 조건이 같다.
+  - 해석하지 못한 파일은 처리 파일이 아니다. PMD는 단위 `java_unparsable_files`, cppcheck는 단위 상태 `failed_parse`로 세고, 둘 다 제약 `unparsable_files_not_analyzed`와 대상 속성 `unparsable_files`(256바이트 안의 이름과 `+N more`)를 남긴다. 보고서는 그 파일을 분석했다고 말하지 않는다.
+  - 구문 오류는 관찰로 만들지 않는다. 두 도구의 구문 오류는 대개 코드 결함이 아니라 도구가 그 문법(다른 Java release, 모르는 매크로)을 읽지 못한 것이다. Opengrep의 `incomplete_files`(A60)와 같은 처리다.
+  - 성공한 envelope에는 tool error가 없어야 하므로 성공할 때 cppcheck의 `parse_error` tool error는 싣지 않는다. 원문은 저장된 stream에 그대로 있다. 다른 이유로 실패한 작업은 전처럼 싣는다.
+  - PMD의 종료 코드 5는 처리 오류가 있다는 뜻이므로(7.29.0 실측) 구문 오류만 있는 보고서와 함께일 때 받아들이고, 보고서와 어긋나면 `exit_status_mismatch`다.
+- 대안:
+  - clang-tidy·GCC analyzer에도 적용하는 안: 컴파일 실패는 대개 빌드 설정(헤더, 플래그) 문제이고 한 단위만의 일이 아니다. A41의 판단을 그대로 둔다.
+  - PMD에 시험 소스의 release(`maven.compiler.testRelease`)를 따로 주는 안: gson의 경우는 줄지만 구문 오류 파일이 있는 다른 저장소는 그대로다. 이 결정과 함께 쓸 수 있고 여기서는 하지 않았다.
+  - 구문 오류를 그 파일의 관찰로 올리는 안: 도구의 문법 한계가 코드 결함처럼 보고된다.
+- 한계:
+  - 단위를 가리키지 않는 cppcheck 구문 오류, 분석된 단위가 하나도 없는 실행, PMD의 규칙 실행·구성 오류와 선택하지 않은 파일의 오류는 전과 같이 실패다. 분석된 단위가 없는 까닭이 나머지 단위의 include 누락이면 cppcheck의 실패 사유는 `translation_unit_errors`가 아니라 `missing_include_files`다(compile DB 없는 jq와 leveldb가 이 경우였다).
+  - 구문 오류가 실제 결함인 파일도 관찰 없이 빠진다. 그 사실은 제약과 속성으로만 보인다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 파일의 관찰과 함께 성공하는 것뿐이므로 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과), [cppcheck](ANALYZERS.md#cppcheck), [Java 팩](ANALYZERS.md#java-팩)
 **A60 — SARIF 입력 어댑터와 CODEYE 규칙의 Opengrep 파일 안 taint 팩.** (기록 2026-11-25) REQ-007/008/012/013, NFR-006과 TC-289~291·304~306에 대해 SARIF는 팩이 실행한 도구의 출력만 읽는 입력 형식으로 구현하고, 추가 깊이 분석기 `any.opengrep`은 CODEYE가 쓴 규칙 팩 `codeye-taint`로 한 파일 안의 요청 입력 흐름만 주장한다.
 
 - 근거:
@@ -687,6 +806,373 @@
   - 새 노드를 이 기능 이전의 controller 아래에서 돌리면 보고서가 뺀 파일을 보이지 않는다. controller를 먼저 올린다([운영](OPERATIONS.md#v013에서-올릴-때)).
 - 자세한 동작: [gitleaks 읽음 증명 검사](ANALYZERS.md#gitleaks) · [모델 입력의 비밀값 선별](ANALYZERS.md#모델-입력의-비밀값-선별) · [선별의 한계](ANALYZERS.md#선별의-한계) · [검토의 비밀값 task 결과 처리](REVIEW.md#모델-입력의-비밀값-선별)
 
+**A105 — Go 분석기 셋은 attempt마다 한 번 정한 빌드 캐시를 함께 쓰고, 노드는 프로젝트별 캐시를 attempt 사이에 남긴다(기본 켬).** (기록 2026-12-04) REQ-018·044, NFR-009·010과 TC-560~589·596·597에 대해 go vet·Staticcheck·errcheck가 attempt 하나의 빌드 캐시를 함께 쓰고, 노드는 프로젝트별 캐시를 attempt 사이에 남기며, 기본은 켬이고 에이전트 스위치로 끈다. [분석기 동시 실행](EXECUTION.md#분석기-동시-실행)이 남긴 "공유 빌드 캐시로 중복 타입 검사를 없애는 것"의 답이다.
+
+- 근거:
+  - 실제 도구로 잰 결과가 같고 이득이 크다. 이 저장소 이전 시점(Go 파일 285개)에서 세 도구 합계가 43초에서 attempt 안 공유 20초, 앞 attempt가 남긴 캐시 7초가 됐다. 모든 명령의 종료 코드·stdout·stderr가 이전 동작과 같았다([측정과 동일성](ANALYZERS.md#go-빌드-캐시)).
+  - 캐시는 결과의 입력이 아니다. 두 캐시는 항목마다 계산의 입력을 key로 쓴다(Go는 `go help cache`, Staticcheck는 소스 확인). 그래서 캐시 위치와 상태는 분석 환경 digest(A97)에 넣지 않는다. 넣으면 cold·warm이 번갈아 생략을 막는다. 도구가 바뀌면 도구 키 디렉터리가 바뀌어 새로 시작한다.
+  - 프로젝트마다, 노드마다 둔다. 프로젝트 사이 공유는 다른 프로젝트의 소스에서 나온 항목(export data, facts)을 같은 디렉터리에 두게 한다. 노드끼리 캐시를 옮기지 않는다. controller가 `project_id`를 보내지 않으면 노드는 attempt 하나짜리 캐시를 쓰고 기록하지 않는다.
+  - 빌드 캐시는 노드 `cache` 영역에서 가장 낮은 순위다. 켜 둔 기능이 전에 되던 설치를 실패하게 해서는 안 되기 때문이다. 공간이 모자란 노드는 프로젝트 캐시를 주지 않고 이유를 기록한다.
+  - 두 캐시는 fsync하지 않고 읽을 때 크기만 보므로, 호스트가 멈춘 뒤 크기만 맞는 파일이 그 프로젝트의 이후 실행을 모두 실패하게 한다(시험에서 재현했다). 에이전트는 정상 종료 표시가 없거나 부팅이 바뀌면 시작할 때 모든 프로젝트 캐시를 지우고, 프로젝트 캐시로 실패한 Go task는 그 캐시를 다음 사용 전에 비운다.
+  - 기록은 구조화 값(`build_cache`)이고 한계 코드로 남기지 않는다. 한계 코드는 보고서 공백과 생략 허용 목록에 섞이는데 캐시는 결과의 공백이 아니다. `warm`은 코드가 아는 것(앞 attempt의 항목이 하나 이상 남음)만 말한다.
+- 대안:
+  - 작업 사본 경로를 프로젝트마다 고정해 자기 패키지 항목까지 맞추는 안: 같은 프로젝트의 attempt 둘이 한 사본을 쓰게 되어 따로 다룬다.
+  - `-trimpath`로 경로를 key에서 빼는 안: 진단 경로 형식이 바뀌어 파서와 결과가 바뀐다.
+  - 노드 전체가 한 캐시를 쓰는 안: 프로젝트 사이 항목이 섞인다.
+  - 실행한 attempt 뒤 캐시 버리기, 별도 OS 계정: 소유자가 보안 강화를 정할 때 한다(아래 한계).
+- 한계:
+  - 프로젝트별 배치는 보안 경계가 아니다. 노드가 실행하는 저장소 코드(테스트·빌드 task)는 같은 OS 계정이므로 `<state>/cache/go-build/` 아래 어느 프로젝트의 캐시든 고칠 수 있고 캐시 색인은 서명되지 않는다. 공유 의존성 캐시·운영자 모듈 캐시와 같은 기존 경계다.
+  - 같은 프로젝트의 attempt가 이어서 돌면 정리가 미뤄져 캐시가 그동안 커진다(상한이 잡는다). 빌드할 수 없는 프로젝트는 실패마다 캐시를 비우므로 늘 cold다.
+  - `cache` 영역이 이미 quota의 90%를 넘은 노드는 분석이 늘 attempt 캐시로 돈다(이유가 기록된다). 실행 중인 attempt가 쥔 캐시 때문에 의존성 받기가 공간이 모자라는 경우는 남는다.
+  - Windows에서는 다른 프로세스가 연 파일 때문에 지우지 못한 항목이 다음 차례까지 남는다. 이 동작은 CI의 Windows 단위 시험이 확인하고 실제 Windows 노드와 여러 노드에서는 재지 않았다.
+- 자세한 동작: [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) · [OPERATIONS의 `agent.go_build_cache`](OPERATIONS.md) · [보안](SECURITY.md) · [분석기 task 결과 필드](API.md)
+**A141 — 스냅샷에 있는 자산 파일의 부수효과 import는 의존성 공백이 아니다.** (기록 2026-12-12) REQ-007/013과 TC-1200~TC-1204에 대해 다음을 확정한다. 운영 실행에서 Vite 프런트엔드 두 개가 의존성을 받은 뒤에도 `./styles/fonts.css` 같은 import 하나가 TS2882로 tsc와 type-aware ESLint를 `dependency_unavailable`로 끝내고 모듈의 모든 타입 진단을 보류시켰다.
+
+- TypeScript 6.0.3은 해석하지 못한 모든 부수효과 import를 TS2882로 보고하며, 없는 패키지·없는 파일·있는 자산 파일의 메시지가 같다. 진단 하나로는 가를 수 없으므로 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 가른다. 상대 경로이고 스냅샷 안의 코드가 아닌 파일이면 자산이다.
+- 자산 import는 공백도 관찰도 아닌 한계(`side_effect_asset_imports_unresolved`)다. 나머지 진단은 보고한다. 패키지·없는 파일·폴더·코드 파일·스냅샷 밖 경로는 전과 같이 공백이다. TS2882를 공백 코드에서 빼거나 `--noUncheckedSideEffectImports false`를 주는 방법은, 없는 패키지의 import까지 조용히 지우므로 택하지 않았다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같고 같은 입력에서 달라지는 것은 전에 `failed`였던 실행이 끝까지 가는 것뿐이다. 이전 실행에는 이 import가 있는 모듈의 관찰이 없었으므로 A26의 규칙 문맥과 A61·TC-104의 비교는 끊기지 않고, 규칙 팩 버전은 올리지 않는다. 보고서 생성기도 바뀌지 않는다.
+- 같은 변경에서 errcheck의 링크 확인이 이 attempt의 의존성 작업이 설치한 `node_modules` 트리 안을 걷지 않게 했다(gitleaks와 같은 규칙). 전에는 JS 의존성을 받은 모든 저장소에서 `workspace_link_refused`로 실행되지 않았다. 저장소 자신의 트리의 링크는 그대로 거부한다.
+- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)
+**A151 — Maven 모듈의 SpotBugs 컴파일 classpath는 `deps.java`가 POM을 읽어 받는다.** (기록 2026-12-12) REQ-007/008/012/014, NFR-006과 TC-1324~TC-1327에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. [A70](DECISIONS.md)이 측정이 생길 때까지 미룬 전이 classpath다. 카탈로그 없는 노드에서 Java-WebSocket(직접 의존성 하나), spring-petclinic(Spring Boot 부모 POM과 BOM), gson(다른 모듈에 의존하는 모듈)의 SpotBugs가 모두 `java_compilation_failed`였다.
+
+- 근거:
+  - A70이 적은 범위 그대로다. 필수가 아닌 `deps.java` 작업이고, 프로젝트 선택과 노드 스위치가 모두 켜져야 하며, 공유 캐시는 Maven 저장소 배치다.
+  - POM은 데이터로만 읽는다. 부모 사슬, `import` BOM과 `dependencyManagement`, 속성 치환, 범위, 제외와 `optional`, 가까운 쪽이 이기는 버전 조정, relocation을 Maven과 같게 구현했다. 저장소 코드, Maven, 플러그인은 실행하지 않으므로 저장소 코드 실행 허가가 필요 없다.
+  - Maven 3.9.11의 `dependency:build-classpath -DincludeScope=compile`과 목록과 순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
+  - 같은 reactor의 다른 모듈은 저장소에 없다. SpotBugs가 그 모듈의 운영 소스를 같은 classpath로 먼저 컴파일해 클래스 디렉터리로 준다. build가 만들었을 JAR를 대신한다.
+  - SpotBugs는 받기 기록을 믿지 않고 JAR마다 SHA-256과 크기를 다시 확인하며, 확인한 사본만 작업 디렉터리에서 읽는다. 카탈로그 경로와 같은 원칙이다.
+  - 실측(같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다(petclinic은 JAR 89개로 클래스 25개를 컴파일). gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs 여섯 개는 그대로 실패다. 원인은 classpath가 아니라 gson 본체가 build 중에 만드는 소스다.
+- 대안:
+  - Maven을 실행해 classpath를 얻는 안(`dependency:build-classpath`): 가장 정확하지만 POM이 정한 플러그인과 확장을 내려받아 실행한다. 저장소 코드 실행과 같고 노드에 Maven이 있어야 한다.
+  - 받는 일을 `curl` 같은 도구에 맡겨 executor로 실행하는 안: 다른 생태계와 꼴은 같아지지만 도구 의존성이 하나 늘고, 파일 수백 개의 체크섬·크기·redirect 검사를 어차피 워커가 해야 한다. 워커가 직접 받는다. 프로세스를 executor로만 실행한다는 원칙의 예외이며 목적지는 운영자가 정한 저장소 하나다.
+  - 저장소의 `.sha1` 없이 받는 안: 전송 중 깨진 파일을 구분할 근거가 없다. `.sha1`이 없는 파일은 쓰지 않는다.
+  - 형제 모듈을 그 모듈 자신의 classpath로 따로 컴파일하는 안: 더 정확하지만 모듈마다 받기 기록을 엮어야 한다. 지금은 의존하는 쪽의 classpath 하나로 컴파일한다(형제의 `compile` 의존성은 그 안에 있다).
+  - 버전 범위를 저장소의 `maven-metadata.xml`로 푸는 안: 받는 시점에 따라 결과가 달라진다. 풀지 않고 `dependency_version_unresolved`로 남긴다.
+  - JDK·OS·파일 조건 profile을 노드의 값으로 평가하는 안: 분석 노드의 JDK와 OS가 프로젝트의 build 환경이라는 근거가 없다. 끄고 `java_profiles_not_evaluated`를 남긴다.
+  - 의존성이 없는 모듈에는 작업을 계획하지 않는 안: 의존성이 있는지는 POM을 풀어야 안다. 다른 생태계처럼 `no_dependencies`로 건너뛴 작업이 남는다.
+- 한계:
+  - Maven 모듈만이다. Gradle은 실행하지 않고는 풀 수 없어 전과 같이 카탈로그의 직접 의존성만 쓴다.
+  - 고정 근거가 저장소의 체크섬뿐이라 항상 `dependency_versions_not_pinned`다. 캐시에 있는 파일은 다시 받지 않는다.
+  - 형제 모듈 자신의 `provided` 의존성은 classpath에 없어 그 컴파일이 실패할 수 있다(`java_sibling_compilation_failed`). build 중 생성되는 소스(annotation processor, 템플릿, protobuf)는 없다. 이 가운데 템플릿 소스는 뒤에 [A153](DECISIONS.md)이 컴파일 문맥으로 넣었다.
+  - annotation processor를 실행하지 않으므로(`-proc:none`) Lombok처럼 processor가 만드는 멤버에 기대는 소스는 JAR가 있어도 컴파일되지 않는다.
+  - 저장소는 하나다. POM의 `<repositories>`, 인증이 필요한 저장소, 환경의 proxy는 쓰지 않는다.
+  - 오프라인에서 `maven_repository_url`이 없으면 받지 않는다. `codeye doctor`의 Java 줄에 `dependency_source`가 빠진 것으로 나온다. PMD와 SpotBugs는 전과 같이 실행된다.
+  - 의존성이 없던 Maven 모듈에는 건너뛴 `deps.java` 작업이 하나 는다. 받기가 실패한 모듈은 실패 작업이 하나 늘고 SpotBugs는 받은 JAR만으로 컴파일한다.
+- SpotBugs의 규칙 선택과 플래그는 같다. 받은 classpath를 쓴 실행은 `rule_pack.selection`의 `java-classpath-sha256=<digest>`와 한계 `java_classpath_resolved_from_poms`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [Java 의존성 받기](ANALYZERS.md#java-의존성-받기), [Java 팩](ANALYZERS.md#java-팩), [오프라인 모드](OPERATIONS.md#오프라인-모드)
+**A152 — CMake 프로젝트가 없는 C/C++ 저장소는 make 미리 실행으로 compile DB를 만든다.** (기록 2026-12-12) REQ-007/008/012/014와 TC-1321~TC-1323에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. Makefile이나 autotools만 있는 저장소(kilo, jq, lua, linenoise, nnn)는 compile DB가 없어 clang-tidy와 GCC analyzer가 `compile_db_missing`으로 실행되지 않았고 cppcheck는 include 경로 없는 축소 모드였다.
+
+- 근거:
+  - `make -n`은 명령을 실행하지 않고 인쇄한다. 스냅샷에는 build 산출물이 없으므로 기본 target의 컴파일 명령이 모두 인쇄되고, 그 줄에서 컴파일러 명령만 읽으면 CMake가 쓰는 것과 같은 꼴의 DB가 된다. 아무것도 build하지 않는다.
+  - autotools 프로젝트는 build 디렉터리에서 소스 트리 밖 configure를 먼저 실행한다. CMake configure와 같은 종류의 저장소 코드 실행이며 같은 허가, 같은 build 디렉터리(`.codeye/compile-db/<n>`), 같은 제한시간을 쓴다. `config.h`가 build 디렉터리에 남아 분석기가 읽는다(`generated_include_dirs_used`).
+  - 만든 DB는 스냅샷 DB·CMake DB와 같은 매핑과 flag 허용 목록을 지난다. 항목 compiler는 실행하지 않는다.
+  - 실측(GNU Make 4.3, autoconf 2.71, 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): kilo 7/9→9/10, linenoise 7/9→10/10, lua 6/9→10/10, nnn 11/14→13/15로 clang-tidy가 실행되기 시작했고 lua는 cppcheck도 성공으로 바뀌었다. jq는 13/17→14/18로, DB는 만들었고 clang-tidy가 17개 단위를 분석했지만 build 중에 생성되는 `src/builtin.inc`를 include하는 단위 하나 때문에 세 분석기가 `missing_include_files`로 남는다. memcached는 `autoreconf`가 프로젝트의 `autogen.sh`만 만드는 파일을 찾지 못해 생성이 실패했다(6/9→6/10, 실패 작업이 하나 는다).
+- 대안:
+  - `bear`·`compiledb`로 실제 build를 감싸는 안: 실제로 build해야 하고 도구를 더 설치해야 한다. 미리 실행은 make만 있으면 된다.
+  - build 중 생성되는 소스·헤더까지 만들도록 `make`의 일부 target을 실행하는 안(jq의 경우): 어떤 target이 안전한지 Makefile을 실행하지 않고 알 수 없다.
+  - shell이 계산하는 인수(변수, 명령 치환, glob)를 흉내 내는 안: 틀린 flag로 분석한 결과를 맞는 것처럼 보이게 한다. 세어서 빼고 `compile_db_commands_not_static`을 남긴다. automake의 소스 위치 관용구 하나만 작업 사본의 파일 유무로 직접 정한다.
+  - CMake 프로젝트가 있는 스냅샷에서도 Makefile을 함께 읽는 안: 한 저장소의 두 build 설명이 같은 소스에 다른 flag를 주면 어느 쪽이 맞는지 정할 근거가 없다. CMake가 있으면 CMake만 쓴다.
+  - 컴파일러 명령이 없는 미리 실행을 실패로 두는 안: 기본 target이 C/C++를 컴파일하지 않는 Makefile(문서, 스크립트 프로젝트)마다 실패 작업이 생긴다. `unsupported`(`compile_commands_not_in_dry_run`)로 둔다.
+- 한계:
+  - 미리 실행도 저장소 코드를 실행한다(`$(shell ...)`, `+` recipe, 재귀 make, `autoreconf`·`configure`). 허가 없이는 실행하지 않는다.
+  - 기본 target이 컴파일하지 않는 소스는 DB에 없다(`sources_not_in_compile_db`). build 중 생성되는 파일은 없다. configure가 노드에 없는 라이브러리를 요구하면 실패한다.
+  - POSIX 노드만이다. Meson과 감싼 build는 하지 않는다. GNU Make 4에서만 쟀다.
+  - 전에 계획되지 않던 `compile-db` 작업이 이런 저장소에 생기므로, 허가가 없거나 configure가 실패하는 저장소는 `unsupported`나 `failed` 작업이 하나 는다. 그 빈틈은 전에도 있었고(분석기 제약 `compile_db_build_description_unsupported`) 이제 작업으로 보인다.
+- 분석기의 규칙 선택과 flag는 같다. DB가 생긴 저장소에서 cppcheck는 축소 모드가 아닌 compile DB 모드로, clang-tidy와 GCC analyzer는 처음으로 실행되며 `rule_pack.selection`의 `compile-db=make-<버전>`이 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [compile DB 생성](ANALYZERS.md#compile-db-생성), [compile DB가 없을 때](ANALYZERS.md#compile-db가-없을-때)
+**A153 — `templating-maven-plugin`을 쓰는 Maven 모듈의 템플릿 소스는 SpotBugs 컴파일 문맥에 넣는다.** (기록 2026-12-13) REQ-007/008/012와 TC-1328에 대해 다음을 확정한다. [A151](DECISIONS.md)로 classpath를 받은 뒤에도 gson의 SpotBugs 여섯 개가 실패했다. gson 본체의 운영 소스가 `src/main/java-templates/.../GsonBuildConfig.java`의 클래스를 쓰는데, 이 소스는 build가 플러그인으로 `${project.version}`을 치환한 사본을 컴파일하는 것이라 `src/main/java`에 없다.
+
+- 근거:
+  - 템플릿은 스냅샷에 있는 Java 소스다. 치환 대상은 `${...}` 자리뿐이고, 문자열 리터럴 안에 있으면 치환 없이도 컴파일된다(gson의 경우). 클래스의 모양(이름, 멤버, 타입)은 같으므로 그것을 쓰는 운영 소스의 컴파일 문맥으로 충분하다.
+  - 모듈 자신의 POM이 `build/plugins`에 플러그인을 적었을 때만이다. 디렉터리 이름만으로 넣지 않는다.
+  - 분석 대상은 그대로 `src/main/java`의 선택한 소스다. 템플릿의 클래스는 문자열 상수 값이 build와 다르므로 그 파일에 대한 보고는 관찰이 되지 않는다(`java_findings_outside_scope`).
+  - 플러그인, Maven, 저장소 코드는 실행하지 않는다.
+  - 실측(같은 노드에서 A151 빌드와 비교한 AI 리뷰 밖 성공 작업 수): gson 20/27→25/27. SpotBugs가 gson 본체(클래스 228개), extras, metrics, proto, test-shrinker에서 성공한다. Java-WebSocket 9/9와 spring-petclinic 9/9는 그대로다.
+- 대안:
+  - `${...}`를 POM 속성으로 치환한 사본을 만들어 컴파일하는 안: build와 더 가깝지만 Maven의 filtering 규칙(구분자, escape, 환경과 설정 속성)을 다시 구현해야 하고 스냅샷에 없는 파일을 분석하게 된다. 치환이 필요한 템플릿은 컴파일 오류로 드러나게 둔다.
+  - `src/main/java-templates`가 있으면 플러그인 선언 없이도 넣는 안: 다른 용도의 같은 이름 디렉터리를 컴파일할 수 있다.
+  - 부모 POM에서 물려받은 플러그인 선언과 `sourceDirectory` 설정까지 읽는 안: 사례가 생길 때까지 미룬다. 지금은 기본 디렉터리와 모듈 자신의 선언만이다.
+- 한계:
+  - 코드 자리에 `${...}`가 있는 템플릿은 컴파일되지 않아 모듈이 전과 같이 `java_compilation_failed`다(전에도 실패하던 모듈이다).
+  - annotation processor와 protobuf처럼 build가 내용을 새로 만드는 소스는 여전히 없다.
+  - gson의 `test-graal-native-image`는 시험 소스만 있는 모듈이라 시험 범위 의존성(JUnit) 없이 컴파일되지 않는다. 이 결정과 무관하게 남아 있다.
+- SpotBugs의 규칙 선택과 플래그는 같다. 템플릿을 넣은 실행은 `java_template_context_files`와 한계 `java_template_sources_unfiltered`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
+- 자세한 동작: [Java 팩](ANALYZERS.md#java-팩)
+**A154 — compile DB 모드의 cppcheck에는 노드 플랫폼의 컴파일러 내장 매크로를 고정 표에서 준다.** (기록 2026-12-13) REQ-007/008과 TC-1329~1331에 대해 다음을 확정한다. CMake가 compile DB를 쓴 fmt, libuv, hiredis에서 Required인 cppcheck 작업이 `translation_unit_errors`로 실패했다. 원인은 저장소마다 `#error` 하나였다(byte order를 모름, 플랫폼을 모름, 포인터 크기를 모름). 컴파일러는 대상을 가리키는 매크로를 스스로 정의하지만 cppcheck는 하나도 정의하지 않고, compile DB 모드에서는 항목의 매크로만으로 한 가지 설정을 확인하기 때문이다.
+
+- 근거:
+  - 매크로는 노드 자신의 플랫폼 것이다. 이 팩은 이미 `--platform=native`로 분석하고 `target.platform`에 노드 플랫폼을 적는다. 새 가정을 더하지 않는다.
+  - 고정 표에서 고른다. compile DB 항목의 컴파일러는 실행하지 않는다는 규칙([compile DB 생성](ANALYZERS.md#compile-db-생성))을 지키고, 같은 노드 플랫폼이면 어느 노드에서나 같은 입력이 된다.
+  - 대상에 관한 사실만 준다(OS, 프로세서, 데이터 모델, byte order). 컴파일러 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장 쪽 코드를 고르게 된다.
+  - `-D`가 아니라 강제 include(`--include`)로 준다. compile DB 모드에서는 둘의 레코드가 같았다(hiredis, cppcheck 2.13.0과 2.22.0). 헤더는 매크로마다 `#ifndef`로 감싸 항목의 `-D`가 이기게 하고, 무엇을 주었는지가 scratch의 파일 하나로 남는다.
+  - compile DB 모드에만 준다. 축소 모드는 cppcheck가 설정 조합을 스스로 찾고 `#error`로 끝나는 조합을 건너뛰어 이 실패가 없다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis: 59개에서 9개, `-D` 실측).
+  - 실측(cppcheck 2.13.0, 같은 규칙 선택, `preprocessorErrorDirective`는 셋 다 1건에서 0건): 레코드가 hiredis 126→164, libuv 82→1015, fmt 435→825. `#error` 하나가 그 단위의 나머지 분석을 가리고 있었다.
+- 대안:
+  - 항목의 컴파일러에 내장 매크로를 묻는 안(`cc -dM -E`): 가장 정확하지만 저장소가 고른 실행 파일을 실행한다. 하지 않는다.
+  - `preprocessorErrorDirective`를 단위 하나의 실패로만 세는 안: 2.13.0과 2.22.0 모두 이 레코드에 단위(`file0`)를 적지 않아 어느 단위인지 알 수 없고, 알더라도 그 단위는 분석되지 않은 채다. 원인을 없애는 쪽을 택한다.
+  - 축소 모드에도 주는 안: 위의 실측대로 확인하는 설정 조합이 준다.
+  - 규칙 팩 버전을 올리는 안: 버전은 규칙 선택(켜는 검사, 검사 수준, 플랫폼)의 이름이고 그것은 같다. [A151](DECISIONS.md)·[A152](DECISIONS.md)처럼 selection의 항목으로 차이를 기록한다. 버전을 올리면 심각도 표의 버전 목록과 예제도 함께 바꿔야 하는데 규칙과 등급은 그대로다.
+- 한계:
+  - 교차 컴파일용 compile DB도 노드 플랫폼으로 분석한다(`--platform=native`와 같은 가정). 항목의 드라이버 이름은 기록만 하고 대상 선택에 쓰지 않는다.
+  - windows 행은 `_WIN32`, `_WIN64`뿐이다. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 다르고, 항목이 어느 쪽인지는 컴파일러를 실행하지 않고는 정할 수 없다. windows와 darwin 행은 실제 도구로 재지 못했다(잰 것은 linux/amd64).
+  - 표에 없는 플랫폼은 전과 같다(`platform_macros=none`). 표에 없는 매크로(`__SIZEOF_INT128__`, `__GLIBC__`, 기능 시험 매크로 등)를 묻는 `#error`는 남는다.
+  - 항목이 `-U`로 지운 매크로를 다시 정의한다.
+  - 전에 `#error`에서 멈추던 단위가 끝까지 읽히므로 그 단위의 관찰과 구문 오류가 새로 보인다(fmt의 시험 소스 다섯 개: `syntaxError` 4건, `unknownMacro` 1건. 단위를 가리키므로 [A150](DECISIONS.md)대로 그 단위만 `failed_parse`다).
+- 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
+- 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)
+**A155 — Go 분석기는 타입 검사를 통과하는 패키지를 한 번 더 분석해 결과를 낸다(A41의 go vet·Staticcheck 규칙을 바꾼다).** (기록 2026-12-13) REQ-007/008/013과 TC-1336~1341에 대해 다음을 확정한다. 기준선의 Go 프로젝트 하나는 시험 파일 하나가 cgo로만 정의되는 이름(go-sqlite3의 `sqlite3.Error`)을 써서, `CGO_ENABLED=0`인 go vet·Staticcheck·errcheck 세 작업이 모두 실패했고 그 언어의 도구 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - 첫 실행이 패키지 타입 오류로 끝나면(go vet·Staticcheck는 `package_errors`, errcheck는 종료 2와 `errors while loading package`) 컴파일 확인 `go list -e -export -test`(실행 이름 `go.list.compiled`)로 패키지를 나눈다. 패키지와 시험이 모두 컴파일되면 그대로, 패키지는 되고 시험 변형만 안 되면 시험 파일 없이, 패키지 자신이 안 되면(`failed_typecheck`) 또는 그런 패키지를 import하면(`imports_failed_package`) 뺀다.
+  - 남은 패키지로 도구를 한 번 더 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay가 그 파일을 지운다. overlay 파일은 작업 scratch에 있고 `GOFLAGS=-overlay=…`로 넘겨 기록되는 argv에 노드 경로가 없다. `CGO_ENABLED=0`, `GOFLAGS`의 다른 값, `GOPROXY=off`는 그대로다.
+  - 두 번째 실행이 정본이다. 관찰은 그 실행에 묶이고, 분석한 패키지가 하나라도 있으면 작업은 성공한다. 뺀 패키지는 inventory·단위에 상태(`failed_typecheck` 등)를 그대로 두고, 처리 파일에 없으며, `coverage.units_not_analyzed`에 패키지·디렉터리·범위(`package`·`test_files`)·사유로 남는다. 제약은 `packages_not_analyzed`, `package_tests_not_analyzed`다.
+  - 보고서는 그 목록을 정적 분석 공백 한 줄씩(`packages_not_analyzed`·`package_tests_not_analyzed`, 대상 `<작업> · <디렉터리>`, 상세는 사유)으로 보인다.
+  - 시험 파일 없이 분석한 패키지의 Staticcheck 미사용 코드 결과(U1000)는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되는 오탐이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 호출 결과를 버리는 곳을 보며 시험 파일 유무와 관계없다), errcheck는 버린 오류만 본다.
+- 근거:
+  - 세 도구는 패키지 단위로 타입을 검사한다. 컴파일되는 패키지의 결과는 다른 패키지의 타입 오류로 바뀌지 않는다. 실측(go1.27.4, Staticcheck 2026.2.2, errcheck v1.30.0): 첫 실행의 Staticcheck도 나머지 패키지의 진단을 내고 있었고 두 번째 실행의 관찰과 같았다. errcheck는 처음 깨진 패키지에서 멈춰 아무것도 내지 않았다. go vet은 깨진 패키지를 import하는 패키지를 말없이 건너뛰었다. 컴파일 확인은 그 패키지를 `DepsErrors`로 보여 사유가 `imports_failed_package`로 남는다.
+  - 패키지 하나의 타입 오류, 특히 cgo로만 정의되는 이름을 쓰는 시험 파일 하나가 그 언어의 진단 전체를 없애는 것보다, 뺀 패키지를 적고 나머지를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다. A150이 파일 단위 도구에 준 규칙을 패키지 단위 도구에 맞춘 것이다.
+  - 성공한 envelope에는 tool error가 없어야 하므로 Staticcheck가 성공할 때 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled`의 stream에 있다.
+- 대안:
+  - `CGO_ENABLED=1`로 실행하는 안: 노드에 C 컴파일러와 그 라이브러리 헤더가 있어야 하고 cgo 코드를 컴파일한다. cgo 없는 분석이라는 지금의 범위를 그대로 둔다. 이 두 번째 실행이 패키지를 뺄 때 조건부로 cgo를 켜는 확인은 A179가 더했다.
+  - 시험을 빼고(`-tests=false`, `go vet`의 시험 제외) 처음부터 실행하는 안: 시험 파일의 진단을 모든 프로젝트에서 잃는다.
+  - 실패한 패키지를 tool error로 두고 작업을 실패로 남기는 안: 지금까지의 동작이며 결과가 없다.
+- 한계:
+  - 분석한 패키지가 하나도 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류·모듈 없음은 바뀌지 않는다.
+  - 뺀 패키지의 결함은 관찰 없이 빠진다. 그 사실은 공백 줄과 제약으로 보인다. 시험 파일만 뺀 패키지는 시험 파일의 진단과 미사용 코드 검사가 없다.
+  - 컴파일 확인과 두 번째 실행만큼 시간이 늘어난다. 공백 목록은 64개까지다.
+- 관찰 문서는 선택 필드(`coverage.units_not_analyzed`, go vet inventory의 `test_files_not_analyzed`)와 실행 이름(`go.list.compiled`, `go.vet.split`, `staticcheck.split`, `go.list.split`, `errcheck.split`)만 더한다. 두 번째 실행이 없는 문서는 전과 같으므로 schema 버전은 그대로다.
+- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 패키지의 관찰과 함께 성공하는 것이므로 규칙 팩 버전과 보고서 builder 버전은 올리지 않는다.
+- 자세한 동작: [타입 오류 패키지를 뺀 두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행), [go vet](ANALYZERS.md#go-vet), [Staticcheck](ANALYZERS.md#staticcheck)
+**A156 — JS/TS의 lockfile이 package.json과 맞지 않으면 작업 사본에서 고정하지 않은 설치를 한 번 더 한다.** (기록 2026-12-13) REQ-007/014와 TC-1342~1344에 대해 다음을 확정한다. 기준선의 JS 프로젝트 하나는 lockfile이 설정과 어긋나 고정 설치(`npm ci`, `--frozen-lockfile`)가 `lockfile_outdated`로 실패했고, 그래서 tsc와 type-aware ESLint가 `dependency_unavailable`로 실패해 그 언어의 타입 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - `lockfile_outdated`일 때만 한 번 더 설치한다. 같은 attempt 작업 사본, 같은 위치·캐시·레지스트리·proxy·재시도 값과 환경이고 `--ignore-scripts`와 pnpmfile 무시도 그대로다. 바뀌는 것은 lockfile 방식 하나다(pnpm `--no-frozen-lockfile`, yarn 1 `--pure-lockfile`, npm `install --no-save`).
+  - 다시 시도하기 전에 첫 설치의 트리를 지운다. 끝나면 설치 루트의 lockfile을 스냅샷 바이트로 되돌린 뒤 drift를 검사한다. 관리자가 고친 lockfile은 작업 사본 안에서만 있다가 지워지고, 원본 경로와 스냅샷은 그대로다.
+  - 성공한 기록은 `prepared`, `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`이다. tsc·type-aware ESLint는 그 트리로 타입을 검사하고 `lockfile_not_frozen`을 함께 남긴다. 보고서는 환경 공백 `lockfile_not_frozen`(그 받기 작업)을 `dependency_versions_not_pinned` 대신 보인다.
+  - 다른 사유는 다시 시도하지 않는다. 다시 시도가 실패하면 그 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
+- 근거:
+  - 맞지 않는 lockfile 하나가 그 언어의 타입 검사 전체를 없애는 것보다, 버전이 다를 수 있다는 한계를 적고 결과를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
+  - 고정하지 않은 설치도 lockfile이 고정한 항목은 대부분 그대로 쓴다(pnpm, yarn은 맞는 항목을 유지한다). lockfile을 아예 읽지 않는 설치(`--no-lockfile`, `--no-package-lock`)보다 프로젝트의 버전에 가깝다.
+  - 실측(pnpm, npm 11, yarn 1.22): pnpm만 작업 사본의 lockfile을 고쳐 썼고 셋 다 빠진 패키지를 설치했다.
+- 대안:
+  - lockfile 없이 설치하는 안: 고정된 버전까지 버린다.
+  - 한 번 더 하지 않고 실패를 보고만 하는 안: 지금의 동작이며 타입 진단이 없다.
+- 한계: 고정하지 않은 설치가 고른 버전은 프로젝트의 것과 다를 수 있고, 그 차이로 생긴 타입 오류가 진단에 섞일 수 있다. 설치를 한 번 더 하므로 그 작업의 시간과 내려받기가 늘 수 있다.
+- 자세한 동작: [JS/TS 의존성 받기](ANALYZERS.md#jsts-의존성-받기)
+**A157 — 소유자가 등록하는 프로젝트는 Git 저장소도 빌드 스크립트 실행이 기본으로 켜진다.** (기록 2026-12-13) REQ-001/014/024와 TC-1351~1352에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 기준선 실행에서 Git 저장소로 등록한 프로젝트는 빌드 스크립트 실행이 기본으로 꺼져 Rust 분석(cargo check, Clippy, cargo doc)을 받지 못했다. 소유자는 2026-12-13에 도구 분석이 기본 설정에서 결과를 내야 한다고 정했다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - 등록 기본값(`domain.RegistrationAnalysisChoices`)은 로컬 폴더와 Git 저장소 모두 모델 전송·빌드 스크립트 실행·의존성 받기가 켬이다. 등록하는 사용자가 그 프로젝트의 소유자다.
+  - 선택 없이 등록한 Git 프로젝트는 이 값을 설정의 `analysis`에 저장한다. 웹·API·`codeye up` 등록이 모두 같은 저장 경로(`RegisterProject`)를 지난다. 로컬 폴더는 읽을 때의 기본값과 같아 저장하지 않고 설정 바이트가 전과 같다.
+  - 읽을 때의 기본값(`domain.DefaultAnalysisChoices`, `analysis`를 기록하지 않은 설정과 선택이 없는 노드 job)은 바꾸지 않는다. Git이면 빌드 스크립트 실행이 끔이다. 그래서 이미 등록한 프로젝트의 run은 저장했든 안 했든 바뀌지 않는다.
+  - 관리자가 아닌 사용자가 시작한 run의 상한은 그대로다. 관리자 스위치 `others_build_scripts`(기본 끔)가 배정의 `offered`를 정하고 노드는 그것과 프로젝트 선택이 모두 켜졌을 때만 저장소 코드를 실행한다(`agent_attempts`). 기본 설정에서 그 run의 작업은 `repository_code_not_offered`로 끝난다. `GET /setup`의 `analysis_defaults`도 같은 제공 범위를 적용해 보인다.
+  - **포크 PR head는 실행하지 않는다.** 고정한 PR의 head 저장소가 base 저장소와 다르거나(대소문자 무시) GitHub가 head 저장소를 주지 않으면(지운 포크) 그 run은 프로젝트 선택과 실행자에 관계없이 저장소 코드를 실행하지 않는다. controller는 그 run의 `offered.build_scripts`를 false로 보내(이 필드를 모르는 이전 에이전트도 실행하지 않는다) `pull_request.head_fork`를 싣고, 에이전트는 `repository_code_from_fork` 사유를 작업에 준다. 같은 저장소 안의 PR head는 프로젝트 선택과 제공 범위를 따른다. 포크 head를 실행하게 하는 프로젝트 선택은 두지 않았다.
+  - 실행한 작업은 전과 같이 한계 `repository_code_executed`를 남기고, 프로젝트 설정 화면은 저장된 선택을 그대로 보인다. 새 관문은 더하지 않았다.
+- 근거:
+  - 제품 방향은 사용을 막는 관문보다 한계를 기록하는 허용적인 기본값이다. Rust 저장소의 주 언어 분석기는 빌드 스크립트 실행 없이는 시작하지 않는다.
+  - 등록한 사람은 분석하려고 그 저장소를 고른 소유자다. 다른 사용자의 run은 관리자 스위치가 따로 막는다.
+- 대안:
+  - `DefaultAnalysisChoices`를 바꾸는 안: `analysis`를 기록하지 않은 기존 Git 프로젝트의 run이 말없이 빌드 스크립트를 실행하게 된다. 기존 프로젝트의 선택을 지키지 못해 택하지 않았다.
+  - 기존 설정을 migration으로 고치는 안: 소유자가 고르지 않은 변경을 기존 프로젝트에 넣는다. 하지 않는다.
+  - PR run 전체를 예전 기본값(끔)으로 두는 안: controller가 head 저장소를 알므로 같은 저장소의 PR까지 막을 이유가 없다.
+- 한계:
+  - 켜진 Git 프로젝트는 등록한 저장소의 build script·`build.rs`·proc macro·기존 테스트를 서비스 계정 권한으로 격리 없이 실행한다([보안](SECURITY.md)). 같은 저장소에 push할 수 있는 다른 사람의 브랜치와 PR도 같다.
+  - 포크 판정은 GitHub가 고정 때 준 head 저장소 이름이다. 같은 저장소 이름이면 같은 저장소의 코드로 본다.
+- 자세한 동작: [API](API.md#프로젝트-등록), [사용 안내서](GUIDE.md#프로젝트별-분석-선택)
+**A158 — gitleaks의 공개용 값은 보고서에 싣지 않고, 그 파일은 모델 입력에서 계속 뺀다.** (기록 2026-12-14) REQ-007/012/015와 TC-1358~1360에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 기준선에서 gitleaks 결과 84건 가운데 실제 비밀값은 없었고, 공개 식별자 5건(브라우저 확장 manifest의 `key`, Web Push VAPID 공개 키)과 자리표시자 2건(16진수 알파벳 등)이 `generic-api-key`로 보고됐다. 심어 둔 시험 저장소에서도 닮은 값 12개 가운데 manifest의 `key` 하나를 비밀값으로 보고했다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
+
+- 결정:
+  - gitleaks 설정(`Config`)은 바꾸지 않는다. 같은 설정이 HEAD 검사, 읽음 확인, PR의 merge base 검사를 정하고 그 결과가 모델 입력에서 뺄 파일을 정하기 때문이다.
+  - 어댑터가 gitleaks 뒤에서 `generic-api-key`의 한 줄 탐지를 판정한다. 판정하는 값은 gitleaks가 보고한 열 범위의 마지막 값 토큰, 곧 일치한 값 자체다(gitleaks 8.30.1이 첫 줄 뒤의 열을 하나 크게 보고하므로 범위를 앞으로 한 바이트 넓힌다). 값은 프로세스 안에서만 읽고 기록하지 않는다. 공개용으로 보는 값은 셋이다.
+    - 이름이 `manifest.json`이고 최상위 `manifest_version`이 숫자인 파일의 최상위 `key` 줄의 값이며, base64로 풀면 DER 공개 키(`x509.ParsePKIXPublicKey`)이거나 RSA 공개 키(SubjectPublicKeyInfo)의 틀로 시작하는 값(잘리거나 손으로 만든 키)이다. 개인 키(PKCS#1·PKCS#8)는 버전 정수로 시작하므로 이 틀에 맞지 않는다.
+    - base64url로 풀어 P-256 위의 압축하지 않은 점(65바이트, `0x04`, 곡선 위)인 값(Web Push의 VAPID 공개 키, 구독의 `p256dh`). 개인 키는 32바이트이고 무작위 바이트가 곡선 위의 점일 확률은 무시할 만하므로 모양만으로 공개 키다. 줄의 이름은 보지 않는다.
+    - 연속한 바이트 값의 묶음으로 된 알파벳(base64·16진수 알파벳, `Trim` 집합)이다.
+  - 열이 없는 보고, 두 줄 이상의 일치, 값을 자르는 범위, 다른 규칙은 판정하지 않는다. 한 줄에 공개용 값과 실제 비밀값이 같이 있으면 gitleaks가 따로 보고하는 각 일치를 따로 판정한다.
+  - 판정은 모든 scan이 끝나고 작업이 실패하지 않았으며 읽음 확인([A117](DECISIONS.md))이 그 파일을 끝까지 읽었다고 보인 뒤에만 적용한다. 그 밖에는 관찰을 그대로 둔다.
+  - 공개용 값만 탐지된 파일은 관찰이 없고 처리 파일로 세지 않으며(`flagged_public_value`), envelope의 `withheld_from_model`에 적는다. 비밀값 선별과 보고서의 코드 발췌는 이 목록의 파일을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`가 남고 rule pack 선택에 `public-values=not-reported`가 더해져 이전 실행과 규칙 문맥이 다르다.
+- 근거:
+  - 소유자의 지시는 허용 목록이 보고서의 표시만 바꾸고 모델 입력 선별은 넓히지 않는 것이다. 설정을 바꾸지 않고 판정을 envelope 기록에 묶으면 세 검사와 선별은 전과 같다.
+  - 줄이 아니라 일치한 값을 판정해야 공개용 값 옆에 놓인 실제 비밀값이 함께 빠지지 않는다.
+- 대안:
+  - gitleaks 설정의 `[[allowlists]]`에 규칙을 더하는 안: 같은 설정이 모델 입력과 PR의 지운 줄을 정하므로 선별이 넓어진다. 택하지 않았다.
+  - 템플릿에 일치한 값(`Secret`)을 내보내 판정하는 안: 원시 stdout이 산출물로 저장되므로 비밀값이 남는다. 택하지 않았다.
+  - 줄 전체를 보고 판정하는 안: 같은 줄의 다른 값이 함께 빠질 수 있어 고쳤다(보안 검토 지적).
+- 한계:
+  - 세 모양 밖의 공개용 값(다른 공개 키 형식, SSH 공개 키 줄, base64url이 아닌 P-256 점)은 그대로 보고된다.
+  - gitleaks의 열 보고는 8.30.1로 측정한 것이고 판의 차이는 확인하지 않았다. 다른 판에서 범위가 값을 자르면 판정하지 않는 쪽으로 틀린다.
+- 자세한 동작: [분석기](ANALYZERS.md#gitleaks), [보안](SECURITY.md#자격증명)
+**A160 — dependency-cruiser의 관리 순환 규칙은 정적 import로 닫히는 순환만 보고하고, 순환마다 경로를 한 번 적는다.** (기록 2026-12-14) REQ-007/012와 TC-1356~1357에 대해 다음을 확정한다. 기준선에서 위치가 있는 순환 결과 18건 가운데 13건은 지연 `import()` 하나(코드 분할 경계)로만 닫히는 순환이었고, 결과는 간선마다 하나였으며 경로가 없었다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
+
+- 결정:
+  - 저장소에 `.dependency-cruiser.json`이 없을 때 쓰는 관리 규칙에 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`을 더한다. rule pack 선택은 `no-circular-dependencies:static-imports`로 바뀌어 이전 실행과 규칙 문맥이 다르다. 저장소가 선언한 규칙은 그대로 읽는다.
+  - 순환(`cycle`이 있는 위반)은 규칙과 경로를 가장 작은 경로에서 시작하도록 돌린 열로 묶어 하나만 관찰로 남긴다. 관찰은 그 모듈이 다음 모듈을 import한 줄에 놓이고 문구는 `Dependency rule violated: <규칙> (cycle: a -> b -> a)`다(32개를 넘으면 앞 32개와 모듈 수). 합친 위반 수는 `dependency_cycle_repeats_merged`로 센다.
+  - 문구가 바뀌므로 순환 발견의 지문은 이전 실행과 다르다. 규칙 설명을 고르는 판정은 경로가 붙은 문구도 일반 문구로 읽는다.
+- 근거:
+  - 지연 import는 로드 순서를 만들지 않아 순환의 위험(초기화 순서, 묶음 분리 실패)이 없다. 18.8.0으로 측정하니 정적 순환은 지연 import가 함께 있어도 그 순환의 다른 간선으로 보고된다.
+  - 같은 순환이 간선마다 나오면 하나의 문제를 여러 번 센다.
+- 대안:
+  - `via`(일부 간선만 조건)를 쓰는 안: 정적 간선이 하나라도 있는 혼합 순환까지 남아 기준선의 13건이 그대로다.
+  - 지연 import 순환을 참고 등급으로 남기는 안: 고칠 일이 아니어서 택하지 않았다.
+- 한계:
+  - dependency-cruiser는 간선마다 한 순환만 찾는다. 같은 모듈 집합의 다른 경로는 따로 보이지 않을 수 있다.
+  - 이 저장소의 웹 소스에서 결과가 19건에서 3건이 됐다. 다른 저장소는 하나뿐이었다.
+- 자세한 동작: [분석기](ANALYZERS.md#jsts-모듈-의존-규칙)
+**A162 — 저장소 ESLint 설정이 없는 모듈에서 CODEYE 관리 설정은 밑줄로 시작하는 이름을 일부러 쓰지 않는 이름으로 본다.** (기록 2026-12-15) REQ-007과 TC-1379에 대해 다음을 확정한다. 기준선에서 판정한 ESLint 쓰지 않는 변수 결과의 상당수가 `_`로 시작하는 인자와 변수였다. 이 관례는 그 이름을 쓰지 않는다는 표시다.
+- 결정:
+  - 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없으면 기준선 관리 설정이 `no-unused-vars`(JS 파일)와 `@typescript-eslint/no-unused-vars`(TS 파일)에 `varsIgnorePattern`·`argsIgnorePattern`·`caughtErrorsIgnorePattern` `^_`를 준다. 권장 설정 뒤에 두고 등급은 권장과 같은 `error`다. core 규칙은 typescript-eslint가 TS 파일에서 끄므로 JS 파일에만 준다.
+  - 설정 여부는 스냅샷 manifest의 파일 이름과 `package.json`의 `eslintConfig` 키로만 보고 실행하지 않는다. 분석기는 보고서만 읽는 [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)(`toolsettings`)을 읽지 않는다(TC-1247). 그 선택을 쓴 작업은 `selection`에 적는다.
+  - 규칙 팩 `codeye-js-eslint`를 v3으로 올린다. 심각도 표는 v2와 v3을 함께 읽는다.
+- 근거: TypeScript의 쓰지 않는 인자 검사와 typescript-eslint 문서의 권장 옵션이 같은 관례를 따른다. 저장소가 자기 ESLint 설정을 두었으면 무엇을 골랐는지 실행하지 않고는 알 수 없으므로 권장 선택을 그대로 둔다.
+- 한계: 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어, 이전 실행과 비교하면 같은 쓰지 않는 변수 진단의 문장이 달라진다. 모듈 안 하위 디렉터리에만 있는 ESLint 설정은 보지 않는다.
+- 자세한 동작: [JS/TS 규칙 문맥과 억제](ANALYZERS.md#jsts-규칙-문맥과-억제)
+**A163 — 타입 선언이 없는 모듈의 import(TS7016)는 의존성 공백이 아니라 한계이고(A141을 넓힌다), 저장소가 고정한 판 줄을 벗어난 tsc의 진단은 참고로 접는다.** (기록 2026-12-15) REQ-007/012/013과 TC-1380·TC-1381·TC-1383~TC-1386에 대해 다음을 확정한다. strict 설정의 TS 모듈에서 타입 선언을 싣지 않은 의존성 하나의 import가 TS7016을 내면, 그 진단이 공백 코드라 tsc와 type-aware ESLint가 `dependency_unavailable`로 끝나고 모듈의 모든 타입 진단을 보류했다.
+- 결정:
+  - TS7016은 공백도 관찰도 아닌 한계 `untyped_modules_as_any`다. 나머지 진단은 보고한다. 같은 실행에 없는 패키지(TS2307 등)가 있으면 전처럼 공백이다. 7016은 type-aware ESLint의 관리 규칙이 어댑터에 알리도록 `jsts.GapCodes`에 남고 어댑터가 공백 판단 전에 가른다([A141](DECISIONS.md)의 TS2882와 같은 자리).
+  - `any`에서 이어지는 진단(tsc TS7006, type-aware ESLint `no-unsafe-*`)도 보고한다.
+  - tsc 작업은 저장소가 고정한 TypeScript 판을 자료로 읽는다(`jsts.RepositoryTypeScript`: 모듈 디렉터리부터 위로 가장 가까운, `typescript`를 적은 `package.json`과 그 디렉터리의 lockfile). 지정자는 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor 없는 판은 major다. `>=5`, `^5 || ^6`, `*`, `latest`처럼 검사한 판을 허용할 수 있는 범위, 태그와 별칭, 읽을 수 없거나 지나치게 긴 값은 판을 정하지 않아 아무것도 접지 않는다. 판 숫자는 네 자리까지, 지정자는 64자까지 읽는다.
+  - 검사한 tsc가 그 판 줄을 벗어나면 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다. 보고서는 그 작업에 두 판을 적은 정적 분석 공백 한 줄을 두고, 그 줄이 있는 작업의 진단만 참고 `compiler_version_differs`("저장소와 다른 컴파일러 판")로 접는다. 접는 것과 그 줄은 같은 조건으로 정하고, 두 판이 모두 보이지 않으면 접지 않는다. 생성기 37부터다.
+  - tsc의 타입 진단에만 적용한다. type-aware ESLint와 Rust 도구 모음은 접지 않는다.
+  - 풀 리퀘스트 실행은 분석한 스냅샷(head)의 고정을 읽는다. 풀 리퀘스트가 고정을 바꾸면 접히는 결과도 바뀌고, 공백 줄이 그 판을 보인다.
+- 근거:
+  - TS7016은 import가 JavaScript 파일로 해석되었고 선언만 없다는 뜻이다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인). 모듈이 있으므로 프로그램의 다른 타입은 완전하다.
+  - 의존성을 받은 실행에서 TS7016이 남으면 저장소 자신의 tsc와 type-aware lint도 같은 tsconfig에서 같은 `any`를 본다. 그래서 `any`에서 이어지는 진단도 CODEYE 환경의 부산물이 아니다.
+  - 소유자 프로젝트 둘에서 정적 분석 기본 목록에 남은 tsc 타입 진단 10건(TS2345·TS2769·TS2322)을 의존성을 받은 저장소에서 다시 확인했다. 저장소의 컴파일러(TypeScript 5.9.3과 5.8.3)는 0건, CODEYE가 쓴 6.0.3은 3건과 7건을 냈다. 열 건 모두 판의 차이에서 온 진단이고 그 저장소의 관리자가 볼 수 없는 결과였다([평가 결과](EVALUATION-RESULTS.md#코드-정리를-접은-뒤2026-12-15)).
+  - 범위가 검사한 판을 허용하면 저장소도 그 판으로 빌드할 수 있으므로 차이라고 말할 근거가 없다. 그래서 판 줄을 벗어날 때만 접는다.
+  - type-aware ESLint의 진단은 규칙이 타입 정보를 쓸 뿐 컴파일러 판의 차이에서 왔다는 근거가 없다. 측정한 열 건도 모두 tsc였다.
+- 대안:
+  - 7016을 공백 코드에서 빼거나 `noImplicitAny`를 끄는 안은 저장소의 설정을 바꾸고 다른 암묵적 any 진단까지 지운다.
+  - 저장소가 설치한 컴파일러(`node_modules/typescript`)를 실행하는 안: 저장소의 판으로 검사하므로 접을 필요가 없어진다. 다만 대상 저장소가 받은 코드를 플랫폼 도구로 실행하게 되고, 판마다 다른 출력을 어댑터가 읽어야 한다. 지금은 고정한 판을 자료로 읽어 접는 데서 멈춘다.
+  - 판이 다르면 tsc 작업을 실행하지 않는 안: 판이 달라도 대부분의 진단은 같으므로 결과를 잃는다. 접으면 한 번 펼쳐 볼 수 있다.
+- 한계:
+  - 의존성 받기가 `@types` 패키지만 빠뜨린 실행(개발 의존성을 받지 않은 설치)에서는 `any`에서 이어지는 진단이 저장소 자신의 실행에는 없을 수 있다.
+  - 판이 다른 작업의 진단은 저장소의 컴파일러도 내는 것까지 모두 접힌다. 판이 같거나 범위가 허용하는 작업의 진단 가운데 판의 차이에서 온 것은 접히지 않는다.
+  - 풀 리퀘스트 실행은 base 리비전의 고정을 읽지 않는다.
+  - Rust 도구 모음(`rust-toolchain.toml`)과 type-aware ESLint에는 같은 규칙이 없다.
+  - TS7016 처리의 규칙 팩 버전은 올리지 않았다(규칙 선택과 플래그가 같다).
+- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)
+**A175 — JS/TS 의존성 설치는 실행 링크를 만들고, 링크 훑기가 그 링크도 판정한다.** (기록 2026-12-18) REQ-007, REQ-014와 TC-1470~TC-1472에 대해 다음을 확정한다. npm과 yarn 1 설치가 `--no-bin-links`로 실행돼 `node_modules/.bin`이 없었다. 그래서 `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 스크립트의 기존 테스트 작업이 `sh: 1: vitest: not found`로 `test_command_failed`가 됐다(npm·yarn 1과 jest·vitest 실측). pnpm 설치는 늘 `.bin`을 만들어 같은 프로젝트가 통과했다. 이 플래그를 고른 이유는 기록에 없다. 설치 트리를 tsc·type-aware ESLint의 모듈 해석에만 쓰던 때에 들어갔고, 그 해석은 `.bin`을 쓰지 않는다.
+- 결정:
+  - npm·yarn 1 설치 명령에서 `--no-bin-links`를 뺀다. 세 관리자가 모두 관리자 자신의 규칙으로 실행 링크를 만든다. `--ignore-scripts`, 위치·캐시·레지스트리 고정, lockfile 처리는 그대로다.
+  - 설치 뒤의 링크 훑기가 `.bin`의 링크도 판정한다. 작업 사본과 패키지 캐시 밖을 가리키면 지우고 `dropped_inputs`·`links_outside_workspace_removed`로 남긴다. 새 사유나 기록 필드는 없다.
+  - 설치 트리는 attempt마다 작업 사본에 새로 만들고(`cache.kind=attempt`) 공유 캐시는 내려받은 패키지만 담는다. 이전 플래그로 채운 캐시에서도 링크가 생기므로(yarn 1 실측) 캐시 키를 바꾸거나 고치지 않는다.
+- 근거: 테스트 실행기는 대부분 `.bin`의 이름으로 불리고, `npm run`이 `PATH`에 `.bin`을 더하는 것이 프로젝트가 기대하는 환경이다. 링크는 관리자가 패키지의 `bin`을 정규화해 만들고(npm 11은 올라가는 이름을 마지막 이름으로 줄이고, 패키지 밖이나 없는 대상은 두 관리자 모두 링크하지 않음. 스냅샷 안 `file:` 패키지로 npm 11.16·yarn 1.22.22 실측), 남는 위험인 밖을 가리키는 링크는 이미 있는 훑기가 막는다. pnpm 트리가 이미 `.bin`과 링크를 담고 있어 분석기와 gitleaks의 처리도 바뀌지 않는다.
+- 대안: 플랫폼이 설치한 패키지의 `bin` 필드를 읽어 링크를 직접 만드는 안은 문자열·객체 형식, scope 이름, Windows shim을 다시 구현해야 하고 관리자와 다른 결과를 낼 수 있다.
+- 한계: yarn 1은 workspace 멤버의 실행 링크를 멤버의 `node_modules/.bin`에 두어 멤버 트리가 늘고, 이 트리도 `installed_dirs` 상한 256에 센다. 상한을 넘으면 설치가 `handler_error`로 끝나고 트리를 지우므로, 멤버가 매우 많은 yarn 1 저장소는 tsc·type-aware ESLint도 받은 의존성 없이 실행한다. npm은 스냅샷 안 `file:` 패키지의 대상 파일에 작업 사본에서 실행 비트를 준다. Windows의 shim 파일은 실측하지 않았다. 의존성 받기가 `tsconfig.json`이 있는 모듈이 있어야 실행하는 한계는 A176이 닫았다.
+**A176 — 테스트를 실행하는 노드는 `tsconfig.json`이 없어도 실행할 테스트 스크립트가 있는 JS/TS 설치 루트의 의존성을 받는다.** (기록 2026-12-18) REQ-007, REQ-014와 TC-1473~TC-1475에 대해 다음을 확정한다. JS/TS 의존성 받기는 설치 루트에 `tsconfig.json`이 있는 모듈이 있을 때만 실행했다. 읽는 쪽이 tsc와 type-aware ESLint뿐이라고 보았기 때문이다. 그래서 `tsconfig.json`이 없는 JS 프로젝트는 `no_dependency_consumer`로 건너뛰어 설치된 트리가 없었고, 의존성을 선언한 테스트 스크립트는 `test_dependencies_unavailable`로 끝났다. 테스트 노드 설정은 이미 분석 노드와 따로여서(`JSConsumer`를 켠다) 막은 것은 설치 루트별 tsconfig 검사 하나였다.
+- 결정:
+  - 의존성 설정에 "이 노드가 JS 테스트를 실행한다"는 값(`JSTests`)을 더하고 테스트 실행 처리기의 설정에만 켠다.
+  - 그 값이 켜져 있으면 설치 루트는 tsconfig 모듈이 없어도, 그 루트가 맡는 패키지에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용할 때(`AllowRepositoryCode`) 읽는 쪽이 있는 것으로 센다. 허용하지 않는 job(포크 PR head, 빌드 스크립트 끔)은 테스트 task가 모두 거부되므로 받지 않는다. tsconfig 설치 루트는 허용과 상관없이 전과 같다. 패키지는 자기 위에서 가장 가까운 설치 루트에 속한다. workspace 루트의 lockfile에 스크립트가 멤버에만 있을 때와 루트에만 있을 때가 모두 해당한다.
+  - 스크립트 선택(`test:unit`·`test`, `test:module`·`test:integration`, `test:e2e`·`e2e`, 같은 명령은 한 번, 다른 스크립트를 부르기만 하는 `test`는 뺌)과 패키지 거르기(범위가 일부만 가리키는 패키지, 모듈 상한 밖, 제3자 디렉터리, 1 MiB 넘는 `package.json`)를 한 곳(`jsts.SelectTestScripts`·`jsts.TestPackages`)에 두고 테스트 실행과 의존성 받기가 같이 쓴다. 둘이 어긋나 설치와 실행이 갈라지지 않는다.
+  - 테스트 없는 분석은 그대로다. tsconfig 없는 JS만의 프로젝트는 `no_dependency_consumer`이고, tsconfig가 있는 설치 루트는 두 처리기에서 전과 같이 설치한다. lifecycle script 끄기, 스냅샷 밖 로컬 의존성, 지원하지 않는 lockfile, 오프라인, 할당량 검사는 그대로다.
+- 근거: 설치 루트의 설치는 한 번이고, 테스트 스크립트가 실행기(`jest`, `vitest`)와 프로젝트 의존성을 `node_modules`에서 찾는 것이 프로젝트가 기대하는 환경이다(A175). 입력 비교 키(A97)는 바꿀 필요가 없다. job의 `Profile`이 환경 digest에 들어 있어(`internal/worker/run/inputs.go`) 테스트를 같이 실행하는 run과 그렇지 않은 run은 같은 소스여도 키가 다르다. 소스 digest가 `package.json`의 스크립트를 담고, 환경 digest가 워커 빌드와 노드의 도구를 담으며, 이 동작은 그 둘로만 정해진다. 건너뜀 근거(`no_dependency_consumer`)의 뜻도 같다.
+- 대안: 분석 처리기에서도 스크립트가 있으면 설치하는 안은 테스트를 실행하지 않는 분석이 아무도 읽지 않는 패키지를 받게 되어 택하지 않았다.
+- 한계: 모든 테스트 스크립트가 설치를 필요로 한다고 가정하지 않는다. 의존성을 선언하지 않은 패키지는 설치할 것이 없어 `no_dependencies`다. 설치 루트가 맡는 패키지 하나에라도 실행할 스크립트가 있으면 루트 전체를 설치하므로 workspace에서 스크립트 없는 멤버의 의존성도 함께 받는다. 패키지는 자기 위의 가장 가까운 설치 루트 하나에 속한다고 보므로, 모듈로 잡히지 않는 하위 lockfile은 따로 세지 않는다.
+**A179 — cgo 없이 타입 검사에 실패한 Go 패키지는 저장소 코드 실행 허가와 C 컴파일러가 있을 때 cgo를 켜고 한 번 더 확인한다(A155를 넓힌다).** (기록 2026-12-18) REQ-007/008/013과 TC-1496~TC-1505에 대해 다음을 확정한다. 기준선의 Go 프로젝트(소유자 프로젝트)는 패키지가 둘이다. 라이브러리 패키지(파일 260개)의 제품 파일이 go-sqlite3의 cgo로만 정의되는 이름(`sqlite3.Error` 등)을 쓰고, 유일한 명령 패키지가 그 패키지를 import한다. A155의 두 번째 실행은 둘 다 빼므로 go vet·Staticcheck·errcheck 결과가 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
+
+- 결정:
+  - **언제.** A155의 컴파일 확인(`go.list.compiled`)이 패키지나 시험 파일을 뺄 때만 cgo를 시도한다. 첫 실행이 성공한 프로젝트와 타입 오류가 아닌 실패는 전과 같다.
+  - **조건.** job에 저장소 코드 실행 허가(`AllowRepositoryCode`, Rust 빌드 스크립트와 같은 값. 노드 에이전트가 노드 허가, 프로젝트 선택, 배정의 `offered.build_scripts`를 모두 볼 때만 켜고 포크 PR head면 끈다)가 있고, 운영자 tool path(`--toolchain-path`)에 `cc`가 있어야 한다. Windows는 시도하지 않는다.
+  - **확인.** cgo를 켠 go list(`go.list.cgo`)와 컴파일 확인(`go.list.compiled.cgo`)을 한 번씩 실행한다. cgo를 켠 확인이 분석하는 패키지가 더 많으면, 같으면 시험 파일까지 분석하는 패키지가 더 많으면, 두 번째 실행을 cgo로 한다. 아니면 A155의 두 번째 실행 그대로이고 제약 `cgo_not_used`가 남는다.
+  - **헤더가 없는 패키지.** cgo로도 컴파일되지 않는 패키지는 A155와 같이 `failed_typecheck`로 빠지고 컴파일러의 메시지가 남는다. 나머지 패키지는 cgo로 분석한다.
+  - **시도하지 않을 때.** 허가가 없으면 `cgo_not_allowed`, 컴파일러가 없으면 `cgo_compiler_unavailable`이 작업 제약으로 남는다. 보고서는 사유마다 정적 분석 공백 한 줄(대상은 작업 key 목록)로 보인다.
+  - **환경.** cgo 실행만 `CGO_ENABLED=1`이다. `CC`와, 있으면 `CXX`·`PKG_CONFIG`는 tool path에서 찾은 절대 경로다. `PATH`는 go 실행 파일 디렉터리 뒤에 tool path 디렉터리를 둔다(컴파일러 드라이버가 `as`·`ld`를 거기서 찾는다. go 디렉터리만 두면 `cannot execute 'as'`로 실패한다). 환경은 명시적이므로 `CGO_CFLAGS`·`CGO_LDFLAGS` 같은 플래그 변수, `CGO_*_ALLOW`·`CGO_*_DISALLOW`, `PKG_CONFIG_PATH`는 넘기지 않는다. go 명령의 기본값(`-O2 -g`)과 플래그 허용 목록이 그대로 적용된다. `GOFLAGS`(overlay만), `GOPROXY=off`, 캐시, temp, 제한시간, 출력 한도는 같다.
+  - **기록.** cgo로 분석하면 inventory와 처리 파일은 cgo go list의 것이고, `cgo_disabled` 대신 `cgo_enabled`가 남으며, Staticcheck의 `target.properties.cgo_enabled`는 `"1"`이다. 쓰지 않은 cgo 확인은 문서에 싣지 않고 작업의 실행 기록에만 남는다. 그 실행의 정리가 불확실하거나 취소됐으면 작업은 그 실행으로 끝난다. 시간 초과는 A155 결과로 돌아간다.
+  - **실행되는 것.** go 명령은 빌드에 드는 cgo 패키지(저장소, 그 모듈, `runtime/cgo`)마다 cgo 도구를 실행한다. cgo 도구는 C 컴파일러로 전처리와 형식 확인용 컴파일을 한다. go 명령은 그 패키지의 C·어셈블리 파일을 컴파일하고 `_cgo_.o`를 시험 link한다. `#cgo pkg-config:` 줄이 있으면 pkg-config를 실행한다. 만든 것은 실행하지 않는다. go 명령은 `#cgo` 플래그와 pkg-config 출력을 허용 목록으로 거른다. `-fplugin`, `-B`, `-specs`, `@파일`, `-wrapper`, linker `--plugin`·`-T`는 막힌다(실측: `invalid flag in #cgo CFLAGS: -fplugin=…`). `-I`의 절대 경로와 `#include "/절대/경로"`는 막지 않으므로 컴파일러는 서비스 계정이 읽을 수 있는 파일을 읽고, 오류 메시지가 그 줄을 인용할 수 있다.
+  - **작업 등급.** cgo 실행은 저장소가 정한 프로그램을 실행하지 않으므로 `pack.Task.RepositoryCode` 선언과 관계없다. 작업은 계획대로 읽기 전용 분석기(`Slots`)다. 쓰는 곳은 task temp와 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)뿐이다. 허용 목록이 출력 위치를 바꾸는 플래그(`-o`, `-M*`, `-save-temps`)를 막는다. 소유자 프로젝트 실측에서 작업 사본 변경 제약은 없었다.
+  - **위치.** cgo가 만든 Go 파일은 `//line`으로 원본 줄을 가리키므로 진단은 저장소 파일의 줄에 붙는다. 캐시나 작업 디렉터리를 가리키는 진단은 지금처럼 스냅샷 밖 위치로 남는다. Staticcheck는 cgo 파일의 미사용 코드(U1000)를 보고하지 않는다(실측). 그 파일이 있으면 `unused_not_reported_in_cgo_files`가 남는다.
+  - **입력 key와 생략 기준.** 새 제약 다섯 개(`cgo_enabled`, `cgo_not_allowed`, `cgo_compiler_unavailable`, `cgo_not_used`, `unused_not_reported_in_cgo_files`)는 생략 기준이 되지 않는다(`skipbasis.DeniedByDefault`). cgo 결과는 노드의 컴파일러, 헤더, pkg-config 파일에 달렸는데 헤더와 pkg-config 파일은 key에 넣을 수 없다. 그래서 컴파일러를 노드 사실에 더하지 않는다. cgo를 시도하지 않은 실행은 key가 전과 같다.
+  - **기존 테스트.** `go test`(`internal/worker/testexec`)도 `CGO_ENABLED=0`이라 같은 프로젝트의 테스트가 같은 이름으로 빌드에 실패한다. 이 결정은 그것을 바꾸지 않는다.
+- 근거:
+  - cgo 이름을 쓰는 프로젝트는 개발자의 빌드가 cgo다. 그 빌드 문맥으로 분석하는 것이 결과를 버리는 것보다 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
+  - 컴파일러는 저장소의 C 코드와 `#cgo` 플래그를 읽고 호스트 파일을 읽을 수 있다. 저장소 코드 실행 허가가 이미 그 저장소의 코드(빌드 스크립트, 기존 테스트)를 서비스 계정으로 실행하게 하므로 이 범위를 덮는다. 허가가 없는 job(관리자 스위치가 끈 다른 사용자의 실행, 포크 PR head)은 시도하지 않는다.
+  - 두 번 확인해 고르면 헤더 하나가 없는 노드에서 cgo 없이 분석되던 패키지를 잃지 않는다.
+  - Go 빌드 캐시는 `CC`, cgo 플래그, 컴파일러 판, 패키지 디렉터리를 key에 넣으므로 cgo와 cgo 없는 항목이 섞여 다른 결과를 내지 않는다. 같은 파일과 의존성의 패키지는 두 문맥에서 같은 결과다. 이 저장소 루트 모듈의 실행은 바꾸기 전과 관찰·처리 파일·제약이 같았다.
+- 대안:
+  - 늘 cgo를 켜는 안(A155가 버린 안): 모든 Go 프로젝트의 빌드 문맥과 컴파일러 의존이 바뀐다. 택하지 않았다.
+  - cgo를 먼저 시도하는 안: 첫 실행이 성공하는 프로젝트도 C 컴파일을 하게 된다.
+  - 허가 없이도 cgo를 켜는 안: 컴파일러가 호스트 파일을 읽는 범위가 허가 밖으로 넓어진다.
+  - 패키지마다 문맥을 골라 두 실행의 결과를 합치는 안: 작업 하나가 두 빌드 문맥의 관찰을 섞는다.
+- 한계:
+  - 첫 실행이 타입 오류가 아닌 이유로 실패하면 시도하지 않는다. 모든 파일이 `import "C"`인 저장소 패키지를 다른 패키지가 import하면 cgo 없는 첫 go vet이 `vet_failed`로 끝나므로 이 경우다(실측).
+  - 시험 파일이 직접 `import "C"`하면 go 명령이 두 문맥 모두에서 거부한다(`use of cgo in test not supported`).
+  - Go 빌드 캐시는 패키지 디렉터리 밖 헤더의 변경을 모른다(실측). 작업 사본 경로가 attempt마다 달라 저장소 패키지는 다시 컴파일하지만, 모듈 캐시 안 패키지의 cgo 결과는 시스템 라이브러리를 올려도 프로젝트 캐시가 남은 동안 옛 형식을 쓴다.
+  - 처음 C 컴파일은 오래 걸린다. 소유자 프로젝트의 첫 cgo 컴파일 확인은 53초였다(SQLite 소스 포함). 실행마다 제한시간은 같다.
+  - Windows와 `cc`가 없는 노드는 전과 같다.
+- 자세한 동작: [cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [보안](SECURITY.md)
+**A180 — 저장소 안 파일을 가리키는 import를 찾지 못하면 그 파일들만 판단하지 않는다. 모델을 쓸 수 없는 실행은 호출 상한을 쓰지 않는다(A141·A163을 넓힌다).** (기록 2026-12-18) REQ-007/013, REQ-015와 TC-1506~TC-1515에 대해 다음을 확정한다. 모델 없이 돌린 이 저장소의 실행에서 웹 모듈의 tsc는 오류가 하나(`TS2307`, `./generated/doctor-validator.js`)였다. 의존성은 모두 받았다. 그런데 tsc와 type-aware ESLint가 `failed`(`dependency_unavailable`)로 끝나, ESLint가 파일 180개에 낸 결과까지 버렸다. 같은 실행에서 `review.investigate`·`review.verify` 작업 몇십 개가 `budget_exhausted`(`review_budget_exhausted`)였고 나머지 검토 작업은 `unsupported`(`model_not_configured`)였다.
+- 원인 1:
+  - `generated/doctor-validator.js`는 저장소가 빌드 때 만드는 파일이고 git이 무시한다. 스냅샷에는 없다.
+  - TS2307은 공백 코드다. 공백이 하나라도 있으면 tsc·type-aware 실행은 실패이고 진단을 모두 보류한다([A26](DECISIONS.md)). A141(자산 import)과 A163(TS7016)은 공백이 아닌 경우를 가려냈지만, 상대 경로의 import 하나가 프로그램 전체를 실패시키는 경우는 가려내지 않았다.
+  - 같은 실행의 `tsc.m05`는 원인이 다르다. `node:test`의 타입 정의(`@types/node`)가 없어 TS2591이다. 설치되지 않은 패키지이므로 전과 같이 공백이다.
+- 원인 2:
+  - 에이전트는 모델이 없어도 호출기를 둔다. 호출기는 요청을 보내지 않고 `model_not_configured`로 답한다.
+  - 호출 상한은 요청을 보내기 전에 task 키 한 줄을 세고, 호출이 끝난 뒤에도 지우지 않았다. 보내지 않은 호출이 slice마다 한 줄씩 쌓여 상한(99)에서 예비를 뺀 문턱에 닿았다. 그 뒤의 slice가 `review_budget_exhausted`였다.
+- 결정(TS/JS):
+  - 파일 단위 TS2307, 그리고 `./`·`../`로 시작하는 TS2882가 스냅샷 안을 가리키고 `node_modules`를 지나지 않으면 저장소 안 import다. 패키지, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`)은 전과 같이 공백이다. 자산 파일(A141)은 먼저 가린다.
+  - 저장소 안 import를 찾지 못하면 공백이 아니라 그 파일들의 한계다(`repository_imports_unresolved`). 작업은 성공하고 나머지 파일의 결과는 그대로다.
+  - 판단하지 않는 파일은 import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다(import 그래프의 닫힘). 이유는 실측이다. 모듈이 없으면 그 값은 `any`가 되고, `any`는 export를 따라 번진다. 실제 tsc 6.0.3으로, 없는 모듈을 import한 `a.ts`와 `a.ts`가 내보낸 값을 쓰는 `b.ts`에서 둘 다 `TS7006`(암묵적 any 매개변수)이 났다. `b.ts`는 없는 모듈을 import하지 않는다. type-aware ESLint는 `b.ts`에도 `no-unsafe-assignment`·`no-unsafe-call`·`no-unsafe-member-access`·`no-unsafe-return`을 냈다. 모듈이 있으면 둘 다 나지 않는다.
+  - 판단하지 않는 파일의 결과는 보고서에 넣지 않는다. 원시 출력에는 그대로 있다. 파일은 단위 상태 `dependency_gap`이고 처리한 파일에서 뺀다.
+  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면 전과 같이 `failed`(`dependency_unavailable`)다. 대부분의 파일이 타입을 잃은 프로그램에서 남은 결과로 성공이라고 말하지 않기 위해서다. 정확히 절반은 성공이다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
+  - 공백이 하나라도 더 있으면(없는 패키지, 설정 오류) 전과 같이 실패다. 저장소 안 import의 도구 오류(`dependency`)는 성공한 작업의 envelope에 둘 수 없으므로 `coverage.units_not_analyzed`(scope `import`, `unit`은 지정자, `path`는 import한 파일, 사유 `module_not_found`, 64개까지)에 적는다. 실패로 끝나는 경우에는 도구 오류로도 남긴다.
+  - 보고서는 없는 모듈마다 정적 분석 공백 한 줄을 둔다. 코드 `repository_import_unresolved`, 이름 "저장소 안에서 찾지 못한 모듈", `subject`는 `작업 key · 지정자 · 처음 import한 파일`이고 import한 파일이 더 있으면 ` · +N`이 붙는다.
+- 결정(호출 상한):
+  - 보내지 않은 호출(요청 digest가 없고 작업이 `unsupported`로 끝나는 답: 모델 미설정, 키 없음 등)은 호출이 끝난 뒤 계수 파일에서 그 task의 마지막 한 줄을 지운다. 계수를 쓰는 때와 같은 잠금 아래에서 한다.
+  - 모델이 쓸 수 있는 실행은 달라지지 않는다. 보낸 호출은 실패해도 센다.
+  - 모델을 쓸 수 없는 실행의 slice는 모두 `unsupported`(`model_not_configured`)다. `review_budget_exhausted`는 모델이 있는 실행에서만 나온다.
+- 근거:
+  - 소유자의 규칙은 한 부분의 실패가 한 언어의 결과 전체를 없애지 않고 빠진 것을 한 줄로 보이는 것이다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)). Go(A155)와 파일 단위(A150)가 같은 방향이다.
+  - 저장소 안 파일은 플랫폼이 받을 수 있는 의존성이 아니다. 저장소가 만들거나 빠뜨린 파일이다.
+  - 닫힘을 쓰는 불변식은 실측으로 확인한다. 없는 모듈의 실행에서 보고한 결과는 모두 모듈이 있는 실행(타입을 쓴 stub)에서도 나온다. 이 저장소의 사본에서는 웹 모듈의 tsc가 `failed`에서 `succeeded`(파일 167개 중 25개를 판단하지 않음)로, type-aware ESLint가 `failed`·결과 0건에서 `succeeded`·결과 1,110건으로 바뀌었다.
+- 대안:
+  - 진단이 난 파일만 뺀다: `b.ts`처럼 모듈을 import하지 않는 파일의 `any` 결과가 샌다(위 실측).
+  - ESLint의 문구("could not be resolved", "error typed")로 `any`에서 온 진단만 가른다: 문구가 규칙마다 다르고(`on an any value`), 컴파일러 판에 묶인다.
+  - TS2307을 공백 코드에서 빼거나 `noImplicitAny`를 끈다: 없는 패키지까지 조용히 지우고 저장소 설정을 바꾼다(A141·A163과 같은 이유로 택하지 않는다).
+  - 모델이 없으면 호출기를 두지 않는다: 보고서의 호출 기록(보내지 않은 호출, A165)이 사라진다.
+- 한계:
+  - 별칭(`paths`, `#imports`)과 workspace 형제 패키지로 가져오는 파일은 닫힘이 따라가지 못한다. 그런 import를 찾지 못하면 전과 같이 공백이다.
+  - 닫힘은 `import`·`export ... from`·`import()`·`require()`의 상대 경로 문자열을 글자 그대로 읽는다. 주석 안의 import 문도 센다(더 많이 뺀다). 파일은 2MB, 20,000개까지 읽는다.
+  - 판단하지 않는 파일에는 `any`와 무관한 실제 결과도 있다. 위 실험에서 `b.ts`의 `TS2322`는 모듈이 있어도 나온다. 보고서에서는 빠지고 원시 출력에 남는다.
+  - 가져오는 파일이 많은 모듈을 없애면 절반을 넘어 전체가 실패한다. 이 문턱은 실측이 아니라 정한 값이다.
+  - 호출 상한: 계수 파일을 다시 쓰는 동안 같은 잠금 밖의 쓰기는 없다는 가정에 기댄다(계수는 모두 같은 잠금 아래에서 쓴다). 모델 없는 실행이 이미 저장한 보고서는 바꾸지 않는다.
+  - 보고서 생성기 판은 올리지 않았다. 같은 입력에서 보고서가 달라지지 않고, 새 envelope(scope `import`)만 새 공백 줄을 만든다.
+- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백) · [호출 상한과 승인](REVIEW.md#호출-상한과-승인)
+**A191 — 모듈이 요구하는 Go가 노드의 Go보다 높으면, 노드의 Go 모듈 캐시에 이미 있는 toolchain을 직접 실행해 그 모듈의 Go 작업을 돈다.** (기록 2026-12-19) REQ-007/008, NFR-007과 TC-1580~TC-1583에 대해 다음을 확정한다.
+- 배경: Go 작업은 노드의 `go`와 `GOTOOLCHAIN=local`로 돈다. go.mod의 `go` 줄이 노드의 Go보다 높으면(노드 1.27.4, go.mod 1.27.5) 그 프로젝트의 Go 작업이 모두 failed / `toolchain_unavailable`로 끝나 Go 분석을 받지 못한다. 운영자의 `go` 실행이 같은 판의 toolchain을 노드의 모듈 캐시(`golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64`)에 이미 두었을 수 있다.
+- 결정:
+  - 요구하는 판은 go.mod의 `go` 줄과 `toolchain` 줄 가운데 높은 쪽이다(`default`·`local`은 판이 아니다). 노드의 판은 GOROOT의 `VERSION`에서 읽는다. 요구가 없거나 노드가 채우거나 노드의 판을 읽지 못하면 노드의 Go 그대로다.
+  - 서비스가 이미 찾은 노드의 모듈 캐시에서만 찾는다. 저장소의 경로는 쓰지 않는다. 요구를 채우는 판 가운데 가장 낮은 것(같은 판이 있으면 그것)을 디렉터리 이름만으로 먼저 고르고, 그 하나만 확인한다. 확인에 실패하면 더 높은 판으로 넘어가지 않고 `go_toolchain_unverified`로 끝낸다(다른 toolchain을 조용히 쓰지 않고, 쓰지 않을 후보를 해시하지도 않는다). 캐시에서 `bin/go`까지 링크 없는 실제 디렉터리·파일이고 `bin/go`가 실행 가능하며 `src/runtime`이 있어야 한다. 그 `go version`이 디렉터리 이름의 판을 보고해야 쓴다. 맞는 판이 캐시에 없으면 노드의 Go로 돌고 결과는 이전과 같다.
+  - 그 모듈의 의존성 받기·go vet·Staticcheck·errcheck·`go test`가 같은 toolchain을 쓴다. `PATH`는 그 toolchain의 `bin`이고 `GOROOT`는 주지 않는다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 그대로 돈다(이 노드에서 시험했다). 의존성 받기와 go vet·Staticcheck의 첫 실행은 `go version`이어서 쓴 판이 기록에 남는다.
+  - 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고, 실패 아님)를 붙인다. 캐시에 있으나 확인에 실패한 toolchain은 쓰지 않고 `go_toolchain_unverified`(분석 공백)를 붙이며 노드의 Go로 돌아 결과는 `toolchain_unavailable`이다. 노드의 모듈 캐시를 나중에 채우면 같은 입력이 다르게 분석될 수 있어 건너뜀 근거의 거부 목록에 둔다.
+  - 실행 파일 검사가 보호 경로 안의 파일을 거부하므로, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다. 작업 사본과 스냅샷의 보호는 그대로다.
+- 위협과 확인: 노드의 모듈 캐시를 저장소 코드가 쓸 수 있으면 한 저장소가 toolchain을 심어 다른 프로젝트의 분석에서 실행되게 할 수 있다.
+  - 사실: 의존성 받기는 run별 캐시에 쓰고 운영자 캐시는 `file://` 출처로 읽기만 한다. go vet·Staticcheck·errcheck는 저장소 코드를 실행하지 않는다(cgo 끔). 그러나 `go test`와 허용된 빌드 스크립트는 저장소 코드이고, 받기 캐시가 없으면 운영자 캐시를 `GOMODCACHE`로 받아 서비스 계정으로 돈다. 네임스페이스(user·net·pid)는 있으나 파일 시스템 제한은 없고, executor의 보호 경로는 위생일 뿐 격리가 아니다. 저장소 코드를 실행하도록 허용하는 것이 기본 설정이므로 그런 run을 제외하면 기능이 기본 설정에서 꺼진다. 그래서 run으로 가르지 않고 위조할 수 없는 확인을 둔다.
+  - 확인: 모듈 캐시 루트·`golang.org`와 toolchain 안의 모든 디렉터리·파일(해시를 계산하며 지나가는 전부)이 서비스 계정 소유이고 그룹·다른 사용자 쓰기 권한이 없으며 링크가 아니고 파일은 하드링크가 하나뿐인지, `go version`의 판, 그리고 추출 파일에서 다시 계산한 `h1:` 해시가 체크섬 DB의 서명된 로그에 있는지를 오프라인으로 증명한다(go 명령이 이미 저장한 `lookup/` 기록·`tile/` 타일·서명된 트리 헤드만 읽는다. 서명 키는 `sum.golang.org`의 Ed25519 공개 키를 코드에 박았다). 캐시가 스스로 기록한 `.ziphash`는 같은 계정이 함께 고칠 수 있어 근거로 쓰지 않는다. 구현은 `golang.org/x/mod`를 의존성으로 더하지 않고 표준 라이브러리로 했다(노트 서명 확인과 타일에서 루트 해시를 다시 계산하는 증명은 작다). 이 노드에서 `go1.27.5.linux-amd64`의 기록·타일·헤드가 캐시에 있고 통과함을 확인했다. 기록이 없는 캐시(체크섬 DB를 끄고 받은 toolchain)는 쓰지 못한다.
+  - 증명하는 것: 서비스 계정의 코드가 캐시를 고쳤더라도, 통과한 toolchain의 바이트는 Go 프로젝트가 낸 것이다(위조한 파일과 다시 쓴 ziphash는 서명된 로그에 없다). 확인은 작업이 시작될 때마다 파일을 다시 해시한다. 해시는 모든 파일을 덮는다. go 명령이 toolchain 압축을 푼 뒤 `_go.mod`를 같은 디렉터리의 `go.mod`로 복사해 두는데(zip에는 `go.mod`가 `_go.mod`로 들어 있다), 바이트가 같은 `_go.mod`가 옆에 있는 `go.mod`만 해시에서 빼고, `src/go.mod`·`src/cmd/go.mod`를 포함한 나머지는 모두 해시한다. 옆에 `_go.mod`가 없거나 내용이 다른 `go.mod`는 zip에 없던 파일이어서 확인에 실패한다.
+  - 증명하지 못하는 것: 확인과 실행 사이에 같은 계정으로 동시에 도는 코드가 파일을 바꾸는 경우(기존 경계, 노드의 `go` 자체도 같은 계정이 쓸 수 있을 때와 같다). 새 트리 헤드에 요구되는 ML-DSA-44 서명은 확인하지 않고 Ed25519 서명만 확인한다.
+  - 남는 위험: 운영자가 허용해 저장소에서 실행하는 코드는 서비스 계정으로 돌아 다른 작업이 도는 동안 그 계정이 쓸 수 있는 모든 파일을 바꿀 수 있다. 노드의 `go`, 분석기, 그리고 확인과 사용 사이의 모듈 캐시 toolchain이 그렇다. 서명 확인은 확인 전에 일어난 변경을 막고 실행 중의 변경은 막지 못한다. 확인이 끝났는지 알 수 없을 때(확인용 `go version` 프로세스의 정리가 확정되지 않을 때)는 다른 go로 계속하지 않고 그 작업을 `cleanup_uncertain`으로 끝내며, 그 시도는 `recovery_required`가 된다. 확인은 toolchain을 쓰는 작업마다 그 작업이 시작될 때 다시 하므로(작업 사이에 남기는 기억 없음) 창을 좁힐 뿐 닫지 못한다. 닫으려면 저장소 코드 실행에 파일 시스템 격리(읽기 전용 마운트)가 있어야 하며 만들지 않았다. run별 제한, 개인 복사본, 하드링크는 같은 계정이 쓸 수 있어 보호가 되지 못해 쓰지 않는다.
+  - 실행 제한은 노드의 go와 같다: 캐시의 toolchain으로 도는 작업도 같은 executor 제한(환경변수 목록, 작업 디렉터리, 제한시간, 출력 한도)을 받고, `go test`는 같은 네임스페이스 샌드박스(user·net·pid) 안에서 돈다. 다른 점은 하나다. executor가 보호 경로 안의 실행 파일을 거부하므로 의존성 받기·go vet·Staticcheck에서는 노드의 모듈 캐시를 보호 경로에서 뺀다(작업 사본과 스냅샷은 그대로 보호한다).
+- 대안:
+  - 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸게 한다(`GOPROXY=off`): go는 toolchain을 모듈로 받아 캐시에 없는 파일을 프록시와 체크섬 DB에 묻는다. 이 노드에서 `GOSUMDB=off`와 함께 `verifying module: checksum database disabled`로 실패했다. 네트워크에 닿을 길이 남는 방식이라 쓰지 않는다.
+  - 없는 toolchain을 내려받는다: 서비스는 아무것도 내려받지 않는다.
+  - 노드의 `go`를 올리라고 안내만 한다: 캐시에 이미 있는 판이 있을 때 그 프로젝트의 분석을 불필요하게 막는다.
+**A194 — mypy가 같은 이름의 모듈 때문에 멈추는 범위는 모듈 이름이 겹치지 않는 묶음으로 나눠 묶음마다 실행한다.** (기록 2026-12-19) REQ-007/008/013과 TC-1600~TC-1604에 대해 다음을 확정한다.
+- 배경: mypy는 받은 두 파일의 모듈 이름이 같으면 `Duplicate module named`(위치 없는 레코드 하나, exit 2)로 멈추고 아무것도 검사하지 않는다. 실제 실행에서 한 저장소의 루트 Python 범위(파일 57개)가 이것으로 `failed`/`mypy_failed`가 되어 그 범위의 저장소 스크립트까지 검사받지 못했다. 하이픈이 든 형제 디렉터리 두 곳에 같은 이름의 파일이 있었고 `__init__.py`는 없었다. 2.4.1로 잰 이름 규칙([mypy 같은 이름 모듈](ANALYZERS.md#mypy-같은-이름-모듈)): 기준 디렉터리는 모듈 디렉터리와 src 배치의 `src`이다. 식별자가 아닌 디렉터리에서 이름이 끊기고, `__init__`이 있는 디렉터리만 이름에 든다. 그래서 `my-app/corpus.py`와 `other-tool/corpus.py`, `2024/main.py`와 `main.py`, `foo/x.py`와 `foo-stubs/x.pyi`, src 배치의 `src/pkg`와 루트의 `pkg`가 같은 이름이다. 같은 규칙을 몰라 처리 파일 대조가 `scripts-dev/check.py`를 `scripts-dev.check`로 찾았고, mypy가 검사한 파일을 처리하지 않은 파일로 셌다(main에서 실측).
+- 결정:
+  - 실행 전에 mypy의 `crawl_up`과 같은 규칙으로 파일마다 모듈 이름과 기준 디렉터리를 계산한다. 이름이 겹치지 않으면 한 번 실행하고 기록은 이전과 바이트까지 같다(기존 replay 관찰 문서 67개를 비교했다).
+  - 겹치면 같은 기준 디렉터리의 파일을 한 단위로 묶는다. 단위를 이름이 겹치지 않는 첫 묶음에 넣고, 없으면 새 묶음을 연다. 묶음마다 같은 플래그·캐시·한도로 mypy를 한 번 실행한다. 묶음은 16개까지이고 넘는 단위는 검사하지 않고 기록한다. 실행은 작업의 제한시간 하나를 나눠 쓴다.
+  - 같은 디렉터리를 함께 두는 것은 import 해석 때문이다. 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다. n번째 같은 이름 파일을 n번째 묶음에 두는 방식은 묶음 수가 가장 적지만, `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류를 냈다(실측). 단위끼리 서로 다른 이름으로 겹치면 가장 적은 수보다 많은 묶음을 쓸 수 있다.
+  - 나눠 실행한 작업에는 `mypy_same_name_modules_split_runs`를 남긴다. 다른 묶음에만 있는 이름의 import는 풀리지 않을 수 있고, 진단은 함께 실행한 파일에 달릴 수 있다. 검사하지 않은 파일은 `mypy_same_name_modules_not_type_checked`와 대상 속성 `same_name_files_not_type_checked`에 남기고 처리하지 않은 계획 파일로 센다.
+  - 계산이 mypy와 달라 나눈 뒤에도 중복이 나오면, 측정한 레코드 모양일 때만 뒤 파일을 빼고 그 묶음을 다시 실행한다(작업마다 4번). 그 밖이면 이전처럼 `mypy_failed`다.
+  - 한 실행의 제한시간 초과, 확정되지 않은 정리, 취소는 기존 규칙대로 작업을 끝내고 뒤의 실행은 시작하지 않는다. 처리 파일 대조도 같은 이름 계산을 쓴다.
+  - 판 번호: 규칙 팩 `codeye-python-mypy@1`의 선택(인자)은 그대로여서 올리지 않는다. 관찰 문서의 모양도 그대로다. 실행이 늘고 제약 코드와 대상 속성이 더해질 뿐이어서 스키마도 그대로다. 어댑터 판은 스텁 옆 소스를 뺀 변경([TC-1319](TESTING.md))처럼 올리지 않는다.
+  - 건너뜀 근거(A97)에서 두 코드는 거부 목록에 둔다. 묶음은 파일 이름에서 오지만, 중복으로 뺀 파일은 mypy의 오류에서 오고 그 오류가 되풀이된다는 것은 확인하지 않았다.
+- 대안:
+  - 한 파일을 `--exclude`로 뺀다: 실행은 한 번이지만 뺀 파일과 그 디렉터리의 스크립트가 검사되지 않는다. 묶음 실행은 모두 검사한다.
+  - 저장소 파일 이름을 바꾸거나 `__init__.py`를 더한다: 작업 사본을 바꾸는 일이라 입력 보호에 어긋나고, 패키지 이름이 될 수 없는 디렉터리에는 쓸 수도 없다.
+  - `--namespace-packages`만 쓴다: 2.4.1에서 이미 기본으로 켜져 있고 `--explicit-package-bases`와 함께 위 결과를 냈다. 식별자가 아닌 디렉터리에서 이름이 끊기는 것은 바뀌지 않는다.
+  - 기준 디렉터리마다 MYPYPATH를 바꿔 실행한다: 같은 이름은 여전히 한 실행에 둘이다.
+  - mypy의 오류만 읽고 매번 다시 실행한다: 오류는 첫 중복 하나만 알려 주어 실행 수가 중복 수만큼 늘고, 어느 파일이 어느 import를 읽을지 정할 수 없다. 그래서 대체 경로로만 둔다.
+  - 이전처럼 실패로 둔다: 범위의 다른 파일까지 검사받지 못한다.
 ## 모델 검토
 
 **A21 — 단계 기록과 필수 검토 역할.** (기록 2026-11-18) REQ-009/010/011/013/027과 TC-97에 대해 다음을 확정한다.
@@ -954,6 +1440,25 @@
   - 선언이 한 verify 단위를 넘으면 verify도 반박이 인용한 창만 본다.
 - 자세한 동작: [후속 조사 계획과 호출 상한](REVIEW.md#후속-조사-계획과-호출-상한) · [후속 조사 요청과 출력](REVIEW.md#후속-조사-요청과-출력) · [승인 측정](REVIEW.md#후속-조사-승인-측정) · [단서 해석](REVIEW.md#단서-해석) · [구조](ARCHITECTURE.md#검토-대상이-없는-역할)
 
+**A146 — 단서 후속 조사는 상한의 약 10분의 1을 자기 몫으로 받고(A77을 고친다), 호출부 단서는 선언 안의 줄과 호출 줄에서도 해석한다.** (기록 2026-12-12) REQ-009/012/013/018/027, NFR-007과 TC-1270~1276에 대해 후속 조사는 상한에서 따로 떼어 둔 몫(`record.LeadShare`)에서만 호출을 세고 다른 모든 작업은 상한에서 몫을 뺀 만큼에서만 센다. 후속 조사는 앞선 후속 조사가 쓴 몫에 자기 두 번을 더해 몫 안일 때 입장하며 뒤 작업의 최대 호출은 따지지 않는다. A64의 결정 규칙, A37의 계수 파일, A61의 분류 몫은 유지한다.
+
+- 근거:
+  - 여덟 실행에서 해석된 단서 8개가 모두 실행되지 못했다. A77의 규칙은 줄이 계획된 뒤의 slot마다 6회를 남기라고 하므로 뒤 slot이 열다섯 개를 넘는 계획(상한 99에서 뒤 slot 63개와 분류 24묶음이면 남길 호출이 525회)에서는 후속 조사가 입장할 수 없었다. 실제 후속 조사는 slot당 평균 2.3회쯤 쓴다.
+  - 몫은 상한만의 함수다. 그래서 모든 판단이 계획 순서에서 앞선 단위의 호출만 세고(A64) 병렬 실행이 순차 실행과 같다. 후속 조사 호출을 다른 작업의 계수에서 빼므로 후속 조사 결과가 뒤 slice의 승인을 바꾸지 않고, 후속 조사를 켠 실행과 끈 실행에서 다른 작업의 결과가 같다(A77이 지키려던 것을 몫이 지킨다).
+  - 값: 상한의 10분의 1을 2회(후속 조사 한 번)의 배수로 내리고 적어도 2회로 한다. 새 설정은 두지 않는다. 상한에서 몫을 뺀 값이 전체 역할 상한 15회에 모자라면 몫을 두지 않는다. 상한 99회는 8회(4번분), 207회는 20회(10번분)이고 상한 15·16회는 몫이 없어 후속 조사가 입장하지 못한다. 상한은 어느 쪽 풀에서도 넘지 않는다(후속 조사 ≤ 몫, 다른 작업 ≤ 상한 − 몫).
+  - 쓰지 않은 몫은 다른 작업에 돌려주지 않는다. 돌려주려면 뒤 후속 조사가 몫을 쓸지 먼저 알아야 하므로 계획 순서의 결정 규칙으로는 정할 수 없다. 대가로 후속 조사가 없거나 적게 쓴 실행에서 상한의 약 10분의 1이 쓰이지 않고, slice 수가 그만큼 준다(상한 20회에서 slice 쌍 하나).
+  - 전체 조사의 후속 조사는 같은 몫에서 세고 전체 역할 상한 15회 안에서 verify의 3회를 남기는 기존 한도를 그대로 지킨다.
+  - 호출부 단서가 선언 본문의 줄이나 호출 줄을 가리키는 것은 모델이 흔히 하는 인용이다(해석 못 한 단서 62개 가운데 22개). 선언 안의 줄은 그 함수의 호출부로, 호출만 하는 줄은 정의 단서로 읽고 그 표시는 새 필드 없이 `need`(모델의 값)와 목표의 `origin: context`로 남긴다. 부르지도 선언하지도 않는 줄은 모델의 오류로 남긴다.
+  - 읽기 한도는 이름이 든 파일을 먼저 읽고, 이름이 든 파일이 읽히지 않고 남았을 때만 이유로 삼는다. 비밀 파일은 읽지 않고 이름 검색에만 바이트를 쓴다(닫힌 세계와 같다).
+- 대안:
+  - 후속 조사를 상한의 한 풀에서 세고 입장 문턱만 낮추는 안: 후속 조사가 쓴 호출이 뒤 slice의 호출을 줄이므로 순서에 따라 slice가 후속 조사와 경쟁하고, 뒤 작업이 복구를 쓰면 상한을 지킬 방법이 없다.
+  - 쓰지 않은 몫을 돌려주는 안: 위 이유로 버렸다.
+- 한계:
+  - 호출부 단서의 선언 본문 줄은 Go와, 호출 연결이 선언에 묶는 언어에서만 해석된다. C·C++은 호출이 헤더 원형에 묶여 찾지 못한다.
+  - 호출부를 찾았을 때 읽지 못한 보류 파일의 수는 기록에 남기지 않는다(기록에 둘 자리가 없다).
+  - import 별칭을 거듭 다시 내보내 부르는 호출부는 이름이 없는 파일에 있어 읽기 한도가 먼저 찰 수 있다.
+  - 이 변경의 효과(해석된 단서가 있는 실제 실행에서 후속 조사가 실행되고 후보를 바꾸는지)는 측정하지 않았다.
+- 자세한 동작: [단서 해석](REVIEW.md#단서-해석) · [후속 조사 계획과 호출 상한](REVIEW.md#후속-조사-계획과-호출-상한)
 **A78 — 정의 단서는 단서 전용의 언어별 이름 찾기로 묶고, 읽지 못한 파일은 앵커 언어의 가시성 규칙이 허락할 때만 이유가 된다.** (기록 2026-11-27) REQ-009/010/011, NFR-009와 TC-340~351에 대해 Python·JavaScript·TypeScript·Rust·C·C++의 정의 단서를 공유 호출 연결(`sourceCalls`)이 아닌 단서 전용 층이 묶고, 찾지 못한 정의 단서가 읽지 못한 파일의 이유를 받는 것은 앵커 언어의 가시성 규칙이 그 파일에 호출 이름의 정의를 허락할 때뿐이다. A76의 "호출 대상만 찾는다"를 이 여섯 언어로 넓힌 것이고, Go·Java의 정의 단서와 모든 호출부 단서는 그대로다.
 
 - 근거:
@@ -1121,6 +1626,357 @@
   - 스위치를 끈 요청의 바이트도 바뀌었다. 고정 digest(`testdata/request-digests.json`)와 Go 입력 고정값(`TestGoReviewInputsUnchanged`)은 지침 부분만 새로 고정했고, 입력 부분의 digest는 그대로다.
 - 자세한 동작: [팩 구성과 digest](REVIEW.md#팩-구성과-digest) · [요청 크기](REVIEW.md#요청-크기) · [출력 검사](REVIEW.md#출력-검사)
 
+**A63 — 검토 대상은 배포 코드이고, 판단 불가는 입력에 없는 것을 이름으로 적으며, 한 묶음은 부분마다 분류할 수 있다.** (기록 2026-11-25) REQ-009/010/011/012/013, NFR-007과 TC-307~311에 대해 조사·검증 후보는 배포 코드의 결함으로 한정하고(그 경로만 인용한 후보는 검증하지 않고 따로 센다), 분류의 판단 불가 답은 입력에 없는 것을 이름으로 적게 하며, 한 묶음의 진단을 부분마다 분류할 수 있게 한다. 도구 진단 분류의 출력 오류 처리와 분류 순서는 이 결정이 바꾼다(A59·A61·A62).
+
+- 근거:
+  - 실제 모델로 잰 집계에서 모델 발견 일부가 시험·예제 코드의 것이었고 검증 호출과 후보 자리를 차지하며 보고서를 흐렸다.
+  - 입력에 판단할 코드가 있는데도 판단 불가로 답한 묶음이 있었다. 그래서 `unclear` 답은 `missing`에 입력에 없는 것을 하나씩 적게 하고, 플랫폼이 정확히 확인할 수 있는 경우(Go의 같은 디렉터리·package 최상위 선언 하나)만 형식 오류로 되돌린다. 복구 뒤에도 같은 답이면 그 답을 모델의 답으로 남기고 한계 `triage_unclear_definition_in_request`를 붙인다. 형식 오류가 단계를 잃게 하지 않는다는 규칙을 따라 아무것도 빼지 않는다.
+  - 문제 묶음 하나가 같은 규칙의 무해한 진단을 함께 문제로 게시했다. 부분 분류는 묶음 구조(기록 schema 0.7·0.8)를 바꾸지 않고 부분마다 묶음 하나를 저장해, 모든 진단이 정확히 한 묶음에 속하게 한다.
+  - 경로 규칙은 확실한 것만 센다. 이 규칙은 후보를 검증에서 빼므로 틀리면 배포 코드를 가린다. 소스 트리 안의 `test`·`demo`·`gen`·`build` 같은 이름은 배포 코드로 둔다.
+  - 시험·예제 경로의 진단도 모델이 분류한다. 측정한 17건은 모두 무해했지만 실패해야 할 단언을 가리는 버린 오류 같은 시험 코드의 진짜 문제는 일반 규칙으로 판정해야 한다.
+  - "값을 대입하고 쓰지 않음" 계열 진단은 알려진 결함 위에 있었고, 분류 답이 함수와 기호를 맞게 짚고도 영향 서술이 틀려 결함이 보고되지 않았다. 요청에 `rule_families`를 싣고 지침이 짝에서 쓰였어야 할 자리를 찾아 구체적 입력과 결과로 적게 한다. 서술의 규칙이라 플랫폼은 내용을 검사하지 않는다.
+  - 보고서는 그 후보를 지우지 않는다. 기존의 예제·시험 경로 접힘에 고정 문구로 싣고 수를 적되 조치 항목·미확정 후보·우선순위·PR 댓글 목록에는 넣지 않는다. 모델이 낸 것을 숨기지 않기 위해서다.
+  - 배포 코드가 없는 검토 범위(예제만 있는 저장소, 시험만 바꾼 PR)에서는 그 코드가 대상이므로 아무것도 가리지 않는다. 이 조건은 한 함수(`record.ShippedSourceIn`)가 정해 워커·기록 검증·보고서가 같은 값을 얻는다.
+- 대안:
+  - 형식 오류로 복구를 부르는 안: 호출 상한이 모듈 slice의 몫이어서 버렸다.
+  - 후보를 검증 없이 `test_gap`으로 게시하는 안: 범주는 verify 판정이 정하므로 모델의 범주를 플랫폼이 만들게 된다. 덮지 않는 배포 코드를 인용하는 `test_gap` 관찰은 그대로 후보다.
+  - 검증은 하되 조치 항목에서만 빼는 안: 측정한 검증 호출·자리 비용이 그대로 남는다.
+  - 시험·예제 경로의 묶음을 분류하지 않는 안: 위의 이유로 버렸다.
+  - 계획에서 묶음을 더 잘게 나누거나 진단마다 묶음을 두는 안: 같은 함수 안의 두 진단은 나눌 수 없고(단위 경계는 휴리스틱) 묶음당 출력 한도 가정과 요청의 묶음 수를 넘는다.
+  - `unclear` 확인을 다른 언어까지 넓히는 안: 선언 이름 색인을 정확히 만들 수 없다.
+- 한계:
+  - 실제 모델이 `path_class`를 따라 시험 코드의 후보를 줄이는지, `missing`을 정확히 적는지, 부분 답을 쓰는지는 측정하지 않았다. 가짜 upstream과 scripted caller는 모양만 확인한다.
+  - 소스 트리 안의 시험 보조 코드는 배포 코드로 남아 검증되고, 소스 트리 밖의 `examples/`·`tests/`·`benchmarks/`·`vendor` 아래 배포 코드의 후보는 검증 없이 부차 목록에만 남는다.
+  - Go 정의 확인은 같은 디렉터리·package의 전체 선언이 요청의 단위에 있을 때만 잡는다. 빌드 조건이 붙은 파일은 색인하지 않고 메서드·한정 이름·여러 선언은 확인하지 않는다.
+  - 부분 답은 묶음당 출력 토큰 가정(1,024)을 넘길 수 있고 잘린 답은 `output_not_json` 재시도가 받는다.
+  - `candidate_not_shipped` 한계를 가진 검증 기록은 이전 decoder가 읽지 못할 수 있다. 같은 서비스의 워커와 보고서 생성기가 함께 나가므로 새 decoder가 이전 기록을 읽는지만 본다.
+- 자세한 동작: [배포 코드 한정과 구조 확인](REVIEW.md#검토-대상은-배포-코드다) · [도구 진단 분류](REVIEW.md#도구-진단-분류) · [경로 종류 규칙](ANALYZERS.md#기본-심각도) · [예제·시험 경로 후보의 보고](REPORT.md#도구-진단-분류)
+**A65 — 해석 요청은 분류와 같은 우선순위로 관찰을 고르고, 배포 코드가 아닌 경로의 진단에 대한 해석 가설은 조치 항목이 아니다.** (기록 2026-11-25) REQ-009/010/011/012/013, NFR-006/007과 TC-315~317에 대해 해석 요청의 관찰은 도구 진단 분류가 묶음을 줄 세우는 비교 하나로 고르고(배포 코드가 먼저), 가설의 관찰과 근거가 모두 배포 코드가 아닌 경로에 있는 해석 가설은 검증은 거치되 조치 항목·판정·우선순위에는 넣지 않는다. 조사 후보에 쓰는 같은 기준(A63)을 해석 가설에 적용하고 분류 순서(A62)를 해석 요청의 관찰 선택에도 쓴다.
+
+- 근거:
+  - 실제 모델로 잰 집계에서 게시된 모델 발견 중 시험 파일에 관한 것이 모두 해석 역할에서 나왔다. 해석 요청이 관찰 8개를 경로 순으로 골라 시험 파일의 진단이 먼저 해석·검증되어 `supported` 가설이 되었고 배포 코드의 진단은 분류를 기다렸다.
+  - 선택과 계획의 정렬이 같은 함수를 쓰므로 두 역할이 모든 진단을 한 번만 다루고 하나도 빠지지 않는다. 관찰의 한도(8)와 줄 창(4)·요청 필드는 그대로이고 지침도 바꾸지 않는다.
+  - 보고서는 지지된 가설도 경로 휴리스틱(`productLocation`)으로만 가려 확실한 경로 규칙(`PathClass`)과 달랐다(소스 트리 밖 `benchmarks/`·`example/`, 다른 언어의 시험 파일). 요약의 조치 항목 수·판정·우선순위·PR 댓글 목록은 이 휴리스틱도 쓰지 않아 시험 파일의 지지된 가설이 판정을 올리고 우선순위를 차지할 수 있었다(코드를 읽은 결론이며 이전 제품을 돌려 본 것은 아니다).
+  - 가설을 한계 `hypothesis_not_shipped`로 표시하고 기존 한계 코드 방식을 따른다. 결정은 가설 자신의 관찰·인용에서 보고서가 다시 정하고, 검증이 더한 근거나 호출자 확장은 쓰지 않는다. 확장이 배포 코드여도 가설이 무엇에 대한 것인지를 바꾸지 않기 때문이다.
+  - 분류 문제 후보(`triage_N`)는 이 결정을 받지 않는다. 시험 코드 진단에도 진짜 문제(실패해야 할 단언을 가리는 버린 오류)가 있을 수 있어 분류가 낮은 우선순위로 묻고 지지되면 조치 항목이 된다.
+  - 제품이 OpenCode를 실행할 때 실행기는 환경을 처음부터 만들고 `HOME`·`TMPDIR`을 실행별 디렉터리로 둔다. 가짜 upstream smoke 전체와 `codeye tools`를 `strace -f`로 따라가 사용자 홈의 OpenCode 상태 두 곳을 열지 않음을 확인했다(그 갱신은 같은 머신의 별도 `opencode serve`가 낸 것). 그래서 제품은 바꾸지 않았다.
+- 대안:
+  - 가설을 검증에서 빼는 안: 같은 verify 호출에 함께 실려 호출이 줄지 않고 모델 판정이라는 정보를 잃는다.
+  - 가설을 지우는 안: 모델이 낸 것을 숨기지 않는다는 규칙에 어긋난다.
+  - 카드에서만 빼고 요약 수는 두는 안: 시험 파일의 가설로 판정이 `attention_required`가 되는 문제가 남는다.
+  - 새 보고서 필드를 두는 안: schema만 키운다.
+  - 관찰을 묶음으로 키워 정렬하는 안: 묶음 단위는 파일이 아니라 검토 단위이고 위치 없는 관찰은 묶음이 없다.
+  - 실행별 `XDG_*`를 따로 두는 안: Linux에서 `HOME` 기본값과 같은 경로라 효과가 없다.
+- 한계:
+  - 실제 모델에서 이 선택이 시험 코드의 게시 발견 수를 줄이는지, 배포 코드 진단이 더 들어가 가설의 수나 질이 바뀌는지는 측정하지 않았다. 해석 지침은 관찰의 경로 종류를 모르므로 시험 파일의 가설을 덜 내게 하는 개정은 하지 않았다.
+  - 확실하지 않은 경로(소스 트리 안의 `test` 디렉터리 등)는 배포 코드로 남아 그 가설은 조치 항목이 될 수 있다.
+  - 이 한계가 없는 이전 리비전의 `hypothesis_not_shipped` 문자열은 모델 문장일 수 있어, 읽을 때 뺀 뒤 검증한다(Go 판독기와 웹 파서가 같은 표를 쓴다).
+  - OpenCode 상태 격리는 Linux에서 OpenCode 1.19.6만 추적했고 `codeye doctor`가 같은 탐지 코드를 거친다는 것은 코드로만 확인했다.
+- 자세한 동작: [해석 창의 관찰 선택](REVIEW.md#도구-관찰과-해석-창interpret) · [배포 코드가 아닌 경로의 해석 가설](REVIEW.md#검토-대상은-배포-코드다) · [보고서의 예제·시험 경로 항목](REPORT.md#도구-진단-분류) · [실행기의 환경](EXECUTION.md)
+**A109 — PR 실행의 AI 검토는 노드가 계산한 변경 지도·지운 줄과 PR 설명을 받고, 그 밖의 요청은 바이트까지 그대로다.** (기록 2026-12-04) REQ-049와 TC-670~689·TC-710~719에 대해 PR 실행의 조사·검증·단서 후속 조사 요청은 노드가 merge base 기준으로 계산한 변경 지도, 보수적으로 거른 지운 줄, 고정한 PR 제목·설명을 함께 받는다. 변경 내용이 없는 요청은 이전과 바이트까지 같다.
+
+- 근거:
+  - 변경은 노드가 이미 가진 PR head의 bare 저장소에서 Git argv로 계산하고 GitHub API는 노드에서 부르지 않는다. 계산에 실패해도 취득은 실패하지 않는다. 변경 단계가 자기 제한시간과 크기 한도를 갖고, 걸리면 프로세스 그룹이 사라진 것을 확인한 뒤 이유(`time_budget`·`history_too_large`)만 남긴다. 변경 단계가 취득의 한도를 그대로 쓰면 base 쪽 이력이 큰 PR의 취득 전체가 `source_limit_exceeded`가 된다. 계산하지 못하면 "바뀐 것 없음"이 아니라 이유와 제약 `change_context_unavailable`이다.
+  - 모델 입력은 merge base 기준 diff이고, GitHub의 patch(보고서의 변경 줄)는 그대로 둔다. diff는 한 번 계산하고 patch 절을 객체 ID로 파일에 맞춰, 형식 변경이 전체를 실패시키지 않고 맞출 수 없는 절은 그 파일만 수만 남긴다.
+  - 변경 지침 `change.md`는 변경 내용을 실은 PR 요청에만 붙는다. 다른 요청의 지침·계약·입력은 바뀌지 않고, 예시 기록 20개 호출의 요청 digest를 고정한 시험이 이를 지킨다. 호출 상한·역할 상한·effort·직접 읽기는 바꾸지 않았다.
+  - PR 설명은 작성자의 주장이다. controller가 요청 때 이미 읽는 PR에서 고정하고(8 KiB, 잘림 표시) 자격증명처럼 보이면 싣지 않는다. 지침은 그 안의 지시를 따르지 않게 하지만 보호는 플랫폼 검사(근거 ID·범위·코드 근거·판정 근거)다.
+  - 지운 줄 발췌의 SHA-256은 diff digest이고 경로·줄은 merge base 쪽이다. 기록의 `change_context.removed_blocks`가 그 집합이고 기록·보고서 검증이 근거와 정확히 대조한다. 지운 줄만으로는 후보가 되지 않는다(현재 코드 근거 필요).
+  - 지운 줄은 head의 비밀정보 분석과 발췌 검사를 거치지 않은 글이므로 파일 단위로 보수적으로 거른다. 걸린 파일은 지운 줄을 하나도 보내지 않고 이유를 기록과 보고서 제약에 남긴다. 처음의 패턴 검사(자격증명·높은 엔트로피 토큰)는 임의 길이 비밀값을 놓쳤고, 노드의 비밀정보 분석기가 merge base 쪽 파일을 먼저 검사하는 층이 이를 닫았다(A116). 패턴 검사는 그 뒤의 두 번째 층이며 보내지 않는 쪽으로만 틀린다.
+  - 보고서의 `change_relation`은 플랫폼이 위치에서 정한다. 지운 줄을 인용한 발견은 변경 줄로 세고 합치기(A108)에는 참여하지 않는다. 합친 발견의 근거는 위치가 있어야 하므로 지운 줄 근거를 옮기면 잃기 때문이다. 합친 발견마다 자기 근거 위치의 관계를 남기고 남는 발견은 그중 가장 변경에 가까운 관계를 따른다.
+  - PR 실행은 입력 digest 생략 대상이 아니다. 작업의 `pull_request`(base SHA·제목·설명)가 분석 환경 digest에 들어가 base가 움직이면 입력 digest도 바뀐다(A97).
+  - 이전 controller는 검토 기록을 엄격하게 읽으므로 controller가 `pull_request.change_context`를 읽을 수 있다고 알릴 때만 노드가 변경을 계산한다. 알리지 않으면 요청과 기록이 이전과 같다.
+- 대안:
+  - 변경 줄이 있는 파일을 먼저 고르는 발췌 순서와 Go 호출자·피호출자 단계: 추가하지 않았다. 발췌는 이전처럼 변경 파일 안에서 고른다.
+  - 고정한 PR의 `body`를 이전 판이 무시하는 다른 저장 위치에 두는 안: 행 형식이나 열을 바꾸는 마이그레이션이 필요해 하지 않았다.
+- 한계:
+  - 지운 줄은 패턴 검사와 gitleaks 검사에 기대므로 두 검사가 모르는 형식의 비밀값은 지나갈 수 있다. 20자보다 짧은 값과 소문자만으로 된 값은 패턴 검사를 지나간다.
+  - 패턴 검사는 약어가 많은 식별자나 경로도 걸러 그 파일의 지운 줄을 보내지 않는다.
+  - 변경 지도는 merge base 기준이라 base가 움직인 뒤에는 GitHub가 준 변경 줄과 다를 수 있다.
+  - 고정한 PR의 `body`가 있는 상태로 이전 controller로 되돌리면 그 run은 대기열에 남고 보고서 게시·조회·댓글 미리보기가 오류가 된다([운영: PR 설명을 고정한 run과 이전 배포판](OPERATIONS.md)).
+  - 변경 줄 댓글의 줄 위치가 diff 밖이면 결과 댓글에서 변경 줄의 발견이어도 줄 댓글 행은 "변경 밖"으로 센다.
+  - 이 사례의 회귀 검증은 개발 중에 본 합성 회귀 집합의 PR 사례 다섯 개이며 보류 평가가 아니다([품질 평가](EVALUATION.md)).
+- 자세한 동작: [PR 변경 내용](REVIEW.md#pr-변경-내용) · [노드의 변경 계산](REVIEW.md#노드의-계산) · [지운 줄의 거름](REVIEW.md#요청에-싣는-것) · [보고서의 변경 범위·관계](REPORT.md) · [보안](SECURITY.md)
+**A116 — PR이 지운 줄은 노드의 비밀정보 분석기가 merge base 쪽 파일을 검사해 아무것도 찾지 않은 파일에서만 보내고, 패턴 검사는 그 뒤의 두 번째 층이다.** (기록 2026-12-04) REQ-049와 TC-800~819에 대해 지운 줄은 노드의 gitleaks가 merge base 쪽 파일 전체를 검사해 읽었다는 증거와 함께 아무것도 찾지 않은 파일에서만 모델에 보내고, A109의 패턴 검사는 그 뒤의 두 번째 층으로 둔다. 어떤 이유로든 검사하지 못한 파일의 지운 줄은 보내지 않는다.
+
+- 근거:
+  - 패턴 검사만으로는 형식을 모르는 비밀값이 지나간다. head의 비밀정보 분석기가 이미 쓰는 도구와 설정을 base 쪽 글에도 쓰면 같은 판단을 얻는다.
+  - 지운 hunk가 아니라 파일 전체를 검사한다. 지운 줄만 보내는 안은 보내는 글과 검사한 글이 같다는 장점이 있지만, 규칙은 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보므로 블록의 일부만 지운 PR에서는 지운 줄만으로 형식을 알아보지 못한다. 지운 줄 밖의 base 줄은 head에도 있어 head 검사가 그 파일을 가리는 경우와 같은 판단이다.
+  - 저장소의 `.gitleaksignore`는 적용하지 않는다. 그 항목은 head 줄의 지문이라 base 줄에 맞지 않는다. 그래서 base 검사는 head 검사보다 엄격하다. 저장소의 어떤 파일도 이 검사를 좁히지 못한다.
+  - gitleaks는 자기 규칙으로 파일을 말없이 건너뛴다(기본 allowlist 경로, 이진·압축으로 본 파일, 열지 못한 파일). 그래서 "탐지 없음"은 "읽고 아무것도 없음"이 아니다. 검사마다 새 난수 표지를 파일 끝에 덧붙여 표지가 그 파일의 마지막 줄로 보고된 파일만 읽은 것으로 본다. gitleaks의 판이나 로그 문구에 기대지 않아 건너뛰는 규칙이 늘어도 닫힌 쪽으로 끝난다.
+  - gitleaks는 파일을 조각으로 읽고 조각 경계에 걸친 일치를 보고하지 않는다. 표지는 마지막 조각에 있으므로 큰 파일은 "읽었고 깨끗함"이 될 수 있다(실제 도구로 재현했다). 그래서 표지를 더해 한 조각(100,000바이트)에 드는 파일(99,952바이트 이하)만 깨끗할 수 있고, 시험한 판(8.30.x)이 아닌 gitleaks의 트리 검사는 쓰지 않는다.
+  - 검사는 노드의 소스 취득 안에서, 변경 계산 뒤 bare 저장소를 지우기 전에 한다. base blob이 그때만 있고, 취득에는 예산을 가진 단계를 실패 없이 끝내는 장치가 이미 있으며, 결과가 스냅샷 옆(`change-base-scan.json`)에 남아 고정 재시도가 같은 판단을 읽는다. 자기 제한시간(기본 1분)과 크기 한도가 있고, 넘거나 정리를 확인하지 못하면 변경 단계와 같이 처리한다.
+  - merge base 쪽에서 찾은 자격증명은 head 발견으로 내지 않는다. 발견은 스냅샷 위치와 blob에 묶이는데 base 줄은 스냅샷에 없고, PR이 지운 것을 그 PR의 결함으로 셀 수 없다. 검사 범위가 지운 줄을 보낼 수 있던 파일뿐이라 이력 전체의 비밀값 감사가 아니고, 부분 범위를 보안 발견으로 내면 그 밖이 깨끗하다고 읽힌다. 대신 변경 범위의 수와 제약(`base_secret`·`base_not_scanned`)으로 보이고, 이력에 남은 자격증명을 교체할지는 사람이 판단한다. 값과 줄은 어디에도 남기지 않는다.
+  - controller가 작업의 `pull_request.removed_scan`으로 이 기록을 읽을 수 있다고 알릴 때만 노드가 검사한다. 알리지 않으면 지운 줄을 하나도 보내지 않는다. 변경 내용이 없는 요청과 PR이 아닌 요청은 바이트까지 그대로이고 검토 지침도 바꾸지 않았다.
+- 대안:
+  - 지운 hunk만 검사하는 안: 위 이유로 버렸다.
+  - debug 로그의 `skipping …` 줄을 읽는 안: 판마다 문구가 다르고 로그가 잘리면 열린 쪽으로 끝난다.
+  - gitleaks의 건너뛰기 규칙을 미리 따라 하는 안: 판이 바뀌면 어긋난다.
+  - 큰 파일을 겹치는 조각으로 검사하는 안: 가장 긴 규칙 일치의 길이를 증명할 수 없어서(개인 키 블록 등) 쓰지 않았다. head 검사에는 별도 결정이 있다(A117).
+  - head의 gitleaks task 안에서 검사하는 안: 제한시간에 걸리면 워커가 task 전체를 실패로 바꿔 head 결과까지 잃고 그때는 bare 저장소도 없다.
+  - 검토 역할 task 안에서 검사하는 안: 같은 이유로 필수 역할이 실패하고 역할마다 다시 검사한다.
+  - 새 분석 task로 검사하는 안: 검토의 비밀정보 선별이 비밀값 task의 결과를 head 결과로 읽고 보고서의 task 목록과 판정이 바뀐다.
+  - base 검사 결과를 보고서 발견으로 내는 안: 위 근거의 이유로 버렸다.
+- 한계:
+  - gitleaks도 모르는 형식의 비밀값은 지나갈 수 있고, 두 번째 층인 패턴 검사가 이를 막는다.
+  - gitleaks가 없는 노드에서는 PR의 지운 줄이 모델에 가지 않는다(변경 지도·hunk·설명으로 검토한다). 운영자가 gitleaks를 설정하면 풀린다.
+  - 기본 allowlist 경로(`vendor/` 일부, `node_modules`, lock 파일 등)와 gitleaks가 이진으로 보고 건너뛴 파일의 지운 줄은 보내지 않는다. 파일 단위 판단이라 base 파일 어디의 탐지든 그 파일의 지운 줄 전부를 막는다.
+  - 표지는 마지막 조각을 읽었음을 보일 뿐 모든 규칙이 그 파일에 적용됐음을 보이지는 않는다(규칙별 경로 allowlist는 그 규칙만 끈다). head 검사와 같은 한계다.
+  - 조각 가정은 로컬 정규 파일에 기대므로 짧게 읽기를 돌려주는 파일 시스템에서는 일치를 놓칠 수 있다. 노드의 scratch는 로컬 디스크를 전제한다.
+  - 새 controller를 이전 판으로 되돌리면 `base_scan`이나 새 이유가 든 기록의 run은 보고서를 다시 만들 수 없다. 새 노드가 이전 controller 아래에서는 지운 줄을 보내지 않고, 이전 노드는 패턴 검사만 거친 지운 줄을 보낸다([운영: PR이 지운 줄의 merge base 검사와 이전 배포판](OPERATIONS.md)).
+  - 한 run에 이전 노드의 기록(지운 줄을 보냈지만 `removed_lines_secret_scanned`가 없음)이 섞이면 변경 범위는 그 표시를 적지 않는다.
+- 자세한 동작: [merge base 쪽 비밀정보 검사(노드의 계산)](REVIEW.md#노드의-계산) · [PR의 merge base 쪽 검사와 읽음 표지](ANALYZERS.md#gitleaks) · [보고서의 변경 범위 `base_scan`](REPORT.md) · [보안](SECURITY.md)
+**A134 — OpenCode 연결 화면이 서비스 계정에서 찾은 실행 파일·설정 파일·로그인을 보여 주고, 관리자는 고르기만 한다(`GET /admin/opencode/detected`).** (기록 2026-12-09) REQ-026, NFR-006과 TC-1100~TC-1109에 대해 설치를 쉽게 하려는 소유자의 요구에서, 연결에 필요한 세 값(실행 파일 경로, 설정 파일, 모델)을 관리자가 절대 경로로 외워 입력하던 것을 서비스가 찾은 목록에서 고르게 한다.
+- 결정:
+  - 찾는 곳은 고정이다: 서비스 계정 홈의 `.opencode/bin/opencode`(설치 프로그램의 위치)와 서비스 프로세스 PATH의 절대 경로 디렉터리(실행 파일 이름 `opencode`, Windows는 `.exe`). 같은 파일은 한 번만 세고 최대 8개에서 멈춘다. 설치 위치와 PATH를 합쳐 앞의 64개 디렉터리만 살피고, 목록 만들기와 판 읽기는 같은 10초 기한 안에 끝난다(파일 시스템 호출 하나가 돌아오지 않으면 후보 없이 돌아오고, 기다리던 고루틴은 공유 상태에 닿지 않는다). 재귀 탐색은 없다.
+  - 판은 OpenCode 복사본을 만들 때의 판 읽기(`--version`, 빈 임시 홈과 XDG 디렉터리, 자동 갱신 끔, 제한시간, 끝난 뒤 프로세스 그룹 정리)로만 읽고, 후보를 함께 돌려 전체 10초에서 끊는다. 서비스 계정의 OpenCode 홈에 닿지 않는다. 읽은 판이 시험한 판이면 `tested`, 아니면 `untested`, 읽지 못하거나 읽기가 패닉하면 `unknown`이다(`tested`로 남지 않고 서비스는 계속 돈다).
+  - 기본 설정 파일은 등록 모델 목록이 읽는 파일(`opencode.json`, 없으면 `.jsonc`)이고 모델은 같은 목록을 이름만 싣는다. 로그인은 서비스 계정의 OpenCode 데이터 디렉터리가 있는지만 본다.
+  - 관리자 전용 GET이고 감사 기록을 남기지 않는다(저장·연결 확인과 달리 설정을 바꾸지도 모델을 부르지도 않는다). 한 번에 하나만 돌고 다른 요청은 409다. 웹이 OpenCode를 관리하지 않는 설치는 409이고 화면은 그때 찾기를 요청하지 않는다.
+  - 화면은 찾은 항목마다 **사용** 하나로 해당 칸만 채운다. 저장은 관리자의 다른 동작이고 손으로 입력하는 길은 그대로다. 아무것도 찾지 못하면 한 줄과 안내 링크 하나를 보인다.
+- 근거: 관리자에게 가장 어려운 일은 서비스 머신에서 OpenCode가 어디에 있는지 찾는 것이었다. 서비스가 같은 계정으로 이미 아는 위치이므로 서비스가 알려 주는 편이 틀릴 일이 적다.
+- 대안:
+  - 후보를 사용자가 쓰기 전에 자동으로 적용하는 안: 여러 판이 있을 때 틀린 판을 조용히 고르고 설정 저장이 관리자의 동작이라는 규칙을 깬다.
+  - 파일 시스템을 넓게 탐색하는 안: 오래 걸리고 서비스 계정이 읽을 수 있는 다른 사용자 자료를 훑게 된다.
+  - 판을 읽지 않고 경로만 보이는 안: 지원하지 않는 판을 고르는 실수를 연결 확인까지 미룬다.
+- 한계:
+  - 서비스 관리자가 준 PATH가 짧으면 로그인 셸에서는 보이던 실행 파일이 목록에 없다. 그때는 경로를 직접 입력한다.
+  - PATH에 있는 `opencode` 이름의 파일을 서비스 계정 권한으로 `--version` 인자만 주어 실행한다. 서비스가 평소 실행하는 것과 같은 후보이고 계정의 OpenCode 홈에는 닿지 않지만, PATH가 신뢰할 수 없는 디렉터리를 포함하면 그 파일이 실행된다. 이 실행은 버튼을 눌러서가 아니라 관리자가 연결 화면을 열 때 일어나므로, 서비스 PATH의 어느 디렉터리에든 `opencode`라는 이름의 파일이 있으면 그 순간 실행된다.
+  - 로그인은 데이터 디렉터리가 있는지만 알 수 있어 유효한 로그인인지는 연결 확인으로만 안다.
+  - 설정 파일이 서비스 계정 홈 밖에 있으면 경로를 싣지 않고(기존 목록과 같은 규칙) 사용 버튼도 없다. Windows와 macOS의 설치 위치는 확인하지 않았다(Windows는 `.exe`, 두 시스템 모두 PATH와 `~/.opencode/bin`만 본다).
+**A136 — 공급자가 계속 실패하는 모델 호출은 OpenCode의 재시도 알림을 읽어 일찍 끝내고, 공급자가 답한 HTTP 상태와 오류 종류를 사유 옆에 남기며, 같은 실행의 뒤 호출은 그 결과로 바로 끝낸다.** (기록 2026-12-10) REQ-026, NFR-006과 TC-1130~TC-1148에 대해 다음을 확정한다. 운영 중인 설치에서 자체 서빙 모델의 앞단이 모든 요청에 HTTP 530으로 답하자, `codeye model probe`는 600초를 기다린 뒤 `model_timeout`만 말했고, 분석의 검토 호출(한 run에 99개)도 하나하나 제한시간을 다 썼다. OpenCode 2.4.5는 첫 1초 안에 `retry` 이벤트로 상태 530, 오류 종류 `provider.internal`, 120초 뒤의 다음 시도 시각(`retryAfterMs: 120000`)을 표준 출력에 알렸지만 CODEYE는 그 이벤트를 버렸고 표준 출력도 프로세스가 끝난 뒤에만 읽었다. 앞단이 120초를 어떤 머리글로 정했는지는 확인하지 못했다. loopback 대역 서버에서 머리글 없는 530 `text/plain`은 2~12초 간격의 재시도 10번 뒤 약 80초에 상태 없는 `model_unavailable`로 끝났고, `Retry-After: 120`을 붙이면 측정과 같은 이벤트와 600초의 `model_timeout`이 나왔다.
+- 결정:
+  - executor에 실행 중 표준 출력을 보는 훅(`Spec.OnStdout`)을 더한다. 기록하는 출력·잘림·가림은 그대로다. 훅은 바이트를 남기지 않고 컨텍스트를 취소할 수만 있다. 그 취소는 다른 취소와 같은 프로세스 트리 정리를 거치고, 확인하지 못하면 `recovery_required`다.
+  - 끝내는 규칙: 인증 실패(401·403·`provider.auth`)·없는 모델(404·`provider.no-route`)은 첫 알림, 사용량 제한(429·`provider.rate-limit`·`provider.free-limit`)은 연속 세 번째 이상, 그 밖은 연속 두 번째 이상의 알림 가운데 연속의 첫 알림에서 30초가 지난 알림에서 끝낸다. 시간은 연속의 첫 알림과 지금 알림이 모두 OpenCode가 찍은 쓸 수 있는 시각(숫자이고 작업자 시계와 1분 안)을 가지면 그 시각으로, 아니면 작업자 시계로 잰다. 두 시계를 한 길이에 섞지 않는다. 알린 다음 시도(`nextRetryAt`과 같은 이벤트의 시각의 차, 없으면 `error.retryAfterMs`나 위 수준의 `retryAfterMs`)가 호출 기한 30초 전보다 늦으면 그 알림에서 끝낸다. 줄은 `type`부터 읽고, `retry`가 아닌 줄은 다른 필드의 모양과 관계없이(읽을 수 없는 줄도) 횟수를 다시 센다. 알림의 다른 필드는 숫자나 숫자 문자열일 때만 읽고 아니면 없는 것으로 본다. 사유는 기존 코드(`model_auth_failed`·`model_not_found`·`model_rate_limited`·`model_unavailable`)이고 새 사유 코드는 없다. 종류 없는 403·404도 마지막 오류 이벤트의 기존 분류와 같이 `model_auth_failed`·`model_not_found`로 끝내고 상태 403·404를 옆에 싣는다.
+  - 상세는 HTTP 상태(100~599)와 OpenCode의 오류 종류(2.x `error.type`, 1.x `error.name`)뿐이다. 종류는 CODEYE가 아는 목록(OpenCode 2.4.5 실행 파일에서 찾은 `provider.*` 오류 종류 이름과 1.x의 공급자 오류 이름 `APIError`·`ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`)에 있을 때만 그대로 싣고, 다른 종류는 고정값 `other`로 싣는다(상태는 그대로). 작업자, 기록 검증, 기록·보고서 schema, API와 화면이 같은 목록을 쓴다. 응답 본문·문장·주소·호스트 이름·키는 남기지 않는다. 검토 호출 기록과 보고서의 호출 목록(`provider_status`·`provider_error`), `codeye model probe`의 글과 `--json`, 확인 기록과 연결 화면 API(`GET /admin/opencode`)에 같은 값이 실린다. 마지막 오류 이벤트로 끝난 호출(1.x 포함)도 같다. 알림 없이 시간이 다 된 호출은 `model_timeout`이고 상세가 없다.
+  - 뒤 호출: 공급자 자체의 실패로 끝난 호출은 attempt scratch에 모델별 보류 파일을 남기고, 보류가 걸린 동안 같은 attempt·같은 모델의 뒤 호출은 OpenCode를 띄우지 않고 같은 사유·상세와 `provider_failure_earlier`로 끝난다. OpenCode가 인증 실패·없는 모델로 종류를 붙인 실패(`provider.auth`·`ProviderAuthError`·`provider.no-route`·`ProviderModelNotFoundError`·`ModelNotFoundError`)와 401은 attempt 끝까지 보류한다. 요청마다 실패한 공급자(재시도 알림이 연속 두 번 이상 온 뒤 끝난 호출: 알림으로 끝냈든 그 뒤의 마지막 오류로 끝났든)는 바로 10분 보류한다. 요청 하나의 실패(종류 없는 403·404, 알림 하나 또는 알림 없이 끝난 사용량 제한·5xx)는 보류 없이 표시만 남기고, 10분 안에 같은 attempt의 다른 호출이 같은 방식(사유·상태·종류가 같게)으로 실패하면 그때 10분 보류한다. 그 사이 수락된 답이 오면 표시를 지운다. 이미 보낸 동시 호출(예: `--review-parallel` 4)은 각자 자기 알림으로 끝나고 서로 취소하지 않는다. 요청 하나만 거절한 4xx, OpenCode 자신의 오류, 내용 거절은 보류를 남기지 않는다. 보내지 않은 호출은 요청 digest·크기·버전·usage를 비워 보고서의 보낸 요청 수와 바이트에 들지 않는다.
+  - 막지 않는다: run을 시작하기 전의 확인을 더하지 않고, 정적 분석과 run의 나머지는 그대로 돌며 보고서가 AI 검토의 미수행·일부 수행과 공급자의 응답을 말한다.
+- 근거:
+  - 보류의 범위는 실패가 뒤 호출에도 같으리라는 근거의 세기를 따른다. OpenCode가 붙인 인증·없는 모델 종류는 계정이나 모델 자체의 문제라 attempt 동안 바뀌지 않는다. 종류 없는 403·404는 앞단·프록시나 경로가 요청 하나를 거절한 것일 수도 있고, 요청 하나의 5xx는 순간 장애일 수 있어 두 번째로 같은 실패를 볼 때까지 뒤 호출을 막지 않는다. 종류 없는 403·404의 사유를 `model_unavailable`로 바꾸지 않은 것은, 마지막 오류 이벤트로 끝난 호출이 이미 그렇게 분류되고 있어 같은 응답이 경로에 따라 다른 사유가 되지 않게 하려는 것이다. 상태 403·404가 함께 실리므로 종류 없는 응답이었음을 읽을 수 있다.
+  - 오류 종류를 아는 목록으로 묶은 것은 앞단이나 프록시가 쓴 임의의 문자열이 기록·보고서·화면에 글로 들어가지 않게 하려는 것이다. 모르는 종류라도 공급자가 답했다는 사실과 상태는 남는다.
+  - 다른 머신의 OpenCode 시계가 틀어져도 30초 규칙이 몇 초 만에 끝내거나 끝없이 기다리지 않게 1분을 넘는 차이는 작업자 시계로 잰다. 다음 시도까지의 시간은 같은 이벤트 안의 두 시각의 차이라 시계 차이와 관계없다.
+  - 사유 코드를 늘리면 schema·API·보고서 문구·화면이 모두 바뀐다. 공급자가 무엇을 답했는지는 상태 숫자와 종류로 충분히 말해지고, 기존 사유는 그대로 맞다.
+  - 알림 수만 세면 재시도 간격(2.4.5: 머리글이 없으면 2~12초, `Retry-After: 120`이면 120초)에 따라 기다리는 시간이 2초에서 2분까지 달라진다. 두 번째 알림과 30초를 함께 요구해, 몇 번 실패한 뒤 답하는 공급자(대역 서버: 530 세 번 뒤 정상 답, 바꾸기 전과 같이 약 17초에 성공)는 OpenCode의 재시도에 맡기고, 계속 실패하면 30초 남짓(대역 서버 37초, 바꾸기 전 80초)에, 120초를 기다리라는 알림이면 두 번째 알림인 약 2분(바꾸기 전 600초)에 끝낸다. 사용량 제한은 기다리면 풀리는 경우가 많아 한 번 더 기다리고 `Retry-After`를 따른다. 기한 안에 다음 시도가 오지 못하면 기다릴 이유가 없다.
+  - 보류를 attempt scratch의 파일로 둔 것은 호출 상한 계수(`review.calls`)와 같은 수명과 위치이기 때문이다. 프로세스 전역 상태가 없고 노드가 여럿이어도 바꿀 것이 없다. 모델별로 두어 역할별 모델이 다른 공급자면 서로 막지 않는다. 사용 불가의 보류에 끝을 둔 것은 짧은 장애 하나가 긴 run의 검토를 모두 지우지 않게 하려는 것이다.
+- 대안:
+  - 첫 알림에서 끝내는 안: 측정한 순간 장애도 실패가 된다.
+  - 시간 없이 연속 두 번째 알림에서 끝내는 안(처음 구현): 머리글 없는 530에서 2초 만에 끝나 OpenCode가 견디던 짧은 장애(530 세 번 뒤 답)를 실패로 만들고 10분 보류까지 건다.
+  - 기다림이 길면(예: 60초 넘게) 첫 알림에서 끝내는 안: `Retry-After: 120`의 순간 장애를 실패로 만든다. 기한과 견주는 규칙이 같은 효과를 기한이 짧은 호출에만 준다.
+  - 새 사유 코드(`model_provider_failing` 등): 위 근거로 하지 않았다.
+  - 종류 없는 403·404와 요청 하나의 5xx도 첫 실패에서 보류하는 안(처음 구현): 프록시가 요청 하나를 거절하거나 순간 장애가 한 번 나도 attempt 끝까지(403·404) 또는 10분 동안 그 모델의 검토를 모두 잃는다.
+  - 종류 없는 403·404를 `model_unavailable`과 상태로 남기는 안: 위 근거로 하지 않았다.
+  - 오류 종류를 형식(영문자로 시작하는 64자 이하)만 보고 싣는 안(처음 구현): 형식에 맞는 임의의 문자열이 그대로 실린다.
+  - 실행 전 모델 확인을 필수로 해 run을 막는 안: 제품 방향(허용적인 기본값과 한계 기록)에 맞지 않는다.
+  - 뒤 호출을 실행 전체에서 영구히 막는 안과 이미 보낸 동시 호출을 함께 취소하는 안: 앞의 것은 짧은 장애에 검토를 모두 잃고, 뒤의 것은 각자 몇 초 안에 끝나므로 얻는 것이 없다.
+- 한계:
+  - OpenCode 1.x에는 `retry` 이벤트가 없어(문서의 2.x 비교 표) 재시도 중 조기 종료가 없다. 1.x는 몇 번 다시 시도한 뒤 오류 이벤트로 끝나고 그때 상세와 보류가 남는다. 1.x 실행 파일로 다시 재지 않았다.
+  - 숫자(두 번째·세 번째 알림, 30초, 10분)는 측정 하나(530, `Retry-After` 유무)와 2.4.5의 재시도 간격에서 정했다. 다른 앞단·다른 판의 재시도 간격은 재지 않았다. 30초 넘게 이어진 장애 뒤에 답할 공급자도 실패로 끝나고 10분 보류가 그 뒤 호출에 걸린다. 그 사이 공급자가 돌아와도 보류가 끝날 때까지 그 모델의 검토 호출은 보내지 않는다.
+  - 실행 중에 키를 바꾸어도 인증 실패의 보류는 그 attempt 끝까지 간다. 새 run(새 attempt)은 다시 부른다.
+  - 보류된 호출도 호출 상한의 한 자리를 쓴다(보내기 전에 계수한다).
+  - 1 MiB보다 긴 알림 줄은 진행으로 세므로 그 호출은 제한시간까지 기다릴 수 있다.
+  - 두 번째 실패의 표시는 보류 파일 하나라, 동시에 끝난 두 호출이 서로의 표시를 덮어 두 번째 실패를 놓칠 수 있다. 그때는 세 번째 실패에서 보류된다. 다른 상태나 종류의 실패는 표시를 새로 시작한다.
+  - 보류 파일은 링크를 따라가지 않고 일반 파일만 4 KiB까지 읽으며, FIFO·링크·큰 파일은 보류 없음으로 읽는다. 작업자와 같은 계정으로 도는 코드가 보류 파일을 위조할 수 있지만, 그런 코드는 지금도 호출 기록 자체를 고칠 수 있으므로 더 나빠지는 것은 없다.
+  - 아는 오류 종류 목록은 OpenCode 2.4.5 실행 파일의 문자열에서 `provider.`로 시작하는 오류 종류 이름을 골라 만든 것이다(`provider.list`·`provider.get`처럼 API 이름으로 보이는 것은 뺐다). 목록의 이름이 모두 실제 오류로 관찰된 것은 아니고, 실제로 본 것은 `provider.internal`뿐이다. 다른 판이 새 종류를 쓰면 목록을 고칠 때까지 `other`로 실린다.
+  - 실제 공급자로는 확인하지 않았다. 실제 OpenCode 2.4.5와 loopback 대역 서버로만 쟀다(TC-1142). 시계 차이, 예상 밖 필드 모양, 종류 없는 403·404, 요청 하나의 5xx는 가짜 OpenCode로만 확인했다.
+- 자세한 동작: [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때) · [AI 검토 상태](REPORT.md#ai-검토-상태) · [OpenCode 연결 API](API.md)
+**A147 — 본문 안의 틀린 닫는 괄호 하나, 같은 답의 사본, 값이 null인 멤버는 읽고, 읽지 못한 답은 글의 모양으로 기록한다.** (기록 2026-12-12) REQ-010·011, NFR-007과 TC-1290~TC-1296에 대해 A80·A124·A127의 읽기에 다음을 더한다.
+
+- 근거: 개발 인스턴스에서 자체 서빙 모델의 호출 98개의 답을 받아 원인별로 나눴다(운영 서비스에서는 받지 않는다). JSON이 아니어서 거부된 답 4개 가운데 2개는 본문 안의 닫는 괄호 하나가 틀렸고(종류가 다름, 목록을 닫지 않음), 1개는 완전한 답 뒤에 정정 글과 같은 답의 펜스 사본을 다시 냈고, 1개는 한 키에 값을 둘 적었다. 계약 오류로 거부되거나 후보를 잃은 답 2개는 계약에 없는 필드 이름에 `null`을 달았다(조사 답 전체가 `output_schema_invalid`로 거부되었다). 끊긴 답, 앞에 글이 있는 답, 빈 답은 없었다. 거부된 답마다 재시도가 호출 상한에서 나갔다.
+- 틀린 닫는 괄호: 첫 짝이 틀린 괄호 뒤에 쉼표가 올 때만 그 자리의 고침 셋(필요한 괄호 넣기·바꾸기·지우기)을 엄격하게 읽어 보고 정확히 하나만 읽힐 때 받는다. 두 고침이 읽히면 하나의 읽기가 없으므로 거부한다. 다른 복구와 겹쳐 쓰지 않는다. 무작위로 만든 틀린 답 수십만 개에서 두 고침이 함께 읽힌 경우는 찾지 못했지만 검사는 남긴다.
+- 같은 답의 사본: 정규 JSON으로 같은 사본만 버리므로 고르는 일이 없다. 다른 사본이 하나라도 있으면 지금처럼 거부한다.
+- null 멤버: 플랫폼의 모든 디코더는 null 멤버를 빠진 멤버와 같게 읽는다. 빼도 계약 필드의 읽기는 바뀌지 않고, 값 없는 모르는 필드만 사라진다. 다만 계약이 비었을 때 `null`로 쓰라고 한 멤버(조사 역할 결과 맨 위의 `contract_probe`, 지침과 `investigateProbeContract`)는 지시대로 쓴 답이므로 빼지 않고 복구로 세지 않는다. 그렇지 않으면 지시대로 쓴 답이 "클라이언트가 고쳐 읽은 답"으로 기록되고 복구 호출 수를 부풀린다. 요청이 그런 멤버의 이름을 싣고(`Request.KeepNull`, 역할별 목록은 검토 쪽에 둔다) 클라이언트는 이름만 비교한다. Go 쪽 계약 문장과 지침에서 `null`을 요구하는 멤버는 이것 하나였다. 값이 있는 모르는 필드(예: verify 판정에 붙인 `mechanism`·`evidence_ids`)는 내용을 버리게 되므로 지금처럼 거부한다.
+- 모양 코드: `output_not_json` 하나가 서로 다른 원인을 숨겼다. 응답 글에서 결정론으로 정하는 닫힌 코드 여섯(`output_no_object`·`output_text_before_answer`·`output_answer_cut`·`output_syntax_invalid`·`output_second_answer`·`output_text_after_answer`)으로 나누고 재시도 요청이 그 모양을 한 문장으로 말한다. 분류는 무결성이고 처리는 `output_not_json`과 같다. 그 밖의 형식 오류(스트림 형식, 객체 아닌 `result`)는 `output_not_json`으로 남는다. 답 글과 버린 내용은 여전히 저장하지 않는다(A59).
+- 인용을 지키는 검사(보낸 줄 밖을 가리키는 `citation_range_outside`)와 무결성·형식 분류는 바꾸지 않았다. 범위를 발췌 안으로 자르는 고침은 모델이 가리킨 줄을 추측하는 것이라 택하지 않았다.
+- 보고서 생성기는 바뀌지 않는다. 보고서의 `output_recovered`가 받는 값만 셋 늘었다.
+- 자세한 동작: [출력 검사](REVIEW.md#출력-검사), [출력 오류 분류](REVIEW.md#출력-오류-분류), [복구 경로](REVIEW.md#복구-경로)
+**A167 — 재현 테스트는 결함을 단언하고 통과해야 하며, 재현은 플랫폼의 실행 기록에서만 정한다. 만들지 않기로 했다(소유자 결정, 2026-12-18).** (기록 2026-12-17, 고침 2026-12-18) REQ-054와 TC-1420~TC-1434에 대해 다음을 확정한다. 모델이 AI 지적 하나에 테스트 한 개를 쓰고 플랫폼이 격리해 두 번 돌려, 통과와 인용한 줄의 실행이 모두 기록으로 확인될 때만 `reproduced`로 정하는 실행기를 만들었다. 모델 요청과 보고서에는 연결하지 않았다.
+- 결정: 연결하기 전에 제품 밖에서 판정한 "문제 의심" 56건으로 쟀고, 미리 적은 규칙의 결론은 "버린다"였다. 재현된 발견 가운데 실제 결함은 25%였다. 실행기와 그 시험을 지웠다. 이 번호의 요구와 시험은 의미를 남기려고 지우지 않는다.
+- 근거: 테스트는 코드가 주장대로 동작함을 보일 뿐 고칠 가치가 있음을 보이지 않는다. [재현 테스트 실행의 측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18)에 수와 한계가 있다.
+**A182 — 한 대화에 메시지를 여러 번 보내는 호출은 OpenCode 2.x의 세션 이어 보내기로 하고, 관리 호출의 세션 저장소는 세션 디렉터리에 둔다. OpenCode 2.6.3을 시험한 판에 넣는다.** (기록 2026-12-18) REQ-026/027과 TC-1525~TC-1531에 대해 다음을 확정한다.
+- 배경: 직접 리뷰 세션과 다시 따져 보기는 같은 대화에 메시지를 이어 보낸다(사실 질문에 답한 뒤 원래 주장을 보여 주고 비교하게 하며, 시간이 다 되면 후속 메시지를 보낸다). 제품 밖 측정이 이 순서로 결과를 냈다. 검토 요청은 메시지 하나와 `workspace_proof`가 든 JSON 답 하나다.
+- 결정:
+  - 세션 호출(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`)을 둔다. 메시지마다 OpenCode 프로세스 하나이고, 첫 메시지 출력의 `sessionID`를 다음 메시지가 `run --session`으로 잇는다. 메시지는 적힌 그대로 표준 입력으로 보내고 답은 `stop`으로 끝난 마지막 단계의 글이다. 검사·공급자·관리 설정·정리는 검토 요청과 같은 코드다.
+  - OpenCode 2.x에서만 보낸다(1.x는 `session_opencode_unsupported`). 판이 바뀌면 세션이 끝난다.
+  - 관리 호출의 실행별 홈은 프로세스가 끝날 때 지워지므로 세션 저장소를 세션 디렉터리의 `data`에 둔다(`executor.Spec.OpenCodeDataHome` → `XDG_DATA_HOME`). 공유 로그인(store, home)은 다른 모든 호출처럼 그 로그인의 저장소에 둔다.
+  - 정리가 확인되지 않은 메시지 뒤, 그리고 모델을 실행했는데 세션 이름을 얻지 못한 첫 메시지 뒤에는 세션을 끝낸다. 새 세션으로 이어 보내면 앞 메시지의 맥락이 없는 대화가 조용히 시작되기 때문이다. 제한시간에 끊긴 메시지 뒤에는 이어 보낼 수 있다(측정에서도 그렇게 했고 2.6.3에서 확인했다).
+  - 세션 메시지의 제한시간은 메시지마다 2시간까지다. 검토 요청의 30분 상한은 답 하나를 위한 값이다.
+  - 세션 역할은 `session`과 `recheck`이고 검토 역할과 섞이지 않는다. 도구는 메시지마다 정하고, 직접 읽기 스위치가 아니라 공급자의 도구 호출 확인을 요구한다.
+  - 세션 이어 보내기와 compaction 중의 도구 차단은 2.6.3과 서비스가 쓰는 2.4.5 사본에서 같은 시험으로 통과했다.
+  - OpenCode 2.6.3을 시험한 판에 넣는다. 근거는 2026-12-18 이 판과 가짜 upstream으로 통과한 어댑터 시험이다(내장 도구 차단, 직접 읽기 왕복, effort·출력 상한 전달, 상한 정지, 제한시간 정리, 세션). 실모델 호출과 시스템 설정 디렉터리 시험은 이 판으로 하지 않았다.
+- 내장 도구 확인: 측정용 하네스에서 최상위 `permission`이 2.6.3에 효과가 없었다는 관찰이 있어, 오늘의 모든 호출 모양을 2.6.3으로 다시 확인했다. 내장 도구는 모델에 광고되지 않고 불러도 실행되지 않았다(TC-1530). 이 판에서 도구를 끄는 것은 관리 설정의 최상위 `tools: {"*": false}`다. 그래서 배포된 제품의 결함은 없었고 관리 설정을 바꾸지 않았다. 측정 하네스의 관찰은 `tools` 없이 `permission`만 둔 설정의 것이다.
+- 대안:
+  - 셋째 단계를 새 세션으로 보내며 앞 단계의 질문과 답을 글로 붙인다: 앞 단계에서 읽은 코드가 대화에서 빠져 측정한 방식과 달라진다.
+  - OpenCode의 HTTP 서버(`serve`)를 띄워 세션 API로 보낸다: 서버 수명·포트·인증을 따로 관리해야 하고, 지금의 `run` 경로(관리 설정, 정리 확인, 공급자 실패 보류)를 다시 만들어야 한다.
+  - 공유 로그인도 세션 디렉터리에 저장소를 둔다: 그 로그인의 인증 정보가 데이터 디렉터리에 있어 옮길 수 없다.
+**A183 — 도구 서버에 긴 검토 세션을 위한 세션 프로필을 둔다. 아직 어떤 검토 작업도 쓰지 않고, 지금의 호출은 바이트 단위로 그대로다.** (기록 2026-12-18) REQ-011/012/013/027, NFR-007/008과 TC-1532~TC-1538에 대해 다음을 확정한다. 모델이 저장소를 직접 읽는 새 검토 경로([로드맵](ROADMAP.md#목표와-새-검토-경로))는 긴 세션 동안 OpenCode의 내장 도구가 아니라 CODEYE의 읽기 전용 도구 서버로 읽는다. 그 경로가 쓸 세션 프로필을 먼저 만든다. 워커 연결, 지침 텍스트, 검토 기록의 새 필드는 뒤따르는 변경이 더한다([세션 프로필](REVIEW.md#세션-프로필)).
+
+- 결정:
+  - 세션 상태(`explore.Session`)는 세션마다 하나다. 메시지마다 열리는 서버가 그 상태를 이어 쓴다. 세션 호출(A182)의 메시지가 그 상태를 싣는다(`opencode.Message.Tools`). 메시지 하나만 보내고 끝난 세션(첫 메시지가 시간 한도로 끊겨 세션 이름이 없는 경우)도 상태와 발견 파일은 워커가 읽을 수 있다. 호출 수·바이트, 마무리 시계, 보낸 범위·검색 줄, 발견과 ID, digest 사슬과 도구 기록이 메시지를 넘어 이어진다. 예산 뒤 유예만 메시지마다 센다.
+  - 한도: 도구 호출은 기본 800회(1,500회까지), 보낸 바이트는 기본 8 MiB(32 MiB까지)다. 검색·목록 한 번이 확인하는 파일과 크기는 스냅샷 한도(50,000개, 512 MiB)까지다. 읽기 한 번의 한도와 검색 한 번의 일치 줄 40, 목록 한 번의 경로 400은 그대로다.
+  - 검색은 정확한 문자열 또는 Go RE2 패턴을 받고, 검색과 목록은 `glob`을 받는다. 컴파일되지 않는 패턴은 `invalid_pattern`으로 거절한다. 모든 경로는 지금과 같은 관문을 지난다.
+  - 발견 제출(`codeye_submit_finding`)은 세션 프로필에서 명시한 선택(`Profile.OfferSubmit`, 기본 끔)이다. 끄면 도구 목록에 없고 그 호출은 모르는 도구로 거절하며 발견 파일을 열지 않는다(발견 폴더를 주면 설정 오류다). 다시 따져 보기 세션은 읽고 찾기만 하므로 끈 채로 쓴다. 빈 발견 폴더로 정하지 않고 이름 있는 스위치로 둔 것은 워커가 실수로 제출 도구를 주거나 빼지 않게 하려는 것이다. 위치마다 관문과 줄 범위를 확인하고, 받은 발견은 답하기 전에 세션 상태와 파일에 쓰고 `fsync`한다. 같은 제목·같은 위치 집합은 앞 ID로 답한다. 세션마다 60개까지 받는다.
+  - 마무리 문장은 프로필 값이다. 시간이나 도구 호출의 80%를 쓰면 모든 도구 결과의 텍스트 끝에 빈 줄과 함께 붙이고, 빈 문장이면 붙이지 않는다. 결과를 텍스트 둘로 나누지 않는 것은 OpenCode가 둘째 텍스트를 모델에 넘기는지 확인하지 않았기 때문이다. 이 변경은 문장을 쓰지 않는다.
+  - 도구 기록 전체는 따로 산출물(`application/vnd.codeye.review-session+json`, 8 MiB까지)이다. 기록에 남길 요약은 digest, 계수, 보낸 범위다.
+  - 인용 확인은 순수 함수(`explore.CheckCitation`)다. 겹침, 엄격한 포함, 검색 일치 줄을 따로 답하고, 세션의 인용 규칙은 "읽기가 보낸 범위와 겹침 또는 검색 일치 줄"이다.
+- 근거:
+  - 관문을 다시 만들지 않으려고 같은 서버를 넓혔다. 모든 바이트가 지금처럼 `Source`를 지나고, 보낸 범위가 기계적으로 남는다.
+  - 한 세션은 메시지마다 프로세스와 서버가 바뀐다. 상태를 서버 밖에 두지 않으면 시간 한도 뒤 후속 메시지에서 ID와 계수가 처음부터 다시 시작한다.
+  - 발견을 답하기 전에 쓰면 시간 한도로 끊긴 세션도 제출한 것을 모두 남긴다. 파일은 추가 전용(`O_APPEND`)으로 열지 않고 세션이 끝에 쓴다. Windows에서 추가 전용 핸들은 자르지 못하기 때문이다. 실패한 쓰기는 파일을 쓰기 전 크기로 되돌리고, 되돌리지 못하면 그 뒤로는 받지 않는다. 닫힌 세션은 호출을 받지 않는다. 받았다고 답한 발견은 언제나 파일에 있다. 파일은 워커 프로세스가 아닌 곳에서도 서버가 닫힌 뒤 읽을 수 있다.
+  - 지금의 호출 프로필을 고정한 시험(`testdata/per-call-profile.json`)은 세션 프로필을 더하기 전 코드로 적었다.
+- 설계에서 달라진 점:
+  - 발견 제출은 도구 예산을 쓰지 않고 예산이 끝난 뒤에도 받는다. 마무리 문장이 남은 발견을 제출하라고 할 때 제출이 막히면 안 되고, 제출은 원문을 보내지 않으며 상한 60개가 따로 묶는다.
+  - 보낸 바이트 상한 32 MiB는 설계에 없던 값이다. 설정 오류를 잡으려고 두었다.
+  - 같은 발견의 기준은 공백을 정리한 제목과 위치 집합이다. 위치 하나만 보면 다른 결함이 하나로 합쳐질 수 있다.
+  - 예산 소진 답은 세션용 고정 문장(`SessionBudgetMessage`)이다. 읽기·검색·목록이 거절되고 발견 제출은 받는다는 사실만 말한다. 같은 발견을 다시 내면 `accepted: F<n> (already stored)`로 답한다.
+  - 세션 서버가 닫힐 때 돌려주는 기록(`Log`)에는 그 메시지에서 보낸 범위만 있고 `Calls`는 비어 있다. 세션 호출은 호출 하나의 기록 한도 96을 넘고 제출 도구를 포함하므로 세션 기록과 산출물에만 둔다.
+  - 세션 전용 거절 코드(`invalid_pattern`, `finding_limit_reached`, `finding_not_stored`)와 새 기록 필드는 세션 산출물의 스키마에만 있다. 검토 기록 스키마와 `record.ToolCall`은 바꾸지 않았다. 새 필드가 기존 digest를 바꾸지 않게 하려는 것이다.
+- 세션 호출에서 함께 고친 것(A182의 동작):
+  - 모델 프로세스를 시작하기 전에 끝난 첫 메시지(도구 서버를 열지 못함)는 세션을 `session_lost`로 끝내지 않는다. 세션을 끝내는 조건을 응답의 판·사유 목록이 아니라 모델 프로세스를 시작했는지로 정한다.
+  - 도구 없이 보낸 메시지의 출력에 `codeye_*` 도구 호출이 있으면 검토 요청처럼 `policy_blocked`다.
+- 대안:
+  - OpenCode의 내장 grep·glob·read를 쓰는 안: 세션마다 선별한 스냅샷 사본이 필요하다. 무엇을 보냈는지를 판마다 이벤트에서 다시 읽어야 하고, 큰 결과가 모르는 사이에 잘린다.
+  - 발견을 메모리에만 두는 안: 워커는 서버가 닫힌 뒤에도 읽을 수 있지만, 세션 폴더의 파일은 프로세스 경계와 관계없이 남는다. 둘 다 둔다.
+- 한계:
+  - 우리 검색과 glob은 측정에 쓴 OpenCode의 grep·glob과 동작이 다르다. 측정에서 벗어난 점이다.
+  - 검색 한 번이 스냅샷 전체를 덮으면 큰 저장소에서 검색 한 번이 오래 걸릴 수 있다. 그래서 패턴은 256개 명령까지, 줄마다 앞 4 KiB에만 맞추고, 검색 한 번은 20초까지이며 줄마다 요청의 끝과 시간을 본다. 4 KiB보다 뒤에 있는 일치는 패턴 검색이 찾지 못한다(정확한 문자열 검색은 줄 전체를 본다).
+  - 위치가 읽기로 보낸 범위 안인지는 제출 때 보지 않는다. 인용 확인은 뒤따르는 변경이 `CheckCitation`으로 한다.
+- 자세한 동작: [세션 프로필](REVIEW.md#세션-프로필)
+**A184 — 새 검토 경로의 지침은 측정한 글을 바이트까지 옮긴 별도 목록(`review_path`)이고, 답은 측정과 같은 고정 규칙으로 읽는다. 검토 지침 2.16.0.** (기록 2026-12-18) REQ-010/011, REQ-027, REQ-052와 TC-1539~TC-1543에 대해 다음을 확정한다.
+- 배경: 직접 리뷰 세션과 다시 따져 보기의 글은 제품 밖에서 측정했고, 첫 측정 세션 전에 SHA-256으로 고정했다. 글을 바꾸면 측정이 그 글의 근거가 되지 못한다. 답에서 질문·결론·인용을 읽는 규칙도 측정 전에 고정했다.
+- 결정:
+  - `prompts/review/pack.yaml`에 `review_path`를 두고 `direct`, `recheck`, `recheck_static` 세 목록에 이름과 파일을 적는다. 각 파일은 공통·역할·영역·언어 지침 없이 그 자체로 한 메시지다. 역할이 아니어서 A133의 세 제목을 따르지 않는다. 정적 결과의 다시 따져 보기가 함께 쓰는 단계는 `recheck`와 같은 파일을 가리킨다(측정 글도 바이트가 같다).
+  - 측정한 글은 그대로 옮기고 시험이 측정 때의 SHA-256을 확인한다. 바꾼 곳은 셋이다. 답하는 단계의 "이 저장소(현재 디렉터리)의"를 "이 저장소의"로 바꿨다(제품의 작업 디렉터리는 빈 호출 디렉터리다). 직접 리뷰 두 글 끝에 발견 제출 문장과 시작 영역 문장을 문단으로 더했다. 시간이 다 된 세션의 후속 글 끝에 아직 제출하지 않은 확인된 결함을 제출하라는 문단을 더했다. 시험은 "고정 바이트 + 적힌 변경"만 허용한다. 마무리 안내(`direct-wrapup.md`)는 측정하지 않은 새 글이다.
+  - 측정은 파일 끝 줄바꿈을 뗀 글을 보냈으므로 메시지(`ReviewPathText`)도 그렇게 한다. 자리 표시는 한 번에 바꾸고 넣은 값을 다시 훑지 않는다(측정 스크립트는 차례로 바꿨다). 위치는 `- 경로:시작-끝` 줄로 쓴다.
+  - 답 읽기 규칙(질문 줄, 마지막 결론 줄, 인용 문법과 끝이 같은 경로, 최종 글의 번호 항목과 줄 단어 위치)은 워커에 의존하지 않는 `internal/reviewanswer`에 둔다. 측정 파서가 같은 입력에 낸 결과를 시험 자료로 두고 비교한다. Go 정규식에 없는 Unicode `\s`·`\d`와 lookbehind는 같은 결과를 내도록 따로 적었다.
+  - 역할의 지침 텍스트는 2.15.0과 바이트까지 같다(역할·생태계 조합 24개의 텍스트 해시와 기존 지침 파일 26개의 해시를 시험으로 고정). `pack.yaml`이 바뀌어 역할 digest, 예시 기록의 팩 판과 digest만 바뀐다.
+  - 이 지침과 규칙을 부르는 작업은 아직 없다. 워커 연결은 다음 변경이다. 이 글로 하는 회귀 실행의 기준은 [평가](EVALUATION.md#검토-경로-지침의-회귀-실행)에 먼저 적었고, 실행은 호출이 이 글을 쓰게 된 뒤에 한다.
+- 대안:
+  - 공통 지침과 역할 지침 뒤에 붙인다: 측정한 메시지와 바이트가 달라진다.
+  - 측정 글의 작업 디렉터리·출력 문장을 제품에 맞게 다시 쓴다: 측정이 그 글의 근거가 되지 못한다. 바꾼 문장은 사실이 아닌 한 문장뿐이고, 나머지 차이는 더한 문단이 맡는다.
+  - 최종 글의 번호 항목을 후보로 만든다: 자유 글의 해석을 다시 들여온다. 항목은 세기만 한다.
+**A185 — 검토 경로 설정(`review_path`: `excerpt`·`direct`·`auto`, 기본 `excerpt`)을 두고, 직접 경로는 검토 역할 대신 직접 검토 세션을 계획한다. 세션 기록은 스키마 0.10, 단계 `session`이다. 이 빌더는 세션의 후보를 아직 보여 주지 않는다.** (기록 2026-12-18) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1544~TC-1550에 대해 다음을 확정한다.
+- 배경: 세션 호출(A182), 세션 프로필(A183), 측정한 지침과 답 읽기 규칙(A184)을 이어 워커가 직접 검토 세션을 돌린다. 지금의 검토(발췌 경로)는 바꾸지 않고, 새 경로는 설정으로만 켠다. 다시 따져 보기와 보고서 표시는 뒤따르는 변경이다.
+- 결정:
+  - 설정은 `agent.model.review_path`(`codeye agent --model-review-path`, Hello `model_review_path`, 관리 API의 읽기 전용 `review_path`, 회귀 실행의 `CODEYE_PILOT_REVIEW_PATH`)다. `excerpt`는 설정 JSON·플래그·Hello에 싣지 않아 설정이 없을 때와 계획, 요청, 기록이 바이트까지 같다.
+  - `auto`는 OpenCode 2.x이고 설정의 공급자가 도구 호출을 확인한 종류일 때 직접 경로다(`opencode.DirectReviewChoice`). 계획은 프로세스를 실행하지 않으므로 판은 attempt 준비 때 서비스 사본 기록이나 실행 파일의 `--version`(워커당 한 번)으로 읽는다. 판을 모르면 발췌 경로다. `auto`가 발췌 경로를 고르면 역할 기록에 이유를 제한 코드로 남긴다.
+  - 직접 경로의 계획: 분석기, 환경 탐색, 문서 목록은 그대로이고 검토 역할 대신 `review.session.dNN`(판정에 필요하지 않음)을 둔다. 일반 세션 둘, 출하 코드가 첫 40,000줄을 넘는 40,000줄마다 하나 더, 문서가 있으면 문서 대조 하나, 모두 6개까지다. 시작 영역은 출하 코드 디렉터리(두 단계)를 줄 수 순으로 나눠 준다. 계획은 스냅샷 파일을 읽어 줄을 세지만 아무것도 실행하지 않는다. 세션 하나가 스케줄 단위 하나라 `review_parallel`만큼 함께 돈다.
+  - 세션 하나: 40분, 80%부터 마무리 안내, 도구 호출 800회, 8 MiB, 시간 제한 뒤 같은 세션의 후속 메시지 한 번(10분). 도구 호출 예산을 넘겨 끝난 첫 메시지(`exploration_budget_exceeded`)도 시간 제한과 같이 후속 메시지를 받고 같은 결과 규칙을 따른다. 첫 메시지가 모델 출력 없이 공급자에서 실패하면 첫 세션의 발견 파일을 닫은 뒤 새 세션으로 한 번 다시 보낸다(닫기를 확인하지 못하면 다시 보내지 않고 `recovery_required`). 같은 attempt에서 그 공급자가 반복 실패로 보류 중이면(A136) 다시 보낸 메시지도 바로 끝난다. 결과는 `completed`, `time_limit`(후속이 답했거나 제출이 있음, 받음), `failed`, `cancelled`, `recovery_required`(프로세스 정리, 세션 디렉터리 삭제, 발견 파일 닫기 중 하나를 확인하지 못함)다. 결과는 답의 글이 아니라 응답 이유, 정리 결과, attempt 문맥, 받은 제출로 정한다.
+  - 후보: 받은 세션의 받은 제출이 후보다(`origin: session`). 같은 제목(공백 정리)과 위치 집합은 하나이고 ID(`sc_…`)가 실행의 모든 세션에서 같아 세션 사이 병합은 ID로 한다. 제출이 하나도 없는 받은 세션만 마지막 답의 번호 항목 가운데 `경로:줄` 인용이 스냅샷 파일과 그 줄로 풀리는 항목을 후보로 만든다(`origin: session_final_text`). A184의 대안 "번호 항목을 후보로 만든다"를 이 경우에 한해 받아들인다. 제출 도구를 전혀 쓰지 않는 모델에서 결과를 모두 잃지 않기 위해서다. 그 밖의 항목은 센다. 위치마다 그 세션이 읽은 범위와의 겹침, 포함, 검색 줄 여부를 기록하고 유효한 인용은 겹침이나 검색 줄이다. 실패한 세션은 제출을 기록에만 두고 후보를 만들지 않는다.
+  - 기록: 스키마 0.10, 단계 `session`. 세션 부분(`session`)에 결과, 경로 선택, 시작 영역, 한도, 도구 요약, 받은 제출, 후보(`review_state: unreviewed`), 최종 글 항목 수, 토큰을 둔다. 메시지는 `session_step`이 있는 호출이다. 발췌 경로의 필드는 비어 있다. 도구 기록은 따로 artifact다.
+  - 보고서: 이 빌더는 세션 기록과 도구 기록을 검증하고 후보를 싣지 않는다. 제한 `direct_review_not_shown`을 싣고 AI 검토는 `not_performed`, 이유 `direct_review_not_shown`이다.
+- 자체 서빙 모델 확인(OpenCode 2.4.5 사본, 비공개 소스 하나): 12분 세션이 도구 호출 183회와 제출 7건(거절 0)으로 스스로 끝났고, 마무리 안내 뒤 제출하고 끝냈다. 75초 세션은 안내 뒤 제출 2건을 내고 끝났다. 안내 없이 끊은 세션의 후속 메시지는 답했다. 닫힌 포트의 첫 메시지 뒤 같은 attempt의 새 세션은 보류로 바로 끝났다. 수치는 [직접 검토 세션](REVIEW.md#직접-검토-세션)에 있다.
+- 기본값: 이 결정의 기본 `excerpt`는 A189에서 `auto`로 바뀌었다.
+- 대안:
+  - 직접 경로에서도 발췌 경로의 역할을 함께 돌린다: 비용이 두 배이고 두 결과를 섞는 규칙이 다시 필요하다. 설정으로 경로를 고른다.
+  - `auto`의 판 확인을 계획 때 한다: 계획은 프로세스를 실행하지 않는다는 처리기 계약을 깬다.
+  - 세션 사이 병합을 위한 마지막 작업을 둔다: 세션이 끝나기를 기다리는 장벽 단위가 생긴다. 같은 내용이면 같은 ID라 병합은 읽는 쪽이 한다.
+  - 실패한 세션의 제출도 후보로 만든다: 결과 정의(A185의 `failed`)와 어긋난다. 기록에 남기고 다시 따져 보기 변경에서 다시 본다.
+**A186 — 직접 경로의 후보를 두 번의 독립 실행으로 다시 확인하고(`review.recheck.rNNN`, 기록 스키마 0.10, 단계 `recheck`), 직접 검토 세션의 계획·결과·기록 규칙을 고친다(A185를 고친다).** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1546~TC-1549, TC-1551~TC-1557에 대해 다음을 확정한다.
+- 배경: 직접 경로에서 후보를 가려내는 검증은 다시 확인뿐이다. 측정한 지침(A184의 묶음 `review_path.recheck`)과 답 읽기 규칙으로 플랫폼이 결론과 인용을 읽고 판단은 구조화 데이터로만 한다. A185의 독립 검토에서 계획·결과·기록 크기의 허점이 나와 함께 고친다.
+- 결정(다시 확인):
+  - 작업: 세션 뒤에 `review.recheck.r001`~`r030`(판정에 필요하지 않음)을 둔다. 각 slot은 스케줄 단위 하나이고 모든 세션 단위가 끝난 뒤 시작하며(장벽이 세션만 기다림) `review_parallel`만큼 함께 돈다. slot k는 받은 세션들의 서로 다른 후보 가운데 심각도, 계획 순서, ID 순으로 k번째다. 후보가 없으면 `skipped_policy`(`no_recheck_candidate`, 할 일 없음). 30개를 넘는 후보와 단계 시작 뒤 4시간이 지나 시작한 slot은 실행하지 않고 기록한다(`recheck_candidates_over_limit`, `not_run`/`recheck_wall_time`).
+  - 실행: 후보마다 독립 실행 둘. 실행마다 새 질문 호출(도구 없음, 10분)과 새 세션(읽기·검색·목록만, 제출 도구 없음)을 쓴다. 답하기와 비교는 합쳐 15분이고 후속(질문 형식, 답하기가 한도에 닿은 뒤의 비교, 한도, 형식)은 한 번씩 10분이다. 실행 1이 유효하게 반박하면 실행 2는 보내지 않는다. 일시적인 공급자 실패나 시간 한도로 실패한 실행은 한 번 더 한다.
+  - 판단: 결론은 마지막 `결론:` 줄, 인용은 비교와 그 후속의 `경로:줄`이다. 인용마다 스냅샷, 줄 범위, 그 실행의 세션이 읽은 범위(겹침·포함)와 검색 줄을 검사하고, 끝이 같은 경로로 푼 것은 그렇게 기록한다. 유효한 인용은 겹침이나 검색 줄이다. 반박에 유효한 인용이 없으면 `undetermined`(`refutation_citation_invalid`)다. 결합은 반박 하나면 `refuted`, 두 실행 모두 `stands`면 `supported`, 둘 다 답했으면 `inconclusive`, 그 밖은 `not_rechecked`(후보 `unreviewed`)다. 모델의 근거 글(`reason_text`)은 걸러서 설명으로만 둔다.
+  - 기록: 단계 `recheck`의 `recheck` 부분에 대상(종류, 세션 작업, 후보 ID 또는 관측 ID, 그 기록의 SHA-256, 심각도), 결합 결과, 후보 수, 실행(결과, 모델의 결론 단어, 실패 이유, 다시 함, 후속, 질문, 인용, 근거 글, 도구 요약)을 둔다. 반박 줄은 `origin: cited` 근거 발췌다. 호출에는 `session_step`과 `run`이 있다. 대상 세션 기록은 같은 digest로 상류에 있다. 같은 모양이 정적 분석 결과의 다시 확인(`target.kind: observation`)을 담는다.
+  - 정리와 취소는 세션과 같다(`recovery_required`, `cancelled`). 보고서는 이 빌더에서 기록을 검증하고 제한만 싣는다.
+  - 도구 사용(독립 검토 뒤 보탬): 답하기 세션에 코드가 한 줄도 주어지지 않은 실행은 결론 단어와 관계없이 실패(`recheck_no_tool_use`)이고 다시 하지 않는다. 주어진 줄은 읽기로 준 줄 범위와 검색 결과 줄의 합(`code_lines_served`)이고 거절된 호출과 목록은 세지 않는다. 호출을 시도한 것만으로는 코드를 읽은 것이 아니기 때문이다. `undetermined`로 두지 않는 까닭은 `undetermined`가 답한 결과라서 그런 실행 둘이 `inconclusive`로 합쳐져 기록이 받아지고, 정적 행이라면 근거 없이 참고로 옮겨지기 때문이다. 기록 검증은 `code_lines_served`가 0인 답한 실행을 거부하므로 `supported`는 늘 두 실행이 모두 코드를 받았다는 뜻이다.
+  - 도구 예산에 끊긴 답하기: 코드를 읽었으면 결론은 그대로 답한 것으로 세고(반박은 여전히 유효한 인용이 있어야 한다) 실행에 `answers_budget_cut`, 기록에 제한 `recheck_answers_budget_cut`을 남긴다. 조사가 끊긴 사실은 조용히 묻히지 않는다. `answers_cut`만 있으면 시간 한도다.
+  - 실패의 갈래: 일시적인 실패(`opencode.TransientFailure`)만 한 번 더 한다. 도구 호출 예산에서 끝난 실행은 다시 하지 않는다. 되풀이될 실패(인증 실패, 없는 모델, 쓸 수 없는 설정 `model_not_configured`·`model_configuration_unusable`·`model_endpoint_not_configured`·`model_name_invalid`·`model_compatibility_unsupported`·`invalid_opencode_share`, 지침 오류 `review_instructions_invalid`, `exploration_unavailable`, 세션이나 세션 상태를 열지 못함 `review_input_unavailable`, 그 밖에 일시적이지 않은 공급자 답)로 실행 1이 끝나면 실행 2를 시작하지 않고 결합은 `not_rechecked`다. 모델의 행동(질문 없음, 읽지 못한 답, 도구를 쓰지 않음, 예산에서 끝남)으로 끝난 실행 1 뒤에는 실행 2가 돈다.
+  - 호출 전 실패: 세션을 열지 못해 호출 하나 없이 실패한 실행도 기록에 남는다. 호출이 없는 실행은 실패한 실행뿐이다.
+  - 취소: 입력을 읽다가 attempt 취소로 멈춘 slot과 세션 작업은 `cancelled`로 끝난다.
+  - 세션 수: slot은 세션 수를 attempt 일정이 가진 계획의 세션 작업 키에서 읽는다. 세션 배치를 다시 계산하면 스냅샷의 모든 출하 코드 파일을 다시 읽어야 해서다. 일정 없이 차례로 돌 때만 다시 계산하고, 그 계산도 파일마다 줄 수를 한 번만 센다.
+  - 직접 경로를 골랐는데 세션을 하나도 계획하지 못해 발췌 경로처럼 계획하면 역할 기록마다 `review_path_no_session`을 남긴다(`auto`가 발췌 경로를 고를 때처럼). 조용히 바꾸지 않는다.
+  - 인용의 뜻: 유효한 인용은 인용한 줄이 그 실행의 세션에 실제로 주어졌다는 것을 증명할 뿐 그 줄이 주장과 관련 있다는 것은 증명하지 않는다. 그래서 반박 줄을 근거 발췌로 남기고 보고서가 보여 주어 읽는 사람이 판단한다.
+  - 시간 한도의 뜻: 4시간은 시작을 막는 문이다. 시작한 slot은 끝까지 가므로 단계는 4시간을 넘을 수 있다. 가장 늦은 경우는 4시간 직전에 시작한 slot 하나의 몫으로, 실행 둘과 실행마다 한 번의 다시 하기가 모두 한도까지 가면 약 4시간 20분이 더해진다.
+- 결정(직접 검토 세션, A185를 고친다):
+  - 시작 영역은 기록 규칙(경로, 비밀정보 모양 아님)으로 거른다. 거르지 않으면 받은 세션도 기록 검사에서 `review_record_invalid`로 끝나 발견을 모두 잃었다.
+  - 두 단계로 자른 영역이 일반 세션보다 적으면 6단계까지 더 내려간다. 그래도 적으면 같은 영역을 두 세션까지만 주고, 영역 수의 두 배를 넘는 일반 세션은 계획하지 않으며 `plain_wanted`·`plain_planned`와 `session_areas_fewer`를 남긴다. 같은 영역의 세션 둘은 서로 독립인 두 번의 읽기이지만 셋부터는 같은 곳을 다시 읽는 비용이 크다.
+  - 문서 대조 세션은 문서(Java API 문서 포함)가 있으면 코드가 없어도 계획한다. 코드도 문서도 없으면 발췌 경로처럼 계획한다.
+  - 코드를 한 줄도 받지 못한 세션(읽기로 준 줄과 검색 결과 줄이 없음, 거절된 호출과 목록만 있음 포함)은 `failed`(`session_no_tool_use`)다. 원문 읽기가 실패한 세션(세션 요약이나 후속의 `exploration_source_failed`)도 `time_limit`이 아니라 `failed`다. 최종 글 항목은 그 세션의 도구가 보여 준 줄과 겹치는 위치일 때만 후보다.
+  - 세션 후보(`origin: session`)는 발견 ID만 가리키고 글을 다시 싣지 않는다. 그래도 기록이 1 MiB를 넘으면 주장·이유를 240바이트로 자르고 뒤의 발견부터 빼서라도 기록을 남긴다(`texts_cut`, `findings_dropped`, `session_texts_cut`).
+  - 출력 없는 첫 메시지의 다시 보내기는 일시적인 공급자 실패에만 한다(`opencode.TransientFailure`). 인증 실패, 없는 모델, 요청 거절은 다시 보내도 같다.
+- 대안:
+  - slot 수를 후보 수에 맞춰 세션 뒤에 계획한다: 계획은 실행 전에 정해지는 키 목록이라 세션 결과를 볼 수 없다. 30개를 늘 두고 남는 slot은 할 일 없음으로 끝낸다.
+  - 실행 2를 늘 보낸다: 유효한 반박 하나로 결과가 정해지므로 호출만 늘린다.
+  - 실패한 실행 1 뒤에는 늘 실행 2를 보내지 않는다: 실행 2의 반박은 여전히 결과를 정하므로 모델의 행동으로 끝난 실행 1 뒤에는 보낸다. 설정이나 인증처럼 똑같이 되풀이될 실패 뒤에만 보내지 않는다.
+  - 도구를 쓰지 않은 답을 `undetermined`로 둔다: 답한 결과로 세어 근거 없는 `inconclusive`와 정적 행의 이동을 만든다. 실패로 둔다.
+  - 시간 한도를 실행 중에도 적용한다: 시작한 실행을 잘라 결과 없는 기록이 늘어난다. slot 시작 때만 본다.
+  - 세션 후보에 글을 그대로 둔다: 최악의 경우 기록이 한도를 넘어 40분 결과를 잃는다.
+**A188 — 직접 경로에서 보고서가 먼저 보여 줄 정적 분석 결과를 두 번의 독립 실행으로 다시 확인하고(`review.recheck.oNNN`), 그 결과로 행의 자리를 정한다.** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1567~TC-1569에 대해 다음을 확정한다.
+- 배경: 정적 분석 영역의 기본 목록에는 코드에서 일어나지 않는 결과가 섞인다. 직접 경로는 이미 코드를 읽는 세션으로 후보를 다시 확인한다(A186). 같은 방법을 기본 목록의 정적 행에 쓰면 도구 진단을 바꾸지 않고 행의 자리만 고칠 수 있다.
+- 결정:
+  - 범위: 직접 경로에서만 한다. 검토 경로 설정 옆의 스위치 `recheck_static_off`(설정 `agent.model.recheck_static_off`, `codeye agent --model-recheck-static-off`, Hello `model_recheck_static_off`)로 끄고 기본은 켬이다. 끄는 값만 두므로 이전 설정과 Hello는 켬으로 읽힌다. 끄면 정적 slot을 계획하지 않는다.
+  - 대상: 보고서가 정적 분석 영역의 기본 목록에 먼저 보여 줄 행이다. 구조 측정, 중복, 비밀정보는 대상이 아니다. 행은 보고서의 도구 발견 하나(디코더의 묶음, 위치가 스냅샷과 같은 관측만)이고 기록은 그 발견의 첫 관측 ID를 대상으로 쓴다. 먼저 보여 줄지는 보고서의 등급 함수를 그대로 부르는 공용 함수(`report.StaticRowsShownFirst`, `report.GoVetRowsShownFirst`)가 정한다. 워커와 보고서가 같은 규칙을 쓰기 위해서다. 저장소의 분석기 설정 기록은 이때도 보고서 패키지만 만들고 읽는다(TC-1247). 워커는 그 값을 열어 보지 않고 규칙에 돌려준다.
+  - 모델에 보내지 않는 파일의 행과 읽기 도구가 거절할 경로(비밀정보처럼 보이는 경로 등)의 행은 다시 확인하지 않고 자리에 그대로 둔다. 고를 때 빼므로 slot도 실패 기록도 없고, 그 수는 정적 기록의 `withheld_rows`에 남는다.
+  - 사람이 이미 처리한 행도 다시 확인한다. 워커는 처리 결과를 보지 않기 때문이다. 보고서는 그런 행을 전처럼 가린다.
+  - 고르기: 후보처럼 심각도, 계획 순서, 관측 ID 순으로 slot `o001`~`o030`이 하나씩 맡는다. 30개를 넘는 행과 4시간 시작 문 뒤의 행은 다시 확인하지 않는다(기록 `recheck_candidates_over_limit`, `not_run`/`recheck_wall_time`). 행이 없는 slot은 `skipped_policy`(`no_static_recheck_row`)다.
+  - 실행: A186과 같다. 글은 묶음 `review_path.recheck_static`의 것을 바꾸지 않고 채운다. 실행 1이 유효하게 반박하지 않는 한 실행 2는 늘 돈다. 아래 배치가 두 실행 모두 `stands`를 요구하기 때문이다.
+  - 배치: 보고서는 `recheck.outcome`만 읽는다.
+
+    | `recheck.outcome` | 행 |
+    |---|---|
+    | `supported` | 기본 목록에 남는다 |
+    | `refuted` | 참고로 간다(반박, 고유 이유 코드) |
+    | `inconclusive` | 참고로 간다(확인되지 않음, 고유 이유 코드) |
+    | `not_rechecked`(`undetermined`+실패, `stands`+실패 포함), `not_run`, `cancelled`, `recovery_required`, 기록 없음 | 자리에 그대로 있다 |
+
+    실행 하나의 `undetermined`만으로는 옮기지 않는다. 두 실행이 모두 답해야(`inconclusive`) 옮긴다. 코드를 받지 않은 답은 실패이므로(A186) 근거 없이 옮기는 일은 없다. 도구 예산에 끊긴 실행은 답한 것으로 세고 기록의 `recheck_answers_budget_cut`으로 드러난다. 도구의 원래 진단은 바꾸거나 지우지 않는다.
+  - 이 배치 규칙은 정적 행 39개를 측정해 골랐고([평가 결과](EVALUATION-RESULTS.md#정적-분석-기본-목록을-다시-따져-보기2026-12-18)), 여섯 프로젝트 측정으로 확인하거나 고친다.
+  - 기록: A186의 0.10 기록을 그대로 쓴다. slot `oNNN`은 대상 종류 `observation`과만 짝이 되고, 상류는 계획의 분석기 작업뿐이다. 대상은 분석기 작업 키, 관측 ID, 그 분석기 관측 artifact의 SHA-256, 행의 기본 심각도다. `candidates`는 다시 확인할 수 있는 먼저 보여 줄 정적 행 수다. 검증은 `record_sha256`을 그 기록의 상류와만 비교하므로, 행의 자리를 정하는 쪽은 그 값을 같은 시도에서 받아진 분석기 artifact와 비교해야 한다.
+  - 보고서(생성기 41, TC-1570~TC-1571): 묶인 기록만 행을 옮긴다. 반박은 `recheck_refuted`(다시 확인: 문제 아님), 확인되지 않음은 `recheck_inconclusive`(다시 확인: 판단 보류)로 후보와 같은 이유 코드와 이름을 쓴다. 이유는 행의 관찰 가운데 기본 목록에 있던 것에만 적고, 다른 이유로 이미 참고인 관찰은 그 이유를 지킨다. 행의 수는 후보의 수와 따로 `code_review.static_recheck`에 두고, 답 없이 끝난 정적 slot은 후보 slot처럼 AI 검토를 `partial`로 둔다. [보고서](REPORT.md#정적-분석-결과-다시-확인)
+- 대안:
+  - 후보 slot 30개를 정적 행과 나눠 쓴다: 후보와 정적 행이 서로의 자리를 빼앗는다. 종류마다 30개를 둔다.
+  - 워커가 등급 규칙을 따로 구현한다: 보고서 규칙이 바뀌면 두 쪽이 어긋난다. 보고서 패키지의 새 파일에 공용 함수를 두고 보고서의 등급 함수를 부른다.
+  - 실행 하나의 `undetermined`로도 옮긴다: 실행 하나의 판단으로 도구 결과를 내리게 된다. 두 실행이 모두 답한 결과만 쓴다.
+  - 행의 진단을 고치거나 지운다: 도구 진단과 모델 판단을 분리하는 규칙에 어긋난다. 자리만 바꾼다.
+**A189 — 검토 경로의 기본을 `auto`로 바꾼다. 키가 없는 설정도 `auto`이고, `auto`는 PR 실행에서 발췌 경로를 지킨다.** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1577~TC-1579에 대해 다음을 확정한다.
+- 배경: 직접 검토 세션(A185), 후보 다시 확인(A186), 보고서 표시(A187), 정적 분석 결과 다시 확인(A188)이 모두 들어왔다. 로드맵은 새 경로를 측정이 목표를 넘을 때 기본으로 한다. 측정은 업그레이드 뒤의 서비스와 똑같이 돌아야 하고, 그런 서비스의 설정에는 `review_path` 키가 없다. 그래서 기본값 자체가 직접 경로를 골라야 한다.
+- 결정:
+  - 기본은 `auto`다. 설정 JSON, `codeye agent --model-review-path`, Hello `model_review_path`, 관리 API의 `review_path`, 회귀 실행의 `CODEYE_PILOT_REVIEW_PATH`에서 값이 없으면 `auto`이고(이전 감독자의 Hello가 실은 `auto`도 같게 읽는다), `auto`는 싣지 않는다. 명시한 `excerpt`·`direct`는 뜻이 그대로이고 플래그와 Hello에 실린다. 이전 판이 쓴 설정과 저장한 설정은 키가 없으므로 `auto`로 읽는다. 프로젝트나 실행에는 경로 설정이 따로 없다.
+  - `auto`의 조건은 `opencode.DirectReviewChoice`의 주석 한 곳에 순서대로 둔다: 모델 설정, home 로그인의 공급자, 판을 앎, 2.x 이상, 공급자를 읽음, 직접 읽기 설정, 도구 호출 확인, PR 실행 아님. 처음 어긋난 조건의 이유로 발췌 경로를 고르고 역할 기록마다 그 이유를 제한으로 남긴다. 조용히 바꾸지 않는다.
+  - 판은 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판(예: PATH의 실행 파일이 다른 판이어도 사본의 2.4.5)이다. 설정 파일의 모델, 확인한 패키지, 관리형 로그인, 2.4.5 사본이면 직접 경로다(`TestDefaultReviewPathOnTheKeptCopy`).
+  - 시험하지 않은 2.x 판도 직접 경로다. 사용을 막지 않고 호출에 `opencode_version_untested`가 남는다(허용적인 기본값과 한계 기록).
+  - PR 실행: `auto`는 발췌 경로를 지키고 `review_path_pull_request`를 남긴다. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하는데, 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다. 명시한 `direct`는 PR에서도 직접 경로다. PR 댓글은 두 경로를 모두 싣는다.
+  - 실행 프로필: `deep-review`, `focused`(전용 워커가 없어 같은 처리기다), `with-tests` 모두 `auto`를 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실린다. 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이고 직접 경로의 세션은 받지 않는다.
+  - 모델이 없으면 바뀌는 것이 없다. 실행은 전처럼 AI 검토 없이 끝난다.
+  - 입력이 같은 예약 실행의 생략(A97)에서 `review_path_configured`와 `review_path_pull_request`는 같은 입력이면 되풀이되는 것(실행 종류와 설정이 키에 있다)이다. OpenCode 판과 모델 설정을 그때 읽어 정하는 `review_path_opencode_unknown`·`review_path_opencode_unsupported`·`review_path_tools_not_verified`·`review_path_tools_verified`는 `opencode_version_unsupported`처럼 되풀이된다고 보지 않는다. 경로 이유 상수는 `Reason` 이름으로 두어 코드 검사가 찾고, 워커의 `review_path_`·`session_`·`recheck_` 상수를 검사가 못 찾으면 시험이 실패한다.
+  - 직접 경로에 닿는 설정을 문서에 그대로 적는다. 모델, 모델 전체의 `effort`(세션·다시 확인 메시지에도 간다), `review_parallel`, `recheck_static_off`는 쓰인다. `review_max_calls`(세션과 다시 확인은 호출 상한을 세지 않는다), `timeout_seconds`(메시지마다 정한 시간, 그 안의 단계 제한 5분은 A190의 코드 상수), `review_output_tokens`·`review_request_bytes`, `roles.<역할>`의 값, `explore`·`explore_budget`, 비교 후보 옵션은 쓰이지 않는다. 이 변경은 새 동작을 더하지 않는다. 발췌 경로의 호출 상한으로 비용을 묶은 운영자는 업그레이드 안내에서 그 상한이 직접 경로에 걸리지 않는다는 것을 읽는다.
+  - 계획한 경로는 실행 끝까지 간다. 업그레이드 전에 발췌 경로로 계획한 실행이 업그레이드 뒤에 이어지면(이제 `auto`가 직접 경로를 고르는 노드) 역할은 계획대로 돌고 기록마다 `review_path_changed`를 남긴다. 전에는 `review_path_no_session`이 남아 읽을 것이 없었다는 잘못된 이유가 되었다. 반대로 직접 경로로 계획한 세션과 다시 확인 작업은 발췌 경로에서 `review_path_changed`로 실패한다.
+- 대안:
+  - `auto`에 시험한 OpenCode 판만 받는 조건을 더한다: 새 2.x 판으로 올린 노드가 목록을 고칠 때까지 발췌 경로로 돌아간다. 막지 않고 한계를 기록한다.
+  - PR 실행도 직접 경로로 한다: 바뀐 파일을 먼저 보지 않는 PR 검토가 된다. 세션이 바뀐 파일을 듣게 되면 다시 본다([로드맵](ROADMAP.md#목표와-새-검토-경로)).
+  - `with-tests`는 발췌 경로를 지킨다: 테스트 결과를 검토에 쓰지 않는 차이보다 직접 경로의 이득을 택한다. 차이는 문서에 적는다.
+  - 기본은 그대로 두고 서비스 설정에 `review_path`를 쓴다: 측정이 업그레이드한 서비스와 다르게 돌고, 운영 설정을 고쳐야 한다.
+**A190 — 세션 호출의 한 단계에 5분 제한을 두고, 끊긴 첫 메시지를 새 세션에 다시 보내며, 단계를 끝내지 못하는 모델은 attempt 끝까지 보류하고, 세션 답 앞의 생각 글을 뗀다.** (기록 2026-12-19) REQ-010, REQ-026/027, NFR-007과 TC-1584~TC-1592에 대해 다음을 확정한다.
+- 배경: 직접 경로를 자체 서빙 모델(OpenCode 2.4.5)로 돌렸을 때 모델이 긴 되풀이 생각에 빠지면 한 단계가 몇 분이고 열려 있었다. 40분 검토 세션 셋에서 도구 호출 없는 한 단계가 430초, 1,218초, 1,558초(한 단계에 생각 토큰 57,882개)였고, 셋 가운데 둘이 제출 0건으로 `failed`/`model_timeout`으로 끝났다. 10분 후속 메시지도 셋 가운데 둘이 토큰 없이 멈췄다. 마무리 안내는 도구 결과에 붙어 가므로 한 단계에 갇힌 세션은 그것을 보지 못했다(`wrap_up_call` 없음). 도구 없는 다시 확인 질문 호출 넷은 첫 단계에서 8분 넘게 아무 출력이 없었다. 같은 설정의 건강한 단계는 2~40초(가장 길게 130초)였다. 한 단계를 묶는 것이 없어 폭주한 단계 하나가 세션 전체를 먹고, 답을 끝내지 못하는 모델은 실행마다 몇 시간을 썼다. 같은 실행에서 이 모델은 도구를 쓸 때 생각을 보이는 답 글 앞에 `[THINK]` 덩어리(2만~19만 8천 자)로 넣었다.
+- 결정:
+  - 단계 제한: 세션 역할(`session`, `recheck`)의 호출은 실행하는 동안 이벤트 줄을 지켜보고, 완성된 이벤트 줄이 5분(`SessionStepLimit`) 동안 없으면(시작부터 첫 이벤트까지 포함) 제한시간과 같은 프로세스 트리 정지와 정리 확인으로 끊는다. 사유는 `model_step_timeout`이고 공급자 실패가 아니다(상태·종류 없음, 공급자 보류 없음). 세션 ID와 끝낸 단계의 토큰은 `model_timeout`처럼 남고, 정리가 확인되면 세션은 다음 메시지를 받을 수 있다. 답은 끊기 전에 단계를 하나라도 끝냈는지 말한다.
+  - 직접 검토 세션: 첫 메시지가 단계 제한에 끊기고 프로세스가 실제로 돌았고 정리가 확인됐으며, 다시 보낸 횟수가 2(`SessionRestarts`)보다 적고 세션 작업의 첫 보내기부터 잰 40분 가운데 5분 이상이 남았으면, 그 OpenCode 세션을 닫고 새 세션에 같은 첫 메시지를 남은 시간으로 보낸다(`session_step` `restart`). 도구 상태(받은 제출, 보낸 범위, 도구 호출 예산, 마무리 시계, 도구 기록)는 같은 것을 잇는다. 다시 보낼 수 없으면 다른 한도처럼 마무리 안내를 켜고 후속 메시지를 보내며 결과 규칙은 그대로다. 다시 보낸 메시지가 한도가 아닌 이유로 끝나도 한도에 닿은 세션으로 보아 앞의 제출을 잃지 않는다. 보류로 보내지 않은 첫 메시지의 세션은 `model_step_timeout`으로 실패한다. 기록은 `restarts`와, 단계 제한에 끊기거나 보류로 보내지 않은 메시지가 있으면 제한 `session_step_cut`을 담는다. 공급자 실패 뒤 한 번 다시 보내기는 그대로이고 따로다. 세션 작업의 시간은 40분과 후속 10분 안이다(공급자 실패 뒤 다시 보내기는 따로).
+  - 다시 확인: 답하기 메시지의 단계 제한은 `model_timeout`과 같은 한도 갈래이고 실행에 `answers_step_cut`을 더 남긴다. 비교가 끊기면 한도 후속을 보낸다. 질문 호출과 한도·형식 후속이 끊기면 실행이 `model_step_timeout`으로 실패하고 일시적인 실패라 한 번 더 한다. 기록에는 제한 `recheck_step_cut`이 남는다. 코드 줄 없는 답은 실패, 반박에는 유효한 인용, 결합 결과, 4시간 시작 문, 되풀이될 실패 뒤 실행 2 생략은 그대로다.
+  - 보류: 단계를 하나도 끝내지 못하고 단계 제한에 끊긴 세션 호출은 표시 하나다. 한 attempt에서 사이에 단계를 끝낸 세션 호출 없이 표시가 넷(`stepStrikes`)이 되면 그 모델을 attempt 끝까지 보류한다. 그 뒤 세션 호출은 프로세스 없이(`not_started`) 바로 `model_step_timeout`으로 끝나고 앞선 결과 때문임을 기록한다(`step_limit_earlier`, 요청 digest·크기·버전·usage 없음). 표시는 끊김마다 attempt scratch의 파일 하나여서 함께 도는 작업이 동시에 써도 잃지 않는다. 단계를 끝낸 호출은 표시를 지우고 보류는 지우지 않는다. 보류로 끝난 호출은 세션을 다시 보내거나 후속을 받지 않고, 다시 확인에서는 되풀이될 실패라 다시 하지 않고 실행 2도 시작하지 않는다.
+  - 답의 생각 글: 세션 역할 호출의 답은 마지막 단계의 글에서 맨 앞의 생각 글 한 덩어리(공백 뒤 `[THINK]` … `[/THINK]` 또는 `<think>` … `</think>`, 적힌 대소문자 그대로, 첫 닫는 태그까지)를 떼고 남은 글의 앞 공백을 지운 것이다. 닫는 태그가 없으면 답이 비고 쓰는 작업의 빈 답 규칙을 따른다. 태그로 시작하지 않는 글과 중간의 태그는 그대로다. 질문 호출의 답이 답하기 메시지에 그대로 들어가고 질문·인용·결론을 글에서 읽으므로, 앞의 생각 글이 숨긴 주장과 거짓 질문·인용을 실어 나르지 않게 한다. 토큰 수는 바뀌지 않는다.
+  - 빈 답: 세션 역할 호출의 답 글이 비어 끝나면(`model_answer_empty`, 생각 글뿐인 답 포함) 두 흐름은 그것을 실패한 메시지가 아니라 내용 없는 답으로 읽는다. 직접 검토 세션에서는 스스로 끝난 첫 메시지·다시 보낸 메시지·후속처럼 판단하고(원문 읽기 실패와 코드 없는 세션 규칙은 그대로), 받은 제출이 후보가 된다. 세션의 결과는 제출 도구로 낸 것이고 상태는 구조화 데이터로 정하므로 빈 마지막 글이 제출을 잃게 하지 않는다. 다시 확인에서는 빈 질문 답이 질문 없음(형식 후속 한 번), 빈 답하기가 보통 답(비교로 감), 빈 비교·한도 답이 결론 없음(형식 후속 한 번)이다. 호출 기록의 결과는 `model_answer_empty` 그대로이고 검토 요청은 바뀌지 않는다.
+  - 보고서는 세 코드의 쉬운 이름만 더한다. 보고서 규칙은 바뀌지 않아 생성기 번호를 올리지 않는다. 보고서의 호출 목록에는 `step_limit_earlier`를 싣지 않는다(호출 결과 코드로 읽힌다).
+- 하지 않는 것: 운영자 설정은 두지 않는다(5분, 두 번, 네 번은 코드 상수이고 시험에서만 바꾼다). 검토 요청(발췌 경로)의 호출은 바이트까지 그대로이고 단계 제한도 생각 글 떼기도 없다. 새 지침 글은 없다(같은 첫 메시지를 다시 보낼 뿐이다).
+- 남는 위험: 첫 메시지가 단계 제한에 끊길 때까지 코드를 한 줄도 읽지 못한 세션은 지금처럼 `session_no_tool_use`로 실패하고 사유가 `model_step_timeout`으로 바뀌지 않는다(제한 `session_step_cut`이 끊김을 알린다). 이벤트 없이 끊긴 첫 메시지는 세션 이름이 없어 같은 세션으로 후속을 보낼 수 없다(`session_lost`). 다시 보내기는 새 세션이라 이 경우에도 돈다.
+**A195 — 세션·다시 확인 작업이 한도로 직접 끝낸 프로세스는 그 작업이 결과에 적으면 성공의 근거로 받는다.** (기록 2026-12-19) REQ-010/022/026, NFR-008과 TC-1605~TC-1609에 대해 다음을 확정한다.
+- 배경: 직접 경로의 세션은 플랫폼이 한도(단계 제한, 메시지 시간 제한, 도구 호출 예산)로 끊어도 제출이 있으면 `time_limit`으로 받고, 작업은 `succeeded`를 돌려준다(A185·A186·A190). 그런데 워커의 일반 검사는 기록된 실행 가운데 `exited`가 아닌 것이 하나라도 있으면 성공을 `failed`/`handler_error`로 낮춘다. 한도로 끊긴 세션에는 그런 실행이 늘 있다. 플랫폼이 OpenCode 프로세스를 직접 끝냈기 때문이다. 실제 모델 실행에서 확인한 세션 작업 하나는 `exited` 셋, 단계 제한으로 끝난 `cancelled`(`context_cancelled`) 하나, 시간 제한으로 끝난 `cancelled`(`context_deadline`) 둘이었고 모두 정리가 확인됐다. 기록은 `time_limit`, 제출 3, 후보 1이었고 그 후보는 다시 확인으로 갔다. 보고서는 세션을 받음으로 셌는데(`sessions.accepted` 1, `time_limit` 1) 작업은 `failed`/`handler_error`였고 단계도 실패로 셌다. 설계가 약속한 "제출한 것은 남는다"와 작업 상태가 어긋났다.
+- 노출을 코드에서 따져 본 결과: 세 경우 모두 실제다.
+  - 시간 제한으로 끝난 세션: 첫 메시지·다시 보낸 메시지·후속이 끊기고 제출이 있다.
+  - 다시 보낸 뒤 완료한 세션: 첫 메시지가 단계 제한에 끊기고 다시 보낸 메시지가 답했다.
+  - 끊긴 단계가 있는 다시 확인: 끊긴 답하기 뒤의 비교, 끊긴 비교 뒤 답한 한도 후속, 끊겨 실패한 뒤 다시 한 실행, 실패한 실행 옆에서 다른 실행이 반박한 slot.
+  - 같은 꼴이 둘 더 있다. 공급자가 반복 실패해 감시가 끝낸 첫 메시지를 새 세션으로 다시 보낸 경우와, 버전 확인이 자기 제한시간에 끊긴 메시지다.
+- 결정:
+  - 세션 역할 호출은 자기가 한도로 끝낸 모델 프로세스(또는 버전 확인 프로세스)의 식별자를 답에 싣는다(`opencode.Reply.Stopped`). 조건은 정리가 `confirmed`이고, 상태가 `timed_out`(프로세스 타이머)이거나 `cancelled`이며 그 호출 context의 원인이 호출 자신의 기한·단계 제한·도구 호출 예산·공급자 감시인 것이다. attempt 취소처럼 호출자의 context가 끝낸 프로세스와 원문 읽기 실패로 끝낸 프로세스는 싣지 않는다. 원문 읽기 실패는 한도가 아니라 플랫폼의 실패이고 세션은 그 이유로 실패한다.
+  - 세션·다시 확인 작업은 모든 메시지의 식별자를 모은다(`roleStage.stopped`). 결과가 성공일 때(`completed`·`time_limit` 세션, `supported`·`refuted`·`inconclusive` slot)만 작업 결과에 적는다(`analysis.TaskResult.StoppedAtLimit`). 그 메시지들은 모두 끝난 이유와 함께 기록의 호출로 남고 결과 판단에 들어갔기 때문이다. 실패·취소·복구 필요인 작업은 아무것도 적지 않는다.
+  - 워커의 검사(`executionsSupportSuccess`)는 실행마다 이전 규칙을 그대로 적용한다. 다만 적힌 식별자(PID와 시작 시각이 모두 같음)의 실행이 `cancelled`나 `timed_out`이고, 정리가 `confirmed`이고, stdout이 잘리거나 불완전하지 않으면 받는다(`analysis.LimitStopped`). 적히지 않은 프로세스, 다른 방식으로 끝난 프로세스(신호로 스스로 죽음, 시작 실패, 거부), 정리가 불확실한 프로세스, 잘린 stdout은 예전처럼 성공을 막는다. 이렇게 하는 handler는 세션과 다시 확인뿐이다.
+  - 결과 manifest의 실행에 선택 필드 `stopped_at_limit`(`true`만 쓴다)을 둔다. 워커가 같은 규칙으로 받은 실행에만 붙는다. manifest 검증은 성공한 작업에 `exited`가 아닌 실행이 있으면 이 표시를 요구하고, 이 표시는 `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 허용한다. 보고서 builder는 같은 검증으로 manifest를 읽는다. 표시가 없는 manifest는 이전과 같다.
+  - 호환: 이전 controller의 보고서 builder는 결과 manifest를 엄격히 읽어 `stopped_at_limit`을 모르고, 성공한 작업의 `cancelled` 실행도 거절한다. 그러면 그 attempt의 manifest 전체가 거절된다. 그래서 controller가 작업에 표지 `limit_stops: true`를 실을 때만(에이전트가 그대로 넘긴다) 워커가 `StoppedAtLimit`을 따른다. 표지가 없으면 워커는 그것을 지우고 이전처럼 그 작업을 `handler_error`로 끝내며 표시도 쓰지 않는다(`repository_settings`·`tool_settings`와 같은 방식, A114·A143). 표지는 분석 환경 digest의 작업 필드에 든다.
+  - 판 번호: 결과 manifest의 `schema_version`(0.1)은 그대로다. 필드는 선택이고 이전 manifest는 그대로 읽히기 때문이다. 보고서 스키마와 생성기 번호도 그대로다. 보고서의 실행 목록은 이 표시를 옮기지 않고, 세션 수·단계 상태·AI 검토 상태는 이제 같은 작업 상태에서 나온다.
+- 대안:
+  - 검사가 `context_cancelled`·`context_deadline`을 모두 받는다: 어떤 handler든 한도 아닌 취소를 성공으로 바꿀 수 있어 검사가 전부 약해진다.
+  - 세션이 끊긴 실행을 기록에서 뺀다(`unreported`도 쓰지 않음): 실행 기록은 워커가 직접 남기고 handler가 지울 수 없다. 지우면 정리 확인의 근거도 사라진다.
+  - 작업 제약 코드 하나로 "한도로 끊긴 실행이 있다"고만 적는다: 어느 실행인지 말하지 않아, 같은 작업의 다른 원인으로 끝난 실행까지 덮는다.
+  - 보고서가 직접 경로 세션 수를 기록 대신 작업 상태로 센다: 워커의 다시 확인은 세션 기록으로 후보를 고르므로, 보고서만 바꾸면 모든 다시 확인 slot이 계보 불일치로 버려진다. 이 결정 뒤에는 이 경우의 기록과 작업 상태가 같다. 남는 어긋남은 검사가 세션이 설명하지 않은 이유(적지 않은 정지, 잘린 stdout)로 성공을 막을 때뿐이다. 그때 작업 목록은 실패를, 세션 목록은 기록의 결과를 보인다. 이 경우를 고치는 것은 다시 확인의 후보 선택까지 함께 바꿀 때 한다.
+- 결과: 한도로 끝난 세션과 다시 확인은 기록이 말하는 대로 `succeeded`이고 제약(`session_time_limit`, `session_step_cut`, `recheck_step_cut` 등)을 그대로 남긴다. 결과 manifest에서 그 실행은 `cancelled`·`timed_out`로 보이고 `stopped_at_limit`이 붙는다.
 ## 품질 평가
 
 **A30 — 품질 평가 runner.** (기록 2026-11-19) REQ-006/011/013/027, NFR-010과 TC-120~122에 대해 정답 차단은 모델로 가는 모든 텍스트가 지나는 relay에서 하고 일치한 요청은 고치지 않고 막으며, 예산의 보장은 relay의 예약·상한이고 runner의 계획은 사전 거절이며, 지표의 분모는 사람이 판정한 단위로 한다.
@@ -1422,6 +2278,25 @@
   - 시험은 합성 보고서 집합이다. 2026-12-08에 자체 서빙 모델 하나로 직접 읽기를 켠 회귀 실행을 한 사례 돌렸고 판정은 `partial`이었다. 직접 읽기 호출 3회 가운데 검증 호출 1회가 도구를 3번 불렀고 읽기 1건이 서빙됐으며, 조사 호출 1회와 다른 검증 호출 1회는 도구를 부르지 않았다. 같은 날 전체 회귀 집합의 실행도 판정은 `partial`이었다(직접 읽기 호출 69회 가운데 21회가 도구를 불렀고 읽기 76건이 서빙됐다, [평가 결과](EVALUATION-RESULTS.md#설정-파일-모델의-직접-읽기-회귀-실행opencode-245-2026-12-08)).
 - 자세한 동작: [직접 모델로 하는 기능 확인](EVALUATION.md#직접-모델로-하는-기능-확인) · [설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)
 
+**A66 — 소진된 보류 분할은 `spent`로 옮기고, 선정 규칙을 먼저 고정한 holdout 분할을 봉인한다.** (기록 2026-11-26) REQ-027, NFR-010과 TC-283·318에 대해 한 번의 평가에 쓰여 봉인이 소진된 프로젝트 규모 `holdout` 분할은 상태를 이름으로 하는 `spent` 분할로 옮기고, 독립 평가가 필요하면 선정 규칙을 사례를 찾기 전에 커밋한 새 `holdout` 분할을 봉인한다. 평가 자료와 도구만 바뀌고 제품 동작은 바뀌지 않는다.
+
+- 근거:
+  - 쓴 사례로 하는 이후 평가는 독립 평가가 아니다. 독립 주장에는 처음 보는 사례와 새 봉인이 필요하다.
+  - 도구의 `--split holdout`은 봉인 분할을 가리키고 소진된 사례는 `spent`가 된다. 사례 ID(`PD-<언어>-NN`)는 바꾸지 않고 새 사례는 언어마다 이어지는 번호를 쓴다. 날짜나 차수를 이름에 쓰지 않는다.
+  - 선정 규칙(구성·균형, 저장소·사례 형태·최근성, 제외, 고정한 검색 질의와 후보 순서, 멈춤 규칙)은 [fixtures README](../fixtures/project-defects/README.md#보류-분할-선정-규칙)에 먼저 커밋한다. 후보는 질의 결과 순서의 첫 적합 후보이고 건너뛴 이유는 코드로 기록한다. 사례 작성자는 검토 지침·평가 결과를 읽지 않고 CODEYE를 어떤 후보에도 실행하지 않는다. 규칙을 쓴 뒤의 해석 정리는 README의 규칙 변경 기록에 남긴다.
+  - 사례 파일의 `split` 값이 사례 digest에 들어가므로 `spent`의 digest는 이름을 옮기기 전과 다르다. `corpus.py digest --split spent --as-split holdout`이 봉인 당시의 이름으로 다시 계산해 봉인 값과 같음을 `scripts/bundle_checks/docs.py`가 확인한다. 봉인 값은 [평가의 봉인 표](EVALUATION.md#보류-집합과-봉인)와 그 파일의 상수가 같아야 하고, 표에 없으면 검사가 실패한다.
+  - holdout 등록부는 corpus digest를 키로 하므로 새 digest로 처음부터 시작한다. `spent` 분할의 batch에는 `split_seal_spent` 표지를 붙여 `score`가 그 비교를 독립으로 내지 않는다.
+  - `validate`는 holdout이 있으면 18개, 언어마다 3개, 종류 9/9, 같은 언어에서 범주가 다르고 범주마다 2~3개, 두 번째 파일이 필요한 사례 14개 이상을 확인한다(`holdout_composition`). 분할 이름은 `dev`·`holdout`·`spent` 셋이다.
+- 대안:
+  - 소진된 사례 일부를 holdout에 남기는 안: 쓴 사례가 섞여 독립성을 되살리지 못한다.
+  - 소진된 사례를 `dev`에 합치는 안: 조정에 쓰는 분할에 이미 평가한 사례가 섞여 두 분할의 의미가 흐려진다.
+  - 기존 후보를 읽어 보고 고르는 안: 규칙을 먼저 고정하는 목적에 어긋난다.
+- 한계:
+  - 독립성은 선정 규칙과 작성자의 비열람에 기댄다. 실제 수정은 2026-01-01 이후 병합으로 모델의 기억 가능성을 줄일 뿐 없애지 못한다.
+  - 선정 질의가 제목에 "fix"가 있는 PR과 별 수가 중간인 저장소로 기운다. 심은 Java 사례는 의존성 없는 라이브러리 쪽으로 더 기운다. `real_fix` 네 개는 한 파일 안에서 알아볼 수 있다.
+  - 일부 사례의 검사는 프로젝트의 시험이 아니라 독립 검사이거나 외부 부품을 대체한 harness이고, 일부 프로젝트 시험은 이 노드에서 실행하지 못했다(사례마다 `verification.summary`).
+  - 규칙을 쓴 뒤 정리한 해석이 선정을 바꾼 것(라이선스 선언 충돌의 범위, 배포 코드 자리, 범주 판정, 검사의 대체물)은 규칙 변경 기록에 있고, 어느 하나가 뒤집히면 사례가 바뀐다. 사례를 바꾸면 새 봉인이 필요하다.
+- 자세한 동작: [보류 집합과 봉인](EVALUATION.md#보류-집합과-봉인) · [선정 규칙](../fixtures/project-defects/README.md#보류-분할-선정-규칙)
 ## 보고서
 
 **A55 — 실행 결과와 코드 검토를 같은 테스트 줄에서 연결한다.** REQ-009/010/011/012/013/014/027, TC-278~280.
@@ -1641,6 +2516,250 @@
 - 자세한 동작: [프로젝트와 source root](GUIDE.md#프로젝트와-source-root) · [실행 화면 읽는 법](GUIDE.md#실행-화면-읽는-법) · [보고서 읽기](GUIDE.md#보고서-읽기) · [보고서 패널](REPORT.md#보고서-패널) · [내보낸 HTML의 배치](REPORT.md#내보낸-html의-배치) · [시험](TESTING.md)(TC-1070~1088)
 
 
+**A108 — 다른 검토 범위가 같은 결함을 적은 AI 검토 발견은 보고서가 구조 필드로만 하나로 합치고, 합친 발견을 잃지 않게 남긴다.** (기록 2026-12-04) REQ-010·011·012·013·028·029·048과 TC-630~644에 대해 서로 다른 검토 범위(전체 조사와 모듈 묶음, 또는 두 묶음)의 조사 후보가 같은 결함이면, 보고서 생성기가 후보가 좁혀 인용한 줄의 겹침과 구조 필드로만 하나의 발견으로 합치고 합친 발견은 남는 발견 아래에 전부 남긴다. 모델에 보내는 것(검토 지침, 요청 구성, 역할 상한)은 바꾸지 않는다.
+
+- 근거:
+  - 검토 범위마다 그 범위의 verify가 후보를 판정하고 범위 사이에서 합치는 단계가 없었다. fingerprint는 묶음 키이고 모델 후보의 식별은 인용 경로·심볼과 원인 분류라 같은 결함의 두 후보도 인용한 줄이 다르면 다른 값이 된다.
+  - 같은 18개 프로젝트의 세 구성에서 판정자가 같은 보고서의 다른 발견과 중복으로 본 모델 발견은 기본 196건 중 10건, 역할별 effort 218건 중 8건, effort와 모델 직접 읽기 226건 중 37건이었다. 직접 읽기의 37쌍 중 28쌍은 전체 조사와 묶음 조사(또는 두 묶음)의 조사 후보이고, 그 모든 쌍에서 묶음 후보의 인용 줄이 전체 조사가 받은 발췌와 겹쳤다. 나머지는 도구 진단 분류·해석 후보가 낀 쌍이었다.
+  - 합치는 규칙은 두 후보가 스스로 좁혀 인용한 줄(`origin: cited`와 한 줄짜리 발췌를 통째로 인용한 줄)이 합집합의 2/5 이상 겹치고 범주·검증 상태·게시 시점 판정이 같을 때이다. 여러 줄 창을 통째로 인용한 것은 결함이 어느 줄에 있는지 말하지 않으므로 세지 않는다. 처음의 줄 비교는 창 전체 인용도 세어, 두 후보가 같은 창의 다른 줄을 말해도 합칠 수 있었다.
+  - 후보 규칙을 같은 자료로 쟀다. 채택한 규칙은 판정자의 중복 쌍 28개 가운데 22개를 합치고 잘못 합친 쌍이 0이며, 중복이 아닌 쌍 128개가 모두 같은 발췌 창을 인용했다고 놓아도 합치는 수가 0이다. 판정자가 중복이라 하지 않은 쌍의 겹침은 최대 0.19로 기준 0.4와 떨어져 있다. 첫 인용 범위만 보는 규칙은 같은 함수의 다른 조건·다른 실패 경로를 가진 서로 다른 결함을 잘못 합쳤다.
+  - 같은 저장 보고서 54개에 다시 적용하면(모델 호출 없음) 직접 읽기 구성에서 판정자의 중복 37건 중 20건이 없어지고, 합친 20건은 모두 판정자의 중복이었다. 기본·effort 구성은 아무것도 합치지 않는다.
+  - 남는 발견은 심각도가 높은 쪽, 같으면 발견 ID가 앞선 쪽이어서 호출 순서가 결과를 바꾸지 않는다. 남는 발견의 필드는 하나도 바꾸지 않는다. 합친 발견의 근거를 남는 발견에 더하면 그 발견의 verify가 보지 않은 근거가 카드·SARIF·고칠 요청에 나타나고 합친 발견의 문장이 보고서에서 사라진다. 합친 발견은 `merged_findings`에 문장·근거·fingerprint까지 따로 두고 닫힌 펼침으로 보인다.
+  - 검증 상태와 판정이 같은 것만 합치므로 합쳐서 상태가 올라가지 않고, 사람의 판단이 다른 발견에 숨지 않는다. 합친 발견의 fingerprint와 이슈, 줄 댓글의 행은 잃지 않게 남겨, 합치기가 풀려도 다시 달지 않고 비교의 두 식별이 유지된다.
+  - 합치는 판단은 경로·좁힌 줄 범위·근거 종류·범주·검증 상태·판정·범위로만 하고 제목·문장은 쓰지 않는다. 좁힌 줄은 생성할 때 검토 기록에서 읽고 보고서에 저장하지 않으므로 저장 리비전은 다시 합치지 않는다. 바뀐 것은 controller의 보고서 생성기와 비교·판정·댓글뿐이고 워커 기록과 요청은 그대로다.
+- 대안:
+  - verify 앞에서 후보를 합치는 안: verify 입력을 바꾸므로 유료 회귀 측정 없이는 하지 않는다.
+  - 제목·문장 유사도: 구조 필드가 아니다.
+  - 좁힌 줄 규칙에 fingerprint의 심볼을 함께 요구하는 안: 이 자료에서 조건에 맞는 쌍의 심볼이 모두 비어 쓸 수 없었다.
+  - 두 후보의 인용 줄 수에 상한을 두는 안: 중복 쌍의 인용 줄 수가 17~154줄이라, 잘못 합침을 줄이는 상한은 재현율도 함께 잃는다(20줄이면 합치는 쌍이 28개 중 1개).
+  - 분류·해석 후보가 낀 중복(직접 읽기 9건, 기본 10건, effort 8건)을 겹침으로 합치는 안: 진단 한 줄만 인용한 후보와 함수를 넓게 인용한 후보라 겹침이 낮고, 겹침 기준으로 잡으면 다른 결함을 함께 합친다.
+- 한계:
+  - 기준(2/5)과 좁힌 줄이라는 두 번째 키는 이 18개 프로젝트에서 정하고 같은 자료로 쟀다(표본 안). 다른 자료에서의 재현율과 잘못 합침은 재지 않았다.
+  - 합칠지는 플랫폼의 발췌 창이 아니라 모델이 고른 줄 범위에 달려 있다. 모델이 줄을 좁히지 않으면 같은 결함도 합치지 않고, 같은 줄을 좁혀 가리킨 다른 결함은 합칠 수 있다.
+  - 직접 읽기에서 남는 중복 17건은 분류 후보가 낀 9건과 범주가 다르거나 겹침이 기준 아래인 조사 후보 8건이다. 근본 원인은 입력 쪽이다(묶음 조사가 전체 조사가 이미 읽은 코드를 다시 읽고, 분류 slot이 조사 후보를 모른다). 묶음 범위에서 직접 읽은 범위 빼기, 분류 요청에 조사 후보 알리기, 범위 사이 verify는 모델 입력의 변경이라 소유자의 결정과 회귀 측정이 필요하다.
+  - 추세는 합치기 시작한 점을 표시만 하고 그 전 점을 다시 세지 않는다.
+  - 지운 줄을 인용한 발견은 합치기에 참여하지 않는다(A109).
+  - 합친 발견의 검토는 비교 응답의 펼침 항목에만 보이고 남는 발견의 판정·집계에는 쓰지 않는다.
+- 자세한 동작: [같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기) · [생성기 32의 검토 보고](REVIEW.md#검토-기록) · [프로젝트 추세](REPORT.md#프로젝트-추세)
+**A143 — 생성기 36부터 모든 도구 결과와 AI 항목을 기본 목록과 참고로 나누고, 테스트·예제 코드는 경로 규칙 하나가 정하며, 저장소 설정은 자료로만 읽는다.** (기록 2026-12-14) REQ-007/012/013, NFR-006/007과 TC-1240~TC-1244·TC-1246·TC-1247·TC-1254·TC-1255·TC-1262·TC-1263에 대해 다음을 확정한다. 모델 없이 돌린 소유자 프로젝트 여섯 개의 기준선에서 정적 분석 진단은 만 오천여 건이었고, 독립 판정자가 표본 287건을 소스와 대조했을 때 대부분이 테스트·예제 코드의 진단, 저장소가 스스로 돌리지 않는 검사, 도구가 낮게 매긴 결과였다([평가 결과](EVALUATION-RESULTS.md)). 첫 화면이 이 수를 그대로 보이면 관리자가 손볼 결과를 찾을 수 없다.
+- 결정:
+  - 생성기는 관찰과 발견마다 기본 목록인지, 참고면 이유 하나(`test_or_example_code`·`repository_turned_off`·`extra_check`·`tool_low_severity`·`deprecated_api`·`noisy_rule`·`less_complex`·`not_a_problem`·`merged_into_ai_item`·`unreviewed`)를 저장한다. 규칙 순서와 조건은 [기본 목록과 참고](REPORT.md#기본-목록과-참고)에 있다. 도구 발견은 자기 관찰의 등급을 따른다. 억제된 진단에는 등급이 없다.
+  - 아무것도 지우지 않는다. 참고 결과는 관찰·발견·절의 자리를 그대로 가지고 화면과 내보내기에서 한 번 펼치면 보인다(A61의 "숨기지 않는다"를 따른다).
+  - 테스트·예제 코드라는 까닭으로 참고에 가는 비밀정보 탐지는 일반 규칙(`generic-*`, 엔트로피·키워드로 찾는 규칙)과 공급자가 없는 형식의 규칙(curl 명령의 비밀번호 `curl-auth-header`·`curl-auth-user`, 발급자와 무관한 JSON Web Token `jwt`·`jwt-base64`)의 것뿐이다. 공급자의 인증정보 형식을 찾는 규칙(코드 호스트 토큰, 클라우드·결제 키, 개인 키 등)의 탐지는 시험 경로에 있어도 실제 토큰일 수 있어 기본 목록에 남는다. 심어 둔 시험 저장소에서 `tests/`의 실제 공급자 토큰이 참고로 접혔다.
+  - **테스트·예제 코드**의 경로 종류는 `record.ResultPathClass` 하나다. `record.PathClass`의 경로를 모두 포함하고 테스트 디렉터리·테스트 파일 이름·fixtures·testdata·생성 파일 이름을 더한다. `record.PathClass`는 바꾸지 않는다: 후보 검증 대상(A62), 기본 심각도의 경로 규칙, 출력 쪽 고정 사본(`secondaryPath`, A107)이 그대로라 이전 리비전과 검증 동작이 움직이지 않는다. 생성할 때 검증이 테스트·예제 코드의 진단이 그 등급인지 확인한다.
+  - 복잡도는 제품 코드에서 가장 복잡한 함수 10개(`ComplexityDefaultTop`)만 기본 목록이다. 기준선에서 프로젝트마다 가장 복잡한 다섯 함수는 30개 중 24개가 나눌 가치가 있었고 기준을 막 넘은 18개는 하나도 그렇지 않았다. 10은 잰 다섯 위에 여유를 둔 값이다. 한쪽이 테스트 데이터인 중복은 테스트·예제 코드다.
+  - 저장소 설정은 워커가 실행하지 않고 자료로 읽어 결과 manifest의 `tool_settings`에 싣는다(A25·A26). JS 설정과 pyright·mypy·golangci는 있는지만 본다. gitleaks 허용 목록은 경로만 쓰고 값 정규식은 쓰지 않는다. 이 기록은 **표시에만** 쓴다. 비밀값 선별, 모델 입력 보류, 비밀정보 탐지는 이 기록을 읽지 않는다(TC-1247). 기록이 없는 실행에서는 설정 규칙을 적용하지 않고 결과는 기본 목록에 남는다.
+  - 결과 manifest는 엄격히 해석하므로 새 기록은 작업 표지(`tool_settings`)가 controller → 에이전트 → 워커로 전달될 때만 쓴다. 이전 워커가 표지 없는 작업을 받거나 새 워커가 이전 controller의 작업을 받아도 manifest가 거부되지 않는다. bandit 확신도(`raw_confidence`)도 같은 표지를 따른다.
+  - **사용 중단 알림**(심각도 표의 `deprecated_api` 계열)은 참고 `deprecated_api`(사용 중단 API)다. 지금 동작은 맞고 버전을 올릴 때 볼 일이라 첫 목록에서 손볼 결과와 같은 무게가 아니다. 계열은 분석기 심각도 표 하나에서 읽으므로 규칙 목록을 따로 두지 않는다.
+  - **bandit**은 errcheck·typed lint와 같은 원칙을 따른다. 저장소가 bandit을 쓰지 않으면(`.bandit`·`bandit.yaml`·pyproject `[tool.bandit]`이 없고 hook·CI 파일도 bandit을 부르지 않으면) 위치가 없는 결과까지 모든 bandit 결과가 `extra_check`다. 테스트·예제·fixture 경로의 bandit 설정은 시험 자료라 저장소의 실행을 설정하지 않는다. 위치가 없는 결과는 루트의 설정으로 판단한다. 기준선에서 판정한 bandit 결과 45건 중 알 가치가 있는 것은 0건이었고 여섯 프로젝트 어느 것도 bandit을 쓰지 않았으며, bandit이 `MEDIUM`·`MEDIUM`으로 낸 `B608`은 판정한 3건이 모두 틀렸고 한 프로젝트의 기본 목록에 판정하지 않은 61건이 더 있었다. 규칙을 하나씩 오탐 목록에 넣는 대신 저장소의 선택을 따른다. 저장소가 bandit을 쓰면 결과마다 bandit의 확신도를 관찰에 남기고, 등급이나 확신도가 `LOW`이면 `tool_low_severity`다. CODEYE가 정하는 심각도는 bandit 자신의 등급을 넘지 않는다(표의 `GradeCaps`). 판정한 기본 목록에서 bandit이 `MEDIUM`으로 낸 `B608`을 계열 등급 high로 올린 4건이 모두 틀렸다. 도구가 결과마다 매긴 등급보다 높게 볼 근거가 CODEYE에는 없다.
+  - **오탐 목록**(`NoisyRules`)은 짧게 둔다. 규칙의 설계 때문에 기본 목록에서 틀린 결과가 맞은 결과보다 훨씬 많다고 잰 규칙만 넣고, 항목마다 이유와 측정을 [기본 목록과 참고](REPORT.md#기본-목록과-참고)에 적는다. 기본 목록을 다시 잴 때마다 목록을 다시 본다. 지금은 ESLint `no-control-regex` 하나다(판정 7건 모두 틀림. 제어 문자를 찾는 정규식은 대개 일부러 쓴다). ruff `B023`은 저장소가 flake8-bugbear를 켜지 않았으면 이미 `extra_check`·`repository_turned_off`라 넣지 않는다.
+- 근거:
+  - 규칙은 구조만 본다(경로, 분석기·규칙 ID, 도구 자신의 등급, 저장소가 그 규칙을 켰는지). 표본에 맞춰 규칙 하나하나를 고르지 않았다. 표본에 맞춘 규칙은 다음 저장소에서 틀린다.
+  - 저장소가 끈 규칙과 저장소가 돌리지 않는 검사는 그 저장소의 관리자가 이미 내린 선택이다. CODEYE가 더 많은 검사를 돌리는 것은 좋지만 그 결과를 첫 화면에서 같은 무게로 세면 저장소의 선택과 다투게 된다.
+  - 지시서의 경로 정의(테스트를 포함)를 용어 제안서의 "예제·외부·생성 파일"(테스트 제외)보다 앞에 둔다. 판정한 표본에서 테스트 파일의 정적 분석 진단은 손볼 가치가 거의 없었다.
+  - 오탐 목록은 구조 규칙의 예외다. 넣는 기준을 "규칙의 설계 때문에 많이 틀린다는 측정"으로 좁히고 측정마다 다시 보므로, 한 저장소의 사정에 맞춘 목록으로 자라지 않는다. 명확한 근거가 없는 규칙(SQL 문자열 조립, 반복문 변수 캡처의 일부 등)은 넣지 않는다.
+- 대안:
+  - 규칙별 허용 목록: 표본에 맞추게 되고 다른 저장소에서 근거가 없다.
+  - 틀림이 많은 규칙을 모두 오탐 목록에 넣는 안: 측정 표본이 작은 규칙까지 들어가 실제 결함을 접게 된다.
+  - `record.PathClass`를 넓히는 안: 검증 대상과 기본 심각도가 함께 바뀌고 이전 리비전의 출력 고정이 깨진다.
+  - ESLint 설정을 실행해 규칙을 읽는 안: 대상 저장소의 코드를 실행하게 된다.
+- 한계:
+  - 구조 규칙과 짧은 오탐 목록만으로는 정적 분석 기본 목록의 틀림을 10% 아래로, 알 가치를 50% 위로 올리지 못할 수 있다. 남는 결과의 다수는 틀리지는 않지만 손볼 가치가 작은 것이다. 측정값과 기준을 막는 규칙은 [평가 결과](EVALUATION-RESULTS.md)에 있다.
+  - ruff의 `per-file-ignores`, ESLint 규칙 설정, gitleaks 값 조건은 읽지 않는다. 그 결과는 기본 목록에 남을 수 있다.
+  - `#[cfg(test)]` 모듈처럼 제품 파일 안의 테스트 코드는 경로로 알 수 없다.
+- 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)
+**A144 — 첫 화면은 영역별 기본 목록의 수를 한 번 세어 저장하고, 모든 출력이 그 수를 쓴다.** (기록 2026-12-14) REQ-012/013/015와 TC-1245·TC-1248~TC-1252·TC-1256~TC-1261에 대해 다음을 확정한다.
+- 결정:
+  - 생성기 36은 등급을 매긴 뒤 `summary.areas`(정적 분석·구조·중복·비밀정보·AI 코드 검토, 참고와 이유별·영역별 수, 분석 공백 수)를 한 번 센다. 웹 화면, 내보낸 HTML·Markdown, PR 결과 댓글이 이 수를 그대로 쓴다. 읽기 검증은 저장된 등급과 공백으로 다시 세어 같은지만 본다(A107의 "자기 목록을 세는 수").
+  - **영역마다 수 하나.** 제목 옆 칸, 왼쪽 목록, 주요 분석 결과 표(영역마다 한 줄), 각 절의 첫 줄이 같은 기본 목록 수를 보인다. 참고 수는 절의 두 번째 수("기본 목록 N건 · 참고 M건")로만 나온다. 같은 영역을 다른 기준으로 센 수(작업 수, 원본 진단 수, 측정 수, 탐지 총수, 도구 진단 총수)는 첫 화면과 절 머리에 두지 않는다. 도구가 낸 원본 기록은 정적 분석 절의 접힌 줄 하나다.
+  - **분석 공백 수 하나**(`gaps`): AI 검토가 실행되지 않은 실행에서 그 사실만 말하는 공백(AI 코드 검토 절의 공백, `model_not_performed`, `overlap_not_assessed`)을 뺀 수다. 그 사실은 AI 칸과 절이 한 번 말하고, 뺀 공백은 공백 절에 따로 접는다. PR 결과 댓글의 공백 목록도 같은 공백만 나열한다.
+  - **실행하지 않은 AI 코드 검토**는 칸과 목록에서 0이 아니라 "—"이고, 절은 "실행 안 함" 한 줄이다. 0은 "검토해서 없었다"로 읽히기 때문이다.
+  - **먼저 확인할 항목**은 모든 영역의 기본 목록에서 고른다: 도구 결과와 확인된 AI 항목(재현됨·문제 의심), 심각도 `info` 제외, 심각도와 판단 순, 도구·규칙마다 하나, 10건까지. AI 검토에 대한 문장은 열기에 두지 않는다. 도구 진단 접기는 AI 검토가 진단을 분류한 실행에만 남는다(분류와 이유를 보이는 자리다). 목록이 있으면 결론은 "확인할 항목 없음"이 될 수 없다. PR 줄 댓글은 목록의 AI 항목만 싣는다(도구 결과는 이미 도구가 보고한 자리에 있다).
+  - **같은 진단 묶기**: 발견 목록의 기본 목록에서 도구·규칙·메시지가 같은 도구 결과는 한 줄로 묶고 위치를 펼쳐 보인다. 목록 머리는 결과 수와 줄 수를 함께 적는다. 영역별 수와 품질 기준([평가 결과](EVALUATION-RESULTS.md))은 줄이 아니라 결과를 센다.
+  - 좁은 화면(66rem 미만)의 한 열은 먼저 확인할 항목을 발견 목록보다 앞에 둔다. A132는 발견 목록을 먼저 두었지만, 먼저 확인할 항목이 모든 영역에서 고른 10건 이내의 목록이 된 뒤로는 그것이 휴대폰에서도 첫 할 일이다.
+  - 정적 분석 규칙 표와 비밀정보 탐지 표는 기본 목록과 참고를 나눈다. 참고 탐지는 이유별로 접는다. 이것은 **표시**만 바꾼다. 모델 입력의 비밀값 선별과 보류는 등급을 읽지 않는다.
+  - 참고는 한 줄로 접는다("참고 N", 펼치면 이유별 수). 발견 목록은 기본 목록만 펼치고 참고를 이유별로, 판정으로 숨긴 발견을 따로 접는다. AI 표시와 AI 판단 칩은 AI 항목에만 붙는다.
+  - 이름 때문에 스냅샷에서 빠진 파일은 비밀정보 envelope의 `secret_named_files`(A159)로 보인다. 탐지된 파일의 보고는 `secrets.withheld_detections`(규칙과 줄, 값 없음)로 보통의 비밀정보 탐지처럼 기본 목록에 세고, 검사하지 못한 파일만 `secrets.not_scanned_files`로 비밀정보 절의 한 줄(개수와 경로)이 된다. 목록이 없는 실행에서는 빠진 경로 전부가 검사 밖이다.
+  - 먼저 확인할 항목에서 뺀 심각도 `info`의 수는 메모 `actions_info`로 적는다. 테스트·예제 코드의 항목은 참고라 들어가지 않는다. 정보 등급인지는 저장된 심각도로 정한다. 모델이 쓴 "영향 없음" 같은 서술은 보지 않는다(AGENTS: 상태·통계는 구조화 데이터에서).
+- 근거: 같은 수를 출력마다 다시 세면 규칙이 바뀔 때 화면·내보내기·댓글이 서로 달라진다. 저장한 수는 그 리비전의 사실로 남는다. 한 영역이 자리마다 다른 수(예: 정적 분석 79·116/170·1,811·2,710)를 보이면 읽는 사람은 어느 것이 손볼 수인지 알 수 없다. AI 검토 없이 쓰는 사용자에게 열기의 AI 문장과 AI 때문의 공백은 손볼 것 없는 줄을 늘릴 뿐이다.
+- 대안:
+  - 첫 화면에 기본 목록 합계 하나만 두는 안은 영역별 품질이 다른 것을 가린다(정적 분석과 구조의 판정 결과가 크게 다르다).
+  - 자리마다 다른 수를 두고 이름으로 구별하는 안: 이름을 읽고 비교해야 해서 쉬운 사용과 어긋난다.
+  - 먼저 확인할 항목을 AI 항목만으로 두는 안: AI 검토 없이 쓰면 열기가 늘 비어 도구 결과가 보이지 않는다.
+- 한계:
+  - 발견 목록의 묶인 줄 수와 영역 수는 다르다(줄은 같은 진단을 합친 것이다). 머리가 둘을 함께 적는다.
+  - 구조 영역의 의존 순환은 정적 분석 절의 의존 규칙 도구 결과로 나온다. 구조 수에 세지만 구조·중복 절에는 없다.
+  - 생성기 35까지의 리비전은 저장한 수와 이전 배치로 읽는다. 화면 스타일만 달라져 고정한 HTML 출력 digest를 다시 잡았다.
+**A145 — 보고서의 이름을 쉬운 말로 바꾼다.** (기록 2026-12-14) REQ-012, NFR-007과 TC-1253에 대해 다음을 확정한다. AI 판단은 재현됨·문제 의심·판단 보류·문제 아님·미검토, 사람의 기록은 판정(오탐·위험 수용·수정함·다시 열기), 실행의 결론은 결론: 확인할 항목 있음·확인할 항목 없음·보류로 부른다. 조치 항목은 먼저 확인할 항목, 원시 진단은 도구 진단, 인용한 근거는 근거 코드, 모델 후보는 AI 후보가 된다. 읽는 법은 네 문장이고 수정 요청문과 댓글의 단서 문장("모델의 확신은 측정한 정확도가 아닙니다" 등)은 뺐다.
+- 근거: "판정"이 AI 열·사람 기록·품질 판정에 함께 쓰여 한 낱말이 세 개념을 가리켰다. "근거 있음"과 "조치"는 확정으로 읽혔다. "문제 의심"은 측정된 정확도에 맞는 겸손한 낱말이다. 모델의 확신을 정확도로 표현하지 않는다는 규칙은 숫자를 싣지 않는 것으로 지킨다.
+- 범위: 화면 이름표(웹 locale, Go 이름표, 코드 문구 목록, 읽는 법)는 이전 리비전에도 바로 적용된다. 저장된 문장(발견의 고정 문장, 심각도 사유, 작업 제목)은 바꾸지 않았다. 바꾸려면 생성기 판을 올리고 코드 미포함 내보내기의 고정 문장 목록과 함께 다뤄야 한다.
+- 한계: 용어 제안서의 나머지(절 리드, 빈 상태 문장, 이유 코드 꼬리표, 실행 화면 문장)는 남았다.
+**A161 — 생성기 37부터 결함이 아니라 코드를 쓰는 방식에 관한 정적 분석 결과는 도구 자신의 분류로 참고 "코드 정리"(`tidy_up`)에 접는다.** (기록 2026-12-15) REQ-007/012/013, NFR-006과 TC-1376~TC-1378·TC-1382에 대해 다음을 확정한다. [A143](DECISIONS.md)의 기본 목록을 다시 쟀을 때 정적 분석 기본 목록의 틀림은 4.3%로 기준(10% 이하)을 채웠지만 알 가치가 있는 것은 15%로 기준(절반 이상)에 못 미쳤다. 남은 결과의 대부분은 옳지만 관리자가 손대지 않을 정리 항목(쓰지 않는 변수, 불필요한 이스케이프, `prefer-const`, 서식, 문서 링크)이었다([평가 결과](EVALUATION-RESULTS.md#기본-목록과-참고로-나눈-뒤)). 오탐을 더 거르는 것으로는 이 비율이 오르지 않는다.
+- 결정:
+  - 정적 분석 결과의 등급에 마지막 규칙 하나를 더한다. 다른 참고 이유(테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음)가 맞지 않는 결과 가운데 코드 정리인 것은 참고 `tidy_up`이다. 화면 이름은 "코드 정리"다.
+  - 코드 정리는 두 층으로 정한다. 첫째, 도구 자신이 규칙에 붙인 분류: ESLint 규칙의 `meta.type`이 `suggestion`·`layout`, Clippy lint 묶음 `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 실행 오류 제외), gofmt와 rustdoc 전체. 둘째, 모든 도구의 쓰지 않는 지역 변수·인자·import(ESLint `no-unused-vars` 두 규칙, ruff `F401`·`F841`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133` 계열, pyright `reportUnusedImport`·`reportUnusedVariable`). 도구마다 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리)에 있다.
+  - 쓰지 않는 **코드**는 기본 목록에 남는다: Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`. 덮어써 읽지 않는 값(Staticcheck `SA4006`, rustc `unused_assignments`, ESLint `no-useless-assignment`)도 남는다.
+  - 도구의 분류를 따르고 CODEYE의 분석기 심각도 표는 이 구분을 바꾸지 않는다. 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`, ruff `E711`·`E722`·`F842`, tsc `TS6199`, clippy `mut_mutex_lock`도 코드 정리다. 예외는 보안 규칙 하나다: 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙과 보안 범주(`security`)의 도구 발견에 묶인 결과는 코드 정리가 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다. 표에 없는 규칙은 남는다.
+  - 도구의 분류는 그 판에 고정한 표로 읽는다. ESLint는 관리 선택이 켜는 규칙 93개의 `meta.type`을 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽은 표(`eslint.RuleTypes`)이고 실제 도구 시험이 설치된 규칙과 대조한다. Clippy는 clippy 0.1.99의 `clippy-driver -W help`가 보이는 묶음이다. 등급은 보고서 생성기가 정하므로 노드의 도구가 아니라 생성기의 표를 읽는다.
+  - 생성기를 37로 올린다. 생성기 36까지의 리비전은 저장한 등급 그대로 읽고, `tidy_up`이 있는 생성기 36 리비전은 읽기 검증이 거부한다. 아무것도 지우지 않는다.
+- 근거:
+  - 규칙은 도구가 스스로 정한 분류와 구조 규칙(쓰지 않는 지역 이름)만 본다. 판정한 표본의 규칙을 하나씩 고르지 않았다. 그래서 판정이 사소함이었던 `no-useless-assignment`, `no-irregular-whitespace`, `SA4017`은 도구가 problem·버그로 분류해 기본 목록에 남는다.
+  - 도구의 분류는 그 도구의 관리자가 규칙마다 정한 것이고 판이 바뀔 때 함께 바뀐다. 판을 고정한 표와 대조 시험이 그 변화를 드러낸다.
+  - 심각도 표로 도구의 분류를 넘지 않는 것은 bandit의 등급을 CODEYE 표가 넘지 않는 것([A143](DECISIONS.md))과 같은 원칙이다. 표는 심각도를 위해 만든 것이고 규칙 ID와 접두사 패턴이 섞여 있어, 그것으로 예외를 만들면 도구가 정리로 분류한 규칙이 패턴 하나로 다시 남는다.
+  - 보안 규칙만 예외로 둔다. 코드 정리는 위생이고, 보안 규칙은 도구가 무엇으로 부르든 위생이 아니다. ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `meta.type: suggestion`으로 분류하므로 예외가 없으면 eval 결과가 "코드 정리"로 접힌다.
+- 대안:
+  - CODEYE의 심각도 계열만으로 정하는 안: 계열 표는 심각도를 위해 만든 것이고 계열이 없는 규칙이 많다. 도구 자신의 분류가 더 넓고 판마다 검증된다.
+  - 심각도 표가 중간 이상 계열에 둔 규칙을 모두 남기는 안: 처음 측정한 빌드가 이 예외를 두었지만 예외 처리·스타일 계열의 정리 결과까지 남기고, 접두사 패턴 때문에 쓰지 않는 이름(`F842`, `TS6199`)이 문서와 달리 남았다. 보안 계열만 남기는 좁은 예외로 바꿨다.
+  - 규칙마다 판정한 표본으로 정하는 안: 표본에 맞추게 되고 다른 저장소에서 근거가 없다([A143](DECISIONS.md)과 같다).
+  - 쓰지 않는 지역 이름을 기본 목록에 남기는 안: 기준선과 재측정에서 대부분 사소했다. 다만 ESLint는 쓰지 않는 함수 선언과 변수를 가르지 않아 숨은 죽은 코드도 함께 접힌다. 그 영향은 코드 정리 표본의 판정으로 잰다([평가 결과](EVALUATION-RESULTS.md)).
+- 한계:
+  - 도구의 분류는 결함 여부의 측정이 아니다. `suggestion`인 `@typescript-eslint/no-base-to-string`처럼 결함을 가리킬 수 있는 규칙도 접힌다.
+  - 다른 판의 ESLint·Clippy가 새로 낸 규칙은 표에 없어 기본 목록에 남는다. 도구를 올리면 표를 다시 읽는다.
+  - ruff의 pycodestyle 밖 스타일 linter(isort, pydocstyle 등)는 저장소가 켰을 때만 나오며 기본 목록에 남는다.
+- 자세한 동작: [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리) · [기본 목록과 참고](REPORT.md#기본-목록과-참고)
+**A164 — 절 리드·빈 상태·이유 문구·실행 화면은 화면이 보이는 사실 하나를 짧게 말하고, 상태는 낱말 하나로 구별한다(A145를 잇는다).** (기록 2026-12-15) REQ-012, NFR-007과 TC-1396~1398에 대해 다음을 확정한다. 소유자는 CODEYE를 정적 분석·구조·중복·비밀정보·AI 코드 검토를 나란히 둔 일반 분석 플랫폼으로 보고, 문구는 짧은 일상어로, 부정형 이름과 덧붙인 단서 문장 없이 쓰라고 정했다.
+
+- 이유 문구(코드 문구 목록): 괄호 꼬리표 130여 가지를 상태 낱말 하나로 모은다. 낱말은 참고·실패·시간 초과·미지원·미실행·취소·정책 제외·설정 오류·미확인·미검토·일부만 검토·분석 공백(그리고 원문 없음·찾지 못함·제외·보류)이다. "결함 아님"·"0건 통과 아님"·"AI 검토 성공으로 세지 않음"은 뺀다. 80자를 넘던 문구는 한두 문장으로 줄였고, 운영자가 행동해야 하는 설정 키(`agent.model.timeout_seconds` 등)는 남겼다.
+- 절 리드는 한 문장만 둔다("도구별 결과와 위치입니다.").
+- 빈 상태: 도구 결과가 없다는 문장은 그 검사의 작업 상태로 고른다. 실행이 만들지 않은 깨끗한 결과를 말하지 않기 위해서다. 단서 문장을 덧붙이지 않는다.
+  - 모든 작업이 끝났으면 그대로 쓴다("찾은 비밀정보가 없습니다.").
+  - 일부만 끝났으면 검사한 범위로 한정한다("검사한 범위에서 찾은 비밀정보가 없습니다.").
+  - 하나도 끝나지 않았으면 상태를 말한다. 진행 중·실패·취소·미지원·미실행 순으로 앞선 것 하나를 쓴다("검사 중입니다.", "검사하지 못했습니다.", "검사를 취소했습니다.", "이 검사는 지원하지 않습니다.", "검사하지 않았습니다.").
+  - 끝난 작업은 성공했고 결과가 보고서에 들어온 작업이다. 성공했지만 결과가 들어오지 않은 작업은 실패로 센다. 작업이 없으면 미실행이다.
+  - 적용하는 곳: 비밀정보 절, 정적 분석의 기본 목록과 발견 목록, 먼저 확인할 항목(모든 분석 작업과 요청된 AI 코드 검토), PR 댓글의 "변경 부분에서는 … 나오지 않았습니다", 이전 평면 배치의 발견·진단. AI 코드 검토 발견이 없다는 문장은 AI 검토 상태(일부만 받음·하지 못함·요청하지 않음)로 고른다. 구조·중복은 도구별 줄이 결과를 받은 도구에만 "기준에 해당하는 항목 없음"을 쓰므로 이미 이 규칙을 따른다.
+  - 화면, 내보낸 Markdown·HTML, PR 댓글이 같은 규칙을 쓴다(`internal/report/check_coverage.go`, `web/src/checkCoverage.ts`). 저장된 작업 상태에서 고르는 표시 규칙이라 이전 리비전에도 적용된다.
+- 낱말: "조치"는 먼저 확인할 항목, "부차 경로"는 테스트·예제 코드, "반증 검토"는 검증, 화면의 "모델에 보낸"은 "AI에 보낸"으로 바꾼다. 사람의 기록에만 쓰는 "판정"을 환경 결과 문장에서 뺐다. PR 댓글의 심각도 "치명"을 보고서와 같은 "매우 높음"으로 맞췄다.
+- 실행 화면: 단계 상태는 계획 중·작업 없음·일부만 완료·단계 기록 없음, 목록은 "분석 기록 없음"·"시작 전"이다. 진행 문장은 지금 하는 일 하나만 말하고 내부 동작(분석 에이전트가 요청을 받기를 기다림, 가중치, 프로세스 확인 절차)은 세부 정보에만 둔다.
+- 도구 화면의 "이 검사의 0건은 통과가 아닙니다."와 공백 링크의 "0건은 통과가 아님"을 뺀다. 상태 "✕ 없음"·"미지원"과 "분석 공백 보기"가 같은 사실을 말한다. 실패·미지원·미실행·건너뜀을 구별하라는 규칙은 부정형 문장 대신 상태 낱말이 지킨다.
+- 상태 낱말은 작업 상태와 맞춘다. 저장소 코드 실행이 꺼졌거나 허용되지 않은 작업은 미지원, 할 일이 없어 건너뛴 AI 역할은 건너뜀이다. 두 맥락에서 상태가 다른 `dependency_unavailable`은 낱말을 붙이지 않는다. 이유 문구의 "분석 공백"은 분석 공백 절과 같은 뜻(그 범위를 분석하지 못했거나 일부만 분석함)이라 같은 낱말을 쓴다.
+- 범위: 모두 표시 문구라 이전 리비전에도 바로 적용된다. 웹 locale과 Go 이름표의 같은 문구(분석 공백 이름 등)를 맞췄고, 이전 생성기 리비전의 고정 출력 digest를 다시 잡았다.
+- 저장 문장: 생성기가 보고서에 저장하는 고정 문장도 같은 방식으로 줄인다. 생성기 37 리비전부터 적용하고, 생성기 판은 다시 올리지 않는다(생성기 37은 아직 배포되지 않았다). 이전 리비전은 저장된 문장 그대로 보인다.
+  - 도구 진단 발견: "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed)."는 "도구가 보고한 진단입니다.", "도구 출력 스트림의 원시 진단입니다. 위치는 …로 지정합니다."는 "도구 출력에서 읽은 진단입니다."가 된다. 한계 두 문장은 "사람이나 AI가 검토하지 않았습니다.", "실행으로 재현하지 않았습니다."다. 검토 상태는 검증 상태 이름표(미검토)가 말한다.
+  - 기본 심각도 근거는 어느 표로 정했는지만 말한다("'…'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표로 정했습니다."). "구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다." 같은 덧붙인 문장을 뺀다.
+  - 로컬 경로 스냅샷 설명은 "로컬 경로를 복사해 고정한 스냅샷입니다. 복사하는 동안 파일이 바뀌지 않았는지 전후를 비교했습니다."다.
+  - 생성기 29~36이 저장한 문장은 `earlierTemplates`와 `severity.EarlierReasons`에 남겨 그 리비전의 코드 미포함 내보내기가 그대로 보인다.
+- 한계: 복구 확인 화면(recovery_required)과 운영자 확인 기록의 긴 설명, 프로젝트 설정 이름 "소스를 모델에 보냄", 계정·관리·프로젝트 설정 화면의 문구, 이전 평면 배치 보고서(`render.go`)의 고정 문구, 구조·중복 절 리드가 측정하지 않은 실행에도 보이는 점은 그대로 두었다.
+**A165 — 생성기 36 이상 리비전은 실제로 보낸 모델 호출만 호출로 세고 보이며, 비밀정보 절은 소스를 모델에 보낸 실행에만 AI 입력을 말한다(A144·A164를 잇는다).** (기록 2026-12-16) REQ-012/015, NFR-007과 TC-1399~TC-1403에 대해 다음을 확정한다. 모델 없이 돌린 출시 후보 실행의 보고서가 "모델 호출 4회 / 상한 99회", 수백만 바이트의 요청 크기, "AI에 보내기 전에 검사했고 뺀 파일은 없습니다."를 보였다. 호출 기록은 `model_not_configured` 결과에 모델과 요청 digest가 비어 있었다. 보내지 않은 요청이었다.
+- 결정:
+  - 요청 digest(`request_sha256`)가 있는 호출만 보낸 호출이다. AI 절의 호출 줄, 분석 종류별 상태 표의 모델 호출 수, 모듈별 검토 장부의 호출 수는 보낸 호출을 세고, 보낸 호출이 없으면 요청 크기를 보이지 않는다. 실행 기록은 보내지 않은 기록을 "보내지 않은 요청"으로 적는다.
+  - 비밀정보 절의 AI 입력 문장은 AI 검토가 실행됐거나 보낸 호출이 있는 실행, 그리고 모델이 있는 검토를 탐지 실패가 막은 실행에만 보인다.
+  - 표시 규칙이다. 저장된 `code_review.calls`·`request_bytes`, 장부의 `calls_used`·`request_bytes_sent`는 그대로이고 뜻(기록의 수와 합)도 같다. 생성기 판은 그대로다.
+- 근거: 보내지 않은 요청을 호출로 세면 AI 없이 쓴 실행이 AI를 쓴 것처럼 읽힌다. 저장 값의 뜻을 바꾸면 이미 저장된 생성기 37 리비전의 읽기 검증과 문서의 정의가 함께 바뀌어야 한다. 화면은 저장된 호출 기록의 digest로 정확히 셀 수 있다.
+- 대안: 생성기 37에서 저장 값을 보낸 호출만 세도록 바꾸는 안은 저장 값의 뜻을 바꾸고 이미 만든 리비전과 맞지 않는다.
+- 한계: 일부만 보낸 실행의 요청 크기 합계는 저장된 합(보내지 않은 기록의 크기 포함)을 그대로 보인다. 지금 워커는 모델이 없을 때 호출을 모두 보내지 않으므로 이 경우는 공급자 실패 뒤의 기록뿐이고, 그 기록의 크기는 워커가 0으로 남긴다. 워커가 모델이 없을 때도 호출 상한 칸을 쓰는 점(장부의 `calls_used`, 상한 때문에 실행하지 못한 구간)은 바꾸지 않았다. 생성기 35까지의 리비전은 이전 출력 그대로다.
+**A166 — 공백 종류는 모두 한국어 이름을 갖고, toolchain 공백 줄은 두 Go 판을 적는다(생성기 38).** (기록 2026-12-17) REQ-007/012/013, NFR-007과 TC-1410~TC-1414에 대해 다음을 확정한다. 출시 직후 실행의 Markdown 공백 표가 `compiler_version_differs`를 이름 대신 코드로 보였고, Go 모듈의 `go` 줄이 노드의 Go보다 높아 끝난 작업의 공백 줄은 무엇을 올려야 하는지 말하지 않았다.
+- 결정:
+  - 공백 코드의 한국어 이름은 Go 라벨(`gap.<코드>`)과 화면 `gapLabels`에 둔다. 빌더 소스에서 낼 수 있는 코드를 읽어 이름이 없으면 실패하는 시험을 둔다. 컴파일러 판 공백 줄은 이름 "저장소와 다른 컴파일러 판"과 사유 "저장소는 TypeScript 5.9, 검사는 6.0"을 쓴다. 저장 값은 그대로다.
+  - `toolchain_unavailable`로 끝난 go vet·Staticcheck 작업이 남긴 go 명령 오류에서 요구 판과 실행 판을 읽어 공백 항목의 `toolchain`(`required`, `node`)에 싣는다. 이 필드는 생성기 38부터이고 검증이 이전 리비전과 판이 아닌 값을 거부한다. 사유 칸은 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"다. 두 판을 읽지 못하면 이전 문장이다.
+  - 노드가 보내는 문서는 바뀌지 않는다. go vet 문서(`DisallowUnknownFields`)는 새 필드를 거부하는 이전 컨트롤러가 있어 필드를 더하지 않고, 이미 `stderr_failures`·`tool_errors`에 기록된 오류 문장을 컨트롤러가 읽는다. `GOTOOLCHAIN=local`은 그대로이고 toolchain을 내려받지 않는다.
+- 근거: 코드가 낱말 자리에 보이는 줄은 읽는 사람이 뜻을 알 수 없다. 두 판이 이미 기록에 있으니 새 노드 필드 없이 컨트롤러가 읽는 편이 이전 컨트롤러·노드 조합을 깨지 않는다.
+- 대안: 노드가 envelope 속성에 판을 적는 안은 go vet 문서에 속성 칸이 없어 문서 형식을 바꿔야 하고 이전 컨트롤러가 거부한다.
+- 한계: 의존성 받기(`deps.go`)는 기록에 판을 남기지 않고(사유 코드만 남는다), 그 기록의 한계 칸은 코드 형식이 판의 점을 허용하지 않아 이전 문장이다. errcheck는 이 사유로 끝나지 않는다(`errcheck_packages_unavailable`). Rust toolchain 사유는 같은 오류 문장이 없어 이전 문장이다.
+**A177 — 기본 목록은 저장소의 lint 설정이 실제로 켠 검사를 따른다. 설정 파일이 있다는 것만으로는 부족하다(A143을 좁힌다).** (기록 2026-12-18) REQ-007/012/013과 TC-1476~TC-1485에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 정적 분석 기본 목록이 22건(2026-12-15)에서 253건(2026-12-18)으로 늘었다. 두 프로젝트가 그 사이 작은 lint 설정을 더했고, CODEYE는 "설정이 있다"를 "저장소가 이 검사를 돌린다"로 읽었다. 한 프로젝트는 type-checked 규칙이 없는 ESLint 설정을 더해 type-aware ESLint 결과 40건이, 다른 프로젝트는 `tseslint.configs.recommended`(type-checked가 아님)로 12건이 기본 목록에 올랐다. 그 프로젝트는 `[tool.mypy]`에 `disable_error_code = ["var-annotated"]`를 두었는데 mypy 결과 169건이 기본 목록에 올랐다. lint를 쓰기 시작한 프로젝트의 첫 화면이 더 나빠졌다.
+- 사실(mypy 2.4.1, 같은 방식으로 받은 의존성, 같은 파일 목록): 저장소 설정으로 돌린 mypy는 오류 37건, CODEYE의 선택은 444건을 냈다. 저장소 쪽에만 있는 결과는 없었다. 차이 407건은 저장소가 끈 `var-annotated` 116건, 저장소가 켠 `ignore_missing_imports`로 빠지는 import 오류 30건(CODEYE는 이것을 결과가 아니라 공백으로 센다), 그리고 CODEYE의 `--check-untyped-defs`로만 나온 261건이다. 기본 목록의 169건은 `var-annotated` 98, `--check-untyped-defs`로만 나온 것 64, 저장소 자신의 mypy도 내는 것 7이다.
+- 결정:
+  - **설정 기록의 옵션 판.** 워커는 설정 기록(`tool_settings`)에 판 `edition: 2`를 적고 다음을 더 읽는다. 여전히 실행하지 않고 자료로만 읽는다(A25·A26).
+    - ESLint: 설정 글에서 주석을 뺀 뒤 type-checked 규칙의 표지를 찾는다. 표지는 parser의 타입 정보(`parserOptions.project`, `projectService`)와 type-checked preset의 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, 이전 형식의 `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. 타입 정보 없이는 type-checked 규칙이 돌지 않는다. `disableTypeChecked`와 `recommended`는 표지가 아니다. 표지가 있으면 `options: ["type_checked"]`다.
+    - mypy: mypy가 읽는 네 파일(`mypy.ini`·`.mypy.ini`·`pyproject.toml`·`setup.cfg`)의 전역 절에서 `disable_error_code`(끈 코드), `check_untyped_defs`·`strict`(`strict`는 같은 절이 `check_untyped_defs = false`를 두지 않으면 켬), `ignore_errors`를, 모듈별 절(`[mypy-…]`, `[[tool.mypy.overrides]]`, 인라인 `overrides`)에서 같은 값과 모듈 패턴을 읽는다.
+    - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`으로 둔 `report…` 규칙(끈 규칙). `pyrightconfig.json`은 pyright처럼 주석과 끝 쉼표를 허용해 읽는다.
+    - 한 도구의 옵션을 읽지 못해도 같은 파일의 다른 도구 설정은 남는다. mypy 옵션(값의 종류가 틀림, 한도를 넘음)이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]` 하나를 가진 설정이 된다. 이 값은 옵션 판의 mypy·pyright에만 있고 다른 칸과 함께 쓰지 않는다. 파일 전체를 읽지 못하는 경우(TOML·JSON 문법 오류, ruff 규칙 목록의 값이 목록이 아님 등)는 이전처럼 `unread`에 남는다.
+  - **mypy의 추가 검사 사실.** 옵션 판을 받은 작업에서 저장소의 mypy 설정이 어딘가에서 타입 없는 함수 본문을 검사하지 않으면, mypy 작업은 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행(`mypy.check.typed`)을 한 번 더 한다. 이 실행에 없는 결과는 그 옵션으로만 나온 것이고 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 이 실행은 작업의 남은 시간을 나눠 쓴다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로(결과 manifest의 규칙), 이 실행이 시간 초과나 잘린 출력으로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 그래서 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 오류 코드로 끝나면 표시만 하지 않는다.
+  - **등급(옵션 판의 기록이 있을 때).**
+    - type-aware ESLint: 결과에 적용되는 ESLint 설정 가운데 표지가 있는 것이 있을 때만 기본 목록이다. 없으면 `extra_check`다.
+    - mypy: 그 파일의 mypy 설정(파일 위 가장 가까운 디렉터리에서 mypy가 고르는 순서의 첫 파일)이 그 모듈에서 끄는 코드나 `ignore_errors`면 `repository_turned_off`, `extra_option`이 있고 그 모듈에서 `check_untyped_defs`를 켜지 않았으면 `extra_check`다. 모듈 이름은 설정 디렉터리부터의 점 경로와 그 아래 디렉터리부터의 점 경로를 모두 후보로 본다.
+    - pyright: 가장 가까운 pyright 설정(같은 디렉터리면 `pyrightconfig.json`)이 끈 규칙은 `repository_turned_off`다.
+    - mypy·pyright 설정이 `undecided`면 읽지 못한 파일과 같다. 그 도구의 결과는 설정이 없는 것처럼 `extra_check`이고, 더 먼 설정 파일이 대신하지 않는다.
+    - 새 참고 이유는 없다. 아무것도 지우지 않는다.
+  - **호환.** controller는 작업에 `tool_options: true`를 싣고, 에이전트는 `tool_settings`와 함께 있을 때만 워커에 넘긴다. 워커는 그때만 옵션 판과 `extra_option`을 쓴다. 이전 controller는 두 필드를 엄격히 거부하지만 받지 않는다. 이전 노드의 기록(판 없음)을 받은 새 controller는 A143의 규칙(설정이 있는지)을 그대로 쓴다. 같은 입력이면 같은 보고서이므로 생성기 판(38)은 올리지 않는다. `extra_option`은 생성할 때 등급에만 쓰고 보고서에 저장하지 않는다.
+  - 설정 기록을 읽는 패키지는 그대로 보고서·워커 실행·분석 manifest뿐이다(TC-1247). 워커 실행이 기록에서 "mypy 추가 실행을 할지"라는 값 하나를 정해 분석기에 넘긴다. 분석기의 검사 선택, 비밀값 선별, 후보 검증, 모델 입력은 바뀌지 않는다.
+- 근거:
+  - A143의 원칙(저장소의 선택을 따른다)은 그대로다. 저장소가 무엇을 켰는지 볼 수 있는 곳에서 "설정이 있다"를 그 선택으로 바꿨다.
+  - mypy의 `--check-untyped-defs`로만 나온 결과는 결과만으로 알 수 없다. mypy 자신의 다른 실행으로 가르는 것이 정확하다. mypy의 line coverage 보고서(타입 있는 함수의 줄 목록)로 가르는 안을 다섯 프로젝트에서 재 보았다(이 저장소의 실행은 같은 이름의 모듈 오류로 멈춰 쓸 수 없었다). 두 실행의 차이와 비교해 한 프로젝트에서 2건을 잘못 접고 다른 프로젝트에서 3건을 놓쳐 쓰지 않았다. 옵션을 뺀 실행은 다섯 프로젝트 모두에서 옵션을 켠 실행에 없는 결과를 하나도 내지 않아 차집합이 깨끗하다.
+  - 재생(아래 측정)에서 저장소의 mypy가 내는 7건은 그대로 남았고, 옮겨진 결과에서 고를 만한 결함은 찾지 못했다.
+- 대안:
+  - mypy를 저장소 설정으로 돌리는 안: 설정 파일이 plugin을 불러 저장소 코드를 실행할 수 있다(A26).
+  - 저장소 설정을 CODEYE의 설정으로 옮겨 두 번째 실행에 쓰는 안: 모듈별 절과 우선순위를 mypy가 직접 적용해 더 정확하지만, 옮길 키의 목록과 검증이 커진다. 지금 차이의 대부분은 `--check-untyped-defs`와 끈 코드라 작은 방법을 골랐다.
+  - ESLint 설정을 실행해 켠 규칙을 읽는 안: 대상 저장소의 코드를 실행하게 된다(A143과 같다).
+- 한계:
+  - 타입 정보를 쓰지 않는 ESLint 규칙(`javascript.eslint`)은 이 결정의 대상이 아니다. ESLint를 쓰지 않는 저장소나 그 규칙을 켜지 않은 저장소에서도 CODEYE가 고른 규칙의 결과가 기본 목록에 나온다. 여섯 프로젝트의 재실행에서 기본 목록 39건 가운데 22건이 그런 결과였다.
+  - ESLint 설정이 공유 설정 패키지(`eslint-config-…`)를 불러 그 안에서 type-checked 규칙과 타입 정보를 켜면 글에서 보이지 않는다. 그 저장소의 type-aware 결과는 `extra_check`로 접힌다. 접힐 뿐 지우지 않는다.
+  - mypy 모듈 패턴은 파일 경로의 점 경로로 맞추므로 mypy가 실제로 쓰는 모듈 이름과 다를 수 있다. 모듈별 `enable_error_code`가 전역에서 끈 코드를 다시 켜는 것은 읽지 않는다. 저장소가 CODEYE보다 더 엄격하게 켠 옵션(`disallow_untyped_defs`, `warn_return_any` 등)의 결과는 CODEYE의 실행에 없다. `follow_imports`·`python_version`·`plugins` 등 결과를 바꾸는 다른 옵션의 차이는 따르지 않는다.
+  - 설정 글은 분석하는 저장소의 것이라 읽기와 맞추기에 한도를 둔다. mypy 파일 하나의 절·패턴·코드·값 줄이 512개를 넘거나 패턴 하나가 512바이트나 64부분을 넘으면 그 파일의 mypy를 `undecided`로 두고(같은 파일의 다른 도구는 남는다), 모듈 이름이 64부분보다 깊은 파일은 모듈 절을 맞추지 않는다. 읽지 못한 설정 파일을 mypy가 고른 파일보다 먼저 읽을 자리(더 가까운 디렉터리, 같은 디렉터리의 앞 순서)에 있으면 그 파일의 설정도 정하지 않는다. 모두 정할 수 없는 경우라 설정이 없는 것처럼 "추가 검사"로 접힌다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)).
+  - pyright `typeCheckingMode`(basic·standard·strict·off)의 차이와 `executionEnvironments`·`ignore`는 읽지 않는다. 저장소가 basic이어도 CODEYE의 standard 결과는 기본 목록이다.
+  - ESLint 표지 `project:`는 import resolver 설정(`settings['import/resolver'].typescript.project`)에도 맞아, 그런 저장소는 type-checked 규칙을 켜지 않아도 type-aware 결과가 기본 목록에 남는다. 기본 목록에 남기는 쪽으로 틀린다.
+  - mypy 설정이 한도를 넘거나 읽히지 않으면 그 설정 아래의 mypy 결과는 모두 "추가 검사"다.
+  - `pyproject.toml`에서 ruff 규칙 목록의 값이 목록이 아니면 이전처럼 파일 전체를 읽지 않는다. 그러면 같은 파일의 mypy·pyright 설정도 정하지 않는다. 이전 판과 같은 동작이다.
+  - golangci-lint 설정은 여전히 있는지만 본다. 설정이 errcheck를 끄거나(`disable`, `default: none`) 기본 제외 규칙(닫기·출력 함수의 오류)을 두어도 CODEYE의 errcheck 결과는 기본 목록이다. YAML 해석기 없이 이 구조를 안전하게 읽을 수 없어 미뤘다. 측정한 여섯 프로젝트 가운데 golangci 설정을 둔 곳은 없다.
+- 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록) · [측정](EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18)
+**A181 — AI 검토를 요청하지 않은 실행은 요청한 것이 모두 성공하면 `completed`다. 요청했으나 하지 못한 AI 검토는 그대로 `partial`이다(생성기 39).** (기록 2026-12-18) REQ-012/013, REQ-039와 TC-1516~TC-1524에 대해 다음을 확정한다. CODEYE는 일반 분석 플랫폼이고 AI 코드 검토는 그 선택 부분이다(소유자 결정 2026-12-18). 이전에는 AI 검토가 `performed`가 아니면 보고서가 `completed`일 수 없었다. 모델 없이 돌린 소유자 프로젝트 여섯 개는 모두 `partial`·`inconclusive`였고, 원인에는 늘 검토 task 때문의 `required_task_not_succeeded`와 `ai_review_not_performed`가 있었다. 스키마에는 `not_requested`가 있었으나 생성기가 쓰지 않았다.
+- 요청하지 않음과 요청했으나 하지 못함을 가르는 사실:
+  - 요청하지 않음: 노드에 모델이 없음(`model_not_configured`), 소스를 모델에 보내도록 승인하지 않음(`model_source_not_approved`).
+    - `model_source_not_approved`는 프로젝트가 AI 검토를 끈 경우와 노드가 그 소스 root를 허가하지 않은 경우가 같은 사유다. 보고서는 둘을 구별하지 못하고 둘 다 요청하지 않음으로 보인다.
+  - 요청했으나 하지 못함: 모델을 설정했지만 호출할 때 그 설정을 쓸 수 없음, 관리자가 그 사람에게 AI 검토를 제공하지 않음(`model_review_not_offered`), 공급자 실패, 호출 상한, 거절된 출력.
+  - 이전에는 설정한 모델을 쓸 수 없을 때도 호출이 `model_not_configured`로 답했다. 이제 그 경우는 `model_configuration_unusable`이다: 설정 파일을 읽지 못하거나 형식이 틀림, 설정 값 오류, 서비스 설정에 모델이 있는데 풀어내지 못함. 서비스 설정이 등록 모델만 있고 기본 모델을 고르지 않았거나(설정 화면의 "모델 미설정"과 같다) 예산 값만 있으면 모델이 없는 것이다. 새 사유도 `unsupported`이고 요청을 보내지 않으므로 호출 상한에 세지 않는다(A180). 입력이 같은 예약 실행 생략에서는 되풀이되지 않는 사유다.
+- 결정(생성기 39):
+  - 검토 task(`review.scope` 제외, 모델을 부르지 않는다)가 모두 `unsupported`(`model_not_configured`)이거나, `skipped_policy`이면서 사유가 `model_source_not_approved` 또는 그 결과의 생략(`dependency_failed`, `no_review_scope`, `no_documents`, `documents_not_selected`, `no_environment_gap`, `no_tool_observations`, `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_replaced_by_exploration`, 모두 검토 작업이 실제로 남기는 사유다)이고, 그 가운데 하나 이상이 앞의 두 사유이고, 보낸 검토 호출(요청 digest가 있는 호출)이 하나도 없으면 `coverage.ai_review.status`는 `not_requested`이고 사유는 없다. 보낸 호출은 보고서의 `coverage.review_calls`와 그 attempt의 검토 기록(받아들였든 계보 검사로 뺐든)에서 센다. 하나라도 있으면 작업 행이 어떻든 요청한 검토이고 `partial`이다.
+  - 그 실행의 검토 task는 필수 작업으로 세지 않는다. 그 task 때문에 `required_task_not_succeeded`·`ai_review_not_performed`가 남지 않고, 다른 원인이 없으면 `completed`다. task 행의 `required_for_verdict`와 `coverage.ai_review.required_tasks`는 저장된 사실 그대로다.
+  - 결론(`completed` 보고서): 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 없으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단과 문서 대조의 판단 불가는 전과 같이 보류다. `partial` 보고서의 결론 규칙은 바꾸지 않는다(요청한 것의 일부가 빠진 보고서는 전과 같이 보류다).
+  - 종합 주의 항목에 `model_review_not_performed`·`review_scope_not_sent`·`review_primary_not_sent`를 두지 않는다. 화면과 내보내기의 AI 코드 검토 칸("요청하지 않음 · 모델 없음" 또는 "요청하지 않음")과 SARIF 실행 알림 `ai_review_not_requested`(수준 `note`)가 AI 코드 검토가 이번 실행에 없었다고 말한다. 둘 다 상태와 결론을 바꾸지 않는다. 검토 task의 공백은 전과 같이 "AI 코드 검토를 실행하지 않아 생긴 공백 N건" 한 줄 아래에 접힌다.
+  - 실행 비교에서 한쪽이 `not_requested`이면 AI 검토 발견의 차이는 `model_review_not_requested`(해결로 볼 수 없는 이유, 새로 생긴 것의 표시)다. 해결도 악화도 아닌 다른 범위다.
+  - 입력이 같은 예약 실행의 생략(A97): `completed` 보고서는 전부터 그대로 기준이 되므로, 이제 모델 없이 `completed`로 끝난 실행도 기준이 된다. `partial` 보고서에서는 검토 작업 행이 기준을 막았다(`review.verify` 같은 행이 `dependency_failed`로 끝나고 그 사유는 되풀이되지 않는 사유다). 생성기 39 이상의 `not_requested` 보고서에서는 검토 작업 행을 보지 않는다. 그 행은 모델 없음·소스 미승인과 그 결과이고, 생략 키에 attempt의 모델 설정 전체와 프로젝트의 선택이 들어 있어 같은 입력이면 같게 끝난다. 모델을 설정한 뒤의 실행은 키가 달라 생략되지 않는다. 한계 목록의 나머지 코드는 전과 같이 본다(모델 없는 실행의 검토 기록이 남기는 `upstream_documents_failed` 같은 코드는 되풀이되는 사유로 등록돼 있지 않아 지금도 `partial` 보고서를 기준에서 뺀다).
+  - 다른 `partial` 원인은 그대로다: 정적 분석 공백·미계획, 필수 도구 task 미성공, 산출물 누락·거부, 모듈 한도, 정리 미확인, `with-tests`의 테스트 결과.
+  - 검증은 저장 시와 조회 시에 생성기 39 이상 보고서의 `not_requested`가 검토 task 행에서 나오는지, `completed` 보고서의 필수 작업(요청하지 않은 실행의 검토 task 제외)이 모두 성공했는지 다시 본다. 묶음 검사(`scripts/bundle_checks/report.py`)도 같다.
+- 근거:
+  - 상태는 구조화된 사실에서만 정한다. task 행의 상태와 사유가 요청 여부를 말하고, 모델 서술은 쓰지 않는다.
+  - 실패를 성공으로 바꾸지 않는다. 설정한 모델을 쓸 수 없는 것은 요청한 검토의 실패라서 사유를 나눴다. 나누지 않으면 그 실패가 `completed`로 보인다.
+  - 모델 없이 쓰는 사람에게 모든 보고서가 `partial`·보류이면 상태와 결론이 정보를 주지 못한다.
+- 대안:
+  - 계획에서 검토 task를 필수로 두지 않는다: 워커 계약이 바뀌고 옛 노드가 섞이면 같은 상황이 노드마다 달라진다. 보고서가 task 사실로 정하면 한 곳에서 정해진다.
+  - 검토 task 행의 `required_for_verdict`를 고쳐 저장한다: DB 사실과 보고서가 달라진다.
+  - 결론에서 미검토 도구 결과를 계속 보류로 센다: 모델 없는 실행은 도구 결과가 하나라도 있으면 늘 보류가 된다.
+- 한계:
+  - 생성기 38 이하의 리비전은 바꾸지 않고 이전 규칙으로 검증하고 그린다. 이 변경 전에 실행한 run을 다시 게시하면 설정한 모델을 쓸 수 없어 실패한 호출도 `model_not_configured`로 기록돼 있어 요청하지 않음으로 보일 수 있다.
+  - 노드 운영자가 소스 root를 허가하지 않아 막힌 AI 검토도 요청하지 않음으로 보인다(위 `model_source_not_approved`).
+  - 보고서는 게시한 attempt 하나의 산출물만 읽는다(생성기는 다른 attempt의 산출물을 거부한다). 모델이 있는 노드의 attempt 1이 호출을 보내고 lease를 잃은 뒤 모델이 없는 노드의 attempt 2가 `model_not_configured`로 끝나면, attempt 1의 호출은 `coverage.review_calls`에 오르지 않고 보고서는 attempt 2의 사실대로 `not_requested`다. task 행도 attempt 2의 상태다. 보고서가 말하는 범위는 게시한 attempt다.
+  - 모델이 없는 실행의 검토 기록이 남기는 다른 한계 코드(`upstream_documents_failed` 등)는 그대로 한계 목록에 남는다. 상태와 결론은 바꾸지 않는다.
+- 자세한 동작: [상태와 판정](REPORT.md#상태와-판정) · [AI 검토 상태](REPORT.md#ai-검토-상태) · [실패 사유](REVIEW.md#보고서-연결)
+**A187 — 보고서 생성기 40은 직접 검토 세션의 후보를 다시 확인 결과와 함께 AI 코드 검토 발견으로 싣고, 직접 경로의 AI 검토 상태를 세션과 다시 확인의 수로 정한다.** (기록 2026-12-19) REQ-010/012/013, REQ-026/027, NFR-007/008과 TC-1549, TC-1558~TC-1563에 대해 다음을 확정한다.
+- 배경: 생성기 39는 세션 기록을 검증하고 `direct_review_not_shown`만 실었다. 다시 확인(A186)이 후보마다 플랫폼이 정한 결과를 남기므로 보고서가 그것을 보일 수 있다. 상태와 통계는 구조화 데이터에서만 정한다.
+- 결정:
+  - 받은 세션의 후보마다 발견 하나(`review_sc_…`). 같은 후보 ID는 한 발견이고 가장 앞 slot의 글을 쓴다. 범주·심각도는 모델이 제출한 값이며 측정값이 아니다.
+  - `findings[].recheck`에 결과, 실행 수, 반박 근거 줄, 반박한 실행의 질문, 낸 세션을 싣는다. 검증 상태는 `supported`·`refuted`·`inconclusive`는 그대로, 답 없는 slot과 slot 밖은 `unreviewed`다.
+  - 기본 목록은 `supported`(문제 의심)뿐이다. 나머지는 참고 `recheck_refuted`·`recheck_inconclusive`·`recheck_not_done`이다. 지우지 않는다.
+  - `code_review.review_path`, `sessions`, `recheck`, `session_list`, `session_coverage`를 함께 싣는다. 결과별 수의 합은 후보 수, 세션 결과의 합은 계획 수이며, 읽기 검증이 발견과 다시 대조한다. 건너뛴 slot(`no_recheck_candidate`)은 계획이 아니다.
+  - AI 검토 상태: 모든 세션을 받고 계획한 slot이 모두 답했으면 `performed`, 받은 세션이 있으면 `partial`, 없으면 `not_performed`. slot 한도 밖의 후보는 한계이고 상태를 바꾸지 않는다. 보고서 상태와 결론 규칙은 생성기 39 그대로다.
+  - AI가 읽은 범위는 세션 도구 기록(기록이 SHA-256으로 가리킨 artifact)에서 읽는다. 온전하지 않으면 읽지 않은 파일을 말하지 않고 노출 파일 수는 모름이다.
+  - 반박 근거 줄과 세션 후보 위치는 발췌 묶음에 들어간다.
+  - 발견 식별은 후보 ID에서 만들어 실행 사이 비교가 제목과 위치가 같은 후보를 같은 발견으로 본다.
+- 대안:
+  - 기록 없는 후보마다 slot 순서를 다시 계산한다: 워커의 순서 규칙을 보고서에 복제하게 된다. 기록이 없는 slot이 있으면 그 후보들을 `not_rechecked`로 둔다(두 경우 모두 "다시 확인 못 함").
+  - `inconclusive`를 기본 목록에 둔다: 측정 대상(정확도)은 `supported`만이다.
+  - 다시 확인 못 한 후보가 있으면 AI 검토를 `partial`로 한다: 30개 한도는 계획한 제한이고 실행 실패가 아니다.
+- 결과: 생성기 39 이하의 리비전은 그대로 읽히고 그려진다. 발췌 경로 실행은 생성기 번호 말고 같다.
+**A192 — Opengrep 팩 `codeye-taint`의 결과는 기본 목록이 아니라 참고(`noisy_rule`)에 둔다.** (기록 2026-12-19) REQ-007/012, NFR-006과 TC-1593~TC-1595에 대해 다음을 확정한다.
+- 배경: 팩은 한 파일 안에서 요청 입력이 위험한 호출에 닿는 흐름을 찾는 선택형 깊이 분석기이고 진단마다 분류가 필요하다고 이미 적었다([Opengrep 규칙 측정](ANALYZERS.md#opengrep-규칙-측정)). 실제 애플리케이션 27개에서 진단 10건 중 실제 흐름은 0건이었다. 2026-12-19에 소유자 프로젝트 여섯 개를 모델 없이 다시 실행해 쟀더니 기본 목록의 Opengrep 10건(Go 경로 7, Go SQL 1, Go SSRF 1, JS SSRF 1)을 독립 판정자(AI 하나, 출처를 모르고 코드와 대조)가 모두 코드와 어긋난다고 봤다. 같은 실행의 다른 기본 목록 39건에는 어긋난 것이 없었다. 실제 코드에서 이 팩의 기본 목록 결과는 20건 중 맞은 것이 0건이다([평가 결과](EVALUATION-RESULTS.md#도구-분석만-다시-잰-결과2026-12-19)).
+- 결정:
+  - 오탐 목록(`NoisyRules`, [A143](DECISIONS.md))에 `any.opengrep`의 모든 규칙을 한 항목으로 넣는다. 항목의 규칙이 비어 있으면 그 도구의 모든 규칙이라는 뜻이라, 팩에 나중에 더하는 규칙도 따른다. 기존 항목은 규칙 ID 하나에 그대로 맞는다.
+  - 이유는 `noisy_rule`이고 이유를 정하는 순서는 그대로다. 테스트·예제 코드의 결과는 먼저 `test_or_example_code`다. 심각도, 도구의 진단, 관찰, `reference_by_reason`·`reference_by_area`의 수는 기존 오탐 규칙과 같게 동작한다.
+  - 워커의 정적 다시 확인 slot(`review.recheck.oNNN`, [A188](DECISIONS.md))은 보고서의 `StaticRowsShownFirst`가 고른 행에만 쓴다. Opengrep 행은 먼저 보이지 않으므로 그 함수에서 빠지고 워커에 둘째 규칙은 없다.
+  - 저장된 보고서는 그대로 읽힌다. `noisy_rule`은 생성기 36부터 있는 이유이고 읽기는 이유 코드만 보므로 새 생성기 번호를 만들지 않는다. 생성기 41로 만든 보고서의 기본 목록에 있는 Opengrep 행도 유효하다.
+- 대안:
+  - 기본 목록에 두고 정적 다시 확인에 맡긴다: 모델이 없거나 발췌 경로를 쓰는 실행의 보고서는 이 행을 먼저 보인다. 다시 확인은 모델이 있는 직접 경로에서만 돈다.
+  - 심각도만 낮춘다: 이미 낮췄고(medium·low) 기본 목록에 놓이는 것은 심각도에 달려 있지 않다.
+  - 분석기를 없앤다: 결과를 참고로 계속 볼 수 있게 두고 규칙 개선은 이어서 한다.
+- 결과: 다시 확인이 지지해도 Opengrep 행은 참고에서 올라오지 않는다. 지지한 행을 기본 목록으로 올리는 것은 앞으로의 일이다([로드맵](ROADMAP.md#도구-분석의-품질)).
+**A193 — 이름이 테스트 지원 파일임을 말하는 파일은 테스트·예제 코드다.** (기록 2026-12-19) REQ-012와 TC-1596~TC-1597에 대해 다음을 확정한다.
+- 배경: 테스트·예제 코드의 경로 규칙(`record.ResultPathClass`)은 테스트 디렉터리와 `x_test.go`·`x.spec.ts` 같은 시험 파일 이름은 알았지만, 제품 소스 디렉터리 안에 있으면서 이름만으로 테스트 지원 데이터나 대역임을 말하는 파일은 몰랐다. 2026-12-19에 소유자 프로젝트 여섯 개를 모델 없이 다시 실행해 독립 판정자(AI 하나, 같은 지침으로 두 번)에게 기본 목록을 판정하게 했더니, 한 소유자 프로젝트의 기본 목록 12행 가운데 10행이 `<이름>-fixture.ts`라는 파일 하나에 있었다. 시험에서만 쓰는 대역이고, 두 판정자 모두 10건이 정확하지만 유지보수자가 고칠 것은 아니라고 봤다. 테스트 지원 파일이기 때문이다.
+- 결정:
+  - `ResultPathClass`가 파일 이름 규칙에 한 가지를 더한다. 마지막 확장자를 뺀 이름이 `fixture`·`fixtures`·`mock`·`mocks`이거나, `-`·`_`·`.` 뒤에 그 낱말로 끝나면 테스트 코드(`PathTest`)다. 이름 전체가 그 낱말이면(`fixtures.ts`, `mock.py`) 테스트 디렉터리 안의 `tests.rs`와 같은 방식으로 맞는다. 경로를 소문자로 바꿔 읽는 기존 규칙을 따르므로 대소문자는 가리지 않는다.
+  - 낱말은 따로 서야 한다. `mockingbird.ts`, `hammock.ts`, `unmock.ts`, `fixtureless.ts`, 구분자 없는 `UserFixture.ts`, 확장자 없는 파일, `mock_x.go` 같은 앞붙임은 제품 코드다. `stub`·`fake`·`dummy`·`sample`은 재지 않았으므로 넣지 않는다.
+  - 워커와 보고서는 같은 함수 `record.ResultPathClass` 하나를 쓴다(보고서 등급, 생성할 때의 검증 `grade_validate.go`, AI 항목의 참고 등급). `record.PathClass`는 바꾸지 않아 후보 검증 대상과 기본 심각도는 그대로다.
+  - 저장된 보고서는 그대로 읽힌다. 이유 코드(`test_or_example_code`)는 새로 생기지 않았고 읽기는 이유 코드만 보며 이 경로 규칙을 다시 계산하지 않는다. 그래서 생성기 번호를 올리지 않는다(A192와 같다). 규칙 전에 저장한 보고서에서 그런 파일의 진단이 기본 목록에 있어도 유효하고 그대로 보인다. 새로 만드는 보고서만 이 규칙으로 등급을 정한다.
+- 대안:
+  - 정적 다시 확인에 맡긴다: 모델이 있는 직접 경로에서만 돌고 결과를 받아도 행은 기본 목록에 남는다.
+  - stub·fake·dummy·sample 같은 낱말을 더 올린다: 재지 않았다.
+  - 생성기 번호를 올린다: 이유 코드가 같고 읽기 규칙이 달라지지 않아 이전 보고서와 구분할 이유가 없다.
+- 결과: 이런 이름의 파일에 있는 결과는 참고의 "테스트·예제 코드"에 있다. 이름이 이 규칙을 피하는 테스트 지원 파일은 기본 목록에 남는다.
 ## 계정과 권한
 
 **A35 — viewer의 코드 포함 내보내기.** (기록 2026-11-19) REQ-028/031, NFR-006과 TC-144에 대해 viewer도 `include_code=true` 내보내기를 할 수 있게 둔다. 대신 모든 내보내기(형식 세 가지, 코드 포함 여부와 무관)는 본문을 보내기 전에 같은 트랜잭션에서 `report.exported` 감사 행(`format`, `include_code`, run·revision)을 남기고, 기록하지 못하면 본문을 보내지 않는다.
@@ -1903,1183 +3022,3 @@
 ## 변경 절차
 
 영향 받는 요구 ID, 변경 이유, 대안, migration/호환 영향, 보안/품질/운영 비용, 수정할 schema/API/fixture/수용 테스트를 기록한다. 숫자 기본값을 바꿀 때 실제 측정과 단순 추정을 구분한다. 모든 질문을 사용자 폼 필수 입력으로 해결하려 하지 않는다. 새 결정은 다음 A 번호를 받고 이 문서의 주제 절에 넣는다. 기록일을 적는다.
-
-**A63 — 검토 대상은 배포 코드이고, 판단 불가는 입력에 없는 것을 이름으로 적으며, 한 묶음은 부분마다 분류할 수 있다.** (기록 2026-11-25) REQ-009/010/011/012/013, NFR-007과 TC-307~311에 대해 조사·검증 후보는 배포 코드의 결함으로 한정하고(그 경로만 인용한 후보는 검증하지 않고 따로 센다), 분류의 판단 불가 답은 입력에 없는 것을 이름으로 적게 하며, 한 묶음의 진단을 부분마다 분류할 수 있게 한다. 도구 진단 분류의 출력 오류 처리와 분류 순서는 이 결정이 바꾼다(A59·A61·A62).
-
-- 근거:
-  - 실제 모델로 잰 집계에서 모델 발견 일부가 시험·예제 코드의 것이었고 검증 호출과 후보 자리를 차지하며 보고서를 흐렸다.
-  - 입력에 판단할 코드가 있는데도 판단 불가로 답한 묶음이 있었다. 그래서 `unclear` 답은 `missing`에 입력에 없는 것을 하나씩 적게 하고, 플랫폼이 정확히 확인할 수 있는 경우(Go의 같은 디렉터리·package 최상위 선언 하나)만 형식 오류로 되돌린다. 복구 뒤에도 같은 답이면 그 답을 모델의 답으로 남기고 한계 `triage_unclear_definition_in_request`를 붙인다. 형식 오류가 단계를 잃게 하지 않는다는 규칙을 따라 아무것도 빼지 않는다.
-  - 문제 묶음 하나가 같은 규칙의 무해한 진단을 함께 문제로 게시했다. 부분 분류는 묶음 구조(기록 schema 0.7·0.8)를 바꾸지 않고 부분마다 묶음 하나를 저장해, 모든 진단이 정확히 한 묶음에 속하게 한다.
-  - 경로 규칙은 확실한 것만 센다. 이 규칙은 후보를 검증에서 빼므로 틀리면 배포 코드를 가린다. 소스 트리 안의 `test`·`demo`·`gen`·`build` 같은 이름은 배포 코드로 둔다.
-  - 시험·예제 경로의 진단도 모델이 분류한다. 측정한 17건은 모두 무해했지만 실패해야 할 단언을 가리는 버린 오류 같은 시험 코드의 진짜 문제는 일반 규칙으로 판정해야 한다.
-  - "값을 대입하고 쓰지 않음" 계열 진단은 알려진 결함 위에 있었고, 분류 답이 함수와 기호를 맞게 짚고도 영향 서술이 틀려 결함이 보고되지 않았다. 요청에 `rule_families`를 싣고 지침이 짝에서 쓰였어야 할 자리를 찾아 구체적 입력과 결과로 적게 한다. 서술의 규칙이라 플랫폼은 내용을 검사하지 않는다.
-  - 보고서는 그 후보를 지우지 않는다. 기존의 예제·시험 경로 접힘에 고정 문구로 싣고 수를 적되 조치 항목·미확정 후보·우선순위·PR 댓글 목록에는 넣지 않는다. 모델이 낸 것을 숨기지 않기 위해서다.
-  - 배포 코드가 없는 검토 범위(예제만 있는 저장소, 시험만 바꾼 PR)에서는 그 코드가 대상이므로 아무것도 가리지 않는다. 이 조건은 한 함수(`record.ShippedSourceIn`)가 정해 워커·기록 검증·보고서가 같은 값을 얻는다.
-- 대안:
-  - 형식 오류로 복구를 부르는 안: 호출 상한이 모듈 slice의 몫이어서 버렸다.
-  - 후보를 검증 없이 `test_gap`으로 게시하는 안: 범주는 verify 판정이 정하므로 모델의 범주를 플랫폼이 만들게 된다. 덮지 않는 배포 코드를 인용하는 `test_gap` 관찰은 그대로 후보다.
-  - 검증은 하되 조치 항목에서만 빼는 안: 측정한 검증 호출·자리 비용이 그대로 남는다.
-  - 시험·예제 경로의 묶음을 분류하지 않는 안: 위의 이유로 버렸다.
-  - 계획에서 묶음을 더 잘게 나누거나 진단마다 묶음을 두는 안: 같은 함수 안의 두 진단은 나눌 수 없고(단위 경계는 휴리스틱) 묶음당 출력 한도 가정과 요청의 묶음 수를 넘는다.
-  - `unclear` 확인을 다른 언어까지 넓히는 안: 선언 이름 색인을 정확히 만들 수 없다.
-- 한계:
-  - 실제 모델이 `path_class`를 따라 시험 코드의 후보를 줄이는지, `missing`을 정확히 적는지, 부분 답을 쓰는지는 측정하지 않았다. 가짜 upstream과 scripted caller는 모양만 확인한다.
-  - 소스 트리 안의 시험 보조 코드는 배포 코드로 남아 검증되고, 소스 트리 밖의 `examples/`·`tests/`·`benchmarks/`·`vendor` 아래 배포 코드의 후보는 검증 없이 부차 목록에만 남는다.
-  - Go 정의 확인은 같은 디렉터리·package의 전체 선언이 요청의 단위에 있을 때만 잡는다. 빌드 조건이 붙은 파일은 색인하지 않고 메서드·한정 이름·여러 선언은 확인하지 않는다.
-  - 부분 답은 묶음당 출력 토큰 가정(1,024)을 넘길 수 있고 잘린 답은 `output_not_json` 재시도가 받는다.
-  - `candidate_not_shipped` 한계를 가진 검증 기록은 이전 decoder가 읽지 못할 수 있다. 같은 서비스의 워커와 보고서 생성기가 함께 나가므로 새 decoder가 이전 기록을 읽는지만 본다.
-- 자세한 동작: [배포 코드 한정과 구조 확인](REVIEW.md#검토-대상은-배포-코드다) · [도구 진단 분류](REVIEW.md#도구-진단-분류) · [경로 종류 규칙](ANALYZERS.md#기본-심각도) · [예제·시험 경로 후보의 보고](REPORT.md#도구-진단-분류)
-
-**A65 — 해석 요청은 분류와 같은 우선순위로 관찰을 고르고, 배포 코드가 아닌 경로의 진단에 대한 해석 가설은 조치 항목이 아니다.** (기록 2026-11-25) REQ-009/010/011/012/013, NFR-006/007과 TC-315~317에 대해 해석 요청의 관찰은 도구 진단 분류가 묶음을 줄 세우는 비교 하나로 고르고(배포 코드가 먼저), 가설의 관찰과 근거가 모두 배포 코드가 아닌 경로에 있는 해석 가설은 검증은 거치되 조치 항목·판정·우선순위에는 넣지 않는다. 조사 후보에 쓰는 같은 기준(A63)을 해석 가설에 적용하고 분류 순서(A62)를 해석 요청의 관찰 선택에도 쓴다.
-
-- 근거:
-  - 실제 모델로 잰 집계에서 게시된 모델 발견 중 시험 파일에 관한 것이 모두 해석 역할에서 나왔다. 해석 요청이 관찰 8개를 경로 순으로 골라 시험 파일의 진단이 먼저 해석·검증되어 `supported` 가설이 되었고 배포 코드의 진단은 분류를 기다렸다.
-  - 선택과 계획의 정렬이 같은 함수를 쓰므로 두 역할이 모든 진단을 한 번만 다루고 하나도 빠지지 않는다. 관찰의 한도(8)와 줄 창(4)·요청 필드는 그대로이고 지침도 바꾸지 않는다.
-  - 보고서는 지지된 가설도 경로 휴리스틱(`productLocation`)으로만 가려 확실한 경로 규칙(`PathClass`)과 달랐다(소스 트리 밖 `benchmarks/`·`example/`, 다른 언어의 시험 파일). 요약의 조치 항목 수·판정·우선순위·PR 댓글 목록은 이 휴리스틱도 쓰지 않아 시험 파일의 지지된 가설이 판정을 올리고 우선순위를 차지할 수 있었다(코드를 읽은 결론이며 이전 제품을 돌려 본 것은 아니다).
-  - 가설을 한계 `hypothesis_not_shipped`로 표시하고 기존 한계 코드 방식을 따른다. 결정은 가설 자신의 관찰·인용에서 보고서가 다시 정하고, 검증이 더한 근거나 호출자 확장은 쓰지 않는다. 확장이 배포 코드여도 가설이 무엇에 대한 것인지를 바꾸지 않기 때문이다.
-  - 분류 문제 후보(`triage_N`)는 이 결정을 받지 않는다. 시험 코드 진단에도 진짜 문제(실패해야 할 단언을 가리는 버린 오류)가 있을 수 있어 분류가 낮은 우선순위로 묻고 지지되면 조치 항목이 된다.
-  - 제품이 OpenCode를 실행할 때 실행기는 환경을 처음부터 만들고 `HOME`·`TMPDIR`을 실행별 디렉터리로 둔다. 가짜 upstream smoke 전체와 `codeye tools`를 `strace -f`로 따라가 사용자 홈의 OpenCode 상태 두 곳을 열지 않음을 확인했다(그 갱신은 같은 머신의 별도 `opencode serve`가 낸 것). 그래서 제품은 바꾸지 않았다.
-- 대안:
-  - 가설을 검증에서 빼는 안: 같은 verify 호출에 함께 실려 호출이 줄지 않고 모델 판정이라는 정보를 잃는다.
-  - 가설을 지우는 안: 모델이 낸 것을 숨기지 않는다는 규칙에 어긋난다.
-  - 카드에서만 빼고 요약 수는 두는 안: 시험 파일의 가설로 판정이 `attention_required`가 되는 문제가 남는다.
-  - 새 보고서 필드를 두는 안: schema만 키운다.
-  - 관찰을 묶음으로 키워 정렬하는 안: 묶음 단위는 파일이 아니라 검토 단위이고 위치 없는 관찰은 묶음이 없다.
-  - 실행별 `XDG_*`를 따로 두는 안: Linux에서 `HOME` 기본값과 같은 경로라 효과가 없다.
-- 한계:
-  - 실제 모델에서 이 선택이 시험 코드의 게시 발견 수를 줄이는지, 배포 코드 진단이 더 들어가 가설의 수나 질이 바뀌는지는 측정하지 않았다. 해석 지침은 관찰의 경로 종류를 모르므로 시험 파일의 가설을 덜 내게 하는 개정은 하지 않았다.
-  - 확실하지 않은 경로(소스 트리 안의 `test` 디렉터리 등)는 배포 코드로 남아 그 가설은 조치 항목이 될 수 있다.
-  - 이 한계가 없는 이전 리비전의 `hypothesis_not_shipped` 문자열은 모델 문장일 수 있어, 읽을 때 뺀 뒤 검증한다(Go 판독기와 웹 파서가 같은 표를 쓴다).
-  - OpenCode 상태 격리는 Linux에서 OpenCode 1.19.6만 추적했고 `codeye doctor`가 같은 탐지 코드를 거친다는 것은 코드로만 확인했다.
-- 자세한 동작: [해석 창의 관찰 선택](REVIEW.md#도구-관찰과-해석-창interpret) · [배포 코드가 아닌 경로의 해석 가설](REVIEW.md#검토-대상은-배포-코드다) · [보고서의 예제·시험 경로 항목](REPORT.md#도구-진단-분류) · [실행기의 환경](EXECUTION.md)
-
-**A66 — 소진된 보류 분할은 `spent`로 옮기고, 선정 규칙을 먼저 고정한 holdout 분할을 봉인한다.** (기록 2026-11-26) REQ-027, NFR-010과 TC-283·318에 대해 한 번의 평가에 쓰여 봉인이 소진된 프로젝트 규모 `holdout` 분할은 상태를 이름으로 하는 `spent` 분할로 옮기고, 독립 평가가 필요하면 선정 규칙을 사례를 찾기 전에 커밋한 새 `holdout` 분할을 봉인한다. 평가 자료와 도구만 바뀌고 제품 동작은 바뀌지 않는다.
-
-- 근거:
-  - 쓴 사례로 하는 이후 평가는 독립 평가가 아니다. 독립 주장에는 처음 보는 사례와 새 봉인이 필요하다.
-  - 도구의 `--split holdout`은 봉인 분할을 가리키고 소진된 사례는 `spent`가 된다. 사례 ID(`PD-<언어>-NN`)는 바꾸지 않고 새 사례는 언어마다 이어지는 번호를 쓴다. 날짜나 차수를 이름에 쓰지 않는다.
-  - 선정 규칙(구성·균형, 저장소·사례 형태·최근성, 제외, 고정한 검색 질의와 후보 순서, 멈춤 규칙)은 [fixtures README](../fixtures/project-defects/README.md#보류-분할-선정-규칙)에 먼저 커밋한다. 후보는 질의 결과 순서의 첫 적합 후보이고 건너뛴 이유는 코드로 기록한다. 사례 작성자는 검토 지침·평가 결과를 읽지 않고 CODEYE를 어떤 후보에도 실행하지 않는다. 규칙을 쓴 뒤의 해석 정리는 README의 규칙 변경 기록에 남긴다.
-  - 사례 파일의 `split` 값이 사례 digest에 들어가므로 `spent`의 digest는 이름을 옮기기 전과 다르다. `corpus.py digest --split spent --as-split holdout`이 봉인 당시의 이름으로 다시 계산해 봉인 값과 같음을 `scripts/bundle_checks/docs.py`가 확인한다. 봉인 값은 [평가의 봉인 표](EVALUATION.md#보류-집합과-봉인)와 그 파일의 상수가 같아야 하고, 표에 없으면 검사가 실패한다.
-  - holdout 등록부는 corpus digest를 키로 하므로 새 digest로 처음부터 시작한다. `spent` 분할의 batch에는 `split_seal_spent` 표지를 붙여 `score`가 그 비교를 독립으로 내지 않는다.
-  - `validate`는 holdout이 있으면 18개, 언어마다 3개, 종류 9/9, 같은 언어에서 범주가 다르고 범주마다 2~3개, 두 번째 파일이 필요한 사례 14개 이상을 확인한다(`holdout_composition`). 분할 이름은 `dev`·`holdout`·`spent` 셋이다.
-- 대안:
-  - 소진된 사례 일부를 holdout에 남기는 안: 쓴 사례가 섞여 독립성을 되살리지 못한다.
-  - 소진된 사례를 `dev`에 합치는 안: 조정에 쓰는 분할에 이미 평가한 사례가 섞여 두 분할의 의미가 흐려진다.
-  - 기존 후보를 읽어 보고 고르는 안: 규칙을 먼저 고정하는 목적에 어긋난다.
-- 한계:
-  - 독립성은 선정 규칙과 작성자의 비열람에 기댄다. 실제 수정은 2026-01-01 이후 병합으로 모델의 기억 가능성을 줄일 뿐 없애지 못한다.
-  - 선정 질의가 제목에 "fix"가 있는 PR과 별 수가 중간인 저장소로 기운다. 심은 Java 사례는 의존성 없는 라이브러리 쪽으로 더 기운다. `real_fix` 네 개는 한 파일 안에서 알아볼 수 있다.
-  - 일부 사례의 검사는 프로젝트의 시험이 아니라 독립 검사이거나 외부 부품을 대체한 harness이고, 일부 프로젝트 시험은 이 노드에서 실행하지 못했다(사례마다 `verification.summary`).
-  - 규칙을 쓴 뒤 정리한 해석이 선정을 바꾼 것(라이선스 선언 충돌의 범위, 배포 코드 자리, 범주 판정, 검사의 대체물)은 규칙 변경 기록에 있고, 어느 하나가 뒤집히면 사례가 바뀐다. 사례를 바꾸면 새 봉인이 필요하다.
-- 자세한 동작: [보류 집합과 봉인](EVALUATION.md#보류-집합과-봉인) · [선정 규칙](../fixtures/project-defects/README.md#보류-분할-선정-규칙)
-
-**A105 — Go 분석기 셋은 attempt마다 한 번 정한 빌드 캐시를 함께 쓰고, 노드는 프로젝트별 캐시를 attempt 사이에 남긴다(기본 켬).** (기록 2026-12-04) REQ-018·044, NFR-009·010과 TC-560~589·596·597에 대해 go vet·Staticcheck·errcheck가 attempt 하나의 빌드 캐시를 함께 쓰고, 노드는 프로젝트별 캐시를 attempt 사이에 남기며, 기본은 켬이고 에이전트 스위치로 끈다. [분석기 동시 실행](EXECUTION.md#분석기-동시-실행)이 남긴 "공유 빌드 캐시로 중복 타입 검사를 없애는 것"의 답이다.
-
-- 근거:
-  - 실제 도구로 잰 결과가 같고 이득이 크다. 이 저장소 이전 시점(Go 파일 285개)에서 세 도구 합계가 43초에서 attempt 안 공유 20초, 앞 attempt가 남긴 캐시 7초가 됐다. 모든 명령의 종료 코드·stdout·stderr가 이전 동작과 같았다([측정과 동일성](ANALYZERS.md#go-빌드-캐시)).
-  - 캐시는 결과의 입력이 아니다. 두 캐시는 항목마다 계산의 입력을 key로 쓴다(Go는 `go help cache`, Staticcheck는 소스 확인). 그래서 캐시 위치와 상태는 분석 환경 digest(A97)에 넣지 않는다. 넣으면 cold·warm이 번갈아 생략을 막는다. 도구가 바뀌면 도구 키 디렉터리가 바뀌어 새로 시작한다.
-  - 프로젝트마다, 노드마다 둔다. 프로젝트 사이 공유는 다른 프로젝트의 소스에서 나온 항목(export data, facts)을 같은 디렉터리에 두게 한다. 노드끼리 캐시를 옮기지 않는다. controller가 `project_id`를 보내지 않으면 노드는 attempt 하나짜리 캐시를 쓰고 기록하지 않는다.
-  - 빌드 캐시는 노드 `cache` 영역에서 가장 낮은 순위다. 켜 둔 기능이 전에 되던 설치를 실패하게 해서는 안 되기 때문이다. 공간이 모자란 노드는 프로젝트 캐시를 주지 않고 이유를 기록한다.
-  - 두 캐시는 fsync하지 않고 읽을 때 크기만 보므로, 호스트가 멈춘 뒤 크기만 맞는 파일이 그 프로젝트의 이후 실행을 모두 실패하게 한다(시험에서 재현했다). 에이전트는 정상 종료 표시가 없거나 부팅이 바뀌면 시작할 때 모든 프로젝트 캐시를 지우고, 프로젝트 캐시로 실패한 Go task는 그 캐시를 다음 사용 전에 비운다.
-  - 기록은 구조화 값(`build_cache`)이고 한계 코드로 남기지 않는다. 한계 코드는 보고서 공백과 생략 허용 목록에 섞이는데 캐시는 결과의 공백이 아니다. `warm`은 코드가 아는 것(앞 attempt의 항목이 하나 이상 남음)만 말한다.
-- 대안:
-  - 작업 사본 경로를 프로젝트마다 고정해 자기 패키지 항목까지 맞추는 안: 같은 프로젝트의 attempt 둘이 한 사본을 쓰게 되어 따로 다룬다.
-  - `-trimpath`로 경로를 key에서 빼는 안: 진단 경로 형식이 바뀌어 파서와 결과가 바뀐다.
-  - 노드 전체가 한 캐시를 쓰는 안: 프로젝트 사이 항목이 섞인다.
-  - 실행한 attempt 뒤 캐시 버리기, 별도 OS 계정: 소유자가 보안 강화를 정할 때 한다(아래 한계).
-- 한계:
-  - 프로젝트별 배치는 보안 경계가 아니다. 노드가 실행하는 저장소 코드(테스트·빌드 task)는 같은 OS 계정이므로 `<state>/cache/go-build/` 아래 어느 프로젝트의 캐시든 고칠 수 있고 캐시 색인은 서명되지 않는다. 공유 의존성 캐시·운영자 모듈 캐시와 같은 기존 경계다.
-  - 같은 프로젝트의 attempt가 이어서 돌면 정리가 미뤄져 캐시가 그동안 커진다(상한이 잡는다). 빌드할 수 없는 프로젝트는 실패마다 캐시를 비우므로 늘 cold다.
-  - `cache` 영역이 이미 quota의 90%를 넘은 노드는 분석이 늘 attempt 캐시로 돈다(이유가 기록된다). 실행 중인 attempt가 쥔 캐시 때문에 의존성 받기가 공간이 모자라는 경우는 남는다.
-  - Windows에서는 다른 프로세스가 연 파일 때문에 지우지 못한 항목이 다음 차례까지 남는다. 이 동작은 CI의 Windows 단위 시험이 확인하고 실제 Windows 노드와 여러 노드에서는 재지 않았다.
-- 자세한 동작: [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) · [OPERATIONS의 `agent.go_build_cache`](OPERATIONS.md) · [보안](SECURITY.md) · [분석기 task 결과 필드](API.md)
-
-**A109 — PR 실행의 AI 검토는 노드가 계산한 변경 지도·지운 줄과 PR 설명을 받고, 그 밖의 요청은 바이트까지 그대로다.** (기록 2026-12-04) REQ-049와 TC-670~689·TC-710~719에 대해 PR 실행의 조사·검증·단서 후속 조사 요청은 노드가 merge base 기준으로 계산한 변경 지도, 보수적으로 거른 지운 줄, 고정한 PR 제목·설명을 함께 받는다. 변경 내용이 없는 요청은 이전과 바이트까지 같다.
-
-- 근거:
-  - 변경은 노드가 이미 가진 PR head의 bare 저장소에서 Git argv로 계산하고 GitHub API는 노드에서 부르지 않는다. 계산에 실패해도 취득은 실패하지 않는다. 변경 단계가 자기 제한시간과 크기 한도를 갖고, 걸리면 프로세스 그룹이 사라진 것을 확인한 뒤 이유(`time_budget`·`history_too_large`)만 남긴다. 변경 단계가 취득의 한도를 그대로 쓰면 base 쪽 이력이 큰 PR의 취득 전체가 `source_limit_exceeded`가 된다. 계산하지 못하면 "바뀐 것 없음"이 아니라 이유와 제약 `change_context_unavailable`이다.
-  - 모델 입력은 merge base 기준 diff이고, GitHub의 patch(보고서의 변경 줄)는 그대로 둔다. diff는 한 번 계산하고 patch 절을 객체 ID로 파일에 맞춰, 형식 변경이 전체를 실패시키지 않고 맞출 수 없는 절은 그 파일만 수만 남긴다.
-  - 변경 지침 `change.md`는 변경 내용을 실은 PR 요청에만 붙는다. 다른 요청의 지침·계약·입력은 바뀌지 않고, 예시 기록 20개 호출의 요청 digest를 고정한 시험이 이를 지킨다. 호출 상한·역할 상한·effort·직접 읽기는 바꾸지 않았다.
-  - PR 설명은 작성자의 주장이다. controller가 요청 때 이미 읽는 PR에서 고정하고(8 KiB, 잘림 표시) 자격증명처럼 보이면 싣지 않는다. 지침은 그 안의 지시를 따르지 않게 하지만 보호는 플랫폼 검사(근거 ID·범위·코드 근거·판정 근거)다.
-  - 지운 줄 발췌의 SHA-256은 diff digest이고 경로·줄은 merge base 쪽이다. 기록의 `change_context.removed_blocks`가 그 집합이고 기록·보고서 검증이 근거와 정확히 대조한다. 지운 줄만으로는 후보가 되지 않는다(현재 코드 근거 필요).
-  - 지운 줄은 head의 비밀정보 분석과 발췌 검사를 거치지 않은 글이므로 파일 단위로 보수적으로 거른다. 걸린 파일은 지운 줄을 하나도 보내지 않고 이유를 기록과 보고서 제약에 남긴다. 처음의 패턴 검사(자격증명·높은 엔트로피 토큰)는 임의 길이 비밀값을 놓쳤고, 노드의 비밀정보 분석기가 merge base 쪽 파일을 먼저 검사하는 층이 이를 닫았다(A116). 패턴 검사는 그 뒤의 두 번째 층이며 보내지 않는 쪽으로만 틀린다.
-  - 보고서의 `change_relation`은 플랫폼이 위치에서 정한다. 지운 줄을 인용한 발견은 변경 줄로 세고 합치기(A108)에는 참여하지 않는다. 합친 발견의 근거는 위치가 있어야 하므로 지운 줄 근거를 옮기면 잃기 때문이다. 합친 발견마다 자기 근거 위치의 관계를 남기고 남는 발견은 그중 가장 변경에 가까운 관계를 따른다.
-  - PR 실행은 입력 digest 생략 대상이 아니다. 작업의 `pull_request`(base SHA·제목·설명)가 분석 환경 digest에 들어가 base가 움직이면 입력 digest도 바뀐다(A97).
-  - 이전 controller는 검토 기록을 엄격하게 읽으므로 controller가 `pull_request.change_context`를 읽을 수 있다고 알릴 때만 노드가 변경을 계산한다. 알리지 않으면 요청과 기록이 이전과 같다.
-- 대안:
-  - 변경 줄이 있는 파일을 먼저 고르는 발췌 순서와 Go 호출자·피호출자 단계: 추가하지 않았다. 발췌는 이전처럼 변경 파일 안에서 고른다.
-  - 고정한 PR의 `body`를 이전 판이 무시하는 다른 저장 위치에 두는 안: 행 형식이나 열을 바꾸는 마이그레이션이 필요해 하지 않았다.
-- 한계:
-  - 지운 줄은 패턴 검사와 gitleaks 검사에 기대므로 두 검사가 모르는 형식의 비밀값은 지나갈 수 있다. 20자보다 짧은 값과 소문자만으로 된 값은 패턴 검사를 지나간다.
-  - 패턴 검사는 약어가 많은 식별자나 경로도 걸러 그 파일의 지운 줄을 보내지 않는다.
-  - 변경 지도는 merge base 기준이라 base가 움직인 뒤에는 GitHub가 준 변경 줄과 다를 수 있다.
-  - 고정한 PR의 `body`가 있는 상태로 이전 controller로 되돌리면 그 run은 대기열에 남고 보고서 게시·조회·댓글 미리보기가 오류가 된다([운영: PR 설명을 고정한 run과 이전 배포판](OPERATIONS.md)).
-  - 변경 줄 댓글의 줄 위치가 diff 밖이면 결과 댓글에서 변경 줄의 발견이어도 줄 댓글 행은 "변경 밖"으로 센다.
-  - 이 사례의 회귀 검증은 개발 중에 본 합성 회귀 집합의 PR 사례 다섯 개이며 보류 평가가 아니다([품질 평가](EVALUATION.md)).
-- 자세한 동작: [PR 변경 내용](REVIEW.md#pr-변경-내용) · [노드의 변경 계산](REVIEW.md#노드의-계산) · [지운 줄의 거름](REVIEW.md#요청에-싣는-것) · [보고서의 변경 범위·관계](REPORT.md) · [보안](SECURITY.md)
-
-**A116 — PR이 지운 줄은 노드의 비밀정보 분석기가 merge base 쪽 파일을 검사해 아무것도 찾지 않은 파일에서만 보내고, 패턴 검사는 그 뒤의 두 번째 층이다.** (기록 2026-12-04) REQ-049와 TC-800~819에 대해 지운 줄은 노드의 gitleaks가 merge base 쪽 파일 전체를 검사해 읽었다는 증거와 함께 아무것도 찾지 않은 파일에서만 모델에 보내고, A109의 패턴 검사는 그 뒤의 두 번째 층으로 둔다. 어떤 이유로든 검사하지 못한 파일의 지운 줄은 보내지 않는다.
-
-- 근거:
-  - 패턴 검사만으로는 형식을 모르는 비밀값이 지나간다. head의 비밀정보 분석기가 이미 쓰는 도구와 설정을 base 쪽 글에도 쓰면 같은 판단을 얻는다.
-  - 지운 hunk가 아니라 파일 전체를 검사한다. 지운 줄만 보내는 안은 보내는 글과 검사한 글이 같다는 장점이 있지만, 규칙은 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보므로 블록의 일부만 지운 PR에서는 지운 줄만으로 형식을 알아보지 못한다. 지운 줄 밖의 base 줄은 head에도 있어 head 검사가 그 파일을 가리는 경우와 같은 판단이다.
-  - 저장소의 `.gitleaksignore`는 적용하지 않는다. 그 항목은 head 줄의 지문이라 base 줄에 맞지 않는다. 그래서 base 검사는 head 검사보다 엄격하다. 저장소의 어떤 파일도 이 검사를 좁히지 못한다.
-  - gitleaks는 자기 규칙으로 파일을 말없이 건너뛴다(기본 allowlist 경로, 이진·압축으로 본 파일, 열지 못한 파일). 그래서 "탐지 없음"은 "읽고 아무것도 없음"이 아니다. 검사마다 새 난수 표지를 파일 끝에 덧붙여 표지가 그 파일의 마지막 줄로 보고된 파일만 읽은 것으로 본다. gitleaks의 판이나 로그 문구에 기대지 않아 건너뛰는 규칙이 늘어도 닫힌 쪽으로 끝난다.
-  - gitleaks는 파일을 조각으로 읽고 조각 경계에 걸친 일치를 보고하지 않는다. 표지는 마지막 조각에 있으므로 큰 파일은 "읽었고 깨끗함"이 될 수 있다(실제 도구로 재현했다). 그래서 표지를 더해 한 조각(100,000바이트)에 드는 파일(99,952바이트 이하)만 깨끗할 수 있고, 시험한 판(8.30.x)이 아닌 gitleaks의 트리 검사는 쓰지 않는다.
-  - 검사는 노드의 소스 취득 안에서, 변경 계산 뒤 bare 저장소를 지우기 전에 한다. base blob이 그때만 있고, 취득에는 예산을 가진 단계를 실패 없이 끝내는 장치가 이미 있으며, 결과가 스냅샷 옆(`change-base-scan.json`)에 남아 고정 재시도가 같은 판단을 읽는다. 자기 제한시간(기본 1분)과 크기 한도가 있고, 넘거나 정리를 확인하지 못하면 변경 단계와 같이 처리한다.
-  - merge base 쪽에서 찾은 자격증명은 head 발견으로 내지 않는다. 발견은 스냅샷 위치와 blob에 묶이는데 base 줄은 스냅샷에 없고, PR이 지운 것을 그 PR의 결함으로 셀 수 없다. 검사 범위가 지운 줄을 보낼 수 있던 파일뿐이라 이력 전체의 비밀값 감사가 아니고, 부분 범위를 보안 발견으로 내면 그 밖이 깨끗하다고 읽힌다. 대신 변경 범위의 수와 제약(`base_secret`·`base_not_scanned`)으로 보이고, 이력에 남은 자격증명을 교체할지는 사람이 판단한다. 값과 줄은 어디에도 남기지 않는다.
-  - controller가 작업의 `pull_request.removed_scan`으로 이 기록을 읽을 수 있다고 알릴 때만 노드가 검사한다. 알리지 않으면 지운 줄을 하나도 보내지 않는다. 변경 내용이 없는 요청과 PR이 아닌 요청은 바이트까지 그대로이고 검토 지침도 바꾸지 않았다.
-- 대안:
-  - 지운 hunk만 검사하는 안: 위 이유로 버렸다.
-  - debug 로그의 `skipping …` 줄을 읽는 안: 판마다 문구가 다르고 로그가 잘리면 열린 쪽으로 끝난다.
-  - gitleaks의 건너뛰기 규칙을 미리 따라 하는 안: 판이 바뀌면 어긋난다.
-  - 큰 파일을 겹치는 조각으로 검사하는 안: 가장 긴 규칙 일치의 길이를 증명할 수 없어서(개인 키 블록 등) 쓰지 않았다. head 검사에는 별도 결정이 있다(A117).
-  - head의 gitleaks task 안에서 검사하는 안: 제한시간에 걸리면 워커가 task 전체를 실패로 바꿔 head 결과까지 잃고 그때는 bare 저장소도 없다.
-  - 검토 역할 task 안에서 검사하는 안: 같은 이유로 필수 역할이 실패하고 역할마다 다시 검사한다.
-  - 새 분석 task로 검사하는 안: 검토의 비밀정보 선별이 비밀값 task의 결과를 head 결과로 읽고 보고서의 task 목록과 판정이 바뀐다.
-  - base 검사 결과를 보고서 발견으로 내는 안: 위 근거의 이유로 버렸다.
-- 한계:
-  - gitleaks도 모르는 형식의 비밀값은 지나갈 수 있고, 두 번째 층인 패턴 검사가 이를 막는다.
-  - gitleaks가 없는 노드에서는 PR의 지운 줄이 모델에 가지 않는다(변경 지도·hunk·설명으로 검토한다). 운영자가 gitleaks를 설정하면 풀린다.
-  - 기본 allowlist 경로(`vendor/` 일부, `node_modules`, lock 파일 등)와 gitleaks가 이진으로 보고 건너뛴 파일의 지운 줄은 보내지 않는다. 파일 단위 판단이라 base 파일 어디의 탐지든 그 파일의 지운 줄 전부를 막는다.
-  - 표지는 마지막 조각을 읽었음을 보일 뿐 모든 규칙이 그 파일에 적용됐음을 보이지는 않는다(규칙별 경로 allowlist는 그 규칙만 끈다). head 검사와 같은 한계다.
-  - 조각 가정은 로컬 정규 파일에 기대므로 짧게 읽기를 돌려주는 파일 시스템에서는 일치를 놓칠 수 있다. 노드의 scratch는 로컬 디스크를 전제한다.
-  - 새 controller를 이전 판으로 되돌리면 `base_scan`이나 새 이유가 든 기록의 run은 보고서를 다시 만들 수 없다. 새 노드가 이전 controller 아래에서는 지운 줄을 보내지 않고, 이전 노드는 패턴 검사만 거친 지운 줄을 보낸다([운영: PR이 지운 줄의 merge base 검사와 이전 배포판](OPERATIONS.md)).
-  - 한 run에 이전 노드의 기록(지운 줄을 보냈지만 `removed_lines_secret_scanned`가 없음)이 섞이면 변경 범위는 그 표시를 적지 않는다.
-- 자세한 동작: [merge base 쪽 비밀정보 검사(노드의 계산)](REVIEW.md#노드의-계산) · [PR의 merge base 쪽 검사와 읽음 표지](ANALYZERS.md#gitleaks) · [보고서의 변경 범위 `base_scan`](REPORT.md) · [보안](SECURITY.md)
-
-**A108 — 다른 검토 범위가 같은 결함을 적은 AI 검토 발견은 보고서가 구조 필드로만 하나로 합치고, 합친 발견을 잃지 않게 남긴다.** (기록 2026-12-04) REQ-010·011·012·013·028·029·048과 TC-630~644에 대해 서로 다른 검토 범위(전체 조사와 모듈 묶음, 또는 두 묶음)의 조사 후보가 같은 결함이면, 보고서 생성기가 후보가 좁혀 인용한 줄의 겹침과 구조 필드로만 하나의 발견으로 합치고 합친 발견은 남는 발견 아래에 전부 남긴다. 모델에 보내는 것(검토 지침, 요청 구성, 역할 상한)은 바꾸지 않는다.
-
-- 근거:
-  - 검토 범위마다 그 범위의 verify가 후보를 판정하고 범위 사이에서 합치는 단계가 없었다. fingerprint는 묶음 키이고 모델 후보의 식별은 인용 경로·심볼과 원인 분류라 같은 결함의 두 후보도 인용한 줄이 다르면 다른 값이 된다.
-  - 같은 18개 프로젝트의 세 구성에서 판정자가 같은 보고서의 다른 발견과 중복으로 본 모델 발견은 기본 196건 중 10건, 역할별 effort 218건 중 8건, effort와 모델 직접 읽기 226건 중 37건이었다. 직접 읽기의 37쌍 중 28쌍은 전체 조사와 묶음 조사(또는 두 묶음)의 조사 후보이고, 그 모든 쌍에서 묶음 후보의 인용 줄이 전체 조사가 받은 발췌와 겹쳤다. 나머지는 도구 진단 분류·해석 후보가 낀 쌍이었다.
-  - 합치는 규칙은 두 후보가 스스로 좁혀 인용한 줄(`origin: cited`와 한 줄짜리 발췌를 통째로 인용한 줄)이 합집합의 2/5 이상 겹치고 범주·검증 상태·게시 시점 판정이 같을 때이다. 여러 줄 창을 통째로 인용한 것은 결함이 어느 줄에 있는지 말하지 않으므로 세지 않는다. 처음의 줄 비교는 창 전체 인용도 세어, 두 후보가 같은 창의 다른 줄을 말해도 합칠 수 있었다.
-  - 후보 규칙을 같은 자료로 쟀다. 채택한 규칙은 판정자의 중복 쌍 28개 가운데 22개를 합치고 잘못 합친 쌍이 0이며, 중복이 아닌 쌍 128개가 모두 같은 발췌 창을 인용했다고 놓아도 합치는 수가 0이다. 판정자가 중복이라 하지 않은 쌍의 겹침은 최대 0.19로 기준 0.4와 떨어져 있다. 첫 인용 범위만 보는 규칙은 같은 함수의 다른 조건·다른 실패 경로를 가진 서로 다른 결함을 잘못 합쳤다.
-  - 같은 저장 보고서 54개에 다시 적용하면(모델 호출 없음) 직접 읽기 구성에서 판정자의 중복 37건 중 20건이 없어지고, 합친 20건은 모두 판정자의 중복이었다. 기본·effort 구성은 아무것도 합치지 않는다.
-  - 남는 발견은 심각도가 높은 쪽, 같으면 발견 ID가 앞선 쪽이어서 호출 순서가 결과를 바꾸지 않는다. 남는 발견의 필드는 하나도 바꾸지 않는다. 합친 발견의 근거를 남는 발견에 더하면 그 발견의 verify가 보지 않은 근거가 카드·SARIF·고칠 요청에 나타나고 합친 발견의 문장이 보고서에서 사라진다. 합친 발견은 `merged_findings`에 문장·근거·fingerprint까지 따로 두고 닫힌 펼침으로 보인다.
-  - 검증 상태와 판정이 같은 것만 합치므로 합쳐서 상태가 올라가지 않고, 사람의 판단이 다른 발견에 숨지 않는다. 합친 발견의 fingerprint와 이슈, 줄 댓글의 행은 잃지 않게 남겨, 합치기가 풀려도 다시 달지 않고 비교의 두 식별이 유지된다.
-  - 합치는 판단은 경로·좁힌 줄 범위·근거 종류·범주·검증 상태·판정·범위로만 하고 제목·문장은 쓰지 않는다. 좁힌 줄은 생성할 때 검토 기록에서 읽고 보고서에 저장하지 않으므로 저장 리비전은 다시 합치지 않는다. 바뀐 것은 controller의 보고서 생성기와 비교·판정·댓글뿐이고 워커 기록과 요청은 그대로다.
-- 대안:
-  - verify 앞에서 후보를 합치는 안: verify 입력을 바꾸므로 유료 회귀 측정 없이는 하지 않는다.
-  - 제목·문장 유사도: 구조 필드가 아니다.
-  - 좁힌 줄 규칙에 fingerprint의 심볼을 함께 요구하는 안: 이 자료에서 조건에 맞는 쌍의 심볼이 모두 비어 쓸 수 없었다.
-  - 두 후보의 인용 줄 수에 상한을 두는 안: 중복 쌍의 인용 줄 수가 17~154줄이라, 잘못 합침을 줄이는 상한은 재현율도 함께 잃는다(20줄이면 합치는 쌍이 28개 중 1개).
-  - 분류·해석 후보가 낀 중복(직접 읽기 9건, 기본 10건, effort 8건)을 겹침으로 합치는 안: 진단 한 줄만 인용한 후보와 함수를 넓게 인용한 후보라 겹침이 낮고, 겹침 기준으로 잡으면 다른 결함을 함께 합친다.
-- 한계:
-  - 기준(2/5)과 좁힌 줄이라는 두 번째 키는 이 18개 프로젝트에서 정하고 같은 자료로 쟀다(표본 안). 다른 자료에서의 재현율과 잘못 합침은 재지 않았다.
-  - 합칠지는 플랫폼의 발췌 창이 아니라 모델이 고른 줄 범위에 달려 있다. 모델이 줄을 좁히지 않으면 같은 결함도 합치지 않고, 같은 줄을 좁혀 가리킨 다른 결함은 합칠 수 있다.
-  - 직접 읽기에서 남는 중복 17건은 분류 후보가 낀 9건과 범주가 다르거나 겹침이 기준 아래인 조사 후보 8건이다. 근본 원인은 입력 쪽이다(묶음 조사가 전체 조사가 이미 읽은 코드를 다시 읽고, 분류 slot이 조사 후보를 모른다). 묶음 범위에서 직접 읽은 범위 빼기, 분류 요청에 조사 후보 알리기, 범위 사이 verify는 모델 입력의 변경이라 소유자의 결정과 회귀 측정이 필요하다.
-  - 추세는 합치기 시작한 점을 표시만 하고 그 전 점을 다시 세지 않는다.
-  - 지운 줄을 인용한 발견은 합치기에 참여하지 않는다(A109).
-  - 합친 발견의 검토는 비교 응답의 펼침 항목에만 보이고 남는 발견의 판정·집계에는 쓰지 않는다.
-- 자세한 동작: [같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기) · [생성기 32의 검토 보고](REVIEW.md#검토-기록) · [프로젝트 추세](REPORT.md#프로젝트-추세)
-
-**A130 — PostgreSQL 서버 프로그램을 배포팩에 싣고, 설치된 PostgreSQL은 그대로 쓸 수 있다.** (기록 2026-12-09) REQ-001/004/030, NFR-006과 TC-1040~1045에 대해 배포 파일을 풀고 `./codeye up`만 하면 되도록, 소스에서 최소 구성으로 빌드한 PostgreSQL 17.12 프로그램을 팩의 `postgres/`에 싣는다. A38의 "설치된 프로그램만 쓴다"를 이 범위에서 바꾼다. 내려받기 금지, 명시한 디렉터리의 배타성, 주 버전 거부, 백업·복원은 그대로다.
-
-- 근거:
-  - 첫 시작의 가장 큰 걸림이 PostgreSQL 설치(권한·버전·패키지 이름)였다. 배포 파일에 두면 일반 계정 하나로 시작하고, 폐쇄망에서도 팩 하나로 시작한다. 설치 때 내려받지 않는다.
-  - 찾는 순서는 새 설치에서 번들이 먼저, 기존 cluster에서는 같은 주 버전의 설치본이 먼저(이전 동작 유지), 번들은 주 버전이 같을 때만이다. 명시한 설정이 있으면 번들을 보지 않는다. 번들은 `<실행 파일 디렉터리>/postgres/bin`이라 `web/dist`처럼 실행 파일 옆의 배포 구조에 기댄다. 실행 파일만 복사한 경우는 이전과 같다.
-  - external 모드는 번들을 쓰지 않는다. 번들이 OpenSSL 없이 빌드되어 `pg_dump`가 `sslmode=require` 이상의 TLS 연결을 하지 못한다. 관리형 cluster는 `127.0.0.1`과 Unix socket만 쓰므로 영향이 없다.
-  - 번들은 AlmaLinux 8(glibc 2.28) 이미지에서 빌드해 glibc 2.28 이상 배포판(UBI 8.10 포함)에서 돈다. 빌드와 증명은 [postgres-bundle 워크플로](../.github/workflows/postgres-bundle.yml)가 하고(소스·zlib·이미지의 해시와 다이제스트 고정), 팩은 게시한 번들을 `scripts/postgres_bundle.json`의 SHA-256으로만 받는다. 이미지의 패키지 버전을 고정하지 않아 같은 입력의 재빌드가 같은 바이트라는 보장이 없으므로 팩 빌드는 번들을 다시 만들지 않는다. 해시가 아직 없으면 `offline_pack.py build --postgres-bundle`이 실패한다.
-  - 번들에 `psql`을 넣어(0.5 MB) doctor의 프로그램 목록과 연결 확인을 바꾸지 않았다.
-- 대안:
-  - 설치 때 내려받는 안: 외부 다운로드를 조용히 쓰지 않는 방침과 폐쇄망에 맞지 않는다.
-  - 미리 빌드된 배포본(바이너리 아카이브) 사용: 확인한 것은 필요한 프로그램(`initdb`·`pg_dump` 등)이 빠진 것, glibc 2.34 이상을 요구하는 것, 17이 없는 것, 많은 공유 라이브러리를 끌고 오는 것이었다. 지원 범위의 가장 낮은 배포판(UBI 8.10, glibc 2.28)에서 돌 수 있어야 해서 쓰지 않았다.
-  - OpenSSL을 넣는 안: 라이브러리와 보안 갱신 책임이 팩으로 온다. 관리형 cluster에 TLS가 필요 없어 넣지 않았고, 그 결과가 위의 external 모드 제한이다.
-  - 시스템 패키지(deb·rpm): 배포판마다 다르고 root가 필요하다.
-- 한계:
-  - 번들은 `C` 로케일(CODEYE cluster와 같다), ICU·readline·OpenSSL·libxml·확장(contrib) 없이 만든다. `psql`에 줄 편집이 없다.
-  - amd64·arm64 번들은 `postgres-bundle` 워크플로가 GitHub 러너에서 빌드·증명해 사전 릴리스(`postgres-bundle-17.12-1`)로 게시했고, 번들을 담은 팩의 `up`(TC-1045)은 `install` 워크플로가 amd64·arm64 러너의 UBI 8.10·Ubuntu 24.04 컨테이너에서 실행해 통과했다. SELinux가 켜진 호스트에서는 확인하지 않았다.
-  - 번들의 주 버전(17)이 기존 cluster와 다르면 시작하지 않고 `database.postgres_bin_dir`를 안내한다. 주 버전을 올리는 길은 백업·복원이다.
-- 자세한 동작: [프로그램 찾기와 번들](OPERATIONS.md#관리형-postgresql) · [배포팩](OPERATIONS.md#폐쇄망-배포팩) · [첫 시작](GUIDE.md#첫-시작)
-
-**A134 — OpenCode 연결 화면이 서비스 계정에서 찾은 실행 파일·설정 파일·로그인을 보여 주고, 관리자는 고르기만 한다(`GET /admin/opencode/detected`).** (기록 2026-12-09) REQ-026, NFR-006과 TC-1100~TC-1109에 대해 설치를 쉽게 하려는 소유자의 요구에서, 연결에 필요한 세 값(실행 파일 경로, 설정 파일, 모델)을 관리자가 절대 경로로 외워 입력하던 것을 서비스가 찾은 목록에서 고르게 한다.
-- 결정:
-  - 찾는 곳은 고정이다: 서비스 계정 홈의 `.opencode/bin/opencode`(설치 프로그램의 위치)와 서비스 프로세스 PATH의 절대 경로 디렉터리(실행 파일 이름 `opencode`, Windows는 `.exe`). 같은 파일은 한 번만 세고 최대 8개에서 멈춘다. 설치 위치와 PATH를 합쳐 앞의 64개 디렉터리만 살피고, 목록 만들기와 판 읽기는 같은 10초 기한 안에 끝난다(파일 시스템 호출 하나가 돌아오지 않으면 후보 없이 돌아오고, 기다리던 고루틴은 공유 상태에 닿지 않는다). 재귀 탐색은 없다.
-  - 판은 OpenCode 복사본을 만들 때의 판 읽기(`--version`, 빈 임시 홈과 XDG 디렉터리, 자동 갱신 끔, 제한시간, 끝난 뒤 프로세스 그룹 정리)로만 읽고, 후보를 함께 돌려 전체 10초에서 끊는다. 서비스 계정의 OpenCode 홈에 닿지 않는다. 읽은 판이 시험한 판이면 `tested`, 아니면 `untested`, 읽지 못하거나 읽기가 패닉하면 `unknown`이다(`tested`로 남지 않고 서비스는 계속 돈다).
-  - 기본 설정 파일은 등록 모델 목록이 읽는 파일(`opencode.json`, 없으면 `.jsonc`)이고 모델은 같은 목록을 이름만 싣는다. 로그인은 서비스 계정의 OpenCode 데이터 디렉터리가 있는지만 본다.
-  - 관리자 전용 GET이고 감사 기록을 남기지 않는다(저장·연결 확인과 달리 설정을 바꾸지도 모델을 부르지도 않는다). 한 번에 하나만 돌고 다른 요청은 409다. 웹이 OpenCode를 관리하지 않는 설치는 409이고 화면은 그때 찾기를 요청하지 않는다.
-  - 화면은 찾은 항목마다 **사용** 하나로 해당 칸만 채운다. 저장은 관리자의 다른 동작이고 손으로 입력하는 길은 그대로다. 아무것도 찾지 못하면 한 줄과 안내 링크 하나를 보인다.
-- 근거: 관리자에게 가장 어려운 일은 서비스 머신에서 OpenCode가 어디에 있는지 찾는 것이었다. 서비스가 같은 계정으로 이미 아는 위치이므로 서비스가 알려 주는 편이 틀릴 일이 적다.
-- 대안:
-  - 후보를 사용자가 쓰기 전에 자동으로 적용하는 안: 여러 판이 있을 때 틀린 판을 조용히 고르고 설정 저장이 관리자의 동작이라는 규칙을 깬다.
-  - 파일 시스템을 넓게 탐색하는 안: 오래 걸리고 서비스 계정이 읽을 수 있는 다른 사용자 자료를 훑게 된다.
-  - 판을 읽지 않고 경로만 보이는 안: 지원하지 않는 판을 고르는 실수를 연결 확인까지 미룬다.
-- 한계:
-  - 서비스 관리자가 준 PATH가 짧으면 로그인 셸에서는 보이던 실행 파일이 목록에 없다. 그때는 경로를 직접 입력한다.
-  - PATH에 있는 `opencode` 이름의 파일을 서비스 계정 권한으로 `--version` 인자만 주어 실행한다. 서비스가 평소 실행하는 것과 같은 후보이고 계정의 OpenCode 홈에는 닿지 않지만, PATH가 신뢰할 수 없는 디렉터리를 포함하면 그 파일이 실행된다. 이 실행은 버튼을 눌러서가 아니라 관리자가 연결 화면을 열 때 일어나므로, 서비스 PATH의 어느 디렉터리에든 `opencode`라는 이름의 파일이 있으면 그 순간 실행된다.
-  - 로그인은 데이터 디렉터리가 있는지만 알 수 있어 유효한 로그인인지는 연결 확인으로만 안다.
-  - 설정 파일이 서비스 계정 홈 밖에 있으면 경로를 싣지 않고(기존 목록과 같은 규칙) 사용 버튼도 없다. Windows와 macOS의 설치 위치는 확인하지 않았다(Windows는 `.exe`, 두 시스템 모두 PATH와 `~/.opencode/bin`만 본다).
-
-**A136 — 공급자가 계속 실패하는 모델 호출은 OpenCode의 재시도 알림을 읽어 일찍 끝내고, 공급자가 답한 HTTP 상태와 오류 종류를 사유 옆에 남기며, 같은 실행의 뒤 호출은 그 결과로 바로 끝낸다.** (기록 2026-12-10) REQ-026, NFR-006과 TC-1130~TC-1148에 대해 다음을 확정한다. 운영 중인 설치에서 자체 서빙 모델의 앞단이 모든 요청에 HTTP 530으로 답하자, `codeye model probe`는 600초를 기다린 뒤 `model_timeout`만 말했고, 분석의 검토 호출(한 run에 99개)도 하나하나 제한시간을 다 썼다. OpenCode 2.4.5는 첫 1초 안에 `retry` 이벤트로 상태 530, 오류 종류 `provider.internal`, 120초 뒤의 다음 시도 시각(`retryAfterMs: 120000`)을 표준 출력에 알렸지만 CODEYE는 그 이벤트를 버렸고 표준 출력도 프로세스가 끝난 뒤에만 읽었다. 앞단이 120초를 어떤 머리글로 정했는지는 확인하지 못했다. loopback 대역 서버에서 머리글 없는 530 `text/plain`은 2~12초 간격의 재시도 10번 뒤 약 80초에 상태 없는 `model_unavailable`로 끝났고, `Retry-After: 120`을 붙이면 측정과 같은 이벤트와 600초의 `model_timeout`이 나왔다.
-- 결정:
-  - executor에 실행 중 표준 출력을 보는 훅(`Spec.OnStdout`)을 더한다. 기록하는 출력·잘림·가림은 그대로다. 훅은 바이트를 남기지 않고 컨텍스트를 취소할 수만 있다. 그 취소는 다른 취소와 같은 프로세스 트리 정리를 거치고, 확인하지 못하면 `recovery_required`다.
-  - 끝내는 규칙: 인증 실패(401·403·`provider.auth`)·없는 모델(404·`provider.no-route`)은 첫 알림, 사용량 제한(429·`provider.rate-limit`·`provider.free-limit`)은 연속 세 번째 이상, 그 밖은 연속 두 번째 이상의 알림 가운데 연속의 첫 알림에서 30초가 지난 알림에서 끝낸다. 시간은 연속의 첫 알림과 지금 알림이 모두 OpenCode가 찍은 쓸 수 있는 시각(숫자이고 작업자 시계와 1분 안)을 가지면 그 시각으로, 아니면 작업자 시계로 잰다. 두 시계를 한 길이에 섞지 않는다. 알린 다음 시도(`nextRetryAt`과 같은 이벤트의 시각의 차, 없으면 `error.retryAfterMs`나 위 수준의 `retryAfterMs`)가 호출 기한 30초 전보다 늦으면 그 알림에서 끝낸다. 줄은 `type`부터 읽고, `retry`가 아닌 줄은 다른 필드의 모양과 관계없이(읽을 수 없는 줄도) 횟수를 다시 센다. 알림의 다른 필드는 숫자나 숫자 문자열일 때만 읽고 아니면 없는 것으로 본다. 사유는 기존 코드(`model_auth_failed`·`model_not_found`·`model_rate_limited`·`model_unavailable`)이고 새 사유 코드는 없다. 종류 없는 403·404도 마지막 오류 이벤트의 기존 분류와 같이 `model_auth_failed`·`model_not_found`로 끝내고 상태 403·404를 옆에 싣는다.
-  - 상세는 HTTP 상태(100~599)와 OpenCode의 오류 종류(2.x `error.type`, 1.x `error.name`)뿐이다. 종류는 CODEYE가 아는 목록(OpenCode 2.4.5 실행 파일에서 찾은 `provider.*` 오류 종류 이름과 1.x의 공급자 오류 이름 `APIError`·`ProviderAuthError`·`ProviderModelNotFoundError`·`ModelNotFoundError`)에 있을 때만 그대로 싣고, 다른 종류는 고정값 `other`로 싣는다(상태는 그대로). 작업자, 기록 검증, 기록·보고서 schema, API와 화면이 같은 목록을 쓴다. 응답 본문·문장·주소·호스트 이름·키는 남기지 않는다. 검토 호출 기록과 보고서의 호출 목록(`provider_status`·`provider_error`), `codeye model probe`의 글과 `--json`, 확인 기록과 연결 화면 API(`GET /admin/opencode`)에 같은 값이 실린다. 마지막 오류 이벤트로 끝난 호출(1.x 포함)도 같다. 알림 없이 시간이 다 된 호출은 `model_timeout`이고 상세가 없다.
-  - 뒤 호출: 공급자 자체의 실패로 끝난 호출은 attempt scratch에 모델별 보류 파일을 남기고, 보류가 걸린 동안 같은 attempt·같은 모델의 뒤 호출은 OpenCode를 띄우지 않고 같은 사유·상세와 `provider_failure_earlier`로 끝난다. OpenCode가 인증 실패·없는 모델로 종류를 붙인 실패(`provider.auth`·`ProviderAuthError`·`provider.no-route`·`ProviderModelNotFoundError`·`ModelNotFoundError`)와 401은 attempt 끝까지 보류한다. 요청마다 실패한 공급자(재시도 알림이 연속 두 번 이상 온 뒤 끝난 호출: 알림으로 끝냈든 그 뒤의 마지막 오류로 끝났든)는 바로 10분 보류한다. 요청 하나의 실패(종류 없는 403·404, 알림 하나 또는 알림 없이 끝난 사용량 제한·5xx)는 보류 없이 표시만 남기고, 10분 안에 같은 attempt의 다른 호출이 같은 방식(사유·상태·종류가 같게)으로 실패하면 그때 10분 보류한다. 그 사이 수락된 답이 오면 표시를 지운다. 이미 보낸 동시 호출(예: `--review-parallel` 4)은 각자 자기 알림으로 끝나고 서로 취소하지 않는다. 요청 하나만 거절한 4xx, OpenCode 자신의 오류, 내용 거절은 보류를 남기지 않는다. 보내지 않은 호출은 요청 digest·크기·버전·usage를 비워 보고서의 보낸 요청 수와 바이트에 들지 않는다.
-  - 막지 않는다: run을 시작하기 전의 확인을 더하지 않고, 정적 분석과 run의 나머지는 그대로 돌며 보고서가 AI 검토의 미수행·일부 수행과 공급자의 응답을 말한다.
-- 근거:
-  - 보류의 범위는 실패가 뒤 호출에도 같으리라는 근거의 세기를 따른다. OpenCode가 붙인 인증·없는 모델 종류는 계정이나 모델 자체의 문제라 attempt 동안 바뀌지 않는다. 종류 없는 403·404는 앞단·프록시나 경로가 요청 하나를 거절한 것일 수도 있고, 요청 하나의 5xx는 순간 장애일 수 있어 두 번째로 같은 실패를 볼 때까지 뒤 호출을 막지 않는다. 종류 없는 403·404의 사유를 `model_unavailable`로 바꾸지 않은 것은, 마지막 오류 이벤트로 끝난 호출이 이미 그렇게 분류되고 있어 같은 응답이 경로에 따라 다른 사유가 되지 않게 하려는 것이다. 상태 403·404가 함께 실리므로 종류 없는 응답이었음을 읽을 수 있다.
-  - 오류 종류를 아는 목록으로 묶은 것은 앞단이나 프록시가 쓴 임의의 문자열이 기록·보고서·화면에 글로 들어가지 않게 하려는 것이다. 모르는 종류라도 공급자가 답했다는 사실과 상태는 남는다.
-  - 다른 머신의 OpenCode 시계가 틀어져도 30초 규칙이 몇 초 만에 끝내거나 끝없이 기다리지 않게 1분을 넘는 차이는 작업자 시계로 잰다. 다음 시도까지의 시간은 같은 이벤트 안의 두 시각의 차이라 시계 차이와 관계없다.
-  - 사유 코드를 늘리면 schema·API·보고서 문구·화면이 모두 바뀐다. 공급자가 무엇을 답했는지는 상태 숫자와 종류로 충분히 말해지고, 기존 사유는 그대로 맞다.
-  - 알림 수만 세면 재시도 간격(2.4.5: 머리글이 없으면 2~12초, `Retry-After: 120`이면 120초)에 따라 기다리는 시간이 2초에서 2분까지 달라진다. 두 번째 알림과 30초를 함께 요구해, 몇 번 실패한 뒤 답하는 공급자(대역 서버: 530 세 번 뒤 정상 답, 바꾸기 전과 같이 약 17초에 성공)는 OpenCode의 재시도에 맡기고, 계속 실패하면 30초 남짓(대역 서버 37초, 바꾸기 전 80초)에, 120초를 기다리라는 알림이면 두 번째 알림인 약 2분(바꾸기 전 600초)에 끝낸다. 사용량 제한은 기다리면 풀리는 경우가 많아 한 번 더 기다리고 `Retry-After`를 따른다. 기한 안에 다음 시도가 오지 못하면 기다릴 이유가 없다.
-  - 보류를 attempt scratch의 파일로 둔 것은 호출 상한 계수(`review.calls`)와 같은 수명과 위치이기 때문이다. 프로세스 전역 상태가 없고 노드가 여럿이어도 바꿀 것이 없다. 모델별로 두어 역할별 모델이 다른 공급자면 서로 막지 않는다. 사용 불가의 보류에 끝을 둔 것은 짧은 장애 하나가 긴 run의 검토를 모두 지우지 않게 하려는 것이다.
-- 대안:
-  - 첫 알림에서 끝내는 안: 측정한 순간 장애도 실패가 된다.
-  - 시간 없이 연속 두 번째 알림에서 끝내는 안(처음 구현): 머리글 없는 530에서 2초 만에 끝나 OpenCode가 견디던 짧은 장애(530 세 번 뒤 답)를 실패로 만들고 10분 보류까지 건다.
-  - 기다림이 길면(예: 60초 넘게) 첫 알림에서 끝내는 안: `Retry-After: 120`의 순간 장애를 실패로 만든다. 기한과 견주는 규칙이 같은 효과를 기한이 짧은 호출에만 준다.
-  - 새 사유 코드(`model_provider_failing` 등): 위 근거로 하지 않았다.
-  - 종류 없는 403·404와 요청 하나의 5xx도 첫 실패에서 보류하는 안(처음 구현): 프록시가 요청 하나를 거절하거나 순간 장애가 한 번 나도 attempt 끝까지(403·404) 또는 10분 동안 그 모델의 검토를 모두 잃는다.
-  - 종류 없는 403·404를 `model_unavailable`과 상태로 남기는 안: 위 근거로 하지 않았다.
-  - 오류 종류를 형식(영문자로 시작하는 64자 이하)만 보고 싣는 안(처음 구현): 형식에 맞는 임의의 문자열이 그대로 실린다.
-  - 실행 전 모델 확인을 필수로 해 run을 막는 안: 제품 방향(허용적인 기본값과 한계 기록)에 맞지 않는다.
-  - 뒤 호출을 실행 전체에서 영구히 막는 안과 이미 보낸 동시 호출을 함께 취소하는 안: 앞의 것은 짧은 장애에 검토를 모두 잃고, 뒤의 것은 각자 몇 초 안에 끝나므로 얻는 것이 없다.
-- 한계:
-  - OpenCode 1.x에는 `retry` 이벤트가 없어(문서의 2.x 비교 표) 재시도 중 조기 종료가 없다. 1.x는 몇 번 다시 시도한 뒤 오류 이벤트로 끝나고 그때 상세와 보류가 남는다. 1.x 실행 파일로 다시 재지 않았다.
-  - 숫자(두 번째·세 번째 알림, 30초, 10분)는 측정 하나(530, `Retry-After` 유무)와 2.4.5의 재시도 간격에서 정했다. 다른 앞단·다른 판의 재시도 간격은 재지 않았다. 30초 넘게 이어진 장애 뒤에 답할 공급자도 실패로 끝나고 10분 보류가 그 뒤 호출에 걸린다. 그 사이 공급자가 돌아와도 보류가 끝날 때까지 그 모델의 검토 호출은 보내지 않는다.
-  - 실행 중에 키를 바꾸어도 인증 실패의 보류는 그 attempt 끝까지 간다. 새 run(새 attempt)은 다시 부른다.
-  - 보류된 호출도 호출 상한의 한 자리를 쓴다(보내기 전에 계수한다).
-  - 1 MiB보다 긴 알림 줄은 진행으로 세므로 그 호출은 제한시간까지 기다릴 수 있다.
-  - 두 번째 실패의 표시는 보류 파일 하나라, 동시에 끝난 두 호출이 서로의 표시를 덮어 두 번째 실패를 놓칠 수 있다. 그때는 세 번째 실패에서 보류된다. 다른 상태나 종류의 실패는 표시를 새로 시작한다.
-  - 보류 파일은 링크를 따라가지 않고 일반 파일만 4 KiB까지 읽으며, FIFO·링크·큰 파일은 보류 없음으로 읽는다. 작업자와 같은 계정으로 도는 코드가 보류 파일을 위조할 수 있지만, 그런 코드는 지금도 호출 기록 자체를 고칠 수 있으므로 더 나빠지는 것은 없다.
-  - 아는 오류 종류 목록은 OpenCode 2.4.5 실행 파일의 문자열에서 `provider.`로 시작하는 오류 종류 이름을 골라 만든 것이다(`provider.list`·`provider.get`처럼 API 이름으로 보이는 것은 뺐다). 목록의 이름이 모두 실제 오류로 관찰된 것은 아니고, 실제로 본 것은 `provider.internal`뿐이다. 다른 판이 새 종류를 쓰면 목록을 고칠 때까지 `other`로 실린다.
-  - 실제 공급자로는 확인하지 않았다. 실제 OpenCode 2.4.5와 loopback 대역 서버로만 쟀다(TC-1142). 시계 차이, 예상 밖 필드 모양, 종류 없는 403·404, 요청 하나의 5xx는 가짜 OpenCode로만 확인했다.
-- 자세한 동작: [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때) · [AI 검토 상태](REPORT.md#ai-검토-상태) · [OpenCode 연결 API](API.md)
-
-**A138 — 떨어져 나간 자손의 생존은 reap 뒤 1초 창 안에서 다시 보고 판정한다(A17을 다듬는다).** (기록 2026-12-12) REQ-022, NFR-003과 TC-1172·TC-1173에 대해 다음을 확정한다. 운영 중인 설치에서 365개 작업이 모두 끝난 실행이 모델 호출 프로세스 하나(7초 실행, 정상 종료)의 정리 `uncertain` 때문에 보고서 없이 `recovery_required`로 끝났고, 몇 분 뒤 그 group의 프로세스는 남아 있지 않았다. 실행기가 그 까닭을 버렸으므로 원인은 되찾을 수 없다.
-
-- 재현: 주 프로세스가 정상 종료한 뒤 group에 남은 구성원의 자식이 setsid로 떨어져 나가 있으면, 실행기는 구성원을 멈추며 그 자식을 탈출 후보로 기록하고, 구성원이 죽은 직후 한 번만 생존을 봤다. 부모가 죽은 것을 알아차리고 0.3초 뒤 스스로 끝나는 자식도 그 순간에는 살아 있어 `escaped_descendant_alive`였다. 주 프로세스의 직접 자식은 주 프로세스가 끝나는 순간 부모가 바뀌어 탈출 후보로 잡히지 않으므로, 정상 종료한 실행에서 이 까닭이 나오려면 이런 구성원이 있어야 한다. 운영 실행의 까닭이 이것이었는지는 모른다(A139가 다음부터 까닭을 남긴다).
-- 판정: 탈출 후보의 생존은 `terminate`가 아니라 reap 뒤(`afterReap`)에서 본다. group probe와 같은 1초 창 안에서 group이 비고 모든 후보가 끝나면 `confirmed`이고, 창이 끝날 때 살아 있는 후보가 있으면 `escaped_descendant_alive`다. 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 주 프로세스를 reap하지 못한 실행은 이 판정 없이 `uncertain`이다.
-- 보장은 약해지지 않는다. 관측은 여전히 "살아 남은 자손을 보지 못했다"이고, 짧게 기다린 뒤에 할 뿐이다. 후보는 PID와 starttime으로 확인하고, 읽을 수 없는 후보는 살아 있는 것으로 센다. 떨어져 나간 프로세스에는 여전히 신호를 보내지 않는다(다른 session의 프로세스를 죽이지 않는다). 출력 pipe를 쥔 경우(`output_pipe_held_open`, 3초)와 `/proc` 조사 실패(`proc_scan_failed`)는 그대로 `uncertain`이다.
-- 창은 새 설정을 만들지 않고 group probe의 1초를 함께 쓴다. 더 늦게 끝나는 자손은 여전히 `uncertain`이고, 그런 경우가 까닭과 함께 관측되면 창을 다시 정한다.
-- 대안으로 탈출 후보에게 신호 보내기, 창을 설정으로 열기를 검토했다. 앞의 것은 A17의 경계를 넘고, 뒤의 것은 근거 없는 조절 값을 늘린다.
-- 자세한 동작: [Linux 프로세스 종료](EXECUTION.md#linux-프로세스-종료)
-
-**A139 — 정리를 확인하지 못한 까닭을 닫힌 코드로 끝까지 싣고, `recovery_required` 화면은 원인을 둘로 나눠 말한다.** (기록 2026-12-12) REQ-021/022, NFR-005와 TC-1174~TC-1181에 대해 다음을 확정한다. 위 운영 실행에서 화면은 원인과 다르게 "분석하던 컴퓨터가 응답하지 않아"라고 말했고, 모든 단계가 끝났는데도 앞에서 스스로 실패한 단계를 "마지막 단계"로 적었다.
-
-- 까닭은 자유 문장이 아니라 닫힌 코드 목록이다(`nodeproto.CleanupNoteCodes`: 실행기의 13개와 에이전트의 5개, [결과 상태](EXECUTION.md#결과-상태)). 실행기 → 워커의 `process_ended` → 에이전트 journal → 결과 manifest의 실행 기록 → 완료 요청(작업 키와 함께, 최대 32개) → `attempts.cleanup_notes`(migration 0025)·`attempt.finished` → run 화면 `recovery`·`codeye run status`로 간다.
-- 각 단계는 목록 밖의 코드를 버리고 그 때문에 기록·완료를 거절하지 않는다. 거절하면 열린 intent나 lease 만료로 이어져 더 나쁜(그리고 원인이 틀린) `recovery_required`가 되기 때문이다. 결과 manifest만은 검증 규칙으로 막으며, 워커가 manifest에 쓰기 전에 걸러 낸다. 필드가 없는 이전 journal·manifest·행은 "까닭이 기록되지 않음"으로 읽는다.
-- 까닭은 완료 digest에 들어가되, 까닭이 없으면 digest가 이전과 바이트까지 같다. 그래서 이전 노드의 재전송도 같은 영수증을 받는다.
-- 원인은 저장하지 않고 attempt에서 정한다. 완료 보고(digest)가 있으면 `cleanup_unconfirmed`, 없으면 lease가 만료된 것이므로 `lease_expired`다. `recovery_required` attempt를 만드는 길은 이 둘뿐이다.
-- 화면은 원인을 쉬운 말로, 까닭을 코드마다 쉬운 말 한 문장으로 보이고, 코드와 작업 키는 기술 세부 정보에만 둔다. 모르는 원인·코드는 중립 문장이다. "마지막 단계"는 아직 돌던 단계가 있을 때 그 마지막 것만 말하고, 모든 단계가 끝났으면 말하지 않는다. 확인 권한이 없는 사람에게도 원인과 까닭은 보인다.
-- 보고서와 보고서 생성기는 바뀌지 않는다. 생성기는 manifest의 실행 기록에서 필요한 필드만 옮긴다.
-- journal 압축은 끝나지 않은 attempt의 "소스 확보가 정리를 확인하지 못함" 기록도 다시 쓴다. 그래야 압축 뒤의 재시작 복구와 완료의 까닭이 그 불확실성을 잃지 않는다.
-- 한계: 완료를 끝낸 실행도 확인하면 처음부터 다시 실행되는 것과, 끝난 실행의 보고서가 확인 전까지 게시되지 않는 것은 그대로다. 그것은 A140이 다룬다.
-- 자세한 동작: [결과 상태](EXECUTION.md#결과-상태) · [lease와 만료](EXECUTION.md#lease와-만료) · [중단 확인 필요](GUIDE.md#중단-확인-필요) · [정리 확인](API.md#정리-확인)
-
-**A140 — 작업을 모두 마친 run은 정리 확인 전에 보고서를 게시하고, 확인은 그 run을 결과로 끝내며 다시 실행하지 않는다(A48을 다듬는다).** (기록 2026-12-12) REQ-021/022, NFR-003/005와 TC-1182~TC-1190에 대해 다음을 확정한다. A138의 운영 실행처럼 작업을 모두 마치고 결과 manifest까지 올린 run이 정리 하나를 확인하지 못해 보고서 없이 기다렸고, 확인하면 A48 3에 따라 처음부터 다시 실행됐다. 결과는 이미 있는데 사용자는 그것을 볼 수 없었고 같은 분석에 자원을 다시 썼다.
-
-- **"불확실하면 recovery_required로 남긴다"는 글자 그대로 지킨다.** 이런 run도 사람이나 노드가 정리를 확인할 때까지 `recovery_required`이고, attempt도 `recovery_required`(cleanup `uncertain`)이며 노드 예약과 노드의 작업 사본 보호도 그대로다. 상태로 판단하는 모든 곳(프로젝트 삭제, 소스 목록, 재시도 거절, 프로젝트·노드 실행 한도, 스케줄러, 보존 정리)은 바뀌지 않으므로 이 run을 끝난 것으로 보지 않는다. 보고서 게시는 run의 상태를 바꾸지 않고 version만 올린다(화면이 새 보고서를 다시 읽도록).
-- **무엇이 "작업을 모두 마친" attempt인가.** 노드가 완료를 `succeeded`나 `partial`로 보고했고(그 보고는 run이 `finalizing`이고 task가 모두 끝났을 때만 받는다), finalized 결과 manifest가 있고, 보고서 거절이 없는 attempt다. 노드의 보고는 `attempts.completion_outcome`(migration 0026)에 남긴다. `completion_status`는 controller가 정한 run 상태라서 정리가 불확실하면 `recovery_required`가 되어 그 결과를 잃기 때문이다. 이 열이 생기기 전의 attempt는 NULL이고 이전처럼 다룬다.
-- **게시.** 게시기는 이런 run을 `finalizing`과 같은 입력으로 짓는다(최종 상태 미정). 생성기는 이미 attempt의 cleanup `uncertain`을 받아 한계 `cleanup_uncertain`을 붙이고 상태를 `completed`가 아닌 `partial` 이하로 정하므로 생성기와 그 판(`BuilderVersion`)은 바뀌지 않는다. 같은 입력이면 같은 보고서다. 게시는 평소처럼 pull request 댓글을 넣고, 추세·기준선은 run 상태가 아니라 보고서 상태로 고르므로 이 보고서를 쓴다. 입력이 같아 건너뛰기(A97)는 기준 run이 `completed`·`partial`이어야 하므로 확인 전에는 이 run을 기준으로 삼지 않는다.
-- **미루는 경우.** 결과 manifest가 정리를 `confirmed`라 적었는데 attempt는 `uncertain`인 경우가 있다. 워커가 manifest를 쓴 뒤 에이전트가 자기 journal에서 불확실(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 찾아 완료를 `uncertain`으로 보낸 경우다. 생성기는 불확실한 attempt에 대해 정리를 확인했다는 manifest를 `cleanup_mismatch`로 받지 않고 task 행만으로 보고서를 짓는다(`internal/report/build_contributions.go`). 그러면 확인이 run을 분석 결과가 빠진 보고서로 끝내게 되므로, 게시기는 이 경우 게시를 확인 뒤로 미룬다(거절은 기록하지 않고, 한 controller에서 manifest를 한 번만 읽는다). 확인 뒤에는 attempt와 manifest가 모두 `confirmed`라 보통의 `finalizing` 게시이고 한계 `cleanup_uncertain`이 없다. 노드의 정리 확인 뒤 게시해 온 것과 같다. 생성기 규칙을 바꾸면 미루지 않아도 되지만 생성기 판을 올려야 하므로 이 결정에서는 하지 않는다.
-- **확인.** 사람의 확인(`POST /runs/{id}/recover`, `codeye run recover`)이나 소유 노드의 `confirmed` 정리 보고가 오면, 한 트랜잭션에서 attempt와 예약을 풀고 run을 `finalizing`으로 옮긴다(이벤트 `attempt.cleanup_confirmed`, 페이로드 `ends_with: results`). 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝낸다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 보통의 `finalizing` run처럼 게시하며 끝낸다. 다시 실행하지 않으며 API는 200과 `retry: "finished"`, CLI는 `"retry": "finished"`다. 보관한 프로젝트도 같다. 감사 `run.recovery_confirmed`와 노드에 전하는 운영자 확인(A110)은 그대로다.
-- **나머지는 A48 그대로다.** lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, NULL 결과의 attempt는 확인하면 run을 `failed`로 두고 다시 실행한다.
-- **상태 기계.** run 전이에 `recovery_required → finalizing` 하나를 더한다. DB의 `codeye_runs_guard`는 이 전이와 이어지는 `finalizing → completed·partial·failed`를 이미 허용하므로 바꾸지 않는다. 호출하는 쪽(확인 두 곳)이 위 조건을 확인한 뒤에만 이 전이를 쓴다.
-- **화면.** run 화면의 `recovery.on_confirm`(`finish`·`retry`)이 확인 전에 할 일을 말한다. `finish`면 화면은 보고서를 보이고, "분석은 끝났고 정리 확인만 남았다", "확인해도 다시 실행하지 않는다"고 말하며 단추는 **확인만 기록**이다. `codeye run status`는 `on confirm` 줄을 적는다.
-- 대안으로 게시와 함께 run을 `completed`·`partial`로 끝내고 attempt만 `recovery_required`로 남기는 것을 검토했다. 그러면 run 상태로 판단하는 곳마다 attempt를 따로 봐야 하고, 하나라도 놓치면 확인되지 않은 정리를 끝난 것으로 다루게 되므로 채택하지 않았다.
-- 자세한 동작: [완료와 정리](EXECUTION.md#완료와-정리) · [lease와 만료](EXECUTION.md#lease와-만료) · [정리 확인](API.md#정리-확인) · [중단 확인 필요](GUIDE.md#중단-확인-필요)
-
-**A141 — 스냅샷에 있는 자산 파일의 부수효과 import는 의존성 공백이 아니다.** (기록 2026-12-12) REQ-007/013과 TC-1200~TC-1204에 대해 다음을 확정한다. 운영 실행에서 Vite 프런트엔드 두 개가 의존성을 받은 뒤에도 `./styles/fonts.css` 같은 import 하나가 TS2882로 tsc와 type-aware ESLint를 `dependency_unavailable`로 끝내고 모듈의 모든 타입 진단을 보류시켰다.
-
-- TypeScript 6.0.3은 해석하지 못한 모든 부수효과 import를 TS2882로 보고하며, 없는 패키지·없는 파일·있는 자산 파일의 메시지가 같다. 진단 하나로는 가를 수 없으므로 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 가른다. 상대 경로이고 스냅샷 안의 코드가 아닌 파일이면 자산이다.
-- 자산 import는 공백도 관찰도 아닌 한계(`side_effect_asset_imports_unresolved`)다. 나머지 진단은 보고한다. 패키지·없는 파일·폴더·코드 파일·스냅샷 밖 경로는 전과 같이 공백이다. TS2882를 공백 코드에서 빼거나 `--noUncheckedSideEffectImports false`를 주는 방법은, 없는 패키지의 import까지 조용히 지우므로 택하지 않았다.
-- 규칙 선택·도구 플래그·규칙 팩 ID는 같고 같은 입력에서 달라지는 것은 전에 `failed`였던 실행이 끝까지 가는 것뿐이다. 이전 실행에는 이 import가 있는 모듈의 관찰이 없었으므로 A26의 규칙 문맥과 A61·TC-104의 비교는 끊기지 않고, 규칙 팩 버전은 올리지 않는다. 보고서 생성기도 바뀌지 않는다.
-- 같은 변경에서 errcheck의 링크 확인이 이 attempt의 의존성 작업이 설치한 `node_modules` 트리 안을 걷지 않게 했다(gitleaks와 같은 규칙). 전에는 JS 의존성을 받은 모든 저장소에서 `workspace_link_refused`로 실행되지 않았다. 저장소 자신의 트리의 링크는 그대로 거부한다.
-- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)
-
-**A142 — 주요 단위가 남아 있는 동안 부차 단위에 slot을 쓰지 않고, 주요 파일이 없는 모듈은 부차다(A45를 다듬는다).** (기록 2026-12-12) REQ-009/027, NFR-007과 TC-1220~TC-1225에 대해 다음을 확정한다. 큰 저장소의 운영 실행(호출 상한 99, 계획 slot 96개)에서 앞의 slot 일곱 개가 모두 `fixtures/` 아래 시험 입력 모듈 51개의 첫 단위(794줄)였고 호출 18회를 썼으며, 호출 상한에 막힌 60개 slot에는 주요 제품 코드 246,286줄이 있었다. A45는 주요를 먼저 본다고 정했으나 실행 때 배정이 두 곳에서 어긋났다.
-- 근거:
-  - 실행 때 배정은 overview가 아직 보여 주지 않은 모듈마다 첫 단위를 분류와 관계없이 한 번에 배정한 뒤에야 분류별로 채웠다. 주요 모듈이 모두 overview에 있고 시험 입력 모듈 51개가 없으면 그 첫 단위가 처음 slot을 받는다. 이제 분류마다(주요, 그다음 부차) 모듈의 첫 단위, 파일의 첫 단위, 남은 단위를 차례로 배정한다. 폭 우선은 분류 안에서 그대로다.
-  - 모듈 분류가 디렉터리만 보면 `.`가 언제나 주요가 되어 시험 입력만 든 루트 모듈(`cpp:.`는 23개 중 23개, `rust:.`는 15개 중 15개가 부차)이 주요 묶음에 들어갔고 overview 파일 48개 가운데 25개가 부차 파일이었다. 이제 모듈은 주요 파일이 하나라도 있을 때만 주요다. overview 순회는 주요 파일을 모두 돈 뒤 부차 파일을 돈다.
-  - 계획 때 `packSlots`는 이미 주요 조각을 부차보다 앞에 두므로 계획 slot 수와 task key를 정하는 규칙은 바꾸지 않는다. 이 변경이 고치는 것은 실행 때 채우는 순서와 overview 순회이고, 두 순서가 같은 규칙을 따른다. 계획 slot 수를 세는 모의(`planSlicesFor`)는 overview의 이전 순회(디렉터리의 분류만으로 묶음을 나눈 순서)를 그대로 쓴다. 수가 task key를 정하고 재시도가 처음 계획한 key를 다시 올리므로, overview 순회가 바뀌어도 수가 바뀌면 안 된다. 무작위 트리 3,000개(시험 입력 디렉터리와 시험 입력만 있는 루트 모듈 포함)에서 이 변경 전후의 계획 slot 수, 조각 수, overview·나머지 파일 수가 모두 같았다.
-  - 장부의 모듈 분류는 디렉터리 분류가 아니라 파일 수로 정한다(범위 산출물의 모양은 그대로). 이전 산출물은 그런 루트 모듈을 주요로 기록했고 그대로 읽힌다.
-- 대안:
-  - 부차 모듈의 slot 수를 상한으로 막는 안: 새 설정이 필요하고, 호출이 남으면 부차도 읽는다는 A45와 어긋난다.
-  - 시험 입력을 계획에서 빼는 안: 시험 입력 자체의 결함을 볼 길이 막힌다.
-- 한계:
-  - 오래된 산출물과 실행 중이던 재시도는 이전 순서로 만든 slot 배정을 그대로 가진다.
-  - 생성 표지(첫 10줄)로만 부차인 파일은 경로로 순서를 정하는 overview 순회에 쓰이지 않는다(원문을 읽기 전에 정하는 순서다). 그 파일은 slot 배정과 장부에서 부차로 다뤄진다.
-  - 계획 slot 수의 모의가 overview의 이전 순회를 쓰므로, 주요와 부차 파일이 섞인 모듈이 있는 저장소에서는 모의가 가정하는 overview 앞부분이 실제와 조금 다를 수 있다. 수는 어림이고 여유 slot이 그 차이를 받는다.
-  - 이 변경의 효과(실제 큰 저장소 재실행에서 제품 slot이 남은 동안 시험 입력 slot이 0개)는 단위 시험으로만 확인했고 재실행으로 측정하지 않았다.
-- 자세한 동작: [검토 우선순위](REVIEW.md#검토-우선순위)
-
-
-**A143 — 생성기 36부터 모든 도구 결과와 AI 항목을 기본 목록과 참고로 나누고, 테스트·예제 코드는 경로 규칙 하나가 정하며, 저장소 설정은 자료로만 읽는다.** (기록 2026-12-14) REQ-007/012/013, NFR-006/007과 TC-1240~TC-1244·TC-1246·TC-1247·TC-1254·TC-1255·TC-1262·TC-1263에 대해 다음을 확정한다. 모델 없이 돌린 소유자 프로젝트 여섯 개의 기준선에서 정적 분석 진단은 만 오천여 건이었고, 독립 판정자가 표본 287건을 소스와 대조했을 때 대부분이 테스트·예제 코드의 진단, 저장소가 스스로 돌리지 않는 검사, 도구가 낮게 매긴 결과였다([평가 결과](EVALUATION-RESULTS.md)). 첫 화면이 이 수를 그대로 보이면 관리자가 손볼 결과를 찾을 수 없다.
-- 결정:
-  - 생성기는 관찰과 발견마다 기본 목록인지, 참고면 이유 하나(`test_or_example_code`·`repository_turned_off`·`extra_check`·`tool_low_severity`·`deprecated_api`·`noisy_rule`·`less_complex`·`not_a_problem`·`merged_into_ai_item`·`unreviewed`)를 저장한다. 규칙 순서와 조건은 [기본 목록과 참고](REPORT.md#기본-목록과-참고)에 있다. 도구 발견은 자기 관찰의 등급을 따른다. 억제된 진단에는 등급이 없다.
-  - 아무것도 지우지 않는다. 참고 결과는 관찰·발견·절의 자리를 그대로 가지고 화면과 내보내기에서 한 번 펼치면 보인다(A61의 "숨기지 않는다"를 따른다).
-  - 테스트·예제 코드라는 까닭으로 참고에 가는 비밀정보 탐지는 일반 규칙(`generic-*`, 엔트로피·키워드로 찾는 규칙)과 공급자가 없는 형식의 규칙(curl 명령의 비밀번호 `curl-auth-header`·`curl-auth-user`, 발급자와 무관한 JSON Web Token `jwt`·`jwt-base64`)의 것뿐이다. 공급자의 인증정보 형식을 찾는 규칙(코드 호스트 토큰, 클라우드·결제 키, 개인 키 등)의 탐지는 시험 경로에 있어도 실제 토큰일 수 있어 기본 목록에 남는다. 심어 둔 시험 저장소에서 `tests/`의 실제 공급자 토큰이 참고로 접혔다.
-  - **테스트·예제 코드**의 경로 종류는 `record.ResultPathClass` 하나다. `record.PathClass`의 경로를 모두 포함하고 테스트 디렉터리·테스트 파일 이름·fixtures·testdata·생성 파일 이름을 더한다. `record.PathClass`는 바꾸지 않는다: 후보 검증 대상(A62), 기본 심각도의 경로 규칙, 출력 쪽 고정 사본(`secondaryPath`, A107)이 그대로라 이전 리비전과 검증 동작이 움직이지 않는다. 생성할 때 검증이 테스트·예제 코드의 진단이 그 등급인지 확인한다.
-  - 복잡도는 제품 코드에서 가장 복잡한 함수 10개(`ComplexityDefaultTop`)만 기본 목록이다. 기준선에서 프로젝트마다 가장 복잡한 다섯 함수는 30개 중 24개가 나눌 가치가 있었고 기준을 막 넘은 18개는 하나도 그렇지 않았다. 10은 잰 다섯 위에 여유를 둔 값이다. 한쪽이 테스트 데이터인 중복은 테스트·예제 코드다.
-  - 저장소 설정은 워커가 실행하지 않고 자료로 읽어 결과 manifest의 `tool_settings`에 싣는다(A25·A26). JS 설정과 pyright·mypy·golangci는 있는지만 본다. gitleaks 허용 목록은 경로만 쓰고 값 정규식은 쓰지 않는다. 이 기록은 **표시에만** 쓴다. 비밀값 선별, 모델 입력 보류, 비밀정보 탐지는 이 기록을 읽지 않는다(TC-1247). 기록이 없는 실행에서는 설정 규칙을 적용하지 않고 결과는 기본 목록에 남는다.
-  - 결과 manifest는 엄격히 해석하므로 새 기록은 작업 표지(`tool_settings`)가 controller → 에이전트 → 워커로 전달될 때만 쓴다. 이전 워커가 표지 없는 작업을 받거나 새 워커가 이전 controller의 작업을 받아도 manifest가 거부되지 않는다. bandit 확신도(`raw_confidence`)도 같은 표지를 따른다.
-  - **사용 중단 알림**(심각도 표의 `deprecated_api` 계열)은 참고 `deprecated_api`(사용 중단 API)다. 지금 동작은 맞고 버전을 올릴 때 볼 일이라 첫 목록에서 손볼 결과와 같은 무게가 아니다. 계열은 분석기 심각도 표 하나에서 읽으므로 규칙 목록을 따로 두지 않는다.
-  - **bandit**은 errcheck·typed lint와 같은 원칙을 따른다. 저장소가 bandit을 쓰지 않으면(`.bandit`·`bandit.yaml`·pyproject `[tool.bandit]`이 없고 hook·CI 파일도 bandit을 부르지 않으면) 위치가 없는 결과까지 모든 bandit 결과가 `extra_check`다. 테스트·예제·fixture 경로의 bandit 설정은 시험 자료라 저장소의 실행을 설정하지 않는다. 위치가 없는 결과는 루트의 설정으로 판단한다. 기준선에서 판정한 bandit 결과 45건 중 알 가치가 있는 것은 0건이었고 여섯 프로젝트 어느 것도 bandit을 쓰지 않았으며, bandit이 `MEDIUM`·`MEDIUM`으로 낸 `B608`은 판정한 3건이 모두 틀렸고 한 프로젝트의 기본 목록에 판정하지 않은 61건이 더 있었다. 규칙을 하나씩 오탐 목록에 넣는 대신 저장소의 선택을 따른다. 저장소가 bandit을 쓰면 결과마다 bandit의 확신도를 관찰에 남기고, 등급이나 확신도가 `LOW`이면 `tool_low_severity`다. CODEYE가 정하는 심각도는 bandit 자신의 등급을 넘지 않는다(표의 `GradeCaps`). 판정한 기본 목록에서 bandit이 `MEDIUM`으로 낸 `B608`을 계열 등급 high로 올린 4건이 모두 틀렸다. 도구가 결과마다 매긴 등급보다 높게 볼 근거가 CODEYE에는 없다.
-  - **오탐 목록**(`NoisyRules`)은 짧게 둔다. 규칙의 설계 때문에 기본 목록에서 틀린 결과가 맞은 결과보다 훨씬 많다고 잰 규칙만 넣고, 항목마다 이유와 측정을 [기본 목록과 참고](REPORT.md#기본-목록과-참고)에 적는다. 기본 목록을 다시 잴 때마다 목록을 다시 본다. 지금은 ESLint `no-control-regex` 하나다(판정 7건 모두 틀림. 제어 문자를 찾는 정규식은 대개 일부러 쓴다). ruff `B023`은 저장소가 flake8-bugbear를 켜지 않았으면 이미 `extra_check`·`repository_turned_off`라 넣지 않는다.
-- 근거:
-  - 규칙은 구조만 본다(경로, 분석기·규칙 ID, 도구 자신의 등급, 저장소가 그 규칙을 켰는지). 표본에 맞춰 규칙 하나하나를 고르지 않았다. 표본에 맞춘 규칙은 다음 저장소에서 틀린다.
-  - 저장소가 끈 규칙과 저장소가 돌리지 않는 검사는 그 저장소의 관리자가 이미 내린 선택이다. CODEYE가 더 많은 검사를 돌리는 것은 좋지만 그 결과를 첫 화면에서 같은 무게로 세면 저장소의 선택과 다투게 된다.
-  - 지시서의 경로 정의(테스트를 포함)를 용어 제안서의 "예제·외부·생성 파일"(테스트 제외)보다 앞에 둔다. 판정한 표본에서 테스트 파일의 정적 분석 진단은 손볼 가치가 거의 없었다.
-  - 오탐 목록은 구조 규칙의 예외다. 넣는 기준을 "규칙의 설계 때문에 많이 틀린다는 측정"으로 좁히고 측정마다 다시 보므로, 한 저장소의 사정에 맞춘 목록으로 자라지 않는다. 명확한 근거가 없는 규칙(SQL 문자열 조립, 반복문 변수 캡처의 일부 등)은 넣지 않는다.
-- 대안:
-  - 규칙별 허용 목록: 표본에 맞추게 되고 다른 저장소에서 근거가 없다.
-  - 틀림이 많은 규칙을 모두 오탐 목록에 넣는 안: 측정 표본이 작은 규칙까지 들어가 실제 결함을 접게 된다.
-  - `record.PathClass`를 넓히는 안: 검증 대상과 기본 심각도가 함께 바뀌고 이전 리비전의 출력 고정이 깨진다.
-  - ESLint 설정을 실행해 규칙을 읽는 안: 대상 저장소의 코드를 실행하게 된다.
-- 한계:
-  - 구조 규칙과 짧은 오탐 목록만으로는 정적 분석 기본 목록의 틀림을 10% 아래로, 알 가치를 50% 위로 올리지 못할 수 있다. 남는 결과의 다수는 틀리지는 않지만 손볼 가치가 작은 것이다. 측정값과 기준을 막는 규칙은 [평가 결과](EVALUATION-RESULTS.md)에 있다.
-  - ruff의 `per-file-ignores`, ESLint 규칙 설정, gitleaks 값 조건은 읽지 않는다. 그 결과는 기본 목록에 남을 수 있다.
-  - `#[cfg(test)]` 모듈처럼 제품 파일 안의 테스트 코드는 경로로 알 수 없다.
-- 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)
-
-**A144 — 첫 화면은 영역별 기본 목록의 수를 한 번 세어 저장하고, 모든 출력이 그 수를 쓴다.** (기록 2026-12-14) REQ-012/013/015와 TC-1245·TC-1248~TC-1252·TC-1256~TC-1261에 대해 다음을 확정한다.
-- 결정:
-  - 생성기 36은 등급을 매긴 뒤 `summary.areas`(정적 분석·구조·중복·비밀정보·AI 코드 검토, 참고와 이유별·영역별 수, 분석 공백 수)를 한 번 센다. 웹 화면, 내보낸 HTML·Markdown, PR 결과 댓글이 이 수를 그대로 쓴다. 읽기 검증은 저장된 등급과 공백으로 다시 세어 같은지만 본다(A107의 "자기 목록을 세는 수").
-  - **영역마다 수 하나.** 제목 옆 칸, 왼쪽 목록, 주요 분석 결과 표(영역마다 한 줄), 각 절의 첫 줄이 같은 기본 목록 수를 보인다. 참고 수는 절의 두 번째 수("기본 목록 N건 · 참고 M건")로만 나온다. 같은 영역을 다른 기준으로 센 수(작업 수, 원본 진단 수, 측정 수, 탐지 총수, 도구 진단 총수)는 첫 화면과 절 머리에 두지 않는다. 도구가 낸 원본 기록은 정적 분석 절의 접힌 줄 하나다.
-  - **분석 공백 수 하나**(`gaps`): AI 검토가 실행되지 않은 실행에서 그 사실만 말하는 공백(AI 코드 검토 절의 공백, `model_not_performed`, `overlap_not_assessed`)을 뺀 수다. 그 사실은 AI 칸과 절이 한 번 말하고, 뺀 공백은 공백 절에 따로 접는다. PR 결과 댓글의 공백 목록도 같은 공백만 나열한다.
-  - **실행하지 않은 AI 코드 검토**는 칸과 목록에서 0이 아니라 "—"이고, 절은 "실행 안 함" 한 줄이다. 0은 "검토해서 없었다"로 읽히기 때문이다.
-  - **먼저 확인할 항목**은 모든 영역의 기본 목록에서 고른다: 도구 결과와 확인된 AI 항목(재현됨·문제 의심), 심각도 `info` 제외, 심각도와 판단 순, 도구·규칙마다 하나, 10건까지. AI 검토에 대한 문장은 열기에 두지 않는다. 도구 진단 접기는 AI 검토가 진단을 분류한 실행에만 남는다(분류와 이유를 보이는 자리다). 목록이 있으면 결론은 "확인할 항목 없음"이 될 수 없다. PR 줄 댓글은 목록의 AI 항목만 싣는다(도구 결과는 이미 도구가 보고한 자리에 있다).
-  - **같은 진단 묶기**: 발견 목록의 기본 목록에서 도구·규칙·메시지가 같은 도구 결과는 한 줄로 묶고 위치를 펼쳐 보인다. 목록 머리는 결과 수와 줄 수를 함께 적는다. 영역별 수와 품질 기준([평가 결과](EVALUATION-RESULTS.md))은 줄이 아니라 결과를 센다.
-  - 좁은 화면(66rem 미만)의 한 열은 먼저 확인할 항목을 발견 목록보다 앞에 둔다. A132는 발견 목록을 먼저 두었지만, 먼저 확인할 항목이 모든 영역에서 고른 10건 이내의 목록이 된 뒤로는 그것이 휴대폰에서도 첫 할 일이다.
-  - 정적 분석 규칙 표와 비밀정보 탐지 표는 기본 목록과 참고를 나눈다. 참고 탐지는 이유별로 접는다. 이것은 **표시**만 바꾼다. 모델 입력의 비밀값 선별과 보류는 등급을 읽지 않는다.
-  - 참고는 한 줄로 접는다("참고 N", 펼치면 이유별 수). 발견 목록은 기본 목록만 펼치고 참고를 이유별로, 판정으로 숨긴 발견을 따로 접는다. AI 표시와 AI 판단 칩은 AI 항목에만 붙는다.
-  - 이름 때문에 스냅샷에서 빠진 파일은 비밀정보 envelope의 `secret_named_files`(A159)로 보인다. 탐지된 파일의 보고는 `secrets.withheld_detections`(규칙과 줄, 값 없음)로 보통의 비밀정보 탐지처럼 기본 목록에 세고, 검사하지 못한 파일만 `secrets.not_scanned_files`로 비밀정보 절의 한 줄(개수와 경로)이 된다. 목록이 없는 실행에서는 빠진 경로 전부가 검사 밖이다.
-  - 먼저 확인할 항목에서 뺀 심각도 `info`의 수는 메모 `actions_info`로 적는다. 테스트·예제 코드의 항목은 참고라 들어가지 않는다. 정보 등급인지는 저장된 심각도로 정한다. 모델이 쓴 "영향 없음" 같은 서술은 보지 않는다(AGENTS: 상태·통계는 구조화 데이터에서).
-- 근거: 같은 수를 출력마다 다시 세면 규칙이 바뀔 때 화면·내보내기·댓글이 서로 달라진다. 저장한 수는 그 리비전의 사실로 남는다. 한 영역이 자리마다 다른 수(예: 정적 분석 79·116/170·1,811·2,710)를 보이면 읽는 사람은 어느 것이 손볼 수인지 알 수 없다. AI 검토 없이 쓰는 사용자에게 열기의 AI 문장과 AI 때문의 공백은 손볼 것 없는 줄을 늘릴 뿐이다.
-- 대안:
-  - 첫 화면에 기본 목록 합계 하나만 두는 안은 영역별 품질이 다른 것을 가린다(정적 분석과 구조의 판정 결과가 크게 다르다).
-  - 자리마다 다른 수를 두고 이름으로 구별하는 안: 이름을 읽고 비교해야 해서 쉬운 사용과 어긋난다.
-  - 먼저 확인할 항목을 AI 항목만으로 두는 안: AI 검토 없이 쓰면 열기가 늘 비어 도구 결과가 보이지 않는다.
-- 한계:
-  - 발견 목록의 묶인 줄 수와 영역 수는 다르다(줄은 같은 진단을 합친 것이다). 머리가 둘을 함께 적는다.
-  - 구조 영역의 의존 순환은 정적 분석 절의 의존 규칙 도구 결과로 나온다. 구조 수에 세지만 구조·중복 절에는 없다.
-  - 생성기 35까지의 리비전은 저장한 수와 이전 배치로 읽는다. 화면 스타일만 달라져 고정한 HTML 출력 digest를 다시 잡았다.
-
-**A145 — 보고서의 이름을 쉬운 말로 바꾼다.** (기록 2026-12-14) REQ-012, NFR-007과 TC-1253에 대해 다음을 확정한다. AI 판단은 재현됨·문제 의심·판단 보류·문제 아님·미검토, 사람의 기록은 판정(오탐·위험 수용·수정함·다시 열기), 실행의 결론은 결론: 확인할 항목 있음·확인할 항목 없음·보류로 부른다. 조치 항목은 먼저 확인할 항목, 원시 진단은 도구 진단, 인용한 근거는 근거 코드, 모델 후보는 AI 후보가 된다. 읽는 법은 네 문장이고 수정 요청문과 댓글의 단서 문장("모델의 확신은 측정한 정확도가 아닙니다" 등)은 뺐다.
-- 근거: "판정"이 AI 열·사람 기록·품질 판정에 함께 쓰여 한 낱말이 세 개념을 가리켰다. "근거 있음"과 "조치"는 확정으로 읽혔다. "문제 의심"은 측정된 정확도에 맞는 겸손한 낱말이다. 모델의 확신을 정확도로 표현하지 않는다는 규칙은 숫자를 싣지 않는 것으로 지킨다.
-- 범위: 화면 이름표(웹 locale, Go 이름표, 코드 문구 목록, 읽는 법)는 이전 리비전에도 바로 적용된다. 저장된 문장(발견의 고정 문장, 심각도 사유, 작업 제목)은 바꾸지 않았다. 바꾸려면 생성기 판을 올리고 코드 미포함 내보내기의 고정 문장 목록과 함께 다뤄야 한다.
-- 한계: 용어 제안서의 나머지(절 리드, 빈 상태 문장, 이유 코드 꼬리표, 실행 화면 문장)는 남았다.
-
-**A146 — 단서 후속 조사는 상한의 약 10분의 1을 자기 몫으로 받고(A77을 고친다), 호출부 단서는 선언 안의 줄과 호출 줄에서도 해석한다.** (기록 2026-12-12) REQ-009/012/013/018/027, NFR-007과 TC-1270~1276에 대해 후속 조사는 상한에서 따로 떼어 둔 몫(`record.LeadShare`)에서만 호출을 세고 다른 모든 작업은 상한에서 몫을 뺀 만큼에서만 센다. 후속 조사는 앞선 후속 조사가 쓴 몫에 자기 두 번을 더해 몫 안일 때 입장하며 뒤 작업의 최대 호출은 따지지 않는다. A64의 결정 규칙, A37의 계수 파일, A61의 분류 몫은 유지한다.
-
-- 근거:
-  - 여덟 실행에서 해석된 단서 8개가 모두 실행되지 못했다. A77의 규칙은 줄이 계획된 뒤의 slot마다 6회를 남기라고 하므로 뒤 slot이 열다섯 개를 넘는 계획(상한 99에서 뒤 slot 63개와 분류 24묶음이면 남길 호출이 525회)에서는 후속 조사가 입장할 수 없었다. 실제 후속 조사는 slot당 평균 2.3회쯤 쓴다.
-  - 몫은 상한만의 함수다. 그래서 모든 판단이 계획 순서에서 앞선 단위의 호출만 세고(A64) 병렬 실행이 순차 실행과 같다. 후속 조사 호출을 다른 작업의 계수에서 빼므로 후속 조사 결과가 뒤 slice의 승인을 바꾸지 않고, 후속 조사를 켠 실행과 끈 실행에서 다른 작업의 결과가 같다(A77이 지키려던 것을 몫이 지킨다).
-  - 값: 상한의 10분의 1을 2회(후속 조사 한 번)의 배수로 내리고 적어도 2회로 한다. 새 설정은 두지 않는다. 상한에서 몫을 뺀 값이 전체 역할 상한 15회에 모자라면 몫을 두지 않는다. 상한 99회는 8회(4번분), 207회는 20회(10번분)이고 상한 15·16회는 몫이 없어 후속 조사가 입장하지 못한다. 상한은 어느 쪽 풀에서도 넘지 않는다(후속 조사 ≤ 몫, 다른 작업 ≤ 상한 − 몫).
-  - 쓰지 않은 몫은 다른 작업에 돌려주지 않는다. 돌려주려면 뒤 후속 조사가 몫을 쓸지 먼저 알아야 하므로 계획 순서의 결정 규칙으로는 정할 수 없다. 대가로 후속 조사가 없거나 적게 쓴 실행에서 상한의 약 10분의 1이 쓰이지 않고, slice 수가 그만큼 준다(상한 20회에서 slice 쌍 하나).
-  - 전체 조사의 후속 조사는 같은 몫에서 세고 전체 역할 상한 15회 안에서 verify의 3회를 남기는 기존 한도를 그대로 지킨다.
-  - 호출부 단서가 선언 본문의 줄이나 호출 줄을 가리키는 것은 모델이 흔히 하는 인용이다(해석 못 한 단서 62개 가운데 22개). 선언 안의 줄은 그 함수의 호출부로, 호출만 하는 줄은 정의 단서로 읽고 그 표시는 새 필드 없이 `need`(모델의 값)와 목표의 `origin: context`로 남긴다. 부르지도 선언하지도 않는 줄은 모델의 오류로 남긴다.
-  - 읽기 한도는 이름이 든 파일을 먼저 읽고, 이름이 든 파일이 읽히지 않고 남았을 때만 이유로 삼는다. 비밀 파일은 읽지 않고 이름 검색에만 바이트를 쓴다(닫힌 세계와 같다).
-- 대안:
-  - 후속 조사를 상한의 한 풀에서 세고 입장 문턱만 낮추는 안: 후속 조사가 쓴 호출이 뒤 slice의 호출을 줄이므로 순서에 따라 slice가 후속 조사와 경쟁하고, 뒤 작업이 복구를 쓰면 상한을 지킬 방법이 없다.
-  - 쓰지 않은 몫을 돌려주는 안: 위 이유로 버렸다.
-- 한계:
-  - 호출부 단서의 선언 본문 줄은 Go와, 호출 연결이 선언에 묶는 언어에서만 해석된다. C·C++은 호출이 헤더 원형에 묶여 찾지 못한다.
-  - 호출부를 찾았을 때 읽지 못한 보류 파일의 수는 기록에 남기지 않는다(기록에 둘 자리가 없다).
-  - import 별칭을 거듭 다시 내보내 부르는 호출부는 이름이 없는 파일에 있어 읽기 한도가 먼저 찰 수 있다.
-  - 이 변경의 효과(해석된 단서가 있는 실제 실행에서 후속 조사가 실행되고 후보를 바꾸는지)는 측정하지 않았다.
-- 자세한 동작: [단서 해석](REVIEW.md#단서-해석) · [후속 조사 계획과 호출 상한](REVIEW.md#후속-조사-계획과-호출-상한)
-
-**A147 — 본문 안의 틀린 닫는 괄호 하나, 같은 답의 사본, 값이 null인 멤버는 읽고, 읽지 못한 답은 글의 모양으로 기록한다.** (기록 2026-12-12) REQ-010·011, NFR-007과 TC-1290~TC-1296에 대해 A80·A124·A127의 읽기에 다음을 더한다.
-
-- 근거: 개발 인스턴스에서 자체 서빙 모델의 호출 98개의 답을 받아 원인별로 나눴다(운영 서비스에서는 받지 않는다). JSON이 아니어서 거부된 답 4개 가운데 2개는 본문 안의 닫는 괄호 하나가 틀렸고(종류가 다름, 목록을 닫지 않음), 1개는 완전한 답 뒤에 정정 글과 같은 답의 펜스 사본을 다시 냈고, 1개는 한 키에 값을 둘 적었다. 계약 오류로 거부되거나 후보를 잃은 답 2개는 계약에 없는 필드 이름에 `null`을 달았다(조사 답 전체가 `output_schema_invalid`로 거부되었다). 끊긴 답, 앞에 글이 있는 답, 빈 답은 없었다. 거부된 답마다 재시도가 호출 상한에서 나갔다.
-- 틀린 닫는 괄호: 첫 짝이 틀린 괄호 뒤에 쉼표가 올 때만 그 자리의 고침 셋(필요한 괄호 넣기·바꾸기·지우기)을 엄격하게 읽어 보고 정확히 하나만 읽힐 때 받는다. 두 고침이 읽히면 하나의 읽기가 없으므로 거부한다. 다른 복구와 겹쳐 쓰지 않는다. 무작위로 만든 틀린 답 수십만 개에서 두 고침이 함께 읽힌 경우는 찾지 못했지만 검사는 남긴다.
-- 같은 답의 사본: 정규 JSON으로 같은 사본만 버리므로 고르는 일이 없다. 다른 사본이 하나라도 있으면 지금처럼 거부한다.
-- null 멤버: 플랫폼의 모든 디코더는 null 멤버를 빠진 멤버와 같게 읽는다. 빼도 계약 필드의 읽기는 바뀌지 않고, 값 없는 모르는 필드만 사라진다. 다만 계약이 비었을 때 `null`로 쓰라고 한 멤버(조사 역할 결과 맨 위의 `contract_probe`, 지침과 `investigateProbeContract`)는 지시대로 쓴 답이므로 빼지 않고 복구로 세지 않는다. 그렇지 않으면 지시대로 쓴 답이 "클라이언트가 고쳐 읽은 답"으로 기록되고 복구 호출 수를 부풀린다. 요청이 그런 멤버의 이름을 싣고(`Request.KeepNull`, 역할별 목록은 검토 쪽에 둔다) 클라이언트는 이름만 비교한다. Go 쪽 계약 문장과 지침에서 `null`을 요구하는 멤버는 이것 하나였다. 값이 있는 모르는 필드(예: verify 판정에 붙인 `mechanism`·`evidence_ids`)는 내용을 버리게 되므로 지금처럼 거부한다.
-- 모양 코드: `output_not_json` 하나가 서로 다른 원인을 숨겼다. 응답 글에서 결정론으로 정하는 닫힌 코드 여섯(`output_no_object`·`output_text_before_answer`·`output_answer_cut`·`output_syntax_invalid`·`output_second_answer`·`output_text_after_answer`)으로 나누고 재시도 요청이 그 모양을 한 문장으로 말한다. 분류는 무결성이고 처리는 `output_not_json`과 같다. 그 밖의 형식 오류(스트림 형식, 객체 아닌 `result`)는 `output_not_json`으로 남는다. 답 글과 버린 내용은 여전히 저장하지 않는다(A59).
-- 인용을 지키는 검사(보낸 줄 밖을 가리키는 `citation_range_outside`)와 무결성·형식 분류는 바꾸지 않았다. 범위를 발췌 안으로 자르는 고침은 모델이 가리킨 줄을 추측하는 것이라 택하지 않았다.
-- 보고서 생성기는 바뀌지 않는다. 보고서의 `output_recovered`가 받는 값만 셋 늘었다.
-- 자세한 동작: [출력 검사](REVIEW.md#출력-검사), [출력 오류 분류](REVIEW.md#출력-오류-분류), [복구 경로](REVIEW.md#복구-경로)
-
-**A150 — PMD와 cppcheck도 구문을 해석하지 못한 파일만 뺀다(A41의 한계를 바꾼다).** (기록 2026-12-12) REQ-007/008/013과 TC-1315~TC-1316에 대해 다음을 확정한다. 소유자가 실제 저장소 21개의 실행 결과를 보고 정했다. gson은 운영 소스의 release 8로 읽은 시험 파일이 더 새 문법을 써서 PMD 작업 셋이 `pmd_processing_errors`로 실패했고(한 모듈은 파일 17개의 구문 오류 때문에 위반 346건을 버렸다), leveldb는 cppcheck가 모르는 시험 매크로를 쓰는 파일 24개 때문에 나머지 단위의 결과까지 `translation_unit_errors`로 버렸다.
-
-- 근거:
-  - 두 도구 모두 파일(번역 단위)마다 따로 해석한다. 한 파일의 구문 오류는 다른 파일의 결과를 바꾸지 않는다. 실측: PMD 7.29.0은 gson 핵심 모듈 214개 파일에서 구문 오류 17개를 뺀 목록으로 다시 돌려도 위반이 같았고(규칙 셋으로 확인), cppcheck 2.22.0은 fixture의 구문 오류 단위가 있을 때와 없을 때 다른 단위의 관찰 3건이 같았다. A41이 Python 도구와 ESLint에 준 규칙과 조건이 같다.
-  - 해석하지 못한 파일은 처리 파일이 아니다. PMD는 단위 `java_unparsable_files`, cppcheck는 단위 상태 `failed_parse`로 세고, 둘 다 제약 `unparsable_files_not_analyzed`와 대상 속성 `unparsable_files`(256바이트 안의 이름과 `+N more`)를 남긴다. 보고서는 그 파일을 분석했다고 말하지 않는다.
-  - 구문 오류는 관찰로 만들지 않는다. 두 도구의 구문 오류는 대개 코드 결함이 아니라 도구가 그 문법(다른 Java release, 모르는 매크로)을 읽지 못한 것이다. Opengrep의 `incomplete_files`(A60)와 같은 처리다.
-  - 성공한 envelope에는 tool error가 없어야 하므로 성공할 때 cppcheck의 `parse_error` tool error는 싣지 않는다. 원문은 저장된 stream에 그대로 있다. 다른 이유로 실패한 작업은 전처럼 싣는다.
-  - PMD의 종료 코드 5는 처리 오류가 있다는 뜻이므로(7.29.0 실측) 구문 오류만 있는 보고서와 함께일 때 받아들이고, 보고서와 어긋나면 `exit_status_mismatch`다.
-- 대안:
-  - clang-tidy·GCC analyzer에도 적용하는 안: 컴파일 실패는 대개 빌드 설정(헤더, 플래그) 문제이고 한 단위만의 일이 아니다. A41의 판단을 그대로 둔다.
-  - PMD에 시험 소스의 release(`maven.compiler.testRelease`)를 따로 주는 안: gson의 경우는 줄지만 구문 오류 파일이 있는 다른 저장소는 그대로다. 이 결정과 함께 쓸 수 있고 여기서는 하지 않았다.
-  - 구문 오류를 그 파일의 관찰로 올리는 안: 도구의 문법 한계가 코드 결함처럼 보고된다.
-- 한계:
-  - 단위를 가리키지 않는 cppcheck 구문 오류, 분석된 단위가 하나도 없는 실행, PMD의 규칙 실행·구성 오류와 선택하지 않은 파일의 오류는 전과 같이 실패다. 분석된 단위가 없는 까닭이 나머지 단위의 include 누락이면 cppcheck의 실패 사유는 `translation_unit_errors`가 아니라 `missing_include_files`다(compile DB 없는 jq와 leveldb가 이 경우였다).
-  - 구문 오류가 실제 결함인 파일도 관찰 없이 빠진다. 그 사실은 제약과 속성으로만 보인다.
-- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 파일의 관찰과 함께 성공하는 것뿐이므로 규칙 팩 버전은 올리지 않는다.
-- 자세한 동작: [종료 등급과 결과](ANALYZERS.md#종료-등급과-결과), [cppcheck](ANALYZERS.md#cppcheck), [Java 팩](ANALYZERS.md#java-팩)
-
-**A151 — Maven 모듈의 SpotBugs 컴파일 classpath는 `deps.java`가 POM을 읽어 받는다.** (기록 2026-12-12) REQ-007/008/012/014, NFR-006과 TC-1324~TC-1327에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. [A70](DECISIONS.md)이 측정이 생길 때까지 미룬 전이 classpath다. 카탈로그 없는 노드에서 Java-WebSocket(직접 의존성 하나), spring-petclinic(Spring Boot 부모 POM과 BOM), gson(다른 모듈에 의존하는 모듈)의 SpotBugs가 모두 `java_compilation_failed`였다.
-
-- 근거:
-  - A70이 적은 범위 그대로다. 필수가 아닌 `deps.java` 작업이고, 프로젝트 선택과 노드 스위치가 모두 켜져야 하며, 공유 캐시는 Maven 저장소 배치다.
-  - POM은 데이터로만 읽는다. 부모 사슬, `import` BOM과 `dependencyManagement`, 속성 치환, 범위, 제외와 `optional`, 가까운 쪽이 이기는 버전 조정, relocation을 Maven과 같게 구현했다. 저장소 코드, Maven, 플러그인은 실행하지 않으므로 저장소 코드 실행 허가가 필요 없다.
-  - Maven 3.9.11의 `dependency:build-classpath -DincludeScope=compile`과 목록과 순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
-  - 같은 reactor의 다른 모듈은 저장소에 없다. SpotBugs가 그 모듈의 운영 소스를 같은 classpath로 먼저 컴파일해 클래스 디렉터리로 준다. build가 만들었을 JAR를 대신한다.
-  - SpotBugs는 받기 기록을 믿지 않고 JAR마다 SHA-256과 크기를 다시 확인하며, 확인한 사본만 작업 디렉터리에서 읽는다. 카탈로그 경로와 같은 원칙이다.
-  - 실측(같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다(petclinic은 JAR 89개로 클래스 25개를 컴파일). gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs 여섯 개는 그대로 실패다. 원인은 classpath가 아니라 gson 본체가 build 중에 만드는 소스다.
-- 대안:
-  - Maven을 실행해 classpath를 얻는 안(`dependency:build-classpath`): 가장 정확하지만 POM이 정한 플러그인과 확장을 내려받아 실행한다. 저장소 코드 실행과 같고 노드에 Maven이 있어야 한다.
-  - 받는 일을 `curl` 같은 도구에 맡겨 executor로 실행하는 안: 다른 생태계와 꼴은 같아지지만 도구 의존성이 하나 늘고, 파일 수백 개의 체크섬·크기·redirect 검사를 어차피 워커가 해야 한다. 워커가 직접 받는다. 프로세스를 executor로만 실행한다는 원칙의 예외이며 목적지는 운영자가 정한 저장소 하나다.
-  - 저장소의 `.sha1` 없이 받는 안: 전송 중 깨진 파일을 구분할 근거가 없다. `.sha1`이 없는 파일은 쓰지 않는다.
-  - 형제 모듈을 그 모듈 자신의 classpath로 따로 컴파일하는 안: 더 정확하지만 모듈마다 받기 기록을 엮어야 한다. 지금은 의존하는 쪽의 classpath 하나로 컴파일한다(형제의 `compile` 의존성은 그 안에 있다).
-  - 버전 범위를 저장소의 `maven-metadata.xml`로 푸는 안: 받는 시점에 따라 결과가 달라진다. 풀지 않고 `dependency_version_unresolved`로 남긴다.
-  - JDK·OS·파일 조건 profile을 노드의 값으로 평가하는 안: 분석 노드의 JDK와 OS가 프로젝트의 build 환경이라는 근거가 없다. 끄고 `java_profiles_not_evaluated`를 남긴다.
-  - 의존성이 없는 모듈에는 작업을 계획하지 않는 안: 의존성이 있는지는 POM을 풀어야 안다. 다른 생태계처럼 `no_dependencies`로 건너뛴 작업이 남는다.
-- 한계:
-  - Maven 모듈만이다. Gradle은 실행하지 않고는 풀 수 없어 전과 같이 카탈로그의 직접 의존성만 쓴다.
-  - 고정 근거가 저장소의 체크섬뿐이라 항상 `dependency_versions_not_pinned`다. 캐시에 있는 파일은 다시 받지 않는다.
-  - 형제 모듈 자신의 `provided` 의존성은 classpath에 없어 그 컴파일이 실패할 수 있다(`java_sibling_compilation_failed`). build 중 생성되는 소스(annotation processor, 템플릿, protobuf)는 없다. 이 가운데 템플릿 소스는 뒤에 [A153](DECISIONS.md)이 컴파일 문맥으로 넣었다.
-  - annotation processor를 실행하지 않으므로(`-proc:none`) Lombok처럼 processor가 만드는 멤버에 기대는 소스는 JAR가 있어도 컴파일되지 않는다.
-  - 저장소는 하나다. POM의 `<repositories>`, 인증이 필요한 저장소, 환경의 proxy는 쓰지 않는다.
-  - 오프라인에서 `maven_repository_url`이 없으면 받지 않는다. `codeye doctor`의 Java 줄에 `dependency_source`가 빠진 것으로 나온다. PMD와 SpotBugs는 전과 같이 실행된다.
-  - 의존성이 없던 Maven 모듈에는 건너뛴 `deps.java` 작업이 하나 는다. 받기가 실패한 모듈은 실패 작업이 하나 늘고 SpotBugs는 받은 JAR만으로 컴파일한다.
-- SpotBugs의 규칙 선택과 플래그는 같다. 받은 classpath를 쓴 실행은 `rule_pack.selection`의 `java-classpath-sha256=<digest>`와 한계 `java_classpath_resolved_from_poms`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
-- 자세한 동작: [Java 의존성 받기](ANALYZERS.md#java-의존성-받기), [Java 팩](ANALYZERS.md#java-팩), [오프라인 모드](OPERATIONS.md#오프라인-모드)
-
-**A152 — CMake 프로젝트가 없는 C/C++ 저장소는 make 미리 실행으로 compile DB를 만든다.** (기록 2026-12-12) REQ-007/008/012/014와 TC-1321~TC-1323에 대해 다음을 확정한다. 소유자가 실제 저장소의 실행 결과를 보고 정했다. Makefile이나 autotools만 있는 저장소(kilo, jq, lua, linenoise, nnn)는 compile DB가 없어 clang-tidy와 GCC analyzer가 `compile_db_missing`으로 실행되지 않았고 cppcheck는 include 경로 없는 축소 모드였다.
-
-- 근거:
-  - `make -n`은 명령을 실행하지 않고 인쇄한다. 스냅샷에는 build 산출물이 없으므로 기본 target의 컴파일 명령이 모두 인쇄되고, 그 줄에서 컴파일러 명령만 읽으면 CMake가 쓰는 것과 같은 꼴의 DB가 된다. 아무것도 build하지 않는다.
-  - autotools 프로젝트는 build 디렉터리에서 소스 트리 밖 configure를 먼저 실행한다. CMake configure와 같은 종류의 저장소 코드 실행이며 같은 허가, 같은 build 디렉터리(`.codeye/compile-db/<n>`), 같은 제한시간을 쓴다. `config.h`가 build 디렉터리에 남아 분석기가 읽는다(`generated_include_dirs_used`).
-  - 만든 DB는 스냅샷 DB·CMake DB와 같은 매핑과 flag 허용 목록을 지난다. 항목 compiler는 실행하지 않는다.
-  - 실측(GNU Make 4.3, autoconf 2.71, 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수): kilo 7/9→9/10, linenoise 7/9→10/10, lua 6/9→10/10, nnn 11/14→13/15로 clang-tidy가 실행되기 시작했고 lua는 cppcheck도 성공으로 바뀌었다. jq는 13/17→14/18로, DB는 만들었고 clang-tidy가 17개 단위를 분석했지만 build 중에 생성되는 `src/builtin.inc`를 include하는 단위 하나 때문에 세 분석기가 `missing_include_files`로 남는다. memcached는 `autoreconf`가 프로젝트의 `autogen.sh`만 만드는 파일을 찾지 못해 생성이 실패했다(6/9→6/10, 실패 작업이 하나 는다).
-- 대안:
-  - `bear`·`compiledb`로 실제 build를 감싸는 안: 실제로 build해야 하고 도구를 더 설치해야 한다. 미리 실행은 make만 있으면 된다.
-  - build 중 생성되는 소스·헤더까지 만들도록 `make`의 일부 target을 실행하는 안(jq의 경우): 어떤 target이 안전한지 Makefile을 실행하지 않고 알 수 없다.
-  - shell이 계산하는 인수(변수, 명령 치환, glob)를 흉내 내는 안: 틀린 flag로 분석한 결과를 맞는 것처럼 보이게 한다. 세어서 빼고 `compile_db_commands_not_static`을 남긴다. automake의 소스 위치 관용구 하나만 작업 사본의 파일 유무로 직접 정한다.
-  - CMake 프로젝트가 있는 스냅샷에서도 Makefile을 함께 읽는 안: 한 저장소의 두 build 설명이 같은 소스에 다른 flag를 주면 어느 쪽이 맞는지 정할 근거가 없다. CMake가 있으면 CMake만 쓴다.
-  - 컴파일러 명령이 없는 미리 실행을 실패로 두는 안: 기본 target이 C/C++를 컴파일하지 않는 Makefile(문서, 스크립트 프로젝트)마다 실패 작업이 생긴다. `unsupported`(`compile_commands_not_in_dry_run`)로 둔다.
-- 한계:
-  - 미리 실행도 저장소 코드를 실행한다(`$(shell ...)`, `+` recipe, 재귀 make, `autoreconf`·`configure`). 허가 없이는 실행하지 않는다.
-  - 기본 target이 컴파일하지 않는 소스는 DB에 없다(`sources_not_in_compile_db`). build 중 생성되는 파일은 없다. configure가 노드에 없는 라이브러리를 요구하면 실패한다.
-  - POSIX 노드만이다. Meson과 감싼 build는 하지 않는다. GNU Make 4에서만 쟀다.
-  - 전에 계획되지 않던 `compile-db` 작업이 이런 저장소에 생기므로, 허가가 없거나 configure가 실패하는 저장소는 `unsupported`나 `failed` 작업이 하나 는다. 그 빈틈은 전에도 있었고(분석기 제약 `compile_db_build_description_unsupported`) 이제 작업으로 보인다.
-- 분석기의 규칙 선택과 flag는 같다. DB가 생긴 저장소에서 cppcheck는 축소 모드가 아닌 compile DB 모드로, clang-tidy와 GCC analyzer는 처음으로 실행되며 `rule_pack.selection`의 `compile-db=make-<버전>`이 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
-- 자세한 동작: [compile DB 생성](ANALYZERS.md#compile-db-생성), [compile DB가 없을 때](ANALYZERS.md#compile-db가-없을-때)
-
-**A153 — `templating-maven-plugin`을 쓰는 Maven 모듈의 템플릿 소스는 SpotBugs 컴파일 문맥에 넣는다.** (기록 2026-12-13) REQ-007/008/012와 TC-1328에 대해 다음을 확정한다. [A151](DECISIONS.md)로 classpath를 받은 뒤에도 gson의 SpotBugs 여섯 개가 실패했다. gson 본체의 운영 소스가 `src/main/java-templates/.../GsonBuildConfig.java`의 클래스를 쓰는데, 이 소스는 build가 플러그인으로 `${project.version}`을 치환한 사본을 컴파일하는 것이라 `src/main/java`에 없다.
-
-- 근거:
-  - 템플릿은 스냅샷에 있는 Java 소스다. 치환 대상은 `${...}` 자리뿐이고, 문자열 리터럴 안에 있으면 치환 없이도 컴파일된다(gson의 경우). 클래스의 모양(이름, 멤버, 타입)은 같으므로 그것을 쓰는 운영 소스의 컴파일 문맥으로 충분하다.
-  - 모듈 자신의 POM이 `build/plugins`에 플러그인을 적었을 때만이다. 디렉터리 이름만으로 넣지 않는다.
-  - 분석 대상은 그대로 `src/main/java`의 선택한 소스다. 템플릿의 클래스는 문자열 상수 값이 build와 다르므로 그 파일에 대한 보고는 관찰이 되지 않는다(`java_findings_outside_scope`).
-  - 플러그인, Maven, 저장소 코드는 실행하지 않는다.
-  - 실측(같은 노드에서 A151 빌드와 비교한 AI 리뷰 밖 성공 작업 수): gson 20/27→25/27. SpotBugs가 gson 본체(클래스 228개), extras, metrics, proto, test-shrinker에서 성공한다. Java-WebSocket 9/9와 spring-petclinic 9/9는 그대로다.
-- 대안:
-  - `${...}`를 POM 속성으로 치환한 사본을 만들어 컴파일하는 안: build와 더 가깝지만 Maven의 filtering 규칙(구분자, escape, 환경과 설정 속성)을 다시 구현해야 하고 스냅샷에 없는 파일을 분석하게 된다. 치환이 필요한 템플릿은 컴파일 오류로 드러나게 둔다.
-  - `src/main/java-templates`가 있으면 플러그인 선언 없이도 넣는 안: 다른 용도의 같은 이름 디렉터리를 컴파일할 수 있다.
-  - 부모 POM에서 물려받은 플러그인 선언과 `sourceDirectory` 설정까지 읽는 안: 사례가 생길 때까지 미룬다. 지금은 기본 디렉터리와 모듈 자신의 선언만이다.
-- 한계:
-  - 코드 자리에 `${...}`가 있는 템플릿은 컴파일되지 않아 모듈이 전과 같이 `java_compilation_failed`다(전에도 실패하던 모듈이다).
-  - annotation processor와 protobuf처럼 build가 내용을 새로 만드는 소스는 여전히 없다.
-  - gson의 `test-graal-native-image`는 시험 소스만 있는 모듈이라 시험 범위 의존성(JUnit) 없이 컴파일되지 않는다. 이 결정과 무관하게 남아 있다.
-- SpotBugs의 규칙 선택과 플래그는 같다. 템플릿을 넣은 실행은 `java_template_context_files`와 한계 `java_template_sources_unfiltered`가 그 차이를 기록한다. 규칙 팩 버전은 올리지 않는다.
-- 자세한 동작: [Java 팩](ANALYZERS.md#java-팩)
-
-**A154 — compile DB 모드의 cppcheck에는 노드 플랫폼의 컴파일러 내장 매크로를 고정 표에서 준다.** (기록 2026-12-13) REQ-007/008과 TC-1329~1331에 대해 다음을 확정한다. CMake가 compile DB를 쓴 fmt, libuv, hiredis에서 Required인 cppcheck 작업이 `translation_unit_errors`로 실패했다. 원인은 저장소마다 `#error` 하나였다(byte order를 모름, 플랫폼을 모름, 포인터 크기를 모름). 컴파일러는 대상을 가리키는 매크로를 스스로 정의하지만 cppcheck는 하나도 정의하지 않고, compile DB 모드에서는 항목의 매크로만으로 한 가지 설정을 확인하기 때문이다.
-
-- 근거:
-  - 매크로는 노드 자신의 플랫폼 것이다. 이 팩은 이미 `--platform=native`로 분석하고 `target.platform`에 노드 플랫폼을 적는다. 새 가정을 더하지 않는다.
-  - 고정 표에서 고른다. compile DB 항목의 컴파일러는 실행하지 않는다는 규칙([compile DB 생성](ANALYZERS.md#compile-db-생성))을 지키고, 같은 노드 플랫폼이면 어느 노드에서나 같은 입력이 된다.
-  - 대상에 관한 사실만 준다(OS, 프로세서, 데이터 모델, byte order). 컴파일러 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장 쪽 코드를 고르게 된다.
-  - `-D`가 아니라 강제 include(`--include`)로 준다. compile DB 모드에서는 둘의 레코드가 같았다(hiredis, cppcheck 2.13.0과 2.22.0). 헤더는 매크로마다 `#ifndef`로 감싸 항목의 `-D`가 이기게 하고, 무엇을 주었는지가 scratch의 파일 하나로 남는다.
-  - compile DB 모드에만 준다. 축소 모드는 cppcheck가 설정 조합을 스스로 찾고 `#error`로 끝나는 조합을 건너뛰어 이 실패가 없다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis: 59개에서 9개, `-D` 실측).
-  - 실측(cppcheck 2.13.0, 같은 규칙 선택, `preprocessorErrorDirective`는 셋 다 1건에서 0건): 레코드가 hiredis 126→164, libuv 82→1015, fmt 435→825. `#error` 하나가 그 단위의 나머지 분석을 가리고 있었다.
-- 대안:
-  - 항목의 컴파일러에 내장 매크로를 묻는 안(`cc -dM -E`): 가장 정확하지만 저장소가 고른 실행 파일을 실행한다. 하지 않는다.
-  - `preprocessorErrorDirective`를 단위 하나의 실패로만 세는 안: 2.13.0과 2.22.0 모두 이 레코드에 단위(`file0`)를 적지 않아 어느 단위인지 알 수 없고, 알더라도 그 단위는 분석되지 않은 채다. 원인을 없애는 쪽을 택한다.
-  - 축소 모드에도 주는 안: 위의 실측대로 확인하는 설정 조합이 준다.
-  - 규칙 팩 버전을 올리는 안: 버전은 규칙 선택(켜는 검사, 검사 수준, 플랫폼)의 이름이고 그것은 같다. [A151](DECISIONS.md)·[A152](DECISIONS.md)처럼 selection의 항목으로 차이를 기록한다. 버전을 올리면 심각도 표의 버전 목록과 예제도 함께 바꿔야 하는데 규칙과 등급은 그대로다.
-- 한계:
-  - 교차 컴파일용 compile DB도 노드 플랫폼으로 분석한다(`--platform=native`와 같은 가정). 항목의 드라이버 이름은 기록만 하고 대상 선택에 쓰지 않는다.
-  - windows 행은 `_WIN32`, `_WIN64`뿐이다. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 다르고, 항목이 어느 쪽인지는 컴파일러를 실행하지 않고는 정할 수 없다. windows와 darwin 행은 실제 도구로 재지 못했다(잰 것은 linux/amd64).
-  - 표에 없는 플랫폼은 전과 같다(`platform_macros=none`). 표에 없는 매크로(`__SIZEOF_INT128__`, `__GLIBC__`, 기능 시험 매크로 등)를 묻는 `#error`는 남는다.
-  - 항목이 `-U`로 지운 매크로를 다시 정의한다.
-  - 전에 `#error`에서 멈추던 단위가 끝까지 읽히므로 그 단위의 관찰과 구문 오류가 새로 보인다(fmt의 시험 소스 다섯 개: `syntaxError` 4건, `unknownMacro` 1건. 단위를 가리키므로 [A150](DECISIONS.md)대로 그 단위만 `failed_parse`다).
-- 규칙 선택과 규칙 팩 버전은 같다. compile DB 모드의 모든 C/C++ run은 `rule_pack.selection`에 `platform-macros=<os>/<arch>-v1`이 붙어 이 변경 전의 run과 `rule_context_changed`이며, `target.properties.platform_macros`가 쓴 행을 적는다. 표를 바꾸면 표 버전을 올린다.
-- 자세한 동작: [cppcheck의 플랫폼 매크로](ANALYZERS.md#cppcheck의-플랫폼-매크로)
-
-**A155 — Go 분석기는 타입 검사를 통과하는 패키지를 한 번 더 분석해 결과를 낸다(A41의 go vet·Staticcheck 규칙을 바꾼다).** (기록 2026-12-13) REQ-007/008/013과 TC-1336~1341에 대해 다음을 확정한다. 기준선의 Go 프로젝트 하나는 시험 파일 하나가 cgo로만 정의되는 이름(go-sqlite3의 `sqlite3.Error`)을 써서, `CGO_ENABLED=0`인 go vet·Staticcheck·errcheck 세 작업이 모두 실패했고 그 언어의 도구 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
-
-- 결정:
-  - 첫 실행이 패키지 타입 오류로 끝나면(go vet·Staticcheck는 `package_errors`, errcheck는 종료 2와 `errors while loading package`) 컴파일 확인 `go list -e -export -test`(실행 이름 `go.list.compiled`)로 패키지를 나눈다. 패키지와 시험이 모두 컴파일되면 그대로, 패키지는 되고 시험 변형만 안 되면 시험 파일 없이, 패키지 자신이 안 되면(`failed_typecheck`) 또는 그런 패키지를 import하면(`imports_failed_package`) 뺀다.
-  - 남은 패키지로 도구를 한 번 더 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay가 그 파일을 지운다. overlay 파일은 작업 scratch에 있고 `GOFLAGS=-overlay=…`로 넘겨 기록되는 argv에 노드 경로가 없다. `CGO_ENABLED=0`, `GOFLAGS`의 다른 값, `GOPROXY=off`는 그대로다.
-  - 두 번째 실행이 정본이다. 관찰은 그 실행에 묶이고, 분석한 패키지가 하나라도 있으면 작업은 성공한다. 뺀 패키지는 inventory·단위에 상태(`failed_typecheck` 등)를 그대로 두고, 처리 파일에 없으며, `coverage.units_not_analyzed`에 패키지·디렉터리·범위(`package`·`test_files`)·사유로 남는다. 제약은 `packages_not_analyzed`, `package_tests_not_analyzed`다.
-  - 보고서는 그 목록을 정적 분석 공백 한 줄씩(`packages_not_analyzed`·`package_tests_not_analyzed`, 대상 `<작업> · <디렉터리>`, 상세는 사유)으로 보인다.
-  - 시험 파일 없이 분석한 패키지의 Staticcheck 미사용 코드 결과(U1000)는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되는 오탐이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 호출 결과를 버리는 곳을 보며 시험 파일 유무와 관계없다), errcheck는 버린 오류만 본다.
-- 근거:
-  - 세 도구는 패키지 단위로 타입을 검사한다. 컴파일되는 패키지의 결과는 다른 패키지의 타입 오류로 바뀌지 않는다. 실측(go1.27.4, Staticcheck 2026.2.2, errcheck v1.30.0): 첫 실행의 Staticcheck도 나머지 패키지의 진단을 내고 있었고 두 번째 실행의 관찰과 같았다. errcheck는 처음 깨진 패키지에서 멈춰 아무것도 내지 않았다. go vet은 깨진 패키지를 import하는 패키지를 말없이 건너뛰었다. 컴파일 확인은 그 패키지를 `DepsErrors`로 보여 사유가 `imports_failed_package`로 남는다.
-  - 패키지 하나의 타입 오류, 특히 cgo로만 정의되는 이름을 쓰는 시험 파일 하나가 그 언어의 진단 전체를 없애는 것보다, 뺀 패키지를 적고 나머지를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다. A150이 파일 단위 도구에 준 규칙을 패키지 단위 도구에 맞춘 것이다.
-  - 성공한 envelope에는 tool error가 없어야 하므로 Staticcheck가 성공할 때 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled`의 stream에 있다.
-- 대안:
-  - `CGO_ENABLED=1`로 실행하는 안: 노드에 C 컴파일러와 그 라이브러리 헤더가 있어야 하고 cgo 코드를 컴파일한다. cgo 없는 분석이라는 지금의 범위를 그대로 둔다. 이 두 번째 실행이 패키지를 뺄 때 조건부로 cgo를 켜는 확인은 A179가 더했다.
-  - 시험을 빼고(`-tests=false`, `go vet`의 시험 제외) 처음부터 실행하는 안: 시험 파일의 진단을 모든 프로젝트에서 잃는다.
-  - 실패한 패키지를 tool error로 두고 작업을 실패로 남기는 안: 지금까지의 동작이며 결과가 없다.
-- 한계:
-  - 분석한 패키지가 하나도 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다. 타입 오류가 아닌 load 오류·모듈 없음은 바뀌지 않는다.
-  - 뺀 패키지의 결함은 관찰 없이 빠진다. 그 사실은 공백 줄과 제약으로 보인다. 시험 파일만 뺀 패키지는 시험 파일의 진단과 미사용 코드 검사가 없다.
-  - 컴파일 확인과 두 번째 실행만큼 시간이 늘어난다. 공백 목록은 64개까지다.
-- 관찰 문서는 선택 필드(`coverage.units_not_analyzed`, go vet inventory의 `test_files_not_analyzed`)와 실행 이름(`go.list.compiled`, `go.vet.split`, `staticcheck.split`, `go.list.split`, `errcheck.split`)만 더한다. 두 번째 실행이 없는 문서는 전과 같으므로 schema 버전은 그대로다.
-- 규칙 선택·도구 플래그·규칙 팩 ID는 같다. 같은 입력에서 달라지는 것은 전에 `failed`였던 작업이 나머지 패키지의 관찰과 함께 성공하는 것이므로 규칙 팩 버전과 보고서 builder 버전은 올리지 않는다.
-- 자세한 동작: [타입 오류 패키지를 뺀 두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행), [go vet](ANALYZERS.md#go-vet), [Staticcheck](ANALYZERS.md#staticcheck)
-
-**A156 — JS/TS의 lockfile이 package.json과 맞지 않으면 작업 사본에서 고정하지 않은 설치를 한 번 더 한다.** (기록 2026-12-13) REQ-007/014와 TC-1342~1344에 대해 다음을 확정한다. 기준선의 JS 프로젝트 하나는 lockfile이 설정과 어긋나 고정 설치(`npm ci`, `--frozen-lockfile`)가 `lockfile_outdated`로 실패했고, 그래서 tsc와 type-aware ESLint가 `dependency_unavailable`로 실패해 그 언어의 타입 진단이 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
-
-- 결정:
-  - `lockfile_outdated`일 때만 한 번 더 설치한다. 같은 attempt 작업 사본, 같은 위치·캐시·레지스트리·proxy·재시도 값과 환경이고 `--ignore-scripts`와 pnpmfile 무시도 그대로다. 바뀌는 것은 lockfile 방식 하나다(pnpm `--no-frozen-lockfile`, yarn 1 `--pure-lockfile`, npm `install --no-save`).
-  - 다시 시도하기 전에 첫 설치의 트리를 지운다. 끝나면 설치 루트의 lockfile을 스냅샷 바이트로 되돌린 뒤 drift를 검사한다. 관리자가 고친 lockfile은 작업 사본 안에서만 있다가 지워지고, 원본 경로와 스냅샷은 그대로다.
-  - 성공한 기록은 `prepared`, `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`이다. tsc·type-aware ESLint는 그 트리로 타입을 검사하고 `lockfile_not_frozen`을 함께 남긴다. 보고서는 환경 공백 `lockfile_not_frozen`(그 받기 작업)을 `dependency_versions_not_pinned` 대신 보인다.
-  - 다른 사유는 다시 시도하지 않는다. 다시 시도가 실패하면 그 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
-- 근거:
-  - 맞지 않는 lockfile 하나가 그 언어의 타입 검사 전체를 없애는 것보다, 버전이 다를 수 있다는 한계를 적고 결과를 내는 쪽이 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
-  - 고정하지 않은 설치도 lockfile이 고정한 항목은 대부분 그대로 쓴다(pnpm, yarn은 맞는 항목을 유지한다). lockfile을 아예 읽지 않는 설치(`--no-lockfile`, `--no-package-lock`)보다 프로젝트의 버전에 가깝다.
-  - 실측(pnpm, npm 11, yarn 1.22): pnpm만 작업 사본의 lockfile을 고쳐 썼고 셋 다 빠진 패키지를 설치했다.
-- 대안:
-  - lockfile 없이 설치하는 안: 고정된 버전까지 버린다.
-  - 한 번 더 하지 않고 실패를 보고만 하는 안: 지금의 동작이며 타입 진단이 없다.
-- 한계: 고정하지 않은 설치가 고른 버전은 프로젝트의 것과 다를 수 있고, 그 차이로 생긴 타입 오류가 진단에 섞일 수 있다. 설치를 한 번 더 하므로 그 작업의 시간과 내려받기가 늘 수 있다.
-- 자세한 동작: [JS/TS 의존성 받기](ANALYZERS.md#jsts-의존성-받기)
-
-**A157 — 소유자가 등록하는 프로젝트는 Git 저장소도 빌드 스크립트 실행이 기본으로 켜진다.** (기록 2026-12-13) REQ-001/014/024와 TC-1351~1352에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 기준선 실행에서 Git 저장소로 등록한 프로젝트는 빌드 스크립트 실행이 기본으로 꺼져 Rust 분석(cargo check, Clippy, cargo doc)을 받지 못했다. 소유자는 2026-12-13에 도구 분석이 기본 설정에서 결과를 내야 한다고 정했다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
-
-- 결정:
-  - 등록 기본값(`domain.RegistrationAnalysisChoices`)은 로컬 폴더와 Git 저장소 모두 모델 전송·빌드 스크립트 실행·의존성 받기가 켬이다. 등록하는 사용자가 그 프로젝트의 소유자다.
-  - 선택 없이 등록한 Git 프로젝트는 이 값을 설정의 `analysis`에 저장한다. 웹·API·`codeye up` 등록이 모두 같은 저장 경로(`RegisterProject`)를 지난다. 로컬 폴더는 읽을 때의 기본값과 같아 저장하지 않고 설정 바이트가 전과 같다.
-  - 읽을 때의 기본값(`domain.DefaultAnalysisChoices`, `analysis`를 기록하지 않은 설정과 선택이 없는 노드 job)은 바꾸지 않는다. Git이면 빌드 스크립트 실행이 끔이다. 그래서 이미 등록한 프로젝트의 run은 저장했든 안 했든 바뀌지 않는다.
-  - 관리자가 아닌 사용자가 시작한 run의 상한은 그대로다. 관리자 스위치 `others_build_scripts`(기본 끔)가 배정의 `offered`를 정하고 노드는 그것과 프로젝트 선택이 모두 켜졌을 때만 저장소 코드를 실행한다(`agent_attempts`). 기본 설정에서 그 run의 작업은 `repository_code_not_offered`로 끝난다. `GET /setup`의 `analysis_defaults`도 같은 제공 범위를 적용해 보인다.
-  - **포크 PR head는 실행하지 않는다.** 고정한 PR의 head 저장소가 base 저장소와 다르거나(대소문자 무시) GitHub가 head 저장소를 주지 않으면(지운 포크) 그 run은 프로젝트 선택과 실행자에 관계없이 저장소 코드를 실행하지 않는다. controller는 그 run의 `offered.build_scripts`를 false로 보내(이 필드를 모르는 이전 에이전트도 실행하지 않는다) `pull_request.head_fork`를 싣고, 에이전트는 `repository_code_from_fork` 사유를 작업에 준다. 같은 저장소 안의 PR head는 프로젝트 선택과 제공 범위를 따른다. 포크 head를 실행하게 하는 프로젝트 선택은 두지 않았다.
-  - 실행한 작업은 전과 같이 한계 `repository_code_executed`를 남기고, 프로젝트 설정 화면은 저장된 선택을 그대로 보인다. 새 관문은 더하지 않았다.
-- 근거:
-  - 제품 방향은 사용을 막는 관문보다 한계를 기록하는 허용적인 기본값이다. Rust 저장소의 주 언어 분석기는 빌드 스크립트 실행 없이는 시작하지 않는다.
-  - 등록한 사람은 분석하려고 그 저장소를 고른 소유자다. 다른 사용자의 run은 관리자 스위치가 따로 막는다.
-- 대안:
-  - `DefaultAnalysisChoices`를 바꾸는 안: `analysis`를 기록하지 않은 기존 Git 프로젝트의 run이 말없이 빌드 스크립트를 실행하게 된다. 기존 프로젝트의 선택을 지키지 못해 택하지 않았다.
-  - 기존 설정을 migration으로 고치는 안: 소유자가 고르지 않은 변경을 기존 프로젝트에 넣는다. 하지 않는다.
-  - PR run 전체를 예전 기본값(끔)으로 두는 안: controller가 head 저장소를 알므로 같은 저장소의 PR까지 막을 이유가 없다.
-- 한계:
-  - 켜진 Git 프로젝트는 등록한 저장소의 build script·`build.rs`·proc macro·기존 테스트를 서비스 계정 권한으로 격리 없이 실행한다([보안](SECURITY.md)). 같은 저장소에 push할 수 있는 다른 사람의 브랜치와 PR도 같다.
-  - 포크 판정은 GitHub가 고정 때 준 head 저장소 이름이다. 같은 저장소 이름이면 같은 저장소의 코드로 본다.
-- 자세한 동작: [API](API.md#프로젝트-등록), [사용 안내서](GUIDE.md#프로젝트별-분석-선택)
-
-**A158 — gitleaks의 공개용 값은 보고서에 싣지 않고, 그 파일은 모델 입력에서 계속 뺀다.** (기록 2026-12-14) REQ-007/012/015와 TC-1358~1360에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 기준선에서 gitleaks 결과 84건 가운데 실제 비밀값은 없었고, 공개 식별자 5건(브라우저 확장 manifest의 `key`, Web Push VAPID 공개 키)과 자리표시자 2건(16진수 알파벳 등)이 `generic-api-key`로 보고됐다. 심어 둔 시험 저장소에서도 닮은 값 12개 가운데 manifest의 `key` 하나를 비밀값으로 보고했다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
-
-- 결정:
-  - gitleaks 설정(`Config`)은 바꾸지 않는다. 같은 설정이 HEAD 검사, 읽음 확인, PR의 merge base 검사를 정하고 그 결과가 모델 입력에서 뺄 파일을 정하기 때문이다.
-  - 어댑터가 gitleaks 뒤에서 `generic-api-key`의 한 줄 탐지를 판정한다. 판정하는 값은 gitleaks가 보고한 열 범위의 마지막 값 토큰, 곧 일치한 값 자체다(gitleaks 8.30.1이 첫 줄 뒤의 열을 하나 크게 보고하므로 범위를 앞으로 한 바이트 넓힌다). 값은 프로세스 안에서만 읽고 기록하지 않는다. 공개용으로 보는 값은 셋이다.
-    - 이름이 `manifest.json`이고 최상위 `manifest_version`이 숫자인 파일의 최상위 `key` 줄의 값이며, base64로 풀면 DER 공개 키(`x509.ParsePKIXPublicKey`)이거나 RSA 공개 키(SubjectPublicKeyInfo)의 틀로 시작하는 값(잘리거나 손으로 만든 키)이다. 개인 키(PKCS#1·PKCS#8)는 버전 정수로 시작하므로 이 틀에 맞지 않는다.
-    - base64url로 풀어 P-256 위의 압축하지 않은 점(65바이트, `0x04`, 곡선 위)인 값(Web Push의 VAPID 공개 키, 구독의 `p256dh`). 개인 키는 32바이트이고 무작위 바이트가 곡선 위의 점일 확률은 무시할 만하므로 모양만으로 공개 키다. 줄의 이름은 보지 않는다.
-    - 연속한 바이트 값의 묶음으로 된 알파벳(base64·16진수 알파벳, `Trim` 집합)이다.
-  - 열이 없는 보고, 두 줄 이상의 일치, 값을 자르는 범위, 다른 규칙은 판정하지 않는다. 한 줄에 공개용 값과 실제 비밀값이 같이 있으면 gitleaks가 따로 보고하는 각 일치를 따로 판정한다.
-  - 판정은 모든 scan이 끝나고 작업이 실패하지 않았으며 읽음 확인([A117](DECISIONS.md))이 그 파일을 끝까지 읽었다고 보인 뒤에만 적용한다. 그 밖에는 관찰을 그대로 둔다.
-  - 공개용 값만 탐지된 파일은 관찰이 없고 처리 파일로 세지 않으며(`flagged_public_value`), envelope의 `withheld_from_model`에 적는다. 비밀값 선별과 보고서의 코드 발췌는 이 목록의 파일을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`가 남고 rule pack 선택에 `public-values=not-reported`가 더해져 이전 실행과 규칙 문맥이 다르다.
-- 근거:
-  - 소유자의 지시는 허용 목록이 보고서의 표시만 바꾸고 모델 입력 선별은 넓히지 않는 것이다. 설정을 바꾸지 않고 판정을 envelope 기록에 묶으면 세 검사와 선별은 전과 같다.
-  - 줄이 아니라 일치한 값을 판정해야 공개용 값 옆에 놓인 실제 비밀값이 함께 빠지지 않는다.
-- 대안:
-  - gitleaks 설정의 `[[allowlists]]`에 규칙을 더하는 안: 같은 설정이 모델 입력과 PR의 지운 줄을 정하므로 선별이 넓어진다. 택하지 않았다.
-  - 템플릿에 일치한 값(`Secret`)을 내보내 판정하는 안: 원시 stdout이 산출물로 저장되므로 비밀값이 남는다. 택하지 않았다.
-  - 줄 전체를 보고 판정하는 안: 같은 줄의 다른 값이 함께 빠질 수 있어 고쳤다(보안 검토 지적).
-- 한계:
-  - 세 모양 밖의 공개용 값(다른 공개 키 형식, SSH 공개 키 줄, base64url이 아닌 P-256 점)은 그대로 보고된다.
-  - gitleaks의 열 보고는 8.30.1로 측정한 것이고 판의 차이는 확인하지 않았다. 다른 판에서 범위가 값을 자르면 판정하지 않는 쪽으로 틀린다.
-- 자세한 동작: [분석기](ANALYZERS.md#gitleaks), [보안](SECURITY.md#자격증명)
-
-**A159 — 이름 때문에 스냅샷에서 뺀 파일은 소스 확보가 비밀정보 분석기로 검사하고 결과만 넘긴다.** (기록 2026-12-14) REQ-003/007/012/015와 TC-1361~1363에 대해 다음을 확정한다. 기준선의 시험 저장소에서 커밋된 `.env`의 키 둘이 스냅샷 제외(`secret_file_policy`) 때문에 검사되지 않았고 보고서는 그 사실을 말하지 않았다. 같은 파일을 gitleaks로 직접 검사하면 둘 다 찾는다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
-
-- 결정:
-  - 이름으로 빼는 파일을 읽는 곳은 소스 확보뿐이므로 확보가 검사한다. 로컬 확보는 복사와 같은 신원 확인(같은 파일, 같은 크기·수정 시각)으로 그 파일을 읽고, Git 확보는 저장소를 지우기 전에 그 object를 한 번의 제한된 묶음으로 읽는다. 대상은 `secret_file_policy`로 뺀 일반 파일이다. credential 디렉터리와 그 안의 파일, 이름 때문에 뺀 폴더는 읽지 않고 이유와 함께 적는다.
-  - 바이트는 확보 root의 `withheld-scan/tree`(스냅샷과 작업 사본 밖)에만 쓰고 노드의 비밀정보 분석기(PR merge base 검사와 같은 `BaseScanner`, HEAD 검사의 설정과 읽음 표지)로 검사한 뒤 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패하고 확보 root를 지운다. 정리를 확인하지 못한 프로세스는 `recovery_required`다.
-  - 파일마다 `clean`, 규칙과 줄의 `flagged`, 이유가 있는 `not_scanned`(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`, `unreadable`, `directory_not_scanned`, `credential_directory_not_scanned`)를 manifest 옆 `withheld-scan.json`에 남기고 manifest digest에 묶는다. 고정 재시도의 `Load`가 다시 읽는다. 값, 그 일부, hash는 어디에도 없다.
-  - gitleaks 작업이 이 결과를 envelope의 `secret_named_files`에 싣고 한계 `secret_named_files_flagged`·`secret_named_files_not_scanned`를 남긴다. 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 되지 않는다. 보고서가 이 목록을 보이는 방법은 A144가 정한다.
-  - 예산은 파일 하나가 분석기의 한 조각(gitleaks 99,952바이트) 이하, 합계 16 MiB, 4,096개, 시간 1분(Git은 남은 확보 시간의 절반 이하)이다. 넘으면 `size_budget`·`time_budget`이고 확보는 계속된다.
-- 근거:
-  - 제외는 그 파일이 도구와 모델에 가지 않게 하려는 것이고 검사하지 않으려는 것이 아니다. 확보 안에서 검사하면 스냅샷·작업 사본 분리와 모델 입력 경계가 그대로이고, PR merge base 검사([A116](DECISIONS.md))가 이미 같은 방식을 쓴다.
-- 대안:
-  - 그 파일을 스냅샷이나 따로 둔 사본에 남겨 gitleaks 작업이 읽게 하는 안: 비밀값이 실행 내내, 고정 재시도용 캐시에까지 디스크에 남는다. 택하지 않았다.
-  - 탐지를 관찰로 넣는 안: 관찰의 위치는 스냅샷 파일의 digest에 묶여 있어 뺀 파일을 가리킬 수 없고, 그 불변식을 풀면 근거 검증이 약해진다. 택하지 않았다.
-  - manifest 항목에 결과를 넣는 안: manifest는 스냅샷의 내용이고 분석 입력 키([A97](DECISIONS.md))가 된다. 노드의 도구 유무에 따라 같은 소스의 키가 달라진다. 택하지 않았다.
-  - 검사하지 않고 보고서에 "N개 파일을 검사하지 않았다"만 적는 안: 확보 안의 검사가 경계를 지키므로 더 좁은 대안을 택했다. 검사하지 못한 파일은 그렇게 적힌다.
-- 한계:
-  - 비밀정보 분석기가 없는 노드는 모든 파일이 `tool_not_configured`이고, gitleaks 작업이 계획되지 않은 실행(모델 입력이 될 파일이 없는 저장소)에는 결과가 envelope에 실리지 않는다.
-  - 이진 키 저장소(`*.p12`, `*.jks`)는 분석기가 읽었다고 보이지 않으면 `path_not_read`다. credential 디렉터리 안은 검사하지 않는다.
-  - 원격 노드의 확보도 같은 코드지만 실기로 확인하지 않았다.
-- 자세한 동작: [보안](SECURITY.md#소스와-네트워크), [분석기](ANALYZERS.md#gitleaks)
-
-**A160 — dependency-cruiser의 관리 순환 규칙은 정적 import로 닫히는 순환만 보고하고, 순환마다 경로를 한 번 적는다.** (기록 2026-12-14) REQ-007/012와 TC-1356~1357에 대해 다음을 확정한다. 기준선에서 위치가 있는 순환 결과 18건 가운데 13건은 지연 `import()` 하나(코드 분할 경계)로만 닫히는 순환이었고, 결과는 간선마다 하나였으며 경로가 없었다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
-
-- 결정:
-  - 저장소에 `.dependency-cruiser.json`이 없을 때 쓰는 관리 규칙에 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`을 더한다. rule pack 선택은 `no-circular-dependencies:static-imports`로 바뀌어 이전 실행과 규칙 문맥이 다르다. 저장소가 선언한 규칙은 그대로 읽는다.
-  - 순환(`cycle`이 있는 위반)은 규칙과 경로를 가장 작은 경로에서 시작하도록 돌린 열로 묶어 하나만 관찰로 남긴다. 관찰은 그 모듈이 다음 모듈을 import한 줄에 놓이고 문구는 `Dependency rule violated: <규칙> (cycle: a -> b -> a)`다(32개를 넘으면 앞 32개와 모듈 수). 합친 위반 수는 `dependency_cycle_repeats_merged`로 센다.
-  - 문구가 바뀌므로 순환 발견의 지문은 이전 실행과 다르다. 규칙 설명을 고르는 판정은 경로가 붙은 문구도 일반 문구로 읽는다.
-- 근거:
-  - 지연 import는 로드 순서를 만들지 않아 순환의 위험(초기화 순서, 묶음 분리 실패)이 없다. 18.8.0으로 측정하니 정적 순환은 지연 import가 함께 있어도 그 순환의 다른 간선으로 보고된다.
-  - 같은 순환이 간선마다 나오면 하나의 문제를 여러 번 센다.
-- 대안:
-  - `via`(일부 간선만 조건)를 쓰는 안: 정적 간선이 하나라도 있는 혼합 순환까지 남아 기준선의 13건이 그대로다.
-  - 지연 import 순환을 참고 등급으로 남기는 안: 고칠 일이 아니어서 택하지 않았다.
-- 한계:
-  - dependency-cruiser는 간선마다 한 순환만 찾는다. 같은 모듈 집합의 다른 경로는 따로 보이지 않을 수 있다.
-  - 이 저장소의 웹 소스에서 결과가 19건에서 3건이 됐다. 다른 저장소는 하나뿐이었다.
-- 자세한 동작: [분석기](ANALYZERS.md#jsts-모듈-의존-규칙)
-
-**A161 — 생성기 37부터 결함이 아니라 코드를 쓰는 방식에 관한 정적 분석 결과는 도구 자신의 분류로 참고 "코드 정리"(`tidy_up`)에 접는다.** (기록 2026-12-15) REQ-007/012/013, NFR-006과 TC-1376~TC-1378·TC-1382에 대해 다음을 확정한다. [A143](DECISIONS.md)의 기본 목록을 다시 쟀을 때 정적 분석 기본 목록의 틀림은 4.3%로 기준(10% 이하)을 채웠지만 알 가치가 있는 것은 15%로 기준(절반 이상)에 못 미쳤다. 남은 결과의 대부분은 옳지만 관리자가 손대지 않을 정리 항목(쓰지 않는 변수, 불필요한 이스케이프, `prefer-const`, 서식, 문서 링크)이었다([평가 결과](EVALUATION-RESULTS.md#기본-목록과-참고로-나눈-뒤)). 오탐을 더 거르는 것으로는 이 비율이 오르지 않는다.
-- 결정:
-  - 정적 분석 결과의 등급에 마지막 규칙 하나를 더한다. 다른 참고 이유(테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음)가 맞지 않는 결과 가운데 코드 정리인 것은 참고 `tidy_up`이다. 화면 이름은 "코드 정리"다.
-  - 코드 정리는 두 층으로 정한다. 첫째, 도구 자신이 규칙에 붙인 분류: ESLint 규칙의 `meta.type`이 `suggestion`·`layout`, Clippy lint 묶음 `style`·`complexity`·`pedantic`, rustc `nonstandard-style`, Staticcheck `S`·`ST`·`QF`, pycodestyle `E`·`W`(`E9` 실행 오류 제외), gofmt와 rustdoc 전체. 둘째, 모든 도구의 쓰지 않는 지역 변수·인자·import(ESLint `no-unused-vars` 두 규칙, ruff `F401`·`F841`, rustc `unused_imports`·`unused_variables`·`unused_mut`, tsc `TS6133` 계열, pyright `reportUnusedImport`·`reportUnusedVariable`). 도구마다 분류표는 [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리)에 있다.
-  - 쓰지 않는 **코드**는 기본 목록에 남는다: Staticcheck `U1000`, rustc `dead_code`, tsc `TS6138`, ESLint `no-unreachable`·`no-unused-private-class-members`. 덮어써 읽지 않는 값(Staticcheck `SA4006`, rustc `unused_assignments`, ESLint `no-useless-assignment`)도 남는다.
-  - 도구의 분류를 따르고 CODEYE의 분석기 심각도 표는 이 구분을 바꾸지 않는다. 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`, ruff `E711`·`E722`·`F842`, tsc `TS6199`, clippy `mut_mutex_lock`도 코드 정리다. 예외는 보안 규칙 하나다: 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙과 보안 범주(`security`)의 도구 발견에 묶인 결과는 코드 정리가 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다. 표에 없는 규칙은 남는다.
-  - 도구의 분류는 그 판에 고정한 표로 읽는다. ESLint는 관리 선택이 켜는 규칙 93개의 `meta.type`을 `@eslint/js` 10.0.1·`typescript-eslint` 8.73.0에서 읽은 표(`eslint.RuleTypes`)이고 실제 도구 시험이 설치된 규칙과 대조한다. Clippy는 clippy 0.1.99의 `clippy-driver -W help`가 보이는 묶음이다. 등급은 보고서 생성기가 정하므로 노드의 도구가 아니라 생성기의 표를 읽는다.
-  - 생성기를 37로 올린다. 생성기 36까지의 리비전은 저장한 등급 그대로 읽고, `tidy_up`이 있는 생성기 36 리비전은 읽기 검증이 거부한다. 아무것도 지우지 않는다.
-- 근거:
-  - 규칙은 도구가 스스로 정한 분류와 구조 규칙(쓰지 않는 지역 이름)만 본다. 판정한 표본의 규칙을 하나씩 고르지 않았다. 그래서 판정이 사소함이었던 `no-useless-assignment`, `no-irregular-whitespace`, `SA4017`은 도구가 problem·버그로 분류해 기본 목록에 남는다.
-  - 도구의 분류는 그 도구의 관리자가 규칙마다 정한 것이고 판이 바뀔 때 함께 바뀐다. 판을 고정한 표와 대조 시험이 그 변화를 드러낸다.
-  - 심각도 표로 도구의 분류를 넘지 않는 것은 bandit의 등급을 CODEYE 표가 넘지 않는 것([A143](DECISIONS.md))과 같은 원칙이다. 표는 심각도를 위해 만든 것이고 규칙 ID와 접두사 패턴이 섞여 있어, 그것으로 예외를 만들면 도구가 정리로 분류한 규칙이 패턴 하나로 다시 남는다.
-  - 보안 규칙만 예외로 둔다. 코드 정리는 위생이고, 보안 규칙은 도구가 무엇으로 부르든 위생이 아니다. ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `meta.type: suggestion`으로 분류하므로 예외가 없으면 eval 결과가 "코드 정리"로 접힌다.
-- 대안:
-  - CODEYE의 심각도 계열만으로 정하는 안: 계열 표는 심각도를 위해 만든 것이고 계열이 없는 규칙이 많다. 도구 자신의 분류가 더 넓고 판마다 검증된다.
-  - 심각도 표가 중간 이상 계열에 둔 규칙을 모두 남기는 안: 처음 측정한 빌드가 이 예외를 두었지만 예외 처리·스타일 계열의 정리 결과까지 남기고, 접두사 패턴 때문에 쓰지 않는 이름(`F842`, `TS6199`)이 문서와 달리 남았다. 보안 계열만 남기는 좁은 예외로 바꿨다.
-  - 규칙마다 판정한 표본으로 정하는 안: 표본에 맞추게 되고 다른 저장소에서 근거가 없다([A143](DECISIONS.md)과 같다).
-  - 쓰지 않는 지역 이름을 기본 목록에 남기는 안: 기준선과 재측정에서 대부분 사소했다. 다만 ESLint는 쓰지 않는 함수 선언과 변수를 가르지 않아 숨은 죽은 코드도 함께 접힌다. 그 영향은 코드 정리 표본의 판정으로 잰다([평가 결과](EVALUATION-RESULTS.md)).
-- 한계:
-  - 도구의 분류는 결함 여부의 측정이 아니다. `suggestion`인 `@typescript-eslint/no-base-to-string`처럼 결함을 가리킬 수 있는 규칙도 접힌다.
-  - 다른 판의 ESLint·Clippy가 새로 낸 규칙은 표에 없어 기본 목록에 남는다. 도구를 올리면 표를 다시 읽는다.
-  - ruff의 pycodestyle 밖 스타일 linter(isort, pydocstyle 등)는 저장소가 켰을 때만 나오며 기본 목록에 남는다.
-- 자세한 동작: [결함과 코드 정리](ANALYZERS.md#결함과-코드-정리) · [기본 목록과 참고](REPORT.md#기본-목록과-참고)
-
-**A162 — 저장소 ESLint 설정이 없는 모듈에서 CODEYE 관리 설정은 밑줄로 시작하는 이름을 일부러 쓰지 않는 이름으로 본다.** (기록 2026-12-15) REQ-007과 TC-1379에 대해 다음을 확정한다. 기준선에서 판정한 ESLint 쓰지 않는 변수 결과의 상당수가 `_`로 시작하는 인자와 변수였다. 이 관례는 그 이름을 쓰지 않는다는 표시다.
-- 결정:
-  - 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없으면 기준선 관리 설정이 `no-unused-vars`(JS 파일)와 `@typescript-eslint/no-unused-vars`(TS 파일)에 `varsIgnorePattern`·`argsIgnorePattern`·`caughtErrorsIgnorePattern` `^_`를 준다. 권장 설정 뒤에 두고 등급은 권장과 같은 `error`다. core 규칙은 typescript-eslint가 TS 파일에서 끄므로 JS 파일에만 준다.
-  - 설정 여부는 스냅샷 manifest의 파일 이름과 `package.json`의 `eslintConfig` 키로만 보고 실행하지 않는다. 분석기는 보고서만 읽는 [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)(`toolsettings`)을 읽지 않는다(TC-1247). 그 선택을 쓴 작업은 `selection`에 적는다.
-  - 규칙 팩 `codeye-js-eslint`를 v3으로 올린다. 심각도 표는 v2와 v3을 함께 읽는다.
-- 근거: TypeScript의 쓰지 않는 인자 검사와 typescript-eslint 문서의 권장 옵션이 같은 관례를 따른다. 저장소가 자기 ESLint 설정을 두었으면 무엇을 골랐는지 실행하지 않고는 알 수 없으므로 권장 선택을 그대로 둔다.
-- 한계: 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어, 이전 실행과 비교하면 같은 쓰지 않는 변수 진단의 문장이 달라진다. 모듈 안 하위 디렉터리에만 있는 ESLint 설정은 보지 않는다.
-- 자세한 동작: [JS/TS 규칙 문맥과 억제](ANALYZERS.md#jsts-규칙-문맥과-억제)
-
-**A163 — 타입 선언이 없는 모듈의 import(TS7016)는 의존성 공백이 아니라 한계이고(A141을 넓힌다), 저장소가 고정한 판 줄을 벗어난 tsc의 진단은 참고로 접는다.** (기록 2026-12-15) REQ-007/012/013과 TC-1380·TC-1381·TC-1383~TC-1386에 대해 다음을 확정한다. strict 설정의 TS 모듈에서 타입 선언을 싣지 않은 의존성 하나의 import가 TS7016을 내면, 그 진단이 공백 코드라 tsc와 type-aware ESLint가 `dependency_unavailable`로 끝나고 모듈의 모든 타입 진단을 보류했다.
-- 결정:
-  - TS7016은 공백도 관찰도 아닌 한계 `untyped_modules_as_any`다. 나머지 진단은 보고한다. 같은 실행에 없는 패키지(TS2307 등)가 있으면 전처럼 공백이다. 7016은 type-aware ESLint의 관리 규칙이 어댑터에 알리도록 `jsts.GapCodes`에 남고 어댑터가 공백 판단 전에 가른다([A141](DECISIONS.md)의 TS2882와 같은 자리).
-  - `any`에서 이어지는 진단(tsc TS7006, type-aware ESLint `no-unsafe-*`)도 보고한다.
-  - tsc 작업은 저장소가 고정한 TypeScript 판을 자료로 읽는다(`jsts.RepositoryTypeScript`: 모듈 디렉터리부터 위로 가장 가까운, `typescript`를 적은 `package.json`과 그 디렉터리의 lockfile). 지정자는 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor 없는 판은 major다. `>=5`, `^5 || ^6`, `*`, `latest`처럼 검사한 판을 허용할 수 있는 범위, 태그와 별칭, 읽을 수 없거나 지나치게 긴 값은 판을 정하지 않아 아무것도 접지 않는다. 판 숫자는 네 자리까지, 지정자는 64자까지 읽는다.
-  - 검사한 tsc가 그 판 줄을 벗어나면 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다. 보고서는 그 작업에 두 판을 적은 정적 분석 공백 한 줄을 두고, 그 줄이 있는 작업의 진단만 참고 `compiler_version_differs`("저장소와 다른 컴파일러 판")로 접는다. 접는 것과 그 줄은 같은 조건으로 정하고, 두 판이 모두 보이지 않으면 접지 않는다. 생성기 37부터다.
-  - tsc의 타입 진단에만 적용한다. type-aware ESLint와 Rust 도구 모음은 접지 않는다.
-  - 풀 리퀘스트 실행은 분석한 스냅샷(head)의 고정을 읽는다. 풀 리퀘스트가 고정을 바꾸면 접히는 결과도 바뀌고, 공백 줄이 그 판을 보인다.
-- 근거:
-  - TS7016은 import가 JavaScript 파일로 해석되었고 선언만 없다는 뜻이다. 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인). 모듈이 있으므로 프로그램의 다른 타입은 완전하다.
-  - 의존성을 받은 실행에서 TS7016이 남으면 저장소 자신의 tsc와 type-aware lint도 같은 tsconfig에서 같은 `any`를 본다. 그래서 `any`에서 이어지는 진단도 CODEYE 환경의 부산물이 아니다.
-  - 소유자 프로젝트 둘에서 정적 분석 기본 목록에 남은 tsc 타입 진단 10건(TS2345·TS2769·TS2322)을 의존성을 받은 저장소에서 다시 확인했다. 저장소의 컴파일러(TypeScript 5.9.3과 5.8.3)는 0건, CODEYE가 쓴 6.0.3은 3건과 7건을 냈다. 열 건 모두 판의 차이에서 온 진단이고 그 저장소의 관리자가 볼 수 없는 결과였다([평가 결과](EVALUATION-RESULTS.md#코드-정리를-접은-뒤2026-12-15)).
-  - 범위가 검사한 판을 허용하면 저장소도 그 판으로 빌드할 수 있으므로 차이라고 말할 근거가 없다. 그래서 판 줄을 벗어날 때만 접는다.
-  - type-aware ESLint의 진단은 규칙이 타입 정보를 쓸 뿐 컴파일러 판의 차이에서 왔다는 근거가 없다. 측정한 열 건도 모두 tsc였다.
-- 대안:
-  - 7016을 공백 코드에서 빼거나 `noImplicitAny`를 끄는 안은 저장소의 설정을 바꾸고 다른 암묵적 any 진단까지 지운다.
-  - 저장소가 설치한 컴파일러(`node_modules/typescript`)를 실행하는 안: 저장소의 판으로 검사하므로 접을 필요가 없어진다. 다만 대상 저장소가 받은 코드를 플랫폼 도구로 실행하게 되고, 판마다 다른 출력을 어댑터가 읽어야 한다. 지금은 고정한 판을 자료로 읽어 접는 데서 멈춘다.
-  - 판이 다르면 tsc 작업을 실행하지 않는 안: 판이 달라도 대부분의 진단은 같으므로 결과를 잃는다. 접으면 한 번 펼쳐 볼 수 있다.
-- 한계:
-  - 의존성 받기가 `@types` 패키지만 빠뜨린 실행(개발 의존성을 받지 않은 설치)에서는 `any`에서 이어지는 진단이 저장소 자신의 실행에는 없을 수 있다.
-  - 판이 다른 작업의 진단은 저장소의 컴파일러도 내는 것까지 모두 접힌다. 판이 같거나 범위가 허용하는 작업의 진단 가운데 판의 차이에서 온 것은 접히지 않는다.
-  - 풀 리퀘스트 실행은 base 리비전의 고정을 읽지 않는다.
-  - Rust 도구 모음(`rust-toolchain.toml`)과 type-aware ESLint에는 같은 규칙이 없다.
-  - TS7016 처리의 규칙 팩 버전은 올리지 않았다(규칙 선택과 플래그가 같다).
-- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백)
-
-**A164 — 절 리드·빈 상태·이유 문구·실행 화면은 화면이 보이는 사실 하나를 짧게 말하고, 상태는 낱말 하나로 구별한다(A145를 잇는다).** (기록 2026-12-15) REQ-012, NFR-007과 TC-1396~1398에 대해 다음을 확정한다. 소유자는 CODEYE를 정적 분석·구조·중복·비밀정보·AI 코드 검토를 나란히 둔 일반 분석 플랫폼으로 보고, 문구는 짧은 일상어로, 부정형 이름과 덧붙인 단서 문장 없이 쓰라고 정했다.
-
-- 이유 문구(코드 문구 목록): 괄호 꼬리표 130여 가지를 상태 낱말 하나로 모은다. 낱말은 참고·실패·시간 초과·미지원·미실행·취소·정책 제외·설정 오류·미확인·미검토·일부만 검토·분석 공백(그리고 원문 없음·찾지 못함·제외·보류)이다. "결함 아님"·"0건 통과 아님"·"AI 검토 성공으로 세지 않음"은 뺀다. 80자를 넘던 문구는 한두 문장으로 줄였고, 운영자가 행동해야 하는 설정 키(`agent.model.timeout_seconds` 등)는 남겼다.
-- 절 리드는 한 문장만 둔다("도구별 결과와 위치입니다.").
-- 빈 상태: 도구 결과가 없다는 문장은 그 검사의 작업 상태로 고른다. 실행이 만들지 않은 깨끗한 결과를 말하지 않기 위해서다. 단서 문장을 덧붙이지 않는다.
-  - 모든 작업이 끝났으면 그대로 쓴다("찾은 비밀정보가 없습니다.").
-  - 일부만 끝났으면 검사한 범위로 한정한다("검사한 범위에서 찾은 비밀정보가 없습니다.").
-  - 하나도 끝나지 않았으면 상태를 말한다. 진행 중·실패·취소·미지원·미실행 순으로 앞선 것 하나를 쓴다("검사 중입니다.", "검사하지 못했습니다.", "검사를 취소했습니다.", "이 검사는 지원하지 않습니다.", "검사하지 않았습니다.").
-  - 끝난 작업은 성공했고 결과가 보고서에 들어온 작업이다. 성공했지만 결과가 들어오지 않은 작업은 실패로 센다. 작업이 없으면 미실행이다.
-  - 적용하는 곳: 비밀정보 절, 정적 분석의 기본 목록과 발견 목록, 먼저 확인할 항목(모든 분석 작업과 요청된 AI 코드 검토), PR 댓글의 "변경 부분에서는 … 나오지 않았습니다", 이전 평면 배치의 발견·진단. AI 코드 검토 발견이 없다는 문장은 AI 검토 상태(일부만 받음·하지 못함·요청하지 않음)로 고른다. 구조·중복은 도구별 줄이 결과를 받은 도구에만 "기준에 해당하는 항목 없음"을 쓰므로 이미 이 규칙을 따른다.
-  - 화면, 내보낸 Markdown·HTML, PR 댓글이 같은 규칙을 쓴다(`internal/report/check_coverage.go`, `web/src/checkCoverage.ts`). 저장된 작업 상태에서 고르는 표시 규칙이라 이전 리비전에도 적용된다.
-- 낱말: "조치"는 먼저 확인할 항목, "부차 경로"는 테스트·예제 코드, "반증 검토"는 검증, 화면의 "모델에 보낸"은 "AI에 보낸"으로 바꾼다. 사람의 기록에만 쓰는 "판정"을 환경 결과 문장에서 뺐다. PR 댓글의 심각도 "치명"을 보고서와 같은 "매우 높음"으로 맞췄다.
-- 실행 화면: 단계 상태는 계획 중·작업 없음·일부만 완료·단계 기록 없음, 목록은 "분석 기록 없음"·"시작 전"이다. 진행 문장은 지금 하는 일 하나만 말하고 내부 동작(분석 에이전트가 요청을 받기를 기다림, 가중치, 프로세스 확인 절차)은 세부 정보에만 둔다.
-- 도구 화면의 "이 검사의 0건은 통과가 아닙니다."와 공백 링크의 "0건은 통과가 아님"을 뺀다. 상태 "✕ 없음"·"미지원"과 "분석 공백 보기"가 같은 사실을 말한다. 실패·미지원·미실행·건너뜀을 구별하라는 규칙은 부정형 문장 대신 상태 낱말이 지킨다.
-- 상태 낱말은 작업 상태와 맞춘다. 저장소 코드 실행이 꺼졌거나 허용되지 않은 작업은 미지원, 할 일이 없어 건너뛴 AI 역할은 건너뜀이다. 두 맥락에서 상태가 다른 `dependency_unavailable`은 낱말을 붙이지 않는다. 이유 문구의 "분석 공백"은 분석 공백 절과 같은 뜻(그 범위를 분석하지 못했거나 일부만 분석함)이라 같은 낱말을 쓴다.
-- 범위: 모두 표시 문구라 이전 리비전에도 바로 적용된다. 웹 locale과 Go 이름표의 같은 문구(분석 공백 이름 등)를 맞췄고, 이전 생성기 리비전의 고정 출력 digest를 다시 잡았다.
-- 저장 문장: 생성기가 보고서에 저장하는 고정 문장도 같은 방식으로 줄인다. 생성기 37 리비전부터 적용하고, 생성기 판은 다시 올리지 않는다(생성기 37은 아직 배포되지 않았다). 이전 리비전은 저장된 문장 그대로 보인다.
-  - 도구 진단 발견: "도구가 보고한 진단입니다. 실제 영향은 검토하지 않았습니다(validation=unreviewed)."는 "도구가 보고한 진단입니다.", "도구 출력 스트림의 원시 진단입니다. 위치는 …로 지정합니다."는 "도구 출력에서 읽은 진단입니다."가 된다. 한계 두 문장은 "사람이나 AI가 검토하지 않았습니다.", "실행으로 재현하지 않았습니다."다. 검토 상태는 검증 상태 이름표(미검토)가 말한다.
-  - 기본 심각도 근거는 어느 표로 정했는지만 말한다("'…'에 정한 등급입니다. 분석기 규칙 팩의 심각도 표로 정했습니다."). "구조화 데이터로만 정했고 이 위치의 영향은 검토하지 않았습니다. 도구가 표시한 원문 등급은 관찰에 그대로 남습니다." 같은 덧붙인 문장을 뺀다.
-  - 로컬 경로 스냅샷 설명은 "로컬 경로를 복사해 고정한 스냅샷입니다. 복사하는 동안 파일이 바뀌지 않았는지 전후를 비교했습니다."다.
-  - 생성기 29~36이 저장한 문장은 `earlierTemplates`와 `severity.EarlierReasons`에 남겨 그 리비전의 코드 미포함 내보내기가 그대로 보인다.
-- 한계: 복구 확인 화면(recovery_required)과 운영자 확인 기록의 긴 설명, 프로젝트 설정 이름 "소스를 모델에 보냄", 계정·관리·프로젝트 설정 화면의 문구, 이전 평면 배치 보고서(`render.go`)의 고정 문구, 구조·중복 절 리드가 측정하지 않은 실행에도 보이는 점은 그대로 두었다.
-
-**A165 — 생성기 36 이상 리비전은 실제로 보낸 모델 호출만 호출로 세고 보이며, 비밀정보 절은 소스를 모델에 보낸 실행에만 AI 입력을 말한다(A144·A164를 잇는다).** (기록 2026-12-16) REQ-012/015, NFR-007과 TC-1399~TC-1403에 대해 다음을 확정한다. 모델 없이 돌린 출시 후보 실행의 보고서가 "모델 호출 4회 / 상한 99회", 수백만 바이트의 요청 크기, "AI에 보내기 전에 검사했고 뺀 파일은 없습니다."를 보였다. 호출 기록은 `model_not_configured` 결과에 모델과 요청 digest가 비어 있었다. 보내지 않은 요청이었다.
-- 결정:
-  - 요청 digest(`request_sha256`)가 있는 호출만 보낸 호출이다. AI 절의 호출 줄, 분석 종류별 상태 표의 모델 호출 수, 모듈별 검토 장부의 호출 수는 보낸 호출을 세고, 보낸 호출이 없으면 요청 크기를 보이지 않는다. 실행 기록은 보내지 않은 기록을 "보내지 않은 요청"으로 적는다.
-  - 비밀정보 절의 AI 입력 문장은 AI 검토가 실행됐거나 보낸 호출이 있는 실행, 그리고 모델이 있는 검토를 탐지 실패가 막은 실행에만 보인다.
-  - 표시 규칙이다. 저장된 `code_review.calls`·`request_bytes`, 장부의 `calls_used`·`request_bytes_sent`는 그대로이고 뜻(기록의 수와 합)도 같다. 생성기 판은 그대로다.
-- 근거: 보내지 않은 요청을 호출로 세면 AI 없이 쓴 실행이 AI를 쓴 것처럼 읽힌다. 저장 값의 뜻을 바꾸면 이미 저장된 생성기 37 리비전의 읽기 검증과 문서의 정의가 함께 바뀌어야 한다. 화면은 저장된 호출 기록의 digest로 정확히 셀 수 있다.
-- 대안: 생성기 37에서 저장 값을 보낸 호출만 세도록 바꾸는 안은 저장 값의 뜻을 바꾸고 이미 만든 리비전과 맞지 않는다.
-- 한계: 일부만 보낸 실행의 요청 크기 합계는 저장된 합(보내지 않은 기록의 크기 포함)을 그대로 보인다. 지금 워커는 모델이 없을 때 호출을 모두 보내지 않으므로 이 경우는 공급자 실패 뒤의 기록뿐이고, 그 기록의 크기는 워커가 0으로 남긴다. 워커가 모델이 없을 때도 호출 상한 칸을 쓰는 점(장부의 `calls_used`, 상한 때문에 실행하지 못한 구간)은 바꾸지 않았다. 생성기 35까지의 리비전은 이전 출력 그대로다.
-
-**A166 — 공백 종류는 모두 한국어 이름을 갖고, toolchain 공백 줄은 두 Go 판을 적는다(생성기 38).** (기록 2026-12-17) REQ-007/012/013, NFR-007과 TC-1410~TC-1414에 대해 다음을 확정한다. 출시 직후 실행의 Markdown 공백 표가 `compiler_version_differs`를 이름 대신 코드로 보였고, Go 모듈의 `go` 줄이 노드의 Go보다 높아 끝난 작업의 공백 줄은 무엇을 올려야 하는지 말하지 않았다.
-- 결정:
-  - 공백 코드의 한국어 이름은 Go 라벨(`gap.<코드>`)과 화면 `gapLabels`에 둔다. 빌더 소스에서 낼 수 있는 코드를 읽어 이름이 없으면 실패하는 시험을 둔다. 컴파일러 판 공백 줄은 이름 "저장소와 다른 컴파일러 판"과 사유 "저장소는 TypeScript 5.9, 검사는 6.0"을 쓴다. 저장 값은 그대로다.
-  - `toolchain_unavailable`로 끝난 go vet·Staticcheck 작업이 남긴 go 명령 오류에서 요구 판과 실행 판을 읽어 공백 항목의 `toolchain`(`required`, `node`)에 싣는다. 이 필드는 생성기 38부터이고 검증이 이전 리비전과 판이 아닌 값을 거부한다. 사유 칸은 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"다. 두 판을 읽지 못하면 이전 문장이다.
-  - 노드가 보내는 문서는 바뀌지 않는다. go vet 문서(`DisallowUnknownFields`)는 새 필드를 거부하는 이전 컨트롤러가 있어 필드를 더하지 않고, 이미 `stderr_failures`·`tool_errors`에 기록된 오류 문장을 컨트롤러가 읽는다. `GOTOOLCHAIN=local`은 그대로이고 toolchain을 내려받지 않는다.
-- 근거: 코드가 낱말 자리에 보이는 줄은 읽는 사람이 뜻을 알 수 없다. 두 판이 이미 기록에 있으니 새 노드 필드 없이 컨트롤러가 읽는 편이 이전 컨트롤러·노드 조합을 깨지 않는다.
-- 대안: 노드가 envelope 속성에 판을 적는 안은 go vet 문서에 속성 칸이 없어 문서 형식을 바꿔야 하고 이전 컨트롤러가 거부한다.
-- 한계: 의존성 받기(`deps.go`)는 기록에 판을 남기지 않고(사유 코드만 남는다), 그 기록의 한계 칸은 코드 형식이 판의 점을 허용하지 않아 이전 문장이다. errcheck는 이 사유로 끝나지 않는다(`errcheck_packages_unavailable`). Rust toolchain 사유는 같은 오류 문장이 없어 이전 문장이다.
-
-**A167 — 재현 테스트는 결함을 단언하고 통과해야 하며, 재현은 플랫폼의 실행 기록에서만 정한다. 만들지 않기로 했다(소유자 결정, 2026-12-18).** (기록 2026-12-17, 고침 2026-12-18) REQ-054와 TC-1420~TC-1434에 대해 다음을 확정한다. 모델이 AI 지적 하나에 테스트 한 개를 쓰고 플랫폼이 격리해 두 번 돌려, 통과와 인용한 줄의 실행이 모두 기록으로 확인될 때만 `reproduced`로 정하는 실행기를 만들었다. 모델 요청과 보고서에는 연결하지 않았다.
-- 결정: 연결하기 전에 제품 밖에서 판정한 "문제 의심" 56건으로 쟀고, 미리 적은 규칙의 결론은 "버린다"였다. 재현된 발견 가운데 실제 결함은 25%였다. 실행기와 그 시험을 지웠다. 이 번호의 요구와 시험은 의미를 남기려고 지우지 않는다.
-- 근거: 테스트는 코드가 주장대로 동작함을 보일 뿐 고칠 가치가 있음을 보이지 않는다. [재현 테스트 실행의 측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18)에 수와 한계가 있다.
-
-**A175 — JS/TS 의존성 설치는 실행 링크를 만들고, 링크 훑기가 그 링크도 판정한다.** (기록 2026-12-18) REQ-007, REQ-014와 TC-1470~TC-1472에 대해 다음을 확정한다. npm과 yarn 1 설치가 `--no-bin-links`로 실행돼 `node_modules/.bin`이 없었다. 그래서 `"test": "vitest run"`이나 `"jest"`처럼 실행기를 이름으로 부르는 스크립트의 기존 테스트 작업이 `sh: 1: vitest: not found`로 `test_command_failed`가 됐다(npm·yarn 1과 jest·vitest 실측). pnpm 설치는 늘 `.bin`을 만들어 같은 프로젝트가 통과했다. 이 플래그를 고른 이유는 기록에 없다. 설치 트리를 tsc·type-aware ESLint의 모듈 해석에만 쓰던 때에 들어갔고, 그 해석은 `.bin`을 쓰지 않는다.
-- 결정:
-  - npm·yarn 1 설치 명령에서 `--no-bin-links`를 뺀다. 세 관리자가 모두 관리자 자신의 규칙으로 실행 링크를 만든다. `--ignore-scripts`, 위치·캐시·레지스트리 고정, lockfile 처리는 그대로다.
-  - 설치 뒤의 링크 훑기가 `.bin`의 링크도 판정한다. 작업 사본과 패키지 캐시 밖을 가리키면 지우고 `dropped_inputs`·`links_outside_workspace_removed`로 남긴다. 새 사유나 기록 필드는 없다.
-  - 설치 트리는 attempt마다 작업 사본에 새로 만들고(`cache.kind=attempt`) 공유 캐시는 내려받은 패키지만 담는다. 이전 플래그로 채운 캐시에서도 링크가 생기므로(yarn 1 실측) 캐시 키를 바꾸거나 고치지 않는다.
-- 근거: 테스트 실행기는 대부분 `.bin`의 이름으로 불리고, `npm run`이 `PATH`에 `.bin`을 더하는 것이 프로젝트가 기대하는 환경이다. 링크는 관리자가 패키지의 `bin`을 정규화해 만들고(npm 11은 올라가는 이름을 마지막 이름으로 줄이고, 패키지 밖이나 없는 대상은 두 관리자 모두 링크하지 않음. 스냅샷 안 `file:` 패키지로 npm 11.16·yarn 1.22.22 실측), 남는 위험인 밖을 가리키는 링크는 이미 있는 훑기가 막는다. pnpm 트리가 이미 `.bin`과 링크를 담고 있어 분석기와 gitleaks의 처리도 바뀌지 않는다.
-- 대안: 플랫폼이 설치한 패키지의 `bin` 필드를 읽어 링크를 직접 만드는 안은 문자열·객체 형식, scope 이름, Windows shim을 다시 구현해야 하고 관리자와 다른 결과를 낼 수 있다.
-- 한계: yarn 1은 workspace 멤버의 실행 링크를 멤버의 `node_modules/.bin`에 두어 멤버 트리가 늘고, 이 트리도 `installed_dirs` 상한 256에 센다. 상한을 넘으면 설치가 `handler_error`로 끝나고 트리를 지우므로, 멤버가 매우 많은 yarn 1 저장소는 tsc·type-aware ESLint도 받은 의존성 없이 실행한다. npm은 스냅샷 안 `file:` 패키지의 대상 파일에 작업 사본에서 실행 비트를 준다. Windows의 shim 파일은 실측하지 않았다. 의존성 받기가 `tsconfig.json`이 있는 모듈이 있어야 실행하는 한계는 A176이 닫았다.
-
-**A176 — 테스트를 실행하는 노드는 `tsconfig.json`이 없어도 실행할 테스트 스크립트가 있는 JS/TS 설치 루트의 의존성을 받는다.** (기록 2026-12-18) REQ-007, REQ-014와 TC-1473~TC-1475에 대해 다음을 확정한다. JS/TS 의존성 받기는 설치 루트에 `tsconfig.json`이 있는 모듈이 있을 때만 실행했다. 읽는 쪽이 tsc와 type-aware ESLint뿐이라고 보았기 때문이다. 그래서 `tsconfig.json`이 없는 JS 프로젝트는 `no_dependency_consumer`로 건너뛰어 설치된 트리가 없었고, 의존성을 선언한 테스트 스크립트는 `test_dependencies_unavailable`로 끝났다. 테스트 노드 설정은 이미 분석 노드와 따로여서(`JSConsumer`를 켠다) 막은 것은 설치 루트별 tsconfig 검사 하나였다.
-- 결정:
-  - 의존성 설정에 "이 노드가 JS 테스트를 실행한다"는 값(`JSTests`)을 더하고 테스트 실행 처리기의 설정에만 켠다.
-  - 그 값이 켜져 있으면 설치 루트는 tsconfig 모듈이 없어도, 그 루트가 맡는 패키지에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용할 때(`AllowRepositoryCode`) 읽는 쪽이 있는 것으로 센다. 허용하지 않는 job(포크 PR head, 빌드 스크립트 끔)은 테스트 task가 모두 거부되므로 받지 않는다. tsconfig 설치 루트는 허용과 상관없이 전과 같다. 패키지는 자기 위에서 가장 가까운 설치 루트에 속한다. workspace 루트의 lockfile에 스크립트가 멤버에만 있을 때와 루트에만 있을 때가 모두 해당한다.
-  - 스크립트 선택(`test:unit`·`test`, `test:module`·`test:integration`, `test:e2e`·`e2e`, 같은 명령은 한 번, 다른 스크립트를 부르기만 하는 `test`는 뺌)과 패키지 거르기(범위가 일부만 가리키는 패키지, 모듈 상한 밖, 제3자 디렉터리, 1 MiB 넘는 `package.json`)를 한 곳(`jsts.SelectTestScripts`·`jsts.TestPackages`)에 두고 테스트 실행과 의존성 받기가 같이 쓴다. 둘이 어긋나 설치와 실행이 갈라지지 않는다.
-  - 테스트 없는 분석은 그대로다. tsconfig 없는 JS만의 프로젝트는 `no_dependency_consumer`이고, tsconfig가 있는 설치 루트는 두 처리기에서 전과 같이 설치한다. lifecycle script 끄기, 스냅샷 밖 로컬 의존성, 지원하지 않는 lockfile, 오프라인, 할당량 검사는 그대로다.
-- 근거: 설치 루트의 설치는 한 번이고, 테스트 스크립트가 실행기(`jest`, `vitest`)와 프로젝트 의존성을 `node_modules`에서 찾는 것이 프로젝트가 기대하는 환경이다(A175). 입력 비교 키(A97)는 바꿀 필요가 없다. job의 `Profile`이 환경 digest에 들어 있어(`internal/worker/run/inputs.go`) 테스트를 같이 실행하는 run과 그렇지 않은 run은 같은 소스여도 키가 다르다. 소스 digest가 `package.json`의 스크립트를 담고, 환경 digest가 워커 빌드와 노드의 도구를 담으며, 이 동작은 그 둘로만 정해진다. 건너뜀 근거(`no_dependency_consumer`)의 뜻도 같다.
-- 대안: 분석 처리기에서도 스크립트가 있으면 설치하는 안은 테스트를 실행하지 않는 분석이 아무도 읽지 않는 패키지를 받게 되어 택하지 않았다.
-- 한계: 모든 테스트 스크립트가 설치를 필요로 한다고 가정하지 않는다. 의존성을 선언하지 않은 패키지는 설치할 것이 없어 `no_dependencies`다. 설치 루트가 맡는 패키지 하나에라도 실행할 스크립트가 있으면 루트 전체를 설치하므로 workspace에서 스크립트 없는 멤버의 의존성도 함께 받는다. 패키지는 자기 위의 가장 가까운 설치 루트 하나에 속한다고 보므로, 모듈로 잡히지 않는 하위 lockfile은 따로 세지 않는다.
-
-**A177 — 기본 목록은 저장소의 lint 설정이 실제로 켠 검사를 따른다. 설정 파일이 있다는 것만으로는 부족하다(A143을 좁힌다).** (기록 2026-12-18) REQ-007/012/013과 TC-1476~TC-1485에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개의 정적 분석 기본 목록이 22건(2026-12-15)에서 253건(2026-12-18)으로 늘었다. 두 프로젝트가 그 사이 작은 lint 설정을 더했고, CODEYE는 "설정이 있다"를 "저장소가 이 검사를 돌린다"로 읽었다. 한 프로젝트는 type-checked 규칙이 없는 ESLint 설정을 더해 type-aware ESLint 결과 40건이, 다른 프로젝트는 `tseslint.configs.recommended`(type-checked가 아님)로 12건이 기본 목록에 올랐다. 그 프로젝트는 `[tool.mypy]`에 `disable_error_code = ["var-annotated"]`를 두었는데 mypy 결과 169건이 기본 목록에 올랐다. lint를 쓰기 시작한 프로젝트의 첫 화면이 더 나빠졌다.
-- 사실(mypy 2.4.1, 같은 방식으로 받은 의존성, 같은 파일 목록): 저장소 설정으로 돌린 mypy는 오류 37건, CODEYE의 선택은 444건을 냈다. 저장소 쪽에만 있는 결과는 없었다. 차이 407건은 저장소가 끈 `var-annotated` 116건, 저장소가 켠 `ignore_missing_imports`로 빠지는 import 오류 30건(CODEYE는 이것을 결과가 아니라 공백으로 센다), 그리고 CODEYE의 `--check-untyped-defs`로만 나온 261건이다. 기본 목록의 169건은 `var-annotated` 98, `--check-untyped-defs`로만 나온 것 64, 저장소 자신의 mypy도 내는 것 7이다.
-- 결정:
-  - **설정 기록의 옵션 판.** 워커는 설정 기록(`tool_settings`)에 판 `edition: 2`를 적고 다음을 더 읽는다. 여전히 실행하지 않고 자료로만 읽는다(A25·A26).
-    - ESLint: 설정 글에서 주석을 뺀 뒤 type-checked 규칙의 표지를 찾는다. 표지는 parser의 타입 정보(`parserOptions.project`, `projectService`)와 type-checked preset의 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, 이전 형식의 `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. 타입 정보 없이는 type-checked 규칙이 돌지 않는다. `disableTypeChecked`와 `recommended`는 표지가 아니다. 표지가 있으면 `options: ["type_checked"]`다.
-    - mypy: mypy가 읽는 네 파일(`mypy.ini`·`.mypy.ini`·`pyproject.toml`·`setup.cfg`)의 전역 절에서 `disable_error_code`(끈 코드), `check_untyped_defs`·`strict`(`strict`는 같은 절이 `check_untyped_defs = false`를 두지 않으면 켬), `ignore_errors`를, 모듈별 절(`[mypy-…]`, `[[tool.mypy.overrides]]`, 인라인 `overrides`)에서 같은 값과 모듈 패턴을 읽는다.
-    - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`으로 둔 `report…` 규칙(끈 규칙). `pyrightconfig.json`은 pyright처럼 주석과 끝 쉼표를 허용해 읽는다.
-    - 한 도구의 옵션을 읽지 못해도 같은 파일의 다른 도구 설정은 남는다. mypy 옵션(값의 종류가 틀림, 한도를 넘음)이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]` 하나를 가진 설정이 된다. 이 값은 옵션 판의 mypy·pyright에만 있고 다른 칸과 함께 쓰지 않는다. 파일 전체를 읽지 못하는 경우(TOML·JSON 문법 오류, ruff 규칙 목록의 값이 목록이 아님 등)는 이전처럼 `unread`에 남는다.
-  - **mypy의 추가 검사 사실.** 옵션 판을 받은 작업에서 저장소의 mypy 설정이 어딘가에서 타입 없는 함수 본문을 검사하지 않으면, mypy 작업은 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행(`mypy.check.typed`)을 한 번 더 한다. 이 실행에 없는 결과는 그 옵션으로만 나온 것이고 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 이 실행은 작업의 남은 시간을 나눠 쓴다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로(결과 manifest의 규칙), 이 실행이 시간 초과나 잘린 출력으로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 그래서 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 오류 코드로 끝나면 표시만 하지 않는다.
-  - **등급(옵션 판의 기록이 있을 때).**
-    - type-aware ESLint: 결과에 적용되는 ESLint 설정 가운데 표지가 있는 것이 있을 때만 기본 목록이다. 없으면 `extra_check`다.
-    - mypy: 그 파일의 mypy 설정(파일 위 가장 가까운 디렉터리에서 mypy가 고르는 순서의 첫 파일)이 그 모듈에서 끄는 코드나 `ignore_errors`면 `repository_turned_off`, `extra_option`이 있고 그 모듈에서 `check_untyped_defs`를 켜지 않았으면 `extra_check`다. 모듈 이름은 설정 디렉터리부터의 점 경로와 그 아래 디렉터리부터의 점 경로를 모두 후보로 본다.
-    - pyright: 가장 가까운 pyright 설정(같은 디렉터리면 `pyrightconfig.json`)이 끈 규칙은 `repository_turned_off`다.
-    - mypy·pyright 설정이 `undecided`면 읽지 못한 파일과 같다. 그 도구의 결과는 설정이 없는 것처럼 `extra_check`이고, 더 먼 설정 파일이 대신하지 않는다.
-    - 새 참고 이유는 없다. 아무것도 지우지 않는다.
-  - **호환.** controller는 작업에 `tool_options: true`를 싣고, 에이전트는 `tool_settings`와 함께 있을 때만 워커에 넘긴다. 워커는 그때만 옵션 판과 `extra_option`을 쓴다. 이전 controller는 두 필드를 엄격히 거부하지만 받지 않는다. 이전 노드의 기록(판 없음)을 받은 새 controller는 A143의 규칙(설정이 있는지)을 그대로 쓴다. 같은 입력이면 같은 보고서이므로 생성기 판(38)은 올리지 않는다. `extra_option`은 생성할 때 등급에만 쓰고 보고서에 저장하지 않는다.
-  - 설정 기록을 읽는 패키지는 그대로 보고서·워커 실행·분석 manifest뿐이다(TC-1247). 워커 실행이 기록에서 "mypy 추가 실행을 할지"라는 값 하나를 정해 분석기에 넘긴다. 분석기의 검사 선택, 비밀값 선별, 후보 검증, 모델 입력은 바뀌지 않는다.
-- 근거:
-  - A143의 원칙(저장소의 선택을 따른다)은 그대로다. 저장소가 무엇을 켰는지 볼 수 있는 곳에서 "설정이 있다"를 그 선택으로 바꿨다.
-  - mypy의 `--check-untyped-defs`로만 나온 결과는 결과만으로 알 수 없다. mypy 자신의 다른 실행으로 가르는 것이 정확하다. mypy의 line coverage 보고서(타입 있는 함수의 줄 목록)로 가르는 안을 다섯 프로젝트에서 재 보았다(이 저장소의 실행은 같은 이름의 모듈 오류로 멈춰 쓸 수 없었다). 두 실행의 차이와 비교해 한 프로젝트에서 2건을 잘못 접고 다른 프로젝트에서 3건을 놓쳐 쓰지 않았다. 옵션을 뺀 실행은 다섯 프로젝트 모두에서 옵션을 켠 실행에 없는 결과를 하나도 내지 않아 차집합이 깨끗하다.
-  - 재생(아래 측정)에서 저장소의 mypy가 내는 7건은 그대로 남았고, 옮겨진 결과에서 고를 만한 결함은 찾지 못했다.
-- 대안:
-  - mypy를 저장소 설정으로 돌리는 안: 설정 파일이 plugin을 불러 저장소 코드를 실행할 수 있다(A26).
-  - 저장소 설정을 CODEYE의 설정으로 옮겨 두 번째 실행에 쓰는 안: 모듈별 절과 우선순위를 mypy가 직접 적용해 더 정확하지만, 옮길 키의 목록과 검증이 커진다. 지금 차이의 대부분은 `--check-untyped-defs`와 끈 코드라 작은 방법을 골랐다.
-  - ESLint 설정을 실행해 켠 규칙을 읽는 안: 대상 저장소의 코드를 실행하게 된다(A143과 같다).
-- 한계:
-  - 타입 정보를 쓰지 않는 ESLint 규칙(`javascript.eslint`)은 이 결정의 대상이 아니다. ESLint를 쓰지 않는 저장소나 그 규칙을 켜지 않은 저장소에서도 CODEYE가 고른 규칙의 결과가 기본 목록에 나온다. 여섯 프로젝트의 재실행에서 기본 목록 39건 가운데 22건이 그런 결과였다.
-  - ESLint 설정이 공유 설정 패키지(`eslint-config-…`)를 불러 그 안에서 type-checked 규칙과 타입 정보를 켜면 글에서 보이지 않는다. 그 저장소의 type-aware 결과는 `extra_check`로 접힌다. 접힐 뿐 지우지 않는다.
-  - mypy 모듈 패턴은 파일 경로의 점 경로로 맞추므로 mypy가 실제로 쓰는 모듈 이름과 다를 수 있다. 모듈별 `enable_error_code`가 전역에서 끈 코드를 다시 켜는 것은 읽지 않는다. 저장소가 CODEYE보다 더 엄격하게 켠 옵션(`disallow_untyped_defs`, `warn_return_any` 등)의 결과는 CODEYE의 실행에 없다. `follow_imports`·`python_version`·`plugins` 등 결과를 바꾸는 다른 옵션의 차이는 따르지 않는다.
-  - 설정 글은 분석하는 저장소의 것이라 읽기와 맞추기에 한도를 둔다. mypy 파일 하나의 절·패턴·코드·값 줄이 512개를 넘거나 패턴 하나가 512바이트나 64부분을 넘으면 그 파일의 mypy를 `undecided`로 두고(같은 파일의 다른 도구는 남는다), 모듈 이름이 64부분보다 깊은 파일은 모듈 절을 맞추지 않는다. 읽지 못한 설정 파일을 mypy가 고른 파일보다 먼저 읽을 자리(더 가까운 디렉터리, 같은 디렉터리의 앞 순서)에 있으면 그 파일의 설정도 정하지 않는다. 모두 정할 수 없는 경우라 설정이 없는 것처럼 "추가 검사"로 접힌다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)).
-  - pyright `typeCheckingMode`(basic·standard·strict·off)의 차이와 `executionEnvironments`·`ignore`는 읽지 않는다. 저장소가 basic이어도 CODEYE의 standard 결과는 기본 목록이다.
-  - ESLint 표지 `project:`는 import resolver 설정(`settings['import/resolver'].typescript.project`)에도 맞아, 그런 저장소는 type-checked 규칙을 켜지 않아도 type-aware 결과가 기본 목록에 남는다. 기본 목록에 남기는 쪽으로 틀린다.
-  - mypy 설정이 한도를 넘거나 읽히지 않으면 그 설정 아래의 mypy 결과는 모두 "추가 검사"다.
-  - `pyproject.toml`에서 ruff 규칙 목록의 값이 목록이 아니면 이전처럼 파일 전체를 읽지 않는다. 그러면 같은 파일의 mypy·pyright 설정도 정하지 않는다. 이전 판과 같은 동작이다.
-  - golangci-lint 설정은 여전히 있는지만 본다. 설정이 errcheck를 끄거나(`disable`, `default: none`) 기본 제외 규칙(닫기·출력 함수의 오류)을 두어도 CODEYE의 errcheck 결과는 기본 목록이다. YAML 해석기 없이 이 구조를 안전하게 읽을 수 없어 미뤘다. 측정한 여섯 프로젝트 가운데 golangci 설정을 둔 곳은 없다.
-- 자세한 동작: [기본 목록과 참고](REPORT.md#기본-목록과-참고) · [저장소 설정 기록](ANALYZERS.md#저장소-설정-기록) · [측정](EVALUATION-RESULTS.md#lint-설정을-따르게-한-뒤2026-12-18)
-
-**A178 — 기존 테스트는 격리 안에서 플랫폼 계정으로, 짧은 temp 아래에서, launcher의 자식으로 실행하고, 실행 방식 탓의 결과 오류를 고친다.** (기록 2026-12-18) REQ-014, REQ-015와 TC-1486~TC-1495에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개를 `with-tests`로 실행하자 프로젝트가 아니라 CODEYE의 실행 방식 때문에 틀린 테스트 결과가 나왔다. 실제로 실행해 확인한 원인은 이렇다.
-- `node --test`: Node 24.18.0은 stdout이 파이프여도 spec reporter를 쓴다. TAP만 읽는 CODEYE는 13개가 통과한 실행을 `test_results_unavailable`로 남겼다.
-- unittest: Python 3.12 이상은 테스트가 없으면 `NO TESTS RAN`과 종료 코드 5로 끝난다. CODEYE는 이를 `test_command_failed`로 셌다. pytest의 같은 경우는 이미 `no_tests_executed`였다.
-- 테스트는 user namespace의 root(uid 0)로 실행됐다. root는 자기 계정 파일의 권한 비트를 무시하므로 권한·소유자를 보는 테스트가 실패했다.
-- 테스트 명령이 PID namespace의 1번 프로세스였다(launcher가 `exec`). 자기 PID를 보는 테스트가 자기를 init으로 여겨 실패했다.
-- 테스트 환경에 `USER`가 없어 현재 사용자 이름을 `USER`로 찾는 테스트가 실패했다.
-- 테스트의 temp가 `<state>/agent/workers/<id>/scratch/<attempt>/tmp/codeye-exec-*/tmp`로 깊어 UNIX 소켓 경로가 107바이트를 넘었다(`AF_UNIX path too long`).
-- 결정:
-  - reporter를 정하지 않은 `node --test` 스크립트에 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 정하면 두지 않는다. 두 reporter가 목적지 없이 겹치면 node가 테스트 전에 멈추기 때문이다.
-  - unittest의 `Ran 0 tests`·`NO TESTS RAN`·종료 코드 5는 `no_tests_executed`다. 셋 중 하나라도 다르면 전과 같다.
-  - loopback을 올린 namespace root가 `unshare --user --map-user=<uid> --map-group=<gid>`로 안쪽 user namespace를 만들고 그 안에서 테스트를 실행한다. 테스트는 플랫폼 계정의 uid·gid를 보고 네트워크·마운트·PID namespace를 바꿀 권한이 없다. 네트워크(loopback만), 자기 PID namespace, 취소·제한시간의 전체 종료와 정리 확인은 그대로다. `test.isolation-account` 확인이 실패하는 노드(util-linux 2.36 미만, 중첩 user namespace를 막은 커널)는 전과 같이 namespace root로 실행하고 `test_ran_as_namespace_root`를 남긴다.
-  - launcher `sh`가 PID namespace의 1번으로 남고 테스트를 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 exec하므로 테스트 뒤에 `exit $?`를 둔다(dash·bash·zsh로 확인). 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남고 상태는 실패다. launcher가 죽으면 namespace의 모든 프로세스가 끝나는 것은 같다.
-  - 테스트 명령의 환경에 `USER`·`LOGNAME`(플랫폼 계정 이름)을 준다.
-  - 에이전트가 워커마다 `<에이전트 상태 디렉터리>/t/<영숫자 4자>`를 만들어 hello `test_temp_root`로 준다. 테스트 명령은 그 아래 `r<숫자>/home|tmp`를 쓴다(실행기의 새 `TempPrefix`). 워커의 runner는 그 경로만 temp 상위로 인정한다. 정리가 확인된 attempt 끝에 비우고, 워커 디렉터리를 지우는 때에 지운다. 에이전트가 죽어 남은 디렉터리는 이름으로 워커를 알 수 없으므로, 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커 전에 모두 지우고, 불확실하면 남긴다. `TMPDIR`은 에이전트 상태 디렉터리보다 최대 23바이트 길다(전에는 약 120바이트 길었다).
-  - 실패한 테스트의 출력이 도구 자신의 문구로 노드에 없는 것을 말할 때만 사유를 바꾼다. 결과가 없는 `go test`의 `go: … requires go >= … (running go …; GOTOOLCHAIN=local)` 줄은 `toolchain_unavailable`, 통과가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다. 상태는 `failed` 그대로다. 같은 형식의 `test_dependencies_unavailable`이 이미 있다.
-- 근거: 개발자가 자기 계정으로 테스트를 돌리는 환경이 프로젝트가 기대하는 환경이다. 안쪽 user namespace의 프로세스는 바깥 namespace에 아무 권한이 없으므로 격리는 약해지지 않고, root가 무시하던 권한 비트를 다시 따르므로 파일 접근은 좁아진다. 짧은 temp를 상태 디렉터리 안에 두어 CODEYE가 소유하고 지우는 저장소 밖으로 나가지 않는다.
-- 대안: OS temp(`/tmp`)를 쓰는 안은 짧지만 CODEYE가 소유하고 정리하는 저장소 밖이어서 택하지 않았다. 바깥 namespace에서 바로 계정을 대응시키는 안은 loopback을 올릴 권한이 없어 택하지 않았다. 소켓 경로를 줄이는 심볼릭 링크는 pytest의 `tmp_path`처럼 경로를 푸는 도구에서 효과가 없다.
-- 한계: 상태 디렉터리가 깊으면 temp 아래 소켓 경로가 여전히 한도를 넘을 수 있다(`test_command_failed`, 출력에 `AF_UNIX path too long`). 플랫폼 계정이 실제 root면 테스트도 root다. 보조 그룹은 안쪽 namespace에서 `nogroup`으로 보인다. 정리가 불확실한 attempt가 운영자 확인을 기다리는 동안에는 죽은 에이전트의 `t/` 디렉터리가 남는다. 사유를 바꾸는 문구는 두 가지뿐이고, 그 밖의 환경 부족(브라우저 실행 라이브러리, 다른 언어의 낮은 toolchain)은 `test_command_failed`로 남는다.
-
-**A179 — cgo 없이 타입 검사에 실패한 Go 패키지는 저장소 코드 실행 허가와 C 컴파일러가 있을 때 cgo를 켜고 한 번 더 확인한다(A155를 넓힌다).** (기록 2026-12-18) REQ-007/008/013과 TC-1496~TC-1505에 대해 다음을 확정한다. 기준선의 Go 프로젝트(소유자 프로젝트)는 패키지가 둘이다. 라이브러리 패키지(파일 260개)의 제품 파일이 go-sqlite3의 cgo로만 정의되는 이름(`sqlite3.Error` 등)을 쓰고, 유일한 명령 패키지가 그 패키지를 import한다. A155의 두 번째 실행은 둘 다 빼므로 go vet·Staticcheck·errcheck 결과가 하나도 없었다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)).
-
-- 결정:
-  - **언제.** A155의 컴파일 확인(`go.list.compiled`)이 패키지나 시험 파일을 뺄 때만 cgo를 시도한다. 첫 실행이 성공한 프로젝트와 타입 오류가 아닌 실패는 전과 같다.
-  - **조건.** job에 저장소 코드 실행 허가(`AllowRepositoryCode`, Rust 빌드 스크립트와 같은 값. 노드 에이전트가 노드 허가, 프로젝트 선택, 배정의 `offered.build_scripts`를 모두 볼 때만 켜고 포크 PR head면 끈다)가 있고, 운영자 tool path(`--toolchain-path`)에 `cc`가 있어야 한다. Windows는 시도하지 않는다.
-  - **확인.** cgo를 켠 go list(`go.list.cgo`)와 컴파일 확인(`go.list.compiled.cgo`)을 한 번씩 실행한다. cgo를 켠 확인이 분석하는 패키지가 더 많으면, 같으면 시험 파일까지 분석하는 패키지가 더 많으면, 두 번째 실행을 cgo로 한다. 아니면 A155의 두 번째 실행 그대로이고 제약 `cgo_not_used`가 남는다.
-  - **헤더가 없는 패키지.** cgo로도 컴파일되지 않는 패키지는 A155와 같이 `failed_typecheck`로 빠지고 컴파일러의 메시지가 남는다. 나머지 패키지는 cgo로 분석한다.
-  - **시도하지 않을 때.** 허가가 없으면 `cgo_not_allowed`, 컴파일러가 없으면 `cgo_compiler_unavailable`이 작업 제약으로 남는다. 보고서는 사유마다 정적 분석 공백 한 줄(대상은 작업 key 목록)로 보인다.
-  - **환경.** cgo 실행만 `CGO_ENABLED=1`이다. `CC`와, 있으면 `CXX`·`PKG_CONFIG`는 tool path에서 찾은 절대 경로다. `PATH`는 go 실행 파일 디렉터리 뒤에 tool path 디렉터리를 둔다(컴파일러 드라이버가 `as`·`ld`를 거기서 찾는다. go 디렉터리만 두면 `cannot execute 'as'`로 실패한다). 환경은 명시적이므로 `CGO_CFLAGS`·`CGO_LDFLAGS` 같은 플래그 변수, `CGO_*_ALLOW`·`CGO_*_DISALLOW`, `PKG_CONFIG_PATH`는 넘기지 않는다. go 명령의 기본값(`-O2 -g`)과 플래그 허용 목록이 그대로 적용된다. `GOFLAGS`(overlay만), `GOPROXY=off`, 캐시, temp, 제한시간, 출력 한도는 같다.
-  - **기록.** cgo로 분석하면 inventory와 처리 파일은 cgo go list의 것이고, `cgo_disabled` 대신 `cgo_enabled`가 남으며, Staticcheck의 `target.properties.cgo_enabled`는 `"1"`이다. 쓰지 않은 cgo 확인은 문서에 싣지 않고 작업의 실행 기록에만 남는다. 그 실행의 정리가 불확실하거나 취소됐으면 작업은 그 실행으로 끝난다. 시간 초과는 A155 결과로 돌아간다.
-  - **실행되는 것.** go 명령은 빌드에 드는 cgo 패키지(저장소, 그 모듈, `runtime/cgo`)마다 cgo 도구를 실행한다. cgo 도구는 C 컴파일러로 전처리와 형식 확인용 컴파일을 한다. go 명령은 그 패키지의 C·어셈블리 파일을 컴파일하고 `_cgo_.o`를 시험 link한다. `#cgo pkg-config:` 줄이 있으면 pkg-config를 실행한다. 만든 것은 실행하지 않는다. go 명령은 `#cgo` 플래그와 pkg-config 출력을 허용 목록으로 거른다. `-fplugin`, `-B`, `-specs`, `@파일`, `-wrapper`, linker `--plugin`·`-T`는 막힌다(실측: `invalid flag in #cgo CFLAGS: -fplugin=…`). `-I`의 절대 경로와 `#include "/절대/경로"`는 막지 않으므로 컴파일러는 서비스 계정이 읽을 수 있는 파일을 읽고, 오류 메시지가 그 줄을 인용할 수 있다.
-  - **작업 등급.** cgo 실행은 저장소가 정한 프로그램을 실행하지 않으므로 `pack.Task.RepositoryCode` 선언과 관계없다. 작업은 계획대로 읽기 전용 분석기(`Slots`)다. 쓰는 곳은 task temp와 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)뿐이다. 허용 목록이 출력 위치를 바꾸는 플래그(`-o`, `-M*`, `-save-temps`)를 막는다. 소유자 프로젝트 실측에서 작업 사본 변경 제약은 없었다.
-  - **위치.** cgo가 만든 Go 파일은 `//line`으로 원본 줄을 가리키므로 진단은 저장소 파일의 줄에 붙는다. 캐시나 작업 디렉터리를 가리키는 진단은 지금처럼 스냅샷 밖 위치로 남는다. Staticcheck는 cgo 파일의 미사용 코드(U1000)를 보고하지 않는다(실측). 그 파일이 있으면 `unused_not_reported_in_cgo_files`가 남는다.
-  - **입력 key와 생략 기준.** 새 제약 다섯 개(`cgo_enabled`, `cgo_not_allowed`, `cgo_compiler_unavailable`, `cgo_not_used`, `unused_not_reported_in_cgo_files`)는 생략 기준이 되지 않는다(`skipbasis.DeniedByDefault`). cgo 결과는 노드의 컴파일러, 헤더, pkg-config 파일에 달렸는데 헤더와 pkg-config 파일은 key에 넣을 수 없다. 그래서 컴파일러를 노드 사실에 더하지 않는다. cgo를 시도하지 않은 실행은 key가 전과 같다.
-  - **기존 테스트.** `go test`(`internal/worker/testexec`)도 `CGO_ENABLED=0`이라 같은 프로젝트의 테스트가 같은 이름으로 빌드에 실패한다. 이 결정은 그것을 바꾸지 않는다.
-- 근거:
-  - cgo 이름을 쓰는 프로젝트는 개발자의 빌드가 cgo다. 그 빌드 문맥으로 분석하는 것이 결과를 버리는 것보다 제품 방향(허용적인 기본값과 한계 기록)에 맞다.
-  - 컴파일러는 저장소의 C 코드와 `#cgo` 플래그를 읽고 호스트 파일을 읽을 수 있다. 저장소 코드 실행 허가가 이미 그 저장소의 코드(빌드 스크립트, 기존 테스트)를 서비스 계정으로 실행하게 하므로 이 범위를 덮는다. 허가가 없는 job(관리자 스위치가 끈 다른 사용자의 실행, 포크 PR head)은 시도하지 않는다.
-  - 두 번 확인해 고르면 헤더 하나가 없는 노드에서 cgo 없이 분석되던 패키지를 잃지 않는다.
-  - Go 빌드 캐시는 `CC`, cgo 플래그, 컴파일러 판, 패키지 디렉터리를 key에 넣으므로 cgo와 cgo 없는 항목이 섞여 다른 결과를 내지 않는다. 같은 파일과 의존성의 패키지는 두 문맥에서 같은 결과다. 이 저장소 루트 모듈의 실행은 바꾸기 전과 관찰·처리 파일·제약이 같았다.
-- 대안:
-  - 늘 cgo를 켜는 안(A155가 버린 안): 모든 Go 프로젝트의 빌드 문맥과 컴파일러 의존이 바뀐다. 택하지 않았다.
-  - cgo를 먼저 시도하는 안: 첫 실행이 성공하는 프로젝트도 C 컴파일을 하게 된다.
-  - 허가 없이도 cgo를 켜는 안: 컴파일러가 호스트 파일을 읽는 범위가 허가 밖으로 넓어진다.
-  - 패키지마다 문맥을 골라 두 실행의 결과를 합치는 안: 작업 하나가 두 빌드 문맥의 관찰을 섞는다.
-- 한계:
-  - 첫 실행이 타입 오류가 아닌 이유로 실패하면 시도하지 않는다. 모든 파일이 `import "C"`인 저장소 패키지를 다른 패키지가 import하면 cgo 없는 첫 go vet이 `vet_failed`로 끝나므로 이 경우다(실측).
-  - 시험 파일이 직접 `import "C"`하면 go 명령이 두 문맥 모두에서 거부한다(`use of cgo in test not supported`).
-  - Go 빌드 캐시는 패키지 디렉터리 밖 헤더의 변경을 모른다(실측). 작업 사본 경로가 attempt마다 달라 저장소 패키지는 다시 컴파일하지만, 모듈 캐시 안 패키지의 cgo 결과는 시스템 라이브러리를 올려도 프로젝트 캐시가 남은 동안 옛 형식을 쓴다.
-  - 처음 C 컴파일은 오래 걸린다. 소유자 프로젝트의 첫 cgo 컴파일 확인은 53초였다(SQLite 소스 포함). 실행마다 제한시간은 같다.
-  - Windows와 `cc`가 없는 노드는 전과 같다.
-- 자세한 동작: [cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [보안](SECURITY.md)
-
-**A180 — 저장소 안 파일을 가리키는 import를 찾지 못하면 그 파일들만 판단하지 않는다. 모델을 쓸 수 없는 실행은 호출 상한을 쓰지 않는다(A141·A163을 넓힌다).** (기록 2026-12-18) REQ-007/013, REQ-015와 TC-1506~TC-1515에 대해 다음을 확정한다. 모델 없이 돌린 이 저장소의 실행에서 웹 모듈의 tsc는 오류가 하나(`TS2307`, `./generated/doctor-validator.js`)였다. 의존성은 모두 받았다. 그런데 tsc와 type-aware ESLint가 `failed`(`dependency_unavailable`)로 끝나, ESLint가 파일 180개에 낸 결과까지 버렸다. 같은 실행에서 `review.investigate`·`review.verify` 작업 몇십 개가 `budget_exhausted`(`review_budget_exhausted`)였고 나머지 검토 작업은 `unsupported`(`model_not_configured`)였다.
-- 원인 1:
-  - `generated/doctor-validator.js`는 저장소가 빌드 때 만드는 파일이고 git이 무시한다. 스냅샷에는 없다.
-  - TS2307은 공백 코드다. 공백이 하나라도 있으면 tsc·type-aware 실행은 실패이고 진단을 모두 보류한다([A26](DECISIONS.md)). A141(자산 import)과 A163(TS7016)은 공백이 아닌 경우를 가려냈지만, 상대 경로의 import 하나가 프로그램 전체를 실패시키는 경우는 가려내지 않았다.
-  - 같은 실행의 `tsc.m05`는 원인이 다르다. `node:test`의 타입 정의(`@types/node`)가 없어 TS2591이다. 설치되지 않은 패키지이므로 전과 같이 공백이다.
-- 원인 2:
-  - 에이전트는 모델이 없어도 호출기를 둔다. 호출기는 요청을 보내지 않고 `model_not_configured`로 답한다.
-  - 호출 상한은 요청을 보내기 전에 task 키 한 줄을 세고, 호출이 끝난 뒤에도 지우지 않았다. 보내지 않은 호출이 slice마다 한 줄씩 쌓여 상한(99)에서 예비를 뺀 문턱에 닿았다. 그 뒤의 slice가 `review_budget_exhausted`였다.
-- 결정(TS/JS):
-  - 파일 단위 TS2307, 그리고 `./`·`../`로 시작하는 TS2882가 스냅샷 안을 가리키고 `node_modules`를 지나지 않으면 저장소 안 import다. 패키지, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`)은 전과 같이 공백이다. 자산 파일(A141)은 먼저 가린다.
-  - 저장소 안 import를 찾지 못하면 공백이 아니라 그 파일들의 한계다(`repository_imports_unresolved`). 작업은 성공하고 나머지 파일의 결과는 그대로다.
-  - 판단하지 않는 파일은 import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다(import 그래프의 닫힘). 이유는 실측이다. 모듈이 없으면 그 값은 `any`가 되고, `any`는 export를 따라 번진다. 실제 tsc 6.0.3으로, 없는 모듈을 import한 `a.ts`와 `a.ts`가 내보낸 값을 쓰는 `b.ts`에서 둘 다 `TS7006`(암묵적 any 매개변수)이 났다. `b.ts`는 없는 모듈을 import하지 않는다. type-aware ESLint는 `b.ts`에도 `no-unsafe-assignment`·`no-unsafe-call`·`no-unsafe-member-access`·`no-unsafe-return`을 냈다. 모듈이 있으면 둘 다 나지 않는다.
-  - 판단하지 않는 파일의 결과는 보고서에 넣지 않는다. 원시 출력에는 그대로 있다. 파일은 단위 상태 `dependency_gap`이고 처리한 파일에서 뺀다.
-  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면 전과 같이 `failed`(`dependency_unavailable`)다. 대부분의 파일이 타입을 잃은 프로그램에서 남은 결과로 성공이라고 말하지 않기 위해서다. 정확히 절반은 성공이다. 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
-  - 공백이 하나라도 더 있으면(없는 패키지, 설정 오류) 전과 같이 실패다. 저장소 안 import의 도구 오류(`dependency`)는 성공한 작업의 envelope에 둘 수 없으므로 `coverage.units_not_analyzed`(scope `import`, `unit`은 지정자, `path`는 import한 파일, 사유 `module_not_found`, 64개까지)에 적는다. 실패로 끝나는 경우에는 도구 오류로도 남긴다.
-  - 보고서는 없는 모듈마다 정적 분석 공백 한 줄을 둔다. 코드 `repository_import_unresolved`, 이름 "저장소 안에서 찾지 못한 모듈", `subject`는 `작업 key · 지정자 · 처음 import한 파일`이고 import한 파일이 더 있으면 ` · +N`이 붙는다.
-- 결정(호출 상한):
-  - 보내지 않은 호출(요청 digest가 없고 작업이 `unsupported`로 끝나는 답: 모델 미설정, 키 없음 등)은 호출이 끝난 뒤 계수 파일에서 그 task의 마지막 한 줄을 지운다. 계수를 쓰는 때와 같은 잠금 아래에서 한다.
-  - 모델이 쓸 수 있는 실행은 달라지지 않는다. 보낸 호출은 실패해도 센다.
-  - 모델을 쓸 수 없는 실행의 slice는 모두 `unsupported`(`model_not_configured`)다. `review_budget_exhausted`는 모델이 있는 실행에서만 나온다.
-- 근거:
-  - 소유자의 규칙은 한 부분의 실패가 한 언어의 결과 전체를 없애지 않고 빠진 것을 한 줄로 보이는 것이다([도구 분석의 품질](ROADMAP.md#도구-분석의-품질)). Go(A155)와 파일 단위(A150)가 같은 방향이다.
-  - 저장소 안 파일은 플랫폼이 받을 수 있는 의존성이 아니다. 저장소가 만들거나 빠뜨린 파일이다.
-  - 닫힘을 쓰는 불변식은 실측으로 확인한다. 없는 모듈의 실행에서 보고한 결과는 모두 모듈이 있는 실행(타입을 쓴 stub)에서도 나온다. 이 저장소의 사본에서는 웹 모듈의 tsc가 `failed`에서 `succeeded`(파일 167개 중 25개를 판단하지 않음)로, type-aware ESLint가 `failed`·결과 0건에서 `succeeded`·결과 1,110건으로 바뀌었다.
-- 대안:
-  - 진단이 난 파일만 뺀다: `b.ts`처럼 모듈을 import하지 않는 파일의 `any` 결과가 샌다(위 실측).
-  - ESLint의 문구("could not be resolved", "error typed")로 `any`에서 온 진단만 가른다: 문구가 규칙마다 다르고(`on an any value`), 컴파일러 판에 묶인다.
-  - TS2307을 공백 코드에서 빼거나 `noImplicitAny`를 끈다: 없는 패키지까지 조용히 지우고 저장소 설정을 바꾼다(A141·A163과 같은 이유로 택하지 않는다).
-  - 모델이 없으면 호출기를 두지 않는다: 보고서의 호출 기록(보내지 않은 호출, A165)이 사라진다.
-- 한계:
-  - 별칭(`paths`, `#imports`)과 workspace 형제 패키지로 가져오는 파일은 닫힘이 따라가지 못한다. 그런 import를 찾지 못하면 전과 같이 공백이다.
-  - 닫힘은 `import`·`export ... from`·`import()`·`require()`의 상대 경로 문자열을 글자 그대로 읽는다. 주석 안의 import 문도 센다(더 많이 뺀다). 파일은 2MB, 20,000개까지 읽는다.
-  - 판단하지 않는 파일에는 `any`와 무관한 실제 결과도 있다. 위 실험에서 `b.ts`의 `TS2322`는 모듈이 있어도 나온다. 보고서에서는 빠지고 원시 출력에 남는다.
-  - 가져오는 파일이 많은 모듈을 없애면 절반을 넘어 전체가 실패한다. 이 문턱은 실측이 아니라 정한 값이다.
-  - 호출 상한: 계수 파일을 다시 쓰는 동안 같은 잠금 밖의 쓰기는 없다는 가정에 기댄다(계수는 모두 같은 잠금 아래에서 쓴다). 모델 없는 실행이 이미 저장한 보고서는 바꾸지 않는다.
-  - 보고서 생성기 판은 올리지 않았다. 같은 입력에서 보고서가 달라지지 않고, 새 envelope(scope `import`)만 새 공백 줄을 만든다.
-- 자세한 동작: [의존성 공백](ANALYZERS.md#의존성-공백) · [호출 상한과 승인](REVIEW.md#호출-상한과-승인)
-
-**A181 — AI 검토를 요청하지 않은 실행은 요청한 것이 모두 성공하면 `completed`다. 요청했으나 하지 못한 AI 검토는 그대로 `partial`이다(생성기 39).** (기록 2026-12-18) REQ-012/013, REQ-039와 TC-1516~TC-1524에 대해 다음을 확정한다. CODEYE는 일반 분석 플랫폼이고 AI 코드 검토는 그 선택 부분이다(소유자 결정 2026-12-18). 이전에는 AI 검토가 `performed`가 아니면 보고서가 `completed`일 수 없었다. 모델 없이 돌린 소유자 프로젝트 여섯 개는 모두 `partial`·`inconclusive`였고, 원인에는 늘 검토 task 때문의 `required_task_not_succeeded`와 `ai_review_not_performed`가 있었다. 스키마에는 `not_requested`가 있었으나 생성기가 쓰지 않았다.
-- 요청하지 않음과 요청했으나 하지 못함을 가르는 사실:
-  - 요청하지 않음: 노드에 모델이 없음(`model_not_configured`), 소스를 모델에 보내도록 승인하지 않음(`model_source_not_approved`).
-    - `model_source_not_approved`는 프로젝트가 AI 검토를 끈 경우와 노드가 그 소스 root를 허가하지 않은 경우가 같은 사유다. 보고서는 둘을 구별하지 못하고 둘 다 요청하지 않음으로 보인다.
-  - 요청했으나 하지 못함: 모델을 설정했지만 호출할 때 그 설정을 쓸 수 없음, 관리자가 그 사람에게 AI 검토를 제공하지 않음(`model_review_not_offered`), 공급자 실패, 호출 상한, 거절된 출력.
-  - 이전에는 설정한 모델을 쓸 수 없을 때도 호출이 `model_not_configured`로 답했다. 이제 그 경우는 `model_configuration_unusable`이다: 설정 파일을 읽지 못하거나 형식이 틀림, 설정 값 오류, 서비스 설정에 모델이 있는데 풀어내지 못함. 서비스 설정이 등록 모델만 있고 기본 모델을 고르지 않았거나(설정 화면의 "모델 미설정"과 같다) 예산 값만 있으면 모델이 없는 것이다. 새 사유도 `unsupported`이고 요청을 보내지 않으므로 호출 상한에 세지 않는다(A180). 입력이 같은 예약 실행 생략에서는 되풀이되지 않는 사유다.
-- 결정(생성기 39):
-  - 검토 task(`review.scope` 제외, 모델을 부르지 않는다)가 모두 `unsupported`(`model_not_configured`)이거나, `skipped_policy`이면서 사유가 `model_source_not_approved` 또는 그 결과의 생략(`dependency_failed`, `no_review_scope`, `no_documents`, `documents_not_selected`, `no_environment_gap`, `no_tool_observations`, `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_replaced_by_exploration`, 모두 검토 작업이 실제로 남기는 사유다)이고, 그 가운데 하나 이상이 앞의 두 사유이고, 보낸 검토 호출(요청 digest가 있는 호출)이 하나도 없으면 `coverage.ai_review.status`는 `not_requested`이고 사유는 없다. 보낸 호출은 보고서의 `coverage.review_calls`와 그 attempt의 검토 기록(받아들였든 계보 검사로 뺐든)에서 센다. 하나라도 있으면 작업 행이 어떻든 요청한 검토이고 `partial`이다.
-  - 그 실행의 검토 task는 필수 작업으로 세지 않는다. 그 task 때문에 `required_task_not_succeeded`·`ai_review_not_performed`가 남지 않고, 다른 원인이 없으면 `completed`다. task 행의 `required_for_verdict`와 `coverage.ai_review.required_tasks`는 저장된 사실 그대로다.
-  - 결론(`completed` 보고서): 먼저 확인할 항목이 있으면 `attention_required`, 없으면 `no_actionable_findings`다. 모델이 없으므로 미검토 도구 결과는 결론을 보류하지 않는다. 위치를 확인하지 못한 진단과 문서 대조의 판단 불가는 전과 같이 보류다. `partial` 보고서의 결론 규칙은 바꾸지 않는다(요청한 것의 일부가 빠진 보고서는 전과 같이 보류다).
-  - 종합 주의 항목에 `model_review_not_performed`·`review_scope_not_sent`·`review_primary_not_sent`를 두지 않는다. 화면과 내보내기의 AI 코드 검토 칸("요청하지 않음 · 모델 없음" 또는 "요청하지 않음")과 SARIF 실행 알림 `ai_review_not_requested`(수준 `note`)가 AI 코드 검토가 이번 실행에 없었다고 말한다. 둘 다 상태와 결론을 바꾸지 않는다. 검토 task의 공백은 전과 같이 "AI 코드 검토를 실행하지 않아 생긴 공백 N건" 한 줄 아래에 접힌다.
-  - 실행 비교에서 한쪽이 `not_requested`이면 AI 검토 발견의 차이는 `model_review_not_requested`(해결로 볼 수 없는 이유, 새로 생긴 것의 표시)다. 해결도 악화도 아닌 다른 범위다.
-  - 입력이 같은 예약 실행의 생략(A97): `completed` 보고서는 전부터 그대로 기준이 되므로, 이제 모델 없이 `completed`로 끝난 실행도 기준이 된다. `partial` 보고서에서는 검토 작업 행이 기준을 막았다(`review.verify` 같은 행이 `dependency_failed`로 끝나고 그 사유는 되풀이되지 않는 사유다). 생성기 39 이상의 `not_requested` 보고서에서는 검토 작업 행을 보지 않는다. 그 행은 모델 없음·소스 미승인과 그 결과이고, 생략 키에 attempt의 모델 설정 전체와 프로젝트의 선택이 들어 있어 같은 입력이면 같게 끝난다. 모델을 설정한 뒤의 실행은 키가 달라 생략되지 않는다. 한계 목록의 나머지 코드는 전과 같이 본다(모델 없는 실행의 검토 기록이 남기는 `upstream_documents_failed` 같은 코드는 되풀이되는 사유로 등록돼 있지 않아 지금도 `partial` 보고서를 기준에서 뺀다).
-  - 다른 `partial` 원인은 그대로다: 정적 분석 공백·미계획, 필수 도구 task 미성공, 산출물 누락·거부, 모듈 한도, 정리 미확인, `with-tests`의 테스트 결과.
-  - 검증은 저장 시와 조회 시에 생성기 39 이상 보고서의 `not_requested`가 검토 task 행에서 나오는지, `completed` 보고서의 필수 작업(요청하지 않은 실행의 검토 task 제외)이 모두 성공했는지 다시 본다. 묶음 검사(`scripts/bundle_checks/report.py`)도 같다.
-- 근거:
-  - 상태는 구조화된 사실에서만 정한다. task 행의 상태와 사유가 요청 여부를 말하고, 모델 서술은 쓰지 않는다.
-  - 실패를 성공으로 바꾸지 않는다. 설정한 모델을 쓸 수 없는 것은 요청한 검토의 실패라서 사유를 나눴다. 나누지 않으면 그 실패가 `completed`로 보인다.
-  - 모델 없이 쓰는 사람에게 모든 보고서가 `partial`·보류이면 상태와 결론이 정보를 주지 못한다.
-- 대안:
-  - 계획에서 검토 task를 필수로 두지 않는다: 워커 계약이 바뀌고 옛 노드가 섞이면 같은 상황이 노드마다 달라진다. 보고서가 task 사실로 정하면 한 곳에서 정해진다.
-  - 검토 task 행의 `required_for_verdict`를 고쳐 저장한다: DB 사실과 보고서가 달라진다.
-  - 결론에서 미검토 도구 결과를 계속 보류로 센다: 모델 없는 실행은 도구 결과가 하나라도 있으면 늘 보류가 된다.
-- 한계:
-  - 생성기 38 이하의 리비전은 바꾸지 않고 이전 규칙으로 검증하고 그린다. 이 변경 전에 실행한 run을 다시 게시하면 설정한 모델을 쓸 수 없어 실패한 호출도 `model_not_configured`로 기록돼 있어 요청하지 않음으로 보일 수 있다.
-  - 노드 운영자가 소스 root를 허가하지 않아 막힌 AI 검토도 요청하지 않음으로 보인다(위 `model_source_not_approved`).
-  - 보고서는 게시한 attempt 하나의 산출물만 읽는다(생성기는 다른 attempt의 산출물을 거부한다). 모델이 있는 노드의 attempt 1이 호출을 보내고 lease를 잃은 뒤 모델이 없는 노드의 attempt 2가 `model_not_configured`로 끝나면, attempt 1의 호출은 `coverage.review_calls`에 오르지 않고 보고서는 attempt 2의 사실대로 `not_requested`다. task 행도 attempt 2의 상태다. 보고서가 말하는 범위는 게시한 attempt다.
-  - 모델이 없는 실행의 검토 기록이 남기는 다른 한계 코드(`upstream_documents_failed` 등)는 그대로 한계 목록에 남는다. 상태와 결론은 바꾸지 않는다.
-- 자세한 동작: [상태와 판정](REPORT.md#상태와-판정) · [AI 검토 상태](REPORT.md#ai-검토-상태) · [실패 사유](REVIEW.md#보고서-연결)
-
-**A182 — 한 대화에 메시지를 여러 번 보내는 호출은 OpenCode 2.x의 세션 이어 보내기로 하고, 관리 호출의 세션 저장소는 세션 디렉터리에 둔다. OpenCode 2.6.3을 시험한 판에 넣는다.** (기록 2026-12-18) REQ-026/027과 TC-1525~TC-1531에 대해 다음을 확정한다.
-- 배경: 직접 리뷰 세션과 다시 따져 보기는 같은 대화에 메시지를 이어 보낸다(사실 질문에 답한 뒤 원래 주장을 보여 주고 비교하게 하며, 시간이 다 되면 후속 메시지를 보낸다). 제품 밖 측정이 이 순서로 결과를 냈다. 검토 요청은 메시지 하나와 `workspace_proof`가 든 JSON 답 하나다.
-- 결정:
-  - 세션 호출(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`)을 둔다. 메시지마다 OpenCode 프로세스 하나이고, 첫 메시지 출력의 `sessionID`를 다음 메시지가 `run --session`으로 잇는다. 메시지는 적힌 그대로 표준 입력으로 보내고 답은 `stop`으로 끝난 마지막 단계의 글이다. 검사·공급자·관리 설정·정리는 검토 요청과 같은 코드다.
-  - OpenCode 2.x에서만 보낸다(1.x는 `session_opencode_unsupported`). 판이 바뀌면 세션이 끝난다.
-  - 관리 호출의 실행별 홈은 프로세스가 끝날 때 지워지므로 세션 저장소를 세션 디렉터리의 `data`에 둔다(`executor.Spec.OpenCodeDataHome` → `XDG_DATA_HOME`). 공유 로그인(store, home)은 다른 모든 호출처럼 그 로그인의 저장소에 둔다.
-  - 정리가 확인되지 않은 메시지 뒤, 그리고 모델을 실행했는데 세션 이름을 얻지 못한 첫 메시지 뒤에는 세션을 끝낸다. 새 세션으로 이어 보내면 앞 메시지의 맥락이 없는 대화가 조용히 시작되기 때문이다. 제한시간에 끊긴 메시지 뒤에는 이어 보낼 수 있다(측정에서도 그렇게 했고 2.6.3에서 확인했다).
-  - 세션 메시지의 제한시간은 메시지마다 2시간까지다. 검토 요청의 30분 상한은 답 하나를 위한 값이다.
-  - 세션 역할은 `session`과 `recheck`이고 검토 역할과 섞이지 않는다. 도구는 메시지마다 정하고, 직접 읽기 스위치가 아니라 공급자의 도구 호출 확인을 요구한다.
-  - 세션 이어 보내기와 compaction 중의 도구 차단은 2.6.3과 서비스가 쓰는 2.4.5 사본에서 같은 시험으로 통과했다.
-  - OpenCode 2.6.3을 시험한 판에 넣는다. 근거는 2026-12-18 이 판과 가짜 upstream으로 통과한 어댑터 시험이다(내장 도구 차단, 직접 읽기 왕복, effort·출력 상한 전달, 상한 정지, 제한시간 정리, 세션). 실모델 호출과 시스템 설정 디렉터리 시험은 이 판으로 하지 않았다.
-- 내장 도구 확인: 측정용 하네스에서 최상위 `permission`이 2.6.3에 효과가 없었다는 관찰이 있어, 오늘의 모든 호출 모양을 2.6.3으로 다시 확인했다. 내장 도구는 모델에 광고되지 않고 불러도 실행되지 않았다(TC-1530). 이 판에서 도구를 끄는 것은 관리 설정의 최상위 `tools: {"*": false}`다. 그래서 배포된 제품의 결함은 없었고 관리 설정을 바꾸지 않았다. 측정 하네스의 관찰은 `tools` 없이 `permission`만 둔 설정의 것이다.
-- 대안:
-  - 셋째 단계를 새 세션으로 보내며 앞 단계의 질문과 답을 글로 붙인다: 앞 단계에서 읽은 코드가 대화에서 빠져 측정한 방식과 달라진다.
-  - OpenCode의 HTTP 서버(`serve`)를 띄워 세션 API로 보낸다: 서버 수명·포트·인증을 따로 관리해야 하고, 지금의 `run` 경로(관리 설정, 정리 확인, 공급자 실패 보류)를 다시 만들어야 한다.
-  - 공유 로그인도 세션 디렉터리에 저장소를 둔다: 그 로그인의 인증 정보가 데이터 디렉터리에 있어 옮길 수 없다.
-
-**A183 — 도구 서버에 긴 검토 세션을 위한 세션 프로필을 둔다. 아직 어떤 검토 작업도 쓰지 않고, 지금의 호출은 바이트 단위로 그대로다.** (기록 2026-12-18) REQ-011/012/013/027, NFR-007/008과 TC-1532~TC-1538에 대해 다음을 확정한다. 모델이 저장소를 직접 읽는 새 검토 경로([로드맵](ROADMAP.md#목표와-새-검토-경로))는 긴 세션 동안 OpenCode의 내장 도구가 아니라 CODEYE의 읽기 전용 도구 서버로 읽는다. 그 경로가 쓸 세션 프로필을 먼저 만든다. 워커 연결, 지침 텍스트, 검토 기록의 새 필드는 뒤따르는 변경이 더한다([세션 프로필](REVIEW.md#세션-프로필)).
-
-- 결정:
-  - 세션 상태(`explore.Session`)는 세션마다 하나다. 메시지마다 열리는 서버가 그 상태를 이어 쓴다. 세션 호출(A182)의 메시지가 그 상태를 싣는다(`opencode.Message.Tools`). 메시지 하나만 보내고 끝난 세션(첫 메시지가 시간 한도로 끊겨 세션 이름이 없는 경우)도 상태와 발견 파일은 워커가 읽을 수 있다. 호출 수·바이트, 마무리 시계, 보낸 범위·검색 줄, 발견과 ID, digest 사슬과 도구 기록이 메시지를 넘어 이어진다. 예산 뒤 유예만 메시지마다 센다.
-  - 한도: 도구 호출은 기본 800회(1,500회까지), 보낸 바이트는 기본 8 MiB(32 MiB까지)다. 검색·목록 한 번이 확인하는 파일과 크기는 스냅샷 한도(50,000개, 512 MiB)까지다. 읽기 한 번의 한도와 검색 한 번의 일치 줄 40, 목록 한 번의 경로 400은 그대로다.
-  - 검색은 정확한 문자열 또는 Go RE2 패턴을 받고, 검색과 목록은 `glob`을 받는다. 컴파일되지 않는 패턴은 `invalid_pattern`으로 거절한다. 모든 경로는 지금과 같은 관문을 지난다.
-  - 발견 제출(`codeye_submit_finding`)은 세션 프로필에서 명시한 선택(`Profile.OfferSubmit`, 기본 끔)이다. 끄면 도구 목록에 없고 그 호출은 모르는 도구로 거절하며 발견 파일을 열지 않는다(발견 폴더를 주면 설정 오류다). 다시 따져 보기 세션은 읽고 찾기만 하므로 끈 채로 쓴다. 빈 발견 폴더로 정하지 않고 이름 있는 스위치로 둔 것은 워커가 실수로 제출 도구를 주거나 빼지 않게 하려는 것이다. 위치마다 관문과 줄 범위를 확인하고, 받은 발견은 답하기 전에 세션 상태와 파일에 쓰고 `fsync`한다. 같은 제목·같은 위치 집합은 앞 ID로 답한다. 세션마다 60개까지 받는다.
-  - 마무리 문장은 프로필 값이다. 시간이나 도구 호출의 80%를 쓰면 모든 도구 결과의 텍스트 끝에 빈 줄과 함께 붙이고, 빈 문장이면 붙이지 않는다. 결과를 텍스트 둘로 나누지 않는 것은 OpenCode가 둘째 텍스트를 모델에 넘기는지 확인하지 않았기 때문이다. 이 변경은 문장을 쓰지 않는다.
-  - 도구 기록 전체는 따로 산출물(`application/vnd.codeye.review-session+json`, 8 MiB까지)이다. 기록에 남길 요약은 digest, 계수, 보낸 범위다.
-  - 인용 확인은 순수 함수(`explore.CheckCitation`)다. 겹침, 엄격한 포함, 검색 일치 줄을 따로 답하고, 세션의 인용 규칙은 "읽기가 보낸 범위와 겹침 또는 검색 일치 줄"이다.
-- 근거:
-  - 관문을 다시 만들지 않으려고 같은 서버를 넓혔다. 모든 바이트가 지금처럼 `Source`를 지나고, 보낸 범위가 기계적으로 남는다.
-  - 한 세션은 메시지마다 프로세스와 서버가 바뀐다. 상태를 서버 밖에 두지 않으면 시간 한도 뒤 후속 메시지에서 ID와 계수가 처음부터 다시 시작한다.
-  - 발견을 답하기 전에 쓰면 시간 한도로 끊긴 세션도 제출한 것을 모두 남긴다. 파일은 추가 전용(`O_APPEND`)으로 열지 않고 세션이 끝에 쓴다. Windows에서 추가 전용 핸들은 자르지 못하기 때문이다. 실패한 쓰기는 파일을 쓰기 전 크기로 되돌리고, 되돌리지 못하면 그 뒤로는 받지 않는다. 닫힌 세션은 호출을 받지 않는다. 받았다고 답한 발견은 언제나 파일에 있다. 파일은 워커 프로세스가 아닌 곳에서도 서버가 닫힌 뒤 읽을 수 있다.
-  - 지금의 호출 프로필을 고정한 시험(`testdata/per-call-profile.json`)은 세션 프로필을 더하기 전 코드로 적었다.
-- 설계에서 달라진 점:
-  - 발견 제출은 도구 예산을 쓰지 않고 예산이 끝난 뒤에도 받는다. 마무리 문장이 남은 발견을 제출하라고 할 때 제출이 막히면 안 되고, 제출은 원문을 보내지 않으며 상한 60개가 따로 묶는다.
-  - 보낸 바이트 상한 32 MiB는 설계에 없던 값이다. 설정 오류를 잡으려고 두었다.
-  - 같은 발견의 기준은 공백을 정리한 제목과 위치 집합이다. 위치 하나만 보면 다른 결함이 하나로 합쳐질 수 있다.
-  - 예산 소진 답은 세션용 고정 문장(`SessionBudgetMessage`)이다. 읽기·검색·목록이 거절되고 발견 제출은 받는다는 사실만 말한다. 같은 발견을 다시 내면 `accepted: F<n> (already stored)`로 답한다.
-  - 세션 서버가 닫힐 때 돌려주는 기록(`Log`)에는 그 메시지에서 보낸 범위만 있고 `Calls`는 비어 있다. 세션 호출은 호출 하나의 기록 한도 96을 넘고 제출 도구를 포함하므로 세션 기록과 산출물에만 둔다.
-  - 세션 전용 거절 코드(`invalid_pattern`, `finding_limit_reached`, `finding_not_stored`)와 새 기록 필드는 세션 산출물의 스키마에만 있다. 검토 기록 스키마와 `record.ToolCall`은 바꾸지 않았다. 새 필드가 기존 digest를 바꾸지 않게 하려는 것이다.
-- 세션 호출에서 함께 고친 것(A182의 동작):
-  - 모델 프로세스를 시작하기 전에 끝난 첫 메시지(도구 서버를 열지 못함)는 세션을 `session_lost`로 끝내지 않는다. 세션을 끝내는 조건을 응답의 판·사유 목록이 아니라 모델 프로세스를 시작했는지로 정한다.
-  - 도구 없이 보낸 메시지의 출력에 `codeye_*` 도구 호출이 있으면 검토 요청처럼 `policy_blocked`다.
-- 대안:
-  - OpenCode의 내장 grep·glob·read를 쓰는 안: 세션마다 선별한 스냅샷 사본이 필요하다. 무엇을 보냈는지를 판마다 이벤트에서 다시 읽어야 하고, 큰 결과가 모르는 사이에 잘린다.
-  - 발견을 메모리에만 두는 안: 워커는 서버가 닫힌 뒤에도 읽을 수 있지만, 세션 폴더의 파일은 프로세스 경계와 관계없이 남는다. 둘 다 둔다.
-- 한계:
-  - 우리 검색과 glob은 측정에 쓴 OpenCode의 grep·glob과 동작이 다르다. 측정에서 벗어난 점이다.
-  - 검색 한 번이 스냅샷 전체를 덮으면 큰 저장소에서 검색 한 번이 오래 걸릴 수 있다. 그래서 패턴은 256개 명령까지, 줄마다 앞 4 KiB에만 맞추고, 검색 한 번은 20초까지이며 줄마다 요청의 끝과 시간을 본다. 4 KiB보다 뒤에 있는 일치는 패턴 검색이 찾지 못한다(정확한 문자열 검색은 줄 전체를 본다).
-  - 위치가 읽기로 보낸 범위 안인지는 제출 때 보지 않는다. 인용 확인은 뒤따르는 변경이 `CheckCitation`으로 한다.
-- 자세한 동작: [세션 프로필](REVIEW.md#세션-프로필)
-
-**A184 — 새 검토 경로의 지침은 측정한 글을 바이트까지 옮긴 별도 목록(`review_path`)이고, 답은 측정과 같은 고정 규칙으로 읽는다. 검토 지침 2.16.0.** (기록 2026-12-18) REQ-010/011, REQ-027, REQ-052와 TC-1539~TC-1543에 대해 다음을 확정한다.
-- 배경: 직접 리뷰 세션과 다시 따져 보기의 글은 제품 밖에서 측정했고, 첫 측정 세션 전에 SHA-256으로 고정했다. 글을 바꾸면 측정이 그 글의 근거가 되지 못한다. 답에서 질문·결론·인용을 읽는 규칙도 측정 전에 고정했다.
-- 결정:
-  - `prompts/review/pack.yaml`에 `review_path`를 두고 `direct`, `recheck`, `recheck_static` 세 목록에 이름과 파일을 적는다. 각 파일은 공통·역할·영역·언어 지침 없이 그 자체로 한 메시지다. 역할이 아니어서 A133의 세 제목을 따르지 않는다. 정적 결과의 다시 따져 보기가 함께 쓰는 단계는 `recheck`와 같은 파일을 가리킨다(측정 글도 바이트가 같다).
-  - 측정한 글은 그대로 옮기고 시험이 측정 때의 SHA-256을 확인한다. 바꾼 곳은 셋이다. 답하는 단계의 "이 저장소(현재 디렉터리)의"를 "이 저장소의"로 바꿨다(제품의 작업 디렉터리는 빈 호출 디렉터리다). 직접 리뷰 두 글 끝에 발견 제출 문장과 시작 영역 문장을 문단으로 더했다. 시간이 다 된 세션의 후속 글 끝에 아직 제출하지 않은 확인된 결함을 제출하라는 문단을 더했다. 시험은 "고정 바이트 + 적힌 변경"만 허용한다. 마무리 안내(`direct-wrapup.md`)는 측정하지 않은 새 글이다.
-  - 측정은 파일 끝 줄바꿈을 뗀 글을 보냈으므로 메시지(`ReviewPathText`)도 그렇게 한다. 자리 표시는 한 번에 바꾸고 넣은 값을 다시 훑지 않는다(측정 스크립트는 차례로 바꿨다). 위치는 `- 경로:시작-끝` 줄로 쓴다.
-  - 답 읽기 규칙(질문 줄, 마지막 결론 줄, 인용 문법과 끝이 같은 경로, 최종 글의 번호 항목과 줄 단어 위치)은 워커에 의존하지 않는 `internal/reviewanswer`에 둔다. 측정 파서가 같은 입력에 낸 결과를 시험 자료로 두고 비교한다. Go 정규식에 없는 Unicode `\s`·`\d`와 lookbehind는 같은 결과를 내도록 따로 적었다.
-  - 역할의 지침 텍스트는 2.15.0과 바이트까지 같다(역할·생태계 조합 24개의 텍스트 해시와 기존 지침 파일 26개의 해시를 시험으로 고정). `pack.yaml`이 바뀌어 역할 digest, 예시 기록의 팩 판과 digest만 바뀐다.
-  - 이 지침과 규칙을 부르는 작업은 아직 없다. 워커 연결은 다음 변경이다. 이 글로 하는 회귀 실행의 기준은 [평가](EVALUATION.md#검토-경로-지침의-회귀-실행)에 먼저 적었고, 실행은 호출이 이 글을 쓰게 된 뒤에 한다.
-- 대안:
-  - 공통 지침과 역할 지침 뒤에 붙인다: 측정한 메시지와 바이트가 달라진다.
-  - 측정 글의 작업 디렉터리·출력 문장을 제품에 맞게 다시 쓴다: 측정이 그 글의 근거가 되지 못한다. 바꾼 문장은 사실이 아닌 한 문장뿐이고, 나머지 차이는 더한 문단이 맡는다.
-  - 최종 글의 번호 항목을 후보로 만든다: 자유 글의 해석을 다시 들여온다. 항목은 세기만 한다.
-
-**A185 — 검토 경로 설정(`review_path`: `excerpt`·`direct`·`auto`, 기본 `excerpt`)을 두고, 직접 경로는 검토 역할 대신 직접 검토 세션을 계획한다. 세션 기록은 스키마 0.10, 단계 `session`이다. 이 빌더는 세션의 후보를 아직 보여 주지 않는다.** (기록 2026-12-18) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1544~TC-1550에 대해 다음을 확정한다.
-- 배경: 세션 호출(A182), 세션 프로필(A183), 측정한 지침과 답 읽기 규칙(A184)을 이어 워커가 직접 검토 세션을 돌린다. 지금의 검토(발췌 경로)는 바꾸지 않고, 새 경로는 설정으로만 켠다. 다시 따져 보기와 보고서 표시는 뒤따르는 변경이다.
-- 결정:
-  - 설정은 `agent.model.review_path`(`codeye agent --model-review-path`, Hello `model_review_path`, 관리 API의 읽기 전용 `review_path`, 회귀 실행의 `CODEYE_PILOT_REVIEW_PATH`)다. `excerpt`는 설정 JSON·플래그·Hello에 싣지 않아 설정이 없을 때와 계획, 요청, 기록이 바이트까지 같다.
-  - `auto`는 OpenCode 2.x이고 설정의 공급자가 도구 호출을 확인한 종류일 때 직접 경로다(`opencode.DirectReviewChoice`). 계획은 프로세스를 실행하지 않으므로 판은 attempt 준비 때 서비스 사본 기록이나 실행 파일의 `--version`(워커당 한 번)으로 읽는다. 판을 모르면 발췌 경로다. `auto`가 발췌 경로를 고르면 역할 기록에 이유를 제한 코드로 남긴다.
-  - 직접 경로의 계획: 분석기, 환경 탐색, 문서 목록은 그대로이고 검토 역할 대신 `review.session.dNN`(판정에 필요하지 않음)을 둔다. 일반 세션 둘, 출하 코드가 첫 40,000줄을 넘는 40,000줄마다 하나 더, 문서가 있으면 문서 대조 하나, 모두 6개까지다. 시작 영역은 출하 코드 디렉터리(두 단계)를 줄 수 순으로 나눠 준다. 계획은 스냅샷 파일을 읽어 줄을 세지만 아무것도 실행하지 않는다. 세션 하나가 스케줄 단위 하나라 `review_parallel`만큼 함께 돈다.
-  - 세션 하나: 40분, 80%부터 마무리 안내, 도구 호출 800회, 8 MiB, 시간 제한 뒤 같은 세션의 후속 메시지 한 번(10분). 도구 호출 예산을 넘겨 끝난 첫 메시지(`exploration_budget_exceeded`)도 시간 제한과 같이 후속 메시지를 받고 같은 결과 규칙을 따른다. 첫 메시지가 모델 출력 없이 공급자에서 실패하면 첫 세션의 발견 파일을 닫은 뒤 새 세션으로 한 번 다시 보낸다(닫기를 확인하지 못하면 다시 보내지 않고 `recovery_required`). 같은 attempt에서 그 공급자가 반복 실패로 보류 중이면(A136) 다시 보낸 메시지도 바로 끝난다. 결과는 `completed`, `time_limit`(후속이 답했거나 제출이 있음, 받음), `failed`, `cancelled`, `recovery_required`(프로세스 정리, 세션 디렉터리 삭제, 발견 파일 닫기 중 하나를 확인하지 못함)다. 결과는 답의 글이 아니라 응답 이유, 정리 결과, attempt 문맥, 받은 제출로 정한다.
-  - 후보: 받은 세션의 받은 제출이 후보다(`origin: session`). 같은 제목(공백 정리)과 위치 집합은 하나이고 ID(`sc_…`)가 실행의 모든 세션에서 같아 세션 사이 병합은 ID로 한다. 제출이 하나도 없는 받은 세션만 마지막 답의 번호 항목 가운데 `경로:줄` 인용이 스냅샷 파일과 그 줄로 풀리는 항목을 후보로 만든다(`origin: session_final_text`). A184의 대안 "번호 항목을 후보로 만든다"를 이 경우에 한해 받아들인다. 제출 도구를 전혀 쓰지 않는 모델에서 결과를 모두 잃지 않기 위해서다. 그 밖의 항목은 센다. 위치마다 그 세션이 읽은 범위와의 겹침, 포함, 검색 줄 여부를 기록하고 유효한 인용은 겹침이나 검색 줄이다. 실패한 세션은 제출을 기록에만 두고 후보를 만들지 않는다.
-  - 기록: 스키마 0.10, 단계 `session`. 세션 부분(`session`)에 결과, 경로 선택, 시작 영역, 한도, 도구 요약, 받은 제출, 후보(`review_state: unreviewed`), 최종 글 항목 수, 토큰을 둔다. 메시지는 `session_step`이 있는 호출이다. 발췌 경로의 필드는 비어 있다. 도구 기록은 따로 artifact다.
-  - 보고서: 이 빌더는 세션 기록과 도구 기록을 검증하고 후보를 싣지 않는다. 제한 `direct_review_not_shown`을 싣고 AI 검토는 `not_performed`, 이유 `direct_review_not_shown`이다.
-- 자체 서빙 모델 확인(OpenCode 2.4.5 사본, 비공개 소스 하나): 12분 세션이 도구 호출 183회와 제출 7건(거절 0)으로 스스로 끝났고, 마무리 안내 뒤 제출하고 끝냈다. 75초 세션은 안내 뒤 제출 2건을 내고 끝났다. 안내 없이 끊은 세션의 후속 메시지는 답했다. 닫힌 포트의 첫 메시지 뒤 같은 attempt의 새 세션은 보류로 바로 끝났다. 수치는 [직접 검토 세션](REVIEW.md#직접-검토-세션)에 있다.
-- 기본값: 이 결정의 기본 `excerpt`는 A189에서 `auto`로 바뀌었다.
-- 대안:
-  - 직접 경로에서도 발췌 경로의 역할을 함께 돌린다: 비용이 두 배이고 두 결과를 섞는 규칙이 다시 필요하다. 설정으로 경로를 고른다.
-  - `auto`의 판 확인을 계획 때 한다: 계획은 프로세스를 실행하지 않는다는 처리기 계약을 깬다.
-  - 세션 사이 병합을 위한 마지막 작업을 둔다: 세션이 끝나기를 기다리는 장벽 단위가 생긴다. 같은 내용이면 같은 ID라 병합은 읽는 쪽이 한다.
-  - 실패한 세션의 제출도 후보로 만든다: 결과 정의(A185의 `failed`)와 어긋난다. 기록에 남기고 다시 따져 보기 변경에서 다시 본다.
-
-
-**A186 — 직접 경로의 후보를 두 번의 독립 실행으로 다시 확인하고(`review.recheck.rNNN`, 기록 스키마 0.10, 단계 `recheck`), 직접 검토 세션의 계획·결과·기록 규칙을 고친다(A185를 고친다).** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1546~TC-1549, TC-1551~TC-1557에 대해 다음을 확정한다.
-- 배경: 직접 경로에서 후보를 가려내는 검증은 다시 확인뿐이다. 측정한 지침(A184의 묶음 `review_path.recheck`)과 답 읽기 규칙으로 플랫폼이 결론과 인용을 읽고 판단은 구조화 데이터로만 한다. A185의 독립 검토에서 계획·결과·기록 크기의 허점이 나와 함께 고친다.
-- 결정(다시 확인):
-  - 작업: 세션 뒤에 `review.recheck.r001`~`r030`(판정에 필요하지 않음)을 둔다. 각 slot은 스케줄 단위 하나이고 모든 세션 단위가 끝난 뒤 시작하며(장벽이 세션만 기다림) `review_parallel`만큼 함께 돈다. slot k는 받은 세션들의 서로 다른 후보 가운데 심각도, 계획 순서, ID 순으로 k번째다. 후보가 없으면 `skipped_policy`(`no_recheck_candidate`, 할 일 없음). 30개를 넘는 후보와 단계 시작 뒤 4시간이 지나 시작한 slot은 실행하지 않고 기록한다(`recheck_candidates_over_limit`, `not_run`/`recheck_wall_time`).
-  - 실행: 후보마다 독립 실행 둘. 실행마다 새 질문 호출(도구 없음, 10분)과 새 세션(읽기·검색·목록만, 제출 도구 없음)을 쓴다. 답하기와 비교는 합쳐 15분이고 후속(질문 형식, 답하기가 한도에 닿은 뒤의 비교, 한도, 형식)은 한 번씩 10분이다. 실행 1이 유효하게 반박하면 실행 2는 보내지 않는다. 일시적인 공급자 실패나 시간 한도로 실패한 실행은 한 번 더 한다.
-  - 판단: 결론은 마지막 `결론:` 줄, 인용은 비교와 그 후속의 `경로:줄`이다. 인용마다 스냅샷, 줄 범위, 그 실행의 세션이 읽은 범위(겹침·포함)와 검색 줄을 검사하고, 끝이 같은 경로로 푼 것은 그렇게 기록한다. 유효한 인용은 겹침이나 검색 줄이다. 반박에 유효한 인용이 없으면 `undetermined`(`refutation_citation_invalid`)다. 결합은 반박 하나면 `refuted`, 두 실행 모두 `stands`면 `supported`, 둘 다 답했으면 `inconclusive`, 그 밖은 `not_rechecked`(후보 `unreviewed`)다. 모델의 근거 글(`reason_text`)은 걸러서 설명으로만 둔다.
-  - 기록: 단계 `recheck`의 `recheck` 부분에 대상(종류, 세션 작업, 후보 ID 또는 관측 ID, 그 기록의 SHA-256, 심각도), 결합 결과, 후보 수, 실행(결과, 모델의 결론 단어, 실패 이유, 다시 함, 후속, 질문, 인용, 근거 글, 도구 요약)을 둔다. 반박 줄은 `origin: cited` 근거 발췌다. 호출에는 `session_step`과 `run`이 있다. 대상 세션 기록은 같은 digest로 상류에 있다. 같은 모양이 정적 분석 결과의 다시 확인(`target.kind: observation`)을 담는다.
-  - 정리와 취소는 세션과 같다(`recovery_required`, `cancelled`). 보고서는 이 빌더에서 기록을 검증하고 제한만 싣는다.
-  - 도구 사용(독립 검토 뒤 보탬): 답하기 세션에 코드가 한 줄도 주어지지 않은 실행은 결론 단어와 관계없이 실패(`recheck_no_tool_use`)이고 다시 하지 않는다. 주어진 줄은 읽기로 준 줄 범위와 검색 결과 줄의 합(`code_lines_served`)이고 거절된 호출과 목록은 세지 않는다. 호출을 시도한 것만으로는 코드를 읽은 것이 아니기 때문이다. `undetermined`로 두지 않는 까닭은 `undetermined`가 답한 결과라서 그런 실행 둘이 `inconclusive`로 합쳐져 기록이 받아지고, 정적 행이라면 근거 없이 참고로 옮겨지기 때문이다. 기록 검증은 `code_lines_served`가 0인 답한 실행을 거부하므로 `supported`는 늘 두 실행이 모두 코드를 받았다는 뜻이다.
-  - 도구 예산에 끊긴 답하기: 코드를 읽었으면 결론은 그대로 답한 것으로 세고(반박은 여전히 유효한 인용이 있어야 한다) 실행에 `answers_budget_cut`, 기록에 제한 `recheck_answers_budget_cut`을 남긴다. 조사가 끊긴 사실은 조용히 묻히지 않는다. `answers_cut`만 있으면 시간 한도다.
-  - 실패의 갈래: 일시적인 실패(`opencode.TransientFailure`)만 한 번 더 한다. 도구 호출 예산에서 끝난 실행은 다시 하지 않는다. 되풀이될 실패(인증 실패, 없는 모델, 쓸 수 없는 설정 `model_not_configured`·`model_configuration_unusable`·`model_endpoint_not_configured`·`model_name_invalid`·`model_compatibility_unsupported`·`invalid_opencode_share`, 지침 오류 `review_instructions_invalid`, `exploration_unavailable`, 세션이나 세션 상태를 열지 못함 `review_input_unavailable`, 그 밖에 일시적이지 않은 공급자 답)로 실행 1이 끝나면 실행 2를 시작하지 않고 결합은 `not_rechecked`다. 모델의 행동(질문 없음, 읽지 못한 답, 도구를 쓰지 않음, 예산에서 끝남)으로 끝난 실행 1 뒤에는 실행 2가 돈다.
-  - 호출 전 실패: 세션을 열지 못해 호출 하나 없이 실패한 실행도 기록에 남는다. 호출이 없는 실행은 실패한 실행뿐이다.
-  - 취소: 입력을 읽다가 attempt 취소로 멈춘 slot과 세션 작업은 `cancelled`로 끝난다.
-  - 세션 수: slot은 세션 수를 attempt 일정이 가진 계획의 세션 작업 키에서 읽는다. 세션 배치를 다시 계산하면 스냅샷의 모든 출하 코드 파일을 다시 읽어야 해서다. 일정 없이 차례로 돌 때만 다시 계산하고, 그 계산도 파일마다 줄 수를 한 번만 센다.
-  - 직접 경로를 골랐는데 세션을 하나도 계획하지 못해 발췌 경로처럼 계획하면 역할 기록마다 `review_path_no_session`을 남긴다(`auto`가 발췌 경로를 고를 때처럼). 조용히 바꾸지 않는다.
-  - 인용의 뜻: 유효한 인용은 인용한 줄이 그 실행의 세션에 실제로 주어졌다는 것을 증명할 뿐 그 줄이 주장과 관련 있다는 것은 증명하지 않는다. 그래서 반박 줄을 근거 발췌로 남기고 보고서가 보여 주어 읽는 사람이 판단한다.
-  - 시간 한도의 뜻: 4시간은 시작을 막는 문이다. 시작한 slot은 끝까지 가므로 단계는 4시간을 넘을 수 있다. 가장 늦은 경우는 4시간 직전에 시작한 slot 하나의 몫으로, 실행 둘과 실행마다 한 번의 다시 하기가 모두 한도까지 가면 약 4시간 20분이 더해진다.
-- 결정(직접 검토 세션, A185를 고친다):
-  - 시작 영역은 기록 규칙(경로, 비밀정보 모양 아님)으로 거른다. 거르지 않으면 받은 세션도 기록 검사에서 `review_record_invalid`로 끝나 발견을 모두 잃었다.
-  - 두 단계로 자른 영역이 일반 세션보다 적으면 6단계까지 더 내려간다. 그래도 적으면 같은 영역을 두 세션까지만 주고, 영역 수의 두 배를 넘는 일반 세션은 계획하지 않으며 `plain_wanted`·`plain_planned`와 `session_areas_fewer`를 남긴다. 같은 영역의 세션 둘은 서로 독립인 두 번의 읽기이지만 셋부터는 같은 곳을 다시 읽는 비용이 크다.
-  - 문서 대조 세션은 문서(Java API 문서 포함)가 있으면 코드가 없어도 계획한다. 코드도 문서도 없으면 발췌 경로처럼 계획한다.
-  - 코드를 한 줄도 받지 못한 세션(읽기로 준 줄과 검색 결과 줄이 없음, 거절된 호출과 목록만 있음 포함)은 `failed`(`session_no_tool_use`)다. 원문 읽기가 실패한 세션(세션 요약이나 후속의 `exploration_source_failed`)도 `time_limit`이 아니라 `failed`다. 최종 글 항목은 그 세션의 도구가 보여 준 줄과 겹치는 위치일 때만 후보다.
-  - 세션 후보(`origin: session`)는 발견 ID만 가리키고 글을 다시 싣지 않는다. 그래도 기록이 1 MiB를 넘으면 주장·이유를 240바이트로 자르고 뒤의 발견부터 빼서라도 기록을 남긴다(`texts_cut`, `findings_dropped`, `session_texts_cut`).
-  - 출력 없는 첫 메시지의 다시 보내기는 일시적인 공급자 실패에만 한다(`opencode.TransientFailure`). 인증 실패, 없는 모델, 요청 거절은 다시 보내도 같다.
-- 대안:
-  - slot 수를 후보 수에 맞춰 세션 뒤에 계획한다: 계획은 실행 전에 정해지는 키 목록이라 세션 결과를 볼 수 없다. 30개를 늘 두고 남는 slot은 할 일 없음으로 끝낸다.
-  - 실행 2를 늘 보낸다: 유효한 반박 하나로 결과가 정해지므로 호출만 늘린다.
-  - 실패한 실행 1 뒤에는 늘 실행 2를 보내지 않는다: 실행 2의 반박은 여전히 결과를 정하므로 모델의 행동으로 끝난 실행 1 뒤에는 보낸다. 설정이나 인증처럼 똑같이 되풀이될 실패 뒤에만 보내지 않는다.
-  - 도구를 쓰지 않은 답을 `undetermined`로 둔다: 답한 결과로 세어 근거 없는 `inconclusive`와 정적 행의 이동을 만든다. 실패로 둔다.
-  - 시간 한도를 실행 중에도 적용한다: 시작한 실행을 잘라 결과 없는 기록이 늘어난다. slot 시작 때만 본다.
-  - 세션 후보에 글을 그대로 둔다: 최악의 경우 기록이 한도를 넘어 40분 결과를 잃는다.
-
-**A187 — 보고서 생성기 40은 직접 검토 세션의 후보를 다시 확인 결과와 함께 AI 코드 검토 발견으로 싣고, 직접 경로의 AI 검토 상태를 세션과 다시 확인의 수로 정한다.** (기록 2026-12-19) REQ-010/012/013, REQ-026/027, NFR-007/008과 TC-1549, TC-1558~TC-1563에 대해 다음을 확정한다.
-- 배경: 생성기 39는 세션 기록을 검증하고 `direct_review_not_shown`만 실었다. 다시 확인(A186)이 후보마다 플랫폼이 정한 결과를 남기므로 보고서가 그것을 보일 수 있다. 상태와 통계는 구조화 데이터에서만 정한다.
-- 결정:
-  - 받은 세션의 후보마다 발견 하나(`review_sc_…`). 같은 후보 ID는 한 발견이고 가장 앞 slot의 글을 쓴다. 범주·심각도는 모델이 제출한 값이며 측정값이 아니다.
-  - `findings[].recheck`에 결과, 실행 수, 반박 근거 줄, 반박한 실행의 질문, 낸 세션을 싣는다. 검증 상태는 `supported`·`refuted`·`inconclusive`는 그대로, 답 없는 slot과 slot 밖은 `unreviewed`다.
-  - 기본 목록은 `supported`(문제 의심)뿐이다. 나머지는 참고 `recheck_refuted`·`recheck_inconclusive`·`recheck_not_done`이다. 지우지 않는다.
-  - `code_review.review_path`, `sessions`, `recheck`, `session_list`, `session_coverage`를 함께 싣는다. 결과별 수의 합은 후보 수, 세션 결과의 합은 계획 수이며, 읽기 검증이 발견과 다시 대조한다. 건너뛴 slot(`no_recheck_candidate`)은 계획이 아니다.
-  - AI 검토 상태: 모든 세션을 받고 계획한 slot이 모두 답했으면 `performed`, 받은 세션이 있으면 `partial`, 없으면 `not_performed`. slot 한도 밖의 후보는 한계이고 상태를 바꾸지 않는다. 보고서 상태와 결론 규칙은 생성기 39 그대로다.
-  - AI가 읽은 범위는 세션 도구 기록(기록이 SHA-256으로 가리킨 artifact)에서 읽는다. 온전하지 않으면 읽지 않은 파일을 말하지 않고 노출 파일 수는 모름이다.
-  - 반박 근거 줄과 세션 후보 위치는 발췌 묶음에 들어간다.
-  - 발견 식별은 후보 ID에서 만들어 실행 사이 비교가 제목과 위치가 같은 후보를 같은 발견으로 본다.
-- 대안:
-  - 기록 없는 후보마다 slot 순서를 다시 계산한다: 워커의 순서 규칙을 보고서에 복제하게 된다. 기록이 없는 slot이 있으면 그 후보들을 `not_rechecked`로 둔다(두 경우 모두 "다시 확인 못 함").
-  - `inconclusive`를 기본 목록에 둔다: 측정 대상(정확도)은 `supported`만이다.
-  - 다시 확인 못 한 후보가 있으면 AI 검토를 `partial`로 한다: 30개 한도는 계획한 제한이고 실행 실패가 아니다.
-- 결과: 생성기 39 이하의 리비전은 그대로 읽히고 그려진다. 발췌 경로 실행은 생성기 번호 말고 같다.
-
-**A188 — 직접 경로에서 보고서가 먼저 보여 줄 정적 분석 결과를 두 번의 독립 실행으로 다시 확인하고(`review.recheck.oNNN`), 그 결과로 행의 자리를 정한다.** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1567~TC-1569에 대해 다음을 확정한다.
-- 배경: 정적 분석 영역의 기본 목록에는 코드에서 일어나지 않는 결과가 섞인다. 직접 경로는 이미 코드를 읽는 세션으로 후보를 다시 확인한다(A186). 같은 방법을 기본 목록의 정적 행에 쓰면 도구 진단을 바꾸지 않고 행의 자리만 고칠 수 있다.
-- 결정:
-  - 범위: 직접 경로에서만 한다. 검토 경로 설정 옆의 스위치 `recheck_static_off`(설정 `agent.model.recheck_static_off`, `codeye agent --model-recheck-static-off`, Hello `model_recheck_static_off`)로 끄고 기본은 켬이다. 끄는 값만 두므로 이전 설정과 Hello는 켬으로 읽힌다. 끄면 정적 slot을 계획하지 않는다.
-  - 대상: 보고서가 정적 분석 영역의 기본 목록에 먼저 보여 줄 행이다. 구조 측정, 중복, 비밀정보는 대상이 아니다. 행은 보고서의 도구 발견 하나(디코더의 묶음, 위치가 스냅샷과 같은 관측만)이고 기록은 그 발견의 첫 관측 ID를 대상으로 쓴다. 먼저 보여 줄지는 보고서의 등급 함수를 그대로 부르는 공용 함수(`report.StaticRowsShownFirst`, `report.GoVetRowsShownFirst`)가 정한다. 워커와 보고서가 같은 규칙을 쓰기 위해서다. 저장소의 분석기 설정 기록은 이때도 보고서 패키지만 만들고 읽는다(TC-1247). 워커는 그 값을 열어 보지 않고 규칙에 돌려준다.
-  - 모델에 보내지 않는 파일의 행과 읽기 도구가 거절할 경로(비밀정보처럼 보이는 경로 등)의 행은 다시 확인하지 않고 자리에 그대로 둔다. 고를 때 빼므로 slot도 실패 기록도 없고, 그 수는 정적 기록의 `withheld_rows`에 남는다.
-  - 사람이 이미 처리한 행도 다시 확인한다. 워커는 처리 결과를 보지 않기 때문이다. 보고서는 그런 행을 전처럼 가린다.
-  - 고르기: 후보처럼 심각도, 계획 순서, 관측 ID 순으로 slot `o001`~`o030`이 하나씩 맡는다. 30개를 넘는 행과 4시간 시작 문 뒤의 행은 다시 확인하지 않는다(기록 `recheck_candidates_over_limit`, `not_run`/`recheck_wall_time`). 행이 없는 slot은 `skipped_policy`(`no_static_recheck_row`)다.
-  - 실행: A186과 같다. 글은 묶음 `review_path.recheck_static`의 것을 바꾸지 않고 채운다. 실행 1이 유효하게 반박하지 않는 한 실행 2는 늘 돈다. 아래 배치가 두 실행 모두 `stands`를 요구하기 때문이다.
-  - 배치: 보고서는 `recheck.outcome`만 읽는다.
-
-    | `recheck.outcome` | 행 |
-    |---|---|
-    | `supported` | 기본 목록에 남는다 |
-    | `refuted` | 참고로 간다(반박, 고유 이유 코드) |
-    | `inconclusive` | 참고로 간다(확인되지 않음, 고유 이유 코드) |
-    | `not_rechecked`(`undetermined`+실패, `stands`+실패 포함), `not_run`, `cancelled`, `recovery_required`, 기록 없음 | 자리에 그대로 있다 |
-
-    실행 하나의 `undetermined`만으로는 옮기지 않는다. 두 실행이 모두 답해야(`inconclusive`) 옮긴다. 코드를 받지 않은 답은 실패이므로(A186) 근거 없이 옮기는 일은 없다. 도구 예산에 끊긴 실행은 답한 것으로 세고 기록의 `recheck_answers_budget_cut`으로 드러난다. 도구의 원래 진단은 바꾸거나 지우지 않는다.
-  - 이 배치 규칙은 정적 행 39개를 측정해 골랐고([평가 결과](EVALUATION-RESULTS.md#정적-분석-기본-목록을-다시-따져-보기2026-12-18)), 여섯 프로젝트 측정으로 확인하거나 고친다.
-  - 기록: A186의 0.10 기록을 그대로 쓴다. slot `oNNN`은 대상 종류 `observation`과만 짝이 되고, 상류는 계획의 분석기 작업뿐이다. 대상은 분석기 작업 키, 관측 ID, 그 분석기 관측 artifact의 SHA-256, 행의 기본 심각도다. `candidates`는 다시 확인할 수 있는 먼저 보여 줄 정적 행 수다. 검증은 `record_sha256`을 그 기록의 상류와만 비교하므로, 행의 자리를 정하는 쪽은 그 값을 같은 시도에서 받아진 분석기 artifact와 비교해야 한다.
-  - 보고서(생성기 41, TC-1570~TC-1571): 묶인 기록만 행을 옮긴다. 반박은 `recheck_refuted`(다시 확인: 문제 아님), 확인되지 않음은 `recheck_inconclusive`(다시 확인: 판단 보류)로 후보와 같은 이유 코드와 이름을 쓴다. 이유는 행의 관찰 가운데 기본 목록에 있던 것에만 적고, 다른 이유로 이미 참고인 관찰은 그 이유를 지킨다. 행의 수는 후보의 수와 따로 `code_review.static_recheck`에 두고, 답 없이 끝난 정적 slot은 후보 slot처럼 AI 검토를 `partial`로 둔다. [보고서](REPORT.md#정적-분석-결과-다시-확인)
-- 대안:
-  - 후보 slot 30개를 정적 행과 나눠 쓴다: 후보와 정적 행이 서로의 자리를 빼앗는다. 종류마다 30개를 둔다.
-  - 워커가 등급 규칙을 따로 구현한다: 보고서 규칙이 바뀌면 두 쪽이 어긋난다. 보고서 패키지의 새 파일에 공용 함수를 두고 보고서의 등급 함수를 부른다.
-  - 실행 하나의 `undetermined`로도 옮긴다: 실행 하나의 판단으로 도구 결과를 내리게 된다. 두 실행이 모두 답한 결과만 쓴다.
-  - 행의 진단을 고치거나 지운다: 도구 진단과 모델 판단을 분리하는 규칙에 어긋난다. 자리만 바꾼다.
-
-**A189 — 검토 경로의 기본을 `auto`로 바꾼다. 키가 없는 설정도 `auto`이고, `auto`는 PR 실행에서 발췌 경로를 지킨다.** (기록 2026-12-19) REQ-010/011/012/013, REQ-026/027, NFR-007/008과 TC-1577~TC-1579에 대해 다음을 확정한다.
-- 배경: 직접 검토 세션(A185), 후보 다시 확인(A186), 보고서 표시(A187), 정적 분석 결과 다시 확인(A188)이 모두 들어왔다. 로드맵은 새 경로를 측정이 목표를 넘을 때 기본으로 한다. 측정은 업그레이드 뒤의 서비스와 똑같이 돌아야 하고, 그런 서비스의 설정에는 `review_path` 키가 없다. 그래서 기본값 자체가 직접 경로를 골라야 한다.
-- 결정:
-  - 기본은 `auto`다. 설정 JSON, `codeye agent --model-review-path`, Hello `model_review_path`, 관리 API의 `review_path`, 회귀 실행의 `CODEYE_PILOT_REVIEW_PATH`에서 값이 없으면 `auto`이고(이전 감독자의 Hello가 실은 `auto`도 같게 읽는다), `auto`는 싣지 않는다. 명시한 `excerpt`·`direct`는 뜻이 그대로이고 플래그와 Hello에 실린다. 이전 판이 쓴 설정과 저장한 설정은 키가 없으므로 `auto`로 읽는다. 프로젝트나 실행에는 경로 설정이 따로 없다.
-  - `auto`의 조건은 `opencode.DirectReviewChoice`의 주석 한 곳에 순서대로 둔다: 모델 설정, home 로그인의 공급자, 판을 앎, 2.x 이상, 공급자를 읽음, 직접 읽기 설정, 도구 호출 확인, PR 실행 아님. 처음 어긋난 조건의 이유로 발췌 경로를 고르고 역할 기록마다 그 이유를 제한으로 남긴다. 조용히 바꾸지 않는다.
-  - 판은 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판(예: PATH의 실행 파일이 다른 판이어도 사본의 2.4.5)이다. 설정 파일의 모델, 확인한 패키지, 관리형 로그인, 2.4.5 사본이면 직접 경로다(`TestDefaultReviewPathOnTheKeptCopy`).
-  - 시험하지 않은 2.x 판도 직접 경로다. 사용을 막지 않고 호출에 `opencode_version_untested`가 남는다(허용적인 기본값과 한계 기록).
-  - PR 실행: `auto`는 발췌 경로를 지키고 `review_path_pull_request`를 남긴다. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하는데, 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다. 명시한 `direct`는 PR에서도 직접 경로다. PR 댓글은 두 경로를 모두 싣는다.
-  - 실행 프로필: `deep-review`, `focused`(전용 워커가 없어 같은 처리기다), `with-tests` 모두 `auto`를 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실린다. 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이고 직접 경로의 세션은 받지 않는다.
-  - 모델이 없으면 바뀌는 것이 없다. 실행은 전처럼 AI 검토 없이 끝난다.
-  - 입력이 같은 예약 실행의 생략(A97)에서 `review_path_configured`와 `review_path_pull_request`는 같은 입력이면 되풀이되는 것(실행 종류와 설정이 키에 있다)이다. OpenCode 판과 모델 설정을 그때 읽어 정하는 `review_path_opencode_unknown`·`review_path_opencode_unsupported`·`review_path_tools_not_verified`·`review_path_tools_verified`는 `opencode_version_unsupported`처럼 되풀이된다고 보지 않는다. 경로 이유 상수는 `Reason` 이름으로 두어 코드 검사가 찾고, 워커의 `review_path_`·`session_`·`recheck_` 상수를 검사가 못 찾으면 시험이 실패한다.
-  - 직접 경로에 닿는 설정을 문서에 그대로 적는다. 모델, 모델 전체의 `effort`(세션·다시 확인 메시지에도 간다), `review_parallel`, `recheck_static_off`는 쓰인다. `review_max_calls`(세션과 다시 확인은 호출 상한을 세지 않는다), `timeout_seconds`(메시지마다 정한 시간, 그 안의 단계 제한 5분은 A190의 코드 상수), `review_output_tokens`·`review_request_bytes`, `roles.<역할>`의 값, `explore`·`explore_budget`, 비교 후보 옵션은 쓰이지 않는다. 이 변경은 새 동작을 더하지 않는다. 발췌 경로의 호출 상한으로 비용을 묶은 운영자는 업그레이드 안내에서 그 상한이 직접 경로에 걸리지 않는다는 것을 읽는다.
-  - 계획한 경로는 실행 끝까지 간다. 업그레이드 전에 발췌 경로로 계획한 실행이 업그레이드 뒤에 이어지면(이제 `auto`가 직접 경로를 고르는 노드) 역할은 계획대로 돌고 기록마다 `review_path_changed`를 남긴다. 전에는 `review_path_no_session`이 남아 읽을 것이 없었다는 잘못된 이유가 되었다. 반대로 직접 경로로 계획한 세션과 다시 확인 작업은 발췌 경로에서 `review_path_changed`로 실패한다.
-- 대안:
-  - `auto`에 시험한 OpenCode 판만 받는 조건을 더한다: 새 2.x 판으로 올린 노드가 목록을 고칠 때까지 발췌 경로로 돌아간다. 막지 않고 한계를 기록한다.
-  - PR 실행도 직접 경로로 한다: 바뀐 파일을 먼저 보지 않는 PR 검토가 된다. 세션이 바뀐 파일을 듣게 되면 다시 본다([로드맵](ROADMAP.md#목표와-새-검토-경로)).
-  - `with-tests`는 발췌 경로를 지킨다: 테스트 결과를 검토에 쓰지 않는 차이보다 직접 경로의 이득을 택한다. 차이는 문서에 적는다.
-  - 기본은 그대로 두고 서비스 설정에 `review_path`를 쓴다: 측정이 업그레이드한 서비스와 다르게 돌고, 운영 설정을 고쳐야 한다.
-
-**A190 — 세션 호출의 한 단계에 5분 제한을 두고, 끊긴 첫 메시지를 새 세션에 다시 보내며, 단계를 끝내지 못하는 모델은 attempt 끝까지 보류하고, 세션 답 앞의 생각 글을 뗀다.** (기록 2026-12-19) REQ-010, REQ-026/027, NFR-007과 TC-1584~TC-1592에 대해 다음을 확정한다.
-- 배경: 직접 경로를 자체 서빙 모델(OpenCode 2.4.5)로 돌렸을 때 모델이 긴 되풀이 생각에 빠지면 한 단계가 몇 분이고 열려 있었다. 40분 검토 세션 셋에서 도구 호출 없는 한 단계가 430초, 1,218초, 1,558초(한 단계에 생각 토큰 57,882개)였고, 셋 가운데 둘이 제출 0건으로 `failed`/`model_timeout`으로 끝났다. 10분 후속 메시지도 셋 가운데 둘이 토큰 없이 멈췄다. 마무리 안내는 도구 결과에 붙어 가므로 한 단계에 갇힌 세션은 그것을 보지 못했다(`wrap_up_call` 없음). 도구 없는 다시 확인 질문 호출 넷은 첫 단계에서 8분 넘게 아무 출력이 없었다. 같은 설정의 건강한 단계는 2~40초(가장 길게 130초)였다. 한 단계를 묶는 것이 없어 폭주한 단계 하나가 세션 전체를 먹고, 답을 끝내지 못하는 모델은 실행마다 몇 시간을 썼다. 같은 실행에서 이 모델은 도구를 쓸 때 생각을 보이는 답 글 앞에 `[THINK]` 덩어리(2만~19만 8천 자)로 넣었다.
-- 결정:
-  - 단계 제한: 세션 역할(`session`, `recheck`)의 호출은 실행하는 동안 이벤트 줄을 지켜보고, 완성된 이벤트 줄이 5분(`SessionStepLimit`) 동안 없으면(시작부터 첫 이벤트까지 포함) 제한시간과 같은 프로세스 트리 정지와 정리 확인으로 끊는다. 사유는 `model_step_timeout`이고 공급자 실패가 아니다(상태·종류 없음, 공급자 보류 없음). 세션 ID와 끝낸 단계의 토큰은 `model_timeout`처럼 남고, 정리가 확인되면 세션은 다음 메시지를 받을 수 있다. 답은 끊기 전에 단계를 하나라도 끝냈는지 말한다.
-  - 직접 검토 세션: 첫 메시지가 단계 제한에 끊기고 프로세스가 실제로 돌았고 정리가 확인됐으며, 다시 보낸 횟수가 2(`SessionRestarts`)보다 적고 세션 작업의 첫 보내기부터 잰 40분 가운데 5분 이상이 남았으면, 그 OpenCode 세션을 닫고 새 세션에 같은 첫 메시지를 남은 시간으로 보낸다(`session_step` `restart`). 도구 상태(받은 제출, 보낸 범위, 도구 호출 예산, 마무리 시계, 도구 기록)는 같은 것을 잇는다. 다시 보낼 수 없으면 다른 한도처럼 마무리 안내를 켜고 후속 메시지를 보내며 결과 규칙은 그대로다. 다시 보낸 메시지가 한도가 아닌 이유로 끝나도 한도에 닿은 세션으로 보아 앞의 제출을 잃지 않는다. 보류로 보내지 않은 첫 메시지의 세션은 `model_step_timeout`으로 실패한다. 기록은 `restarts`와, 단계 제한에 끊기거나 보류로 보내지 않은 메시지가 있으면 제한 `session_step_cut`을 담는다. 공급자 실패 뒤 한 번 다시 보내기는 그대로이고 따로다. 세션 작업의 시간은 40분과 후속 10분 안이다(공급자 실패 뒤 다시 보내기는 따로).
-  - 다시 확인: 답하기 메시지의 단계 제한은 `model_timeout`과 같은 한도 갈래이고 실행에 `answers_step_cut`을 더 남긴다. 비교가 끊기면 한도 후속을 보낸다. 질문 호출과 한도·형식 후속이 끊기면 실행이 `model_step_timeout`으로 실패하고 일시적인 실패라 한 번 더 한다. 기록에는 제한 `recheck_step_cut`이 남는다. 코드 줄 없는 답은 실패, 반박에는 유효한 인용, 결합 결과, 4시간 시작 문, 되풀이될 실패 뒤 실행 2 생략은 그대로다.
-  - 보류: 단계를 하나도 끝내지 못하고 단계 제한에 끊긴 세션 호출은 표시 하나다. 한 attempt에서 사이에 단계를 끝낸 세션 호출 없이 표시가 넷(`stepStrikes`)이 되면 그 모델을 attempt 끝까지 보류한다. 그 뒤 세션 호출은 프로세스 없이(`not_started`) 바로 `model_step_timeout`으로 끝나고 앞선 결과 때문임을 기록한다(`step_limit_earlier`, 요청 digest·크기·버전·usage 없음). 표시는 끊김마다 attempt scratch의 파일 하나여서 함께 도는 작업이 동시에 써도 잃지 않는다. 단계를 끝낸 호출은 표시를 지우고 보류는 지우지 않는다. 보류로 끝난 호출은 세션을 다시 보내거나 후속을 받지 않고, 다시 확인에서는 되풀이될 실패라 다시 하지 않고 실행 2도 시작하지 않는다.
-  - 답의 생각 글: 세션 역할 호출의 답은 마지막 단계의 글에서 맨 앞의 생각 글 한 덩어리(공백 뒤 `[THINK]` … `[/THINK]` 또는 `<think>` … `</think>`, 적힌 대소문자 그대로, 첫 닫는 태그까지)를 떼고 남은 글의 앞 공백을 지운 것이다. 닫는 태그가 없으면 답이 비고 쓰는 작업의 빈 답 규칙을 따른다. 태그로 시작하지 않는 글과 중간의 태그는 그대로다. 질문 호출의 답이 답하기 메시지에 그대로 들어가고 질문·인용·결론을 글에서 읽으므로, 앞의 생각 글이 숨긴 주장과 거짓 질문·인용을 실어 나르지 않게 한다. 토큰 수는 바뀌지 않는다.
-  - 빈 답: 세션 역할 호출의 답 글이 비어 끝나면(`model_answer_empty`, 생각 글뿐인 답 포함) 두 흐름은 그것을 실패한 메시지가 아니라 내용 없는 답으로 읽는다. 직접 검토 세션에서는 스스로 끝난 첫 메시지·다시 보낸 메시지·후속처럼 판단하고(원문 읽기 실패와 코드 없는 세션 규칙은 그대로), 받은 제출이 후보가 된다. 세션의 결과는 제출 도구로 낸 것이고 상태는 구조화 데이터로 정하므로 빈 마지막 글이 제출을 잃게 하지 않는다. 다시 확인에서는 빈 질문 답이 질문 없음(형식 후속 한 번), 빈 답하기가 보통 답(비교로 감), 빈 비교·한도 답이 결론 없음(형식 후속 한 번)이다. 호출 기록의 결과는 `model_answer_empty` 그대로이고 검토 요청은 바뀌지 않는다.
-  - 보고서는 세 코드의 쉬운 이름만 더한다. 보고서 규칙은 바뀌지 않아 생성기 번호를 올리지 않는다. 보고서의 호출 목록에는 `step_limit_earlier`를 싣지 않는다(호출 결과 코드로 읽힌다).
-- 하지 않는 것: 운영자 설정은 두지 않는다(5분, 두 번, 네 번은 코드 상수이고 시험에서만 바꾼다). 검토 요청(발췌 경로)의 호출은 바이트까지 그대로이고 단계 제한도 생각 글 떼기도 없다. 새 지침 글은 없다(같은 첫 메시지를 다시 보낼 뿐이다).
-- 남는 위험: 첫 메시지가 단계 제한에 끊길 때까지 코드를 한 줄도 읽지 못한 세션은 지금처럼 `session_no_tool_use`로 실패하고 사유가 `model_step_timeout`으로 바뀌지 않는다(제한 `session_step_cut`이 끊김을 알린다). 이벤트 없이 끊긴 첫 메시지는 세션 이름이 없어 같은 세션으로 후속을 보낼 수 없다(`session_lost`). 다시 보내기는 새 세션이라 이 경우에도 돈다.
-
-**A191 — 모듈이 요구하는 Go가 노드의 Go보다 높으면, 노드의 Go 모듈 캐시에 이미 있는 toolchain을 직접 실행해 그 모듈의 Go 작업을 돈다.** (기록 2026-12-19) REQ-007/008, NFR-007과 TC-1580~TC-1583에 대해 다음을 확정한다.
-- 배경: Go 작업은 노드의 `go`와 `GOTOOLCHAIN=local`로 돈다. go.mod의 `go` 줄이 노드의 Go보다 높으면(노드 1.27.4, go.mod 1.27.5) 그 프로젝트의 Go 작업이 모두 failed / `toolchain_unavailable`로 끝나 Go 분석을 받지 못한다. 운영자의 `go` 실행이 같은 판의 toolchain을 노드의 모듈 캐시(`golang.org/toolchain@v0.0.1-go1.27.5.linux-amd64`)에 이미 두었을 수 있다.
-- 결정:
-  - 요구하는 판은 go.mod의 `go` 줄과 `toolchain` 줄 가운데 높은 쪽이다(`default`·`local`은 판이 아니다). 노드의 판은 GOROOT의 `VERSION`에서 읽는다. 요구가 없거나 노드가 채우거나 노드의 판을 읽지 못하면 노드의 Go 그대로다.
-  - 서비스가 이미 찾은 노드의 모듈 캐시에서만 찾는다. 저장소의 경로는 쓰지 않는다. 요구를 채우는 판 가운데 가장 낮은 것(같은 판이 있으면 그것)을 디렉터리 이름만으로 먼저 고르고, 그 하나만 확인한다. 확인에 실패하면 더 높은 판으로 넘어가지 않고 `go_toolchain_unverified`로 끝낸다(다른 toolchain을 조용히 쓰지 않고, 쓰지 않을 후보를 해시하지도 않는다). 캐시에서 `bin/go`까지 링크 없는 실제 디렉터리·파일이고 `bin/go`가 실행 가능하며 `src/runtime`이 있어야 한다. 그 `go version`이 디렉터리 이름의 판을 보고해야 쓴다. 맞는 판이 캐시에 없으면 노드의 Go로 돌고 결과는 이전과 같다.
-  - 그 모듈의 의존성 받기·go vet·Staticcheck·errcheck·`go test`가 같은 toolchain을 쓴다. `PATH`는 그 toolchain의 `bin`이고 `GOROOT`는 주지 않는다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 그대로 돈다(이 노드에서 시험했다). 의존성 받기와 go vet·Staticcheck의 첫 실행은 `go version`이어서 쓴 판이 기록에 남는다.
-  - 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고, 실패 아님)를 붙인다. 캐시에 있으나 확인에 실패한 toolchain은 쓰지 않고 `go_toolchain_unverified`(분석 공백)를 붙이며 노드의 Go로 돌아 결과는 `toolchain_unavailable`이다. 노드의 모듈 캐시를 나중에 채우면 같은 입력이 다르게 분석될 수 있어 건너뜀 근거의 거부 목록에 둔다.
-  - 실행 파일 검사가 보호 경로 안의 파일을 거부하므로, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다. 작업 사본과 스냅샷의 보호는 그대로다.
-- 위협과 확인: 노드의 모듈 캐시를 저장소 코드가 쓸 수 있으면 한 저장소가 toolchain을 심어 다른 프로젝트의 분석에서 실행되게 할 수 있다.
-  - 사실: 의존성 받기는 run별 캐시에 쓰고 운영자 캐시는 `file://` 출처로 읽기만 한다. go vet·Staticcheck·errcheck는 저장소 코드를 실행하지 않는다(cgo 끔). 그러나 `go test`와 허용된 빌드 스크립트는 저장소 코드이고, 받기 캐시가 없으면 운영자 캐시를 `GOMODCACHE`로 받아 서비스 계정으로 돈다. 네임스페이스(user·net·pid)는 있으나 파일 시스템 제한은 없고, executor의 보호 경로는 위생일 뿐 격리가 아니다. 저장소 코드를 실행하도록 허용하는 것이 기본 설정이므로 그런 run을 제외하면 기능이 기본 설정에서 꺼진다. 그래서 run으로 가르지 않고 위조할 수 없는 확인을 둔다.
-  - 확인: 모듈 캐시 루트·`golang.org`와 toolchain 안의 모든 디렉터리·파일(해시를 계산하며 지나가는 전부)이 서비스 계정 소유이고 그룹·다른 사용자 쓰기 권한이 없으며 링크가 아니고 파일은 하드링크가 하나뿐인지, `go version`의 판, 그리고 추출 파일에서 다시 계산한 `h1:` 해시가 체크섬 DB의 서명된 로그에 있는지를 오프라인으로 증명한다(go 명령이 이미 저장한 `lookup/` 기록·`tile/` 타일·서명된 트리 헤드만 읽는다. 서명 키는 `sum.golang.org`의 Ed25519 공개 키를 코드에 박았다). 캐시가 스스로 기록한 `.ziphash`는 같은 계정이 함께 고칠 수 있어 근거로 쓰지 않는다. 구현은 `golang.org/x/mod`를 의존성으로 더하지 않고 표준 라이브러리로 했다(노트 서명 확인과 타일에서 루트 해시를 다시 계산하는 증명은 작다). 이 노드에서 `go1.27.5.linux-amd64`의 기록·타일·헤드가 캐시에 있고 통과함을 확인했다. 기록이 없는 캐시(체크섬 DB를 끄고 받은 toolchain)는 쓰지 못한다.
-  - 증명하는 것: 서비스 계정의 코드가 캐시를 고쳤더라도, 통과한 toolchain의 바이트는 Go 프로젝트가 낸 것이다(위조한 파일과 다시 쓴 ziphash는 서명된 로그에 없다). 확인은 작업이 시작될 때마다 파일을 다시 해시한다. 해시는 모든 파일을 덮는다. go 명령이 toolchain 압축을 푼 뒤 `_go.mod`를 같은 디렉터리의 `go.mod`로 복사해 두는데(zip에는 `go.mod`가 `_go.mod`로 들어 있다), 바이트가 같은 `_go.mod`가 옆에 있는 `go.mod`만 해시에서 빼고, `src/go.mod`·`src/cmd/go.mod`를 포함한 나머지는 모두 해시한다. 옆에 `_go.mod`가 없거나 내용이 다른 `go.mod`는 zip에 없던 파일이어서 확인에 실패한다.
-  - 증명하지 못하는 것: 확인과 실행 사이에 같은 계정으로 동시에 도는 코드가 파일을 바꾸는 경우(기존 경계, 노드의 `go` 자체도 같은 계정이 쓸 수 있을 때와 같다). 새 트리 헤드에 요구되는 ML-DSA-44 서명은 확인하지 않고 Ed25519 서명만 확인한다.
-  - 남는 위험: 운영자가 허용해 저장소에서 실행하는 코드는 서비스 계정으로 돌아 다른 작업이 도는 동안 그 계정이 쓸 수 있는 모든 파일을 바꿀 수 있다. 노드의 `go`, 분석기, 그리고 확인과 사용 사이의 모듈 캐시 toolchain이 그렇다. 서명 확인은 확인 전에 일어난 변경을 막고 실행 중의 변경은 막지 못한다. 확인이 끝났는지 알 수 없을 때(확인용 `go version` 프로세스의 정리가 확정되지 않을 때)는 다른 go로 계속하지 않고 그 작업을 `cleanup_uncertain`으로 끝내며, 그 시도는 `recovery_required`가 된다. 확인은 toolchain을 쓰는 작업마다 그 작업이 시작될 때 다시 하므로(작업 사이에 남기는 기억 없음) 창을 좁힐 뿐 닫지 못한다. 닫으려면 저장소 코드 실행에 파일 시스템 격리(읽기 전용 마운트)가 있어야 하며 만들지 않았다. run별 제한, 개인 복사본, 하드링크는 같은 계정이 쓸 수 있어 보호가 되지 못해 쓰지 않는다.
-  - 실행 제한은 노드의 go와 같다: 캐시의 toolchain으로 도는 작업도 같은 executor 제한(환경변수 목록, 작업 디렉터리, 제한시간, 출력 한도)을 받고, `go test`는 같은 네임스페이스 샌드박스(user·net·pid) 안에서 돈다. 다른 점은 하나다. executor가 보호 경로 안의 실행 파일을 거부하므로 의존성 받기·go vet·Staticcheck에서는 노드의 모듈 캐시를 보호 경로에서 뺀다(작업 사본과 스냅샷은 그대로 보호한다).
-- 대안:
-  - 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸게 한다(`GOPROXY=off`): go는 toolchain을 모듈로 받아 캐시에 없는 파일을 프록시와 체크섬 DB에 묻는다. 이 노드에서 `GOSUMDB=off`와 함께 `verifying module: checksum database disabled`로 실패했다. 네트워크에 닿을 길이 남는 방식이라 쓰지 않는다.
-  - 없는 toolchain을 내려받는다: 서비스는 아무것도 내려받지 않는다.
-  - 노드의 `go`를 올리라고 안내만 한다: 캐시에 이미 있는 판이 있을 때 그 프로젝트의 분석을 불필요하게 막는다.
-
-**A192 — Opengrep 팩 `codeye-taint`의 결과는 기본 목록이 아니라 참고(`noisy_rule`)에 둔다.** (기록 2026-12-19) REQ-007/012, NFR-006과 TC-1593~TC-1595에 대해 다음을 확정한다.
-- 배경: 팩은 한 파일 안에서 요청 입력이 위험한 호출에 닿는 흐름을 찾는 선택형 깊이 분석기이고 진단마다 분류가 필요하다고 이미 적었다([Opengrep 규칙 측정](ANALYZERS.md#opengrep-규칙-측정)). 실제 애플리케이션 27개에서 진단 10건 중 실제 흐름은 0건이었다. 2026-12-19에 소유자 프로젝트 여섯 개를 모델 없이 다시 실행해 쟀더니 기본 목록의 Opengrep 10건(Go 경로 7, Go SQL 1, Go SSRF 1, JS SSRF 1)을 독립 판정자(AI 하나, 출처를 모르고 코드와 대조)가 모두 코드와 어긋난다고 봤다. 같은 실행의 다른 기본 목록 39건에는 어긋난 것이 없었다. 실제 코드에서 이 팩의 기본 목록 결과는 20건 중 맞은 것이 0건이다([평가 결과](EVALUATION-RESULTS.md#도구-분석만-다시-잰-결과2026-12-19)).
-- 결정:
-  - 오탐 목록(`NoisyRules`, [A143](DECISIONS.md))에 `any.opengrep`의 모든 규칙을 한 항목으로 넣는다. 항목의 규칙이 비어 있으면 그 도구의 모든 규칙이라는 뜻이라, 팩에 나중에 더하는 규칙도 따른다. 기존 항목은 규칙 ID 하나에 그대로 맞는다.
-  - 이유는 `noisy_rule`이고 이유를 정하는 순서는 그대로다. 테스트·예제 코드의 결과는 먼저 `test_or_example_code`다. 심각도, 도구의 진단, 관찰, `reference_by_reason`·`reference_by_area`의 수는 기존 오탐 규칙과 같게 동작한다.
-  - 워커의 정적 다시 확인 slot(`review.recheck.oNNN`, [A188](DECISIONS.md))은 보고서의 `StaticRowsShownFirst`가 고른 행에만 쓴다. Opengrep 행은 먼저 보이지 않으므로 그 함수에서 빠지고 워커에 둘째 규칙은 없다.
-  - 저장된 보고서는 그대로 읽힌다. `noisy_rule`은 생성기 36부터 있는 이유이고 읽기는 이유 코드만 보므로 새 생성기 번호를 만들지 않는다. 생성기 41로 만든 보고서의 기본 목록에 있는 Opengrep 행도 유효하다.
-- 대안:
-  - 기본 목록에 두고 정적 다시 확인에 맡긴다: 모델이 없거나 발췌 경로를 쓰는 실행의 보고서는 이 행을 먼저 보인다. 다시 확인은 모델이 있는 직접 경로에서만 돈다.
-  - 심각도만 낮춘다: 이미 낮췄고(medium·low) 기본 목록에 놓이는 것은 심각도에 달려 있지 않다.
-  - 분석기를 없앤다: 결과를 참고로 계속 볼 수 있게 두고 규칙 개선은 이어서 한다.
-- 결과: 다시 확인이 지지해도 Opengrep 행은 참고에서 올라오지 않는다. 지지한 행을 기본 목록으로 올리는 것은 앞으로의 일이다([로드맵](ROADMAP.md#도구-분석의-품질)).
-
-**A193 — 이름이 테스트 지원 파일임을 말하는 파일은 테스트·예제 코드다.** (기록 2026-12-19) REQ-012와 TC-1596~TC-1597에 대해 다음을 확정한다.
-- 배경: 테스트·예제 코드의 경로 규칙(`record.ResultPathClass`)은 테스트 디렉터리와 `x_test.go`·`x.spec.ts` 같은 시험 파일 이름은 알았지만, 제품 소스 디렉터리 안에 있으면서 이름만으로 테스트 지원 데이터나 대역임을 말하는 파일은 몰랐다. 2026-12-19에 소유자 프로젝트 여섯 개를 모델 없이 다시 실행해 독립 판정자(AI 하나, 같은 지침으로 두 번)에게 기본 목록을 판정하게 했더니, 한 소유자 프로젝트의 기본 목록 12행 가운데 10행이 `<이름>-fixture.ts`라는 파일 하나에 있었다. 시험에서만 쓰는 대역이고, 두 판정자 모두 10건이 정확하지만 유지보수자가 고칠 것은 아니라고 봤다. 테스트 지원 파일이기 때문이다.
-- 결정:
-  - `ResultPathClass`가 파일 이름 규칙에 한 가지를 더한다. 마지막 확장자를 뺀 이름이 `fixture`·`fixtures`·`mock`·`mocks`이거나, `-`·`_`·`.` 뒤에 그 낱말로 끝나면 테스트 코드(`PathTest`)다. 이름 전체가 그 낱말이면(`fixtures.ts`, `mock.py`) 테스트 디렉터리 안의 `tests.rs`와 같은 방식으로 맞는다. 경로를 소문자로 바꿔 읽는 기존 규칙을 따르므로 대소문자는 가리지 않는다.
-  - 낱말은 따로 서야 한다. `mockingbird.ts`, `hammock.ts`, `unmock.ts`, `fixtureless.ts`, 구분자 없는 `UserFixture.ts`, 확장자 없는 파일, `mock_x.go` 같은 앞붙임은 제품 코드다. `stub`·`fake`·`dummy`·`sample`은 재지 않았으므로 넣지 않는다.
-  - 워커와 보고서는 같은 함수 `record.ResultPathClass` 하나를 쓴다(보고서 등급, 생성할 때의 검증 `grade_validate.go`, AI 항목의 참고 등급). `record.PathClass`는 바꾸지 않아 후보 검증 대상과 기본 심각도는 그대로다.
-  - 저장된 보고서는 그대로 읽힌다. 이유 코드(`test_or_example_code`)는 새로 생기지 않았고 읽기는 이유 코드만 보며 이 경로 규칙을 다시 계산하지 않는다. 그래서 생성기 번호를 올리지 않는다(A192와 같다). 규칙 전에 저장한 보고서에서 그런 파일의 진단이 기본 목록에 있어도 유효하고 그대로 보인다. 새로 만드는 보고서만 이 규칙으로 등급을 정한다.
-- 대안:
-  - 정적 다시 확인에 맡긴다: 모델이 있는 직접 경로에서만 돌고 결과를 받아도 행은 기본 목록에 남는다.
-  - stub·fake·dummy·sample 같은 낱말을 더 올린다: 재지 않았다.
-  - 생성기 번호를 올린다: 이유 코드가 같고 읽기 규칙이 달라지지 않아 이전 보고서와 구분할 이유가 없다.
-- 결과: 이런 이름의 파일에 있는 결과는 참고의 "테스트·예제 코드"에 있다. 이름이 이 규칙을 피하는 테스트 지원 파일은 기본 목록에 남는다.
-
-**A194 — mypy가 같은 이름의 모듈 때문에 멈추는 범위는 모듈 이름이 겹치지 않는 묶음으로 나눠 묶음마다 실행한다.** (기록 2026-12-19) REQ-007/008/013과 TC-1600~TC-1604에 대해 다음을 확정한다.
-- 배경: mypy는 받은 두 파일의 모듈 이름이 같으면 `Duplicate module named`(위치 없는 레코드 하나, exit 2)로 멈추고 아무것도 검사하지 않는다. 실제 실행에서 한 저장소의 루트 Python 범위(파일 57개)가 이것으로 `failed`/`mypy_failed`가 되어 그 범위의 저장소 스크립트까지 검사받지 못했다. 하이픈이 든 형제 디렉터리 두 곳에 같은 이름의 파일이 있었고 `__init__.py`는 없었다. 2.4.1로 잰 이름 규칙([mypy 같은 이름 모듈](ANALYZERS.md#mypy-같은-이름-모듈)): 기준 디렉터리는 모듈 디렉터리와 src 배치의 `src`이다. 식별자가 아닌 디렉터리에서 이름이 끊기고, `__init__`이 있는 디렉터리만 이름에 든다. 그래서 `my-app/corpus.py`와 `other-tool/corpus.py`, `2024/main.py`와 `main.py`, `foo/x.py`와 `foo-stubs/x.pyi`, src 배치의 `src/pkg`와 루트의 `pkg`가 같은 이름이다. 같은 규칙을 몰라 처리 파일 대조가 `scripts-dev/check.py`를 `scripts-dev.check`로 찾았고, mypy가 검사한 파일을 처리하지 않은 파일로 셌다(main에서 실측).
-- 결정:
-  - 실행 전에 mypy의 `crawl_up`과 같은 규칙으로 파일마다 모듈 이름과 기준 디렉터리를 계산한다. 이름이 겹치지 않으면 한 번 실행하고 기록은 이전과 바이트까지 같다(기존 replay 관찰 문서 67개를 비교했다).
-  - 겹치면 같은 기준 디렉터리의 파일을 한 단위로 묶는다. 단위를 이름이 겹치지 않는 첫 묶음에 넣고, 없으면 새 묶음을 연다. 묶음마다 같은 플래그·캐시·한도로 mypy를 한 번 실행한다. 묶음은 16개까지이고 넘는 단위는 검사하지 않고 기록한다. 실행은 작업의 제한시간 하나를 나눠 쓴다.
-  - 같은 디렉터리를 함께 두는 것은 import 해석 때문이다. 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다. n번째 같은 이름 파일을 n번째 묶음에 두는 방식은 묶음 수가 가장 적지만, `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류를 냈다(실측). 단위끼리 서로 다른 이름으로 겹치면 가장 적은 수보다 많은 묶음을 쓸 수 있다.
-  - 나눠 실행한 작업에는 `mypy_same_name_modules_split_runs`를 남긴다. 다른 묶음에만 있는 이름의 import는 풀리지 않을 수 있고, 진단은 함께 실행한 파일에 달릴 수 있다. 검사하지 않은 파일은 `mypy_same_name_modules_not_type_checked`와 대상 속성 `same_name_files_not_type_checked`에 남기고 처리하지 않은 계획 파일로 센다.
-  - 계산이 mypy와 달라 나눈 뒤에도 중복이 나오면, 측정한 레코드 모양일 때만 뒤 파일을 빼고 그 묶음을 다시 실행한다(작업마다 4번). 그 밖이면 이전처럼 `mypy_failed`다.
-  - 한 실행의 제한시간 초과, 확정되지 않은 정리, 취소는 기존 규칙대로 작업을 끝내고 뒤의 실행은 시작하지 않는다. 처리 파일 대조도 같은 이름 계산을 쓴다.
-  - 판 번호: 규칙 팩 `codeye-python-mypy@1`의 선택(인자)은 그대로여서 올리지 않는다. 관찰 문서의 모양도 그대로다. 실행이 늘고 제약 코드와 대상 속성이 더해질 뿐이어서 스키마도 그대로다. 어댑터 판은 스텁 옆 소스를 뺀 변경([TC-1319](TESTING.md))처럼 올리지 않는다.
-  - 건너뜀 근거(A97)에서 두 코드는 거부 목록에 둔다. 묶음은 파일 이름에서 오지만, 중복으로 뺀 파일은 mypy의 오류에서 오고 그 오류가 되풀이된다는 것은 확인하지 않았다.
-- 대안:
-  - 한 파일을 `--exclude`로 뺀다: 실행은 한 번이지만 뺀 파일과 그 디렉터리의 스크립트가 검사되지 않는다. 묶음 실행은 모두 검사한다.
-  - 저장소 파일 이름을 바꾸거나 `__init__.py`를 더한다: 작업 사본을 바꾸는 일이라 입력 보호에 어긋나고, 패키지 이름이 될 수 없는 디렉터리에는 쓸 수도 없다.
-  - `--namespace-packages`만 쓴다: 2.4.1에서 이미 기본으로 켜져 있고 `--explicit-package-bases`와 함께 위 결과를 냈다. 식별자가 아닌 디렉터리에서 이름이 끊기는 것은 바뀌지 않는다.
-  - 기준 디렉터리마다 MYPYPATH를 바꿔 실행한다: 같은 이름은 여전히 한 실행에 둘이다.
-  - mypy의 오류만 읽고 매번 다시 실행한다: 오류는 첫 중복 하나만 알려 주어 실행 수가 중복 수만큼 늘고, 어느 파일이 어느 import를 읽을지 정할 수 없다. 그래서 대체 경로로만 둔다.
-  - 이전처럼 실패로 둔다: 범위의 다른 파일까지 검사받지 못한다.
-
-**A195 — 세션·다시 확인 작업이 한도로 직접 끝낸 프로세스는 그 작업이 결과에 적으면 성공의 근거로 받는다.** (기록 2026-12-19) REQ-010/022/026, NFR-008과 TC-1605~TC-1609에 대해 다음을 확정한다.
-- 배경: 직접 경로의 세션은 플랫폼이 한도(단계 제한, 메시지 시간 제한, 도구 호출 예산)로 끊어도 제출이 있으면 `time_limit`으로 받고, 작업은 `succeeded`를 돌려준다(A185·A186·A190). 그런데 워커의 일반 검사는 기록된 실행 가운데 `exited`가 아닌 것이 하나라도 있으면 성공을 `failed`/`handler_error`로 낮춘다. 한도로 끊긴 세션에는 그런 실행이 늘 있다. 플랫폼이 OpenCode 프로세스를 직접 끝냈기 때문이다. 실제 모델 실행에서 확인한 세션 작업 하나는 `exited` 셋, 단계 제한으로 끝난 `cancelled`(`context_cancelled`) 하나, 시간 제한으로 끝난 `cancelled`(`context_deadline`) 둘이었고 모두 정리가 확인됐다. 기록은 `time_limit`, 제출 3, 후보 1이었고 그 후보는 다시 확인으로 갔다. 보고서는 세션을 받음으로 셌는데(`sessions.accepted` 1, `time_limit` 1) 작업은 `failed`/`handler_error`였고 단계도 실패로 셌다. 설계가 약속한 "제출한 것은 남는다"와 작업 상태가 어긋났다.
-- 노출을 코드에서 따져 본 결과: 세 경우 모두 실제다.
-  - 시간 제한으로 끝난 세션: 첫 메시지·다시 보낸 메시지·후속이 끊기고 제출이 있다.
-  - 다시 보낸 뒤 완료한 세션: 첫 메시지가 단계 제한에 끊기고 다시 보낸 메시지가 답했다.
-  - 끊긴 단계가 있는 다시 확인: 끊긴 답하기 뒤의 비교, 끊긴 비교 뒤 답한 한도 후속, 끊겨 실패한 뒤 다시 한 실행, 실패한 실행 옆에서 다른 실행이 반박한 slot.
-  - 같은 꼴이 둘 더 있다. 공급자가 반복 실패해 감시가 끝낸 첫 메시지를 새 세션으로 다시 보낸 경우와, 버전 확인이 자기 제한시간에 끊긴 메시지다.
-- 결정:
-  - 세션 역할 호출은 자기가 한도로 끝낸 모델 프로세스(또는 버전 확인 프로세스)의 식별자를 답에 싣는다(`opencode.Reply.Stopped`). 조건은 정리가 `confirmed`이고, 상태가 `timed_out`(프로세스 타이머)이거나 `cancelled`이며 그 호출 context의 원인이 호출 자신의 기한·단계 제한·도구 호출 예산·공급자 감시인 것이다. attempt 취소처럼 호출자의 context가 끝낸 프로세스와 원문 읽기 실패로 끝낸 프로세스는 싣지 않는다. 원문 읽기 실패는 한도가 아니라 플랫폼의 실패이고 세션은 그 이유로 실패한다.
-  - 세션·다시 확인 작업은 모든 메시지의 식별자를 모은다(`roleStage.stopped`). 결과가 성공일 때(`completed`·`time_limit` 세션, `supported`·`refuted`·`inconclusive` slot)만 작업 결과에 적는다(`analysis.TaskResult.StoppedAtLimit`). 그 메시지들은 모두 끝난 이유와 함께 기록의 호출로 남고 결과 판단에 들어갔기 때문이다. 실패·취소·복구 필요인 작업은 아무것도 적지 않는다.
-  - 워커의 검사(`executionsSupportSuccess`)는 실행마다 이전 규칙을 그대로 적용한다. 다만 적힌 식별자(PID와 시작 시각이 모두 같음)의 실행이 `cancelled`나 `timed_out`이고, 정리가 `confirmed`이고, stdout이 잘리거나 불완전하지 않으면 받는다(`analysis.LimitStopped`). 적히지 않은 프로세스, 다른 방식으로 끝난 프로세스(신호로 스스로 죽음, 시작 실패, 거부), 정리가 불확실한 프로세스, 잘린 stdout은 예전처럼 성공을 막는다. 이렇게 하는 handler는 세션과 다시 확인뿐이다.
-  - 결과 manifest의 실행에 선택 필드 `stopped_at_limit`(`true`만 쓴다)을 둔다. 워커가 같은 규칙으로 받은 실행에만 붙는다. manifest 검증은 성공한 작업에 `exited`가 아닌 실행이 있으면 이 표시를 요구하고, 이 표시는 `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 허용한다. 보고서 builder는 같은 검증으로 manifest를 읽는다. 표시가 없는 manifest는 이전과 같다.
-  - 호환: 이전 controller의 보고서 builder는 결과 manifest를 엄격히 읽어 `stopped_at_limit`을 모르고, 성공한 작업의 `cancelled` 실행도 거절한다. 그러면 그 attempt의 manifest 전체가 거절된다. 그래서 controller가 작업에 표지 `limit_stops: true`를 실을 때만(에이전트가 그대로 넘긴다) 워커가 `StoppedAtLimit`을 따른다. 표지가 없으면 워커는 그것을 지우고 이전처럼 그 작업을 `handler_error`로 끝내며 표시도 쓰지 않는다(`repository_settings`·`tool_settings`와 같은 방식, A114·A143). 표지는 분석 환경 digest의 작업 필드에 든다.
-  - 판 번호: 결과 manifest의 `schema_version`(0.1)은 그대로다. 필드는 선택이고 이전 manifest는 그대로 읽히기 때문이다. 보고서 스키마와 생성기 번호도 그대로다. 보고서의 실행 목록은 이 표시를 옮기지 않고, 세션 수·단계 상태·AI 검토 상태는 이제 같은 작업 상태에서 나온다.
-- 대안:
-  - 검사가 `context_cancelled`·`context_deadline`을 모두 받는다: 어떤 handler든 한도 아닌 취소를 성공으로 바꿀 수 있어 검사가 전부 약해진다.
-  - 세션이 끊긴 실행을 기록에서 뺀다(`unreported`도 쓰지 않음): 실행 기록은 워커가 직접 남기고 handler가 지울 수 없다. 지우면 정리 확인의 근거도 사라진다.
-  - 작업 제약 코드 하나로 "한도로 끊긴 실행이 있다"고만 적는다: 어느 실행인지 말하지 않아, 같은 작업의 다른 원인으로 끝난 실행까지 덮는다.
-  - 보고서가 직접 경로 세션 수를 기록 대신 작업 상태로 센다: 워커의 다시 확인은 세션 기록으로 후보를 고르므로, 보고서만 바꾸면 모든 다시 확인 slot이 계보 불일치로 버려진다. 이 결정 뒤에는 이 경우의 기록과 작업 상태가 같다. 남는 어긋남은 검사가 세션이 설명하지 않은 이유(적지 않은 정지, 잘린 stdout)로 성공을 막을 때뿐이다. 그때 작업 목록은 실패를, 세션 목록은 기록의 결과를 보인다. 이 경우를 고치는 것은 다시 확인의 후보 선택까지 함께 바꿀 때 한다.
-- 결과: 한도로 끝난 세션과 다시 확인은 기록이 말하는 대로 `succeeded`이고 제약(`session_time_limit`, `session_step_cut`, `recheck_step_cut` 등)을 그대로 남긴다. 결과 manifest에서 그 실행은 `cancelled`·`timed_out`로 보이고 `stopped_at_limit`이 붙는다.
