@@ -19,7 +19,7 @@ import (
 )
 
 // staticChoice is the direct path with the static recheck on (the default).
-var staticChoice = opencode.PathChoice{Setting: opencode.ReviewPathDirect, Path: opencode.ReviewPathDirect, Reason: opencode.PathConfigured, RecheckStatic: true}
+var staticChoice = opencode.PathChoice{Setting: opencode.ReviewPathDirect, Path: opencode.ReviewPathDirect, Reason: opencode.ReasonPathConfigured, RecheckStatic: true}
 
 // vetRows are n synthetic go vet observations on gateway.go, one row each
 // (another line or message), alternating two rules.

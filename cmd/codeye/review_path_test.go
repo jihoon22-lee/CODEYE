@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,11 +16,11 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
-// TC-1544: the review path reaches the attempt's caller from the agent's
-// flag (the hello) and from the service configuration; excerpt, the
-// default, adds no flag, no hello field and no configuration JSON; auto
-// reads the executable's release once, outside the plan, and the copy's
-// recorded release when the copy runs.
+// TC-1544, TC-1577: the review path reaches the attempt's caller from the
+// agent's flag (the hello) and from the service configuration; auto, the
+// default, adds no flag, no hello field and no configuration JSON, and
+// reads the executable's release once, outside the plan; an explicit
+// excerpt is passed on and kept.
 func TestReviewPathReachesTheCaller(t *testing.T) {
 	dir := t.TempDir()
 	saved := readOpenCodeVersions
@@ -37,19 +38,28 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	if workerModel(base).ReviewPath != "" || checkHelloOptions(base) != nil {
 		t.Fatal("the default hello")
 	}
-	for _, bad := range []string{"excerpt", "both"} {
+	// An older supervisor's explicit "auto" reads as the default.
+	older := *base
+	older.ModelReviewPath = opencode.ReviewPathAuto
+	if checkHelloOptions(&older) != nil || workerModel(&older).ReviewPath != "" {
+		t.Fatal("an explicit auto in the hello")
+	}
+	for _, bad := range []string{"sideways", "both"} {
 		h := *base
 		h.ModelReviewPath = bad
 		if checkHelloOptions(&h) == nil {
 			t.Fatalf("hello review path %q accepted", bad)
 		}
 	}
-	h := *base
-	h.ModelReviewPath = opencode.ReviewPathAuto
-	caller := &instanceModelCaller{static: workerModel(&h)}
+	caller := &instanceModelCaller{static: workerModel(base)}
 	caller.prepareAttempt(filepath.Join(dir, "a1"))
-	if got := caller.ReviewPath(filepath.Join(dir, "a1")); !got.Direct() || got.Reason != opencode.PathToolsVerified {
-		t.Fatalf("auto on 2.4.5: %+v", got)
+	if got := caller.ReviewPath(filepath.Join(dir, "a1")); !got.Direct() || got.Reason != opencode.ReasonPathToolsVerified {
+		t.Fatalf("the default on 2.4.5: %+v", got)
+	}
+	excerpt := *base
+	excerpt.ModelReviewPath = opencode.ReviewPathExcerpt
+	if checkHelloOptions(&excerpt) != nil || opencode.DirectReviewChoice(workerModel(&excerpt), "2.4.5").Direct() {
+		t.Fatal("an explicit excerpt in the hello")
 	}
 	// The recheck's sessions open on the same caller (role recheck); an
 	// unknown role is refused.
@@ -94,17 +104,24 @@ func TestReviewPathReachesTheCaller(t *testing.T) {
 	if got := svc.ReviewPath(filepath.Join(dir, "s2")); got.Direct() {
 		t.Fatalf("service excerpt: %+v", got)
 	}
+	// Without the key (a configuration from before the default changed):
+	// auto, here on a relay file that cannot be read.
+	write(``)
+	svc.prepareAttempt(filepath.Join(dir, "s2b"))
+	if got := svc.ReviewPath(filepath.Join(dir, "s2b")); got.Setting != opencode.ReviewPathAuto || got.Direct() || got.Reason != opencode.ReasonPathToolsNotVerified {
+		t.Fatalf("service without the key: %+v", got)
+	}
 	write(`,"review_path":"sideways"`)
 	if _, err := instance.LoadForStateDir(service, knownTools(), state); err == nil || !strings.Contains(err.Error(), "review_path") {
 		t.Fatalf("an unknown review path loaded: %v", err)
 	}
-	// The agent's flags: none for excerpt.
+	// The agent's flags: none for auto, the default.
 	m := &instance.ResolvedModel{OpenCode: "/opt/opencode", ID: "openai/gpt-x", Timeout: opencode.DefaultTimeout}
 	if slices.Contains(resolvedModelArgs(m), "--model-review-path") {
-		t.Fatal("excerpt passes a flag")
+		t.Fatal("the default passes a flag")
 	}
-	m.ReviewPath = opencode.ReviewPathAuto
-	if args := strings.Join(resolvedModelArgs(m), " "); !strings.Contains(args, "--model-review-path auto") {
+	m.ReviewPath = opencode.ReviewPathExcerpt
+	if args := strings.Join(resolvedModelArgs(m), " "); !strings.Contains(args, "--model-review-path excerpt") {
 		t.Fatalf("args %s", args)
 	}
 	// The static recheck (docs/REVIEW.md#정적-분석-결과-다시-확인): on by
@@ -140,4 +157,65 @@ func svcChoice(t *testing.T, svc *instanceModelCaller, dir, attempt string, writ
 	write(extra)
 	svc.prepareAttempt(filepath.Join(dir, attempt))
 	return svc.ReviewPath(filepath.Join(dir, attempt))
+}
+
+// TC-1578: the common setup takes the direct path by default. A service
+// configuration without review_path, a model of an OpenCode 2.x
+// configuration file whose provider package was verified, the managed
+// login and the service's kept copy of OpenCode at 2.4.5: auto reads the
+// release of the copy the calls run (not of the configured executable) and
+// chooses the direct path.
+func TestDefaultReviewPathOnTheKeptCopy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-in")
+	}
+	instance.CopyLauncherScripts = true
+	t.Cleanup(func() { instance.CopyLauncherScripts = false })
+	base := t.TempDir()
+	state, service := filepath.Join(base, "state"), filepath.Join(base, "service.json")
+	source := filepath.Join(base, "bin", "opencode")
+	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("#!/bin/sh\necho 'opencode v2.4.5'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	native := filepath.Join(base, "opencode.json")
+	body := `{"$schema":"https://opencode.ai/config.json","lsp":true,"mcp":{},"providers":{"local":{"name":"Local AI","package":"@ai-sdk/openai-compatible",` +
+		`"settings":{"baseURL":"http://127.0.0.1:9000/v1","apiKey":"placeholder"},"compatibility":{"streamUsage":true},` +
+		`"models":{"Local LLM":{"name":"Local LLM","limit":{"context":131072,"output":16384}}}}}}`
+	if err := os.WriteFile(native, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := fmt.Sprintf(`{"schema_version":"0.1","state_dir":%q,"database":{"mode":"external"},"agent":{"model":{"config_file":%q,"name":"local/Local LLM","opencode":%q}}}`, state, native, source)
+	if err := os.WriteFile(service, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := instance.TakeOpenCodeCopy(t.Context(), instance.Layout{Root: state}, source)
+	if err != nil || rec.Version != "2.4.5" {
+		t.Fatalf("copy %+v: %v", rec, err)
+	}
+	// The configured executable answers another release: the choice must
+	// not read it while the copy runs.
+	saved := readOpenCodeVersions
+	t.Cleanup(func() { readOpenCodeVersions = saved })
+	readOpenCodeVersions = func(_ context.Context, paths []string) []instance.FoundOpenCode {
+		return []instance.FoundOpenCode{{Path: paths[0], Version: "1.19.6"}}
+	}
+	worker := &instanceModelCaller{settings: localModelSettings(service, state, instance.ModelEnv{Home: filepath.Join(base, "home")})}
+	scratch := filepath.Join(base, "attempt")
+	worker.prepareAttempt(scratch)
+	if got := worker.checked(scratch); got.Executable != rec.Path || got.CopyUnused {
+		t.Fatalf("the copy does not run: %+v", got)
+	}
+	got := worker.ReviewPath(scratch)
+	if !got.Direct() || got.Setting != opencode.ReviewPathAuto || got.Reason != opencode.ReasonPathToolsVerified || !got.RecheckStatic || worker.version != "2.4.5" {
+		t.Fatalf("default on the kept 2.4.5 copy: %+v (release %q)", got, worker.version)
+	}
+	if got.ForRun(true).Reason != opencode.ReasonPathPullRequest {
+		t.Fatal("a pull request's run took the direct path")
+	}
 }

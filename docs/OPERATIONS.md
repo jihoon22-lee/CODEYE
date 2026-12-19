@@ -321,6 +321,8 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 호출 수와 비용은 같고 같은 비용을 더 짧은 시간에 쓴다.
   - 공급자 사용량 제한(HTTP 429)에 걸리면 낮춘다.
   - `relay_file`을 쓰면 1로 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)).
+- **검토 경로.** `review_path`는 `auto`(기본, 키가 없을 때도), `excerpt`, `direct`이고 `excerpt`·`direct`만 에이전트의 `--model-review-path`로 간다. `recheck_static_off: true`는 직접 경로의 정적 분석 결과 다시 확인을 끄고 `--model-recheck-static-off`로 간다. 전의 발췌 검토로 돌아가려면 `review_path: excerpt`를 넣는다([검토 경로](REVIEW.md#검토-경로), [v0.2.6에서 올릴 때](#v026에서-올릴-때)).
+  - 직접 경로가 쓰는 설정은 모델, 모델 전체의 `effort`, `review_parallel`, `recheck_static_off`다. `review_max_calls`, `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`, `explore`·`explore_budget`, 비교 후보 옵션은 발췌 경로에만 쓰인다. 직접 경로의 시간은 메시지마다 정해져 있고, 모델이 한 단계를 5분 안에 끝내지 못하면 끊는 [단계 제한](REVIEW.md#세션-호출)도 운영자 설정이 아니다([직접 경로에 닿는 설정](REVIEW.md#검토-경로)).
 - **effort와 역할.** `effort`는 검토 호출의 추론 effort 기본값이다. `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`다. 둘은 `--model-effort`·`--model-roles`로 간다.
   - Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이다.
   - 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
@@ -352,7 +354,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 직접 읽기(`agent.model.explore`)는 설정 파일의 모델도 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 쓸 수 있다. 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 `model_settings_invalid`다.
   - 모델이 도구 호출을 하지 못하는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보이고(`--json`의 `explore_check`) 확인은 서비스 시작을 막지 않는다.
   - 서비스 설정을 바꾸기 전에는 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델 --explore`로 켜 본다([A125](DECISIONS.md)).
-  - 검토 경로(`agent.model.review_path`)는 `excerpt`(기본, 지금의 검토), `direct`(직접 검토 세션), `auto`(세션이 도구를 쓸 수 있는 노드에서만 직접)다. 직접 경로는 기본으로 꺼져 있다. 켜면 그 결과가 보고서에 보인다([직접 검토](REPORT.md#직접-검토)). 바꾼 값은 다음 분석부터 쓴다. `auto`는 OpenCode 판을 워커당 한 번 읽는다([검토 경로](REVIEW.md#검토-경로)).
+  - 검토 경로(`agent.model.review_path`)는 `auto`(기본), `excerpt`(발췌 검토), `direct`(직접 검토 세션)다. 키가 없으면 `auto`다. `auto`는 OpenCode 2.x이고 도구 호출을 확인한 공급자인 노드에서 직접 경로로, 그 밖과 PR 실행은 발췌 경로로 검토하고 그 이유를 기록과 보고서에 남긴다. 바꾼 값은 다음 분석부터 쓴다. `auto`는 실제로 호출하는 OpenCode(서비스 사본이면 사본)의 판을 워커당 한 번 읽는다([검토 경로](REVIEW.md#검토-경로)).
   - 직접 경로는 보고서가 먼저 보여 줄 정적 분석 결과도 기본으로 다시 확인한다. `agent.model.recheck_static_off: true`로 끈다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
 - **OpenCode 2.x로 넣은 키.** 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않는다.
   - 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다.
@@ -863,7 +865,7 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 
 ### v0.2.6에서 올릴 때
 
-v0.2.6에서 v0.2.7로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+v0.2.6에서 v0.2.7로 올릴 때 확인할 것이다.
 
 | | v0.2.6 | v0.2.7 |
 |---|---|---|
@@ -871,17 +873,17 @@ v0.2.6에서 v0.2.7로 올릴 때 확인할 것이다. 기능마다 자세한 �
 | 보고서 생성기 | 38 | 41 |
 | 검토 지침 | 2.15.0 | 2.16.0 |
 
-v0.2.6보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다.
+- **적용할 migration이 없다.** 저장된 생성기 38 이하 리비전은 그대로 열린다. `codeye upgrade`가 올리기 전에 모두 열어 본다.
+- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 세션이 한도로 끝낸 프로세스를 성공으로 받는 규칙은 controller가 작업에 `limit_stops`를 실을 때만 쓴다([A195](DECISIONS.md)).
+- **되돌릴 때.** 실행 파일만 v0.2.6으로 되돌릴 수 있다. v0.2.6 실행 파일은 생성기 39~41 리비전과 결과 manifest의 `stopped_at_limit`을 모른다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
 
-- **적용할 migration이 없다.** 두 판의 migration 번호가 같다.
-- **보고서 생성기가 41이 된다.** AI 검토를 요청하지 않은 실행은 요청한 것이 모두 성공하면 `completed`다([A181](DECISIONS.md), 생성기 39). 직접 검토의 결과를 싣는다(생성기 40·41, [A187](DECISIONS.md)·[A188](DECISIONS.md)). 저장된 생성기 38 이하 리비전은 그대로 열린다. 올리기 전에 `codeye report verify`로 확인한다(`codeye upgrade`도 같은 확인을 한다).
-- **기본 검토는 그대로다.** 검토 경로의 기본은 발췌 검토(`excerpt`)다. 직접 검토는 `agent.model.review_path: direct`로 켠다([검토 경로](REVIEW.md#검토-경로)). 이 경로는 답을 끝내는 모델로 제품 안에서 재지 않았다([평가 결과](EVALUATION-RESULTS.md#v027-목표의-측정2026-12-19)).
-- **기본 목록이 짧아질 수 있다.** Opengrep 팩의 결과([A192](DECISIONS.md))와 이름이 테스트 지원 파일인 파일의 결과([A193](DECISIONS.md))가 참고로 간다. 아무것도 지우지 않는다.
-- **Go toolchain.** 모듈이 노드의 Go보다 높은 Go를 요구하면 노드의 Go 모듈 캐시에 있는 toolchain을 확인해 쓴다. 캐시에 없으면 전처럼 `toolchain_unavailable`이다. CODEYE는 toolchain을 내려받지 않는다([A191](DECISIONS.md), [Go 공통 환경과 빌드 문맥](ANALYZERS.md#go-공통-환경과-빌드-문맥)).
-- **OpenCode 2.6.3.** 시험한 판에 들었다. 이 판으로 한 검토에 `opencode_version_untested`가 남지 않는다([A182](DECISIONS.md)).
-- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 세션이 한도로 끝낸 프로세스를 성공의 근거로 받는 규칙은 controller가 작업에 `limit_stops`를 실을 때만 쓴다. 이전 controller나 이전 노드와 섞이면 전처럼 그 작업이 실패로 끝난다([A195](DECISIONS.md)). 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
-- **되돌릴 때.** migration 번호가 같아 실행 파일만 v0.2.6으로 되돌릴 수 있다. v0.2.6 실행 파일은 생성기 39~41 리비전과 결과 manifest의 `stopped_at_limit`을 모른다. 그런 기록을 여는지는 확인하지 않았다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
-- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라진다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+- **AI 검토의 기본 경로가 직접 검토가 된다.** 설정에 `agent.model.review_path`가 없으면 `auto`로 읽는다. OpenCode 2.x이고 도구 호출을 확인한 공급자(OpenCode 설정 파일의 모델이면 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`)인 노드에서는 모델이 코드를 직접 읽는 세션으로 검토하고, 찾은 결과마다 두 번 따로 다시 확인한다([검토 경로](REVIEW.md#검토-경로)). 판은 서비스가 실제로 부르는 OpenCode(서비스 사본이면 사본)의 판이다. 설정 파일은 고치지 않아도 된다. 올린 뒤 첫 분석부터 조건이 맞으면 직접 검토 경로를 쓴다.
+- **PR 실행과 조건이 맞지 않는 노드는 전처럼 발췌 검토다.** 그 이유(`review_path_pull_request`, `review_path_opencode_unsupported` 등)가 기록과 보고서에 남는다. 모델이 없으면 전처럼 AI 검토 없이 끝난다.
+- **실행이 길어진다.** 세션은 하나에 40분(마무리 후속 10분 별도)까지이고 6개까지 `review_parallel`(기본 4)만큼 함께 돈다. 그 뒤의 다시 확인은 후보와 정적 분석 결과마다 두 번 따로 하고(실행 하나에 질문 10분, 답하기와 비교 15분, 후속마다 10분까지), 단계 시작 뒤 4시간 안에 시작한 것만 한다. 모델이 느리면 AI 검토만으로 한 실행이 몇 시간 걸릴 수 있다. 모델이 한 단계를 5분 안에 끝내지 못하면 그 단계를 끊는다([단계 제한](REVIEW.md#세션-호출), 운영자 설정 아님).
+- **발췌 경로의 한도 설정은 직접 경로에 닿지 않는다.** `review_max_calls`(호출 상한), `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`의 역할별 값, `explore`·`explore_budget`은 직접 경로의 세션과 다시 확인에 쓰이지 않는다. 모델과 모델 전체의 `effort`, `review_parallel`은 쓰인다. 호출 수로 비용을 묶어 두었다면 직접 경로에서는 그 상한이 걸리지 않는다는 점을 확인한다.
+- **보고서가 먼저 보여 줄 정적 분석 결과도 다시 확인한다.** 직접 경로에서만이다. `agent.model.recheck_static_off: true`로 끈다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
+- **되돌리려면** 설정에 `agent.model.review_path: excerpt`를 넣고 서비스를 다시 시작한다. 다음 분석부터 전의 발췌 검토로 돈다.
+- **올리는 중에 돌던 실행.** 실행은 계획한 경로로 끝난다. 이전 판이 발췌 경로로 계획한 실행은 업그레이드 뒤에 이어져도 발췌 검토로 끝나고 기록에 `review_path_changed`를 남긴다.
 
 ### v0.2.5에서 올릴 때
 
