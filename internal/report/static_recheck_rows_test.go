@@ -9,6 +9,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/opengrep"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -131,5 +132,41 @@ func TestStaticRowsLeaveOutSecretsAndSuppressed(t *testing.T) {
 	// A file whose bytes differ from the manifest is not a row.
 	if rows := StaticRowsShownFirst(d, StaticRecheckInput{TaskKey: "staticcheck", Succeeded: true}); len(rows) != 0 {
 		t.Fatalf("unverified rows %+v", rows)
+	}
+}
+
+// TC-1594: an Opengrep row is not shown first, so it is not a row the worker
+// rechecks: the shared function leaves it out, while the same document read
+// as another analyzer's still has its rows.
+func TestStaticRowsLeaveOutOpengrep(t *testing.T) {
+	sc := staticcheckTask(t)
+	f := analyzerFixture(t, nil, sc)
+	var body []byte
+	for _, a := range f.in.Artifacts {
+		if a.Role == "observations" {
+			body = f.in.Bodies[a.ID]
+		}
+	}
+	var m source.Manifest
+	_ = json.Unmarshal(f.in.SourceManifest, &m)
+	lookup := func(p string) (string, bool) {
+		for _, e := range m.Entries {
+			if e.Path == p {
+				return e.SHA256, true
+			}
+		}
+		return "", false
+	}
+	d, err := obsdoc.Decode(body, obsdoc.Expect{TaskKey: "staticcheck", Snapshot: f.in.Snapshot.ManifestDigest, Lookup: lookup})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := StaticRecheckInput{TaskKey: "staticcheck", Lookup: lookup, Succeeded: true}
+	if len(StaticRowsShownFirst(d, in)) == 0 {
+		t.Fatal("no rows to compare")
+	}
+	d.Analyzer.ID = opengrep.AnalyzerID
+	if rows := StaticRowsShownFirst(d, in); len(rows) != 0 {
+		t.Fatalf("opengrep rows %+v", rows)
 	}
 }
