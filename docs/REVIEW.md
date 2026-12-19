@@ -1126,7 +1126,11 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 ### 범위 산출물과 모델 기록
 
 - 범위 산출물의 media type은 `application/vnd.codeye.review-scope+json`이고 현재 스키마는 0.3이다.
-  - `overview`에는 수락된 조사에 들어간 파일, `slices[].files`에는 시작 줄·줄 수·실제 JSON 바이트 수를 가진 예정 범위, `excluded`에는 보류 및 읽기 불가 파일, `unplanned`와 `omitted`에는 배정하지 못한 파일과 줄을 기록한다.
+  - 범위 산출물이 기록하는 것은 다음과 같다.
+    - `overview`: 수락된 조사에 들어간 파일
+    - `slices[].files`: 시작 줄·줄 수·실제 JSON 바이트 수를 가진 예정 범위
+    - `excluded`: 보류 및 읽기 불가 파일
+    - `unplanned`와 `omitted`: 배정하지 못한 파일과 줄
   - 파일은 계획에 있지만 overview가 보내지 못했으면 `overview_not_sent`, slot이 남지 않았으면 계획 밖으로 센다.
   - 같은 파일의 이어지는 줄은 여러 slot에 들어갈 수 있다.
   - 0.1과 0.2 범위 산출물도 읽는다.
@@ -1160,8 +1164,17 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 ### 단서 형식
 
 - 조사 요청에 `scope.lead_limit`(3)이 있을 때만 단서를 받는다. 요청을 다 맞춘 뒤 자리가 남을 때만 붙이므로 발췌·문서·메모를 밀어내지 않는다. 요청이 범위를 모두 담았으면 단서를 묻지 않는다.
-- 단서의 계약 문장은 단서를 받는 요청의 역할 계약 끝에만 붙는다. 단서가 판정이 아니며 보낸 코드로 판단할 수 있으면 후보로 쓴다는 문장, 찾을 수 있는 식별자와 찾을 수 없는 식별자를 말하는 문장도 그 안에 있다. 조사 지침(`investigate.md`)에는 단서 문장이 없으므로 단서를 받지 않는 요청의 지시문은 단서가 생기기 전과 같다(`TestGoReviewInputsUnchanged`). 팩 digest는 `pack.yaml`(버전, 역할 목록)을 함께 덮으므로 바뀐다.
-- 단서 하나는 `need`(`definition`: 인용한 줄에서 부르는 함수의 정의, `callers`: 인용한 줄에 선언된 함수를 부르는 곳), `evidence_id`(보낸 코드의 줄 범위 인용), `symbol`(식별자 하나), `suspicion`(서술 필드 한도), `candidate`(가리키는 후보의 1부터 센 위치, 필수)다. 단서는 늘 조사의 후보 하나가 기대는 확인하지 못한 전제를 따른다. 가리키는 후보가 없거나 남지 않은 단서는 뺀다.
+- 단서의 계약 문장은 단서를 받는 요청의 역할 계약 끝에만 붙는다.
+  - 단서가 판정이 아니며 보낸 코드로 판단할 수 있으면 후보로 쓴다는 문장, 찾을 수 있는 식별자와 찾을 수 없는 식별자를 말하는 문장도 그 안에 있다.
+  - 조사 지침(`investigate.md`)에는 단서 문장이 없다. 그래서 단서를 받지 않는 요청의 지시문에는 단서에 관한 글이 없다(`TestGoReviewInputsUnchanged`).
+  - 팩 digest는 `pack.yaml`(버전, 역할 목록)을 함께 덮는다.
+- 단서 하나의 필드는 다음과 같다.
+  - `need`: `definition`은 인용한 줄에서 부르는 함수의 정의, `callers`는 인용한 줄에 선언된 함수를 부르는 곳이다.
+  - `evidence_id`: 보낸 코드의 줄 범위 인용
+  - `symbol`: 식별자 하나
+  - `suspicion`: 서술 필드 한도
+  - `candidate`: 가리키는 후보의 1부터 센 위치, 필수
+- 단서는 늘 조사의 후보 하나가 기대는 확인하지 못한 전제를 따른다. 가리키는 후보가 없거나 남지 않은 단서는 뺀다.
 - 찾을 수 있는 식별자는 프로젝트의 함수, 소스가 수신 타입을 정한 프로젝트 타입의 메서드, 프로젝트 package로 가는 package 한정 호출이다. 표준 라이브러리, 외부 모듈, 인터페이스나 타입을 정할 수 없는 값을 통한 호출은 찾지 못한다. 계약 문장이 이 범위를 그대로 말한다.
 - 단서는 강점처럼 선택 항목이다. 형식이 틀리거나, 후보를 가리키지 않거나, 개수를 넘으면 그 단서만 빼고(`review_lead_omitted`) 형식 복구에서 다시 묻지 않는다. 조사의 후보와 수락에는 영향이 없다.
 
@@ -1171,12 +1184,21 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 - **선언 안의 줄과 호출 줄을 인용한 호출부 단서.**
   - 인용한 줄이 그 함수의 선언 안(본문 줄)이면 식별자가 그 줄에 없어도 그 함수의 호출부를 찾는다.
-  - 인용한 줄이 그 식별자를 부르지만 선언하지 않으면(선언은 다른 곳) 정의 단서로 읽어 선언을 찾는다. 이때 단서의 `need`는 모델이 쓴 `callers` 그대로다. 찾은 목표가 모두 정의(`origin: context`)인 것이 그 표시다(`record.Lead.EffectiveNeed`, 후속 조사 요청의 `need`는 `definition`).
+  - 인용한 줄이 그 식별자를 부르지만 선언하지 않으면(선언은 다른 곳) 정의 단서로 읽어 선언을 찾는다.
+    - 이때 단서의 `need`는 모델이 쓴 `callers` 그대로다. 찾은 목표가 모두 정의(`origin: context`)인 것이 그 표시다.
+    - `record.Lead.EffectiveNeed`가 이를 정하고, 후속 조사 요청의 `need`는 `definition`이다.
   - 부르지도 선언하지도 않는 줄은 모델의 오류로 `lead_symbol_not_at_anchor`다.
   - Go는 선언의 줄 범위가 인용한 줄과 겹치는 함수를 찾는다. 다른 언어는 연결된 호출의 대상 선언이 인용한 줄과 겹치는 것으로 찾는다.
   - 한계: C·C++처럼 호출이 헤더 원형에 묶이는 언어에서는 선언 본문 줄을 인용한 호출부 단서를 찾지 못한다. 호출부를 못 찾은 비Go 단서는 식별자가 줄에 없으면 `lead_symbol_not_at_anchor`로 남는다.
-- 호출부 단서의 읽기는 그 식별자를 온전한 단어로 가진 파일을 먼저 읽는다. 단서 읽기가 파일을 읽기 전에 후보 파일의 바이트를 검토의 비밀값 선별을 거쳐 한 번 훑으며(스캔의 파일 수·바이트 한도와 따로, 8 MiB까지), 보류된 파일은 읽지 않는다. 그 이름이 든 파일 다음에 나머지가 검토 순서로 온다(import 별칭으로 부르는 호출은 이름이 없다). 읽기 한도(`lead_scan_limit`)는 그 이름이 든 파일이 읽히지 않고 남았을 때만 이유가 된다. Go 함수의 같은 package 호출부는 이름이 없는 파일을 읽지 않는다(메서드는 수신자 타입이 다른 파일에 있을 수 있어 모두 읽는다).
-- 호출부 단서에서 `lead_secret_withheld`는 호출부를 찾지 못했고, 호출부로 읽으려던 보류 파일 가운데 바이트에 그 이름이 든 것이 있을 때만이다. 이름이 없는 보류 파일은 이유가 아니다. 보류 파일은 이름 검색에만 쓰고 보내거나 토큰으로 나누지 않으며([닫힌 세계](../internal/worker/review/leads_world.go)와 같다), 바이트를 읽지 못하면 호출부가 있을 수 있는 것으로 본다. 호출부를 찾았으면 그대로 돌려주고 보류 파일 수는 기록하지 않는다(한계).
+- 호출부 단서의 읽기는 그 식별자를 온전한 단어로 가진 파일을 먼저 읽는다.
+  - 읽기 전에 후보 파일의 바이트를 검토의 비밀값 선별을 거쳐 한 번 훑는다. 이 훑기는 스캔의 파일 수·바이트 한도와 따로 8 MiB까지다. 보류된 파일은 읽지 않는다.
+  - 그 이름이 든 파일 다음에 나머지가 검토 순서로 온다. import 별칭으로 부르는 호출은 이름이 없기 때문이다.
+  - 읽기 한도(`lead_scan_limit`)는 그 이름이 든 파일이 읽히지 않고 남았을 때만 이유가 된다.
+  - Go 함수의 같은 package 호출부는 이름이 없는 파일을 읽지 않는다. 메서드는 수신자 타입이 다른 파일에 있을 수 있어 모두 읽는다.
+- 호출부 단서에서 `lead_secret_withheld`는 호출부를 찾지 못했고, 호출부로 읽으려던 보류 파일 가운데 바이트에 그 이름이 든 것이 있을 때만이다.
+  - 이름이 없는 보류 파일은 이유가 아니다.
+  - 보류 파일은 이름 검색에만 쓰고 보내거나 토큰으로 나누지 않는다([닫힌 세계](../internal/worker/review/leads_world.go)와 같다). 바이트를 읽지 못하면 호출부가 있을 수 있는 것으로 본다.
+  - 호출부를 찾았으면 그대로 돌려주고 보류 파일 수는 기록하지 않는다(한계).
 - 호출부 단서는 `.jsx`·`.tsx` 파일의 호출부와 앵커도 읽는다. 단서 읽기 안에서만 JSX를 읽는 토큰으로 호출 연결을 만들므로 계약·문서 대조의 호출 연결은 그대로다.
 - Go·Java의 정의 단서와 호출부 단서는 기존 소스 해석기(호출 연결)로, Python·JavaScript·TypeScript·Rust·C·C++의 정의 단서는 단서 전용의 언어별 이름 찾기로 찾는다([A78](DECISIONS.md)).
 - 단서 전용 읽기는 호출 연결을 바꾸지 않으므로 호출 연결을 쓰는 다른 요청(계약 대조, 문서 대조)은 그대로다.
@@ -1195,11 +1217,16 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 - **Python·JavaScript·TypeScript.** 인용한 줄의 호출(그 이름, 또는 import가 그 이름에 묶은 지역 이름)은 파일의 이름 범위가 정하는 곳에 묶는다.
   - 호출을 둘러싼 범위의 바인딩(매개변수와 구조 분해 매개변수, 지역 변수, 중첩 함수, comprehension·lambda·catch 변수, 호출이 든 클래스 본문의 속성, 이름 있는 함수 식의 이름)은 프로젝트 함수가 아니다.
-    - Python의 대상은 tuple·list 묶음 안에 있어도 대상이다(`for i, (k, f) in`, `(a, f) = `, `[a, f] = `, `with … as (a, f)`, comprehension의 `for (k, f) in`, 중첩과 `*f` 포함).
-    - 인자나 첨자 안의 묶음(`print((x, f))`, `t[(x, f)]`)은 읽기다.
-  - JavaScript·TypeScript의 `(…)`는 그 `)` 뒤에 본문(`{`, 반환 형식 뒤의 `{`나 `=>`)이나 `=>`가 오면 앞에 무엇이 있든(형식 매개변수, private·computed 이름, decorator) 매개변수 목록이다.
+    - Python의 대상은 tuple·list 묶음 안에 있어도 대상이다. 중첩과 `*f`도 같다. 예:
+      - `for i, (k, f) in`, comprehension의 `for (k, f) in`
+      - `(a, f) = `, `[a, f] = `
+      - `with … as (a, f)`
+    - 인자나 첨자 안의 묶음은 읽기다. 예: `print((x, f))`, `t[(x, f)]`
+  - JavaScript·TypeScript의 `(…)`는 그 `)` 뒤에 본문이나 `=>`가 오면 매개변수 목록이다.
+    - 본문은 `{`, 또는 반환 형식 뒤의 `{`나 `=>`다.
+    - 앞에 무엇이 있든 같다. 형식 매개변수, private·computed 이름, decorator가 있어도 그렇다.
     - `if`·`while`·`for`(`for await`)·`with`·`switch`의 조건은 매개변수 목록이 아니다.
-    - 그래서 `name(…) {`, `name<T>(…) {`, `name(…): T {` 꼴의 멤버 머리는 그 이름의 호출이 아니다.
+    - 그래서 다음 꼴의 멤버 머리는 그 이름의 호출이 아니다: `name(…) {`, `name<T>(…) {`, `name(…): T {`
   - 모듈 수준에서는 그 이름의 선언 하나(`def`, `function` 선언, 함수나 화살표 함수를 담은 `const`·`let`·`var`. export 여부와 관계없다)가 정의이고, import 바인딩 하나는 그 지정자가 가리키는 모듈로 따라간다(재-export와 `export { a as b }`를 거쳐 모듈 넷까지).
   - `var`와 블록 안의 `function` 선언은 둘러싼 함수(없으면 모듈)의 바인딩이고, 이름 있는 함수 식과 클래스 식의 이름은 그 본문 안에서만 보인다.
   - 모듈 수준 바인딩이 둘이거나(모듈 수준 블록 안의 `var`·`function` 선언과 Python 모듈 수준의 묶음 대상 포함) 어디서든 그 이름에 대입하면 `lead_ambiguous`다.
@@ -1226,42 +1253,80 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 형식 매개변수인지 보려고 `<` 하나가 읽는 앞쪽은 2 KiB까지다.
     - `)`가 그보다 먼 `<T>(…)`는 JSX로 읽혀 더 읽지 못하므로 그 파일도 읽지 않는다.
     - 그래서 `<`가 많은 파일도 길이에 비례하는 시간에 읽는다(TC-348).
-- **메서드 호출(`this`·`self`·클래스 이름).** 인용한 줄의 `this.m(…)`·`this.#m(…)`·`self.m(…)`·`Class.m(…)`은 실행 때 그 이름에 답할 것이 클래스 본문의 메서드 선언 하나뿐일 때만 그 선언에 묶는다.
+- **메서드 호출(`this`·`self`·클래스 이름).** 인용한 줄의 메서드 호출은 실행 때 그 이름에 답할 것이 클래스 본문의 메서드 선언 하나뿐일 때만 그 선언에 묶는다.
+  - 대상 호출은 `this.m(…)`·`this.#m(…)`·`self.m(…)`·`Class.m(…)`이다.
   - 재정의할 수 없는 메서드는 그 클래스의 선언이다.
-    - JavaScript private 메서드(`this.#m`), TypeScript `private` 메서드, Python 이름 변환 메서드(`self.__m`), 앵커 파일이 선언하거나 이름으로 import한 모듈 수준 클래스의 static 메서드(`Class.m`, Python은 `staticmethod`·`classmethod`)가 그렇다.
-    - 다만 private이 아닌 것은 닫힌 세계(아래)에 그 이름의 멤버에 하는 쓰기나 클래스를 고치는 코드가 있으면 `lead_ambiguous`이고, TypeScript private은 TypeScript가 검사하지 않는 JavaScript 소스의 같은 이름 선언도, 이름 변환 메서드는 변환한 이름(`_Class__m`)의 선언과 쓰기, 앞의 `_`를 뗀 이름이 같은 다른 클래스(같은 이름의 하위 클래스 `class Client(base.Client)`, `_Client`, 같은 파일의 뒤 클래스)의 `__m` 선언도 막는다. 모두 같은 이름으로 변환되기 때문이다.
-    - JavaScript·TypeScript static 메서드는 앵커 파일이나 클래스의 파일에서 새 객체(그 인자 전체가 객체·배열 리터럴이나 `new X(…)`)가 아닌 것에 하는 `Object`·`Reflect`의 `assign`·`defineProperty`·`defineProperties`·`set`·`setPrototypeOf`와 `this`의 이름을 계산한 멤버 쓰기(`this[k] = `. TypeScript의 형식 단언·non-null 단언·괄호를 거친 `this`도 같다: `(this as any)[k] = `, `(<any>this)[k] = `, `this![k] = `)도 막는다. 그 대상이 클래스일 수 있기 때문이다(static 멤버의 `this`는 클래스다).
+    - JavaScript private 메서드(`this.#m`), TypeScript `private` 메서드, Python 이름 변환 메서드(`self.__m`)가 그렇다.
+    - 앵커 파일이 선언하거나 이름으로 import한 모듈 수준 클래스의 static 메서드(`Class.m`)도 그렇다. Python은 `staticmethod`·`classmethod`다.
+    - 다만 아래 경우는 막는다(`lead_ambiguous`).
+      - private이 아닌 것: 닫힌 세계(아래)에 그 이름의 멤버에 하는 쓰기나 클래스를 고치는 코드가 있을 때
+      - TypeScript private: TypeScript가 검사하지 않는 JavaScript 소스의 같은 이름 선언
+      - 이름 변환 메서드: 변환한 이름(`_Class__m`)의 선언과 쓰기, 그리고 앞의 `_`를 뗀 이름이 같은 다른 클래스의 `__m` 선언. 모두 같은 이름으로 변환되기 때문이다. 다른 클래스의 예는 같은 이름의 하위 클래스 `class Client(base.Client)`, `_Client`, 같은 파일의 뒤 클래스다.
+    - JavaScript·TypeScript static 메서드는 앵커 파일이나 클래스의 파일에 아래 코드가 있으면 막는다. 그 대상이 클래스일 수 있기 때문이다(static 멤버의 `this`는 클래스다).
+      - 새 객체가 아닌 것에 하는 `Object`·`Reflect`의 `assign`·`defineProperty`·`defineProperties`·`set`·`setPrototypeOf`. 새 객체는 그 인자 전체가 객체·배열 리터럴이나 `new X(…)`인 것이다.
+      - `this`의 이름을 계산한 멤버 쓰기(`this[k] = `)
+      - TypeScript의 형식 단언·non-null 단언·괄호를 거친 `this`도 같다: `(this as any)[k] = `, `(<any>this)[k] = `, `this![k] = `
   - 일반 메서드(`this.m`, `self.m`)는 닫힌 세계에서만 묶는다.
     - 클래스 본문이 그 이름을 메서드로 한 번 선언하고(getter·setter, 필드, decorator가 붙은 메서드, 문자열·computed 키, TypeScript 생성자 매개변수 속성은 메서드가 아니고, 본문 없는 TypeScript overload 서명은 세지 않는다)
     - 그 언어의 어느 소스도 어느 수신 값을 통해서든 그 이름의 멤버에 쓰지 않고. 쓰기로 세는 것은 아래다.
       - `x.m = `, `x['m'] = `, 증감, 구조 분해·for 대상, `delete x.m`, `del x.m`
       - `setattr(x, 'm', …)`·`delattr`·`object.__setattr__(x, 'm', …)`
       - `Object`·`Reflect`의 `assign`·`defineProperty` 등이 복사하거나 정의하는 그 이름의 키
-      - 속성 사전에 쓰는 그 이름의 키나 keyword: `x.__dict__['m'] = `, `vars(x).update(m=…)`, `x.__dict__ |= {'m': …}`, `x.__dict__ |= dict(m=…)`, `x.__dict__ = {'m': …}`
+      - 속성 사전에 쓰는 그 이름의 키나 keyword. 예:
+        - `x.__dict__['m'] = `, `x.__dict__ = {'m': …}`
+        - `vars(x).update(m=…)`
+        - `x.__dict__ |= {'m': …}`, `x.__dict__ |= dict(m=…)`
       - Python의 인자가 셋인 `type()` 호출. 정의를 따라갈 수 없다.
-      - 그 이름의 문자열은 값이 그 이름인 문자열 식이다. Python의 한 줄 세 따옴표 문자열, `r`·`u`·필드 없는 `f` 접두사, 이웃한 문자열을 이은 것(`'hel' 'per'`), JavaScript의 치환 없는 템플릿(`` `m` ``), 호출이 아닌 괄호(`('m')`)가 그렇다.
+      - 그 이름의 문자열은 값이 그 이름인 문자열 식이다. 다음이 그렇다.
+        - Python의 한 줄 세 따옴표 문자열, `r`·`u`·필드 없는 `f` 접두사
+        - 이웃한 문자열을 이은 것(`'hel' 'per'`)
+        - JavaScript의 치환 없는 템플릿(`` `m` ``)
+        - 호출이 아닌 괄호(`('m')`)
     - 다른 클래스가 그 이름의 멤버(메서드, 필드, 접근자, 생성자 매개변수 속성, dataclass 필드 같은 주석만 있는 속성)를 선언하지 않고(클래스 머리에 TypeScript 객체 형식이 있어도, `extends Job<{ id: number }>`·`<T extends { id: number }>`·`implements Partial<{ … }>`, 클래스다)
     - 클래스를 고칠 수 있는 코드가 없을 때다.
   - 그런 코드는
-    - JavaScript·TypeScript의 `__proto__`, `setPrototypeOf`, prototype 대입, 값이 밖으로 나가는 prototype과 `getPrototypeOf(…)`(호출 인자 `extend(Job.prototype, …)`·`install.call(Job.prototype)`, 변수의 값, return, 리터럴의 값, 그것에 대고 부른 메서드의 `this`(`Job.prototype.configure(o)`, `Job.prototype[k]()`). 문자열 키로 읽은 prototype(`Job['prototype'][k] = `)도 같고, 구조 분해로 꺼낸 prototype(`const { prototype } = Job`)은 변수의 값이다. 멤버 읽기(`Job.prototype.m.call(o)` 포함)·비교·`typeof`는 아니다)
+    - JavaScript·TypeScript의 `__proto__`, `setPrototypeOf`, prototype 대입
+    - 값이 밖으로 나가는 prototype과 `getPrototypeOf(…)`
+      - 호출 인자: `extend(Job.prototype, …)`·`install.call(Job.prototype)`
+      - 변수의 값, return, 리터럴의 값
+      - 그것에 대고 부른 메서드의 `this`: `Job.prototype.configure(o)`, `Job.prototype[k]()`
+      - 문자열 키로 읽은 prototype(`Job['prototype'][k] = `)도 같다. 구조 분해로 꺼낸 prototype(`const { prototype } = Job`)은 변수의 값이다.
+      - 멤버 읽기·비교·`typeof`는 아니다. 멤버 읽기에는 `Job.prototype.m.call(o)`도 든다.
     - `getPrototypeOf(…)`의 키가 문자열이 아닌 멤버 쓰기
     - 키가 문자열이 아닌 prototype 멤버의 쓰기(`X.prototype[k] = `)
     - prototype에 하는 `Object.assign`·`defineProperty`·`defineProperties`·`Reflect.set`
-    - Python에서 클래스로 보이는 수신 값(`cls`, 클래스를 받는 def의 첫 매개변수, 닫힌 세계의 소스가 클래스로 선언한 이름, `type(x)`, `x.__class__`, 일반 메서드가 아닌 def 안의 `super()`. 괄호로 감싼 것(`setattr((Job), k, v)`)도 같고, 점으로 이은 이름은 끝 부분(`job.Job`)을, import 별칭은 import한 이름(`from .job import Job as J`의 `J`는 `Job`)을 본다)에 하는 이름이 문자열이 아닌 `setattr`·`delattr`·`__setattr__`·`__delattr__`(`type.__setattr__`는 언제나 클래스의 것이다)
-    - 어느 수신 값에든 이웃한 문자열을 이은 이름(괄호 안에서 줄을 넘어 이은 것 포함)이나 값을 읽지 못하는 문자열 이름(escape `'hel\x70er'`, 백슬래시로 줄을 이은 조각)으로 하는 그 호출(`setattr(x, 'hel' 'per', …)`. 바이트 검색이 그 이름을 찾지 못한다. 필드 있는 f-string과 bytes는 그런 이름이 아니다)
+    - Python에서 클래스로 보이는 수신 값에 하는, 이름이 문자열이 아닌 `setattr`·`delattr`·`__setattr__`·`__delattr__`. `type.__setattr__`는 언제나 클래스의 것이다.
+      - 클래스로 보이는 수신 값은 `cls`, 클래스를 받는 def의 첫 매개변수, 닫힌 세계의 소스가 클래스로 선언한 이름, `type(x)`, `x.__class__`, 일반 메서드가 아닌 def 안의 `super()`다.
+      - 괄호로 감싼 것도 같다: `setattr((Job), k, v)`
+      - 점으로 이은 이름은 끝 부분(`job.Job`)을 본다.
+      - import 별칭은 import한 이름을 본다. `from .job import Job as J`의 `J`는 `Job`이다.
+    - 어느 수신 값에든, 바이트 검색이 찾지 못하는 이름으로 하는 그 호출. 예: `setattr(x, 'hel' 'per', …)`
+      - 이웃한 문자열을 이은 이름. 괄호 안에서 줄을 넘어 이은 것도 든다.
+      - 값을 읽지 못하는 문자열 이름: escape `'hel\x70er'`, 백슬래시로 줄을 이은 조각
+      - 필드 있는 f-string과 bytes는 그런 이름이 아니다.
     - `__getattribute__` 정의
     - `__class__` 대입
     - `ABCMeta`가 아닌 metaclass다.
-  - 클래스 본문의 코드 밖(함수 선언·식, 객체의 메서드, 모듈 코드)에서 `this`의 이름을 계산한 멤버에 쓰거나 `this`에 합치는 것(`Object.assign(this, …)`, `defineProperty`·`defineProperties`, `Reflect.set`·`Reflect.defineProperty`)은 그 이름이 든 소스에서 그 이름의 쓰기로 센다.
+  - 클래스 본문의 코드 밖에서 `this`의 이름을 계산한 멤버에 쓰거나 `this`에 합치는 것은 그 이름이 든 소스에서 그 이름의 쓰기로 센다.
+    - 코드 밖은 함수 선언·식, 객체의 메서드, 모듈 코드다.
+    - 합치는 것은 `Object.assign(this, …)`, `defineProperty`·`defineProperties`, `Reflect.set`·`Reflect.defineProperty`다.
     - `install.call(Job.prototype)`처럼 호출이 `this`를 prototype으로 줄 수 있고, 그러면 어느 이름이든 쓴다.
   - TypeScript가 실행 코드를 내지 않는 선언(타입 선언 파일, `declare class`·`declare module`·`declare namespace`·`declare global` 블록, `declare`·`abstract` 필드, 본문 없는 `abstract` 메서드)은 선언으로도, 쓰기나 클래스를 고치는 코드로도 세지 않는다.
     - 본문이 있는 `abstract` 메서드는 TypeScript가 오류로 알리면서도 출력하므로 세고, 추상 메서드를 구현한 하위 클래스의 메서드도 센다.
     - `declare`·`abstract`가 줄 끝에 홀로 있으면 TypeScript는 그것을 이름으로 읽으므로 수식어로 보지 않는다.
   - 인스턴스는 JavaScript·TypeScript에서 클래스 본문의 코드(메서드·접근자·생성자, 화살표 함수만 거친 것, 필드 초기화 식과 static 블록. static 멤버의 `this`는 클래스이지만 인스턴스의 메서드를 바꾸지 않는다) 안의 `this`, Python에서 아래 수신 값 규칙의 `self`와 그 메서드 안의 `super()`다.
-    - `__new__`·`__init_subclass__`·`__class_getitem__`, 이름을 `classmethod`·`staticmethod`에 묶은 decorator(`cm = classmethod` 뒤의 `@cm`)나 클래스 본문의 대입(`configure = classmethod(configure)`)이 감싼 def, 기반에 `type`이나 이름이 `Meta`로 끝나는 클래스가 있는 클래스(metaclass)의 def는 일반 메서드가 아니고 그 `self`는 클래스다.
+    - 아래 def는 일반 메서드가 아니고 그 `self`는 클래스다.
+      - `__new__`·`__init_subclass__`·`__class_getitem__`
+      - 이름을 `classmethod`·`staticmethod`에 묶은 decorator가 감싼 def(`cm = classmethod` 뒤의 `@cm`)
+      - 클래스 본문의 대입이 감싼 def(`configure = classmethod(configure)`)
+      - 기반에 `type`이나 이름이 `Meta`로 끝나는 클래스가 있는 클래스(metaclass)의 def
     - 프로젝트의 metaclass에서 파생한 클래스도 metaclass다.
-    - 같은 파일이 선언한 기반은 그 기반을 따라가고, 파일 밖의 기반은 닫힌 세계에서 그 이름의 클래스 선언을 같은 규칙으로 본다(`class Base(type)` 뒤의 `class Registry(Base)`).
-  - 인스턴스에 이름을 계산해 쓰거나 합치는 것(`this[k] = `, `Object.assign(this, …)`, 키를 계산한 `defineProperty(this, k, …)`, `setattr(self, k, …)`, `self.__dict__[k] = `, `self.__dict__.update(…)`, `vars(self).update(…)`)은 막지 않는다.
+    - 같은 파일이 선언한 기반은 그 기반을 따라간다. 파일 밖의 기반은 닫힌 세계에서 그 이름의 클래스 선언을 같은 규칙으로 본다. 예: `class Base(type)` 뒤의 `class Registry(Base)`
+  - 인스턴스에 이름을 계산해 쓰거나 합치는 것은 막지 않는다. 예:
+    - `this[k] = `, `Object.assign(this, …)`, 키를 계산한 `defineProperty(this, k, …)`
+    - `setattr(self, k, …)`, `self.__dict__[k] = `
+    - `self.__dict__.update(…)`
+    - `vars(self).update(…)`
     - 실행 때 그 이름의 own 속성이 메서드를 가릴 수 있지만 편집기의 정의 찾기처럼 선언을 따른다(한계).
     - 클래스의 `__dict__`는 쓸 수 없으므로 `__dict__`·`vars()`를 통한 쓰기는 어느 수신 값에 하든 인스턴스의 것이다.
   - `self`를 통한 호출(이름 변환 메서드 포함)은 파일의 이름을 읽지 않으므로 그 파일 수준 확인을 쓰지 않는다.
@@ -1303,7 +1368,9 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 - **상대 지정자.** 적힌 파일을 가리키고, 그 파일이 없으면 TypeScript가 출력 확장자를 소스로 옮기는 대로 `.js`는 `.ts`, 그다음 `.tsx`, `.jsx`는 `.tsx`, `.mjs`는 `.mts`, `.cjs`는 `.cts`를 가리킨다(디렉터리의 `index.js`도 같다). 적힌 `.js` 파일과 그 `.ts` 소스가 함께 있으면 어느 쪽이 실행되는지 빌드가 정하므로 고르지 않는다. 확장자 없는 지정자는 확장자마다와 디렉터리 `index`를 보고 하나일 때만 고른다. package import와 경로 별칭은 따라가지 않는다.
 - **Rust.** 인용한 줄의 이름 호출은 Rust 이름 찾기가 두는 곳에 묶는다.
   - 둘러싼 함수의 바인딩(매개변수, `let`·`for`·closure·`match`·`if let` 패턴, 중첩 item이나 `use`)은 프로젝트 함수가 아니다.
-  - 경로 호출의 첫 이름이 둘러싼 `fn`(중첩 `fn` 포함)·`impl`·trait의 형식 매개변수이면(`impl<Order: Default> Wrap<Order>` 안의 `Order::new()`) 그 형식이 정하므로 묶지 않고, 형식 매개변수 목록을 읽지 못하면 그 이름일 수 있는 것으로 본다.
+  - 경로 호출의 첫 이름이 둘러싼 `fn`·`impl`·trait의 형식 매개변수이면 그 형식이 정하므로 묶지 않는다.
+    - 중첩 `fn`도 둘러싼 `fn`이다. 예: `impl<Order: Default> Wrap<Order>` 안의 `Order::new()`
+    - 형식 매개변수 목록을 읽지 못하면 그 이름일 수 있는 것으로 본다.
   - 그 밖에는 호출이 든 모듈(파일, 또는 호출을 담은 inline 모듈)의 `fn` item이 그 모듈에서 그 이름의 유일한 값 item일 때 정의다.
     - 같은 이름의 `fn`이 또 있거나 `const`·`static`·tuple struct나 명시적 `use`가 있으면 `lead_ambiguous`이고, glob `use`는 item에 양보한다.
     - `#[cfg]`·`#[cfg_attr]`·시험 속성 아래의 item은 빌드가 정하므로 `lead_ambiguous`다.
@@ -1324,7 +1391,8 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 보류하거나 UTF-8 텍스트가 아닌 헤더는 읽지 못한 include로 남는다.
   - 둘러싼 함수 안의 그 이름 선언(매개변수, 지역 변수(형식을 `decltype`·`typeof`·`__typeof__`로 쓰거나 `__attribute__`·`alignas`를 붙인 것 포함), 지역 함수 선언, 구조적 바인딩, init-capture)은 프로젝트 함수가 아니다.
   - 그 밖에는 그 이름을 선언한 가장 안쪽 이름공간 범위가 정한다(호출의 이름공간에서 바깥으로, 파일 범위가 마지막이고, 익명 이름공간의 이름은 그것을 둔 범위에 보인다).
-    - 그 범위에 그 이름의 변수(객체, 함수 포인터)가 있으면 프로젝트 함수가 아니고, 조건부 선언(`#if` 블록 안, 조건부 include로 닿은 헤더), 서명이 다른 둘(C++ overload), 정의 둘은 `lead_ambiguous`다.
+    - 그 범위에 그 이름의 변수(객체, 함수 포인터)가 있으면 프로젝트 함수가 아니다.
+    - 다음은 `lead_ambiguous`다: 조건부 선언(`#if` 블록 안, 조건부 include로 닿은 헤더), 서명이 다른 둘(C++ overload), 정의 둘.
     - 정의 하나가 묶이는 곳이다(같은 파일의 앞선 원형이나 static 원형, 헤더의 원형은 같은 함수를 가리킨다).
   - 원형만 있으면 프로젝트의 C·C++ 소스(C 앵커는 `.c`만)에서 그 범위(C++은 서명도)의 static이 아니고 조건부가 아닌 파일 범위 정의 하나를 찾아 먼저 보내고, 헤더 원형을 부분 발췌로 뒤에 보낸다.
     - 이 확인은 닫힌 세계(위)에서 하므로 보낼 수 없는 소스(실행 범위 밖, PR 변경 밖, 테스트·예제 코드 경로 `examples`·`samples`·`mocks` 등, 검토가 코드로 읽지 않는 디렉터리)의 정의도 정의로 세어, 다른 정의와 함께 있으면 둘이다.
@@ -1333,14 +1401,22 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
     - 그런 정의가 하나가 아니거나, 읽지 못한 따옴표 include가 있거나, 닫힌 세계가 답하지 못하면(그 이름이 든 보류 소스나 토큰으로 나누지 못한 소스, 정책이 담지 않은 소스, 한도) 헤더 원형만 보낸다.
     - 모르는 소스에 빌드가 쓰는 정의가 있고 찾은 정의는 시험용 대역일 수 있기 때문이다.
   - C++에서는 이름 찾기가 정의에 묶어도 그 이름의 함수가 inline 이름공간에 있거나, 인자가 있는 호출에서 찾기가 닿지 않는 이름공간이나 클래스의 friend로 선언되어 있으면 인자 의존 찾기가 인자 형식으로 고를 수 있으므로 `lead_ambiguous`다.
-  - 다음은 정의에 묶지 않는다. 그 이름의 매크로, `using` 지시자·선언, 클래스 안이나 멤버 함수 안의 호출, C++에서 반환 형식 없이 대문자 이름으로 시작하는 머리 `NAME(…) {`의 본문(시험 매크로 `TEST_F(Fixture, Works)`가 fixture의 멤버 함수로 만들 수 있다) 안의 호출, 이니셜라이저 중괄호와 이름공간 범위 lambda 안의 호출이다.
+  - 다음 호출은 정의에 묶지 않는다.
+    - 그 이름의 매크로, `using` 지시자·선언
+    - 클래스 안이나 멤버 함수 안의 호출
+    - C++에서 반환 형식 없이 대문자 이름으로 시작하는 머리 `NAME(…) {`의 본문 안의 호출. 시험 매크로 `TEST_F(Fixture, Works)`가 fixture의 멤버 함수로 만들 수 있기 때문이다.
+    - 이니셜라이저 중괄호와 이름공간 범위 lambda 안의 호출
   - C++에서 시스템 include가 있으면 C 라이브러리가 선언하는 이름도 묶지 않는다.
   - 템플릿 매개변수 목록 안의 이름(매개변수, 기본 인자)은 선언이 아니다.
-  - 이름공간 범위에서 선언 지정자의 함수형 매크로(`API(int) foo(int x)`, `static API(int) CALL(c) foo(…)`처럼 저장 지정자·한정어와 그런 매크로만 앞에 있는 것, 형식 뒤에 있어도 이름이 대문자이고 뒤 이름이 대문자가 아닌 것 `int ATTR(unused) foo(int x)`)는 형식의 일부다.
-    - 정의의 매개변수 뒤 매크로(`int f(void) NOTHROW(x)`)는 앞 이름이 대문자가 아니므로 형식이 아니고, 둘 다 대문자인 머리(`int API(x) FOO(int y)`)는 앞 이름의 선언으로 읽으며(한계), K&R 정의도 읽지 않는다(한계).
+  - 이름공간 범위에서 선언 지정자의 함수형 매크로는 형식의 일부다. 다음이 그렇다.
+    - 저장 지정자·한정어와 그런 매크로만 앞에 있는 것. 예: `API(int) foo(int x)`, `static API(int) CALL(c) foo(…)`
+    - 형식 뒤에 있어도 이름이 대문자이고 뒤 이름이 대문자가 아닌 것. 예: `int ATTR(unused) foo(int x)`
+    - 정의의 매개변수 뒤 매크로(`int f(void) NOTHROW(x)`)는 앞 이름이 대문자가 아니므로 형식이 아니다.
+    - 둘 다 대문자인 머리(`int API(x) FOO(int y)`)는 앞 이름의 선언으로 읽는다(한계).
+    - K&R 정의도 읽지 않는다(한계).
     - 그 매크로 뒤에는 호출이 올 수 없으므로 그 뒤의 `이름(…)`이 선언하는 함수이고, `{`가 오면 정의, `;`가 오면 원형이다.
     - DLL로 빌드하는 C 라이브러리가 공개 API 전체를 이렇게 선언한다.
-  - 이름을 괄호 안에 둔 매크로(`MACRO(foo, int)`)와 괄호로 감싼 이름(`(foo)(int x)`)은 읽지 않는다.
+  - 다음은 읽지 않는다: 이름을 괄호 안에 둔 매크로(`MACRO(foo, int)`), 괄호로 감싼 이름(`(foo)(int x)`).
   - 원형의 숫자 기본 인자(`int level = 0`)는 그 원형을 선언에서 빼지 않는다.
   - 헤더 앵커는 C++ 규칙으로 읽는다.
     - 어느 번역 단위가 그 헤더를 포함하는지 모르므로 더 엄격한 규칙(overload, 이름공간, 클래스)을 택한다.
@@ -1349,12 +1425,18 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 시스템 헤더의 이름공간(`std`)으로 가는 인자 의존 찾기와, 읽지 못한 따옴표 헤더가 둔 매크로나 overload는 보지 못한다(한계).
 - 언어별 읽기는 대상 프로젝트의 소스를 그대로 읽는다. 어떤 입력도 해석을 멈추게 하거나 파일 밖의 줄을 가리키게 하지 않는다는 것을 fuzz 시험과 fixture의 모든 접두로 확인한다. 전체 해석 fuzz 대상은 입력으로 작은 트리를 만들어 정의 단서와 호출부 단서(인용한 호출 줄과 찾은 정의에서)를 끝까지 해석하고, 모든 창이 그 파일의 blob에 묶이고 그 줄과 창 한도 안, 요청이 보낸 줄 밖에 있으며 부분 발췌로 표시하지 않은 정의 창은 찾은 선언 전체인지 확인한다(TC-346).
 - 식별자는 호출 대상 자신이어야 한다. 인용한 줄에 그 이름의 호출이 없으면(필드 대입, 인자, 같은 줄의 다른 토큰) `lead_symbol_not_at_anchor`다. 표준 라이브러리·외부 모듈로 가는 package 한정 호출은 같은 이름의 지역 함수가 있어도 그 함수에 묶지 않는다. 인터페이스 메서드, 함수 값, 타입 검사가 타입을 정하지 못한 값(외부 함수가 돌려준 값 등)의 메서드는 이름이 같은 다른 수신 타입의 메서드에 묶지 않고 `lead_definition_not_found`로 남긴다. 빌드 조건이 다른 파일에 같은 함수·메서드가 둘 이상 있으면 `lead_ambiguous`다.
-- 보낼 것을 찾는 읽기는 run이 모델에 보낼 수 있는 파일만 읽는다. 실행 범위 안, PR이면 변경 파일 안, 비밀값 선별이 보류하지 않은 파일, 생성 파일·테스트·예제 코드 경로가 아닌 파일이고 blob마다 manifest의 크기·SHA-256과 대조한다. 보류 파일은 열지 않는다. 생성 파일 머리말이 있는 파일은 읽은 뒤 원문을 쓰지 않는다(`lead_generated_file`). 닫힌 세계가 찾은 정의 하나가 그런 파일에 있어도 같다. 검토가 읽는 크기(512 KiB)를 넘는 소스는 읽지 않고 스캔 한도로 센다(`lead_scan_limit`). 닫힌 세계의 확인만 그 밖의 소스도 같은 대조로 읽고(위), 그 읽기에서는 아무것도 보내지 않는다.
+- 보낼 것을 찾는 읽기는 run이 모델에 보낼 수 있는 파일만 읽는다.
+  - 실행 범위 안, PR이면 변경 파일 안, 비밀값 선별이 보류하지 않은 파일, 생성 파일·테스트·예제 코드 경로가 아닌 파일이다.
+  - blob마다 manifest의 크기·SHA-256과 대조한다. 보류 파일은 열지 않는다.
+  - 생성 파일 머리말이 있는 파일은 읽은 뒤 원문을 쓰지 않는다(`lead_generated_file`). 닫힌 세계가 찾은 정의 하나가 그런 파일에 있어도 같다.
+  - 검토가 읽는 크기(512 KiB)를 넘는 소스는 읽지 않고 스캔 한도로 센다(`lead_scan_limit`).
+  - 닫힌 세계의 확인만 그 밖의 소스도 같은 대조로 읽는다(위). 그 읽기에서는 아무것도 보내지 않는다.
 - 단서마다 보낼 것을 찾는 읽기의 한도는 파일 80개·8 MiB 하나다(닫힌 세계의 한도는 따로다).
   - Go 호출자 확장도 그 단서의 같은 스캔으로 읽으므로 한도를 따로 갖지 않는다.
   - 인용한 줄에 그 이름의 호출이 여럿이어도 한 번 읽은 것을 나눠 쓴다.
     - C·C++은 번역 단위의 선언, 매크로·`using`·friend 검사, 다른 소스의 정의를, Python·JavaScript·TypeScript는 import 바인딩마다 따라간 결과를 단서마다 한 번 구한다(호출 200개를 인용한 앵커도 호출 하나와 비슷한 시간에 끝난다, TC-348).
-    - 닫힌 세계가 Python 소스의 `setattr` 수신 값을 읽을 때는 이름마다 바인딩을, def마다 종류(일반 메서드인지)와 기반을 소스마다 한 번 읽는다(`setattr(self, k, v)` 1,500개씩 든 소스 199개의 세계도 몇 초 안에 끝난다).
+    - 닫힌 세계가 Python 소스의 `setattr` 수신 값을 읽을 때는 이름마다 바인딩을, def마다 종류와 기반을 소스마다 한 번 읽는다. 종류는 일반 메서드인지다.
+    - 그래서 `setattr(self, k, v)` 1,500개씩 든 소스 199개의 세계도 몇 초 안에 끝난다.
   - 찾은 위치마다 창 하나이고, 창은 60줄·2,400바이트 이하, 단서 하나의 위치는 세 개까지다.
     - 호출부는 호출 줄과 앞뒤 세 줄이다.
   - 창은 조사 요청이 보낸 줄(발췌의 종류와 관계없이, 소스 파일 안 API 문서 발췌 포함)을 빼고 보낸다(호출부 창, Go 호출자 확장 창, 부분 정의 창).
@@ -1373,13 +1455,20 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - JavaScript·TypeScript에서 본문이 식인 화살표 함수의 선언은 세미콜론 자동 삽입 규칙대로 식이 이어지는 줄까지다.
     - 연산자나 피연산자를 기다리는 keyword로 끝난 줄 다음 줄, 그리고 피연산자로 끝난 줄 다음의 `.`·`?`·`:`·`(`·`[`·이항 연산자·`in`·`instanceof`로 시작하는 줄은 식을 잇고, 이름·숫자·문자열·`{`·`!`·`~`·`++`·`--`·`@`·`#`로 시작하는 줄은 잇지 않는다.
     - 그 밖(템플릿으로 시작하는 줄, 형식 인자를 닫는지 비교인지 모르는 `>` 뒤 등)은 끝을 정하지 못하므로 그 선언의 창을 부분 발췌로 보낸다.
-    - 선언의 첫 줄 앞이나 마지막 줄 뒤의 같은 줄 코드가 창 밖으로 이어지는 선언(`const mk = () => 1, other = wrap(` 뒤에 줄이 이어지는 것, `if (ready) { var mk = …;` 뒤 줄의 `}`)도 창이 코드를 자르므로 부분 발췌다.
+    - 선언의 첫 줄 앞이나 마지막 줄 뒤의 같은 줄 코드가 창 밖으로 이어지는 선언도 창이 코드를 자르므로 부분 발췌다. 예:
+      - `const mk = () => 1, other = wrap(` 뒤에 줄이 이어지는 것
+      - `if (ready) { var mk = …;` 뒤 줄의 `}`
     - 이름 범위를 정할 때는 그런 줄도 식을 잇는 것으로 읽는다(범위가 넓어질 수는 있어도 좁아지지 않는다).
   - TypeScript에서는 형식 인자 안의 `,`(`create<A, B>(…)`)가 식을 끝내지 않는다.
     - 형식 인자로 읽은 `<…>`는 건너뛴다.
     - 그 뒤에 `(`가 오지 않아(템플릿이나 비교일 수 있다) 형식 인자인지 모르면 그 안의 `,`에서 끝내지 않고 읽되 선언의 창은 부분 발췌로 보내고, 200 토큰 안에 닫히지 않는 `<…>`를 만나면 그 뒤의 어느 `,`에서도 끝내지 않고 읽으며 부분 발췌로 보낸다.
 - 후속 조사 하나가 보내는 찾은 발췌는 [요청 크기](#요청-크기)의 verify 확장 한도 안에서 단서 셋 × 위치 셋까지다. 최소 예산은 6개·8,000바이트, 기본·최대 예산은 9개·21,600바이트다. 한도가 차면 그 단서는 `lead_over_cap`이다.
-- 찾은 위치가 조사 요청에 있던 발췌 안이면 그 발췌 ID를 적고 다시 보내지 않는다(`lead_already_in_request`). 맞는 선언이 둘 이상이면 고르지 않는다(`lead_ambiguous`). C·C++ 정의 뒤의 헤더 원형은 본문이 없어 늘 부분 발췌이고, 같은 함수의 둘째 목표라 모호함을 만들지 않는다. 정의가 이미 요청에 있으면(발췌 하나가 담든 여럿이 나눠 담든, 닫는 괄호만 빼고 담았든) 원형만 보내지 않는다(`lead_already_in_request`). 원형은 요청에 없는 정의 옆에서만 보낸다. 찾지 못한 단서는 이유 코드를 남기고 짐작하지 않는다.
+- 찾은 위치가 조사 요청에 있던 발췌 안이면 그 발췌 ID를 적고 다시 보내지 않는다(`lead_already_in_request`).
+- 맞는 선언이 둘 이상이면 고르지 않는다(`lead_ambiguous`).
+- C·C++ 정의 뒤의 헤더 원형은 본문이 없어 늘 부분 발췌이고, 같은 함수의 둘째 목표라 모호함을 만들지 않는다.
+  - 정의가 이미 요청에 있으면 원형만 보내지 않는다(`lead_already_in_request`). 발췌 하나가 담든 여럿이 나눠 담든, 닫는 괄호만 빼고 담았든 같다.
+  - 원형은 요청에 없는 정의 옆에서만 보낸다.
+- 찾지 못한 단서는 이유 코드를 남기고 짐작하지 않는다.
 - 찾지 못한 이유는 `lead_symbol_not_at_anchor`(인용한 줄에 그 식별자의 호출·선언이 없음), `lead_definition_not_found`, `lead_callers_not_found`, `lead_ambiguous`, `lead_already_in_request`, `lead_outside_scope`, `lead_outside_change`, `lead_secret_withheld`, `lead_generated_file`, `lead_secondary_path`, `lead_scan_limit`, `lead_over_cap`, `lead_language_unsupported`, `lead_read_failed`다.
   - 읽지 못한 파일이 이유가 되는 것은 그 단서가 가리킬 수 있는 파일일 때뿐이다.
   - 정의 단서에서는 앵커 언어의 가시성 규칙이 그 파일에 호출 이름의 정의를 허락할 때다.
@@ -1393,11 +1482,14 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 앵커 파일 안의 바인딩(매개변수, 지역 변수)이 모든 호출을 묶으면 다른 파일은 이유가 아니므로 `lead_definition_not_found`다.
   - 호출부 단서에서는 호출부를 찾으려고 읽은 파일이다.
     - 같은 파일의 다른 호출이 부르는 보류 파일은 이유가 되지 않는다.
-- 찾은 발췌의 근거 ID는 플랫폼이 (snapshot digest, 경로, blob SHA-256, 줄 범위)로 발급하고(`record.ExcerptID`), 요청을 만들 때 원문을 스냅샷에서 다시 읽어 확인한다. 노출 수(`llm_exposed_files`)에 든다.
+- 찾은 발췌의 근거 ID는 플랫폼이 발급한다(`record.ExcerptID`). 입력은 snapshot digest, 경로, blob SHA-256, 줄 범위다.
+  - 요청을 만들 때 원문을 스냅샷에서 다시 읽어 확인한다. 노출 수(`llm_exposed_files`)에 든다.
 
 ### 후속 조사 계획과 호출 상한
 
-- 조사 task마다 후속 조사 task 하나를 늘 계획한다(전체 조사의 `review.leads`, slot마다 `review.leads.sNNN`). 키는 범위·계획에서만 정해지고 재시도는 같은 키를 다시 계획한다. 같은 조사의 verify가 후속 조사를 기다린다.
+- 조사 task마다 후속 조사 task 하나를 늘 계획한다. 전체 조사는 `review.leads`, slot마다 `review.leads.sNNN`이다.
+  - 키는 범위·계획에서만 정해지고 재시도는 같은 키를 다시 계획한다.
+  - 같은 조사의 verify가 후속 조사를 기다린다.
 - 호출 없이 끝나는 경우는 모두 `skipped_policy`다.
   - 조사 요청이 단서를 받지 않았으면 `leads_not_offered`
   - 받았지만 조사가 단서를 남기지 않았으면 `no_leads`
@@ -1405,22 +1497,40 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 상한이 입장을 허락하지 않으면 `leads_not_admitted`
   - 상한이 slot 조사를 막았으면 `leads_slot_not_run`
   - 조사가 [직접 읽었으면](#모델-직접-읽기) `leads_replaced_by_exploration`
-  - 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기이므로 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않으며 이유는 그대로 보인다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`).
+  - 이 여섯은 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기다. 그래서 [보낼 것이 없던 역할](#검토-대상이-없는-역할)처럼 다룬다(`domain.LeadsNotRun`, `domain.SkipKeepsStage`).
+    - 단계·판정·AI 검토 상태를 낮추지 않고 역할의 분석 공백도 만들지 않는다. 이유는 그대로 보인다.
   - `leads_not_admitted`는 찾은 단서가 있었는데 읽지 못한 것이므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다(`TestRefusedFollowupIsListedAsNotRun`).
   - 나머지 다섯은 읽을 것이 없었으므로 그 목록에서 빠진다.
   - 이 여섯 밖에도 조사가 수락되지 않았으면 `dependency_failed`, slot에 줄이 없으면 `no_review_scope`로 끝난다(모두 `skipped_policy`).
   - 조사 기록의 `lead_limit`가 단서를 받았는지 말한다.
-- 상한의 일부가 후속 조사의 몫이다([A146](DECISIONS.md)). 몫은 상한의 10분의 1을 후속 조사 한 번의 호출(2회)의 배수로 내린 값이고, 적어도 한 번분(2회)이며, 상한에서 몫을 뺀 값이 전체 역할 다섯 개의 최대 호출(15회)에 모자라면 몫이 없다(`record.LeadShare`). 기본 상한 99회는 8회(후속 조사 4번분), 207회는 20회(10번분)이고, 상한 15·16회에는 몫이 없다. 몫은 상한만의 함수이므로 모든 판단이 같은 수를 읽는다.
-- 후속 조사는 앞선 후속 조사(계획 순서에서 앞선 단위의 것과 전체 조사의 것)가 몫에서 쓴 호출에 자기 두 번을 더해도 몫을 넘지 않을 때만 입장한다(`leadsCallLimit`). 뒤에 무엇이 계획됐는지는 보지 않는다. 몫을 넘지 않는 호출은 상한을 넘을 수 없다. 다른 작업은 상한에서 몫을 뺀 만큼에서만 호출을 세므로(`callsBelow`) 후속 조사 호출이 뒤 slice·분류·계약 후속 검토의 승인을 바꾸지 않고, 후속 조사를 켜든 끄든 그 작업들의 결과가 같다(`TestLeadFollowupLeavesTheLaterRepairs`).
+- 상한의 일부가 후속 조사의 몫이다([A146](DECISIONS.md), `record.LeadShare`).
+  - 몫은 상한의 10분의 1을 후속 조사 한 번의 호출(2회)의 배수로 내린 값이고, 적어도 한 번분(2회)이다.
+  - 상한에서 몫을 뺀 값이 전체 역할 다섯 개의 최대 호출(15회)에 모자라면 몫이 없다.
+  - 기본 상한 99회는 8회(후속 조사 4번분), 207회는 20회(10번분)이고, 상한 15·16회에는 몫이 없다.
+  - 몫은 상한만의 함수이므로 모든 판단이 같은 수를 읽는다.
+- 후속 조사는 앞선 후속 조사가 몫에서 쓴 호출에 자기 두 번을 더해도 몫을 넘지 않을 때만 입장한다(`leadsCallLimit`).
+  - 앞선 후속 조사는 계획 순서에서 앞선 단위의 것과 전체 조사의 것이다. 뒤에 무엇이 계획됐는지는 보지 않는다.
+  - 몫을 넘지 않는 호출은 상한을 넘을 수 없다.
+  - 다른 작업은 상한에서 몫을 뺀 만큼에서만 호출을 센다(`callsBelow`). 그래서 후속 조사 호출이 뒤 slice·분류·계약 후속 검토의 승인을 바꾸지 않고, 후속 조사를 켜든 끄든 그 작업들의 결과가 같다(`TestLeadFollowupLeavesTheLaterRepairs`).
 - 판단은 [결정 규칙](#호출-상한과-승인)과 같다. 후속 조사는 계획 순서에서 앞선 단위의 후속 조사 호출만 세고, 끝나지 않은 앞 단위는 후속 조사 한도(2회)까지 부를 수 있다고 본다. 병렬 실행과 순차 실행의 판단은 같다(`TestLeadShareDecisionsAreTheSequentialOnes`).
-- 쓰지 않은 몫은 돌려주지 않는다. 앞 후속 조사가 덜 쓴 몫을 slice에 돌려주면 뒤 후속 조사가 그 몫을 쓸지 알 수 없는 채로 slice의 승인이 정해져 순차 실행과 같은 결론을 낼 수 없다. 그래서 후속 조사가 없거나 적게 쓴 실행에서는 상한의 몫만큼이 쓰이지 않는다.
+- 쓰지 않은 몫은 돌려주지 않는다. 그래서 후속 조사가 없거나 적게 쓴 실행에서는 상한의 몫만큼이 쓰이지 않는다. 이유는 [A146](DECISIONS.md)에 있다.
 - 전체 조사의 후속 조사는 `review.scope`보다 먼저 실행되며 같은 몫에서 센다. 이 후속 조사는 또 전체 역할 상한 15회 안에서 verify의 3회를 남기므로 `calls_before_slices`와 상한의 최솟값은 바뀌지 않는다.
 - 후속 조사 task의 호출 상한은 2회다(요청 한 번과, 형식 복구 또는 JSON이 아닌 응답의 재시도 한 번).
 
 ### 후속 조사 요청과 출력
 
-- 요청은 메시지 하나다. 찾은 단서(ID, 필요한 것, 시작 줄, 식별자, 의심, 가리키는 후보 ID, 찾은 발췌 ID, 그중 부분 발췌 ID), 단서가 가리키는 후보, 발췌(단서가 인용한 줄, 후보가 인용한 줄, 찾은 발췌 순)를 담는다. 호출마다 새 세션이므로 원래 후보가 인용한 코드를 다시 보낸다. 요청이 예산을 넘으면 뒤쪽 단서부터 빼고 `review_input_trimmed`를 남기며, 단서 하나로도 넘으면 `review_input_too_large`로 실패한다.
-- 출력은 `{"results":[...]}`이고 기준(`basis`)마다 결과 하나다. 입력 후보에는 `refined`(고친 후보 전체: 원래 후보가 인용한 근거 ID를 모두 그 순서대로 앞에 두고, 부분 발췌가 아닌 찾은 발췌 안의 줄을 하나나 둘 뒤에 더 인용한다. 그래서 고친 후보는 근거를 8개까지 인용한다)나 `contested`(이유와 코드 근거 1~6개, 그중 하나 이상이 부분 발췌가 아닌 찾은 발췌 안의 줄)를 쓰고, 고칠 것이 없으면 결과를 내지 않는다. 단서(`basis`가 단서 ID)마다 찾은 코드가 보인 다른 문제의 `added` 후보 하나까지이고 찾은 발췌를 인용해야 한다. 고치거나 더한 후보는 조사 후보와 같은 검사를 받는다. 인용 상한은 더한 후보가 조사 후보처럼 6개이고, 고친 후보는 아래 규칙이 정한다.
+- 요청은 메시지 하나다. 담는 것은 다음과 같다.
+  - 찾은 단서: ID, 필요한 것, 시작 줄, 식별자, 의심, 가리키는 후보 ID, 찾은 발췌 ID, 그중 부분 발췌 ID
+  - 단서가 가리키는 후보
+  - 발췌: 단서가 인용한 줄, 후보가 인용한 줄, 찾은 발췌 순
+- 호출마다 새 세션이므로 원래 후보가 인용한 코드를 다시 보낸다.
+- 요청이 예산을 넘으면 뒤쪽 단서부터 빼고 `review_input_trimmed`를 남긴다. 단서 하나로도 넘으면 `review_input_too_large`로 실패한다.
+- 출력은 `{"results":[...]}`이고 기준(`basis`)마다 결과 하나다.
+  - 입력 후보에는 `refined`나 `contested`를 쓰고, 고칠 것이 없으면 결과를 내지 않는다.
+    - `refined`는 고친 후보 전체다. 원래 후보가 인용한 근거 ID를 모두 그 순서대로 앞에 두고, 부분 발췌가 아닌 찾은 발췌 안의 줄을 하나나 둘 뒤에 더 인용한다. 그래서 고친 후보는 근거를 8개까지 인용한다.
+    - `contested`는 이유와 코드 근거 1~6개다. 그중 하나 이상이 부분 발췌가 아닌 찾은 발췌 안의 줄이다.
+  - 단서(`basis`가 단서 ID)마다 찾은 코드가 보인 다른 문제의 `added` 후보 하나까지이고, 찾은 발췌를 인용해야 한다.
+  - 고치거나 더한 후보는 조사 후보와 같은 검사를 받는다. 인용 상한은 더한 후보가 조사 후보처럼 6개이고, 고친 후보는 아래 규칙이 정한다.
 - 고친 후보는 새로 읽은 코드로 제목·조건·동작 방식·영향·개선 방향·반론을 바꿀 수 있지만, 시작한 코드(원래 후보의 인용)를 떠날 수 없다.
   - 원래 인용을 하나라도 빼면 `lead_refinement_citations_dropped`
   - 원래 인용을 그 순서대로 앞에 두지 않으면(발견의 위치가 원래 후보의 첫 인용에서 옮겨 간다) `lead_refinement_citations_reordered`
@@ -1444,19 +1554,31 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
     - 그래서 verify는 인용한 범위처럼 반박이 인용한 찾은 발췌에도 그것을 감싼 선언을 함께 받는다(한 단위에 들 때, origin `declaration`; `TestContestedCallerWindowReachesVerifyWithItsDeclaration`).
   - 후속 조사 지침의 입력 설명도 호출부 발췌가 호출 주변만 보인다고 말한다.
   - 판정은 verify가 하고, 반박이 맞으면 보고서는 다른 반박된 후보처럼 싣는다.
-- 출력 오류는 [출력 오류 분류](#출력-오류-분류)를 따른다(`lead_result_invalid`·`lead_result_duplicate`·`lead_contest_evidence_not_resolved`·`lead_addition_evidence_not_new`·`lead_refinement_citations_dropped`·`lead_refinement_citations_reordered`·`lead_refinement_citations_over_cap`·`lead_refinement_evidence_not_resolved`). 복구 뒤에도 틀린 결과는 그 결과만 빼고 그 후보는 조사가 낸 그대로 남는다(`lead_result_omitted`). 고침의 인용 규칙을 어긴 결과는 복구 없이 뺀다.
-- 기록은 최종 후보 전부와 후보마다의 처리(`kept`·`refined`·`contested`·`added`)를 담는다. 같은 조사의 verify는 수락된 후속 조사 기록의 최종 후보를 검증한다. 후속 조사가 호출되지 않았거나 실패하면 verify는 조사의 후보를 그대로 검증하므로 후보가 줄지 않는다. 실패의 이유는 그 task와 기록에 남는다.
-- 후속 조사 기록의 근거는 보낸 것뿐이다. 조사 기록의 근거를 바꾸지 않은 항목, 찾은 발췌, 보낸 발췌 안에서 좁힌 인용 범위만 둘 수 있고, 인용 범위는 보낸 발췌 안에 있어야 한다(`record.Decode`, `record.LeadFollowupMatches`).
+- 출력 오류는 [출력 오류 분류](#출력-오류-분류)를 따른다.
+  - 해당 코드: `lead_result_invalid`·`lead_result_duplicate`·`lead_contest_evidence_not_resolved`·`lead_addition_evidence_not_new`·`lead_refinement_citations_dropped`·`lead_refinement_citations_reordered`·`lead_refinement_citations_over_cap`·`lead_refinement_evidence_not_resolved`
+  - 복구 뒤에도 틀린 결과는 그 결과만 빼고 그 후보는 조사가 낸 그대로 남는다(`lead_result_omitted`).
+  - 고침의 인용 규칙을 어긴 결과는 복구 없이 뺀다.
+- 기록은 최종 후보 전부와 후보마다의 처리(`kept`·`refined`·`contested`·`added`)를 담는다.
+  - 같은 조사의 verify는 수락된 후속 조사 기록의 최종 후보를 검증한다.
+  - 후속 조사가 호출되지 않았거나 실패하면 verify는 조사의 후보를 그대로 검증하므로 후보가 줄지 않는다. 실패의 이유는 그 task와 기록에 남는다.
+- 후속 조사 기록의 근거는 보낸 것뿐이다(`record.Decode`, `record.LeadFollowupMatches`).
+  - 조사 기록의 근거를 바꾸지 않은 항목, 찾은 발췌, 보낸 발췌 안에서 좁힌 인용 범위만 둘 수 있다.
+  - 인용 범위는 보낸 발췌 안에 있어야 한다.
 
 ### 단서 기록과 보고서
 
 - 단서를 받은 조사 기록(`lead_limit` 3, 남긴 단서가 없어도)과 후속 조사 기록은 [schema 0.9](#schema-09단서와-후속-조사)다. 단서를 받지 않은 조사 기록은 0.7 그대로다.
-- 보고서(생성기 26)의 `code_review.lead_followups`는 기록, task 행, 호출 기록에서만 센다. 남긴 단서, 찾은 단서, 찾지 못한 단서의 이유별 수, 계획한 후속 조사 task, 호출이 하나 이상 있는 task(`tasks_run`)와 수락한 task, 호출하지 않은 task의 이유별 수(호출 전에 실패한 task는 그 이유로), 호출 수, 새로 보낸 발췌와 그 줄(조사 요청에 없던 줄을 파일마다 한 번), 후보 처리별 수다([보고서](REPORT.md#단서-후속-조사)). `scripts/quality_eval.py`와 `quality_score.py`가 이 객체를 그대로 읽는다.
+- 보고서(생성기 26)의 `code_review.lead_followups`는 기록, task 행, 호출 기록에서만 센다([보고서](REPORT.md#단서-후속-조사)). 세는 것은 다음과 같다.
+  - 남긴 단서, 찾은 단서, 찾지 못한 단서의 이유별 수
+  - 계획한 후속 조사 task, 호출이 하나 이상 있는 task(`tasks_run`)와 수락한 task
+  - 호출하지 않은 task의 이유별 수. 호출 전에 실패한 task는 그 이유로 센다.
+  - 호출 수, 새로 보낸 발췌와 그 줄(조사 요청에 없던 줄을 파일마다 한 번), 후보 처리별 수
+  - `scripts/quality_eval.py`와 `quality_score.py`가 이 객체를 그대로 읽는다.
 - 회귀 파일럿 검사는 후속 조사 기록을 조사 줄의 반복 금지 규칙에서 빼고 그 새 줄을 따로 센다([회귀 집합 실행](EVALUATION.md#회귀-집합-실행)).
 
 ### 후속 조사 승인 측정
 
-scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 package의 함수를 부르는 사슬, 모든 조사가 다음 package의 함수를 가리키는 단서 하나를 남김). 단서가 가리킨 함수가 이미 그 조사 요청에 있으면 찾지 않으므로 실행한 후속 조사는 slot 수보다 적다. 실제 모델이 남기는 단서의 수와 품질, 비용은 재지 않았다.
+scripted caller로 잰 승인이다. 조건은 최소 요청 예산, Go package가 다음 package의 함수를 부르는 사슬이고, 모든 조사가 다음 package의 함수를 가리키는 단서 하나를 남긴다. 단서가 가리킨 함수가 이미 그 조사 요청에 있으면 찾지 않으므로 실행한 후속 조사는 slot 수보다 적다. 이 표는 [A77](DECISIONS.md)의 입장 규칙으로 잰 것이다.
 
 | 구성 | 상한 | 줄이 계획된 slot | 들어간 slice(단서 없음 · 있음) | 실행한 후속 조사 | 상한에 막힌 후속 조사 | 더한 호출 |
 |---|---|---|---|---|---|---|
@@ -1469,7 +1591,7 @@ scripted caller로 잰 승인이다(최소 요청 예산, Go package가 다음 p
 | Go package 400개 | 99 | 96 | 48 · 48 | 0 | 37 | 0 |
 | 같음 | 20 | 96 | 9 · 9 | 0 | 7 | 0 |
 
-- 단서가 있어도 slice 승인, 다른 task의 상태와 단계 상태는 단서가 없을 때와 같았다. 상한이 뒤 작업 전부의 최악을 덮는 작은 프로젝트에서만 후속 조사가 실행된다. 기본 상한 99는 줄이 계획된 slot 11개까지 후속 조사를 실행했고 23개부터는 하나도 실행하지 않았다.
+- 단서가 있어도 slice 승인, 다른 task의 상태와 단계 상태는 단서가 없을 때와 같았다. 이 측정에서는 상한이 뒤 작업 전부의 최악을 덮는 작은 구성에서만 후속 조사가 실행됐다. 기본 상한 99는 줄이 계획된 slot 11개까지 후속 조사를 실행했고 23개부터는 하나도 실행하지 않았다.
 - 단서 하나·34줄 선언 하나를 보낸 후속 조사의 요청은 최소·기본·최대 예산 모두 약 14,650바이트였고 대부분 지침이었다. 찾은 발췌는 위 한도를 넘지 않고, 요청 전체는 요청 바이트 이하다.
 
 ## 모델 직접 읽기
