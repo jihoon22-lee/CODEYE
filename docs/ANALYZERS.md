@@ -2081,6 +2081,7 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 | ruff | 0·1이 레코드와 어긋남 / 2 | `exit_status_mismatch` / `ruff_failed` |
 | mypy | 0 + 오류 없음 / 1 + 오류(blocking 없음) | 성공. 처리 파일은 `--lineprecision-report`의 모듈과 계획 파일 대조 |
 | mypy | 2 + 구문 오류 | 그 파일을 빼고 다시 실행(`mypy.check.r01`…, 최대 32회). 다시 실행할 수 없으면 `source_syntax_errors`, 제한시간이 다하면 `timed_out`(`mypy_reruns_time_limit_reached`) |
+| mypy | 2 + 나눈 뒤에도 남은 `Duplicate module named` | 뒤 파일을 빼고 그 묶음을 다시 실행(최대 4회, [mypy 같은 이름 모듈](#mypy-같은-이름-모듈)) |
 | mypy | 2 그 밖 | `mypy_failed` |
 | pyright | 0·1이 summary 오류 수와 맞음 | 성공. `filesAnalyzed`가 계획 파일 수와 같을 때만 처리 파일 인정 |
 | pyright | 2·3·4 | `pyright_failed` |
@@ -2101,6 +2102,58 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 - 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
 - 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다. `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다(결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다). 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
+
+### mypy 같은 이름 모듈
+
+mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 같으면 아무것도 검사하지 않고 멈춘다. 위치 없는 레코드 하나(`Duplicate module named "corpus" (also at "my-app/corpus.py")`)와 exit 2다. 레코드의 파일은 목록에서 뒤에 있는 파일이고, 메시지는 앞의 파일을 적는다. 이 팩의 플래그(`--explicit-package-bases`, 기본으로 켜진 namespace package)에서 이름은 다음처럼 정해진다. mypy 2.4.1에서 재고 그 소스(`find_sources.py`의 `crawl_up`)와 맞췄다.
+
+- 기준 디렉터리는 모듈 디렉터리(작업 디렉터리)이고, src 배치면 `src`(MYPYPATH)도 기준이다. 파일의 디렉터리에서 위로 올라가다 기준 디렉터리에서 멈춘다.
+- `__init__.py`나 `__init__.pyi`가 있는 디렉터리는 이름에 들어간다. 그 디렉터리 이름이 식별자가 아니면 mypy가 `... is not a valid Python package name`으로 멈춘다. 이것은 같은 이름 문제가 아니어서 지금처럼 `mypy_failed`다.
+- `__init__`이 없는 디렉터리는 위쪽이 기준 디렉터리나 패키지에 닿을 때만 이름에 들어간다. 이름이 식별자가 아닌 디렉터리(`my-app`, `2024`, `v1.0`, 공백이 든 이름)에서 멈추고 그 위는 버린다. 디렉터리 이름 끝의 `-stubs`는 뺀다.
+
+| 파일 | 모듈 이름 |
+|---|---|
+| `a/utils.py`, `b/utils.py` | `a.utils`, `b.utils`(다름) |
+| `my-app/corpus.py`, `other-tool/corpus.py` | 둘 다 `corpus` |
+| `2024/main.py`, `main.py` | 둘 다 `main` |
+| `my-app/plain/mod2.py` | `mod2` |
+| `my-app/pkg/mod.py`(`my-app/pkg/__init__.py` 있음) | `pkg.mod` |
+| `foo/x.py`, `foo-stubs/x.pyi` | 둘 다 `foo.x` |
+| src 배치의 `src/pkg/__init__.py`, 루트의 `pkg/__init__.py` | 둘 다 `pkg` |
+
+그래서 흔한 경우는 패키지 이름이 될 수 없는 형제 디렉터리에 `main.py`, `utils.py`, `conftest.py`, `setup.py`, `manage.py`가 하나씩 있는 저장소다.
+
+**나눠 실행하기.**
+
+- 실행 전에 같은 규칙으로 파일마다 모듈 이름과 기준 디렉터리를 계산한다. `__init__` 파일은 계획 파일이 아니라 작업 사본에 있는 파일(스냅샷의 포함 파일)에서 찾는다.
+- 이름이 겹치지 않으면 지금처럼 한 번 실행한다. 실행 이름, 인자, 기록이 바이트까지 같다.
+- 이름이 겹치면 파일을 묶음으로 나눠 묶음마다 mypy를 한 번 실행한다.
+  - 같은 기준 디렉터리의 파일은 한 단위로 같은 묶음에 둔다. 모듈 디렉터리의 단위가 먼저이고 나머지는 경로 순이다. 한 단위에 같은 이름이 둘 있으면(`foo/x.py`와 `foo-stubs/x.pyi`) 첫째들과 둘째들로 나눈다.
+  - 단위는 그 이름을 하나도 갖지 않은 첫 묶음에 들어가고, 그런 묶음이 없으면 새 묶음을 연다. 묶음 안의 파일은 경로 순이다. 같은 입력은 같은 묶음과 같은 실행 순서를 낸다. 단위들이 서로 다른 이름으로 겹치면 가장 적은 묶음 수보다 많을 수 있다.
+  - 묶음은 16개까지다. 작은 묶음 하나의 실행은 공유 캐시로 약 0.75초였다(실측). 번호 붙은 예제 디렉터리마다 `main.py`가 있는 저장소를 덮고, 모든 실행이 작업의 제한시간 하나를 나눠 쓴다. 넘는 단위의 파일은 검사하지 않는다.
+  - 첫 묶음의 실행 이름은 지금과 같다(`mypy.check`, 재실행 `mypy.check.r01`, 타입 지정 실행 `mypy.check.typed`). 둘째 묶음부터 `mypy.check.g02`, `mypy.check.g02.r01`, `mypy.check.g02.typed`다. 플래그, 캐시, 출력 한도가 같고 line precision 보고만 묶음마다 따로 둔다.
+  - 관찰은 묶음 순서로, 묶음 안에서는 실행 순서와 도구 출력 순서로 합친다. 처리 파일은 각 묶음의 마지막 실행이 낸 line precision 보고에 그 묶음 파일의 모듈 이름이 있을 때만 센다.
+- 이 이름 계산은 처리 파일 대조에도 쓴다. 이전에는 디렉터리를 모두 이어 붙인 이름(`scripts-dev.check`)으로 찾아서, 식별자가 아닌 디렉터리 안의 파일은 mypy가 검사하고도 처리하지 않은 파일로 셌다.
+
+**import 해석.**
+
+- 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다(실측). 같은 디렉터리의 파일을 함께 두므로 `tool-b/run.py`의 `import corpus`는 `tool-b/corpus.py`로 풀린다. Python이 스크립트의 디렉터리를 경로 맨 앞에 두는 것과 같다. 파일 하나씩 나누면 `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류(`attr-defined`)를 냈다(실측).
+- 그 실행에 같은 이름의 파일이 없으면 그 실행의 검색 경로(MYPYPATH, 그 실행 파일들의 기준 디렉터리)에서 찾는다. 다른 묶음에만 있는 이름은 찾지 못해 `import-not-found`(범위 공백)가 될 수 있다. 따라 읽은 모듈(`--follow-imports=silent`)의 오류는 보고되지 않고 line precision 보고에도 없다(실측).
+- 그래서 이런 저장소의 진단은 어느 파일과 함께 실행했는지에 달릴 수 있다. 나눠 실행한 작업에는 제약 `mypy_same_name_modules_split_runs`가 붙는다.
+- 공유 캐시는 같은 이름의 다른 파일을 섞지 않았다. 두 묶음을 공유 캐시와 빈 캐시로 돌린 출력이 같았다.
+- 중첩 모듈(작업 디렉터리가 `sub`)에서도 같았다. `sub/my-app`과 `sub/other-tool`의 `corpus.py`·`run.py`가 두 실행으로 검사되고 각 `run.py`가 자기 디렉터리의 `corpus`를 읽었다(실측).
+
+**실패와 남는 공백.**
+
+- 구문 오류 재실행은 묶음마다 하고, 재실행 32회 한도는 작업 전체에 하나다. 빠진 파일의 모듈은 뒤 묶음에서도 건너뛴다. 다른 묶음의 파일이 import로 그 파일을 찾을 수 있기 때문이다. 뒤 묶음의 목록에 같은 이름의 파일이 있으면 그 파일은 그대로 검사되고 import도 그 파일로 풀린다(실측: `tool-a/corpus.py`가 구문 오류일 때 `tool-b/corpus.py`의 오류가 보고됐다).
+- 다른 묶음의 계획 파일에서 멈추면 그 모듈을 건너뛰고 다시 실행한다. 빼거나 건너뛸 것이 새로 없는데 같은 곳에서 멈추면 다시 실행하지 않고 `source_syntax_errors`로 끝낸다.
+- 묶음이 둘 이상일 때 한 묶음의 파일이 모두 구문 오류면 그 묶음은 끝난 것이고, 작업은 나머지 묶음의 결과로 성공할 수 있다. 묶음이 하나뿐이면 지금처럼 `source_syntax_errors`다.
+- 계산한 이름이 mypy와 달라 나눈 뒤에도 `Duplicate module named`가 나오면 그 묶음을 목록의 뒤 파일(레코드의 파일) 없이 다시 실행한다. 예를 들면 ASCII가 아닌 디렉터리 이름의 식별자 판정이 다를 때다. 레코드가 하나뿐이고 위치와 코드가 없으며 두 파일이 모두 그 실행의 목록에 있을 때만 그렇게 한다. 작업마다 4번까지이고, 그 밖이면 지금처럼 `mypy_failed`다.
+- 검사하지 않은 파일(묶음 한도를 넘은 단위, 중복으로 뺀 파일)은 제약 `mypy_same_name_modules_not_type_checked`와 대상 속성 `same_name_files_not_type_checked`에 남는다. 처리하지 않은 계획 파일(`files_unlisted`, `not_analyzed`, `planned_files_not_processed`)로도 센다. ruff, bandit, pyright는 그 파일을 그대로 분석한다.
+- 실행이 여럿이어도 실행마다 정리 확인을 기록하고 결과 규칙은 같다. 한 실행이 제한시간을 넘거나 정리가 확정되지 않거나 취소되면 그 뒤의 실행은 시작하지 않고, 작업은 그 실행의 결과(`timed_out`, `cleanup_uncertain`, `cancelled`)로 끝난다.
+- 다음 묶음의 첫 실행 전에 제한시간이 다하면 작업은 `timed_out`이고 처리 파일을 주장하지 않는다. `mypy_reruns_time_limit_reached`는 구문 오류 재실행 전에 다했을 때만 붙는다.
+- 타입 지정 실행([A177](DECISIONS.md))은 모든 묶음의 검사가 끝난 뒤 묶음마다 한 번 돌고, 그 묶음의 관찰에만 표시를 단다.
+- 결정은 [A194](DECISIONS.md)다.
 
 ### Python import 계약
 

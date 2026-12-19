@@ -496,6 +496,111 @@ func checkMypyStubNextToSource(t *testing.T, r realRun) {
 	}
 }
 
+// TC-1601: two corpus.py and two run.py in sibling directories that are not
+// packages (tool-a, tool-b) have the same module names. mypy checks the
+// scope in two runs, one per directory, so each run.py's import corpus is
+// its own directory's (the assignment errors prove which file each import
+// read); every file is processed once.
+func TestRealMypySameNameModules(t *testing.T) {
+	checkMypySameNameModules(t, runReal(t, newMypyT(t), "samename", "mypy"))
+}
+
+func checkMypySameNameModules(t *testing.T, r realRun) {
+	t.Helper()
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.g02")
+	wantProcessed(t, r.doc, "main.py", "tool-a/corpus.py", "tool-a/run.py", "tool-b/corpus.py", "tool-b/run.py")
+	got := map[string]int{}
+	for _, o := range r.doc.Observations {
+		got[o.RuleID+" "+*o.Path]++
+	}
+	want := map[string]int{"return-value main.py": 1, "assignment tool-a/run.py": 1, "return-value tool-b/corpus.py": 1, "assignment tool-b/corpus.py": 1,
+		"assignment tool-b/run.py": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("observations %v, want %v", got, want)
+	}
+	for _, o := range findObs(r.doc, "assignment") {
+		// tool-a's corpus.words returns list[str], tool-b's int.
+		if strings.HasSuffix(*o.Path, "run.py") && (*o.Path == "tool-a/run.py") != strings.Contains(o.RawMessage, `"list[str]"`) {
+			t.Fatalf("%s resolved the other corpus: %s", *o.Path, o.RawMessage)
+		}
+	}
+	if !slices.Contains(r.doc.Limitations, LimMypySplitRuns) || slices.Contains(r.doc.Limitations, LimFilesNotProcessed) ||
+		slices.Contains(r.doc.Limitations, LimMypySameNameUnchecked) || len(r.doc.ToolErrors) != 0 || r.doc.Coverage.FilesUnlisted != 0 {
+		t.Fatalf("limitations %v coverage %+v tool errors %+v", r.doc.Limitations, r.doc.Coverage, r.doc.ToolErrors)
+	}
+	var lists []string
+	for _, s := range r.rr.specs {
+		for _, a := range s.Args {
+			if strings.HasPrefix(a, "@") {
+				b, err := os.ReadFile(a[1:])
+				if err != nil {
+					t.Fatal(err)
+				}
+				lists = append(lists, string(b))
+			}
+		}
+	}
+	if want := []string{"./main.py\n./tool-a/corpus.py\n./tool-a/run.py\n", "./tool-b/corpus.py\n./tool-b/run.py\n"}; !slices.Equal(lists, want) {
+		t.Fatalf("file lists %q, want %q", lists, want)
+	}
+}
+
+// TC-1601: with the typed pass asked for (A177), each group gets its own
+// pass after both groups' checks, and only the result of the untyped
+// function in the second group (tool-b/corpus.py draft) is marked.
+func TestRealMypySameNameTypedPass(t *testing.T) {
+	a := newMypyT(t)
+	defer func() { editJob = nil }()
+	editJob = func(j *analysis.Job) { j.ToolOptions, j.MypyTypedPass = true, true }
+	r := runReal(t, a, "samename", "mypy")
+	editJob = nil
+	checkMypySameNameTypedPass(t, r)
+}
+
+func checkMypySameNameTypedPass(t *testing.T, r realRun) {
+	t.Helper()
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithFindings)
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.g02", "mypy.check.typed", "mypy.check.g02.typed")
+	for _, o := range r.doc.Observations {
+		marked := o.ExtraOption == obsdoc.ExtraOptionCheckUntypedDefs
+		if want := *o.Path == "tool-b/corpus.py" && o.RuleID == "assignment"; marked != want {
+			t.Fatalf("%s %s line %d marked %v, want %v", o.RuleID, *o.Path, o.Location.StartLine, marked, want)
+		}
+	}
+}
+
+// TC-1601: every file of the second run cannot be parsed (tool-b). The run
+// and its rerun leave both out as unparsable; the first run's files stand
+// and the task succeeds on them.
+func TestRealMypySameNameModulesUnparsableGroup(t *testing.T) {
+	checkMypySameNameUnparsableGroup(t, runReal(t, newMypyT(t), "samenamesyntax", "mypy"))
+}
+
+func checkMypySameNameUnparsableGroup(t *testing.T, r realRun) {
+	t.Helper()
+	checkUnparsable(t, r, "syntax", []string{"main.py", "tool-a/corpus.py", "tool-a/run.py"}, "tool-b/corpus.py", "tool-b/run.py")
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.g02", "mypy.check.g02.r01")
+	if !slices.Contains(r.doc.Limitations, LimMypySplitRuns) || r.doc.Coverage.FilesUnlisted != 0 {
+		t.Fatalf("limitations %v coverage %+v", r.doc.Limitations, r.doc.Coverage)
+	}
+}
+
+// TC-1604: the module names the pack computes are mypy's own: on layouts
+// with directories that are not package names (my-app, scripts-dev, 2024),
+// a package inside one, a -stubs twin and a src layout, every file's name
+// is in the line precision report of its run, so every file is processed.
+func TestRealMypyModuleNames(t *testing.T) {
+	r := runReal(t, newMypyT(t), "modulenames", "mypy")
+	wantStatus(t, r, domain.TaskSucceeded, obsdoc.ExitSuccessWithoutFindings)
+	wantExecutions(t, r.doc, "mypy.version", "mypy.check", "mypy.check.g02")
+	wantProcessed(t, r.doc, "2024/main.py", "foo-stubs/x.pyi", "foo/x.py", "lib/x.py", "main.py", "my-app/pkg/__init__.py", "my-app/pkg/mod.py",
+		"my-app/plain/mod2.py", "scripts-dev/check.py", "src/lib/__init__.py", "src/lib/x.py")
+	if !slices.Contains(r.doc.Limitations, LimMypySplitRuns) || slices.Contains(r.doc.Limitations, LimFilesNotProcessed) || len(r.doc.ToolErrors) != 0 {
+		t.Fatalf("limitations %v tool errors %+v", r.doc.Limitations, r.doc.ToolErrors)
+	}
+}
+
 // TC-1320: mypy gives the code "syntax" to a type comment error that does
 // not stop it (exit 1, every file checked). The record is an observation of
 // a file mypy processed, not an unparsable file.
