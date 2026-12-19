@@ -130,3 +130,40 @@ func TestOpengrepFlowStepsSurviveReportProjection(t *testing.T) {
 		}
 	}
 }
+
+// TC-1595: no Opengrep result is on the default list. Each one is reference
+// with its own reason (noisy_rule, or test_or_example_code in test code),
+// keeps its finding, its observation and its severity, and the counts under
+// reference follow.
+func TestOpengrepResultsAreReference(t *testing.T) {
+	f := analyzerFixture(t, nil, taskSpec{key: "opengrep", status: "succeeded", doc: readExample(t, "opengrep")})
+	r := build(t, f.in, DefaultRegistry())
+	if err := ValidateBuilt(r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Findings) == 0 || r.Summary.Areas == nil {
+		t.Fatalf("findings %d areas %v", len(r.Findings), r.Summary.Areas)
+	}
+	reasons := map[string]int{}
+	for _, o := range r.Observations {
+		if o.Suppressed {
+			continue
+		}
+		if o.Reference != RefNoisyRule && o.Reference != RefTestCode {
+			t.Fatalf("observation %s (%s) reference %q", o.ID, o.RuleID, o.Reference)
+		}
+	}
+	for _, x := range r.Findings {
+		if x.Reference != RefNoisyRule && x.Reference != RefTestCode {
+			t.Fatalf("finding %s reference %q", x.ID, x.Reference)
+		}
+		if x.Severity == "" {
+			t.Fatalf("finding %s lost its severity", x.ID)
+		}
+		reasons[x.Reference]++
+	}
+	a := r.Summary.Areas
+	if a.StaticAnalysis != 0 || a.Reference != len(r.Findings) || a.ByReason[RefNoisyRule] != reasons[RefNoisyRule] || reasons[RefNoisyRule] == 0 {
+		t.Fatalf("areas %+v reasons %v", a, reasons)
+	}
+}

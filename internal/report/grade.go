@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gofmtcheck"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/opengrep"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
@@ -117,7 +118,8 @@ var ReferenceReasons = []string{RefTestCode, RefCompilerVersion, RefRepositoryOf
 // default list were measured wrong far more often than right, for a reason
 // in the rule's design, not in one project. The list is short, every entry
 // names its measurement (docs/EVALUATION-RESULTS.md), and it is reviewed
-// with each measurement of the default list.
+// with each measurement of the default list. An empty Rule stands for every
+// rule of the listed tools, including rules added to their packs later.
 type NoisyRule struct {
 	Tools []string
 	Rule  string
@@ -128,12 +130,22 @@ type NoisyRule struct {
 //     regular expression, and code that matches control characters does so
 //     on purpose (input filters, terminal output). 7 of 7 judged results on
 //     the default list were wrong.
+//   - Every rule of the Opengrep pattern and taint pack (A192). The pack
+//     finds request-input flows inside one file. On 27 real applications it
+//     gave 10 diagnostics and no real flow; on the owner's projects all 10
+//     of its rows on the default list were contradicted by the code (a
+//     fixed data: URL, bound query parameters, a fixed API host, a name
+//     checked first, paths from git output or validated settings): 0 right
+//     out of 20 on real code.
 var NoisyRules = []NoisyRule{
 	{Tools: []string{eslint.AnalyzerID, eslint.TypedAnalyzerID}, Rule: "no-control-regex"},
+	{Tools: []string{opengrep.AnalyzerID}},
 }
 
 func noisy(o Observation) bool {
-	return slices.ContainsFunc(NoisyRules, func(n NoisyRule) bool { return n.Rule == o.RuleID && slices.Contains(n.Tools, o.Tool) })
+	return slices.ContainsFunc(NoisyRules, func(n NoisyRule) bool {
+		return (n.Rule == "" || n.Rule == o.RuleID) && slices.Contains(n.Tools, o.Tool)
+	})
 }
 
 // Areas of the first screen (summary.areas).

@@ -110,6 +110,11 @@ func TestDeprecationNoiseAndToolConfidence(t *testing.T) {
 		{gradeObs("n1", "javascript.eslint", "eslint", "no-control-regex", "web/src/a.ts", 1), RefNoisyRule, RefNoisyRule},
 		{gradeObs("n2", "javascript.eslint", "eslint", "no-empty", "web/src/a.ts", 1), RefTidyUp, RefTidyUp},
 		{gradeObs("n3", "javascript.eslint", "eslint", "no-control-regex", "web/src/a_test.ts", 1), RefTestCode, RefTestCode},
+		// Every rule of the Opengrep pack is noisy_rule, a rule added later
+		// too; test code keeps its own reason (TC-1593).
+		{gradeObs("o1", "any.opengrep", "opengrep", "codeye-taint.go-path-traversal", "internal/a.go", 5), RefNoisyRule, RefNoisyRule},
+		{gradeObs("o2", "any.opengrep", "opengrep", "a-rule-added-later", "web/src/a.ts", 1), RefNoisyRule, RefNoisyRule},
+		{gradeObs("o3", "any.opengrep", "opengrep", "codeye-taint.go-path-traversal", "internal/a_test.go", 5), RefTestCode, RefTestCode},
 		// A repository that does not run bandit did not ask for it (TC-1262).
 		{confident("c1", "LOW"), RefLowSeverity, RefExtraCheck},
 		{confident("c2", "MEDIUM"), "", RefExtraCheck},
