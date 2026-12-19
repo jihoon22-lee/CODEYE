@@ -2340,11 +2340,7 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 
 ## 출력 검사
 
-- 출력은 `workspace_proof`와 `result`를 가진 JSON 객체 하나여야 한다.
-  - 응답 전체가 코드 펜스 하나이면 그 안의 내용을 응답으로 읽는다. 코드 펜스 하나는 줄 하나의 ` ``` `나 ` ```json `으로 열고 줄 하나의 ` ``` `로 닫으며, 사이에 다른 펜스 줄이 없는 블록이다.
-  - 펜스를 벗긴 뒤의 검사는 같다. 확인값, 크기, `result`가 객체인지, 확인값이 `result`에 없는지, 아래의 계약을 본다.
-  - 완전한 답을 감싼 포장이라 호출은 `accepted`이고 `output_errors`와 한계를 남기지 않는다([결정 A80](DECISIONS.md)).
-  - `result`는 역할 계약의 엄격한 JSON이다. 계약의 목록 key는 모두 배열로 있어야 하고 알 수 없는 필드는 거부한다(`output_schema_invalid`).
+- 출력은 `workspace_proof`와 `result`를 가진 JSON 객체 하나여야 한다. 응답 전체가 코드 펜스 하나(줄 하나의 ` ``` `나 ` ```json `으로 열고 줄 하나의 ` ``` `로 닫는, 사이에 다른 펜스 줄이 없는 블록)이면 그 안의 내용을 응답으로 읽는다. 펜스를 벗긴 뒤의 검사(확인값, 크기, `result`가 객체, 확인값이 `result`에 없음, 아래의 계약)는 같다. 완전한 답을 감싼 포장이라 호출은 `accepted`이고 `output_errors`와 한계를 남기지 않는다([결정 A80](DECISIONS.md)). `result`는 역할 계약의 엄격한 JSON이다. 계약의 목록 key는 모두 배열로 있어야 하고 알 수 없는 필드는 거부한다(`output_schema_invalid`).
 - 위 읽기가 실패한 응답만 한 번 더 읽는다([결정 A124](DECISIONS.md)·[A147](DECISIONS.md), `internal/worker/opencode`의 `recoverAnswer`). 아래 순서로 해 보고 먼저 읽히는 것을 쓴다.
   - **답 뒤의 글.** 응답이 완전한 JSON 객체 하나이고 그 뒤에 글만 있으면 객체를 읽고 글을 버린다. 코드는 `output_trailing_text_dropped`다.
     - 객체는 맨 JSON이거나 응답을 여는 펜스 하나 안에 있다.
@@ -2690,8 +2686,18 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - 같은 노드의 build·test 단계도 서비스 계정으로 돈다. 호출과 겹쳐 실행되는 저장소 코드가 그 세션에 닿을 수 있다는 것이 같은 계정 안의 한계다.
     - 위 상태 격리도 같은 계정 안의 격리다.
   - 1.x에는 이 포트가 없다.
-- **권한 차단.** 1.x는 `run --pure`, 2.x는 `run --standalone`([OpenCode 2.x](#opencode-2x))으로 실행하고, 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다. 설정은 `permission: deny`, 모든 도구 `false`(직접 읽기 호출만 플랫폼의 `codeye_*` 도구를 허용한다, [모델 직접 읽기](#도구)), share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다. 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
-- **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(직접 읽기 호출은 도구 단계 뒤의 마지막 답, [모델 직접 읽기](#도구)). 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`, `error`는 아래 실패 분류, 세션 불일치·순서 위반은 `model_output_invalid`, 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다. `reasoning` 이벤트는 버린다. 같은 세션의 `retry` 이벤트(2.x가 공급자 요청을 다시 보낼 때 낸다)는 답으로 읽지 않지만 호출이 도는 동안 읽어 공급자가 계속 실패하는지 판정한다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)). 완료 뒤나 다른 세션의 `retry`는 순서 위반이다. 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
+- **권한 차단.** 1.x는 `run --pure`, 2.x는 `run --standalone`([OpenCode 2.x](#opencode-2x))으로 실행한다. 실행별 HOME/TMP와 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 쓴다.
+  - 설정은 `permission: deny`, 모든 도구 `false`, share·snapshot·autoupdate·LSP·formatter·plugin 끔, 허용 provider 하나다. 직접 읽기 호출만 플랫폼의 `codeye_*` 도구를 허용한다([모델 직접 읽기](#도구)).
+  - 프로젝트 설정, 기본 플러그인, 외부 skill, 모델 목록 조회, LSP 다운로드는 환경변수로 끈다.
+  - 사용자 설정과 대상 프로젝트 설정을 읽는 경로를 분리한다. 스냅샷 디렉터리는 보호 루트로 넘긴다.
+- **응답 수집.** 한 세션·한 메시지의 완료된 응답만 받는다(직접 읽기 호출은 도구 단계 뒤의 마지막 답, [모델 직접 읽기](#도구)).
+  - 플랫폼 도구가 아닌 `tool_use`와 `permission` 이벤트는 `policy_blocked`다.
+  - `error`는 아래 실패 분류를 따른다.
+  - 세션 불일치·순서 위반은 `model_output_invalid`다.
+  - 완료 사유가 `stop`이 아니거나 잘린 출력(512 KiB 초과)은 `model_output_incomplete`다.
+  - `reasoning` 이벤트는 버린다.
+  - 같은 세션의 `retry` 이벤트(2.x가 공급자 요청을 다시 보낼 때 낸다)는 답으로 읽지 않는다. 호출이 도는 동안 읽어 공급자가 계속 실패하는지 판정한다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)). 완료 뒤나 다른 세션의 `retry`는 순서 위반이다.
+  - 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
 - **공급자와 인증.** 워커는 선택한 provider와 모델만 요청별 `OPENCODE_CONFIG_CONTENT`에 넣는다. OpenCode의 전송 방식·엔드포인트·인증은 [모델 설정](#모델-설정)을 따른다. 키 값은 argv에 넣지 않으며 실행 기록과 표준 출력·오류에서 가린다. 워커는 격리한 HOME과 환경변수로 실행한다.
 - **relay 파일.** 예산 relay를 쓸 때 ready 파일은 일반 파일이고 그룹·기타 권한이 없어야 하며(Windows 제외) 4,096바이트 이하다. `base_url`은 `http://127.0.0.1:PORT/v1`, token은 32~256자다. OpenCode에는 이 임시 로컬 token만 넘기고 실행 기록에서 가린다. 상위 API 키는 relay만 가진다. relay 운영은 [평가](EVALUATION.md)에 있다.
 - **취소.** 컨텍스트 취소·제한시간은 프로세스 트리 정리까지 확인한다. 정리를 확인하지 못하면 `recovery_required`로 남기고 작업 디렉터리를 지우지 않는다. 이미 전송된 공급자 추론은 취소 뒤에도 청구될 수 있다. 공급자 측 생성의 확정 중단은 보장하지 않는다.
