@@ -586,7 +586,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 - `pidfd_open(leader)`로 leader를 먼저 고정한다. 그 뒤 `/proc`에서 start time과 pgid == leader를 확인하고 `pidfd_send_signal(PIDFD_SIGNAL_PROCESS_GROUP)`로만 신호를 보낸다. 순서는 TERM → grace(2초) → KILL → 비었는지 관측(최대 5초)이다. 확인과 신호 사이에 재사용된 PID·PGID를 맞힐 수 없다.
 - start time이 다르면(재사용) 신호를 보내지 않고 uncertain이다.
 - leader가 없으면 신호 없이, 그 pgid의 프로세스가 없을 때만 확인으로 본다.
-- pidfd group 신호를 지원하지 않는 커널(Linux 6.9 미만, 예: RHEL 8·9 기본 커널)이면 uncertain이다. `kill(-pgid)`로 대체하지 않는다. 이 커널에서는 재시작 복구만이 아니라 실행 중 강제 종료(예: stdin EOF 뒤 끝나지 않는 워커의 group kill)도 막혀 uncertain으로 남는다.
+- `pidfd` group 신호를 지원하지 않는 커널(Linux 6.9 미만, 예: RHEL 8·9 기본 커널)이면 uncertain이다. `kill(-pgid)`로 대체하지 않는다. 이 커널에서는 재시작 복구만이 아니라 실행 중 강제 종료(예: stdin EOF 뒤 끝나지 않는 워커의 group kill)도 막혀 uncertain으로 남는다.
 
 ### 에이전트의 알려진 한계
 
@@ -954,10 +954,6 @@ codeye serve --reconcile-interval 5s
 - `over_target_draining`은 실제 busy 수가 상한을 넘는 동안 유지한다.
 - 자동 모드 에이전트는 최초 한 번 워커 handshake로 실제 handler를 확인한 뒤 그 프로세스를 종료한다. 이후 시작 명령을 받으면 새 워커를 만들고 검증된 능력을 heartbeat에 보고한다.
 
-### 검증 범위
-
-실프로세스 시험은 Linux 한 호스트에서 복수 에이전트로 수행한다. 한 호스트에서 확인한 것은 [여러 노드에서 확인한 것](#여러-노드에서-확인한-것)에 있다.
-
 ## 여러 노드에서 확인한 것
 
 - `scripts/test_postgres.py --multinode`(`scripts/multinode_smoke.py`)가 한 WSL2 호스트(Linux 6.18, PostgreSQL 17.10)에서 실제 `codeye serve`와 노드 신원 8개(각자 상태 디렉터리·도구·source root)를 띄워 확인한다.
@@ -979,7 +975,6 @@ codeye serve --reconcile-interval 5s
 - 전체 smoke는 이 호스트에서 약 2분이다(빌드 포함, `--smokes-only`).
 - 시각은 측정값이며 보장값이 아니다. 노드 stale 20초, lease 30초, sweep 5초, 에이전트 여유 10초가 결정한다.
 - **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않는다(A51).
-- 실제 환경에서만 검증할 수 있는 것은 [로드맵](ROADMAP.md#실제-환경에서만-검증할-수-있는-것)에 있다.
 
 ## 예약
 
