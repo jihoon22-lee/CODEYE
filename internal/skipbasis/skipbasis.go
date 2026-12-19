@@ -201,6 +201,12 @@ var Allowed = map[string]Category{
 	"repository_settings_excluded_files": Configuration,
 	"repository_settings_rules_disabled": Configuration,
 	"repository_settings_rejected":       Configuration,
+
+	// The review path the setting names, and auto's excerpt path for a pull
+	// request's run: the run kind and the review path setting are in the
+	// key (A189).
+	"review_path_configured":   Configuration,
+	"review_path_pull_request": Configuration,
 }
 
 // Denied are codes named on purpose as never repeatable, with the reason.
@@ -233,6 +239,13 @@ var Denied = map[string]string{
 	"result_rejected":                 "an AI review task whose record was refused",
 
 	"repository_settings_unavailable": "a pull request base the host may serve next time",
+
+	// The choice of auto between the review paths (A189) reads the node's
+	// OpenCode release and the model's configuration at the attempt.
+	"review_path_opencode_unknown":     "a version probe of the moment, which can time out",
+	"review_path_opencode_unsupported": "the model executable's version answer",
+	"review_path_tools_not_verified":   "a model configuration and credential the call read at the moment",
+	"review_path_tools_verified":       "a model configuration and credential the call read at the moment",
 }
 
 // base is the code without its ":<task or detail>" suffix.

@@ -1098,7 +1098,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + name.replace("_", "-"), action="store_true",
                             help="review comparison candidate (docs/REVIEW.md#조사-분리와-보충-후보)")
     parser.add_argument("--model-review-path", choices=("excerpt", "direct", "auto"),
-                        help="review path (docs/REVIEW.md#검토-경로); --pilot takes it as CODEYE_PILOT_REVIEW_PATH")
+                        help="review path (docs/REVIEW.md#검토-경로; auto, the default, when not given); --pilot takes it as CODEYE_PILOT_REVIEW_PATH")
     parser.add_argument("--model-recheck-static-off", action="store_true",
                         help="turn off the direct path's recheck of static analysis results "
                         "(docs/REVIEW.md#정적-분석-결과-다시-확인); --pilot takes it as CODEYE_PILOT_RECHECK_STATIC_OFF")

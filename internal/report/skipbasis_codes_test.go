@@ -1,7 +1,13 @@
 package report
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -40,6 +46,19 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 			undecided = append(undecided, c.value+" ("+c.where+")")
 		}
 	}
+	// A code family the direct review path records: every string constant
+	// of the worker whose value has one of these prefixes is a reason or a
+	// limitation, so the scan must see it (declare it under a reason or
+	// limitation name, as opencode.ReasonPath… are).
+	notCodes := map[string]string{
+		"recheck_no_tool_use": "a recheck run's failure inside its record, not a task reason or limitation",
+		"session_final_text":  "a candidate origin, not a task reason or limitation",
+	}
+	for _, c := range familyConstants(t, "../worker", "review_path_", "session_", "recheck_") {
+		if _, ok := notCodes[c.value]; !ok && !seen[c.value] {
+			undecided = append(undecided, c.value+" ("+c.where+", not seen by the scan)")
+		}
+	}
 	sort.Strings(undecided)
 	if len(undecided) > 0 {
 		t.Errorf("%d emitted codes are neither allowed nor denied in internal/skipbasis:\n%s", len(undecided), strings.Join(undecided, "\n"))
@@ -64,4 +83,44 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 	if TestFailed != "failed" || TestPartial != "partial" || StatusPartial != "partial" || StatusCompleted != "completed" {
 		t.Error("skipbasis.Report reads these words literally")
 	}
+}
+
+// familyConstants are the string constants under dirs (outside tests) whose
+// value starts with one of prefixes.
+func familyConstants(t *testing.T, dir string, prefixes ...string) []emittedCode {
+	t.Helper()
+	var out []emittedCode
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		set := token.NewFileSet()
+		file, err := parser.ParseFile(set, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, decl := range file.Decls {
+			g, ok := decl.(*ast.GenDecl)
+			if !ok || g.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range g.Specs {
+				for _, value := range spec.(*ast.ValueSpec).Values {
+					lit, ok := value.(*ast.BasicLit)
+					if !ok || lit.Kind != token.STRING {
+						continue
+					}
+					v, err := strconv.Unquote(lit.Value)
+					if err == nil && hasPrefixIn(v, prefixes) && codeShape.MatchString(v) {
+						out = append(out, emittedCode{v, false, filepath.ToSlash(path) + ":" + strconv.Itoa(set.Position(lit.Pos()).Line)})
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

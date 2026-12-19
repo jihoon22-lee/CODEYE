@@ -24,7 +24,8 @@ import (
 )
 
 // The direct review path (docs/REVIEW.md#직접-검토-세션, A185). With
-// review_path direct, or auto on a node whose sessions can use the tools,
+// review_path direct, or auto (the default) on a node whose sessions can use
+// the tools and outside a pull request's run,
 // the plan holds review sessions instead of the excerpt path's model roles:
 // each session reads the snapshot through the platform's tools for up to
 // SessionTime and submits what it finds. The analyzers, the environment
@@ -82,13 +83,15 @@ type ReviewSession interface {
 
 var _ ReviewSession = (*opencode.Session)(nil)
 
-// pathChoice is the review path of the attempt j belongs to.
+// pathChoice is the review path of the attempt j belongs to: the caller's
+// choice for the node (opencode.DirectReviewChoice) and, under auto, the
+// excerpt path for a pull request's run (opencode.PathChoice.ForRun).
 func (h Handler) pathChoice(j analysis.Job) (opencode.PathChoice, SessionCaller) {
 	sc, ok := h.Caller.(SessionCaller)
 	if !ok {
-		return opencode.PathChoice{Setting: opencode.ReviewPathExcerpt, Path: opencode.ReviewPathExcerpt, Reason: opencode.PathConfigured}, nil
+		return opencode.PathChoice{Setting: opencode.ReviewPathExcerpt, Path: opencode.ReviewPathExcerpt, Reason: opencode.ReasonPathConfigured}, nil
 	}
-	return sc.ReviewPath(j.Scratch), sc
+	return sc.ReviewPath(j.Scratch).ForRun(j.PullRequest != nil), sc
 }
 
 // sessionPlan is one planned session: its kind and starting areas.

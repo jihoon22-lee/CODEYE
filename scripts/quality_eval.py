@@ -1577,7 +1577,8 @@ def agent_budget(args):
     path = getattr(args, "model_review_path", None)
     if path is not None and path not in REVIEW_PATHS:
         raise SystemExit(f"--model-review-path must be one of {', '.join(REVIEW_PATHS)}, got {path!r}")
-    if path and path != "excerpt":
+    # auto is the agents' default: unset or auto passes nothing, like a configuration without the key.
+    if path and path != "auto":
         out["model_review_path"] = path
     # The direct path's recheck of static analysis results is on by default; only turning it off
     # is recorded (docs/REVIEW.md#정적-분석-결과-다시-확인).
@@ -2389,8 +2390,8 @@ def add_exploration(p):
 
 def add_review_path(p):
     p.add_argument("--model-review-path", choices=REVIEW_PATHS, help="review path (codeye agent "
-                   "--model-review-path; docs/REVIEW.md#검토-경로): excerpt (the default), direct or auto; "
-                   "recorded in agent_budget unless excerpt")
+                   "--model-review-path; docs/REVIEW.md#검토-경로): auto (the default), excerpt or direct; "
+                   "recorded in agent_budget unless auto")
     p.add_argument("--model-recheck-static-off", action="store_true", help="turn off the direct path's recheck of "
                    "static analysis results (codeye agent --model-recheck-static-off; "
                    "docs/REVIEW.md#정적-분석-결과-다시-확인); recorded in agent_budget when given")

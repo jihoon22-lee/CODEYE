@@ -303,7 +303,9 @@ type Model struct {
 	RepositoryMap             bool `json:"repository_map,omitempty"`
 	ReviewSupplements         bool `json:"review_supplements,omitempty"`
 	// ReviewPath is the review path (codeye agent --model-review-path;
-	// docs/REVIEW.md#검토-경로): excerpt, the default, direct or auto.
+	// docs/REVIEW.md#검토-경로): auto, the default (also when the key is
+	// absent, as in a configuration written before auto was the default),
+	// excerpt or direct.
 	ReviewPath string `json:"review_path,omitempty"`
 	// RecheckStaticOff turns off the direct path's recheck of the static
 	// analysis results the report shows first (codeye agent
