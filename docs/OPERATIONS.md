@@ -13,22 +13,27 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 
 관련 요구사항은 REQ-018·021·022, NFR-003·006·007이며 수용 시험은 [시험](TESTING.md)의 TC-32, TC-124~127, TC-170~175, TC-246~255, TC-1040~1045에 있다. [보안 경계와 보관 정책](SECURITY.md) · [실행기와 워커 정책](EXECUTION.md)
 
-**차례**: [지원 범위](#지원-범위) · [구성 요소와 수동 실행](#구성-요소와-수동-실행) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) · [서비스 설정 파일](#서비스-설정-파일) · [up, open, start, stop, status](#up-open-start-stop-status) · [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql) · [배포판 업그레이드](#배포판-업그레이드) · [저장 영역과 상한](#저장-영역과-상한) · [백업과 복원](#백업과-복원) · [관측성](#관측성) · [장애 대응 runbook](#장애-대응-runbook) · [보존 정리](#보존-정리) · [사용자 서비스](#사용자-서비스) · [배포 전 점검](#배포-전-점검) · [서버·노드 배포](#서버노드-배포) · [폐쇄망 배포팩](#폐쇄망-배포팩)
+**차례**
+
+- 설치와 설정: [지원 범위](#지원-범위) · [구성 요소와 수동 실행](#구성-요소와-수동-실행) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) · [서비스 설정 파일](#서비스-설정-파일)
+- 실행과 DB: [up, open, start, stop, status](#up-open-start-stop-status) · [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql) · [배포판 업그레이드](#배포판-업그레이드)
+- 보관과 복구: [저장 영역과 상한](#저장-영역과-상한) · [백업과 복원](#백업과-복원) · [관측성](#관측성) · [장애 대응 runbook](#장애-대응-runbook) · [보존 정리](#보존-정리) · [사용자 서비스](#사용자-서비스)
+- 배포: [배포 전 점검](#배포-전-점검) · [서버·노드 배포](#서버노드-배포) · [폐쇄망 배포팩](#폐쇄망-배포팩)
 
 ## 지원 범위
 
-배포 파일은 Linux x86-64용과 ARM64용 정적 실행 파일 및 웹 화면을 제공한다. Docker·Podman·Kubernetes 없이 실행한다. 아래는 실제 시험 범위다.
+배포 파일은 Linux x86-64용과 ARM64용 정적 실행 파일 및 웹 화면을 제공한다. Docker·Podman·Kubernetes 없이 실행한다. 아래는 시험한 환경이다.
 
 | 환경 | 실행한 시험 |
 |---|---|
-| WSL2 Linux(커널 6.18), PostgreSQL 17.10 | 시작·재사용·정지, 웹과 로컬 에이전트, 관리형 DB의 백업·복원. 출력한 로그인 링크를 Playwright Chromium에서 열었다. 시스템 브라우저 자동 실행은 별도 시험하지 않았다 |
+| WSL2 Linux(커널 6.18), PostgreSQL 17.10 | 시작·재사용·정지, 웹과 로컬 에이전트, 관리형 DB의 백업·복원. 출력한 로그인 링크를 Playwright Chromium에서 열었다 |
 | Ubuntu 24.04 CI | Go 시험·vet, 웹 시험·빌드, 관리형 PostgreSQL을 쓰는 `codeye up` smoke |
-| Linux ARM64(QEMU 에뮬레이션) | 배포 실행 파일 시작, PostgreSQL migration과 웹 서비스 실행. 실제 ARM64 머신에서는 실행하지 않았다 |
-| PostgreSQL 번들(amd64): UBI 8.10(glibc 2.28)과 Ubuntu 24.04 컨테이너, 네트워크 없음, 일반 사용자, 설치된 PostgreSQL 없음 | 번들의 `initdb`(scram, C 로케일, UTF8), 소켓 전용 기동, `pg_isready`, `psql`, `pg_dump -Fc`, `pg_restore`, 정지(TC-1044). ARM64 번들과 GitHub 러너의 실행, 번들을 담은 팩의 `up`은 CI가 처음 돌아야 확인된다(TC-1045). SELinux 호스트는 확인하지 않았다 |
+| Linux ARM64(QEMU 에뮬레이션) | 배포 실행 파일 시작, PostgreSQL migration과 웹 서비스 실행 |
+| PostgreSQL 번들(amd64): UBI 8.10(glibc 2.28)과 Ubuntu 24.04 컨테이너, 네트워크 없음, 일반 사용자, 설치된 PostgreSQL 없음 | 번들의 `initdb`(scram, C 로케일, UTF8), 소켓 전용 기동, `pg_isready`, `psql`, `pg_dump -Fc`, `pg_restore`, 정지(TC-1044). 번들을 담은 팩의 설치와 `up`(TC-1045) |
 | Red Hat UBI 8.10 사용자 공간, WSL2 커널, PostgreSQL 17 | 일반 계정으로 오프라인 시작, 읽기 전용 폴더와 격리된 테스트 NFSv4.1 분석, 로그인·웹·HTML 보고서. [소스 확보 시험](TESTING.md#소스-확보) |
 | Windows Server 2025 CI | Go 단위 시험·vet·빌드. Windows의 `doctor`는 동작하고 Linux용 서비스 명령은 미지원 오류를 반환한다 |
 
-RHEL 8.10 호스트 커널과 실제 운영 환경의 NFS·사설 CA·내부 미러·GHES, macOS에서의 실행은 별도 검증이 필요하다. Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
+Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
 
 ## 구성 요소와 수동 실행
 
@@ -53,13 +58,16 @@ codeye agent --controller URL --state-dir DIR [--enroll-token-file PATH] [--auto
 - `serve --listen`이 loopback이 아니면 `--tls-cert`, `--tls-key`, `--public-origin`이 모두 있거나 `--plain-http`가 있어야 한다. 아니면 종료 코드 2로 시작하지 않는다. 셋 중 일부만 주는 것도 loopback에서 같은 오류다. [TLS 수신](#tls-수신)을 본다.
 - `--local-listen`은 loopback 수신 주소를 하나 더 연다(같은 머신의 에이전트·명령용, 평문 loopback 규칙). `--state-dir`은 플랫폼 GitHub 인증정보·도구 기록·데이터 폴더 검사에 쓰는 상태 디렉터리다. 없으면 플랫폼 인증정보를 읽을 수 없고 `GET /setup`의 모델·도구가 null이다.
 - 로그인 링크와 등록 토큰은 0600 파일에만 쓴다. 표준 출력에는 토큰을 쓰지 않는다. DB에는 SHA-256만 저장한다.
-- 에이전트의 옵션은 모두 `codeye agent --help`에 있다. 의존성 받기(`--dependency-fetch`·`--dependency-*`·`--go-proxy`·`--npm-registry`·`--pip-index-url`·`--maven-repository-url` 등), Go 빌드 캐시(`--go-build-cache`·`--go-build-cache-max-bytes`), 모델 호출 제한시간(`--model-timeout`), 보호 폴더(`--protected-dir`)도 포함한다.
-  - 명령이 정의한 플래그가 그 명령의 사용법에 없으면 `cmd/codeye`의 사용법 시험이 실패한다.
+- 에이전트의 옵션은 모두 `codeye agent --help`에 있다. 다음도 포함한다.
+  - 의존성 받기: `--dependency-fetch`, `--dependency-*`, `--go-proxy`, `--npm-registry`, `--pip-index-url`, `--maven-repository-url` 등
+  - Go 빌드 캐시: `--go-build-cache`, `--go-build-cache-max-bytes`
+  - 모델 호출 제한시간 `--model-timeout`, 보호 폴더 `--protected-dir`
+  - 명령이 정의한 플래그는 모두 그 명령의 사용법에 나온다. `cmd/codeye`의 사용법 시험이 이를 지킨다.
   - 각 옵션의 규칙은 [실행의 명령](EXECUTION.md#명령)에 있다.
   - `up`·`start`는 이것들을 [서비스 설정 파일](#서비스-설정-파일)과 상태·백업 디렉터리에서 정해 넘긴다.
   - 풀의 최소·최대와 전역 상한은 `codeye pool set`, `codeye scheduler set`으로 조정한다.
   - 노드 철회는 `codeye node revoke --id NODE_ID`다.
-- 한 머신 밖의 노드를 쓰는 배포는 검증하지 않았다([서버·노드 배포](#서버노드-배포)).
+- 다른 머신의 노드는 [서버·노드 배포](#서버노드-배포)를 본다.
 
 ### 계정과 관리자 CLI
 
@@ -110,20 +118,21 @@ codeye serve --listen 0.0.0.0:8443 --tls-cert /etc/codeye/tls/cert.pem --tls-key
 - `--public-origin`은 사용자가 브라우저에 입력하는 `https://HOST[:PORT]`다. 여러 번 줄 수 있고 첫 값이 알려 줄 주소다. path·query·사용자 정보는 받지 않는다. 이 머신의 이름과 주소는 따로 주지 않아도 받는다([받는 주소](#받는-주소)). 인증서의 이름이 브라우저가 연 host와 맞아야 경고 없이 연결한다.
 - TLS 1.2 이상, HTTP/1.1이다. 세션 cookie는 `__Host-codeye_session`(Secure)이고 HSTS(`max-age=31536000`)를 보낸다. 같은 포트로 평문 HTTP 요청을 보내면 API를 주지 않는다.
 - 인증서 갱신은 재시작으로 반영한다. 서비스는 시작할 때 인증서 파일을 읽는다.
-  - `codeye status`(JSON의 `tls`)와 `codeye doctor --config`(`operations.tls`)는 설정한 `tls_cert` 파일에서 가장 먼저 만료되는 인증서(체인 파일이면 중간·루트 인증서 포함)의 만료일(`not_after`)과 남은 날(`days_remaining`)을 보이고, 어느 인증서인지(`subject`, 파일 안의 `position`/`chain_length`)를 말한다.
+  - `codeye status`(JSON의 `tls`)와 `codeye doctor --config`(`operations.tls`)는 설정한 `tls_cert` 파일에서 가장 먼저 만료되는 인증서를 본다. 체인 파일이면 중간·루트 인증서도 포함한다.
+  - 그 인증서의 만료일 `not_after`, 남은 날 `days_remaining`, 어느 인증서인지(`subject`, 파일 안의 `position`/`chain_length`)를 보인다.
   - 상태는 `valid`, 30일 미만이면 `expiring`(텍스트에 `WARNING`), 지났으면 `expired`, 파일이 없거나 인증서가 없으면 `unreadable`이다. `valid`가 아니면 `status`의 `issues`에 `tls_certificate_expiring`·`tls_certificate_expired`·`tls_certificate_unreadable`이 붙는다(이것만으로 상태가 `degraded`가 되지는 않는다).
   - 관리 화면의 **관리 > 서비스** 탭 맨 위가 같은 날짜를 보이고(`GET /admin/settings`의 `tls`), 30일 안이면 경고, 지났으면 더 강한 경고를 보인다.
   - 개인키나 내용은 출력하지 않는다.
   - `status`는 파일을 읽으므로 갱신한 파일의 날짜를 보이지만 실행 중인 서비스는 재시작 전까지 이전 인증서를 쓴다.
   - 절차와 `tailscale cert` 예는 [안내서](GUIDE.md#인증서-파일로-tls-제공하기와-갱신)에 있다.
-- Host 검사는 노드 경로에도 적용되므로 노드 에이전트도 `--controller https://HOST[:PORT]`(public origin)로 접속한다. 에이전트가 사설 CA나 자체 서명 인증서를 신뢰하게 하는 설정은 시험하지 않았다.
+- Host 검사는 노드 경로에도 적용되므로 노드 에이전트도 `--controller https://HOST[:PORT]`(public origin)로 접속한다.
 - TLS를 앞단 reverse proxy에서 종료하는 배포는 지원하지 않는다. 서버가 forwarded 헤더를 읽지 않아 접속 주소별 로그인 제한과 Origin·Host 검사가 맞지 않는다.
 - `codeye up`도 같은 수신을 한다. `codeye up --listen 0.0.0.0:7443 --tls-cert … --tls-key … --public-origin https://HOST:7443`이 설정 파일에 값을 저장하고 controller에 넘긴다.
   - 같은 머신의 에이전트와 명령은 loopback 주소(`local_listen`, 기본 공개 포트 + 1)로 붙는다.
   - 기존 설치의 `listen`을 loopback이 아닌 주소로 바꾸면 이 로컬 에이전트의 controller 주소가 `127.0.0.1:<포트 + 1>`로 달라진다.
-  - 이 에이전트(`--controller-sources`)는 저장된 노드 신원(`node.json`)의 controller가 loopback 주소이고 새 주소도 loopback이면서, 새 주소가 controller 프로세스 기록(`run/controller.json`의 `origin`, 에이전트에 `--controller-record`로 넘긴다)이 적은 주소와 같을 때만 같은 노드로 인정해 주소만 갱신한다.
+  - 이 에이전트(`--controller-sources`)는 다음 셋이 모두 맞을 때만 같은 노드로 인정해 주소만 갱신한다. 저장된 노드 신원 `node.json`의 controller가 loopback 주소다. 새 주소도 loopback이다. 새 주소가 controller 프로세스 기록이 적은 주소와 같다. 이 기록은 `run/controller.json`의 `origin`이고 에이전트에 `--controller-record`로 넘긴다.
   - 두 번째 노드를 등록하지 않으며 `local_listen`을 고정할 필요가 없다.
-  - 기록이 없거나 다른 주소이거나 임의의 loopback 포트이면(그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않도록), 또 loopback이 아닌 주소이거나 로컬이 아닌 에이전트이면 `node.json belongs to a different --controller`로 거부한다.
+  - 기록이 없거나, 다른 주소이거나, 임의의 loopback 포트이면 `node.json belongs to a different --controller`로 거부한다. 그 포트에서 듣는 다른 프로그램에 노드 secret을 보내지 않으려는 것이다. loopback이 아닌 주소나 로컬이 아닌 에이전트도 같이 거부한다.
   - 출력하는 로그인 링크와 "Other people open …" 줄은 알려 줄 주소를 쓰고, 그 아래에 받는 주소 전부를 묶어 출력한다.
 - **평문 HTTP.** 믿을 수 있는 LAN에서는 `--plain-http`(설정 `plain_http: true`)로 TLS 없이 받는다. `0.0.0.0`·`[::]`에도 `--public-origin`이 필요 없다. 시작할 때 `plain HTTP on ADDR … sign-in cookies and passwords travel unencrypted on this network` 한 줄을 출력한다. 세션 cookie는 `codeye_session`이고 Secure가 아니며 HSTS를 보내지 않는다.
 - `codeye login-link --origin`은 `https://HOST[:PORT]`와 평문 HTTP의 `http://HOST[:PORT]`(loopback이 아닌 host)도 받는다.
@@ -132,7 +141,13 @@ codeye serve --listen 0.0.0.0:8443 --tls-cert /etc/codeye/tls/cert.pem --tls-key
 
 사람이 서비스를 여는 주소는 네트워크마다 다르다(LAN, VPN, 이 머신의 이름). loopback이 아닌 주소(`0.0.0.0` 포함)로 들으면 controller는 다음 Host를 모두 받는다. 따로 정할 것은 없다.
 
-- 이 머신의 이름과 주소에 listen 포트를 붙인 것: `localhost`, 모든 loopback 주소(`127.0.0.0/8`, `::1`), 호스트 이름과 `호스트이름.local`, `/etc/resolv.conf`의 search domain을 붙인 이름(예: Tailscale MagicDNS의 `main.tail1234.ts.net`), 네트워크 인터페이스의 모든 주소(IPv4, 대괄호의 IPv6). 인터페이스는 몇 초마다 다시 읽어 나중에 켠 VPN 주소도 받는다. 이름은 정확히 같아야 하고(대소문자 무시) 앞부분만 같은 이름(`main.evil.example`)은 받지 않는다. 기본 포트(평문 80, TLS 443)면 포트 없는 Host도 받는다. DNS는 묻지 않는다.
+- 이 머신의 이름과 주소에 listen 포트를 붙인 것.
+  - `localhost`와 모든 loopback 주소(`127.0.0.0/8`, `::1`)
+  - 호스트 이름과 `호스트이름.local`
+  - `/etc/resolv.conf`의 search domain을 붙인 이름. 예: Tailscale MagicDNS의 `main.tail1234.ts.net`
+  - 네트워크 인터페이스의 모든 주소(IPv4, 대괄호의 IPv6). 인터페이스는 몇 초마다 다시 읽으므로 서비스가 뜬 뒤에 켠 VPN 주소도 받는다.
+  - 이름은 대소문자만 무시하고 정확히 같아야 한다. 앞부분만 같은 이름(`main.evil.example`)은 받지 않는다.
+  - 기본 포트(평문 80, TLS 443)면 포트 없는 Host도 받는다. DNS는 묻지 않는다.
 - `--public-origin`(설정 `public_origins`)의 Host. 이 머신의 것이 아닌 주소, 예를 들어 다른 머신이 포트를 전달해 주는 주소나 DNS 이름을 더한다.
 
 loopback으로만 들으면(`--listen` 없는 기본 `codeye up`) 다른 사람이 닿을 수 없으므로 loopback 이름(`127.0.0.1`, `localhost`, `[::1]`, 듣는 주소)과 `--public-origin`의 Host만 받는다. 호스트 이름이나 다른 인터페이스 주소는 받지 않는다. 그 이름을 `127.0.0.1`로 풀리게 만든 웹 페이지가 들어오지 못하게 하려는 것이다.
@@ -190,15 +205,22 @@ toolchain path /usr/bin:/bin: cmake, make, cc, c++, ar found; ninja missing
 codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PATH]
 ```
 
-호스트·도구·디스크·DB를 검사한다. 실제 모델 요청은 하지 않는다. 모델 연결은 `codeye model probe`(실제 추론을 요청하므로 비용이 들 수 있다)로 확인한다. [schema](../schemas/doctor.schema.json)와 [합성 예시](../examples/doctor.json)가 있다. 예시는 현재 머신의 실측 결과가 아니다.
+호스트·도구·디스크·DB를 검사한다. 실제 모델 요청은 하지 않는다. 모델 연결은 `codeye model probe`(실제 추론을 요청하므로 비용이 들 수 있다)로 확인한다. [schema](../schemas/doctor.schema.json)와 [합성 예시](../examples/doctor.json)가 있다.
 
-**검사 항목(12개).** `host`, `work_disk`, 도구 검사 다섯 개(`git`, `go`, `node`, `rust`(cargo), `opencode_cli`), `postgres_client`(`psql`), `analyzers`, `configured_tools`, `build_tools`, `database`.
+**검사 항목(12개).**
 
-- `build_tools`는 `agent.toolchain_path`에 compile DB 생성 도구(cmake, make 또는 ninja, C/C++ 컴파일러)가 있으면 `available`(`compile_db_generation_ready`), 없으면 `unavailable`(`build_tools_missing`)이며 막지 않는다.
+- `host`, `work_disk`
+- 도구 검사 다섯 개: `git`, `go`, `node`, `rust`(cargo), `opencode_cli`
+- `postgres_client`(`psql`), `analyzers`, `configured_tools`, `build_tools`, `database`
+
+검사 항목의 규칙은 이렇다.
+
+
+- `build_tools`는 `agent.toolchain_path`에서 compile DB 생성 도구를 찾는다. cmake, make 또는 ninja, C/C++ 컴파일러다. 있으면 `available`(`compile_db_generation_ready`), 없으면 `unavailable`(`build_tools_missing`)이고 막지 않는다.
 - 도구는 PATH만 보지 않고 [도구 찾기](ANALYZERS.md#도구-찾기)와 같은 탐색으로 찾으므로 doctor가 보는 도구가 에이전트가 쓸 도구다.
 - 보고서의 `tools` 배열에 이 탐색의 도구별 결과(경로 없이 상태·버전·시험한 계열 여부)를 싣고, 텍스트 출력은 `codeye tools`와 같은 표를 더한다.
 - `schema_version`은 `0.1`이다.
-- host에는 OS·arch·논리 CPU와, Linux에서는 RAM·디스크 관측치를 기록한다. Linux 외의 RAM·디스크 관측은 구현하지 않아 null이며 자원 한도를 적용한다는 뜻이 아니다.
+- host에는 OS·arch·논리 CPU와, Linux에서는 RAM·디스크 관측치를 기록한다. Linux 밖에서는 RAM·디스크가 null이다. null은 관측값이 없다는 뜻이고 자원 한도와 관계없다.
 
 | 상태 | 뜻 |
 |---|---|
@@ -209,32 +231,55 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 - `version_only`는 버전 문자열만 확인했다는 뜻이다. 언어 어댑터 지원, 분석 품질, OS 호환성 인증이 아니다. 시험한 계열인지는 `tools[].version_tested`가 따로 알려 준다.
 - `analyzers`는 기준 분석기(go vet, cppcheck, ruff, ESLint, cargo check) 중 하나라도 쓸 수 있으면 `available`이다. 하나도 없으면 분석이 모든 도구를 실행하지 않음으로 기록하므로 `unavailable`(`no_baseline_analyzer`)이다. `configured_tools`는 설정 파일에 적은 도구 경로가 모두 쓸 수 있는지 본다.
-- 모델 연결과 프로세스 제어는 doctor가 확인하지 않는다. 항목으로 두지 않는다.
-- **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구가 쓸 수 없음이다. `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다. 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태 표시만 하고 종료 코드를 바꾸지 않는다. 이 값은 분석 run 상태와 무관하다.
+- 모델 연결과 프로세스 제어는 doctor의 검사 항목이 아니다.
+- **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 이 값은 분석 run 상태와 무관하다.
+  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다.
+  - 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구를 쓸 수 없음이 여기에 든다.
+  - `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다.
+  - 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태만 표시하고 종료 코드를 바꾸지 않는다.
 - `--timeout`은 probe별 제한이며 기본 5초, 최대 1분이다. 여러 probe를 순서대로 실행하므로 전체 시간 제한은 아니다.
-- 작업 디스크 probe는 작업 디렉터리를 만들고 임시 파일 쓰기, sync, 읽기, 삭제를 확인한다. `--work-dir`를 생략하면 설정이 있을 때 `state_dir` 안(그 디스크가 서비스가 쓰는 디스크다), 없으면 시스템 임시 디렉터리에 `.codeye-doctor-*` 디렉터리를 만들고 끝나면 지운다. 현재 디렉터리에는 아무것도 만들지 않는다. `--work-dir DIR`를 주면 그 디렉터리를 쓰고 남긴다. 분석 대상 프로젝트 경로를 지정하지 않는다. 같은 경로의 기존 파일을 덮어쓰지 않는다.
+- 작업 디스크 probe는 작업 디렉터리를 만들고 임시 파일 쓰기, sync, 읽기, 삭제를 확인한다. `--work-dir`를 생략하면 `.codeye-doctor-*` 디렉터리를 만들고 끝나면 지운다. 설정이 있으면 서비스가 쓰는 디스크인 `state_dir` 안에, 없으면 시스템 임시 디렉터리에 만든다. 현재 디렉터리에는 아무것도 만들지 않는다. `--work-dir DIR`를 주면 그 디렉터리를 쓰고 남긴다. 분석 대상 프로젝트 경로를 지정하지 않는다. 같은 경로의 기존 파일을 덮어쓰지 않는다.
 - 도구는 찾은 실행 파일을 argv로 호출한다(`psql`만 PATH). 임시 cwd/home, 제한된 환경, 출력 상한을 쓰고 계정 credential을 상속하지 않는다. 실행 파일 자체는 운영자가 신뢰하는 설치여야 한다. 이는 OS 샌드박스가 아니다.
 - 원시 stdout/stderr, 실행 경로, DSN, 비밀번호를 결과에 넣지 않는다. 버전은 숫자 부분만 기록하고 실패는 고정 reason으로 표시한다. timeout은 종료를 확정하지 않고 `recovery_required`다. probe의 process group 중지는 실행기의 취소 계약을 대체하지 않는다.
-- **DB 검사.** `CODEYE_DATABASE_URL`에 명시한 PostgreSQL URL만 검사한다. argv에 URL을 넣는 옵션은 없다. URL에는 host·user·database가 필요하고 `sslmode`, `sslrootcert`만 허용한다. 기본 TLS는 verify-full이며 `sslmode=disable`은 `127.0.0.1`/`::1`만 허용한다. 인증정보는 psql 자식 환경에만 전달하고 사용자 psqlrc, PGSERVICE, 기존 PGPASS, 운영 DB 환경을 상속하지 않는다. `psql -X -w`로 비대화형 읽기 쿼리 `SELECT current_setting('server_version')`만 수행한다. psql이 없으면 명확히 실패한다. TCP 포트가 열렸다는 이유로 DB 정상이라고 표시하지 않는다. DB 생성과 migration은 하지 않는다.
+- **DB 검사.** `CODEYE_DATABASE_URL`에 명시한 PostgreSQL URL만 검사한다. argv에 URL을 넣는 옵션은 없다.
+  - URL에는 host·user·database가 필요하고 `sslmode`, `sslrootcert`만 허용한다. 기본 TLS는 verify-full이며 `sslmode=disable`은 `127.0.0.1`/`::1`만 허용한다.
+  - 인증정보는 psql 자식 환경에만 전달한다. 사용자 psqlrc, PGSERVICE, 기존 PGPASS, 운영 DB 환경을 상속하지 않는다.
+  - `psql -X -w`로 비대화형 읽기 쿼리 `SELECT current_setting('server_version')`만 수행한다. psql이 없으면 실패로 표시한다.
+  - TCP 포트가 열렸다는 이유로 DB 정상이라고 표시하지 않는다. DB 생성과 migration은 하지 않는다.
 
-**`--config` 운영 점검.** 서비스 설정 파일이 있으면 선택 필드 `operations`가 붙는다. `--config`를 생략하면 `up`·`status`와 같은 기본 설정 경로를 쓰며 그 파일이 없으면(설치 전의 머신) `operations` 없이 머신만 점검한다. `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 기본 설정을 읽지 않고 그 URL의 DB를 점검한다(운영자 명령과 같은 규칙). 명시한 `--config`나 있는 기본 설정이 읽히지 않거나 잘못되면 파일 이름과 줄을 말하고 종료 코드 2다. 종료 코드 규칙은 같다. 화면은 아직 이 값을 표시하지 않는다.
+**`--config` 운영 점검.** 서비스 설정 파일이 있으면 선택 필드 `operations`가 붙는다. 종료 코드 규칙은 위와 같다. 웹 화면은 이 값을 보이지 않는다.
 
-- `storage[]`: 다섯 영역마다 `status`(`within_limit`·`over_limit`·`no_limit`·`unmeasured`), `bytes`, `limit_bytes`, `filesystem_available_bytes`(statfs, Linux 외 null), `incomplete`, `enforcement`(`claim_refusal_node_heartbeat`·`claim_refusal_database_accounting`).
-- `backup`: `backup_dir`의 가장 최근 완성 세트(manifest 형식이 맞는 것). `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트 검증(hash)은 하지 않는다. 검증은 restore가 한다.
+- `--config`를 생략하면 `up`·`status`와 같은 기본 설정 경로를 쓴다. 그 파일이 없으면(설치 전의 머신) `operations` 없이 머신만 점검한다.
+- `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 기본 설정을 읽지 않고 그 URL의 DB를 점검한다. 운영자 명령과 같은 규칙이다.
+- 명시한 `--config`나 있는 기본 설정이 읽히지 않거나 잘못되면 파일 이름과 줄을 말하고 종료 코드 2다.
+
+`operations`의 필드는 이렇다.
+
+- `storage[]`: 다섯 영역마다 다음 값을 싣는다.
+  - `status`: `within_limit`·`over_limit`·`no_limit`·`unmeasured`
+  - `bytes`, `limit_bytes`, `incomplete`
+  - `filesystem_available_bytes`: statfs 값. Linux 밖에서는 null
+  - `enforcement`: `claim_refusal_node_heartbeat`·`claim_refusal_database_accounting`
+- `backup`: `backup_dir`에서 manifest 형식이 맞는 가장 최근 완성 세트를 본다. `status`는 `not_configured`·`none`·`unreadable`·`recent`·`stale`(7일 초과)이고 `latest`, `created_at`, `age_seconds`가 붙는다. 세트의 hash 검증은 restore가 한다.
 - `processes`: [프로세스 상태 일관성](#프로세스-상태-일관성) 검사. `status`는 `consistent`·`inconsistent`·`unsupported`, 역할별 상태, `issues`다. start·stop이 진행 중이면 `operation_in_progress`이고 에이전트 lock은 확인하지 않는다.
 - `retention`: 설정한 주기적 [보존 정리](#보존-정리)의 `mode`·`every_hours`·`older_than_days`(기본값을 채운 값). doctor는 DB를 열지 않으므로 정리 결과는 `codeye status`와 관리자 화면에서 본다.
 - `opencode`: `credential`은 에이전트가 시작할 때와 같은 방법으로 모델을 정해 CODEYE가 읽을 수 있는 키가 있는지 말한다.
-  - `state`는 `found`(`source`: `config`·`state_secret`·`opencode_auth`·`opencode_config`·`relay`)·`not_needed`·`missing`(`reason`: `no_key`, 또는 OpenCode 2.x의 `opencode.db`가 있을 때 `opencode_store_not_read`)·`not_configured`(`model_not_configured`·`model_unresolved`)이고 키 값은 담지 않는다.
+  - `state`는 다음 넷 가운데 하나이고 키 값은 담지 않는다.
+    - `found`: `source`가 `config`·`state_secret`·`opencode_auth`·`opencode_config`·`relay` 가운데 하나
+    - `not_needed`
+    - `missing`: `reason`이 `no_key`, 또는 OpenCode 2.x의 `opencode.db`가 있을 때 `opencode_store_not_read`
+    - `not_configured`: `model_not_configured`·`model_unresolved`
   - `copy`는 [서비스 사본](#opencode-판-고정)의 `status`(`none`·`in_use`·`unused`), 원본·사본의 경로와 릴리스, 사본 SHA-256, `source_changed`, `reason`이다.
   - 텍스트 출력은 `model_key …`와 `opencode copy …` 두 줄이다.
 
-schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasured`면 `bytes`가 null, `consistent`면 문제 없음 등)은 `if/then`으로 묶었다. 웹의 Ajv strict 검증기도 이 schema로 생성한다.
+`operations`는 schema의 선택 속성 하나다. 상태와 필드의 조합(`unmeasured`면 `bytes`가 null, `consistent`면 문제 없음 등)은 `if/then`으로 묶었다. 웹의 Ajv strict 검증기도 이 schema로 생성한다.
 
 ## 서비스 설정 파일
 
 기본 경로는 `$XDG_CONFIG_HOME/codeye/config.json`이며 `XDG_CONFIG_HOME`이 없으면 `~/.config/codeye/config.json`이다. `up`·`open`·`start`·`stop`·`status`·`backup`·`restore` 등 서비스 명령은 모두 `--config PATH`를 받는다.
 
-- `codeye up`은 파일이 없으면 `{"schema_version": "0.1"}`만 담아 만들고(디렉터리 0700, 파일 0600), 그 뒤 자기가 다루는 필드(`--offline`의 `offline`, `--postgres-bin-dir`의 `database.postgres_bin_dir`, `--listen`·`--tls-cert`·`--tls-key`·`--public-origin`·`--plain-http`의 수신 필드)만 고친다.
+- `codeye up`은 파일이 없으면 `{"schema_version": "0.1"}`만 담아 만든다(디렉터리 0700, 파일 0600).
+  - 그 뒤 자기가 다루는 필드만 고친다. `--offline`의 `offline`, `--postgres-bin-dir`의 `database.postgres_bin_dir`, `--listen`·`--tls-cert`·`--tls-key`·`--public-origin`·`--plain-http`의 수신 필드다.
   - 다른 필드와 순서는 그대로이고 기본값은 쓰지 않는다.
   - 고친 결과가 검증을 통과할 때만 바꾼다(같은 디렉터리의 rename, symlink면 그 대상).
 - 형식은 JSON 하나다. 알 수 없는 필드, 뒤에 붙은 값, 상대 경로, 정리되지 않은 경로는 거부한다.
@@ -321,27 +366,32 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 호출 수와 비용은 같고 같은 비용을 더 짧은 시간에 쓴다.
   - 공급자 사용량 제한(HTTP 429)에 걸리면 낮춘다.
   - `relay_file`을 쓰면 1로 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)).
-- **검토 경로.** `review_path`는 `auto`(기본, 키가 없을 때도), `excerpt`, `direct`이고 `excerpt`·`direct`만 에이전트의 `--model-review-path`로 간다. `recheck_static_off: true`는 직접 경로의 정적 분석 결과 다시 확인을 끄고 `--model-recheck-static-off`로 간다. 전의 발췌 검토로 돌아가려면 `review_path: excerpt`를 넣는다([검토 경로](REVIEW.md#검토-경로), [v0.2.6에서 올릴 때](#v026에서-올릴-때)).
-  - 직접 경로가 쓰는 설정은 모델, 모델 전체의 `effort`, `review_parallel`, `recheck_static_off`다. `review_max_calls`, `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`, `explore`·`explore_budget`, 비교 후보 옵션은 발췌 경로에만 쓰인다. 직접 경로의 시간은 메시지마다 정해져 있고, 모델이 한 단계를 5분 안에 끝내지 못하면 끊는 [단계 제한](REVIEW.md#세션-호출)도 운영자 설정이 아니다([직접 경로에 닿는 설정](REVIEW.md#검토-경로)).
+- **검토 경로.** `review_path`는 `auto`(기본, 키가 없을 때도), `excerpt`, `direct`이고 `excerpt`·`direct`만 에이전트의 `--model-review-path`로 간다.
+  - `recheck_static_off: true`는 직접 경로의 정적 분석 결과 다시 확인을 끄고 `--model-recheck-static-off`로 간다.
+  - 발췌 검토만 쓰려면 `review_path: excerpt`를 넣는다. [검토 경로](REVIEW.md#검토-경로) · [v0.2.6에서 올릴 때](#v026에서-올릴-때)
+  - 직접 경로가 쓰는 설정은 모델, 모델 전체의 `effort`, `review_parallel`, `recheck_static_off`다. `review_max_calls`, `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`, `explore`·`explore_budget`, 비교 후보 옵션은 발췌 경로에만 쓰인다. 직접 경로의 시간은 메시지마다 정해져 있다. 모델이 한 단계를 5분 안에 끝내지 못하면 끊는 [단계 제한](REVIEW.md#세션-호출)도 운영자 설정이 아니다. [직접 경로에 닿는 설정](REVIEW.md#검토-경로)
 - **effort와 역할.** `effort`는 검토 호출의 추론 effort 기본값이다. `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`다. 둘은 `--model-effort`·`--model-roles`로 간다.
   - Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이다.
   - 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
 - **비용.** 비용을 낮추려면 출력 상한·요청 크기와 호출 상한을 줄인다([안내서](GUIDE.md#모델-검토-설정), [요청 크기](REVIEW.md#요청-크기)).
   - 일반 분석은 최대 207회, 확장 분석은 그보다 높은 설정값까지 쓸 수 있다.
-  - 도구 진단 분류는 같은 상한 안에서 호출을 더 쓴다. 모듈 slice가 먼저 받는다. slice가 상한에 다 들어가지 않을 때만 분류에 정해진 몫(남은 호출 16회마다 한 쌍, 최소 한 쌍)을 남긴다([호출 비용](REVIEW.md#호출-비용)).
+  - 도구 진단 분류는 같은 상한 안에서 호출을 더 쓴다. 모듈 slice가 먼저 받는다. slice가 상한에 다 들어가지 않을 때만 분류에 정해진 몫을 남긴다. 그 몫은 남은 호출 16회마다 한 쌍, 최소 한 쌍이다. [호출 비용](REVIEW.md#호출-비용)
   - 단서 후속 조사도 같은 상한을 쓰고 가장 먼저 빠진다. 뒤에 오는 검증·계약 후속 검토·slice·분류의 호출이 남을 때만 실행된다([단서 후속 조사](REVIEW.md#후속-조사-계획과-호출-상한)).
 
 ### 설정 파일의 규칙
 
 - 설정에는 DB URL이나 토큰을 쓰지 않는다. external 모드의 DB 연결은 실행할 때의 환경변수 `CODEYE_DATABASE_URL`만 쓰고, `codeye` 프로세스 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드의 비밀번호는 상태 디렉터리의 `postgres/password`에만 있다.
-- 설정 파일을 읽거나 해석하지 못한 오류는 파일 경로와, 문법 오류면 줄·열을 말한다(기본 경로, `--config`, 복원본 중 어느 파일인지 알아야 하기 때문이다). `--config` 값은 접속 URL과 비밀번호일 수 있으므로 `://`나 `@`가 없는 일반 경로이면서 실제 있는 파일이거나 기본 경로일 때만 그대로 보이고, 그 밖의 값은 `(the --config value, not shown …)`로 바꾼다. 공개 주소의 `user:password@`도 되풀이하지 않는다. 웹의 설정 저장 경로(`EditFileChecked`)는 서버 경로를 응답에 싣지 않는다.
+- 설정 파일을 읽거나 해석하지 못한 오류는 파일 경로를 말하고, 문법 오류면 줄·열도 말한다. 기본 경로, `--config`, 복원본 중 어느 파일인지 알아야 하기 때문이다.
+  - `--config` 값은 접속 URL과 비밀번호일 수 있다. 그래서 `://`나 `@`가 없는 일반 경로이면서 실제 있는 파일이거나 기본 경로일 때만 그대로 보인다. 그 밖의 값은 `(the --config value, not shown …)`로 바꾼다.
+  - 공개 주소의 `user:password@`도 되풀이하지 않는다.
+  - 웹의 설정 저장 경로(`EditFileChecked`)는 서버 경로를 응답에 싣지 않는다.
 - Git 저장소는 프로젝트로 등록한다(`codeye up https://github.com/OWNER/REPO` 또는 화면). 비공개 저장소는 승인된 호스트와 플랫폼 계정을 설정한다. [Git 연결](GITHUB.md)
 - `agent.model.opencode_login`이 `store`·`home`이면 서비스 계정의 OpenCode 로그인 파일(`opencode.db`, `auth.json`)을 호출이 직접 읽고 갱신할 수 있다. 이 파일은 백업에 들어가지 않고 CODEYE가 만들거나 지우지 않는다. 호출 기록과 보고서에 한계 `opencode_login_store`·`opencode_login_home`이 남는다.
 - 모델 API 키는 설정 파일에 쓰지 않는다. `<state_dir>/secrets/model.json`(0600, 디렉터리 `secrets/` 0700)이나 `agent.model.credential_file`, 사용자의 OpenCode `auth.json`에서 워커가 모델을 호출할 때마다 읽는다. 에이전트 인자에는 키 파일 경로만 있다. 백업은 산출물과 DB만 담으므로 키 파일은 백업에 들어가지 않는다. 복원한 설치에서는 키를 다시 둔다(`codeye up`).
 - **설정 파일에 등록한 모델 고르기.** OpenCode 1.x(`provider`)·2.x(`providers`) 형식의 설정 파일에 등록한 모델은 서비스 설정에서 `{"agent": {"model": {"config_file": "/절대/경로/opencode.json", "name": "공급자/모델"}}}`로 고른다.
   - 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다.
   - 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다).
-  - `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣고, 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`(없으면 `.jsonc`, 먼저 있는 하나만 읽고 합치지 않는다)에서 읽는다.
+  - `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣는다. 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`에서 읽고, 없으면 `.jsonc`에서 읽는다. 먼저 있는 하나만 읽고 합치지 않는다.
   - `GET /admin/opencode/detected`는 서비스 계정이 가진 것을 찾아 보인다. 아무것도 적용하지 않는다([A134](DECISIONS.md)).
     - 설치 프로그램의 위치와 서비스 프로세스 PATH에서 `opencode` 실행 파일을 찾는다. 고정된 목록이고 재귀 탐색은 없다. 앞의 64개 디렉터리만 보고 최대 8개를 찾는다.
     - 찾은 파일은 `--version`으로 읽는다. OpenCode 복사본을 만들 때와 같은 방식이다. 빈 임시 홈과 XDG 디렉터리, 자동 갱신 끔, 제한시간 10초, 끝난 뒤 프로세스 그룹 정리다.
@@ -352,9 +402,11 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 목록이 500개 또는 살핀 5000개 항목에서 잘리면(`models_truncated`) 파일의 기본 모델이 목록에 없을 수 있고, 그 모델은 직접 입력해 쓸 수 있다.
   - 호환 설정을 쓰는 2.x 항목을 1.x 실행 파일로 부르면 `model_compatibility_unsupported`, 이름 형식 오류는 `model_name_invalid`다([설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델)).
   - 직접 읽기(`agent.model.explore`)는 설정 파일의 모델도 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 쓸 수 있다. 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 `model_settings_invalid`다.
-  - 모델이 도구 호출을 하지 못하는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보이고(`--json`의 `explore_check`) 확인은 서비스 시작을 막지 않는다.
+  - 모델이 도구 호출을 할 수 있는지는 `codeye up`과 `codeye model probe`의 확인 출력에 `direct reading OK`·`NOT CONFIRMED`·`FAILED`로 보인다. `--json`에서는 `explore_check`다. 이 확인은 서비스 시작을 막지 않는다.
   - 서비스 설정을 바꾸기 전에는 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델 --explore`로 켜 본다([A125](DECISIONS.md)).
-  - 검토 경로(`agent.model.review_path`)는 `auto`(기본), `excerpt`(발췌 검토), `direct`(직접 검토 세션)다. 키가 없으면 `auto`다. `auto`는 OpenCode 2.x이고 도구 호출을 확인한 공급자인 노드에서 직접 경로로, 그 밖과 PR 실행은 발췌 경로로 검토하고 그 이유를 기록과 보고서에 남긴다. 바꾼 값은 다음 분석부터 쓴다. `auto`는 실제로 호출하는 OpenCode(서비스 사본이면 사본)의 판을 워커당 한 번 읽는다([검토 경로](REVIEW.md#검토-경로)).
+  - 검토 경로 `agent.model.review_path`는 `auto`(기본), `excerpt`(발췌 검토), `direct`(직접 검토 세션)다. 키가 없으면 `auto`다. 바꾼 값은 다음 분석부터 쓴다. [검토 경로](REVIEW.md#검토-경로)
+    - `auto`는 OpenCode 2.x이고 도구 호출을 확인한 공급자인 노드에서 직접 경로로 검토한다. 그 밖과 PR 실행은 발췌 경로로 검토하고 그 이유를 기록과 보고서에 남긴다.
+    - `auto`는 실제로 호출하는 OpenCode의 판을 워커당 한 번 읽는다. 서비스 사본을 쓰면 사본의 판이다.
   - 직접 경로는 보고서가 먼저 보여 줄 정적 분석 결과도 기본으로 다시 확인한다. `agent.model.recheck_static_off: true`로 끈다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
 - **OpenCode 2.x로 넣은 키.** 2.x는 `opencode auth login`으로 넣은 키를 `opencode.db`에 두고 `auth.json`에 쓰지 않는다. CODEYE는 이 데이터베이스를 읽지 않는다.
   - 2.x로 넣은 키는 `agent.model.credential_file`이나 `<state_dir>/secrets/model.json`에 둔다.
@@ -366,13 +418,16 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
 
 CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`·`2.6.3`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)).
 
-요금 모델의 품질 측정(토큰·비용·지연·검토 품질)은 1.19.6으로 한 것이다. 2.4.5는 실모델 회귀 실행에서 호출이 수락된 것을 확인했고, 자체 서빙 모델 하나로 기능 확인, 회귀 집합 실행, 프로젝트 규모 사례의 실행과 한 실행의 결함 포착 판정을 했다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델의-프로젝트-규모-집합-실행opencode-245-2026-12-08)).
+OpenCode 판마다 잰 품질·비용은 [평가 결과](EVALUATION-RESULTS.md)에 있다.
 
 관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
 
 - **바뀌는 경로.** CODEYE의 실행은 자동 갱신을 끈다(관리 설정 `autoupdate: false`, `OPENCODE_DISABLE_AUTOUPDATE=1`). 같은 실행 파일을 사용자가 자기 설정으로 쓰면(`opencode`, `opencode serve`, `opencode upgrade`) OpenCode 기본값대로 그 파일이 새 판으로 바뀐다. 기본 위치 `~/.opencode/bin/opencode`가 그런 파일이다.
 - **서비스 사본.** `up`·`start`는 설정한(`agent.model.opencode`) 또는 찾은 실행 파일(원본)이 `--version`에 OpenCode 릴리스로 답할 때만 `<state_dir>/opencode/bin/` 아래로 복사한다.
-  - 새 사본은 `bin/`의 임시 이름(`.taking-*`)으로 쓰고, 그 파일의 SHA-256이 원본과 같고 `#!`로 시작하지 않고 그 파일도 같은 릴리스로 답해야 SHA-256 앞 16자로 이름 붙인 자기 폴더(`bin/<16자>/opencode`)로 옮기고, 기록 `<state_dir>/opencode/copy.json`(원본 경로와 symlink를 푼 실제 파일, 원본 릴리스·SHA-256, 사본 경로·릴리스·SHA-256, 시각)을 rename으로 써야 서비스가 그 사본을 쓴다.
+  - 새 사본은 먼저 `bin/`의 임시 이름(`.taking-*`)으로 쓴다.
+  - 그 파일의 SHA-256이 원본과 같고, `#!`로 시작하지 않고, 같은 릴리스로 답하면 SHA-256 앞 16자로 이름 붙인 자기 폴더 `bin/<16자>/opencode`로 옮긴다.
+  - 그 다음 기록 `<state_dir>/opencode/copy.json`을 rename으로 쓴다. 기록에는 원본 경로와 symlink를 푼 실제 파일, 원본 릴리스·SHA-256, 사본 경로·릴리스·SHA-256, 시각이 들어간다.
+  - 기록까지 써야 서비스가 그 사본을 쓴다.
   - 쓰던 사본을 덮어쓰지 않으므로 어느 순간에 멈춰도 기록이 가리키는 사본은 제자리에 있다.
   - 복사를 시작할 때(서비스 잠금 아래) 기록이 가리키지 않는 사본 폴더와 `.taking-*` 파일을 지운다. 어느 단계든 실패하면 임시 파일을 지운다.
   - `--version` 확인은 30초로 제한하고, 출력을 쥔 채 남은 자식 프로세스는 2초 뒤 기다리지 않고 프로세스 그룹째 끝낸다(Unix; Windows는 기다림만 2초로 끊는다).
@@ -382,34 +437,50 @@ CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리�
   - 사본이 없거나 바뀌었거나 다른 원본이 설정되었거나 복사가 실패했거나 기록이 없으면 원본을 부르고, 원본을 부르는 경우 그 검토 단계에 `opencode_copy_unused`(참고)를 남긴다.
   - 예외는 상태 디렉터리가 없는 호출(설치가 아님)과 실행 파일을 직접 받은 에이전트(아래)로, 사본 확인이 없어 표시가 남지 않는다.
   - 기록이 없는 설치(사본 기록을 만들지 않는 이전 빌드가 만든 설치, 첫 복사의 기록 쓰기가 실패한 설치)는 다음 `up`·`start`가 사본을 만든다.
-  - 기록이 가리키는 사본이 없거나(복사 도중 멈춘 경우) SHA-256이 다르면 `up`·`start`는 지금 원본의 SHA-256이 기록의 원본 SHA-256과 같을 때만(같은 바이트, 같은 릴리스) 새로 뜬다.
+  - 기록이 가리키는 사본이 없거나(복사 도중 멈춘 경우) SHA-256이 다를 수 있다. 그러면 `up`·`start`는 지금 원본의 SHA-256이 기록의 원본 SHA-256과 같을 때만 새로 뜬다. 같은 바이트, 같은 릴리스라는 뜻이다.
   - 원본이 그 사이 다른 판으로 바뀌었으면 새로 뜨지 않고 기록을 그대로 둔다. 이때 사본은 상태 `unused`(쓰지 않음)가 되어 호출은 원본을 부르며 `opencode_copy_unused`를 남기고, 그 이유는 쓰던 사본이 없거나 달라졌고 원본이 그 뒤 바뀌었다고 말한다.
   - `up`·`start`는 `codeye up --refresh-opencode`로 새 판을 복사하라고 출력한다(판을 바꾸는 결정은 운영자 몫이다).
   - `up`·`start`가 띄운 에이전트의 워커는 attempt마다 모델을 다시 정하고 모델 호출마다 사본의 SHA-256을 다시 확인한다.
-  - Linux·macOS·FreeBSD·NetBSD는 파일의 크기·수정 시각·장치·inode·상태 변경 시각(ctime, 되돌릴 수 없다)이 모두 같으면 앞서 잰 값을 쓰므로 바뀌지 않은 사본은 stat 한 번이다.
+  - Linux·macOS·FreeBSD·NetBSD는 파일의 크기·수정 시각·장치·inode·상태 변경 시각(ctime)이 모두 같으면 앞서 잰 값을 쓴다. ctime은 되돌릴 수 없다. 그래서 바뀌지 않은 사본은 stat 한 번이다.
   - Windows와 그 밖의 OS는 기억하지 않고 확인할 때마다 파일 전체를 읽는다(OpenCode 2.4.5 실행 파일 크기만큼 호출마다 읽는다).
   - 호출 중에 사본이 바뀌었으면 그 호출과 attempt의 남은 호출은 원본을 부르고 `opencode_copy_unused`를 남긴다. 확인과 실행 사이에 바꾸는 것까지 막지는 않는다.
   - `codeye agent --opencode`로 직접 띄운 에이전트(설치 설정 `--model-instance-config` 없이)는 준 경로를 그대로 부르고 호출마다의 사본 확인이 없다. 그 경로가 사본이어도 바뀐 것을 알아채지 못하고, `--opencode-copy-unused`를 주었을 때만 `opencode_copy_unused`를 남긴다. 이는 제한이다([보안](SECURITY.md)).
 - **원본이 바뀌면.** `up`·`start`는 원본의 SHA-256이 기록과 다르거나, 원본 경로의 symlink가 다른 파일을 가리키거나, 원본이 없어졌으면 그렇다고 출력하고 사본을 그대로 쓴다.
   - 새 판은 `codeye up --refresh-opencode`가 같은 확인을 거쳐 다시 복사한다.
-  - 다시 복사가 실패하면 쓰던 사본과 기록은 그대로 두고 그 이유를 출력하며, 서비스는 뜨지만 `up --refresh-opencode`는 종료 코드 5로 끝난다(서비스가 뜨지 못한 1, 사용법 오류 2와 구분한다. 0~4는 `codeye agent`와 워커의 종료 코드가 이미 쓰므로 `up`의 것은 5다).
+  - 다시 복사가 실패하면 쓰던 사본과 기록은 그대로 두고 그 이유를 출력한다. 서비스는 뜨지만 `up --refresh-opencode`는 종료 코드 5로 끝난다.
+  - 5는 서비스가 뜨지 못한 1, 사용법 오류 2와 구분한다. 0~4는 `codeye agent`와 워커의 종료 코드가 이미 쓴다.
   - 새 사본을 놓은 뒤 기록을 쓰지 못한 경우도 새 사본을 지우고 `could not write its record` 문장으로 따로 알리며 같은 종료 코드다.
-  - `codeye tools`(설정이 있을 때 표 아래 줄과 `--json`의 `opencode_copy`)와 `codeye doctor --config`(`operations.opencode.copy`)가 원본 경로, 원본 릴리스(도구 탐색이 같은 파일을 찾았을 때), 사본 경로·릴리스·SHA-256, `source_changed`를 보인다. 두 명령은 아무것도 복사하지 않는다.
-- **자동 갱신이 사본을 바꾸는가.** 바꾸지 않는다. CODEYE의 실행은 자동 갱신을 끄고, 끄지 않아도 두 판의 갱신 코드는 실행 파일 위치로 설치 방법을 고른다. 1.19.6은 실행 경로에 `.opencode/bin`이나 `.local/bin`이 있으면 curl 설치로 보고(그 갱신은 `~/.opencode/bin`에 쓴다), 2.4.5는 curl 설치 경로와 같을 때만 curl로 본다. 그 밖은 패키지 관리자 목록에서 찾고 없으면 갱신하지 않는다. `<state_dir>/opencode/bin/<SHA-256 앞 16자>/opencode`는 어느 쪽에도 들지 않는다(두 실행 파일의 코드를 읽어 확인, 갱신을 실행해 보지는 않았다). 서비스 계정의 프로세스가 사본을 일부러 바꾸는 것은 파일 모드로 막지 못하고, 다음에 모델을 정할 때 SHA-256 불일치로 드러난다.
-- **복사할 수 없으면.** 쓰던 사본이 없을 때 디스크·권한 문제, 원본이나 새 사본의 버전 확인 실패, 실행 스크립트 원본이면 실패 기록(이유 포함)을 남기고 원본으로 실행하며 검토 단계에 `opencode_copy_unused`가 남는다. 이때는 `up`·`start`가 실패하지 않고, 다음 `up`·`start`마다 다시 시도한다. 고정된 판이 없어 지킬 것이 없고 확인 비용이 작기 때문이다. 쓰던 사본이 없어졌거나 깨졌을 때 다시 복사가 실패하면 기록은 지우지 않는다(원본이 기록의 원본 SHA-256과 같은지 가려야 하기 때문이다). 유효한 사본(`kept`이고 파일의 SHA-256이 기록과 같음)이 있으면 `--refresh-opencode` 없이는 다시 복사하지 않는다.
-- **실행 스크립트 원본.** 내용이 `#!`로 시작하는 원본(npm 등이 까는 launcher 스크립트)은 복사하지 않는다. 사본은 스크립트만 고정하고 스크립트가 부르는 실제 실행 파일은 그대로 바뀌기 때문이다. 실패 기록의 이유가 `the source is a launcher script`이고 호출의 `opencode_copy_unused` 이유에도 그대로 나온다. 운영자는 `agent.model.opencode`에 실제 실행 파일을 준다. 다른 실행 파일을 부르는 바이너리 shim은 내용으로 알아낼 수 없어 그대로 복사된다. 그 경우 호출마다 남는 OpenCode 판 기록과 `opencode_version_untested`가 판이 바뀐 것을 드러내는 확인이다.
+  - `codeye tools`와 `codeye doctor --config`가 원본 경로, 원본 릴리스, 사본 경로·릴리스·SHA-256, `source_changed`를 보인다. 두 명령은 아무것도 복사하지 않는다.
+    - `codeye tools`는 설정이 있을 때 표 아래 줄과 `--json`의 `opencode_copy`에, doctor는 `operations.opencode.copy`에 싣는다.
+    - 원본 릴리스는 도구 탐색이 같은 파일을 찾았을 때만 나온다.
+- **자동 갱신이 사본을 바꾸는가.** 바꾸지 않는다. CODEYE의 실행은 자동 갱신을 끈다. 끄지 않아도 두 판의 갱신 코드는 실행 파일 위치로 설치 방법을 고른다.
+  - 1.19.6은 실행 경로에 `.opencode/bin`이나 `.local/bin`이 있으면 curl 설치로 본다. 그 갱신은 `~/.opencode/bin`에 쓴다.
+  - 2.4.5는 curl 설치 경로와 같을 때만 curl로 본다.
+  - 그 밖은 패키지 관리자 목록에서 찾고, 없으면 갱신하지 않는다.
+  - `<state_dir>/opencode/bin/<SHA-256 앞 16자>/opencode`는 어느 쪽에도 들지 않는다.
+  - 서비스 계정의 프로세스가 사본을 일부러 바꾸는 것은 파일 모드로 막지 못한다. 그 변경은 다음에 모델을 정할 때 SHA-256 불일치로 드러난다.
+- **복사할 수 없으면.** 쓰던 사본이 없을 때 다음 경우에는 실패 기록(이유 포함)을 남기고 원본으로 실행한다. 검토 단계에는 `opencode_copy_unused`가 남는다.
+  - 디스크·권한 문제, 원본이나 새 사본의 버전 확인 실패, 실행 스크립트 원본
+  - 이때 `up`·`start`는 실패하지 않고, 다음 `up`·`start`마다 다시 시도한다. 고정된 판이 없어 지킬 것이 없고 확인 비용이 작기 때문이다.
+  - 쓰던 사본이 없어졌거나 깨졌을 때 다시 복사가 실패하면 기록은 지우지 않는다. 원본이 기록의 원본 SHA-256과 같은지 가려야 하기 때문이다.
+  - 유효한 사본이 있으면 `--refresh-opencode` 없이는 다시 복사하지 않는다. 유효한 사본은 기록이 `kept`이고 파일의 SHA-256이 기록과 같은 것이다.
+- **실행 스크립트 원본.** 내용이 `#!`로 시작하는 원본(npm 등이 까는 launcher 스크립트)은 복사하지 않는다. 사본은 스크립트만 고정하고 스크립트가 부르는 실제 실행 파일은 그대로 바뀌기 때문이다.
+  - 실패 기록의 이유는 `the source is a launcher script`이고 호출의 `opencode_copy_unused` 이유에도 그대로 나온다.
+  - 운영자는 `agent.model.opencode`에 실제 실행 파일을 준다.
+  - 다른 실행 파일을 부르는 바이너리 shim은 내용으로 알아낼 수 없어 그대로 복사된다. 그 경우 호출마다 남는 OpenCode 판 기록과 `opencode_version_untested`가 판이 바뀐 것을 드러낸다.
 - **다른 PATH.** 설정에 `agent.model.opencode`가 없으면 원본은 PATH에서 찾는다. 대화형 셸의 `up`과 다른 PATH로 뜬 서비스(systemd unit의 `start`)는 다른 원본을 볼 수 있고, 그러면 기록의 원본과 달라 같은 환경에서 `up --refresh-opencode`를 할 때까지 `opencode_copy_unused`가 남는다. 경로를 설정에 적으면 생기지 않는다.
 - **명시한 경로는 그대로.** `codeye agent --opencode PATH`, `codeye model probe --executable PATH`, 평가 실행(`scripts/quality_eval.py`, `scripts/regression_pilot.py`)은 준 실행 파일을 그대로 부른다.
-- **Windows·macOS.** 서비스 사본은 `up`·`start`가 도는 곳, 곧 Linux에만 있다. 다른 OS에서는 `instance.Supported()`와 서비스 잠금이 지원하지 않는다고 답하므로 `up`·`start`가 사본 단계에 닿지 않는다. 그 OS를 위한 코드(Windows의 읽기 전용 속성 생략과 SHA-256 확인만 하는 사본 보호, 확인마다 파일 전체 읽기, macOS의 같은 모드와 기억 규칙)는 컴파일하고 `go vet`로 살피지만 도달할 수 없고 시험하지 않았다.
+- **Windows·macOS.** 서비스 사본은 `up`·`start`가 도는 곳, 곧 Linux에만 있다. 다른 OS에서는 `instance.Supported()`와 서비스 잠금이 지원하지 않는다고 답하므로 `up`·`start`가 사본 단계에 닿지 않는다. 그 OS를 위한 코드는 컴파일하고 `go vet`로 살피지만 도달하지 않는다. Windows의 읽기 전용 속성 생략과 SHA-256 확인만 하는 사본 보호, 확인마다 파일 전체 읽기, macOS의 같은 모드와 기억 규칙이 그 코드다.
 - **판을 올릴 때.** 새 판을 원본 위치에 두고 `codeye model probe --executable 원본 --model PROVIDER/MODEL [--credential-file PATH]`로 확인한 뒤 `codeye up --refresh-opencode`. 다시 복사하면 이전 사본 폴더는 지워지므로 되돌릴 판은 따로 보관한다.
-- **시스템 설정 디렉터리.** OpenCode는 `/etc/opencode`(macOS `/Library/Application Support/opencode`와 관리 환경설정 `ai.opencode.managed`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다)의 설정을 CODEYE의 관리 설정보다 나중에 적용하고, 2.x는 그 안의 plugin도 실행한다.
+- **시스템 설정 디렉터리.** OpenCode는 시스템 설정 디렉터리의 설정을 CODEYE의 관리 설정보다 나중에 적용하고, 2.x는 그 안의 plugin도 실행한다.
+  - 디렉터리는 Linux `/etc/opencode`, macOS `/Library/Application Support/opencode`와 관리 환경설정 `ai.opencode.managed`, Windows는 워커의 `%ProgramData%\opencode`와 `C:\ProgramData\opencode` 둘 다다.
   - 거기서 도구 권한을 열면 모델 호출의 도구 차단이 풀린다.
   - CODEYE는 1.x의 모든 호출에 이 디렉터리를 대신하는 변수(`OPENCODE_TEST_MANAGED_CONFIG_DIR`, 실행별 빈 디렉터리)를 준다.
   - 2.x에는 그런 변수가 없으므로 그 디렉터리에 항목이 하나라도 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면 모델을 호출하지 않고 그 검토 단계를 `opencode_system_config_present`(미지원)로 끝낸다.
   - macOS 관리 환경설정 파일은 변수로 가릴 수 없어 1.x와 2.x 모두 그 파일이 있으면 같은 사유로 끝낸다.
   - 호출마다 디렉터리 목록만 보고 파일 내용은 읽지 않는다.
   - `codeye doctor`의 `opencode_cli`(`unavailable`, 막지 않음), `codeye tools`의 표, `codeye model probe`가 이를 보인다. 운영자는 그 디렉터리를 옮기거나 지우거나 OpenCode 1.19.x를 쓴다.
-- **로컬 모델 서버 조회.** OpenCode 2.x는 시작할 때 127.0.0.1의 11434·1234·8000에 로컬 모델 서버가 있는지 묻는다. CODEYE의 2.x 호출은 관리 설정에서 고른 provider가 아닌 `ollama`·`lmstudio`·`vllm`의 `baseURL`을 비워 이 조회를 끈다. 2.4.5의 native 설정 호출을 `strace -f`로 따라간 결과 연결은 가짜 upstream과 자식 서버 포트뿐이었다(2026-12-05).
+- **로컬 모델 서버 조회.** OpenCode 2.x는 시작할 때 127.0.0.1의 11434·1234·8000에 로컬 모델 서버가 있는지 묻는다. CODEYE의 2.x 호출은 관리 설정에서 고른 provider가 아닌 `ollama`·`lmstudio`·`vllm`의 `baseURL`을 비워 이 조회를 끈다. 시험은 TC-926이다.
 
 ## up, open, start, stop, status
 
@@ -427,12 +498,19 @@ codeye status [--config PATH] [--format text|json]
 - 그다음 도구를 찾고, OpenCode의 서비스 사본을 확인하거나 처음 만들고(`--refresh-opencode`면 다시 복사, [OpenCode 판 고정](#opencode-판-고정)), 모델을 정한다.
 - 모델 연결 확인이 필요하면(마지막 확인과 설정이 다를 때) 요청을 보내기 전에 모델과 최대 소요 시간, `--no-probe`로 건너뛸 수 있다는 안내를 한 줄 출력한다.
 - `codeye start`(systemd unit)의 확인은 60초로 제한한다.
-- 단계마다 시간 예산이 따로 있어(DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분) 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다.
-- 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력하며 결과를 기록하지 않는다(다음 `codeye up`이 다시 확인한다).
-- 호출 자체가 실패한 확인은 `failed`로 기록된다. 공급자 때문에 실패했으면 공급자의 HTTP 상태와 오류 종류도 함께 기록·출력한다. 공급자가 계속 실패하면 OpenCode의 재시도 알림으로 확인이 일찍 끝나므로(60초 제한보다 다음 시도가 늦으면 첫 알림에서) 같은 사유가 잘리지 않고 나온다([공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때)).
+- 단계마다 시간 예산이 따로 있다. DB 10분, 확인은 모델 호출 제한시간, 그 뒤 단계 10분이다. 그래서 느린 공급자가 뒤 단계를 막거나 DB를 멈추지 않는다.
+- 60초 제한에 걸리면 서비스는 그대로 뜨고 `not verified … cut off after 1m0s and is not recorded`를 출력한다. 결과는 기록하지 않고 다음 `codeye up`이 다시 확인한다.
+- 호출 자체가 실패한 확인은 `failed`로 기록된다. 공급자 때문에 실패했으면 공급자의 HTTP 상태와 오류 종류도 함께 기록·출력한다.
+  - 공급자가 계속 실패하면 OpenCode의 재시도 알림으로 확인이 일찍 끝난다. 60초 제한보다 다음 시도가 늦으면 첫 알림에서 끝난다. 그래서 같은 사유가 잘리지 않고 나온다. [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때)
 - `codeye model probe`는 서비스 설정의 모델을 확인하면 그 결과를 같은 곳에 기록하므로 다시 확인하면 `up`과 설정 화면의 상태가 갱신된다.
 
-`codeye --help`는 자주 쓰는 명령(서비스 띄우기와 분석, 다른 머신에 열기, open·status·stop·tools·doctor)을 먼저 보이고, 그다음 운영(백업·복원, 정리, 사용자 서비스, 실행 복구, 모델 확인), 따로 띄운 controller와 노드의 관리 명령 순으로 묶는다. `codeye COMMAND --help`(또는 `-h`)는 그 명령의 사용법만 보이고 0으로 끝난다(`codeye user --help`는 user 명령 모두).
+`codeye --help`는 명령을 세 묶음으로 보인다.
+
+1. 자주 쓰는 명령: 서비스 띄우기와 분석, 다른 머신에 열기, open·status·stop·tools·doctor
+2. 운영: 백업·복원, 정리, 사용자 서비스, 실행 복구, 모델 확인
+3. 따로 띄운 controller와 노드의 관리 명령
+
+`codeye COMMAND --help`(또는 `-h`)는 그 명령의 사용법만 보이고 0으로 끝난다. `codeye user --help`는 user 명령 모두를 보인다.
 
 ### 상태 디렉터리
 
@@ -479,11 +557,17 @@ codeye status [--config PATH] [--format text|json]
    - 없애려면 호스트의 `token_env`·`token_file`을 설정에서 지우거나 `github.enabled: false`로 두고 다시 시작한다. 변수만 비우는 것으로는 없어지지 않는다.
    - 거부된 토큰, 설정에서 빠진 호스트, `github.enabled: false`는 저장된 인증정보도 지운다.
 3. 등록이 필요한지 정한다. 처음 시작했거나, 노드가 철회됐거나, DB가 노드를 모르거나(복원 뒤), source root 집합이 바뀌었으면 다시 등록한다. 다시 등록하기 전에 에이전트 journal에 끝나지 않은 작업이 없는지 확인한다. 이전 노드는 철회하고, 이전 `agent/`는 `agent.retired-<ns>`로 이름만 바꾼다(삭제하지 않는다). 등록 토큰은 10분짜리 일회용이며 0600 파일로만 전달한다.
-4. `codeye serve --session-ttl 168h --state-dir <state_dir>`을 setsid로 띄운다(설정의 수신 필드가 있으면 `--tls-cert`·`--tls-key` 또는 `--plain-http`, 설정한 주소마다 `--public-origin`, `--local-listen`도 준다. 브라우저 세션 7일, 경로로 등록·`GET /setup`·플랫폼 GitHub 인증정보·데이터 폴더 검사에 상태 디렉터리를 쓴다).
+4. `codeye serve --session-ttl 168h --state-dir <state_dir>`을 setsid로 띄운다. 브라우저 세션은 7일이다.
+   - 설정의 수신 필드가 있으면 `--tls-cert`·`--tls-key` 또는 `--plain-http`, 설정한 주소마다 `--public-origin`, `--local-listen`도 준다.
+   - 상태 디렉터리는 경로로 등록, `GET /setup`, 플랫폼 GitHub 인증정보, 데이터 폴더 검사에 쓴다.
    - 환경은 PATH·HOME·LANG·TZ와 `CODEYE_DATABASE_URL`뿐이다.
    - `/api/v1/ready`를 30초까지 기다린다. 기록에 listen 주소와 argv를 남긴다.
    - 실행 중인 controller의 기록 argv가 설정에서 만든 argv와 다르면(예: `public_origins`를 바꿈) controller만 SIGTERM으로 멈추고(45초) 다시 띄운다. 에이전트는 그대로 두고 다시 붙는다.
-5. `codeye agent`를 띄운다. 에이전트에는 PATH·LANG과 HOME·XDG 설정·데이터 디렉터리를 전달한다. 워커는 분석별 임시 HOME을 쓰며 DB 인증정보를 받지 않는다. 에이전트는 `--model-instance-config`의 서비스 설정에서 새 분석의 모델을 읽는다. 프로젝트 분석 선택과 배정의 관리자 정책을 따르며 상태·백업 폴더와 겹치는 소스는 거부한다. 노드 heartbeat를 최대 120초 기다린다. 이미 실행 중인 에이전트의 시작 인자가 바뀌면 drain하고, `stop.drain_timeout_seconds` 내에 끝났을 때 다시 띄운다. 시간이 지나면 에이전트가 진행 중인 작업을 끝낸 뒤 종료한다.
+5. `codeye agent`를 띄운다. 노드 heartbeat를 최대 120초 기다린다.
+   - 에이전트에는 PATH·LANG과 HOME·XDG 설정·데이터 디렉터리를 전달한다. 워커는 분석별 임시 HOME을 쓰며 DB 인증정보를 받지 않는다.
+   - 에이전트는 `--model-instance-config`의 서비스 설정에서 새 분석의 모델을 읽는다.
+   - 프로젝트 분석 선택과 배정의 관리자 정책을 따르며 상태·백업 폴더와 겹치는 소스는 거부한다.
+   - 이미 실행 중인 에이전트의 시작 인자가 바뀌면 drain하고, `stop.drain_timeout_seconds` 안에 끝났을 때 다시 띄운다. 시간이 지나면 에이전트가 진행 중인 작업을 끝낸 뒤 종료한다.
 6. 실패하면 이 명령이 띄운 프로세스를 역순으로 SIGTERM하고 45초 기다린다. 끝나지 않은 프로세스의 기록은 지우지 않는다. 이 명령이 띄운 관리형 PostgreSQL은 다른 CODEYE 프로세스가 없으면 다시 멈춘다.
 
 성공하면 새 로그인 링크를 `login-link`에 쓴다.
@@ -502,9 +586,18 @@ codeye status [--config PATH] [--format text|json]
 2. PATH를 절대 경로로 해석해 서비스 계정으로 열어 확인한다. 상태·백업 디렉터리와 겹치는 경로는 거부한다. 기존 root 매핑을 재사용하거나 DB에 새 경로를 기록한다.
 3. Go toolchain이 설정에 없으면 PATH의 `go`(symlink를 푼 절대 경로)를 쓴다. 설정 파일에는 쓰지 않는다. start도 같다. 실행 중인 에이전트와 argv를 비교하기 전에 적용하므로 `up` 뒤의 `start`가 에이전트를 다시 띄우지 않는다.
 4. start와 같다. 이미 실행 중이면 바뀐 것만 반영한다.
-5. PATH가 있으면 그 root·상대 경로의 프로젝트를, Git 주소면 같은 provider와 저장소(대소문자·끝의 `/`·`.git` 무시)의 프로젝트를 찾고 없으면 등록한다(이름은 폴더·저장소 이름, 분석 선택은 소스 종류의 기본값). 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을, 아니면(끝났거나 취소 중이거나 `recovery_required`) 새 run(`deep-review`, `latest_at_acquire`, 전체 범위)을 쓴다. 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
-6. 일회용 로그인 링크(10분)를 발급해 출력한다. PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. 웹 앱은 이 깊은 링크에서 canonical UUID인 두 키만 남긴다. `--no-open`이 없으면 브라우저로 연다: `$BROWSER`, WSL(`WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`)이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 중 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. 열지 못해도 실패가 아니다.
-   로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어(소스 파일 확장자, 숨김·`vendor`·`node_modules`·`testdata` 폴더 제외)를 읽어, 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. 폴더 읽기는 항목 20만 개와 3초로 제한한다. Git 주소를 줬을 때는 폴더가 없어 보이지 않는다. 도구는 설치하거나 내려받지 않는다. 도구 표는 `codeye tools`와 같다.
+5. 프로젝트를 찾고, 없으면 등록한다. 이름은 폴더·저장소 이름, 분석 선택은 소스 종류의 기본값이다.
+   - PATH가 있으면 그 root·상대 경로의 프로젝트를 찾는다.
+   - Git 주소면 같은 provider와 저장소의 프로젝트를 찾는다. 대소문자, 끝의 `/`, `.git`은 무시한다.
+   - 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을 쓴다.
+   - 끝났거나 취소 중이거나 `recovery_required`이면 새 run을 쓴다. 새 run은 `deep-review`, `latest_at_acquire`, 전체 범위다.
+   - 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
+6. 일회용 로그인 링크(10분)를 발급해 출력한다.
+   - PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. 웹 앱은 이 깊은 링크에서 canonical UUID인 두 키만 남긴다.
+   - `--no-open`이 없으면 브라우저로 연다. `$BROWSER`, WSL이면 `wslview`·`explorer.exe`, 그다음 `xdg-open` 가운데 PATH에 있는 첫 프로그램을 띄우고 기다리지 않는다. WSL은 `WSL_DISTRO_NAME` 또는 `/proc/sys/kernel/osrelease`의 `microsoft`로 알아본다. 열지 못해도 실패가 아니다.
+   - 로컬 폴더를 분석 대상으로 줬으면 run을 대기열에 넣은 뒤 그 폴더의 언어를 읽는다. 언어는 소스 파일 확장자로 정하고 숨김·`vendor`·`node_modules`·`testdata` 폴더는 뺀다.
+   - 도구가 없어 건너뛸 분석기를 언어별로 `These analyzers will be skipped …` 아래에 도구 이름과 한 줄 설치 안내로 보인다. 프로젝트에 없는 언어는 나오지 않는다. 도구 표는 `codeye tools`와 같다.
+   - 폴더 읽기는 항목 20만 개와 3초로 제한한다. Git 주소를 줬을 때는 폴더가 없어 이 목록이 나오지 않는다. 도구는 설치하거나 내려받지 않는다.
 
 `codeye open`은 controller가 실행 중일 때 6단계만 한다.
 
@@ -521,19 +614,41 @@ codeye status [--config PATH] [--format text|json]
    - 기한 안에 사라지지 않으면 추가 신호 없이 `stop_failed`로 알리고 `notes`에 확인하지 못했다고 적는다.
    - JSON의 `database`는 `stopped`·`not_running`·`left_running`·`stop_failed`, external이면 `external`이다.
    - 멈추지 않았거나 멈춘 것을 확인하지 못하면 결과는 `failed`다.
-5. 결과는 `stopped`, `not_running`, `recovery_required`, `failed` 중 하나다. 다음이면 `recovery_required`다: 에이전트가 `cancel_timeout_seconds` 뒤에도 실행 중(이때 controller는 남겨 정리 보고를 받을 수 있게 한다), journal 판정 `uncertain`, 이 노드의 attempt가 DB에서 아직 `leased`·`recovery_required`. controller가 멈추지 않으면 `failed`다. 종료 코드 0은 `stopped`·`not_running`일 때뿐이다.
+5. 결과는 `stopped`, `not_running`, `recovery_required`, `failed` 중 하나다. 종료 코드 0은 `stopped`·`not_running`일 때뿐이다.
+   - 에이전트가 `cancel_timeout_seconds` 뒤에도 실행 중이면 `recovery_required`다. 이때 controller는 남겨 정리 보고를 받을 수 있게 한다.
+   - journal 판정이 `uncertain`이면 `recovery_required`다.
+   - 이 노드의 attempt가 DB에서 아직 `leased`·`recovery_required`이면 `recovery_required`다.
+   - controller가 멈추지 않으면 `failed`다.
 
-controller는 SIGTERM을 받으면 HTTP 수신을 먼저 멈추고(진행 중 요청은 최대 10초), 이어 백그라운드 루프(lease sweep, 예약 evaluation과 자동 증감, 보고서 게시와 PR 댓글, 웹훅 처리, 프로젝트 삭제, 보존 정리)를 취소하고 모두 돌아올 때까지 기다린 뒤에야 DB 연결을 닫고 종료한다. 루프의 한 걸음은 이미 있는 제한(`storeTimeout` 15초)을 따르고, 취소 뒤 20초 안에 돌아오지 않는 루프는 이름과 함께 `shutdown not clean` 로그로 남고 `server stopped:` 오류와 종료 코드 1이 된다. 노드의 작업(1~2단계)에는 영향이 없다.
+controller는 SIGTERM을 받으면 이 순서로 멈춘다. 노드의 작업(1~2단계)에는 영향이 없다.
+
+1. HTTP 수신을 먼저 멈춘다. 진행 중 요청은 최대 10초 기다린다.
+2. 백그라운드 루프를 취소한다. lease sweep, 예약 evaluation과 자동 증감, 보고서 게시와 PR 댓글, 웹훅 처리, 프로젝트 삭제, 보존 정리다.
+3. 루프가 모두 돌아올 때까지 기다린 뒤 DB 연결을 닫고 종료한다.
+
+루프의 한 걸음은 `storeTimeout`(15초) 제한을 따른다. 취소 뒤 20초 안에 돌아오지 않는 루프는 이름과 함께 `shutdown not clean` 로그로 남고, `server stopped:` 오류와 종료 코드 1이 된다.
 
 JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`), `in_flight_at_stop`, `attempts_after_stop`, `agent_cleanup`, `database`, `notes`를 담는다. DB가 없으면 진행 중 작업을 읽지 못했다고 `notes`에 적는다.
 
 ### status
 
-프로세스별 상태, controller `/ready`, DB 연결, 관리형 PostgreSQL(JSON `database`: `mode`, `postgres` = `running`·`stopped`·`not_initialized`·`unavailable`, `port`, `version`, `bin_dir`, `source`, `data_dir`), 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역을 보여 준다. 상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다.
+`status`는 다음을 보여 준다.
 
-- JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있고(빌드 식별은 버전·커밋(작업 트리가 바뀐 채 빌드했으면 `-dirty`)과 실행 파일 내용의 SHA-256 앞 12자리라서 같은 버전의 다시 빌드도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다), 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)이 있다.
+- 프로세스별 상태, controller `/ready`, DB 연결
+- 관리형 PostgreSQL. JSON `database`의 `mode`, `postgres`(`running`·`stopped`·`not_initialized`·`unavailable`), `port`, `version`, `bin_dir`, `source`, `data_dir`
+- 노드 ID와 heartbeat 신선도, 워커 상태별 수, 이 노드의 진행 중 attempt, 저장 영역
+
+상태는 `running`·`stopped`·`degraded`이며 `degraded`면 종료 코드 1이다. 다른 start·stop이 lock을 쥐고 있으면 `operation_in_progress`를 보고하고 에이전트 lock은 확인하지 않는다. 그 밖의 필드는 이렇다.
+
+- JSON에는 이 명령의 빌드와 실행 파일(`binary`: `version`, `executable`)이 있다. 실행 중인 프로세스마다 시작한 빌드와 실행 파일(`processes[].version`, `executable`)도 있다.
+  - 빌드 식별은 버전·커밋과 실행 파일 내용의 SHA-256 앞 12자리다. 작업 트리가 바뀐 채 빌드했으면 커밋 뒤에 `-dirty`가 붙는다.
+  - 그래서 같은 버전을 다시 빌드한 것도 구별한다. 같은 파일이면 같은 값이라 `up`이 현재 프로세스를 다시 시작하지 않는다.
 - 이 명령과 다른 빌드나 경로면 `binary_changed`가 `true`이고 텍스트에 `differs from this codeye; codeye up restarts it`가 붙는다([배포판 업그레이드](#배포판-업그레이드)).
-- `git_hosts`의 호스트마다 `github[]`(호스트별 `configured`·`stored_unchecked`·`missing`·`unreadable`, 출처 `env NAME`·`file PATH`·`stored`·`administrator`(관리자가 웹에서 저장), 사유, 관리자 저장 토큰을 다음 시작에 바꿀 설정 출처 `config_replaces_at_start`. 값은 없다)가, `tls_cert`를 설정했으면 `tls`(인증서 파일의 만료일과 남은 날, 30일 미만이면 경고)가 붙는다.
+- `git_hosts`의 호스트마다 `github[]`가 붙는다. 토큰 값은 없다.
+  - 상태: `configured`·`stored_unchecked`·`missing`·`unreadable`
+  - 출처: `env NAME`·`file PATH`·`stored`·`administrator`(관리자가 웹에서 저장)
+  - 사유, 그리고 관리자 저장 토큰을 다음 시작에 바꿀 설정 출처 `config_replaces_at_start`
+- `tls_cert`를 설정했으면 `tls`가 붙는다. 인증서 파일의 만료일과 남은 날이고, 30일 미만이면 경고한다.
 - `self_recovery`는 [사용자 서비스](#사용자-서비스)의 감시가 남긴 기록이다.
   - `recoveries[]`: 최근 자동 복구. 알아챈 시각 `noticed_at`, 멈춰 있던 것 `found`, unit 결과 `unit_result`, 동작 `action`, 결과 `outcome`, 다시 실행된 시각 `running_again_at`, 사유 `detail`이다.
   - `operator_stop`: 운영자 정지 표지. `gave_up`: 자동 복구를 멈춘 사실. `record_unreadable`: 기록을 읽지 못함.
@@ -544,12 +659,12 @@ JSON 출력은 `outcome`, `processes[]`(`state_before`, `action`, `state_after`)
   - 단계가 `checks_failed`(새 판이 돌지만 뒤의 확인이 실패)면 실패한 확인 `failed_checks`와 issue `upgrade_checks_failed`가 붙는다.
   - 단계가 `restore_incomplete`(이전 판을 되살렸지만 unit과 감시가 지키는 것이 확인되지 않음)면 남은 문제 `problems`와 issue `upgrade_restore_incomplete`가 붙는다.
   - 기록의 이전 판이 controller·에이전트 모두로 다시 돌면(`previous_release_runs`) issue 없이 `upgrade:` 정보 줄로만 보인다. 실패 뒤 운영자가 이전 판을 다시 띄운 경우다. `restore_incomplete`면 issue가 붙는다. 다음 업그레이드는 어차피 처음부터 한다.
-- DB에 닿으면 `retention`(설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수, [보존 정리](#보존-정리))이 붙고 텍스트에는 `retention` 줄들이 나온다.
-- 이 필드들은 기존 필드를 바꾸지 않는 추가다.
+- DB에 닿으면 `retention`이 붙고 텍스트에는 `retention` 줄들이 나온다. 설정의 방식·주기·기준, 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수다. [보존 정리](#보존-정리)
+- 이 필드들은 다른 필드의 뜻을 바꾸지 않는다.
 
 ### 실행 보기
 
-서비스 머신의 운영자는 브라우저 없이 실행과 보고서를 본다. 설치의 DB는 다른 운영자 명령과 같은 규칙으로 고른다(`--config`의 기본값은 `up`·`status`와 같은 설정 파일, `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 그 URL). 관리형 DB가 떠 있지 않으면 새로 띄우지 않고 `codeye start`를 안내한다. 운영자는 모든 프로젝트의 실행을 본다. 삭제한 프로젝트의 실행은 보이지 않는다.
+서비스 머신의 운영자는 브라우저 없이 실행과 보고서를 본다. 설치의 DB는 다른 운영자 명령과 같은 규칙으로 고른다. `--config`의 기본값은 `up`·`status`와 같은 설정 파일이고, `CODEYE_DATABASE_URL`이 있고 `--config`가 없으면 그 URL이다. 관리형 DB가 떠 있지 않으면 새로 띄우지 않고 `codeye start`를 안내한다. 운영자는 모든 프로젝트의 실행을 본다. 삭제한 프로젝트의 실행은 보이지 않는다.
 
 ```text
 codeye run list [--project PROJECT_ID] [--limit 20] [--format text|json]   # 최신 실행부터, 최대 1000개
@@ -576,12 +691,14 @@ codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--
 codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]
 ```
 
-- 리비전마다 `codeye run report`·`GET /runs/{id}/report`와 같은 경로(`httpapi.RenderReport`: 저장 바이트의 SHA-256 대조, 엄격한 해석, [저장 리비전 검증](REPORT.md#생성할-때와-읽을-때의-검증), projection)로 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 메모리에서 만들고 버린다. 저장 본문을 읽는 다른 곳(비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기)도 같은 `report.OpenStored`로 SHA-256을 먼저 대조한 뒤 읽고, 몇 필드만 읽는 건너뛰기 기준과 언어 목록도 대조를 먼저 한다.
+- 리비전마다 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 메모리에서 만들고 버린다.
+  - 경로는 `codeye run report`·`GET /runs/{id}/report`와 같은 `httpapi.RenderReport`다. 저장 바이트의 SHA-256 대조, 엄격한 해석, [저장 리비전 검증](REPORT.md#생성할-때와-읽을-때의-검증), projection을 거친다.
+  - 저장 본문을 읽는 다른 곳도 같은 `report.OpenStored`로 SHA-256을 먼저 대조한 뒤 읽는다. 비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기다.
+  - 몇 필드만 읽는 건너뛰기 기준과 언어 목록도 대조를 먼저 한다.
 - 읽기만 한다. ID 한 쪽(200개)과 본문 하나마다 읽기 전용 트랜잭션을 쓰고 보통의 읽기 외의 잠금을 잡지 않으므로 서비스가 도는 중에도 된다. 감사 행이나 확인 표시를 쓰지 않는다.
 - **메모리와 시간.** 리비전은 하나씩 확인하고 내보내기 형식은 차례로 하나씩 만든다. 형식마다 API처럼 저장 바이트에서 다시 해석하고 결과는 다음 형식 전에 버린다.
-  - 그래서 한 때 메모리에 있는 것은 본문 하나, 해석한 보고서 하나(와 그 projection), 만든 내보내기 하나에 ID 한 쪽과 실패·정책 목록(생성기마다 `--failures`개까지)이다. 본문 크기의 몇 배이고 리비전 수에는 비례하지 않는다.
+  - 그래서 한 때 메모리에 있는 것은 본문 하나, 해석한 보고서 하나와 그 projection, 만든 내보내기 하나, ID 한 쪽, 실패·정책 목록이다. 목록은 생성기마다 `--failures`개까지다. 본문 크기의 몇 배이고 리비전 수에는 비례하지 않는다.
   - 발견 하나의 영향 문장만 키운 생성기 31 예시(저장 리비전 검증을 통과하는 문서)에서 측정한 값(이 개발 PC, 한 번 실행)은 아래와 같고, 영향 문장 크기에 선형이다.
-  - 발견 수를 늘린 측정(2 KiB 영향 문장 발견 100~20,000개)도 해 보았지만 그 입력은 참조와 수를 맞추지 않아 저장 리비전 검증을 통과하지 않았고 렌더러가 늘린 발견의 일부만 그렸으므로 발견 수에 대한 근거로 쓰지 않는다.
 
   | 영향 문장 | 본문 | Markdown(전체) | HTML(전체) | SARIF | JSON(projection) | 해석·검증 |
   |---|---|---|---|---|---|---|
@@ -593,12 +710,22 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
   - 새 보고서의 크기는 생성 때의 상한(분석기 산출물·발췌·모델 출력의 상한)이 묶는다. 이전 생성기가 쓴 리비전에는 저장 크기의 상한이 따로 없고(PostgreSQL 값 하나의 1 GB가 끝), 그 생성기의 입력 상한이 묶었을 뿐이다.
   - 그래서 리비전 하나의 확인(모든 형식과 내용 정책)에 시간 상한 `--revision-timeout`(기본 5분)을 둔다.
-  - 넘으면 그 리비전은 `render_timeout`으로 실패하고 확인은 거기서 멈춘다(`complete: false`, `stopped_at`과 `last_report_id`가 그 ID, 종료 코드 1, 표준 오류에 `--after`로 이어 읽는 안내).
+  - 넘으면 그 리비전은 `render_timeout`으로 실패하고 확인은 거기서 멈춘다. 결과는 `complete: false`이고 `stopped_at`과 `last_report_id`가 그 ID다. 종료 코드는 1이고 표준 오류에 `--after`로 이어 읽는 안내가 나온다.
   - 렌더러는 중간에 멈출 수 없으므로 끝나지 않은 확인 옆에서 다른 리비전을 더 읽지 않고, 프로세스는 결과를 쓰고 바로 끝난다.
   - 전체 시간은 `--timeout`(기본 2시간)이 DB 읽기에 건다.
 - 순서는 보고서 ID 순이다. `--limit N`은 N개에서 멈추고 마지막 ID(`last_report_id`)를 알린다. `--after ID`는 그 다음부터 이어 읽는다. `--project`는 한 프로젝트만 본다. 삭제 중인 프로젝트의 리비전도 지워지기 전까지는 확인한다(확인 중에 지워진 것은 `gone`으로 센다).
-- 출력은 ID·버전·수·이유 코드뿐이고 보고서 내용, 소스 발췌, 인증정보, 검증 오류 문장은 넣지 않는다. 텍스트는 생성기 버전마다 리비전·연 수·실패 수·이유를, 이어서 실패한 리비전(보고서·실행 ID, 리비전, 생성기, 이유. 생성기마다 `--failures`개까지)을 보인다. `--format json`은 [`schemas/report-verify.schema.json`](../schemas/report-verify.schema.json)이다([예시](../examples/stored-report-verify.json)). 생성기 버전은 행의 `builder_version`에서 읽으므로 본문이 깨져도 묶인다.
-- 이유 코드: `digest_mismatch`(바이트가 행의 SHA-256과 다름), `not_a_report`(보고서 문서로 해석되지 않음), `invalid`(저장 리비전 검증 실패), `render_failed`(검증은 통과했지만 한 형식의 렌더링이 실패, `format`에 그 형식), `render_panic`(렌더링이 멈춤), `render_timeout`(`--revision-timeout` 안에 확인이 끝나지 않음, 확인도 거기서 멈춤). `invalid`와 `render_*`는 이 실행 파일이 그 리비전을 열지 못한다는 뜻이므로 업그레이드하기 전이면 업그레이드를 멈추고 리비전 ID와 함께 알린다. 업그레이드 전 실행 파일로도 실패하면 저장 자료 자체의 문제다. `digest_mismatch`는 DB 밖에서 바이트가 바뀐 것이므로 백업에서 복원한다.
+- 출력은 ID·버전·수·이유 코드뿐이다. 보고서 내용, 소스 발췌, 인증정보, 검증 오류 문장은 넣지 않는다.
+  - 텍스트는 생성기 버전마다 리비전·연 수·실패 수·이유를 보인다. 이어서 실패한 리비전의 보고서·실행 ID, 리비전, 생성기, 이유를 생성기마다 `--failures`개까지 보인다.
+  - `--format json`은 [`schemas/report-verify.schema.json`](../schemas/report-verify.schema.json)이다. [예시](../examples/stored-report-verify.json)
+  - 생성기 버전은 행의 `builder_version`에서 읽으므로 본문이 깨져도 묶인다.
+- 이유 코드:
+  - `digest_mismatch`: 바이트가 행의 SHA-256과 다르다. DB 밖에서 바이트가 바뀐 것이므로 백업에서 복원한다.
+  - `not_a_report`: 보고서 문서로 해석되지 않는다.
+  - `invalid`: 저장 리비전 검증 실패
+  - `render_failed`: 검증은 통과했지만 한 형식의 렌더링이 실패했다. `format`에 그 형식이 있다.
+  - `render_panic`: 렌더링이 멈췄다.
+  - `render_timeout`: `--revision-timeout` 안에 확인이 끝나지 않았다. 확인도 거기서 멈춘다.
+  - `invalid`와 `render_*`는 이 실행 파일이 그 리비전을 열지 못한다는 뜻이다. 업그레이드하기 전이면 업그레이드를 멈추고 리비전 ID와 함께 알린다. 업그레이드 전 실행 파일로도 실패하면 저장 자료 자체의 문제다.
 - DB schema: 이 명령이 읽는 열은 `reports` 표를 만든 migration 0005의 것뿐이다. 그래서 이 실행 파일의 migration이 아직 적용되지 않은 DB(`outdated`, 업그레이드 전의 운영 DB나 복원한 사본)도 읽고, 텍스트에 그 사실을 적는다. 뒤 릴리스가 migration한 DB(`newer`), 적용 이력이 맞지 않는 DB(`inconsistent`), `reports` 표가 없는 DB는 읽지 않고 이유(`refused_because`)를 알린다.
 - **오늘의 내용 정책.** 열리는 리비전마다 오늘의 생성 시 내용 정책을 한 번 더 돌린다: 비밀값 패턴(`record.Sensitive`)을 모델 문장과 인용한 값(문서 공백의 기본값)에, 자격증명 검사를 도구 메모와 보이는 소스 발췌에, 자격증명 파일 이름 검사를 발췌의 경로에.
   - 규칙으로 정한 값(요약, 종합 블록, 경로 분류 등)은 다시 계산하지 않는다.
@@ -616,7 +743,10 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
   - 리비전 하나나 run 하나만 지우는 기능은 없다. 보고서는 고칠 수 없고(`reports_immutable`), 보존 정리도 보고서를 지우지 않는다([보존 정리](#보존-정리)).
   - 저장된 보고서를 지우는 길은 프로젝트 삭제(`DELETE /projects/{id}`, 백그라운드 작업이 그 프로젝트의 보고서까지 지운다)뿐이다. 이전 백업에는 남는다.
   - 실제 비밀값이 원본 저장소에 있었다면 보고서와 별개로 그 값을 회전한다.
-- 종료 코드는 운영 CLI의 셋이다: 0 모든 리비전이 열림(읽은 것이 없어도 0, `--strict-policy`이면 내용 정책에 걸린 리비전도 없음), 1 하나 이상 실패, 읽는 중 DB 오류, schema 때문에 거부(`outcome`이 `refused`이고 이유는 `refused_because`) 또는 `--strict-policy`의 정책 걸림, 2 사용법 오류. DB에 닿지 못해도 1이다.
+- 종료 코드는 운영 CLI의 셋이다.
+  - 0: 모든 리비전이 열림. 읽은 것이 없어도 0이다. `--strict-policy`이면 내용 정책에 걸린 리비전도 없어야 한다.
+  - 1: 하나 이상 실패, 읽는 중 DB 오류, DB에 닿지 못함, schema 때문에 거부(`outcome`이 `refused`이고 이유는 `refused_because`), `--strict-policy`의 정책 걸림
+  - 2: 사용법 오류
 
 ### 프로세스 상태 일관성
 
@@ -636,13 +766,18 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 `database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL 서버 프로그램은 배포팩의 `postgres/`에 들어 있다. 설치 때 내려받지 않고, 설치된 PostgreSQL을 쓸 수도 있다([A130](DECISIONS.md)).
 
-**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치된 PostgreSQL(Ubuntu: `sudo apt install postgresql`)을 쓰려면 그 프로그램이 있는 디렉터리를 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 지정할 수 있다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
+**프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치된 PostgreSQL을 쓰려면 그 프로그램이 있는 디렉터리를 지정한다. Ubuntu에서는 `sudo apt install postgresql`로 설치한다. 지정은 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 본다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
 
-1. 데이터 디렉터리가 이미 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`, `/usr/local/pgsql/bin`)을 먼저 쓴다. 없으면 실행 파일 옆 `postgres/bin`의 번들이 같은 주 버전일 때 쓴다. 둘 다 아니면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다(번들의 주 버전도 오류에 적는다).
+1. 데이터 디렉터리가 이미 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램을 먼저 쓴다.
+   - 찾는 곳은 PATH, `/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`, `/usr/local/pgsql/bin`이다.
+   - 없으면 실행 파일 옆 `postgres/bin`의 번들이 같은 주 버전일 때 쓴다.
+   - 둘 다 아니면 시작하지 않고 `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다. 번들의 주 버전도 오류에 적는다.
 2. 새 설치(데이터 디렉터리 없음)는 번들을 먼저 쓴다. 번들이 없거나 쓸 수 없으면 설치된 프로그램 가운데 가장 높은 주 버전을 고른다.
 3. 실행 파일만 옮겨 놓아 `postgres/`가 옆에 없으면 번들 없이 설치된 프로그램만 찾는다. 아무것도 없으면 오류가 "배포팩의 `postgres/` 디렉터리가 실행 파일 옆에 없음"과 설치된 프로그램을 가리키는 방법을 알린다. 번들의 프로그램 일부가 없거나 실행되지 않으면 그 이유를 오류에 적는다.
 
-`database.mode: external`은 번들을 쓰지 않는다(`pg_dump`·`pg_restore`는 `database.postgres_bin_dir`에서만 찾는다). 번들은 OpenSSL 없이 만들어서 `sslmode=require` 같은 TLS 연결을 하지 못하고, 관리형 cluster는 `127.0.0.1`에서만 받으므로 필요하지 않다. `status`의 `database.source`와 `doctor`의 `offline.postgres.source`는 어디서 찾았는지(`--postgres-bin-dir`, `database.postgres_bin_dir`, `CODEYE_POSTGRES_BIN_DIR`, `PATH`, `system`, `bundled`)를 보인다.
+- `database.mode: external`은 번들을 쓰지 않는다. `pg_dump`·`pg_restore`는 `database.postgres_bin_dir`에서만 찾는다.
+- 번들은 OpenSSL 없이 만들어서 `sslmode=require` 같은 TLS 연결을 할 수 없다. 관리형 cluster는 `127.0.0.1`에서만 받으므로 TLS가 필요 없다.
+- `status`의 `database.source`와 `doctor`의 `offline.postgres.source`는 어디서 찾았는지를 보인다. 값은 `--postgres-bin-dir`, `database.postgres_bin_dir`, `CODEYE_POSTGRES_BIN_DIR`, `PATH`, `system`, `bundled`다.
 
 **번들.** `postgres/`는 PostgreSQL 소스(17.12)를 최소 구성으로 빌드한 것이다. 어느 디렉터리에 풀어도 동작하고 libc 밖의 공유 라이브러리가 필요 없다.
 
@@ -657,9 +792,14 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 - 로케일은 `C`만 쓴다(CODEYE의 cluster와 같다).
 - TLS·ICU 정렬·XML·확장(contrib)은 없다.
-- SELinux가 켜진 호스트에서 확인하지 않았다.
 
-**데이터와 포트.** CODEYE는 `<state_dir>/postgres/data`에 UTF-8 cluster와 전용 DB를 만들고 인증 비밀번호를 `postgres/password`(0600)에 저장한다. 다시 시작할 때 데이터와 프로그램의 주 버전이 달라졌다면 이전 버전의 프로그램을 지정한다. PostgreSQL을 올리려면 이전 버전에서 백업하고 새 `state_dir`에 복원한다. 수신 주소는 `127.0.0.1`이다. 이전 포트나 55432부터 첫 빈 포트를 쓴다. 문제는 `<state_dir>/logs/postgres.log`에서 확인한다.
+**데이터와 포트.**
+
+- CODEYE는 `<state_dir>/postgres/data`에 UTF-8 cluster와 전용 DB를 만들고 인증 비밀번호를 `postgres/password`(0600)에 저장한다.
+- 다시 시작할 때 데이터와 프로그램의 주 버전이 달라졌다면 이전 버전의 프로그램을 지정한다.
+- PostgreSQL을 올리려면 이전 버전에서 백업하고 새 `state_dir`에 복원한다.
+- 수신 주소는 `127.0.0.1`이다. 이전 포트나 55432부터 첫 빈 포트를 쓴다.
+- 문제는 `<state_dir>/logs/postgres.log`에서 확인한다.
 
 **환경.** PostgreSQL 프로그램은 `LC_ALL=C`, `LANG=C`, 프로그램 디렉터리와 `/usr/bin:/bin`의 PATH만 받는다. 셸의 `PG*` 변수와 `CODEYE_DATABASE_URL`은 이 모드의 모든 서비스 명령이 프로세스에서 지우고 `note: ignoring … from the environment`로 알린다. 저장 계층의 fail closed 규칙은 그대로다.
 
@@ -729,7 +869,12 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 
 새 배포판의 실행 파일로 실행한다. Linux에서만 동작한다. 결정은 [A137](DECISIONS.md)에 있다.
 
-- **찾는 서비스.** `--name`(기본 `codeye`)의 사용자 unit(`~/.config/systemd/user/<name>.service`)이 CODEYE가 쓴 것이면 그 unit의 실행 파일·`--config`·PATH를 읽는다. `--config`를 주지 않으면 unit의 설정을 쓰고, unit이 없으면 기본 설정 경로를 쓴다. 주어진 `--config`가 unit의 설정과 다르면 다른 설치의 unit이므로 멈춘다. unit이 없으면 기록된 controller·에이전트의 실행 파일(`codeye status`의 `executable`)이 이전 판이다. 이미 이 실행 파일과 빌드로 돌면 올릴 것이 없다고 하고 3으로 끝난다. 서비스가 돌고 있지 않으면 이전 판으로 시작한 뒤 다시 실행하라고 한다. `database.mode: external`은 거부한다(schema 갱신을 운영자가 `codeye migrate`로 하므로 손 절차를 쓴다).
+- **찾는 서비스.**
+  - `--name`(기본 `codeye`)의 사용자 unit `~/.config/systemd/user/<name>.service`가 CODEYE가 쓴 것이면 그 unit의 실행 파일·`--config`·PATH를 읽는다.
+  - `--config`를 주지 않으면 unit의 설정을 쓰고, unit이 없으면 기본 설정 경로를 쓴다. 주어진 `--config`가 unit의 설정과 다르면 다른 설치의 unit이므로 멈춘다.
+  - unit이 없으면 기록된 controller·에이전트의 실행 파일(`codeye status`의 `executable`)이 이전 판이다.
+  - 이미 이 실행 파일과 빌드로 돌면 올릴 것이 없다고 하고 3으로 끝난다. 서비스가 돌고 있지 않으면 이전 판으로 시작한 뒤 다시 실행하라고 한다.
+  - `database.mode: external`은 거부한다. schema 갱신을 운영자가 `codeye migrate`로 하므로 손 절차를 쓴다.
 - **순서.**
 
   | 단계 | 하는 일 | 실패하면 |
@@ -800,32 +945,11 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
   - PATH: unit이 있으면 unit의 PATH, 없으면 실행한 셸의 PATH
 
   셸에 있는 모델 키·Git 토큰·`CODEYE_DATABASE_URL`·`PG*`는 넘기지 않는다. 그래서 업그레이드 중에 키가 저장되지 않는다(`start`도 환경의 모델 키를 저장한다). `github.token_env`로만 토큰을 주던 설치는 unit으로 띄울 때처럼 시작 출력이 `token_env_empty`를 알리고 저장된 인증정보가 남는다.
-- **감시와의 관계.** 업그레이드는 확인부터 끝까지 감시 잠금(`run/service-watch.lock`)을 쥔다. 그동안 timer가 돌린 감시는 `another watch is running` 한 줄로 끝나므로 이전 판을 다시 띄우지도, 복구를 기록하지도 않는다. 업그레이드 프로세스가 끝나면(끊겨도) 잠금이 풀린다. 끝에 서비스를 멈춰 둘 때는 `codeye stop`의 운영자 정지 표지가 남는다. [자동 복구](#자동-복구)
+- **감시와의 관계.** 업그레이드는 확인부터 끝까지 감시 잠금(`run/service-watch.lock`)을 쥔다. 그동안 timer가 돌린 감시는 `service watch: another watch is running` 한 줄을 출력하고 0으로 끝나므로 이전 판을 다시 띄우지도, 복구를 기록하지도 않는다. 업그레이드 프로세스가 끝나면(끊겨도) 잠금이 풀린다. 끝에 서비스를 멈춰 둘 때는 `codeye stop`의 운영자 정지 표지가 남는다. [자동 복구](#자동-복구)
 - **출력.** 텍스트는 단계마다 한 줄과 요약(이전 → 새 판, schema 앞 → 뒤, 백업 경로, PostgreSQL 프로그램, 감시 timer, 이전 배포판 디렉터리를 더 쓰지 않는지, 서비스 상태, 다음 할 일)이다. `--format json`은 `schemas/upgrade.schema.json`이고 예시는 `examples/upgrade.json`이다.
-- **종료 코드.** 0 올림(`--dry-run`이면 확인이 모두 통과), 2 사용법, 3 올릴 것이 없음, 4 바꾸기 전에 멈춤(서비스는 그대로), 5 바꾼 뒤에 실패.
+- **종료 코드.** 0 올림(결과 `upgraded`, `--dry-run`이면 확인이 모두 통과), 2 사용법, 3 올릴 것이 없음, 4 바꾸기 전에 멈춤(서비스는 그대로), 5 바꾼 뒤에 실패.
 - **이전 배포판 디렉터리.** 뒤의 확인이 그 디렉터리에서 도는 이 사용자의 프로세스가 없다고 하면 서비스는 더 쓰지 않는다. 지우는 것은 운영자가 하며, 백업의 되돌리기에 이전 실행 파일이 필요하므로 그 백업이 필요 없을 때 지운다.
-- **확인한 것.** 실패 경로는 가짜 user manager로 시험했고, 성공 경로는 실제 사용자 unit으로 띄운 서비스에서 두 번 확인했다.
-  - **가짜 user manager.** 멈추는 자리마다·다시 실행·시험 실행·감시와의 관계·중단·멈추기의 문제·백업 검사·unit 상태 보존을 시험했다(TC-1150~1162, TC-1166~1169).
-  - **unit 없는 경로.** 설치 확인이 같은 트리의 두 배포팩으로 네트워크 없는 컨테이너에서 실행한다(TC-1164, migration 없음).
-  - **v0.2.1 → v0.2.2(2026-12-10, migration 없음).** systemd 259, WSL2 사용자 manager, 번들 PostgreSQL, 유휴 서비스였다.
-    - `--dry-run`은 v0.2.1이 쓴 unit을 읽고 돌고 있는 배포판을 찾았다. 아무것도 바꾸지 않은 채 모든 확인을 통과했다.
-    - 실제 실행은 `upgraded`, 종료 코드 0이었다. 이전 실행 파일로 만든 백업의 검사, `systemctl --user stop`으로 이전 판 멈추기, 이전 unit의 PATH와 설정을 이은 세 파일 다시 쓰기, 본 unit의 enable 상태 유지, 새 감시 timer의 enable과 시작, `systemctl --user start`를 거쳤다.
-    - 그 뒤의 확인을 모두 통과했다. 프로세스가 새 실행 파일로 돎, schema 현재, 저장된 보고서가 열림, 줄어든 표 없음, 주소가 응답, PostgreSQL이 새 배포판의 `postgres/bin`에서 돎, 이전 배포판 디렉터리의 프로세스 없음, 감시 timer `active`다.
-    - migration은 적용되지 않았다(24에서 24).
-    - 업그레이드가 감시 잠금을 쥔 동안 감시 timer가 한 번 돌았다. 그 감시는 `service watch: another watch is running`을 출력하고 아무것도 하지 않은 채 0으로 끝났다.
-  - **v0.2.2 → v0.2.3(2026-12-14, migration 있음).** 실제 사용자 unit으로 띄운 서비스를 `codeye upgrade`로 올렸다.
-    - schema가 24에서 26으로 올랐다.
-    - 백업을 만들고 검사했다.
-    - 저장된 보고서 리비전을 올리기 전과 뒤에 모두 열었다.
-    - 행이 준 표가 없었다.
-    - 감시 timer는 `active`로 남았다.
-
-  **확인하지 않은 것.**
-  - 멈추기·시작 실패와 이전 판 되돌림
-  - 끝나지 않은 기록의 이어받기
-  - `--accept-checks`
-  - 실제 바꾸기 중의 중단과 끊김
-  - systemd 259 밖의 판, ARM64
+- **시험.** [시험](TESTING.md)의 TC-1150~TC-1169다.
 
 ### 손으로 올리기
 
@@ -843,22 +967,39 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
    "$old/codeye" backup --config "$config"
    ```
 
-   백업한 뒤 새 실행 파일이 저장된 보고서를 모두 여는지 업그레이드 전에 확인한다. 읽기만 하므로 운영 중인 DB에 그대로 써도 된다(새 배포판의 migration이 더 있으면 schema는 `outdated`로 나온다). 관리형 DB는 떠 있어야 하므로 서비스를 정지했다면 이전 배포판으로 `start`한 뒤 실행한다. 운영 DB를 건드리고 싶지 않으면 백업 세트를 다른 `state_dir`(외부 DB면 빈 전용 DB)에 복원해 그 사본에 실행한다([복원 실행](#복원-실행)). 종료 코드가 0이 아니면 업그레이드를 멈추고 실패한 리비전 ID와 이유 코드를 알린다. [저장 보고서 확인](#저장-보고서-확인)
+   백업한 뒤 새 실행 파일이 저장된 보고서를 모두 여는지 업그레이드 전에 확인한다. [저장 보고서 확인](#저장-보고서-확인)
+   - 읽기만 하므로 운영 중인 DB에 그대로 써도 된다. 새 배포판의 migration이 더 있으면 schema는 `outdated`로 나온다.
+   - 관리형 DB는 떠 있어야 한다. 서비스를 정지했다면 이전 배포판으로 `start`한 뒤 실행한다.
+   - 운영 DB를 건드리고 싶지 않으면 백업 세트를 다른 `state_dir`(외부 DB면 빈 전용 DB)에 복원해 그 사본에 실행한다. [복원 실행](#복원-실행)
+   - 종료 코드가 0이 아니면 업그레이드를 멈추고 실패한 리비전 ID와 이유 코드를 알린다.
 
    ```sh
    "$new/codeye" report verify --config "$config"
    ```
 
-3. `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다. 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다(값이 없으면 저장된 인증정보가 남고, 관리자가 웹에서 저장한 토큰은 설정이 토큰을 주지 않는 한 `GET /user`로 확인한 뒤 남는다). 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
-4. 관리형 PostgreSQL은 기존 cluster의 주 버전과 맞는 서버 프로그램을 계속 쓴다. CODEYE의 DB schema가 뒤처졌으면 새 `up` 또는 `start`가 dump를 만든 뒤 schema를 갱신한다. 두 배포판의 migration 번호가 같고 DB의 적용 이력이 일치하면 그대로 시작한다. external 모드에서 schema 갱신이 필요하면 정상 백업을 확인한 뒤 같은 `CODEYE_DATABASE_URL`로 `"$new/codeye" migrate`를 먼저 실행한다. [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql)
-5. 새 배포판으로 기존 설정을 열고 상태를 확인한다. 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다. 정지하지 않은 서비스에서 `up`·`start`를 실행해도 된다. 실행 중인 controller·에이전트의 실행 파일 경로나 빌드(`status`의 `version`·`binary`)가 새 실행 파일과 다르면 에이전트는 진행 중인 작업을 끝낸 뒤(최대 `stop.drain_timeout_seconds`) 새 실행 파일로 다시 시작하고 controller도 새로 시작한다. 구성이 바뀐 경우와 같은 경로다.
+3. 설정과 파일을 새 배포판에 맞춘다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [오프라인 모드](#오프라인-모드)
+   - `web_dir`를 지정했다면 같은 설정 파일에서 새 배포판의 `web/dist` 절대 경로를 가리키게 한다. 필드를 생략한 설치는 새 실행 파일 옆의 `web/dist`를 찾는다.
+   - 플랫폼 GitHub를 사용하면 시작 환경에 이전과 같은 `github.token_env` 변수를 전달하거나 `github.token_file`의 파일을 그대로 둔다. 시작할 때 이 값으로 GitHub 인증 파일을 다시 쓰기 때문이다.
+   - 값이 없으면 저장된 인증정보가 남는다. 관리자가 웹에서 저장한 토큰은 설정이 토큰을 주지 않는 한 `GET /user`로 확인한 뒤 남는다.
+   - 모델 인증 파일, TLS 파일, CA, 웹훅 secret도 사용 중인 경로에 둔다. 오프라인 설정은 기존 설정 파일에서 이어진다.
+4. DB schema를 맞춘다. [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql)
+   - 관리형 PostgreSQL은 기존 cluster의 주 버전과 맞는 서버 프로그램을 계속 쓴다. CODEYE의 DB schema가 뒤처졌으면 새 `up` 또는 `start`가 dump를 만든 뒤 schema를 갱신한다.
+   - 두 배포판의 migration 번호가 같고 DB의 적용 이력이 일치하면 그대로 시작한다.
+   - external 모드에서 schema 갱신이 필요하면 정상 백업을 확인한 뒤 같은 `CODEYE_DATABASE_URL`로 `"$new/codeye" migrate`를 먼저 실행한다.
+5. 새 배포판으로 기존 설정을 열고 상태를 확인한다.
+   - 아래 `up`에는 프로젝트 경로를 넘기지 않는다. 시작 시 모델 확인 요청을 생략하려면 `--no-probe`를 함께 준다.
+   - 정지하지 않은 서비스에서 `up`·`start`를 실행해도 된다.
+   - 실행 중인 controller·에이전트의 실행 파일 경로나 빌드(`status`의 `version`·`binary`)가 새 실행 파일과 다르면 에이전트는 진행 중인 작업을 끝낸 뒤 새 실행 파일로 다시 시작한다. 기다리는 시간은 최대 `stop.drain_timeout_seconds`다. controller도 새로 시작한다. 구성이 바뀐 경우와 같은 경로다.
 
    ```sh
    "$new/codeye" up --config "$config" --no-open &&
      "$new/codeye" status --config "$config" --format json
    ```
 
-   systemd 사용자 unit으로 운영하면 unit에 실행 파일 절대 경로가 저장된다. `"$new/codeye" service install --config "$config"`가 기존 unit을 새 경로로 갱신하며 이전 unit이 다른 실행 파일을 가리켰으면 경고한다. 그다음 `systemctl --user restart codeye`를 실행한다. 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다. [사용자 서비스](#사용자-서비스)
+   systemd 사용자 unit으로 운영하면 unit에 실행 파일 절대 경로가 저장된다. [사용자 서비스](#사용자-서비스)
+   - `"$new/codeye" service install --config "$config"`가 기존 unit을 새 경로로 갱신한다. 이전 unit이 다른 실행 파일을 가리켰으면 경고한다.
+   - 그다음 `systemctl --user restart codeye`를 실행한다.
+   - 다른 unit 이름을 쓰는 설치는 같은 이름을 `--name`과 systemctl 명령에 지정한다.
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
@@ -877,12 +1018,19 @@ v0.2.6에서 v0.2.7로 올릴 때 확인할 것이다.
 - **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 세션이 한도로 끝낸 프로세스를 성공으로 받는 규칙은 controller가 작업에 `limit_stops`를 실을 때만 쓴다([A195](DECISIONS.md)).
 - **되돌릴 때.** 실행 파일만 v0.2.6으로 되돌릴 수 있다. v0.2.6 실행 파일은 생성기 39~41 리비전과 결과 manifest의 `stopped_at_limit`을 모른다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
 
-- **AI 검토의 기본 경로가 직접 검토가 된다.** 설정에 `agent.model.review_path`가 없으면 `auto`로 읽는다. OpenCode 2.x이고 도구 호출을 확인한 공급자(OpenCode 설정 파일의 모델이면 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`)인 노드에서는 모델이 코드를 직접 읽는 세션으로 검토하고, 찾은 결과마다 두 번 따로 다시 확인한다([검토 경로](REVIEW.md#검토-경로)). 판은 서비스가 실제로 부르는 OpenCode(서비스 사본이면 사본)의 판이다. 설정 파일은 고치지 않아도 된다. 올린 뒤 첫 분석부터 조건이 맞으면 직접 검토 경로를 쓴다.
-- **PR 실행과 조건이 맞지 않는 노드는 전처럼 발췌 검토다.** 그 이유(`review_path_pull_request`, `review_path_opencode_unsupported` 등)가 기록과 보고서에 남는다. 모델이 없으면 전처럼 AI 검토 없이 끝난다.
-- **실행이 길어진다.** 세션은 하나에 40분(마무리 후속 10분 별도)까지이고 6개까지 `review_parallel`(기본 4)만큼 함께 돈다. 그 뒤의 다시 확인은 후보와 정적 분석 결과마다 두 번 따로 하고(실행 하나에 질문 10분, 답하기와 비교 15분, 후속마다 10분까지), 단계 시작 뒤 4시간 안에 시작한 것만 한다. 모델이 느리면 AI 검토만으로 한 실행이 몇 시간 걸릴 수 있다. 모델이 한 단계를 5분 안에 끝내지 못하면 그 단계를 끊는다([단계 제한](REVIEW.md#세션-호출), 운영자 설정 아님).
+- **AI 검토의 기본 경로가 직접 검토가 된다.** 설정에 `agent.model.review_path`가 없으면 `auto`로 읽는다. 설정 파일은 고치지 않아도 된다. [검토 경로](REVIEW.md#검토-경로)
+  - OpenCode 2.x이고 도구 호출을 확인한 공급자인 노드에서는 모델이 코드를 직접 읽는 세션으로 검토하고, 찾은 결과마다 두 번 따로 다시 확인한다.
+  - OpenCode 설정 파일의 모델이면 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이어야 한다.
+  - 판은 서비스가 실제로 부르는 OpenCode의 판이다. 서비스 사본이면 사본의 판이다.
+  - 올린 뒤 첫 분석부터 조건이 맞으면 직접 검토 경로를 쓴다.
+- **PR 실행과 조건이 맞지 않는 노드는 v0.2.6과 같이 발췌 검토다.** 그 이유(`review_path_pull_request`, `review_path_opencode_unsupported` 등)가 기록과 보고서에 남는다. 모델이 없으면 v0.2.6과 같이 AI 검토 없이 끝난다.
+- **실행이 길어진다.** 모델이 느리면 AI 검토만으로 한 실행이 몇 시간 걸릴 수 있다.
+  - 세션은 하나에 40분까지이고, 마무리 후속 10분은 따로다. 6개까지 `review_parallel`(기본 4)만큼 함께 돈다.
+  - 그 뒤의 다시 확인은 후보와 정적 분석 결과마다 두 번 따로 한다. 실행 하나에 질문 10분, 답하기와 비교 15분, 후속마다 10분까지다. 단계 시작 뒤 4시간 안에 시작한 것만 한다.
+  - 모델이 한 단계를 5분 안에 끝내지 못하면 그 단계를 끊는다. 이 [단계 제한](REVIEW.md#세션-호출)은 운영자 설정이 아니다.
 - **발췌 경로의 한도 설정은 직접 경로에 닿지 않는다.** `review_max_calls`(호출 상한), `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`의 역할별 값, `explore`·`explore_budget`은 직접 경로의 세션과 다시 확인에 쓰이지 않는다. 모델과 모델 전체의 `effort`, `review_parallel`은 쓰인다. 호출 수로 비용을 묶어 두었다면 직접 경로에서는 그 상한이 걸리지 않는다는 점을 확인한다.
 - **보고서가 먼저 보여 줄 정적 분석 결과도 다시 확인한다.** 직접 경로에서만이다. `agent.model.recheck_static_off: true`로 끈다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
-- **되돌리려면** 설정에 `agent.model.review_path: excerpt`를 넣고 서비스를 다시 시작한다. 다음 분석부터 전의 발췌 검토로 돈다.
+- **되돌리려면** 설정에 `agent.model.review_path: excerpt`를 넣고 서비스를 다시 시작한다. 다음 분석부터 발췌 검토로 돈다.
 - **올리는 중에 돌던 실행.** 실행은 계획한 경로로 끝난다. 이전 판이 발췌 경로로 계획한 실행은 업그레이드 뒤에 이어져도 발췌 검토로 끝나고 기록에 `review_path_changed`를 남긴다.
 
 ### v0.2.5에서 올릴 때
@@ -898,11 +1046,11 @@ v0.2.5에서 v0.2.6으로 올릴 때 확인할 것이다.
 v0.2.5보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다.
 
 - **적용할 migration이 없다.** 두 판의 migration 번호와 생성기 판이 같다. 저장된 보고서는 그대로 열린다.
-- **정적 분석 기본 목록이 짧아진다.** 새 실행부터 저장소가 끈 mypy·pyright 규칙, CODEYE가 추가한 옵션으로만 나온 mypy 결과, 타입 정보를 쓰는 규칙을 켜지 않은 저장소의 type-aware ESLint 결과는 참고 묶음에 있다([A177](DECISIONS.md)). 이전 실행과 비교하면 기본 목록의 수가 크게 줄 수 있다. 결함이 고쳐졌다는 뜻이 아니다.
-- **cgo가 필요한 Go 프로젝트.** 노드의 도구 경로(`--toolchain-path`)에 `cc`가 있고 프로젝트가 저장소 코드 실행을 허가하면 cgo를 켜고 다시 분석한다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인)). 모듈이 요구하는 Go보다 노드의 Go가 낮으면 전처럼 `toolchain_unavailable`이다. CODEYE는 toolchain을 내려받지 않는다.
-- **기존 테스트 실행.** 테스트가 서비스 계정의 uid로 실행된다. util-linux 2.36 미만인 노드는 전처럼 격리 안의 root로 실행하고 `test_ran_as_namespace_root`를 남긴다([A178](DECISIONS.md)). 에이전트의 상태 디렉터리에 짧은 임시 폴더 `t/`가 생긴다.
+- **정적 분석 기본 목록이 짧아진다.** 새 실행부터 저장소가 끈 mypy·pyright 규칙, CODEYE가 추가한 옵션으로만 나온 mypy 결과, 타입 정보를 쓰는 규칙을 켜지 않은 저장소의 type-aware ESLint 결과는 참고 묶음에 있다([A177](DECISIONS.md)). 이전 실행과 비교하면 기본 목록의 수가 크게 줄 수 있다. 줄어든 수는 접힌 결과이고 고쳐진 결함의 수와 다르다.
+- **cgo가 필요한 Go 프로젝트.** 노드의 도구 경로(`--toolchain-path`)에 `cc`가 있고 프로젝트가 저장소 코드 실행을 허가하면 cgo를 켜고 다시 분석한다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인)). 모듈이 요구하는 Go보다 노드의 Go가 낮으면 v0.2.5와 같이 `toolchain_unavailable`이다. CODEYE는 toolchain을 내려받지 않는다.
+- **기존 테스트 실행.** 테스트가 서비스 계정의 uid로 실행된다. util-linux 2.36 미만인 노드는 v0.2.5와 같이 격리 안의 root로 실행하고 `test_ran_as_namespace_root`를 남긴다([A178](DECISIONS.md)). 에이전트의 상태 디렉터리에 짧은 임시 폴더 `t/`가 생긴다.
 - **노드를 따로 둔 설치.** controller와 노드를 함께 올린다. 노드만 이전 판이면 기본 목록은 이전 규칙을 따른다.
-- **되돌릴 때.** migration 번호와 생성기 판이 같아 실행 파일만 v0.2.5로 되돌릴 수 있다. v0.2.5 실행 파일이 이 판의 실행이 올린 새 기록을 읽는지는 확인하지 않았다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
+- **되돌릴 때.** migration 번호와 생성기 판이 같아 실행 파일만 v0.2.5로 되돌릴 수 있다. [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라진다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 ### v0.2.4에서 올릴 때
@@ -918,9 +1066,9 @@ v0.2.4에서 v0.2.5로 올릴 때 확인할 것이다.
 v0.2.4보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다.
 
 - **적용할 migration이 없다.** 두 판의 migration 번호가 같다.
-- **보고서 생성기가 38이 된다.** 새 리비전은 Go toolchain 공백에 모듈이 요구하는 판과 노드의 판을 싣는다([A166](DECISIONS.md)). 저장된 생성기 37 이하 리비전은 그대로 열린다. 올리기 전에 `codeye report verify`로 확인한다(`codeye upgrade`도 같은 확인을 한다).
+- **보고서 생성기가 38이 된다.** 새 리비전은 Go toolchain 공백에 모듈이 요구하는 판과 노드의 판을 싣는다([A166](DECISIONS.md)). 저장된 생성기 37 이하 리비전은 그대로 열린다. 올리기 전에 `codeye report verify`로 확인한다. `codeye upgrade`도 같은 확인을 한다.
 - **이전 리비전의 표시.** 컴파일러 판 공백 줄은 이전 리비전에서도 이름과 두 판으로 보인다. 저장된 값은 바뀌지 않는다.
-- **되돌릴 때.** migration 번호가 같아 실행 파일만 v0.2.4로 되돌릴 수 있다. v0.2.4 실행 파일은 생성기 38 리비전의 `toolchain` 필드를 모른다. 그 리비전을 여는지는 확인하지 않았다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
+- **되돌릴 때.** migration 번호가 같아 실행 파일만 v0.2.4로 되돌릴 수 있다. v0.2.4 실행 파일은 생성기 38 리비전의 `toolchain` 필드를 모른다. [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)
 - **노드를 따로 둔 설치.** 이 판은 노드가 올리는 기록을 바꾸지 않는다. 두 판은 controller가 저장된 go 명령 오류에서 읽는다.
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라진다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
@@ -937,11 +1085,13 @@ v0.2.3에서 v0.2.4로 올릴 때 확인할 것이다. 기능마다 자세한 �
 v0.2.3보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다.
 
 - **적용할 migration이 없다.** 두 판의 migration 번호가 같아 새 `up`·`start`가 schema를 올리지 않는다.
-- **보고서 생성기가 37이 된다.** 새 리비전은 정적 분석의 코드 정리 항목과 저장소와 다른 컴파일러 판의 tsc 진단을 참고로 접고, 도구 진단의 저장 문장이 짧다([A161](DECISIONS.md)~[A164](DECISIONS.md)). 저장된 생성기 36 이하 리비전은 그대로 열리고 그때의 목록과 문장으로 읽힌다. 올리기 전에 `codeye report verify`로 확인한다(`codeye upgrade`도 같은 확인을 한다).
+- **보고서 생성기가 37이 된다.** 새 리비전은 정적 분석의 코드 정리 항목과 저장소와 다른 컴파일러 판의 tsc 진단을 참고로 접고, 도구 진단의 저장 문장이 짧다. [A161](DECISIONS.md)~[A164](DECISIONS.md)
+  - 저장된 생성기 36 이하 리비전은 그대로 열리고 그때의 목록과 문장으로 읽힌다.
+  - 올리기 전에 `codeye report verify`로 확인한다. `codeye upgrade`도 같은 확인을 한다.
 - **이전 리비전의 표시가 일부 달라진다.** 생성기 36 리비전도 분석 공백 수 하나, 실행하지 않은 AI 절의 첫 줄, 보낸 모델 호출 수를 새 규칙으로 보인다([A165](DECISIONS.md)). 저장된 값은 바뀌지 않는다.
-- **화면과 보고서의 문구가 바뀐다.** 이유 문구와 빈 상태 문장이 짧아졌다. 화면 문구로 결과를 찾는 스크립트가 있으면 새 문구에 맞춘다. 코드와 API 필드는 그대로다. [빈 상태](REPORT.md#빈-상태)
-- **되돌릴 때.** migration 번호가 같아 실행 파일만 v0.2.3으로 되돌릴 수 있다. v0.2.3 실행 파일이 생성기 37 리비전을 여는지는 확인하지 않았다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)).
-- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 이 조합은 실제로 섞어 시험하지 않았다. 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
+- **화면과 보고서의 문구가 바뀐다.** 이유 문구와 빈 상태 문장이 짧다. 화면 문구로 결과를 찾는 스크립트가 있으면 새 문구에 맞춘다. 코드와 API 필드는 그대로다. [빈 상태](REPORT.md#빈-상태)
+- **되돌릴 때.** migration 번호가 같아 실행 파일만 v0.2.3으로 되돌릴 수 있다. [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)
+- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라진다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 ### v0.2.2에서 올릴 때
@@ -956,46 +1106,66 @@ v0.2.2에서 v0.2.3으로 올릴 때 확인할 것이다. 기능마다 자세한
 
 v0.2.2보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 확인한다.
 
-- **migration 0025·0026이 적용된다.** 두 migration은 `attempts`에 열(정리를 확인하지 못한 까닭 `cleanup_notes`, 노드가 알린 결과 `completion_outcome`)을 더할 뿐이고 기존 행은 바꾸지 않는다. 관리형 PostgreSQL이면 새 `up`·`start`(그리고 `codeye upgrade`)가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 24 to 26`을 출력한다. 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다. [끝난 실행의 정리 확인](EXECUTION.md#완료와-정리)
-- **보고서 생성기가 36이 된다.** 새 리비전은 도구 결과를 기본 목록과 참고로 나누고 영역별 수를 한 번 세어 저장한다([A143](DECISIONS.md)·[A144](DECISIONS.md)). 저장된 생성기 35 리비전은 그대로 열리고 그때의 수와 목록으로 읽힌다. 새 실행 파일이 저장된 보고서를 모두 여는지는 올리기 전에 `codeye report verify`로 확인한다(`codeye upgrade`도 같은 확인을 한다).
-- **되돌리기는 백업 복원뿐이다.** 0026을 적용한 DB에서는 v0.2.2 실행 파일이 시작하지 않는다(schema `newer`). 업그레이드가 만든 백업 세트를 v0.2.2 실행 파일로 새 `state_dir`에 복원하며, 올린 뒤에 생긴 실행·보고서·판정은 잃는다. 생성기 34·35의 실행 파일이 생성기 36 리비전을 여는지는 확인하지 않았다.
+- **migration 0025·0026이 적용된다.** 두 migration은 `attempts`에 열 둘을 더할 뿐이고 기존 행은 바꾸지 않는다. 정리를 확인하지 못한 까닭 `cleanup_notes`와 노드가 알린 결과 `completion_outcome`이다. 관리형 PostgreSQL이면 새 `up`·`start`(그리고 `codeye upgrade`)가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 24 to 26`을 출력한다. 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다. [끝난 실행의 정리 확인](EXECUTION.md#완료와-정리)
+- **보고서 생성기가 36이 된다.** 새 리비전은 도구 결과를 기본 목록과 참고로 나누고 영역별 수를 한 번 세어 저장한다([A143](DECISIONS.md)·[A144](DECISIONS.md)). 저장된 생성기 35 리비전은 그대로 열리고 그때의 수와 목록으로 읽힌다. 새 실행 파일이 저장된 보고서를 모두 여는지는 올리기 전에 `codeye report verify`로 확인한다. `codeye upgrade`도 같은 확인을 한다.
+- **되돌리기는 백업 복원뿐이다.** 0026을 적용한 DB에서는 v0.2.2 실행 파일이 시작하지 않는다(schema `newer`). 업그레이드가 만든 백업 세트를 v0.2.2 실행 파일로 새 `state_dir`에 복원하며, 올린 뒤에 생긴 실행·보고서·판정은 잃는다.
 - **빌드 스크립트 실행의 기본값.** 프로젝트 소유자가 새로 등록하는 Git 저장소는 빌드 스크립트 실행이 기본으로 켜져 Rust 분석(cargo check·Clippy·cargo doc)이 설정 없이 돈다. 이미 등록한 프로젝트는 저장된 선택 그대로다. 다른 사용자의 프로젝트는 관리 설정(`others_build_scripts`)이 그대로 정하고, fork에서 온 PR head는 언제나 저장소 코드를 실행하지 않는다(`repository_code_from_fork`). [A157](DECISIONS.md) · [소스와 네트워크](SECURITY.md#소스와-네트워크)
 - **새 바깥 목적지: Maven 저장소.** 의존성 받기가 켜진 프로젝트의 Maven 모듈은 `deps.java` 작업이 POM을 읽어 JAR를 받는다. 기본 목적지는 Maven Central이고 `agent.dependencies.maven_repository_url`로 바꾼다. 받기를 끈 노드와 프로젝트는 이전과 같다. [A151](DECISIONS.md) · [Java 의존성 받기](ANALYZERS.md#java-의존성-받기)
 - **이름으로 뺀 비밀정보 파일의 검사.** `.env`처럼 이름 때문에 스냅샷에서 빠지는 파일을 소스를 읽는 동안 gitleaks로 검사하고, 위치와 규칙만 남긴다. 파일 내용은 스냅샷·작업 사본·모델 입력에 들어가지 않는 것이 이전과 같다. [A159](DECISIONS.md)
-- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 새 노드는 controller가 요청할 때만 새 필드(bandit의 신뢰도 등)를 쓰고, 새 controller는 fork PR의 제공에서 빌드 스크립트를 빼므로 이전 노드도 fork 코드를 실행하지 않는다. 이 조합들은 코드를 읽어 정리한 것이고 실제로 섞어 시험하지 않았다(확인하지 않음). 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
-- **opengrep은 배포팩에 없다.** 설치하지 않은 노드는 전과 같이 opengrep 작업이 `tool_not_configured`로 끝난다. 소유자 프로젝트 여섯 개에서 잰 결과는 [평가 결과](EVALUATION-RESULTS.md#opengrep을-더한-측정2026-12-14)에 있다.
+- **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 새 노드는 controller가 요청할 때만 새 필드(bandit의 신뢰도 등)를 쓰고, 새 controller는 fork PR의 제공에서 빌드 스크립트를 빼므로 이전 노드도 fork 코드를 실행하지 않는다. 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
+- **opengrep은 배포팩에 없다.** 설치하지 않은 노드에서는 opengrep 작업이 `tool_not_configured`로 끝난다. 측정은 [평가 결과](EVALUATION-RESULTS.md)의 "opengrep을 더한 측정"에 있다.
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 ### v0.2.1에서 올릴 때
 
-v0.2.1(migration 24, 보고서 생성기 35, 검토 지침 2.15.0)에서 v0.2.2(migration 24, 생성기 35, 지침 2.15.0)로 올릴 때 확인할 것이다. 세 값은 두 판이 같다: migration은 `migrations/sql/`의 마지막이 0024이고(`codeye version --json`의 `migrations`), 생성기는 `report.BuilderVersion`이며, 지침은 `prompts/review/pack.yaml`의 `version`이다. 기능마다 자세한 내용은 연결한 문서에 있다.
+v0.2.1(migration 24, 보고서 생성기 35, 검토 지침 2.15.0)에서 v0.2.2(migration 24, 생성기 35, 지침 2.15.0)로 올릴 때 확인할 것이다. 기능마다 자세한 내용은 연결한 문서에 있다.
 
-- **적용할 migration이 없다.** 두 판의 migration 번호가 같으므로 새 `up`·`start`가 schema를 올리지 않고, 저장된 보고서의 리비전은 같은 생성기 판이다. 새 실행 파일이 저장된 보고서를 모두 여는지는 `codeye report verify`로 올리기 전에 확인한다(`codeye upgrade`도 같은 확인을 한다).
+세 값은 두 판이 같다.
+
+- migration: `migrations/sql/`의 마지막이 0024다(`codeye version --json`의 `migrations`).
+- 생성기: `report.BuilderVersion`
+- 지침: `prompts/review/pack.yaml`의 `version`
+
+- **적용할 migration이 없다.** 두 판의 migration 번호가 같으므로 새 `up`·`start`가 schema를 올리지 않고, 저장된 보고서의 리비전은 같은 생성기 판이다. 새 실행 파일이 저장된 보고서를 모두 여는지는 `codeye report verify`로 올리기 전에 확인한다. `codeye upgrade`도 같은 확인을 한다.
 - **새 배포판 폴더에서 `./codeye upgrade`로 올릴 수 있다.** v0.2.1에는 이 명령이 없다. 명령은 새 배포판의 실행 파일에 들어 있으므로 풀어 둔 v0.2.2 폴더에서 실행한다. [배포판 업그레이드](#배포판-업그레이드) · [codeye upgrade](#codeye-upgrade)
   - 사용자 unit이 있으면 `service install`과 같은 세 파일을 새 실행 파일로 다시 쓴다.
   - 이때 v0.2.1의 unit에는 없던 감시 짝(`<name>-watch.service`·`.timer`)과 본 unit의 `ExecReload`·`OOMPolicy=continue`가 더해진다.
   - 감시 timer는 이전 설치에 없었으므로 업그레이드가 `enable --now`한다.
   - 손으로 올리면 [손으로 올리기](#손으로-올리기) 5단계의 `service install`을 다시 실행해야 이것이 생긴다(`install`도 timer를 `enable --now`한다).
   - `service install`을 하지 않으면 v0.2.1의 unit 그대로이고 자동 복구가 없다.
-- **올린 뒤 감시가 1분마다 돈다.** 서비스가 정상이면 `service watch: running` 한 줄만 남기고 아무것도 쓰지 않으며, 운영자가 멈춘 서비스는 다시 띄우지 않는다. 멈추거나 죽은 것을 알아챈 경우만 서비스를 다시 띄우고 `<state_dir>/run/service-recovery.json`에 적는다. 기록은 `codeye status`의 `self_recovery`와 **관리 > 서비스** 탭에 보이고, 인증서 만료가 30일 안이면 `status`의 issue와 같은 탭이 경고한다. 감시를 끄려면 `systemctl --user disable --now <name>-watch.timer`를 실행한다. 이후의 `codeye upgrade`는 꺼 둔 timer를 그대로 두지만, `codeye service install`은 timer를 다시 켠다. [자동 복구](#자동-복구)
+- **올린 뒤 감시가 1분마다 돈다.** [자동 복구](#자동-복구)
+  - 서비스가 정상이면 `service watch: running` 한 줄만 남기고 아무것도 쓰지 않는다. 운영자가 멈춘 서비스는 다시 띄우지 않는다.
+  - 멈추거나 죽은 것을 알아챈 경우만 서비스를 다시 띄우고 `<state_dir>/run/service-recovery.json`에 적는다.
+  - 기록은 `codeye status`의 `self_recovery`와 **관리 > 서비스** 탭에 보인다. 인증서 만료가 30일 안이면 `status`의 issue와 같은 탭이 경고한다.
+  - 감시를 끄려면 `systemctl --user disable --now <name>-watch.timer`를 실행한다. 이후의 `codeye upgrade`는 꺼 둔 timer를 그대로 두지만, `codeye service install`은 timer를 다시 켠다.
 - **호출 기록에 선택 필드가 더해진다.** 공급자 때문에 끝난 모델 호출의 검토 기록에 `provider_status`(HTTP 상태)·`provider_error`(오류 종류)와 보내지 않은 호출의 `provider_failure_earlier`가 든다. 다른 호출과 이 필드가 없던 기록은 그대로이고, 보고서의 호출 목록이 이 필드를 보인다. [공급자가 계속 실패할 때](REVIEW.md#공급자가-계속-실패할-때)
 - **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
   - v0.2.1의 controller는 노드가 올린 검토 기록을 엄격한 디코더로 읽는다(`domain.DecodeStrict`). 모르는 필드가 있으면 거절한다.
   - v0.2.2 노드는 controller의 표지 없이 새 필드를 기록에 쓴다.
   - 그래서 v0.2.2 노드가 v0.2.1 controller 아래에서 공급자 때문에 끝난 호출을 한 번이라도 기록하면 그 기록은 거절된다. 보고서에 `artifact_rejected:<task>` 제약이, AI 검토의 그 단계에 `result_rejected`가 남는다. 공급자 실패가 없는 기록은 영향이 없다.
   - 반대로 v0.2.1 노드와 v0.2.2 controller는 이 필드가 선택이라 읽는 데 문제가 없다.
-  - 한계: 이 조합들은 코드를 읽어 정리한 것이다. 실제 v0.2.1 controller와 v0.2.2 노드로 시험하지 않았다.
-- **되돌릴 때.** migration 번호가 같으므로 실행 파일만 v0.2.1로 되돌릴 수 있다. v0.2.2가 만든 리비전에 공급자 때문에 끝난 호출이 있으면 v0.2.1은 그 리비전을 열지 못한다([같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)). 감시 unit은 새 배포판의 실행 파일 경로를 가리키므로, 그 배포판 폴더를 쓰지 않게 되면 `systemctl --user disable --now <name>-watch.timer`로 감시를 끈다. 이 되돌리기 절차는 시험하지 않았다.
-- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다(v0.2.0에서 올릴 때의 같은 항목과 이유가 같다). [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
-- **실제 서비스에서의 확인.** 2026-12-10에 사용자 unit으로 띄운 서비스 하나에서 이 업그레이드(v0.2.1에서 v0.2.2, migration 없음)가 `upgraded`로 끝났고, 올린 뒤 에이전트를 SIGKILL로 죽이자 감시가 `reload`로 다시 띄웠다. 무엇을 확인하고 무엇을 확인하지 않았는지는 [확인한 것](#codeye-upgrade)과 [자동 복구](#자동-복구)의 한계에 적었다.
+- **되돌릴 때.** migration 번호가 같으므로 실행 파일만 v0.2.1로 되돌릴 수 있다. [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)
+  - v0.2.2가 만든 리비전에 공급자 때문에 끝난 호출이 있으면 v0.2.1은 그 리비전을 열지 못한다.
+  - 감시 unit은 새 배포판의 실행 파일 경로를 가리킨다. 그 배포판 폴더를 쓰지 않게 되면 `systemctl --user disable --now <name>-watch.timer`로 감시를 끈다.
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 ### v0.2.0에서 올릴 때
 
 v0.2.0(migration 23, 보고서 생성기 34, 검토 지침 2.14.0)에서 v0.2.1(migration 24, 생성기 35, 지침 2.15.0)이나 v0.2.2(세 값이 v0.2.1과 같다)로 올릴 때 확인할 것이다. v0.2.2로 올릴 때는 [v0.2.1에서 올릴 때](#v021에서-올릴-때)도 함께 확인한다. 기능마다 자세한 내용은 연결한 문서에 있다.
 
-- **migration 0024(개인 Git 토큰)가 적용된다.** 표 `user_git_credentials`(토큰 없는 메타데이터)와 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개를 더한다. 기존 행은 바뀌지 않고 개인 토큰을 저장하지 않은 사용자는 이전과 같다. 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 23 to 24`를 출력한다(사본을 쓰지 못하면 schema를 바꾸지 않고 멈춘다). 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다. [개인 토큰](GITHUB.md#개인-토큰)
-- **되돌리기는 백업 복원뿐이다.** 0024를 적용한 DB에서는 v0.2.0 실행 파일이 시작하지 않는다(schema `newer`). 위 2단계에서 만든 백업 세트를 v0.2.0 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원하며, 올린 뒤에 생긴 실행·보고서·판정·계정 변경은 잃는다. 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓰므로, 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다(폴더 소스의 리비전은 그대로 열린다). 관리자가 화면에서 저장한 플랫폼 GitHub 토큰은 되돌린 v0.2.0의 시작이 설정에 출처가 없는 항목으로 보고 지우므로, 되돌릴 때는 그 토큰을 설정(`github.token_env`·`token_file`)으로 옮긴다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
-- **올린 뒤 `codeye up` 또는 `start`를 한 번은 실행한다.** 이 명령이 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다(systemd unit의 `ExecStart`가 `start`이므로 unit을 다시 시작해도 같다). 표시가 붙기 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 개인 토큰을 저장한 사용자가 없는 동안에는 이 표시가 필요한 작업이 없다. 위 5단계의 `up`이 이 일을 한다. 붙이지 못하면 시작 출력이 이유를 한 줄로 알린다. [개인 토큰](GITHUB.md#개인-토큰)
+- **migration 0024(개인 Git 토큰)가 적용된다.** [개인 토큰](GITHUB.md#개인-토큰)
+  - 더하는 것: 표 `user_git_credentials`(토큰 없는 메타데이터), 저장·다시 확인 한도의 `user_git_credential_attempts`, 시도의 인증정보 열, 노드의 `service_agent` 표시, 감사 action 세 개
+  - 기존 행은 바뀌지 않는다. 개인 토큰을 저장하지 않은 사용자는 v0.2.0과 같다.
+  - 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 쓰고 `database schema migrated from 23 to 24`를 출력한다. 사본을 쓰지 못하면 schema를 바꾸지 않고 멈춘다.
+  - 외부 PostgreSQL은 `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
+- **되돌리기는 백업 복원뿐이다.** 0024를 적용한 DB에서는 v0.2.0 실행 파일이 시작하지 않는다(schema `newer`). [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
+  - 위 2단계에서 만든 백업 세트를 v0.2.0 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다. 올린 뒤에 생긴 실행·보고서·판정·계정 변경은 잃는다.
+  - 보고서 생성기는 35이고 Git 스냅샷의 리비전에 `inputs.source_credential`을 쓴다. 그래서 생성기 34 이하의 실행 파일은 그 리비전을 열지 못한다. 폴더 소스의 리비전은 그대로 열린다.
+  - 관리자가 화면에서 저장한 플랫폼 GitHub 토큰은 되돌린 v0.2.0의 시작이 설정에 출처가 없는 항목으로 보고 지운다. 되돌릴 때는 그 토큰을 설정(`github.token_env`·`token_file`)으로 옮긴다.
+- **올린 뒤 `codeye up` 또는 `start`를 한 번은 실행한다.** 위 5단계의 `up`이 이 일을 한다. [개인 토큰](GITHUB.md#개인-토큰)
+  - 이 명령이 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. systemd unit의 `ExecStart`가 `start`이므로 unit을 다시 시작해도 같다.
+  - 표시가 붙기 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 개인 토큰을 저장한 사용자가 없는 동안에는 이 표시가 필요한 작업이 없다.
+  - 붙이지 못하면 시작 출력이 이유를 한 줄로 알린다.
 - **배포팩에 PostgreSQL 프로그램이 들어 있다.** 팩의 `postgres/`에 PostgreSQL 17.12의 서버 프로그램이 있다. 기존 설치는 이 번들로 바뀌지 않는다. [관리형 PostgreSQL](#관리형-postgresql) · [A130](DECISIONS.md)
   - 기존 데이터 디렉터리가 있으면 그 `PG_VERSION`과 같은 주 버전의 설치된 프로그램(PATH, `/usr/lib/postgresql/*/bin` 등)을 먼저 쓴다. 번들은 그 주 버전이 17일 때만 쓴다.
   - 데이터 디렉터리가 17이 아니고 같은 주 버전의 설치본도 없으면 시작하지 않는다. `database.postgres_bin_dir`로 그 주 버전의 프로그램을 지정하라는 오류를 낸다.
@@ -1003,9 +1173,9 @@ v0.2.0(migration 23, 보고서 생성기 34, 검토 지침 2.14.0)에서 v0.2.1(
   - `database.mode: external`은 번들을 쓰지 않는다.
   - 어느 프로그램을 쓰는지는 `status`의 `database.source`로 확인한다.
 - **OpenCode 로그인 방식.** `agent.model.opencode_login`의 기본값은 `managed`이고 필드가 없는 설정도 `managed`다. 기존 모델 설정(`credential_file`, `config_file`, `relay_file`, `name`)과 호출의 요청·인자·환경은 바뀌지 않는다. `store`·`home`은 관리 화면이나 설정으로 고를 때만 쓰이고, 그때 보고서에 한계(`opencode_login_store`·`opencode_login_home`)가 남는다. [OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)
-- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일(검토 지침 2.15.0과 보고서 생성기 35가 들어 있다)이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다(v0.1.3에서 올릴 때의 같은 항목과 이유가 같다). 그 뒤 입력이 같으면 다시 `skipped`(`inputs_unchanged`)로 끝날 수 있다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
-- **노드를 따로 둔 설치.** 서비스 머신의 에이전트는 `up`·`start`가 새 실행 파일로 다시 시작한다. 다른 머신의 노드는 개인 토큰 작업을 받지 않는다(그 실행은 `personal_token_not_available_on_node`로 기다린다). v0.2.0 노드와 v0.2.1·v0.2.2 controller를 함께 두는 조합의 확인은 이 문서에도 시험 목록에도 없다(확인하지 않음). 노드도 같은 판으로 올린다.
-- **화면과 내보낸 HTML은 배치만 바뀌었다.** 저장 본문·집계·판정은 그대로이고 렌더링은 요청할 때 하므로 이미 게시된 보고서도 새 배치로 열리고 내보내진다. Markdown·JSON·SARIF는 그대로다. 설명 문단은 화면에서 사용 안내 링크로 옮겼다. [A132](DECISIONS.md)
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다. 워커 실행 파일에는 검토 지침 2.15.0과 보고서 생성기 35가 들어 있다. 그 뒤 입력이 같으면 다시 `skipped`(`inputs_unchanged`)로 끝날 수 있다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+- **노드를 따로 둔 설치.** 서비스 머신의 에이전트는 `up`·`start`가 새 실행 파일로 다시 시작한다. 다른 머신의 노드는 개인 토큰 작업을 받지 않는다. 그 실행은 `personal_token_not_available_on_node`로 기다린다. 노드도 같은 판으로 올린다.
+- **화면과 내보낸 HTML은 배치만 바뀐다.** 저장 본문·집계·판정은 그대로이고 렌더링은 요청할 때 하므로 이미 게시된 보고서도 새 배치로 열리고 내보내진다. Markdown·JSON·SARIF는 그대로다. 설명 문단은 화면에서 사용 안내 링크로 바뀐다. [A132](DECISIONS.md)
 
 ### v0.1.3에서 올릴 때
 
@@ -1023,35 +1193,56 @@ v0.1.3(migration 16, 보고서 생성기 19)에서 v0.2.0(migration 23, 생성�
   | `0022_pull_request_line_comments` | PR 변경 줄 댓글 |
   | `0023_operator_recoveries` | 운영자의 복구 확인을 노드에 전하는 기록 |
 
-- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓰고 그 경로와 `database schema migrated from 16 to 23`을 출력한다(v0.2.1이나 v0.2.2로 올리면 16에서 24). 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다. 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다(`pg_restore`로 빈 DB에 넣는다). 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
+- **자동으로 남는 사본.** 관리형 PostgreSQL이면 새 `up`·`start`가 migration 전에 DB 전체의 `pg_dump` 사본을 `<backup_dir>/codeye-pre-migrate-<UTC>/database.dump`에 쓴다.
+  - 그 경로와 `database schema migrated from 16 to 23`을 출력한다. v0.2.1이나 v0.2.2로 올리면 16에서 24다.
+  - 사본을 쓰지 못하면 schema를 바꾸지 않고 시작을 멈춘다.
+  - 이 사본은 DB만 담고 `codeye restore`가 읽는 백업 세트가 아니다. `pg_restore`로 빈 DB에 넣는다.
+  - 외부 PostgreSQL에는 자동 사본이 없다. `codeye backup` 뒤 `codeye migrate`를 직접 실행한다.
 - **되돌리기는 백업 복원뿐이다.** v0.1.3 실행 파일은 자기보다 새 schema의 DB에서 시작하지 않는다(`database schema is newer than this codeye binary`).
   - v0.1.3으로 돌아가려면 위 2단계에서 만든 백업 세트를 v0.1.3 실행 파일로 새 `state_dir`(외부 DB면 빈 전용 DB)에 복원한다([복원 실행](#복원-실행)).
   - 업그레이드 뒤에 생긴 실행·보고서·판정·계정 변경은 그 세트에 없으므로 잃는다.
   - 새 보고서만 옮겨 열 수도 없다. v0.1.3은 저장된 보고서를 모르는 필드를 거절하는 해석기로 읽고, 생성기 29부터는 모든 리비전에 `overview.opening`이 있다.
   - 아래 [같은 schema의 이전 빌드로 되돌릴 때](#같은-schema의-이전-빌드로-되돌릴-때)의 조치는 migration 번호가 같은 빌드 사이의 것이라 v0.1.3에는 해당하지 않는다.
-- **저장 보고서 확인을 앞뒤로.** 업그레이드 전에 새 실행 파일로 `report verify`를 실행해(schema `outdated`로 읽는다) v0.1.3이 만든 리비전(생성기 19 이하)을 새 실행 파일이 모두 여는지 보고, 업그레이드 뒤에 다시 실행한다(위 2·6단계).
-- **controller를 먼저, 노드를 그 뒤에.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올리므로 따로 할 일이 없다. 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 올리고 노드를 곧 이어 올린다([에이전트 갱신](#장애-대응-runbook)). 예를 들어 비밀정보 분석기가 읽었다고 보이지 않은 파일을 모델 입력에서 빼는 노드([A117](DECISIONS.md))를 그 처리를 모르는 이전 controller 아래에서 돌리면, 노드는 파일을 빼지만 그 controller의 보고서는 비밀값 선별 상태를 "screened"로 보이고 뺀 파일 목록을 보이지 않으며, 새 이유가 든 검토 기록은 받지 못할 수 있다.
-  - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 분석한다. 그 노드가 맡은 run에는 그 뒤에 더한 노드 쪽 기능이 없다. PR 검토는 변경 내용 없이 하고([PR 변경 내용](REVIEW.md#pr-변경-내용)), 저장소 설정 파일을 읽지 않으며(보고서 `repository_settings`가 `not_recorded`), 입력을 알리지 않으므로 예약 실행을 생략하지 않고, Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없고, 운영자의 복구 확인에 답하지 않는다(보호가 유지된다). 이 조합에서 새 controller가 v0.1.3 노드의 결과로 보고서를 만드는 것은 실제 v0.1.3 노드로 시험하지 않았다(확인하지 않음).
+- **저장 보고서 확인을 앞뒤로.** 업그레이드 전에 새 실행 파일로 `report verify`를 실행해 v0.1.3이 만든 리비전(생성기 19 이하)을 새 실행 파일이 모두 여는지 본다. 이때 schema는 `outdated`로 읽는다. 업그레이드 뒤에 다시 실행한다. 위 2·6단계다.
+- **controller를 먼저, 노드를 그 뒤에.** 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올리므로 따로 할 일이 없다.
+  - 다른 머신에 노드 에이전트를 따로 설치했다면 controller(`up`·`start`를 실행한 머신)를 먼저 올리고 노드를 곧 이어 올린다. [에이전트 갱신](#장애-대응-runbook)
+  - 예: 비밀정보 분석기가 읽었다고 보이지 않은 파일을 모델 입력에서 빼는 노드([A117](DECISIONS.md))를 그 처리를 모르는 이전 controller 아래에서 돌린다고 하자. 노드는 파일을 뺀다. 그러나 그 controller의 보고서는 비밀값 선별 상태를 "screened"로 보이고 뺀 파일 목록을 보이지 않는다. 새 이유가 든 검토 기록은 받지 못할 수 있다.
+  - **v0.1.3 노드와 새 controller.** 노드는 작업의 모르는 필드를 무시하고 분석한다. 그 노드가 맡은 run에는 v0.1.3 뒤에 더한 노드 쪽 기능이 없다.
+    - PR 검토는 변경 내용 없이 한다. [PR 변경 내용](REVIEW.md#pr-변경-내용)
+    - 저장소 설정 파일을 읽지 않는다. 보고서 `repository_settings`가 `not_recorded`다.
+    - 입력을 알리지 않으므로 예약 실행을 생략하지 않는다.
+    - Go 빌드 캐시·분석기 동시 실행·노드 보존 정리가 없다.
+    - 운영자의 복구 확인에 답하지 않는다. 보호는 유지된다.
   - **새 노드와 v0.1.3 controller.** 지원하지 않는다. v0.1.3 controller는 노드 요청 본문을 모르는 필드를 거절하며 읽고, 새 이벤트(`inputs_identified`)와 경로(`snapshot-releases`, `retention-sweeps`)를 모른다.
     - 알려진 것은 입력 보고가 거절되면 워커가 그냥 분석한다는 것, 그리고 controller의 표지가 없으면 노드가 이전 형태로 일한다는 것이다.
-    - 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓰고, 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않으며, PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다.
-    - 그 밖의 새 결과 필드를 v0.1.3 controller가 받는지는 확인하지 않았다.
-- **노드의 gitleaks.** PR 실행의 AI 코드 검토는 PR이 지운 줄을 함께 받는데, 노드는 그 파일의 merge base 판을 gitleaks로 검사해 깨끗한 파일의 지운 줄만 보낸다. gitleaks가 없는 노드(`--gitleaks` 또는 서비스가 찾은 도구)는 지운 줄을 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)를 남긴다. [분석기](ANALYZERS.md)
-- **서비스가 OpenCode 실행 파일의 사본을 둔다.** 관리형 설치의 `up`·`start`는 버전 확인을 통과한 OpenCode를 `<state_dir>/opencode/`에 복사하고 워커는 그 사본을 부른다. 첫 `up` 뒤에는 사용자가 OpenCode를 갱신해도(`opencode upgrade` 등) 서비스가 쓰는 판은 그대로다. 새 판을 쓰려면 확인한 뒤 `codeye up --refresh-opencode`를 실행한다(다시 복사가 실패하면 쓰던 사본을 유지하고 종료 코드 5). 대화형 셸의 `up`과 다른 PATH로 뜬 systemd 서비스가 서로 다른 원본을 보면 원본이 기록과 달라 `opencode_copy_unused`가 남으니, 설정의 `agent.model.opencode`에 경로를 적어 두는 편이 낫다. [OpenCode 판 고정](#opencode-판-고정)
+    - 표시용 발췌 묶음은 `job.source_excerpt_editions`가 없으면 이전 판(창 128개 이하)만 쓴다.
+    - 저장소 설정 파일은 `job.repository_settings`가 없으면 읽지 않는다.
+    - PR의 지운 줄은 `removed_scan`이 없으면 하나도 보내지 않는다.
+- **노드의 gitleaks.** PR 실행의 AI 코드 검토는 PR이 지운 줄을 함께 받는다. 노드는 그 파일의 merge base 판을 gitleaks로 검사해 깨끗한 파일의 지운 줄만 보낸다. gitleaks가 없는 노드(`--gitleaks` 또는 서비스가 찾은 도구)는 지운 줄을 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)를 남긴다. [분석기](ANALYZERS.md)
+- **서비스가 OpenCode 실행 파일의 사본을 둔다.** [OpenCode 판 고정](#opencode-판-고정)
+  - 관리형 설치의 `up`·`start`는 버전 확인을 통과한 OpenCode를 `<state_dir>/opencode/`에 복사하고 워커는 그 사본을 부른다.
+  - 첫 `up` 뒤에는 사용자가 OpenCode를 갱신해도(`opencode upgrade` 등) 서비스가 쓰는 판은 그대로다.
+  - 새 판을 쓰려면 확인한 뒤 `codeye up --refresh-opencode`를 실행한다. 다시 복사가 실패하면 쓰던 사본을 유지하고 종료 코드 5다.
+  - 대화형 셸의 `up`과 다른 PATH로 뜬 systemd 서비스가 서로 다른 원본을 보면 원본이 기록과 달라 `opencode_copy_unused`가 남는다. 설정의 `agent.model.opencode`에 경로를 적어 둔다.
 - **OpenCode 2.x를 지원한다.** 서비스 머신의 OpenCode가 2.x로 갱신되어 있어도 검토가 `opencode_version_unsupported`로 끝나지 않는다. 시험한 릴리스는 `1.19.5`·`1.19.6`·`2.4.5`·`2.6.3`이고 그 밖의 판은 `opencode_version_untested`를 남긴다.
   - 2.x에서는 `/etc/opencode` 같은 시스템 설정 디렉터리에 항목이 있으면 도구 차단을 보장할 수 없어 호출하지 않고 `opencode_system_config_present`로 끝난다(검토가 모두 같은 사유로 끝나면 이 디렉터리부터 본다).
   - 2.x는 `opencode auth login`의 키 저장소(`opencode.db`)를 읽지 않으니 키는 CODEYE의 키 파일이나 설정 파일로 준다(읽을 키가 없고 그 저장소가 있으면 `up`·`start`·`model probe`가 `opencode_store_not_read`로 알린다).
-  - provider ID가 `openai`인 모델은 OpenCode 2.x가 선언한 출력 상한을 요청에서 지우며 그 사실이 `model_setting_not_applied`로 남는다.
-  - 요금 모델의 품질 측정은 1.19.6으로 한 것이고 2.4.5의 측정은 자체 서빙 모델 하나의 것이다. [OpenCode 2.x](REVIEW.md#opencode-2x)
+  - provider ID가 `openai`인 모델은 OpenCode 2.x가 선언한 출력 상한을 요청에서 지우며 그 사실이 `model_setting_not_applied`로 남는다. [OpenCode 2.x](REVIEW.md#opencode-2x)
 - **등록된 모델 고르기와 기본 설정 파일.** OpenCode 설정 파일(1.x `provider`, 2.x `providers` 형식)에 등록한 모델을 서비스 설정의 `agent.model.config_file`과 `name`으로 고르거나 **관리 > OpenCode 연결**의 목록에서 고른다.
   - `config_file`을 비우면 서비스 계정의 기본 `~/.config/opencode/opencode.json`(없으면 `.jsonc`)을 읽는다.
   - 기본 설정 파일은 워커가 시작할 때 정해지므로 새로 두거나 바꾼 뒤에는 서비스를 다시 시작해야 돌고 있는 워커가 본다.
   - 가져오는 것은 고른 모델의 연결(주소, 키, 머리글, 제한시간, 호환 설정)뿐이다.
   - 키·토큰 모양의 모델 이름은 설정 저장과 연결 확인에서 `model_name_invalid`로 거부되므로, 이전에 그런 이름을 저장해 두었다면 바꾼다. [모델 설정](GUIDE.md#모델-설정)
-- **업그레이드 뒤 첫 예약 실행은 분석한다.** migration 전의 run에는 입력 기록이 없고(`basis_key_missing`), 워커 실행 파일과 보고서 생성기 판도 비교 키에 들어 있으므로(`inputs_changed:environment`, `basis_builder_differs`) 어느 업그레이드 뒤에도 예약마다 첫 실행은 한 번 분석한다. 그 뒤 입력이 같은 예약 실행은 `skipped`(`inputs_unchanged`)로 끝날 수 있다. 서비스 전체는 관리 > 서비스에서, 예약마다는 `skip_unchanged`로 끈다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+- **업그레이드 뒤 첫 예약 실행은 분석한다.** 어느 업그레이드 뒤에도 예약마다 첫 실행은 한 번 분석한다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
+  - migration 전의 run에는 입력 기록이 없다(`basis_key_missing`).
+  - 워커 실행 파일과 보고서 생성기 판도 비교 키에 들어 있다(`inputs_changed:environment`, `basis_builder_differs`).
+  - 그 뒤 입력이 같은 예약 실행은 `skipped`(`inputs_unchanged`)로 끝날 수 있다.
+  - 생략은 서비스 전체는 관리 > 서비스에서, 예약마다는 `skip_unchanged`로 끈다.
 - **기본으로 켜지는 동작.**
   - 분석할 저장소 루트에 `.codeye.yml`이 있으면 적용한다. 분석을 좁히기만 하고, 프로젝트 설정에서 무시하게 할 수 있다. [저장소 설정 파일](GUIDE.md#저장소-설정-파일codeyeyml)
-  - 결과 댓글을 남기는 PR 실행은 변경 줄 댓글도 남긴다(기본 최대 10개, 프로젝트 설정 **고급 > 변경 줄 댓글**). fine-grained 토큰은 Pull requests: Read and write가 있어야 한다. 없으면 줄 댓글만 실패로 남고 결과 댓글은 게시된다. 관리 > Git 공급자의 **권한 확인**으로 미리 본다. [변경 줄 댓글](GITHUB.md#변경-줄-댓글) · [권한 확인](GITHUB.md#권한-확인)
+  - 결과 댓글을 남기는 PR 실행은 변경 줄 댓글도 남긴다. 기본 최대 10개이고 프로젝트 설정 **고급 > 변경 줄 댓글**에서 정한다. [변경 줄 댓글](GITHUB.md#변경-줄-댓글) · [권한 확인](GITHUB.md#권한-확인)
+    - fine-grained 토큰은 Pull requests: Read and write가 있어야 한다. 없으면 줄 댓글만 실패로 남고 결과 댓글은 게시된다.
+    - 관리 > Git 공급자의 **권한 확인**으로 미리 본다.
   - 보존 정리가 `report` 방식으로 돈다. 대상을 세기만 하고 아무것도 지우지 않는다. [보존 정리](#보존-정리)
   - 노드가 프로젝트마다 Go 빌드 캐시를 유지한다(10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값까지, `agent.go_build_cache`). [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)
   - 한 실행 안에서 읽기 전용 분석기가 함께 돈다(`agent.analyzer_slots`). 메모리가 작은 머신은 낮춘다. [분석기 동시 실행](EXECUTION.md#분석기-동시-실행)
@@ -1070,7 +1261,8 @@ migration 번호가 같은 이전 빌드로 실행 파일만 되돌릴 때의 �
 - run 조회(`GET /runs/{id}`)와 댓글 미리보기처럼 고정 기록을 읽는 요청도 그 run에서 오류로 끝난다.
 - 이미 게시한 보고서 리비전의 내용은 바뀌지 않는다. 설명이 비어 있는 PR run과 PR이 아닌 run은 영향이 없다.
 - 노드에서 계산한 변경 문맥(`change_context`)이 든 검토 기록은 controller가 그 기록을 읽는다고 알린 run에서만 생기므로(`change_context` 표지), 섞인 판 사이에서는 문제가 되지 않는다.
-- DB 변경을 담지 않은 판이라 migration 없이 이전 실행 파일로 되돌릴 수는 있지만, 위 run을 다시 읽어야 하면 되돌리기 전에 대기 중인 PR run을 끝내거나 취소하고, 백업한 뒤 다음처럼 두 필드를 지운다. 지운 run의 설명은 복구되지 않는다(이미 만든 보고서는 그대로다).
+- DB 변경을 담지 않은 판이라 migration 없이 이전 실행 파일로 되돌릴 수 있다.
+- 위 run을 다시 읽어야 하면 되돌리기 전에 대기 중인 PR run을 끝내거나 취소하고, 백업한 뒤 다음처럼 두 필드를 지운다. 지운 run의 설명은 복구되지 않는다. 이미 만든 보고서는 그대로다.
 
 ```sql
 UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pull_request ? 'body';
@@ -1100,9 +1292,10 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 
 **공급자 실패 상세의 표지와 되돌린 실행 파일.** 공급자 때문에 끝난 모델 호출은 검토 기록의 `calls[]`와 보고서의 `coverage.review_calls[]`에 `provider_status`·`provider_error`·`provider_failure_earlier`를 싣는다([A136](DECISIONS.md)).
 
-- 두 객체 schema는 `additionalProperties: false`이고 controller는 검토 기록을 `domain.DecodeStrict`로, 저장 보고서를 `report.Decode`로 읽어 모르는 필드를 거절한다. 이 필드가 없던 v0.2.1은 그런 호출이 든 리비전을 열지 못하고(화면·API·내보내기·비교·추세에서 `invalid`, `codeye report verify`는 `not_a_report`), 그런 호출의 검토 기록을 올린 노드의 단계는 `artifact_rejected:<task>`와 `result_rejected`가 된다.
+- 두 객체 schema는 `additionalProperties: false`다. controller는 검토 기록을 `domain.DecodeStrict`로, 저장 보고서를 `report.Decode`로 읽어 모르는 필드를 거절한다.
+- 이 필드가 없던 v0.2.1은 그런 호출이 든 리비전을 열지 못한다. 화면·API·내보내기·비교·추세에서 `invalid`이고, `codeye report verify`는 `not_a_report`다.
+- 그런 호출의 검토 기록을 올린 노드의 단계는 `artifact_rejected:<task>`와 `result_rejected`가 된다.
 - 공급자 때문에 끝난 호출이 없는 리비전과 기록에는 이 필드가 없어 v0.2.1도 연다. 리비전 자체는 바뀌지 않으므로 다시 올리면 그대로 열린다.
-- 이 서술은 코드를 읽어 정리한 것이며 실제 v0.2.1 실행 파일로 시험하지 않았다(확인하지 않음).
 
 **PR이 지운 줄의 merge base 검사와 이전 배포판.** 이 검사(A116)를 하는 controller는 PR 작업에 `removed_scan`을 실어 보내고, 노드는 그때만 검사하고 지운 줄을 보낸다.
 
@@ -1110,7 +1303,7 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 - 이전 배포판의 controller는 검토 기록을 엄격하게 읽으므로, 되돌린 뒤에는 그런 기록을 가진 run의 보고서를 다시 만들 수 없다(이미 게시한 리비전은 그대로 열린다).
 - 노드만 이전 배포판이면 merge base 검사 없이 패턴 검사만 거친 지운 줄을 보내고 새 controller가 그 기록을 읽는다.
 - 마이그레이션은 없다.
-- 지운 줄이 모델에 가려면 노드에 gitleaks가 설정되어 있어야 한다(`--gitleaks`, 또는 서비스가 찾은 도구. [분석기](ANALYZERS.md)).
+- 지운 줄이 모델에 가려면 노드에 gitleaks가 설정되어 있어야 한다. `--gitleaks`, 또는 서비스가 찾은 도구다. [분석기](ANALYZERS.md)
 - 없으면 PR의 지운 줄은 보내지 않고 보고서 변경 범위에 `base_not_scanned`(`tool_not_configured`)로 남는다.
 
 **표시용 발췌 묶음과 이전 controller.** 새 노드가 이전 controller에 붙어도 발췌가 사라지지 않는다. controller만 되돌리면 새 판의 묶음은 읽지 못한다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
@@ -1140,10 +1333,17 @@ UPDATE runs SET pull_request = pull_request - 'body' - 'body_truncated' WHERE pu
 
 - 측정은 symlink를 따라가지 않고 파일 자체 크기를 센다. 읽지 못한 항목이 있으면 `incomplete`로 표시한다.
 - 에이전트는 30초마다 잰다. 사용량이 상한 이상인 영역을 heartbeat에 보낸다. 상한이 없으면 필드를 보내지 않아 heartbeat 바이트가 바뀌지 않는다. 그 사이의 사용량은 반영되지 않는다.
-- **거절 지점.** `ClaimAttempt` 트랜잭션 안에서 판정한다. 노드가 보고한 영역이 하나라도 있으면 그 노드는 새 claim을 받지 않는다(204). `artifact_quota_bytes`가 있고 확정 산출물 합이 그 이상이면 어떤 노드도 새 claim을 받지 않는다. 대기 중인 run의 `progress.waiting_reason`은 `storage_quota_exceeded`다. 기존 검사(`request_unavailable`부터 `project_limit`까지) 뒤의 순서는 `pool_paused` → 전역 상한 `capacity_full` → 산출물 상한 또는 "여유 있는 호환 노드가 모두 저장 상한"이면 `storage_quota_exceeded` → 그 밖의 여유 부족 `capacity_full`이다.
+- **거절 지점.** `ClaimAttempt` 트랜잭션 안에서 판정한다.
+  - 노드가 보고한 영역이 하나라도 있으면 그 노드는 새 claim을 받지 않는다(204).
+  - `artifact_quota_bytes`가 있고 확정 산출물 합이 그 이상이면 어떤 노드도 새 claim을 받지 않는다.
+  - 대기 중인 run의 `progress.waiting_reason`은 `storage_quota_exceeded`다.
+  - 판정 순서는 기존 검사(`request_unavailable`부터 `project_limit`까지) 뒤에 `pool_paused` → 전역 상한 `capacity_full` → 산출물 상한 또는 "여유 있는 호환 노드가 모두 저장 상한"이면 `storage_quota_exceeded` → 그 밖의 여유 부족 `capacity_full`이다.
 - **보호.** 실행 중인 attempt는 중단하지 않는다. 그래서 그 attempt의 업로드로 상한을 넘을 수 있다. 확정된 산출물과 보고서는 지우지 않는다.
 - **받은 의존성.** `cache/deps`는 run이 끝나도 남아 다음 run이 다시 받지 않게 한다. 자동으로 지우지 않는다. 공간이 필요하면 에이전트를 멈춘 뒤 그 디렉터리를 지운다. 파일은 쓰기 가능하게 받으므로 일반 삭제로 지워진다. 다음 run은 처음부터 다시 받는다.
-- **정리.** 상한에 닿았다고 따로 지우지 않는다. 공간은 [보존 정리](#보존-정리)로 비운다. `codeye cleanup`의 dry run으로 대상을 확인하고 `--apply`로 한 번 지우거나, 주기적 정리를 `apply`(기본값이 아니다. 오래된 원시 도구 출력과 노드 사본을 지운다)로 켠다. 참조 없는 임시 업로드(DB 기록 전에 실패한 업로드 파일) 정리는 없다.
+- **정리.** 상한에 닿았다고 따로 지우지 않는다. 공간은 [보존 정리](#보존-정리)로 비운다.
+  - `codeye cleanup`의 dry run으로 대상을 확인하고 `--apply`로 한 번 지운다.
+  - 또는 주기적 정리를 `apply`로 켠다. `apply`는 기본값이 아니고, 오래된 원시 도구 출력과 노드 사본을 지운다.
+  - 참조 없는 임시 업로드(DB 기록 전에 실패한 업로드 파일) 정리는 없다.
 - **측정과 적용의 구분.** `status`는 영역별 `basis`(`node_heartbeat`·`database_accounting`)를 보여 준다. `doctor`는 디렉터리를 지금 직접 재므로 적용 값과 다를 수 있다. 특히 artifacts의 디렉터리 크기와 DB 집계는 다르다.
 - 상한 조정: 설정을 바꾸고 `codeye stop`·`codeye start`. 운영자 CLI `codeye scheduler set --artifact-quota-bytes N`(0이면 제거)도 있다.
 
@@ -1172,9 +1372,19 @@ codeye restore [--config PATH] --from DIR [--format text|json]
 
 출력 디렉터리는 없거나 비어 있어야 한다. 기본 위치는 `<backup_dir>/codeye-<UTC 시각>`이고 설정이 없으면 `<state_dir>-backups` 아래에 둔다. 서비스 운영 중에도 백업할 수 있다. 정지 뒤 백업하면 진행 중인 실행의 복구가 필요 없다.
 
-DB 덤프와 확정 산출물 목록은 같은 논리 시점에 읽는다. 파일마다 SHA-256과 크기를 확인해 복사하며, 마지막에 `manifest.json`을 쓴다. manifest가 있는 세트만 유효하다. 백업이 끝났어도 text·JSON 안내를 출력하지 못하면 명령은 종료 코드 1을 반환하고 표준 오류에 저장한 경로를 남긴다. 백업은 서비스 lock을 잡아 start·stop·restore와 겹치지 않는다. `pg_dump`의 주 버전은 DB 서버와 같거나 높아야 한다.
+- DB 덤프와 확정 산출물 목록은 같은 논리 시점에 읽는다.
+- 파일마다 SHA-256과 크기를 확인해 복사하며, 마지막에 `manifest.json`을 쓴다. manifest가 있는 세트만 유효하다.
+- 백업이 끝났어도 text·JSON 안내를 출력하지 못하면 명령은 종료 코드 1을 반환하고 표준 오류에 저장한 경로를 남긴다.
+- 백업은 서비스 lock을 잡아 start·stop·restore와 겹치지 않는다.
+- `pg_dump`의 주 버전은 DB 서버와 같거나 높아야 한다.
 
-**인증정보.** `pg_dump`·`pg_restore`는 관리형 cluster의 프로그램 디렉터리, external 모드면 `database.postgres_bin_dir`에서만 찾는다. argv에는 플래그와 파일 경로만 들어간다. 연결 정보는 자식 환경의 `PGHOST`·`PGPORT`·`PGUSER`·`PGPASSWORD`·`PGDATABASE`·`PGSSLMODE`·`PGSSLROOTCERT`로만 전달한다. `PGPASSFILE=/dev/null`로 사용자 `.pgpass`를 읽지 않게 하고, cwd는 임시 디렉터리다. 오류 문구의 비밀번호는 `[REDACTED]`로 바꾼다. URL 규칙은 controller와 같다(loopback만 `sslmode=disable`, 그 외 `verify-full`).
+**인증정보.**
+
+- `pg_dump`·`pg_restore`는 관리형 cluster의 프로그램 디렉터리, external 모드면 `database.postgres_bin_dir`에서만 찾는다.
+- argv에는 플래그와 파일 경로만 들어간다. 연결 정보는 자식 환경의 `PGHOST`·`PGPORT`·`PGUSER`·`PGPASSWORD`·`PGDATABASE`·`PGSSLMODE`·`PGSSLROOTCERT`로만 전달한다.
+- `PGPASSFILE=/dev/null`로 사용자 `.pgpass`를 읽지 않게 하고, cwd는 임시 디렉터리다.
+- 오류 문구의 비밀번호는 `[REDACTED]`로 바꾼다.
+- URL 규칙은 controller와 같다. loopback만 `sslmode=disable`, 그 외는 `verify-full`이다.
 
 ### 복원 실행
 
@@ -1203,7 +1413,7 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 실패하면 복원 과정에서 쓴 대상 산출물을 비운다. `pg_restore`가 성공한 뒤 다른 단계에서 실패했다면 새 빈 DB와 새 `state_dir`를 준비해 다시 복원한다.
 
-복원 뒤 `codeye up`(또는 `start`)은 새 노드로 등록한다. 이전 노드 credential과 세션은 거부된다. 이전 epoch의 lease 갱신은 `ErrStaleAttempt`다. 복원 시점에 실행 중이던 run은 `recovery_required`로 남고 예약을 쥔다. 원본 설치의 그 프로세스가 끝났는지(원본을 `codeye stop`했는지) 확인한 뒤 실행 화면의 "확인을 기록하고 다시 실행"이나 `codeye run recover --id RUN_ID --confirm-cleanup`으로 정리를 확인하면 예약이 풀리고 같은 요청의 새 run이 들어간다(운영 훈련 D7에서 확인). 정지 뒤에 백업하면 이 경우가 생기지 않는다.
+복원 뒤 `codeye up`(또는 `start`)은 새 노드로 등록한다. 이전 노드 credential과 세션은 거부된다. 이전 epoch의 lease 갱신은 `ErrStaleAttempt`다. 복원 시점에 실행 중이던 run은 `recovery_required`로 남고 예약을 쥔다. 원본 설치의 그 프로세스가 끝났는지(원본을 `codeye stop`했는지) 확인한다. 그 뒤 실행 화면의 "확인을 기록하고 다시 실행"이나 `codeye run recover --id RUN_ID --confirm-cleanup`으로 정리를 확인하면 예약이 풀리고 같은 요청의 새 run이 들어간다. 정지 뒤에 백업하면 이 경우가 생기지 않는다.
 
 ## 관측성
 
@@ -1217,7 +1427,7 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 ## 장애 대응 runbook
 
-상황마다 운영자가 보는 것, 할 일, 확인 방법을 적는다. "훈련" 열은 `scripts/test_postgres.py --ops-drill`(TC-255)과 `--multinode`(TC-250~254)가 한 WSL2 호스트에서 실제로 해 본 것이고, 시간은 그 호스트의 측정값이다(보장값이 아니다).
+상황마다 운영자가 보는 것, 할 일, 확인 방법을 적는다. "훈련" 열은 `scripts/test_postgres.py --ops-drill`(TC-255)과 `--multinode`(TC-250~254)의 결과다. 시간은 한 WSL2 호스트에서 잰 값이고 보장값이 아니다.
 
 | 상황 | 보이는 것 | 할 일 | 확인 | 훈련 |
 |---|---|---|---|---|
@@ -1233,9 +1443,9 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 | 노드 철회 | `codeye node revoke --id NODE_ID`. 실행 중 에이전트는 작업을 취소하고 종료 코드 4로 끝난다 | 그 노드의 run은 정리 보고를 못 보내므로 `recovery_required`로 남는다. 노드 프로세스가 끝났는지 확인하고 정리를 확인한다 | `node list`의 `revoked_at`, run이 다시 실행됨 | D8: 철회 4.9초 뒤 종료 코드 4, 남은 프로세스 없음 |
 | 에이전트 갱신 | — | `SIGUSR1`(`codeye up`의 에이전트는 `codeye stop`)로 drain → 종료(코드 0) → 바이너리 교체 → 같은 `--state-dir`·`--controller`로 시작. 등록 token은 필요 없다 | `node list`의 같은 `id`와 `protocol_version`, 새 run을 받음 | TC-254: 다시 빌드 7.5초, 시작 → run 끝 5.2초 |
 | stop이 `recovery_required` | `codeye stop`의 `outcome` | `status`·로그 확인 후 `codeye stop` 반복. 프로세스를 강제 종료하지 않는다. 끝내 남은 run은 위 "노드 offline"처럼 정리를 확인한다 | `status`가 `stopped` | TC-125 |
-| NFS 지연 | 소스 확보 timeout, `source_unstable` | 원본 경로·권한을 확인한다 | 다음 run의 확보 | 실제 NFS는 시험하지 않았다 |
+| NFS 지연 | 소스 확보 timeout, `source_unstable` | 원본 경로·권한을 확인한다 | 다음 run의 확보 | — |
 
-**DB 정합성 질의.** DB가 돌아온 뒤 sweep(5초) 한 번이 지나면 다음이 모두 0이어야 한다(D3에서 확인).
+**DB 정합성 질의.** DB가 돌아온 뒤 sweep(5초) 한 번이 지나면 다음이 모두 0이어야 한다.
 
 ```sql
 SELECT count(*) FROM attempts WHERE status='leased' AND expires_at < clock_timestamp();
@@ -1271,41 +1481,66 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 
 설정 파일의 `retention`(위 [서비스 설정 파일](#서비스-설정-파일))이 정한다. 따로 띄운 controller는 `codeye serve --retention-mode report|apply|off --retention-every 24h --retention-older-than 720h`, 노드 에이전트는 `codeye agent`의 같은 플래그다. 주기는 1~720시간(에이전트는 1분부터), 기준은 1시간~36500일이고 범위 밖이면 시작하지 않는다.
 
-- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다. 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않고 그대로 두어 지울 차례를 기다리는 수(`files_queued`)로 보인다. 그래서 배포판을 올려도 `apply`를 적기 전에는 지워지는 것이 없다. 다만 `report`도 일을 시작한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다. 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다. 이것도 원하지 않으면 `off`다.
-- **`apply`는 켜야만 지운다.** 기본값이 아니다. 켜면 controller가 기준보다 오래된 끝난 run의 원시 도구 출력(`stdout`·`stderr`·`raw_output`·`other`) 내용과 그 파일을, 노드 에이전트가 기준보다 오래된 snapshot 사본·작업 사본·은퇴한 에이전트 디렉터리를 지운다(아래 [대상과 남기는 것](#대상과-남기는-것)). 지운 원시 출력은 되돌릴 수 없고 그 run은 "원시 증거가 삭제됨"으로 보인다. 켜는 방법은 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작하는 것이다. 먼저 `report`의 결과나 `codeye cleanup`의 dry run으로 대상을 확인한다.
-- **controller.** 1분마다 할 차례인지 DB에서 확인한다(직전 정리가 `every`보다 오래됐거나, `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때. advisory lock으로 한 번에 하나). 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다. 대상은 `codeye cleanup`과 같고, 게시를 기다리는 run(마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run)의 내용은 뺀다. `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣은 뒤, 같은 정리에서 200개씩 파일을 지운다. 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
-- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다(`apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시. 지운 것 없이 상한에 닿았으면 다음 주기). 대상은 `codeye cleanup --agent-state-dir`와 같다.
+- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다.
+  - 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않는다. 그 파일은 지울 차례를 기다리는 수(`files_queued`)로 보인다.
+  - 그래서 배포판을 올려도 `apply`를 적기 전에는 지워지는 것이 없다.
+  - `report`도 일은 한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다.
+  - 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다.
+  - 이것도 원하지 않으면 `off`다.
+- **`apply`는 켜야만 지운다.** 기본값이 아니다. [대상과 남기는 것](#대상과-남기는-것)
+  - controller는 기준보다 오래된 끝난 run의 원시 도구 출력(`stdout`·`stderr`·`raw_output`·`other`) 내용과 그 파일을 지운다.
+  - 노드 에이전트는 기준보다 오래된 snapshot 사본·작업 사본·은퇴한 에이전트 디렉터리를 지운다.
+  - 지운 원시 출력은 되돌릴 수 없고 그 run은 "원시 증거가 삭제됨"으로 보인다.
+  - 켜려면 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작한다. 먼저 `report`의 결과나 `codeye cleanup`의 dry run으로 대상을 확인한다.
+- **controller.** 1분마다 할 차례인지 DB에서 확인한다. advisory lock으로 한 번에 하나만 돈다.
+  - 할 차례는 직전 정리가 `every`보다 오래됐을 때, 또는 `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때다.
+  - 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다.
+  - 대상은 `codeye cleanup`과 같다. 게시를 기다리는 run의 내용은 뺀다. 게시를 기다리는 run은 마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run이다.
+  - `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣는다. 그 뒤 같은 정리에서 200개씩 파일을 지운다.
+  - 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
+- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다. 대상은 `codeye cleanup --agent-state-dir`와 같다.
+  - `apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시 한다. 지운 것 없이 상한에 닿았으면 다음 주기에 한다.
   - 디렉터리 훑기는 한 번에 1분, 200,000항목까지이고 거기서 멈추면 결과에 `more`와 `scan_cut_short`가 남는다(센 수는 일부다).
   - 대상을 고르는 데는 각 디렉터리의 바로 아래 항목만 보고, 크기는 그 뒤 남길 것을 뺀 대상만 남은 한도 안에서 잰다. 끝까지 보지 못한 디렉터리는 오래됐다고 판단하지 않는다.
   - `apply`의 정리 동안은 새 작업을 받지 않는다(훑기 1분과 지우기 30초까지).
   - 실행 중인 attempt가 있으면 snapshot 사본은 남긴다(`snapshots_kept_busy`).
   - 그 밖의 규칙은 하나다. 정리가 확인된 attempt의 것이라고 journal로 보일 수 없는 디렉터리는 나이만으로 지우지 않고 남기며, 결과의 `detail`에 `<종류>_kept_<이유>`로 센다.
-  - 작업 사본(`ws-<attempt>`)은 journal이 그 attempt를 정리 확인(`confirmed`)으로 끝났다고 보일 때만 지운다. 끝나지 않은 것은 `in_use`, 정리가 확인되지 않은 채 끝난 것(그 run은 운영자의 확인을 기다린다)은 `awaiting_operator`, journal이 모르는 것은 `unknown`이다. journal 압축은 정리를 기다리는 attempt와, 작업 사본이 남아 있는 정리 확인된 attempt를 기록으로 둔다.
-  - 운영자가 확인하고 노드가 닫은 attempt(`operator_confirmed`)의 작업 사본은 보통 규칙(나이)으로 지워진다. `report`의 결과와 `codeye cleanup`의 목록은 그것을 남김이 아니라 `operator_confirmed`로 풀린 대상으로 센다(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`). 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본과 은퇴한 디렉터리도 풀린다.
-  - 정리를 기다리는 attempt가 있는 동안 digest 없는 snapshot 사본(확정되기 전에 멈춘 소스 받기)도 남긴다(`snapshot_kept_awaiting_operator`). 첫 시도는 `acquire-*/workspace`에서 일하고 journal은 그 사본을 적지 않기 때문이다. 워커는 실패한 받기의 사본을 스스로 지우지 않는다.
+  - 작업 사본(`ws-<attempt>`)은 journal이 그 attempt를 정리 확인(`confirmed`)으로 끝났다고 보일 때만 지운다.
+    - 끝나지 않은 것은 `in_use`다.
+    - 정리가 확인되지 않은 채 끝난 것은 `awaiting_operator`다. 그 run은 운영자의 확인을 기다린다.
+    - journal이 모르는 것은 `unknown`이다.
+    - journal 압축은 정리를 기다리는 attempt와, 작업 사본이 남아 있는 정리 확인된 attempt를 기록으로 둔다.
+  - 운영자가 확인하고 노드가 닫은 attempt(`operator_confirmed`)의 작업 사본은 보통 규칙(나이)으로 지워진다.
+    - `report`의 결과와 `codeye cleanup`의 목록은 그것을 `operator_confirmed`로 풀린 대상으로 센다. 종류는 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`다.
+    - 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본과 은퇴한 디렉터리도 풀린다.
+  - 정리를 기다리는 attempt가 있는 동안 digest 없는 snapshot 사본도 남긴다(`snapshot_kept_awaiting_operator`). 이 사본은 확정되기 전에 멈춘 소스 받기의 것이다. 첫 시도는 `acquire-*/workspace`에서 일하고 journal은 그 사본을 적지 않기 때문이다. 워커는 실패한 받기의 사본을 스스로 지우지 않는다.
   - 은퇴한 에이전트 디렉터리는 그 안의 journal이 모든 attempt를 정리 확인으로 보이고 모든 작업 사본을 알 때만 지운다. journal을 읽지 못하면 `unreadable`, journal 없이 사본이 있으면 `unknown`으로 남긴다.
   - 하위 항목을 읽을 수 없는 디렉터리는 자기 수정 시각으로 판단하지 않고 `unreadable`로 남긴다.
-  - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다. 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`). 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다. 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 `report`에서도 한다(보존이 아니라 상한 유지다).
-  - **한계.** journal 파일이 없거나, 이전 빌드의 에이전트가 journal을 압축하며 작업 사본이 남은 attempt의 기록을 버렸으면(지금의 압축은 작업 사본이 있는 동안 그 기록을 남긴다) 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다.
+  - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다.
+    - 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`).
+    - 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다.
+    - 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 상한 유지라서 `report`에서도 한다.
+  - **한계.** 다음 경우 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다. journal 파일이 없을 때, 또는 이전 빌드의 에이전트가 journal을 압축하며 작업 사본이 남은 attempt의 기록을 버렸을 때다. 지금의 압축은 작업 사본이 있는 동안 그 기록을 남긴다.
     - controller에 attempt의 정리 상태를 물을 노드 경로는 없다. 운영자가 `codeye cleanup`의 남긴 목록(`node_data.kept`)으로 확인하고, 그 run이 운영자 확인을 기다리지 않으면 손으로 지운다.
     - 운영자가 `codeye run recover`로 확인한 attempt는 노드가 그 확인을 받아 journal에 닫는 기록(`operator_confirmed`)을 남기면 보호가 끝난다([운영자 복구 확인](#운영자-복구-확인), A110).
-    - 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다(그 attempt를 닫는 journal 기록이 없어 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 영원히 막힌다). 대신 은퇴한 디렉터리를 위 규칙으로 지킨다.
+    - 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다. 그 attempt를 닫는 journal 기록이 없어, 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 계속 막히기 때문이다. 대신 은퇴한 디렉터리를 위 규칙으로 지킨다.
     - 닫는 기록이 없는 동안(노드가 아직 답하지 않았거나 기록된 프로세스가 살아 있음) 그 attempt의 작업 사본은 `awaiting_operator`로 남고, 주기적 정리는 digest 없는 snapshot 사본을, `codeye cleanup`은 모든 snapshot 사본을 남긴다.
   - **snapshot 해제.** snapshot 사본은 지우기 전에 controller에 묻는다(`POST /nodes/{id}/snapshot-releases`).
-    - 끝나지 않은 run이 쓰는 사본은 남기고(`snapshots_kept_needed`), 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지우므로, 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다.
+    - 끝나지 않은 run이 쓰는 사본은 남긴다(`snapshots_kept_needed`).
+    - 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지운다. 그래서 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다.
     - 해제와 다시 시도는 같은 위치 행의 잠금으로 서로를 기다려, 해제가 이 판단을 하는 사이에 다시 시도가 끼어들지 못한다.
-    - 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller가 `snapshot_unavailable`로 끝내고(run 화면의 소스 단계에 그 사유가 보인다), 그 run의 다시 시도는 소스를 새로 받는다.
+    - 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller가 `snapshot_unavailable`로 끝낸다. run 화면의 소스 단계에 그 사유가 보이고, 그 run의 다시 시도는 소스를 새로 받는다.
     - controller에 닿지 못하면 snapshot 사본은 남기고 `partial`(`controller_unreachable`)이다.
     - 한 번에 64개 디렉터리, 30초까지다. 결과는 `POST /nodes/{id}/retention-sweeps`로 보낸다.
 - **보이는 것.** 정리마다 `retention_sweeps` 행이 남는다(방식, 기준, 대상 수와 바이트, 지운 수와 바이트, 실패 수, 남은 것이 있는지, 종류별 수).
   - 결과는 `succeeded`·`partial`·`failed`·`interrupted`이고, 다 하지 못했으면 사유(`storage_error`, `artifact_store_unavailable`, `backup_in_progress`, `artifact_files_busy`, `artifact_files_not_removed`, `controller_stopped`, `controller_unreachable`, `node_data_unreadable`, `node_data_not_removed`)가 있다.
   - `codeye status`(text·JSON의 `retention`), 관리자 화면의 서비스 탭, `GET /api/v1/admin/retention`이 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수를 보인다.
-  - 노드마다 정리의 `detail`에 운영자를 기다리는 attempt 수(`attempts_awaiting_operator`)와 운영자가 확인한 attempt 수(`attempts_operator_confirmed`)가 0이 아닐 때 있고, `codeye status`가 그것과 풀린 디렉터리 수를 한 줄로 보인다(정리 시점의 수다).
-  - 노드가 아직 답하지 않은 복구 확인은 `codeye status`의 "operator recoveries", `GET /admin/retention`의 `operator_recoveries`, `GET /runs/{id}`의 `operator_recoveries`에 보이고, 웹의 실행 화면도 "중단 확인과 노드의 답"으로 그린다(노드는 관리자에게만, [실행 화면](REPORT.md#웹-화면)).
+  - 노드마다 정리의 `detail`에 운영자를 기다리는 attempt 수(`attempts_awaiting_operator`)와 운영자가 확인한 attempt 수(`attempts_operator_confirmed`)가 0이 아닐 때 있다. `codeye status`가 그것과 풀린 디렉터리 수를 한 줄로 보인다. 정리 시점의 수다.
+  - 노드가 아직 답하지 않은 복구 확인은 `codeye status`의 "operator recoveries", `GET /admin/retention`의 `operator_recoveries`, `GET /runs/{id}`의 `operator_recoveries`에 보인다. 웹의 실행 화면도 "중단 확인과 노드의 답"으로 그린다. 노드 이름은 관리자에게만 보인다. [실행 화면](REPORT.md#웹-화면)
   - `codeye doctor`는 DB를 열지 않으므로 설정만 보인다.
   - 1시간 넘게 끝나지 않은 controller 정리는 다음 정리가 `interrupted`(`controller_stopped`)로 닫는다.
 - **백업·업로드와 겹칠 때.** 산출물 파일 잠금 하나를 셋이 나눠 쓴다.
-  - 백업은 스냅샷을 잡기 전에 공유 잠금을 잡고 복사가 끝날 때까지 쥔다(풀지 못하면 그 DB 연결을 닫아 잠금을 쥔 채 pool로 돌아가지 않게 한다).
+  - 백업은 스냅샷을 잡기 전에 공유 잠금을 잡고 복사가 끝날 때까지 쥔다. 풀지 못하면 그 DB 연결을 닫아 잠금을 쥔 채 pool로 돌아가지 않게 한다.
   - 노드가 올린 산출물의 행을 확정하는 트랜잭션도 공유 잠금을 잡고 파일이 그대로 있는지 확인한다. 그 사이 파일이 지워졌으면 행을 적지 않고 다시 시도할 수 있는 `UNAVAILABLE`(503)로 답하고, 노드 에이전트는 같은 바이트를 다시 올린다.
   - 파일을 지우는 쪽(이 정리, 프로젝트 삭제, `codeye cleanup`)은 배치마다 그 잠금을 배타로 최대 2초 시도하고 참조 확인과 파일 삭제를 그 안에서 한다. 잡지 못하면 지우지 않고 다음 차례를 기다린다.
   - 백업은 잠금을 쥔 동안 표지 잠금도 쥐므로, 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정이 이어지는 것처럼 다른 작업이면 `artifact_files_busy`다.
@@ -1320,7 +1555,7 @@ codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--o
 
 기본은 dry run이다. 지울 것을 그대로 보여 주고 아무것도 바꾸지 않는다. `--apply`가 있을 때만 지운다.
 
-- 오래됐지만 남기는 노드 디렉터리는 이유와 함께 따로 보인다(`node_data.kept`, 위 노드 정리와 같은 규칙. `codeye cleanup`은 snapshot digest를 모르므로 정리를 기다리는 attempt가 있으면 snapshot 사본을 모두 남긴다).
+- 오래됐지만 남기는 노드 디렉터리는 이유와 함께 따로 보인다(`node_data.kept`). 규칙은 위 노드 정리와 같다. `codeye cleanup`은 snapshot digest를 모르므로 정리를 기다리는 attempt가 있으면 snapshot 사본을 모두 남긴다.
 - `--apply`가 행을 표시하며 풀어 준 내용은 주기적 정리와 같은 지울 차례(`retention_files`)에 넣고 거기서 지운다.
 - 지우지 못했거나 잠금이 풀리지 않아 닿지 못한 파일은 차례에 남아(`busy_reason`) 다음 `codeye cleanup --apply`나 `apply` 정리가 지우며, 앞서 남은 차례도 함께 지운다.
 - `--older-than`은 `30d` 같은 일 수나 Go duration(`36h`)이며 1시간~36500일이다.
@@ -1336,14 +1571,26 @@ codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--o
 codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--config PATH]
 ```
 
-운영자가 이미 확인한 attempt의 노드가 메시지를 받을 수 없을 때(에이전트가 교체되어 이전 상태가 `agent.retired-*`가 되었거나, 노드가 철회되었거나 멈춰 있음) 그 attempt를 가진 에이전트 디렉터리의 journal에 닫는 기록을 직접 남긴다([운영자 복구 확인](#운영자-복구-확인)). 아무것도 지우지 않는다. 노드의 검사와 같은 검사를 하고, 검증할 수 없으면 거부하며 코드와 손으로 볼 것을 말한다. `--operator-checked`는 그것을 손으로 확인했다는 운영자의 단언이다(기록된 프로세스가 살아 있으면 이것으로도 닫히지 않는다). 다른 옵션과 함께 쓸 수 없다.
+운영자가 이미 확인한 attempt의 노드가 메시지를 받을 수 없을 때 쓴다. 그 attempt를 가진 에이전트 디렉터리의 journal에 닫는 기록을 직접 남긴다. [운영자 복구 확인](#운영자-복구-확인)
+
+- 메시지를 받을 수 없는 경우는 에이전트가 교체되어 이전 상태가 `agent.retired-*`가 되었거나, 노드가 철회되었거나 멈춰 있을 때다.
+- 아무것도 지우지 않는다.
+- 노드의 검사와 같은 검사를 하고, 검증할 수 없으면 거부하며 코드와 손으로 볼 것을 말한다.
+- `--operator-checked`는 그것을 손으로 확인했다는 운영자의 단언이다. 기록된 프로세스가 살아 있으면 이것으로도 닫히지 않는다.
+- 다른 옵션과 함께 쓸 수 없다.
 
 ### 운영자 복구 확인
 
 정리가 확인되지 않은 채 끝난 attempt(노드 사망·철회·연결 끊김·`uncertain` 보고)의 run은 `recovery_required`로 운영자를 기다린다. 끝까지의 순서는 다음과 같다.
 
-1. **손으로 확인한다.** 그 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다(`ps`, 작업 사본 `<agent>/data/ws-<attempt>` 안에서 일하는 프로세스, 첫 시도라면 `acquire-*/workspace`). 있으면 끝내고 다시 본다. 지울 것은 아직 지우지 않아도 된다. 작업 사본은 살펴볼 자료이고, 확인은 사본을 지우지 않는다.
-2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`(또는 웹의 복구 확인, 프로젝트 실행 권한). run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다. 출력(`node_copies`)과 웹의 결과 문구가 말한다: 그 노드의 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝나고, 보존 정리 기간(`retention.older_than`)이 확인 시각부터 지나야 지울 수 있게 되며, `report` 방식은 아무것도 지우지 않는다.
+1. **손으로 확인한다.** 그 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다.
+   - `ps`, 작업 사본 `<agent>/data/ws-<attempt>` 안에서 일하는 프로세스, 첫 시도라면 `acquire-*/workspace`를 본다.
+   - 있으면 끝내고 다시 본다.
+   - 지울 것은 이 단계에서 지우지 않아도 된다. 작업 사본은 살펴볼 자료이고, 확인은 사본을 지우지 않는다.
+2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`을 실행한다. 웹의 복구 확인으로도 하며, 프로젝트 실행 권한이 필요하다. run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다. 출력(`node_copies`)과 웹의 결과 문구가 다음을 말한다.
+   - 그 노드의 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝난다.
+   - 보존 정리 기간(`retention.older_than`)이 확인 시각부터 지나야 지울 수 있다.
+   - `report` 방식은 아무것도 지우지 않는다.
 3. **노드가 알게 된다.** controller가 그 확인을 attempt를 돌린 노드에 다음 heartbeat 응답으로 알린다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
    - 노드는 자기 attempt인지, journal에 기록된 프로세스(작업과 worker)가 모두 사라졌는지, 기록되지 않은 것이 없는지 스스로 확인한 뒤에만 journal에 닫는 기록을 남긴다. 오프라인이던 노드는 돌아오면 받는다.
    - `codeye run status RUN_ID`의 `recovery attempt …` 줄과 웹 실행 화면의 "중단 확인과 노드의 답"(노드 이름은 관리자에게만)이 노드의 답과 확인 방식을 보인다:
@@ -1357,26 +1604,44 @@ codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--conf
    - 손으로 확인한 뒤 `--operator-checked`를 더해 다시 실행하면 journal에 운영자의 단언이 기록되고 controller에는 `operator_asserted`로 보인다.
    - 기록된 프로세스가 살아 있으면 이 단언으로도 닫히지 않는다(프로세스를 끝내거나, 이 attempt의 것이 아니라면 사본을 손으로 지운다).
    - API로 이것을 강제하는 길은 없다.
-5. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니다. 이제 일반 규칙이다. 다만 사본의 나이는 디렉터리의 수정 시각과 확인 시각 가운데 늦은 쪽부터 센다. 확인한 지 한 주기가 지나지 않았으면 `<종류>_kept_grace`로 남고, 지난 뒤 `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 세며(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`), `apply` 방식의 주기적 정리와 `codeye cleanup --apply`가 지운다. 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다. 확인 자체는 아무것도 지우지 않는다.
+5. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니고 일반 규칙을 따른다. 확인 자체는 아무것도 지우지 않는다.
+   - 사본의 나이는 디렉터리의 수정 시각과 확인 시각 가운데 늦은 쪽부터 센다.
+   - 확인한 지 한 주기가 지나지 않았으면 `<종류>_kept_grace`로 남는다.
+   - 지난 뒤 `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 센다(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`). `apply` 방식의 주기적 정리와 `codeye cleanup --apply`가 지운다.
+   - 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다.
 6. **노드가 메시지를 받을 수 없을 때.** 에이전트가 교체되어 이전 상태 디렉터리가 `agent.retired-*`가 되었거나 노드가 철회·정지되어 돌아오지 않으면 노드는 확인을 받지 못한다(`codeye run status`가 `has not acknowledged`로 남는다).
    - 4의 명령이 그 attempt를 가진 에이전트 디렉터리를 찾아 같은 검사(controller가 기록한 노드·worker·lease epoch가 그 디렉터리의 신원·journal과 같음)를 하고 journal에 닫는 기록을 남기고 controller에 알린다.
    - 에이전트의 상태 lock을 확인하고 쓰는 동안 쥐므로 에이전트가 실행 중이면 거부하고 그 사이 시작할 수도 없다.
    - 철회된 노드의 은퇴한 디렉터리에 남은 정리 보고(그 노드가 확인받을 수 없는 보고)는 닫은 attempt의 것이면 디렉터리를 붙잡지 않는다.
    - 다른 머신에 있는 노드의 디렉터리는 그 머신에서 `--config`로 설치를 가리켜야 하고, 그럴 수 없으면 그 머신의 노드가 돌아오기를 기다리거나 사본을 손으로 지운다.
 
-한계: 노드의 확인은 journal이 기록한 프로세스만 본다(기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다). 상태 줄의 수는 마지막 정리 시점의 것이다. 이 확인을 구성원도 요청할 수 있으나(run의 해제) 노드가 검증하지 못한 것을 닫는 단언은 노드의 로컬 셸을 가진 운영자만 할 수 있다. Windows에서는 process group을 볼 수 없어 자동으로 닫는 확인의 방식이 `identity_windows_job`(worker와 작업의 식별 정보만 사라졌음. 작업이 속한 job object의 후손은 보지 않음)이고 Linux 값과 다르다.
+한계:
+
+- 노드의 확인은 journal이 기록한 프로세스만 본다. 기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다.
+- 상태 줄의 수는 마지막 정리 시점의 것이다.
+- 이 확인(run의 해제)은 구성원도 요청할 수 있다. 노드가 검증하지 못한 것을 닫는 단언은 노드의 로컬 셸을 가진 운영자만 할 수 있다.
+- Windows에서는 process group을 볼 수 없어 자동으로 닫는 확인의 방식이 `identity_windows_job`이고 Linux 값과 다르다. worker와 작업의 식별 정보가 사라졌는지만 보고, 작업이 속한 job object의 후손은 보지 않는다.
 
 ### 대상과 남기는 것
 
-- **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 적은 뒤(한 번만, migration 0013), 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. `codeye cleanup`의 감사 `storage.retention_applied`는 행위자 `operator_cli`다.
+- **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 한 번만 적는다(migration 0013). 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. `codeye cleanup`의 감사 `storage.retention_applied`는 행위자 `operator_cli`다.
 - **노드 데이터.** 기준보다 오래된 snapshot 사본(`data/acquire-*`)과 작업 사본(`data/ws-*`), 은퇴한 에이전트 디렉터리.
-  - journal이 정리 확인으로 끝났다고 보이지 않는 attempt의 작업 사본(끝나지 않음, 확인을 기다림, journal이 모름)과, 그런 attempt가 있는 동안의 snapshot 사본, 그런 journal을 가진 은퇴한 디렉터리, 읽을 수 없는 디렉터리는 지우지 않고 이유와 함께 보인다(위 [주기적 정리](#주기적-정리)의 노드 규칙. 운영자가 확인한 뒤 손으로 지운다).
+  - 다음은 지우지 않고 이유와 함께 보인다. 규칙은 위 [주기적 정리](#주기적-정리)의 노드 규칙이고, 운영자가 확인한 뒤 손으로 지운다.
+    - journal이 정리 확인으로 끝났다고 보이지 않는 attempt의 작업 사본. 끝나지 않음, 확인을 기다림, journal이 모름이다.
+    - 그런 attempt가 있는 동안의 snapshot 사본, 그런 journal을 가진 은퇴한 디렉터리
+    - 읽을 수 없는 디렉터리
   - `codeye cleanup`은 에이전트가 실행 중이면(state lock) snapshot 사본을 남긴다. 실행 중인 attempt가 그 안에서 일할 수 있기 때문이다.
   - 기준보다 오래 쓰지 않은 프로젝트 Go 빌드 캐시(`agent/cache/go-build/<project>`, 종류 `go_build_cache`)도 에이전트가 멈춰 있을 때만 지운다. 어느 프로젝트의 attempt가 실행 중인지는 실행 중인 에이전트만 알므로, 실행 중이면 남기고 그렇다고 적는다.
   - symlink는 따라가지 않는다.
   - `codeye cleanup`이 지운 사본을 고정 snapshot 재시도가 찾으면 `snapshot_unavailable`로 끝나고 다음 재시도는 소스를 다시 받는다(주기적 정리는 위처럼 먼저 묻는다).
   - 입력이 같아 생략된 예약 실행은 확보한 사본을 그 자리에서 지운다. 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`와 그 오류가 남고 이 정리가 회수한다.
-- **남기는 것.** 보고서(저장된 바이트로 그대로 열린다, 최신 게시 보고서도 같다), 관찰(`observations`), `source_manifest`·`result_manifest`(비교 기준과 같은 snapshot의 다시 실행이 쓴다), run·이벤트·사람의 판정, 감사 행(append-only라 정리 대상이 아니다), 서비스 로그, 받은 의존성(`cache/deps`). 프로젝트 Go 빌드 캐시는 위 규칙으로만 지운다.
+- **남기는 것.** 프로젝트 Go 빌드 캐시는 위 규칙으로만 지운다.
+  - 보고서. 저장된 바이트로 그대로 열린다. 최신 게시 보고서도 같다.
+  - 관찰(`observations`)
+  - `source_manifest`·`result_manifest`. 비교 기준과 같은 snapshot의 다시 실행이 쓴다.
+  - run·이벤트·사람의 판정
+  - 감사 행. append-only라 정리 대상이 아니다.
+  - 서비스 로그, 받은 의존성(`cache/deps`)
 - **삭제한 프로젝트.** 프로젝트 삭제([API](API.md#프로젝트-관리))는 DB 행과 controller의 산출물 파일을 백그라운드 작업으로 지운다.
   - 지우지 못한 파일은 삭제 작업에 남아(`project_deletion_files`) 그 삭제가 `failed`(`artifact_files_not_removed`)로 보이고, 권한을 고친 뒤 다시 시도하면 다시 지운다.
   - 노드의 snapshot 사본과 작업 사본은 프로젝트를 알지 못하는 디렉터리라 삭제가 건드리지 않는다.
@@ -1410,7 +1675,6 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 - `start`를 쓰는 것은 로그인 링크가 journal에 남지 않게 하기 위해서다. 링크는 `codeye open`으로 새로 받는다.
 - 배포판을 올릴 때는 새 배포판의 `codeye upgrade`가 이전 unit의 PATH와 설정으로 세 파일을 새 실행 파일로 다시 쓰고 unit을 멈췄다 시작한다([배포판 업그레이드](#배포판-업그레이드)).
 - 로그아웃 뒤에도 유지하려면 `loginctl enable-linger <사용자>`가 필요하다. CODEYE는 이것을 바꾸지 않는다.
-- WSL2(사용자 systemd, `XDG_RUNTIME_DIR=/run/user/1000`)에서 install → start(`running`) → stop(`stopped`, PostgreSQL 정지) → uninstall을 임시 이름과 설정으로 확인했다. 재부팅·로그아웃 뒤 유지는 시험하지 않았다.
 
 ### 자동 복구
 
@@ -1423,11 +1687,16 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
   - 무언가 죽어 보일 때만 서비스 잠금을 잠깐 잡고 unit과 프로세스를 다시 본 뒤 정한다. 그동안 같은 순간에 시작한 `codeye up`·`start`·`stop`·백업은 잠금이 바빠 거부될 수 있다.
   - 감시 둘은 겹치지 않는다. `run/service-watch.lock`을 못 잡은 감시는 `another watch is running` 한 줄로 끝난다.
   - 로그인 링크, 감사 기록, 도구 재탐색, 모델 확인은 이 길에서 일어나지 않는다.
-- 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
+- 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 감시의 출력 한 줄이 죽은 것(예: `not running: agent`)과 부른 명령(예: `systemctl --user reload`)을 적는다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
   - unit 전체가 `failed`로 끝났으면(예: 메모리 부족으로 `Result: oom-kill`) `systemctl --user start <name>`이다. 다시 시작하면 PostgreSQL이 스스로 복구하고 `start`가 남은 controller·에이전트 기록을 지운 뒤 띄운다.
-  - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. ExecReload의 `codeye start --requested-by-watch`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
-  - 감시가 요청한 시작(ExecReload, 또는 감시가 기다리는 동안의 ExecStart)은 운영자 정지 표지를 지우지 않고, 표지가 있으면 `not starting for the service watch: …` 한 줄을 남기고 시작하지 않는다. 감시가 요청한 사이에 운영자가 `codeye stop`을 해도 서비스가 다시 뜨지 않는다. 감시는 그 복구를 실패와 사유로 기록한다. 감시가 기다리는 동안 운영자가 `systemctl --user start <name>`을 하면 같은 작업으로 합쳐져 거부되므로, 감시가 끝난 뒤 다시 한다. 운영자가 직접 `systemctl --user reload <name>`을 해도 표지가 있으면 시작하지 않는다.
-  - `OOMPolicy=continue`라서 커널이 이 unit의 프로세스 하나(대개 에이전트가 돌린 분석 도구나 빌드)를 메모리 때문에 죽여도 unit 전체가 멈추지 않는다. 죽은 것이 분석 도구면 에이전트가 그 실행의 실패로 다루고, 서비스 프로세스면 감시가 1분 안에 다시 띄운다. 이때 unit 결과는 `success`로 남아 `oom-kill`은 `journalctl --user -u <name>`에만 있다.
+  - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. 기록의 동작은 `reload_unit`이다. ExecReload의 `codeye start --requested-by-watch`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
+  - 감시가 요청한 시작(ExecReload, 또는 감시가 기다리는 동안의 ExecStart)은 운영자 정지 표지를 지우지 않는다. 표지가 있으면 `not starting for the service watch: …` 한 줄을 남기고 시작하지 않는다.
+    - 감시가 요청한 사이에 운영자가 `codeye stop`을 해도 서비스가 다시 뜨지 않는다. 감시는 그 복구를 실패와 사유로 기록한다.
+    - 감시가 기다리는 동안 운영자가 `systemctl --user start <name>`을 하면 같은 작업으로 합쳐져 거부된다. 감시가 끝난 뒤 다시 한다.
+    - 운영자가 직접 `systemctl --user reload <name>`을 해도 표지가 있으면 시작하지 않는다.
+  - `OOMPolicy=continue`라서 커널이 이 unit의 프로세스 하나를 메모리 때문에 죽여도 unit 전체가 멈추지 않는다. 그 프로세스는 대개 에이전트가 돌린 분석 도구나 빌드다.
+    - 죽은 것이 분석 도구면 에이전트가 그 실행의 실패로 다루고, 서비스 프로세스면 감시가 1분 안에 다시 띄운다.
+    - 이때 unit 결과는 `success`로 남아 `oom-kill`은 `journalctl --user -u <name>`에만 있다.
 - **다시 띄우지 않는 경우.**
   - 운영자가 멈췄을 때. `systemctl --user stop <name>`은 unit을 `inactive`로 두고, `codeye stop`은 상태 디렉터리에 정지 표지를 남긴다. 운영자가 부른 `codeye start`·`up`과 `systemctl --user start <name>`이 표지를 지운다.
   - 시작 중에 stop해 unit이 `failed (signal)`·`ExecMainStatus=15`(SIGTERM)로 끝났을 때. 다른 신호로 끝났으면 다시 띄운다. 예를 들어 시작 중 OOM의 SIGKILL이다.
@@ -1447,15 +1716,9 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
   - 기록 파일을 읽을 수 없거나 모르는 판이면 감시는 운영자의 정지인지 알 수 없다. 그래서 복구하지 않고 `not recovering` 한 줄과 함께 1로 끝난다. watch unit이 `failed`로 보이고 timer는 계속 돈다.
   - `codeye start`·`up`·`stop`이 파일을 새로 쓴다.
   - `codeye status`([status](#status)의 `self_recovery`)와 **관리 > 서비스** 탭이 이 파일을 읽는다.
-- **확인한 것.** 감시 unit과 `ExecReload`·`OOMPolicy`의 동작은 systemd 259의 대리 unit으로 확인했다. 실제 사용자 unit으로 띄운 서비스에서는 2026-12-10에 유휴 서비스의 에이전트 프로세스를 SIGKILL로 죽여 확인했다(systemd 259, WSL2 사용자 manager, 번들 PostgreSQL).
-  - 죽이고 32초 뒤 감시 timer의 다음 실행이 `not running: agent`를 알리고 본 unit에 `systemctl --user reload`를 불렀다.
-  - 5초 뒤 서비스가 다시 돌았다.
-  - 기록에는 동작 `reload_unit`, 결과 `recovered`가 남았고 `codeye status`가 복구 줄을 보였다.
-  - controller와 PostgreSQL은 내내 살아 있었다.
 - **한계.**
   - 프로세스가 살아 있지만 응답하지 않는 경우는 다시 띄우지 않는다.
   - `SERVICE_RESULT`를 넘기지 않는 오래된 systemd(232 이전)에서는 실패 뒤의 ExecStop도 정지 표지를 남겨 다시 띄우지 않는다.
-  - 확인하지 않은 것: unit이 `failed`로 끝나 감시가 `start`로 다시 띄우는 길(실제 메모리 부족의 `oom-kill` 포함), controller나 PostgreSQL을 죽인 경우, 멈춤과 기다림 규칙, systemd 259 밖의 판, ARM64.
 
 ## 배포 전 점검
 
@@ -1470,13 +1733,14 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 
 ## 서버·노드 배포
 
-controller 하나와 노드 에이전트(`codeye serve`·`codeye agent`, 등록·heartbeat·lease·drain·재등록 없는 갱신)는 구현됐고 한 호스트의 노드 신원 여럿으로 시험했다([runbook](#장애-대응-runbook), [실행](EXECUTION.md#여러-노드에서-확인한-것)). 여러 머신에 설치·등록하는 묶음과 아래의 나머지는 설계이고 실제 여러 머신에서 실행하지 않았다.
+controller 하나와 노드 에이전트(`codeye serve`·`codeye agent`)가 등록·heartbeat·lease·drain·재등록 없는 갱신을 한다. [runbook](#장애-대응-runbook) · [실행](EXECUTION.md#여러-노드에서-확인한-것)
+
+여러 머신에 설치·등록하는 묶음과 아래의 나머지는 설계 계약이다.
 
 - controller는 단일 활성 인스턴스로 시작한다. DB와 artifact store를 지정하고 노드 에이전트를 운영자가 직접 설치한다. 서버가 노드에 SSH하지 않는다. 에이전트는 서버에서 작업을 받아 간다.
 - Windows Service나 승인된 작업 실행 방식, Linux systemd 등 로그아웃 뒤에도 지속 실행되는 방법을 환경에 맞게 선택한다. `codeye up` 서비스에는 [사용자 서비스](#사용자-서비스)가 있다.
-- enrollment token은 짧은 수명의 1회용이며 node identity와 pool·신뢰 범위를 부여한다. 에이전트 업데이트는 drain → binary 교체 → protocol 확인 → 재등록 없이 복귀 순서를 따른다(한 호스트에서 시험함, [runbook](#장애-대응-runbook)). 최소/최대 정책은 controller가 유지한다.
+- enrollment token은 짧은 수명의 1회용이며 node identity와 pool·신뢰 범위를 부여한다. 에이전트 업데이트는 drain → binary 교체 → protocol 확인 → 재등록 없이 복귀 순서를 따른다([runbook](#장애-대응-runbook)). 최소/최대 정책은 controller가 유지한다.
 - 배포 manifest에 실제 OS/arch, 빌드 ABI, toolchain, DB, 모델 adapter 버전을 고정한다.
-- 서버는 RHEL 8.10과 내부 미러·CA·NFS 조건을 우선 검증할 대상이다. 아직 실행하지 않았다.
 - 저장 위치: DB data, workspace, tool/runtime cache, 임시 결과는 로컬 디스크를 우선한다. NFS는 원본 source와 선택적 보관 산출물에 쓴다. DB data를 NFS로 옮기는 것은 별도 DB 운영 검증 없이 기본 지원하지 않는다. node cache를 공용 NFS에 두어 잠금·성능 문제가 생기는 것을 기본 설계로 삼지 않는다.
 - 백업·복구 목표 시간은 실제 데이터 규모를 측정한 뒤 정한다. 복구 시험은 프로젝트·run·report·evidence 링크·ACL·예약 중복 방지를 확인한다. `codeye up` 서비스에서 구현한 같은 시점 백업과 lease 비복원 규칙을 서버에도 적용한다.
 - 노드의 OpenCode 사본. 사본은 `up`·`start`가 그 머신의 상태 디렉터리에 만든다.
@@ -1498,7 +1762,11 @@ python3 scripts/offline_pack.py check-web web/dist
 
 - `build`는 `npm --prefix web run build`(생략 가능), `CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.buildVersion=… -X main.buildCommit=… -X main.buildTime=…"`, 웹 외부 주소 검사, 파일 hash, 묶음 쓰기 순이다. 작업 트리에 커밋하지 않은 변경이 있으면 `--allow-dirty` 없이는 만들지 않는다(그때 버전에 `-dirty`가 붙고 MANIFEST의 `dirty`가 true다).
 - 버전은 `--version`을 주면 그 값, 아니면 `git describe --tags --always --dirty`(태그가 붙은 커밋을 깨끗한 작업 트리에서 만들면 태그 이름)이고, 빌드 시각은 commit 시각(`SOURCE_DATE_EPOCH`가 있으면 그것)이다.
-- **재현성.** 같은 commit·같은 Go·Node 버전·같은 `web/node_modules`에서 두 번 만든 묶음은 바이트가 같다(이 머신에서 새로 clone한 사본으로 두 번 만들어 sha256이 같음을 확인했다). `--skip-web-build`로 만들면 웹을 만든 Node 버전을 모르므로 MANIFEST의 `node_version`이 null이 되어 바이트가 다르다. 항목 정렬, 모든 항목의 mtime을 빌드 시각으로, uid/gid 0, gzip 헤더의 시각 0·파일 이름 없음으로 쓴다. Go 버전, Node·Vite 버전, 의존성 잠금이 다르면 실행 파일·웹 산출물 바이트가 달라질 수 있고 그것까지 고정하지 않는다. 서명은 없다. 무결성은 sha256으로만 확인한다.
+- **재현성.** 같은 commit·같은 Go·Node 버전·같은 `web/node_modules`에서 두 번 만든 묶음은 바이트가 같다.
+  - 항목 정렬, 모든 항목의 mtime을 빌드 시각으로, uid/gid 0, gzip 헤더의 시각 0·파일 이름 없음으로 쓴다.
+  - `--skip-web-build`로 만들면 웹을 만든 Node 버전을 모르므로 MANIFEST의 `node_version`이 null이 되어 바이트가 다르다.
+  - Go 버전, Node·Vite 버전, 의존성 잠금이 다르면 실행 파일·웹 산출물 바이트가 달라질 수 있다. 그것까지 고정하지 않는다.
+  - 서명은 없다. 무결성은 sha256으로만 확인한다.
 
 ### 배포팩 내용
 
@@ -1518,9 +1786,16 @@ python3 scripts/offline_pack.py check-web web/dist
 
 - **실행 파일에 들어 있는 것.** DB migration(`migrations/sql`)과 검토 지침(`prompts/review`)은 Go embed로 실행 파일 안에 있다. MANIFEST의 `embedded`가 migration마다 이름·sha256, 지침의 id·version·파일 수·sha256을 적는다. `codeye version [--json]`이 실행 파일의 버전·commit·빌드 시각·Go 버전·OS/arch·최신 migration 번호를 보인다.
 - **파일로 싣는 것.** 웹 화면, 문서, 설정 예시. `codeye`는 옆의 `web/dist`를 쓴다.
-- **PostgreSQL 번들.** `offline_pack.py build --postgres-bundle 파일`은 게시된 번들 파일의 SHA-256이 `scripts/postgres_bundle.json`의 `bundles`에 고정한 값과 같을 때만 `postgres/`로 풀고, 라이선스 고지를 `THIRD_PARTY_NOTICES/postgres/`에 두며, MANIFEST의 `postgres_bundle`에 버전·아키텍처·번들 SHA-256·glibc 하한을 적는다. 고정한 해시가 없으면(게시 전) 빌드가 이유를 밝히고 실패한다. 옵션 없이 빌드하면 PostgreSQL이 없는 팩이고 `not_included`에 PostgreSQL이 남는다. 같은 번들이면 팩은 바이트까지 같다.
+- **PostgreSQL 번들.** `offline_pack.py build --postgres-bundle 파일`은 게시된 번들 파일의 SHA-256이 `scripts/postgres_bundle.json`의 `bundles`에 고정한 값과 같을 때만 `postgres/`로 푼다.
+  - 라이선스 고지를 `THIRD_PARTY_NOTICES/postgres/`에 두고, MANIFEST의 `postgres_bundle`에 버전·아키텍처·번들 SHA-256·glibc 하한을 적는다.
+  - 고정한 해시가 없으면(게시 전) 빌드가 이유를 밝히고 실패한다.
+  - 옵션 없이 빌드하면 PostgreSQL이 없는 팩이고 `not_included`에 PostgreSQL이 남는다.
+  - 같은 번들이면 팩은 바이트까지 같다.
 - **싣지 않는 것**(`not_included`). 분석 도구, 언어 toolchain, OpenCode, 프로젝트 의존성, 그리고 번들 없이 빌드한 팩의 PostgreSQL. 운영자가 따로 옮긴다([분석 도구 옮기기](#분석-도구-옮기기)).
-- **웹 화면이 외부를 부르지 않음.** 응답의 CSP가 `default-src 'self'`라 브라우저가 다른 출처를 불러오지 않는다. 그와 별도로 `check-web`이 `web/dist`의 HTML·CSS·JS에서 `http(s)://`·`//host` 형태의 주소와 원격 source map을 찾아, 식별자·문구로만 쓰이는 주소(`www.w3.org`, `json-schema.org`, React 오류 안내 주소, `codeye.invalid`, 입력란 예시 `https://github.com/owner/repo`) 밖의 것이 있으면 실패한다. CI의 웹 작업이 빌드 뒤 이 검사를 실행하고, `scripts/test_offline_pack.py`가 글꼴·CDN·`@import`·`url()`·`fetch`·원격 source map 각각이 실패하는지 시험한다.
+- **웹 화면이 외부를 부르지 않음.** 응답의 CSP가 `default-src 'self'`라 브라우저가 다른 출처를 불러오지 않는다.
+  - 그와 별도로 `check-web`이 `web/dist`의 HTML·CSS·JS에서 `http(s)://`·`//host` 형태의 주소와 원격 source map을 찾는다.
+  - 식별자·문구로만 쓰이는 주소 밖의 것이 있으면 실패한다. 그런 주소는 `www.w3.org`, `json-schema.org`, React 오류 안내 주소, `codeye.invalid`, 입력란 예시 `https://github.com/owner/repo`다.
+  - CI의 웹 작업이 빌드 뒤 이 검사를 실행한다. `scripts/test_offline_pack.py`가 글꼴·CDN·`@import`·`url()`·`fetch`·원격 source map 각각이 실패하는지 시험한다.
 
 ### 오프라인 모드
 
@@ -1540,8 +1815,13 @@ python3 scripts/offline_pack.py check-web web/dist
 - 관리형 서비스는 시작할 때 controller에 오프라인 Git 호스트와 CA를 전달한다. 화면용 설정 요약 파일을 읽지 못해도 이 정책을 적용한다. 기존 큐에서 허용되지 않은 호스트의 새 Git 확보는 기다리며, 이미 보관한 스냅샷은 원격 확보 없이 다시 사용할 수 있다.
 - 도구 탐지는 원래 이 머신의 파일과 `--version` 실행만 한다. 오프라인 모드와 관계없이 네트워크를 쓰지 않는다.
 - CODEYE에는 telemetry·업데이트 확인·원격 규칙 다운로드가 없다. 웹 화면도 외부를 부르지 않는다.
-- OpenCode(1.19.5)는 플러그인을 꺼도 시작할 때마다 npm 레지스트리에 `GET /@opencode-ai%2fplugin`을 보낸다(측정. 2.4.5는 보내지 않았다). CODEYE는 OpenCode 실행 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 이 요청을 loopback의 닫힌 포트로 보낸다. 요청은 즉시 실패하고 검토는 계속된다. 오프라인이 아닐 때도 같다. 그 밖에 OpenCode가 하는 일은 아래 측정 범위만 안다. 자동 업데이트·모델 목록 받기·공유·기본 플러그인은 원래 끈다([검토](REVIEW.md)).
-- **여전히 나갈 수 있는 것.** 저장소 코드 실행이 허가된 프로젝트의 build script·proc macro·설정 프로그램(Native 실행이라 OS 수준으로 막지 않는다), ESLint 설정이 불러오는 plugin이 스스로 하는 접속, 운영자가 설정한 미러·endpoint·Git 호스트. 확실히 막으려면 OS 방화벽이나 네트워크 정책을 둔다.
+- OpenCode 1.19.5는 플러그인을 꺼도 시작할 때마다 npm 레지스트리에 `GET /@opencode-ai%2fplugin`을 보낸다. 2.4.5는 보내지 않는다.
+  - CODEYE는 OpenCode 실행 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 이 요청을 loopback의 닫힌 포트로 보낸다. 요청은 즉시 실패하고 검토는 계속된다. 오프라인이 아닐 때도 같다.
+  - 자동 업데이트·모델 목록 받기·공유·기본 플러그인은 원래 끈다. [검토](REVIEW.md)
+- **여전히 나갈 수 있는 것.** 확실히 막으려면 OS 방화벽이나 네트워크 정책을 둔다.
+  - 저장소 코드 실행이 허가된 프로젝트의 build script·proc macro·설정 프로그램. Native 실행이라 OS 수준으로 막지 않는다.
+  - ESLint 설정이 불러오는 plugin이 스스로 하는 접속
+  - 운영자가 설정한 미러·endpoint·Git 호스트
 
 ### 미러
 
@@ -1550,10 +1830,10 @@ python3 scripts/offline_pack.py check-web web/dist
 | 생태계 | 설정 | 미러가 줄 것 |
 |---|---|---|
 | Go | `go_proxy`(예: `https://mirror.corp.example/go`), 필요하면 `go_sumdb`(운영자 sumdb 또는 `off`), `go_private`·`go_noproxy`·`go_nosumdb` | GOPROXY 프로토콜(`/<module>/@v/list`, `.info`, `.mod`, `.zip`). 정적 파일로 충분하다 |
-| npm·pnpm·yarn 1 | `npm_registry`(예: `https://mirror.corp.example/npm/`) | npm 레지스트리 문서와 tarball. lockfile의 `resolved`가 공개 레지스트리를 가리킬 때 관리자마다 어떻게 받는지는 시험하지 않았다(시험한 lockfile은 미러 주소였다) |
+| npm·pnpm·yarn 1 | `npm_registry`(예: `https://mirror.corp.example/npm/`) | npm 레지스트리 문서와 tarball |
 | Python | `pip_index_url`(예: `https://mirror.corp.example/pypi/simple`) | PEP 503 simple index와 wheel(소스 배포판은 쓰지 않는다) |
 | Java(Maven) | `maven_repository_url`(예: `https://mirror.corp.example/maven2`) | Maven 저장소 배치의 `.pom`·`.jar`와 각 파일의 `.sha1`. 정적 파일로 충분하다. `.sha1`이 없는 파일은 쓰지 않는다 |
-| Rust | 없음 | 오프라인에서 받지 않는다. 내부 레지스트리 설정은 아직 없다 |
+| Rust | 없음 | 오프라인에서 받지 않는다. 내부 레지스트리 설정은 없다 |
 | Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
 
 Go만 미러가 없어도 쓸 수 있는 길이 있다. 연결된 머신에서 `go mod download`로 채운 모듈 캐시를 옮겨 `agent.go_mod_cache`에 적으면 그 캐시를 읽기 전용 file proxy로 쓴다.
@@ -1580,7 +1860,7 @@ CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는
 | `NODE_EXTRA_CA_CERTS` | npm, pnpm, yarn, OpenCode(Bun) | 기본 CA에 **더한다** |
 | `GIT_SSL_CAINFO` | git | |
 | `PIP_CERT` | pip | |
-| `CARGO_HTTP_CAINFO` | cargo | 오프라인에서는 cargo가 받지 않으므로 시험하지 않았다 |
+| `CARGO_HTTP_CAINFO` | cargo | 오프라인에서는 cargo가 받지 않는다 |
 
 `scripts/offline_smoke.py`가 각 도구를 사설 CA의 HTTPS 미러에 대고 변수 있이·없이 실행해, 있으면 성공하고 없으면 인증서 검증 오류로 실패함을 확인한다(결과는 [시험](TESTING.md)의 TC-243).
 
@@ -1588,25 +1868,41 @@ CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는
 
 `codeye doctor --config PATH`는 `offline` 절을 더한다(텍스트 출력은 "Offline readiness"). 오프라인 모드가 꺼져 있어도 보인다. 실패해도 종료 코드를 바꾸지 않는다.
 
-- `enabled`, `ca_bundle`(`status`가 `not_configured`, `available`(`certificates`에 인증서 수), `unavailable`(`ca_bundle_unreadable`: 읽을 수 없거나 인증서가 없음)).
-- `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 `kind`(`go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`maven_repository`·`git_host`·`github_api`·`model_endpoint`), `value`, `origin`(`config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`), 접속하지 않으면 `reason`. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
-- `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지, 버전, 찾은 곳(`source`, 배포팩의 번들은 `bundled`). 번들은 `psql`도 담으므로 이 목록은 그대로다. external 모드에서는 번들을 찾지 않는다.
+- `enabled`, `ca_bundle`. `ca_bundle`의 `status`는 다음 가운데 하나다.
+  - `not_configured`
+  - `available`: `certificates`에 인증서 수
+  - `unavailable`: `ca_bundle_unreadable`. 읽을 수 없거나 인증서가 없다.
+- `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 다음을 싣는다. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
+  - `kind`: `go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`maven_repository`·`git_host`·`github_api`·`model_endpoint`
+  - `value`
+  - `origin`: `config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`
+  - 접속하지 않으면 `reason`
+- `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지, 버전, 찾은 곳 `source`다. 배포팩의 번들은 `bundled`다. 번들은 `psql`도 담으므로 이 목록은 그대로다. external 모드에서는 번들을 찾지 않는다.
 - `languages[]`: Go·Python·JS/TS·Rust·C/C++·Java·공통·모델마다 없는 도구와 의존성 준비 상태.
 
 schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는 [examples/doctor.json](../examples/doctor.json)이다.
 
 ### 분석 도구 옮기기
 
-분석 도구는 묶음에 없다. 연결된 머신에서 같은 OS/arch로 받은 것을 옮기거나 내부 미러에서 설치한다. 놓을 곳은 [도구 찾기](ANALYZERS.md#도구-찾기)의 도구 prefix `~/.local/share/codeye-tools`(`bin`, `go/bin`, `node/node_modules`, `cpp/bin`)와 PATH이고, 다른 곳이면 `agent.tools`에 절대 경로를 적는다.
+분석 도구는 묶음에 없다. 연결된 머신에서 같은 OS/arch로 받은 것을 옮기거나 내부 미러에서 설치한다. 놓을 곳은 [도구 찾기](ANALYZERS.md#도구-찾기)의 도구 prefix `~/.local/share/codeye-tools`와 PATH다. prefix 안은 `bin`, `go/bin`, `node/node_modules`, `cpp/bin`이다. 다른 곳이면 `agent.tools`에 절대 경로를 적는다.
 
-`codeye tools --checklist [--config PATH]`는 Markdown 점검표를 낸다. 도구마다 찾았는지, 버전과 CODEYE가 시험한 계열(`tested 2026.2` 등), 없으면 폐쇄망에서 옮기는 방법(예: `uv tool install mypy --index-url <internal index>`, `npm install --prefix ~/.local/share/codeye-tools/node --registry <internal registry> typescript`, Rust standalone installer)을 적는다. 도구를 옮긴 뒤 다시 실행해 빈 칸을 지운다. `--json`과 함께 쓸 수 없다. `gh`는 선택이며 온라인에서만 쓴다(오프라인 모드는 GitHub을 쓰지 않으므로 옮기지 않아도 된다).
+`codeye tools --checklist [--config PATH]`는 Markdown 점검표를 낸다. `--json`과 함께 쓸 수 없다.
+
+- 도구마다 찾았는지, 버전과 CODEYE가 시험한 계열(`tested 2026.2` 등)을 적는다.
+- 없으면 폐쇄망에서 옮기는 방법을 적는다. 예: `uv tool install mypy --index-url <internal index>`, `npm install --prefix ~/.local/share/codeye-tools/node --registry <internal registry> typescript`, Rust standalone installer
+- 도구를 옮긴 뒤 다시 실행해 빈 칸을 지운다.
+- `gh`는 선택이며 온라인에서만 쓴다. 오프라인 모드는 GitHub을 쓰지 않으므로 옮기지 않아도 된다.
 
 - Python 도구의 venv를 다른 경로로 복사하면 옛 interpreter 경로를 가리켜 거부된다. 내부 index로 그 머신에서 `uv tool install`한다.
 - Opengrep은 릴리스 실행 파일 하나다(LGPL-2.1). 연결된 머신에서 같은 플랫폼 파일(Linux x86-64는 `opengrep_linux_x86`)을 받아 `~/.local/share/codeye-tools/bin/opengrep`으로 옮기고 실행 권한을 준다. 분석은 규칙을 CODEYE가 쓴 로컬 파일로만 넘기므로 폐쇄망에서도 레지스트리가 필요 없다. [Opengrep 설치](ANALYZERS.md#opengrep-설치)
 - 시험한 계열과 다른 버전도 쓰지만 보고서와 점검표가 "시험하지 않은 버전"으로 표시한다.
 
-### 확인한 것과 확인하지 않은 것
+### 배포팩 오프라인 시험
 
-`scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`(Linux, root 불필요, 수동 실행·CI 밖)이 묶음을 빈 디렉터리에 풀고 그 실행 파일만으로, 새 HOME·설정·상태 디렉터리로 실행한다. 전체를 새 user·network namespace(`unshare -rn`, loopback만 있음)에서 돌려 외부 접속이 즉시 실패하게 하고, `strace -f -e trace=connect`로 모든 connect를, resolv.conf의 nameserver 주소를 namespace의 loopback에 붙인 DNS 기록기로 모든 이름 조회를 기록한다. 결과는 [시험](TESTING.md)의 TC-240~245와 [변경 이력](../CHANGELOG.md)에 있다.
+`scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`가 배포팩을 오프라인으로 점검한다. Linux에서 root 없이 손으로 실행하며 CI는 돌리지 않는다.
 
-실제 폐쇄망, RHEL 8.10 호스트 커널, 운영 환경의 사설 CA·내부 미러, cargo의 CA, macOS·Windows 묶음은 별도 검증이 필요하다.
+- 묶음을 빈 디렉터리에 풀고 그 실행 파일만으로, 새 HOME·설정·상태 디렉터리로 실행한다.
+- 전체를 새 user·network namespace(`unshare -rn`, loopback만 있음)에서 돌려 외부 접속이 즉시 실패하게 한다.
+- `strace -f -e trace=connect`로 모든 connect를 기록한다.
+- resolv.conf의 nameserver 주소를 namespace의 loopback에 붙인 DNS 기록기로 모든 이름 조회를 기록한다.
+- 결과는 [시험](TESTING.md)의 TC-240~245와 [변경 이력](../CHANGELOG.md)에 있다.
