@@ -322,7 +322,7 @@ schema는 선택 속성 하나만 더했다. 상태와 필드의 조합(`unmeasu
   - 공급자 사용량 제한(HTTP 429)에 걸리면 낮춘다.
   - `relay_file`을 쓰면 1로 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)).
 - **effort와 역할.** `effort`는 검토 호출의 추론 effort 기본값이다. `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`다. 둘은 `--model-effort`·`--model-roles`로 간다.
-  - 직접 경로의 세션 역할 `session`(직접 검토 세션)과 `recheck`(다시 확인)는 `effort`와 `output_tokens`만 받는다. 정하지 않으면 세션 메시지는 모델 자신의 출력 한도로 나간다. 자체 서빙 추론 모델이 한 단계에서 생각을 멈추지 않으면 5분 단계 제한까지 기다리게 되므로, `output_tokens`로 한 단계를 묶으면 그 단계가 짧게 끝나고 다시 확인은 그 실행을 세 번까지 새로 한다. 너무 작게 잡으면 정상인 단계도 잘리니 모델이 보통 쓰는 생각 길이보다 넉넉하게 잡는다. 모델마다 알맞은 값은 재지 않았다. 상한에서 멈춘 호출은 기록에 `model_step_output_cap`과 `model_output_cap_reached`로 남는다([세션 호출](REVIEW.md#세션-호출), [결정 A196](DECISIONS.md)).
+  - 직접 경로의 세션 역할 `session`(직접 검토 세션)과 `recheck`(다시 확인)는 `effort`와 `output_tokens`만 받는다. 정하지 않으면 세션 메시지는 모델 자신의 출력 한도로 나간다. 자체 서빙 추론 모델이 한 단계에서 생각을 멈추지 않으면 5분 단계 제한까지 기다리게 되므로, `output_tokens`로 한 단계를 묶으면 그 단계가 짧게 끝나고 다시 확인은 그 실행을 세 번까지 새로 한다. 너무 작게 잡으면 정상인 단계도 잘리니 모델이 보통 쓰는 생각 길이보다 넉넉하게 잡는다. 모델마다 알맞은 값은 재지 않았다. 상한에서 멈춘 호출은 기록에 `model_step_output_cap`과 `model_output_cap_reached`로 남는다. 생각만 하다 상한에 닿은 단계 뒤 OpenCode의 이어 쓰기가 답하면 그 답을 받고 `model_output_cap_reached`만 남는다([세션 호출](REVIEW.md#세션-호출), [결정 A196](DECISIONS.md)).
   - Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이다.
   - 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
 - **비용.** 비용을 낮추려면 출력 상한·요청 크기와 호출 상한을 줄인다([안내서](GUIDE.md#모델-검토-설정), [요청 크기](REVIEW.md#요청-크기)).

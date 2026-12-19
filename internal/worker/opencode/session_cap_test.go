@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,9 +154,10 @@ func capLines(continuations bool) []string {
 }
 
 // TC-1612: a session message the provider stopped at its output cap ends
-// with model_step_output_cap, whether OpenCode's own continuations answered
-// (exit 0) or ended with its output-limit error (exit 1): not the empty
-// answer, not the step limit, not a provider failure (no detail, no hold).
+// with model_step_output_cap: a capped step that carried text, even when
+// OpenCode's continuation then answered (exit 0), and capped steps that
+// ended with its output-limit error (exit 1). It is not the empty answer,
+// not the step limit, not a provider failure (no detail, no hold).
 // The reply keeps the session, the billed tokens of every capped step and
 // the declared cap; a review request still ends model_output_incomplete.
 func TestSessionCapStopHasItsOwnReason(t *testing.T) {
@@ -170,7 +172,7 @@ func TestSessionCapStopHasItsOwnReason(t *testing.T) {
 		exit   int
 		output int64
 	}{
-		{"continuation answered", strings.Join(append(capLines(false), answerLines("답")...), ""), 0, 2002},
+		{"capped text, continuation answered", strings.Join(append(cappedText("부분 답"), answerLines("답")...), ""), 0, 2002},
 		{"continuations cut too", strings.Join(capLines(true), ""), 1, 6000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -228,5 +230,68 @@ func TestCapStopLeavesTheStepStrikes(t *testing.T) {
 	got := stepSession(t, cfg, scratch, SessionRoleRecheck, capped).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
 	if got.Reason != ReasonStepTimeout || !got.StepEarlier {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// cappedText is a step the provider stopped at its output cap after it had
+// written text.
+func cappedText(text string) []string {
+	return []string{sessionLine("step_start", nil), sessionLine("text", map[string]any{"text": text}),
+		sessionLine("step_finish", map[string]any{"reason": "length", "tokens": map[string]int{"input": 50, "output": 2000}})}
+}
+
+// TC-1619: a capped step that carried no answer text (a reasoning block
+// only counts as none) and no tool call does not end the message: when a
+// later step finishes normally the message keeps the outcome and text of
+// the steps after it, counts the empty capped steps, sums the usage of every
+// step and clears the step strikes as any finished message does. A capped
+// step with text or a tool call, and a message whose last step is capped,
+// still end at the cap.
+func TestEmptyCappedStepIsSkipped(t *testing.T) {
+	empty := capLines(false)
+	thinkOnly := cappedText("[THINK]끝나지 않는 생각")
+	toolStep := []string{sessionLine("step_start", nil), sessionLine("tool_use", map[string]any{"tool": "codeye_read_source"}),
+		sessionLine("step_finish", map[string]any{"reason": "tool-calls", "tokens": map[string]int{"input": 9, "output": 1}})}
+	cappedTool := []string{sessionLine("step_start", nil), sessionLine("tool_use", map[string]any{"tool": "codeye_read_source"}),
+		sessionLine("step_finish", map[string]any{"reason": "length", "tokens": map[string]int{"input": 9, "output": 2000}})}
+	join := func(parts ...[]string) []byte { return []byte(strings.Join(slices.Concat(parts...), "")) }
+	for _, tc := range []struct {
+		name   string
+		raw    []byte
+		tools  bool
+		text   string
+		reason string
+		capped int
+	}{
+		{"empty, then answered", join(empty, answerLines("답")), false, "답", "", 1},
+		{"reasoning only, then answered", join(thinkOnly, answerLines("답")), false, "답", "", 1},
+		{"two empty, then answered", join(empty, empty, answerLines("답")), false, "답", "", 2},
+		{"empty, then tool calls and an answer", join(empty, toolStep, answerLines("답")), true, "답", "", 1},
+		{"empty, then an empty answer", join(empty, answerLines("[THINK]x")), false, "", ReasonAnswerEmpty, 1},
+		{"capped text, then answered", join(cappedText("부분"), answerLines("답")), false, "", LimOutputCapReached, 0},
+		{"capped tool call, then answered", join(cappedTool, answerLines("답")), true, "", LimOutputCapReached, 0},
+		{"answered, then empty capped last", join(toolStep, empty), true, "", LimOutputCapReached, 1},
+		{"empty capped only", join(empty), false, "", LimOutputCapReached, 1},
+	} {
+		text, usage, _, _, reason, capped := collectText(tc.raw, tc.tools)
+		if text != tc.text || reason != tc.reason || capped != tc.capped || usage == nil {
+			t.Errorf("%s: text %q reason %q capped %d usage %+v", tc.name, text, reason, capped, usage)
+		}
+	}
+	// Through the call: answered, the count kept, the usage of every step,
+	// the strikes cleared.
+	cfg := keyConfig(t)
+	cfg.Roles = map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}
+	scratch := t.TempDir()
+	for range stepStrikes - 1 {
+		strikeStep(scratch, cfg.Model)
+	}
+	r := &pacedRunner{lines: slices.Concat(empty, empty, answerLines("답")), answer: true}
+	got := stepSession(t, cfg, scratch, SessionRoleRecheck, r).Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
+	if got.Reason != "" || got.Text != "답" || got.CappedSteps != 2 || got.OutputCapReached || got.CapStopped() || got.Usage == nil || got.Usage.Output != 4002 || got.Usage.Input != 104 {
+		t.Fatalf("%+v usage %+v", got, got.Usage)
+	}
+	if n := countStrikes(scratch, stepBase(cfg.Model)); n != 0 {
+		t.Fatalf("%d strikes after an answered message", n)
 	}
 }

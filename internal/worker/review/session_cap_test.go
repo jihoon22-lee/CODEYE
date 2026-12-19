@@ -195,3 +195,61 @@ func TestCapStopForAnEarlierController(t *testing.T) {
 		}
 	})
 }
+
+// TC-1619: a message that went on after steps the cap ended empty (thinking
+// only) and then finished normally is an answered message: a recheck run
+// takes it with no further try, a review session with no restart, the call
+// is recorded with its normal outcome and no cap, and the record still names
+// the cap (model_output_cap_reached).
+func TestEmptyCapStepsKeepTheAnswer(t *testing.T) {
+	wentOn := func(r opencode.Reply) opencode.Reply {
+		r.CappedSteps = 1
+		r.Usage = &opencode.Usage{Input: 100, Output: 2020}
+		return r
+	}
+	askAfterCap := func(tool func(string, any) string, m opencode.Message) opencode.Reply {
+		return wentOn(askQuestions(tool, m))
+	}
+	t.Run("recheck", func(t *testing.T) {
+		j, run := capRecheckSetup(t, true, slices.Concat([][]sessionStep{{askAfterCap}, {readsGateway, concludes(stands)}},
+			[][]sessionStep{{askQuestions}, {readsGateway, concludes(stands)}}))
+		if r := run("r001"); r.Status != domain.TaskSucceeded {
+			t.Fatalf("%+v", r)
+		}
+		rec := readRecheck(t, j, "r001")
+		one := rec.Recheck.Runs[0]
+		if rec.Recheck.Outcome != record.RecheckSupported || one.Retried || one.Failure != "" {
+			t.Fatalf("recheck %+v", rec.Recheck)
+		}
+		first := rec.Calls[0]
+		if first.Outcome != record.OutcomeAccepted || first.OutputCap != 0 || first.Usage == nil || first.Usage.Output != 2020 {
+			t.Fatalf("call %+v", first)
+		}
+		if !slices.Contains(rec.Limitations, opencode.LimOutputCapReached) || slices.Contains(rec.Limitations, record.LimRecheckRunRetried) {
+			t.Fatalf("limitations %v", rec.Limitations)
+		}
+	})
+	t.Run("session", func(t *testing.T) {
+		j := modulesJob(t, nil)
+		j.SessionCapStops = true
+		readsThenAnswers := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
+			tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
+			tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))
+			return wentOn(answered("끝"))
+		}
+		c := &sessionCaller{t: t, choice: directChoice, script: [][]sessionStep{{readsThenAnswers}}}
+		h := Handler{Static: vetStub{obs: gatewayObservation}, Caller: c}
+		s := &roleStage{h: h, ctx: t.Context(), j: j.ReviewView(), full: &j, task: "review.session.d01", role: record.StageSession, screen: screenSecrets(t.Context(), h.Static, j)}
+		if r := s.sessionTask("d01"); r.Status != domain.TaskSucceeded {
+			t.Fatalf("%s %s", r.Status, r.Reason)
+		}
+		rec := readSession(t, j, "d01")
+		if len(rec.Calls) != 1 || rec.Calls[0].Outcome != record.OutcomeAccepted || rec.Calls[0].OutputCap != 0 ||
+			rec.Session.Outcome != record.SessionCompleted || rec.Session.Restarts != 0 || c.opened != 1 || len(rec.Session.Candidates) != 1 {
+			t.Fatalf("calls %+v session %+v", rec.Calls, rec.Session)
+		}
+		if !slices.Contains(rec.Limitations, opencode.LimOutputCapReached) {
+			t.Fatalf("limitations %v", rec.Limitations)
+		}
+	})
+}

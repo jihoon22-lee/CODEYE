@@ -329,6 +329,12 @@ type Reply struct {
 	// for a session message (LimOutputCapReached, CapStopped).
 	OutputCap        int
 	OutputCapReached bool
+	// CappedSteps counts the steps of a session message the provider
+	// stopped at its output cap with no answer text and no tool call, which
+	// OpenCode's continuations went on from (collectText, A196). The
+	// message keeps the outcome of its later steps; the count says it had
+	// such steps whatever that outcome is.
+	CappedSteps int
 	// CopyUnused: the call ran the configured executable, not the service's
 	// copy (Config.CopyUnused).
 	CopyUnused bool
@@ -1030,7 +1036,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		var turns int
 		var usage *Usage
 		var session string
-		reply.Text, usage, turns, session, reply.Reason = collectText(run.Stdout.Data, tools != nil)
+		reply.Text, usage, turns, session, reply.Reason, reply.CappedSteps = collectText(run.Stdout.Data, tools != nil)
 		if usage != nil {
 			reply.Usage = usage
 		}

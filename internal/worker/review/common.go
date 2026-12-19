@@ -103,7 +103,9 @@ func noteVersion(lims []string, reply opencode.Reply) []string {
 	if reply.SettingNotApplied {
 		lims = addLim(lims, opencode.LimSettingNotApplied)
 	}
-	if reply.CapStopped() {
+	if reply.CapStopped() || reply.CappedSteps > 0 {
+		// A message that went on after steps the cap ended empty says so
+		// too, whatever its outcome (A196).
 		lims = addLim(lims, opencode.LimOutputCapReached)
 	}
 	if reply.CopyUnused {
