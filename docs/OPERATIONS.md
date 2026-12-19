@@ -1687,7 +1687,7 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
   - 무언가 죽어 보일 때만 서비스 잠금을 잠깐 잡고 unit과 프로세스를 다시 본 뒤 정한다. 그동안 같은 순간에 시작한 `codeye up`·`start`·`stop`·백업은 잠금이 바빠 거부될 수 있다.
   - 감시 둘은 겹치지 않는다. `run/service-watch.lock`을 못 잡은 감시는 `another watch is running` 한 줄로 끝난다.
   - 로그인 링크, 감사 기록, 도구 재탐색, 모델 확인은 이 길에서 일어나지 않는다.
-- 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 출력은 `service watch: not running: agent; systemctl --user reload <name>`처럼 죽은 것과 부른 명령을 적는다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
+- 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 감시의 출력 한 줄이 죽은 것(예: `not running: agent`)과 부른 명령(예: `systemctl --user reload`)을 적는다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
   - unit 전체가 `failed`로 끝났으면(예: 메모리 부족으로 `Result: oom-kill`) `systemctl --user start <name>`이다. 다시 시작하면 PostgreSQL이 스스로 복구하고 `start`가 남은 controller·에이전트 기록을 지운 뒤 띄운다.
   - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. 기록의 동작은 `reload_unit`이다. ExecReload의 `codeye start --requested-by-watch`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
   - 감시가 요청한 시작(ExecReload, 또는 감시가 기다리는 동안의 ExecStart)은 운영자 정지 표지를 지우지 않는다. 표지가 있으면 `not starting for the service watch: …` 한 줄을 남기고 시작하지 않는다.
