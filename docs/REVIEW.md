@@ -2635,11 +2635,12 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 
 - **버전.** 시험한 릴리스는 목록이다(`opencode.TestedVersions`: 1.19.5, 1.19.6, 2.4.5, 2.6.3). 실제 호출이 그 릴리스로 수락된 근거가 있을 때만 목록에 더한다([A120](DECISIONS.md)).
   - 1.19.5는 고정 시험·예시가 쓰는 기준 릴리스(`opencode.Version`)다. 관리 설정의 권한 차단(`scripts/test_opencode_policy.py`), 시작 때의 npm 레지스트리 조회, 응답 대기 시간 기본값, 오프라인 모델 목록은 이 릴리스를 기준으로 한다.
-  - 1.19.6에서는 권한 차단 검사, `scripts/test_postgres.py --smokes-only --instance-model`, 가짜 upstream dry run이 통과한다.
+  - 1.19.6에서는 권한 차단 검사, `scripts/test_postgres.py --smokes-only --instance-model`, 가짜 upstream dry run이 통과한다. 실모델 실행(프로젝트 규모 5사례, 48회 호출의 회귀 실행)에서 모든 호출이 수락됐다.
   - 2.x의 `--version` 답은 `opencode v2.4.5` 꼴이다. 어댑터는 1.x와 2.x의 답을 모두 읽고 2.x에 맞는 인자로 실행한다([OpenCode 2.x](#opencode-2x)).
   - 2.x의 직접 공급자 키(`openai`·`anthropic` 공급자 ID)와 CODEYE 키 파일 경로, 탐색 호출은 가짜 upstream 시험(`TestLiveExplorationRoundTrip` 등)이 덮는다. 품질 측정은 [평가 결과](EVALUATION-RESULTS.md)에 있다.
   - 자동 갱신은 끈다.
-    - 모델 호출, `codeye doctor`와 `codeye tools`의 버전 확인은 관리 설정의 `autoupdate: false`와 `OPENCODE_DISABLE_AUTOUPDATE=1`로 실행한다.
+    - 모델 호출과 `codeye doctor`의 버전 확인은 관리 설정의 `autoupdate: false`와 `OPENCODE_DISABLE_AUTOUPDATE=1`로 실행한다.
+    - `codeye tools`의 버전 확인은 실행별 HOME에서 `--version`만 실행하고 같은 환경변수를 준다.
     - 운영자가 같은 바이너리를 자기 설정으로 띄우면(`opencode serve` 등) OpenCode 기본값(autoupdate 켬)으로 갱신될 수 있다.
     - 목록에 없는 릴리스로 바뀌면 다음 호출부터 `opencode_version_untested`가 남는다.
   - 2.6.3에서는 모든 호출 모양에서 OpenCode 내장 도구(shell, write, edit, read, webfetch, 하위 에이전트)가 모델에 광고되지 않는다. 공급자 답이 그 도구를 불러도 실행되지 않고 호출은 `policy_blocked`로 끝난다.
@@ -2677,6 +2678,7 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - `codeye doctor`는 같은 탐지 코드(`toolfind`)를 같은 실행기로 부른다.
   - 사용자 홈의 OpenCode 상태가 바뀌었다면 같은 머신에서 따로 떠 있는 사용자의 `opencode serve`가 낸 것이다.
   - 이 격리는 `TestEnvIsolation`(호출자의 `XDG_*`를 물려주지 않음)이 지킨다. `strace -f` 추적 절차는 [TC-317](TESTING.md)이다.
+  - 추적한 실행은 `--instance-model` 가짜 upstream smoke 전체(OpenCode 24회: `run` 13, `--version` 11, probe 포함)와 `codeye tools`다(1.19.6, Linux).
 - **호출 중의 loopback 포트(2.x).** 2.x의 `run --standalone`은 호출마다 자식 `serve --stdio --port 0`을 띄운다. 자식은 호출 동안 127.0.0.1의 임의 포트에서 듣는다.
   - 클라이언트는 32바이트 무작위 비밀번호를 만들어 자식 환경 `OPENCODE_PASSWORD`로 준다.
   - 자식은 사용자 이름 `opencode`의 Basic 인증으로만 `/api/*`를 연다. 인증정보가 없으면 401이고 웹 화면 HTML만 200이다.
@@ -2831,7 +2833,7 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다.
   - 2.x의 provider ID `openai` 호출(OpenAI 키 파일)은 선언한 상한이 요청에서 지워져 공급자 기본값까지 출력할 수 있고 `model_setting_not_applied`가 남는다.
     - 이 호출의 비용은 호출 수와 상한으로 묶이지 않는다.
     - 평가 relay는 provider ID가 `codeye-gateway`라 영향이 없다.
-    - 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하면 상한이 `max_completion_tokens`로 간다(위 표).
+    - 고칠 안은 2.x에서 OpenAI 키 파일을 다른 provider ID의 같은 패키지로 등록하는 것이다(다른 ID는 상한을 `max_completion_tokens`로 보낸다. 시험하지 않았다).
 - **WebSocket 전송.** OpenAI Responses 경로는 공급자 WebSocket을 먼저 시도하고 HTTP로 돌아온다. 가짜 upstream 시험은 HTTP 경로를 쓴다.
 
 **요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다. 자체 서빙 모델의 실행만 2.4.5다. 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다.
@@ -3426,6 +3428,8 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 이 몫이 없으면 그 문턱이 요청 바이트 + 16,384다. 그래서 작은 요청 예산의 직접 읽는 호출이 탐색 중에 요약에 들어간다.
     - 상한을 직접 정한 직접 읽는 호출에도 문턱은 같다.
     - `TestLiveExploration`의 conversation 하위 시험은 가짜 upstream(`--mode expensive`, 회차마다 출력 상한 전체를 쓴 사용량)으로 몫이 없을 때의 요약과 몫을 더했을 때의 무요약을 본다.
+      - 요청 예산 40,000의 Anthropic 키 `xhigh` 조사 호출은 몫 없이 요약 요청 26번과 회차 52로 탐색 예산을 넘겼고, 몫을 더하면 요약 없이 5회차에 끝난다.
+      - 몫 없이 OpenAI 키 64,000 상한은 요약 26번으로 탐색 예산을 넘겼고, Anthropic 키 32,000 상한은 약 30,000바이트 입력에서 요약 1번 뒤 `model_output_invalid`로 끝났다. 몫을 더하면 둘 다 요약 없이 끝난다.
     - 262,144는 relay 앞단과 같은 상수다.
   - relay에는 relay 프로필의 출력 한도가 된다.
   - 선언하지 않으면 OpenCode 목록의 값이고 relay는 출력 토큰 예산(`review_output_tokens`)이다.
@@ -3690,7 +3694,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
   - 웹 화면과 보고서 schema도 이 세 decoder를 받는다.
   - 보고서 생성기는 기록의 `workflow_reading`이 있을 때만 관련 흐름을 만들고 문서 기록과 대조한다([보고서 연결](#보고서-연결)).
 - 보고서의 표시용 발췌는 인용의 첫 50줄·1,800바이트까지다. 80줄까지의 인용은 근거 범위 전체가 기록에 남지만 화면에는 앞부분만 보인다([보고서](REPORT.md)).
-- 제한시간 600초와 기본 요청 예산은 추정값이다(A58).
+- 제한시간 600초와 기본 요청 예산은 추정값이며 실제 호출을 보고 다시 정한다(A58).
 - 동적 디스패치와 실제 빌드·런타임 구성이 결정하는 호출은 제공된 발췌와 실행 기록으로 판단한다. 정적으로 연결한 지원 범위는 [파일 사이의 호출 근거](#파일-사이의-호출-근거)에 있다.
 - 실행·재현 주장 거부와 민감값 패턴은 정규식이다. 다른 표현을 모두 잡지 못한다.
 - 미완료가 사라진다는 보장은 없다. 끝내 검증되지 않은 후보는 `unreviewed`로 격리하고 task는 실패한다.
