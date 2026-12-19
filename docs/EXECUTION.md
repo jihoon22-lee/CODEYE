@@ -954,10 +954,6 @@ codeye serve --reconcile-interval 5s
 - `over_target_draining`은 실제 busy 수가 상한을 넘는 동안 유지한다.
 - 자동 모드 에이전트는 최초 한 번 워커 handshake로 실제 handler를 확인한 뒤 그 프로세스를 종료한다. 이후 시작 명령을 받으면 새 워커를 만들고 검증된 능력을 heartbeat에 보고한다.
 
-### 검증 범위
-
-실프로세스 시험은 Linux 한 호스트에서 복수 에이전트로 수행한다. 한 호스트에서 확인한 것은 [여러 노드에서 확인한 것](#여러-노드에서-확인한-것)에 있다.
-
 ## 여러 노드에서 확인한 것
 
 - `scripts/test_postgres.py --multinode`(`scripts/multinode_smoke.py`)가 한 WSL2 호스트(Linux 6.18, PostgreSQL 17.10)에서 실제 `codeye serve`와 노드 신원 8개(각자 상태 디렉터리·도구·source root)를 띄워 확인한다.
