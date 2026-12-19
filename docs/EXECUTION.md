@@ -519,7 +519,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`(`handler_error`)로 낮춘다.
   - 예외는 하나다. handler가 자기 호출이 한도로 직접 끝낸 프로세스를 결과에 프로세스 식별자(PID와 시작 시각)로 적고(`TaskResult.StoppedAtLimit`) 결과 판단에 넣은 경우다. 그 실행이 `cancelled`나 `timed_out`이고, 정리가 확인됐고, stdout이 잘리거나 불완전하지 않으면 성공의 근거로 받는다. 결과 manifest의 그 실행에는 `stopped_at_limit: true`가 붙고, manifest 검증도 이 표시가 있는 실행만 성공한 작업에 허용한다.
   - controller가 작업에 `limit_stops: true`를 실을 때만 이 예외를 쓴다. 이 표지가 없는 이전 controller는 표시가 있는 manifest를 거절하므로, 그때 워커는 handler가 적은 것을 무시한다.
-  - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 예전처럼 성공을 막는다. [결정 A195](DECISIONS.md)
+  - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](DECISIONS.md)
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).
 
 ### attempt 결과
@@ -1044,7 +1044,7 @@ codeye serve --reconcile-interval 5s
 
 예약 실행의 소스·도구·설정이 그 예약의 직전 분석과 같으면 분석하지 않고 `skipped`로 끝낸다. 직전 분석의 보고서가 그대로 이 입력의 보고서다. 결정 기록은 A97이다. 코드: [`skip_unchanged.go`](../internal/storage/postgres/skip_unchanged.go), [`inputs.go`](../internal/worker/run/inputs.go), [`worker_inputs.go`](../cmd/codeye/worker_inputs.go).
 
-- **언제 정하나.** 브랜치 SHA·소스 내용·도구는 워커가 소스를 확보해야 안다. 그래서 occurrence는 지금처럼 `enqueued`이고 run도 대기열을 거친다. 워커가 소스를 확보한 뒤, 스냅샷을 고정하기 전에 `inputs_identified`를 보내면 controller가 run 잠금과 lease 확인 아래에서 한 번 정한다. 결정은 attempt 행(`inputs_*` 열, 한 번 쓰면 바꿀 수 없음)과 이벤트 응답에 저장되어 응답을 잃거나 서비스가 다시 시작해도 같은 답이 돌아온다.
+- **언제 정하나.** 브랜치 SHA·소스 내용·도구는 워커가 소스를 확보해야 안다. 그래서 occurrence는 `enqueued`로 기록되고 run도 대기열을 거친다. 워커가 소스를 확보한 뒤, 스냅샷을 고정하기 전에 `inputs_identified`를 보내면 controller가 run 잠금과 lease 확인 아래에서 한 번 정한다. 결정은 attempt 행(`inputs_*` 열, 한 번 쓰면 바꿀 수 없음)과 이벤트 응답에 저장되어 응답을 잃거나 서비스가 다시 시작해도 같은 답이 돌아온다.
 - **비교 키.** `inputs_digest`는 다음의 SHA-256이다.
   - 워커가 보낸 소스 내용 digest(스냅샷 manifest에서 시각을 뺀 canonical JSON, 파일 경로·크기·내용 hash·Git SHA)
   - 워커가 보낸 분석 환경 digest

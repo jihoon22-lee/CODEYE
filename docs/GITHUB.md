@@ -86,7 +86,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 ## 개인 토큰
 
-플랫폼 계정에 읽기를 줄 수 없는 자기 저장소(개인 GitHub 계정의 비공개 저장소 등)는 프로젝트 소유자의 개인 접근 토큰으로 읽는다. 선택이며, 저장하지 않으면 지금처럼 플랫폼 토큰(없으면 익명)으로 읽는다. 결정은 [A128](DECISIONS.md#계정과-권한)이다.
+플랫폼 계정에 읽기를 줄 수 없는 자기 저장소(개인 GitHub 계정의 비공개 저장소 등)는 프로젝트 소유자의 개인 접근 토큰으로 읽는다. 선택이며, 저장하지 않으면 플랫폼 토큰(없으면 익명)으로 읽는다. 결정은 [A128](DECISIONS.md#계정과-권한)이다.
 
 **저장.** 웹의 계정 화면 **Git 접근 토큰**에서 호스트(설정의 `git_hosts`)마다 토큰을 붙여 넣고 **저장하고 확인**을 누른다.
 
@@ -156,7 +156,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 1. `GET /user`로 계정과 토큰 종류를 본다.
    - 응답의 `X-OAuth-Scopes` 헤더가 scope를 하나 이상 나열하면 classic 토큰이고 그 값이 scope 목록이다.
-   - 헤더가 없거나 비어 있으면 scope로 판단하지 않고 `other`로 둔다. 비어 있는 헤더가 "scope 없음"이라는 문서를 찾을 수 없으므로, 잘못 `missing`으로 단추를 감추지 않으려는 것이다.
+   - 헤더가 없거나 비어 있으면 scope로 판단하지 않고 `other`로 둔다. 비어 있는 헤더가 "scope 없음"을 뜻한다는 GitHub 문서를 찾지 못했으므로, 잘못 `missing`으로 단추를 감추지 않으려는 것이다.
    - 403이면 GitHub App 설치 토큰인지 보려고 `GET /installation/repositories`를 읽는다. 설치에 저장소가 없으면 두 쓰기 권한이 `missing`(`installation_excludes_repository`)이다. 읽기는 아래 요청으로 GitHub에 묻는다. 공개 저장소는 읽을 수 있기 때문이다.
 2. 저장소를 주면 다음을 차례로 보낸다.
    - `GET /repos/{owner}/{repo}`: 비공개 여부, 보관, Issues 켜짐
@@ -202,7 +202,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 - fine-grained 토큰의 응답에는 `X-OAuth-Scopes`가 없거나 비어 있다(그래서 비어 있는 헤더도 classic으로 보지 않는다).
 - 설치 토큰은 설치하지 않은 공개 저장소를 읽을 수 있다.
-- 토큰이 자기 fine-grained 권한을 읽는 REST 경로는 없다(그래서 `unknown`).
+- GitHub 문서에서 토큰이 자기 fine-grained 권한을 읽는 REST 경로를 찾지 못했다. 그래서 `unknown`이다.
 - 읽기 접근이 있는 classic 토큰 계정은 PR 대화에 댓글을 쓸 수 있다(문서는 댓글 작성자 조건을 적지 않는다).
 - 설치 토큰은 `GET /user`가 403이다.
 - 분석의 Git 가져오기는 commits API와 같은 Contents 읽기로 허용된다.
