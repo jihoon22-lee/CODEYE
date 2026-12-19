@@ -3508,16 +3508,22 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 ## 검토 기록
 
-검토 task마다 산출물 하나를 role `other`, media type `application/vnd.codeye.review+json`으로 올린다. 크기는 1 MiB 이하다(파일 전체 단위의 근거와 긴 서술 때문에 256 KiB에서 넓혔다). 보고서 registry는 `schema_version`으로 decoder를 고른다. [스키마](../schemas/review-record.schema.json) · [예시](../examples/review/verify.json)(scripted caller로 만든 다섯 단계 기록 중 하나)
+검토 task마다 산출물 하나를 role `other`, media type `application/vnd.codeye.review+json`으로 올린다. 크기는 1 MiB 이하다. 파일 전체 단위의 근거와 긴 서술을 담을 수 있는 크기다. 보고서 registry는 `schema_version`으로 decoder를 고른다. [스키마](../schemas/review-record.schema.json) · [예시](../examples/review/verify.json)(scripted caller로 만든 다섯 단계 기록 중 하나)
 
 공통 규칙:
 
 - 메타데이터와 모델의 판정문·근거 참조만 담는다. 발췌의 원문(`text`), 원시 프롬프트, 내부 추론, 프로세스 출력은 저장하지 않는다.
-- 근거(`evidence`)는 `id`, `path`, `sha256`, `start_line`, `end_line`, `kind`, 선택 `origin`과 `symbol`을 가진다. `kind`는 code·test·document·manifest(환경 요구 원문)다. `origin`은 context·caller·test·observation(해석 창)이고, schema 0.7에서 cited(좁힌 인용)·header(나뉜 파일의 머리)·declaration(인용을 감싸는 선언)이 더해진다. document·manifest 근거에는 origin이 없다. 요청에서만 쓰는 `within`과 원문은 기록에 없다.
+- 근거(`evidence`)는 `id`, `path`, `sha256`, `start_line`, `end_line`, `kind`, 선택 `origin`과 `symbol`을 가진다.
+  - `kind`는 code·test·document·manifest(환경 요구 원문)다.
+  - `origin`은 context·caller·test·observation(해석 창)이다. schema 0.7에서 cited(좁힌 인용)·header(나뉜 파일의 머리)·declaration(인용을 감싸는 선언)이 더해진다.
+  - document·manifest 근거에는 origin이 없다. 요청에서만 쓰는 `within`과 원문은 기록에 없다.
 - decoder(`record.Decode`)는 기록을 그 attempt의 run ID·attempt ID·snapshot manifest digest·단계와 대조한다. 근거마다 ID가 (snapshot digest, 경로, blob SHA-256, 행 범위)에서 다시 계산되는지, 경로가 manifest에 있고 blob이 같은지 확인한다. 모든 참조는 그 기록의 근거 목록 안에 있어야 한다. 허위 경로·행·blob·근거 ID, 다른 run·attempt·snapshot의 기록은 거부된다.
 - 사용량이 없으면 `null`이다. 요청을 만들기 전에 실패하면 요청 digest가 빈 문자열일 수 있다.
 - 호출이 추론 effort를 보냈으면 그 호출의 `effort`에 남는다([역할별 모델 설정](#역할별-모델-설정)). 어느 schema 버전의 기록에도 올 수 있고, 보내지 않은 호출에는 필드가 없다.
-- 공급자가 출력 상한에서 멈춘 호출(`outcome` `model_output_incomplete`)은 선언한 상한을 `output_cap`(1~65,536)에 싣고 기록에 `model_output_cap_reached`가 남는다. 다른 호출에는 필드가 없어 이전 기록과 바이트가 같다. decoder는 다른 결과의 호출에 이 필드가 있으면 거부한다. effort처럼 schema 버전과 보고서 생성기 버전은 올리지 않았다(이전 decoder는 이 필드가 있는 기록을 받지 않는다).
+- 공급자가 출력 상한에서 멈춘 호출(`outcome` `model_output_incomplete`)은 선언한 상한을 `output_cap`(1~65,536)에 싣고 기록에 `model_output_cap_reached`가 남는다.
+  - 다른 호출에는 필드가 없어 이전 기록과 바이트가 같다.
+  - decoder는 다른 결과의 호출에 이 필드가 있으면 거부한다.
+  - effort처럼 이 필드로 schema 버전과 보고서 생성기 버전은 바뀌지 않는다. 이전 decoder는 이 필드가 있는 기록을 받지 않는다.
 - 실패한 기록은 시도한 호출, 준 입력, 앞 단계 상태를 남기고 모델 내용은 격리한다. 수락됐다가 버려진 호출의 `outcome`은 `result_discarded`다. verify가 실패하면 후보는 모두 `unreviewed`로 남는다. 일부 후보만 판정하고 실패한 verify(`review_output_incomplete`, `review_input_incomplete`)는 수락 기록을 남기고, 보고서는 그 판정을 싣는다([보고서 연결](#보고서-연결)).
 - 보고서가 검토 완료로 판단하려면 DB task 성공과 검증된 역할 기록을 함께 확인한다.
 
@@ -3564,7 +3570,9 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 ### schema 0.8(도구 진단 분류)
 
 - 분류 slot의 기록(stage `triage`)과 그 검증 기록(stage `verify`)이다. `slice`는 `{"key":"tNNN","modules":[]}`이다. 전체 역할의 선택 필드(문서 대조, probe, 강점, 경로 선택·읽기, 환경·문서 항목, 해석 한계)는 없다.
-- `triage_groups`는 보낸 묶음마다 `id`(`g1`~`g64`), `observation_ids`(최대 256), `context_evidence_ids`, 선택 `cross_tool`, 그리고 `classification`(`problem`은 `candidate_id`, `harmless`는 `reason`과 `evidence_ids`, `unclear`는 `reason`) 또는 `omitted`(`triage_item_rejected`·`triage_item_omitted`·`triage_answer_missing`)를 가진다.
+- `triage_groups`는 보낸 묶음마다 다음을 가진다.
+  - `id`(`g1`~`g64`), `observation_ids`(최대 256), `context_evidence_ids`, 선택 `cross_tool`
+  - `classification` 또는 `omitted`. `classification`은 `problem`이면 `candidate_id`, `harmless`면 `reason`과 `evidence_ids`, `unclear`면 `reason`을 가진다. `omitted`는 `triage_item_rejected`·`triage_item_omitted`·`triage_answer_missing`이다.
   - 관찰은 묶음 하나에만 들고 보낸 모든 관찰이 묶음에 든다.
   - 요청의 묶음 하나가 부분 답을 받았으면 부분마다 묶음 하나가 저장된다(부분의 관찰·`cross_tool`·문제 후보, `id`는 저장 순서대로 `g1`부터).
     - 그래서 기록의 묶음은 요청의 묶음보다 많을 수 있고 `id`가 요청의 `id`와 같다고 가정하지 않는다.
@@ -3573,12 +3581,19 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 ### schema 0.9(단서와 후속 조사)
 
-- 단서를 받은 조사 기록(전체·slot)과 모든 [단서 후속 조사](#단서-후속-조사) 기록(stage `leads`)이 쓴다. 0.7에 조사 기록의 `lead_limit`·`leads`와 후속 조사 기록의 `lead_followup`을 더한 것이다. 계약 probe와 HTTP 근거 읽기는 0.7과 같이 실리고, 보고서의 문서 대조·관련 흐름·강점·도구 진단 분류·slot 장부가 0.7 기록과 같이 읽는다(`TestLeadOfferedRecordsFeedTheReportSections`).
+- 단서를 받은 조사 기록(전체·slot)과 모든 [단서 후속 조사](#단서-후속-조사) 기록(stage `leads`)이 쓴다. 0.7에 조사 기록의 `lead_limit`·`leads`와 후속 조사 기록의 `lead_followup`을 더한 것이다.
+- 계약 probe와 HTTP 근거 읽기는 0.7과 같이 실린다. 보고서의 문서 대조·관련 흐름·강점·도구 진단 분류·slot 장부가 0.7 기록과 같이 읽는다(`TestLeadOfferedRecordsFeedTheReportSections`).
 - 조사 기록의 `lead_limit`(3)는 요청이 단서를 받았다는 뜻이고 남긴 단서가 없어도 있다.
   - `leads[]`는 모델의 `id`(`lead_N`), `need`, `symbol`, `evidence_id`(그 기록의 근거), `suspicion`, `candidate_id`(필수)와 플랫폼의 `resolution`(`resolved`·`unresolved`)을 가진다.
-  - 찾았으면 `targets`(최대 3개: `id`·`path`·`sha256`·`start_line`·`end_line`·`kind`·`origin`·선택 `symbol`, 선언 전체가 아닌 정의 창이면 `partial`), 못 찾았으면 `reason`이고 `lead_already_in_request`이면 그 발췌의 `in_request_evidence_ids`도 있다.
+  - 찾았으면 `targets`를 가진다. 최대 3개이고 항목은 `id`·`path`·`sha256`·`start_line`·`end_line`·`kind`·`origin`·선택 `symbol`이다. 선언 전체가 아닌 정의 창이면 `partial`이다.
+  - 못 찾았으면 `reason`을 가진다. `lead_already_in_request`이면 그 발췌의 `in_request_evidence_ids`도 있다.
     - 찾은 위치는 조사 기록의 근거가 아니다(그 요청이 보내지 않았다).
-- 후속 조사 기록(`review.leads`, `review.leads.sNNN`, slot이면 `slice`)의 `lead_followup`은 `leads`(보낸 단서 ID), `sent_evidence_ids`(요청이 보낸 발췌), `new_evidence_ids`(그중 찾은 발췌), `partial_evidence_ids`(그중 부분 발췌), `new_lines`(찾은 발췌의 줄 중 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수), `dispositions`(최종 후보마다 `candidate_id`·`final_id`·`disposition`·`lead`, 반박이면 `reason`·`evidence_ids`)다.
+- 후속 조사 기록(`review.leads`, `review.leads.sNNN`, slot이면 `slice`)의 `lead_followup`은 다음을 담는다.
+  - `leads`: 보낸 단서 ID
+  - `sent_evidence_ids`: 요청이 보낸 발췌
+  - `new_evidence_ids`: 그중 찾은 발췌. `partial_evidence_ids`: 그중 부분 발췌
+  - `new_lines`: 찾은 발췌의 줄 중 조사 기록의 발췌에 없던 줄을 파일마다 한 번 센 수
+  - `dispositions`: 최종 후보마다 `candidate_id`·`final_id`·`disposition`·`lead`, 반박이면 `reason`·`evidence_ids`
   - 상류는 같은 조사 기록이고 slot이면 `review.scope`도 있다.
   - 기록 검사(`record.LeadFollowupMatches`)가 조사 기록의 후보·단서와 처리, 근거의 범위를 대조한다.
   - 반박한 후보는 원래 후보 그대로 최종 후보에 남고, 고친 후보와 더한 후보는 조사 후보와 같은 형식이다.
@@ -3596,20 +3611,28 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 - 필수 검토 역할은 계획된 `review.*` task의 `required_for_verdict`로 정한다.
   - 하나 이상이고 모두 수락됐을 때만 `ai_review: performed`, 하나도 없으면 `not_performed`다.
-  - 생성기 39부터 검토 task가 모두 모델 없음(`model_not_configured`)·소스 미승인(`model_source_not_approved`)과 그 결과의 생략으로 끝난 실행은 `not_requested`이고, 그 검토 task는 필수 작업으로 세지 않는다([AI 검토 상태](REPORT.md#ai-검토-상태), A181).
+  - 생성기 39부터 다음 실행은 `not_requested`이고, 그 검토 task는 필수 작업으로 세지 않는다([AI 검토 상태](REPORT.md#ai-검토-상태), A181).
+    - 검토 task가 모두 모델 없음(`model_not_configured`)·소스 미승인(`model_source_not_approved`)과 그 결과의 생략으로 끝난 실행이다.
   - 생성기 21부터 일부 후보만 판정하고 실패한 verify task(`review_output_incomplete`, `review_input_incomplete`, 전체와 slice)는 결과가 `accepted_incomplete`다.
     - 계보 검사를 통과한 수락 기록의 판정을 발견에 싣고 판정하지 못한 후보만 사유와 함께 `unreviewed`로 둔다.
     - 이 결과는 수락으로 센다.
     - task는 실패로 남으므로 보고서는 `partial`이고 `review_verification_incomplete` 한계와 분석 공백 `role_accepted_incomplete`가 남는다(A59).
 - 형식 복구 뒤 뺀 항목은 분석 공백(`review_candidate_omitted`·`interpretation_items_omitted`는 코드 분석, `document_items_omitted`는 문서 분석, `environment_notes_omitted`는 환경 분석)으로 보인다. 후보나 가설을 뺀 보고서는 `no_actionable_findings` 대신 `inconclusive`다. 필수가 아닌 역할은 `coverage.ai_review.optional_tasks`에 결과와 사유를 적고 수행으로 세지 않는다. 검토 task가 없는 계획은 필수 역할이 없다.
 - `coverage.review_calls`는 호출마다 `pack_id`·`pack_version`과 호출이 든 task(`task_key`)를 싣는다. 최대 2,013개다. `llm_exposed_files`는 slice 기록이 보낸 경로도 센다.
-- 앞 단계·탐색·도구 산출물의 SHA-256, 관찰 ID, verify 후보와 앞 단계 후보가 맞지 않으면 그 단계를 `review_lineage_mismatch:<task>`로 제외한다. 제외한 기록의 내용(후보·판정·근거)은 쓰지 않지만, 생성기 30부터 그 기록의 호출은 그 task 이름으로 호출 목록·직접 읽기 수·요청 바이트에 남고 노출 파일 수는 모름이 된다([보고서](REPORT.md#ai-검토-상태), A102). verify 근거 중 앞 단계와 ID가 같은 발췌는 앞 단계 항목 그대로여야 한다([인용](#인용)). 같은 발췌가 앞 단계마다 다른 출처 표시(`context`·`observation`)로 올 수 있으므로 어느 한 항목과 같으면 받는다.
+- 앞 단계·탐색·도구 산출물의 SHA-256, 관찰 ID, verify 후보와 앞 단계 후보가 맞지 않으면 그 단계를 `review_lineage_mismatch:<task>`로 제외한다.
+  - 제외한 기록의 내용(후보·판정·근거)은 쓰지 않는다.
+  - 생성기 30부터 그 기록의 호출은 그 task 이름으로 호출 목록·직접 읽기 수·요청 바이트에 남고 노출 파일 수는 모름이 된다([보고서](REPORT.md#ai-검토-상태), A102).
+  - verify 근거 중 앞 단계와 ID가 같은 발췌는 앞 단계 항목 그대로여야 한다([인용](#인용)). 같은 발췌가 앞 단계마다 다른 출처 표시(`context`·`observation`)로 올 수 있으므로 어느 한 항목과 같으면 받는다.
 - 생성기 22부터 분류 slot의 문제 후보는 발견 `review_tNNN_triage_N`이 되고 그 slot의 검증 판정을 싣는다. 지지된 후보는 먼저 확인할 항목에 든다. 코드 검토 절의 `diagnostic_triage`는 분류 결과와 수(대상 진단, 분류한 진단, 해석 후보가 다룬 진단)를 보고서 자신의 관찰과 발견에서 센다([보고서](REPORT.md#도구-진단-분류)).
 - 생성기 25부터 배포 코드가 아닌 경로의 도구 진단에 대한 해석 가설은 발견에 한계 `hypothesis_not_shipped`를 갖고 먼저 확인할 항목·미확정 후보·우선순위가 아니라 예제·시험 경로 항목 목록에 실린다([배포 코드가 검토 대상](#검토-대상은-배포-코드다), [A65](DECISIONS.md)).
 - 생성기 27부터 직접 읽기 호출의 `review_calls[]`는 `turns`·`tool_calls`(수)·`tool_calls_sha256`을 싣고, 코드 분석 절의 `exploration`이 역할별·실행 전체의 읽기 요청·제공·거절과 요청으로 읽은 줄을 센다. 직접 읽기로 읽거나 검색한 파일은 `llm_exposed_files`에 들고, 장부의 보낸 파일·줄은 계획된 발췌만 센다([보고서](REPORT.md#모델-직접-읽기)).
 - 생성기 26부터 단서 후속 조사가 계획된 보고서의 코드 분석 절은 `lead_followups`를 싣는다. 수락된 후속 조사 기록의 최종 후보가 그 조사의 발견이 되고 같은 조사의 verify 판정을 싣는다([단서 후속 조사](#단서-후속-조사)).
-- 생성기 32부터 전체 조사와 모듈 묶음 조사(또는 두 묶음)가 같은 결함을 적은 조사 발견은 보고서가 하나로 합친다. 각 verify는 자기 범위의 후보만 보므로 두 범위가 같은 코드를 읽으면(직접 읽기에서 잦다) 같은 결함이 둘 다 판정된다. 합치는 판단은 두 후보가 자기 줄 범위로 좁혀 인용한 코드 줄(`origin: cited`, 한 줄 발췌 포함)의 겹침·범주·검증 상태·판정만 쓰고, 플랫폼이 보낸 창을 통째로 인용한 것은 세지 않는다. 합친 발견은 자기 문장·근거·식별과 함께 남는 발견의 `merged_findings`에 따로 남고, 남는 발견의 근거는 자기 verify의 것 그대로다. 검토 기록과 모델 요청은 바뀌지 않는다([보고서](REPORT.md#같은-결함의-검토-결과-합치기), [A108](DECISIONS.md)).
-- 생성기 33부터 PR 보고서는 검토 기록의 `change_context`를 모아 `pull_request.change`(변경 범위)를 싣고, 발견마다 변경과의 관계(`change_relation`)를 플랫폼이 위치로 정한다. 지운 줄 근거는 스냅샷 위치가 없는 `removed` 근거다([보고서](REPORT.md#변경-범위), [PR 변경 내용](#pr-변경-내용)).
+- 생성기 32부터 전체 조사와 모듈 묶음 조사(또는 두 묶음)가 같은 결함을 적은 조사 발견은 보고서가 하나로 합친다([보고서](REPORT.md#같은-결함의-검토-결과-합치기), [A108](DECISIONS.md)).
+  - 각 verify는 자기 범위의 후보만 본다. 그래서 두 범위가 같은 코드를 읽으면(직접 읽기에서 잦다) 같은 결함이 둘 다 판정된다.
+  - 합치는 판단은 두 후보가 자기 줄 범위로 좁혀 인용한 코드 줄(`origin: cited`, 한 줄 발췌 포함)의 겹침·범주·검증 상태·판정만 쓴다. 플랫폼이 보낸 창을 통째로 인용한 것은 세지 않는다.
+  - 합친 발견은 자기 문장·근거·식별과 함께 남는 발견의 `merged_findings`에 따로 남는다. 남는 발견의 근거는 자기 verify의 것 그대로다.
+  - 검토 기록과 모델 요청은 바뀌지 않는다.
+- 생성기 33부터 PR 보고서는 검토 기록의 `change_context`를 모아 `pull_request.change`(변경 범위)를 싣는다. 발견마다 변경과의 관계(`change_relation`)를 플랫폼이 위치로 정한다. 지운 줄 근거는 스냅샷 위치가 없는 `removed` 근거다([보고서](REPORT.md#변경-범위), [PR 변경 내용](#pr-변경-내용)).
 - 모델이 서술한 숫자를 run 상태나 통계로 쓰지 않는다. 도구 관찰과 모델 후보는 서로 다른 산출물이다.
 
 ## 시험
@@ -3627,7 +3650,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 - overview는 문서 계약이나 도구 진단에 관련된 줄과 모듈의 파일 전체 또는 선언 단위를 발췌한다. 후속 검토는 아직 전송하지 않은 줄을 다루며 호출·요청·slot 상한이 남은 줄을 결정한다.
 - 직접 읽기를 끈 모델은 도구를 쓰지 않는다. 요청에 없는 파일을 직접 열거나 검색하지 못하므로 한 요청의 단위 밖에 있는 호출 관계는 verify 확장, slice, 단서 후속 조사로만 보인다.
-- 탐색은 OpenAI·Anthropic 키 파일 종류에서만 확인했다. 실제 공급자가 도구 단계를 어떻게 쓰는지, 탐색이 후보의 정확도나 비용을 어떻게 바꾸는지는 유료 실행 없이 측정하지 않았다. 도구 단계의 공급자 비용은 바이트 예산으로만 묶이고 미리 계산되지 않는다.
+- 도구 단계의 공급자 비용은 바이트 예산으로만 묶이고 미리 계산되지 않는다.
 - 검색 결과에는 근거 ID가 없다. 인용하려면 그 줄을 읽어야 하므로 도구 호출이 하나 더 든다.
 - PR 분석의 탐색은 바뀐 파일만 읽는다. 바뀌지 않은 호출부나 정의는 탐색으로도 보이지 않는다(단서의 `lead_outside_change`와 같은 경계).
 - 탐색은 보조 경로(시험·예제 등)의 파일도 읽는다. 검토 대상 판단은 [배포 코드](#검토-대상은-배포-코드다) 규칙이 후보 단계에서 한다.
@@ -3651,18 +3674,24 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 - 찾은 창은 조사 요청이 보낸 줄을 빼고 보낸다(호출부 창, Go 호출자 확장 창, 부분 정의 창). 후속 조사는 원래 후보와 단서가 인용한 줄만 다시 보내므로, 뺀 줄은 그 요청에 없을 수 있다.
 - 호출부 창은 부르는 줄과 앞뒤 세 줄 가운데 조사 요청에 없던 줄이다. 후속 조사의 모델은 그 창만 보고 반박할 수 있어 창 밖의 앞쪽 검사를 놓칠 수 있다. verify가 그 창을 감싼 선언을 함께 받지만, 선언이 한 단위(요청 예산의 단위 크기)를 넘으면 받지 못하고 창만으로 판단한다. 정의의 선언 전체 창은 겹치면 쓰지 않는다.
 - Python·JavaScript 정의의 선언 끝은 구문 분석이 아니라 토큰의 중괄호(Python은 다음 모듈 수준 문장)로 정한다.
-- 후속 조사는 뒤 작업 전부의 최악을 남길 때만 입장하므로, 상한이 그 최악을 덮지 못하는 큰 프로젝트에서는 실행되지 않는다([승인 측정](#후속-조사-승인-측정)).
-- 선언 경계 판별은 Go 외 언어에서 구문 분석이 아니다. 매크로·전처리·비정형 들여쓰기에서는 경계가 덜 정확할 수 있다. C/C++ 전처리 분기는 첫 분기의 깊이를 따르므로, 분기마다 중괄호 균형이 다르고 대안 관계도 아닌 코드는 경계를 잃을 수 있다. JavaScript 정규식 리터럴은 앞 문자로 짐작하므로 `)` 뒤의 정규식(`if (x) /re/.test(s)`)은 나눗셈으로 읽는다.
-- 보고서 검증기는 schema 0.7 조사 기록이 HTTP 코드와 테스트를 함께 읽었는지(`workflow_reading`) 보고서 본문만으로 알 수 없다. 0.6 기록은 그 읽기가 있을 때만 쓰였으므로 decoder 이름이 증거였지만, 0.7은 모든 역할이 쓴다. 단서를 받은 조사의 0.9 기록도 같다. 그래서 문서 대조의 관련 흐름은 0.6·0.7·0.9 조사 산출물이 수락되었고 세 인용(호출 코드, 변경 코드, 테스트)이 같은 범위의 Go 근거일 때 받는다. 웹 화면과 보고서 schema도 이 세 decoder를 받는다. 보고서 생성기는 기록의 `workflow_reading`이 있을 때만 관련 흐름을 만들고 문서 기록과 대조한다([보고서 연결](#보고서-연결)).
+- 후속 조사는 상한의 몫 안에서만 입장한다. 상한 15·16회에는 몫이 없고, 몫을 다 쓰면 남은 후속 조사는 `leads_not_admitted`로 끝난다([후속 조사 계획과 호출 상한](#후속-조사-계획과-호출-상한)). [승인 측정](#후속-조사-승인-측정)은 이전 입장 규칙으로 잰 것이다.
+- 선언 경계 판별은 Go 외 언어에서 구문 분석이 아니다. 매크로·전처리·비정형 들여쓰기에서는 경계가 덜 정확할 수 있다.
+  - C/C++ 전처리 분기는 첫 분기의 깊이를 따른다. 분기마다 중괄호 균형이 다르고 대안 관계도 아닌 코드는 경계를 잃을 수 있다.
+  - JavaScript 정규식 리터럴은 앞 문자로 짐작한다. 그래서 `)` 뒤의 정규식(`if (x) /re/.test(s)`)은 나눗셈으로 읽는다.
+- 보고서 검증기는 schema 0.7 조사 기록이 HTTP 코드와 테스트를 함께 읽었는지(`workflow_reading`) 보고서 본문만으로 알 수 없다.
+  - 0.6 기록은 그 읽기가 있을 때만 쓰였으므로 decoder 이름이 증거였다. 0.7은 모든 역할이 쓴다. 단서를 받은 조사의 0.9 기록도 같다.
+  - 그래서 문서 대조의 관련 흐름은 0.6·0.7·0.9 조사 산출물이 수락되었고 세 인용(호출 코드, 변경 코드, 테스트)이 같은 범위의 Go 근거일 때 받는다.
+  - 웹 화면과 보고서 schema도 이 세 decoder를 받는다.
+  - 보고서 생성기는 기록의 `workflow_reading`이 있을 때만 관련 흐름을 만들고 문서 기록과 대조한다([보고서 연결](#보고서-연결)).
 - 보고서의 표시용 발췌는 인용의 첫 50줄·1,800바이트까지다. 80줄까지의 인용은 근거 범위 전체가 기록에 남지만 화면에는 앞부분만 보인다([보고서](REPORT.md)).
-- 큰 요청 예산의 실제 모델 품질·지연 시간·비용은 측정하지 않았다. 제한시간 600초와 기본 예산은 추정이며 실제 호출을 보고 다시 정한다(A58).
+- 제한시간 600초와 기본 요청 예산은 추정값이다(A58).
 - 동적 디스패치와 실제 빌드·런타임 구성이 결정하는 호출은 제공된 발췌와 실행 기록으로 판단한다. 정적으로 연결한 지원 범위는 [파일 사이의 호출 근거](#파일-사이의-호출-근거)에 있다.
 - 실행·재현 주장 거부와 민감값 패턴은 정규식이다. 다른 표현을 모두 잡지 못한다.
 - 미완료가 사라진다는 보장은 없다. 끝내 검증되지 않은 후보는 `unreviewed`로 격리하고 task는 실패한다.
 - 범위 없는 긴 발췌를 반대 근거로 인용한 verify 판정은 복구 뒤 그 후보가 인용한 범위로 정리된다(`citation_range_from_candidate`). 그 범위가 반박하는 줄을 담는다는 보장은 없다. 판정과 인용은 그대로 보이고 한계 코드가 정리했다는 사실을 밝힌다. 그 범위가 없으면 발췌 전체(`citation_range_unspecified`)라 위치가 덜 정확하다.
-- 분류는 코드 단위다. 한 코드가 여러 원인을 묶으면(예: `text_invalid`는 서술 한도와 민감값 패턴) 같은 처리를 받는다. 형식 정리의 실제 모델 응답 빈도와 정리한 항목의 품질은 측정하지 않았다.
+- 분류는 코드 단위다. 한 코드가 여러 원인을 묶으면(예: `text_invalid`는 서술 한도와 민감값 패턴) 같은 처리를 받는다.
 - 형식 오류로 항목을 모두 빼면 environment·interpret는 항목이 하나 이상이어야 하므로 응답을 거부하고 그 역할이 실패한다. 두 역할은 필수가 아니어서 AI 검토 상태는 바뀌지 않지만, 해석 가설은 검증으로 이어지지 않는다.
 - 역할 계약 문자열의 인용 예시(`ev_5f0c2a9e1b7d4c3a8e6f2b10:120-134`)는 요청에 없는 ID다. 모델이 예시를 그대로 옮기면 무결성 오류(`evidence_id_unknown`)다.
 - `roleRules`는 "근거·관찰 ID"를 인용하라고 하고 verify 계약은 "근거 ID"만 말한다. 이 어긋남은 구조(관찰 ID 처리 규칙)로 막았고, 문구 정리는 다음 지침 개정에서 독립 작성자가 판단한다.
-- 배포 코드가 아닌 경로의 후보와 `unclear` 답의 정의 확인은 경로 규칙과 Go 선언 색인이 정확한 만큼만 잡는다. 실제 모델이 `path_class`를 따라 시험 코드의 후보를 줄이는지, `missing`을 정확히 적는지, 부분 답을 쓰는지는 측정하지 않았다. 부분 답은 묶음당 출력 1,024 토큰이라는 가정을 넘길 수 있다(잘린 답은 `output_not_json` 재시도가 받는다).
+- 배포 코드가 아닌 경로의 후보와 `unclear` 답의 정의 확인은 경로 규칙과 Go 선언 색인이 정확한 만큼만 잡는다. 부분 답은 묶음당 출력 1,024 토큰이라는 가정을 넘길 수 있다(잘린 답은 `output_not_json` 재시도가 받는다).
 - 모델의 자신감과 서술은 측정된 정확도가 아니다. 품질은 [평가](EVALUATION.md)의 판정과 지표로만 말한다.
