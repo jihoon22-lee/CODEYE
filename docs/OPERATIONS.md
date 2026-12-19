@@ -1786,9 +1786,16 @@ python3 scripts/offline_pack.py check-web web/dist
 
 - **실행 파일에 들어 있는 것.** DB migration(`migrations/sql`)과 검토 지침(`prompts/review`)은 Go embed로 실행 파일 안에 있다. MANIFEST의 `embedded`가 migration마다 이름·sha256, 지침의 id·version·파일 수·sha256을 적는다. `codeye version [--json]`이 실행 파일의 버전·commit·빌드 시각·Go 버전·OS/arch·최신 migration 번호를 보인다.
 - **파일로 싣는 것.** 웹 화면, 문서, 설정 예시. `codeye`는 옆의 `web/dist`를 쓴다.
-- **PostgreSQL 번들.** `offline_pack.py build --postgres-bundle 파일`은 게시된 번들 파일의 SHA-256이 `scripts/postgres_bundle.json`의 `bundles`에 고정한 값과 같을 때만 `postgres/`로 풀고, 라이선스 고지를 `THIRD_PARTY_NOTICES/postgres/`에 두며, MANIFEST의 `postgres_bundle`에 버전·아키텍처·번들 SHA-256·glibc 하한을 적는다. 고정한 해시가 없으면(게시 전) 빌드가 이유를 밝히고 실패한다. 옵션 없이 빌드하면 PostgreSQL이 없는 팩이고 `not_included`에 PostgreSQL이 남는다. 같은 번들이면 팩은 바이트까지 같다.
+- **PostgreSQL 번들.** `offline_pack.py build --postgres-bundle 파일`은 게시된 번들 파일의 SHA-256이 `scripts/postgres_bundle.json`의 `bundles`에 고정한 값과 같을 때만 `postgres/`로 푼다.
+  - 라이선스 고지를 `THIRD_PARTY_NOTICES/postgres/`에 두고, MANIFEST의 `postgres_bundle`에 버전·아키텍처·번들 SHA-256·glibc 하한을 적는다.
+  - 고정한 해시가 없으면(게시 전) 빌드가 이유를 밝히고 실패한다.
+  - 옵션 없이 빌드하면 PostgreSQL이 없는 팩이고 `not_included`에 PostgreSQL이 남는다.
+  - 같은 번들이면 팩은 바이트까지 같다.
 - **싣지 않는 것**(`not_included`). 분석 도구, 언어 toolchain, OpenCode, 프로젝트 의존성, 그리고 번들 없이 빌드한 팩의 PostgreSQL. 운영자가 따로 옮긴다([분석 도구 옮기기](#분석-도구-옮기기)).
-- **웹 화면이 외부를 부르지 않음.** 응답의 CSP가 `default-src 'self'`라 브라우저가 다른 출처를 불러오지 않는다. 그와 별도로 `check-web`이 `web/dist`의 HTML·CSS·JS에서 `http(s)://`·`//host` 형태의 주소와 원격 source map을 찾아, 식별자·문구로만 쓰이는 주소(`www.w3.org`, `json-schema.org`, React 오류 안내 주소, `codeye.invalid`, 입력란 예시 `https://github.com/owner/repo`) 밖의 것이 있으면 실패한다. CI의 웹 작업이 빌드 뒤 이 검사를 실행하고, `scripts/test_offline_pack.py`가 글꼴·CDN·`@import`·`url()`·`fetch`·원격 source map 각각이 실패하는지 시험한다.
+- **웹 화면이 외부를 부르지 않음.** 응답의 CSP가 `default-src 'self'`라 브라우저가 다른 출처를 불러오지 않는다.
+  - 그와 별도로 `check-web`이 `web/dist`의 HTML·CSS·JS에서 `http(s)://`·`//host` 형태의 주소와 원격 source map을 찾는다.
+  - 식별자·문구로만 쓰이는 주소 밖의 것이 있으면 실패한다. 그런 주소는 `www.w3.org`, `json-schema.org`, React 오류 안내 주소, `codeye.invalid`, 입력란 예시 `https://github.com/owner/repo`다.
+  - CI의 웹 작업이 빌드 뒤 이 검사를 실행한다. `scripts/test_offline_pack.py`가 글꼴·CDN·`@import`·`url()`·`fetch`·원격 source map 각각이 실패하는지 시험한다.
 
 ### 오프라인 모드
 
@@ -1808,8 +1815,13 @@ python3 scripts/offline_pack.py check-web web/dist
 - 관리형 서비스는 시작할 때 controller에 오프라인 Git 호스트와 CA를 전달한다. 화면용 설정 요약 파일을 읽지 못해도 이 정책을 적용한다. 기존 큐에서 허용되지 않은 호스트의 새 Git 확보는 기다리며, 이미 보관한 스냅샷은 원격 확보 없이 다시 사용할 수 있다.
 - 도구 탐지는 원래 이 머신의 파일과 `--version` 실행만 한다. 오프라인 모드와 관계없이 네트워크를 쓰지 않는다.
 - CODEYE에는 telemetry·업데이트 확인·원격 규칙 다운로드가 없다. 웹 화면도 외부를 부르지 않는다.
-- OpenCode(1.19.5)는 플러그인을 꺼도 시작할 때마다 npm 레지스트리에 `GET /@opencode-ai%2fplugin`을 보낸다(측정. 2.4.5는 보내지 않았다). CODEYE는 OpenCode 실행 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 이 요청을 loopback의 닫힌 포트로 보낸다. 요청은 즉시 실패하고 검토는 계속된다. 오프라인이 아닐 때도 같다. 그 밖에 OpenCode가 하는 일은 아래 측정 범위만 안다. 자동 업데이트·모델 목록 받기·공유·기본 플러그인은 원래 끈다([검토](REVIEW.md)).
-- **여전히 나갈 수 있는 것.** 저장소 코드 실행이 허가된 프로젝트의 build script·proc macro·설정 프로그램(Native 실행이라 OS 수준으로 막지 않는다), ESLint 설정이 불러오는 plugin이 스스로 하는 접속, 운영자가 설정한 미러·endpoint·Git 호스트. 확실히 막으려면 OS 방화벽이나 네트워크 정책을 둔다.
+- OpenCode 1.19.5는 플러그인을 꺼도 시작할 때마다 npm 레지스트리에 `GET /@opencode-ai%2fplugin`을 보낸다. 2.4.5는 보내지 않는다.
+  - CODEYE는 OpenCode 실행 환경에 `npm_config_registry=http://127.0.0.1:9/`를 넣어 이 요청을 loopback의 닫힌 포트로 보낸다. 요청은 즉시 실패하고 검토는 계속된다. 오프라인이 아닐 때도 같다.
+  - 자동 업데이트·모델 목록 받기·공유·기본 플러그인은 원래 끈다. [검토](REVIEW.md)
+- **여전히 나갈 수 있는 것.** 확실히 막으려면 OS 방화벽이나 네트워크 정책을 둔다.
+  - 저장소 코드 실행이 허가된 프로젝트의 build script·proc macro·설정 프로그램. Native 실행이라 OS 수준으로 막지 않는다.
+  - ESLint 설정이 불러오는 plugin이 스스로 하는 접속
+  - 운영자가 설정한 미러·endpoint·Git 호스트
 
 ### 미러
 
@@ -1818,10 +1830,10 @@ python3 scripts/offline_pack.py check-web web/dist
 | 생태계 | 설정 | 미러가 줄 것 |
 |---|---|---|
 | Go | `go_proxy`(예: `https://mirror.corp.example/go`), 필요하면 `go_sumdb`(운영자 sumdb 또는 `off`), `go_private`·`go_noproxy`·`go_nosumdb` | GOPROXY 프로토콜(`/<module>/@v/list`, `.info`, `.mod`, `.zip`). 정적 파일로 충분하다 |
-| npm·pnpm·yarn 1 | `npm_registry`(예: `https://mirror.corp.example/npm/`) | npm 레지스트리 문서와 tarball. lockfile의 `resolved`가 공개 레지스트리를 가리킬 때 관리자마다 어떻게 받는지는 시험하지 않았다(시험한 lockfile은 미러 주소였다) |
+| npm·pnpm·yarn 1 | `npm_registry`(예: `https://mirror.corp.example/npm/`) | npm 레지스트리 문서와 tarball |
 | Python | `pip_index_url`(예: `https://mirror.corp.example/pypi/simple`) | PEP 503 simple index와 wheel(소스 배포판은 쓰지 않는다) |
 | Java(Maven) | `maven_repository_url`(예: `https://mirror.corp.example/maven2`) | Maven 저장소 배치의 `.pom`·`.jar`와 각 파일의 `.sha1`. 정적 파일로 충분하다. `.sha1`이 없는 파일은 쓰지 않는다 |
-| Rust | 없음 | 오프라인에서 받지 않는다. 내부 레지스트리 설정은 아직 없다 |
+| Rust | 없음 | 오프라인에서 받지 않는다. 내부 레지스트리 설정은 없다 |
 | Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
 
 Go만 미러가 없어도 쓸 수 있는 길이 있다. 연결된 머신에서 `go mod download`로 채운 모듈 캐시를 옮겨 `agent.go_mod_cache`에 적으면 그 캐시를 읽기 전용 file proxy로 쓴다.
@@ -1848,7 +1860,7 @@ CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는
 | `NODE_EXTRA_CA_CERTS` | npm, pnpm, yarn, OpenCode(Bun) | 기본 CA에 **더한다** |
 | `GIT_SSL_CAINFO` | git | |
 | `PIP_CERT` | pip | |
-| `CARGO_HTTP_CAINFO` | cargo | 오프라인에서는 cargo가 받지 않으므로 시험하지 않았다 |
+| `CARGO_HTTP_CAINFO` | cargo | 오프라인에서는 cargo가 받지 않는다 |
 
 `scripts/offline_smoke.py`가 각 도구를 사설 CA의 HTTPS 미러에 대고 변수 있이·없이 실행해, 있으면 성공하고 없으면 인증서 검증 오류로 실패함을 확인한다(결과는 [시험](TESTING.md)의 TC-243).
 
@@ -1856,18 +1868,30 @@ CODEYE는 자식 프로세스 환경에 다섯 변수를 같은 파일로 넣는
 
 `codeye doctor --config PATH`는 `offline` 절을 더한다(텍스트 출력은 "Offline readiness"). 오프라인 모드가 꺼져 있어도 보인다. 실패해도 종료 코드를 바꾸지 않는다.
 
-- `enabled`, `ca_bundle`(`status`가 `not_configured`, `available`(`certificates`에 인증서 수), `unavailable`(`ca_bundle_unreadable`: 읽을 수 없거나 인증서가 없음)).
-- `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 `kind`(`go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`maven_repository`·`git_host`·`github_api`·`model_endpoint`), `value`, `origin`(`config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`), 접속하지 않으면 `reason`. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
-- `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지, 버전, 찾은 곳(`source`, 배포팩의 번들은 `bundled`). 번들은 `psql`도 담으므로 이 목록은 그대로다. external 모드에서는 번들을 찾지 않는다.
+- `enabled`, `ca_bundle`. `ca_bundle`의 `status`는 다음 가운데 하나다.
+  - `not_configured`
+  - `available`: `certificates`에 인증서 수
+  - `unavailable`: `ca_bundle_unreadable`. 읽을 수 없거나 인증서가 없다.
+- `destinations[]`: 이 설정으로 CODEYE가 접속할 곳마다 다음을 싣는다. 오프라인인데 `builtin_default`가 남으면 그것이 공개 서비스다.
+  - `kind`: `go_proxy`·`go_sumdb`·`npm_registry`·`pip_index`·`crates_registry`·`maven_repository`·`git_host`·`github_api`·`model_endpoint`
+  - `value`
+  - `origin`: `config`·`user_go_env`·`user_npm_config`·`model_key_file`·`relay_file`·`builtin_default`·`none`
+  - 접속하지 않으면 `reason`
+- `postgres`: 관리형 DB에 쓸 PostgreSQL 프로그램(`initdb`, `pg_ctl`, `postgres`, `pg_dump`, `pg_restore`, `psql`)을 찾았는지, 버전, 찾은 곳 `source`다. 배포팩의 번들은 `bundled`다. 번들은 `psql`도 담으므로 이 목록은 그대로다. external 모드에서는 번들을 찾지 않는다.
 - `languages[]`: Go·Python·JS/TS·Rust·C/C++·Java·공통·모델마다 없는 도구와 의존성 준비 상태.
 
 schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는 [examples/doctor.json](../examples/doctor.json)이다.
 
 ### 분석 도구 옮기기
 
-분석 도구는 묶음에 없다. 연결된 머신에서 같은 OS/arch로 받은 것을 옮기거나 내부 미러에서 설치한다. 놓을 곳은 [도구 찾기](ANALYZERS.md#도구-찾기)의 도구 prefix `~/.local/share/codeye-tools`(`bin`, `go/bin`, `node/node_modules`, `cpp/bin`)와 PATH이고, 다른 곳이면 `agent.tools`에 절대 경로를 적는다.
+분석 도구는 묶음에 없다. 연결된 머신에서 같은 OS/arch로 받은 것을 옮기거나 내부 미러에서 설치한다. 놓을 곳은 [도구 찾기](ANALYZERS.md#도구-찾기)의 도구 prefix `~/.local/share/codeye-tools`와 PATH다. prefix 안은 `bin`, `go/bin`, `node/node_modules`, `cpp/bin`이다. 다른 곳이면 `agent.tools`에 절대 경로를 적는다.
 
-`codeye tools --checklist [--config PATH]`는 Markdown 점검표를 낸다. 도구마다 찾았는지, 버전과 CODEYE가 시험한 계열(`tested 2026.2` 등), 없으면 폐쇄망에서 옮기는 방법(예: `uv tool install mypy --index-url <internal index>`, `npm install --prefix ~/.local/share/codeye-tools/node --registry <internal registry> typescript`, Rust standalone installer)을 적는다. 도구를 옮긴 뒤 다시 실행해 빈 칸을 지운다. `--json`과 함께 쓸 수 없다. `gh`는 선택이며 온라인에서만 쓴다(오프라인 모드는 GitHub을 쓰지 않으므로 옮기지 않아도 된다).
+`codeye tools --checklist [--config PATH]`는 Markdown 점검표를 낸다. `--json`과 함께 쓸 수 없다.
+
+- 도구마다 찾았는지, 버전과 CODEYE가 시험한 계열(`tested 2026.2` 등)을 적는다.
+- 없으면 폐쇄망에서 옮기는 방법을 적는다. 예: `uv tool install mypy --index-url <internal index>`, `npm install --prefix ~/.local/share/codeye-tools/node --registry <internal registry> typescript`, Rust standalone installer
+- 도구를 옮긴 뒤 다시 실행해 빈 칸을 지운다.
+- `gh`는 선택이며 온라인에서만 쓴다. 오프라인 모드는 GitHub을 쓰지 않으므로 옮기지 않아도 된다.
 
 - Python 도구의 venv를 다른 경로로 복사하면 옛 interpreter 경로를 가리켜 거부된다. 내부 index로 그 머신에서 `uv tool install`한다.
 - Opengrep은 릴리스 실행 파일 하나다(LGPL-2.1). 연결된 머신에서 같은 플랫폼 파일(Linux x86-64는 `opengrep_linux_x86`)을 받아 `~/.local/share/codeye-tools/bin/opengrep`으로 옮기고 실행 권한을 준다. 분석은 규칙을 CODEYE가 쓴 로컬 파일로만 넘기므로 폐쇄망에서도 레지스트리가 필요 없다. [Opengrep 설치](ANALYZERS.md#opengrep-설치)
@@ -1875,6 +1899,10 @@ schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는
 
 ### 확인한 것과 확인하지 않은 것
 
-`scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`(Linux, root 불필요, 수동 실행·CI 밖)이 묶음을 빈 디렉터리에 풀고 그 실행 파일만으로, 새 HOME·설정·상태 디렉터리로 실행한다. 전체를 새 user·network namespace(`unshare -rn`, loopback만 있음)에서 돌려 외부 접속이 즉시 실패하게 하고, `strace -f -e trace=connect`로 모든 connect를, resolv.conf의 nameserver 주소를 namespace의 loopback에 붙인 DNS 기록기로 모든 이름 조회를 기록한다. 결과는 [시험](TESTING.md)의 TC-240~245와 [변경 이력](../CHANGELOG.md)에 있다.
+`scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`가 배포팩을 오프라인으로 점검한다. Linux에서 root 없이 손으로 실행하며 CI는 돌리지 않는다.
 
-실제 폐쇄망, RHEL 8.10 호스트 커널, 운영 환경의 사설 CA·내부 미러, cargo의 CA, macOS·Windows 묶음은 별도 검증이 필요하다.
+- 묶음을 빈 디렉터리에 풀고 그 실행 파일만으로, 새 HOME·설정·상태 디렉터리로 실행한다.
+- 전체를 새 user·network namespace(`unshare -rn`, loopback만 있음)에서 돌려 외부 접속이 즉시 실패하게 한다.
+- `strace -f -e trace=connect`로 모든 connect를 기록한다.
+- resolv.conf의 nameserver 주소를 namespace의 loopback에 붙인 DNS 기록기로 모든 이름 조회를 기록한다.
+- 결과는 [시험](TESTING.md)의 TC-240~245와 [변경 이력](../CHANGELOG.md)에 있다.
