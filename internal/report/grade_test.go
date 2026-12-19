@@ -1128,3 +1128,52 @@ func TestMypyConfigurationOncePerFile(t *testing.T) {
 		t.Errorf("lookups %d, want one per file (20)", len(c.mypy))
 	}
 }
+
+// TC-1596: a diagnostic in a file whose name says it is test support (a
+// fixture or a mock next to product code) is graded test_or_example_code and
+// is not on the default list; the same rule in a product file stays. A
+// revision stored before the rule opens: reading checks reason codes only,
+// build-time validation holds the rule.
+func TestTestSupportNamedFilesAreGradedTestCode(t *testing.T) {
+	obs := []Observation{
+		gradeObs("s1", "go.staticcheck", "staticcheck", "SA4006", "web/src/terminal-view-fixture.ts", 1),
+		gradeObs("s2", "go.staticcheck", "staticcheck", "SA4006", "web/src/terminal-view.ts", 1),
+		gradeObs("s3", "go.staticcheck", "staticcheck", "SA4006", "app/api.mock.py", 1),
+	}
+	var findings []Finding
+	for _, o := range obs {
+		findings = append(findings, Finding{ID: "f" + o.ID, ObservationIDs: []string{o.ID}, Disposition: "open"})
+	}
+	r := Report{Observations: obs, Findings: findings}
+	gradeResults(&r, &toolsettings.Record{Files: []toolsettings.File{}, Unread: []toolsettings.Unread{}})
+	for i, want := range []string{RefTestCode, "", RefTestCode} {
+		if r.Observations[i].Reference != want || r.Findings[i].Reference != want {
+			t.Errorf("%s: observation %q finding %q, want %q", r.Observations[i].Location.Path, r.Observations[i].Reference, r.Findings[i].Reference, want)
+		}
+	}
+	if a := computeAreas(r); a.StaticAnalysis != 1 || a.Reference != 2 || a.ByReason[RefTestCode] != 2 {
+		t.Errorf("areas %+v", *a)
+	}
+
+	stored := exampleReport(t)
+	stored.Observations = slices.Clone(stored.Observations)
+	set := false
+	for i, o := range stored.Observations {
+		if !o.Suppressed && o.Location != nil && o.Reference == "" && o.Tool != "any.gitleaks" && o.Metric == nil {
+			loc := *o.Location
+			loc.Path = "web/src/terminal-view-fixture.ts"
+			stored.Observations[i].Location = &loc
+			set = true
+			break
+		}
+	}
+	if !set {
+		t.Skip("the example has no default-list observation to move")
+	}
+	if err := ValidateStored(stored); err != nil {
+		t.Errorf("a stored revision graded before the rule does not open: %v", err)
+	}
+	if err := ValidateBuilt(stored); err == nil {
+		t.Error("build-time validation accepted a default-list diagnostic in a test-support file")
+	}
+}
