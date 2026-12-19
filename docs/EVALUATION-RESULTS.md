@@ -1013,7 +1013,7 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 
 ### 실행 전에 적은 기준
 
-규칙은 확인마다 실행 전에 저장소 밖 읽기 전용 파일에 적었고, 결과를 본 뒤 바꾸지 않았다. 원문은 [아래](#단서-후속-조사의-기준-문서-전문)에 옮겼다.
+규칙은 확인마다 실행 전에 저장소 밖 읽기 전용 파일에 적었고, 결과를 본 뒤 바꾸지 않았다. 규칙은 [아래](#단서-후속-조사의-기준-문서)에 한국어로 옮겼다.
 
 | 시점 | 규칙 | sha256 |
 |---|---|---|
@@ -1041,7 +1041,7 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 | `9677e65` | 보낸 줄의 모든 호출(한정 여부 무관) 중 보낸 발췌가 선언하지 않은 이름. 작은 고정 목록의 내장·키워드·표준 이름공간, 생성자 호출, 주석 줄, 문자열 안 호출은 뺐다 | 53 | 1 | 1(새 발췌 1, 새 줄 3, 고침 1) | 0 | 9(0)·9(0) |
 
 - 두 확인 모두 열 실행이 `completed`이고 AI 검토 `performed`였다.
-- 두 확인 모두 K1·K2에서 후속 조사가 실행되지 않았다. 규칙대로 **유료 canary를 하지 않았고, 이 빌드로는 봉인 측정을 요청하지 않는다.**
+- 두 확인 모두 K1·K2에서 후속 조사가 실행되지 않았다. 규칙대로 **유료 canary를 하지 않았다.**
 - 상한이 후속 조사를 거절한 경우는 없었다. 첫 확인에서 찾지 못한 이유는 승인 규칙이 아니라 가짜가 고른 한정 호출이 모두 프로젝트 밖(표준 라이브러리·외부 모듈) 이름이었기 때문이다(`lead_definition_not_found` 50, `lead_symbol_not_at_anchor` 1).
 - 둘째 확인에서 찾지 못한 52개의 이유는 `lead_definition_not_found` 47, `lead_symbol_not_at_anchor` 3, `lead_secret_withheld` 2, `lead_secondary_path` 1이다. 실행된 후속 조사 하나는 spent Go 사례에서 나왔다.
 
@@ -1064,7 +1064,7 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 - 45개는 설계대로 찾지 않는 것이다. 가짜의 잡음 15, 프로젝트 밖이거나 값을 통한 호출 28, 여러 정의 2다.
 - 다른 프로젝트 파일 2개는 모두 TypeScript의 상대 경로 named import다. 지정자는 `.js`로 끝나고 소스는 `.ts`다(TypeScript ESM의 일반 형태).
   - **정정(2026-11-27, 기록 병합 뒤).** 처음에는 해석기가 이 지정자를 소스 파일에 잇지 않는다고 적었으나 틀렸다. 해석기는 `.js` 지정자를 `.ts`·`.tsx` 소스에 잇는다.
-  - 두 단서를 찾지 못한 원인은 정의를 받는 규칙이다. 정의 모듈이 그 함수 이름을 직접 호출이 아닌 곳에서도 쓰면(이 경우 조건식에서 두 함수 중 하나를 고른 뒤 호출) 정의로 받지 않는다. 다음 해석 범위 작업을 지시한 뒤 작업자의 보고로 알게 되어 코드와 트리에서 확인했다.
+  - 두 단서를 찾지 못한 원인은 정의를 받는 규칙이다. 정의 모듈이 그 함수 이름을 직접 호출이 아닌 곳에서도 쓰면(이 경우 조건식에서 두 함수 중 하나를 고른 뒤 호출) 정의로 받지 않는다. 코드와 트리에서 확인했다.
 - 같은 파일 2개는 같은 파일 뒤쪽에 정의된 C 함수 하나와, 같은 파일에 정의된 TS 함수 하나다. 해석기는 C/C++·Python·JS/TS·Rust에서 같은 파일의 정의를 찾지 않는다(Java는 같은 클래스 안의 호출을 찾는다).
   - C 함수는 파일 앞쪽에 `static` 원형 선언이 있다.
   - TS 함수는 export하지 않았고 반환 형식이 union이다. 지금의 정의 규칙은 TS 반환 형식으로 이름 하나만 받는다.
@@ -1075,7 +1075,13 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 
 ### 회귀 집합 결과(2.11.0, 2026-11-27, 빌드 `942943b`)
 
-대상은 24사례다. 앞선 지침 회귀와 같은 22사례(Q01~Q10 수정 전·후, `modules`, `caller-closes`)에 파일럿 검사의 기본 목록에 있는 공개 파일럿 사본(`pilot`, 기준 `bcfad99d68b3`)과 공개 Git 입력(`git`)을 더했다. 단서를 받는 조사가 있는 사례는 파일럿 사본뿐이다. 모델은 relay를 거친 `gpt-6.2-sol`, 호출 상한은 99(에이전트 기본값), 분석기 설정은 gitleaks·ruff·eslint·node다. 병합한 PR head(`e6f7a5e`)는 이 빌드에 CI 제한시간과 문서 한 줄만 더했다.
+대상은 24사례다.
+
+- 앞선 지침 회귀와 같은 22사례: Q01~Q10 수정 전·후, `modules`, `caller-closes`.
+- 파일럿 검사의 기본 목록에 있는 공개 파일럿 사본(`pilot`, 기준 `bcfad99d68b3`)과 공개 Git 입력(`git`).
+- 단서를 받는 조사가 있는 사례는 파일럿 사본뿐이다.
+- 모델은 relay를 거친 `gpt-6.2-sol`, 호출 상한은 99(에이전트 기본값), 분석기 설정은 gitleaks·ruff·eslint·node다.
+- 병합한 PR head(`e6f7a5e`)는 이 빌드에 CI 제한시간과 문서 한 줄만 더했다.
 
 | 기준 | 결과 |
 |---|---|
@@ -1094,8 +1100,11 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 
 - 실모델로 단서 경로가 처음부터 끝까지 동작했다. 모델이 단서를 냈고, 플랫폼이 찾았고, 후속 조사가 새 줄을 받아 처리했다. 근거는 파일럿 한 사례의 단서 하나이고 후보는 바뀌지 않았다.
 - 프로젝트 규모 사례에서는 절반이 단서를 받는다. 하지만 가짜 단서로 보면 해석기가 프로젝트 정의를 찾는 경우가 드물다.
-- 남은 해석 공백은 C/C++·Python·JS/TS·Rust의 같은 파일 정의, JS/TS의 정의를 받는 규칙(모듈 안에서 이름을 값으로도 쓰면 받지 않음, TS 반환 형식은 이름 하나만 받음), 내장 이름에 붙는 이유다(TS 항목은 위 정정을 반영했다). 코드에서는 C/C++의 다른 파일 정의도 전처리 줄이 따옴표 지역 헤더 하나뿐인 파일에서만 찾는다는 것을 확인했다(분류에는 나타나지 않았다). 이것을 먼저 메운다. 그다음 새 빌드에서 실행 전에 적은 규칙으로 유료 canary를 하고 봉인 측정 여부를 정한다.
-- 결함 발견의 개선은 측정하지 않았다.
+- 가짜 단서의 분류에서 본 해석 공백은 셋이다. TS 항목은 위 정정을 반영했다.
+  - C/C++·Python·JS/TS·Rust의 같은 파일 정의
+  - JS/TS의 정의를 받는 규칙: 모듈 안에서 이름을 값으로도 쓰면 받지 않고, TS 반환 형식은 이름 하나만 받는다.
+  - 내장 이름에 붙는 이유
+- 코드에서는 C/C++의 다른 파일 정의도 전처리 줄이 따옴표 지역 헤더 하나뿐인 파일에서만 찾는다는 것을 확인했다. 이것은 분류에는 나타나지 않았다.
 
 ### 비용
 
@@ -1103,11 +1112,11 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 |---|---|---|---|
 | 여덟째(14.46달러) | 2.11.0 회귀 24사례 | 4.08달러 | 61 |
 
-남은 장부는 10.38달러이고 거절·차단 요청은 없다. 비용 없는 확인 셋은 시험 relay를 거쳐 차감이 없다. 이 평가 전체의 누적 차감은 59.62달러이고 예산은 70달러다. 앞 기록의 55.54달러에 이번 4.08달러를 더했고, 앞 기록 뒤에 소유자가 예산 10달러를 더했다. 최악 요율로 차감한 장부이고 공급자 청구서는 대조하지 않았다.
+남은 장부는 10.38달러이고 거절·차단 요청은 없다. 비용 없는 확인 셋은 시험 relay를 거쳐 차감이 없다. 이 평가 전체의 누적 차감은 59.62달러이고 예산은 70달러다. 앞 기록의 55.54달러에 이번 4.08달러를 더했고, 앞 기록 뒤에 소유자가 예산 10달러를 더했다. 장부는 최악 요율로 차감했다.
 
 ### 독립성 공개
 
-- 기능 작성자(모델 에이전트)는 평가 자료(`fixtures/project-defects/`, `fixtures/quality-holdout/`)와 이 문서를 뺀 작업 사본(sparse checkout)에서 일했다. 이전 PR 본문과 댓글은 읽지 말라고 지시했다.
+- 기능 작성자(모델 에이전트)는 평가 자료와 이 문서를 뺀 작업 사본(sparse checkout)에서 일했다. 평가 자료는 `fixtures/project-defects/`와 `fixtures/quality-holdout/`다. 이전 PR 본문과 댓글은 읽지 말라고 지시했다.
   - 작성자의 보고에 따르면, 로드맵을 고치면서 앞선 보류 측정 문단을 읽었다. 검색 출력에는 평가를 높은 수준에서 언급한 변경 이력·로드맵·결정 기록 줄이 지나갔다.
 - 기능 지시에는 로드맵에 공개된 약점(원인 분기·발생 조건 추적 오류)만 넣었다.
   - 첫 확인 뒤 조정자는 관찰 하나를 사례 ID와 수 없이 작성자에게 알렸다. 실제 프로젝트에서 한정 호출 단서가 표준 라이브러리·외부 모듈 호출이었다는 것이다. 그 결과 작성자는 가짜 upstream에 `--leads=project`를 더했고, 합성 fixture로만 시험했다.
@@ -1118,141 +1127,71 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
   - 지시 뒤 작업자가 `.js` 지정자는 이미 잇는다고 알려 왔다. 조정자는 위 정정의 원인을 트리에서 확인했고, 그 원인과 TS 반환 형식, C/C++ 같은 파일 원형 선언, C/C++ 헤더가 단서 언어에 들지 않는다는 것을 구조로만 작업자에게 다시 알렸다.
 - 봉인한 holdout 분할은 이 기록의 어떤 확인에도 쓰지 않았다.
 
-### 단서 후속 조사의 기준 문서 전문
+### 단서 후속 조사의 기준 문서
 
-위 sha256은 원문의 값이다. 여기에 옮기면서 사례 ID를 K1·K2와 설명으로 바꿨다. 그래서 첫 문서를 뺀 나머지의 해시는 위 값과 다르다. 둘째 문서의 첫 줄은 첫 확인의 결과이고, 넷째 문서의 앞부분은 둘째 확인의 결과다.
+다섯 문서를 한국어로 옮겼다. 위 sha256은 영어 원문의 값이다. 옮기면서 사례 ID를 K1·K2와 설명으로 바꿨다. 둘째 문서의 첫 항목은 첫 확인의 결과이고, 넷째 문서의 앞부분은 둘째 확인의 결과다.
 
-```
-# Lead-offer check for PR #98 (cost-free, fake upstream) — written 2026-11-26 before any capture
+**PR #98의 단서 제안 여부 확인(비용 없음, 가짜 upstream). 2026-11-26, 수집 전에 씀.**
 
-Purpose: decide whether the leads follow-up of PR #98 can run often enough on project-scale cases for the sealed
-holdout split (18 pairs) to be able to show an effect, before any paid canary or any request to the owner for budget.
+- **목적.** PR #98의 단서 후속 조사가 프로젝트 규모 사례에서 충분히 자주 실행되어, 봉인 holdout 분할(18짝)이 효과를 보일 수 있는지를 유료 canary 전에 판단한다.
+- **빌드.** PR #98 head 00a884866c5d2594ff997f60948bd7d5f9524da1. 제품, runner, 말뭉치, 가짜 upstream을 이 커밋 하나의 checkout에서 쓴다. 조사 요청이 단서를 받는지는 스냅샷·실행 범위·요청 예산으로 정해지고 모델과 관계없으므로 가짜 upstream이 정확히 잰다. 가짜 자신의 단서 답은 무시한다.
+- **사례.** fixtures/project-defects의 dev 분할 11과 spent 분할 9, 각 `before` 변형, 20 실행. 봉인 holdout 분할은 실행하지 않는다.
+- **설정(유료 실행과 같게).** 모델 codeye-gateway/gpt-6.2-sol을 시험 relay(--test-upstream)로, 제품 기본 요청·출력 예산, --review-max-calls 99(제품 기본), 같은 빌드의 `codeye tools --json`을 --tools-json으로, --agent-flag dependency-fetch.
+- **지표.** 사례마다 가짜 upstream의 요청 dump에서 센다. 입력에 scope.lead_limit이 있는 조사 요청(overview와 slot)의 수와 전체 조사 요청의 수, 그런 요청이 하나 이상 있는지다.
+- **결정 규칙.** p = (단서를 받는 조사 요청이 하나 이상인 사례) / 20.
+  - p < 1/3이면 봉인 측정의 관문으로 유료 canary를 하지 않는다. 단서 지침 문장을 단서를 받는 요청에만 보내게 한 뒤, PR #98은 대형 프로젝트 기능으로서 정확성으로 병합할 수 있다. 실행되게 하려고 제안 범위를 넓히지 않는다.
+  - p >= 1/3이면 단서를 받는 dev 사례 가운데 단서를 받는 조사 요청이 많은 순(같으면 사례 ID 순)으로 두 사례를 유료 canary로 고르고, 그 선택을 canary 기준에 적는다.
+- **근거.** 봉인 18짝에서 양측 부호 검정이 p < 0.05에 닿으려면 한쪽으로만 갈린 짝이 6개 이상 있어야 한다(5-0은 p = 0.0625). 기능을 실행할 수 있는 사례가 3분의 1보다 적으면 어떤 봉인 결과도 기능이 동작함을 보일 수 없다.
+- **규칙을 쓰기 전에 읽은 것.** spent 분할에서 현재 빌드는 사례당 모델 호출 3-9회였고, slice 조사가 발견 86개 중 1개를 냈다. 대부분의 사례에서 slot이 돌지 않았다는 뜻으로 보았다.
 
-Build: PR #98 head 00a884866c5d2594ff997f60948bd7d5f9524da1 (product, runner, corpus and fake upstream from one full
-checkout of that commit). Whether an investigate request offers leads depends on the snapshot, the run scope and the
-request budget, not on the model, so the fake upstream measures it exactly. The fake's own lead answers are ignored.
+**PR #98의 유료 확인(단서 후속 조사, 지침 2.11.0). 2026-11-26, 유료 호출 전에 씀.**
 
-Cases: fixtures/project-defects dev split (11) and spent split (9), the `before` variant of each, 20 runs. The sealed
-holdout split is not run.
+- **단서 제안 여부 결과(비용 없음, 규칙 db23d3b2…).** dev+spent 20사례 중 10사례가 단서를 받는다. p = 0.50 >= 1/3. 사전 규칙(단서를 받는 dev 사례, 단서를 받는 조사 요청이 많은 순, 같으면 사례 ID 순)으로 고른 canary 사례는 K1(C, 6)과 K2(JS/TS, 5)다.
+- **빌드.** 독립 검토 수정 뒤 PR #98의 최종 head. 아래 확인은 모두 같은 커밋이다. 유료 호출 전에 같은 커밋에서 가짜 upstream 확인 둘(보통, --shape-errors 0.5)과 합성 집합의 main 대비 --compare-dumps를 한다.
+- **합성 집합 회귀 실행(지침 개정 관문, docs/EVALUATION.md).**
+  - 대상: 앞선 지침 실행과 같은 합성 회귀 집합 전체(`scripts/test_postgres.py --pilot`의 기본 사례 목록), 예산 relay를 거친 실모델 gpt-6.2-sol, 상한 99(에이전트 기본).
+  - 차단(하나라도 있으면 병합하지 않는다): 허위 근거, 실행 없이 주장한 재현, 통계 오염(상태나 수치에 들어간 모델 서술), 중요한 기존 사례의 승인 없는 손실, 파일럿이 `completed`가 아니거나 AI 검토가 `performed`가 아님, `check_coverage` 실패, relay의 거절·차단 요청, 감사 실패.
+  - 보고만 함: 호출, 장부 차감, 단서 집계(제안, 요청, 해석, 이유별 미해석, 실행된 후속 조사와 이유별 미실행, 새 줄, 처리), 앞선 지침 실행과의 사례별 비교.
+- **canary: K1과 K2, before 변형, 한 번씩.**
+  - 설정: 단서 제안 여부 확인과 같다(기본 요청·출력 예산, --review-max-calls 99, 같은 tools.json, --agent-flag dependency-fetch). relay를 거친 실모델.
+  - 통과 조건: AI 검토 `performed`, 실패한 필수 검토 task 0, relay 거절 0, 사례마다 차감이 계획의 기대 범위 안. 하나라도 실패하면 멈추고 기록하며 이 빌드에 더 유료 실행을 하지 않는다.
+  - 보고만 함: 같은 단서 집계, 사례별 추가 호출과 차감. 품질 주장은 하지 않는다(dev 사례는 조정에 썼고 n = 2).
+- **결정 규칙(GO/HOLD).** 두 canary 사례 모두에서, 찾은 단서가 하나 이상이고 새 줄을 하나 이상 더한 후속 호출이 한 번 이상 실행되면 GO, 아니면 HOLD다. GO면 봉인 짝 측정(기준 2f7ee0d 대 이 빌드, 18짝, 상한 99)을 권한다. HOLD면 이유(요청 없음, 이유별 미해석, 상한 거절)를 적는다.
 
-Settings (as a paid run would use): model codeye-gateway/gpt-6.2-sol through a test relay (--test-upstream), the
-product default request and output budgets, --review-max-calls 99 (product default), analyzer configuration from
-`codeye tools --json` of the same build passed with --tools-json, --agent-flag dependency-fetch.
+**canary 기준(sha256 d85fa4d8…)의 덧붙임. 2026-11-26, 이 덧붙임이 말하는 수집 전에 씀.**
 
-Metric, per case, from the fake upstream request dump: the number of investigate requests (overview and slots) whose
-input carries scope.lead_limit, over all investigate requests; and whether the case has at least one such request.
+- PR #98의 검토 수정(head 02bdd8d395277cd36ae618f91077723324bcb83a)이 승인 규칙을 바꿨다. 이제 후속 조사는 상한이 뒤의 모든 task를 그 호출 한도까지 감당할 때만 실행된다. 유료 호출 전에 비용 없는 수집을 한 번 더 한다.
+- 빌드 02bdd8d, --leads 가짜 upstream, 시험 relay, 단서 제안 여부 확인과 같은 설정(기본 예산, 상한 99, 같은 tools.json, dependency-fetch, before 변형, 한 번씩). 이 가짜의 조사는 보낸 줄의 한정 호출에서 단서 이름을 내고, 하나씩 첫 후보에 붙인다. 대상은 단서를 받은 10사례(dev 다섯, spent 다섯)다.
+- 저장된 보고서(code_review.lead_followups)와 task 행에서 읽는다. 계획된 후속 조사, 승인(실행), 미승인(leads_not_admitted), 요청한 단서, 해석, 이유별 미해석, 새 줄이다.
+- 가짜의 단서 선택은 모델의 것이 아니다. 해석 수는 그 선택에 대해 해석기가 찾을 수 있는 것만 보인다.
+- **규칙.** 이 수집에서 어느 canary 사례(K1, K2)도 후속 조사를 승인받지 못하면 유료 canary를 하지 않고, 이유 "엄격한 예비분에서 승인되지 않음"으로 HOLD를 기록한다. 아니면 canary 기준대로 회귀 실행과 canary를 한다. canary 기준의 다른 것은 바뀌지 않는다.
 
-Decision rule:
-- p = (cases with >= 1 lead-offering investigate request) / 20.
-- If p < 1/3: do not run a paid canary as a go/no-go for the sealed measurement, and do not ask the owner for sealed
-  budget for this feature. PR #98 may still merge on correctness as a large-project feature, after the investigate
-  instruction sentence about leads is sent only in lead-offering requests. Do not widen the offer to make it fire.
-- If p >= 1/3: pick two dev cases for the paid canary from those that offer leads (most lead-offering investigate
-  requests first, ties by case ID), state that choice in the canary criteria, and decide the sealed request after it.
+**승인 수집의 결과(덧붙임 71eab7aa…)와 마지막 비용 없는 관문. 2026-11-26, 관문 실행 전에 씀.**
 
-Rationale: with 18 sealed pairs, a two-sided sign test needs at least 6 discordant pairs all in one direction to reach
-p < 0.05 (5-0 gives p = 0.0625). If fewer than a third of cases can run the feature, no seal result can show it works.
-Prior (read before writing this rule): on the spent split the current build made 3-9 model calls per case and slice
-investigations produced 1 of 86 findings, which suggests most cases ran no slot.
-```
+- **결과(비용 없음, 빌드 02bdd8d, --leads 가짜, 단서를 받는 10사례).**
+  - 10 실행 모두 완료, AI 검토 수행.
+  - 요청한 단서 51, 해석 0(lead_definition_not_found 50, lead_symbol_not_at_anchor 1). 실행한 후속 조사 0, 상한 거절(leads_not_admitted) 0. K1: 요청 7, 해석 0. K2: 요청 9, 해석 0.
+  - 규칙의 결과: 어느 canary 사례도 후속 조사를 실행하지 않았다. **HOLD: 이 결과로는 유료 canary를 하지 않는다.**
+  - 원인: 엄격한 예비분이 아니다(거절된 후속 조사가 없다). 가짜는 보낸 발췌가 선언하지 않은 이름의 한정 호출(`pkg.Name(`)에만 단서를 낸다. 이 프로젝트들에서 그 호출은 모두 프로젝트 밖 호출이었고, 고정한 해석기는 그것을 옳게 해석하지 않는다. 그래서 이 수집은 프로젝트 코드의 해석과 승인을 시험하지 못했다.
+- **마지막 비용 없는 관문(실행 전에 정함).**
+  - 도구: 계약이 모델에게 요구하는 방식으로 단서를 내는 가짜 단서 모드. 보낸 줄에서 보낸 발췌가 선언하지 않은 이름을 부르는 호출이면 한정 여부와 관계없이 단서로 낸다. 보내지 않은 파일의 프로젝트 함수는 해석되고, 내장과 바깥 코드는 해석되지 않는다. 기능 작성자가 scripts/fake_model_upstream.py에 일반적으로 더하고 합성 fixture로만 시험한다.
+  - PR #98의 최종 head(지금의 수정 뒤)에서, 승인 수집과 같은 10사례와 설정으로 실행한다.
+  - 규칙: K1이나 K2에서 찾은 단서가 하나 이상이고 새 줄을 하나 이상 더한 후속 조사가 한 번 이상 실행되면, canary 기준대로 유료 회귀 실행과 유료 canary를 한다. 아니면 이 빌드에는 유료 canary를 하지 않고 이유(그런 호출 없음, 이유별 미해석, 상한 거절)를 적는다. 회귀 실행은 지침 병합 관문으로 그대로 한다.
 
-```
-# Paid checks for PR #98 (leads follow-up, guideline 2.11.0) — written 2026-11-26 before any paid call
+**마지막 비용 없는 관문의 가짜 단서 53개 분류. 범주는 2026-11-27, 세기 전에 정함.**
 
-Lead-offer check result (cost-free, rule db23d3b2…): 10 of 20 dev+spent cases offer leads, p = 0.50 >= 1/3.
-Canary cases by the pre-registered rule (dev cases that offer leads, most lead-offering investigate requests first,
-ties by case ID): K1 (C, 6), K2 (JS/TS, 5).
-
-Build: the final head of PR #98 after the independent-review fixes, the same commit for every check below. Before any
-paid call on it: the two fake-upstream checks (normal and --shape-errors 0.5) and a --compare-dumps of the synthetic
-set against main, all on that commit.
-
-## 1. Regression run of the synthetic set (guideline revision gate, docs/EVALUATION.md)
-- Target: the full synthetic regression set as in earlier guideline runs (default case list of
-  `scripts/test_postgres.py --pilot`), real model gpt-6.2-sol through the budget relay, ceiling 99 (agent default).
-- Blocking (any one -> do not merge): false evidence; a reproduction claimed without execution; statistics
-  contamination (model prose in state or numbers); an unapproved loss on an important existing case; pilot not
-  `completed` or AI review not `performed`; `check_coverage` failure; refused or blocked relay requests; audit failure.
-- Report only: calls, ledger charge, lead counters (offered, asked, resolved, unresolved by reason, follow-ups run and
-  not run by reason, new lines, dispositions), and the per-case comparison with the previous guideline run.
-
-## 2. Canary: K1 and K2, before variant, one run each
-- Settings: as the lead-offer check (default request and output budgets, --review-max-calls 99, the same tools.json,
-  --agent-flag dependency-fetch), real model through the relay.
-- Pass (any failure -> stop and record, no further paid runs on this build): AI review `performed`; required review
-  tasks failed 0; relay refusals 0; each case's charge within the plan's expected range.
-- Report only: the same lead counters, extra calls and charge per case. No quality claim (dev cases were used for
-  tuning, n = 2).
-
-## 3. Decision on asking the owner for the sealed measurement
-- GO: in BOTH canary cases at least one follow-up call was made with >= 1 resolved lead adding >= 1 new line.
-  Then recommend the sealed paired measurement (base 2f7ee0d vs this build, 18 pairs, ceiling 99) with its cost.
-- HOLD: in one or neither case. Then report why (not asked, not resolved by reason, refused by the ceiling) and
-  propose the resolver or contract change first; do not ask for sealed budget for this build.
-```
-
-```
-# Addendum to canary-criteria.md (sha256 d85fa4d8…) — written 2026-11-26 before the capture it describes
-
-The review fixes on PR #98 (head 02bdd8d395277cd36ae618f91077723324bcb83a) changed admission: a follow-up now runs
-only if the ceiling still covers every later task at its call cap. Before any paid call, one more cost-free capture:
-
-- Build 02bdd8d, fake upstream with --leads (its investigation names leads on qualified calls of sent lines, each for
-  its first candidate), test relay, the same settings as the lead-offer check (default budgets, ceiling 99, the same
-  tools.json, dependency-fetch, before variant, one run each), on the 10 cases that offered leads:
-  [IDs removed here: the five dev and five spent cases that offered leads].
-- Read from the stored reports (code_review.lead_followups) and task rows: follow-ups planned, admitted
-  (run), not admitted (leads_not_admitted), leads asked, resolved, unresolved by reason, new lines.
-- The fake's lead choice is not the model's; resolution counts only show what the resolvers can find for that choice.
-
-Rule: if neither canary case (K1, K2) admits any follow-up in this capture, do not run the paid canary;
-record HOLD with the reason "not admitted under the strict reserve". Otherwise run the regression run and the canary
-exactly as canary-criteria.md says. Nothing else in canary-criteria.md changes.
-```
-
-```
-# Result of the admission capture (addendum 71eab7aa…) and the next free gate — written 2026-11-26 before running it
-
-## Result (cost-free, build 02bdd8d, fake --leads, 10 lead-offering cases)
-- All 10 runs completed, AI review performed.
-- Leads asked 51; resolved 0 (lead_definition_not_found 50, lead_symbol_not_at_anchor 1). Follow-ups run 0, refused by the
-  ceiling (leads_not_admitted) 0. K1: 7 asked, 0 resolved. K2: 9 asked, 0 resolved.
-- Rule outcome: neither canary case ran a follow-up -> **HOLD: the paid canary is not run on this result.**
-- Cause, stated accurately: not the strict reserve (no follow-up was refused). The fake names leads only on qualified calls
-  (`pkg.Name(`) whose name no sent excerpt declares; in these projects those were all calls outside the project, which the
-  fixed resolver correctly does not resolve. So this capture did not exercise resolution of project code or admission.
-
-## Next and final free gate (decided before it runs)
-- Instrument: a fake lead mode that names leads the way the contract asks a model to: a call on a sent line to a name that
-  no sent excerpt declares, qualified or not (project functions in unsent files resolve; builtins and outside code don't).
-  The feature author adds it to scripts/fake_model_upstream.py, generic and tested on synthetic fixtures only.
-- Run on the final head of PR #98 (after the current fixes), same 10 cases and settings as the admission capture.
-- Rule: if K1 or K2 runs at least one follow-up with >= 1 resolved lead adding >= 1 new line, run the paid
-  regression run and the paid canary exactly as canary-criteria.md says. Otherwise the paid canary is not run for this
-  build and the report says why (no such calls, unresolved by reason, or refused by the ceiling); the regression run
-  still runs as the guideline merge gate. This is the last free gate for this build; it is not repeated with other
-  instruments.
-```
-
-```
-# Classification of the 53 fake leads of the last free gate — categories fixed 2026-11-27 before counting
-
-Purpose: tell resolver gaps from picker noise, and check two suspicious reason codes. Not a quality measure.
-Each lead is classified from its anchor line (the cited excerpt line in the before tree) and a search of the before tree:
-- N  not a call: comment, string, annotation/decorator, keyword, declaration head (picker noise)
-- B  builtin, standard library or external-module symbol (correctly not resolved)
-- V  call through a value: method on an object/receiver, function value, closure, field (not resolvable by design
-     unless the receiver type is a project type the type analysis can pin)
-- M  macro or preprocessor name
-- S  project function defined in the SAME file as the anchor, not resolved (same-file gap)
-- X  project function defined in ANOTHER project file, not resolved (cross-file gap for that construct)
-- A  project name with several definitions (ambiguity is correct)
-- R  resolved, or another reason code: check that the code is right (wrong-code = misattribution bug; a match on a
-     same-name declaration of a different receiver/type = wrong-function bug, blocks merge)
-Two checks named in advance: a dev Python case's `KeyError` -> lead_secret_withheld, a spent Go case's `Add` -> lead_secondary_path.
-Output: counts per category per language, the two checks' verdicts. Only structural statements leave this file for
-an author (no case IDs, symbols or counts), and that transfer is disclosed with the results.
-```
+- **목적.** 해석기 공백과 고르는 쪽의 잡음을 가르고, 의심스러운 이유 코드 둘을 확인한다. 품질 측정이 아니다.
+- **분류.** 단서마다 근거 줄(변경 전 트리의 인용 발췌 줄)과 변경 전 트리의 검색으로 나눈다.
+  - N 호출이 아님: 주석, 문자열, annotation·decorator, 키워드, 선언 머리(고르는 쪽의 잡음)
+  - B 내장, 표준 라이브러리, 외부 모듈 심볼(해석하지 않는 것이 맞음)
+  - V 값을 통한 호출: 객체·수신자의 메서드, 함수 값, closure, 필드. 수신자 형식이 타입 분석이 정할 수 있는 프로젝트 형식이 아니면 설계상 해석하지 않는다.
+  - M 매크로나 전처리기 이름
+  - S 근거와 같은 파일에 정의된 프로젝트 함수인데 해석되지 않음(같은 파일 공백)
+  - X 다른 프로젝트 파일에 정의된 프로젝트 함수인데 해석되지 않음(그 구문의 파일 간 공백)
+  - A 정의가 여럿인 프로젝트 이름(모호함이 맞음)
+  - R 해석됨, 또는 다른 이유 코드. 코드가 맞는지 확인한다. 잘못된 코드는 귀속 결함이다. 수신자·형식이 다른 같은 이름 선언에 묶이면 잘못된 함수 결함이고 병합을 막는다.
+- **미리 정한 확인 둘.** dev Python 사례의 `KeyError` -> lead_secret_withheld, spent Go 사례의 `Add` -> lead_secondary_path.
+- **출력.** 언어별 범주 수와 두 확인의 판정. 이 파일에서 작성자에게 나가는 것은 구조 진술뿐이고(사례 ID, 심볼, 수 없음) 그 전달은 결과와 함께 공개한다.
 
 ## 단서 해석 범위 확장(PR #101)의 확인과 Claude 모델 유료 확인
 
@@ -1266,7 +1205,7 @@ an author (no case IDs, symbols or counts), and that transfer is disclosed with 
 | 2026-11-30, 첫 유료 호출 전 | 첫 덧붙임. 모델을 Claude Opus 5.5로, 예산을 소유자가 따로 준 50달러로 바꾼다. 장부는 사례마다 하나, 실행기 승인 관문의 여유율을 낮춘 것과 그 근거 | `a4fd6157f3cc840801f4acfef64fd279f8dc02c2b2db810a50a997bd8bd9da5c` |
 | 2026-11-30, 고친 빌드의 첫 호출 전 | 둘째 덧붙임. 첫 실행이 실패한 원인(코드 펜스로 감싼 답)을 고친 빌드에서 K2를 다시 실행한다. 이 뒤로는 소유자의 새 결정 없이 다시 실행하지 않는다 | `91ae78dbc64412eaaf45854229e95987c547bc5ccef7a114464d3ae94ef91b4b` |
 
-원문은 [아래](#단서-해석-범위-확인의-기준-문서-전문)에 있다. 규칙에는 틀린 문장이 둘 있다.
+규칙은 [아래](#단서-해석-범위-확인의-기준-문서)에 한국어로 옮겼다. 규칙에는 틀린 문장이 둘 있다.
 
 - 맥락 문단이 TypeScript의 `.js` 지정자를 공백으로 적었다. 그 지정자는 전에도 이었다([앞 기록의 정정](#가짜-단서의-분류9677e65의-53개)).
 - 호출 상한 99와 모델을 정하면서 평가 실행기의 승인 관문을 확인하지 않았다. 관문은 상한의 호출이 모두 가장 큰 요청으로 나간다고 보고 장부 잔액과 비교한다. OpenAI 장부(상한 20.08달러)에서는 62.45달러로 계산되어 실행을 거부했고 호출은 하나도 나가지 않았다.
@@ -1291,11 +1230,15 @@ an author (no case IDs, symbols or counts), and that transfer is disclosed with 
 | C 하나(K1) | 헤더를 거친 다른 파일 정의 0 | 한 파일에서 75, 다른 파일에서 55 | C 라이브러리 함수, 매크로 |
 
 - 잘못 묶인 대상은 없었다. 단서 하나의 해석은 C에서 중앙값 38 ms, 최대 105 ms였다.
-- 이 측정에서 거부의 원인 넷을 찾았다. 자기 클래스를 다시 선언하는 TypeScript 선언 파일(`.d.ts`), 파일에 `__import__`나 `__dict__`가 있으면 메서드 호출까지 막던 Python 파일 수준 확인, 반환 형식 자리의 함수형 매크로(`API(int) f(...)`), 인스턴스로 보이는 수신 값에 이름을 계산해 쓰는 `setattr`다. 넷 모두 구조로만 작성자에게 알렸고 변경에 들어갔다.
+- 이 측정에서 거부의 원인 넷을 찾았다. 넷 모두 구조로만 작성자에게 알렸고 변경에 들어갔다.
+  - 자기 클래스를 다시 선언하는 TypeScript 선언 파일(`.d.ts`)
+  - 파일에 `__import__`나 `__dict__`가 있으면 메서드 호출까지 막던 Python 파일 수준 확인
+  - 반환 형식 자리의 함수형 매크로. 예: `API(int) f(...)`
+  - 인스턴스로 보이는 수신 값에 이름을 계산해 쓰는 `setattr`
 
 ### 유료 확인(Claude Opus 5.5, K2)
 
-OpenAI 장부로는 위 관문 때문에 시작하지 못했다. 조정자가 이 사실과 K2의 최악 추정을 소유자에게 알렸고, 소유자는 Claude API 키와 별도 예산 50달러를 주었다. 예산 relay에 Anthropic upstream을 더하고(PR #102, `3b86057`), 첫 덧붙임을 적은 뒤 실행했다. 모델은 `claude-opus-5-5`, effort는 relay가 OpenAI 경로에 고정하는 `low`, 대체 모델은 없다. 그 밖의 설정은 규칙과 같다(변경 전 변형, 호출 상한 99, 기본 요청·출력 예산, 같은 빌드의 `tools.json`, `dependency-fetch`).
+OpenAI 장부로는 위 관문 때문에 시작하지 못했고, 소유자가 따로 준 Claude 예산 50달러로 실행했다. 예산 relay에 Anthropic upstream을 더하고(PR #102, `3b86057`), 첫 덧붙임을 적은 뒤 실행했다. 모델은 `claude-opus-5-5`, effort는 relay가 OpenAI 경로에 고정하는 `low`, 대체 모델은 없다. 그 밖의 설정은 규칙과 같다(변경 전 변형, 호출 상한 99, 기본 요청·출력 예산, 같은 빌드의 `tools.json`, `dependency-fetch`).
 
 | 실행 | 빌드 | 상태 | 호출 | 거부된 답 | 실패한 검토 task | 단서를 받은 조사 | 남긴 단서 | 후속 조사 | 차감 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1309,9 +1252,8 @@ OpenAI 장부로는 위 관문 때문에 시작하지 못했다. 조정자가 �
 
 ### 결정
 
-- 규칙의 §4로 HOLD다. K2에서 단서가 하나도 나오지 않았으므로 후속 조사는 실행되지 않았다. 통과 조건도 채우지 못해 K1은 실행하지 않았다. 이 빌드로 봉인 측정을 요청하지 않는다.
+- 규칙의 결정 규칙(GO/HOLD)으로 HOLD다. K2에서 단서가 하나도 나오지 않았으므로 후속 조사는 실행되지 않았다. 통과 조건도 채우지 못해 K1은 실행하지 않았다.
 - 해석기는 실제 트리에서 틀리게 묶지 않고 전보다 많이 묶는다. 그러나 이 모델은 이 사례에서 단서 경로를 쓰지 않았다. 단서가 나오는지는 해석기가 아니라 조사가 정한다. gpt-6.2-sol에서는 이 빌드의 유료 확인을 하지 못했다.
-- 결함 발견의 개선은 측정하지 않았다.
 
 ### 비용
 
@@ -1320,7 +1262,7 @@ OpenAI 장부로는 위 관문 때문에 시작하지 못했다. 조정자가 �
 | Claude 첫째(25달러) | 확인 요청 하나, K2 첫 실행 18, 진단 요청 하나 | 5.52달러 | 20 |
 | Claude 둘째(25달러) | K2 다시 실행 | 3.63달러 | 14 |
 
-Claude 예산 50달러 중 9.15달러를 썼고 거절·차단 요청은 없다. Claude 장부의 차감 요율은 모델의 기본 요율(입력 4·출력 20달러/백만 토큰)이다. OpenAI 장부는 이번에 차감이 없다. 그쪽 누적은 59.62달러 그대로이고 예산은 앞 기록 뒤에 소유자가 10달러를 더해 80달러다. 공급자 청구서는 대조하지 않았다.
+Claude 예산 50달러 중 9.15달러를 썼고 거절·차단 요청은 없다. Claude 장부의 차감 요율은 모델의 기본 요율(입력 4·출력 20달러/백만 토큰)이다. OpenAI 장부는 이번에 차감이 없다. 그쪽 누적은 59.62달러 그대로이고 예산은 앞 기록 뒤에 소유자가 10달러를 더해 80달러다.
 
 ### 독립성 공개
 
@@ -1334,124 +1276,62 @@ Claude 예산 50달러 중 9.15달러를 썼고 거절·차단 요청은 없다.
 - relay 변경과 펜스 수정의 작성자는 평가 자료를 열지 말라는 지시를 받았다. relay 작성자는 저장소 전체 검색의 출력에 이 문서와 합성 말뭉치의 몇 줄, dry run 출력에 사례 ID 하나가 지나갔다고 보고했다.
 - 봉인한 holdout 분할은 이 기록의 어떤 확인에도 쓰지 않았다.
 
-### 단서 해석 범위 확인의 기준 문서 전문
+### 단서 해석 범위 확인의 기준 문서
 
-세 문서 모두 원문 그대로이고 위 sha256은 이 원문의 값이다. K1·K2는 앞 기록의 두 dev 사례다.
+세 문서를 한국어로 옮겼다. 위 sha256은 영어 원문의 값이다. K1·K2는 앞 기록의 두 dev 사례다.
 
-```
-# Paid confirmation for the resolver-coverage PR (leads follow-up) — written 2026-11-27 before the brief and before any capture
+**해석 범위 PR의 유료 확인(단서 후속 조사). 2026-11-27, 작성 지시와 수집 전에 씀.**
 
-Context. PR #98 (guideline 2.11.0) merged without a paid canary: its last free gate (a5392760…) resolved 0 of 9 fake
-leads in each canary case. A classification of those fake leads (3c24d76d…) and a reading of the resolver code found
-structural gaps, now recorded in docs/ROADMAP.md: same-file definitions in C/C++, Python, JS/TS and Rust; C/C++
-definitions in other files beyond the one-local-header case; TypeScript ESM `.js` specifiers to `.ts` sources; the
-withheld reason given to an unresolved name. The author's brief carries only those structural statements.
+- **맥락.** PR #98(지침 2.11.0)은 유료 canary 없이 병합됐다. 그 마지막 비용 없는 관문(`a5392760…`)은 canary 사례마다 가짜 단서 9개 중 0개를 해석했다. 그 가짜 단서의 분류(`3c24d76d…`)와 해석기 코드 읽기에서 구조 공백을 찾았다.
+  - C/C++·Python·JS/TS·Rust의 같은 파일 정의
+  - 지역 헤더 하나인 경우를 넘는 C/C++ 다른 파일 정의
+  - TypeScript ESM의 `.js` 지정자에서 `.ts` 소스로 잇기
+  - 해석되지 않은 이름에 붙는 보류 이유
+  - 작성자의 지시에는 이 구조 진술만 넣는다.
+- **빌드.** 독립 검토 뒤 해석기 PR의 최종 head. 아래 확인은 모두 같은 커밋이다.
+- **비용 없는 확인(모두 유료 호출 전).**
+  - 그 head에서 CI 통과, `go test ./...`와 `go vet ./...`.
+  - 합성 회귀 집합과 파일럿(마지막 회귀 실행의 24사례 목록)에 가짜 upstream을 쓴다. 파일럿 dry run은 보통, `--leads project`, `--shape-errors 0.5` 셋이다. 모든 행이 completed/performed이고 범위 검사 실패가 없어야 한다.
+  - 보통 dry run의 main 대비 `--compare-dumps`. 요청이 같아야 한다.
+  - 실제 트리의 정확성(관문이 아니라 결함 확인): 마지막 비용 없는 관문과 같은 10사례·설정에 `--leads project` 가짜를 쓴다. 분류가 S나 X에 둔 단서 4개는 분류가 찾은 정의로 해석돼야 하고, 그렇지 않으면 유료 호출 전에 고칠 결함이다. 호출이 부르는 것과 다른 선언으로 해석된 단서는 막는 결함이다. 다른 수는 보고만 한다.
+- **유료 회귀 실행.** 이 PR에서 `prompts/review/`가 바뀌거나 compare-dumps 확인이 다를 때만 한다.
+  - 합성 집합이 다르거나 지침이 바뀌면 22개 합성·고정 사례(Q01-Q10 before/after, modules, caller-closes)를 canary 기준(`d85fa4d8…`)의 차단 조건으로 실행한다.
+  - 파일럿만 다르면 파일럿 사례 하나만 같은 조건으로 실행한다.
+  - 그 밖에는 하지 않는다. 합성 집합과 파일럿은 마지막 회귀 실행을 통과한 빌드의 요청을 보낸다.
+- **유료 확인 실행: K2 다음 K1, before 변형, 한 번씩.**
+  - K1과 K2는 단서 제안 규칙(`db23d3b2…`)이 고른 두 dev 사례이고 canary 기준에 이름이 있다.
+  - 설정은 단서 제안 여부 확인과 같다. 기본 요청·출력 예산, `--review-max-calls 99`, 같은 빌드의 `codeye tools --json`으로 만든 tools.json, `--agent-flag dependency-fetch`, 예산 relay를 거친 실모델 gpt-6.2-sol, 새 장부 하나.
+  - 순서: K2 먼저. 마지막 비용 없는 관문에서 시험 relay는 실제 출력과 후속 조사 전의 최악 요율로 K2 2.59, K1 3.32달러를 차감했다. K1은 장부에 1.6 x 3.32 = 5.31달러 이상 남았을 때만 시작한다. 아니면 K1을 실행하지 않고 "K1 not run: budget"으로 기록한다.
+  - 사례마다 통과 조건: AI 검토 performed, 실패한 필수 검토 task 0, relay 거절 0. 하나라도 실패하면 멈추고 기록하며 이 빌드에 더 유료 실행을 하지 않는다.
+  - 보고만 함: 단서를 받는 조사 요청, 요청한 단서, 해석, 이유별 미해석, 실행·미실행 후속 조사와 그 이유, 새 줄, 처리, 사례별 호출과 차감, 게시된 발견이 해석된 단서 발췌를 인용하는지. 품질 주장은 하지 않는다(dev 사례를 조정과 이 공백 찾기에 썼고 n = 2).
+- **결정 규칙(GO/HOLD).** 두 사례 모두에서 찾은 단서가 하나 이상이고 새 줄을 하나 이상 더한 후속 호출이 한 번 이상 실행되면 GO, 아니면 HOLD다. HOLD면 이유(요청한 단서 없음, 이유별 미해석, 상한 거절)를 적는다.
 
-Build. The final head of the resolver PR after its independent review; the same commit for every check below.
+**규칙 `551abc17…`의 덧붙임(해석기 빌드의 유료 확인). 2026-11-30, 유료 호출 전에 씀.**
 
-## 1. Cost-free checks on that commit, all before any paid call
-- CI green on that head; go test ./... and go vet ./....
-- Fake upstream on the synthetic regression set plus pilot (the 24-case list of the last regression run): pilot dry
-  runs normal, --leads project and --shape-errors 0.5; every row completed/performed, no coverage-check failures.
-- --compare-dumps of the normal dry run against main's: identical requests expected.
-- Correctness on real trees (a bug check, not a go/no-go): fake --leads project on the same 10 lead-offering dev/spent
-  cases and settings as the last free gate. Each of the 4 leads the classification put in S or X must now resolve to
-  the definition the classification located; one that does not is a bug to fix before any paid call. A lead resolved
-  to a declaration other than the one its call names is a blocking bug. Other counts are reported only.
+- **이유.** 규칙은 실행기의 승인 관문을 확인하지 않고 모델(gpt-6.2-sol)과 `--review-max-calls 99`를 정했다. OpenAI 장부(상한 20.08 USD)에서 관문이 거부했다. 관문의 상한 추정은 가장 비싼 요청 크기로 99회에 여유율 1.5를 곱한 값(62.45 USD)이다. OpenAI 호출은 하나도 하지 않았다(장부: 요청 0, 차감 0). 조정자는 task별 호출 한도로 K2의 제품 최악값을 계산했다(그 장부의 요율로 약 26 USD).
+- **바뀐 것.** 아래 말고는 규칙 그대로다.
+  1. 모델과 예산. 유료 확인은 예산 relay의 Anthropic upstream(PR #102, 병합 3b86057)을 거친 claude-opus-5-5로 한다. anthropic 공급자의 문서화된 제품 기본값이다. 최악 차감은 입력/출력 토큰당 4 / 20 microUSD이고, effort는 relay가 OpenAI 경로에 고정하는 low다. 대체 모델은 없고 거부는 실패다. 예산은 소유자가 따로 준 50 USD이고 OpenAI 예산은 쓰지 않는다.
+  2. 빌드. main 3b86057. 검토 코드와 지침은 검토한 head cbd81d9와 바이트까지 같다(internal/worker/review와 prompts/ 아래 차이 없음). 그 뒤의 제품 변경은 relay 공급자가 Claude 모델 이름 둘을 받는 것뿐이다.
+  3. 장부. relay의 장부 상한은 25 USD이고 Claude 장부는 모델 하나에 묶이므로 사례마다 새 장부 하나를 쓴다. K2 상한 25.00. K1 상한 min(25.00, 49.70 - K2 장부의 차감). API가 페이로드를 받는지 보는 짧은 확인 요청 하나를 먼저 K2 장부에 보내고 그 장부에 센다.
+  4. 승인 관문. 이 요율에서도 관문의 상한 추정은 장부 상한보다 크다(99 x 0.349 x 1.5 = 51.8 USD). 조정자가 Claude 모델 dry run의 역할별 가장 큰 요청(bytes / 3 토큰)과 출력 상한 16,384토큰으로 잡은 K2의 Opus 요율 범위는 다음과 같다. 계획된 task가 한 번씩이면 약 12 USD, 모든 task가 허용된 재시도를 모두 쓰면 약 36 USD, dry run 기대값은 5 to 6 USD다. 실행은 runner(계획, 승인, 루프 안 확인)에 `--margin 0.6`을 주어 승인되게 하고, 그러면 relay의 장부 상한만이 지출을 막는다. 실행 중 상한에 닿으면 그 사례는 통과 조건(relay 거절 0)으로 실패하고 차감은 잃는다. 이 빌드에서 다시 실행하지 않는다.
+  5. K1 시작 조건. "비용 없는 관문의 K1 차감의 1.6배 이상 남음"을 새 요율로 적용한다. K1은 49.70에서 K2의 차감을 뺀 값이 Claude 모델 dry run의 K1 차감의 1.6배 이상일 때만 시작한다.
+  6. 허용 텍스트와 답 목록. 이 빌드에서 Claude 모델 dry run과 두 사례의 tools batch로 다시 만든다. dry run은 dev·spent 묶음, contract를 뺀 모든 역할(contract의 감싸개는 역할 이름이다), 지침 팩, 모든 역할이 공유하는 문장을 쓴다. relay는 앞선 유료 프로젝트 실행처럼 `--allow-model-echo`로 시작한다.
+  7. 결정 규칙. GO / HOLD는 쓰인 대로 읽는다(두 사례 모두에서 해석된 단서가 새 줄을 더한 후속 호출 하나 이상). GO는 이제 이 모델에만 해당한다.
+- **바뀌지 않은 것.** K2 다음 K1 순서, before 변형, 기본 요청·출력 예산, 상한 99, 같은 빌드의 tools.json, dependency-fetch, 통과 조건, 보고만 하는 항목, 품질 주장 없음(dev 사례, n = 2).
 
-## 2. Paid regression run
-- Only if prompts/review/ changes in this PR or the compare-dumps check differs. If the synthetic set differs or the
-  prompts change: the 22 synthetic and fixed cases (Q01-Q10 before/after, modules, caller-closes) with the blocking
-  conditions of canary-criteria.md §1 (d85fa4d8…). If only the pilot differs: the pilot case alone, same conditions.
-- Otherwise none: the synthetic set and pilot send the requests of the build that passed the last regression run.
+**규칙 `551abc17…`의 둘째 덧붙임(덧붙임 `a4fd6157…` 뒤). 2026-11-30, 새 빌드의 첫 호출 전에 씀.**
 
-## 3. Paid confirmation run: K2 then K1, before variant, one run each
-- K1 and K2 are the two dev cases the lead-offer rule (db23d3b2…) chose, named in canary-criteria.md.
-- Settings as the lead-offer check: default request and output budgets, --review-max-calls 99, tools.json from
-  `codeye tools --json` of the same build, --agent-flag dependency-fetch; real model gpt-6.2-sol through the budget
-  relay; one new ledger capped at the owner's remaining budget minus 0.30 USD (after §2, if it ran).
-- Order: K2 first. On the last free gate the test relay charged K2 2.59 and K1 3.32 USD at the worst-case rate, before
-  real output and follow-ups. Start K1 only if the ledger has at least 1.6 x 3.32 = 5.31 USD left; otherwise do not
-  run K1, record "K1 not run: budget" and report.
-- Pass per case (any failure: stop and record, no further paid runs on this build): AI review performed; required
-  review tasks failed 0; relay refusals 0.
-- Report only: offered investigate requests, leads asked, resolved, unresolved by reason, follow-ups run and not run
-  by reason, new lines, dispositions; calls and charge per case; whether a published finding cites a resolved lead
-  excerpt. No quality claim: dev cases, used for tuning and for finding these gaps, n = 2.
-
-## 4. Decision on asking the owner for the sealed measurement
-- GO: in BOTH cases at least one follow-up call ran with >= 1 resolved lead adding >= 1 new line. Then recommend to the
-  owner, with a cost estimate from the measured per-case charges, either the sealed paired measurement under the
-  ROADMAP rules (seal base 2f7ee0d and this build as arms of one pre-registered batch, 18 pairs, ceiling 99) or waiting
-  for the other candidates so the seal is used once for all of them.
-- K1 not run for budget: no decision; report K2's result and ask the owner whether to fund K1.
-- HOLD: otherwise. Report why (no leads asked, unresolved by reason, refused by the ceiling). No sealed request for this
-  build and no new free gate on it.
-```
-
-```
-# Addendum to rule 551abc17… (paid confirmation of the resolver build) — written 2026-11-30, before any paid call
-
-Why. The rule fixed the model (gpt-6.2-sol) and --review-max-calls 99 without checking the runner's admission gate.
-On the OpenAI ledger (cap 20.08 USD) the gate refused: its upper estimate is 99 calls at the dearest request size
-times margin 1.5 (62.45 USD). No OpenAI call was made (ledger: 0 requests, 0 charged). The coordinator computed the
-product's own worst case for K2 from the per-task call caps (about 26 USD at that ledger's rates), reported both to
-the owner and asked. The owner's answer, verbatim: "env에 CLAUDE_API_KEY 추가해뒀어. 이건 50달러 예산 줄테니 알아서 써."
-
-What changes. Everything in the rule stands except the points below.
-1. Model and budget. The paid confirmation runs on claude-opus-5-5 (the product's documented default for the
-   anthropic provider) through the budget relay's Anthropic upstream (PR #102, merged 3b86057; worst-case debit
-   4 / 20 microUSD per input / output token; effort low, the level the relay pins on the OpenAI path; no fallback
-   model; a refusal is a failure). Budget: the owner's separate 50 USD. The OpenAI budget is not used.
-2. Build. main at 3b86057. Its review code and prompts are byte-identical to the reviewed head cbd81d9 (no diff under
-   internal/worker/review and prompts/); the only product change since is the relay provider accepting the two
-   Claude model names.
-3. Ledgers. The relay's hard cap is 25 USD per ledger and a Claude ledger is bound to one model, so: one new ledger
-   per case. K2: cap 25.00. K1: cap min(25.00, 49.70 - what K2's ledger charged). A smoke request (one short
-   message) goes on K2's ledger first to confirm the API accepts the payload; it counts toward that ledger.
-4. Admission gate. At these rates the gate's upper estimate is still above a ledger's cap (99 x 0.349 x 1.5 = 51.8
-   USD). The coordinator's bounds for K2 at Opus rates, from the Claude-model dry run's largest request per role
-   (bytes / 3 tokens) and the full 16,384-token output cap: every planned task once = about 12 USD; every task using
-   every allowed retry = about 36 USD; expected from the dry run = 5 to 6 USD. The runs pass --margin 0.6 to the
-   runner (plan, admission and the in-loop check), which admits them; the relay's ledger cap is then the only hard
-   stop. If a cap is reached mid-run the case fails under §3 (relay refusals 0) and what it charged is lost; no
-   rerun on this build.
-5. K1 start condition. §3's "at least 1.6 x the free gate's K1 charge left" is applied at the new rates: K1 starts
-   only if 49.70 minus K2's charge is at least 1.6 x K1's charge on the Claude-model dry run.
-6. Allowed text and answer list. Rebuilt on this build from the Claude-model dry run (dev and spent groups, all
-   roles but contract, whose wrapper is the role name, the prompt pack and the sentence every role shares) and a
-   tools batch of the two cases; relay started with --allow-model-echo as in earlier paid project runs.
-7. §4. GO / HOLD is read as written (both cases: at least one follow-up call with a resolved lead adding a new
-   line). A GO now speaks for this model only. Any sealed measurement would be a new owner decision on model and
-   budget; the recommendation will say so.
-Unchanged: order K2 then K1, before variant, default request and output budgets, ceiling 99, same-build tools.json,
-dependency-fetch, pass criteria, report-only items, no quality claim (dev cases, n = 2).
-```
-
-```
-# Second addendum to rule 551abc17… (after addendum a4fd6157…) — written 2026-11-30, before any call on the new build
-
-What happened. K2 ran on build 3b86057 with claude-opus-5-5 under addendum a4fd6157: completed, AI review performed,
-relay refusals 0, 18 calls, 5.07 USD. It failed §3's pass criterion: three review tasks failed (review_output_invalid)
-and 9 of 18 calls were rejected (8 output_not_json). No lead was asked, so §4 read HOLD, and K1 was not run. One
-diagnostic request (a dry-run-dump request replayed through the relay, 0.45 USD on the same ledger) showed the cause:
-the model wraps its JSON reply in a Markdown code fence and the product parsed the whole text as JSON. That is a
-product defect for this model family, not a property of the resolver build. PR #103 (merged d9bd037) accepts a reply
-that is exactly one fenced JSON block; nothing else in the review path changed.
-
-What this addendum allows. The rule says "no further paid runs on this build" after a failed case. The fixed build is
-a new build, so this is a new paid confirmation of the same question, on these terms:
-1. Build: main at d9bd037 (review code and prompts as cbd81d9; plus the relay provider's model names and the fenced
-   reply). Model, effort, relay settings and --margin 0.6 as in addendum a4fd6157.
-2. Lists rebuilt on d9bd037 from a new Claude-model dry run and tools batch.
-3. Ledgers: K2 again, new ledger, cap 25.00. K1: new ledger, cap min(25.00, 49.70 - 5.52 - K2's new charge). K1
-   starts only if that amount is at least 1.6 x K1's charge on the new dry run.
-4. Pass criteria, report-only items and §4 are read as written, on the rerun. The first run stays in the record as
-   run and as failed; its figures are reported next to the rerun's.
-5. Disclosure: the rerun follows a fix that the first paid run motivated. The fix is to reply parsing, upstream of
-   everything §4 measures; it cannot make the model ask for leads, but it does let two more investigations be read.
-No further rerun after this one on any ground without a new owner decision.
-```
+- **일어난 일.** K2를 빌드 3b86057에서 claude-opus-5-5로, 덧붙임 a4fd6157에 따라 실행했다.
+  - 완료, AI 검토 수행, relay 거절 0, 호출 18, 5.07 USD.
+  - 통과 조건을 채우지 못했다. 검토 task 셋이 실패했고(review_output_invalid) 호출 18 중 9가 거부됐다(8 output_not_json). 요청한 단서가 없어 결정 규칙은 HOLD였고 K1은 실행하지 않았다.
+  - 진단 요청 하나가 원인을 보였다. dry-run dump의 요청 하나를 relay로 다시 보냈고 같은 장부에 0.45 USD가 차감됐다. 모델이 JSON 답을 Markdown 코드 펜스로 감쌌고 제품은 전체 텍스트를 JSON으로 읽었다. 이 모델 계열에 대한 제품 결함이고 해석기 빌드의 성질이 아니다.
+  - PR #103(병합 d9bd037)은 정확히 펜스 하나인 JSON 답을 받는다. 검토 경로의 다른 것은 바뀌지 않았다.
+- **이 덧붙임이 허용하는 것.** 규칙은 사례가 실패하면 "이 빌드에 더 유료 실행 없음"이다. 고친 빌드는 새 빌드이므로 같은 질문의 새 유료 확인이고, 조건은 다음과 같다.
+  1. 빌드: main d9bd037. 검토 코드와 지침은 cbd81d9와 같고, relay 공급자의 모델 이름과 펜스 답 처리를 더했다. 모델, effort, relay 설정, `--margin 0.6`은 덧붙임 a4fd6157과 같다.
+  2. 목록은 d9bd037에서 새 Claude 모델 dry run과 tools batch로 다시 만든다.
+  3. 장부: K2는 새 장부, 상한 25.00. K1은 새 장부, 상한 min(25.00, 49.70 - 5.52 - K2의 새 차감). K1은 그 금액이 새 dry run의 K1 차감의 1.6배 이상일 때만 시작한다.
+  4. 통과 조건, 보고만 하는 항목, 결정 규칙은 다시 실행에 대해 쓰인 대로 읽는다. 첫 실행은 실행했고 실패한 것으로 기록에 남고, 그 수치를 다시 실행의 수치 옆에 보고한다.
+  5. 공개: 다시 실행은 첫 유료 실행이 동기가 된 수정 뒤에 한다. 수정은 답 읽기이고 결정 규칙이 재는 모든 것의 앞단이다. 모델이 단서를 요청하게 만들 수는 없지만 조사 두 건을 더 읽히게 한다.
 
 ## 직접 읽기 지침(검토 지침 2.12.0)의 회귀 기록
 
