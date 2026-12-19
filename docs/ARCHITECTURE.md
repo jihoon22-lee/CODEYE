@@ -29,7 +29,7 @@ flowchart TD
 - 노드 에이전트는 controller의 HTTP API에 outbound로 연결한다. loopback과 운영자가 명시한 평문 HTTP를 제외하면 TLS를 사용한다. 노드와 워커는 DB에 접근하지 않는다.
 - 스냅샷 사본은 그것을 만든 노드에 남는다. manifest와 결과 산출물만 인증된 API로 controller에 전송한다. 그래서 고정 입력 재시도에는 그 스냅샷을 보유한 노드가 필요하다. 노드 간 스냅샷 전송은 없다.
 - NFS는 필수 공용 버스가 아니다. 선택적인 소스 경로일 뿐이다.
-- 플랫폼 계정으로 저장소와 PR을 읽는다. 저장소 웹훅은 분석을 요청하고, 관리 서버는 결과 댓글을 전송한다. 조직 단위 GitHub App 설치는 후속 작업이다. [GitHub 연동](GITHUB.md)
+- 플랫폼 계정으로 저장소와 PR을 읽는다. 저장소 웹훅은 분석을 요청하고, 관리 서버는 결과 댓글을 전송한다. 조직 단위 GitHub App 설치는 설계 계약이다([GitHub 연동](GITHUB.md#다중-사용자-설치-설계-계약)).
 
 ## 기술 선택
 
@@ -72,7 +72,10 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 1. 워커는 DB를 직접 수정하지 않는다. API가 권한·lease epoch·상태를 검사한다.
 2. run은 프로젝트 설정 revision과 소스 snapshot을 참조한다. 소스 확보 전 snapshot은 null이다.
 3. 한 attempt는 한 노드에 고정한다. 한 run의 task를 여러 노드에 나누지 않는다. 서로 다른 run은 병렬로 분산한다.
-4. 워커 내부의 병렬 도구도 attempt 자원 예산을 따른다. 한 attempt 안의 모델 요청은 검토 쌍의 병렬도(`review_parallel`)까지 함께 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). 읽기 전용 분석기는 attempt의 분석기 슬롯(`analyzer_slots`)까지 함께 실행하고, 쓰는 작업은 계획 위치에서 혼자 실행한다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)). 노드·endpoint 전체에 걸친 모델 semaphore는 설계 계약(미구현)이다.
+4. 워커 내부의 병렬 도구도 attempt 자원 예산을 따른다.
+   - 한 attempt 안의 모델 요청은 검토 쌍의 병렬도 `review_parallel`까지 함께 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)).
+   - 읽기 전용 분석기는 attempt의 분석기 슬롯 `analyzer_slots`까지 함께 실행하고, 쓰는 작업은 계획 위치에서 혼자 실행한다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)).
+   - 노드·endpoint 전체에 걸친 모델 semaphore는 설계 계약(미구현)이다.
 5. 최소 워커가 0이어도 관리 서버·에이전트는 살아 있고, 새 요청이 오면 워커를 다시 만든다.
 6. 증거용 입력 snapshot과 도구가 수정할 수 있는 workspace를 분리한다. snapshot 경로를 분석 프로세스의 쓰기 대상으로 주지 않는다.
 7. 네트워크 분할에서 exactly-once 실행을 주장하지 않는다. fencing으로 오래된 결과의 게시를 막는다.
@@ -106,7 +109,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | synthesize | 발견 집계와 범위·한계 | 검증한 근거를 사용 | 구현 |
 | report | 구조화 보고서와 JSON·Markdown·HTML·SARIF 내보내기, 발견의 수정 요청문·이슈 본문 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
 
-`deep-review`는 계획을 확정한 뒤 탐색(`env.discover`, `docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, AI 코드 검토 순으로 작업을 실행한다. `with-tests`는 기존 테스트 작업(`test.*`)을 추가한다. AI 코드 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+`deep-review`는 계획을 확정한 뒤 작업을 탐색, 선택한 의존성 준비, 분석기 팩, AI 코드 검토 순으로 실행한다. 탐색은 `env.discover`·`docs.discover`, 의존성 준비는 `deps.*`다. `with-tests`는 기존 테스트 작업 `test.*`를 추가한다. AI 코드 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### task 계획 계약
 
@@ -273,14 +276,20 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 - `GitOptions.Timeout`은 개별 명령이 아니라 확보 전체의 deadline(최대 10분)이다. 모든 git 명령, 객체 추출, manifest 작성이 함께 쓴다. 명령별 출력 byte 상한도 있다.
 - fetch 중에는 임시 저장소의 쓰기 용량을 0.2초 간격으로 확인해 `MaxTotalBytes`+25%+1 MiB를 넘으면 process group을 중지한다. 이는 polling 기반 soft 감시이며 filesystem quota가 아니다. 빠른 전송은 중지 전에 한도를 넘겨 쓸 수 있고, fetch 뒤의 정확한 객체 크기 검사를 대신하지 않는다.
 - 취소·timeout·용량 중지에서는 정리 완료를 확정하지 않고 `recovery_required`와 격리 디렉터리를 반환한다. 용량 중지는 `source_limit_exceeded`이면서 `recovery_required`다. recovery 디렉터리는 자동 재사용·삭제하지 않는다.
-- Linux는 git 명령의 process group을 중지한다. 다른 OS의 Git 자식 트리 종료 보증과 NFS의 중단 불가능한 kernel I/O는 검증하지 않았다.
-- 비공개 저장소 fetch에는 승인한 호스트에 해당하는 플랫폼 인증정보를 쓴다. 내장 노드는 서비스의 인증 파일과 CA 번들을 사용하고, 별도로 시작한 노드는 운영자가 설정한 `--git-credential-file`과 `--ca-bundle` 경로를 사용한다. 인증이 필요한 요청이 실패하면 해당 사유를 기록한다. 노드에 요청마다 자격증명을 발급하거나 호스트별 CA·proxy profile을 배포하는 기능은 후속 작업이다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [운영자 CA](OPERATIONS.md#운영자-ca)
+- Linux는 git 명령의 process group을 중지한다. 다른 OS의 Git 자식 트리 종료와 NFS의 중단 불가능한 kernel I/O는 보장하지 않는다.
+- 비공개 저장소 fetch에는 승인한 호스트에 해당하는 플랫폼 인증정보를 쓴다. 내장 노드는 서비스의 인증 파일과 CA 번들을 사용하고, 별도로 시작한 노드는 운영자가 설정한 `--git-credential-file`과 `--ca-bundle` 경로를 사용한다. 인증이 필요한 요청이 실패하면 해당 사유를 기록한다. 노드에 요청마다 자격증명을 발급하거나 호스트별 CA·proxy profile을 배포하는 기능은 없다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [운영자 CA](OPERATIONS.md#운영자-ca)
 - PR 요청은 서버에서 base·head SHA와 변경 파일을 고정한다. 워커는 base 저장소의 `refs/pull/N/head`를 가져와 고정한 head와 대조한다. ref가 이동하면 고정 SHA를 다시 요청하고 확보할 수 없으면 실패한다. 분석 대상은 고정 head의 소스다. [PR 분석](GITHUB.md#pull-request-분석)
 - submodule·LFS 객체 다운로드와 bare cache는 설계 계약이다. 다른 호스트·저장소의 submodule에는 접근 정책을 다시 적용하고, bare cache는 credential 범위별로 나눈다.
 
 ### manifest와 입력 digest
 
-[manifest schema](../schemas/snapshot-manifest.schema.json)는 상대 경로·종류·크기(또는 null)·SHA-256·mode·encoding 힌트·제외 이유·source SHA·(Git) `source_branch`(pull request는 대신 `source_ref`)와 `requested_at`·고정 시각(`source_fixed_at`)·`limitations`를 정의한다. [로컬 예시](../examples/snapshot-manifest.json)와 [Git 예시](../examples/snapshot-manifest-git.json)는 합성 값이다.
+[manifest schema](../schemas/snapshot-manifest.schema.json)는 다음을 정의한다.
+
+- 상대 경로·종류·크기(또는 null)·SHA-256·mode·encoding 힌트·제외 이유
+- source SHA, Git의 `source_branch`(pull request는 대신 `source_ref`)
+- `requested_at`, 고정 시각 `source_fixed_at`, `limitations`
+
+[로컬 예시](../examples/snapshot-manifest.json)와 [Git 예시](../examples/snapshot-manifest-git.json)는 합성 값이다.
 
 - manifest에는 원본 절대 경로, URL, remote 이름, clone credential을 넣지 않는다. provider repository ID도 manifest에는 없다.
 - `manifest.json`은 전체 manifest의 canonical JSON(키 정렬, 공백 없음)이다.
@@ -409,7 +418,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 - 워커는 운영자가 설정한 실행 파일만 executor(argv, 제한시간 30초, 출력 64 KiB)로 probe한다. PATH를 검색하지 않는다. probe는 attempt scratch의 새 디렉터리에서 최소 환경(실행 파일 디렉터리만 담은 `PATH`, `LANG=C.UTF-8`)으로 실행한다.
 - Go는 에이전트 `--go` 실행 파일에 `go version`을 `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOENV=off`로 실행한다. 공유 toolchain(`--node` 등)과 설정된 분석기 도구도 각자의 version argv로 probe한다([분석기](ANALYZERS.md)). 다른 런타임은 설정 경로가 없어 `not_probed`다.
-- 관측 상태: `observed`, `not_probed`(설정 없음), `not_found`(바이너리 없음), `probe_failed`(실행 실패. 상세 `exit_nonzero`, `timed_out`, `cancelled`, `start_failed`, `cleanup_uncertain`, `output_unrecognized`, `not_executable`, `toolchain_not_configured`, `toolchain_unavailable`).
+- 관측 상태는 `observed`, 설정이 없는 `not_probed`, 바이너리가 없는 `not_found`, 실행에 실패한 `probe_failed`다. `probe_failed`의 상세는 `exit_nonzero`, `timed_out`, `cancelled`, `start_failed`, `cleanup_uncertain`, `output_unrecognized`, `not_executable`, `toolchain_not_configured`, `toolchain_unavailable`이다.
 - 다른 모듈·호스트의 관측값을 옮기지 않는다.
 - probe가 깨끗하게 끝나지 않으면(timeout, 취소, 시작 거부, 정리 불확실, 잘린 출력) `env.discover`는 `failed`/`environment_probe_incomplete`로 끝나고 산출물은 올린다. 워커는 그런 실행이 붙은 성공을 허용하지 않는다.
 
@@ -426,7 +435,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 - 스냅샷을 로컬에서 읽는 기본 예산은 문서당 512 KiB, 합계 4 MiB, 최대 1,000개이며 산출물의 `budget`에 기록한다. 별도 예산이 지정되면 해당 값을 적용한다. 예산 초과는 `document_limit_exceeded`·`document_budget_exceeded`, 범위 밖 문서는 `documents_out_of_scope` limitation으로 남긴다. 모델에 보낼 발췌는 [별도 한도](REVIEW.md#문서-발췌documents)를 적용한다.
 - 안내 문서는 시작·사용·구성·동작·참조 가이드와 의미 있는 경로의 `index.md`·`+page.md`도 포함한다. 발견한 문서가 상한 안에 들면 에이전트 지침, README, CONTRIBUTING, 설계, 기타 순으로 읽는다. 같은 분류 안에서는 얕은 경로가 먼저다.
 - 설계·안내 문서가 읽기 예산을 두고 경쟁하면 대표 README와 제품 안내가 있을 때의 루트 `AGENTS.md`, 경로에서 식별한 제품 요구사항, README에서 연결한 안내와 제품 가이드를 먼저 읽는다. 루트 README가 없고 가장 얕은 README 디렉터리가 하나면 그 디렉터리의 README를 대표로 쓴다. 일반 모듈 README와 지역 지침도 후보로 유지하고 운영·기여 문서와 기본본이 있는 번역은 뒤로 둔다. 검증된 Markdown README의 로컬 링크는 스냅샷의 범위 안 후보에서 찾는다. 읽기 순위와 별개로 목록은 같은 상한에서 경로순이며 문서 상태와 실제 읽은 바이트를 기록한다.
-- `applies_to`는 문서가 설명하는 기본 범위다. `docs/`·`doc/` 아래의 설계·요구사항·안내 문서는 그 문서 트리를 담은 프로젝트 또는 모듈 디렉터리에 적용한다. README와 AGENTS 등 지역 안내·지침 파일은 실제 디렉터리에 적용한다. 이전 산출물에 저장된 실제 문서 디렉터리는 그대로 읽는다. 모듈마다 자기 문서(`own`), 상속 문서(`inherited`), 없음(`none`)을 구분한다. `other` 분류는 목록에만 남기고 모듈 연결과 겹침 묶음에는 넣지 않는다.
+- `applies_to`는 문서가 설명하는 기본 범위다. `docs/`·`doc/` 아래의 설계·요구사항·안내 문서는 그 문서 트리를 담은 프로젝트 또는 모듈 디렉터리에 적용한다. README와 AGENTS 등 지역 안내·지침 파일은 실제 디렉터리에 적용한다. 이전 산출물에 저장된 실제 문서 디렉터리는 그대로 읽는다. 모듈마다 문서를 자기 문서 `own`, 상속 문서 `inherited`, 없음 `none`으로 구분한다. `other` 분류는 목록에만 남기고 모듈 연결과 겹침 묶음에는 넣지 않는다.
 - 에이전트 지침 문서는 분석 자료로 분류할 뿐 권한·도구 설정·계획을 바꾸지 않는다.
 - 문서가 없는 것은 정상이다. 읽지 못한 범위만 표시한다.
 
@@ -442,7 +451,12 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ## 의존성 준비
 
-분석기가 대상 프로젝트의 의존성을 읽어야 진짜 분석이 된다(Go·Rust·TS·Python의 타입 검사 등). 의존성 준비는 모듈마다 의존성을 내려받아 공유 캐시에 두거나(Go, Rust, 버전이 고정된 Python), 이번 attempt에 설치하고(JS/TS 실행 사본의 `node_modules`, 고정되지 않은 Python 트리), 분석기가 그것을 읽게 한다. [`internal/worker/deps`](../internal/worker/deps/deps.go)가 계획·실행하고 [`depdoc`](../internal/worker/deps/depdoc/depdoc.go)가 기록을 검증한다. 생태계별 받는 방법과 한계는 분석기 문서의 [의존성 준비](ANALYZERS.md#의존성-준비) 장에 있다.
+분석기가 대상 프로젝트의 의존성을 읽어야 진짜 분석이 된다. Go·Rust·TS·Python의 타입 검사 등이 그렇다. 의존성 준비는 모듈마다 의존성을 받아 분석기가 읽게 한다.
+
+- Go, Rust, 버전이 고정된 Python은 공유 캐시에 둔다.
+- JS/TS 실행 사본의 `node_modules`와 고정되지 않은 Python 트리는 이번 attempt에 설치한다.
+
+[`internal/worker/deps`](../internal/worker/deps/deps.go)가 계획·실행하고 [`depdoc`](../internal/worker/deps/depdoc/depdoc.go)가 기록을 검증한다. 생태계별 받는 방법과 한계는 분석기 문서의 [의존성 준비](ANALYZERS.md#의존성-준비) 장에 있다.
 
 ### 선택과 계획
 
@@ -455,7 +469,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 실행
 
-- 받기는 실행 사본(workspace)의 모듈 디렉터리 또는 task의 빈 작업 디렉터리(Python)에서 executor(argv·cwd·환경변수·제한시간)로 실행한다. 원본 경로와 snapshot에서는 실행하지 않고 둘 다 보호 root다. Java만 받는 도구를 실행하지 않고 워커가 snapshot의 POM을 읽어 저장소에서 직접 내려받는다(결정 [A151](DECISIONS.md)).
+- 받기는 executor(argv·cwd·환경변수·제한시간)로 실행한다. 위치는 실행 사본의 모듈 디렉터리이고, Python은 task의 빈 작업 디렉터리다. 원본 경로와 snapshot에서는 실행하지 않고 둘 다 보호 root다. Java만 받는 도구를 실행하지 않고 워커가 snapshot의 POM을 읽어 저장소에서 직접 내려받는다(결정 [A151](DECISIONS.md)).
 - 받은 의존성은 노드 캐시(`--dependency-cache-dir`, 기본 에이전트 `<state-dir>/cache/deps`, `codeye up`은 `state_dir/cache/deps`)에 둔다. `codeye up`의 위치는 에이전트 디렉터리 밖이라 에이전트가 다시 등록돼도 남는다. 생태계별 하위 디렉터리를 run과 attempt가 공유한다. attempt별 파일(사본 manifest, 실행 로그, 기록)은 `<scratch>/deps/<key>/` 아래에 있고 attempt scratch와 함께 지워진다.
 - 레지스트리는 argv·환경변수로 정한다. executor는 네트워크를 막거나 허용 목록으로 제한하지 않는다. 받는 도구가 다른 주소로 접속하지 않는다는 것은 도구 설정에 기대며 플랫폼이 강제하지 않는다.
 - 저장소 코드(빌드 스크립트·lifecycle script)를 실행하지 않는다. 그런 실행은 별도 선택 `run_build_scripts`의 몫이다([분석기](ANALYZERS.md#저장소-코드-실행-허가)). `deps.rust`는 cargo가 저장소 Cargo 설정을 읽고, 받은 crate를 쓰는 cargo check·clippy가 build script를 실행하므로 그 허가가 있을 때만 받는다. JS/TS 설치는 lifecycle script를 끄고 실행하므로 허가와 무관하다.
@@ -494,7 +508,15 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 ### 의존성 기록
 
 - task마다 상태와 관계없이 `<scratch>/deps/<key>/dependencies.json` 하나를 쓰고 role `other`로 올린다. media type `application/vnd.codeye.dependencies+json`, `schema_version` `0.1`, `kind` `dependencies`. [schema](../schemas/dependencies.schema.json), [예시](../examples/dependencies.json).
-- 필드: snapshot digest, run·attempt, `task_key`, `module`(ID·생태계·경로), `manager`(이름·버전), `lockfile`(경로·sha256), `pinned`, `state`, `reason`, `task_status`, `counts`(declared·prepared·failed), `cache`(kind `shared`·`attempt`·`none`, 공유면 `key`), `installed_dirs`(JS/TS 설치가 실행 사본에 만든 `node_modules`, kind `attempt`일 때만), `dropped_inputs`, `failed_items`(최대 50), `limitations`. 절대 경로와 시각은 넣지 않는다.
+- 필드는 다음과 같다. 절대 경로와 시각은 넣지 않는다.
+  - snapshot digest, run·attempt, `task_key`, `pinned`, `state`, `reason`, `task_status`, `dropped_inputs`, `limitations`
+  - `module`: ID·생태계·경로
+  - `manager`: 이름·버전
+  - `lockfile`: 경로·sha256
+  - `counts`: declared·prepared·failed
+  - `cache`: kind `shared`·`attempt`·`none`, 공유면 `key`
+  - `installed_dirs`: JS/TS 설치가 실행 사본에 만든 `node_modules`, kind `attempt`일 때만
+  - `failed_items`: 최대 50
 - 규칙: `succeeded`는 `prepared`이고 사유가 없다. 다른 상태는 사유가 있다. `skipped_policy`는 `skipped`다. `shared`는 `key`가 있고 key의 생태계가 모듈과 같다.
 - 분석기는 자기 run에서 기록을 다시 읽어 검증한다. 같은 snapshot·attempt·모듈이고 `prepared` 또는 `partial`일 때만 쓴다. Go·Rust·Java는 공유 캐시를 가리킬 때만 쓴다(Java는 기록 옆 `classpath.json`의 JAR를 SHA-256으로 다시 확인한다). Python은 공유 트리와 attempt 트리(`<scratch>/deps/<key>/tree`, 버전이 고정되지 않은 요구사항) 모두 쓴다. JS/TS는 kind `attempt`이고 `installed_dirs`가 있을 때 그 디렉터리만 받아들인다. 기록이 없거나 쓸 수 없으면 의존성 준비가 없던 때와 같은 경로를 탄다.
 - 실행 사본에 설치한 `node_modules`는 attempt 실행 사본과 함께 지워진다. 실패·중단한 설치는 그 자리에서 지우고 `installed_dirs`를 남기지 않는다.
@@ -513,7 +535,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 - 워커는 계획 때 `TaskSpec.Stage`를 채우고 `task_created`의 선택 필드 `stage`로 보낸다. 서버는 enum을 검증해 저장한다.
 - 단계가 없는 task가 하나라도 있으면(단계를 기록하지 않던 이전 워커의 실행) 그 run은 `detail: "not_recorded"`이고 단계 목록은 비어 있다. migration에서 backfill하지 않고 key 접두어로 추정하지 않는다. 단계가 모두 있으면 `detail: "recorded"`다.
 - 시작·종료 시각은 서버가 task 전이를 수용한 DB 시각(`tasks.started_at`, `tasks.finished_at`)이다. 워커 시계를 쓰지 않는다.
-- 같은 표시 단계를 여러 task가 공유할 수 있다. 단계는 logical task(`tasks`)의 현재 상태로 계산한다. 계획 확정, snapshot 고정, finalizing, 보고서 게시, 완료·게시 거부 사유는 현재 attempt(epoch가 run의 `lease_epoch`인 attempt)의 기록만 쓴다. 이전 attempt의 결과는 그 attempt의 이력(`task_executions`, 이벤트)에 속한다.
+- 같은 표시 단계를 여러 task가 공유할 수 있다. 단계는 logical task(`tasks`)의 현재 상태로 계산한다. 계획 확정, snapshot 고정, finalizing, 보고서 게시, 완료·게시 거부 사유는 현재 attempt의 기록만 쓴다. 현재 attempt는 epoch가 run의 `lease_epoch`인 attempt다. 이전 attempt의 결과는 그 attempt의 이력(`task_executions`, 이벤트)에 속한다.
 
 task key와 단계의 대응:
 
@@ -571,7 +593,7 @@ task key와 단계의 대응:
 필수 여부는 계획 때 정한다. 역할별 필수 규칙은 [검토](REVIEW.md)에 있다.
 
 - 단서 후속 조사는 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기다. 단서를 받지 않았거나 남기지 않았거나 찾지 못했거나, 상한이 입장을 허락하지 않았거나 slot이 실행되지 않은 것만으로 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`).
-- 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 단서 후속 조사의 나머지 다섯 사유(`leads_not_offered`·`no_leads`·`no_leads_resolved`·`leads_slot_not_run`·`leads_replaced_by_exploration`)는 입력이 없던 역할처럼 그 목록에서 빠진다.
+- 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 단서 후속 조사의 나머지 다섯 사유 `leads_not_offered`·`no_leads`·`no_leads_resolved`·`leads_slot_not_run`·`leads_replaced_by_exploration`은 입력이 없던 역할처럼 그 목록에서 빠진다.
 - 모델이 표준 라이브러리나 외부 모듈을 가리킨 단서는 흔히 찾지 못하고 후속 조사는 상한에서 가장 먼저 빠지므로, 이를 낮춤으로 세면 빠짐없이 끝난 검토 단계가 `partial`로 보인다.
 - 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 남긴다. slice는 판정 필수가 아니므로 run 상태에는 영향이 없다.
 
@@ -734,4 +756,4 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - 적용 이력과 바이너리 SQL의 checksum이 다르거나, 바이너리가 모르는 미래 버전이 있거나, 이력 중간에 빠진 버전이 있으면 멈춘다. 새 migration을 적용한 DB에서 구버전 바이너리는 `migrate`와 `serve`를 거부한다(`ErrUnknownVersion`).
 - 이미 공유·적용한 migration 파일은 수정하지 않고 다음 번호로 바꾼다. 각 파일은 BEGIN/COMMIT 없이 비한정 이름(current schema)을 쓴다.
 - 운영 rollback은 데이터를 파괴하는 down migration 대신 forward 수정과 백업·복원으로 한다([운영](OPERATIONS.md)).
-- Go 의존성 pgx는 `go.sum`에 고정한다. 실행 중 설치나 외부 fallback은 없다. PostgreSQL 16·17을 우선 대상으로 하며 다른 버전은 시험했다고 주장하지 않는다.
+- Go 의존성 pgx는 `go.sum`에 고정한다. 실행 중 설치나 외부 fallback은 없다. PostgreSQL 16·17을 우선 대상으로 한다.
