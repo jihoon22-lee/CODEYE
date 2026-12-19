@@ -3142,14 +3142,21 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gitleaks 하나이며, Python 팩은 하드코딩 암호 규칙(bandit B105~B107, ruff S)을 고르지 않는다. 다른 분석기가 같은 줄을 보고하더라도 finding 묶음 키에 분석기가 들어가므로 합치지 않는다.
 
-- 버전: `gitleaks version`의 한 줄을 읽는다. 배포 페이지의 실행 파일이 내는 `8.30.1`과 Makefile 빌드가 내는 `v8.30.1`을 같은 판으로 읽는다. 버전 ldflags 없이 만든 빌드의 `version is set by build process`와 그 밖의 출력은 알아보지 못하며, 그때 도구 찾기는 `unusable`이고 작업은 `unsupported`(`tool_not_configured`)다.
+- 버전: `gitleaks version`의 한 줄을 읽는다.
+  - 배포 페이지의 실행 파일이 내는 `8.30.1`과 Makefile 빌드가 내는 `v8.30.1`을 같은 판으로 읽는다.
+  - 버전 ldflags 없이 만든 빌드의 `version is set by build process`와 그 밖의 출력은 알아보지 못한다. 그때 도구 찾기는 `unusable`이고 작업은 `unsupported`(`tool_not_configured`)다.
 - argv(범위 루트마다): `dir --no-banner --no-color --log-level info --redact=100 --config <scratch>/analyzers/gitleaks/codeye-gitleaks.toml --gitleaks-ignore-path <scratch>/analyzers/gitleaks/ignore --ignore-gitleaks-allow --max-archive-depth 0 --max-decode-depth 5 --exit-code 3 --report-format template --report-template <scratch>/analyzers/gitleaks/report.tmpl --report-path - -- ./<root>`.
   - 보고서는 stdout으로 받는다.
   - 기본 JSON 보고서의 `Match`·`Line`은 가려도 주변 텍스트를 담을 수 있어 쓰지 않는다.
 - CODEYE 설정은 기본 규칙 확장(`[extend] useDefault = true`)이고 `--config`가 저장소 `.gitleaks.toml`을 대신한다. 사본 밖 `[extend] path`도 따라가지 않는다.
 - 인라인 `gitleaks:allow`는 무시한다(`source_suppressions=disabled`).
-- 실행 전에 범위 루트에 링크가 없는지 걸어서 확인한다. 이번 attempt의 `deps.javascript`가 `installed_dirs`로 적은 실제 디렉터리는 건너뛴다(설치 트리는 스냅샷 파일이 아니고, pnpm 배치는 링크를 쓴다). gitleaks 기본 allowlist가 `node_modules`를 읽지 않는다.
-- **`.gitleaksignore`는 따른다.** gitleaks는 검사 루트의 `.gitleaksignore`를 항상 읽고 끌 수 없으므로 `repository_config=honored`이고 그 파일을 `config_files`에 넣는다. 스냅샷 사본에서 미리 읽어, `:`로 나눈 필드 중 하나라도 `/`·`\`로 시작하거나 `..` 구간·NUL이 있으면 gitleaks를 시작하지 않는다. 결과는 `failed`/`repository_config_rejected`와 `rejected_option_gitleaksignore`이며 항목 값은 기록하지 않는다.
+- 실행 전에 범위 루트에 링크가 없는지 걸어서 확인한다.
+  - 이번 attempt의 `deps.javascript`가 `installed_dirs`로 적은 실제 디렉터리는 건너뛴다. 설치 트리는 스냅샷 파일이 아니고, pnpm 배치는 링크를 쓴다.
+  - gitleaks 기본 allowlist가 `node_modules`를 읽지 않는다.
+- **`.gitleaksignore`는 따른다.**
+  - gitleaks는 검사 루트의 `.gitleaksignore`를 항상 읽고 끌 수 없다. 그래서 `repository_config=honored`이고 그 파일을 `config_files`에 넣는다.
+  - 스냅샷 사본에서 미리 읽어, `:`로 나눈 필드 중 하나라도 `/`·`\`로 시작하거나 `..` 구간·NUL이 있으면 gitleaks를 시작하지 않는다.
+  - 그때 결과는 `failed`/`repository_config_rejected`와 `rejected_option_gitleaksignore`이며 항목 값은 기록하지 않는다.
 - 기본 전역 allowlist(이미지·글꼴·문서 확장자, `go.mod`·`go.sum`, `vendor/modules.txt`·일부 vendor 경로, `node_modules`, lock 파일 등)에 걸린 파일은 보통 검사에서 gitleaks가 읽지 않는다.
   - 그 텍스트 파일은 아래 읽음 검사가 allowlist에 걸리지 않는 이름으로 따로 선별한다.
   - 보고가 없으면 처리 파일(`screened_default_allowlist`), 보고가 있으면 처리 파일이 아니고 모델 입력에서 빠진다(`flagged_default_allowlist`, 한계 `default_allowlist_files_flagged`).
@@ -3159,13 +3166,18 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - 나머지 기본 allowlist 파일(`vendor/`·`node_modules/`·virtualenv `lib` 아래 파일, `go.mod`, svg 등)은 모든 규칙으로 선별한다.
   - 제공자 규칙(`aws-access-token`, `private-key` 등)의 보고는 어느 파일에서나 선별에 쓴다.
   - `uv.lock`, `Cargo.lock`, `composer.lock`, `Gemfile.lock`은 기본 allowlist에 없어 보통 검사가 모든 규칙으로 읽는다.
-  - 사본의 선별 이름은 allowlist에 걸리지 않고 경로 규칙 다섯(`.php`, `.tf`·`.hcl`, `.yaml`·`.yml`, `nuget.config`, `.p12`·`.pfx`)의 판단이 원래 경로와 같은 첫 이름이다(디렉터리를 버린 이름, `codeye-`를 앞에 붙인 이름, 뒤에 `.codeye`를 붙인 이름, 점을 `_`로 바꾸고 확장자를 붙인 이름, `codeye-screen`과 확장자 순).
+  - 사본의 선별 이름은 allowlist에 걸리지 않고 경로 규칙 다섯의 판단이 원래 경로와 같은 첫 이름이다.
+    - 경로 규칙 다섯은 `.php`, `.tf`·`.hcl`, `.yaml`·`.yml`, `nuget.config`, `.p12`·`.pfx`다.
+    - 후보 순서는 디렉터리를 버린 이름, `codeye-`를 앞에 붙인 이름, 뒤에 `.codeye`를 붙인 이름, 점을 `_`로 바꾸고 확장자를 붙인 이름, `codeye-screen`과 확장자다.
     - 맞는 이름이 없으면 읽지 않은 파일(`allowlist_name_unscreenable`)이다.
   - 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다.
   - allowlist 경로의 텍스트가 아닌 파일은 `skipped_default_allowlist`다.
 - 이진 파일도 검사하지만 UTF-8 텍스트가 아닌 파일은 처리 파일로 주장하지 않는다(`binary_files_not_claimed_processed`). 압축은 풀지 않고(depth 0) 인코딩된 값은 5단계까지 해독한다. git 이력은 검사하지 않는다(`history_not_scanned`).
 - **PR의 merge base 쪽 검사**([A116](DECISIONS.md), [PR 변경 내용](REVIEW.md#pr-변경-내용)).
-  - 이 task와 따로, 노드가 PR 소스를 취득하는 중에 지운 줄을 보낼 수 있는 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓰고 같은 gitleaks를 같은 argv·템플릿과 같은 설정에 읽음 표지 규칙 하나를 더한 설정으로 한 번 돌린다(루트 `.`, 설정·템플릿·빈 무시 디렉터리는 트리 밖).
+  - 이 task와 따로, 노드가 PR 소스를 취득하는 중에 돈다.
+    - 지운 줄을 보낼 수 있는 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓴다.
+    - 같은 gitleaks를 같은 argv·템플릿으로 한 번 돌린다. 설정은 같은 설정에 읽음 표지 규칙 하나를 더한 것이다.
+    - 루트는 `.`이고 설정·템플릿·빈 무시 디렉터리는 트리 밖에 둔다.
   - gitleaks는 이진으로 보이는 파일 등을 말없이 건너뛰므로, 검사마다 새 난수 표지를 모든 파일 끝에 한 줄로 덧붙이고 그 표지가 그 파일의 마지막 줄로 보고된 파일만 읽은 것으로 본다.
     - 읽은 것으로 보이지 않은 파일은 탐지가 없어도 검사하지 않은 파일(`path_not_read`)이다.
   - 트리에는 `.gitleaksignore`를 쓰지 않고 저장소의 무시 목록도 적용하지 않는다.
@@ -3174,32 +3186,55 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - `version`이 시험한 형식이 아니거나, 종료 코드(0은 탐지 없음, 3은 탐지 있음)·템플릿 레코드·트레일러 수가 맞지 않거나, 보고가 4 MiB를 넘거나, 주지 않은 경로를 보고하면 검사가 아니다.
   - 결과는 task 관찰이 아니라 그 파일의 지운 줄을 보낼지에만 쓰인다.
   - 실행은 실행기를 거치고 취득 intent가 감싼다.
-  - 시험: CI는 가짜 gitleaks(셸 스크립트)를 실제 실행기로 돌리고(`TestTreeScanReadsTheTemplateReport`·`TestTreeScanReadsOnlyWhatShowsItsMark`·`TestTreeScanFailuresAreNotScans`), 실제 도구 시험은 `CODEYE_TEST_GITLEAKS`가 있을 때 돈다(`TestRealGitleaksTreeScan`).
-  - **대상과 blob.** 검사할 파일은 변경 내용(`change-context.json`)에서만 고른다. 지운 hunk가 아니라 파일 전체를 검사하는 것은 규칙이 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보기 때문이다. 저장소의 `.gitleaks.toml`·`.gitleaksignore`나 다른 설정 파일은 대상 선택에도 설정에도 쓰이지 않고, 트리에 들어간 `.gitleaks.toml`보다 명시한 `--config`가 앞선다. base blob은 변경 계산이 같은 bare 저장소에 받아 둔 것을 쓰고, 없으면 같은 원격(promisor)에서 크기를 먼저 보고 받는다. 파일 어디서든 탐지가 나오면 그 파일의 지운 줄은 하나도 보내지 않는다.
-  - **읽음 표지.** 표지는 `codeyereadmark`와 16바이트 hex이고 설정에 더한 규칙 `codeye-read-mark`가 그것만 맞춘다. 표지 보고는 탐지가 아니고 마지막 조각을 읽었다는 것뿐이어서, 모든 규칙이 그 파일에 적용됐다는 뜻은 아니다(규칙별 경로 allowlist는 그 규칙만 끈다. head 검사와 같은 한계). 다른 줄의 표지는 읽은 것이 아니고, 트리에 없는 파일의 표지는 검사 전체를 `scan_failed`로 만든다. 표지 보고가 4 MiB를 넘으면(1 KB가 넘는 경로의 파일이 수천 개인 PR) 검사 전체가 `size_budget`이다. gitleaks의 판이나 로그 문구에 기대지 않으므로 건너뛰는 규칙이 늘어도 닫힌 쪽으로 끝난다.
+  - **대상과 blob.**
+    - 검사할 파일은 변경 내용(`change-context.json`)에서만 고른다.
+    - 지운 hunk가 아니라 파일 전체를 검사한다. 규칙이 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보기 때문이다.
+    - 저장소의 `.gitleaks.toml`·`.gitleaksignore`나 다른 설정 파일은 대상 선택에도 설정에도 쓰이지 않는다. 트리에 들어간 `.gitleaks.toml`보다 명시한 `--config`가 앞선다.
+    - base blob은 변경 계산이 같은 bare 저장소에 받아 둔 것을 쓴다. 없으면 같은 원격(promisor)에서 크기를 먼저 보고 받는다.
+    - 파일 어디서든 탐지가 나오면 그 파일의 지운 줄은 하나도 보내지 않는다.
+  - **읽음 표지.**
+    - 표지는 `codeyereadmark`와 16바이트 hex이고 설정에 더한 규칙 `codeye-read-mark`가 그것만 맞춘다.
+    - 표지 보고는 탐지가 아니고 마지막 조각을 읽었다는 것뿐이다. 모든 규칙이 그 파일에 적용됐다는 뜻은 아니다. 규칙별 경로 allowlist는 그 규칙만 끈다. head 검사와 같은 한계다.
+    - 다른 줄의 표지는 읽은 것이 아니다. 트리에 없는 파일의 표지는 검사 전체를 `scan_failed`로 만든다.
+    - 표지 보고가 4 MiB를 넘으면 검사 전체가 `size_budget`이다. 1 KB가 넘는 경로의 파일이 수천 개인 PR이 그렇다.
+    - gitleaks의 판이나 로그 문구에 기대지 않으므로 건너뛰는 규칙이 늘어도 닫힌 쪽으로 끝난다.
   - **조각 크기.** 표지 줄은 많아야 48바이트라 base 파일은 99,952바이트까지(`gitleaks.Analyzer.MaxFileBytes`, `source.BaseScanner.MaxFileBytes`)이고 그 크기의 파일은 한 조각이다.
     - 첫 읽기가 로컬 정규 파일에서 요청한 만큼 돌려준다는 가정에 기대므로, 짧게 읽기를 돌려주는 파일 시스템(네트워크)에서는 일치를 놓칠 수 있다(노드의 scratch는 로컬 디스크를 전제한다).
-    - 표지를 더한 크기가 100,000바이트를 넘는 파일은 표지가 보고돼도 읽은 것으로 보지 않고, 표지 자체가 경계에 걸리면 `path_not_read`다(닫힌 쪽).
-    - 실제 도구로 빈 줄 없는 125,051바이트 파일의 125,000바이트 자리에 걸친 자격증명이 보고되지 않고 표지는 보고됨을 시험한다(`TestRealGitleaksCutFileIsNeverClean`).
+    - 표지를 더한 크기가 100,000바이트를 넘는 파일은 표지가 보고돼도 읽은 것으로 보지 않는다. 표지 자체가 경계에 걸리면 `path_not_read`다(닫힌 쪽).
   - **결과와 이유.** 검사하지 못한 파일의 이유는 `tool_not_configured`(노드에 gitleaks 없음), `time_budget`, `size_budget`, `blob_unavailable`, `path_not_read`, `scan_failed`, `not_recorded`(결과가 없거나 깨진 고정 스냅샷)이고, 어떤 이유든 지운 줄을 보내지 않는다.
     - 지운 줄을 보낼지는 구조(지운 파일, head에 없음, head 검사가 가린 파일, 소스가 아님), merge base 검사, 패턴 검사(`record.Sensitive`, 발췌 자격증명 검사, 비밀 이름 대입, 생성된 키 모양) 순으로 판단하고, 검증·단서 후속 조사가 앞 기록의 지운 줄 블록을 다시 읽을 때도 그 파일의 판단이 깨끗하지 않으면 읽지 않는다.
-    - 트리 작업 디렉터리 `base-scan/`은 검사 뒤 지우고, 지우지 못하면 base 글이 스냅샷 옆에 남지 않도록 취득이 `source_unavailable`로 실패한다(취득의 정리가 root째 지운다).
-    - 정리를 확인하지 못한 경우(`recovery_required`)만 트리가 bare 저장소와 함께 `recovery-required` 표지와 남고, 자동으로 지우는 코드는 없으며 운영자가 복구할 때 그 root를 지운다.
+    - 트리 작업 디렉터리 `base-scan/`은 검사 뒤 지운다. 지우지 못하면 base 글이 스냅샷 옆에 남지 않도록 취득이 `source_unavailable`로 실패한다. 취득의 정리가 root째 지운다.
+    - 정리를 확인하지 못한 경우(`recovery_required`)만 트리가 bare 저장소와 함께 `recovery-required` 표지와 남는다. 자동으로 지우는 코드는 없으며 운영자가 복구할 때 그 root를 지운다.
     - gitleaks는 실행기가 argv·cwd(트리)·명시 환경·제한시간·출력 상한으로 실행하고 개별 프로세스는 취득 intent가 감싼다.
 - **이름으로 뺀 파일의 검사**([A159](DECISIONS.md)).
-  - 스냅샷이 이름 때문에 빼는 일반 파일(`secret_file_policy`: `.env`, `*.pem`, `credentials.json` 등)은 소스 확보가 읽는 동안 위 merge base 검사와 같은 트리 검사(같은 설정·읽음 표지·조각 크기)로 검사한다. 트리는 확보 root의 `withheld-scan/`이고 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패한다.
-  - 결과는 manifest 옆 `withheld-scan.json`(manifest digest에 묶임)에 파일마다 `clean`, `flagged`(규칙과 줄), `not_scanned`(이유)로 남고, gitleaks task가 envelope의 `secret_named_files`로 싣는다. 이 파일들은 스냅샷 파일이 아니라 관찰·발견·처리 파일이 아니다. 한계는 `secret_named_files_flagged`(탐지 있음)와 `secret_named_files_not_scanned`(검사하지 못한 항목 있음)다.
-  - 검사하지 못한 이유는 merge base 검사의 이유(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`)와 `unreadable`(읽지 못함), `directory_not_scanned`(이름 때문에 뺀 폴더, credential 디렉터리), `credential_directory_not_scanned`(Git이 하나씩 적는 credential 디렉터리 안의 파일)다. 예산은 파일 하나가 99,952바이트 이하, 합계 16 MiB, 4,096개, 1분(Git은 남은 확보 시간의 절반 이하)이다.
-  - 시험: `source`의 `TestLocalAcquisitionScansWithheldFiles`·`TestGitAcquisitionScansWithheldFiles`(가짜 분석기), 실제 도구는 `TestRealGitleaksScansSecretNamedFiles`(TC-1361~1363).
+  - 스냅샷이 이름 때문에 빼는 일반 파일(`secret_file_policy`: `.env`, `*.pem`, `credentials.json` 등)은 소스 확보가 읽는 동안 검사한다.
+    - 검사는 위 merge base 검사와 같은 트리 검사다. 설정·읽음 표지·조각 크기가 같다.
+    - 트리는 확보 root의 `withheld-scan/`이고 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패한다.
+  - 결과는 manifest 옆 `withheld-scan.json`에 남는다. 이 파일은 manifest digest에 묶인다.
+    - 파일마다 `clean`, `flagged`(규칙과 줄), `not_scanned`(이유)다.
+    - gitleaks task가 envelope의 `secret_named_files`로 싣는다.
+    - 이 파일들은 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 아니다.
+    - 한계는 `secret_named_files_flagged`(탐지 있음)와 `secret_named_files_not_scanned`(검사하지 못한 항목 있음)다.
+  - 검사하지 못한 이유:
+    - merge base 검사의 이유 `tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`.
+    - `unreadable`(읽지 못함), `directory_not_scanned`(이름 때문에 뺀 폴더, credential 디렉터리), `credential_directory_not_scanned`(Git이 하나씩 적는 credential 디렉터리 안의 파일).
+  - 예산은 파일 하나가 99,952바이트 이하, 합계 16 MiB, 4,096개, 1분이다. Git은 남은 확보 시간의 절반 이하다.
+  - 시험은 TC-1361~1363이다.
 - **공개용 값**([A158](DECISIONS.md)).
-  - `generic-api-key`의 한 줄 탐지 가운데 일치한 값 자체(보고한 열 범위의 마지막 값 토큰)가 공개용인 것은 관찰로 내지 않는다: 이름이 `manifest.json`이고 `manifest_version`이 있는 파일의 최상위 `key`가 DER 공개 키이거나 RSA 공개 키의 틀인 값, P-256 위의 압축하지 않은 점(Web Push의 VAPID 공개 키, `p256dh`), 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
-  - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다. CODEYE 설정은 바꾸지 않으므로 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사는 전과 같은 것을 찾는다.
+  - `generic-api-key`의 한 줄 탐지 가운데 일치한 값 자체가 공개용인 것은 관찰로 내지 않는다. 값은 보고한 열 범위의 마지막 값 토큰이다. 공개용 값은 다음이다.
+    - 이름이 `manifest.json`이고 `manifest_version`이 있는 파일의 최상위 `key`가 DER 공개 키이거나 RSA 공개 키의 틀인 값.
+    - P-256 위의 압축하지 않은 점(Web Push의 VAPID 공개 키, `p256dh`).
+    - 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
+  - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다.
+  - CODEYE 설정은 바꾸지 않는다. 그래서 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사가 찾는 것은 이 규칙과 관계없다.
   - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
 - **읽음 증명 검사(head 검사)**([A117](DECISIONS.md)).
   - gitleaks 8.30.1은 파일을 조각으로 읽는다.
     - 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`).
     - 경계에 걸친 일치는 보고되지 않고, 내용으로 이진·압축으로 본 파일과 열지 못한 파일은 말없이 건너뛴다.
-  - 그래서 보통 검사가 성공하면 같은 task가 범위의 비어 있지 않은 UTF-8 텍스트 파일을 manifest로 확인한 스냅샷 바이트에서 task scratch의 사본 트리(`analyzers/gitleaks/read/`)로 옮겨 한 번 더 검사한다(실행 `gitleaks.read`, 묶음이 여럿이면 `gitleaks.read.b01`…).
+  - 그래서 보통 검사가 성공하면 같은 task가 한 번 더 검사한다.
+    - 범위의 비어 있지 않은 UTF-8 텍스트 파일을 manifest로 확인한 스냅샷 바이트에서 task scratch의 사본 트리(`analyzers/gitleaks/read/`)로 옮긴다.
+    - 실행 이름은 `gitleaks.read`이고 묶음이 여럿이면 `gitleaks.read.b01`…이다.
     - 사본은 파일마다 줄 단위로 자른 조각(많아야 99,952바이트)이고 이어지는 조각은 32,767바이트 이상 겹친다.
     - 조각 [a, b)는 99,952바이트(표지 줄을 더해 100,000바이트 이하) 안에 드는 만큼의 줄을 담고, 다음 조각은 a 뒤의 줄 [u, v) 가운데 v−1+32,768(`pieceOverlap`) 이후의 첫 줄 시작(없으면 파일 끝)이 b 이하인 마지막 줄의 끝 v에서 시작한다.
     - 한 조각에 드는 파일은 조각 하나다.
@@ -3214,8 +3249,12 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 조각의 처음과 끝은 글의 처음과 끝이라 `$`·`\z`가 조각 끝에서도 맞고, 그런 일치는 더 많이 가리는 쪽으로만 틀린다.
     - 같은 조각에서 같은 규칙의 다른 일치가 겹쳐 앞서고 entropy·allowlist로 버려지는 경우는 gitleaks의 보통 조각에도 있는 성질이라 막지 않는다.
     - **남는 한계: 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다**(상한 없는 여러 줄 규칙 12개, `large_files_read_in_pieces`).
-    - 실제 도구로 125,000바이트 경계에 걸친 값이 보통 검사에서는 빠지고 읽음 검사에서 찾아지는 것을 시험한다(`TestRealGitleaksReadCheckFindsAcrossTheCut`).
-  - **합치기.** 조각의 보고는 원래 경로·줄로 바꾸고, 다음 조각의 첫 줄보다 앞에서 시작한 보고만 쓴다. 기본 allowlist 밖 파일의 보고에는 저장소 `.gitleaksignore`의 지문을 그대로 따른다. 보통 검사의 관찰과 (경로, 규칙, 시작 줄)로 하나씩 짝지어, 짝이 없는 것만 관찰로 더한다. 짝이 있고 읽음 검사의 끝 줄이 더 뒤이면(마지막 줄이 보통 검사의 조각 경계에 걸친 일치) 그 관찰을 읽음 검사의 넓은 범위로 바꾼다. 그 밖의 보통 검사 관찰은 바뀌지 않는다. 읽음 검사 stdout의 레코드는 저장 전에 바이트 순으로 정렬하므로 같은 입력은 같은 stdout을 저장한다(stderr에는 gitleaks의 시각 로그가 있어 실행마다 다르다).
+  - **합치기.**
+    - 조각의 보고는 원래 경로·줄로 바꾸고, 다음 조각의 첫 줄보다 앞에서 시작한 보고만 쓴다.
+    - 기본 allowlist 밖 파일의 보고에는 저장소 `.gitleaksignore`의 지문을 그대로 따른다.
+    - 보통 검사의 관찰과 (경로, 규칙, 시작 줄)로 하나씩 짝지어, 짝이 없는 것만 관찰로 더한다.
+    - 짝이 있고 읽음 검사의 끝 줄이 더 뒤이면 그 관찰을 읽음 검사의 넓은 범위로 바꾼다. 마지막 줄이 보통 검사의 조각 경계에 걸친 일치가 그렇다. 그 밖의 보통 검사 관찰은 바뀌지 않는다.
+    - 읽음 검사 stdout의 레코드는 저장 전에 바이트 순으로 정렬하므로 같은 입력은 같은 stdout을 저장한다. stderr에는 gitleaks의 시각 로그가 있어 실행마다 다르다.
   - **처리 파일.** `processed_paths`는 읽었다고 보인 파일 가운데 allowlist 선별에 걸리지 않은 것이고, `target.properties`의 `read_proof=marked_pieces`·`piece_overlap_bytes=32768`이 이 의미를 알린다.
     - 읽지 않은 텍스트 파일은 단위로 센다:
       - `not_shown_read`(표지가 보이지 않음)
@@ -3226,8 +3265,13 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
       - `read_check_failed`(묶음의 종료 코드·로그·트레일러 불일치나 주지 않은 경로의 보고)
     - 하나라도 있으면 한계 `files_not_shown_read`가 남고 검토는 그 파일을 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)).
     - 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`; `obsdoc.ScreeningLimitations`)는 모델 요청의 도구 한계에 넣지 않는다.
-    - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있으면, 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어 어떤 자르기로도 위 범위를 지킬 수 없다. 이 조건이 거짓이면 자르기는 언제나 끝난다(`TestPiecesHoldEveryShortOrSingleLineMatch`가 무작위 파일에서 조건과 결과가 같음을 본다). 조각에 들지 않는 67,185~99,952바이트의 줄도 이 조건에 들며, 모델 입력에서 빼는 쪽으로만 틀린다.
-    - **단위와 한계.** 단위 `scanned_text`(allowlist 밖, 읽음), `screened_default_allowlist`, `flagged_default_allowlist`, `skipped_default_allowlist`, `not_text`, `skipped_empty`와 위의 읽지 않은 이유는 0이 아닐 때만 센다. 한계 `files_not_shown_read`(읽지 않은 텍스트 파일이 있고 모델 입력에서 뺌), `default_allowlist_files_flagged`, `large_files_read_in_pieces`(한 조각을 넘는 파일을 겹치는 조각으로 읽음)도 0이 아닐 때만 남는다.
+    - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있을 때다.
+      - 그러면 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어, 어떤 자르기로도 위 범위를 지킬 수 없다.
+      - 이 조건이 거짓이면 자르기는 언제나 끝난다.
+      - 조각에 들지 않는 67,185~99,952바이트의 줄도 이 조건에 들며, 모델 입력에서 빼는 쪽으로만 틀린다.
+    - **단위와 한계.** 0이 아닐 때만 센다.
+      - 단위: `scanned_text`(allowlist 밖, 읽음), `screened_default_allowlist`, `flagged_default_allowlist`, `skipped_default_allowlist`, `not_text`, `skipped_empty`와 위의 읽지 않은 이유.
+      - 한계: `files_not_shown_read`(읽지 않은 텍스트 파일이 있고 모델 입력에서 뺌), `default_allowlist_files_flagged`, `large_files_read_in_pieces`(한 조각을 넘는 파일을 겹치는 조각으로 읽음).
   - **예산.** 묶음은 조각 바이트 32 MiB, 표지 보고의 예상 크기는 stdout 한도의 1/4 이하이고 모델 입력 경로를 먼저 검사한다.
     - 모든 묶음이 보통 검사 한 번의 제한시간(`Settings.Timeout`)을 나눠 쓰고 남은 시간이 1초 미만이면 그 묶음부터 `read_check_time_budget`이며, 사본을 쓴 뒤에 잰 남은 시간을 gitleaks `--timeout`으로 준다.
     - 사본 크기 한도 2 GiB는 원본 바이트로 세며, 겹침 때문에 실제로 쓰는 바이트는 한 조각을 넘는 파일에서 약 1.5배까지다.
@@ -3240,8 +3284,8 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 사본은 어느 길에서도 envelope를 쓰기 전에 지우고, 지우지 못하면 `failed`(`read_copy_not_removed`)다.
   - **잰 시간.** 이 저장소(2,764개)에서 보통 검사 3.3초, 읽음 검사 4.6초(gitleaks 3.7초). 22,112개 파일(이 저장소 8벌)에서 보통 검사 28.2초, 읽음 검사 38.2초(gitleaks 30.6초, 사본 쓰기·지우기 약 7.5초).
   - **실도구 시험.** CI의 packages 부분이 gitleaks 8.30.1을 Go 모듈로 설치해(`go install`, Go checksum database 확인, 판 문자열 확인) `CODEYE_TEST_GITLEAKS`로 실도구 시험을 돌린다.
-  - PR의 merge base 쪽 검사는 바꾸지 않았다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다([A116](DECISIONS.md), [A117](DECISIONS.md)).
-- 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하는데 큰 파일 경계 동작을 측정하지 않아 보정하지 않는다. 위치는 줄 범위뿐이다.
+  - PR의 merge base 쪽 검사는 파일을 조각으로 나누지 않는다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다([A116](DECISIONS.md), [A117](DECISIONS.md)).
+- 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하고, 큰 파일 경계의 동작은 알 수 없어 보정하지 않는다. 위치는 줄 범위뿐이다.
 
 | 종료/로그 | 결과 |
 |---|---|
