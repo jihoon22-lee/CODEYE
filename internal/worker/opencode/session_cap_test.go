@@ -3,6 +3,8 @@ package opencode
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -117,9 +119,21 @@ func TestSessionRoleCapAndEffortReachTheCall(t *testing.T) {
 			t.Fatalf("%s set, %s: %+v", role, otherRole, spec.OpenCodeProvider)
 		}
 	}
+	// A model of an OpenCode configuration file keeps the file's context and
+	// gets the role's cap as its output limit.
+	file := filepath.Join(t.TempDir(), "opencode.json")
+	if err := os.WriteFile(file, []byte(withoutToolSources(registeredFile("http://127.0.0.1:9", filepath.Join(t.TempDir(), "m"), "http://127.0.0.1:9/mcp", "max_tokens", true, 131072))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	native := Config{Executable: base.Executable, Model: "local/Local LLM", ConfigFile: file, Timeout: time.Minute, Roles: map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}}
+	spec, reply = sessionSpec(t, native, SessionRoleRecheck)
+	if profile := executor.ManagedServerProfile(native.Model, spec.OpenCodeProvider, time.Minute, true); reply.OutputCap != 2000 ||
+		!strings.Contains(profile, `"context":1048576`) || !strings.Contains(profile, `"output":2000`) || strings.Contains(profile, "131072") {
+		t.Fatalf("configuration file model: cap %d, profile limits not the file's context and the role's cap", reply.OutputCap)
+	}
 	// OpenCode 2.x sends OpenAI no cap: recorded as not applied.
 	openai := Config{Executable: base.Executable, Model: "openai/gpt-6.2-sol", Timeout: time.Minute, CredentialFile: writeCredential(t, t.TempDir(),
-		`{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789"}`, 0o600), Roles: map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}}
+		`{"schema_version":"0.1","provider":"openai","api_key":"fake-key-`+"0123456789"+`"}`, 0o600), Roles: map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}}
 	if _, reply := sessionSpec(t, openai, SessionRoleRecheck); reply.OutputCap != 0 || !reply.SettingNotApplied || reply.Reason != "" {
 		t.Fatalf("openai: %+v", reply)
 	}

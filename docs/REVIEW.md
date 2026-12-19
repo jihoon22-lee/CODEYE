@@ -2729,7 +2729,8 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 세션 역할 호출은 그 역할의 `effort`(없으면 `agent.model.effort`)를 보낸다. `output_tokens`가 있으면 검토 역할처럼 그 호출의 출력 상한으로 선언한다(모델 항목의 `limit.output`, relay는 relay 프로필의 출력 한도). OpenCode는 그 값을 요청의 출력 상한(chat completions의 `max_tokens` 등)으로 싣는다. 답과 호출 기록에 상한이 남고, 상한에서 멈춘 메시지는 `model_step_output_cap`이다([세션 호출](#세션-호출)).
     - `output_tokens`가 없으면 지금처럼 아무것도 선언하지 않는다. Claude 모델의 `xhigh`·`max`도 세션 역할에는 64,000을 넣지 않는다. 그래서 요청에는 모델 자신의 한도가 실린다. 자체 서빙 모델의 설정 파일이 출력 한도를 131,072로 적었다면 세션의 요청마다 131,072가 실린다.
     - 상한을 실을 수 없는 종류(OpenCode 2.x의 OpenAI, 키 없는 모델)는 상한 없이 보내고 `model_setting_not_applied`를 남긴다. 실패하지 않는다.
-    - 상한을 선언하면 키 파일 provider의 문맥 한도도 검토 역할과 같이 계산한 값(요청 바이트 + 16,384 + 출력 상한, 도구를 쓰는 메시지는 직접 읽기 예산과 262,144를 더함)이 된다. 세션의 대화는 이보다 길어질 수 있어 OpenCode가 대화를 요약하는 문턱이 모델 목록의 값과 달라진다. OpenCode 설정 파일의 모델은 파일의 문맥 한도를 그대로 쓴다.
+    - 상한을 선언하면 키 파일 provider의 문맥 한도도 검토 역할과 같이 계산한 값(요청 바이트 + 16,384 + 출력 상한, 도구를 쓰는 메시지는 직접 읽기 예산과 262,144를 더함)이 된다. 이 값은 대개 모델의 실제 문맥보다 커서, 긴 세션에서 OpenCode가 대화를 요약하지 않고 공급자가 너무 긴 요청을 거절할 수 있다. OpenCode 설정 파일의 모델은 파일에 문맥 한도가 있으면 그 값을 그대로 쓴다.
+    - OpenCode는 상한에 닿은 답 뒤에 이어 쓰기를 두 번까지 요청하므로, 폭주한 메시지 하나가 상한 길이의 요청을 세 번까지 쓴다.
   - 다른 이름, 모르는 필드, 범위 밖 값은 설정 오류다.
   - 다른 provider의 역할 모델이나 relay가 내지 않는 모델을 고르면 모델 설정 전체를 쓸 수 없다고 보고하고 다른 모델로 대신 보내지 않는다.
   - `codeye up`·`codeye start`(모델 단계의 `model: role settings invalid (model_settings_invalid)`), `codeye model probe`(종료 코드 1), `GET /admin/opencode`(`reason: model_settings_invalid`와 `settings_error`)가 어느 역할의 어느 설정이 어떤 규칙을 어겼는지 보인다.

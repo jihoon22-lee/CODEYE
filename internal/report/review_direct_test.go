@@ -1,11 +1,13 @@
 package report
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
 	"html"
 	"os"
+	"os/exec"
 	"reflect"
 	"regexp"
 	"slices"
@@ -47,6 +49,9 @@ type recheckSpec struct {
 	slot, session, title, outcome string
 	// noRecord: the slot's task failed before it wrote a record.
 	noRecord bool
+	// capped is how many tries of run 1, each a question call the provider
+	// stopped at its output cap, came before the answered one (A196).
+	capped int
 }
 
 type directRun struct {
@@ -421,6 +426,17 @@ func (d *directRun) recheckRecord(t *testing.T, k recheckSpec, candidates int) (
 		Candidates: candidates, RunsPlanned: record.RecheckRuns, Runs: []record.RecheckRun{},
 		Limits: record.RecheckLimits{Candidates: record.MaxRecheckSlots, Runs: record.RecheckRuns, QuestionSeconds: 300, AnswerSeconds: 900, FollowupSeconds: 600, WallSeconds: 14400}}
 	log := d.fillRecheck(t, &rec, x, k.outcome, false)
+	if k.capped > 0 {
+		capped := rec.Calls[0]
+		capped.Outcome, capped.OutputCap = record.StepOutputCapOutcome, 2000
+		calls := slices.Repeat([]record.Call{capped}, k.capped)
+		rec.Calls = append(calls, rec.Calls...)
+		for i := range rec.Calls {
+			rec.Calls[i].Attempt = i + 1
+		}
+		x.Runs[0].Retried = true
+		rec.Limitations = append(rec.Limitations, record.LimRecheckRunRetried, "model_output_cap_reached")
+	}
 	return rec, log
 }
 
@@ -1376,5 +1392,51 @@ func TestDirectReviewLimitStoppedSession(t *testing.T) {
 		if task.Key == record.TaskSessionPrefix+"d01" && task.Status != "succeeded" {
 			t.Fatalf("task %+v", task)
 		}
+	}
+}
+
+// TC-1616: the report builder of a controller that sends session_cap_stops
+// reads what such a node writes: a recheck slot whose run 1 was tried three
+// times after two question calls stopped at the output cap is answered, the
+// capped calls are listed with their outcome and cap, and the report
+// passes the published schema.
+func TestDirectReviewCapStoppedRecheck(t *testing.T) {
+	d := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle}, reads: [][2]int{{1, 12}}}},
+		[]recheckSpec{{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported, capped: 2}}, 1)
+	r := d.build(t)
+	for _, l := range r.Limitations {
+		if strings.HasPrefix(l, LimResultManifestRejected) {
+			t.Fatalf("manifest rejected: %v", r.Limitations)
+		}
+	}
+	if got := r.CodeReview.Recheck; got == nil || got.Supported != 1 || got.Answered != 1 {
+		t.Fatalf("recheck %+v", got)
+	}
+	capped := 0
+	for _, c := range r.Coverage.ReviewCalls {
+		if c.Outcome == record.StepOutputCapOutcome {
+			if c.OutputCap != 2000 || c.TaskKey != record.TaskRecheckPrefix+"r001" {
+				t.Fatalf("call %+v", c)
+			}
+			capped++
+		}
+	}
+	if capped != 2 {
+		t.Fatalf("%d capped calls listed", capped)
+	}
+	if err := exec.Command("python3", "-c", "import jsonschema, referencing, yaml").Run(); err != nil {
+		t.Skip("python3 with jsonschema is required for schema validation")
+	}
+	body, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("python3", "-c", `import json,sys
+sys.path.insert(0,"../../scripts")
+from bundle_checks.common import make_validators
+make_validators()["report.schema.json"].validate(json.load(sys.stdin))`)
+	cmd.Stdin = bytes.NewReader(body)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }
