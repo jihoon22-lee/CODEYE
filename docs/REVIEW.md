@@ -2554,14 +2554,20 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 - 심각도는 `high`·`medium`·`low`·`info`만 받는다. `critical`은 실행 근거나 사람의 판단이 필요하므로 모델이 줄 수 없다(`severity_not_assignable`).
 - 범주는 `correctness`, `error_handling`, `concurrency`, `resource_lifecycle`, `data_integrity`, `api_contract`, `security`, `maintainability`, `performance`, `test_gap` 중 하나다.
 - 후보마다 정확히 한 판정이 있어야 한다. 누락·중복 항목, 모르는 후보 ID는 거부한다. 다음 확인 사항(1~3개)은 명령이 아니라 읽기·검토 단계다.
-- 끝내 검증되지 않은 후보는 플랫폼이 `unreviewed`로 표시한다(`verification_quarantined`, `verification_not_completed`, `verification_budget_exceeded`). 배포 코드가 아닌 경로만 인용해 보내지 않은 조사 후보도 `unreviewed`이지만 한계는 `candidate_not_shipped` 하나이고 격리가 아니다(task 상태와 보고서 판정을 바꾸지 않는다). 형식 오류만 있는 판정은 격리하지 않고 정리해 받으며, 판정의 `limitations`에 정리 내용(`citation_range_from_candidate`, `citation_range_unspecified`, `citation_list_trimmed`, `verification_list_trimmed`)을 남긴다.
+- 끝내 검증되지 않은 후보는 플랫폼이 `unreviewed`로 표시한다(`verification_quarantined`, `verification_not_completed`, `verification_budget_exceeded`).
+  - 배포 코드가 아닌 경로만 인용해 보내지 않은 조사 후보도 `unreviewed`다. 다만 한계는 `candidate_not_shipped` 하나이고 격리가 아니다. task 상태와 보고서 판정을 바꾸지 않는다.
+  - 형식 오류만 있는 판정은 격리하지 않고 정리해 받는다. 판정의 `limitations`에 정리 내용(`citation_range_from_candidate`, `citation_range_unspecified`, `citation_list_trimmed`, `verification_list_trimmed`)을 남긴다.
 - 파일·행·해시 검증은 인용의 출처를 확인할 뿐이다. 인용을 해석한 모델 문장의 의미적 정확성은 [평가](EVALUATION.md)의 판정으로만 잰다.
 
 ## 복구 경로
 
 모든 역할에 적용한다. 단계당 호출은 최대 3회(`record.RoleMaxCalls = 3`)이고 문서 계약 후속 검토는 최대 2회다. 각 호출은 attempt의 남은 예산을 확인한다.
 
-1. **형식 복구.** 출력이 JSON이지만 계약·근거 검사에서 거부되면, 고정 오류 코드와 거부된 항목(`repair.items`: 목록, 1부터 세는 번호, 필드, 인용 오류이면 그 발췌 ID, 코드)을 담은 복구 요청을 한 번 보낸다. 요청 크기를 넘으면 항목은 들어가는 만큼만 싣는다. verify는 거부된 후보와 그 오류(`issues`: 필드, 인용 오류이면 그 발췌 ID, 코드), 범위 없이 인용할 수 있는 근거 ID(`accepted_evidence_ids`), 범위를 붙여야만 인용할 수 있는 발췌(`range_required_evidence`)를 다시 보낸다. 모델 서술은 어느 쪽에도 넣지 않는다. 복구 뒤에도 남은 형식 오류는 [출력 오류 분류](#출력-오류-분류)대로 정리한다.
+1. **형식 복구.** 출력이 JSON이지만 계약·근거 검사에서 거부되면 복구 요청을 한 번 보낸다.
+   - 요청은 고정 오류 코드와 거부된 항목(`repair.items`)을 담는다. 항목은 목록, 1부터 세는 번호, 필드, 인용 오류이면 그 발췌 ID, 코드다. 요청 크기를 넘으면 항목은 들어가는 만큼만 싣는다.
+   - verify는 거부된 후보와 그 오류(`issues`: 필드, 인용 오류이면 그 발췌 ID, 코드)를 다시 보낸다. 범위 없이 인용할 수 있는 근거 ID(`accepted_evidence_ids`)와 범위를 붙여야만 인용할 수 있는 발췌(`range_required_evidence`)도 보낸다.
+   - 모델 서술은 어느 쪽에도 넣지 않는다.
+   - 복구 뒤에도 남은 형식 오류는 [출력 오류 분류](#출력-오류-분류)대로 정리한다.
 2. **JSON이 아닌 응답의 재시도.** JSON이 아닌 응답은 항목에 대해 아무 정보도 주지 않는다. 그래서 형식 복구 기회를 쓰지 않고 한 번 더 요청한다.
    - 코드 펜스 하나로 감싼 완전한 JSON과, 답 뒤의 글이나 끝 닫는 괄호의 틀림만 있는 응답은 JSON이 아닌 응답이 아니다([출력 검사](#출력-검사)).
    - 재시도 요청은 같은 입력에 복구 규칙과 오류 코드 `output_not_json`을 담은 `repair` 블록을 붙인다.
@@ -2618,7 +2624,12 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 
 시험하지 않은 OpenCode 릴리스로 호출한 단계는 실행하고, 그 기록의 `limitations`에 `opencode_version_untested`를 남긴다(보고서 한계에 나온다). 모델 호출이 실패해도 정적 분석·탐색 task는 그대로 끝나고, 보고서는 `ai_review: not_performed`와 각 검토 task의 사유 코드를 싣는다.
 
-실패한 모델 호출도 가능한 범위에서 시도 번호, 모델·OpenCode 버전, 지침 팩·요청 digest, 제공된 사용량을 보존한다. 공급자 때문에 끝난 호출(`model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`)은 OpenCode가 알린 HTTP 상태와 오류 종류를 `provider_status`·`provider_error`로 함께 남기고, 앞선 호출의 실패로 보내지 않은 호출은 `provider_failure_earlier`를 남긴다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)). 상태와 부분 완료 여부는 워커가 결정한다. 통신 단절이나 모델 사용량 미제공은 미확인으로 남는다.
+실패한 모델 호출도 가능한 범위에서 기록을 남긴다.
+
+- 시도 번호, 모델·OpenCode 버전, 지침 팩·요청 digest, 제공된 사용량을 보존한다.
+- 공급자 때문에 끝난 호출(`model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`)은 OpenCode가 알린 HTTP 상태와 오류 종류를 `provider_status`·`provider_error`로 함께 남긴다.
+- 앞선 호출의 실패로 보내지 않은 호출은 `provider_failure_earlier`를 남긴다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)).
+- 상태와 부분 완료 여부는 워커가 결정한다. 통신 단절이나 모델 사용량 미제공은 미확인으로 남는다.
 
 ## OpenCode 어댑터 계약
 
