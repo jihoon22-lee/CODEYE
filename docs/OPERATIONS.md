@@ -1897,7 +1897,7 @@ schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는
 - Opengrep은 릴리스 실행 파일 하나다(LGPL-2.1). 연결된 머신에서 같은 플랫폼 파일(Linux x86-64는 `opengrep_linux_x86`)을 받아 `~/.local/share/codeye-tools/bin/opengrep`으로 옮기고 실행 권한을 준다. 분석은 규칙을 CODEYE가 쓴 로컬 파일로만 넘기므로 폐쇄망에서도 레지스트리가 필요 없다. [Opengrep 설치](ANALYZERS.md#opengrep-설치)
 - 시험한 계열과 다른 버전도 쓰지만 보고서와 점검표가 "시험하지 않은 버전"으로 표시한다.
 
-### 확인한 것과 확인하지 않은 것
+### 배포팩 오프라인 시험
 
 `scripts/offline_smoke.py --pack 묶음 --postgres-bin-dir DIR`가 배포팩을 오프라인으로 점검한다. Linux에서 root 없이 손으로 실행하며 CI는 돌리지 않는다.
 
