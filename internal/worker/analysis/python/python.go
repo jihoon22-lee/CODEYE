@@ -118,6 +118,16 @@ const (
 	// LimMypyRerunsTimedOut: the task's time limit ran out before mypy could
 	// be rerun without the unparsable files found so far.
 	LimMypyRerunsTimedOut = "mypy_reruns_time_limit_reached"
+	// LimMypySplitRuns: files of the scope share module names (x/main.py and
+	// y/main.py in directories that are not packages), so mypy checked the
+	// scope in several runs, each without a repeated name; an import of such
+	// a name resolves within its run (docs/ANALYZERS.md#mypy-같은-이름-모듈).
+	LimMypySplitRuns = "mypy_same_name_modules_split_runs"
+	// LimMypySameNameUnchecked: files with a repeated module name that no
+	// run held (past MypyMaxGroups, or still reported as a duplicate after
+	// the split); PropSameNameUnchecked names them.
+	LimMypySameNameUnchecked = "mypy_same_name_modules_not_type_checked"
+	PropSameNameUnchecked    = "same_name_files_not_type_checked"
 )
 
 // Config selects one operator-installed tool. Nothing is searched in PATH

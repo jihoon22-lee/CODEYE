@@ -48,7 +48,7 @@ func ResultPathClass(p string) string {
 		}
 	}
 	switch {
-	case resultTestName(base):
+	case resultTestName(base), testSupportName(base):
 		return PathTest
 	case generatedName(base):
 		return PathGenerated
@@ -73,6 +73,33 @@ func resultTestName(base string) bool {
 		return true
 	}
 	return strings.HasSuffix(base, "test.java") || strings.HasSuffix(base, "tests.java")
+}
+
+// testSupportName is a file name that says it is test support data or a
+// test double: its name, without the last extension, is fixture, fixtures,
+// mock or mocks, or ends with one of them after "-", "_" or ".":
+// list-view-fixture.ts, user_fixtures.py, api.mock.ts, client_mock.go,
+// data.fixture.json, fixtures.ts. The word must stand alone, so
+// mockingbird.ts, hammock.ts, unmock.ts, fixtureless.ts and the CamelCase
+// UserFixture.ts do not match, and a file with no extension does not. The
+// path is lower-cased by the caller, like the other name rules. Prefix
+// forms (mock_x.go) and other words (stub, fake, dummy, sample) are not
+// read: nothing measured them.
+func testSupportName(base string) bool {
+	dot := strings.LastIndex(base, ".")
+	if dot <= 0 {
+		return false
+	}
+	name := base[:dot]
+	for _, word := range []string{"fixture", "fixtures", "mock", "mocks"} {
+		if name == word {
+			return true
+		}
+		if strings.HasSuffix(name, word) && strings.ContainsRune("-_.", rune(name[len(name)-len(word)-1])) {
+			return true
+		}
+	}
+	return false
 }
 
 // generatedName is a file name that code generators use: protocol buffer

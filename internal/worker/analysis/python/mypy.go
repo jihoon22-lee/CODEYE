@@ -105,10 +105,53 @@ func NewMypy(cfg Config) (*Mypy, error) {
 
 // Run implements pack.Analyzer.
 func (a *Mypy) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
-	return a.run(ctx, job, task, runner, mypyRun{})
+	return a.run(ctx, job, task, runner, &mypyRun{})
 }
 
-type mypyRun struct{}
+// mypyRun is one mypy task: the groups of files it gives mypy one run each
+// (one group unless module names repeat, docs/ANALYZERS.md#mypy-같은-이름-모듈).
+type mypyRun struct {
+	mods   map[string]mypyModule
+	groups []*mypyGroup
+	// left are the files of the units past MypyMaxGroups, dropped the files
+	// a run still reported as duplicate modules; mypy checked neither.
+	left, dropped []string
+	// groupNotStarted: the time limit ran out before a group's first run.
+	groupNotStarted bool
+}
+
+// mypyGroup is one group of files and its runs.
+type mypyGroup struct {
+	index int
+	files []string
+	// checks are the group's check executions in run order (the first run
+	// and its reruns); typed is its typed pass.
+	checks []string
+	typed  string
+	report string
+	// lastArgs is the argv of the last check with the typed pass's report.
+	lastArgs []string
+	// emptied: every file of the group was left out as unparsable.
+	emptied bool
+}
+
+// suffix is the part of the group's execution and scratch names after
+// "mypy.check" or "files": "" for the first group (the names of a scope
+// without same-named modules), ".g02" for the second.
+func (g *mypyGroup) suffix() string {
+	if g.index == 0 {
+		return ""
+	}
+	return fmt.Sprintf(".g%02d", g.index+1)
+}
+
+// typedName is the execution of the group's typed pass.
+func (g *mypyGroup) typedName() string {
+	if g.index == 0 {
+		return execMypyTyped
+	}
+	return execMypyCheck + g.suffix() + ".typed"
+}
 
 // mypyPlatform is the --platform value of the node's operating system.
 func mypyPlatform() string {
@@ -192,24 +235,29 @@ func mypySkipConfig(modules []string) []string {
 // 2.4.1), so each rerun leaves out the files reported so far.
 const MypyMaxReruns = 32
 
-// mypyCheckName is the execution of check run i (0: the first run).
-func mypyCheckName(i int) string {
-	if i == 0 {
-		return execMypyCheck
+// mypyCheckName is the execution of check run i (0: the first run) of
+// group g.
+func mypyCheckName(g *mypyGroup, i int) string {
+	name := execMypyCheck + g.suffix()
+	if i > 0 {
+		name += fmt.Sprintf(".r%02d", i)
 	}
-	return fmt.Sprintf("%s.r%02d", execMypyCheck, i)
+	return name
 }
 
-func (mypyRun) execute(rc *runCtx) {
+func (mr *mypyRun) execute(rc *runCtx) {
 	m := rc.p.Module
 	minor, _ := clampMinor(rc.target.Minor, mypyMinMinor, mypyMaxMinor)
-	if usesSrc(m.Dir, m.Files) {
+	src := usesSrc(m.Dir, m.Files)
+	if src {
 		rc.extraEnv["MYPYPATH"] = filepath.Join(rc.moduleAbs, "src")
 	}
 	// A source next to its stub is not passed: mypy stops at the pair
 	// ("Duplicate module named", exit 2) and reads the stub for imports.
-	files, _ := mypyStubShadowed(m.Files)
-	src := usesSrc(m.Dir, m.Files)
+	given, _ := mypyStubShadowed(m.Files)
+	mr.mods = mypyModules(given, m.Dir, src, rc.files)
+	groups, left := mypyPartition(given, mr.mods, MypyMaxGroups)
+	mr.left = left
 	pythonExe := ""
 	if rc.deps != nil {
 		if exe, ok := mypyShim(filepath.Join(rc.dirs["cfg"], "venv"), rc.b.cfg.Interpreter, rc.deps); ok {
@@ -218,18 +266,57 @@ func (mypyRun) execute(rc *runCtx) {
 			rc.depsUnused = true
 		}
 	}
-	var skipped []string
-	var lastArgs []string
-	// The first run and its reruns share the task's one time limit: each
-	// rerun gets only what is left.
+	st := &mypyChecks{minor: minor, pythonExe: pythonExe, src: src}
+	// Every run of the task (each group's first run, the reruns, the typed
+	// passes) shares the task's one time limit: each gets only what is left.
 	rc.deadline = time.Now().Add(rc.b.cfg.Timeout)
-checks:
-	for i := 0; i <= MypyMaxReruns; i++ {
-		name := "files.txt"
+	for i, files := range groups {
+		g := &mypyGroup{index: i, files: files, report: rc.dirs["report"]}
 		if i > 0 {
-			name = fmt.Sprintf("files.r%02d.txt", i)
+			g.report = filepath.Join(rc.dirs["cfg"], "report"+g.suffix())
+			if err := os.Mkdir(g.report, 0o700); err != nil {
+				rc.writeFail = true
+				return
+			}
 		}
-		list := filepath.Join(rc.dirs["cfg"], name)
+		mr.groups = append(mr.groups, g)
+		if !mr.check(rc, g, st) {
+			return
+		}
+	}
+	// The typed passes run after every group's checks: a check is needed for
+	// the result, a typed pass only marks it.
+	for _, g := range mr.groups {
+		mypyTypedPass(rc, g)
+	}
+}
+
+// mypyChecks is what the checks of all groups share: the run settings, the
+// modules left out as unparsable and the rerun counts (bounded per task).
+type mypyChecks struct {
+	minor         int
+	pythonExe     string
+	src           bool
+	skipped       []string
+	reruns, drops int
+}
+
+// check runs one group: its first run and the reruns without the files
+// mypy could not parse or still reported as duplicate modules. It returns
+// false when the task must not start another run.
+func (mr *mypyRun) check(rc *runCtx, g *mypyGroup, st *mypyChecks) bool {
+	m := rc.p.Module
+	files := slices.Clone(g.files)
+	planned := map[string]bool{}
+	for f := range mr.mods {
+		planned[f] = true
+	}
+	for i := 0; ; i++ {
+		tag := g.suffix()
+		if i > 0 {
+			tag += fmt.Sprintf(".r%02d", i)
+		}
+		list := filepath.Join(rc.dirs["cfg"], "files"+tag+".txt")
 		var rels []string
 		for _, f := range files {
 			// Every line of the @file list is an argument: "./" keeps a name
@@ -238,73 +325,109 @@ checks:
 		}
 		if err := writeLines(list, rels); err != nil {
 			rc.writeFail = true
-			return
+			return false
 		}
 		skipConfig := ""
-		if len(skipped) > 0 {
-			skipConfig = filepath.Join(rc.dirs["cfg"], fmt.Sprintf("mypy.r%02d.ini", i))
-			if err := writeLines(skipConfig, mypySkipConfig(skipped)); err != nil {
+		if len(st.skipped) > 0 {
+			skipConfig = filepath.Join(rc.dirs["cfg"], "mypy"+tag+".ini")
+			if err := writeLines(skipConfig, mypySkipConfig(st.skipped)); err != nil {
 				rc.writeFail = true
-				return
+				return false
 			}
 		}
-		exec := mypyCheckName(i)
-		lastArgs = mypyArgs(minor, rc.dirs["cache"], filepath.Join(rc.dirs["cfg"], "typed-report"), list, skipConfig, pythonExe)
-		r := rc.exec(exec, mypyArgs(minor, rc.dirs["cache"], rc.dirs["report"], list, skipConfig, pythonExe), nil)
+		exec := mypyCheckName(g, i)
+		typedReport := filepath.Join(rc.dirs["cfg"], "typed-report"+g.suffix())
+		r := rc.exec(exec, mypyArgs(st.minor, rc.dirs["cache"], g.report, list, skipConfig, st.pythonExe), nil)
 		if r == nil {
-			return
+			if i == 0 && g.index > 0 && rc.budgetSpent {
+				mr.groupNotStarted = true
+			}
+			return false
 		}
+		g.lastArgs = mypyArgs(st.minor, rc.dirs["cache"], typedReport, list, skipConfig, st.pythonExe)
+		g.checks = append(g.checks, exec)
 		rc.checks = append(rc.checks, exec)
 		if r.Status != executor.StatusExited || pack.ExitCode(r) != 2 || !pack.StreamsComplete(r) {
-			break checks
+			// The run's outcome: success, or a failure the assembler reads
+			// (an execution that stopped makes rc.exec start nothing more).
+			return true
 		}
-		// Exit 2 with syntax records of listed files: run again without
-		// them. Anything else that stops mypy is the run's outcome.
-		bad := map[string]bool{}
+		// Exit 2 with syntax records of planned files: run again without
+		// the group's own and skip the modules of all of them (a file of
+		// another group can be found by an import).
+		bad, other := map[string]bool{}, map[string]bool{}
 		for _, el := range parseJSONLines(r.Stdout.Data).Values {
 			var rec mypyRecord
 			if decodeStrict(el.Raw, &rec) != nil || rec.File == nil || rec.Code == nil || *rec.Code != "syntax" {
 				continue
 			}
-			if rel, ok := govet.StripWorkspace(*rec.File, m.Dir, rc.roots, true); ok && slices.Contains(files, rel) {
+			rel, ok := govet.StripWorkspace(*rec.File, m.Dir, rc.roots, true)
+			switch {
+			case !ok:
+			case slices.Contains(files, rel):
 				bad[rel] = true
+			case planned[rel]:
+				other[rel] = true
 			}
 		}
-		if len(bad) == 0 {
-			return
-		}
-		files = slices.DeleteFunc(files, func(f string) bool { return bad[f] })
-		for _, f := range slices.Sorted(maps.Keys(bad)) {
-			if mod := mypyModuleName(pack.RelTo(f, m.Dir), src); mypySkipModule.MatchString(mod) && !slices.Contains(skipped, mod) {
-				skipped = append(skipped, mod)
+		if len(bad) > 0 || len(other) > 0 {
+			files = slices.DeleteFunc(files, func(f string) bool { return bad[f] })
+			all := maps.Clone(bad)
+			maps.Copy(all, other)
+			skippedBefore := len(st.skipped)
+			for _, f := range slices.Sorted(maps.Keys(all)) {
+				if mod := mr.mods[f].Name; mypySkipModule.MatchString(mod) && !slices.Contains(st.skipped, mod) {
+					st.skipped = append(st.skipped, mod)
+				}
 			}
+			if len(files) == 0 {
+				g.emptied = true
+				return true
+			}
+			// A rerun with the same list and the same skipped modules would
+			// stop at the same file.
+			if st.reruns >= MypyMaxReruns || len(bad) == 0 && len(st.skipped) == skippedBefore {
+				return false
+			}
+			st.reruns++
+			continue
 		}
-		if len(files) == 0 {
-			return
+		// A duplicate module the partition did not foresee: run again
+		// without the later file of the pair, a bounded number of times.
+		if dup, ok := mypyDuplicate(r.Stdout.Data, files, m.Dir, rc.roots); ok && st.drops < MypyMaxDuplicateDrops {
+			files = slices.DeleteFunc(files, func(f string) bool { return f == dup })
+			mr.dropped = append(mr.dropped, dup)
+			st.drops++
+			if len(files) == 0 {
+				return true
+			}
+			continue
 		}
+		// Anything else that stops mypy is the run's outcome.
+		return false
 	}
-	mypyTypedPass(rc, lastArgs)
 }
 
 // mypyTypedMargin is the time beyond twice the last check the typed pass
 // needs left before it starts.
 const mypyTypedMargin = 5 * time.Second
 
-// mypyTypedPass runs mypy once more without --check-untyped-defs when the
-// last check reported errors and the repository's own mypy configuration
-// leaves untyped definitions unchecked somewhere (analysis.Job.MypyTypedPass,
-// A177). A result of the last check that this run does not report exists
-// only because CODEYE checks the bodies of functions without annotations;
-// the observation records that (extra_option). The run shares the task's
-// time limit; when it exits (with any code) without a clean record of its
-// results no result is marked. Like every execution, it fails the task if
-// it does not end cleanly (time out, truncated output), so it starts only
-// when twice the last check's time is left.
-func mypyTypedPass(rc *runCtx, args []string) {
-	if !rc.job.ToolOptions || !rc.job.MypyTypedPass || len(rc.checks) == 0 || args == nil || time.Until(rc.deadline) <= 0 {
+// mypyTypedPass runs mypy once more on a group without --check-untyped-defs
+// when the group's last check reported errors and the repository's own mypy
+// configuration leaves untyped definitions unchecked somewhere
+// (analysis.Job.MypyTypedPass, A177). A result of the last check that this
+// run does not report exists only because CODEYE checks the bodies of
+// functions without annotations; the observation records that
+// (extra_option). The run shares the task's time limit; when it exits (with
+// any code) without a clean record of its results no result is marked. Like
+// every execution, it fails the task if it does not end cleanly (time out,
+// truncated output), so it starts only when twice the last check's time is
+// left.
+func mypyTypedPass(rc *runCtx, g *mypyGroup) {
+	if !rc.job.ToolOptions || !rc.job.MypyTypedPass || len(g.checks) == 0 || g.lastArgs == nil || time.Until(rc.deadline) <= 0 {
 		return
 	}
-	last := rc.results[rc.checks[len(rc.checks)-1]]
+	last := rc.results[g.checks[len(g.checks)-1]]
 	if last == nil || last.Status != executor.StatusExited || pack.ExitCode(last) != 1 || !pack.StreamsComplete(last) || rc.stopped {
 		return
 	}
@@ -314,12 +437,14 @@ func mypyTypedPass(rc *runCtx, args []string) {
 	if took := last.EndedAt.Sub(last.StartedAt); took < 0 || time.Until(rc.deadline) < 2*took+mypyTypedMargin {
 		return
 	}
-	typed := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--check-untyped-defs" })
+	typed := slices.DeleteFunc(slices.Clone(g.lastArgs), func(a string) bool { return a == "--check-untyped-defs" })
 	spent := rc.budgetSpent
-	if rc.exec(execMypyTyped, typed, nil) == nil && !rc.cancelled && !rc.writeFail {
+	if rc.exec(g.typedName(), typed, nil) == nil && !rc.cancelled && !rc.writeFail {
 		// No time was left: the checks' outcome stands.
 		rc.budgetSpent, rc.stopped = spent, false
+		return
 	}
+	g.typed = g.typedName()
 }
 
 // mypyTypedKeys are the records of a clean run of the typed pass, as text
@@ -403,17 +528,6 @@ func mypyCategory(code, severity string) string {
 	return "correctness"
 }
 
-// mypyModuleName is the module name mypy gives a module-relative file with
-// --explicit-package-bases (base: the module directory, or src).
-func mypyModuleName(rel string, src bool) string {
-	if src && strings.HasPrefix(rel, "src/") {
-		rel = rel[len("src/"):]
-	}
-	rel = strings.TrimSuffix(strings.TrimSuffix(rel, ".pyi"), ".py")
-	name := strings.ReplaceAll(rel, "/", ".")
-	return strings.TrimSuffix(name, ".__init__")
-}
-
 // readLinePrecision reads the module names of lineprecision.txt, the
 // report of the modules mypy analyzed.
 func readLinePrecision(p string) (map[string]bool, bool) {
@@ -455,7 +569,7 @@ func readLinePrecision(p string) (map[string]bool, bool) {
 	return out, sc.Err() == nil && header == 2
 }
 
-func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
+func (mr *mypyRun) assemble(rc *runCtx) obsdoc.Document {
 	selection := append([]string{}, MypySelection...)
 	if rc.depsUsed {
 		selection = mypyPreparedSelection()
@@ -473,7 +587,7 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 	}
 	bd.limit(rc.thirdPartyLimitations()...)
 	bd.limit(LimDefaultContext)
-	given, shadowed := mypyStubShadowed(m.Files)
+	_, shadowed := mypyStubShadowed(m.Files)
 	if len(shadowed) > 0 {
 		// The stub was checked in the source's place; the source is one of
 		// the planned files mypy did not process.
@@ -484,154 +598,231 @@ func (mypyRun) assemble(rc *runCtx) obsdoc.Document {
 		}
 		bd.doc.Target.Properties[PropStubShadowed] = unparsableList(names)
 	}
-	checks := rc.checks
-	if len(checks) == 0 {
-		checks = []string{execMypyCheck}
+	if len(mr.groups) > 1 {
+		// Same-named modules: the scope was checked in several runs, and an
+		// import of such a name resolves within each run.
+		bd.limit(LimMypySplitRuns)
 	}
-	outcome := append([]string{execMypyVersion}, checks...)
-	if rc.results[execMypyTyped] != nil {
-		// Like every execution of a task, the typed pass must end cleanly
-		// for the task to succeed (a succeeded task records no execution
-		// that timed out or was truncated); mypyTypedPass starts it only
-		// with time for it.
-		outcome = append(outcome, execMypyTyped)
+	if len(mr.left) > 0 || len(mr.dropped) > 0 {
+		// Files past the group bound and files a run still reported as
+		// duplicates were not given to mypy; they are planned files mypy
+		// did not process.
+		bd.limit(LimMypySameNameUnchecked)
+		names := map[string]bool{}
+		for _, f := range append(slices.Clone(mr.left), mr.dropped...) {
+			names[f] = true
+		}
+		bd.doc.Target.Properties[PropSameNameUnchecked] = unparsableList(names)
+	}
+	groups := mr.groups
+	if len(groups) == 0 {
+		groups = []*mypyGroup{{}}
+	}
+	outcome := []string{execMypyVersion}
+	for _, g := range groups {
+		checks := g.checks
+		if len(checks) == 0 && g.index == 0 {
+			checks = []string{execMypyCheck}
+		}
+		outcome = append(outcome, checks...)
+	}
+	for _, g := range groups {
+		if g.typed != "" && rc.results[g.typed] != nil {
+			// Like every execution of a task, the typed pass must end cleanly
+			// for the task to succeed (a succeeded task records no execution
+			// that timed out or was truncated); mypyTypedPass starts it only
+			// with time for it.
+			outcome = append(outcome, g.typed)
+		}
 	}
 	bd.executions(outcome...)
-	typedKeys := mypyTypedKeys(rc.results[execMypyTyped])
 	if rc.budgetSpent {
-		// The time limit ran out before a rerun without the unparsable
-		// files: the syntax errors found so far stay, nothing was
+		// The time limit ran out before a run the task needed: the syntax
+		// errors found so far stay, the files of that run were not
 		// type-checked.
 		bd.fail(domain.TaskTimedOut, ReasonTimeout, obsdoc.ExitTimeout)
-		bd.limit(LimMypyRerunsTimedOut)
+		if !mr.groupNotStarted {
+			bd.limit(LimMypyRerunsTimedOut)
+		}
+	}
+	dropped := map[string]bool{}
+	for _, f := range mr.dropped {
+		dropped[f] = true
 	}
 
 	syntax := map[string]bool{}
-	var processed []string
-	for i, name := range checks {
-		r := rc.results[name]
-		if r == nil {
-			continue
+	processed := []string{}
+	verified := len(mr.groups) > 0
+	for _, g := range groups {
+		checks := g.checks
+		if len(checks) == 0 && g.index == 0 {
+			checks = []string{execMypyCheck}
 		}
-		last := i == len(checks)-1
-		ls := parseJSONLines(r.Stdout.Data)
-		bd.doc.Parse.Records += len(ls.Values)
-		bd.doc.Parse.UnparsedBytes += ls.UnparsedBytes
-		if ls.DecodeError != "" {
-			bd.doc.Parse.DecodeError = ls.DecodeError
+		typedKeys := map[string]bool(nil)
+		if g.typed != "" {
+			typedKeys = mypyTypedKeys(rc.results[g.typed])
 		}
-		if len(ls.Values) > 0 || ls.UnparsedBytes > 0 {
-			bd.output = true
-		}
-		sha := obsdoc.SHA256Hex(r.Stdout.Data)
-		errors, blocking, runSyntax := 0, false, 0
-		// mypy gives the code "syntax" to errors that stop it (exit 2) and
-		// to type comment errors that do not (exit 1 with every file
-		// checked, measured with 2.4.1). Only a run that stopped leaves the
-		// file out; the stopped file's other records are the parser's too.
-		stopped := r.Status == executor.StatusExited && pack.ExitCode(r) == 2
-		stoppedAt := map[string]bool{}
-		if stopped {
-			for _, el := range ls.Values {
-				var rec mypyRecord
-				if decodeStrict(el.Raw, &rec) == nil && rec.File != nil && rec.Code != nil && *rec.Code == "syntax" {
-					stoppedAt[*rec.File] = true
+		groupVerified := false
+		for i, name := range checks {
+			r := rc.results[name]
+			if r == nil {
+				continue
+			}
+			last := i == len(checks)-1
+			ls := parseJSONLines(r.Stdout.Data)
+			bd.doc.Parse.Records += len(ls.Values)
+			bd.doc.Parse.UnparsedBytes += ls.UnparsedBytes
+			if ls.DecodeError != "" {
+				bd.doc.Parse.DecodeError = ls.DecodeError
+			}
+			if len(ls.Values) > 0 || ls.UnparsedBytes > 0 {
+				bd.output = true
+			}
+			sha := obsdoc.SHA256Hex(r.Stdout.Data)
+			errors, blocking, runSyntax, duplicate := 0, false, 0, false
+			// mypy gives the code "syntax" to errors that stop it (exit 2) and
+			// to type comment errors that do not (exit 1 with every file
+			// checked, measured with 2.4.1). Only a run that stopped leaves the
+			// file out; the stopped file's other records are the parser's too.
+			stopped := r.Status == executor.StatusExited && pack.ExitCode(r) == 2
+			stoppedAt := map[string]bool{}
+			if stopped {
+				for _, el := range ls.Values {
+					var rec mypyRecord
+					if decodeStrict(el.Raw, &rec) == nil && rec.File != nil && rec.Code != nil && *rec.Code == "syntax" {
+						stoppedAt[*rec.File] = true
+					}
 				}
 			}
-		}
-		for _, el := range ls.Values {
-			var rec mypyRecord
-			if err := decodeStrict(el.Raw, &rec); err != nil || rec.File == nil || rec.Line == nil || rec.Column == nil || rec.EndLine == nil || rec.EndColumn == nil ||
-				rec.Message == nil || rec.Severity == nil {
-				bd.doc.Parse.ShapeErrors++
-				continue
+			for _, el := range ls.Values {
+				var rec mypyRecord
+				if err := decodeStrict(el.Raw, &rec); err != nil || rec.File == nil || rec.Line == nil || rec.Column == nil || rec.EndLine == nil || rec.EndColumn == nil ||
+					rec.Message == nil || rec.Severity == nil {
+					bd.doc.Parse.ShapeErrors++
+					continue
+				}
+				code, sev := "", *rec.Severity
+				if rec.Code != nil {
+					code = *rec.Code
+				}
+				if sev == "error" {
+					errors++
+				}
+				ref := obsdoc.RawRef{Execution: name, Stream: "stdout", StreamSHA256: sha, RecordIndex: el.Index, ByteStart: el.Start, ByteEnd: el.End}
+				switch {
+				case code == "syntax" && stopped:
+					// The file is left out of the next run; its syntax error is
+					// the file's observation.
+					runSyntax++
+					bd.unparsable(syntax, code, sev, *rec.Message, *rec.File, &place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}, ref)
+					continue
+				case stoppedAt[*rec.File]:
+					// Another record of a file mypy stopped at (a type comment
+					// error next to the syntax error): the file is unparsable
+					// and its first syntax error is its observation.
+					continue
+				case !last && stopped && mypyDroppedRecord(r, m.Dir, rc.roots, dropped):
+					// A duplicate module the next run left out: the file was
+					// not type-checked, which the limitation and the target
+					// property record (a succeeded task holds no tool error).
+					duplicate = true
+					continue
+				case !last:
+					// A run that stopped at a syntax error reports nothing else.
+					bd.doc.Parse.ShapeErrors++
+					continue
+				case code == "import-not-found":
+					// No dependency is installed: an unresolved import is a
+					// coverage gap; the module's names become Any (no
+					// follow-on errors, measured).
+					bd.doc.Coverage.Units[UnitImportUnresolved]++
+					bd.limit(LimImportsUnresolved)
+					continue
+				case code == "import-untyped":
+					bd.doc.Coverage.Units[UnitStubMissing]++
+					bd.limit(LimStubsMissing)
+					continue
+				case *rec.Line < 1 && sev == "error":
+					// A record without a position (duplicate module, invalid
+					// package name) blocks the whole run.
+					blocking = true
+					bd.toolError(name, "blocking", *rec.File, 0, 0, *rec.Message)
+					continue
+				}
+				rule := code
+				if rule == "" {
+					rule = "mypy-" + sev
+				}
+				pl := place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}
+				n := len(bd.doc.Observations)
+				bd.observe(rule, mypyCategory(code, sev), sev, *rec.Message, *rec.File, pl, ref, false)
+				if typedKeys != nil && !typedKeys[rec.key()] && len(bd.doc.Observations) > n {
+					bd.doc.Observations[n].ExtraOption = obsdoc.ExtraOptionCheckUntypedDefs
+				}
 			}
-			code, sev := "", *rec.Severity
-			if rec.Code != nil {
-				code = *rec.Code
+			if bd.doc.Parse.ShapeErrors > 0 || ls.UnparsedBytes > 0 || ls.DecodeError != "" {
+				bd.unparsed()
 			}
-			if sev == "error" {
-				errors++
+			switch code := pack.ExitCode(r); {
+			case r.Status != executor.StatusExited:
+			case code == 0 && errors == 0, code == 1 && errors > 0 && !blocking && runSyntax == 0:
+			case code == 2 && runSyntax > 0 && !last:
+				// A syntax error stops mypy before type checking (exit 2); the
+				// next run leaves the file out.
+			case code == 2 && runSyntax > 0 && last && g.emptied && len(groups) > 1:
+				// Every file of this group was unparsable; the other groups
+				// stand.
+			case code == 2 && duplicate && !last:
+				// The next run leaves the later file of the pair out.
+			case code == 2 && runSyntax > 0:
+				// mypy could not be run past it (not a listed file, or the
+				// rerun bound): nothing was type-checked.
+				bd.fail(domain.TaskFailed, ReasonSyntaxErrors, obsdoc.ExitExecutionError)
+			case code == 2:
+				bd.fail(domain.TaskFailed, "mypy_failed", obsdoc.ExitConfigurationError)
+			default:
+				bd.fail(domain.TaskFailed, ReasonExitMismatch, obsdoc.ExitExecutionError)
 			}
-			ref := obsdoc.RawRef{Execution: name, Stream: "stdout", StreamSHA256: sha, RecordIndex: el.Index, ByteStart: el.Start, ByteEnd: el.End}
-			switch {
-			case code == "syntax" && stopped:
-				// The file is left out of the next run; its syntax error is
-				// the file's observation.
-				runSyntax++
-				bd.unparsable(syntax, code, sev, *rec.Message, *rec.File, &place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}, ref)
-				continue
-			case stoppedAt[*rec.File]:
-				// Another record of a file mypy stopped at (a type comment
-				// error next to the syntax error): the file is unparsable
-				// and its first syntax error is its observation.
-				continue
-			case !last:
-				// A run that stopped at a syntax error reports nothing else.
-				bd.doc.Parse.ShapeErrors++
-				continue
-			case code == "import-not-found":
-				// No dependency is installed: an unresolved import is a
-				// coverage gap; the module's names become Any (no
-				// follow-on errors, measured).
-				bd.doc.Coverage.Units[UnitImportUnresolved]++
-				bd.limit(LimImportsUnresolved)
-				continue
-			case code == "import-untyped":
-				bd.doc.Coverage.Units[UnitStubMissing]++
-				bd.limit(LimStubsMissing)
-				continue
-			case *rec.Line < 1 && sev == "error":
-				// A record without a position (duplicate module, invalid
-				// package name) blocks the whole run.
-				blocking = true
-				bd.toolError(name, "blocking", *rec.File, 0, 0, *rec.Message)
-				continue
+			if len(bytes.TrimSpace(r.Stderr.Data)) > 0 {
+				bd.limit(LimStderrOutput)
 			}
-			rule := code
-			if rule == "" {
-				rule = "mypy-" + sev
-			}
-			pl := place{StartLine: *rec.Line, StartCol: *rec.Column + 1, EndLine: *rec.EndLine, EndCol: *rec.EndColumn + 1, Unit: unitByte}
-			n := len(bd.doc.Observations)
-			bd.observe(rule, mypyCategory(code, sev), sev, *rec.Message, *rec.File, pl, ref, false)
-			if typedKeys != nil && !typedKeys[rec.key()] && len(bd.doc.Observations) > n {
-				bd.doc.Observations[n].ExtraOption = obsdoc.ExtraOptionCheckUntypedDefs
-			}
-		}
-		if bd.doc.Parse.ShapeErrors > 0 || ls.UnparsedBytes > 0 || ls.DecodeError != "" {
-			bd.unparsed()
-		}
-		switch code := pack.ExitCode(r); {
-		case r.Status != executor.StatusExited:
-		case code == 0 && errors == 0, code == 1 && errors > 0 && !blocking && runSyntax == 0:
-		case code == 2 && runSyntax > 0 && !last:
-			// A syntax error stops mypy before type checking (exit 2); the
-			// next run leaves the file out.
-		case code == 2 && runSyntax > 0:
-			// mypy could not be run past it (not a listed file, or the
-			// rerun bound): nothing was type-checked.
-			bd.fail(domain.TaskFailed, ReasonSyntaxErrors, obsdoc.ExitExecutionError)
-		case code == 2:
-			bd.fail(domain.TaskFailed, "mypy_failed", obsdoc.ExitConfigurationError)
-		default:
-			bd.fail(domain.TaskFailed, ReasonExitMismatch, obsdoc.ExitExecutionError)
-		}
-		if len(bytes.TrimSpace(r.Stderr.Data)) > 0 {
-			bd.limit(LimStderrOutput)
-		}
-		// The line precision report lists every module mypy analyzed; a
-		// listed file whose module is not in it was not processed.
-		if last && (pack.ExitCode(r) == 0 || pack.ExitCode(r) == 1) {
-			if names, ok := readLinePrecision(filepath.Join(rc.dirs["report"], "lineprecision.txt")); ok {
-				processed = []string{}
-				for _, f := range given {
-					if names[mypyModuleName(pack.RelTo(f, m.Dir), src)] {
-						processed = append(processed, f)
+			// The line precision report lists every module the run analyzed
+			// from its list; a file of the group whose module is not in it was
+			// not processed.
+			if last && (pack.ExitCode(r) == 0 || pack.ExitCode(r) == 1) {
+				if names, ok := readLinePrecision(filepath.Join(g.report, "lineprecision.txt")); ok {
+					groupVerified = true
+					for _, f := range g.files {
+						// A file left out as a duplicate shares its name with
+						// the file the report lists.
+						if names[mr.mods[f].Name] && !dropped[f] {
+							processed = append(processed, f)
+						}
 					}
 				}
 			}
 		}
+		if !groupVerified && !(g.emptied && len(groups) > 1) {
+			verified = false
+		}
+	}
+	if !verified {
+		processed = nil
 	}
 	return bd.finish(processed, syntax)
+}
+
+// mypyDroppedRecord reports a run that stopped at a duplicate module whose
+// later file the next run left out.
+func mypyDroppedRecord(r *executor.Result, moduleDir string, roots []string, dropped map[string]bool) bool {
+	ls := parseJSONLines(r.Stdout.Data)
+	if len(ls.Values) != 1 {
+		return false
+	}
+	var rec mypyRecord
+	if decodeStrict(ls.Values[0].Raw, &rec) != nil || rec.File == nil || rec.Message == nil || !mypyDuplicatePattern.MatchString(*rec.Message) {
+		return false
+	}
+	rel, ok := govet.StripWorkspace(*rec.File, moduleDir, roots, true)
+	return ok && dropped[rel]
 }

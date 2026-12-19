@@ -82,6 +82,10 @@ var DeniedByDefault = []string{
 	"model_output_cap_reached", "model_output_incomplete", "model_rate_limited", "model_setting_not_applied",
 	"model_settings_invalid", "model_timeout", "model_unavailable", "module_not_found", "module_not_on_proxy", "mypy_failed",
 	"mypy_reruns_time_limit_reached", "navigation_choice_invalid", "navigation_no_choice",
+	// mypy's runs of a scope with same-named modules (A194): the groups come
+	// from the file names, but a file left out after a duplicate mypy still
+	// reported comes from mypy's own error, which nobody has shown to repeat.
+	"mypy_same_name_modules_split_runs", "mypy_same_name_modules_not_type_checked",
 	"no_analyzable_files", "no_binary_distribution", "no_callers_found", "no_file_reached_clone_thresholds",
 	"no_files_processed", "no_matching_distribution", "no_offline_module_cache", "no_public_api_javadoc",
 	"no_symbol_for_expansion", "no_tests_executed", "node_modules_outside_snapshot",

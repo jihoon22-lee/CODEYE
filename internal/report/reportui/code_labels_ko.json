@@ -393,6 +393,8 @@
     "multiple_lockfiles": "lockfile이 여럿이라 package.json의 packageManager(없으면 정해진 순서의 첫째)를 씀 (참고)",
     "mypy_failed": "mypy가 구문 오류가 아닌 오류(exit 2)로 끝나 결과를 만들지 못함",
     "mypy_reruns_time_limit_reached": "구문 오류 파일을 뺀 mypy 재실행 전에 작업 제한시간이 다해 타입 검사를 마치지 못함 (실패)",
+    "mypy_same_name_modules_not_type_checked": "이름이 같은 모듈이 많아 일부 파일이 mypy 타입 검사에서 빠짐 (분석 공백)",
+    "mypy_same_name_modules_split_runs": "이름이 같은 모듈이 있어 mypy를 여러 번 나누어 실행함 (참고)",
     "nested_build_files_merged": "중첩된 C/C++ 빌드 디렉터리를 바깥 모듈 하나로 합침 (참고)",
     "nested_module_name_unsupported": "하위 모듈 디렉터리 이름에 도구의 제외 목록이 나눠 읽는 문자(쉼표·glob 문자)가 있어 실행을 거부함",
     "no_analyzable_crates": "cargo가 범위의 소스를 하나도 컴파일하지 않아 분석한 파일이 없음 (미지원)",
