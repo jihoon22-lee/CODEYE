@@ -410,22 +410,31 @@
 - `on_confirm`이 `finish`였으면 run은 `finalizing`으로 가고, 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태(`completed`·`partial`·`failed`)로 끝난다. 아직이면 게시기가 게시하면서 끝낸다. 다시 넣지 않으며 200과 `Location`, 본문은 확인한 run의 ack에 `retry: "finished"`와 `attempt_id`·`epoch`를 더한 것이다.
 - 그 밖에는 남은 task를 닫고 run을 `failed`로 바꾼 뒤 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
 - `recovery_required`가 아닌 run은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 같은 확인을 두 번 보내면 두 번째가 409다.
-- 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없다고 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증할 수 없으면 `unverifiable`(코드)로 보호를 유지하며, 그 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다. 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
+- 노드가 확인을 알게 되는 길은 다음과 같다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
+  - 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 `attempt_operator_recoveries`에 기록한다.
+  - 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다.
+  - 노드는 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증 조건은 자기 attempt이고, 기록된 프로세스(작업과 worker)가 없고, 기록되지 않은 것이 없는 것이다.
+  - 검증할 수 없으면 코드 `unverifiable`로 보호를 유지한다. 그때 보호를 끝내는 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다.
+  - 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 확인 자체는 아무것도 지우지 않는다.
 - run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다.
-  - 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다.
-  - run 화면이 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 이 필드도 관리자에게만 준다.
+  - 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다. run 화면은 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않는다.
   - 운영자 CLI(`codeye run status`)와 관리자 전용 `GET /admin/retention`(`operator_recoveries_open`, 최근 20개의 `operator_recoveries`)은 늘 노드를 보인다.
   - 확인한 run이 없으면 필드가 없다.
-- 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)). 노드가 메시지를 받을 수 없을 때(은퇴한 에이전트 디렉터리, 철회된 노드)나 노드가 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다([운영](OPERATIONS.md#운영자-복구-확인)).
+- 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)).
+- 노드가 메시지를 받을 수 없거나 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다. 메시지를 받을 수 없는 경우는 은퇴한 에이전트 디렉터리와 철회된 노드다([운영](OPERATIONS.md#운영자-복구-확인)).
 
 ### pull request run
 
 승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
 
-- controller가 대상 호스트의 플랫폼 GitHub 인증정보(없으면 익명)으로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽어 run에 한 번 고정한다(`runs.pull_request`, 바꾸지 않는다). 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
+- controller가 대상 호스트의 플랫폼 GitHub 인증정보로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽는다. 인증정보가 없으면 익명으로 읽는다. 읽은 값은 run의 `runs.pull_request`에 한 번 고정하고 바꾸지 않는다. 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
 - `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시키고, `codeye up --comment`는 기억된 값과 다를 때 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다(다른 선택 필드는 그대로).
 - `analysis.omit_comment_report_link`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 결과 댓글·줄 댓글과 미리 보기에서 서비스 주소로 가는 보고서·발견 링크를 뺀다. 끄면(기본) 공개 주소가 설정된 서비스는 링크를 싣는다.
-- `analysis.ignore_repository_settings`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않고 보고서 `repository_settings.state`가 `ignored_by_project`다. 끄면(기본) 파일을 적용한다. 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다. 노드 작업에는 켤 때만 같은 이름의 필드로 실린다([저장소 설정](REPORT.md#저장소-설정), A114).
+- `analysis.ignore_repository_settings`는 boolean이고 없으면 `false`이며 `true`일 때만 저장한다([저장소 설정](REPORT.md#저장소-설정), A114).
+  - 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않는다. 보고서 `repository_settings.state`는 `ignored_by_project`다.
+  - 끄면(기본) 파일을 적용한다.
+  - 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다.
+  - 노드 작업에는 켤 때만 같은 이름의 필드로 실린다.
 - 결과 댓글을 남기는 run은 변경 줄 위의 먼저 확인할 항목을 검토 하나의 줄 댓글로도 남긴다. 상한은 프로젝트 `analysis.inline_comment_limit`(정수 0~50, 없으면 10, 0이면 끔, 10이 아닐 때만 저장)이고 게시·재시도 때의 현재 값을 쓴다. 범위 밖 값은 422 `VALIDATION_FAILED`다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
 - idempotency 비교는 보낸 body로만 한다. 같은 키의 반복은 GitHub에 다시 묻지 않고 같은 run을 준다. 새 push 뒤의 새 분석은 새 키(새 run)다.
 - 거절: viewer는 GitHub에 묻기 전에 403이다. 승인된 GitHub API를 사용할 수 없는 프로젝트(Git 저장소가 아님, 승인되지 않았거나 오프라인 정책이 막는 호스트)는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
@@ -521,22 +530,32 @@
 - `other_active_runs`는 대표가 아닌 활성 run 수다. `waiting_reason`은 대표 run이 `queued`일 때만 값이 있다.
 - `last_report`는 프로젝트의 마지막 게시 보고서 `{run_id, revision, published_at}`이다. 화면은 이 run·리비전에 링크를 고정한다.
 - `last_event_at`은 대표 run의 마지막 이벤트 시각, `checked_at`은 서버가 집계한 시각이다.
-- 기존 `last_run`(가장 최근에 요청한 run의 ID·상태)은 의미를 바꾸지 않고 유지한다.
+- `last_run`은 가장 최근에 요청한 run의 ID·상태다.
 - 권한 없는 프로젝트의 run ID·단계·사유는 반환하지 않는다.
 
 ### 계획 revision과 가중 진행률
 
 - 계획 확정은 현재 attempt가 run을 `running`으로 옮긴 이벤트다. 그 이벤트 순번 이전에 만든 task가 revision 1의 계획이다. 확정 전(`queued`, `preparing`, `running`에 도달하지 못한 종료)에는 `plan_revision`·`planned_weight`·`finished_weight`·`weight_basis`·`estimated_percent`가 null이고 `plan_changes`는 빈 배열이다.
-- 확정 뒤 만든 task(생성 이벤트 순번이 더 큼)마다 revision이 1 오르고 `plan_changes`에 `revision`, `reason: task_added`, `stage`, `weight`, `planned_weight`(변경 뒤 분모), `recorded_at`(DB 시각)을 남긴다. 화면은 분모가 바뀐 이유를 이 목록으로 보여준다.
+- 확정 뒤 만든 task마다 revision이 1 오른다. 확정 뒤 만든 task는 생성 이벤트 순번이 확정 이벤트보다 큰 task다.
+- 그때 `plan_changes`에 `revision`, `reason: task_added`, `stage`, `weight`, `planned_weight`, `recorded_at`을 남긴다. `planned_weight`는 변경 뒤 분모, `recorded_at`은 DB 시각이다. 화면은 분모가 바뀐 이유를 이 목록으로 보여준다.
 - `estimated_percent = 종료된 task 가중치 / 현재 계획 가중치 × 100`(소수 첫째 자리 반올림)이다. 종료는 성공·실패·제외·취소 등 모든 종료 상태다. 분모가 0이면 null이다.
-- 가중치는 워커가 task를 만들 때 선택 필드 `weight`(1..1000)로 선언한 값이며 없으면 1이다. `weight_basis`는 `task_count`(선언 없음, 작업 수 비율), `declared`(모두 선언), `mixed`(일부 선언)다. 같은 key 재사용에서 다른 가중치는 409, 범위 밖은 422다. 저장값이 없을 때 처음 선언하면 `task.weight_recorded` 이벤트를 남긴다. 현재 제품 handler는 가중치를 선언하지 않으므로 실제 run의 `weight_basis`는 `task_count`다.
+- 가중치는 워커가 task를 만들 때 선택 필드 `weight`로 선언한 값이다. 범위는 1..1000이고 없으면 1이다.
+  - 같은 key 재사용에서 다른 가중치는 409, 범위 밖은 422다.
+  - 저장값이 없을 때 처음 선언하면 `task.weight_recorded` 이벤트를 남긴다.
+  - `weight_basis`는 `task_count`·`declared`·`mixed`다. 각각 선언 없음(작업 수 비율), 모두 선언, 일부 선언이다.
+  - 제품 handler는 가중치를 선언하지 않으므로 실제 run의 `weight_basis`는 `task_count`다.
 - heartbeat, 모델 토큰, 경과 시간은 근거가 아니다. 보고서 게시(`report` 단계)는 퍼센트에 들지 않는다.
 - 재시도한 run은 새 attempt가 `running`에 도달하면 revision 1부터 다시 센다.
 - 잔여 시간 추정은 제공하지 않는다.
 
 ### 대기 사유
 
-`progress.waiting_reason`은 `queued`일 때만 값이 있고, 저장된 노드·능력·허가·snapshot 위치·한도에서 읽을 때마다 계산한다. 예측하지 않는다. 값은 `request_unavailable`, `execution_unavailable`, `snapshot_unavailable`, `node_stale`, `no_capable_node`, `personal_token_not_available_on_node`(소유자의 개인 토큰으로 가져와야 하는데 서비스 머신의 에이전트가 없거나 그 일을 할 수 없음), `capacity_full`, `project_limit`, `pool_paused`, `storage_quota_exceeded`이고, 호환 노드에 여유가 있으면 null이다. 검사 순서와 각 조건은 [실행](EXECUTION.md)에 있다. 대기 사유는 이벤트를 만들지 않으므로 클라이언트가 다시 읽어야 바뀐 값을 본다.
+`progress.waiting_reason`은 `queued`일 때만 값이 있다. 저장된 노드·능력·허가·snapshot 위치·한도에서 읽을 때마다 계산하고 예측하지 않는다. 검사 순서와 각 조건은 [실행](EXECUTION.md)에 있다.
+
+- 값은 `request_unavailable`, `execution_unavailable`, `snapshot_unavailable`, `node_stale`, `no_capable_node`, `personal_token_not_available_on_node`, `capacity_full`, `project_limit`, `pool_paused`, `storage_quota_exceeded`다.
+- `personal_token_not_available_on_node`는 소유자의 개인 토큰으로 가져와야 하는데 서비스 머신의 에이전트가 없거나 그 일을 할 수 없다는 뜻이다.
+- 호환 노드에 여유가 있으면 null이다.
+- 대기 사유는 이벤트를 만들지 않으므로 클라이언트가 다시 읽어야 바뀐 값을 본다.
 
 ## 실행 이벤트 스트림
 
@@ -872,7 +891,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
-| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 [표 아래](#계정과-관리자)에 있다 |
+| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 표 아래 |
 
 표에서 줄인 경로의 자세한 내용이다.
 
