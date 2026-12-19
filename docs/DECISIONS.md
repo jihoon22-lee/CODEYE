@@ -43,17 +43,49 @@
 
 ## 기반·진단·개발 저장소
 
-**A11 — 첫 실행 기반의 경계.** (2026-11-17) REQ-004/026/030, NFR-001/006에 대해 버전·접근·인증 query의 실측과 미검증 능력을 분리한다. 실행 기반의 첫 구성은 doctor와 로컬 진단 파일 뷰어이며, 저장 계층과 인증 API 없이 동작하는 임시 in-memory run API를 두지 않는다. `start`를 정적 데모 서버 의미로 쓰지 않는다(지금의 `start`는 개인 모드 supervisor다, A32). 진단 schema·예시·validator와 TC-36~39가 이 경계를 고정한다. 상세 근거는 [운영](OPERATIONS.md)을 따른다.
+**A11 — 첫 실행 기반의 경계.** (2026-11-17) REQ-004/026/030, NFR-001/006에 대해 버전·접근·인증 query의 실측과 미검증 능력을 분리한다.
 
-**A12 — 모델 사용량과 선택.** (2026-11-17) 개인 PC의 OpenCode 무료 모델 한도를 보존하도록 doctor는 모델을 호출하지 않는다. 실요청 확인은 명시적인 `codeye model probe`로만 한다. 기본 OpenCode 방향(D10)을 유지한다. Codex/Claude Code는 향후 명시적 선택 어댑터 후보이며 workspace·권한·구조화 출력·취소 계약을 별도로 검증해야 한다. 동일 연결 방식이나 무료 한도를 가정하지 않고 자동 fallback을 추가하지 않는다.
+- 실행 기반의 첫 구성은 doctor와 로컬 진단 파일 뷰어다. 저장 계층과 인증 API 없이 동작하는 임시 in-memory run API를 두지 않는다.
+- `start`를 정적 데모 서버 의미로 쓰지 않는다. 지금의 `start`는 개인 모드 supervisor다(A32).
+- 진단 schema·예시·validator와 TC-36~39가 이 경계를 고정한다. 상세 근거는 [운영](OPERATIONS.md)을 따른다.
 
-**A13 — 개발 저장소의 CI 범위.** (2026-11-17) PR 검증 요청에 따라 CODEYE 자체의 단위·DB 통합·웹·계약 테스트를 GitHub Actions에서 실행한다. D02/REQ-032의 비목표는 분석 대상의 기존 CI 연결·수집·워크플로 생성 기능이며, 제품 자체를 개발하는 저장소의 자동 테스트를 금지한다는 뜻이 아니다. 제품 기능·분석 프로필·완료율 분모는 변경하지 않는다. CI는 모델 credential·모델 호출·배포 없이 read-only 저장소 권한으로 실행한다. Windows runner 단위 시험은 Windows 11의 NativeExecutor·DB·전체 플랫폼 수용 시험을 대체하지 않는다. 실행 범위는 [시험](TESTING.md)에 있다.
+**A12 — 모델 사용량과 선택.** (2026-11-17) 개인 PC의 OpenCode 무료 모델 한도를 보존하도록 doctor는 모델을 호출하지 않는다.
+
+- 실요청 확인은 명시적인 `codeye model probe`로만 한다.
+- 기본 OpenCode 방향(D10)을 유지한다.
+- Codex/Claude Code는 명시적으로 고르는 어댑터 후보다. 넣으려면 workspace·권한·구조화 출력·취소 계약을 따로 검증한다.
+- 동일 연결 방식이나 무료 한도를 가정하지 않고 자동 fallback을 추가하지 않는다.
+
+**A13 — 개발 저장소의 CI 범위.** (2026-11-17) PR 검증 요청에 따라 CODEYE 자체의 단위·DB 통합·웹·계약 테스트를 GitHub Actions에서 실행한다.
+
+- D02/REQ-032의 비목표는 분석 대상의 기존 CI 연결·수집·워크플로 생성 기능이다. 제품을 개발하는 저장소의 자동 테스트를 금지한다는 뜻이 아니다.
+- 제품 기능·분석 프로필·완료율 분모는 변경하지 않는다.
+- CI는 모델 credential·모델 호출·배포 없이 read-only 저장소 권한으로 실행한다.
+- Windows runner 단위 시험은 Windows 11의 NativeExecutor·DB·전체 플랫폼 수용 시험을 대체하지 않는다.
+- 실행 범위는 [시험](TESTING.md)에 있다.
 
 ## 저장과 API
 
-**A14 — 저장 불변조건.** (기록 2026-11-18) pgx/v5 5.13.0과 내장 SQL migration을 사용한다. migration은 명시적 `codeye migrate`로만 실행하고 checksum·동시 적용·rollback을 검증한다(개인 모드의 관리형 PostgreSQL은 `up`·`start`가 사본을 쓴 뒤 적용한다, A38). attempt는 leased/recovery_required/released, cleanup은 pending/uncertain/confirmed다. 만료/불확실 cleanup은 소유 슬롯을 유지하며 확인 후 failed로 정리한다. 명시적 failed/cancelled 재시도는 보관 snapshot과 확인된 cleanup만 허용한다. 동일 완료 receipt 재전송은 새 결과를 게시하지 않는다. event sequence와 entity version을 구분하고 task_executions로 재시도 전 이력을 보존한다. 성공 보고서 게시 게이트(A09)와 자원 admission(A18)은 이 저장 계층 위에 있다. 오류·호환·migration 세부는 [아키텍처](ARCHITECTURE.md)를 따른다.
+**A14 — 저장 불변조건.** (기록 2026-11-18) pgx/v5 5.13.0과 내장 SQL migration을 사용한다.
 
-**A15 — 개인 모드 인증.** (기록 2026-11-18) loopback 전용 `codeye serve`를 제공한다. controller+agent를 함께 띄우는 `start`는 별도 supervisor 명령이다(A32에서 구현). CLI에서 발급하는 일회용 launch link는 0600 파일에 저장하며 DB에는 token hash만 보관한다(`codeye up`·`open`은 터미널에 출력한다, A38). 세션 cookie·same-origin Host/Origin·CSRF를 강제하고 비구성원은 404로 존재를 숨긴다. migration 0002는 forward migration이며 배포/doctor에서 자동 적용하지 않는다. source 접근은 declared_unverified이고 worker 연결 전 queued를 성공으로 바꾸지 않는다. 브라우저 CSP 호환을 위해 JSON validator는 빌드 시 생성한다. [API](API.md)를 따른다.
+- migration은 명시적 `codeye migrate`로만 실행하고 checksum·동시 적용·rollback을 검증한다. 개인 모드의 관리형 PostgreSQL은 `up`·`start`가 사본을 쓴 뒤 적용한다(A38).
+- attempt는 leased/recovery_required/released, cleanup은 pending/uncertain/confirmed다.
+- 만료/불확실 cleanup은 소유 슬롯을 유지하며 확인 후 failed로 정리한다.
+- 명시적 failed/cancelled 재시도는 보관 snapshot과 확인된 cleanup만 허용한다.
+- 동일 완료 receipt 재전송은 새 결과를 게시하지 않는다.
+- event sequence와 entity version을 구분하고 task_executions로 재시도 전 이력을 보존한다.
+- 성공 보고서 게시 게이트(A09)와 자원 admission(A18)은 이 저장 계층 위에 있다.
+- 오류·호환·migration 세부는 [아키텍처](ARCHITECTURE.md)를 따른다.
+
+**A15 — 개인 모드 인증.** (기록 2026-11-18) loopback 전용 `codeye serve`를 제공한다.
+
+- controller+agent를 함께 띄우는 `start`는 별도 supervisor 명령이다(A32에서 구현).
+- CLI에서 발급하는 일회용 launch link는 0600 파일에 저장하며 DB에는 token hash만 보관한다. `codeye up`·`open`은 터미널에 출력한다(A38).
+- 세션 cookie·same-origin Host/Origin·CSRF를 강제하고 비구성원은 404로 존재를 숨긴다.
+- migration 0002는 forward migration이며 배포/doctor에서 자동 적용하지 않는다.
+- source 접근은 declared_unverified이고 worker 연결 전 queued를 성공으로 바꾸지 않는다.
+- 브라우저 CSP 호환을 위해 JSON validator는 빌드 시 생성한다.
+- [API](API.md)를 따른다.
 
 ## 소스와 실행
 
@@ -64,7 +96,7 @@
   - digest가 limitations·시각·branch까지 묶으므로 보존한 스냅샷의 재시도는 원본을 다시 확보하지 않고 같은 digest를 유지한다.
 - 한계:
   - fetch 용량 감시는 polling 기반 soft limit이다. timeout·취소·용량 중지는 정리 완료를 확정하지 않고 `recovery_required`로 격리한다.
-  - 노드별 private Git credential·CA profile과 스냅샷의 노드 간 이동은 구현하지 않았다.
+  - 노드별 private Git credential·CA profile과 스냅샷의 노드 간 이동은 없다.
 - 자세한 동작: [아키텍처](ARCHITECTURE.md#소스-확보와-스냅샷)
 
 **A17 — 종료 관측과 실행 경계.** (기록 2026-11-18) NativeExecutor는 argv·cwd·env로 실행하고, 실행 결과(outcome)와 정리(cleanup) 결과를 따로 기록한다. 정리를 확인하지 못하면 `uncertain`으로 남긴다.
@@ -78,14 +110,26 @@
   - session·group을 떠난 자손은 신호를 보내지 않고 생존만 본다. 그 관측은 reap 뒤 짧은 창 안에서 한다(A138).
 - 자세한 동작: [실행](EXECUTION.md#native-실행기)
 
-**A138 — 떨어져 나간 자손의 생존은 reap 뒤 1초 창 안에서 다시 보고 판정한다(A17을 다듬는다).** (기록 2026-12-12) REQ-022, NFR-003과 TC-1172·TC-1173에 대해 다음을 확정한다. 운영 중인 설치에서 365개 작업이 모두 끝난 실행이 모델 호출 프로세스 하나(7초 실행, 정상 종료)의 정리 `uncertain` 때문에 보고서 없이 `recovery_required`로 끝났고, 몇 분 뒤 그 group의 프로세스는 남아 있지 않았다. 실행기가 그 까닭을 버렸으므로 원인은 되찾을 수 없다.
+**A138 — 떨어져 나간 자손의 생존은 reap 뒤 1초 창 안에서 다시 보고 판정한다(A17을 다듬는다).** (기록 2026-12-12) REQ-022, NFR-003과 TC-1172·TC-1173에 대해 다음을 확정한다.
 
-- 재현: 주 프로세스가 정상 종료한 뒤 group에 남은 구성원의 자식이 setsid로 떨어져 나가 있으면, 실행기는 구성원을 멈추며 그 자식을 탈출 후보로 기록하고, 구성원이 죽은 직후 한 번만 생존을 봤다. 부모가 죽은 것을 알아차리고 0.3초 뒤 스스로 끝나는 자식도 그 순간에는 살아 있어 `escaped_descendant_alive`였다. 주 프로세스의 직접 자식은 주 프로세스가 끝나는 순간 부모가 바뀌어 탈출 후보로 잡히지 않으므로, 정상 종료한 실행에서 이 까닭이 나오려면 이런 구성원이 있어야 한다. 운영 실행의 까닭이 이것이었는지는 모른다(A139가 다음부터 까닭을 남긴다).
-- 판정: 탈출 후보의 생존은 `terminate`가 아니라 reap 뒤(`afterReap`)에서 본다. group probe와 같은 1초 창 안에서 group이 비고 모든 후보가 끝나면 `confirmed`이고, 창이 끝날 때 살아 있는 후보가 있으면 `escaped_descendant_alive`다. 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 주 프로세스를 reap하지 못한 실행은 이 판정 없이 `uncertain`이다.
-- 보장은 약해지지 않는다. 관측은 여전히 "살아 남은 자손을 보지 못했다"이고, 짧게 기다린 뒤에 할 뿐이다. 후보는 PID와 starttime으로 확인하고, 읽을 수 없는 후보는 살아 있는 것으로 센다. 떨어져 나간 프로세스에는 여전히 신호를 보내지 않는다(다른 session의 프로세스를 죽이지 않는다). 출력 pipe를 쥔 경우(`output_pipe_held_open`, 3초)와 `/proc` 조사 실패(`proc_scan_failed`)는 그대로 `uncertain`이다.
-- 창은 새 설정을 만들지 않고 group probe의 1초를 함께 쓴다. 더 늦게 끝나는 자손은 여전히 `uncertain`이고, 그런 경우가 까닭과 함께 관측되면 창을 다시 정한다.
-- 대안으로 탈출 후보에게 신호 보내기, 창을 설정으로 열기를 검토했다. 앞의 것은 A17의 경계를 넘고, 뒤의 것은 근거 없는 조절 값을 늘린다.
+- 정한 것:
+  - 탈출 후보의 생존은 `terminate`가 아니라 reap 뒤(`afterReap`)에서 본다.
+  - group probe와 같은 1초 창 안에서 group이 비고 모든 후보가 끝나면 `confirmed`다. 창이 끝날 때 살아 있는 후보가 있으면 `escaped_descendant_alive`다.
+  - 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 주 프로세스를 reap하지 못한 실행은 이 판정 없이 `uncertain`이다.
+  - 창은 새 설정을 만들지 않고 group probe의 1초를 함께 쓴다. 더 늦게 끝나는 자손은 여전히 `uncertain`이고, 그런 경우가 까닭과 함께 관측되면 창을 다시 정한다.
+- 이유:
+  - 모든 작업을 마친 실행이 정상 종료한 모델 호출 프로세스 하나의 정리 `uncertain` 때문에 보고서 없이 `recovery_required`로 끝난 일이 있었다. 실행기가 까닭을 버려 원인은 남지 않았다. A139가 그 까닭을 남긴다.
+  - 주 프로세스가 정상 종료한 뒤 group에 남은 구성원의 자식이 setsid로 떨어져 나가 있으면, 실행기는 그 자식을 탈출 후보로 기록하고 구성원이 죽은 직후 한 번만 생존을 봤다.
+  - 부모가 죽은 것을 알아차리고 0.3초 뒤 스스로 끝나는 자식도 그 순간에는 살아 있어 `escaped_descendant_alive`였다.
+  - 주 프로세스의 직접 자식은 주 프로세스가 끝나는 순간 부모가 바뀌어 탈출 후보로 잡히지 않는다. 정상 종료한 실행에서 이 까닭이 나오려면 이런 구성원이 있어야 한다.
+  - 보장은 약해지지 않는다. 관측은 여전히 "살아 남은 자손을 보지 못했다"이고, 짧게 기다린 뒤에 할 뿐이다.
+  - 후보는 PID와 starttime으로 확인하고, 읽을 수 없는 후보는 살아 있는 것으로 센다. 떨어져 나간 프로세스에는 신호를 보내지 않는다. 다른 session의 프로세스를 죽이지 않기 위해서다.
+  - 출력 pipe를 쥔 경우(`output_pipe_held_open`, 3초)와 `/proc` 조사 실패(`proc_scan_failed`)는 그대로 `uncertain`이다.
+- 기각한 대안:
+  - 탈출 후보에게 신호 보내기: A17의 경계를 넘는다.
+  - 창을 설정으로 열기: 근거 없는 조절 값을 늘린다.
 - 자세한 동작: [Linux 프로세스 종료](EXECUTION.md#linux-프로세스-종료)
+
 **A89 — 한 attempt 안의 읽기 전용 분석기는 분석기 슬롯 안에서 함께 실행하고, 그 밖의 task는 계획 위치에서 혼자 실행한다.** (기록 2026-12-02) REQ-018, NFR-009와 TC-440~443에 대해 분석기 서술의 `Slots`가 1 이상인 task만 계획에서 이어진 구간 안에서 함께 실행하고, 구간 뒤에 작업 사본을 한 번 되돌린다.
 
 - 근거:
@@ -138,7 +182,7 @@
 - 대안:
   - 사유는 그대로 두고 상태만 `unsupported`로 바꾸는 안은 받기를 켠 실패와 같은 코드를 쓰게 되어 허용 목록이 둘을 가리지 못해 버렸다.
   - 노드의 모듈 캐시 전체 목록을 키에 넣는 안은 위 이유로 버렸다.
-  - 다른 언어(cargo의 오프라인 crate 없음, tsc·type-aware ESLint의 `node_modules` 없음)는 이 결정에 넣지 않았다. 판정 코드가 분석기마다 따로라서 Go와 함께 바꾸지 않았다. 남은 일은 [로드맵](ROADMAP.md)에 있다.
+  - 다른 언어는 이 결정에 넣지 않았다. cargo의 오프라인 crate 없음, tsc·type-aware ESLint의 `node_modules` 없음이 그것이다. 판정 코드가 분석기마다 따로라서 Go와 함께 바꾸지 않았다([로드맵](ROADMAP.md)).
 - 한계:
   - 캐시 파일의 내용은 첫 byte를 읽을 수 있는지 말고는 보지 않는다. 같은 이름으로 손상된 파일은 `verifying module` 실패나 이름 없는 오류가 되어 기준이 되지 않는다.
   - 사실은 쓸 수 있는 파일의 존재만 담으므로 크기·내용이 같은 채 바뀐 캐시는 알아차리지 못하고, 최대 나이가 이를 한정한다.
@@ -172,15 +216,22 @@
   - 보고서 생성기 34는 모든 리비전에 `repository_settings` 절을 쓰므로 되돌린 실행 파일은 그 리비전을 열지 못한다(다시 올리면 열린다). 스위치를 저장한 프로젝트는 되돌리기 전에 스위치를 끄고 다시 저장한다([운영](OPERATIONS.md)).
 - 자세한 동작: [실행](EXECUTION.md#저장소-설정-파일-해석과-적용), 보고서의 기록과 비교는 [보고서](REPORT.md#저장소-설정), 사용자 안내는 [사용 안내서](GUIDE.md#저장소-설정-파일codeyeyml)
 
-**A159 — 이름 때문에 스냅샷에서 뺀 파일은 소스 확보가 비밀정보 분석기로 검사하고 결과만 넘긴다.** (기록 2026-12-14) REQ-003/007/012/015와 TC-1361~1363에 대해 다음을 확정한다. 기준선의 시험 저장소에서 커밋된 `.env`의 키 둘이 스냅샷 제외(`secret_file_policy`) 때문에 검사되지 않았고 보고서는 그 사실을 말하지 않았다. 같은 파일을 gitleaks로 직접 검사하면 둘 다 찾는다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
+**A159 — 이름 때문에 스냅샷에서 뺀 파일은 소스 확보가 비밀정보 분석기로 검사하고 결과만 넘긴다.** (기록 2026-12-14) REQ-003/007/012/015와 TC-1361~1363에 대해 다음을 확정한다.
 
-- 결정:
-  - 이름으로 빼는 파일을 읽는 곳은 소스 확보뿐이므로 확보가 검사한다. 로컬 확보는 복사와 같은 신원 확인(같은 파일, 같은 크기·수정 시각)으로 그 파일을 읽고, Git 확보는 저장소를 지우기 전에 그 object를 한 번의 제한된 묶음으로 읽는다. 대상은 `secret_file_policy`로 뺀 일반 파일이다. credential 디렉터리와 그 안의 파일, 이름 때문에 뺀 폴더는 읽지 않고 이유와 함께 적는다.
-  - 바이트는 확보 root의 `withheld-scan/tree`(스냅샷과 작업 사본 밖)에만 쓰고 노드의 비밀정보 분석기(PR merge base 검사와 같은 `BaseScanner`, HEAD 검사의 설정과 읽음 표지)로 검사한 뒤 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패하고 확보 root를 지운다. 정리를 확인하지 못한 프로세스는 `recovery_required`다.
-  - 파일마다 `clean`, 규칙과 줄의 `flagged`, 이유가 있는 `not_scanned`(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`, `unreadable`, `directory_not_scanned`, `credential_directory_not_scanned`)를 manifest 옆 `withheld-scan.json`에 남기고 manifest digest에 묶는다. 고정 재시도의 `Load`가 다시 읽는다. 값, 그 일부, hash는 어디에도 없다.
+- 정한 것:
+  - 이름으로 빼는 파일을 읽는 곳은 소스 확보뿐이므로 확보가 검사한다. 대상은 `secret_file_policy`로 뺀 일반 파일이다.
+  - 로컬 확보는 복사와 같은 신원 확인(같은 파일, 같은 크기·수정 시각)으로 그 파일을 읽는다. Git 확보는 저장소를 지우기 전에 그 object를 한 번의 제한된 묶음으로 읽는다.
+  - credential 디렉터리와 그 안의 파일, 이름 때문에 뺀 폴더는 읽지 않고 이유와 함께 적는다.
+  - 바이트는 확보 root의 `withheld-scan/tree`에만 쓴다. 이곳은 스냅샷과 작업 사본 밖이다.
+  - 노드의 비밀정보 분석기로 검사한 뒤 스냅샷을 확정하기 전에 지운다. 분석기는 PR merge base 검사와 같은 `BaseScanner`이고, HEAD 검사의 설정과 읽음 표지를 쓴다.
+  - 지우지 못하면 확보가 실패하고 확보 root를 지운다. 정리를 확인하지 못한 프로세스는 `recovery_required`다.
+  - 파일마다 결과를 manifest 옆 `withheld-scan.json`에 남기고 manifest digest에 묶는다. 결과는 `clean`, 규칙과 줄의 `flagged`, 이유가 있는 `not_scanned`다.
+  - `not_scanned`의 이유: `tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`, `unreadable`, `directory_not_scanned`, `credential_directory_not_scanned`.
+  - 고정 재시도의 `Load`가 다시 읽는다. 값, 그 일부, hash는 어디에도 없다.
   - gitleaks 작업이 이 결과를 envelope의 `secret_named_files`에 싣고 한계 `secret_named_files_flagged`·`secret_named_files_not_scanned`를 남긴다. 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 되지 않는다. 보고서가 이 목록을 보이는 방법은 A144가 정한다.
   - 예산은 파일 하나가 분석기의 한 조각(gitleaks 99,952바이트) 이하, 합계 16 MiB, 4,096개, 시간 1분(Git은 남은 확보 시간의 절반 이하)이다. 넘으면 `size_budget`·`time_budget`이고 확보는 계속된다.
 - 근거:
+  - 커밋된 `.env`의 키가 스냅샷 제외(`secret_file_policy`) 때문에 검사되지 않았고, 보고서는 그 사실을 말하지 않았다. 같은 파일을 gitleaks로 직접 검사하면 찾는다([기준선](EVALUATION-RESULTS.md#모델-없이-잰-도구-분석의-기준선2026-12-13)).
   - 제외는 그 파일이 도구와 모델에 가지 않게 하려는 것이고 검사하지 않으려는 것이 아니다. 확보 안에서 검사하면 스냅샷·작업 사본 분리와 모델 입력 경계가 그대로이고, PR merge base 검사([A116](DECISIONS.md))가 이미 같은 방식을 쓴다.
 - 대안:
   - 그 파일을 스냅샷이나 따로 둔 사본에 남겨 gitleaks 작업이 읽게 하는 안: 비밀값이 실행 내내, 고정 재시도용 캐시에까지 디스크에 남는다. 택하지 않았다.
@@ -190,26 +241,45 @@
 - 한계:
   - 비밀정보 분석기가 없는 노드는 모든 파일이 `tool_not_configured`이고, gitleaks 작업이 계획되지 않은 실행(모델 입력이 될 파일이 없는 저장소)에는 결과가 envelope에 실리지 않는다.
   - 이진 키 저장소(`*.p12`, `*.jks`)는 분석기가 읽었다고 보이지 않으면 `path_not_read`다. credential 디렉터리 안은 검사하지 않는다.
-  - 원격 노드의 확보도 같은 코드지만 실기로 확인하지 않았다.
 - 자세한 동작: [보안](SECURITY.md#소스와-네트워크), [분석기](ANALYZERS.md#gitleaks)
-**A178 — 기존 테스트는 격리 안에서 플랫폼 계정으로, 짧은 temp 아래에서, launcher의 자식으로 실행하고, 실행 방식 탓의 결과 오류를 고친다.** (기록 2026-12-18) REQ-014, REQ-015와 TC-1486~TC-1495에 대해 다음을 확정한다. 소유자 프로젝트 여섯 개를 `with-tests`로 실행하자 프로젝트가 아니라 CODEYE의 실행 방식 때문에 틀린 테스트 결과가 나왔다. 실제로 실행해 확인한 원인은 이렇다.
-- `node --test`: Node 24.18.0은 stdout이 파이프여도 spec reporter를 쓴다. TAP만 읽는 CODEYE는 13개가 통과한 실행을 `test_results_unavailable`로 남겼다.
-- unittest: Python 3.12 이상은 테스트가 없으면 `NO TESTS RAN`과 종료 코드 5로 끝난다. CODEYE는 이를 `test_command_failed`로 셌다. pytest의 같은 경우는 이미 `no_tests_executed`였다.
-- 테스트는 user namespace의 root(uid 0)로 실행됐다. root는 자기 계정 파일의 권한 비트를 무시하므로 권한·소유자를 보는 테스트가 실패했다.
-- 테스트 명령이 PID namespace의 1번 프로세스였다(launcher가 `exec`). 자기 PID를 보는 테스트가 자기를 init으로 여겨 실패했다.
-- 테스트 환경에 `USER`가 없어 현재 사용자 이름을 `USER`로 찾는 테스트가 실패했다.
-- 테스트의 temp가 `<state>/agent/workers/<id>/scratch/<attempt>/tmp/codeye-exec-*/tmp`로 깊어 UNIX 소켓 경로가 107바이트를 넘었다(`AF_UNIX path too long`).
-- 결정:
+
+**A178 — 기존 테스트는 격리 안에서 플랫폼 계정으로, 짧은 temp 아래에서, launcher의 자식으로 실행하고, 실행 방식 탓의 결과 오류를 고친다.** (기록 2026-12-18) REQ-014, REQ-015와 TC-1486~TC-1495에 대해 다음을 확정한다.
+
+- 정한 것:
   - reporter를 정하지 않은 `node --test` 스크립트에 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 정하면 두지 않는다. 두 reporter가 목적지 없이 겹치면 node가 테스트 전에 멈추기 때문이다.
   - unittest의 `Ran 0 tests`·`NO TESTS RAN`·종료 코드 5는 `no_tests_executed`다. 셋 중 하나라도 다르면 전과 같다.
-  - loopback을 올린 namespace root가 `unshare --user --map-user=<uid> --map-group=<gid>`로 안쪽 user namespace를 만들고 그 안에서 테스트를 실행한다. 테스트는 플랫폼 계정의 uid·gid를 보고 네트워크·마운트·PID namespace를 바꿀 권한이 없다. 네트워크(loopback만), 자기 PID namespace, 취소·제한시간의 전체 종료와 정리 확인은 그대로다. `test.isolation-account` 확인이 실패하는 노드(util-linux 2.36 미만, 중첩 user namespace를 막은 커널)는 전과 같이 namespace root로 실행하고 `test_ran_as_namespace_root`를 남긴다.
-  - launcher `sh`가 PID namespace의 1번으로 남고 테스트를 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 exec하므로 테스트 뒤에 `exit $?`를 둔다(dash·bash·zsh로 확인). 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남고 상태는 실패다. launcher가 죽으면 namespace의 모든 프로세스가 끝나는 것은 같다.
+  - loopback을 올린 namespace root가 `unshare --user --map-user=<uid> --map-group=<gid>`로 안쪽 user namespace를 만들고 그 안에서 테스트를 실행한다.
+  - 테스트는 플랫폼 계정의 uid·gid를 보고 네트워크·마운트·PID namespace를 바꿀 권한이 없다. 네트워크(loopback만), 자기 PID namespace, 취소·제한시간의 전체 종료와 정리 확인은 그대로다.
+  - `test.isolation-account` 확인이 실패하는 노드는 전과 같이 namespace root로 실행하고 `test_ran_as_namespace_root`를 남긴다. util-linux 2.36 미만이거나 커널이 중첩 user namespace를 막은 노드다.
+  - launcher `sh`가 PID namespace의 1번으로 남고 테스트를 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 exec하므로 테스트 뒤에 `exit $?`를 둔다.
+  - 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남고 상태는 실패다. launcher가 죽으면 namespace의 모든 프로세스가 끝나는 것은 같다.
   - 테스트 명령의 환경에 `USER`·`LOGNAME`(플랫폼 계정 이름)을 준다.
-  - 에이전트가 워커마다 `<에이전트 상태 디렉터리>/t/<영숫자 4자>`를 만들어 hello `test_temp_root`로 준다. 테스트 명령은 그 아래 `r<숫자>/home|tmp`를 쓴다(실행기의 새 `TempPrefix`). 워커의 runner는 그 경로만 temp 상위로 인정한다. 정리가 확인된 attempt 끝에 비우고, 워커 디렉터리를 지우는 때에 지운다. 에이전트가 죽어 남은 디렉터리는 이름으로 워커를 알 수 없으므로, 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커 전에 모두 지우고, 불확실하면 남긴다. `TMPDIR`은 에이전트 상태 디렉터리보다 최대 23바이트 길다(전에는 약 120바이트 길었다).
-  - 실패한 테스트의 출력이 도구 자신의 문구로 노드에 없는 것을 말할 때만 사유를 바꾼다. 결과가 없는 `go test`의 `go: … requires go >= … (running go …; GOTOOLCHAIN=local)` 줄은 `toolchain_unavailable`, 통과가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다. 상태는 `failed` 그대로다. 같은 형식의 `test_dependencies_unavailable`이 이미 있다.
-- 근거: 개발자가 자기 계정으로 테스트를 돌리는 환경이 프로젝트가 기대하는 환경이다. 안쪽 user namespace의 프로세스는 바깥 namespace에 아무 권한이 없으므로 격리는 약해지지 않고, root가 무시하던 권한 비트를 다시 따르므로 파일 접근은 좁아진다. 짧은 temp를 상태 디렉터리 안에 두어 CODEYE가 소유하고 지우는 저장소 밖으로 나가지 않는다.
-- 대안: OS temp(`/tmp`)를 쓰는 안은 짧지만 CODEYE가 소유하고 정리하는 저장소 밖이어서 택하지 않았다. 바깥 namespace에서 바로 계정을 대응시키는 안은 loopback을 올릴 권한이 없어 택하지 않았다. 소켓 경로를 줄이는 심볼릭 링크는 pytest의 `tmp_path`처럼 경로를 푸는 도구에서 효과가 없다.
-- 한계: 상태 디렉터리가 깊으면 temp 아래 소켓 경로가 여전히 한도를 넘을 수 있다(`test_command_failed`, 출력에 `AF_UNIX path too long`). 플랫폼 계정이 실제 root면 테스트도 root다. 보조 그룹은 안쪽 namespace에서 `nogroup`으로 보인다. 정리가 불확실한 attempt가 운영자 확인을 기다리는 동안에는 죽은 에이전트의 `t/` 디렉터리가 남는다. 사유를 바꾸는 문구는 두 가지뿐이고, 그 밖의 환경 부족(브라우저 실행 라이브러리, 다른 언어의 낮은 toolchain)은 `test_command_failed`로 남는다.
+  - 에이전트가 워커마다 `<에이전트 상태 디렉터리>/t/<영숫자 4자>`를 만들어 hello `test_temp_root`로 준다. 테스트 명령은 그 아래 `r<숫자>/home|tmp`를 쓴다(실행기의 `TempPrefix`). 워커의 runner는 그 경로만 temp 상위로 인정한다.
+  - 이 디렉터리는 정리가 확인된 attempt 끝에 비우고, 워커 디렉터리를 지우는 때에 지운다.
+  - 에이전트가 죽어 남은 디렉터리는 이름으로 워커를 알 수 없다. 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커 전에 모두 지우고, 불확실하면 남긴다.
+  - `TMPDIR`은 에이전트 상태 디렉터리보다 최대 23바이트 길다.
+  - 실패한 테스트의 출력이 도구 자신의 문구로 노드에 없는 것을 말할 때만 사유를 바꾼다. 상태는 `failed` 그대로다. 같은 형식의 `test_dependencies_unavailable`이 이미 있다.
+    - 결과가 없는 `go test`의 `go: … requires go >= … (running go …; GOTOOLCHAIN=local)` 줄은 `toolchain_unavailable`이다.
+    - 통과가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다.
+- 이유: `with-tests` 실행에서 프로젝트가 아니라 CODEYE의 실행 방식 때문에 틀린 테스트 결과가 나왔다. 원인은 이렇다.
+  - `node --test`: Node 24.18.0은 stdout이 파이프여도 spec reporter를 쓴다. TAP만 읽는 CODEYE는 13개가 통과한 실행을 `test_results_unavailable`로 남겼다.
+  - unittest: Python 3.12 이상은 테스트가 없으면 `NO TESTS RAN`과 종료 코드 5로 끝난다. CODEYE는 이를 `test_command_failed`로 셌다. pytest의 같은 경우는 이미 `no_tests_executed`였다.
+  - 테스트는 user namespace의 root(uid 0)로 실행됐다. root는 자기 계정 파일의 권한 비트를 무시하므로 권한·소유자를 보는 테스트가 실패했다.
+  - 테스트 명령이 PID namespace의 1번 프로세스였다(launcher가 `exec`). 자기 PID를 보는 테스트가 자기를 init으로 여겨 실패했다.
+  - 테스트 환경에 `USER`가 없어 현재 사용자 이름을 `USER`로 찾는 테스트가 실패했다.
+  - 테스트의 temp가 `<state>/agent/workers/<id>/scratch/<attempt>/tmp/codeye-exec-*/tmp`로 깊어 UNIX 소켓 경로가 107바이트를 넘었다(`AF_UNIX path too long`).
+  - 개발자가 자기 계정으로 테스트를 돌리는 환경이 프로젝트가 기대하는 환경이다.
+  - 안쪽 user namespace의 프로세스는 바깥 namespace에 아무 권한이 없으므로 격리는 약해지지 않는다. root가 무시하던 권한 비트를 다시 따르므로 파일 접근은 좁아진다.
+  - 짧은 temp를 상태 디렉터리 안에 두어 CODEYE가 소유하고 지우는 저장소 밖으로 나가지 않는다.
+- 기각한 대안:
+  - OS temp(`/tmp`): 짧지만 CODEYE가 소유하고 정리하는 저장소 밖이다.
+  - 바깥 namespace에서 바로 계정을 대응시키기: loopback을 올릴 권한이 없다.
+  - 소켓 경로를 줄이는 심볼릭 링크: pytest의 `tmp_path`처럼 경로를 푸는 도구에서 효과가 없다.
+- 한계:
+  - 상태 디렉터리가 깊으면 temp 아래 소켓 경로가 여전히 한도를 넘을 수 있다(`test_command_failed`, 출력에 `AF_UNIX path too long`).
+  - 플랫폼 계정이 실제 root면 테스트도 root다. 보조 그룹은 안쪽 namespace에서 `nogroup`으로 보인다.
+  - 정리가 불확실한 attempt가 운영자 확인을 기다리는 동안에는 죽은 에이전트의 `t/` 디렉터리가 남는다.
+  - 사유를 바꾸는 문구는 두 가지뿐이다. 그 밖의 환경 부족(브라우저 실행 라이브러리, 다른 언어의 낮은 toolchain)은 `test_command_failed`로 남는다.
 ## 노드 프로토콜
 
 **A18 — 노드 프로토콜 계약과 migration 0003.** (기록 2026-11-18) REQ-018/019/022/035, NFR-002/003/006, TC-21에 대해 노드 HTTP를 다음으로 확정한다.
