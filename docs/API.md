@@ -103,7 +103,7 @@
 
 - 프로젝트 보기(`Project`)의 `owner_personal_token`은 소유자가 그 프로젝트 호스트의 개인 토큰을 저장했는지다. 구성원에게도 이 사실만 보이고 계정 이름은 없다.
 - 목록과 각 항목(저장·다시 확인·지우기의 답 포함)의 `personal_fetch_available`은 지금 개인 토큰으로 가져올 수 있는 서비스 에이전트가 있는지다(표시됨, 철회되지 않음, heartbeat가 신선함, 개인 토큰 폴더를 받음). false인 동안 개인 토큰으로 읽는 run은 `personal_token_not_available_on_node`로 기다리고, 계정 화면은 토큰을 저장한 사용자에게 이를 한 줄로 알린다.
-- 실행 보기 `RunView`의 `source_credential`은 Git 가져오기에 쓴 인증정보 `{kind, host}`다. 쓰려 한 인증정보도 같이 적는다.
+- 실행 보기 `RunView`의 `source_credential`은 Git 가져오기에 쓰거나 쓰려 한 인증정보 `{kind, host}`다.
   - `kind`는 `personal`·`platform`·`none`·`unknown`이다.
   - 아직 맡지 않았거나 Git이 아니면 null이다.
   - `platform`·`none`은 서비스 에이전트가 맡은 시도에만 적는다. 다른 노드는 자기 머신의 인증정보 파일을 읽으므로 `unknown`이다.
