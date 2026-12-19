@@ -2851,7 +2851,9 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 | `clippy::unwrap_in_result` | `Result`를 돌려주는 함수 안의 unwrap/expect | error_handling |
 | `clippy::todo`, `clippy::unimplemented` | 남겨진 `todo!()`·`unimplemented!()` | error_handling |
 
-기본으로 켜진 `clippy::missing_safety_doc`과 rustc `unsafe_op_in_unsafe_fn`은 그대로 보고된다. `unwrap_used`·`expect_used`·`panic`·`indexing_slicing` 같은 restriction lint는 시험 코드의 unwrap까지 보고해 출력의 대부분이 되므로 켜지 않는다. 범주는 직접 유지하는 표(`categoryOf`)로 정하며, 표에 없는 lint는 maintainability, rustc 오류 코드는 correctness다. 새 lint는 표를 고칠 때까지 maintainability로 보인다.
+- 기본으로 켜진 `clippy::missing_safety_doc`과 rustc `unsafe_op_in_unsafe_fn`은 그대로 보고된다.
+- `unwrap_used`·`expect_used`·`panic`·`indexing_slicing` 같은 restriction lint는 켜지 않는다. 시험 코드의 unwrap까지 보고해 출력의 대부분이 되기 때문이다.
+- 범주는 직접 유지하는 표(`categoryOf`)로 정한다. 표에 없는 lint는 maintainability, rustc 오류 코드는 correctness다. 새 lint는 표를 고칠 때까지 maintainability로 보인다.
 
 ### Rust 규칙 문맥과 억제
 
@@ -2863,8 +2865,12 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 | `config_files` | 읽은 설정 파일, 열거할 수 없으면 `null` | 같음 + `clippy.toml` |
 | `source_suppressions` | `honored` | `honored` |
 
-- `config_files`에는 스냅샷 안의 모듈 디렉터리와 조상의 `.cargo/config.toml`·`.cargo/config`, `[lints]`·`[workspace.lints]` 표가 있는 `Cargo.toml`, (clippy) 모듈 아래와 조상의 `clippy.toml`·`.clippy.toml`을 적는다. 표가 없는 `Cargo.toml`은 적지 않는다. 버전·의존성 변경이 규칙 문맥 변경으로 보이지 않게 하기 위해서다. `edition`, `rust-version`, `[profile]`, `[package.metadata]`는 기록하지 않으므로 이것만 바뀌면 사라진 finding이 해결로 보일 수 있다.
-- **작업 사본 위의 설정은 열거할 수 없다.** 실행 뒤 작업 사본 위 모든 조상(이름 그대로의 경로와 symlink를 해석한 경로)에서 위 설정 파일을 검사해 하나라도 있거나 확인할 수 없으면 `config_files=null`과 `external_cargo_config_present`·`repository_config_not_enumerated`를 남긴다.
+- `config_files`에 적는 파일:
+  - 스냅샷 안의 모듈 디렉터리와 조상의 `.cargo/config.toml`·`.cargo/config`.
+  - `[lints]`·`[workspace.lints]` 표가 있는 `Cargo.toml`. 표가 없는 `Cargo.toml`은 적지 않는다. 버전·의존성 변경이 규칙 문맥 변경으로 보이지 않게 하기 위해서다.
+  - clippy만: 모듈 아래와 조상의 `clippy.toml`·`.clippy.toml`.
+  - `edition`, `rust-version`, `[profile]`, `[package.metadata]`는 기록하지 않는다. 그래서 이것만 바뀌면 사라진 finding이 해결로 보일 수 있다.
+- **작업 사본 위의 설정은 열거할 수 없다.** 실행 뒤 작업 사본 위 모든 조상에서 위 설정 파일을 검사한다. 조상은 이름 그대로의 경로와 symlink를 해석한 경로 둘 다다. 하나라도 있거나 확인할 수 없으면 `config_files=null`과 `external_cargo_config_present`·`repository_config_not_enumerated`를 남긴다.
 - **소스 안 억제는 `honored`다.** `#[allow(...)]`가 숨긴 진단은 어떤 옵션으로도 억제됨으로 표시되어 나오지 않는다(`--force-warn`은 일반 경고로 내고 억제 표지가 없다). 사라진 Rust finding은 언제나 `absent_unverified`다.
 - **stderr는 실패한 실행의 설명으로만 쓴다.** 종료 코드 0과 성공한 `build-finished`는 stderr가 무엇을 인용하든 성공이다. 0이 아닌 종료에서만 첫 열이 `error`인 cargo 자신의 줄을 사유 분류에 쓴다. `warning:` 줄(build script의 `cargo:warning=`)과 들여 쓴 줄은 증거가 아니다.
 
@@ -2896,51 +2902,80 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 
 - 진단의 primary span을 쓴다. cargo는 작업 디렉터리 기준 상대 경로(밖은 절대 경로)를 주며 모듈 디렉터리 기준으로 스냅샷 경로에 매핑한다. `[REDACTED]/`로 시작하는데 manifest에 없으면 scratch·toolchain·생성 파일로 보고 `outside_snapshot`이다.
 - rustc `column_start`는 문자 수이므로 스냅샷 줄을 읽어 byte 열로 바꾼다(BOM·CRLF 처리).
-- 처리 파일은 성공한 task에 한해 fresh `CARGO_TARGET_DIR` 아래 모든 dep-info(`*.d`)가 나열한 소스 중 manifest에 있는 `.rs`와 범위의 교집합이다. 컴파일되지 않은 파일(비멤버 crate, 비활성 feature·cfg)은 빠진다. dep-info를 읽지 못하거나 20,000개·128 MiB를 넘으면 성공이 아니다(`no_analyzable_crates`).
+- 처리 파일은 성공한 task에 한해 센다. fresh `CARGO_TARGET_DIR` 아래 모든 dep-info(`*.d`)가 나열한 소스 중 manifest에 있는 `.rs`와 범위의 교집합이다.
+  - 컴파일되지 않은 파일(비멤버 crate, 비활성 feature·cfg)은 빠진다.
+  - dep-info를 읽지 못하거나 20,000개·128 MiB를 넘으면 성공이 아니다(`no_analyzable_crates`).
 - crate 상태는 `analyzed_clean`, `analyzed_with_findings`, `failed_compile`이다(`coverage.unit=crate`).
 - 코드와 위치가 있는 `warning`·`error`만 관찰이다. 없으면 버리고 `diagnostics_without_location_omitted`를 남긴다. 부가 span과 자식 진단 위치는 `related`, 제안 수정 수는 `suggested_fix_count`다.
 - `build-script-executed` 레코드가 있으면 `build_script_executed`, proc-macro artifact가 있으면 `proc_macro_executed`를 남기고 `Composite.Run`이 `repository_code_executed`를 더한다.
 - 실행 뒤 모듈의 `.rs`·`Cargo.toml`·`Cargo.lock`·Cargo 설정·`clippy.toml`을 manifest와 다시 대조한다. build script가 소스를 고쳐 쓰면 `workspace_drift`로 실패한다.
-- 허가 아래의 build script·proc macro는 노드 계정이 읽을 수 있는 파일을 읽고 `cargo:warning` 등으로 출력할 수 있다. cargo JSON(`rendered` 포함)은 실행 stream으로 저장된다. 스냅샷 밖 위치의 진단은 위치 없는 관찰로 남지만 원시 stream까지 거르지는 않는다. build script는 분리된 자식을 만들 수 있으며 그 위험은 허가 범위 안에 있다. 신뢰 경계가 다른 저장소에는 허가를 주지 않거나 별도 계정·노드를 쓴다.
+- 허가 아래의 build script·proc macro는 노드 계정이 읽을 수 있는 파일을 읽고 `cargo:warning` 등으로 출력할 수 있다.
+  - cargo JSON(`rendered` 포함)은 실행 stream으로 저장된다.
+  - 스냅샷 밖 위치의 진단은 위치 없는 관찰로 남지만 원시 stream까지 거르지는 않는다.
+  - build script는 분리된 자식을 만들 수 있으며 그 위험은 허가 범위 안에 있다.
+  - 신뢰 경계가 다른 저장소에는 허가를 주지 않거나 별도 계정·노드를 쓴다.
 
-C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세에 표시한다. Cppcheck의 위치 설명, clang-tidy의 메모와 GCC 파일 디스크립터 경로를 보존하고, `clang-analyzer-*`가 명시한 가정과 분기 선택을 구분한다. 실제 실행에 대한 증거가 아니다. 각 위치에서 확인한 파일·줄 및 raw 스트림의 바이트 구간을 남긴다. 이전 산출물에 바이트 구간이 없더라도 알려진 위치를 표시한다. 미해결 위치는 소스 발췌를 만들지 않는다. 코드 미포함 내보내기에서는 관련 메모와 코드 발췌를 제외한다.
+C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세에 표시한다.
+
+- Cppcheck의 위치 설명, clang-tidy의 메모와 GCC 파일 디스크립터 경로를 보존한다.
+- `clang-analyzer-*`가 명시한 가정과 분기 선택을 구분한다. 실제 실행에 대한 증거가 아니다.
+- 각 위치에서 확인한 파일·줄 및 raw 스트림의 바이트 구간을 남긴다. 바이트 구간이 없는 산출물도 알려진 위치를 표시한다.
+- 미해결 위치는 소스 발췌를 만들지 않는다.
+- 코드 미포함 내보내기에서는 관련 메모와 코드 발췌를 제외한다.
 
 ## Java 팩
 
 - [PMD](https://docs.pmd-code.org/pmd-doc-7.29.0/pmd_userdocs_cli_reference.html)는 기준 소스 검사고 [SpotBugs](https://spotbugs.readthedocs.io/en/stable/running.html)는 바이트코드를 읽는 추가 검사다.
 - 웹 서비스는 설치 설정의 `agent.tools.java`·`pmd`·`spotbugs`로 도구를 받는다.
 - 절대 경로를 사용하고 설치한 JDK의 `java --version`으로 버전을 확인한다.
-- Linux의 OpenJDK 17.0.21.1과 21.0.13.1에서 PMD 7.29.0과 SpotBugs 4.10.5를 실행했다.
+- 시험한 JDK는 Linux의 OpenJDK 17.0.21.1과 21.0.13.1이다.
 - [PMD 배포](https://github.com/pmd/pmd/releases/tag/pmd_releases/7.29.0) · [SpotBugs 배포](https://github.com/spotbugs/spotbugs/releases/tag/4.10.5)
 
-- Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다. 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다. 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다. 확인한 선언과 노드 관측 버전을 구분한다.
+- 모듈 읽기:
+  - Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다.
+  - 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다.
+  - 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. 확인한 선언과 노드 관측 버전을 구분한다.
+  - Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다.
 - PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다.
   - 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다.
   - 확인한 release가 있으면 Java 구문 버전으로 지정한다.
-  - **구문 오류.** PMD는 파일마다 따로 해석한다. 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 뺀다. 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다. 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다.
+  - **구문 오류.** PMD는 파일마다 따로 해석한다.
+    - 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 뺀다.
+    - 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다.
+    - 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다.
   - **실패.** 규칙 실행 오류, 구성 오류, 선택하지 않은 파일의 오류가 남거나 해석한 파일이 하나도 없으면 `pmd_processing_errors`로 실패한다.
-  - **종료 코드.** 처리 오류가 없으면 0, 있으면 5여야 한다(7.29.0 실측). 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
+  - **종료 코드.** 처리 오류가 없으면 0, 있으면 5여야 한다(7.29.0). 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
 - SpotBugs는 같은 JDK의 `javac`로 attempt 작업 사본의 검증된 소스를 컴파일한다.
   - 표준 `src/main/java`가 있으면 같은 모듈의 운영 소스를 컴파일 문맥으로 쓰고 결과의 근거는 사용자가 선택한 운영 소스에만 연결한다.
   - 프로젝트 빌드·플러그인·annotation processor와 저장소의 기존 class/JAR는 사용하지 않는다.
   - 클래스 산출물은 해당 작업의 임시 디렉터리에만 쓴다.
   - 모듈 기술자(`module-info.java`)는 javac에 넘기지 않고 클래스를 이름 없는 모듈로 컴파일한다.
-    - 기술자를 넘기면 javac가 이름 있는 모듈로 컴파일해 모든 소스가 모듈 소스 경로에 있어야 하고 classpath의 JAR를 읽지 못한다(실측: 모든 파일이 `file should be on source path, or on patch path for module`).
+    - 기술자를 넘기면 javac가 이름 있는 모듈로 컴파일해 모든 소스가 모듈 소스 경로에 있어야 하고 classpath의 JAR를 읽지 못한다. 모든 파일이 `file should be on source path, or on patch path for module`로 실패한다.
     - 뺀 수는 `java_module_descriptors_not_compiled`, 한계는 `java_module_descriptor_not_compiled`다.
   - SpotBugs는 같은 클래스의 바이트코드를 읽으며 모듈 경계(`exports`·`requires`)는 검사하지 않는다.
   - 기술자만 있는 모듈은 컴파일할 것이 없어 `unsupported`/`java_production_sources_unselected`다.
   - Maven 모듈의 POM이 `build/plugins`에 `templating-maven-plugin`을 적었으면 `src/main/java-templates` 아래 소스를 운영 소스와 함께 컴파일한다.
-    - build는 이 디렉터리의 사본에서 `${...}`를 치환해 컴파일한다(gson의 `GsonBuildConfig.java`). 사본이 없으면 그 클래스를 쓰는 운영 소스가 컴파일되지 않는다.
+    - build는 이 디렉터리의 사본에서 `${...}`를 치환해 컴파일한다(예: gson의 `GsonBuildConfig.java`). 사본이 없으면 그 클래스를 쓰는 운영 소스가 컴파일되지 않는다.
     - CODEYE는 플러그인을 실행하지 않고 스냅샷의 파일을 치환 없이 컴파일한다. 문자열 안의 `${...}`는 그대로 문자열이고, 코드 자리의 `${...}`는 컴파일 오류(`java_compilation_failed`)로 드러난다.
     - 컴파일 문맥으로만 쓴다. 분석 대상이 아니며 이 파일에 대한 SpotBugs 보고는 `java_findings_outside_scope`로 센다. 수는 `java_template_context_files`(`java_compiler_context_files`에도 포함), 한계는 `java_template_sources_unfiltered`다.
     - 플러그인을 부모 POM이나 `pluginManagement`에만 적은 모듈, 디렉터리를 설정으로 바꾼 모듈, Gradle 모듈에는 적용하지 않는다. 디렉터리 안의 `module-info.java`는 뺀다.
     - [A153](DECISIONS.md)
   - 모듈의 `deps.java` 기록이 쓸 수 있으면([Java 의존성 받기](#java-의존성-받기)) 그 classpath로 컴파일하고 같은 JAR를 SpotBugs의 보조 classpath로 준다.
-    - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교하고, 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다. 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
+    - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교한다. 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다.
+    - 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
     - 쓰지 못한 JAR와 풀지 못한 좌표는 `java_classpath_unresolved`로 세고, 받은 수는 `java_classpath_resolved`, 전체는 `java_classpath_dependencies`다. 한계 `java_classpath_resolved_from_poms`가 항상 남는다.
-    - classpath가 가리키는 스냅샷의 다른 모듈은 그 운영 소스(와 위의 템플릿 소스)를 같은 JAR로 먼저 컴파일해(`spotbugs.javac-siblings`) 클래스 디렉터리를 classpath 맨 앞에 둔다. 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다. 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다(둘 다 failed). 관찰은 이 모듈의 선택한 소스에만 연결한다.
+    - classpath가 가리키는 스냅샷의 다른 모듈은 운영 소스와 위의 템플릿 소스를 같은 JAR로 먼저 컴파일한다(`spotbugs.javac-siblings`). 그 클래스 디렉터리를 classpath 맨 앞에 둔다.
+    - 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다.
+    - 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다. 둘 다 failed다.
+    - 관찰은 이 모듈의 선택한 소스에만 연결한다.
   - [A70](DECISIONS.md), [A151](DECISIONS.md)
-- SpotBugs의 XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다. 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다. 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다. 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다. 두 수는 보고서의 도구 행에만 남는다. 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
+- SpotBugs 결과:
+  - XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다.
+  - 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다.
+  - 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다.
+  - 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다.
+  - 두 수는 보고서의 도구 행에만 남는다.
+- 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
 - 모듈마다 선택한 스냅샷 파일 최대 4,096개를 처리한다. 파일당 2 MiB, 합계 64 MiB를 넘거나 UTF-8로 읽을 수 없는 소스는 제외 건수로 남긴다. 컴파일과 각 분석 명령은 각각 최대 2분이다.
 
 ### Java 로컬 클래스패스
@@ -2953,9 +2988,20 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - 카탈로그가 없으면 JDK의 타입만 사용한다.
 - [클래스패스 예시](../examples/java-classpath.json) · [Maven 아티팩트 좌표](https://maven.apache.org/repositories/artifacts.html)
 
-- Maven은 모듈 POM의 직접 `compile`·`provided` JAR 의존성을 읽는다. 같은 POM의 단일 속성 참조와 직접 버전 관리 항목을 인식한다. Gradle은 최상위 `dependencies` 블록에서 `implementation`·`api`·`compileOnly`·`compileOnlyApi`의 한 줄 리터럴만 읽는다. 부모 POM·BOM·전이 의존성·동적 버전·버전 카탈로그와 다른 모듈의 빌드 결과는 해석하지 않는다. [Gradle 의존성 선언](https://docs.gradle.org/current/userguide/declaring_dependencies_basics.html)
-- 정확한 좌표와 체크섬을 확인한 일반 JAR만 사용한다. ZIP과 클래스 항목의 형식을 확인한다. Maven 좌표 정보가 든 JAR는 선언과 일치하는 항목이 있어야 한다. 외부 경로를 가리키는 매니페스트 클래스패스와 중복 타입이 있는 조합은 거부한다. 확인한 사본만 작업별 임시 디렉터리에서 컴파일 클래스패스와 SpotBugs 보조 클래스패스로 넘긴다. 의존성을 다운로드하거나 Maven·Gradle을 실행하지 않는다. [SpotBugs 명령행 옵션](https://spotbugs.readthedocs.io/en/stable/running.html)
-- 보고서는 서로 다른 직접 선언 수, 카탈로그 지정 JAR·로컬 미러별로 검증된 JAR 수, 확인하지 못한 직접 의존성 수, 적용한 클래스패스의 다이제스트를 기록한다. 확인하지 못한 전이 범위는 한계로 남는다. 선택한 소스에 필요한 타입이 없으면 컴파일 실패 또는 SpotBugs의 누락 클래스 상태를 표시한다.
+- 선언 읽기:
+  - Maven은 모듈 POM의 직접 `compile`·`provided` JAR 의존성을 읽는다. 같은 POM의 단일 속성 참조와 직접 버전 관리 항목을 인식한다.
+  - Gradle은 최상위 `dependencies` 블록에서 `implementation`·`api`·`compileOnly`·`compileOnlyApi`의 한 줄 리터럴만 읽는다.
+  - 부모 POM·BOM·전이 의존성·동적 버전·버전 카탈로그와 다른 모듈의 빌드 결과는 해석하지 않는다. [Gradle 의존성 선언](https://docs.gradle.org/current/userguide/declaring_dependencies_basics.html)
+- JAR 확인:
+  - 정확한 좌표와 체크섬을 확인한 일반 JAR만 사용한다. ZIP과 클래스 항목의 형식을 확인한다.
+  - Maven 좌표 정보가 든 JAR는 선언과 일치하는 항목이 있어야 한다.
+  - 외부 경로를 가리키는 매니페스트 클래스패스와 중복 타입이 있는 조합은 거부한다.
+  - 확인한 사본만 작업별 임시 디렉터리에서 컴파일 클래스패스와 SpotBugs 보조 클래스패스로 넘긴다.
+  - 의존성을 다운로드하거나 Maven·Gradle을 실행하지 않는다. [SpotBugs 명령행 옵션](https://spotbugs.readthedocs.io/en/stable/running.html)
+- 보고서 기록:
+  - 서로 다른 직접 선언 수, 카탈로그 지정 JAR·로컬 미러별로 검증된 JAR 수, 확인하지 못한 직접 의존성 수, 적용한 클래스패스의 다이제스트를 기록한다.
+  - 확인하지 못한 전이 범위는 한계로 남는다.
+  - 선택한 소스에 필요한 타입이 없으면 컴파일 실패 또는 SpotBugs의 누락 클래스 상태를 표시한다.
 
 [PMD 분석기 계약](../examples/analyzer-pmd.yaml) · [SpotBugs 분석기 계약](../examples/analyzer-spotbugs.yaml) · [PMD 진단 예시](../examples/observations-pmd.json) · [SpotBugs 진단 예시](../examples/observations-spotbugs.json)
 
@@ -2979,9 +3025,17 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 
 ## Go 내부 패키지 의존 관계
 
-기존 go vet 작업이 남긴 `go list -e` 목록을 사용한다. 워커는 목록에 포함된 Go 파일을 고정 스냅샷에서 읽고 manifest 해시를 대조한 뒤 표준 Go 파서로 import 선언을 읽는다. 각 연결은 모듈 안의 확인된 두 패키지와 import가 나온 파일·실제 줄·해시로 구성한다. 운영 소스와 내부·외부 테스트 import를 나눈다. 테스트 열은 그 패키지를 import한 테스트의 소유 패키지를 센다. 테스트 실행 결과나 런타임 커버리지를 뜻하지 않는다.
+go vet 작업이 남긴 `go list -e` 목록을 사용한다.
 
-같은 모듈의 목록과 물리 디렉터리를 대조한다. 중첩 모듈은 따로 처리하며 목록 밖 내부 패키지는 확인하지 못한 대상으로 센다. 선택 범위의 Go 파일 중 완전한 도구 목록에 이름이 없는 파일은 빌드 구성에서 제외됐다고 목록에 나온 파일 및 읽기·파싱 실패와 따로 센다. 패키지 전체가 빌드 조건에 걸리면 이런 파일이 생길 수 있다. 목록 출력이 불완전하면 이 수를 표시하지 않는다. Go 도구가 사용하는 빌드 구성(`CGO_ENABLED=0`, `GOWORK=off`, 도구 기본 태그)에서 선택한 파일만 읽는다. 경로 선택은 작업 계획에 잡힌 Go 패키지에 한정하며 선택 파일을 포함한 패키지의 다른 활성 파일도 포함될 수 있다. 파일 읽기가 모두 성공해도 선택 범위의 그래프는 부분 결과다. 목록이 불완전한 구성으로 저장소 전체의 순환 여부를 판정하지 않는다.
+- 워커는 목록에 포함된 Go 파일을 고정 스냅샷에서 읽고 manifest 해시를 대조한 뒤 표준 Go 파서로 import 선언을 읽는다.
+- 각 연결은 모듈 안의 확인된 두 패키지와 import가 나온 파일·실제 줄·해시로 구성한다.
+- 운영 소스와 내부·외부 테스트 import를 나눈다. 테스트 열은 그 패키지를 import한 테스트의 소유 패키지를 센다. 테스트 실행 결과나 런타임 커버리지를 뜻하지 않는다.
+
+- 같은 모듈의 목록과 물리 디렉터리를 대조한다. 중첩 모듈은 따로 처리하며 목록 밖 내부 패키지는 확인하지 못한 대상으로 센다.
+- 선택 범위의 Go 파일 중 완전한 도구 목록에 이름이 없는 파일은 따로 센다. 빌드 구성에서 제외됐다고 목록에 나온 파일, 읽기·파싱 실패와 구별한다. 패키지 전체가 빌드 조건에 걸리면 이런 파일이 생길 수 있다. 목록 출력이 불완전하면 이 수를 표시하지 않는다.
+- Go 도구가 사용하는 빌드 구성(`CGO_ENABLED=0`, `GOWORK=off`, 도구 기본 태그)에서 선택한 파일만 읽는다.
+- 경로 선택은 작업 계획에 잡힌 Go 패키지에 한정한다. 선택 파일을 포함한 패키지의 다른 활성 파일도 포함될 수 있다. 파일 읽기가 모두 성공해도 선택 범위의 그래프는 부분 결과다.
+- 목록이 불완전한 구성으로 저장소 전체의 순환 여부를 판정하지 않는다.
 
 - 표에서 어떤 패키지와 테스트가 이 코드를 import하는지 확인한다.
 - 운영 코드의 순환을 관찰하면 연결 하나마다 import 증거를 표시한다.
@@ -3000,10 +3054,19 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 
 - 셋 다 추가 깊이이므로 이 플래그만으로는 deep-review를 광고하지 않는다. 경로가 없으면 작업은 계획되고 `unsupported`(`tool_not_configured`)다.
 - 저장소 코드를 실행하지 않는다(`RepositoryCode=false`). lizard는 넘긴 파일의 구문만 세고, jscpd는 토큰을 비교하고, gitleaks는 파일 바이트를 정규식으로 검사한다.
-- 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`, jscpd는 `JSCPD_NO_TIPS=1`·`JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`(scratch)을 받는다. 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.
+- 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`을 받는다. jscpd는 `JSCPD_NO_TIPS=1`과 scratch를 가리키는 `JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`을 받는다.
+- 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.
 - **계획.** 분석 하나당 작업 하나(`lizard`, `jscpd`, `gitleaks`, 모듈 `.`, 패턴은 범위 루트)다. lizard·jscpd는 범위에 지원 언어 소스(`pack.SourceFiles`)가 있고 그 도구가 받을 파일이 하나 이상이면 언어와 관계없이 계획한다.
-- **gitleaks 계획.** gitleaks는 AI 코드 검토의 비밀값 선별이기도 하다. 그래서 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`: 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest). 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다. gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
-- **입력 파일.** lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다(lizard는 reader가 있는 확장자만). 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다. `third-party`·`third_party`·`thirdparty`라는 디렉터리 아래 외부 코드도 넘기지 않고 `excluded_third_party_directory`로 따로 센다(디렉터리 이름의 대소문자 무시). gitleaks는 범위의 모든 포함 파일(설정·문서·데이터 포함)을 본다.
+- **gitleaks 계획.** gitleaks는 AI 코드 검토의 비밀값 선별이기도 하다.
+  - 그래서 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`).
+  - 모델 입력이 될 수 있는 파일은 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest다.
+  - 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다.
+  - gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
+- **입력 파일.**
+  - lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다. lizard는 reader가 있는 확장자만 받는다.
+  - 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다.
+  - `third-party`·`third_party`·`thirdparty`라는 디렉터리 아래 외부 코드도 넘기지 않고 `excluded_third_party_directory`로 따로 센다. 디렉터리 이름의 대소문자는 무시한다.
+  - gitleaks는 범위의 모든 포함 파일(설정·문서·데이터 포함)을 본다.
 - **링크.** 스냅샷은 symlink를 복사하지 않는다. 작업 사본에 링크나 특수 파일이 생기면 도구를 시작하지 않는다.
   - lizard·jscpd·gitleaks는 `failed`/`workspace_link_refused`다. lizard·jscpd는 넘길 파일과 조상을, gitleaks는 검사 루트 아래 전체를 본다.
   - errcheck도 모듈을 읽기 전에 작업 사본 전체를 확인하며 `unsupported`/`workspace_link_refused`다. `go list`가 링크를 따라 작업 사본 밖의 패키지를 읽지 않게 하기 위해서다.
@@ -3035,9 +3098,16 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 ### lizard
 
-- argv: `--xml --no-gitignore --input_file <scratch>/analyzers/lizard/files.txt`. `--xml`은 함수 이름(`fn(...) at file:line`), NCSS, CCN과 분석한 모든 파일을 준다. CSV는 `long_name`이 매개변수 기본값까지 복사해 그 안의 비밀값이 stream에 남으므로 쓰지 않는다. `-E` 확장(`-Eduplicate` 등)은 켜지 않는다.
+- argv: `--xml --no-gitignore --input_file <scratch>/analyzers/lizard/files.txt`.
+  - `--xml`은 함수 이름(`fn(...) at file:line`), NCSS, CCN과 분석한 모든 파일을 준다.
+  - CSV는 쓰지 않는다. `long_name`이 매개변수 기본값까지 복사해 그 안의 비밀값이 stream에 남기 때문이다.
+  - `-E` 확장(`-Eduplicate` 등)은 켜지 않는다.
 - XML 모드는 자체 임계값과 관계없이 exit 0이므로 CODEYE가 임계값을 적용한다. 완전하게 파싱한 함수 수는 임계값 미만까지 포함해 `functions_measured`로 센다. Latin-1 파일도 해독해 측정한다.
-- 규칙 문맥: `repository_config=overridden`(`config_files=[]`), `source_suppressions=honored`(`#lizard forgive`와 `GENERATED CODE` 표지가 함수를 기록 없이 숨김, 제약 `in_source_suppressions_honored`). `whitelizard.txt`는 XML에 영향이 없다. 함수 끝 줄은 기록하지 않는다(`function_end_lines_not_recorded`).
+- 규칙 문맥:
+  - `repository_config=overridden`, `config_files=[]`.
+  - `source_suppressions=honored`. `#lizard forgive`와 `GENERATED CODE` 표지가 함수를 기록 없이 숨긴다. 제약 `in_source_suppressions_honored`를 남긴다.
+  - `whitelizard.txt`는 XML에 영향이 없다.
+  - 함수 끝 줄은 기록하지 않는다(`function_end_lines_not_recorded`).
 
 | 종료/출력 | 결과 |
 |---|---|
@@ -3049,9 +3119,15 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 ### jscpd
 
-- argv: `<node> <run-jscpd.js> --config <scratch>/analyzers/jscpd/jscpd.json`. 설정의 `path`에 넘길 파일의 절대 경로를 적고 `output`은 scratch, `reporters=[xcode]`, `absolute`, `noGitignore`, `noTips`, `noColors`를 켠다. json 보고기는 중복된 소스 텍스트를 복사하므로 쓰지 않는다. xcode는 경로와 줄 범위만 stdout에 쓴다. complexity·dead-code·semantic·history 모드는 켜지 않는다.
+- argv: `<node> <run-jscpd.js> --config <scratch>/analyzers/jscpd/jscpd.json`.
+  - 설정의 `path`에 넘길 파일의 절대 경로를 적는다. `output`은 scratch이고 `reporters=[xcode]`, `absolute`, `noGitignore`, `noTips`, `noColors`를 켠다.
+  - json 보고기는 중복된 소스 텍스트를 복사하므로 쓰지 않는다. xcode는 경로와 줄 범위만 stdout에 쓴다.
+  - complexity·dead-code·semantic·history 모드는 켜지 않는다.
 - `--config`를 주면 저장소 `.jscpd.json`, `.config/jscpd.json`, `package.json`의 `"jscpd"` 키를 읽지 않는다(`repository_config=overridden`, `config_files=[]`). `jscpd:ignore-start`/`jscpd:ignore-end`는 블록을 기록 없이 숨기므로 `source_suppressions=honored`이고 사라진 지표를 개선으로 읽지 않는다.
-- 중복이 있든 없든 exit 0이다. xcode 줄 `… Found N lines (s-e) duplicated on file …`의 N(=end−start)이 지표 값이고 N < minLines는 형태 오류다. 열은 기록하지 않는다(`clone_columns_not_recorded`). 두 블록의 스냅샷 위치를 각각 검증한다. 새 보고서에서 확인된 상대 블록은 `observation.metric.counterpart`에 남는다.
+- 중복이 있든 없든 exit 0이다.
+  - xcode 줄 `… Found N lines (s-e) duplicated on file …`의 N이 지표 값이다. N은 end−start이고 N < minLines는 형태 오류다.
+  - 열은 기록하지 않는다(`clone_columns_not_recorded`).
+  - 두 블록의 스냅샷 위치를 각각 검증한다. 새 보고서에서 확인된 상대 블록은 `observation.metric.counterpart`에 남는다.
 - 처리 파일은 CODEYE가 넘긴 목록이다(`processed_paths_from_input_list`). 임계값에 닿는 파일이 없으면 stderr "analyzed no files"를 `no_file_reached_clone_thresholds`로 남긴다.
 
 | 종료/출력 | 결과 |
