@@ -1653,7 +1653,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - go 명령은 없는 모듈마다 `go: downloading …` 줄과 `module lookup disabled` 오류를 동시에 찍는다.
   - 빈 캐시 네 번과 warm 한 번을 stream별로 비교하면 `go list`의 stdout은 다섯 가지, stderr는 두 가지, `go vet`의 stderr는 두 가지였지만 줄을 정렬하면 모두 하나였다.
   - Staticcheck와 errcheck 자체의 stdout·stderr는 다섯 번 모두 byte 단위로 같았다(두 도구의 task도 `go list`를 먼저 실행하므로 명령 묶음 비교는 다르게 나온다).
-- 워커는 이제 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조로 순서를 정한다(아래 [저장하는 순서](#go-vet)).
+- 워커는 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조로 순서를 정한다(아래 [저장하는 순서](#go-vet)).
   - 그 규칙은 `go: downloading` 줄과 머리줄 앞의 줄을 정렬하므로 위의 빈 캐시 stderr 차이는 저장 bytes에서 없어진다(`TestOrderGoStderr`의 순열 사례).
 - `go.list` stdout과 Staticcheck·errcheck task의 `go list` 실행 stream은 받은 그대로 저장하므로 그쪽 차이는 남는다.
   - 그런 task는 `dependency_unavailable`로 실패하거나, 받기를 끈 노드에서 `go_modules_not_cached`로 끝난다([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)).
@@ -1694,10 +1694,17 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - 잘렸거나 끝까지 읽지 못한 stream, 최상위 JSON 객체의 연속으로 끝까지 읽히지 않는 stdout, 줄바꿈으로 끝나지 않는 stderr는 추측하지 않고 받은 그대로 저장한다.
 - 관찰 문서의 `raw_ref`(stdout sha256, 순번, byte 범위)와 `stderr_failures`의 byte 위치는 저장한 bytes를 가리킨다.
   - 그래서 저장 stream은 도구가 쓴 bytes를 모두 담지만 도구가 쓴 순서는 아니다.
-- Staticcheck와 errcheck의 출력은 도구가 정렬해 내므로 같은 입력에서 byte 단위로 같았다(go1.27.4, 패키지 아홉 개 모듈에서 여섯 번씩).
-  - 그래서 순서를 고치지 않는다.
+- Staticcheck와 errcheck의 출력은 도구가 정렬해 내므로 같은 입력에서 byte 단위로 같다. 그래서 순서를 고치지 않는다.
 
-성공은 네 실행이 모두 exit 0·정리 확인·잘림 없음, go.mod를 읽음·스냅샷 밖 `replace` 없음, drift 없음, vet stdout을 남김없이 해석, analyzer·타입·의존·toolchain·모듈 오류 없음, `go list` 오류·불완전 패키지 없음, 분석 패키지 1개 이상일 때다. stderr의 `go:` 경고 줄은 기록하지만 그것만으로 실패하지 않는다. 여러 조건에 걸리면 먼저 나오는 사유를 쓴다.
+성공은 다음이 모두 맞을 때다.
+
+- 네 실행이 모두 exit 0·정리 확인·잘림 없음.
+- go.mod를 읽음, 스냅샷 밖 `replace` 없음, drift 없음.
+- vet stdout을 남김없이 해석.
+- analyzer·타입·의존·toolchain·모듈 오류 없음, `go list` 오류·불완전 패키지 없음.
+- 분석 패키지 1개 이상.
+
+stderr의 `go:` 경고 줄은 기록하지만 그것만으로 실패하지 않는다. 여러 조건에 걸리면 먼저 나오는 사유를 쓴다.
 
 | 우선 | 조건 | 상태 / reason | exit class |
 |---|---|---|---|
@@ -1720,12 +1727,20 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 
 `partial_parse`는 실패했는데 vet stdout을 일부 읽은 경우에만 true다. 오프라인에서 의존 모듈이 없으면 내려받지 않고 `dependency_unavailable`(또는 `go_modules_not_cached`)이며 빈 scratch 모듈 캐시에 모듈 파일이 생기지 않는다(go 명령은 `cache/download/…/@v/<버전>.lock` 잠금 파일만 만든다).
 
-**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 두 번째 실행이 더한 실행 이름(`go.list.compiled`·`go.vet.split`)과 선택 필드(`coverage.units_not_analyzed`, inventory의 `test_files_not_analyzed`) 말고는 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
+**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)).
+
+- 두 번째 실행이 더한 것 말고는 형식을 바꾸지 않는다. 더한 것은 실행 이름 `go.list.compiled`·`go.vet.split`과 선택 필드 `coverage.units_not_analyzed`, inventory의 `test_files_not_analyzed`다.
+- 보고서 decoder가 규칙 문맥을 합성한다.
 
 - `rule_id`는 analyzer 이름이고 `raw_severity`는 항상 null이다. 메시지의 workspace 접두는 상대 경로로, GOROOT·모듈 캐시·scratch·스냅샷 경로는 `$GOROOT` 같은 이름으로 바꾼다.
 - ID는 `obs_` + sha256(도구, package key, rule, 정규화 위치, 메시지, 같은 튜플 순번) 앞 20자다. `raw_ref`는 `go.vet` stdout의 sha256, 최상위 값 순번, RFC 6901 JSON pointer, byte 범위다. `stream_index`는 ID에 넣지 않는다.
-- 패키지 상태는 `analyzed_clean`, `analyzed_with_findings`, `failed_typecheck`, `dependency_unavailable`, `load_error`, `not_analyzed`, `unknown`이다. vet이 완전히 성공했을 때만 진단 없는 패키지가 `analyzed_clean`이고, 실패한 실행의 진단 없는 패키지는 `unknown`이다. manifest에는 있지만 `go list`가 보고하지 않은 Go 파일은 `not_analyzed`(`not_listed_by_go_command`)다. `processed_go_files`는 분석 패키지의 파일 수이고 `unknown`이 하나라도 있으면 null이다.
-- 한계 코드는 항상 `default_build_context_only`·`cgo_disabled`이고, 조건에 따라 `build_constraint_ignored_files`, `unlisted_go_files`, `no_offline_module_cache`, `go_work_ignored`, `vendor_directory_used`, `tool_version_untested`, `workspace_drift`, `unattributed_vet_package_key`, `local_replace_outside_snapshot`을 더한다. 받기 캐시를 쓰면 `no_offline_module_cache` 대신 `dependencies_prepared` 또는 `dependencies_partially_prepared`다(Staticcheck도 같다).
+- 패키지 상태는 `analyzed_clean`, `analyzed_with_findings`, `failed_typecheck`, `dependency_unavailable`, `load_error`, `not_analyzed`, `unknown`이다.
+  - vet이 완전히 성공했을 때만 진단 없는 패키지가 `analyzed_clean`이다. 실패한 실행의 진단 없는 패키지는 `unknown`이다.
+  - manifest에는 있지만 `go list`가 보고하지 않은 Go 파일은 `not_analyzed`(`not_listed_by_go_command`)다.
+  - `processed_go_files`는 분석 패키지의 파일 수이고 `unknown`이 하나라도 있으면 null이다.
+- 한계 코드는 항상 `default_build_context_only`·`cgo_disabled`다.
+  - 조건에 따라 `build_constraint_ignored_files`, `unlisted_go_files`, `no_offline_module_cache`, `go_work_ignored`, `vendor_directory_used`, `tool_version_untested`, `workspace_drift`, `unattributed_vet_package_key`, `local_replace_outside_snapshot`을 더한다.
+  - 받기 캐시를 쓰면 `no_offline_module_cache` 대신 `dependencies_prepared` 또는 `dependencies_partially_prepared`다. Staticcheck도 같다.
 - 보고서는 실행 이름과 stdout sha256으로 result manifest의 `executions[].name`과 artifact에 다시 연결하고, 스냅샷은 `snapshot_manifest_digest`로 식별한다.
 
 go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, 문서 바이트가 단독 `govet.Handler`와 같다. 규칙 문맥은 `codeye-go-vet-default` v1(selection `[]`, `repository_config=none`, `source_suppressions=none`)로 합성한다. go vet의 분석기 집합은 toolchain 버전이 정하고 저장소 설정과 억제 문법이 없기 때문이다.
@@ -1739,9 +1754,15 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 3. `go mod edit -json` — 모듈 경로와 replace. 스냅샷 밖 filesystem replace는 `go list` 전에 거부(`skipped_policy`, `replace_outside_snapshot`)
 4. `go list -e -json=<필드> ./...` — 같은 build context의 패키지 목록(처리·무시 파일 결정)
 5. `staticcheck -f json -checks SA*,U1000,-SA1014,-SA1017,-SA2000,-SA2002,-SA4021,-SA5009 -tests=true -show-ignored ./...`
-6. 5가 패키지 타입 오류(`compile` 레코드)로 끝났을 때만 `go list -e -export -test …`(`go.list.compiled`)와 컴파일되는 패키지의 같은 검사(`staticcheck.split`, [두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행))
+6. 5가 패키지 타입 오류(`compile` 레코드)로 끝났을 때만: `go list -e -export -test …`(`go.list.compiled`), 그리고 컴파일되는 패키지의 같은 검사 `staticcheck.split`([두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행))
 
-**규칙 팩 `codeye-go-staticcheck` v2.** SA(정확성·동시성·테스트·죽은 코드·성능)와 U1000(미사용 코드)을 실행하고 S1·ST는 실행하지 않는다. 제외한 SA 검사는 go vet 중복이다. `-checks`가 저장소 `staticcheck.conf`의 checks를 대체하므로 `repository_config=overridden`, `config_files=[]`다. 범주는 SA1019·U1000 → maintainability, SA2 → concurrency, SA3 → test_gap, SA6 → performance, 나머지 → correctness다. 원문 severity(`error`)는 그대로 둔다.
+**규칙 팩 `codeye-go-staticcheck` v2.**
+
+- SA(정확성·동시성·테스트·죽은 코드·성능)와 U1000(미사용 코드)을 실행한다. S1·ST는 실행하지 않는다.
+- 제외한 SA 검사는 go vet 중복이다.
+- `-checks`가 저장소 `staticcheck.conf`의 checks를 대체하므로 `repository_config=overridden`, `config_files=[]`다.
+- 범주는 SA1019·U1000 → maintainability, SA2 → concurrency, SA3 → test_gap, SA6 → performance, 나머지 → correctness다.
+- 원문 severity(`error`)는 그대로 둔다.
 
 **소스 안 억제(`-show-ignored`, `reported`).**
 
@@ -1750,7 +1771,11 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 - 이유가 빠진 잘못된 지시문은 `compile` 레코드(`malformed linter directive`)로 `package_errors` 실패다. 아무것도 숨기지 않은 지시문은 규칙 `staticcheck`의 일반 관찰이 된다.
 - **U1000은 억제를 보고하지 않는다.** 선언 위의 `//lint:ignore U1000`·`//lint:file-ignore U1000`, 생성 파일 표지(`// Code generated … DO NOT EDIT.`)는 `-show-ignored`에서도 기록을 남기지 않는다. 그래서 `unreported_suppression_rules=["U1000"]`이고 사라진 U1000 finding은 `source_suppressions_hidden`이다. 생성 파일 표지가 있어도 SA 검사는 보고된다.
 
-**버전 계약.** `staticcheck -version` 출력 `staticcheck 2026.2.2 (0.8.2)`에서 `2026.2.2 (0.8.2)`를 읽는다. 개발 빌드(`staticcheck (devel, …)`)나 형식 불일치는 check 전에 `failed`(`tool_version_unrecognized`)이고 시작 probe에서 거부되면 대역이 `tool_unavailable`이다. JSON parser는 2026.2 레코드 형식에 고정했다.
+**버전 계약.**
+
+- `staticcheck -version` 출력 `staticcheck 2026.2.2 (0.8.2)`에서 `2026.2.2 (0.8.2)`를 읽는다.
+- 개발 빌드(`staticcheck (devel, …)`)나 형식 불일치는 check 전에 `failed`(`tool_version_unrecognized`)다. 시작 probe에서 거부되면 대역이 `tool_unavailable`이다.
+- JSON parser는 2026.2 레코드 형식에 고정했다.
 
 **종료 코드와 결과.** `-fail` 기본값에서 문제가 하나라도 있으면 exit 1, 없으면 0, 사용법 오류·crash는 2다. compile 레코드와 `err:` 치명 오류도 exit 1이므로 stdout·stderr parser가 결과를 정한다.
 
@@ -1794,10 +1819,15 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
    - 패키지와 시험 변형이 모두 컴파일됨: 그대로 분석한다.
    - 패키지는 컴파일되고 시험 변형(`ForTest`가 그 패키지)만 안 됨: 시험 파일 없이 분석한다(사유 `tests_failed_typecheck`).
    - 패키지 자신이 안 됨(`failed_typecheck`) 또는 그런 패키지를 import해 `DepsErrors`만 있음(`imports_failed_package`): 뺀다.
-2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay(`{"Replace":{"<파일>":""}}`, 작업 사본의 두 경로 형태 모두)가 그 파일을 지운다. overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다. 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다. 컴파일 확인이 패키지를 빼면 그 전에 [cgo를 켠 확인](#cgo를-켠-확인)을 할 수 있다.
+2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다. 실행 이름은 `go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`이다.
+   - 시험 파일을 뺄 패키지는 go build overlay `{"Replace":{"<파일>":""}}`가 그 파일을 지운다. 작업 사본의 두 경로 형태를 모두 적는다.
+   - overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다.
+   - 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다.
+   - 컴파일 확인이 패키지를 빼면 그 전에 [cgo를 켠 확인](#cgo를-켠-확인)을 할 수 있다.
 3. **결과.** 두 번째 실행이 정본이다. 관찰의 `raw_ref`는 그 실행을 가리키고, 첫 실행과 컴파일 확인도 실행 기록과 stream으로 남는다. 분석한 패키지가 하나 이상이고 두 번째 실행이 성공 조건을 채우면 작업은 성공한다.
-   - 뺀 패키지는 inventory(go vet)·단위(Staticcheck)에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다. 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다(go vet inventory의 `test_files_not_analyzed`).
-   - `coverage.units_not_analyzed`에 패키지마다 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이 남는다. 64개까지다.
+   - 뺀 패키지는 go vet inventory와 Staticcheck 단위에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다.
+   - 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다. go vet inventory에서는 `test_files_not_analyzed`다.
+   - `coverage.units_not_analyzed`에 패키지마다 64개까지 남는다. 필드는 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이다.
    - 제약 `packages_not_analyzed`(뺀 패키지가 있음), `package_tests_not_analyzed`(시험 파일 없이 분석한 패키지가 있음)가 남는다.
    - 성공한 Staticcheck envelope에는 tool error가 없어야 하므로 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled` stream에 있다.
 4. **미사용 코드.** 시험 파일 없이 분석한 패키지의 Staticcheck U1000 결과는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되기 때문이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 특정 호출의 결과를 버린 곳을 본다), errcheck는 버린 오류만 본다.
@@ -1805,7 +1835,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 **한계.**
 
-- 분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다.
+- 분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 실패다.
 - 타입 오류가 아닌 load 오류와 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
 
 ### cgo를 켠 확인
@@ -1833,7 +1863,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 - 타입 오류가 아닌 첫 실패에는 시도하지 않는다. 모든 파일이 `import "C"`인 저장소 패키지를 다른 패키지가 import하면 첫 go vet이 `vet_failed`다.
 - 시험 파일이 직접 `import "C"`하면 go 명령이 두 문맥 모두에서 거부한다.
 - Go 빌드 캐시는 패키지 디렉터리 밖 헤더의 변경을 모른다. 저장소 패키지는 attempt마다 작업 사본 경로가 달라 다시 컴파일하지만, 모듈 캐시 안 패키지는 시스템 라이브러리를 올려도 프로젝트 캐시가 남은 동안 옛 형식을 쓸 수 있다.
-- 첫 C 컴파일은 오래 걸린다(소유자 프로젝트의 cgo 컴파일 확인 53초, SQLite 소스 포함).
+- 첫 C 컴파일은 오래 걸린다. SQLite 소스를 포함한 프로젝트의 cgo 컴파일 확인은 53초가 걸린다.
 - 새 제약은 입력이 같은 예약 실행의 생략 기준이 되지 않는다. 헤더와 pkg-config 파일을 입력 key에 넣을 수 없기 때문이다.
 - 기존 테스트의 `go test`는 cgo를 켜지 않는다.
 
@@ -1841,16 +1871,28 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행한다. Clang Static Analyzer(CSA)는 clang-tidy의 `clang-analyzer-*`로 실행한다. 세 작업 모두 `RepositoryCode=false`다. compile DB가 없는 CMake 프로젝트의 configure와, CMake 프로젝트가 없을 때 Makefile·autotools 프로젝트의 make 미리 실행은 분석기 작업이 아니라 그 앞의 [compile DB 생성](#compile-db-생성) 작업이다.
 
-- **기준이 cppcheck인 이유.** cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다. 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다. clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다. `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
+- **기준이 cppcheck인 이유.**
+  - cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다.
+  - 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다.
+  - clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다.
+  - `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
 - **계획.** 범위에 C/C++ 파일이 하나라도 있으면 분석기마다 작업 하나(`cppcheck`, `clang-tidy`)를 계획한다. 헤더만 있으면 그 작업은 `unsupported`(`no_translation_units`)다. GCC는 범위에 `.c` 번역 단위가 있을 때 계획한다.
-- **저장소 코드를 실행하지 않는 근거.** cppcheck는 소스를 읽어 분석할 뿐 compile·link·실행하지 않고 CODEYE가 다시 쓴 compile DB를 데이터로 읽는다. library 설정은 설치본의 것이다. `--inline-suppr`·`--suppressions-list`·`--addon`·`--rule-file`·`--cppcheck-build-dir`은 쓰지 않는다. clang-tidy는 frontend parse와 분석만 하며 plugin·`-load`·`-fplugin`·응답 파일·driver 설정은 허용 목록이 막고, 저장소 `.clang-tidy`는 `--config`가 대체하며, `--load`와 캐시는 쓰지 않는다. 두 도구는 자식 프로세스를 만들지 않고 파일을 쓰지 않는다.
+- **저장소 코드를 실행하지 않는 근거.**
+  - cppcheck는 소스를 읽어 분석할 뿐 compile·link·실행하지 않고 CODEYE가 다시 쓴 compile DB를 데이터로 읽는다. library 설정은 설치본의 것이다. `--inline-suppr`·`--suppressions-list`·`--addon`·`--rule-file`·`--cppcheck-build-dir`은 쓰지 않는다.
+  - clang-tidy는 frontend parse와 분석만 한다. plugin·`-load`·`-fplugin`·응답 파일·driver 설정은 허용 목록이 막는다. 저장소 `.clang-tidy`는 `--config`가 대체한다. `--load`와 캐시는 쓰지 않는다.
+  - 두 도구는 자식 프로세스를 만들지 않고 파일을 쓰지 않는다.
 
 ### compile DB 매핑
 
 스냅샷의 `compile_commands.json`은 원래 build 머신의 데이터다. 어댑터는 이를 작업 사본에 맞게 다시 써 task scratch(`<scratch>/work/compile_commands.json`)에 두고 도구는 그것만 읽는다. 항목의 compiler는 실행하지 않으며 driver 이름은 언어 모드만 정한다. GCC는 별도 DB 파일 없이 같은 매핑에서 허용된 인자만 가져온다.
 
 - **원래 루트 추정.** 항목 파일 절대 경로의 접두어 중 스냅샷에 실제로 있는 파일에 가장 많이 맞는 것을 고른다. 동률이면 더 긴 접미어가 맞는 쪽이다. 추정한 루트는 다른 머신의 절대 경로이므로 기록하지 않는다. 추정하지 못하면 `compile_db_root_not_inferred`다.
-- **경로 변환.** `directory`·`file`·`-I`·`-isystem`·`-iquote`·`-idirafter`·`-include`·`-imacros`를 그 루트 아래 스냅샷 경로로 바꾼다. 상대 경로는 항목 `directory` 기준이다. 원래 build 디렉터리(예: `_build/gen`)도 같은 규칙으로 작업 사본 경로가 된다. 없으면 `include_dirs_not_in_snapshot`, 강제 include 파일이 없으면 `forced_include_files_not_in_snapshot`다. 루트 밖 include 경로(system 경로 포함)는 버린다(`include_paths_outside_snapshot`). 도구는 자기 system header를 쓴다. Windows 경로의 `command`는 CommandLineToArgvW 규칙으로 나눈다.
+- **경로 변환.** `directory`·`file`·`-I`·`-isystem`·`-iquote`·`-idirafter`·`-include`·`-imacros`를 그 루트 아래 스냅샷 경로로 바꾼다.
+  - 상대 경로는 항목 `directory` 기준이다.
+  - 원래 build 디렉터리(예: `_build/gen`)도 같은 규칙으로 작업 사본 경로가 된다.
+  - include 디렉터리가 없으면 `include_dirs_not_in_snapshot`, 강제 include 파일이 없으면 `forced_include_files_not_in_snapshot`다.
+  - 루트 밖 include 경로는 system 경로를 포함해 버린다(`include_paths_outside_snapshot`). 도구는 자기 system header를 쓴다.
+  - Windows 경로의 `command`는 CommandLineToArgvW 규칙으로 나눈다.
 - include 검색 디렉터리가 추정한 프로젝트 루트이면 `-I.`나 `-iquote .`도 작업 사본 루트의 절대 경로로 바꾼다. 루트를 가리키는 `.`은 디렉터리 인자에만 쓴다. 빈 include 인자와 제어 문자가 섞인 경로는 정규화 전에 버린다.
 - **제한.** JSON이 아니거나 64 MiB, 100,000 항목, 항목당 4,096 인자를 넘으면 `compile_db_unreadable`로 실패한다. 둘 이상의 compile DB가 있으면 얕은 경로부터 읽고 `multiple_compile_dbs`를 남긴다.
 
@@ -1868,11 +1910,18 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | `msvc_driver_unsupported`, `unsupported_driver` | `cl`·`clang-cl`, `nvcc`·형식이 맞지 않는 driver |
 | `unsafe_argument` | 허용 목록을 지난 뒤에도 안전하지 않은 인자가 남은 항목 |
 
-제외 수는 `target.properties.entries_excluded`와 제약 `compile_db_entries_excluded`·`duplicate_compile_db_entries`로 남는다. 범위 안 소스의 모든 항목이 제외되면 그 단위는 `compile_db_entry_excluded`, 항목이 없으면 `not_in_compile_db`이며 처리 파일이 아니다. compile DB에 없는 소스에 가까운 항목의 인자를 빌려 주지 않는다(clangd 식 보간). 그런 소스는 구성한 build가 컴파일하지 않는 파일(꺼진 build 옵션의 소스, 시험 framework에 딸린 예제)이다. 빌린 인자로 시험 경로의 소스는 헤더를 찾지 못해 대부분 컴파일되지 않았고, 배포 코드 경로의 소스가 낸 진단은 정밀도의 근거가 없다. [A68](DECISIONS.md)
+- 제외 수는 `target.properties.entries_excluded`와 제약 `compile_db_entries_excluded`·`duplicate_compile_db_entries`로 남는다.
+- 범위 안 소스의 모든 항목이 제외되면 그 단위는 `compile_db_entry_excluded`, 항목이 없으면 `not_in_compile_db`이며 처리 파일이 아니다.
+- compile DB에 없는 소스에 가까운 항목의 인자를 빌려 주지 않는다(clangd 식 보간). 그런 소스는 구성한 build가 컴파일하지 않는 파일(꺼진 build 옵션의 소스, 시험 framework에 딸린 예제)이다. 근거는 [A68](DECISIONS.md)이다.
 
 **flag 허용 목록.** 분석 의미를 바꾸는 인자만 남긴다.
 
-- `-D`·`-U`(이름 형식 검사, 값 1,024바이트 이하), `-std=`(형식 검사), `-x`(`c`·`c++`·`c-header`·`c++-header`만), `--target=`(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`, 붙여서 출력), `-stdlib=`(`libc++`·`libstdc++`·`platform`만), `-O` 수준 하나
+- `-D`·`-U`: 이름 형식 검사, 값 1,024바이트 이하.
+- `-std=`: 형식 검사.
+- `-x`: `c`·`c++`·`c-header`·`c++-header`만.
+- `--target=`: `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`, 붙여서 출력.
+- `-stdlib=`: `libc++`·`libstdc++`·`platform`만.
+- `-O` 수준 하나.
 - 언어 방언 `-f` 옵션(`-fno-exceptions`, `-fno-rtti`, `-fms-extensions`, `-funsigned-char` 등), `-m` target 옵션, `-ansi`·`-pthread`·`-nostdinc`·`-nostdinc++`, 매핑한 include 경로
 
 그 밖은 버리고 범주별로 센다(`target.properties.flags_dropped`).
@@ -1886,7 +1935,9 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | 구조(세지만 보고하지 않음) | `-c`, `-o`, `-MD`, `-MF`, `-g`, `-W…`, 링커 인자 | — |
 
 - 남기는 값은 고정 집합이나 엄격한 형식만 통과한다. `@`로 시작하는 원소는 어느 위치에도 남지 않는다(clang은 `@` 원소를 응답 파일로 펼친다). 그래도 안전하지 않은 인자가 남으면 그 항목은 `unsafe_argument`로 제외되고, 렌더링은 driver 다음 모든 원소가 옵션·절대 경로·언어 값인지 다시 검사한다.
-- compiler wrapper(`ccache`, `sccache`, `distcc`, `icecc`, `buildcache`, `colorgcc`)는 argv[0]에서 벗긴다(`compiler_wrappers_stripped`). 출력 driver는 C++이면 `clang++`, 아니면 `clang`이다. driver 이름에 `++`가 있거나 `-x c++`이거나 확장자가 C++이면 C++이다. 저장소 driver 경로는 쓰지 않고 basename만 기록한다(`drivers`).
+- compiler wrapper `ccache`, `sccache`, `distcc`, `icecc`, `buildcache`, `colorgcc`는 argv[0]에서 벗긴다(`compiler_wrappers_stripped`).
+- 출력 driver는 C++이면 `clang++`, 아니면 `clang`이다. driver 이름에 `++`가 있거나 `-x c++`이거나 확장자가 C++이면 C++이다.
+- 저장소 driver 경로는 쓰지 않고 basename만 기록한다(`drivers`).
 - 주 파일은 옵션 검사보다 먼저 알아본다. 그래서 `-x.c`, `--help.cpp` 같은 파일 이름도 파일로 분석한다. 주 파일, include 경로, `-p`, `--project=`, `--file-list=`와 목록의 각 줄은 모두 절대 경로다.
 
 **저장소가 도구를 바꾸는 경로 차단.**
@@ -1905,8 +1956,13 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 - **계획 조건.** 쓸 수 있는 C/C++ 분석기(cppcheck, clang-tidy, GCC 중 하나)가 있고, 정적 계획에 그 작업이 있고, 범위에 번역 단위가 있고, 스냅샷에 compile DB가 없어야 한다. 프로젝트는 상위 디렉터리에 `CMakeLists.txt`가 없는 가장 바깥 `CMakeLists.txt` 디렉터리 중 범위 안 번역 단위를 가진 것이다. 데이터 디렉터리(숨은·`testdata`·`vendor`·`node_modules`) 아래는 프로젝트가 아니다. 얕은 경로부터 최대 8개다. manifest와 범위만으로 정한다.
   - CMake 프로젝트가 하나도 없으면(POSIX 노드에서만) 같은 규칙으로 make 계열 프로젝트를 고른다. `configure.ac`·`configure.in`이 있는 디렉터리는 autotools 프로젝트, `Makefile`·`makefile`·`GNUmakefile`만 있는 디렉터리는 make 프로젝트이고, 같은 디렉터리에 둘 다 있으면 autotools다. 상위에 make 계열 프로젝트가 없는 가장 바깥 디렉터리만 고른다(하위 디렉터리의 Makefile은 상위의 재귀 make가 읽는다). CMake 프로젝트가 있는 스냅샷에서는 make 계열을 읽지 않는다.
 - **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed`, `repository_code_not_offered`, `repository_code_from_fork` 가운데 하나, 제약 `compile_db_generation_not_allowed`)로 끝난다.
-- **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`), make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다. 다운로드하지 않는다. 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`, `LANG=C.UTF-8`(executor가 HOME·TMP를 task 전용으로 더함)뿐이며, configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다. 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
-  - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다. autotools 프로젝트는 `sh`가 더 필요하고(없으면 그 프로젝트는 제약 `configure_shell_not_found`), 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다(없으면 `autoreconf_not_found`). configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
+- **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. 다운로드하지 않는다.
+  - cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`)다. make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다.
+  - 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`와 `LANG=C.UTF-8`뿐이다. executor가 HOME·TMP를 task 전용으로 더한다. configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다.
+  - 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
+  - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다.
+  - autotools 프로젝트는 `sh`가 더 필요하다. 없으면 그 프로젝트는 제약 `configure_shell_not_found`다. 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다. 없으면 `autoreconf_not_found`다.
+  - configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
 - **실행.** 프로젝트마다 `cmake -S <작업 사본>/<프로젝트> -B <작업 사본>/.codeye/compile-db/<n> -G "Unix Makefiles"|Ninja -DCMAKE_MAKE_PROGRAM=<절대 경로> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -Wno-dev --no-warn-unused-cli`를 cwd=build 디렉터리, 제한시간 5분, 출력 1 MiB로 실행한다.
   - configure만 하며 target을 build하지 않는다.
   - 원본 사용자 경로와 스냅샷에서는 실행하지 않는다(스냅샷은 보호 경로).
@@ -1922,7 +1978,9 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 - **build 디렉터리 위치.** 작업 사본의 `.codeye/compile-db/<n>`이다. 스냅샷은 어떤 깊이의 `.codeye`도 담지 않고, task 사이 작업 사본 복원은 숨은 디렉터리를 남기며, 분석기는 이를 소스로 보지 않는다. configure가 쓴 헤더(`configure_file`)가 작업 사본 안에 있어 분석기가 include 경로로 읽을 수 있다. 다음 attempt는 새 작업 사본에서 다시 만든다.
 - **결과.**
   - 모든 프로젝트가 읽을 수 있는 `compile_commands.json`을 쓰면 `succeeded`(제약 `compile_db_generated`, `compile_db_generator_cmake`)다.
-  - make 계열은 제약이 `compile_db_generated`, `compile_db_generator_make`(autotools 프로젝트가 있으면 `compile_db_generator_autotools`도)다. 미리 실행이 오류 없이 끝났는데 읽을 수 있는 컴파일러 명령이 하나도 없으면 실패가 아니라 `unsupported`(`compile_commands_not_in_dry_run`)다. 기본 target이 C/C++ 소스를 컴파일하지 않는 Makefile이 이 경우다. autoreconf·configure·make가 실패했거나 0이 아닌 값으로 끝나고 명령도 없으면 `failed`(`compile_db_generation_failed`)다.
+  - make 계열은 제약이 `compile_db_generated`, `compile_db_generator_make`다. autotools 프로젝트가 있으면 `compile_db_generator_autotools`도 남는다.
+  - 미리 실행이 오류 없이 끝났는데 읽을 수 있는 컴파일러 명령이 하나도 없으면 실패가 아니라 `unsupported`(`compile_commands_not_in_dry_run`)다. 기본 target이 C/C++ 소스를 컴파일하지 않는 Makefile이 이 경우다.
+  - autoreconf·configure·make가 실패했거나 0이 아닌 값으로 끝나고 명령도 없으면 `failed`(`compile_db_generation_failed`)다.
   - 일부만 성공하면 `failed`(`compile_db_generation_failed`, 제약 `compile_db_generation_partial`)이고 분석기는 성공한 것을 쓴다.
   - 모두 실패하면 `failed`이며, configure가 모두 0으로 끝났는데 DB가 없으면 `compile_db_not_written`, 아니면 `compile_db_generation_failed`다.
   - 취소·timeout·정리 불확실은 각각의 사유로 끝난다.
@@ -1981,8 +2039,8 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. 한 실행이 모든 단위를 본다.
 
 - **XML 받기.** `--xml-version=2`로 받는다.
-  - 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 낸다(실측).
-  - `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 그 플래그를 `unrecognized command line option`으로 거부하고 exit 1로 끝났다. 그래서 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 그래서 `--xml-version=2`를 쓴다.
+  - 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 낸다.
+  - `--output-format`이 없는 판(배포판 패키지의 2.13.0 등)은 그 플래그를 `unrecognized command line option`으로 거부하고 exit 1로 끝난다. 그러면 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)가 된다. 그래서 `--xml-version=2`를 쓴다.
   - 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
 - **XML 읽기.** streaming decoder로 읽는다. 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다.
 - **종료 코드.** `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이다. 그래서 종료 코드 대조에서 이 레코드는 세지 않는다.
@@ -2007,7 +2065,9 @@ cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_co
 
 #### cppcheck의 플랫폼 매크로
 
-컴파일러는 대상을 가리키는 매크로(`__linux__`, `__x86_64__`, `__LP64__`, `__BYTE_ORDER__` 등)를 스스로 정의한다. cppcheck는 컴파일러가 아니어서 하나도 정의하지 않는다. compile DB 모드에서는 단위마다 그 항목의 매크로만으로 한 가지 설정을 확인하므로, 이런 매크로로 플랫폼 코드를 고르는 헤더는 자신의 `#error`(알 수 없는 플랫폼)에 닿고 cppcheck는 그 단위를 거기서 그만 읽는다(`preprocessorErrorDirective`). 그래서 compile DB 모드에서는 노드 자신의 플랫폼(`--platform=native`와 `target.platform`이 이미 가리키는 것)의 매크로를 고정 표에서 골라 작업 scratch의 헤더로 쓰고 `--include`로 준다([A154](DECISIONS.md)).
+- 컴파일러는 대상을 가리키는 매크로(`__linux__`, `__x86_64__`, `__LP64__`, `__BYTE_ORDER__` 등)를 스스로 정의한다. cppcheck는 컴파일러가 아니어서 하나도 정의하지 않는다.
+- compile DB 모드에서는 단위마다 그 항목의 매크로만으로 한 가지 설정을 확인한다. 그래서 이런 매크로로 플랫폼 코드를 고르는 헤더는 자신의 `#error`(알 수 없는 플랫폼)에 닿고, cppcheck는 그 단위를 거기서 그만 읽는다(`preprocessorErrorDirective`).
+- 그래서 compile DB 모드에서는 노드 자신의 플랫폼 매크로를 고정 표에서 골라 작업 scratch의 헤더로 쓰고 `--include`로 준다([A154](DECISIONS.md)). 노드 플랫폼은 `--platform=native`와 `target.platform`이 이미 가리키는 것이다.
 
 | 노드 | 매크로 |
 |---|---|
@@ -2019,29 +2079,22 @@ cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_co
 | windows (amd64, arm64) | `_WIN32`, `_WIN64`뿐. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 달라 주지 않는다 |
 
 - 값이 없는 매크로는 1이다. 매크로마다 `#ifndef`로 감싸므로 compile DB 항목이 `-D`로 준 정의가 이긴다.
-- 표에 없는 플랫폼(그 밖의 OS, amd64·arm64 밖의 프로세서)에서는 헤더를 만들지 않고 `target.properties.platform_macros=none`이다. 동작은 전과 같다.
+- 표에 없는 플랫폼(그 밖의 OS, amd64·arm64 밖의 프로세서)에서는 헤더를 만들지 않고 `target.properties.platform_macros=none`이다. 매크로 없이 실행한다.
 - 컴파일러의 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장을 고르게 된다.
 - 항목의 컴파일러는 실행하지 않는다(그 이름도 렌더링하지 않는다). 교차 컴파일용 DB도 노드 플랫폼으로 분석하며 이는 `--platform=native`와 같은 가정이다.
-- 축소 모드에는 주지 않는다. compile DB가 없으면 cppcheck가 단위의 설정 조합을 스스로 찾고 `#error`로 끝나는 조합은 건너뛴다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis 실측: 59개에서 9개).
-- envelope에는 `target.properties.platform_macros=<os>/<arch>`와 `rule_pack.selection`의 `platform-macros=<os>/<arch>-v<표 버전>`이 남는다. 표가 바뀌면 표 버전을 올린다. 규칙 팩 버전은 그대로다(규칙 선택은 같다). selection이 달라지므로 이 변경 전의 compile DB 모드 run과는 `rule_context_changed`다.
+- 축소 모드에는 주지 않는다. compile DB가 없으면 cppcheck가 단위의 설정 조합을 스스로 찾고 `#error`로 끝나는 조합은 건너뛴다. 거기에 매크로를 고정하면 찾는 조합이 준다([A154](DECISIONS.md)).
+- envelope에는 `target.properties.platform_macros=<os>/<arch>`와 `rule_pack.selection`의 `platform-macros=<os>/<arch>-v<표 버전>`이 남는다. 표가 바뀌면 표 버전을 올린다. 규칙 팩 버전은 그대로다(규칙 선택은 같다). selection이 달라지므로 매크로 헤더가 없던 compile DB 모드 run과는 `rule_context_changed`다.
 
-**실측**(cppcheck 2.13.0, CMake가 쓴 compile DB, 같은 규칙 선택). 세 저장소 모두 `#error` 하나가 Required 작업을 `translation_unit_errors`로 실패시키고 있었다.
-
-| 저장소 | `#error` | 레코드(전) | 레코드(후) | `preprocessorErrorDirective`(후) |
-|---|---|---|---|---|
-| hiredis | 포인터 크기를 모름 | 126 | 164 | 0 |
-| libuv | 플랫폼을 모름 | 82 | 1015 | 0 |
-| fmt | byte order를 모름 | 435 | 825 | 0 |
-
-fmt는 이제 끝까지 읽히는 시험 소스 다섯 개에서 `syntaxError` 4건과 `unknownMacro` 1건이 새로 보인다(googletest 매크로). 단위를 가리키므로 그 단위만 `failed_parse`다. 2.22.0도 hiredis에서 같은 모양이다(137→184, `-D`와 `--include`의 레코드가 같음). 어느 레코드도 매크로 헤더를 가리키지 않았다.
+- 끝까지 읽히는 단위의 구문 오류는 그 단위만 `failed_parse`다.
+- 실제 저장소에서 잰 레코드 수의 변화는 [A154](DECISIONS.md)에 있다.
 
 ### clang-tidy
 
-1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다(Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`, 실측). 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
+1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다. 예: Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`. 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
 2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`.
    - `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다.
    - inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키다. 그보다 앞선 판에는 빼고 준다.
-   - 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다(18.1.3 실측, 19.1.1은 받는다).
+   - 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다. 18.1.3이 그렇고 19.1.1은 받는다.
    - 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못한다. 그래서 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
 
 결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다. `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다. 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않고 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`). stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적되고 `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다. 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
