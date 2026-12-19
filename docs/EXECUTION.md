@@ -586,7 +586,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 - `pidfd_open(leader)`로 leader를 먼저 고정한다. 그 뒤 `/proc`에서 start time과 pgid == leader를 확인하고 `pidfd_send_signal(PIDFD_SIGNAL_PROCESS_GROUP)`로만 신호를 보낸다. 순서는 TERM → grace(2초) → KILL → 비었는지 관측(최대 5초)이다. 확인과 신호 사이에 재사용된 PID·PGID를 맞힐 수 없다.
 - start time이 다르면(재사용) 신호를 보내지 않고 uncertain이다.
 - leader가 없으면 신호 없이, 그 pgid의 프로세스가 없을 때만 확인으로 본다.
-- pidfd group 신호를 지원하지 않는 커널(Linux 6.9 미만, 예: RHEL 8·9 기본 커널)이면 uncertain이다. `kill(-pgid)`로 대체하지 않는다. 이 커널에서는 재시작 복구만이 아니라 실행 중 강제 종료(예: stdin EOF 뒤 끝나지 않는 워커의 group kill)도 막혀 uncertain으로 남는다.
+- `pidfd` group 신호를 지원하지 않는 커널(Linux 6.9 미만, 예: RHEL 8·9 기본 커널)이면 uncertain이다. `kill(-pgid)`로 대체하지 않는다. 이 커널에서는 재시작 복구만이 아니라 실행 중 강제 종료(예: stdin EOF 뒤 끝나지 않는 워커의 group kill)도 막혀 uncertain으로 남는다.
 
 ### 에이전트의 알려진 한계
 
