@@ -27,9 +27,13 @@ const (
 	// MaxSessions bounds the sessions a run plans.
 	MaxSessions = 6
 	// SessionMaxCalls bounds the messages of one session task: the first
-	// message and its time-limit follow-up, and once more in a new session
-	// after a provider failure before any output.
-	SessionMaxCalls = 4
+	// message, its restarts after the step limit (SessionRestarts) and its
+	// time-limit follow-up; after a provider failure before any output, the
+	// first message and the same again in a new session.
+	SessionMaxCalls = 5
+	// SessionRestarts bounds how often one session's first message is sent
+	// again in a new OpenCode session after the step limit cut it (A190).
+	SessionRestarts = 2
 	// MaxSessionCandidates bounds a record's candidates (the findings one
 	// session accepts, explore.MaxFindings).
 	MaxSessionCandidates = 60
@@ -72,10 +76,13 @@ var SessionOutcomes = []string{SessionCompleted, SessionTimeLimit, SessionFailed
 
 // Session steps of a session's calls (Call.SessionStep).
 const (
-	StepFirst          = "first"
-	StepFollowup       = "followup"
-	StepRetry          = "retry"
-	StepRetryFollowup  = "retry_followup"
+	StepFirst         = "first"
+	StepFollowup      = "followup"
+	StepRetry         = "retry"
+	StepRetryFollowup = "retry_followup"
+	// StepRestart: the first message sent again in a new OpenCode session
+	// after the step limit cut it; the tool state continues (A190).
+	StepRestart        = "restart"
 	OriginSession      = "session"
 	OriginSessionFinal = "session_final_text"
 	// ReviewStateUnreviewed: no recheck decided the candidate yet.
@@ -83,7 +90,8 @@ const (
 )
 
 // SessionSteps are the steps in the order a task sends them.
-var SessionSteps = []string{StepFirst, StepFollowup, StepRetry, StepRetryFollowup}
+// A restart follows the first message, the retry or another restart.
+var SessionSteps = []string{StepFirst, StepRestart, StepFollowup, StepRetry, StepRetryFollowup}
 
 // Limitations of a session record.
 const (
@@ -109,6 +117,12 @@ const (
 	// than plain sessions the run's size wanted, so fewer were planned
 	// (Session.PlainPlanned against Session.PlainWanted).
 	LimSessionAreasFewer = "session_areas_fewer"
+	// LimSessionStepCut: a message of the session was cut by the step limit
+	// or not sent because the attempt held the model for it (a call with
+	// outcome model_step_timeout; A190).
+	LimSessionStepCut = "session_step_cut"
+	// StepTimeoutOutcome is the call outcome of the step limit.
+	StepTimeoutOutcome = "model_step_timeout"
 	// SessionCutText is the length a cut claim or reason keeps.
 	SessionCutText = 240
 )
@@ -225,14 +239,16 @@ func (s *Session) CandidateFinding(c SessionCandidate) *SessionFinding {
 
 // Session is the session part of a 0.10 record.
 type Session struct {
-	Key        string             `json:"key"`
-	Kind       string             `json:"kind"`
-	ReviewPath PathRef            `json:"review_path"`
-	Areas      []string           `json:"areas"`
-	Limits     SessionLimits      `json:"limits"`
-	Outcome    string             `json:"outcome"`
-	Reason     string             `json:"reason,omitempty"`
-	Retried    bool               `json:"retried,omitempty"`
+	Key        string        `json:"key"`
+	Kind       string        `json:"kind"`
+	ReviewPath PathRef       `json:"review_path"`
+	Areas      []string      `json:"areas"`
+	Limits     SessionLimits `json:"limits"`
+	Outcome    string        `json:"outcome"`
+	Reason     string        `json:"reason,omitempty"`
+	Retried    bool          `json:"retried,omitempty"`
+	// Restarts counts the session's restart calls (StepRestart).
+	Restarts   int                `json:"restarts,omitempty"`
 	Followup   bool               `json:"followup_sent,omitempty"`
 	Tools      SessionTools       `json:"tools"`
 	Findings   []SessionFinding   `json:"findings"`
@@ -329,6 +345,8 @@ func validateSession(r Record, want Expect) error {
 	case s.PlainPlanned < 0 || s.PlainPlanned > s.PlainWanted || s.PlainWanted > MaxSessions || (s.PlainPlanned < s.PlainWanted) != slices.Contains(r.Limitations, LimSessionAreasFewer) ||
 		s.FindingsDropped < 0 || (s.TextsCut || s.FindingsDropped > 0) != slices.Contains(r.Limitations, LimSessionTextsCut) || (s.FindingsDropped > 0 && !s.TextsCut):
 		return invalid("session plan or cut")
+	case s.Restarts > SessionRestarts || s.Restarts != countSteps(r.Calls, StepRestart) || stepCut(r.Calls) != slices.Contains(r.Limitations, LimSessionStepCut):
+		return invalid("session restarts or step cut")
 	case s.Limits.TimeSeconds <= 0 || s.Limits.WrapUpPercent <= 0 || s.Limits.WrapUpPercent > 100 || s.Limits.ToolCalls <= 0 || s.Limits.Bytes <= 0 || s.Limits.FollowupSeconds <= 0:
 		return invalid("session limits")
 	}
@@ -454,15 +472,15 @@ func checkSessionCalls(r Record) error {
 	if len(r.Calls) > SessionMaxCalls {
 		return invalid("too many calls")
 	}
-	last := -1
+	if !sessionCallOrder(r.Calls) {
+		return invalid("call provenance")
+	}
 	for i, c := range r.Calls {
-		step := slices.Index(SessionSteps, c.SessionStep)
-		if c.Role != StageSession || c.Attempt != i+1 || step <= last || c.Run != 0 || c.Purpose != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
+		if c.Role != StageSession || c.Attempt != i+1 || c.Run != 0 || c.Purpose != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
 			!hex64.MatchString(c.PackDigest) || len(c.PackFiles) == 0 || len(c.PackFiles) > 24 || c.RequestBytes < 0 || c.OutputErrors == nil || !codes(c.OutputErrors) ||
 			(c.Usage != nil && (c.Usage.Input < 0 || c.Usage.Output < 0)) || len(c.ToolCalls) != 0 || c.Turns != 0 {
 			return invalid("call provenance")
 		}
-		last = step
 		for j, f := range c.PackFiles {
 			if domain.ValidateEvidencePath(f) != nil || Sensitive([]byte(f)) || slices.Contains(c.PackFiles[:j], f) {
 				return invalid("pack file")
@@ -481,4 +499,50 @@ func checkSessionCalls(r Record) error {
 		}
 	}
 	return nil
+}
+
+// sessionCallOrder reports whether calls keep the order a task sends them:
+// each step of SessionSteps after the earlier ones, except that a restart
+// follows the first message, the retry or a restart, at most
+// SessionRestarts in a row.
+func sessionCallOrder(calls []Call) bool {
+	last, restarts := -1, 0
+	for i, c := range calls {
+		step := slices.Index(SessionSteps, c.SessionStep)
+		if step < 0 {
+			return false
+		}
+		if c.SessionStep != StepRestart {
+			if step <= last {
+				return false
+			}
+			last, restarts = step, 0
+			continue
+		}
+		restarts++
+		if i == 0 || restarts > SessionRestarts {
+			return false
+		}
+		if prev := calls[i-1].SessionStep; prev != StepFirst && prev != StepRetry && prev != StepRestart {
+			return false
+		}
+	}
+	return true
+}
+
+// countSteps counts the calls of step.
+func countSteps(calls []Call, step string) int {
+	n := 0
+	for _, c := range calls {
+		if c.SessionStep == step {
+			n++
+		}
+	}
+	return n
+}
+
+// stepCut reports a call the step limit cut or that its hold kept from
+// being sent.
+func stepCut(calls []Call) bool {
+	return slices.ContainsFunc(calls, func(c Call) bool { return c.Outcome == StepTimeoutOutcome })
 }

@@ -1192,10 +1192,27 @@ def check_session_record_example(validators: dict) -> int:
     """Validate the direct review session record example (docs/REVIEW.md#직접-검토-세션),
     which the worker's test writes; returns the negative cases run. Beyond the
     schema: the tool counts add up, every candidate of a submission names
-    findings of the record, and the messages keep the order a task sends them."""
+    findings of the record, the messages keep the order a task sends them (a
+    restart after the first message, the retry or a restart, at most two in a
+    row), the restart count matches the restart calls and session_step_cut
+    names a call the step limit cut."""
     review_v = validators["review-record.schema.json"]
     doc = json.loads((ROOT / "examples/review/session.json").read_text(encoding="utf-8"))
     steps = ["first", "followup", "retry", "retry_followup"]
+
+    def in_order(calls: list) -> bool:
+        last, run = -1, 0
+        for i, c in enumerate(calls):
+            if c["session_step"] == "restart":
+                run += 1
+                if i == 0 or run > 2 or calls[i - 1]["session_step"] not in ("first", "retry", "restart"):
+                    return False
+                continue
+            i_step = steps.index(c["session_step"])
+            if i_step <= last:
+                return False
+            last, run = i_step, 0
+        return True
 
     def check(doc: dict) -> None:
         review_v.validate(doc)
@@ -1206,8 +1223,9 @@ def check_session_record_example(validators: dict) -> int:
         for c in s["candidates"]:
             ensure(c["origin"] != "session" or set(c.get("findings", [])) <= found and c.get("findings"), "candidate findings")
             ensure(c["origin"] != "session_final_text" or not s["findings"], "final-text candidates of a session that submitted")
-        order = [steps.index(c["session_step"]) for c in doc["calls"]]
-        ensure(order == sorted(set(order)), "session steps in order")
+        ensure(in_order(doc["calls"]), "session steps in order")
+        ensure(s.get("restarts", 0) == sum(c["session_step"] == "restart" for c in doc["calls"]), "session restarts")
+        ensure(any(c["outcome"] == "model_step_timeout" for c in doc["calls"]) == ("session_step_cut" in doc["limitations"]), "session step cut")
         ensure([c["attempt"] for c in doc["calls"]] == list(range(1, len(doc["calls"]) + 1)), "session call numbers")
 
     check(doc)
@@ -1230,6 +1248,33 @@ def check_session_record_example(validators: dict) -> int:
     bad("a candidate naming no finding", lambda d: d["session"]["candidates"][0].update(findings=["F9"]))
     bad("counts that do not add up", lambda d: d["session"]["tools"].update(calls=d["session"]["tools"]["calls"] + 1))
     bad("an excerpt path", lambda d: d["session"]["review_path"].update(path="excerpt"))
+
+    # A session whose first message the step limit cut twice (A190): two
+    # restarts, then the follow-up, a call the hold kept from being sent.
+    restarted = copy.deepcopy(doc)
+    first = restarted["calls"][0]
+    cut = dict(first, outcome="model_step_timeout")
+    held = dict(first, outcome="model_step_timeout", request_sha256="", request_bytes=0, opencode_version="", usage=None, step_limit_earlier=True)
+    restarted["calls"] = [cut, dict(cut, session_step="restart"), dict(first, session_step="restart"), dict(held, session_step="followup")]
+    for i, c in enumerate(restarted["calls"]):
+        c["attempt"] = i + 1
+    restarted["session"]["restarts"] = 2
+    restarted["limitations"].append("session_step_cut")
+    check(restarted)
+
+    def bad_restart(name: str, edit) -> None:
+        nonlocal negatives
+        broken = copy.deepcopy(restarted)
+        edit(broken)
+        expect_invalid(name, check, broken)
+        negatives += 1
+
+    bad_restart("a restart count the calls do not give", lambda d: d["session"].update(restarts=1))
+    bad_restart("a step cut the limitations do not name", lambda d: d["limitations"].remove("session_step_cut"))
+    bad_restart("a restart after the follow-up", lambda d: d["calls"].append(dict(d["calls"][1], attempt=5)))
+    bad_restart("three restarts in a row", lambda d: (d["calls"].insert(3, dict(d["calls"][1])), [c.update(attempt=i + 1) for i, c in enumerate(d["calls"])]))
+    bad_restart("a held call with a request", lambda d: d["calls"][3].update(request_sha256=d["calls"][0]["request_sha256"]))
+    bad_restart("a held call of another outcome", lambda d: d["calls"][3].update(outcome="model_timeout"))
     return negatives
 
 
@@ -1277,6 +1322,7 @@ def check_recheck_record_example(validators: dict) -> int:
             ensure(r["code_lines_served"] == 0 or tools["served"] > 0, "lines served without a served call")
             ensure(not r.get("answers_budget_cut") or r.get("answers_cut"), "a budget cut without cut answers")
             budget_cut = budget_cut or bool(r.get("answers_budget_cut"))
+            ensure(not r.get("answers_step_cut") or (r.get("answers_cut") and not r.get("answers_budget_cut")), "a step cut without cut answers")
             ensure(r["outcome"] != "refuted" or any(c["valid"] for c in r["citations"]), "refutation without a valid citation")
             for c in r["citations"]:
                 ensure(c["valid"] == ("invalid_reason" not in c), "citation validity")
@@ -1286,6 +1332,7 @@ def check_recheck_record_example(validators: dict) -> int:
                     used.add(c["evidence_id"])
         ensure(used == cited, "evidence of the refuting runs only")
         ensure(budget_cut == ("recheck_answers_budget_cut" in doc["limitations"]), "budget cut limitation")
+        ensure(any(c["outcome"] == "model_step_timeout" for c in doc["calls"]) == ("recheck_step_cut" in doc["limitations"]), "step cut limitation")
         t = k["target"]
         ensure(any(u["source"] == t["task"] and u["state"] == "accepted" and u.get("sha256") == t["record_sha256"] for u in doc["upstream"]), "target upstream")
         last = {}
@@ -1319,6 +1366,15 @@ def check_recheck_record_example(validators: dict) -> int:
     bad("a submission in a recheck session", lambda d: d["recheck"]["runs"][0]["tools"].update(submissions=1))
     bad("an answered run without code served", lambda d: d["recheck"]["runs"][1].update(code_lines_served=0), static_doc)
     bad("a budget cut the limitations do not name", lambda d: d["limitations"].remove("recheck_answers_budget_cut"), static_doc)
+    bad("a step-cut answers step without its cut or with the budget's", lambda d: [r.update(answers_step_cut=True) for r in d["recheck"]["runs"]], static_doc)
+    # A run whose answers step the step limit cut (A190) is valid when the
+    # record names the cut call.
+    step_cut = copy.deepcopy(doc)
+    step_cut["recheck"]["runs"][0].update(answers_cut=True, answers_step_cut=True)
+    step_cut["calls"][0].update(outcome="model_step_timeout")
+    step_cut["limitations"].append("recheck_step_cut")
+    check(step_cut)
+    bad("a step-cut call the limitations do not name", lambda d: d["calls"][0].update(outcome="model_step_timeout"))
     bad("a candidate target on a static slot", lambda d: d["recheck"].update(slot="r001"), static_doc)
     bad("a session record upstream of a static slot",
         lambda d: d["upstream"].append({"source": "review.session.d01", "state": "unavailable", "reason": "review_record_missing"}), static_doc)
