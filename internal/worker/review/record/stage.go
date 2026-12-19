@@ -209,6 +209,11 @@ type Call struct {
 	ProviderStatus  int    `json:"provider_status,omitempty"`
 	ProviderError   string `json:"provider_error,omitempty"`
 	ProviderEarlier bool   `json:"provider_failure_earlier,omitempty"`
+	// StepEarlier: the call was not sent, because the attempt holds the
+	// model after session-role calls the step limit cut before they finished
+	// a step (A190); its outcome is model_step_timeout and it carries no
+	// request digest or size, OpenCode version or usage.
+	StepEarlier bool `json:"step_limit_earlier,omitempty"`
 	// SessionStep is the step of a direct review session's message
 	// (SessionSteps); absent on every call of the excerpt path.
 	SessionStep string `json:"session_step,omitempty"`
@@ -266,8 +271,12 @@ func validProviderError(s string) bool { return s == "other" || slices.Contains(
 // ValidCallProvider reports whether a call's provider detail is absent or
 // belongs to a call that ended for its provider: a status 100..599 and a
 // known error type (or "other"), each optional; a call not sent for an earlier
-// failure carries no request digest or size, OpenCode version or usage.
+// failure carries no request digest or size, OpenCode version or usage, and
+// neither does one not sent for the step limit's hold (StepEarlier).
 func ValidCallProvider(c Call) bool {
+	if c.StepEarlier && (c.Outcome != StepTimeoutOutcome || c.RequestDigest != "" || c.RequestBytes != 0 || c.Version != "" || c.Usage != nil || len(c.ToolCalls) != 0) {
+		return false
+	}
 	if c.ProviderStatus == 0 && c.ProviderError == "" && !c.ProviderEarlier {
 		return true
 	}

@@ -167,6 +167,7 @@ var modelConfigFields = map[string]string{
 	"Login":              "kept; the login the calls used decides what OpenCode reads, and its state is outside the digest",
 	"DataDir":            "kept as a path; the login's content is not hashed (a stored key is never read here)",
 	"AccountHome":        "kept as a path; the account's OpenCode files are not hashed",
+	"stepLimit":          "unexported and set by tests only; the service always runs opencode.SessionStepLimit",
 }
 
 // providerOf is the provider part of PROVIDER/MODEL; a role model without

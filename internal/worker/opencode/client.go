@@ -215,6 +215,9 @@ type Config struct {
 	Login       string `json:",omitzero"`
 	DataDir     string `json:",omitzero"`
 	AccountHome string `json:",omitzero"`
+	// stepLimit replaces SessionStepLimit in tests; never an operator
+	// setting, and not part of the configuration's JSON.
+	stepLimit time.Duration
 }
 
 // Shared reports whether the calls use the service account's own OpenCode
@@ -361,6 +364,13 @@ type Reply struct {
 	// and Reason are that call's.
 	Provider        *ProviderFailure
 	ProviderEarlier bool
+	// StepDone: a session-role call whose output finished at least one step
+	// (a step_finish event), whatever its outcome. StepEarlier: the call was
+	// not sent and Reason is ReasonStepTimeout, because the attempt holds
+	// the model after calls the step limit cut before they finished any step
+	// (A190).
+	StepDone    bool
+	StepEarlier bool
 	// providerRepeated: the provider failed request after request before
 	// the call ended (retryWatch.repeated).
 	providerRepeated bool
@@ -683,7 +693,16 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		reply.Provider = &ProviderFailure{Status: held.Status, Error: held.Error}
 		return
 	}
+	if st != nil && stepHeld(q.Scratch, cfg.Model) {
+		// Earlier session-role calls of this attempt never finished a step:
+		// this one ends at once, not sent.
+		reply.Reason, reply.StepEarlier = ReasonStepTimeout, true
+		return
+	}
 	defer func() {
+		if st != nil && reply.modelStarted {
+			noteStep(q.Scratch, cfg.Model, reply)
+		}
 		switch {
 		case reply.Cleanup != executor.CleanupConfirmed:
 		case reply.Reason == "":
@@ -848,6 +867,20 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 	// failing ends the call (retryVerdict) instead of its whole time limit.
 	watch := newRetryWatch(ctx, stop)
 	spec.OnStdout = watch.feed
+	var steps *stepWatch
+	if st != nil {
+		// A session-role call is cut when its stream stays silent for the
+		// step limit (A190); the watch is armed just before the process.
+		defer func() {
+			if steps != nil {
+				steps.close()
+			}
+		}()
+		spec.OnStdout = func(chunk []byte) {
+			watch.feed(chunk)
+			steps.feed(chunk)
+		}
+	}
 	var tools *explore.Server
 	if exploring && st != nil && st.tools != nil {
 		// The session profile: this message's server continues the
@@ -879,8 +912,15 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 	// From here a model process was started: a session message that names
 	// no session has lost its conversation (Session.Send).
 	reply.modelStarted = true
-	run = runner.Run(ctx, spec)
 	if st != nil {
+		steps = newStepWatch(cfg.stepLimitOf(), stop)
+	}
+	run = runner.Run(ctx, spec)
+	if steps != nil {
+		steps.close()
+	}
+	if st != nil {
+		reply.StepDone = stepFinished(run.Stdout.Data)
 		// Whatever the outcome, the session the output named (a message cut
 		// by its time limit can still be continued) and the tokens of the
 		// steps it finished.
@@ -913,6 +953,11 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 	}
 	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), explore.ErrBudgetExceeded) {
 		reply.Reason = ReasonExplorationBudget
+		return
+	}
+	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), errStepLimit) {
+		// Not a provider failure: no status or type beside it.
+		reply.Reason = ReasonStepTimeout
 		return
 	}
 	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), errProviderFailing) {

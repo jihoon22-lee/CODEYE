@@ -322,7 +322,8 @@ func collectText(raw []byte, tools bool) (string, *Usage, int, string, string) {
 	if !done {
 		return "", usage, turns, session, "model_output_incomplete"
 	}
-	text := buf.String()
+	// A leading reasoning block is not part of the answer (A190).
+	text := stripReasoning(buf.String())
 	if strings.TrimSpace(text) == "" {
 		return "", usage, turns, session, ReasonAnswerEmpty
 	}

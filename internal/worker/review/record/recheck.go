@@ -136,6 +136,10 @@ const (
 	// session's tool budget (RecheckRun.AnswersBudgetCut); its conclusion
 	// counts, but the investigation was cut.
 	LimRecheckAnswersBudgetCut = "recheck_answers_budget_cut"
+	// LimRecheckStepCut: a message of the recheck was cut by the step limit
+	// or not sent because the attempt held the model for it (a call with
+	// outcome model_step_timeout; A190).
+	LimRecheckStepCut = "recheck_step_cut"
 	// RecheckNoToolUse: the failure of a run whose answering session never
 	// read, searched or listed; whatever it concluded is not an answer.
 	RecheckNoToolUse = "recheck_no_tool_use"
@@ -199,7 +203,8 @@ type RecheckCitation struct {
 // answered refuted. Retried: the run was tried once more after a transient
 // failure (the calls of both tries are in the record). AnswersCut: the
 // answers step hit its limit (its time, or with AnswersBudgetCut the
-// session's tool budget) and the comparison carried the answers-limit text.
+// session's tool budget, or with AnswersStepCut the step limit) and the
+// comparison carried the answers-limit text.
 // CodeLinesServed is the lines of code the answering session's tools served
 // (read ranges and search hit lines); a run whose session served none is
 // failed (RecheckNoToolUse) whatever it answered. Followups are the follow-up
@@ -216,6 +221,7 @@ type RecheckRun struct {
 	Retried           bool              `json:"retried,omitempty"`
 	AnswersCut        bool              `json:"answers_cut,omitempty"`
 	AnswersBudgetCut  bool              `json:"answers_budget_cut,omitempty"`
+	AnswersStepCut    bool              `json:"answers_step_cut,omitempty"`
 	CodeLinesServed   int               `json:"code_lines_served"`
 	Followups         []string          `json:"followups"`
 	QuestionCount     int               `json:"question_count"`
@@ -384,6 +390,9 @@ func validateRecheck(r Record, want Expect) error {
 	if budgetCut != slices.Contains(r.Limitations, LimRecheckAnswersBudgetCut) {
 		return invalid("recheck answers budget limitation")
 	}
+	if stepCut(r.Calls) != slices.Contains(r.Limitations, LimRecheckStepCut) {
+		return invalid("recheck step cut limitation")
+	}
 	return checkRecheckCalls(r)
 }
 
@@ -464,7 +473,7 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 		return invalid("recheck reason text")
 	case !validSessionTools(run.Tools) || run.Tools.Submissions != 0:
 		return invalid("recheck tool summary")
-	case run.AnswersBudgetCut && !run.AnswersCut:
+	case run.AnswersBudgetCut && !run.AnswersCut, run.AnswersStepCut && (!run.AnswersCut || run.AnswersBudgetCut):
 		return invalid("recheck answers cut")
 	case run.CodeLinesServed < 0 || run.CodeLinesServed > 0 && run.Tools.Served == 0 || run.Tools.FilesRead > 0 && run.CodeLinesServed == 0:
 		return invalid("recheck lines served")

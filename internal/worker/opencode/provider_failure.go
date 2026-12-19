@@ -554,15 +554,19 @@ func readHeld(scratch, model string) (heldFailure, bool) {
 // TransientFailure reports whether a call that ended before any output may
 // succeed if sent again in a new session: a rate limit, a timeout, or a
 // provider that failed in transport or on its side (5xx, 408, 429, a
-// transport, timeout, internal or unknown error type). An authentication
-// failure, a model the provider does not serve, a request the provider
-// refuses as such (invalid request, content filter, a quota or budget, an
-// unsupported operation) and any other 4xx answer the same way again, so
-// they are not transient.
+// transport, timeout, internal or unknown error type), or a call the step
+// limit cut. An authentication failure, a model the provider does not
+// serve, a request the provider refuses as such (invalid request, content
+// filter, a quota or budget, an unsupported operation) and any other 4xx
+// answer the same way again, so they are not transient.
 func TransientFailure(r Reply) bool {
 	switch r.Reason {
 	case "model_rate_limited", "model_timeout":
 		return true
+	case ReasonStepTimeout:
+		// A call the step limit cut may answer in a new session; one not
+		// sent because the attempt holds the model would not (A190).
+		return !r.StepEarlier
 	case "model_unavailable":
 	default:
 		return false

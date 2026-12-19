@@ -325,6 +325,11 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 				s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckRunRetried)
 			}
 			s.rec.Calls = append(s.rec.Calls, run.calls...)
+			// The record names every message the step limit cut or its hold
+			// kept from being sent, whatever ends the slot (A190).
+			if slices.ContainsFunc(run.calls, func(c record.Call) bool { return c.Outcome == opencode.ReasonStepTimeout }) {
+				s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckStepCut)
+			}
 			if run.cleanup == executor.CleanupUncertain {
 				cleanup = executor.CleanupUncertain
 			}
@@ -387,10 +392,11 @@ type recheckRun struct {
 
 // failureClass says what a failed run allows next. A transient failure (a
 // provider failure opencode.TransientFailure admits: a rate limit, a time
-// limit, a provider that failed on its side) is tried once more. A repeating
-// one (repeatingFailure: the settings, the credentials, the instructions or a
-// session that could not be opened) would fail run 2 the same way, so run 2
-// is not started. Any other failure is the model's behaviour (no questions,
+// limit, the step limit, a provider that failed on its side) is tried once
+// more. A repeating one (repeatingFailure: the settings, the credentials, the
+// instructions, a session that could not be opened, or a call the attempt's
+// step-limit hold kept from being sent) would fail run 2 the same way, so
+// run 2 is not started. Any other failure is the model's behaviour (no questions,
 // an answer that could not be read, no tool use, the tool budget): it is not
 // tried again, and run 2 still runs.
 type failureClass int
@@ -403,6 +409,10 @@ const (
 
 // repeatingFailure reports a failure code run 2 would end with again.
 func repeatingFailure(reply opencode.Reply, code string) bool {
+	if reply.StepEarlier {
+		// The hold lasts for the rest of the attempt (A190).
+		return true
+	}
 	switch code {
 	case "review_input_unavailable", "review_instructions_invalid", "model_not_configured", opencode.ReasonAuthFailed, opencode.ReasonModelNotFound,
 		opencode.ReasonConfigurationUnusable, opencode.ReasonEndpointNotConfigured, opencode.ReasonModelNameInvalid, opencode.ReasonCompatibilityUnsupported,
@@ -457,7 +467,8 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		return fail(opencode.Reply{Reason: "review_input_unavailable"}, "review_input_unavailable")
 	}
 	q := send(qs, opencode.Message{Text: texts.questions, Timeout: RecheckQuestionTime}, record.StepQuestions)
-	if q.Reason == "" && reviewanswer.QuestionCount(q.Text) == 0 && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+	// An empty answer (model_answer_empty) is an answer without questions.
+	if answeredMessage(q) && reviewanswer.QuestionCount(q.Text) == 0 && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
 		out.rec.Followups = append(out.rec.Followups, record.StepQuestionsFix)
 		q = send(qs, opencode.Message{Text: texts.questionsFix, Timeout: RecheckFollowupTime}, record.StepQuestionsFix)
 	}
@@ -465,7 +476,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
 		return fail(q, stopped())
-	case q.Reason != "":
+	case !answeredMessage(q):
 		return fail(q, failureCode(q.Reason, "model_unavailable"))
 	}
 	out.rec.QuestionCount = reviewanswer.QuestionCount(q.Text)
@@ -518,25 +529,28 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
 		return fail(a, stopped())
-	case limitReached(a.Reason):
+	case limitReached(a.Reason) && !a.StepEarlier:
 		out.rec.AnswersCut = true
 		out.rec.AnswersBudgetCut = a.Reason == opencode.ReasonExplorationBudget
+		out.rec.AnswersStepCut = a.Reason == opencode.ReasonStepTimeout
 		compare, limit = texts.answersLimit, RecheckFollowupTime
-	case a.Reason != "":
+	case !answeredMessage(a):
 		return fail(a, failureCode(a.Reason, "model_unavailable"))
 	}
 	limit = max(limit, recheckMinCompare)
 	var said []string
 	c := send(as, opencode.Message{Text: compare, Explore: src, Tools: state, Timeout: limit}, record.StepCompare)
-	if limitReached(c.Reason) && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+	if limitReached(c.Reason) && !c.StepEarlier && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
 		out.rec.Followups = append(out.rec.Followups, record.StepLimit)
 		c = send(as, opencode.Message{Text: texts.limit, Explore: src, Tools: state, Timeout: RecheckFollowupTime}, record.StepLimit)
 	}
 	if c.Reason == "" {
 		said = append(said, c.Text)
 	}
+	// An empty comparison or limit answer is an answer without a
+	// conclusion: it gets the parse follow-up.
 	word, ok := reviewanswer.Outcome(c.Text)
-	if c.Reason == "" && !ok && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
+	if answeredMessage(c) && !ok && out.cleanup == executor.CleanupConfirmed && s.ctx.Err() == nil {
 		out.rec.Followups = append(out.rec.Followups, record.StepParse)
 		c = send(as, opencode.Message{Text: texts.parse, Explore: src, Tools: state, Timeout: RecheckFollowupTime}, record.StepParse)
 		if c.Reason == "" {
@@ -547,7 +561,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 	switch {
 	case out.cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil:
 		return fail(c, stopped())
-	case c.Reason != "":
+	case !answeredMessage(c):
 		return fail(c, failureCode(c.Reason, "model_unavailable"))
 	case !ok:
 		return fail(c, reasonRecheckUnparsed)

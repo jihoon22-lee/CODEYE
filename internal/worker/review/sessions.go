@@ -44,6 +44,12 @@ const (
 	sessionAreaCount = 4
 	// sessionAreaDepth is how many directory levels an area keeps.
 	sessionAreaDepth = 2
+	// SessionRestarts bounds how often the first message is sent again in
+	// a new OpenCode session after the step limit cut it, and
+	// sessionRestartMin is the least of SessionTime that must be left for a
+	// restart (docs/REVIEW.md#직접-검토-세션, A190).
+	SessionRestarts   = record.SessionRestarts
+	sessionRestartMin = 5 * time.Minute
 )
 
 // Task reasons of the direct path.
@@ -324,6 +330,9 @@ type sessionAttempt struct {
 	earlierSteps []string
 	earlierSent  []int
 	cleanup      executor.Cleanup
+	// lead is the index in replies of the last first-message reply (the
+	// first message or its last restart); a follow-up comes after it.
+	lead int
 	// early: the first message ended for the provider and nothing came back
 	// (no text, no token, no tool call).
 	early bool
@@ -433,13 +442,40 @@ func (s *roleStage) runSession(sc SessionCaller, src *exploreSource, dir, msg, w
 		out.steps, out.sent = append(out.steps, first), append(out.sent, 0)
 		return out
 	}
+	began := s.now()
 	reply := sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: SessionTime})
 	out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, first), append(out.sent, len(msg))
 	// Only a transient failure is tried again: an authentication failure or
 	// a model the provider does not serve fails the same way in a new
 	// session.
 	out.early = opencode.ProviderReason(reply.Reason) && opencode.TransientFailure(reply) && reply.Text == "" && reply.Usage == nil && state.Summary().Counts.Calls == 0
-	if limitReached(reply.Reason) && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
+	// A first message the step limit cut is sent again in a new OpenCode
+	// session with what is left of SessionTime; the tool state (accepted
+	// submissions, served ranges, tool budget, wrap-up clock, tool log)
+	// continues. Only a call that ran is restarted, never one the attempt's
+	// hold kept from being sent.
+	for restarts := 0; restarts < SessionRestarts && stepCutRan(reply) && s.ctx.Err() == nil; restarts++ {
+		left := SessionTime - s.now().Sub(began)
+		if left < sessionRestartMin {
+			break
+		}
+		if sess.Close() == executor.CleanupUncertain {
+			out.cleanup, out.lead = executor.CleanupUncertain, len(out.replies)-1
+			return out
+		}
+		next, err := sc.OpenReviewSession(s.runner, s.j.Scratch, s.j.Snapshot.Digest, opencode.SessionRoleReview, []string{s.j.Snapshot.SnapshotDir})
+		if err != nil {
+			reply = opencode.Reply{Reason: "review_input_unavailable", Cleanup: executor.CleanupNotStarted}
+			out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, record.StepRestart), append(out.sent, 0)
+			out.lead = len(out.replies) - 1
+			return out
+		}
+		sess = next
+		reply = sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: left})
+		out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, record.StepRestart), append(out.sent, len(msg))
+	}
+	out.lead = len(out.replies) - 1
+	if limitReached(reply.Reason) && !reply.StepEarlier && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
 		state.WrapUpNow()
 		f := sess.Send(s.ctx, opencode.Message{Text: follow, Explore: src, Tools: state, Timeout: SessionFollowup})
 		out.replies, out.steps, out.sent = append(out.replies, f), append(out.steps, followup), append(out.sent, len(follow))
@@ -489,6 +525,15 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 	}
 	if counted {
 		sess.Tokens = &tokens
+	}
+	sess.Restarts = 0
+	for _, st := range steps {
+		if st == record.StepRestart {
+			sess.Restarts++
+		}
+	}
+	if slices.ContainsFunc(replies, func(r opencode.Reply) bool { return r.Reason == opencode.ReasonStepTimeout }) {
+		s.rec.Limitations = addLim(s.rec.Limitations, record.LimSessionStepCut)
 	}
 	sess.Followup = slices.ContainsFunc(run.steps, func(st string) bool { return st == record.StepFollowup || st == record.StepRetryFollowup })
 	var findings []explore.Finding
@@ -548,8 +593,19 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 	case len(run.replies) == 0:
 		return record.SessionFailed, "review_input_unavailable"
 	}
-	first := run.replies[0]
-	reached := first.Reason == "" || limitReached(first.Reason)
+	first := run.replies[run.lead]
+	var follow *opencode.Reply
+	if run.lead+1 < len(run.replies) {
+		follow = &run.replies[run.lead+1]
+	}
+	// A first message the attempt's step-limit hold kept from being sent
+	// fails with its own reason, as one held for the provider does. A
+	// restart follows a first message the step limit cut: whatever ends the
+	// restart, the session reached a limit, and what was submitted before
+	// stays.
+	restarted := run.lead > 0 && run.lead < len(run.steps) && run.steps[run.lead] == record.StepRestart
+	limited := limitReached(first.Reason) && !first.StepEarlier || restarted && !answeredMessage(first)
+	reached := answeredMessage(first) || limited
 	switch {
 	case first.Reason == "cancelled":
 		return record.SessionCancelled, "cancelled"
@@ -559,27 +615,50 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 		return record.SessionFailed, reasonSessionNoToolUse
 	}
 	switch {
-	case first.Reason == "":
+	case answeredMessage(first):
 		return record.SessionCompleted, ""
-	case limitReached(first.Reason):
-		if len(run.replies) > 1 && run.replies[1].Reason == "" || findings > 0 {
+	case limited:
+		if follow != nil && answeredMessage(*follow) || findings > 0 {
 			return record.SessionTimeLimit, ""
 		}
-		if len(run.replies) > 1 {
-			return record.SessionFailed, failureCode(run.replies[1].Reason, reasonSessionNothing)
+		if follow != nil {
+			return record.SessionFailed, failureCode(follow.Reason, reasonSessionNothing)
 		}
-		return record.SessionFailed, first.Reason
+		return record.SessionFailed, failureCode(first.Reason, "model_unavailable")
 	}
 	return record.SessionFailed, failureCode(first.Reason, "model_unavailable")
 }
 
 // limitReached reports a first message the platform ended at a session
-// limit: its time (model_timeout) or its tool budget past the grace
-// (exploration_budget_exceeded). Both get the follow-up and count as the
-// time_limit outcome: what was submitted stays, the follow-up may submit
-// the rest.
+// limit: its time (model_timeout), its tool budget past the grace
+// (exploration_budget_exceeded) or the step limit (model_step_timeout). All
+// get the follow-up and count as the time_limit outcome: what was submitted
+// stays, the follow-up may submit the rest.
 func limitReached(reason string) bool {
-	return reason == "model_timeout" || reason == opencode.ReasonExplorationBudget
+	return reason == "model_timeout" || reason == opencode.ReasonExplorationBudget || reason == opencode.ReasonStepTimeout
+}
+
+// answeredMessage reports a session message that ended by itself: with an
+// answer, or with an empty one (model_answer_empty, also a text that was
+// only reasoning). A session's result is what it submitted through the
+// tool, so an empty last text does not fail it (A190); the call keeps its
+// outcome.
+func answeredMessage(r opencode.Reply) bool {
+	return r.Reason == "" || r.Reason == opencode.ReasonAnswerEmpty
+}
+
+// stepCutRan reports a call the step limit cut whose process ran and was
+// confirmed cleaned up.
+func stepCutRan(r opencode.Reply) bool {
+	return r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier && r.Cleanup == executor.CleanupConfirmed
+}
+
+// now is the stage's clock.
+func (s *roleStage) now() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 func failureCode(reason, fallback string) string {
