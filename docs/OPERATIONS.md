@@ -1427,7 +1427,7 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 ## 장애 대응 runbook
 
-상황마다 운영자가 보는 것, 할 일, 확인 방법을 적는다. "훈련" 열은 `scripts/test_postgres.py --ops-drill`(TC-255)과 `--multinode`(TC-250~254)가 한 WSL2 호스트에서 실제로 해 본 것이고, 시간은 그 호스트의 측정값이다(보장값이 아니다).
+상황마다 운영자가 보는 것, 할 일, 확인 방법을 적는다. "훈련" 열은 `scripts/test_postgres.py --ops-drill`(TC-255)과 `--multinode`(TC-250~254)의 결과다. 시간은 한 WSL2 호스트에서 잰 값이고 보장값이 아니다.
 
 | 상황 | 보이는 것 | 할 일 | 확인 | 훈련 |
 |---|---|---|---|---|
@@ -1443,9 +1443,9 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 | 노드 철회 | `codeye node revoke --id NODE_ID`. 실행 중 에이전트는 작업을 취소하고 종료 코드 4로 끝난다 | 그 노드의 run은 정리 보고를 못 보내므로 `recovery_required`로 남는다. 노드 프로세스가 끝났는지 확인하고 정리를 확인한다 | `node list`의 `revoked_at`, run이 다시 실행됨 | D8: 철회 4.9초 뒤 종료 코드 4, 남은 프로세스 없음 |
 | 에이전트 갱신 | — | `SIGUSR1`(`codeye up`의 에이전트는 `codeye stop`)로 drain → 종료(코드 0) → 바이너리 교체 → 같은 `--state-dir`·`--controller`로 시작. 등록 token은 필요 없다 | `node list`의 같은 `id`와 `protocol_version`, 새 run을 받음 | TC-254: 다시 빌드 7.5초, 시작 → run 끝 5.2초 |
 | stop이 `recovery_required` | `codeye stop`의 `outcome` | `status`·로그 확인 후 `codeye stop` 반복. 프로세스를 강제 종료하지 않는다. 끝내 남은 run은 위 "노드 offline"처럼 정리를 확인한다 | `status`가 `stopped` | TC-125 |
-| NFS 지연 | 소스 확보 timeout, `source_unstable` | 원본 경로·권한을 확인한다 | 다음 run의 확보 | 실제 NFS는 시험하지 않았다 |
+| NFS 지연 | 소스 확보 timeout, `source_unstable` | 원본 경로·권한을 확인한다 | 다음 run의 확보 | — |
 
-**DB 정합성 질의.** DB가 돌아온 뒤 sweep(5초) 한 번이 지나면 다음이 모두 0이어야 한다(D3에서 확인).
+**DB 정합성 질의.** DB가 돌아온 뒤 sweep(5초) 한 번이 지나면 다음이 모두 0이어야 한다.
 
 ```sql
 SELECT count(*) FROM attempts WHERE status='leased' AND expires_at < clock_timestamp();
@@ -1481,41 +1481,66 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 
 설정 파일의 `retention`(위 [서비스 설정 파일](#서비스-설정-파일))이 정한다. 따로 띄운 controller는 `codeye serve --retention-mode report|apply|off --retention-every 24h --retention-older-than 720h`, 노드 에이전트는 `codeye agent`의 같은 플래그다. 주기는 1~720시간(에이전트는 1분부터), 기준은 1시간~36500일이고 범위 밖이면 시작하지 않는다.
 
-- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다. 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않고 그대로 두어 지울 차례를 기다리는 수(`files_queued`)로 보인다. 그래서 배포판을 올려도 `apply`를 적기 전에는 지워지는 것이 없다. 다만 `report`도 일을 시작한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다. 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다. 이것도 원하지 않으면 `off`다.
-- **`apply`는 켜야만 지운다.** 기본값이 아니다. 켜면 controller가 기준보다 오래된 끝난 run의 원시 도구 출력(`stdout`·`stderr`·`raw_output`·`other`) 내용과 그 파일을, 노드 에이전트가 기준보다 오래된 snapshot 사본·작업 사본·은퇴한 에이전트 디렉터리를 지운다(아래 [대상과 남기는 것](#대상과-남기는-것)). 지운 원시 출력은 되돌릴 수 없고 그 run은 "원시 증거가 삭제됨"으로 보인다. 켜는 방법은 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작하는 것이다. 먼저 `report`의 결과나 `codeye cleanup`의 dry run으로 대상을 확인한다.
-- **controller.** 1분마다 할 차례인지 DB에서 확인한다(직전 정리가 `every`보다 오래됐거나, `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때. advisory lock으로 한 번에 하나). 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다. 대상은 `codeye cleanup`과 같고, 게시를 기다리는 run(마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run)의 내용은 뺀다. `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣은 뒤, 같은 정리에서 200개씩 파일을 지운다. 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
-- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다(`apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시. 지운 것 없이 상한에 닿았으면 다음 주기). 대상은 `codeye cleanup --agent-state-dir`와 같다.
+- **기본은 `report`다.** 기준보다 오래된 대상을 세어 결과를 남기기만 하고 파일도 행도 지우지 않는다.
+  - 앞서 `apply`가 지울 차례에 넣어 둔 파일도 지우지 않는다. 그 파일은 지울 차례를 기다리는 수(`files_queued`)로 보인다.
+  - 그래서 배포판을 올려도 `apply`를 적기 전에는 지워지는 것이 없다.
+  - `report`도 일은 한다. controller는 1분마다 할 차례인지 DB에서 확인하고 주기마다 오래된 원시 산출물 행을 최대 100,000개까지 센다.
+  - 노드 에이전트는 시작 1분 뒤와 그 뒤 주기마다 자기 상태 디렉터리를 훑어 오래된 사본의 수와 크기를 재고 결과를 controller에 보낸다.
+  - 이것도 원하지 않으면 `off`다.
+- **`apply`는 켜야만 지운다.** 기본값이 아니다. [대상과 남기는 것](#대상과-남기는-것)
+  - controller는 기준보다 오래된 끝난 run의 원시 도구 출력(`stdout`·`stderr`·`raw_output`·`other`) 내용과 그 파일을 지운다.
+  - 노드 에이전트는 기준보다 오래된 snapshot 사본·작업 사본·은퇴한 에이전트 디렉터리를 지운다.
+  - 지운 원시 출력은 되돌릴 수 없고 그 run은 "원시 증거가 삭제됨"으로 보인다.
+  - 켜려면 `"retention": {"mode": "apply"}`(필요하면 `older_than_days`)를 적고 `codeye stop`·`codeye start`(또는 `up`)로 다시 시작한다. 먼저 `report`의 결과나 `codeye cleanup`의 dry run으로 대상을 확인한다.
+- **controller.** 1분마다 할 차례인지 DB에서 확인한다. advisory lock으로 한 번에 하나만 돈다.
+  - 할 차례는 직전 정리가 `every`보다 오래됐을 때, 또는 `apply`에서 상한에 닿아 남은 것이 있고 1분이 지났을 때다.
+  - 한 번에 최대 1,000행씩 20번, 30초 안에서 끝낸다.
+  - 대상은 `codeye cleanup`과 같다. 게시를 기다리는 run의 내용은 뺀다. 게시를 기다리는 run은 마지막 시도의 결과를 받았지만 보고서나 게시 거절이 아직 없는 run이다.
+  - `apply`는 행에 `content_removed_at`을 적고 남은 행이 참조하지 않는 내용을 지울 차례(`retention_files`)에 넣는다. 그 뒤 같은 정리에서 200개씩 파일을 지운다.
+  - 감사 `storage.retention_applied`(행위자 `system`)가 개수·바이트·기준 일수를 남긴다.
+- **노드.** 에이전트가 시작 1분 뒤 첫 정리를 하고 그 뒤 `every`마다 한다. 대상은 `codeye cleanup --agent-state-dir`와 같다.
+  - `apply`가 지운 것이 있고 상한에 닿았으면 1분 뒤 다시 한다. 지운 것 없이 상한에 닿았으면 다음 주기에 한다.
   - 디렉터리 훑기는 한 번에 1분, 200,000항목까지이고 거기서 멈추면 결과에 `more`와 `scan_cut_short`가 남는다(센 수는 일부다).
   - 대상을 고르는 데는 각 디렉터리의 바로 아래 항목만 보고, 크기는 그 뒤 남길 것을 뺀 대상만 남은 한도 안에서 잰다. 끝까지 보지 못한 디렉터리는 오래됐다고 판단하지 않는다.
   - `apply`의 정리 동안은 새 작업을 받지 않는다(훑기 1분과 지우기 30초까지).
   - 실행 중인 attempt가 있으면 snapshot 사본은 남긴다(`snapshots_kept_busy`).
   - 그 밖의 규칙은 하나다. 정리가 확인된 attempt의 것이라고 journal로 보일 수 없는 디렉터리는 나이만으로 지우지 않고 남기며, 결과의 `detail`에 `<종류>_kept_<이유>`로 센다.
-  - 작업 사본(`ws-<attempt>`)은 journal이 그 attempt를 정리 확인(`confirmed`)으로 끝났다고 보일 때만 지운다. 끝나지 않은 것은 `in_use`, 정리가 확인되지 않은 채 끝난 것(그 run은 운영자의 확인을 기다린다)은 `awaiting_operator`, journal이 모르는 것은 `unknown`이다. journal 압축은 정리를 기다리는 attempt와, 작업 사본이 남아 있는 정리 확인된 attempt를 기록으로 둔다.
-  - 운영자가 확인하고 노드가 닫은 attempt(`operator_confirmed`)의 작업 사본은 보통 규칙(나이)으로 지워진다. `report`의 결과와 `codeye cleanup`의 목록은 그것을 남김이 아니라 `operator_confirmed`로 풀린 대상으로 센다(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`). 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본과 은퇴한 디렉터리도 풀린다.
-  - 정리를 기다리는 attempt가 있는 동안 digest 없는 snapshot 사본(확정되기 전에 멈춘 소스 받기)도 남긴다(`snapshot_kept_awaiting_operator`). 첫 시도는 `acquire-*/workspace`에서 일하고 journal은 그 사본을 적지 않기 때문이다. 워커는 실패한 받기의 사본을 스스로 지우지 않는다.
+  - 작업 사본(`ws-<attempt>`)은 journal이 그 attempt를 정리 확인(`confirmed`)으로 끝났다고 보일 때만 지운다.
+    - 끝나지 않은 것은 `in_use`다.
+    - 정리가 확인되지 않은 채 끝난 것은 `awaiting_operator`다. 그 run은 운영자의 확인을 기다린다.
+    - journal이 모르는 것은 `unknown`이다.
+    - journal 압축은 정리를 기다리는 attempt와, 작업 사본이 남아 있는 정리 확인된 attempt를 기록으로 둔다.
+  - 운영자가 확인하고 노드가 닫은 attempt(`operator_confirmed`)의 작업 사본은 보통 규칙(나이)으로 지워진다.
+    - `report`의 결과와 `codeye cleanup`의 목록은 그것을 `operator_confirmed`로 풀린 대상으로 센다. 종류는 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`다.
+    - 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본과 은퇴한 디렉터리도 풀린다.
+  - 정리를 기다리는 attempt가 있는 동안 digest 없는 snapshot 사본도 남긴다(`snapshot_kept_awaiting_operator`). 이 사본은 확정되기 전에 멈춘 소스 받기의 것이다. 첫 시도는 `acquire-*/workspace`에서 일하고 journal은 그 사본을 적지 않기 때문이다. 워커는 실패한 받기의 사본을 스스로 지우지 않는다.
   - 은퇴한 에이전트 디렉터리는 그 안의 journal이 모든 attempt를 정리 확인으로 보이고 모든 작업 사본을 알 때만 지운다. journal을 읽지 못하면 `unreadable`, journal 없이 사본이 있으면 `unknown`으로 남긴다.
   - 하위 항목을 읽을 수 없는 디렉터리는 자기 수정 시각으로 판단하지 않고 `unreadable`로 남긴다.
-  - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다. 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`). 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다. 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 `report`에서도 한다(보존이 아니라 상한 유지다).
-  - **한계.** journal 파일이 없거나, 이전 빌드의 에이전트가 journal을 압축하며 작업 사본이 남은 attempt의 기록을 버렸으면(지금의 압축은 작업 사본이 있는 동안 그 기록을 남긴다) 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다.
+  - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다.
+    - 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`).
+    - 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다.
+    - 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 상한 유지라서 `report`에서도 한다.
+  - **한계.** 다음 경우 그 작업 사본은 정리가 확인됐어도 `unknown`으로 계속 남는다. journal 파일이 없을 때, 또는 이전 빌드의 에이전트가 journal을 압축하며 작업 사본이 남은 attempt의 기록을 버렸을 때다. 지금의 압축은 작업 사본이 있는 동안 그 기록을 남긴다.
     - controller에 attempt의 정리 상태를 물을 노드 경로는 없다. 운영자가 `codeye cleanup`의 남긴 목록(`node_data.kept`)으로 확인하고, 그 run이 운영자 확인을 기다리지 않으면 손으로 지운다.
     - 운영자가 `codeye run recover`로 확인한 attempt는 노드가 그 확인을 받아 journal에 닫는 기록(`operator_confirmed`)을 남기면 보호가 끝난다([운영자 복구 확인](#운영자-복구-확인), A110).
-    - 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다(그 attempt를 닫는 journal 기록이 없어 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 영원히 막힌다). 대신 은퇴한 디렉터리를 위 규칙으로 지킨다.
+    - 재등록 검사(`codeye start`의 journal 검사)는 기다리는 attempt로 재등록을 막지 않는다. 그 attempt를 닫는 journal 기록이 없어, 한 번 막으면 운영자가 디렉터리를 손으로 옮기기 전까지 계속 막히기 때문이다. 대신 은퇴한 디렉터리를 위 규칙으로 지킨다.
     - 닫는 기록이 없는 동안(노드가 아직 답하지 않았거나 기록된 프로세스가 살아 있음) 그 attempt의 작업 사본은 `awaiting_operator`로 남고, 주기적 정리는 digest 없는 snapshot 사본을, `codeye cleanup`은 모든 snapshot 사본을 남긴다.
   - **snapshot 해제.** snapshot 사본은 지우기 전에 controller에 묻는다(`POST /nodes/{id}/snapshot-releases`).
-    - 끝나지 않은 run이 쓰는 사본은 남기고(`snapshots_kept_needed`), 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지우므로, 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다.
+    - 끝나지 않은 run이 쓰는 사본은 남긴다(`snapshots_kept_needed`).
+    - 지워도 된다고 답한 사본은 controller가 그 노드의 위치 기록을 먼저 지운다. 그래서 같은 snapshot의 다시 시도는 사라진 사본을 찾지 않고 소스를 새로 받는다.
     - 해제와 다시 시도는 같은 위치 행의 잠금으로 서로를 기다려, 해제가 이 판단을 하는 사이에 다시 시도가 끼어들지 못한다.
-    - 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller가 `snapshot_unavailable`로 끝내고(run 화면의 소스 단계에 그 사유가 보인다), 그 run의 다시 시도는 소스를 새로 받는다.
+    - 폐기되지 않은 어떤 노드에도 위치 기록이 없는 snapshot에 묶여 대기하는 run은 controller가 `snapshot_unavailable`로 끝낸다. run 화면의 소스 단계에 그 사유가 보이고, 그 run의 다시 시도는 소스를 새로 받는다.
     - controller에 닿지 못하면 snapshot 사본은 남기고 `partial`(`controller_unreachable`)이다.
     - 한 번에 64개 디렉터리, 30초까지다. 결과는 `POST /nodes/{id}/retention-sweeps`로 보낸다.
 - **보이는 것.** 정리마다 `retention_sweeps` 행이 남는다(방식, 기준, 대상 수와 바이트, 지운 수와 바이트, 실패 수, 남은 것이 있는지, 종류별 수).
   - 결과는 `succeeded`·`partial`·`failed`·`interrupted`이고, 다 하지 못했으면 사유(`storage_error`, `artifact_store_unavailable`, `backup_in_progress`, `artifact_files_busy`, `artifact_files_not_removed`, `controller_stopped`, `controller_unreachable`, `node_data_unreadable`, `node_data_not_removed`)가 있다.
   - `codeye status`(text·JSON의 `retention`), 관리자 화면의 서비스 탭, `GET /api/v1/admin/retention`이 최근 controller 정리와 노드마다 최근 정리, 지울 차례를 기다리거나 실패한 파일 수, 진행 중·실패한 프로젝트 삭제 수를 보인다.
-  - 노드마다 정리의 `detail`에 운영자를 기다리는 attempt 수(`attempts_awaiting_operator`)와 운영자가 확인한 attempt 수(`attempts_operator_confirmed`)가 0이 아닐 때 있고, `codeye status`가 그것과 풀린 디렉터리 수를 한 줄로 보인다(정리 시점의 수다).
-  - 노드가 아직 답하지 않은 복구 확인은 `codeye status`의 "operator recoveries", `GET /admin/retention`의 `operator_recoveries`, `GET /runs/{id}`의 `operator_recoveries`에 보이고, 웹의 실행 화면도 "중단 확인과 노드의 답"으로 그린다(노드는 관리자에게만, [실행 화면](REPORT.md#웹-화면)).
+  - 노드마다 정리의 `detail`에 운영자를 기다리는 attempt 수(`attempts_awaiting_operator`)와 운영자가 확인한 attempt 수(`attempts_operator_confirmed`)가 0이 아닐 때 있다. `codeye status`가 그것과 풀린 디렉터리 수를 한 줄로 보인다. 정리 시점의 수다.
+  - 노드가 아직 답하지 않은 복구 확인은 `codeye status`의 "operator recoveries", `GET /admin/retention`의 `operator_recoveries`, `GET /runs/{id}`의 `operator_recoveries`에 보인다. 웹의 실행 화면도 "중단 확인과 노드의 답"으로 그린다. 노드 이름은 관리자에게만 보인다. [실행 화면](REPORT.md#웹-화면)
   - `codeye doctor`는 DB를 열지 않으므로 설정만 보인다.
   - 1시간 넘게 끝나지 않은 controller 정리는 다음 정리가 `interrupted`(`controller_stopped`)로 닫는다.
 - **백업·업로드와 겹칠 때.** 산출물 파일 잠금 하나를 셋이 나눠 쓴다.
-  - 백업은 스냅샷을 잡기 전에 공유 잠금을 잡고 복사가 끝날 때까지 쥔다(풀지 못하면 그 DB 연결을 닫아 잠금을 쥔 채 pool로 돌아가지 않게 한다).
+  - 백업은 스냅샷을 잡기 전에 공유 잠금을 잡고 복사가 끝날 때까지 쥔다. 풀지 못하면 그 DB 연결을 닫아 잠금을 쥔 채 pool로 돌아가지 않게 한다.
   - 노드가 올린 산출물의 행을 확정하는 트랜잭션도 공유 잠금을 잡고 파일이 그대로 있는지 확인한다. 그 사이 파일이 지워졌으면 행을 적지 않고 다시 시도할 수 있는 `UNAVAILABLE`(503)로 답하고, 노드 에이전트는 같은 바이트를 다시 올린다.
   - 파일을 지우는 쪽(이 정리, 프로젝트 삭제, `codeye cleanup`)은 배치마다 그 잠금을 배타로 최대 2초 시도하고 참조 확인과 파일 삭제를 그 안에서 한다. 잡지 못하면 지우지 않고 다음 차례를 기다린다.
   - 백업은 잠금을 쥔 동안 표지 잠금도 쥐므로, 쥔 쪽이 백업이면 `backup_in_progress`, 업로드 확정이 이어지는 것처럼 다른 작업이면 `artifact_files_busy`다.
@@ -1530,7 +1555,7 @@ codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--o
 
 기본은 dry run이다. 지울 것을 그대로 보여 주고 아무것도 바꾸지 않는다. `--apply`가 있을 때만 지운다.
 
-- 오래됐지만 남기는 노드 디렉터리는 이유와 함께 따로 보인다(`node_data.kept`, 위 노드 정리와 같은 규칙. `codeye cleanup`은 snapshot digest를 모르므로 정리를 기다리는 attempt가 있으면 snapshot 사본을 모두 남긴다).
+- 오래됐지만 남기는 노드 디렉터리는 이유와 함께 따로 보인다(`node_data.kept`). 규칙은 위 노드 정리와 같다. `codeye cleanup`은 snapshot digest를 모르므로 정리를 기다리는 attempt가 있으면 snapshot 사본을 모두 남긴다.
 - `--apply`가 행을 표시하며 풀어 준 내용은 주기적 정리와 같은 지울 차례(`retention_files`)에 넣고 거기서 지운다.
 - 지우지 못했거나 잠금이 풀리지 않아 닿지 못한 파일은 차례에 남아(`busy_reason`) 다음 `codeye cleanup --apply`나 `apply` 정리가 지우며, 앞서 남은 차례도 함께 지운다.
 - `--older-than`은 `30d` 같은 일 수나 Go duration(`36h`)이며 1시간~36500일이다.
@@ -1546,14 +1571,26 @@ codeye cleanup [--config PATH | --artifact-dir DIR] [--agent-state-dir DIR] [--o
 codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--config PATH]
 ```
 
-운영자가 이미 확인한 attempt의 노드가 메시지를 받을 수 없을 때(에이전트가 교체되어 이전 상태가 `agent.retired-*`가 되었거나, 노드가 철회되었거나 멈춰 있음) 그 attempt를 가진 에이전트 디렉터리의 journal에 닫는 기록을 직접 남긴다([운영자 복구 확인](#운영자-복구-확인)). 아무것도 지우지 않는다. 노드의 검사와 같은 검사를 하고, 검증할 수 없으면 거부하며 코드와 손으로 볼 것을 말한다. `--operator-checked`는 그것을 손으로 확인했다는 운영자의 단언이다(기록된 프로세스가 살아 있으면 이것으로도 닫히지 않는다). 다른 옵션과 함께 쓸 수 없다.
+운영자가 이미 확인한 attempt의 노드가 메시지를 받을 수 없을 때 쓴다. 그 attempt를 가진 에이전트 디렉터리의 journal에 닫는 기록을 직접 남긴다. [운영자 복구 확인](#운영자-복구-확인)
+
+- 메시지를 받을 수 없는 경우는 에이전트가 교체되어 이전 상태가 `agent.retired-*`가 되었거나, 노드가 철회되었거나 멈춰 있을 때다.
+- 아무것도 지우지 않는다.
+- 노드의 검사와 같은 검사를 하고, 검증할 수 없으면 거부하며 코드와 손으로 볼 것을 말한다.
+- `--operator-checked`는 그것을 손으로 확인했다는 운영자의 단언이다. 기록된 프로세스가 살아 있으면 이것으로도 닫히지 않는다.
+- 다른 옵션과 함께 쓸 수 없다.
 
 ### 운영자 복구 확인
 
 정리가 확인되지 않은 채 끝난 attempt(노드 사망·철회·연결 끊김·`uncertain` 보고)의 run은 `recovery_required`로 운영자를 기다린다. 끝까지의 순서는 다음과 같다.
 
-1. **손으로 확인한다.** 그 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다(`ps`, 작업 사본 `<agent>/data/ws-<attempt>` 안에서 일하는 프로세스, 첫 시도라면 `acquire-*/workspace`). 있으면 끝내고 다시 본다. 지울 것은 아직 지우지 않아도 된다. 작업 사본은 살펴볼 자료이고, 확인은 사본을 지우지 않는다.
-2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`(또는 웹의 복구 확인, 프로젝트 실행 권한). run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다. 출력(`node_copies`)과 웹의 결과 문구가 말한다: 그 노드의 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝나고, 보존 정리 기간(`retention.older_than`)이 확인 시각부터 지나야 지울 수 있게 되며, `report` 방식은 아무것도 지우지 않는다.
+1. **손으로 확인한다.** 그 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다.
+   - `ps`, 작업 사본 `<agent>/data/ws-<attempt>` 안에서 일하는 프로세스, 첫 시도라면 `acquire-*/workspace`를 본다.
+   - 있으면 끝내고 다시 본다.
+   - 지울 것은 이 단계에서 지우지 않아도 된다. 작업 사본은 살펴볼 자료이고, 확인은 사본을 지우지 않는다.
+2. **복구를 확인한다.** `codeye run recover --id RUN_ID --confirm-cleanup`을 실행한다. 웹의 복구 확인으로도 하며, 프로젝트 실행 권한이 필요하다. run이 `failed`가 되고 같은 요청이 다시 대기열에 들어간다. 출력(`node_copies`)과 웹의 결과 문구가 다음을 말한다.
+   - 그 노드의 사본은 노드가 확인을 받고 기록된 프로세스가 없음을 확인한 뒤에야 보호가 끝난다.
+   - 보존 정리 기간(`retention.older_than`)이 확인 시각부터 지나야 지울 수 있다.
+   - `report` 방식은 아무것도 지우지 않는다.
 3. **노드가 알게 된다.** controller가 그 확인을 attempt를 돌린 노드에 다음 heartbeat 응답으로 알린다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
    - 노드는 자기 attempt인지, journal에 기록된 프로세스(작업과 worker)가 모두 사라졌는지, 기록되지 않은 것이 없는지 스스로 확인한 뒤에만 journal에 닫는 기록을 남긴다. 오프라인이던 노드는 돌아오면 받는다.
    - `codeye run status RUN_ID`의 `recovery attempt …` 줄과 웹 실행 화면의 "중단 확인과 노드의 답"(노드 이름은 관리자에게만)이 노드의 답과 확인 방식을 보인다:
@@ -1567,26 +1604,44 @@ codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked] [--conf
    - 손으로 확인한 뒤 `--operator-checked`를 더해 다시 실행하면 journal에 운영자의 단언이 기록되고 controller에는 `operator_asserted`로 보인다.
    - 기록된 프로세스가 살아 있으면 이 단언으로도 닫히지 않는다(프로세스를 끝내거나, 이 attempt의 것이 아니라면 사본을 손으로 지운다).
    - API로 이것을 강제하는 길은 없다.
-5. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니다. 이제 일반 규칙이다. 다만 사본의 나이는 디렉터리의 수정 시각과 확인 시각 가운데 늦은 쪽부터 센다. 확인한 지 한 주기가 지나지 않았으면 `<종류>_kept_grace`로 남고, 지난 뒤 `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 세며(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`), `apply` 방식의 주기적 정리와 `codeye cleanup --apply`가 지운다. 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다. 확인 자체는 아무것도 지우지 않는다.
+5. **보호가 끝난다.** 닫힌 attempt의 작업 사본은 `awaiting_operator`가 아니고 일반 규칙을 따른다. 확인 자체는 아무것도 지우지 않는다.
+   - 사본의 나이는 디렉터리의 수정 시각과 확인 시각 가운데 늦은 쪽부터 센다.
+   - 확인한 지 한 주기가 지나지 않았으면 `<종류>_kept_grace`로 남는다.
+   - 지난 뒤 `report` 방식은 그것을 `operator_confirmed`로 풀린 대상으로 센다(`workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`). `apply` 방식의 주기적 정리와 `codeye cleanup --apply`가 지운다.
+   - 다른 attempt가 정리를 기다리지 않을 때만 digest 없는 snapshot 사본도 풀린다.
 6. **노드가 메시지를 받을 수 없을 때.** 에이전트가 교체되어 이전 상태 디렉터리가 `agent.retired-*`가 되었거나 노드가 철회·정지되어 돌아오지 않으면 노드는 확인을 받지 못한다(`codeye run status`가 `has not acknowledged`로 남는다).
    - 4의 명령이 그 attempt를 가진 에이전트 디렉터리를 찾아 같은 검사(controller가 기록한 노드·worker·lease epoch가 그 디렉터리의 신원·journal과 같음)를 하고 journal에 닫는 기록을 남기고 controller에 알린다.
    - 에이전트의 상태 lock을 확인하고 쓰는 동안 쥐므로 에이전트가 실행 중이면 거부하고 그 사이 시작할 수도 없다.
    - 철회된 노드의 은퇴한 디렉터리에 남은 정리 보고(그 노드가 확인받을 수 없는 보고)는 닫은 attempt의 것이면 디렉터리를 붙잡지 않는다.
    - 다른 머신에 있는 노드의 디렉터리는 그 머신에서 `--config`로 설치를 가리켜야 하고, 그럴 수 없으면 그 머신의 노드가 돌아오기를 기다리거나 사본을 손으로 지운다.
 
-한계: 노드의 확인은 journal이 기록한 프로세스만 본다(기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다). 상태 줄의 수는 마지막 정리 시점의 것이다. 이 확인을 구성원도 요청할 수 있으나(run의 해제) 노드가 검증하지 못한 것을 닫는 단언은 노드의 로컬 셸을 가진 운영자만 할 수 있다. Windows에서는 process group을 볼 수 없어 자동으로 닫는 확인의 방식이 `identity_windows_job`(worker와 작업의 식별 정보만 사라졌음. 작업이 속한 job object의 후손은 보지 않음)이고 Linux 값과 다르다.
+한계:
+
+- 노드의 확인은 journal이 기록한 프로세스만 본다. 기록되지 않은 프로세스나 다른 group으로 빠져나간 후손은 보지 못한다.
+- 상태 줄의 수는 마지막 정리 시점의 것이다.
+- 이 확인(run의 해제)은 구성원도 요청할 수 있다. 노드가 검증하지 못한 것을 닫는 단언은 노드의 로컬 셸을 가진 운영자만 할 수 있다.
+- Windows에서는 process group을 볼 수 없어 자동으로 닫는 확인의 방식이 `identity_windows_job`이고 Linux 값과 다르다. worker와 작업의 식별 정보가 사라졌는지만 보고, 작업이 속한 job object의 후손은 보지 않는다.
 
 ### 대상과 남기는 것
 
-- **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 적은 뒤(한 번만, migration 0013), 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. `codeye cleanup`의 감사 `storage.retention_applied`는 행위자 `operator_cli`다.
+- **산출물.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 기준보다 오래된 원시 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용만 지운다. 행은 남기고 `content_removed_at`을 한 번만 적는다(migration 0013). 커밋된 다음 남은 행이 참조하지 않는 파일만 지운다. 빈 내용은 지우지 않는다. `codeye cleanup`의 감사 `storage.retention_applied`는 행위자 `operator_cli`다.
 - **노드 데이터.** 기준보다 오래된 snapshot 사본(`data/acquire-*`)과 작업 사본(`data/ws-*`), 은퇴한 에이전트 디렉터리.
-  - journal이 정리 확인으로 끝났다고 보이지 않는 attempt의 작업 사본(끝나지 않음, 확인을 기다림, journal이 모름)과, 그런 attempt가 있는 동안의 snapshot 사본, 그런 journal을 가진 은퇴한 디렉터리, 읽을 수 없는 디렉터리는 지우지 않고 이유와 함께 보인다(위 [주기적 정리](#주기적-정리)의 노드 규칙. 운영자가 확인한 뒤 손으로 지운다).
+  - 다음은 지우지 않고 이유와 함께 보인다. 규칙은 위 [주기적 정리](#주기적-정리)의 노드 규칙이고, 운영자가 확인한 뒤 손으로 지운다.
+    - journal이 정리 확인으로 끝났다고 보이지 않는 attempt의 작업 사본. 끝나지 않음, 확인을 기다림, journal이 모름이다.
+    - 그런 attempt가 있는 동안의 snapshot 사본, 그런 journal을 가진 은퇴한 디렉터리
+    - 읽을 수 없는 디렉터리
   - `codeye cleanup`은 에이전트가 실행 중이면(state lock) snapshot 사본을 남긴다. 실행 중인 attempt가 그 안에서 일할 수 있기 때문이다.
   - 기준보다 오래 쓰지 않은 프로젝트 Go 빌드 캐시(`agent/cache/go-build/<project>`, 종류 `go_build_cache`)도 에이전트가 멈춰 있을 때만 지운다. 어느 프로젝트의 attempt가 실행 중인지는 실행 중인 에이전트만 알므로, 실행 중이면 남기고 그렇다고 적는다.
   - symlink는 따라가지 않는다.
   - `codeye cleanup`이 지운 사본을 고정 snapshot 재시도가 찾으면 `snapshot_unavailable`로 끝나고 다음 재시도는 소스를 다시 받는다(주기적 정리는 위처럼 먼저 묻는다).
   - 입력이 같아 생략된 예약 실행은 확보한 사본을 그 자리에서 지운다. 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`와 그 오류가 남고 이 정리가 회수한다.
-- **남기는 것.** 보고서(저장된 바이트로 그대로 열린다, 최신 게시 보고서도 같다), 관찰(`observations`), `source_manifest`·`result_manifest`(비교 기준과 같은 snapshot의 다시 실행이 쓴다), run·이벤트·사람의 판정, 감사 행(append-only라 정리 대상이 아니다), 서비스 로그, 받은 의존성(`cache/deps`). 프로젝트 Go 빌드 캐시는 위 규칙으로만 지운다.
+- **남기는 것.** 프로젝트 Go 빌드 캐시는 위 규칙으로만 지운다.
+  - 보고서. 저장된 바이트로 그대로 열린다. 최신 게시 보고서도 같다.
+  - 관찰(`observations`)
+  - `source_manifest`·`result_manifest`. 비교 기준과 같은 snapshot의 다시 실행이 쓴다.
+  - run·이벤트·사람의 판정
+  - 감사 행. append-only라 정리 대상이 아니다.
+  - 서비스 로그, 받은 의존성(`cache/deps`)
 - **삭제한 프로젝트.** 프로젝트 삭제([API](API.md#프로젝트-관리))는 DB 행과 controller의 산출물 파일을 백그라운드 작업으로 지운다.
   - 지우지 못한 파일은 삭제 작업에 남아(`project_deletion_files`) 그 삭제가 `failed`(`artifact_files_not_removed`)로 보이고, 권한을 고친 뒤 다시 시도하면 다시 지운다.
   - 노드의 snapshot 사본과 작업 사본은 프로젝트를 알지 못하는 디렉터리라 삭제가 건드리지 않는다.
@@ -1620,7 +1675,6 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 - `start`를 쓰는 것은 로그인 링크가 journal에 남지 않게 하기 위해서다. 링크는 `codeye open`으로 새로 받는다.
 - 배포판을 올릴 때는 새 배포판의 `codeye upgrade`가 이전 unit의 PATH와 설정으로 세 파일을 새 실행 파일로 다시 쓰고 unit을 멈췄다 시작한다([배포판 업그레이드](#배포판-업그레이드)).
 - 로그아웃 뒤에도 유지하려면 `loginctl enable-linger <사용자>`가 필요하다. CODEYE는 이것을 바꾸지 않는다.
-- WSL2(사용자 systemd, `XDG_RUNTIME_DIR=/run/user/1000`)에서 install → start(`running`) → stop(`stopped`, PostgreSQL 정지) → uninstall을 임시 이름과 설정으로 확인했다. 재부팅·로그아웃 뒤 유지는 시험하지 않았다.
 
 ### 자동 복구
 
@@ -1636,8 +1690,13 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 - 무언가 죽었으면 본 unit에 요청해 다시 띄운다. 프로세스는 감시 unit이 아니라 본 unit의 cgroup에 들어간다.
   - unit 전체가 `failed`로 끝났으면(예: 메모리 부족으로 `Result: oom-kill`) `systemctl --user start <name>`이다. 다시 시작하면 PostgreSQL이 스스로 복구하고 `start`가 남은 controller·에이전트 기록을 지운 뒤 띄운다.
   - unit이 `active`인데 프로세스가 죽었으면(systemd는 이것을 알아채지 않는다) `systemctl --user reload <name>`이다. ExecReload의 `codeye start --requested-by-watch`가 죽은 것만 띄우고, 살아 있는 에이전트와 그 작업은 그대로 둔다.
-  - 감시가 요청한 시작(ExecReload, 또는 감시가 기다리는 동안의 ExecStart)은 운영자 정지 표지를 지우지 않고, 표지가 있으면 `not starting for the service watch: …` 한 줄을 남기고 시작하지 않는다. 감시가 요청한 사이에 운영자가 `codeye stop`을 해도 서비스가 다시 뜨지 않는다. 감시는 그 복구를 실패와 사유로 기록한다. 감시가 기다리는 동안 운영자가 `systemctl --user start <name>`을 하면 같은 작업으로 합쳐져 거부되므로, 감시가 끝난 뒤 다시 한다. 운영자가 직접 `systemctl --user reload <name>`을 해도 표지가 있으면 시작하지 않는다.
-  - `OOMPolicy=continue`라서 커널이 이 unit의 프로세스 하나(대개 에이전트가 돌린 분석 도구나 빌드)를 메모리 때문에 죽여도 unit 전체가 멈추지 않는다. 죽은 것이 분석 도구면 에이전트가 그 실행의 실패로 다루고, 서비스 프로세스면 감시가 1분 안에 다시 띄운다. 이때 unit 결과는 `success`로 남아 `oom-kill`은 `journalctl --user -u <name>`에만 있다.
+  - 감시가 요청한 시작(ExecReload, 또는 감시가 기다리는 동안의 ExecStart)은 운영자 정지 표지를 지우지 않는다. 표지가 있으면 `not starting for the service watch: …` 한 줄을 남기고 시작하지 않는다.
+    - 감시가 요청한 사이에 운영자가 `codeye stop`을 해도 서비스가 다시 뜨지 않는다. 감시는 그 복구를 실패와 사유로 기록한다.
+    - 감시가 기다리는 동안 운영자가 `systemctl --user start <name>`을 하면 같은 작업으로 합쳐져 거부된다. 감시가 끝난 뒤 다시 한다.
+    - 운영자가 직접 `systemctl --user reload <name>`을 해도 표지가 있으면 시작하지 않는다.
+  - `OOMPolicy=continue`라서 커널이 이 unit의 프로세스 하나를 메모리 때문에 죽여도 unit 전체가 멈추지 않는다. 그 프로세스는 대개 에이전트가 돌린 분석 도구나 빌드다.
+    - 죽은 것이 분석 도구면 에이전트가 그 실행의 실패로 다루고, 서비스 프로세스면 감시가 1분 안에 다시 띄운다.
+    - 이때 unit 결과는 `success`로 남아 `oom-kill`은 `journalctl --user -u <name>`에만 있다.
 - **다시 띄우지 않는 경우.**
   - 운영자가 멈췄을 때. `systemctl --user stop <name>`은 unit을 `inactive`로 두고, `codeye stop`은 상태 디렉터리에 정지 표지를 남긴다. 운영자가 부른 `codeye start`·`up`과 `systemctl --user start <name>`이 표지를 지운다.
   - 시작 중에 stop해 unit이 `failed (signal)`·`ExecMainStatus=15`(SIGTERM)로 끝났을 때. 다른 신호로 끝났으면 다시 띄운다. 예를 들어 시작 중 OOM의 SIGKILL이다.
@@ -1657,15 +1716,9 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
   - 기록 파일을 읽을 수 없거나 모르는 판이면 감시는 운영자의 정지인지 알 수 없다. 그래서 복구하지 않고 `not recovering` 한 줄과 함께 1로 끝난다. watch unit이 `failed`로 보이고 timer는 계속 돈다.
   - `codeye start`·`up`·`stop`이 파일을 새로 쓴다.
   - `codeye status`([status](#status)의 `self_recovery`)와 **관리 > 서비스** 탭이 이 파일을 읽는다.
-- **확인한 것.** 감시 unit과 `ExecReload`·`OOMPolicy`의 동작은 systemd 259의 대리 unit으로 확인했다. 실제 사용자 unit으로 띄운 서비스에서는 2026-12-10에 유휴 서비스의 에이전트 프로세스를 SIGKILL로 죽여 확인했다(systemd 259, WSL2 사용자 manager, 번들 PostgreSQL).
-  - 죽이고 32초 뒤 감시 timer의 다음 실행이 `not running: agent`를 알리고 본 unit에 `systemctl --user reload`를 불렀다.
-  - 5초 뒤 서비스가 다시 돌았다.
-  - 기록에는 동작 `reload_unit`, 결과 `recovered`가 남았고 `codeye status`가 복구 줄을 보였다.
-  - controller와 PostgreSQL은 내내 살아 있었다.
 - **한계.**
   - 프로세스가 살아 있지만 응답하지 않는 경우는 다시 띄우지 않는다.
   - `SERVICE_RESULT`를 넘기지 않는 오래된 systemd(232 이전)에서는 실패 뒤의 ExecStop도 정지 표지를 남겨 다시 띄우지 않는다.
-  - 확인하지 않은 것: unit이 `failed`로 끝나 감시가 `start`로 다시 띄우는 길(실제 메모리 부족의 `oom-kill` 포함), controller나 PostgreSQL을 죽인 경우, 멈춤과 기다림 규칙, systemd 259 밖의 판, ARM64.
 
 ## 배포 전 점검
 
@@ -1680,13 +1733,14 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 
 ## 서버·노드 배포
 
-controller 하나와 노드 에이전트(`codeye serve`·`codeye agent`, 등록·heartbeat·lease·drain·재등록 없는 갱신)는 구현됐고 한 호스트의 노드 신원 여럿으로 시험했다([runbook](#장애-대응-runbook), [실행](EXECUTION.md#여러-노드에서-확인한-것)). 여러 머신에 설치·등록하는 묶음과 아래의 나머지는 설계이고 실제 여러 머신에서 실행하지 않았다.
+controller 하나와 노드 에이전트(`codeye serve`·`codeye agent`)가 등록·heartbeat·lease·drain·재등록 없는 갱신을 한다. [runbook](#장애-대응-runbook) · [실행](EXECUTION.md#여러-노드에서-확인한-것)
+
+여러 머신에 설치·등록하는 묶음과 아래의 나머지는 설계 계약이다.
 
 - controller는 단일 활성 인스턴스로 시작한다. DB와 artifact store를 지정하고 노드 에이전트를 운영자가 직접 설치한다. 서버가 노드에 SSH하지 않는다. 에이전트는 서버에서 작업을 받아 간다.
 - Windows Service나 승인된 작업 실행 방식, Linux systemd 등 로그아웃 뒤에도 지속 실행되는 방법을 환경에 맞게 선택한다. `codeye up` 서비스에는 [사용자 서비스](#사용자-서비스)가 있다.
-- enrollment token은 짧은 수명의 1회용이며 node identity와 pool·신뢰 범위를 부여한다. 에이전트 업데이트는 drain → binary 교체 → protocol 확인 → 재등록 없이 복귀 순서를 따른다(한 호스트에서 시험함, [runbook](#장애-대응-runbook)). 최소/최대 정책은 controller가 유지한다.
+- enrollment token은 짧은 수명의 1회용이며 node identity와 pool·신뢰 범위를 부여한다. 에이전트 업데이트는 drain → binary 교체 → protocol 확인 → 재등록 없이 복귀 순서를 따른다([runbook](#장애-대응-runbook)). 최소/최대 정책은 controller가 유지한다.
 - 배포 manifest에 실제 OS/arch, 빌드 ABI, toolchain, DB, 모델 adapter 버전을 고정한다.
-- 서버는 RHEL 8.10과 내부 미러·CA·NFS 조건을 우선 검증할 대상이다. 아직 실행하지 않았다.
 - 저장 위치: DB data, workspace, tool/runtime cache, 임시 결과는 로컬 디스크를 우선한다. NFS는 원본 source와 선택적 보관 산출물에 쓴다. DB data를 NFS로 옮기는 것은 별도 DB 운영 검증 없이 기본 지원하지 않는다. node cache를 공용 NFS에 두어 잠금·성능 문제가 생기는 것을 기본 설계로 삼지 않는다.
 - 백업·복구 목표 시간은 실제 데이터 규모를 측정한 뒤 정한다. 복구 시험은 프로젝트·run·report·evidence 링크·ACL·예약 중복 방지를 확인한다. `codeye up` 서비스에서 구현한 같은 시점 백업과 lease 비복원 규칙을 서버에도 적용한다.
 - 노드의 OpenCode 사본. 사본은 `up`·`start`가 그 머신의 상태 디렉터리에 만든다.
@@ -1708,7 +1762,11 @@ python3 scripts/offline_pack.py check-web web/dist
 
 - `build`는 `npm --prefix web run build`(생략 가능), `CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.buildVersion=… -X main.buildCommit=… -X main.buildTime=…"`, 웹 외부 주소 검사, 파일 hash, 묶음 쓰기 순이다. 작업 트리에 커밋하지 않은 변경이 있으면 `--allow-dirty` 없이는 만들지 않는다(그때 버전에 `-dirty`가 붙고 MANIFEST의 `dirty`가 true다).
 - 버전은 `--version`을 주면 그 값, 아니면 `git describe --tags --always --dirty`(태그가 붙은 커밋을 깨끗한 작업 트리에서 만들면 태그 이름)이고, 빌드 시각은 commit 시각(`SOURCE_DATE_EPOCH`가 있으면 그것)이다.
-- **재현성.** 같은 commit·같은 Go·Node 버전·같은 `web/node_modules`에서 두 번 만든 묶음은 바이트가 같다(이 머신에서 새로 clone한 사본으로 두 번 만들어 sha256이 같음을 확인했다). `--skip-web-build`로 만들면 웹을 만든 Node 버전을 모르므로 MANIFEST의 `node_version`이 null이 되어 바이트가 다르다. 항목 정렬, 모든 항목의 mtime을 빌드 시각으로, uid/gid 0, gzip 헤더의 시각 0·파일 이름 없음으로 쓴다. Go 버전, Node·Vite 버전, 의존성 잠금이 다르면 실행 파일·웹 산출물 바이트가 달라질 수 있고 그것까지 고정하지 않는다. 서명은 없다. 무결성은 sha256으로만 확인한다.
+- **재현성.** 같은 commit·같은 Go·Node 버전·같은 `web/node_modules`에서 두 번 만든 묶음은 바이트가 같다.
+  - 항목 정렬, 모든 항목의 mtime을 빌드 시각으로, uid/gid 0, gzip 헤더의 시각 0·파일 이름 없음으로 쓴다.
+  - `--skip-web-build`로 만들면 웹을 만든 Node 버전을 모르므로 MANIFEST의 `node_version`이 null이 되어 바이트가 다르다.
+  - Go 버전, Node·Vite 버전, 의존성 잠금이 다르면 실행 파일·웹 산출물 바이트가 달라질 수 있다. 그것까지 고정하지 않는다.
+  - 서명은 없다. 무결성은 sha256으로만 확인한다.
 
 ### 배포팩 내용
 
