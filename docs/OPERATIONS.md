@@ -418,7 +418,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 CODEYE는 OpenCode 실행 파일을 버전과 함께 부르고 시험한 릴리스(`1.19.5`·`1.19.6`·`2.4.5`·`2.6.3`)가 아니면 그 검토 단계에 `opencode_version_untested`를 남긴다. 바뀐 판은 요청 모양과 비용이 다를 수 있다([OpenCode 2.x](REVIEW.md#opencode-2x)).
 
-판별 측정은 [평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델의-프로젝트-규모-집합-실행opencode-245-2026-12-08)에 있다.
+OpenCode 판마다 잰 품질·비용은 [평가 결과](EVALUATION-RESULTS.md)에 있다.
 
 관리형 설치(`codeye up`·`codeye start`)는 확인한 실행 파일의 사본을 상태 디렉터리에 두고 그 사본을 부른다. 사용자가 OpenCode를 갱신해도 서비스의 판은 운영자가 바꿀 때까지 그대로다.
 
@@ -1113,7 +1113,7 @@ v0.2.2보다 이전 판에서 올릴 때는 아래의 이전 판 절도 함께 �
 - **새 바깥 목적지: Maven 저장소.** 의존성 받기가 켜진 프로젝트의 Maven 모듈은 `deps.java` 작업이 POM을 읽어 JAR를 받는다. 기본 목적지는 Maven Central이고 `agent.dependencies.maven_repository_url`로 바꾼다. 받기를 끈 노드와 프로젝트는 이전과 같다. [A151](DECISIONS.md) · [Java 의존성 받기](ANALYZERS.md#java-의존성-받기)
 - **이름으로 뺀 비밀정보 파일의 검사.** `.env`처럼 이름 때문에 스냅샷에서 빠지는 파일을 소스를 읽는 동안 gitleaks로 검사하고, 위치와 규칙만 남긴다. 파일 내용은 스냅샷·작업 사본·모델 입력에 들어가지 않는 것이 이전과 같다. [A159](DECISIONS.md)
 - **노드를 따로 둔 설치는 controller를 먼저(또는 함께) 올린다.** 새 노드는 controller가 요청할 때만 새 필드(bandit의 신뢰도 등)를 쓰고, 새 controller는 fork PR의 제공에서 빌드 스크립트를 빼므로 이전 노드도 fork 코드를 실행하지 않는다. 한 머신의 `codeye up` 설치는 controller와 에이전트를 함께 올린다.
-- **opengrep은 배포팩에 없다.** 설치하지 않은 노드에서는 opengrep 작업이 `tool_not_configured`로 끝난다. 측정은 [평가 결과](EVALUATION-RESULTS.md#opengrep을-더한-측정2026-12-14)에 있다.
+- **opengrep은 배포팩에 없다.** 설치하지 않은 노드에서는 opengrep 작업이 `tool_not_configured`로 끝난다. 측정은 [평가 결과](EVALUATION-RESULTS.md)의 "opengrep을 더한 측정"에 있다.
 - **업그레이드 뒤 첫 예약 실행은 분석한다.** 워커 실행 파일이 바뀌어 비교 키가 달라지므로 입력이 같은 예약 실행도 예약마다 한 번은 분석한다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)
 
 ### v0.2.1에서 올릴 때
