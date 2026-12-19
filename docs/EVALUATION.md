@@ -108,9 +108,9 @@
 | 현재 | `99904b7bdf1239eb3f0732a465a43ec51ff735594f15f23af11ec701bbc424be` | 사례 ID와 디렉터리 이름만 바꾼 뒤의 값이다. 사례 내용과 변형별 입력 digest는 그대로이고, corpus digest가 사례 ID를 포함하므로 값이 달라졌다 |
 | 이름 변경 전 | `ab776f5f68cf34ece0dd32b0f18dab962d07fad1131a35c32a6149eebc045fe4` | 지침 조정에 쓰지 않았다. 첫 보류 평가가 이 값으로 실행됐다 |
 | 프로젝트 규모 holdout(현재) | 없음 | 봉인한 `holdout` 분할이 없다(사례 0개). `corpus.py digest --split holdout`과 runner의 `--split holdout`은 분할에 사례가 없다며 실패한다. `validate`는 빈 holdout을 유효한 상태로 받고, 사례가 하나라도 있으면 봉인 분할의 구성 전체를 요구한다. 다음 독립 비교 전에 [선정 규칙](../fixtures/project-defects/README.md#보류-분할-선정-규칙)을 사례를 찾기 전에 먼저 고정하고, 새 사례로 새 분할을 봉인해 이 행에 digest와 기준 빌드를 적는다([로드맵](ROADMAP.md#서비스-수준-개선)) |
-| 프로젝트 규모 holdout(소진, 18개) | `f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d` | 2026-12-05 봉인, 같은 날 소진. `spent` 이름으로 계산한 값은 `0a0f5418cdd76af635b1777257a8652f9a808e072284cf7666d843e55ded2641`이다 |
-| 프로젝트 규모 holdout(소진, 18개) | `60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac` | 2026-11-26 봉인, 2026-12-03 소진. `spent` 이름으로 계산한 값은 `971db8db49c11a545d14546939778968098f7eee6561ccf88b78887226a91e9c`이다 |
-| 프로젝트 규모 holdout(소진, 9개) | `d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f` | 2026-11-23 봉인, 2026-11-26 소진. `spent` 이름으로 계산한 값은 `47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb`이고, 이 봉인 하나만 소진됐을 때의 `spent` 분할 전체 digest였다 |
+| 프로젝트 규모 holdout(소진, 18개) | `f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d` | 2026-12-05 봉인, 같은 날 소진. `spent` 이름으로 계산한 값은 `0a0f5418cdd76af635b1777257a8652f9a808e072284cf7666d843e55ded2641`이다. 기준 빌드는 `main` 커밋 `59568b6faec9201de830c853791d66d6f35c5fd8`이다. 앞 두 봉인과 저장소·계열이 겹치지 않는 새 사례이고, 구성은 언어마다 3개, 종류 9/9다(Java `real_fix` 0 / `seeded` 3, C/C++ `real_fix` 2 / `seeded` 1). 봉인 직후 심은 사례 하나의 라벨을 패치가 바꾼 줄로 좁혀 다시 봉인했고, 처음 값 `1dcbee66ee14ef9fdfe512f4669256c8b33273f3e0fa7b8521f1b5a084e2b6aa`은 어떤 평가에도 쓰지 않았다. 작성자는 검토 지침과 평가 결과를 읽지 않았고 CODEYE를 어떤 후보에도 실행하지 않았다 |
+| 프로젝트 규모 holdout(소진, 18개) | `60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac` | 2026-11-26 봉인, 2026-12-03 소진. `spent` 이름으로 계산한 값은 `971db8db49c11a545d14546939778968098f7eee6561ccf88b78887226a91e9c`이다. 기준 빌드는 `main` 커밋 `2f7ee0d0e3097d64c93c92edf9da9d4329dc2b96`이다. 작성자는 검토 지침과 평가 결과를 읽지 않았고 CODEYE를 어떤 후보에도 실행하지 않았다 |
+| 프로젝트 규모 holdout(소진, 9개) | `d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f` | 2026-11-23 봉인, 2026-11-26 소진. `spent` 이름으로 계산한 값은 `47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb`이고, 이 봉인 하나만 소진됐을 때의 `spent` 분할 전체 digest였다. 작성자는 지침과 과거 모델 결과를 읽지 않았다 |
 | 프로젝트 규모 spent(현재) | `88a8d3561eccf26c271dc78dc584923881dfa711d50978a5618770bc6ddce2a3` | 봉인이 아니라 `spent` 분할 전체(위 세 봉인의 사례 45개, `corpus.py digest --split spent`)의 digest다. `--split spent`로 실행하는 batch는 이 값으로 기록되고 `split_seal_spent` 표지를 받는다 |
 | 프로젝트 규모 spent(이전) | `68d4b1187fde0da110ad5546b2ba345bb94f9230898b144ad56cbe4d4b31f47a` | 두 봉인(사례 27개)이 소진됐을 때의 `spent` 분할 전체 digest다. 그때 `--split spent`로 실행한 batch는 이 값으로 기록됐다 |
 
@@ -471,14 +471,13 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
   - 직접 리뷰 경로는 `CODEYE_PILOT_REVIEW_PATH=direct`로 고른다. 정적 분석 결과의 다시 확인을 끄는 스위치는 `CODEYE_PILOT_RECHECK_STATIC_OFF`다.
 - **대상.** 합성 쌍 Q01~Q10의 수정 전과 수정 후, 반박이 후보를 거두는 경로를 보는 `caller-closes`, 그리고 `modules`.
 - **구조 조건.** 아래 수는 모두 0이어야 한다. 하나라도 0이 아니면 이 판을 받아들이지 않는다.
-  - 그 세션에 준 범위 안의 유효한 인용 없이 반박된 것. `recheck` 기록의 `refuted` 실행에 `valid` 인용이 없는 경우다.
-  - 모델의 서술에서 나온 상태. 상태는 기록의 `outcome`·`review_state`에서만 읽는다.
-  - 정리를 확인하지 못한 세션·다시 확인(`recovery_required`).
+  - 그 세션에 준 범위 안의 유효한 인용 없이 반박된 것.
+  - 모델의 서술에서 나온 상태.
+  - 정리를 확인하지 못한 세션·호출.
   - 실행 뒤 남은 파일.
-- **사례별 보고.** 정답 라벨과 대조해 적고, 합계 하나로 줄이지 않는다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
-  - 수정 전 사례의 결함마다 세션 제출(`review.session.dNN` 기록의 후보)에 들었는지 적는다.
-  - 다시 확인(`review.recheck.rNNN` 기록)이 한 번이라도 반박했는지 적는다.
-  - 수정 후 사례와 `caller-closes`는 남은 "문제 의심"과 반박된 것을 적는다.
+  - 회귀 파일럿은 이 수를 기록으로 센다. 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로, 상태는 기록의 `outcome`·`review_state`로, 정리는 `recovery_required`로 본다.
+- **사례별 보고.** 수정 전 사례의 결함마다 세션이 제출했는지, 다시 따져 보기가 한 번이라도 반박했는지를 사례 라벨과 대조해 적는다. 수정 후 사례와 `caller-closes`는 남은 "문제 의심"과 반박된 것을 적는다. 합계 하나로 줄이지 않는다.
+  - 세션 제출은 `review.session.dNN` 기록의 후보로, 다시 따져 보기는 `review.recheck.rNNN` 기록으로 본다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
 - **기록.** 결과는 조정자가 [평가 결과](EVALUATION-RESULTS.md)에 적는다. 이 실행은 지침 판의 회귀 확인이다. 목표의 두 수는 [로드맵](ROADMAP.md#목표와-새-검토-경로)의 여섯 프로젝트 측정으로 잰다.
 
 ## 평가 runner
@@ -1102,7 +1101,7 @@ python3 scripts/model_budget_relay.py \
     - 상위에서 400을 받으면 예약 전액을 차감하기 때문이다.
 - Messages 응답에서는 `text` 블록만 이어 붙이고 `thinking` 등 다른 블록은 버린다.
   - `stop_reason`이 `end_turn`이면 `stop`, `max_tokens`면 `length`다. thinking이 상한을 모두 쓰면 빈 content와 `length`로 200을 돌려준다.
-  - `refusal`과 그 밖의 완료 사유는 실패(424, 예약 전액)다. 장부 `detail`에 `stop_reason`과 `stop_details.category`만 남긴다. 실패이므로 거부가 세 번 이어지면 장부가 정지한다.
+  - `refusal`과 그 밖의 완료 사유는 실패(424, 예약 전액)다. 장부 `detail`에는 `stop_reason`과, 응답의 `stop_details` 가운데 `stop_details.category`만 남긴다. 실패이므로 거부가 세 번 이어지면 장부가 정지한다.
   - 응답 `model`이 요청 모델이나 그 이름에 `-`로 붙은 snapshot이 아니면 정지한다.
 - content가 text part 배열이면 줄바꿈으로 합친다. 이미지·오디오·파일 part, `tool` role, `tool_calls`/`function_call`/`tool_call_id`가 있는 메시지는 400으로 거부한다. 메시지는 64개 이하(앞단은 191개).
 - `tools`, `tool_choice`, `temperature`, cache·retention·tier 지정 등 그 밖의 최상위 키는 버리고 이름만 장부 `dropped_keys`에 남긴다.
@@ -1292,7 +1291,6 @@ python3 scripts/model_budget_relay.py \
 - 정산은 응답의 usage를 신뢰한다. usage가 없거나 형식이 다르면 예약 전액으로 남겨 실제보다 크게 차감한다.
 - Claude 경로는 문서의 요청·응답·오류 형식과 loopback 가짜로 시험했고, `claude-sonnet-5-5`로 실제 API를 호출했다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)).
   - 실제 호출에서 `output_config.effort`(`xhigh`와 effort 없음)가 받아들여졌고, usage와 되돌려 보내는 `tool_use`의 `caller`의 모양을 보았다.
-  - 실제 거부 응답의 모양(`stop_details`)과 오류 본문은 공급자 문서의 형식대로 읽는다. 다른 토크나이저에서 토큰 수와 바이트 상한의 관계는 BPE 가정에 기댄다.
   - runner 상수표와 이력 없는 추정의 출력 토큰 가정(호출당 279, 600)은 OpenAI 경로에서 잰 값이다. Claude의 thinking 토큰은 출력으로 청구되고 `xhigh`에서는 출력 상한까지 쓰이는 호출이 있었으므로 기대 차감은 장부로 다시 본다.
 - chat completions 경로는 두 upstream 모두 요청을 스트리밍하지 않는다.
   - Messages 앞단은 OpenCode가 요청한 대로 상위가 스트리밍하지만 relay가 응답을 끝까지 모은 뒤 한 번에 돌려준다.
@@ -1305,7 +1303,6 @@ python3 scripts/model_budget_relay.py \
   - OpenCode 2.4.5는 모든 요청에 `interleaved-thinking-2025-05-14` beta를 더 보내고, 앞단은 이를 adaptive thinking 옆에서만 받는다. adaptive thinking에서는 머리글이 바꾸는 것이 없고 `max_tokens`가 사고를 포함한 출력을 묶으므로 예약·정산이 같다. thinking 없이 오면 `unsupported_thinking`이다.
   - 2.x가 상한 정지 뒤 보내는 이어 쓰기 요청은 예약 전에 `conversation_unattributed`로 거절된다. `quality_eval.py`는 2.x 실행 파일의 계획 상한에 이어 쓰기 몫(×3)을 넣는다([OpenCode 2.x](REVIEW.md#opencode-2x)).
   - 실제 API의 usage 가운데 `output_tokens_details`는 유료 실행에서 관찰해 규칙에 넣었다. 캐시 읽기·쓰기 토큰은 실제 실행의 장부에 정산됐다.
-  - 1시간 쓰기 분해, 스트림 중 오류, `block_binding` beta의 수락은 문서의 형식대로 다룬다.
   - OpenCode나 그 Anthropic 패키지가 바뀌어 새 필드·beta·블록을 보내면 앞단이 예약 전에 거절하고 지출은 없다. `rejected`의 `detail`이 무엇이 새로 왔는지 이름으로 알리므로, 측정과 규칙을 다시 맞춘다.
   - 실제 API가 응답 블록에 붙이는 필드 가운데 앞단이 받지 않는 것은 문서상 `text`의 `citations`, `tool_use`의 `toolset_name`과 programmatic `caller`, `server_tool_use` 블록 전체다.
     - 직접 호출의 `caller`, 문서가 적은 `thinking`의 `signature`와 `redacted_thinking`의 `data`는 받는다.
