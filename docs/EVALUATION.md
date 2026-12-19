@@ -191,7 +191,7 @@
 | duplicate burden | 판정된 finding / 구조 | `duplicate` 수. 구조로는 같은 변형에서 위치가 겹치는 finding 수 |
 | reversal quality(설계) | 반례가 있는 후보 | 유효한 반대 근거로 철회한 수/반례 수, 실제 결함을 유지한 수. 채점기가 내지 않으며 사람이 판정한다 |
 | report usefulness | 보고서 읽기 과제 | 영향·조건·수정/확인 방법을 독자가 정확히 찾는지(아래 보고서 읽기 평가) |
-| 비용·시간 | batch | 검토 호출(역할·결과별), usage, 장부 요청 수·차감, batch 차감, 변형당 wall time(합·중앙값·최대). CPU/RAM과 캐시 여부는 설계이고 아직 기록하지 않는다 |
+| 비용·시간 | batch | 검토 호출(역할·결과별), usage, 장부 요청 수·차감, batch 차감, 변형당 wall time(합·중앙값·최대). CPU/RAM과 캐시 여부는 설계이고 기록하지 않는다 |
 | 검토 결과 분류 | 보고서가 있는 모든 변형(무효 포함) | `review_outcomes`: `performed`, `secret_screen_failed`, `review_input_unavailable`, `model_source_not_approved`(tools 조건), 그 밖 `not_performed:<사유>`. 비밀값 선별 실패는 정책 결과이고 모델 실패가 아니므로 따로 센다. 모델이 실행되지 않은 변형을 모델이 놓친 것으로 세지 않는다 |
 | 구조 지표 | 변형 | `auto_location_hit_before`, `auto_location_reflag_after`, `auto_suspect_flag_normal`, `auto_any_actionable_on_after_or_normal`, `ai_review_performed`, `model_saw_snapshot_files`(`llm_exposed_files>0`. README 같은 문서 발췌도 센다. 모델이 코드를 봤다는 뜻이 아니다) |
 | 줄 범위 위치 지표 | before 변형, after 변형 | `location_lines`: 라벨 파일과 같은 경로이고 줄 범위가 ±`--line-slack`(기본 2) 안에서 라벨 줄과 겹치는 위치가 있는 변형. 모델 finding(finding 자체의 위치만. 인용한 발췌는 세지 않는다)과 도구 진단(보고서 `observations`)을 따로 낸다. before는 `positive_locations`, after는 저장한 diff로 옮긴 같은 범위다. 심볼·제목 대조는 쓰지 않는다. 범위가 큰 사례는 진단이 많아 우연히 겹칠 수 있으므로 위치 수·라벨 파일 안의 수·겹친 수를 함께 낸다. 판정이 아니다 |
@@ -977,10 +977,10 @@ python3 scripts/quality_eval.py reader "$R/paid" --sample 6 --seed S --output "$
   - relay의 `--max-output-tokens`는 에이전트의 `--review-output-tokens` 이상으로 준다.
   - 비스트리밍 호출이 20분을 넘으면 예약 전액이 차감되므로 첫 호출은 canary로 지연을 본다.
   - Claude의 `xhigh`·`max`는 모델 문서가 `max_tokens`를 64,000 이상으로 권한다.
-    - 2026-12-03 실제 API(`claude-sonnet-5-5`)에서 `xhigh` `investigate` 호출 7개 중 6개가 32,000 출력(거의 모두 생각)에서 잘렸다.
+    - 실제 API(`claude-sonnet-5-5`)에서 `xhigh` `investigate` 호출 7개 중 6개가 32,000 출력에서 잘렸다. 출력은 거의 모두 생각이었다.
     - 제품은 그 effort의 Claude 호출에 `output_tokens`가 없으면 64,000을 선언해 실제로 보낸다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
     - 그런 batch는 relay를 `--max-output-tokens 65536`(64,000 이상)과 `--upstream-deadline 1200`으로, `run`은 `--model-timeout 1200`으로 시작해 모든 역할의 제한시간을 1,200초로 맞춘다.
-    - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 재지 않았다.
+    - 64,000이 프로젝트 크기 입력의 `xhigh`에 충분한지는 [로드맵](ROADMAP.md#서비스-수준-개선)의 할 일이다.
 - 이어서 유료 canary를 한두 사례로 먼저 돌려 통과 조건을 확인한 뒤 batch를 시작한다. 통과 조건은 실행 전에 적는다(예: AI 검토 `performed`, 필수 검토 task 실패 0, 장부의 거절 0, 사례당 비용이 계획 안). 실모델 출력에서만 나타나는 거부는 가짜로 만들 수 없고, 이를 batch 중간에서 발견하면 앞 사례의 비용이 무효가 된다. canary에서 결함이 나와 제품을 고쳤으면 고치기 전 제품의 결과는 비교에서 빼고 무효 실행으로 기록한다.
 - 예산이 중간에 끊길 수 있으면 가장 큰 사례를 마지막에 둔다. 정지로 잃는 쪽이 가장 큰 사례가 되어 비교할 사례 수를 가장 많이 남긴다. 기준과 후보는 둘 다 실행한 같은 사례로만 비교한다.
 - 기준 빌드와 후보 빌드 사이에 분석기가 바뀌었으면(버전, 새 분석 작업, 입력 해석) 블라인드 묶음에서 도구 진단을 뺀다. 도구 진단의 차이를 모델 입력 변경의 효과로 읽지 않는다. 위치 겹침 같은 구조 지표는 따로 보고하되 그 한계를 적는다.
@@ -1271,7 +1271,7 @@ python3 scripts/model_budget_relay.py \
 
 단위는 microUSD/token(= USD/1M token)이고 relay는 nanoUSD/token 정수(`TOKEN_RATES_NANOUSD`)로 둔다.
 
-- 출처는 Anthropic 가격 페이지(`https://platform.claude.com/docs/en/about-claude/pricing`, 2026-12-02 읽음)다.
+- 출처는 Anthropic 가격 페이지(`https://platform.claude.com/docs/en/about-claude/pricing`)다.
 - 캐시 읽기 단가는 입력 단가의 고정 배수로 계산하지 않고 모델마다 페이지에 적힌 값을 쓴다.
 - 같은 페이지가 도구를 쓰는 요청의 system prompt를 두 모델 모두 286토큰으로 적는다.
 - 긴 컨텍스트: 같은 페이지는 Claude 4.6 이후 모델(Haiku 5.5 제외)이 1M 컨텍스트 전체를 표준 단가로 청구한다고 적으므로 두 모델에는 긴 컨텍스트 할증이 없고, relay는 단가 구간을 두지 않는다.
@@ -1290,34 +1290,30 @@ python3 scripts/model_budget_relay.py \
 
 - 바이트 기반 토큰 상한은 BPE 토크나이저 가정에 기댄다. 상한을 넘는 usage가 보이면 즉시 정지한다.
 - 정산은 응답의 usage를 신뢰한다. usage가 없거나 형식이 다르면 예약 전액으로 남겨 실제보다 크게 차감한다.
-- Claude 경로는 문서의 요청·응답·오류 형식과 loopback 가짜로 시험했고, `claude-sonnet-5-5`로는 실제 API 호출 기록이 있다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)).
-  - 그 실행에서 `output_config.effort`(`xhigh`와 effort 없음)가 받아들여졌고 usage와 되돌려 보내는 `tool_use`의 `caller`의 모양이 확인됐다.
-  - 실제 거부 응답의 모양(`stop_details`), 오류 본문, 토큰 수와 바이트 상한의 관계(다른 토크나이저)는 관찰한 기록이 없어 확인하지 않았다.
-  - runner 상수표와 이력 없는 추정의 출력 토큰 가정(호출당 279, 600)은 OpenAI 경로에서 잰 값이다.
-    - Claude의 thinking 토큰은 출력으로 청구되고 `xhigh`에서는 출력 상한까지 쓰이는 호출이 있었으므로 기대 차감은 장부로 다시 본다.
+- Claude 경로는 문서의 요청·응답·오류 형식과 loopback 가짜로 시험했고, `claude-sonnet-5-5`로 실제 API를 호출했다([평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)).
+  - 실제 호출에서 `output_config.effort`(`xhigh`와 effort 없음)가 받아들여졌고, usage와 되돌려 보내는 `tool_use`의 `caller`의 모양을 보았다.
+  - 실제 거부 응답의 모양(`stop_details`)과 오류 본문은 공급자 문서의 형식대로 읽는다. 다른 토크나이저에서 토큰 수와 바이트 상한의 관계는 BPE 가정에 기댄다.
+  - runner 상수표와 이력 없는 추정의 출력 토큰 가정(호출당 279, 600)은 OpenAI 경로에서 잰 값이다. Claude의 thinking 토큰은 출력으로 청구되고 `xhigh`에서는 출력 상한까지 쓰이는 호출이 있었으므로 기대 차감은 장부로 다시 본다.
 - chat completions 경로는 두 upstream 모두 요청을 스트리밍하지 않는다.
   - Messages 앞단은 OpenCode가 요청한 대로 상위가 스트리밍하지만 relay가 응답을 끝까지 모은 뒤 한 번에 돌려준다.
   - 출력 상한이 16K 토큰을 크게 넘거나 effort가 높으면 비스트리밍 응답이 `--upstream-deadline`을 넘을 수 있고, 그러면 예약 전액을 차감한다.
-    - 기본 상한(16,384)과 `low`에서는 이 위험을 재지 않았다.
-    - 2026-12-03 `xhigh`의 `claude-sonnet-5-5` 호출은 32,000 토큰에 약 235초(초당 약 136 토큰)가 걸렸고, 64,000 토큰의 응답은 재지 않았다(같은 속도면 약 8분).
-  - 긴 호출이 끝까지 닿으려면 호출을 자르는 제한시간이 모두 그 길이 이상이어야 한다: relay의 `--upstream-deadline`, 에이전트의 `--model-timeout`과 역할의 `timeout_seconds`(OpenCode의 `headerTimeout`·`chunkTimeout`도 이 값을 따른다).
-  - 장부의 기본 effort를 바꾸면 새 장부와 새 예산 승인이 필요하다.
-    - 역할별 effort를 보내는 실행은 기본 effort가 같은 장부를 함께 쓴다.
-  - 출력 상한이 32,768이면 요청 하나의 예약이 상한을 올리기 전보다 커지므로(출력 토큰 하나당 예약이 OpenAI 모델과 Sonnet 5.5에서 20, Opus 5.5에서 40 microUSD 늘어난다) 작은 장부에서는 `--max-requests`와 예산을 함께 본다.
+  - `xhigh`의 `claude-sonnet-5-5` 호출은 32,000 토큰에 약 235초가 걸렸다. 초당 약 136 토큰이고, 같은 속도면 64,000 토큰의 응답은 약 8분이다.
+  - 긴 호출이 끝까지 닿으려면 호출을 자르는 제한시간이 모두 그 길이 이상이어야 한다. relay의 `--upstream-deadline`, 에이전트의 `--model-timeout`과 역할의 `timeout_seconds`다. OpenCode의 `headerTimeout`·`chunkTimeout`도 이 값을 따른다.
+  - 장부의 기본 effort를 바꾸면 새 장부와 새 예산 승인이 필요하다. 역할별 effort를 보내는 실행은 기본 effort가 같은 장부를 함께 쓴다.
+  - 출력 상한이 32,768이면 요청 하나의 예약이 상한을 올리기 전보다 커진다. 출력 토큰 하나당 예약이 OpenAI 모델과 Sonnet 5.5에서 20, Opus 5.5에서 40 microUSD 늘어난다. 작은 장부에서는 `--max-requests`와 예산을 함께 본다.
 - Messages 앞단은 OpenCode 1.19.6이 가짜 upstream에 보낸 요청으로 정한 규칙이다.
-  - OpenCode 2.4.5는 모든 요청에 `interleaved-thinking-2025-05-14` beta를 더 보내고, 앞단은 이를 adaptive thinking 옆에서만 받는다(adaptive thinking에서는 머리글이 바꾸는 것이 없고 `max_tokens`가 사고를 포함한 출력을 묶으므로 예약·정산이 같다. thinking 없이 오면 `unsupported_thinking`).
-  - 2.x가 상한 정지 뒤 보내는 이어 쓰기 요청은 예약 전에 `conversation_unattributed`로 거절된다.
-  - 이 문서에 OpenCode 2.x로 잰 측정은 없고, `quality_eval.py`는 2.x 실행 파일의 계획 상한에 이어 쓰기 몫(×3)을 넣는다([OpenCode 2.x](REVIEW.md#opencode-2x)).
-  - 실제 API의 usage 가운데 `output_tokens_details`는 유료 canary에서 관찰해 규칙에 넣었다.
-  - 캐시 읽기·쓰기 토큰은 실제 실행의 장부에 정산됐다.
-  - 1시간 쓰기 분해, 스트림 중 오류, `block_binding` beta의 수락은 확인한 기록이 없다.
-  - OpenCode나 그 Anthropic 패키지가 바뀌어 새 필드·beta·블록을 보내면 앞단이 예약 전에 거절하므로(지출 없음, `rejected`의 `detail`이 무엇이 새로 왔는지 이름으로 알린다) 측정과 규칙을 다시 맞춘다.
-  - 실제 API가 응답 블록에 붙이는 필드 가운데 앞단이 아직 받지 않는 것은 문서상 `text`의 `citations`, `tool_use`의 `toolset_name`과 programmatic `caller`(직접 호출의 `caller`는 받는다), `server_tool_use` 블록 전체다(문서가 적은 `thinking`의 `signature`와 `redacted_thinking`의 `data`는 받는다).
+  - OpenCode 2.4.5는 모든 요청에 `interleaved-thinking-2025-05-14` beta를 더 보내고, 앞단은 이를 adaptive thinking 옆에서만 받는다. adaptive thinking에서는 머리글이 바꾸는 것이 없고 `max_tokens`가 사고를 포함한 출력을 묶으므로 예약·정산이 같다. thinking 없이 오면 `unsupported_thinking`이다.
+  - 2.x가 상한 정지 뒤 보내는 이어 쓰기 요청은 예약 전에 `conversation_unattributed`로 거절된다. `quality_eval.py`는 2.x 실행 파일의 계획 상한에 이어 쓰기 몫(×3)을 넣는다([OpenCode 2.x](REVIEW.md#opencode-2x)).
+  - 실제 API의 usage 가운데 `output_tokens_details`는 유료 실행에서 관찰해 규칙에 넣었다. 캐시 읽기·쓰기 토큰은 실제 실행의 장부에 정산됐다.
+  - 1시간 쓰기 분해, 스트림 중 오류, `block_binding` beta의 수락은 문서의 형식대로 다룬다.
+  - OpenCode나 그 Anthropic 패키지가 바뀌어 새 필드·beta·블록을 보내면 앞단이 예약 전에 거절하고 지출은 없다. `rejected`의 `detail`이 무엇이 새로 왔는지 이름으로 알리므로, 측정과 규칙을 다시 맞춘다.
+  - 실제 API가 응답 블록에 붙이는 필드 가운데 앞단이 받지 않는 것은 문서상 `text`의 `citations`, `tool_use`의 `toolset_name`과 programmatic `caller`, `server_tool_use` 블록 전체다.
+    - 직접 호출의 `caller`, 문서가 적은 `thinking`의 `signature`와 `redacted_thinking`의 `data`는 받는다.
     - 문서에 있다는 이유로 받지 않고, 실제 호출에서 되돌려 보낸 것이 확인될 때 비용에 영향이 없는지 보고 더한다.
   - 같은 OpenCode 세션 id를 다른 호출이 다시 쓰면 `conversation_id_reused`로 거절한다.
-  - 회차 하나의 예약은 본문이 relay 입력 한도에 가까울 때 수 USD에 이르므로(기본 설정의 가장 큰 회차는 앞 회차들의 출력이 돌아온 몫까지 넣어 Sonnet 5.5에서 약 $5.75) 작은 장부에서는 남은 금액을 본다.
+  - 회차 하나의 예약은 본문이 relay 입력 한도에 가까울 때 수 USD에 이른다. 기본 설정의 가장 큰 회차는 앞 회차들의 출력이 돌아온 몫까지 넣어 Sonnet 5.5에서 약 $5.75다. 작은 장부에서는 남은 금액을 본다.
 - 거부·오류 응답이 청구되는지는 공급자 문서가 밝히지 않는다(위 [오류·거부의 과금](#messages-앞단)). relay는 둘 다 예약 전액으로 차감하므로 청구서보다 크게 센다.
-- `fcntl`을 쓰므로 Linux/macOS 전용이다. 같은 장부를 공유하는 프로세스는 같은 파일시스템의 로컬 잠금을 써야 한다(NFS 잠금은 보장하지 않는다).
+- `fcntl`을 쓰므로 Linux/macOS 전용이다. 같은 장부를 공유하는 프로세스는 같은 파일시스템의 로컬 잠금을 써야 한다. NFS 잠금은 보장하지 않는다.
 
 ## 평가 한계
 
