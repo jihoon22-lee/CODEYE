@@ -106,7 +106,7 @@ func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Rep
 		if r.Cleanup == "" {
 			r.Cleanup = executor.CleanupConfirmed
 		}
-		if r.Reason == "" || r.Reason == "model_timeout" || r.Reason == opencode.ReasonAnswerEmpty || (r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier) {
+		if r.Reason == "" || r.Reason == "model_timeout" || r.Reason == opencode.ReasonAnswerEmpty || r.Reason == opencode.ReasonStepOutputCap || (r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier) {
 			r.Model, r.Version, r.RequestDigest = "fake/session", "2.4.5", domain.Digest([]byte(m.Text))
 		}
 		return r
@@ -141,7 +141,7 @@ func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Rep
 	if r.Cleanup == "" {
 		r.Cleanup = executor.CleanupConfirmed
 	}
-	if r.Reason == "" || r.Reason == "model_timeout" || r.Reason == opencode.ReasonAnswerEmpty || (r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier) {
+	if r.Reason == "" || r.Reason == "model_timeout" || r.Reason == opencode.ReasonAnswerEmpty || r.Reason == opencode.ReasonStepOutputCap || (r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier) {
 		r.Model, r.Version, r.RequestDigest = "fake/session", "2.4.5", domain.Digest([]byte(m.Text))
 	}
 	return r

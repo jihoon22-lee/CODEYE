@@ -48,6 +48,7 @@ var jobFields = map[string]string{
 	"ToolSettings":             "kept",
 	"ToolOptions":              "kept",
 	"LimitStops":               "kept",
+	"SessionCapStops":          "kept",
 }
 
 // jobInputs is the job without its per-attempt and per-claim fields

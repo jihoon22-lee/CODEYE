@@ -1,0 +1,218 @@
+package opencode
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+)
+
+// TC-1610: the session roles take effort and output_tokens with the bounds
+// of the other roles; a model, a time limit or a switch of direct reading
+// on a session role is refused with a rule that names the setting, and so
+// is a cap out of range.
+func TestSessionRoleSettings(t *testing.T) {
+	for _, role := range []string{SessionRoleReview, SessionRoleRecheck} {
+		if !SettingRole(role) {
+			t.Fatalf("%s is not a setting role", role)
+		}
+		if err := ValidRoleSettings("", map[string]RoleSetting{role: {Effort: "low", OutputTokens: MinOutputTokens}}); err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		if err := ValidRoleSettings("", map[string]RoleSetting{role: {OutputTokens: MaxRoleOutputTokens}}); err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		on := true
+		for field, r := range map[string]RoleSetting{
+			"model":           {Model: "claude-sonnet-5-5"},
+			"timeout_seconds": {TimeoutSeconds: 600},
+			"explore":         {Explore: &on},
+			"output_tokens":   {OutputTokens: MinOutputTokens - 1},
+			"effort":          {Effort: "huge"},
+		} {
+			err := ValidRoleSettings("", map[string]RoleSetting{role: r})
+			var se *SettingsError
+			if !errors.As(err, &se) || se.Role != role || se.Field != field {
+				t.Errorf("%s.%s: %v", role, field, err)
+			}
+			if field == "model" || field == "timeout_seconds" {
+				if !strings.Contains(err.Error(), "session roles") {
+					t.Errorf("%s.%s: the rule does not say why: %v", role, field, err)
+				}
+			}
+		}
+	}
+	// The live probe stays outside the settings.
+	if err := ValidRoleSettings("", map[string]RoleSetting{"probe": {Effort: "low"}}); err == nil {
+		t.Fatal("probe accepted")
+	}
+}
+
+// sessionSpec sends one message of role through cfg and returns the model
+// process's spec and the reply.
+func sessionSpec(t *testing.T, cfg Config, role string) (executor.Spec, Reply) {
+	t.Helper()
+	var got executor.Spec
+	runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		got = s
+		return successful(strings.Join(answerLines("답"), ""))
+	})
+	s := stepSession(t, cfg, t.TempDir(), role, runner)
+	return got, s.Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
+}
+
+// TC-1611: a session-role call sends its role's effort (else the model's)
+// and declares its role's output cap as the model entry's output limit,
+// and the reply names the cap. Without output_tokens for the role nothing
+// is declared, also for a Claude model at effort xhigh, whose review roles
+// get the high-effort cap: the call is the same as before the setting. A
+// provider kind that cannot carry the cap runs without it and says so.
+func TestSessionRoleCapAndEffortReachTheCall(t *testing.T) {
+	base := keyConfig(t)
+	plain, plainReply := sessionSpec(t, base, SessionRoleRecheck)
+	if plain.OpenCodeProvider == nil || plain.OpenCodeProvider.OutputTokens != 0 || plain.OpenCodeProvider.Effort != "" || plainReply.OutputCap != 0 {
+		t.Fatalf("no setting: %+v %+v", plain.OpenCodeProvider, plainReply)
+	}
+	// Another role's settings and the model-wide effort leave the session
+	// call's cap alone; xhigh on Claude declares nothing for a session role.
+	other := base
+	other.Effort = "xhigh"
+	other.Roles = map[string]RoleSetting{"investigate": {OutputTokens: 48000}}
+	spec, reply := sessionSpec(t, other, SessionRoleRecheck)
+	if spec.OpenCodeProvider.OutputTokens != 0 || spec.OpenCodeProvider.Effort != "xhigh" || reply.OutputCap != 0 || reply.Effort != "xhigh" {
+		t.Fatalf("model-wide xhigh: %+v %+v", spec.OpenCodeProvider, reply)
+	}
+	withoutEffort := *spec.OpenCodeProvider
+	withoutEffort.Effort = ""
+	if !reflect.DeepEqual(plain.Args, spec.Args) ||
+		executor.ManagedServerProfile(base.Model, plain.OpenCodeProvider, time.Minute, true) != executor.ManagedServerProfile(base.Model, &withoutEffort, time.Minute, true) {
+		t.Fatal("a session call without a role cap changed")
+	}
+	for _, role := range []string{SessionRoleReview, SessionRoleRecheck} {
+		set := base
+		set.Effort = "medium"
+		set.Roles = map[string]RoleSetting{role: {Effort: "low", OutputTokens: 2000}}
+		spec, reply := sessionSpec(t, set, role)
+		p := spec.OpenCodeProvider
+		if p.OutputTokens != 2000 || p.Effort != "low" || reply.OutputCap != 2000 || reply.Effort != "low" || reply.SettingNotApplied {
+			t.Fatalf("%s: provider %+v reply %+v", role, p, reply)
+		}
+		if profile := executor.ManagedServerProfile(set.Model, p, time.Minute, true); !strings.Contains(profile, `"output":2000`) {
+			t.Fatalf("%s: the profile declares no cap", role)
+		}
+		// The other session role keeps the model's own limit.
+		otherRole := SessionRoleRecheck
+		if role == otherRole {
+			otherRole = SessionRoleReview
+		}
+		if spec, _ := sessionSpec(t, set, otherRole); spec.OpenCodeProvider.OutputTokens != 0 || spec.OpenCodeProvider.Effort != "medium" {
+			t.Fatalf("%s set, %s: %+v", role, otherRole, spec.OpenCodeProvider)
+		}
+	}
+	// OpenCode 2.x sends OpenAI no cap: recorded as not applied.
+	openai := Config{Executable: base.Executable, Model: "openai/gpt-6.2-sol", Timeout: time.Minute, CredentialFile: writeCredential(t, t.TempDir(),
+		`{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789"}`, 0o600), Roles: map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}}
+	if _, reply := sessionSpec(t, openai, SessionRoleRecheck); reply.OutputCap != 0 || !reply.SettingNotApplied || reply.Reason != "" {
+		t.Fatalf("openai: %+v", reply)
+	}
+}
+
+// capLines is a message whose step the provider stopped at its output cap
+// with reasoning only; on 2.x OpenCode then asks to go on twice and ends
+// with its output-limit error when those are cut too.
+func capLines(continuations bool) []string {
+	capped := []string{sessionLine("step_start", nil), sessionLine("reasoning", map[string]any{"text": "..."}),
+		sessionLine("step_finish", map[string]any{"reason": "length", "tokens": map[string]int{"input": 50, "output": 2000}})}
+	if !continuations {
+		return capped
+	}
+	out := append(append(append([]string{}, capped...), capped...), capped...)
+	return append(out, `{"type":"error","sessionID":"ses_s","error":{"type":"output-limit","message":"Response still truncated after two output token limit continuations"}}`+"\n")
+}
+
+// TC-1612: a session message the provider stopped at its output cap ends
+// with model_step_output_cap, whether OpenCode's own continuations answered
+// (exit 0) or ended with its output-limit error (exit 1): not the empty
+// answer, not the step limit, not a provider failure (no detail, no hold).
+// The reply keeps the session, the billed tokens of every capped step and
+// the declared cap; a review request still ends model_output_incomplete.
+func TestSessionCapStopHasItsOwnReason(t *testing.T) {
+	if record.StepOutputCapOutcome != ReasonStepOutputCap {
+		t.Fatal("record and adapter name the cap stop differently")
+	}
+	cfg := keyConfig(t)
+	cfg.Roles = map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}
+	for _, tc := range []struct {
+		name   string
+		stdout string
+		exit   int
+		output int64
+	}{
+		{"continuation answered", strings.Join(append(capLines(false), answerLines("답")...), ""), 0, 2002},
+		{"continuations cut too", strings.Join(capLines(true), ""), 1, 6000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scratch := t.TempDir()
+			runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+				if reflect.DeepEqual(s.Args, []string{"--version"}) {
+					return successful("opencode v2.4.5\n")
+				}
+				code := tc.exit
+				return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(tc.stdout)}}
+			})
+			got := stepSession(t, cfg, scratch, SessionRoleRecheck, runner).Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
+			if got.Reason != ReasonStepOutputCap || !got.OutputCapReached || !got.CapStopped() || got.OutputCap != 2000 || got.Text != "" ||
+				got.Provider != nil || got.SessionID != "ses_s" || got.Usage == nil || got.Usage.Output != tc.output || got.Cleanup != executor.CleanupConfirmed {
+				t.Fatalf("%+v usage %+v", got, got.Usage)
+			}
+			if ProviderReason(got.Reason) || TransientFailure(got) {
+				t.Fatal("a cap stop read as a provider failure")
+			}
+			if _, held := heldReason(scratch, cfg.Model, time.Now()); held {
+				t.Fatal("a cap stop held the provider")
+			}
+		})
+	}
+}
+
+// TC-1613: a session-role call the provider stopped at its output cap
+// neither strikes toward the step-limit hold nor clears the strikes before
+// it; the hold and its count are otherwise as before.
+func TestCapStopLeavesTheStepStrikes(t *testing.T) {
+	cfg := keyConfig(t)
+	scratch := t.TempDir()
+	for range stepStrikes - 1 {
+		strikeStep(scratch, cfg.Model)
+	}
+	capped := &pacedRunner{lines: capLines(false), answer: true}
+	for range 3 {
+		got := stepSession(t, cfg, scratch, SessionRoleReview, capped).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
+		if got.Reason != ReasonStepOutputCap || !got.StepDone || got.StepEarlier {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if n := countStrikes(scratch, stepBase(cfg.Model)); n != stepStrikes-1 {
+		t.Fatalf("%d strikes after cap stops, want %d", n, stepStrikes-1)
+	}
+	if stepHeld(scratch, cfg.Model) {
+		t.Fatal("cap stops held the model")
+	}
+	// The next step cut still completes the four in a row.
+	strikeStep(scratch, cfg.Model)
+	if !stepHeld(scratch, cfg.Model) {
+		t.Fatal("no hold after four strikes around cap stops")
+	}
+	// A held attempt sends no session-role call, a capped one neither.
+	got := stepSession(t, cfg, scratch, SessionRoleRecheck, capped).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
+	if got.Reason != ReasonStepTimeout || !got.StepEarlier {
+		t.Fatalf("%+v", got)
+	}
+}

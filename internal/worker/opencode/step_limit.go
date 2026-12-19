@@ -31,6 +31,13 @@ const (
 	// step limit, or (Reply.StepEarlier) not sent because the attempt holds
 	// the model for steps that never end.
 	ReasonStepTimeout = "model_step_timeout"
+	// ReasonStepOutputCap: a session message the provider stopped at its
+	// output cap (finish reason length; on 2.x after OpenCode's own two
+	// continuations, or with a step that ended so before a continuation
+	// answered). Its text, if any, is no answer. Unlike the step limit the
+	// process ended by itself, and a fresh try may not end the same way
+	// (A196).
+	ReasonStepOutputCap = "model_step_output_cap"
 	// stepStrikes is how many session-role calls in a row of one attempt,
 	// cut by the step limit before finishing any step, hold the model for
 	// the rest of the attempt.
@@ -171,10 +178,13 @@ func clearStepStrikes(scratch, model string) {
 }
 
 // noteStep updates the attempt's strikes after a session-role call that ran
-// with confirmed cleanup.
+// with confirmed cleanup. A call the provider stopped at its output cap
+// finished its steps only because the cap ended them: it neither strikes
+// nor clears the strikes (A196).
 func noteStep(scratch, model string, reply Reply) {
 	switch {
 	case reply.StepEarlier || reply.Cleanup != executor.CleanupConfirmed:
+	case reply.CapStopped():
 	case reply.StepDone:
 		clearStepStrikes(scratch, model)
 	case reply.Reason == ReasonStepTimeout:

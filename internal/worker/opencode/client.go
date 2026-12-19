@@ -325,7 +325,8 @@ type Reply struct {
 	// OutputCap is the output cap the call declared (0: none declared, the
 	// provider's own). OutputCapReached: the provider stopped the answer at
 	// its output cap (finish reason length); Reason is then
-	// model_output_incomplete (LimOutputCapReached).
+	// model_output_incomplete for a review request and ReasonStepOutputCap
+	// for a session message (LimOutputCapReached, CapStopped).
 	OutputCap        int
 	OutputCapReached bool
 	// CopyUnused: the call ran the configured executable, not the service's
@@ -1020,7 +1021,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		}
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
-			reply.Reason = "model_output_incomplete"
+			reply.Reason = capStopReason(st)
 			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
 		}
 		return
@@ -1044,8 +1045,11 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		reply.providerRepeated = watch.repeated()
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
-			reply.Reason = "model_output_incomplete"
-			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
+			reply.Reason = ReasonStepOutputCap
+			// The reading stopped at the capped step: the usage is that of
+			// every step the output finished, OpenCode's continuations
+			// included.
+			_, reply.Usage = stepsSeen(run.Stdout.Data, 0)
 		}
 		return
 	}
@@ -1098,11 +1102,22 @@ func capStopUsage(stdout []byte, had *Usage) *Usage {
 	return usage
 }
 
-// CapStopped reports whether the call ended model_output_incomplete because
-// the provider stopped it at its output cap: the mark belongs to that outcome
+// capStopReason is the reason of a call the provider stopped at its output
+// cap: model_output_incomplete for a review request, ReasonStepOutputCap for
+// a session message (st set).
+func capStopReason(st *sessionTurn) string {
+	if st != nil {
+		return ReasonStepOutputCap
+	}
+	return "model_output_incomplete"
+}
+
+// CapStopped reports whether the call ended because the provider stopped it
+// at its output cap: a review request with model_output_incomplete, a
+// session message with ReasonStepOutputCap. The mark belongs to that outcome
 // only, whatever else later changed the reason.
 func (r Reply) CapStopped() bool {
-	return r.OutputCapReached && r.Reason == "model_output_incomplete"
+	return r.OutputCapReached && (r.Reason == "model_output_incomplete" || r.Reason == ReasonStepOutputCap)
 }
 
 // finishIncomplete is the reason of a reply step that ended other than

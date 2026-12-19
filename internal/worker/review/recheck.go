@@ -318,9 +318,9 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 	cleanup := executor.CleanupConfirmed
 	for n := 1; n <= record.RecheckRuns; n++ {
 		var run recheckRun
-		for try := 1; try <= 2; try++ {
+		for try := 1; ; try++ {
 			run = s.recheckRun(sc, src, texts, n)
-			if try == 2 {
+			if try > 1 {
 				run.rec.Retried = true
 				s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecheckRunRetried)
 			}
@@ -333,7 +333,7 @@ func (s *roleStage) recheckTask(slot string) analysis.TaskResult {
 			if run.cleanup == executor.CleanupUncertain {
 				cleanup = executor.CleanupUncertain
 			}
-			if run.class != failureTransient || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
+			if !retryRun(run.class, try) || cleanup != executor.CleanupConfirmed || s.ctx.Err() != nil {
 				break
 			}
 		}
@@ -393,7 +393,10 @@ type recheckRun struct {
 // failureClass says what a failed run allows next. A transient failure (a
 // provider failure opencode.TransientFailure admits: a rate limit, a time
 // limit, the step limit, a provider that failed on its side) is tried once
-// more. A repeating one (repeatingFailure: the settings, the credentials, the
+// more. A run whose message the provider stopped at its output cap
+// (opencode.ReasonStepOutputCap) is tried again up to
+// record.RecheckCapTries tries in all: the cap ends a runaway step in about
+// a minute, and a fresh try may not run away again (A196). A repeating one (repeatingFailure: the settings, the credentials, the
 // instructions, a session that could not be opened, or a call the attempt's
 // step-limit hold kept from being sent) would fail run 2 the same way, so
 // run 2 is not started. Any other failure is the model's behaviour (no questions,
@@ -405,7 +408,23 @@ const (
 	failureModel failureClass = iota
 	failureTransient
 	failureRepeating
+	failureCapped
 )
+
+// retryRun reports whether a run whose try ended with class is tried again:
+// a transient failure after the first try only, an output cap stop until
+// the run has had record.RecheckCapTries tries. Both are one more run of
+// the same messages within the recheck's bounds (each message keeps its
+// time limit; the wall time is checked when a slot starts).
+func retryRun(class failureClass, try int) bool {
+	switch class {
+	case failureTransient:
+		return try < 2
+	case failureCapped:
+		return try < record.RecheckCapTries
+	}
+	return false
+}
 
 // repeatingFailure reports a failure code run 2 would end with again.
 func repeatingFailure(reply opencode.Reply, code string) bool {
@@ -441,6 +460,8 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		out.rec.Outcome, out.rec.Answered, out.rec.Failure = record.RunFailed, "", code
 		switch {
 		case code == "cancelled" || code == "recovery_required":
+		case reply.Reason == opencode.ReasonStepOutputCap:
+			out.class = failureCapped
 		case opencode.TransientFailure(reply):
 			out.class = failureTransient
 		case repeatingFailure(reply, code):
@@ -449,7 +470,7 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		return out
 	}
 	send := func(sess ReviewSession, m opencode.Message, step string) opencode.Reply {
-		r := sess.Send(s.ctx, m)
+		r := s.sessionReply(sess.Send(s.ctx, m))
 		s.noteStopped(r)
 		out.calls = append(out.calls, s.sessionCall(r, record.StageRecheck, step, n, len(m.Text)))
 		if r.Cleanup == executor.CleanupUncertain {
@@ -721,7 +742,7 @@ func (s *roleStage) refutingEvidence(run *record.RecheckRun) []record.Excerpt {
 // sessionCall is the record of one message of a session or recheck.
 func (s *roleStage) sessionCall(r opencode.Reply, role, step string, run, sent int) record.Call {
 	s.rec.Limitations = noteVersion(s.rec.Limitations, r)
-	call := record.Call{Role: role, Model: r.Model, Effort: r.Effort, Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
+	call := record.Call{Role: role, Model: r.Model, Effort: r.Effort, OutputCap: outputCapReached(r), Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 		PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: r.RequestDigest, Usage: usage(r.Usage),
 		Outcome: callAccepted, OutputErrors: []string{}, SessionStep: step, Run: run}
 	if r.RequestDigest != "" {

@@ -15,7 +15,8 @@ import (
 // role (agent.model.roles, codeye agent --model-roles;
 // docs/REVIEW.md#역할별-모델-설정). A zero field keeps the model-wide value:
 // the model, the model-wide effort, the review budget's output cap and the
-// call time limit.
+// call time limit. The session roles (session, recheck) take Effort and
+// OutputTokens only.
 type RoleSetting struct {
 	// Effort is the reasoning effort of the role's calls (domain.ModelEfforts).
 	Effort string `json:"effort,omitempty"`
@@ -39,8 +40,10 @@ type RoleSetting struct {
 func ExploreRole(role string) bool { return role == "investigate" || role == "verify" }
 
 // SettingRole reports a role a setting may name: a model role of the review
-// instruction pack (not the live probe).
-func SettingRole(role string) bool { return role != "probe" && ReviewRole(role) }
+// instruction pack (not the live probe), or a session role of the direct
+// review path (SessionRole), whose settings are effort and output_tokens
+// only (A196).
+func SettingRole(role string) bool { return role != "probe" && (ReviewRole(role) || SessionRole(role)) }
 
 // LimSettingNotApplied marks records with a call whose effort or output cap
 // was set but cannot be carried to the model's provider kind
@@ -174,6 +177,14 @@ func ValidRoleSettings(effort string, roles map[string]RoleSetting) error {
 			return bad("timeout_seconds", "must be 1..%d (0 = the model's)", int(MaxTimeout/time.Second))
 		case r.Explore != nil && !ExploreRole(role):
 			return bad("explore", "is only for the roles investigate and verify")
+		case r.Model != "" && SessionRole(role):
+			// The review path's choice and both holds of an attempt are the
+			// model's: a session role uses the model itself.
+			return bad("model", "is not for the session roles session and recheck: their messages use the model itself (effort and output_tokens only)")
+		case r.TimeoutSeconds != 0 && SessionRole(role):
+			// Every session message carries its own time limit, which
+			// replaces the role's call limit.
+			return bad("timeout_seconds", "is not for the session roles session and recheck: each session message has its own time limit (effort and output_tokens only)")
 		}
 	}
 	return nil
@@ -369,7 +380,9 @@ func (cfg Config) forRole(role string) (Config, string, int) {
 		return cfg, effort, 0
 	}
 	outputCap := r.OutputTokens
-	if outputCap == 0 && HighEffort(effort) && ClaudeModel(cfg.Model) && cfg.HighEffortKind() {
+	// A session role declares only the cap its setting names: without one
+	// its messages keep the model's own limit (A196).
+	if outputCap == 0 && !SessionRole(role) && HighEffort(effort) && ClaudeModel(cfg.Model) && cfg.HighEffortKind() {
 		if output, _ := cfg.relayLimits(); cfg.RelayFile == "" || output < HighEffortOutputTokens {
 			outputCap = HighEffortOutputTokens
 		}
