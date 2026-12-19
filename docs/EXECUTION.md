@@ -527,7 +527,9 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - 워커는 handler에게 감싼 runner를 넘긴다. 이 runner는 매 호출 전에 intent `task_exec_started`를 journal에 남긴다.
 - `ProtectedRoots`에 snapshot과 승인 원본 root를 덧붙인다(덮어쓰지 않는다). `TempParent`, `TaskID`, `AttemptEpoch`, `OnStarted`를 설정한다. `TempParent`는 hello의 `test_temp_root`와 같을 때만 그대로 둔다.
 - 결과는 모두 워커가 직접 기록한다. 정리 상태와 "종료했는가" 판정은 이 기록에서 나오며 handler가 주장할 수 없다.
-- handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`로 낮춘다.
+- handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`(`handler_error`)로 낮춘다.
+  - 예외는 하나다. handler가 자기 호출이 한도로 직접 끝낸 프로세스를 결과에 프로세스 식별자(PID와 시작 시각)로 적고(`TaskResult.StoppedAtLimit`) 결과 판단에 넣은 경우다. 그 실행이 `cancelled`나 `timed_out`이고, 정리가 확인됐고, stdout이 잘리거나 불완전하지 않으면 성공의 근거로 받는다. 결과 manifest의 그 실행에는 `stopped_at_limit: true`가 붙고, manifest 검증도 이 표시가 있는 실행만 성공한 작업에 허용한다.
+  - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 예전처럼 성공을 막는다. [결정 A195](DECISIONS.md)
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).
 
 ### attempt 결과

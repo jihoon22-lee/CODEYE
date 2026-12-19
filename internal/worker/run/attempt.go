@@ -682,7 +682,7 @@ func (w *worker) restoreWorkspace(a *attempt) workspaceRestore {
 }
 
 // verifyTaskResult never lets a handler claim success the recorded
-// executions do not support.
+// executions do not support (executionsSupportSuccess).
 func (w *worker) verifyTaskResult(a *attempt, key string, res analysis.TaskResult) (domain.TaskStatus, string) {
 	status, reason := res.Status, res.Reason
 	if !status.Terminal() || status == domain.TaskQueued || status == domain.TaskBlocked {
@@ -699,12 +699,27 @@ func (w *worker) verifyTaskResult(a *attempt, key string, res analysis.TaskResul
 	}
 	a.recMu.Lock()
 	defer a.recMu.Unlock()
-	for _, r := range a.recorded[key] {
-		if r.Status != executor.StatusExited || r.ExitCode == nil || r.Cleanup == executor.CleanupUncertain || r.Stdout.Incomplete || r.Stdout.Truncated {
-			return domain.TaskFailed, nodeproto.ReasonHandlerError
-		}
+	if !executionsSupportSuccess(a.recorded[key], res.StoppedAtLimit) {
+		return domain.TaskFailed, nodeproto.ReasonHandlerError
 	}
 	return domain.TaskSucceeded, ""
+}
+
+// executionsSupportSuccess reports whether a task's recorded executions
+// support a succeeded result: each one exited with an exit code, its
+// cleanup was not uncertain and its stdout is complete, or it is a process
+// the handler named as one its own call ended at a limit and accounted for
+// (analysis.LimitStopped: cancelled or timed out, cleanup confirmed,
+// stdout complete). A process ended any other way, or ended by a limit the
+// handler did not name, refuses the success (A195).
+func executionsSupportSuccess(recorded []executor.Result, stopped []executor.ProcessIdentity) bool {
+	for _, r := range recorded {
+		exited := r.Status == executor.StatusExited && r.ExitCode != nil && r.Cleanup != executor.CleanupUncertain && !r.Stdout.Incomplete && !r.Stdout.Truncated
+		if !exited && !analysis.LimitStopped(r, stopped) {
+			return false
+		}
+	}
+	return true
 }
 
 // journalRunner wraps the executor: it journals intent and process identity

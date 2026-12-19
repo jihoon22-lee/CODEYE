@@ -298,6 +298,12 @@ type roleStage struct {
 	lastChance bool
 	degraded   []string
 	repairable bool
+	// stopped are the model processes of a session or recheck task's
+	// messages that the call ended at a limit it applies
+	// (opencode.Reply.Stopped). Each one's message is a call of the task's
+	// record with the reason it ended; a task that succeeds names them in
+	// its result (analysis.TaskResult.StoppedAtLimit, A195).
+	stopped []executor.ProcessIdentity
 	// explorer is the screened snapshot of an exploring task (explore.go),
 	// nil otherwise; exploreText is the exploration instruction its
 	// requests carry and explored the ranges its calls' reads served, with

@@ -1,0 +1,175 @@
+//go:build linux
+
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
+)
+
+// limitHandler runs one process that exits, then one its own call ends at a
+// short limit (the call's context deadline, as a model call's time limit
+// does), and claims success. With account set it names the ended process in
+// StoppedAtLimit, as the review handler does for a session that ends
+// time_limit (A195).
+type limitHandler struct {
+	account bool
+	// script replaces the limited process's script ("sleep 300": the limit
+	// ends it).
+	script string
+}
+
+func (h *limitHandler) Info() analysis.HandlerInfo {
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+}
+
+func (h *limitHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
+	return []analysis.TaskSpec{{Key: "t.one", Required: true}}, nil
+}
+
+func (h *limitHandler) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, r executor.Runner) analysis.TaskResult {
+	spec := func(script string) executor.Spec {
+		return executor.Spec{Executable: "/bin/sh", Args: []string{"-c", script}, WorkspaceRoot: job.Snapshot.WorkspaceDir, Dir: job.Snapshot.WorkspaceDir,
+			Env: map[string]string{"PATH": "/usr/bin:/bin"}, Timeout: time.Minute}
+	}
+	first := r.Run(ctx, spec("echo ok"))
+	script := h.script
+	if script == "" {
+		script = "sleep 300"
+	}
+	limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	cut := r.Run(limited, spec(script))
+	cancel()
+	out := analysis.TaskResult{Status: domain.TaskSucceeded, Limitations: []string{"session_time_limit"}}
+	for i, res := range []executor.Result{first, cut} {
+		if ex, err := analysis.WriteExecution(filepath.Join(job.Scratch, task.Key+string(rune('a'+i))), "sh", res); err == nil {
+			out.Executions = append(out.Executions, ex)
+		}
+	}
+	if h.account {
+		out.StoppedAtLimit = []executor.ProcessIdentity{cut.Process}
+	}
+	return out
+}
+
+// runLimitJob runs h through the worker with runner (nil: the executor) and
+// returns the completion and the decoded result manifest.
+func runLimitJob(t *testing.T, h analysis.Handler, runner executor.Runner) (*workerproto.Complete, analysis.ResultManifest) {
+	t.Helper()
+	e := newEnv(t)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		code := Main(context.Background(), Config{In: inR, Out: outW, Runner: runner,
+			Handlers: func(context.Context, *workerproto.Hello, executor.Runner) ([]analysis.Handler, []string, error) {
+				return []analysis.Handler{h}, nil, nil
+			}})
+		outW.Close()
+		done <- code
+	}()
+	defer func() {
+		inW.Close()
+		<-done
+	}()
+	fa := &fakeAgent{t: t, started: make(chan *workerproto.ProcessStarted, 8), complete: make(chan *workerproto.Complete, 1), ready: make(chan *workerproto.Ready, 1),
+		artifacts: map[string][]byte{}, roles: map[string]string{}, media: map[string]string{}, serverIDs: map[string]string{}}
+	fa.conn = workerproto.NewConn(outR, inW)
+	fa.conn.Start()
+	go fa.loop()
+	fa.hello(e)
+	if err := fa.conn.Send(localJob(e)); err != nil {
+		t.Fatal(err)
+	}
+	c := waitComplete(t, fa)
+	if c.ResultManifestClientArtifact == nil {
+		t.Fatalf("complete %+v", c)
+	}
+	fa.mu.Lock()
+	raw := fa.artifacts[*c.ResultManifestClientArtifact]
+	fa.mu.Unlock()
+	var m analysis.ResultManifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("manifest invalid: %v\n%s", err, raw)
+	}
+	if len(m.Tasks) != 1 {
+		t.Fatalf("manifest %s", raw)
+	}
+	return c, m
+}
+
+// TC-1605: a task whose handler names, in StoppedAtLimit, the process its
+// own call ended at a limit stays succeeded at the worker: the real process
+// was ended by the call's deadline (cancelled, cleanup confirmed), the
+// manifest lists it with stopped_at_limit, keeps the task's limitation and
+// validates. Without the handler naming it the same run fails with
+// handler_error (TC-1606).
+func TestLimitStoppedProcessKeepsTaskSucceeded(t *testing.T) {
+	c, m := runLimitJob(t, &limitHandler{account: true}, nil)
+	task := m.Tasks[0]
+	if c.Outcome != "succeeded" || task.Status != domain.TaskSucceeded || task.Reason != nil || len(task.Executions) != 2 {
+		t.Fatalf("complete %+v task %+v", c, task)
+	}
+	ok, cut := task.Executions[0], task.Executions[1]
+	if ok.Status != executor.StatusExited || ok.StoppedAtLimit {
+		t.Fatalf("exited execution %+v", ok)
+	}
+	if cut.Status != executor.StatusCancelled || cut.Reason != "context_deadline" || cut.Cleanup != executor.CleanupConfirmed || !cut.StoppedAtLimit {
+		t.Fatalf("limited execution %+v", cut)
+	}
+	if len(task.Limitations) != 1 || task.Limitations[0] != "session_time_limit" {
+		t.Fatalf("limitations %v", task.Limitations)
+	}
+}
+
+// TC-1606: the same run fails with handler_error when the handler does not
+// name the ended process, and when it names a process that ended some other
+// way (killed by a signal, not by the call's limit); neither execution is
+// marked stopped_at_limit.
+func TestUnaccountedStopFailsTask(t *testing.T) {
+	for name, h := range map[string]*limitHandler{
+		"not named":       {account: false},
+		"ended otherwise": {account: true, script: "kill -9 $$"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, m := runLimitJob(t, h, nil)
+			task := m.Tasks[0]
+			if c.Outcome != "failed" || task.Status != domain.TaskFailed || task.Reason == nil || *task.Reason != "handler_error" {
+				t.Fatalf("complete %+v task %+v", c, task)
+			}
+			for _, ex := range task.Executions {
+				if ex.StoppedAtLimit {
+					t.Fatalf("execution marked %+v", ex)
+				}
+			}
+		})
+	}
+}
+
+// TC-1607: a named process whose cleanup was not confirmed never lets the
+// task succeed: the worker refuses the success and the attempt ends
+// uncertain.
+func TestLimitStoppedProcessWithUncertainCleanupFails(t *testing.T) {
+	c, m := runLimitJob(t, &limitHandler{account: true}, uncertainRunner{note: "escaped_descendant_alive"})
+	task := m.Tasks[0]
+	if c.CleanupState != "uncertain" || task.Status == domain.TaskSucceeded {
+		t.Fatalf("complete %+v task %+v", c, task)
+	}
+	for _, ex := range task.Executions {
+		if ex.StoppedAtLimit {
+			t.Fatalf("execution marked %+v", ex)
+		}
+	}
+}
