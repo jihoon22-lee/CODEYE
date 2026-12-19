@@ -519,64 +519,117 @@
 
 ## 여러 노드와 운영 수용
 
-**A48 — 사람의 정리 확인으로 `recovery_required`를 끝낸다.** (기록 2026-11-20) REQ-021/022, NFR-003과 TC-246·TC-247에 대해 다음을 확정한다. A32 6과 A40의 열린 항목(정리를 확인하지 못한 실행의 복구)을 닫는다.
+**A48 — 사람의 정리 확인으로 `recovery_required`를 끝낸다.** (기록 2026-11-20) REQ-021/022, NFR-003과 TC-246·TC-247에 대해 다음을 확정한다. A32 6과 A40의 열린 항목(정리를 확인하지 못한 실행의 복구)을 닫는다. 확인 뒤 다시 실행하는 3은 작업을 모두 마친 run에 한해 A140이 바꿨다.
 
-1. **증거는 사람의 확인이다.** 노드가 정리를 확인하지 못한 attempt(노드 사망·철회·복원 fence, 확인할 수 없는 프로세스 그룹)는 시간이 지나도 깨끗한 것으로 바꾸지 않는다.
+1. **증거는 사람의 확인이다.** 노드가 정리를 확인하지 못한 attempt는 시간이 지나도 깨끗한 것으로 바꾸지 않는다. 노드 사망·철회·복원 fence, 확인할 수 없는 프로세스 그룹이 그런 경우다.
    - `POST /runs/{id}/recover`(본문 `{"cleanup_confirmed": true}`만 받는다)와 `codeye run recover --id RUN --confirm-cleanup`이 "그 attempt의 프로세스가 노드에 남지 않았다"는 확인을 받는다.
    - 확인이 없으면 API는 400, CLI는 종료 코드 2다.
    - 한 트랜잭션이 attempt를 `released`·`confirmed`로 두고 예약을 풀고 남은 task를 닫고 run을 `failed`로 바꾼다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`).
    - 같은 트랜잭션에 `run.recovery_confirmed` 감사 행을 쓴다. 누가 언제 확인했는지가 증거다.
-2. **누가 확인하나.** 그 프로젝트를 실행할 수 있는 사용자(재시도와 같은 권한)와 운영자 CLI다. 개인 모드 사용자가 직접 정리할 수 없으면 쓸 수 없는 제품이 되므로 관리자 전용으로 두지 않았다. 웹은 확인 상자를 체크해야 단추가 켜진다.
-3. **확인 뒤 다시 실행.** 확인 뒤 기존 재시도 규칙(A40)으로 다시 넣는다. 고정 snapshot을 heartbeat가 신선한 노드가 갖고 있으면 같은 run, 아니면 같은 요청의 새 run이다. 운영자 CLI는 요청자 대신 넣는다(감사 행위자 `system`). 요청자가 권한을 잃었으면 확인은 남고 run은 보통의 `failed`이며 출력이 `not_queued`와 사유를 적는다.
-4. **재시도의 snapshot 보유.** 재시도가 snapshot을 "가진 노드"로 세는 것은 철회되지 않고 heartbeat가 신선한(`NodeStaleAfter`) 노드뿐이다. 죽은 노드에 묶인 같은 run은 영원히 대기하기 때문이다. 노드가 고정 snapshot을 읽지 못하고 `snapshot_unavailable`로 끝내면 그 노드의 위치 기록을 지운다.
+2. **누가 확인하나.** 그 프로젝트를 실행할 수 있는 사용자(재시도와 같은 권한)와 운영자 CLI다.
+   - 개인 모드 사용자가 직접 정리할 수 없으면 쓸 수 없는 제품이 되므로 관리자 전용으로 두지 않았다.
+   - 웹은 확인 상자를 체크해야 단추가 켜진다.
+3. **확인 뒤 다시 실행.** 확인 뒤 기존 재시도 규칙(A40)으로 다시 넣는다.
+   - 고정 snapshot을 heartbeat가 신선한 노드가 갖고 있으면 같은 run, 아니면 같은 요청의 새 run이다.
+   - 운영자 CLI는 요청자 대신 넣는다(감사 행위자 `system`).
+   - 요청자가 권한을 잃었으면 확인은 남고 run은 보통의 `failed`이며 출력이 `not_queued`와 사유를 적는다.
+4. **재시도의 snapshot 보유.** 재시도가 snapshot을 "가진 노드"로 세는 것은 철회되지 않고 heartbeat가 신선한(`NodeStaleAfter`) 노드뿐이다.
+   - 죽은 노드에 묶인 같은 run은 영원히 대기하기 때문이다.
+   - 노드가 고정 snapshot을 읽지 못하고 `snapshot_unavailable`로 끝내면 그 노드의 위치 기록을 지운다.
 
-대안으로 일정 시간 뒤 자동 해제, 노드 재등록 때 자동 해제를 검토했다. 둘 다 확인되지 않은 정리를 깨끗하다고 간주해 같은 작업이 두 번 실행될 수 있어 채택하지 않았다. migration 0013이 감사 action을 더한다. [실행](EXECUTION.md#장애-처리) · [API](API.md#정리-확인)
+- 기각한 대안: 일정 시간 뒤 자동 해제, 노드 재등록 때 자동 해제. 둘 다 확인되지 않은 정리를 깨끗하다고 간주해 같은 작업이 두 번 실행될 수 있다.
+- migration 0013이 감사 action을 더한다.
+- 자세한 동작: [실행](EXECUTION.md#장애-처리) · [API](API.md#정리-확인)
 
-**A139 — 정리를 확인하지 못한 까닭을 닫힌 코드로 끝까지 싣고, `recovery_required` 화면은 원인을 둘로 나눠 말한다.** (기록 2026-12-12) REQ-021/022, NFR-005와 TC-1174~TC-1181에 대해 다음을 확정한다. 위 운영 실행에서 화면은 원인과 다르게 "분석하던 컴퓨터가 응답하지 않아"라고 말했고, 모든 단계가 끝났는데도 앞에서 스스로 실패한 단계를 "마지막 단계"로 적었다.
+**A139 — 정리를 확인하지 못한 까닭을 닫힌 코드로 끝까지 싣고, `recovery_required` 화면은 원인을 둘로 나눠 말한다.** (기록 2026-12-12) REQ-021/022, NFR-005와 TC-1174~TC-1181에 대해 다음을 확정한다.
 
-- 까닭은 자유 문장이 아니라 닫힌 코드 목록이다(`nodeproto.CleanupNoteCodes`: 실행기의 13개와 에이전트의 5개, [결과 상태](EXECUTION.md#결과-상태)). 실행기 → 워커의 `process_ended` → 에이전트 journal → 결과 manifest의 실행 기록 → 완료 요청(작업 키와 함께, 최대 32개) → `attempts.cleanup_notes`(migration 0025)·`attempt.finished` → run 화면 `recovery`·`codeye run status`로 간다.
-- 각 단계는 목록 밖의 코드를 버리고 그 때문에 기록·완료를 거절하지 않는다. 거절하면 열린 intent나 lease 만료로 이어져 더 나쁜(그리고 원인이 틀린) `recovery_required`가 되기 때문이다. 결과 manifest만은 검증 규칙으로 막으며, 워커가 manifest에 쓰기 전에 걸러 낸다. 필드가 없는 이전 journal·manifest·행은 "까닭이 기록되지 않음"으로 읽는다.
-- 까닭은 완료 digest에 들어가되, 까닭이 없으면 digest가 이전과 바이트까지 같다. 그래서 이전 노드의 재전송도 같은 영수증을 받는다.
-- 원인은 저장하지 않고 attempt에서 정한다. 완료 보고(digest)가 있으면 `cleanup_unconfirmed`, 없으면 lease가 만료된 것이므로 `lease_expired`다. `recovery_required` attempt를 만드는 길은 이 둘뿐이다.
-- 화면은 원인을 쉬운 말로, 까닭을 코드마다 쉬운 말 한 문장으로 보이고, 코드와 작업 키는 기술 세부 정보에만 둔다. 모르는 원인·코드는 중립 문장이다. "마지막 단계"는 아직 돌던 단계가 있을 때 그 마지막 것만 말하고, 모든 단계가 끝났으면 말하지 않는다. 확인 권한이 없는 사람에게도 원인과 까닭은 보인다.
-- 보고서와 보고서 생성기는 바뀌지 않는다. 생성기는 manifest의 실행 기록에서 필요한 필드만 옮긴다.
-- journal 압축은 끝나지 않은 attempt의 "소스 확보가 정리를 확인하지 못함" 기록도 다시 쓴다. 그래야 압축 뒤의 재시작 복구와 완료의 까닭이 그 불확실성을 잃지 않는다.
-- 한계: 완료를 끝낸 실행도 확인하면 처음부터 다시 실행되는 것과, 끝난 실행의 보고서가 확인 전까지 게시되지 않는 것은 그대로다. 그것은 A140이 다룬다.
+- 정한 것:
+  - 까닭은 자유 문장이 아니라 닫힌 코드 목록이다. `nodeproto.CleanupNoteCodes`에 실행기의 13개와 에이전트의 5개가 있다([결과 상태](EXECUTION.md#결과-상태)).
+  - 까닭은 실행기 → 워커의 `process_ended` → 에이전트 journal → 결과 manifest의 실행 기록 → 완료 요청(작업 키와 함께, 최대 32개) → `attempts.cleanup_notes`(migration 0025)·`attempt.finished` → run 화면 `recovery`·`codeye run status`로 간다.
+  - 각 단계는 목록 밖의 코드를 버리고, 그 때문에 기록·완료를 거절하지 않는다. 결과 manifest만은 검증 규칙으로 막으며, 워커가 manifest에 쓰기 전에 걸러 낸다.
+  - 필드가 없는 이전 journal·manifest·행은 "까닭이 기록되지 않음"으로 읽는다.
+  - 까닭은 완료 digest에 들어간다. 까닭이 없으면 digest가 이전과 바이트까지 같아, 이전 노드의 재전송도 같은 영수증을 받는다.
+  - 원인은 저장하지 않고 attempt에서 정한다. 완료 보고(digest)가 있으면 `cleanup_unconfirmed`, 없으면 lease가 만료된 것이므로 `lease_expired`다. `recovery_required` attempt를 만드는 길은 이 둘뿐이다.
+  - 화면은 원인을 쉬운 말로, 까닭을 코드마다 쉬운 말 한 문장으로 보인다. 코드와 작업 키는 기술 세부 정보에만 둔다. 모르는 원인·코드는 중립 문장이다.
+  - "마지막 단계"는 아직 돌던 단계가 있을 때 그 마지막 것만 말하고, 모든 단계가 끝났으면 말하지 않는다.
+  - 확인 권한이 없는 사람에게도 원인과 까닭은 보인다.
+  - 보고서와 보고서 생성기는 바뀌지 않는다. 생성기는 manifest의 실행 기록에서 필요한 필드만 옮긴다.
+  - journal 압축은 끝나지 않은 attempt의 "소스 확보가 정리를 확인하지 못함" 기록도 다시 쓴다. 그래야 압축 뒤의 재시작 복구와 완료의 까닭이 그 불확실성을 잃지 않는다.
+- 이유:
+  - 화면이 원인과 다르게 "분석하던 컴퓨터가 응답하지 않아"라고 말했고, 모든 단계가 끝났는데도 앞에서 스스로 실패한 단계를 "마지막 단계"로 적은 일이 있었다(A138의 실행).
+  - 목록 밖의 코드로 기록·완료를 거절하면 열린 intent나 lease 만료로 이어져, 원인이 틀린 더 나쁜 `recovery_required`가 된다.
+- 한계: 완료를 끝낸 실행도 확인하면 처음부터 다시 실행되는 것과, 끝난 실행의 보고서가 확인 전까지 게시되지 않는 것은 A140이 다룬다.
 - 자세한 동작: [결과 상태](EXECUTION.md#결과-상태) · [lease와 만료](EXECUTION.md#lease와-만료) · [중단 확인 필요](GUIDE.md#중단-확인-필요) · [정리 확인](API.md#정리-확인)
-**A140 — 작업을 모두 마친 run은 정리 확인 전에 보고서를 게시하고, 확인은 그 run을 결과로 끝내며 다시 실행하지 않는다(A48을 다듬는다).** (기록 2026-12-12) REQ-021/022, NFR-003/005와 TC-1182~TC-1190에 대해 다음을 확정한다. A138의 운영 실행처럼 작업을 모두 마치고 결과 manifest까지 올린 run이 정리 하나를 확인하지 못해 보고서 없이 기다렸고, 확인하면 A48 3에 따라 처음부터 다시 실행됐다. 결과는 이미 있는데 사용자는 그것을 볼 수 없었고 같은 분석에 자원을 다시 썼다.
 
-- **"불확실하면 recovery_required로 남긴다"는 글자 그대로 지킨다.** 이런 run도 사람이나 노드가 정리를 확인할 때까지 `recovery_required`이고, attempt도 `recovery_required`(cleanup `uncertain`)이며 노드 예약과 노드의 작업 사본 보호도 그대로다. 상태로 판단하는 모든 곳(프로젝트 삭제, 소스 목록, 재시도 거절, 프로젝트·노드 실행 한도, 스케줄러, 보존 정리)은 바뀌지 않으므로 이 run을 끝난 것으로 보지 않는다. 보고서 게시는 run의 상태를 바꾸지 않고 version만 올린다(화면이 새 보고서를 다시 읽도록).
-- **무엇이 "작업을 모두 마친" attempt인가.** 노드가 완료를 `succeeded`나 `partial`로 보고했고(그 보고는 run이 `finalizing`이고 task가 모두 끝났을 때만 받는다), finalized 결과 manifest가 있고, 보고서 거절이 없는 attempt다. 노드의 보고는 `attempts.completion_outcome`(migration 0026)에 남긴다. `completion_status`는 controller가 정한 run 상태라서 정리가 불확실하면 `recovery_required`가 되어 그 결과를 잃기 때문이다. 이 열이 생기기 전의 attempt는 NULL이고 이전처럼 다룬다.
-- **게시.** 게시기는 이런 run을 `finalizing`과 같은 입력으로 짓는다(최종 상태 미정). 생성기는 이미 attempt의 cleanup `uncertain`을 받아 한계 `cleanup_uncertain`을 붙이고 상태를 `completed`가 아닌 `partial` 이하로 정하므로 생성기와 그 판(`BuilderVersion`)은 바뀌지 않는다. 같은 입력이면 같은 보고서다. 게시는 평소처럼 pull request 댓글을 넣고, 추세·기준선은 run 상태가 아니라 보고서 상태로 고르므로 이 보고서를 쓴다. 입력이 같아 건너뛰기(A97)는 기준 run이 `completed`·`partial`이어야 하므로 확인 전에는 이 run을 기준으로 삼지 않는다.
-- **미루는 경우.** 결과 manifest가 정리를 `confirmed`라 적었는데 attempt는 `uncertain`인 경우가 있다. 워커가 manifest를 쓴 뒤 에이전트가 자기 journal에서 불확실(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 찾아 완료를 `uncertain`으로 보낸 경우다. 생성기는 불확실한 attempt에 대해 정리를 확인했다는 manifest를 `cleanup_mismatch`로 받지 않고 task 행만으로 보고서를 짓는다(`internal/report/build_contributions.go`). 그러면 확인이 run을 분석 결과가 빠진 보고서로 끝내게 되므로, 게시기는 이 경우 게시를 확인 뒤로 미룬다(거절은 기록하지 않고, 한 controller에서 manifest를 한 번만 읽는다). 확인 뒤에는 attempt와 manifest가 모두 `confirmed`라 보통의 `finalizing` 게시이고 한계 `cleanup_uncertain`이 없다. 노드의 정리 확인 뒤 게시해 온 것과 같다. 생성기 규칙을 바꾸면 미루지 않아도 되지만 생성기 판을 올려야 하므로 이 결정에서는 하지 않는다.
-- **확인.** 사람의 확인(`POST /runs/{id}/recover`, `codeye run recover`)이나 소유 노드의 `confirmed` 정리 보고가 오면, 한 트랜잭션에서 attempt와 예약을 풀고 run을 `finalizing`으로 옮긴다(이벤트 `attempt.cleanup_confirmed`, 페이로드 `ends_with: results`). 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝낸다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 보통의 `finalizing` run처럼 게시하며 끝낸다. 다시 실행하지 않으며 API는 200과 `retry: "finished"`, CLI는 `"retry": "finished"`다. 보관한 프로젝트도 같다. 감사 `run.recovery_confirmed`와 노드에 전하는 운영자 확인(A110)은 그대로다.
-- **나머지는 A48 그대로다.** lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, NULL 결과의 attempt는 확인하면 run을 `failed`로 두고 다시 실행한다.
-- **상태 기계.** run 전이에 `recovery_required → finalizing` 하나를 더한다. DB의 `codeye_runs_guard`는 이 전이와 이어지는 `finalizing → completed·partial·failed`를 이미 허용하므로 바꾸지 않는다. 호출하는 쪽(확인 두 곳)이 위 조건을 확인한 뒤에만 이 전이를 쓴다.
-- **화면.** run 화면의 `recovery.on_confirm`(`finish`·`retry`)이 확인 전에 할 일을 말한다. `finish`면 화면은 보고서를 보이고, "분석은 끝났고 정리 확인만 남았다", "확인해도 다시 실행하지 않는다"고 말하며 단추는 **확인만 기록**이다. `codeye run status`는 `on confirm` 줄을 적는다.
-- 대안으로 게시와 함께 run을 `completed`·`partial`로 끝내고 attempt만 `recovery_required`로 남기는 것을 검토했다. 그러면 run 상태로 판단하는 곳마다 attempt를 따로 봐야 하고, 하나라도 놓치면 확인되지 않은 정리를 끝난 것으로 다루게 되므로 채택하지 않았다.
+**A140 — 작업을 모두 마친 run은 정리 확인 전에 보고서를 게시하고, 확인은 그 run을 결과로 끝내며 다시 실행하지 않는다(A48을 다듬는다).** (기록 2026-12-12) REQ-021/022, NFR-003/005와 TC-1182~TC-1190에 대해 다음을 확정한다.
+
+- 정한 것:
+  - **"불확실하면 recovery_required로 남긴다"는 글자 그대로 지킨다.** 이런 run도 사람이나 노드가 정리를 확인할 때까지 `recovery_required`이고, attempt도 `recovery_required`(cleanup `uncertain`)다. 노드 예약과 노드의 작업 사본 보호도 그대로다.
+  - 상태로 판단하는 모든 곳은 바뀌지 않으므로 이 run을 끝난 것으로 보지 않는다. 프로젝트 삭제, 소스 목록, 재시도 거절, 프로젝트·노드 실행 한도, 스케줄러, 보존 정리가 그렇다.
+  - 보고서 게시는 run의 상태를 바꾸지 않고 version만 올린다. 화면이 새 보고서를 다시 읽게 하기 위해서다.
+  - **"작업을 모두 마친" attempt**는 세 조건을 채운다. 노드가 완료를 `succeeded`나 `partial`로 보고했고, finalized 결과 manifest가 있고, 보고서 거절이 없다. 노드의 그 보고는 run이 `finalizing`이고 task가 모두 끝났을 때만 받는다.
+  - 노드의 보고는 `attempts.completion_outcome`(migration 0026)에 남긴다. `completion_status`는 controller가 정한 run 상태라서 정리가 불확실하면 `recovery_required`가 되어 그 결과를 잃기 때문이다. 이 열이 생기기 전의 attempt는 NULL이고 이전처럼 다룬다.
+  - **게시.** 게시기는 이런 run을 `finalizing`과 같은 입력으로 짓는다(최종 상태 미정).
+  - 생성기는 이미 attempt의 cleanup `uncertain`을 받아 한계 `cleanup_uncertain`을 붙이고 상태를 `partial` 이하로 정한다. 그래서 생성기와 그 판(`BuilderVersion`)은 바뀌지 않는다. 같은 입력이면 같은 보고서다.
+  - 게시는 평소처럼 pull request 댓글을 넣는다. 추세·기준선은 run 상태가 아니라 보고서 상태로 고르므로 이 보고서를 쓴다.
+  - 입력이 같아 건너뛰기(A97)는 기준 run이 `completed`·`partial`이어야 하므로, 확인 전에는 이 run을 기준으로 삼지 않는다.
+  - **미루는 경우.** 결과 manifest가 정리를 `confirmed`라 적었는데 attempt는 `uncertain`이면 게시를 확인 뒤로 미룬다. 거절은 기록하지 않고, 한 controller에서 manifest를 한 번만 읽는다.
+  - 이 경우는 워커가 manifest를 쓴 뒤 에이전트가 자기 journal에서 불확실(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 찾아 완료를 `uncertain`으로 보낸 때다.
+  - 생성기는 불확실한 attempt에 대해 정리를 확인했다는 manifest를 `cleanup_mismatch`로 받지 않고 task 행만으로 보고서를 짓는다(`internal/report/build_contributions.go`). 그러면 확인이 run을 분석 결과가 빠진 보고서로 끝내게 되기 때문에 미룬다.
+  - 확인 뒤에는 attempt와 manifest가 모두 `confirmed`라 보통의 `finalizing` 게시이고 한계 `cleanup_uncertain`이 없다. 노드의 정리 확인 뒤 게시해 온 것과 같다.
+  - **확인.** 사람의 확인(`POST /runs/{id}/recover`, `codeye run recover`)이나 소유 노드의 `confirmed` 정리 보고가 오면, 한 트랜잭션에서 attempt와 예약을 풀고 run을 `finalizing`으로 옮긴다(이벤트 `attempt.cleanup_confirmed`, 페이로드 `ends_with: results`).
+  - 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝낸다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 보통의 `finalizing` run처럼 게시하며 끝낸다.
+  - 다시 실행하지 않는다. API는 200과 `retry: "finished"`, CLI는 `"retry": "finished"`다. 보관한 프로젝트도 같다. 감사 `run.recovery_confirmed`와 노드에 전하는 운영자 확인(A110)은 그대로다.
+  - **나머지는 A48 그대로다.** lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, NULL 결과의 attempt는 확인하면 run을 `failed`로 두고 다시 실행한다.
+  - **상태 기계.** run 전이에 `recovery_required → finalizing` 하나를 더한다. DB의 `codeye_runs_guard`는 이 전이와 이어지는 `finalizing → completed·partial·failed`를 이미 허용하므로 바꾸지 않는다. 호출하는 쪽(확인 두 곳)이 위 조건을 확인한 뒤에만 이 전이를 쓴다.
+  - **화면.** run 화면의 `recovery.on_confirm`(`finish`·`retry`)이 확인 전에 할 일을 말한다. `finish`면 화면은 보고서를 보이고, "분석은 끝났고 정리 확인만 남았다", "확인해도 다시 실행하지 않는다"고 말하며 단추는 **확인만 기록**이다. `codeye run status`는 `on confirm` 줄을 적는다.
+- 이유: 작업을 모두 마치고 결과 manifest까지 올린 run이 정리 하나를 확인하지 못해 보고서 없이 기다렸고, 확인하면 A48 3에 따라 처음부터 다시 실행됐다(A138의 실행). 결과는 이미 있는데 사용자는 그것을 볼 수 없었고 같은 분석에 자원을 다시 썼다.
+- 기각한 대안:
+  - 게시와 함께 run을 `completed`·`partial`로 끝내고 attempt만 `recovery_required`로 남기는 안: run 상태로 판단하는 곳마다 attempt를 따로 봐야 하고, 하나라도 놓치면 확인되지 않은 정리를 끝난 것으로 다루게 된다.
+  - 미루는 경우를 없애도록 생성기 규칙을 바꾸는 안: 생성기 판을 올려야 하므로 이 결정에서는 하지 않는다.
 - 자세한 동작: [완료와 정리](EXECUTION.md#완료와-정리) · [lease와 만료](EXECUTION.md#lease와-만료) · [정리 확인](API.md#정리-확인) · [중단 확인 필요](GUIDE.md#중단-확인-필요)
-**A49 — 보존 정리(retention).** (기록 2026-11-20) REQ-018, NFR-006/007과 TC-248에 대해 다음을 확정한다. A32 4의 "정리 정책은 후속"을 닫는다.
 
-1. **명시적 명령, 기본은 dry run.** `codeye cleanup --older-than 30d`가 지울 것을 보여 주고 `--apply`가 있을 때만 지운다. 기준은 1시간보다 짧을 수 없다. (A98이 바꿈: controller와 노드의 주기적 정리가 더해졌고, 기본 방식 `report`는 세기만 하므로 "설정하지 않으면 아무것도 자동으로 지우지 않는다"는 그대로다.)
-2. **지우는 것.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 오래된 원시 산출물 역할 `stdout`·`stderr`·`raw_output`·`other`의 내용, 노드의 오래된 snapshot 사본(`acquire-*`)·작업 사본(`ws-*`, 열린 journal attempt 것은 제외)·은퇴한 에이전트 디렉터리(`agent.retired-*`)다. 보고서, 관찰(`observations`), manifest, DB 행은 남긴다. 보고서는 저장된 바이트로 그대로 열린다.
-3. **지운 사실을 남긴다.** 행을 지우지 않고 `artifacts.content_removed_at`(한 번만 설정, migration 0013)을 적는다. 한 건의 `storage.retention_applied` 감사 행이 개수·바이트·기준 일수를 담는다. 실행 화면과 `GET /runs/{id}`의 `raw_evidence_removed_at`이 "원시 증거가 삭제됨"을 알린다. 파일은 DB가 커밋된 뒤, 남은 행이 참조하지 않을 때만 지운다. 백업과 산출물 상한은 지운 내용을 세지 않는다.
+**A49 — 보존 정리(retention).** (기록 2026-11-20) REQ-018, NFR-006/007과 TC-248에 대해 다음을 확정한다. A32 4의 "정리 정책은 후속"을 닫는다. 1의 자동 정리는 A98이 바꿨다.
+
+1. **명시적 명령, 기본은 dry run.** `codeye cleanup --older-than 30d`가 지울 것을 보여 주고 `--apply`가 있을 때만 지운다. 기준은 1시간보다 짧을 수 없다.
+   - A98이 controller와 노드의 주기적 정리를 더했다. 기본 방식 `report`는 세기만 하므로 "설정하지 않으면 아무것도 자동으로 지우지 않는다"는 그대로다.
+2. **지우는 것.** 끝난 run(`completed`·`partial`·`failed`·`cancelled`·`skipped`)의 오래된 원시 산출물 내용이다. 역할은 `stdout`·`stderr`·`raw_output`·`other`다.
+   - 노드에서는 오래된 snapshot 사본(`acquire-*`), 작업 사본(`ws-*`, 열린 journal attempt 것은 제외), 은퇴한 에이전트 디렉터리(`agent.retired-*`)를 지운다.
+   - 보고서, 관찰(`observations`), manifest, DB 행은 남긴다. 보고서는 저장된 바이트로 그대로 열린다.
+3. **지운 사실을 남긴다.** 행을 지우지 않고 `artifacts.content_removed_at`(한 번만 설정, migration 0013)을 적는다.
+   - 한 건의 `storage.retention_applied` 감사 행이 개수·바이트·기준 일수를 담는다.
+   - 실행 화면과 `GET /runs/{id}`의 `raw_evidence_removed_at`이 "원시 증거가 삭제됨"을 알린다.
+   - 파일은 DB가 커밋된 뒤, 남은 행이 참조하지 않을 때만 지운다. 백업과 산출물 상한은 지운 내용을 세지 않는다.
 4. **감사 기록은 지우지 않는다.** 감사 표는 append-only(TC-153)이고 정리 자체가 감사 대상이라 보존 정리 대상에서 뺐다.
 
-대안인 상한 도달 때 오래된 것부터 자동 삭제는 사용자가 모르는 사이 근거가 사라지므로 채택하지 않았다. [운영](OPERATIONS.md#보존-정리) · [보안](SECURITY.md#보관과-삭제)
+- 기각한 대안: 상한 도달 때 오래된 것부터 자동 삭제. 사용자가 모르는 사이 근거가 사라진다.
+- 자세한 동작: [운영](OPERATIONS.md#보존-정리) · [보안](SECURITY.md#보관과-삭제)
 
-**A50 — 로그아웃 뒤 지속 실행은 systemd 사용자 unit.** (기록 2026-11-20) NFR-003과 TC-249에 대해 정한다. A32 1의 "systemd 등록은 하지 않았다"를 Linux에서 바꾼다. `codeye service install`이 `~/.config/systemd/user/<name>.service`에 `codeye start`·`codeye stop`을 실행하는 oneshot unit(`RemainAfterExit=yes`, 절대 경로, 명시적 PATH, 정지 시간 = drain + 취소 + 60초)을 쓰고 `systemctl --user enable`을 실행한다. 바로 시작하지 않는 것은 이미 `codeye up`으로 띄운 설치를 unit 밖에서 한 번 더 띄우지 않기 위해서다(시작은 `systemctl --user start`). `uninstall`은 설정 없이 동작하고 CODEYE가 쓴 unit만 지운다. `up --no-open` 대신 `start`를 쓰는 것은 로그인 링크가 journal에 남지 않게 하기 위해서다. 로그아웃 뒤 유지는 `loginctl enable-linger`가 필요하며 CODEYE가 바꾸지 않는다. root 권한의 시스템 unit과 Windows Service는 만들지 않는다. 재부팅·로그아웃 뒤 실제 유지는 시험하지 않았다. [운영](OPERATIONS.md#사용자-서비스)
+**A50 — 로그아웃 뒤 지속 실행은 systemd 사용자 unit.** (기록 2026-11-20) NFR-003과 TC-249에 대해 정한다. A32 1의 "systemd 등록은 하지 않았다"를 Linux에서 바꾼다.
+
+- `codeye service install`이 `~/.config/systemd/user/<name>.service`에 oneshot unit을 쓰고 `systemctl --user enable`을 실행한다. unit은 `codeye start`·`codeye stop`을 실행한다(`RemainAfterExit=yes`, 절대 경로, 명시적 PATH, 정지 시간 = drain + 취소 + 60초).
+- 바로 시작하지 않는다. 이미 `codeye up`으로 띄운 설치를 unit 밖에서 한 번 더 띄우지 않기 위해서다(시작은 `systemctl --user start`).
+- `uninstall`은 설정 없이 동작하고 CODEYE가 쓴 unit만 지운다.
+- `up --no-open` 대신 `start`를 쓴다. 로그인 링크가 journal에 남지 않게 하기 위해서다.
+- 로그아웃 뒤 유지는 `loginctl enable-linger`가 필요하며 CODEYE가 바꾸지 않는다.
+- root 권한의 시스템 unit과 Windows Service는 만들지 않는다.
+- 자세한 동작: [운영](OPERATIONS.md#사용자-서비스)
 
 **A51 — 여러 노드 운영의 범위.** (기록 2026-11-20) REQ-018/019/021/022, NFR-002/003과 TC-21·TC-22·TC-250~254에 대해 다음을 확정한다.
 
 1. **도구는 배정 기준이 아니다.** 배정은 `analysis:<profile>`, `source:local:<root>`(등록 token의 root 허가 포함), `source:git:<host>`, 고정 snapshot 위치만 본다.
    - 노드는 기준 분석기가 하나라도 쓸 수 있을 때만 `analysis:deep-review`를 알린다(`--advertise-without-baseline` 예외).
-   - 그래서 도구가 하나도 없는 노드는 일을 받지 않지만, Python 도구만 있는 노드는 Go 프로젝트를 받아 Go 작업을 `unsupported`(`tool_not_configured`)로 끝낸다.
-   - 언어·도구 단위 배정은 능력 이름과 claim 조건을 넓혀야 하고, 한 run이 여러 언어를 가지므로 "할 수 있는 노드"의 정의가 정해지지 않았다.
+   - 그래서 도구가 하나도 없는 노드는 일을 받지 않는다. Python 도구만 있는 노드는 Go 프로젝트를 받아 Go 작업을 `unsupported`(`tool_not_configured`)로 끝낸다.
+   - 언어·도구 단위 배정은 능력 이름과 claim 조건을 넓혀야 한다. 한 run이 여러 언어를 가지므로 "할 수 있는 노드"의 정의가 정해지지 않았다.
    - 운영자는 같은 root를 맡는 노드에 같은 도구를 둔다.
    - 빠진 도구는 보고서와 비교에서 성공으로 보이지 않는다.
-2. **drain 중인 노드는 증감 계획에서 빠진다.** drain 중인 에이전트는 heartbeat에서 `worker_scaling`을 static으로, `analysis:*` 능력을 비워 보낸다. 고치기 전에는 controller가 drain 중인 노드에 `start_worker`를 계획했고, 노드가 적용하지 않은 그 시작이 `StartTimeout`(90초) 동안 pool 예산을 쥐었다. 대기 run의 사유는 다른 노드가 없으면 `no_capable_node`다.
-3. **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않고 시험하지 않는다. sweep·증감 결정의 잠금(`SKIP LOCKED`)이 겹친 실행을 해치지 않게 하지만, 예약 materialize 외의 경로를 두 인스턴스로 검증하지 않았다.
-4. **한 호스트 검증.** 여러 노드 시험은 한 WSL2 호스트의 노드 신원 여럿(각자 상태 디렉터리·도구·root), SIGSTOP/SIGKILL, 로컬 TCP 프록시 차단, PostgreSQL 정지로 한다. 측정 시각은 이 호스트의 값이며 보장값이 아니다. 여러 물리 노드, NFS, 실제 네트워크 분할은 실제 환경에서만 검증한다([로드맵](ROADMAP.md)).
+2. **drain 중인 노드는 증감 계획에서 빠진다.** drain 중인 에이전트는 heartbeat에서 `worker_scaling`을 static으로, `analysis:*` 능력을 비워 보낸다.
+   - 이유: 이 규칙이 없으면 controller가 drain 중인 노드에 `start_worker`를 계획했고, 노드가 적용하지 않은 그 시작이 `StartTimeout`(90초) 동안 pool 예산을 쥐었다.
+   - 대기 run의 사유는 다른 노드가 없으면 `no_capable_node`다.
+3. **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않는다. sweep·증감 결정의 잠금(`SKIP LOCKED`)이 겹친 실행을 해치지 않게 한다.
+4. **한 호스트 시험.** 여러 노드 시험은 한 WSL2 호스트의 노드 신원 여럿(각자 상태 디렉터리·도구·root), SIGSTOP/SIGKILL, 로컬 TCP 프록시 차단, PostgreSQL 정지로 한다.
+   - 측정 시각은 이 호스트의 값이며 보장값이 아니다.
+   - 여러 물리 노드, NFS, 실제 네트워크 분할은 실제 환경에서 시험한다([로드맵](ROADMAP.md)).
 
 [실행](EXECUTION.md#여러-노드에서-확인한-것) · [운영](OPERATIONS.md#장애-대응-runbook)
 
@@ -584,10 +637,16 @@
 
 **A20 — 단계 기록과 검토 대상 없음.** (기록 2026-11-18) REQ-005/013/016/022와 TC-96~99에 대해 다음을 확정한다.
 
-1. 표시 단계는 워커가 계획 시 task마다 선언하고 서버가 enum을 검증해 한 번만 저장한다. key 접두어로 추정하거나 migration에서 채우지 않는다. 단계가 없는 task가 하나라도 있으면 실행 전체를 `not_recorded`로 표시한다. 재시도에서 저장값이 NULL이면 새 워커의 선언을 한 번 기록하고 이벤트를 남긴다.
-2. 검토할 대상이 없어 생략한 역할에 새 task 상태를 만들지 않는다. `skipped_policy`와 통제된 사유 코드(`no_documents`, `no_tool_observations`, `no_environment_gap`)를 쓰고 정책 제외 `model_source_not_approved`와 구분한다. 이 상태는 모델 검토 성공으로 세지 않는다. 대안으로 `not_applicable` 상태 추가를 검토했다. DB check·상태 schema·OpenAPI·전이표·보고서를 함께 바꾸는 비용에 비해 구분 정보가 사유 코드와 같아 채택하지 않았다.
+1. 표시 단계는 워커가 계획 시 task마다 선언하고 서버가 enum을 검증해 한 번만 저장한다.
+   - key 접두어로 추정하거나 migration에서 채우지 않는다.
+   - 단계가 없는 task가 하나라도 있으면 실행 전체를 `not_recorded`로 표시한다.
+   - 재시도에서 저장값이 NULL이면 새 워커의 선언을 한 번 기록하고 이벤트를 남긴다.
+2. 검토할 대상이 없어 생략한 역할에 새 task 상태를 만들지 않는다.
+   - `skipped_policy`와 통제된 사유 코드(`no_documents`, `no_tool_observations`, `no_environment_gap`)를 쓰고 정책 제외 `model_source_not_approved`와 구분한다.
+   - 이 상태는 모델 검토 성공으로 세지 않는다.
+   - 기각한 대안: `not_applicable` 상태 추가. DB check·상태 schema·OpenAPI·전이표·보고서를 함께 바꾸는 비용에 비해 구분 정보가 사유 코드와 같다.
 3. 탐색 사실만 남은 실행은 의미 있는 결과가 있으므로 `failed`가 아니라 `partial`이다.
-4. 지침은 run 프로필 enum으로 고르지 않는다. (A52에서 노드 운영자의 지침 선택도 없앴다. 검토 지침은 하나다.)
+4. 지침은 run 프로필 enum으로 고르지 않는다. A52가 노드 운영자의 지침 선택도 없앴다. 검토 지침은 하나다.
 
 [보고서와 화면](REPORT.md)
 
