@@ -250,7 +250,7 @@
 
 ## 프로젝트 등록
 
-- 본문은 `{name?, source | local_path, analysis?, description?, attachment_ids?}`다. `source`와 `local_path` 중 정확히 하나를 준다(둘 다·둘 다 없음은 400). 첨부는 아직 받지 않는다(`attachment_ids`가 비어 있지 않으면 422 `ATTACHMENTS_UNSUPPORTED`). 빈 이름은 422다.
+- 본문은 `{name?, source | local_path, analysis?, description?, attachment_ids?}`다. `source`와 `local_path` 중 정확히 하나를 준다(둘 다·둘 다 없음은 400). 첨부는 받지 않는다(`attachment_ids`가 비어 있지 않으면 422 `ATTACHMENTS_UNSUPPORTED`). 빈 이름은 422다.
 - **local 소스**: 기존 source root ID와 그 아래의 상대 경로를 받는다. 경로는 `.`이거나, 절대 경로·드라이브·역슬래시·`..`·빈 구간이 없어야 한다. 등록되지 않은 root는 404다.
 - **서버 폴더**는 `local_path`로 서비스 계정이 읽을 수 있는 서버 절대 경로를 보낸다. 상대 경로로 등록한 기존 `source`도 읽는다. 대상이 없으면 `FOLDER_NOT_FOUND`, 읽을 권한이 없으면 `FOLDER_NOT_READABLE`, 보호된 데이터 폴더와 겹치면 `FOLDER_HOLDS_CODEYE_DATA`다.
 - **CODEYE 데이터 폴더**(state 디렉터리가 있는 controller): 프로젝트 폴더가 상태 디렉터리나 백업 디렉터리를 품거나 그 안에 있으면, `local_path`든 root와 상대 경로든 symlink를 푼 뒤 422 `FOLDER_HOLDS_CODEYE_DATA`다. `message`는 문제의 두 폴더를 적고 프로젝트가 든 하위 폴더를 고르라고 안내한다. 노드도 소스를 확보하기 전에 같은 검사를 하고 실패 사유는 `source_holds_codeye_data`다.
@@ -273,9 +273,18 @@
 - 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"analysis"?,"description"?}`이다. `analysis`는 요청에 있거나 Git 저장소일 때 있다.
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
-- 타입 검사에 실패한 패키지를 빼고 성공한 Go 분석기 작업(go vet·Staticcheck·errcheck)의 관찰 산출물에는 선택 필드 `coverage.units_not_analyzed`(`unit`·`path`·`scope` `package`·`test_files`·`reason`, 64개까지)가 들어간다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)). 보고서 공백은 한 항목에 한 줄로 코드 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject` `작업 key · 디렉터리`, `detail` 사유다. JS/TS 분석기(tsc·type-aware ESLint)는 저장소 안 파일을 찾지 못한 import마다 `scope` `import`(`unit` 지정자, `path` import한 파일, `reason` `module_not_found`)를 적고, 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](DECISIONS.md)).
+- 분석하지 못한 단위는 관찰 산출물의 선택 필드 `coverage.units_not_analyzed`에 64개까지 담는다. 항목은 `unit`·`path`·`scope`·`reason`이다.
+  - Go 분석기 작업(go vet·Staticcheck·errcheck)이 타입 검사에 실패한 패키지를 빼고 성공하면 그 패키지를 적는다. `scope`는 `package`·`test_files`다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)).
+  - 보고서 공백은 한 항목에 한 줄이다. 코드는 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject`는 `작업 key · 디렉터리`, `detail`은 사유다.
+  - JS/TS 분석기(tsc·type-aware ESLint)는 저장소 안 파일을 찾지 못한 import마다 `scope` `import`를 적는다. `unit`은 지정자, `path`는 import한 파일, `reason`은 `module_not_found`다.
+  - 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](DECISIONS.md)).
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
-- 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`(`true`만 쓴다)가 있다. 작업의 handler가 자기 호출이 한도로 직접 끝냈고 결과 판단에 넣었다고 적은 실행이다. `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 붙고, `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다. 노드는 controller가 작업(claim 응답의 job)에 `limit_stops: true`를 실을 때만 이 필드를 쓴다. 없는 manifest는 이전과 같이 읽는다([결정 A195](DECISIONS.md)).
+- 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`가 있고 값은 `true`만 쓴다([결정 A195](DECISIONS.md)).
+  - 작업의 handler가 자기 호출을 한도로 직접 끝냈고 결과 판단에 넣었다고 적은 실행이다.
+  - `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 붙는다.
+  - `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다.
+  - 노드는 controller가 claim 응답의 job에 `limit_stops: true`를 실을 때만 이 필드를 쓴다.
+  - 이 필드가 없는 manifest는 이전과 같이 읽는다.
 - Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
   - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다.
@@ -283,7 +292,10 @@
   - `reason`은 `attempt` 범위에만 있고 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 이유다(`cache_area_full`, `disk_space_low`, `lock_unavailable`, `discard_pending`, `unavailable`).
   - `discarded: true`는 `project` 범위에만 있고 그 task가 실패해 캐시를 다음 사용 전에 비우게 했다는 뜻이다.
   - 노드 경로는 담지 않는다. 보고서는 쓰지 않는다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105).
-- 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. `capability_gaps`는 `source_access_unverified`(항상), `execution_unavailable`(철회되지 않은 등록 노드가 없음), `report_unavailable`(게시된 보고서가 없음)이다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다.
+- 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다. `capability_gaps`의 값은 다음과 같다.
+  - `source_access_unverified`: 항상
+  - `execution_unavailable`: 철회되지 않은 등록 노드가 없음
+  - `report_unavailable`: 게시된 보고서가 없음
 
 ## 프로젝트 관리
 
@@ -300,7 +312,16 @@
 | `POST /project-deletions/{id}/retry` | 소유자·요청한 사람·관리자 | — | 200 `ProjectDeletion`. `failed`만 받고 그 밖은 409 `CONFLICT` |
 
 - 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
-- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다.
+- **실행 기록**: 항목의 필드는 다음과 같다.
+  - `id`, `status`, `has_report`, `report_revision`
+  - `trigger`: 수동·예약·웹훅. `GET /runs/{id}`와 같은 형식이다.
+  - `pull_request`: 고정한 번호 또는 null
+  - `created_at`: 요청 시각
+  - `started_at`: 노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도의 시각이다.
+  - `finished_at`: 종료 상태 run의 마지막 기록 시각
+  - `duration_seconds`: 두 시각이 다 있을 때만 있다. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다.
+  - `source_revision`: 고정한 스냅샷의 digest
+  - `quality_verdict`: 게시된 최신 보고서의 판정
   - 입력이 같아 생략된 `skipped` run에만 `basis_run_id`(보고서가 그대로 유효한 run)가 있고, 그 run은 스냅샷·보고서가 없다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)).
   - 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
 - **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다.
@@ -316,15 +337,14 @@
 - **이름 바꾸기**: 감사 `project.renamed`(detail `name`, `previous_name`). 설정 revision은 바뀌지 않는다.
 - **삭제**: 영구적이고 되돌릴 수 없다.
   - 요청은 정리 확인을 기다리는 run(`recovery_required`)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바꾸지 않는다(그 run의 정리를 먼저 확인한다).
-  - 받아들이면 한 트랜잭션에서 프로젝트에 삭제 표시(`deleted_at`)를 하고, 삭제 작업 행(`project_deletions`)을 만들고, 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾸고(이벤트 payload `reason: project_deleted`), 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다. 응답은 202 `ProjectDeletion`이다.
+  - 받아들이면 한 트랜잭션에서 다음을 하고 202 `ProjectDeletion`으로 답한다.
+    - 프로젝트에 삭제 표시 `deleted_at`을 한다.
+    - 삭제 작업 행 `project_deletions`를 만든다.
+    - 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾼다. 이벤트 payload는 `reason: project_deleted`다.
+    - 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다.
   - 그 순간부터 프로젝트는 목록·읽기·새 run·예약 회차·웹훅·보고서 게시·pull request 댓글에서 사라지고(모두 404 또는 건너뜀), 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다.
   - 이름은 바로 다시 쓸 수 있다.
   - 같은 요청을 다시 보내면 같은 삭제를 202로 돌려준다.
-- **보존 정리의 `detail`**: 키는 `^[a-z][a-z_]{0,39}$`(40자까지라 `<종류>_<이유>`의 이름은 짧게 짓는다), 32개까지, 값은 0 이상의 수다.
-  - 노드는 운영자의 복구 확인과 관련해 `attempts_awaiting_operator`·`attempts_operator_confirmed`(0이 아닐 때만)와 확인으로 풀린 대상 수 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`를 더한다.
-  - controller 정리는 `raw_rows`(기준보다 오래된 원시 산출물 행), `marked_rows`·`queued_contents`(`apply`가 표시한 행과 지울 차례에 넣은 내용), `files_kept`(다른 행이 다시 참조하거나 빈 내용이라 남긴 파일)다.
-  - 노드 정리는 대상 종류별 수(`snapshot`, `workspace`, `retired_agent`), 남긴 이유(`snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`. 이유는 `in_use`(끝나지 않은 attempt), `awaiting_operator`(정리 확인 없이 끝난 attempt), `unknown`(journal이 모르는 attempt, journal 없음), `unreadable`(읽을 수 없는 디렉터리나 journal)), 디렉터리 훑기가 상한에 닿았음(`scan_cut_short`, `more`와 함께)이다.
-  - 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
 - **백그라운드 삭제**: controller가 삭제 작업을 짧은 트랜잭션 단위로 진행한다(`FOR UPDATE SKIP LOCKED`라 controller가 둘이어도 한 작업은 한 곳에서만 돈다. 재시작하면 DB에 남은 단계부터 잇는다).
   - 단계(`phase`):
     1. `cancelling_runs`(run이 모두 끝나기를 기다림. 노드가 취소를 확인하면 넘어가고, 정리 확인을 기다리는 run이 생기면 `waiting_reason: run_recovery_required`와 `blocking_runs`로 멈춰 운영자의 `codeye run recover`를 기다린다).
@@ -334,7 +354,14 @@
     5. `finishing`(설정 revision과 프로젝트 행을 지우고 감사 `project.deleted`(행위자 `system`, detail `name`, `runs`)를 남김).
     6. `done`.
   - `state`는 `running`·`failed`·`completed`이고, 행과 파일이 모두 사라진 뒤에만 `completed`다.
-- **실패와 다시 시도**: 지우지 못한 파일이 남으면 `failed`(`artifact_files_not_removed`), 지우는 동안 새 행이 계속 생겨 행 단계를 10번 다시 시작하면 `rows_keep_appearing`(`conflict_table`이 마지막에 행을 더한 표), DB 오류가 5번 이어지면 `storage_error`, 산출물 저장소가 없으면 `artifact_store_unavailable`이다. 실패한 삭제는 `POST /project-deletions/{id}/retry`가 멈춘 단계부터 다시 시작한다(감사 `project.deletion_retried`, detail `failure`). 실패한 동안에도 프로젝트는 숨겨진 채다. 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
+- **실패와 다시 시도**: 삭제는 다음 경우 `failed`가 된다.
+  - 지우지 못한 파일이 남음: `artifact_files_not_removed`
+  - 지우는 동안 새 행이 계속 생겨 행 단계를 10번 다시 시작함: `rows_keep_appearing`. `conflict_table`은 마지막에 행을 더한 표다.
+  - DB 오류가 5번 이어짐: `storage_error`
+  - 산출물 저장소가 없음: `artifact_store_unavailable`
+  - 실패한 삭제는 `POST /project-deletions/{id}/retry`가 멈춘 단계부터 다시 시작한다. 감사는 `project.deletion_retried`(detail `failure`)다.
+  - 실패한 동안에도 프로젝트는 숨겨진 채다.
+  - 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
 - 삭제 중에 프로젝트를 가리키는 행을 만드는 쓰기(새 run, 구성원, 판정, 예약 회차, 웹훅 배달, 보고서 게시, 댓글)는 같은 트랜잭션에서 프로젝트 행을 잠그고 삭제 표시를 확인한다. 그래도 새 행이 마지막 단계와 겹치면 외래 키 위반을 받은 단계가 행 단계를 처음부터 다시 한다. 서비스 감사 기록의 그 프로젝트 행은 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 사본은 노드의 [보존 정리](OPERATIONS.md#보존-정리)가 회수한다. 분석한 원본 폴더와 저장소는 건드리지 않는다. 이유는 [결정 기록](DECISIONS.md)의 A98이다.
 - 삭제를 요청한 뒤 그 프로젝트와 run의 모든 경로는 404다. 노드 경로는 run이 끝날 때까지 그대로 받는다.
 
@@ -845,7 +872,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
-| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 아래와 같다 |
+| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 [표 아래](#계정과-관리자)에 있다 |
 
 표에서 줄인 경로의 자세한 내용이다.
 
@@ -934,6 +961,25 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `service_addresses`: 이 서비스가 받는 주소 전부다(`{origin, kind}`). kind는 `configured`·`this_machine`·`name`·`lan`·`vpn`이다.
 - `tls`: controller가 서비스하는 인증서 파일의 만료다. `codeye status`의 `tls`와 같은 모양이고 요청마다 파일을 읽는다. 30일 안이면 `expiring`, 지났으면 `expired`다. TLS가 없으면 null이다.
 - `self_recovery`: 사용자 서비스 감시의 기록(`{recoveries[], operator_stop, gave_up, record_unreadable}`, [자동 복구](OPERATIONS.md#자동-복구))이다. 설치의 상태 디렉터리 없이 띄운 controller는 null이다.
+
+**`GET /admin/retention`의 정리 `detail`.**
+
+- 키는 `^[a-z][a-z_]{0,39}$`이고 32개까지, 값은 0 이상의 수다. 키가 40자까지이므로 `<종류>_<이유>`의 이름은 짧게 짓는다.
+- 노드는 운영자의 복구 확인과 관련해 `attempts_awaiting_operator`·`attempts_operator_confirmed`(0이 아닐 때만)와 확인으로 풀린 대상 수 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`를 더한다.
+- controller 정리의 키:
+  - `raw_rows`: 기준보다 오래된 원시 산출물 행
+  - `marked_rows`·`queued_contents`: `apply`가 표시한 행과 지울 차례에 넣은 내용
+  - `files_kept`: 다른 행이 다시 참조하거나 빈 내용이라 남긴 파일
+- 노드 정리의 키:
+  - 대상 종류별 수: `snapshot`, `workspace`, `retired_agent`
+  - 남긴 이유: `snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`
+  - `<이유>`의 값:
+    - `in_use`: 끝나지 않은 attempt
+    - `awaiting_operator`: 정리 확인 없이 끝난 attempt
+    - `unknown`: journal이 모르는 attempt, journal 없음
+    - `unreadable`: 읽을 수 없는 디렉터리나 journal
+  - 디렉터리 훑기가 상한에 닿았음: `scan_cut_short`와 `more`
+- 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
 
 **공통 규칙.**
 
