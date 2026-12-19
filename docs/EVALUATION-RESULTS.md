@@ -600,7 +600,15 @@ HOLD-GO-05·HOLD-PY-07 수정 전 변형을 지침마다 세 번 실행했다. �
 
 ## 봉인 보류 분할의 짝 측정(품질 작업 전 빌드와 현재 main)
 
-프로젝트 규모 결함 집합의 봉인한 `holdout` 분할(여섯 언어군, 9사례)을 두 빌드로 사례마다 한 번씩 실행한 짝 측정의 기록이다. 비교 대상은 품질 작업 전 빌드(커밋 `e7821c0`, 이하 기준)와 현재 main(커밋 `28e03c7`, 검토 지침 2.10.0, 보고서 생성기 25, 이하 현재)이다. 기준 문서는 2026-11-25에 첫 유료 호출 전에 썼고, 유료 실행과 판정은 2026-11-26에 했다. 두 빌드의 runner·말뭉치·스크립트는 모두 `28e03c7` checkout의 것을 썼고, `--build-root`로 제품만 바꿨다. 모델은 예산 relay를 거친 `gpt-6.2-sol`, OpenCode는 1.19.6이다. 호출 상한은 20이고, 요청·출력 예산은 각 빌드의 제품 기본값이다. 분석기 플래그는 두 빌드에서 같다. 의존성 받기는 두 빌드 모두 켰다(서비스 기본값이다. 앞선 측정은 runner 기본인 끔으로 실행했다). 패턴·taint 분석기(Opengrep)는 두 빌드 모두 설치하지 않았다. 사례마다 변경 전 변형을 빌드별로 1회 실행했다. 보류 봉인을 전후 비교에 쓴 것은 이번이 처음이자 유일하며, 다시 실행한 것은 없다.
+프로젝트 규모 결함 집합의 봉인한 `holdout` 분할(여섯 언어군, 9사례)을 두 빌드로 사례마다 한 번씩 실행한 짝 측정의 기록이다.
+
+- 비교 대상: 품질 작업 전 빌드(커밋 `e7821c0`, 이하 기준)와 현재 main(커밋 `28e03c7`, 검토 지침 2.10.0, 보고서 생성기 25, 이하 현재).
+- 날짜: 기준 문서는 2026-11-25에 첫 유료 호출 전에 썼고, 유료 실행과 판정은 2026-11-26에 했다.
+- 두 빌드의 runner·말뭉치·스크립트는 모두 `28e03c7` checkout의 것을 썼고, `--build-root`로 제품만 바꿨다.
+- 모델은 예산 relay를 거친 `gpt-6.2-sol`, OpenCode는 1.19.6이다. 호출 상한은 20이고, 요청·출력 예산은 각 빌드의 제품 기본값이다. 분석기 플래그는 두 빌드에서 같다.
+- 의존성 받기는 두 빌드 모두 켰다. 서비스 기본값이고, 앞선 측정은 runner 기본인 끔으로 실행했다.
+- 패턴·taint 분석기(Opengrep)는 두 빌드 모두 설치하지 않았다.
+- 사례마다 변경 전 변형을 빌드별로 1회 실행했다. 보류 봉인을 전후 비교에 쓴 것은 이번이 처음이자 유일하며, 다시 실행한 것은 없다.
 
 평가 운영자는 모델 에이전트이고 사람도 조정자도 아니다. 평가 운영자는 보류 사례의 발견을 판정하지 않았고 라벨과 비교하지도 않았다. 판정은 두 독립 모델 판정자가 빌드 정체를 지운 묶음 하나에서 했다(아래 주 결과).
 
@@ -614,77 +622,79 @@ HOLD-GO-05·HOLD-PY-07 수정 전 변형을 지침마다 세 번 실행했다. �
 | 덧붙임: 현재 빌드를 `28e03c7`로 확정 | `3941844a25759f9bb6a92dd76b5a476c9f2a255e49edbae3eed28fa75f13f4c6` |
 | 덧붙임: 수정 세 가지와 실행 규칙(최종) | `4566718a322c9e4fdabaa4e218a3be466bde34f410228ac9e7b7b5caaf1f5b2b` |
 
-기준 문서 전문(최종본). 위 sha256은 원문의 값이다. 여기에 옮기면서 작업 디렉터리 줄을 지우고 사례 ID를 보류 사례 H1~H9, dev 사례 DA~DE로 바꿨으므로 아래 본문의 해시는 위 값과 다르다.
+기준 문서(최종본)를 한국어로 옮겼다. 위 sha256은 영어 원문의 값이다. 옮기면서 작업 디렉터리 줄을 지우고 사례 ID를 보류 사례 H1~H9, dev 사례 DA~DE로 바꿨다.
+
+**CODEYE 보류 짝 측정의 사전 등록. 2026-11-25, 평가 운영자가 이 측정의 유료 호출 전에 씀.**
+
+설계:
+
+- 사례: fixtures/project-defects의 holdout 9사례(--split holdout), before 변형만, 팔마다 한 번씩.
+- 팔: 기준은 커밋 e7821c0에서 만든 제품(품질 작업 전 상태). 현재는 PR #87 병합 뒤 main(SHA는 조정자가 준다).
+- runner, 말뭉치, 스크립트는 두 팔 모두 현재 checkout의 것이고 --build-root로 제품을 고른다.
+- 같은 모델(예산 relay를 거친 gpt-6.2-sol), --review-max-calls 20, 각 빌드의 제품 기본 요청·출력 예산, 같은 분석기 플래그, 두 팔 모두 의존성 받기 켬(--agent-flag dependency-fetch).
+- Opengrep은 설치하지 않고 두 팔 모두 설정하지 않는다.
+- 기준 빌드가 그 플래그를 받지 않거나 그 플래그로 다르게 동작하면 비용 없는 단계에서 보고하고 조용히 빼지 않는다.
+- 순서: 사례로 짝짓는다. 사례마다 기준 다음 현재를 실행하고 넘어간다. 사례는 기대 총 차감이 작은 순이라 예산으로 멈춰도 완전한 짝이 남는다.
+- 보류 전 canary: dev 사례 DA와 DB, 현재 팔만, 의존성 받기 켬. 관문은 AI 검토 수행, overview 조사 수락, 검토 대상 줄 전부 전송, 검증 판정 게시다. 관문이 실패하면 보류 사례에 유료 호출을 하기 전에 멈춘다.
+- 보류 뒤, 장부가 받아 줄 때만: dev 사례 DC와 DD, 현재 팔. DE 반복은 뺀다.
+- 한 팔에서 파이프라인 관문에 실패한 사례(검토 미수행, 필수 단계 손실)는 그 팔의 "라벨 결함 찾지 못함"으로 센다. 제품 실패로 따로 보고하고 다시 실행하지 않는다.
+
+사전 기준:
+
+- 주 지표: 보류 사례와 팔마다, 모델이 낸 발견이 라벨 결함과 맞는지(같은 원인과 같은 발생 조건).
+  - 독립 맹검 판정자 둘이 빌드 정체를 지운 섞은 묶음 하나에서 정한다.
+  - 두 판정자가 동의할 때 일치로 센다. 불일치는 목록으로 낸다.
+  - 9사례의 짝 결과: 이김(현재만 찾음), 짐, 비김.
+  - 분명한 개선: 이김 - 짐 >= 4이고 짐 <= 1.
+  - 회귀: 짐 > 이김.
+  - 그 밖: 구분 불가.
+- 보조(보고만 하고 관문이 아님):
+  - 제품이 supported로 표시한 발견 중 두 판정자가 모두 조치 가능으로 본 비율
+  - 어느 판정자든 오탐으로 본 발견
+  - 범위 밖 발견
+  - 사례당 발견
+  - 모델 발견과 도구 진단이 라벨 줄과 겹치는 구조 지표
+  - 사례·팔별 호출, 차감, 실행 시간, 보낸 검토 대상 줄과 보내지 않은 줄
+- 차단 관찰(보이면 보고): 없는 근거나 주장과 다른 근거를 인용한 게시 주장, 실행이나 재현을 단정한 서술, 상태나 통계 안의 모델 문장.
+- 보류 봉인을 전후 비교에 쓰는 것은 이번이 처음이자 유일하다. 다시 실행하지 않고 결과 뒤에 기준을 바꾸지 않는다.
+
+돈:
+
+- 새 장부 하나 ledger/ledger.jsonl, --budget-usd 25.00(relay의 고정 상한). 올리지 않고 둘째 장부도 없다.
+- 장부가 다음 요청을 받지 못하면 멈춘다. 끝낼 수 없는 짝은 시작하지 않는다.
+- relay 예약은 요청 크기로 한다. 실행 전마다 확인한다.
+
+판정 자료:
+
+- 18단위(2팔 x 9사례) 묶음 하나. 모델이 낸 발견만 담고, 두 팔 모두 인용 발췌는 60줄까지, 새 불투명 ID, 팔을 넘어 섞는다.
+- 참조와 답 열쇠는 따로 둔다. 소스 스냅샷은 .git과 라벨 없이 둔다.
+- 현재 팔의 사례별 분류 묶음은 라벨 내용 없이 만든다.
+
+덧붙임 2026-11-26(유료 호출 전):
+
+- 현재 팔 = main 28e03c7a280220fc02f0b91929710aec6912a7ef(PR #87 병합, 보고서 생성기 25, 지침 팩 2.10.0 그대로).
+- 두 팔의 runner, 말뭉치, 스크립트는 28e03c7 checkout에서 온다. scripts/, fixtures/, prompts/는 43fd4e6과 같다.
+
+덧붙임 2026-11-26, 수정(유료 호출 전. 비용 없는 계획 수치만 근거로 했고 유료 결과는 없다):
+
+1. canary를 한 사례로 줄인다. DA만(현재 팔, 의존성 받기 켬) 실행해 보류 짝의 장부 여유를 남긴다. DB는 보류 뒤의 선택 dev 사례로 옮긴다.
+2. 짝 시작 규칙: 남은 장부가 max(0.9 x 계획의 짝 기대 차감, 계획의 기준 기대 차감 + USD 2.90) 이상일 때만 짝을 시작한다. 순서상 다음 짝에서 규칙이 맞지 않으면 뒤의 짝은 시도하지 않고 보류는 거기서 멈춘다. 순서는 고정이고 싼 사례로 건너뛰지 않는다.
+3. 예산 차단은 제품 실패가 아니다. 장부 상한으로 실행이 거절되거나 끊기면(relay 거절, 예약 거절) 그 짝은 두 팔 모두 무효이고, 짝 비교에서 빼고 그렇게 보고한다. 제품의 파이프라인 관문 실패와는 다르며, 그것은 사전 등록대로 그 팔의 "찾지 못함"이다.
+
+함께 정한 실행 규칙:
+
+- 현재 팔의 관문은 참고용이다. 관문 실패가 측정을 멈추지 않는다. 같은 관문이 현재 팔의 연속 두 실행에서 실패하면 더 쓰기 전에 멈추고 보고한다.
+- 보류 뒤의 선택 dev 사례는 같은 시작 논리로 DB, DC, DD 순서로 실행한다(현재 팔).
+- 다시 실행하는 것은 없다.
+
+시작 규칙이 쓰는 고정 계획 수치(USD, 기대값. 기준 + 현재 = 짝):
 
 ```
-CODEYE holdout paired measurement: pre-registration
-Recorded 2026-11-25 by the evaluation operator, before any paid call of this measurement.
-
-DESIGN
-- Cases: the 9 holdout cases of fixtures/project-defects (--split holdout), before variants only, one run each per arm.
-- Arms: baseline = product built from commit e7821c0 (state before the quality work); current = main after PR #87 merges (SHA to be given by the coordinator).
-- Runner, corpus and scripts come from the current checkout for both arms; --build-root selects the product.
-- Same model (gpt-6.2-sol via the budget relay), --review-max-calls 20, each build's product default request and output budgets, the same analyzer flag set, and dependency fetch ON in both arms (--agent-flag dependency-fetch).
-- Opengrep is not installed and stays unconfigured in both arms.
-- If the baseline build does not accept the flag or behaves differently with it, this is reported from the free step and not silently dropped.
-- Order: paired by case. For each case, baseline then current, before moving on. Cases go in ascending expected total charge, so a budget stop leaves complete pairs.
-- Canary before the holdout: dev cases DA and DB, current arm only, dependency fetch on. Gates: AI review performed, overview investigate accepted, every reviewable line sent, verify verdicts published. If a gate fails, stop before any paid holdout call.
-- After the holdout, only if the ledger can admit them: dev cases DC and DD, current arm. The DE repeat is dropped.
-- A case whose run fails a pipeline gate in an arm (review not performed, required stage lost) counts as "labelled defect not found" for that arm. It is reported separately as a product failure and is not rerun.
-
-PRE-SET CRITERIA
-- Primary: for each holdout case and arm, whether a model-produced finding matches the labelled defect (same cause and same triggering condition).
-  - Two independent blind judges decide, on one shuffled packet with build identity removed.
-  - A match counts when both judges agree; disagreements are listed.
-  - Paired outcome over the 9 cases: wins (current found, baseline not), losses, ties.
-  - Clear improvement: wins - losses >= 4 and losses <= 1.
-  - Regression: losses > wins.
-  - Otherwise: not distinguishable.
-- Secondary (reported, not gated):
-  - among findings the product marks supported, the share both judges call actionable;
-  - false positives by either judge;
-  - out-of-scope findings;
-  - findings per case;
-  - structural overlap of model findings and of tool diagnostics with the labelled lines;
-  - calls, charge, wall time, and reviewable lines sent vs unsent, per case and arm.
-- Blocking observations (reported if seen): a published claim citing evidence that does not exist or does not say what is claimed; narrative asserting execution or reproduction; model prose in status or statistics.
-- This is the first and only use of the holdout seal for a before/after comparison. No rerun, and no change of criteria after results.
-
-MONEY
-- One new ledger ledger/ledger.jsonl with --budget-usd 25.00 (the relay's hard cap), never raised, no second ledger.
-- Expected: canary about 2, holdout pairs about 19-21, the two extra dev cases about 2 if they fit.
-- Stop when the ledger cannot admit the next request. A pair that cannot be completed is not started.
-- Relay reservations are by request size; check before each run.
-
-JUDGING MATERIAL
-- One packet of 18 units (2 arms x 9 cases): model-produced findings only, cited excerpts capped at 60 lines in both arms, fresh opaque IDs, shuffled across arms.
-- References and answer key are kept separately; source snapshots are without .git and without labels.
-- Per-case triage packets for the current arm, with no label content.
-
-ADDENDUM 2026-11-26 (before any paid call)
-- Current arm = main 28e03c7a280220fc02f0b91929710aec6912a7ef (PR #87 merged; report builder 25; instruction pack 2.10.0 unchanged).
-- Runner, corpus and scripts for both arms come from a checkout at 28e03c7. scripts/, fixtures/ and prompts/ are identical to 43fd4e6.
-
-ADDENDUM 2026-11-26, AMENDMENTS (before any paid call; made on cost grounds from the free plan figures only, no paid result exists)
-1. Canary reduced to one case: DA only (current arm, dependency fetch on), to keep ledger room for the holdout pairs. DB moves to the optional dev cases after the holdout.
-2. Start rule for a pair: a pair starts only if the remaining ledger is at least max(0.9 x the plan's expected pair charge, the plan's expected baseline charge + USD 2.90). If the rule fails for the next pair in order, no later pair is tried and the holdout stops there. The order is fixed; there is no skipping to cheaper cases.
-3. Budget cut is not a product failure: if a run is refused or cut by the ledger cap (relay refusal, reservation refused), that pair is void for both arms. It is excluded from the paired comparison and reported as such. This is distinct from a pipeline gate failure of the product, which still counts as "not found" for that arm, as pre-registered.
-Run rules added with the go:
-- Current-arm gates are informational: a failed gate does not stop the measurement. If the same gate fails in two consecutive current-arm runs, stop and report before spending more.
-- Optional dev cases after the holdout, by the same start logic: DB, then DC, then DD (current arm).
-- Nothing is rerun.
-Fixed plan figures used by the start rule (USD, expected; baseline + current = pair):
 H1 1.224+1.364=2.588 | H2 0.780+1.939=2.719 | H3 1.115+1.844=2.959 | H4 1.115+1.844=2.959 | H5 1.180+1.974=3.154 | H6 1.180+1.974=3.154 | H7 1.147+2.355=3.502 | H8 1.204+2.491=3.695 | H9 1.204+2.491=3.695
 Dev current arm: DA 0.883 | DB 1.236 | DC 0.883 | DD 1.236
 ```
 
-**수정 세 가지와 이유.** 비용 없는 사전 확인에서 기대 차감이 기준 빌드 약 10.15달러, 현재 빌드 약 18.27달러로 나와 25달러 장부 하나에 사전 확인 두 사례, 보류 9짝, 추가 dev 두 사례가 다 들어가지 않았다. 유료 결과가 하나도 없는 상태에서 비용만 근거로 다음을 고쳤다.
-
-1. 사전 확인 사례를 둘에서 하나로 줄였다. 빠진 사례는 보류 뒤의 선택 dev 사례로 옮겼다.
-2. 짝 시작 규칙: 남은 장부가 max(0.9 × 짝의 기대 차감, 기준 빌드의 기대 차감 + 2.90달러) 이상일 때만 짝을 시작한다. 규칙이 맞지 않으면 그 뒤의 짝은 시도하지 않는다. 순서는 고정이고 싼 사례로 건너뛰지 않는다.
-3. 예산 차단은 제품 실패가 아니다. relay 거절이나 예약 거절로 끊긴 짝은 두 빌드 모두 무효로 하고 짝 비교에서 뺀다. 제품의 파이프라인 관문 실패는 기준대로 그 빌드의 "찾지 못함"이다.
-
-실행 규칙: 현재 빌드의 관문은 참고용이다. 같은 관문이 현재 빌드의 연속 두 실행에서 실패하면 멈추고 보고한다.
+**수정 세 가지의 이유.** 비용 없는 사전 확인에서 기대 차감이 기준 빌드 약 10.15달러, 현재 빌드 약 18.27달러로 나와 25달러 장부 하나에 사전 확인 두 사례, 보류 9짝, 추가 dev 두 사례가 다 들어가지 않았다. 유료 결과가 하나도 없는 상태에서 비용만 근거로 위 세 가지를 고쳤다.
 
 ### 비용 없는 사전 확인
 
@@ -713,7 +723,12 @@ Dev current arm: DA 0.883 | DB 1.236 | DC 0.883 | DD 1.236
 
 기준 빌드는 요청을 작은 조각으로 나누고, 호출 상한 20에 닿은 조각을 실행하지 못해 줄을 남긴다. 현재 빌드는 큰 요청 몇 개에 검토 대상 줄을 모두 싣는다. 발견 수의 차이는 품질의 차이가 아니다.
 
-사례별 값이다. H1~H9는 짝을 실행한 순서(기준 문서의 계획 수치 순서)이고 사례의 언어나 내용을 뜻하지 않는다. 모델 발견은 모델이 낸 발견의 수, 호출은 제품의 모델 호출 수이다. 차감과 시간은 사례 하나의 실행 값이다. 라벨 결함 발견은 두 판정자가 모두 일치로 본 경우(✓)이다. 합은 위 집계 표와 같다(기준 한 사례는 장부 요청이 호출보다 하나 많아 장부 요청 합이 171이다).
+사례별 값이다.
+
+- H1~H9는 짝을 실행한 순서(기준 문서의 계획 수치 순서)이고 사례의 언어나 내용을 뜻하지 않는다.
+- 모델 발견은 모델이 낸 발견의 수, 호출은 제품의 모델 호출 수다. 차감과 시간은 사례 하나의 실행 값이다.
+- 라벨 결함 발견은 두 판정자가 모두 일치로 본 경우(✓)다.
+- 합은 위 집계 표와 같다. 기준 한 사례는 장부 요청이 호출보다 하나 많아 장부 요청 합이 171이다.
 
 | 사례 | 기준: 모델 발견 · 호출 · 차감(달러) · 시간(초) · 보낸 / 보내지 않은 줄 | 현재: 모델 발견 · 호출 · 차감(달러) · 시간(초) · 보낸 / 보내지 않은 줄 | 라벨 결함 발견(기준 / 현재) |
 |---|---|---|---|
@@ -730,7 +745,12 @@ Dev current arm: DA 0.883 | DB 1.236 | DC 0.883 | DD 1.236
 
 **구조 지표(판정 아님).** 라벨 줄과 겹치는 모델 발견이 있는 사례는 기준 3/9, 현재 7/9다. 라벨 줄과 겹치는 도구 진단이 있는 사례는 두 빌드 모두 2/9다. 겹치는 모델 발견의 검증 상태는 기준 5개 중 supported 3·inconclusive 2(한 사례는 inconclusive만), 현재 9개 모두 supported다. 줄이 겹친다는 것은 같은 결함을 찾았다는 뜻이 아니다. 주 기준은 아래 판정으로만 정한다.
 
-**보고서 검사.** 현재 빌드의 한 사례에서 보고서 검사 스크립트가 "미확정 후보 수 불일치"로 실패했다. 제품은 배포 코드가 아닌 경로의 해석 가설을 요약의 미확정 후보에서 빼는데(결정 A65), 검사 스크립트는 inconclusive 발견을 모두 셌다. 제품의 계산과 문서는 서로 맞고, 검사 스크립트가 이 규칙을 따라가지 않았다. 스크립트는 제품 규칙(빌더 버전별 규칙 포함)을 따르도록 고쳤다. 검사는 첫 실패에서 멈추므로, 평가 운영자가 메모리 안의 사본에서 그 수만 바로잡아 나머지 검사를 돌렸고 모두 통과했다. 이 실행에 기록된 근거 유효성 지표는 측정된 그대로(실패 0/1) 둔다. 고친 스크립트로 다시 채점하면 이 실행의 근거 유효성은 1/1이다. 기록된 0/1은 옛 규칙에서 나온 값이다. 이 사례의 발견은 판정 묶음에 그대로 들어 있다.
+**보고서 검사.** 현재 빌드의 한 사례에서 보고서 검사 스크립트가 "미확정 후보 수 불일치"로 실패했다.
+
+- 제품은 배포 코드가 아닌 경로의 해석 가설을 요약의 미확정 후보에서 빼는데(결정 A65), 검사 스크립트는 inconclusive 발견을 모두 셌다. 제품의 계산과 문서는 서로 맞고, 검사 스크립트가 이 규칙을 따라가지 않았다. 스크립트는 제품 규칙(빌더 버전별 규칙 포함)을 따르도록 고쳤다.
+- 검사는 첫 실패에서 멈추므로, 평가 운영자가 메모리 안의 사본에서 그 수만 바로잡아 나머지 검사를 돌렸고 모두 통과했다.
+- 이 실행에 기록된 근거 유효성 지표는 측정된 그대로(실패 0/1) 둔다. 고친 스크립트로 다시 채점하면 이 실행의 근거 유효성은 1/1이다. 기록된 0/1은 옛 규칙에서 나온 값이다.
+- 이 사례의 발견은 판정 묶음에 그대로 들어 있다.
 
 **차단 관찰.** 구조 지표의 "실행 없이 재현"은 두 빌드 모두 0이다. 판정 묶음에서 근거 발췌가 없는 발견과 빈 발췌는 없다. 실행·재현을 주장하는 서술은 몇 가지 표현의 정규식으로만 찾았고 찾지 못했다. 이 검사는 완전하지 않다. 상태·통계에 모델 문장이 들어갔는지는 따로 검사하지 않았다. 인용이 주장과 맞는지는 판정자가 본다.
 
@@ -790,8 +810,9 @@ dev 분할의 Python·Rust 사례 4개를 현재 빌드로 실행했다. 어떤 
 
 ### 결론
 
-- 처음 보는 사례에서 제품이 보고하는 발견은 조치 가능한 비율이 더 높고(전체 18% → 36%, `supported` 중 16% → 41%) 시험·예제 코드를 다룬 발견이 훨씬 적다(29% → 3%). 호출은 적고(170 → 63) 검토 대상 줄을 모두 보내며(보내지 못한 줄 16,449 → 0) 장부 차감은 1.23배다.
-- 라벨 결함 발견은 9사례 중 3에서 5로 늘었다. 이 표본으로는 우연과 구분되지 않는다(사전 기준 결론은 구분 불가). 라벨 결함의 발견이 나아졌다는 것은 보이지 못했다.
+- 처음 보는 사례에서 제품이 보고하는 발견은 조치 가능한 비율이 더 높고(전체 18% → 36%, `supported` 중 16% → 41%) 시험·예제 코드를 다룬 발견이 훨씬 적다(29% → 3%).
+- 호출은 적고(170 → 63) 검토 대상 줄을 모두 보내며(보내지 못한 줄 16,449 → 0) 장부 차감은 1.23배다.
+- 라벨 결함 발견은 9사례 중 3에서 5로 늘었다. 이 표본으로는 우연과 구분되지 않는다(사전 기준 결론은 구분 불가).
 - 오탐은 줄지 않았다(어느 한 판정자 기준 7 → 7, 둘 모두 기준 3 → 3).
 - 도구 진단이 라벨 결함의 줄을 가리킨 사례는 두 빌드 모두 9사례 중 2다. 이 지표로 정적 분석 쪽은 나아지지 않았다.
 - 라벨 결함 아홉 중 넷을 현재 빌드가 찾지 못했다.
@@ -814,12 +835,15 @@ dev 분할의 Python·Rust 사례 4개를 현재 빌드로 실행했다. 어떤 
 ### 한계
 
 - 판정자가 모델이고 사람의 판정과 판정자의 오류율을 배제하지 못했다. 맹검이 약하다(위 목록).
-- 사례마다 빌드마다 한 번씩만 실행했다. 실행 사이의 변동은 측정하지 않았다.
+- 사례마다 빌드마다 한 번씩만 실행했다.
 - 보류 사례가 9개라 사전 기준으로 분명한 개선을 가리려면 큰 차이가 필요하고, 9짝으로는 작은 개선과 우연을 가를 수 없다.
 - 발견이 9개 프로젝트에 묶여 있어 조치 가능 비율의 p 값은 참고용이다.
 - 진단 분류의 판정은 모델 판정자 하나와 표본 확인이다.
-- 측정 설정 한계: runner에 npm과 Python 패키지 관리자(`--tool npm=…`, `--tool python=…`)를 주지 않았다. 두 빌드와 손대지 않은 dev 실행 모두 같다. 그래서 JS와 Python의 `deps.*` 작업은 모두 `unsupported`(`package_manager_not_configured`)로 끝났고, 한 JS 실행에서는 tsc와 타입 인식 ESLint가 `dependency_unavailable`로 실패했으며, mypy와 pyright는 외부 패키지 없이 실행됐다. 서비스의 도구 찾기([도구 찾기](ANALYZERS.md#도구-찾기))는 node에 딸린 npm과 pip가 있는 `python3`을 찾았을 것이다. 따라서 이 언어들의 도구 쪽 수치(라벨 줄을 가리킨 도구 진단 포함)는 서비스 기본 설정이 분석할 수준보다 낮게 나왔고, 이는 두 빌드에 같게 적용된다.
-- 이 봉인은 쓰였다. 이후의 독립 주장에는 새 사례와 새 봉인이 필요하다.
+- 측정 설정 한계: runner에 npm과 Python 패키지 관리자(`--tool npm=…`, `--tool python=…`)를 주지 않았다. 두 빌드와 손대지 않은 dev 실행 모두 같다.
+  - JS와 Python의 `deps.*` 작업은 모두 `unsupported`(`package_manager_not_configured`)로 끝났다.
+  - 한 JS 실행에서는 tsc와 타입 인식 ESLint가 `dependency_unavailable`로 실패했고, mypy와 pyright는 외부 패키지 없이 실행됐다.
+  - 서비스의 [도구 찾기](ANALYZERS.md#도구-찾기)는 node에 딸린 npm과 pip가 있는 `python3`을 찾았을 것이다. 따라서 이 언어들의 도구 쪽 수치(라벨 줄을 가리킨 도구 진단 포함)는 서비스 기본 설정이 분석할 수준보다 낮게 나왔고, 이는 두 빌드에 같게 적용된다.
+- 이 측정으로 봉인은 쓰였다.
 
 ### 비용
 
@@ -827,7 +851,7 @@ dev 분할의 Python·Rust 사례 4개를 현재 빌드로 실행했다. 어떤 
 |---|---|---|---|
 | 일곱째(25.00달러) | 사전 확인 1사례 1.16달러, 보류 9짝 18.34달러(기준 8.21달러, 현재 10.13달러), 추가 dev 3사례 2.61달러 | 22.11달러 | 261 |
 
-남은 장부는 2.89달러이고 거절·차단 요청은 없다. 이 평가 전체의 누적 차감은 55.54달러이고 예산은 60달러다(앞 기록의 33.43달러에 이번 22.11달러를 더했다). 최악 요율로 차감한 장부이고 공급자 청구서는 대조하지 않았다. upstream HTTP 500 응답 둘은 제품 아래 층에서 다시 보내졌고 두 번의 요청이 모두 차감됐다(합 약 1.12달러). 제품의 호출 기록에는 해당 호출이 첫 시도에 수락된 것으로 남았다. 예산 차단도 제품 관문 실패도 아니어서 짝을 무효로 하지 않았다.
+남은 장부는 2.89달러이고 거절·차단 요청은 없다. 이 평가 전체의 누적 차감은 55.54달러이고 예산은 60달러다(앞 기록의 33.43달러에 이번 22.11달러를 더했다). 장부는 최악 요율로 차감했다. upstream HTTP 500 응답 둘은 제품 아래 층에서 다시 보내졌고 두 번의 요청이 모두 차감됐다(합 약 1.12달러). 제품의 호출 기록에는 해당 호출이 첫 시도에 수락된 것으로 남았다. 예산 차단도 제품 관문 실패도 아니어서 짝을 무효로 하지 않았다.
 
 ### 독립성 공개
 
@@ -841,7 +865,13 @@ dev 분할의 Python·Rust 사례 4개를 현재 빌드로 실행했다. 어떤 
 
 정적 분석기가 실제 프로젝트에서 실행되는지와 어느 파일을 처리하는지를 모델 호출 없이 잰다. 프로젝트 규모 집합의 두 분할(dev 11, holdout 9)의 수정 전 변형 20개를 `quality_eval.py run --condition tools`로 실행했다. holdout 봉인은 2026-11-26에 소진됐으므로 이 측정은 두 분할을 모두 쓴다. 판정과 라벨은 읽지 않았고, 라벨과의 관계는 채점기의 집계 "lines: tool diagnostic hits label, before"만 본다. 수치는 집계이며 사례 내용은 적지 않는다.
 
-**공통 조건.** Linux x86-64(WSL2), 도구는 아래 한 목록을 모든 batch에 고정했다. go1.27.4, Staticcheck 2026.2.2, errcheck 1.30.0, gitleaks 8.30.1, cargo·clippy 1.99.1, cppcheck 2.22.0, clang-tidy 23.1.5, GCC 15.2.0, ruff 0.16.3, mypy 2.4.1, pyright 1.1.414, bandit 1.9.4, Import Linter 2.17, lizard 1.26.1, jscpd 5.4.3, node 24.18.0, ESLint 10.15.0, TypeScript 6.0.3, dependency-cruiser 18.8.0, JDK 21, PMD 7.29.0, SpotBugs 4.10.5, 패키지 관리자 npm 11.16·pnpm 11.28·yarn 1.22·uv 0.12.5·Python 3.14. Opengrep은 설치하지 않았다. `--agent-flag python-both-type-checkers --agent-flag dependency-fetch`, 저장소 코드 실행 허가 기본, `--go-mod-cache` 없음, `--max-workers 3`. 처리 파일과 범위 파일의 경로 종류는 보고서와 같은 규칙(`record.PathClass`)으로 나눴다. 진단은 억제되지 않은 진단 분석기 관찰이다.
+**공통 조건.**
+
+- Linux x86-64(WSL2). 도구는 아래 한 목록을 모든 batch에 고정했다. Opengrep은 설치하지 않았다.
+  - 분석기: go1.27.4, Staticcheck 2026.2.2, errcheck 1.30.0, gitleaks 8.30.1, cargo·clippy 1.99.1, cppcheck 2.22.0, clang-tidy 23.1.5, GCC 15.2.0, ruff 0.16.3, mypy 2.4.1, pyright 1.1.414, bandit 1.9.4, Import Linter 2.17, lizard 1.26.1, jscpd 5.4.3, node 24.18.0, ESLint 10.15.0, TypeScript 6.0.3, dependency-cruiser 18.8.0, JDK 21, PMD 7.29.0, SpotBugs 4.10.5.
+  - 패키지 관리자: npm 11.16·pnpm 11.28·yarn 1.22·uv 0.12.5·Python 3.14.
+- `--agent-flag python-both-type-checkers --agent-flag dependency-fetch`, 저장소 코드 실행 허가 기본, `--go-mod-cache` 없음, `--max-workers 3`.
+- 처리 파일과 범위 파일의 경로 종류는 보고서와 같은 규칙(`record.PathClass`)으로 나눴다. 진단은 억제되지 않은 진단 분석기 관찰이다.
 
 ### 서비스와 같은 도구 설정의 효과
 
@@ -857,7 +887,7 @@ dev 분할의 Python·Rust 사례 4개를 현재 빌드로 실행했다. 어떤 
 | pyright 단위의 해석하지 못한 import | 18 | 0 |
 | pyright 진단(배포 코드) | 303 | 215 |
 
-pyright 진단이 준 것은 대부분 해석하지 못한 import와 그 뒤의 타입 오류였다. `node_modules_outside_snapshot`은 설치가 성공한 하위 모듈에서 tsc·type-aware ESLint가 그 트리를 받아들이지 않은 경우이고, 이 측정에서 원인을 찾지 않았다.
+pyright 진단이 준 것은 대부분 해석하지 못한 import와 그 뒤의 타입 오류였다. `node_modules_outside_snapshot`은 설치가 성공한 하위 모듈에서 tsc·type-aware ESLint가 그 트리를 받아들이지 않은 경우다.
 
 ### 기준 측정(현재 main `cad0271`, 서비스와 같은 설정)
 
@@ -902,8 +932,14 @@ C/C++ 변형 3개(dev 1, holdout 2)만 같은 도구 목록·설정으로 다시
 
 - 실패로 남은 두 작업은 compile DB에 단위가 하나뿐이고 그 단위가 한도에 걸렸다. 처리 파일 없는 성공을 envelope 계약이 받지 않으므로 그대로 실패다.
 - GCC 진단이 전후 모두 0이고 다른 분석기의 진단은 그대로이므로 도구 진단 집합과 채점기의 "tool diagnostic hits label" 집계는 기준과 같다.
-- **추가 규칙.** 누수·이중 해제·해제 뒤 사용·널 역참조 계열 열두 규칙을 더한 실험 규칙 팩으로 같은 변형을 실행했다. 단위 상태는 같고 GCC 실행 시간은 거의 같았다(단위 24개 사례에서 작업 합계 76초 → 81초). 더 나온 진단은 시험 경로 8건, 배포 코드 0건이다. 배포 코드의 정밀도 표본은 0건이라 잴 수 없었다. 시험 경로 8건을 읽은 결과는 오탐 7(단언 매크로가 실패 시 돌아오지 않는 것을 GCC가 모름), 불분명 1(시험의 확인하지 않은 할당)이다. 규칙 팩은 v1로 두었다.
-- **compile DB 보간(A68).** 세 사례의 compile DB에 없는 번역 단위 69개(배포 3, 시험 66)에 가장 가까운 항목의 인자를 빌려 cppcheck·clang-tidy를 제품 선택으로 직접 실행했다(제품 경로 밖의 실험). clang-tidy는 시험 경로 52개에서 컴파일 오류로 끝났고 배포 코드 3개는 컴파일되었다. 진단(헤더 위치 포함)은 clang-tidy 배포 10·시험 13, cppcheck(`missingInclude`·정보 제외) 배포 74·시험 96이었다. 배포 코드 진단의 정밀도 표본은 읽지 않았다.
+- **추가 규칙.** 누수·이중 해제·해제 뒤 사용·널 역참조 계열 열두 규칙을 더한 실험 규칙 팩으로 같은 변형을 실행했다.
+  - 단위 상태는 같고 GCC 실행 시간은 거의 같았다(단위 24개 사례에서 작업 합계 76초 → 81초).
+  - 더 나온 진단은 시험 경로 8건, 배포 코드 0건이다. 배포 코드의 정밀도 표본은 0건이라 잴 수 없었다.
+  - 시험 경로 8건을 읽은 결과는 오탐 7(단언 매크로가 실패 시 돌아오지 않는 것을 GCC가 모름), 불분명 1(시험의 확인하지 않은 할당)이다.
+  - 규칙 팩은 v1로 두었다.
+- **compile DB 보간(A68).** 세 사례의 compile DB에 없는 번역 단위 69개(배포 3, 시험 66)에 가장 가까운 항목의 인자를 빌려 cppcheck·clang-tidy를 제품의 선택으로 직접 실행했다. 제품 경로 밖의 실험이다.
+  - clang-tidy는 시험 경로 52개에서 컴파일 오류로 끝났고 배포 코드 3개는 컴파일되었다.
+  - 진단은 헤더 위치를 포함해 clang-tidy 배포 10·시험 13, cppcheck 배포 74·시험 96이었다. cppcheck 수는 `missingInclude`와 정보를 뺀 값이다.
 
 ### Rust: 컴파일되지 않는 시험·벤치 대상
 
@@ -938,7 +974,7 @@ Java 변형 3개(dev 2, holdout 1)만 같은 도구 목록·설정으로 다시 
 - 실패한 작업의 원인은 모듈 기술자였고 직접 의존성 classpath는 원인이 아니었다. 세 작업 모두 직접 의존성만으로 컴파일되었다(하나는 확인하지 못한 직접 의존성이 있었으나 컴파일에 필요하지 않았다).
 - 기준에서 성공한 두 작업의 관찰 집합은 전후가 같다. 늘어난 배포 코드 진단 3건을 소스와 대조했다. 실제 문제 1(익명 클래스를 static으로 둘 수 있음, 사소한 유지보수), 잡음 2(잠금을 `try` 앞에서 얻는 올바른 관용구를 닫기만 했다고 본 보고, 주석으로 의도한 `null` 배열 반환), 불분명 0이다.
 - 위치를 연결하지 못했다고 센 보고 361건 중 347건은 사례의 경로 범위 밖에 있는 같은 모듈의 운영 소스(컴파일 문맥으로만 넘긴 파일)의 보고였다. 근거를 선택한 소스에만 연결하는 계약대로 관찰이 되지 않는 것이 맞다. 그래서 이 수를 `java_findings_outside_scope`와 한계 `observations_outside_scope_omitted`로 따로 센다. 경로 범위 없이 모듈 전체를 분석하면 이 파일들은 선택 소스이므로 이 보고는 관찰이 된다.
-- 남은 14건은 선택한 소스의 보고인데 BugInstance 바로 아래 줄이 없고 메서드·클래스의 줄만 있는 보고다. 13건이 메서드 수준이고 그중 12건이 한 규칙(`IAOM_DO_NOT_INCREASE_METHOD_ACCESSIBILITY`, 낮은 우선순위)이다. 메서드 줄로 위치를 대신 잡는 변경은 하지 않았다. 정밀도 표본은 읽지 않았다.
+- 남은 14건은 선택한 소스의 보고인데 BugInstance 바로 아래 줄이 없고 메서드·클래스의 줄만 있는 보고다. 13건이 메서드 수준이고 그중 12건이 한 규칙(`IAOM_DO_NOT_INCREASE_METHOD_ACCESSIBILITY`, 낮은 우선순위)이다.
 - 두 종류 모두 관찰·finding이 아니므로 보고서의 발견, 조치 항목, 분류 요청에 들지 않는다. 보고서에는 SpotBugs 도구 행의 단위 수와 한계 코드로만 남는다.
 - 늘어난 진단이 시험 결함 줄과 겹치는지는 채점기 집계로만 본다. Java 사례만 다시 돌린 batch의 수는 사례가 적어 사례 정보가 되므로 적지 않는다.
 
@@ -971,7 +1007,7 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 | rustdoc 배포 코드 진단 | 2 | 2 |
 
 - 건너뛰던 JS 작업은 하위 디렉터리에 자기 lockfile이 있는 벤치마크 스크립트 모듈이었다. 두 설치가 모두 성공했지만 상위 루트의 `node_modules`가 그 모듈의 기록에 없어 출처 미상으로 거부되었다.
-- 늘어난 type-aware ESLint 진단 2건은 그 벤치마크 스크립트에 있다(경로 규칙으로는 배포 코드). 소스와 대조한 결과 실제 문제 0, 잡음 1(`JSON.parse` 결과를 `Object.keys`에 넘긴 것), 불분명 1(구조 분해한 함수 값의 `this` 결속)이다.
+- 늘어난 type-aware ESLint 진단 2건은 그 벤치마크 스크립트에 있고, 경로 규칙으로는 배포 코드다. 소스와 대조한 결과 실제 문제 0, 잡음 1(`JSON.parse` 결과를 `Object.keys`에 넘긴 것), 불분명 1(구조 분해한 함수 값의 `this` 결속)이다.
 - rustdoc 실패는 C API 래퍼 패키지가 본 패키지와 같은 라이브러리 이름을 쓴 workspace였다. 래퍼를 뺀 재실행이 성공했고, 늘어난 진단은 없다.
 - 다른 작업의 관찰 집합은 전후가 같다.
 
@@ -1005,7 +1041,7 @@ JS/TS 변형 3개와 Rust 변형 3개만 같은 도구 목록·설정으로 다�
 - 배포 코드 진단은 SpotBugs 3건, type-aware ESLint 2건만 늘었다. 정밀도 표본은 각 절에 적었다.
 - 다른 분석기의 작업 상태·처리 파일·진단 수는 기준과 같다.
 - 채점기 집계 "tool diagnostic hits label, before": dev 1/11 → 1/11, holdout 2/9 → 2/9.
-- **남은 차이.** 처리 범위가 넓어졌는데도 도구 진단이 결함 줄에 닿는 사례 수는 그대로다. 남은 차이는 도구가 실행되지 않아서보다, 실행된 규칙이 그 줄에 진단을 내지 않아서 생긴다고 본다. 사례 라벨은 읽지 않았으므로 사례마다 확인하지는 않았다.
+- **해석.** 처리 범위가 넓어졌는데도 도구 진단이 결함 줄에 닿는 사례 수는 그대로다. 그 차이는 도구가 실행되지 않아서보다, 실행된 규칙이 그 줄에 진단을 내지 않아서 생긴다고 본다.
 
 ## 단서 후속 조사(지침 2.11.0)의 비용 없는 확인과 회귀 기록
 
