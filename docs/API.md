@@ -600,16 +600,17 @@ data: {"run_id":"…"}
 | `view_unavailable` | 상태 문서를 읽지 못했다. | — |
 
 - 클라이언트는 resync를 받으면 `GET /runs/{id}`로 다시 읽고 그 `event_sequence`로 다시 연결한다.
-- 이벤트는 지우지 않으므로 지금 `cursor_expired`는 보관 만료가 아니라 재전송 상한이다. 이벤트 보관·삭제 정책은 아직 없다.
+- 이벤트는 지우지 않는다. 그래서 `cursor_expired`는 보관 만료가 아니라 재전송 상한이다.
 
 ### 권한·세션·자원
 
 - 첫 읽기에서 프로젝트 ACL을 확인한다. 읽을 수 없는 run은 스트림을 열기 전에 일반 404다. 세션이 없으면 401이다.
-- 매 poll(기본 1초)마다 짧은 트랜잭션으로 세션과 ACL을 다시 확인한다. poll 사이에 DB 연결을 잡고 있지 않는다. 로그아웃·세션 만료·사용자 비활성화는 `event: closed`(`reason: unauthenticated`), 구성원 제거·프로젝트 삭제는 `closed`(`access_revoked`)로 끝난다.
+- poll마다 짧은 트랜잭션으로 세션과 ACL을 다시 확인한다. poll 간격은 기본 1초이고 poll 사이에 DB 연결을 잡고 있지 않는다.
+- 로그아웃·세션 만료·사용자 비활성화는 `event: closed`(`reason: unauthenticated`)로 끝난다. 구성원 제거·프로젝트 삭제는 `closed`(`access_revoked`)로 끝난다.
 - 저장소 오류가 30초 넘게 이어지면 `closed`(`unavailable`)다.
 - 동시 스트림은 세션 사용자별 4개, 전체 32개다. 사용자별 상한을 먼저 확인하므로 한 사용자가 전체 상한을 모두 차지할 수 없다. 넘으면 그 사용자만 503 `UNAVAILABLE`(재시도 가능)을 받는다. 모든 종료 경로에서 슬롯을 반환한다.
 - 스트림은 30분 뒤 닫힌다. 클라이언트는 다시 읽고 새 연결에서 다시 인증받는다. 서버의 읽기 제한시간은 스트림마다 해제하고 쓰기 제한시간은 쓸 때마다 연장한다. 서버 종료(shutdown)를 시작하면 열린 스트림을 먼저 닫는다.
-- 이 값들은 `httpapi.StreamConfig`의 기본값이며 지금 CLI 플래그로 바꿀 수 없다.
+- 이 값들은 `httpapi.StreamConfig`의 기본값이며 CLI 플래그로 바꿀 수 없다.
 
 ### 클라이언트 규칙
 
@@ -637,7 +638,14 @@ data: {"run_id":"…"}
 | `PATCH /projects/{id}/schedules/{sid}` | 소유자·manager | `If-Match: "N"` 필수, 바꿀 필드 1개 이상 | 200, 새 `ETag`. 불일치 409 `CONFLICT` |
 | `DELETE /projects/{id}/schedules/{sid}` | 소유자·manager | `If-Match: "N"` 필수 | 204. 소프트 삭제이며 대기 occurrence는 `cancelled`(`schedule_deleted`) |
 
-- 본문은 `cron`, `timezone`, 선택 `overlap`(기본 `coalesce_latest`), 선택 `misfire`(기본 `latest_once`), 선택 `enabled`, 선택 `skip_unchanged`(`true`·`false`, 생략·`null`이면 서비스 설정을 따름), `run`이다. PATCH의 `skip_unchanged: null`은 서비스 설정을 따르게 되돌린다. `run`은 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)이다. 정책을 생략하면 기본값이고 빈 문자열은 오류다.
+- 본문의 필드:
+  - `cron`, `timezone`
+  - 선택 `overlap`: 기본 `coalesce_latest`
+  - 선택 `misfire`: 기본 `latest_once`
+  - 선택 `enabled`
+  - 선택 `skip_unchanged`: `true`·`false`. 생략·`null`이면 서비스 설정을 따른다. PATCH의 `skip_unchanged: null`은 서비스 설정을 따르게 되돌린다.
+  - `run`: 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)
+- 정책을 생략하면 기본값이고 빈 문자열은 오류다.
 - cron·시간대·정책 오류와 9년 안에 한 번도 발생하지 않는 표현은 422 `VALIDATION_FAILED`다. 프로젝트당 살아 있는 예약이 50개를 넘으면 409다.
 - 첫 occurrence는 생성 시각 이후이며 과거를 소급 실행하지 않는다. 예약을 다시 켜거나 cron·시간대를 바꾸면 그 시각 이후부터 다시 센다.
 - 예약 수정은 API만 있고 웹 화면은 등록·삭제만 제공한다.
@@ -646,7 +654,11 @@ data: {"run_id":"…"}
 
 cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_latest`·`skip`·`queue`), 놓친 예약 정책(`latest_once`·`skip`), occurrence 생성과 다중 controller 안전성, occurrence 상태·사유는 [실행](EXECUTION.md)에 있다. API에서 보이는 결과는 다음과 같다.
 
-- 목록의 `next_run_at`, `last_occurrence`(`scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`, `inputs_reason`), `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다. `run_status`는 그 occurrence가 만든 run의 지금 상태이고, run이 입력이 같아 생략됐으면 `skipped`와 보고서가 그대로 유효한 `basis_run_id`다. 분석했으면 `inputs_reason`이 생략하지 않은 이유의 코드다. 예약의 `skip_unchanged`는 예약 자체의 선택(`null`이면 없음), `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
+- 목록의 `next_run_at`, `last_occurrence`, `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다.
+  - `last_occurrence`의 필드는 `scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`, `inputs_reason`이다.
+  - `run_status`는 그 occurrence가 만든 run의 지금 상태다. run이 입력이 같아 생략됐으면 `skipped`이고, `basis_run_id`가 보고서가 그대로 유효한 run이다.
+  - 분석했으면 `inputs_reason`이 생략하지 않은 이유의 코드다.
+- 예약의 `skip_unchanged`는 예약 자체의 선택이고 `null`이면 없음이다. `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
 - 예약이 만든 run은 `GET /runs/{id}`의 `trigger`가 `{kind:"schedule", schedule_id, scheduled_for}`이고 `run.queued` 이벤트도 같은 출처를 싣는다.
 - occurrence마다 예약의 actor 권한을 다시 검사하므로, 권한을 잃은 actor의 예약은 run을 만들지 않고 `skipped` occurrence로 남는다.
 
@@ -666,7 +678,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `detail`은 Markdown·HTML의 상세도다([내보내기 상세도](REPORT.md#내보내기-상세도)). `summary`는 긴 목록을 묶어 대표 항목을 보여 준다. `full`은 개별 진단·발견·작업의 전체 행을 싣는다. JSON과 SARIF는 언제나 전체이므로 `detail`이 바뀌어도 같은 바이트다. 다른 값은 400이다.
 - `sarif`는 SARIF 2.1.0 로그다([SARIF 내보내기](REPORT.md#sarif-내보내기)). 권한·감사(`report.exported`, 형식 `sarif`)·코드 포함 여부 규칙은 다른 형식과 같다.
 - 다른 query parameter는 400이다. 프로젝트 구성원이 아니면 404이고, 권한은 요청마다 확인한다.
-- 성공한 요청마다 본문을 보내기 전에 `report.exported` 감사 행(형식, 코드 포함 여부, run·revision)을 쓰고, 쓰지 못하면 503이다. 웹 화면의 보고서 조회도 이 경로(JSON, 코드 포함)를 쓰므로 볼 때마다 행이 남는다([결정](DECISIONS.md) A35).
+- 성공한 요청마다 본문을 보내기 전에 `report.exported` 감사 행을 쓴다. 행에는 형식, 코드 포함 여부, run·revision이 들어간다. 쓰지 못하면 503이다([결정](DECISIONS.md) A35).
+- 웹 화면의 보고서 조회도 이 경로를 JSON, 코드 포함으로 쓰므로 볼 때마다 행이 남는다.
 - 저장된 본문을 엄격하게 다시 해석·검증하고 저장된 SHA-256과 대조한다. 실패하면 500 `REPORT_INVALID`이며 본문을 보내지 않는다.
 
 | 응답 헤더 | 값 |
@@ -736,7 +749,15 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 형식 복구 뒤 뺀 다른 모델 출력 항목도 그 절의 `gaps[]`에 남는다(`document_items_omitted`, `environment_notes_omitted`, `review_candidate_omitted`, `interpretation_items_omitted`).
 - 일부 후보만 판정한 검증은 `coverage.ai_review`의 task 결과 `accepted_incomplete`와 한계 `review_verification_incomplete`로 보인다([AI 검토 상태](REPORT.md#ai-검토-상태)).
 
-**발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다. 도구 진단 문맥은 최대 9줄, 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트, 생성기 18의 문서 인용은 최대 40줄·2,000바이트다. 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`(`excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`)를 싣는다. `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
+**발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다.
+
+- 도구 진단 문맥은 최대 9줄이다.
+- 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트다.
+- 생성기 18의 문서 인용은 최대 40줄·2,000바이트다.
+- 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`를 싣는다. 값은 `excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`이고, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`도 있다.
+- `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
+
+**실행 정보.** 보고서의 선택 필드 `project`는 해당 실행의 `name`, `source`(Git 주소 또는 서버 경로), `started_at`, `finished_at`을 담는다. 시간은 워커 배정과 반납의 UTC 시각이다. 이전 리비전에서 누락된 값은 조회 시 추정하지 않는다.
 
 ## 비교와 판정 경로
 
@@ -744,9 +765,17 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 ### GET /runs/{id}/comparison
 
-- query는 `revision`(생략 시 최신), `baseline`(run ID), `baseline_revision`(생략 시 기준 run의 최신)이다. 모르는 parameter·반복 parameter는 400, `baseline` 없이 `baseline_revision`만 있으면 400이다.
+- query는 다음과 같다. 모르는 parameter·반복 parameter는 400, `baseline` 없이 `baseline_revision`만 있으면 400이다.
+  - `revision`: 생략하면 최신
+  - `baseline`: 기준 run ID
+  - `baseline_revision`: 생략하면 기준 run의 최신
 - 권한은 프로젝트 읽기(viewer 포함)다. 비구성원 404, 게시 보고서가 없는 run 404, 기준 run이 다른 프로젝트이거나 없으면 404, 자기 자신을 기준으로 주면 422다.
-- 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`, `baseline`(`run_id`, `revision`, `report_created_at`, `selection`) 또는 null, 비교 결과(`comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`), 판정 오버레이(`findings`, `summary.at_publication`, `summary.current`), `can_review`, `checked_at`(DB 시각)을 담는다.
+- 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 다음을 담는다.
+  - 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`
+  - `baseline`: `run_id`, `revision`, `report_created_at`, `selection` 또는 null
+  - 비교 결과: `comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`
+  - 판정 오버레이: `findings`, `summary.at_publication`, `summary.current`
+  - `can_review`, 그리고 DB 시각인 `checked_at`
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
 - 한쪽 실행이 AI 검토를 요청하지 않았으면(`coverage.ai_review.status: not_requested`, 생성기 39부터) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
 - 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
@@ -1040,5 +1069,3 @@ heartbeat에는 선택 필드가 둘 있다. 응답의 `operator_recoveries`(운
 - 서버는 migration 이력이 바이너리의 최신과 정확히 같을 때만 시작한다. 더 새 schema의 DB에서 이전 바이너리는 시작하지 않는다(`schema_newer`). 운영 절차는 [운영](OPERATIONS.md)에 있다.
 
 관련 요구사항·수용 시험: REQ-013, REQ-016, REQ-017, REQ-022, REQ-023, NFR-003, NFR-004, TC-25(예약), TC-46~TC-52(loopback 보호, 일회용 토큰과 세션, 선언 등록, ACL 404/403, 멱등 202와 DB 실패 503, readiness, 정적 파일 경계), TC-99(단계 집계, SSE 순번 누락, 계획 분모 변경), TC-140~TC-157(경로별 격리와 감사, 비밀번호 로그인과 제한, 관리자, TLS, 재설정 기록, 이름으로 구성원 추가). 요구사항 정의는 [요구사항](REQUIREMENTS.md), 수용 시험 정의는 [시험](TESTING.md)에 있다.
-
-보고서의 선택 필드 `project`는 해당 실행의 `name`, `source`(Git 주소 또는 서버 경로), `started_at`, `finished_at`을 담는다. 시간은 워커 배정과 반납의 UTC 시각이다. 이전 리비전에서 누락된 값은 조회 시 추정하지 않는다.
