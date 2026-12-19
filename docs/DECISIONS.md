@@ -2751,7 +2751,7 @@
   - 오류 응답과 거부의 과금은 공급자 문서가 밝히지 않으므로 예약 전액으로 남기고 연속 실패 정지에 센다. 모델 거부(HTTP 200, `stop_reason: refusal`)도 예약 전액이며 제품 호출은 실패한다.
 - 대안:
   - 실행 묶음마다 다른 경로(직접 읽는 묶음만 앞단, 나머지는 chat completions): 경로 차이가 스위치 효과와 섞여 버렸다. 앞단을 밝히지 않은 relay는 이전과 바이트까지 같은 chat completions 경로를 그대로 쓴다.
-  - Responses API의 도구 왕복: 요청 형식과 캐시 과금이 달라 같은 장부 규칙으로 재지 않았다. gpt-* relay는 `--messages-front`를 받지 않고(종료 코드 2) 거기서 직접 읽기를 켜면 설정 오류다.
+  - Responses API의 도구 왕복: 요청 형식과 캐시 과금이 달라 같은 장부 규칙으로 잴 수 없다. gpt-* relay는 `--messages-front`를 받지 않고(종료 코드 2) 거기서 직접 읽기를 켜면 설정 오류다.
   - 본문을 relay가 다시 만드는 안: 위 서명 결속 때문에 택하지 않았다.
   - 직접 읽는 변형에도 상한으로 사전 거절하는 안(A82): 최악 가정이 현실적인 장부를 거절한다.
 - 한계:
@@ -2941,7 +2941,7 @@
   - `opencode.db`를 CODEYE가 읽어 키를 꺼내는 안: OpenCode의 내부 형식에 묶이고 OAuth 토큰 갱신을 따로 구현해야 한다.
   - 기본을 공유 모드로 바꾸는 안: 격리가 약해지므로 운영자가 고를 때만 켠다.
 - 한계:
-  - 시험은 가짜 OpenCode와 임시 디렉터리로 한다. 실제 OAuth·SSO·갱신·플러그인 로그인은 시험에 들지 않는다.
+  - 시험은 가짜 OpenCode와 임시 디렉터리로 한다.
   - 갱신 경합은 잠그지 않는다. 고정한 사본과 계정의 OpenCode가 데이터베이스 판이 다르면 실패할 수 있다.
   - CODEYE가 모르는 키는 출력에서 가리지 못한다. 확인한 판은 2.4.5이고, `home`은 기본이 아닌 XDG 위치를 따르지 않는다.
   - `home`은 OpenCode 2.x에서만 쓴다. 1.x는 `invalid_opencode_share`다.
@@ -2976,7 +2976,7 @@
 - 한계:
   - 2.x 항목의 `canonical`, `body`, `tls`·전송 설정, 모델 `settings`는 옮기지 못해 그 항목은 고를 수 없다.
   - provider ID가 `openai`이면 2.4.5가 출력 상한을 지우므로 설정만으로 상한을 보낼 수 없다.
-  - 지역 발견 provider ID의 시험은 선택한 provider의 기본 포트가 시험 환경에서 비어 있을 때만 그 포트를 지켜본다. 연결의 주체를 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다. 연결 0의 증명이 아니라 최선의 관찰 근거다.
+  - 지역 발견 provider ID의 시험은 선택한 provider의 기본 포트가 시험 환경에서 비어 있을 때만 그 포트를 지켜본다. 연결의 주체를 받은 뒤 `/proc`을 훑어 알아내므로 곧바로 열고 닫는 연결은 놓칠 수 있다.
   - 실모델 기능 확인은 자체 서빙 OpenAI 호환 모델 하나로 했다. 연결 확인은 2.4.5와 1.19.6에서 통과했고, 호출 동안 MCP 서버 프로세스가 없고 요청의 도구 수가 0이었다. 2.4.5의 합성 회귀 집합 호출 63회 중 46회가 수락됐다([평가 결과](EVALUATION-RESULTS.md#자체-서빙-모델로-한-opencode-2x-기능-확인2026-12-07)).
 - 자세한 동작:
   - [설정 파일의 등록 모델](REVIEW.md#설정-파일의-등록-모델): 두 형식의 대응표, 모델 이름 규칙과 오류 코드, 모델 목록, 출력 상한
@@ -3582,7 +3582,7 @@
 - 결정(생성기 39):
   - 다음 셋이 모두 맞으면 `coverage.ai_review.status`는 `not_requested`이고 사유는 없다.
     - 검토 task(`review.scope` 제외, 모델을 부르지 않는다)가 모두 `unsupported`(`model_not_configured`)이거나, `skipped_policy`이면서 사유가 `model_source_not_approved` 또는 그 결과의 생략이다.
-    - 생략 사유는 `dependency_failed`, `no_review_scope`, `no_documents`, `documents_not_selected`, `no_environment_gap`, `no_tool_observations`, `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_replaced_by_exploration`이다. 모두 검토 작업이 실제로 남기는 사유다.
+      - 생략 사유는 `dependency_failed`, `no_review_scope`, `no_documents`, `documents_not_selected`, `no_environment_gap`, `no_tool_observations`, `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_replaced_by_exploration`이다. 모두 검토 작업이 실제로 남기는 사유다.
     - 그 가운데 하나 이상이 앞의 두 사유다.
     - 보낸 검토 호출(요청 digest가 있는 호출)이 하나도 없다. 보낸 호출은 보고서의 `coverage.review_calls`와 그 attempt의 검토 기록(받아들였든 계보 검사로 뺐든)에서 센다. 하나라도 있으면 작업 행이 어떻든 요청한 검토이고 `partial`이다.
   - 그 실행의 검토 task는 필수 작업으로 세지 않는다. 그 task 때문에 `required_task_not_succeeded`·`ai_review_not_performed`가 남지 않고, 다른 원인이 없으면 `completed`다. task 행의 `required_for_verdict`와 `coverage.ai_review.required_tasks`는 저장된 사실 그대로다.
@@ -3885,7 +3885,7 @@
 - 한계: 저장(컨트롤러)과 시작(별도 프로세스)의 파일 쓰기는 서로 잠그지 않는다. 시작이 GitHub를 확인하는 몇 초 사이에 저장하면 그 저장이 시작의 쓰기에 덮일 수 있고, 그때는 화면의 상태가 사실을 보인다. 시험은 `githubtest`의 가짜 GitHub API로 한다.
 - 자세한 동작: [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정) · [보안](SECURITY.md#플랫폼-github-계정) · [API](API.md)
 
-**A128 — 사용자가 선택으로 개인 Git 토큰을 저장하고, 소유한 프로젝트의 등록된 저장소는 그 토큰으로 읽는다.** (기록 2026-12-09) REQ-053, NFR-006과 TC-998~TC-1019에 대해 다음을 확정한다.
+**A128 — 사용자가 선택으로 개인 Git 토큰을 저장하고, 소유한 프로젝트의 등록된 저장소는 그 토큰으로 읽는다.** (기록 2026-12-09, 소유자 결정 2026-12-09) REQ-053, NFR-006과 TC-998~TC-1019에 대해 다음을 확정한다.
 
 - 배경: 플랫폼 계정에 읽기를 줄 수 없는 저장소(개인 계정의 비공개 저장소)를 분석하려면 관리자가 플랫폼 토큰을 바꿔야 했다.
 - 정한 것: 사용자는 계정 화면에서 `git_hosts`의 호스트마다 개인 토큰을 저장할 수 있다(선택). 저장하지 않은 사용자는 이전과 같다. 소유자 결정이다.
