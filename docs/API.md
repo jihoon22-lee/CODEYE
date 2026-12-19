@@ -999,7 +999,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `executables`: 설치 프로그램의 `~/.opencode/bin/opencode`와 서비스 프로세스 PATH의 디렉터리에서 찾은 실행 파일이다. 최대 8개, `{path, version, support}`다.
   - `path`는 실행 파일 칸에 그대로 넣는 값이다. 서비스 계정 홈 아래면 `~/`, 그 밖은 절대 경로다.
   - `version`은 `--version`이 답한 판이다. 못 읽으면 `""`다.
-  - `support`는 `tested`(시험한 판)·`untested`(읽었으나 시험하지 않은 판)·`unknown`(판을 읽지 못함)이다.
+  - `support`는 `tested`·`untested`·`unknown`이다. 각각 시험한 판, 읽었으나 시험하지 않은 판, 판을 읽지 못함이다.
 - `config_file`: `{exists, name, path, models, models_truncated, models_error}`. 서비스 계정의 기본 설정 파일(`opencode.json`, 없으면 `opencode.jsonc`)이 있는지와, 있으면 이름·설정 파일 칸에 넣는 `path`(홈 밖이면 생략)·등록한 모델이다. 모델은 `GET /admin/opencode`의 `models`와 같은 이름만의 목록이다.
 - `login`: `{store_found}`. OpenCode 데이터 디렉터리가 있는지만 알린다. `store`·`home` 로그인의 전제이고 내용은 읽지 않는다.
 - 같은 때 한 번만 실행한다. 이미 실행 중이면 409 `CONFLICT`(재시도 가능)다. 웹이 OpenCode를 관리하지 않는 설치도 409다.
@@ -1032,7 +1032,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 **공통 규칙.**
 
 - 로그인 링크(`login_link.url`, `expires_at`)는 응답에 한 번만 나온다. 관리자는 링크를 사용자에게 안전한 경로로 전달하고, 사용자는 링크로 로그인한 뒤 `POST /session/password`로 비밀번호를 정한다. 그 전에는 다른 경로가 403 `PASSWORD_CHANGE_REQUIRED`다.
-- source root와 provider는 웹(위 경로)이나 운영자 CLI(`codeye source-root add`, `codeye provider add`)로 더한다. 웹에서 더한 root는 `codeye up`이 띄운 에이전트(능력 `source:controller`)가 배정에서 경로를 받아 바로 읽는다. 따로 띄운 노드는 자기 등록에 든 root만 읽는다.
+- source root와 provider는 위의 웹 경로나 운영자 CLI(`codeye source-root add`, `codeye provider add`)로 더한다.
+- 웹에서 더한 root는 `codeye up`이 띄운 에이전트가 배정에서 경로를 받아 바로 읽는다. 이 에이전트의 능력은 `source:controller`다. 따로 띄운 노드는 자기 등록에 든 root만 읽는다.
 - `codeye up`은 첫 관리자(링크 전용 계정)와 로그인 링크를 만든다. 그 관리자는 `POST /session/email`로 이메일과 비밀번호를 정한다. controller를 따로 띄운 운영자는 `codeye user create --admin`, 비밀번호 직접 지정은 `codeye user passwd`를 쓴다([운영](OPERATIONS.md#계정과-관리자-cli)).
 - 감사 기록 항목은 `id`(문자열), `occurred_at`, `actor_kind`, `actor_user_id`, `actor_username`, `actor_node_id`, `action`, `target_type`, `target_id`, `project_id`, `request_id`, `detail`이다. action 목록과 detail 규칙은 [보안](SECURITY.md#감사)에 있다.
 
@@ -1055,9 +1056,15 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 인증 실패와 철회된 노드는 401 `NODE_UNAUTHENTICATED`다. 경로의 node ID가 인증한 노드와 다르거나 다른 노드의 attempt면 404다. 다른 worker·이전 epoch·만료·종료된 attempt는 409 `STALE_ATTEMPT`다.
 - 워커에게 node secret을 주지 않고 에이전트가 중계한다.
-- 에이전트가 워커에 넘기는 job의 허가 두 개(`allow_model_review`, `allow_repository_code`)는 노드 운영자 설정에서 나온다. 관리 서버와 run 요청은 정하지 않는다([분석기](ANALYZERS.md), [보안](SECURITY.md)). `allow_dependency_fetch`는 운영자 스위치와 프로젝트 선택 `fetch_dependencies`가 둘 다 켜졌을 때만 참이다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+- 에이전트가 워커에 넘기는 job의 허가 두 개 `allow_model_review`, `allow_repository_code`는 노드 운영자 설정에서 나온다. 관리 서버와 run 요청은 정하지 않는다([분석기](ANALYZERS.md), [보안](SECURITY.md)).
+- `allow_dependency_fetch`는 운영자 스위치와 프로젝트 선택 `fetch_dependencies`가 둘 다 켜졌을 때만 참이다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
-heartbeat에는 선택 필드가 둘 있다. 응답의 `operator_recoveries`(운영자가 복구를 확인한 이 노드의 attempt: `attempt_id`·`node_id`·`worker_id`·`lease_epoch`·`confirmed_at`, 한 응답에 최대 100개)와 요청의 `operator_recovery_results`(그 답: `attempt_id`·`state`·`code`·`verification`·`processes_alive`, 최대 100개)다. 노드가 답할 때까지 제안은 계속 오고, `acknowledged`·`rejected`로 답한 것은 오지 않는다. 이전 controller는 제안하지 않고 이전 에이전트는 응답의 필드를 읽지 않으므로 어느 쪽이 이전 버전이어도 이전처럼 동작한다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
+heartbeat에는 선택 필드가 둘 있다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
+
+- 응답의 `operator_recoveries`: 운영자가 복구를 확인한 이 노드의 attempt다. 항목은 `attempt_id`·`node_id`·`worker_id`·`lease_epoch`·`confirmed_at`이고 한 응답에 최대 100개다.
+- 요청의 `operator_recovery_results`: 그 답이다. 항목은 `attempt_id`·`state`·`code`·`verification`·`processes_alive`이고 최대 100개다.
+- 노드가 답할 때까지 제안은 계속 온다. `acknowledged`·`rejected`로 답한 것은 오지 않는다.
+- 이전 controller는 제안하지 않고 이전 에이전트는 응답의 필드를 읽지 않는다. 그래서 어느 쪽이 이전 버전이어도 이전처럼 동작한다.
 
 ## 호환과 버전
 
@@ -1068,4 +1075,10 @@ heartbeat에는 선택 필드가 둘 있다. 응답의 `operator_recoveries`(운
 - 구버전 컨트롤러는 `task_created`의 `stage`·`weight`를 거부하므로 업그레이드할 때 컨트롤러를 워커보다 먼저 올린다.
 - 서버는 migration 이력이 바이너리의 최신과 정확히 같을 때만 시작한다. 더 새 schema의 DB에서 이전 바이너리는 시작하지 않는다(`schema_newer`). 운영 절차는 [운영](OPERATIONS.md)에 있다.
 
-관련 요구사항·수용 시험: REQ-013, REQ-016, REQ-017, REQ-022, REQ-023, NFR-003, NFR-004, TC-25(예약), TC-46~TC-52(loopback 보호, 일회용 토큰과 세션, 선언 등록, ACL 404/403, 멱등 202와 DB 실패 503, readiness, 정적 파일 경계), TC-99(단계 집계, SSE 순번 누락, 계획 분모 변경), TC-140~TC-157(경로별 격리와 감사, 비밀번호 로그인과 제한, 관리자, TLS, 재설정 기록, 이름으로 구성원 추가). 요구사항 정의는 [요구사항](REQUIREMENTS.md), 수용 시험 정의는 [시험](TESTING.md)에 있다.
+관련 요구사항·수용 시험은 다음과 같다. 요구사항 정의는 [요구사항](REQUIREMENTS.md), 수용 시험 정의는 [시험](TESTING.md)에 있다.
+
+- 요구사항: REQ-013, REQ-016, REQ-017, REQ-022, REQ-023, NFR-003, NFR-004
+- TC-25: 예약
+- TC-46~TC-52: loopback 보호, 일회용 토큰과 세션, 선언 등록, ACL 404/403, 멱등 202와 DB 실패 503, readiness, 정적 파일 경계
+- TC-99: 단계 집계, SSE 순번 누락, 계획 분모 변경
+- TC-140~TC-157: 경로별 격리와 감사, 비밀번호 로그인과 제한, 관리자, TLS, 재설정 기록, 이름으로 구성원 추가
