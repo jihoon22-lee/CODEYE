@@ -2991,13 +2991,14 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     7. 공유 로그인이 아니면 그 공급자의 도구 호출을 이 세대에서 확인했다(`ToolCallVerifiedOn`). 아니면 `review_path_tools_not_verified`.
     8. PR 실행이 아니다. 아니면 `review_path_pull_request`. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하지만 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다.
   - 판은 계획 밖에서 읽고, 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판이고, 아니면 워커가 그 실행 파일에 `--version`을 한 번 묻는다.
-  - **직접 경로에 닿는 설정.** 세션과 다시 확인은 발췌 경로의 호출 예산과 역할 설정을 쓰지 않는다. 아래가 전부다.
-    - 쓴다: 모델(`name`·`config_file`·키·로그인), 모델 전체의 `effort`, `review_parallel`(함께 도는 세션·다시 확인 수), `recheck_static_off`. 모델 전체의 `effort`는 세션과 다시 확인 메시지에도 같이 간다.
+  - **직접 경로에 닿는 설정.** 세션과 다시 확인은 발췌 경로의 호출 예산과 발췌 역할의 설정을 쓰지 않는다. 아래가 전부다.
+    - 쓴다: 모델(`name`·`config_file`·키·로그인), 모델 전체의 `effort`, `review_parallel`(함께 도는 세션·다시 확인 수), `recheck_static_off`, 세션 역할 `roles.session`·`roles.recheck`의 `effort`·`output_tokens`.
+      - 모델 전체의 `effort`는 세션과 다시 확인 메시지에도 같이 간다. 세션 역할에 `effort`를 정하면 그 역할의 메시지는 그 값으로 간다([역할별 모델 설정](#역할별-모델-설정)).
     - 쓰지 않는다:
       - `review_max_calls`. 세션과 다시 확인은 호출 상한을 세지 않는다. 세션은 6개, 다시 확인은 종류마다 30개까지다.
       - `timeout_seconds`. 메시지마다 정한 시간을 쓴다. 세션 40분과 후속 10분, 다시 확인 질문 10분, 답하기와 비교 15분, 후속 10분이다. 그 안에서 한 단계는 [단계 제한](#세션-호출) 5분이고 운영자 설정이 아니다.
-      - `review_output_tokens`·`review_request_bytes`. 평가 relay 밖에서는 세션 메시지에 출력 상한을 보내지 않고, 메시지 글은 1 MiB까지다.
-      - `roles.<역할>`의 `model`·`effort`·`output_tokens`·`timeout_seconds`. 세션과 다시 확인은 설정할 수 있는 역할이 아니다.
+      - `review_output_tokens`·`review_request_bytes`. 세션 메시지의 출력 상한은 세션 역할의 `output_tokens`로만 정한다. 정하지 않으면 평가 relay 밖에서는 상한을 보내지 않는다. 메시지 글은 1 MiB까지다.
+      - 발췌 역할(`roles.investigate` 등)의 값. 세션 역할 `session`·`recheck`은 `model`과 `timeout_seconds`를 받지 않는다. 세션 메시지는 모델 자체와 메시지마다 정한 시간을 쓴다.
       - `explore`·`explore_budget`. 세션은 자기 예산을 쓴다.
       - 비교 후보 옵션.
   - 실행 프로필: `deep-review`, `focused`, `with-tests` 모두 위 규칙을 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실리지만, 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이다. 직접 경로의 세션은 테스트 결과를 받지 않는다.

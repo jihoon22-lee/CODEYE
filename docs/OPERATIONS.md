@@ -369,7 +369,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - **검토 경로.** `review_path`는 `auto`(기본, 키가 없을 때도), `excerpt`, `direct`이고 `excerpt`·`direct`만 에이전트의 `--model-review-path`로 간다.
   - `recheck_static_off: true`는 직접 경로의 정적 분석 결과 다시 확인을 끄고 `--model-recheck-static-off`로 간다.
   - 발췌 검토만 쓰려면 `review_path: excerpt`를 넣는다. [검토 경로](REVIEW.md#검토-경로) · [v0.2.6에서 올릴 때](#v026에서-올릴-때)
-  - 직접 경로가 쓰는 설정은 모델, 모델 전체의 `effort`, `review_parallel`, `recheck_static_off`다. `review_max_calls`, `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, `roles`, `explore`·`explore_budget`, 비교 후보 옵션은 발췌 경로에만 쓰인다. 직접 경로의 시간은 메시지마다 정해져 있다. 모델이 한 단계를 5분 안에 끝내지 못하면 끊는 [단계 제한](REVIEW.md#세션-호출)도 운영자 설정이 아니다. [직접 경로에 닿는 설정](REVIEW.md#검토-경로)
+  - 직접 경로가 쓰는 설정은 모델, 모델 전체의 `effort`, `review_parallel`, `recheck_static_off`, 그리고 세션 역할 `roles.session`·`roles.recheck`의 `effort`·`output_tokens`다. `review_max_calls`, `timeout_seconds`, `review_output_tokens`, `review_request_bytes`, 발췌 역할의 `roles`, `explore`·`explore_budget`, 비교 후보 옵션은 발췌 경로에만 쓰인다. 직접 경로의 시간은 메시지마다 정해져 있다. 모델이 한 단계를 5분 안에 끝내지 못하면 끊는 [단계 제한](REVIEW.md#세션-호출)도 운영자 설정이 아니다. [직접 경로에 닿는 설정](REVIEW.md#검토-경로)
 - **effort와 역할.** `effort`는 검토 호출의 추론 effort 기본값이다. `roles`는 역할별 `effort`·`model`·`output_tokens`(1,536~65,536)·`timeout_seconds`다. 둘은 `--model-effort`·`--model-roles`로 간다.
   - 직접 경로의 세션 역할 `session`(직접 검토 세션)과 `recheck`(다시 확인)는 `effort`와 `output_tokens`만 받는다. 정하지 않으면 세션 메시지는 모델 자신의 출력 한도로 나간다.
     - 자체 서빙 추론 모델이 한 단계에서 생각을 멈추지 않으면 5분 단계 제한까지 기다리게 된다. `output_tokens`로 한 단계를 묶으면 그 단계가 짧게 끝나고, 다시 확인은 그 실행을 세 번까지 새로 한다.
