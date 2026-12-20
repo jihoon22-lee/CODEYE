@@ -1394,6 +1394,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1635 | 끊긴 마지막 줄과 attempt 취소(`opencode`의 `TestCutStreamIsScreenedToItsLastLine`) | 제한시간에 끝난 메시지의 마지막 줄이 도중에 끊겼으면 그 줄은 읽지 않고 `model_timeout` 그대로다(`model_output_invalid`가 아님). 끊긴 줄 앞의 완전한 `bash` 줄은 `policy_blocked`다. attempt 취소로 끝난 메시지는 출력에 `bash`가 있어도 `cancelled`다 | REQ-026; [A197](DECISIONS.md) |
 | TC-1636 | 도구를 요청한 메시지가 있는 직접 검토 세션(`review`의 `TestLimitCutSessionWithAForeignTool`, 실제 `opencode` 세션과 가짜 실행기) | 첫 메시지가 플랫폼 도구로 읽고 제출한 뒤 `bash`를 요청하면 제한시간에 끝났든 0으로 끝났든 세션은 `failed`(`policy_blocked`)이고 후보가 없으며 후속을 보내지 않는다. `bash`가 없으면 `time_limit`이고 후속이 답하며 제출이 후보로 남는다. 제한시간에 끝난 첫 메시지 뒤 후속이 `bash`를 요청하면(후속이 제출했어도) 세션은 `failed`(`policy_blocked`)이고 후보가 없다. 출력 상한에서 멈춘 첫 메시지 뒤 다시 보낸 메시지가 제출하고 `bash`를 요청한 뒤 제한시간에 끝나도 같다. 실패한 세션은 한도로 끝낸 프로세스를 적지 않는다 | REQ-010,026; [A197](DECISIONS.md) |
 | TC-1637 | 다시 확인의 `policy_blocked` 질문 호출(`review`의 `TestRecheckBlockedCallAfterALimit`) | 질문 호출이 `policy_blocked`로 끝나면 제한시간이 그 프로세스를 끝냈든 아니든 그 실행은 다시 하지 않고 실패하며, 실행 2는 그대로 돈다. slot은 `recheck_run_failed`로 실패하고 한도로 끝낸 프로세스를 적지 않는다 | REQ-010,026; [A197](DECISIONS.md) |
+| TC-1638 | 실제 OpenCode에서 한도로 끝난 메시지의 도구 요청(`opencode`의 `TestLiveLimitEndedMessageIsScreened`, `CODEYE_TEST_OPENCODE_BIN`이 있을 때 2.4.5·2.6.3, 루프백의 가짜 Messages 서버) | 공급자가 세션 메시지의 첫 요청에 `bash` 도구 호출로 답하고 다음 요청을 붙잡아 두면, 도구 요청이 이벤트 출력에 먼저 나오고 메시지의 제한시간이 프로세스를 끝낸 뒤 메시지는 `policy_blocked`다(정리 확인, 프로세스 식별자 남음). 첫 요청부터 붙잡으면 `model_timeout`이다 | REQ-026; NFR-007; [A197](DECISIONS.md) |
 | TC-1351 | Git 저장소 등록의 빌드 스크립트 기본값(`httpapi`의 `TestGitRegistrationRunsBuildScriptsByDefault`, `TestFolderPathsAndSetup`, 웹 `quickStart.test.ts`) | 선택 없이 등록한 Git 프로젝트는 관리자와 다른 사용자 모두 응답과 저장된 설정의 `analysis`가 `run_build_scripts: true`다. `GET /setup`의 Git 기본값은 관리자에게 켬, 관리자 스위치가 꺼진 다른 사용자에게 끔이다. `analysis`를 기록하지 않은 설정은 Git이면 끔으로 읽는다. 설정이 없을 때 웹의 등록 화면 기본값은 두 종류 모두 켬이다 | REQ-001, REQ-014; [A157](DECISIONS.md) |
 | TC-1352 | 다른 사용자의 run과 포크 PR head의 저장소 코드(`postgres`의 `TestBuildScriptsOfferForOtherUsersAndForkHeads`, `agent`의 `TestOfferAndControllerSources`, `pack`의 `TestRepositoryCodeReason`, `domain`의 `TestPullRequestHeadFromFork`) | 선택 없이 등록한 Git 프로젝트의 job은 `run_build_scripts: true`이고, 관리자가 아닌 실행자의 배정은 기본 설정에서 `offered.build_scripts=false`다. 관리자의 run이라도 head 저장소가 base와 다르거나 비어 있으면 `pull_request.head_fork=true`와 `offered.build_scripts=false`이고, 대소문자만 다른 같은 저장소는 둘 다 아니다. 에이전트는 포크 head에서 저장소 코드를 허가하지 않고 `repository_code_from_fork` 표시를 준다. 작업 사유의 순서는 포크, 제공 범위, 허가 없음이다 | REQ-014, REQ-024; [A157](DECISIONS.md) |
 | TC-1356 | 순환 하나에 결과 하나(`architecture`의 `TestParseCruiserReportsEachCycleOnce`, `TestManagedCruiserRuleExcludesDynamicImports`) | 같은 순환을 다른 import에서 다시 보고한 위반은 하나로 합쳐 `dependency_cycle_repeats_merged`로 세고, 관찰 하나가 가장 작은 경로의 모듈에서 다음 모듈을 import한 줄에 놓이며 문구가 순환 경로(`(cycle: a.js -> b.js -> c.js -> a.js)`)를 싣는다. 32개를 넘는 경로는 앞 32개와 모듈 수만 싣는다. 관리 규칙은 `viaOnly.dependencyTypesNot: ["dynamic-import"]`를 쓴다 | REQ-007,012; [A160](DECISIONS.md) |
@@ -1504,7 +1505,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
-| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1577~1579, TC-1584~1592, TC-1605,1606,1609, TC-1610~1619, TC-1630~1637 |
+| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1577~1579, TC-1584~1592, TC-1605,1606,1609, TC-1610~1619, TC-1630~1638 |
 | REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548, TC-1551~1555, TC-1567,1568, TC-1577~1579, TC-1586,1587,1589,1592, TC-1614 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
@@ -1527,7 +1528,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, [UI 성능](#고위험-시나리오) |
-| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163, TC-1547,1550, TC-1555,1556, TC-1569, TC-1584,1585, TC-1611~1613, TC-1618,1619, TC-1630~1633 |
+| NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163, TC-1547,1550, TC-1555,1556, TC-1569, TC-1584,1585, TC-1611~1613, TC-1618,1619, TC-1630~1633, TC-1638 |
 | NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33, TC-1548, TC-1553,1557, TC-1568 |
 
 주요 문서 열의 이름은 `docs/` 아래 같은 이름의 `.md` 파일이다. 이 표는 요구별 대표 시험이며, 나머지 연결은 영역별 표의 요구 열에 있다.
