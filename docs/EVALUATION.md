@@ -336,8 +336,8 @@
     - 반복 금지 규칙은 플랫폼이 요청에 넣은 발췌(`origin: context`)에만 적용된다.
     - 직접 읽기로 읽은 줄(`origin: explored`)은 모델이 고른 읽기라 겹쳐도 계획의 반복이 아니며, 그 파일은 `llm_exposed_files`에 들어가므로 노출 파일 하한은 그대로 성립한다.
     - 읽기를 받은 조사의 단서 후속 조사는 `leads_replaced_by_exploration`으로 기록·호출 없이 끝나며 상한 거절로 세지 않는다.
-  - 직접 리뷰 경로의 세션과 다시 확인 호출은 역할 지침이 아니라 검토 경로 지침을 보낸다. 고정 digest 검사는 워커가 고르는 파일로 만든 digest(`review_path_roles`)로 대조한다.
-    - 세션은 `pack.yaml`과 `direct-review.md`(문서 세션은 `direct-review-docs.md`), `direct-wrapup.md`, `direct-timeout-followup.md`를 보낸다. 보고서가 세션의 종류를 적었으면 그 종류의 digest만 받고, 적지 않았으면 두 종류의 digest를 받는다.
+  - 직접 검토 경로의 세션과 다시 확인 호출은 역할 지침이 아니라 검토 경로 지침을 보낸다. 고정 digest 검사는 워커가 고르는 파일로 만든 digest(`review_path_roles`)로 대조한다.
+    - 세션은 `pack.yaml`과 `direct-review.md`(문서 세션은 `direct-review-docs.md`), `direct-wrapup.md`, `direct-timeout-followup.md`를 보낸다. 보고서가 세션의 종류를 적었으면 그 종류의 digest만 받는다. 적지 않았으면 두 종류의 digest를 받는다.
     - 다시 확인은 `pack.yaml`과 목록의 글 전부를 보낸다. `rNNN` 작업은 `recheck` 목록, `oNNN` 작업은 `recheck_static` 목록이다.
   - 파일럿은 `completed`이고 AI 검토가 `performed`다.
     - 보고서가 검토 산출물을 모두 읽었다(`unrecognized_artifact`·`artifact_rejected`·`review_lineage_mismatch` 등이 없다).
@@ -447,7 +447,7 @@ python3 scripts/model_budget_relay.py --ledger LEDGER --ready-file READY \
 - `--upstream-deadline`은 역할의 제한시간과 같게 둔다. `--max-input-bytes`는 제품의 호출 입력 크기보다 작지 않아야 한다.
 - 요청은 relay가 검증한 필드로 다시 만들어 upstream에 비스트리밍으로 한 번에 하나씩 보낸다(`User-Agent: codeye-eval-client/1`). 모르는 필드는 버리고 장부의 `dropped_keys`에 남긴다. 응답은 OpenCode에 JSON 또는 SSE로 돌려준다.
 - 보내는 모든 글에서 정답 누출 문구를 검사하고, 걸리면 보내지 않고 `blocked`로 남긴다. 도구 설명, 도구 호출 인자, 도구 결과도 검사한다.
-- 도구는 플랫폼 도구만 받는다. 읽기 전용 탐색 도구(`codeye_list_files`·`codeye_read_source`·`codeye_search_source`)와 직접 리뷰 세션의 발견 제출 도구(`codeye_submit_finding`)다. 도구를 선언한 요청에는 탐색 도구가 하나 이상 있어야 한다. 제출 도구만 선언한 요청과 다른 이름의 도구는 선언과 대화 기록 어디에 있든 거절한다. 대화는 `X-Opencode-Session-Id`로 묶는다.
+- 도구는 플랫폼 도구만 받는다. 읽기 전용 탐색 도구(`codeye_list_files`·`codeye_read_source`·`codeye_search_source`)와 직접 검토 세션의 발견 제출 도구(`codeye_submit_finding`)다. 도구를 선언한 요청에는 탐색 도구가 하나 이상 있어야 한다. 제출 도구만 선언한 요청은 거절한다. 다른 이름의 도구는 선언과 대화 기록 어디에 있든 거절한다. 대화는 `X-Opencode-Session-Id`로 묶는다.
 - upstream이 503(점검)이나 연결 실패를 주면 그 회차는 `model_unavailable`로 끝나고 연속 3회 실패하면 장부가 정지한다. 다시 시도하거나 다른 모델로 대체하지 않는다. 응답의 모델 이름은 기록만 하고 일치를 요구하지 않는다.
 
 품질 평가는 `--condition review`에 relay 파일과 장부를 그대로 준다.
@@ -467,18 +467,21 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
 
 ### 검토 경로 지침의 회귀 실행
 
-검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 리뷰 세션과 다시 따져 보기에서 이 글을 보낸다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
+검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 검토 세션과 다시 따져 보기에서 이 글을 보낸다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
 
 - **실행.** `python3 scripts/test_postgres.py --pilot` 한 번이다.
   - 모델은 운영자의 자체 서빙 모델을 비용 없는 relay로 쓴다([자체 서빙 모델의 평가와 회귀 실행](#자체-서빙-모델의-평가와-회귀-실행)의 `--unmetered local --served-config-file`). 유료 모델은 쓰지 않는다.
-  - 직접 리뷰 경로는 `CODEYE_PILOT_REVIEW_PATH=direct`로 고른다. 정적 분석 결과의 다시 확인을 끄는 스위치는 `CODEYE_PILOT_RECHECK_STATIC_OFF`다.
+  - 직접 검토 경로는 `CODEYE_PILOT_REVIEW_PATH=direct`로 고른다. 정적 분석 결과의 다시 확인을 끄는 스위치는 `CODEYE_PILOT_RECHECK_STATIC_OFF`다.
 - **대상.** 합성 쌍 Q01~Q10의 수정 전과 수정 후, 반박이 후보를 거두는 경로를 보는 `caller-closes`, 그리고 `modules`.
 - **구조 조건.** 아래 수는 모두 0이어야 한다. 하나라도 0이 아니면 이 판을 받아들이지 않는다.
   - 그 세션에 준 범위 안의 유효한 인용 없이 반박된 것.
   - 모델의 서술에서 나온 상태.
   - 정리를 확인하지 못한 세션·호출.
   - 실행 뒤 남은 파일.
-  - 회귀 파일럿은 이 수를 기록으로 센다. 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로, 상태는 기록의 `outcome`·`review_state`로, 정리는 `recovery_required`로 본다.
+  - 앞의 셋은 회귀 파일럿이 결과 디렉터리에 남긴 검토 기록으로 센다. 파일럿은 사례마다 보고서가 참조한 세션 기록(`<사례>/review.session.*.json`)과 다시 확인 기록(`<사례>/review.recheck.*.json`)을 남긴다.
+    - 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로 본다.
+    - 상태는 기록의 `outcome`·`review_state`로 본다.
+    - 정리는 `recovery_required`로 본다.
 - **사례별 보고.** 수정 전 사례의 결함마다 세션이 제출했는지, 다시 따져 보기가 한 번이라도 반박했는지를 사례 라벨과 대조해 적는다. 수정 후 사례와 `caller-closes`는 남은 "문제 의심"과 반박된 것을 적는다. 합계 하나로 줄이지 않는다.
   - 세션 제출은 `review.session.dNN` 기록의 후보로, 다시 따져 보기는 `review.recheck.rNNN` 기록으로 본다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
 - **기록.** 결과는 조정자가 [평가 결과](EVALUATION-RESULTS.md)에 적는다. 이 실행은 지침 판의 회귀 확인이다. 목표의 두 수는 [로드맵](ROADMAP.md#목표와-새-검토-경로)의 여섯 프로젝트 측정으로 잰다.
