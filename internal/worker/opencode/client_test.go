@@ -340,14 +340,14 @@ func TestUntestedVersion(t *testing.T) {
 func TestProviderFailureReasons(t *testing.T) {
 	for status, want := range map[int]string{401: ReasonAuthFailed, 403: ReasonAuthFailed, 404: ReasonModelNotFound, 429: "model_rate_limited", 500: "model_unavailable"} {
 		line := `{"type":"error","sessionID":"s","error":{"name":"APIError","data":{"message":"x","statusCode":` + strconv.Itoa(status) + `}}}` + "\n"
-		if got := providerFailure([]byte(`{"type":"step_start"}` + "\n" + line)); got != want {
+		if got := providerFailure([]byte(`{"type":"step_start"}`+"\n"+line), false); got != want {
 			t.Errorf("%d: %s", status, got)
 		}
 	}
-	if got := providerFailure([]byte(`{"type":"error","error":{"name":"ProviderModelNotFoundError","data":{}}}`)); got != ReasonModelNotFound {
+	if got := providerFailure([]byte(`{"type":"error","error":{"name":"ProviderModelNotFoundError","data":{}}}`), false); got != ReasonModelNotFound {
 		t.Fatal(got)
 	}
-	if got := providerFailure([]byte("not json")); got != "model_unavailable" {
+	if got := providerFailure([]byte("not json"), false); got != "model_unavailable" {
 		t.Fatal(got)
 	}
 	dir := t.TempDir()

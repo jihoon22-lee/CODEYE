@@ -66,6 +66,14 @@ func (h *limitHandler) Run(ctx context.Context, job analysis.Job, task analysis.
 // or not, and returns the completion and the decoded result manifest.
 func runLimitJob(t *testing.T, h analysis.Handler, runner executor.Runner, limitStops bool) (*workerproto.Complete, analysis.ResultManifest) {
 	t.Helper()
+	return runJobWith(t, h, runner, func(job *workerproto.Job) { job.LimitStops = limitStops })
+}
+
+// runJobWith runs h through the worker with runner (nil: the executor) on a
+// local job that edit changes, and returns the completion and the decoded
+// result manifest.
+func runJobWith(t *testing.T, h analysis.Handler, runner executor.Runner, edit func(*workerproto.Job)) (*workerproto.Complete, analysis.ResultManifest) {
+	t.Helper()
 	e := newEnv(t)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -89,7 +97,7 @@ func runLimitJob(t *testing.T, h analysis.Handler, runner executor.Runner, limit
 	go fa.loop()
 	fa.hello(e)
 	job := localJob(e)
-	job.LimitStops = limitStops
+	edit(job)
 	if err := fa.conn.Send(job); err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +189,34 @@ func TestLimitStoppedProcessWithUncertainCleanupFails(t *testing.T) {
 	for _, ex := range task.Executions {
 		if ex.StoppedAtLimit {
 			t.Fatalf("execution marked %+v", ex)
+		}
+	}
+}
+
+// capStopsHandler keeps whether its job said the controller reads cap stops.
+type capStopsHandler struct{ reads *bool }
+
+func (h capStopsHandler) Info() analysis.HandlerInfo {
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+}
+
+func (h capStopsHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
+	return []analysis.TaskSpec{{Key: "t.one", Required: true}}, nil
+}
+
+func (h capStopsHandler) Run(_ context.Context, job analysis.Job, _ analysis.TaskSpec, _ executor.Runner) analysis.TaskResult {
+	*h.reads = job.SessionCapStops
+	return analysis.TaskResult{Status: domain.TaskSucceeded}
+}
+
+// TC-1616: the controller's session_cap_stops sign reaches the handler's
+// job as it came (A196).
+func TestSessionCapStopsReachTheHandler(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		var got bool
+		c, _ := runJobWith(t, capStopsHandler{reads: &got}, nil, func(job *workerproto.Job) { job.SessionCapStops = want })
+		if c.Outcome != "succeeded" || got != want {
+			t.Fatalf("session_cap_stops %v: outcome %s, handler saw %v", want, c.Outcome, got)
 		}
 	}
 }

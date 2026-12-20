@@ -325,9 +325,16 @@ type Reply struct {
 	// OutputCap is the output cap the call declared (0: none declared, the
 	// provider's own). OutputCapReached: the provider stopped the answer at
 	// its output cap (finish reason length); Reason is then
-	// model_output_incomplete (LimOutputCapReached).
+	// model_output_incomplete for a review request and ReasonStepOutputCap
+	// for a session message (LimOutputCapReached, CapStopped).
 	OutputCap        int
 	OutputCapReached bool
+	// CappedSteps counts the steps of a session message the provider
+	// stopped at its output cap with no answer text and no tool call, which
+	// OpenCode's continuations went on from (collectText, A196). The
+	// message keeps the outcome of its later steps; the count says it had
+	// such steps whatever that outcome is.
+	CappedSteps int
 	// CopyUnused: the call ran the configured executable, not the service's
 	// copy (Config.CopyUnused).
 	CopyUnused bool
@@ -1014,13 +1021,13 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 			return
 		}
 		if reply.Reason == "model_unavailable" && run.Cleanup == executor.CleanupConfirmed {
-			reply.Reason = providerFailure(run.Stdout.Data)
+			reply.Reason = providerFailure(run.Stdout.Data, st != nil)
 			reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
 			reply.providerRepeated = watch.repeated()
 		}
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
-			reply.Reason = "model_output_incomplete"
+			reply.Reason = capStopReason(st)
 			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
 		}
 		return
@@ -1029,7 +1036,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		var turns int
 		var usage *Usage
 		var session string
-		reply.Text, usage, turns, session, reply.Reason = collectText(run.Stdout.Data, tools != nil)
+		reply.Text, usage, turns, session, reply.Reason, reply.CappedSteps = collectText(run.Stdout.Data, tools != nil)
 		if usage != nil {
 			reply.Usage = usage
 		}
@@ -1044,8 +1051,11 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		reply.providerRepeated = watch.repeated()
 		if reply.Reason == LimOutputCapReached {
 			reply.OutputCapReached = true
-			reply.Reason = "model_output_incomplete"
-			reply.Usage = capStopUsage(run.Stdout.Data, reply.Usage)
+			reply.Reason = ReasonStepOutputCap
+			// The reading stopped at the capped step: the usage is that of
+			// every step the output finished, OpenCode's continuations
+			// included.
+			_, reply.Usage = stepsSeen(run.Stdout.Data, 0)
 		}
 		return
 	}
@@ -1098,11 +1108,22 @@ func capStopUsage(stdout []byte, had *Usage) *Usage {
 	return usage
 }
 
-// CapStopped reports whether the call ended model_output_incomplete because
-// the provider stopped it at its output cap: the mark belongs to that outcome
+// capStopReason is the reason of a call the provider stopped at its output
+// cap: model_output_incomplete for a review request, ReasonStepOutputCap for
+// a session message (st set).
+func capStopReason(st *sessionTurn) string {
+	if st != nil {
+		return ReasonStepOutputCap
+	}
+	return "model_output_incomplete"
+}
+
+// CapStopped reports whether the call ended because the provider stopped it
+// at its output cap: a review request with model_output_incomplete, a
+// session message with ReasonStepOutputCap. The mark belongs to that outcome
 // only, whatever else later changed the reason.
 func (r Reply) CapStopped() bool {
-	return r.OutputCapReached && r.Reason == "model_output_incomplete"
+	return r.OutputCapReached && (r.Reason == "model_output_incomplete" || r.Reason == ReasonStepOutputCap)
 }
 
 // finishIncomplete is the reason of a reply step that ended other than
@@ -1152,17 +1173,58 @@ const (
 // A run whose step already ended at the output cap (finish reason length)
 // is the cap stop whatever error follows: 2.x then asks the provider to go
 // on, and a refused or failed continuation (a budget relay refuses it, for
-// one) is not the call's own failure.
-func providerFailure(stdout []byte) string {
+// one) is not the call's own failure. For a session message (session) a
+// capped step left empty (emptyCappedStep) does not hide a later error:
+// collectText reads on past it, so the error is reported as it is when the
+// process exits 0, with the same reason, detail and hold (A196). With no
+// error event after it the run is still the cap stop.
+func providerFailure(stdout []byte, session bool) string {
+	var text strings.Builder
+	var tool, skipped bool
 	for line := range bytes.Lines(stdout) {
+		if session {
+			ev := stepEventOf(line)
+			switch ev.Type {
+			case "step_start":
+				text.Reset()
+				tool = false
+			case "text":
+				text.WriteString(ev.Part.Text)
+			case "tool_use":
+				tool = true
+			}
+		}
 		if cappedStep(line) {
+			if session && emptyCappedStep(text.String(), tool) {
+				skipped = true
+				continue
+			}
 			return LimOutputCapReached
 		}
 		if reason := errorEventReason(line); reason != "" {
 			return reason
 		}
 	}
+	if skipped {
+		return LimOutputCapReached
+	}
 	return "model_unavailable"
+}
+
+// stepEvent is what providerFailure reads of a session message's step
+// events: the type, and the text of a text event.
+type stepEvent struct {
+	Type string `json:"type"`
+	Part struct {
+		Text string `json:"text"`
+	} `json:"part"`
+}
+
+func stepEventOf(line []byte) (ev stepEvent) {
+	if json.Unmarshal(line, &ev) != nil {
+		return stepEvent{}
+	}
+	return ev
 }
 
 // errorFailure is the provider failure of the run's first error event when

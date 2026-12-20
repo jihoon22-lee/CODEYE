@@ -241,12 +241,18 @@ func sessionOf(raw []byte) string {
 // and only in a message sent with tools (tools); any other tool use or a
 // permission request is policy_blocked. Usage is summed
 // over the steps.
-func collectText(raw []byte, tools bool) (string, *Usage, int, string, string) {
+//
+// A step the provider stopped at its output cap (finish reason length)
+// that carried no tool call and no text beyond one closed leading reasoning
+// block is an empty capped step (emptyCappedStep): OpenCode asks the
+// provider to go on, and the message reads on as if the step were not there
+// (A196). capped counts those steps. A capped step that carried text, an
+// unclosed reasoning block or a tool call, and a message whose last step is
+// capped, end with LimOutputCapReached.
+func collectText(raw []byte, tools bool) (text string, usage *Usage, turns int, session, reason string, capped int) {
 	var buf bytes.Buffer
-	var session, message string
-	var open, done bool
-	var usage *Usage
-	turns := 0
+	var message string
+	var open, done, stepTool, lastCapped bool
 	for line := range bytes.Lines(raw) {
 		var event struct {
 			Type    string `json:"type"`
@@ -261,43 +267,45 @@ func collectText(raw []byte, tools bool) (string, *Usage, int, string, string) {
 			} `json:"part"`
 		}
 		if json.Unmarshal(line, &event) != nil || event.Session == "" {
-			return "", nil, turns, session, invalidAnswer
+			return "", nil, turns, session, invalidAnswer, capped
 		}
 		switch {
 		case event.Type == "permission":
-			return "", nil, turns, session, "policy_blocked"
+			return "", nil, turns, session, "policy_blocked", capped
 		case event.Type == "tool_use" && (!tools || !strings.HasPrefix(event.Part.Tool, executor.ToolServer+"_")):
-			return "", nil, turns, session, "policy_blocked"
+			return "", nil, turns, session, "policy_blocked", capped
 		case event.Type == "error":
-			return "", nil, turns, session, errorEventReason(line)
+			return "", nil, turns, session, errorEventReason(line), capped
 		case event.Type == retryEvent:
 			if done || (session != "" && event.Session != session) {
-				return "", nil, turns, session, invalidAnswer
+				return "", nil, turns, session, invalidAnswer, capped
 			}
 			continue
 		}
 		if event.Session != event.Part.Session || event.Part.Message == "" || done || (session != "" && session != event.Session) {
-			return "", nil, turns, session, invalidAnswer
+			return "", nil, turns, session, invalidAnswer, capped
 		}
 		session = event.Session
 		if event.Type == "step_start" {
 			if open {
-				return "", nil, turns, session, invalidAnswer
+				return "", nil, turns, session, invalidAnswer, capped
 			}
-			open, message = true, event.Part.Message
+			open, message, stepTool = true, event.Part.Message, false
 			buf.Reset()
 			continue
 		}
 		if !open || message != event.Part.Message {
-			return "", nil, turns, session, invalidAnswer
+			return "", nil, turns, session, invalidAnswer, capped
 		}
 		switch event.Type {
 		case "text":
 			if buf.Len()+len(event.Part.Text) > maxOutput {
-				return "", nil, turns, session, "model_output_incomplete"
+				return "", nil, turns, session, "model_output_incomplete", capped
 			}
 			buf.WriteString(event.Part.Text)
-		case "reasoning", "tool_use":
+		case "reasoning":
+		case "tool_use":
+			stepTool = true
 		case "step_finish":
 			open = false
 			turns++
@@ -308,24 +316,36 @@ func collectText(raw []byte, tools bool) (string, *Usage, int, string, string) {
 				usage.Input += t.Input
 				usage.Output += t.Output
 			}
+			lastCapped = false
 			switch event.Part.Reason {
 			case "stop":
 				done = true
 			case "tool-calls":
+			case "length":
+				if !emptyCappedStep(buf.String(), stepTool) {
+					// Its text or tool call was cut: what follows may be a
+					// fragment of it.
+					return "", usage, turns, session, LimOutputCapReached, capped
+				}
+				capped++
+				lastCapped = true
 			default:
-				return "", usage, turns, session, finishIncomplete(event.Part.Reason)
+				return "", usage, turns, session, finishIncomplete(event.Part.Reason), capped
 			}
 		default:
-			return "", nil, turns, session, invalidAnswer
+			return "", nil, turns, session, invalidAnswer, capped
 		}
 	}
 	if !done {
-		return "", usage, turns, session, "model_output_incomplete"
+		if lastCapped {
+			return "", usage, turns, session, LimOutputCapReached, capped
+		}
+		return "", usage, turns, session, "model_output_incomplete", capped
 	}
 	// A leading reasoning block is not part of the answer (A190).
-	text := stripReasoning(buf.String())
+	text = stripReasoning(buf.String())
 	if strings.TrimSpace(text) == "" {
-		return "", usage, turns, session, ReasonAnswerEmpty
+		return "", usage, turns, session, ReasonAnswerEmpty, capped
 	}
-	return text, usage, turns, session, ""
+	return text, usage, turns, session, "", capped
 }

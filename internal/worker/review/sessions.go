@@ -443,18 +443,19 @@ func (s *roleStage) runSession(sc SessionCaller, src *exploreSource, dir, msg, w
 		return out
 	}
 	began := s.now()
-	reply := sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: SessionTime})
+	reply := s.sessionReply(sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: SessionTime}))
 	out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, first), append(out.sent, len(msg))
 	// Only a transient failure is tried again: an authentication failure or
 	// a model the provider does not serve fails the same way in a new
 	// session.
 	out.early = opencode.ProviderReason(reply.Reason) && opencode.TransientFailure(reply) && reply.Text == "" && reply.Usage == nil && state.Summary().Counts.Calls == 0
-	// A first message the step limit cut is sent again in a new OpenCode
-	// session with what is left of SessionTime; the tool state (accepted
-	// submissions, served ranges, tool budget, wrap-up clock, tool log)
-	// continues. Only a call that ran is restarted, never one the attempt's
-	// hold kept from being sent.
-	for restarts := 0; restarts < SessionRestarts && stepCutRan(reply) && s.ctx.Err() == nil; restarts++ {
+	// A first message the step limit cut, or the provider stopped at its
+	// output cap (A196), is sent again in a new OpenCode session with what
+	// is left of SessionTime; the tool state (accepted submissions, served
+	// ranges, tool budget, wrap-up clock, tool log) continues. Only a call
+	// that ran is restarted, never one the attempt's hold kept from being
+	// sent.
+	for restarts := 0; restarts < SessionRestarts && (stepCutRan(reply) || capStopRan(reply)) && s.ctx.Err() == nil; restarts++ {
 		left := SessionTime - s.now().Sub(began)
 		if left < sessionRestartMin {
 			break
@@ -471,13 +472,13 @@ func (s *roleStage) runSession(sc SessionCaller, src *exploreSource, dir, msg, w
 			return out
 		}
 		sess = next
-		reply = sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: left})
+		reply = s.sessionReply(sess.Send(s.ctx, opencode.Message{Text: msg, Explore: src, Tools: state, Timeout: left}))
 		out.replies, out.steps, out.sent = append(out.replies, reply), append(out.steps, record.StepRestart), append(out.sent, len(msg))
 	}
 	out.lead = len(out.replies) - 1
-	if limitReached(reply.Reason) && !reply.StepEarlier && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
+	if sessionLimit(reply) && reply.Cleanup != executor.CleanupUncertain && s.ctx.Err() == nil {
 		state.WrapUpNow()
-		f := sess.Send(s.ctx, opencode.Message{Text: follow, Explore: src, Tools: state, Timeout: SessionFollowup})
+		f := s.sessionReply(sess.Send(s.ctx, opencode.Message{Text: follow, Explore: src, Tools: state, Timeout: SessionFollowup}))
 		out.replies, out.steps, out.sent = append(out.replies, f), append(out.steps, followup), append(out.sent, len(follow))
 	}
 	for _, r := range out.replies {
@@ -501,7 +502,7 @@ func (s *roleStage) concludeSession(run sessionAttempt, src *exploreSource) anal
 	for i, r := range replies {
 		s.noteStopped(r)
 		s.rec.Limitations = noteVersion(s.rec.Limitations, r)
-		call := record.Call{Role: record.StageSession, Model: r.Model, Effort: r.Effort, Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
+		call := record.Call{Role: record.StageSession, Model: r.Model, Effort: r.Effort, OutputCap: outputCapReached(r), Version: r.Version, PackID: s.pack.ID, PackVersion: s.pack.Version,
 			PackDigest: s.pack.Digest, PackFiles: s.pack.Files, RequestDigest: r.RequestDigest, Usage: usage(r.Usage), Attempt: len(s.rec.Calls) + 1,
 			Outcome: callAccepted, OutputErrors: []string{}, SessionStep: steps[i]}
 		if r.RequestDigest != "" {
@@ -605,7 +606,7 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 	// restart, the session reached a limit, and what was submitted before
 	// stays.
 	restarted := run.lead > 0 && run.lead < len(run.steps) && run.steps[run.lead] == record.StepRestart
-	limited := limitReached(first.Reason) && !first.StepEarlier || restarted && !answeredMessage(first)
+	limited := sessionLimit(first) || restarted && !answeredMessage(first)
 	reached := answeredMessage(first) || limited
 	switch {
 	case first.Reason == "cancelled":
@@ -654,6 +655,15 @@ func (s *roleStage) noteStopped(r opencode.Reply) {
 	if r.Stopped.PID != 0 {
 		s.stopped = append(s.stopped, r.Stopped)
 	}
+}
+
+// sessionLimit reports a first message of a direct review session that
+// ended at a limit: a session limit (limitReached) the call reached itself,
+// or the provider's output cap (A196), which a direct session handles as
+// it handles the step limit. The recheck reads limitReached alone: there a
+// message stopped at the cap fails its run, which is tried again.
+func sessionLimit(r opencode.Reply) bool {
+	return limitReached(r.Reason) && !r.StepEarlier || r.Reason == opencode.ReasonStepOutputCap
 }
 
 // stepCutRan reports a call the step limit cut whose process ran and was

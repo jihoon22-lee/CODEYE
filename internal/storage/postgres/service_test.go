@@ -61,7 +61,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability}))
 	resp := e.claimOK(n, n.workers[0], "c1")
 	if resp.Job.Source.RootPath != dir || resp.Job.Offered == nil || !resp.Job.Offered.ModelReview || resp.Job.Offered.BuildScripts ||
-		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) || !resp.Job.RepositorySettings {
+		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) || !resp.Job.RepositorySettings || !resp.Job.LimitStops || !resp.Job.SessionCapStops {
 		t.Fatalf("job %+v offer %+v", resp.Job.Source, resp.Job.Offered)
 	}
 	// The administrator's switches change what other users' runs get.
@@ -120,5 +120,18 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 		if a.ID == shared.ID && (!a.Everyone || a.Path != dir) {
 			t.Fatalf("access %+v", a)
 		}
+	}
+}
+
+// TC-1616: the claimed job tells the node every record shape this
+// controller reads, the output-cap stops of session messages among them
+// (session_cap_stops, A196), and the limit stops of A195. Runs without a
+// database.
+func TestClaimedJobFlags(t *testing.T) {
+	c := candidate{analysis: domain.AnalysisChoices{}}
+	j := claimedJob(&c, "p1")
+	if !j.SessionCapStops || !j.LimitStops || !j.RepositorySettings || !j.ToolSettings || !j.ToolOptions || j.ProjectID != "p1" || j.Analysis != &c.analysis ||
+		!slices.Equal(j.SourceExcerptEditions, sourceexcerpt.ReadableEditions) {
+		t.Fatalf("job %+v", j)
 	}
 }

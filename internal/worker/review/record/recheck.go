@@ -31,9 +31,15 @@ const (
 	MaxRecheckSlots = 30
 	// RecheckRuns is the independent runs planned for each target.
 	RecheckRuns = 2
+	// RecheckCapTries is the most tries of one run: a run is tried once more
+	// after a transient failure, and up to this many tries in all while its
+	// tries end with a message the provider stopped at its output cap
+	// (StepOutputCapOutcome, A196).
+	RecheckCapTries = 3
 	// RecheckMaxCalls bounds the messages of one recheck task: per run and
-	// per try the six steps (RecheckSteps), each run tried at most twice.
-	RecheckMaxCalls = RecheckRuns * 2 * 6
+	// per try the six steps (RecheckSteps), each run tried at most
+	// RecheckCapTries times.
+	RecheckMaxCalls = RecheckRuns * RecheckCapTries * 6
 	// MaxRecheckQuestions bounds the questions a run records,
 	// MaxRecheckQuestionText one question's text and start file.
 	MaxRecheckQuestions    = 12
@@ -537,7 +543,8 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 // checkRecheckCalls checks the messages of a recheck record: role recheck,
 // numbered in order, each run's calls after the previous run's, the steps of
 // one try in order and a run's second try starting at the question call
-// again (only on a retried run).
+// again (only on a retried run). A third try follows only a try whose
+// message the provider stopped at its output cap (A196).
 func checkRecheckCalls(r Record) error {
 	if len(r.Calls) > RecheckMaxCalls {
 		return invalid("too many calls")
@@ -546,7 +553,7 @@ func checkRecheckCalls(r Record) error {
 	for _, run := range r.Recheck.Runs {
 		runs[run.Run] = run
 	}
-	lastRun, last, tries := 0, -1, 0
+	lastRun, last, tries, capped := 0, -1, 0, false
 	for i, c := range r.Calls {
 		step := slices.Index(RecheckSteps, c.SessionStep)
 		run, ok := runs[c.Run]
@@ -554,14 +561,15 @@ func checkRecheckCalls(r Record) error {
 		case !ok || c.Run < lastRun || step < 0:
 			return invalid("call provenance")
 		case c.Run > lastRun:
-			lastRun, last, tries = c.Run, -1, 1
+			lastRun, last, tries, capped = c.Run, -1, 1, false
 		}
 		if step <= last {
-			if step != 0 || tries > 1 || !run.Retried {
+			if step != 0 || !run.Retried || tries >= RecheckCapTries || tries > 1 && !capped {
 				return invalid("call provenance")
 			}
-			tries++
+			tries, capped = tries+1, false
 		}
+		capped = capped || c.Outcome == StepOutputCapOutcome
 		last = step
 		if c.Role != StageRecheck || c.Attempt != i+1 || c.Purpose != "" || !ValidCode(c.Outcome) || c.PackID != r.Pack.ID || c.PackVersion != r.Pack.Version ||
 			!hex64.MatchString(c.PackDigest) || len(c.PackFiles) == 0 || len(c.PackFiles) > 24 || c.RequestBytes < 0 || c.OutputErrors == nil || !codes(c.OutputErrors) ||

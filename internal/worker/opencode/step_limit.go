@@ -31,6 +31,13 @@ const (
 	// step limit, or (Reply.StepEarlier) not sent because the attempt holds
 	// the model for steps that never end.
 	ReasonStepTimeout = "model_step_timeout"
+	// ReasonStepOutputCap: a session message the provider stopped at its
+	// output cap (finish reason length; on 2.x after OpenCode's own two
+	// continuations, or with a step that ended so before a continuation
+	// answered). Its text, if any, is no answer. Unlike the step limit the
+	// process ended by itself, and a fresh try may not end the same way
+	// (A196).
+	ReasonStepOutputCap = "model_step_output_cap"
 	// stepStrikes is how many session-role calls in a row of one attempt,
 	// cut by the step limit before finishing any step, hold the model for
 	// the rest of the attempt.
@@ -171,10 +178,13 @@ func clearStepStrikes(scratch, model string) {
 }
 
 // noteStep updates the attempt's strikes after a session-role call that ran
-// with confirmed cleanup.
+// with confirmed cleanup. A call the provider stopped at its output cap
+// finished its steps only because the cap ended them: it neither strikes
+// nor clears the strikes (A196).
 func noteStep(scratch, model string, reply Reply) {
 	switch {
 	case reply.StepEarlier || reply.Cleanup != executor.CleanupConfirmed:
+	case reply.CapStopped():
 	case reply.StepDone:
 		clearStepStrikes(scratch, model)
 	case reply.Reason == ReasonStepTimeout:
@@ -204,4 +214,29 @@ func stripReasoning(text string) string {
 		return strings.TrimLeftFunc(after, unicode.IsSpace)
 	}
 	return text
+}
+
+// emptyCappedStep reports whether a step the provider stopped at its output
+// cap left nothing to continue: no tool call, and text that is blank or one
+// closed leading reasoning block with only whitespace after it. A step whose
+// reasoning block the cap left open is not empty: OpenCode's continuation
+// goes on inside that block, so the next step's text may be the rest of the
+// reasoning with no opening tag (A196).
+func emptyCappedStep(text string, tool bool) bool {
+	if tool {
+		return false
+	}
+	rest := strings.TrimLeftFunc(text, unicode.IsSpace)
+	if rest == "" {
+		return true
+	}
+	for _, tag := range reasoningTags {
+		body, ok := strings.CutPrefix(rest, tag[0])
+		if !ok {
+			continue
+		}
+		_, after, closed := strings.Cut(body, tag[1])
+		return closed && strings.TrimSpace(after) == ""
+	}
+	return false
 }
