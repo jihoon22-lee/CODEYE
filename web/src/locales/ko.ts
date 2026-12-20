@@ -363,6 +363,9 @@ export const ko = {
   },
   projectManage: {
     title: '설정',
+    analysisTitle: '분석 선택',
+    analysisNext: '바꾼 선택은 다음 분석부터 적용합니다.',
+    analysisSaving: '저장 중…',
     repositorySettingsTitle: '저장소 설정 파일(.codeye.yml)',
     repositorySettingsExplain: '저장소 루트의 .codeye.yml로 경로를 빼거나 범위를 좁히고 분석기 규칙을 끌 수 있습니다. 이 파일은 자기 분석을 좁히기만 하며 권한·모델·예산·실행 명령은 바꾸지 못하고, 비밀정보 검사는 끌 수 없습니다. 보고서의 "저장소 설정" 절이 적용한 내용과 받아들이지 않은 항목을 보여 줍니다.',
     repositorySettingsWhat: '이 파일이 바꿀 수 있는 것',
