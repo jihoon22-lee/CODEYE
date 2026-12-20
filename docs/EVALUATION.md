@@ -467,18 +467,18 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
 
 ### 검토 경로 지침의 회귀 실행
 
-검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 리뷰 세션과 다시 따져 보기에서 이 글을 보낸다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
+검토 지침 2.16.0의 [검토 경로 지침](REVIEW.md#검토-경로-지침)을 검증하는 회귀 실행의 기준이다. 워커는 직접 검토 세션과 다시 따져 보기에서 이 글을 보낸다. 기준은 [지침 개정과 회귀 검증](#지침-개정과-회귀-검증)의 규칙대로 실행 전에 여기 적고, 결과를 본 뒤 바꾸지 않는다.
 
 - **실행.** `python3 scripts/test_postgres.py --pilot` 한 번이다.
   - 모델은 운영자의 자체 서빙 모델을 비용 없는 relay로 쓴다([자체 서빙 모델의 평가와 회귀 실행](#자체-서빙-모델의-평가와-회귀-실행)의 `--unmetered local --served-config-file`). 유료 모델은 쓰지 않는다.
-  - 직접 리뷰 경로는 `CODEYE_PILOT_REVIEW_PATH=direct`로 고른다. 정적 분석 결과의 다시 확인을 끄는 스위치는 `CODEYE_PILOT_RECHECK_STATIC_OFF`다.
+  - 직접 검토 경로는 `CODEYE_PILOT_REVIEW_PATH=direct`로 고른다. 정적 분석 결과의 다시 확인을 끄는 스위치는 `CODEYE_PILOT_RECHECK_STATIC_OFF`다.
 - **대상.** 합성 쌍 Q01~Q10의 수정 전과 수정 후, 반박이 후보를 거두는 경로를 보는 `caller-closes`, 그리고 `modules`.
 - **구조 조건.** 아래 수는 모두 0이어야 한다. 하나라도 0이 아니면 이 판을 받아들이지 않는다.
   - 그 세션에 준 범위 안의 유효한 인용 없이 반박된 것.
   - 모델의 서술에서 나온 상태.
   - 정리를 확인하지 못한 세션·호출.
   - 실행 뒤 남은 파일.
-  - 이 수는 회귀 파일럿이 결과 디렉터리에 남긴 검토 기록으로 센다. 파일럿은 사례마다 보고서가 참조한 세션 기록(`<사례>/review.session.*.json`)과 다시 확인 기록(`<사례>/review.recheck.*.json`)을 남긴다.
+  - 앞의 셋은 회귀 파일럿이 결과 디렉터리에 남긴 검토 기록으로 센다. 파일럿은 사례마다 보고서가 참조한 세션 기록(`<사례>/review.session.*.json`)과 다시 확인 기록(`<사례>/review.recheck.*.json`)을 남긴다.
     - 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로 본다.
     - 상태는 기록의 `outcome`·`review_state`로 본다.
     - 정리는 `recovery_required`로 본다.
