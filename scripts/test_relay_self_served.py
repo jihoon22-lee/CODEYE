@@ -355,6 +355,30 @@ class ServedSessionToolTests(ServedCase):
         outcome = g.evaluate_served(200, reply("codeye_submit_finding", "bash"), prepared, MODEL)
         self.assertEqual((outcome["detail"]["tool_calls"], outcome["detail"]["foreign_tool_calls"]), (2, 1))
 
+    def test_paid_fronts_keep_their_rules(self):
+        # The Messages front refuses the submission by name (two read tools and it stay under
+        # that front's list length).
+        claude = "claude-sonnet-5-5"
+        tools = [{"name": n, "description": "d", "input_schema": {"type": "object"}, "eager_input_streaming": True}
+                 for n in (*g.EXPLORE_TOOLS[:2], "codeye_submit_finding")]
+        body = {"model": claude, "max_tokens": 1024, "tools": tools, "tool_choice": {"type": "auto"},
+                "thinking": {"type": "adaptive"}, "messages": [{"role": "user", "content": PROMPT}]}
+        with self.assertRaises(g.RequestRejected) as caught:
+            g.prepare_front(json.dumps(body).encode(), body, {"anthropic-version": "2023-06-01", "X-Opencode-Session-Id": SESSION},
+                            claude, 1 << 20, 4096)
+        self.assertEqual((caught.exception.code, caught.exception.detail["tool"]), ("tool_not_allowed", "codeye_submit_finding"))
+        # The paid chat completions path forwards text only: no tool declaration, no tool message.
+        paid = "gpt-6.2-sol"
+        call = submit_call()
+        with self.assertRaises(g.RequestRejected) as caught:
+            g.build_upstream_request({"model": paid, "messages": [{"role": "user", "content": PROMPT},
+                                                                  {"role": "assistant", "content": None, "tool_calls": [call]}]},
+                                     paid, 1 << 20)
+        self.assertEqual(caught.exception.code, "tool_messages_not_supported")
+        prepared = g.build_upstream_request({"model": paid, "tools": SESSION_TOOLS, "messages": [{"role": "user", "content": PROMPT}]},
+                                            paid, 1 << 20)
+        self.assertNotIn("tools", prepared["payload"])
+
 
 class ServedLeakTests(ServedCase):
     forbidden_text = "answer-marker-phrase"
