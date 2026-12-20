@@ -613,6 +613,12 @@ func sessionOutcome(ctx context.Context, run sessionAttempt, findings int, sum e
 		return record.SessionCancelled, "cancelled"
 	case reached && (sum.SourceFailed || slices.ContainsFunc(run.replies, func(r opencode.Reply) bool { return r.Reason == opencode.ReasonExplorationSourceFailed })):
 		return record.SessionFailed, opencode.ReasonExplorationSourceFailed
+	case slices.ContainsFunc(run.replies, func(r opencode.Reply) bool { return r.Reason == "policy_blocked" }):
+		// The session is one conversation: a message that requested a tool
+		// outside the platform's (first, restart or follow-up) fails it, and
+		// no submission becomes a candidate, those of the blocked message
+		// included, as when the first message is blocked (A197).
+		return record.SessionFailed, "policy_blocked"
 	case reached && codeLinesServed(cov) == 0:
 		return record.SessionFailed, reasonSessionNoToolUse
 	}

@@ -408,27 +408,32 @@ func TestProviderWatchCutCallIsScreened(t *testing.T) {
 }
 
 // TC-1634: a direct-reading call that exited 0 without ever listing the
-// platform's tools keeps exploration_unavailable even when its stream
-// requested bash or a permission: the tool server was not reached, a
-// platform-side cause (A197).
-func TestUnlistedToolsKeepTheirReason(t *testing.T) {
+// platform's tools ends policy_blocked when its stream requested bash or a
+// permission before any error event, and exploration_unavailable when it
+// requested neither or an error event came first (A197).
+func TestUnlistedToolsAreScreened(t *testing.T) {
 	dir := t.TempDir()
 	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
 	cfg := Config{Executable: dir + "/opencode", Model: "openai/gpt-6.2-sol", CredentialFile: cred, Timeout: time.Minute, Explore: true}
 	perm := `{"type":"permission","sessionID":"session","part":{"type":"permission","sessionID":"session","messageID":"msga"}}` + "\n"
-	for name, stdout := range map[string]string{
-		"bash":       stepEvents(toolStep("bash", 5), answerStep("{}")),
-		"permission": perm + stepEvents(answerStep("{}")),
+	errLine := `{"type":"error","sessionID":"session","error":{"type":"provider.internal","status":503}}` + "\n"
+	for _, tc := range []struct {
+		name, stdout, reason string
+	}{
+		{"bash", stepEvents(toolStep("bash", 5), answerStep("{}")), "policy_blocked"},
+		{"permission", perm + stepEvents(answerStep("{}")), "policy_blocked"},
+		{"no request", stepEvents(answerStep("{}")), ReasonExplorationUnavailable},
+		{"error event, then bash", errLine + stepEvents(toolStep("bash", 5)), ReasonExplorationUnavailable},
 	} {
 		run := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
 			if len(s.Args) == 1 {
 				return successful(Version + "\n")
 			}
-			return successful(stdout)
+			return successful(tc.stdout)
 		})
 		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`), Explore: nopSource{}}
-		if reply := cfg.Review(t.Context(), run, q); reply.Reason != ReasonExplorationUnavailable {
-			t.Fatalf("%s: %+v", name, reply)
+		if reply := cfg.Review(t.Context(), run, q); reply.Reason != tc.reason || reply.Provider != nil {
+			t.Fatalf("%s: %+v", tc.name, reply)
 		}
 	}
 }

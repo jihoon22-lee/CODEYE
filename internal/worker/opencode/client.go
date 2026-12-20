@@ -989,6 +989,12 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		reply.Exploration.Turns, reply.Usage = stepsSeen(run.Stdout.Data, len(log.Calls))
 		if !log.Listed && run.Status == executor.StatusExited && run.Cleanup == executor.CleanupConfirmed && outcome(run) == "" {
 			reply.Cleanup, reply.Reason = run.Cleanup, ReasonExplorationUnavailable
+			if foreignRequest(run.Stdout.Data, true) {
+				// A request outside the platform's tools still decides
+				// (A197): a session that met one fails, and this reason would
+				// leave it softer.
+				reply.Reason = "policy_blocked"
+			}
 			return
 		}
 	}
