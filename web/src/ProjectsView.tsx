@@ -397,6 +397,6 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     </Suspense>}
     {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
     {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}
-    {tab === 'manage' && <ProjectSettings api={api} project={project} onChanged={onChanged} onDeleted={onDeleted} onForbidden={onRunChange} />}
+    {tab === 'manage' && <ProjectSettings api={api} project={project} setup={setup} onChanged={onChanged} onDeleted={onDeleted} onForbidden={onRunChange} />}
   </>;
 }
