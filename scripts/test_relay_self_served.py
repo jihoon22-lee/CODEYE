@@ -34,6 +34,14 @@ KEY = "-".join(["local", "test", "key", "0123456789"])
 PROMPT = "Role: investigate\nReturn candidates.\n<review-input>\n{\"scope\": {}}\n</review-input>"
 TOOLS = [{"type": "function", "function": {"name": n, "description": "platform tool " + n,
                                            "parameters": {"type": "object", "properties": {}}}} for n in g.EXPLORE_TOOLS]
+# A direct review session's declaration: the read tools and the finding submission.
+SESSION_TOOLS = TOOLS + [{"type": "function", "function": {"name": "codeye_submit_finding", "description": "submit one finding",
+                                                           "parameters": {"type": "object", "properties": {}}}}]
+
+
+def submit_call(ident: str = "call_submit_1", title: str = "Unclosed file") -> dict:
+    return {"id": ident, "type": "function",
+            "function": {"name": "codeye_submit_finding", "arguments": json.dumps({"title": title})}}
 
 
 def declaration(port: int, key: str | None = KEY, new_format: bool = True, base: str | None = None) -> str:
@@ -294,8 +302,106 @@ class ServedRoundTripTests(ServedCase):
         self.assertTrue(all(r["api"] == "chat_tools" for r in rejected))
 
 
+class ServedSessionToolTests(ServedCase):
+    """A direct review session declares the read tools and codeye_submit_finding; the self-served
+    front admits that declaration, the submission's calls and results, and nothing else."""
+
+    def test_session_declaration_and_submission_history_are_forwarded(self):
+        status, data = self.post(chat_request(tools=False) | {"tools": SESSION_TOOLS, "tool_choice": "auto"})
+        self.assertEqual(status, 200, data)
+        call = submit_call()
+        body = chat_request({"role": "user", "content": PROMPT},
+                            {"role": "assistant", "content": None, "tool_calls": [call]},
+                            {"role": "tool", "tool_call_id": call["id"], "content": "stored finding 1"}, tools=False)
+        body |= {"tools": SESSION_TOOLS, "tool_choice": "auto"}
+        status, data = self.post(body)
+        self.assertEqual(status, 200, data)
+        sent = self.dumped()
+        self.assertEqual(len(sent), 2)
+        self.assertEqual([t["function"]["name"] for t in sent[0]["tools"]], [*g.EXPLORE_TOOLS, "codeye_submit_finding"])
+        self.assertEqual(sent[1]["messages"][1]["tool_calls"][0]["function"]["name"], "codeye_submit_finding")
+        self.assertEqual(sent[1]["messages"][2], {"role": "tool", "tool_call_id": call["id"], "content": "stored finding 1"})
+        self.assertFalse([r for r in self.records() if r["type"] == "rejected"])
+        # The turns are exploring turns of one conversation: they declared read tools.
+        requests = quality_eval.ledger_delta(self.records())["requests"]
+        self.assertEqual([(q["turn"], q["tools"]) for q in requests], [(1, 4), (2, 4)])
+        self.assertTrue(all(quality_eval.exploring_turn(q) for q in requests))
+
+    def test_submission_alone_and_other_tools_are_refused(self):
+        for tools in (SESSION_TOOLS[3:], [*SESSION_TOOLS, {"type": "function", "function": {"name": "bash", "parameters": {}}}],
+                      [SESSION_TOOLS[0], {"type": "function", "function": {"name": "codeye_write_file", "parameters": {}}}]):
+            status, data = self.post(chat_request(tools=False) | {"tools": tools, "tool_choice": "auto"})
+            self.assertEqual((status, json.loads(data)["error"]["code"]), (400, "tool_not_allowed"), tools)
+        foreign = dict(submit_call(), function={"name": "bash", "arguments": "{}"})
+        body = chat_request({"role": "user", "content": PROMPT},
+                            {"role": "assistant", "content": None, "tool_calls": [foreign]},
+                            {"role": "tool", "tool_call_id": foreign["id"], "content": "x"}, tools=False)
+        status, data = self.post(body | {"tools": SESSION_TOOLS, "tool_choice": "auto"})
+        self.assertEqual((status, json.loads(data)["error"]["code"]), (400, "tool_not_allowed"))
+        self.assertEqual(self.fake.calls, 0)
+        rejected = [r for r in self.records() if r["type"] == "rejected"]
+        self.assertEqual([r["code"] for r in rejected], ["tool_not_allowed"] * 4)
+
+    def test_foreign_call_count_leaves_the_submission_out(self):
+        prepared = {"has_tools": True}
+
+        def reply(*names):
+            calls = [{"id": f"call_{i}", "type": "function", "function": {"name": n, "arguments": "{}"}} for i, n in enumerate(names)]
+            return json.dumps({"model": MODEL, "choices": [{"finish_reason": "tool_calls",
+                                                            "message": {"content": None, "tool_calls": calls}}],
+                               "usage": {"prompt_tokens": 1, "completion_tokens": 1}}).encode()
+        outcome = g.evaluate_served(200, reply("codeye_read_source", "codeye_submit_finding"), prepared, MODEL)
+        self.assertEqual((outcome["detail"]["tool_calls"], outcome["detail"]["foreign_tool_calls"]), (2, 0))
+        outcome = g.evaluate_served(200, reply("codeye_submit_finding", "bash"), prepared, MODEL)
+        self.assertEqual((outcome["detail"]["tool_calls"], outcome["detail"]["foreign_tool_calls"]), (2, 1))
+
+    def test_paid_fronts_keep_their_rules(self):
+        # The Messages front refuses the submission by name (two read tools and it stay under
+        # that front's list length).
+        claude = "claude-sonnet-5-5"
+        tools = [{"name": n, "description": "d", "input_schema": {"type": "object"}, "eager_input_streaming": True}
+                 for n in (*g.EXPLORE_TOOLS[:2], "codeye_submit_finding")]
+        body = {"model": claude, "max_tokens": 1024, "tools": tools, "tool_choice": {"type": "auto"},
+                "thinking": {"type": "adaptive"}, "messages": [{"role": "user", "content": PROMPT}]}
+        with self.assertRaises(g.RequestRejected) as caught:
+            g.prepare_front(json.dumps(body).encode(), body, {"anthropic-version": "2023-06-01", "X-Opencode-Session-Id": SESSION},
+                            claude, 1 << 20, 4096)
+        self.assertEqual((caught.exception.code, caught.exception.detail["tool"]), ("tool_not_allowed", "codeye_submit_finding"))
+        # The paid chat completions path forwards text only: no tool declaration, no tool message.
+        paid = "gpt-6.2-sol"
+        call = submit_call()
+        with self.assertRaises(g.RequestRejected) as caught:
+            g.build_upstream_request({"model": paid, "messages": [{"role": "user", "content": PROMPT},
+                                                                  {"role": "assistant", "content": None, "tool_calls": [call]}]},
+                                     paid, 1 << 20)
+        self.assertEqual(caught.exception.code, "tool_messages_not_supported")
+        prepared = g.build_upstream_request({"model": paid, "tools": SESSION_TOOLS, "messages": [{"role": "user", "content": PROMPT}]},
+                                            paid, 1 << 20)
+        self.assertNotIn("tools", prepared["payload"])
+
+
 class ServedLeakTests(ServedCase):
     forbidden_text = "answer-marker-phrase"
+
+    def test_forbidden_phrase_in_the_submission_is_blocked(self):
+        # The submission's description, a submitted finding's arguments and the stored result.
+        description = [*TOOLS, {"type": "function", "function": {"name": "codeye_submit_finding",
+                                                                  "description": "submit; " + self.forbidden_text}}]
+        call = submit_call(title="the " + self.forbidden_text)
+        argument = chat_request({"role": "user", "content": PROMPT},
+                                {"role": "assistant", "content": None, "tool_calls": [call]},
+                                {"role": "tool", "tool_call_id": call["id"], "content": "stored"}, tools=False)
+        clean = submit_call()
+        result = chat_request({"role": "user", "content": PROMPT},
+                              {"role": "assistant", "content": None, "tool_calls": [clean]},
+                              {"role": "tool", "tool_call_id": clean["id"], "content": "stored " + self.forbidden_text}, tools=False)
+        for body in (chat_request(tools=False) | {"tools": description}, argument | {"tools": SESSION_TOOLS},
+                     result | {"tools": SESSION_TOOLS}):
+            status, data = self.post(body | {"tool_choice": "auto"})
+            self.assertEqual((status, json.loads(data)["error"]["code"]), (403, g.BLOCKED_STATUS))
+        self.assertEqual(self.fake.calls, 0)
+        blocked = [r for r in self.records() if r["type"] == "blocked"]
+        self.assertEqual([r["matches"] for r in blocked], [["leak-1"]] * 3)
 
     def test_forbidden_phrase_is_blocked_before_the_request_is_sent(self):
         body = chat_request({"role": "user", "content": PROMPT + "\nthe " + self.forbidden_text.upper() + " is here"})

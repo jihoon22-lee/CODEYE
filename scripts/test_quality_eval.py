@@ -789,6 +789,50 @@ class RegressionPilotCoverageTests(unittest.TestCase):
         write_ledger(3, 0)
         self.assertIn("without the platform tools", check(("investigate", "verify"))[0][-1])
 
+    def test_direct_review_path_calls_pin_the_digest_of_the_texts_they_send(self):
+        from bundle_checks.review import review_path_roles
+        path = review_path_roles()
+        # The files each call sends (internal/worker/review: sessionTask, recheckTask).
+        self.assertEqual(path["session"]["code"]["files"],
+                         ["direct-review.md", "direct-timeout-followup.md", "direct-wrapup.md", "pack.yaml"])
+        self.assertEqual(path["session"]["documents"]["files"],
+                         ["direct-review-docs.md", "direct-timeout-followup.md", "direct-wrapup.md", "pack.yaml"])
+        self.assertEqual(path["recheck"]["candidate"]["files"],
+                         ["pack.yaml", "recheck-answers-limit.md", "recheck-answers.md", "recheck-compare.md", "recheck-format.md",
+                          "recheck-limit.md", "recheck-parse.md", "recheck-questions-fix.md", "recheck-questions.md"])
+        self.assertEqual(path["recheck"]["static"]["files"],
+                         ["pack.yaml", "recheck-answers-limit.md", "recheck-answers.md", "recheck-limit.md", "recheck-parse.md",
+                          "recheck-questions-fix.md", "recheck-static-compare.md", "recheck-static-format.md",
+                          "recheck-static-questions.md"])
+        self.assertEqual(len({s["digest"] for kinds in path.values() for s in kinds.values()} | set(self.digests.values())),
+                         4 + len(self.digests))
+        code, docs = path["session"]["code"]["digest"], path["session"]["documents"]["digest"]
+        candidate, static = path["recheck"]["candidate"]["digest"], path["recheck"]["static"]["digest"]
+        self.write_pilot()
+
+        def failures(calls, kinds=None, options=()):
+            rows = self.rows()
+            rows[0]["review_calls"] += [{"role": r, "task_key": k, "pack_sha256": d} for r, k, d in calls]
+            if kinds:
+                rows[0]["session_kinds"] = kinds
+            self.check(rows)  # writes the pilot report
+            return self.rp.check_coverage(rows, self.out, SCRIPTS.parent, 99, None, options=options)[0]
+
+        calls = [("session", "review.session.d01", code), ("session", "review.session.d02", code),
+                 ("session", "review.session.d03", docs), ("recheck", "review.recheck.r001", candidate),
+                 ("recheck", "review.recheck.o001", static)]
+        self.assertEqual(failures(calls), [])
+        self.assertEqual(failures(calls, {"d01": "code", "d02": "code", "d03": "documents"}), [])
+        # With the review options on, the sessions and rechecks keep their own selections.
+        self.assertEqual(failures(calls, options=("model_investigation_split",)), [])
+        # A session whose recorded kind sends the other text, a recheck of the other list, a role's digest.
+        self.assertIn("session review.session.d03 pack digest", failures(calls, {"d03": "code"})[0])
+        self.assertIn("recheck review.recheck.o001 pack digest", failures([("recheck", "review.recheck.o001", candidate)])[0])
+        self.assertIn("recheck review.recheck.r001 pack digest", failures([("recheck", "review.recheck.r001", static)])[0])
+        self.assertIn("is not the pinned", failures([("session", "review.session.d01", self.digests["investigate"])])[0])
+        # The roles of the excerpt path keep their pinned digest.
+        self.assertIn("investigate pack digest", failures([("investigate", "review.investigate", code)])[0])
+
     def test_explored_lines_and_replaced_follow_ups_are_no_repeat_and_no_refusal(self):
         self.write_pilot()
         # The slot investigation read a.go:1 (sent by the overview) through the tools.

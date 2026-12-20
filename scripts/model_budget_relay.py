@@ -2045,6 +2045,14 @@ SERVED_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 SERVED_ROLES = ("system", "developer", "user", "assistant", "tool")
 SERVED_FINISH = ("stop", "length", "tool_calls")
 SERVED_MAX_TOOL_CALLS = 16
+# The tools a self-served request may declare and call: the read-only tools
+# and the finding submission a direct review session offers
+# (internal/worker/explore, sessionTools; a recheck session offers only the
+# read tools). The submission reads nothing, so a declaration of it alone is
+# refused: every request that declares tools declares a read tool, and a
+# turn with tools stays an exploring turn.
+SESSION_SUBMIT_TOOL = "codeye_submit_finding"
+SERVED_TOOLS = EXPLORE_TOOLS + (SESSION_SUBMIT_TOOL,)
 SERVED_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 SERVED_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@+/-]*(?: [A-Za-z0-9._:@+/-]+)*")
 TOOL_CALL_ID = re.compile(r"[!-~]{1,128}")
@@ -2208,8 +2216,9 @@ def _served_text(content, where: str) -> str:
 def prepare_served(raw: bytes, request, headers, model: str, max_input_bytes: int, max_output_tokens: int) -> dict:
     """Check one chat completions request of a self-served relay and rebuild
     what is forwarded from the fields it accepts: text messages, the assistant's
-    tool calls and the tool results, the platform's read-only tools (at most
-    the three of EXPLORE_TOOLS), an output cap and an effort. Any other field is
+    tool calls and the tool results, the platform's tools (SERVED_TOOLS: the
+    read-only tools, at least one of them, and the session's finding
+    submission), an output cap and an effort. Any other field is
     dropped and named in `dropped_keys`; a tool, a message role or a content
     part outside these rules is refused before the request is scanned or sent.
     `texts` is every text the payload forwards."""
@@ -2244,12 +2253,12 @@ def prepare_served(raw: bytes, request, headers, model: str, max_input_bytes: in
     declared = request.get("tools")
     tools = []
     if declared is not None:
-        if not isinstance(declared, list) or not 1 <= len(declared) <= len(EXPLORE_TOOLS):
+        if not isinstance(declared, list) or not 1 <= len(declared) <= len(SERVED_TOOLS):
             raise _front_reject("tool_not_allowed", where="tools")
         names = set()
         for number, tool in enumerate(declared):
             function = tool.get("function") if isinstance(tool, dict) else None
-            if not isinstance(function, dict) or tool.get("type") != "function" or function.get("name") not in EXPLORE_TOOLS \
+            if not isinstance(function, dict) or tool.get("type") != "function" or function.get("name") not in SERVED_TOOLS \
                     or function["name"] in names or not isinstance(function.get("parameters", {}), dict) \
                     or not isinstance(function.get("description", ""), str) or set(tool) - {"type", "function"} \
                     or set(function) - {"name", "description", "parameters", "strict"}:
@@ -2260,6 +2269,8 @@ def prepare_served(raw: bytes, request, headers, model: str, max_input_bytes: in
                      "parameters": function.get("parameters", {})}
             tools.append({"type": "function", "function": entry})
             texts.append(entry["description"] + "\n" + json.dumps(entry["parameters"], ensure_ascii=False))
+        if not names & set(EXPLORE_TOOLS):
+            raise _front_reject("tool_not_allowed", where="tools", tool=SESSION_SUBMIT_TOOL)
     messages = request.get("messages")
     if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_FRONT_MESSAGES:
         raise _front_reject("invalid_messages")
@@ -2292,7 +2303,7 @@ def prepare_served(raw: bytes, request, headers, model: str, max_input_bytes: in
                     function = call.get("function") if isinstance(call, dict) else None
                     if not isinstance(function, dict) or call.get("type", "function") != "function" \
                             or not isinstance(call.get("id"), str) or not TOOL_CALL_ID.fullmatch(call["id"]) \
-                            or call["id"] in calls or function.get("name") not in EXPLORE_TOOLS \
+                            or call["id"] in calls or function.get("name") not in SERVED_TOOLS \
                             or not isinstance(function.get("arguments"), str):
                         raise _front_reject("tool_not_allowed", where=place,
                                             tool=_safe_name(function.get("name")) if isinstance(function, dict) else None)
@@ -2403,7 +2414,7 @@ def evaluate_served(status: int, body: bytes, prepared: dict, model: str) -> dic
         outcome["status"] = "invalid_response"
         return outcome
     outcome["detail"]["tool_calls"] = len(calls)
-    outcome["detail"]["foreign_tool_calls"] = sum(1 for c in calls if c["function"]["name"] not in EXPLORE_TOOLS)
+    outcome["detail"]["foreign_tool_calls"] = sum(1 for c in calls if c["function"]["name"] not in SERVED_TOOLS)
     if usage_ok:
         outcome["detail"]["tokens"] = {"input": usage["prompt_tokens"], "output": usage["completion_tokens"]}
     outcome.update(ok=True, finish=finish, status="ok" if usage_ok else "usage_missing",
