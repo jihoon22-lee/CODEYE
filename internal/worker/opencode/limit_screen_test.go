@@ -47,6 +47,12 @@ func exited(code int) executor.Result {
 	return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Process: stopped}
 }
 
+func usageLimited() executor.Result {
+	r := exited(1)
+	r.Stderr.Data = []byte(`ERROR service=llm message="stream error" error=AI_APICallError: Free usage limit reached` + "\n")
+	return r
+}
+
 func truncated() executor.Result {
 	r := exited(0)
 	r.Stdout.Truncated = true
@@ -57,8 +63,11 @@ func truncated() executor.Result {
 // a cut output ended, and whose stream requested a tool outside the
 // platform's or a permission, ends policy_blocked as after a clean exit:
 // no provider detail, no hold, no cap mark; the process the time limit
-// ended is still named. The same streams without the request keep today's
-// reasons.
+// ended is still named. The same streams without the request end with the
+// reason of the way they ended (model_timeout, model_unavailable,
+// model_output_incomplete). An exit 1 whose standard error names the
+// provider's usage limit is model_rate_limited without the request and
+// policy_blocked with it.
 func TestLimitEndedMessageIsScreened(t *testing.T) {
 	cfg := keyConfig(t)
 	for _, end := range []struct {
@@ -70,6 +79,7 @@ func TestLimitEndedMessageIsScreened(t *testing.T) {
 		{"time limit", timedOut(), "model_timeout", true},
 		{"exit 1", exited(1), "model_unavailable", false},
 		{"cut output", truncated(), "model_output_incomplete", false},
+		{"exit 1, usage limit on standard error", usageLimited(), "model_rate_limited", false},
 	} {
 		t.Run(end.name, func(t *testing.T) {
 			for _, tc := range []struct {
