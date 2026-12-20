@@ -505,6 +505,29 @@ def row_call(call):
     return out
 
 
+def session_kinds(report):
+    """{slot: kind} of the direct review sessions whose record the report read (code_review
+    session_list); a session without a usable record has no kind and is left out."""
+    return {s["key"]: s["kind"] for s in (report.get("code_review") or {}).get("session_list") or []
+            if s.get("key") and s.get("kind")}
+
+
+def review_path_digests(call, kinds, path_roles):
+    """The pack digests a direct review path call may carry (bundle_checks.review
+    review_path_roles), or None for a call of another role. A session's digest follows its kind
+    when the report recorded it, either kind's otherwise; a recheck's follows its slot: a static
+    analysis result's slot starts with "o" (record.StaticSlot), a model finding's with "r"."""
+    role, key = call["role"], call.get("task_key") or ""
+    if role == "session":
+        kind = kinds.get(key.removeprefix("review.session."))
+        chosen = [path_roles["session"][kind]] if kind in path_roles["session"] else path_roles["session"].values()
+        return {s["digest"] for s in chosen}
+    if role == "recheck":
+        slot = key.removeprefix("review.recheck.")
+        return {path_roles["recheck"]["static" if slot.startswith("o") else "candidate"]["digest"]}
+    return None
+
+
 # The whole-run investigation's purpose exchanges (record.InvestigationPurposes); a call's other
 # purposes (the documents' workflow_selection) keep their role's selection.
 PURPOSES = ("contract_comparisons", "defect_perspectives")
@@ -520,7 +543,8 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
     """The conditions registered before a paid run with slices (docs/EVALUATION.md#회귀-집합-실행).
 
     Small synthetic cases need no model call in a follow-up slot. Their review calls use the pinned
-    Go-only pack digests. The pilot completes with the AI review performed;
+    Go-only pack digests; a direct review path session or recheck call uses the pinned digest of
+    the review-path texts it sends (review_path_digests). The pilot completes with the AI review performed;
     its report reads every review artifact and carries the review ledger
     with the configured ceiling; the ledger's calls_used (the attempt counter
     before the slices plus the slice records) is known and at most the
@@ -549,9 +573,11 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
     fake's interpret reply then has no item to give. Any other cause still
     fails, and a paid run gets no exception. Returns the failures and the
     pilot's numbers."""
-    from bundle_checks.review import pack_selection
+    from bundle_checks.review import pack_selection, review_path_roles
 
     _, roles = pack_selection(("go",))
+    # The direct review path's sessions and rechecks send review-path texts, not a role selection.
+    path_roles = review_path_roles()
     # An exploring role's calls carry the exploration instructions as one more pack file
     # (reviewpack.WithExploration), so their pinned digest is that selection's.
     explored = pack_selection(("go",), exploration=True)[1]
@@ -582,6 +608,12 @@ def check_coverage(rows, output, root, max_calls=DEFAULT_MAX_CALLS, ledger=None,
                 if extra_calls:
                     failures.append(f"{label}: unexpected model calls {extra_calls}")
             for call in row["review_calls"]:
+                path_digests = review_path_digests(call, row.get("session_kinds") or {}, path_roles)
+                if path_digests is not None:
+                    if call["pack_sha256"] not in path_digests:
+                        failures.append(f"{label}: {call['role']} {call.get('task_key')} pack digest {call['pack_sha256']} "
+                                        f"is not the pinned {' or '.join(sorted(path_digests))}")
+                    continue
                 want = roles.get(call["role"], {}).get("digest")
                 # A pull-request case's investigate, verify and lead calls carry the change
                 # instructions with the change context (reviewpack.WithChange).
@@ -901,6 +933,9 @@ def run(base, root, env, web=True, coverage_check=True, build_root=None, dump=No
                         "review_calls": [row_call(c) for c in report["coverage"].get("review_calls", [])],
                         "elapsed_s": round(time.monotonic() - start, 1),
                     }
+                    kinds = session_kinds(report)
+                    if kinds:
+                        row["session_kinds"] = kinds
                     print(
                         label,
                         row["status"],
