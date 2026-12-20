@@ -157,7 +157,7 @@ func (f *fakeSession) Close() executor.Cleanup {
 	return executor.CleanupConfirmed
 }
 
-var directChoice = opencode.PathChoice{Setting: opencode.ReviewPathDirect, Path: opencode.ReviewPathDirect, Reason: opencode.PathConfigured}
+var directChoice = opencode.PathChoice{Setting: opencode.ReviewPathDirect, Path: opencode.ReviewPathDirect, Reason: opencode.ReasonPathConfigured}
 
 func submit(title string, start, end int) map[string]any {
 	return map[string]any{"title": title, "claim": "Forward retries one time more than MaxRetries says.", "reason": "the loop starts after the first send",
@@ -548,7 +548,7 @@ func TestExcerptPathUnchanged(t *testing.T) {
 		t.Fatal("auto on OpenCode 1.x planned another path")
 	}
 	var r record.Record
-	if err := json.Unmarshal(got["review.investigate.json"], &r); err != nil || !slices.Contains(r.Limitations, opencode.PathOpenCodeUnsupported) {
+	if err := json.Unmarshal(got["review.investigate.json"], &r); err != nil || !slices.Contains(r.Limitations, opencode.ReasonPathOpenCodeUnsupported) {
 		t.Fatalf("investigate limitations %v (%v)", r.Limitations, err)
 	}
 }

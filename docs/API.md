@@ -2,7 +2,9 @@
 
 관리 서버(`codeye serve`, `codeye up`·`codeye start`가 띄우는 controller)가 제공하는 HTTP API와 실행 이벤트 스트림의 규칙이다. 필드와 응답 형식의 기계 판독 기준은 [`api/openapi.yaml`](../api/openapi.yaml)이다. 이 문서는 필드를 되풀이하지 않고 OpenAPI가 표현하지 못하는 규칙을 적는다. 보고서 내용·비교 상태·판정 적용 규칙과 화면은 [보고서와 화면](REPORT.md), 노드 프로토콜의 lease·fencing·완료 절차는 [실행](EXECUTION.md), 위협 모델과 비밀정보 정책은 [보안](SECURITY.md)에 있다.
 
-**차례**: [구현 범위](#구현-범위) · [공통 규칙](#공통-규칙) · [인증](#인증) · [오류](#오류) · [멱등성과 동시 변경](#멱등성과-동시-변경) · [목록과 pagination](#목록과-pagination) · [자원 개요](#자원-개요) · [프로젝트 등록](#프로젝트-등록) · [프로젝트 관리](#프로젝트-관리) · [실행 요청과 취소](#실행-요청과-취소) · [실행 조회와 진행](#실행-조회와-진행) · [실행 이벤트 스트림](#실행-이벤트-스트림) · [예약](#예약) · [보고서 경로](#보고서-경로) · [비교와 판정 경로](#비교와-판정-경로) · [구성원](#구성원) · [계정과 관리자](#계정과-관리자) · [노드 API 요약](#노드-api-요약) · [호환과 버전](#호환과-버전)
+**차례**: [구현 범위](#구현-범위) · [공통 규칙](#공통-규칙) · [인증](#인증) · [오류](#오류) · [멱등성과 동시 변경](#멱등성과-동시-변경) · [목록과 pagination](#목록과-pagination) · [자원 개요](#자원-개요)
+· [프로젝트 등록](#프로젝트-등록) · [프로젝트 관리](#프로젝트-관리) · [실행 요청과 취소](#실행-요청과-취소) · [실행 조회와 진행](#실행-조회와-진행) · [실행 이벤트 스트림](#실행-이벤트-스트림) · [예약](#예약)
+· [보고서 경로](#보고서-경로) · [비교와 판정 경로](#비교와-판정-경로) · [구성원](#구성원) · [계정과 관리자](#계정과-관리자) · [노드 API 요약](#노드-api-요약) · [호환과 버전](#호환과-버전)
 
 ## 구현 범위
 
@@ -38,7 +40,7 @@
 
 - `codeye start`, `codeye serve --user`, `codeye login-link`가 일회용 launch token(32 byte 난수, base64url 43자, 10분, 한 번만 교환)을 발급해 `<origin>/#launch=<token>` 링크를 0600 파일에 쓴다. `codeye up`·`codeye open`은 같은 링크를 터미널에 출력하고 브라우저로 연다(A38). DB에는 SHA-256만 저장한다. CLI 사용법은 [사용 안내](GUIDE.md)에 있다.
 - `codeye up PATH`의 링크는 토큰 뒤에 깊은 링크 `&project=<ID>&run=<ID>`를 붙인다. 웹 앱은 토큰을 지울 때 이 두 키(canonical UUID)만 fragment에 남기고 그 프로젝트와 실행을 연다.
-- 관리자 API의 사용자 생성과 비밀번호 재설정도 같은 링크를 응답의 `login_link`로 한 번 준다([계정과 관리자](#계정과-관리자)). origin은 관리자가 지금 연 주소(그 요청의 scheme + Host)다. 공개 서비스를 loopback 주소로 열었으면 알려 줄 주소(`service_origin`)다.
+- 관리자 API의 사용자 생성과 비밀번호 재설정도 같은 링크를 응답의 `login_link`로 한 번 준다. 경로는 [계정과 관리자](#계정과-관리자)에 있다. 이 링크의 origin은 관리자가 지금 연 주소, 곧 그 요청의 scheme + Host다. 공개 서비스를 loopback 주소로 열었으면 알려 줄 주소인 `service_origin`이다.
 - 토큰은 URL fragment에 있으므로 HTTP 요청·서버 로그에 실리지 않는다. 웹 앱은 fragment를 읽은 즉시 주소창에서 지우고 `POST /session`으로 교환한다.
 - 세션 수명은 12시간이다. `codeye up`·`start`가 띄우는 controller(`codeye serve --session-ttl 168h`)는 7일이다(저장 계층의 상한과 같다).
 
@@ -55,11 +57,13 @@
   - 비밀번호: 이메일의 앞뒤 공백과 대소문자, 기존 사용자 이름의 대소문자는 무시한다. 없는 사용자·틀린 비밀번호·비활성·비밀번호 없는 사용자는 모두 같은 401 `login identifier or password is incorrect`다. 실패가 한도를 넘으면 429 `RATE_LIMITED`이고 `Retry-After` 헤더와 `details.retry_after_seconds`가 같은 초다. 429 동안은 맞는 비밀번호도 거절한다. 서버의 KDF 계산 자리가 3초 안에 나지 않으면 503 `UNAVAILABLE`이고 시도로 세지 않는다.
 - 응답은 201 [`SessionView`](../api/openapi.yaml)와 세션 cookie다. 이메일로 가입한 계정은 `email`을 포함한다. `password_reset`은 관리자가 한 가장 최근의 비밀번호 재설정(재설정 뒤 30일 동안, 아니면 null)이며 `reset_at`, `reset_by_user_id`, `reset_by_username`을 담는다. 로그인 횟수와 무관하게 30일 동안 나오고 지우는 경로는 없다.
 - cookie는 평문(loopback과 공개 평문 HTTP)에서 `codeye_session`, TLS에서 `__Host-codeye_session`(Secure)이다. HttpOnly, SameSite=Strict, Path=/, 절대 만료 12시간이며 sliding 연장은 없다. 만료는 DB 시각으로 판단한다. TLS 서버는 평문 이름의 cookie를 읽지 않는다.
-- `GET /session`은 같은 형태의 현재 세션을 준다. `DELETE /session`은 세션을 폐기하고 cookie를 지운다(204, CSRF 필요). 사용자 비활성화(`codeye user disable`, `POST /admin/users/{id}/disable`)와 비밀번호 재설정은 그 사용자의 모든 세션을 폐기한다. 되살리기(`POST /admin/users/{id}/enable`)는 폐기한 세션을 되돌리지 않는다.
+- `GET /session`은 같은 형태의 현재 세션을 준다.
+- `DELETE /session`은 세션을 폐기하고 cookie를 지운다. 응답은 204이고 CSRF가 필요하다.
+- 사용자 비활성화(`codeye user disable`, `POST /admin/users/{id}/disable`)와 비밀번호 재설정은 그 사용자의 모든 세션을 폐기한다. 되살리기(`POST /admin/users/{id}/enable`)는 폐기한 세션을 되돌리지 않는다.
 
 ### 비밀번호 변경
 
-- `POST /session/password` `{current_password?, new_password}`(CSRF 필요). 비밀번호가 있는 사용자(`has_password: true`)는 `current_password`가 필수다(없으면 400). 비밀번호가 없는 사용자는 세션만으로 처음 정한다.
+- `POST /session/password` `{current_password?, new_password}`. CSRF가 필요하다. 비밀번호가 있는 사용자(`has_password: true`)는 `current_password`가 필수이고 없으면 400이다. 비밀번호가 없는 사용자는 세션만으로 처음 정한다.
 - 새 비밀번호가 규칙(12~256자, 이메일·사용자 이름·표시 이름과 다름, 한 문자 반복 아님)을 어기면 422 `VALIDATION_FAILED`이고 시도로 세지 않는다. 현재 비밀번호가 틀리면 403 `PASSWORD_INCORRECT`이고 로그인 실패 한도에 센다(넘으면 429). 로그인 링크 전용 계정, 확인 뒤 비밀번호가 바뀐 경우는 409다.
 - 성공하면 200 `SessionView`(`must_change_password: false`, `has_password: true`)이고 그 사용자의 다른 세션과 쓰지 않은 로그인 링크는 모두 끝난다. 이 세션과 cookie는 그대로다.
 - `must_change_password`가 true인 세션은 `GET/DELETE /session`과 `POST /session/password`만 쓸 수 있다. 다른 사용자 경로(이벤트 스트림 포함)는 403 `PASSWORD_CHANGE_REQUIRED`다.
@@ -99,16 +103,22 @@
 
 - 프로젝트 보기(`Project`)의 `owner_personal_token`은 소유자가 그 프로젝트 호스트의 개인 토큰을 저장했는지다. 구성원에게도 이 사실만 보이고 계정 이름은 없다.
 - 목록과 각 항목(저장·다시 확인·지우기의 답 포함)의 `personal_fetch_available`은 지금 개인 토큰으로 가져올 수 있는 서비스 에이전트가 있는지다(표시됨, 철회되지 않음, heartbeat가 신선함, 개인 토큰 폴더를 받음). false인 동안 개인 토큰으로 읽는 run은 `personal_token_not_available_on_node`로 기다리고, 계정 화면은 토큰을 저장한 사용자에게 이를 한 줄로 알린다.
-- 실행 보기(`RunView`)의 `source_credential`은 Git 가져오기에 쓴(또는 쓰려 한) 인증정보 `{kind, host}`(`personal`·`platform`·`none`·`unknown`)이고, 아직 맡지 않았거나 Git이 아니면 null이다. `platform`·`none`은 서비스 에이전트가 맡은 시도에만 적고, 다른 노드는 자기 머신의 인증정보 파일을 읽으므로 `unknown`이다.
+- 실행 보기 `RunView`의 `source_credential`은 Git 가져오기에 쓰거나 쓰려 한 인증정보 `{kind, host}`다.
+  - `kind`는 `personal`·`platform`·`none`·`unknown`이다.
+  - 아직 맡지 않았거나 Git이 아니면 null이다.
+  - `platform`·`none`은 서비스 에이전트가 맡은 시도에만 적는다. 다른 노드는 자기 머신의 인증정보 파일을 읽으므로 `unknown`이다.
 - 개인 토큰이 있는 프로젝트의 PR 고정은 그 토큰으로 묻는다. 거부되면 플랫폼 토큰으로 다시 묻지 않고 422 `GIT_PERSONAL_TOKEN_REJECTED`, 파일을 읽지 못하면 409 `GIT_PERSONAL_TOKEN_UNAVAILABLE`, 소유자가 비활성이면 409 `GIT_PERSONAL_TOKEN_OWNER_DISABLED`다([pull request run](#pull-request-run)).
 
 ### CSRF
 
-`X-CODEYE-CSRF` 값은 base64url(SHA-256(`"codeye-csrf\0"` + 세션 토큰))이다. 세션 토큰을 가진 서버만 계산할 수 있고 `SessionView`의 `csrf_token`으로 전달한다. 웹 앱은 이 값을 메모리에만 둔다. 세션이 필요한 상태 변경 요청(POST·PATCH·PUT·DELETE)에 필수이며 없거나 틀리면 403 `CSRF_REJECTED`다.
+`X-CODEYE-CSRF` 값은 base64url(SHA-256(`"codeye-csrf\0"` + 세션 토큰))이다. 세션 토큰을 가진 서버만 계산할 수 있고 `SessionView`의 `csrf_token`으로 전달한다. 웹 앱은 이 값을 메모리에만 둔다. 세션이 필요한 상태 변경 요청, 곧 POST·PATCH·PUT·DELETE에 필수다. 없거나 틀리면 403 `CSRF_REJECTED`다.
 
 ### Host와 Origin
 
-- `Host`는 loopback이 아닌 주소로 들으면 이 머신의 이름과 주소에 listen 포트(`localhost`, loopback 주소, 호스트 이름, 인터페이스 주소. [받는 주소](OPERATIONS.md#받는-주소))와 `--public-origin`의 host다. loopback으로만 들으면 loopback 이름(`127.0.0.1`, `localhost`, `[::1]`, 듣는 주소)과 `--public-origin`의 host만이다. 기본 포트(평문 80, TLS 443)면 포트 없는 Host도 받는다.
+- 받는 `Host`는 듣는 주소에 따라 다르다.
+  - loopback이 아닌 주소로 들으면 이 머신의 이름과 주소에 listen 포트를 붙인 값과 `--public-origin`의 host다. 이 머신의 이름과 주소는 `localhost`, loopback 주소, 호스트 이름, 인터페이스 주소다([받는 주소](OPERATIONS.md#받는-주소)).
+  - loopback으로만 들으면 loopback 이름(`127.0.0.1`, `localhost`, `[::1]`, 듣는 주소)과 `--public-origin`의 host만이다.
+  - 기본 포트(평문 80, TLS 443)면 포트 없는 Host도 받는다.
 - 상태 변경 요청의 `Origin`은 그 요청의 scheme + Host(`http://` 또는 `https://`)와 정확히 같아야 한다.
 - TLS는 모든 응답에 `Strict-Transport-Security: max-age=31536000`을 보낸다.
 - `--local-listen`의 loopback 수신 주소는 평문 loopback 규칙을 따른다. 규칙은 요청이 들어온 수신 주소가 정한다.
@@ -190,11 +200,13 @@
 
 ## 목록과 pagination
 
-- `GET /projects`: `?cursor&limit`(1..100, 기본 20), 최신순 keyset. 응답은 `{items, next_cursor}`이고 마지막 페이지의 `next_cursor`는 null이다. 형식이 틀린 cursor는 400이다. `name`(이름 일부, 대소문자 무시, 200자까지)과 `archived`(`false` 기본, `true`면 보관한 프로젝트만)로 거른다([프로젝트 관리](#프로젝트-관리)).
+- `GET /projects`: `?cursor&limit`(1..100, 기본 20), 최신순 keyset. 응답은 `{items, next_cursor}`이고 마지막 페이지의 `next_cursor`는 null이다. 형식이 틀린 cursor는 400이다.
+  - `name`으로 거른다. 이름 일부이고 대소문자를 무시하며 200자까지다.
+  - `archived`로 거른다. 기본은 `false`이고 `true`면 보관한 프로젝트만이다([프로젝트 관리](#프로젝트-관리)).
 - `GET /projects/{id}/runs`: `?cursor&limit`(1..100, 기본 20), 요청 시각과 ID의 최신순 keyset. cursor는 앞 페이지의 `next_cursor`를 그대로 보낸다. 형식이 틀린 cursor와 모르는 query 인자는 400이다.
 - `GET /projects/{id}/finding-reviews`: `?cursor&limit`(1..200, 기본 50). cursor는 fp2 fingerprint이며 `fingerprint`와 함께 쓸 수 없다.
 - `GET /admin/users`: `?cursor&limit`(1..200, 기본 50), 생성순 keyset. cursor는 앞 페이지의 `next_cursor`(사용자 ID)다.
-- `GET /audit`, `GET /projects/{id}/audit`: `?since&until&actor&action&cursor&limit`(`/audit`은 `project`도). 최신순(id 내림차순) keyset이고 cursor는 앞 페이지의 `next_cursor`(행 id 문자열)다. `since`는 포함, `until`은 제외하는 RFC 3339 시각이다. 모르는 action·형식 오류는 400이다.
+- `GET /audit`, `GET /projects/{id}/audit`: `?since&until&actor&action&cursor&limit`를 받고 `/audit`은 `project`도 받는다. id 내림차순인 최신순 keyset이고 cursor는 앞 페이지의 `next_cursor`(행 id 문자열)다. `since`는 포함, `until`은 제외하는 RFC 3339 시각이다. 모르는 action·형식 오류는 400이다.
 - `GET /source-roots`, `GET /providers`, `GET /projects/{id}/schedules`, `GET /runs/{id}/reports`, `GET /projects/{id}/members`, `GET /admin/source-roots`, `GET /admin/providers`는 `{items, …}` 객체를 준다. 맨 배열을 반환하는 경로는 없다.
 
 ## 자원 개요
@@ -238,7 +250,7 @@
 
 ## 프로젝트 등록
 
-- 본문은 `{name?, source | local_path, analysis?, description?, attachment_ids?}`다. `source`와 `local_path` 중 정확히 하나를 준다(둘 다·둘 다 없음은 400). 첨부는 아직 받지 않는다(`attachment_ids`가 비어 있지 않으면 422 `ATTACHMENTS_UNSUPPORTED`). 빈 이름은 422다.
+- 본문은 `{name?, source | local_path, analysis?, description?, attachment_ids?}`다. `source`와 `local_path` 중 정확히 하나를 준다(둘 다·둘 다 없음은 400). 첨부는 받지 않는다(`attachment_ids`가 비어 있지 않으면 422 `ATTACHMENTS_UNSUPPORTED`). 빈 이름은 422다.
 - **local 소스**: 기존 source root ID와 그 아래의 상대 경로를 받는다. 경로는 `.`이거나, 절대 경로·드라이브·역슬래시·`..`·빈 구간이 없어야 한다. 등록되지 않은 root는 404다.
 - **서버 폴더**는 `local_path`로 서비스 계정이 읽을 수 있는 서버 절대 경로를 보낸다. 상대 경로로 등록한 기존 `source`도 읽는다. 대상이 없으면 `FOLDER_NOT_FOUND`, 읽을 권한이 없으면 `FOLDER_NOT_READABLE`, 보호된 데이터 폴더와 겹치면 `FOLDER_HOLDS_CODEYE_DATA`다.
 - **CODEYE 데이터 폴더**(state 디렉터리가 있는 controller): 프로젝트 폴더가 상태 디렉터리나 백업 디렉터리를 품거나 그 안에 있으면, `local_path`든 root와 상대 경로든 symlink를 푼 뒤 422 `FOLDER_HOLDS_CODEYE_DATA`다. `message`는 문제의 두 폴더를 적고 프로젝트가 든 하위 폴더를 고르라고 안내한다. 노드도 소스를 확보하기 전에 같은 검사를 하고 실패 사유는 `source_holds_codeye_data`다.
@@ -261,10 +273,23 @@
 - 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"analysis"?,"description"?}`이다. `analysis`는 요청에 있거나 Git 저장소일 때 있다.
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
-- 타입 검사에 실패한 패키지를 빼고 성공한 Go 분석기 작업(go vet·Staticcheck·errcheck)의 관찰 산출물에는 선택 필드 `coverage.units_not_analyzed`(`unit`·`path`·`scope` `package`·`test_files`·`reason`, 64개까지)가 들어간다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)). 보고서 공백은 한 항목에 한 줄로 코드 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject` `작업 key · 디렉터리`, `detail` 사유다. JS/TS 분석기(tsc·type-aware ESLint)는 저장소 안 파일을 찾지 못한 import마다 `scope` `import`(`unit` 지정자, `path` import한 파일, `reason` `module_not_found`)를 적고, 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](DECISIONS.md)).
+- 분석하지 못한 단위는 관찰 산출물의 선택 필드 `coverage.units_not_analyzed`에 64개까지 담는다. 항목은 `unit`·`path`·`scope`·`reason`이다.
+  - Go 분석기 작업(go vet·Staticcheck·errcheck)이 타입 검사에 실패한 패키지를 빼고 성공하면 그 패키지를 적는다. `scope`는 `package`·`test_files`다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)).
+  - 보고서 공백은 한 항목에 한 줄이다. 코드는 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject`는 `작업 key · 디렉터리`, `detail`은 사유다.
+  - JS/TS 분석기(tsc·type-aware ESLint)는 저장소 안 파일을 찾지 못한 import마다 `scope` `import`를 적는다. `unit`은 지정자, `path`는 import한 파일, `reason`은 `module_not_found`다.
+  - 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](DECISIONS.md)).
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
-- 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`(`true`만 쓴다)가 있다. 작업의 handler가 자기 호출이 한도로 직접 끝냈고 결과 판단에 넣었다고 적은 실행이다. `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 붙고, `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다. 노드는 controller가 작업(claim 응답의 job)에 `limit_stops: true`를 실을 때만 이 필드를 쓴다. 없는 manifest는 이전과 같이 읽는다([결정 A195](DECISIONS.md)).
-- 검토 기록(`application/vnd.codeye.review+json`, 스키마 0.10)의 세션·다시 확인 호출은 공급자가 출력 상한에서 멈춘 메시지를 결과 `model_step_output_cap`과 선언한 상한 `output_cap`으로 적는다. 다시 확인 실행은 그런 메시지 뒤 셋째 시도를 할 수 있어 호출이 36개까지다. 보고서의 `coverage.review_calls[].output_cap`도 이 결과에서 허용된다. 노드는 controller가 작업에 `session_cap_stops: true`를 실을 때만 이렇게 쓰고, 표지가 없으면 그 메시지를 `model_output_incomplete`로 적고 셋째 시도를 하지 않는다([결정 A196](DECISIONS.md)).
+- 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`가 있고 값은 `true`만 쓴다([결정 A195](DECISIONS.md)).
+  - 작업의 handler가 자기 호출을 한도로 직접 끝냈고 결과 판단에 넣었다고 적은 실행이다.
+  - `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 붙는다.
+  - `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다.
+  - 노드는 controller가 claim 응답의 job에 `limit_stops: true`를 실을 때만 이 필드를 쓴다.
+  - 이 필드가 없는 manifest는 이전과 같이 읽는다.
+- 검토 기록(`application/vnd.codeye.review+json`, 스키마 0.10)의 세션·다시 확인 호출은 공급자가 출력 상한에서 멈춘 메시지를 결과 `model_step_output_cap`과 선언한 상한 `output_cap`으로 적는다([결정 A196](DECISIONS.md)).
+  - 다시 확인 실행은 그런 메시지 뒤 셋째 시도를 할 수 있어 호출이 36개까지다.
+  - 보고서의 `coverage.review_calls[].output_cap`도 이 결과에서 허용된다.
+  - 노드는 controller가 작업에 `session_cap_stops: true`를 실을 때만 이렇게 쓴다.
+  - 표지가 없으면 그 메시지를 `model_output_incomplete`로 적고 셋째 시도를 하지 않는다.
 - Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
   - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다.
@@ -272,7 +297,10 @@
   - `reason`은 `attempt` 범위에만 있고 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 이유다(`cache_area_full`, `disk_space_low`, `lock_unavailable`, `discard_pending`, `unavailable`).
   - `discarded: true`는 `project` 범위에만 있고 그 task가 실패해 캐시를 다음 사용 전에 비우게 했다는 뜻이다.
   - 노드 경로는 담지 않는다. 보고서는 쓰지 않는다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105).
-- 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. `capability_gaps`는 `source_access_unverified`(항상), `execution_unavailable`(철회되지 않은 등록 노드가 없음), `report_unavailable`(게시된 보고서가 없음)이다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다.
+- 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다. `capability_gaps`의 값은 다음과 같다.
+  - `source_access_unverified`: 항상
+  - `execution_unavailable`: 철회되지 않은 등록 노드가 없음
+  - `report_unavailable`: 게시된 보고서가 없음
 
 ## 프로젝트 관리
 
@@ -289,7 +317,16 @@
 | `POST /project-deletions/{id}/retry` | 소유자·요청한 사람·관리자 | — | 200 `ProjectDeletion`. `failed`만 받고 그 밖은 409 `CONFLICT` |
 
 - 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
-- **실행 기록**: 항목은 `id`, `status`, `trigger`(수동·예약·웹훅, `GET /runs/{id}`와 같은 형식), `pull_request`(고정한 번호 또는 null), `created_at`(요청), `started_at`(노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도), `finished_at`(종료 상태 run의 마지막 기록 시각), `duration_seconds`(둘 다 있을 때만. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다), `source_revision`(고정한 스냅샷의 digest), `quality_verdict`(게시된 최신 보고서의 판정), `has_report`, `report_revision`이다.
+- **실행 기록**: 항목의 필드는 다음과 같다.
+  - `id`, `status`, `has_report`, `report_revision`
+  - `trigger`: 수동·예약·웹훅. `GET /runs/{id}`와 같은 형식이다.
+  - `pull_request`: 고정한 번호 또는 null
+  - `created_at`: 요청 시각
+  - `started_at`: 노드가 마지막 시도를 맡은 시각. 같은 스냅샷으로 다시 실행한 run은 결과를 만든 시도의 시각이다.
+  - `finished_at`: 종료 상태 run의 마지막 기록 시각
+  - `duration_seconds`: 두 시각이 다 있을 때만 있다. 결과를 만든 시도의 실행 시간이며 앞선 시도와 그 사이 대기는 들지 않는다.
+  - `source_revision`: 고정한 스냅샷의 digest
+  - `quality_verdict`: 게시된 최신 보고서의 판정
   - 입력이 같아 생략된 `skipped` run에만 `basis_run_id`(보고서가 그대로 유효한 run)가 있고, 그 run은 스냅샷·보고서가 없다([입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)).
   - 상태·시각·판정은 모두 run 행, 이벤트, 보고서 행에서 읽는다. 아직 모르는 값은 null이며 추정하지 않는다.
 - **보관**: `archived_at`에 시각을 남기는 되돌릴 수 있는 상태다.
@@ -305,15 +342,14 @@
 - **이름 바꾸기**: 감사 `project.renamed`(detail `name`, `previous_name`). 설정 revision은 바뀌지 않는다.
 - **삭제**: 영구적이고 되돌릴 수 없다.
   - 요청은 정리 확인을 기다리는 run(`recovery_required`)이 있으면 409 `PROJECT_HAS_ACTIVE_RUNS`이고 아무것도 바꾸지 않는다(그 run의 정리를 먼저 확인한다).
-  - 받아들이면 한 트랜잭션에서 프로젝트에 삭제 표시(`deleted_at`)를 하고, 삭제 작업 행(`project_deletions`)을 만들고, 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾸고(이벤트 payload `reason: project_deleted`), 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다. 응답은 202 `ProjectDeletion`이다.
+  - 받아들이면 한 트랜잭션에서 다음을 하고 202 `ProjectDeletion`으로 답한다.
+    - 프로젝트에 삭제 표시 `deleted_at`을 한다.
+    - 삭제 작업 행 `project_deletions`를 만든다.
+    - 대기 run은 `cancelled`, 시도 중인 run은 `cancel_requested`로 바꾼다. 이벤트 payload는 `reason: project_deleted`다.
+    - 감사 `project.deletion_requested`(detail `name`, `runs`)를 남긴다.
   - 그 순간부터 프로젝트는 목록·읽기·새 run·예약 회차·웹훅·보고서 게시·pull request 댓글에서 사라지고(모두 404 또는 건너뜀), 웹훅 설정 파일(`secrets/github-webhooks/<id>.json`)도 지운다.
   - 이름은 바로 다시 쓸 수 있다.
   - 같은 요청을 다시 보내면 같은 삭제를 202로 돌려준다.
-- **보존 정리의 `detail`**: 키는 `^[a-z][a-z_]{0,39}$`(40자까지라 `<종류>_<이유>`의 이름은 짧게 짓는다), 32개까지, 값은 0 이상의 수다.
-  - 노드는 운영자의 복구 확인과 관련해 `attempts_awaiting_operator`·`attempts_operator_confirmed`(0이 아닐 때만)와 확인으로 풀린 대상 수 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`를 더한다.
-  - controller 정리는 `raw_rows`(기준보다 오래된 원시 산출물 행), `marked_rows`·`queued_contents`(`apply`가 표시한 행과 지울 차례에 넣은 내용), `files_kept`(다른 행이 다시 참조하거나 빈 내용이라 남긴 파일)다.
-  - 노드 정리는 대상 종류별 수(`snapshot`, `workspace`, `retired_agent`), 남긴 이유(`snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`. 이유는 `in_use`(끝나지 않은 attempt), `awaiting_operator`(정리 확인 없이 끝난 attempt), `unknown`(journal이 모르는 attempt, journal 없음), `unreadable`(읽을 수 없는 디렉터리나 journal)), 디렉터리 훑기가 상한에 닿았음(`scan_cut_short`, `more`와 함께)이다.
-  - 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
 - **백그라운드 삭제**: controller가 삭제 작업을 짧은 트랜잭션 단위로 진행한다(`FOR UPDATE SKIP LOCKED`라 controller가 둘이어도 한 작업은 한 곳에서만 돈다. 재시작하면 DB에 남은 단계부터 잇는다).
   - 단계(`phase`):
     1. `cancelling_runs`(run이 모두 끝나기를 기다림. 노드가 취소를 확인하면 넘어가고, 정리 확인을 기다리는 run이 생기면 `waiting_reason: run_recovery_required`와 `blocking_runs`로 멈춰 운영자의 `codeye run recover`를 기다린다).
@@ -323,7 +359,14 @@
     5. `finishing`(설정 revision과 프로젝트 행을 지우고 감사 `project.deleted`(행위자 `system`, detail `name`, `runs`)를 남김).
     6. `done`.
   - `state`는 `running`·`failed`·`completed`이고, 행과 파일이 모두 사라진 뒤에만 `completed`다.
-- **실패와 다시 시도**: 지우지 못한 파일이 남으면 `failed`(`artifact_files_not_removed`), 지우는 동안 새 행이 계속 생겨 행 단계를 10번 다시 시작하면 `rows_keep_appearing`(`conflict_table`이 마지막에 행을 더한 표), DB 오류가 5번 이어지면 `storage_error`, 산출물 저장소가 없으면 `artifact_store_unavailable`이다. 실패한 삭제는 `POST /project-deletions/{id}/retry`가 멈춘 단계부터 다시 시작한다(감사 `project.deletion_retried`, detail `failure`). 실패한 동안에도 프로젝트는 숨겨진 채다. 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
+- **실패와 다시 시도**: 삭제는 다음 경우 `failed`가 된다.
+  - 지우지 못한 파일이 남음: `artifact_files_not_removed`
+  - 지우는 동안 새 행이 계속 생겨 행 단계를 10번 다시 시작함: `rows_keep_appearing`. `conflict_table`은 마지막에 행을 더한 표다.
+  - DB 오류가 5번 이어짐: `storage_error`
+  - 산출물 저장소가 없음: `artifact_store_unavailable`
+  - 실패한 삭제는 `POST /project-deletions/{id}/retry`가 멈춘 단계부터 다시 시작한다. 감사는 `project.deletion_retried`(detail `failure`)다.
+  - 실패한 동안에도 프로젝트는 숨겨진 채다.
+  - 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
 - 삭제 중에 프로젝트를 가리키는 행을 만드는 쓰기(새 run, 구성원, 판정, 예약 회차, 웹훅 배달, 보고서 게시, 댓글)는 같은 트랜잭션에서 프로젝트 행을 잠그고 삭제 표시를 확인한다. 그래도 새 행이 마지막 단계와 겹치면 외래 키 위반을 받은 단계가 행 단계를 처음부터 다시 한다. 서비스 감사 기록의 그 프로젝트 행은 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 사본은 노드의 [보존 정리](OPERATIONS.md#보존-정리)가 회수한다. 분석한 원본 폴더와 저장소는 건드리지 않는다. 이유는 [결정 기록](DECISIONS.md)의 A98이다.
 - 삭제를 요청한 뒤 그 프로젝트와 run의 모든 경로는 404다. 노드 경로는 run이 끝날 때까지 그대로 받는다.
 
@@ -372,22 +415,31 @@
 - `on_confirm`이 `finish`였으면 run은 `finalizing`으로 가고, 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태(`completed`·`partial`·`failed`)로 끝난다. 아직이면 게시기가 게시하면서 끝낸다. 다시 넣지 않으며 200과 `Location`, 본문은 확인한 run의 ack에 `retry: "finished"`와 `attempt_id`·`epoch`를 더한 것이다.
 - 그 밖에는 남은 task를 닫고 run을 `failed`로 바꾼 뒤 다시 시도와 같은 규칙으로 다시 넣는다. 202와 `Location`, 본문은 다시 실행할 run의 ack에 `retry`(`same_run`·`new_run`), 확인한 `attempt_id`·`epoch`를 더한 것이다. 확인은 기록됐지만 다시 넣지 못했으면 200과 `retry: "not_queued"`(본문의 run은 확인한 `failed` run)다.
 - `recovery_required`가 아닌 run은 409 `RUN_NOT_RECOVERY_REQUIRED`다. 같은 확인을 두 번 보내면 두 번째가 409다.
-- 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 기록하고(`attempt_operator_recoveries`), 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다. 노드는 자기 attempt이고 기록된 프로세스(작업과 worker)가 없고 기록되지 않은 것이 없다고 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증할 수 없으면 `unverifiable`(코드)로 보호를 유지하며, 그 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다. 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 아무것도 지우지 않는다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
+- 노드가 확인을 알게 되는 길은 다음과 같다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길), A110).
+  - 같은 트랜잭션에서 attempt를 돌린 노드·worker·lease epoch와 함께 확인을 `attempt_operator_recoveries`에 기록한다.
+  - 그 노드가 다음 heartbeat 응답의 `operator_recoveries`로 받는다.
+  - 노드는 스스로 검증했을 때만 journal에 닫는 기록을 남겨 작업 사본의 보호를 끝낸다. 검증 조건은 자기 attempt이고, 기록된 프로세스(작업과 worker)가 없고, 기록되지 않은 것이 없는 것이다.
+  - 검증할 수 없으면 코드 `unverifiable`로 보호를 유지한다. 그때 보호를 끝내는 길은 API가 아니라 노드의 로컬 셸에서 하는 운영자의 명시적 단언이다.
+  - 보호가 끝난 사본은 확인 시각부터 보존 정리 기간이 지난 뒤에야 지울 수 있다. 확인 자체는 아무것도 지우지 않는다.
 - run 화면(`GET /runs/{id}`, SSE `run.view`)의 `operator_recoveries`가 노드의 답을 보인다. 항목은 `attempt_id`, `run_id`, `confirmed_at`, `node_state`(`pending`·`acknowledged`·`recovery_processes_alive`·`unverifiable`·`rejected`), `node_code`, `verification`, `processes_alive`, `answered_at`이다.
-  - 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다.
-  - run 화면이 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않으므로 이 필드도 관리자에게만 준다.
+  - 노드를 가리키는 `node_id`·`node_name`·`lease_epoch`는 관리자에게만 있다. run 화면은 구성원에게 attempt의 노드를 다른 곳에서도 보이지 않는다.
   - 운영자 CLI(`codeye run status`)와 관리자 전용 `GET /admin/retention`(`operator_recoveries_open`, 최근 20개의 `operator_recoveries`)은 늘 노드를 보인다.
   - 확인한 run이 없으면 필드가 없다.
-- 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)). 노드가 메시지를 받을 수 없을 때(은퇴한 에이전트 디렉터리, 철회된 노드)나 노드가 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다([운영](OPERATIONS.md#운영자-복구-확인)).
+- 운영자 CLI는 `codeye run recover --id RUN_ID --confirm-cleanup`이다([실행](EXECUTION.md#등록-토큰과-운영자-명령)).
+- 노드가 메시지를 받을 수 없거나 검증하지 못했을 때는 그 노드의 셸에서 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`가 같은 검사를 하고 닫는다. 메시지를 받을 수 없는 경우는 은퇴한 에이전트 디렉터리와 철회된 노드다([운영](OPERATIONS.md#운영자-복구-확인)).
 
 ### pull request run
 
 승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
 
-- controller가 대상 호스트의 플랫폼 GitHub 인증정보(없으면 익명)으로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽어 run에 한 번 고정한다(`runs.pull_request`, 바꾸지 않는다). 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
+- controller가 대상 호스트의 플랫폼 GitHub 인증정보로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽는다. 인증정보가 없으면 익명으로 읽는다. 읽은 값은 run의 `runs.pull_request`에 한 번 고정하고 바꾸지 않는다. 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
 - `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시키고, `codeye up --comment`는 기억된 값과 다를 때 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다(다른 선택 필드는 그대로).
 - `analysis.omit_comment_report_link`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 결과 댓글·줄 댓글과 미리 보기에서 서비스 주소로 가는 보고서·발견 링크를 뺀다. 끄면(기본) 공개 주소가 설정된 서비스는 링크를 싣는다.
-- `analysis.ignore_repository_settings`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않고 보고서 `repository_settings.state`가 `ignored_by_project`다. 끄면(기본) 파일을 적용한다. 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다. 노드 작업에는 켤 때만 같은 이름의 필드로 실린다([저장소 설정](REPORT.md#저장소-설정), A114).
+- `analysis.ignore_repository_settings`는 boolean이고 없으면 `false`이며 `true`일 때만 저장한다([저장소 설정](REPORT.md#저장소-설정), A114).
+  - 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않는다. 보고서 `repository_settings.state`는 `ignored_by_project`다.
+  - 끄면(기본) 파일을 적용한다.
+  - 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다.
+  - 노드 작업에는 켤 때만 같은 이름의 필드로 실린다.
 - 결과 댓글을 남기는 run은 변경 줄 위의 먼저 확인할 항목을 검토 하나의 줄 댓글로도 남긴다. 상한은 프로젝트 `analysis.inline_comment_limit`(정수 0~50, 없으면 10, 0이면 끔, 10이 아닐 때만 저장)이고 게시·재시도 때의 현재 값을 쓴다. 범위 밖 값은 422 `VALIDATION_FAILED`다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
 - idempotency 비교는 보낸 body로만 한다. 같은 키의 반복은 GitHub에 다시 묻지 않고 같은 run을 준다. 새 push 뒤의 새 분석은 새 키(새 run)다.
 - 거절: viewer는 GitHub에 묻기 전에 403이다. 승인된 GitHub API를 사용할 수 없는 프로젝트(Git 저장소가 아님, 승인되지 않았거나 오프라인 정책이 막는 호스트)는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
@@ -483,22 +535,32 @@
 - `other_active_runs`는 대표가 아닌 활성 run 수다. `waiting_reason`은 대표 run이 `queued`일 때만 값이 있다.
 - `last_report`는 프로젝트의 마지막 게시 보고서 `{run_id, revision, published_at}`이다. 화면은 이 run·리비전에 링크를 고정한다.
 - `last_event_at`은 대표 run의 마지막 이벤트 시각, `checked_at`은 서버가 집계한 시각이다.
-- 기존 `last_run`(가장 최근에 요청한 run의 ID·상태)은 의미를 바꾸지 않고 유지한다.
+- `last_run`은 가장 최근에 요청한 run의 ID·상태다.
 - 권한 없는 프로젝트의 run ID·단계·사유는 반환하지 않는다.
 
 ### 계획 revision과 가중 진행률
 
 - 계획 확정은 현재 attempt가 run을 `running`으로 옮긴 이벤트다. 그 이벤트 순번 이전에 만든 task가 revision 1의 계획이다. 확정 전(`queued`, `preparing`, `running`에 도달하지 못한 종료)에는 `plan_revision`·`planned_weight`·`finished_weight`·`weight_basis`·`estimated_percent`가 null이고 `plan_changes`는 빈 배열이다.
-- 확정 뒤 만든 task(생성 이벤트 순번이 더 큼)마다 revision이 1 오르고 `plan_changes`에 `revision`, `reason: task_added`, `stage`, `weight`, `planned_weight`(변경 뒤 분모), `recorded_at`(DB 시각)을 남긴다. 화면은 분모가 바뀐 이유를 이 목록으로 보여준다.
+- 확정 뒤 만든 task마다 revision이 1 오른다. 확정 뒤 만든 task는 생성 이벤트 순번이 확정 이벤트보다 큰 task다.
+- 그때 `plan_changes`에 `revision`, `reason: task_added`, `stage`, `weight`, `planned_weight`, `recorded_at`을 남긴다. `planned_weight`는 변경 뒤 분모, `recorded_at`은 DB 시각이다. 화면은 분모가 바뀐 이유를 이 목록으로 보여준다.
 - `estimated_percent = 종료된 task 가중치 / 현재 계획 가중치 × 100`(소수 첫째 자리 반올림)이다. 종료는 성공·실패·제외·취소 등 모든 종료 상태다. 분모가 0이면 null이다.
-- 가중치는 워커가 task를 만들 때 선택 필드 `weight`(1..1000)로 선언한 값이며 없으면 1이다. `weight_basis`는 `task_count`(선언 없음, 작업 수 비율), `declared`(모두 선언), `mixed`(일부 선언)다. 같은 key 재사용에서 다른 가중치는 409, 범위 밖은 422다. 저장값이 없을 때 처음 선언하면 `task.weight_recorded` 이벤트를 남긴다. 현재 제품 handler는 가중치를 선언하지 않으므로 실제 run의 `weight_basis`는 `task_count`다.
+- 가중치는 워커가 task를 만들 때 선택 필드 `weight`로 선언한 값이다. 범위는 1..1000이고 없으면 1이다.
+  - 같은 key 재사용에서 다른 가중치는 409, 범위 밖은 422다.
+  - 저장값이 없을 때 처음 선언하면 `task.weight_recorded` 이벤트를 남긴다.
+  - `weight_basis`는 `task_count`·`declared`·`mixed`다. 각각 선언 없음(작업 수 비율), 모두 선언, 일부 선언이다.
+  - 제품 handler는 가중치를 선언하지 않으므로 실제 run의 `weight_basis`는 `task_count`다.
 - heartbeat, 모델 토큰, 경과 시간은 근거가 아니다. 보고서 게시(`report` 단계)는 퍼센트에 들지 않는다.
 - 재시도한 run은 새 attempt가 `running`에 도달하면 revision 1부터 다시 센다.
 - 잔여 시간 추정은 제공하지 않는다.
 
 ### 대기 사유
 
-`progress.waiting_reason`은 `queued`일 때만 값이 있고, 저장된 노드·능력·허가·snapshot 위치·한도에서 읽을 때마다 계산한다. 예측하지 않는다. 값은 `request_unavailable`, `execution_unavailable`, `snapshot_unavailable`, `node_stale`, `no_capable_node`, `personal_token_not_available_on_node`(소유자의 개인 토큰으로 가져와야 하는데 서비스 머신의 에이전트가 없거나 그 일을 할 수 없음), `capacity_full`, `project_limit`, `pool_paused`, `storage_quota_exceeded`이고, 호환 노드에 여유가 있으면 null이다. 검사 순서와 각 조건은 [실행](EXECUTION.md)에 있다. 대기 사유는 이벤트를 만들지 않으므로 클라이언트가 다시 읽어야 바뀐 값을 본다.
+`progress.waiting_reason`은 `queued`일 때만 값이 있다. 저장된 노드·능력·허가·snapshot 위치·한도에서 읽을 때마다 계산하고 예측하지 않는다. 검사 순서와 각 조건은 [실행](EXECUTION.md)에 있다.
+
+- 값은 `request_unavailable`, `execution_unavailable`, `snapshot_unavailable`, `node_stale`, `no_capable_node`, `personal_token_not_available_on_node`, `capacity_full`, `project_limit`, `pool_paused`, `storage_quota_exceeded`다.
+- `personal_token_not_available_on_node`는 소유자의 개인 토큰으로 가져와야 하는데 서비스 머신의 에이전트가 없거나 그 일을 할 수 없다는 뜻이다.
+- 호환 노드에 여유가 있으면 null이다.
+- 대기 사유는 이벤트를 만들지 않으므로 클라이언트가 다시 읽어야 바뀐 값을 본다.
 
 ## 실행 이벤트 스트림
 
@@ -543,16 +605,17 @@ data: {"run_id":"…"}
 | `view_unavailable` | 상태 문서를 읽지 못했다. | — |
 
 - 클라이언트는 resync를 받으면 `GET /runs/{id}`로 다시 읽고 그 `event_sequence`로 다시 연결한다.
-- 이벤트는 지우지 않으므로 지금 `cursor_expired`는 보관 만료가 아니라 재전송 상한이다. 이벤트 보관·삭제 정책은 아직 없다.
+- 이벤트는 지우지 않는다. 그래서 `cursor_expired`는 보관 만료가 아니라 재전송 상한이다.
 
 ### 권한·세션·자원
 
 - 첫 읽기에서 프로젝트 ACL을 확인한다. 읽을 수 없는 run은 스트림을 열기 전에 일반 404다. 세션이 없으면 401이다.
-- 매 poll(기본 1초)마다 짧은 트랜잭션으로 세션과 ACL을 다시 확인한다. poll 사이에 DB 연결을 잡고 있지 않는다. 로그아웃·세션 만료·사용자 비활성화는 `event: closed`(`reason: unauthenticated`), 구성원 제거·프로젝트 삭제는 `closed`(`access_revoked`)로 끝난다.
+- poll마다 짧은 트랜잭션으로 세션과 ACL을 다시 확인한다. poll 간격은 기본 1초이고 poll 사이에 DB 연결을 잡고 있지 않는다.
+- 로그아웃·세션 만료·사용자 비활성화는 `event: closed`(`reason: unauthenticated`)로 끝난다. 구성원 제거·프로젝트 삭제는 `closed`(`access_revoked`)로 끝난다.
 - 저장소 오류가 30초 넘게 이어지면 `closed`(`unavailable`)다.
 - 동시 스트림은 세션 사용자별 4개, 전체 32개다. 사용자별 상한을 먼저 확인하므로 한 사용자가 전체 상한을 모두 차지할 수 없다. 넘으면 그 사용자만 503 `UNAVAILABLE`(재시도 가능)을 받는다. 모든 종료 경로에서 슬롯을 반환한다.
 - 스트림은 30분 뒤 닫힌다. 클라이언트는 다시 읽고 새 연결에서 다시 인증받는다. 서버의 읽기 제한시간은 스트림마다 해제하고 쓰기 제한시간은 쓸 때마다 연장한다. 서버 종료(shutdown)를 시작하면 열린 스트림을 먼저 닫는다.
-- 이 값들은 `httpapi.StreamConfig`의 기본값이며 지금 CLI 플래그로 바꿀 수 없다.
+- 이 값들은 `httpapi.StreamConfig`의 기본값이며 CLI 플래그로 바꿀 수 없다.
 
 ### 클라이언트 규칙
 
@@ -580,7 +643,14 @@ data: {"run_id":"…"}
 | `PATCH /projects/{id}/schedules/{sid}` | 소유자·manager | `If-Match: "N"` 필수, 바꿀 필드 1개 이상 | 200, 새 `ETag`. 불일치 409 `CONFLICT` |
 | `DELETE /projects/{id}/schedules/{sid}` | 소유자·manager | `If-Match: "N"` 필수 | 204. 소프트 삭제이며 대기 occurrence는 `cancelled`(`schedule_deleted`) |
 
-- 본문은 `cron`, `timezone`, 선택 `overlap`(기본 `coalesce_latest`), 선택 `misfire`(기본 `latest_once`), 선택 `enabled`, 선택 `skip_unchanged`(`true`·`false`, 생략·`null`이면 서비스 설정을 따름), `run`이다. PATCH의 `skip_unchanged: null`은 서비스 설정을 따르게 되돌린다. `run`은 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)이다. 정책을 생략하면 기본값이고 빈 문자열은 오류다.
+- 본문의 필드:
+  - `cron`, `timezone`
+  - 선택 `overlap`: 기본 `coalesce_latest`
+  - 선택 `misfire`: 기본 `latest_once`
+  - 선택 `enabled`
+  - 선택 `skip_unchanged`: `true`·`false`. 생략·`null`이면 서비스 설정을 따른다. PATCH의 `skip_unchanged: null`은 서비스 설정을 따르게 되돌린다.
+  - `run`: 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)
+- 정책을 생략하면 기본값이고 빈 문자열은 오류다.
 - cron·시간대·정책 오류와 9년 안에 한 번도 발생하지 않는 표현은 422 `VALIDATION_FAILED`다. 프로젝트당 살아 있는 예약이 50개를 넘으면 409다.
 - 첫 occurrence는 생성 시각 이후이며 과거를 소급 실행하지 않는다. 예약을 다시 켜거나 cron·시간대를 바꾸면 그 시각 이후부터 다시 센다.
 - 예약 수정은 API만 있고 웹 화면은 등록·삭제만 제공한다.
@@ -589,7 +659,11 @@ data: {"run_id":"…"}
 
 cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_latest`·`skip`·`queue`), 놓친 예약 정책(`latest_once`·`skip`), occurrence 생성과 다중 controller 안전성, occurrence 상태·사유는 [실행](EXECUTION.md)에 있다. API에서 보이는 결과는 다음과 같다.
 
-- 목록의 `next_run_at`, `last_occurrence`(`scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`, `inputs_reason`), `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다. `run_status`는 그 occurrence가 만든 run의 지금 상태이고, run이 입력이 같아 생략됐으면 `skipped`와 보고서가 그대로 유효한 `basis_run_id`다. 분석했으면 `inputs_reason`이 생략하지 않은 이유의 코드다. 예약의 `skip_unchanged`는 예약 자체의 선택(`null`이면 없음), `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
+- 목록의 `next_run_at`, `last_occurrence`, `pending_occurrence`는 서버가 DB 시각으로 결정한 값이다.
+  - `last_occurrence`의 필드는 `scheduled_for`, `state`, `reason`, `missed_from`, `decided_at`, `run_id`, `run_status`, `basis_run_id`, `inputs_reason`이다.
+  - `run_status`는 그 occurrence가 만든 run의 지금 상태다. run이 입력이 같아 생략됐으면 `skipped`이고, `basis_run_id`가 보고서가 그대로 유효한 run이다.
+  - 분석했으면 `inputs_reason`이 생략하지 않은 이유의 코드다.
+- 예약의 `skip_unchanged`는 예약 자체의 선택이고 `null`이면 없음이다. `skips_unchanged`는 서비스 설정을 합친 지금 적용되는 값이다.
 - 예약이 만든 run은 `GET /runs/{id}`의 `trigger`가 `{kind:"schedule", schedule_id, scheduled_for}`이고 `run.queued` 이벤트도 같은 출처를 싣는다.
 - occurrence마다 예약의 actor 권한을 다시 검사하므로, 권한을 잃은 actor의 예약은 run을 만들지 않고 `skipped` occurrence로 남는다.
 
@@ -609,7 +683,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `detail`은 Markdown·HTML의 상세도다([내보내기 상세도](REPORT.md#내보내기-상세도)). `summary`는 긴 목록을 묶어 대표 항목을 보여 준다. `full`은 개별 진단·발견·작업의 전체 행을 싣는다. JSON과 SARIF는 언제나 전체이므로 `detail`이 바뀌어도 같은 바이트다. 다른 값은 400이다.
 - `sarif`는 SARIF 2.1.0 로그다([SARIF 내보내기](REPORT.md#sarif-내보내기)). 권한·감사(`report.exported`, 형식 `sarif`)·코드 포함 여부 규칙은 다른 형식과 같다.
 - 다른 query parameter는 400이다. 프로젝트 구성원이 아니면 404이고, 권한은 요청마다 확인한다.
-- 성공한 요청마다 본문을 보내기 전에 `report.exported` 감사 행(형식, 코드 포함 여부, run·revision)을 쓰고, 쓰지 못하면 503이다. 웹 화면의 보고서 조회도 이 경로(JSON, 코드 포함)를 쓰므로 볼 때마다 행이 남는다([결정](DECISIONS.md) A35).
+- 성공한 요청마다 본문을 보내기 전에 `report.exported` 감사 행을 쓴다. 행에는 형식, 코드 포함 여부, run·revision이 들어간다. 쓰지 못하면 503이다([결정](DECISIONS.md) A35).
+- 웹 화면의 보고서 조회도 이 경로를 JSON, 코드 포함으로 쓰므로 볼 때마다 행이 남는다.
 - 저장된 본문을 엄격하게 다시 해석·검증하고 저장된 SHA-256과 대조한다. 실패하면 500 `REPORT_INVALID`이며 본문을 보내지 않는다.
 
 | 응답 헤더 | 값 |
@@ -679,7 +754,15 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 형식 복구 뒤 뺀 다른 모델 출력 항목도 그 절의 `gaps[]`에 남는다(`document_items_omitted`, `environment_notes_omitted`, `review_candidate_omitted`, `interpretation_items_omitted`).
 - 일부 후보만 판정한 검증은 `coverage.ai_review`의 task 결과 `accepted_incomplete`와 한계 `review_verification_incomplete`로 보인다([AI 검토 상태](REPORT.md#ai-검토-상태)).
 
-**발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다. 도구 진단 문맥은 최대 9줄, 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트, 생성기 18의 문서 인용은 최대 40줄·2,000바이트다. 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`(`excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`)를 싣는다. `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
+**발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다.
+
+- 도구 진단 문맥은 최대 9줄이다.
+- 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트다.
+- 생성기 18의 문서 인용은 최대 40줄·2,000바이트다.
+- 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`를 싣는다. 값은 `excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`이고, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`도 있다.
+- `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
+
+**실행 정보.** 보고서의 선택 필드 `project`는 해당 실행의 `name`, `source`(Git 주소 또는 서버 경로), `started_at`, `finished_at`을 담는다. 시간은 워커 배정과 반납의 UTC 시각이다. 이전 리비전에서 누락된 값은 조회 시 추정하지 않는다.
 
 ## 비교와 판정 경로
 
@@ -687,9 +770,17 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 ### GET /runs/{id}/comparison
 
-- query는 `revision`(생략 시 최신), `baseline`(run ID), `baseline_revision`(생략 시 기준 run의 최신)이다. 모르는 parameter·반복 parameter는 400, `baseline` 없이 `baseline_revision`만 있으면 400이다.
+- query는 다음과 같다. 모르는 parameter·반복 parameter는 400, `baseline` 없이 `baseline_revision`만 있으면 400이다.
+  - `revision`: 생략하면 최신
+  - `baseline`: 기준 run ID
+  - `baseline_revision`: 생략하면 기준 run의 최신
 - 권한은 프로젝트 읽기(viewer 포함)다. 비구성원 404, 게시 보고서가 없는 run 404, 기준 run이 다른 프로젝트이거나 없으면 404, 자기 자신을 기준으로 주면 422다.
-- 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`, `baseline`(`run_id`, `revision`, `report_created_at`, `selection`) 또는 null, 비교 결과(`comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`), 판정 오버레이(`findings`, `summary.at_publication`, `summary.current`), `can_review`, `checked_at`(DB 시각)을 담는다.
+- 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 다음을 담는다.
+  - 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`
+  - `baseline`: `run_id`, `revision`, `report_created_at`, `selection` 또는 null
+  - 비교 결과: `comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`
+  - 판정 오버레이: `findings`, `summary.at_publication`, `summary.current`
+  - `can_review`, 그리고 DB 시각인 `checked_at`
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
 - 한쪽 실행이 AI 검토를 요청하지 않았으면(`coverage.ai_review.status: not_requested`, 생성기 39부터) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
 - 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
@@ -834,7 +925,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
-| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 아래와 같다 |
+| `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 표 아래 |
 
 표에서 줄인 경로의 자세한 내용이다.
 
@@ -881,7 +972,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - **설정 파일의 effort와 역할.** 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`, 세션 역할 `session`·`recheck`은 `effort`·`output_tokens`만)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
 - **직접 읽기.** 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
 - **비교 후보 스위치.** 켰으면 그 이름의 정렬된 목록을 `review_options`로 싣는다([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)).
-- **검토 경로.** `agent.model.review_path`가 `direct`나 `auto`면 `review_path`로 싣는다. 기본인 발췌 경로(`excerpt`)면 생략한다. 읽기 전용이다([검토 경로](REVIEW.md#검토-경로)).
+- **검토 경로.** `agent.model.review_path`가 `excerpt`나 `direct`면 `review_path`로 싣는다. 기본인 `auto`면(키가 없을 때도) 생략한다. 읽기 전용이다([검토 경로](REVIEW.md#검토-경로)).
 - **정적 분석 결과 다시 확인.** `agent.model.recheck_static_off`가 켜져 있으면 `recheck_static_off: true`를 싣는다. 기본(켬)이면 생략한다. 읽기 전용이다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
 - **설정 오류.** 설정이 규칙을 어기면(다른 provider의 역할 모델 등) `reason: model_settings_invalid`와 어긴 설정·규칙을 적은 `settings_error`를 싣는다. 모델 이름이 형식에 맞지 않으면 `reason: model_name_invalid`다.
 - **등록 모델 `models`.** 선택한 OpenCode 설정 파일이 등록한 모델이다. 항목은 `{id, name, provider, default}`이고 `PROVIDER/MODEL`, 모델과 공급자의 표시 이름, 파일 자체의 기본 모델인지를 뜻한다.
@@ -913,7 +1004,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `executables`: 설치 프로그램의 `~/.opencode/bin/opencode`와 서비스 프로세스 PATH의 디렉터리에서 찾은 실행 파일이다. 최대 8개, `{path, version, support}`다.
   - `path`는 실행 파일 칸에 그대로 넣는 값이다. 서비스 계정 홈 아래면 `~/`, 그 밖은 절대 경로다.
   - `version`은 `--version`이 답한 판이다. 못 읽으면 `""`다.
-  - `support`는 `tested`(시험한 판)·`untested`(읽었으나 시험하지 않은 판)·`unknown`(판을 읽지 못함)이다.
+  - `support`는 `tested`·`untested`·`unknown`이다. 각각 시험한 판, 읽었으나 시험하지 않은 판, 판을 읽지 못함이다.
 - `config_file`: `{exists, name, path, models, models_truncated, models_error}`. 서비스 계정의 기본 설정 파일(`opencode.json`, 없으면 `opencode.jsonc`)이 있는지와, 있으면 이름·설정 파일 칸에 넣는 `path`(홈 밖이면 생략)·등록한 모델이다. 모델은 `GET /admin/opencode`의 `models`와 같은 이름만의 목록이다.
 - `login`: `{store_found}`. OpenCode 데이터 디렉터리가 있는지만 알린다. `store`·`home` 로그인의 전제이고 내용은 읽지 않는다.
 - 같은 때 한 번만 실행한다. 이미 실행 중이면 409 `CONFLICT`(재시도 가능)다. 웹이 OpenCode를 관리하지 않는 설치도 409다.
@@ -924,10 +1015,30 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `tls`: controller가 서비스하는 인증서 파일의 만료다. `codeye status`의 `tls`와 같은 모양이고 요청마다 파일을 읽는다. 30일 안이면 `expiring`, 지났으면 `expired`다. TLS가 없으면 null이다.
 - `self_recovery`: 사용자 서비스 감시의 기록(`{recoveries[], operator_stop, gave_up, record_unreadable}`, [자동 복구](OPERATIONS.md#자동-복구))이다. 설치의 상태 디렉터리 없이 띄운 controller는 null이다.
 
+**`GET /admin/retention`의 정리 `detail`.**
+
+- 키는 `^[a-z][a-z_]{0,39}$`이고 32개까지, 값은 0 이상의 수다. 키가 40자까지이므로 `<종류>_<이유>`의 이름은 짧게 짓는다.
+- 노드는 운영자의 복구 확인과 관련해 `attempts_awaiting_operator`·`attempts_operator_confirmed`(0이 아닐 때만)와 확인으로 풀린 대상 수 `workspace_operator_confirmed`·`snapshot_operator_confirmed`·`retired_agent_operator_confirmed`를 더한다.
+- controller 정리의 키:
+  - `raw_rows`: 기준보다 오래된 원시 산출물 행
+  - `marked_rows`·`queued_contents`: `apply`가 표시한 행과 지울 차례에 넣은 내용
+  - `files_kept`: 다른 행이 다시 참조하거나 빈 내용이라 남긴 파일
+- 노드 정리의 키:
+  - 대상 종류별 수: `snapshot`, `workspace`, `retired_agent`
+  - 남긴 이유: `snapshots_kept_busy`, `snapshots_kept_needed`, `snapshots_kept_unconfirmed`, 그리고 `<종류>_kept_<이유>`
+  - `<이유>`의 값:
+    - `in_use`: 끝나지 않은 attempt
+    - `awaiting_operator`: 정리 확인 없이 끝난 attempt
+    - `unknown`: journal이 모르는 attempt, journal 없음
+    - `unreadable`: 읽을 수 없는 디렉터리나 journal
+  - 디렉터리 훑기가 상한에 닿았음: `scan_cut_short`와 `more`
+- 지울 차례를 기다리는 파일 수는 정리의 `detail`이 아니라 `RetentionStatus.files_queued`다.
+
 **공통 규칙.**
 
 - 로그인 링크(`login_link.url`, `expires_at`)는 응답에 한 번만 나온다. 관리자는 링크를 사용자에게 안전한 경로로 전달하고, 사용자는 링크로 로그인한 뒤 `POST /session/password`로 비밀번호를 정한다. 그 전에는 다른 경로가 403 `PASSWORD_CHANGE_REQUIRED`다.
-- source root와 provider는 웹(위 경로)이나 운영자 CLI(`codeye source-root add`, `codeye provider add`)로 더한다. 웹에서 더한 root는 `codeye up`이 띄운 에이전트(능력 `source:controller`)가 배정에서 경로를 받아 바로 읽는다. 따로 띄운 노드는 자기 등록에 든 root만 읽는다.
+- source root와 provider는 위의 웹 경로나 운영자 CLI(`codeye source-root add`, `codeye provider add`)로 더한다.
+- 웹에서 더한 root는 `codeye up`이 띄운 에이전트가 배정에서 경로를 받아 바로 읽는다. 이 에이전트의 능력은 `source:controller`다. 따로 띄운 노드는 자기 등록에 든 root만 읽는다.
 - `codeye up`은 첫 관리자(링크 전용 계정)와 로그인 링크를 만든다. 그 관리자는 `POST /session/email`로 이메일과 비밀번호를 정한다. controller를 따로 띄운 운영자는 `codeye user create --admin`, 비밀번호 직접 지정은 `codeye user passwd`를 쓴다([운영](OPERATIONS.md#계정과-관리자-cli)).
 - 감사 기록 항목은 `id`(문자열), `occurred_at`, `actor_kind`, `actor_user_id`, `actor_username`, `actor_node_id`, `action`, `target_type`, `target_id`, `project_id`, `request_id`, `detail`이다. action 목록과 detail 규칙은 [보안](SECURITY.md#감사)에 있다.
 
@@ -950,9 +1061,15 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 인증 실패와 철회된 노드는 401 `NODE_UNAUTHENTICATED`다. 경로의 node ID가 인증한 노드와 다르거나 다른 노드의 attempt면 404다. 다른 worker·이전 epoch·만료·종료된 attempt는 409 `STALE_ATTEMPT`다.
 - 워커에게 node secret을 주지 않고 에이전트가 중계한다.
-- 에이전트가 워커에 넘기는 job의 허가 두 개(`allow_model_review`, `allow_repository_code`)는 노드 운영자 설정에서 나온다. 관리 서버와 run 요청은 정하지 않는다([분석기](ANALYZERS.md), [보안](SECURITY.md)). `allow_dependency_fetch`는 운영자 스위치와 프로젝트 선택 `fetch_dependencies`가 둘 다 켜졌을 때만 참이다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+- 에이전트가 워커에 넘기는 job의 허가 두 개 `allow_model_review`, `allow_repository_code`는 노드 운영자 설정에서 나온다. 관리 서버와 run 요청은 정하지 않는다([분석기](ANALYZERS.md), [보안](SECURITY.md)).
+- `allow_dependency_fetch`는 운영자 스위치와 프로젝트 선택 `fetch_dependencies`가 둘 다 켜졌을 때만 참이다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
-heartbeat에는 선택 필드가 둘 있다. 응답의 `operator_recoveries`(운영자가 복구를 확인한 이 노드의 attempt: `attempt_id`·`node_id`·`worker_id`·`lease_epoch`·`confirmed_at`, 한 응답에 최대 100개)와 요청의 `operator_recovery_results`(그 답: `attempt_id`·`state`·`code`·`verification`·`processes_alive`, 최대 100개)다. 노드가 답할 때까지 제안은 계속 오고, `acknowledged`·`rejected`로 답한 것은 오지 않는다. 이전 controller는 제안하지 않고 이전 에이전트는 응답의 필드를 읽지 않으므로 어느 쪽이 이전 버전이어도 이전처럼 동작한다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
+heartbeat에는 선택 필드가 둘 있다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
+
+- 응답의 `operator_recoveries`: 운영자가 복구를 확인한 이 노드의 attempt다. 항목은 `attempt_id`·`node_id`·`worker_id`·`lease_epoch`·`confirmed_at`이고 한 응답에 최대 100개다.
+- 요청의 `operator_recovery_results`: 그 답이다. 항목은 `attempt_id`·`state`·`code`·`verification`·`processes_alive`이고 최대 100개다.
+- 노드가 답할 때까지 제안은 계속 온다. `acknowledged`·`rejected`로 답한 것은 오지 않는다.
+- 이전 controller는 제안하지 않고 이전 에이전트는 응답의 필드를 읽지 않는다. 그래서 어느 쪽이 이전 버전이어도 이전처럼 동작한다.
 
 ## 호환과 버전
 
@@ -963,6 +1080,10 @@ heartbeat에는 선택 필드가 둘 있다. 응답의 `operator_recoveries`(운
 - 구버전 컨트롤러는 `task_created`의 `stage`·`weight`를 거부하므로 업그레이드할 때 컨트롤러를 워커보다 먼저 올린다.
 - 서버는 migration 이력이 바이너리의 최신과 정확히 같을 때만 시작한다. 더 새 schema의 DB에서 이전 바이너리는 시작하지 않는다(`schema_newer`). 운영 절차는 [운영](OPERATIONS.md)에 있다.
 
-관련 요구사항·수용 시험: REQ-013, REQ-016, REQ-017, REQ-022, REQ-023, NFR-003, NFR-004, TC-25(예약), TC-46~TC-52(loopback 보호, 일회용 토큰과 세션, 선언 등록, ACL 404/403, 멱등 202와 DB 실패 503, readiness, 정적 파일 경계), TC-99(단계 집계, SSE 순번 누락, 계획 분모 변경), TC-140~TC-157(경로별 격리와 감사, 비밀번호 로그인과 제한, 관리자, TLS, 재설정 기록, 이름으로 구성원 추가). 요구사항 정의는 [요구사항](REQUIREMENTS.md), 수용 시험 정의는 [시험](TESTING.md)에 있다.
+관련 요구사항·수용 시험은 다음과 같다. 요구사항 정의는 [요구사항](REQUIREMENTS.md), 수용 시험 정의는 [시험](TESTING.md)에 있다.
 
-보고서의 선택 필드 `project`는 해당 실행의 `name`, `source`(Git 주소 또는 서버 경로), `started_at`, `finished_at`을 담는다. 시간은 워커 배정과 반납의 UTC 시각이다. 이전 리비전에서 누락된 값은 조회 시 추정하지 않는다.
+- 요구사항: REQ-013, REQ-016, REQ-017, REQ-022, REQ-023, NFR-003, NFR-004
+- TC-25: 예약
+- TC-46~TC-52: loopback 보호, 일회용 토큰과 세션, 선언 등록, ACL 404/403, 멱등 202와 DB 실패 503, readiness, 정적 파일 경계
+- TC-99: 단계 집계, SSE 순번 누락, 계획 분모 변경
+- TC-140~TC-157: 경로별 격리와 감사, 비밀번호 로그인과 제한, 관리자, TLS, 재설정 기록, 이름으로 구성원 추가

@@ -15,10 +15,12 @@
 
 ## 신뢰와 실행 권한
 
-- 정적 분석도 JS 설정, build script, compiler plugin, proc macro 등을 실행할 수 있다. "정적"이라는 이름만으로 무실행으로 분류하지 않는다. 지금 허가를 받아야 하는 정적 분석 쪽 실행은 Rust cargo check·clippy·rustdoc과 C/C++ compile DB 생성(CMake configure, [compile DB 생성](ANALYZERS.md#compile-db-생성))이다. 이 작업들은 시스템 C 도구를 이름으로 찾으므로 자식 `PATH`에 `--toolchain-path`가 들어간다. Go 분석기 셋도 cgo 없이 패키지를 뺄 때 같은 허가가 있으면 cgo를 켜고 한 번 더 확인한다. 이 확인은 C 컴파일러와 pkg-config를 실행하므로 `PATH`에 `--toolchain-path`가 들어간다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [A179](DECISIONS.md)).
+- 정적 분석도 JS 설정, build script, compiler plugin, proc macro 등을 실행할 수 있다. "정적"이라는 이름만으로 무실행으로 분류하지 않는다.
+  - 허가를 받아야 하는 정적 분석 쪽 실행은 Rust cargo check·clippy·rustdoc과 C/C++ compile DB 생성(CMake configure, [compile DB 생성](ANALYZERS.md#compile-db-생성))이다. 이 작업들은 시스템 C 도구를 이름으로 찾으므로 자식 `PATH`에 `--toolchain-path`가 들어간다.
+  - Go 분석기 셋도 cgo 없이 패키지를 뺄 때 같은 허가가 있으면 cgo를 켜고 한 번 더 확인한다. 이 확인은 C 컴파일러와 pkg-config를 실행하므로 `PATH`에 `--toolchain-path`가 들어간다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [A179](DECISIONS.md)).
 - Native에서 실행되는 자식은 실행 계정의 권한을 가진다. 디렉터리 복사, venv, 환경변수 allowlist는 보안 샌드박스가 아니다. 신뢰 경계가 다른 프로젝트는 별도 계정·노드를 쓴다.
 - 같은 OS 사용자로 도는 분석 도구는 `<state-dir>/node.json`(노드 비밀값)을 읽을 수 있다. 파일 권한 0600은 같은 사용자를 막지 못한다. 실행 계정 분리는 운영 배치에서 한다.
-- 저장소 코드 실행에는 프로젝트의 `run_build_scripts`, 실행자에 대한 서비스의 허용 범위, 노드의 실행 허가를 모두 적용한다. 프로젝트 기본값은 로컬 폴더는 켬, Git 저장소는 끔이다. 관리자가 시작한 실행에는 다른 사용자용 서비스 스위치를 적용하지 않는다.
+- 저장소 코드 실행에는 프로젝트의 `run_build_scripts`, 실행자에 대한 서비스의 허용 범위, 노드의 실행 허가를 모두 적용한다. 새로 등록하는 프로젝트는 로컬 폴더와 Git 저장소 모두 기본 켬이다. 선택을 기록하지 않은 Git 프로젝트는 끔으로 읽는다. 관리자가 시작한 실행에는 다른 사용자용 서비스 스위치를 적용하지 않는다.
 - `codeye up`이 띄운 노드는 `--project-analysis-policy`로 로컬·Git 모두에서 프로젝트 설정을 적용한다. 운영자가 직접 시작한 기본 노드는 `--repo-code-source-root`를 지정한 로컬 루트에서만 허용한다. 저장소 설정과 PR 내용은 이 범위를 높일 수 없다. 허가가 없으면 `unsupported`(`repository_code_not_allowed`), 서비스가 실행자에게만 제공하지 않은 경우 `repository_code_not_offered`, 포크에서 온 PR head이면 `repository_code_from_fork`다([A157](DECISIONS.md)). [분석기 허가 집행](ANALYZERS.md#저장소-코드-실행-허가)
 - 검사기·플러그인·설치 스크립트·빌드·기존 테스트를 개별적으로 승인하는 상세 권한 정책은 설계 계약이다.
 - 선택 Container·VM 실행기는 설계 계약(미구현)이다. 같은 실행 계약에 이미지 digest·mount·network·user·runtime 필드를 더한다. 모든 실행을 Container로 옮겨야만 쓸 수 있게 만들지 않는다. 컨테이너에서도 원본 쓰기 mount·운영 secret·무제한 자원을 기본 허용하지 않는다. 컨테이너 엔진이 있다고 네트워크 격리와 자원 제한이 적용된다고 보지 않고 실제 능력을 보고한다.
@@ -58,11 +60,14 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 - 테스트 프로세스가 끝나면 PID namespace에 남은 프로세스도 종료한다.
 - 전제 조건을 충족하지 못한 노드에서는 `test_isolation_unavailable`로 남긴다.
 - loopback을 올린 뒤 안쪽 user namespace를 하나 더 만들어 테스트를 플랫폼 계정의 uid·gid로 실행한다([A178](DECISIONS.md)). 테스트가 보는 파일 권한과 프로세스 소유자는 그 계정의 것이다. 테스트는 네트워크·마운트·PID namespace를 바꿀 권한이 없다.
-- 계정 대응은 `unshare --map-user`·`--map-group`(util-linux 2.36 이상)과 중첩 user namespace를 허용하는 커널(gid 대응에 setgroups 거부가 필요한 Linux 3.19 이상)이 필요하다. util-linux 2.36 미만(예: RHEL 8의 2.32)에는 이 옵션이 없다. `test.isolation-account`가 실패하는 노드는 전과 같이 namespace의 root(uid 0)로 실행하고 작업에 `test_ran_as_namespace_root` 한계를 남긴다.
-- launcher(`sh`)가 PID namespace의 1번 프로세스로 남고 테스트는 그 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 셸 대신 exec하므로 launcher는 테스트 뒤에 `exit $?`를 둔다. 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남는다. 테스트가 자기 PID를 1로 보면 프로세스 신원을 다루는 테스트가 자기를 init으로 여겨 실패했다.
+- 계정 대응에는 두 가지가 필요하다.
+  - util-linux 2.36 이상의 `unshare --map-user`·`--map-group`. util-linux 2.36 미만(예: RHEL 8의 2.32)에는 이 옵션이 없다.
+  - 중첩 user namespace를 허용하는 커널. gid 대응에 setgroups 거부가 필요하므로 Linux 3.19 이상이다.
+- `test.isolation-account`가 실패하는 노드는 namespace의 root(uid 0)로 실행하고 작업에 `test_ran_as_namespace_root` 한계를 남긴다.
+- launcher(`sh`)가 PID namespace의 1번 프로세스로 남고 테스트는 그 자식으로 실행한다. bash·zsh는 `-c`의 마지막 명령을 셸 대신 exec하므로 launcher는 테스트 뒤에 `exit $?`를 둔다. 신호로 끝난 테스트는 종료 코드 128+신호 번호로 남는다. 테스트가 PID 1이면 프로세스 신원을 다루는 테스트가 자기를 init으로 여겨 실패하므로 테스트를 자식으로 둔다.
 - 테스트 명령의 환경에 `USER`·`LOGNAME`으로 플랫폼 계정 이름을 준다. 명령이 직접 정한 값은 그대로 둔다.
-- 테스트 명령의 home·temp는 워커마다 만드는 짧은 디렉터리 `<에이전트 상태 디렉터리>/t/<영숫자 4자>` 아래 `r<숫자>/home|tmp`에 둔다. UNIX 소켓 경로는 107바이트까지라서 깊은 attempt scratch 아래에서는 소켓 테스트가 `AF_UNIX path too long`으로 실패했다.
-- 워커는 hello의 `test_temp_root`와 같은 temp 상위 디렉터리만 그대로 두고, 다른 명령은 전과 같이 attempt scratch의 temp를 쓴다. 실행기는 명령마다 자기 디렉터리를 지운다. 정리가 확인된 attempt가 끝나면 워커가 남은 것을 비우고, 워커가 끝나면 워커 디렉터리와 같은 조건으로 디렉터리를 지운다. 정리가 불확실하면 scratch처럼 남겨 둔다.
+- 테스트 명령의 home·temp는 워커마다 만드는 짧은 디렉터리 `<에이전트 상태 디렉터리>/t/<영숫자 4자>` 아래 `r<숫자>/home|tmp`에 둔다. UNIX 소켓 경로는 107바이트까지라서, 깊은 attempt scratch 아래에서는 소켓 테스트가 `AF_UNIX path too long`으로 실패하기 때문이다.
+- 워커는 hello의 `test_temp_root`와 같은 temp 상위 디렉터리만 그대로 두고, 다른 명령은 attempt scratch의 temp를 쓴다. 실행기는 명령마다 자기 디렉터리를 지운다. 정리가 확인된 attempt가 끝나면 워커가 남은 것을 비우고, 워커가 끝나면 워커 디렉터리와 같은 조건으로 디렉터리를 지운다. 정리가 불확실하면 scratch처럼 남겨 둔다.
 - 에이전트가 죽으면 그 워커의 디렉터리가 남는다. 이름으로는 어느 워커의 것인지 알 수 없다.
   - 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커를 띄우기 전에 `t/` 아래를 모두 지운다.
   - 확인한 때란 journal이 온전하고, 실행 중으로 남은 워커를 끝냈음을 확인했고, 끝나지 않은 attempt와 끝난 attempt의 정리가 모두 확인되었거나 운영자가 확인한 때다.
@@ -74,7 +79,13 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 
 각 테스트 명령은 최대 10분이며 stdout 8 MiB와 stderr 2 MiB를 기록한다. 완료한 테스트 중 통과한 항목이 하나 이상 있고, 실패가 없으며, 프로세스가 정상 종료한 경우에 작업을 성공으로 기록한다. 실행 결과가 비어 있거나 전부 건너뛴 경우는 `no_tests_executed`다. 확인할 수 있는 reporter 산출물이 없으면 `test_results_unavailable`다. 취소·제한시간·정리 불확실 상태는 기존 실행기 규칙을 적용한다. Java XML은 실행 전에 있었던 표준 보고서의 해시와 대조해 새로 작성되거나 내용이 바뀐 파일만 읽는다.
 
-[테스트 결과 산출물](../schemas/test-results.schema.json)은 실행·시도·스냅샷·작업 키·`test.run`의 stdout·stderr SHA-256에 묶인다. reporter를 읽어 확인한 통과·실패·건너뜀 건수와 최대 128개의 예를 남기며 실패 예를 우선한다. 코드 위치가 있는 경우 스냅샷과 작업 사본의 SHA-256을 대조한다. Go의 하위 테스트는 같은 상태의 상위 테스트와 중복 집계하지 않고 유일한 리터럴 `t.Run` 위치를 확인한 경우만 그 줄을 연결한다. Java는 고유한 선언을 찾을 수 있는 경우 위치를 연결한다. 다른 이름·위치가 오거나 파일이 바뀐 경우에도 확인한 건수와 작업 상태는 남긴다. [합성 예시](../examples/test-results.json)
+[테스트 결과 산출물](../schemas/test-results.schema.json)은 실행·시도·스냅샷·작업 키·`test.run`의 stdout·stderr SHA-256에 묶인다. [합성 예시](../examples/test-results.json)
+
+- reporter를 읽어 확인한 통과·실패·건너뜀 건수와 최대 128개의 예를 남기며 실패 예를 우선한다.
+- 코드 위치가 있는 경우 스냅샷과 작업 사본의 SHA-256을 대조한다.
+- Go의 하위 테스트는 같은 상태의 상위 테스트와 중복 집계하지 않는다. 유일한 리터럴 `t.Run` 위치를 확인한 경우만 그 줄을 연결한다.
+- Java는 고유한 선언을 찾을 수 있는 경우 위치를 연결한다.
+- 다른 이름·위치가 오거나 파일이 바뀐 경우에도 확인한 건수와 작업 상태는 남긴다.
 
 Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인되면 `test.run`의 기존 `go test -json` stdout에서 최상위 테스트의 시작·실패 이벤트와 그 패키지의 실패를 함께 확인한다. 모듈 경로는 앞서 실행한 `go mod edit -json`에서 가져온다. 실행 패턴에 포함된 패키지 안에서 이름이 유일한 `func Test…(*testing.T)`를 찾아 고정 스냅샷의 파일 해시와 작업 사본을 대조한다. 같은 이름의 대체 구현이 있거나 선언이 빌드 조건에 따라 달라지는 파일에만 있으면 위치는 기록하지 않는다. 선언 위치는 테스트 함수의 실제 파일 줄이다.
 
@@ -143,7 +154,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 - 기본 환경에는 최소 시스템 경로, 언어·locale, 명시적 미러·CA, task 전용 temp만 둔다. 운영 DB URL, 사용자 SSH agent, 클라우드 토큰, Git 댓글 토큰을 전달하지 않는다. 환경변수 제거만으로 원래 계정 비밀에 대한 OS 파일 접근까지 막았다고 하지 않는다.
 - 모델 실행(OpenCode)은 같은 실행기를 쓰며 loopback relay에만 일회용 토큰을 준다([검토](REVIEW.md)).
   - OpenCode 1.x의 모든 호출에는 시스템 설정 디렉터리를 실행별 빈 디렉터리로 바꾸는 `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 더 붙는다.
-  - 그래서 호출 환경의 키 목록이 전과 다르지만 공급자 요청은 같다([OpenCode 2.x](REVIEW.md#opencode-2x)).
+  - 이 키가 더해져도 공급자 요청은 같다([OpenCode 2.x](REVIEW.md#opencode-2x)).
   - 직접 읽기 호출은 워커가 그 호출 동안만 `127.0.0.1`에 여는 읽기 도구 서버와 그 서버의 일회용 token을 함께 받는다.
   - 서버는 워커 프로세스 안의 goroutine이라 별도 프로세스가 없고, 호출이 끝나거나 취소되면 닫힌다.
   - 예산을 넘긴 호출의 취소도 다른 취소처럼 프로세스 트리 정리를 확인한다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
@@ -180,12 +191,12 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 | `start_failed` | OS가 실행을 거부했다(exec format, 권한 등). |
 | `unsupported` | 강제 자원 한도 요구, Job 연결 실패, 미지원 OS 등 능력 부족. 사용자 코드를 실행하지 않았다. |
 
-- `Cleanup`은 실행기 전용 값이다: `confirmed`(격리 단위가 비었음을 관찰), `uncertain`(recovery_required), `not_started`(자식이 생성되지 않음). DB·노드 프로토콜의 `cleanup_state`와 같은 enum이 아니다. 워커가 소유한 다른 프로세스의 불확실성까지 합쳐 `confirmed`/`uncertain`으로 바꾼다.
+- `Cleanup`은 실행기 전용 값이다. `confirmed`는 격리 단위가 비었음을 관찰했다는 뜻, `uncertain`은 recovery_required, `not_started`는 자식이 생성되지 않았다는 뜻이다. DB·노드 프로토콜의 `cleanup_state`와 같은 enum이 아니다. 워커가 소유한 다른 프로세스의 불확실성까지 합쳐 `confirmed`/`uncertain`으로 바꾼다.
 - `Reason`은 안정 코드다. `CleanupNote`는 정리를 확인하지 못한 까닭을 쉼표로 이은 닫힌 코드 목록이다(자유 문장이 아니다, A139).
   - Linux·공통: `main_process_not_reaped`, `output_pipe_held_open`, `containment_query_failed`, `termination_not_confirmed`, `proc_scan_failed`, `processes_remain_after_kill`, `escaped_descendant_alive`, `process_group_still_present`.
   - Windows: `terminate_job_failed`, `job_query_failed`, `job_processes_remain_after_kill`, `job_processes_remain`, `suspended_process_not_reaped`.
   - 노드 에이전트가 자기 journal에서 더하는 것: `source_acquire_unfinished`, `source_acquire_uncertain`, `process_end_not_recorded`, `journal_torn`, `note_not_recorded`(까닭 없이 uncertain으로 끝난 프로세스 기록).
-  - 까닭은 워커의 `process_ended`, 에이전트 journal의 `process_ended`(`cleanup_notes`), 결과 manifest의 실행 기록(`cleanup_notes`), 완료 요청(`cleanup_notes`, 작업 키와 함께), controller의 `attempts.cleanup_notes`(migration 0025), run 화면의 `recovery`와 `codeye run status`까지 그대로 간다. 각 단계는 목록 밖의 코드를 버리고 그 때문에 기록이나 완료를 거절하지 않는다. 필드가 없는 이전 기록은 "까닭이 기록되지 않음"으로 읽는다.
+  - 까닭은 다음 단계를 거쳐 그대로 간다. 워커의 `process_ended`, 에이전트 journal의 `process_ended`, 결과 manifest의 실행 기록, 작업 키와 함께 가는 완료 요청, controller의 `attempts.cleanup_notes`(migration 0025), run 화면의 `recovery`와 `codeye run status`다. journal·manifest·완료 요청에서 필드 이름은 `cleanup_notes`다. 각 단계는 목록 밖의 코드를 버리고 그 때문에 기록이나 완료를 거절하지 않는다. 필드가 없는 이전 기록은 "까닭이 기록되지 않음"으로 읽는다.
 - `LeftoverKilled`는 주 프로세스가 끝난 뒤 남은 자손을 실행기가 종료했음을 뜻한다.
 - `Containment`는 `linux_session_process_group`, `windows_job_object`, `none`이다.
 
@@ -219,42 +230,28 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 - timeout·취소는 graceful 단계 없이 `TerminateJobObject` 후 주 프로세스 외의 Job 구성원이 없음과 주 프로세스 종료를 기다린다. 주 프로세스가 끝난 뒤 Job에 남은 프로세스도 종료한다. Job handle을 닫으면 남은 프로세스는 OS가 종료한다.
 - 주 프로세스 handle이 신호 상태가 된 직후에도 Job이 그 프로세스를 잠시 세고 있을 수 있다.
   - `ActiveProcesses`와 `NumberOfAssignedProcesses`에는 들어 있는데, `JobObjectBasicProcessIdList` 목록에는 자기 PID로 남아 있기도 하고 빠져 있기도 하다.
-  - 문서상 "센 수보다 목록이 짧다"는 버퍼가 작다는 뜻이다.
-  - 그런데 주 프로세스 하나만 있던 Job에서 주 프로세스가 끝난 직후 잔류가 보고된 적이 있고, 그 읽기는 버퍼에 자리가 남은 채 센 수가 목록보다 많은 경우로 가장 잘 설명된다.
-  - 다른 설명은 시스템이 만든 짧은 구성원(console host 등)이 목록에 잠시 오른 경우다.
-  - Windows 시험이 읽기 모양과 다른 구성원의 이미지 이름을 기록한다.
-  - 그 기록(GitHub의 Windows runner 한 번, 2026-12-04)에서 두 경우가 모두 보였다.
-    - 도구가 자기 console을 따로 받은 실행 15번 가운데 14번은 주 프로세스가 끝난 직후 Job이 비어 있지 않았고, 목록에 오른 다른 구성원의 이미지는 `conhost.exe`였다.
-    - 센 수는 하나인데 목록이 빈 읽기도 3번 있었다.
-    - Job이 비기까지 가장 오래 걸린 시간은 23 ms였다.
-    - console을 물려받은 실행(pipe 60번, null device 60번)에서는 비어 있지 않은 읽기가 없었다.
-  - 같은 시험의 다른 GitHub runner 실행 두 번에서 더 긴 시간이 보였다.
-    - 2026-12-08: console host가 Job에 1.5초까지 남았다. 그 읽기는 쉬지 않고 Job을 읽는 반복(56만 번)이었고, 같은 실행에서 실행기로 돌린 15번은 모두 잔류 없이 정리가 확인되었다. 반복이 runner의 CPU를 차지해 console host의 종료를 늦췄는지는 확인하지 못했다. 그래서 시험의 측정은 실행기처럼 20 ms 간격으로 읽는다.
-    - 2026-12-09: 실행기로 돌린 15번 가운데 한 번이 정상으로 끝난 도구를 잔류로 보고했다. 같은 시험의 측정(다른 15번)은 가장 긴 비는 시간이 114 ms였다. 잔류로 보고된 읽기의 모양은 그 기록에 없다.
-  - 아래 규칙은 두 경우 모두에서 맞다.
+  - 문서상 "센 수보다 목록이 짧다"는 버퍼가 작다는 뜻이다. 그러나 버퍼에 자리가 남은 채 센 수가 목록보다 많은 읽기도 나온다.
+  - 시스템이 만든 짧은 구성원(console host 등)이 목록에 잠시 오르기도 한다.
   - 그래서 Job을 한 번 읽으면 세 가지 가운데 하나로 판정한다.
     - 셀 프로세스가 없거나 목록에 주 PID만 있고 센 수가 목록 길이를 넘지 않으면 "비었음"이다.
     - 주 PID가 아닌 PID가 목록에 있거나 목록이 버퍼를 넘치면 "다른 구성원 있음"이다.
     - 버퍼에 자리가 있는데 센 수가 목록보다 많으면 "끝나는 중인 구성원"이다.
-- 주 프로세스가 끝나면 Job을 최대 2초 동안 20 ms 간격으로 다시 읽는다.
+- 주 프로세스가 끝나면 Job을 최대 2초(`jobSettle`) 동안 20 ms 간격으로 다시 읽는다.
   - 한 번이라도 "비었음"이면 잔류가 없다.
   - 2초가 지난 뒤에 시작한 읽기에서도 비지 않았으면 그때 남은 구성원을 잔류로 보고 Job 전체를 종료하고 `LeftoverKilled`를 기록한다.
   - 잔류로 보고하는 읽기는 2초가 끝난 뒤에 시작한 것이어야 한다. 그 전에 시작해 늦게 돌아온 읽기(고루틴이 읽는 도중이나 직후에 오래 선점된 경우)는 끝 시점의 Job을 말해 주지 않으므로 한 번 더 읽는다.
   - reap 뒤 확인도 같은 2초 안에서 다시 읽는다.
-  - 2초는 문서에 정해진 시간이 아니라 근거를 둔 선택이다. 처음에는 250 ms였고(위 기록의 가장 긴 23 ms의 열 배쯤), 위 2026-12-09 실행이 그 값이 모자랄 수 있음을 보였다.
-    - 남은 구성원이 console host였다는 것은 같은 시험의 측정에서 다른 구성원의 이미지가 `conhost.exe`뿐이었다는 데서 추정한 것이다.
-    - 값은 위 기록 가운데 가장 긴 1.5초를 덮도록 2초로 했다. 그냥 끝난 도구는 첫 빈 읽기에서 기다림이 끝나므로 이 값이 길다고 느려지지 않는다.
-  - 잔류로 보고한 실행의 결과 `Detail`에 그 읽기의 모양(구성원 수, 목록 길이, 목록이 넘쳤는지)을 적는다. 프로세스 이름은 적지 않는다. 같은 일이 다시 일어나면 이 기록으로 console host가 남은 것인지 구별할 수 있다.
-  - 그래서 주 프로세스보다 오래 사는 자손은 그 시간 내내 목록에 자기 PID로 남아 여전히 잔류로 잡힌다.
-  - 다만 보고와 종료가 최대 2초 늦어진다.
+  - 잔류로 보고한 실행의 결과 `Detail`에 그 읽기의 모양(구성원 수, 목록 길이, 목록이 넘쳤는지)을 적는다. 프로세스 이름은 적지 않는다. 이 기록으로 console host가 남은 것인지 구별할 수 있다.
+  - 주 프로세스보다 오래 사는 자손은 그 시간 내내 목록에 자기 PID로 남아 여전히 잔류로 잡힌다. 다만 보고와 종료가 최대 2초 늦어진다.
   - 그 사이에 스스로 끝난 자손은 남은 것이 아니므로 잔류로 세지 않는다.
   - 주 프로세스가 끝난 뒤 자손이 새로 만든 프로세스도 Job 안에 있으므로 같은 규칙으로 잡힌다.
-- 이미지 이름(예: `conhost.exe`)이나 부모 PID로 구성원을 빼지 않는다. 검토 대상 도구가 그 이름을 쓰면 잔류 판정을 피할 수 있기 때문이다. console host가 Job의 구성원으로 잠시 남는 것은 위 기록처럼 실제로 일어나지만, 이름으로 가리지 않고 위의 읽기 규칙과 기다림만 쓴다.
-  - 실행기의 판정에는 이 예외가 없다. console host가 2초가 지나도 남아 있으면 실행기는 그것을 잔류로 보고한다.
-  - Windows 시험의 Job 읽기 측정만 이름으로 가린다. 측정은 실행기처럼 20 ms 간격으로 읽고, `conhost.exe`와 이미 끝난 프로세스를 도구 구성원과 따로 세어 기록한다.
-    - 도구 구성원이 2초(`jobSettle`) 뒤에도 남으면 실패한다.
-    - Job이 4초(`jobSettle`의 두 배) 안에 비지 않으면 실패한다.
-    - console host가 2초 뒤에도 남은 실행 수는 기록만 한다. 실행기는 그런 실행을 잔류로 보고하므로, 실행기로 돌린 시험(`LeftoverKilled`가 한 번도 없어야 한다)이 이 경우를 잡는다.
+- 2초는 문서에 정해진 시간이 아니라 GitHub의 Windows runner에서 잰 값에 근거한 선택이다.
+  - 도구가 자기 console을 따로 받은 실행 15번 가운데 14번은 주 프로세스가 끝난 직후 Job이 비어 있지 않았고, 목록에 오른 다른 구성원의 이미지는 `conhost.exe`였다. 센 수는 하나인데 목록이 빈 읽기도 3번 있었다.
+  - console을 물려받은 실행(pipe 60번, null device 60번)에서는 비어 있지 않은 읽기가 없었다.
+  - Job이 비기까지 가장 오래 걸린 시간은 한 실행에서 23 ms, 다른 실행에서 114 ms였다.
+  - Job을 쉬지 않고 읽는 반복에서는 console host가 Job에 1.5초까지 남았다. 2초는 이 1.5초를 덮는다.
+  - 그냥 끝난 도구는 첫 빈 읽기에서 기다림이 끝나므로 이 값이 길다고 느려지지 않는다.
+- 이미지 이름(예: `conhost.exe`)이나 부모 PID로 구성원을 빼지 않는다. 검토 대상 도구가 그 이름을 쓰면 잔류 판정을 피할 수 있기 때문이다. console host가 2초가 지나도 남아 있으면 실행기는 그것을 잔류로 보고한다. Windows 시험의 Job 읽기 측정과 그 기준은 [시험](TESTING.md)의 TC-58에 있다.
 - timeout·취소·잔류 종료 뒤의 정리 확인은 settle 없이 "비었음" 판정과 주 프로세스 종료를 `KillWait` 안에서 기다린다. "끝나는 중인 구성원"이 남아 있으면 확인하지 않는다.
 - Windows graceful 종료(CTRL_BREAK 등)는 없다.
 - PowerShell 종료만 확인하고 손자 빌드 프로세스가 끝났다고 처리하지 않는다. OS 접근 권한 격리는 Job Object만으로 제공되지 않는다.
@@ -360,7 +357,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - heartbeat는 관측한 워커 상태, 실제 여유 메모리(`MemAvailable`), state 파일시스템의 여유 disk, CPU 수, 능력, 명령 cursor, 정리 보고를 보낸다. 자동 모드는 `worker_scaling: controller`와 `max_workers`를, 저장 상한이 있으면 상한에 걸린 영역을 함께 보낸다. drain 중인 자동 모드 에이전트는 `worker_scaling`을 보내지 않는다(static). 그래서 controller의 증감 계획에서 빠지고 시작 명령을 받지 않는다.
 - 능력:
   - `analysis:<profile>`은 준비된 워커가 `ready`에서 알린 handler에서만 만든다. handler가 없으면 claim을 보내지 않고 `no_analysis_handler`를 기록한다. drain 중에는 알리지 않는다.
-  - 워커는 기준 분석기(언어별 필수 분석기)가 하나라도 쓸 수 있을 때만 `analysis:deep-review` handler를 알린다(`--advertise-without-baseline`이면 항상). 도구는 배정 기준이 아니다. 도구가 하나도 없는 노드는 일을 받지 않지만, 다른 언어의 도구만 있는 노드는 run을 받아 없는 도구의 작업을 `unsupported`(`tool_not_configured`)로 끝낸다. 같은 root를 맡는 노드에는 같은 도구를 둔다(A51).
+  - 워커는 언어별 필수 분석기인 기준 분석기가 하나라도 쓸 수 있을 때만 `analysis:deep-review` handler를 알린다. `--advertise-without-baseline`이면 항상 알린다. 도구는 배정 기준이 아니다. 도구가 하나도 없는 노드는 일을 받지 않지만, 다른 언어의 도구만 있는 노드는 run을 받아 없는 도구의 작업을 `unsupported`(`tool_not_configured`)로 끝낸다. 같은 root를 맡는 노드에는 같은 도구를 둔다(A51).
   - `source:local:<id>`는 `--source-root` 매핑이 있는 root만 알린다.
   - `source:git:<host>`는 `--git`과 `--git-host`가 모두 있을 때만 알린다.
   - 능력 목록은 최대 128개다.
@@ -373,7 +370,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 ### 워커 프로세스
 
 - argv는 `<codeye> worker`다.
-- 환경은 `HOME`·`TMPDIR`·`TMP`·`TEMP`(`<state-dir>/workers/<id>/` 아래), `LANG=C.UTF-8`, `PATH`(`--toolchain-path`)만 쓴다. 테스트 명령의 home·temp를 둘 짧은 디렉터리(`<state-dir>/t/<영숫자 4자>`)는 hello의 `test_temp_root`로 준다([기존 테스트 실행](#기존-테스트-실행)). Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.
+- 환경은 `<state-dir>/workers/<id>/` 아래의 `HOME`·`TMPDIR`·`TMP`·`TEMP`, `LANG=C.UTF-8`, `--toolchain-path`의 `PATH`만 쓴다. 테스트 명령의 home·temp를 둘 짧은 디렉터리 `<state-dir>/t/<영숫자 4자>`는 hello의 `test_temp_root`로 준다([기존 테스트 실행](#기존-테스트-실행)). Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.
 - Linux: 자체 process group(pgid = pid)으로 만들고 `PR_SET_PDEATHSIG=SIGTERM`을 건다. PDEATHSIG는 fork한 OS thread가 끝날 때 발동하므로 agent 수명 동안 유지하는 전용 locked thread에서 시작한다.
 - Windows: suspended 워커를 전용 Job에 넣고 시작한다. 에이전트가 강제 종료되면 Job이 닫혀 워커와 자손이 종료된다. 재시작 뒤 이전 Job의 상태를 확인할 수 없으면 복구 상태를 유지한다.
 - 시작 직후 `/proc` identity를 journal에 fsync하고 나서 `hello`를 보낸다. `hello` 뒤 `ready`까지 최대 60초를 기다린다(도구 probe가 이 사이에 실행된다).
@@ -412,7 +409,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
    - 그 뒤 bare 저장소를 지우기 전에 지운 줄을 보낼 수 있는 파일의 merge base 쪽 내용을 노드의 gitleaks로 검사해 스냅샷 옆 `change-base-scan.json`에 둔다(A116).
    - 이 검사도 자기 제한시간(기본 1분)과 크기 한도를 갖고, 넘거나 gitleaks가 없으면 그 파일의 지운 줄을 보내지 않을 뿐 취득은 끝난다.
    - gitleaks는 실행기로 돌고 취득 intent가 감싸며, 제한시간에 걸린 프로세스의 정리를 확인하지 못하면 취득이 `recovery_required`다.
-3. intent done → `inputs_identified` 이벤트(소스 내용과 분석 환경의 digest) → `source_manifest` artifact → `snapshot_fixed` 이벤트. controller가 생략(`skip`)이라고 답하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
+3. intent done → `inputs_identified` 이벤트 → `source_manifest` artifact → `snapshot_fixed` 이벤트. `inputs_identified`는 소스 내용과 분석 환경의 digest를 보낸다. controller가 `skip`으로 답해 생략하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
 4. 저장소 설정 파일(`.codeye.yml`, A114)을 읽는다.
    - 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다).
    - 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다.
@@ -443,7 +440,14 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 노드 1,000개는 `too_many_entries`
   - UTF-8이 아니거나 NUL이 있으면 `not_utf8`이다.
   - 그 밖의 파일 전체 거절 사유는 `syntax_error`, `duplicate_key`, `not_a_mapping`, `version_missing`, `unsupported_version`, `not_regular_file`, `unreadable`이다.
-- **패턴.** `exclude` 항목은 저장소 루트 기준 `/` 경로이고 특별한 것은 `*`(한 구성 요소 안), `?`(한 글자), 구성 요소 전체의 `**`(0개 이상의 구성 요소)뿐이다. 문자 집합, 중괄호, `!` 부정, 역슬래시, 정규식은 없다. 절대 경로, `.`·`..` 구성 요소, 빈 구성 요소, 제어 문자는 그 항목만 거절한다. 끝의 `/`는 디렉터리만 뜻한다. 패턴이 경로 자체나 그 조상 디렉터리에 맞으면 제외다(`gen`과 `gen/`은 `gen/` 아래 모두). 패턴은 늘 루트에 고정되므로 어느 깊이든 맞추려면 `**/`를 쓴다. 설정 파일 자신은 어떤 패턴으로도 제외되지 않는다.
+- **패턴.** `exclude` 항목은 저장소 루트 기준 `/` 경로다.
+  - 특별한 것은 셋뿐이다. `*`는 한 구성 요소 안, `?`는 한 글자, 구성 요소 전체의 `**`는 0개 이상의 구성 요소다.
+  - 문자 집합, 중괄호, `!` 부정, 역슬래시, 정규식은 없다.
+  - 절대 경로, `.`·`..` 구성 요소, 빈 구성 요소, 제어 문자는 그 항목만 거절한다.
+  - 끝의 `/`는 디렉터리만 뜻한다.
+  - 패턴이 경로 자체나 그 조상 디렉터리에 맞으면 제외다(`gen`과 `gen/`은 `gen/` 아래 모두).
+  - 패턴은 늘 루트에 고정되므로 어느 깊이든 맞추려면 `**/`를 쓴다.
+  - 설정 파일 자신은 어떤 패턴으로도 제외되지 않는다.
 - **패턴의 비용 한도.** 사용자 저장소가 controller CPU를 오래 쓰지 못하게 한다.
   - 패턴은 100개, 구성 요소 16개, `**` 4개까지다.
   - 와일드카드가 든 구성 요소는 63글자·`*` 8개까지이고 비트 병렬 자동기계로 구성 요소를 한 번 읽어 맞추므로 되돌아가기가 없다.
@@ -483,43 +487,28 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 사본은 남은 그대로이고 뒤 task마다 자기 drift 검사가 남은 차이를 본다.
 - **취소·lease 상실.** 취소나 lease 상실이 오면 아직 시작하지 않은 task는 시작하지 않고, 실행 중인 task는 각자의 실행이 취소되어 process group 정리를 확인한다. 확인하지 못하면 cleanup `uncertain`이고 run은 `recovery_required`다. lease 갱신은 에이전트가 하므로 task 수와 관계없다.
 - **상한.** 한 노드가 함께 실행하는 분석기 슬롯은 많아야 워커 수 × `--analyzer-slots`다. 기본값은 이 곱이 에이전트가 쓸 수 있는 CPU 수(`GOMAXPROCS`, 컨테이너 할당량 포함)를 넘지 않게 정한다(1~4). 슬롯은 대략 도구가 바쁘게 쓰는 코어 수이고 메모리를 세지 않는다. 메모리가 작은 노드는 값을 낮춘다. 상한은 에이전트 설정이고 프로세스 전역 상태가 아니므로 노드를 늘려도 노드마다 따로 정해진다.
-- **측정(2026-12-02, 12 논리 CPU WSL2, 다른 작업이 함께 돌던 머신).** `TestAnalyzerSlotsTimingOnRealTools`(TC-443)로 이 저장소의 Go·TS·Python 소스와 C 표본(분석기 task 25개, 모델 없음)을 실제 도구로 순차와 슬롯 3·4로 번갈아 실행했다.
-  - 순차 137.9·144.7·160.2·138.3·140.3초, 슬롯 3(이 머신에서 `max_workers` 4일 때의 기본값) 111.3·106.4·127.4·114.8·117.4초, 슬롯 4 104.0·96.4·105.0·121.5·108.5초였다.
-  - 이 다섯 번의 중앙값으로 약 18%·25% 줄었다.
-  - 측정 중 load average는 1.7에서 22까지 올랐다.
-  - load average가 17~22로 계속 높던 세 번째 측정은 순차 204.2초, 슬롯 3 166.9초, 슬롯 4 109.6초로 편차가 컸다.
-  - load average 2.6에서 시작해 24까지 오른 네 번째 측정은 순차 136.9·157.7초, 슬롯 3 110.8·116.6초, 슬롯 4 114.2·113.1초였다.
-  - 여덟 번 모두의 중앙값은 순차 142.5초, 슬롯 3 115.7초(약 19% 감소), 슬롯 4 109.1초(약 23% 감소)다.
-  - 타입 검사 ESLint의 순서 문제를 고친 뒤(아래 동일성 확인) 같은 표본을 다시 다섯 번씩 쟀다(2026-12-03, load average 2.9에서 18.8).
+- **측정.** `TestAnalyzerSlotsTimingOnRealTools`(TC-443)로 이 저장소의 Go·TS·Python 소스와 C 표본(분석기 task 25개, 모델 없음)을 실제 도구로 순차와 슬롯 3·4로 번갈아 다섯 번씩 실행했다. 12 논리 CPU에 다른 작업이 함께 돌던 머신이고 load average는 2.9에서 18.8이었다.
   - 순차 135.8·156.8·142.1·139.3·138.5초, 슬롯 3 106.7·128.3·107.7·103.5·104.0초, 슬롯 4 98.6·108.2·103.7·102.8·101.1초였다.
   - 중앙값은 139.3·106.7·102.8초로 약 23%·26% 줄었다.
   - `web` 모듈만 둔 표본은 순차 18.9~20.4초, 슬롯 4 10.5~12.6초였다.
 - **동일성 확인.** 측정 시험은 모든 실행의 보고서와 관측 envelope을 첫 순차 실행과 비교한다.
-  - 비교에서 빼는 값은 두 순차 실행 사이에서도 달라지는 것을 확인한 값뿐이다.
+  - 비교에서 빼는 값은 두 순차 실행 사이에서도 달라지는 값뿐이다.
   - 보고서에서는 식별자, 시각, 시간, 산출물 digest와 크기, `input_digest`를 뺀다.
-  - gitleaks stream 안의 위치(`byte_start`·`byte_end`·`record_index`·`stream_index`)도 뺀다.
-  - gitleaks는 발견을 출력하는 순서가 실행마다 다르다.
+  - gitleaks stream 안의 위치(`byte_start`·`byte_end`·`record_index`·`stream_index`)도 뺀다. gitleaks는 발견을 출력하는 순서가 실행마다 다르다.
   - envelope에서는 snapshot manifest digest를 뺀다.
-  - 모든 stream의 `total_bytes`도 뺀다.
-  - 가리기 전 크기라 임시 경로 길이를 센다(저장한 바이트와 digest는 그대로 비교한다).
+  - 모든 stream의 `total_bytes`도 뺀다. 가리기 전 크기라 임시 경로 길이를 센다. 저장한 바이트와 digest는 그대로 비교한다.
   - 시간을 찍는 gitleaks·jscpd·pyright만 stream digest와 저장 크기를 뺀다.
   - 도구 오류는 순서까지 비교한다.
-  - 수정 뒤의 다섯 번씩 열다섯 번 실행과 `web` 표본의 열 번 실행은 이 비교를 모두 통과했다.
-  - 타입 검사 ESLint의 raw stdout은 열다섯 번과 열 번이 각각 바이트까지 같았다.
+  - 위 측정의 열다섯 번 실행과 `web` 표본의 열 번 실행이 이 비교를 모두 통과했다. 타입 검사 ESLint의 raw stdout도 바이트까지 같았다.
 - **타입 검사 ESLint의 진단 순서.** 타입 검사 ESLint의 도구 오류가 붙는 위치와 순서는 관리 규칙이 경로 순서로 정한다.
-  - ESLint 10(동시 실행 옵션 기본 `off`)은 모든 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다(`lintFilesWithoutMultithreading`의 `Promise.all`).
-  - 그래서 검사 순서가 I/O 시각을 따른다.
-  - program 진단을 그 program에서 처음 검사한 파일에 붙이면 raw stdout과 도구 오류 순서가 이 순서를 따라 실행마다 달라진다(`web` 표본에서는 순차 실행끼리도 달랐다).
+  - ESLint 10(동시 실행 옵션 기본 `off`)은 모든 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다(`lintFilesWithoutMultithreading`의 `Promise.all`). 그래서 검사 순서가 I/O 시각을 따른다.
+  - program 진단을 그 program에서 처음 검사한 파일에 붙이면 raw stdout과 도구 오류 순서가 이 순서를 따라 실행마다 달라진다.
   - TypeScript 검사기도 `react/jsx-runtime`이 없다는 TS2875 같은 오류를 처음 검사한 파일에 한 번만 붙이므로 같은 순서를 따른다.
   - 부하가 높을수록 순서가 흔들릴 뿐 슬롯이 원인은 아니다.
-  - 그래서 관리 규칙 `codeye/program-diagnostics`는 program을 처음 만났을 때 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다.
-  - 다른 규칙이 검사기에 묻기 전이다.
+  - 그래서 관리 규칙 `codeye/program-diagnostics`는 program을 처음 만났을 때, 다른 규칙이 검사기에 묻기 전에, 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다.
   - program 진단은 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙인다([분석기](ANALYZERS.md#실행-규칙)).
-  - 도구 오류의 내용과 수는 그대로이고 붙는 위치와 순서만 정해진다.
-  - 보고서에는 도구 오류의 수만 들어간다.
-  - 저장소의 캡처 시험 출력은 모두 파일 하나짜리 program이라 다시 캡처해도 바이트가 같았다.
-  - 구간 뒤 되돌리기가 작업 사본의 변경을 찾은 적은 없었다.
-- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task(탐색, 검토 역할)가 아래 한계다. 중복 타입 검사는 이제 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)가 줄인다(A105). 이 측정은 그 전의 것이다.
+  - 도구 오류의 내용과 수는 그대로이고 붙는 위치와 순서만 정해진다. 보고서에는 도구 오류의 수만 들어간다.
+- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task(탐색, 검토 역할)가 아래 한계다. 중복 타입 검사는 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)가 줄인다(A105). 위 측정값은 이 캐시가 없을 때의 값이다.
 - **화면.** 진행 표시는 단계별 task 수를 센다. 같은 단계의 여러 task가 함께 `running`이어도 단계는 `running`이고 끝난 수가 늘어난다. 검토 쌍이 이미 그렇게 표시된다.
 
 ### runner 감싸기
@@ -531,7 +520,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 예외는 하나다. handler가 자기 호출이 한도로 직접 끝낸 프로세스를 결과에 프로세스 식별자(PID와 시작 시각)로 적고(`TaskResult.StoppedAtLimit`) 결과 판단에 넣은 경우다. 그 실행이 `cancelled`나 `timed_out`이고, 정리가 확인됐고, stdout이 잘리거나 불완전하지 않으면 성공의 근거로 받는다. 결과 manifest의 그 실행에는 `stopped_at_limit: true`가 붙고, manifest 검증도 이 표시가 있는 실행만 성공한 작업에 허용한다.
   - controller가 작업에 `limit_stops: true`를 실을 때만 이 예외를 쓴다. 이 표지가 없는 이전 controller는 표시가 있는 manifest를 거절하므로, 그때 워커는 handler가 적은 것을 무시한다.
   - 같은 방식으로 작업의 `session_cap_stops: true`는 워커가 handler의 작업(`analysis.Job.SessionCapStops`)에 그대로 넘긴다. 검토 handler는 그때만 출력 상한에서 멈춘 세션 메시지를 `model_step_output_cap`으로 기록한다. 출력 상한에서 멈춘 OpenCode 프로세스는 스스로 끝나므로(`exited`) 이 예외와 상관없이 성공의 근거가 된다. [결정 A196](DECISIONS.md)
-  - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 예전처럼 성공을 막는다. [결정 A195](DECISIONS.md)
+  - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](DECISIONS.md)
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).
 
 ### attempt 결과
@@ -598,7 +587,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 - `pidfd_open(leader)`로 leader를 먼저 고정한다. 그 뒤 `/proc`에서 start time과 pgid == leader를 확인하고 `pidfd_send_signal(PIDFD_SIGNAL_PROCESS_GROUP)`로만 신호를 보낸다. 순서는 TERM → grace(2초) → KILL → 비었는지 관측(최대 5초)이다. 확인과 신호 사이에 재사용된 PID·PGID를 맞힐 수 없다.
 - start time이 다르면(재사용) 신호를 보내지 않고 uncertain이다.
 - leader가 없으면 신호 없이, 그 pgid의 프로세스가 없을 때만 확인으로 본다.
-- pidfd group 신호를 지원하지 않는 커널(Linux 6.9 미만, 예: RHEL 8·9 기본 커널)이면 uncertain이다. `kill(-pgid)`로 대체하지 않는다. 이 커널에서는 재시작 복구만이 아니라 실행 중 강제 종료(예: stdin EOF 뒤 끝나지 않는 워커의 group kill)도 막혀 uncertain으로 남는다.
+- `pidfd` group 신호를 지원하지 않는 커널(Linux 6.9 미만, 예: RHEL 8·9 기본 커널)이면 uncertain이다. `kill(-pgid)`로 대체하지 않는다. 이 커널에서는 재시작 복구만이 아니라 실행 중 강제 종료(예: stdin EOF 뒤 끝나지 않는 워커의 group kill)도 막혀 uncertain으로 남는다.
 
 ### 에이전트의 알려진 한계
 
@@ -666,7 +655,7 @@ codeye serve [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] ...
   - `--confirm-cleanup`이 없으면 종료 코드 2다.
   - 출력 JSON은 `confirmed_run`, `attempt_id`, `epoch`, `status`, `retry`, `run`, `not_queued_reason`이다. `status`는 다시 넣으면 `failed`, 결과로 끝내면 `finalizing`이나 보고서의 상태다. `retry`는 `same_run`·`new_run`·`not_queued`·`finished`다.
   - `codeye run status`는 확인이 할 일을 `on confirm` 줄로 보인다.
-- `scheduler set`: `--global-max-running`은 0..10000(초기값 2), `--project-max-running`은 1..10000(기본 1), `--artifact-quota-bytes`는 산출물 저장 상한(0이면 제거, [운영](OPERATIONS.md))이다.
+- `scheduler set`: `--global-max-running`은 0..10000이고 초기값 2, `--project-max-running`은 1..10000이고 기본 1이다. `--artifact-quota-bytes`는 산출물 저장 상한이고 0이면 제거한다([운영](OPERATIONS.md)).
 - `serve`의 기본 artifact 디렉터리는 실행 위치 기준 `.codeye/artifacts`다.
 
 ### heartbeat와 명령
@@ -687,14 +676,27 @@ claim 트랜잭션:
 
 1. `scheduler_limits` 행을 잠그고 노드 행을 잠근다. 노드 철회, heartbeat 신선도(20초), 전역 활성 예약 수 < 상한, 노드 여유, 노드 저장 영역 상한, 산출물 저장 상한, pool 상한을 확인한다.
 2. queued run을 공정 순서로 keyset page(200개)씩 끝까지 훑어 호환 run을 찾는다. 앞쪽의 비호환 run이 뒤 run을 굶기지 않는다. 프로젝트 동시 실행 상한에 걸린 프로젝트의 run은 건너뛴다.
-3. 호환 조건: `analysis:<profile>` 능력. local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root). Git이면 `source:git:<host>` 또는 `source:controller`(승인된 모든 host). 소유자가 그 호스트의 개인 토큰을 저장한 프로젝트의 새 Git 가져오기는 운영자 CLI가 서비스의 에이전트로 표시한 노드(`nodes.service_agent`)가 `source:controller`와 `source:controller:user-git-credentials`를 알릴 때만 호환이다(노드의 보고만으로는 아니다, A128). 고정 snapshot이면 그 노드의 `snapshot_locations`. 저장된 요청·소스가 현재 규칙으로 해석되지 않는 run은 배정하지 않고 그대로 둔다.
-4. 후보의 project·run을 잠근 뒤 `queued` 여부와 미해제 attempt 부재를 다시 확인한다. 요청자가 비활성이거나 프로젝트 실행 권한을 잃었으면 `actor_revoked`로 run을 실패 처리하고 대기 task를 `skipped_policy`로 둔다. 새 Git 가져오기면 소스 인증정보를 정한다. 현재 소유자가 그 호스트의 개인 토큰을 저장했으면 `personal`(소유자가 비활성이면 `git_personal_token_owner_disabled`로 run을 실패 처리), 아니면 맡는 노드가 서비스 에이전트(`nodes.service_agent`)일 때 컨트롤러의 플랫폼 파일에 그 호스트가 있으면 `platform`, 없으면 `none`이다. 다른 노드는 자기 머신의 인증정보 파일을 읽어 컨트롤러가 알 수 없으므로 `unknown`이다. attempt와 `attempt.leased` 이벤트에 종류와 호스트를 적는다.
+3. 호환 조건은 다음과 같다.
+   - `analysis:<profile>` 능력.
+   - local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root).
+   - Git이면 `source:git:<host>` 또는 `source:controller`(승인된 모든 host).
+   - 소유자가 그 호스트의 개인 토큰을 저장한 프로젝트의 새 Git 가져오기는 운영자 CLI가 서비스의 에이전트로 표시한 노드(`nodes.service_agent`)가 `source:controller`와 `source:controller:user-git-credentials`를 알릴 때만 호환이다. 노드의 보고만으로는 호환이 아니다(A128).
+   - 고정 snapshot이면 그 노드의 `snapshot_locations`.
+   - 저장된 요청·소스가 현재 규칙으로 해석되지 않는 run은 배정하지 않고 그대로 둔다.
+4. 후보의 project·run을 잠근 뒤 `queued` 여부와 미해제 attempt 부재를 다시 확인한다.
+   - 요청자가 비활성이거나 프로젝트 실행 권한을 잃었으면 `actor_revoked`로 run을 실패 처리하고 대기 task를 `skipped_policy`로 둔다.
+   - 새 Git 가져오기면 소스 인증정보를 정한다. 현재 소유자가 그 호스트의 개인 토큰을 저장했으면 `personal`이다. 소유자가 비활성이면 `git_personal_token_owner_disabled`로 run을 실패 처리한다.
+   - 개인 토큰이 없으면, 맡는 노드가 서비스 에이전트(`nodes.service_agent`)일 때 컨트롤러의 플랫폼 파일에 그 호스트가 있으면 `platform`, 없으면 `none`이다.
+   - 다른 노드는 자기 머신의 인증정보 파일을 읽어 컨트롤러가 알 수 없으므로 `unknown`이다.
+   - attempt와 `attempt.leased` 이벤트에 종류와 호스트를 적는다.
 5. attempt(epoch+1), `capacity_reservations`, run `preparing`, 워커 `busy`, 프로젝트 배정 시각, `attempt.leased` 이벤트, 멱등 응답을 같은 트랜잭션에 기록한다. 어느 단계든 실패하면 전부 rollback된다.
 
 claim 응답의 job:
 
 - local source는 `source_root_id`·`relative_path`만 보낸다. 서버는 노드 경로를 저장하지 않는다. `source:controller` 노드(`codeye up`이 띄운 에이전트, `--controller-sources`)에는 웹에서 더한 root도 쓸 수 있도록 controller의 root 경로(`root_path`)를 함께 보낸다. Git은 URL·branch·host를 보낸다.
-- `analysis`는 프로젝트의 분석 선택, `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`, 활성 관리자는 둘 다 true, 아니면 관리자 스위치)이다. 프로젝트 선택을 따르는 노드는 둘의 교집합만 하고, `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다. PR head가 base 저장소 밖(포크, 또는 GitHub가 저장소를 주지 않은 head)이면 controller가 `offered.build_scripts`를 false로 보내고 `pull_request.head_fork`를 true로 싣는다. 노드는 그 run의 저장소 코드를 실행하지 않고 사유를 `repository_code_from_fork`로 남긴다([A157](DECISIONS.md)).
+- `analysis`는 프로젝트의 분석 선택이다. `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`)이다. 활성 관리자는 둘 다 true이고, 아니면 관리자 스위치를 따른다.
+  - 프로젝트 선택을 따르는 노드는 둘의 교집합만 한다. `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다.
+  - PR head가 base 저장소 밖에 있으면 controller가 `offered.build_scripts`를 false로 보내고 `pull_request.head_fork`를 true로 싣는다. 포크, 또는 GitHub가 저장소를 주지 않은 head가 그렇다. 노드는 그 run의 저장소 코드를 실행하지 않고 사유를 `repository_code_from_fork`로 남긴다([A157](DECISIONS.md)).
 - Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. `personal` 작업은 `source.credential`에 종류와 소유자 ID만 싣고(토큰·경로 없음), 서비스의 에이전트가 자기 `--git-user-credential-dir`의 그 소유자 파일 경로를 워커에 주며 워커는 그 한 호스트 항목만 읽는다. 플랫폼 토큰으로 넘어가지 않는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다([개인 토큰](GITHUB.md#개인-토큰)). [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
@@ -706,7 +708,7 @@ claim 응답의 job:
   - 의존성 받기가 공간이 모자라면 워커는 에이전트에 `reclaim_cache`(attempt, 필요한 bytes)를 보내고 에이전트는 쓰지 않는 프로젝트 캐시를 지운 bytes로 답한다.
   - 워커는 hello의 `reclaim_cache: true`를 받았을 때만 보낸다.
   - 워커는 에이전트가 시작할 때 정한 실행 파일 경로에서 시작하므로, 에이전트를 멈추지 않고 그 파일을 새 판으로 바꾸면 이전 에이전트가 새 워커를 띄운다.
-  - 이전 에이전트는 모르는 메시지를 protocol 오류로 보고 워커를 멈추므로, 그 hello를 받지 못한 워커는 보내지 않고 예전처럼 받기를 줄이거나 `cache_quota_exceeded`로 끝낸다.
+  - 이전 에이전트는 모르는 메시지를 protocol 오류로 보고 워커를 멈추므로, 그 hello를 받지 못한 워커는 보내지 않고 받기를 줄이거나 `cache_quota_exceeded`로 끝낸다.
   - hello의 이 필드는 분석 환경 digest에 넣지 않는다.
   - 이 필드를 보내는 controller는 결과 manifest의 `tasks[].build_cache`도 받는다.
   - 없는 이전 controller에는 노드가 attempt 하나의 캐시만 쓰고 그 필드를 쓰지 않는다(이전 controller는 결과 manifest를 엄격하게 읽는다).
@@ -735,7 +737,7 @@ claim 응답의 job:
 
 - `succeeded`·`partial`은 이 attempt의 finalized `result_manifest` artifact가 필요하다. 같은 본문 재전송은 같은 202다.
 - `skipped`는 controller가 이 attempt에 `skip`으로 답했고 스냅샷·manifest가 없어야 받는다. run은 `preparing`에서 `skipped`로 끝나고 snapshot·task·보고서를 만들지 않는다. 그 사이 취소가 요청됐으면 run은 `cancelled`다.
-- 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다. `uncertain` 완료는 까닭 `cleanup_notes`(작업 키와 닫힌 코드, 최대 32개)를 실을 수 있고 controller가 `attempts.cleanup_notes`와 `attempt.finished` 이벤트에 남긴다. 에이전트는 워커가 보낸 프로세스별 까닭과 자기 journal의 까닭(열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal)을 모아 보낸다(A139).
+- 완료 시 `cleanup_state=confirmed`면 예약을 해제하고, `uncertain`이면 `recovery_required`로 두고 예약을 유지한다. `uncertain` 완료는 까닭 `cleanup_notes`를 실을 수 있다. 까닭은 작업 키와 닫힌 코드이고 최대 32개다. controller가 `attempts.cleanup_notes`와 `attempt.finished` 이벤트에 남긴다. 에이전트는 워커가 보낸 프로세스별 까닭과 자기 journal의 까닭을 모아 보낸다. journal의 까닭은 열린 소스 확보, 끝 기록 없는 프로세스, 깨진 journal이다(A139).
 - 성공한 attempt를 수용하면 run은 `finalizing`으로 가고, 서버가 보고서를 게시하며 종료 상태를 정한다.
 - **작업을 모두 마친 attempt의 정리만 확인하지 못했으면** 보고서를 바로 게시한다(A140). 조건은 완료 `succeeded`·`partial`, 결과 manifest 있음, 정리 `uncertain`이다.
   - 보고서에는 한계 `cleanup_uncertain`이 붙는다.
@@ -748,14 +750,17 @@ claim 응답의 job:
 ### lease와 만료
 
 - lease는 30초, 노드·attempt heartbeat는 5초 간격이다. 이 값은 등록 응답으로 노드에 알린다. 갱신·만료 판단은 DB `clock_timestamp()`를 쓴다.
-- controller(`serve`)는 5초마다 만료된 lease(한 번에 최대 100개)를 `recovery_required`(cleanup `uncertain`)로 옮긴다. 이때 예약은 유지한다. 만료 뒤 갱신·이벤트·완료는 409다.
+- controller(`serve`)는 5초마다 만료된 lease를 `recovery_required`(cleanup `uncertain`)로 옮긴다. 한 번에 최대 100개다. 이때 예약은 유지한다. 만료 뒤 갱신·이벤트·완료는 409다.
 - `recovery_required` run은 자동으로 다시 `queued`가 되거나 다른 노드에 배정되지 않는다.
-- run 화면과 `codeye run status`는 원인을 둘로 나눠 보인다. 완료 보고 없이 lease가 만료됐으면 `lease_expired`(노드가 응답하지 않음), 완료 보고가 `uncertain`이었으면 `cleanup_unconfirmed`(노드가 끝났지만 실행한 프로그램이 모두 끝났는지 확인하지 못함)와 그 까닭이다. 원인은 attempt에 완료 digest가 있는지로 정한다(A139).
-- 소유 노드가 `confirmed` 정리 결과(heartbeat `cleanup_reports` 또는 `/cleanup`)를 보고하면 attempt는 `released`가 되고 예약을 해제한다. run은 `failed`가 된다. 다만 작업을 모두 마친 attempt(위 [완료와 정리](#완료와-정리))면 사람의 확인과 같이 결과로 끝난다(아래). `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
+- run 화면과 `codeye run status`는 원인을 둘로 나눠 보인다. 원인은 attempt에 완료 digest가 있는지로 정한다(A139).
+  - 완료 보고 없이 lease가 만료됐으면 `lease_expired`다. 노드가 응답하지 않았다는 뜻이다.
+  - 완료 보고가 `uncertain`이었으면 `cleanup_unconfirmed`와 그 까닭이다. 노드가 끝났지만 실행한 프로그램이 모두 끝났는지 확인하지 못했다는 뜻이다.
+- 소유 노드가 heartbeat `cleanup_reports`나 `/cleanup`으로 `confirmed` 정리 결과를 보고하면 attempt는 `released`가 되고 예약을 해제한다. run은 `failed`가 된다. 다만 작업을 모두 마친 attempt([완료와 정리](#완료와-정리))면 아래의 사람의 확인과 같이 결과로 끝난다. `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
 - 네트워크 분할에서 이전 프로세스가 실제로 살아 있을 수 있다. fencing은 데이터 게시를 막을 뿐 OS 실행을 멈추지 않는다. 읽기 전용 검사도 중복 자원 비용이 생길 수 있다. 부작용이 있을 수 있는 build·test는 종료 증거가 없으면 `recovery_required`에서 운영자 판단이나 노드 복귀를 기다린다. 분할된 에이전트는 자기 watchdog(lease − 여유 = 20초)으로 작업을 먼저 멈추고, 연결이 돌아오면 정리 보고로 run을 `failed`로 끝낸다.
 - 노드가 돌아오지 않으면(사망·철회·복원 fence) 사람이 정리를 확인한다.
-  - `POST /runs/{id}/recover`(`{"cleanup_confirmed": true}`, 프로젝트 실행 권한) 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 푼다(이벤트 `attempt.cleanup_confirmed`, 사유 `operator_confirmed`, 감사 `run.recovery_confirmed`). 그다음 run이 하는 일은 attempt에 따라 다르고, run 화면과 `codeye run status`가 확인 전에 미리 보인다(`recovery.on_confirm`).
-    - 작업을 모두 마친 attempt(`on_confirm` `finish`: 완료 `succeeded`·`partial`, 결과 manifest 있음, 보고서 거절 없음)는 다시 실행하지 않는다. run은 `finalizing`으로 가고(이벤트 페이로드 `ends_with: results`), 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝난다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 아직이면 게시기가 게시하면서 끝낸다. 보관된 프로젝트도 같다. 응답의 `retry`는 `finished`다.
+  - `POST /runs/{id}/recover` 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 푼다. API 본문은 `{"cleanup_confirmed": true}`이고 프로젝트 실행 권한이 필요하다. 이벤트는 `attempt.cleanup_confirmed`(사유 `operator_confirmed`), 감사는 `run.recovery_confirmed`다.
+  - 그다음 run이 하는 일은 attempt에 따라 다르다. run 화면과 `codeye run status`가 확인 전에 `recovery.on_confirm`으로 미리 보인다.
+    - 작업을 모두 마친 attempt는 다시 실행하지 않는다(`on_confirm` `finish`). 조건은 완료 `succeeded`·`partial`, 결과 manifest 있음, 보고서 거절 없음이다. run은 `finalizing`으로 가고 이벤트 페이로드는 `ends_with: results`다. 보고서가 이미 게시됐으면 같은 트랜잭션에서 그 보고서의 상태로 끝난다(이벤트 `run.status`, 사유 `report_published_before_cleanup_confirmed`). 게시 전이면 게시기가 게시하면서 끝낸다. 보관된 프로젝트도 같다. 응답의 `retry`는 `finished`다.
     - 그 밖의 attempt(lease 만료, 결과 manifest 없음, `failed`·`cancelled` 완료, 보고서 거절, 이 열이 생기기 전의 attempt)는 run을 `failed`로 바꾸고 [다시 시도](API.md#다시-시도) 규칙으로 다시 넣는다(`on_confirm` `retry`).
   - 확인 없이 시간이 지났다는 이유로 정리를 깨끗하다고 보지 않는다(A48).
   - 확인하기 전에 노드에서 그 run의 프로세스(워커 `codeye worker`와 그 자식)가 없는지 본다.
@@ -763,14 +768,25 @@ claim 응답의 job:
 
 ### 운영자 복구 확인을 노드가 알게 하는 길
 
-운영자의 복구 확인(`codeye run recover`, `POST /runs/{id}/recover`)은 controller의 attempt를 닫지만, 그 attempt를 돌린 노드의 journal은 정리가 확인되지 않은 채 끝난 attempt를 계속 `awaiting_operator`로 보호한다([운영](OPERATIONS.md#보존-정리)). 그 보호를 끝내는 길은 새 엔드포인트가 아니라 노드 heartbeat의 필드 둘이다(A110). 확인은 run을 풀고 끝내거나 다시 넣는 일이고, 노드의 보호를 끝내는 일은 따로다. 노드가 스스로 확인한 것만 자동으로 닫고, 확인할 수 없는 것은 노드의 로컬 셸에서 하는 운영자의 명시적 행위로만 닫는다.
+운영자의 복구 확인(`codeye run recover`, `POST /runs/{id}/recover`)은 controller의 attempt를 닫는다.
+
+- 그러나 그 attempt를 돌린 노드의 journal은 정리가 확인되지 않은 채 끝난 attempt를 계속 `awaiting_operator`로 보호한다([운영](OPERATIONS.md#보존-정리)).
+- 그 보호를 끝내는 길은 새 엔드포인트가 아니라 노드 heartbeat의 필드 둘이다(A110).
+- 확인은 run을 풀고 끝내거나 다시 넣는 일이고, 노드의 보호를 끝내는 일은 따로다.
+- 노드가 스스로 확인한 것만 자동으로 닫고, 확인할 수 없는 것은 노드의 로컬 셸에서 하는 운영자의 명시적 행위로만 닫는다.
 
 1. **기록.** `ConfirmRecovery`가 attempt를 `released`·`confirmed`로 옮기는 같은 트랜잭션에서 `attempt_operator_recoveries` 행 하나를 쓴다. 행은 attempt를 돌린 노드·worker·lease epoch(fencing 값)와 확인 시각을 적고, `node_state`는 `pending`이다. 이 표의 값은 노드가 보고한 상태이고 `attempts.cleanup_state`는 바꾸지 않는다. 프로젝트를 지우는 작업은 이 표의 행도 지운다.
 2. **제안.** 노드 heartbeat 응답의 `operator_recoveries`(attempt·node·worker·lease epoch·확인 시각, 한 응답에 최대 100개, 오래된 것부터)가 그 노드의 확인을 담는다. 노드가 답할 때까지 매 응답에 오므로 오프라인이던 노드는 돌아오는 첫 heartbeat에서 받는다. `acknowledged`·`rejected`로 답한 것은 다시 오지 않고, `recovery_processes_alive`·`unverifiable`로 답한 것은 1분 뒤 다시 온다. 그래서 목록은 기록의 길이가 아니라 아직 닫히지 않은 확인의 수만큼 자란다.
 3. **노드의 확인.** 노드는 다음을 모두 확인한 뒤에만 스스로 journal에 `operator_confirmed` 기록을 남긴다. 하나라도 어긋나면 아무것도 쓰지 않는다.
    - 제안의 node가 자기 신원이고, attempt가 자기 journal에 있고, journal의 worker와 lease epoch가 제안과 같다(`node_mismatch`·`unknown_attempt`·`worker_mismatch`·`epoch_mismatch`로 `rejected`. 최종이다). 제안은 인증된 heartbeat 응답으로만 온다.
    - attempt가 끝났다. 아직 끝나지 않았으면 `unverifiable`(`attempt_not_finished`)이고 다시 온다. 만료된 lease로 `recovery_required`가 된 뒤에도 노드가 그 attempt를 실행 중일 수 있기 때문이다.
-   - journal이 기록한 프로세스가 모두 사라졌고 그 process group에 남은 구성원이 없다. 대상은 attempt의 작업 프로세스(pid와 시작 시각)와, 종료 기록이 없는 그 attempt의 **worker 프로세스**(worker는 작업 사본에 쓸 수 있고 작업 프로세스는 worker와 다른 group이다)다. 하나라도 살아 있으면 닫지 않고 `recovery_processes_alive`와 수를 답하며 보호는 그대로다. pid가 같지만 시작 시각이 다르면(재사용) 그 프로세스는 이 attempt의 것이 아니다. group leader가 재사용되었으면 원래 group은 비어 있다(커널은 group이 남은 번호를 재사용하지 않는다). 프로세스 정보를 읽을 수 없으면 `unverifiable`이다. 이 경로는 프로세스에 신호를 보내지 않는다.
+   - journal이 기록한 프로세스가 모두 사라졌고 그 process group에 남은 구성원이 없다.
+     - 대상은 attempt의 작업 프로세스(pid와 시작 시각)와, 종료 기록이 없는 그 attempt의 **worker 프로세스**다. worker는 작업 사본에 쓸 수 있고 작업 프로세스는 worker와 다른 group이다.
+     - 하나라도 살아 있으면 닫지 않고 `recovery_processes_alive`와 수를 답하며 보호는 그대로다.
+     - pid가 같지만 시작 시각이 다르면 재사용된 것이라 그 프로세스는 이 attempt의 것이 아니다.
+     - group leader가 재사용되었으면 원래 group은 비어 있다. 커널은 group이 남은 번호를 재사용하지 않는다.
+     - 프로세스 정보를 읽을 수 없으면 `unverifiable`이다.
+     - 이 경로는 프로세스에 신호를 보내지 않는다.
    - 기록되지 않은 것이 없다.
    - 다음은 노드가 확인할 수 없는 경우이고 `unverifiable`과 코드로 답하며 닫지 않는다(보호가 남는다).
      - `process_identity_missing`(식별 정보 없이 시작한 작업이 있거나, 확인된 작업은 있으나 그 worker의 기록이 없음. reconcile이 "식별되지 않은 자식이 있을 수 있다"고 보는 경우와 같다)
@@ -785,7 +801,7 @@ claim 응답의 job:
    - `codeye cleanup --close-recovered-attempt ATTEMPT_ID`는 노드의 응답과 같게 거부하며 코드와 손으로 볼 것을 말한다(작업 사본 경로는 그 노드의 터미널에만 나온다).
    - `--operator-checked`를 더하면 운영자가 손으로 확인했다고 단언한 것으로 journal에 기록하고 `verification`을 `operator_asserted`로 남긴다(노드가 검증하지 않았다는 뜻이다).
    - 이때도 기록된 프로세스가 살아 있으면 닫지 않는다.
-   - 관리자는 run API(`GET /runs/{id}`의 `operator_recoveries`)와 보존 정리 개요(`codeye status`, `GET /admin/retention`), 운영자는 `codeye run status`에서 어느 attempt가 어떤 코드로 멈춰 있는지 보고 그 노드에서 이 명령을 하게 한다(웹의 실행 화면도 이 목록을 보이고 노드 이름은 관리자에게만 보인다).
+   - 어느 attempt가 어떤 코드로 멈춰 있는지는 관리자가 run API(`GET /runs/{id}`의 `operator_recoveries`)와 보존 정리 개요(`codeye status`, `GET /admin/retention`)에서 본다. 운영자는 `codeye run status`에서 본다. 그리고 그 노드에서 이 명령을 하게 한다. 웹의 실행 화면도 이 목록을 보이고 노드 이름은 관리자에게만 보인다.
    - 구성원이 이 단언을 강제하는 API 경로는 없다.
 5. **journal.** `operator_confirmed` 기록은 한 줄 fsync 추가이고 시각을 담는다.
    - 그 attempt의 cleanup 상태가 `operator_confirmed`(노드 자신의 `confirmed`와 다른 값이라 누가 확인했는지 구분된다)가 되고 보호가 끝난다.
@@ -797,12 +813,18 @@ claim 응답의 job:
    - 정리를 기다리는 attempt는 압축 뒤에도 프로세스 기록과 worker 기록, 끝나지 않은 소스 받기와 잘림 표시를 유지한다.
    - 그래야 확인 시점의 검사가 대상을 잃지 않는다.
 6. **답.** 노드는 결과를 다음 heartbeat 요청의 `operator_recovery_results`에 싣는다(메모리에만 두고 요청이 성공하면 버린다. 잃어도 controller가 다시 제안하고 노드는 journal에서 같은 답을 만든다). controller는 답을 그 노드의 행에만 기록한다. 다른 노드의 답, 이미 `acknowledged`·`rejected`인 행의 답, 형식이 틀린 답은 반영하지 않는다(형식 오류는 422).
-7. **끝은 보호의 끝뿐이고, 지우는 데는 한 주기를 더 기다린다.** 닫아도 아무것도 지우지 않는다. 작업 사본(`ws-<attempt>`)과, 더 기다리는 attempt가 없으면 digest 없는 snapshot 사본·은퇴한 디렉터리는 보통 규칙(나이, `apply`)으로만 지워진다. 그 나이는 디렉터리의 가장 최근 수정 시각과 journal에 기록된 확인 시각 가운데 **더 늦은 것**부터 센다. 한 달 된 사본도 확인한 지 몇 분 만에 지워지지 않고 `retention.older_than` 한 주기를 받는다. 그 사이에는 `<종류>_kept_grace`로 센다. `report` 방식과 `codeye cleanup` 목록은 한 주기가 지난 뒤의 것을 `operator_confirmed`로 풀린 지울 수 있는 것으로 센다.
+7. **끝은 보호의 끝뿐이고, 지우는 데는 한 주기를 더 기다린다.** 닫아도 아무것도 지우지 않는다.
+   - 작업 사본(`ws-<attempt>`)과, 더 기다리는 attempt가 없으면 digest 없는 snapshot 사본·은퇴한 디렉터리는 보통 규칙(나이, `apply`)으로만 지워진다.
+   - 그 나이는 디렉터리의 가장 최근 수정 시각과 journal에 기록된 확인 시각 가운데 **더 늦은 것**부터 센다. 한 달 된 사본도 확인한 지 몇 분 만에 지워지지 않고 `retention.older_than` 한 주기를 받는다. 그 사이에는 `<종류>_kept_grace`로 센다.
+   - `report` 방식과 `codeye cleanup` 목록은 한 주기가 지난 뒤의 것을 `operator_confirmed`로 풀린 지울 수 있는 것으로 센다.
 
 **버전 차이.** 새 필드는 모두 선택이다. 이전 에이전트는 응답의 `operator_recoveries`를 읽지 않고(`Client.do`가 `json.Unmarshal`로 모르는 필드를 무시한다) 이전처럼 보호를 유지한다. 새 에이전트는 제안이 온 뒤에만 `operator_recovery_results`를 보내므로 이전 controller(제안하지 않음)에는 보내지 않는다. 이전 controller와 새 에이전트는 이전처럼 동작한다.
 
 **한계.**
-- 운영자의 확인은 프로세스가 없다는 증거가 아니다. 노드의 검사는 journal이 기록한 프로세스만 본다. 기록에 없는 프로세스, 다른 process group으로 빠져나간 후손은 보지 못한다. 재부팅 뒤 같은 번호의 다른 group이 있으면 `recovery_processes_alive`로 남을 수 있다(`--operator-checked`도 살아 있는 기록 프로세스를 넘지 못한다). 에이전트 로그의 `operator_recovery_processes_alive`가 pid/pgid를 남기고, 그때는 그 프로세스가 이 attempt의 것이 아닌지 보고 아니라면 [운영](OPERATIONS.md#운영자-복구-확인)대로 사본을 손으로 지운다(보호가 풀리지 않으므로 `codeye cleanup`은 그 사본을 남긴다).
+- 운영자의 확인은 프로세스가 없다는 증거가 아니다. 노드의 검사는 journal이 기록한 프로세스만 본다. 기록에 없는 프로세스, 다른 process group으로 빠져나간 후손은 보지 못한다.
+- 재부팅 뒤 같은 번호의 다른 group이 있으면 `recovery_processes_alive`로 남을 수 있다. `--operator-checked`도 살아 있는 기록 프로세스를 넘지 못한다.
+  - 에이전트 로그의 `operator_recovery_processes_alive`가 pid/pgid를 남긴다. 그때는 그 프로세스가 이 attempt의 것이 아닌지 보고, 아니라면 [운영](OPERATIONS.md#운영자-복구-확인)대로 사본을 손으로 지운다.
+  - 보호가 풀리지 않으므로 `codeye cleanup`은 그 사본을 남긴다.
 - 노드가 철회되었거나 에이전트가 교체되어 이전 상태가 `agent.retired-*`로 옮겨졌으면 그 journal은 메시지를 받을 수 없다. 운영자가 `codeye cleanup --close-recovered-attempt ATTEMPT_ID [--operator-checked]`로 같은 검사를 하고 그 디렉터리의 journal에 같은 기록을 남긴다(controller의 확인 기록과 대조하며, 에이전트 상태 lock을 확인하고 쓰는 동안 쥐고 있어 에이전트가 실행 중이거나 그 사이 시작할 수 없다). 철회된 노드의 재시작이 쓴 정리 보고는 영영 확인받지 못하므로, 운영자가 닫은 attempt의 보고는 은퇴한 디렉터리를 붙잡지 않는다.
 - 프로젝트 구성원도 `POST /runs/{id}/recover`로 run을 풀 수 있다(프로젝트 실행 권한). 그 경로가 노드에 가져오는 것은 스스로 검증된 attempt의 보호 종료뿐이고, 검증되지 않는 경우를 닫는 길은 노드에 대한 로컬 접근을 가진 운영자에게만 있다.
 
@@ -933,10 +955,6 @@ codeye serve --reconcile-interval 5s
 - `over_target_draining`은 실제 busy 수가 상한을 넘는 동안 유지한다.
 - 자동 모드 에이전트는 최초 한 번 워커 handshake로 실제 handler를 확인한 뒤 그 프로세스를 종료한다. 이후 시작 명령을 받으면 새 워커를 만들고 검증된 능력을 heartbeat에 보고한다.
 
-### 검증 범위
-
-실프로세스 시험은 Linux 한 호스트의 복수 에이전트에서 수행한다. 별도 물리 호스트 사이의 네트워크 분할, 노드 디스크 손실, Windows 전체 자동 증감 운영은 검증하지 않았다. 단일 머신 성공을 분산 복구 완료로 보지 않는다. 한 호스트에서 확인한 것은 다음 절에 있다.
-
 ## 여러 노드에서 확인한 것
 
 - `scripts/test_postgres.py --multinode`(`scripts/multinode_smoke.py`)가 한 WSL2 호스트(Linux 6.18, PostgreSQL 17.10)에서 실제 `codeye serve`와 노드 신원 8개(각자 상태 디렉터리·도구·source root)를 띄워 확인한다.
@@ -956,9 +974,8 @@ codeye serve --reconcile-interval 5s
 | 에이전트 갱신 | drain → 종료 → `-trimpath`로 다시 빌드한 바이너리(hash 다름)를 같은 상태 디렉터리로 시작. node ID·비밀값 같음, 등록 감사 없음, protocol `0.1`, 대기 run을 받아 끝낸다 | 다시 빌드 7.5초, 시작 → run 끝 5.2초 |
 
 - 전체 smoke는 이 호스트에서 약 2분이다(빌드 포함, `--smokes-only`).
-- 시각은 측정값이며 보장값이 아니다. 노드 stale(20초)과 lease(30초)·sweep(5초)·에이전트 여유(10초)가 결정한다.
-- **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않고 시험하지 않는다(A51).
-- 실제 환경에서만 검증할 수 있는 것은 [로드맵](ROADMAP.md#실제-환경에서만-검증할-수-있는-것)에 있다.
+- 시각은 측정값이며 보장값이 아니다. 노드 stale 20초, lease 30초, sweep 5초, 에이전트 여유 10초가 결정한다.
+- **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않는다(A51).
 
 ## 예약
 
@@ -999,7 +1016,7 @@ codeye serve --reconcile-interval 5s
 
 ### 놓친 예약
 
-- `latest_once`(기본): controller가 멈춘 사이 지난 occurrence 중 최신 하나만 평가한다. 이전 구간은 그 occurrence의 `missed_from`(첫 놓친 시각)으로만 남긴다. 1년 정지 뒤에도 행은 하나다(무제한 catch-up 없음).
+- 기본은 `latest_once`다. controller가 멈춘 사이 지난 occurrence 중 최신 하나만 평가한다. 이전 구간은 그 occurrence의 `missed_from`에 첫 놓친 시각으로만 남긴다. 1년 정지 뒤에도 행은 하나다. 무제한 catch-up은 없다.
 - `skip`: 그 최신 occurrence도 예정 시각보다 2분 넘게 늦게 발견되면 `skipped(misfire)`다.
 - 탐색은 정해진 창(1시간, 26시간, 32일, 367일, 9년)에서 최신 시각을 찾는다. 정지 기간에 비례해 계산하지 않는다.
 
@@ -1010,7 +1027,11 @@ codeye serve --reconcile-interval 5s
 - 시각은 DB의 `clock_timestamp()`다. controller 시계가 어긋나도 판단이 바뀌지 않는다.
 - 예약마다 짧은 트랜잭션에서 프로젝트 행, 예약 행 순서로 `FOR UPDATE`(API와 같은 순서)한 뒤 `next_at`을 다시 확인한다. 두 번째 controller는 기다린 뒤 이미 처리된 예약을 본다.
 - occurrence 키 `(schedule_id, scheduled_for)`는 기본 키이고 삽입은 `ON CONFLICT DO NOTHING`이다. run은 `(schedule_id, scheduled_for)`로 occurrence를 참조하며 그 쌍은 유일하다.
-- 실행 요청은 수동 요청과 같은 enqueue 경로를 쓴다. 요청자는 예약의 actor(마지막으로 정의를 바꾼 manager)이며 occurrence마다 권한을 다시 검사한다. 권한이 없으면 `skipped(actor_forbidden)`, 비활성 사용자는 `skipped(actor_disabled)`, 삭제된 프로젝트는 `skipped(project_deleted)`, 보관한 프로젝트는 `skipped(project_archived)`다(예약 정의는 그대로 두고 보관을 풀면 다음 occurrence부터 다시 실행한다. 보관 중에는 예약을 새로 만들거나 켤 수 없다).
+- 실행 요청은 수동 요청과 같은 enqueue 경로를 쓴다. 요청자는 예약의 actor(마지막으로 정의를 바꾼 manager)이며 occurrence마다 권한을 다시 검사한다.
+  - 권한이 없으면 `skipped(actor_forbidden)`다.
+  - 비활성 사용자는 `skipped(actor_disabled)`다.
+  - 삭제된 프로젝트는 `skipped(project_deleted)`다.
+  - 보관한 프로젝트는 `skipped(project_archived)`다. 예약 정의는 그대로 두고 보관을 풀면 다음 occurrence부터 다시 실행한다. 보관 중에는 예약을 새로 만들거나 켤 수 없다.
 - 멱등성 키는 `schedule <id> <unix 초>`다.
 - 예약을 삭제(소프트 삭제)하면 대기 occurrence는 `cancelled(schedule_deleted)`가 된다.
 - `run.queued` 이벤트와 `GET /runs/{id}`의 `trigger`가 출처(`manual` 또는 `schedule`+`schedule_id`+`scheduled_for`)를 보여 준다.
@@ -1019,7 +1040,7 @@ codeye serve --reconcile-interval 5s
 
 예약 실행의 소스·도구·설정이 그 예약의 직전 분석과 같으면 분석하지 않고 `skipped`로 끝낸다. 직전 분석의 보고서가 그대로 이 입력의 보고서다. 결정 기록은 A97이다. 코드: [`skip_unchanged.go`](../internal/storage/postgres/skip_unchanged.go), [`inputs.go`](../internal/worker/run/inputs.go), [`worker_inputs.go`](../cmd/codeye/worker_inputs.go).
 
-- **언제 정하나.** 브랜치 SHA·소스 내용·도구는 워커가 소스를 확보해야 안다. 그래서 occurrence는 지금처럼 `enqueued`이고 run도 대기열을 거친다. 워커가 소스를 확보한 뒤, 스냅샷을 고정하기 전에 `inputs_identified`를 보내면 controller가 run 잠금과 lease 확인 아래에서 한 번 정한다. 결정은 attempt 행(`inputs_*` 열, 한 번 쓰면 바꿀 수 없음)과 이벤트 응답에 저장되어 응답을 잃거나 서비스가 다시 시작해도 같은 답이 돌아온다.
+- **언제 정하나.** 브랜치 SHA·소스 내용·도구는 워커가 소스를 확보해야 안다. 그래서 occurrence는 `enqueued`로 기록되고 run도 대기열을 거친다. 워커가 소스를 확보한 뒤, 스냅샷을 고정하기 전에 `inputs_identified`를 보내면 controller가 run 잠금과 lease 확인 아래에서 한 번 정한다. 결정은 attempt 행(`inputs_*` 열, 한 번 쓰면 바꿀 수 없음)과 이벤트 응답에 저장되어 응답을 잃거나 서비스가 다시 시작해도 같은 답이 돌아온다.
 - **비교 키.** `inputs_digest`는 다음의 SHA-256이다.
   - 워커가 보낸 소스 내용 digest(스냅샷 manifest에서 시각을 뺀 canonical JSON, 파일 경로·크기·내용 hash·Git SHA)
   - 워커가 보낸 분석 환경 digest
@@ -1089,8 +1110,11 @@ codeye serve --reconcile-interval 5s
     - 그 보고서가 `schedule_skip_max_age_hours`(기본 168시간)보다 오래되지 않았다.
     - 그 보고서를 만든 attempt의 `inputs_digest`가 이 run의 키와 같다.
       - 입력을 기록하기 전에 분석한 run은 키가 없으므로 같지 않다.
-- **생략하지 않는 run.** 수동 실행(웹의 "새로 분석", CLI), 다시 시도, PR·webhook 실행, 두 번째 이후 attempt, 고정 스냅샷으로 다시 실행하는 run은 묻지 않고 분석한다. 생략된 run을 다시 시도하면 새 수동 run이 생겨 분석한다(강제 실행 경로). 워커가 사실 하나라도 구하지 못하면(환경 확인 실패, digest 계산 실패, Go 모듈의 `go.sum`을 읽지 못함) 이벤트를 보내지 않고 분석하며 워커 로그 `inputs_unidentified`를 남긴다. Go 모듈 사실을 읽지 못한 경우에는 그 원인 코드도 남긴다. 모르는 것은 바뀐 것으로 본다.
-- **켜고 끄기.** 서비스 설정 `schedule_skip_unchanged`(기본 켬)와 `schedule_skip_max_age_hours`(1..8760, 기본 168)는 관리자가 바꾼다. 예약마다 `skip_unchanged`(`true`·`false`·`null`)를 두며 `null`이면 서비스 설정을 따른다. 예약 응답의 `skips_unchanged`가 지금 적용되는 값이다.
+- **생략하지 않는 run.** 다음 run은 묻지 않고 분석한다. 수동 실행(웹의 "새로 분석", CLI), 다시 시도, PR·webhook 실행, 두 번째 이후 attempt, 고정 스냅샷으로 다시 실행하는 run이다.
+  - 생략된 run을 다시 시도하면 새 수동 run이 생겨 분석한다. 이것이 강제 실행 경로다.
+  - 워커가 사실 하나라도 구하지 못하면 이벤트를 보내지 않고 분석하며 워커 로그 `inputs_unidentified`를 남긴다. 환경 확인 실패, digest 계산 실패, Go 모듈의 `go.sum`을 읽지 못함이 그런 경우다. Go 모듈 사실을 읽지 못한 경우에는 그 원인 코드도 남긴다.
+  - 모르는 것은 바뀐 것으로 본다.
+- **켜고 끄기.** 관리자가 서비스 설정 `schedule_skip_unchanged`와 `schedule_skip_max_age_hours`를 바꾼다. `schedule_skip_unchanged`는 기본 켬이고, `schedule_skip_max_age_hours`는 1..8760이고 기본 168이다. 예약마다 `skip_unchanged`를 `true`·`false`·`null`로 두며 `null`이면 서비스 설정을 따른다. 예약 응답의 `skips_unchanged`가 지금 적용되는 값이다.
 - **기록과 표시.** 생략된 run은 `skipped` 종료 상태이고 snapshot·task·보고서가 없다.
   - 완료로 세지 않고 이전 보고서를 복사하지 않는다.
   - run 이벤트 `inputs.identified`(결정, 기준 또는 분석 이유)와 `attempt.finished`(`basis_run_id`)가 남는다.
@@ -1118,7 +1142,7 @@ codeye serve --reconcile-interval 5s
   - `dependency_unavailable`(의존성을 받았는데도 모듈이 없음, 기록된 오프라인 모듈 사실로 설명되지 않는 모듈 오류, 다른 언어 분석기의 의존성 없음)은 실패 task로 끝나므로 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다.
   - 받기를 끈 노드의 Go 프로젝트는 `go_modules_not_cached`로 끝나 생략될 수 있다(A112).
   - 다른 언어(Rust·TypeScript·ESLint)의 의존성 없음은 이렇게 구분하지 않으므로 생략하지 않는다.
-  - 허용 목록은 좁게 시작했으므로 다시 나오는 사유인데도 목록에 없어 생략하지 않는 경우가 있다.
+  - 허용 목록은 좁으므로 다시 나오는 사유인데도 목록에 없어 생략하지 않는 경우가 있다.
   - 이는 분석을 한 번 더 하는 쪽의 어긋남이다.
   - 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다.
   - 기본 최대 나이 7일이 이 차이를 한정한다.

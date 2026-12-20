@@ -445,13 +445,18 @@ class DirectModelRunTests(unittest.TestCase):
 
     def test_review_path_variable(self):
         # CODEYE_PILOT_REVIEW_PATH becomes the agents' --model-review-path through the function
-        # the relay mode uses; excerpt, the default, passes nothing; another value stops the run.
+        # the relay mode uses; auto, the default (also when unset), passes nothing; an explicit
+        # excerpt is passed on; another value stops the run.
         import quality_eval
         budget, timeout = self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "direct"})
         args = quality_eval.agent_setting_args(budget, timeout)
         self.assertEqual(args[args.index("--model-review-path") + 1], "direct")
         budget, timeout = self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "excerpt"})
-        self.assertNotIn("--model-review-path", quality_eval.agent_setting_args(budget, timeout))
+        args = quality_eval.agent_setting_args(budget, timeout)
+        self.assertEqual(args[args.index("--model-review-path") + 1], "excerpt")
+        for unset in ({}, {"CODEYE_PILOT_REVIEW_PATH": "auto"}):
+            budget, timeout = self.pilot.pilot_settings(unset)
+            self.assertNotIn("--model-review-path", quality_eval.agent_setting_args(budget, timeout))
         with self.assertRaises(SystemExit):
             self.pilot.pilot_settings({"CODEYE_PILOT_REVIEW_PATH": "sideways"})
 

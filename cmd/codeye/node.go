@@ -94,7 +94,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
 	modelMap := fs.Bool("model-repository-map", false, "")
 	modelSupplements := fs.Bool("model-review-supplements", false, "")
-	// The review path (docs/REVIEW.md#검토-경로): excerpt, direct or auto.
+	// The review path (docs/REVIEW.md#검토-경로): auto (the default), excerpt or direct.
 	modelReviewPath := fs.String("model-review-path", "", "")
 	// The direct path's recheck of static analysis results
 	// (docs/REVIEW.md#정적-분석-결과-다시-확인): on unless turned off.
@@ -429,7 +429,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
 		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: h.ModelReviewPath,
+		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: opencode.NormalReviewPath(h.ModelReviewPath),
 		RecheckStaticOff: h.ModelRecheckStaticOff, CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
@@ -439,8 +439,10 @@ func checkHelloOptions(h *workerproto.Hello) error {
 	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
 		return fmt.Errorf("hello model_review_options: %w", err)
 	}
-	if h.ModelReviewPath == opencode.ReviewPathExcerpt || !opencode.ValidReviewPath(h.ModelReviewPath) {
-		return fmt.Errorf("hello model_review_path: %q is not direct or auto", h.ModelReviewPath)
+	// An explicit "auto" (a supervisor that wrote the setting before auto
+	// was the default) reads as the empty form (workerModel normalises it).
+	if !opencode.ValidReviewPath(h.ModelReviewPath) {
+		return fmt.Errorf("hello model_review_path: %q is not auto, excerpt or direct", h.ModelReviewPath)
 	}
 	return nil
 }

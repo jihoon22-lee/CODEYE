@@ -13,7 +13,7 @@
 - 도구를 나열하지 않고 분석 관점의 빈틈을 채운다. 같은 검사기를 포함한 wrapper와 원본을 함께 실행하지 않는다.
 - 도구가 진단한 사실과 실제 결함 여부를 분리한다. 모든 도구 진단은 검토 전의 낮은 등급 관찰이다.
 - 모든 도구를 필수로 설치하지 않는다. 생태계마다 기준 분석기 하나만 판정 필수이고 나머지는 추가 깊이다.
-- 실제로 실행해 확인한 버전에 parser와 종료 코드 해석을 고정한다. 확인하지 않은 OS·버전의 호환성을 주장하지 않는다.
+- parser와 종료 코드 해석은 실제로 실행한 도구 버전에 고정한다. 그 범위 밖의 버전은 `version_tested=false`로 표시한다([확인한 도구 버전](#확인한-도구-버전)).
 - 기본 정적 규칙은 동작·오류·보안·성능 위험을 우선한다. Go의 서식 비교는 독립 작업이다. 모든 규칙 일괄 활성화를 기본으로 삼지 않는다.
 - 의존성 CVE 검사, 상용 분석 엔진, 자동 수정 적용은 하지 않는다. suggested fix는 개수만 센다.
 
@@ -108,12 +108,20 @@
 | `--pip-index-url URL` | Python 패키지 index(`--index-url`). 비우면 설치 도구 기본값(PyPI). 인증정보가 든 URL은 거부 | `deps.python` |
 | `--maven-repository-url URL` | Java 의존성의 POM과 JAR를 받을 Maven 저장소. 인증정보 없는 http(s) URL만. 비우면 Maven Central(`https://repo.maven.apache.org/maven2`)([Java 의존성 받기](#java-의존성-받기)) | `deps.java` |
 
-- 도구 플래그는 분석기 카탈로그에서 자동으로 만든다(`builtin.ToolFlags()`, `builtin.ToolchainFlags()`). 플래그 이름은 Descriptor의 `Tool`이고 `--eslint` 하나가 두 분석기에 쓰인다.
+- 도구 플래그는 분석기 카탈로그의 `builtin.ToolFlags()`와 `builtin.ToolchainFlags()`가 만든다.
+- 플래그 이름은 Descriptor의 `Tool`이다. `--eslint` 하나가 두 분석기에 쓰인다.
 - 모든 경로는 절대 경로다. PATH를 검색하지 않고, 내려받지 않으며, 다른 위치로 대체하지 않는다. 셸·`.cmd` shim은 받지 않는다.
 - `--mypy`와 `--pyright`를 함께 주면서 `--python-both-type-checkers`가 없거나, 이 플래그만 있고 두 경로가 다 없으면 agent는 사용법 오류(exit 2)로 시작하지 않는다.
-- agent는 값을 worker hello로 넘긴다. `go_executable`, `go_mod_cache`, `tool_path`, `analyzer_tools`(도구 이름 → 경로, 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어감), 그리고 스위치가 켜졌을 때만 `dependencies`(캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`, `maven_repository_url`)다. 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
+- agent는 다음 값을 worker hello로 넘긴다.
+  - `go_executable`, `go_mod_cache`, `tool_path`.
+  - `analyzer_tools`: 도구 이름 → 경로. 공유 toolchain은 예약 이름 `node`로 같은 맵에 들어간다.
+  - `dependencies`: 스위치가 켜졌을 때만 넘긴다. 캐시 root, 예산, Go 받기 설정, 받는 도구 경로 `package_managers`, `pip_index_url`, `maven_repository_url`이 들어 있다.
+- 이 빌드가 모르는 도구 이름은 `unknown_tool`로 보고하고 실행하지 않는다.
 
-- 서비스 설정 파일(`config.json`)에서는 `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.tools`(도구 플래그 이름 → 절대 경로, `node` 포함), `agent.python_both_type_checkers`, `agent.dependencies`(`enabled` 기본 켜짐, `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `maven_repository_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`)가 위 플래그가 된다.
+- 서비스 설정 파일(`config.json`)의 다음 키가 위 플래그가 된다.
+  - `agent.go`, `agent.go_mod_cache`, `agent.toolchain_path`, `agent.python_both_type_checkers`.
+  - `agent.tools`: 도구 플래그 이름 → 절대 경로. `node`도 들어간다.
+  - `agent.dependencies`: `enabled`(기본 켜짐), `cache_dir`, `go_proxy`, `go_sumdb`, `go_private`, `go_noproxy`, `go_nosumdb`, `npm_registry`, `pip_index_url`, `maven_repository_url`, `timeout_seconds`, `total_timeout_seconds`, `max_download_bytes`.
 - 패키지 관리자 `agent.tools.npm`·`pnpm`·`yarn`·`uv`·`python`은 같은 이름의 플래그다.
 - 저장소 코드 실행은 `codeye up`의 에이전트에서 프로젝트별 선택이다(관리자가 아닌 사람이 시작한 run은 관리자 스위치 안에서). `source_roots[].repository_code`는 쓰이지 않는다(결정 A40). [예시](../examples/config.json)
 - `agent.tools`에 모르는 이름이 있으면 설정 오류다.
@@ -124,7 +132,13 @@
 
 로컬 워커가 사용할 Python, JDK, Go, Cargo, Node.js는 관리 화면에서 지정할 수 있다. 실행 파일이나 설치 디렉터리를 저장하면 다음 분석에서 그 도구를 사용한다. 분석기 자체의 실행 파일은 기존 설정 키로 지정한다. [언어 도구 경로](GUIDE.md#언어-도구-경로)
 
-**찾는 대상.** go, git, node, java, OpenCode와 이 빌드의 분석기 도구 전부다(staticcheck, errcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser), 그리고 의존성을 받는 패키지 관리자 npm, pnpm, yarn, uv, python이다. 결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
+**찾는 대상.**
+
+- go, git, node, java, OpenCode.
+- 이 빌드의 분석기 도구 전부: staticcheck, errcheck, gitleaks, ruff, mypy, pyright, bandit, lizard, cppcheck, clang-tidy, gcc, eslint, tsc, jscpd, opengrep, cargo, clippy, pmd, spotbugs, import-linter, dependency-cruiser.
+- 의존성을 받는 패키지 관리자: npm, pnpm, yarn, uv, python.
+
+결과의 `name`은 에이전트 플래그 이름이며 `agent.tools.<name>`과 같다. go는 `agent.go`, git은 `agent.git`, OpenCode는 `agent.model.opencode`다.
 
 **찾는 위치.** 순서대로 사용자의 `PATH`, `~/.local/bin`, `~/go/bin`, `/usr/local/go/bin`과 시스템 디렉터리, `~/.opencode/bin`, CODEYE 도구 접두사 `~/.local/share/codeye-tools/{bin,cpp/bin,go/bin}`이다. 모양이 정해진 도구는 다음처럼 찾는다.
 
@@ -138,7 +152,12 @@
 | go | 실행 파일이 GOROOT의 `bin/go`여야 한다. |
 | uv, python | 실행 파일 `uv`와 `python3`(Windows `python`)을 같은 위치에서 찾는다. python은 3.8 이상이어야 하고 `python -I -m pip --version`이 pip을 보여야 한다. pip이 없는 interpreter는 uv를 찾았을 때만 쓴다(uv가 그 interpreter에 설치한다). 시험한 계열은 uv 0.12, Python 3.11 이상이다. |
 
-**검증.** 후보마다 에이전트가 시작할 때 하는 것과 같은 검증을 한다. 분석기를 만들고(모양 규칙) 버전 probe를 실행한다(`builtin.CheckTool`). 패키지 관리자는 분석기가 아니므로 받기 task가 실행하는 방식대로 검증한다(npm·pnpm·yarn은 node와 진입 스크립트, uv·python은 버전과 pip). 그래서 `found`인 도구는 에이전트가 받아들이는 도구다. git과 OpenCode는 `--version`만 실행한다. 한 도구의 후보가 여러 개면 버전이 시험한 계열(위 [확인한 도구 버전](#확인한-도구-버전))인 첫 후보를 쓰고, 없으면 쓸 수 있는 첫 후보를 쓴다.
+**검증.** 후보마다 에이전트가 시작할 때 하는 것과 같은 검증을 한다. 그래서 `found`인 도구는 에이전트가 받아들이는 도구다.
+
+- 분석기 도구: 분석기를 만들어 모양 규칙을 검사하고, `builtin.CheckTool`로 버전 probe를 실행한다.
+- 패키지 관리자: 받기 task가 실행하는 방식대로 검증한다. npm·pnpm·yarn은 node와 진입 스크립트, uv·python은 버전과 pip이다.
+- git과 OpenCode: `--version`만 실행한다.
+- 한 도구의 후보가 여러 개면 버전이 시험한 계열([확인한 도구 버전](#확인한-도구-버전))인 첫 후보를 쓴다. 그런 후보가 없으면 쓸 수 있는 첫 후보를 쓴다.
 
 | 상태 | 뜻 |
 |---|---|
@@ -152,12 +171,17 @@
 
 **함께 정하는 값.**
 
-- **Go 모듈 캐시.** 찾은 go의 `go env GOMODCACHE`(사용자의 실제 환경 기준)가 실제 디렉터리이면 `--go-mod-cache`로 넘긴다. go vet은 `GOPROXY=off`로 실행하므로 의존성이 있는 모듈은 이 캐시가 있어야 분석된다. 캐시는 저장 영역 상한의 `cache` 영역에 센다([운영](OPERATIONS.md#저장-영역과-상한)). 명시한 `agent.go_mod_cache`가 있으면 그것이 우선한다. 의존성 받기를 켜면 의존성은 이 캐시가 아니라 받기 캐시에서 읽고, 이 캐시는 받기의 첫 출처가 된다([Go 의존성 받기](#go-의존성-받기)).
+- **Go 모듈 캐시.** 찾은 go가 사용자의 실제 환경에서 내는 `go env GOMODCACHE`가 실제 디렉터리이면 `--go-mod-cache`로 넘긴다.
+  - go vet은 `GOPROXY=off`로 실행하므로 의존성이 있는 모듈은 이 캐시가 있어야 분석된다.
+  - 캐시는 저장 영역 상한의 `cache` 영역에 센다([운영](OPERATIONS.md#저장-영역과-상한)).
+  - 명시한 `agent.go_mod_cache`가 있으면 그것이 우선한다.
+  - 의존성 받기를 켜면 의존성은 받기 캐시에서 읽고, 이 캐시는 받기의 첫 출처가 된다([Go 의존성 받기](#go-의존성-받기)).
 - **Go 받기 설정.** 같은 go로 `go env -json GOPROXY GOSUMDB GOPRIVATE GONOPROXY GONOSUMDB`를 읽어 Go 기본값과 다른 값만 `tools.json`의 `go_settings`에 남기고, 설정 파일이 비워 둔 `agent.dependencies`의 Go 값을 채운다. 의존성 받기가 꺼져 있으면 채우지 않는다.
 - **npm 레지스트리.** 찾은 npm으로 사용자의 실제 환경에서 `npm config get registry`를 읽어, npm 기본값과 다르고 인증정보가 없으면 `tools.json`의 `npm_registry`에 남기고 설정 파일이 비워 둔 `agent.dependencies.npm_registry`를 채운다. 인증정보가 든 값은 버린다(공개 레지스트리로 받는다).
 - **설정 probe는 홈에 쓰지 않는다.** 위 세 probe는 사용자의 설정을 읽어야 하므로 사용자 환경으로 실행하지만, 쓰는 위치는 탐색의 임시 probe 디렉터리로 옮기고 끝나면 지운다.
-  - npm은 명령마다 `~/.npm/_logs`에 debug log를, 캐시에 파일을 쓰고, go 명령은 `go env`에서도 사용자 설정 디렉터리에 telemetry counter를 쓴다(실측).
-  - 그래서 npm probe는 `HOME`·캐시(`npm_config_cache`)·로그 디렉터리를 probe 디렉터리에 두고 로그 파일을 끄며(`npm_config_logs_max=0`) 사용자 설정 파일은 `npm_config_userconfig`(사용자가 정했으면 그 값, 아니면 `~/.npmrc`)로 그대로 읽는다.
+  - npm은 명령마다 `~/.npm/_logs`에 debug log를, 캐시에 파일을 쓰고, go 명령은 `go env`에서도 사용자 설정 디렉터리에 telemetry counter를 쓴다.
+  - 그래서 npm probe는 `HOME`, 캐시(`npm_config_cache`), 로그 디렉터리를 probe 디렉터리에 두고 `npm_config_logs_max=0`으로 로그 파일을 끈다.
+  - 사용자 설정 파일은 `npm_config_userconfig`로 그대로 읽는다. 사용자가 정한 값이 있으면 그 값, 없으면 `~/.npmrc`다.
   - go probe는 `HOME`을 그대로 두고(기본 GOPATH·모듈 캐시가 그 아래다) `XDG_CONFIG_HOME`을 telemetry를 끈 probe 디렉터리로, `GOENV`를 사용자의 go env 파일(사용자가 정했으면 그 값)로 준다.
   - darwin·Windows는 go가 `XDG_CONFIG_HOME`을 읽지 않으므로 go probe의 환경은 바꾸지 않는다(TC-319).
 - **Python 타입 검사기.** 결과 도구 집합에 mypy와 pyright가 모두 있으면 `--python-both-type-checkers`를 함께 준다([타입 검사기 선택](#타입-검사기-선택)). 하나만 있으면 주지 않는다. 에이전트의 검사는 그대로이며(둘 다 있으면서 플래그가 없거나 그 반대면 사용법 오류), `codeye up`은 값을 정할 때 그 규칙을 맞춘다.
@@ -183,7 +207,7 @@
 
 ### 확인한 도구 버전
 
-실제 도구 실행은 Linux x86-64에서만 확인했다. Windows는 단위 시험과 캡처 재생 시험만, macOS는 실행하지 않았다. CI에는 Go toolchain에 든 go vet·gofmt 밖의 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
+아래 버전은 Linux x86-64에서 실제로 실행한 도구다. CI에는 Go toolchain에 든 go vet·gofmt 밖의 분석 도구가 없으며, 캡처한 실제 출력을 재생하는 시험이 같은 판정 경로를 검사한다([시험](TESTING.md)).
 
 | 도구 | 확인한 버전 | `version_tested=true`인 범위 |
 |---|---|---|
@@ -215,7 +239,12 @@
 
 ### 실제 도구 시험과 출력 캡처
 
-실제 도구 시험(`TestReal*`)은 도구 경로 변수가 있을 때만 실행하고 없으면 건너뛴다. 같은 실행에 캡처 변수를 주면 고정 버전의 stdout·stderr·종료 코드(Rust는 dep-info도)를 패키지의 `testdata/`에 다시 쓰고, CI의 재생 시험(`TestReplay*`)이 그 바이트로 같은 판정 경로를 검사한다. 덤프 변수는 `examples/observations-*.json`을 만든 envelope를 꺼낸다. **fixture나 parser가 바라는 도구 버전을 바꾸면 다시 캡처한다.** 캡처는 노드 경로를 표지(`@MODULE@`, `@HOME@`, `$HOME`, `$SCRATCH`, `$TOOLCHAIN`)로 바꿔 저장하고, 노드 경로나 생성 비밀값이 든 출력은 쓰지 않는다. 변수 이름은 코드의 식별자 그대로다.
+- 실제 도구 시험(`TestReal*`)은 도구 경로 변수가 있을 때만 실행하고 없으면 건너뛴다.
+- 같은 실행에 캡처 변수를 주면 고정 버전의 stdout·stderr·종료 코드를 패키지의 `testdata/`에 다시 쓴다. Rust는 dep-info도 쓴다. CI의 재생 시험(`TestReplay*`)이 그 바이트로 같은 판정 경로를 검사한다.
+- 덤프 변수는 `examples/observations-*.json`을 만든 envelope를 꺼낸다.
+- **fixture나 parser가 바라는 도구 버전을 바꾸면 다시 캡처한다.**
+- 캡처는 노드 경로를 표지 `@MODULE@`, `@HOME@`, `$HOME`, `$SCRATCH`, `$TOOLCHAIN`으로 바꿔 저장한다. 노드 경로나 생성 비밀값이 든 출력은 쓰지 않는다.
+- 변수 이름은 코드의 식별자 그대로다.
 
 | 대상 | 도구 경로 변수 | 캡처·덤프 변수 | 시험 선택 |
 |---|---|---|---|
@@ -243,7 +272,8 @@
 - 한 attempt의 작업은 작업 사본 하나를 함께 쓴다.
   - 혼자 실행하는 작업은 차례로 쓰고, 읽기 전용 분석기는 함께 읽는다([동시 실행 등급](#동시-실행-등급)).
   - 워커는 혼자 실행한 작업이 끝날 때마다, 읽기 전용 분석기가 이어진 구간은 구간이 끝난 뒤 사본을 스냅샷 내용으로 되돌린다.
-    - 바뀐 manifest 파일(크기·수정 시각·권한, Linux에서는 inode·ctime이 다르면 내용 hash로 확인)은 스냅샷에서 다시 쓰고, manifest에 없는 파일·디렉터리는 지운다.
+    - 바뀐 manifest 파일은 스냅샷에서 다시 쓴다. 크기·수정 시각·권한이 다르거나 Linux에서 inode·ctime이 다르면 내용 hash로 바뀌었는지 가린다.
+    - manifest에 없는 파일·디렉터리는 지운다.
     - manifest에 없는 데이터 이름(숨김 이름·`node_modules`·`vendor`·`testdata`, 분석기가 소스로 보지 않는 이름)은 남기고 그 안을 읽지 않는다. 준비한 의존성이 그곳에 있다.
   - 그 작업의 결과에는 `workspace_restored_after_task`·`workspace_leftovers_removed`가 남는다.
   - 공유 구간 뒤에는 바꾼 작업을 가릴 수 없으므로 구간의 작업 모두에 `workspace_changed_in_shared_span`이 남는다.
@@ -251,12 +281,17 @@
   - 그래서 한 작업이 남긴 파일(build script가 고쳐 쓴 소스, 생성물)이 뒤 작업의 `workspace_drift`가 되지 않는다. 자기 실행 중에 사본을 바꾼 작업은 여전히 `workspace_drift`로 실패한다.
 - 저장소에서 온 위치 인자는 옵션으로 읽히지 않게 한다. `--` 뒤에 두거나, `./` 접두를 붙이거나, 절대 경로로 바꾸거나, scratch 목록 파일로만 넘긴다.
 - 작업 사본 절대 경로는 executor 마스킹으로 기록 stream과 명령에서 `[REDACTED]`가 된다. 구조화 산출물에는 노드 절대 경로와 환경변수 값을 넣지 않는다. result manifest에는 실행 파일 base name만 남는다.
-- 도구의 백그라운드 자식(데몬, telemetry, 언어 서버)은 팩마다 측정하고 끈다. executor는 setsid로 프로세스 그룹을 벗어난 자손을 추적하지 않으므로 정리 확인이 자손 전체를 보장하지 않는다.
+- 도구의 백그라운드 자식(데몬, telemetry, 언어 서버)은 팩마다 끈다. executor는 setsid로 프로세스 그룹을 벗어난 자손을 추적하지 않으므로 정리 확인이 자손 전체를 보장하지 않는다.
 
 ### 분석기 서술 파일
 
 - `examples/analyzer-<tool>.yaml`은 도구별 실행 계약이다.
-- 필수 필드는 `id`, `languages`, `planned_platforms`(`windows`·`linux`·`macos`), `availability`(`unverified`·`verified`·`unavailable`), `version_contract`, `analysis_scope`(`text`·`syntax`·`typed`·`intraprocedural`·`interprocedural`·`interfile`·`structural` 중 실제 활성 범위), `executes_repository_code`, `requires_build`, `network_policy`, `version_probe`, `execute`(argv·cwd·제한시간·출력 상한·env allowlist), `exit_codes`, `parser`다.
+- 필수 필드는 다음과 같다.
+  - `id`, `languages`, `version_contract`, `executes_repository_code`, `requires_build`, `network_policy`, `version_probe`, `exit_codes`, `parser`.
+  - `planned_platforms`: `windows`·`linux`·`macos`.
+  - `availability`: `unverified`·`verified`·`unavailable`.
+  - `analysis_scope`: `text`·`syntax`·`typed`·`intraprocedural`·`interprocedural`·`interfile`·`structural` 중 실제 활성 범위.
+  - `execute`: argv·cwd·제한시간·출력 상한·env allowlist.
 - `scripts/validate_bundle.py`가 서술의 argv·규칙 팩 상수를 Go 코드와 대조한다.
 - schema를 바꾸면 서술·예시·검증 스크립트·시험을 함께 고친다.
 
@@ -273,7 +308,7 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 | `timeout`, `cancelled` | 제한시간 초과, 취소. 종료 코드와 별도로 기록 |
 | `not_run` | 도구 실행을 시도하지 않음. 관찰 0, `processed_paths=[]` |
 
-- 도구마다 실제 종료 코드를 측정해 매핑한다. 종료 코드만으로 결과를 정하지 않는 도구가 많다. 레코드 유무와 종료 코드가 어긋나면 `exit_status_mismatch`로 실패한다.
+- 종료 코드는 도구마다 실제 동작대로 매핑한다. 종료 코드만으로 결과를 정하지 않는 도구가 많다. 레코드 유무와 종료 코드가 어긋나면 `exit_status_mismatch`로 실패한다.
 - 성공은 완전한 parse, 도구 오류·drift 없음, 실행 1개 이상, 모든 실행의 정상 종료·정리 확인·잘림 없음, 비어 있지 않은 `processed_paths`일 때만이다.
 - 출력이 잘리면 `output_truncated`, 해석하지 못하면 `output_unparsed`다. 일부를 읽었으면 `partial_parse=true`로 두고 이미 읽은 관찰은 보존한다. **parse 실패를 빈 결과로 바꾸지 않는다.** 알 수 없는 필드·빠진 필드·잘못된 타입은 형태 오류다.
 - 정리 불확실은 `failed`/`cleanup_uncertain`, 취소는 `cancelled`, 시간 초과는 `timed_out`이다. 성공으로 바꾸지 않는다.
@@ -299,23 +334,44 @@ envelope의 `outcome.exit_class`는 다음 중 하나다.
 
 ### 범위 정보
 
-`coverage`는 `unit`(`crate`·`file`·`module`·`package`·`project`·`translation_unit`), `files_in_scope`(null=셀 수 없음), `processed_paths`(null=모름, []=0), `files_skipped`, `files_unlisted`, 단위 상태별 수를 담는다. 도구가 주지 않는 상세 범위는 모름으로 남긴다.
+`coverage`는 다음 값을 담는다. 도구가 주지 않는 상세 범위는 모름으로 남긴다.
+
+- `unit`: `crate`·`file`·`module`·`package`·`project`·`translation_unit`.
+- `files_in_scope`: null이면 셀 수 없음.
+- `processed_paths`: null이면 모름, []이면 0.
+- `files_skipped`, `files_unlisted`, 단위 상태별 수.
 
 ### SARIF 입력 어댑터
 
 `internal/worker/analysis/sarif`는 팩이 실행한 도구의 SARIF 2.1.0 출력을 공통 관찰 모델로 옮기는 입력 어댑터다. 팩 안에서 도구 출력을 읽는 데만 쓰며, 다른 곳에서 만든 SARIF를 올려 결과로 받는 경로는 없다. 지금 쓰는 팩은 [Opengrep 패턴 taint 팩](#opengrep-패턴taint-팩)이다.
 
 - **원시 stream이 근거다.** SARIF는 도구의 stdout으로 받아 그대로 기록한다. 결과마다 `/runs/i/results/j` JSON pointer와 그 결과의 byte 범위를, 위치·관련 위치·흐름 단계마다 자기 byte 범위를 기록하므로 관찰의 `raw_ref`와 관련 위치의 `raw_span`이 원시 파일의 바이트를 가리킨다.
-- **옮기는 것.** `results`(규칙 ID, level, 메시지, 주 위치), `locations`, `relatedLocations`, `codeFlows/threadFlows/locations`(흐름·스레드·순서·`kinds`·`nestingLevel`을 보존하고 도구가 만든 흐름 단계로 표시), `partialFingerprints`·`fingerprints`, `suppressions`(종류), driver의 규칙 메타데이터(ID, 짧은·긴 설명, 기본 level, `CWE-<n>` 태그), 실행 알림(`toolExecutionNotifications`)과 `executionSuccessful`이다.
-- **엄격한 검증.** 모델링한 부분집합 밖의 필드, 중복 키, 64단계를 넘는 중첩, 뒤에 붙은 데이터, 크기 상한(32 MiB)·결과 수 상한(100000)·결과당 흐름 단계 상한(4096) 초과, `kind`가 `fail`이 아닌 결과는 모두 형태 오류(`sarif.ErrShape`)다. 형태 오류는 결과 0건이 아니라 `output_unparsed`다.
+- **옮기는 것.**
+  - `results`: 규칙 ID, level, 메시지, 주 위치.
+  - `locations`, `relatedLocations`, `partialFingerprints`·`fingerprints`, `suppressions`의 종류.
+  - `codeFlows/threadFlows/locations`: 흐름·스레드·순서·`kinds`·`nestingLevel`을 보존하고 도구가 만든 흐름 단계로 표시한다.
+  - driver의 규칙 메타데이터: ID, 짧은·긴 설명, 기본 level, `CWE-<n>` 태그.
+  - 실행 알림 `toolExecutionNotifications`와 `executionSuccessful`.
+- **엄격한 검증.** 다음은 모두 형태 오류(`sarif.ErrShape`)다. 형태 오류는 결과 0건이 아니라 `output_unparsed`다.
+  - 모델링한 부분집합 밖의 필드, 중복 키, 64단계를 넘는 중첩, 뒤에 붙은 데이터.
+  - 크기 상한 32 MiB, 결과 수 상한 100000, 결과당 흐름 단계 상한 4096을 넘는 출력.
+  - `kind`가 `fail`이 아닌 결과.
   - 키는 정확히 일치해야 한다. 모델링한 멤버와 대소문자만 다른 키(`Results`, `startline`)는 모르는 필드로 넘기지 않고 형태 오류다. JSON 디코더가 대소문자를 무시하고 같은 멤버로 읽는 것을 막는다. 이름이 자유로운 객체(`properties`, `fingerprints`, `partialFingerprints`, `originalUriBaseIds`)만 예외다.
   - 위치에 `region`의 시작 줄이 없으면 형태 오류다. 0–0 범위의 위치로 만들지 않는다.
-  - 쓰지 않는 문구는 내용을 검사하지 않는다. 코드 조각(`snippet`), 알림·위치·관련 위치·흐름 단계 메시지, 규칙의 `help`·`helpUri`, 억제의 `justification`이 그렇다. 실제 C 프로젝트(civetweb)의 알림 메시지에 제어 문자가 있어 스캔 전체가 `output_unparsed`가 됐다. 관찰에 옮기는 문구(결과 메시지, 규칙 설명)는 그대로 검사한다.
-- **실행 상태.** run의 `invocations[].executionSuccessful`이 false면 팩은 결과를 쓰지 않고 실패로 본다. 반대로 true라고 해서 모든 파일을 해석했다는 뜻은 아니다. Opengrep 2.0.0은 문법 오류가 있어도 true를 쓴다(측정). 파일별 완전성은 팩이 따로 판정한다.
-- **열 단위.** `Options.ColumnKind`는 도구가 쓰는 열 단위다(`bytes`·`utf16CodeUnits`·`unicodeCodePoints`). run의 `columnKind`가 있고 이 값과 다르면 형태 오류다. 없으면 팩이 정한 값을 쓴다. Opengrep은 `columnKind`를 쓰지 않고 열을 바이트로 센다(측정: 한국어 두 글자와 이모지 뒤의 호출이 바이트 열 28, 코드 포인트 열 21, UTF-16 열 22에서 바이트 열 28로 나왔다). 관찰의 `column_unit`은 `byte`다.
-- **경로.** `artifactLocation.uri`는 작업 사본 상대 경로로만 받는다. 절대 경로, 스킴(`file:` 포함), `..`, 역슬래시, 드라이브 문자(`C:`, `C:/…`), `./` 뒤의 절대 경로(`.//etc/passwd`), 모르는 `uriBaseId`는 작업 사본을 벗어난 위치로 표시되고, 팩은 그 결과를 버리고 작업을 실패시킨다(`result_outside_snapshot`). `a:b.py`처럼 두 번째 글자가 콜론이지만 드라이브가 아닌 이름은 POSIX 상대 이름으로 받는다. URI 형식(퍼센트 인코딩 여부)과 허용 `uriBaseId`는 팩이 도구의 실측 출력대로 고른다.
-  - 허용한 `uriBaseId`를 run의 `originalUriBaseIds`가 정의하면 형태 오류다. 기준을 작업 사본 밖으로 옮길 수 있기 때문이다. 다른 ID의 정의는 쓰지 않으므로 받는다. Opengrep 출력에는 이 멤버가 없다(측정).
-  - `sarif.Maps(path, opt)`는 작업 사본 경로가 도구가 쓸 URI로 갔다가 같은 경로로 돌아오는지 알려준다. 팩은 돌아오지 않는 파일을 도구에 넘기지 않는다(Opengrep은 `skipped_unmappable_name`으로 센다). 스냅샷이 역슬래시·콜론 이름을 이미 받지 않으므로(`source_unsupported`) 지금 이 경로는 방어선이다.
+  - 쓰지 않는 문구는 내용을 검사하지 않는다. 코드 조각(`snippet`), 알림·위치·관련 위치·흐름 단계 메시지, 규칙의 `help`·`helpUri`, 억제의 `justification`이 그렇다. 그래서 알림 메시지에 제어 문자가 있어도 스캔이 `output_unparsed`가 되지 않는다.
+  - 관찰에 옮기는 문구(결과 메시지, 규칙 설명)는 그대로 검사한다.
+- **실행 상태.** run의 `invocations[].executionSuccessful`이 false면 팩은 결과를 쓰지 않고 실패로 본다. 반대로 true라고 해서 모든 파일을 해석했다는 뜻은 아니다. Opengrep 2.0.0은 문법 오류가 있어도 true를 쓴다. 파일별 완전성은 팩이 따로 판정한다.
+- **열 단위.** `Options.ColumnKind`는 도구가 쓰는 열 단위다(`bytes`·`utf16CodeUnits`·`unicodeCodePoints`). run의 `columnKind`가 있고 이 값과 다르면 형태 오류다. 없으면 팩이 정한 값을 쓴다. Opengrep은 `columnKind`를 쓰지 않고 열을 바이트로 센다. 관찰의 `column_unit`은 `byte`다.
+- **경로.** `artifactLocation.uri`는 작업 사본 상대 경로로만 받는다.
+  - 다음은 작업 사본을 벗어난 위치로 표시된다. 팩은 그 결과를 버리고 작업을 실패시킨다(`result_outside_snapshot`).
+    - 절대 경로, `file:`을 포함한 스킴, `..`, 역슬래시.
+    - 드라이브 문자(`C:`, `C:/…`), `./` 뒤의 절대 경로(`.//etc/passwd`), 모르는 `uriBaseId`.
+  - `a:b.py`처럼 두 번째 글자가 콜론이지만 드라이브가 아닌 이름은 POSIX 상대 이름으로 받는다.
+  - URI 형식(퍼센트 인코딩 여부)과 허용 `uriBaseId`는 팩이 도구의 실제 출력대로 고른다.
+  - 허용한 `uriBaseId`를 run의 `originalUriBaseIds`가 정의하면 형태 오류다. 기준을 작업 사본 밖으로 옮길 수 있기 때문이다. 다른 ID의 정의는 쓰지 않으므로 받는다. Opengrep 출력에는 이 멤버가 없다.
+  - `sarif.Maps(path, opt)`는 작업 사본 경로가 도구가 쓸 URI로 갔다가 같은 경로로 돌아오는지 알려준다.
+  - 팩은 돌아오지 않는 파일을 도구에 넘기지 않는다. Opengrep은 이 파일을 `skipped_unmappable_name`으로 센다.
+  - 스냅샷이 역슬래시·콜론 이름을 이미 받지 않으므로(`source_unsupported`) 이 경로는 방어선이다.
 - 관련 위치의 종류 `tool_flow_step`은 도구가 보고한 데이터 흐름 단계다. 순서는 원시 stream 순서이며 보고서까지 그대로 간다([보고서](REPORT.md)).
 
 ### 설계 계약(미구현)
@@ -526,10 +582,10 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 허가가 있어 프로세스를 실행하면 `repository_code_executed`를 기록한다.
 - **필수 여부와 무관**: 허가가 없는 기준 분석기 작업은 필수 작업 미완료이며 보고서는 `partial`이다.
 
-현재 분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다. Go 분석기 셋의 [cgo를 켠 확인](#cgo를-켠-확인)도 같은 허가를 조건으로 쓴다. 저장소가 정한 프로그램을 실행하지 않아 선언 없이 작업 안에서 허가를 본다.
+분석기 팩 중 Rust의 cargo check와 clippy에 이 권한을 적용한다. Go 분석기 셋의 [cgo를 켠 확인](#cgo를-켠-확인)도 같은 허가를 조건으로 쓴다. cgo 확인은 저장소가 정한 프로그램을 실행하지 않으므로 선언 없이 작업 안에서 허가를 본다.
 
 - C/C++ [compile DB 생성](#compile-db-생성) 작업과 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)은 분석기 팩 밖의 별도 작업이며 같은 허가를 같은 방식으로 검사한다.
-- 저장소 ESLint 설정 실행과 Meson·`bear`로 감싼 build로 compile DB를 만드는 일은 후속 작업이다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
+- 저장소 ESLint 설정은 실행하지 않는다. Meson·`bear`로 감싼 build로는 compile DB를 만들지 않는다. Makefile과 autotools 프로젝트는 [compile DB 생성](#compile-db-생성)이 make 미리 실행으로 읽는다.
 
 ### 범위에 없는 생태계와 팩 공백
 
@@ -620,7 +676,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 값은 `pack.Descriptor.Purpose`에서 오며 같은 분석기의 모든 envelope(설정되지 않은 도구의 `not_run` envelope 포함)에 같은 값이 들어간다. 그래서 관찰이 없어도 보고서가 그 작업을 지표·비밀정보 절에 놓을 수 있다.
 - 진단 분석기는 필드를 쓰지 않는다. 다른 분석기 envelope의 바이트는 바뀌지 않는다.
 - 이 필드 이전에 쓴 envelope는 진단으로 읽고, 그 안의 지표 관찰은 그대로 지표다.
-- 서술 파일(`examples/analyzer-*.yaml`)의 `purpose`는 envelope 값과 같아야 한다(`validate_bundle`이 확인).
+- 서술 파일(`examples/analyzer-*.yaml`)의 `purpose`는 envelope 값과 같아야 한다. `validate_bundle`이 대조한다.
 
 ### 보고서로 옮기는 규칙
 
@@ -655,28 +711,45 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ### 저장소 설정 기록
 
-워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다(이전 워커·작업에는 기록이 없다). 패키지는 `internal/toolsettings`다.
+워커는 결과 manifest에 저장소가 자기 분석 도구를 어떻게 설정했는지를 자료로 싣는다(`tool_settings`, A143). controller가 작업에 `tool_settings: true`를 실을 때만 만든다. 이 표지를 모르는 이전 워커·작업에는 기록이 없다. 패키지는 `internal/toolsettings`다.
 
 - **읽는 파일.** 스냅샷 manifest에 포함된 아래 파일이다. 외부 코드 디렉터리(vendor·node_modules 등)는 건너뛴다.
-  - 이름이 pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`인 것
+  - 이름이 다음과 같은 파일: pyproject.toml·ruff.toml·.ruff.toml·setup.cfg·mypy.ini·.mypy.ini·pyrightconfig.json·package.json·Cargo.toml·`.golangci.*`·`.eslintrc*`·`eslint.config.{js,mjs,cjs,ts,mts,cts}`·`.bandit`·`bandit.{yaml,yml}`·`.bandit.{yaml,yml}`
   - `.github/workflows`·`.circleci`의 YAML
   - 루트의 `.gitleaks.toml`·`.gitleaksignore`·`.pre-commit-config.{yaml,yml}`·`.gitlab-ci.yml`·`azure-pipelines.yml`·`tox.ini`
   - 스냅샷 루트를 `os.OpenRoot`로 열고 manifest의 SHA-256과 같을 때만 읽는다.
   - 파일마다 256 KiB, 256개, 항목 512개까지다.
-- **실행하지 않는다.** TOML·INI·JSON만 작은 해석기로 읽는다. JS 설정(ESLint flat config)은 코드이므로 실행하지 않고 글로만 본다. golangci·bandit은 있는지만 기록한다. 판이 없는 기록(controller가 `tool_options`를 싣지 않은 작업)은 ESLint·pyright·mypy도 있는지만 기록한다. bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일(글로만 읽는다)이면 "쓴다"이고, 그 기록은 저장소 전체에 적용된다. 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
+- **실행하지 않는다.**
+  - TOML·INI·JSON만 작은 해석기로 읽는다.
+  - JS 설정(ESLint flat config)은 코드이므로 실행하지 않고 글로만 본다.
+  - golangci·bandit은 있는지만 기록한다.
+  - 판이 없는 기록(controller가 `tool_options`를 싣지 않은 작업)은 ESLint·pyright·mypy도 있는지만 기록한다.
+  - bandit은 설정 파일, pyproject의 `[tool.bandit]`, 또는 낱말 `bandit`이 든 hook·CI 파일이 있으면 "쓴다"이다. hook·CI 파일은 글로만 읽는다. 그 기록은 저장소 전체에 적용된다.
+  - 보고서는 테스트·예제·fixture 경로의 bandit 설정(시험 자료로 둔 `.bandit`)을 저장소가 bandit을 쓴다는 근거로 보지 않는다.
 - **옵션 판**(`edition: 2`, [A177](DECISIONS.md)). controller가 작업에 `tool_options: true`를 실으면 다음도 읽는다.
-  - ESLint: 주석을 뺀 설정 글(flat·이전 형식·`package.json`의 `eslintConfig`)에 type-checked 규칙의 표지가 있으면 `options: ["type_checked"]`. 표지는 `parserOptions.project`·`projectService`와 type-checked preset 이름(`recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`)이다. `disableTypeChecked`·`recommended`는 표지가 아니다. 불러온 공유 설정 패키지의 내용은 보이지 않는다.
-  - mypy: `mypy.ini`·`.mypy.ini`·`setup.cfg`의 `[mypy]`와 `[mypy-패턴,…]` 절, `pyproject.toml`의 `[tool.mypy]`와 `[[tool.mypy.overrides]]`(인라인 `overrides`도)에서 `disable_error_code`(`off`), `check_untyped_defs`·`strict`(`options: ["check_untyped_defs"]`), `ignore_errors`를 읽는다. 모듈 절은 `modules`에 패턴과 함께 남고, 모듈 절의 `check_untyped_defs = false`는 `no_check_untyped_defs`다. INI 값은 Python configparser처럼 읽는다(`key = value`·`key: value`, 들여 쓴 다음 줄, `1/yes/true/on`).
+  - ESLint: 주석을 뺀 설정 글에 type-checked 규칙의 표지가 있으면 `options: ["type_checked"]`.
+    - 설정 글은 flat 형식, 이전 형식, `package.json`의 `eslintConfig`다.
+    - 표지는 `parserOptions.project`·`projectService`와 type-checked preset 이름이다. preset 이름은 `recommendedTypeChecked`·`strictTypeChecked`·`stylisticTypeChecked`와 `…Only`, `plugin:@typescript-eslint/…-type-checked`·`recommended-requiring-type-checking`·`all`이다.
+    - `disableTypeChecked`·`recommended`는 표지가 아니다.
+    - 불러온 공유 설정 패키지의 내용은 보이지 않는다.
+  - mypy: 다음 절에서 값을 읽는다.
+    - 읽는 절: `mypy.ini`·`.mypy.ini`·`setup.cfg`의 `[mypy]`와 `[mypy-패턴,…]` 절, `pyproject.toml`의 `[tool.mypy]`와 `[[tool.mypy.overrides]]`(인라인 `overrides`도).
+    - 읽는 값: `disable_error_code`(`off`), `check_untyped_defs`·`strict`(`options: ["check_untyped_defs"]`), `ignore_errors`.
+    - 모듈 절은 `modules`에 패턴과 함께 남는다. 모듈 절의 `check_untyped_defs = false`는 `no_check_untyped_defs`다.
+    - INI 값은 Python configparser처럼 읽는다. `key = value`·`key: value`, 들여 쓴 다음 줄, `1/yes/true/on`을 받는다.
   - pyright: `pyrightconfig.json`과 `[tool.pyright]`에서 `false`나 `"none"`인 `report…` 규칙(`off`). `pyrightconfig.json`은 주석과 끝 쉼표를 허용해 읽는다. `typeCheckingMode`는 읽지 않는다.
-  - 읽지 못한 옵션: mypy 옵션이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]`이고 같은 파일의 다른 도구 설정은 남는다. 보고서는 이 설정을 읽지 못한 파일처럼 다룬다(추가 검사, 더 먼 설정이 대신하지 않음). 파일 전체의 문법 오류는 이전처럼 `malformed`로 남는다.
+  - 읽지 못한 옵션: mypy 옵션이나 `pyrightconfig.json`을 읽지 못하면 그 도구만 `options: ["undecided"]`이고 같은 파일의 다른 도구 설정은 남는다. 보고서는 이 설정을 읽지 못한 파일처럼 다룬다(추가 검사, 더 먼 설정이 대신하지 않음). 파일 전체의 문법 오류는 `malformed`로 남는다.
   - 한도: 설정 글은 분석하는 저장소의 것이라 읽는 동안 개수를 센다.
     - mypy 파일 하나에서 남기는 절·패턴·코드와 읽는 값 줄이 512개(`MaxEntries`)를 넘으면 일부만 남기지 않는다. 그 파일의 mypy를 `undecided`로 둔다. 같은 패턴·코드는 한 번만 센다.
     - 모듈 패턴 하나가 512바이트나 64부분을 넘어도 mypy는 `undecided`다.
     - 읽지 못한 설정 파일이 고른 파일보다 mypy가 먼저 읽을 자리에 있으면 그 아래 파일의 설정은 정하지 않는다(추가 검사).
     - 보고서는 패턴을 정규식 없이 점 부분 단위로 맞춘다(`*` 부분 하나가 되돌아갈 자리 하나를 가진다). 한 파일의 답은 한 번만 구해 그 파일의 모든 결과에 쓴다.
     - 모듈 이름이 64부분(`MaxModuleDepth`)보다 깊은 파일은 모듈 절을 맞추지 않고 그 파일의 설정을 정하지 않는다. 그 결과는 설정을 읽지 못한 파일처럼 참고 "추가 검사"다.
-  - mypy 설정 하나 고르기: 파일 위 가장 가까운 디렉터리에서 `mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg` 순서의 첫 파일이다. 같은 디렉터리의 pyright 설정은 `pyrightconfig.json`이 먼저다. mypy 2.4.1로 잰 순서와 상위 디렉터리 검색을 따랐다.
-- **남기는 것.** ruff는 `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지. clippy는 `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔). gitleaks는 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않고, 값 조건이 AND로 걸린 허용 항목은 버린다(보고서는 값을 모르므로 경로만으로 판단할 수 없다).
+  - mypy 설정 하나 고르기: 파일 위 가장 가까운 디렉터리에서 `mypy.ini`, `.mypy.ini`, `pyproject.toml`, `setup.cfg` 순서의 첫 파일이다. 같은 디렉터리의 pyright 설정은 `pyrightconfig.json`이 먼저다. 이 순서와 상위 디렉터리 검색은 mypy 2.4.1의 동작을 따른다.
+- **남기는 것.**
+  - ruff: `select`·`extend-select`(켬), `ignore`·`extend-ignore`(끔), `select`가 기본 선택을 바꾸는지.
+  - clippy: `[lints.clippy]`·`[workspace.lints.clippy]`의 warn·deny·forbid(켬)와 allow(끔).
+  - gitleaks: 허용 목록의 경로 정규식과 대상 규칙, `.gitleaksignore`의 경로·규칙. 값 정규식·stopword는 남기지 않는다. 값 조건이 AND로 걸린 허용 항목은 버린다. 보고서는 값을 모르므로 경로만으로 판단할 수 없기 때문이다.
 - **거부.** 인증정보 모양의 글, 깨진 파일, 너무 큰 파일은 설정 대신 읽지 못한 이유(`too_large`·`unreadable`·`malformed`)로 남긴다. 기록은 결과 manifest 검증이 다시 확인한다.
 - **쓰임.** 보고서 생성기가 결과를 기본 목록과 참고로 나누는 데만 쓴다([기본 목록과 참고](REPORT.md#기본-목록과-참고)). 워커 실행은 옵션 판에서 mypy의 [타입 없는 함수만의 결과](#python-규칙-팩)를 가를 실행을 할지만 정해 분석기에 넘긴다. 분석기 실행 인자, 비밀값 선별, 모델 입력 보류, 비밀정보 탐지 결과는 이 기록을 읽지 않는다(TC-1247). 대상 저장소의 설정은 분석 자료일 뿐 플랫폼 정책을 바꾸지 못한다.
 
@@ -697,7 +770,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 표가 없는 분석기, 대응이 없는 규칙도 `low`다.
 3. 원시 등급은 관찰에 그대로 남는다. 표는 원시 등급을 고치지 않는다.
 4. `critical`은 기본값이 될 수 없다. 실행 근거나 사람의 판단이 필요하다.
-5. 보고서 도구 행에는 쓰인 표와 경로 규칙이 `severity_table`(`<규칙 팩>/<표 버전>+<경로 규칙>`, 예: `codeye-go-vet-default/1+paths.2`)로 남는다.
+5. 보고서 도구 행에는 쓰인 표와 경로 규칙이 `severity_table`로 남는다. 형식은 `<규칙 팩>/<표 버전>+<경로 규칙>`이다. 예: `codeye-go-vet-default/1+paths.2`.
    - builder 22 보고서는 `+<경로 규칙>` 없이 표만 적는다.
    - builder 23 보고서는 `+paths.1`을 적는다.
    - 표가 없는 행은 이 필드를 생략한다.
@@ -711,8 +784,8 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
    - 낮춘 finding의 심각도 사유는 계열 이름과 경로 규칙 버전을 담은 고정 문장이다(`severity.Reasons()`가 모두 싣는다).
    - 원시 등급은 관찰에 그대로 남는다.
    - 표에 없는 규칙과 다른 규칙 팩 버전은 경로와 상관없이 `low`다.
-   - 배포 코드의 진단은 이전과 같다.
-   - 근거는 실제 프로젝트 하나의 분류 측정이다([평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정)).
+   - 배포 코드의 진단은 낮추지 않는다.
+   - 근거: [평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정).
 9. 경로의 종류는 하나의 공용 규칙([`record.PathClass`](../internal/worker/review/record/priority.go))이 파일 경로만 보고 **확실한 것만** 정한다.
    - 요청의 `path_class`, 조사 후보를 검증에서 빼는 결정, 도구 진단의 심각도와 분류 순서가 모두 이 값 하나를 읽는다.
    - 확실한 것은 언어의 시험 파일 이름 규칙과 잘 알려진 뿌리 아래의 파일이다.
@@ -723,8 +796,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
      - `vendored`: `vendor`·`third_party`·`node_modules`.
    - 소스 트리 안은 앞선 디렉터리에 `src`·`lib`·`main`·`internal`·`pkg`·`app`·`cmd`·`include`가 있는 경우다.
    - 소스 트리 안의 `test`·`demo`·`gen`·`build`·`fixtures`·`mocks`·`dist`·`generated` 같은 디렉터리 이름은 추측이라 쓰지 않고 그 코드는 배포 코드로 남는다.
-     - builder 23의 규칙은 이것들을 시험·예제·생성물로 보았다.
-     - `record.LegacyPathClass`가 builder 23 보고서의 검증에만 남는다.
+     - builder 23 보고서의 검증에만 이것들을 시험·예제·생성물로 보는 `record.LegacyPathClass`를 쓴다.
    - 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도와 후보 결정에는 쓰지 않는다.
      - 모델 요청에서 파일의 첫 줄을 싣는 발췌에만 그 표지가 있으면 `path_class: generated`로 알린다(`record.GeneratedHeader`).
      - 경로 종류 `generated`는 그래서 보고서의 관찰에는 나타나지 않는다.
@@ -788,9 +860,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - 무엇이 드러나는지는 서버가 닿을 수 있는 곳에 달려 있어 `security_weakness` 계열이다.
   - 다른 도구 보고와 합치지 않는다.
 - **기본 심각도는 상한으로 낮춘다.** `injection` 규칙은 medium, SSRF는 low다.
-  - 오탐 없는 높은 재현율은 한 파일짜리 벤치마크 코드에서만 쟀다.
-  - 실제 애플리케이션 27개에서는 진단 10건 중 실제 흐름이 0건이었다(오탐 9, 설계상 무해 1, [측정](#opengrep-규칙-측정)).
-  - 실제 애플리케이션의 정확도를 재지 못했거나 낮으므로, high로 두면 오탐이 목록과 분류의 맨 앞에 선다.
+  - 실제 애플리케이션에서 잰 정확도가 낮다([측정](#opengrep-규칙-측정)). high로 두면 오탐이 목록과 분류의 맨 앞에 선다.
   - 상한을 올리려면 실제 애플리케이션에서 잰 보고 전용 근거가 있어야 한다.
   - 분류가 `problem`으로 보고 검증이 지지한 묶음은 검증이 정한 심각도를 가진 모델 finding이 되므로, 실제 흐름은 이 상한 때문에 낮아지지 않는다(`TestOpengrepDiagnosticTriage`).
 - 규칙을 더하면 계열과 상한을 정해야 한다(`TestSeverityCoversEveryRule`).
@@ -798,18 +868,15 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 **SpotBugs 표 2**:
 
 - [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기를 `injection` 계열로 더해 같은 줄 보고를 한 묶음으로 만든다.
-- 기본 심각도는 표에 없던 때와 같은 low 상한이다.
-  - 이 검출기가 실제 코드에서 보고하는 것을 재지 않았다.
-  - 포함 검사를 거친 음성 fixture에서 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고됐다.
-- clang-tidy 표는 바꾸지 않았다.
+- 기본 심각도는 low 상한이다. 포함 검사를 거친 음성 fixture에서도 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고된다.
 
 **bandit 표 2**:
 
-- bandit은 결과마다 자기 등급(`HIGH`·`MEDIUM`·`LOW`)을 매긴다. 표는 도구 등급별 **최고 심각도**(`GradeCaps`)를 두어, 계열이 정한 기본 심각도가 bandit 자신의 등급보다 높으면 bandit의 등급(high·medium·low)을 쓴다.
+- bandit은 결과마다 자기 등급(`HIGH`·`MEDIUM`·`LOW`)을 매긴다.
+- 표는 도구 등급별 **최고 심각도**(`GradeCaps`)를 둔다. 계열이 정한 기본 심각도가 bandit 자신의 등급보다 높으면 bandit의 등급을 high·medium·low로 옮겨 쓴다. 근거는 [A143](DECISIONS.md)이다.
   - 예: `B608`(SQL 문자열 조립)은 계열로는 `injection`(high)이지만 bandit은 `MEDIUM`으로 보고하므로 medium이다.
-  - 소유자 프로젝트 여섯 개의 기본 목록에서 판정한 `B608` 4건은 모두 틀렸다. CODEYE가 도구보다 높게 매길 근거는 없다.
   - 이렇게 정한 심각도의 사유는 별도의 고정 문장(`grade_capped`)이다. 경로 규칙은 그 뒤에 적용한다.
-- 표 버전이 바뀌었으므로 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
+- 표 버전이 다른 보고서와 비교하면 run 비교는 bandit finding의 심각도 차이를 도구 문맥 차이 `tool:python.bandit:severity_table` 하나로 보고한다.
 
 ### 결함과 코드 정리
 
@@ -845,8 +912,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 예외와 순서.
 
-- 도구 자신의 분류를 따른다. CODEYE의 분석기 심각도 표([기본 심각도](#기본-심각도))는 심각도를 정할 뿐 이 구분을 바꾸지 않는다(bandit의 등급을 CODEYE 표가 넘지 않는 것과 같은 원칙, [A143](DECISIONS.md)). 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`(suggestion), ruff `E711`·`E722`·`F842`, clippy `mut_mutex_lock`(style)도 코드 정리다.
-- 보안 규칙은 하나뿐인 예외다. 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙과 보안 범주(`security`)의 도구 발견에 묶인 결과는 도구가 무엇으로 분류하든 코드 정리가 아니다. ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `suggestion`으로 분류한다. 코드 정리는 위생이고 보안 규칙은 위생이 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다.
+- 도구 자신의 분류를 따른다.
+  - CODEYE의 분석기 심각도 표([기본 심각도](#기본-심각도))는 심각도를 정할 뿐 이 구분을 바꾸지 않는다. bandit의 등급을 CODEYE 표가 넘지 않는 것과 같은 원칙이다([A143](DECISIONS.md)).
+  - 그래서 ESLint `no-empty`·`prefer-promise-reject-errors`·`no-case-declarations`(suggestion), ruff `E711`·`E722`·`F842`, clippy `mut_mutex_lock`(style)도 코드 정리다.
+- 보안 규칙은 하나뿐인 예외다.
+  - 심각도 표가 보안 계열(`injection`, `security_weakness`)로 둔 규칙의 결과는 도구가 무엇으로 분류하든 코드 정리가 아니다. 보안 범주(`security`)의 도구 발견에 묶인 결과도 같다.
+  - 예: ESLint는 `no-eval`·`no-implied-eval`·`no-new-func`·`no-script-url`을 `suggestion`으로 분류하지만 코드 정리가 아니다.
+  - 코드 정리는 위생이고 보안 규칙은 위생이 아니다. 다른 계열(예외 처리, 스타일 등)에는 예외가 없다.
 - 표에 없는 규칙(다른 판의 새 규칙, `codeye/program-diagnostics`, 구문 오류)은 기본 목록에 남는다.
 - 다른 참고 이유가 먼저다: 테스트·예제 코드, 저장소가 끈 규칙, 추가 검사, 사용 중단 API, 오탐이 잦은 규칙, 도구 등급 낮음. 코드 정리는 그 뒤에 본다.
 - 접을 뿐 지우지 않는다. 코드 정리 결과는 관찰·발견·절의 자리를 그대로 가지고 한 번 펼치면 보인다.
@@ -959,7 +1031,14 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 ## 의존성 준비
 
-`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44, A151). 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다. Rust·JS/TS·Python·Java는 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 받는 도구는 분석기가 아니다. go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이고, npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`). Java는 받는 도구가 없고 워커가 POM을 읽어 직접 내려받는다.
+`deps.*` task는 분석기가 읽을 의존성을 분석 전에 모듈마다 받는다. 흐름·캐시·예산·기록과 프로젝트 선택은 [의존성 준비](ARCHITECTURE.md#의존성-준비)를 따른다(결정 A42, A43, A44, A151).
+
+- 각 task는 그 의존성을 읽는 분석기와 같은 모듈 계획을 쓴다.
+- Rust·JS/TS·Python·Java는 그 분석기를 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다.
+- 받는 도구는 분석기가 아니다.
+  - go·cargo는 분석기의 toolchain(`--go`, `--cargo`)이다.
+  - npm·pnpm·yarn·uv·python은 패키지 관리자 플래그이며 hello의 `dependencies.package_managers`로 워커에 간다(`deps.ManagerFlags`).
+  - Java는 받는 도구가 없고 워커가 POM을 읽어 직접 내려받는다.
 
 | 생태계 | task | 받는 도구 | 저장소 코드 실행 허가 | 받은 것의 위치 | 읽는 분석기 |
 |---|---|---|---|---|---|
@@ -973,19 +1052,34 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 `deps.go`·`deps.go.mNN` task가 go vet과 같은 모듈 계획으로 모듈마다 의존성을 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비)). go vet과 Staticcheck는 그 뒤에도 `GOPROXY=off`로 실행하고 받은 캐시만 읽는다.
 
-- 명령: 실행 사본의 모듈 디렉터리에서 `go version`, `go mod edit -json <사본>`, `go mod download -json -modfile=<사본>`. 사본은 attempt의 task 디렉터리에 복사한 `go.mod`·`go.sum`이다. 그래서 받기가 go.mod·go.sum을 고치더라도 실행 사본과 snapshot은 그대로이고 go vet의 drift 검사가 유지된다. 실행 전에 두 파일 hash를 manifest와 대조하고, 받은 뒤 실행 사본의 두 파일이 바뀌었으면 `workspace_drift`다.
+- 명령: 실행 사본의 모듈 디렉터리에서 `go version`, `go mod edit -json <사본>`, `go mod download -json -modfile=<사본>`.
+  - 사본은 attempt의 task 디렉터리에 복사한 `go.mod`·`go.sum`이다. 그래서 받기가 go.mod·go.sum을 고치더라도 실행 사본과 snapshot은 그대로이고 go vet의 drift 검사가 유지된다.
+  - 실행 전에 두 파일 hash를 manifest와 대조한다. 받은 뒤 실행 사본의 두 파일이 바뀌었으면 `workspace_drift`다.
 - 환경: `GOENV=off`, `GOWORK=off`, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly -modcacherw`, `CGO_ENABLED=0`, `GOVCS=*:off`, `GOMODCACHE=<받기 캐시>/go/mod`, task별 `GOCACHE`·`GOPATH`, telemetry 끔.
-- `GOPROXY`: 운영자 모듈 캐시(`--go-mod-cache`)의 `cache/download`에 모듈 파일(`.mod`·`.zip`)이 있으면 `file://` 출처를 맨 앞에 둔다(읽기만 한다, 한계 `seeded_from_operator_cache`). 그 뒤에 운영자 `GOPROXY`(기본 `https://proxy.golang.org`)에서 `direct`·`off`를 뺀 목록이 온다. 목록이 비면 `off`다. VCS에서 직접 받지 않는다. `GOSUMDB`는 운영자 값, 없으면 `sum.golang.org`다.
-- 비공개 모듈: 운영자의 `GOPRIVATE`·`GONOPROXY`·`GONOSUMDB`를 그대로 넘기므로 비공개 모듈은 공개 proxy와 checksum DB에 묻지 않는다. 운영자 캐시에 이미 있는 비공개 모듈은 받기 캐시로 복사해 쓰고(한계 `private_modules_seeded`), 없으면 `private_module_not_fetched`로 끝난다. URL에 인증정보(`user:token@`)가 든 `GOPROXY`·`GOSUMDB`는 넘기지 않는다. 탐지는 그 값을 `off`로 바꾸고(공개 proxy로 대신 받지 않는다), 설정과 플래그는 거부한다. 인증이 필요한 proxy는 지원하지 않는다.
+- `GOPROXY`:
+  - 운영자 모듈 캐시(`--go-mod-cache`)의 `cache/download`에 모듈 파일(`.mod`·`.zip`)이 있으면 `file://` 출처를 맨 앞에 둔다. 이 출처는 읽기만 하고 한계 `seeded_from_operator_cache`를 남긴다.
+  - 그 뒤에 운영자 `GOPROXY`(기본 `https://proxy.golang.org`)에서 `direct`·`off`를 뺀 목록이 온다. 목록이 비면 `off`다.
+  - VCS에서 직접 받지 않는다.
+- `GOSUMDB`는 운영자 값, 없으면 `sum.golang.org`다.
+- 비공개 모듈:
+  - 운영자의 `GOPRIVATE`·`GONOPROXY`·`GONOSUMDB`를 그대로 넘기므로 비공개 모듈은 공개 proxy와 checksum DB에 묻지 않는다.
+  - 운영자 캐시에 이미 있는 비공개 모듈은 받기 캐시로 복사해 쓰고 한계 `private_modules_seeded`를 남긴다. 없으면 `private_module_not_fetched`로 끝난다.
+  - URL에 인증정보(`user:token@`)가 든 `GOPROXY`·`GOSUMDB`는 넘기지 않는다. 탐지는 그 값을 `off`로 바꾸고 공개 proxy로 대신 받지 않는다. 설정과 플래그는 그런 값을 거부한다.
+  - 인증이 필요한 proxy는 지원하지 않는다.
 - 받을 것이 없음: `vendor/modules.txt`가 있으면 `vendored_dependencies`, `require`가 없으면 `no_dependencies`(둘 다 `skipped_policy`). 스냅샷 밖 `replace`는 go vet과 같이 `replace_outside_snapshot`이다.
 - 캐시: 공유 캐시 key `go/mod`. 모듈 zip과 푼 트리 모두 크기 상한과 cache 저장 영역에 센다.
-- 사유: `module_not_on_proxy`(일부 모듈만 실패하면 `partial`), `checksum_mismatch`, `go_sum_incomplete`(go.sum 사본이 받는 도중 바뀜. go.sum에 없는 항목이 있다는 뜻이고 go vet은 `-mod=readonly`로 실패한다), `go_mod_unreadable`, `snapshot_integrity_failed`, `workspace_drift`, `private_module_not_fetched`, `toolchain_unavailable`(go.mod가 노드 go보다 높은 버전 요구), `registry_unreachable`, `package_manager_not_configured`(`--go` 없음)와 공통 사유.
+- 사유:
+  - `module_not_on_proxy`: 일부 모듈만 실패하면 `partial`.
+  - `go_sum_incomplete`: go.sum 사본이 받는 도중 바뀌었다. go.sum에 없는 항목이 있다는 뜻이고 go vet은 `-mod=readonly`로 실패한다.
+  - `toolchain_unavailable`: go.mod가 노드 go보다 높은 버전을 요구한다.
+  - `package_manager_not_configured`: `--go`가 없다.
+  - `checksum_mismatch`, `go_mod_unreadable`, `snapshot_integrity_failed`, `workspace_drift`, `private_module_not_fetched`, `registry_unreachable`와 공통 사유.
 - 오프라인 모드(`--offline`):
   - 운영자 proxy가 없으면 운영자 모듈 캐시만 읽고, 캐시에 없는 모듈은 `failed`(`offline_no_registry_configured`, `failed_items`에 그 모듈과 `module_not_on_proxy`)다.
   - 캐시도 proxy도 없으면 `skipped_policy`다.
   - `go_proxy`가 `off`이면 받기를 시작하지 않고(`skipped_policy`) 같은 사유다.
   - checksum DB를 정하지 않았으면 `GOSUMDB=off`다.
-  - JS/TS(레지스트리 없음), Python(index 없음), Rust(항상)도 오프라인에서는 받지 않고 같은 사유로 `skipped_policy`다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
+  - 오프라인에서 JS/TS는 레지스트리가 없을 때, Python은 index가 없을 때, Rust는 항상 받지 않고 같은 사유로 `skipped_policy`다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
   - `--ca-bundle`을 주면 모든 관리자 실행에 CA 변수가 붙는다([운영자 CA](OPERATIONS.md#운영자-ca)).
 - stderr는 사유를 정하는 데만 쓰고 받기 캐시 경로는 마스킹한다.
 
@@ -999,8 +1093,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - cargo check를 쓸 수 없으면 `no_dependency_consumer`다.
   - source replacement로 vendor 디렉터리를 쓰면 `vendored_dependencies`다.
   - `Cargo.lock`에 레지스트리·git crate가 없으면 `no_dependencies`다.
-- **명령.** 실행 사본의 모듈 디렉터리에서 `rustc -vV`, `cargo --version`, (`Cargo.lock`이 없을 때) `cargo generate-lockfile`, `cargo fetch --locked --target <host>`. 환경은 cargo check와 같고(`RUSTUP_TOOLCHAIN` 없이 운영자 toolchain, task별 `CARGO_TARGET_DIR`) `CARGO_HOME=<받기 캐시>/rust/cargo`이며 `CARGO_NET_OFFLINE`만 뺀다.
-- **lockfile 없음.** `generate-lockfile`이 버전을 고른다(한계 `dependency_versions_not_pinned`). 만든 `Cargo.lock`은 task 디렉터리에 옮겨 두고 실행 사본에서는 지운다. cargo check·clippy는 실행하는 동안만 그 파일을 모듈 디렉터리에 두고(`--locked`가 읽는다) 끝나면 지운다. 파일이 없으면 기록을 쓰지 않은 것처럼 실행한다.
+- **명령.** 실행 사본의 모듈 디렉터리에서 `rustc -vV`, `cargo --version`, `cargo generate-lockfile`(`Cargo.lock`이 없을 때만), `cargo fetch --locked --target <host>`.
+- **환경.** cargo check와 같다. `RUSTUP_TOOLCHAIN` 없이 운영자 toolchain을 쓰고 `CARGO_TARGET_DIR`는 task별이다. `CARGO_HOME=<받기 캐시>/rust/cargo`이며 `CARGO_NET_OFFLINE`만 뺀다.
+- **lockfile 없음.** `generate-lockfile`이 버전을 고른다(한계 `dependency_versions_not_pinned`).
+  - 만든 `Cargo.lock`은 task 디렉터리에 옮겨 두고 실행 사본에서는 지운다.
+  - cargo check·clippy는 실행하는 동안만 그 파일을 모듈 디렉터리에 두고(`--locked`가 읽는다) 끝나면 지운다.
+  - 파일이 없으면 기록을 쓰지 않은 것처럼 실행한다.
 - **캐시.** 공유 캐시 key `rust/cargo`. 레지스트리 색인·crate 파일·푼 소스가 크기 상한과 cache 저장 영역에 센다. 받은 뒤 `Cargo.toml`·`Cargo.lock`이 바뀌었으면 `workspace_drift`다.
 - **분석기.** cargo check·clippy는 기록이 `prepared`·`partial`이면 그 `CARGO_HOME`을 쓰고 `offline_scratch_cargo_home` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
 - **사유.** `lockfile_outdated`(`--locked`인데 lockfile을 고쳐야 함), `manifest_invalid`, `dependency_not_found`, `registry_auth_required`, `registry_unreachable`, `toolchain_unavailable`, `snapshot_integrity_failed`, `workspace_drift`와 공통 사유.
@@ -1009,7 +1107,11 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 `deps.javascript`·`deps.javascript.mNN` task가 설치 루트마다 의존성을 이번 attempt의 실행 사본에 설치한다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
-- **설치 루트.** JS/TS 모듈마다 자기 디렉터리나 상위에서 가장 가까운 lockfile 디렉터리(workspace 루트가 멤버를 맡는다), lockfile이 없으면 가장 바깥 `package.json` 디렉터리다(`jsts.InstallRoots`). 루트 디렉터리는 접미사가 없고 나머지는 경로 순서로 `.m01`...이다. tsc·type-aware ESLint가 같은 계획으로 자기 모듈의 기록을 찾는다. 계획 입력은 manifest뿐이다.
+- **설치 루트.** `jsts.InstallRoots`가 JS/TS 모듈마다 정한다.
+  - 자기 디렉터리나 상위에서 가장 가까운 lockfile 디렉터리다. workspace 루트가 멤버를 맡는다.
+  - lockfile이 없으면 가장 바깥 `package.json` 디렉터리다.
+  - 루트 디렉터리는 접미사가 없고 나머지는 경로 순서로 `.m01`...이다.
+  - tsc·type-aware ESLint가 같은 계획으로 자기 모듈의 기록을 찾는다. 계획 입력은 manifest뿐이다.
 - **관리자 선택.** 설치 루트의 lockfile로 고른다:
   - `pnpm-lock.yaml` → pnpm
   - `yarn.lock`(`# yarn lockfile v1`) → yarn 1
@@ -1019,28 +1121,54 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
   - yarn 2 이상(`__metadata:`)과 bun lockfile은 `unsupported`/`lockfile_format_unsupported`다.
   - 이 설치 루트의 패키지를 읽는 쪽이 없으면 `no_dependency_consumer`, 받을 패키지가 없으면 `no_dependencies`다. 읽는 쪽은 둘이다.
     - tsc·type-aware ESLint: `tsconfig.json`이 있는 모듈이 있고 둘 중 하나를 이 노드에서 쓸 수 있다.
-    - 테스트 실행(테스트를 실행하는 노드에서만, [A176](DECISIONS.md)): 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용한다(허용하지 않으면 테스트 task가 모두 거부되어 받아도 읽는 쪽이 없다). `tsconfig.json`은 보지 않는다. 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다. 패키지는 자기 위에서 가장 가까운 설치 루트에 속하고, 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
+    - 테스트 실행: 테스트를 실행하는 노드에서만 본다([A176](DECISIONS.md)).
+      - 설치 루트가 맡는 패키지(루트나 workspace 멤버)에 실행할 테스트 스크립트가 있고 job이 저장소 코드 실행을 허용해야 한다. 허용하지 않으면 테스트 task가 모두 거부되어 받아도 읽는 쪽이 없다.
+      - `tsconfig.json`은 보지 않는다.
+      - 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다.
+      - 패키지는 자기 위에서 가장 가까운 설치 루트에 속한다. 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
     - 테스트 없는 분석은 앞의 하나만 본다. `tsconfig.json`이 없는 JS만의 프로젝트는 그대로 `no_dependency_consumer`다.
 - **명령.** `<node> <entry script>`로 실행한다. 먼저 `--version`(pnpm은 `--config.pm-on-fail=ignore --version`), 그다음 설치다.
-  - npm: `ci`(lockfile 없으면 `install --no-package-lock --no-save`) `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline --prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일> --registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`.
-    - 기본 재시도로는 닿지 않는 레지스트리에서 npm 11이 5분 넘게 재시도했다(실측).
-    - 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
-    - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로, yarn은 `--network-timeout 60000`을 받는다. pnpm에 이 값을 `--config.` 설정으로 주면 pnpm 10이 글자로 비교해(`"2000"`이 `"10000"`보다 큼) 모든 내려받기를 `minTimeout is greater than maxTimeout`으로 끝낸다(10.28.0 실측). 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다(실측).
-  - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`와 `lockfile-dir`(루트), `cache-dir`·`state-dir`·`global-dir`(task 디렉터리), `registry`, `proxy=false`·`https-proxy=false`, 릴리스 전환 끄기(`pm-on-fail=ignore`, `manage-package-manager-versions=false`), `side-effects-cache=false`, `verify-deps-before-run=false`.
+  - npm: `ci`, lockfile이 없으면 `install --no-package-lock --no-save`. 옵션은 다음과 같다.
+    - `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline`
+    - `--prefix <루트> --cache <캐시> --logs-dir <task>/npm-logs --userconfig <빈 파일> --globalconfig <빈 파일>`
+    - `--registry <레지스트리> --proxy=null --https-proxy=null --install-links=false --fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --git=git`
+    - npm 11의 기본 재시도는 닿지 않는 레지스트리에서 5분 넘게 이어진다. 재시도를 하나로 줄이면 1분 안에 `registry_unreachable`로 끝난다.
+    - pnpm도 같은 재시도 값을 같은 옵션(`--fetch-retries=1 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000`)으로 받는다. yarn은 `--network-timeout 60000`을 받는다.
+    - pnpm 10.28.0에 이 값을 `--config.` 설정으로 주면 글자로 비교한다. `"2000"`이 `"10000"`보다 커서 모든 내려받기가 `minTimeout is greater than maxTimeout`으로 끝난다.
+    - 옵션으로 준 값은 pnpm 10.28.0과 11.29.1 모두에서 숫자로 읽히고 `pnpm-workspace.yaml`의 값보다 이긴다.
+  - pnpm: `install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --prefer-offline --dir <루트> --modules-dir node_modules --virtual-store-dir node_modules/.pnpm --store-dir <캐시>`. 다음 설정도 준다.
+    - `lockfile-dir`은 루트, `cache-dir`·`state-dir`·`global-dir`은 task 디렉터리다.
+    - `registry`, `proxy=false`·`https-proxy=false`, `side-effects-cache=false`, `verify-deps-before-run=false`.
+    - 릴리스 전환 끄기: `pm-on-fail=ignore`, `manage-package-manager-versions=false`.
   - yarn 1: `install --frozen-lockfile --ignore-scripts --non-interactive --ignore-engines --prefer-offline --modules-folder <루트>/node_modules --cache-folder <캐시> --registry <레지스트리>`.
 - **lockfile이 맞지 않을 때 한 번 더.** 고정 설치가 `lockfile_outdated`로 끝나면 같은 작업 사본에서 lockfile을 고정하지 않는 설치를 한 번 더 실행한다([A156](DECISIONS.md)). 다른 사유는 다시 시도하지 않는다.
-  - 바뀌는 것은 lockfile 방식 하나다. pnpm은 `--no-frozen-lockfile`, yarn 1은 `--pure-lockfile`(lockfile을 읽고 쓰지 않음), npm은 `ci` 대신 `install --no-save`(lockfile을 읽고 쓰지 않음)다. `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다. 실행 이름은 `<관리자>.install_unfrozen`이다.
-  - 첫 설치의 트리는 다시 시도하기 전에 지운다. pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다(실측, npm 11과 yarn 1.22는 쓰지 않음). 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
-  - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`, `counts.declared=null`(맞지 않는 lockfile의 수라서)이며 `counts.prepared`는 설치된 최상위 패키지 수다. tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다. 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
-  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다. 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
+  - 바뀌는 것은 lockfile 방식 하나다.
+    - pnpm은 `--no-frozen-lockfile`이다.
+    - yarn 1은 `--pure-lockfile`이다. lockfile을 읽고 쓰지 않는다.
+    - npm은 `ci` 대신 `install --no-save`다. lockfile을 읽고 쓰지 않는다.
+    - `--ignore-scripts`, pnpmfile 무시, 위치·캐시·레지스트리·proxy·재시도 값과 환경은 첫 설치와 같다.
+    - 실행 이름은 `<관리자>.install_unfrozen`이다.
+  - 첫 설치의 트리는 다시 시도하기 전에 지운다.
+  - pnpm은 작업 사본의 `pnpm-lock.yaml`을 고쳐 쓴다. npm 11과 yarn 1.22는 쓰지 않는다. 끝나면 설치 루트의 lockfile을 스냅샷의 바이트로 되돌리고 drift 검사를 한다. 고친 lockfile은 작업 사본 밖으로 나가지 않으며 원본 경로는 건드리지 않는다.
+  - 성공하면 기록은 `prepared`이고 `pinned=false`, 한계 `lockfile_not_frozen`이다.
+    - `counts.declared=null`이다. 맞지 않는 lockfile의 수이기 때문이다. `counts.prepared`는 설치된 최상위 패키지 수다.
+    - tsc·type-aware ESLint는 `dependencies_prepared`와 함께 `lockfile_not_frozen`을 남긴다.
+    - 보고서는 환경 공백 `lockfile_not_frozen` 한 줄로 보인다.
+  - 다시 시도도 실패하면 그 실패의 사유로 끝나고 기록에 `lockfile_not_frozen`이 남는다.
+  - 받기를 끈 노드는 설치하지 않으므로 다시 시도도 없다. 오프라인 노드는 운영자가 정한 레지스트리가 있을 때만 설치하고, 다시 시도도 그 레지스트리만 쓴다.
 - **환경.** `PATH`는 node 디렉터리뿐, `LANG`, `CI=true`, `NO_UPDATE_NOTIFIER=1`이다.
   - `HOME`은 executor의 실행별 디렉터리라 사용자 `~/.npmrc`(토큰)를 읽지 않는다.
-  - pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다(실측). 위 값이 그것을 막는다.
-  - pnpm 10은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다(10.28.0, zod 저장소 실측). `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않았다(실측).
+  - pnpm은 `pnpm_config_pm_on_fail=ignore`와 `manage_package_manager_versions=false`도 받는다. pnpm 11은 `--version`을 포함한 모든 명령에서 `packageManager`가 적은 릴리스로 바꾸고 내려받는다. 위 값이 그것을 막는다.
+  - pnpm 10.28.0은 `packageManager`가 다른 관리자를 적은 프로젝트에서 `--version`을 포함한 모든 명령을 `This project is configured to use …`로 거부한다. `npm_config_package_manager_strict=false`를 함께 주어 거부를 경고로 바꾼다. `--config.` 플래그와 `pnpm_config_` 변수로는 `--version`의 거부가 풀리지 않는다.
   - 그런 프로젝트의 lockfile이 manifest와 맞지 않으면 설치는 `lockfile_outdated`로 끝난다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY` 포함).
   - yarn은 `YARN_IGNORE_PATH=1`로 `.yarnrc`의 `yarn-path`를 실행하지 않는다.
-- **위치 고정.** 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다. pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정하고, 명령줄 값이 두 파일보다 이기는 것을 실측했다(npm 11.16, pnpm 11.28, yarn 1.22. pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값으로 확인했다). 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
-- **밖을 가리키는 로컬 의존성.** 설치 전에 설치 루트 아래 `package.json`들의 의존성 필드와 lockfile의 로컬 항목(npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목)을 읽어, `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
+- **위치 고정.**
+  - 저장소 `.npmrc`·`.yarnrc`·`.yarnrc.yml`은 비밀 파일 규칙으로 스냅샷에 들어오지 않는다.
+  - pnpm은 `pnpm-workspace.yaml`과 `package.json`에서도 설정을 읽으므로 위치·레지스트리·proxy를 명령줄로 정한다. 명령줄 값은 두 파일보다 이긴다. npm 11.16, pnpm 11.28, yarn 1.22에서 그렇고, pnpm 10.28.0은 레지스트리·가상 저장소 위치·재시도 값에서 그렇다.
+  - 그래서 쓰기는 설치 루트의 `node_modules`, 공유 캐시(`javascript/{npm,pnpm,yarn}`), task 디렉터리 안에 머문다.
+- **밖을 가리키는 로컬 의존성.** 설치 전에 다음을 읽어 `file:`·`link:`·`portal:` 경로가 스냅샷 밖(절대 경로, `..`로 벗어남)이면 설치를 실행하지 않는다.
+  - 설치 루트 아래 `package.json`들의 의존성 필드.
+  - lockfile의 로컬 항목: npm `packages` key와 link `resolved`, pnpm importer의 `link:`·`file:`, yarn 항목.
   - 패키지 관리자가 그 디렉터리에 설치하게 되기 때문이다.
   - `skipped_policy`/`local_dependency_outside_project`이고 `failed_items`가 그 의존성을 적으며 분석기는 받기가 없을 때처럼 실행한다.
   - 스냅샷 안의 로컬 의존성과 workspace 참조는 그대로 설치한다.
@@ -1048,14 +1176,19 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - **실행 링크.** 세 관리자 모두 설치한 패키지의 `bin`을 `node_modules/.bin`에 링크한다([A175](DECISIONS.md)). pnpm은 늘 그렇게 하고 npm·yarn 1은 `--no-bin-links`를 주지 않아서다. 테스트 스크립트의 `vitest run`·`jest` 같은 명령은 `npm run`이 이 디렉터리에서 찾는다.
   - lifecycle script는 그대로 실행하지 않는다. 링크는 패키지 안의 파일을 가리키고, 관리자가 링크한 파일에 실행 비트를 준다. 스냅샷 안의 `file:` 패키지는 npm이 작업 사본의 그 파일에 실행 비트를 준다(내용은 그대로, 스냅샷은 그대로).
   - 아래 링크 훑기가 `.bin`도 훑어, 작업 사본 밖을 가리키는 링크(직접이든 밖을 가리키는 패키지 링크를 거쳐서든)를 지우고 기록한다. 가리키는 파일이 없는 링크는 대상이 작업 사본 안이면 남긴다.
-  - 패키지 밖으로 올라가는 `bin` 이름은 npm 11이 마지막 이름으로 줄여 `.bin`에 두고 yarn 1.22는 만들지 않는다. 패키지 밖이나 없는 파일을 가리키는 `bin`은 두 관리자 모두 링크하지 않는다(스냅샷 안 `file:` 패키지로 npm 11.16·yarn 1.22.22 실측).
+  - 패키지 밖으로 올라가는 `bin` 이름은 npm 11이 마지막 이름으로 줄여 `.bin`에 두고 yarn 1.22는 만들지 않는다. 패키지 밖이나 없는 파일을 가리키는 `bin`은 두 관리자(npm 11.16·yarn 1.22.22) 모두 링크하지 않는다.
   - yarn 1은 workspace 멤버의 의존성 실행 링크를 멤버의 `node_modules/.bin`에 둔다. 그래서 그 멤버의 `node_modules`가 생기고 `installed_dirs`에 들어가 256개 상한에 함께 센다(pnpm은 이미 멤버마다 만든다). 상한을 넘으면 설치가 `handler_error`로 끝나고 트리를 지운다.
-  - Windows에서 npm·yarn 1은 링크 대신 `.cmd`·`.ps1`·셸 shim 파일을 쓴다. 이 경우는 실측하지 않았다.
-- **트리.** 설치가 끝나면 설치 루트 아래의 `node_modules`(멤버 포함, `node_modules` 안으로 내려가지 않음, 최대 256)를 `installed_dirs`에 적는다. 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크(`file:`·`link:` 의존성, `.bin`의 실행 링크, junction 포함)를 지우고 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다. 나머지 설치는 그대로 쓴다. 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다. 트리는 attempt 실행 사본과 함께 지워진다.
+  - Windows에서 npm·yarn 1은 링크 대신 `.cmd`·`.ps1`·셸 shim 파일을 쓴다.
+- **트리.**
+  - 설치가 끝나면 설치 루트 아래의 `node_modules`를 `installed_dirs`에 적는다. 멤버의 것도 넣고 `node_modules` 안으로는 내려가지 않으며 최대 256개다.
+  - 한 번 더 훑어 작업 사본과 패키지 캐시 밖을 가리키는 링크를 지운다. `file:`·`link:` 의존성, `.bin`의 실행 링크, junction이 대상이다. 지운 링크는 `dropped_inputs`(사유 `link_outside_workspace`, 최대 64)와 한계 `links_outside_workspace_removed`로 남긴다.
+  - 나머지 설치는 그대로 쓴다.
+  - 실패·중단·drift인 설치는 트리를 지우고 `installed_dirs`를 남기지 않는다.
+  - 트리는 attempt 실행 사본과 함께 지워진다.
 - **분석기.** tsc·type-aware ESLint는 기록이 `prepared`·`partial`이고 `installed_dirs`가 있으면 그 디렉터리를 받아들이고 `type_check_without_dependencies` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다. 기록에 `lockfile_not_frozen`이 있으면 그것도 남긴다.
   - 모듈의 설치 루트를 감싸는 상위 설치 루트(하위 디렉터리에 자기 lockfile이 있는 모듈의 저장소 루트)의 기록도 쓸 수 있으면 그 `installed_dirs`를 함께 받아들인다.
     - Node 해석이 모듈에서 위로 올라가며 그 트리를 지나기 때문이다.
-  - 기록에 없는 `node_modules`나 링크인 `node_modules`는 전과 같이 거부한다.
+  - 기록에 없는 `node_modules`나 링크인 `node_modules`는 거부한다.
   - gitleaks는 설치 트리를 건너뛰고(pnpm 배치의 링크 때문에 걸어 다니기 검사가 실패하지 않도록) jscpd·lizard는 manifest 파일만 읽으므로 설치 트리를 세지 않는다.
 - **사유.**
   - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않고, 고정하지 않은 설치도 다시 `lockfile_outdated`로 끝남)
@@ -1112,7 +1245,12 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 일부 요구사항에만 `--hash`가 있으면 설치 도구가 섞인 목록을 거부하므로 hash를 모두 떼고 `requirement_hashes_not_checked`를 남긴다. 모두 있으면 그대로 넘겨 설치 도구가 확인한다.
 - 크기 상한은 내려받기 캐시, 만드는 트리, 설치 도구가 푸는 임시 디렉터리를 함께 잰다.
 
-**캐시.** `uv.lock`에서 왔거나 모든 줄이 `==`(와일드카드 없음)이면 고정(`pinned=true`)이다. 고정이면 트리를 공유 캐시 `python/trees/<sha256 앞 32자>`에 둔다. key는 요구사항·제약·interpreter 버전·설치 도구와 버전·index다. 같은 key의 트리가 있으면 다시 받지 않는다(한계 `prepared_tree_reused`). 고정이 아니면 attempt 트리(`<scratch>/deps/<key>/tree`, 기록 cache `attempt`)이고 attempt scratch와 함께 지워지며 `dependency_versions_not_pinned` 공백이 남는다.
+**캐시.**
+
+- `uv.lock`에서 왔거나 모든 줄이 와일드카드 없는 `==`이면 고정(`pinned=true`)이다.
+- 고정이면 트리를 공유 캐시 `python/trees/<sha256 앞 32자>`에 둔다. key는 요구사항·제약·interpreter 버전·설치 도구와 버전·index다.
+- 같은 key의 트리가 있으면 다시 받지 않는다(한계 `prepared_tree_reused`).
+- 고정이 아니면 attempt 트리 `<scratch>/deps/<key>/tree`다. 기록의 cache는 `attempt`이고 attempt scratch와 함께 지워지며 `dependency_versions_not_pinned` 공백이 남는다.
 
 **분석기 연결.** 같은 snapshot·attempt·모듈의 기록이 `prepared`·`partial`이고 트리가 있으면 쓴다.
 
@@ -1171,19 +1309,13 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 
 **SpotBugs의 사용.** [Java 팩](#java-팩)을 따른다. 기록이 같은 snapshot·attempt·모듈이고 `prepared`나 `partial`일 때만 쓰며, 그때는 [로컬 클래스패스](#java-로컬-클래스패스) 카탈로그 대신 이 classpath를 쓴다.
 
-**실측.**
-
-- Maven 3.9.11의 `dependency:build-classpath`와 목록·순서가 같았다(Java-WebSocket 1개, spring-petclinic 89개, gson의 여덟 모듈, joda-time, commons-cli, javapoet).
-- 같은 노드에서 이전 빌드와 비교한 AI 리뷰 밖 성공 작업 수는 Java-WebSocket 7/8→9/9, spring-petclinic 7/8→9/9로 SpotBugs가 처음 성공했다.
-- gson은 13/20→20/27로 `deps.java` 일곱 개가 성공했지만 SpotBugs는 그대로 실패였다. gson 본체가 build 중에 만드는 소스(`src/main/java-templates`)를 쓰기 때문이며 사유는 형제 컴파일 실패(`java_sibling_compilation_failed`)로 바뀌었다.
-- 템플릿 소스를 컴파일 문맥에 넣은 뒤([A153](DECISIONS.md)) 20/27→25/27로 SpotBugs 다섯 개(gson 본체는 클래스 228개)가 성공한다. 남은 둘은 시험 소스만 있는 모듈(`test-graal-native-image`, 시험 범위 의존성이 없어 `java_compilation_failed`)과 기술자만 있는 모듈(`test-jpms`)이다.
-- 의존성이 없는 commons-cli와 javapoet는 건너뛴 `deps.java` 작업이 하나 생긴다.
+Maven `dependency:build-classpath`와 목록·순서를 대조한 결과와 실제 저장소의 성공 작업 수는 [A151](DECISIONS.md), [A153](DECISIONS.md)에 있다.
 
 ### 받기를 끈 노드의 없는 모듈
 
 의존성을 받지 않는 job(프로젝트의 받기 선택이나 노드 스위치가 꺼졌거나, 노드에 의존성 캐시 root가 없다)에서 go vet·Staticcheck·errcheck는 운영자 모듈 캐시(`--go-mod-cache`, 없으면 빈 캐시)만 읽는다. 거기에 프로젝트가 쓰는 모듈이 없으면 그 상태는 노드의 성질이고 같은 소스·같은 캐시에서 다시 나온다.
 
-그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 지금처럼 `failed`(`dependency_unavailable`)다.
+그래서 아래가 모두 맞으면 task는 `unsupported`(`go_modules_not_cached`, configuration_error)로 끝나고 [예약 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)의 기준이 될 수 있다. 하나라도 어긋나면 `failed`(`dependency_unavailable`)다.
 
 결정 기록은 A112다. 코드: [`offline.go`](../internal/worker/analysis/govet/offline.go).
 
@@ -1221,14 +1353,30 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
     - 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다.
   - attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
 - **받기를 켠 job**은 이 판단을 하지 않는다. 받기 task가 실패하거나 일부만 받은 뒤의 모듈 없음은 `failed`(`dependency_unavailable`)이고 생략의 기준이 되지 않는다.
-- **다른 언어.** cargo(`dependency_unavailable`, 오프라인에서 레지스트리 crate 없음), tsc와 type-aware ESLint(`node_modules` 없음)는 아직 실패로 끝나 생략의 기준이 되지 않는다. 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않으므로(빈 scratch `CARGO_HOME`, 스냅샷에 없는 `node_modules`) 결과가 소스와 도구만으로 정해진다. 같은 판단에는 노드 사실이 필요 없고 도구별로 오류가 모두 의존성 없음인지만 가리면 된다.
+- **다른 언어.** 다음은 실패로 끝나고 생략의 기준이 되지 않는다.
+  - cargo: 오프라인에서 레지스트리 crate가 없으면 `dependency_unavailable`.
+  - tsc와 type-aware ESLint: `node_modules`가 없을 때.
+  - 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않는다. scratch `CARGO_HOME`은 비어 있고 `node_modules`는 스냅샷에 없다. 그래서 결과가 소스와 도구만으로 정해진다.
 
 ### 의존성 받기의 한계
 
-- 공통: 인증이 필요한 레지스트리·index·proxy는 지원하지 않는다. 받는 주소가 운영자 설정 밖으로 나가지 않는다는 것은 도구 설정에 기대며 OS 수준으로 막지 않는다.
-- Rust: 공유 `CARGO_HOME`은 cargo check·clippy가 build script를 실행하는 동안 읽기 전용으로 보호되지 않는다. executor의 보호 root는 cwd·실행 파일 위치만 검사하고 쓰기를 막지 않으므로, 한 저장소의 build script가 다른 저장소가 읽을 crate 소스를 바꿀 수 있다. 저장소 코드 실행 허가는 그 위험까지 받아들이는 선택이다.
-- JS/TS: 사용자 npm 설정의 레지스트리에 인증정보가 있으면 쓰지 않는다. `HTTP_PROXY` 같은 환경변수 proxy는 넘기지 않는다. yarn 1은 proxy를 지우는 명령줄 값이 없다(`.yarnrc`가 스냅샷에 없으므로 저장소가 정할 수는 없다). git 의존성은 PATH에 git이 없어 실패한다. lockfile이 루트를 맡지만 workspace 멤버가 아닌 하위 패키지(예: `examples/*`)는 설치되지 않아 그 모듈의 tsc는 공백으로 남는다. pnpm `configDependencies`는 pnpm이 설치 전에 받는다(스크립트는 실행하지 않는다).
-- Python: 트리는 `--python`의 버전·플랫폼으로 풀린다. 분석 대상 버전(예: `requires-python` 하한 3.10)과 다르면 marker로 갈리는 패키지가 다를 수 있다. 사용자 pip 설정(`pip.conf`)과 proxy 환경변수는 넘기지 않는다(`--isolated`, 고정 환경).
+- 공통:
+  - 인증이 필요한 레지스트리·index·proxy는 지원하지 않는다.
+  - 받는 주소가 운영자 설정 밖으로 나가지 않는다는 것은 도구 설정에 기대며 OS 수준으로 막지 않는다.
+- Rust:
+  - 공유 `CARGO_HOME`은 cargo check·clippy가 build script를 실행하는 동안 읽기 전용으로 보호되지 않는다.
+  - executor의 보호 root는 cwd·실행 파일 위치만 검사하고 쓰기를 막지 않는다. 그래서 한 저장소의 build script가 다른 저장소가 읽을 crate 소스를 바꿀 수 있다.
+  - 저장소 코드 실행 허가는 그 위험까지 받아들이는 선택이다.
+- JS/TS:
+  - 사용자 npm 설정의 레지스트리에 인증정보가 있으면 쓰지 않는다.
+  - `HTTP_PROXY` 같은 환경변수 proxy는 넘기지 않는다.
+  - yarn 1은 proxy를 지우는 명령줄 값이 없다. `.yarnrc`가 스냅샷에 없으므로 저장소가 정할 수는 없다.
+  - git 의존성은 PATH에 git이 없어 실패한다.
+  - lockfile이 루트를 맡지만 workspace 멤버가 아닌 하위 패키지(예: `examples/*`)는 설치되지 않는다. 그 모듈의 tsc는 공백으로 남는다.
+  - pnpm `configDependencies`는 pnpm이 설치 전에 받는다. 스크립트는 실행하지 않는다.
+- Python:
+  - 트리는 `--python`의 버전·플랫폼으로 풀린다. 분석 대상 버전(예: `requires-python` 하한 3.10)과 다르면 marker로 갈리는 패키지가 다를 수 있다.
+  - 사용자 pip 설정(`pip.conf`)과 proxy 환경변수는 넘기지 않는다. `--isolated`와 고정 환경을 쓴다.
 
 ## Go 팩
 
@@ -1242,15 +1390,25 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 
 ### 모듈과 계획
 
-`Plan`은 manifest만 읽는다. 포함된 `go.mod`마다 task 하나를 만든다. `vendor`, `testdata`, `.`·`_`로 시작하는 디렉터리는 제외한다. scope `paths`는 모듈별 `./dir/...` 또는 단일 패키지 `./dir` 패턴이 된다. Staticcheck는 go vet과 같은 모듈 순서로 task를 만든다. 범위에 Go 소스가 없으면 아무것도 계획하지 않는다. Go 소스는 있는데 모듈이 없으면 go vet이 `go-vet` 자리 작업 하나를 `unsupported`(`analysis_unsupported`, 한계 `go_module_missing` 등)로 계획한다.
+- `Plan`은 manifest만 읽는다. 포함된 `go.mod`마다 task 하나를 만든다.
+- `vendor`, `testdata`, `.`·`_`로 시작하는 디렉터리는 제외한다.
+- scope `paths`는 모듈별 `./dir/...` 또는 단일 패키지 `./dir` 패턴이 된다.
+- Staticcheck는 go vet과 같은 모듈 순서로 task를 만든다.
+- 범위에 Go 소스가 없으면 아무것도 계획하지 않는다.
+- Go 소스는 있는데 모듈이 없으면 go vet이 `go-vet` 자리 작업 하나를 `unsupported`(`analysis_unsupported`, 한계 `go_module_missing` 등)로 계획한다.
 
 ### Go 형식 비교
 
-`gofmt -l -- ./<파일>`을 분석 작업 사본에서 실행한다. `--go` 실행 파일을 해석한 위치의 형제 실행 파일만 사용하며, 빌드 정보가 `cmd/gofmt`인지 확인하고 기록된 Go 버전을 보고서에 남긴다. 운영자 PATH, 저장소 서식 설정, 외부 다운로드를 사용하지 않는다. 모듈 읽기·패키지 로드·타입 검사 없이 선택된 `.go` 파일을 비교하며, 모듈 밖 파일과 빌드 조건·테스트가 붙은 파일도 비교할 수 있다. 일반 분석 팩의 데이터 디렉터리 제외를 적용한다.
+`gofmt -l -- ./<파일>`을 분석 작업 사본에서 실행한다.
+
+- `--go` 실행 파일을 해석한 위치의 형제 실행 파일만 사용한다. 빌드 정보가 `cmd/gofmt`인지 확인하고 기록된 Go 버전을 보고서에 남긴다.
+- 운영자 PATH, 저장소 서식 설정, 외부 다운로드를 사용하지 않는다.
+- 모듈 읽기·패키지 로드·타입 검사 없이 선택된 `.go` 파일을 비교한다. 모듈 밖 파일과 빌드 조건·테스트가 붙은 파일도 비교할 수 있다.
+- 일반 분석 팩의 데이터 디렉터리 제외를 적용한다.
 
 - 파일당 최대 2 MiB, 합계 최대 64 MiB에서 상대 경로 argv를 12 KiB씩 최대 64회로 나눠 넘긴다. 전체 실행 제한시간은 2분이다. 입력 한도로 빠진 파일은 `format_input_limit`와 대상·처리 파일 수로 확인할 수 있다.
 - 쓰기 옵션을 사용하지 않는다. 종료 코드 0에서 stdout 목록은 서식이 다른 파일이다. 항목마다 파일 단위 진단과 첫 줄 위치를 제공한다. 구문·읽기 오류, 잘린 출력, 목록에 없던 경로, 작업 사본 변경이 있으면 작업은 실패하고 전체 처리 완료를 주장하지 않는다.
-- 실행 파일을 읽을 수 없거나 Go 빌드 정보를 확인할 수 없으면 실행하지 않고 도구 사유를 남긴다. Go 1.27.4의 Linux formatter로 서식 일치·차이·구문 오류를 확인했다. [실제 서식 차이 관찰](../examples/observations-gofmt.json)
+- 실행 파일을 읽을 수 없거나 Go 빌드 정보를 확인할 수 없으면 실행하지 않고 도구 사유를 남긴다. [실제 서식 차이 관찰](../examples/observations-gofmt.json)
 
 ### Go 공통 환경과 빌드 문맥
 
@@ -1266,18 +1424,66 @@ go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#
 | `GOMODCACHE` | 이 attempt의 `deps.go` 기록이 쓸 수 있으면 받기 캐시(보호 경로), 아니면 `--go-mod-cache`(executor가 그 아래 실행 파일과 작업 디렉터리를 거부하는 보호 경로. 파일 시스템 격리는 아니다) 또는 빈 scratch 캐시 |
 | `XDG_CONFIG_HOME` | scratch의 `config`. 그 안 `go/telemetry/mode`에 `off`를 쓴다 |
 
-- **Go telemetry를 끈다.** mode 파일이 없으면 go 명령은 사용자 설정 디렉터리에 counter를 쓰고 분리된(setsid) upload 자식을 시작한다. 그 자식은 정리 확인 뒤에도 실행별 디렉터리에 쓴다. `GOTELEMETRY=off` 환경변수는 효과가 없다. 그래서 go vet·Staticcheck 실행과 probe, env.discover의 go probe는 mode 파일로 끈다(`govet.DisableTelemetry`). darwin은 `XDG_CONFIG_HOME`을 읽지 않아 끌 수단이 없고, Windows는 executor 환경에 `AppData`가 없어 telemetry가 꺼진다(소스 확인).
-- **노드의 모듈 캐시에 있는 toolchain.** 모듈의 go.mod가 요구하는 Go(`go` 줄과 `toolchain` 줄 가운데 높은 쪽)가 노드의 Go보다 높고, 그 요구를 채우는 toolchain이 노드의 Go 모듈 캐시(`--go-mod-cache`, 서비스가 이미 찾은 경로)에 `golang.org/toolchain@v0.0.1-go<판>.<goos>-<goarch>`로 있으면 그 모듈의 Go 작업(의존성 받기, go vet, Staticcheck, errcheck, `go test`)이 모두 그 toolchain의 `bin/go`로 돈다.(`gotoolchain.Select`). 요구를 채우는 판 가운데 가장 낮은 것을 디렉터리 이름으로 고르고(같은 판이 있으면 그것) 그 하나만 확인한다. 확인에 실패해도 더 높은 판으로 넘어가지 않는다. 노드의 Go 판은 GOROOT의 `VERSION`에서 읽고, 읽지 못하면 고르지 않는다. 쓰기 전에 그 `go version`을 한 번 돌려 디렉터리 이름의 판과 같은지 본다. 저장소의 경로는 쓰지 않는다. 캐시에서 `bin/go`까지의 모든 구성 요소가 링크가 아닌 실제 디렉터리·파일이고 `bin/go`가 실행 가능해야 한다. 또 모듈 캐시 루트·`golang.org`와 toolchain 안의 모든 디렉터리·파일이 서비스 계정 소유이고 그룹·다른 사용자 쓰기 권한이 없으며 링크가 아니고 파일은 하드링크가 하나뿐이어야 한다(Windows는 이 검사가 없다).
-  - 서명 확인: 추출된 파일에서 `h1:` 해시를 다시 계산하고(zip의 `_go.mod`를 go 명령이 압축 해제 뒤 `go.mod`로 복사해 두므로, 바이트가 같은 `_go.mod`가 옆에 있는 `go.mod`만 뺀다. `src/go.mod`를 포함한 나머지 파일은 모두 해시한다), `golang.org/toolchain v0.0.1-go<판>.<goos>-<goarch> h1:<해시>` 줄이 체크섬 DB(`sum.golang.org`)의 서명된 로그에 있음을 오프라인으로 증명한다. 쓰는 것은 `<GOMODCACHE>/cache/download/sumdb/sum.golang.org/`에 go 명령이 이미 저장한 `lookup/` 기록, `tile/8/` 해시 타일, 기록에 딸린 서명된 트리 헤드뿐이다. 헤드의 Ed25519 서명을 코드에 박은 공개 키(go 명령이 `cmd/go/internal/modfetch/key.go`에 정의한 `sum.golang.org`의 키)로 확인하고, 타일에서 트리의 루트 해시를 다시 계산해 기록이 그 트리의 잎임을 보이고, 기록 줄이 정확히 이 판과 해시인지 본다. 하나라도 없거나 다르면 쓰지 않는다. 타일과 기록 파일은 일반 파일이고 정해진 크기 이하일 때만 읽는다(FIFO·장치·링크·너무 큰 파일은 읽지 않고 거절한다). 구현은 표준 라이브러리만 쓴다(`golang.org/x/mod`는 의존성이 아니다). Go 1.27.5가 새 트리 헤드에 요구하는 ML-DSA-44 서명은 확인하지 않는다.
-  - 다시 확인하는 때: 작업이 시작될 때마다 파일을 다시 해시한다(요약을 기억해 두지 않는다. 기억해 두면 확인 뒤에 바뀐 파일을 놓친다). 확인용 `go version`의 정리가 확정되지 않으면(`cleanup_uncertain`) 그 작업은 어떤 go도 더 시작하지 않고 `cleanup_uncertain`으로 끝나며 확인 프로세스는 실행 기록(`go-toolchain-probe`)에 남는다. 그 시도는 `recovery_required`가 된다.
-  - 내려받지 못하는 이유: `bin/go`를 직접 실행하고 환경은 그대로 `GOTOOLCHAIN=local`·`GOPROXY=off`다. 그렇게 시작한 go 명령은 GOROOT를 자기 옆에서 찾고 다른 toolchain으로 바꾸지 않는다. 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸는 방식은 쓰지 않는다. 그 방식은 toolchain을 모듈로 취급해 캐시에 없는 파일을 프록시와 체크섬 DB에 묻고, `GOSUMDB=off`에서는 `checksum database disabled`로 실패한다. `GOROOT` 환경변수는 주지 않는다. 실행 파일 검사가 `bin/go`를 보호 경로 안의 파일로 거부하지 않도록, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다(작업 사본과 스냅샷은 그대로 보호한다).
-  - 도구가 쓰는 go: `PATH`는 그 toolchain의 `bin`이다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 패키지를 읽는다. 이 노드에서 go 1.27.4로 빌드한 Staticcheck 2026.2.2와 errcheck가 go 1.27.5 모듈을 분석했다. 도구가 더 낮은 Go로 빌드되어 모듈을 거부하면 그 도구의 오류가 그대로 기록된다.
-  - 보고: 쓴 판은 그 작업의 `go version` 실행(go vet의 `tool.version`·`target`, Staticcheck의 `go.version`, 의존성 받기의 `manager.version`)에 남는다. 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고)가 붙는다. 실패가 아니다. 캐시에 맞는 toolchain이 없으면 노드의 Go로 돌고 아래 `toolchain_unavailable`의 동작이 그대로다. 캐시에 있으나 위 검사를 통과하지 못하면 노드의 Go로 돌고 작업에 `go_toolchain_unverified`(분석 공백)가 붙는다.
+- **Go telemetry를 끈다.**
+  - mode 파일이 없으면 go 명령은 사용자 설정 디렉터리에 counter를 쓰고 분리된(setsid) upload 자식을 시작한다. 그 자식은 정리 확인 뒤에도 실행별 디렉터리에 쓴다.
+  - `GOTELEMETRY=off` 환경변수는 효과가 없다.
+  - 그래서 go vet·Staticcheck 실행과 probe, env.discover의 go probe는 `govet.DisableTelemetry`로 mode 파일을 써서 끈다.
+  - darwin은 `XDG_CONFIG_HOME`을 읽지 않아 끌 수단이 없다. Windows는 executor 환경에 `AppData`가 없어 telemetry가 꺼진다.
+- **노드의 모듈 캐시에 있는 toolchain.** 다음이 맞으면 그 모듈의 Go 작업(의존성 받기, go vet, Staticcheck, errcheck, `go test`)이 모두 그 toolchain의 `bin/go`로 돈다(`gotoolchain.Select`).
+  - 모듈의 go.mod가 요구하는 Go가 노드의 Go보다 높다. 요구는 `go` 줄과 `toolchain` 줄 가운데 높은 쪽이다.
+  - 그 요구를 채우는 toolchain이 노드의 Go 모듈 캐시에 `golang.org/toolchain@v0.0.1-go<판>.<goos>-<goarch>`로 있다. 모듈 캐시는 `--go-mod-cache`, 곧 서비스가 이미 찾은 경로다.
+  - 고르는 방법:
+    - 요구를 채우는 판 가운데 가장 낮은 것을 디렉터리 이름으로 고른다. 같은 판이 있으면 그것이다. 그 하나만 확인하고, 확인에 실패해도 더 높은 판으로 넘어가지 않는다.
+    - 노드의 Go 판은 GOROOT의 `VERSION`에서 읽는다. 읽지 못하면 고르지 않는다.
+    - 쓰기 전에 그 `go version`을 한 번 돌려 디렉터리 이름의 판과 같은지 본다.
+    - 저장소의 경로는 쓰지 않는다.
+  - 파일 검사:
+    - 캐시에서 `bin/go`까지의 모든 구성 요소가 링크가 아닌 실제 디렉터리·파일이고 `bin/go`가 실행 가능해야 한다.
+    - 모듈 캐시 루트·`golang.org`와 toolchain 안의 모든 디렉터리·파일이 서비스 계정 소유이고, 그룹·다른 사용자 쓰기 권한이 없고, 링크가 아니어야 한다. 파일은 하드링크가 하나뿐이어야 한다.
+    - Windows는 이 검사가 없다.
+  - 서명 확인:
+    - 추출된 파일에서 `h1:` 해시를 다시 계산한다. go 명령은 압축 해제 뒤 zip의 `_go.mod`를 `go.mod`로 복사해 두므로, 바이트가 같은 `_go.mod`가 옆에 있는 `go.mod`만 뺀다. `src/go.mod`를 포함한 나머지 파일은 모두 해시한다.
+    - `golang.org/toolchain v0.0.1-go<판>.<goos>-<goarch> h1:<해시>` 줄이 체크섬 DB(`sum.golang.org`)의 서명된 로그에 있음을 오프라인으로 증명한다.
+    - 쓰는 것은 `<GOMODCACHE>/cache/download/sumdb/sum.golang.org/`에 go 명령이 이미 저장한 `lookup/` 기록, `tile/8/` 해시 타일, 기록에 딸린 서명된 트리 헤드뿐이다.
+    - 헤드의 Ed25519 서명을 코드에 박은 공개 키로 확인한다. 이 키는 go 명령이 `cmd/go/internal/modfetch/key.go`에 정의한 `sum.golang.org`의 키다.
+    - 타일에서 트리의 루트 해시를 다시 계산해 기록이 그 트리의 잎임을 보이고, 기록 줄이 정확히 이 판과 해시인지 본다.
+    - 하나라도 없거나 다르면 쓰지 않는다.
+    - 타일과 기록 파일은 일반 파일이고 정해진 크기 이하일 때만 읽는다. FIFO·장치·링크·너무 큰 파일은 읽지 않고 거절한다.
+    - 구현은 표준 라이브러리만 쓴다. `golang.org/x/mod`는 의존성이 아니다.
+    - Go 1.27.5가 새 트리 헤드에 요구하는 ML-DSA-44 서명은 확인하지 않는다.
+  - 다시 확인하는 때:
+    - 작업이 시작될 때마다 파일을 다시 해시한다. 요약을 기억해 두면 확인 뒤에 바뀐 파일을 놓치므로 기억해 두지 않는다.
+    - 확인용 `go version`의 정리가 확정되지 않으면(`cleanup_uncertain`) 그 작업은 어떤 go도 더 시작하지 않고 `cleanup_uncertain`으로 끝난다. 확인 프로세스는 실행 기록(`go-toolchain-probe`)에 남고, 그 시도는 `recovery_required`가 된다.
+  - 내려받지 못하는 이유:
+    - `bin/go`를 직접 실행하고 환경은 그대로 `GOTOOLCHAIN=local`·`GOPROXY=off`다. 그렇게 시작한 go 명령은 GOROOT를 자기 옆에서 찾고 다른 toolchain으로 바꾸지 않는다.
+    - 노드의 go가 `GOTOOLCHAIN=auto`로 바꾸는 방식은 쓰지 않는다. 그 방식은 toolchain을 모듈로 취급해 캐시에 없는 파일을 프록시와 체크섬 DB에 묻고, `GOSUMDB=off`에서는 `checksum database disabled`로 실패한다.
+    - `GOROOT` 환경변수는 주지 않는다.
+    - 실행 파일 검사가 `bin/go`를 보호 경로 안의 파일로 거부하지 않도록, 이 경우에만 노드의 모듈 캐시를 보호 경로에서 뺀다. 작업 사본과 스냅샷은 그대로 보호한다.
+  - 도구가 쓰는 go: `PATH`는 그 toolchain의 `bin`이다. 노드의 Go로 빌드한 Staticcheck·errcheck는 그 `go`를 불러 패키지를 읽는다. go 1.27.4로 빌드한 Staticcheck 2026.2.2와 errcheck도 go 1.27.5 모듈을 분석한다. 도구가 더 낮은 Go로 빌드되어 모듈을 거부하면 그 도구의 오류가 그대로 기록된다.
+  - 보고:
+    - 쓴 판은 그 작업의 `go version` 실행에 남는다. go vet의 `tool.version`·`target`, Staticcheck의 `go.version`, 의존성 받기의 `manager.version`이다.
+    - 작업의 한계 코드에 `go_toolchain_from_module_cache`(참고)가 붙는다. 실패가 아니다.
+    - 캐시에 맞는 toolchain이 없으면 노드의 Go로 돌고 아래 `toolchain_unavailable`의 동작이 그대로다.
+    - 캐시에 있으나 위 검사를 통과하지 못하면 노드의 Go로 돌고 작업에 `go_toolchain_unverified`(분석 공백)가 붙는다.
   - 저장소 코드: 같은 계정으로 도는 저장소 코드(`go test`, 허용된 빌드 스크립트)는 노드의 모듈 캐시에 쓸 수 있다. 서명 확인이 있어 그렇게 바뀐 toolchain은 쓰지 않는다. 확인과 실행 사이에 같은 계정으로 동시에 도는 코드가 바꾸는 것은 막지 못한다([A191](DECISIONS.md), [보안](SECURITY.md)).
-  - 한계: 건너뜀 근거는 이 코드를 거부 목록에 둔다(같은 입력의 재사용을 허용하지 않는다). 모듈 캐시를 나중에 채운 노드가 같은 모듈을 다르게 분석할 수 있기 때문이다.
-- **toolchain이 모듈보다 낮을 때.** 노드의 모듈 캐시에서 쓸 수 있는 toolchain이 없으면 `GOTOOLCHAIN=local`이라 go.mod의 `go` 줄이 노드의 Go보다 높을 때 go 명령이 `go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`을 내고 go vet·Staticcheck 작업은 failed / `toolchain_unavailable`로 끝난다. 이 설정은 바꾸지 않고 toolchain도 내려받지 않는다. 보고서가 기록된 그 오류에서 두 판을 읽어 공백 줄에 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"를 적는다(`govet.ParseToolchainRequirement`, [분석 공백](REPORT.md#분석-범위와-한계), [A166](DECISIONS.md)). 노드가 보내는 문서의 모양은 바뀌지 않는다. 오류가 두 판을 말하지 않으면 이전 문장이다. 의존성 받기(`deps.go`)와 errcheck, Rust 도구 모음의 같은 사유는 판을 적지 않는다.
-- **빌드 문맥은 하나다.** 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔(예외는 [cgo를 켠 확인](#cgo를-켠-확인)이고 그때는 `cgo_enabled`). `GOFLAGS`를 비워 Go 기본값(vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`)을 따른다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다. 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다. 다른 tag·CGO·target 조합은 계획하지 않는다. build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
-- **go.mod 검사.** 실행 전에 go.mod hash를 manifest와 대조한다(다르면 `snapshot_integrity_failed`). `replace` 판정은 `go mod edit -json` 결과로 한다. 마스킹 표지(`[REDACTED]`)가 든 대상과 절대 경로·스냅샷 밖 디렉터리 `replace`는 `skipped_policy`(`replace_outside_snapshot`)로 끝내고 `go list`·분석을 실행하지 않는다. 스냅샷 안 `replace`는 허용한다.
+  - 한계: 건너뜀 근거는 이 코드를 거부 목록에 두어 같은 입력의 재사용을 허용하지 않는다. 모듈 캐시를 뒤에 채운 노드가 같은 모듈을 다르게 분석할 수 있기 때문이다.
+- **toolchain이 모듈보다 낮을 때.** 노드의 모듈 캐시에서 쓸 수 있는 toolchain이 없을 때다.
+  - `GOTOOLCHAIN=local`이므로 go.mod의 `go` 줄이 노드의 Go보다 높으면 go 명령이 `go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`을 낸다. go vet·Staticcheck 작업은 failed / `toolchain_unavailable`로 끝난다.
+  - 이 설정은 바꾸지 않고 toolchain도 내려받지 않는다.
+  - 보고서가 기록된 그 오류에서 두 판을 읽어 공백 줄에 "모듈이 요구하는 Go는 1.27.5, 노드의 Go는 1.27.4입니다"를 적는다(`govet.ParseToolchainRequirement`, [분석 공백](REPORT.md#분석-범위와-한계), [A166](DECISIONS.md)). 노드가 보내는 문서의 모양은 바뀌지 않는다.
+  - 오류가 두 판을 말하지 않으면 판을 적지 않은 문장이다.
+  - 의존성 받기(`deps.go`)와 errcheck, Rust 도구 모음의 같은 사유는 판을 적지 않는다.
+- **빌드 문맥은 하나다.**
+  - 노드 기본 GOOS/GOARCH, 사용자 build tag 없음, CGO 끔이다. CGO의 예외는 [cgo를 켠 확인](#cgo를-켠-확인)이고 그때는 `cgo_enabled`다.
+  - `GOFLAGS`를 비워 Go 기본값을 따른다. vendor 디렉터리가 없으면 `-mod=readonly`, 있으면 `-mod=vendor`다. `-mod=readonly`를 강제하면 vendor 모듈 프로젝트가 실패한다.
+  - 이 값은 `target.properties`(goos, goarch, cgo_enabled, build_tags, go_flags, toolchain, tests)와 제약 `default_build_context_only`·`cgo_disabled`로 항상 기록한다.
+  - 다른 tag·CGO·target 조합은 계획하지 않는다.
+  - build constraint로 빠진 파일은 `files_skipped`와 `build_constraint_ignored_files`로 보인다.
+- **go.mod 검사.**
+  - 실행 전에 go.mod hash를 manifest와 대조한다. 다르면 `snapshot_integrity_failed`다.
+  - `replace` 판정은 `go mod edit -json` 결과로 한다.
+  - 마스킹 표지(`[REDACTED]`)가 든 대상과 절대 경로·스냅샷 밖 디렉터리 `replace`는 `skipped_policy`(`replace_outside_snapshot`)로 끝내고 `go list`·분석을 실행하지 않는다.
+  - 스냅샷 안 `replace`는 허용한다.
 - 운영자 모듈 캐시의 무결성은 go.sum 대조에 의존하고 `GOSUMDB=off`다. 원시 stderr에는 모듈 캐시나 GOROOT 절대 경로가 남을 수 있으므로 원시 bytes를 렌더링하지 않는다.
 
 ### Go 빌드 캐시
@@ -1291,11 +1497,20 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - **범위.** 에이전트 스위치(`--go-build-cache`, 기본 켬)가 켜져 있고 controller가 배정에 프로젝트(`project_id`)를 보내면 노드의 프로젝트 캐시 `<state>/cache/go-build/<project id>/<도구 키>/{go,staticcheck}`를 쓰고 attempt가 끝나도 남긴다.
   - 스위치가 꺼져 있거나 프로젝트를 보내지 않는 controller이면 attempt scratch의 `go-build-cache` 하나를 쓰고 attempt와 함께 지운다.
   - 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 attempt도 attempt 캐시를 쓰고 그 이유를 기록한다.
-    - 에이전트가 공간이 없어 거절했거나(`cache_area_full`, `disk_space_low`, 아래 크기 상한), 공유 잠금을 쥐지 못했거나(`lock_unavailable`), 비우기로 표시된 캐시를 다른 attempt가 아직 쓰거나(`discard_pending`), 준비가 실패한 경우(`unavailable`, 워커 로그 `go_build_cache_unavailable`)다.
+    - `cache_area_full`, `disk_space_low`: 에이전트가 공간이 없어 거절했다(아래 크기 상한).
+    - `lock_unavailable`: 공유 잠금을 쥐지 못했다.
+    - `discard_pending`: 비우기로 표시된 캐시를 다른 attempt가 쓰고 있다.
+    - `unavailable`: 준비가 실패했다. 워커 로그는 `go_build_cache_unavailable`이다.
   - 노드끼리 캐시를 나누지 않는다.
   - 다른 프로젝트의 캐시는 읽지 않는다.
-- **도구 키.** go, Staticcheck, errcheck 실행 파일의 실제 경로·크기·수정 시각의 hash다(A97의 실행 파일 정체와 같은 사실). 도구를 바꾸면 빈 캐시로 시작한다. 두 캐시는 항목마다 입력(파일 내용, toolchain build ID, 플래그, 패키지 디렉터리, Staticcheck는 자기 build ID를 salt로)을 key로 쓰므로 도구 키는 정확성을 위한 것이 아니라 바뀐 도구의 항목이 남지 않게 하는 것이다. 한 주 동안 쓰지 않은 다른 도구 키 디렉터리는 그 프로젝트를 준비할 때 지운다.
-- **결과는 같다.** 캐시는 결과의 입력이 아니다. go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`, cgo로 가져온 C 라이브러리 변경만 예외다. CGO는 [cgo를 켠 확인](#cgo를-켠-확인)에서만 켜고, 그 한계는 거기에 있다). Staticcheck 캐시는 Go 캐시를 옮긴 것으로 key가 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다(honnef.co/go/tools v0.8.2 `lintcmd/runner`·`go/loader/hash.go` 확인). 실제 도구로 잰 동일성은 아래 측정에 있다.
+- **도구 키.** go, Staticcheck, errcheck 실행 파일의 실제 경로·크기·수정 시각의 hash다. A97의 실행 파일 정체와 같은 사실이다.
+  - 도구를 바꾸면 빈 캐시로 시작한다.
+  - 두 캐시는 항목마다 입력을 key로 쓴다. 입력은 파일 내용, toolchain build ID, 플래그, 패키지 디렉터리이고 Staticcheck는 자기 build ID를 salt로 더한다. 그래서 도구 키는 정확성을 위한 것이 아니라 바뀐 도구의 항목이 남지 않게 하는 것이다.
+  - 한 주 동안 쓰지 않은 다른 도구 키 디렉터리는 그 프로젝트를 준비할 때 지운다.
+- **결과는 같다.** 캐시는 결과의 입력이 아니다.
+  - go 명령은 "build cache는 Go 소스, 컴파일러, 컴파일러 옵션의 변경을 올바르게 반영한다"고 문서화한다(`go help cache`). cgo로 가져온 C 라이브러리 변경만 예외다. CGO는 [cgo를 켠 확인](#cgo를-켠-확인)에서만 켜고, 그 한계는 거기에 있다.
+  - Staticcheck 캐시는 Go 캐시를 옮긴 것이다. key는 패키지의 build ID, 설정, 분석기 이름, Go 버전, 의존 패키지의 facts hash, 실행 파일 build ID다. 근거는 honnef.co/go/tools v0.8.2의 `lintcmd/runner`·`go/loader/hash.go`다.
+  - 실제 도구로 잰 동일성은 아래 측정에 있다.
 - **동시 사용.** 같은 attempt의 읽기 전용 분석기([분석기 동시 실행](EXECUTION.md#분석기-동시-실행))와 한 노드에서 함께 도는 같은 프로젝트의 두 attempt가 한 캐시를 쓴다. go 명령은 "cache는 go 명령의 동시 호출에 안전하다"고 문서화하고, Staticcheck 캐시는 같은 구현(항목을 임시 파일에 쓰고 rename)이다. 캐시 안의 항목을 지우는 일은 아래 정리뿐이고, 그것은 다른 attempt가 쓰는 동안 하지 않는다.
 - **쓰지 않은 항목 정리.** 패키지 디렉터리가 key에 들어가고 attempt마다 작업 사본 경로(`ws-<attempt>`)가 다르므로 프로젝트 자기 패키지의 항목은 다음 attempt가 읽지 못하고 attempt마다 쌓인다(아래 측정에서 attempt마다 캐시의 약 4분의 1).
   - 두 캐시는 항목을 쓸 때 수정 시각을 한 시간에 한 번 갱신한다.
@@ -1329,16 +1544,18 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
     - 어느 프로젝트가 쓰는지는 실행 중인 에이전트만 안다.
 - **손상.** 두 캐시는 파일을 fsync하지 않고, 읽을 때 출력 파일의 크기만 확인한다(Go `cmd/go/internal/cache` `GetFile`, Staticcheck도 같다).
   - 호스트가 갑자기 멈추면(전원, 커널, WSL VM 중단) 크기는 맞고 내용이 0인 파일이 남을 수 있고, 그 항목은 매번 읽히므로 정리로도 지워지지 않는다.
-  - 시험에서 Go 캐시의 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채우면 다음 go vet이 `vet_failed`로 끝났다.
+  - Go 캐시의 출력 파일(`*-d`)을 크기를 유지한 채 0으로 채우면 다음 go vet이 `vet_failed`로 끝난다.
   - 그래서 둘을 한다.
-    - 에이전트는 정상 종료(모든 attempt의 정리가 확인된 종료)에 `<state>/cache/go-build/clean-stop`에 부팅 ID(Linux `/proc/sys/kernel/random/boot_id`)를 적고, 시작할 때 일을 받기 전에 이 표시가 없거나 부팅 ID가 다르면 모든 프로젝트 캐시를 지운다(에이전트 로그 `go_build_cache_discarded_after_unclean_stop`).
+    - 에이전트는 정상 종료 때 `<state>/cache/go-build/clean-stop`에 부팅 ID(Linux `/proc/sys/kernel/random/boot_id`)를 적는다. 정상 종료는 모든 attempt의 정리가 확인된 종료다.
+    - 시작할 때 일을 받기 전에 이 표시가 없거나 부팅 ID가 다르면 모든 프로젝트 캐시를 지운다(에이전트 로그 `go_build_cache_discarded_after_unclean_stop`).
       - 표시는 읽은 뒤 지우므로 이번 실행이 멈추면 다음 시작이 다시 지운다.
       - 부팅 ID가 없는 Windows와 다른 OS에서는 표시만 본다.
     - 그리고 프로젝트 캐시를 쓴 Go 분석기 task가 `failed`로 끝나면 워커가 그 도구 키 디렉터리에 비우기 표시를 남기고 task 기록에 `discarded: true`를 적는다.
       - 다음 준비가 배타 잠금을 얻으면 내용을 비우고 `cold`로 시작한다.
     - 어느 쪽도 빌드 캐시 root 밖은 건드리지 않는다.
   - 빌드할 수 없는 프로젝트(타입 오류로 go vet이 실패)는 그래서 매번 cold로 분석한다.
-- **기록.** 결과 manifest의 Go 분석기 task에 `build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before`, attempt 범위의 이유 `reason`, 비우기를 요청한 task의 `discarded`)를 남긴다.
+- **기록.** 결과 manifest의 Go 분석기 task에 `build_cache`를 남긴다.
+  - 필드는 `scope`(`attempt`·`project`), `state`(`cold`·`warm`), `bytes_before`, attempt 범위의 이유 `reason`, 비우기를 요청한 task의 `discarded`다.
   - 첫 Go task가 찾을 때 한 번 정하므로 그 attempt의 Go task는 실행 순서와 관계없이 같은 값이다(`discarded`만 실패한 task에 붙는다).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 같은 도구로 앞 attempt가 남긴 항목(색인 파일 `*-a`)이 하나 이상 있었다는 뜻이다.
   - 도구가 그 항목을 실제로 읽었는지는 기록하지 않는다.
@@ -1358,7 +1575,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - 상한·회수·보존 정리로 프로젝트 캐시 치우기: 이름을 바꾸지 못하면 그대로 두고 다음 차례에 다시 고른다. 이름을 바꾼 뒤 지우지 못한 `.evict-*`는 차례마다 다시 지우고 한 번만 로그에 남긴다.
   - 정상 종료 표시: 열어 둔 채로 두지 않는 작은 파일이라 차이가 없다.
 
-  CI의 Windows 작업은 `go test ./...`로 이 동작들(열린 파일이 있는 정리·비우기·비정상 종료 뒤 처리·치우기, 캐시 밖의 잠금 파일, 잠금 대기)을 실제 Windows 파일 시스템에서 시험한다(`gobuildcache`·`agent` 패키지의 단위 시험, TC-587~589·596·597 포함). 열린 파일이 지우기를 막지 않는 Linux 등에서는 같은 시험이 바로 지워지는 쪽을 확인한다. 실제 Windows 노드에서 분석을 실행하지는 않았다.
+  CI의 Windows 작업은 `go test ./...`로 이 동작들을 실제 Windows 파일 시스템에서 시험한다(TC-587~589·596·597 포함). 열린 파일이 지우기를 막지 않는 Linux 등에서는 같은 시험이 바로 지워지는 쪽을 확인한다.
 
 **저장소가 캐시를 해칠 수 있는가.** 세 도구는 고정 환경으로 실행한다(`GOENV=off`, `GOFLAGS=`, `GOWORK=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0`, `GOCACHE`·`STATICCHECK_CACHE`는 워커가 정함).
 
@@ -1374,10 +1591,10 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - 프로젝트별 배치는 분석 도구끼리의 경계일 뿐이다.
   - 분석 도구만으로는 다른 프로젝트의 캐시에 닿지 못하지만, 노드가 실행하는 저장소 코드(테스트·빌드 task)는 에이전트 계정으로 `<state>/cache/go-build/` 아래 어느 프로젝트의 캐시든 고칠 수 있다.
   - 이것은 공유 의존성 캐시와 같은 경계이고 보안 경계가 아니다.
-  - 지금은 더 막지 않는다.
+  - 더 막지 않는다.
   - [보안](SECURITY.md)에 적었다.
 
-**측정(2026-12-03~04, 12 논리 CPU WSL2, 다른 에이전트의 시험이 함께 돌던 머신, load average 9~28).**
+**측정(12 논리 CPU WSL2, 다른 에이전트의 시험이 함께 돌던 머신, load average 9~28).**
 
 - go1.27.4, Staticcheck 2026.2.2(0.8.2), errcheck v1.30.0.
 - CODEYE가 주는 환경과 argv 그대로(위 표, `go list -e -json=…`, `go vet -json`, `staticcheck -f json -checks … -tests=true -show-ignored`, `errcheck -mod=readonly`) 세 도구를 차례로 실행하고 `nice -n 10`으로 쟀다.
@@ -1436,8 +1653,8 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - go 명령은 없는 모듈마다 `go: downloading …` 줄과 `module lookup disabled` 오류를 동시에 찍는다.
   - 빈 캐시 네 번과 warm 한 번을 stream별로 비교하면 `go list`의 stdout은 다섯 가지, stderr는 두 가지, `go vet`의 stderr는 두 가지였지만 줄을 정렬하면 모두 하나였다.
   - Staticcheck와 errcheck 자체의 stdout·stderr는 다섯 번 모두 byte 단위로 같았다(두 도구의 task도 `go list`를 먼저 실행하므로 명령 묶음 비교는 다르게 나온다).
-- 워커는 이제 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조로 순서를 정한다(아래 [저장하는 순서](#go-vet)).
-  - 그 규칙은 `go: downloading` 줄과 머리줄 앞의 줄을 정렬하므로 위의 빈 캐시 stderr 차이는 저장 bytes에서 없어진다(`TestOrderGoStderr`의 순열 사례로 확인, 실제 go를 여러 번 실행한 비교는 하지 않았다).
+- 워커는 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조로 순서를 정한다(아래 [저장하는 순서](#go-vet)).
+  - 그 규칙은 `go: downloading` 줄과 머리줄 앞의 줄을 정렬하므로 위의 빈 캐시 stderr 차이는 저장 bytes에서 없어진다(`TestOrderGoStderr`의 순열 사례).
 - `go.list` stdout과 Staticcheck·errcheck task의 `go list` 실행 stream은 받은 그대로 저장하므로 그쪽 차이는 남는다.
   - 그런 task는 `dependency_unavailable`로 실패하거나, 받기를 끈 노드에서 `go_modules_not_cached`로 끝난다([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)).
 - 예약 생략은 저장 stream이 아니라 입력 digest로 정하므로 이 줄 순서는 생략과 관계없다.
@@ -1455,7 +1672,13 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 
 앞 단계가 취소·timeout·미지원·거부·정리 불확실로 끝나면 뒤 단계를 실행하지 않는다. scratch는 `<Scratch>/go-vet/<task>/{exec/, observations.json, gocache/, gopath/, tmp/, config/}`다.
 
-출력 사실(go1.27): `go vet -json`은 진단이 있어도 exit 0이므로 진단 유무는 stdout parser가 정한다. stdout은 단위마다 최상위 JSON 객체가 이어 붙고 진단 없는 단위도 `{}`를 낸다. 서로 import하지 않는 패키지는 함께 검사되고 끝난 순서대로 출력되므로 stdout의 객체 순서와 stderr의 `# <패키지>` 묶음 순서는 실행마다 다르다. 타입 오류 패키지는 stdout에 아무것도 내지 않고 stderr `vet: <path>:L:C: msg`와 exit 1이다. JSON은 경로의 역슬래시와 `&`·`<`·`>`를 escape하므로 escape 형태까지 마스킹한다.
+출력 사실(go1.27):
+
+- `go vet -json`은 진단이 있어도 exit 0이므로 진단 유무는 stdout parser가 정한다.
+- stdout은 단위마다 최상위 JSON 객체가 이어 붙고 진단 없는 단위도 `{}`를 낸다.
+- 서로 import하지 않는 패키지는 함께 검사되고 끝난 순서대로 출력된다. 그래서 stdout의 객체 순서와 stderr의 `# <패키지>` 묶음 순서는 실행마다 다르다.
+- 타입 오류 패키지는 stdout에 아무것도 내지 않고 stderr `vet: <path>:L:C: msg`와 exit 1이다.
+- JSON은 경로의 역슬래시와 `&`·`<`·`>`를 escape하므로 escape 형태까지 마스킹한다.
 
 **저장하는 순서.** 도구가 끝난 순서가 저장 bytes·digest를 바꾸지 않도록 워커는 go vet task의 `go.vet` 두 stream과 `go.list` stderr를 저장하기 전에 구조만 보고 순서를 정한다([`order.go`](../internal/worker/analysis/govet/order.go)).
 
@@ -1471,10 +1694,17 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - 잘렸거나 끝까지 읽지 못한 stream, 최상위 JSON 객체의 연속으로 끝까지 읽히지 않는 stdout, 줄바꿈으로 끝나지 않는 stderr는 추측하지 않고 받은 그대로 저장한다.
 - 관찰 문서의 `raw_ref`(stdout sha256, 순번, byte 범위)와 `stderr_failures`의 byte 위치는 저장한 bytes를 가리킨다.
   - 그래서 저장 stream은 도구가 쓴 bytes를 모두 담지만 도구가 쓴 순서는 아니다.
-- Staticcheck와 errcheck의 출력은 도구가 정렬해 내므로 같은 입력에서 byte 단위로 같았다(go1.27.4, 패키지 아홉 개 모듈에서 여섯 번씩).
-  - 그래서 순서를 고치지 않는다.
+- Staticcheck와 errcheck의 출력은 도구가 정렬해 내므로 같은 입력에서 byte 단위로 같다. 그래서 순서를 고치지 않는다.
 
-성공은 네 실행이 모두 exit 0·정리 확인·잘림 없음, go.mod를 읽음·스냅샷 밖 `replace` 없음, drift 없음, vet stdout을 남김없이 해석, analyzer·타입·의존·toolchain·모듈 오류 없음, `go list` 오류·불완전 패키지 없음, 분석 패키지 1개 이상일 때다. stderr의 `go:` 경고 줄은 기록하지만 그것만으로 실패하지 않는다. 여러 조건에 걸리면 먼저 나오는 사유를 쓴다.
+성공은 다음이 모두 맞을 때다.
+
+- 네 실행이 모두 exit 0·정리 확인·잘림 없음.
+- go.mod를 읽음, 스냅샷 밖 `replace` 없음, drift 없음.
+- vet stdout을 남김없이 해석.
+- analyzer·타입·의존·toolchain·모듈 오류 없음, `go list` 오류·불완전 패키지 없음.
+- 분석 패키지 1개 이상.
+
+stderr의 `go:` 경고 줄은 기록하지만 그것만으로 실패하지 않는다. 여러 조건에 걸리면 먼저 나오는 사유를 쓴다.
 
 | 우선 | 조건 | 상태 / reason | exit class |
 |---|---|---|---|
@@ -1497,12 +1727,20 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 
 `partial_parse`는 실패했는데 vet stdout을 일부 읽은 경우에만 true다. 오프라인에서 의존 모듈이 없으면 내려받지 않고 `dependency_unavailable`(또는 `go_modules_not_cached`)이며 빈 scratch 모듈 캐시에 모듈 파일이 생기지 않는다(go 명령은 `cache/download/…/@v/<버전>.lock` 잠금 파일만 만든다).
 
-**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)). 두 번째 실행이 더한 실행 이름(`go.list.compiled`·`go.vet.split`)과 선택 필드(`coverage.units_not_analyzed`, inventory의 `test_files_not_analyzed`) 말고는 형식을 바꾸지 않으며 보고서 decoder가 규칙 문맥을 합성한다.
+**관찰 문서 `go_vet_observations` v0.1.** go vet은 [전용 schema](../schemas/go-vet-observations.schema.json)의 문서를 바이트 고정으로 쓴다([예시](../examples/observations-go-vet.json)).
+
+- 두 번째 실행이 더한 것 말고는 형식을 바꾸지 않는다. 더한 것은 실행 이름 `go.list.compiled`·`go.vet.split`과 선택 필드 `coverage.units_not_analyzed`, inventory의 `test_files_not_analyzed`다.
+- 보고서 decoder가 규칙 문맥을 합성한다.
 
 - `rule_id`는 analyzer 이름이고 `raw_severity`는 항상 null이다. 메시지의 workspace 접두는 상대 경로로, GOROOT·모듈 캐시·scratch·스냅샷 경로는 `$GOROOT` 같은 이름으로 바꾼다.
 - ID는 `obs_` + sha256(도구, package key, rule, 정규화 위치, 메시지, 같은 튜플 순번) 앞 20자다. `raw_ref`는 `go.vet` stdout의 sha256, 최상위 값 순번, RFC 6901 JSON pointer, byte 범위다. `stream_index`는 ID에 넣지 않는다.
-- 패키지 상태는 `analyzed_clean`, `analyzed_with_findings`, `failed_typecheck`, `dependency_unavailable`, `load_error`, `not_analyzed`, `unknown`이다. vet이 완전히 성공했을 때만 진단 없는 패키지가 `analyzed_clean`이고, 실패한 실행의 진단 없는 패키지는 `unknown`이다. manifest에는 있지만 `go list`가 보고하지 않은 Go 파일은 `not_analyzed`(`not_listed_by_go_command`)다. `processed_go_files`는 분석 패키지의 파일 수이고 `unknown`이 하나라도 있으면 null이다.
-- 한계 코드는 항상 `default_build_context_only`·`cgo_disabled`이고, 조건에 따라 `build_constraint_ignored_files`, `unlisted_go_files`, `no_offline_module_cache`, `go_work_ignored`, `vendor_directory_used`, `tool_version_untested`, `workspace_drift`, `unattributed_vet_package_key`, `local_replace_outside_snapshot`을 더한다. 받기 캐시를 쓰면 `no_offline_module_cache` 대신 `dependencies_prepared` 또는 `dependencies_partially_prepared`다(Staticcheck도 같다).
+- 패키지 상태는 `analyzed_clean`, `analyzed_with_findings`, `failed_typecheck`, `dependency_unavailable`, `load_error`, `not_analyzed`, `unknown`이다.
+  - vet이 완전히 성공했을 때만 진단 없는 패키지가 `analyzed_clean`이다. 실패한 실행의 진단 없는 패키지는 `unknown`이다.
+  - manifest에는 있지만 `go list`가 보고하지 않은 Go 파일은 `not_analyzed`(`not_listed_by_go_command`)다.
+  - `processed_go_files`는 분석 패키지의 파일 수이고 `unknown`이 하나라도 있으면 null이다.
+- 한계 코드는 항상 `default_build_context_only`·`cgo_disabled`다.
+  - 조건에 따라 `build_constraint_ignored_files`, `unlisted_go_files`, `no_offline_module_cache`, `go_work_ignored`, `vendor_directory_used`, `tool_version_untested`, `workspace_drift`, `unattributed_vet_package_key`, `local_replace_outside_snapshot`을 더한다.
+  - 받기 캐시를 쓰면 `no_offline_module_cache` 대신 `dependencies_prepared` 또는 `dependencies_partially_prepared`다. Staticcheck도 같다.
 - 보고서는 실행 이름과 stdout sha256으로 result manifest의 `executions[].name`과 artifact에 다시 연결하고, 스냅샷은 `snapshot_manifest_digest`로 식별한다.
 
 go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, 문서 바이트가 단독 `govet.Handler`와 같다. 규칙 문맥은 `codeye-go-vet-default` v1(selection `[]`, `repository_config=none`, `source_suppressions=none`)로 합성한다. go vet의 분석기 집합은 toolchain 버전이 정하고 저장소 설정과 억제 문법이 없기 때문이다.
@@ -1516,9 +1754,15 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 3. `go mod edit -json` — 모듈 경로와 replace. 스냅샷 밖 filesystem replace는 `go list` 전에 거부(`skipped_policy`, `replace_outside_snapshot`)
 4. `go list -e -json=<필드> ./...` — 같은 build context의 패키지 목록(처리·무시 파일 결정)
 5. `staticcheck -f json -checks SA*,U1000,-SA1014,-SA1017,-SA2000,-SA2002,-SA4021,-SA5009 -tests=true -show-ignored ./...`
-6. 5가 패키지 타입 오류(`compile` 레코드)로 끝났을 때만 `go list -e -export -test …`(`go.list.compiled`)와 컴파일되는 패키지의 같은 검사(`staticcheck.split`, [두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행))
+6. 5가 패키지 타입 오류(`compile` 레코드)로 끝났을 때만: `go list -e -export -test …`(`go.list.compiled`), 그리고 컴파일되는 패키지의 같은 검사 `staticcheck.split`([두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행))
 
-**규칙 팩 `codeye-go-staticcheck` v2.** SA(정확성·동시성·테스트·죽은 코드·성능)와 U1000(미사용 코드)을 실행하고 S1·ST는 실행하지 않는다. 제외한 SA 검사는 go vet 중복이다. `-checks`가 저장소 `staticcheck.conf`의 checks를 대체하므로 `repository_config=overridden`, `config_files=[]`다. 범주는 SA1019·U1000 → maintainability, SA2 → concurrency, SA3 → test_gap, SA6 → performance, 나머지 → correctness다. 원문 severity(`error`)는 그대로 둔다.
+**규칙 팩 `codeye-go-staticcheck` v2.**
+
+- SA(정확성·동시성·테스트·죽은 코드·성능)와 U1000(미사용 코드)을 실행한다. S1·ST는 실행하지 않는다.
+- 제외한 SA 검사는 go vet 중복이다.
+- `-checks`가 저장소 `staticcheck.conf`의 checks를 대체하므로 `repository_config=overridden`, `config_files=[]`다.
+- 범주는 SA1019·U1000 → maintainability, SA2 → concurrency, SA3 → test_gap, SA6 → performance, 나머지 → correctness다.
+- 원문 severity(`error`)는 그대로 둔다.
 
 **소스 안 억제(`-show-ignored`, `reported`).**
 
@@ -1527,7 +1771,11 @@ go vet은 composite 안에서도 계획(key·제목·필수·단계), 실행, �
 - 이유가 빠진 잘못된 지시문은 `compile` 레코드(`malformed linter directive`)로 `package_errors` 실패다. 아무것도 숨기지 않은 지시문은 규칙 `staticcheck`의 일반 관찰이 된다.
 - **U1000은 억제를 보고하지 않는다.** 선언 위의 `//lint:ignore U1000`·`//lint:file-ignore U1000`, 생성 파일 표지(`// Code generated … DO NOT EDIT.`)는 `-show-ignored`에서도 기록을 남기지 않는다. 그래서 `unreported_suppression_rules=["U1000"]`이고 사라진 U1000 finding은 `source_suppressions_hidden`이다. 생성 파일 표지가 있어도 SA 검사는 보고된다.
 
-**버전 계약.** `staticcheck -version` 출력 `staticcheck 2026.2.2 (0.8.2)`에서 `2026.2.2 (0.8.2)`를 읽는다. 개발 빌드(`staticcheck (devel, …)`)나 형식 불일치는 check 전에 `failed`(`tool_version_unrecognized`)이고 시작 probe에서 거부되면 대역이 `tool_unavailable`이다. JSON parser는 2026.2 레코드 형식에 고정했다.
+**버전 계약.**
+
+- `staticcheck -version` 출력 `staticcheck 2026.2.2 (0.8.2)`에서 `2026.2.2 (0.8.2)`를 읽는다.
+- 개발 빌드(`staticcheck (devel, …)`)나 형식 불일치는 check 전에 `failed`(`tool_version_unrecognized`)다. 시작 probe에서 거부되면 대역이 `tool_unavailable`이다.
+- JSON parser는 2026.2 레코드 형식에 고정했다.
 
 **종료 코드와 결과.** `-fail` 기본값에서 문제가 하나라도 있으면 exit 1, 없으면 0, 사용법 오류·crash는 2다. compile 레코드와 `err:` 치명 오류도 exit 1이므로 stdout·stderr parser가 결과를 정한다.
 
@@ -1571,10 +1819,15 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
    - 패키지와 시험 변형이 모두 컴파일됨: 그대로 분석한다.
    - 패키지는 컴파일되고 시험 변형(`ForTest`가 그 패키지)만 안 됨: 시험 파일 없이 분석한다(사유 `tests_failed_typecheck`).
    - 패키지 자신이 안 됨(`failed_typecheck`) 또는 그런 패키지를 import해 `DepsErrors`만 있음(`imports_failed_package`): 뺀다.
-2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다(`go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`). 시험 파일을 뺄 패키지는 go build overlay(`{"Replace":{"<파일>":""}}`, 작업 사본의 두 경로 형태 모두)가 그 파일을 지운다. overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다. 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다. 컴파일 확인이 패키지를 빼면 그 전에 [cgo를 켠 확인](#cgo를-켠-확인)을 할 수 있다.
+2. **두 번째 실행.** 남은 패키지의 import path로 같은 argv를 실행한다. 실행 이름은 `go.vet.split`, `staticcheck.split`, errcheck는 `go.list.split`과 `errcheck.split`이다.
+   - 시험 파일을 뺄 패키지는 go build overlay `{"Replace":{"<파일>":""}}`가 그 파일을 지운다. 작업 사본의 두 경로 형태를 모두 적는다.
+   - overlay 파일은 task scratch에 있고 `GOFLAGS=-overlay=<경로>`로 넘기므로 기록되는 argv에는 노드 경로가 없다.
+   - 다른 환경(`CGO_ENABLED=0`, `GOPROXY=off`, 캐시)은 같다.
+   - 컴파일 확인이 패키지를 빼면 그 전에 [cgo를 켠 확인](#cgo를-켠-확인)을 할 수 있다.
 3. **결과.** 두 번째 실행이 정본이다. 관찰의 `raw_ref`는 그 실행을 가리키고, 첫 실행과 컴파일 확인도 실행 기록과 stream으로 남는다. 분석한 패키지가 하나 이상이고 두 번째 실행이 성공 조건을 채우면 작업은 성공한다.
-   - 뺀 패키지는 inventory(go vet)·단위(Staticcheck)에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다. 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다(go vet inventory의 `test_files_not_analyzed`).
-   - `coverage.units_not_analyzed`에 패키지마다 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이 남는다. 64개까지다.
+   - 뺀 패키지는 go vet inventory와 Staticcheck 단위에 `failed_typecheck` 같은 상태로 남고 처리 파일이 아니다.
+   - 시험 파일만 뺀 패키지는 그 시험 파일이 처리 파일에 없다. go vet inventory에서는 `test_files_not_analyzed`다.
+   - `coverage.units_not_analyzed`에 패키지마다 64개까지 남는다. 필드는 `unit`(import path), `path`(스냅샷 기준 디렉터리), `scope`(`package`·`test_files`), `reason`이다.
    - 제약 `packages_not_analyzed`(뺀 패키지가 있음), `package_tests_not_analyzed`(시험 파일 없이 분석한 패키지가 있음)가 남는다.
    - 성공한 Staticcheck envelope에는 tool error가 없어야 하므로 컴파일 확인의 메시지는 싣지 않는다. 원문은 `go.list.compiled` stream에 있다.
 4. **미사용 코드.** 시험 파일 없이 분석한 패키지의 Staticcheck U1000 결과는 뺀다. 시험에서만 쓰는 도우미가 미사용으로 보고되기 때문이다. 제약 `unused_findings_dropped_without_tests`가 남는다. go vet에는 미사용 코드 검사가 없고(`unusedresult`는 특정 호출의 결과를 버린 곳을 본다), errcheck는 버린 오류만 본다.
@@ -1582,7 +1835,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 **한계.**
 
-- 분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 전과 같이 실패다.
+- 분석한 패키지가 없거나, 컴파일 확인을 읽지 못하거나, 두 번째 실행이 다시 실패하면 실패다.
 - 타입 오류가 아닌 load 오류와 모듈 없음(`dependency_unavailable`, `go_modules_not_cached`)은 두 번째 실행을 하지 않는다.
 
 ### cgo를 켠 확인
@@ -1610,7 +1863,7 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 - 타입 오류가 아닌 첫 실패에는 시도하지 않는다. 모든 파일이 `import "C"`인 저장소 패키지를 다른 패키지가 import하면 첫 go vet이 `vet_failed`다.
 - 시험 파일이 직접 `import "C"`하면 go 명령이 두 문맥 모두에서 거부한다.
 - Go 빌드 캐시는 패키지 디렉터리 밖 헤더의 변경을 모른다. 저장소 패키지는 attempt마다 작업 사본 경로가 달라 다시 컴파일하지만, 모듈 캐시 안 패키지는 시스템 라이브러리를 올려도 프로젝트 캐시가 남은 동안 옛 형식을 쓸 수 있다.
-- 첫 C 컴파일은 오래 걸린다(소유자 프로젝트의 cgo 컴파일 확인 53초, SQLite 소스 포함).
+- 첫 C 컴파일은 오래 걸린다. SQLite 소스를 포함한 프로젝트의 cgo 컴파일 확인은 53초가 걸린다.
 - 새 제약은 입력이 같은 예약 실행의 생략 기준이 되지 않는다. 헤더와 pkg-config 파일을 입력 key에 넣을 수 없기 때문이다.
 - 기존 테스트의 `go test`는 cgo를 켜지 않는다.
 
@@ -1618,16 +1871,28 @@ SA4000(동일 피연산자)은 go vet `bools`보다 넓어 유지한다.
 
 cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행한다. Clang Static Analyzer(CSA)는 clang-tidy의 `clang-analyzer-*`로 실행한다. 세 작업 모두 `RepositoryCode=false`다. compile DB가 없는 CMake 프로젝트의 configure와, CMake 프로젝트가 없을 때 Makefile·autotools 프로젝트의 make 미리 실행은 분석기 작업이 아니라 그 앞의 [compile DB 생성](#compile-db-생성) 작업이다.
 
-- **기준이 cppcheck인 이유.** cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다. 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다. clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다. `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
+- **기준이 cppcheck인 이유.**
+  - cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다.
+  - 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다.
+  - clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다.
+  - `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
 - **계획.** 범위에 C/C++ 파일이 하나라도 있으면 분석기마다 작업 하나(`cppcheck`, `clang-tidy`)를 계획한다. 헤더만 있으면 그 작업은 `unsupported`(`no_translation_units`)다. GCC는 범위에 `.c` 번역 단위가 있을 때 계획한다.
-- **저장소 코드를 실행하지 않는 근거.** cppcheck는 소스를 읽어 분석할 뿐 compile·link·실행하지 않고 CODEYE가 다시 쓴 compile DB를 데이터로 읽는다. library 설정은 설치본의 것이다. `--inline-suppr`·`--suppressions-list`·`--addon`·`--rule-file`·`--cppcheck-build-dir`은 쓰지 않는다. clang-tidy는 frontend parse와 분석만 하며 plugin·`-load`·`-fplugin`·응답 파일·driver 설정은 허용 목록이 막고, 저장소 `.clang-tidy`는 `--config`가 대체하며, `--load`와 캐시는 쓰지 않는다. 두 도구는 자식 프로세스를 만들지 않고 파일을 쓰지 않는다.
+- **저장소 코드를 실행하지 않는 근거.**
+  - cppcheck는 소스를 읽어 분석할 뿐 compile·link·실행하지 않고 CODEYE가 다시 쓴 compile DB를 데이터로 읽는다. library 설정은 설치본의 것이다. `--inline-suppr`·`--suppressions-list`·`--addon`·`--rule-file`·`--cppcheck-build-dir`은 쓰지 않는다.
+  - clang-tidy는 frontend parse와 분석만 한다. plugin·`-load`·`-fplugin`·응답 파일·driver 설정은 허용 목록이 막는다. 저장소 `.clang-tidy`는 `--config`가 대체한다. `--load`와 캐시는 쓰지 않는다.
+  - 두 도구는 자식 프로세스를 만들지 않고 파일을 쓰지 않는다.
 
 ### compile DB 매핑
 
 스냅샷의 `compile_commands.json`은 원래 build 머신의 데이터다. 어댑터는 이를 작업 사본에 맞게 다시 써 task scratch(`<scratch>/work/compile_commands.json`)에 두고 도구는 그것만 읽는다. 항목의 compiler는 실행하지 않으며 driver 이름은 언어 모드만 정한다. GCC는 별도 DB 파일 없이 같은 매핑에서 허용된 인자만 가져온다.
 
 - **원래 루트 추정.** 항목 파일 절대 경로의 접두어 중 스냅샷에 실제로 있는 파일에 가장 많이 맞는 것을 고른다. 동률이면 더 긴 접미어가 맞는 쪽이다. 추정한 루트는 다른 머신의 절대 경로이므로 기록하지 않는다. 추정하지 못하면 `compile_db_root_not_inferred`다.
-- **경로 변환.** `directory`·`file`·`-I`·`-isystem`·`-iquote`·`-idirafter`·`-include`·`-imacros`를 그 루트 아래 스냅샷 경로로 바꾼다. 상대 경로는 항목 `directory` 기준이다. 원래 build 디렉터리(예: `_build/gen`)도 같은 규칙으로 작업 사본 경로가 된다. 없으면 `include_dirs_not_in_snapshot`, 강제 include 파일이 없으면 `forced_include_files_not_in_snapshot`다. 루트 밖 include 경로(system 경로 포함)는 버린다(`include_paths_outside_snapshot`). 도구는 자기 system header를 쓴다. Windows 경로의 `command`는 CommandLineToArgvW 규칙으로 나눈다.
+- **경로 변환.** `directory`·`file`·`-I`·`-isystem`·`-iquote`·`-idirafter`·`-include`·`-imacros`를 그 루트 아래 스냅샷 경로로 바꾼다.
+  - 상대 경로는 항목 `directory` 기준이다.
+  - 원래 build 디렉터리(예: `_build/gen`)도 같은 규칙으로 작업 사본 경로가 된다.
+  - include 디렉터리가 없으면 `include_dirs_not_in_snapshot`, 강제 include 파일이 없으면 `forced_include_files_not_in_snapshot`다.
+  - 루트 밖 include 경로는 system 경로를 포함해 버린다(`include_paths_outside_snapshot`). 도구는 자기 system header를 쓴다.
+  - Windows 경로의 `command`는 CommandLineToArgvW 규칙으로 나눈다.
 - include 검색 디렉터리가 추정한 프로젝트 루트이면 `-I.`나 `-iquote .`도 작업 사본 루트의 절대 경로로 바꾼다. 루트를 가리키는 `.`은 디렉터리 인자에만 쓴다. 빈 include 인자와 제어 문자가 섞인 경로는 정규화 전에 버린다.
 - **제한.** JSON이 아니거나 64 MiB, 100,000 항목, 항목당 4,096 인자를 넘으면 `compile_db_unreadable`로 실패한다. 둘 이상의 compile DB가 있으면 얕은 경로부터 읽고 `multiple_compile_dbs`를 남긴다.
 
@@ -1645,11 +1910,18 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | `msvc_driver_unsupported`, `unsupported_driver` | `cl`·`clang-cl`, `nvcc`·형식이 맞지 않는 driver |
 | `unsafe_argument` | 허용 목록을 지난 뒤에도 안전하지 않은 인자가 남은 항목 |
 
-제외 수는 `target.properties.entries_excluded`와 제약 `compile_db_entries_excluded`·`duplicate_compile_db_entries`로 남는다. 범위 안 소스의 모든 항목이 제외되면 그 단위는 `compile_db_entry_excluded`, 항목이 없으면 `not_in_compile_db`이며 처리 파일이 아니다. compile DB에 없는 소스에 가까운 항목의 인자를 빌려 주지 않는다(clangd 식 보간). 그런 소스는 구성한 build가 컴파일하지 않는 파일(꺼진 build 옵션의 소스, 시험 framework에 딸린 예제)이다. 빌린 인자로 시험 경로의 소스는 헤더를 찾지 못해 대부분 컴파일되지 않았고, 배포 코드 경로의 소스가 낸 진단은 정밀도의 근거가 없다. [A68](DECISIONS.md)
+- 제외 수는 `target.properties.entries_excluded`와 제약 `compile_db_entries_excluded`·`duplicate_compile_db_entries`로 남는다.
+- 범위 안 소스의 모든 항목이 제외되면 그 단위는 `compile_db_entry_excluded`, 항목이 없으면 `not_in_compile_db`이며 처리 파일이 아니다.
+- compile DB에 없는 소스에 가까운 항목의 인자를 빌려 주지 않는다(clangd 식 보간). 그런 소스는 구성한 build가 컴파일하지 않는 파일(꺼진 build 옵션의 소스, 시험 framework에 딸린 예제)이다. 근거는 [A68](DECISIONS.md)이다.
 
 **flag 허용 목록.** 분석 의미를 바꾸는 인자만 남긴다.
 
-- `-D`·`-U`(이름 형식 검사, 값 1,024바이트 이하), `-std=`(형식 검사), `-x`(`c`·`c++`·`c-header`·`c++-header`만), `--target=`(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`, 붙여서 출력), `-stdlib=`(`libc++`·`libstdc++`·`platform`만), `-O` 수준 하나
+- `-D`·`-U`: 이름 형식 검사, 값 1,024바이트 이하.
+- `-std=`: 형식 검사.
+- `-x`: `c`·`c++`·`c-header`·`c++-header`만.
+- `--target=`: `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`, 붙여서 출력.
+- `-stdlib=`: `libc++`·`libstdc++`·`platform`만.
+- `-O` 수준 하나.
 - 언어 방언 `-f` 옵션(`-fno-exceptions`, `-fno-rtti`, `-fms-extensions`, `-funsigned-char` 등), `-m` target 옵션, `-ansi`·`-pthread`·`-nostdinc`·`-nostdinc++`, 매핑한 include 경로
 
 그 밖은 버리고 범주별로 센다(`target.properties.flags_dropped`).
@@ -1663,7 +1935,9 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 | 구조(세지만 보고하지 않음) | `-c`, `-o`, `-MD`, `-MF`, `-g`, `-W…`, 링커 인자 | — |
 
 - 남기는 값은 고정 집합이나 엄격한 형식만 통과한다. `@`로 시작하는 원소는 어느 위치에도 남지 않는다(clang은 `@` 원소를 응답 파일로 펼친다). 그래도 안전하지 않은 인자가 남으면 그 항목은 `unsafe_argument`로 제외되고, 렌더링은 driver 다음 모든 원소가 옵션·절대 경로·언어 값인지 다시 검사한다.
-- compiler wrapper(`ccache`, `sccache`, `distcc`, `icecc`, `buildcache`, `colorgcc`)는 argv[0]에서 벗긴다(`compiler_wrappers_stripped`). 출력 driver는 C++이면 `clang++`, 아니면 `clang`이다. driver 이름에 `++`가 있거나 `-x c++`이거나 확장자가 C++이면 C++이다. 저장소 driver 경로는 쓰지 않고 basename만 기록한다(`drivers`).
+- compiler wrapper `ccache`, `sccache`, `distcc`, `icecc`, `buildcache`, `colorgcc`는 argv[0]에서 벗긴다(`compiler_wrappers_stripped`).
+- 출력 driver는 C++이면 `clang++`, 아니면 `clang`이다. driver 이름에 `++`가 있거나 `-x c++`이거나 확장자가 C++이면 C++이다.
+- 저장소 driver 경로는 쓰지 않고 basename만 기록한다(`drivers`).
 - 주 파일은 옵션 검사보다 먼저 알아본다. 그래서 `-x.c`, `--help.cpp` 같은 파일 이름도 파일로 분석한다. 주 파일, include 경로, `-p`, `--project=`, `--file-list=`와 목록의 각 줄은 모두 절대 경로다.
 
 **저장소가 도구를 바꾸는 경로 차단.**
@@ -1682,8 +1956,13 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 - **계획 조건.** 쓸 수 있는 C/C++ 분석기(cppcheck, clang-tidy, GCC 중 하나)가 있고, 정적 계획에 그 작업이 있고, 범위에 번역 단위가 있고, 스냅샷에 compile DB가 없어야 한다. 프로젝트는 상위 디렉터리에 `CMakeLists.txt`가 없는 가장 바깥 `CMakeLists.txt` 디렉터리 중 범위 안 번역 단위를 가진 것이다. 데이터 디렉터리(숨은·`testdata`·`vendor`·`node_modules`) 아래는 프로젝트가 아니다. 얕은 경로부터 최대 8개다. manifest와 범위만으로 정한다.
   - CMake 프로젝트가 하나도 없으면(POSIX 노드에서만) 같은 규칙으로 make 계열 프로젝트를 고른다. `configure.ac`·`configure.in`이 있는 디렉터리는 autotools 프로젝트, `Makefile`·`makefile`·`GNUmakefile`만 있는 디렉터리는 make 프로젝트이고, 같은 디렉터리에 둘 다 있으면 autotools다. 상위에 make 계열 프로젝트가 없는 가장 바깥 디렉터리만 고른다(하위 디렉터리의 Makefile은 상위의 재귀 make가 읽는다). CMake 프로젝트가 있는 스냅샷에서는 make 계열을 읽지 않는다.
 - **허가가 없을 때.** 작업은 계획되어 빈틈이 보이고, 프로세스 없이 `unsupported`(`repository_code_not_allowed`, `repository_code_not_offered`, `repository_code_from_fork` 가운데 하나, 제약 `compile_db_generation_not_allowed`)로 끝난다.
-- **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`), make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다. 다운로드하지 않는다. 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`, `LANG=C.UTF-8`(executor가 HOME·TMP를 task 전용으로 더함)뿐이며, configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다. 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
-  - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다. autotools 프로젝트는 `sh`가 더 필요하고(없으면 그 프로젝트는 제약 `configure_shell_not_found`), 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다(없으면 `autoreconf_not_found`). configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
+- **도구.** cmake, 그리고 make(없으면 ninja)를 운영자의 `--toolchain-path`에서 찾는다. 다운로드하지 않는다.
+  - cmake가 없으면 `unsupported`(`build_tool_not_configured`, 제약 `cmake_not_found`)다. make와 ninja가 모두 없으면 같은 사유에 `cmake_generator_not_found`다.
+  - 자식 환경은 `PATH=<--toolchain-path의 절대 디렉터리>`와 `LANG=C.UTF-8`뿐이다. executor가 HOME·TMP를 task 전용으로 더한다. configure가 찾는 C/C++ 컴파일러도 이 PATH에서 찾는다.
+  - 먼저 `cmake --version`을 빈 probe 디렉터리에서 실행한다. 시험한 계열은 4.2이며 밖이면 `tool_version_untested`를 남긴다.
+  - make 계열 프로젝트는 cmake 없이 make를 찾는다. 없으면 `unsupported`(`build_tool_not_configured`, 제약 `make_not_found`)다. 먼저 `make --version`을 실행하며 시험한 계열은 GNU Make 4다.
+  - autotools 프로젝트는 `sh`가 더 필요하다. 없으면 그 프로젝트는 제약 `configure_shell_not_found`다. 스냅샷에 `configure`가 없으면 `autoreconf`도 필요하다. 없으면 `autoreconf_not_found`다.
+  - configure가 부르는 프로그램(컴파일러, sed, awk 등)도 같은 PATH에서 찾는다.
 - **실행.** 프로젝트마다 `cmake -S <작업 사본>/<프로젝트> -B <작업 사본>/.codeye/compile-db/<n> -G "Unix Makefiles"|Ninja -DCMAKE_MAKE_PROGRAM=<절대 경로> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF -Wno-dev --no-warn-unused-cli`를 cwd=build 디렉터리, 제한시간 5분, 출력 1 MiB로 실행한다.
   - configure만 하며 target을 build하지 않는다.
   - 원본 사용자 경로와 스냅샷에서는 실행하지 않는다(스냅샷은 보호 경로).
@@ -1699,7 +1978,9 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 - **build 디렉터리 위치.** 작업 사본의 `.codeye/compile-db/<n>`이다. 스냅샷은 어떤 깊이의 `.codeye`도 담지 않고, task 사이 작업 사본 복원은 숨은 디렉터리를 남기며, 분석기는 이를 소스로 보지 않는다. configure가 쓴 헤더(`configure_file`)가 작업 사본 안에 있어 분석기가 include 경로로 읽을 수 있다. 다음 attempt는 새 작업 사본에서 다시 만든다.
 - **결과.**
   - 모든 프로젝트가 읽을 수 있는 `compile_commands.json`을 쓰면 `succeeded`(제약 `compile_db_generated`, `compile_db_generator_cmake`)다.
-  - make 계열은 제약이 `compile_db_generated`, `compile_db_generator_make`(autotools 프로젝트가 있으면 `compile_db_generator_autotools`도)다. 미리 실행이 오류 없이 끝났는데 읽을 수 있는 컴파일러 명령이 하나도 없으면 실패가 아니라 `unsupported`(`compile_commands_not_in_dry_run`)다. 기본 target이 C/C++ 소스를 컴파일하지 않는 Makefile이 이 경우다. autoreconf·configure·make가 실패했거나 0이 아닌 값으로 끝나고 명령도 없으면 `failed`(`compile_db_generation_failed`)다.
+  - make 계열은 제약이 `compile_db_generated`, `compile_db_generator_make`다. autotools 프로젝트가 있으면 `compile_db_generator_autotools`도 남는다.
+  - 미리 실행이 오류 없이 끝났는데 읽을 수 있는 컴파일러 명령이 하나도 없으면 실패가 아니라 `unsupported`(`compile_commands_not_in_dry_run`)다. 기본 target이 C/C++ 소스를 컴파일하지 않는 Makefile이 이 경우다.
+  - autoreconf·configure·make가 실패했거나 0이 아닌 값으로 끝나고 명령도 없으면 `failed`(`compile_db_generation_failed`)다.
   - 일부만 성공하면 `failed`(`compile_db_generation_failed`, 제약 `compile_db_generation_partial`)이고 분석기는 성공한 것을 쓴다.
   - 모두 실패하면 `failed`이며, configure가 모두 0으로 끝났는데 DB가 없으면 `compile_db_not_written`, 아니면 `compile_db_generation_failed`다.
   - 취소·timeout·정리 불확실은 각각의 사유로 끝난다.
@@ -1758,8 +2039,8 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
 결과는 stderr의 XML(results version 2)과 stdout의 `Checking …` 진행 줄이다. 한 실행이 모든 단위를 본다.
 
 - **XML 받기.** `--xml-version=2`로 받는다.
-  - 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 낸다(실측).
-  - `--output-format`이 없던 판(배포판 패키지의 2.13.0 등)은 그 플래그를 `unrecognized command line option`으로 거부하고 exit 1로 끝났다. 그래서 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)였다. 그래서 `--xml-version=2`를 쓴다.
+  - 2.22.0은 이 플래그와 `--output-format=xmlv2`에 같은 바이트를 낸다.
+  - `--output-format`이 없는 판(배포판 패키지의 2.13.0 등)은 그 플래그를 `unrecognized command line option`으로 거부하고 exit 1로 끝난다. 그러면 어떤 파일도 읽기 전에 Required 작업이 `failed`(`cppcheck_failed`)가 된다. 그래서 `--xml-version=2`를 쓴다.
   - 2.22 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
 - **XML 읽기.** streaming decoder로 읽는다. 끝(`</results>`)이 없거나 알 수 없는 요소·속성이 있으면 형태 오류다.
 - **종료 코드.** `--error-exitcode=2`는 레코드가 하나라도 있으면 exit 2다. 실행마다 나오는 `checkersReport` 요약만 있으면 exit 0이다. 그래서 종료 코드 대조에서 이 레코드는 세지 않는다.
@@ -1784,7 +2065,9 @@ cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_co
 
 #### cppcheck의 플랫폼 매크로
 
-컴파일러는 대상을 가리키는 매크로(`__linux__`, `__x86_64__`, `__LP64__`, `__BYTE_ORDER__` 등)를 스스로 정의한다. cppcheck는 컴파일러가 아니어서 하나도 정의하지 않는다. compile DB 모드에서는 단위마다 그 항목의 매크로만으로 한 가지 설정을 확인하므로, 이런 매크로로 플랫폼 코드를 고르는 헤더는 자신의 `#error`(알 수 없는 플랫폼)에 닿고 cppcheck는 그 단위를 거기서 그만 읽는다(`preprocessorErrorDirective`). 그래서 compile DB 모드에서는 노드 자신의 플랫폼(`--platform=native`와 `target.platform`이 이미 가리키는 것)의 매크로를 고정 표에서 골라 작업 scratch의 헤더로 쓰고 `--include`로 준다([A154](DECISIONS.md)).
+- 컴파일러는 대상을 가리키는 매크로(`__linux__`, `__x86_64__`, `__LP64__`, `__BYTE_ORDER__` 등)를 스스로 정의한다. cppcheck는 컴파일러가 아니어서 하나도 정의하지 않는다.
+- compile DB 모드에서는 단위마다 그 항목의 매크로만으로 한 가지 설정을 확인한다. 그래서 이런 매크로로 플랫폼 코드를 고르는 헤더는 자신의 `#error`(알 수 없는 플랫폼)에 닿고, cppcheck는 그 단위를 거기서 그만 읽는다(`preprocessorErrorDirective`).
+- 그래서 compile DB 모드에서는 노드 자신의 플랫폼 매크로를 고정 표에서 골라 작업 scratch의 헤더로 쓰고 `--include`로 준다([A154](DECISIONS.md)). 노드 플랫폼은 `--platform=native`와 `target.platform`이 이미 가리키는 것이다.
 
 | 노드 | 매크로 |
 |---|---|
@@ -1796,32 +2079,33 @@ cppcheck는 `--project`가 준 전처리 설정만 확인한다(`preprocessor_co
 | windows (amd64, arm64) | `_WIN32`, `_WIN64`뿐. 프로세서와 데이터 모델 매크로는 MSVC와 MinGW가 달라 주지 않는다 |
 
 - 값이 없는 매크로는 1이다. 매크로마다 `#ifndef`로 감싸므로 compile DB 항목이 `-D`로 준 정의가 이긴다.
-- 표에 없는 플랫폼(그 밖의 OS, amd64·arm64 밖의 프로세서)에서는 헤더를 만들지 않고 `target.properties.platform_macros=none`이다. 동작은 전과 같다.
+- 표에 없는 플랫폼(그 밖의 OS, amd64·arm64 밖의 프로세서)에서는 헤더를 만들지 않고 `target.properties.platform_macros=none`이다. 매크로 없이 실행한다.
 - 컴파일러의 정체(`__GNUC__`, `__clang__`, `_MSC_VER`)는 주지 않는다. cppcheck가 읽지 못하는 컴파일러 확장을 고르게 된다.
 - 항목의 컴파일러는 실행하지 않는다(그 이름도 렌더링하지 않는다). 교차 컴파일용 DB도 노드 플랫폼으로 분석하며 이는 `--platform=native`와 같은 가정이다.
-- 축소 모드에는 주지 않는다. compile DB가 없으면 cppcheck가 단위의 설정 조합을 스스로 찾고 `#error`로 끝나는 조합은 건너뛴다. 거기에 매크로를 고정하면 찾는 조합이 준다(hiredis 실측: 59개에서 9개).
-- envelope에는 `target.properties.platform_macros=<os>/<arch>`와 `rule_pack.selection`의 `platform-macros=<os>/<arch>-v<표 버전>`이 남는다. 표가 바뀌면 표 버전을 올린다. 규칙 팩 버전은 그대로다(규칙 선택은 같다). selection이 달라지므로 이 변경 전의 compile DB 모드 run과는 `rule_context_changed`다.
+- 축소 모드에는 주지 않는다. compile DB가 없으면 cppcheck가 단위의 설정 조합을 스스로 찾고 `#error`로 끝나는 조합은 건너뛴다. 거기에 매크로를 고정하면 찾는 조합이 준다([A154](DECISIONS.md)).
+- envelope에는 `target.properties.platform_macros=<os>/<arch>`와 `rule_pack.selection`의 `platform-macros=<os>/<arch>-v<표 버전>`이 남는다. 표가 바뀌면 표 버전을 올린다. 규칙 팩 버전은 그대로다(규칙 선택은 같다). selection이 달라지므로 매크로 헤더가 없던 compile DB 모드 run과는 `rule_context_changed`다.
 
-**실측**(cppcheck 2.13.0, CMake가 쓴 compile DB, 같은 규칙 선택). 세 저장소 모두 `#error` 하나가 Required 작업을 `translation_unit_errors`로 실패시키고 있었다.
-
-| 저장소 | `#error` | 레코드(전) | 레코드(후) | `preprocessorErrorDirective`(후) |
-|---|---|---|---|---|
-| hiredis | 포인터 크기를 모름 | 126 | 164 | 0 |
-| libuv | 플랫폼을 모름 | 82 | 1015 | 0 |
-| fmt | byte order를 모름 | 435 | 825 | 0 |
-
-fmt는 이제 끝까지 읽히는 시험 소스 다섯 개에서 `syntaxError` 4건과 `unknownMacro` 1건이 새로 보인다(googletest 매크로). 단위를 가리키므로 그 단위만 `failed_parse`다. 2.22.0도 hiredis에서 같은 모양이다(137→184, `-D`와 `--include`의 레코드가 같음). 어느 레코드도 매크로 헤더를 가리키지 않았다.
+- 끝까지 읽히는 단위의 구문 오류는 그 단위만 `failed_parse`다.
+- 실제 저장소에서 잰 레코드 수의 변화는 [A154](DECISIONS.md)에 있다.
 
 ### clang-tidy
 
-1. `clang-tidy --version` → `LLVM version 23.1.5`. 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다(Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`, 실측). 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다. 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
+1. `clang-tidy --version` → `LLVM version 23.1.5`.
+   - 배포판 빌드는 머리 줄 `LLVM (http://llvm.org/):` 없이 첫 줄에 이름을 붙여 낸다. 예: Ubuntu 24.04 패키지의 `Ubuntu LLVM version 18.1.3`.
+   - 두 형식만 읽는다. 머리 줄 없는 맨 `LLVM version` 줄, 머리 줄 아래의 이름 붙은 줄, 버전 줄이 둘 이상인 출력, 개발 빌드(`23.1.5git`)는 알아보지 못한다.
+   - 23.1 밖의 판은 실행하고 `tool_version_untested`를 남긴다.
 2. 단위를 16개씩 묶어 실행한다(`clang-tidy.check.N`): `clang-tidy -p <scratch>/work --config=<inline YAML> --extra-arg-before=--no-default-config --use-color=false <단위 절대 경로>…`.
    - `--`는 쓰지 않는다. 쓰면 fixed compile DB 모드가 되어 `-p`를 무시한다.
    - inline 설정의 `ExcludeHeaderFilterRegex`는 LLVM 19부터 있는 키다. 그보다 앞선 판에는 빼고 준다.
-   - 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다(18.1.3 실측, 19.1.1은 받는다).
+   - 앞선 판은 모르는 키가 하나라도 있으면 설정 전체를 거부하고(`unknown key`, `invalid configuration specified`, exit 1) 어느 단위도 분석하지 않는다. 18.1.3이 그렇고 19.1.1은 받는다.
    - 그 판은 저장소 `.clang-tidy`에서도 이 키를 읽지 못한다. 그래서 읽는 키는 모두 고정된 그대로이고, 기록하는 규칙 선택에도 실제로 준 키만 남는다.
 
-결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다. `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다. 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않고 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`). stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적되고 `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다. 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
+결과는 stdout의 진단 흐름(`file:line:col: level: message [check]`와 note)과 stderr의 진행·요약 줄이다.
+
+- `--export-fixes`는 기록된 stream에 묶을 수 없어 쓰지 않는다.
+- 컴파일 경고(`clang-diagnostic-*`)는 선택하지 않는다. 그래도 나온 것은 finding이 아니다(`compiler_warnings_ignored`).
+- stderr `W warnings and E errors generated.`의 E는 한 실행 안에서 누적된다. `Error while processing F.`는 누적 수가 0을 넘은 뒤 모든 단위에 찍힌다.
+- 그래서 단위 실패는 그 단위에서 누적 수가 늘었는지로 정한다. 단위가 하나인 실행은 오류 줄로 정한다.
 
 | 관측 | 결과 |
 |---|---|
@@ -1840,16 +2124,16 @@ cppcheck CTU와 clang-tidy CSA는 한 실행 안의 단위만 본다. clang-tidy
 
 ### GCC 파일 디스크립터 검사
 
-GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 실기 시험은 Linux의 13.4.0과 15.2.0에서 한 C 번역 단위씩 실행했다. `.c` 파일이 compile DB에서 C++이나 헤더 언어로 지정되면 제외한다. compile DB가 없으면 `unsupported / compile_db_missing`이다.
+GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 한 C 번역 단위씩 실행한다. `.c` 파일이 compile DB에서 C++이나 헤더 언어로 지정되면 제외한다. compile DB가 없으면 `unsupported / compile_db_missing`이다.
 
 - 설정한 GCC에 정제한 컴파일 인자와 `-fanalyzer -Wanalyzer-too-complex -fdiagnostics-format=json -fdiagnostics-column-unit=byte -fdiagnostics-color=never -fdiagnostics-show-option -S -o /dev/null` 및 작업 사본 파일의 절대 경로를 준다. `-S`의 컴파일러 프런트엔드는 실행되며 어셈블리 출력은 버린다. 프로젝트의 빌드 스크립트·컴파일러 wrapper·플러그인·응답 파일은 사용하지 않는다. 컴파일러 환경변수는 전달하지 않는다.
-- 파일 디스크립터의 접근 모드·유형·상태 오류, 중복 닫기, 누수, 닫힌 디스크립터 사용, 확인하지 않은 디스크립터 사용 등 `-Wanalyzer-fd-*` 일곱 규칙만 게시한다. 다른 GCC 경고는 발견 수에서 제외한다. 닫은 디스크립터를 읽은 합성 예제는 GCC에서 보고하고, 같은 입력을 기본 검사로 실행한 clang-tidy 21.1.8과 cppcheck 2.22.0은 이 진단을 보고하지 않았다. [실측 관찰 예시](../examples/observations-gcc-analyzer.json)
+- 파일 디스크립터의 접근 모드·유형·상태 오류, 중복 닫기, 누수, 닫힌 디스크립터 사용, 확인하지 않은 디스크립터 사용 등 `-Wanalyzer-fd-*` 일곱 규칙만 게시한다. 다른 GCC 경고는 발견 수에서 제외한다. 닫은 디스크립터를 읽은 합성 예제를 GCC는 보고하고, 같은 입력을 기본 검사로 실행한 clang-tidy 21.1.8과 cppcheck 2.22.0은 보고하지 않는다. [관찰 예시](../examples/observations-gcc-analyzer.json)
 - 경고가 있어도 종료 코드 0이며 정상 예제는 게시할 경고가 없다. 실패한 단위, 시간 초과, 잘리거나 파싱할 수 없는 진단은 실패 또는 미완료 범위로 남긴다. 종료 코드가 성공한 단위의 분석 내용이 남을 수 있어도 실패한 작업 전체는 처리 완료로 기록하지 않는다.
 - **복잡도 한도는 그 단위의 한계다.** GCC가 `-Wanalyzer-too-complex`로 한 단위의 경로 탐색을 일부 멈추면 그 단위는 `partial_too_complex`다.
   - 그 단위에서 찾은 진단은 남지만 처리 파일이 아니다.
   - 끝까지 분석한 단위가 하나라도 있으면 작업은 성공하고 한계 `gcc_analyzer_too_complex`와 `target.properties.units_too_complex`(한도에 걸린 단위 수)를 남긴다.
   - 모든 단위가 한도에 걸리면 끝까지 분석한 것이 없으므로 `failed / gcc_analyzer_too_complex`다.
-  - 다른 단위의 컴파일 실패·시간 초과·출력 오류는 전과 같이 작업을 실패시키고 그 사유가 앞선다.
+  - 다른 단위의 컴파일 실패·시간 초과·출력 오류는 작업을 실패시키고 그 사유가 앞선다.
   - 탐색 한도(`--param analyzer-*`, `-fanalyzer-call-summaries`)는 GCC 기본값 그대로다.
   - [A67](DECISIONS.md)
 - 저장 stderr는 작업 사본에 위치를 확인한 진단의 구조화된 원문만 사용한다. 기본 진단과 상태 전이의 위치는 스냅샷 해시·줄 및 저장된 JSON의 바이트 범위에 연결한다. 컴파일 DB digest와 소스 안 억제 상태를 함께 기록한다. [GCC 13 정적 분석 옵션](https://gcc.gnu.org/onlinedocs/gcc-13.4.0/gcc/Static-Analyzer-Options.html)
@@ -1895,7 +2179,7 @@ compile DB가 바뀌면 설정 digest가 바뀌어 이전 run과 `rule_context_c
 | clang-tidy | `deadcode` | maintainability |
 | clang-tidy | 나머지 | correctness |
 
-Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 없어 `style` 그룹을 실행한다. 값이 사용되기 전에 같은 필드를 다시 쓰는 진단은 두 대입 위치와 함께 관찰로 남긴다. 나머지 style 결과는 원시 XML과 종료 코드 판단에 남고 관찰·발견 수에서는 제외한다. C 구조체의 연속 대입, 앞 대입을 지운 수정본, 두 대입 사이에 값을 읽는 대조군, 다른 style만 나온 파일을 실제 도구와 재생 시험으로 확인한다.
+Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 없어 `style` 그룹을 실행한다. 값이 사용되기 전에 같은 필드를 다시 쓰는 진단은 두 대입 위치와 함께 관찰로 남긴다. 나머지 style 결과는 원시 XML과 종료 코드 판단에 남고 관찰·발견 수에서는 제외한다.
 
 ### 번역 단위 범위와 생성 헤더
 
@@ -1925,7 +2209,10 @@ Cppcheck 2.22.0은 개별 규칙 이름으로 `redundantAssignment`를 켤 수 �
 
 ### C/C++ 엔진 중복
 
-cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 실행)는 서로 감싸지 않으므로 둘 다 실행한다. 기준 분석기가 같은 줄에서 함께 보고한 것만 보고한 clang-tidy 검사와, clang-tidy 안에서 bugprone 검사와 같은 것만 보고한 Analyzer 검사는 뺐다(`fixtures/cpp/overlap/`에서 측정).
+cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 실행)는 서로 감싸지 않으므로 둘 다 실행한다. 다음 검사는 뺀다. 근거 fixture는 `fixtures/cpp/overlap/`이다.
+
+- 기준 분석기가 같은 줄에서 함께 보고한 것만 보고한 clang-tidy 검사.
+- clang-tidy 안에서 bugprone 검사와 같은 것만 보고한 Analyzer 검사.
 
 | 제외한 clang-tidy 검사 | 같은 구성을 보고한 검사 |
 |---|---|
@@ -1952,11 +2239,15 @@ cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 
 
 ## Python 팩
 
-ruff(기준), mypy·pyright(타입 검사, 서로 대안), bandit(보안)이다. 결정은 A25([결정](DECISIONS.md))다. 모든 task는 `RepositoryCode=false`다. 어떤 도구도 프로젝트의 interpreter·venv·plugin·설정 프로그램을 실행하지 않는다.
+ruff가 기준이고 mypy·pyright는 서로 대안인 타입 검사, bandit은 보안 검사다. 결정은 [A25](DECISIONS.md)다. 모든 task는 `RepositoryCode=false`다. 어떤 도구도 프로젝트의 interpreter·venv·plugin·설정 프로그램을 실행하지 않는다.
 
 Sphinx·Markdown에서 Python docstring, 함수 구현과 테스트 단언을 잇는 스냅샷 탐색은 [AI 코드 검토](REVIEW.md#문서-발췌documents)에서 수행한다. 이 탐색은 팩의 정적 도구 결과에 합산하지 않는다.
 
-- **기준이 ruff인 이유.** 단일 정적 바이너리라 Python interpreter도 node도 필요 없다. `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다. 선택 규칙(pyflakes·bugbear·오류 흐름)은 파일 단위라 의존성 설치 없이 결과가 안정적이다. ruff만 있는 노드도 deep-review를 광고한다.
+- **기준이 ruff인 이유.**
+  - 단일 정적 바이너리라 Python interpreter도 node도 필요 없다.
+  - `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다.
+  - 선택 규칙(pyflakes·bugbear·오류 흐름)은 파일 단위라 의존성 설치 없이 결과가 안정적이다.
+  - ruff만 있는 노드도 deep-review를 광고한다.
 - **모듈.** `pyproject.toml`·`setup.cfg`·`.python-version`·`requirements*.txt`가 있는 디렉터리다.
   - 모듈마다 도구별 task를 계획한다.
   - 숨김 디렉터리·숨김 파일·`__pycache__`·`__pypackages__`·`node_modules`·`site-packages`·`testdata`·`vendor`·`venv`는 분석하지 않는다.
@@ -2017,7 +2308,9 @@ env.discover와 같은 규칙으로 모듈 선언에서 읽는다. 순서는 `py
 
 - 작업에 `tool_options`가 있고 저장소의 mypy 설정이 어딘가에서 그 본문을 검사하지 않으면, 오류가 있는 마지막 검사 뒤에 같은 인자에서 `--check-untyped-defs`만 뺀 실행을 한 번 더 한다.
 - 이 실행에 없는 결과는 관찰에 `extra_option: "check_untyped_defs"`를 적는다. 보고서는 그 모듈의 저장소 설정이 `check_untyped_defs`를 켜지 않았으면 이 결과를 참고 "추가 검사"로 접는다.
-- 이 실행은 작업의 남은 시간을 나눠 쓰고, 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다. 성공한 작업의 실행은 모두 깨끗이 끝나야 하므로, 시간 초과·잘린 출력·정리 불확실로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다. 오류 코드로 끝나면 아무것도 표시하지 않고 작업은 그대로다.
+- 이 실행은 작업의 남은 시간을 나눠 쓴다. 마지막 검사가 걸린 시간의 두 배와 5초가 남았을 때만 시작한다.
+- 성공한 작업의 실행은 모두 깨끗이 끝나야 한다. 그래서 시간 초과·잘린 출력·정리 불확실로 끝나면 다른 실행처럼 작업이 그 상태로 끝난다.
+- 오류 코드로 끝나면 아무것도 표시하지 않고 작업은 그대로다.
 - 옵션을 뺀 실행은 옵션을 켠 실행에 없는 결과를 내지 않았다(mypy 2.4.1, 다섯 프로젝트).
 
 ### Python 엔진 중복
@@ -2050,8 +2343,14 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 
 ### Python 입력 보호
 
-- 도구가 보고한 파일이 작업 사본 밖으로 풀리면(절대 경로, `..`) 그 관찰과 tool error를 메시지째 버리고 개수만 `diagnostics_outside_workspace_dropped`로 남긴다. 처리 파일로 세지 않는다. 원시 stdout artifact에는 도구가 낸 그대로 남는다(executor 경로 마스킹은 적용).
-- 수집 stream에 소스 줄을 두지 않는다. ruff는 fix edit에 원본 소스를 옮기므로 `--unfixable ALL`로 비운다. bandit JSON은 `code`에 소스 줄을 담으므로 scratch 파일(`-o`)로만 쓰고 관찰은 소스 줄이 없는 CSV stream에서 읽는다. mypy `-O json`, pyright `--outputjson`에는 소스 줄이 없다. pyright 메시지는 문자열 literal 타입을 값째 적으며 이 팩은 메시지를 가리지 않는다.
+- 도구가 보고한 파일이 작업 사본 밖으로 풀리면(절대 경로, `..`) 그 관찰과 tool error를 메시지째 버린다.
+  - 개수만 `diagnostics_outside_workspace_dropped`로 남기고 처리 파일로 세지 않는다.
+  - 원시 stdout artifact에는 도구가 낸 그대로 남는다. executor 경로 마스킹은 적용한다.
+- 수집 stream에 소스 줄을 두지 않는다.
+  - ruff는 fix edit에 원본 소스를 옮기므로 `--unfixable ALL`로 비운다.
+  - bandit JSON은 `code`에 소스 줄을 담으므로 scratch 파일(`-o`)로만 쓴다. 관찰은 소스 줄이 없는 CSV stream에서 읽는다.
+  - mypy `-O json`, pyright `--outputjson`에는 소스 줄이 없다.
+  - pyright 메시지는 문자열 literal 타입을 값째 적으며 이 팩은 메시지를 가리지 않는다.
 - ruff·bandit 대상은 `--` 뒤에 두고 `.`이 아니면 `./`를 붙인다. mypy `@` 파일 목록의 각 줄과 pyright stdin 목록도 `./`로 시작한다.
 
 ### import·stub 공백
@@ -2060,10 +2359,10 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
   - 같은 attempt의 `deps.python` 기록이 쓸 수 있으면 그 트리를 읽는다([Python 의존성 받기](#python-의존성-받기)).
 - 해결되지 않은 import는 결함이 아니라 범위 공백이다.
   - 두 검사기 모두 해결되지 않은 모듈을 `Any`로 다루지만 후속 오류가 없지는 않다.
-  - 해결되지 않은 decorator가 만드는 생성자를 모르면 그 호출이 오류가 된다(attrs 클래스의 `call-arg`·`reportCallIssue`, 실측).
+  - 해결되지 않은 decorator가 만드는 생성자를 모르면 그 호출이 오류가 된다(attrs 클래스의 `call-arg`·`reportCallIssue`).
   - 후속 오류를 따로 거르지 않으므로 받기를 켜는 것이 해결책이다.
 - 받은 트리가 없으면 타입 검사기 task에 `third_party_packages_not_installed`가 붙고, 있으면 `third_party_packages_prepared`(일부만 받았으면 `third_party_packages_partially_prepared`)다.
-- 프로젝트 venv를 쓰는 방식은 저장소 코드 실행이라 두지 않았다.
+- 프로젝트 venv를 쓰는 방식은 저장소 코드 실행이라 두지 않는다.
 
 | 도구 | 진단 | coverage 단위 | 제약 |
 |---|---|---|---|
@@ -2088,27 +2387,38 @@ ruff S 규칙은 bandit 검사를 다시 구현한 것이라 고르지 않는다
 | bandit | 두 실행 모두 0 + 결과 없음 / 1 + 결과 | 성공. 처리 파일은 scratch JSON `metrics`에서 `errors` 파일을 뺀 `.py` |
 | bandit | 결과와 어긋남 / 2 | `exit_status_mismatch` / `bandit_failed` |
 
-- 구문 오류(ruff `invalid-syntax`·`E999`·`E902`, mypy `syntax`, pyright 규칙 없는 오류, bandit `errors` 항목)가 난 파일은 `syntax_error` 단위로 세고 처리 파일에서 빼며 제약 `unparsable_files_not_analyzed`를 남긴다. 나머지 파일의 결과로 작업은 성공한다. 위치가 있는 구문 오류는 파일마다 첫 하나가 관찰이다(ruff·mypy는 그 규칙, pyright는 `syntax`). 줄 끝을 넘는 열은 줄 끝으로 맞춘다. bandit은 위치를 주지 않아 관찰이 없다. 네 도구 모두 그 파일 이름을 대상 속성 `unparsable_files`(정렬, 쉼표 구분, 256바이트를 넘는 나머지는 `+N more`)에 적는다.
+- 구문 오류가 난 파일은 `syntax_error` 단위로 세고 처리 파일에서 빼며 제약 `unparsable_files_not_analyzed`를 남긴다. 나머지 파일의 결과로 작업은 성공한다.
+  - 구문 오류는 ruff `invalid-syntax`·`E999`·`E902`, mypy `syntax`, pyright 규칙 없는 오류, bandit `errors` 항목이다.
+  - 위치가 있는 구문 오류는 파일마다 첫 하나가 관찰이다. ruff·mypy는 그 규칙, pyright는 `syntax`다. 줄 끝을 넘는 열은 줄 끝으로 맞춘다.
+  - bandit은 위치를 주지 않아 관찰이 없다.
+  - 네 도구 모두 그 파일 이름을 대상 속성 `unparsable_files`에 적는다. 정렬하고 쉼표로 구분하며, 256바이트를 넘는 나머지는 `+N more`다.
 - mypy는 첫 구문 오류에서 멈추므로(exit 2, 레코드 하나) 보고된 파일을 목록에서 빼고 다시 실행한다.
   - 첫 실행과 재실행은 작업 제한시간 하나를 나눠 쓰며 재실행은 남은 시간만 받는다.
   - 남은 시간이 없으면 재실행을 시작하지 않고 찾은 구문 오류를 남긴 채 `timed_out`이다.
   - 재실행은 빠진 파일의 모듈을 scratch 설정의 모듈 절(`follow_imports = skip`)로 건너뛴다.
-    - 남은 파일이 그 모듈을 import하면 mypy가 같은 구문 오류에서 다시 멈추기 때문이다(실측).
-  - mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 준다(2.4.1 실측: `Type signature has too few parameters`는 exit 1이고 모든 파일을 검사한다). exit 1인 실행의 `syntax` 레코드는 처리한 파일의 보통 관찰이고, 그 파일은 구문 오류 파일로 세지 않는다.
-  - 멈춘 실행(exit 2)에서는 멈춘 파일에 `syntax`가 아닌 레코드가 함께 나올 수 있다(같은 파일의 `Function has duplicate type signatures`, 실측). 그 레코드는 건너뛰고 파일의 첫 구문 오류만 관찰로 남긴다. 멈춘 파일이 아닌 파일의 레코드가 섞이면 여전히 `output_unparsed`다.
-- 구문 오류에서 멈추는 실행은 빠르므로(실측: 파일 세 개, 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
+    - 남은 파일이 그 모듈을 import하면 mypy가 같은 구문 오류에서 다시 멈추기 때문이다.
+  - mypy는 멈추지 않는 type comment 오류에도 코드 `syntax`를 준다. 2.4.1에서 `Type signature has too few parameters`는 exit 1이고 모든 파일을 검사한다. exit 1인 실행의 `syntax` 레코드는 처리한 파일의 보통 관찰이고, 그 파일은 구문 오류 파일로 세지 않는다.
+  - 멈춘 실행(exit 2)에서는 멈춘 파일에 `syntax`가 아닌 레코드가 함께 나올 수 있다(같은 파일의 `Function has duplicate type signatures`). 그 레코드는 건너뛰고 파일의 첫 구문 오류만 관찰로 남긴다. 멈춘 파일이 아닌 파일의 레코드가 섞이면 `output_unparsed`다.
+- 구문 오류에서 멈추는 실행은 빠르므로(파일 세 개에서 첫 실행과 재실행 두 번이 약 1초) 미리 다른 parser로 거르지 않는다.
   - 그래서 구문 오류 파일이 32개를 넘으면 작업은 `source_syntax_errors`로 실패한다.
   - 다른 parser의 문법 판정이 mypy 대상 버전의 판정과 다를 수 있기 때문이다.
-- 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다. 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고(exit 2, 2.4.1 실측) 아무것도 검사하지 않는다. 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다(설치된 패키지에서와 같다). 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다. ruff·bandit·pyright는 그 소스를 그대로 분석한다.
+- 스텁이 옆에 있는 소스(`x.py`와 같은 디렉터리의 `x.pyi`)는 mypy에 스텁만 준다.
+  - 둘은 같은 모듈이라 함께 주면 mypy가 `Duplicate module named`로 멈추고 아무것도 검사하지 않는다. 2.4.1에서 exit 2다.
+  - 스텁만 주면 mypy는 스텁을 검사하고 그 모듈의 import를 스텁으로 푼다. 설치된 패키지에서와 같다.
+  - 빠진 소스는 제약 `stub_shadowed_sources_not_type_checked`와 대상 속성 `stub_shadowed_files`에 남고, 처리하지 않은 계획 파일로도 센다.
+  - ruff·bandit·pyright는 그 소스를 그대로 분석한다.
 - 계획했지만 도구가 처리 목록에 넣지 않은 파일은 `files_unlisted`·`not_analyzed`와 `planned_files_not_processed`로 남는다. ruff 기본 제외(`build`, `dist` 등)에 걸린 계획 파일도 여기에 든다.
-- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다. bandit `issue_severity`는 `raw_severity`로만 남는다. `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다(결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다). 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
+- 열은 ruff code point, pyright 0부터의 UTF-16, mypy(`--no-native-parser`)·bandit UTF-8 바이트이며 모두 byte 열로 바꾼다.
+- bandit `issue_severity`는 `raw_severity`로만 남는다.
+- `issue_confidence`는 작업 표지(`tool_settings`)가 있을 때만 관찰의 `raw_confidence`로 남는다. 결과 manifest는 엄격히 해석하므로 표지 없는 작업에는 쓰지 않는다.
+- 보고서는 생성기 36부터 이 값을 표시 등급에만 읽어 확신도 `LOW`인 결과를 참고(`tool_low_severity`)로 접는다([기본 목록과 참고](REPORT.md#기본-목록과-참고)).
 
 ### mypy 같은 이름 모듈
 
-mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 같으면 아무것도 검사하지 않고 멈춘다. 위치 없는 레코드 하나(`Duplicate module named "corpus" (also at "my-app/corpus.py")`)와 exit 2다. 레코드의 파일은 목록에서 뒤에 있는 파일이고, 메시지는 앞의 파일을 적는다. 이 팩의 플래그(`--explicit-package-bases`, 기본으로 켜진 namespace package)에서 이름은 다음처럼 정해진다. mypy 2.4.1에서 재고 그 소스(`find_sources.py`의 `crawl_up`)와 맞췄다.
+mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 같으면 아무것도 검사하지 않고 멈춘다. 위치 없는 레코드 하나(`Duplicate module named "corpus" (also at "my-app/corpus.py")`)와 exit 2다. 레코드의 파일은 목록에서 뒤에 있는 파일이고, 메시지는 앞의 파일을 적는다. 이 팩의 플래그(`--explicit-package-bases`, 기본으로 켜진 namespace package)에서 이름은 다음처럼 정해진다. 이 규칙은 mypy 2.4.1과 그 소스(`find_sources.py`의 `crawl_up`)를 따른다.
 
 - 기준 디렉터리는 모듈 디렉터리(작업 디렉터리)이고, src 배치면 `src`(MYPYPATH)도 기준이다. 파일의 디렉터리에서 위로 올라가다 기준 디렉터리에서 멈춘다.
-- `__init__.py`나 `__init__.pyi`가 있는 디렉터리는 이름에 들어간다. 그 디렉터리 이름이 식별자가 아니면 mypy가 `... is not a valid Python package name`으로 멈춘다. 이것은 같은 이름 문제가 아니어서 지금처럼 `mypy_failed`다.
+- `__init__.py`나 `__init__.pyi`가 있는 디렉터리는 이름에 들어간다. 그 디렉터리 이름이 식별자가 아니면 mypy가 `... is not a valid Python package name`으로 멈춘다. 이것은 같은 이름 문제가 아니어서 `mypy_failed`다.
 - `__init__`이 없는 디렉터리는 위쪽이 기준 디렉터리나 패키지에 닿을 때만 이름에 들어간다. 이름이 식별자가 아닌 디렉터리(`my-app`, `2024`, `v1.0`, 공백이 든 이름)에서 멈추고 그 위는 버린다. 디렉터리 이름 끝의 `-stubs`는 뺀다.
 
 | 파일 | 모듈 이름 |
@@ -2126,29 +2436,32 @@ mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 
 **나눠 실행하기.**
 
 - 실행 전에 같은 규칙으로 파일마다 모듈 이름과 기준 디렉터리를 계산한다. `__init__` 파일은 계획 파일이 아니라 작업 사본에 있는 파일(스냅샷의 포함 파일)에서 찾는다.
-- 이름이 겹치지 않으면 지금처럼 한 번 실행한다. 실행 이름, 인자, 기록이 바이트까지 같다.
+- 이름이 겹치지 않으면 한 번 실행한다.
 - 이름이 겹치면 파일을 묶음으로 나눠 묶음마다 mypy를 한 번 실행한다.
   - 같은 기준 디렉터리의 파일은 한 단위로 같은 묶음에 둔다. 모듈 디렉터리의 단위가 먼저이고 나머지는 경로 순이다. 한 단위에 같은 이름이 둘 있으면(`foo/x.py`와 `foo-stubs/x.pyi`) 첫째들과 둘째들로 나눈다.
   - 단위는 그 이름을 하나도 갖지 않은 첫 묶음에 들어가고, 그런 묶음이 없으면 새 묶음을 연다. 묶음 안의 파일은 경로 순이다. 같은 입력은 같은 묶음과 같은 실행 순서를 낸다. 단위들이 서로 다른 이름으로 겹치면 가장 적은 묶음 수보다 많을 수 있다.
-  - 묶음은 16개까지다. 작은 묶음 하나의 실행은 공유 캐시로 약 0.75초였다(실측). 번호 붙은 예제 디렉터리마다 `main.py`가 있는 저장소를 덮고, 모든 실행이 작업의 제한시간 하나를 나눠 쓴다. 넘는 단위의 파일은 검사하지 않는다.
-  - 첫 묶음의 실행 이름은 지금과 같다(`mypy.check`, 재실행 `mypy.check.r01`, 타입 지정 실행 `mypy.check.typed`). 둘째 묶음부터 `mypy.check.g02`, `mypy.check.g02.r01`, `mypy.check.g02.typed`다. 플래그, 캐시, 출력 한도가 같고 line precision 보고만 묶음마다 따로 둔다.
+  - 묶음은 16개까지다. 번호 붙은 예제 디렉터리마다 `main.py`가 있는 저장소를 덮는다. 작은 묶음 하나의 실행은 공유 캐시로 약 0.75초 걸린다.
+  - 모든 실행이 작업의 제한시간 하나를 나눠 쓴다. 넘는 단위의 파일은 검사하지 않는다.
+  - 첫 묶음의 실행 이름은 나누지 않을 때와 같다(`mypy.check`, 재실행 `mypy.check.r01`, 타입 지정 실행 `mypy.check.typed`). 둘째 묶음부터 `mypy.check.g02`, `mypy.check.g02.r01`, `mypy.check.g02.typed`다. 플래그, 캐시, 출력 한도가 같고 line precision 보고만 묶음마다 따로 둔다.
   - 관찰은 묶음 순서로, 묶음 안에서는 실행 순서와 도구 출력 순서로 합친다. 처리 파일은 각 묶음의 마지막 실행이 낸 line precision 보고에 그 묶음 파일의 모듈 이름이 있을 때만 센다.
-- 이 이름 계산은 처리 파일 대조에도 쓴다. 이전에는 디렉터리를 모두 이어 붙인 이름(`scripts-dev.check`)으로 찾아서, 식별자가 아닌 디렉터리 안의 파일은 mypy가 검사하고도 처리하지 않은 파일로 셌다.
+- 이 이름 계산은 처리 파일 대조에도 쓴다. 그래서 식별자가 아닌 디렉터리 안의 파일도 mypy가 검사했으면 처리 파일로 센다.
 
 **import 해석.**
 
-- 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다(실측). 같은 디렉터리의 파일을 함께 두므로 `tool-b/run.py`의 `import corpus`는 `tool-b/corpus.py`로 풀린다. Python이 스크립트의 디렉터리를 경로 맨 앞에 두는 것과 같다. 파일 하나씩 나누면 `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류(`attr-defined`)를 냈다(실측).
-- 그 실행에 같은 이름의 파일이 없으면 그 실행의 검색 경로(MYPYPATH, 그 실행 파일들의 기준 디렉터리)에서 찾는다. 다른 묶음에만 있는 이름은 찾지 못해 `import-not-found`(범위 공백)가 될 수 있다. 따라 읽은 모듈(`--follow-imports=silent`)의 오류는 보고되지 않고 line precision 보고에도 없다(실측).
+- 한 실행 안에서 import는 그 실행에 준 같은 이름의 파일로 풀린다.
+  - 같은 디렉터리의 파일을 함께 두므로 `tool-b/run.py`의 `import corpus`는 `tool-b/corpus.py`로 풀린다. Python이 스크립트의 디렉터리를 경로 맨 앞에 두는 것과 같다.
+  - 파일 하나씩 나누면 `other-tool/run.py`가 `my-app/corpus.py`를 읽어 없는 속성 오류(`attr-defined`)를 낸다.
+- 그 실행에 같은 이름의 파일이 없으면 그 실행의 검색 경로(MYPYPATH, 그 실행 파일들의 기준 디렉터리)에서 찾는다. 다른 묶음에만 있는 이름은 찾지 못해 `import-not-found`(범위 공백)가 될 수 있다. 따라 읽은 모듈(`--follow-imports=silent`)의 오류는 보고되지 않고 line precision 보고에도 없다.
 - 그래서 이런 저장소의 진단은 어느 파일과 함께 실행했는지에 달릴 수 있다. 나눠 실행한 작업에는 제약 `mypy_same_name_modules_split_runs`가 붙는다.
-- 공유 캐시는 같은 이름의 다른 파일을 섞지 않았다. 두 묶음을 공유 캐시와 빈 캐시로 돌린 출력이 같았다.
-- 중첩 모듈(작업 디렉터리가 `sub`)에서도 같았다. `sub/my-app`과 `sub/other-tool`의 `corpus.py`·`run.py`가 두 실행으로 검사되고 각 `run.py`가 자기 디렉터리의 `corpus`를 읽었다(실측).
+- 공유 캐시는 같은 이름의 다른 파일을 섞지 않는다. 두 묶음을 공유 캐시와 빈 캐시로 돌린 출력이 같다.
+- 중첩 모듈(작업 디렉터리가 `sub`)에서도 같다. `sub/my-app`과 `sub/other-tool`의 `corpus.py`·`run.py`가 두 실행으로 검사되고 각 `run.py`가 자기 디렉터리의 `corpus`를 읽는다.
 
 **실패와 남는 공백.**
 
-- 구문 오류 재실행은 묶음마다 하고, 재실행 32회 한도는 작업 전체에 하나다. 빠진 파일의 모듈은 뒤 묶음에서도 건너뛴다. 다른 묶음의 파일이 import로 그 파일을 찾을 수 있기 때문이다. 뒤 묶음의 목록에 같은 이름의 파일이 있으면 그 파일은 그대로 검사되고 import도 그 파일로 풀린다(실측: `tool-a/corpus.py`가 구문 오류일 때 `tool-b/corpus.py`의 오류가 보고됐다).
+- 구문 오류 재실행은 묶음마다 하고, 재실행 32회 한도는 작업 전체에 하나다. 빠진 파일의 모듈은 뒤 묶음에서도 건너뛴다. 다른 묶음의 파일이 import로 그 파일을 찾을 수 있기 때문이다. 뒤 묶음의 목록에 같은 이름의 파일이 있으면 그 파일은 그대로 검사되고 import도 그 파일로 풀린다. 예: `tool-a/corpus.py`가 구문 오류이면 `tool-b/corpus.py`의 오류가 보고된다.
 - 다른 묶음의 계획 파일에서 멈추면 그 모듈을 건너뛰고 다시 실행한다. 빼거나 건너뛸 것이 새로 없는데 같은 곳에서 멈추면 다시 실행하지 않고 `source_syntax_errors`로 끝낸다.
-- 묶음이 둘 이상일 때 한 묶음의 파일이 모두 구문 오류면 그 묶음은 끝난 것이고, 작업은 나머지 묶음의 결과로 성공할 수 있다. 묶음이 하나뿐이면 지금처럼 `source_syntax_errors`다.
-- 계산한 이름이 mypy와 달라 나눈 뒤에도 `Duplicate module named`가 나오면 그 묶음을 목록의 뒤 파일(레코드의 파일) 없이 다시 실행한다. 예를 들면 ASCII가 아닌 디렉터리 이름의 식별자 판정이 다를 때다. 레코드가 하나뿐이고 위치와 코드가 없으며 두 파일이 모두 그 실행의 목록에 있을 때만 그렇게 한다. 작업마다 4번까지이고, 그 밖이면 지금처럼 `mypy_failed`다.
+- 묶음이 둘 이상일 때 한 묶음의 파일이 모두 구문 오류면 그 묶음은 끝난 것이고, 작업은 나머지 묶음의 결과로 성공할 수 있다. 묶음이 하나뿐이면 `source_syntax_errors`다.
+- 계산한 이름이 mypy와 달라 나눈 뒤에도 `Duplicate module named`가 나오면 그 묶음을 목록의 뒤 파일(레코드의 파일) 없이 다시 실행한다. 예를 들면 ASCII가 아닌 디렉터리 이름의 식별자 판정이 다를 때다. 레코드가 하나뿐이고 위치와 코드가 없으며 두 파일이 모두 그 실행의 목록에 있을 때만 그렇게 한다. 작업마다 4번까지이고, 그 밖이면 `mypy_failed`다.
 - 검사하지 않은 파일(묶음 한도를 넘은 단위, 중복으로 뺀 파일)은 제약 `mypy_same_name_modules_not_type_checked`와 대상 속성 `same_name_files_not_type_checked`에 남는다. 처리하지 않은 계획 파일(`files_unlisted`, `not_analyzed`, `planned_files_not_processed`)로도 센다. ruff, bandit, pyright는 그 파일을 그대로 분석한다.
 - 실행이 여럿이어도 실행마다 정리 확인을 기록하고 결과 규칙은 같다. 한 실행이 제한시간을 넘거나 정리가 확정되지 않거나 취소되면 그 뒤의 실행은 시작하지 않고, 작업은 그 실행의 결과(`timed_out`, `cleanup_uncertain`, `cancelled`)로 끝난다.
 - 다음 묶음의 첫 실행 전에 제한시간이 다하면 작업은 `timed_out`이고 처리 파일을 주장하지 않는다. `mypy_reruns_time_limit_reached`는 구문 오류 재실행 전에 다했을 때만 붙는다.
@@ -2157,15 +2470,27 @@ mypy는 받은 파일마다 모듈 이름을 정한다. 두 파일의 이름이 
 
 ### Python import 계약
 
-[Import Linter](https://import-linter.readthedocs.io/en/stable/index.html)는 루트의 `.importlinter`, `setup.cfg`, `pyproject.toml` 순으로 실제 선언을 찾는다. 번들된 계약 종류(`forbidden`, `layers`, `independence`, `protected`, `private_modules`, `acyclic_siblings`)를 평가하고 사용자 정의 계약과 외부 패키지를 포함하는 계약은 사유를 남긴다. 루트 또는 `src/` 아래의 최상위 Python 패키지에서만 그래프를 만든다. 한 분석에서 두 배치를 섞거나 점을 포함한 하위 패키지를 루트로 사용하지 않는다.
+[Import Linter](https://import-linter.readthedocs.io/en/stable/index.html)는 루트의 `.importlinter`, `setup.cfg`, `pyproject.toml` 순으로 실제 선언을 찾는다.
 
-운영자가 설치한 Python 환경의 Import Linter가 스냅샷에서 확인한 소스만 복사한 임시 디렉터리를 읽는다. 사용자 설정을 프로그램으로 로드하지 않고 Python 격리 모드, 사용자 소스 실행 감시, 캐시 끄기를 적용한다. 계약 결과가 첫 import 연결과 줄 번호를 제공하면 그 위치를 기록한다. 연결을 확인할 수 없는 위반도 도구 관찰로 남는다. 선언이 없거나 파일·폴더만 골라 전체 그래프를 볼 수 없는 실행에는 미실행 사유가 표시된다. 실제 2.17로 정상·위반·사용자 정의 계약 제외를 확인했다. [분석기 계약](../examples/analyzer-import-linter.yaml) · [관찰 예시](../examples/observations-import-linter.json)
+- 번들된 계약 종류 `forbidden`, `layers`, `independence`, `protected`, `private_modules`, `acyclic_siblings`를 평가한다.
+- 사용자 정의 계약과 외부 패키지를 포함하는 계약은 사유를 남긴다.
+- 루트 또는 `src/` 아래의 최상위 Python 패키지에서만 그래프를 만든다. 한 분석에서 두 배치를 섞거나 점을 포함한 하위 패키지를 루트로 사용하지 않는다.
+
+- 운영자가 설치한 Python 환경의 Import Linter가 스냅샷에서 확인한 소스만 복사한 임시 디렉터리를 읽는다.
+- 사용자 설정을 프로그램으로 로드하지 않는다. Python 격리 모드, 사용자 소스 실행 감시, 캐시 끄기를 적용한다.
+- 계약 결과가 첫 import 연결과 줄 번호를 제공하면 그 위치를 기록한다. 연결을 확인할 수 없는 위반도 도구 관찰로 남는다.
+- 선언이 없거나 파일·폴더만 골라 전체 그래프를 볼 수 없는 실행에는 미실행 사유가 표시된다.
+
+[분석기 계약](../examples/analyzer-import-linter.yaml) · [관찰 예시](../examples/observations-import-linter.json)
 
 ## JS/TS 팩
 
-ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `--node` toolchain으로 실행한다. 구현은 `internal/worker/analysis/{jsts,eslint,tsc}`, 결정은 A26([결정](DECISIONS.md))이다. 세 작업 모두 `RepositoryCode=false`다.
+ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `--node` toolchain으로 실행한다. 구현은 `internal/worker/analysis/{jsts,eslint,tsc}`, 결정은 [A26](DECISIONS.md)이다. 세 작업 모두 `RepositoryCode=false`다.
 
-- **기준이 ESLint 구문 규칙인 이유.** 스냅샷은 `node_modules`를 항상 제외하므로 실제 저장소에서 tsc는 대부분 의존성 공백으로 끝난다. 구문 규칙(`@eslint/js` recommended, TS 파일에는 typescript-eslint recommended)은 타입 정보 없이 JS·TS 모듈 모두에서 끝까지 실행된다. `--node`와 `--eslint`만 있는 노드도 deep-review를 광고한다.
+- **기준이 ESLint 구문 규칙인 이유.**
+  - 스냅샷은 `node_modules`를 항상 제외하므로 실제 저장소에서 tsc는 대부분 의존성 공백으로 끝난다.
+  - 구문 규칙(`@eslint/js` recommended, TS 파일에는 typescript-eslint recommended)은 타입 정보 없이 JS·TS 모듈 모두에서 끝까지 실행된다.
+  - `--node`와 `--eslint`만 있는 노드도 deep-review를 광고한다.
 
 ### 모듈과 tsconfig
 
@@ -2175,7 +2500,10 @@ ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `-
 | tsc | `tsconfig.json`이 있는 모듈 |
 | ESLint type-aware | `tsconfig.json`과 TS 소스가 있는 모듈 또는 `tsconfig.json` 없이 범위에 JS 소스가 있는 모듈 |
 
-- `package.json`이 있는 디렉터리(testdata·숨김 디렉터리 제외)가 모듈이고, 어느 모듈에도 속하지 않는 소스는 루트 모듈(`.`)에 둔다. 루트에 `package.json`이 없으면 `no_package_json_module` 제약을 남긴다. 중첩 모듈의 파일은 그 모듈의 작업이 맡는다. `jsts.PackageModules`는 env.discover의 모듈 탐지와 같은 결과를 내도록 시험으로 묶었다.
+- `package.json`이 있는 디렉터리(testdata·숨김 디렉터리 제외)가 모듈이다.
+  - 어느 모듈에도 속하지 않는 소스는 루트 모듈(`.`)에 둔다. 루트에 `package.json`이 없으면 `no_package_json_module` 제약을 남긴다.
+  - 중첩 모듈의 파일은 그 모듈의 작업이 맡는다.
+  - `jsts.PackageModules`는 env.discover의 모듈 탐지와 같은 결과를 내도록 시험으로 묶었다.
 - tsconfig는 `<모듈>/tsconfig.json` 하나다. tsc와 TS용 type-aware 작업은 그 체인(`extends`·`references`)을 `config_files`에 기록한다.
 - `tsconfig.json`이 없는 JS 모듈은 기준선과 선택 보강 작업을 받는다. 보강은 격리된 관리 프로그램에서만 `checkJs`를 켠다. 저장소 tsconfig가 `allowJs`·`checkJs`를 켜면 tsc가 따른다.
 - 도구 스크립트는 같은 이름의 npm 패키지 안에 있어야 하고 `<node> <script> <args>`로 실행한다. `--node` 없이 도구만 지정하면 `toolchain_not_configured`다.
@@ -2204,19 +2532,38 @@ tsc:    <node> <tsc> --noEmit --pretty false --incremental false --composite fal
 - **ESLint 설정.** 저장소 `eslint.config.*`·`.eslintrc.*`는 실행 가능한 JS이므로 `--no-config-lookup -c <관리 설정>`으로 읽지 않는다.
   - 관리 설정은 `@eslint/js`·`typescript-eslint`를 eslint와 같은 도구 `node_modules`의 절대 진입 경로로 `require`하고 저장소 `node_modules`에서 plugin·parser를 찾지 않는다.
   - `repository_config=overridden`과 `repository_eslint_config_not_loaded`를 기록한다.
-  - 저장소 설정을 따르는 실행은 구현하지 않았으므로 저장소가 정한 규칙·plugin 결과는 보이지 않는다.
+  - 저장소 설정을 따르는 실행은 없으므로 저장소가 정한 규칙·plugin 결과는 보이지 않는다.
   - `.eslintignore`는 eslint 10이 읽지 않으며 `eslintignore_unsupported`로 남긴다.
   - `package.json`의 `eslintConfig`는 flat config가 읽지 않고, cwd의 `eslint-suppressions.json`은 관리 경로가 대신한다.
 - **tsc.** `tsconfig.json`은 JSONC 데이터로 읽는다. tsc와 typescript-eslint `parserOptions.project` 프로그램은 tsconfig 언어 서비스 `plugins`를 읽지 않는다. `NODE_ENV`는 넘기지 않는다.
 - **TS type-aware.** 관리 설정의 `project`는 `./tsconfig.json`, `tsconfigRootDir`는 모듈 디렉터리다. 절대 작업 경로의 `(`·`[`·`*`를 typescript-eslint가 glob으로 확장하므로 상대 경로를 쓴다. projectService 방식은 쓰지 않는다.
-- **관리 JS 타입 보강.** `tsconfig.json`이 없는 모듈에서 범위 내 일반 `.js`·`.jsx`·`.mjs`·`.cjs` 파일만 스냅샷 해시와 대조해 별도 임시 디렉터리에 복제한다. 링크, 벤더·생성·예제 경로, 최소화 파일과 ESLint 설정 파일을 입력으로 받지 않는다. 선택한 파일과 운영자가 설치한 TypeScript의 ES2022·DOM 표준 타입 파일만 읽는 컴파일러를 사용한다. 모듈 import·파일 경로와 패키지에 대한 타입 참조·`@types`·프로젝트 설정은 해석하지 않는다. 관찰 문서에 `type_analysis=isolated_javascript_primitive_rejections`를 기록하고, 보고서에서 규칙 팩·표준 타입 가정·검사 한계를 확인할 수 있다.
-- 관리 JS 타입 보강은 모듈당 최대 48개 파일, 파일당 128 KiB, 소스 합계 1 MiB, 실행 단계당 25초다. Node old-space를 192 MiB로 제한한다. 소스가 한도를 넘으면 `javascript_type_input_budget_exceeded`, 지원하지 않는 텍스트면 `javascript_type_input_unsupported`로 보강 작업을 건너뛴다. `third-party`나 `third_party` 등 보강 대상이 아닌 파일은 관찰 문서에 제외 수를 남긴다. 선택 범위의 JS 파일이 모두 제외되면 `javascript_type_no_eligible_files`로 표시한다. 실행기 또는 도구가 실패하면 결과와 사유를 남긴다. 필수 구문 분석 작업은 따로 실행한다.
-- **의존성 코드.** 모듈 경로나 그 상위에 `node_modules`가 있으면 tsc와 TS용 type-aware 작업은 실행 전에 `skipped_policy`(`node_modules_outside_snapshot`)다. 출처를 manifest에 묶을 수 없기 때문이다. 예외는 이번 attempt의 `deps.javascript` 기록이 `installed_dirs`로 적은 디렉터리이며, 링크가 아닌 실제 디렉터리일 때만 받아들인다([JS/TS 의존성 받기](#jsts-의존성-받기)). 기준선과 관리 JS 타입 보강은 의존성 디렉터리를 사용하지 않는다.
+- **관리 JS 타입 보강.** `tsconfig.json`이 없는 모듈에서 범위 내 일반 `.js`·`.jsx`·`.mjs`·`.cjs` 파일만 스냅샷 해시와 대조해 별도 임시 디렉터리에 복제한다.
+  - 링크, 벤더·생성·예제 경로, 최소화 파일과 ESLint 설정 파일을 입력으로 받지 않는다.
+  - 선택한 파일과 운영자가 설치한 TypeScript의 ES2022·DOM 표준 타입 파일만 읽는 컴파일러를 사용한다.
+  - 모듈 import·파일 경로와 패키지에 대한 타입 참조·`@types`·프로젝트 설정은 해석하지 않는다.
+  - 관찰 문서에 `type_analysis=isolated_javascript_primitive_rejections`를 기록한다. 보고서에서 규칙 팩·표준 타입 가정·검사 한계를 확인할 수 있다.
+- 관리 JS 타입 보강의 한도:
+  - 모듈당 최대 48개 파일, 파일당 128 KiB, 소스 합계 1 MiB, 실행 단계당 25초다. Node old-space를 192 MiB로 제한한다.
+  - 소스가 한도를 넘으면 `javascript_type_input_budget_exceeded`, 지원하지 않는 텍스트면 `javascript_type_input_unsupported`로 보강 작업을 건너뛴다.
+  - `third-party`나 `third_party` 등 보강 대상이 아닌 파일은 관찰 문서에 제외 수를 남긴다.
+  - 선택 범위의 JS 파일이 모두 제외되면 `javascript_type_no_eligible_files`로 표시한다.
+  - 실행기 또는 도구가 실패하면 결과와 사유를 남긴다. 필수 구문 분석 작업은 따로 실행한다.
+- **의존성 코드.** 모듈 경로나 그 상위에 `node_modules`가 있으면 tsc와 TS용 type-aware 작업은 실행 전에 `skipped_policy`(`node_modules_outside_snapshot`)다. 출처를 manifest에 묶을 수 없기 때문이다.
+  - 예외는 이번 attempt의 `deps.javascript` 기록이 `installed_dirs`로 적은 디렉터리다. 링크가 아닌 실제 디렉터리일 때만 받아들인다([JS/TS 의존성 받기](#jsts-의존성-받기)).
+  - 기준선과 관리 JS 타입 보강은 의존성 디렉터리를 사용하지 않는다.
 
 tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 `extends`, `references`)를 검사한다. 기록에는 옵션 이름만 남긴다(`tsconfig_option_<snake_name>`).
 
-- **쓰기 옵션 → `skipped_policy`(`tsconfig_write_option`).** `generateTrace`·`generateCpuProfile`은 값과 무관하게 거부한다. `outDir`·`declarationDir`·`outFile`·`tsBuildInfoFile`은 적용 플래그 아래에서 아무것도 쓰지 않으므로 스냅샷 안을 가리키면 허용하고, 절대 경로이거나 스냅샷을 벗어나면 거부한다. 실효 설정(`--showConfig`)에서 `noEmit`이 true가 아니거나 `incremental`·`composite`가 켜져 있으면 거부한다.
-- **호스트 경로 → `skipped_policy`(`tsconfig_outside_snapshot`).** `files`·`include`·`exclude`·`baseUrl`·`rootDir`·`rootDirs`·`typeRoots`, 경로 모양 `types`, `paths`(자기 `baseUrl` 또는 설정 디렉터리 기준), `extends`·`references`가 절대 경로이거나 정규화 후 스냅샷을 벗어나면 거부한다. `${configDir}`는 검사 대상 설정 디렉터리로 푼다. 작업 사본 안 symlink를 따라 밖으로 나가는 경로도 거부한다(`tsconfig_option_symlink`). `--showConfig` 결과도 같은 검사를 거친다. 루트 파일이 스냅샷 밖이면 `program_files_outside_snapshot`이다.
+- **쓰기 옵션 → `skipped_policy`(`tsconfig_write_option`).**
+  - `generateTrace`·`generateCpuProfile`은 값과 무관하게 거부한다.
+  - `outDir`·`declarationDir`·`outFile`·`tsBuildInfoFile`은 적용 플래그 아래에서 아무것도 쓰지 않는다. 그래서 스냅샷 안을 가리키면 허용하고, 절대 경로이거나 스냅샷을 벗어나면 거부한다.
+  - 실효 설정(`--showConfig`)에서 `noEmit`이 true가 아니거나 `incremental`·`composite`가 켜져 있으면 거부한다.
+- **호스트 경로 → `skipped_policy`(`tsconfig_outside_snapshot`).**
+  - 다음이 절대 경로이거나 정규화 후 스냅샷을 벗어나면 거부한다: `files`·`include`·`exclude`·`baseUrl`·`rootDir`·`rootDirs`·`typeRoots`, 경로 모양 `types`, `paths`(자기 `baseUrl` 또는 설정 디렉터리 기준), `extends`·`references`.
+  - `${configDir}`는 검사 대상 설정 디렉터리로 푼다.
+  - 작업 사본 안 symlink를 따라 밖으로 나가는 경로도 거부한다(`tsconfig_option_symlink`).
+  - `--showConfig` 결과도 같은 검사를 거친다.
+  - 루트 파일이 스냅샷 밖이면 `program_files_outside_snapshot`이다.
 - **진단 본문.** 메시지의 작업·도구 경로는 표지로 바꾸고 남은 따옴표 안 절대 경로는 `[host path withheld]`로 바꾼다. 작업 사본 밖 설정 파일의 진단은 본문 없이 기록한다.
 - **argv.** eslint는 `--` 뒤에 `./` 접두 경로를 둔다. tsc는 `--`를 받지 않으므로(TS5023) `-p` 값에 항상 `./`를 붙인다.
 
@@ -2226,22 +2573,27 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 - **타입 선언이 없는 모듈은 공백이 아니다.** tsc와 type-aware ESLint는 TS7016을 한계 `untyped_modules_as_any`로 남기고 나머지 진단을 보고한다([A163](DECISIONS.md)).
   - TS7016("Could not find a declaration file for module")은 import가 JavaScript 파일(의존성의 진입 파일이나 저장소 파일)로 해석되었지만 그 모듈에 타입 선언이 없어 타입이 `any`라는 뜻이다. 모듈은 있다.
-  - 설치되지 않은 패키지는 TS2307이다(실제 tsc 6.0.3으로 확인했다).
-  - 이유: strict 설정에서 이 진단 하나가 실행 전체를 `dependency_unavailable`로 끝내 모든 타입 진단을 잃었다. 그래서 이 진단을 공백도 관찰도 아닌 한계로 남긴다.
+  - 설치되지 않은 패키지는 TS2307이다.
+  - 이 진단은 공백도 관찰도 아닌 한계로 남긴다. strict 설정에서 이 진단 하나로 실행 전체가 `dependency_unavailable`이 되면 모든 타입 진단을 잃기 때문이다.
   - `any`에서 이어지는 진단도 보고한다. 콜백 인자의 암묵적 any TS7006, type-aware ESLint의 `no-unsafe-*`다. 저장소 자신의 tsc와 type-aware lint가 같은 tsconfig에서 같은 `any`를 보기 때문이다.
-  - 같은 실행에 없는 패키지가 있으면 전처럼 공백이다.
+  - 같은 실행에 없는 패키지가 있으면 공백이다.
 
 - **저장소 안 파일을 찾지 못한 import는 공백이 아니라 그 파일들의 한계다**([A180](DECISIONS.md)). tsc와 type-aware ESLint는 나머지 파일의 결과를 그대로 낸다.
-  - 대상: 파일 단위 TS2307(값 import)과 `./`·`../`로 시작하는 TS2882(부수효과 import)가 스냅샷 안을 가리키고 `node_modules`를 지나지 않는 경우다. 저장소가 빌드 때 만드는 파일(`generated/…`), 빌드 산출물(`dist`), 빠뜨린 파일이 여기에 든다. 자산 파일은 위의 자산 규칙이 먼저 가른다.
+  - 대상: 파일 단위 TS2307(값 import)과 `./`·`../`로 시작하는 TS2882(부수효과 import)가 스냅샷 안을 가리키고 `node_modules`를 지나지 않는 경우다.
+    - 저장소가 빌드 때 만드는 파일(`generated/…`), 빌드 산출물(`dist`), 빠뜨린 파일이 여기에 든다.
+    - 자산 파일은 아래 자산 규칙이 먼저 가른다.
   - 공백으로 남는 것: 패키지 지정자, 스냅샷 밖으로 나가는 경로, 절대 경로, 별칭(`paths`, `#imports`), 같은 실행의 없는 패키지(TS2591 등)와 설정 오류.
-  - 판단하지 않는 파일: import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다. 없는 모듈의 값은 `any`가 되고 `any`는 export를 따라 번진다. 실제 tsc 6.0.3에서 없는 모듈을 import한 파일과 그 파일의 export를 쓰는 파일(없는 모듈을 import하지 않는다) 둘 다 TS7006이 났고, type-aware ESLint는 둘 다 `no-unsafe-*`를 냈다.
+  - 판단하지 않는 파일: import한 파일과, 그 파일을 상대 경로로 가져오는 파일 모두다. 없는 모듈의 값은 `any`가 되고 `any`는 export를 따라 번진다. tsc 6.0.3에서 없는 모듈을 import한 파일과 그 파일의 export를 쓰는 파일(없는 모듈을 import하지 않는다) 둘 다 TS7006이 나고, type-aware ESLint는 둘 다 `no-unsafe-*`를 낸다.
   - 그 파일들의 결과는 보고서에 넣지 않는다. 원시 출력에 있다. 단위 상태는 `dependency_gap`이고 처리한 파일에서 뺀다. 작업은 `succeeded`이고 한계 `repository_imports_unresolved`가 있다.
-  - 없는 모듈과 import한 파일은 envelope의 `coverage.units_not_analyzed`(scope `import`, `unit` 지정자, `path` import한 파일, `reason` `module_not_found`, 64개까지)에 있다. 보고서는 없는 모듈마다 정적 분석 공백 한 줄(`repository_import_unresolved`)을 둔다. 줄은 작업 key, 지정자, 처음 import한 파일이고 더 있으면 ` · +N`이 붙는다.
-  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면(정확히 절반은 성공) 전처럼 `failed`(`dependency_unavailable`)다. 프로그램의 대부분이 타입을 잃어 남은 결과를 성공으로 말할 수 없다. 이때 import한 파일의 TS2307은 공백 `dependency` 도구 오류로 남는다.
+  - 없는 모듈과 import한 파일은 envelope의 `coverage.units_not_analyzed`에 64개까지 있다. scope `import`, `unit`은 지정자, `path`는 import한 파일, `reason`은 `module_not_found`다.
+  - 보고서는 없는 모듈마다 정적 분석 공백 한 줄(`repository_import_unresolved`)을 둔다. 줄은 작업 key, 지정자, 처음 import한 파일이고 더 있으면 ` · +N`이 붙는다.
+  - 판단하지 않는 파일이 검사한 파일의 절반을 넘으면(정확히 절반은 성공) `failed`(`dependency_unavailable`)다. 프로그램의 대부분이 타입을 잃어 남은 결과를 성공으로 말할 수 없다. 이때 import한 파일의 TS2307은 공백 `dependency` 도구 오류로 남는다.
   - 한계: 별칭이나 workspace 형제 패키지로 가져오는 파일은 따라가지 못한다. 닫힘은 상대 경로 문자열을 글자 그대로 읽어 주석 안의 import도 센다. 판단하지 않는 파일의 `any`와 무관한 결과도 함께 빠진다.
-  - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
+  - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
 - **저장소와 다른 컴파일러 판**([A163](DECISIONS.md)). 검사한 tsc가 저장소가 고정한 TypeScript 판 줄을 벗어나면, 그 작업의 진단을 참고로 접는다. tsc 작업에만 적용한다.
-  - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다. 그 디렉터리의 lockfile이 하나로 정하는 판(`package-lock.json`의 `node_modules/typescript`, `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판)이 먼저이고, 없으면 지정자가 허용하는 판이다(`jsts.RepositoryTypeScript`, 자료로만 읽고 실행하지 않는다).
+  - **저장소의 판.** 모듈 디렉터리나 그 위의 가장 가까운 `package.json`이 `dependencies`·`devDependencies`에 `typescript`를 적으면 읽는다(`jsts.RepositoryTypeScript`). 자료로만 읽고 실행하지 않는다.
+    - 그 디렉터리의 lockfile이 하나로 정하는 판이 먼저다. `package-lock.json`의 `node_modules/typescript`, 또는 `pnpm-lock.yaml`의 `typescript` importer가 모두 같은 판일 때다.
+    - 그런 판이 없으면 지정자가 허용하는 판이다.
   - **지정자.** 하나의 판 줄만 읽는다. 정확한 판·`=`·`~`는 major.minor, `^`와 minor가 없거나 `x`인 판은 major다(`^0.x`는 major.minor).
   - **판을 정하지 않는 값.** `>=5`, `^5 || ^6`, `*`, `latest` 같은 범위·태그, `workspace:`·별칭 지정자, 읽을 수 없거나 지나치게 긴 값.
   - **기록.** 검사한 tsc가 그 판 줄을 벗어날 때만 작업은 한계 `compiler_version_differs`와 envelope 속성 `repository_typescript`를 남긴다.
@@ -2253,7 +2605,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
     - Rust 도구 모음(`rust-toolchain.toml`)에는 같은 규칙이 없다.
 - **부수효과 import의 자산 파일은 공백이 아니다.** 스타일시트·이미지·글꼴 같은 자산을 바인딩 없이 import한 TS2882는 한계 `side_effect_asset_imports_unresolved` 하나로 남는다. 나머지 타입 진단은 보류하지 않는다([A141](DECISIONS.md)).
   - TypeScript 6.0.3은 바인딩 없는 import(`import "./styles/main.css"`)를 해석하지 못하면 모두 TS2882로 보고한다.
-  - 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일의 메시지가 같다. 그래서 진단만으로는 가를 수 없다(실제 tsc로 확인했다).
+  - 없는 패키지, 없는 파일, 컴파일러가 읽지 않는 종류의 있는 파일의 메시지가 같다. 그래서 진단만으로는 가를 수 없다.
   - 값 import `import css from "./x.css"`는 TS2307이고 이 규칙 밖이다.
   - 그래서 진단의 파일, 메시지의 지정자, 스냅샷 manifest로 정한다. 다음을 모두 만족하면 자산 import다.
     - 지정자가 `./`·`../`로 시작한다. `?`·`#` 뒤는 번들러의 몫이라 뺀다.
@@ -2261,10 +2613,11 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
     - 확장자가 TypeScript 코드(`.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs`)가 아니다.
   - 자산은 번들러가 읽는 파일이고 import는 타입을 더하지 않는다. 그래서 프로그램의 타입은 완전하다.
   - 이 진단은 공백도 관찰도 아니다. 원시 출력에는 그대로 있다.
-  - 다음은 공백으로 남는다. 패키지 지정자, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로(와 `paths` 별칭)다. 스냅샷에 없는 파일의 상대 경로는 저장소 안 import 규칙이 맡는다(다음 항목, [A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
+  - 다음은 공백으로 남는다. 패키지 지정자, 폴더, 코드 파일, 스냅샷 밖으로 나가는 경로, 절대 경로와 `paths` 별칭이다.
+  - 스냅샷에 없는 파일의 상대 경로는 위의 저장소 안 import 규칙이 맡는다([A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
   - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
-  - 규칙 선택과 도구 플래그는 바뀌지 않아 규칙 팩 버전은 올리지 않았다.
-- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과였다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
+  - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
+- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과일 수 있다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
     - ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다.
@@ -2277,7 +2630,8 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다. `vite.config.ts`처럼 프로그램 밖 설정 파일에 ESLint가 내는 "not found in any of the provided project(s)"는 이 경우이며 한계 `files_outside_tsconfig_program`만 남기고 작업을 실패시키지 않는다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
-- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다. 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남고([A180](DECISIONS.md)), 선언하지 않은 `@types`는 공백으로 남는다(빌드는 하지 않는다).
+- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다.
+- 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남는다([A180](DECISIONS.md)). 선언하지 않은 `@types`는 공백으로 남는다. 빌드는 하지 않는다.
 
 ### JS/TS 규칙 문맥과 억제
 
@@ -2288,7 +2642,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 | eslint-typed 관리 JS | `codeye-js-eslint-rejection-types` v1 | `overridden` | `[]` | `disabled` |
 | tsc | `codeye-ts-tsc` v1 | `honored` | 체인과 참조 체인 | `honored` |
 
-`selection`에는 plugin 버전(예: `@eslint/js@10.0.1 recommended`), 추가 규칙과 해당 범위, 끈 플래그를 적는다. plugin을 올리면 규칙 문맥이 바뀐다. [이전 ESLint 관찰 예시](../examples/observations-eslint.json)는 당시 v1 문맥으로 읽는다.
+`selection`에는 plugin 버전(예: `@eslint/js@10.0.1 recommended`), 추가 규칙과 해당 범위, 끈 플래그를 적는다. plugin을 올리면 규칙 문맥이 바뀐다. [ESLint 관찰 예시](../examples/observations-eslint.json)는 규칙 팩 v1 문맥의 예시다.
 
 - **밑줄로 시작하는 이름.** 저장소에 ESLint 설정이 없으면 밑줄로 시작하는 쓰지 않는 이름을 보고하지 않는다([A162](DECISIONS.md)).
   - 조건: 모듈 디렉터리나 그 위에 저장소의 ESLint 설정(`eslint.config.*`, `.eslintrc*`, `package.json`의 `eslintConfig`)이 없다.
@@ -2297,16 +2651,25 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 설정 여부는 manifest의 파일 이름과 `package.json`의 키로만 본다. 실행하지 않고, 보고서만 읽는 [저장소 설정 기록](#저장소-설정-기록)은 쓰지 않는다.
   - 저장소 설정이 있으면 권장 선택 그대로 둔다. 그 설정이 무엇을 골랐는지 실행하지 않고는 알 수 없기 때문이다.
   - 이 선택을 쓴 작업은 `selection`에 그 사실을 적는다.
-  - 이 변경으로 규칙 팩이 v3이 되었다. 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙어 이전 실행과의 비교에서 같은 진단의 문장이 달라진다.
-- 기준선은 `.js`·`.jsx`·`.mjs`·`.cjs` 파일에 `prefer-promise-reject-errors`를 켠다. 전역 `Promise.reject(value)`와 전역 `new Promise`의 실행자에 전달된 거부 콜백을 직접 호출하는 코드에서 문자열·객체 리터럴처럼 구문상 `Error` 객체가 될 수 없는 인자를 경고한다. 오류의 메시지와 스택이 필요한 곳에서 실패 원인을 추적하는 데 영향을 준다. 인자가 없는 호출은 `allowEmptyReject=true`로 허용한다. 변수·함수 반환값·멤버 접근의 타입은 추론하지 않아, 예를 들어 HTTP 응답 본문에서 받은 문자열을 변수로 전달하면 이 규칙에서 경고가 없을 수 있다.
-- 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다. HTTP 응답 본문에서 받은 문자열이 해당한다. `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다. 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 AI 코드 검토의 보강 관찰 인용도 유효하다. 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
+  - 이 선택은 규칙 팩 v3에 들어 있다. 메시지에 "Allowed unused … must match /^_/u." 꼬리가 붙으므로 v3 전 실행과 비교하면 같은 진단의 문장이 다르다.
+- 기준선은 `.js`·`.jsx`·`.mjs`·`.cjs` 파일에 `prefer-promise-reject-errors`를 켠다.
+  - 대상은 전역 `Promise.reject(value)`와, 전역 `new Promise`의 실행자에 전달된 거부 콜백을 직접 호출하는 코드다.
+  - 문자열·객체 리터럴처럼 구문상 `Error` 객체가 될 수 없는 인자를 경고한다. 오류의 메시지와 스택이 필요한 곳에서 실패 원인을 추적하는 데 영향을 준다.
+  - 인자가 없는 호출은 `allowEmptyReject=true`로 허용한다.
+  - 변수·함수 반환값·멤버 접근의 타입은 추론하지 않는다. 예를 들어 HTTP 응답 본문에서 받은 문자열을 변수로 전달하면 이 규칙에서 경고가 없을 수 있다.
+- 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다.
+  - HTTP 응답 본문에서 받은 문자열이 해당한다.
+  - `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다.
+  - 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 AI 코드 검토의 보강 관찰 인용도 유효하다.
+  - 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
 
 - ESLint 억제 계열: `eslint-disable`·`-line`·`-next-line`·블록, `/* eslint rule: off */`(기록 없이 진단을 지움), `/* eslint rule: error */`(선택 밖 규칙을 켬), `/* eslint-env */`, cwd의 `eslint-suppressions.json`. `--no-inline-config`와 빈 관리 suppressions 파일이면 모두 꺼져 억제가 0건이므로 `disabled`다. 그 실행에서 억제 메시지가 하나라도 나오면 `source_suppressions_not_disabled`로 실패한다. 없는 `--suppressions-location` 파일은 exit 2다.
 - tsc의 `@ts-ignore`·`@ts-expect-error`·`@ts-nocheck`는 숨긴 진단을 보고하지 않으므로 `honored`다. 기준선 TS 규칙의 `@typescript-eslint/ban-ts-comment`가 이 주석을 볼 수 있다.
 
 ### JS/TS 엔진 중복
 
-- typescript-eslint recommended의 eslint-recommended는 tsc가 검사하는 core 규칙 22개를 TS 파일에서 끈다(constructor-super, getter-return, no-array-constructor, no-class-assign, no-const-assign, no-dupe-args, no-dupe-class-members, no-dupe-keys, no-func-assign, no-import-assign, no-new-native-nonconstructor, no-new-symbol, no-obj-calls, no-redeclare, no-setter-return, no-this-before-super, no-undef, no-unreachable, no-unsafe-negation, no-unused-expressions, no-unused-vars, no-with).
+- typescript-eslint recommended의 eslint-recommended는 tsc가 검사하는 core 규칙 22개를 TS 파일에서 끈다.
+  - 끄는 규칙: constructor-super, getter-return, no-array-constructor, no-class-assign, no-const-assign, no-dupe-args, no-dupe-class-members, no-dupe-keys, no-func-assign, no-import-assign, no-new-native-nonconstructor, no-new-symbol, no-obj-calls, no-redeclare, no-setter-return, no-this-before-super, no-undef, no-unreachable, no-unsafe-negation, no-unused-expressions, no-unused-vars, no-with.
 - tsc의 `noUnusedLocals`·`noUnusedParameters`·`noFallthroughCasesInSwitch`는 저장소 설정과 무관하게 끈다. 기준선의 `@typescript-eslint/no-unused-vars`·`no-fallthrough`가 같은 구성을 보고한다.
 - type-aware 규칙(`recommendedTypeCheckedOnly`)은 eslint-recommended를 빼서 기준선과 겹치지 않는다. async·경계 검사(no-floating-promises, no-misused-promises, require-await, no-unsafe-*)는 이 규칙이 맡는다.
 - TypeScript의 Promise 거부 사유는 기존 `@typescript-eslint/prefer-promise-reject-errors`로 tsconfig 프로그램 안에서 검사한다. 기준선에는 이 검사가 없으므로 타입 검사 작업을 계획할 수 없거나 타입 공백으로 작업이 실패하면 TS 파일에서 해당 진단을 얻을 수 없다.
@@ -2324,24 +2687,39 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 ### JS/TS 모듈 의존 규칙
 
-[dependency-cruiser](https://github.com/sverweij/dependency-cruiser/blob/main/doc/cli.md)는 전체 소스 범위에서 모듈 의존과 순환을 확인한다. 루트에 `.dependency-cruiser.json`이 있으면 선언된 JSON 규칙을 읽는다. 파일이 없으면 관리되는 순환 규칙을 사용한다. JavaScript·TypeScript 형식의 실행 가능한 설정과 webpack·resolver 등 프로젝트 모듈을 불러오는 옵션은 지원하지 않는다. 독립된 Node 도구 설치에 TypeScript가 있으면 TS 모듈도 읽을 수 있다.
+[dependency-cruiser](https://github.com/sverweij/dependency-cruiser/blob/main/doc/cli.md)는 전체 소스 범위에서 모듈 의존과 순환을 확인한다.
 
-Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다. 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다. 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다. JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다. 규칙 결과는 도구의 JSON으로 읽으며 선택 소스에서 유일한 import 위치를 확인할 때 근거로 연결한다.
+- 루트에 `.dependency-cruiser.json`이 있으면 선언된 JSON 규칙을 읽는다. 파일이 없으면 관리되는 순환 규칙을 사용한다.
+- JavaScript·TypeScript 형식의 실행 가능한 설정과 webpack·resolver 등 프로젝트 모듈을 불러오는 옵션은 지원하지 않는다.
+- 독립된 Node 도구 설치에 TypeScript가 있으면 TS 모듈도 읽을 수 있다.
 
-- **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다. 이 항목을 소스로 읽어 출력 전체를 `output_unparsed`로 버리던 결함을 고쳤다.
-- **반복 항목.** dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0으로 zod 저장소에서 측정). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다.
-- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 여전히 `output_unparsed`다.
+- Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다.
+- 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다.
+- 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다.
+- JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다.
+- 규칙 결과는 도구의 JSON으로 읽는다. 선택 소스에서 유일한 import 위치를 확인하면 근거로 연결한다.
+
+- **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다.
+- **반복 항목.** dependency-cruiser는 따라가지 않기로 한 import 대상(`followable: false`. 예: TypeScript 파일이 import한 `.mjs`)을 대상 전용 항목으로 한 번 더 적는다(18.8.0). 그 파일을 직접 분석한 항목이 따로 있으면 대상 전용 항목은 같은 파일의 반복이므로 건너뛴다.
+- 같은 소스가 분석한 항목으로 두 번 나오거나 형식이 맞지 않는 항목은 `output_unparsed`다.
 - 분석한 소스가 하나도 없으면 `unsupported`(`dependency_cruiser_no_parsed_sources`)다.
 - 어느 import에도 연결하지 못한 위반은 `target.properties.dependency_violation_unmapped`로 세고 제약 `dependency_violations_not_represented`를 남긴다(조용히 버리지 않는다).
 
-- **관리 순환 규칙**([A160](DECISIONS.md)). 저장소 규칙이 없을 때의 규칙 `no-circular-dependencies`는 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`로 정적 import로 닫히는 순환만 보고한다(선택 `no-circular-dependencies:static-imports`). 지연 `import()`로만 닫히는 순환(코드 분할 경계)은 보고하지 않는다. 18.8.0으로 측정하니 지연 import가 같이 있어도 정적 순환은 그 순환의 다른 간선으로 보고된다.
-- **순환 하나에 관찰 하나.** dependency-cruiser는 같은 순환을 간선마다 다시 보고한다. `cycle`이 있는 위반은 규칙과, 가장 작은 경로에서 시작하도록 돌린 경로로 묶어 하나만 관찰로 남기고(`dependency_cycle_repeats_merged`로 센다), 그 모듈이 다음 모듈을 import한 줄에 놓는다. 문구는 `Dependency rule violated: <규칙> (cycle: a.js -> b.js -> a.js)`다(32개를 넘으면 앞 32개와 모듈 수). 저장소가 선언한 순환 규칙에도 같다.
+- **관리 순환 규칙**([A160](DECISIONS.md)).
+  - 저장소 규칙이 없을 때의 규칙 `no-circular-dependencies`는 `viaOnly: {dependencyTypesNot: ["dynamic-import"]}`로 정적 import로 닫히는 순환만 보고한다. 선택에는 `no-circular-dependencies:static-imports`로 적는다.
+  - 지연 `import()`로만 닫히는 순환(코드 분할 경계)은 보고하지 않는다.
+  - 18.8.0에서는 지연 import가 같이 있어도 정적 순환은 그 순환의 다른 간선으로 보고된다.
+- **순환 하나에 관찰 하나.** dependency-cruiser는 같은 순환을 간선마다 다시 보고한다.
+  - `cycle`이 있는 위반은 규칙과, 가장 작은 경로에서 시작하도록 돌린 경로로 묶어 하나만 관찰로 남긴다. 합친 수는 `dependency_cycle_repeats_merged`로 센다.
+  - 관찰은 그 모듈이 다음 모듈을 import한 줄에 놓는다.
+  - 문구는 `Dependency rule violated: <규칙> (cycle: a.js -> b.js -> a.js)`다. 모듈이 32개를 넘으면 앞 32개와 모듈 수를 적는다.
+  - 저장소가 선언한 순환 규칙에도 같다.
 
-실제 18.8.0으로 정상·순환·실행 가능한 설정 제외, 외부 패키지 import, core·미해석 대상 금지 규칙을 확인했다. [분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
+[분석기 계약](../examples/analyzer-dependency-cruiser.yaml) · [관찰 예시](../examples/observations-dependency-cruiser.json)
 
 ## Rust 팩
 
-cargo check(기준)와 clippy(추가 깊이)는 build script(`build.rs`), proc macro, 저장소 Cargo 설정을 사용할 수 있어 `RepositoryCode=true`다. [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 적용한다. 기준 분석이 허가 문제로 `unsupported`이면 보고서는 `partial`(`required_task_not_succeeded`)이다.
+cargo check(기준)와 clippy(추가 깊이)는 build script `build.rs`, proc macro, 저장소 Cargo 설정을 사용할 수 있어 `RepositoryCode=true`다. [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 적용한다. 기준 분석이 허가 문제로 `unsupported`이면 보고서는 `partial`(`required_task_not_succeeded`)이다.
 
 README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [AI 코드 검토](REVIEW.md#문서-발췌documents)는 Cargo를 실행하지 않는다. 빌드 구성에서 rustdoc 참조를 검사하는 `cargo-doc`은 [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)에서 다룬다.
 
@@ -2372,10 +2750,18 @@ README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [AI
 
 ### 저장소 Cargo 설정과 features·target
 
-cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.cargo/config`)을 읽는다. 모듈 디렉터리와 스냅샷 안 조상, 작업 사본 위의 디렉터리들(노드 data·scratch와 그 조상), `CARGO_HOME`(빈 scratch)이다. clippy의 `clippy.toml`도 조상에서 읽는다.
+cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.cargo/config`)을 읽는다.
 
-- 환경이 설정 파일보다 우선하는 키만 고정한다. `CARGO_TARGET_DIR`은 `build.target-dir`보다, `CARGO_BUILD_TARGET`은 `build.target`보다, 빈 `RUSTC_WRAPPER`는 `build.rustc-wrapper`보다 앞선다. 그래서 target은 항상 host, wrapper는 항상 없음이다(`host_target_only`, `rustc_wrapper_overridden`).
-- **features와 target은 기본 feature와 host target 하나다**(`default_features_only`, `host_target_only`). `--all-features`는 쓰지 않는다. 서로 배타적인 feature와 선택 의존성이 오프라인에서 구해지지 않는 경우가 흔하기 때문이다. 다른 조합·교차 target은 계획하지 않는다. 명시 `--target`이면 cargo 문서상 `rustflags`가 build script·proc macro에 적용되지 않으므로, 그 부분에 `rustflags`가 필요한 저장소는 다르게 빌드될 수 있다.
+- 읽는 곳은 모듈 디렉터리와 스냅샷 안 조상, 작업 사본 위의 디렉터리들(노드 data·scratch와 그 조상), 빈 scratch인 `CARGO_HOME`이다.
+- clippy의 `clippy.toml`도 조상에서 읽는다.
+
+- 환경이 설정 파일보다 우선하는 키만 고정한다.
+  - `CARGO_TARGET_DIR`은 `build.target-dir`보다, `CARGO_BUILD_TARGET`은 `build.target`보다, 빈 `RUSTC_WRAPPER`는 `build.rustc-wrapper`보다 앞선다.
+  - 그래서 target은 항상 host, wrapper는 항상 없음이다(`host_target_only`, `rustc_wrapper_overridden`).
+- **features와 target은 기본 feature와 host target 하나다**(`default_features_only`, `host_target_only`).
+  - `--all-features`는 쓰지 않는다. 서로 배타적인 feature와 선택 의존성이 오프라인에서 구해지지 않는 경우가 흔하기 때문이다.
+  - 다른 조합·교차 target은 계획하지 않는다.
+  - 명시 `--target`이면 cargo 문서상 `rustflags`가 build script·proc macro에 적용되지 않는다. 그래서 그 부분에 `rustflags`가 필요한 저장소는 다르게 빌드될 수 있다.
 - 그 밖의 설정(`rustflags`, `[env]`, `[alias]`, `[lints]`, profile)은 저장소 것을 따르고 규칙 문맥에 기록한다.
 
 ### 링커와 `--toolchain-path`
@@ -2384,7 +2770,7 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 - 분석기 생성 시 한 번 `--toolchain-path`의 절대 디렉터리에서 실행 가능한 `cc`를 찾아 그 절대 경로를 host linker 변수로 준다.
 - build script는 링크된 뒤 실행되면서 다시 C 도구를 이름으로 찾는다(`cc` crate는 `cc`·`ar`를, 어셈블러가 필요하면 `as`를 부른다).
   - 그래서 cargo check·clippy·rustdoc의 자식 PATH는 toolchain 디렉터리 뒤에 `--toolchain-path`의 디렉터리를 붙이고 `build_scripts_used_toolchain_path`를 남긴다([도구 경로](#도구-경로)).
-  - 이 PATH가 없으면 C 코드를 빌드하는 build script가 있는 crate가 모두 `build_script_failed`였다.
+  - 이 PATH가 없으면 C 코드를 빌드하는 build script가 있는 crate가 모두 `build_script_failed`가 된다.
 - 찾지 못하면 링크가 필요한 작업만 `failed`/`linker_unavailable`(configuration_error)이고 build script·proc macro가 없는 crate는 그대로 분석된다.
 - 사용하면 `linker_from_toolchain_path`를 남긴다.
 - 이 `cc`는 버전을 식별하지 않는다.
@@ -2394,7 +2780,9 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 
 - 의존성 받기가 없으면 `CARGO_HOME`은 scratch의 빈 디렉터리이고 cargo는 오프라인에서도 여기에 캐시를 쓴다.
 - 운영자 레지스트리 캐시를 주는 방식은 없다.
-- 의존성은 (1) 경로 의존성, (2) 저장소가 `cargo vendor`로 둔 소스와 그 source replacement 설정(`[source.crates-io] replace-with`)으로만 구한다.
+- 의존성은 다음으로만 구한다.
+  - 경로 의존성.
+  - 저장소가 `cargo vendor`로 둔 소스와 그 source replacement 설정 `[source.crates-io] replace-with`.
 - `deps.rust`가 받았으면 그 `CARGO_HOME`을 쓴다([Rust 의존성 받기](#rust-의존성-받기)).
 - 스냅샷 안 디렉터리로의 source replacement는 자료로 허용한다.
 - 저장소의 `[registries]`·`[net]`·`[http]`가 네트워크를 가리켜도 `--offline`과 `CARGO_NET_OFFLINE=true`가 막는다.
@@ -2403,10 +2791,16 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 
 ### Rust 계획
 
-- 모듈은 상위 디렉터리에 `Cargo.toml`이 없는 `Cargo.toml`의 디렉터리다(가장 바깥 판단은 조상의 `Cargo.toml` 유무). 가상 workspace와 멤버는 한 모듈이고 `--workspace`로 한 번에 실행한다. 멤버는 `coverage.units`(crate)로 보인다. `vendor`·`node_modules`·`target`도 제외한다.
+- 모듈은 상위 디렉터리에 `Cargo.toml`이 없는 `Cargo.toml`의 디렉터리다. 가장 바깥인지는 조상의 `Cargo.toml` 유무로 판단한다.
+  - 가상 workspace와 멤버는 한 모듈이고 `--workspace`로 한 번에 실행한다. 멤버는 `coverage.units`(crate)로 보인다.
+  - `vendor`·`node_modules`·`target`도 제외한다.
 - 멤버가 아닌 중첩 crate는 빌드에 들어가지 않는다. 실행 뒤 처리 파일과 범위 파일의 차이가 `files_unlisted`와 `rust_files_not_compiled`로 보이며 깨끗한 것으로 세지 않는다.
-- 경로 범위는 범위와 겹치는 모듈의 작업만 만든다. cargo는 패키지 단위로만 범위를 줄이므로 모듈 전체를 컴파일하되 범위 밖 진단은 버리고 `observations_outside_scope_omitted`를 남긴다. 처리 파일과 `files_in_scope`도 범위 안만 센다.
-- 범위에 `.rs`가 있는데 모듈이 없으면 `cargo-check` 자리 작업 하나(필수, `RepositoryCode=false`)가 `unsupported`(`cargo_manifest_missing` 또는 `scope_has_no_cargo_package`)로 끝난다. `RepositoryCode=false`인 이유는 허가 사유가 진짜 사유를 가리지 않게 하기 위해서다. clippy는 이 경우 아무것도 계획하지 않는다.
+- 경로 범위는 범위와 겹치는 모듈의 작업만 만든다.
+  - cargo는 패키지 단위로만 범위를 줄이므로 모듈 전체를 컴파일한다. 범위 밖 진단은 버리고 `observations_outside_scope_omitted`를 남긴다.
+  - 처리 파일과 `files_in_scope`도 범위 안만 센다.
+- 범위에 `.rs`가 있는데 모듈이 없으면 `cargo-check` 자리 작업 하나(필수, `RepositoryCode=false`)가 `unsupported`(`cargo_manifest_missing` 또는 `scope_has_no_cargo_package`)로 끝난다.
+  - `RepositoryCode=false`인 이유는 허가 사유가 진짜 사유를 가리지 않게 하기 위해서다.
+  - clippy는 이 경우 아무것도 계획하지 않는다.
 
 ### Rust 실행과 lint 수준
 
@@ -2415,22 +2809,35 @@ cargo check --offline --locked --message-format=json --workspace --all-targets
 cargo-clippy clippy --offline --locked --message-format=json --workspace --all-targets -- --cap-lints warn -W clippy::undocumented_unsafe_blocks -W clippy::multiple_unsafe_ops_per_block -W clippy::panic_in_result_fn -W clippy::unwrap_in_result -W clippy::todo -W clippy::unimplemented
 ```
 
-- 실행 순서는 `rustc.version`(`rustc -vV`) → `cargo.version` → (clippy: `clippy.version`) → `cargo.check` 또는 `clippy.check`다(아래 재실행이 있으면 그 뒤 `cargo.check.targets`·`clippy.check.targets`). 모듈 `Cargo.toml`은 실행 전에 manifest SHA-256과 대조한다.
+- 실행 순서는 `rustc.version`(`rustc -vV`) → `cargo.version` → `clippy.version`(clippy만) → `cargo.check` 또는 `clippy.check`다.
+  - 아래 재실행이 있으면 그 뒤에 `cargo.check.targets`·`clippy.check.targets`가 온다.
+  - 모듈 `Cargo.toml`은 실행 전에 manifest SHA-256과 대조한다.
 - `--all-targets`는 라이브러리, 바이너리, 통합 시험, 예제, 벤치, 단위 시험 하니스를 모두 검사한다. 개발 의존성도 오프라인으로 구해져야 한다. 같은 소스가 두 번 컴파일되어 같은 진단이 두 번 나오므로 코드·수준·위치·메시지가 같은 진단은 합치고 `duplicate_diagnostics_merged`를 남긴다.
 - **시험·벤치·예제 대상만 컴파일되지 않으면 그 종류를 빼고 다시 실행한다.**
-  - 첫 실행이 exit 101로 끝났고, stdout을 끝까지 읽었고, lint가 아닌 컴파일 오류가 모두 대상 종류 `test`·`bench`·`example`인 대상에서 났고, stderr가 의존성·lockfile·linker·build script·toolchain 같은 다른 원인을 말하지 않으면, 실패한 종류만 뺀 대상 플래그(`--lib --bins --tests --benches --examples` 중 남은 것)로 한 번 더 실행한다.
-  - 안정 toolchain에서 `#![feature]`를 쓰는 nightly 전용 벤치(E0554)가 실제 프로젝트에서 잰 경우다.
+  - 조건은 다음이 모두 맞는 것이다.
+    - 첫 실행이 exit 101로 끝났고 stdout을 끝까지 읽었다.
+    - lint가 아닌 컴파일 오류가 모두 대상 종류 `test`·`bench`·`example`인 대상에서 났다.
+    - stderr가 의존성·lockfile·linker·build script·toolchain 같은 다른 원인을 말하지 않는다.
+  - 그러면 실패한 종류만 뺀 대상 플래그(`--lib --bins --tests --benches --examples` 중 남은 것)로 한 번 더 실행한다.
+  - 예: 안정 toolchain에서 `#![feature]`를 쓰는 nightly 전용 벤치(E0554).
   - 재실행은 새 `CARGO_TARGET_DIR`을 쓴다.
     - 실패한 대상이 남긴 dep-info가 처리 파일로 읽히지 않게 하기 위해서다.
-  - 결과는 재실행의 판정이고 한계 `failing_target_kinds_excluded`, `target.properties.excluded_target_kinds`(뺀 종류)·`targets`(남은 선택), 선택(`rule_pack.selection`)에는 `--all-targets` 대신 남은 플래그를 적는다.
+  - 결과는 재실행의 판정이다.
+    - 한계 `failing_target_kinds_excluded`를 남긴다.
+    - `target.properties.excluded_target_kinds`에 뺀 종류, `targets`에 남은 선택을 적는다.
+    - `rule_pack.selection`에는 `--all-targets` 대신 남은 플래그를 적는다.
   - 뺀 대상의 소스는 처리 파일이 아니어서 `rust_files_not_compiled`로 보인다.
   - `--tests`를 빼면 라이브러리의 `#[cfg(test)]` 코드도 검사하지 않는다.
   - 첫 실행의 원시 stream은 실행 기록으로 남는다.
-  - 오류가 하나라도 배포 대상(lib·bin·build script·proc macro)에 있으면 재실행하지 않고 전처럼 `package_errors`다.
+  - 오류가 하나라도 배포 대상(lib·bin·build script·proc macro)에 있으면 재실행하지 않고 `package_errors`다.
   - [A69](DECISIONS.md)
 - **clippy는 `cargo-clippy clippy`로 직접 실행한다.** `cargo clippy`는 외부 하위 명령이라 저장소 `[alias] clippy = ...`가 가릴 수 있다. 내장 명령 `check`는 alias로 가릴 수 없다.
 - **rustc 진단 중복 제거.** clippy는 rustc 진단도 함께 내므로 clippy 작업은 코드가 `clippy::`로 시작하는 진단만 남긴다(`rustc_diagnostics_excluded`). clippy 출력의 rustc 진단 집합은 cargo check 관찰 집합과 같다.
-- **deny lint.** deny가 기본인 lint(rustc `overflowing_literals`, clippy correctness 그룹)가 있으면 exit 101이고 의존 crate가 컴파일되지 않는다. cargo check에서 lint 이름 코드의 `error`는 관찰(`raw_severity=error`)로 남기되 작업은 `failed`/`lints_denied`이고 처리 파일은 주장하지 않는다. 저장소가 `-D warnings`나 `#![deny(warnings)]`를 쓰면 경고가 있는 한 cargo check는 실패한다. clippy는 `--cap-lints warn`으로 수준을 낮춰 correctness lint가 실패한 작업에 갇히지 않게 한다(`cap_lints_warn`).
+- **deny lint.**
+  - deny가 기본인 lint(rustc `overflowing_literals`, clippy correctness 그룹)가 있으면 exit 101이고 의존 crate가 컴파일되지 않는다.
+  - cargo check에서 lint 이름 코드의 `error`는 관찰(`raw_severity=error`)로 남긴다. 작업은 `failed`/`lints_denied`이고 처리 파일은 주장하지 않는다.
+  - 저장소가 `-D warnings`나 `#![deny(warnings)]`를 쓰면 경고가 있는 한 cargo check는 실패한다.
+  - clippy는 `--cap-lints warn`으로 수준을 낮춰 correctness lint가 실패한 작업에 갇히지 않게 한다(`cap_lints_warn`).
 
 ### unsafe·panic lint
 
@@ -2444,7 +2851,9 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 | `clippy::unwrap_in_result` | `Result`를 돌려주는 함수 안의 unwrap/expect | error_handling |
 | `clippy::todo`, `clippy::unimplemented` | 남겨진 `todo!()`·`unimplemented!()` | error_handling |
 
-기본으로 켜진 `clippy::missing_safety_doc`과 rustc `unsafe_op_in_unsafe_fn`은 그대로 보고된다. `unwrap_used`·`expect_used`·`panic`·`indexing_slicing` 같은 restriction lint는 시험 코드의 unwrap까지 보고해 출력의 대부분이 되므로 켜지 않는다. 범주는 직접 유지하는 표(`categoryOf`)로 정하며, 표에 없는 lint는 maintainability, rustc 오류 코드는 correctness다. 새 lint는 표를 고칠 때까지 maintainability로 보인다.
+- 기본으로 켜진 `clippy::missing_safety_doc`과 rustc `unsafe_op_in_unsafe_fn`은 그대로 보고된다.
+- `unwrap_used`·`expect_used`·`panic`·`indexing_slicing` 같은 restriction lint는 켜지 않는다. 시험 코드의 unwrap까지 보고해 출력의 대부분이 되기 때문이다.
+- 범주는 직접 유지하는 표(`categoryOf`)로 정한다. 표에 없는 lint는 maintainability, rustc 오류 코드는 correctness다. 새 lint는 표를 고칠 때까지 maintainability로 보인다.
 
 ### Rust 규칙 문맥과 억제
 
@@ -2456,8 +2865,12 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 | `config_files` | 읽은 설정 파일, 열거할 수 없으면 `null` | 같음 + `clippy.toml` |
 | `source_suppressions` | `honored` | `honored` |
 
-- `config_files`에는 스냅샷 안의 모듈 디렉터리와 조상의 `.cargo/config.toml`·`.cargo/config`, `[lints]`·`[workspace.lints]` 표가 있는 `Cargo.toml`, (clippy) 모듈 아래와 조상의 `clippy.toml`·`.clippy.toml`을 적는다. 표가 없는 `Cargo.toml`은 적지 않는다. 버전·의존성 변경이 규칙 문맥 변경으로 보이지 않게 하기 위해서다. `edition`, `rust-version`, `[profile]`, `[package.metadata]`는 기록하지 않으므로 이것만 바뀌면 사라진 finding이 해결로 보일 수 있다.
-- **작업 사본 위의 설정은 열거할 수 없다.** 실행 뒤 작업 사본 위 모든 조상(이름 그대로의 경로와 symlink를 해석한 경로)에서 위 설정 파일을 검사해 하나라도 있거나 확인할 수 없으면 `config_files=null`과 `external_cargo_config_present`·`repository_config_not_enumerated`를 남긴다.
+- `config_files`에 적는 파일:
+  - 스냅샷 안의 모듈 디렉터리와 조상의 `.cargo/config.toml`·`.cargo/config`.
+  - `[lints]`·`[workspace.lints]` 표가 있는 `Cargo.toml`. 표가 없는 `Cargo.toml`은 적지 않는다. 버전·의존성 변경이 규칙 문맥 변경으로 보이지 않게 하기 위해서다.
+  - clippy만: 모듈 아래와 조상의 `clippy.toml`·`.clippy.toml`.
+  - `edition`, `rust-version`, `[profile]`, `[package.metadata]`는 기록하지 않는다. 그래서 이것만 바뀌면 사라진 finding이 해결로 보일 수 있다.
+- **작업 사본 위의 설정은 열거할 수 없다.** 실행 뒤 작업 사본 위 모든 조상에서 위 설정 파일을 검사한다. 조상은 이름 그대로의 경로와 symlink를 해석한 경로 둘 다다. 하나라도 있거나 확인할 수 없으면 `config_files=null`과 `external_cargo_config_present`·`repository_config_not_enumerated`를 남긴다.
 - **소스 안 억제는 `honored`다.** `#[allow(...)]`가 숨긴 진단은 어떤 옵션으로도 억제됨으로 표시되어 나오지 않는다(`--force-warn`은 일반 경고로 내고 억제 표지가 없다). 사라진 Rust finding은 언제나 `absent_unverified`다.
 - **stderr는 실패한 실행의 설명으로만 쓴다.** 종료 코드 0과 성공한 `build-finished`는 stderr가 무엇을 인용하든 성공이다. 0이 아닌 종료에서만 첫 열이 `error`인 cargo 자신의 줄을 사유 분류에 쓴다. `warning:` 줄(build script의 `cargo:warning=`)과 들여 쓴 줄은 증거가 아니다.
 
@@ -2489,51 +2902,80 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 
 - 진단의 primary span을 쓴다. cargo는 작업 디렉터리 기준 상대 경로(밖은 절대 경로)를 주며 모듈 디렉터리 기준으로 스냅샷 경로에 매핑한다. `[REDACTED]/`로 시작하는데 manifest에 없으면 scratch·toolchain·생성 파일로 보고 `outside_snapshot`이다.
 - rustc `column_start`는 문자 수이므로 스냅샷 줄을 읽어 byte 열로 바꾼다(BOM·CRLF 처리).
-- 처리 파일은 성공한 task에 한해 fresh `CARGO_TARGET_DIR` 아래 모든 dep-info(`*.d`)가 나열한 소스 중 manifest에 있는 `.rs`와 범위의 교집합이다. 컴파일되지 않은 파일(비멤버 crate, 비활성 feature·cfg)은 빠진다. dep-info를 읽지 못하거나 20,000개·128 MiB를 넘으면 성공이 아니다(`no_analyzable_crates`).
+- 처리 파일은 성공한 task에 한해 센다. fresh `CARGO_TARGET_DIR` 아래 모든 dep-info(`*.d`)가 나열한 소스 중 manifest에 있는 `.rs`와 범위의 교집합이다.
+  - 컴파일되지 않은 파일(비멤버 crate, 비활성 feature·cfg)은 빠진다.
+  - dep-info를 읽지 못하거나 20,000개·128 MiB를 넘으면 성공이 아니다(`no_analyzable_crates`).
 - crate 상태는 `analyzed_clean`, `analyzed_with_findings`, `failed_compile`이다(`coverage.unit=crate`).
 - 코드와 위치가 있는 `warning`·`error`만 관찰이다. 없으면 버리고 `diagnostics_without_location_omitted`를 남긴다. 부가 span과 자식 진단 위치는 `related`, 제안 수정 수는 `suggested_fix_count`다.
 - `build-script-executed` 레코드가 있으면 `build_script_executed`, proc-macro artifact가 있으면 `proc_macro_executed`를 남기고 `Composite.Run`이 `repository_code_executed`를 더한다.
 - 실행 뒤 모듈의 `.rs`·`Cargo.toml`·`Cargo.lock`·Cargo 설정·`clippy.toml`을 manifest와 다시 대조한다. build script가 소스를 고쳐 쓰면 `workspace_drift`로 실패한다.
-- 허가 아래의 build script·proc macro는 노드 계정이 읽을 수 있는 파일을 읽고 `cargo:warning` 등으로 출력할 수 있다. cargo JSON(`rendered` 포함)은 실행 stream으로 저장된다. 스냅샷 밖 위치의 진단은 위치 없는 관찰로 남지만 원시 stream까지 거르지는 않는다. build script는 분리된 자식을 만들 수 있으며 그 위험은 허가 범위 안에 있다. 신뢰 경계가 다른 저장소에는 허가를 주지 않거나 별도 계정·노드를 쓴다.
+- 허가 아래의 build script·proc macro는 노드 계정이 읽을 수 있는 파일을 읽고 `cargo:warning` 등으로 출력할 수 있다.
+  - cargo JSON(`rendered` 포함)은 실행 stream으로 저장된다.
+  - 스냅샷 밖 위치의 진단은 위치 없는 관찰로 남지만 원시 stream까지 거르지는 않는다.
+  - build script는 분리된 자식을 만들 수 있으며 그 위험은 허가 범위 안에 있다.
+  - 신뢰 경계가 다른 저장소에는 허가를 주지 않거나 별도 계정·노드를 쓴다.
 
-C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세에 표시한다. Cppcheck의 위치 설명, clang-tidy의 메모와 GCC 파일 디스크립터 경로를 보존하고, `clang-analyzer-*`가 명시한 가정과 분기 선택을 구분한다. 실제 실행에 대한 증거가 아니다. 각 위치에서 확인한 파일·줄 및 raw 스트림의 바이트 구간을 남긴다. 이전 산출물에 바이트 구간이 없더라도 알려진 위치를 표시한다. 미해결 위치는 소스 발췌를 만들지 않는다. 코드 미포함 내보내기에서는 관련 메모와 코드 발췌를 제외한다.
+C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세에 표시한다.
+
+- Cppcheck의 위치 설명, clang-tidy의 메모와 GCC 파일 디스크립터 경로를 보존한다.
+- `clang-analyzer-*`가 명시한 가정과 분기 선택을 구분한다. 실제 실행에 대한 증거가 아니다.
+- 각 위치에서 확인한 파일·줄 및 raw 스트림의 바이트 구간을 남긴다. 바이트 구간이 없는 산출물도 알려진 위치를 표시한다.
+- 미해결 위치는 소스 발췌를 만들지 않는다.
+- 코드 미포함 내보내기에서는 관련 메모와 코드 발췌를 제외한다.
 
 ## Java 팩
 
 - [PMD](https://docs.pmd-code.org/pmd-doc-7.29.0/pmd_userdocs_cli_reference.html)는 기준 소스 검사고 [SpotBugs](https://spotbugs.readthedocs.io/en/stable/running.html)는 바이트코드를 읽는 추가 검사다.
 - 웹 서비스는 설치 설정의 `agent.tools.java`·`pmd`·`spotbugs`로 도구를 받는다.
 - 절대 경로를 사용하고 설치한 JDK의 `java --version`으로 버전을 확인한다.
-- Linux의 OpenJDK 17.0.21.1과 21.0.13.1에서 PMD 7.29.0과 SpotBugs 4.10.5를 실행했다.
+- 시험한 JDK는 Linux의 OpenJDK 17.0.21.1과 21.0.13.1이다.
 - [PMD 배포](https://github.com/pmd/pmd/releases/tag/pmd_releases/7.29.0) · [SpotBugs 배포](https://github.com/spotbugs/spotbugs/releases/tag/4.10.5)
 
-- Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다. 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다. 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다. 확인한 선언과 노드 관측 버전을 구분한다.
+- 모듈 읽기:
+  - Maven의 `pom.xml`과 정적으로 나열한 reactor 모듈, Gradle의 `build.gradle(.kts)`, `settings.gradle(.kts)`와 문자 그대로 적은 `include`를 읽는다.
+  - 선택 범위의 Java 파일은 가장 가까운 모듈에 배정한다.
+  - 환경 분석은 프로젝트의 빌드 종류와 빌드 루트, 읽은 컴파일러 release·source 및 Gradle toolchain 선언을 기록한다. 확인한 선언과 노드 관측 버전을 구분한다.
+  - Gradle 실행으로 결정되는 모듈, POM profile과 외부 상속·변수는 평가하지 않는다.
 - PMD는 선택한 파일의 읽기 목록과 CODEYE 지정 Best Practices·Error Prone·Multithreading 규칙을 사용한다.
   - 소스의 억제 표기는 적용한다. 캐시와 대상 프로젝트의 규칙·classpath를 사용하지 않는다.
   - 확인한 release가 있으면 Java 구문 버전으로 지정한다.
-  - **구문 오류.** PMD는 파일마다 따로 해석한다. 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 뺀다. 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다. 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다.
+  - **구문 오류.** PMD는 파일마다 따로 해석한다.
+    - 선택한 파일을 가리키는 구문 오류(`processingErrors`의 `ParseException`·`LexException`)는 그 파일만 처리 파일에서 뺀다.
+    - 단위 `java_unparsable_files`, 제약 `unparsable_files_not_analyzed`, 대상 속성 `unparsable_files`로 남긴 채 나머지 파일의 결과로 성공한다.
+    - 운영 소스의 release로 읽은 시험 소스가 더 새 문법을 쓰는 모듈이 이 경우다.
   - **실패.** 규칙 실행 오류, 구성 오류, 선택하지 않은 파일의 오류가 남거나 해석한 파일이 하나도 없으면 `pmd_processing_errors`로 실패한다.
-  - **종료 코드.** 처리 오류가 없으면 0, 있으면 5여야 한다(7.29.0 실측). 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
+  - **종료 코드.** 처리 오류가 없으면 0, 있으면 5여야 한다(7.29.0). 보고서와 어긋나면 `exit_status_mismatch`, 그 밖의 코드는 `pmd_failed`다.
 - SpotBugs는 같은 JDK의 `javac`로 attempt 작업 사본의 검증된 소스를 컴파일한다.
   - 표준 `src/main/java`가 있으면 같은 모듈의 운영 소스를 컴파일 문맥으로 쓰고 결과의 근거는 사용자가 선택한 운영 소스에만 연결한다.
   - 프로젝트 빌드·플러그인·annotation processor와 저장소의 기존 class/JAR는 사용하지 않는다.
   - 클래스 산출물은 해당 작업의 임시 디렉터리에만 쓴다.
   - 모듈 기술자(`module-info.java`)는 javac에 넘기지 않고 클래스를 이름 없는 모듈로 컴파일한다.
-    - 기술자를 넘기면 javac가 이름 있는 모듈로 컴파일해 모든 소스가 모듈 소스 경로에 있어야 하고 classpath의 JAR를 읽지 못한다(실측: 모든 파일이 `file should be on source path, or on patch path for module`).
+    - 기술자를 넘기면 javac가 이름 있는 모듈로 컴파일해 모든 소스가 모듈 소스 경로에 있어야 하고 classpath의 JAR를 읽지 못한다. 모든 파일이 `file should be on source path, or on patch path for module`로 실패한다.
     - 뺀 수는 `java_module_descriptors_not_compiled`, 한계는 `java_module_descriptor_not_compiled`다.
   - SpotBugs는 같은 클래스의 바이트코드를 읽으며 모듈 경계(`exports`·`requires`)는 검사하지 않는다.
   - 기술자만 있는 모듈은 컴파일할 것이 없어 `unsupported`/`java_production_sources_unselected`다.
   - Maven 모듈의 POM이 `build/plugins`에 `templating-maven-plugin`을 적었으면 `src/main/java-templates` 아래 소스를 운영 소스와 함께 컴파일한다.
-    - build는 이 디렉터리의 사본에서 `${...}`를 치환해 컴파일한다(gson의 `GsonBuildConfig.java`). 사본이 없으면 그 클래스를 쓰는 운영 소스가 컴파일되지 않는다.
+    - build는 이 디렉터리의 사본에서 `${...}`를 치환해 컴파일한다(예: gson의 `GsonBuildConfig.java`). 사본이 없으면 그 클래스를 쓰는 운영 소스가 컴파일되지 않는다.
     - CODEYE는 플러그인을 실행하지 않고 스냅샷의 파일을 치환 없이 컴파일한다. 문자열 안의 `${...}`는 그대로 문자열이고, 코드 자리의 `${...}`는 컴파일 오류(`java_compilation_failed`)로 드러난다.
     - 컴파일 문맥으로만 쓴다. 분석 대상이 아니며 이 파일에 대한 SpotBugs 보고는 `java_findings_outside_scope`로 센다. 수는 `java_template_context_files`(`java_compiler_context_files`에도 포함), 한계는 `java_template_sources_unfiltered`다.
     - 플러그인을 부모 POM이나 `pluginManagement`에만 적은 모듈, 디렉터리를 설정으로 바꾼 모듈, Gradle 모듈에는 적용하지 않는다. 디렉터리 안의 `module-info.java`는 뺀다.
     - [A153](DECISIONS.md)
   - 모듈의 `deps.java` 기록이 쓸 수 있으면([Java 의존성 받기](#java-의존성-받기)) 그 classpath로 컴파일하고 같은 JAR를 SpotBugs의 보조 classpath로 준다.
-    - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교하고, 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다. 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
+    - JAR마다 캐시에서 한 번 읽어 기록의 SHA-256·크기와 비교한다. 매니페스트 `Class-Path`가 단순 파일 이름이 아닌 항목을 가리키면 쓰지 않는다.
+    - 확인한 사본만 작업 디렉터리에 `auxiliary-NNN.jar`로 둔다. 합계는 512 MiB까지다.
     - 쓰지 못한 JAR와 풀지 못한 좌표는 `java_classpath_unresolved`로 세고, 받은 수는 `java_classpath_resolved`, 전체는 `java_classpath_dependencies`다. 한계 `java_classpath_resolved_from_poms`가 항상 남는다.
-    - classpath가 가리키는 스냅샷의 다른 모듈은 그 운영 소스(와 위의 템플릿 소스)를 같은 JAR로 먼저 컴파일해(`spotbugs.javac-siblings`) 클래스 디렉터리를 classpath 맨 앞에 둔다. 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다. 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다(둘 다 failed). 관찰은 이 모듈의 선택한 소스에만 연결한다.
+    - classpath가 가리키는 스냅샷의 다른 모듈은 운영 소스와 위의 템플릿 소스를 같은 JAR로 먼저 컴파일한다(`spotbugs.javac-siblings`). 그 클래스 디렉터리를 classpath 맨 앞에 둔다.
+    - 수는 `java_sibling_modules`·`java_sibling_context_files`, 한계는 `java_sibling_modules_compiled_from_source`다.
+    - 실패하면 `java_sibling_compilation_failed`, 운영 소스가 없는 모듈이면 `java_sibling_sources_unavailable`이다. 둘 다 failed다.
+    - 관찰은 이 모듈의 선택한 소스에만 연결한다.
   - [A70](DECISIONS.md), [A151](DECISIONS.md)
-- SpotBugs의 XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다. 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다. 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다. 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다. 두 수는 보고서의 도구 행에만 남는다. 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
+- SpotBugs 결과:
+  - XML 분석 오류·누락 클래스와 실패 코드는 별도 상태다.
+  - 도구가 보고한 클래스와 스냅샷의 선택 소스가 유일하게 대응하는 위치만 근거가 된다.
+  - 경로 범위 밖의 같은 모듈 운영 소스(컴파일 문맥)에 대한 보고는 관찰이 되지 않고 `java_findings_outside_scope`와 `observations_outside_scope_omitted`로 센다.
+  - 선택한 소스의 보고인데 BugInstance 아래 줄 범위가 없는 것(클래스·메서드 수준 보고)은 `java_findings_location_unmapped`다.
+  - 두 수는 보고서의 도구 행에만 남는다.
+- 도구 진단은 스냅샷과 원시 stdout의 바이트 구간에 연결한다. 두 도구 모두 위치를 확인한 파일 수와 더 읽지 못한 범위를 보고한다.
 - 모듈마다 선택한 스냅샷 파일 최대 4,096개를 처리한다. 파일당 2 MiB, 합계 64 MiB를 넘거나 UTF-8로 읽을 수 없는 소스는 제외 건수로 남긴다. 컴파일과 각 분석 명령은 각각 최대 2분이다.
 
 ### Java 로컬 클래스패스
@@ -2546,9 +2988,20 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 - 카탈로그가 없으면 JDK의 타입만 사용한다.
 - [클래스패스 예시](../examples/java-classpath.json) · [Maven 아티팩트 좌표](https://maven.apache.org/repositories/artifacts.html)
 
-- Maven은 모듈 POM의 직접 `compile`·`provided` JAR 의존성을 읽는다. 같은 POM의 단일 속성 참조와 직접 버전 관리 항목을 인식한다. Gradle은 최상위 `dependencies` 블록에서 `implementation`·`api`·`compileOnly`·`compileOnlyApi`의 한 줄 리터럴만 읽는다. 부모 POM·BOM·전이 의존성·동적 버전·버전 카탈로그와 다른 모듈의 빌드 결과는 해석하지 않는다. [Gradle 의존성 선언](https://docs.gradle.org/current/userguide/declaring_dependencies_basics.html)
-- 정확한 좌표와 체크섬을 확인한 일반 JAR만 사용한다. ZIP과 클래스 항목의 형식을 확인한다. Maven 좌표 정보가 든 JAR는 선언과 일치하는 항목이 있어야 한다. 외부 경로를 가리키는 매니페스트 클래스패스와 중복 타입이 있는 조합은 거부한다. 확인한 사본만 작업별 임시 디렉터리에서 컴파일 클래스패스와 SpotBugs 보조 클래스패스로 넘긴다. 의존성을 다운로드하거나 Maven·Gradle을 실행하지 않는다. [SpotBugs 명령행 옵션](https://spotbugs.readthedocs.io/en/stable/running.html)
-- 보고서는 서로 다른 직접 선언 수, 카탈로그 지정 JAR·로컬 미러별로 검증된 JAR 수, 확인하지 못한 직접 의존성 수, 적용한 클래스패스의 다이제스트를 기록한다. 확인하지 못한 전이 범위는 한계로 남는다. 선택한 소스에 필요한 타입이 없으면 컴파일 실패 또는 SpotBugs의 누락 클래스 상태를 표시한다.
+- 선언 읽기:
+  - Maven은 모듈 POM의 직접 `compile`·`provided` JAR 의존성을 읽는다. 같은 POM의 단일 속성 참조와 직접 버전 관리 항목을 인식한다.
+  - Gradle은 최상위 `dependencies` 블록에서 `implementation`·`api`·`compileOnly`·`compileOnlyApi`의 한 줄 리터럴만 읽는다.
+  - 부모 POM·BOM·전이 의존성·동적 버전·버전 카탈로그와 다른 모듈의 빌드 결과는 해석하지 않는다. [Gradle 의존성 선언](https://docs.gradle.org/current/userguide/declaring_dependencies_basics.html)
+- JAR 확인:
+  - 정확한 좌표와 체크섬을 확인한 일반 JAR만 사용한다. ZIP과 클래스 항목의 형식을 확인한다.
+  - Maven 좌표 정보가 든 JAR는 선언과 일치하는 항목이 있어야 한다.
+  - 외부 경로를 가리키는 매니페스트 클래스패스와 중복 타입이 있는 조합은 거부한다.
+  - 확인한 사본만 작업별 임시 디렉터리에서 컴파일 클래스패스와 SpotBugs 보조 클래스패스로 넘긴다.
+  - 의존성을 다운로드하거나 Maven·Gradle을 실행하지 않는다. [SpotBugs 명령행 옵션](https://spotbugs.readthedocs.io/en/stable/running.html)
+- 보고서 기록:
+  - 서로 다른 직접 선언 수, 카탈로그 지정 JAR·로컬 미러별로 검증된 JAR 수, 확인하지 못한 직접 의존성 수, 적용한 클래스패스의 다이제스트를 기록한다.
+  - 확인하지 못한 전이 범위는 한계로 남는다.
+  - 선택한 소스에 필요한 타입이 없으면 컴파일 실패 또는 SpotBugs의 누락 클래스 상태를 표시한다.
 
 [PMD 분석기 계약](../examples/analyzer-pmd.yaml) · [SpotBugs 분석기 계약](../examples/analyzer-spotbugs.yaml) · [PMD 진단 예시](../examples/observations-pmd.json) · [SpotBugs 진단 예시](../examples/observations-spotbugs.json)
 
@@ -2572,9 +3025,17 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 
 ## Go 내부 패키지 의존 관계
 
-기존 go vet 작업이 남긴 `go list -e` 목록을 사용한다. 워커는 목록에 포함된 Go 파일을 고정 스냅샷에서 읽고 manifest 해시를 대조한 뒤 표준 Go 파서로 import 선언을 읽는다. 각 연결은 모듈 안의 확인된 두 패키지와 import가 나온 파일·실제 줄·해시로 구성한다. 운영 소스와 내부·외부 테스트 import를 나눈다. 테스트 열은 그 패키지를 import한 테스트의 소유 패키지를 센다. 테스트 실행 결과나 런타임 커버리지를 뜻하지 않는다.
+go vet 작업이 남긴 `go list -e` 목록을 사용한다.
 
-같은 모듈의 목록과 물리 디렉터리를 대조한다. 중첩 모듈은 따로 처리하며 목록 밖 내부 패키지는 확인하지 못한 대상으로 센다. 선택 범위의 Go 파일 중 완전한 도구 목록에 이름이 없는 파일은 빌드 구성에서 제외됐다고 목록에 나온 파일 및 읽기·파싱 실패와 따로 센다. 패키지 전체가 빌드 조건에 걸리면 이런 파일이 생길 수 있다. 목록 출력이 불완전하면 이 수를 표시하지 않는다. Go 도구가 사용하는 빌드 구성(`CGO_ENABLED=0`, `GOWORK=off`, 도구 기본 태그)에서 선택한 파일만 읽는다. 경로 선택은 작업 계획에 잡힌 Go 패키지에 한정하며 선택 파일을 포함한 패키지의 다른 활성 파일도 포함될 수 있다. 파일 읽기가 모두 성공해도 선택 범위의 그래프는 부분 결과다. 목록이 불완전한 구성으로 저장소 전체의 순환 여부를 판정하지 않는다.
+- 워커는 목록에 포함된 Go 파일을 고정 스냅샷에서 읽고 manifest 해시를 대조한 뒤 표준 Go 파서로 import 선언을 읽는다.
+- 각 연결은 모듈 안의 확인된 두 패키지와 import가 나온 파일·실제 줄·해시로 구성한다.
+- 운영 소스와 내부·외부 테스트 import를 나눈다. 테스트 열은 그 패키지를 import한 테스트의 소유 패키지를 센다. 테스트 실행 결과나 런타임 커버리지를 뜻하지 않는다.
+
+- 같은 모듈의 목록과 물리 디렉터리를 대조한다. 중첩 모듈은 따로 처리하며 목록 밖 내부 패키지는 확인하지 못한 대상으로 센다.
+- 선택 범위의 Go 파일 중 완전한 도구 목록에 이름이 없는 파일은 따로 센다. 빌드 구성에서 제외됐다고 목록에 나온 파일, 읽기·파싱 실패와 구별한다. 패키지 전체가 빌드 조건에 걸리면 이런 파일이 생길 수 있다. 목록 출력이 불완전하면 이 수를 표시하지 않는다.
+- Go 도구가 사용하는 빌드 구성(`CGO_ENABLED=0`, `GOWORK=off`, 도구 기본 태그)에서 선택한 파일만 읽는다.
+- 경로 선택은 작업 계획에 잡힌 Go 패키지에 한정한다. 선택 파일을 포함한 패키지의 다른 활성 파일도 포함될 수 있다. 파일 읽기가 모두 성공해도 선택 범위의 그래프는 부분 결과다.
+- 목록이 불완전한 구성으로 저장소 전체의 순환 여부를 판정하지 않는다.
 
 - 표에서 어떤 패키지와 테스트가 이 코드를 import하는지 확인한다.
 - 운영 코드의 순환을 관찰하면 연결 하나마다 import 증거를 표시한다.
@@ -2593,10 +3054,19 @@ C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세
 
 - 셋 다 추가 깊이이므로 이 플래그만으로는 deep-review를 광고하지 않는다. 경로가 없으면 작업은 계획되고 `unsupported`(`tool_not_configured`)다.
 - 저장소 코드를 실행하지 않는다(`RepositoryCode=false`). lizard는 넘긴 파일의 구문만 세고, jscpd는 토큰을 비교하고, gitleaks는 파일 바이트를 정규식으로 검사한다.
-- 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`, jscpd는 `JSCPD_NO_TIPS=1`·`JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`(scratch)을 받는다. 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.
+- 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`을 받는다. jscpd는 `JSCPD_NO_TIPS=1`과 scratch를 가리키는 `JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`을 받는다.
+- 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.
 - **계획.** 분석 하나당 작업 하나(`lizard`, `jscpd`, `gitleaks`, 모듈 `.`, 패턴은 범위 루트)다. lizard·jscpd는 범위에 지원 언어 소스(`pack.SourceFiles`)가 있고 그 도구가 받을 파일이 하나 이상이면 언어와 관계없이 계획한다.
-- **gitleaks 계획.** gitleaks는 AI 코드 검토의 비밀값 선별이기도 하다. 그래서 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`: 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest). 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다. gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
-- **입력 파일.** lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다(lizard는 reader가 있는 확장자만). 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다. `third-party`·`third_party`·`thirdparty`라는 디렉터리 아래 외부 코드도 넘기지 않고 `excluded_third_party_directory`로 따로 센다(디렉터리 이름의 대소문자 무시). gitleaks는 범위의 모든 포함 파일(설정·문서·데이터 포함)을 본다.
+- **gitleaks 계획.** gitleaks는 AI 코드 검토의 비밀값 선별이기도 하다.
+  - 그래서 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`).
+  - 모델 입력이 될 수 있는 파일은 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest다.
+  - 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다.
+  - gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
+- **입력 파일.**
+  - lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다. lizard는 reader가 있는 확장자만 받는다.
+  - 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다.
+  - `third-party`·`third_party`·`thirdparty`라는 디렉터리 아래 외부 코드도 넘기지 않고 `excluded_third_party_directory`로 따로 센다. 디렉터리 이름의 대소문자는 무시한다.
+  - gitleaks는 범위의 모든 포함 파일(설정·문서·데이터 포함)을 본다.
 - **링크.** 스냅샷은 symlink를 복사하지 않는다. 작업 사본에 링크나 특수 파일이 생기면 도구를 시작하지 않는다.
   - lizard·jscpd·gitleaks는 `failed`/`workspace_link_refused`다. lizard·jscpd는 넘길 파일과 조상을, gitleaks는 검사 루트 아래 전체를 본다.
   - errcheck도 모듈을 읽기 전에 작업 사본 전체를 확인하며 `unsupported`/`workspace_link_refused`다. `go list`가 링크를 따라 작업 사본 밖의 패키지를 읽지 않게 하기 위해서다.
@@ -2628,9 +3098,16 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 ### lizard
 
-- argv: `--xml --no-gitignore --input_file <scratch>/analyzers/lizard/files.txt`. `--xml`은 함수 이름(`fn(...) at file:line`), NCSS, CCN과 분석한 모든 파일을 준다. CSV는 `long_name`이 매개변수 기본값까지 복사해 그 안의 비밀값이 stream에 남으므로 쓰지 않는다. `-E` 확장(`-Eduplicate` 등)은 켜지 않는다.
+- argv: `--xml --no-gitignore --input_file <scratch>/analyzers/lizard/files.txt`.
+  - `--xml`은 함수 이름(`fn(...) at file:line`), NCSS, CCN과 분석한 모든 파일을 준다.
+  - CSV는 쓰지 않는다. `long_name`이 매개변수 기본값까지 복사해 그 안의 비밀값이 stream에 남기 때문이다.
+  - `-E` 확장(`-Eduplicate` 등)은 켜지 않는다.
 - XML 모드는 자체 임계값과 관계없이 exit 0이므로 CODEYE가 임계값을 적용한다. 완전하게 파싱한 함수 수는 임계값 미만까지 포함해 `functions_measured`로 센다. Latin-1 파일도 해독해 측정한다.
-- 규칙 문맥: `repository_config=overridden`(`config_files=[]`), `source_suppressions=honored`(`#lizard forgive`와 `GENERATED CODE` 표지가 함수를 기록 없이 숨김, 제약 `in_source_suppressions_honored`). `whitelizard.txt`는 XML에 영향이 없다. 함수 끝 줄은 기록하지 않는다(`function_end_lines_not_recorded`).
+- 규칙 문맥:
+  - `repository_config=overridden`, `config_files=[]`.
+  - `source_suppressions=honored`. `#lizard forgive`와 `GENERATED CODE` 표지가 함수를 기록 없이 숨긴다. 제약 `in_source_suppressions_honored`를 남긴다.
+  - `whitelizard.txt`는 XML에 영향이 없다.
+  - 함수 끝 줄은 기록하지 않는다(`function_end_lines_not_recorded`).
 
 | 종료/출력 | 결과 |
 |---|---|
@@ -2642,9 +3119,15 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 ### jscpd
 
-- argv: `<node> <run-jscpd.js> --config <scratch>/analyzers/jscpd/jscpd.json`. 설정의 `path`에 넘길 파일의 절대 경로를 적고 `output`은 scratch, `reporters=[xcode]`, `absolute`, `noGitignore`, `noTips`, `noColors`를 켠다. json 보고기는 중복된 소스 텍스트를 복사하므로 쓰지 않는다. xcode는 경로와 줄 범위만 stdout에 쓴다. complexity·dead-code·semantic·history 모드는 켜지 않는다.
+- argv: `<node> <run-jscpd.js> --config <scratch>/analyzers/jscpd/jscpd.json`.
+  - 설정의 `path`에 넘길 파일의 절대 경로를 적는다. `output`은 scratch이고 `reporters=[xcode]`, `absolute`, `noGitignore`, `noTips`, `noColors`를 켠다.
+  - json 보고기는 중복된 소스 텍스트를 복사하므로 쓰지 않는다. xcode는 경로와 줄 범위만 stdout에 쓴다.
+  - complexity·dead-code·semantic·history 모드는 켜지 않는다.
 - `--config`를 주면 저장소 `.jscpd.json`, `.config/jscpd.json`, `package.json`의 `"jscpd"` 키를 읽지 않는다(`repository_config=overridden`, `config_files=[]`). `jscpd:ignore-start`/`jscpd:ignore-end`는 블록을 기록 없이 숨기므로 `source_suppressions=honored`이고 사라진 지표를 개선으로 읽지 않는다.
-- 중복이 있든 없든 exit 0이다. xcode 줄 `… Found N lines (s-e) duplicated on file …`의 N(=end−start)이 지표 값이고 N < minLines는 형태 오류다. 열은 기록하지 않는다(`clone_columns_not_recorded`). 두 블록의 스냅샷 위치를 각각 검증한다. 새 보고서에서 확인된 상대 블록은 `observation.metric.counterpart`에 남는다.
+- 중복이 있든 없든 exit 0이다.
+  - xcode 줄 `… Found N lines (s-e) duplicated on file …`의 N이 지표 값이다. N은 end−start이고 N < minLines는 형태 오류다.
+  - 열은 기록하지 않는다(`clone_columns_not_recorded`).
+  - 두 블록의 스냅샷 위치를 각각 검증한다. 새 보고서에서 확인된 상대 블록은 `observation.metric.counterpart`에 남는다.
 - 처리 파일은 CODEYE가 넘긴 목록이다(`processed_paths_from_input_list`). 임계값에 닿는 파일이 없으면 stderr "analyzed no files"를 `no_file_reached_clone_thresholds`로 남긴다.
 
 | 종료/출력 | 결과 |
@@ -2659,14 +3142,21 @@ lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 �
 
 gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gitleaks 하나이며, Python 팩은 하드코딩 암호 규칙(bandit B105~B107, ruff S)을 고르지 않는다. 다른 분석기가 같은 줄을 보고하더라도 finding 묶음 키에 분석기가 들어가므로 합치지 않는다.
 
-- 버전: `gitleaks version`의 한 줄을 읽는다. 배포 페이지의 실행 파일이 내는 `8.30.1`과 Makefile 빌드가 내는 `v8.30.1`을 같은 판으로 읽는다. 버전 ldflags 없이 만든 빌드의 `version is set by build process`와 그 밖의 출력은 알아보지 못하며, 그때 도구 찾기는 `unusable`이고 작업은 `unsupported`(`tool_not_configured`)다.
+- 버전: `gitleaks version`의 한 줄을 읽는다.
+  - 배포 페이지의 실행 파일이 내는 `8.30.1`과 Makefile 빌드가 내는 `v8.30.1`을 같은 판으로 읽는다.
+  - 버전 ldflags 없이 만든 빌드의 `version is set by build process`와 그 밖의 출력은 알아보지 못한다. 그때 도구 찾기는 `unusable`이고 작업은 `unsupported`(`tool_not_configured`)다.
 - argv(범위 루트마다): `dir --no-banner --no-color --log-level info --redact=100 --config <scratch>/analyzers/gitleaks/codeye-gitleaks.toml --gitleaks-ignore-path <scratch>/analyzers/gitleaks/ignore --ignore-gitleaks-allow --max-archive-depth 0 --max-decode-depth 5 --exit-code 3 --report-format template --report-template <scratch>/analyzers/gitleaks/report.tmpl --report-path - -- ./<root>`.
   - 보고서는 stdout으로 받는다.
   - 기본 JSON 보고서의 `Match`·`Line`은 가려도 주변 텍스트를 담을 수 있어 쓰지 않는다.
 - CODEYE 설정은 기본 규칙 확장(`[extend] useDefault = true`)이고 `--config`가 저장소 `.gitleaks.toml`을 대신한다. 사본 밖 `[extend] path`도 따라가지 않는다.
 - 인라인 `gitleaks:allow`는 무시한다(`source_suppressions=disabled`).
-- 실행 전에 범위 루트에 링크가 없는지 걸어서 확인한다. 이번 attempt의 `deps.javascript`가 `installed_dirs`로 적은 실제 디렉터리는 건너뛴다(설치 트리는 스냅샷 파일이 아니고, pnpm 배치는 링크를 쓴다). gitleaks 기본 allowlist가 `node_modules`를 읽지 않는다.
-- **`.gitleaksignore`는 따른다.** gitleaks는 검사 루트의 `.gitleaksignore`를 항상 읽고 끌 수 없으므로 `repository_config=honored`이고 그 파일을 `config_files`에 넣는다. 스냅샷 사본에서 미리 읽어, `:`로 나눈 필드 중 하나라도 `/`·`\`로 시작하거나 `..` 구간·NUL이 있으면 gitleaks를 시작하지 않는다. 결과는 `failed`/`repository_config_rejected`와 `rejected_option_gitleaksignore`이며 항목 값은 기록하지 않는다.
+- 실행 전에 범위 루트에 링크가 없는지 걸어서 확인한다.
+  - 이번 attempt의 `deps.javascript`가 `installed_dirs`로 적은 실제 디렉터리는 건너뛴다. 설치 트리는 스냅샷 파일이 아니고, pnpm 배치는 링크를 쓴다.
+  - gitleaks 기본 allowlist가 `node_modules`를 읽지 않는다.
+- **`.gitleaksignore`는 따른다.**
+  - gitleaks는 검사 루트의 `.gitleaksignore`를 항상 읽고 끌 수 없다. 그래서 `repository_config=honored`이고 그 파일을 `config_files`에 넣는다.
+  - 스냅샷 사본에서 미리 읽어, `:`로 나눈 필드 중 하나라도 `/`·`\`로 시작하거나 `..` 구간·NUL이 있으면 gitleaks를 시작하지 않는다.
+  - 그때 결과는 `failed`/`repository_config_rejected`와 `rejected_option_gitleaksignore`이며 항목 값은 기록하지 않는다.
 - 기본 전역 allowlist(이미지·글꼴·문서 확장자, `go.mod`·`go.sum`, `vendor/modules.txt`·일부 vendor 경로, `node_modules`, lock 파일 등)에 걸린 파일은 보통 검사에서 gitleaks가 읽지 않는다.
   - 그 텍스트 파일은 아래 읽음 검사가 allowlist에 걸리지 않는 이름으로 따로 선별한다.
   - 보고가 없으면 처리 파일(`screened_default_allowlist`), 보고가 있으면 처리 파일이 아니고 모델 입력에서 빠진다(`flagged_default_allowlist`, 한계 `default_allowlist_files_flagged`).
@@ -2676,13 +3166,18 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - 나머지 기본 allowlist 파일(`vendor/`·`node_modules/`·virtualenv `lib` 아래 파일, `go.mod`, svg 등)은 모든 규칙으로 선별한다.
   - 제공자 규칙(`aws-access-token`, `private-key` 등)의 보고는 어느 파일에서나 선별에 쓴다.
   - `uv.lock`, `Cargo.lock`, `composer.lock`, `Gemfile.lock`은 기본 allowlist에 없어 보통 검사가 모든 규칙으로 읽는다.
-  - 사본의 선별 이름은 allowlist에 걸리지 않고 경로 규칙 다섯(`.php`, `.tf`·`.hcl`, `.yaml`·`.yml`, `nuget.config`, `.p12`·`.pfx`)의 판단이 원래 경로와 같은 첫 이름이다(디렉터리를 버린 이름, `codeye-`를 앞에 붙인 이름, 뒤에 `.codeye`를 붙인 이름, 점을 `_`로 바꾸고 확장자를 붙인 이름, `codeye-screen`과 확장자 순).
+  - 사본의 선별 이름은 allowlist에 걸리지 않고 경로 규칙 다섯의 판단이 원래 경로와 같은 첫 이름이다.
+    - 경로 규칙 다섯은 `.php`, `.tf`·`.hcl`, `.yaml`·`.yml`, `nuget.config`, `.p12`·`.pfx`다.
+    - 후보 순서는 디렉터리를 버린 이름, `codeye-`를 앞에 붙인 이름, 뒤에 `.codeye`를 붙인 이름, 점을 `_`로 바꾸고 확장자를 붙인 이름, `codeye-screen`과 확장자다.
     - 맞는 이름이 없으면 읽지 않은 파일(`allowlist_name_unscreenable`)이다.
   - 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다.
   - allowlist 경로의 텍스트가 아닌 파일은 `skipped_default_allowlist`다.
 - 이진 파일도 검사하지만 UTF-8 텍스트가 아닌 파일은 처리 파일로 주장하지 않는다(`binary_files_not_claimed_processed`). 압축은 풀지 않고(depth 0) 인코딩된 값은 5단계까지 해독한다. git 이력은 검사하지 않는다(`history_not_scanned`).
 - **PR의 merge base 쪽 검사**([A116](DECISIONS.md), [PR 변경 내용](REVIEW.md#pr-변경-내용)).
-  - 이 task와 따로, 노드가 PR 소스를 취득하는 중에 지운 줄을 보낼 수 있는 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓰고 같은 gitleaks를 같은 argv·템플릿과 같은 설정에 읽음 표지 규칙 하나를 더한 설정으로 한 번 돌린다(루트 `.`, 설정·템플릿·빈 무시 디렉터리는 트리 밖).
+  - 이 task와 따로, 노드가 PR 소스를 취득하는 중에 돈다.
+    - 지운 줄을 보낼 수 있는 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓴다.
+    - 같은 gitleaks를 같은 argv·템플릿으로 한 번 돌린다. 설정은 같은 설정에 읽음 표지 규칙 하나를 더한 것이다.
+    - 루트는 `.`이고 설정·템플릿·빈 무시 디렉터리는 트리 밖에 둔다.
   - gitleaks는 이진으로 보이는 파일 등을 말없이 건너뛰므로, 검사마다 새 난수 표지를 모든 파일 끝에 한 줄로 덧붙이고 그 표지가 그 파일의 마지막 줄로 보고된 파일만 읽은 것으로 본다.
     - 읽은 것으로 보이지 않은 파일은 탐지가 없어도 검사하지 않은 파일(`path_not_read`)이다.
   - 트리에는 `.gitleaksignore`를 쓰지 않고 저장소의 무시 목록도 적용하지 않는다.
@@ -2691,32 +3186,55 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - `version`이 시험한 형식이 아니거나, 종료 코드(0은 탐지 없음, 3은 탐지 있음)·템플릿 레코드·트레일러 수가 맞지 않거나, 보고가 4 MiB를 넘거나, 주지 않은 경로를 보고하면 검사가 아니다.
   - 결과는 task 관찰이 아니라 그 파일의 지운 줄을 보낼지에만 쓰인다.
   - 실행은 실행기를 거치고 취득 intent가 감싼다.
-  - 시험: CI는 가짜 gitleaks(셸 스크립트)를 실제 실행기로 돌리고(`TestTreeScanReadsTheTemplateReport`·`TestTreeScanReadsOnlyWhatShowsItsMark`·`TestTreeScanFailuresAreNotScans`), 실제 도구 시험은 `CODEYE_TEST_GITLEAKS`가 있을 때 돈다(`TestRealGitleaksTreeScan`).
-  - **대상과 blob.** 검사할 파일은 변경 내용(`change-context.json`)에서만 고른다. 지운 hunk가 아니라 파일 전체를 검사하는 것은 규칙이 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보기 때문이다. 저장소의 `.gitleaks.toml`·`.gitleaksignore`나 다른 설정 파일은 대상 선택에도 설정에도 쓰이지 않고, 트리에 들어간 `.gitleaks.toml`보다 명시한 `--config`가 앞선다. base blob은 변경 계산이 같은 bare 저장소에 받아 둔 것을 쓰고, 없으면 같은 원격(promisor)에서 크기를 먼저 보고 받는다. 파일 어디서든 탐지가 나오면 그 파일의 지운 줄은 하나도 보내지 않는다.
-  - **읽음 표지.** 표지는 `codeyereadmark`와 16바이트 hex이고 설정에 더한 규칙 `codeye-read-mark`가 그것만 맞춘다. 표지 보고는 탐지가 아니고 마지막 조각을 읽었다는 것뿐이어서, 모든 규칙이 그 파일에 적용됐다는 뜻은 아니다(규칙별 경로 allowlist는 그 규칙만 끈다. head 검사와 같은 한계). 다른 줄의 표지는 읽은 것이 아니고, 트리에 없는 파일의 표지는 검사 전체를 `scan_failed`로 만든다. 표지 보고가 4 MiB를 넘으면(1 KB가 넘는 경로의 파일이 수천 개인 PR) 검사 전체가 `size_budget`이다. gitleaks의 판이나 로그 문구에 기대지 않으므로 건너뛰는 규칙이 늘어도 닫힌 쪽으로 끝난다.
+  - **대상과 blob.**
+    - 검사할 파일은 변경 내용(`change-context.json`)에서만 고른다.
+    - 지운 hunk가 아니라 파일 전체를 검사한다. 규칙이 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보기 때문이다.
+    - 저장소의 `.gitleaks.toml`·`.gitleaksignore`나 다른 설정 파일은 대상 선택에도 설정에도 쓰이지 않는다. 트리에 들어간 `.gitleaks.toml`보다 명시한 `--config`가 앞선다.
+    - base blob은 변경 계산이 같은 bare 저장소에 받아 둔 것을 쓴다. 없으면 같은 원격(promisor)에서 크기를 먼저 보고 받는다.
+    - 파일 어디서든 탐지가 나오면 그 파일의 지운 줄은 하나도 보내지 않는다.
+  - **읽음 표지.**
+    - 표지는 `codeyereadmark`와 16바이트 hex이고 설정에 더한 규칙 `codeye-read-mark`가 그것만 맞춘다.
+    - 표지 보고는 탐지가 아니고 마지막 조각을 읽었다는 것뿐이다. 모든 규칙이 그 파일에 적용됐다는 뜻은 아니다. 규칙별 경로 allowlist는 그 규칙만 끈다. head 검사와 같은 한계다.
+    - 다른 줄의 표지는 읽은 것이 아니다. 트리에 없는 파일의 표지는 검사 전체를 `scan_failed`로 만든다.
+    - 표지 보고가 4 MiB를 넘으면 검사 전체가 `size_budget`이다. 1 KB가 넘는 경로의 파일이 수천 개인 PR이 그렇다.
+    - gitleaks의 판이나 로그 문구에 기대지 않으므로 건너뛰는 규칙이 늘어도 닫힌 쪽으로 끝난다.
   - **조각 크기.** 표지 줄은 많아야 48바이트라 base 파일은 99,952바이트까지(`gitleaks.Analyzer.MaxFileBytes`, `source.BaseScanner.MaxFileBytes`)이고 그 크기의 파일은 한 조각이다.
     - 첫 읽기가 로컬 정규 파일에서 요청한 만큼 돌려준다는 가정에 기대므로, 짧게 읽기를 돌려주는 파일 시스템(네트워크)에서는 일치를 놓칠 수 있다(노드의 scratch는 로컬 디스크를 전제한다).
-    - 표지를 더한 크기가 100,000바이트를 넘는 파일은 표지가 보고돼도 읽은 것으로 보지 않고, 표지 자체가 경계에 걸리면 `path_not_read`다(닫힌 쪽).
-    - 실제 도구로 빈 줄 없는 125,051바이트 파일의 125,000바이트 자리에 걸친 자격증명이 보고되지 않고 표지는 보고됨을 시험한다(`TestRealGitleaksCutFileIsNeverClean`).
+    - 표지를 더한 크기가 100,000바이트를 넘는 파일은 표지가 보고돼도 읽은 것으로 보지 않는다. 표지 자체가 경계에 걸리면 `path_not_read`다(닫힌 쪽).
   - **결과와 이유.** 검사하지 못한 파일의 이유는 `tool_not_configured`(노드에 gitleaks 없음), `time_budget`, `size_budget`, `blob_unavailable`, `path_not_read`, `scan_failed`, `not_recorded`(결과가 없거나 깨진 고정 스냅샷)이고, 어떤 이유든 지운 줄을 보내지 않는다.
     - 지운 줄을 보낼지는 구조(지운 파일, head에 없음, head 검사가 가린 파일, 소스가 아님), merge base 검사, 패턴 검사(`record.Sensitive`, 발췌 자격증명 검사, 비밀 이름 대입, 생성된 키 모양) 순으로 판단하고, 검증·단서 후속 조사가 앞 기록의 지운 줄 블록을 다시 읽을 때도 그 파일의 판단이 깨끗하지 않으면 읽지 않는다.
-    - 트리 작업 디렉터리 `base-scan/`은 검사 뒤 지우고, 지우지 못하면 base 글이 스냅샷 옆에 남지 않도록 취득이 `source_unavailable`로 실패한다(취득의 정리가 root째 지운다).
-    - 정리를 확인하지 못한 경우(`recovery_required`)만 트리가 bare 저장소와 함께 `recovery-required` 표지와 남고, 자동으로 지우는 코드는 없으며 운영자가 복구할 때 그 root를 지운다.
+    - 트리 작업 디렉터리 `base-scan/`은 검사 뒤 지운다. 지우지 못하면 base 글이 스냅샷 옆에 남지 않도록 취득이 `source_unavailable`로 실패한다. 취득의 정리가 root째 지운다.
+    - 정리를 확인하지 못한 경우(`recovery_required`)만 트리가 bare 저장소와 함께 `recovery-required` 표지와 남는다. 자동으로 지우는 코드는 없으며 운영자가 복구할 때 그 root를 지운다.
     - gitleaks는 실행기가 argv·cwd(트리)·명시 환경·제한시간·출력 상한으로 실행하고 개별 프로세스는 취득 intent가 감싼다.
 - **이름으로 뺀 파일의 검사**([A159](DECISIONS.md)).
-  - 스냅샷이 이름 때문에 빼는 일반 파일(`secret_file_policy`: `.env`, `*.pem`, `credentials.json` 등)은 소스 확보가 읽는 동안 위 merge base 검사와 같은 트리 검사(같은 설정·읽음 표지·조각 크기)로 검사한다. 트리는 확보 root의 `withheld-scan/`이고 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패한다.
-  - 결과는 manifest 옆 `withheld-scan.json`(manifest digest에 묶임)에 파일마다 `clean`, `flagged`(규칙과 줄), `not_scanned`(이유)로 남고, gitleaks task가 envelope의 `secret_named_files`로 싣는다. 이 파일들은 스냅샷 파일이 아니라 관찰·발견·처리 파일이 아니다. 한계는 `secret_named_files_flagged`(탐지 있음)와 `secret_named_files_not_scanned`(검사하지 못한 항목 있음)다.
-  - 검사하지 못한 이유는 merge base 검사의 이유(`tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`)와 `unreadable`(읽지 못함), `directory_not_scanned`(이름 때문에 뺀 폴더, credential 디렉터리), `credential_directory_not_scanned`(Git이 하나씩 적는 credential 디렉터리 안의 파일)다. 예산은 파일 하나가 99,952바이트 이하, 합계 16 MiB, 4,096개, 1분(Git은 남은 확보 시간의 절반 이하)이다.
-  - 시험: `source`의 `TestLocalAcquisitionScansWithheldFiles`·`TestGitAcquisitionScansWithheldFiles`(가짜 분석기), 실제 도구는 `TestRealGitleaksScansSecretNamedFiles`(TC-1361~1363).
+  - 스냅샷이 이름 때문에 빼는 일반 파일(`secret_file_policy`: `.env`, `*.pem`, `credentials.json` 등)은 소스 확보가 읽는 동안 검사한다.
+    - 검사는 위 merge base 검사와 같은 트리 검사다. 설정·읽음 표지·조각 크기가 같다.
+    - 트리는 확보 root의 `withheld-scan/`이고 스냅샷을 확정하기 전에 지운다. 지우지 못하면 확보가 실패한다.
+  - 결과는 manifest 옆 `withheld-scan.json`에 남는다. 이 파일은 manifest digest에 묶인다.
+    - 파일마다 `clean`, `flagged`(규칙과 줄), `not_scanned`(이유)다.
+    - gitleaks task가 envelope의 `secret_named_files`로 싣는다.
+    - 이 파일들은 스냅샷 파일이 아니므로 관찰·발견·처리 파일이 아니다.
+    - 한계는 `secret_named_files_flagged`(탐지 있음)와 `secret_named_files_not_scanned`(검사하지 못한 항목 있음)다.
+  - 검사하지 못한 이유:
+    - merge base 검사의 이유 `tool_not_configured`, `time_budget`, `size_budget`, `path_not_read`, `scan_failed`.
+    - `unreadable`(읽지 못함), `directory_not_scanned`(이름 때문에 뺀 폴더, credential 디렉터리), `credential_directory_not_scanned`(Git이 하나씩 적는 credential 디렉터리 안의 파일).
+  - 예산은 파일 하나가 99,952바이트 이하, 합계 16 MiB, 4,096개, 1분이다. Git은 남은 확보 시간의 절반 이하다.
+  - 시험은 TC-1361~1363이다.
 - **공개용 값**([A158](DECISIONS.md)).
-  - `generic-api-key`의 한 줄 탐지 가운데 일치한 값 자체(보고한 열 범위의 마지막 값 토큰)가 공개용인 것은 관찰로 내지 않는다: 이름이 `manifest.json`이고 `manifest_version`이 있는 파일의 최상위 `key`가 DER 공개 키이거나 RSA 공개 키의 틀인 값, P-256 위의 압축하지 않은 점(Web Push의 VAPID 공개 키, `p256dh`), 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
-  - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다. CODEYE 설정은 바꾸지 않으므로 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사는 전과 같은 것을 찾는다.
+  - `generic-api-key`의 한 줄 탐지 가운데 일치한 값 자체가 공개용인 것은 관찰로 내지 않는다. 값은 보고한 열 범위의 마지막 값 토큰이다. 공개용 값은 다음이다.
+    - 이름이 `manifest.json`이고 `manifest_version`이 있는 파일의 최상위 `key`가 DER 공개 키이거나 RSA 공개 키의 틀인 값.
+    - P-256 위의 압축하지 않은 점(Web Push의 VAPID 공개 키, `p256dh`).
+    - 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
+  - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다.
+  - CODEYE 설정은 바꾸지 않는다. 그래서 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사가 찾는 것은 이 규칙과 관계없다.
   - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
 - **읽음 증명 검사(head 검사)**([A117](DECISIONS.md)).
   - gitleaks 8.30.1은 파일을 조각으로 읽는다.
     - 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`).
     - 경계에 걸친 일치는 보고되지 않고, 내용으로 이진·압축으로 본 파일과 열지 못한 파일은 말없이 건너뛴다.
-  - 그래서 보통 검사가 성공하면 같은 task가 범위의 비어 있지 않은 UTF-8 텍스트 파일을 manifest로 확인한 스냅샷 바이트에서 task scratch의 사본 트리(`analyzers/gitleaks/read/`)로 옮겨 한 번 더 검사한다(실행 `gitleaks.read`, 묶음이 여럿이면 `gitleaks.read.b01`…).
+  - 그래서 보통 검사가 성공하면 같은 task가 한 번 더 검사한다.
+    - 범위의 비어 있지 않은 UTF-8 텍스트 파일을 manifest로 확인한 스냅샷 바이트에서 task scratch의 사본 트리(`analyzers/gitleaks/read/`)로 옮긴다.
+    - 실행 이름은 `gitleaks.read`이고 묶음이 여럿이면 `gitleaks.read.b01`…이다.
     - 사본은 파일마다 줄 단위로 자른 조각(많아야 99,952바이트)이고 이어지는 조각은 32,767바이트 이상 겹친다.
     - 조각 [a, b)는 99,952바이트(표지 줄을 더해 100,000바이트 이하) 안에 드는 만큼의 줄을 담고, 다음 조각은 a 뒤의 줄 [u, v) 가운데 v−1+32,768(`pieceOverlap`) 이후의 첫 줄 시작(없으면 파일 끝)이 b 이하인 마지막 줄의 끝 v에서 시작한다.
     - 한 조각에 드는 파일은 조각 하나다.
@@ -2731,8 +3249,12 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 조각의 처음과 끝은 글의 처음과 끝이라 `$`·`\z`가 조각 끝에서도 맞고, 그런 일치는 더 많이 가리는 쪽으로만 틀린다.
     - 같은 조각에서 같은 규칙의 다른 일치가 겹쳐 앞서고 entropy·allowlist로 버려지는 경우는 gitleaks의 보통 조각에도 있는 성질이라 막지 않는다.
     - **남는 한계: 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다**(상한 없는 여러 줄 규칙 12개, `large_files_read_in_pieces`).
-    - 실제 도구로 125,000바이트 경계에 걸친 값이 보통 검사에서는 빠지고 읽음 검사에서 찾아지는 것을 시험한다(`TestRealGitleaksReadCheckFindsAcrossTheCut`).
-  - **합치기.** 조각의 보고는 원래 경로·줄로 바꾸고, 다음 조각의 첫 줄보다 앞에서 시작한 보고만 쓴다. 기본 allowlist 밖 파일의 보고에는 저장소 `.gitleaksignore`의 지문을 그대로 따른다. 보통 검사의 관찰과 (경로, 규칙, 시작 줄)로 하나씩 짝지어, 짝이 없는 것만 관찰로 더한다. 짝이 있고 읽음 검사의 끝 줄이 더 뒤이면(마지막 줄이 보통 검사의 조각 경계에 걸친 일치) 그 관찰을 읽음 검사의 넓은 범위로 바꾼다. 그 밖의 보통 검사 관찰은 바뀌지 않는다. 읽음 검사 stdout의 레코드는 저장 전에 바이트 순으로 정렬하므로 같은 입력은 같은 stdout을 저장한다(stderr에는 gitleaks의 시각 로그가 있어 실행마다 다르다).
+  - **합치기.**
+    - 조각의 보고는 원래 경로·줄로 바꾸고, 다음 조각의 첫 줄보다 앞에서 시작한 보고만 쓴다.
+    - 기본 allowlist 밖 파일의 보고에는 저장소 `.gitleaksignore`의 지문을 그대로 따른다.
+    - 보통 검사의 관찰과 (경로, 규칙, 시작 줄)로 하나씩 짝지어, 짝이 없는 것만 관찰로 더한다.
+    - 짝이 있고 읽음 검사의 끝 줄이 더 뒤이면 그 관찰을 읽음 검사의 넓은 범위로 바꾼다. 마지막 줄이 보통 검사의 조각 경계에 걸친 일치가 그렇다. 그 밖의 보통 검사 관찰은 바뀌지 않는다.
+    - 읽음 검사 stdout의 레코드는 저장 전에 바이트 순으로 정렬하므로 같은 입력은 같은 stdout을 저장한다. stderr에는 gitleaks의 시각 로그가 있어 실행마다 다르다.
   - **처리 파일.** `processed_paths`는 읽었다고 보인 파일 가운데 allowlist 선별에 걸리지 않은 것이고, `target.properties`의 `read_proof=marked_pieces`·`piece_overlap_bytes=32768`이 이 의미를 알린다.
     - 읽지 않은 텍스트 파일은 단위로 센다:
       - `not_shown_read`(표지가 보이지 않음)
@@ -2743,8 +3265,13 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
       - `read_check_failed`(묶음의 종료 코드·로그·트레일러 불일치나 주지 않은 경로의 보고)
     - 하나라도 있으면 한계 `files_not_shown_read`가 남고 검토는 그 파일을 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)).
     - 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`; `obsdoc.ScreeningLimitations`)는 모델 요청의 도구 한계에 넣지 않는다.
-    - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있으면, 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어 어떤 자르기로도 위 범위를 지킬 수 없다. 이 조건이 거짓이면 자르기는 언제나 끝난다(`TestPiecesHoldEveryShortOrSingleLineMatch`가 무작위 파일에서 조건과 결과가 같음을 본다). 조각에 들지 않는 67,185~99,952바이트의 줄도 이 조건에 들며, 모델 입력에서 빼는 쪽으로만 틀린다.
-    - **단위와 한계.** 단위 `scanned_text`(allowlist 밖, 읽음), `screened_default_allowlist`, `flagged_default_allowlist`, `skipped_default_allowlist`, `not_text`, `skipped_empty`와 위의 읽지 않은 이유는 0이 아닐 때만 센다. 한계 `files_not_shown_read`(읽지 않은 텍스트 파일이 있고 모델 입력에서 뺌), `default_allowlist_files_flagged`, `large_files_read_in_pieces`(한 조각을 넘는 파일을 겹치는 조각으로 읽음)도 0이 아닐 때만 남는다.
+    - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있을 때다.
+      - 그러면 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어, 어떤 자르기로도 위 범위를 지킬 수 없다.
+      - 이 조건이 거짓이면 자르기는 언제나 끝난다.
+      - 조각에 들지 않는 67,185~99,952바이트의 줄도 이 조건에 들며, 모델 입력에서 빼는 쪽으로만 틀린다.
+    - **단위와 한계.** 0이 아닐 때만 센다.
+      - 단위: `scanned_text`(allowlist 밖, 읽음), `screened_default_allowlist`, `flagged_default_allowlist`, `skipped_default_allowlist`, `not_text`, `skipped_empty`와 위의 읽지 않은 이유.
+      - 한계: `files_not_shown_read`(읽지 않은 텍스트 파일이 있고 모델 입력에서 뺌), `default_allowlist_files_flagged`, `large_files_read_in_pieces`(한 조각을 넘는 파일을 겹치는 조각으로 읽음).
   - **예산.** 묶음은 조각 바이트 32 MiB, 표지 보고의 예상 크기는 stdout 한도의 1/4 이하이고 모델 입력 경로를 먼저 검사한다.
     - 모든 묶음이 보통 검사 한 번의 제한시간(`Settings.Timeout`)을 나눠 쓰고 남은 시간이 1초 미만이면 그 묶음부터 `read_check_time_budget`이며, 사본을 쓴 뒤에 잰 남은 시간을 gitleaks `--timeout`으로 준다.
     - 사본 크기 한도 2 GiB는 원본 바이트로 세며, 겹침 때문에 실제로 쓰는 바이트는 한 조각을 넘는 파일에서 약 1.5배까지다.
@@ -2757,8 +3284,8 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 사본은 어느 길에서도 envelope를 쓰기 전에 지우고, 지우지 못하면 `failed`(`read_copy_not_removed`)다.
   - **잰 시간.** 이 저장소(2,764개)에서 보통 검사 3.3초, 읽음 검사 4.6초(gitleaks 3.7초). 22,112개 파일(이 저장소 8벌)에서 보통 검사 28.2초, 읽음 검사 38.2초(gitleaks 30.6초, 사본 쓰기·지우기 약 7.5초).
   - **실도구 시험.** CI의 packages 부분이 gitleaks 8.30.1을 Go 모듈로 설치해(`go install`, Go checksum database 확인, 판 문자열 확인) `CODEYE_TEST_GITLEAKS`로 실도구 시험을 돌린다.
-  - PR의 merge base 쪽 검사는 바꾸지 않았다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다([A116](DECISIONS.md), [A117](DECISIONS.md)).
-- 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하는데 큰 파일 경계 동작을 측정하지 않아 보정하지 않는다. 위치는 줄 범위뿐이다.
+  - PR의 merge base 쪽 검사는 파일을 조각으로 나누지 않는다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다([A116](DECISIONS.md), [A117](DECISIONS.md)).
+- 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하고, 큰 파일 경계의 동작은 알 수 없어 보정하지 않는다. 위치는 줄 범위뿐이다.
 
 | 종료/로그 | 결과 |
 |---|---|
@@ -2774,7 +3301,10 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 원래 비밀값, 그 일부, 소문자형, hex, hash는 다음 어디에도 없어야 한다. executor가 저장하는 stdout·stderr 산출물, envelope와 보고서, 전체·코드 제외 내보내기(JSON, HTML, Markdown), DB 행, 로그, 웹 UI, CODEYE가 만드는 모델 입력이다.
 
-- gitleaks는 CODEYE 보고 템플릿으로만 출력한다. 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽고 `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다(`validate_bundle`이 템플릿 상수를 검사). `--redact=100`은 로그도 가린다. 로그 수준은 info로 고정한다(debug·trace는 원문과 해독값을 찍는다). `-v`는 주지 않는다.
+- gitleaks는 CODEYE 보고 템플릿으로만 출력한다.
+  - 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽는다. `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다. `validate_bundle`이 템플릿 상수를 검사한다.
+  - `--redact=100`은 로그도 가린다.
+  - 로그 수준은 info로 고정한다. debug·trace는 원문과 해독값을 찍는다. `-v`는 주지 않는다.
 - 관찰 문구는 고정 템플릿 `secret detected by gitleaks rule <rule> (value withheld)`이며 entropy와 위치도 넣지 않는다.
 - fingerprint는 `report.ToolFingerprint(analyzer, rule, path, "", 고정 문구)`다. 비밀값 hash를 쓰지 않는다. 같은 파일에서 같은 규칙이 두 번 탐지되면 fingerprint가 같은 finding 두 개가 되고, 사람의 판정은 이월되지 않으며, run 비교는 `ambiguous`로 표시한다.
 - 보고서에는 코드 발췌가 없다. lizard 산출물은 함수 이름·줄·지표, jscpd 산출물은 경로·줄 범위만 담는다.
@@ -2783,15 +3313,28 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ### 모델 입력의 비밀값 선별
 
-검토 역할은 모델 입력을 만들기 전에 비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 envelope로 파일을 거른다. 규칙은 `internal/worker/review/screen.go`에 있고, 세 경우(실행 안 됨 → 선별 없이 보내고 `model_input_not_secret_screened`, 실행했으나 쓸 수 없음 → 실행 안 됨과 같이 보내되 읽을 수 있는 결과가 보고한 파일은 빼고 `model_input_not_secret_screened`, 완전한 성공 → 탐지 파일을 모든 발췌에서 빼고 `secret_files_withheld`)의 처리는 [검토](REVIEW.md)가 정한다. 분석기 쪽에서 지켜야 할 것은 다음과 같다.
+검토 역할은 모델 입력을 만들기 전에 비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 envelope로 파일을 거른다. 규칙은 `internal/worker/review/screen.go`에 있다. 세 경우의 처리는 [검토](REVIEW.md)가 정한다.
 
-- "실행 안 됨"은 비밀값 작업이 계획에 없거나, `unsupported`이면서 `not_run`인 envelope(도구 미설정 등)일 때뿐이다. 계획에 있는데 envelope가 없거나 무효이면 쓸 수 없는 결과로 본다. 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다. 읽기만 하는 분석기는 분석기 슬롯을 나눠 함께 실행될 수 있지만([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)), 검토 역할은 정적 계획 뒤에 붙고 그 동시 실행 구간에 들지 않아 앞의 작업이 모두 끝난 뒤에 시작하므로 검토가 읽을 때 비밀값 작업은 끝나 있다.
+- 실행 안 됨: 선별 없이 보내고 `model_input_not_secret_screened`.
+- 실행했으나 쓸 수 없음: 실행 안 됨과 같이 보내되 읽을 수 있는 결과가 보고한 파일은 빼고 `model_input_not_secret_screened`.
+- 완전한 성공: 탐지 파일을 모든 발췌에서 빼고 `secret_files_withheld`.
+
+분석기 쪽에서 지켜야 할 것은 다음과 같다.
+
+- "실행 안 됨"은 비밀값 작업이 계획에 없거나, `unsupported`이면서 `not_run`인 envelope(도구 미설정 등)일 때뿐이다.
+- 계획에 있는데 envelope가 없거나 무효이면 쓸 수 없는 결과로 본다.
+- 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다.
+- 읽기만 하는 분석기는 분석기 슬롯을 나눠 함께 실행될 수 있다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)). 검토 역할은 정적 계획 뒤에 붙고 그 동시 실행 구간에 들지 않아 앞의 작업이 모두 끝난 뒤에 시작한다. 그래서 검토가 읽을 때 비밀값 작업은 끝나 있다.
 - "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다. 이때 탐지 파일에 위치한 다른 도구 관찰은 규칙과 위치만 보내고 문구를 뺀다. 하드코딩 암호 규칙처럼 문구가 값을 인용할 수 있기 때문이다.
 - 검토 역할은 선별을 언어 지침 선택과 요청 작성보다 먼저 한다.
 
 ### 선별의 한계
 
-- gitleaks 기본 allowlist에 걸린 텍스트 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, svg 등)은 읽음 검사가 다른 이름으로 선별만 한다. 보고가 있으면 모델 입력에서 빼지만 발견으로 내지 않고, 보고서에는 수로만 보인다(경로·규칙 ID는 아직 보이지 않는다). checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다. 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다. `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
+- gitleaks 기본 allowlist에 걸린 텍스트 파일(`go.mod`·`go.sum`, lock 파일, `vendor/` 일부, svg 등)은 읽음 검사가 다른 이름으로 선별만 한다.
+  - 보고가 있으면 모델 입력에서 빼지만 발견으로 내지 않는다. 보고서에는 수로만 보이고 경로·규칙 ID는 보이지 않는다.
+  - checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다.
+  - 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다.
+  - `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
 - `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다(검토 기록 한계 `files_not_secret_scanned_withheld`).
   - 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다.
   - 이런 파일은 탐지된 파일이 아니라 읽지 않은 파일이므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`, PR 지운 줄의 이유는 `not_secret_scanned`다.
@@ -2806,11 +3349,14 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ## Opengrep 패턴·taint 팩
 
-`any.opengrep`은 CODEYE가 처음부터 쓴 규칙 팩 `codeye-taint`를 Opengrep으로 실행해 **한 파일 안에서** 요청 입력이 위험한 호출에 닿는 흐름을 찾는 추가 깊이 분석기다. 구현은 `internal/worker/analysis/opengrep`, 출력 해석은 [SARIF 입력 어댑터](#sarif-입력-어댑터), 빌트인 연결은 `builtin/any_ecosystem.go`다. [서술](../examples/analyzer-opengrep.yaml) · [실측 관찰 예시](../examples/observations-opengrep.json)
+`any.opengrep`은 CODEYE가 처음부터 쓴 규칙 팩 `codeye-taint`를 Opengrep으로 실행해 **한 파일 안에서** 요청 입력이 위험한 호출에 닿는 흐름을 찾는 추가 깊이 분석기다. 구현은 `internal/worker/analysis/opengrep`, 출력 해석은 [SARIF 입력 어댑터](#sarif-입력-어댑터), 빌트인 연결은 `builtin/any_ecosystem.go`다. [서술](../examples/analyzer-opengrep.yaml) · [관찰 예시](../examples/observations-opengrep.json)
 
 ### 지원 범위
 
-- **파일 안 흐름만.** 출발점과 위험한 호출이 같은 파일에 있어야 한다. 그 파일의 함수 사이 호출(인자 → 매개변수 → 반환값)은 따라간다. 파일 사이 흐름, 프레임워크가 주입하는 값, 전역 상태·DB·파일을 거친 흐름은 찾지 않는다(`intra_file_flows_only`). Opengrep 2.0.0에는 파일 사이 분석 스위치(`--enable-interfile`)가 있으나 켜지 않는다. 파일 사이 데이터 흐름을 분석했다고 표시하지 않는다.
+- **파일 안 흐름만.**
+  - 출발점과 위험한 호출이 같은 파일에 있어야 한다. 그 파일의 함수 사이 호출(인자 → 매개변수 → 반환값)은 따라간다.
+  - 파일 사이 흐름, 프레임워크가 주입하는 값, 전역 상태·DB·파일을 거친 흐름은 찾지 않는다(`intra_file_flows_only`).
+  - Opengrep 2.0.0에는 파일 사이 분석 스위치(`--enable-interfile`)가 있으나 켜지 않는다. 파일 사이 데이터 흐름을 분석했다고 표시하지 않는다.
 - **출발점은 요청 입력뿐이다**(`request_input_sources_only`). 언어별 출발점은 아래 표와 같다. 명령행 인자, 그 밖의 환경변수, 표준 입력, 파일·DB에서 읽은 값은 출발점이 아니다.
 - **규칙이 아는 API만.** 표에 적은 위험 호출과 값 정리 함수만 안다. 처음 보는 래퍼 함수, 사용자 정의 escape, 다른 라이브러리의 같은 동작은 놓치거나(미탐) 정리되지 않은 것으로 본다(오탐).
 - **포함 검사 정리.** 경로 규칙은 `startsWith`·`HasPrefix`·`starts_with`·`strncmp` 같은 포함 검사를 받은 값을 그 뒤로 안전하다고 본다. 검사 전에 경로를 정규화했는지(`realpath`, `canonicalize`, `normalize`)는 확인하지 않는다.
@@ -2825,33 +3371,52 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 | C·C++ | `recv`·`recvfrom`으로 받은 버퍼(버퍼의 오프셋 위치 `buf + n`에 받은 경우 포함), CGI 요청 변수(`QUERY_STRING`, `PATH_INFO`, `PATH_TRANSLATED`, `REQUEST_URI`, `SCRIPT_NAME`, `CONTENT_TYPE`, `HTTP_*`)의 `getenv`. `strcpy`·`strcat`·`snprintf`·`memcpy`·`realpath` 등의 복사를 따라간다 | command-injection(78), path-traversal(22), sql-injection(89), ssrf(918, libcurl) |
 | Rust | axum·actix-web의 `Query`·`Path`·`Json`·`Form` 추출 매개변수(`web::` 접두 포함), actix `HttpRequest`의 query_string·uri·path·headers·match_info | command-injection(78), path-traversal(22), sql-injection(89), ssrf(918, reqwest), html-injection(79) |
 
-규칙 ID는 `codeye.<언어>.<규칙>`이다(C·C++은 `codeye.c.*`). Go·C/C++·Rust에는 역직렬화·코드 평가 규칙이 없다. 표준 디코더(encoding/json, serde)는 코드를 실행하지 않고 언어에 eval이 없다. C/C++에는 HTML 출력 규칙이 없다. 규칙마다 한국어 설명(위험한 이유와 고치는 방법, CWE)이 보고서 규칙 설명 표(`internal/report/reportui/rule_descriptions_ko.json`, key `any.opengrep:<규칙 ID>`)에 있고, 보고서 제목은 그 첫 문장을 쓴다(Go 보고서와 웹 모두). 결함 후보의 영향은 설명의 앞 두 문장, 개선 방향은 나머지 문장이다. 이 문구는 고정 문구라 코드 없는 보고서도 그대로 싣는다.
+- 규칙 ID는 `codeye.<언어>.<규칙>`이다. C·C++은 `codeye.c.*`다.
+- Go·C/C++·Rust에는 역직렬화·코드 평가 규칙이 없다. 표준 디코더(encoding/json, serde)는 코드를 실행하지 않고 언어에 eval이 없다.
+- C/C++에는 HTML 출력 규칙이 없다.
+- 규칙마다 한국어 설명(위험한 이유와 고치는 방법, CWE)이 보고서 규칙 설명 표에 있다. 표는 `internal/report/reportui/rule_descriptions_ko.json`이고 key는 `any.opengrep:<규칙 ID>`다.
+  - 보고서 제목은 그 첫 문장을 쓴다. Go 보고서와 웹 모두 같다.
+  - 결함 후보의 영향은 설명의 앞 두 문장, 개선 방향은 나머지 문장이다.
+  - 이 문구는 고정 문구라 코드 없는 보고서도 그대로 싣는다.
 
 ### 규칙 팩
 
 - **출처.** 모든 규칙은 CODEYE가 각 언어·프레임워크의 공개 API를 보고 새로 썼다. Semgrep 레지스트리 규칙(Semgrep Rules License v1.0, [원문](https://github.com/semgrep/semgrep-rules/blob/develop/LICENSE))이나 라이선스를 확인하지 않은 규칙 집합을 복사하거나 고쳐 쓰지 않았다. 규칙 파일은 저장소의 다른 소스와 같은 조건이다.
-- **내장과 식별.** 규칙 파일 `rules/<언어>.yaml`은 바이너리에 내장(`go:embed`)되고 실행마다 task scratch의 `rules/`에 써서 `--config`로 넘긴다. `rule_pack.selection`은 엔진 스위치와 **이번 실행이 불러온** 규칙 파일마다 SHA-256 앞 12자(`rules/python.yaml@…`)다. 범위에 없는 언어의 규칙 파일은 적지 않는다. 언어가 다른 두 실행은 규칙 문맥이 다르다. 규칙을 바꾸면 선택이 바뀌어 규칙 문맥이 달라진다. 팩 버전은 `codeye-taint` v2다. v2는 아래 [측정](#opengrep-규칙-측정)의 개발 부분에서 찾은 출발점·위험 호출·정리 함수를 더했다.
+- **내장과 식별.**
+  - 규칙 파일 `rules/<언어>.yaml`은 바이너리에 내장(`go:embed`)되고 실행마다 task scratch의 `rules/`에 써서 `--config`로 넘긴다.
+  - `rule_pack.selection`은 엔진 스위치와 **이번 실행이 불러온** 규칙 파일마다 SHA-256 앞 12자(`rules/python.yaml@…`)다. 범위에 없는 언어의 규칙 파일은 적지 않는다.
+  - 언어가 다른 두 실행은 규칙 문맥이 다르다. 규칙을 바꾸면 선택이 바뀌어 규칙 문맥이 달라진다.
+  - 팩 버전은 `codeye-taint` v2다.
 - **정밀도 우선.** 규칙마다 양성 fixture(`fixtures/taint/<언어>/<규칙>.*`, 위험 줄에 `expect: <규칙 ID>`)와 음성 fixture(`*_safe.*`: 인자 목록 실행, 매개변수 바인딩, 상수 호스트 접두사, escape, 숫자 변환, 포함 검사)가 있다.
   - 새 출발점·위험 호출·정리 함수의 형태마다 양성과 음성 줄이 있다(프레임워크 출발점은 `framework_sources.*`).
   - 정규식으로 묶은 이름 목록(요청 속성, 정리 함수 이름 등)은 목록마다 대표 이름 몇 개로 시험한다.
-  - 음성 줄마다 정리를 뺀 사본을 만들어 같은 규칙이 그 줄을 보고하는지 실제 Opengrep으로 확인했다(28줄, 저장소 밖에서 한 번 실행).
   - 실제 Opengrep 실행에서 양성 122줄을 모두 찾고 음성에서 결과가 없어야 시험을 통과한다.
-  - 음성에서 정확하게 만들 수 없는 위험 호출은 규칙에 넣지 않았다(예: Go의 `$X.Get(a, b)` 형태 SQL 호출은 캐시 클라이언트와 구별할 수 없어 뺐다).
+  - 음성에서 정확하게 만들 수 없는 위험 호출은 규칙에 넣지 않는다. 예: Go의 `$X.Get(a, b)` 형태 SQL 호출은 캐시 클라이언트와 구별할 수 없어 넣지 않는다.
 - **YAML.** Opengrep은 YAML anchor를 받지 않으므로 규칙 파일은 출발점·정리 블록을 규칙마다 펼쳐 쓴다.
 
 ### 실행
 
-- 버전 probe(`opengrep --version`, 한 줄 `X.Y.Z`) 뒤 scan 한 번(파일 목록이 argv 한도를 넘으면 나눠 최대 64번)이다. 경로 인자의 한도는 Windows 24 KiB, 그 밖 96 KiB다. 경로마다 바이트 수에 `./`, 구분 공백, 공백이 든 이름을 감싸는 Windows 따옴표 두 개(5바이트)를 더해 센다. Windows 명령줄은 UTF-16 32767 단위까지이고 UTF-8 경로의 바이트 수는 UTF-16 단위 수보다 작지 않으며 나머지 argv는 2 KiB 아래다. Linux의 전체 인자 한도(`ARG_MAX`, 보통 2 MiB)보다는 충분히 작다. Windows 한도는 계산값이고 Windows에서 실행해 보지 않았다. 64번을 넘으면 실행하지 않고 `unsupported`/`too_many_files`다.
+- 버전 probe(`opengrep --version`, 한 줄 `X.Y.Z`) 뒤 scan 한 번이다. 파일 목록이 argv 한도를 넘으면 나눠 최대 64번 실행한다. 64번을 넘으면 실행하지 않고 `unsupported`/`too_many_files`다.
+  - 경로 인자의 한도는 Windows 24 KiB, 그 밖 96 KiB다.
+  - 경로마다 바이트 수에 `./`, 구분 공백, 공백이 든 이름을 감싸는 Windows 따옴표 두 개(5바이트)를 더해 센다.
+  - Windows 명령줄은 UTF-16 32767 단위까지다. UTF-8 경로의 바이트 수는 UTF-16 단위 수보다 작지 않으며 나머지 argv는 2 KiB 아래다. Windows 한도는 이 계산에서 정한 값이다.
+  - Linux의 전체 인자 한도(`ARG_MAX`, 보통 2 MiB)보다는 충분히 작다.
 - argv: `scan --config <scratch>/…/rules/<언어>.yaml … --no-rewrite-rule-ids --sarif --dataflow-traces --taint-intrafile --json-output <scratch>/…/opengrep.scan.json --project-root . --quiet --jobs 4 --timeout 30 --timeout-threshold 3 --max-target-bytes 1000000 -- ./<파일>…`. cwd는 작업 사본, 환경은 공통값(`PATH`, `LANG`, `SystemRoot`)과 executor의 실행별 `HOME`·임시 디렉터리뿐이다. 범위에 있는 언어의 규칙 파일만 넘긴다.
-- **한 번의 실행, 두 출력.** stdout의 SARIF가 원시 stream이고 관찰의 근거다. `--json-output`이 scratch에 쓰는 JSON 사본은 SARIF에 없는 두 가지, 검사한 파일 목록(`paths.scanned`)과 파일별 구조화 오류를 준다. 두 출력은 대조한다. 오류 수와 SARIF 알림 수가 같아야 하고, 억제되지 않은 결과의 (규칙, 경로, 줄) 다중집합이 같아야 한다(JSON 사본은 억제된 결과를 빼고 쓴다). 다르면 `output_unparsed`다.
-- **네트워크를 쓰지 않는다.** 규칙은 로컬 파일로만 넘기고 레지스트리(`p/…`, `r/…`, `auto`), URL, `git+` 설정, `SEMGREP_RULES` 환경변수를 쓰지 않는다. Opengrep 2.0.0에는 지표 전송 옵션이 없다. 버전 확인도 하지 않는다. 시험 `TestRealOpengrepNoNetwork`(TC-291)가 팩이 만든 argv·환경 그대로 strace(`trace=network,process`)로 실행해 `socket`·`connect`·`sendto`·`bind`가 없고 `execve`가 하나뿐임을 확인했다. 재생 시험은 기록된 argv와 환경에 레지스트리·URL·파일 사이 스위치가 없음을 CI에서 검사한다.
+- **한 번의 실행, 두 출력.**
+  - stdout의 SARIF가 원시 stream이고 관찰의 근거다.
+  - `--json-output`이 scratch에 쓰는 JSON 사본은 SARIF에 없는 두 가지를 준다. 검사한 파일 목록(`paths.scanned`)과 파일별 구조화 오류다.
+  - 두 출력은 대조한다. 오류 수와 SARIF 알림 수가 같아야 하고, 억제되지 않은 결과의 (규칙, 경로, 줄) 다중집합이 같아야 한다. JSON 사본은 억제된 결과를 빼고 쓴다. 다르면 `output_unparsed`다.
+- **네트워크를 쓰지 않는다.**
+  - 규칙은 로컬 파일로만 넘긴다. 레지스트리(`p/…`, `r/…`, `auto`), URL, `git+` 설정, `SEMGREP_RULES` 환경변수를 쓰지 않는다.
+  - Opengrep 2.0.0에는 지표 전송 옵션이 없다. 버전 확인도 하지 않는다.
+  - 팩이 만든 argv·환경 그대로 strace로 실행하면 `socket`·`connect`·`sendto`·`bind`가 없고 `execve`가 하나뿐이다(TC-291). 재생 시험은 기록된 argv와 환경에 레지스트리·URL·파일 사이 스위치가 없음을 CI에서 검사한다.
 - 1 MB를 넘는 파일(`files_over_size_limit_skipped`)과 UTF-8이 아닌 파일(`non_text_files_skipped`)은 CODEYE가 넘기지 않는다. 처리 파일이 아니며 단위 상태로 센다.
 
 ### 종료 코드와 결과
 
 | 상황 | 판정 |
 |---|---|
-| exit 0, 두 출력 일치 | 결과가 있으면 `success_with_findings`, 없으면 `success_without_findings`. 결과가 있어도 exit 0이다(측정) |
+| exit 0, 두 출력 일치 | 결과가 있으면 `success_with_findings`, 없으면 `success_without_findings`. 결과가 있어도 exit 0이다 |
 | exit 4(규칙 패턴), 5(YAML), 7(설정 없음), 8(언어), 규칙 오류 알림, driver 규칙 목록이 내장 규칙과 다름 | `failed`/`rule_pack_load_failed`. 규칙을 읽지 못한 실행은 0건이 아니다 |
 | 그 밖의 0이 아닌 종료(2 등) | `failed`/`opengrep_failed` |
 | run의 `executionSuccessful=false` | `failed`/`opengrep_failed` |
@@ -2864,27 +3429,33 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 파일별 오류의 실제 모양(Opengrep 2.0.0, `testdata/errors.json`에 캡처):
 
-- 일부만 해석한 파일은 수준 `warn`, 유형 `["PartialParsing", [범위…]]`다. 끝나지 않은 JS 문자열, 본문 앞의 모르는 C 매크로에서 나왔다.
-- 전혀 해석하지 못한 파일은 수준 `warn`, 유형이 문자열 `"Syntax error"`다. 1 MB 가까운 C 파일(civetweb.c, sqlite3.c)에서 나왔다.
-- 이 두 경우에도 SARIF의 `executionSuccessful`은 true이고 종료 코드는 0이다. Python 2 `print` 문, 일부 깨진 JS·Go·C 파일은 오류 없이 지나갔다. 오류가 없는 파일이 끝까지 해석됐다는 보장은 도구가 주지 않는다.
+- 일부만 해석한 파일은 수준 `warn`, 유형 `["PartialParsing", [범위…]]`다. 끝나지 않은 JS 문자열, 본문 앞의 모르는 C 매크로가 그렇다.
+- 전혀 해석하지 못한 파일은 수준 `warn`, 유형이 문자열 `"Syntax error"`다. 1 MB 가까운 C 파일(예: sqlite3.c)이 그렇다.
+- 이 두 경우에도 SARIF의 `executionSuccessful`은 true이고 종료 코드는 0이다.
+- Python 2 `print` 문, 일부 깨진 JS·Go·C 파일은 오류 없이 지나간다. 오류가 없는 파일이 끝까지 해석됐다는 보장은 도구가 주지 않는다.
 - 유형의 모양을 모르면 유형 이름을 `unknown`으로 적는다. 오류가 있다는 사실만으로 그 파일을 불완전으로 센다(TC-304).
 
 ### 관찰
 
-- 범주는 `security`, 원문 등급은 SARIF level(`error`·`warning`), 문구는 규칙 메시지(고정 영어 문장)다. 위치는 SARIF의 주 위치, 곧 규칙의 위험 호출에 일치한 식이다(`os.system(…)` 호출 전체, 측정). 열은 바이트 단위(`column_unit=byte`)다.
-- **결과 순서는 실행마다 같다.** 같은 입력을 `--jobs 4`로 세 번 실행한 SARIF가 바이트까지 같았다(Java 600파일, 결과 168건). 관찰 순서와 `raw_ref`의 결과 번호는 이 순서를 따른다. 실제 엔진 시험 `TestRealOpengrepResultOrder`가 fixture를 세 번 실행해 관찰 순서·결과 pointer·SARIF 바이트가 같은지 본다.
-- `--dataflow-traces`의 흐름 단계는 `related`의 `tool_flow_step`이다. 문구는 CODEYE가 만든 고정 문장(`taint flow step N of M: source|propagation|call|callee parameter|callee return|sink`)이고 코드를 인용하지 않는다. 각 단계는 원시 stream의 자기 byte 범위를 가리킨다. 64단계를 넘으면 앞 63단계와 마지막 단계만 남긴다(`flow_steps_truncated`).
+- 범주는 `security`, 원문 등급은 SARIF level(`error`·`warning`), 문구는 규칙 메시지(고정 영어 문장)다.
+- 위치는 SARIF의 주 위치, 곧 규칙의 위험 호출에 일치한 식이다. 예: `os.system(…)` 호출 전체.
+- 열은 바이트 단위(`column_unit=byte`)다.
+- **결과 순서는 실행마다 같다.** `--jobs 4`에서도 같은 입력의 SARIF가 바이트까지 같다(Java 600파일, 결과 168건으로 잼). 관찰 순서와 `raw_ref`의 결과 번호는 이 순서를 따른다.
+- `--dataflow-traces`의 흐름 단계는 `related`의 `tool_flow_step`이다.
+  - 문구는 CODEYE가 만든 고정 문장 `taint flow step N of M: source|propagation|call|callee parameter|callee return|sink`이고 코드를 인용하지 않는다.
+  - 각 단계는 원시 stream의 자기 byte 범위를 가리킨다.
+  - 64단계를 넘으면 앞 63단계와 마지막 단계만 남긴다(`flow_steps_truncated`).
 - envelope의 `rules`에 이번 실행이 읽은 규칙의 ID, 짧은 설명, CWE가 있다. `target.properties`는 `analysis=intra_file_taint`, `sources=request_input`, `rule_languages`(넘긴 규칙 파일)다.
 - **원시 stream에는 소스 코드가 있다.** SARIF는 일치한 코드 조각과 흐름 단계의 원문을 담는다(`tool_output_holds_source_text`). 관찰과 보고서 문구에는 넣지 않는다. 코드 제외 내보내기는 원시 stream을 내보내지 않는다.
 
 ### 규칙 문맥과 억제
 
-- `repository_config=overridden`, `config_files=[]`. 파일을 명시해 넘기므로 저장소의 `.semgrepignore`·`.gitignore`는 적용되지 않는다(측정). 저장소 안의 규칙 파일·설정은 읽지 않는다.
-- `source_suppressions=reported`. `nosemgrep`·`nosem` 주석(규칙 ID를 적으면 그 규칙만)은 도구가 적용하고 SARIF `suppressions`(`inSource`)로 알린다. 그 결과는 `suppressed=true` 관찰로 남고 발견이 되지 않는다. fixture에서 규칙 없는 주석과 같은 규칙 ID 주석은 억제되고 다른 규칙 ID 주석은 억제되지 않았다(TC-290).
+- `repository_config=overridden`, `config_files=[]`. 파일을 명시해 넘기므로 저장소의 `.semgrepignore`·`.gitignore`는 적용되지 않는다. 저장소 안의 규칙 파일·설정은 읽지 않는다.
+- `source_suppressions=reported`. `nosemgrep`·`nosem` 주석(규칙 ID를 적으면 그 규칙만)은 도구가 적용하고 SARIF `suppressions`(`inSource`)로 알린다. 그 결과는 `suppressed=true` 관찰로 남고 발견이 되지 않는다. 규칙 없는 주석과 같은 규칙 ID 주석은 억제되고 다른 규칙 ID 주석은 억제되지 않는다(TC-290).
 
 ### 엔진 중복
 
-[엔진 중복](#엔진-중복) 절차대로 같은 fixture에 기존 분석기를 CODEYE 선택으로 실행해 같은 줄 보고를 쟀다. 모든 규칙에 다른 도구가 보고하지 않는 변형이 있어 규칙을 모두 남긴다. 같은 줄의 두 보고는 각 작업의 관찰로 남고 보고서는 합치지 않는다.
+[엔진 중복](#엔진-중복) 절차대로 규칙 팩 v1의 fixture에 기존 분석기를 CODEYE 선택으로 실행해 같은 줄 보고를 쟀다. 모든 규칙에 다른 도구가 보고하지 않는 변형이 있어 규칙을 모두 남긴다. 같은 줄의 두 보고는 각 작업의 관찰로 남고 보고서는 합치지 않는다.
 
 | 기존 분석기(선택) | 같은 줄에서 함께 보고 | Opengrep만 보고한 변형 | 기존 분석기만 보고(음성 fixture) |
 |---|---|---|---|
@@ -2896,8 +3467,9 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 | clang-tidy(`bugprone-command-processor`, cert-env33-c와 같은 검사) | `system`·`popen` 2줄 | `execl("/bin/sh", …, "-c", 입력)` | 상수·숫자 명령의 `system` 2줄 |
 | cppcheck | 없음 | 전부 | 없음 |
 
-- Java 측정은 fixture가 참조하는 서블릿·Spring API의 최소 stub으로 컴파일해 SpotBugs를 실행했다(저장소에 두지 않음). Rust clippy 선택(6개 lint)에는 이 구성을 보는 lint가 없어 실행하지 않았다.
-- 측정은 이 fixture의 구성에 한정된다. 규칙을 바꾸면 다시 잰다. 이 표는 v1 fixture로 쟀고 v2에서 더한 줄로는 다시 재지 않았다. C 명령 fixture는 v2에서 바뀌지 않아 clang-tidy 행은 그대로 맞다.
+- Java 측정은 fixture가 참조하는 서블릿·Spring API의 최소 stub으로 컴파일해 SpotBugs를 실행했다(저장소에 두지 않음).
+- Rust clippy 선택(6개 lint)에는 이 구성을 보는 lint가 없다.
+- 측정은 이 fixture의 구성에 한정된다. C 명령 fixture는 v1과 v2가 같다.
 
 ### Opengrep 규칙 측정
 
@@ -2906,7 +3478,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - 이 팩이 믿을 만하게 찾는 것은 한 파일 안에서 요청 입력이 규칙이 아는 위험 호출에 닿는 흐름이다. 한 파일짜리 벤치마크 사례(Juliet Java의 한 파일 변형)에서 명령·SQL·HTML 재현율은 0.95이고 오탐은 0건이었다.
 - 찾지 못하는 것은 파일을 건너는 모든 흐름(Juliet Java 여러 파일 변형 540건을 모두 놓침)과 [출발점 표](#opengrep-패턴taint-팩)에 적은 것 밖의 프레임워크 입력이다.
 - 실제 애플리케이션 27개에서는 실제 흐름을 하나도 찾지 못했고, 오탐이거나 설계상 무해한 진단 10건(오탐 9, 무해 1)을 냈다.
-- 그래서 이 팩은 진단마다 [분류](REVIEW.md#도구-진단-분류)가 필요한 선택형 깊이 분석기다. 결과가 없다는 것은 보안 검사 범위의 근거가 아니다. 기본 심각도도 이에 맞춰 낮췄다([기본 심각도](#기본-심각도)).
+- 그래서 이 팩은 진단마다 [분류](REVIEW.md#도구-진단-분류)가 필요한 선택형 깊이 분석기다. 결과가 없다는 것은 보안 검사 범위의 근거가 아니다. 기본 심각도도 이에 맞춰 낮다([기본 심각도](#기본-심각도)).
 - 보고서에서 이 팩의 결과는 기본 목록이 아니라 참고(`noisy_rule`, "오탐이 잦은 규칙")에 놓인다([A192](DECISIONS.md)). 진단·관찰·심각도는 그대로이고 같은 구역의 참고에서 펼쳐 볼 수 있다. 테스트·예제 코드의 결과는 `test_or_example_code`다.
 
 모델 호출 없이 규칙 팩 그대로(`TestRealOpengrepMeasureDirectory`, TC-306) 레이블 벤치마크와 공개 웹 애플리케이션을 실행해 쟀다. Opengrep 2.0.0, Linux x86-64. 제3자 소스는 저장소에 넣지 않았고 아래는 집계와 공개 프로젝트 이름뿐이다.
@@ -2926,7 +3498,13 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 보고 전용 자료로 규칙을 고치지는 않았지만, 그렇지 않았다고 보일 방법이 없다. 그래서 **아래 OWASP 두 벤치마크와 Juliet C/C++의 홀수 부분, 처음 정한 보고 전용 애플리케이션은 모두 개발 숫자로 센다.**
 
-규칙을 마지막으로 고친 뒤 처음 보는 자료를 따로 정해 최종 보고 전용으로 썼다. 레이블 집합인 Juliet Java 1.3과 애플리케이션 아홉 개(아래 표의 "새 보고 전용")다. 이 자료를 본 뒤에는 규칙을 고치지 않았다. 처음에는 h2o를 더해 열 개였지만, h2o를 처음 실행한 뒤 C 규칙의 `recvfrom` 수정(아래 Juliet C/C++)이 있었다. fixture에서 찾은 수정이고 고친 뒤 다시 실행한 h2o 결과도 같았지만, 그 실행 뒤에 규칙이 바뀌었으므로 h2o는 개발 숫자로 센다. Juliet Java는 Java 규칙만 쓰므로 이 수정과 관계없다. Python·C/C++용으로 보지 않은 레이블 집합은 따로 찾지 않았다. Juliet C/C++의 다른 출발점(환경변수, 파일, 콘솔)은 규칙의 요청 입력 출발점이 아니다.
+규칙을 마지막으로 고친 뒤 처음 보는 자료를 따로 정해 최종 보고 전용으로 썼다.
+
+- 레이블 집합인 Juliet Java 1.3과 애플리케이션 아홉 개(아래 표의 "새 보고 전용")다. 이 자료를 본 뒤에는 규칙을 고치지 않았다.
+- h2o는 개발 숫자로 센다. h2o를 처음 실행한 뒤 C 규칙의 `recvfrom` 수정(아래 Juliet C/C++)이 있었기 때문이다. fixture에서 찾은 수정이고 고친 뒤 다시 실행한 h2o 결과도 같다.
+- Juliet Java는 Java 규칙만 쓰므로 이 수정과 관계없다.
+- Python·C/C++용 보고 전용 레이블 집합은 없다.
+- Juliet C/C++의 다른 출발점(환경변수, 파일, 콘솔)은 규칙의 요청 입력 출발점이 아니다.
 
 **레이블 벤치마크.** 사례는 그 범주의 규칙이 시험 파일 안에서 결과를 냈으면 검출이다. 범주는 규칙이 다루는 것만 셌다.
 
@@ -3041,32 +3619,32 @@ Juliet은 함수 단위로 셌다(`bad` 함수의 결과는 TP, `good` 함수의
 
 - v2 진단은 모두 10건이고 실제 흐름은 없다. 개발 3건은 무해 1, 오탐 2다. 처음 정한 보고 전용(개발로 셈) 5건은 모두 오탐이다. h2o는 0건이다.
 - 새 보고 전용 애플리케이션 아홉 개(Python 2, Java 2, JS/TS 2, Go 2, Rust 1)의 진단은 2건(netbox)이고 둘 다 오탐이다. 실제 흐름은 0건이다.
-- 소유자 프로젝트 여섯 개를 모델 없이 다시 실행해 쟀다(2026-12-19, Opengrep 2.0.0). 여섯 가운데 둘에서 Opengrep 진단이 있었고 기본 목록에 10건이 있었다(Go 경로 7, Go SQL 1, Go SSRF 1, JS SSRF 1). 판정자 AI 하나가 출처를 모른 채 행마다 코드와 대조해 10건 모두 코드와 어긋난다고 봤다. 고정한 `data:` URL, `?` 자리표시자만 조립한 묶인 쿼리 매개변수, 고정한 API 호스트, 엄격한 패턴으로 먼저 검사한 이름, 요청이 아니라 git 출력·검증한 설정·디렉터리 훑기에서 온 경로였다. 같은 실행의 다른 기본 목록 39건에는 어긋난다고 본 것이 없었다. 그래서 실제 코드에서 이 팩의 기본 목록 결과는 20건 중 맞은 것이 0건이다. 사람이 판정을 확인하지 않았다([평가 결과](EVALUATION-RESULTS.md#도구-분석만-다시-잰-결과2026-12-19)). 이 측정으로 결과를 기본 목록에서 참고로 옮겼다([A192](DECISIONS.md)).
+- 소유자 프로젝트에서 잰 기본 목록 결과의 판정은 [평가 결과](EVALUATION-RESULTS.md)의 "도구 분석만 다시 잰 결과"에 있다. 이 측정으로 결과를 기본 목록에서 참고로 옮겼다([A192](DECISIONS.md)).
 - 애플리케이션 27개에서 실제 결함을 하나도 찾지 못했다. 그래서 애플리케이션 측정은 오탐을 보여 줄 뿐이고 재현율의 근거가 아니다. 진단이 없는 애플리케이션에 흐름이 없다는 뜻도 아니다.
 - 언어·규칙별 v2 진단:
   - Python 경로 3, Python HTML 2.
   - JS/TS SQL 3, JS/TS SSRF 1.
   - Java SSRF 1.
   - Go·Rust·C 0.
-- `clang-tidy cert-env33-c`(`bugprone-command-processor`의 별칭, LLVM 23.1.5)는 C 명령 fixture에서 쟀다([엔진 중복](#엔진-중복-1) 표의 clang-tidy 행). 양성의 `system`·`popen`을 찾고 `execl("/bin/sh", "-c", 입력)`은 놓쳤다. 상수·숫자 명령의 `system` 두 줄도 보고했다. Juliet·애플리케이션에서는 재지 않았다.
+- `clang-tidy cert-env33-c`(`bugprone-command-processor`의 별칭, LLVM 23.1.5)는 C 명령 fixture에서 쟀다([엔진 중복](#엔진-중복-1) 표의 clang-tidy 행). 양성의 `system`·`popen`을 찾고 `execl("/bin/sh", "-c", 입력)`은 놓쳤다. 상수·숫자 명령의 `system` 두 줄도 보고했다.
 
 **측정의 한계.** 아래는 v2 규칙이 다루지 않는다. 이 구성에서 결과가 없는 것은 결함이 없다는 뜻이 아니다.
 
 - 파일 사이 흐름: 다른 파일의 출발점·래퍼·헬퍼(JdbcTemplate), 프레임워크가 주입하는 값.
 - 매크로로 감싼 위험 호출(Juliet `fopen`·`system`), 포인터·참조·union·함수 포인터·전역·Java 클래스 필드를 거친 값, 상수 조건, 목록·맵 원소의 구분, Python 문자열 slice.
-- 디코드한 본문은 통째로 오염된다. DRF serializer의 `validated_data`, 요청 본문으로 만든 모델 객체, Go에서 구조체로 디코드한 변수의 모든 필드가 출발점으로 이어진다(확인함). 숫자형 필드나 serializer 검증은 정리로 보지 않으므로 과하게 보고할 수 있다.
+- 디코드한 본문은 통째로 오염된다. DRF serializer의 `validated_data`, 요청 본문으로 만든 모델 객체, Go에서 구조체로 디코드한 변수의 모든 필드가 출발점으로 이어진다. 숫자형 필드나 serializer 검증은 정리로 보지 않으므로 과하게 보고할 수 있다.
 - NestJS 매개변수 데코레이터(`@Query()`, `@Body()`, `@Param()`): Opengrep 2.0.0이 javascript 언어에서 이 패턴을 해석하지 못해 출발점에 없다.
 - socket.io는 `socket.on` 처리 함수의 인자만 본다. 다른 이름의 소켓 객체나 미들웨어는 보지 않는다.
 - 위험 호출 밖의 동작: 새 프로세스의 환경변수(`exec(cmd, env)`), 실행 시점에 고른 셸, 존재·메타데이터 검사만 하는 경로 사용. Java `response.sendError(…)`의 HTML 메시지도 위험 호출로 보지 않는다.
-- 정리: 허용 목록·정규식·리터럴 비교 같은 검증 분기는 정리로 보지 않는다. 경로 규칙의 포함 검사(`startsWith`·`HasPrefix` 등)는 검사한 문자열이 경로인지 보지 않는다. 질의 문자열 토큰의 `token.startsWith("id=")` 뒤의 값도 안전하다고 본다(Juliet Java 44건). Go의 `strings.HasPrefix` 검사는 부작용 정리로 보아 검사 뒤에는 어느 분기에서도 값을 안전하다고 본다. 거부 분기(`if !HasPrefix { 사용; return }`) 안의 사용도 보고하지 않는다(확인함). Python escape·Rust 경로 결합 정리는 함수 이름(`escape_html`, `safe_path_join` 등)으로 인정하므로 이름만 같은 다른 함수도 정리로 본다.
+- 정리: 허용 목록·정규식·리터럴 비교 같은 검증 분기는 정리로 보지 않는다. 경로 규칙의 포함 검사(`startsWith`·`HasPrefix` 등)는 검사한 문자열이 경로인지 보지 않는다. 질의 문자열 토큰의 `token.startsWith("id=")` 뒤의 값도 안전하다고 본다(Juliet Java 44건). Go의 `strings.HasPrefix` 검사는 부작용 정리로 보아 검사 뒤에는 어느 분기에서도 값을 안전하다고 본다. 거부 분기(`if !HasPrefix { 사용; return }`) 안의 사용도 보고하지 않는다. Python escape·Rust 경로 결합 정리는 함수 이름(`escape_html`, `safe_path_join` 등)으로 인정하므로 이름만 같은 다른 함수도 정리로 본다.
 - 파일 내용: Python에서 파일에서 읽은 값(`open(…).read()`)은 경로 규칙 밖에서는 정리된 값으로 본다. 업로드 파일을 읽어 곧바로 쓰는 흐름은 놓친다.
 
 ### Opengrep 설치
 
 Opengrep은 [opengrep/opengrep](https://github.com/opengrep/opengrep)의 LGPL-2.1 프로그램이다([LICENSE](https://github.com/opengrep/opengrep/blob/main/LICENSE)). CODEYE는 바이너리를 저장소에 넣거나 내려받지 않는다. 운영자가 설치한다.
 
-1. [릴리스 v2.0.0](https://github.com/opengrep/opengrep/releases/tag/v2.0.0)에서 플랫폼 파일을 받는다. Linux x86-64는 `opengrep_linux_x86`이다(시험한 파일 SHA-256 `37e93f4da5fd04a18c5c1febbdd12f7e98dfccd4d0c9cf2593bcb25eeb462da0`). 같은 릴리스의 `.sig`·`.cert`로 서명을 확인할 수 있다(CODEYE 시험에서는 확인하지 않았다).
+1. [릴리스 v2.0.0](https://github.com/opengrep/opengrep/releases/tag/v2.0.0)에서 플랫폼 파일을 받는다. Linux x86-64는 `opengrep_linux_x86`이다(시험한 파일 SHA-256 `37e93f4da5fd04a18c5c1febbdd12f7e98dfccd4d0c9cf2593bcb25eeb462da0`). 같은 릴리스의 `.sig`·`.cert`로 서명을 확인할 수 있다.
 2. 이름을 `opengrep`으로 바꿔 `~/.local/share/codeye-tools/bin/`에 두고 실행 권한을 준다. 다른 위치면 `agent.tools.opengrep`(에이전트 플래그 `--opengrep`)에 절대 경로를 적는다.
 3. `codeye tools`에서 `opengrep`이 `found`, 버전 2.0.0, `version_tested=true`인지 확인한다. `codeye doctor`도 같은 검사를 한다.
 
-설치하지 않으면 지원 언어 소스가 있는 분석에서 작업이 계획되고 `unsupported`/`tool_not_configured`로 끝나고 분석 공백에 보인다. 실제 실행은 Linux x86-64에서만 확인했다. macOS·Windows 릴리스 파일은 시험하지 않았다.
+설치하지 않으면 지원 언어 소스가 있는 분석에서 작업이 계획되고 `unsupported`/`tool_not_configured`로 끝나고 분석 공백에 보인다. 시험한 플랫폼은 Linux x86-64다.
