@@ -253,6 +253,8 @@ class RefusedBeforeSpendingTests(FrontCase):
         foreign = [dict(TOOLS[0], name="bash")]
         cases = {
             "foreign tool": (first_request(tools=TOOLS + foreign), {}, "tool_not_allowed"),
+            # The self-served front admits a session's finding submission; this front does not.
+            "session submission": (first_request(tools=TOOLS + [dict(TOOLS[0], name="codeye_submit_finding")]), {}, "tool_not_allowed"),
             "server tool": (first_request(tools=[{"type": "web_search_20260209", "name": "web_search"}]), {}, "tool_not_allowed"),
             "forced tool": (first_request(tool_choice={"type": "any"}), {}, "tool_choice_not_allowed"),
             "sampling field": (first_request(temperature=0), {}, "unsupported_field"),
