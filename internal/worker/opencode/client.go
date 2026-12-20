@@ -1174,12 +1174,13 @@ const (
 // is the cap stop whatever error follows: 2.x then asks the provider to go
 // on, and a refused or failed continuation (a budget relay refuses it, for
 // one) is not the call's own failure. For a session message (session) a
-// capped step left empty (emptyCappedStep) does not count: collectText
-// reads on past it, so an error after it is reported as it is when the
-// process exits 0, with the same reason, detail and hold (A196).
+// capped step left empty (emptyCappedStep) does not hide a later error:
+// collectText reads on past it, so the error is reported as it is when the
+// process exits 0, with the same reason, detail and hold (A196). With no
+// error event after it the run is still the cap stop.
 func providerFailure(stdout []byte, session bool) string {
 	var text strings.Builder
-	var tool bool
+	var tool, skipped bool
 	for line := range bytes.Lines(stdout) {
 		if session {
 			ev := stepEventOf(line)
@@ -1195,6 +1196,7 @@ func providerFailure(stdout []byte, session bool) string {
 		}
 		if cappedStep(line) {
 			if session && emptyCappedStep(text.String(), tool) {
+				skipped = true
 				continue
 			}
 			return LimOutputCapReached
@@ -1202,6 +1204,9 @@ func providerFailure(stdout []byte, session bool) string {
 		if reason := errorEventReason(line); reason != "" {
 			return reason
 		}
+	}
+	if skipped {
+		return LimOutputCapReached
 	}
 	return "model_unavailable"
 }

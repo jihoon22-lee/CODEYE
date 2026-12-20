@@ -318,16 +318,24 @@ func TestEmptyCappedStepIsSkipped(t *testing.T) {
 }
 
 // TC-1612: a provider error after an empty capped step is that provider
-// failure, with the same reason, detail and hold whether the process exits
-// 0 or 1: the empty step does not turn the failure into a cap stop. After a
-// capped step with text the error stays the cap stop, as on exit 0.
+// failure, with the same reason, detail and hold record (a strike for the
+// rate limit, the attempt's hold for the typed authentication failure)
+// whether the process exits 0 or 1: the empty step does not turn the
+// failure into a cap stop. After a capped step with text the error stays the
+// cap stop, as on exit 0, and an exit 1 with no error event after an empty
+// capped step is the cap stop too.
 func TestProviderErrorAfterEmptyCappedStep(t *testing.T) {
 	errLine := func(kind string, status int) string {
 		return `{"type":"error","sessionID":"ses_s","error":{"type":"` + kind + `","status":` + strconv.Itoa(status) + `}}` + "\n"
 	}
 	cfg := keyConfig(t)
 	cfg.Roles = map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}
-	send := func(t *testing.T, lines []string, exit int) (Reply, bool) {
+	type hold struct {
+		Reason, Error   string
+		Status          int
+		Strike, Attempt bool
+	}
+	send := func(t *testing.T, lines []string, exit int) (Reply, *hold) {
 		t.Helper()
 		scratch := t.TempDir()
 		runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
@@ -338,36 +346,46 @@ func TestProviderErrorAfterEmptyCappedStep(t *testing.T) {
 			return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(strings.Join(lines, ""))}}
 		})
 		got := stepSession(t, cfg, scratch, SessionRoleRecheck, runner).Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
-		_, held := heldReason(scratch, cfg.Model, time.Now())
-		return got, held
+		h, ok := readHeld(scratch, cfg.Model)
+		if !ok {
+			return got, nil
+		}
+		return got, &hold{h.Reason, h.Error, h.Status, h.Strike, h.Until == 0}
 	}
 	for _, tc := range []struct {
 		name   string
 		kind   string
 		status int
 		reason string
+		held   hold
 	}{
-		{"rate limit", "provider.rate-limit", 429, "model_rate_limited"},
-		{"auth", "provider.auth", 401, ReasonAuthFailed},
+		{"rate limit", "provider.rate-limit", 429, "model_rate_limited", hold{"model_rate_limited", "provider.rate-limit", 429, true, false}},
+		{"auth", "provider.auth", 401, ReasonAuthFailed, hold{ReasonAuthFailed, "provider.auth", 401, false, true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := slices.Concat(capLines(false), []string{errLine(tc.kind, tc.status)})
 			zero, zeroHeld := send(t, lines, 0)
 			one, oneHeld := send(t, lines, 1)
-			if zero.Reason != tc.reason || zero.Provider == nil || zero.Provider.Status != tc.status || zero.OutputCapReached {
-				t.Fatalf("exit 0: %+v provider %+v", zero, zero.Provider)
+			if zero.Reason != tc.reason || zero.Provider == nil || zero.Provider.Status != tc.status || zero.OutputCapReached || zeroHeld == nil || *zeroHeld != tc.held {
+				t.Fatalf("exit 0: %+v provider %+v held %+v", zero, zero.Provider, zeroHeld)
 			}
-			if one.Reason != zero.Reason || one.Provider == nil || *one.Provider != *zero.Provider || one.OutputCapReached || one.CapStopped() || oneHeld != zeroHeld {
-				t.Fatalf("exit 1: %+v provider %+v held %v, exit 0 held %v", one, one.Provider, oneHeld, zeroHeld)
+			if one.Reason != zero.Reason || one.Provider == nil || *one.Provider != *zero.Provider || one.OutputCapReached || one.CapStopped() || oneHeld == nil || *oneHeld != *zeroHeld {
+				t.Fatalf("exit 1: %+v provider %+v held %+v", one, one.Provider, oneHeld)
 			}
 			// After a capped step with text the error is the cap stop.
 			cut := slices.Concat(cappedText("부분"), []string{errLine(tc.kind, tc.status)})
 			for _, exit := range []int{0, 1} {
-				if got, held := send(t, cut, exit); got.Reason != ReasonStepOutputCap || got.Provider != nil || held {
+				if got, held := send(t, cut, exit); got.Reason != ReasonStepOutputCap || got.Provider != nil || held != nil {
 					t.Fatalf("capped text, exit %d: %+v provider %+v held %v", exit, got, got.Provider, held)
 				}
 			}
 		})
+	}
+	// Exit 1 with no error event after an empty capped step: the cap stop.
+	for _, lines := range [][]string{capLines(false), slices.Concat(capLines(false), answerLines("답")[:2])} {
+		if got, held := send(t, lines, 1); got.Reason != ReasonStepOutputCap || !got.CapStopped() || got.Provider != nil || held != nil {
+			t.Fatalf("exit 1 without an error: %+v held %+v", got, held)
+		}
 	}
 }
 
