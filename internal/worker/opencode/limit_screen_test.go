@@ -337,3 +337,98 @@ func TestCutStreamIsScreenedToItsLastLine(t *testing.T) {
 		t.Fatalf("attempt cancelled: %+v", got)
 	}
 }
+
+// TC-1634: an exploring call the tool budget cut (past its grace) ends
+// policy_blocked when its stream requested bash, and with the budget's own
+// reason when it did not.
+func TestBudgetCutCallIsScreened(t *testing.T) {
+	dir := t.TempDir()
+	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: dir + "/opencode", Model: "openai/gpt-6.2-sol", CredentialFile: cred, Timeout: time.Minute, Explore: true,
+		ExploreBudget: explore.Budget{ToolCalls: 1, Grace: 1}}
+	for _, tc := range []struct {
+		name   string
+		stdout string
+		reason string
+	}{
+		{"platform tools only", stepEvents(toolStep("codeye_read_source", 5)), ReasonExplorationBudget},
+		{"bash among them", stepEvents(toolStep("codeye_read_source", 5), toolStep("bash", 5)), "policy_blocked"},
+	} {
+		run := runnerFunc(func(ctx context.Context, s executor.Spec) executor.Result {
+			if len(s.Args) == 1 {
+				return successful(Version + "\n")
+			}
+			for range 4 {
+				if toolCall(s.OpenCodeTools, "codeye_read_source", map[string]any{"path": "a.go", "start_line": 1, "end_line": 1}) != nil {
+					break
+				}
+			}
+			<-ctx.Done()
+			return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed, Process: stopped,
+				Stdout: executor.Stream{Data: []byte(tc.stdout)}}
+		})
+		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`), Explore: nopSource{}}
+		if reply := cfg.Review(t.Context(), run, q); reply.Reason != tc.reason || reply.Provider != nil || reply.Cleanup != executor.CleanupConfirmed {
+			t.Fatalf("%s: %+v", tc.name, reply)
+		}
+	}
+}
+
+// TC-1633: a call the failing-provider watch ended (530 notices in a row)
+// ends policy_blocked when its stream requested a tool before them, with
+// no provider detail and no hold; without the request it keeps the
+// provider failure, its detail and its hold.
+func TestProviderWatchCutCallIsScreened(t *testing.T) {
+	bash := `{"type":"tool_use","sessionID":"session","part":{"type":"tool_use","sessionID":"session","messageID":"msg","tool":"bash"}}` + "\n"
+	notices := []string{retryLine(2, "provider.internal", 530, 120*time.Second), retryLineAt(3, "provider.internal", 530, 45*time.Second, 120*time.Second)}
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"notices only", slices.Concat([]string{stepStartLine()}, notices), "model_unavailable"},
+		{"bash, then the notices", slices.Concat([]string{stepStartLine(), bash}, notices), "policy_blocked"},
+	} {
+		scratch := t.TempDir()
+		reply := localConfig(t, 10*time.Minute).Review(t.Context(), &streamingRunner{lines: tc.lines}, probeRequest(t, scratch))
+		_, held := heldReason(scratch, "opencode/fixture", time.Now())
+		if reply.Reason != tc.want || reply.Cleanup != executor.CleanupConfirmed {
+			t.Fatalf("%s: %+v", tc.name, reply)
+		}
+		if tc.want == "policy_blocked" {
+			if reply.Provider != nil || held {
+				t.Fatalf("%s: provider %+v held %v", tc.name, reply.Provider, held)
+			}
+			continue
+		}
+		if reply.Provider == nil || *reply.Provider != (ProviderFailure{Status: 530, Error: "provider.internal"}) || !held {
+			t.Fatalf("%s: provider %+v held %v", tc.name, reply.Provider, held)
+		}
+	}
+}
+
+// TC-1634: a direct-reading call that exited 0 without ever listing the
+// platform's tools keeps exploration_unavailable even when its stream
+// requested bash or a permission: the tool server was not reached, a
+// platform-side cause (A197).
+func TestUnlistedToolsKeepTheirReason(t *testing.T) {
+	dir := t.TempDir()
+	cred := writeCredential(t, dir, `{"schema_version":"0.1","provider":"openai","api_key":"sk-one","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
+	cfg := Config{Executable: dir + "/opencode", Model: "openai/gpt-6.2-sol", CredentialFile: cred, Timeout: time.Minute, Explore: true}
+	perm := `{"type":"permission","sessionID":"session","part":{"type":"permission","sessionID":"session","messageID":"msga"}}` + "\n"
+	for name, stdout := range map[string]string{
+		"bash":       stepEvents(toolStep("bash", 5), answerStep("{}")),
+		"permission": perm + stepEvents(answerStep("{}")),
+	} {
+		run := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if len(s.Args) == 1 {
+				return successful(Version + "\n")
+			}
+			return successful(stdout)
+		})
+		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`), Explore: nopSource{}}
+		if reply := cfg.Review(t.Context(), run, q); reply.Reason != ReasonExplorationUnavailable {
+			t.Fatalf("%s: %+v", name, reply)
+		}
+	}
+}
