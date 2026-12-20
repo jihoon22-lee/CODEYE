@@ -43,17 +43,21 @@ func TestPostgresProgramOwnGroup(t *testing.T) {
 	if pgid != pid || pgid == syscall.Getpgrp() {
 		t.Errorf("the program's group is %d (its pid %d, the test's group %d)", pgid, pid, syscall.Getpgrp())
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for alive(grandchild) && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
+	gone := false
+	for deadline := time.Now().Add(5 * time.Second); !gone && time.Now().Before(deadline); {
+		if gone = !alive(grandchild); !gone {
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
-	if alive(grandchild) {
+	if !gone {
 		_ = syscall.Kill(grandchild, syscall.SIGKILL)
 		t.Error("the grandchild outlived the context")
 	}
 }
 
-// alive: pid exists and is not a zombie.
+// alive: pid exists and has not exited. A killed process is a zombie (Z)
+// until it is reaped and passes through the dead state (X, x) while the
+// kernel releases it, so a second look right after a zombie can find X.
 func alive(pid int) bool {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
@@ -61,5 +65,8 @@ func alive(pid int) bool {
 	}
 	s := string(raw)
 	i := strings.LastIndexByte(s, ')')
-	return i < 0 || len(s) < i+3 || s[i+2] != 'Z'
+	if i < 0 || len(s) < i+3 {
+		return true
+	}
+	return s[i+2] != 'Z' && s[i+2] != 'X' && s[i+2] != 'x'
 }
