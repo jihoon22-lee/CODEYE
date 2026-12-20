@@ -138,7 +138,7 @@ export const ko = {
     sendSource: '소스를 모델에 보냄',
     sendSourceHelp: '설정한 검토 모델이 이 프로젝트의 소스를 읽습니다. 끄면 정적 분석만 합니다.',
     runBuildScripts: '저장소의 빌드 스크립트 실행',
-    runBuildScriptsHelp: '빌드 스크립트·cargo check처럼 저장소의 코드를 실행하는 분석기를 돌립니다. 내 폴더는 기본으로 켜고, Git 저장소는 기본으로 끕니다.',
+    runBuildScriptsHelp: '빌드 스크립트·cargo check처럼 저장소의 코드를 실행하는 분석기를 돌립니다.',
     withTests: '기존 테스트 포함',
     withTestsHelp: '저장소 코드 실행을 허용하면 작업 사본에서 지원되는 기존 테스트를 실행합니다.',
     fetchDependencies: '의존성 받기',
@@ -363,6 +363,9 @@ export const ko = {
   },
   projectManage: {
     title: '설정',
+    analysisTitle: '분석 선택',
+    analysisNext: '바꾼 선택은 다음 분석부터 적용합니다.',
+    analysisSaving: '저장 중…',
     repositorySettingsTitle: '저장소 설정 파일(.codeye.yml)',
     repositorySettingsExplain: '저장소 루트의 .codeye.yml로 경로를 빼거나 범위를 좁히고 분석기 규칙을 끌 수 있습니다. 이 파일은 자기 분석을 좁히기만 하며 권한·모델·예산·실행 명령은 바꾸지 못하고, 비밀정보 검사는 끌 수 없습니다. 보고서의 "저장소 설정" 절이 적용한 내용과 받아들이지 않은 항목을 보여 줍니다.',
     repositorySettingsWhat: '이 파일이 바꿀 수 있는 것',
