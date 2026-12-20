@@ -618,11 +618,18 @@ func stoppedAtLimit(ctx context.Context, r executor.Result) bool {
 	case executor.StatusTimedOut:
 		return true
 	case executor.StatusCancelled:
-		cause := context.Cause(ctx)
-		return errors.Is(cause, errReviewDeadline) || errors.Is(cause, errStepLimit) || errors.Is(cause, explore.ErrBudgetExceeded) ||
-			errors.Is(cause, errProviderFailing)
+		return limitCause(ctx)
 	}
 	return false
+}
+
+// limitCause reports whether the call's context ended at a limit the call
+// applies: its own deadline, the step limit, the tool budget or the watch
+// of a provider that keeps failing.
+func limitCause(ctx context.Context) bool {
+	cause := context.Cause(ctx)
+	return errors.Is(cause, errReviewDeadline) || errors.Is(cause, errStepLimit) || errors.Is(cause, explore.ErrBudgetExceeded) ||
+		errors.Is(cause, errProviderFailing)
 }
 
 func outcome(r executor.Result) string {
@@ -982,6 +989,9 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		reply.Exploration.Turns, reply.Usage = stepsSeen(run.Stdout.Data, len(log.Calls))
 		if !log.Listed && run.Status == executor.StatusExited && run.Cleanup == executor.CleanupConfirmed && outcome(run) == "" {
 			reply.Cleanup, reply.Reason = run.Cleanup, ReasonExplorationUnavailable
+			if foreignRequest(run.Stdout.Data, true) {
+				reply.Reason = "policy_blocked"
+			}
 			return
 		}
 	}
@@ -991,6 +1001,17 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		// failed: the stage fails the task as one whose input it could not
 		// build.
 		reply.Reason = ReasonExplorationSourceFailed
+		return
+	}
+	if reply.Reason != "" && reply.Reason != "recovery_required" && (run.Status != executor.StatusCancelled || limitCause(ctx)) &&
+		foreignRequest(run.Stdout.Data, tools != nil) {
+		// However the process ended (a limit the call applies, the
+		// provider's output cap, an exit other than 0, a cut output), a
+		// stream that requested a tool outside the platform's ends as it
+		// does after a clean exit (A197): a limit does not give the same
+		// stream a better outcome. An error event before the request keeps
+		// the provider failure; the attempt's own cancellation stays.
+		reply.Reason = "policy_blocked"
 		return
 	}
 	if reply.Reason != "" && reply.Reason != "recovery_required" && errors.Is(context.Cause(ctx), explore.ErrBudgetExceeded) {
@@ -1177,7 +1198,9 @@ const (
 // capped step left empty (emptyCappedStep) does not hide a later error:
 // collectText reads on past it, so the error is reported as it is when the
 // process exits 0, with the same reason, detail and hold (A196). With no
-// error event after it the run is still the cap stop.
+// error event after it the run is still the cap stop. A run whose stream
+// requested a tool outside the platform's before any error event never
+// gets here: call ends it policy_blocked first (A197).
 func providerFailure(stdout []byte, session bool) string {
 	var text strings.Builder
 	var tool, skipped bool
@@ -1310,6 +1333,53 @@ const outputLimitError = "output-limit"
 // streams after it; a retry that never succeeds ends with an error event.
 const retryEvent = "retry"
 
+// foreignRequest reports whether the event stream requests what a model
+// call may not: a permission, or a tool other than the platform's codeye_*
+// tools (any tool when the call served none, tools false). The events are
+// read in order and an error event ends the reading: whichever of the two
+// comes first decides, as when the readers below meet them. Lines that do
+// not parse are skipped, so a stream a kill cut mid-line is read up to its
+// last complete event. The rule is the readers' own (collect,
+// collectSteps, collectText); this applies it to a stream they did not
+// read to its end: one whose process ended at a limit or other than with
+// exit 0, or one they left at a step the output cap cut (A197).
+func foreignRequest(raw []byte, tools bool) bool {
+	for line := range bytes.Lines(raw) {
+		var event struct {
+			Type string `json:"type"`
+			Part struct {
+				Tool string `json:"tool"`
+			} `json:"part"`
+		}
+		if json.Unmarshal(line, &event) != nil {
+			continue
+		}
+		switch event.Type {
+		case "permission":
+			return true
+		case "tool_use":
+			if !tools || !strings.HasPrefix(event.Part.Tool, executor.ToolServer+"_") {
+				return true
+			}
+		case "error":
+			return false
+		}
+	}
+	return false
+}
+
+// limitStop is the reason of a reply whose reading stopped at a limit
+// before the stream's end: policy_blocked when the stream requests a tool
+// outside the platform's or a permission (foreignRequest), reason
+// otherwise. The reading had met no such request and no error event
+// before it stopped, so screening the whole stream screens the rest.
+func limitStop(raw []byte, tools bool, reason string) string {
+	if foreignRequest(raw, tools) {
+		return "policy_blocked"
+	}
+	return reason
+}
+
 // collect returns the answer, the usage the step reported, the codes of what
 // the reading recovered (recover.go) and the reason the call failed.
 func collect(raw []byte, proof string) (json.RawMessage, *Usage, []string, string) {
@@ -1360,14 +1430,14 @@ func collect(raw []byte, proof string) (json.RawMessage, *Usage, []string, strin
 		switch event.Type {
 		case "text":
 			if buf.Len()+len(event.Part.Text) > maxOutput {
-				return nil, nil, nil, "model_output_incomplete"
+				return nil, nil, nil, limitStop(raw, false, "model_output_incomplete")
 			}
 			buf.WriteString(event.Part.Text)
 		case "reasoning":
 			// OpenCode can emit private reasoning separately from the final text.
 		case "step_finish":
 			if event.Part.Reason != "stop" {
-				return nil, nil, nil, finishIncomplete(event.Part.Reason)
+				return nil, nil, nil, limitStop(raw, false, finishIncomplete(event.Part.Reason))
 			}
 			finish, usage = true, event.Part.Tokens
 		default:
@@ -1478,7 +1548,7 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, []string, 
 		switch event.Type {
 		case "text":
 			if buf.Len()+len(event.Part.Text) > maxOutput {
-				return nil, nil, nil, turns, "model_output_incomplete"
+				return nil, nil, nil, turns, limitStop(raw, true, "model_output_incomplete")
 			}
 			buf.WriteString(event.Part.Text)
 		case "reasoning", "tool_use":
@@ -1497,7 +1567,7 @@ func collectSteps(raw []byte, proof string) (json.RawMessage, *Usage, []string, 
 				done = true
 			case "tool-calls":
 			default:
-				return nil, nil, nil, turns, finishIncomplete(event.Part.Reason)
+				return nil, nil, nil, turns, limitStop(raw, true, finishIncomplete(event.Part.Reason))
 			}
 		default:
 			return nil, nil, nil, turns, "model_output_invalid"
