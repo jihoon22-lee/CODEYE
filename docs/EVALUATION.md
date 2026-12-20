@@ -478,7 +478,10 @@ python3 scripts/quality_eval.py run --condition review --corpus project-defects 
   - 모델의 서술에서 나온 상태.
   - 정리를 확인하지 못한 세션·호출.
   - 실행 뒤 남은 파일.
-  - 회귀 파일럿은 이 수를 기록으로 센다. 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로, 상태는 기록의 `outcome`·`review_state`로, 정리는 `recovery_required`로 본다.
+  - 이 수는 회귀 파일럿이 결과 디렉터리에 남긴 검토 기록으로 센다. 파일럿은 사례마다 보고서가 참조한 세션 기록(`<사례>/review.session.*.json`)과 다시 확인 기록(`<사례>/review.recheck.*.json`)을 남긴다.
+    - 반박은 `recheck` 기록의 `refuted` 실행에 `valid` 인용이 있는지로 본다.
+    - 상태는 기록의 `outcome`·`review_state`로 본다.
+    - 정리는 `recovery_required`로 본다.
 - **사례별 보고.** 수정 전 사례의 결함마다 세션이 제출했는지, 다시 따져 보기가 한 번이라도 반박했는지를 사례 라벨과 대조해 적는다. 수정 후 사례와 `caller-closes`는 남은 "문제 의심"과 반박된 것을 적는다. 합계 하나로 줄이지 않는다.
   - 세션 제출은 `review.session.dNN` 기록의 후보로, 다시 따져 보기는 `review.recheck.rNNN` 기록으로 본다([후보 다시 확인](REVIEW.md#후보-다시-확인)).
 - **기록.** 결과는 조정자가 [평가 결과](EVALUATION-RESULTS.md)에 적는다. 이 실행은 지침 판의 회귀 확인이다. 목표의 두 수는 [로드맵](ROADMAP.md#목표와-새-검토-경로)의 여섯 프로젝트 측정으로 잰다.
