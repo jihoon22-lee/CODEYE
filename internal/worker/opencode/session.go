@@ -150,7 +150,9 @@ func (s *Session) ID() string {
 
 // Send sends m and waits for its answer (Reply.Text) or its failure. A
 // message whose process was stopped by its time limit or by the provider
-// leaves the session open for a follow-up; a message whose cleanup was not
+// leaves the session open for a follow-up; one that requested a tool
+// outside the platform's ends policy_blocked however it ended (A197),
+// which the stages never follow up. A message whose cleanup was not
 // confirmed, or that ran without the session being named, ends it
 // (ReasonSessionLost for every later message).
 func (s *Session) Send(ctx context.Context, m Message) Reply {
@@ -239,8 +241,9 @@ func sessionOf(raw []byte) string {
 // tool calls is followed by the next, and the text of the step that ends
 // with stop is the answer. Only the platform's codeye_* tools may appear,
 // and only in a message sent with tools (tools); any other tool use or a
-// permission request is policy_blocked. Usage is summed
-// over the steps.
+// permission request is policy_blocked, also after a step the output cap
+// cut (limitStop). A message whose process did not exit cleanly is
+// screened the same way by call (A197). Usage is summed over the steps.
 //
 // A step the provider stopped at its output cap (finish reason length)
 // that carried no tool call and no text beyond one closed leading reasoning
@@ -300,7 +303,7 @@ func collectText(raw []byte, tools bool) (text string, usage *Usage, turns int, 
 		switch event.Type {
 		case "text":
 			if buf.Len()+len(event.Part.Text) > maxOutput {
-				return "", nil, turns, session, "model_output_incomplete", capped
+				return "", nil, turns, session, limitStop(raw, tools, "model_output_incomplete"), capped
 			}
 			buf.WriteString(event.Part.Text)
 		case "reasoning":
@@ -324,13 +327,14 @@ func collectText(raw []byte, tools bool) (text string, usage *Usage, turns int, 
 			case "length":
 				if !emptyCappedStep(buf.String(), stepTool) {
 					// Its text or tool call was cut: what follows may be a
-					// fragment of it.
-					return "", usage, turns, session, LimOutputCapReached, capped
+					// fragment of it. A later request outside the platform's
+					// tools still decides (A197).
+					return "", usage, turns, session, limitStop(raw, tools, LimOutputCapReached), capped
 				}
 				capped++
 				lastCapped = true
 			default:
-				return "", usage, turns, session, finishIncomplete(event.Part.Reason), capped
+				return "", usage, turns, session, limitStop(raw, tools, finishIncomplete(event.Part.Reason)), capped
 			}
 		default:
 			return "", nil, turns, session, invalidAnswer, capped
