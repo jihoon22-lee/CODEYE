@@ -319,11 +319,13 @@ func TestEmptyCappedStepIsSkipped(t *testing.T) {
 
 // TC-1612: a provider error after an empty capped step is that provider
 // failure, with the same reason, detail and hold record (a strike for the
-// rate limit, the attempt's hold for the typed authentication failure)
+// rate limit and a 5xx outage, the attempt's hold for the typed
+// authentication failure)
 // whether the process exits 0 or 1: the empty step does not turn the
 // failure into a cap stop. After a capped step with text the error stays the
 // cap stop, as on exit 0, and an exit 1 with no error event after an empty
-// capped step is the cap stop too.
+// capped step is the cap stop too, and so is OpenCode's own output-limit
+// error, with or without an empty capped step before it.
 func TestProviderErrorAfterEmptyCappedStep(t *testing.T) {
 	errLine := func(kind string, status int) string {
 		return `{"type":"error","sessionID":"ses_s","error":{"type":"` + kind + `","status":` + strconv.Itoa(status) + `}}` + "\n"
@@ -361,6 +363,9 @@ func TestProviderErrorAfterEmptyCappedStep(t *testing.T) {
 	}{
 		{"rate limit", "provider.rate-limit", 429, "model_rate_limited", hold{"model_rate_limited", "provider.rate-limit", 429, true, false}},
 		{"auth", "provider.auth", 401, ReasonAuthFailed, hold{ReasonAuthFailed, "provider.auth", 401, false, true}},
+		// A 5xx outage: the outage rule reads the status from the call
+		// records, and a first 5xx of the attempt is a strike (strikeWorthy).
+		{"outage", "provider.internal", 503, "model_unavailable", hold{"model_unavailable", "provider.internal", 503, true, false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := slices.Concat(capLines(false), []string{errLine(tc.kind, tc.status)})
@@ -380,6 +385,17 @@ func TestProviderErrorAfterEmptyCappedStep(t *testing.T) {
 				}
 			}
 		})
+	}
+	// OpenCode's own output-limit error, after an empty capped step or with
+	// no capped step before it: the cap stop, no provider failure, no hold.
+	limit := `{"type":"error","sessionID":"ses_s","error":{"type":"` + outputLimitError + `","message":"Response still truncated"}}` + "\n"
+	for name, lines := range map[string][]string{
+		"empty capped step, then output-limit": slices.Concat(capLines(false), []string{limit}),
+		"output-limit alone":                   slices.Concat([]string{sessionLine("step_start", nil)}, []string{limit}),
+	} {
+		if got, held := send(t, lines, 1); got.Reason != ReasonStepOutputCap || !got.CapStopped() || got.Provider != nil || held != nil {
+			t.Fatalf("%s: %+v provider %+v held %+v", name, got, got.Provider, held)
+		}
 	}
 	// Exit 1 with no error event after an empty capped step: the cap stop.
 	for _, lines := range [][]string{capLines(false), slices.Concat(capLines(false), answerLines("답")[:2])} {
