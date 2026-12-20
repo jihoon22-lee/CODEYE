@@ -377,7 +377,7 @@
     "model_name_invalid": "모델 이름이 PROVIDER/MODEL 형식이 아니거나 키처럼 보임 (설정 오류)",
     "model_not_configured": "모델이 설정되지 않아 AI 검토를 하지 않음 (미실행)",
     "model_not_found": "모델 공급자에 그 모델이 없음. agent.model.name을 확인함",
-    "model_output_cap_reached": "모델 답이 출력 상한에 닿아 잘림. 역할의 output_tokens를 올리거나 effort를 낮춤",
+    "model_output_cap_reached": "모델 출력이 출력 상한에 닿음. 역할의 output_tokens를 올리거나 effort를 낮춤",
     "model_output_incomplete": "모델 답이 중간에 잘림",
     "model_rate_limited": "모델 공급자의 사용량 제한에 걸림",
     "model_review_not_offered": "관리자가 다른 사용자의 AI 검토를 허용하지 않음 (정책 제외)",

@@ -1021,7 +1021,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 			return
 		}
 		if reply.Reason == "model_unavailable" && run.Cleanup == executor.CleanupConfirmed {
-			reply.Reason = providerFailure(run.Stdout.Data)
+			reply.Reason = providerFailure(run.Stdout.Data, st != nil)
 			reply.Provider = errorFailure(run.Stdout.Data, reply.Reason)
 			reply.providerRepeated = watch.repeated()
 		}
@@ -1173,10 +1173,30 @@ const (
 // A run whose step already ended at the output cap (finish reason length)
 // is the cap stop whatever error follows: 2.x then asks the provider to go
 // on, and a refused or failed continuation (a budget relay refuses it, for
-// one) is not the call's own failure.
-func providerFailure(stdout []byte) string {
+// one) is not the call's own failure. For a session message (session) a
+// capped step left empty (emptyCappedStep) does not count: collectText
+// reads on past it, so an error after it is reported as it is when the
+// process exits 0, with the same reason, detail and hold (A196).
+func providerFailure(stdout []byte, session bool) string {
+	var text strings.Builder
+	var tool bool
 	for line := range bytes.Lines(stdout) {
+		if session {
+			ev := stepEventOf(line)
+			switch ev.Type {
+			case "step_start":
+				text.Reset()
+				tool = false
+			case "text":
+				text.WriteString(ev.Part.Text)
+			case "tool_use":
+				tool = true
+			}
+		}
 		if cappedStep(line) {
+			if session && emptyCappedStep(text.String(), tool) {
+				continue
+			}
 			return LimOutputCapReached
 		}
 		if reason := errorEventReason(line); reason != "" {
@@ -1184,6 +1204,22 @@ func providerFailure(stdout []byte) string {
 		}
 	}
 	return "model_unavailable"
+}
+
+// stepEvent is what providerFailure reads of a session message's step
+// events: the type, and the text of a text event.
+type stepEvent struct {
+	Type string `json:"type"`
+	Part struct {
+		Text string `json:"text"`
+	} `json:"part"`
+}
+
+func stepEventOf(line []byte) (ev stepEvent) {
+	if json.Unmarshal(line, &ev) != nil {
+		return stepEvent{}
+	}
+	return ev
 }
 
 // errorFailure is the provider failure of the run's first error event when

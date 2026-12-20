@@ -200,8 +200,18 @@ func TestCapStopForAnEarlierController(t *testing.T) {
 // only) and then finished normally is an answered message: a recheck run
 // takes it with no further try, a review session with no restart, the call
 // is recorded with its normal outcome and no cap, and the record still names
-// the cap (model_output_cap_reached).
+// the cap (model_output_cap_reached). This holds for every controller,
+// with or without session_cap_stops on the job: the flag only decides how a
+// message that ends at the cap is recorded.
 func TestEmptyCapStepsKeepTheAnswer(t *testing.T) {
+	for _, reads := range []bool{true, false} {
+		t.Run(map[bool]string{true: "session_cap_stops", false: "earlier controller"}[reads], func(t *testing.T) {
+			emptyCapStepsKeepTheAnswer(t, reads)
+		})
+	}
+}
+
+func emptyCapStepsKeepTheAnswer(t *testing.T, reads bool) {
 	wentOn := func(r opencode.Reply) opencode.Reply {
 		r.CappedSteps = 1
 		r.Usage = &opencode.Usage{Input: 100, Output: 2020}
@@ -211,7 +221,7 @@ func TestEmptyCapStepsKeepTheAnswer(t *testing.T) {
 		return wentOn(askQuestions(tool, m))
 	}
 	t.Run("recheck", func(t *testing.T) {
-		j, run := capRecheckSetup(t, true, slices.Concat([][]sessionStep{{askAfterCap}, {readsGateway, concludes(stands)}},
+		j, run := capRecheckSetup(t, reads, slices.Concat([][]sessionStep{{askAfterCap}, {readsGateway, concludes(stands)}},
 			[][]sessionStep{{askQuestions}, {readsGateway, concludes(stands)}}))
 		if r := run("r001"); r.Status != domain.TaskSucceeded {
 			t.Fatalf("%+v", r)
@@ -231,7 +241,7 @@ func TestEmptyCapStepsKeepTheAnswer(t *testing.T) {
 	})
 	t.Run("session", func(t *testing.T) {
 		j := modulesJob(t, nil)
-		j.SessionCapStops = true
+		j.SessionCapStops = reads
 		readsThenAnswers := func(tool func(string, any) string, _ opencode.Message) opencode.Reply {
 			tool(explore.ToolRead, map[string]any{"path": "gateway.go", "start_line": 1, "end_line": 20})
 			tool(explore.ToolSubmit, submit("Forward retries once too often", 10, 14))

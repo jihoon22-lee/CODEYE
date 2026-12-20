@@ -243,11 +243,12 @@ func sessionOf(raw []byte) string {
 // over the steps.
 //
 // A step the provider stopped at its output cap (finish reason length)
-// that carried no answer text (after its leading reasoning block) and no
-// tool call is an empty capped step: OpenCode asks the provider to go on,
-// and the message reads on as if the step were not there (A196). capped
-// counts those steps. A capped step that carried text or a tool call, and
-// a message whose last step is capped, end with LimOutputCapReached.
+// that carried no tool call and no text beyond one closed leading reasoning
+// block is an empty capped step (emptyCappedStep): OpenCode asks the
+// provider to go on, and the message reads on as if the step were not there
+// (A196). capped counts those steps. A capped step that carried text, an
+// unclosed reasoning block or a tool call, and a message whose last step is
+// capped, end with LimOutputCapReached.
 func collectText(raw []byte, tools bool) (text string, usage *Usage, turns int, session, reason string, capped int) {
 	var buf bytes.Buffer
 	var message string
@@ -321,7 +322,7 @@ func collectText(raw []byte, tools bool) (text string, usage *Usage, turns int, 
 				done = true
 			case "tool-calls":
 			case "length":
-				if stepTool || strings.TrimSpace(stripReasoning(buf.String())) != "" {
+				if !emptyCappedStep(buf.String(), stepTool) {
 					// Its text or tool call was cut: what follows may be a
 					// fragment of it.
 					return "", usage, turns, session, LimOutputCapReached, capped

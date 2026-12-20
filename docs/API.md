@@ -290,6 +290,7 @@
   - 보고서의 `coverage.review_calls[].output_cap`도 이 결과에서 허용된다.
   - 노드는 controller가 작업에 `session_cap_stops: true`를 실을 때만 이렇게 쓴다.
   - 표지가 없으면 그 메시지를 `model_output_incomplete`로 적고 셋째 시도를 하지 않는다.
+  - 빈 상한 단계 뒤 보통으로 끝난 메시지는 표지와 상관없이 받은 호출(`accepted`, `output_cap` 없음)이고 기록의 제한에 `model_output_cap_reached`가 붙는다.
 - Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
   - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다.

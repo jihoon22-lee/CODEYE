@@ -927,7 +927,7 @@ AI 검토에 사용할 OpenCode를 연결한다.
 
 - 봉인 비교에서 이 기능들은 기본 동작보다 낫다고 보이지 않아 기본값이 꺼짐이다. [결정 A121](DECISIONS.md) · [직접 읽기와 effort의 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교) · [네 스위치의 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)
 - `xhigh`·`max`를 Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 주면, `output_tokens`를 정하지 않은 역할의 호출은 출력 상한 64,000과 제한시간 1,200초를 쓴다. 32,000 상한에서 잰 결과는 [평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)에 있다.
-- 출력 상한에서 잘린 호출은 보고서 한계 "출력 상한에 닿아 잘림"으로 나온다.
+- 출력이 출력 상한에 닿은 호출은 보고서 한계 "출력 상한에 닿음"으로 나온다. 답이 잘린 호출은 호출 결과(`model_output_incomplete`, `model_step_output_cap`)도 그렇게 말한다. 생각만 하다 상한에 닿은 단계 뒤 이어 쓰기가 답한 세션 메시지는 받은 호출이고 이 한계만 붙는다.
   - 호출이 상한을 선언했으면 호출 줄에 "출력 상한 N 소진"도 보인다.
   - 그 역할의 `output_tokens`를 올리거나 effort를 낮춘다.
   - 직접 정한 `output_tokens`가 64,000보다 작으면 `codeye model probe`가 알린다.

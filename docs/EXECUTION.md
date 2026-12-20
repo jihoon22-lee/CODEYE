@@ -519,7 +519,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`(`handler_error`)로 낮춘다.
   - 예외는 하나다. handler가 자기 호출이 한도로 직접 끝낸 프로세스를 결과에 프로세스 식별자(PID와 시작 시각)로 적고(`TaskResult.StoppedAtLimit`) 결과 판단에 넣은 경우다. 그 실행이 `cancelled`나 `timed_out`이고, 정리가 확인됐고, stdout이 잘리거나 불완전하지 않으면 성공의 근거로 받는다. 결과 manifest의 그 실행에는 `stopped_at_limit: true`가 붙고, manifest 검증도 이 표시가 있는 실행만 성공한 작업에 허용한다.
   - controller가 작업에 `limit_stops: true`를 실을 때만 이 예외를 쓴다. 이 표지가 없는 이전 controller는 표시가 있는 manifest를 거절하므로, 그때 워커는 handler가 적은 것을 무시한다.
-  - 같은 방식으로 작업의 `session_cap_stops: true`는 워커가 handler의 작업(`analysis.Job.SessionCapStops`)에 그대로 넘긴다. 검토 handler는 그때만 출력 상한에서 멈춘 세션 메시지를 `model_step_output_cap`으로 기록한다. 출력 상한에서 멈춘 OpenCode 프로세스는 스스로 끝나므로(`exited`) 이 예외와 상관없이 성공의 근거가 된다. [결정 A196](DECISIONS.md)
+  - 같은 방식으로 작업의 `session_cap_stops: true`는 워커가 handler의 작업(`analysis.Job.SessionCapStops`)에 그대로 넘긴다. 검토 handler는 그때만 출력 상한에서 멈춘 세션 메시지를 `model_step_output_cap`으로 기록한다. 빈 상한 단계 뒤 받은 메시지와 단계 제한 표시의 규칙은 표지와 상관없다. 출력 상한에서 멈춘 OpenCode 프로세스는 스스로 끝나므로(`exited`) 이 예외와 상관없이 성공의 근거가 된다. [결정 A196](DECISIONS.md)
   - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](DECISIONS.md)
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).
 

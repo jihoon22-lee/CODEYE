@@ -215,3 +215,28 @@ func stripReasoning(text string) string {
 	}
 	return text
 }
+
+// emptyCappedStep reports whether a step the provider stopped at its output
+// cap left nothing to continue: no tool call, and text that is blank or one
+// closed leading reasoning block with only whitespace after it. A step whose
+// reasoning block the cap left open is not empty: OpenCode's continuation
+// goes on inside that block, so the next step's text may be the rest of the
+// reasoning with no opening tag (A196).
+func emptyCappedStep(text string, tool bool) bool {
+	if tool {
+		return false
+	}
+	rest := strings.TrimLeftFunc(text, unicode.IsSpace)
+	if rest == "" {
+		return true
+	}
+	for _, tag := range reasoningTags {
+		body, ok := strings.CutPrefix(rest, tag[0])
+		if !ok {
+			continue
+		}
+		_, after, closed := strings.Cut(body, tag[1])
+		return closed && strings.TrimSpace(after) == ""
+	}
+	return false
+}

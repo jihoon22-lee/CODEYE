@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -201,7 +202,11 @@ func TestSessionCapStopHasItsOwnReason(t *testing.T) {
 
 // TC-1613: a session-role call the provider stopped at its output cap
 // neither strikes toward the step-limit hold nor clears the strikes before
-// it; the hold and its count are otherwise as before.
+// it; the hold and its count are otherwise as before. The client keeps the
+// strikes before the review stage reads session_cap_stops, so this holds
+// for every controller: a cap stop that an earlier controller's job records
+// as model_output_incomplete leaves the strikes too, the exit 0 way (last
+// step capped) and the exit 1 way (OpenCode's output-limit error).
 func TestCapStopLeavesTheStepStrikes(t *testing.T) {
 	cfg := keyConfig(t)
 	scratch := t.TempDir()
@@ -214,6 +219,16 @@ func TestCapStopLeavesTheStepStrikes(t *testing.T) {
 		if got.Reason != ReasonStepOutputCap || !got.StepDone || got.StepEarlier {
 			t.Fatalf("%+v", got)
 		}
+	}
+	limitError := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+		if reflect.DeepEqual(s.Args, []string{"--version"}) {
+			return successful("opencode v2.4.5\n")
+		}
+		code := 1
+		return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(strings.Join(capLines(true), ""))}}
+	})
+	if got := stepSession(t, cfg, scratch, SessionRoleRecheck, limitError).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second}); got.Reason != ReasonStepOutputCap || !got.CapStopped() {
+		t.Fatalf("output-limit error: %+v", got)
 	}
 	if n := countStrikes(scratch, stepBase(cfg.Model)); n != stepStrikes-1 {
 		t.Fatalf("%d strikes after cap stops, want %d", n, stepStrikes-1)
@@ -240,16 +255,19 @@ func cappedText(text string) []string {
 		sessionLine("step_finish", map[string]any{"reason": "length", "tokens": map[string]int{"input": 50, "output": 2000}})}
 }
 
-// TC-1619: a capped step that carried no answer text (a reasoning block
-// only counts as none) and no tool call does not end the message: when a
+// TC-1619: a capped step that carried no answer text (a closed reasoning
+// block only counts as none) and no tool call does not end the message: when a
 // later step finishes normally the message keeps the outcome and text of
 // the steps after it, counts the empty capped steps, sums the usage of every
 // step and clears the step strikes as any finished message does. A capped
-// step with text or a tool call, and a message whose last step is capped,
-// still end at the cap.
+// step with text, an unclosed reasoning block or a tool call, and a message
+// whose last step is capped, still end at the cap: after an unclosed block
+// the continuation goes on inside it, and its text is no answer.
 func TestEmptyCappedStepIsSkipped(t *testing.T) {
 	empty := capLines(false)
-	thinkOnly := cappedText("[THINK]끝나지 않는 생각")
+	thinkOnly := cappedText("[THINK]닫힌 생각[/THINK]\n")
+	thinkOpen := cappedText("[THINK]생각 중")
+	thinkTail := answerLines("생각 계속[/THINK]\n결론: refuted")
 	toolStep := []string{sessionLine("step_start", nil), sessionLine("tool_use", map[string]any{"tool": "codeye_read_source"}),
 		sessionLine("step_finish", map[string]any{"reason": "tool-calls", "tokens": map[string]int{"input": 9, "output": 1}})}
 	cappedTool := []string{sessionLine("step_start", nil), sessionLine("tool_use", map[string]any{"tool": "codeye_read_source"}),
@@ -264,7 +282,10 @@ func TestEmptyCappedStepIsSkipped(t *testing.T) {
 		capped int
 	}{
 		{"empty, then answered", join(empty, answerLines("답")), false, "답", "", 1},
-		{"reasoning only, then answered", join(thinkOnly, answerLines("답")), false, "답", "", 1},
+		{"closed reasoning only, then answered", join(thinkOnly, answerLines("답")), false, "답", "", 1},
+		{"unclosed reasoning, then its tail", join(thinkOpen, thinkTail), false, "", LimOutputCapReached, 0},
+		{"unclosed reasoning, then answered", join(thinkOpen, answerLines("답")), false, "", LimOutputCapReached, 0},
+		{"closed reasoning and text", join(cappedText("<think>생각</think> 부분"), answerLines("답")), false, "", LimOutputCapReached, 0},
 		{"two empty, then answered", join(empty, empty, answerLines("답")), false, "답", "", 2},
 		{"empty, then tool calls and an answer", join(empty, toolStep, answerLines("답")), true, "답", "", 1},
 		{"empty, then an empty answer", join(empty, answerLines("[THINK]x")), false, "", ReasonAnswerEmpty, 1},
@@ -293,5 +314,80 @@ func TestEmptyCappedStepIsSkipped(t *testing.T) {
 	}
 	if n := countStrikes(scratch, stepBase(cfg.Model)); n != 0 {
 		t.Fatalf("%d strikes after an answered message", n)
+	}
+}
+
+// TC-1612: a provider error after an empty capped step is that provider
+// failure, with the same reason, detail and hold whether the process exits
+// 0 or 1: the empty step does not turn the failure into a cap stop. After a
+// capped step with text the error stays the cap stop, as on exit 0.
+func TestProviderErrorAfterEmptyCappedStep(t *testing.T) {
+	errLine := func(kind string, status int) string {
+		return `{"type":"error","sessionID":"ses_s","error":{"type":"` + kind + `","status":` + strconv.Itoa(status) + `}}` + "\n"
+	}
+	cfg := keyConfig(t)
+	cfg.Roles = map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}
+	send := func(t *testing.T, lines []string, exit int) (Reply, bool) {
+		t.Helper()
+		scratch := t.TempDir()
+		runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				return successful("opencode v2.4.5\n")
+			}
+			code := exit
+			return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(strings.Join(lines, ""))}}
+		})
+		got := stepSession(t, cfg, scratch, SessionRoleRecheck, runner).Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
+		_, held := heldReason(scratch, cfg.Model, time.Now())
+		return got, held
+	}
+	for _, tc := range []struct {
+		name   string
+		kind   string
+		status int
+		reason string
+	}{
+		{"rate limit", "provider.rate-limit", 429, "model_rate_limited"},
+		{"auth", "provider.auth", 401, ReasonAuthFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := slices.Concat(capLines(false), []string{errLine(tc.kind, tc.status)})
+			zero, zeroHeld := send(t, lines, 0)
+			one, oneHeld := send(t, lines, 1)
+			if zero.Reason != tc.reason || zero.Provider == nil || zero.Provider.Status != tc.status || zero.OutputCapReached {
+				t.Fatalf("exit 0: %+v provider %+v", zero, zero.Provider)
+			}
+			if one.Reason != zero.Reason || one.Provider == nil || *one.Provider != *zero.Provider || one.OutputCapReached || one.CapStopped() || oneHeld != zeroHeld {
+				t.Fatalf("exit 1: %+v provider %+v held %v, exit 0 held %v", one, one.Provider, oneHeld, zeroHeld)
+			}
+			// After a capped step with text the error is the cap stop.
+			cut := slices.Concat(cappedText("부분"), []string{errLine(tc.kind, tc.status)})
+			for _, exit := range []int{0, 1} {
+				if got, held := send(t, cut, exit); got.Reason != ReasonStepOutputCap || got.Provider != nil || held {
+					t.Fatalf("capped text, exit %d: %+v provider %+v held %v", exit, got, got.Provider, held)
+				}
+			}
+		})
+	}
+}
+
+// TC-1612: a tool call outside the platform's tools or a permission request
+// next to an empty capped step ends the message policy_blocked, before or
+// after the capped step.
+func TestForeignToolAroundCappedStep(t *testing.T) {
+	bash := []string{sessionLine("step_start", nil), sessionLine("tool_use", map[string]any{"tool": "bash"}),
+		sessionLine("step_finish", map[string]any{"reason": "tool-calls", "tokens": map[string]int{"input": 9, "output": 1}})}
+	join := func(parts ...[]string) []byte { return []byte(strings.Join(slices.Concat(parts...), "")) }
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+	}{
+		{"empty capped step, then bash", join(capLines(false), bash, answerLines("답"))},
+		{"bash, then empty capped step", join(bash, capLines(false), answerLines("답"))},
+		{"empty capped step, then a permission request", join(capLines(false), []string{sessionLine("permission", nil)}, answerLines("답"))},
+	} {
+		if _, _, _, _, reason, _ := collectText(tc.raw, true); reason != "policy_blocked" {
+			t.Errorf("%s: %q", tc.name, reason)
+		}
 	}
 }

@@ -60,6 +60,15 @@ func freshGitAllowed(ctx context.Context, host string) bool {
 	return !offline || github.HostAllowed(host, true, hosts)
 }
 
+// claimedJob is the job a claim hands out for candidate c of project
+// projectID before the offer, source and pin are added: the reserved
+// resources and every record shape this controller reads (the job's flags).
+func claimedJob(c *candidate, projectID string) nodeproto.Job {
+	return nodeproto.Job{Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
+		Resources:             nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes},
+		SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: projectID, RepositorySettings: true, ToolSettings: true, ToolOptions: true, LimitStops: true, SessionCapStops: true}
+}
+
 type candidate struct {
 	runID, projectID, actorID string
 	createdAt                 time.Time
@@ -586,9 +595,7 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 	resp := &nodeproto.ClaimResponse{
 		Lease: nodeproto.Lease{RunID: r.ID, AttemptID: a.ID, WorkerID: worker, LeaseEpoch: a.Epoch, ExpiresAt: a.ExpiresAt.UTC(),
 			ProjectRevision: r.ProjectRevision, SnapshotID: r.SnapshotID, RunVersion: r.Version},
-		Job: nodeproto.Job{Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
-			Resources:             nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes},
-			SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: r.ProjectID, RepositorySettings: true, ToolSettings: true, ToolOptions: true, LimitStops: true, SessionCapStops: true},
+		Job: claimedJob(&c, r.ProjectID),
 	}
 	// The service’s analysis offer follows the requesting web account.
 	offer, err := analysisOffer(ctx, tx, r.ActorID)
