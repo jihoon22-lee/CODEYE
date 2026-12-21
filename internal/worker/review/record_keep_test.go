@@ -79,6 +79,21 @@ func TestRecheckRefutationOnLineZero(t *testing.T) {
 	}
 }
 
+// TC-1640: a refutation whose only citation names a line too long to read
+// (it would wrap to the served line 5) is not a refutation.
+func TestRecheckRefutationOnWrappedLine(t *testing.T) {
+	text := "결론: refuted\n근거:\n- gateway.go:18446744073709551621 에서 이미 막는다."
+	_, j, run := recheckSetup(t, [][]sessionStep{oneSession("Forward retries once too often", "medium")},
+		[][]sessionStep{{askQuestions}, {readsGateway, concludes(text)}, {askQuestions}, {readsGateway, concludes(stands)}})
+	if r := run("r001"); r.Status != domain.TaskSucceeded {
+		t.Fatalf("%+v", r)
+	}
+	k := readRecheck(t, j, "r001").Recheck
+	if one := k.Runs[0]; k.Outcome != record.RecheckInconclusive || one.Outcome != record.RunUndetermined || one.Failure != record.RecheckCitationInvalid || len(one.Citations) != 0 {
+		t.Fatalf("%+v", k)
+	}
+}
+
 // TC-1640: a question numbered 0, and one whose digits are too many for a
 // number (here they would wrap to 2), are withheld: the record keeps the
 // questions as they were numbered and counts every question line.
@@ -156,6 +171,54 @@ func TestRecheckReducedForCitations(t *testing.T) {
 	k = readRecheck(t, j, "r001").Recheck
 	if k.Outcome != record.RecheckInconclusive || k.Runs[1].Outcome != record.RunUndetermined || slices.ContainsFunc(k.Runs, func(r record.RecheckRun) bool { return len(r.Citations) != 0 }) {
 		t.Fatalf("%+v", k)
+	}
+
+	// A refused question or reason text is taken out of every run; the
+	// outcome stays.
+	twoStand := [][]sessionStep{{askQuestions}, {readsGateway, concludes(stands)}, {askQuestions}, {readsGateway, concludes(stands)}}
+	for _, tc := range []struct {
+		name, code string
+		change     func(*record.RecheckRun)
+		left       func(record.RecheckRun) bool
+	}{
+		{"question", record.LimRecordPartQuestion, func(r *record.RecheckRun) { r.Questions[0].Number = 0 },
+			func(r record.RecheckRun) bool { return len(r.Questions) == 0 && r.QuestionCount == 2 }},
+		{"reason text", record.LimRecordPartText, func(r *record.RecheckRun) { r.ReasonText = "   " },
+			func(r record.RecheckRun) bool { return r.ReasonText == "" }},
+	} {
+		s, j := stage(t, twoStand)
+		first := true
+		s.beforeWrite = func(r *record.Record) {
+			if first {
+				first = false
+				tc.change(&r.Recheck.Runs[0])
+			}
+		}
+		r := s.recheckTask("r001")
+		onlyCodes(t, r)
+		if r.Status != domain.TaskSucceeded || !slices.Contains(r.Limitations, record.LimRecordReduced) || !slices.Equal(countParts(r.Limitations), []string{tc.code}) {
+			t.Fatalf("%s: %+v", tc.name, r)
+		}
+		k := readRecheck(t, j, "r001").Recheck
+		if k.Outcome != record.RecheckSupported || !tc.left(k.Runs[0]) || !tc.left(k.Runs[1]) {
+			t.Fatalf("%s: %+v", tc.name, k)
+		}
+	}
+
+	// A reduced record refused again: an answered slot fails with
+	// review_record_invalid and the part, and no record is written.
+	s, j = stage(t, [][]sessionStep{{askQuestions}, {readsGateway, concludes(refutes)}})
+	s.beforeWrite = func(r *record.Record) {
+		if runs := r.Recheck.Runs; len(runs[0].Citations) > 0 {
+			runs[0].Citations[0].StartLine = 0
+		} else {
+			runs[0].Questions[0].Number = 0
+		}
+	}
+	r = s.recheckTask("r001")
+	onlyCodes(t, r)
+	if r.Status != domain.TaskFailed || r.Reason != "review_record_invalid" || !slices.Equal(r.Limitations, []string{record.LimRecordPartQuestion}) || len(r.Artifacts) != 0 {
+		t.Fatalf("refused again: %+v", r)
 	}
 }
 

@@ -217,8 +217,10 @@ type RecheckCitation struct {
 // steps the run sent, in order.
 // QuestionCount is the question lines of the question call's last answer;
 // Questions those of them the record keeps (screened, bounded).
-// CitationsWithheld counts citations not kept (a path the record cannot
-// hold, past MaxRecheckCitations). Tools summarise the run's session.
+// CitationsWithheld counts citations not kept: one CheckRecheckCitation
+// refuses (a path the record cannot hold, a line below 1), one past
+// MaxRecheckCitations, and every citation of a record written again without
+// its citations (LimRecordReduced). Tools summarise the run's session.
 type RecheckRun struct {
 	Run               int               `json:"run"`
 	Outcome           string            `json:"outcome"`

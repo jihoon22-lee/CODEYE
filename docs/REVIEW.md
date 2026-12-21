@@ -3155,7 +3155,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     - 실행 1의 반박으로 실행 2를 건너뛴 slot은 건너뛴 것이 아니게 되고 `not_rechecked`(`recheck_run_failed`)로 실패한다. 기록은 남는다.
   - 질문이나 근거 글 때문이면 모든 실행의 질문이나 근거 글을 빼고 다시 쓴다. 둘 다 없어도 되는 항목이다.
   - 다시 쓴 기록은 제한 `review_record_reduced`와 걸린 부분의 코드를 단다.
-  - 그래도 받지 않거나 다른 부분이 걸리면 작업은 `review_record_invalid`로 실패한다. 이미 실패한 작업은 자기 이유를 지키고 이 코드를 제한으로 단다.
+  - 그래도 받지 않거나 다른 부분이 걸리면 작업은 `review_record_invalid`로 실패한다. 첫 쓰기에서 답한 slot이면 다시 정한 결과와 관계없이 그렇다. 첫 쓰기에서 이미 실패한 작업은 자기 이유를 지키고 이 코드를 제한으로 단다.
   - 걸린 부분은 코드 하나로 남는다: `review_record_part_citation`(인용과 인용 근거), `review_record_part_question`(질문), `review_record_part_text`(근거 글), `review_record_part_candidate`(세션 발견·후보, 발췌 경로 후보·검증), `review_record_part_call`(호출과 도구 호출), `review_record_part_other`(그 밖). 검증 메시지는 작업 결과에 싣지 않는다. 세션 기록과 발췌 경로 기록도 같은 코드를 남긴다.
 - **보고서.** 생성기 40부터 후보의 발견에 결과·실행 수·반박 근거 줄·질문을 싣고 `code_review.recheck`가 결과별로 센다. `supported`만 문제 의심으로 기본 목록에 있다([직접 검토](REPORT.md#직접-검토)).
 

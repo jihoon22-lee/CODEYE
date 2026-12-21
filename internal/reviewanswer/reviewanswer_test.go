@@ -131,7 +131,7 @@ func TestNumberDoesNotWrap(t *testing.T) {
 	if c := Citations("a.go:18446744073709551621-18446744073709551622"); len(c) != 1 || c[0].Start != -1 || c[0].End != -1 {
 		t.Fatalf("citation %+v", c)
 	}
-	if it := SplitItems("1. first a.go:3\n18446744073709551618. wrapped\n2. second").Items; len(it) != 2 || it[1].Number != 2 {
+	if it := SplitItems("1. first a.go:3\n18446744073709551618. wrapped\n2. second").Items; len(it) != 2 || it[1].FirstLine != "2. second" {
 		t.Fatalf("items %+v", it)
 	}
 }

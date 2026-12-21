@@ -775,6 +775,10 @@ func (s *roleStage) sessionCall(r opencode.Reply, role, step string, run, sent i
 // code of the part that refused it; the validator's message never leaves.
 func (s *roleStage) endRecheck(outcome, reason string) analysis.TaskResult {
 	res, err := s.writeRecheck(outcome, reason)
+	// A refusal fails the task as the first write's outcome had it: an
+	// answered slot whose reduced record is refused too fails with
+	// review_record_invalid, not with the reduced outcome's reason.
+	answered := res.Status == domain.TaskSucceeded
 	if err != nil && !errors.As(err, new(recordWriteError)) {
 		part := record.BlockedPart(err)
 		if o, r, ok := s.reduceRecheck(part, outcome, reason); ok {
@@ -789,7 +793,7 @@ func (s *roleStage) endRecheck(outcome, reason string) analysis.TaskResult {
 		res.Limitations = addLim(res.Limitations, "review_record_invalid")
 	case errors.As(err, new(recordWriteError)):
 		return result(domain.TaskFailed, "review_record_failed")
-	case res.Status != domain.TaskSucceeded:
+	case !answered:
 		res.Limitations = addLim(res.Limitations, "review_record_invalid", record.PartLimitation(record.BlockedPart(err)))
 	default:
 		res = result(domain.TaskFailed, "review_record_invalid")
