@@ -680,12 +680,12 @@ func Validate(r Record, want Expect) error {
 		return err
 	}
 	if err := checkExploration(r, catalog); err != nil {
-		return err
+		return inPart(PartCall, err)
 	}
 	if err := checkOptions(r); err != nil {
 		return err
 	}
-	return checkCalls(r)
+	return inPart(PartCall, checkCalls(r))
 }
 
 // analyzerSource marks the interpret stage's upstream rule in stageSources.
@@ -985,6 +985,26 @@ func checkStageContent(r Record, catalog map[string]Excerpt, observations map[st
 			return invalid("instruction note")
 		}
 	}
+	if err := checkCandidates(r, catalog, observations, b); err != nil {
+		return inPart(PartCandidate, err)
+	}
+	for _, l := range r.Limits {
+		if !ProseText(l.Statement, b.text) || len(l.ObservationIDs) == 0 || len(l.ObservationIDs) > 4 {
+			return invalid("interpretation limit")
+		}
+		for i, id := range l.ObservationIDs {
+			if _, ok := observations[id]; !ok || slices.Contains(l.ObservationIDs[:i], id) {
+				return invalid("interpretation limit observation")
+			}
+		}
+	}
+	return nil
+}
+
+// checkCandidates checks an excerpt-path record's candidates and, on a
+// verify record, their verifications.
+func checkCandidates(r Record, catalog map[string]Excerpt, observations map[string]ObservationRef, b bounds) error {
+	failed := r.Outcome == OutcomeFailed
 	counts := map[string]int{}
 	for _, c := range r.Candidates {
 		counts[c.Origin]++
@@ -1053,16 +1073,6 @@ func checkStageContent(r Record, catalog map[string]Excerpt, observations map[st
 		notSent := len(NotShippedSet(r.Verifications))
 		if (failed && reviewed != 0) || (!failed && len(r.Candidates) > 0 && reviewed == 0 && notSent != len(r.Candidates)) {
 			return invalid("verification outcomes do not match stage")
-		}
-	}
-	for _, l := range r.Limits {
-		if !ProseText(l.Statement, b.text) || len(l.ObservationIDs) == 0 || len(l.ObservationIDs) > 4 {
-			return invalid("interpretation limit")
-		}
-		for i, id := range l.ObservationIDs {
-			if _, ok := observations[id]; !ok || slices.Contains(l.ObservationIDs[:i], id) {
-				return invalid("interpretation limit observation")
-			}
 		}
 	}
 	return nil
