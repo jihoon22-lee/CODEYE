@@ -486,7 +486,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 
 ### 정적 분석 결과 다시 확인
 
-생성기 41부터 직접 경로가 [정적 분석 행을 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)한 실행의 보고서는 그 결과로 행의 자리를 정한다. 도구의 진단은 바꾸거나 지우지 않는다. 정적 다시 확인 기록이 없는 실행은 생성기 40과 번호 말고 같다([TC-1571](TESTING.md)). 스위치를 끈 실행과 발췌 경로가 그렇다. [배치](../internal/report/review_static.go) · [행 고르기](../internal/report/static_recheck_rows.go) · [결정 A188](DECISIONS.md)
+생성기 41부터 직접 경로가 [정적 분석 행을 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)한 실행의 보고서는 그 결과로 행의 자리를 정한다. 도구의 진단은 바꾸거나 지우지 않는다. 정적 다시 확인 기록이 없는 실행은 생성기 40과 번호 말고 같다([TC-1571](TESTING.md)). 생성기 42부터는 다시 확인하지 못한 제품 코드 발견의 자리만 다르다([A198](DECISIONS.md)). 스위치를 끈 실행과 발췌 경로가 그렇다. [배치](../internal/report/review_static.go) · [행 고르기](../internal/report/static_recheck_rows.go) · [결정 A188](DECISIONS.md)
 
 - **행과 묶기.** 행은 보고서의 도구 발견 하나다. 기록(`review.recheck.oNNN`)은 `record_sha256`이 같은 시도에서 받은 그 분석기 관찰 artifact의 digest와 같고, `observation_id`가 이 보고서의 그 작업 관찰이며, 그 관찰을 가진 도구 발견에 다른 기록이 아직 없을 때만 묶인다. 묶이지 않은 기록은 자리를 바꾸지 않고 한계 `review_lineage_mismatch:<작업 키>`로 남는다.
 - **배치.** `recheck.outcome`만 읽는다.

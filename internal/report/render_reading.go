@@ -412,7 +412,7 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 			locations = append(locations, sourceRange(loc.Path, loc.StartLine, loc.EndLine))
 		}
 		part.Table.RowIDs = append(part.Table.RowIDs, f.ID)
-		part.Table.Rows = append(part.Table.Rows, []secCell{txt(f.Title), txt(lab(l, "validation", f.Validation)), txt(lab(l, "severity", f.Severity)), code(joinOr(locations, "-"))})
+		part.Table.Rows = append(part.Table.Rows, []secCell{txt(f.Title), txt(findingState(l, f)), txt(lab(l, "severity", f.Severity)), code(joinOr(locations, "-"))})
 	}
 	for i := range groups {
 		groups[i].States = findingStates(l, v.R, groups[i].Findings)

@@ -243,20 +243,22 @@ def main() -> None:
     bad = copy.deepcopy(direct)
     bad["builder"]["version"] = "39"
     expect_invalid("builder-39 report with direct review parts", validators["report.schema.json"].validate, bad)
-    # A finding the recheck did not answer (A198): on the default list from builder 42,
-    # in reference as recheck_not_done before it.
-    unanswered = lambda d: next(f for f in d["findings"] if f.get("recheck", {}).get("outcome") == "not_rechecked")
-    listed = copy.deepcopy(direct)
-    unanswered(listed).pop("reference")
+    # Product-code findings the recheck did not answer (builder 42, A198): on the default
+    # list; before builder 42 in reference as recheck_not_done.
+    listed = json_file(ROOT / "examples/report-direct-unrechecked.json")
+    validators["report.schema.json"].validate(listed)
     check_direct_review_report(listed)
-    bad = copy.deepcopy(direct)
-    unanswered(bad)["reference"] = "recheck_not_done"
+    unanswered = [f for f in listed["findings"] if f.get("recheck", {}).get("outcome") in ("not_rechecked", "not_run")]
+    ensure(len(unanswered) == 2 and all("reference" not in f for f in unanswered), "The unrechecked example does not list its unanswered findings")
+    bad = copy.deepcopy(listed)
+    next(f for f in bad["findings"] if f.get("recheck", {}).get("outcome") == "not_rechecked")["reference"] = "recheck_not_done"
     expect_invalid("builder-42 direct review finding in reference as recheck_not_done", check_direct_review_report, bad)
     bad["builder"]["version"] = "41"
+    expect_invalid("builder-41 direct review finding listed without a reference", check_direct_review_report, bad)
+    for f in bad["findings"]:
+        if f.get("recheck", {}).get("outcome") in ("not_rechecked", "not_run"):
+            f["reference"] = "recheck_not_done"
     check_direct_review_report(bad)
-    bad = copy.deepcopy(listed)
-    bad["builder"]["version"] = "41"
-    expect_invalid("builder-41 direct review finding listed without a recheck", check_direct_review_report, bad)
     # The static analysis rows a direct run rechecked (builder 41, A188): four placements.
     static = json_file(ROOT / "examples/report-direct-static.json")
     validators["report.schema.json"].validate(static)

@@ -4,7 +4,7 @@ import { label } from './format';
 import { CitedTextAbsent, IssueBadge, ReportPath } from './ReportParts';
 import type { FindingStatus } from './comparison';
 import { reportKo as t } from './locales/report-ko';
-import { secondaryReviewFinding } from './reportGroups';
+import { findingState, secondaryReviewFinding } from './reportGroups';
 import { useLinkedFinding } from './FindingActions';
 import { findingActionsKo } from './locales/finding-actions-ko';
 
@@ -63,7 +63,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail, issueOf }: {
               }}>{finding.displayTitle ?? finding.title}{secondaryReviewFinding(finding) && <small>{t.reading.secondary}</small>}</button>
               <IssueBadge issue={issueOf?.(finding)} /></th>
             <td className="report-workbench-location"><FindingLocation finding={finding} /></td>
-            <td className="report-workbench-status"><span className="report-status-badge" data-tone={finding.validation === 'supported' || finding.validation === 'reproduced' ? 'ready' : 'attention'}>{label(t.validation, finding.validation)}</span></td>
+            <td className="report-workbench-status"><span className="report-status-badge" data-tone={finding.validation === 'supported' || finding.validation === 'reproduced' ? 'ready' : 'attention'}>{findingState(finding)}</span></td>
             <td className="report-workbench-severity">{label(t.severity, finding.severity)}</td>
           </tr>;
         })}</tbody>
@@ -80,7 +80,7 @@ export function ReportFindingWorkbench({ findings, reveal, detail, issueOf }: {
         }}>← {t.codeReading.resultList}</button>
         <h6 className="report-finding-heading" tabIndex={-1} ref={heading}>{selected.displayTitle ?? selected.title}</h6>
         <div className="report-workbench-meta">
-          <span className="report-status-badge" data-tone={selected.validation === 'supported' || selected.validation === 'reproduced' ? 'ready' : 'attention'}>{label(t.validation, selected.validation)}</span>
+          <span className="report-status-badge" data-tone={selected.validation === 'supported' || selected.validation === 'reproduced' ? 'ready' : 'attention'}>{findingState(selected)}</span>
           <CitedTextAbsent finding={selected} />
           <span className="report-detail-severity">{label(t.severity, selected.severity)}</span>
           {secondaryReviewFinding(selected) && <span>{t.reading.secondary}</span>}

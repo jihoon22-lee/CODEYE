@@ -786,8 +786,9 @@ func TestDirectReviewCompatibility(t *testing.T) {
 			t.Errorf("%s differs beyond the builder number", name)
 		}
 	}
-	// A direct run without static recheck records: builder 41 wrote what
-	// builder 40 wrote (testdata/builder40), but for the version.
+	// A direct run without static recheck records and without a product-code
+	// finding the recheck did not answer: this builder writes what builder
+	// 40 wrote (testdata/builder40), but for the version.
 	old, now := map[string]any{}, map[string]any{}
 	for path, into := range map[string]map[string]any{"testdata/builder40/report-direct.json": old, "../../examples/report-direct.json": now} {
 		b, err := os.ReadFile(path)
@@ -902,7 +903,7 @@ func TestDirectReviewValidation(t *testing.T) {
 
 // TC-1573: the Markdown and HTML exports, full and summary, show the
 // recheck of each AI review finding, the questions and the refuting lines
-// of a refuted one, the three reference labels, the path that ran, the
+// of a refuted one, the two reference labels, the path that ran, the
 // list of reviews and what the AI read. TC-1575: their wording uses none
 // of the internal words (outside the machine codes a task table quotes).
 func TestDirectReviewExports(t *testing.T) {
@@ -1503,6 +1504,15 @@ func TestUnrecheckedFindingsListed(t *testing.T) {
 	if err := ValidateStored(r); err != nil {
 		t.Fatal(err)
 	}
+	// examples/report-direct-unrechecked is this run: a supported finding,
+	// one the recheck ended with one of two runs answered, one past the
+	// slots. The code-free export keeps the placement.
+	exampleFiles(t, r, "../../examples/report-direct-unrechecked")
+	for _, f := range Project(r, false).Findings {
+		if (f.ID == race.ID || f.ID == limit.ID) && !UnrecheckedListed(f) {
+			t.Errorf("code-free export moves %s", f.ID)
+		}
+	}
 	for _, detail := range []string{DetailFull, DetailSummary} {
 		md := strings.ReplaceAll(string(RenderMarkdownAt(r, Digest(body), Korean, detail)), "\\", "")
 		page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
@@ -1515,9 +1525,14 @@ func TestUnrecheckedFindingsListed(t *testing.T) {
 				t.Errorf("%s export %d does not name the unrechecked findings with their runs", detail, i)
 			}
 		}
-		// The list of findings states the name where it states a validation.
+		// The list of findings states the name where it states a validation,
+		// and "문제 의심" counts only the supported finding.
 		if !strings.Contains(md, "**The counter is written without a lock** · 다시 확인 못 함 · ") {
 			t.Errorf("%s Markdown list does not name the unrechecked finding", detail)
+		}
+		if !strings.Contains(md, "찾은 문제 3건: 문제 의심 1 · 문제 아님 0 · 판단 보류 0 · 다시 확인 못 함 2") ||
+			detail == DetailSummary && !strings.Contains(md, "AI 후보 3건 중 문제 의심·재현됨 1건") {
+			t.Errorf("%s Markdown counts more than the supported finding as 문제 의심", detail)
 		}
 	}
 }

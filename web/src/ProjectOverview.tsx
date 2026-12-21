@@ -5,7 +5,7 @@ import { Citations, FindingSourceLink, PinnedSourceLink, ReportSourceContext, Wo
 import { ReportAction } from './ReportLayout';
 import { ReportGlossary } from './ReportGlossary';
 import { citedDocumentExample } from './reportExample';
-import { matchingDocumentCondition, primaryCitation, projectReadings, relatedStrength, shareTitleSubject } from './reportGroups';
+import { findingState, matchingDocumentCondition, primaryCitation, projectReadings, relatedStrength, shareTitleSubject } from './reportGroups';
 import { maxProjectBehaviorRows, projectBehaviors } from './reportBehaviors';
 import { cutLine } from './format';
 import { reasonWithHint } from './reasonHints';
@@ -135,7 +135,7 @@ function selectedReading(report: AnalysisReport, sections: Sections, readings: R
       limitation: followup.limitation,
       scope: strength?.scope !== '.' ? strength?.scope : undefined,
       unresolved: confirmed ? followup.finding.title : undefined,
-      status: confirmed ? t.reading.recordedStrength : label(t.validation, followup.finding.validation),
+      status: confirmed ? t.reading.recordedStrength : findingState(followup.finding),
       next: included ? { label: t.reading.nextCheck, text: followup.next } : undefined,
       sources: <>
         {confirmed && <Citations catalog={[confirmed.citation]} refs={[confirmed.citation.id]} actionLabel={t.reading.confirmedCode} />}
