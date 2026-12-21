@@ -553,9 +553,9 @@ func findingByTitle(r Report, title string) *Finding {
 }
 
 // TC-1558: every candidate of the accepted sessions is an AI review finding
-// with its recheck. Only a supported one is on the default list ("문제
-// 의심"); refuted, inconclusive and not rechecked ones are reference with
-// their reason, none is deleted. A candidate two sessions submitted is one
+// with its recheck. Only a supported one is "문제 의심" and an item to check
+// first; refuted and inconclusive ones are reference with their reason, a
+// test-code one the recheck did not answer is test code, none is deleted. A candidate two sessions submitted is one
 // finding naming both. Severity and category are the model's. A refuted
 // finding carries the lines the recheck cited and its questions; the
 // code-free export drops the questions.
