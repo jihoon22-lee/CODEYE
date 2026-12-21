@@ -2,12 +2,14 @@ package review
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // modelNamedCaller answers like inner but reports the call as made with model.
@@ -49,12 +51,13 @@ func TestRegisteredModelNameCompletesReview(t *testing.T) {
 
 // A record its own checks refuse (here a model identity with a doubled
 // space) fails with a reason that says so, not the one for a file that could
-// not be written.
+// not be written, and with the code of the part that refused it (TC-1642).
 func TestRefusedRecordNamesItsReason(t *testing.T) {
 	j := modulesJob(t, nil)
 	caller := modelNamedCaller{inner: &scriptedCaller{script: validScript(t)}, model: "local/a  b"}
 	_, res := runRole(t, j, vetStub{}, caller, "1.27.4")
-	if got := res["review.investigate"]; got.Status != domain.TaskFailed || got.Reason != "review_record_invalid" {
-		t.Fatalf("investigate %v %v", got.Status, got.Reason)
+	if got := res["review.investigate"]; got.Status != domain.TaskFailed || got.Reason != "review_record_invalid" ||
+		!slices.Equal(got.Limitations, []string{record.LimRecordPartCall}) {
+		t.Fatalf("investigate %v %v %v", got.Status, got.Reason, got.Limitations)
 	}
 }

@@ -137,6 +137,10 @@ var DeniedByDefault = []string{
 	"recheck_answers_budget_cut", "recheck_step_cut", "model_step_timeout", "model_step_output_cap", "review_path_no_session",
 	// The recheck of static analysis results (docs/REVIEW.md#정적-분석-결과-다시-확인).
 	"no_static_recheck_row",
+	// A review record write refused by the record's own checks
+	// (docs/REVIEW.md#후보-다시-확인): the part, and a record kept reduced.
+	"review_record_part_call", "review_record_part_candidate", "review_record_part_citation", "review_record_part_other",
+	"review_record_part_question", "review_record_part_text", "review_record_reduced",
 	"semantic_conflicts_not_assessed", "side_effect_asset_imports_unresolved", "snapshot_integrity_failed", "snapshot_unavailable",
 	"solution_config_references_checked", "source_auth_required", "source_blank_range",
 	"git_personal_token_rejected", "git_personal_token_no_access", "git_personal_token_unavailable",
