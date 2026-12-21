@@ -140,6 +140,7 @@ func ComputeSummary(findings []Finding, obs []Observation) Summary {
 func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Summary {
 	referenceOut := builderAtLeast(version, ReferenceNotActionableSince)
 	staticRecheck := builderAtLeast(version, StaticRecheckSince)
+	unrecheckedListed := builderAtLeast(version, UnrecheckedListedSince)
 	s := Summary{TotalFindings: len(findings), RawObservations: len(obs), Priorities: []string{}}
 	for _, o := range obs {
 		if o.EvidenceState != EvidenceVerified {
@@ -186,7 +187,12 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 			}
 			s.PendingCandidates++
 			// A reference result (builder ResultGradeSince) is not one to
-			// check first.
+			// check first, nor a direct review finding the recheck did not
+			// answer (UnrecheckedListedSince): it stays on the default list
+			// as "다시 확인 못 함", never as an item to check first.
+			if unrecheckedListed && UnrecheckedListed(f) {
+				continue
+			}
 			if !hiddenDisposition[f.Disposition] && f.Reference == "" {
 				cands = append(cands, cand{f, summaryClass(f)})
 			}

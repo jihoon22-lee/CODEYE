@@ -227,6 +227,7 @@ var koSectionLabels = map[string]string{
 	"finding.merged":                    "같은 결함으로 합친 다른 검토 범위의 결과",
 	"finding.recheck_questions":         "다시 확인한 질문",
 	"finding.recheck_runs":              "확인 %d번 중 %d번 답함",
+	"finding.recheck_runs_answered":     "실행 %d개 중 %d개 답함",
 	"finding.recheck_sessions":          "AI 코드 검토 %s에서 찾음",
 	"finding.recheck_cut":               "도구 사용 한도에서 조사를 마침",
 	"finding.recheck_refuting":          "다시 확인에서 문제가 아니라는 근거로 든 줄",
