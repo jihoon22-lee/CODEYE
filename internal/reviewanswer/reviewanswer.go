@@ -9,6 +9,7 @@
 package reviewanswer
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -38,11 +39,18 @@ func isSpace(r rune) bool {
 // strip is Python's str.strip().
 func strip(s string) string { return strings.TrimFunc(s, isSpace) }
 
-// number is Python's int() of a run of decimal digits of any script.
+// number is Python's int() of a run of decimal digits of any script. A
+// value an int cannot hold is -1, which no line or question number takes:
+// Python's int() has no bound, and a wrapped value could look like a valid
+// number.
 func number(s string) int {
 	n := 0
 	for _, r := range s {
-		n = n*10 + digitValue(r)
+		d := digitValue(r)
+		if n > (math.MaxInt-d)/10 {
+			return -1
+		}
+		n = n*10 + d
 	}
 	return n
 }

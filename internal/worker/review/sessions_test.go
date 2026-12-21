@@ -2,6 +2,7 @@ package review
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,8 @@ type sessionCaller struct {
 	auto func(m opencode.Message) sessionStep
 	// failOpen makes the n-th session (0-based) fail to open.
 	failOpen map[int]bool
+	// model, when set, is the model every answered message names.
+	model string
 }
 
 func (c *sessionCaller) Review(context.Context, executor.Runner, opencode.Request) opencode.Reply {
@@ -107,7 +110,7 @@ func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Rep
 			r.Cleanup = executor.CleanupConfirmed
 		}
 		if r.Reason == "" || r.Reason == "model_timeout" || r.Reason == opencode.ReasonAnswerEmpty || r.Reason == opencode.ReasonStepOutputCap || (r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier) {
-			r.Model, r.Version, r.RequestDigest = "fake/session", "2.4.5", domain.Digest([]byte(m.Text))
+			r.Model, r.Version, r.RequestDigest = cmp.Or(f.c.model, "fake/session"), "2.4.5", domain.Digest([]byte(m.Text))
 		}
 		return r
 	}
@@ -142,7 +145,7 @@ func (f *fakeSession) Send(ctx context.Context, m opencode.Message) opencode.Rep
 		r.Cleanup = executor.CleanupConfirmed
 	}
 	if r.Reason == "" || r.Reason == "model_timeout" || r.Reason == opencode.ReasonAnswerEmpty || r.Reason == opencode.ReasonStepOutputCap || (r.Reason == opencode.ReasonStepTimeout && !r.StepEarlier) {
-		r.Model, r.Version, r.RequestDigest = "fake/session", "2.4.5", domain.Digest([]byte(m.Text))
+		r.Model, r.Version, r.RequestDigest = cmp.Or(f.c.model, "fake/session"), "2.4.5", domain.Digest([]byte(m.Text))
 	}
 	return r
 }

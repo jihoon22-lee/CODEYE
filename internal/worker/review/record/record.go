@@ -228,6 +228,82 @@ func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", errInvalid, fmt.Sprintf(format, a...))
 }
 
+// Parts of a record a refusal names (BlockedPart): a recheck citation or
+// the evidence made of one, a recheck question, a recheck run's reason
+// text, a session's finding or candidate (or an excerpt-path candidate or
+// verification), a call or its tool calls, and everything else. The
+// validator sets the part where it calls its check of that part, so the
+// part never depends on the wording of a message.
+const (
+	PartCitation  = "citation"
+	PartQuestion  = "question"
+	PartText      = "text"
+	PartCandidate = "candidate"
+	PartCall      = "call"
+	PartOther     = "other"
+)
+
+// Limitations of a record write. LimRecordReduced: the first write was
+// refused and the record was written once more without the refused part
+// (docs/REVIEW.md#후보-다시-확인). The part codes name the part that refused
+// a write: on a reduced record the part that was taken out, on a task that
+// failed with review_record_invalid the part that still refused.
+const (
+	LimRecordReduced       = "review_record_reduced"
+	LimRecordPartCitation  = "review_record_part_citation"
+	LimRecordPartQuestion  = "review_record_part_question"
+	LimRecordPartText      = "review_record_part_text"
+	LimRecordPartCandidate = "review_record_part_candidate"
+	LimRecordPartCall      = "review_record_part_call"
+	LimRecordPartOther     = "review_record_part_other"
+)
+
+// partError is a refusal with the part of the record it concerns.
+type partError struct {
+	part string
+	err  error
+}
+
+func (e partError) Error() string { return e.err.Error() }
+func (e partError) Unwrap() error { return e.err }
+
+// inPart names the part of a refusal; a refusal that already names one
+// keeps it.
+func inPart(part string, err error) error {
+	if err == nil || errors.As(err, new(partError)) {
+		return err
+	}
+	return partError{part, err}
+}
+
+// BlockedPart is the part of the record a Marshal or Validate error names,
+// PartOther for every refusal the validator does not place in a part. Only
+// this identifier leaves the worker; the error's text never does.
+func BlockedPart(err error) string {
+	var p partError
+	if errors.As(err, &p) {
+		return p.part
+	}
+	return PartOther
+}
+
+// PartLimitation is the limitation code of a part.
+func PartLimitation(part string) string {
+	switch part {
+	case PartCitation:
+		return LimRecordPartCitation
+	case PartQuestion:
+		return LimRecordPartQuestion
+	case PartText:
+		return LimRecordPartText
+	case PartCandidate:
+		return LimRecordPartCandidate
+	case PartCall:
+		return LimRecordPartCall
+	}
+	return LimRecordPartOther
+}
+
 // RefsOK checks a citation list: 1..max unique IDs from the catalog, at
 // least one of the wanted kind (code accepts test; document accepts config).
 func RefsOK(ids []string, catalog map[string]Excerpt, kind string, max int) bool {

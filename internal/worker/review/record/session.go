@@ -376,47 +376,71 @@ func validateSession(r Record, want Expect) error {
 			return invalid("finding identity")
 		}
 		ids[f.ID] = f
-		if err := checkSessionText(f.Title, f.Claim, f.Reason, f.Category, f.Severity, f.Locations, want, true); err != nil {
-			return err
+		if err := CheckSessionFinding(*f, want); err != nil {
+			return inPart(PartCandidate, err)
 		}
 	}
 	seen, member := map[string]bool{}, map[string]bool{}
 	for _, c := range s.Candidates {
 		switch {
 		case !sessionCandidateID.MatchString(c.ID) || seen[c.ID]:
-			return invalid("candidate identity")
+			return inPart(PartCandidate, invalid("candidate identity"))
 		case c.State != ReviewStateUnreviewed:
-			return invalid("candidate review state")
+			return inPart(PartCandidate, invalid("candidate review state"))
 		case c.Origin == OriginSession:
 			if len(c.Findings) == 0 || c.Title != "" || c.Claim != "" || c.Reason != "" || c.Category != "" || c.Severity != "" || c.Locations != nil {
-				return invalid("candidate findings")
+				return inPart(PartCandidate, invalid("candidate findings"))
 			}
 			for _, id := range c.Findings {
 				f := ids[id]
 				if f == nil || member[id] || SessionCandidateID(f.Title, f.Locations) != c.ID {
-					return invalid("candidate findings")
+					return inPart(PartCandidate, invalid("candidate findings"))
 				}
 				member[id] = true
 			}
 		case c.Origin == OriginSessionFinal:
-			if len(s.Findings) != 0 || c.Findings != nil || c.ID != SessionCandidateID(c.Title, c.Locations) {
-				return invalid("final-text candidate of a session that submitted")
+			if len(s.Findings) != 0 {
+				return inPart(PartCandidate, invalid("final-text candidate of a session that submitted"))
 			}
-			if err := checkSessionText(c.Title, c.Claim, c.Reason, c.Category, c.Severity, c.Locations, want, false); err != nil {
-				return err
-			}
-			if slices.ContainsFunc(c.Locations, func(l SessionLocation) bool { return !l.Valid() }) {
-				return invalid("final-text candidate location not backed by the session")
+			if err := CheckFinalTextCandidate(c, want); err != nil {
+				return inPart(PartCandidate, err)
 			}
 		default:
-			return invalid("candidate origin")
+			return inPart(PartCandidate, invalid("candidate origin"))
 		}
 		seen[c.ID] = true
 	}
 	if accepted && len(s.Findings) != len(member) {
-		return invalid("finding without a candidate")
+		return inPart(PartCandidate, invalid("finding without a candidate"))
 	}
-	return checkSessionCalls(r)
+	return inPart(PartCall, checkSessionCalls(r))
+}
+
+// CheckSessionFinding is the record's rule for one accepted submission's
+// text and locations. The tool server applies the same bounds when the
+// submission arrives (explore's submit), so a finding the server accepted
+// passes it; the validator applies it to every finding.
+func CheckSessionFinding(f SessionFinding, want Expect) error {
+	return checkSessionText(f.Title, f.Claim, f.Reason, f.Category, f.Severity, f.Locations, want, true)
+}
+
+// CheckFinalTextCandidate is the record's rule for one candidate read from
+// a session's final text: its ID is the one of its title and locations, it
+// names no finding, its text and locations are within the record's bounds,
+// and the session's own tools back every location. The worker counts an
+// item it refuses as unsubmitted (Session.FinalTextUnsubmitted); the
+// validator applies it to every final-text candidate.
+func CheckFinalTextCandidate(c SessionCandidate, want Expect) error {
+	if c.Origin != OriginSessionFinal || c.Findings != nil || c.ID != SessionCandidateID(c.Title, c.Locations) {
+		return invalid("final-text candidate identity")
+	}
+	if err := checkSessionText(c.Title, c.Claim, c.Reason, c.Category, c.Severity, c.Locations, want, false); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(c.Locations, func(l SessionLocation) bool { return !l.Valid() }) {
+		return invalid("final-text candidate location not backed by the session")
+	}
+	return nil
 }
 
 // ValidSessionArea reports a starting area a record holds: "." or a
