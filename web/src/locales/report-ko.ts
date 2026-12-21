@@ -262,6 +262,8 @@ export const reportKo = {
       not_run: '다시 확인 못 함',
     } as Record<string, string>,
     runs: (done: number, planned: number) => `확인 ${planned}번 중 ${done}번 답함`,
+    // The runs of a slot that answered, for a finding the recheck did not answer.
+    runsAnswered: (done: number, planned: number) => `실행 ${planned}개 중 ${done}개 답함`,
     questions: '다시 확인한 질문',
     refuting: '문제가 아니라는 근거로 든 줄',
     sessions: (keys: string[]) => `AI 코드 검토 ${keys.join(', ')}에서 찾음`,

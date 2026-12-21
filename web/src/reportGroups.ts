@@ -1,7 +1,7 @@
 // Grouping of the summary view (docs/REPORT.md#내보내기-상세도): the same
 // groups and order as the summary Markdown and HTML (internal/report/
 // render_summary.go). Everything is computed from the stored report.
-import { AREAS, aiReviewRan, noModel, sentReviewCalls, type AnalysisReport, type AreaCounts, type Evidence, type Finding, type Observation } from './analysisReport';
+import { AREAS, aiReviewRan, noModel, sentReviewCalls, unrecheckedListed, type AnalysisReport, type AreaCounts, type Evidence, type Finding, type Observation } from './analysisReport';
 import type { Citation, Ledger, Sections, StaticTool } from './parseReportSections';
 import { reportKo as t } from './locales/report-ko';
 import { label } from './format';
@@ -730,3 +730,8 @@ export function findingPlacement(report: AnalysisReport, id: string): 'missing' 
   if (!report.findings.some(f => f.id === id)) return 'missing';
   return !report.sections || findingSection(report, id) ? 'shown' : 'unlisted';
 }
+
+// findingState is the label of a finding's validation, or for a direct review finding on the
+// default list the recheck did not answer its name "다시 확인 못 함" (internal/report findingState).
+export const findingState = (f: Finding) =>
+  unrecheckedListed(f) ? label(t.recheck.outcome, f.recheck!.outcome) : label(t.validation, f.validation);

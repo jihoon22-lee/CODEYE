@@ -243,6 +243,20 @@ def main() -> None:
     bad = copy.deepcopy(direct)
     bad["builder"]["version"] = "39"
     expect_invalid("builder-39 report with direct review parts", validators["report.schema.json"].validate, bad)
+    # A finding the recheck did not answer (A198): on the default list from builder 42,
+    # in reference as recheck_not_done before it.
+    unanswered = lambda d: next(f for f in d["findings"] if f.get("recheck", {}).get("outcome") == "not_rechecked")
+    listed = copy.deepcopy(direct)
+    unanswered(listed).pop("reference")
+    check_direct_review_report(listed)
+    bad = copy.deepcopy(direct)
+    unanswered(bad)["reference"] = "recheck_not_done"
+    expect_invalid("builder-42 direct review finding in reference as recheck_not_done", check_direct_review_report, bad)
+    bad["builder"]["version"] = "41"
+    check_direct_review_report(bad)
+    bad = copy.deepcopy(listed)
+    bad["builder"]["version"] = "41"
+    expect_invalid("builder-41 direct review finding listed without a recheck", check_direct_review_report, bad)
     # The static analysis rows a direct run rechecked (builder 41, A188): four placements.
     static = json_file(ROOT / "examples/report-direct-static.json")
     validators["report.schema.json"].validate(static)

@@ -1225,7 +1225,11 @@ def check_analyzer_observations(doc: dict) -> None:
 DIRECT_OUTCOMES = ("supported", "refuted", "inconclusive", "not_rechecked", "not_run")
 DIRECT_REFERENCE = {"supported": {None, "test_or_example_code"}, "refuted": {"recheck_refuted"},
                     "inconclusive": {"recheck_inconclusive", "test_or_example_code"},
-                    "not_rechecked": {"recheck_not_done", "test_or_example_code"}, "not_run": {"recheck_not_done", "test_or_example_code"}}
+                    "not_rechecked": {None, "test_or_example_code"}, "not_run": {None, "test_or_example_code"}}
+# Before builder 42 a finding the recheck did not answer was in reference (A198).
+DIRECT_REFERENCE_BEFORE_LISTED = dict(DIRECT_REFERENCE, not_rechecked={"recheck_not_done", "test_or_example_code"},
+                                      not_run={"recheck_not_done", "test_or_example_code"})
+UNRECHECKED_LISTED_SINCE = 42
 
 
 STATIC_PLACEMENT = {"refuted": "recheck_refuted", "inconclusive": "recheck_inconclusive"}
@@ -1279,11 +1283,12 @@ def check_direct_review_report(report: dict) -> None:
            and k["runs_answered"] == sum(f["recheck"]["runs_done"] for f in rechecked)
            and k["runs_answered"] + k["runs_failed"] <= k["runs_planned"], "code_review.recheck counts do not follow the findings")
     validation = {"supported": "supported", "refuted": "refuted", "inconclusive": "inconclusive"}
+    grades = DIRECT_REFERENCE if int(report["builder"]["version"]) >= UNRECHECKED_LISTED_SINCE else DIRECT_REFERENCE_BEFORE_LISTED
     for f in rechecked:
         x = f["recheck"]
         ensure(f["id"].startswith("review_sc_") and f["id"] in cr["finding_ids"]
                and f["validation"] == validation.get(x["outcome"], "unreviewed")
-               and f.get("reference") in DIRECT_REFERENCE[x["outcome"]]
+               and f.get("reference") in grades[x["outcome"]]
                and set(x["refuting_evidence_ids"]) <= set(f["counterevidence_ids"]), f"direct review finding {f['id']} does not follow its recheck")
     ai = report["coverage"]["ai_review"]
     o = cr.get("static_recheck", {"planned": 0, "answered": 0})
