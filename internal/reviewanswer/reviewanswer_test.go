@@ -116,6 +116,26 @@ func TestQuestions(t *testing.T) {
 	}
 }
 
+// TC-1640: a digit run an int cannot hold is -1, never a wrapped value
+// that looks like a line or question number; leading zeros keep the value.
+func TestNumberDoesNotWrap(t *testing.T) {
+	for in, want := range map[string]int{"0": 0, "0005": 5, "１２": 12, "9223372036854775807": 9223372036854775807,
+		"9223372036854775808": -1, "18446744073709551618": -1, "00000000000000000000000000007": 7} {
+		if got := number(in); got != want {
+			t.Errorf("number(%q) = %d, want %d", in, got, want)
+		}
+	}
+	if q := Questions("질문 18446744073709551618: 긴 번호"); len(q) != 1 || q[0].Number != -1 {
+		t.Fatalf("question %+v", q)
+	}
+	if c := Citations("a.go:18446744073709551621-18446744073709551622"); len(c) != 1 || c[0].Start != -1 || c[0].End != -1 {
+		t.Fatalf("citation %+v", c)
+	}
+	if it := SplitItems("1. first a.go:3\n18446744073709551618. wrapped\n2. second").Items; len(it) != 2 || it[1].Number != 2 {
+		t.Fatalf("items %+v", it)
+	}
+}
+
 // TC-1542: the conclusion is the last matching line, in lower case;
 // anything else is no conclusion.
 func TestOutcome(t *testing.T) {
