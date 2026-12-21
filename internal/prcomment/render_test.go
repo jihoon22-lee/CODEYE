@@ -3,6 +3,7 @@ package prcomment
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -280,5 +281,41 @@ func TestCommentShowsTheDirectReview(t *testing.T) {
 	r.Findings[0].Recheck = nil
 	if body := Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r}); strings.Contains(body, "다시 확인") {
 		t.Errorf("a run without the direct review shows a recheck:\n%s", body)
+	}
+}
+
+// TC-1650: from generator 42 the comment counts the findings the recheck did
+// not answer beside "문제 의심", outside the reference group, and lists one
+// in the changes as "다시 확인 못 함" with the runs that answered, or the
+// name alone when its slot never started; a generator-41 revision keeps its
+// line, which counted them in the reference group.
+func TestCommentShowsUnrecheckedFindings(t *testing.T) {
+	r, err := report.Unmarshal(prReport(t, headA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.CodeReview = &report.CodeReviewSection{Recheck: &report.RecheckCounts{Candidates: 3, Supported: 1, NotRechecked: 1, NotRun: 1},
+		Sessions: &report.SessionCounts{Planned: 1, Accepted: 1, Completed: 1}}
+	r.Findings[0].Recheck = &report.FindingRecheck{Outcome: report.RecheckOutcomeNotRechecked, RunsDone: 1, RunsPlanned: 2, Sessions: []string{"d01"}}
+	r.Findings[0].Reference = ""
+	r.Builder.Version = strconv.Itoa(report.UnrecheckedListedSince)
+	render := func() string {
+		return Render(Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r})
+	}
+	for _, want := range []string{
+		"- AI 코드 검토가 찾은 문제 3건: 문제 의심 1 · 다시 확인 못 함 2 · 참고(다시 확인: 문제 아님 0 · 판단 보류 0)\n",
+		"   다시 확인 못 함 (실행 2개 중 1개 답함)\n",
+	} {
+		if body := render(); !strings.Contains(body, want) {
+			t.Errorf("comment lacks %q:\n%s", want, body)
+		}
+	}
+	r.Findings[0].Recheck = &report.FindingRecheck{Outcome: report.RecheckOutcomeNotRun, Sessions: []string{"d01"}}
+	if body := render(); !strings.Contains(body, "   다시 확인 못 함\n") || strings.Contains(body, "0번 답함") || strings.Contains(body, "0개 답함") {
+		t.Errorf("a finding whose slot never started shows runs:\n%s", body)
+	}
+	r.Builder.Version = strconv.Itoa(report.UnrecheckedListedSince - 1)
+	if body := render(); !strings.Contains(body, "- AI 코드 검토가 찾은 문제 3건: 문제 의심 1 · 참고(다시 확인: 문제 아님 0 · 판단 보류 0 · 다시 확인 못 함 2)\n") {
+		t.Errorf("a generator-41 comment changed its line:\n%s", body)
 	}
 }
