@@ -219,7 +219,7 @@ func (v secView) FindingIndex() exportFindingIndex {
 			row.Validation = ""
 			if ai[f.ID] {
 				row.AI = l.Label("keyfacts.producer_model")
-				row.Validation = lab(l, "validation", f.Validation)
+				row.Validation = findingState(l, f)
 			}
 			if hiddenDisposition[f.Disposition] {
 				row.Validation = lab(l, "disposition", f.Disposition)

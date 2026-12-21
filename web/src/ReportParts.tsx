@@ -4,7 +4,7 @@ import type { AnalysisReport, Evidence, Finding } from './analysisReport';
 import { formatInstant, label, runStatusLabel } from './format';
 import type { Citation, Excerpt, RelatedWorkflow } from './parseReportSections';
 import type { FindingStatus } from './comparison';
-import { reportURL, sourceEvidenceURL } from './analysisReport';
+import { reportURL, sourceEvidenceURL, unrecheckedListed } from './analysisReport';
 import { FindingHistory, HIDDEN, dispositionText, findingBadge, type ComparisonLoad } from './HistoryView';
 import { findingActionsKo, findingIssueKo } from './locales/finding-actions-ko';
 import { FindingActions, useLinkedFinding } from './FindingActions';
@@ -16,7 +16,7 @@ import tablerLicense from '../../internal/report/reportui/LICENSE.tabler-core?ur
 import iconsLicense from '../../internal/report/reportui/LICENSE.tabler-icons?url&no-inline';
 import bootstrapLicense from '../../internal/report/reportui/LICENSE.bootstrap?url&no-inline';
 import fontLicense from '../../internal/report/reportui/LICENSE.noto-sans-kr?url&no-inline';
-import { secondaryReviewFinding } from './reportGroups';
+import { findingState, secondaryReviewFinding } from './reportGroups';
 import type { DocumentExample } from './reportExample';
 import { ReportFindingWorkbench } from './ReportFindingWorkbench';
 
@@ -262,14 +262,14 @@ export function FindingCard({ f, badge, history, showCategory, detailGroup, issu
             {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
             <IssueBadge issue={issue} />
           </>}
-          {detailGroup ? <><span className="report-index-status">{label(t.validation, f.validation)}{f.citedTextAbsent && <> · {t.reading.citedTextAbsent}</>} · {label(t.severity, f.severity)}
-            {f.recheck && <> · <span data-recheck={f.recheck.outcome}>{label(t.recheck.outcome, f.recheck.outcome)}</span></>}
+          {detailGroup ? <><span className="report-index-status">{findingState(f)}{f.citedTextAbsent && <> · {t.reading.citedTextAbsent}</>} · {label(t.severity, f.severity)}
+            {f.recheck && !unrecheckedListed(f) && <> · <span data-recheck={f.recheck.outcome}>{label(t.recheck.outcome, f.recheck.outcome)}</span></>}
             {secondaryReviewFinding(f) && <small className="report-item-category">{t.reading.secondary}</small>}</span>
             <span className="report-index-location">{location ? <code>{location}</code> : '—'}</span></> : <span>
             <span className={'badge pill sev sev-' + known(t.severity, f.severity)}>{t.severityBadge(label(t.severity, f.severity))}</span>
-            <span className={'badge pill val val-' + known(t.validation, f.validation)}>{label(t.validation, f.validation)}</span>
+            <span className={'badge pill val val-' + known(t.validation, f.validation)}>{findingState(f)}</span>
             <CitedTextAbsent finding={f} />
-            {f.recheck && <span className={'badge pill recheck recheck-' + f.recheck.outcome} data-recheck={f.recheck.outcome}>{label(t.recheck.outcome, f.recheck.outcome)}</span>}
+            {f.recheck && !unrecheckedListed(f) && <span className={'badge pill recheck recheck-' + f.recheck.outcome} data-recheck={f.recheck.outcome}>{label(t.recheck.outcome, f.recheck.outcome)}</span>}
             {showCategory && <span className="badge pill tone-plain">{label(t.categories, f.category)}</span>}
             {badge && <span className="badge pill tone-plain">{badge}</span>}
             {secondaryReviewFinding(f) && <span className="badge pill tone-plain">{t.reading.secondary}</span>}

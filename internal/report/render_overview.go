@@ -322,7 +322,7 @@ func findingLimitation(f Finding) string {
 
 func (v secView) findingDecision(f Finding, pending bool) projectDecision {
 	l := v.L
-	d := projectDecision{Tone: "action", State: lab(l, "validation", f.Validation), Title: f.Title,
+	d := projectDecision{Tone: "action", State: findingState(l, f), Title: f.Title,
 		Reason: openingText(f.Impact, ""), Next: openingText(f.Recommendation.Summary, ""), Limitation: findingLimitation(f), Review: true}
 	if d.Reason == "" {
 		for _, c := range f.Conditions {

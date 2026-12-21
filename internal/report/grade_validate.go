@@ -43,7 +43,7 @@ func validGrades(r Report, x *rules) error {
 			return invalidf("finding %s reference grade is invalid", f.ID)
 		}
 		if direct := f.Reference == RefRecheckRefuted || f.Reference == RefRecheckInconclusive || f.Reference == RefRecheckNotDone; direct && f.Recheck == nil ||
-			ai[f.ID] && f.Recheck != nil && !recheckGrade(f.Recheck.Outcome, f.Reference) ||
+			ai[f.ID] && f.Recheck != nil && !recheckGrade(r.Builder.Version, f.Recheck.Outcome, f.Reference) ||
 			!ai[f.ID] && direct && f.Reference != staticPlacement(f.Recheck) {
 			return invalidf("finding %s recheck grade is invalid", f.ID)
 		}
@@ -78,10 +78,13 @@ func validGrades(r Report, x *rules) error {
 }
 
 // recheckGrade reports a grade a direct review finding of this recheck
-// outcome can have (aiReference without the path rule, which reading does
-// not apply): refuted is recheck_refuted; otherwise its own reason or test
-// code, and supported is on the default list or test code.
-func recheckGrade(outcome, ref string) bool {
+// outcome can have in a revision of builder version (aiReference without
+// the path rule, which reading does not apply): refuted is recheck_refuted;
+// otherwise its own reason or test code, and supported is on the default
+// list or test code. An outcome without an answer is on the default list or
+// test code from UnrecheckedListedSince, before it recheck_not_done or test
+// code.
+func recheckGrade(version, outcome, ref string) bool {
 	switch outcome {
 	case RecheckOutcomeRefuted:
 		return ref == RefRecheckRefuted
@@ -89,6 +92,9 @@ func recheckGrade(outcome, ref string) bool {
 		return ref == "" || ref == RefTestCode
 	case RecheckOutcomeInconclusive:
 		return ref == RefRecheckInconclusive || ref == RefTestCode
+	}
+	if builderAtLeast(version, UnrecheckedListedSince) {
+		return ref == "" || ref == RefTestCode
 	}
 	return ref == RefRecheckNotDone || ref == RefTestCode
 }

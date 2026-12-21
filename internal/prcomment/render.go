@@ -163,7 +163,7 @@ func Render(in Input) string {
 				}
 				b.WriteString("\n")
 				if x := f.f.Recheck; x != nil {
-					fmt.Fprintf(&b, "   "+msg("recheck")+"\n", report.Korean.Label("recheck."+x.Outcome), x.RunsPlanned, x.RunsDone)
+					b.WriteString("   " + recheckLine(f.f) + "\n")
 				}
 				if impact := oneLine(f.f.Impact); impact != "" {
 					b.WriteString("   " + impact + "\n")
@@ -231,10 +231,24 @@ func areaLine(r *report.Report) string {
 	return strings.Join(parts, " · ")
 }
 
+// recheckLine is the recheck of a listed finding: its result and the runs
+// that answered. A finding on the default list whose recheck slot never
+// started shows the name alone.
+func recheckLine(f report.Finding) string {
+	x := f.Recheck
+	name := report.Korean.Label("recheck." + x.Outcome)
+	if report.UnrecheckedListed(f) && x.RunsPlanned == 0 {
+		return name
+	}
+	return fmt.Sprintf(msg("recheck"), name, x.RunsPlanned, x.RunsDone)
+}
+
 // directLine is what the AI review that read the repository found: the
-// problems it suspects after the recheck and the ones the recheck moved to
-// the reference group, by result; "" when that path did not run or no
-// review of it ended with a result.
+// problems it suspects after the recheck, the ones it did not answer, and
+// the ones it moved to the reference group, by result; "" when that path
+// did not run or no review of it ended with a result. Before
+// report.UnrecheckedListedSince the ones it did not answer were in the
+// reference group.
 func directLine(r *report.Report) string {
 	c := r.CodeReview
 	if c == nil || c.Recheck == nil || c.Sessions == nil || c.Sessions.Accepted == 0 {
@@ -242,7 +256,10 @@ func directLine(r *report.Report) string {
 		return ""
 	}
 	k := c.Recheck
-	line := fmt.Sprintf(msg("direct"), k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)
+	line := fmt.Sprintf(msg("direct_listed"), k.Candidates, k.Supported, k.NotRechecked+k.NotRun, k.Refuted, k.Inconclusive)
+	if n, err := strconv.Atoi(r.Builder.Version); err != nil || n < report.UnrecheckedListedSince {
+		line = fmt.Sprintf(msg("direct"), k.Candidates, k.Supported, k.Refuted, k.Inconclusive, k.NotRechecked+k.NotRun)
+	}
 	if o := c.StaticRecheck; o != nil {
 		// The static analysis rows the recheck examined: the area line
 		// above already counts them where they were placed.

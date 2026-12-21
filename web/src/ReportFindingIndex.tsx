@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { REFERENCE_REASONS, type AnalysisReport, type Finding, type Observation } from './analysisReport';
 import { reportKo as t } from './locales/report-ko';
 import { codeLabels } from './locales/codeLabels';
-import { sevRank } from './reportGroups';
+import { findingState, sevRank } from './reportGroups';
 
 // The judgements that take a finding out of the area counts (internal/report hiddenDisposition).
 const JUDGED = new Set(['false_positive', 'suppressed', 'accepted_risk', 'fixed_by_user']);
@@ -24,7 +24,7 @@ function Row({ f, open, ai, graded, repeats = [] }: { f: Finding; open: (id: str
       {graded ? <>
         {ai && <span className="fi-ai">{k.producerModel}</span>}
         {judged ? <span>{codeLabels.dispositions[f.disposition] ?? f.disposition}</span>
-          : ai && <span>{t.validation[f.validation] ?? f.validation}</span>}
+          : ai && <span>{findingState(f)}</span>}
       </> : <>
         {f.producer && <span>{f.producer === 'model' ? k.producerModel : k.producerTool}</span>}
         <span>{t.validation[f.validation] ?? f.validation}</span>

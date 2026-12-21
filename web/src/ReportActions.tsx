@@ -6,7 +6,7 @@ import { ReportIcon } from './ReportLayout';
 import { analysisCoverage, noneText, type CheckCoverage } from './checkCoverage';
 import { inlineComparisonCode } from './ProjectOverview';
 import { type ActionPlan, DIAGNOSTIC_PLACES, MISMATCH_SHOWN } from './reportActions';
-import { findingHypothesisNotShipped, findingNotShipped, regularStaticLanguages, ruleGroups, severityOf, type RuleGroup } from './reportGroups';
+import { findingHypothesisNotShipped, findingNotShipped, findingState, regularStaticLanguages, ruleGroups, severityOf, type RuleGroup } from './reportGroups';
 import { codeText } from './locales/codeLabels';
 import { reportKo as t, diagnosticDescription } from './locales/report-ko';
 import { reportActionsKo as a } from './locales/report-actions-ko';
@@ -60,7 +60,7 @@ function ActionCard({ f, included, openFinding, tool = false }: { f: Finding; in
         <h6>{f.displayTitle ?? f.title}</h6>
         <p className="report-action-badges">
           {tool ? <span className="report-status-badge" data-tone="neutral" data-producer="tool">{t.keyFacts.producerTool}</span>
-            : <span className="report-status-badge" data-tone={tone(f)}>{label(t.validation, f.validation)}</span>}
+            : <span className="report-status-badge" data-tone={tone(f)}>{findingState(f)}</span>}
           <CitedTextAbsent finding={f} />
           <span className="report-action-severity">{a.severity(label(t.severity, f.severity))}</span>
         </p>
@@ -126,7 +126,7 @@ function CandidateList({ title, note, findings, included, openFinding }: {
       return <li key={f.id}>
         <div className="report-action-list-head">
           <strong>{f.displayTitle ?? f.title}</strong>
-          <span className="report-status-badge" data-tone={tone(f)}>{label(t.validation, f.validation)}</span>
+          <span className="report-status-badge" data-tone={tone(f)}>{findingState(f)}</span>
           <CitedTextAbsent finding={f} />
           <span className="report-action-severity">{a.severity(label(t.severity, f.severity))}</span>
         </div>

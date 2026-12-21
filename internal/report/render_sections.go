@@ -1526,7 +1526,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <h4>{{.Title}}</h4>
 <ul>
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
-<li>{{$l.Label "col.validation"}} · {{lab $l "validation" .Validation}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with recheckText $l .}}
+<li>{{$l.Label "col.validation"}} · {{findingState $l .}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with recheckText $l .}}
 <li data-recheck>{{.}}</li>{{end}}{{range recheckQuestions .}}
 <li data-recheck-question>{{$l.Label "finding.recheck_questions"}} · {{.}}</li>{{end}}{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}

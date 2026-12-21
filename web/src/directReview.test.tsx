@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import direct from '../../examples/report-direct.json';
+import unrechecked from '../../examples/report-direct-unrechecked.json';
 import sectioned from '../../examples/report.json';
 import { parseAnalysisReport } from './analysisReport';
 import { ReportDocument } from './ReportPanel';
@@ -23,7 +24,7 @@ function example(source: Doc, edit?: (doc: Doc) => void) {
 // TC-1572 (web): the report screen shows the AI review that read the
 // repository: the path that ran, the counts, each review with its outcome,
 // time and counts, what the AI read, each finding's recheck, the questions
-// and refuting lines of a refuted one, and the three reference labels.
+// and refuting lines of a refuted one, and the reference labels.
 describe('the AI review that read the repository', () => {
   it('shows the path, the reviews and what the AI read', () => {
     const report = example(direct);
@@ -75,9 +76,37 @@ describe('the AI review that read the repository', () => {
     for (const internal of ['candidate', 'slot', 'barrier', 'session profile']) expect(text).not.toContain(internal);
   });
 
-  it('names a product-code finding the recheck did not reach as not rechecked', () => {
+  // TC-1651 (web): from generator 42 a product-code finding the recheck did not answer stays on
+  // the default list, named "다시 확인 못 함" with the runs that answered; a finding whose slot
+  // never started shows the name without runs.
+  it('keeps a finding the recheck did not answer on the default list by name with its runs', () => {
+    // examples/report-direct-unrechecked.json: one supported finding, one whose slot ended with
+    // one of two runs answered, one past the slots.
+    const report = example(unrechecked);
+    const f = report.findings.find(x => x.recheck?.outcome === 'not_rechecked')!;
+    const notRun = report.findings.find(x => x.recheck?.outcome === 'not_run')!;
+    expect(f.reference).toBeUndefined();
+    expect(notRun.reference).toBeUndefined();
+    expect(report.areas?.code_review).toBe(3);
+    const { container } = render(<ReportDocument report={report} />);
+    const row = [...container.querySelectorAll('.report-finding-index > ul li')].find(li => li.textContent?.includes(f.title));
+    expect(row?.textContent).toContain('다시 확인 못 함');
+    expect(row?.textContent).not.toContain(t.validation.unreviewed);
+    expect(container.querySelector('.report-direct')?.textContent).toContain(t.sections.direct.recheck(3, 1, 0, 0, 2));
+    cleanup();
+    const card = render(<FindingCard f={f} />).container;
+    expect(card.querySelector('[data-recheck-runs]')?.textContent).toContain('다시 확인 못 함 · 확인 2번 중 1번 답함');
+    cleanup();
+    const runs = render(<FindingCard f={notRun} />).container.querySelector('[data-recheck-runs]')?.textContent ?? '';
+    expect(runs.startsWith('다시 확인 못 함')).toBe(true);
+    expect(runs).not.toContain('답함');
+  });
+
+  it('names a product-code finding the recheck did not reach as not rechecked in a generator-41 revision', () => {
     const report = example(direct, doc => {
-      // The test-code finding the recheck did not reach, as if it were product code.
+      // The test-code finding the recheck did not reach, as if it were product code, as
+      // generator 41 placed it.
+      doc.builder.version = '41';
       const f = doc.findings.find((x: Doc) => x.recheck?.outcome === 'not_rechecked');
       f.reference = 'recheck_not_done';
       doc.summary.areas.reference_by_reason.test_or_example_code -= 1;

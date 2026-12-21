@@ -78,6 +78,11 @@ export type Finding = {
   recheck?: FindingRecheck;
 };
 export type FindingRecheck = { outcome: string; runsDone: number; runsPlanned: number; refuting: string[]; questions: string[]; sessions: string[]; investigationCut: boolean };
+// A direct review finding on the default list whose recheck did not answer (builder 42,
+// internal/report UnrecheckedListed): shown as "다시 확인 못 함" with the runs that answered.
+// Earlier builders put it in reference (recheck_not_done), so its stored place tells it.
+export const unrecheckedListed = (f: Pick<Finding, 'recheck' | 'reference'>) =>
+  !!f.recheck && f.recheck.sessions.length > 0 && (f.recheck.outcome === 'not_rechecked' || f.recheck.outcome === 'not_run') && f.reference === undefined;
 const RECHECK_OUTCOMES = ['supported', 'refuted', 'inconclusive', 'not_rechecked', 'not_run'];
 function findingRecheck(v: unknown, builder: unknown): FindingRecheck {
   const x = object(v);

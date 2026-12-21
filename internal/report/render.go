@@ -417,7 +417,7 @@ func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned
 	p(h, mdText(f.Title))
 	p()
 	p("- ", mdText(lab(l, "category", f.Category)), " · ", mdText(tf(l, "actions.severity", lab(l, "severity", f.Severity))), " — ", mdText(f.SeverityReason))
-	p("- ", mdText(l.Label("col.validation")), " · ", mdText(withNote(lab(l, "validation", f.Validation), note)), " · ", mdText(l.Label("opening.disposition")), " · ", mdText(lab(l, "disposition", f.Disposition)))
+	p("- ", mdText(l.Label("col.validation")), " · ", mdText(withNote(findingState(l, f), note)), " · ", mdText(l.Label("opening.disposition")), " · ", mdText(lab(l, "disposition", f.Disposition)))
 	if x := recheckText(l, f); x != "" {
 		p("- ", mdText(x))
 		for _, q := range recheckQuestions(f) {
@@ -746,7 +746,7 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 // htmlFuncs are the template functions of both HTML layouts.
 var htmlFuncs = template.FuncMap{
 	"lab": lab, "hasID": slices.Contains[[]string, string], "citedTextNote": citedTextNote,
-	"recheckText": recheckText, "recheckQuestions": recheckQuestions,
+	"recheckText": recheckText, "recheckQuestions": recheckQuestions, "findingState": findingState,
 	"mergedText": mergedText, "mergedIDs": mergedIDs, "mergedDetails": mergedDetails, "relationText": relationText,
 	"inlineCodeParts": inlineCodeParts,
 	"itoa":            strconv.Itoa,
@@ -840,7 +840,7 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 <h3>{{index $.FindingTitle .ID}}</h3>
 <ul>
 <li>{{lab $.L "category" .Category}} · {{tf $.L "actions.severity" (lab $.L "severity" .Severity)}} — {{.SeverityReason}}</li>
-<li>{{$.L.Label "col.validation"}} · {{lab $.L "validation" .Validation}}{{with citedTextNote $.L $.R .}} · {{.}}{{end}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with recheckText $.L .}}
+<li>{{$.L.Label "col.validation"}} · {{findingState $.L .}}{{with citedTextNote $.L $.R .}} · {{.}}{{end}} · {{$.L.Label "opening.disposition"}} · {{lab $.L "disposition" .Disposition}}</li>{{with recheckText $.L .}}
 <li data-recheck>{{.}}</li>{{end}}{{range recheckQuestions .}}
 <li data-recheck-question>{{$.L.Label "finding.recheck_questions"}} · {{.}}</li>{{end}}{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$.L.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}

@@ -458,8 +458,9 @@ func toolFindingReference(f Finding, obs map[string]Observation) string {
 // inconclusive) is the AI code review area's default list.
 func aiReference(f Finding) string {
 	if x := f.Recheck; x != nil {
-		// A direct review finding: only a supported recheck is on the
-		// default list (DirectReviewSince).
+		// A direct review finding: a supported recheck is on the default
+		// list (DirectReviewSince), and so is one the recheck did not answer
+		// (UnrecheckedListedSince): no answer refuted it.
 		switch {
 		case x.Outcome == RecheckOutcomeRefuted:
 			return RefRecheckRefuted
@@ -467,8 +468,6 @@ func aiReference(f Finding) string {
 			return RefTestCode
 		case x.Outcome == RecheckOutcomeInconclusive:
 			return RefRecheckInconclusive
-		case x.Outcome != RecheckOutcomeSupported:
-			return RefRecheckNotDone
 		}
 		return ""
 	}

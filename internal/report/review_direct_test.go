@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -552,9 +553,9 @@ func findingByTitle(r Report, title string) *Finding {
 }
 
 // TC-1558: every candidate of the accepted sessions is an AI review finding
-// with its recheck. Only a supported one is on the default list ("문제
-// 의심"); refuted, inconclusive and not rechecked ones are reference with
-// their reason, none is deleted. A candidate two sessions submitted is one
+// with its recheck. Only a supported one is "문제 의심" and an item to check
+// first; refuted and inconclusive ones are reference with their reason, a
+// test-code one the recheck did not answer is test code, none is deleted. A candidate two sessions submitted is one
 // finding naming both. Severity and category are the model's. A refuted
 // finding carries the lines the recheck cited and its questions; the
 // code-free export drops the questions.
@@ -668,8 +669,10 @@ func TestDirectReviewCounts(t *testing.T) {
 	if !slices.Contains(r.Limitations, record.LimRecheckOverLimit) || r.Coverage.AIReview.Status != AIReviewPerformed {
 		t.Errorf("limitations %v status %s", r.Limitations, r.Coverage.AIReview.Status)
 	}
-	for _, f := range []string{limitTitle.title, testTitle.title} {
-		if x := findingByTitle(r, f); x.Recheck.Outcome != RecheckOutcomeNotRun || x.Recheck.RunsPlanned != 0 || x.Reference == "" {
+	// Past the slots: product code stays on the default list, test code is
+	// test code.
+	for f, ref := range map[string]string{limitTitle.title: "", testTitle.title: RefTestCode} {
+		if x := findingByTitle(r, f); x.Recheck.Outcome != RecheckOutcomeNotRun || x.Recheck.RunsPlanned != 0 || x.Reference != ref {
 			t.Errorf("%q %+v %q", f, *x.Recheck, x.Reference)
 		}
 	}
@@ -783,8 +786,9 @@ func TestDirectReviewCompatibility(t *testing.T) {
 			t.Errorf("%s differs beyond the builder number", name)
 		}
 	}
-	// A direct run without static recheck records: builder 41 wrote what
-	// builder 40 wrote (testdata/builder40), but for the version.
+	// A direct run without static recheck records and without a product-code
+	// finding the recheck did not answer: this builder writes what builder
+	// 40 wrote (testdata/builder40), but for the version.
 	old, now := map[string]any{}, map[string]any{}
 	for path, into := range map[string]map[string]any{"testdata/builder40/report-direct.json": old, "../../examples/report-direct.json": now} {
 		b, err := os.ReadFile(path)
@@ -899,7 +903,7 @@ func TestDirectReviewValidation(t *testing.T) {
 
 // TC-1573: the Markdown and HTML exports, full and summary, show the
 // recheck of each AI review finding, the questions and the refuting lines
-// of a refuted one, the three reference labels, the path that ran, the
+// of a refuted one, the two reference labels, the path that ran, the
 // list of reviews and what the AI read. TC-1575: their wording uses none
 // of the internal words (outside the machine codes a task table quotes).
 func TestDirectReviewExports(t *testing.T) {
@@ -1005,10 +1009,11 @@ func TestDirectReviewJSONExport(t *testing.T) {
 	}
 }
 
-// TC-1573: a product-code candidate the recheck did not reach is in the
-// reference group as "다시 확인 못 함"; a run no review of which ended with
-// a result still lists how each ended, after the line that says the AI
-// review gave no result.
+// TC-1573: a product-code candidate the recheck did not reach stays on the
+// default list as "다시 확인 못 함" (UnrecheckedListedSince; generator 41
+// put it in reference, TestUnrecheckedStoredRevision); a run no review of
+// which ended with a result still lists how each ended, after the line that
+// says the AI review gave no result.
 func TestDirectReviewExportsEdges(t *testing.T) {
 	render := func(r Report) []string {
 		t.Helper()
@@ -1032,12 +1037,15 @@ func TestDirectReviewExportsEdges(t *testing.T) {
 		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
 		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckRefuted},
 	}, 2).build(t)
-	if n := notDone.Summary.Areas.ByReason[RefRecheckNotDone]; n != 1 {
+	if n := notDone.Summary.Areas.ByReason[RefRecheckNotDone]; n != 0 || notDone.Summary.Areas.CodeReview != 2 {
 		t.Fatalf("not rechecked product code in reference: %d", n)
 	}
+	// The summary report puts the name in bold before the runs.
+	plain := regexp.MustCompile(`<[^>]+>|\*\*`)
+	listed := regexp.MustCompile(`다시 확인 못 함( ·)? AI 코드 검토 d01에서 찾음`)
 	for i, page := range render(notDone) {
-		if !strings.Contains(page, "다시 확인: 문제 아님 1") || !strings.Contains(page, "다시 확인 못 함 1") {
-			t.Errorf("export %d lacks the reference labels", i)
+		if !strings.Contains(page, "다시 확인: 문제 아님 1") || !listed.MatchString(plain.ReplaceAllString(page, "")) {
+			t.Errorf("export %d lacks the reference label or the unrechecked finding", i)
 		}
 	}
 	none := newDirectRun(t, []sessionSpec{{slot: "d01", outcome: record.SessionFailed, reason: "session_no_result"}, {slot: "d02", noRecord: true, outcome: record.SessionFailed}}, nil, 1).build(t)
@@ -1438,5 +1446,180 @@ make_validators()["report.schema.json"].validate(json.load(sys.stdin))`)
 	cmd.Stdin = bytes.NewReader(body)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// unrecheckedRun is a direct run whose recheck answered one candidate
+// (supported), ended one slot with one of two runs answered
+// (not_rechecked) and had no slot for the third (not_run).
+func unrecheckedRun(t *testing.T) Report {
+	t.Helper()
+	return newDirectRun(t, []sessionSpec{
+		{slot: "d01", outcome: record.SessionCompleted, submit: []testSubmission{leakTitle, raceTitle, limitTitle}, reads: [][2]int{{1, 12}}},
+	}, []recheckSpec{
+		{slot: "r001", session: "d01", title: leakTitle.title, outcome: record.RecheckSupported},
+		{slot: "r002", session: "d01", title: raceTitle.title, outcome: record.RecheckNotRechecked},
+	}, 2).build(t)
+}
+
+// TC-1647: a product-code finding the recheck did not answer stays on the
+// default list without a reference reason, unreviewed, named "다시 확인 못
+// 함" with the runs that answered ("확인 2번 중 1번 답함"); a finding whose
+// slot never started shows the name without runs. Neither is "문제 의심",
+// an action item or an item to check first.
+func TestUnrecheckedFindingsListed(t *testing.T) {
+	r := unrecheckedRun(t)
+	race, limit, leak := findingByTitle(r, raceTitle.title), findingByTitle(r, limitTitle.title), findingByTitle(r, leakTitle.title)
+	for _, f := range []*Finding{race, limit} {
+		if f.Reference != "" || f.Validation != ValidationUnreviewed || !UnrecheckedListed(*f) {
+			t.Errorf("%s: reference %q validation %s", f.Title, f.Reference, f.Validation)
+		}
+		if slices.Contains(r.Summary.Priorities, f.ID) || slices.Contains(r.Overview.Opening.Actions, f.ID) {
+			t.Errorf("%s is an item to check first", f.Title)
+		}
+	}
+	if race.Recheck.Outcome != RecheckOutcomeNotRechecked || race.Recheck.RunsDone != 1 || race.Recheck.RunsPlanned != 2 ||
+		limit.Recheck.Outcome != RecheckOutcomeNotRun || limit.Recheck.RunsPlanned != 0 {
+		t.Fatalf("rechecks %+v %+v", *race.Recheck, *limit.Recheck)
+	}
+	if UnrecheckedListed(*leak) || r.Summary.ActionableFindings != 1 || !slices.Contains(r.Summary.Priorities, leak.ID) || r.CodeReview.Recheck.Supported != 1 {
+		t.Errorf("summary %+v recheck %+v", r.Summary, *r.CodeReview.Recheck)
+	}
+	if a := r.Summary.Areas; a.CodeReview != 3 || a.ByReason[RefRecheckNotDone] != 0 {
+		t.Errorf("areas %+v", *a)
+	}
+	if got, want := recheckText(Korean, *race), "다시 확인 못 함 · 확인 2번 중 1번 답함 · AI 코드 검토 d01에서 찾음"; got != want {
+		t.Errorf("recheck line %q, want %q", got, want)
+	}
+	if got, want := recheckText(Korean, *limit), "다시 확인 못 함 · AI 코드 검토 d01에서 찾음"; got != want {
+		t.Errorf("recheck line %q, want %q", got, want)
+	}
+	if got := recheckText(Korean, *leak); !strings.Contains(got, "확인 2번 중 2번 답함") {
+		t.Errorf("supported recheck line %q", got)
+	}
+	body, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateStored(r); err != nil {
+		t.Fatal(err)
+	}
+	// examples/report-direct-unrechecked is this run: a supported finding,
+	// one the recheck ended with one of two runs answered, one past the
+	// slots. The code-free export keeps the placement.
+	exampleFiles(t, r, "../../examples/report-direct-unrechecked")
+	for _, f := range Project(r, false).Findings {
+		if (f.ID == race.ID || f.ID == limit.ID) && !UnrecheckedListed(f) {
+			t.Errorf("code-free export moves %s", f.ID)
+		}
+	}
+	for _, detail := range []string{DetailFull, DetailSummary} {
+		md := strings.ReplaceAll(string(RenderMarkdownAt(r, Digest(body), Korean, detail)), "\\", "")
+		page, err := RenderHTMLAt(r, Digest(body), Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, out := range []string{md, html.UnescapeString(string(page))} {
+			if !strings.Contains(out, "확인 2번 중 1번 답함") || !strings.Contains(out, "다시 확인 못 함") || strings.Contains(out, "확인 0번 중 0번 답함") {
+				t.Errorf("%s export %d does not name the unrechecked findings with their runs", detail, i)
+			}
+		}
+		// The list of findings states the name where it states a validation,
+		// and "문제 의심" counts only the supported finding.
+		if !strings.Contains(md, "**The counter is written without a lock** · 다시 확인 못 함 · ") {
+			t.Errorf("%s Markdown list does not name the unrechecked finding", detail)
+		}
+		if !strings.Contains(md, "찾은 문제 3건: 문제 의심 1 · 문제 아님 0 · 판단 보류 0 · 다시 확인 못 함 2") ||
+			detail == DetailSummary && !strings.Contains(md, "AI 후보 3건 중 문제 의심·재현됨 1건") {
+			t.Errorf("%s Markdown counts more than the supported finding as 문제 의심", detail)
+		}
+	}
+}
+
+// TC-1648: findings the recheck did not answer are pending: with nothing
+// to check first and an AI review performed, the conclusion is 보류
+// (inconclusive). The rule is generator 42's; generator 41's summary rules
+// would have put such a finding on the items to check first.
+func TestUnrecheckedFindingsHoldTheVerdict(t *testing.T) {
+	findings := []Finding{
+		{ID: "review_sc_aaaaaaaaaaaaaaaaaaaa", Severity: "high", Validation: ValidationUnreviewed, Disposition: "open",
+			Recheck: &FindingRecheck{Outcome: RecheckOutcomeNotRechecked, RunsDone: 1, RunsPlanned: 2, Sessions: []string{"d01"}}},
+		{ID: "review_sc_bbbbbbbbbbbbbbbbbbbb", Severity: "medium", Validation: ValidationUnreviewed, Disposition: "open",
+			Recheck: &FindingRecheck{Outcome: RecheckOutcomeNotRun, Sessions: []string{"d01"}}},
+	}
+	s := ComputeSummaryAt(strconv.Itoa(UnrecheckedListedSince), findings, nil)
+	if s.ActionableFindings != 0 || len(s.Priorities) != 0 || s.PendingCandidates != 2 {
+		t.Fatalf("summary %+v", s)
+	}
+	if v := DecideVerdict(StatusCompleted, s, AIReviewPerformed); v != VerdictInconclusive {
+		t.Errorf("verdict %s", v)
+	}
+	if old := ComputeSummaryAt(strconv.Itoa(UnrecheckedListedSince-1), findings, nil); len(old.Priorities) != 2 {
+		t.Errorf("generator 41 summary %+v", old)
+	}
+}
+
+// builder41Unrechecked are the SHA-256 digests of what generator 41 rendered
+// for testdata/builder41/report-direct-unrechecked.json (the run of
+// unrecheckedRun as generator 41 built it, its two unrechecked findings in
+// reference as recheck_not_done).
+var builder41Unrechecked = map[string]string{
+	"markdown-full":    "eee3c2a438ad0ac0621630be98294eecaff7c40f3cc135af237d2b507d078b24",
+	"html-full":        "a5843afee174092ddef4565e9151b28d2010a353cce9d1540f5f5f3b1ad27f05",
+	"markdown-summary": "22926edb862ed2a8238be759eec4854b527243e5879a17b91d8e6f6683c952f7",
+	"html-summary":     "82c0827e7627fd6a5e0dc90bd197a861b917014986ad8eb8c0b091ee57ff3306",
+}
+
+// TC-1649: a generator-41 revision whose unrechecked findings are in
+// reference as recheck_not_done reads, validates and renders as it was
+// stored; a generator-42 report that sends such a finding to reference,
+// and a generator-41 one that lists it, are refused.
+func TestUnrecheckedStoredRevision(t *testing.T) {
+	body, err := os.ReadFile("testdata/builder41/report-direct-unrechecked.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := Unmarshal(body)
+	if err != nil || old.Builder.Version != "41" {
+		t.Fatalf("stored generator-41 revision: %v", err)
+	}
+	for _, title := range []string{raceTitle.title, limitTitle.title} {
+		if f := findingByTitle(old, title); f.Reference != RefRecheckNotDone || UnrecheckedListed(*f) {
+			t.Errorf("%s: reference %q", title, f.Reference)
+		}
+	}
+	if old.Summary.Areas.ByReason[RefRecheckNotDone] != 2 {
+		t.Errorf("areas %+v", *old.Summary.Areas)
+	}
+	for _, detail := range []string{DetailFull, DetailSummary} {
+		page, err := RenderHTMLAt(old, Digest(body), Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for kind, out := range map[string][]byte{"markdown-": RenderMarkdownAt(old, Digest(body), Korean, detail), "html-": page} {
+			if got := domain.Digest(out); got != builder41Unrechecked[kind+detail] {
+				t.Errorf("%s%s of the stored generator-41 revision changed: %s", kind, detail, got)
+			}
+		}
+	}
+	listed := old
+	listed.Findings = slices.Clone(old.Findings)
+	for i := range listed.Findings {
+		if listed.Findings[i].Reference == RefRecheckNotDone {
+			listed.Findings[i].Reference = ""
+		}
+	}
+	listed.Summary = ComputeSummaryAt(listed.Builder.Version, listed.Findings, listed.Observations)
+	listed.Summary.Areas = computeAreas(listed)
+	if err := ValidateStored(listed); err == nil || !strings.Contains(err.Error(), "recheck grade") {
+		t.Errorf("a generator-41 revision that lists an unrechecked finding: %v", err)
+	}
+	now := unrecheckedRun(t)
+	now.Findings = slices.Clone(now.Findings)
+	findingByTitle(now, raceTitle.title).Reference = RefRecheckNotDone
+	now.Summary = ComputeSummaryAt(now.Builder.Version, now.Findings, now.Observations)
+	now.Summary.Areas = computeAreas(now)
+	if err := ValidateStored(now); err == nil || !strings.Contains(err.Error(), "recheck grade") {
+		t.Errorf("a generator-42 report with recheck_not_done: %v", err)
 	}
 }

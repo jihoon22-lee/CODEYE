@@ -42,8 +42,27 @@ const (
 // FindingRecheckOutcomes are the outcomes in documentation order.
 var FindingRecheckOutcomes = []string{RecheckOutcomeSupported, RecheckOutcomeRefuted, RecheckOutcomeInconclusive, RecheckOutcomeNotRechecked, RecheckOutcomeNotRun}
 
+// UnrecheckedListedSince is the first builder that keeps a direct review
+// finding the recheck did not answer (not_rechecked, not_run) on the default
+// list (docs/REPORT.md#직접-검토, A198): no reference reason, validation
+// unreviewed, shown as "다시 확인 못 함" with the runs that answered. It is
+// pending, never an action item or an item to check first. Earlier builders
+// sent it to reference as recheck_not_done.
+const UnrecheckedListedSince = 42
+
+// UnrecheckedListed reports a direct review finding on the default list
+// whose recheck did not answer. Only a finding some session found carries
+// sessions (a static analysis row has none), and before
+// UnrecheckedListedSince such a finding always had a reference reason, so
+// the stored placement alone tells it.
+func UnrecheckedListed(f Finding) bool {
+	x := f.Recheck
+	return x != nil && len(x.Sessions) > 0 && (x.Outcome == RecheckOutcomeNotRechecked || x.Outcome == RecheckOutcomeNotRun) && f.Reference == ""
+}
+
 // Reference reasons of direct review findings (grade.go): the recheck found
-// it is not a problem, could not decide, or did not get to it.
+// it is not a problem, could not decide, or (before UnrecheckedListedSince)
+// did not get to it.
 const (
 	RefRecheckRefuted      = "recheck_refuted"
 	RefRecheckInconclusive = "recheck_inconclusive"
@@ -937,7 +956,8 @@ func recheckText(l Locale, f Finding) string {
 
 // recheckDetail is the runs that answered, whether the tool budget ended an
 // investigation, and the reviews that found it (none for a static analysis
-// row, which a tool found).
+// row, which a tool found). A recheck slot that never started has no runs
+// to count.
 func recheckDetail(l Locale, x FindingRecheck) string {
 	parts := []string{}
 	if x.RunsPlanned > 0 {
