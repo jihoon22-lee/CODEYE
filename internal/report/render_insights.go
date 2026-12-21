@@ -318,9 +318,20 @@ func citedTextNote(l Locale, r Report, f Finding) string {
 	return ""
 }
 
-// validationState is the finding's validation label with citedTextNote.
+// validationState is the finding's state label (findingState) with
+// citedTextNote.
 func validationState(l Locale, r Report, f Finding) string {
-	return withNote(lab(l, "validation", f.Validation), citedTextNote(l, r, f))
+	return withNote(findingState(l, f), citedTextNote(l, r, f))
+}
+
+// findingState is the label of a finding's validation, or for a direct
+// review finding on the default list the recheck did not answer its name
+// "다시 확인 못 함" (UnrecheckedListed).
+func findingState(l Locale, f Finding) string {
+	if UnrecheckedListed(f) {
+		return lab(l, "recheck", f.Recheck.Outcome)
+	}
+	return lab(l, "validation", f.Validation)
 }
 
 func withNote(state, note string) string {

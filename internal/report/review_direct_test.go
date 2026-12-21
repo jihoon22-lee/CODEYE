@@ -1515,6 +1515,10 @@ func TestUnrecheckedFindingsListed(t *testing.T) {
 				t.Errorf("%s export %d does not name the unrechecked findings with their runs", detail, i)
 			}
 		}
+		// The list of findings states the name where it states a validation.
+		if !strings.Contains(md, "**The counter is written without a lock** · 다시 확인 못 함 · ") {
+			t.Errorf("%s Markdown list does not name the unrechecked finding", detail)
+		}
 	}
 }
 
