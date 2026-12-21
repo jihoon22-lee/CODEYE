@@ -951,20 +951,16 @@ func recheckText(l Locale, f Finding) string {
 	if f.Recheck == nil {
 		return ""
 	}
-	return lab(l, "recheck", f.Recheck.Outcome) + " · " + recheckDetail(l, f)
+	return lab(l, "recheck", f.Recheck.Outcome) + " · " + recheckDetail(l, *f.Recheck)
 }
 
 // recheckDetail is the runs that answered, whether the tool budget ended an
 // investigation, and the reviews that found it (none for a static analysis
-// row, which a tool found). A finding on the default list the recheck did
-// not answer counts the runs of its slot that answered (UnrecheckedListed).
-func recheckDetail(l Locale, f Finding) string {
-	x := *f.Recheck
+// row, which a tool found). A recheck slot that never started has no runs
+// to count.
+func recheckDetail(l Locale, x FindingRecheck) string {
 	parts := []string{}
-	switch {
-	case x.RunsPlanned > 0 && UnrecheckedListed(f):
-		parts = append(parts, tf(l, "finding.recheck_runs_answered", x.RunsPlanned, x.RunsDone))
-	case x.RunsPlanned > 0:
+	if x.RunsPlanned > 0 {
 		parts = append(parts, tf(l, "finding.recheck_runs", x.RunsPlanned, x.RunsDone))
 	}
 	if x.InvestigationCut {
@@ -985,7 +981,7 @@ func (v secView) staticRecheckNotes(f Finding) []inspectionNote {
 		return nil
 	}
 	l := v.L
-	notes := []inspectionNote{{Label: lab(l, "recheck", x.Outcome), Text: recheckDetail(l, f)}}
+	notes := []inspectionNote{{Label: lab(l, "recheck", x.Outcome), Text: recheckDetail(l, *x)}}
 	for _, q := range x.Questions {
 		notes = append(notes, inspectionNote{Label: l.Label("finding.recheck_questions"), Text: q})
 	}

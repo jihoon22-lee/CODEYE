@@ -304,14 +304,14 @@ func TestCommentShowsUnrecheckedFindings(t *testing.T) {
 	}
 	for _, want := range []string{
 		"- AI 코드 검토가 찾은 문제 3건: 문제 의심 1 · 다시 확인 못 함 2 · 참고(다시 확인: 문제 아님 0 · 판단 보류 0)\n",
-		"   다시 확인 못 함 (실행 2개 중 1개 답함)\n",
+		"   다시 확인 못 함 (확인 2번 중 1번 답함)\n",
 	} {
 		if body := render(); !strings.Contains(body, want) {
 			t.Errorf("comment lacks %q:\n%s", want, body)
 		}
 	}
 	r.Findings[0].Recheck = &report.FindingRecheck{Outcome: report.RecheckOutcomeNotRun, Sessions: []string{"d01"}}
-	if body := render(); !strings.Contains(body, "   다시 확인 못 함\n") || strings.Contains(body, "0번 답함") || strings.Contains(body, "0개 답함") {
+	if body := render(); !strings.Contains(body, "   다시 확인 못 함\n") || strings.Contains(body, "0번 답함") {
 		t.Errorf("a finding whose slot never started shows runs:\n%s", body)
 	}
 	r.Builder.Version = strconv.Itoa(report.UnrecheckedListedSince - 1)

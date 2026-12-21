@@ -574,7 +574,7 @@ func (v secView) findingCard(f Finding) secCard {
 	add(&c.Lines, "opening.recommendation", f.Recommendation.Summary, nil)
 	add(&c.Lines, "opening.severity_reason", f.SeverityReason, nil)
 	if x := f.Recheck; x != nil {
-		c.Context = append(c.Context, secItem{Label: lab(l, "recheck", x.Outcome), Text: recheckDetail(l, f)})
+		c.Context = append(c.Context, secItem{Label: lab(l, "recheck", x.Outcome), Text: recheckDetail(l, *x)})
 		for _, q := range recheckQuestions(f) {
 			add(&c.Context, "finding.recheck_questions", q, nil)
 		}

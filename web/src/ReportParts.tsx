@@ -293,7 +293,7 @@ function RecheckDetails({ f, recheck }: { f: Finding; recheck: NonNullable<Findi
     <>
       <dt>{r.label}</dt>
       <dd data-recheck-runs={`${recheck.runsDone}/${recheck.runsPlanned}`}>
-        {label(r.outcome, recheck.outcome)}{recheck.runsPlanned > 0 && <> · {(unrecheckedListed(f) ? r.runsAnswered : r.runs)(recheck.runsDone, recheck.runsPlanned)}</>}
+        {label(r.outcome, recheck.outcome)}{recheck.runsPlanned > 0 && <> · {r.runs(recheck.runsDone, recheck.runsPlanned)}</>}
         {recheck.investigationCut && <div className="small" data-investigation-cut>{r.cut}</div>}
         {recheck.sessions.length > 0 && <div className="small">{r.sessions(recheck.sessions)}</div>}
       </dd>

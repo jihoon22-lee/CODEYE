@@ -232,18 +232,15 @@ func areaLine(r *report.Report) string {
 }
 
 // recheckLine is the recheck of a listed finding: its result and the runs
-// that answered. A finding the recheck did not answer counts the runs of its
-// slot, or shows the name alone when its slot never started.
+// that answered. A finding on the default list whose recheck slot never
+// started shows the name alone.
 func recheckLine(f report.Finding) string {
 	x := f.Recheck
 	name := report.Korean.Label("recheck." + x.Outcome)
-	switch {
-	case !report.UnrecheckedListed(f):
-		return fmt.Sprintf(msg("recheck"), name, x.RunsPlanned, x.RunsDone)
-	case x.RunsPlanned > 0:
-		return fmt.Sprintf(msg("recheck_answered"), name, x.RunsPlanned, x.RunsDone)
+	if report.UnrecheckedListed(f) && x.RunsPlanned == 0 {
+		return name
 	}
-	return name
+	return fmt.Sprintf(msg("recheck"), name, x.RunsPlanned, x.RunsDone)
 }
 
 // directLine is what the AI review that read the repository found: the

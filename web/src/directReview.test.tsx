@@ -95,8 +95,7 @@ describe('the AI review that read the repository', () => {
     expect(container.querySelector('.report-direct')?.textContent).toContain(t.sections.direct.recheck(3, 1, 0, 0, 2));
     cleanup();
     const card = render(<FindingCard f={f} />).container;
-    expect(card.querySelector('[data-recheck-runs]')?.textContent).toContain('다시 확인 못 함 · 실행 2개 중 1개 답함');
-    expect(card.textContent).not.toContain('확인 2번 중 1번 답함');
+    expect(card.querySelector('[data-recheck-runs]')?.textContent).toContain('다시 확인 못 함 · 확인 2번 중 1번 답함');
     cleanup();
     const runs = render(<FindingCard f={notRun} />).container.querySelector('[data-recheck-runs]')?.textContent ?? '';
     expect(runs.startsWith('다시 확인 못 함')).toBe(true);

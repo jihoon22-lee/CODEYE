@@ -1464,7 +1464,7 @@ func unrecheckedRun(t *testing.T) Report {
 
 // TC-1647: a product-code finding the recheck did not answer stays on the
 // default list without a reference reason, unreviewed, named "다시 확인 못
-// 함" with the runs that answered ("실행 2개 중 1개 답함"); a finding whose
+// 함" with the runs that answered ("확인 2번 중 1번 답함"); a finding whose
 // slot never started shows the name without runs. Neither is "문제 의심",
 // an action item or an item to check first.
 func TestUnrecheckedFindingsListed(t *testing.T) {
@@ -1488,7 +1488,7 @@ func TestUnrecheckedFindingsListed(t *testing.T) {
 	if a := r.Summary.Areas; a.CodeReview != 3 || a.ByReason[RefRecheckNotDone] != 0 {
 		t.Errorf("areas %+v", *a)
 	}
-	if got, want := recheckText(Korean, *race), "다시 확인 못 함 · 실행 2개 중 1개 답함 · AI 코드 검토 d01에서 찾음"; got != want {
+	if got, want := recheckText(Korean, *race), "다시 확인 못 함 · 확인 2번 중 1번 답함 · AI 코드 검토 d01에서 찾음"; got != want {
 		t.Errorf("recheck line %q, want %q", got, want)
 	}
 	if got, want := recheckText(Korean, *limit), "다시 확인 못 함 · AI 코드 검토 d01에서 찾음"; got != want {
@@ -1520,8 +1520,7 @@ func TestUnrecheckedFindingsListed(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, out := range []string{md, html.UnescapeString(string(page))} {
-			if !strings.Contains(out, "실행 2개 중 1개 답함") || !strings.Contains(out, "다시 확인 못 함") || strings.Contains(out, "확인 2번 중 1번 답함") ||
-				strings.Contains(out, "확인 0번 중 0번 답함") || strings.Contains(out, "실행 0개") {
+			if !strings.Contains(out, "확인 2번 중 1번 답함") || !strings.Contains(out, "다시 확인 못 함") || strings.Contains(out, "확인 0번 중 0번 답함") {
 				t.Errorf("%s export %d does not name the unrechecked findings with their runs", detail, i)
 			}
 		}
