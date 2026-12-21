@@ -3049,7 +3049,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
 - **후보.** 받은 세션만 후보를 만든다.
   - 받은 제출이 후보다(`origin: session`). 같은 제목(공백 정리)과 같은 위치 집합은 하나로 묶고 후보 ID(`sc_…`)가 같다. ID가 실행의 모든 세션에서 같으므로 세션 사이의 병합은 ID로 한다. 이 후보는 글을 다시 싣지 않고 발견 ID(`findings`)만 가리킨다. 제목·주장·이유·분류·심각도·위치는 첫 발견의 것이다.
   - 제출이 하나도 없는 세션은 마지막 답의 번호 항목 가운데 `경로:줄` 인용이 세션 도구가 읽을 수 있는 스냅샷 파일(그대로, 또는 끝이 같은 경로 하나)과 그 파일의 줄 안으로 풀리고, 그 세션이 읽거나 검색으로 보여 준 줄과 겹치는 항목을 후보로 만든다(`origin: session_final_text`, 제한 `session_final_text_candidates`). 그런 위치만 싣는다. 나머지 항목은 `final_text_unsubmitted`로 센다.
-  - 기록 검증과 같은 검사가 후보를 하나씩 본다. 제출은 도구 서버가 받을 때 기록과 같은 한도(글, 분류, 심각도, 1부터의 줄, 스냅샷 안의 경로)로 검사하므로 받은 제출은 기록 검사를 통과한다. 최종 글 후보는 기록 검사(`record.CheckFinalTextCandidate`)를 통과한 것만 두고, 나머지는 `final_text_unsubmitted`로 센다. 후보를 한꺼번에 버리지 않는다.
+  - 기록 검증과 같은 검사로 후보를 하나씩 본다. 도구 서버는 제출을 받을 때 기록과 같은 한도(글, 분류, 심각도, 1부터의 줄, 스냅샷 안의 경로)로 검사한다. 그래서 받은 제출은 기록 검사를 통과한다. 최종 글 후보는 기록 검사(`record.CheckFinalTextCandidate`)를 통과한 것만 남기고, 나머지는 `final_text_unsubmitted`로 센다. 후보를 한꺼번에 버리지 않는다.
   - 위치마다 그 세션의 도구가 준 것과 비교한 값을 둔다. `overlaps_read`(읽은 범위와 겹침), `contained_in_read`(한 범위 안), `search_hit`(검색이 보여 준 줄). 유효한 인용은 겹침이나 검색 줄이다.
 - **기록(스키마 0.10, 단계 `session`).** [예시](../examples/review/session.json)
   - 결과와 메시지별 호출(`session_step`)을 담는다. `session_step`은 `first`, `restart`, `followup`, `retry`, `retry_followup`이다. `restart`는 첫 메시지나 `retry`나 다른 `restart` 뒤에 연달아 둘까지다.
@@ -3063,7 +3063,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     - 그래도 넘으면 뒤의 발견부터 뺀다(`findings_dropped`).
     - 제목·심각도·위치는 남고 제한 `session_texts_cut`이 붙는다.
   - 발췌 경로의 필드(근거, 관측, 상류, 후보, 검증 등)는 비어 있다.
-  - 기록 검증이 끝내 받지 않으면 작업은 `review_record_invalid`로 실패하고 걸린 부분의 코드 하나를 남긴다([기록 쓰기](#후보-다시-확인)의 코드와 같다).
+  - 기록 검증이 끝내 받지 않으면 작업은 `review_record_invalid`로 실패한다. 걸린 부분의 코드 하나를 함께 남긴다. 코드는 [기록 쓰기](#후보-다시-확인)와 같다.
   - 도구 기록은 따로 artifact(`application/vnd.codeye.review-session+json`)로 둔다.
 - **보고서.** 생성기 40부터 받은 세션의 후보마다 AI 코드 검토 발견이 다시 확인 결과와 함께 실리고, 세션 수·결과와 AI가 읽은 범위가 실린다([직접 검토](REPORT.md#직접-검토)). 세션이 실패해도 보고서는 정상으로 만들어진다(`TestDirectRunReport`).
 - **자체 서빙 모델로 잰 세션(OpenCode 2.4.5 사본, 비공개 소스 하나).**
@@ -3101,9 +3101,9 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     - 스냅샷에 있는지(그대로, 또는 끝이 같은 경로 하나: `resolved_by_suffix`), 줄이 파일 안인지
     - 그 실행의 세션이 읽은 범위와 겹치는지(`overlaps_read`), 한 범위 안인지(`contained_in_read`), 검색으로 보여 준 줄인지(`search_hit`)
   - 유효한 인용은 파일과 줄이 맞고 겹침이나 검색 줄인 것이다. 아니면 `invalid_reason`이 남는다.
-  - 기록이 담을 수 없는 인용은 싣지 않고 `citations_withheld`로 센다. 경로가 아니거나 비밀정보처럼 보이는 경로, 1보다 작은 줄(`host.example:0` 같은 주소도 인용 모양이다), 24개를 넘는 인용이다. 기록 검증과 같은 검사(`record.CheckRecheckCitation`)로 정한다.
+  - 기록이 담을 수 없는 인용은 싣지 않고 `citations_withheld`로 센다. 경로가 아니거나 비밀정보처럼 보이는 경로, 1보다 작은 줄, 24개를 넘는 인용이 그렇다. `host.example:0` 같은 주소도 인용 모양으로 읽힌다. 기록 검증과 같은 검사(`record.CheckRecheckCitation`)로 정한다.
   - 유효한 인용은 실은 인용에서만 센다. 그래서 0번 줄만 인용한 반박은 `undetermined`(`refutation_citation_invalid`)다.
-  - 질문은 기록이 받는 것만 싣는다(`record.CheckRecheckQuestion`: 번호 1 이상, 한 줄 글). 번호가 0이거나 읽을 수 없게 긴 질문은 `question_count`에만 센다. 근거 글도 기록이 받지 않으면 비운다.
+  - 질문은 기록이 받는 것만 싣는다(`record.CheckRecheckQuestion`: 번호 1 이상, 한 줄 글). 번호가 0이거나 번호가 너무 길어 읽을 수 없는 질문은 `question_count`에만 센다. 근거 글도 기록이 받지 않으면 비운다.
   - 유효한 인용이 증명하는 것은 그 줄이 그 실행의 세션에 실제로 주어졌다는 것뿐이다. 그 줄이 주장과 관련 있는지는 증명하지 않는다. 그래서 반박한 실행의 인용 줄은 기록의 근거로 남기고, 보고서는 그 발췌를 보여 주어 읽는 사람이 판단하게 한다.
 - **실행 결과.**
   - `refuted`: 반박 답에 유효한 인용이 하나 이상 있다. 그 인용 줄은 기록의 근거에 `origin: cited` 발췌로 남는다(발췌 경로의 인용처럼 80줄까지. 더 긴 인용은 유효한 인용으로만 남는다). 유효한 인용이 없으면 `undetermined`(`refutation_citation_invalid`)다.
@@ -3149,13 +3149,13 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
   - 메시지별 호출(`session_step`과 `run`)을 담는다.
   - 대상 세션 기록은 상류에 같은 digest로 있고, 상류는 실행의 세션 작업뿐이다.
   - 같은 기록 모양으로 [정적 분석 결과](#정적-분석-결과-다시-확인)도 다시 확인한다.
-- **기록 쓰기.** 답한 실행을 기록 검증 하나 때문에 잃지 않는다. [결정 A199](DECISIONS.md)
-  - 기록 검증이 인용 때문에 기록을 받지 않으면 모든 실행의 인용과 인용 근거를 빼고 다시 쓴다. 뺀 인용은 `citations_withheld`로 센다.
-    - 반박한 실행은 인용이 없으므로 `undetermined`(`refutation_citation_invalid`)다. 결합 결과는 위의 규칙대로 실행에서 다시 정한다.
-    - 실행 1의 반박으로 실행 2를 건너뛴 slot은 건너뛴 것이 아니게 되고 `not_rechecked`(`recheck_run_failed`)로 실패한다. 기록은 남는다.
-  - 질문이나 근거 글 때문이면 모든 실행의 질문이나 근거 글을 빼고 다시 쓴다. 둘 다 없어도 되는 항목이다.
-  - 다시 쓴 기록은 제한 `review_record_reduced`와 걸린 부분의 코드를 단다.
-  - 그래도 받지 않거나 다른 부분이 걸리면 작업은 `review_record_invalid`로 실패한다. 첫 쓰기에서 답한 slot이면 다시 정한 결과와 관계없이 그렇다. 첫 쓰기에서 이미 실패한 작업은 자기 이유를 지키고 이 코드를 제한으로 단다.
+- **기록 쓰기.** 기록 검증 하나 때문에 답한 실행을 잃지 않는다. [결정 A199](DECISIONS.md)
+  - 기록 검증이 인용 때문에 기록을 받지 않으면 모든 실행에서 인용과 인용 근거를 빼고 다시 쓴다. 뺀 인용은 `citations_withheld`로 센다.
+    - 반박한 실행은 인용이 없어지므로 `undetermined`(`refutation_citation_invalid`)다. 결합 결과는 위의 규칙대로 실행에서 다시 정한다.
+    - 실행 1의 반박으로 실행 2를 건너뛴 slot은 그 반박이 남지 않는다. 실행 2를 건너뛸 이유가 없어지므로 slot은 `not_rechecked`(`recheck_run_failed`)로 실패한다. 기록은 남는다.
+  - 질문이나 근거 글 때문이면 모든 실행에서 질문이나 근거 글을 빼고 다시 쓴다. 둘 다 없어도 되는 항목이다.
+  - 다시 쓴 기록에는 제한 `review_record_reduced`와 걸린 부분의 코드가 붙는다.
+  - 다시 쓴 기록도 받지 않거나 다른 부분이 걸리면 작업은 `review_record_invalid`로 실패한다. 첫 쓰기에서 답한 slot은 다시 정한 결과와 관계없이 이렇게 실패한다. 첫 쓰기에서 이미 실패한 작업은 자기 이유를 그대로 두고 이 코드를 제한으로 단다.
   - 걸린 부분은 코드 하나로 남는다: `review_record_part_citation`(인용과 인용 근거), `review_record_part_question`(질문), `review_record_part_text`(근거 글), `review_record_part_candidate`(세션 발견·후보, 발췌 경로 후보·검증), `review_record_part_call`(호출과 도구 호출), `review_record_part_other`(그 밖). 검증 메시지는 작업 결과에 싣지 않는다. 세션 기록과 발췌 경로 기록도 같은 코드를 남긴다.
 - **보고서.** 생성기 40부터 후보의 발견에 결과·실행 수·반박 근거 줄·질문을 싣고 `code_review.recheck`가 결과별로 센다. `supported`만 문제 의심이다. 생성기 42부터 다시 확인하지 못한 발견도 "다시 확인 못 함"으로 기본 목록에 남는다([직접 검토](REPORT.md#직접-검토)).
 

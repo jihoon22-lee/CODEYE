@@ -2742,7 +2742,7 @@
   - 항목 검사를 기록 패키지가 내보낸다(`CheckRecheckCitation`, `CheckRecheckQuestion`, `CheckRecheckReason`, `CheckSessionFinding`, `CheckFinalTextCandidate`). 기록 검증이 같은 함수를 부른다. 워커는 실을 때 이 검사로 거르고, 걸린 항목은 세기만 한다(`citations_withheld`, `question_count`, `final_text_unsubmitted`). 근거 글은 비운다.
   - 반박의 유효한 인용은 실은 인용에서만 센다. 인용을 모두 잃은 반박은 `undetermined`(`refutation_citation_invalid`)다. 결합 결과는 늘 실행에서 정한다.
   - 기록 검증은 오류에 고정된 부분 이름을 단다(`citation`, `question`, `text`, `candidate`, `call`, `other`). 이름은 검증이 그 부분의 검사를 부르는 자리에서 붙인다. 메시지를 읽지 않는다(`record.BlockedPart`).
-  - 다시 확인의 첫 쓰기가 인용·질문·근거 글 때문에 거절되면 모든 실행에서 그 부분을 빼고 한 번 더 쓴다. 남은 기록은 `review_record_reduced`와 부분 코드를 단다. 검증 규칙은 하나도 느슨하게 하지 않았다.
+  - 다시 확인의 첫 쓰기가 인용·질문·근거 글 때문에 거절되면 모든 실행에서 그 부분을 빼고 한 번 더 쓴다. 남은 기록은 `review_record_reduced`와 부분 코드를 단다. 기록 검증의 규칙은 하나도 느슨하게 하지 않는다.
   - 끝내 거절된 기록은 다시 확인·세션·발췌 경로 모두 `review_record_invalid`와 부분 코드 하나(`review_record_part_*`)를 남긴다. 검증 메시지는 작업 결과에 싣지 않는다.
   - 세션 발견은 도구 서버가 받을 때 같은 한도로 검사하므로 기록 쓰기에서 다시 거르지 않는다. 세션 후보는 하나씩만 거르고 한꺼번에 버리지 않는다.
   - 번호 읽기는 `int`를 넘는 숫자를 -1로 읽는다. 측정 파서의 결과(`measured-rules.json`)에는 그런 입력이 없어 측정 규칙과 어긋나지 않는다.
