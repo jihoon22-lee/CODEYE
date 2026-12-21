@@ -1399,6 +1399,12 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1636 | 도구를 요청한 메시지가 있는 직접 검토 세션(`review`의 `TestLimitCutSessionWithAForeignTool`, 실제 `opencode` 세션과 가짜 실행기) | 첫 메시지가 플랫폼 도구로 읽고 제출한 뒤 `bash`를 요청하면 제한시간에 끝났든 0으로 끝났든 세션은 `failed`(`policy_blocked`)다. 후보가 없고 후속을 보내지 않는다. `bash`가 없으면 `time_limit`이고, 후속이 답하며 제출이 후보로 남는다. 제한시간에 끝난 첫 메시지 뒤 후속이 `bash`를 요청하면(후속이 제출했어도) 세션은 `failed`(`policy_blocked`)이고 후보가 없다. 출력 상한에서 멈춘 첫 메시지 뒤 다시 보낸 메시지가 제출하고 `bash`를 요청한 뒤 제한시간에 끝나도 같다. 실패한 세션은 한도로 끝낸 프로세스를 적지 않는다 | REQ-010,026; [A197](DECISIONS.md) |
 | TC-1637 | 다시 확인의 `policy_blocked` 질문 호출(`review`의 `TestRecheckBlockedCallAfterALimit`) | 질문 호출이 `policy_blocked`로 끝나면 제한시간이 그 프로세스를 끝냈든 아니든 그 실행은 다시 하지 않고 실패한다. 실행 2는 그대로 돈다. slot은 `recheck_run_failed`로 실패하고 한도로 끝낸 프로세스를 적지 않는다 | REQ-010,026; [A197](DECISIONS.md) |
 | TC-1638 | 실제 OpenCode에서 한도로 끝난 메시지의 도구 요청(`opencode`의 `TestLiveLimitEndedMessageIsScreened`, `CODEYE_TEST_OPENCODE_BIN`이 있을 때 2.4.5·2.6.3, 루프백의 가짜 Messages 서버) | 공급자가 세션 메시지의 첫 요청에 `bash` 도구 호출로 답하고 다음 요청을 붙잡아 두면, 도구 요청이 이벤트 출력에 먼저 나오고 메시지의 제한시간이 프로세스를 끝낸 뒤 메시지는 `policy_blocked`다(정리 확인, 프로세스 식별자 남음). 첫 요청부터 붙잡으면 `model_timeout`이다 | REQ-026; NFR-007; [A197](DECISIONS.md) |
+| TC-1639 | 기록이 담을 수 없는 인용(`review`의 `TestRecheckWithholdsLineZeroCitation`·`TestRecheckRefutationOnLineZero`) | 결론이 `stands`인 두 실행의 글에 `host.example:0`과 `gateway.go:0`이 있으면 두 인용은 싣지 않고 `citations_withheld`로 센다. slot은 `supported`로 성공한다. 0번 줄만 인용한 반박은 `undetermined`(`refutation_citation_invalid`)이고 인용 근거가 없다 | REQ-010,011,027; [A199](DECISIONS.md) |
+| TC-1640 | 질문 번호와 넘친 숫자(`review`의 `TestRecheckQuestionNumbers`·`TestRecheckRefutationOnWrappedLine`, `reviewanswer`의 `TestNumberDoesNotWrap`) | 0번 질문과 `int`를 넘는 번호의 질문은 싣지 않고 `question_count`에만 센다. 기록은 남는다. `int`를 넘는 숫자는 -1이고 질문·인용·항목 번호로 바뀌지 않는다. 앞의 0은 값을 바꾸지 않는다. 넘쳐 읽은 줄 하나만 인용한 반박은 `undetermined`다 | REQ-010,027; [A199](DECISIONS.md) |
+| TC-1641 | 인용 때문에 거절된 기록(`review`의 `TestRecheckReducedForCitations`, 쓰기 직전에 인용 하나를 바꾸는 시험용 연결) | 첫 쓰기가 인용 때문에 거절되면 모든 인용과 인용 근거를 빼고 다시 쓴다. 반박한 실행은 `undetermined`다. 실행 2를 건너뛴 반박은 `not_rechecked`(`recheck_run_failed`)로 실패하고 호출은 `result_discarded`이며 기록과 제한 `review_record_reduced`·`review_record_part_citation`이 남는다. `stands`와 반박이면 `inconclusive`로 성공한다. 질문이나 근거 글 때문에 거절되면 모든 실행의 질문이나 근거 글을 빼고 `supported` 그대로 성공한다. 다시 쓴 기록도 거절되면 답했던 slot은 `review_record_invalid`로 실패하고 부분 코드 하나만 남으며 기록이 없다 | REQ-010,026,027; NFR-008; [A199](DECISIONS.md) |
+| TC-1642 | 끝내 거절된 기록(`review`의 `TestRecordRefusedForGood`·`TestRefusedRecordNamesItsReason`) | 호출의 모델 이름을 기록이 받지 않으면 다시 확인·세션·발췌 경로 작업은 `review_record_invalid`로 실패하고 걸린 부분의 코드는 `review_record_part_call` 하나다. 결과의 이유와 제한은 모두 코드이고 검증 메시지가 없다 | REQ-010,026; NFR-008; [A199](DECISIONS.md) |
+| TC-1643 | 항목 검사와 기록 검증(`review`의 `TestRecordItemChecksMatchValidator`) | 내보낸 검사가 인용(0번 줄, 거꾸로 된 범위, 루트 밖 경로, 매니페스트에 없는 유효 인용, 겹침 없는 포함, 모르는 이유), 질문(0번, 두 줄, 너무 긴 글), 근거 글(공백뿐, 너무 긺), 세션 발견(0번 줄, 두 줄 제목, `info`, 스냅샷 밖)을 거절하면 기록 검증도 거절하고 같은 부분(`citation`·`question`·`text`·`candidate`)을 댄다. 받는 항목은 둘 다 받는다. 세션이 뒷받침하지 않는 최종 글 후보는 거절한다 | REQ-010,027; [A199](DECISIONS.md) |
+| TC-1644 | 받을 때 검사하는 제출(`review`의 `TestSessionSubmissionsCheckedOnArrival`) | 기록이 거절할 제출(0번 줄, 거꾸로 된 범위, 스냅샷 밖·루트 밖 경로, 위치 없음, 두 줄·너무 긴 제목, 빈·너무 긴 주장, 빈 이유, 모르는 분류, `info`)과 파일 끝을 넘는 줄은 도구 서버가 `refused:`로 거절한다. 받은 제출은 기록 검사를 통과한다 | REQ-010,026; [A199](DECISIONS.md) |
 | TC-1647 | 다시 확인 못 한 발견의 자리(`report`의 `TestUnrecheckedFindingsListed`) | 생성기 42에서 확인 2번 중 1번 답한 `not_rechecked` 발견과 slot 밖의 `not_run` 발견이 참고 이유 없이 기본 목록에 있고 검증 상태는 `unreviewed`다. 문제 의심 수, `actionable_findings`, `priorities`, 먼저 확인할 항목에 들지 않는다. 다시 확인 줄은 "다시 확인 못 함 · 확인 2번 중 1번 답함"과 이름만이고, HTML·Markdown(전체·요약)의 발견 목록이 판단 대신 그 이름을 적고 "문제 의심" 수는 1이다. `examples/report-direct-unrechecked.json`이 이 실행이고 코드 미포함 내보내기도 자리를 지킨다 | REQ-012,013, REQ-027; [A198](DECISIONS.md) |
 | TC-1648 | 다시 확인 못 한 발견과 결론(`report`의 `TestUnrecheckedFindingsHoldTheVerdict`) | 다시 확인 못 한 발견만 남고 AI 검토가 `performed`이면 먼저 확인할 항목이 없고 남은 후보로 세어 결론이 보류다. 생성기 41 규칙의 요약은 같은 발견을 먼저 확인할 항목에 넣는다 | REQ-012,013; [A198](DECISIONS.md) |
 | TC-1649 | 생성기 41의 다시 확인 못 한 발견(`report`의 `TestUnrecheckedStoredRevision`) | `recheck_not_done`을 가진 생성기 41 리비전이 읽히고 검증되며 HTML·Markdown(전체·요약)이 저장한 digest 그대로다. 생성기 42 보고서의 `recheck_not_done`과 그런 발견을 기본 목록에 둔 생성기 41 리비전은 읽기 검증이 거부한다. 묶음 검사(`validate_bundle.py`)도 같은 두 경우를 거부한다 | REQ-012,013; [A198](DECISIONS.md) |
@@ -1505,7 +1511,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-002,015 | ARCHITECTURE, EXECUTION, SECURITY | TC-02,04,17,266, TC-256, TC-259~264, TC-1077,1079 |
 | REQ-003 | ARCHITECTURE | TC-03,04,353 |
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354, TC-1580~1583, TC-1600~1604 |
-| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548, TC-1552,1553,1557, TC-1567,1568, TC-1587,1588,1591, TC-1614,1615,1619, TC-1636,1637 |
+| REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548, TC-1552,1553,1557, TC-1567,1568, TC-1587,1588,1591, TC-1614,1615,1619, TC-1636,1637, TC-1639~1644 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-1558~1563, TC-1570~1576, TC-1647~1651, TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1546,1549, TC-1551,1557, TC-1567,1569 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
@@ -1514,8 +1520,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
-| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1577~1579, TC-1584~1592, TC-1605,1606,1609, TC-1610~1619, TC-1623~1625, TC-1630~1638 |
-| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548, TC-1551~1555, TC-1567,1568, TC-1577~1579, TC-1586,1587,1589,1592, TC-1614, TC-1626, TC-1647 |
+| REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1577~1579, TC-1584~1592, TC-1605,1606,1609, TC-1610~1619, TC-1623~1625, TC-1630~1638, TC-1641,1642,1644 |
+| REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548, TC-1551~1555, TC-1567,1568, TC-1577~1579, TC-1586,1587,1589,1592, TC-1614, TC-1626, TC-1639~1641,1643, TC-1647 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
 | REQ-030 | SECURITY, OPERATIONS | TC-30,240~245, TC-1042 |
 | REQ-031 | REPORT, SECURITY | TC-15,31,266 |
@@ -1538,7 +1544,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, [UI 성능](#고위험-시나리오) |
 | NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163, TC-1547,1550, TC-1555,1556, TC-1569, TC-1584,1585, TC-1611~1613, TC-1618,1619, TC-1630~1633, TC-1638 |
-| NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33, TC-1548, TC-1553,1557, TC-1568 |
+| NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33, TC-1548, TC-1553,1557, TC-1568, TC-1641,1642 |
 
 주요 문서 열의 이름은 `docs/` 아래 같은 이름의 `.md` 파일이다. 이 표는 요구별 대표 시험이며, 나머지 연결은 영역별 표의 요구 열에 있다.
 

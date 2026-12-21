@@ -217,8 +217,10 @@ type RecheckCitation struct {
 // steps the run sent, in order.
 // QuestionCount is the question lines of the question call's last answer;
 // Questions those of them the record keeps (screened, bounded).
-// CitationsWithheld counts citations not kept (a path the record cannot
-// hold, past MaxRecheckCitations). Tools summarise the run's session.
+// CitationsWithheld counts citations not kept: one CheckRecheckCitation
+// refuses (a path the record cannot hold, a line below 1), one past
+// MaxRecheckCitations, and every citation of a record written again without
+// its citations (LimRecordReduced). Tools summarise the run's session.
 type RecheckRun struct {
 	Run               int               `json:"run"`
 	Outcome           string            `json:"outcome"`
@@ -372,13 +374,14 @@ func validateRecheck(r Record, want Expect) error {
 	cited := map[string]Excerpt{}
 	for _, e := range r.Evidence {
 		sha, ok := want.Lookup(e.Path)
+		// The record's evidence is the cited lines of its refuting runs.
 		switch {
 		case e.Origin != OriginCited || e.Kind != cmp.Or(SourceKind(e.Path), "document") || e.Text != "" || e.Within != "" || e.PathClass != "" || e.Symbol != "" || e.DirectivePath != "":
-			return invalid("recheck evidence shape")
+			return inPart(PartCitation, invalid("recheck evidence shape"))
 		case !ok || e.SHA256 != sha || e.Start < 1 || e.End < e.Start || e.ID != ExcerptID(r.Snapshot, e.Path, sha, e.Start, e.End):
-			return invalid("recheck evidence identity")
+			return inPart(PartCitation, invalid("recheck evidence identity"))
 		case cited[e.ID].ID != "":
-			return invalid("recheck evidence repeated")
+			return inPart(PartCitation, invalid("recheck evidence repeated"))
 		}
 		cited[e.ID] = e
 	}
@@ -391,7 +394,7 @@ func validateRecheck(r Record, want Expect) error {
 		}
 	}
 	if len(used) != len(cited) {
-		return invalid("recheck evidence not cited")
+		return inPart(PartCitation, invalid("recheck evidence not cited"))
 	}
 	if budgetCut != slices.Contains(r.Limitations, LimRecheckAnswersBudgetCut) {
 		return invalid("recheck answers budget limitation")
@@ -399,7 +402,60 @@ func validateRecheck(r Record, want Expect) error {
 	if stepCut(r.Calls) != slices.Contains(r.Limitations, LimRecheckStepCut) {
 		return invalid("recheck step cut limitation")
 	}
-	return checkRecheckCalls(r)
+	return inPart(PartCall, checkRecheckCalls(r))
+}
+
+// CheckRecheckQuestion is the record's rule for one question of a run: a
+// number from 1, a text of one line (SafeText, MaxRecheckQuestionText) and
+// an optional start file of the same kind. The worker keeps only the
+// questions it accepts; the validator applies it to every question.
+func CheckRecheckQuestion(q RecheckQuestion) error {
+	if q.Number < 1 || !SafeText(q.Text) || len(q.Text) > MaxRecheckQuestionText || strings.ContainsAny(q.Text, "\r\n") ||
+		(q.StartFile != "" && (!SafeText(q.StartFile) || len(q.StartFile) > MaxRecheckQuestionText || strings.ContainsAny(q.StartFile, "\r\n"))) {
+		return invalid("recheck question")
+	}
+	return nil
+}
+
+// CheckRecheckReason is the record's rule for a run's reason text: empty,
+// or SafeText within MaxRecheckReason.
+func CheckRecheckReason(text string) error {
+	if text != "" && (!SafeText(text) || len(text) > MaxRecheckReason) {
+		return invalid("recheck reason text")
+	}
+	return nil
+}
+
+// CheckRecheckCitation is the record's rule for one citation of a run,
+// whatever the run concluded: a path the record can hold, lines from 1, the
+// platform's checks consistent with each other and with the snapshot
+// manifest (want.Lookup). Whether a citation may name cited evidence
+// depends on its run and is checked with the run. The worker keeps only the
+// citations it accepts and counts the rest (RecheckRun.CitationsWithheld);
+// the validator applies it to every citation.
+func CheckRecheckCitation(c RecheckCitation, want Expect) error {
+	if domain.ValidateEvidencePath(c.Path) != nil || Sensitive([]byte(c.Path)) || c.StartLine < 1 || c.EndLine < c.StartLine {
+		return invalid("recheck citation")
+	}
+	inSnapshot := false
+	if want.Lookup != nil {
+		_, inSnapshot = want.Lookup(c.Path)
+	}
+	switch {
+	case c.Contained && !c.Overlaps:
+		return invalid("recheck citation checks")
+	case c.Valid != (c.InvalidReason == ""):
+		return invalid("recheck citation validity")
+	case c.Valid && (!inSnapshot || !(c.Overlaps || c.SearchHit)):
+		return invalid("recheck citation validity")
+	case !c.Valid && !slices.Contains([]string{CitationNotInSnapshot, CitationPathAmbiguous, CitationOutsideFile, CitationNotServed}, c.InvalidReason):
+		return invalid("recheck citation reason")
+	case !c.Valid && c.InvalidReason != CitationNotInSnapshot && c.InvalidReason != CitationPathAmbiguous && !inSnapshot:
+		return invalid("recheck citation outside the snapshot")
+	case c.InvalidReason == CitationNotServed && (c.Overlaps || c.SearchHit):
+		return invalid("recheck citation reason")
+	}
+	return nil
 }
 
 func slotIndex(slot string) int {
@@ -472,11 +528,14 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 		return invalid("recheck run outcome")
 	case run.Outcome == RunUndetermined && !(run.Answered == RunUndetermined && run.Failure == "" || run.Answered == RunRefuted && run.Failure == RecheckCitationInvalid):
 		return invalid("undetermined recheck run")
-	case run.Followups == nil || run.Questions == nil || run.Citations == nil || run.QuestionCount < 0 || len(run.Questions) > min(run.QuestionCount, MaxRecheckQuestions) ||
-		len(run.Citations) > MaxRecheckCitations || run.CitationsWithheld < 0:
+	case run.Followups == nil || run.Questions == nil || run.Citations == nil || run.QuestionCount < 0:
 		return invalid("recheck run lists")
-	case run.ReasonText != "" && (!SafeText(run.ReasonText) || len(run.ReasonText) > MaxRecheckReason):
-		return invalid("recheck reason text")
+	case len(run.Questions) > min(run.QuestionCount, MaxRecheckQuestions):
+		return inPart(PartQuestion, invalid("recheck run questions"))
+	case len(run.Citations) > MaxRecheckCitations || run.CitationsWithheld < 0:
+		return inPart(PartCitation, invalid("recheck run citations"))
+	case CheckRecheckReason(run.ReasonText) != nil:
+		return inPart(PartText, CheckRecheckReason(run.ReasonText))
 	case !validSessionTools(run.Tools) || run.Tools.Submissions != 0:
 		return invalid("recheck tool summary")
 	case run.AnswersBudgetCut && !run.AnswersCut, run.AnswersStepCut && (!run.AnswersCut || run.AnswersBudgetCut):
@@ -495,47 +554,32 @@ func checkRecheckRun(run RecheckRun, n int, want Expect, cited map[string]Excerp
 		last = i
 	}
 	for _, q := range run.Questions {
-		if q.Number < 1 || !SafeText(q.Text) || len(q.Text) > MaxRecheckQuestionText || strings.ContainsAny(q.Text, "\r\n") ||
-			(q.StartFile != "" && (!SafeText(q.StartFile) || len(q.StartFile) > MaxRecheckQuestionText || strings.ContainsAny(q.StartFile, "\r\n"))) {
-			return invalid("recheck question")
+		if err := CheckRecheckQuestion(q); err != nil {
+			return inPart(PartQuestion, err)
 		}
 	}
 	valid := false
 	for _, c := range run.Citations {
-		if domain.ValidateEvidencePath(c.Path) != nil || Sensitive([]byte(c.Path)) || c.StartLine < 1 || c.EndLine < c.StartLine {
-			return invalid("recheck citation")
+		if err := CheckRecheckCitation(c, want); err != nil {
+			return inPart(PartCitation, err)
 		}
-		_, inSnapshot := want.Lookup(c.Path)
-		switch {
-		case c.Contained && !c.Overlaps:
-			return invalid("recheck citation checks")
-		case c.Valid != (c.InvalidReason == ""):
-			return invalid("recheck citation validity")
-		case c.Valid && (!inSnapshot || !(c.Overlaps || c.SearchHit)):
-			return invalid("recheck citation validity")
-		case !c.Valid && !slices.Contains([]string{CitationNotInSnapshot, CitationPathAmbiguous, CitationOutsideFile, CitationNotServed}, c.InvalidReason):
-			return invalid("recheck citation reason")
-		case !c.Valid && c.InvalidReason != CitationNotInSnapshot && c.InvalidReason != CitationPathAmbiguous && !inSnapshot:
-			return invalid("recheck citation outside the snapshot")
-		case c.InvalidReason == CitationNotServed && (c.Overlaps || c.SearchHit):
-			return invalid("recheck citation reason")
-		case c.EvidenceID != "" && (!c.Valid || run.Outcome != RunRefuted || c.EndLine-c.StartLine+1 > MaxCitedLines):
-			return invalid("recheck citation evidence")
+		if c.EvidenceID != "" && (!c.Valid || run.Outcome != RunRefuted || c.EndLine-c.StartLine+1 > MaxCitedLines) {
+			return inPart(PartCitation, invalid("recheck citation evidence"))
 		}
 		if c.EvidenceID != "" {
 			e, ok := cited[c.EvidenceID]
 			if !ok || e.Path != c.Path || e.Start != c.StartLine || e.End != c.EndLine {
-				return invalid("recheck citation evidence")
+				return inPart(PartCitation, invalid("recheck citation evidence"))
 			}
 			used[c.EvidenceID] = true
 		}
 		valid = valid || c.Valid
 	}
 	if run.Outcome == RunRefuted && !valid {
-		return invalid("refutation without a valid citation")
+		return inPart(PartCitation, invalid("refutation without a valid citation"))
 	}
 	if run.Outcome == RunUndetermined && run.Failure == RecheckCitationInvalid && valid {
-		return invalid("refutation citation marked invalid")
+		return inPart(PartCitation, invalid("refutation citation marked invalid"))
 	}
 	return nil
 }

@@ -733,10 +733,11 @@ func (s *roleStage) sessionCandidates(run sessionAttempt, src *exploreSource, co
 		}
 		return
 	}
-	seen := map[string]bool{}
+	seen, want := map[string]bool{}, expectStage(s.j, record.StageSession)
 	for _, it := range items {
 		c, ok := finalTextCandidate(it, src, cov)
-		if !ok || seen[c.ID] || len(sess.Candidates) >= record.MaxSessionCandidates {
+		// An item the record would refuse is counted, not kept.
+		if !ok || record.CheckFinalTextCandidate(c, want) != nil || seen[c.ID] || len(sess.Candidates) >= record.MaxSessionCandidates {
 			sess.FinalTextUnsubmitted++
 			continue
 		}
@@ -858,15 +859,20 @@ func (s *roleStage) endSession(log *analysis.ArtifactFile, outcome, reason strin
 			err = recordWriteError{err}
 		}
 	}
+	// A record refused for good names the part that refused it, never the
+	// validator's message.
 	switch {
 	case err == nil:
 		res.Limitations = addLim(res.Limitations, s.rec.PublicLimitations()...)
-	case res.Status != domain.TaskSucceeded:
+	case errors.As(err, new(recordWriteError)) && res.Status != domain.TaskSucceeded:
 		res.Limitations = addLim(res.Limitations, "review_record_invalid")
 	case errors.As(err, new(recordWriteError)):
 		return result(domain.TaskFailed, "review_record_failed")
+	case res.Status != domain.TaskSucceeded:
+		res.Limitations = addLim(res.Limitations, "review_record_invalid", record.PartLimitation(record.BlockedPart(err)))
 	default:
-		return result(domain.TaskFailed, "review_record_invalid")
+		res = result(domain.TaskFailed, "review_record_invalid")
+		res.Limitations = []string{record.PartLimitation(record.BlockedPart(err))}
 	}
 	return res
 }

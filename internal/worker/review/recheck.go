@@ -511,13 +511,18 @@ func (s *roleStage) recheckRun(sc SessionCaller, src *exploreSource, texts reche
 		}
 		text, _ := clipUTF8(x.Text, record.MaxRecheckQuestionText)
 		start, _ := clipUTF8(x.StartFile, record.MaxRecheckQuestionText)
-		if !record.SafeText(text) || strings.ContainsAny(text, "\r\n") {
-			continue
-		}
-		if !record.SafeText(start) || strings.ContainsAny(start, "\r\n") {
+		// A start file the record refuses is dropped; the question stays.
+		if record.CheckRecheckQuestion(record.RecheckQuestion{Number: 1, Text: "-", StartFile: start}) != nil {
 			start = ""
 		}
-		out.rec.Questions = append(out.rec.Questions, record.RecheckQuestion{Number: max(1, x.Number), Text: text, StartFile: start})
+		// A question the record cannot hold as written (a number below 1 or
+		// too long to read, a text it refuses) is left out; QuestionCount
+		// still counts its line.
+		q := record.RecheckQuestion{Number: x.Number, Text: text, StartFile: start}
+		if record.CheckRecheckQuestion(q) != nil {
+			continue
+		}
+		out.rec.Questions = append(out.rec.Questions, q)
 	}
 	answers, err := reviewpack.Fill(texts.answers, map[string]string{reviewpack.PlaceQuestions: q.Text})
 	if err != nil {
@@ -622,7 +627,7 @@ func reasonText(answer string) string {
 		}
 	}
 	t, _ = clipUTF8(strings.TrimSpace(t), record.MaxRecheckReason)
-	if !record.SafeText(t) {
+	if record.CheckRecheckReason(t) != nil {
 		return ""
 	}
 	return t
@@ -630,8 +635,12 @@ func reasonText(answer string) string {
 
 // checkCitations records the citations of the comparison's answers, each
 // checked against the snapshot and what the run's session served, and
-// returns how many are valid.
+// returns how many are valid. A citation the record cannot hold
+// (record.CheckRecheckCitation: a path it refuses, a line below 1) or past
+// record.MaxRecheckCitations is counted in CitationsWithheld instead; only
+// kept citations count as valid.
 func (s *roleStage) checkCitations(out *recheckRun, src *exploreSource, cov explore.Coverage, texts []string) int {
+	want := expectStage(s.j, record.StageRecheck)
 	var files []string
 	for _, f := range src.Files() {
 		files = append(files, f.Path)
@@ -659,10 +668,6 @@ func (s *roleStage) checkCitations(out *recheckRun, src *exploreSource, cov expl
 					cit.InvalidReason = record.CitationNotInSnapshot
 				}
 			}
-			if domain.ValidateEvidencePath(cit.Path) != nil || record.Sensitive([]byte(cit.Path)) {
-				out.rec.CitationsWithheld++
-				continue
-			}
 			key := cit.Path + "\x00" + strconv.Itoa(cit.StartLine) + "\x00" + strconv.Itoa(cit.EndLine)
 			if keys[key] {
 				continue
@@ -688,7 +693,7 @@ func (s *roleStage) checkCitations(out *recheckRun, src *exploreSource, cov expl
 				cit.Overlaps, cit.Contained, cit.SearchHit = false, false, false
 			}
 			cit.Valid = cit.InvalidReason == ""
-			if len(out.rec.Citations) == record.MaxRecheckCitations {
+			if record.CheckRecheckCitation(cit, want) != nil || len(out.rec.Citations) == record.MaxRecheckCitations {
 				out.rec.CitationsWithheld++
 				continue
 			}
@@ -763,8 +768,43 @@ func (s *roleStage) sessionCall(r opencode.Reply, role, step string, run, sent i
 
 // endRecheck writes the recheck record and returns the task's result:
 // succeeded for an answered recheck, budget_exhausted for one not run,
-// otherwise its failure, cancellation or recovery.
+// otherwise its failure, cancellation or recovery. A record whose write is
+// refused for its citations, questions or reason texts is written once more
+// without that part (reduceRecheck) and names the reduction and the part. A
+// record refused for good fails the task with review_record_invalid and the
+// code of the part that refused it; the validator's message never leaves.
 func (s *roleStage) endRecheck(outcome, reason string) analysis.TaskResult {
+	res, err := s.writeRecheck(outcome, reason)
+	// A refusal fails the task as the first write's outcome had it: an
+	// answered slot whose reduced record is refused too fails with
+	// review_record_invalid, not with the reduced outcome's reason.
+	answered := res.Status == domain.TaskSucceeded
+	if err != nil && !errors.As(err, new(recordWriteError)) {
+		part := record.BlockedPart(err)
+		if o, r, ok := s.reduceRecheck(part, outcome, reason); ok {
+			s.rec.Limitations = addLim(s.rec.Limitations, record.LimRecordReduced, record.PartLimitation(part))
+			res, err = s.writeRecheck(o, r)
+		}
+	}
+	switch {
+	case err == nil:
+		res.Limitations = addLim(res.Limitations, s.rec.PublicLimitations()...)
+	case errors.As(err, new(recordWriteError)) && res.Status != domain.TaskSucceeded:
+		res.Limitations = addLim(res.Limitations, "review_record_invalid")
+	case errors.As(err, new(recordWriteError)):
+		return result(domain.TaskFailed, "review_record_failed")
+	case !answered:
+		res.Limitations = addLim(res.Limitations, "review_record_invalid", record.PartLimitation(record.BlockedPart(err)))
+	default:
+		res = result(domain.TaskFailed, "review_record_invalid")
+		res.Limitations = []string{record.PartLimitation(record.BlockedPart(err))}
+	}
+	return res
+}
+
+// writeRecheck sets the record's outcome from the combined outcome and
+// writes the record; the result is the task's for that outcome.
+func (s *roleStage) writeRecheck(outcome, reason string) (analysis.TaskResult, error) {
 	k := s.rec.Recheck
 	k.Outcome, k.Reason = outcome, reason
 	res := analysis.TaskResult{Status: domain.TaskSucceeded}
@@ -792,24 +832,63 @@ func (s *roleStage) endRecheck(outcome, reason string) analysis.TaskResult {
 		// reason it ended (A190, A195).
 		res.StoppedAtLimit = slices.Clone(s.stopped)
 	}
+	if s.beforeWrite != nil {
+		s.beforeWrite(&s.rec)
+	}
 	b, err := record.Marshal(s.rec, expectStage(s.j, record.StageRecheck))
-	if err == nil {
-		p := filepath.Join(s.j.Scratch, "review.recheck."+k.Slot+".json")
-		if err = os.WriteFile(p, bytes.TrimSpace(b), 0o600); err == nil {
-			res.Artifacts = append(res.Artifacts, analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType})
-		} else {
-			err = recordWriteError{err}
+	if err != nil {
+		return res, err
+	}
+	p := filepath.Join(s.j.Scratch, "review.recheck."+k.Slot+".json")
+	if err := os.WriteFile(p, bytes.TrimSpace(b), 0o600); err != nil {
+		return res, recordWriteError{err}
+	}
+	res.Artifacts = append(res.Artifacts, analysis.ArtifactFile{Path: p, Role: "other", MediaType: MediaType})
+	return res, nil
+}
+
+// reduceRecheck takes the refused part out of every run: all citations
+// (counted in CitationsWithheld, with the cited evidence), all questions
+// (QuestionCount still counts them) or all reason texts. A run that refuted
+// has no citation left, so it is undetermined (refutation_citation_invalid),
+// and a skipped second run is no longer skipped for a refutation. The
+// outcome is then computed from the runs as on the normal path; a slot that
+// ended otherwise keeps its outcome. ok is false for any other part.
+func (s *roleStage) reduceRecheck(part, outcome, reason string) (string, string, bool) {
+	k := s.rec.Recheck
+	switch part {
+	case record.PartCitation:
+		for i := range k.Runs {
+			run := &k.Runs[i]
+			run.CitationsWithheld += len(run.Citations)
+			run.Citations = []record.RecheckCitation{}
+			if run.Outcome == record.RunRefuted {
+				run.Outcome, run.Failure = record.RunUndetermined, record.RecheckCitationInvalid
+			}
 		}
-	}
-	switch {
-	case err == nil:
-		res.Limitations = addLim(res.Limitations, s.rec.PublicLimitations()...)
-	case res.Status != domain.TaskSucceeded:
-		res.Limitations = addLim(res.Limitations, "review_record_invalid")
-	case errors.As(err, new(recordWriteError)):
-		return result(domain.TaskFailed, "review_record_failed")
+		s.rec.Evidence = []record.Excerpt{}
+		if k.SecondRunSkipped {
+			k.SecondRunSkipped = false
+			s.rec.Limitations = slices.DeleteFunc(slices.Clone(s.rec.Limitations), func(l string) bool { return l == record.LimRecheckSecondRunSkipped })
+		}
+	case record.PartQuestion:
+		for i := range k.Runs {
+			k.Runs[i].Questions = []record.RecheckQuestion{}
+		}
+	case record.PartText:
+		for i := range k.Runs {
+			k.Runs[i].ReasonText = ""
+		}
 	default:
-		return result(domain.TaskFailed, "review_record_invalid")
+		return outcome, reason, false
 	}
-	return res
+	switch outcome {
+	case record.RecheckCancelled, record.RecheckRecoveryRequired, record.RecheckNotRun:
+		return outcome, reason, true
+	}
+	outcome = record.CombineRecheck(k.Runs, record.RecheckRuns)
+	if outcome == record.RecheckNotRechecked {
+		return outcome, reasonRecheckRunFailed, true
+	}
+	return outcome, "", true
 }

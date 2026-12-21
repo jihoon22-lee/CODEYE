@@ -262,9 +262,13 @@ type roleStage struct {
 	// sending, when set, is told each request the exchange sends, just
 	// before the call.
 	sending func()
-	h       Handler
-	ctx     context.Context
-	j       analysis.Job
+	// beforeWrite, when set, is given a recheck record just before each
+	// write; tests refuse a write with it that the per-item checks cannot
+	// reach.
+	beforeWrite func(*record.Record)
+	h           Handler
+	ctx         context.Context
+	j           analysis.Job
 	// full is the job as the analyzers ran it when j is its review view
 	// (nil: j itself).
 	full   *analysis.Job
@@ -824,7 +828,7 @@ func (s *roleStage) fail(res analysis.TaskResult) *analysis.TaskResult {
 		if errors.As(err, new(recordWriteError)) {
 			res.Limitations = addLim(res.Limitations, "review_record_failed")
 		} else {
-			res.Limitations = addLim(res.Limitations, "review_record_invalid")
+			res.Limitations = addLim(res.Limitations, "review_record_invalid", record.PartLimitation(record.BlockedPart(err)))
 		}
 	}
 	return &res
@@ -844,7 +848,10 @@ func (s *roleStage) finish() analysis.TaskResult {
 		if errors.As(err, new(recordWriteError)) {
 			return result(domain.TaskFailed, "review_record_failed")
 		}
-		return result(domain.TaskFailed, "review_record_invalid")
+		// The part that refused the record, never the validator's message.
+		res := result(domain.TaskFailed, "review_record_invalid")
+		res.Limitations = []string{record.PartLimitation(record.BlockedPart(err))}
+		return res
 	}
 	if reduced {
 		s.rec.Limitations = addLim(s.rec.Limitations, record.LimExplorationReduced)
