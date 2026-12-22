@@ -201,8 +201,7 @@ func unlessRoot(id int, line string) string {
 // worker's own environment is in it.
 func (a *Attempt) environment(tools toolView, browser string, packages bool) map[string]string {
 	path := []string{HomeDir + "/.local/bin", HomeDir + "/.cargo/bin", HomeDir + "/go/bin"}
-	path = append(path, tools.Path...)
-	path = append(path, insideLinks, "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
+	path = append(append(append(path, insideLinks), tools.Path...), systemPath...)
 	env := map[string]string{
 		"HOME": HomeDir, "USER": "user", "LOGNAME": "user", "SHELL": "/bin/sh", "LANG": "C.UTF-8", "TERM": "dumb", "TMPDIR": "/tmp",
 		"NO_COLOR": "1", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1",

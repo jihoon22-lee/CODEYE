@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // How long a call waits. The model's tool call has to answer within
@@ -88,7 +88,7 @@ func Probe(ctx context.Context, self string) Availability {
 	if err != nil {
 		return Availability{Reason: ReasonInitFailed, Detail: "no temporary directory"}
 	}
-	defer removeTree(dir)
+	defer source.Remove(dir)
 	fail := func(err error) Availability {
 		var r *Refusal
 		if errors.As(err, &r) {
@@ -147,7 +147,7 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 			if s.w != nil {
 				s.w.close()
 			}
-			removeTree(dir)
+			_ = source.Remove(dir)
 		}
 	}()
 	if stage.Packages {
@@ -676,23 +676,7 @@ func (s *Space) Close() executor.Result {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		removeTree(s.dir)
+		_ = source.Remove(s.dir)
 	})
 	return s.result
-}
-
-// removeTree removes dir also where a command left directories without
-// write permission (Go's module cache is one). No process of the space is
-// left that could change the tree meanwhile.
-func removeTree(dir string) {
-	if os.RemoveAll(dir) == nil {
-		return
-	}
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if d != nil && d.IsDir() {
-			_ = os.Chmod(p, 0o700)
-		}
-		return nil
-	})
-	_ = os.RemoveAll(dir)
 }

@@ -308,6 +308,9 @@ func useShop(t *testing.T, set string) {
 	r = do(BrowserAction{Action: "select", Ref: ref(`"크기"`), Text: "보통"})
 	holds("no such option", "작게 | 크게")
 
+	if r = do(BrowserAction{Action: "resize", Width: 400}); r.Command.Command != "browser resize 400x900" {
+		t.Errorf("%s", r.Command.Command)
+	}
 	do(BrowserAction{Action: "resize", Width: 390, Height: 844})
 	holds("Window: 390x844 (the page is ")
 	r = do(BrowserAction{Action: "screenshot", Name: "orders narrow"})

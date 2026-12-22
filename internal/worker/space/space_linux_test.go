@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // The test binary stands in for the codeye executable: it answers the two
@@ -86,6 +87,7 @@ func newBench(t *testing.T, change func(*Config)) bench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = source.Remove(cfg.Dir) })
 	return bench{a, t, cfg.Workspace, cfg}
 }
 

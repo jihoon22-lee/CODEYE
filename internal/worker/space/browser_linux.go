@@ -194,7 +194,7 @@ func (a BrowserAction) String() string {
 	case "screenshot":
 		return strings.TrimSpace("browser screenshot " + a.Name)
 	case "resize":
-		return fmt.Sprintf("browser resize %dx%d", a.Width, a.Height)
+		return fmt.Sprintf("browser resize %d", a.Width)
 	}
 	return "browser " + a.Action
 }
@@ -711,6 +711,7 @@ func (b *browser) act(ctx context.Context, a BrowserAction, d *done) error {
 		if a.Height != 0 {
 			b.height = a.Height
 		}
+		d.shown = fmt.Sprintf("browser resize %dx%d", b.width, b.height)
 		return b.size(ctx)
 	case "reset":
 		return b.reset(ctx)
