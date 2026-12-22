@@ -41,7 +41,6 @@ CI_NOT_RUN = {
     "smoke:exploration": "CI runs TC-437 through --instance; this option only runs it without --instance",
     "smoke:instance-model": "needs a real OpenCode (TC-184, TC-272)",
     "smoke:stages": "needs a real OpenCode 2.x (TC-1717, TC-1739)",
-    "smoke:pilot": "sends paid model requests",
     "script:test_opencode_policy.py": "needs an installed OpenCode CLI (TC-77)",
     "script:offline_smoke.py": "needs a built offline pack, unshare and strace; run by hand (TC-245)",
 }
@@ -52,7 +51,6 @@ REQUIRED_COMMANDS = (
     "go vet ./...",
     "python scripts/ci_coverage.py --go",
     "python scripts/validate_bundle.py",
-    "python fixtures/regression/corpus.py --check",
     "go build -o bin/codeye ./cmd/codeye",
 )
 

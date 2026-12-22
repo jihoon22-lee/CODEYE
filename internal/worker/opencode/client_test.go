@@ -386,9 +386,10 @@ func TestLiveOpenCode(t *testing.T) {
 
 // A relay answer that arrives later than OpenCode's own 300 s header and
 // chunk waits still reaches the review when the call timeout is longer:
-// the managed profile carries the call timeout as both waits. Run it with
-// the relay in front of scripts/fake_model_upstream.py --delay-seconds
-// (for example 320) and CODEYE_TEST_MODEL_TIMEOUT above the delay (400s).
+// the managed profile carries the call timeout as both waits. Run it with a
+// relay file (CODEYE_TEST_REVIEW_RELAY) that names
+// scripts/fake_model_upstream.py --delay-seconds (for example 320) and
+// CODEYE_TEST_MODEL_TIMEOUT above the delay (400s).
 func TestLiveRelaySlowAnswer(t *testing.T) {
 	descriptor, limit := os.Getenv("CODEYE_TEST_REVIEW_RELAY"), os.Getenv("CODEYE_TEST_MODEL_TIMEOUT")
 	if descriptor == "" || limit == "" {
@@ -409,14 +410,16 @@ func TestLiveRelaySlowAnswer(t *testing.T) {
 	}
 }
 
-// Once the relay has reserved a real upstream request, cancel the client and
-// require OS-confirmed cleanup. The relay still accounts for the upstream call.
+// Once the upstream has received the request, cancel the client and require
+// OS-confirmed cleanup. Run it with a relay file (CODEYE_TEST_REVIEW_RELAY)
+// that names scripts/fake_model_upstream.py --delay-seconds 60 --dump DIR
+// (CODEYE_TEST_REVIEW_DUMP=DIR).
 func TestLiveInFlightCancel(t *testing.T) {
-	ledger, descriptor := os.Getenv("CODEYE_TEST_REVIEW_LEDGER"), os.Getenv("CODEYE_TEST_REVIEW_RELAY")
-	if ledger == "" || descriptor == "" {
-		t.Skip("explicit real in-flight cancellation not enabled")
+	dump, descriptor := os.Getenv("CODEYE_TEST_REVIEW_DUMP"), os.Getenv("CODEYE_TEST_REVIEW_RELAY")
+	if dump == "" || descriptor == "" {
+		t.Skip("in-flight cancellation against the fake upstream not requested")
 	}
-	before, err := os.Stat(ledger)
+	before, err := os.ReadDir(dump)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +435,7 @@ func TestLiveInFlightCancel(t *testing.T) {
 				submitted <- false
 				return
 			case <-tick.C:
-				if st, err := os.Stat(ledger); err == nil && st.Size() > before.Size() {
+				if now, err := os.ReadDir(dump); err == nil && len(now) > len(before) {
 					submitted <- true
 					cancel()
 					return

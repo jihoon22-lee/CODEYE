@@ -196,14 +196,10 @@ jobs:
           go vet ./...
       - name: The Linux jobs together run every test and check
         run: python scripts/ci_coverage.py --go
-      - name: Documentation contracts and regression fixture
+      - name: Documentation contracts and script tests
         run: |
           python -m unittest discover -s scripts -p test_ci_coverage.py -v
-          python -m unittest discover -s scripts -p test_model_budget_relay.py -v
-          python -m unittest discover -s scripts -p test_relay_messages_front.py -v
-          python -m unittest discover -s scripts -p test_relay_self_served.py -v
           python -m unittest discover -s scripts -p test_fake_model_upstream.py -v
-          python -m unittest discover -s scripts -p test_quality_eval.py -v
           python -m unittest discover -s scripts -p test_guide_score.py -v
           python -m unittest discover -s scripts -p test_offline_pack.py -v
           python -m unittest discover -s scripts -p test_install_check.py -v
@@ -212,7 +208,6 @@ jobs:
           python -m unittest discover -s scripts -p test_doc_ids.py -v
           python scripts/validate_bundle.py
           python -m unittest discover -s fixtures/cleanup -p 'test_*.py' -v
-          python fixtures/regression/corpus.py --check
       - name: Build CLI
         run: go build -o bin/codeye ./cmd/codeye
 
