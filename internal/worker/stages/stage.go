@@ -154,7 +154,7 @@ func (a *attempt) place(ctx context.Context) {
 		fail(err)
 		return
 	}
-	spaces, err := a.h.cfg.Spaces(ctx, SpaceRequest{Workspace: a.site.workspace, Dir: filepath.Join(a.dir(), "space"), Original: a.places.original,
+	spaces, err := a.h.cfg.Spaces(ctx, SpaceRequest{Workspace: a.site.workspace, Dir: filepath.Join(a.dir(), "space"), Temp: filepath.Join(a.job.Scratch, "tmp"), Original: a.places.original,
 		Secrets: a.secrets, Protected: []string{a.job.Snapshot.SnapshotDir}})
 	if err != nil {
 		fail(err)

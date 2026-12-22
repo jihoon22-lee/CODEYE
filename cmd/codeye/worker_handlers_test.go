@@ -29,7 +29,7 @@ func TestWorkerHandlersComposeDiscovery(t *testing.T) {
 		t.Skip("go toolchain not found at GOROOT/bin")
 	}
 	hs, missing, err := workerHandlers(context.Background(), &workerproto.Hello{GoExecutable: goExe, ScratchRoot: t.TempDir()}, &executor.Executor{})
-	if err != nil || len(hs) != 2 || strings.Join(missing, ",") != "staticcheck:not_configured,errcheck:not_configured,cppcheck:not_configured,clang-tidy:not_configured,gcc-analyzer:not_configured,ruff:not_configured,mypy:not_configured,pyright:not_configured,bandit:not_configured,import-linter:not_configured,eslint:not_configured,tsc:not_configured,eslint-typed:not_configured,dependency-cruiser:not_configured,cargo-check:not_configured,clippy:not_configured,cargo-doc:not_configured,pmd:not_configured,spotbugs:not_configured,"+structureNotConfigured {
+	if err != nil || len(hs) != 3 || strings.Join(missing, ",") != "staticcheck:not_configured,errcheck:not_configured,cppcheck:not_configured,clang-tidy:not_configured,gcc-analyzer:not_configured,ruff:not_configured,mypy:not_configured,pyright:not_configured,bandit:not_configured,import-linter:not_configured,eslint:not_configured,tsc:not_configured,eslint-typed:not_configured,dependency-cruiser:not_configured,cargo-check:not_configured,clippy:not_configured,cargo-doc:not_configured,pmd:not_configured,spotbugs:not_configured,"+structureNotConfigured {
 		t.Fatalf("handlers %d missing %v err %v", len(hs), missing, err)
 	}
 	if info := hs[0].Info(); info.Name != "analyzers" || info.Capability != "analysis:deep-review" {
@@ -110,7 +110,7 @@ func TestWorkerHandlersComposeReview(t *testing.T) {
 		}
 	}
 	hs, _, err := workerHandlers(context.Background(), &workerproto.Hello{GoExecutable: goExe, ScratchRoot: t.TempDir(), ReviewMaxCalls: 600}, &executor.Executor{})
-	if err != nil || len(hs) != 2 {
+	if err != nil || len(hs) != 3 {
 		t.Fatal(err)
 	}
 	src := t.TempDir()
@@ -152,7 +152,7 @@ func TestWorkerHandlersKnowTheNodeToolchain(t *testing.T) {
 		node, want = p, "staticcheck:not_configured,errcheck:not_configured,cppcheck:not_configured,clang-tidy:not_configured,gcc-analyzer:not_configured,ruff:not_configured,mypy:not_configured,pyright:not_configured,bandit:not_configured,import-linter:not_configured,eslint:not_configured,tsc:not_configured,eslint-typed:not_configured,dependency-cruiser:not_configured,cargo-check:not_configured,clippy:not_configured,cargo-doc:not_configured,pmd:not_configured,spotbugs:not_configured,"+structureNotConfigured
 	}
 	hs, missing, err := workerHandlers(context.Background(), &workerproto.Hello{GoExecutable: goExe, ScratchRoot: t.TempDir(), AnalyzerTools: map[string]string{"node": node}}, &executor.Executor{})
-	if err != nil || len(hs) != 2 || strings.Join(missing, ",") != want {
+	if err != nil || len(hs) != 3 || strings.Join(missing, ",") != want {
 		t.Fatalf("handlers %d missing %v err %v", len(hs), missing, err)
 	}
 }
@@ -168,7 +168,7 @@ func TestWorkerHandlersRunJavaProject(t *testing.T) {
 	runner := &executor.Executor{}
 	hs, _, err := workerHandlers(ctx, &workerproto.Hello{ScratchRoot: t.TempDir(),
 		AnalyzerTools: map[string]string{"java": java, "pmd": pmd, "spotbugs": spotbugs}}, runner)
-	if err != nil || len(hs) != 2 {
+	if err != nil || len(hs) != 3 {
 		t.Fatalf("Java-only worker handlers: %v, %v", len(hs), err)
 	}
 	fx := packtest.NewFixture(t, "", map[string]string{"src/main/java/example/Example.java": `package example;
@@ -216,7 +216,7 @@ func TestWorkerHandlersRunDependencyContracts(t *testing.T) {
 	runner := &executor.Executor{}
 	hs, _, err := workerHandlers(ctx, &workerproto.Hello{ScratchRoot: t.TempDir(), AdvertiseWithoutBaseline: true,
 		AnalyzerTools: map[string]string{"node": node, "dependency-cruiser": cruiser, "import-linter": importLinter}}, runner)
-	if err != nil || len(hs) != 2 {
+	if err != nil || len(hs) != 3 {
 		t.Fatalf("architecture handlers %d, error %v", len(hs), err)
 	}
 	fx := packtest.NewFixture(t, "", map[string]string{
@@ -282,7 +282,7 @@ func TestWorkerHandlersPlanCompileDBGeneration(t *testing.T) {
 		t.Skip("set CODEYE_TEST_CPPCHECK for the planned chain")
 	}
 	hs, _, err = workerHandlers(context.Background(), &workerproto.Hello{ScratchRoot: t.TempDir(), AnalyzerTools: map[string]string{"cppcheck": cppcheck}}, &executor.Executor{})
-	if err != nil || len(hs) != 2 {
+	if err != nil || len(hs) != 3 {
 		t.Fatalf("handlers %d %v", len(hs), err)
 	}
 	for _, h := range hs {
@@ -302,7 +302,7 @@ func TestWorkerHandlersInstallForJSTestsOnly(t *testing.T) {
 	ctx := context.Background()
 	hs, _, err := workerHandlers(ctx, &workerproto.Hello{ScratchRoot: t.TempDir(), AdvertiseWithoutBaseline: true,
 		Dependencies: &workerproto.Dependencies{CacheRoot: t.TempDir()}}, &executor.Executor{})
-	if err != nil || len(hs) != 2 {
+	if err != nil || len(hs) != 3 {
 		t.Fatalf("handlers %d, %v", len(hs), err)
 	}
 	if hs[0].Info().Capability != "analysis:deep-review" || hs[1].Info().Capability != "analysis:with-tests" {

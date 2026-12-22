@@ -543,26 +543,31 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 	depCfg.JSConsumer = !unusable["tsc"] || !unusable["eslint-typed"]
 	depCfg.PythonConsumers = pythonConsumers(cfg, missing)
 	depCfg.JavaConsumer = !unusable["spotbugs"]
-	var testHandler analysis.Handler
+	// more are the handlers of the profiles that run a project's tests.
+	var more []analysis.Handler
 	for i, handler := range hs {
 		if handler.Info().Name == analyzerpack.CompositeName {
+			observer := discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg), Toolchains: builtin.ToolchainProbes(cfg)}
+			// before puts the platform's own tasks in front of static:
+			// discovery, the dependency tasks of fetch, then C/C++ compile DB
+			// generation, which the analyzers of static read
+			// (docs/ANALYZERS.md#compile-db-생성). Review plans only through
+			// its static handler and never sees them.
+			before := func(static analysis.Handler, fetch deps.Config) (analysis.Handler, error) {
+				generated, err := cpp.WrapGeneration(static, cpp.GenerationHandlerConfig{Generate: cpp.GenerateConfig{ToolPath: h.ToolPath},
+					Consumer: !unusable[cpp.CppcheckName] || !unusable[cpp.ClangTidyName] || !unusable[cpp.GCCAnalyzerName]})
+				if err != nil {
+					return nil, err
+				}
+				fetched, err := deps.Wrap(generated, fetch, deps.Fetchers()...)
+				if err != nil {
+					return nil, err
+				}
+				return discovery.Wrap(fetched, discovery.Config{Observer: observer})
+			}
 			reviewed := review.Handler{Static: handler, Caller: caller, MaxCalls: h.ReviewMaxCalls,
 				Budget: review.Budget{RequestBytes: h.ReviewRequestBytes, OutputTokens: h.ReviewOutputTokens}}
-			// C/C++ compile DB generation runs after the dependency tasks and
-			// before the analyzers that read it (docs/ANALYZERS.md#compile-db-생성).
-			generated, err := cpp.WrapGeneration(reviewed, cpp.GenerationHandlerConfig{Generate: cpp.GenerateConfig{ToolPath: h.ToolPath},
-				Consumer: !unusable[cpp.CppcheckName] || !unusable[cpp.ClangTidyName] || !unusable[cpp.GCCAnalyzerName]})
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			// Dependency tasks run after discovery and before the analyzers;
-			// review plans only through the static handler and never sees them.
-			fetched, err := deps.Wrap(generated, depCfg, deps.Fetchers()...)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			observer := discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg), Toolchains: builtin.ToolchainProbes(cfg)}
-			wrapped, err := discovery.Wrap(fetched, discovery.Config{Observer: observer})
+			wrapped, err := before(reviewed, depCfg)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -574,11 +579,11 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 			testCfg.JSTests = true
 			testCfg.PythonConsumers = true
 			testCfg.RustConsumer = true
-			testDeps, err := deps.Wrap(generated, testCfg, deps.Fetchers()...)
+			testBase, err := before(reviewed, testCfg)
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			testBase, err := discovery.Wrap(testDeps, discovery.Config{Observer: observer})
+			stageBase, err := before(handler, testCfg)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -595,12 +600,21 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 				testTools.GoTestRun, testTools.GoRace = t.GoRun, t.GoRace
 				testTools.MavenRepository, testTools.GradleHome = t.MavenRepository, t.GradleHome
 			}
-			testHandler = testexec.New(testBase, testTools)
+			more = append(more, testexec.New(testBase, testTools))
+			var analyzers []analyzerpack.Descriptor
+			if d, ok := handler.(interface {
+				Descriptors() []analyzerpack.Descriptor
+			}); ok {
+				analyzers = d.Descriptors()
+			}
+			staged, err := newStagesHandler(testexec.New(stageBase, testTools), analyzers, h, caller)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			more = append(more, staged)
 		}
 	}
-	if testHandler != nil {
-		hs = append(hs, testHandler)
-	}
+	hs = append(hs, more...)
 	var codes []string
 	for _, m := range missing {
 		codes = append(codes, m.Name+":"+m.Reason)

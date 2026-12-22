@@ -71,8 +71,8 @@ func (l Limits) withDefaults() Limits {
 // beyond the node's own settings.
 type SpaceRequest struct {
 	// Workspace is the stages' working copy, Dir an unused directory for
-	// what the spaces keep.
-	Workspace, Dir string
+	// what the spaces keep and Temp where a run's temporary files go.
+	Workspace, Dir, Temp string
 	// Original reports a file the working copy started with.
 	Original func(string) bool
 	// Secrets are the values the secrets analysis found.

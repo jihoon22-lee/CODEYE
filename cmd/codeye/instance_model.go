@@ -144,9 +144,9 @@ type instanceModelCaller struct {
 	// read) but the model could not be resolved; its calls end
 	// model_configuration_unusable, not model_not_configured.
 	unusable bool
-	// version is the OpenCode release of the attempt's executable, read
-	// when its review path is auto (prepareAttempt), and versions the
-	// releases read so far by executable path.
+	// version is the OpenCode release of the attempt's executable
+	// (prepareAttempt), and versions the releases read so far by executable
+	// path.
 	version  string
 	versions map[string]string
 }
@@ -298,14 +298,14 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	return c.protected
 }
 
-// readVersion reads the release of the attempt's OpenCode when its review
-// path is auto, the default (opencode.DirectReviewChoice needs it): the
-// release of the executable the calls use, that is the kept copy's
-// recorded release, else the release read from the executable once per
-// worker. Called with c.mu held, before the attempt's source is acquired,
-// never while a plan is made.
+// readVersion reads the release of the attempt's OpenCode, which decides the
+// automatic review path (opencode.DirectReviewChoice) and whether a stage's
+// conversation can offer tools (ToolSessions): the release of the
+// executable the calls use, that is the kept copy's recorded release, else
+// the release read from the executable once per worker. Called with c.mu
+// held, before the attempt's source is acquired, never while a plan is made.
 func (c *instanceModelCaller) readVersion() {
-	if opencode.NormalReviewPath(c.caller.ReviewPath) != "" || c.caller.Executable == "" {
+	if c.caller.Executable == "" {
 		return
 	}
 	if c.copy != nil && c.caller.Executable == c.copy.Path && c.copy.Version != "" {
