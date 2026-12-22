@@ -785,7 +785,7 @@ type Analyzer interface {
    - 원시 등급은 관찰에 그대로 남는다.
    - 표에 없는 규칙과 다른 규칙 팩 버전은 경로와 상관없이 `low`다.
    - 배포 코드의 진단은 낮추지 않는다.
-   - 근거: [평가 결과](EVALUATION-RESULTS.md#분류-묶음의-독립-판정).
+   - 근거: [평가 결과](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#분류-묶음의-독립-판정).
 9. 경로의 종류는 하나의 공용 규칙([`record.PathClass`](../internal/worker/review/record/priority.go))이 파일 경로만 보고 **확실한 것만** 정한다.
    - 요청의 `path_class`, 조사 후보를 검증에서 빼는 결정, 도구 진단의 심각도와 분류 순서가 모두 이 값 하나를 읽는다.
    - 확실한 것은 언어의 시험 파일 이름 규칙과 잘 알려진 뿌리 아래의 파일이다.

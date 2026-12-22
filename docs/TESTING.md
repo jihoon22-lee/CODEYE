@@ -744,21 +744,21 @@ TC-97의 공개 CLI 문서 검색은 REQ-004,005,012,013에 연결한다(`TestDi
 | TC-1146 | 판정과 취소·정리(`opencode`의 `TestCallerCancelBeforeTheVerdict`, `TestStopWithUncertainCleanupIsRecoveryRequired`) | 호출자의 취소 뒤에 끝낼 알림이 와도 `cancelled`이고 공급자 상세와 보류 파일이 없다. 알림이 호출을 끝냈는데 실행기가 정리를 확인하지 못하면 `recovery_required`이고 공급자 상세와 보류 파일이 없다 | REQ-026; NFR-006 |
 | TC-1147 | 보류 파일 읽기(`opencode`의 `TestHoldRecordIsReadOnlyFromASmallRegularFile`, Windows 외) | 일반 파일의 보류는 읽고, 같은 이름의 FIFO·올바른 기록을 가리키는 링크·4 KiB를 넘는 파일·디렉터리는 막히지 않고 보류 없음으로 읽는다 | REQ-026 |
 | TC-1148 | 오류 종류 목록(`opencode`의 `TestProviderErrorsAreTheRecordsList`, `record`의 `TestValidCallProvider`) | 작업자의 목록과 기록 검증의 목록이 같고, `other`는 받으며 목록 밖의 종류(`provider.network`)와 빈 값은 받지 않는다 | REQ-026; NFR-006 |
-| TC-1420 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1421 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1422 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1423 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1424 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1425 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1426 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1427 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1428 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1429 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1430 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1431 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1432 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1433 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1434 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1420 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1421 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1422 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1423 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1424 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1425 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1426 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1427 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1428 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1429 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1430 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1431 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1432 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1433 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
+| TC-1434 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
 
 ### 지운 옛 검토의 시험
 
