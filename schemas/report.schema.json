@@ -238,7 +238,7 @@
         "name": {"$ref": "#/$defs/analysisText"},
         "how_to_check": {"$ref": "#/$defs/analysisText"},
         "location": {"$ref": "#/$defs/analysisLocation"},
-        "level": {"enum": ["works", "broken", "unchecked"], "description": "실행으로 정한 구현 수준. 앱에서 써 보거나 테스트를 돌려 실패한 것이 있으면 broken, 실패 없이 된 것이 있으면 works, 어느 쪽도 해 보지 않았으면 unchecked다. 드러낸 문제가 모두 틀림으로 끝난 실패는 세지 않는다."},
+        "level": {"enum": ["works", "broken", "unchecked"], "description": "실행으로 정한 구현 수준. 앱에서 써 보거나 테스트를 돌려 실패한 것이 있거나, 부하 테스트에서 함께 바꾼 값이 틀어지거나 다시 띄운 뒤 값이 사라졌으면 broken, 테스트나 앱 확인에서 실패 없이 된 것이 있으면 works, 어느 쪽도 해 보지 않았으면 unchecked다. 드러낸 문제가 모두 틀림으로 끝난 실패는 세지 않는다."},
         "test": {
           "type": "object", "additionalProperties": false, "required": ["result"],
           "properties": {

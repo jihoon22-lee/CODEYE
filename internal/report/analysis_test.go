@@ -308,6 +308,65 @@ func TestJudgedProblemIsHidden(t *testing.T) {
 	}
 }
 
+// TC-1718: a value broken by changes made together, or lost over a restart,
+// makes the item it was seen on broken even when its test and its use passed.
+// The load stage alone never says that an item works.
+func TestLoadRecordsDecideTheLevel(t *testing.T) {
+	const item, problem = "create-loan", "review-create-loan-double-lend"
+	// passing is the example with every test and use of the item passed.
+	passing := func() *stagesRun {
+		s := newStagesRun(t)
+		for _, e := range append(s.list("test", "checks"), s.list("app", "checks")...) {
+			if m := e.(map[string]any); m["checklist_id"] == item {
+				m["result"] = "pass"
+				delete(m, "problem_ids")
+			}
+		}
+		return s
+	}
+	together := func(s *stagesRun) map[string]any {
+		return s.entry(t, "load", "concurrent_checks", "id", "same-book-together")
+	}
+	restart := func(s *stagesRun, result string) map[string]any {
+		e := s.entry(t, "load", "restart_checks", "id", "loan-kept")
+		e["result"], e["checklist_id"], e["problem_ids"] = result, item, []any{problem}
+		return e
+	}
+	for _, c := range []struct {
+		name, want string
+		change     func(s *stagesRun)
+	}{
+		{"a broken value", LevelBroken, func(*stagesRun) {}},
+		{"a broken value whose problem was found wrong", LevelWorks, func(s *stagesRun) {
+			s.entry(t, "recheck", "verdicts", "problem_id", problem)["verdict"] = "wrong"
+		}},
+		{"a broken value that names no item", LevelWorks, func(s *stagesRun) { delete(together(s), "checklist_id") }},
+		{"lost data", LevelBroken, func(s *stagesRun) {
+			s.set("load", "concurrent_checks", []any{})
+			restart(s, "data_lost")
+		}},
+		{"lost data that names no item", LevelWorks, func(s *stagesRun) {
+			s.set("load", "concurrent_checks", []any{})
+			delete(restart(s, "data_lost"), "checklist_id")
+		}},
+		{"right values and nothing else tried", LevelUnchecked, func(s *stagesRun) {
+			for _, stage := range []string{"test", "app"} {
+				s.set(stage, "checks", slices.DeleteFunc(s.list(stage, "checks"), func(e any) bool { return e.(map[string]any)["checklist_id"] == item }))
+			}
+			s.set("load", "concurrent_checks", []any{s.entry(t, "load", "concurrent_checks", "id", "different-books-together")})
+			restart(s, "recovered")
+		}},
+	} {
+		s := passing()
+		c.change(s)
+		a := s.build(t).Analysis
+		i := slices.IndexFunc(a.Checklist, func(x AnalysisChecked) bool { return x.ID == item })
+		if got := a.Checklist[i].Level; got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 // TC-1718: lists the report has no place for are shown as recorded, and any
 // stage may record problems.
 func TestUnknownLists(t *testing.T) {
