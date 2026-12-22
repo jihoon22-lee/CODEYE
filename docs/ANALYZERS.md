@@ -1341,10 +1341,11 @@ Maven `dependency:build-classpath`와 목록·순서를 대조한 결과와 실�
     - 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다.
   - attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
 - **받기를 켠 job**은 이 판단을 하지 않는다. 받기 task가 실패하거나 일부만 받은 뒤의 모듈 없음은 `failed`(`dependency_unavailable`)이고 생략의 기준이 되지 않는다.
-- **다른 언어.** 다음은 실패로 끝나고 생략의 기준이 되지 않는다.
-  - cargo: 오프라인에서 레지스트리 crate가 없으면 `dependency_unavailable`.
-  - tsc와 type-aware ESLint: `node_modules`가 없을 때.
-  - 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않는다. scratch `CARGO_HOME`은 비어 있고 `node_modules`는 스냅샷에 없다. 그래서 결과가 소스와 도구만으로 정해진다.
+- **Rust, tsc, type-aware ESLint.** 받기를 끈 job에서 없는 패키지는 `unsupported`(`dependency_download_disabled`, configuration_error)로 끝나고 예약 생략의 기준이 될 수 있다([A252](DECISIONS.md#분석기)).
+  - 이 도구들은 노드 쪽 의존성을 읽지 않는다. scratch `CARGO_HOME`은 비어 있고 `node_modules`는 스냅샷에 없다. 그래서 결과가 소스와 도구만으로 정해지고, 키에 더할 사실이 없다.
+  - cargo는 오류가 모두 레지스트리 색인이나 Git 저장소에서 찾지 못한 crate일 때만이다. 저장소 안의 경로, vendor 디렉터리, 맞는 버전 없음, 다른 오류가 하나라도 있으면 실패로 남는다.
+  - tsc와 type-aware ESLint는 없는 패키지나 타입 선언이 있고 문법 오류, 설정 오류, 어긋난 종료 코드가 없을 때만이다. 저장소 안의 파일(생성 파일, 스타일시트)을 찾지 못한 것은 받아서 풀리지 않으므로 `failed`(`dependency_unavailable`)다.
+  - 처리 파일은 모른다(null). 공백, 도구 오류, 보류한 진단은 실패일 때와 같다.
 
 ### 의존성 받기의 한계
 
@@ -2606,7 +2607,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 스냅샷에 없는 파일의 상대 경로는 위의 저장소 안 import 규칙이 맡는다([A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
   - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
   - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
-- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과일 수 있다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
+- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과일 수 있다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`, 받기를 끈 job의 없는 패키지는 `unsupported`/`dependency_download_disabled`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
     - ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다.
@@ -2619,7 +2620,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다. `vite.config.ts`처럼 프로그램 밖 설정 파일에 ESLint가 내는 "not found in any of the provided project(s)"는 이 경우이며 한계 `files_outside_tsconfig_program`만 남기고 작업을 실패시키지 않는다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
-- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다.
+- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(미지원)이고 기준선만 결과를 낸다.
 - 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남는다([A180](DECISIONS.md)). 선언하지 않은 `@types`는 공백으로 남는다. 빌드는 하지 않는다.
 
 ### JS/TS 규칙 문맥과 억제
@@ -2776,7 +2777,7 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 - `deps.rust`가 받았으면 그 `CARGO_HOME`을 쓴다([Rust 의존성 받기](#rust-의존성-받기)).
 - 스냅샷 안 디렉터리로의 source replacement는 자료로 허용한다.
 - 저장소의 `[registries]`·`[net]`·`[http]`가 네트워크를 가리켜도 `--offline`과 `CARGO_NET_OFFLINE=true`가 막는다.
-- 레지스트리 의존성의 소스가 없으면 `dependency_unavailable`이고 아무것도 내려받지 않는다.
+- 레지스트리 의존성의 소스가 없으면 `dependency_unavailable`(받기를 끈 job은 `dependency_download_disabled`)이고 아무것도 내려받지 않는다.
 - 받은 crate가 없을 때 `offline_scratch_cargo_home`을 남긴다.
 
 ### Rust 계획
@@ -2875,7 +2876,7 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 | exit 101 + 컴파일 오류(코드 `E####`·코드 없음) | failed / `package_errors`, 오류는 `tool_errors`, 관찰 보존 |
 | exit 101 + 컴파일 오류가 모두 시험·벤치·예제 대상 | 그 종류를 뺀 재실행의 판정, `failing_target_kinds_excluded` |
 | exit 101 + lint 이름 코드의 `error`만 | failed / `lints_denied`, 관찰 보존 |
-| exit 101 + 오프라인 의존성 없음 | failed / `dependency_unavailable`(configuration_error) |
+| exit 101 + 오프라인 의존성 없음 | failed / `dependency_unavailable`(configuration_error). 받기를 끈 job에서 레지스트리나 Git의 crate만 없으면 unsupported / `dependency_download_disabled`([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)) |
 | `--locked`인데 Cargo.lock 없음 / 갱신 필요 | failed / `lockfile_missing` / `lockfile_outdated`(configuration_error) |
 | `linker 'cc' not found` | failed / `linker_unavailable`(configuration_error) |
 | Cargo.toml 파싱 실패 | failed / `manifest_invalid`(configuration_error) |
@@ -3207,7 +3208,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
   - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다.
   - CODEYE 설정은 바꾸지 않는다. 그래서 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사가 찾는 것은 이 규칙과 관계없다.
-  - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
+  - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 통째로 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
 - **읽음 증명 검사(head 검사)**([A117](DECISIONS.md)).
   - gitleaks 8.30.1은 파일을 조각으로 읽는다.
     - 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`).
@@ -3264,7 +3265,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - **잰 시간.** 이 저장소(2,764개)에서 보통 검사 3.3초, 읽음 검사 4.6초(gitleaks 3.7초). 22,112개 파일(이 저장소 8벌)에서 보통 검사 28.2초, 읽음 검사 38.2초(gitleaks 30.6초, 사본 쓰기·지우기 약 7.5초).
   - **실도구 시험.** CI의 packages 부분이 gitleaks 8.30.1을 Go 모듈로 설치해(`go install`, Go checksum database 확인, 판 문자열 확인) `CODEYE_TEST_GITLEAKS`로 실도구 시험을 돌린다.
   - PR의 merge base 쪽 검사는 파일을 조각으로 나누지 않는다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다([A116](DECISIONS.md), [A117](DECISIONS.md)).
-- 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하고, 큰 파일 경계의 동작은 알 수 없어 보정하지 않는다. 위치는 줄 범위뿐이다.
+- 열은 기록하지 않는다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하고, 큰 파일 경계의 동작은 알 수 없다. 위치는 줄 범위뿐이다. 열은 [값의 자리](#모델-입력의-비밀값-선별)를 구할 때만 쓰고, 그때는 줄에서 센 앞뒤 길이로 한 번 더 확인한다.
 
 | 종료/로그 | 결과 |
 |---|---|
@@ -3281,7 +3282,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 원래 비밀값, 그 일부, 소문자형, hex, hash는 다음 어디에도 없어야 한다. executor가 저장하는 stdout·stderr 산출물, envelope와 보고서, 전체·코드 제외 내보내기(JSON, HTML, Markdown), DB 행, 로그, 웹 UI, CODEYE가 만드는 모델 입력이다.
 
 - gitleaks는 CODEYE 보고 템플릿으로만 출력한다.
-  - 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽는다. `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다. `validate_bundle`이 템플릿 상수를 검사한다.
+  - 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy와 값의 앞뒤에 있는 글의 길이만 찍는다. 길이는 `--redact=100`이 값을 `REDACTED`로 바꾼 `.Match`(`value_before`·`value_after`)와 `.Line`(`line_before`·`line_after`)에서 센다. `.Secret`·`.Fingerprint`·커밋·작성자는 읽지 않는다. `validate_bundle`이 템플릿 상수를 검사한다.
   - `--redact=100`은 로그도 가린다.
   - 로그 수준은 info로 고정한다. debug·trace는 원문과 해독값을 찍는다. `-v`는 주지 않는다.
 - 관찰 문구는 고정 템플릿 `secret detected by gitleaks rule <rule> (value withheld)`이며 entropy와 위치도 넣지 않는다.
@@ -3292,12 +3293,16 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ### 모델 입력의 비밀값 선별
 
-비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 결과가 모델이 읽지 못할 파일을 정한다. 규칙은 [`internal/worker/sourceview/screen.go`](../internal/worker/sourceview/screen.go)에, 결과별 처리는 [모델 연결](REVIEW.md#모델-입력의-비밀값-선별)에 있다.
+비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 결과가 모델에 가릴 줄과 읽지 못할 파일을 정한다. 규칙은 [`internal/worker/sourceview/screen.go`](../internal/worker/sourceview/screen.go)에, 결과별 처리는 [모델 연결](REVIEW.md#모델-입력의-비밀값-선별)에 있다.
 
 분석기 쪽에서 지켜야 할 것은 다음과 같다.
 
 - 비밀값 작업은 모든 단계의 대화보다 먼저 끝난다. 비밀값 작업이 `succeeded`가 아니거나 계획에 없으면 `model_input_not_secret_screened`가 남는다.
-- 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다.
+- 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 통째로 뺀다.
+- 관찰의 값이 파일의 어느 바이트인지 정확히 알 때만 그 자리를 `analysis.TaskResult.SecretSpans`에 관찰 ID로 넣는다. 자리가 있는 관찰만 [줄을 가리고](REVIEW.md#가린-줄), 하나라도 없는 파일은 통째로 뺀다([A251](DECISIONS.md#분석-단계)).
+  - 이 필드는 워커의 메모리에만 있다. envelope, 노드 이벤트, 로그에는 쓰지 않는다. 저장하는 gitleaks 출력에 있는 것은 줄·열과 앞뒤 길이뿐이고 값은 없다.
+  - gitleaks는 보통 검사의 줄과 열, 일치에서 값의 앞뒤 길이로 자리를 구한다([`value.go`](../internal/worker/analysis/gitleaks/value.go)). 그 자리에서 줄의 처음과 끝까지의 길이가 `.Line`에서 센 길이와 같아야 한다. 한 글자라도 옆이면 맞지 않는다. 그 자리의 스냅샷 글은 보고된 entropy와도 맞아야 한다.
+  - 읽음 검사도 같은 줄을 보고해야 한다. 읽음 검사만 보고했거나 더 길게 보고한 것, 부호를 풀어 찾은 값, 한 조각(약 100 KB)보다 큰 파일의 값, 8.30이 아닌 gitleaks가 찾은 값에는 자리가 없다.
 - "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다.
 - 비밀값 결과의 문구는 모델에 가지 않는다. 정적 분석 단계는 고정된 문구와 위치만 받는다.
 
@@ -3311,13 +3316,14 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다.
   - 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다.
   - 뺀 파일에서 끌어낸 사실(환경 문서의 요구 문자열 등)은 모델 입력에 남을 수 있다.
-  - 읽음 표지가 없는 이전 envelope는 탐지 파일만 뺀다.
-  - 읽기 도구의 거절 `secret_withheld`는 "비밀정보 검사로 제외"라는 뜻이라 탐지 파일과 읽지 않은 파일 두 경우에 함께 쓴다.
+  - 읽음 표지가 없는 envelope는 탐지 파일만 통째로 뺀다.
+  - 읽기 도구의 거절 `secret_withheld`는 [통째로 뺀 파일](REVIEW.md#가린-줄) 모두에 쓴다.
   - 이진·UTF-8이 아닌 파일은 처리 파일이 아니지만 읽기 도구가 원래 그런 파일을 보여 주지 않으므로 잃는 것이 없다.
 - 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다(위 읽음 증명 검사).
 - 저장소 `.gitleaksignore`가 숨긴 탐지도 같다. 저장소가 받아들인 값으로 보고 따르며 그 파일은 digest와 함께 규칙 문맥에 남는다. 그래서 무시 항목이 숨긴 탐지의 파일은 모델 입력이 될 수 있다(기본 allowlist 파일의 선별에는 무시 항목을 쓰지 않는다).
 - 비밀값 규칙이 모르는 형식(임의 문자열 암호)과 git 이력 안의 지운 비밀값은 선별되지 않는다.
-- pyright 메시지의 문자열 literal 값처럼 다른 분석기의 진단 문구는 이 팩이 가리지 않는다. 탐지된 파일에 위치한 관찰의 문구만 모델 입력에서 뺀다.
+- 값의 자리를 모르는 보고에서는 보고된 줄에서 비밀값일 수 있는 글(따옴표 안, 대입의 오른쪽, URL의 비밀번호)을 값으로 보고 다른 파일에서 찾는다. 값의 일부만 떼어 쓴 줄은 찾지 못한다.
+- pyright 메시지의 문자열 literal 값처럼 다른 분석기의 진단 문구는 이 팩이 가리지 않는다. 탐지된 값과 같은 글만 모델 입력에서 가린다.
 
 ## Opengrep 패턴·taint 팩
 

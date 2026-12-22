@@ -9,9 +9,11 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
@@ -120,6 +122,84 @@ func TestStagesAreHandedTheChange(t *testing.T) {
 	}
 	if plain.docs["documents"].Change != nil {
 		t.Error("a plain run records a change")
+	}
+}
+
+// TC-1853: a stage is told neither of a document nor of a changed file the
+// repository's settings exclude, and its record still names the whole diff.
+func TestExcludedFilesAreNotHandedToTheStages(t *testing.T) {
+	set := reposettings.Settings{Exclude: []string{"app/legacy/", "docs/old/**"}}
+	r := changeRig(t, analyse, storeChange, changed("app/legacy/store.py", source.ChangeAdded, source.Hunk{NewStart: 1, NewLines: 5}), changed("docs/old/plan.md", source.ChangeDeleted, source.Hunk{OldStart: 1, OldLines: 2}))
+	r.job.RepositorySettings = reposettings.Build(set, r.job.Scope)
+	r.all()
+	text := r.handed("documents")
+	if !strings.Contains(text, "바뀐 파일 1개") || !strings.Contains(text, "app/store.py") || strings.Contains(text, "legacy") || strings.Contains(text, "docs/old") {
+		t.Error("the stage is told of another set of files")
+	}
+	if x := r.docs["documents"].Change; x.Files != 3 || x.Told != 1 {
+		t.Errorf("%+v", x)
+	}
+	// What is found in an excluded file is still of this pull request.
+	if c := newChange(r.job, newPlaces(r.job.Snapshot)); !c.nearText("app/legacy/store.py:2") || !c.touches("app/legacy/store.py") {
+		t.Error("an excluded file is no part of the change")
+	}
+	// Without a diff the same files leave the list GitHub gave.
+	r.job.Snapshot.Change, r.job.PullRequest.Changed = nil, []string{"app/store.py", "app/legacy/store.py"}
+	var f facts
+	c := newChange(r.job, newPlaces(r.job.Snapshot))
+	c.tell("documents", &f, nil)
+	if text := f.text(); !strings.Contains(text, "바뀐 파일 1개") || strings.Contains(text, "legacy") {
+		t.Errorf("without a diff: %s", text)
+	}
+	if x := c.record("documents", nil); x.Files != 2 || x.Told != 1 {
+		t.Errorf("without a diff: %+v", x)
+	}
+	r.job.PullRequest.Changed = []string{"app/legacy/store.py"}
+	f = facts{}
+	newChange(r.job, newPlaces(r.job.Snapshot)).tell("documents", &f, nil)
+	if text := f.text(); !strings.Contains(text, "바뀐 파일 0개") || !strings.Contains(text, textNoFileInScope) || strings.Contains(text, "legacy") {
+		t.Errorf("only excluded files: %s", text)
+	}
+
+	w := &toolWork{job: analysis.Job{Snapshot: r.job.Snapshot, RepositorySettings: r.job.RepositorySettings}, results: map[string]analysis.TaskResult{}}
+	putTask(t, w, "docs.discover", domain.StageDocuments, domain.TaskSucceeded, "", envdoc.MediaType, envdoc.Document{Documents: &envdoc.Documents{Items: []envdoc.Doc{
+		{Path: "README.md", Class: "readme", LineCount: ptr(5)}, {Path: "docs/old/plan.md", Class: "design", LineCount: ptr(9)}}}})
+	if got := w.of("documents").text(); !strings.Contains(got, "찾은 문서 1개") || strings.Contains(got, "docs/old") {
+		t.Errorf("documents: %s", got)
+	}
+}
+
+// TC-1853: a renamed file leaves the list when both its names are excluded.
+// One that moved into an excluded folder is told as gone from where it was.
+func TestRenamesAcrossTheExcludedFolders(t *testing.T) {
+	for name, x := range map[string]struct {
+		status, from, to string
+		want             string
+	}{
+		"moved out of the scope": {source.ChangeRenamed, "app/cart.py", "gen/cart.py", `{"path":"app/cart.py","status":"deleted"}`},
+		"moved into the scope":   {source.ChangeRenamed, "gen/cart.py", "app/cart.py", `{"path":"app/cart.py","previous_path":"gen/cart.py","status":"renamed"}`},
+		"inside the folder":      {source.ChangeRenamed, "gen/cart.py", "gen/basket.py", ""},
+		"copied into the folder": {source.ChangeCopied, "app/cart.py", "gen/cart.py", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			moved := changed(x.to, x.status)
+			moved.PreviousPath = x.from
+			r := changeRig(t, analyse, storeChange, moved)
+			r.job.RepositorySettings = reposettings.Build(reposettings.Settings{Exclude: []string{"gen/"}}, r.job.Scope)
+			var f facts
+			c := newChange(r.job, newPlaces(r.job.Snapshot))
+			c.tell("code_review", &f, nil)
+			text, told := f.text(), 2
+			if x.want == "" {
+				told = 1
+			}
+			if !strings.Contains(text, fmt.Sprintf("바뀐 파일 %d개", told)) || !strings.Contains(text, x.want) || x.want == "" && strings.Contains(text, "cart.py") {
+				t.Errorf("%s", text)
+			}
+			if d := c.record("code_review", nil); d.Files != 2 || d.Told != told {
+				t.Errorf("%+v", d)
+			}
+		})
 	}
 }
 
@@ -349,6 +429,25 @@ func TestToolResultsOfChangedFilesComeFirst(t *testing.T) {
 	}
 	if f, text := of(nil); len(f.Order) != 3 || strings.Contains(text, "바뀌지 않은") {
 		t.Errorf("a plain run: %v", f.Order)
+	}
+}
+
+// TC-1853: the secrets scan sees the excluded paths too, so a secret in an
+// excluded file the pull request changes is one of the change to judge.
+func TestSecretInAnExcludedChangedFileIsOfTheChange(t *testing.T) {
+	r := changeRig(t, analyse, storeChange, changed("app/mail.py", source.ChangeModified, source.Hunk{OldStart: 2, OldLines: 1, NewStart: 2, NewLines: 1}))
+	r.job.RepositorySettings = reposettings.Build(reposettings.Settings{Exclude: []string{"app/mail.py"}}, r.job.Scope)
+	p := newPlaces(r.job.Snapshot)
+	found := func(id, path string) obsdoc.Observation {
+		sha, _ := p.sha(path)
+		return obsdoc.Observation{ID: id, RuleID: "generic", Path: &path, Location: &obsdoc.Location{Path: path, StartLine: 2, EndLine: 2, ColumnUnit: "byte", BlobSHA256: sha}}
+	}
+	w := &toolWork{job: r.job, change: newChange(r.job, p), results: map[string]analysis.TaskResult{}}
+	putTask(t, w, "gitleaks", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, obsdoc.Document{Analyzer: obsdoc.Analyzer{ID: "secrets.gitleaks", Purpose: obsdoc.PurposeSecrets},
+		Outcome: obsdoc.Outcome{TaskStatus: domain.TaskSucceeded}, Observations: []obsdoc.Observation{found("o1", "app/main.py"), found("o2", "app/mail.py")}})
+	f := w.of("static_analysis")
+	if text := f.text(); !slices.Equal(f.Order, []string{"F1"}) || f.Findings["F1"].ObservationID != "o2" || !strings.Contains(text, "F1 secrets.gitleaks generic app/mail.py:2") || !strings.Contains(text, "바뀌지 않은 파일의 도구 결과 1건") {
+		t.Errorf("%v %s", f.Findings, text)
 	}
 }
 

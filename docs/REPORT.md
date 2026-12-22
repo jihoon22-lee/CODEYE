@@ -290,10 +290,10 @@ builder 7부터 환경 절은 `deps.*` task마다 한 행(`environment.dependenc
 - 공백(`gaps`, 절 `environment`):
   - `dependencies_not_prepared`: 성공하지 않은 의존성 task. 받을 것이 없어 건너뛴 task는 넣지 않는다. `subject`는 task key, `detail`은 사유다.
   - `dependencies_not_fetched`: 그 생태계의 의존성 task가 없는데(의존성 받기가 꺼져 있었다) 분석기가 의존성을 풀지 못했다.
-    - 분석기 task가 `dependency_unavailable`이나 `go_modules_not_cached`로 끝났다. `detail`은 그 사유다. `go_modules_not_cached`는 [받기를 끈 노드의 Go 모듈 캐시에 없는 모듈](ANALYZERS.md#받기를-끈-노드의-없는-모듈)이다.
+    - 분석기 task가 `dependency_unavailable`, `go_modules_not_cached`, `dependency_download_disabled`로 끝났다. `detail`은 그 사유다. 뒤의 둘은 [받기를 끈 노드의 없는 모듈](ANALYZERS.md#받기를-끈-노드의-없는-모듈)이다.
     - 또는 Python 타입 검사기가 성공했지만 coverage에 `import_unresolved` 단위와 `third_party_packages_not_installed`가 있다(`detail` `imports_unresolved`).
     - `subject`는 분석기 task key다.
-    - `go_modules_not_cached` task는 실패가 아니라 미지원이다. 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 센다.
+    - `go_modules_not_cached`와 `dependency_download_disabled` task는 실패가 아니라 미지원이다. 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 센다.
     - 성공하지 않은 필수 task가 이런 미지원뿐이면 그 줄은 주의 색이다. 실패가 하나라도 있으면 실패 색이다(`render_reading.go`).
     - 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다.
   - `dependency_versions_not_pinned`: lockfile이 버전을 고정하지 않아 받는 도구가 버전을 골랐다. 받은 것이 있는 기록(`prepared`·`partial`)에만 단다. 받기 전에 건너뛴 기록은 `pinned`가 false여도 달지 않는다.
@@ -341,6 +341,7 @@ PR 보고서는 [분석 결과](#분석-결과)와 `pull_request` 절을 함께 
 - `analysis.promises`에는 변경과 관련된 약속과 문제가 가리키는 약속만 있다. 뺀 수는 `doc_gap.promises.outside_change`에 있고, 못 한 것으로 세지 않는다.
 - `pull_request.change`는 단계 기록에서 만든다.
   - `computed`면 `level`이 `map`이고, 바뀐 줄을 계산하지 못했으면 `files`다. 지운 줄과 PR의 제목·설명은 단계에 주지 않으므로 `removed_blocks`는 0, `description`은 `none`이다.
+  - `files_listed`는 단계에 알린 바뀐 파일의 수다. 저장소 설정이 제외한 파일은 들지 않는다.
   - `unavailable`이면 GitHub이 알려 준 파일 전체를 변경으로 보았다는 뜻이다.
 - 분석 결과의 첫머리에 PR과 커밋, 바뀐 파일과 줄의 수를 적고, 종합 절에 이 PR의 문제 수와 변경 밖의 수를 적는다.
 - 해석 메모(`coverage.notes`)는 `pull_request_change_only`다.
@@ -745,7 +746,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 - **원천.** 표시용 발췌는 워커가 크기와 blob SHA-256을 대조한 고정 스냅샷에서 가져온다. 단계가 적은 문제의 위치와 재확인 판정의 위치도 같은 방법으로 발췌한다.
 - **건너뛰는 파일.** 워커는 비밀값 탐지 결과가 가리키는 파일, 자격증명 경로나 패턴에 해당하는 파일, 바이너리를 건너뛴다.
   - 자격증명 패턴은 파일 어디에서든 한 번만 걸려도 그 파일의 모든 줄을 싣지 않는다.
-  - 발췌의 패턴(접속 문자열의 `사용자:비밀번호@` 모양, `token = "…"` 등)은 모델 입력 검사보다 넓어서, 모델이 읽고 인용한 파일도 원문 없이 남을 수 있다.
+  - 모델은 [비밀값이 든 줄을 가린 글](REVIEW.md#가린-줄)을 읽고, 발췌의 패턴(접속 문자열의 `사용자:비밀번호@` 모양, `token = "…"` 등)은 모델 입력 검사보다 넓다. 그래서 모델이 읽고 인용한 파일도 원문 없이 남을 수 있다.
   - 그런 인용은 생성기 31부터 이유 `excerpt_credential_screen`으로 보인다.
 - **형식 지정자 URL 예외.** 관리 서버가 발췌 묶음 판 `0.5`를 읽는다고 알리면 비밀번호 자리가 정확히 형식 지정자 하나이거나 빈 `{}`인 URL(`postgres://%s:%s@` 등)은 세지 않는다([보안](SECURITY.md), [결정 A106](DECISIONS.md#보고서)).
   - 형식 지정자는 `%s`·`%v`·`%d`·`%q`와 `%[2]s` 같은 색인형이고 사용자 자리는 무엇이든 된다.

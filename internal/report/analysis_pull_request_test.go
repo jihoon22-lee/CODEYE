@@ -140,7 +140,7 @@ func TestStagedPullRequestWithoutADiff(t *testing.T) {
 	if c := r.PullRequest.Change; c.Level != record.ChangeLevelFiles || !slices.Equal(c.Limitations, []string{source.ChangeHunksNotComputed}) {
 		t.Errorf("%+v", c)
 	}
-	says(r, "바뀐 파일 50개는 너무 많아 단계에 알리지 못했습니다.")
+	says(r, "바뀐 파일 50개는 단계에 알리지 않았습니다. 저장소 설정이 제외했거나 한 번에 알리는 수를 넘은 파일입니다.")
 
 	s = newStagedPullRequest(t)
 	for _, st := range fixtureStages {

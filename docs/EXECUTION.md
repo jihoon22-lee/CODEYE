@@ -210,7 +210,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 코드: [`internal/worker/stages/change.go`](../internal/worker/stages/change.go), 문구는 [`change_text.go`](../internal/worker/stages/change_text.go). PR 실행에서 단계마다 무엇을 보는지는 플랫폼이 변경에서 계산해 정하고, 모델은 정하지 않는다([A229](DECISIONS.md)).
 
-모든 단계가 바뀐 파일의 목록을 받는다. 파일마다 한 줄이고 지운 파일도 든다. 바뀐 줄의 범위와 줄이 지워진 자리가 붙는다. 변경은 노드가 merge base와 견줘 계산한 것이다([GitHub 연동](GITHUB.md)). 계산하지 못했으면 GitHub이 알려 준 파일 목록을 쓰고 그 파일 전체를 바뀐 것으로 본다.
+모든 단계가 바뀐 파일의 목록을 받는다. 파일마다 한 줄이고 지운 파일도 든다. [저장소 설정](#저장소-설정-파일-해석과-적용)이 제외한 파일은 들지 않는다. 이름을 바꿔 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 든다. 목록에서만 빠지므로, 제외한 파일에서 찾은 비밀값도 바뀐 파일의 결과로 판단을 맡기고 이 PR의 문제로 센다. 바뀐 줄의 범위와 줄이 지워진 자리가 붙는다. 변경은 노드가 merge base와 견줘 계산한 것이다([GitHub 연동](GITHUB.md)). 계산하지 못했으면 GitHub이 알려 준 파일 목록을 쓰고 그 파일 전체를 바뀐 것으로 본다.
 
 | 단계 | PR에서 보는 것 |
 |---|---|
@@ -252,7 +252,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 출력(`text/plain`)과 화면(`image/png`)은 따로 저장하고, 같은 내용은 한 번만 저장한다. 상한을 넘거나 읽지 못해 저장하지 못한 것은 `not_saved`에 이유를 적는다.
 
-`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 화면을 [그림 없이](#하지-못하는-조건) 확인한 단계(`stage_held_without_pictures:<끊긴 코드>`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
+`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 화면을 [그림 없이](#하지-못하는-조건) 확인한 단계(`stage_held_without_pictures:<끊긴 코드>`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 비밀값이 든 줄을 가리고 보인 단계(`model_input_secret_lines_hidden`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
 
 ### 점검 목록과 실행 방법의 저장
 
@@ -522,7 +522,7 @@ records := a.Commands()                                                 // 모�
 
 | 도구 | 하는 일 |
 |---|---|
-| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [읽어도 되는 파일](REVIEW.md#모델-입력의-비밀값-선별)만 주고, 읽을 수 없는 파일은 이유별 수로 알린다 |
+| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [읽어도 되는 파일](REVIEW.md#모델-입력의-비밀값-선별)만 [비밀값이 든 줄을 가려](REVIEW.md#가린-줄) 주고, 읽을 수 없는 파일은 이유별 수로 알린다 |
 | `run(command, purpose)` | 셸 명령 하나를 `/work`에서 돌린다. 2분 안에 끝나지 않으면 번호를 돌려주고 계속 돈다 |
 | `output(id, wait_seconds)` | 마지막으로 읽은 곳부터 이어 읽는다. 끝나기를 110초까지 기다린다 |
 | `stop(id)` | 명령과 그것이 띄운 모든 프로세스를 끝낸다 |
@@ -764,7 +764,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 그래서 경로 하나를 맞추는 일은 경로 길이의 고정 배수를 넘지 않고(시험이 일의 양을 센다), 워커와 생성기는 경로마다 결과를 기억해 한 run·한 보고서 생성에서 경로를 한 번만 맞춘다.
   - 16MiB인 스냅샷 manifest의 최악은 생성기 한 번에 수 초다.
 - **`include`.** glob이 아닌 경로 목록(run 범위 `paths`와 같은 검사, 100개)이다. run 범위와 겹치는 부분으로 실제 범위를 좁힌다(요청이 `full`이면 `include`가, `paths`면 겹치는 경로가 범위다). 겹치는 것이 없으면 적용하지 않고 `include_outside_run_scope`로 거절한다. 사람이 고른 범위가 저장소 파일보다 앞선다. 이 범위는 run 범위 `paths`와 같은 길로 탐색·의존성 받기·기존 테스트·분석기 계획·분석 단계에 간다.
-- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. 정적 분석 단계도 제외 경로의 관찰과 꺼진 규칙의 관찰을 받지 않는다. 모델의 읽기 도구는 제외 경로의 파일을 막지 않는다. 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
+- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. 정적 분석 단계도 제외 경로의 관찰과 꺼진 규칙의 관찰을 받지 않는다. 단계가 받는 문서 목록과 PR의 바뀐 파일 목록에도 제외 경로의 파일이 없다. 모델의 읽기 도구는 제외 경로의 파일을 막지 않는다. 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
 - **비밀정보는 설정 밖이다.** 비밀정보 분석기는 요청한 run 범위 전체를 읽고(`include`도 적용하지 않는다) 그 관찰은 제외 경로에 있어도 걸러지지 않는다. 그 규칙은 끌 수 없다(`secrets_not_disableable`). 비밀정보 결과로 모델 입력에서 뺀 파일은 설정과 관계없이 빠진다.
 - **PR 실행.** head 스냅샷이 아니라 고정한 base 커밋의 파일을 쓴다. 읽는 것은 base 커밋의 그 한 파일뿐이다(위 attempt 순서 4). base에 파일이 없으면 설정 없음이고, base를 읽지 못하면 head를 믿지 않고 설정 없이 분석하며 `repository_settings_unavailable`을 남긴다. head의 파일이 base와 다르면 보고서가 그 사실과 두 digest를 보이고 바뀐 설정 파일은 다른 변경 파일처럼 분석한다.
 - **우선순위.** 프로젝트 스위치(`analysis.ignore_repository_settings`) → run 요청 범위 → 파일이다. 파일은 스위치와 요청을 넓히지 못한다. 스위치는 켤 때만 작업 필드로 실리므로 꺼진 값은 JSON에 없어 기존 digest가 바뀌지 않는다.
@@ -1398,7 +1398,7 @@ codeye serve --reconcile-interval 5s
         - 모델 사용 정책 사유
         - 보고서에 코드 발췌가 없다는 `controller_holds_no_snapshot_bytes`(발췌는 같은 도구 진단과 수락된 단계 기록에서 나오므로 같은 입력이면 같다. 발췌 업로드를 잃어도 빠지는 것은 보이는 발췌뿐이고 결과는 같다. 진단이 없는 보고서에는 늘 붙는다)
         - 원인이 저장소에 있는 `go_module_unavailable`(`go.mod`를 읽을 수 없거나 replace가 모듈 밖을 가리킴, 네트워크를 쓰지 않는다)과 `java_classes_unavailable`(javac가 성공했지만 class가 없음)
-        - 그리고 받기를 끈 노드의 모듈 캐시에 `go.sum`이 가리키는 모듈이 없는 `go_modules_not_cached`(그 모듈들의 캐시 상태가 키에 있다, A112)다.
+        - 그리고 받기를 끈 노드의 모듈 캐시에 `go.sum`이 가리키는 모듈이 없는 `go_modules_not_cached`(그 모듈들의 캐시 상태가 키에 있다, A112)와, 받기를 끈 job의 Rust·tsc·type-aware ESLint에 패키지가 없는 `dependency_download_disabled`(노드 쪽 의존성을 읽지 않아 소스가 정한다, A252)다.
       - `analysis_artifact_missing`(성공한 필수 task의 분석 기록을 읽지 못함)은 기록을 잃은 경우와 구별할 수 없어 허용하지 않는다.
       - 목록에 적어 둔 거부 사유는
         - `dependency_failed`
@@ -1457,9 +1457,8 @@ codeye serve --reconcile-interval 5s
   - 실행 화면 API의 `inputs_reason`, 예약 목록 마지막 occurrence의 `inputs_reason`, `codeye run status`(예약 run의 `inputs   analysed, not skipped: <코드>`)가 이를 보여 예약이 왜 계속 분석하는지 알 수 있다.
 - **한계.** 실행 파일의 같은 크기·같은 수정 시각 교체는 알아차리지 못한다(도구 버전은 시작 때 확인한 값이다).
   - 도구 경로와 수정 시각이 키에 있으므로 연이은 예약 실행이 도구를 따로 설치한 다른 노드에 배정되면 보통 생략하지 않는다.
-  - `dependency_unavailable`(의존성을 받았는데도 모듈이 없음, 기록된 오프라인 모듈 사실로 설명되지 않는 모듈 오류, 다른 언어 분석기의 의존성 없음)은 실패 task로 끝나므로 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다.
-  - 받기를 끈 노드의 Go 프로젝트는 `go_modules_not_cached`로 끝나 생략될 수 있다(A112).
-  - 다른 언어(Rust·TypeScript·ESLint)의 의존성 없음은 이렇게 구분하지 않으므로 생략하지 않는다.
+  - `dependency_unavailable`(의존성을 받았는데도 모듈이 없음, 기록된 오프라인 모듈 사실로 설명되지 않는 모듈 오류, 저장소 안의 없는 파일)은 실패 task로 끝나므로 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다.
+  - 받기를 끈 노드의 프로젝트는 Go는 `go_modules_not_cached`(A112), Rust와 TypeScript는 `dependency_download_disabled`(A252)로 끝나 생략될 수 있다.
   - 허용 목록은 좁으므로 다시 나오는 사유인데도 목록에 없어 생략하지 않는 경우가 있다.
   - 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다.
   - 기본 최대 나이 7일이 이 차이를 한정한다.

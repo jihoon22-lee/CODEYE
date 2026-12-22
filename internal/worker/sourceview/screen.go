@@ -1,39 +1,56 @@
 package sourceview
 
 import (
+	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/secretlines"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// Screen is what the results of the secrets analysis keep from a model.
-type Screen struct {
-	// Withheld are all of the files, Unread the ones among them only because
-	// a completed scan that proves its reading (obsdoc.Document.ReadProven)
-	// does not list them as processed.
-	Withheld, Unread map[string]bool
+// Found is what the secrets analysis found: its document, and where the values
+// of its observations stand as far as it knows (analysis.TaskResult.SecretSpans).
+type Found struct {
+	Doc   obsdoc.Document
+	Spans map[string]analysis.SecretSpan
 }
 
-// NewScreen is the screen of the secrets analysis's documents. A document
-// that is not a completed scan still withholds what it reports.
-func NewScreen(m source.Manifest, scope domain.Scope, docs ...obsdoc.Document) Screen {
-	s := Screen{Withheld: map[string]bool{}, Unread: map[string]bool{}}
-	for _, d := range docs {
-		if d.Analyzer.IsSecrets() {
-			s.Withhold(d)
+// Screen is what the results of the secrets analysis keep from a model.
+type Screen struct {
+	// Withheld are the files kept from it as a whole, Unread the ones among
+	// them only because a completed scan that proves its reading
+	// (obsdoc.Document.ReadProven) does not list them as processed.
+	Withheld, Unread map[string]bool
+	// Reported are the secrets in the other files, whose lines are hidden.
+	Reported map[string][]secretlines.Report
+}
+
+// NewScreen is the screen of the secrets analysis's results. A scan that did
+// not complete still withholds the files it reports.
+func NewScreen(m source.Manifest, scope domain.Scope, found ...Found) Screen {
+	s := Screen{Withheld: map[string]bool{}, Unread: map[string]bool{}, Reported: map[string][]secretlines.Report{}}
+	files := map[string]source.Entry{}
+	for _, e := range m.Entries {
+		files[e.Path] = e
+	}
+	for _, f := range found {
+		if f.Doc.Analyzer.IsSecrets() {
+			s.Withhold(f, files)
 		}
 	}
-	for _, d := range docs {
-		if d.Analyzer.IsSecrets() && Completed(d) {
-			s.WithholdUnread(d, m, scope)
+	for _, f := range found {
+		if f.Doc.Analyzer.IsSecrets() && Completed(f.Doc) {
+			s.WithholdUnread(f.Doc, m, scope)
 		}
 	}
+	maps.DeleteFunc(s.Reported, func(p string, _ []secretlines.Report) bool { return s.Withheld[p] })
 	return s
 }
 
@@ -42,13 +59,26 @@ func Completed(d obsdoc.Document) bool {
 	return d.Outcome.TaskStatus == domain.TaskSucceeded && !d.Outcome.PartialParse && d.Parse.OK
 }
 
-// Withhold adds every file d reports, and the files it kept from the model
-// without reporting there (public values, A158).
-func (s Screen) Withhold(d obsdoc.Document) {
-	for _, p := range d.WithheldFromModel {
+// Withhold adds what f reports: the secret alone when f is a completed scan
+// that proves it read the file and knows where the value stands in it (A251),
+// and otherwise the whole file, like the files it keeps from the model
+// itself.
+func (s Screen) Withhold(f Found, files map[string]source.Entry) {
+	for _, p := range f.Doc.WithheldFromModel {
 		s.Withheld[p] = true
 	}
-	for _, o := range d.Observations {
+	read := map[string]bool{}
+	if Completed(f.Doc) && f.Doc.ReadProven() {
+		for _, p := range f.Doc.Coverage.ProcessedPaths {
+			read[p] = true
+		}
+	}
+	for _, o := range f.Doc.Observations {
+		v, known := f.Spans[o.ID]
+		if l := o.Location; known && l != nil && o.Path != nil && *o.Path == l.Path && read[l.Path] && l.BlobSHA256 == files[l.Path].SHA256 {
+			s.Reported[l.Path] = append(s.Reported[l.Path], secretlines.Report{First: l.StartLine, Last: max(l.StartLine, l.EndLine), Start: v.Start, End: v.End})
+			continue
+		}
 		if o.Path != nil {
 			s.Withheld[*o.Path] = true
 		}
@@ -80,7 +110,7 @@ func (s Screen) WithholdUnread(d obsdoc.Document, m source.Manifest, scope domai
 }
 
 const (
-	// minValue is the shortest text SecretValues takes for a value.
+	// minValue is the shortest text lineValues takes for a value.
 	minValue = 8
 	// maxValues and maxValueLines bound what one analysis gives.
 	maxValues     = 2000
@@ -96,16 +126,22 @@ var (
 	word     = regexp.MustCompile(`^(?:[A-Z][A-Z_\-. ]*|[a-z][a-z_\-. /:]*)$`)
 )
 
-// SecretValues are the texts the secrets analysis's findings point at, for
-// masking them in what commands print (space.Config.Secrets). A finding
-// names lines, not columns, so the values are what can be one on those
-// lines: quoted strings, the right side of an assignment, a URL's password.
-// Text that is a plain word or a name is taken only from a line that has
-// nothing else. A file that cannot be read gives none.
-func SecretValues(snapshotDir string, m source.Manifest, docs ...obsdoc.Document) []string {
+// SecretValues are the values the secrets analysis found: masked in what
+// commands print and a stage keeps (space.Config.Secrets), and hidden, the ones
+// whose lines a reader of other files does not get.
+//
+// Masked is what can be one on the lines reported, of a file withheld whole
+// too: quoted strings, the right side of an assignment, a URL's password. Text
+// that is a plain word or a name is taken only from a line that has nothing
+// else. A value the analysis knows the place of adds itself and the password in
+// it (secretlines.Values), before the others; a user's name that is a word is
+// none of them. Hidden is of such a line that value alone: the other
+// text of the line is a URL or a number many files have. A file that cannot be
+// read gives none.
+func SecretValues(snapshotDir string, m source.Manifest, found ...Found) (masked, hidden []string) {
 	root, err := os.OpenRoot(snapshotDir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer root.Close()
 	entries := map[string]source.Entry{}
@@ -115,12 +151,19 @@ func SecretValues(snapshotDir string, m source.Manifest, docs ...obsdoc.Document
 		}
 	}
 	files := map[string][]string{}
-	var out []string
-	for _, d := range docs {
-		if !d.Analyzer.IsSecrets() {
+	var guessed []string
+	add := func(to *[]string, values ...string) {
+		for _, v := range values {
+			if !slices.Contains(*to, v) && len(*to) < maxValues {
+				*to = append(*to, v)
+			}
+		}
+	}
+	for _, f := range found {
+		if !f.Doc.Analyzer.IsSecrets() {
 			continue
 		}
-		for _, o := range d.Observations {
+		for _, o := range f.Doc.Observations {
 			if o.Location == nil {
 				continue
 			}
@@ -132,17 +175,28 @@ func SecretValues(snapshotDir string, m source.Manifest, docs ...obsdoc.Document
 				}
 				files[p] = lines
 			}
+			var known []string
+			if v, ok := f.Spans[o.ID]; ok {
+				if text := strings.Join(lines, "\n"); v.Start >= 0 && v.Start < v.End && v.End <= len(text) {
+					value := text[v.Start:v.End]
+					known, _ = secretlines.Values(value)
+					user := strings.Trim(value[:max(strings.IndexAny(value, ":@"), 0)], "\"'`")
+					known = slices.DeleteFunc(known, func(v string) bool { return v == user && secretlines.Word(v) })
+				}
+			}
+			add(&masked, known...)
+			add(&hidden, known...)
 			from, to := max(o.Location.StartLine, 1), min(max(o.Location.EndLine, o.Location.StartLine), len(lines), o.Location.StartLine+maxValueLines)
 			for n := from; n <= to; n++ {
-				for _, v := range lineValues(lines[n-1], to > from) {
-					if !slices.Contains(out, v) && len(out) < maxValues {
-						out = append(out, v)
-					}
+				values := lineValues(lines[n-1], to > from)
+				if add(&guessed, values...); len(known) == 0 {
+					add(&hidden, values...)
 				}
 			}
 		}
 	}
-	return out
+	add(&masked, guessed...)
+	return masked, hidden
 }
 
 // lineValues are the possible secrets of one line. The lines of a value of

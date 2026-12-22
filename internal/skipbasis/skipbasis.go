@@ -118,8 +118,14 @@ var Allowed = map[string]Category{
 	// go mod edit reads go.mod without the network: an unreadable go.mod
 	// or a replace that leaves the snapshot (errcheck.go).
 	"go_module_unavailable": SourceShape,
+	// With downloads off cargo reads an empty home and the JS/TS tools the
+	// snapshot's node_modules, so the source alone lacks the package; the
+	// code is given only when that is all that went wrong (A252).
+	"dependency_download_disabled": SourceShape,
 	// javac succeeded and wrote no class (javapack/run.go).
 	"java_classes_unavailable": SourceShape,
+	// The model was shown lines without the secrets they hold.
+	"model_input_secret_lines_hidden": SourceShape,
 
 	// The Go analyzers end so only when the job does not fetch, the cache
 	// is in the state recorded with the key, and every go command error is
@@ -229,7 +235,7 @@ var Denied = map[string]string{
 	"opencode_system_config_present": "a system-wide OpenCode configuration of the moment",
 	"model_endpoint_not_configured":  "an offline endpoint check of the moment",
 	"go_packages_unavailable":        "go list may have loaded fewer packages for want of modules",
-	"dependency_unavailable":         "a module download, or a missing module the recorded inputs do not explain (go_modules_not_cached is the repeatable case)",
+	"dependency_unavailable":         "a module download, or a missing module the recorded inputs do not explain (go_modules_not_cached and dependency_download_disabled are the repeatable cases)",
 	"registry_unreachable":           "the network",
 	"model_credential_unavailable":   "a credential file of the moment",
 	"model_name_invalid":             "a model name the operator entered of the moment",

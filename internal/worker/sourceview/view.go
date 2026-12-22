@@ -6,7 +6,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/secretlines"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -14,19 +16,27 @@ import (
 // may be called from several goroutines.
 type View struct {
 	snapshot source.Snapshot
-	withheld map[string]bool
+	screen   Screen
+	known    *strings.Replacer
 	entries  map[string]source.Entry
 	paths    []string // sorted
 
 	mu sync.Mutex
 	// content is the verdict on a file's text by path, once it was read.
-	content map[string]string
+	content map[string]verdict
 }
 
-// New opens the snapshot for reading. withheld are the files the secrets
-// analysis keeps from a model (Screen.Withheld).
-func New(snapshot source.Snapshot, withheld map[string]bool) *View {
-	v := &View{snapshot: snapshot, withheld: withheld, entries: map[string]source.Entry{}, content: map[string]string{}}
+// verdict is what the gates on its content say of a file: the refusal code,
+// or the numbers of the lines hidden for a secret.
+type verdict struct {
+	refused string
+	hidden  map[int]bool
+}
+
+// New opens the snapshot for reading. screen is what the secrets analysis
+// keeps from a model, secrets are the values it found and hides (SecretValues).
+func New(snapshot source.Snapshot, screen Screen, secrets []string) *View {
+	v := &View{snapshot: snapshot, screen: screen, known: secretlines.Replacer(secrets), entries: map[string]source.Entry{}, content: map[string]verdict{}}
 	for _, e := range snapshot.Manifest.Entries {
 		if _, twice := v.entries[e.Path]; !twice {
 			v.paths = append(v.paths, e.Path)
@@ -44,7 +54,7 @@ func (v *View) Files() []explore.File {
 	defer v.mu.Unlock()
 	var out []explore.File
 	for _, p := range v.paths {
-		if e := v.entries[p]; v.content[p] == "" && PathRefusal(e, v.withheld, nil) == "" {
+		if e := v.entries[p]; v.content[p].refused == "" && PathRefusal(e, v.screen.Withheld, nil) == "" {
 			out = append(out, explore.File{Path: p, Size: *e.Size})
 		}
 	}
@@ -63,9 +73,9 @@ func (v *View) Refused() map[string]int {
 		if e.Kind != "file" && e.Kind != "symlink" {
 			continue
 		}
-		code := PathRefusal(e, v.withheld, nil)
+		code := PathRefusal(e, v.screen.Withheld, nil)
 		if code == "" {
-			code = v.content[p]
+			code = v.content[p].refused
 		}
 		if code != "" {
 			out[code]++
@@ -74,21 +84,30 @@ func (v *View) Refused() map[string]int {
 	return out
 }
 
-// Lines returns the text lines of p after every gate, or the refusal code.
-// An error is a failure of the snapshot itself.
+// Hidden are the numbers of the lines of p that hold a secret: Lines gives
+// credshape.Masked for each.
+func (v *View) Hidden(p string) map[int]bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.content[p].hidden
+}
+
+// Lines returns the text lines of p after every gate, those that hold a secret
+// as credshape.Masked (secretlines.Hide), or the refusal code. An error is a failure
+// of the snapshot itself.
 func (v *View) Lines(p string) ([]string, string, error) {
 	e, ok := v.entries[p]
 	if !ok {
 		return nil, explore.RefuseNotInSnapshot, nil
 	}
-	if code := PathRefusal(e, v.withheld, nil); code != "" {
+	if code := PathRefusal(e, v.screen.Withheld, nil); code != "" {
 		return nil, code, nil
 	}
 	v.mu.Lock()
-	code, known := v.content[p]
+	content, known := v.content[p]
 	v.mu.Unlock()
-	if code != "" {
-		return nil, code, nil
+	if content.refused != "" {
+		return nil, content.refused, nil
 	}
 	root, err := os.OpenRoot(v.snapshot.SnapshotDir)
 	if err != nil {
@@ -101,13 +120,17 @@ func (v *View) Lines(p string) ([]string, string, error) {
 	}
 	if !known {
 		// The blob is verified on every read, so its verdict stays.
-		code = ContentRefusal(b)
+		content.hidden, content.refused = screened(b, v.screen.Reported[p], v.known)
 		v.mu.Lock()
-		v.content[p] = code
+		v.content[p] = content
 		v.mu.Unlock()
-		if code != "" {
-			return nil, code, nil
+		if content.refused != "" {
+			return nil, content.refused, nil
 		}
 	}
-	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), "", nil
+	lines := secretlines.Split(string(b))
+	for n := range content.hidden {
+		lines[n-1] = credshape.Masked
+	}
+	return lines, "", nil
 }

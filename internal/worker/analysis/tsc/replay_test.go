@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -54,8 +56,14 @@ func replayFiles(t *testing.T, name string) map[string]string {
 
 func replayRun(t *testing.T, name, key string, mutate func(jststest.Recorded, *executor.Result)) (*jststest.Replay, obsdoc.Document) {
 	t.Helper()
+	return replayJob(t, name, key, func(*analysis.Job) {}, mutate)
+}
+
+func replayJob(t *testing.T, name, key string, change func(*analysis.Job), mutate func(jststest.Recorded, *executor.Result)) (*jststest.Replay, obsdoc.Document) {
+	t.Helper()
 	a := fakeAnalyzer(t)
 	fx := packtest.NewFixture(t, "", replayFiles(t, name), domain.Scope{})
+	change(&fx.Job)
 	r := &jststest.Replay{T: t, Steps: jststest.LoadCapture(t, name), Mutate: mutate, Match: func(step jststest.Recorded, s executor.Spec) bool {
 		switch {
 		case step.Name == execVersion:
@@ -78,6 +86,36 @@ func replayRun(t *testing.T, name, key string, mutate func(jststest.Recorded, *e
 	return r, doc
 }
 
+// TC-1852: a package that is not installed is a failure where the job
+// downloads packages, and where anything else is wrong with the run. A
+// missing file of the repository (assetgap) is no package.
+func TestMissingPackageIsAFailureUnlessDownloadsAreOff(t *testing.T) {
+	fetches := func(j *analysis.Job) { j.AllowDependencyFetch = true }
+	off := func(*analysis.Job) {}
+	for name, c := range map[string]struct {
+		change func(*analysis.Job)
+		mutate func(jststest.Recorded, *executor.Result)
+	}{
+		"downloads on": {fetches, nil},
+		"a syntax error": {off, func(step jststest.Recorded, r *executor.Result) {
+			if strings.HasPrefix(step.Name, execCheck) {
+				r.Stdout.Data = append(r.Stdout.Data, "src/main.ts(1,1): error TS1005: ';' expected.\n"...)
+				r.Stdout.TotalBytes = int64(len(r.Stdout.Data))
+			}
+		}},
+		"another exit": {off, func(step jststest.Recorded, r *executor.Result) {
+			if strings.HasPrefix(step.Name, execCheck) {
+				code := 0
+				r.ExitCode = &code
+			}
+		}},
+	} {
+		if _, doc := replayJob(t, "gap", "tsc", c.change, c.mutate); doc.Outcome.TaskStatus != domain.TaskFailed || *doc.Outcome.Reason != ReasonDependency || doc.Coverage.ProcessedPaths != nil {
+			t.Errorf("%s: %s/%s", name, doc.Outcome.TaskStatus, *doc.Outcome.Reason)
+		}
+	}
+}
+
 func TestReplayTscCaptures(t *testing.T) {
 	for _, c := range []struct {
 		name, key string
@@ -88,7 +126,7 @@ func TestReplayTscCaptures(t *testing.T) {
 	}{
 		{"monorepo", "tsc.m01", domain.TaskSucceeded, "", []string{"TS2322"}, 3},
 		{"clean", "tsc", domain.TaskSucceeded, "", nil, 1},
-		{"gap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
+		{"gap", "tsc", domain.TaskUnsupported, pack.ReasonDownloadsOff, nil, -1},
 		{"syntax", "tsc", domain.TaskFailed, ReasonSyntax, nil, -1},
 		{"solution", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 2},
 		{"extends", "tsc", domain.TaskFailed, ReasonExtendsUnresolved, nil, -1},
@@ -97,10 +135,10 @@ func TestReplayTscCaptures(t *testing.T) {
 		{"assets", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 1},
 		{"assetgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
 		{"untyped", "tsc", domain.TaskSucceeded, "", []string{"TS7006", "TS2322"}, 1},
-		{"untypedgap", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
+		{"untypedgap", "tsc", domain.TaskUnsupported, pack.ReasonDownloadsOff, nil, -1},
 		{"generated", "tsc", domain.TaskSucceeded, "", []string{"TS2322"}, 4},
 		{"generated-most", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
-		{"generated-package", "tsc", domain.TaskFailed, ReasonDependency, nil, -1},
+		{"generated-package", "tsc", domain.TaskUnsupported, pack.ReasonDownloadsOff, nil, -1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, doc := replayRun(t, c.name, c.key, nil)

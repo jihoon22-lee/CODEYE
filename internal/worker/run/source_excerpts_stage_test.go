@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
@@ -36,6 +37,12 @@ func TestSourceExcerptsOfStageProblems(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"README.md", "app/db.py", "app/loans.py"}) || len(doc.Omitted) != 0 {
 		t.Fatalf("excerpts of %v, omitted %+v", got, doc.Omitted)
+	}
+	// A model reads a file with a secret on a known line without that line; the
+	// report still has no text of the file.
+	doc = g.collect("run", "attempt", "digest", files, map[string]bool{"app/loans.py": true}, fakeSnapshot{}, func() bool { return false }, true, true)
+	if len(doc.Items) != 2 || slices.ContainsFunc(doc.Items, func(x sourceexcerpt.Item) bool { return x.Path == "app/loans.py" }) || len(doc.Omitted) != 0 {
+		t.Errorf("a file with a secret: %+v, omitted %+v", doc.Items, doc.Omitted)
 	}
 	g = excerptGroups{ends: map[excerptRequest]int{}}
 	if g.addStage(stagedoc.Part{}, func(string) (string, bool) { return "", false }); !g.empty() {

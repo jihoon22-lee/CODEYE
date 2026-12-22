@@ -233,7 +233,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	files := jsts.Included(job.Snapshot.Manifest)
 	workspace := job.Snapshot.WorkspaceDir
 	roots := jsts.Roots(workspace)
-	in := assembleInput{TaskKey: pt.Spec.Key, ManifestDigest: job.Snapshot.Digest, Module: mod, Files: files, NodeVersion: a.cfg.Node.Version,
+	in := assembleInput{DownloadsOff: !job.AllowDependencyFetch, TaskKey: pt.Spec.Key, ManifestDigest: job.Snapshot.Digest, Module: mod, Files: files, NodeVersion: a.cfg.Node.Version,
 		ModuleName: jsts.ModuleName(job.Snapshot.SnapshotDir, files, mod.Dir), RepositoryTypeScript: jsts.RepositoryTypeScript(job.Snapshot.SnapshotDir, files, mod.Dir)}
 	write := func(doc obsdoc.Document) analysis.TaskResult {
 		res := analysis.TaskResult{Status: doc.Outcome.TaskStatus, Limitations: doc.Limitations}

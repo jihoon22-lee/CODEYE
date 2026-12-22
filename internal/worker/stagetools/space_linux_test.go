@@ -71,7 +71,7 @@ func TestOneSessionReadsAndRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	server, err := Serve(t.Context(), NewReadSet(sourceview.New(snapshot, nil)), NewCommandSet(s))
+	server, err := Serve(t.Context(), NewReadSet(sourceview.New(snapshot, sourceview.Screen{}, nil)), NewCommandSet(s))
 	if err != nil {
 		t.Fatal(err)
 	}

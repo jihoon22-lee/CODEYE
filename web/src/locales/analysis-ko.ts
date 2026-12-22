@@ -49,7 +49,7 @@ export const analysisKo = {
     computed: (files: number, added: number, removed: number) => `이 PR이 바꾼 파일 ${files}개(추가 ${added}줄, 삭제 ${removed}줄)와 관련된 것만 분석했습니다.`,
     wholeFiles: (reason: string) => `바뀐 줄을 계산하지 못해(${reason}) 바뀐 파일 전체를 이 PR의 변경으로 보았습니다.`,
     notRecorded: '단계가 남긴 기록이 없어 무엇을 보았는지 알 수 없습니다.',
-    filesLeft: (n: number) => `바뀐 파일 ${n}개는 너무 많아 단계에 알리지 못했습니다.`,
+    filesLeft: (n: number) => `바뀐 파일 ${n}개는 단계에 알리지 않았습니다. 저장소 설정이 제외했거나 한 번에 알리는 수를 넘은 파일입니다.`,
     outsideCount: (n: number) => `변경 밖에서 찾은 문제 ${n}건은 항목마다 따로 있습니다.`,
     baseScan: (files: number, clean: number, flagged: number, notScanned: number) =>
       `바뀌기 전 파일 ${files}개의 비밀정보 검사: 찾은 것 없음 ${clean}개, 비밀값을 찾음 ${flagged}개, 검사하지 못함 ${notScanned}개.`,

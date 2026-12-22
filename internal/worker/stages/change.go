@@ -50,7 +50,10 @@ type change struct {
 	// unavailable is why there is no diff; the files are then the ones
 	// GitHub listed, each changed as a whole.
 	unavailable string
-	files       []source.ChangedFile
+	// files are the changed files; listed are the ones the stages are told
+	// of, without those the repository's settings exclude. What was found in
+	// an excluded file, a secret above all, is still of the pull request.
+	files, listed []source.ChangedFile
 	// now are the changed files the head still has, and renamed the files a
 	// rename took a name from, each with the new one.
 	now     map[string]source.ChangedFile
@@ -80,6 +83,13 @@ func newChange(job analysis.Job, files *places) *change {
 		}
 	}
 	for _, f := range c.files {
+		excludes := job.RepositorySettings.Excludes
+		switch moved := f.Status == source.ChangeRenamed; {
+		case !excludes(f.Path):
+			c.listed = append(c.listed, f)
+		case moved && !excludes(f.PreviousPath): // the scope lost a file
+			c.listed = append(c.listed, source.ChangedFile{Path: f.PreviousPath, Status: source.ChangeDeleted})
+		}
 		if f.Status == source.ChangeDeleted {
 			continue
 		}
@@ -195,15 +205,18 @@ func (c *change) tell(stage string, f *facts, before *guide.Result) {
 	var told facts
 	told.add(fmt.Sprintf(textChangeHead, c.number), changeRules[domain.Stage(stage)]...)
 	var lines []string
-	for _, x := range c.files[:min(len(c.files), maxToldFiles)] {
+	for _, x := range c.listed[:min(len(c.listed), maxToldFiles)] {
 		lines = append(lines, jsonLine(toldFile(x)))
 	}
-	total := len(c.files)
+	total := len(c.listed)
 	if c.diff != nil {
-		total = c.diff.FilesTotal
+		total += c.diff.FilesTotal - len(c.files) // those the diff does not list
 	}
-	if more := total - min(len(c.files), maxToldFiles); more > 0 {
+	if more := total - min(len(c.listed), maxToldFiles); more > 0 {
 		lines = append(lines, fmt.Sprintf(textMoreFiles, more))
+	}
+	if total == 0 {
+		lines = append(lines, textNoFileInScope)
 	}
 	told.add(fmt.Sprintf(textChangedFiles, total), lines...)
 	if domain.Stage(stage) == domain.StageSummary {
@@ -301,7 +314,7 @@ func (c *change) unlisted(items []guide.Entry) bool {
 			in[p.Path] = true
 		}
 	}
-	return slices.ContainsFunc(c.files, func(f source.ChangedFile) bool {
+	return slices.ContainsFunc(c.listed, func(f source.ChangedFile) bool {
 		return f.Status == source.ChangeAdded && languageForms[strings.ToLower(path.Ext(f.Path))] != "" && !in[f.Path]
 	})
 }
@@ -405,7 +418,7 @@ func (c *change) record(stage string, result *guide.StageResult) *stagedoc.Chang
 	if c == nil {
 		return nil
 	}
-	out := &stagedoc.Change{Unavailable: c.unavailable, Files: len(c.files), Told: min(len(c.files), maxToldFiles), Limitations: []string{}, Near: []string{}}
+	out := &stagedoc.Change{Unavailable: c.unavailable, Files: len(c.files), Told: min(len(c.listed), maxToldFiles), Limitations: []string{}, Near: []string{}}
 	if d := c.diff; d != nil {
 		out.MergeBase, out.DiffSHA256, out.Files, out.Added, out.Removed = d.MergeBase, d.Digest, d.FilesTotal, d.Added, d.Removed
 		for _, l := range d.Limitations {

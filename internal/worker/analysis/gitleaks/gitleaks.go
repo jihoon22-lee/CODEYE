@@ -5,9 +5,9 @@
 // message is a fixed template.
 //
 // No secret value leaves the gitleaks process: CODEYE passes its own report
-// template that prints only the rule, the file, the line and column range
-// and the entropy (never Secret, Match or Line), --redact=100 masks what
-// gitleaks logs, the log level is pinned to info (the debug and trace sites
+// template that prints only the rule, the file, the line and column range,
+// the entropy and how many bytes stand around the value (never Secret, Match
+// or Line), --redact=100 masks what it reads and what gitleaks logs, the log level is pinned to info (the debug and trace sites
 // print raw and decoded secrets) and -v is never passed. Captured stdout and
 // stderr therefore hold no secret material; the tests plant a generated
 // secret and assert it appears nowhere.
@@ -60,8 +60,12 @@ const Config = "# CODEYE rule pack codeye-secrets-gitleaks v1: the built-in gitl
 
 // Template is the CODEYE report template: one JSON object per finding
 // with only non-secret fields, then a trailer with the finding count so a
-// cut stream is detected.
-const Template = `{{ range . }}{"rule":{{ toJson .RuleID }},"file":{{ toJson .File }},"symlink":{{ toJson .SymlinkFile }},"start_line":{{ .StartLine }},"end_line":{{ .EndLine }},"start_column":{{ .StartColumn }},"end_column":{{ .EndColumn }},"entropy":{{ printf "%.4f" .Entropy }}}
+// cut stream is detected. value_before and value_after are the bytes of the
+// match before and after the value it found, line_before and line_after those
+// of the lines the match stands in (valueSpan): --redact=100 leaves both with
+// the word REDACTED in the value's place, so the template never sees the
+// value. They are left out where the word is not there once.
+const Template = `{{ range . }}{{ $match := splitList "REDACTED" .Match }}{{ $line := splitList "REDACTED" .Line }}{"rule":{{ toJson .RuleID }},"file":{{ toJson .File }},"symlink":{{ toJson .SymlinkFile }},"start_line":{{ .StartLine }},"end_line":{{ .EndLine }},"start_column":{{ .StartColumn }},"end_column":{{ .EndColumn }},"entropy":{{ printf "%.4f" .Entropy }}{{ if and (eq (len $match) 2) (eq (len $line) 2) }},"value_before":{{ len (first $match) }},"value_after":{{ len (last $match) }},"line_before":{{ len (first $line) }},"line_after":{{ len (last $line) }}{{ end }}}
 {{ end }}{"codeye_end":true,"findings":{{ len . }}}
 `
 
@@ -408,5 +412,8 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if w := job.Snapshot.WithheldScan; w != nil && w.Validate(job.Snapshot.Digest) == nil {
 		in.SecretNamed = w
 	}
-	return r.Finish(assemble(in))
+	doc, spans := assemble(in)
+	res := r.Finish(doc)
+	res.SecretSpans = spans
+	return res
 }
