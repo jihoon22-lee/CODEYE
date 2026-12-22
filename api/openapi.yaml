@@ -968,6 +968,31 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/runs/{run_id}/analysis-files/{artifact_id}:
+    parameters:
+      - {$ref: '#/components/parameters/RunId'}
+      - {name: artifact_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getAnalysisFile
+      x-codeye-status: implemented
+      description: >-
+        분석 단계가 저장한 파일 하나를 준다. 보고서의 analysis.commands[].output과 screen에 있는 artifact_id로 읽는다. 권한은 보고서와
+        같고(viewer 포함, 비구성원 404) 감사 행을 남기지 않는다. 명령의 출력은 내용과 상관없이 text/plain, 화면은 image/png로 보낸다.
+        그 밖의 산출물과 다른 실행의 파일은 404 NOT_FOUND다. 보존 정리가 지운 파일은 410 RAW_EVIDENCE_REMOVED이고, 저장한 내용과
+        다른 파일은 보내지 않고 500 INTERNAL이다. query parameter는 없다.
+      responses:
+        '200':
+          description: 저장한 바이트. ETag는 그 SHA-256이고 Cache-Control은 private, no-store다.
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            text/plain:
+              schema: {type: string}
+            image/png:
+              schema: {type: string, contentMediaType: image/png}
+        '404': {$ref: '#/components/responses/Error'}
+        '410': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/runs/{run_id}/findings/{finding_id}/fix-request:
     parameters:
       - {$ref: '#/components/parameters/RunId'}
@@ -2702,7 +2727,7 @@ components:
         INVALID_REQUEST(400), UNAUTHENTICATED(401), FORBIDDEN/HOST_REJECTED/ORIGIN_REJECTED/CSRF_REJECTED/
         PASSWORD_CHANGE_REQUIRED/PASSWORD_INCORRECT(403), NOT_FOUND/FINDING_NOT_FOUND/NOT_A_PULL_REQUEST_RUN(404), METHOD_NOT_ALLOWED(405),
         CONFLICT/EMAIL_TAKEN/RESET_NOT_APPLICABLE/IDEMPOTENCY_CONFLICT/ISSUE_IN_PROGRESS(retryable)/PROJECT_ARCHIVED/PROJECT_HAS_ACTIVE_RUNS/
-        RUN_NOT_FINISHED/RUN_NOT_RECOVERY_REQUIRED(409), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
+        RUN_NOT_FINISHED/RUN_NOT_RECOVERY_REQUIRED(409), RAW_EVIDENCE_REMOVED(410), PAYLOAD_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415),
         VALIDATION_FAILED/SOURCE_UNSUPPORTED/ATTACHMENTS_UNSUPPORTED/ISSUE_UNAVAILABLE/FOLDER_NOT_FOUND/FOLDER_NOT_READABLE/
         FOLDER_HOLDS_CODEYE_DATA/PULL_REQUEST_UNSUPPORTED/PULL_REQUEST_NOT_FOUND/GITHUB_TOKEN_REFUSED/GITHUB_FORBIDDEN/GIT_PERSONAL_TOKEN_REJECTED(422),
         GIT_PERSONAL_TOKEN_UNAVAILABLE/GIT_PERSONAL_TOKEN_OWNER_DISABLED(409),
@@ -4564,7 +4589,7 @@ components:
     RunComparison:
       type: object
       additionalProperties: false
-      required: [run_id, project_id, revision, report_created_at, baseline, comparable, not_comparable_reason, differences, counts, entries, unidentified, findings, summary, can_review, checked_at]
+      required: [run_id, project_id, revision, report_created_at, baseline, comparable, not_comparable_reason, compared, differences, stages, counts, entries, unidentified, findings, summary, can_review, checked_at]
       properties:
         run_id: {type: string}
         project_id: {type: string}
@@ -4586,9 +4611,12 @@ components:
           oneOf:
             - type: 'null'
             - enum: [no_baseline, fingerprint_scheme_differs]
+        compared:
+          enum: [all_results, tool_results]
+          description: 'entries가 다루는 범위. tool_results는 한쪽만 열세 단계의 분석 결과(report.analysis)가 있어 도구 결과만 견줬다는 뜻이다(A207). 그때 AI가 찾은 발견은 양쪽 모두 entries와 counts에 없다.'
         differences:
           type: array
-          description: 'source_variant, source_revision, profile, scope, builder_version, repository_settings(상태와 설정 파일 digest 앞 12자), tool:<analyzer>:version|rule_context|result|processed_files, ai_review, review:<role>(모델 / 지침 digest). rule_context 값은 pack@version [선택] config=<repository_config>[:설정 digest 앞 12자|:unrecorded] suppressions=<mode>[ unreported=<규칙,…>]이고 문맥이 없는 행은 unknown이다. 같은 값은 생략한다.'
+          description: 'source_variant, source_revision, profile, scope, builder_version, repository_settings(상태와 설정 파일 digest 앞 12자), tool:<analyzer>:version|rule_context|result|processed_files, ai_review, review:<role>(모델 / 지침 digest), analysis_model(단계가 쓴 모델과 effort), analysis_guide(단계 지침 digest 앞 12자). rule_context 값은 pack@version [선택] config=<repository_config>[:설정 digest 앞 12자|:unrecorded] suppressions=<mode>[ unreported=<규칙,…>]이고 문맥이 없는 행은 unknown이다. 같은 값은 생략한다.'
           items:
             type: object
             additionalProperties: false
@@ -4597,6 +4625,18 @@ components:
               key: {type: string}
               baseline: {type: [string, 'null']}
               current: {type: [string, 'null']}
+        stages:
+          type: array
+          description: '두 분석의 단계 상태를 나란히 놓은 것. 현재 보고서의 단계 순서다. 어느 한쪽에 분석 결과(report.analysis)가 없으면 빈 배열이다.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, baseline, current]
+            properties:
+              id: {type: string, minLength: 1}
+              title: {type: string}
+              baseline: {enum: [done, partial, not_done, not_applicable, null], description: 기준 보고서에 이 단계가 없으면 null}
+              current: {enum: [done, partial, not_done, not_applicable, null], description: 현재 보고서에 이 단계가 없으면 null}
         counts:
           type: object
           description: entry(fingerprint) 단위 상태 수

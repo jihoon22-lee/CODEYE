@@ -8,7 +8,7 @@ import (
 // The report binding selects which finalized artifacts to read. Opening
 // optional evidence must not change whether the report can be published.
 func readGoTestFailureBodies(in *report.Input, artifacts []postgres.ArtifactRecord, read func(postgres.ArtifactRecord) ([]byte, bool, error)) {
-	if in.Run.Profile != "with-tests" {
+	if !report.RunsTests(in.Run.Profile) {
 		return
 	}
 	byID := make(map[string]postgres.ArtifactRecord, len(artifacts))

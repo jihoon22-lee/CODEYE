@@ -67,6 +67,8 @@ type driveOpts struct {
 	// manifestCleanup is the result manifest's cleanup state ("": cleanup);
 	// it differs when the agent's journal overrode the worker's confirmed.
 	manifestCleanup string
+	// files uploads further artifacts of the attempt.
+	files func(put func(role, media string, body []byte) string)
 }
 
 func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
@@ -160,6 +162,9 @@ func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
 	}
 	docBody := canonicalJSON(t, doc)
 	docID := put("observations", analysis.MediaObservations, docBody)
+	if o.files != nil {
+		o.files(put)
+	}
 	if taskStatus == "succeeded" {
 		ev("run_advance", map[string]any{"status": "finalizing"})
 	}

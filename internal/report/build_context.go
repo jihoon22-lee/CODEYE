@@ -15,9 +15,10 @@ import (
 const GapCompileDBNotGenerated = "compile_db_not_generated"
 
 // analyzerTask reports an analyzer task key: the compile DB generation task
-// runs before the analyzers and writes no envelope, so it is no tool row.
+// runs before the analyzers and writes no envelope, so it is no tool row,
+// and neither is a stage of the analysis.
 func analyzerTask(key string) bool {
-	return record.AnalyzerTaskKey(key) && key != cpp.GenerateTaskKey
+	return record.AnalyzerTaskKey(key) && key != cpp.GenerateTaskKey && !stageTask(key)
 }
 
 // buildContextLimitations are the limitations of the compile DB generation

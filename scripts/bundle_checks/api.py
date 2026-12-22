@@ -313,6 +313,10 @@ def check_comparison_contracts(published: dict) -> None:
     reasons = api["ComparisonEntry"]["properties"]["reason"]["oneOf"][1]["enum"]
     ensure(set(reasons) == consts(compare, "Reason"), "Comparison reason enum mismatch: OpenAPI/history")
     ensure(set(api["RunComparison"]["properties"]["not_comparable_reason"]["oneOf"][1]["enum"]) == consts(compare, "NotComparable"), "Not-comparable reason mismatch: OpenAPI/history")
+    ensure(set(api["RunComparison"]["properties"]["compared"]["enum"]) == consts(compare, "Compared"), "Compared scope mismatch: OpenAPI/history")
+    statuses = json_file(ROOT / "schemas/report.schema.json")["$defs"]["analysisStage"]["properties"]["status"]["enum"]
+    for side in ("baseline", "current"):
+        ensure(api["RunComparison"]["properties"]["stages"]["items"]["properties"][side]["enum"] == [*statuses, None], "Stage status mismatch: OpenAPI/report schema")
     matches = api["RunComparison"]["properties"]["findings"]["items"]["properties"]["review_match"]["enum"]
     ensure(set(matches) == consts(reviews, "Match"), "Review match enum mismatch: OpenAPI/history")
     ensure(set(api["RunComparison"]["properties"]["counts"]["required"]) == set(api["ComparisonState"]["enum"]), "Counts keys are not the comparison states")
@@ -329,6 +333,8 @@ def check_comparison_contracts(published: dict) -> None:
         # Differences stay visible when the schemes differ (builder_version tells why); entries do not.
         ensure(doc["comparable"] or doc["entries"] == [], "Entries in a comparison that is not comparable")
         ensure(doc["baseline"] is not None or doc["differences"] == [], "Differences without a baseline")
+        ensure(doc["compared"] == "all_results" or not doc["stages"], "Stages side by side while only tool results are compared")
+        ensure(doc["compared"] == "all_results" or all(e["producer"] == "tool" for e in doc["entries"]), "A model finding in a comparison of tool results")
         states = [e["state"] for e in doc["entries"]]
         ensure(doc["counts"] == {s: states.count(s) for s in api["ComparisonState"]["enum"]}, "Counts are not recomputed from entries")
         ensure(len({e["fingerprint"] for e in doc["entries"]}) == len(doc["entries"]), "Duplicate comparison entry")
@@ -397,6 +403,17 @@ def check_comparison_contracts(published: dict) -> None:
     bad = copy.deepcopy(comparison)
     bad["entries"][resolved]["state"] = "absent_unverified"
     reject("absent without reason", check_comparison, bad)
+    staged = copy.deepcopy(comparison)
+    staged["stages"] = [{"id": "test", "title": "테스트", "baseline": "partial", "current": "done"}, {"id": "app", "title": "앱 실행·QA", "baseline": None, "current": "not_applicable"}]
+    check_comparison(staged)
+    staged["compared"] = "tool_results"
+    reject("stages beside a comparison of tool results", check_comparison, staged)
+    bad = copy.deepcopy(comparison)
+    bad["compared"] = "tool_results"
+    bad["entries"][resolved]["producer"], bad["entries"][resolved]["state"], bad["entries"][resolved]["reason"] = "model", "absent_unverified", "model_absence_not_observation"
+    bad["counts"]["resolved_observed"] -= 1
+    bad["counts"]["absent_unverified"] += 1
+    reject("model finding among compared tool results", check_comparison, bad)
     bad = copy.deepcopy(comparison)
     bad["counts"]["persisting"] += 1
     reject("counts not from entries", check_comparison, bad)

@@ -225,10 +225,10 @@ func (v secView) buildActions() actionBlock {
 		if !anchors[link] {
 			link = ""
 		}
-		a.Notices = append(a.Notices, secItem{Text: attentionText(l, x.Code, x.Count), Link: link})
+		a.Notices = append(a.Notices, secItem{Text: attentionText(l, v.labelKey("attention.", x.Code), x.Count), Link: link})
 	}
 
-	a.Candidates = v.candidateFold("candidates", "actions.candidates", "actions.candidates_note", pickFindings(findingByID, o.Candidates), anchors)
+	a.Candidates = v.candidateFold("candidates", "actions.candidates", "actions."+v.labelKey("actions.", "candidates_note"), pickFindings(findingByID, o.Candidates), anchors)
 	a.Secondary = v.candidateFold("secondary-findings", "actions.secondary", "actions.secondary_note", pickFindings(findingByID, o.Secondary), anchors)
 	if !graded || r.CodeReview != nil && r.CodeReview.DiagnosticTriage != nil && AIReviewRan(r) {
 		// From builder ResultGradeSince the tool results are on the default

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
@@ -19,6 +20,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // saveSourceExcerpts runs after the analyzers and review roles, so even a
@@ -56,6 +58,16 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 				}
 				if len(group) > 0 {
 					g.diagnostics = append(g.diagnostics, group)
+				}
+			case stagedoc.MediaType:
+				// A stage that did not finish has its record too.
+				d, err := stagedoc.Decode(readExcerptInput(art.Path, stagedoc.MaxBytes), stagedoc.Expect{RunID: a.job.Attempt.RunID, AttemptID: a.job.Attempt.ID,
+					Snapshot: a.snapshot.Digest, TaskKey: task.spec.Key})
+				if err != nil {
+					continue
+				}
+				if part, err := stagedoc.ReadPart(d.Result); err == nil {
+					g.addStage(part, lookup)
 				}
 			case record.MediaType:
 				if task.status != domain.TaskSucceeded {
@@ -183,6 +195,32 @@ func (g *excerptGroups) addDirect(rec record.Record, lookup func(string) (string
 		evidence = append(evidence, rec.Evidence...)
 	}
 	if keys := g.model(evidence); len(keys) > 0 {
+		g.findings = append(g.findings, keys)
+	}
+}
+
+// addStage asks for the lines a stage's problems, and what the recheck said
+// of them, point at.
+func (g *excerptGroups) addStage(part stagedoc.Part, lookup func(string) (string, bool)) {
+	var keys []excerptRequest
+	for _, e := range slices.Concat(part.Lists["problems"], part.Lists["verdicts"]) {
+		places, _ := e["locations"].([]any)
+		for _, x := range places {
+			text, _ := x.(string)
+			at, ok := guide.ParsePlace(text)
+			if !ok {
+				continue
+			}
+			sha, ok := lookup(at.Path)
+			if !ok {
+				continue
+			}
+			req := excerptRequest{Key: sourceexcerpt.Key{Path: at.Path, SHA256: sha, Line: at.Start}, model: true, document: stagedoc.DocumentPath(at.Path)}
+			keys = append(keys, req)
+			g.ends[req] = max(g.ends[req], at.End)
+		}
+	}
+	if len(keys) > 0 {
 		g.findings = append(g.findings, keys)
 	}
 }

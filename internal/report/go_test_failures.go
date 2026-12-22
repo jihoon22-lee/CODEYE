@@ -79,7 +79,7 @@ func (in *Input) ReadGoTestFailureBodies(read func(ArtifactRef) ([]byte, bool)) 
 }
 
 func (in Input) mayHaveGoTestFailures() bool {
-	return in.Run.Profile == "with-tests" && in.Attempt.Cleanup == "confirmed" && in.ResultManifest != nil &&
+	return RunsTests(in.Run.Profile) && in.Attempt.Cleanup == "confirmed" && in.ResultManifest != nil &&
 		matchesTestArtifact(*in.ResultManifest, in.Bodies[in.ResultManifest.ID]) && slices.ContainsFunc(in.Artifacts, func(a ArtifactRef) bool {
 		return a.Role == "other" && a.MediaType == faildoc.MediaType
 	})
@@ -237,7 +237,7 @@ func validateGoTestFailureEvidence(r Report, x *rules) error {
 		}
 		t := tasks[e.TaskKey]
 		log := streams[deref(e.StdoutArtifactID)]
-		if !builderAtLeast(r.Builder.Version, GoTestFailureEvidenceSince) || r.Inputs.Profile != "with-tests" || r.Attempt.CleanupState != "confirmed" ||
+		if !builderAtLeast(r.Builder.Version, GoTestFailureEvidenceSince) || !r.readsTests() || r.Attempt.CleanupState != "confirmed" ||
 			!failedGoTestTask(t.Key, t.Status, deref(t.Reason)) || e.Name != "test.run" || e.ID != t.Key+"/test.run" ||
 			!confirmedTestExit(e) || *e.ExitCode == 0 || e.StdoutTruncated || e.StderrTruncated || e.StartedAt == nil || e.EndedAt == nil ||
 			deref(log.TaskKey) != t.Key || log.SizeBytes <= 0 || log.SizeBytes > faildoc.MaxStdoutBytes || sidecars[t.Key] != 1 ||

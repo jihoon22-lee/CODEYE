@@ -371,7 +371,7 @@ func composeReviews(r *Report, states map[string]*taskState, limits *stringSet) 
 			}
 		}
 	}
-	if known {
+	if known && !r.staged() {
 		n := len(exposed)
 		r.Coverage.LLMExposedFiles = &n
 	}

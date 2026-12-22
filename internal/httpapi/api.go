@@ -128,6 +128,7 @@ func (s *Server) apiRoutes() []route {
 		r("GET", "setup", "setup.get", true, false, (*Server).getSetup),
 		r("GET", "runs/{id}/report", "runs.report", true, false, (*Server).getReport).audits(postgres.AuditReportExported),
 		r("GET", "runs/{id}/reports", "runs.reports", true, false, (*Server).listReports),
+		r("GET", "runs/{id}/analysis-files/{id}", "runs.analysis_file", true, false, (*Server).getAnalysisFile),
 		r("GET", "runs/{id}/comparison", "runs.comparison", true, false, (*Server).getComparison),
 		r("GET", "runs/{id}/pull-request-comment", "runs.pull_request_comment", true, false, (*Server).previewPullRequestComment),
 		r("GET", "runs/{id}/findings/{finding}/fix-request", "runs.finding_fix_request", true, false, (*Server).getFixRequest),

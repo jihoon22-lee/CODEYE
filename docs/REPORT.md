@@ -159,6 +159,7 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 | `findings` | 발견 항목과 후보. [발견 항목 읽기](#발견-항목-읽기) |
 | `limitations` | 한계 코드 목록(`code` 또는 `code:detail`) |
 | `overview`, `environment`, `documents`, `static_analysis`, `metrics`, `secrets`, `code_review`, `gaps` | [분석 종류별 절](#분석-종류별-절)(builder 5부터) |
+| `analysis` | 단계 분석(`stages`)의 첫 부분. [분석 결과](#분석-결과)(builder 43부터, `stages`에만) |
 
 실행 기록은 절대 경로를 싣지 않는다. 검증이 cwd는 작업공간 상대 경로(또는 `[REDACTED]`)인지, argv에 절대 경로가 없는지 확인한다.
 
@@ -227,6 +228,58 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 **코드 미포함.** projection은 모델 문장을 모두 생략 문구로 바꾸고, 모듈 요구의 제약 문자열은 버전 제약 형식일 때만 남긴다. 경로·줄 번호·코드·수·blob hash는 남는다. 비밀정보 탐지는 처음부터 값과 그 일부·hash를 싣지 않는다.
 
 예시는 [`examples/report.json`](../examples/report.json)과 [`examples/report.md`](../examples/report.md)이다. `fixtures/modules/input`을 대상으로 실제 worker 파이프라인과 대본 모델 응답으로 만든 합성 예시(`demo: true`)이며, 생성 시험은 [`report_example_test.go`](../internal/worker/review/report_example_test.go)다.
+
+### 분석 결과
+
+`stages` 실행의 보고서는 `analysis`로 시작한다. 열세 단계의 기록([분석 단계 실행](EXECUTION.md#분석-단계-실행))을 모아 플랫폼이 만들고, 모양은 [`report.schema.json`](../schemas/report.schema.json)의 `analysis`, 채운 예시는 [`report-stages.json`](../examples/report-stages.json)이다.
+
+| 필드 | 담는 것 |
+|---|---|
+| `overview` | 종합 단계가 쓴 개요 |
+| `results` | 결과 항목 여섯: `error`, `vulnerability`, `implementation`, `doc_gap`, `improvement`, `not_done`. 늘 이 순서로 보인다. |
+| `priorities` | 먼저 볼 문제와 그 까닭, 볼 순서대로 |
+| `stages` | 열세 단계의 상태, 까닭, 푸는 법, 상태를 정한 규칙, 한 일의 수, 다른 자리에 없는 기록(`records`) |
+| `checklist` | 점검 항목마다 구현 수준과 테스트·코드 검토·앱 확인의 결과, 이어진 문제 |
+| `promises` | 문서의 약속마다 대조한 결과와 구현한 위치, 이어진 문제 |
+| `recipes` | 부품마다 확인한 설치·빌드·테스트·시작·중지 방법과 성공한 명령 |
+| `commands` | 실행한 명령, 앱, 브라우저 동작, 부하. 저장한 출력과 화면은 산출물 ID로 가리킨다. |
+
+- **수.** 모든 수는 플랫폼이 기록에서 센다. 글(`text`, `overview`, `reason`)은 모델이 쓰고 수의 원천이 되지 않는다.
+- **빈 항목.** 문제가 없는 결과 항목에도 무엇을 얼마나 보았는지(`looked_at`)가 있다. 보지 못한 단계는 `done`이 0이다.
+- **못 한 것.** `not_done.parts`는 끝내지 못한 단계(`stage`), 빌드와 실행을 막은 것(`blocker`), 해 보지 못한 확인(`check`)이다. 해당 없는 단계는 `not_applicable`에 따로 둔다. 기록이 없는 단계는 `recorded: false`이고 상태는 `not_done`이다.
+- **구현 수준.** 테스트나 앱 확인에서 실패한 것이 있으면 `broken`, 실패 없이 된 것이 있으면 `works`, 해 본 것이 없으면 `unchecked`다. 부하 테스트에서 함께 바꾼 값이 틀어졌거나(`concurrent_checks`의 `broken`) 다시 띄운 뒤 저장한 것이 사라졌으면(`restart_checks`의 `data_lost`) 그 기록의 `checklist_id`가 가리키는 항목도 `broken`이다. 기록에 `checklist_id`가 없으면 그 기록의 문제(`problem_ids`)가 가리키는 항목으로 본다. 부하 테스트에서 값이 맞았다는 기록만으로는 `works`가 되지 않는다. 드러낸 문제가 모두 틀림으로 끝난 실패는 세지 않는다.
+- **코드 미포함.** 글은 생략 문구가 되고 `stages[].records`는 빠진다. 상태, 수, 경로, 줄, ID는 남는다.
+
+**문제.** 단계가 적은 문제는 `findings`에 한 건씩 들어가고 ID는 `problem_<문제 id>`다. `finding.problem`에는 적은 단계, 결과 항목, 재확인 판정과 이유, 어긴 약속, 사용자가 겪는 일, 이어진 점검 항목과 명령이 있다.
+
+| 재확인 판정 | `validation` | 자리 |
+|---|---|---|
+| `reproduced` | `reproduced` | `finding_ids`, 심각도 순 |
+| `confirmed_by_code` | `supported` | `finding_ids`, 심각도 순 |
+| `unconfirmed`, 판정 없음 | `inconclusive` | `finding_ids`의 끝, 확인된 문제 아래 |
+| `wrong` | `refuted` | `wrong_finding_ids`, 참고(`recheck_refuted`) |
+| 보강할 부분(재확인하지 않는다) | `unreviewed` | `improvement.finding_ids` |
+
+- 어긴 약속도 사용자가 겪는 일도 비어 있는 문제는 `improvement`로 옮기고, 옮기기 전 항목을 `recorded_item`에 남긴다.
+- 재확인이 바꾼 심각도는 발견에 적용하고 처음 값을 `recorded_severity`에 남긴다.
+- 사람의 판정으로 숨긴 문제는 `hidden_finding_ids`로 옮기고 수에서 뺀다.
+- 코드 위치가 없는 문제는 `locations`가 비고, 근거가 된 명령이 `problem.commands`에 있다. 앱 실행·QA와 부하 테스트에서 찾은 것에는 `checklist_id`도 있다. 식별은 [발견 식별 fp2](#발견-식별-fp2)를 따른다.
+
+**정적 분석의 판단.** 도구 결과마다 단계의 판단이 `observations[].judgement`에 붙는다(`verdict`: `fix`·`skip`, `reason`, 이어진 문제 `finding_id`). 기본 목록에 미치는 영향은 [기본 목록과 참고](#기본-목록과-참고)에 있다.
+
+**저장한 파일.** `commands[].output`과 `screen`의 `artifact_id`로 명령의 출력과 화면을 [분석 파일 경로](API.md#get-runsidanalysis-filesartifact_id)에서 읽는다. 저장하지 못한 것에는 `artifact_id` 대신 이유 `not_saved`가 있다.
+
+**다른 필드.** `stages` 실행의 보고서에서 다음 필드는 단계의 기록을 따른다.
+
+| 필드 | 규칙 |
+|---|---|
+| `coverage.ai_review` | 해당하는 단계가 모두 `done`이면 `performed`, 일부만 했으면 `partial`, 한 단계도 하지 못했으면 `not_performed`다. 그래서 끝내지 못한 단계가 있는 보고서는 `partial`이다. |
+| `code_review.finding_ids` | 단계가 적은 문제의 발견. `required_tasks`는 비어 있다. |
+| `coverage.llm_exposed_files` | null이다. 모델이 도구로 직접 읽은 파일은 세지 않는다. |
+| `summary.pending_candidates` | 확인하지 못한 문제를 센다. 보강할 부분과, 단계가 판단해 문제로 옮기거나 고치지 않아도 된다고 한 도구 결과는 세지 않는다. |
+| `summary.priorities` | 확인된 문제와 기본 목록의 도구 결과에서 고른다. 문제가 대신하는 도구 결과는 따로 넣지 않는다. |
+| `gaps` | 모델 역할, 문서 찾기, 플랫폼의 테스트 실행에 관한 공백은 싣지 않는다. 그 일은 단계가 답한다. |
+| `secrets.model_input` | `masked_in_records`. 비밀정보 검사가 찾은 값은 단계의 글과 명령 출력에서 가려진다. |
 
 ### 모듈별 검토 장부
 
@@ -787,20 +840,33 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 |---|---|---|
 | `test_or_example_code` | 테스트·예제 코드 | 결과의 파일(구조 지표는 맞은편 파일까지)이 테스트·예제 코드다. AI 항목은 검토가 그 까닭으로 보류한 것도 포함한다. 비밀정보 탐지는 일반 규칙(`generic-api-key` 등 `generic-*`)과 공급자가 없는 형식의 규칙(`curl-auth-header`·`curl-auth-user`·`jwt`·`jwt-base64`)만 해당한다. 공급자의 인증정보 형식(코드 호스트 토큰, 클라우드·결제 키, 개인 키 등)은 어느 경로에서든 기본 목록이다. |
 | `less_complex` | 덜 복잡한 함수 | 복잡도 결과 중 제품 코드에서 가장 복잡한 함수 10개(`ComplexityDefaultTop`) 밖이다. |
-| `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. |
+| `not_a_problem` | 문제 아님 | AI 판단이 문제 아님인 AI 항목, 또는 분류가 무해나 반증으로 둔 묶음의 도구 진단이다. 생성기 43부터 정적 분석 단계가 고치지 않아도 된다고(`skip`) 판단한 도구 결과도 여기에 들고 단계가 적은 이유를 옆에 보인다. |
 | `merged_into_ai_item` | AI 항목으로 합침 | 분류가 문제로 본 묶음이 기본 목록의 AI 항목이 되었다. 그 AI 항목이 이 진단을 대신한다. |
 | `compiler_version_differs` | 저장소와 다른 컴파일러 판 | 생성기 37부터. 진단을 낸 tsc 작업이 저장소가 고정한 TypeScript 판 줄을 벗어난 판으로 검사했다. 아래 [컴파일러 판](#compiler-version-and-tidy-up) 목록을 본다. |
 | `repository_import_unresolved` | 저장소 안에서 찾지 못한 모듈 | JS/TS 분석 작업이 저장소 안 파일을 가리키는 import를 찾지 못해 그 파일과 이를 가져오는 파일을 판단하지 않았다(생성 파일, 빌드 산출물). `subject`는 `작업 key · 지정자 · 처음 import한 파일`이고 더 있으면 ` · +N`이 붙는다. 나머지 파일의 결과는 그대로다([A180](DECISIONS.md)). |
 | `repository_turned_off` | 저장소가 끈 규칙 | 저장소 설정이 그 규칙을 끄거나 그 위치를 뺀다: ruff `ignore`·`extend-ignore`나 그 규칙을 고르지 않는 `select`, clippy `allow`, `.gitleaks.toml` 허용 경로와 `.gitleaksignore` 항목. 옵션 판의 설정 기록이 있으면 mypy `disable_error_code`(전역과 그 모듈의 절)와 `ignore_errors`, pyright에서 `false`·`"none"`으로 둔 규칙도 해당한다. |
 | `extra_check` | 추가 검사 | 저장소가 스스로 돌리지 않는 검사다: 설정 파일이 없는 pyright·mypy·typed ESLint, golangci-lint 설정이 없는 errcheck, 테스트·예제·fixture 밖의 설정·hook·CI 어디에도 없는 bandit, 저장소 lint 표에 없는 CODEYE의 clippy lint, ruff 설정이 없는 저장소에서 ruff 기본 선택(E4·E7·E9·F) 밖의 규칙. 옵션 판의 설정 기록이 있으면 type-checked 규칙의 표지가 없는 ESLint 설정 아래의 typed ESLint 결과, 그리고 CODEYE의 `--check-untyped-defs`로만 나온 mypy 결과(관찰의 `extra_option`)도 해당한다. 단, 그 모듈의 mypy 설정이 `check_untyped_defs`나 `strict`를 켰으면 해당하지 않는다. |
 | `deprecated_api` | 사용 중단 API | 분석기 심각도 표가 사용 중단(`deprecated_api`) 계열로 둔 규칙이다(staticcheck `SA1019`, pyright `reportDeprecated`, typed ESLint `@typescript-eslint/no-deprecated` 등). |
-| `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. Opengrep 팩의 모든 규칙이 여기에 든다. |
+| `noisy_rule` | 오탐이 잦은 규칙 | 아래 오탐 목록에 있는 규칙이다. Opengrep 팩의 모든 규칙이 여기에 든다. 단계의 재확인이 문제를 확인한 결과는 기본 목록으로 올라간다(아래 [단계의 판단](#stage-judgement)). |
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
 | `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다. 아래 [코드 정리](#compiler-version-and-tidy-up) 목록을 본다. |
 | `unreviewed` | 미검토 | 검증이 닿지 않은 AI 후보다. |
-| `recheck_refuted` | 다시 확인: 문제 아님 | 생성기 40부터. 다시 확인이 반박한 직접 검토 발견이다([직접 검토](#직접-검토)). |
+| `recheck_refuted` | 다시 확인: 문제 아님 | 생성기 40부터. 다시 확인이 반박한 직접 검토 발견이다([직접 검토](#직접-검토)). 생성기 43부터 단계의 재확인에서 틀림(`wrong`)으로 끝난 문제와 그 문제로 이어진 도구 결과도 여기에 든다. |
 | `recheck_inconclusive` | 다시 확인: 판단 보류 | 생성기 40부터. 다시 확인이 판단을 보류한 직접 검토 발견이다. |
 | `recheck_not_done` | 다시 확인 못 함 | 생성기 40·41에만 있다. 다시 확인하지 못한 직접 검토 발견이다(slot 밖, 시간 한도, 답 없이 끝난 slot). 생성기 42부터 이 발견은 기본 목록에 남는다([A198](DECISIONS.md)). |
+
+<a id="stage-judgement"></a>
+
+**단계의 판단과 기본 목록**(생성기 43부터, [A217](DECISIONS.md#분석-단계)). 정적 분석 단계가 판단한 도구 결과는 다음 순서로 처음 맞는 자리에 놓인다.
+
+1. 비밀정보 결과는 모델의 판단으로 자리가 바뀌지 않는다.
+2. `noisy_rule`이 아닌 이유로 이미 참고인 결과는 그 이유 그대로 참고다.
+3. 이어진 문제가 재현됐거나 코드로 확인됐으면 기본 목록이다. `noisy_rule`인 Opengrep 결과도 올라간다.
+4. 이어진 문제가 틀림으로 끝났으면 참고(`recheck_refuted`)다.
+5. 고치지 않아도 된다고(`skip`) 판단했으면 참고(`not_a_problem`)다.
+6. 고칠 것으로(`fix`) 판단했거나 판단하지 않은 결과는 위 표의 규칙이 정한 자리 그대로다.
+
+단계가 적은 문제는 틀림으로 끝난 것만 참고다. 테스트 코드에 있는 문제도 기본 목록에 둔다.
 
 <a id="compiler-version-and-tidy-up"></a>
 
@@ -828,7 +894,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | ESLint·typed ESLint `no-control-regex` | 정규식의 제어 문자를 모두 보고한다. 제어 문자를 찾는 코드는 대개 일부러 그렇게 쓴다(입력 걸러내기, 터미널 출력 처리). | 소유자 프로젝트 여섯 개의 기본 목록에서 판정한 7건이 모두 틀림([평가 결과](EVALUATION-RESULTS.md)) |
 | `any.opengrep`의 모든 규칙(`codeye-taint` 팩에 더하는 규칙도 모두 포함, [A192](DECISIONS.md)) | 한 파일 안에서 요청 입력이 위험한 호출에 닿는 흐름만 본다. 값을 미리 검사하거나 고정한 값이거나 요청이 아닌 곳(git 출력, 검증한 설정, 디렉터리 훑기)에서 온 값을 흐름으로 보고하는 일이 잦다. | [Opengrep 규칙 측정](ANALYZERS.md#opengrep-규칙-측정), [평가 결과](EVALUATION-RESULTS.md) |
 
-테스트·예제 코드의 Opengrep 결과는 먼저 `test_or_example_code`다(이유는 위에서 아래 순서로 하나만 정한다). 참고로 간 Opengrep 결과도 진단·관찰·심각도를 그대로 갖고 `reference_by_reason`·`reference_by_area`에 센다. 다시 확인이 지지해도 참고에서 올리지 않는다([A192](DECISIONS.md)).
+테스트·예제 코드의 Opengrep 결과는 먼저 `test_or_example_code`다(이유는 위에서 아래 순서로 하나만 정한다). 참고로 간 Opengrep 결과도 진단·관찰·심각도를 그대로 갖고 `reference_by_reason`·`reference_by_area`에 센다. AI 코드 검토의 다시 확인이 지지해도 참고에서 올리지 않는다([A192](DECISIONS.md)). 분석 단계가 확인한 결과만 [기본 목록으로 올라간다](#stage-judgement).
 
 ruff `B023`(반복문 변수 캡처)는 목록에 넣지 않는다. 저장소가 flake8-bugbear를 켜지 않았으면 이미 참고에 간다. ruff 설정이 없으면 `extra_check`, 설정이 `B`를 고르지 않으면 `repository_turned_off`다.
 
@@ -1061,7 +1127,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 
 ### 근거 발췌와 문서 대조
 
-- **원천.** 표시용 발췌는 워커가 크기와 blob SHA-256을 대조한 고정 스냅샷에서 가져온다.
+- **원천.** 표시용 발췌는 워커가 크기와 blob SHA-256을 대조한 고정 스냅샷에서 가져온다. 단계가 적은 문제의 위치와 재확인 판정의 위치도 같은 방법으로 발췌한다.
 - **건너뛰는 파일.** 워커는 비밀값 탐지 결과가 가리키는 파일, 자격증명 경로나 패턴에 해당하는 파일, 바이너리를 건너뛴다.
   - 자격증명 패턴은 파일 어디에서든 한 번만 걸려도 그 파일의 모든 줄을 싣지 않는다.
   - 발췌의 패턴(접속 문자열의 `사용자:비밀번호@` 모양, `token = "…"` 등)은 모델 입력 검사보다 넓어서, 모델이 읽고 인용한 파일도 원문 없이 남을 수 있다.
@@ -1304,6 +1370,7 @@ AI 코드 검토 절은 주요 경로의 근거로 지지하거나 재현한 조
 - 발견 제목을 고정 형식으로 바꾼다: `<도구> <규칙> 진단 (<경로>:<줄>)` 또는 `<category> 항목 (<경로>:<줄>)`.
 - 심각도 이유·영향·개선·확인·한계·조건·근거 설명 중 builder의 고정 문구가 아닌 것은 생략 문구로 바꾸고, 주장(`assertion`)은 모두 생략한다. 서술에 섞인 코드 인용도 이렇게 빠진다.
 - 위치와 근거 위치의 심볼 이름을 지운다.
+- `analysis`와 `finding.problem`, `observations[].judgement`의 글을 생략 문구로 바꾸고 단계의 원래 기록(`records`)을 뺀다([분석 결과](#분석-결과)).
 - `fingerprint`, `fingerprint_basis`, `disposition_version`을 싣지 않는다. 키 없는 digest는 짧은 코드 줄을 추측해 맞춰 볼 수 있는 확인 수단이 되기 때문이다. 식별과 현재 판정은 프로젝트 권한을 검사하는 비교·판정 API로만 읽는다. 프로젝트별 키로 감싼 식별자는 키 수명 관리가 필요해 만들지 않았다.
 - 도구 행 `rule_context`의 `config_paths`·`config_digest`를 지운다. 설정 바이트의 digest도 같은 이유로 추측 확인 수단이 된다.
 - 분석 종류별 절의 모델 문장(환경 메모, 문서 계약·충돌·질문·지침 메모, 진단 해석의 한계, 도구 진단 분류의 이유)을 생략 문구로 바꾸고, 모듈 요구의 제약 문자열은 버전 제약 형식이 아니면 지운다([분석 종류별 절](#분석-종류별-절)).
@@ -1397,6 +1464,7 @@ HTML·웹은 접힌 블록을 `details`로 만들고 링크 대상이 접힌 블
 
 Markdown과 HTML의 기본은 요약 보기(`detail=summary`)다. 요약 보기는 렌더링만 바꾸며 저장 본문·digest·JSON 내보내기는 같다. 근거를 선별하는 규칙은 [`render_overview.go`](../internal/report/render_overview.go)에 있다.
 
+- **분석 결과.** `analysis`가 있는 보고서는 두 상세도 모두 이 절로 시작한다. 종합의 글과 먼저 볼 문제, 결과 항목 여섯, 점검 목록, 열세 단계의 상태, 실행 방법 순이다. 요약 보기는 테스트 묶음, 견준 기록, 부하와 동시 변경, 다시 띄운 뒤 확인의 기록까지 보이고, 전체 보기는 모든 기록과 실행한 명령의 표를 더한다. 이름을 모르는 목록도 필드 이름과 함께 표로 보인다. 그 아래 절에는 도구의 결과와 문제마다의 근거가 있다. 코드는 [`render_analysis.go`](../internal/report/render_analysis.go)다.
 - **종합.** [조치 항목 우선 배치](#조치-항목-우선-배치) 아래에서 결과 표에 환경·문서·정적 분석·구조·중복·비밀정보·AI 코드 검토·선택한 테스트·공백을 기록이 있는 순서대로 보여 준다. 문서를 읽은 수와 구현 대조 결과, 기준을 넘은 복잡도 함수 수와 보고된 중복 쌍 수, 주요 코드와 시험·예제의 조치 수를 구분한다. 모델 조사 기록은 수락된 발췌에 포함된 파일과 줄을 표시한다. 각 행에서 관련 상세로 이동할 수 있다.
 - **문서 대조와 판단 근거.** 종합의 선택 항목에서 설명서와 구현 인용, 판단 이유, 프로젝트 사용 흐름을 펼친다. 루트 README의 저장된 소개는 표지에서 펼친다. 문서 대조는 불일치, 일부 일치, 일치, 미확인 순으로 살펴보고 각 항목에서 적용 범위를 확인한다. 설명서의 저장된 발췌에서 JavaScript 리터럴 호출과 `//=>` 출력 또는 Python 리터럴 `assert`를 정확히 짝지을 수 있으면 예시 옆에 보여 준다. 예시는 문서에 적힌 내용이며 판정이나 집계에 반영하지 않는다.
 - **코드 분석.** 주요 코드의 근거를 확인한 발견, 추가 확인 후보, 시험·예제의 항목을 표에서 판정·심각도·위치와 함께 읽는다. 웹과 HTML의 요약에서 선택한 행을 열면 저장된 발췌, 영향, 권고와 확인 방법을 볼 수 있다. 기각된 후보와 처리 상태가 기록된 발견은 접힌 행에서 확인한다. 장부를 펼치면 모듈별 집계와 파일별 줄 범위가 한 번씩 나온다. 요청된 단서가 없으면 후속 조사 기록을 한 줄로 접는다.
@@ -1486,6 +1554,19 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 | context | `unavailable` | `unavailable` |
 | condition | 정규화한 도구 메시지: 파일 위치(`a.go:12:3`)→`<pos>`, `line N`→`line <n>`, 공백 압축 | 연결된 도구 관찰의 (도구, 규칙, 경로, 정규화 메시지) 집합 |
 
+**단계가 적은 문제**(생성기 43부터, [A207](DECISIONS.md#분석-단계), [A216](DECISIONS.md#분석-단계)). producer는 `model`, analyzer는 `stages`이고 condition은 비어 있다.
+
+| 문제 | rule | paths | symbols | 식별 |
+|---|---|---|---|---|
+| 코드 위치가 있고 둘러싼 선언을 찾음 | `candidate:<category>` | 문제의 파일 | 위치를 둘러싼 선언의 이름(단계 기록의 `symbols`) | 강함. 사람의 판정이 이어진다 |
+| 코드 위치가 있고 선언이 없음 | `candidate:<category>` | 문제의 파일 | 없음 | 약함 |
+| 코드 위치가 없음 | `check:<단계>.<실패한 확인의 결과>`, 이어진 확인이 없으면 `check:<단계>.problem` | 없음 | 점검 항목 id, 없으면 문제 id | 약함 |
+
+- 선언의 이름은 플랫폼이 스냅샷의 줄에서 읽는다. 모델이 적은 이름은 쓰지 않는다.
+- 같은 함수에 있는 같은 종류의 문제 둘은 식별이 같고, 비교에서 모호한 묶음이 된다.
+
+**공통 규칙.**
+
 - 줄·열 번호, snapshot·run·attempt ID, 모델이 쓴 제목·서술, 근거 인용 순서는 입력이 아니다. 줄 이동이나 제목 변경은 같은 식별을 유지한다.
 - 프로젝트와 source variant는 해시 입력이 아니라 비교 범위다. 판정은 프로젝트 단위, 기준 보고서는 source variant 단위로 찾는다.
 - 한 보고서 안에서 식별은 유일하지 않다(같은 파일·규칙·메시지의 진단 두 개). 비교와 판정은 식별을 묶음 키로 다루고 하나씩 짝짓지 않는다.
@@ -1509,6 +1590,12 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 - 보고서가 `completed` 또는 `partial`이고 builder 3 이상이다. `failed`·`cancelled` 보고서는 기본 기준이 아니며, 명시하면 비교할 수 있다.
 
 응답의 `baseline.selection`은 `default` 또는 `explicit`이다. 기준이 없으면 `comparable=false`, `not_comparable_reason=no_baseline`이다. 한쪽이라도 builder 3 미만이면 `comparable=false`, `not_comparable_reason=fingerprint_scheme_differs`이고 run 차이(`builder_version` 등)만 보여준다.
+
+**단계로 분석한 보고서의 비교**([A207](DECISIONS.md#분석-단계)).
+
+- 두 쪽 모두 `analysis`가 있으면 모든 발견을 비교하고(`compared: all_results`) `stages`에 두 분석의 단계 상태를 나란히 싣는다. 한쪽에만 있는 단계는 다른 쪽이 null이다.
+- 한쪽에만 있으면 도구 결과만 비교한다(`compared: tool_results`). 모델이 적은 발견은 세지 않고 `stages`는 비어 있다.
+- 단계가 적은 문제의 이유는 그 문제를 적은 단계가 정한다. 관찰한 쪽에서 그 단계가 못 함이나 해당 없음이면 `model_review_not_performed`, 일부면 `model_review_partial`, 모델이나 지침이 다르면 `rules_changed`다. 단계가 같은 조건으로 끝났는데 다시 나오지 않은 문제는 `model_absence_not_observation`이다.
 
 ### 항목 상태
 
@@ -1571,6 +1658,7 @@ go vet 문서에는 규칙 팩이 없어 builder 4 decoder가 `codeye-go-vet-def
   - `repository_settings`: 상태와 설정 파일 digest 앞 12자. 생성기 33 이하 리비전 쪽은 값이 없다.
   - `tool:<analyzer>:version|rule_context|severity_table|result|processed_files`
   - `ai_review`, `review:<role>`(모델·지침 digest)
+  - `analysis_model`, `analysis_guide`: 단계들이 쓴 모델과 effort, 단계 지침의 digest 앞 12자. `analysis`가 없는 쪽은 값이 없다.
 - 화면은 비교 대상의 환경·규칙·범위 차이를 이 목록으로 상단에 보인다. 문서 대조 호출의 차이는 `review:contract`에 기록한다. 발견의 비교는 발견을 만드는 역할들의 모델과 지침을 사용한다.
 - `rule_context` 차이 값은 `pack@version [선택] config=<모드>[:설정 digest 앞 12자|:unrecorded] suppressions=<모드>[ unreported=<규칙,…>]`이고 문맥이 없는 행은 `unknown`이다.
   - 설정 digest 앞부분은 코드 미포함 내보내기에서 빼는 값이지만, 비교 응답은 코드 포함 보고서를 읽을 수 있는 같은 프로젝트 읽기 권한자에게만 가고 이미 fp2 식별을 싣는다.
@@ -2001,6 +2089,7 @@ AI 코드 검토 절에서는 표의 항목을 선택해 위치와 근거를 확
   - 새로 고쳐도 같다.
   - 그 리비전에 없는 발견이면 리비전 번호와 ID를 적은 알림이, 보고서에는 있지만 화면 목록에 없는 발견이면 JSON 내보내기를 보라는 알림이, 보고서가 아직 없거나 게시되지 않은 run이면 그 사실을 적은 안내가 나온다.
   - 링크에는 리비전을 넣지 않는다.
+- **단계가 적은 문제.** 수정 요청문에 문제를 적은 단계, 재확인 판정과 이유, 어긴 약속, 사용자가 겪는 일, 근거가 된 명령을 더한다.
 - **수정 요청문.** "수정 요청문 복사"는 코딩 도우미나 이슈에 붙여 넣을 Markdown 글을 복사하고, 같은 글을 "수정 요청문 미리 보기" 접힘에 보인다.
   - 글은 복사 단추에 포인터나 초점이 닿거나 처음 복사하거나 미리 볼 때 서버(`GET /runs/{id}/findings/{fid}/fix-request`)에서 읽고, 현재 판정이 바뀌기 전까지 다시 읽지 않는다.
   - 카드를 열기만 해서는 서버에 묻지 않는다.

@@ -9,8 +9,8 @@
   "quality_verdict": "inconclusive",
   "builder": {
     "id": "codeye-report",
-    "version": "42",
-    "input_digest": "c1d69d2170564fe7a16802b415ffdd5c8f45699bfc6bf59a3ee66aa5b1d31dd6",
+    "version": "43",
+    "input_digest": "2d0bca5a832881ee21db50d7a40fced39591a1ed088d113932c4e0aa5308f5eb",
     "result_manifest_artifact_id": null
   },
   "export": {
