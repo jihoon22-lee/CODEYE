@@ -18,20 +18,22 @@ export function useNow(active: boolean, everyMs = 5000): number {
   return now;
 }
 
-// Moves the report's own tab to its gap list. The report component owns that control and gives
-// it the id of the section it shows; this only activates it, so the report needs no knowledge of
+// Moves the report's own tab to its gap list (in the report of a staged analysis: to what could
+// not be done). The report component owns that control and gives it the id of the section it shows; this only activates it, so the report needs no knowledge of
 // the run screen. The report sits in an element of class run-report: when it has not drawn the
 // control the answer says whether it is still loading or its request failed (it then shows an
 // alert and a retry of its own).
 export const REPORT_GAPS_ID = 'report-section-gaps';
+export const REPORT_NOT_DONE_ID = 'report-section-not_done';
 export type GapsResult = 'opened' | 'loading' | 'failed';
 export function openReportGaps(root: ParentNode = document): GapsResult {
   const box = root.querySelector('.run-report') ?? root;
-  const control = box.querySelector<HTMLElement>(`[aria-controls="${REPORT_GAPS_ID}"]`);
-  if (!control) return box.querySelector('[role="alert"]') ? 'failed' : 'loading';
+  const target = [REPORT_NOT_DONE_ID, REPORT_GAPS_ID].map(id => ({ id, control: box.querySelector<HTMLElement>(`[aria-controls="${id}"]`) })).find(x => x.control !== null);
+  const control = target?.control;
+  if (!target || !control) return box.querySelector('[role="alert"]') ? 'failed' : 'loading';
   control.click();
   // The tab change renders first; the section is scrolled to on the next frame.
-  const scroll = () => (root.querySelector<HTMLElement>(`#${REPORT_GAPS_ID}`) ?? control).scrollIntoView?.({ block: 'start' });
+  const scroll = () => (root.querySelector<HTMLElement>(`#${target.id}`) ?? control).scrollIntoView?.({ block: 'start' });
   if (typeof window !== 'undefined' && window.requestAnimationFrame) window.requestAnimationFrame(scroll);
   else scroll();
   return 'opened';

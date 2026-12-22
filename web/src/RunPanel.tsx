@@ -1,12 +1,13 @@
 import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ApiError, RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
+import { ApiError, RUN_BODY, STAGED_RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
 import { hostSideHint, improvementHints, operatorHints, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
-import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, runStatusLabel, shorten, stageName, stageStateText, type ErrorText } from './format';
+import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, isStagedProgress, runStatusLabel, shorten, stageName, stageStateText, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
 import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation } from './runProgress';
@@ -21,6 +22,7 @@ import { reportKo } from './locales/report-ko';
 const ReportPanel = lazy(() => import('./ReportPanel').then(m => ({ default: m.ReportPanel })));
 import { PullRequestPanel } from './PullRequestPanel';
 import { requestedRunScope, RunScopeField } from './RunScopeField';
+import { StagedNote } from './StagedChoice';
 
 export function ErrorNote({ error }: { error: ErrorText }) {
   return <p role="alert" className="error">{error.message}{error.detail ? <> {error.detail}</> : null}{error.requestId ? <small> {t.errors.requestId(error.requestId)}</small> : null}</p>;
@@ -83,6 +85,14 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
   const scope: ManualRunBody['scope'] | null = requested && (extended && canExtend ? { ...requested, review_coverage: 'extended' } : requested);
   const retrying = error !== null && JSON.stringify(scope) === JSON.stringify(lastBody.scope) && idempotency.pending(userId, project.id, lastBody);
   const scoped = scope?.kind === 'paths' ? scope.paths.length : null;
+  // The staged analysis takes hours, so its button first shows what it does and what it could not do
+  // as things stand; a second one starts it.
+  const [stagedOpen, setStagedOpen] = useState(false);
+  const stagedId = useId();
+  const stagedToggle = useRef<HTMLButtonElement>(null);
+  const stagedStart = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (stagedOpen) stagedStart.current?.focus(); }, [stagedOpen]);
+  const closeStaged = () => { setStagedOpen(false); stagedToggle.current?.focus(); };
 
   async function start(profile: ManualRunBody['profile']) {
     if (pending || !canRun || !scope || (profile === TEST_RUN_BODY.profile && !canTest)) return;
@@ -97,6 +107,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
       const ack = await api.createRun(project.id, key, body);
       idempotency.complete(userId, project.id, body);
       setAccepted(ack);
+      setStagedOpen(false);
       setRunId(ack.id);
       onOpenRun?.(ack.id);
       onRunChange?.();
@@ -126,13 +137,25 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
         {canRun && canTest && <button type="button" onClick={() => start(TEST_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={pending && lastBody.profile === TEST_RUN_BODY.profile}>
           {pending && lastBody.profile === TEST_RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.startTests(scoped) : t.runs.startWithTests}
         </button>}
+        {canRun && <button type="button" ref={stagedToggle} aria-expanded={stagedOpen} aria-controls={stagedId} onClick={() => setStagedOpen(v => !v)} disabled={pending || !scope}>{analysisStagesKo.choice.staged}</button>}
       </div>;
+  const staging = pending && lastBody.profile === STAGED_RUN_BODY.profile;
+  const stagedPanel = canRun && <div id={stagedId} role="group" aria-labelledby={`${stagedId}-title`} className="staged-start" hidden={!stagedOpen}>
+    <h3 id={`${stagedId}-title`}>{analysisStagesKo.choice.staged}</h3>
+    <StagedNote id={`${stagedId}-note`} analysis={project.analysis ?? null} setup={setup} projectId={project.id} canManage={project.can_manage} isAdmin={isAdmin} />
+    <div className="actions">
+      <button type="button" ref={stagedStart} className="primary" onClick={() => start(STAGED_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={staging} aria-describedby={`${stagedId}-note`}>
+        {staging ? t.runs.starting : scoped ? analysisStagesKo.choice.startScoped(scoped) : analysisStagesKo.choice.start}</button>
+      <button type="button" onClick={closeStaged}>{analysisStagesKo.choice.close}</button>
+    </div>
+  </div>;
   return <section className={runScreen ? 'section run-panel run-only' : 'section run-panel'} aria-labelledby="run-title">
     {actionsTarget && createPortal(startButtons, actionsTarget)}
     <div className="run-head">
       <h2 id="run-title" className={runScreen ? 'visually-hidden' : undefined}>{t.runs.title}</h2>
       {actionsTarget === undefined && startButtons}
     </div>
+    {stagedPanel}
     {!canRun && <p id="run-not-allowed" className="small">{archived
       ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`
       : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
@@ -278,10 +301,12 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
 }
 
 // The stages that did not end in success, named beside the closed stage list: a limit or a failure
-// stays visible without opening it.
+// stays visible without opening it. The report of a staged analysis lists its stages itself, right
+// below.
 function StageDigest({ run }: { run: RunView }) {
-  const stages = (run.progress.stages?.detail === 'recorded' ? run.progress.stages.stages : []).filter(x => x.state !== 'succeeded' && x.state !== 'no_tasks');
-  if (stages.length === 0) return null;
+  const all = run.progress.stages?.detail === 'recorded' ? run.progress.stages.stages : [];
+  const stages = all.filter(x => x.state !== 'succeeded' && x.state !== 'no_tasks');
+  if (stages.length === 0 || isStagedProgress(all)) return null;
   return <span className="stage-digest">{stages.map(x => <span key={x.key} className={`stage-chip st-${x.state}`}>{stageName(x.key)} {stageStateText(x.state)}</span>)}</span>;
 }
 
@@ -306,6 +331,7 @@ function triggerText(trigger: RunTrigger): string {
 // The weighted plan behind the percentage and why its denominator changed. Servers without a stream
 // send none of it: nothing is shown rather than a guess.
 function PlanDetails({ p }: { p: RunProgress }) {
+  const staged = isStagedProgress(p.stages?.stages ?? []);
   if (p.planned_weight === undefined && p.plan_changes === undefined) return null;
   const basis = p.weight_basis ?? null;
   const changes = p.plan_changes ?? [];
@@ -320,7 +346,7 @@ function PlanDetails({ p }: { p: RunProgress }) {
         <summary>{t.runs.planChanges}</summary>
         <ul className="plain small">{changes.map(c => <li key={c.revision}>
           {c.reason === 'task_added'
-            ? t.runs.planChange(c.revision, c.stage === null ? t.runs.planChangeNoStage : stageName(c.stage), c.weight, c.planned_weight)
+            ? t.runs.planChange(c.revision, c.stage === null ? t.runs.planChangeNoStage : stageName(c.stage, staged), c.weight, c.planned_weight)
             : t.runs.planChangeUnknown(c.revision, shorten(c.reason, 40))}
           {c.recorded_at && <> ({formatInstant(c.recorded_at)})</>}
         </li>)}</ul>

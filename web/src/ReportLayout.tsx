@@ -75,8 +75,9 @@ export function ReportKeyFacts({ report }: { report: AnalysisReport }) {
   </dl>;
 }
 
-export function ReportLayout({ report, rail, children, className = '', purpose }: {
-  report: AnalysisReport; rail?: ReactNode; children: ReactNode; className?: string; purpose?: Citation;
+// facts: what the hero says of the result below the run's times; the finding counts by default.
+export function ReportLayout({ report, rail, children, className = '', purpose, facts }: {
+  report: AnalysisReport; rail?: ReactNode; children: ReactNode; className?: string; purpose?: Citation; facts?: ReactNode;
 }) {
   const name = report.project?.name;
   const start = report.project?.start;
@@ -122,7 +123,7 @@ export function ReportLayout({ report, rail, children, className = '', purpose }
               {/* A narrow report hides the rail's brand line; the help link moves here (report.css). */}
               {rail && <a className="report-help report-help-narrow" href={app.help.report} target="_blank" rel="noopener noreferrer">{app.help.label}</a>}
             </div>
-            <ReportKeyFacts report={report} />
+            {facts ?? <ReportKeyFacts report={report} />}
           </header>
           {children}
         </div>

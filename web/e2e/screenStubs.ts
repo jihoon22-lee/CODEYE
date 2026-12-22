@@ -4,6 +4,7 @@
 // repository's examples (examples/*.json) with the example names of this file.
 import { existsSync, readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { SAVED_OUTPUT, SAVED_SCREEN, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from '../src/analysis/testReports';
 
 const T0 = Date.now();
 const ago = (ms: number) => new Date(T0 - ms).toISOString();
@@ -147,6 +148,36 @@ const DELETIONS = { items: [{ project_id: 'p9', project_name: 'legacy-batch', re
   runs_total: 12, rows_deleted: 480, files_total: 40, files_removed: 37, files_kept: 0, files_failed: 3, retries: 2, waiting_reason: null,
   failure_reason: 'files_not_removed', conflict_table: null, blocking_runs: [], updated_at: ago(HOUR), finished_at: null }] };
 
+// Staged runs: one running, and finished ones with problems, with none, with the tools' results alone
+// and compared with an analysis of the earlier form.
+const STAGED = ['source', 'environment', 'documents', 'build', 'static_analysis', 'structure', 'checklist', 'test', 'code_review', 'conformance', 'app', 'load', 'recheck', 'summary'];
+const STAGED_RUNNING = STAGED.map((key, i): Stage =>
+  key === 'source' ? stage(key, 'succeeded', { planned: null, started_at: ago(62 * MIN), finished_at: ago(61 * MIN) })
+  : key === 'build' ? stage(key, 'partial', { finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'], started_at: ago(50 * MIN), finished_at: ago(48 * MIN) })
+  : i < 8 ? stage(key, 'succeeded', { started_at: ago((60 - 6 * i) * MIN), finished_at: ago((56 - 6 * i) * MIN) })
+  : key === 'code_review' ? stage(key, 'running', { planned: 1, finished: 0, succeeded: 0, started_at: ago(9 * MIN) })
+  : stage(key, 'waiting', {}));
+export const RUN_STAGED_LIVE = { ...RUN_RUNNING, id: 'run-staged-live', profile: 'stages', created_at: ago(62 * MIN), started_at: ago(62 * MIN),
+  progress: progress(STAGED_RUNNING, { completed_tasks: 21, total_tasks: 31, estimated_percent: 46 }) };
+// A finished staged run, with the stages its report says were not done.
+const stagedRun = (id: string) => {
+  const stages = (STAGED_REPORTS[id]!().analysis as { stages: { id: string; status: string }[] }).stages;
+  const ended = STAGED_RUNNING.map((s): Stage => {
+    const status = stages.find(x => x.id === s.key)?.status;
+    const left = status === 'not_done' ? (id === 'run-tools' ? { state: 'skipped', reasons: ['model_not_configured'] } : { state: 'failed', counts: { timed_out: 1 }, reasons: [] })
+      : status === 'partial' && id === 'run-tools' ? { state: 'partial', reasons: ['model_not_configured'] } : { state: 'succeeded', succeeded: 1, reasons: [] };
+    return { ...s, planned: 1, finished: 1, succeeded: 0, counts: {}, started_at: ago(160 * MIN), finished_at: ago(150 * MIN), ...left };
+  });
+  return { ...RUN_DONE, id, status: ended.some(s => s.state !== 'succeeded') ? 'partial' : 'completed', profile: 'stages', created_at: ago(170 * MIN), started_at: ago(169 * MIN), finished_at: ago(20 * MIN), duration_seconds: 149 * 60,
+    progress: progress(ended, { stage: 'done', completed_tasks: 31, total_tasks: 31, estimated_percent: 100, finished_weight: 40 }) };
+};
+const stagedExample = () => example('report-stages.json');
+const STAGED_REPORTS: Record<string, () => Record<string, unknown>> = {
+  'run-staged': () => stagedReport(stagedExample(), 'run-staged'), 'run-clean': () => reportWithoutProblems(stagedExample(), 'run-clean'),
+  'run-tools': () => reportOfTools(stagedExample(), { runID: 'run-tools' }), 'run-after-old': () => stagedReport(stagedExample(), 'run-after-old'),
+};
+const BASELINES: Record<string, string | null> = { 'run-staged': 'run-tools', 'run-clean': null, 'run-tools': 'run-staged', 'run-after-old': 'run-done' };
+
 export type Who = 'admin' | 'member' | 'anonymous' | 'unavailable' | 'forced';
 const ORIGIN = 'http://codeye.test';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -195,6 +226,18 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
     if (/finding-reviews/.test(p)) return route.fulfill(json({ items: [] }));
     if (p === '/api/v1/runs/run-live') return route.fulfill(json(RUN_RUNNING));
     if (p === '/api/v1/runs/run-done') return route.fulfill(json(RUN_DONE));
+    if (p === '/api/v1/runs/run-staged-live') return route.fulfill(json(RUN_STAGED_LIVE));
+    const staged = /^\/api\/v1\/runs\/([^/]+)(?:\/(report|comparison|analysis-files\/.+))?$/.exec(p);
+    if (staged && Object.hasOwn(STAGED_REPORTS, staged[1]!)) {
+      const [, id, part] = staged;
+      if (!part) return route.fulfill(json(stagedRun(id!)));
+      const d = STAGED_REPORTS[id!]!();
+      if (part === 'report') return route.fulfill(json(d));
+      const baseline = BASELINES[id!];
+      if (part === 'comparison') return route.fulfill(json(stagedComparison(d, baseline ? { ...STAGED_REPORTS[baseline]?.(), run_id: baseline, created_at: ago(30 * HOUR) } : null)));
+      const command = (d.analysis as { commands: { screen?: { artifact_id?: string } }[] }).commands.find(c => part.endsWith(c.screen?.artifact_id ?? '-'));
+      return route.fulfill(command ? { status: 200, contentType: 'image/svg+xml', body: SAVED_SCREEN } : { status: 200, contentType: 'text/plain; charset=utf-8', body: SAVED_OUTPUT });
+    }
     if (p === '/api/v1/runs/run-pr') return route.fulfill(json(RUN_PR));
     if (p === '/api/v1/runs/run-pr/report') return route.fulfill(json({ ...report(), run_id: 'run-pr' }));
     if (p === '/api/v1/runs/run-pr/pull-request-comment') return route.fulfill(json({ body: '## CODEYE\n\n발견 4건 (example)', head_sha: RUN_PR.pull_request.head_sha, current_head_sha: null, head_moved: false, report_revision: 1 }));
