@@ -219,7 +219,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 
 ### 격리 공간과 명령 도구의 시험
 
-실제 공간을 여는 시험이다. user namespace를 막은 머신에서는 이유와 함께 건너뛰고, `scripts/test_postgres.py`는 실행했는지 건너뛰었는지를 출력에 적는다. 코드는 [`internal/worker/space`](../internal/worker/space)와 [`internal/worker/stagetools`](../internal/worker/stagetools)에 있다.
+실제 공간을 여는 시험이다. user namespace를 막은 머신에서는 이유와 함께 건너뛰고, `scripts/test_postgres.py`는 실행했는지 건너뛰었는지를 출력에 적는다. CI는 `CODEYE_REQUIRE_SPACE=1`로 돌려 건너뛰면 실패로 본다. 코드는 [`internal/worker/space`](../internal/worker/space)와 [`internal/worker/stagetools`](../internal/worker/stagetools)에 있다.
 
 | 시험 | 수용 시험 | 남은 부분 |
 |---|---|---|

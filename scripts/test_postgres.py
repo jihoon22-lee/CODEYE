@@ -278,6 +278,8 @@ def main(argv=None):
                 if args.go_shard in (None, REST_SHARD):
                     reason = space_skip(env)
                     print(f"격리 공간 시험: {'건너뜀: ' + reason if reason else '실행'}", flush=True)
+                    if reason and os.environ.get("CODEYE_REQUIRE_SPACE") == "1":
+                        raise SystemExit("this host has to open an isolated space: " + reason)
                     if reason:
                         skipped.append("격리 공간 시험 건너뜀")
             subprocess.run(["go", "build", "-o", str(base / "codeye"), "./cmd/codeye"], cwd=ROOT, env=env, check=True)
