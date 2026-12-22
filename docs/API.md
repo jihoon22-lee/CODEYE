@@ -141,7 +141,7 @@
 
 | 상태 | code |
 |---|---|
-| 400 | `INVALID_REQUEST`: JSON 형식, 알 수 없는 필드, 중복 key, `Idempotency-Key`·`If-Match`·cursor·query 형식 오류, 알 수 없는 query parameter |
+| 400 | `INVALID_REQUEST`: JSON 형식, 알 수 없는 필드, 중복 key, `Idempotency-Key`·`If-Match`·cursor·query 형식 오류, 알 수 없는 query parameter. `PROFILE_REPLACED`: 요청의 `profile`이 이전 이름이다([실행 요청](#실행-요청과-취소)) |
 | 401 | `UNAUTHENTICATED`. 노드 경로는 `NODE_UNAUTHENTICATED` |
 | 403 | `FORBIDDEN`(구성원이지만 역할 부족, 관리자 아님), `HOST_REJECTED`, `ORIGIN_REJECTED`, `CSRF_REJECTED`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_INCORRECT` |
 | 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. `FINDING_NOT_FOUND`(그 리비전에 없는 발견), `NOT_A_PULL_REQUEST_RUN`(pull request run이 아닌 run의 댓글 미리 보기) |
@@ -408,13 +408,15 @@
 요청 본문은 다음 형태다.
 
 ```json
-{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}
+{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}
 ```
 
-- `profile`은 `deep-review`, `with-tests`, `focused`, `stages`다. `stages`는 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거치는 분석이고, `pull_request`와 함께 보내면 바뀐 것과 관련된 것만 본다([pull request의 범위](EXECUTION.md#pull-request의-범위)). `scope.kind`는 `full` 또는 `paths`다. 형식은 OpenAPI가 정한다.
+- `profile`은 `stages` 하나다. 모든 분석이 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. 필드를 빼면 `stages`이고, 저장한 요청에는 그 값이 들어간다. `pull_request`와 함께 보내면 바뀐 것과 관련된 것만 본다([pull request의 범위](EXECUTION.md#pull-request의-범위)).
+- 이전 이름 `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. `profile`을 빼거나 `stages`를 보낸다. 그 밖의 이름은 422 `VALIDATION_FAILED`다. 이전 이름으로 저장된 run, 보고서, 예약 이력은 그 이름 그대로 읽는다([A234](DECISIONS.md#분석-단계)).
+- `scope.kind`는 `full` 또는 `paths`다. 형식은 OpenAPI가 정한다.
 - `scope.kind=paths`에는 다음 실행이 확보할 스냅샷의 파일이나 폴더를 `scope.paths`에 최대 100개까지 적는다. 경로는 프로젝트 기준이며 고정한 시점의 로컬 사본 또는 등록 브랜치의 Git 커밋에서 찾는다. 기존 보고서 리비전은 이전 실행의 스냅샷과 범위를 보존한다.
-- `scope.review_coverage: "extended"`는 선택한 범위의 확장 코드 검토를 요청한다. 생략하면 일반 검토다. 이 선택은 고정하며, 실제 호출 상한은 실행하는 노드의 설정이 정한다. 기존 프로필과 경로 범위를 사용할 수 있다.
-- `with-tests`는 코드 실행 권한과 도구를 확인한 뒤 작업 사본에서 지원하는 기존 테스트를 실행한다. 게시 결과의 `coverage.test_status`와 `test.*` 작업, `test.run` 실행 행에서 확인한 범위와 종료 결과를 읽을 수 있다. [보고서 판정](REPORT.md#상태와-판정)
+- `scope.review_coverage: "extended"`는 받아서 요청에 남기지만 열세 단계의 분석은 쓰지 않는다. 이전 분석 방식의 검토 폭을 정하던 값이다.
+- 저장소 코드 실행이 허용된 run은 작업 사본에서 지원하는 기존 테스트도 실행한다. 게시 결과의 `coverage.test_status`와 `test.*` 작업, `test.run` 실행 행에서 확인한 범위와 종료 결과를 읽을 수 있다. [보고서 판정](REPORT.md#상태와-판정)
 - 클라이언트는 raw shell 명령이나 임의 자격증명을 run 요청에 넣지 못한다. 프로젝트에 저장된 승인 설정을 서버가 해석한다.
 - 요청은 영속 큐에 들어가고 202를 반환한다. 202는 실행이 시작됐다는 뜻이 아니다. 등록된 노드가 없으면 run은 `queued`에 머물고 `waiting_reason`이 `execution_unavailable`이다.
 - 배정 시점(claim)에 서버가 요청자의 권한을 다시 확인한다.
@@ -427,7 +429,7 @@
 `POST /runs/{id}/retry`는 끝난 run(`failed`·`cancelled`·`partial`·`completed`·`skipped`)을 다시 실행한다. 생략된 run의 다시 시도는 늘 새 수동 run이고 입력이 같아도 분석한다.
 
 - `retry: "same_run"`: `failed`·`cancelled` run의 스냅샷을 철회되지 않고 heartbeat가 신선한 노드가 갖고 있고, 모든 attempt의 정리가 확인됐고, 그 뒤 프로젝트 설정이 바뀌지 않았으면 그 run 자체를 같은 스냅샷으로 다시 큐에 넣는다. 응답의 `id`는 같은 run이다.
-- `retry: "new_run"`: 그 밖에는 저장된 같은 요청으로 새 run을 만든다. 소스를 다시 확보한다(소스 확보 실패, 도구를 설치하거나 분석 선택을 바꾼 뒤의 부분 완료). 같은 run version에 대한 반복 요청은 같은 새 run을 준다. 응답과 `Location`은 새 run이다.
+- `retry: "new_run"`: 그 밖에는 저장된 같은 요청으로 새 run을 만든다. 소스를 다시 확보한다(소스 확보 실패, 도구를 설치하거나 분석 선택을 바꾼 뒤의 부분 완료). 이전 이름의 `profile`로 만든 run은 늘 이 경우이고, 같은 범위와 pull request를 `stages`로 분석한다. 같은 run version에 대한 반복 요청은 같은 새 run을 준다. 응답과 `Location`은 새 run이다.
 - 아직 끝나지 않았거나 `recovery_required`인 run은 409 `RUN_NOT_FINISHED`, 보관한 프로젝트는 409 `PROJECT_ARCHIVED`, viewer는 403이다. 어느 경우든 성공하면 `run.requested` 감사(`trigger: "retry"`)를 남긴다. 클라이언트는 응답의 run을 따라간다. `recovery_required`는 [정리 확인](#정리-확인)을 쓴다.
 
 ### 정리 확인
@@ -463,7 +465,7 @@
 
 ### pull request run
 
-승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. `profile`에 `stages`를 보내면 열세 단계로 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
+승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
 
 - controller가 대상 호스트의 플랫폼 GitHub 인증정보로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽는다. 인증정보가 없으면 익명으로 읽는다. 읽은 값은 run의 `runs.pull_request`에 한 번 고정하고 바꾸지 않는다. 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
 - `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시키고, `codeye up --comment`는 기억된 값과 다를 때 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다(다른 선택 필드는 그대로).
@@ -684,7 +686,7 @@ data: {"run_id":"…"}
   - 선택 `misfire`: 기본 `latest_once`
   - 선택 `enabled`
   - 선택 `skip_unchanged`: `true`·`false`. 생략·`null`이면 서비스 설정을 따른다. PATCH의 `skip_unchanged: null`은 서비스 설정을 따르게 되돌린다.
-  - `run`: 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`)
+  - `run`: 수동 요청과 같은 계약(`profile`, `source_policy: latest_at_acquire`, `scope`). 이전 이름의 `profile`은 400 `PROFILE_REPLACED`다
 - 정책을 생략하면 기본값이고 빈 문자열은 오류다.
 - cron·시간대·정책 오류와 9년 안에 한 번도 발생하지 않는 표현은 422 `VALIDATION_FAILED`다. 프로젝트당 살아 있는 예약이 50개를 넘으면 409다.
 - 첫 occurrence는 생성 시각 이후이며 과거를 소급 실행하지 않는다. 예약을 다시 켜거나 cron·시간대를 바꾸면 그 시각 이후부터 다시 센다.

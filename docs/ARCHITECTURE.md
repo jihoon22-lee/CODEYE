@@ -104,12 +104,12 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | prepare | 실행 사본·런타임·도구 manifest, 모듈별 의존성 기록 | 의존성 준비 실패는 그 task만 끝내고 분석 계속 | Go·Rust·JS/TS·Python·Java(Maven) 의존성 받기 구현, C/C++는 CMake configure로 compile DB만 만든다(저장소 코드 실행 허가 필요). C/C++ 의존성 받기와 빌드는 설계 계약(미구현) |
 | analyze | 도구 observation, 맥락 중심 가설 | task별 제한시간과 부분 실패 | 구현 |
 | verify | 지지·기각·보류와 반대 근거 | 예산 종료 시 미검토 유지 | 구현 |
-| test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | `with-tests`와 `stages`에서 구현, Linux 전용 loopback 필요 |
+| test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | 구현. 저장소 코드 실행 허가와 Linux 전용 loopback 필요 |
 | finalize | 결과 manifest, 산출물 확정, 프로세스 정리 확인 | 정리 미확인은 `recovery_required` | 구현 |
 | synthesize | 발견 집계와 범위·한계 | 검증한 근거를 사용 | 구현 |
 | report | 구조화 보고서와 JSON·Markdown·HTML·SARIF 내보내기, 발견의 수정 요청문·이슈 본문 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
 
-`deep-review`는 계획을 확정한 뒤 작업을 탐색, 선택한 의존성 준비, 분석기 팩, AI 코드 검토 순으로 실행한다. 탐색은 `env.discover`·`docs.discover`, 의존성 준비는 `deps.*`다. `with-tests`는 기존 테스트 작업 `test.*`를 추가한다. AI 코드 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. `stages`는 같은 도구 작업을 [열세 단계](EXECUTION.md#분석-단계-실행)의 순서로 놓고 단계마다 `stage.*` 작업을 더한다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+분석은 계획을 확정한 뒤 작업을 [열세 단계](EXECUTION.md#분석-단계-실행)의 순서로 실행한다. 플랫폼이 하는 작업은 탐색(`env.discover`·`docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, 기존 테스트(`test.*`)다. 모델이 하는 일은 단계마다 `stage.*` 작업 하나다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### task 계획 계약
 
@@ -354,7 +354,7 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 
 ### 프로젝트 환경 준비
 
-Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 받기와 `with-tests`의 기존 테스트 실행을 제공한다. C/C++는 저장소 코드 실행 허가가 있을 때 CMake configure로 compile DB를 만드는 `compile-db` 작업([compile DB 생성](ANALYZERS.md#compile-db-생성))만 있다. C/C++ 의존성 받기와 target을 build하는 단계는 설계 계약이다. [의존성 준비](#의존성-준비) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 받기와 기존 테스트 실행을 제공한다. C/C++는 저장소 코드 실행 허가가 있을 때 CMake configure로 compile DB를 만드는 `compile-db` 작업([compile DB 생성](ANALYZERS.md#compile-db-생성))만 있다. C/C++ 의존성 받기와 target을 build하는 단계는 설계 계약이다. [의존성 준비](#의존성-준비) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 - 프로젝트 요구 환경, 확보한 환경, 차이, 분석 영향을 따로 저장한다. 모노레포는 모듈별로 다른 언어·버전을 허용한다. 같은 프로젝트의 두 버전 환경을 전역 PATH 수정으로 충돌시키지 않는다.
 - 버전 선택 우선순위는 명시된 프로젝트 제약 → lockfile → 검출된 호환 런타임 → 운영자 카탈로그다. 적합한 버전이 없으면 임의 최신 버전으로 바꾸지 않는다. 버전이 맞지 않아도 가능한 텍스트 검사는 계속하되 의미 분석·테스트의 유효 범위를 표시한다.
@@ -371,7 +371,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 탐색 task
 
-- `deep-review` 계획 맨 앞에 `env.discover`(단계 `environment`)와 `docs.discover`(단계 `documents`)를 둔다. 둘 다 필수다.
+- 계획 맨 앞에 `env.discover`(단계 `environment`)와 `docs.discover`(단계 `documents`)를 둔다. 둘 다 필수다.
 - 탐색이 실패하면 사유와 함께 `failed`로 남고, 정적 분석과 코드 검토 task는 계속 실행한다.
 - 시험용 fixture handler에는 탐색을 붙이지 않는다.
 - 탐색 task의 실패 사유: `scope_unsupported`, `snapshot_integrity_failed`, `environment_probe_incomplete`, `discovery_artifact_failed`, `snapshot_unavailable`, `cancelled`.
@@ -663,6 +663,7 @@ task key와 단계의 대응:
 | [0017](../migrations/sql/0017_project_lifecycle.sql) | `projects.archived_at`, `runs_project_created_idx`, 불변 표 trigger의 프로젝트 삭제 예외, `audit_events.project_id` 외래키 제거, 감사 action `project.renamed`·`project.archived`·`project.unarchived`·`project.deleted` | 프로젝트 보관(되돌릴 수 있음)과 영구 삭제, 실행 기록 keyset. 기존 행은 바꾸지 않는다(모두 보관하지 않은 상태로 읽힌다). [A83](DECISIONS.md) |
 | [0021](../migrations/sql/0021_background_delete_and_retention.sql) | `projects.deleted_at`을 되돌리지 못하게 하는 trigger, `project_deletions`·`project_deletion_files`(백그라운드 삭제의 상태와 지울 파일), `retention_sweeps`·`retention_files`(보존 정리의 결과와 지울 파일), 감사 action `project.deletion_requested`·`project.deletion_retried` | 삭제 작업은 DB 행이 상태의 전부라 재시작해도 잇고 controller가 둘이어도 한 곳에서만 진행한다. 기존 행은 바꾸지 않는다. [A98](DECISIONS.md) |
 | [0028](../migrations/sql/0028_project_checklists.sql) | `project_checklists`(점검 목록과 실행 방법의 판. 만든 분석이나 사람, 마지막으로 훑은 분석과 그 스냅샷), `runs.checklist_revision`·`checklist_user_revision`(실행이 시작한 판), 감사 action `project.checklist_saved` | 판의 내용과 만든 것은 바뀌지 않고 마지막으로 훑은 분석만 바뀐다. 최신 판과 그 앞 20판, 끝나지 않은 실행이 시작한 판을 남긴다. 기존 행은 바꾸지 않는다. [A221](DECISIONS.md#분석-단계) |
+| [0029](../migrations/sql/0029_staged_schedules.sql) | `schedules.run_request`의 분석 방식 이름 | 지우지 않은 예약의 이전 이름 `deep-review`·`with-tests`·`focused`를 `stages`로 바꾼다. 범위와 다른 값, 예약 이력, run, 보고서는 바꾸지 않는다. [A235](DECISIONS.md#분석-단계) |
 
 migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_at)`다. 0006~0010은 기존 행을 바꾸지 않는다(0010은 새 열의 기본값만 채운다). 0011은 쓰지 않은 로그인 링크를 끝내고 로그인 제한 카운터를 버린다.
 

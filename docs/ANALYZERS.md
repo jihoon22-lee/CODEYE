@@ -463,7 +463,7 @@ type Analyzer interface {
 
 ### Composite
 
-`pack.Composite`는 분석기 목록을 deep-review capability(`analysis:deep-review`)의 handler 하나로 만든다. handler 이름은 `analyzers`, 버전은 `1`이다.
+`pack.Composite`는 분석기 목록을 `analysis:stages` capability의 handler 하나로 만든다. handler 이름은 `analyzers`, 버전은 `1`이다.
 
 - 계획은 멤버 순서대로 이어 붙인다. 단계는 모두 `static_analysis`다.
 - task key는 정확히 한 분석기가 소유한다. `key == Name`이거나 `Name + "."`로 시작해야 한다. 접두어만 같은 key(`go-vetx`)는 소유하지 않는다.
@@ -479,7 +479,7 @@ type Analyzer interface {
 - `build`는 노드 설정으로 분석기를 만들고 시작 probe를 실행한다. 실패하면 이유를 돌려주고 카탈로그는 그 자리에 `NotConfigured` 대역을 넣는다.
 - 에이전트 플래그와 탐색 probe 목록은 카탈로그에서 자동으로 만든다.
 
-deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 이상 있을 때만 광고한다.
+`analysis:stages` capability는 시작 probe에 성공한 기준 분석기가 하나 이상 있을 때만 광고한다.
 
 - 추가 깊이 도구만 있는 노드는 광고하지 않는다.
 - 노드 운영자가 `--advertise-without-baseline`을 주면 기준 분석기가 하나도 없어도 광고한다(`codeye up`이 켠다).
@@ -1381,7 +1381,7 @@ Maven `dependency:build-classpath`와 목록·순서를 대조한 결과와 실�
 
 ## Go 팩
 
-go vet은 기준 정적 분석기, Staticcheck는 심화 분석기, gofmt는 파일 형식 검사기다. 기존 Go 테스트 실행은 `with-tests`에서 별도로 수행한다([기존 테스트 실행](EXECUTION.md#기존-테스트-실행)).
+go vet은 기준 정적 분석기, Staticcheck는 심화 분석기, gofmt는 파일 형식 검사기다. 기존 Go 테스트는 별도 작업으로 실행한다([기존 테스트 실행](EXECUTION.md#기존-테스트-실행)).
 
 - go vet과 Staticcheck는 테스트 파일을 포함한 패키지를 읽고 타입 검사한다. `-vettool`·`-toolexec`·`-exec`와 `go generate`는 사용하지 않는다.
 - `CGO_ENABLED=0`이므로 cgo 파일을 빌드하지 않고 C 컴파일러·`#cgo`·pkg-config를 호출하지 않는다.
@@ -1876,7 +1876,7 @@ cppcheck가 기준 분석기이고 clang-tidy와 GCC가 추가 검사를 수행�
   - cppcheck는 compiler가 아니어서 모르는 헤더·매크로를 견디며 compile DB가 없어도 실행할 수 있는 유일한 C/C++ 도구다.
   - 단일 실행 파일과 자체 library 설정으로 동작해 대상 system header와 맞출 필요가 없다.
   - clang-tidy는 build flag가 필요한데 C/C++ 저장소는 대개 compile DB를 커밋하지 않는다.
-  - `--clang-tidy`만 있는 노드는 deep-review를 광고하지 않는다.
+  - `--clang-tidy`만 있는 노드는 분석 capability를 광고하지 않는다.
 - **계획.** 범위에 C/C++ 파일이 하나라도 있으면 분석기마다 작업 하나(`cppcheck`, `clang-tidy`)를 계획한다. 헤더만 있으면 그 작업은 `unsupported`(`no_translation_units`)다. GCC는 범위에 `.c` 번역 단위가 있을 때 계획한다.
 - **저장소 코드를 실행하지 않는 근거.**
   - cppcheck는 소스를 읽어 분석할 뿐 compile·link·실행하지 않고 CODEYE가 다시 쓴 compile DB를 데이터로 읽는다. library 설정은 설치본의 것이다. `--inline-suppr`·`--suppressions-list`·`--addon`·`--rule-file`·`--cppcheck-build-dir`은 쓰지 않는다.
@@ -2248,7 +2248,7 @@ Sphinx·Markdown에서 Python docstring, 함수 구현과 테스트 단언을 �
   - 단일 정적 바이너리라 Python interpreter도 node도 필요 없다.
   - `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다.
   - 선택 규칙(pyflakes·bugbear·오류 흐름)은 파일 단위라 의존성 설치 없이 결과가 안정적이다.
-  - ruff만 있는 노드도 deep-review를 광고한다.
+  - ruff만 있는 노드도 분석 capability를 광고한다.
 - **모듈.** `pyproject.toml`·`setup.cfg`·`.python-version`·`requirements*.txt`가 있는 디렉터리다.
   - 모듈마다 도구별 task를 계획한다.
   - 숨김 디렉터리·숨김 파일·`__pycache__`·`__pypackages__`·`node_modules`·`site-packages`·`testdata`·`vendor`·`venv`는 분석하지 않는다.
@@ -2494,7 +2494,7 @@ ESLint 구문 규칙(기준), tsc, type-aware ESLint(추가 깊이)를 공유 `-
 - **기준이 ESLint 구문 규칙인 이유.**
   - 스냅샷은 `node_modules`를 항상 제외하므로 실제 저장소에서 tsc는 대부분 의존성 공백으로 끝난다.
   - 구문 규칙(`@eslint/js` recommended, TS 파일에는 typescript-eslint recommended)은 타입 정보 없이 JS·TS 모듈 모두에서 끝까지 실행된다.
-  - `--node`와 `--eslint`만 있는 노드도 deep-review를 광고한다.
+  - `--node`와 `--eslint`만 있는 노드도 분석 capability를 광고한다.
 
 ### 모듈과 tsconfig
 
@@ -3057,7 +3057,7 @@ go vet 작업이 남긴 `go list -e` 목록을 사용한다.
 
 언어와 무관한(`ecosystem: any`) 추가 깊이 분석기 셋이다. **lizard**는 함수 복잡도, **jscpd**는 중복 블록, **gitleaks**는 비밀값을 본다. 공통 실행부는 `internal/worker/analysis/anypack`, 빌트인 연결은 `builtin/any_ecosystem.go`다.
 
-- 셋 다 추가 깊이이므로 이 플래그만으로는 deep-review를 광고하지 않는다. 경로가 없으면 작업은 계획되고 `unsupported`(`tool_not_configured`)다.
+- 셋 다 추가 깊이이므로 이 플래그만으로는 분석 capability를 광고하지 않는다. 경로가 없으면 작업은 계획되고 `unsupported`(`tool_not_configured`)다.
 - 저장소 코드를 실행하지 않는다(`RepositoryCode=false`). lizard는 넘긴 파일의 구문만 세고, jscpd는 토큰을 비교하고, gitleaks는 파일 바이트를 정규식으로 검사한다.
 - 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`을 받는다. jscpd는 `JSCPD_NO_TIPS=1`과 scratch를 가리키는 `JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`을 받는다.
 - 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.

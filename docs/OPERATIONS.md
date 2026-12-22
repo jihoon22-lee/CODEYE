@@ -619,7 +619,7 @@ codeye status [--config PATH] [--format text|json]
    - PATH가 있으면 그 root·상대 경로의 프로젝트를 찾는다.
    - Git 주소면 같은 provider와 저장소의 프로젝트를 찾는다. 대소문자, 끝의 `/`, `.git`은 무시한다.
    - 그 프로젝트의 마지막 run이 대기·실행 중(`queued`·`preparing`·`running`·`finalizing`)이면 그 run을 쓴다.
-   - 끝났거나 취소 중이거나 `recovery_required`이면 새 run을 쓴다. 새 run은 `deep-review`, `latest_at_acquire`, 전체 범위다.
+   - 끝났거나 취소 중이거나 `recovery_required`이면 새 run을 쓴다. 새 run은 전체 범위의 [열세 단계 분석](GUIDE.md#열세-단계)이고 소스는 `latest_at_acquire`다.
    - 설정의 root 경로가 없어졌으면 시작은 하고 그 root의 프로젝트는 분석할 수 없다고 알린다.
 6. 일회용 로그인 링크(10분)를 발급해 출력한다.
    - PATH가 있으면 `&project=<ID>&run=<ID>`를 붙인다. 웹 앱은 이 깊은 링크에서 canonical UUID인 두 키만 남긴다.
@@ -876,7 +876,7 @@ cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
 
 | 판 | migration | 이 판에서 올릴 때 |
 |---|---|---|
-| v0.2.10 | 26 | — |
+| v0.2.10 | 26 | [v0.2.10에서 올릴 때](#v0210에서-올릴-때) |
 | v0.2.9 | 26 | [v0.2.9에서 올릴 때](#v029에서-올릴-때) |
 | v0.2.8 | 26 | [v0.2.8에서 올릴 때](#v028에서-올릴-때) |
 | v0.2.7 | 26 | [v0.2.7에서 올릴 때](#v027에서-올릴-때) |
@@ -1035,6 +1035,20 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
+
+### v0.2.10에서 올릴 때
+
+- **모든 분석이 열세 단계를 거친다.** 테스트 포함, 확장 코드 검토처럼 분석 방식을 고르는 자리가 없다. 분석 하나가 몇 시간 걸린다. [열세 단계](GUIDE.md#열세-단계) · [결정 A234](DECISIONS.md#분석-단계)
+- **올리기 전에 두 설정을 본다.** 꺼져 있으면 그 단계가 못 함으로 남는다.
+  - 모델 연결: `codeye model probe`로 확인한다. 도구를 쓰는 대화에는 OpenCode 2.x가 필요하다.
+  - 관리자가 아닌 사용자의 저장소 코드 실행: 기본은 꺼짐이다. 그 사용자의 분석에서도 빌드, 테스트, 앱 실행, 부하 테스트를 하려면 **관리 > 서비스**에서 켠다. [결정 A237](DECISIONS.md#분석-단계)
+- **예약은 그대로 돈다.** migration 0029가 저장된 예약의 분석 방식을 바꾼다. 주기, 범위, 다음 시각은 같다. 걸리는 시간이 길어지므로 여러 예약의 시각을 띄워 놓는다.
+- **기다리던 분석은 취소된다.** 올리기 전에 요청해 아직 시작하지 않은 분석은 사유 `profile_replaced`로 끝나고, 화면이 "분석 방식이 바뀌어 다시 시작해야 합니다"라고 말한다. **다시 시도**를 누르면 같은 범위를 새로 분석한다. 돌고 있던 분석은 서비스를 멈출 때 끝나기를 기다린다. [결정 A236](DECISIONS.md#분석-단계)
+- **API를 부르는 스크립트를 고친다.** 요청에서 `profile`을 빼거나 `stages`를 보낸다. `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. [실행 요청](API.md#실행-요청과-취소)
+- **이전 보고서는 그대로 열린다.** 새 방식의 첫 분석에는 비교할 이전 분석이 없다. 이전 방식의 실행을 비교 기준으로 고르면 도구 결과만 견준다.
+- **`agent.model`의 `review_*` 값은 지우지 않아도 된다.** 열세 단계는 쓰지 않는다. [모델 검토 설정](GUIDE.md#모델-검토-설정)
+- **노드를 따로 둔 설치는 controller와 노드를 함께 올린다.** `analysis:stages`를 알리지 않는 이전 노드는 새 분석을 받지 않는다. 그런 노드만 있으면 분석은 `no_capable_node`로 기다린다. [결정 A238](DECISIONS.md#분석-단계)
+- **되돌리기는 백업 복원뿐이다.** migration을 적용한 DB에서는 v0.2.10 실행 파일이 시작하지 않는다(schema `newer`). 업그레이드가 만든 백업 세트를 v0.2.10 실행 파일로 새 `state_dir`에 복원하며, 올린 뒤에 생긴 실행·보고서·판정은 잃는다.
 
 ### v0.2.9에서 올릴 때
 

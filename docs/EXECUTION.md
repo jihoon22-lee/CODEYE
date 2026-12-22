@@ -27,7 +27,7 @@
 
 ## 기존 테스트 실행
 
-`with-tests`는 정적 분석 뒤 기존 테스트를 실행한다. AI 코드 검토를 켜면 독립 조사·도구 해석과 후보 검증 사이에 테스트를 배치한다. 검증 역할은 제시한 테스트 발췌와 실행 위치가 겹칠 때 해당 케이스의 결과를 함께 읽는다. 워커는 [저장소 코드 실행 허가](#신뢰와-실행-권한)를 적용하고, 고정된 스냅샷에서 찾은 테스트를 attempt 작업 사본에서 실행한다. 실행마다 새 home·temp를 사용한다. 선택 범위에 실행할 테스트 진입점이 없으면 `test.unavailable`에 `test_entries_unavailable`을 기록한다.
+모든 분석이 프로젝트에 이미 있는 테스트를 [열세 단계](#분석-단계-실행)의 테스트 단계에서 실행하고, 그 결과를 모델에 넘긴다. 워커는 [저장소 코드 실행 허가](#신뢰와-실행-권한)를 적용하고, 고정된 스냅샷에서 찾은 테스트를 attempt 작업 사본에서 실행한다. 실행마다 새 home·temp를 사용한다. 선택 범위에 실행할 테스트 진입점이 없으면 `test.unavailable`에 `test_entries_unavailable`을 기록한다.
 
 | 대상 | 실행 범위와 명령 |
 |---|---|
@@ -216,6 +216,8 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | `change` | PR 실행만: 단계가 받은 변경의 merge base와 해시, 바뀐 파일과 줄의 수, 계산하지 못한 이유, 이 단계의 문제 위치 가운데 변경에 든 것(`near`), 변경과 관련된 약속(`promises`, 문서 읽기만), 바뀌기 전 파일의 비밀정보 검사 결과 |
 
 출력(`text/plain`)과 화면(`image/png`)은 따로 저장하고, 같은 내용은 한 번만 저장한다. 상한을 넘거나 읽지 못해 저장하지 못한 것은 `not_saved`에 이유를 적는다.
+
+`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
 
 ### 점검 목록과 실행 방법의 저장
 
@@ -605,7 +607,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--opencode-copy-unused` | `--opencode`가 서비스의 OpenCode 사본이 아니다(사본이 없거나 맞지 않거나 복사가 실패함, [운영](OPERATIONS.md#opencode-판-고정)). `up`·`start`가 붙이는 표시일 뿐 부르는 실행 파일은 바꾸지 않으며, 검토 단계 기록에 `opencode_copy_unused`가 남는다. Hello `model_copy_unused`로 워커에 간다. |
 | `--model-investigation-split`, `--model-investigation-perspectives`, `--model-repository-map`, `--model-review-supplements` | 비교 후보 스위치(`agent.model.investigation_split`·`investigation_perspectives`·`repository_map`·`review_supplements`와 같은 값). 주지 않으면 모두 꺼져 요청이 그대로다. Hello `model_review_options`(켠 이름의 정렬된 목록)로 워커에 가고 분석 입력 키에 든다([검토](REVIEW.md#조사-분리와-보충-후보)). |
 | `--review-request-bytes N`, `--review-output-tokens N` | AI 코드 검토 요청 하나의 메시지 바이트(기본 262,144, 40,000~1,048,576)와 호출당 출력 토큰(기본 16,384, 1,536~65,536). 모든 역할의 코드 원문·단위·서술·후보 상한을 이 둘에서 계산한다. 범위 밖이면 사용 오류다. Hello `review_request_bytes`·`review_output_tokens`로 워커에 간다([검토](REVIEW.md#요청-크기)). |
-| `--review-max-calls N` | attempt당 AI 코드 검토 호출 상한(기본 99, 15~2,013). 일반 검토에는 최대 207회가 적용되고, 그보다 큰 값은 run이 확장 코드 검토를 고를 때만 쓰인다([안내서](GUIDE.md#모델-검토-설정)). 범위 밖이면 사용 오류다. 전체 역할 다섯 개가 최대 15회를 쓰고 남은 호출로 모듈 단위 slice를 차례로 허용한다. Hello `review_max_calls`로 워커에 전달되고 run 요청으로는 바꿀 수 없다([검토](REVIEW.md#모듈-단위-검토-분할)). |
+| `--review-max-calls N` | attempt당 AI 코드 검토 호출 상한(기본 99, 15~2,013). 일반 검토에는 최대 207회가 적용된다([안내서](GUIDE.md#모델-검토-설정)). 범위 밖이면 사용 오류다. 전체 역할 다섯 개가 최대 15회를 쓰고 남은 호출로 모듈 단위 slice를 차례로 허용한다. Hello `review_max_calls`로 워커에 전달되고 run 요청으로는 바꿀 수 없다([검토](REVIEW.md#모듈-단위-검토-분할)). |
 | `--review-parallel N` | attempt 안에서 함께 실행할 독립 검토 단위 수(slice 단위(조사·단서 후속 조사·검증), `review.contract`, 분류 쌍. 기본 4, 1~16). 1이면 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `review_parallel`로 워커에 가고, 이 필드가 없는 hello는 1이다. `--model-relay-file`을 쓰거나, 서비스에서 attempt가 읽은 `agent.model.relay_file`이 relay를 고르면 1로 실행한다. relay가 요청을 하나씩 처리하기 때문이다. 호출 수·비용·보고서는 병렬도와 관계없이 같다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). |
 | `--storage-quota AREA=BYTES`, `--storage-log-dir` | 노드 저장 영역 상한(`snapshot`, `workspace`, `cache`, `logs`, 영역마다 한 번)([운영](OPERATIONS.md)). |
 | `--retention-mode`, `--retention-every`, `--retention-older-than` | 노드의 주기적 보존 정리. 기본 `report`(지울 것을 세기만 함), 하루마다, 30일보다 오래된 snapshot·작업 사본·은퇴한 디렉터리. `apply`일 때만 지우고 `off`는 돌지 않는다. 시작 1분 뒤 첫 정리를 한다([보존 정리](OPERATIONS.md#보존-정리), A98). |
@@ -636,7 +638,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - heartbeat는 관측한 워커 상태, 실제 여유 메모리(`MemAvailable`), state 파일시스템의 여유 disk, CPU 수, 능력, 명령 cursor, 정리 보고를 보낸다. 자동 모드는 `worker_scaling: controller`와 `max_workers`를, 저장 상한이 있으면 상한에 걸린 영역을 함께 보낸다. drain 중인 자동 모드 에이전트는 `worker_scaling`을 보내지 않는다(static). 그래서 controller의 증감 계획에서 빠지고 시작 명령을 받지 않는다.
 - 능력:
   - `analysis:<profile>`은 준비된 워커가 `ready`에서 알린 handler에서만 만든다. handler가 없으면 claim을 보내지 않고 `no_analysis_handler`를 기록한다. drain 중에는 알리지 않는다.
-  - 워커는 언어별 필수 분석기인 기준 분석기가 하나라도 쓸 수 있을 때만 `analysis:deep-review` handler를 알린다. `--advertise-without-baseline`이면 항상 알린다. 도구는 배정 기준이 아니다. 도구가 하나도 없는 노드는 일을 받지 않지만, 다른 언어의 도구만 있는 노드는 run을 받아 없는 도구의 작업을 `unsupported`(`tool_not_configured`)로 끝낸다. 같은 root를 맡는 노드에는 같은 도구를 둔다(A51).
+  - 워커는 언어별 필수 분석기인 기준 분석기가 하나라도 쓸 수 있을 때만 `analysis:stages` handler를 알린다. `--advertise-without-baseline`이면 항상 알린다. 도구는 배정 기준이 아니다. 도구가 하나도 없는 노드는 일을 받지 않지만, 다른 언어의 도구만 있는 노드는 run을 받아 없는 도구의 작업을 `unsupported`(`tool_not_configured`)로 끝낸다. 같은 root를 맡는 노드에는 같은 도구를 둔다(A51).
   - `source:local:<id>`는 `--source-root` 매핑이 있는 root만 알린다.
   - `source:git:<host>`는 `--git`과 `--git-host`가 모두 있을 때만 알린다.
   - 능력 목록은 최대 128개다.
@@ -654,7 +656,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - Windows: suspended 워커를 전용 Job에 넣고 시작한다. 에이전트가 강제 종료되면 Job이 닫혀 워커와 자손이 종료된다. 재시작 뒤 이전 Job의 상태를 확인할 수 없으면 복구 상태를 유지한다.
 - 시작 직후 `/proc` identity를 journal에 fsync하고 나서 `hello`를 보낸다. `hello` 뒤 `ready`까지 최대 60초를 기다린다(도구 probe가 이 사이에 실행된다).
 - 워커의 stdin EOF나 SIGTERM은 실행 중 attempt를 취소하고, 정리 결과를 확인한 뒤 종료하게 한다.
-- 제품 빌드의 handler registry에는 실제 분석기만 있다. 시험용 fixture handler(capability `analysis:deep-review`)는 `-tags codeye_fixture` 빌드에만 들어가며 분석 결과가 아니다.
+- 제품 빌드의 handler registry에는 실제 분석기만 있다. 시험용 fixture handler(capability `analysis:stages`)는 `-tags codeye_fixture` 빌드에만 들어가며 분석 결과가 아니다.
 - 워커 능력 probe(예: `go version`)는 attempt 전 워커 시작 때 실행하며 journal하지 않는다. 실행기 timeout으로만 제한된다.
 
 ### 에이전트–워커 IPC
@@ -1142,6 +1144,8 @@ claim 응답의 job:
 | 10 | `storage_quota_exceeded` | 산출물 저장 상한 도달, 또는 여유 있는 호환 노드가 모두 저장 영역 상한 |
 | 11 | `capacity_full` | 그 밖의 호환 노드 여유 부족(자원, pool 상한) |
 | — | null | 호환 노드에 여유가 있어 다음 idle 워커가 가져갈 수 있음 |
+
+이전 이름의 `profile`로 저장된 run은 기다리지 않는다. controller의 주기 점검이 `queued`인 그런 run을 `cancelled`(사유 `profile_replaced`)로 끝낸다. 노드가 하나도 없거나 멈춰 있어도 같다. 노드가 이미 하고 있는 run은 끝까지 하고, 다시 `queued`로 돌아오면 그때 끝낸다([A236](DECISIONS.md#분석-단계)).
 
 프로젝트 `capability_gaps`의 `execution_unavailable`은 등록 노드가 하나도 없을 때만 나온다. `source_access_unverified`와 `report_unavailable`은 계속 표시한다. 특정 run의 배정 가능성은 `waiting_reason`이 따로 말한다.
 
