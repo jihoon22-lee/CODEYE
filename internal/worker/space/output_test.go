@@ -19,6 +19,7 @@ func testCapture(t *testing.T, limit int64, secrets ...string) (*capture, string
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _, _ = c.finish() }) // closes the file
 	return c, p
 }
 
