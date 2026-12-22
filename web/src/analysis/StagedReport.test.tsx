@@ -6,6 +6,7 @@ import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { createApi } from '../api';
 import { analysisKo as t } from '../locales/analysis-ko';
+import { codeText } from '../locales/codeLabels';
 import { ko } from '../locales/ko';
 import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
@@ -35,6 +36,21 @@ const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const unfold = (summary: Element) => { const d = summary.closest('details')!; d.open = true; fireEvent(d, new Event('toggle')); return d; };
 const ITEMS = ['error', 'vulnerability', 'implementation', 'doc_gap', 'improvement', 'not_done'];
+
+describe('what limits a staged report', () => {
+  // TC-1833: the exports list the report's limitations; the screen has the same list, in words.
+  it('is listed with the facts of the run', () => {
+    const d = stagedReport(example) as any;
+    d.limitations = ['stage_held_without_pictures:model_request_refused'];
+    show(d);
+    const facts = screen.getByText(t.tabs.details!).closest('details')!;
+    expect(within(facts).getByText(codeText('stage_held_without_pictures:model_request_refused')!)).toBeTruthy();
+    expect(facts.textContent).not.toContain('model_request_refused');
+    cleanup();
+    show({ ...d, limitations: [] });
+    expect(within(screen.getByText(t.tabs.details!).closest('details')!).queryByText(reportKo.scope)).toBeNull();
+  });
+});
 
 describe('the first page of a staged report', () => {
   it('shows the paragraph, the six items with their counts, the problems to look at first and the thirteen stages', () => {

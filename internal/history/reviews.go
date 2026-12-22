@@ -132,8 +132,13 @@ type Counts struct {
 	Hidden     int `json:"hidden_findings"`
 }
 
+// countsOf counts findings by the rules of the builder that wrote them: today's judgements stand
+// in no report, so they are counted when they are read.
 func countsOf(builder string, findings []report.Finding, obs []report.Observation) Counts {
-	s := report.ComputeSummaryAt(builder, findings, obs)
+	return countsIn(report.ComputeSummaryAt(builder, findings, obs))
+}
+
+func countsIn(s report.Summary) Counts {
 	return Counts{Total: s.TotalFindings, Actionable: s.ActionableFindings, Pending: s.PendingCandidates, Refuted: s.RefutedFindings, Hidden: s.HiddenFindings}
 }
 
@@ -219,7 +224,7 @@ func ApplyReviews(c *Comparison, cur Side, reviews map[string]Review, now time.T
 		current[i] = g
 		o.Findings = append(o.Findings, v)
 	}
-	o.Summary.AtPublication = countsOf(cur.Report.Builder.Version, cur.Report.Findings, cur.Report.Observations)
+	o.Summary.AtPublication = countsIn(cur.Report.Summary)
 	o.Summary.Current = countsOf(cur.Report.Builder.Version, current, cur.Report.Observations)
 	return o
 }

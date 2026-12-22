@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openStubbed, type Who } from './screenStubs';
+import { openStubbed, stubTrend, type Who } from './screenStubs';
 
 // Every screen of the web app, from the built web app (web/dist) with made-up API answers and no service
 // (scripts/browser_smoke.py runs it): the project list, a running run, a finished run with its report and
@@ -271,3 +271,95 @@ for (const width of [390, 1440]) {
     });
   });
 }
+
+// TC-1830: a strip that scrolls sideways keeps the chosen tab in view and has an arrow at the edge with
+// more behind it; a strip that shows everything has none.
+const arrows = (strip: Locator) => strip.evaluate(el => ['::before', '::after'].map(side => getComputedStyle(el, side).content !== 'none'));
+test.describe('strips wider than a phone', () => {
+  test.use({ viewport: { width: 390, height: 900 } });
+  const inside = (item: Locator) => item.evaluate(el => {
+    const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect();
+    return a.left >= b.left - 1 && a.right <= b.right + 1;
+  });
+  const STRIPS: { name: string; hash: string; strip: string; chosen: string }[] = [
+    { name: 'project tabs', hash: '#/projects/p1/manage', strip: '.tabs', chosen: '[aria-current="page"]' },
+    { name: 'administrator tabs', hash: '#/admin/audit', strip: '.tabs', chosen: '[aria-current="page"]' },
+    { name: 'report of an earlier form', hash: '#/projects/p1/runs/run-done', strip: '.report-tabs', chosen: '[aria-selected="true"]' },
+    { name: 'report', hash: '#/projects/p1/runs/run-staged', strip: '.report-tabs', chosen: '[aria-selected="true"]' },
+  ];
+  for (const s of STRIPS) {
+    test(`${s.name}: the chosen tab is in view and the edges say where more is`, async ({ page }) => {
+      await open(page, s.hash);
+      const strip = page.locator(s.strip);
+      await expect(strip).toBeVisible({ timeout: 15_000 });
+      expect(await strip.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      const last = strip.locator('button').last();
+      await last.click();
+      expect(await inside(strip.locator(s.chosen))).toBe(true);
+      await expect(strip).toHaveAttribute('data-more-before', '');
+      await expect(strip).not.toHaveAttribute('data-more-after', '');
+      expect(await arrows(strip)).toEqual([true, false]);
+      await strip.evaluate(el => { el.scrollLeft = 0; });
+      await expect(strip).toHaveAttribute('data-more-after', '');
+      await expect(strip).not.toHaveAttribute('data-more-before', '');
+      expect(await arrows(strip)).toEqual([false, true]);
+    });
+  }
+  test('an address that opens a tab outside the first screenful shows that tab', async ({ page }) => {
+    for (const hash of ['#/projects/p1/manage', '#/admin/audit']) {
+      await open(page, hash);
+      const chosen = page.locator('.tabs [aria-current="page"]');
+      await expect(chosen).toBeVisible();
+      await expect.poll(() => inside(chosen)).toBe(true);
+    }
+  });
+});
+test('a strip that fits has no arrows', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, '#/projects/p1/manage');
+  const strip = page.locator('.tabs');
+  await expect(strip).toBeVisible();
+  await expect(strip).not.toHaveAttribute('data-more-before', '');
+  await expect(strip).not.toHaveAttribute('data-more-after', '');
+  expect(await arrows(strip)).toEqual([false, false]);
+});
+
+// TC-1831: on a phone the trend chart opens at the latest runs with its panel names and axis numbers
+// in view, stays where the reader is when older runs are added, and a few runs fit without scrolling.
+test.describe('the trend chart on a phone', () => {
+  test.use({ viewport: { width: 390, height: 900 } });
+  const seen = (l: Locator) => l.evaluate(el => {
+    const a = el.getBoundingClientRect(), b = el.closest('.trend-chart-box')!.getBoundingClientRect();
+    return a.width > 0 && a.left >= b.left - 1 && a.right <= b.right + 1;
+  });
+  test('opens at the latest run and keeps the place when older runs come', async ({ page }) => {
+    await open(page, 'about');
+    await stubTrend(page, limit => limit);
+    await page.goto('http://codeye.test/#/projects/p1/trend');
+    const box = page.locator('.trend-chart-box');
+    const points = box.locator('.trend-point .trend-hit');
+    await expect(points).toHaveCount(20);
+    await expect.poll(() => seen(points.last())).toBe(true);
+    expect(await seen(points.first())).toBe(false);
+    for (const name of ['먼저 확인할 항목', '새로 생긴 것 · 해결된 것']) expect(await seen(box.getByText(name, { exact: true }))).toBe(true);
+    // The reader goes back a few runs; the larger window adds older runs on the left.
+    const scroll = box.locator('.trend-scroll');
+    await scroll.evaluate(el => { el.scrollLeft -= 200; });
+    const left = () => points.last().evaluate(el => el.getBoundingClientRect().left);
+    const before = await left();
+    await page.getByRole('button', { name: '최근 50개 보기' }).click();
+    await expect(points).toHaveCount(50);
+    await expect.poll(async () => Math.abs(await left() - before)).toBeLessThan(2);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+  test('a few runs fit the screen', async ({ page }) => {
+    await open(page, 'about');
+    await stubTrend(page, () => 6);
+    await page.goto('http://codeye.test/#/projects/p1/trend');
+    const points = page.locator('.trend-chart-box .trend-point .trend-hit');
+    await expect(points).toHaveCount(6);
+    expect(await page.locator('.trend-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await seen(points.first())).toBe(true);
+    expect(await seen(points.last())).toBe(true);
+  });
+});

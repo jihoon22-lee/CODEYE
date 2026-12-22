@@ -10,6 +10,7 @@ import { ReportIdentity, FindingList, ReportCalls, ReportCounts, ReportExports, 
 import { ReportGroup, ReportIcon, ReportLayout } from './ReportLayout';
 import { SectionedReport } from './ReportSections';
 import { StagedReport } from './analysis/StagedReport';
+import { useTabStrip } from './scrollStrip';
 import { ReportSearch, focusReportFinding } from './ReportSearch';
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
@@ -41,7 +42,8 @@ function FlatReport({ report, history, links, comparison = false }: { report: An
     if (focus && report.findings.some(f => f.id === focus) && mayLand()) setFinding({ id: focus });
   }, [focus, report, judgementsRead]);
   const { onJudged, announcement } = useJudgedFinding(history, id => setFinding({ id }));
-  const rail = <nav aria-label={t.title} className="nav report-tabs">
+  const strip = useTabStrip<HTMLElement>('');
+  const rail = <nav ref={strip} aria-label={t.title} className="nav report-tabs scroll-strip">
     <button type="button" className="nav-link" aria-controls="report-findings" onClick={() => document.getElementById('report-findings')?.focus()}>
       <ReportIcon name="findings" /><span>{t.findings}</span>
     </button>

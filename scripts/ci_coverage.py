@@ -39,7 +39,7 @@ import test_postgres  # noqa: E402
 CI_NOT_RUN = {
     "smoke:ops-drill": "about 18 minutes on the development host and needs pg_ctl; run by hand (TC-255)",
     "smoke:instance-model": "needs a real OpenCode (TC-184, TC-272)",
-    "smoke:stages": "needs a real OpenCode 2.x (TC-1717, TC-1739, TC-1829)",
+    "smoke:stages": "needs a real OpenCode 2.x (TC-1717, TC-1739, TC-1825, TC-1829)",
     "smoke:stages-pull-request": "needs a real OpenCode 2.x (TC-1773)",
     "script:test_opencode_policy.py": "needs an installed OpenCode CLI (TC-77)",
     "script:offline_smoke.py": "needs a built offline pack, unshare and strace; run by hand (TC-245)",

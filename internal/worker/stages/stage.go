@@ -30,6 +30,11 @@ const (
 	// LimWithoutCommands: a stage that can use commands was held without
 	// them.
 	LimWithoutCommands = "stage_held_without_commands"
+	// LimWithoutPictures: a conversation used the browser and was shown the
+	// text and the controls of its screens only, for the model's server had
+	// failed one that was shown pictures. The code of that failure follows
+	// it.
+	LimWithoutPictures = "stage_held_without_pictures"
 	// LimNotScreened: no complete secrets analysis chose what the model may
 	// read; the filters on names and values still apply.
 	LimNotScreened = "model_input_not_secret_screened"
@@ -86,10 +91,11 @@ type attempt struct {
 	// every later conversation only asks.
 	failures int
 	answered bool
-	// unpictured: the model's server refused a conversation that was shown
-	// pictures and answered the one that went on without them, so no later
-	// conversation is shown any.
-	unpictured bool
+	// unpictured is why no later conversation is shown pictures, "" while
+	// they are: the code the model's server refused a conversation with that
+	// was shown some, once it answered the one that went on without them. A
+	// server that was away or fell silent says nothing of the pictures.
+	unpictured string
 	// tell tells which of its conversations the running stage holds (nil:
 	// nobody reads it).
 	tell func(number, total int)
@@ -451,15 +457,19 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		deadline = deadline.Add(-a.limits.closing())
 	}
 	// again is what a conversation that was shown pictures left when the
-	// model's server refused it: the next one goes on with that.
+	// model's server failed it: the next one goes on with that.
 	var again *remainder
 	for i := 0; i < len(shares); i++ {
 		share, within, rest := shares[i], a.limits.Conversation, again
 		if again = nil; rest != nil {
 			share, within = rest.share, rest.limit
 		}
-		pictures := maxPictures
-		if rest != nil || a.unpictured {
+		// blind is why the conversation is shown no pictures, "" when it is.
+		pictures, blind := maxPictures, a.unpictured
+		if rest != nil {
+			blind = rest.failed
+		}
+		if blind != "" {
 			pictures = 0
 		}
 		code := a.stopped()
@@ -505,6 +515,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if r.untested {
 			limit(opencode.LimVersionUntested)
 		}
+		if blind != "" && r.browsed() {
+			limit(LimWithoutPictures + ":" + blind)
+		}
 		out.talks = append(out.talks, r.record)
 		out.stopped = append(out.stopped, r.stopped...)
 		if ctx.Err() != nil {
@@ -516,8 +529,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if r.answered && !a.answered {
 			a.answered, a.failures = true, 0
 		}
-		if rest != nil && r.answered {
-			a.unpictured = true
+		if rest != nil && r.answered && rest.failed == ReasonRequestRefused {
+			a.unpictured = rest.failed
 		}
 		switch {
 		case r.uncertain:
@@ -586,6 +599,8 @@ const nodeRecovery = "recovery_required"
 type remainder struct {
 	share guide.Share
 	limit time.Duration
+	// failed is the code the conversation was cut off with.
+	failed string
 }
 
 // remains is what a conversation the provider failed leaves to one without
@@ -596,7 +611,7 @@ func (a *attempt) remains(st *guide.Stage, before *guide.Result, book *guide.Boo
 	if r.pictures == 0 || r.failed == "model_rate_limited" {
 		return nil
 	}
-	out := &remainder{limit: limit - r.record.EndedAt.Sub(r.record.StartedAt) + r.spent}
+	out := &remainder{failed: r.failed, limit: limit - r.record.EndedAt.Sub(r.record.StartedAt) + r.spent}
 	if out.limit < shortestMessage || time.Until(deadline) < shortestMessage {
 		return nil
 	}

@@ -1,4 +1,4 @@
-"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1829).
+"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1825, TC-1829).
 
 scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
 `stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
@@ -14,7 +14,8 @@ upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 �
 5. 저장된 점검 목록으로 두 번 더 분석한다(TC-1739, `check_saved_list`). 같은 소스는 목록을 만들려고 모델을 부르지
    않고, 바뀐 소스는 새 항목만 더한다. 사람이 고치고 뺀 것은 그대로고, 화면 밖 문제의 남음과 고쳐짐을 센다.
 6. 앱 단계는 화면을 아홉 번 저장한다(TC-1829). 가짜 모델 서버가 요청 하나에 그림을 여덟 개까지 받으면 대화 하나로 끝나고,
-   두 개까지만 받으면 끊긴 대화가 남긴 것을 그림 없는 새 대화가 끝낸다. 두 번 다 화면은 모두 저장된다.
+   두 개까지만 받으면 끊긴 대화가 남긴 것을 그림 없는 새 대화가 끝낸다. 화면은 모두 저장되고, 그림 없이 한 분석만
+   그 사실을 단계 기록과 보고서의 한계에 적는다(TC-1825).
 
 격리 공간을 만들 수 없는 컴퓨터에서는 명령이 꼭 필요한 네 단계가 `not_done`과 할 일로 끝나는 것까지 확인하고,
 마지막 줄에 명령을 실행하지 않았다고 적는다. 실제 OpenCode 2.x가 없으면 SKIP 줄을 찍고 건너뛴다(통과로 세지
@@ -66,14 +67,20 @@ def went_on(record):
     return [t for t in record["conversations"] if t.get("ended") != "model_request_refused"]
 
 
-def check_pictures(records, conversations):
-    """TC-1829: the app stage saved every screen, in so many conversations."""
+WITHOUT_PICTURES = "stage_held_without_pictures:model_request_refused"
+
+
+def check_pictures(records, report, conversations):
+    """TC-1829: the app stage saved every screen, in so many conversations. TC-1825: only one that went on without
+    pictures says so, in its record and in the report."""
     app = records["app"]
     screens = [c["screen"]["name"] for c in app["commands"] if c["screen"]]
     if not screens:
         return False  # no browser here
     assert len(app["conversations"]) == conversations and len(went_on(app)) == 1, app["conversations"]
     assert "notes-page" in screens and len(set(screens)) == len(screens) >= mock.PICTURES, screens
+    for said in (app["limitations"], report["limitations"]):
+        assert said.count(WITHOUT_PICTURES) == conversations - 1, said
     return True
 
 
@@ -198,7 +205,7 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
     # The model's server takes fewer pictures by now.
     most_pictures.write_text("2")
     second, before, records = analyse(as_saved=True)
-    pictured = ran and check_pictures(records, 2)
+    pictured = ran and check_pictures(records, before, 2)
     left = [i for i in everything if i != "count-command"]
     assert records["checklist"]["saved"] == {"revision": 2, "items": [x["id"] for x in kept]}, records["checklist"]["saved"]
     listed = {x["id"]: x for x in records["checklist"]["result"]["items"]}
@@ -212,6 +219,9 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
     # The changed source: the model adds what is new and gets past neither of the person's words.
     mock.write_project(source, mock.CHANGED)
     third, after, records = analyse(as_saved=False)
+    # The page has its form now, so the app stage does without the browser and has nothing to say of pictures.
+    assert all("browser" not in t["tools"] for t in records["app"]["conversations"]), records["app"]["conversations"]
+    assert WITHOUT_PICTURES not in records["app"]["limitations"] + after["limitations"], after["limitations"]
     saved = session.request("GET", where)
     now = {x["id"]: x for x in saved["items"]}
     assert saved["revision"] == 3 and saved["author"]["run_id"] == third and sorted(now) == sorted([*left, "note-form"]), saved
@@ -284,7 +294,7 @@ def run(base, root, env, probe_env):
         report = session.request("GET", f"runs/{run_id}/report?revision={view['report']['revision']}")
         records, stored = stage_records(state, report)
         ran = check_records(root, records, stored)
-        pictured = ran and check_pictures(records, 1)
+        pictured = ran and check_pictures(records, report, 1)
         files = check_analysis(session, run_id, source / "notes", records)
         told = check_progress(session, project["id"], run_id, view, records)
         assert report["repository_settings"].get("excluded_modules") == [{"ecosystem": "python", "path": "old"}], report["repository_settings"]
@@ -300,7 +310,7 @@ def run(base, root, env, probe_env):
         cli("stop", "--config", config)
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
         print("PASS: 저장된 점검 목록으로 두 번 더 분석(TC-1739)" + again)
-        print("PASS: 그림을 여덟 개, 두 개까지 받는 모델 서버(TC-1829)" if pictured and refused else "SKIP: 그림을 적게 받는 모델 서버(TC-1829): 격리 공간이나 브라우저가 없습니다")
+        print("PASS: 그림을 여덟 개, 두 개까지 받는 모델 서버(TC-1825, TC-1829)" if pictured and refused else "SKIP: 그림을 적게 받는 모델 서버(TC-1825, TC-1829): 격리 공간이나 브라우저가 없습니다")
         return True
     finally:
         if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():

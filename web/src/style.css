@@ -358,6 +358,15 @@ ul.projects > li > a { justify-self: end; margin-right: var(--s2); }
 .model-name { overflow-wrap: anywhere; }
 .opencode-form .label { display: block; font-weight: 600; }
 
+/* a row of tabs that scrolls sideways (scrollStrip.ts): an arrow at the edge with more behind it.
+   The arrows lie over the tabs, the row's 3px padding included, and take no room, so showing one
+   moves nothing. */
+.scroll-strip { --strip-bg: var(--bg); scroll-padding-inline: 36px; }
+.report-rail .scroll-strip { --strip-bg: var(--surface); }
+.scroll-strip[data-more-before]::before, .scroll-strip[data-more-after]::after { position: sticky; z-index: 1; flex: none; align-self: stretch; display: grid; align-items: center; width: 36px; color: var(--text); font-size: var(--fs-lg); line-height: 1; pointer-events: none; }
+.scroll-strip[data-more-before]::before { content: '‹' / ''; left: -3px; margin-right: -36px; justify-content: start; padding-left: 4px; background: linear-gradient(to left, transparent, var(--strip-bg) 50%); }
+.scroll-strip[data-more-after]::after { content: '›' / ''; right: -3px; margin-left: -36px; justify-content: end; padding-right: 4px; background: linear-gradient(to right, transparent, var(--strip-bg) 50%); }
+
 /* project list filters, run history, comparison base, project management */
 .project-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s4); margin: var(--s3) 0 0; }
 .project-filters .field { margin: 0; flex: 1 1 14rem; min-width: 0; }
@@ -375,10 +384,16 @@ ol.run-history-list { display: grid; gap: 0; border-top: 1px solid var(--border)
 .run-history-facts dt::after { content: ':'; }
 .run-history-facts dd { margin: 0; }
 /* project trend: one SVG of three panels sharing the runs; each run is a link over its column */
-/* the chart keeps its own size (every run a column of at least 32px, a touch target) and scrolls
-   inside its box on a narrow screen; the page itself never scrolls sideways */
-.trend-chart-box { max-width: 100%; overflow-x: auto; margin: var(--s2) 0; }
-.trend-chart { display: block; font-family: var(--font); }
+/* the runs keep their own size (every run a column of at least 32px, a touch target) and scroll
+   beside the axis on a narrow screen; the page itself never scrolls sideways. The panel names are
+   drawn from the axis over the runs, so they stay in view. */
+.trend-chart-box { display: flex; margin: var(--s2) 0; }
+.trend-scroll { --fade-before: 0px; --fade-after: 0px; flex: 1; min-width: 0; overflow-x: auto; }
+.trend-scroll[data-more-before] { --fade-before: 28px; }
+.trend-scroll[data-more-after] { --fade-after: 28px; }
+.trend-scroll:is([data-more-before], [data-more-after]) { mask-image: linear-gradient(to right, transparent, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent); }
+.trend-chart, .trend-axis { display: block; font-family: var(--font); }
+.trend-axis { flex: none; position: relative; z-index: 1; overflow: visible; pointer-events: none; }
 .trend-chart .trend-hit { fill: transparent; stroke: transparent; stroke-width: 3; }
 .trend-chart .trend-point:hover .trend-hit { fill: color-mix(in srgb, var(--surface-2) 70%, transparent); }
 .trend-chart .trend-point:focus { outline: none; }

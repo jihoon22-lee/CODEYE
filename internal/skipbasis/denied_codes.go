@@ -161,9 +161,10 @@ var DeniedByDefault = []string{
 	"workspace_restore_failed", "workspace_restored_after_task",
 	// The analysis by stages: whether a conversation could be held and how it
 	// ended. Report takes stage_held_without_commands where a stage says that
-	// the project's commands may not run.
+	// the project's commands may not run, and stage_held_without_pictures where
+	// the model's server refuses them.
 	"model_request_refused", "model_tools_not_verified", "model_tools_opencode_unknown", "model_tools_opencode_unsupported",
 	"checklist_without_added_files", "stage_checklist_from_change", "stage_checklist_unchanged",
-	"stage_conversation_timeout", "stage_conversation_unfinished", "stage_does_not_apply", "stage_held_without_commands",
+	"stage_conversation_timeout", "stage_conversation_unfinished", "stage_does_not_apply", "stage_held_without_commands", "stage_held_without_pictures",
 	"stage_not_started_after_recovery", "stage_outside_change", "stage_time_used", "stage_workspace_unavailable",
 }

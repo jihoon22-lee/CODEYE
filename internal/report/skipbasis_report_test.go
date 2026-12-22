@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
@@ -44,7 +45,9 @@ func TestBuiltPartialReportIsASkipBasis(t *testing.T) {
 // The report of an analysis by stages is a basis when each stage ended as its
 // model said or for want of what the settings withhold, and none when one was
 // cut off or left no record: every task succeeded and no limitation says so
-// (TC-1822, TC-1823, TC-1824).
+// (TC-1822, TC-1823, TC-1824). One whose stages were all done is none either
+// when screens were looked at without pictures because the model's server was
+// away for a while (TC-1825).
 func TestStagesReportAsASkipBasis(t *testing.T) {
 	// ended is a run whose stages are done but for what change does to them.
 	ended := func(change func(s *stagesRun)) Report {
@@ -78,6 +81,12 @@ func TestStagesReportAsASkipBasis(t *testing.T) {
 		why    string
 	}{
 		{"every stage done", func(*stagesRun) {}, ""},
+		{"every stage done, without the pictures the model's server refuses", func(s *stagesRun) {
+			s.limits = map[string][]string{"app": {"stage_held_without_pictures:model_request_refused"}}
+		}, ""},
+		{"every stage done, without pictures after the server was away", func(s *stagesRun) {
+			s.limits = map[string][]string{"app": {"stage_held_without_pictures:model_unavailable"}}
+		}, "limitation:stage_held_without_pictures"},
 		{"ended in part by the model", func(s *stagesRun) { undone(s, "app", "partial", guide.WhyModel, "") }, ""},
 		{"only problems over the limit left", func(s *stagesRun) { undone(s, "recheck", "partial", guide.WhyOverLimit, "") }, ""},
 		{"not allowed to run the project", func(s *stagesRun) {
@@ -95,7 +104,7 @@ func TestStagesReportAsASkipBasis(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (r.Status == StatusCompleted) != (c.name == "every stage done") {
+		if (r.Status == StatusCompleted) != strings.HasPrefix(c.name, "every stage done") {
 			t.Errorf("%s: the report is %s", c.name, r.Status)
 		}
 		if ok, why := skipbasis.Report(r.Status, body); ok != (c.why == "") || why != c.why {

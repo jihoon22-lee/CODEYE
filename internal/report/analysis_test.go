@@ -55,13 +55,14 @@ func TestStagesExample(t *testing.T) {
 	}
 }
 
-// TC-1797: a limitation a stage's record carries is one of the report's, told
-// once however many stages have it.
+// TC-1797, TC-1825: a limitation a stage's record carries is one of the
+// report's, told once however many stages have it.
 func TestStageLimitationsReachTheReport(t *testing.T) {
+	const pictures = "stage_held_without_pictures:model_request_refused"
 	s := newStagesRun(t)
-	s.limits = map[string][]string{"environment": {"opencode_version_untested"}, "documents": {"opencode_version_untested"}, "app": {"stage_held_without_commands"}}
+	s.limits = map[string][]string{"environment": {"opencode_version_untested"}, "documents": {"opencode_version_untested"}, "app": {"stage_held_without_commands", pictures}, "recheck": {pictures}}
 	r := s.build(t)
-	for _, code := range []string{"opencode_version_untested", "stage_held_without_commands"} {
+	for _, code := range []string{"opencode_version_untested", "stage_held_without_commands", pictures} {
 		n := 0
 		for _, l := range r.Limitations {
 			if l == code {
@@ -70,6 +71,17 @@ func TestStageLimitationsReachTheReport(t *testing.T) {
 		}
 		if n != 1 {
 			t.Errorf("%s is told %d times: %v", code, n, r.Limitations)
+		}
+	}
+	// TC-1833: the exports give the reason behind the limitation in words.
+	words := Korean.Codes["model_request_refused"]
+	html, err := RenderHTML(r, strings.Repeat("a", 64), Korean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string]string{"HTML": string(html), "Markdown": string(RenderMarkdown(r, strings.Repeat("a", 64), Korean))} {
+		if !strings.Contains(out, words) && !strings.Contains(out, mdText(words)) || strings.Contains(out, "(model_request_refused)") || strings.Contains(out, mdText("(model_request_refused)")) {
+			t.Errorf("%s does not word the reason of %s", name, pictures)
 		}
 	}
 }

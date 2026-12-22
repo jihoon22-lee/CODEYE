@@ -268,6 +268,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1822 | 소스와 설정이 그대로인 예약 실행. 직전 분석에 끊긴 단계(모델 서버 끊김, 대화 시간 한도, 분석 시간 한도, 복구 뒤 시작 못 함), 여러 대화 중 하나만 끊긴 단계, 맡은 것이 남은 단계(재확인의 상한만 넘은 것은 TC-1824), 기록이 없는 단계, 처음 보는 규칙의 단계가 있음 | 모두 다시 분석하고 `inputs_reason`이 `basis_report_not_repeatable:stage:<단계>:<규칙>`이다. 다시 따지지 못한 문제가 있는 재확인은 다른 대화가 `partial`로 끝냈어도 `stage_incomplete`다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1823 | 같은 예약 실행. 직전 분석의 단계가 모두 했음이나 해당 없음이거나, 모델이 스스로 `partial`이나 `not_done`으로 끝냈거나, 모델 미설정이나 저장소 코드 미허용으로 하지 못함. 단계 기록이 없는 이전 보고서 | 생략한다. 명령 없이 한 단계의 한계는 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 이전 보고서의 판단은 그대로다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1824 | 다시 따질 문제가 상한(40개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
+| TC-1825 | 그림을 본 앱 대화가 끊겨 남은 일을 그림 없이 함. 상태 400, 413, 503. 남은 일에 브라우저를 쓴 것과 쓰지 않은 것. 뒤에 같은 단계의 다음 묶음, 부하 테스트, 브라우저를 쓰는 재확인이 이어짐 | 400과 413 뒤의 대화는 모두 그림이 없고, 503 뒤의 대화는 다시 그림을 본다. 그림 없이 브라우저를 쓴 단계만 한계 `stage_held_without_pictures:<끊긴 코드>`를 한 번 남기고, 보고서의 `limitations`에 문구와 함께 한 번 실린다. 소스와 설정이 그대로인 다음 예약 실행은 `model_request_refused`면 생략하고, `model_unavailable`이면 단계가 모두 `done`이어도 분석한다(`inputs_reason`은 `basis_report_not_repeatable:limitation:stage_held_without_pictures`) | REQ-044,055; [A245](DECISIONS.md#분석-단계) |
 | TC-1826 | 앱 실행·QA의 대화가 화면을 메시지 둘에 걸쳐 10개 저장함. 모델 서버는 요청 하나에 그림을 8개까지 받음 | 그림은 8개만 보이고 거절이 없다. 9번째부터의 답은 저장한 이름, 화면의 글, 그림을 다 보았다는 말을 담고, 화면은 모두 저장되어 기록의 근거가 된다. 답이 남은 수를 알린다. 다음 대화는 다시 8개다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 | TC-1827 | 같은 대화. 모델 서버는 요청 하나에 그림을 2개까지 받음 | 끊긴 대화가 남긴 항목만 그림 없는 새 대화가 받아 끝내고 단계는 `done`이다. 새 대화는 앞 대화의 기록을 본다. 뒤 단계의 대화도 그림이 없고 도구 설명이 그렇게 말한다. 대화 번호를 새로 알리지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 | TC-1828 | 그림 없는 새 대화도 끊김. 상태 400, 413, 503, 429. 남은 시간이 없음, 맡은 것에 모두 결과가 있음, 세 묶음이 이어서 끊김 | 400과 413은 기다리지 않고 한 번 더 물은 뒤 "모델 서버가 요청을 받지 않았다"로 끝난다. 503은 두 대화를 합쳐 한 번만 기다린다. 429, 남은 시간이 없음, 남은 것이 없음은 새 대화를 열지 않는다. 두 대화를 실패 하나로 세어 세 묶음 뒤에 남은 대화를 열지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계), [A214](DECISIONS.md#분석-단계) |
@@ -402,11 +403,12 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestCutRecheckIsNotTheModelsWord`, `TestSharesWithoutTimeCutTheStage` | TC-1822 | 없음 |
 | `TestReportOfStages`, `TestStagesReportAsASkipBasis` | TC-1822~TC-1824 | 없음 |
 | `TestProblemsOverTheLimitHaveTheirOwnRule`, `TestStatusComesFromTheRecords` | TC-1824 | 없음 |
-| `TestScheduleAnalysesAgainAfterACutStage` | TC-1822, TC-1823 | `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
+| `TestScheduleAnalysesAgainAfterACutStage` | TC-1822, TC-1823, TC-1825 | `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
+| `TestStagesSayTheyWereHeldWithoutPictures`, `TestReportOfStages`, `TestStagesReportAsASkipBasis`, `TestStageLimitationsReachTheReport` | TC-1825 | 없음 |
 | `TestConversationIsShownEightPictures`, `TestToolsStopAtTheConversationsLimits` | TC-1826 | 없음 |
 | `TestServerThatTakesFewerPictures`, `TestRestOfAShare` | TC-1827 | 없음 |
 | `TestConversationWithoutPicturesIsCutToo` | TC-1828 | 없음 |
-| `TestLiveServerRefusesPictures`, [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_pictures` | TC-1829 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
+| `TestLiveServerRefusesPictures`, [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_pictures` | TC-1829, `check_pictures`는 TC-1825도 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계 보고서와 진행 화면의 시험
@@ -514,6 +516,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1792 | 분석 방식이 바뀌어 취소된 실행의 화면 | "분석 방식이 바뀌어 다시 시작해야 합니다"와 다시 시도 단추를 보인다. 실행 기록은 "이전 방식"이라고 적는다 | REQ-016; [A236](DECISIONS.md) |
 | TC-1793 | 모델 연결, 소스 보내기, 빌드 스크립트 실행이 꺼져 못 한 단계가 있는 보고서 | "더 나은 결과를 얻으려면"이 단계를 여는 설정과 켜고 다시 시도하는 단추를 보인다 | REQ-013,055; [A236](DECISIONS.md) |
 | TC-1794 | 모델이 없어 정적 분석 단계를 하지 못한 PR의 결과 댓글. 도구가 찾은 것이 있는 PR과 없는 PR | 도구가 찾은 것의 수와 표의 수에 들지 않는다는 것을 적는다. 찾은 것이 없으면 적지 않는다 | REQ-024,060; [A236](DECISIONS.md) |
+| TC-1836 | 줄 댓글 셋을 단 PR에 커밋을 더해 두 건의 줄이 바뀌고, 다음 분석이 그 두 문제를 찾지 않음(`internal/prcomment`의 `TestResultCommentNamesProblemsNotFoundAgain`) | 결과 댓글이 두 건의 위치와 주소를 적고, 아직 있는 문제는 이전 분석의 댓글로 센다. 이전 댓글에는 아무것도 쓰지 않고, 다시 시도해도 같은 글이다 | REQ-048; [A248](DECISIONS.md) |
+| TC-1837 | 고쳐졌다고 볼 근거가 모자란 이전 줄 댓글(`TestResultCommentKeepsQuietWithoutProofThatAProblemIsGone`): 같은 커밋, 분석한 뒤 바뀐 head, 그대로인 줄, 지운 댓글, 다른 파일로 옮긴 문제, 같은 파일에서 결과 항목이나 함수가 같은 문제, 끝나지 않은 단계, 바뀐 지침, 더 늦은 실행의 댓글. 읽지 못하는 이전 보고서, 데이터베이스와 GitHub의 오류, 줄 댓글을 끈 프로젝트 | 결과 댓글이 그 줄 없이 올라가고 게시는 성공이다 | REQ-048; [A248](DECISIONS.md) |
+| TC-1838 | 결과 댓글이 읽는 자료: 같은 PR을 분석한 두 실행의 보고서와 범위(`internal/storage/postgres`의 `TestPublishedSide`), GitHub에서 줄이 사라진 댓글(`internal/github`의 `TestOutdatedLineComments`) | 실행마다 저장된 범위, 소스, 시각과 함께 읽고, 그것으로 비교하면 뒤의 분석이 찾지 않은 문제의 이유가 `model_absence_not_observation`이다. 목록이 여러 쪽이어도 `line`이 `null`인 댓글만 고른다 | REQ-048; [A248](DECISIONS.md) |
 | TC-1797 | 시험하지 않은 OpenCode 판으로 대화한 단계와 시험한 판으로 대화한 단계 | 앞의 단계만 한계 `opencode_version_untested`를 한 번 남긴다. 단계 기록의 한계는 여러 단계가 남겨도 보고서의 `limitations`에 한 번 실린다 | REQ-026; [A238](DECISIONS.md) |
 
 | 시험 | 수용 시험 | 남은 부분 |
@@ -1260,6 +1265,12 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-1261 | 비밀정보 절의 기본 목록과 참고(`TestSecretsSectionSplitsDefaultAndReference`, web `reportAreas.test.tsx`) | 등급이 있는 비밀정보 절은 첫 줄이 영역 수이고 탐지·파일 집계 표가 없다. 탐지 표는 기본 목록의 탐지만 보이고 테스트 코드의 탐지는 "테스트·예제 코드 1건"으로 접힌다. 생성기 35 리비전은 모든 탐지를 한 표에 보인다. 모델 입력 보류와 비밀값 선별은 등급을 읽지 않는다 | REQ-012; NFR-006 |
 | TC-1262 | 저장소가 쓰지 않는 bandit(`TestBanditUseIsReadFromConfigHooksAndCI`, `TestDeprecationNoiseAndToolConfidence`) | `.bandit`·bandit YAML·pyproject `[tool.bandit]`과 낱말 `bandit`이 든 hook·CI 파일(`.pre-commit-config.yaml`, `.github/workflows/*.yml` 등)은 bandit 기록이고 저장소 전체에 적용된다. 낱말이 없는 CI 파일과 루트 밖 hook 파일은 기록이 아니다. 기록이 있는데 bandit 기록이 없거나 fixture 경로(`fixtures/…/.bandit`)에만 있으면 위치가 없는 결과까지 모든 bandit 결과가 `extra_check`이고, bandit을 쓰는 저장소에서는 확신도·등급 `LOW`만 `tool_low_severity`다 | REQ-007,012 |
 | TC-1263 | 시험 경로의 공급자 비밀값(`TestProviderSecretsStayOnTheDefaultListInTestCode`) | 시험·예제 경로의 `github-pat`·`aws-access-token`·`stripe-access-token`·`private-key` 탐지는 기본 목록이고 `generic-api-key`와 공급자가 없는 형식(`curl-auth-user`, `jwt`)은 `test_or_example_code`다(제품 경로의 `jwt`는 기본 목록). 다른 도구의 시험 코드 결과는 그대로 참고다. 생성 시 검증은 공급자 형식의 탐지를 시험 코드 등급 검사에서 뺀다 | REQ-012; NFR-006 |
+| TC-1830 | 옆으로 움직이는 탭 줄(`web/e2e/screens.spec.ts`의 "strips wider than a phone"과 "a strip that fits has no arrows"): 390px의 프로젝트 탭, 관리 탭, 보고서의 절 목록(지금 보고서와 이전 방식의 보고서), 1440px의 프로젝트 탭. 화면 밖의 탭을 여는 주소(`#/projects/p1/manage`, `#/admin/audit`) | 고른 탭이 줄 안에 보인다. 옆으로 더 있는 쪽 끝에만 화살표가 있고, 다 보이는 줄에는 없다 | REQ-012, NFR-005 |
+| TC-1831 | 390px의 추세 그래프(`web/e2e/screens.spec.ts`의 "the trend chart on a phone"): 실행 20개에서 50개로, 실행 6개 | 최신 실행이 보이는 채로 열리고 칸 이름이 화면 안에 있다. 오래된 실행이 더해져도 보던 실행이 제자리에 있다. 6개는 옆으로 움직이지 않고 모두 보인다. 페이지는 옆으로 밀리지 않는다 | REQ-040, NFR-005; [A246](DECISIONS.md#보고서) |
+| TC-1832 | 추세 그래프의 높이(`web/src/trendScale.test.ts`, `web/src/ProjectTrend.test.tsx`의 "marks a value drawn shortened and keeps its number"): 나머지보다 훨씬 큰 값 하나나 둘, 큰 값이 흔한 추세, 값이 적은 추세, 모두 0 | 훨씬 큰 값만 줄여 그리고 순서는 그대로다. 나머지는 서로 비례한다. 적힌 수는 그대로이고 줄인 값이 있을 때만 범례에 설명이 있다. 그 밖에는 모두 가장 큰 값에 비례한다 | REQ-040; [A246](DECISIONS.md#보고서) |
+| TC-1833 | 코드 뒤의 상세가 목록에 있는 코드(`internal/report`의 `TestADetailThatIsACodeReadsAsItsWords`, `TestFixRequestWordsALimitationAndItsReason`, `TestStageLimitationsReachTheReport`, `web/src/codeLabels.test.ts`, `web/src/analysis/StagedReport.test.tsx`의 "is listed with the facts of the run"): `stage_held_without_pictures:model_request_refused`, 상세 안의 상세, 목록에 없는 상세(`go`, 모르는 코드) | 상세도 문구로 읽히고 Go와 웹의 글이 같다. 코드는 HTML의 `title`과 Markdown의 코드 표시에 남는다. 목록에 없는 상세는 괄호 안에 그대로 보인다. 열세 단계 보고서의 웹 화면은 **실행 정보**에 한계를 보인다 | REQ-012,013 |
+| TC-1834 | 게시 시점의 수(`internal/history`의 `TestCountsAtPublicationAreTheStoredOnes`): 저장된 `summary`가 발견을 다시 센 수와 다른 보고서, `examples/report*.json` | 추세와 비교의 게시 시점 수는 저장된 수다. 지금의 판정으로 센 수만 읽을 때 센다. 예시 보고서의 저장된 수는 발견을 센 수와 같다 | REQ-013,040; [A247](DECISIONS.md#보고서) |
+| TC-1835 | 이전 방식의 분석과 열세 단계의 분석이 섞인 추세(`web/src/ProjectTrend.test.tsx`의 "says from which run on the thirteen stages count"): 둘이 번갈아 있는 창, 한 방식만 있는 창, 이전 방식이 가장 최신인 창 | 마지막 이전 방식 실행의 바로 다음 실행 왼쪽에 세로 점선이 있고 그 실행의 이름을 적은 문장이 보인다. 나머지 둘에는 없다 | REQ-040; [A247](DECISIONS.md#보고서) |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
@@ -1779,18 +1790,18 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-036,037 | API, REPORT | TC-360~365, TC-410,430,432,433,435,436,594, TC-1806 |
 | REQ-038 | REPORT, API | TC-435,436,461,465,650 |
 | REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
-| REQ-040 | REPORT, API | TC-470~473, TC-644 |
+| REQ-040 | REPORT, API | TC-470~473, TC-644, TC-1831, TC-1832, TC-1834, TC-1835 |
 | REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
-| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1824 |
+| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523 |
-| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773 |
+| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~674,686~689, TC-710~714,716~719, TC-800~804,807,811,813~817,819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~768,770~777,779,780 |
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1824,1826~1829 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
@@ -1882,7 +1893,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--scheduler`: 별도 DB에서 실제 controller·autoscaler와 `-tags codeye_fixture`로 빌드한 agent·worker(TC-71~75). fixture handler는 시험용이며 분석 결과가 아니다.
 - `--instance`: `codeye start`/`status`/`stop`, 백업·복원, 복원본 재시작(TC-125, TC-127, TC-32), 관리형 PostgreSQL의 `codeye up` 경로(TC-170~173, 웹 빌드가 있으면 TC-171의 Chromium 확인 포함), 경로·Git 주소 입력(TC-187, 웹 빌드가 있으면 TC-188의 Chromium 확인 포함, cargo가 있으면 빌드 스크립트 안내까지).
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
-- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계를 본다(TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
+- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계와 그 한계를 본다(TC-1825, TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
 - `--stages-pull-request`: 같은 가짜 upstream과 OpenCode 2.x, 가짜 GitHub(`scripts/fake_github.py`)으로 pull request 둘을 열세 단계로 분석하고 댓글까지 확인한다(TC-1773). 유료 호출도 실제 GitHub으로 가는 요청도 없다. 건너뛰는 조건은 `--stages`와 같다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
