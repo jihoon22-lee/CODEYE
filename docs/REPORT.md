@@ -1,6 +1,6 @@
 # 보고서와 화면
 
-종합에서 결과를 읽는 순서는 [보고서 패널](#보고서-패널)에 있다. [분석 종류별 절](#분석-종류별-절), [테스트 결과](#테스트-결과), [run 비교](#run-비교), [내보내기](#markdown과-html-렌더링)에서 각 결과의 표시 규칙과 근거를 확인한다. HTTP 계약은 [API](API.md), 분석 입력과 관찰은 [검토](REVIEW.md)와 [분석기](ANALYZERS.md), 실행·완료는 [실행](EXECUTION.md)을 따른다.
+종합에서 결과를 읽는 순서는 [보고서 패널](#보고서-패널)에 있다. [분석 종류별 절](#분석-종류별-절), [테스트 결과](#테스트-결과), [run 비교](#run-비교), [내보내기](#markdown과-html-렌더링)에서 각 결과의 표시 규칙과 근거를 확인한다. HTTP 계약은 [API](API.md), 분석 입력과 관찰은 [모델 연결](REVIEW.md)과 [분석기](ANALYZERS.md), 실행·완료는 [실행](EXECUTION.md)을 따른다.
 
 **차례**: [보고서 문서](#보고서-문서) · [보고서 구성](#보고서-구성) · [분석 종류별 절](#분석-종류별-절) · [상태와 판정](#상태와-판정) · [집계](#집계) · [기본 목록과 참고](#기본-목록과-참고) · [분석 범위와 한계](#분석-범위와-한계) · [발견 항목 읽기](#발견-항목-읽기) ·
 [코드 미포함 내보내기](#코드-미포함-내보내기) · [Markdown과 HTML 렌더링](#markdown과-html-렌더링) · [발견 식별 fp2](#발견-식별-fp2) · [run 비교](#run-비교) · [사람 판정](#사람-판정) · [프로젝트 추세](#프로젝트-추세) · [용어와 문체](#용어와-문체) · [웹 화면](#웹-화면) · [설계 계약(미구현)](#설계-계약미구현) · [접근성](#접근성) · [사용자 수용 기준](#사용자-수용-기준)
@@ -13,7 +13,7 @@
 |---|---|
 | `schema_version` | `0.1`. 새 필드는 모두 선택 필드다. |
 | `demo` | 제품이 게시한 보고서는 항상 `false`다. [`examples/report.json`](../examples/report.json)은 현재 builder가 실제 worker 파이프라인과 대본 모델 응답으로 만든 합성 예시(`demo: true`)이고, [`examples/report-go-vet.json`](../examples/report-go-vet.json)은 builder 1 시절의 실제 코드 미포함 내보내기다(분석 종류별 절 없음). |
-| `builder.id` / `builder.version` | `codeye-report` / `42`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
+| `builder.id` / `builder.version` | `codeye-report` / `43`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
 | `builder.input_digest` | run·snapshot·attempt 사실, task 행, 결과 manifest, 산출물 행, 게시 시점 판정 집합과 builder ID·버전·스키마 버전을 SHA-256으로 계산한다. 프로젝트 정보가 있으면 프로젝트명·소스 경로·분석 시작 및 종료 시각을 포함한다. PR 실행에는 고정한 PR 정보도 포함한다. 보고서 ID·리비전·보고서 생성 시각은 제외한다. |
 | `export.include_code` | 저장본은 `true`다. 코드 미포함 내보내기는 같은 저장본의 projection이며 `false`다. |
 
@@ -227,7 +227,7 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 
 **코드 미포함.** projection은 모델 문장을 모두 생략 문구로 바꾸고, 모듈 요구의 제약 문자열은 버전 제약 형식일 때만 남긴다. 경로·줄 번호·코드·수·blob hash는 남는다. 비밀정보 탐지는 처음부터 값과 그 일부·hash를 싣지 않는다.
 
-예시는 [`examples/report.json`](../examples/report.json)과 [`examples/report.md`](../examples/report.md)이다. `fixtures/modules/input`을 대상으로 실제 worker 파이프라인과 대본 모델 응답으로 만든 합성 예시(`demo: true`)이며, 생성 시험은 [`report_example_test.go`](../internal/worker/review/report_example_test.go)다.
+예시는 [`examples/report.json`](../examples/report.json)과 [`examples/report.md`](../examples/report.md)이다. `fixtures/modules/input`을 대상으로 이전 방식의 분석이 만든 합성 예시(`demo: true`)다. 저장된 보고서가 그대로 열리고 같은 내용으로 내보내지는지 이 예시로 시험한다([TC-1806](TESTING.md)).
 
 ### 분석 결과
 
@@ -281,9 +281,17 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 | `gaps` | 모델 역할, 문서 찾기, 플랫폼의 테스트 실행에 관한 공백은 싣지 않는다. 그 일은 단계가 답한다. |
 | `secrets.model_input` | `masked_in_records`. 비밀정보 검사가 찾은 값은 단계의 글과 명령 출력에서 가려진다. |
 
+### 이전 방식의 모델 검토
+
+열세 단계 이전의 분석은 역할마다 모델에 따로 물었다(`review.*` 작업). 그 보고서에는 아래 일곱 절의 필드가 있다. [모듈별 검토 장부](#모듈별-검토-장부) · [도구 진단 분류](#도구-진단-분류) · [단서 후속 조사](#단서-후속-조사) · [모델 직접 읽기](#모델-직접-읽기) · [직접 검토](#직접-검토) · [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인) · [조사 분리와 보충 후보](#조사-분리와-보충-후보)
+
+- 이 절들은 저장된 필드의 뜻과, 그 보고서를 읽을 때의 검증을 적는다. 생성기 번호는 그 필드를 쓰기 시작한 판이다. 지금의 분석은 이 필드를 만들지 않는다. 정적 분석 단계의 판단은 `observations[].judgement`에 있다([분석 결과](#분석-결과)).
+- 저장된 보고서는 그때의 내용 그대로 열리고 내보내지고 검증된다. 다시 만들지 않는다. 그 검토가 어떻게 동작했는지는 [v0.2.11의 모델 검토 문서](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/REVIEW.md)에 있다.
+- 업그레이드할 때 이전 노드가 하고 있던 이전 방식의 실행은 도구 결과로 보고서를 만든다. 그 검토의 기록은 읽지 않는다. 한계 `review_records_not_read`가 남고, AI 검토 상태는 `not_performed`, 비밀정보 절의 `model_input`은 `records_not_read`다([A241](DECISIONS.md)).
+
 ### 모듈별 검토 장부
 
-builder 6부터 보고서는 [모듈 단위 검토 분할](REVIEW.md#모듈-단위-검토-분할)의 산출물을 읽는다. slice 기록(review 기록 0.3)은 자기 slice task에 붙은 것만 받고, 검토 범위 산출물(`application/vnd.codeye.review-scope+json` 0.1~0.3)은 `review.scope`에 붙은 것만 받는다. 둘 다 attempt·snapshot manifest와 대조한다. 범위 산출물 0.3에서는 overview와 slice의 실제 발췌 줄도 대조한다. slice verify는 자기 slice investigate의 후보만 이어받는다.
+builder 6부터 보고서는 검토할 파일을 모듈 묶음(slice)으로 나눈 산출물을 읽는다. slice 기록(review 기록 0.3)은 자기 slice task에 붙은 것만 받고, 검토 범위 산출물(`application/vnd.codeye.review-scope+json` 0.1~0.3)은 `review.scope`에 붙은 것만 받는다. 둘 다 attempt·snapshot manifest와 대조한다. 범위 산출물 0.3에서는 overview와 slice의 실제 발췌 줄도 대조한다. slice verify는 자기 slice investigate의 후보만 이어받는다.
 
 - **발견.** slice 후보는 `review_sNNN_<후보 ID>`(예: `review_s002_investigate_1`)로 코드 분석 절의 발견 분할에 들어간다. 판정은 같은 slice의 verify 기록에서만 온다. 계획되지 않은 slice 키의 발견은 검증에서 거부한다.
 - **호출과 노출.** `review_calls[]`는 검토 호출과 해당 작업 키를 최대 2,013개까지 싣는다. `llm_exposed_files`는 모델에 보낸 서로 다른 경로 수이며 후속 조사와 최종 문서 대조의 요청도 포함한다. `ai_review`는 필수 작업 상태를 집계한다.
@@ -364,11 +372,11 @@ builder 6부터 보고서는 [모듈 단위 검토 분할](REVIEW.md#모듈-단�
 - 예시는 [`examples/report-slices.json`](../examples/report-slices.json)과 [`examples/report-slices.md`](../examples/report-slices.md)이다.
 - `fixtures/modules/slices/input`을 호출 상한 15로 실행해(작업마다 대본 응답 1회, 모델 호출 없음) 계획한 slot 9개 중 `review.scope`가 6개를 채우고, 그중 3개가 승인되고 3개가 `budget_exhausted`로, 빈 slot 3개가 `no_review_scope`로 끝난 합성 예시다.
 - 이전 생성기가 쓴 같은 예시는 `internal/report/testdata/builder23`·`builder28`~`builder32`에 남아 계속 읽히는지 시험한다.
-- 이 예시와 [`examples/report.md`](../examples/report.md)의 Markdown은 요약 보기이며, 생성 시험은 [`report_slices_example_test.go`](../internal/worker/review/report_slices_example_test.go)다.
+- 이 예시와 [`examples/report.md`](../examples/report.md)의 Markdown은 요약 보기다.
 
 ### 도구 진단 분류
 
-builder 22부터 분류 slot(`review.triage.tNNN`·`review.verify.tNNN`, [검토](REVIEW.md#도구-진단-분류))이 계획된 보고서의 코드 분석 절은 `diagnostic_triage`를 싣는다. 이전 리비전에는 없고 화면은 이전처럼 분석기·규칙별 도구 진단만 보인다. [생성과 검증](../internal/report/review_triage.go)
+builder 22부터 분류 slot(`review.triage.tNNN`·`review.verify.tNNN`)이 계획된 보고서의 코드 분석 절은 `diagnostic_triage`를 싣는다. 이전 리비전에는 없고 화면은 이전처럼 분석기·규칙별 도구 진단만 보인다. [검증](../internal/report/review_triage.go)
 
 | 필드 | 내용 |
 |---|---|
@@ -388,7 +396,7 @@ builder 22부터 분류 slot(`review.triage.tNNN`·`review.verify.tNNN`, [검토
   - `diagnostics_triaged`: 그중 모델이 답한 진단, 판단 보류 포함
   - `diagnostics_not_shipped`: builder 23부터, 시험·예제 등 배포 코드가 아닌 경로의 진단이 있을 때 그중 그 경로의 진단
 - 도구 진단 접힘의 제목은 `problem`·`harmless`로 판정한 진단과 `unclear`로 판단을 보류한 진단을 따로 센다.
-- builder 24부터 AI 코드 검토 절과 종합은 `candidates_not_shipped`를 싣는다. 인용한 코드·시험 근거가 모두 배포 코드가 아닌 경로에 있어 검증에 보내지 않은 조사 후보의 수다([모델 검토](REVIEW.md#검토-대상은-배포-코드다)). 종합의 이름은 "시험·예제 등 배포 코드가 아닌 경로만 인용해 검증하지 않은 모델 후보"다.
+- builder 24부터 AI 코드 검토 절과 종합은 `candidates_not_shipped`를 싣는다. 인용한 코드·시험 근거가 모두 배포 코드가 아닌 경로에 있어 검증에 보내지 않은 조사 후보의 수다. 종합의 이름은 "시험·예제 등 배포 코드가 아닌 경로만 인용해 검증하지 않은 모델 후보"다.
   - 보고서는 이 결정을 후보의 기록된 근거에서 다시 정한다. 검증이 실패했거나 없어도 같다.
   - 검토 범위에 배포 코드가 없으면 아무 후보도 가리지 않고 코드 분석 절의 `subject`가 `non_shipped`다. 예제만 있는 저장소, 시험만 바꾼 PR이 그렇다.
   - 표지가 근거와 맞지 않는 보고서는 거부한다.
@@ -399,7 +407,7 @@ builder 22부터 분류 slot(`review.triage.tNNN`·`review.verify.tNNN`, [검토
   - PR 댓글의 짧은 목록에는 오르지 않는다.
   - 코드 미포함 내보내기는 제목 대신 위치와 같은 고정 문구를 남긴다.
   - `candidates_not_shipped`는 이 발견의 수와 같아야 한다(검증이 확인한다).
-- builder 25부터 해석 가설 `review_interpret_N` 가운데 가설의 관찰이 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 있고, 가설이 인용한 코드·시험 근거도 모두 그런 경로에 있는 것은 발견에 한계 `hypothesis_not_shipped`를 갖는다([모델 검토](REVIEW.md#검토-대상은-배포-코드다), [A65](DECISIONS.md)).
+- builder 25부터 해석 가설 `review_interpret_N` 가운데 가설의 관찰이 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 있고, 가설이 인용한 코드·시험 근거도 모두 그런 경로에 있는 것은 발견에 한계 `hypothesis_not_shipped`를 갖는다([A65](DECISIONS.md)).
   - 이 가설은 검증을 그대로 거친다. 검증 상태는 모델 검증의 결과이고 바뀌지 않는다: `supported`·`inconclusive`·`refuted`, 실패하면 `unreviewed`.
   - 조치 항목 카드, 요약의 `actionable_findings`·`pending_candidates`·`priorities`와 그에 따른 `quality_verdict`, PR 댓글의 짧은 목록에는 들지 않는다. 웹·Markdown·HTML의 "예제·시험 입력 등에서 발견한 항목" 접힘에 검증 상태와 함께 실린다.
   - 접힘의 요약에는 그 수가, 행에는 고정 문구("조치 항목 아님: …")가 붙는다.
@@ -422,7 +430,7 @@ builder 22부터 분류 slot(`review.triage.tNNN`·`review.verify.tNNN`, [검토
 
 ### 단서 후속 조사
 
-builder 26부터 [단서 후속 조사](REVIEW.md#단서-후속-조사)가 계획된 보고서의 코드 분석 절은 `lead_followups`를 싣는다. 작업은 `review.leads`·`review.leads.sNNN`이다. 이전 리비전에는 없다. 단서를 받은 조사 기록과 후속 조사 기록(review 기록 0.9)은 자기 task에 붙은 것만 받는다. 후속 조사 기록은 같은 조사 기록의 후보·단서와 `record.LeadFollowupMatches`로 대조한다. [생성과 검증](../internal/report/review_leads.go)
+builder 26부터 단서 후속 조사가 계획된 보고서의 코드 분석 절은 `lead_followups`를 싣는다. 작업은 `review.leads`·`review.leads.sNNN`이다. 이전 리비전에는 없다. 단서를 받은 조사 기록과 후속 조사 기록(review 기록 0.9)은 자기 task에 붙은 것만 받는다. 후속 조사 기록은 같은 조사 기록의 후보·단서와 `record.LeadFollowupMatches`로 대조한다. [검증](../internal/report/review_leads.go)
 
 | 필드 | 내용 |
 |---|---|
@@ -444,7 +452,7 @@ builder 26부터 [단서 후속 조사](REVIEW.md#단서-후속-조사)가 계�
 
 ### 모델 직접 읽기
 
-builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))이 있는 보고서의 코드 분석 절은 `exploration`을 싣는다. 직접 읽은 호출이 없으면 필드가 없고, 이전 리비전에는 없다. [생성과 검증](../internal/report/review_exploration.go)
+builder 27부터 모델이 도구로 코드를 직접 읽은 호출이 있는 보고서의 코드 분석 절은 `exploration`을 싣는다. 직접 읽은 호출이 없으면 필드가 없고, 이전 리비전에는 없다. [검증](../internal/report/review_exploration.go)
 
 | 필드 | 내용 |
 |---|---|
@@ -468,7 +476,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 
 ### 직접 검토
 
-생성기 40부터 [직접 검토 세션](REVIEW.md#직접-검토-세션)이 계획된 실행의 보고서는 세션의 후보를 AI 코드 검토 발견으로 싣는다. 발견에는 [다시 확인](REVIEW.md#후보-다시-확인) 결과가 붙는다. 이전 생성기는 세션 기록을 검증하고 제한 `direct_review_not_shown`만 실었고, 그 리비전은 저장된 그대로 읽히고 그려진다. 발췌 경로 실행의 보고서는 생성기 번호, 그 번호를 담은 입력 digest, 아래 "먼저 확인할 항목"의 규칙 말고는 이전 생성기와 같다([TC-1562](TESTING.md)). [생성과 검증](../internal/report/review_direct.go) · [결정 A187](DECISIONS.md)
+생성기 40부터 직접 검토 세션이 계획된 실행의 보고서는 세션의 후보를 AI 코드 검토 발견으로 싣는다. 세션은 모델이 도구로 코드를 읽고 문제를 제출한 대화 하나다. 발견에는 다시 확인 결과가 붙는다. 다시 확인은 그 후보만 받은 새 대화 둘이 코드에서 반박을 찾는 일이다. 이전 생성기는 세션 기록을 검증하고 제한 `direct_review_not_shown`만 실었고, 그 리비전은 저장된 그대로 읽히고 그려진다. 발췌 경로 실행의 보고서는 생성기 번호, 그 번호를 담은 입력 digest, 아래 "먼저 확인할 항목"의 규칙 말고는 이전 생성기와 같다([TC-1562](TESTING.md)). [검증](../internal/report/review_direct.go) · [결정 A187](DECISIONS.md)
 
 - **발견.** 받은 세션(`completed`, `time_limit`)의 후보마다 발견 하나다.
   - ID는 `review_` + 후보 ID(`sc_…`)다. 같은 후보를 여러 세션이 냈으면 한 발견에 그 세션들을 `recheck.sessions`로 적는다.
@@ -539,7 +547,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 
 ### 정적 분석 결과 다시 확인
 
-생성기 41부터 직접 경로가 [정적 분석 행을 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)한 실행의 보고서는 그 결과로 행의 자리를 정한다. 도구의 진단은 바꾸거나 지우지 않는다. 정적 다시 확인 기록이 없는 실행은 생성기 40과 번호 말고 같다([TC-1571](TESTING.md)). 스위치를 끈 실행과 발췌 경로가 그렇다. 생성기 42부터는 다시 확인하지 못한 제품 코드 발견의 자리만 다르다([A198](DECISIONS.md)). [배치](../internal/report/review_static.go) · [행 고르기](../internal/report/static_recheck_rows.go) · [결정 A188](DECISIONS.md)
+생성기 41부터 직접 경로가 정적 분석 행을 다시 확인한 실행의 보고서는 그 결과로 행의 자리를 정한다. 도구의 진단은 바꾸거나 지우지 않는다. 정적 다시 확인 기록이 없는 실행은 생성기 40과 번호 말고 같다([TC-1571](TESTING.md)). 스위치를 끈 실행과 발췌 경로가 그렇다. 생성기 42부터는 다시 확인하지 못한 제품 코드 발견의 자리만 다르다([A198](DECISIONS.md)). [배치](../internal/report/review_static.go) · [행 고르기](../internal/report/static_recheck_rows.go) · [결정 A188](DECISIONS.md)
 
 - **행과 묶기.** 행은 보고서의 도구 발견 하나다. 기록(`review.recheck.oNNN`)은 `record_sha256`이 같은 시도에서 받은 그 분석기 관찰 artifact의 digest와 같고, `observation_id`가 이 보고서의 그 작업 관찰이며, 그 관찰을 가진 도구 발견에 다른 기록이 아직 없을 때만 묶인다. 묶이지 않은 기록은 자리를 바꾸지 않고 한계 `review_lineage_mismatch:<작업 키>`로 남는다.
 - **배치.** `recheck.outcome`만 읽는다.
@@ -567,7 +575,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 
 ### 조사 분리와 보충 후보
 
-[비교 후보 스위치](REVIEW.md#조사-분리와-보충-후보)를 하나라도 켠 실행의 보고서는 `coverage.ai_review.review_options`와 코드 분석 절의 `review_options`를 싣는다. `coverage.ai_review.review_options`는 켠 이름의 정렬된 목록이다. 모두 끈 실행에는 두 필드가 없어 보고서가 그대로다. 두 필드에는 생성기 번호 조건이 없다. 새 필드는 생성기 34가 받지 않던 기록 필드에만 있다. [생성과 검증](../internal/report/review_options.go)
+비교 후보 스위치(조사 분리, 저장소 지도, 보충 지침)를 하나라도 켠 실행의 보고서는 `coverage.ai_review.review_options`와 코드 분석 절의 `review_options`를 싣는다. `coverage.ai_review.review_options`는 켠 이름의 정렬된 목록이다. 모두 끈 실행에는 두 필드가 없어 보고서가 그대로다. 두 필드에는 생성기 번호 조건이 없다. 새 필드는 생성기 34가 받지 않던 기록 필드에만 있다. [검증](../internal/report/review_options.go)
 
 | 필드 | 내용 |
 |---|---|
@@ -579,7 +587,7 @@ builder 27부터 직접 읽은 호출([검토](REVIEW.md#모델-직접-읽기))�
 
 - 수는 모두 검토 기록(`review_options`, `passes`, `repository_map`, `supplement_trimmed_excerpts`, `supplement_repair_items`, `out_of_place_comparisons`, 호출의 `pack_files`)에서 센다. 모델 서술은 쓰지 않는다. 계보가 맞지 않아 제외한 기록은 세지 않는다.
 - 검증은 두 목록이 같고 정렬된 알려진 이름인지, 수가 음수가 아니고 이유·상태가 알려진 코드인지 확인한다.
-- `coverage.review_calls`의 목적 호출은 `purpose`(`contract_comparisons`·`defect_perspectives`)를 싣고 `review.investigate` task에 속한다. [목적 호출은 호출 상한 밖](REVIEW.md#목적-교환의-호출과-실패)이라 모듈별 검토 장부의 `calls_used`에 들지 않는다. 장부 검증의 "`calls_used`가 보낸 호출 수 이상" 비교도 이 두 목적의 호출을 빼고 센다. 문서 검토의 `workflow_selection` 호출은 상한 안이라 센다. 절의 목적 교환 표 아래 단락이 이를 적는다.
+- `coverage.review_calls`의 목적 호출은 `purpose`(`contract_comparisons`·`defect_perspectives`)를 싣고 `review.investigate` task에 속한다. 목적 호출은 호출 상한 밖이라 모듈별 검토 장부의 `calls_used`에 들지 않는다. 장부 검증의 "`calls_used`가 보낸 호출 수 이상" 비교도 이 두 목적의 호출을 빼고 센다. 문서 검토의 `workflow_selection` 호출은 상한 안이라 센다. 절의 목적 교환 표 아래 단락이 이를 적는다.
 - Markdown·HTML의 코드 분석 절은 "비교 후보 설정" 단락으로 켠 설정, 목적 교환 표, 지도와 보충 지침의 수를 보인다. 웹 화면에는 이 단락이 없다.
 
 ### 의존성 목록
@@ -640,7 +648,7 @@ builder 9부터 [pull request run](GITHUB.md#pull-request-분석)의 보고서�
 
 #### 변경 범위
 
-builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적는다([PR 변경 내용](REVIEW.md#pr-변경-내용), [A109](DECISIONS.md)). 수락한 검토 기록의 `change_context`에서만 만든다.
+builder 33부터 `pull_request.change`가 모델이 본 변경 내용을 적는다([PR 변경 내용](REVIEW.md#pr-변경-내용), [A109](DECISIONS.md)). 단계로 분석한 PR의 값은 [아래](#pull-request를-단계로-분석한-보고서)에 있다. 이전 방식의 검토가 있는 보고서에서는 수락한 검토 기록의 `change_context`에서 만든 값이고 다음과 같다.
 
 - 노드가 diff의 일부를 남기지 못하면(`change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`) 그 코드도 `limitations`에 든다.
   - 지운 줄을 싣지 않은 파일이 있으면 이유마다 `removed_lines_withheld:<이유>`(`file_deleted`·`not_in_snapshot`·`secret_file`·`not_secret_scanned`·`not_source`·`base_secret`·`base_not_scanned`·`repository_settings`·`credential_pattern`·`high_entropy`)가 든다.
@@ -788,7 +796,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 - task별 `result`는 `accepted`, `accepted_incomplete`, `not_planned`, `not_succeeded`, `result_missing`, `result_rejected`, `skipped`다. `accepted_incomplete`는 일부 후보만 판정한 verify, `skipped`는 정책 생략이다.
 
 - `coverage.review_calls`는 검토 기록이 있는 리비전에서 호출마다 역할·모델·OpenCode 버전·지침 id·version·digest·요청 SHA-256·호출 결과를 실제 담당 역할에 한 번씩 싣는다.
-- 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
+- 호출이 추론 effort를 보냈으면 `effort`도 싣고, 보내지 않은 호출과 이 필드가 없는 기록의 호출에는 없다.
 - Markdown·HTML의 호출 줄은 모델 뒤에 `effort`를 보인다.
 - 공급자가 출력 상한에서 멈춘 호출은 선언한 상한을 `output_cap`에 싣고 호출 줄에 "출력 상한 N 소진"을 보인다. 상한을 선언하지 않은 호출은 OpenCode가 보낸 값을 확실히 알 수 없어 둘 다 없다.
 - 그 호출이 있으면 보고서 한계에 `model_output_cap_reached`가 남는다. 검증은 결과가 `model_output_incomplete`인 호출에만 이 필드를 받는다.
@@ -801,13 +809,13 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
   - 검증은 이 필드를 그 네 결과의 호출에만 받는다. 이 필드가 없는 기록과 보고서는 바이트까지 같다.
 - 웹 화면의 호출 목록은 effort를 보이지 않는다.
 - 보고서 검증은 schema와 같은 effort 값만 받는다.
-- 클라이언트가 [답을 고쳐 읽은](REVIEW.md#출력-검사) 호출은 `output_recovered`를 싣는다. 값은 `output_trailing_text_dropped`, `output_closers_repaired`, `output_inner_closer_repaired`, `output_repeated_answer_dropped`, `output_null_members_dropped`다.
+- 클라이언트가 답의 형식을 고쳐 읽은 호출은 `output_recovered`를 싣는다. 값은 `output_trailing_text_dropped`, `output_closers_repaired`, `output_inner_closer_repaired`, `output_repeated_answer_dropped`, `output_null_members_dropped`다.
 - `code_review.recovered_calls`가 그런 수락 호출의 수를 `accepted_calls`와 따로 센다. 그 호출은 `accepted_calls`에도 든다.
 - Markdown 개요 줄이 수를 말하고 한계 `review_output_degraded`가 함께 남는다.
 - 해당 호출이 없으면 두 필드가 없고, 그 입력의 보고서는 바이트까지 같다.
 - 호출 결과가 `accepted`여도 후보의 판정은 `refuted`일 수 있다.
 - 수락한 응답이 실제 실행이나 사람의 확인을 대신하지 않는다.
-- 검토 산출물의 수락 조건과 단계 연결 검사(`review_lineage_mismatch:<task>`)는 [검토](REVIEW.md)에 있다.
+- 단계 연결 검사는 앞 역할의 기록과 맞지 않는 검토 기록을 뺐다(`review_lineage_mismatch:<task>`).
 
 - 생성기 30부터 단계 연결 검사로 제외한 검토 기록(`review_lineage_mismatch:<task>`)도 호출은 남긴다.
 - 그 기록의 호출은 그 task의 `task_key`로 기록에 적힌 결과 그대로 `coverage.review_calls`에 오르고, 직접 읽기 수(`code_review.exploration`), 요청 바이트(`code_review.request_bytes`, 장부의 `request_bytes_sent`)와 장부의 호출 수에 든다.
@@ -1111,7 +1119,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 |---|---|
 | `ai_review_not_performed`, `ai_review_partial` | 필수 AI 검토가 수행·검증되지 않았거나 일부만 검증됐다. |
 | `review_verification_incomplete` | 검증 task가 일부 후보만 판정하고 끝났다. 수락한 판정은 발견에 싣고 나머지 후보는 사유와 함께 미검토로 남겼다. |
-| `review_candidate_omitted`, `interpretation_items_omitted`, `document_items_omitted`, `environment_notes_omitted` | 형식 복구 뒤에도 규칙을 통과하지 못한 모델 출력 항목을 뺐다. 각각 AI 코드 검토·문서·환경 절의 분석 공백으로도 보인다. [출력 오류 분류](REVIEW.md#출력-오류-분류) |
+| `review_candidate_omitted`, `interpretation_items_omitted`, `document_items_omitted`, `environment_notes_omitted` | 형식 복구 뒤에도 규칙을 통과하지 못한 모델 출력 항목을 뺐다. 각각 AI 코드 검토·문서·환경 절의 분석 공백으로도 보인다. |
 | `result_manifest_unavailable`, `result_manifest_rejected:<사유>` | 결과 manifest가 없거나 거부돼 DB task 행만 보여준다. |
 | `required_task_not_succeeded` | 성공하지 않은 필수 task가 있다. AI 검토를 요청하지 않은 실행의 검토 task는 세지 않는다. |
 | `analysis_artifact_missing:<task>`, `artifact_rejected:<task>` | 분석 산출물을 읽지 못했거나 검증에 실패해 그 task 결과를 뺐다. |
@@ -1126,6 +1134,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 | `required_tests_not_performed` | `with-tests`가 요청한 테스트 일부 또는 전체에서 확인된 결과가 없다. |
 | `test_execution_unverified` | 성공으로 접수된 테스트 작업의 명령 종료 코드를 확인하지 못했거나 하위 프로세스 정리를 확인하지 못했다. |
 | `run_cancelled`, `run_failed` | 실행이 취소·실패했다. |
+| `review_records_not_read` | 이전 배포판의 AI 검토로 돌던 실행이라 그 검토의 기록은 읽지 않고 도구 결과만 실었다([이전 방식의 모델 검토](#이전-방식의-모델-검토)). |
 | `review_lineage_mismatch:<task>` | 단계 연결 검사로 그 검토 기록을 쓰지 않았다(호출은 남긴다, [AI 검토 상태](#ai-검토-상태)). |
 | `model_output_cap_reached` | 모델 호출이 선언한 출력 상한에서 멈췄다. 검토 기록의 한계에서 옮긴다([AI 검토 상태](#ai-검토-상태)). |
 | `repository_settings_excluded_files:<n>`, `repository_settings_rules_disabled`, `repository_settings_rejected`, `repository_settings_unavailable` | 저장소 설정 파일이 파일을 제외하거나 규칙을 껐거나, 항목을 거절했거나, PR base의 파일을 읽지 못했다([저장소 설정](#저장소-설정)). |
@@ -1159,7 +1168,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 - **묶음 검사와 창 크기.** 발췌 묶음 검사(`Check`)는 이전 판의 `omitted`, 모르는 이유, 스냅샷에 없는 파일, 자격증명 경로, 창이 있는 인용, 중복을 거절한다.
   - 도구 진단은 표시 줄 주변 최대 9줄을 저장한다.
   - 모델 인용은 인용의 첫 줄부터 끝까지 최대 50줄을 연속해서 저장한다.
-  - 검토 기록 0.7의 인용은 워커가 좁힌 줄 범위(최대 80줄)이므로 대개 인용 전체가 보이고, 더 긴 인용은 앞부분만 보인다([인용](REVIEW.md#인용)).
+  - 검토 기록 0.7의 인용은 워커가 좁힌 줄 범위(최대 80줄)이므로 대개 인용 전체가 보이고, 더 긴 인용은 앞부분만 보인다.
   - JSON 문자열로 인코딩한 크기가 1,800바이트를 넘기기 전의 마지막 완전한 줄에서 멈춘다.
   - 생성기 18은 검증한 문서 인용의 전체 구간이 최대 40줄·2,000바이트에 맞을 때 마지막 인용 줄까지 저장할 수 있다.
   - 이 문서 전용 창은 `source-excerpts` 산출물 `0.3`의 `kind: document` 항목으로 분리한다.
@@ -1192,7 +1201,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 - 바이트가 모자라 들어가지 못한 창은 끝난 것으로 치지 않아 남는 자리가 있는 뒤 단계가 다시 담는다.
 - 끝내 들어가지 못한 발견 인용은 `0.5`의 `omitted`에 남아 보고서에서 `excerpt_bundle_limit`이다(이전 판의 묶음에서는 `excerpt_not_stored`).
 - 단계마다 기록·관찰 문서별 목록에서 하나씩 번갈아 담으므로 인용이 많은 기록 하나가 다른 기록의 자리를 다 쓰지 않는다.
-- 직접 읽기로 받은 줄의 인용도 같은 인용으로 담는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
+- 직접 읽기로 받은 줄의 인용도 같은 인용으로 담는다.
 - 이전 워커는 모델 인용 64개를 기록별로 번갈아 담은 뒤 도구 진단으로 128개를 채웠다.
 
 **원문 없는 인용(생성기 28).** 코드 포함 보고서에서 위치가 있는 발견의 `code`·`document` 근거에 발췌가 없으면 근거의 `excerpt_omitted`가 이유를 적는다.
@@ -1281,7 +1290,6 @@ AI 코드 검토 절은 주요 경로의 근거로 지지하거나 재현한 조
 - 한계: 분석한 코드의 식별자가 우연히 이 보고서의 후보 ID와 같으면 함께 바뀐다.
 - 지문(fp2)은 문장을 쓰지 않으므로 바뀌지 않는다.
 - 모델 요청과 응답 검사, 검토 기록은 그대로다.
-- [생성](../internal/report/review_prose_refs.go)
 
 ### 같은 결함의 검토 결과 합치기
 
@@ -1487,7 +1495,7 @@ Markdown과 HTML의 기본은 요약 보기(`detail=summary`)다. 요약 보기�
 - **지표·비밀정보.** 복잡도와 중복 측정 도구의 상태, 처리 또는 전달 파일 수, 기준과 제외 범위를 읽는다. 복잡도는 함수 수가 기록됐으면 함께 보이고, 높은 값부터 함수 시작 줄을 보여 준다. 중복 쌍이 저장된 줄 범위를 공유하면 한 묶음에 표시하며, 펼치면 각 쌍의 위치를 확인할 수 있다. 상대 위치를 별도 필드에 저장하지 않은 이전 보고서는 원시 기록을 구분해서 제공한다. 코드 미포함 내보내기는 확인된 양쪽 위치와 측정값을 유지한다. 요약에는 높은 측정값이 있는 위치와 묶음부터 표시한다. 비밀정보는 주요 경로 탐지만 표로 보이고 부차 경로 탐지는 규칙별 수로 적는다.
 - **환경·문서.** 부차 경로 아래의 모듈·요구·판정·문서·문서 모듈·지침 겹침은 표에서 빼고 수로 적는다. 판정은 충족·불일치를 한 줄씩, 판단 불가는 도구·이유별로 묶는다. 불일치는 부차 모듈이어도 보인다. 읽지 않은 문서는 상태별로 묶는다.
 - **공백·부록.** 공백은 분석 영역, 종류, 사유별로 묶어 대상과 수를 한 번 표시한다. 해당 검사에서는 실패·미지원 상태를 표시하고 "분석 공백 보기"로 공백에 연결한다. 공백 기록이 없는 이전 보고서는 검사에 저장된 사유를 표시한다. 요약 부록에서 실행·산출물 집계와 작업 식별자를 확인할 수 있다.
-- **부차 경로.** 경로 판단은 [검토 우선순위](REVIEW.md#검토-우선순위)의 기본 부차 경로 규칙(`record.DefaultSecondary`)을 경로에만 적용한다. 생성 파일 표지는 보지 않는다. 장부 행은 builder 8부터는 저장된 `class`를, 그 전에는 같은 경로 규칙을 쓴다.
+- **부차 경로.** 경로 판단은 기본 부차 경로 규칙(`record.DefaultSecondary`)을 경로에만 적용한다. 생성 파일 표지는 보지 않는다. 장부 행은 builder 8부터는 저장된 `class`를, 그 전에는 같은 경로 규칙을 쓴다.
 - **근거.** "코드 보기"와 "문서 보기"에 파일과 줄 범위를 붙인다. 웹과 HTML의 상세 행에서 저장된 발췌를 보고서 안에서 읽는다. GitHub.com·GHES 고정 커밋 링크가 함께 있으면 펼친 곳에서 커밋의 인용 줄도 열 수 있다. 저장된 발췌가 없고 링크가 있으면 고정 커밋의 인용 줄을 새 탭에서 연다. 저장한 발췌가 인용 범위의 일부일 때는 실제 발췌 줄 범위를 표시한다. 종합과 문서 대조 항목에는 내부 범위 표기를 붙이지 않는다.
 - **판단 방식.** 종합의 주요 코드 근거가 있는 발견은 검증 상태에 따라 "코드 검토로 확인" 또는 "실행으로 재현"으로 표시한다. 지지·판단 보류 발견의 기록에 서술형 한계가 있으면 첫 한계를 "판단 범위"로 보여 준다. 지지된 발견은 원래 권고를 "조건 확인 후 조치"로 표시하고, 판단 보류 발견은 기록된 확인 방법을 표시한다. 이전 리비전에도 적용하며 저장된 판정과 집계는 보존한다. 코드에서 확인한 동작은 저장된 강점의 제목과 효과를 함께 보여 주며 해당 구성 요소의 적용 범위가 기록되어 있으면 함께 표시한다. 같은 문구가 반복되면 한 번만 표시한다. 확인할 조건이 함께 있어도 제목과 효과를 먼저 읽을 수 있다.
 - **용어 풀이.** 웹과 HTML의 종합에서 선택한 판단·이유·확인 방법에 실제 나온 기술 용어와 인용 위치만 접힌 "용어 풀이"에 표시한다. HTTP 상태 코드 설명은 응답·코드 문맥에서만 제공한다. 두 화면은 같은 로컬 용어 목록을 쓰며, 코드 미포함 HTML에서는 생략한 문장을 용어 선택에 쓰지 않는다. 판단 근거가 부족할 때는 AI 검토 상태와 번역할 수 있는 기록 사유를 이용해 설명한다.
@@ -1913,7 +1921,7 @@ go vet 문서에는 규칙 팩이 없어 builder 4 decoder가 `codeye-go-vet-def
 
 ### 프로젝트 목록과 단계 표시
 
-목록은 구분선으로 나눈 행이다. 각 프로젝트 행은 이름(없으면 소스 요약), 소스 요약, 대표 실행 상태, 실제 진행 중인 단계 이름, "최근 보고서" 링크를 보여준다. 상태는 모두 같은 왼쪽 선에 기호와 글자로 놓인다. 대표 실행 선택과 단계 상태 계산은 서버가 하며([API](API.md)), 목록과 실행 상세는 같은 서버 집계를 읽는다.
+목록은 구분선으로 나눈 행이다. 각 프로젝트 행은 이름(없으면 소스 요약), 소스 요약, 대표 실행 상태, 실제 진행 중인 단계 이름, "최근 보고서" 링크를 보여준다. 상태는 모두 같은 왼쪽 선에 기호와 글자로 놓인다. 대표 실행 선택과 단계 상태 계산은 서버가 하며([API](API.md)), 목록과 실행 상세는 같은 서버 집계를 읽는다. 실행은 [열세 단계](REQUIREMENTS.md#분석-단계)의 이름으로 보이고, 이전 방식으로 분석한 실행은 다음 이름으로 보인다.
 
 | 화면 단계 | 볼 수 있는 일 |
 |---|---|

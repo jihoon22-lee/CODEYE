@@ -288,12 +288,6 @@
   - `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다.
   - 노드는 controller가 claim 응답의 job에 `limit_stops: true`를 실을 때만 이 필드를 쓴다.
   - 이 필드가 없는 manifest는 이전과 같이 읽는다.
-- 검토 기록(`application/vnd.codeye.review+json`, 스키마 0.10)의 세션·다시 확인 호출은 공급자가 출력 상한에서 멈춘 메시지를 결과 `model_step_output_cap`과 선언한 상한 `output_cap`으로 적는다([결정 A196](DECISIONS.md)).
-  - 다시 확인 실행은 그런 메시지 뒤 셋째 시도를 할 수 있어 호출이 36개까지다.
-  - 보고서의 `coverage.review_calls[].output_cap`도 이 결과에서 허용된다.
-  - 노드는 controller가 작업에 `session_cap_stops: true`를 실을 때만 이렇게 쓴다.
-  - 표지가 없으면 그 메시지를 `model_output_incomplete`로 적고 셋째 시도를 하지 않는다.
-  - 빈 상한 단계 뒤 보통으로 끝난 메시지는 표지와 상관없이 받은 호출(`accepted`, `output_cap` 없음)이고 기록의 제한에 `model_output_cap_reached`가 붙는다.
 - Go 분석기 task(go vet·Staticcheck·errcheck)는 결과 manifest에 선택 필드 `tasks[].build_cache`(`scope` `attempt`·`project`, `state` `cold`·`warm`, `bytes_before` 0 이상, 선택 `reason`, 선택 `discarded`)를 담는다.
   - attempt에서 한 번 정하므로 같은 attempt의 Go task는 같은 값이다(`discarded`는 실패한 task에만).
   - `warm`은 쓰지 않은 항목을 정리한 뒤에도 앞 attempt가 남긴 캐시 항목이 하나 이상 있었다는 뜻이고 도구가 그 항목을 읽었는지는 말하지 않는다.
@@ -609,7 +603,7 @@
 retry: 3000
 
 id: 22
-data: {"run_id":"…","sequence":22,"version":14,"type":"task.created","at":"…","task_id":"…","key":"review.investigate","required":true,"stage":"code_review","weight":3}
+data: {"run_id":"…","sequence":22,"version":14,"type":"task.created","at":"…","task_id":"…","key":"stage.code_review","required":true,"stage":"code_review","weight":20}
 
 event: run.view
 data: {…GET /runs/{id}와 같은 문서…}
@@ -766,7 +760,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `code_review.static_recheck`, `findings[].recheck.investigation_cut`, 관찰의 `reference` `recheck_refuted`·`recheck_inconclusive` | 생성기 41부터. 직접 경로가 정적 분석 행을 다시 확인한 실행만 `static_recheck`(다시 확인할 수 있던 행, 모델에 보내지 않아 그대로 둔 행, slot, 결과별 수, 실행 수)를 싣는다. 다시 확인한 행의 도구 발견은 `recheck`를 싣고(`sessions`는 빈 목록), 반박되거나 확인되지 않은 행의 기본 목록 관찰은 그 이유로 참고가 된다. 도구의 진단은 그대로다. `investigation_cut`은 답하기가 도구 호출 한도에서 끝난 실행이 있을 때만 있다. [정적 분석 결과 다시 확인](REPORT.md#정적-분석-결과-다시-확인) |
 | `findings[].reference` (`recheck_not_done`) | 생성기 42부터 다시 확인 결과가 `not_rechecked`·`not_run`인 직접 검토 발견은 기본 목록에 남고 `reference`가 없다(시험·예제 코드는 `test_or_example_code`). `recheck_not_done`은 생성기 40·41의 리비전에만 있다. [직접 검토](REPORT.md#직접-검토) |
 | `code_review.subject` | 생성기 24부터. 검토 범위에 배포 코드가 없을 때만 `non_shipped`(예제만 있는 저장소, 시험만 바꾼 PR). 그 코드가 검토 대상이라 어떤 후보도 검증에서 빠지지 않는다. |
-| `code_review.candidates_not_shipped` | 생성기 24부터. 인용한 코드·시험 근거가 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 있어 검증하지 않은 조사 후보의 수(1 이상일 때만 있다). 그 후보는 검증 상태 `unreviewed`와 한계 `candidate_not_shipped`를 가진 발견으로 `findings`에 남으며 요약의 `pending_candidates`와 `priorities`에는 들지 않는다. [모델 검토](REVIEW.md#검토-대상은-배포-코드다) |
+| `code_review.candidates_not_shipped` | 생성기 24부터. 인용한 코드·시험 근거가 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 있어 검증하지 않은 조사 후보의 수(1 이상일 때만 있다). 그 후보는 검증 상태 `unreviewed`와 한계 `candidate_not_shipped`를 가진 발견으로 `findings`에 남으며 요약의 `pending_candidates`와 `priorities`에는 들지 않는다. |
 | `code_review.lead_followups` | 생성기 26부터 단서 후속 조사가 계획된 실행의 단서·후속 조사 수: `leads_asked`, `leads_resolved`, `leads_unresolved`(이유별), `tasks_planned`, `tasks_run`(호출이 있는 task), `tasks_accepted`, `tasks_not_run`(이유별), `calls`, `new_excerpts`, `new_lines`(파일마다 한 번 센 새 줄), `dispositions`(`kept`·`refined`·`contested`·`added`별). 모두 기록, task 행, 호출 기록에서 센 값이다. [단서 후속 조사](REPORT.md#단서-후속-조사) |
 | `findings[].lead_refinement` | 생성기 26부터. 단서 후속 조사가 고친 조사 후보의 발견에만 있다: `task_key`(`review.leads`·`review.leads.sNNN`), `candidate_id`(고치기 전 조사 후보), `lead`(고친 근거가 된 단서), `original_title`(원래 후보의 제목, 코드 미포함 응답은 생략 문구). [단서 후속 조사](REPORT.md#단서-후속-조사) |
 | `findings[].merged_findings` | 생성기 32부터. 다른 검토 범위가 같은 결함을 적어 이 조사 발견에 합친 발견(ID 순)이다. 필드는 표 아래 |
@@ -796,7 +790,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 **문서와 구현 대조.** 기존 미확인 계약의 판정이 바뀌면 비교에 `followup: true`와 새 근거를 싣는다.
 
 - 결론을 유지하며 추가로 읽은 구현은 `additional_observation`에 둔다.
-- `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다([연결된 근거 예시](../examples/review/investigate-workflow-reading.json)).
+- `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다.
 - 테스트 실행 여부는 `coverage.test_status`에서 확인한다.
 - 조사 범위를 벗어나 생략한 항목은 `gaps[]`의 `document_scope_items_omitted`에 기록한다.
 - 형식 복구 뒤에도 검사를 통과하지 못해 뺀 대조는 `gaps[]`의 `contract_comparison_omitted`에 기록하고 그 계약은 미확인으로 둔다.
@@ -1018,12 +1012,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 **`GET /admin/opencode`.** [모델 설정](REVIEW.md#모델-설정)
 
 - 인증 파일 내용은 전달하지 않는다.
-- **설정 파일의 effort와 역할.** 있으면 `effort`와 `roles`(역할별 `effort`·`model`·`output_tokens`·`timeout_seconds`, 세션 역할 `session`·`recheck`은 `effort`·`output_tokens`만)를 읽기 전용으로 싣는다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
-- **직접 읽기.** 켰으면 `explore`, 예산을 정했으면 `explore_budget`, 역할별 직접 읽기는 `roles.<역할>.explore`로 싣는다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
-- **비교 후보 스위치.** 켰으면 그 이름의 정렬된 목록을 `review_options`로 싣는다([조사 분리와 보충 후보](REVIEW.md#조사-분리와-보충-후보)).
-- **검토 경로.** `agent.model.review_path`가 `excerpt`나 `direct`면 `review_path`로 싣는다. 기본인 `auto`면(키가 없을 때도) 생략한다. 읽기 전용이다([검토 경로](REVIEW.md#검토-경로)).
-- **정적 분석 결과 다시 확인.** `agent.model.recheck_static_off`가 켜져 있으면 `recheck_static_off: true`를 싣는다. 기본(켬)이면 생략한다. 읽기 전용이다([정적 분석 결과 다시 확인](REVIEW.md#정적-분석-결과-다시-확인)).
-- **설정 오류.** 설정이 규칙을 어기면(다른 provider의 역할 모델 등) `reason: model_settings_invalid`와 어긴 설정·규칙을 적은 `settings_error`를 싣는다. 모델 이름이 형식에 맞지 않으면 `reason: model_name_invalid`다.
+- 설정 파일에 `agent.model.effort`가 있으면 `effort`를 읽기 전용으로 싣는다.
+- 모델 이름이 형식에 맞지 않으면 `reason: model_name_invalid`다.
 - **등록 모델 `models`.** 선택한 OpenCode 설정 파일이 등록한 모델이다. 항목은 `{id, name, provider, default}`이고 `PROVIDER/MODEL`, 모델과 공급자의 표시 이름, 파일 자체의 기본 모델인지를 뜻한다.
   - 이름만 싣는다. 키·주소·머리글·파일 내용은 싣지 않는다.
   - 1.x의 `provider`와 2.x의 `providers`를 모두 읽고, 쓸 수 없는 항목은 뺀다.
@@ -1041,11 +1031,11 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 경로는 절대 경로 또는 서비스 계정의 `~/`로 입력한다. 빈 값은 설치 기본값을 쓴다.
 - 저장은 모델을 호출하지 않으며 새 분석부터 적용된다.
-- 설정 파일의 effort, 역할별 설정, 탐색 설정은 바꾸지 않고 그대로 둔다.
+- 설정 파일의 effort와 제한시간은 바꾸지 않고 그대로 둔다.
 - 등록 모델이 있고 기본 모델이 없는 설정 파일은 `model`이 비어 있어도 저장한다. 응답은 `configured: false`, `reason: model_not_configured`이고 `models`로 고를 수 있다.
 - 모델 이름이 형식에 맞지 않으면 422 `VALIDATION_FAILED`에 `details.reason: model_name_invalid`다.
 - `opencode_login`(`managed`·`store`·`home`)과 `opencode_data_dir`(절대 경로, `store`만)은 선택이다. 빠지면 저장된 값을 유지한다.
-- 다음은 422 `VALIDATION_FAILED`다. 모르는 모드, 인증 파일·relay와의 조합, `store`가 아닌 모드의 데이터 디렉터리, 상대 경로.
+- 다음은 422 `VALIDATION_FAILED`다. 모르는 모드, 인증 파일과의 조합, `store`가 아닌 모드의 데이터 디렉터리, 상대 경로.
 - 응답과 GET은 두 필드를 항상 싣는다(기본 `managed`, `""`). 데이터 디렉터리를 쓸 수 없으면 `reason: opencode_data_dir_unavailable`이다.
 
 **`GET /admin/opencode/detected`.** 관리자만 부르고 읽기만 하며 감사 기록이 없다([A134](DECISIONS.md)).

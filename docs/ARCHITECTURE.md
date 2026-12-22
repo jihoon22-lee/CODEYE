@@ -1,6 +1,6 @@
 # 아키텍처
 
-관리 서버는 사용자·프로젝트 권한과 작업 큐를 관리한다. 노드 에이전트는 워커를 실행하고, 워커는 플랫폼 계정으로 확보한 소스에서 분석 결과를 만든다. 실행 정책은 [실행](EXECUTION.md), 분석기와 모델의 입력은 [분석기](ANALYZERS.md)와 [AI 코드 검토](REVIEW.md)에 있다.
+관리 서버는 사용자·프로젝트 권한과 작업 큐를 관리한다. 노드 에이전트는 워커를 실행하고, 워커는 플랫폼 계정으로 확보한 소스에서 분석 결과를 만든다. 실행 정책은 [실행](EXECUTION.md), 분석기와 모델의 입력은 [분석기](ANALYZERS.md)와 [모델 연결](REVIEW.md)에 있다.
 
 **차례**: [배치](#배치) · [기술 선택](#기술-선택) · [구성 요소와 코드 위치](#구성-요소와-코드-위치) · [불변조건](#불변조건) · [데이터 흐름](#데이터-흐름) · [분석 파이프라인](#분석-파이프라인) · [상태 전이](#상태-전이) · [소스 확보와 스냅샷](#소스-확보와-스냅샷) · [모듈·환경·문서 탐색](#모듈환경문서-탐색) · [의존성 준비](#의존성-준비) · [진행 단계 판정](#진행-단계-판정) · [데이터 모델](#데이터-모델)
 
@@ -40,7 +40,7 @@ flowchart TD
 | 상태·작업 큐 | PostgreSQL | 트랜잭션과 영속성을 하나로 둔다. 개인 PC에도 DB 설치가 필요하다. |
 | 대형 산출물 | 로컬 파일시스템의 내용 주소 저장소 | 소스·대형 로그를 DB에 넣지 않는다. object store 어댑터는 없다. |
 | UI 갱신 | SSE와 polling 대체 | 재접속·재시작 뒤 같은 상태로 복원한다([API](API.md)). |
-| 모델 | 관리되는 OpenCode 경로 | 승인된 모델 경로만 쓴다([검토](REVIEW.md)). |
+| 모델 | 관리되는 OpenCode 경로 | 승인된 모델 경로만 쓴다([모델 연결](REVIEW.md)). |
 | 실행 | Native 실행기 | 컨테이너 없이 동작한다. 보안 격리는 OS 능력에 달려 있다([실행](EXECUTION.md)). |
 
 SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 필수로 두지 않는다. 임베딩 없이 파일 목록·발췌·관련 코드 확장으로 문맥을 만든다. 설치를 단순화해도 DB와 언어 런타임이 필요 없다고 주장하지 않는다.
@@ -60,7 +60,9 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | 실행기 | argv·환경·시간·출력·프로세스 종료 | [worker/executor](../internal/worker/executor) |
 | 탐색 | 모듈·환경·문서 사실 | [worker/discovery](../internal/worker/discovery) |
 | 분석기 어댑터 | probe, plan, 실행, parse, 정규화 | [worker/analysis](../internal/worker/analysis) |
-| 검토 엔진 | 문맥·지침 팩·탐색·반증 | [worker/review](../internal/worker/review), [worker/opencode](../internal/worker/opencode) |
+| 분석 단계 | 단계의 순서·기록 양식·대화·명령 도구 | [worker/stages](../internal/worker/stages), [guide](../internal/guide), [checklist](../internal/checklist) |
+| 모델 연결 | OpenCode 세션과 도구 서버, 소스 읽기 도구, 모델 입력의 비밀값 선별 | [worker/opencode](../internal/worker/opencode), [worker/explore](../internal/worker/explore), [worker/sourceview](../internal/worker/sourceview) |
+| 이전 모델 검토의 기록 | 이전 보고서를 여는 형식과 규칙 | [worker/review/record](../internal/worker/review/record) |
 | 기존 테스트 | 테스트 진입점·실행·구조화 케이스·소스 위치 | [worker/testexec](../internal/worker/testexec) |
 | 진행 단계 | 저장 기록에서 단계 상태 계산 | [progress](../internal/progress) |
 | 발견 비교·사람의 판정 | fingerprint, run 비교, 판정 | [history](../internal/history) |
@@ -73,7 +75,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 2. run은 프로젝트 설정 revision과 소스 snapshot을 참조한다. 소스 확보 전 snapshot은 null이다.
 3. 한 attempt는 한 노드에 고정한다. 한 run의 task를 여러 노드에 나누지 않는다. 서로 다른 run은 병렬로 분산한다.
 4. 워커 내부의 병렬 도구도 attempt 자원 예산을 따른다.
-   - 한 attempt 안의 모델 요청은 검토 쌍의 병렬도 `review_parallel`까지 함께 실행한다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)).
+   - 한 attempt 안의 모델 대화는 하나씩 연다([단계 하나의 순서](EXECUTION.md#단계-하나의-순서)).
    - 읽기 전용 분석기는 attempt의 분석기 슬롯 `analyzer_slots`까지 함께 실행하고, 쓰는 작업은 계획 위치에서 혼자 실행한다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)).
    - 노드·endpoint 전체에 걸친 모델 semaphore는 설계 계약(미구현)이다.
 5. 최소 워커가 0이어도 관리 서버·에이전트는 살아 있고, 새 요청이 오면 워커를 다시 만든다.
@@ -102,14 +104,14 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | plan | task 목록(key·필수 여부·단계·가중치) | 미지원 검사는 사유를 기록 | 구현(DAG 필드는 일부) |
 | discover | 모듈 지도·환경 사실·문서 맥락 | 문서 없음은 정상, 읽지 못한 범위 표시 | 구현 |
 | prepare | 실행 사본·런타임·도구 manifest, 모듈별 의존성 기록 | 의존성 준비 실패는 그 task만 끝내고 분석 계속 | Go·Rust·JS/TS·Python·Java(Maven) 의존성 받기 구현, C/C++는 CMake configure로 compile DB만 만든다(저장소 코드 실행 허가 필요). C/C++ 의존성 받기와 빌드는 설계 계약(미구현) |
-| analyze | 도구 observation, 맥락 중심 가설 | task별 제한시간과 부분 실패 | 구현 |
-| verify | 지지·기각·보류와 반대 근거 | 예산 종료 시 미검토 유지 | 구현 |
+| analyze | 도구 observation, 단계 기록 | task별 제한시간과 부분 실패 | 구현 |
+| recheck | 확인된 문제와 확인 못 한 문제, 근거 | 다루지 못한 문제는 이유와 함께 `unconfirmed` | 구현 |
 | test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | 구현. 저장소 코드 실행 허가와 Linux 전용 loopback 필요 |
 | finalize | 결과 manifest, 산출물 확정, 프로세스 정리 확인 | 정리 미확인은 `recovery_required` | 구현 |
 | synthesize | 발견 집계와 범위·한계 | 검증한 근거를 사용 | 구현 |
 | report | 구조화 보고서와 JSON·Markdown·HTML·SARIF 내보내기, 발견의 수정 요청문·이슈 본문 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
 
-분석은 계획을 확정한 뒤 작업을 [열세 단계](EXECUTION.md#분석-단계-실행)의 순서로 실행한다. 플랫폼이 하는 작업은 탐색(`env.discover`·`docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, 기존 테스트(`test.*`)다. 모델이 하는 일은 단계마다 `stage.*` 작업 하나다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+분석은 계획을 확정한 뒤 작업을 [열세 단계](EXECUTION.md#분석-단계-실행)의 순서로 실행한다. 플랫폼이 하는 작업은 탐색(`env.discover`·`docs.discover`), 선택한 의존성 준비(`deps.*`), 분석기 팩, 기존 테스트(`test.*`)다. 모델이 하는 일은 단계마다 `stage.*` 작업 하나다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [모델 연결](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### task 계획 계약
 
@@ -123,8 +125,8 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 
 ### 독립 탐색과 도구 해석
 
-- 맥락 중심 검토에는 진단 목록을 보기 전의 예산을 보장한다. 진단 중심 검토는 발생 조건·영향을 확장한다. 이후 verify가 두 경로를 교차 검토한다.
-- 역할 분리는 같은 모델의 판단을 통계적으로 독립되게 만드는 장치가 아니다.
+- 정적 분석 단계는 도구 결과를 판단하고, 코드 검토 단계는 점검 목록으로 코드를 읽는다. 문제 재확인 단계는 앞 대화를 받지 않은 새 대화로 문제마다 다시 확인한다.
+- 대화를 나누는 것은 같은 모델의 판단을 통계적으로 독립되게 만드는 장치가 아니다.
 - LLM이 추가 검사를 제안하면 등록된 도구·예산·실행 권한 안에서만 task로 바꾼다. 자유 shell 명령을 관리 서버에서 실행하지 않는다. 수행할 수 없는 제안은 사유와 함께 남긴다. 제안을 task로 바꾸는 경로는 설계 계약(미구현)이다.
 
 ### 실패와 재시도 정책
@@ -133,8 +135,8 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 |---|---|
 | finding을 뜻하는 종료 코드 | 어댑터의 코드 매핑에 따라 succeeded와 observations |
 | parser 오류 | raw 보존, `output_unparsed`, 0건 주장 금지 |
-| 모델 timeout·429 | 그 검토 task가 `timed_out`(`model_timeout`)·`failed`(`model_rate_limited`)로 끝나고 CODEYE가 다시 보내지 않는다. 보고서는 partial([실패와 task 결과](REVIEW.md#실패와-task-결과)) |
-| 잘못된 JSON·증거 참조 | 형식 복구 요청 후에도 틀리면 격리([검토](REVIEW.md)) |
+| 모델 timeout·429 | 그 대화가 끝나고 그때까지의 기록은 남는다. 단계는 이유와 함께 `partial`이나 `not_done`이 된다([실패와 task 결과](REVIEW.md#실패와-task-결과)) |
+| 양식에 맞지 않는 기록·근거 | 넣지 않고 틀린 필드와 고칠 것을 모델에 답한다([기록 도구](EXECUTION.md#기록-도구)) |
 | 노드 lease 만료 | fenced, recovery_required. 부작용 가능한 작업은 종료 확인 전 재시도 금지 |
 | Git 댓글 실패 | 보고서를 유지하고 전송 정책에 따라 댓글 큐에서 재시도 |
 | 원본과 workspace 불일치 | 변경 파일과 이유 기록, 오래된 근거 invalid |
@@ -372,7 +374,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 ### 탐색 task
 
 - 계획 맨 앞에 `env.discover`(단계 `environment`)와 `docs.discover`(단계 `documents`)를 둔다. 둘 다 필수다.
-- 탐색이 실패하면 사유와 함께 `failed`로 남고, 정적 분석과 코드 검토 task는 계속 실행한다.
+- 탐색이 실패하면 사유와 함께 `failed`로 남고, 정적 분석과 뒤 단계의 task는 계속 실행한다.
 - 시험용 fixture handler에는 탐색을 붙이지 않는다.
 - 탐색 task의 실패 사유: `scope_unsupported`, `snapshot_integrity_failed`, `environment_probe_incomplete`, `discovery_artifact_failed`, `snapshot_unavailable`, `cancelled`.
 
@@ -432,7 +434,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 - 대상: README, CONTRIBUTING, 설계 문서, 경로별 `AGENTS.md` 등. 분류는 `readme`, `agent_instructions`, `design`, `contributing`, `other`다.
 - 상태: `selected`, `budget_exceeded`, `excluded`, `unreadable`. 사유 코드는 `document_too_large`, `read_budget_exhausted`, `out_of_scope`, `credential_like_content`, `not_utf8`, `contains_nul`, `lfs_object_not_acquired`, `not_a_regular_file`과 manifest 제외 사유다.
-- 스냅샷을 로컬에서 읽는 기본 예산은 문서당 512 KiB, 합계 4 MiB, 최대 1,000개이며 산출물의 `budget`에 기록한다. 별도 예산이 지정되면 해당 값을 적용한다. 예산 초과는 `document_limit_exceeded`·`document_budget_exceeded`, 범위 밖 문서는 `documents_out_of_scope` limitation으로 남긴다. 모델에 보낼 발췌는 [별도 한도](REVIEW.md#문서-발췌documents)를 적용한다.
+- 스냅샷을 로컬에서 읽는 기본 예산은 문서당 512 KiB, 합계 4 MiB, 최대 1,000개이며 산출물의 `budget`에 기록한다. 별도 예산이 지정되면 해당 값을 적용한다. 예산 초과는 `document_limit_exceeded`·`document_budget_exceeded`, 범위 밖 문서는 `documents_out_of_scope` limitation으로 남긴다.
 - 안내 문서는 시작·사용·구성·동작·참조 가이드와 의미 있는 경로의 `index.md`·`+page.md`도 포함한다. 발견한 문서가 상한 안에 들면 에이전트 지침, README, CONTRIBUTING, 설계, 기타 순으로 읽는다. 같은 분류 안에서는 얕은 경로가 먼저다.
 - 설계·안내 문서가 읽기 예산을 두고 경쟁하면 대표 README와 제품 안내가 있을 때의 루트 `AGENTS.md`, 경로에서 식별한 제품 요구사항, README에서 연결한 안내와 제품 가이드를 먼저 읽는다. 루트 README가 없고 가장 얕은 README 디렉터리가 하나면 그 디렉터리의 README를 대표로 쓴다. 일반 모듈 README와 지역 지침도 후보로 유지하고 운영·기여 문서와 기본본이 있는 번역은 뒤로 둔다. 검증된 Markdown README의 로컬 링크는 스냅샷의 범위 안 후보에서 찾는다. 읽기 순위와 별개로 목록은 같은 상한에서 경로순이며 문서 상태와 실제 읽은 바이트를 기록한다.
 - `applies_to`는 문서가 설명하는 기본 범위다. `docs/`·`doc/` 아래의 설계·요구사항·안내 문서는 그 문서 트리를 담은 프로젝트 또는 모듈 디렉터리에 적용한다. README와 AGENTS 등 지역 안내·지침 파일은 실제 디렉터리에 적용한다. 이전 산출물에 저장된 실제 문서 디렉터리는 그대로 읽는다. 모듈마다 문서를 자기 문서 `own`, 상속 문서 `inherited`, 없음 `none`으로 구분한다. `other` 분류는 목록에만 남기고 모듈 연결과 겹침 묶음에는 넣지 않는다.
@@ -447,7 +449,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 안내 문서 겹침
 
-같은 경로에 적용되는 문서가 여럿이면 문서의 적용 디렉터리마다 `overlapping_guidance`로 묶는다. 의미 충돌 판정은 문서 검토 역할의 몫이다. 모델을 실행하지 않으면 `not_assessed_without_model`로 남고 `semantic_conflicts_not_assessed` limitation이 붙는다.
+같은 경로에 적용되는 문서가 여럿이면 문서의 적용 디렉터리마다 `overlapping_guidance`로 묶는다. 이 작업은 의미 충돌을 판정하지 않으므로 `not_assessed_without_model`과 `semantic_conflicts_not_assessed` limitation을 남긴다. 문서의 내용은 문서 분석 단계의 모델이 읽는다.
 
 ## 의존성 준비
 
@@ -462,7 +464,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 - 프로젝트 선택 `fetch_dependencies`(기본 켜짐, 웹 "고급"의 "의존성 받기")와 노드 운영자 스위치(`--dependency-fetch`)가 둘 다 켜져야 계획한다. `codeye up`이 띄운 에이전트는 스위치를 켠다. 따로 띄운 노드는 기본 꺼짐이다. 저장된 선택에 필드가 없으면 켜짐으로 읽고, 꺼짐일 때만 저장한다.
 - 꺼져 있으면 `deps.*` task를 하나도 계획하지 않는다. 계획·보고서는 선택이 없던 때와 같다.
-- `deps.Wrap`은 탐색 wrapper 안, 검토 wrapper 밖에 놓인다. 검토 역할은 정적 handler의 계획만 보므로 `deps.*` task를 보지 않는다.
+- `deps.Wrap`은 탐색 wrapper 안에 놓인다.
 - task key는 `deps.<ecosystem>`과 `deps.<ecosystem>.mNN`이다. 접미사는 그 생태계 분석기의 모듈 key 접미사와 같다(Go는 go vet, Rust는 cargo check, Python은 mypy·pyright의 모듈 계획을 그대로 쓴다. JS/TS는 lockfile이 있는 설치 루트마다 하나이고 tsc·type-aware ESLint가 같은 계획으로 기록을 찾는다. Java는 SpotBugs의 모듈 가운데 `pom.xml`이 있는 것이다). 그래서 받는 작업 디렉터리와 분석기 작업 디렉터리가 같다.
 - task는 단계 `environment`, `required=false`, 가중치 없음이다. 계획 입력은 manifest뿐이다.
 - 분석기 팩 이름 `deps`는 예약돼 있고, 내부 handler가 `deps.` key를 계획하면 계획 전체를 거부한다.
@@ -473,7 +475,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 - 받은 의존성은 노드 캐시(`--dependency-cache-dir`, 기본 에이전트 `<state-dir>/cache/deps`, `codeye up`은 `state_dir/cache/deps`)에 둔다. `codeye up`의 위치는 에이전트 디렉터리 밖이라 에이전트가 다시 등록돼도 남는다. 생태계별 하위 디렉터리를 run과 attempt가 공유한다. attempt별 파일(사본 manifest, 실행 로그, 기록)은 `<scratch>/deps/<key>/` 아래에 있고 attempt scratch와 함께 지워진다.
 - 레지스트리는 argv·환경변수로 정한다. executor는 네트워크를 막거나 허용 목록으로 제한하지 않는다. 받는 도구가 다른 주소로 접속하지 않는다는 것은 도구 설정에 기대며 플랫폼이 강제하지 않는다.
 - 저장소 코드(빌드 스크립트·lifecycle script)를 실행하지 않는다. 그런 실행은 별도 선택 `run_build_scripts`의 몫이다([분석기](ANALYZERS.md#저장소-코드-실행-허가)). `deps.rust`는 cargo가 저장소 Cargo 설정을 읽고, 받은 crate를 쓰는 cargo check·clippy가 build script를 실행하므로 그 허가가 있을 때만 받는다. JS/TS 설치는 lifecycle script를 끄고 실행하므로 허가와 무관하다.
-- 느리거나 실패하는 레지스트리는 그 task만 끝낸다. 분석기와 검토는 계속 실행하고 부족한 입력은 보고서 공백으로 남는다.
+- 느리거나 실패하는 레지스트리는 그 task만 끝낸다. 분석기와 뒤 단계는 계속 실행하고 부족한 입력은 보고서 공백으로 남는다.
 
 ### 예산
 
@@ -538,15 +540,14 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 - 시작·종료 시각은 서버가 task 전이를 수용한 DB 시각(`tasks.started_at`, `tasks.finished_at`)이다. 워커 시계를 쓰지 않는다.
 - 같은 표시 단계를 여러 task가 공유할 수 있다. 단계는 logical task(`tasks`)의 현재 상태로 계산한다. 계획 확정, snapshot 고정, finalizing, 보고서 게시, 완료·게시 거부 사유는 현재 attempt의 기록만 쓴다. 현재 attempt는 epoch가 run의 `lease_epoch`인 attempt다. 이전 attempt의 결과는 그 attempt의 이력(`task_executions`, 이벤트)에 속한다.
 
-task key와 단계의 대응:
+task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 task다.
 
 | task | 단계 |
 |---|---|
 | `env.discover`, `review.environment` | `environment` |
 | `docs.discover`, `review.documents` | `documents` |
 | 분석기 task(go vet 등) | `static_analysis` |
-| `review.investigate`, `review.interpret`, `review.leads`([단서 후속 조사](REVIEW.md#단서-후속-조사)), `review.verify` | `code_review` |
-| `review.scope`, `review.investigate.sNNN`, `review.leads.sNNN`, `review.verify.sNNN`(모듈 단위 slice, [검토](REVIEW.md#모듈-단위-검토-분할)), `review.contract` | `code_review` |
+| 그 밖의 `review.*` | `code_review` |
 | `test.*` | `test` |
 | 복잡도·중복·의존 그래프를 재는 분석기 task(`stages` 프로필) | `structure` |
 | `stage.<단계>`(`stages` 프로필, [분석 단계 실행](EXECUTION.md#분석-단계-실행)) | 그 단계 |
@@ -577,7 +578,7 @@ task key와 단계의 대응:
 
 ### 검토 대상이 없는 역할
 
-새 task 상태를 추가하지 않는다. `skipped_policy`와 통제된 사유 코드를 함께 쓴다. 사유 코드는 task의 `reason`에 저장하고 화면은 코드별 문구로 표시한다.
+이전 방식의 분석(`review.*` task)은 할 일이 없는 역할을 `skipped_policy`와 통제된 사유 코드로 남겼다. 저장된 실행의 단계 상태는 이 표로 계산한다. 화면은 코드별 문구로 표시한다.
 
 | 사유 코드 | 의미 | AI 코드 검토 성공으로 셈 | 단계를 낮춤 |
 |---|---|---|---|
@@ -591,16 +592,11 @@ task key와 단계의 대응:
 | `no_leads_resolved` | 조사가 남긴 단서를 스냅샷에서 하나도 찾지 못해 단서 후속 조사 생략(단서마다 이유가 기록과 보고서의 수에 남는다) | 아니오 | 아니오 |
 | `leads_not_admitted` | 남은 호출 상한이 뒤 작업 전부의 최대 호출을 남기지 못해 단서 후속 조사 생략. 읽을 단서가 있었으므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다 | 아니오 | 아니오 |
 | `leads_slot_not_run` | 후속 조사가 이을 slot 조사가 호출 상한으로 실행되지 않아 단서 후속 조사 생략 | 아니오 | 아니오 |
-| `leads_replaced_by_exploration` | 조사가 [모델 직접 읽기](REVIEW.md#모델-직접-읽기)로 코드를 직접 읽어 단서를 받지 않았으므로 단서 후속 조사 생략 | 아니오 | 아니오 |
+| `leads_replaced_by_exploration` | 조사가 [모델 직접 읽기](REPORT.md#모델-직접-읽기)로 코드를 직접 읽어 단서를 받지 않았으므로 단서 후속 조사 생략 | 아니오 | 아니오 |
 
-필수 여부는 계획 때 정한다. 역할별 필수 규칙은 [검토](REVIEW.md)에 있다.
-
-- 단서 후속 조사는 실행이 필요로 하지 않았거나 감당할 수 없던 선택 읽기다. 단서를 받지 않았거나 남기지 않았거나 찾지 못했거나, 상한이 입장을 허락하지 않았거나 slot이 실행되지 않은 것만으로 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`).
-- 이 가운데 상한이 거절한 후속 조사(`leads_not_admitted`)만은 찾은 단서가 있어 읽을 것이 있었으므로 "입력이 없음"(`domain.NothingToReview`)이 아니고, 보고서 요약의 성공하지 않은 작업 목록에 사유와 함께 실린다. 단서 후속 조사의 나머지 다섯 사유 `leads_not_offered`·`no_leads`·`no_leads_resolved`·`leads_slot_not_run`·`leads_replaced_by_exploration`은 입력이 없던 역할처럼 그 목록에서 빠진다.
-- 모델이 표준 라이브러리나 외부 모듈을 가리킨 단서는 흔히 찾지 못하고 후속 조사는 상한에서 가장 먼저 빠지므로, 이를 낮춤으로 세면 빠짐없이 끝난 검토 단계가 `partial`로 보인다.
-- 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 남긴다. slice는 판정 필수가 아니므로 run 상태에는 영향이 없다.
-
-모듈 단위 slice는 한 attempt 안에서 호출 상한을 나눠 쓴다. 계수는 attempt scratch의 파일 하나다. 함께 실행하는 검토 쌍은 이 파일과 attempt 안의 결정 규칙을 공유한다. 이 규칙은 계획 순서에서 앞선 쌍의 호출만 세고, 앞 쌍이 결과를 바꿀 수 있는 동안 기다린다. 그래서 판단은 차례로 실행할 때와 같다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). 전역·프로세스 간 상태가 없으므로 다중 노드 확장에 영향이 없다.
+- 단서 후속 조사(`review.leads*`)의 사유는 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`).
+- 그 가운데 상한이 거절한 `leads_not_admitted`만 보고서 요약의 성공하지 않은 작업 목록에 실린다. 읽을 단서가 있었기 때문이다. 나머지 사유는 입력이 없던 역할처럼 그 목록에서 빠진다(`domain.NothingToReview`).
+- 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 둔다. run 상태에는 영향이 없다.
 
 ### 끝난 단계의 결과와 지금 대화
 

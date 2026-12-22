@@ -43,7 +43,7 @@ sha256sum -c codeye-v0.2.11-linux-amd64.tar.gz.sha256 &&
 - **공유.** 프로젝트와 보고서 공유는 프로젝트의 구성원 설정에서 합니다. [다른 사람 초대](docs/GUIDE.md#다른-사람-초대)
 - **언어 도구.** **관리 > 언어 도구 경로**에서 Python, JDK, Go, Rust(Cargo), Node.js를 고릅니다. 다음 로컬 분석부터 적용됩니다. [언어 도구 경로](docs/GUIDE.md#언어-도구-경로) · [첫 관리자 로그인](docs/GUIDE.md#첫-관리자-로그인)
 - **모델.** 빌드, 테스트, 코드 검토, 앱 실행은 모델이 합니다. **관리 > OpenCode 연결**에서 서버의 OpenCode를 설정하고, OpenCode 설정 파일(1.x·2.x 형식)에 등록한 모델을 목록에서 고릅니다. 모델이 없으면 도구로 하는 검사만 하고 나머지 단계는 못 함으로 남습니다. [모델 설정](docs/GUIDE.md#모델-설정)
-  - 시험한 OpenCode는 1.19.5·1.19.6·2.4.5·2.6.3입니다. 다른 판도 실행하고 보고서에 한계를 남깁니다.
+  - OpenCode 2.x가 필요합니다. 시험한 판은 2.4.5·2.6.3입니다. 다른 2.x도 실행하고 보고서에 한계를 남깁니다.
 
 ## 분석하는 것
 
@@ -92,7 +92,7 @@ python3 scripts/validate_bundle.py
 | 설치하고 쓰는 방법 | [사용 안내서](docs/GUIDE.md) · [운영](docs/OPERATIONS.md) |
 | 제품 범위와 계획 | [요구사항](docs/REQUIREMENTS.md) · [로드맵](docs/ROADMAP.md) · [변경 이력](CHANGELOG.md) |
 | 내부 동작 | [아키텍처](docs/ARCHITECTURE.md) · [실행·노드·스케줄링](docs/EXECUTION.md) · [API](docs/API.md) |
-| 분석과 결과 | [분석기](docs/ANALYZERS.md) · [모델 검토](docs/REVIEW.md) · [보고서·화면](docs/REPORT.md) · [품질 평가](docs/EVALUATION.md) |
+| 분석과 결과 | [분석기](docs/ANALYZERS.md) · [모델 연결](docs/REVIEW.md) · [보고서·화면](docs/REPORT.md) · [품질 평가](docs/EVALUATION.md) |
 | 보안과 연동 | [보안](docs/SECURITY.md) · [GitHub 연동](docs/GITHUB.md) |
 | 개발 규칙과 근거 | [개발 에이전트 지침](AGENTS.md) · [수용 시험](docs/TESTING.md) · [결정 기록](docs/DECISIONS.md) |
 

@@ -777,8 +777,7 @@ type Analyzer interface {
    - 표가 없는 행은 이 필드를 생략한다.
 6. 지표(`metrics`)와 비밀값(`secrets`) 분석기는 표를 두지 않는다. 카탈로그의 진단 분석기는 모두 표가 있어야 한다(TC-292).
 7. 계열의 `merge`는 서로 다른 두 도구가 같은 파일·같은 줄에서 그 계열의 규칙을 보고하면 같은 구성으로 본다는 뜻이다.
-   - 이 판단은 [도구 진단 분류](REVIEW.md#도구-진단-분류)의 묶음에만 쓴다.
-   - finding은 합치지 않는다(TC-102 유지).
+   - finding은 합치지 않는다(TC-102 유지). 이전 보고서의 [도구 진단 분류](REPORT.md#도구-진단-분류)가 이 값으로 진단을 묶었다.
 8. **경로 규칙**(`paths.2`)은 builder 24부터 적용한다. builder 23은 `paths.1`이다.
    - 시험·예제·벤치마크·생성물·외부 코드 경로의 진단은 계열의 표 심각도를 그대로 쓰지 않고 표의 "배포 코드가 아닌 경로" 열로 낮춘다.
    - `high`·`medium` 계열은 `low`, 중단 경로·성능·유지보수 계열은 `info`, 그 밖은 그대로다.
@@ -799,9 +798,9 @@ type Analyzer interface {
    - 소스 트리 안의 `test`·`demo`·`gen`·`build`·`fixtures`·`mocks`·`dist`·`generated` 같은 디렉터리 이름은 추측이라 쓰지 않고 그 코드는 배포 코드로 남는다.
      - builder 23 보고서의 검증에만 이것들을 시험·예제·생성물로 보는 `record.LegacyPathClass`를 쓴다.
    - 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도와 후보 결정에는 쓰지 않는다.
-     - 모델 요청에서 파일의 첫 줄을 싣는 발췌에만 그 표지가 있으면 `path_class: generated`로 알린다(`record.GeneratedHeader`).
      - 경로 종류 `generated`는 그래서 보고서의 관찰에는 나타나지 않는다.
-   - 벤치마크 구간은 보조 경로 규칙이 아니므로 검토 우선순위와 범위 산출물은 그대로다.
+     - 모델의 읽기 도구는 첫 줄에 그 표지가 있는 파일을 보여 주지 않는다(`record.GeneratedHeader`).
+   - 벤치마크 구간은 보조 경로 규칙이 아니므로 범위 산출물은 그대로다.
    - 관찰은 위치가 있으면 배포 코드가 아닐 때 그 종류를 `path_class`로 싣는다.
    - 도구 finding의 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다.
 10. 경로 규칙을 바꾸면(계열의 낮춘 등급, 경로의 종류) `paths.N`의 N을 올린다.
@@ -976,7 +975,7 @@ type Analyzer interface {
    - 도구가 억제된 진단을 표시해 보고할 수 있으면 `reported`로 하고 관찰에 `suppressed=true`를 쓴다.
      - `reported`는 선택한 모든 규칙에서 성립해야 하며 규칙 계열마다 측정한다.
      - 억제를 보고하지 않는 규칙은 `unreported_suppression_rules`에 적는다.
-     - 억제된 관찰은 finding이 되지 않고 검토 해석 입력에도 들어가지 않으며 제약 `source_suppressed_observations`를 남긴다.
+     - 억제된 관찰은 finding이 되지 않고 정적 분석 단계에도 가지 않으며 제약 `source_suppressed_observations`를 남긴다.
    - 억제를 끄고 모든 진단을 받으면 `disabled`, 억제 문법이 없으면 `none`, 어느 것도 할 수 없으면 `honored`다.
    - `honored` 분석기의 사라진 finding은 언제나 `absent_unverified`(`source_suppressions_hidden`)다. 파일 SHA-256 변화만으로는 수정과 억제 주석 추가를 가를 수 없기 때문이다.
 3. 규칙 선택이나 그 의미를 바꾸면 `rule_pack.version`을 올린다.
@@ -1007,16 +1006,10 @@ type Analyzer interface {
   - 설정하지 않으면 `not_probed`와 `tool_not_probed` 제약이다.
   - 범위 생태계의 분석기가 그 toolchain을 필요로 하면 모듈 선언이 없어도 관측하고(`Observed.Needed`), 이 관측은 판정을 만들지 않는다.
 
-### 검토 해석 입력
+### 정적 분석 단계의 입력
 
-`review.interpret` 역할은 계획된 분석기 task의 envelope를 `obsdoc.Decode`로 검증해 읽는다.
-
-- 없으면 go-vet 소유 key에 한해 v0.1 문서를 읽는다.
-- 둘 다 없으면 상류 `unavailable`(`record_missing`)이며 0건으로 바꾸지 않는다.
-- 억제된 관찰과 지표 관찰은 넣지 않는다.
-- 도구 상태 행은 최대 8개, 관찰은 최대 8개이고 넘치면 `tools_outside_interpret_input`, `observations_outside_interpret_input` 제약을 남긴다.
-- `related` 위치는 envelope와 해석 입력에만 있고 보고서 finding은 주 위치만 보인다.
-- 역할 구성은 [검토](REVIEW.md)를 따른다.
+- 정적 분석 단계는 `obsdoc.Decode`로 검증한 envelope의 결과를 [번호를 붙여 받는다](EXECUTION.md#단계-하나의-순서). 억제된 관찰은 넣지 않는다. 지표 관찰은 구조 분석 단계가 받는다.
+- `related` 위치는 envelope에만 있고 보고서 finding은 주 위치만 보인다.
 
 ### 엔진 중복
 
@@ -1026,8 +1019,7 @@ type Analyzer interface {
   - 추가 깊이 쪽만 보고한 변형이 있으면 그 검사는 남긴다.
   - 측정은 그 fixture의 구성에 한정되므로 다른 코드에서 다시 고를 때는 규칙 팩 버전을 올린다.
 - 남은 같은 줄 보고는 각 task의 관찰로 남고 보고서는 도구 사이에서 자동 병합하지 않는다.
-  - 같은 원인인지 판단하는 일은 검토 단계에 둔다.
-  - [도구 진단 분류](REVIEW.md#도구-진단-분류)는 같은 선언 단위·같은 줄·병합 계열의 두 도구 진단을 한 묶음으로 모델에 보내고 그 사실을 기록하지만 finding은 도구마다 남는다.
+  - 같은 원인인지는 정적 분석 단계의 모델이 판단한다. finding은 도구마다 남는다.
   - 처리 파일은 합집합으로 센다.
 
 ## 의존성 준비
@@ -1387,7 +1379,7 @@ go vet은 기준 정적 분석기, Staticcheck는 심화 분석기, gofmt는 파
 - `CGO_ENABLED=0`이므로 cgo 파일을 빌드하지 않고 C 컴파일러·`#cgo`·pkg-config를 호출하지 않는다.
 - go.mod의 `go` 줄은 언어 판이다. 일부 analyzer의 대상이 바뀌지만 프로그램 의미의 일부로 본다.
 
-go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)를 함께 남긴다. 문서에 나온 HTTP 처리 경로와 호출·테스트의 연결은 [AI 코드 검토](REVIEW.md#go-http-사용자-동작)에서 다룬다.
+go vet은 패키지 목록을 바탕으로 [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)를 함께 남긴다.
 
 ### 모듈과 계획
 
@@ -2242,8 +2234,6 @@ cppcheck(자체 parser·value flow)와 clang-tidy(clang AST matcher·CSA 기호 
 
 ruff가 기준이고 mypy·pyright는 서로 대안인 타입 검사, bandit은 보안 검사다. 결정은 [A25](DECISIONS.md)다. 모든 task는 `RepositoryCode=false`다. 어떤 도구도 프로젝트의 interpreter·venv·plugin·설정 프로그램을 실행하지 않는다.
 
-Sphinx·Markdown에서 Python docstring, 함수 구현과 테스트 단언을 잇는 스냅샷 탐색은 [AI 코드 검토](REVIEW.md#문서-발췌documents)에서 수행한다. 이 탐색은 팩의 정적 도구 결과에 합산하지 않는다.
-
 - **기준이 ruff인 이유.**
   - 단일 정적 바이너리라 Python interpreter도 node도 필요 없다.
   - `--isolated`이면 설정 파일을 읽지 않고 import 대상도 실행하지 않는다.
@@ -2664,7 +2654,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 - 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다.
   - HTTP 응답 본문에서 받은 문자열이 해당한다.
   - `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다.
-  - 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 AI 코드 검토의 보강 관찰 인용도 유효하다.
+  - 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 이전 보고서의 모델 발견이 보강 관찰을 인용해도 유효하다.
   - 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
 
 - ESLint 억제 계열: `eslint-disable`·`-line`·`-next-line`·블록, `/* eslint rule: off */`(기록 없이 진단을 지움), `/* eslint rule: error */`(선택 밖 규칙을 켬), `/* eslint-env */`, cwd의 `eslint-suppressions.json`. `--no-inline-config`와 빈 관리 suppressions 파일이면 모두 꺼져 억제가 0건이므로 `disabled`다. 그 실행에서 억제 메시지가 하나라도 나오면 `source_suppressions_not_disabled`로 실패한다. 없는 `--suppressions-location` 파일은 exit 2다.
@@ -2726,7 +2716,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 cargo check(기준)와 clippy(추가 깊이)는 build script `build.rs`, proc macro, 저장소 Cargo 설정을 사용할 수 있어 `RepositoryCode=true`다. [저장소 코드 실행 허가](#저장소-코드-실행-허가)를 적용한다. 기준 분석이 허가 문제로 `unsupported`이면 보고서는 `partial`(`required_task_not_succeeded`)이다.
 
-README 예제를 rustdoc, 공개 함수 구현과 테스트 소스로 잇는 [AI 코드 검토](REVIEW.md#문서-발췌documents)는 Cargo를 실행하지 않는다. 빌드 구성에서 rustdoc 참조를 검사하는 `cargo-doc`은 [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)에서 다룬다.
+빌드 구성에서 rustdoc 참조를 검사하는 `cargo-doc`은 [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)에서 다룬다.
 
 ### 도구와 rustup proxy 거부
 
@@ -3062,11 +3052,11 @@ go vet 작업이 남긴 `go list -e` 목록을 사용한다.
 - 환경 공통값에 더해 lizard는 `PYTHONDONTWRITEBYTECODE=1`·`PYTHONNOUSERSITE=1`·`PYTHONIOENCODING=utf-8`을 받는다. jscpd는 `JSCPD_NO_TIPS=1`과 scratch를 가리키는 `JSCPD_CACHE_DIR`·`XDG_CACHE_HOME`을 받는다.
 - 네트워크를 쓰지 않는다. jscpd의 semantic 모드(모델 내려받기)는 켜지 않는다.
 - **계획.** 분석 하나당 작업 하나(`lizard`, `jscpd`, `gitleaks`, 모듈 `.`, 패턴은 범위 루트)다. lizard·jscpd는 범위에 지원 언어 소스(`pack.SourceFiles`)가 있고 그 도구가 받을 파일이 하나 이상이면 언어와 관계없이 계획한다.
-- **gitleaks 계획.** gitleaks는 AI 코드 검토의 비밀값 선별이기도 하다.
+- **gitleaks 계획.** gitleaks는 모델 입력의 비밀값 선별이기도 하다.
   - 그래서 언어 조건 대신 범위에 모델 입력이 될 수 있는 파일이 하나라도 있으면 계획한다(`envdoc.ModelInputPath`).
   - 모델 입력이 될 수 있는 파일은 지원 언어 소스, 안내 문서(README·AGENTS·CONTRIBUTING 등 문서 분류), 모듈 manifest다.
   - 문서·설정만 있는 스냅샷의 문서도 내장 민감값 패턴 외에 gitleaks 선별을 받는다.
-  - gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 전체 검토 역할은 미선별 경로(`model_input_not_secret_screened`)를 그대로 따르고, 모듈 단위 slice는 보내지 않는다([검토](REVIEW.md#모듈-단위-검토-분할)).
+  - gitleaks를 설정하지 않았으면 작업은 계획되고 `unsupported`(`tool_not_configured`)로 끝나 공백이 보인다. 이때 단계의 대화는 `model_input_not_secret_screened`를 남기고 진행한다.
 - **입력 파일.**
   - lizard와 jscpd는 C/C++, Python, JS/TS, Go, Rust, Java 소스만 받는다. lizard는 reader가 있는 확장자만 받는다.
   - 숨김 디렉터리, `testdata`, `vendor`, `node_modules` 아래 파일은 `excluded_data_directory`로 센다.
@@ -3084,12 +3074,12 @@ go vet 작업이 남긴 `go list -e` 목록을 사용한다.
 
 ### 지표는 결함이 아니다
 
-lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 측정값일 뿐이고 결함, finding, 결함 수, 먼저 확인할 항목 수, AI 코드 검토 입력이 되지 않는다(결정 A28).
+lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 측정값일 뿐이고 결함, finding, 결함 수, 먼저 확인할 항목 수, 정적 분석 단계가 판단할 번호가 되지 않는다(결정 A28).
 
 - envelope 관찰의 선택 필드 `metric{name, value, threshold, unit}`. `unit`은 `count`·`lines`·`tokens`이고 `value >= threshold`이며 억제될 수 없다.
 - `obsdoc.Document.Active()`는 지표 관찰을 세지 않는다. 지표만 있는 성공은 `success_without_findings`이고, 지표만 있는데 `success_with_findings`를 주장하면 무효다.
 - 보고서 decoder는 지표를 finding으로 만들지 않고, 지표를 `observation_ids`로 인용한 finding이 있는 보고서는 무효다. `summary.metric_observations`는 `raw_observations` 중 지표 관찰 수이며 0이면 생략한다. 화면·Markdown·HTML은 "구조 지표" 표지를 붙이고, 웹 parser는 요약의 수와 `metric`을 가진 관찰 수가 다르면 보고서를 거부한다([보고서](REPORT.md)).
-- 검토 해석 역할은 지표 관찰을 읽지 않고 제약 `metrics_not_defects`만 남는다.
+- 정적 분석 단계는 지표 관찰을 받지 않는다. 구조 분석 단계가 구조의 근거로 받는다. envelope에는 제약 `metrics_not_defects`가 남는다.
 - 지표는 `attention`을 만들지 않는다. 위치를 확인하지 못한 지표(예: `source_drift`)는 미해결로 세어 판정을 `inconclusive`로 둔다.
 - 중복 블록의 상대 위치는 생략 가능한 보고서 필드다. 이전 보고서에서 이 위치를 기록하지 않았으면 저장한 첫 위치와 당시 측정값을 표시한다.
 
@@ -3180,7 +3170,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - 이진 파일도 검사하지만 UTF-8 텍스트가 아닌 파일은 처리 파일로 주장하지 않는다(`binary_files_not_claimed_processed`). 압축은 풀지 않고(depth 0) 인코딩된 값은 5단계까지 해독한다. git 이력은 검사하지 않는다(`history_not_scanned`).
 - **PR의 merge base 쪽 검사**([A116](DECISIONS.md), [PR 변경 내용](REVIEW.md#pr-변경-내용)).
   - 이 task와 따로, 노드가 PR 소스를 취득하는 중에 돈다.
-    - 지운 줄을 보낼 수 있는 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓴다.
+    - 줄을 지운 파일의 merge base 쪽 파일 전체를 scratch 트리에 쓴다.
     - 같은 gitleaks를 같은 argv·템플릿으로 한 번 돌린다. 설정은 같은 설정에 읽음 표지 규칙 하나를 더한 것이다.
     - 루트는 `.`이고 설정·템플릿·빈 무시 디렉터리는 트리 밖에 둔다.
   - gitleaks는 이진으로 보이는 파일 등을 말없이 건너뛰므로, 검사마다 새 난수 표지를 모든 파일 끝에 한 줄로 덧붙이고 그 표지가 그 파일의 마지막 줄로 보고된 파일만 읽은 것으로 본다.
@@ -3189,14 +3179,13 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - 기본 allowlist 경로는 읽지 않으므로 검사하지 않은 파일이다.
   - 표지를 더해 한 조각(100,000바이트)을 넘는 base 파일은 쓰지 않고(`size_budget`), 8.30.x가 아닌 gitleaks의 트리 검사는 쓰지 않는다(`scan_failed`).
   - `version`이 시험한 형식이 아니거나, 종료 코드(0은 탐지 없음, 3은 탐지 있음)·템플릿 레코드·트레일러 수가 맞지 않거나, 보고가 4 MiB를 넘거나, 주지 않은 경로를 보고하면 검사가 아니다.
-  - 결과는 task 관찰이 아니라 그 파일의 지운 줄을 보낼지에만 쓰인다.
+  - 결과는 task 관찰이 아니다. 파일 수와 규칙이 단계 기록의 `base_scan`에 남는다.
   - 실행은 실행기를 거치고 취득 intent가 감싼다.
   - **대상과 blob.**
     - 검사할 파일은 변경 내용(`change-context.json`)에서만 고른다.
     - 지운 hunk가 아니라 파일 전체를 검사한다. 규칙이 같은 줄의 문맥(설정·키 이름)과 여러 줄 블록(개인 키)을 보기 때문이다.
     - 저장소의 `.gitleaks.toml`·`.gitleaksignore`나 다른 설정 파일은 대상 선택에도 설정에도 쓰이지 않는다. 트리에 들어간 `.gitleaks.toml`보다 명시한 `--config`가 앞선다.
     - base blob은 변경 계산이 같은 bare 저장소에 받아 둔 것을 쓴다. 없으면 같은 원격(promisor)에서 크기를 먼저 보고 받는다.
-    - 파일 어디서든 탐지가 나오면 그 파일의 지운 줄은 하나도 보내지 않는다.
   - **읽음 표지.**
     - 표지는 `codeyereadmark`와 16바이트 hex이고 설정에 더한 규칙 `codeye-read-mark`가 그것만 맞춘다.
     - 표지 보고는 탐지가 아니고 마지막 조각을 읽었다는 것뿐이다. 모든 규칙이 그 파일에 적용됐다는 뜻은 아니다. 규칙별 경로 allowlist는 그 규칙만 끈다. head 검사와 같은 한계다.
@@ -3206,8 +3195,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - **조각 크기.** 표지 줄은 많아야 48바이트라 base 파일은 99,952바이트까지(`gitleaks.Analyzer.MaxFileBytes`, `source.BaseScanner.MaxFileBytes`)이고 그 크기의 파일은 한 조각이다.
     - 첫 읽기가 로컬 정규 파일에서 요청한 만큼 돌려준다는 가정에 기대므로, 짧게 읽기를 돌려주는 파일 시스템(네트워크)에서는 일치를 놓칠 수 있다(노드의 scratch는 로컬 디스크를 전제한다).
     - 표지를 더한 크기가 100,000바이트를 넘는 파일은 표지가 보고돼도 읽은 것으로 보지 않는다. 표지 자체가 경계에 걸리면 `path_not_read`다(닫힌 쪽).
-  - **결과와 이유.** 검사하지 못한 파일의 이유는 `tool_not_configured`(노드에 gitleaks 없음), `time_budget`, `size_budget`, `blob_unavailable`, `path_not_read`, `scan_failed`, `not_recorded`(결과가 없거나 깨진 고정 스냅샷)이고, 어떤 이유든 지운 줄을 보내지 않는다.
-    - 지운 줄을 보낼지는 구조(지운 파일, head에 없음, head 검사가 가린 파일, 소스가 아님), merge base 검사, 패턴 검사(`record.Sensitive`, 발췌 자격증명 검사, 비밀 이름 대입, 생성된 키 모양) 순으로 판단하고, 검증·단서 후속 조사가 앞 기록의 지운 줄 블록을 다시 읽을 때도 그 파일의 판단이 깨끗하지 않으면 읽지 않는다.
+  - **결과와 이유.** 검사하지 못한 파일의 이유는 `tool_not_configured`(노드에 gitleaks 없음), `time_budget`, `size_budget`, `blob_unavailable`, `path_not_read`, `scan_failed`, `not_recorded`(결과가 없거나 깨진 고정 스냅샷)다.
     - 트리 작업 디렉터리 `base-scan/`은 검사 뒤 지운다. 지우지 못하면 base 글이 스냅샷 옆에 남지 않도록 취득이 `source_unavailable`로 실패한다. 취득의 정리가 root째 지운다.
     - 정리를 확인하지 못한 경우(`recovery_required`)만 트리가 bare 저장소와 함께 `recovery-required` 표지와 남는다. 자동으로 지우는 코드는 없으며 운영자가 복구할 때 그 root를 지운다.
     - gitleaks는 실행기가 argv·cwd(트리)·명시 환경·제한시간·출력 상한으로 실행하고 개별 프로세스는 취득 intent가 감싼다.
@@ -3268,7 +3256,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
       - `read_check_time_budget`
       - `read_check_size_budget`(사본 2 GiB 초과)
       - `read_check_failed`(묶음의 종료 코드·로그·트레일러 불일치나 주지 않은 경로의 보고)
-    - 하나라도 있으면 한계 `files_not_shown_read`가 남고 검토는 그 파일을 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)).
+    - 하나라도 있으면 한계 `files_not_shown_read`가 남고 그 파일은 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)).
     - 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`; `obsdoc.ScreeningLimitations`)는 모델 요청의 도구 한계에 넣지 않는다.
     - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있을 때다.
       - 그러면 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어, 어떤 자르기로도 위 범위를 지킬 수 없다.
@@ -3318,20 +3306,14 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ### 모델 입력의 비밀값 선별
 
-검토 역할은 모델 입력을 만들기 전에 비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 envelope로 파일을 거른다. 규칙은 `internal/worker/review/screen.go`에 있다. 세 경우의 처리는 [검토](REVIEW.md)가 정한다.
-
-- 실행 안 됨: 선별 없이 보내고 `model_input_not_secret_screened`.
-- 실행했으나 쓸 수 없음: 실행 안 됨과 같이 보내되 읽을 수 있는 결과가 보고한 파일은 빼고 `model_input_not_secret_screened`.
-- 완전한 성공: 탐지 파일을 모든 발췌에서 빼고 `secret_files_withheld`.
+비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 결과가 모델이 읽지 못할 파일을 정한다. 규칙은 [`internal/worker/sourceview/screen.go`](../internal/worker/sourceview/screen.go)에, 결과별 처리는 [모델 연결](REVIEW.md#모델-입력의-비밀값-선별)에 있다.
 
 분석기 쪽에서 지켜야 할 것은 다음과 같다.
 
-- "실행 안 됨"은 비밀값 작업이 계획에 없거나, `unsupported`이면서 `not_run`인 envelope(도구 미설정 등)일 때뿐이다.
-- 계획에 있는데 envelope가 없거나 무효이면 쓸 수 없는 결과로 본다.
+- 비밀값 작업은 모든 단계의 대화보다 먼저 끝난다. 비밀값 작업이 `succeeded`가 아니거나 계획에 없으면 `model_input_not_secret_screened`가 남는다.
 - 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다.
-- 읽기만 하는 분석기는 분석기 슬롯을 나눠 함께 실행될 수 있다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)). 검토 역할은 정적 계획 뒤에 붙고 그 동시 실행 구간에 들지 않아 앞의 작업이 모두 끝난 뒤에 시작한다. 그래서 검토가 읽을 때 비밀값 작업은 끝나 있다.
-- "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다. 이때 탐지 파일에 위치한 다른 도구 관찰은 규칙과 위치만 보내고 문구를 뺀다. 하드코딩 암호 규칙처럼 문구가 값을 인용할 수 있기 때문이다.
-- 검토 역할은 선별을 언어 지침 선택과 요청 작성보다 먼저 한다.
+- "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다.
+- 비밀값 결과의 문구는 모델에 가지 않는다. 정적 분석 단계는 고정된 문구와 위치만 받는다.
 
 ### 선별의 한계
 
@@ -3340,13 +3322,12 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - checksum manifest(위 목록)에 붙여 넣은 일반 모양 비밀값은 찾지 않는다.
   - 저장소 `.gitleaksignore`는 이 선별에 쓰지 않는다.
   - `node_modules` 아래 설치 트리는 스냅샷 파일이 아니라 범위 밖이다.
-- `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다(검토 기록 한계 `files_not_secret_scanned_withheld`).
+- `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다.
   - 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다.
-  - 이런 파일은 탐지된 파일이 아니라 읽지 않은 파일이므로 검토 범위 기록의 이유는 `source_file_not_secret_scanned`, PR 지운 줄의 이유는 `not_secret_scanned`다.
   - 뺀 파일에서 끌어낸 사실(환경 문서의 요구 문자열 등)은 모델 입력에 남을 수 있다.
   - 읽음 표지가 없는 이전 envelope는 탐지 파일만 뺀다.
-  - 직접 읽기 도구의 거절 `secret_withheld`와 단서의 `lead_secret_withheld`는 "비밀정보 검사로 제외"라는 뜻이라 탐지 파일과 읽지 않은 파일 두 경우에 함께 쓴다.
-  - 이진·UTF-8이 아닌 파일은 처리 파일이 아니지만 검토가 원래 그런 코드를 보내지 않으므로(`source_file_unreadable`) 잃는 것이 없다.
+  - 읽기 도구의 거절 `secret_withheld`는 "비밀정보 검사로 제외"라는 뜻이라 탐지 파일과 읽지 않은 파일 두 경우에 함께 쓴다.
+  - 이진·UTF-8이 아닌 파일은 처리 파일이 아니지만 읽기 도구가 원래 그런 파일을 보여 주지 않으므로 잃는 것이 없다.
 - 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다(위 읽음 증명 검사).
 - 저장소 `.gitleaksignore`가 숨긴 탐지도 같다. 저장소가 받아들인 값으로 보고 따르며 그 파일은 digest와 함께 규칙 문맥에 남는다. 그래서 무시 항목이 숨긴 탐지의 파일은 모델 입력이 될 수 있다(기본 allowlist 파일의 선별에는 무시 항목을 쓰지 않는다).
 - 비밀값 규칙이 모르는 형식(임의 문자열 암호)과 git 이력 안의 지운 비밀값은 선별되지 않는다.
@@ -3483,7 +3464,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - 이 팩이 믿을 만하게 찾는 것은 한 파일 안에서 요청 입력이 규칙이 아는 위험 호출에 닿는 흐름이다. 한 파일짜리 벤치마크 사례(Juliet Java의 한 파일 변형)에서 명령·SQL·HTML 재현율은 0.95이고 오탐은 0건이었다.
 - 찾지 못하는 것은 파일을 건너는 모든 흐름(Juliet Java 여러 파일 변형 540건을 모두 놓침)과 [출발점 표](#opengrep-패턴taint-팩)에 적은 것 밖의 프레임워크 입력이다.
 - 실제 애플리케이션 27개에서는 실제 흐름을 하나도 찾지 못했고, 오탐이거나 설계상 무해한 진단 10건(오탐 9, 무해 1)을 냈다.
-- 그래서 이 팩은 진단마다 [분류](REVIEW.md#도구-진단-분류)가 필요한 선택형 깊이 분석기다. 결과가 없다는 것은 보안 검사 범위의 근거가 아니다. 기본 심각도도 이에 맞춰 낮다([기본 심각도](#기본-심각도)).
+- 그래서 이 팩은 진단마다 정적 분석 단계의 판단이 필요한 선택형 깊이 분석기다. 결과가 없다는 것은 보안 검사 범위의 근거가 아니다. 기본 심각도도 이에 맞춰 낮다([기본 심각도](#기본-심각도)).
 - 보고서에서 이 팩의 결과는 기본 목록이 아니라 참고(`noisy_rule`, "오탐이 잦은 규칙")에 놓인다([A192](DECISIONS.md)). 진단·관찰·심각도는 그대로이고 같은 구역의 참고에서 펼쳐 볼 수 있다. 테스트·예제 코드의 결과는 `test_or_example_code`다.
 
 모델 호출 없이 규칙 팩 그대로(`TestRealOpengrepMeasureDirectory`, TC-306) 레이블 벤치마크와 공개 웹 애플리케이션을 실행해 쟀다. Opengrep 2.0.0, Linux x86-64. 제3자 소스는 저장소에 넣지 않았고 아래는 집계와 공개 프로젝트 이름뿐이다.
