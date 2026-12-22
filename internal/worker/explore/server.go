@@ -2,13 +2,9 @@ package explore
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"regexp"
@@ -20,11 +16,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/toolrpc"
 )
-
-// protocolVersions are the MCP revisions the server answers in; OpenCode
-// 1.19.6 asks for 2025-11-25.
-var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 
 // Server is the tool endpoint of one model call.
 type Server struct {
@@ -76,15 +69,15 @@ type scanBounds struct {
 // ErrSourceFailed when reading the source failed; the caller then cancels
 // the model call with that cause.
 func Start(src Source, budget Budget, cancel func(cause error)) (*Server, error) {
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	token, err := toolrpc.NewToken()
+	if err != nil {
 		return nil, err
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{src: src, budget: budget.Resolved(), cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{}),
+	s := &Server{src: src, budget: budget.Resolved(), cancel: cancel, token: token, ln: ln, done: make(chan struct{}),
 		scan: scanBounds{searchFiles: MaxSearchFiles, listFiles: maxListEntries, bytes: MaxSearchBytes}}
 	s.serve()
 	return s, nil
@@ -104,8 +97,8 @@ func StartSession(src Source, sess *Session, cancel func(cause error)) (*Server,
 	if closed {
 		return nil, errors.New("session closed")
 	}
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	token, err := toolrpc.NewToken()
+	if err != nil {
 		return nil, err
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -120,7 +113,7 @@ func StartSession(src Source, sess *Session, cancel func(cause error)) (*Server,
 		sess.started = sess.now()
 	}
 	sess.mu.Unlock()
-	s := &Server{src: src, cancel: cancel, token: hex.EncodeToString(raw[:]), ln: ln, done: make(chan struct{}), sess: sess, message: message,
+	s := &Server{src: src, cancel: cancel, token: token, ln: ln, done: make(chan struct{}), sess: sess, message: message,
 		budget: Budget{ToolCalls: p.ToolCalls, Bytes: p.Bytes, ReadLines: p.ReadLines, ReadBytes: p.ReadBytes, Grace: p.Grace},
 		scan:   scanBounds{searchFiles: p.SearchFiles, listFiles: p.SearchFiles, bytes: p.SearchBytes}, searchTime: SearchTime}
 	s.serve()
@@ -167,106 +160,25 @@ func (s *Server) Close() Log {
 	return s.closeLog
 }
 
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-}
+// maxRequestBody bounds one tool request; the arguments the tools take are
+// far below it.
+const maxRequestBody = 64 << 10
 
-type toolResult struct {
-	Content []textContent `json:"content"`
-	IsError bool          `json:"isError"`
-}
-
-type textContent struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
+type (
+	toolResult  = toolrpc.Result
+	textContent = toolrpc.Content
+)
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	got := r.Header.Get("Authorization")
-	if subtle.ConstantTimeCompare([]byte(got), []byte("Bearer "+s.token)) != 1 {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if r.URL.Path != "/mcp" {
-		http.NotFound(w, r)
-		return
-	}
-	if r.Method != http.MethodPost {
-		// No server-initiated stream and no session to end.
-		w.Header().Set("Allow", "POST")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
-	var req rpcRequest
-	if err != nil || len(body) > 64<<10 || json.Unmarshal(body, &req) != nil || req.JSONRPC != "2.0" {
-		writeRPC(w, nil, nil, &rpcError{Code: -32700, Message: "parse error"})
-		return
-	}
-	if len(req.ID) == 0 {
-		// A notification (initialized, cancelled): nothing to answer and
-		// nothing served is taken back.
-		w.WriteHeader(http.StatusAccepted)
-		return
-	}
-	switch req.Method {
-	case "initialize":
-		var p struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		}
-		_ = json.Unmarshal(req.Params, &p)
-		version := protocolVersions[1]
-		for _, v := range protocolVersions {
-			if v == p.ProtocolVersion {
-				version = v
-			}
-		}
-		writeRPC(w, req.ID, map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]string{"name": executor.ToolServer, "version": "1"}}, nil)
-	case "ping":
-		writeRPC(w, req.ID, map[string]any{}, nil)
-	case "tools/list":
-		s.mu.Lock()
-		s.log.Listed = true
-		s.mu.Unlock()
-		writeRPC(w, req.ID, map[string]any{"tools": s.tools()}, nil)
-	case "tools/call":
-		var p struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		}
-		if json.Unmarshal(req.Params, &p) != nil {
-			writeRPC(w, req.ID, nil, &rpcError{Code: -32602, Message: "invalid params"})
-			return
-		}
-		res := s.call(p.Name, p.Arguments)
-		writeRPC(w, req.ID, res, nil)
-	default:
-		writeRPC(w, req.ID, nil, &rpcError{Code: -32601, Message: "method not found"})
-	}
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeRPC(w http.ResponseWriter, id json.RawMessage, result any, e *rpcError) {
-	out := map[string]any{"jsonrpc": "2.0", "id": id}
-	if id == nil {
-		out["id"] = nil
-	}
-	if e != nil {
-		out["error"] = e
-	} else {
-		out["result"] = result
-	}
-	b, _ := json.Marshal(out)
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(b)
+	h := toolrpc.Handler{Token: s.token, MaxBody: maxRequestBody,
+		Tools: func() any {
+			s.mu.Lock()
+			s.log.Listed = true
+			s.mu.Unlock()
+			return s.tools()
+		},
+		Call: func(_ context.Context, name string, args json.RawMessage) any { return s.call(name, args) }}
+	h.ServeHTTP(w, r)
 }
 
 // Tool texts as the model sees them (in English, like every provider-facing
@@ -354,11 +266,11 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 	if !closed && len(s.log.Calls) >= record.MaxToolCalls {
 		s.endCall(ErrBudgetExceeded)
 		s.mu.Unlock()
-		return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
+		return toolResult{Content: []textContent{{Type: "text", Text: BudgetMessage}}, IsError: true}
 	}
 	s.mu.Unlock()
 	if closed {
-		return toolResult{Content: []textContent{{"text", "refused: the model call has ended"}}, IsError: true}
+		return toolResult{Content: []textContent{{Type: "text", Text: "refused: the model call has ended"}}, IsError: true}
 	}
 	// refuse logs c refused with code; detail, when set, follows the code
 	// in the result (a refusal that is not the spent budget says why).
@@ -370,11 +282,11 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		s.stored += entryBytes(c)
 		switch {
 		case detail != "":
-			return toolResult{Content: []textContent{{"text", "refused: " + code + " (" + detail + ")"}}, IsError: true}
+			return toolResult{Content: []textContent{{Type: "text", Text: "refused: " + code + " (" + detail + ")"}}, IsError: true}
 		case code == RefuseBudget:
-			return toolResult{Content: []textContent{{"text", BudgetMessage}}, IsError: true}
+			return toolResult{Content: []textContent{{Type: "text", Text: BudgetMessage}}, IsError: true}
 		}
-		return toolResult{Content: []textContent{{"text", "refused: " + code}}, IsError: true}
+		return toolResult{Content: []textContent{{Type: "text", Text: "refused: " + code}}, IsError: true}
 	}
 	tool := strings.TrimPrefix(name, executor.ToolServer+"_")
 	c := Call{Tool: tool}
@@ -453,7 +365,7 @@ func (s *Server) call(name string, raw json.RawMessage) toolResult {
 		s.stored += excerptBytes(c.Path, c.EvidenceID, c.StartLine, c.EndLine)
 	}
 	s.mu.Unlock()
-	return toolResult{Content: []textContent{{"text", text}}}
+	return toolResult{Content: []textContent{{Type: "text", Text: text}}}
 }
 
 // Record room. Every entry the log keeps is counted at its JSON size; a
