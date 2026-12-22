@@ -9,9 +9,11 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
@@ -120,6 +122,37 @@ func TestStagesAreHandedTheChange(t *testing.T) {
 	}
 	if plain.docs["documents"].Change != nil {
 		t.Error("a plain run records a change")
+	}
+}
+
+// TC-1853: a stage is told neither of a document nor of a changed file the
+// repository's settings exclude, and its record still names the whole diff.
+func TestExcludedFilesAreNotHandedToTheStages(t *testing.T) {
+	set := reposettings.Settings{Exclude: []string{"app/legacy/", "docs/old/**"}}
+	r := changeRig(t, analyse, storeChange, changed("app/legacy/store.py", source.ChangeAdded, source.Hunk{NewStart: 1, NewLines: 5}), changed("docs/old/plan.md", source.ChangeDeleted, source.Hunk{OldStart: 1, OldLines: 2}))
+	r.job.RepositorySettings = reposettings.Build(set, r.job.Scope)
+	r.all()
+	text := r.handed("documents")
+	if !strings.Contains(text, "바뀐 파일 1개") || !strings.Contains(text, "app/store.py") || strings.Contains(text, "legacy") || strings.Contains(text, "docs/old") {
+		t.Error("the stage is told of another set of files")
+	}
+	if x := r.docs["documents"].Change; x.Files != 3 || x.Told != 1 {
+		t.Errorf("%+v", x)
+	}
+	if c := r.h.attempt(r.job).change; c.touches("app/legacy/store.py") || !c.touches("app/store.py") {
+		t.Error("an excluded file is a part of the change")
+	}
+	// Without a diff the same files leave the list GitHub gave.
+	r.job.Snapshot.Change, r.job.PullRequest.Changed = nil, []string{"app/store.py", "app/legacy/store.py"}
+	if c := r.h.attempt(r.job).change; !slices.Equal(c.names(), []string{"app/store.py"}) {
+		t.Errorf("%q", c.names())
+	}
+
+	w := &toolWork{job: analysis.Job{Snapshot: r.job.Snapshot, RepositorySettings: r.job.RepositorySettings}, results: map[string]analysis.TaskResult{}}
+	putTask(t, w, "docs.discover", domain.StageDocuments, domain.TaskSucceeded, "", envdoc.MediaType, envdoc.Document{Documents: &envdoc.Documents{Items: []envdoc.Doc{
+		{Path: "README.md", Class: "readme", LineCount: ptr(5)}, {Path: "docs/old/plan.md", Class: "design", LineCount: ptr(9)}}}})
+	if got := w.of("documents").text(); !strings.Contains(got, "찾은 문서 1개") || strings.Contains(got, "docs/old") {
+		t.Errorf("documents: %s", got)
 	}
 }
 

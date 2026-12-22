@@ -50,7 +50,10 @@ type change struct {
 	// unavailable is why there is no diff; the files are then the ones
 	// GitHub listed, each changed as a whole.
 	unavailable string
-	files       []source.ChangedFile
+	// files are the changed files the stages are told of, without the
+	// excluded ones the repository's settings leave out.
+	files    []source.ChangedFile
+	excluded int
 	// now are the changed files the head still has, and renamed the files a
 	// rename took a name from, each with the new one.
 	now     map[string]source.ChangedFile
@@ -79,6 +82,9 @@ func newChange(job analysis.Job, files *places) *change {
 			c.files = append(c.files, source.ChangedFile{Path: p, Status: source.ChangeModified})
 		}
 	}
+	all := c.files
+	c.files = slices.DeleteFunc(slices.Clone(all), func(f source.ChangedFile) bool { return job.RepositorySettings.Excludes(f.Path) })
+	c.excluded = len(all) - len(c.files)
 	for _, f := range c.files {
 		if f.Status == source.ChangeDeleted {
 			continue
@@ -200,7 +206,7 @@ func (c *change) tell(stage string, f *facts, before *guide.Result) {
 	}
 	total := len(c.files)
 	if c.diff != nil {
-		total = c.diff.FilesTotal
+		total = c.diff.FilesTotal - c.excluded
 	}
 	if more := total - min(len(c.files), maxToldFiles); more > 0 {
 		lines = append(lines, fmt.Sprintf(textMoreFiles, more))

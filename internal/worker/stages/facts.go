@@ -250,6 +250,9 @@ func (w *toolWork) documents(f *facts) {
 		}
 		var lines []string
 		for _, i := range d.Documents.Items {
+			if w.job.RepositorySettings.Excludes(i.Path) {
+				continue
+			}
 			line := i.Path + " " + i.Class
 			if i.LineCount != nil {
 				line += fmt.Sprintf(" %d줄", *i.LineCount)

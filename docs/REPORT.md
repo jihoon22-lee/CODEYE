@@ -670,7 +670,7 @@ builder 33부터 `pull_request.change`가 모델이 본 변경 내용을 적는�
 - `computed`이면 다음을 싣는다.
   - `merge_base`, `diff_sha256`, `files_changed`·`lines_added`·`lines_removed`
   - 요청이 실은 가장 작은 단계 `level`: `full`·`map`·`files`·`counts`·`none`
-  - 가장 많이 실은 파일 수 `files_listed`
+  - 가장 많이 실은 파일 수 `files_listed`. 저장소 설정이 제외한 파일은 들지 않는다
   - 제목·설명 상태 `description`: `sent`·`truncated`·`withheld`·`none`
   - 실은 지운 줄 블록 수 `removed_blocks`
 - `limitations`는 기록의 변경 내용 제약(정렬)이다.

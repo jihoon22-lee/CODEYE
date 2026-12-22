@@ -410,7 +410,7 @@ var koSectionLabels = map[string]string{
 	"pr.base_reason.scan_failed":          "분석기 실행이나 보고가 검사로 쓸 수 없게 끝남",
 	"pr.base_reason.not_recorded":         "검사 결과가 남아 있지 않음(검사 전의 고정 스냅샷)",
 	"pr.stages_change":                    "merge base %s부터 바뀐 파일 %d개(추가 %d줄, 삭제 %d줄)와 관련된 것만 분석했습니다.",
-	"pr.stages_files_left":                "바뀐 파일 %d개는 너무 많아 단계에 알리지 못했습니다.",
+	"pr.stages_files_left":                "바뀐 파일 %d개는 단계에 알리지 않았습니다. 저장소 설정이 제외했거나 한 번에 알리는 수를 넘은 파일입니다.",
 	"pr.stages_whole_files":               "바뀐 줄을 계산하지 못해(%s) 바뀐 파일 %d개 전체를 이 PR의 변경으로 보았습니다.",
 	"pr.unavailable.base_unavailable":     "기준 커밋을 받지 못함",
 	"pr.unavailable.merge_base_not_found": "merge base를 찾지 못함",
