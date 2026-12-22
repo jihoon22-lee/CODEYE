@@ -157,6 +157,11 @@ describe('the pages of the items', () => {
     const lend = panel().querySelector<HTMLElement>('[data-checklist="create-loan"] > summary')!;
     expect(lend.textContent).toContain(t.implementation.level.broken);
     expect(lend.textContent).toContain(t.implementation.testResult.fail);
+    // The load stage's checks count towards the level, so the row shows them where there are any.
+    const load = [...unfold(lend).querySelectorAll('.an-row')].find(r => r.querySelector('dt')!.textContent === t.stages.load)!;
+    expect(load.textContent).toContain('201이 셋이었고 같은 책의 대여가 세 건 남았다');
+    expect([...load.querySelectorAll<HTMLElement>('[data-result]')].map(r => r.dataset.result)).toEqual(['correct', 'broken']);
+    expect([...unfold(panel().querySelector('[data-checklist="login"] > summary')!).querySelectorAll('dt')].map(d => d.textContent)).not.toContain(t.stages.load);
     fireEvent.click(within(panel()).getByRole('button', { name: t.implementation.broken }));
     expect(rows()).toEqual(example.analysis.checklist.filter(c => c.level === 'broken').map(c => c.id));
     fireEvent.click(within(panel()).getByRole('button', { name: t.implementation.noTest }));

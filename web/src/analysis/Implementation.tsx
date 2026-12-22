@@ -3,7 +3,7 @@ import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
 import { CommandRefs, SavedScreen } from './Commands';
 import { ResultState, useAnalysis } from './context';
-import type { AppCheck, ChecklistItem, ReviewCheck } from './model';
+import type { AppCheck, ChecklistItem, ReviewCheck, StagedAnalysis } from './model';
 import { Place } from './Problems';
 import { ProblemLinks } from './Promises';
 
@@ -43,7 +43,21 @@ export function reviewResult(c: ChecklistItem): string {
   return both.includes('problem') ? 'problem' : both.includes('not_tried') ? 'not_tried' : 'clear';
 }
 
+// What the load stage saw of an item, which the implementation level counts too: its value after
+// changes made together and its data after a restart.
+function loadChecks(analysis: StagedAnalysis, id: string): AppCheck[] {
+  const records = analysis.stages.find(s => s.id === 'load')?.records ?? {};
+  const text = (v: unknown) => typeof v === 'string' && v !== '' ? v : undefined;
+  return ['concurrent_checks', 'restart_checks'].flatMap(name => (records[name] ?? []).filter(row => row.checklist_id === id).map((row, i) => ({
+    id: text(row.id) ?? `${name}-${i}`, result: text(row.result) ?? '', action: `${label(t.records, name)}: ${text(row.action) ?? text(row.stored) ?? ''}`,
+    expected: text(row.expected), actual: text(row.actual), note: text(row.note),
+    commands: Array.isArray(row.evidence) ? row.evidence.map(String) : [],
+  })));
+}
+
 function ChecklistRow({ c }: { c: ChecklistItem }) {
+  const { analysis } = useAnalysis();
+  const load = loadChecks(analysis, c.id);
   return <details data-checklist={c.id}>
     <summary>
       <span className="an-check-name"><b>{c.name}</b> <span className="an-kind">{label(m.kinds, c.kind)}</span></span>
@@ -60,6 +74,7 @@ function ChecklistRow({ c }: { c: ChecklistItem }) {
         <div className="an-row"><dt>{m.test}</dt><dd><TestLine c={c} /></dd></div>
         <div className="an-row"><dt>{m.app}</dt><dd>{c.app.checks.length === 0 ? <ResultState value={c.app.result} labels={m.appResult} />
           : <ul className="an-tried">{c.app.checks.map(x => <li key={x.id}><AppLine x={x} /></li>)}</ul>}</dd></div>
+        {load.length > 0 && <div className="an-row"><dt>{t.stages.load}</dt><dd><ul className="an-tried">{load.map(x => <li key={x.id}><AppLine x={x} labels={t.values.result} /></li>)}</ul></dd></div>}
         {c.findings.length > 0 && <div className="an-row"><dt>{m.problems}</dt><dd><ProblemLinks ids={c.findings} /></dd></div>}
       </dl>
     </div>
@@ -77,11 +92,11 @@ export function TestLine({ c }: { c: ChecklistItem }) {
   </>;
 }
 // screens: false where the stage shows its saved screens together.
-export function AppLine({ x, screens = true }: { x: AppCheck; screens?: boolean }) {
+export function AppLine({ x, screens = true, labels = m.appResult }: { x: AppCheck; screens?: boolean; labels?: Record<string, string> }) {
   const { commands } = useAnalysis();
   const screen = screens && x.screen ? commands.get(x.screen)?.screen : undefined;
   return <>
-    <p><ResultState value={x.result} labels={m.appResult} /> {x.action}</p>
+    <p><ResultState value={x.result} labels={labels} /> {x.action}</p>
     {(x.expected || x.actual) && <dl className="an-expected">
       {x.expected && <div><dt>{m.expected}</dt><dd>{x.expected}</dd></div>}
       {x.actual && <div><dt>{m.actual}</dt><dd>{x.actual}</dd></div>}
