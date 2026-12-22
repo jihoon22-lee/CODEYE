@@ -1262,6 +1262,9 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-1261 | 비밀정보 절의 기본 목록과 참고(`TestSecretsSectionSplitsDefaultAndReference`, web `reportAreas.test.tsx`) | 등급이 있는 비밀정보 절은 첫 줄이 영역 수이고 탐지·파일 집계 표가 없다. 탐지 표는 기본 목록의 탐지만 보이고 테스트 코드의 탐지는 "테스트·예제 코드 1건"으로 접힌다. 생성기 35 리비전은 모든 탐지를 한 표에 보인다. 모델 입력 보류와 비밀값 선별은 등급을 읽지 않는다 | REQ-012; NFR-006 |
 | TC-1262 | 저장소가 쓰지 않는 bandit(`TestBanditUseIsReadFromConfigHooksAndCI`, `TestDeprecationNoiseAndToolConfidence`) | `.bandit`·bandit YAML·pyproject `[tool.bandit]`과 낱말 `bandit`이 든 hook·CI 파일(`.pre-commit-config.yaml`, `.github/workflows/*.yml` 등)은 bandit 기록이고 저장소 전체에 적용된다. 낱말이 없는 CI 파일과 루트 밖 hook 파일은 기록이 아니다. 기록이 있는데 bandit 기록이 없거나 fixture 경로(`fixtures/…/.bandit`)에만 있으면 위치가 없는 결과까지 모든 bandit 결과가 `extra_check`이고, bandit을 쓰는 저장소에서는 확신도·등급 `LOW`만 `tool_low_severity`다 | REQ-007,012 |
 | TC-1263 | 시험 경로의 공급자 비밀값(`TestProviderSecretsStayOnTheDefaultListInTestCode`) | 시험·예제 경로의 `github-pat`·`aws-access-token`·`stripe-access-token`·`private-key` 탐지는 기본 목록이고 `generic-api-key`와 공급자가 없는 형식(`curl-auth-user`, `jwt`)은 `test_or_example_code`다(제품 경로의 `jwt`는 기본 목록). 다른 도구의 시험 코드 결과는 그대로 참고다. 생성 시 검증은 공급자 형식의 탐지를 시험 코드 등급 검사에서 뺀다 | REQ-012; NFR-006 |
+| TC-1830 | 옆으로 움직이는 탭 줄(`web/e2e/screens.spec.ts`의 "strips wider than a phone"과 "a strip that fits has no arrows"): 390px의 프로젝트 탭, 관리 탭, 보고서의 절 목록(지금 보고서와 이전 방식의 보고서), 1440px의 프로젝트 탭. 화면 밖의 탭을 여는 주소(`#/projects/p1/manage`, `#/admin/audit`) | 고른 탭이 줄 안에 보인다. 옆으로 더 있는 쪽 끝에만 화살표가 있고, 다 보이는 줄에는 없다 | REQ-012, NFR-005 |
+| TC-1831 | 390px의 추세 그래프(`web/e2e/screens.spec.ts`의 "the trend chart on a phone"): 실행 20개에서 50개로, 실행 6개 | 최신 실행이 보이는 채로 열리고 칸 이름이 화면 안에 있다. 오래된 실행이 더해져도 보던 실행이 제자리에 있다. 6개는 옆으로 움직이지 않고 모두 보인다. 페이지는 옆으로 밀리지 않는다 | REQ-040, NFR-005; [A246](DECISIONS.md#보고서) |
+| TC-1832 | 추세 그래프의 높이(`web/src/trendScale.test.ts`, `web/src/ProjectTrend.test.tsx`의 "marks a value drawn shortened and keeps its number"): 나머지보다 훨씬 큰 값 하나나 둘, 큰 값이 흔한 추세, 값이 적은 추세, 모두 0 | 훨씬 큰 값만 줄여 그리고 순서는 그대로다. 나머지는 서로 비례한다. 적힌 수는 그대로이고 줄인 값이 있을 때만 범례에 설명이 있다. 그 밖에는 모두 가장 큰 값에 비례한다 | REQ-040; [A246](DECISIONS.md#보고서) |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
@@ -1781,7 +1784,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-036,037 | API, REPORT | TC-360~365, TC-410,430,432,433,435,436,594, TC-1806 |
 | REQ-038 | REPORT, API | TC-435,436,461,465,650 |
 | REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
-| REQ-040 | REPORT, API | TC-470~473, TC-644 |
+| REQ-040 | REPORT, API | TC-470~473, TC-644, TC-1831, TC-1832 |
 | REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |

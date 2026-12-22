@@ -10,6 +10,7 @@ import { ProjectTrend, TREND_MAX_RUNS, pointLabel } from './ProjectTrend';
 import { formatRoute, parseRoute } from './router';
 import { ComparisonSection } from './HistoryView';
 import { json, mockFetch } from './test-utils';
+import { ko } from './locales/ko';
 import { trendKo as t } from './locales/trend-ko';
 
 // TC-473: the trend tab draws only the server's numbers, says what a partial comparison left
@@ -97,6 +98,34 @@ describe('project trend', () => {
     expect(document.querySelector('[data-merged-intro]')?.textContent).toBe(t.mergedIntro);
     const row = within(table).getAllByRole('row')[at + 1]!;
     expect(row.querySelector('[data-merged-findings="2"]')?.textContent).toBe(t.merged(2));
+  });
+
+  // TC-1832: a very large value is drawn shortened with its exact number, and the legend says so; a
+  // trend without one has no such mark. The longest run's time is written, as its bars have no labels.
+  it('marks a value drawn shortened and keeps its number', async () => {
+    show(withTrend(example).api);
+    await screen.findByRole('table');
+    expect(screen.queryByText(t.legend.shortened)).toBeNull();
+    expect(document.querySelector('[data-shortened]')).toBeNull();
+    cleanup();
+    const doc = copy();
+    const point = doc.points.find(p => p.report?.summary && p.change)!;
+    const values = [11, 6, 10, 14, 412, 9, 13, 8];
+    doc.points = values.map((actionable, i) => {
+      const p = structuredClone(point);
+      p.run_id = `run-${i}`;
+      p.report!.summary!.actionable_findings = actionable;
+      p.duration_seconds = i === 2 ? 10_700 : 640 + i;
+      return p;
+    });
+    show(withTrend(doc).api);
+    await screen.findByRole('table');
+    expect(screen.getByText(t.legend.shortened)).toBeTruthy();
+    const large = document.querySelector('.trend-point[href*="run-4"]')!;
+    expect(large.querySelector('[data-shortened]')).not.toBeNull();
+    expect(within(large as unknown as HTMLElement).getByText('412')).toBeTruthy();
+    expect(document.querySelector('.trend-point[href*="run-3"] [data-shortened]')).toBeNull();
+    expect(screen.getByText(t.panels.duration(ko.runHistory.duration(10_700)))).toBeTruthy();
   });
 
   it('says when there is nothing, one run, or nothing compared yet', async () => {

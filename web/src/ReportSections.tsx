@@ -18,6 +18,7 @@ import { InspectionReading, MeasurementReading, StaticDiagnosticReading, ToolCov
 import { ReportGoDependencies } from './ReportGoDependencies';
 import { noneText, secretsCoverage, staticCoverage } from './checkCoverage';
 import { ReportCodeStrengths } from './ReportCodeStrengths';
+import { useTabStrip } from './scrollStrip';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation, type ReportSearchTarget } from './ReportSearch';
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
 import { projectBehaviors } from './reportBehaviors';
@@ -793,16 +794,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const findingTarget = searchTarget?.kind === 'finding' ? searchTarget : undefined;
   const tabId = (key:string) => id + '-tab-' + key;
   const comparisonId = (index: number) => id + '-document-comparison-' + (index + 1);
-  useLayoutEffect(() => {
-    if (!tabbed) return;
-    const tab = document.getElementById(`${id}-tab-${active}`);
-    const strip = tab?.parentElement;
-    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return;
-    const item = tab.getBoundingClientRect();
-    const viewport = strip.getBoundingClientRect();
-    if (item.left < viewport.left) strip.scrollLeft += item.left - viewport.left;
-    if (item.right > viewport.right) strip.scrollLeft += item.right - viewport.right;
-  }, [tabbed, id, active]);
+  const strip = useTabStrip<HTMLDivElement>(`${tabbed}:${active}`);
   useLayoutEffect(() => {
     if (tabbed) return;
     const blocks = ORDER.map(key => document.getElementById(anchor(key)));
@@ -1150,7 +1142,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
     railCounts.set('metrics', n.format(report.areas.structure) + ' · ' + n.format(report.areas.duplication));
     if (!report.areas.gaps) railCounts.delete('gaps');
   } else if (reviewable.length) railCounts.set('code_review', String(reviewable.length));
-  const rail = tabbed ? <div role="tablist" aria-label={t.title} className="nav report-tabs">
+  const rail = tabbed ? <div ref={strip} role="tablist" aria-label={t.title} className="nav report-tabs scroll-strip">
     {TABS.map((key, i) => <button key={key} id={tabId(key)} type="button" role="tab" className="nav-link" aria-label={key === 'overview' ? s.overview : label(s.titles, key)} aria-selected={active === key}
       aria-controls={anchor(key)} tabIndex={active === key ? 0 : -1} onClick={() => select(key)}
       onKeyDown={e => {
@@ -1159,7 +1151,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         const to = { ArrowRight: next, ArrowDown: next, ArrowLeft: previous, ArrowUp: previous, Home: 0, End: TABS.length - 1 }[e.key];
         if (to !== undefined) { e.preventDefault(); select(TABS[to]); }
       }}><ReportIcon name={TAB_ICONS[key]} /><span>{key === 'overview' ? s.overview : label(s.titles, key)}</span>{railCounts.has(key) && <small className="report-rail-count" aria-hidden="true">{railCounts.get(key)}</small>}</button>)}
-  </div> : <nav aria-label={t.title} className="nav report-tabs">
+  </div> : <nav ref={strip} aria-label={t.title} className="nav report-tabs scroll-strip">
     {ORDER.map(key => <button key={key} type="button" className="nav-link" aria-controls={anchor(key)}
       aria-current={readingSection === key ? 'location' : undefined}
       onClick={() => go(key)}><ReportIcon name={TAB_ICONS[key]} /><span>{label(s.titles, key)}</span></button>)}
