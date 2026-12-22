@@ -33,6 +33,22 @@
   - 다시 실행한 결과는 그대로 세고, 세지 않은 실행은 결과 옆에 적는다.
   - 답이 늦거나 단계 제한에 걸린 호출은 그대로 센다.
 
+## 분석 지침의 확인
+
+분석 단계의 지침(`prompts/guide/`)을 고치면 문제를 심어 둔 작은 앱을 한 번 분석해 확인한다([A204](DECISIONS.md#분석-단계)).
+
+| 자리 | 있는 것 |
+|---|---|
+| `prompts/guide/` | 공통 글, 단계마다 글 하나, 단계의 순서와 넘기는 결과를 적은 `stages.json`, 결과 검사기 `check_result.py` |
+| `schemas/analysis-result.schema.json` | 결과 양식 |
+| `examples/analysis-result.json` | 채운 예시 |
+| `fixtures/practice-app/app` | 작은 웹 앱. 분석하는 사본에는 이 폴더만 넣는다 |
+| `fixtures/practice-app/answers` | 정답과, 정답 하나하나를 앱을 띄워 확인하는 `verify.py`. 지침을 쓰거나 고치는 사람과 에이전트는 읽지 않는다 |
+
+- 지침과 양식과 예시가 서로 맞는지는 `python3 prompts/guide/check_result.py --self-test`로 본다. `scripts/validate_bundle.py`가 이 시험과 정답의 위치를 함께 확인한다.
+- 결과 하나는 `python3 prompts/guide/check_result.py <결과> --commands <명령 기록>`으로 검사한다. 양식, 단계 사이의 참조, 기록과 맞지 않는 상태, 없는 명령 번호를 찾는다.
+- 찾은 수는 정답마다 센다. 정답의 일이 일어나는 조건과 결과를 말한 문제만 찾은 것으로 본다. 정답에 없는 문제는 앱을 띄워 맞는지 확인한 뒤에 틀렸다고 센다.
+
 ## 평가 원칙
 
 - 많은 경고, 긴 보고서, 많은 모델 호출을 품질로 보지 않는다. 경고 수나 에이전트 수 증가를 품질 향상으로 발표하지 않는다.

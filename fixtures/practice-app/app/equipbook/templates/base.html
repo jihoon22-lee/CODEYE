@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} - 공용 장비 예약</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <header>
+    <strong>공용 장비 예약</strong>
+    {% if g.user %}
+    <nav>
+      <a href="{{ url_for('web.home') }}">내 예약{% if unread %} (새 알림 {{ unread }}){% endif %}</a>
+      <a href="{{ url_for('web.item_list') }}">장비</a>
+      {% if is_manager() %}
+      <a href="{{ url_for('web.admin_bookings') }}">예약 관리</a>
+      <a href="{{ url_for('web.monthly_report') }}">사용 현황</a>
+      {% endif %}
+    </nav>
+    <form method="post" action="{{ url_for('web.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <span>{{ g.user.name }}</span>
+      <button>로그아웃</button>
+    </form>
+    {% endif %}
+  </header>
+  <main>
+    {% for message in get_flashed_messages() %}<p class="message" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

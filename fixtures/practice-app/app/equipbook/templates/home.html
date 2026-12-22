@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}내 예약{% endblock %}
+{% block content %}
+<h1>내 예약</h1>
+<p>시작일이 늦은 순서로 50건까지 보입니다.</p>
+<table>
+  <thead><tr><th>장비</th><th>기간</th><th>수량</th><th>상태</th></tr></thead>
+  <tbody>
+  {% for booking in bookings %}
+    <tr>
+      <td><a href="{{ url_for('web.booking_detail', booking_id=booking.id) }}">{{ booking.item_name }}</a></td>
+      <td>{{ booking.start_date }} ~ {{ booking.end_date }}</td>
+      <td>{{ booking.quantity }}</td>
+      <td>{{ STATUS_LABELS[booking.status] }}{% if booking.status == 'out' and booking.end_date < today %} <em class="late">기한 지남</em>{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4">예약이 없습니다. <a href="{{ url_for('web.item_list') }}">장비를 골라 예약하세요.</a></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>기다리는 빈자리</h2>
+<ul>
+  {% for item, entry in waiting %}<li>{{ item.name }}: {{ entry.start }} ~ {{ entry.end }}</li>{% else %}<li>신청한 빈자리 알림이 없습니다.</li>{% endfor %}
+</ul>
+
+<h2>알림</h2>
+<ul>
+  {% for notice in notices %}
+  <li{% if not notice.read_at %} class="unread"{% endif %}><time>{{ notice.created_at }}</time> {{ notice.body }}</li>
+  {% else %}
+  <li>알림이 없습니다.</li>
+  {% endfor %}
+</ul>
+{% if unread %}
+<form method="post" action="{{ url_for('web.read_notices') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>모두 읽음으로 표시</button>
+</form>
+{% endif %}
+{% endblock %}

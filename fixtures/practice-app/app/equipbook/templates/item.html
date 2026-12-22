@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }}{% endblock %}
+{% block content %}
+<h1>{{ item.name }} <small>{{ item.code }}</small></h1>
+<dl>
+  <dt>분류</dt><dd>{{ item.category }}</dd>
+  <dt>위치</dt><dd>{{ item.location or '-' }}</dd>
+  <dt>수량</dt><dd>{{ item.quantity }}</dd>
+  <dt>참고</dt><dd>{{ item.note or '-' }}</dd>
+  <dt>설명서</dt>
+  <dd>{% if item.manual_file %}<a href="{{ url_for('web.download_manual', name=item.manual_file) }}">{{ item.manual_file }}</a>{% else %}-{% endif %}</dd>
+</dl>
+{% if is_manager() %}
+<form method="post" action="{{ url_for('web.upload_manual', item_id=item.id) }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>설명서(PDF, TXT) <input type="file" name="file" accept=".pdf,.txt" required></label>
+  <button>올리기</button>
+</form>
+{% endif %}
+
+<h2>예약하기</h2>
+<form id="booking-form" class="stack" data-item="{{ item.id }}">
+  <label>시작일 <input type="date" name="start_date" min="{{ today }}" required></label>
+  <label>종료일 <input type="date" name="end_date" min="{{ today }}" required></label>
+  <label>수량 <input type="number" name="quantity" min="1" value="1" required></label>
+  <label>용도 <input name="purpose" maxlength="200"></label>
+  <p>한 번에 {{ max_days }}일까지 예약할 수 있습니다. <span id="free-units"></span></p>
+  <div>
+    <button type="submit">예약</button>
+    <button type="button" id="waitlist-button">빈자리 알림 받기</button>
+  </div>
+  <p id="form-message" class="message" role="alert" hidden></p>
+</form>
+
+<h2>날짜별 남은 수량</h2>
+<p class="pages">
+  <a href="{{ url_for('web.item_detail', item_id=item.id, month=previous_month) }}">이전 달</a>
+  {{ month }}
+  <a href="{{ url_for('web.item_detail', item_id=item.id, month=next_month) }}">다음 달</a>
+</p>
+<ol class="calendar">
+  {% for name in '일월화수목금토' %}<li class="weekday">{{ name }}</li>{% endfor %}
+  {% for _ in range(blanks) %}<li></li>{% endfor %}
+  {% for day, free in days.items() %}<li{% if free == 0 %} class="full"{% endif %}>{{ day.day }}<b>{{ free }}</b></li>{% endfor %}
+</ol>
+{% endblock %}

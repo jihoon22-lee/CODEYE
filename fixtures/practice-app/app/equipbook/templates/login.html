@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}로그인{% endblock %}
+{% block content %}
+<h1>로그인</h1>
+<form method="post" class="stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>아이디 <input name="username" autocomplete="username" maxlength="50" required autofocus></label>
+  <label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>로그인</button>
+</form>
+{% endblock %}
