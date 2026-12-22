@@ -339,7 +339,7 @@ func TestSecretsAreMaskedBeforeAnEntryIsKept(t *testing.T) {
 	b.world.Mask = func(s string) string { return strings.ReplaceAll(s, found, "[REDACTED]") }
 	var saved map[string][]Entry
 	b.OnRecord(func(l map[string][]Entry) error { saved = l; return nil })
-	in := clone(t, r.List("test.problems")[0], Entry{"title": "키 " + key + "가 드러난다", "condition": "값 " + found + "을 넣을 때", "id": "test-" + found})
+	in := clone(t, r.List("test.problems")[0], Entry{"title": "키 " + key + "가 드러난다", "condition": "값 " + found + "을 넣을 때"})
 	out, faults, err := h.Record("problems", raw(t, in))
 	if err != nil || faults != nil || !out.Masked {
 		t.Fatalf("%+v %s %v", out, texts(faults), err)
@@ -348,7 +348,7 @@ func TestSecretsAreMaskedBeforeAnEntryIsKept(t *testing.T) {
 		if e.Str("title") != "키 [REDACTED]가 드러난다" || e.Str("condition") != "값 [REDACTED]을 넣을 때" {
 			t.Errorf("kept as %q and %q", e.Str("title"), e.Str("condition"))
 		}
-		if e.Str("id") != "test-"+found || !slices.Equal(e.Strs("locations"), in.Strs("locations")) || !slices.Equal(e.Strs("evidence"), in.Strs("evidence")) || e.Str("severity") != in.Str("severity") {
+		if e.Str("id") != in.Str("id") || !slices.Equal(e.Strs("locations"), in.Strs("locations")) || !slices.Equal(e.Strs("evidence"), in.Strs("evidence")) || e.Str("severity") != in.Str("severity") {
 			t.Errorf("a name, a place or a number changed: %v", e)
 		}
 	}
@@ -362,5 +362,58 @@ func TestSecretsAreMaskedBeforeAnEntryIsKept(t *testing.T) {
 	}
 	if err := b.Put("texts", Entry{"item": "error", "text": key}); err != nil || b.Lists()["texts"][1].Str("text") != "[REDACTED]" {
 		t.Errorf("the platform's own entry: %v %v", err, b.Lists())
+	}
+}
+
+// TC-1709: a secret found in the project, or one shaped like a credential,
+// refuses the entry when it stands where a sentence does not: a name, a
+// path, a place, a number, a field the form does not have. The refusal names
+// the field and never repeats the value.
+func TestSecretOutsideATextRefusesTheEntry(t *testing.T) {
+	r := example(t)
+	found, key := "hunter"+"-of-the-lake", "sk-"+strings.Repeat("a1", 12)
+	of := func(name string, i int, change Entry) Entry { return clone(t, r.List(name)[i], change) }
+	for name, c := range map[string]struct {
+		list  string
+		entry Entry
+		field string
+	}{
+		"id":                  {"test.problems", of("test.problems", 0, Entry{"id": "test-" + found}), "id"},
+		"path":                {"environment.components", of("environment.components", 0, Entry{"path": "config/" + found + ".py"}), "path"},
+		"location":            {"test.problems", of("test.problems", 0, Entry{"locations": []any{"config/" + found + ".py:3"}}), "locations[0]"},
+		"command number":      {"test.problems", of("test.problems", 0, Entry{"evidence": []any{found}}), "evidence[0]"},
+		"reference":           {"summary.priorities", of("summary.priorities", 0, Entry{"problem_id": found}), "problem_id"},
+		"tool result":         {"static_analysis.judgements", of("static_analysis.judgements", 0, Entry{"finding_ids": []any{found + ":1"}}), "finding_ids[0]"},
+		"value of a choice":   {"test.problems", of("test.problems", 0, Entry{"severity": found}), "severity"},
+		"credential in an id": {"test.problems", of("test.problems", 0, Entry{"id": key}), "id"},
+		"unknown field":       {"test.problems", of("test.problems", 0, Entry{"password": found}), "password"},
+		"name of a field":     {"test.problems", of("test.problems", 0, Entry{found: "x"}), "entry"},
+		"list for a text":     {"test.problems", of("test.problems", 0, Entry{"title": []any{found}}), "title[0]"},
+		"object for a text":   {"test.problems", of("test.problems", 0, Entry{"title": map[string]any{"ko": found}}), "title.ko"},
+	} {
+		stage, list, _ := strings.Cut(c.list, ".")
+		b, h, _ := bookAt(t, stage, nil)
+		b.world.Mask = func(s string) string { return strings.ReplaceAll(s, found, "[REDACTED]") }
+		before := len(b.Lists()[list])
+		_, faults, err := h.Record(list, raw(t, c.entry))
+		if err != nil || len(faults) != 1 || faults[0].Field != c.field || !strings.Contains(faults[0].Text, "비밀번호나 키") {
+			t.Errorf("%s: %s %v", name, texts(faults), err)
+		}
+		if said := texts(faults); strings.Contains(said, found) || strings.Contains(said, key) {
+			t.Errorf("%s: the refusal repeats the value", name)
+		}
+		if err := b.Put(list, c.entry); err == nil || strings.Contains(err.Error(), found) || strings.Contains(err.Error(), key) {
+			t.Errorf("%s: the platform's own entry: %v", name, err)
+		}
+		if left := b.Preset(list, []Entry{c.entry}); left != 1 || len(b.Lists()[list]) != before {
+			t.Errorf("%s: an entry of an earlier analysis was kept", name)
+		}
+	}
+	// A word the form itself offers is no secret, whatever the project uses
+	// as its password.
+	b, h, _ := bookAt(t, "test", nil)
+	b.world.Mask = func(s string) string { return strings.ReplaceAll(s, "critical", "[REDACTED]") }
+	if _, faults, err := h.Record("problems", raw(t, of("test.problems", 0, Entry{"severity": "critical"}))); err != nil || faults != nil {
+		t.Errorf("a value of the form: %s %v", texts(faults), err)
 	}
 }

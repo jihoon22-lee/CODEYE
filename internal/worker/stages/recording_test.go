@@ -112,8 +112,25 @@ func TestRecordingToolsMaskSecrets(t *testing.T) {
 	if r.IsError || !strings.Contains(r.Text, "가렸다") || b.Lists()["components"][0].Str("role") != "키 [REDACTED]와 [REDACTED]를 쓴다" {
 		t.Errorf("%+v %v", r, b.Lists())
 	}
+	for field, entry := range map[string]object{
+		"id":   {"id": found, "kind": "web_app", "path": "app", "role": "주문"},
+		"path": {"id": "shop", "kind": "web_app", "path": "app/" + found, "role": "주문"},
+	} {
+		r = call(t, p, "record", object{"list": "components", "entry": entry})
+		if !r.IsError || !strings.Contains(r.Text, "- "+field+": 비밀번호나 키") || strings.Contains(r.Text, found) {
+			t.Errorf("%s: %+v", field, r)
+		}
+	}
+	if len(b.Lists()["components"]) != 1 {
+		t.Errorf("a refused entry was kept: %v", b.Lists())
+	}
 	if r = call(t, p, "records", object{}); strings.Contains(r.Text, key) || strings.Contains(r.Text, found) {
 		t.Errorf("read back: %s", r.Text)
+	}
+	for _, args := range []object{{"status": found, "reason": "x"}, {"status": object{"is": found}}, {"status": "partial", "reason": []string{found}}} {
+		if r = call(t, p, "finish", args); !r.IsError || strings.Contains(r.Text, found) || p.finished() != nil {
+			t.Errorf("%+v", r)
+		}
 	}
 	call(t, p, "finish", object{"status": "not_done", "reason": "토큰 " + key + " 때문에 막혔다", "unblock": found + "를 바꾼다"})
 	if got := p.finished(); got == nil || got.Reason != "토큰 [REDACTED] 때문에 막혔다" || got.Unblock != "[REDACTED]를 바꾼다" {

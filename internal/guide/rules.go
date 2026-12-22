@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 )
 
 // The names the rules go by. A list or a field the guide drops takes its
@@ -117,9 +115,6 @@ func (h *Hand) relations(list string, e Entry) []Fault {
 			if b.world.Screen == nil || !b.world.Screen(value) {
 				add(at, "저장한 화면이 아니다: %s. 브라우저 도구로 저장한 이름을 적거나 필드를 뺀다", value)
 			}
-		}
-		if credshape.Credential([]byte(value)) {
-			add(at, "비밀번호나 키의 값처럼 보이는 글자가 있다. 값은 빼고 이름과 위치만 적는다")
 		}
 	})
 	if len(out) > 0 {

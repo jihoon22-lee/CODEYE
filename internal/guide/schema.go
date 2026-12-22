@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -314,6 +315,55 @@ func (f *form) mapTexts(v any, n *node, change func(string) string) any {
 		return out
 	}
 	return v
+}
+
+// strays names the fields of v whose string is no text of the form n and
+// that bad reports: an id, a place, a number, a value in the wrong shape, a
+// field the form does not have. A value the form itself offers is none.
+func (f *form) strays(v any, n *node, at string, bad func(string) bool) []string {
+	if _, ok := v.(string); ok && n != nil && n.text() {
+		return nil
+	}
+	for n != nil && n.Ref != "" {
+		n = f.root.Defs.parts[strings.TrimPrefix(n.Ref, defsPrefix)]
+	}
+	switch v := v.(type) {
+	case string:
+		if n != nil && (n.Const != nil && same(v, n.constant) || slices.ContainsFunc(n.Enum, func(e any) bool { return same(v, e) })) {
+			return nil
+		}
+		if bad(v) {
+			return []string{at}
+		}
+	case map[string]any:
+		var out []string
+		for _, name := range sortedKeys(v) {
+			if bad(name) {
+				// The name is the secret: only what holds it is named.
+				if at == "" {
+					at = "entry"
+				}
+				return []string{at}
+			}
+			var part *node
+			if n != nil {
+				part = n.Properties.parts[name]
+			}
+			out = append(out, f.strays(v[name], part, join(at, name), bad)...)
+		}
+		return out
+	case []any:
+		var out []string
+		var part *node
+		if n != nil {
+			part = n.Items
+		}
+		for i, x := range v {
+			out = append(out, f.strays(x, part, fmt.Sprintf("%s[%d]", at, i), bad)...)
+		}
+		return out
+	}
+	return nil
 }
 
 // walk lists what of v does not fit n.

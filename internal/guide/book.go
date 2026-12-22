@@ -59,7 +59,8 @@ type World struct {
 	// Findings are the ids of the tool results the stage was handed.
 	Findings map[string]bool
 	// Mask hides the secret values the caller knows of in a text; what looks
-	// like a credential is masked without it.
+	// like a credential is masked without it. An entry with one of them
+	// outside its texts is refused.
 	Mask func(string) string
 }
 
@@ -126,8 +127,8 @@ func (b *Book) Preset(list string, entries []Entry) (left int) {
 		b.preset[list] = map[string]bool{}
 	}
 	for _, e := range entries {
-		e, _ = b.masked(list, e)
-		if len(b.pack.form.walk(map[string]any(e), b.pack.form.lists[b.stage.ID][list], "", "")) > 0 {
+		e, _, faults := b.masked(list, e)
+		if len(faults) > 0 || len(b.pack.form.walk(map[string]any(e), b.pack.form.lists[b.stage.ID][list], "", "")) > 0 {
 			left++
 			continue
 		}
@@ -144,25 +145,37 @@ func (b *Book) Preset(list string, entries []Entry) (left int) {
 func (b *Book) Put(list string, e Entry) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	e, _ = b.masked(list, e)
-	if faults := b.pack.form.walk(map[string]any(e), b.pack.form.lists[b.stage.ID][list], "", ""); len(faults) > 0 {
+	e, _, faults := b.masked(list, e)
+	if len(faults) == 0 {
+		faults = b.pack.form.walk(map[string]any(e), b.pack.form.lists[b.stage.ID][list], "", "")
+	}
+	if len(faults) > 0 {
 		return fmt.Errorf("%s.%s: %s", b.stage.ID, list, faults[0])
 	}
 	b.keep(list, e, 0)
 	return nil
 }
 
-// masked is an entry with the secrets in its texts hidden, before anything is
-// done with it. Ids, places and command numbers are left alone: the rules
-// refuse one that looks like a credential.
-func (b *Book) masked(list string, e Entry) (Entry, bool) {
+// masked is an entry with the secrets in its texts hidden, before anything
+// else is done with it. A secret anywhere else, in a name, a path or a place,
+// cannot be cut out of it: the entry is refused, and the refusal does not
+// repeat the value.
+func (b *Book) masked(list string, e Entry) (Entry, bool, []Fault) {
+	n := b.pack.form.lists[b.stage.ID][list]
+	var faults []Fault
+	for _, field := range b.pack.form.strays(map[string]any(e), n, "", func(s string) bool { return b.world.masked(s) != s }) {
+		faults = append(faults, Fault{field, "비밀번호나 키의 값처럼 보이는 글자가 있다. 값은 빼고 이름과 위치만 적는다"})
+	}
+	if faults != nil {
+		return nil, false, faults
+	}
 	changed := false
-	v := b.pack.form.mapTexts(map[string]any(e), b.pack.form.lists[b.stage.ID][list], func(s string) string {
+	v := b.pack.form.mapTexts(map[string]any(e), n, func(s string) string {
 		m := b.world.masked(s)
 		changed = changed || m != s
 		return m
 	})
-	return Entry(v.(map[string]any)), changed
+	return Entry(v.(map[string]any)), changed, nil
 }
 
 func (b *Book) keep(list string, e Entry, hand int) (replaced bool) {
@@ -262,7 +275,10 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if faults != nil {
 		return Outcome{}, faults, nil
 	}
-	entry, masked := b.masked(list, entry)
+	entry, masked, faults := b.masked(list, entry)
+	if faults != nil {
+		return Outcome{}, faults, nil
+	}
 	if faults = b.pack.form.walk(map[string]any(entry), b.pack.form.lists[b.stage.ID][list], "", ""); len(faults) > 0 {
 		return Outcome{}, faults, nil
 	}
