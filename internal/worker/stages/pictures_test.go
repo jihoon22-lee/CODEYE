@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/skipbasis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
@@ -189,6 +190,81 @@ func TestConversationWithoutPicturesIsCutToo(t *testing.T) {
 		}
 		if hold := time.Duration(c.holds) * c.limits.Hold; took < hold || took > hold+c.took+20*time.Second {
 			t.Errorf("%s: took %s", name, took)
+		}
+	}
+}
+
+// TC-1825: a stage that used the browser without pictures, after the model's
+// server failed a conversation that saw some, says so with the code of that
+// failure. Only a server that refused the request leaves the later
+// conversations without pictures too, and only then the same inputs are
+// expected to end the same way. A stage without the browser says nothing.
+func TestStagesSayTheyWereHeldWithoutPictures(t *testing.T) {
+	const refused, away = "stage_held_without_pictures:model_request_refused", "stage_held_without_pictures:model_unavailable"
+	for _, c := range []struct {
+		name   string
+		status int
+		// blind: the rest of the share that was cut off is done without the
+		// browser.
+		blind bool
+		// pictures are those of the two conversations for the first share, the
+		// one for the second and the ones of the two later stages.
+		pictures     []int
+		app, recheck []string
+		stands       bool
+	}{
+		{name: "refused", status: 400, pictures: []int{1, 0, 0, 0, 0}, app: []string{refused}, recheck: []string{refused}, stands: true},
+		{name: "refused, the rest without the browser", status: 413, blind: true, pictures: []int{1, 0, 0, 0, 0}, app: []string{refused}, recheck: []string{refused}, stands: true},
+		{name: "away", status: 503, pictures: []int{1, 0, 2, 0, 1}, app: []string{away}},
+		{name: "away, the rest without the browser", status: 503, blind: true, pictures: []int{1, 0, 2, 0, 1}, stands: true},
+	} {
+		r := newRig(t, testBase(), Limits{}, func(x *chat) opencode.Reply {
+			switch {
+			case x.stage == "load":
+				x.use("load", object{"url": "http://127.0.0.1:8000/orders", "concurrency": 1, "seconds": 5})
+				return x.finish("partial", "모른다", "")
+			case x.stage == "recheck":
+				x.use("browser", object{"action": "screenshot", "name": "again"})
+				x.record("verdicts", object{"problem_id": x.share()[0], "verdict": "unconfirmed", "reason": "모른다"})
+				return x.finish("done", "", "")
+			case x.n == 1:
+				if len(x.texts) == 1 {
+					show(x, x.share()[0])
+				}
+				return opencode.Reply{Reason: "model_unavailable", StepDone: true, Provider: &opencode.ProviderFailure{Status: c.status}}
+			}
+			for _, id := range x.share() {
+				if x.n == 2 && c.blind {
+					x.record("checks", object{"id": "use-" + id, "checklist_id": id, "result": "not_tried", "note": "해 보지 못했다"})
+				} else {
+					show(x, id)
+				}
+			}
+			return x.finish("done", "", "")
+		})
+		r.model.lenient = true
+		r.given("checklist", "done", "", "", map[string][]object{"items": items(12)})
+		r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-high", "error", "high", object{"locations": []string{"app/main.py:4"}})}})
+		for _, stage := range []string{"app", "load", "recheck"} {
+			r.run(stageTask(stage))
+		}
+		if got := r.pictures(); !slices.Equal(got, c.pictures) {
+			t.Errorf("%s: pictures shown %v, want %v", c.name, got, c.pictures)
+		}
+		// This job has no secrets analysis, which every stage says.
+		others := func(l []string) []string {
+			return slices.DeleteFunc(slices.Clone(l), func(code string) bool { return code == LimNotScreened })
+		}
+		var said []string
+		for stage, want := range map[string][]string{"app": c.app, "load": nil, "recheck": c.recheck} {
+			got := others(r.docs[stage].Limitations)
+			if !slices.Equal(got, want) || !slices.Equal(others(r.result[stage].Limitations), want) {
+				t.Errorf("%s: %s says %v, want %v", c.name, stage, got, want)
+			}
+			said = append(said, got...)
+		}
+		if ok, why := skipbasis.Report("completed", []byte(mustJSON(t, object{"status": "completed", "limitations": said}))); ok != c.stands {
+			t.Errorf("%s: a basis %v (%s) with %v", c.name, ok, why, said)
 		}
 	}
 }

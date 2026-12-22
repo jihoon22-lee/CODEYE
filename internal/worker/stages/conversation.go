@@ -293,6 +293,12 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	return out
 }
 
+// browsed reports whether the conversation used the app in the browser.
+func (o *talked) browsed() bool {
+	c := o.record.Tools[stagetools.ToolBrowser]
+	return c.Count > c.Refused
+}
+
 // note adds what a reply says of its call to the conversation's record.
 func (o *talked) note(r opencode.Reply) {
 	if r.Model != "" {

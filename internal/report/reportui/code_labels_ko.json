@@ -643,6 +643,7 @@
     "stage_conversation_unfinished": "모델이 단계의 기록을 끝맺지 않고 멈춤 (실패)",
     "stage_does_not_apply": "환경 파악에서 이 프로젝트에 해당하지 않는다고 본 단계 (제외)",
     "stage_held_without_commands": "명령을 실행하지 않고 코드를 읽어서만 한 단계 (참고)",
+    "stage_held_without_pictures": "일부 화면은 글과 목록만 보고 확인한 단계. 겹침이나 색처럼 그림에만 보이는 것은 확인하지 못함 (참고)",
     "stage_not_started_after_recovery": "앞 단계의 프로그램이 모두 끝났는지 확인하지 못해 시작하지 않음 (실패)",
     "stage_nothing_handed_over": "앞 단계가 넘겨준 것이 없어 시작하지 않음 (미실행)",
     "stage_outside_change": "이 변경과 관련된 것이 없어 하지 않은 단계 (제외)",

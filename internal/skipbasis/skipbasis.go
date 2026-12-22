@@ -292,6 +292,11 @@ const (
 	// withoutCommands is the limitation of a stage that can use commands and
 	// was held without them.
 	withoutCommands = "stage_held_without_commands"
+	// withoutPictures is the limitation of a stage that used the browser
+	// without seeing its pictures. The code the model's server failed the
+	// conversation before it with follows it.
+	withoutPictures = "stage_held_without_pictures"
+	requestRefused  = "model_request_refused"
 )
 
 // reportGaps are the parts of a stored report that say why it is partial.
@@ -356,23 +361,44 @@ type reviewTask struct {
 	Reason     *string `json:"reason"`
 }
 
+// stands reports whether the same inputs give the limitation again. Two of
+// the stages' limitations need more than their code: a stage was held without
+// commands for want of a permission, which a stage of the report says, and
+// without pictures because the model's server refuses a request with so many.
+// One that was away then may take them next time.
+func stands(limitation string, stages []stage) bool {
+	switch base(limitation) {
+	case withoutCommands:
+		return slices.ContainsFunc(stages, stage.withheld)
+	case withoutPictures:
+		return limitation == withoutPictures+":"+requestRefused
+	}
+	return Repeatable(limitation)
+}
+
 // Report reasons whether a stored report of the basis run (its status
-// column and body) stands for the same inputs. A completed report does. A
+// column and body) stands for the same inputs. A completed report does,
+// unless a stage did without the pictures for a reason that may be gone. A
 // partial one does only when its body says partial too, every limitation is
 // repeatable, no analysis stage was cut off or lost its record, no AI
 // review task lacks or lost its record, and no test failed or ran in part.
 // Anything else, including a body this function cannot read, is a no; the
 // second value names why.
 func Report(status string, body []byte) (bool, string) {
-	switch status {
-	case "completed":
-		return true, ""
-	case "partial":
-	default:
+	if status != "completed" && status != "partial" {
 		return false, "report_not_usable"
 	}
 	var r reportGaps
-	if json.Unmarshal(body, &r) != nil || r.Status != "partial" {
+	err := json.Unmarshal(body, &r)
+	if status == "completed" {
+		for _, l := range r.Limitations {
+			if base(l) == withoutPictures && !stands(l, nil) {
+				return false, "limitation:" + base(l)
+			}
+		}
+		return true, ""
+	}
+	if err != nil || r.Status != "partial" {
 		return false, "report_unreadable"
 	}
 	var stages []stage
@@ -382,7 +408,7 @@ func Report(status string, body []byte) (bool, string) {
 		}
 	}
 	for _, l := range r.Limitations {
-		if !Repeatable(l) && !(l == withoutCommands && slices.ContainsFunc(stages, stage.withheld)) {
+		if !stands(l, stages) {
 			return false, "limitation:" + base(l)
 		}
 	}
