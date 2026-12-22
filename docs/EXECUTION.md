@@ -1299,6 +1299,7 @@ codeye serve --reconcile-interval 5s
   - run 요청 본문의 digest(profile·`source_policy`·scope)
   - 프로젝트 설정 리비전
   - 보고서 생성기 버전과 보고서 schema 버전
+  - run이 시작한 [저장된 점검 목록](#점검-목록과-실행-방법의-저장)에서 사람이 마지막으로 고친 판의 번호. 사람이 고친 적이 있을 때만 넣는다. 분석이 저장한 판은 넣지 않는다. 그 판은 직전 분석의 결과라 넣으면 분석이 끝날 때마다 한 번 더 분석하게 된다([A223](DECISIONS.md)).
   - 분석 환경 digest는 다음을 담는다.
     - 워커 실행 파일의 SHA-256(워커가 시작할 때 실행 중인 이미지 `/proc/self/exe`에서 한 번 계산한다. 분석기 해석기·검토 지침·opengrep 규칙 같은 내장 규칙·보고서 입력이 들어 있다).
     - hello 전체에서 워커별 필드만 비운 것(설정된 도구 경로, 시작 때 확인한 분석기·도구 체인 버전과 쓸 수 없는 분석기, 시험·의존성·모델 설정)
@@ -1325,7 +1326,7 @@ codeye serve --reconcile-interval 5s
   - 대상 저장소 안의 도구 설정은 소스 내용 digest에 들어 있다.
   - 사람의 판정은 넣지 않는다.
     - 판정은 보고서를 다시 만들지 않고 화면에서 바로 적용되기 때문이다.
-  - 키 앞의 판 문자열(`codeye-inputs/1`)은 controller가 더하는 구성이 바뀔 때, 분석 환경 문서의 `version`은 워커가 담는 구성이 바뀔 때 올린다.
+  - 키 앞의 판 문자열(`codeye-inputs/1`, 사람이 고친 점검 목록이 든 키는 `codeye-inputs/2`)은 controller가 더하는 구성이 바뀔 때, 분석 환경 문서의 `version`은 워커가 담는 구성이 바뀔 때 올린다.
 - **기준 run.** 같은 예약이 만든 run 중 이 run보다 앞서 만들어졌고 생략되지 않은 가장 최근 run 하나다.
   - 더 앞을 찾지 않으므로 사이에 실패나 바뀐 입력이 있으면 반드시 분석한다.
   - 기준은 다음을 모두 만족해야 한다.
@@ -1384,7 +1385,7 @@ codeye serve --reconcile-interval 5s
     - `basis_builder_differs`
     - `basis_too_old`
     - `basis_key_missing`
-    - `inputs_changed:<부분>`(digest가 다른 부분을 `source`·`environment`·`request`·`settings`로, 저장된 부분이 모두 같으면 `other`)
+    - `inputs_changed:<부분>`(digest가 다른 부분을 `source`·`environment`·`request`·`settings`·`checklist`로, 저장된 부분이 모두 같으면 `other`)
     - `basis_task_not_repeatable:<task 상태>:<사유>`
     - `basis_report_not_repeatable:<보고서 쪽 이유>`(`limitation:<코드>`, `ai_review:<결과>`, `tests_<상태>` 등)
     - 그리고 결정 없이 스냅샷을 고정한 run의 `inputs_unknown`.

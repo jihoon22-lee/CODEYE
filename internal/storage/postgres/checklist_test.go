@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -384,5 +385,45 @@ func TestAttemptChecklist(t *testing.T) {
 	e.fix(o, "other")
 	if h, err := e.s.AttemptChecklist(e.ctx, o.o.AttemptID); err != nil || h == nil || h.Revision != 1 || h.Complete || h.Before != nil || h.SameSource || itemIDs(Checklist{Content: h.Content}) != "sign-in " {
 		t.Fatalf("a person's list %+v %v", h, err)
+	}
+}
+
+// TC-1736: a scheduled run is not skipped once a person changed the saved
+// checklist, also while the last analysis ran, and the run after it is again.
+// The revisions an analysis saves are no reason to analyse twice.
+func TestPersonsEditOfTheChecklistAnalysesAgain(t *testing.T) {
+	c := newChecklistEnv(t)
+	sc, err := c.s.CreateSchedule(c.ctx, c.user, c.project.ID, domain.NewID(), ScheduleInput{Cron: "0 3 * * *", Timezone: "UTC", Overlap: "queue", Misfire: "latest_once", Run: json.RawMessage(stagesRun)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &skipEnv{nodeEnv: c.nodeEnv, n: c.n, sc: sc, fires: ts("2030-01-01T03:00:00Z")}
+	fire := func() (Ownership, string) { c.ready(); return e.fire() }
+
+	o, first := fire()
+	e.inputs(o, sourceA, envA)
+	e.analyse(o, first, "succeeded", "", report.BuilderVersion)
+	c.again(started{run: first}, result(true, "sign-in"))
+	o, _ = fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "skip "+first {
+		t.Fatalf("nothing changed: %s", got)
+	}
+	e.skipped(o)
+
+	c.rename("sign-in", "첫 이름")
+	o, second := fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" || e.why(second) != "inputs_changed:checklist" {
+		t.Fatalf("a person's edit: %s, %s", got, e.why(second))
+	}
+	c.rename("sign-in", "둘째 이름") // while it runs
+	e.analyse(o, second, "succeeded", "", report.BuilderVersion)
+	o, third := fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" || e.why(third) != "inputs_changed:checklist" {
+		t.Fatalf("an edit during the last run: %s, %s", got, e.why(third))
+	}
+	e.analyse(o, third, "succeeded", "", report.BuilderVersion)
+	o, _ = fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "skip "+third {
+		t.Fatalf("after it was analysed: %s", got)
 	}
 }
