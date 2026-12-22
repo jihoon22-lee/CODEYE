@@ -49,10 +49,10 @@ export const analysisKo = {
   units: {
     tool_results: '도구 결과',
     documents: '문서',
-    comparisons: '견준 곳',
+    comparisons: '견주어 본 곳',
     checklist: '점검 항목',
     promises: '약속',
-    concurrent_checks: '동시 변경',
+    concurrent_checks: '동시에 바꿔 본 것',
     targets: '부하 대상',
   } as Record<string, string>,
   looked: (stage: string, unit: string, done: number, total: number) => `${stage}: ${unit} ${total}개 중 ${done}개`,

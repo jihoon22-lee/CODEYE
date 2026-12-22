@@ -3,7 +3,7 @@
 // function is pure: the clock is a parameter, so a run opened long after it finished shows the
 // same words and no ticking time.
 import type { RunView, StageView } from './api';
-import { isStagedProgress, isTerminalRun, shownStages, stageNames } from './format';
+import { isStagedProgress, isTerminalRun, shownStages, stageNames, stagesAtWork, undoneStages } from './format';
 import { ko as t } from './locales/ko';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { runProgressKo as r } from './locales/run-progress-ko';
@@ -152,7 +152,7 @@ export function quietNotice(run: RunView, nowMs: number, fresh: boolean): QuietN
   let limit = QUIET_DEFAULT_MS;
   if (cancelling) limit = QUIET_CANCEL_MS;
   else {
-    const running = visibleStages(run).filter(x => x.state === 'running');
+    const running = stagesAtWork(visibleStages(run));
     if (running.length > 0) limit = Math.max(...running.map(x => quietAfter(x.key, isStagedRun(run))));
   }
   const quiet = nowMs - last;
@@ -191,7 +191,7 @@ export function statusSentence(run: RunView): string {
 function workingSentence(run: RunView): string {
   const stages = visibleStages(run);
   const staged = isStagedRun(run);
-  const running = stages.filter(x => x.state === 'running');
+  const running = stagesAtWork(stages);
   if (running.length > 0) {
     return running.map((st, i) => {
       const phrase = phraseOf(st.key, staged).now;
@@ -212,7 +212,7 @@ export function announcement(run: RunView | null): string {
   const status = run.status;
   if (status === 'queued' || status === 'cancel_requested' || status === 'cancelling' || needsExplanation(status) || isTerminalRun(status)) return statusSentence(run);
   if (status === 'preparing' || status === 'running' || status === 'finalizing') {
-    const running = visibleStages(run).filter(x => x.state === 'running');
+    const running = stagesAtWork(visibleStages(run));
     if (running.length > 0) return running.map(st => phraseOf(st.key, isStagedRun(run)).now).join(' ');
     return workingSentence(run);
   }
@@ -236,6 +236,8 @@ const NOT_SUCCESS = new Set(['failed', 'partial', 'cancelled']);
 // cancellation; failing that, one whose state this screen does not know.
 export function firstUnfinished(run: RunView): StageView | null {
   const stages = visibleStages(run);
+  // A staged analysis that finished in part lists a skipped stage as not done like the others.
+  if (run.status === 'partial' && isStagedRun(run) && undoneStages(stages).length > 0) return undoneStages(stages)[0]!;
   return stages.find(x => NOT_SUCCESS.has(x.state))
     ?? stages.find(x => !Object.hasOwn(t.stages.states, x.state))
     ?? null;
@@ -251,7 +253,11 @@ export function failureHeadline(run: RunView): Headline {
   // A partial run whose stages were only skipped names the skipped stage instead.
   const skipped = stage === null && run.status === 'partial' ? visibleStages(run).find(x => x.state === 'skipped') ?? null : null;
   const target = stage ?? skipped;
-  const noun = target === null ? null : r.stageNoun(plainStage(target.key, isStagedRun(run)));
+  // Naming one of several stages of a staged analysis would read as the only one.
+  const others = run.status === 'partial' && isStagedRun(run) ? undoneStages(visibleStages(run)).length - 1 : 0;
+  const noun = target === null ? null
+    : others > 0 ? analysisStagesKo.withOthers(plainStage(target.key, true), others)
+      : r.stageNoun(plainStage(target.key, isStagedRun(run)));
   const parts: string[] = [];
   const hasReport = run.reportRevision !== undefined;
   switch (run.status) {
@@ -293,7 +299,7 @@ function recoveryHeadline(run: RunView): Headline {
   const cause = run.recovery?.cause;
   const lead = run.recovery?.on_confirm === 'finish' ? (run.reportRevision !== undefined ? h.recoveryFinished : h.recoveryFinishedNoReport)
     : cause === 'lease_expired' ? h.recoveryUnresponsive : cause === 'cleanup_unconfirmed' ? h.recoveryCleanup : h.recovery;
-  const running = visibleStages(run).filter(x => x.state === 'running');
+  const running = stagesAtWork(visibleStages(run));
   const last = running.length > 0 ? running[running.length - 1]! : null;
   const rest = last === null ? '' : h.lastStage(r.stageNoun(plainStage(last.key, isStagedRun(run))));
   return { text: rest === '' ? lead : `${lead} ${rest}`, lead, rest, stageKey: last?.key ?? null };

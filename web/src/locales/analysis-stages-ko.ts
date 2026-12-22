@@ -54,8 +54,14 @@ export const analysisStagesKo = {
     summary: { now: '결과를 모아 보고서를 만들고 있습니다.', unit: '작업' },
   } as Record<string, { now: string; unit: string | null }>,
   // The server counts the stage's tasks: that they all ended says nothing of what the stage could
-  // do, and a stage none of whose tasks could run was not done.
-  states: { succeeded: '✓ 끝남', skipped: '✕ 못 함' } as Record<string, string>,
+  // do, and a stage none of whose tasks could run was not done. Every stage is known from the
+  // start: one that is not planned yet simply waits.
+  states: { plan_pending: '◷ 대기', succeeded: '✓ 끝남', skipped: '✕ 못 함' } as Record<string, string>,
+  // The first unfinished stage of an ended run and how many others there are.
+  withOthers: (name: string, others: number) => `${name} 외 ${others}개 단계`,
+  undone: (stages: string) => `끝내지 못함: ${stages}`,
+  // A tool of a later stage that ran ahead of it (the secret check runs before every stage).
+  ahead: '◔ 먼저 시작함',
   // A stage's work in the list: tasks the server counts, and the time.
   finishedOf: (finished: number, planned: number) => `${planned}개 중 ${finished}개 끝남`,
   since: (clock: string) => `${clock} 시작`,

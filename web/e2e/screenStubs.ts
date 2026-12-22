@@ -157,11 +157,20 @@ const STAGED_RUNNING = STAGED.map((key, i): Stage =>
   : i < 8 ? stage(key, 'succeeded', { started_at: ago((60 - 6 * i) * MIN), finished_at: ago((56 - 6 * i) * MIN) })
   : key === 'code_review' ? stage(key, 'running', { planned: 1, finished: 0, succeeded: 0, started_at: ago(9 * MIN) })
   : stage(key, 'waiting', {}));
-const STAGED_DONE = STAGED_RUNNING.map(s => ({ ...s, state: s.key === 'build' ? s.state : 'succeeded', planned: s.planned ?? 1, finished: 1, succeeded: 1, started_at: ago(160 * MIN), finished_at: ago(150 * MIN) }));
 export const RUN_STAGED_LIVE = { ...RUN_RUNNING, id: 'run-staged-live', profile: 'stages', created_at: ago(62 * MIN), started_at: ago(62 * MIN),
   progress: progress(STAGED_RUNNING, { completed_tasks: 21, total_tasks: 31, estimated_percent: 46 }) };
-const stagedRun = (id: string) => ({ ...RUN_DONE, id, profile: 'stages', created_at: ago(170 * MIN), started_at: ago(169 * MIN), finished_at: ago(20 * MIN), duration_seconds: 149 * 60,
-  progress: progress(STAGED_DONE, { stage: 'done', completed_tasks: 31, total_tasks: 31, estimated_percent: 100, finished_weight: 40 }) });
+// A finished staged run, with the stages its report says were not done.
+const stagedRun = (id: string) => {
+  const stages = (STAGED_REPORTS[id]!().analysis as { stages: { id: string; status: string }[] }).stages;
+  const ended = STAGED_RUNNING.map((s): Stage => {
+    const status = stages.find(x => x.id === s.key)?.status;
+    const left = status === 'not_done' ? (id === 'run-tools' ? { state: 'skipped', reasons: ['model_not_configured'] } : { state: 'failed', counts: { timed_out: 1 }, reasons: [] })
+      : status === 'partial' && id === 'run-tools' ? { state: 'partial', reasons: ['model_not_configured'] } : { state: 'succeeded', succeeded: 1, reasons: [] };
+    return { ...s, planned: 1, finished: 1, succeeded: 0, counts: {}, started_at: ago(160 * MIN), finished_at: ago(150 * MIN), ...left };
+  });
+  return { ...RUN_DONE, id, status: ended.some(s => s.state !== 'succeeded') ? 'partial' : 'completed', profile: 'stages', created_at: ago(170 * MIN), started_at: ago(169 * MIN), finished_at: ago(20 * MIN), duration_seconds: 149 * 60,
+    progress: progress(ended, { stage: 'done', completed_tasks: 31, total_tasks: 31, estimated_percent: 100, finished_weight: 40 }) };
+};
 const stagedExample = () => example('report-stages.json');
 const STAGED_REPORTS: Record<string, () => Record<string, unknown>> = {
   'run-staged': () => stagedReport(stagedExample(), 'run-staged'), 'run-clean': () => reportWithoutProblems(stagedExample(), 'run-clean'),

@@ -96,6 +96,16 @@ export function orderStages<T extends { key: string }>(stages: T[]): T[] {
   const rank = (k: string) => { const i = STAGE_ORDER.indexOf(k); return i < 0 ? STAGE_ORDER.length : i; };
   return stages.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s.key) - rank(b.s.key) || a.i - b.i).map(x => x.s);
 }
+// The stages at work: the stages of a staged analysis run one after another, so it is the first of
+// them; a later one that already shows work had a tool run ahead of it.
+export const stagesAtWork = <T extends { key: string; state: string }>(stages: T[]): T[] => {
+  const running = stages.filter(x => x.state === 'running');
+  return isStagedProgress(stages) ? running.slice(0, 1) : running;
+};
+// The stages of a staged analysis that did not get done, in order: a stage none of whose tasks
+// could run counts too, because the report has a place for each of the thirteen.
+export const undoneStages = <T extends { state: string }>(stages: T[]): T[] =>
+  stages.filter(x => ['failed', 'partial', 'cancelled', 'skipped'].includes(x.state));
 // The stages a screen lists: every stage of a staged analysis in the server's order, and for the
 // earlier analysis the ones that have work.
 export const shownStages = <T extends { key: string; state: string }>(stages: T[]): T[] =>

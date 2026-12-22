@@ -19,6 +19,7 @@ export function stagedReport(example: Json, runID = 'run-staged'): Json {
 export function reportWithoutProblems(example: Json, runID = 'run-clean'): Json {
   const d = stagedReport(example, runID);
   const a = d.analysis;
+  Object.assign(d, { status: 'completed', quality_verdict: 'no_actionable_findings' });
   a.overview = '책방의 책과 대여를 관리하는 웹 앱이다. 문서대로 설치되고 점검한 기능이 모두 된다.';
   a.priorities = [];
   for (const s of a.stages) {

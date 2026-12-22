@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { Project, StageSummary, StageView } from './api';
 import { Time } from './CopyText';
-import { formatClock, formatInstant, isStagedProgress, isTerminalRun, runStatusText, shorten, shownStages, stageName, stageStateText } from './format';
+import { formatClock, formatInstant, isStagedProgress, isTerminalRun, runStatusText, shorten, shownStages, stageName, stageStateText, stagesAtWork, undoneStages } from './format';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
@@ -32,7 +32,8 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
     const stages = shownStages(summary.stages);
     if (stages.length === 0) return <p>{s.noStages}</p>;
     const staged = isStagedProgress(stages);
-    return <ol className={staged ? 'plain stages stages-numbered' : 'plain stages'}>{stages.map(st => <StageItem key={st.key} stage={st} runStatus={runStatus} staged={staged} />)}</ol>;
+    const now = stagesAtWork(stages);
+    return <ol className={staged ? 'plain stages stages-numbered' : 'plain stages'}>{stages.map(st => <StageItem key={st.key} stage={st} runStatus={runStatus} staged={staged} now={now.includes(st)} />)}</ol>;
   })();
   // Relative times read faster; the exact time stays in the title and the datetime attribute.
   const times: ReactNode[] = !showTimes ? [] : [
@@ -49,8 +50,9 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
 
 // A stage stored as running while the run is being stopped, or while the service cannot tell
 // whether its work stopped, is not shown as running.
-function stateLabel(stage: StageView, runStatus: string, staged: boolean): string {
+function stateLabel(stage: StageView, runStatus: string, staged: boolean, now: boolean): string {
   if (stage.state === 'running') {
+    if (!now) return analysisStagesKo.ahead;
     if (runStatus === 'recovery_required') return rp.recovery.unconfirmedStage;
     if (runStatus === 'cancel_requested' || runStatus === 'cancelling') return rp.recovery.stoppingStage;
   }
@@ -60,25 +62,26 @@ function stateLabel(stage: StageView, runStatus: string, staged: boolean): strin
 
 // What a row of a staged analysis says beside the state: how much of the stage has ended (a stage
 // with one task has nothing to count) and its time.
-function rowFacts(stage: StageView): string {
+function rowFacts(stage: StageView, now: boolean): string {
   const facts: string[] = [];
   const running = stage.state === 'running';
   if (stage.planned !== null && stage.planned > 1 && (running || stage.finished < stage.planned) && stage.finished + (running ? 1 : 0) > 0) facts.push(analysisStagesKo.finishedOf(stage.finished, stage.planned));
-  if (running && stage.started_at) facts.push(analysisStagesKo.since(formatRecordTime(new Date(stage.started_at), new Date())));
+  if (now && stage.started_at) facts.push(analysisStagesKo.since(formatRecordTime(new Date(stage.started_at), new Date())));
   if (stage.started_at && stage.finished_at) facts.push(analysisStagesKo.took(formatSpan(Date.parse(stage.finished_at) - Date.parse(stage.started_at))));
   return facts.join(' · ');
 }
 
-function StageItem({ stage, runStatus, staged }: { stage: StageView; runStatus: string; staged: boolean }) {
+function StageItem({ stage, runStatus, staged, now }: { stage: StageView; runStatus: string; staged: boolean; now: boolean }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   const name = stageName(stage.key, staged);
   const counts = countsText(stage.counts);
   const known = Object.hasOwn(s.states, stage.state);
-  const facts = staged ? rowFacts(stage) : '';
-  return <li className={`stage st-${known ? stage.state : 'unknown'}${staged && stage.key === 'source' ? ' stage-before' : ''}`} aria-current={staged && stage.state === 'running' ? 'step' : undefined}>
+  const facts = staged ? rowFacts(stage, now) : '';
+  const look = !known ? 'unknown' : stage.state === 'running' && !now ? 'waiting' : stage.state;
+  return <li className={`stage st-${look}${staged && stage.key === 'source' ? ' stage-before' : ''}`} aria-current={staged && now ? 'step' : undefined}>
     <button type="button" className="stage-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(v => !v)}>
-      <strong>{name}</strong> <span>{stateLabel(stage, runStatus, staged)}</span>{facts !== '' && <> <small>{facts}</small></>}
+      <strong>{name}</strong> <span>{stateLabel(stage, runStatus, staged, now)}</span>{facts !== '' && <> <small>{facts}</small></>}
     </button>
     {(counts !== '' || stage.reasons.length > 0) && <ul className="stage-notes">
       {counts !== '' && <li>{counts}</li>}
@@ -111,10 +114,12 @@ export function ProjectActivity({ project }: { project: Project }) {
   else {
     const stages = shownStages(a.stages);
     const staged = isStagedProgress(stages);
-    const running = stages.filter(x => x.state === 'running');
+    const running = stagesAtWork(stages);
     const attention = stages.filter(x => x.state !== 'running' && (['failed', 'partial', 'cancelled'].includes(x.state) || !Object.hasOwn(s.states, x.state)));
     if (running.length > 0) running.forEach(x => parts.push(s.activeNow(stageName(x.key, staged))));
-    if (attention.length > 0) attention.forEach(x => parts.push(s.attention(stageName(x.key, staged), stageStateText(x.state))));
+    const undone = staged ? undoneStages(stages) : [];
+    if (undone.length > 1) parts.push(analysisStagesKo.undone(analysisStagesKo.withOthers(stageName(undone[0]!.key, true), undone.length - 1)));
+    else if (attention.length > 0) attention.forEach(x => parts.push(s.attention(stageName(x.key, staged), stageStateText(x.state))));
     else if (running.length === 0 && !isTerminalRun(status)) {
       const waiting = stages.filter(x => x.state === 'waiting');
       // A queued run has no plan yet, so its task stages are always plan_pending:
@@ -123,7 +128,7 @@ export function ProjectActivity({ project }: { project: Project }) {
         const r = a.waiting_reason;
         parts.push(r ? (Object.hasOwn(t.runs.waitingLabels, r) ? t.runs.waitingLabels[r]! : shorten(r, 80)) : s.noStarted);
       } else if (stages.some(x => x.state === 'plan_pending')) parts.push(s.planPending);
-      else if (waiting.length > 0) waiting.forEach(x => parts.push(s.waitingFor(stageName(x.key, staged))));
+      else if (waiting.length > 0) (staged ? waiting.slice(0, 1) : waiting).forEach(x => parts.push(s.waitingFor(stageName(x.key, staged))));
       else parts.push(s.noStarted);
     }
   }

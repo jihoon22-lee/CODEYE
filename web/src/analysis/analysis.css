@@ -165,6 +165,10 @@
 .an-expected { display: grid; gap: .1rem; font-size: .87rem; }
 .an-expected > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .5rem; }
 .an-expected dt { color: var(--report-muted); }
+@container codeye-report (width < 32rem) {
+  .an-expected { gap: .3rem; }
+  .an-expected > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 
 /* what was not done */
 .an-parts { display: grid; gap: .5rem; }

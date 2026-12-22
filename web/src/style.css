@@ -252,7 +252,7 @@ button:focus-visible, summary:focus-visible { outline-offset: 2px; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-sm); }
 caption { text-align: left; font-weight: 600; padding: var(--s3) var(--s3) var(--s1); }
 th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-tbody tr:last-child td { border-bottom: 0; }
+tbody tr:last-child > * { border-bottom: 0; }
 thead { background: var(--surface-2); }
 tbody th { font-size: var(--fs-sm); color: var(--text); white-space: nowrap; }
 th { font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted); white-space: nowrap; letter-spacing: .01em; }

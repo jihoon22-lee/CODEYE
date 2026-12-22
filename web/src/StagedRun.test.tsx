@@ -62,6 +62,19 @@ describe('a running staged analysis', () => {
     expect(rowOf('코드 검토').textContent).toContain(t.stages.states.waiting);
   });
 
+  it('takes the first stage at work as the current one: a later stage whose tool ran ahead only says so', async () => {
+    await openRun(stagedRun({
+      source: { state: 'succeeded', started_at: ago(12), finished_at: ago(11) }, environment: DONE(11, 5), documents: { state: 'running', started_at: ago(5) },
+      static_analysis: { state: 'running', planned: 10, finished: 1, succeeded: 1, started_at: ago(12) }, build: { state: 'plan_pending', planned: null },
+    }));
+    expect(rows().filter(r => r.hasAttribute('aria-current')).map(r => r.querySelector('strong')!.textContent)).toEqual(['문서 읽기']);
+    expect(rowOf('정적 분석').textContent).toContain(analysisStagesKo.ahead);
+    expect(rowOf('정적 분석').textContent).toContain('10개 중 1개 끝남');
+    expect(rowOf('정적 분석').textContent).not.toContain('진행 중');
+    expect(rowOf('빌드·실행 준비').textContent).toContain('◷ 대기');
+    expect(document.querySelector('.run-sentence')!.textContent).toBe(analysisStagesKo.phrases.documents!.now);
+  });
+
   it('counts nothing for a stage with one task and keeps a stage without tasks in its place', async () => {
     await openRun(stagedRun({ environment: DONE(68, 60), code_review: { state: 'running', started_at: ago(9) }, load: { state: 'no_tasks', planned: 0 } }));
     expect(document.querySelector('.run-sentence')!.textContent).toBe(analysisStagesKo.phrases.code_review!.now);
@@ -83,6 +96,23 @@ describe('a running staged analysis', () => {
     const stages = stageList({ environment: DONE(60, 50), conformance: { state: 'running', started_at: ago(5) } });
     await open({ last_run: { id: 'run1', status: 'running' }, activity: { run: { id: 'run1', status: 'running', requested_at: ago(70) }, other_active_runs: 0, detail: 'recorded', stages, last_event_at: ago(1), checked_at: ago(0), waiting_reason: null, last_report: null } }, {}, '#/projects');
     expect(document.querySelector('.activity')!.textContent).toContain(t.stages.activeNow(analysisStagesKo.names.conformance!));
+  });
+
+  it('says in one sentence how many stages an ended staged run left undone, in the run and in the project list', async () => {
+    const left = { state: 'skipped', finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'] };
+    const ended = { ...Object.fromEntries(KEYS.map(key => [key, DONE(60, 50)])), build: left, static_analysis: { ...DONE(60, 50), state: 'partial' }, app: left };
+    const undone = '빌드·실행 준비 외 2개 단계';
+    await openRun(stagedRun(ended, { status: 'partial', finished_at: ago(1), duration_seconds: 60 }));
+    expect(document.querySelector('.run-headline')!.textContent).toContain(rp.headline.notFinished(undone));
+    cleanup();
+    await open({ last_run: { id: 'run1', status: 'partial' }, activity: { run: { id: 'run1', status: 'partial', requested_at: ago(70) }, other_active_runs: 0, detail: 'recorded', stages: stageList(ended), last_event_at: ago(1), checked_at: ago(0), waiting_reason: null, last_report: null } }, {}, '#/projects');
+    expect(document.querySelector('.activity')!.textContent).toBe(`△ 일부만 완료 · ${analysisStagesKo.undone(undone)}`);
+  });
+
+  it('names where a cancelled staged run stopped, not a stage it left out on the way', async () => {
+    await openRun(stagedRun({ build: { state: 'skipped', finished: 1, reasons: ['repository_code_not_allowed'] }, code_review: { state: 'cancelled', finished: 1, started_at: ago(9), finished_at: ago(8) } },
+      { status: 'cancelled', finished_at: ago(8), duration_seconds: 60 }));
+    expect(document.querySelector('.run-headline')!.textContent).toContain(rp.headline.failedAt(rp.stageNoun('코드 검토')));
   });
 
   it('keeps the earlier analysis as it was: its own names, only the stages with work', async () => {
