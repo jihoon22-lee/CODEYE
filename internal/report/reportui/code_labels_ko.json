@@ -145,6 +145,7 @@
     "dependency_cruiser_layout_unsupported": "운영자의 Node 도구 위치를 확인하지 못함",
     "dependency_cruiser_no_parsed_sources": "dependency-cruiser 출력에 분석한 소스가 없고 따라가지 않은 import 대상만 있음 (미지원)",
     "dependency_cruiser_source_unparsed": "모듈 구문 분석을 완료하지 못함",
+    "dependency_download_disabled": "필요한 패키지가 저장소에 없고 의존성 받기가 꺼져 있어 분석하지 못함. 의존성 받기를 켜면 분석함 (미지원)",
     "dependency_failed": "앞 단계 작업이 성공하지 않아 이 작업은 하지 않음 (미실행)",
     "dependency_fetch_failed": "의존성 받기가 실패함",
     "dependency_graph_configuration_unreadable": "의존 규칙·계약 설정 파일을 읽지 못하거나 크기 한도를 넘어 실행하지 않음 (설정 오류)",

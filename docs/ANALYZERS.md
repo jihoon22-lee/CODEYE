@@ -1344,10 +1344,11 @@ Maven `dependency:build-classpath`와 목록·순서를 대조한 결과와 실�
     - 진행 단계는 그 단계의 task가 모두 이런 미지원·건너뜀이면 `failed` 대신 `skipped`로 접힌다.
   - attempt 결과, 보고서 상태, 한계, 발견 수는 같고 빈칸은 줄지 않는다(errcheck는 `dependencies_not_fetched` 빈칸이 하나 늘어난다).
 - **받기를 켠 job**은 이 판단을 하지 않는다. 받기 task가 실패하거나 일부만 받은 뒤의 모듈 없음은 `failed`(`dependency_unavailable`)이고 생략의 기준이 되지 않는다.
-- **다른 언어.** 다음은 실패로 끝나고 생략의 기준이 되지 않는다.
-  - cargo: 오프라인에서 레지스트리 crate가 없으면 `dependency_unavailable`.
-  - tsc와 type-aware ESLint: `node_modules`가 없을 때.
-  - 받기를 끈 job에서 이 도구들은 노드 쪽 의존성을 읽지 않는다. scratch `CARGO_HOME`은 비어 있고 `node_modules`는 스냅샷에 없다. 그래서 결과가 소스와 도구만으로 정해진다.
+- **Rust, tsc, type-aware ESLint.** 받기를 끈 job에서 없는 패키지는 `unsupported`(`dependency_download_disabled`, configuration_error)로 끝나고 예약 생략의 기준이 될 수 있다([A252](DECISIONS.md#분석기)).
+  - 이 도구들은 노드 쪽 의존성을 읽지 않는다. scratch `CARGO_HOME`은 비어 있고 `node_modules`는 스냅샷에 없다. 그래서 결과가 소스와 도구만으로 정해지고, 키에 더할 사실이 없다.
+  - cargo는 오류가 모두 레지스트리 색인이나 Git 저장소에서 찾지 못한 crate일 때만이다. 저장소 안의 경로, vendor 디렉터리, 맞는 버전 없음, 다른 오류가 하나라도 있으면 실패로 남는다.
+  - tsc와 type-aware ESLint는 없는 패키지나 타입 선언이 있고 문법 오류, 설정 오류, 어긋난 종료 코드가 없을 때만이다. 저장소 안의 파일(생성 파일, 스타일시트)을 찾지 못한 것은 받아서 풀리지 않으므로 `failed`(`dependency_unavailable`)다.
+  - 처리 파일은 모른다(null). 공백, 도구 오류, 보류한 진단은 실패일 때와 같다.
 
 ### 의존성 받기의 한계
 
@@ -2609,7 +2610,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - 스냅샷에 없는 파일의 상대 경로는 위의 저장소 안 import 규칙이 맡는다([A180](DECISIONS.md)). 파일 하나가 없고 대부분의 파일이 영향을 받지 않으면 그 파일들만 판단하지 않는다.
   - 같은 규칙을 tsc와 type-aware ESLint가 쓴다.
   - 이 규칙은 규칙 선택과 도구 플래그를 바꾸지 않으므로 규칙 팩 버전과 관계없다.
-- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과일 수 있다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
+- 공백이 있는 실행에서는 공백과 무관해 보이는 진단(TS2322 등)도 의존성 누락의 결과일 수 있다. 그래서 공백이 하나라도 있는 tsc 실행은 `failed`(`dependency_unavailable`, 받기를 끈 job의 없는 패키지는 `unsupported`/`dependency_download_disabled`)이고, 공백은 `dependency` tool error, 나머지 진단은 모두 `withheld` tool error로 남기며 관찰로 내지 않는다.
 - type-aware 작업은 관리 규칙 `codeye/program-diagnostics`로 프로그램의 설정·전역 진단과 파일별 공백 코드를 보고받는다.
   - 보고 내용과 위치는 ESLint가 파일을 검사한 순서와 무관하다.
     - ESLint 10은 파일을 비동기로 읽고 읽기가 끝난 순서로 검사한다.
@@ -2622,7 +2623,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
   - tsconfig가 로드되지 않으면("Unable to parse the specified 'tsconfig' file") 구문 오류가 아니라 `tsconfig_invalid`로 세고 진단을 보류한다.
 - tsconfig 프로그램 밖 TS 파일은 type-aware 작업에서 `outside_tsconfig_program`(건너뜀)이다. `vite.config.ts`처럼 프로그램 밖 설정 파일에 ESLint가 내는 "not found in any of the provided project(s)"는 이 경우이며 한계 `files_outside_tsconfig_program`만 남기고 작업을 실패시키지 않는다.
 - 구문 오류는 tsc가 타입 검사 전에 멈추므로 `syntax_errors`로 실패하고 구문 진단만 tool error로 남긴다.
-- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(실패)이고 기준선만 결과를 낸다.
+- 의존성 받기가 꺼져 있으면 외부 패키지를 import하는 TS 모듈의 tsc·type-aware 결과는 대부분 공백(미지원)이고 기준선만 결과를 낸다.
 - 받은 뒤에도 빌드 산출물을 가리키는 상대 경로 import(자기 패키지의 `..`·`dist`, 생성 파일)는 그 파일들의 한계로 남는다([A180](DECISIONS.md)). 선언하지 않은 `@types`는 공백으로 남는다. 빌드는 하지 않는다.
 
 ### JS/TS 규칙 문맥과 억제
@@ -2779,7 +2780,7 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 - `deps.rust`가 받았으면 그 `CARGO_HOME`을 쓴다([Rust 의존성 받기](#rust-의존성-받기)).
 - 스냅샷 안 디렉터리로의 source replacement는 자료로 허용한다.
 - 저장소의 `[registries]`·`[net]`·`[http]`가 네트워크를 가리켜도 `--offline`과 `CARGO_NET_OFFLINE=true`가 막는다.
-- 레지스트리 의존성의 소스가 없으면 `dependency_unavailable`이고 아무것도 내려받지 않는다.
+- 레지스트리 의존성의 소스가 없으면 `dependency_unavailable`(받기를 끈 job은 `dependency_download_disabled`)이고 아무것도 내려받지 않는다.
 - 받은 crate가 없을 때 `offline_scratch_cargo_home`을 남긴다.
 
 ### Rust 계획
@@ -2878,7 +2879,7 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
 | exit 101 + 컴파일 오류(코드 `E####`·코드 없음) | failed / `package_errors`, 오류는 `tool_errors`, 관찰 보존 |
 | exit 101 + 컴파일 오류가 모두 시험·벤치·예제 대상 | 그 종류를 뺀 재실행의 판정, `failing_target_kinds_excluded` |
 | exit 101 + lint 이름 코드의 `error`만 | failed / `lints_denied`, 관찰 보존 |
-| exit 101 + 오프라인 의존성 없음 | failed / `dependency_unavailable`(configuration_error) |
+| exit 101 + 오프라인 의존성 없음 | failed / `dependency_unavailable`(configuration_error). 받기를 끈 job에서 레지스트리나 Git의 crate만 없으면 unsupported / `dependency_download_disabled`([받기를 끈 노드의 없는 모듈](#받기를-끈-노드의-없는-모듈)) |
 | `--locked`인데 Cargo.lock 없음 / 갱신 필요 | failed / `lockfile_missing` / `lockfile_outdated`(configuration_error) |
 | `linker 'cc' not found` | failed / `linker_unavailable`(configuration_error) |
 | Cargo.toml 파싱 실패 | failed / `manifest_invalid`(configuration_error) |

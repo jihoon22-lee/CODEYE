@@ -53,10 +53,12 @@ const (
 
 type assembleInput struct {
 	TaskKey, ManifestDigest string
-	Module                  jsts.Module
-	Files                   map[string]source.Entry
-	NodeVersion             string
-	ModuleName              string
+	// DownloadsOff: the job fetches no dependencies.
+	DownloadsOff bool
+	Module       jsts.Module
+	Files        map[string]source.Entry
+	NodeVersion  string
+	ModuleName   string
 	// RepositoryTypeScript is the TypeScript version the repository pins
 	// (jsts.RepositoryTypeScript), "" when it pins none.
 	RepositoryTypeScript string
@@ -376,6 +378,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	// files affected leave the program too untyped: the task fails as a
 	// dependency gap (jsts.MostlyAffected).
 	checkedRoots := processed
+	missing := gap
 	if len(repoImports) > 0 && !gap && !config {
 		affected := jsts.AffectedFiles(repoImports, in.Module.Files, in.Resolver.SnapshotDir, in.Files)
 		var clean []string
@@ -480,6 +483,8 @@ func assemble(in assembleInput) obsdoc.Document {
 		fail(domain.TaskFailed, ReasonExtendsUnresolved, obsdoc.ExitConfigurationError)
 	case config || configFailed && !gap:
 		fail(domain.TaskFailed, ReasonConfig, obsdoc.ExitConfigurationError)
+	case missing && in.DownloadsOff && len(syntax) == 0 && !cliFailed && !mismatch:
+		fail(domain.TaskUnsupported, pack.ReasonDownloadsOff, obsdoc.ExitConfigurationError)
 	case gap:
 		fail(domain.TaskFailed, ReasonDependency, obsdoc.ExitConfigurationError)
 	}
@@ -521,7 +526,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	case class == obsdoc.ExitNotRun:
 		doc.Observations, partial = []obsdoc.Observation{}, false
 		doc.Coverage.ProcessedPaths = []string{}
-	case reason != "" && status != domain.TaskUnsupported:
+	case reason != "" && (status != domain.TaskUnsupported || reason == pack.ReasonDownloadsOff):
 		doc.Coverage.ProcessedPaths = nil
 	case reason != "":
 		doc.Coverage.ProcessedPaths = []string{}

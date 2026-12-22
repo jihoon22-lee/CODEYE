@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/tsc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -81,8 +83,14 @@ func replayFiles(t *testing.T, name string) map[string]string {
 
 func replayRun(t *testing.T, name string, typed bool, key string, mutate func(jststest.Recorded, *executor.Result)) (*Analyzer, packtest.Fixture, *jststest.Replay, obsdoc.Document) {
 	t.Helper()
+	return replayJob(t, name, typed, key, func(*analysis.Job) {}, mutate)
+}
+
+func replayJob(t *testing.T, name string, typed bool, key string, change func(*analysis.Job), mutate func(jststest.Recorded, *executor.Result)) (*Analyzer, packtest.Fixture, *jststest.Replay, obsdoc.Document) {
+	t.Helper()
 	a := fakeAnalyzer(t, typed)
 	fx := packtest.NewFixture(t, "", replayFiles(t, name), domain.Scope{})
+	change(&fx.Job)
 	r := &jststest.Replay{T: t, Steps: jststest.LoadCapture(t, name), Mutate: mutate, Match: func(step jststest.Recorded, s executor.Spec) bool {
 		return (step.Name == execVersion) == slices.Equal(s.Args[1:], []string{"--version"})
 	}}
@@ -90,6 +98,15 @@ func replayRun(t *testing.T, name string, typed bool, key string, mutate func(js
 	doc, raw := jststest.ReadEnvelope(t, fx.Job, res)
 	packtest.AssertNoNodePaths(t, raw, nodePaths(a, fx)...)
 	return a, fx, r, doc
+}
+
+// TC-1852: a package that is not installed is a failure where the job
+// downloads packages.
+func TestMissingPackageIsAFailureUnlessDownloadsAreOff(t *testing.T) {
+	_, _, _, doc := replayJob(t, "typed-gap", true, "eslint-typed", func(j *analysis.Job) { j.AllowDependencyFetch = true }, nil)
+	if doc.Outcome.TaskStatus != domain.TaskFailed || *doc.Outcome.Reason != ReasonDependency || doc.Coverage.ProcessedPaths != nil {
+		t.Errorf("%s/%s", doc.Outcome.TaskStatus, *doc.Outcome.Reason)
+	}
 }
 
 func TestReplayESLintCaptures(t *testing.T) {
@@ -109,7 +126,7 @@ func TestReplayESLintCaptures(t *testing.T) {
 		{"clean", "eslint", false, domain.TaskSucceeded, "", map[string]int{}, 1},
 		{"parse-error", "eslint", false, domain.TaskSucceeded, "", map[string]int{"no-unused-vars": 1, ParseErrorRule: 1}, 1},
 		{"suppressions", "eslint", false, domain.TaskSucceeded, "", map[string]int{"no-empty": 1, "no-unused-vars": 1, "no-debugger": 1}, 1},
-		{"typed-gap", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
+		{"typed-gap", "eslint-typed", true, domain.TaskUnsupported, pack.ReasonDownloadsOff, map[string]int{}, -1},
 		{"typed-deprecated", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 1},
 		{"typed-assets", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 1},
 		{"typed-assetgap", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
@@ -120,7 +137,7 @@ func TestReplayESLintCaptures(t *testing.T) {
 		{"typed-package-extends", "eslint-typed", true, domain.TaskFailed, ReasonConfig, map[string]int{}, -1},
 		{"typed-generated", "eslint-typed", true, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/require-await": 1}, 4},
 		{"typed-generated-most", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
-		{"typed-generated-package", "eslint-typed", true, domain.TaskFailed, ReasonDependency, map[string]int{}, -1},
+		{"typed-generated-package", "eslint-typed", true, domain.TaskUnsupported, pack.ReasonDownloadsOff, map[string]int{}, -1},
 		{"overlap", "eslint", false, domain.TaskSucceeded, "", map[string]int{"@typescript-eslint/no-unused-vars": 2, "no-unused-vars": 2, "no-fallthrough": 2, "no-dupe-class-members": 1}, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {

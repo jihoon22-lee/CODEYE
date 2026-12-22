@@ -322,7 +322,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	files := jsts.Included(job.Snapshot.Manifest)
 	workspace := job.Snapshot.WorkspaceDir
 	managedJS := a.typed && !mod.TSConfig
-	in := assembleInput{Typed: a.typed, ManagedJS: managedJS, TaskKey: pt.Spec.Key, ManifestDigest: job.Snapshot.Digest, Module: mod, Patterns: pt.Patterns, Files: files,
+	in := assembleInput{DownloadsOff: !job.AllowDependencyFetch, Typed: a.typed, ManagedJS: managedJS, TaskKey: pt.Spec.Key, ManifestDigest: job.Snapshot.Digest, Module: mod, Patterns: pt.Patterns, Files: files,
 		Selection: a.Selection(), Plugins: a.plugins, NodeVersion: a.cfg.Node.Version, ModuleName: jsts.ModuleName(job.Snapshot.SnapshotDir, files, mod.Dir)}
 	in.Expected = mod.Files
 	if managedJS {

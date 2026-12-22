@@ -95,9 +95,11 @@ const (
 type assembleInput struct {
 	Kind                               Kind
 	TaskKey, ManifestDigest, ModuleDir string
-	Patterns                           []string
-	Files                              map[string]source.Entry
-	ScopeFiles                         []string
+	// DownloadsOff: the job fetches no dependencies.
+	DownloadsOff bool
+	Patterns     []string
+	Files        map[string]source.Entry
+	ScopeFiles   []string
 	// Source returns the snapshot bytes of a manifest file.
 	Source                      func(rel string) ([]byte, bool)
 	Drift                       map[string]bool
@@ -892,6 +894,8 @@ func assemble(in assembleInput) obsdoc.Document {
 		fail(domain.TaskFailed, ReasonLockMissing, obsdoc.ExitConfigurationError)
 	case facts.LockOutdated:
 		fail(domain.TaskFailed, ReasonLockOutdated, obsdoc.ExitConfigurationError)
+	case facts.Offline && in.DownloadsOff && !linker && !compile && !denied && exit == 101:
+		fail(domain.TaskUnsupported, pack.ReasonDownloadsOff, obsdoc.ExitConfigurationError)
 	case facts.Dependency:
 		fail(domain.TaskFailed, ReasonDependency, obsdoc.ExitConfigurationError)
 	case linker:

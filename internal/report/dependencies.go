@@ -56,9 +56,10 @@ const (
 const GapCompilerVersionDiffers = "compiler_version_differs"
 
 // dependencyReasons are analyzer task reasons that mean "a dependency the
-// code imports could not be resolved". go_modules_not_cached is the Go
-// analyzers' unsupported form on a node that does not fetch (A112).
-var dependencyReasons = map[string]bool{"dependency_unavailable": true, "go_modules_not_cached": true}
+// code imports could not be resolved". go_modules_not_cached (A112) and
+// dependency_download_disabled (A252) are the unsupported forms of a job that
+// does not fetch.
+var dependencyReasons = map[string]bool{"dependency_unavailable": true, "go_modules_not_cached": true, "dependency_download_disabled": true}
 
 // dependencies lists the deps.* tasks in key order: the accepted record's
 // facts, or only the task's when its record did not reach the report.

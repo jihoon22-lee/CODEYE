@@ -14,6 +14,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -165,15 +166,66 @@ type replayResult struct {
 // replayCase runs fixture files with the captured streams of capture.
 func replayCase(t *testing.T, kind Kind, fixtureName, capture string, mutate func(*executor.Result)) replayResult {
 	t.Helper()
+	return replayJob(t, kind, fixtureName, capture, func(*analysis.Job) {}, mutate)
+}
+
+func replayJob(t *testing.T, kind Kind, fixtureName, capture string, change func(*analysis.Job), mutate func(*executor.Result)) replayResult {
+	t.Helper()
 	files := fixtureFiles(t, fixtureName)
 	a := replayAnalyzer(t, kind)
 	fx := newFixture(t, "", files, domain.Scope{}, true)
+	change(&fx.Job)
 	r := newReplay(t, capture)
 	r.mutate = mutate
 	key := a.Descriptor().Name
 	res := packtest.RunTask(t, a, fx.Job, key, r)
 	doc, raw := readEnvelope(t, fx.Job, res)
 	return replayResult{res: res, doc: doc, raw: raw, r: r, fx: fx, a: a}
+}
+
+// TC-1852: only a crate cargo looked for in a registry or a Git repository it
+// may not reach is one the job does not download, and only where that is all
+// cargo says. Any other missing crate, and one a job downloads, is a failure.
+func TestMissingCrateIsAFailureUnlessDownloadsAreOff(t *testing.T) {
+	missing := func(searched string) string {
+		return "error: no matching package named `cfg-if` found\nlocation searched: " + searched + "\nrequired by package `x v0.1.0 ([REDACTED])`\nnote: offline mode (via `--offline`) can sometimes cause surprising resolution failures\n"
+	}
+	git := func(cause string) string {
+		return "error: failed to get `x` as a dependency of package `y v0.1.0 ([REDACTED])`\n\nCaused by:\n  failed to load source for dependency `x`\n\nCaused by:\n  " + cause + "\n"
+	}
+	off := func(*analysis.Job) {}
+	for name, c := range map[string]struct {
+		stderr  string
+		change  func(*analysis.Job)
+		missing bool
+	}{
+		"crates.io":           {missing("crates.io index"), off, true},
+		"another registry":    {missing("`corp` index"), off, true},
+		"in place of another": {missing("`corp` index (which is replacing registry `crates-io`)"), off, true},
+		"a Git repository":    {git("can't checkout from 'https://example.test/x.git': you are in the offline mode (--offline)"), off, true},
+		"not in the cache": {"error: failed to download `cfg-if v1.0.0`\n\nCaused by:\n  unable to get packages from source\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified\n",
+			off, true},
+		"downloads on":       {missing("crates.io index"), func(j *analysis.Job) { j.AllowDependencyFetch = true }, false},
+		"a directory":        {missing("[REDACTED]/x"), off, false},
+		"a vendor directory": {missing("directory source `[REDACTED]/vendor` (which is replacing registry `crates-io`)"), off, false},
+		"a missing path":     {git("unable to update [REDACTED]/x"), off, false},
+		"no version fits":    {"error: failed to select a version for the requirement `cfg-if = \"^9\"`\ncandidate versions found which didn't match: 1.0.0\nlocation searched: crates.io index\n", off, false},
+		"another one too":    {missing("crates.io index") + missing("[REDACTED]/x"), off, false},
+		"another error too":  {missing("crates.io index") + "error: something else\n", off, false},
+	} {
+		x := replayJob(t, KindCheck, "nodeps", "check-nodeps", c.change, func(r *executor.Result) {
+			if len(r.Stderr.Data) > 0 {
+				r.Stderr = executor.Stream{Data: []byte(c.stderr), TotalBytes: int64(len(c.stderr))}
+			}
+		})
+		want := "failed/" + ReasonDependency
+		if c.missing {
+			want = "unsupported/" + pack.ReasonDownloadsOff
+		}
+		if got := string(x.res.Status) + "/" + x.res.Reason; got != want || x.doc.Coverage.ProcessedPaths != nil || x.doc.Parse.OK {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
 }
 
 // TC-114 on captured bytes: warnings exit 0 and build-finished says success;
@@ -326,7 +378,7 @@ func TestReplayOutcomeTable(t *testing.T) {
 		{"linker missing", "buildscript", "check-nolinker", KindCheck, domain.TaskFailed, ReasonLinker, obsdoc.ExitConfigurationError, nil, true, nil},
 		{"build script fails", "buildfail", "check-buildfail", KindCheck, domain.TaskFailed, ReasonBuildScript, obsdoc.ExitExecutionError, nil, true, nil},
 		{"vendored dependency", "vendored", "check-vendored", KindCheck, domain.TaskSucceeded, "", obsdoc.ExitSuccessWithoutFindings, []string{"src/lib.rs"}, false, nil},
-		{"offline dependency missing", "nodeps", "check-nodeps", KindCheck, domain.TaskFailed, ReasonDependency, obsdoc.ExitConfigurationError, nil, false, nil},
+		{"offline dependency missing", "nodeps", "check-nodeps", KindCheck, domain.TaskUnsupported, pack.ReasonDownloadsOff, obsdoc.ExitConfigurationError, nil, false, nil},
 		{"lock file missing", "missinglock", "check-missinglock", KindCheck, domain.TaskFailed, ReasonLockMissing, obsdoc.ExitConfigurationError, nil, false, nil},
 		{"lock file outdated", "lockoutdated", "check-lockoutdated", KindCheck, domain.TaskFailed, ReasonLockOutdated, obsdoc.ExitConfigurationError, nil, false, nil},
 		{"manifest does not parse", "manifestbad", "check-manifestbad", KindCheck, domain.TaskFailed, ReasonManifestInvalid, obsdoc.ExitConfigurationError, nil, false, nil},

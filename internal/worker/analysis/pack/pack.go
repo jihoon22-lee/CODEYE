@@ -43,6 +43,10 @@ const (
 	ReasonToolchainNotConfigured = "toolchain_not_configured"
 	// ReasonUnknownTask: Run was given a key the analyzer did not plan.
 	ReasonUnknownTask = "unknown_task"
+	// ReasonDownloadsOff: the code needs a package the repository does not
+	// hold, and the job downloads none. The same source ends so again,
+	// unlike a download that failed.
+	ReasonDownloadsOff = "dependency_download_disabled"
 	// ReasonRepositoryCodeNotAllowed: the task would execute
 	// repository-controlled code and the job carries no repository-code
 	// grant (docs/ANALYZERS.md#저장소-코드-실행-허가). It takes precedence over the not-configured

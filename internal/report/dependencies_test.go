@@ -168,10 +168,10 @@ func TestDependencyRecordRejected(t *testing.T) {
 // task covered is the "turn fetching on" gap; a deps task of the ecosystem
 // (whatever it ended with) replaces it with its own row.
 func TestDependenciesNotFetchedGap(t *testing.T) {
-	reason := "dependency_unavailable"
+	reason, off := "dependency_unavailable", "dependency_download_disabled"
 	goEco := "go"
 	r := &Report{Environment: &EnvironmentSection{}, StaticAnalysis: &StaticAnalysisSection{Languages: []StaticLanguage{
-		{Ecosystem: &goEco, Tools: []StaticTool{{TaskKey: "go-vet", TaskReason: &reason}, {TaskKey: "staticcheck", TaskReason: &reason}}}}}}
+		{Ecosystem: &goEco, Tools: []StaticTool{{TaskKey: "go-vet", TaskReason: &reason}, {TaskKey: "staticcheck", TaskReason: &off}}}}}}
 	collect := func(keys []string) []Gap {
 		var out []Gap
 		sectionContext{r: r, keys: keys}.dependencyGaps(func(section, code string, subject, detail *string) {

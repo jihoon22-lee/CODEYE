@@ -546,13 +546,15 @@ func TestTimeLimits(t *testing.T) {
 // TC-1822: a stage whose last shares had no conversation for want of time was
 // cut off, whatever the conversations before said of their own shares.
 func TestSharesWithoutTimeCutTheStage(t *testing.T) {
+	// The first conversation starts within two seconds on a slow machine too.
+	end := time.Now().Add(2 * time.Second)
 	r := newRig(t, testBase(), Limits{Batch: 1}, func(c *chat) opencode.Reply {
 		review(c, c.share()[0], "errors", "clear", nil)
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(time.Until(end))
 		return c.finish("partial", "한 관점만 보았다", "")
 	})
 	r.given("checklist", "done", "", "", map[string][]object{"items": items(2)})
-	r.h.now.deadline = time.Now().Add(shortestMessage + 200*time.Millisecond)
+	r.h.now.deadline = end.Add(shortestMessage)
 	r.run(stageTask("code_review"))
 	if p, d := r.parts["code_review"], r.docs["code_review"]; len(d.Conversations) != 1 || d.Conversations[0].Finish == nil || p.Status != "partial" || d.Why != guide.WhyCut || !strings.Contains(p.Reason, "시간 한도") {
 		t.Errorf("%s %+v %+v", d.Why, p, d.Conversations)

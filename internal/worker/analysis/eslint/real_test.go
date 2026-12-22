@@ -295,7 +295,7 @@ func TestRealESLintSuppressionsDisabled(t *testing.T) {
 
 // TC-112: a TS module whose import is not installed (a snapshot never holds
 // node_modules). The baseline needs no types and succeeds; the type-aware
-// task fails with dependency_unavailable, records the gap as a dependency
+// task ends dependency_download_disabled, records the gap as a dependency
 // tool error and withholds every type-aware diagnostic.
 func TestRealESLintTypedDependencyGap(t *testing.T) {
 	base, typed := newReal(t, false), newReal(t, true)
@@ -308,7 +308,7 @@ func TestRealESLintTypedDependencyGap(t *testing.T) {
 	res = packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
 	jststest.Capture(t, "typed-gap", res)
 	doc, _ = jststest.ReadEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || len(doc.Observations) != 0 {
+	if res.Status != domain.TaskUnsupported || res.Reason != pack.ReasonDownloadsOff || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || len(doc.Observations) != 0 {
 		t.Fatalf("typed gap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
 	}
 	kinds := map[string]int{}
@@ -764,7 +764,7 @@ func TestRealESLintTypedPackageGapNextToGeneratedModule(t *testing.T) {
 	res := packtest.RunTask(t, typed, fx.Job, "eslint-typed", &executor.Executor{})
 	jststest.Capture(t, "typed-generated-package", res)
 	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
+	if res.Status != domain.TaskUnsupported || res.Reason != pack.ReasonDownloadsOff || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
 		t.Fatalf("package gap %s/%s %+v %v", res.Status, res.Reason, doc.Observations, doc.Limitations)
 	}
 }
