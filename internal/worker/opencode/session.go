@@ -563,11 +563,7 @@ func collectText(raw []byte, tools bool) (text string, usage *Usage, session, re
 		case "step_finish":
 			open = false
 			if t := event.Part.Tokens; t != nil {
-				if usage == nil {
-					usage = &Usage{}
-				}
-				usage.Input += t.Input
-				usage.Output += t.Output
+				usage = usage.sum(*t)
 			}
 			lastCapped = false
 			switch event.Part.Reason {
