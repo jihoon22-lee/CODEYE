@@ -10,6 +10,35 @@ import (
 
 var sensitive = regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{12,}|\bgh[pousr]_[A-Za-z0-9_]{16,}|authorization\s*[:=]\s*["']?(bearer|basic)\s+[^\s"']{8,}|(?:api[_-]?key|password|client_secret)\s*[:=]\s*["'][A-Za-z0-9+/_.=-]{12,}["'])`)
 
+// Masked stands where Mask removed a value.
+const Masked = "[REDACTED]"
+
+// The value of each shape Credential knows, as Mask replaces it: what names
+// the value stays, so the text still says what was there, and the masked
+// text is no credential to Credential any more. A private key goes up to its END line or the end of the text.
+var values = []struct {
+	pattern *regexp.Regexp
+	with    string
+}{
+	{regexp.MustCompile(`(?is)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`), Masked},
+	{regexp.MustCompile(`(?i)\bsk-[A-Za-z0-9_-]{12,}`), Masked},
+	{regexp.MustCompile(`(?i)\bgh[pousr]_[A-Za-z0-9_]{16,}`), Masked},
+	{regexp.MustCompile(`(?i)(authorization\s*[:=]\s*["']?)(?:bearer|basic)\s+[^\s"']{8,}`), "${1}" + Masked},
+	{regexp.MustCompile(`(?i)((?:api[_-]?key|password|client_secret)\s*[:=]\s*["'])[A-Za-z0-9+/_.=-]{12,}(["'])`), "${1}" + Masked + "${2}"},
+}
+
+// Mask replaces every credential-like value in b and leaves b as it is when
+// there is none.
+func Mask(b []byte) []byte {
+	if !Credential(b) {
+		return b
+	}
+	for _, v := range values {
+		b = v.pattern.ReplaceAll(b, []byte(v.with))
+	}
+	return b
+}
+
 // Credential reports credential-like content that must not reach a model,
 // record or report.
 func Credential(b []byte) bool {
