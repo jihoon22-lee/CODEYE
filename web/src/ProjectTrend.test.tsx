@@ -128,6 +128,34 @@ describe('project trend', () => {
     expect(screen.getByText(t.panels.duration(ko.runHistory.duration(10_700)))).toBeTruthy();
   });
 
+  // TC-1835: runs analysed the earlier way and runs of the thirteen stages do not count the same
+  // things. The chart draws a line where the thirteen stages begin and a sentence names that run.
+  it('says from which run on the thirteen stages count, when the window holds both ways', async () => {
+    const mixed = (profiles: string[]) => {
+      const doc = copy();
+      const point = doc.points.find(p => p.report?.summary)!;
+      // The newest first, as the server answers.
+      doc.points = profiles.map((profile, i) => ({ ...structuredClone(point), run_id: `run-${i}`, profile, created_at: new Date(Date.UTC(2026, 11, 20 - i, 3)).toISOString() }));
+      return doc;
+    };
+    const doc = mixed(['stages', 'stages', 'deep-review', 'stages', 'focused']);
+    show(withTrend(doc).api);
+    await screen.findByRole('table');
+    // The newest run of the earlier way is the third: the thirteen stages alone begin at the second.
+    const at = new Date(doc.points[1]!.created_at);
+    expect(document.querySelector('[data-basis-change]')!.textContent).toBe(t.basisChange(ko.projects.runCrumb(at, new Date())));
+    const line = Number(document.querySelector('[data-basis-line]')!.getAttribute('x1'));
+    const hit = (run: string) => Number(document.querySelector(`.trend-point[href$="${run}"] .trend-hit, .trend-point[href*="${run}/"] .trend-hit`)!.getAttribute('x'));
+    expect(line).toBeGreaterThan(hit('run-2'));
+    expect(line).toBeLessThanOrEqual(hit('run-1'));
+    for (const one of [['stages', 'stages'], ['deep-review', 'with-tests'], ['deep-review', 'stages']]) {
+      cleanup();
+      show(withTrend(mixed(one)).api);
+      await screen.findByRole('table');
+      expect(document.querySelector('[data-basis-change], [data-basis-line]')).toBeNull();
+    }
+  });
+
   it('says when there is nothing, one run, or nothing compared yet', async () => {
     show(withTrend({ ...copy(), points: [] }).api);
     expect(await screen.findByText(t.empty)).toBeTruthy();

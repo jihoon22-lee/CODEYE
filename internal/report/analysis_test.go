@@ -73,6 +73,17 @@ func TestStageLimitationsReachTheReport(t *testing.T) {
 			t.Errorf("%s is told %d times: %v", code, n, r.Limitations)
 		}
 	}
+	// TC-1833: the exports give the reason behind the limitation in words.
+	words := Korean.Codes["model_request_refused"]
+	html, err := RenderHTML(r, strings.Repeat("a", 64), Korean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string]string{"HTML": string(html), "Markdown": string(RenderMarkdown(r, strings.Repeat("a", 64), Korean))} {
+		if !strings.Contains(out, words) && !strings.Contains(out, mdText(words)) || strings.Contains(out, "(model_request_refused)") || strings.Contains(out, mdText("(model_request_refused)")) {
+			t.Errorf("%s does not word the reason of %s", name, pictures)
+		}
+	}
 }
 
 // TC-1657: every stage is in the report whatever became of it. A stage

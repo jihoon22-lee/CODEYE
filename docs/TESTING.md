@@ -1265,6 +1265,9 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-1830 | 옆으로 움직이는 탭 줄(`web/e2e/screens.spec.ts`의 "strips wider than a phone"과 "a strip that fits has no arrows"): 390px의 프로젝트 탭, 관리 탭, 보고서의 절 목록(지금 보고서와 이전 방식의 보고서), 1440px의 프로젝트 탭. 화면 밖의 탭을 여는 주소(`#/projects/p1/manage`, `#/admin/audit`) | 고른 탭이 줄 안에 보인다. 옆으로 더 있는 쪽 끝에만 화살표가 있고, 다 보이는 줄에는 없다 | REQ-012, NFR-005 |
 | TC-1831 | 390px의 추세 그래프(`web/e2e/screens.spec.ts`의 "the trend chart on a phone"): 실행 20개에서 50개로, 실행 6개 | 최신 실행이 보이는 채로 열리고 칸 이름이 화면 안에 있다. 오래된 실행이 더해져도 보던 실행이 제자리에 있다. 6개는 옆으로 움직이지 않고 모두 보인다. 페이지는 옆으로 밀리지 않는다 | REQ-040, NFR-005; [A246](DECISIONS.md#보고서) |
 | TC-1832 | 추세 그래프의 높이(`web/src/trendScale.test.ts`, `web/src/ProjectTrend.test.tsx`의 "marks a value drawn shortened and keeps its number"): 나머지보다 훨씬 큰 값 하나나 둘, 큰 값이 흔한 추세, 값이 적은 추세, 모두 0 | 훨씬 큰 값만 줄여 그리고 순서는 그대로다. 나머지는 서로 비례한다. 적힌 수는 그대로이고 줄인 값이 있을 때만 범례에 설명이 있다. 그 밖에는 모두 가장 큰 값에 비례한다 | REQ-040; [A246](DECISIONS.md#보고서) |
+| TC-1833 | 코드 뒤의 상세가 목록에 있는 코드(`internal/report`의 `TestADetailThatIsACodeReadsAsItsWords`, `TestFixRequestWordsALimitationAndItsReason`, `TestStageLimitationsReachTheReport`, `web/src/codeLabels.test.ts`, `web/src/analysis/StagedReport.test.tsx`의 "is listed with the facts of the run"): `stage_held_without_pictures:model_request_refused`, 상세 안의 상세, 목록에 없는 상세(`go`, 모르는 코드) | 상세도 문구로 읽히고 Go와 웹의 글이 같다. 코드는 HTML의 `title`과 Markdown의 코드 표시에 남는다. 목록에 없는 상세는 괄호 안에 그대로 보인다. 열세 단계 보고서의 웹 화면은 **실행 정보**에 한계를 보인다 | REQ-012,013 |
+| TC-1834 | 게시 시점의 수(`internal/history`의 `TestCountsAtPublicationAreTheStoredOnes`): 저장된 `summary`가 발견을 다시 센 수와 다른 보고서, `examples/report*.json` | 추세와 비교의 게시 시점 수는 저장된 수다. 지금의 판정으로 센 수만 읽을 때 센다. 예시 보고서의 저장된 수는 발견을 센 수와 같다 | REQ-013,040; [A247](DECISIONS.md#보고서) |
+| TC-1835 | 이전 방식의 분석과 열세 단계의 분석이 섞인 추세(`web/src/ProjectTrend.test.tsx`의 "says from which run on the thirteen stages count"): 둘이 번갈아 있는 창, 한 방식만 있는 창, 이전 방식이 가장 최신인 창 | 마지막 이전 방식 실행의 바로 다음 실행 왼쪽에 세로 점선이 있고 그 실행의 이름을 적은 문장이 보인다. 나머지 둘에는 없다 | REQ-040; [A247](DECISIONS.md#보고서) |
 
 TC-134·TC-135는 미확인 동작 여럿과 문서 품질이 같은 파일의 동일·포함 발췌를 인용하는 경우를 포함한다. 문서별로 한 원문 발췌를 열고, 줄 위치와 여러 파일을 함께 인용한 동작의 상세에 이동한다. 코드 미포함 내보내기는 위치·판정·근거 종류를 유지한다. 코드 분석에서 근거로 지지하거나 재현한 항목의 심각도 순서, 판단 보류와 기각 상태, 모듈 단위의 접힌 구현 관찰을 확인한다.
 
@@ -1784,7 +1787,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-036,037 | API, REPORT | TC-360~365, TC-410,430,432,433,435,436,594, TC-1806 |
 | REQ-038 | REPORT, API | TC-435,436,461,465,650 |
 | REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
-| REQ-040 | REPORT, API | TC-470~473, TC-644, TC-1831, TC-1832 |
+| REQ-040 | REPORT, API | TC-470~473, TC-644, TC-1831, TC-1832, TC-1834, TC-1835 |
 | REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |

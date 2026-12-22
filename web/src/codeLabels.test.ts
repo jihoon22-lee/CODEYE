@@ -55,6 +55,15 @@ describe('shared code catalog', () => {
     expect(unitText('imports_unresolved')).toBe(codeLabels.reasons.imports_unresolved);
   });
 
+  // The same texts as the Go renderers (TestADetailThatIsACodeReadsAsItsWords). TC-1833
+  it('words a detail that is a code of the catalog, and shows any other detail as it is', () => {
+    const r = codeLabels.reasons;
+    expect(codeText('stage_held_without_pictures:model_request_refused')).toBe(`${r.stage_held_without_pictures}. 이유: ${r.model_request_refused}`);
+    expect(codeText('stage_held_without_pictures:static_analysis_gap:go')).toBe(`${r.stage_held_without_pictures}. 이유: ${r.static_analysis_gap} (go)`);
+    expect(codeText('stage_held_without_pictures:code_nobody_defined')).toBe(`${r.stage_held_without_pictures} (code_nobody_defined)`);
+    expect(codeText('static_analysis_gap:go')).toBe(`${r.static_analysis_gap} (go)`);
+  });
+
   it('keeps unit and reason spaces apart where one word means two things', () => {
     expect(unitText('dependency_unavailable')).not.toBe(codeText('dependency_unavailable'));
     for (const code of Object.keys(codeLabels.model_reasons)) expect(codeLabels.reasons).not.toHaveProperty(code);
