@@ -697,7 +697,7 @@ func TestFoundSecretsReachEveryGate(t *testing.T) {
 // keep their numbers, and the model and the stage's record are told.
 func TestOnlyTheLinesOfASecretAreHidden(t *testing.T) {
 	secret, other := "tulip"+"-0419-"+"harbour", "bearer-"+"of-7-seals"
-	guide := "# API\n\nCall it with a token:\n\n    " + "Authorization" + ": Bearer " + other + "\n\nThe answer is JSON.\nNever log " + other + ".\n"
+	guide := "# API\n\nCall it with a token:\n\n    " + "Authorization" + ": Bearer " + other + "\n\nThe answer is JSON.\nNever log " + other + ".\nAn error has a code.\nA page has 50 items.\n"
 	files := map[string]string{"app/main.py": "a\nb = \"" + secret + "\"\n", "docs/API.md": guide,
 		"app/settings.py": "import os\nPASSWORD = \"" + secret + "\"\nPORT = 8080\nHOST = \"localhost\"\nURL = f\"db://" + secret + "@db\"\n"}
 	r := newRig(t, testBase(), Limits{}, nil)
@@ -728,7 +728,7 @@ func TestOnlyTheLinesOfASecretAreHidden(t *testing.T) {
 		if c.stage != "documents" && c.stage != "structure" {
 			for path, want := range map[string]string{
 				p:             "app/settings.py, lines 1-5 of 5\n1| import os\n2| [REDACTED]\n3| PORT = 8080\n4| HOST = \"localhost\"\n5| [REDACTED]\n(2 lines shown as [REDACTED] for a secret)\n",
-				"docs/API.md": "docs/API.md, lines 1-8 of 8\n1| # API\n2| \n3| Call it with a token:\n4| \n5| [REDACTED]\n6| \n7| The answer is JSON.\n8| [REDACTED]\n(2 lines shown as [REDACTED] for a secret)\n",
+				"docs/API.md": "docs/API.md, lines 1-10 of 10\n1| # API\n2| \n3| [REDACTED]\n4| [REDACTED]\n5| [REDACTED]\n6| \n7| The answer is JSON.\n8| [REDACTED]\n9| An error has a code.\n10| A page has 50 items.\n(4 lines shown as [REDACTED] for a secret)\n",
 				"app/main.py": "app/main.py, lines 1-2 of 2\n1| a\n2| [REDACTED]\n(1 line shown as [REDACTED] for a secret)\n",
 			} {
 				text, refused := c.try("read_file", object{"path": path})

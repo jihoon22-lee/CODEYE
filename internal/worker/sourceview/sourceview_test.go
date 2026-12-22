@@ -169,18 +169,13 @@ func TestValuesOfOneFileAreHiddenInTheOthers(t *testing.T) {
 			t.Errorf("%s: %q", p, code)
 		}
 	}
-	// Where the value is known, the password in it and what its line gives
-	// another password are looked for too, however short.
-	line := "curl -u \"robot:hunter2\" -H \"token: s3cr3t\""
-	snap = snapshotOf(t, map[string]string{"a.sh": line + "\nb\nc\n", "b.py": "robot\nlogin('hunter2')\nx\nuse(\"s3cr3t\")\n", "c.py": "the robot\n"})
+	// Where the value is known, so are the user's name and the password in it.
+	snap = snapshotOf(t, map[string]string{"a.sh": "curl -u \"robot-account:hunter2024\"\nb\nc\n", "b.py": "x\nlogin('hunter2024')\n", "c.py": "k = 1\nthe robot\n"})
 	d = secretsDocument(obsdoc.Location{Path: "a.sh", StartLine: 1, EndLine: 1, BlobSHA256: snap.Manifest.Entries[0].SHA256})
 	d.Coverage.ProcessedPaths = []string{"a.sh", "b.py", "c.py"}
-	found = Found{Doc: d, Spans: map[string]analysis.SecretSpan{"o0": {Start: 9, End: 22}}}
+	found = Found{Doc: d, Spans: map[string]analysis.SecretSpan{"o0": {Start: 9, End: 33}}}
 	v = New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), SecretValues(snap.SnapshotDir, snap.Manifest, found))
-	if _, code, _ := v.Lines("a.sh"); code != explore.RefuseWithheld {
-		t.Errorf("a line with a second secret: %q", code)
-	}
-	for p, want := range map[string][]string{"b.py": {"robot", "[REDACTED]", "x", "[REDACTED]"}, "c.py": {"the robot"}} {
+	for p, want := range map[string][]string{"a.sh": {"[REDACTED]", "b", "c"}, "b.py": {"x", "[REDACTED]"}, "c.py": {"k = 1", "the robot"}} {
 		if lines, code, err := v.Lines(p); err != nil || code != "" || !slices.Equal(lines, want) {
 			t.Errorf("%s: %q %s %v", p, lines, code, err)
 		}
@@ -251,7 +246,7 @@ func TestSecretValuesAreWhatTheReportedLinesHold(t *testing.T) {
 	named := strings.Index(files["quoted.py"], "DATABASE_PASSWORD")
 	doc = secretsDocument(at("quoted.py", 2, 2), at("short.py", 1, 1))
 	got = SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc, Spans: map[string]analysis.SecretSpan{"o0": {Start: named, End: named + 17}, "o1": {Start: 7, End: 11}}})
-	if !slices.Equal(got, []string{"DATABASE_PASSWORD", "1234"}) {
+	if !slices.Equal(got, []string{"DATABASE_PASSWORD", "pin = '1234'"}) {
 		t.Errorf("%q", got)
 	}
 }

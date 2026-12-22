@@ -51,6 +51,7 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 		for i := range b {
 			b[i] = letters[r.IntN(len(letters))]
 		}
+		b[0] = 'k' // gitleaks takes a password that begins with an x for a mask
 		secrets = append(secrets, string(b))
 		return string(b)
 	}
@@ -76,8 +77,8 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 		"one_line.py":  {pad + "k = f(api_key=\"" + token() + "\", auth_token=\"" + token() + "\")\n" + pad, []int{9}},
 		"above.py":     {pad + "BUNDLE_GEMS__CONTRIBSYS__COM =\n   \"" + secret() + "\"\n" + pad, []int{9, 10}},
 		"wide.py":      {pad + "가나다 = 1; " + set() + " # 라마\n" + pad, []int{9}},
-		"curl.sh":      {pad + "curl -u \"robot:" + basic + "\" https://example.test/x\n" + pad + "echo " + basic + "\n", []int{9, 18}},
-		"user.sh":      {"curl -u \"robot:" + token() + "\" https://example.test/x\n" + pad + "the robot\n", []int{1, 10}},
+		"beside.py":    {set() + "\n" + pad + "password = 'sunshine'\n" + pad, []int{1, 10}},
+		"curl.sh":      {pad + "curl -u \"robot-account:" + basic + "\" https://example.test/x\n" + pad + "echo " + basic + "\n", []int{9, 18}},
 		"key.go":       {keyPad + key() + keyPad, nil},
 		"elsewhere.md": {pad + "Never use " + again + ".\n", []int{9}},
 	}
@@ -86,7 +87,7 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 		"no_newline.go": keyPad + strings.TrimSuffix(key(), "\n"),
 		"only.py":       set() + "\n",
 		"only_key.go":   key(),
-		"beside.py":     set() + "\n" + pad + "password = 'sunshine'\n" + pad,
+		"user.sh":       "curl -u \"robot:" + token() + "\" https://example.test/x\n" + pad,
 		"goes_on.py":    set() + " \\\n  \"" + token() + "\"\n" + pad,
 		// The place is that of the encoded text.
 		"encoded.txt": pad + "k = " + base64.StdEncoding.EncodeToString([]byte("api_key = \""+token()+"\"")) + "\n" + pad,
@@ -117,7 +118,7 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 		}
 		if _, whole := withheld[p]; whole {
 			if code != explore.RefuseWithheld {
-				t.Errorf("%s is served: %q", p, code)
+				t.Errorf("%s is served: %q, reported at %v", p, code, places(doc, p))
 			}
 			continue
 		}

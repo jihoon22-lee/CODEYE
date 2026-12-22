@@ -128,12 +128,11 @@ var (
 
 // SecretValues are the values the secrets analysis found, for masking them in
 // what commands print (space.Config.Secrets) and for hiding the lines of other
-// files that hold them. Where it knows a value they are the ones of
-// secretlines.Elsewhere, and of secretlines.Beside for its lines. Where it does
-// not, and the file is withheld whole for it, they are what can be one on the
-// lines reported: quoted strings, the right side of an assignment, a URL's
-// password. Text that is a plain word or a name is then taken only from a line
-// that has nothing else. A file that cannot be read gives none.
+// files that hold them. Where it does not know a value (secretlines.Values), and
+// the file is withheld whole for it, they are what can be one on the lines
+// reported: quoted strings, the right side of an assignment, a URL's password.
+// Text that is a plain word or a name is then taken only from a line that has
+// nothing else. A file that cannot be read gives none.
 func SecretValues(snapshotDir string, m source.Manifest, found ...Found) []string {
 	root, err := os.OpenRoot(snapshotDir)
 	if err != nil {
@@ -171,15 +170,15 @@ func SecretValues(snapshotDir string, m source.Manifest, found ...Found) []strin
 				}
 				files[p] = lines
 			}
-			from, to := max(o.Location.StartLine, 1), min(max(o.Location.EndLine, o.Location.StartLine), len(lines), o.Location.StartLine+maxValueLines)
-			if v, ok := f.Spans[o.ID]; ok && from <= to {
+			if v, ok := f.Spans[o.ID]; ok {
 				if text := strings.Join(lines, "\n"); v.Start >= 0 && v.Start < v.End && v.End <= len(text) {
-					value := text[v.Start:v.End]
-					add(secretlines.Elsewhere(value)...)
-					add(secretlines.Beside(secretlines.Split(secretlines.Replacer([]string{value}).Replace(strings.Join(lines[from-1:to], "\n"))))...)
-					continue
+					if values, _ := secretlines.Values(text[v.Start:v.End]); len(values) > 0 {
+						add(values...)
+						continue
+					}
 				}
 			}
+			from, to := max(o.Location.StartLine, 1), min(max(o.Location.EndLine, o.Location.StartLine), len(lines), o.Location.StartLine+maxValueLines)
 			for n := from; n <= to; n++ {
 				add(lineValues(lines[n-1], to > from)...)
 			}
