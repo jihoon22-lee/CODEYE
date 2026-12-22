@@ -332,6 +332,13 @@ func TestLoadRecordsDecideTheLevel(t *testing.T) {
 		e["result"], e["checklist_id"], e["problem_ids"] = result, item, []any{problem}
 		return e
 	}
+	// named makes the problem of the records name that item, or none.
+	named := func(s *stagesRun, id string) {
+		p := s.entry(t, "code_review", "problems", "id", problem)
+		if delete(p, "checklist_id"); id != "" {
+			p["checklist_id"] = id
+		}
+	}
 	for _, c := range []struct {
 		name, want string
 		change     func(s *stagesRun)
@@ -340,14 +347,40 @@ func TestLoadRecordsDecideTheLevel(t *testing.T) {
 		{"a broken value whose problem was found wrong", LevelWorks, func(s *stagesRun) {
 			s.entry(t, "recheck", "verdicts", "problem_id", problem)["verdict"] = "wrong"
 		}},
-		{"a broken value that names no item", LevelWorks, func(s *stagesRun) { delete(together(s), "checklist_id") }},
+		{"a broken value whose problem names the item", LevelBroken, func(s *stagesRun) {
+			delete(together(s), "checklist_id")
+			named(s, item)
+		}},
+		{"a broken value whose problem names the item and was found wrong", LevelWorks, func(s *stagesRun) {
+			delete(together(s), "checklist_id")
+			named(s, item)
+			s.entry(t, "recheck", "verdicts", "problem_id", problem)["verdict"] = "wrong"
+		}},
+		{"a broken value of another item than its problem's", LevelWorks, func(s *stagesRun) {
+			together(s)["checklist_id"] = "list-books"
+			named(s, item)
+		}},
+		{"a broken value that names no item", LevelWorks, func(s *stagesRun) {
+			delete(together(s), "checklist_id")
+			named(s, "")
+		}},
 		{"lost data", LevelBroken, func(s *stagesRun) {
 			s.set("load", "concurrent_checks", []any{})
 			restart(s, "data_lost")
 		}},
+		{"lost data whose problem names the item", LevelBroken, func(s *stagesRun) {
+			s.set("load", "concurrent_checks", []any{})
+			delete(restart(s, "data_lost"), "checklist_id")
+			named(s, item)
+		}},
 		{"lost data that names no item", LevelWorks, func(s *stagesRun) {
 			s.set("load", "concurrent_checks", []any{})
 			delete(restart(s, "data_lost"), "checklist_id")
+			named(s, "")
+		}},
+		{"an app that did not start again", LevelWorks, func(s *stagesRun) {
+			s.set("load", "concurrent_checks", []any{})
+			restart(s, "did_not_restart")
 		}},
 		{"right values and nothing else tried", LevelUnchecked, func(s *stagesRun) {
 			for _, stage := range []string{"test", "app"} {

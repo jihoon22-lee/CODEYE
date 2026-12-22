@@ -690,13 +690,21 @@ func (s *stagesRead) standing(e entry) bool {
 
 // brokenUnderLoad reports that the load stage saw the item give a wrong value
 // after changes made together, or lose data over a restart, and that its
-// problem still stands. A record that names no item says nothing about one.
+// problem still stands. A record that names no item is about the items its
+// standing problems name.
 func (s *stagesRead) brokenUnderLoad(id string) bool {
+	about := func(e entry) bool {
+		if own := e.str("checklist_id"); own != "" {
+			return own == id && s.standing(e)
+		}
+		return slices.ContainsFunc(e.strs("problem_ids"), func(problem string) bool {
+			p := s.byID[problem]
+			return p != nil && p.e.str("checklist_id") == id && p.f.Problem.Verdict != VerdictWrong
+		})
+	}
 	load := s.records[string(domain.StageLoad)]
 	for list, result := range map[string]string{"concurrent_checks": "broken", "restart_checks": "data_lost"} {
-		if slices.ContainsFunc(load.list(list), func(e entry) bool {
-			return e.str("checklist_id") == id && e.str("result") == result && s.standing(e)
-		}) {
+		if slices.ContainsFunc(load.list(list), func(e entry) bool { return e.str("result") == result && about(e) }) {
 			return true
 		}
 	}
