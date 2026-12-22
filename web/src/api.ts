@@ -3,7 +3,7 @@ import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
-import { parseGitHubCredential, parseGitHubCredentials, parseGitHubPermissionCheck } from './githubCredentials';
+import { parseGitHubCredential, parseGitHubCredentials, parseGitHubPermissionCheck, parseProjectGitHubPermissions } from './githubCredentials';
 import { parseGitCredential, parseGitCredentials } from './gitCredentials';
 import { parseChecklist, parseFaults, type ChecklistEdit, type ChecklistFault } from './checklist';
 import {
@@ -497,7 +497,10 @@ export function createApi(options: ApiOptions = {}) {
     // with the revision that was read; a newer one is a 409.
     getChecklist: (projectId: string, signal?: AbortSignal) => json({ method: 'GET', path: `${project(projectId)}/checklist`, signal }, parseChecklist),
     saveChecklist: (projectId: string, edit: ChecklistEdit) => json({ method: 'PUT', path: `${project(projectId)}/checklist`, body: edit }, parseChecklist),
-    // ---- project members and project audit (owner and manager) ----
+    // ---- owner and manager: the repository's GitHub permissions, the members and the audit ----
+    // Whether the credentials that do this project's GitHub work may do it (read-only requests to GitHub; kept 30 seconds).
+    checkProjectGitHubPermissions: (projectId: string, signal?: AbortSignal) =>
+      json({ method: 'GET', path: `${project(projectId)}/github-permissions`, signal }, parseProjectGitHubPermissions),
     listMembers: (projectId: string, signal?: AbortSignal) => json({ method: 'GET', path: `${project(projectId)}/members`, signal }, parseMembers),
     addMember: (projectId: string, identifier: string, role: MemberRole) =>
       json({ method: 'POST', path: `${project(projectId)}/members`, body: identifier.includes('@') ? { email: identifier, role } : { username: identifier, role } }, parseMember),

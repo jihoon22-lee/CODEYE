@@ -233,6 +233,7 @@
 | `GET/PUT /projects/{id}/checklist` | 구성원 / 소유자·manager(+CSRF) | 점검 목록과 실행 방법의 최신 판, 사람이 고친 새 판([점검 목록](#점검-목록)) |
 | `GET /setup` | 세션 | 이 사용자에게 맞춘 첫 화면 정보([설치 정보](#설치-정보)) |
 | `GET/POST /projects/{id}/members`, `PUT/DELETE /projects/{id}/members/{uid}` | 소유자·manager | [구성원](#구성원) |
+| `GET /projects/{id}/github-permissions` | 소유자·manager | 이 프로젝트의 저장소에서 CODEYE의 GitHub 일을 할 수 있는지([프로젝트의 GitHub 권한](#프로젝트의-github-권한)) |
 | `GET /projects/{id}/audit` | 소유자·manager | 그 프로젝트의 감사 기록([계정과 관리자](#계정과-관리자)) |
 | `/admin/…`, `GET /audit` | 관리자 | [계정과 관리자](#계정과-관리자) |
 | `POST /projects/{id}/runs` | 소유자·manager·runner | 202 `{id, status, version, url}`+`Location` |
@@ -396,6 +397,20 @@
   | `setting_value` | 설정에 이름 말고 값이 들었다 |
 
 - 본문은 1 MiB까지 받는다. 새 판마다 감사 `project.checklist_saved`(detail `revision`)를 남긴다. 분석이 만든 판에는 감사 기록이 없고 판의 `author`가 그 run이다.
+
+### 프로젝트의 GitHub 권한
+
+`GET /projects/{id}/github-permissions`는 이 프로젝트의 저장소에서 CODEYE의 GitHub 일을 할 수 있는지 확인한다. 권한과 상태, 확인하는 방법은 [권한 확인](GITHUB.md#권한-확인), 권한마다 쓰는 인증정보는 [프로젝트의 권한 확인](GITHUB.md#프로젝트의-권한-확인)에 있다.
+
+- 응답: `{host, repository, unavailable_reason, checked_at, capabilities: [{name, state, reason, credential}]}`. [예시](../examples/accounts.json)의 `project_github_permissions`
+- `credential`: 그 일을 하는 인증정보. `platform`(플랫폼 토큰)·`personal`(소유자의 개인 토큰)·`none`(저장된 토큰 없음)
+- `reason`: 관리자의 확인과 같은 사유에 `git_personal_token_unavailable`·`git_personal_token_owner_disabled`·`credential_file_unreadable`이 더 있다.
+- GitHub 저장소가 아니거나 그 호스트의 GitHub API를 쓸 수 없으면 200이고 `unavailable_reason`이 `issue_not_github_repository`, `capabilities`가 빈 목록, `checked_at`이 null이다. GitHub에 묻지 않는다.
+- `checked_at`은 GitHub에 물은 시각이다. 두 인증정보로 물었으면 이른 쪽이고, 묻지 않았으면 null이다.
+- 소유자와 manager만 부른다. runner·viewer는 403, 구성원이 아니면 관리자도 404다.
+- 호스트와 저장소는 프로젝트에서 읽는다. query가 있으면 400이다.
+- GitHub에는 GET 요청만 보낸다. 저장하지 않으며, 같은 호스트·저장소·토큰은 관리자의 확인과 함께 30초 동안 같은 결과를 쓴다. 확인 전체에 20초 제한이 있다.
+- scope, 토큰 종류, 계정 이름은 답에 없다. 감사하지 않는다.
 
 ## 실행 요청과 취소
 

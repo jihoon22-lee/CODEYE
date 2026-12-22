@@ -65,7 +65,8 @@ export const SETUP = { is_admin: true, service_origin: null, model: { configured
   readable_folders: ['/srv/projects'], analysis_defaults: { local: analysis, git: analysis },
   available: { git_url: { available: true, reason: null }, local_path: { available: true, reason: null }, pull_requests: { available: true, reason: null },
     model_review: { available: true, reason: null }, build_scripts: { available: false, reason: 'not_offered' }, fetch_dependencies: { available: true, reason: null } },
-  tools: null, github: null, offline: false };
+  tools: null, github: null, offline: false,
+  github_connections: [{ enabled: true, host: 'github.com', token: true, account: 'example-platform', source: null, reason: null }] };
 
 // examples/*.json with the example organisation and host of these screens.
 function example(name: string) {
@@ -107,8 +108,7 @@ const SETUP_TOOLS = () => {
   const found = example('tools.json');
   const tools = (found.tools as Record<string, unknown>[]).map(x => Object.fromEntries(['name', 'status', 'version', 'path', 'hint', 'reason']
     .filter(k => typeof x[k] === 'string').map(k => [k, x[k]])));
-  return { ...SETUP, tools: { detected_at: found.detected_at, tools }, project_languages: ['go'],
-    github_connections: [{ enabled: true, host: 'github.com', token: true, account: 'example-platform', source: null, reason: null }] };
+  return { ...SETUP, tools: { detected_at: found.detected_at, tools }, project_languages: ['go'] };
 };
 
 // A run list with a failed, a skipped and a partial run besides the finished ones.
@@ -222,6 +222,7 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
     if (/\/projects\/[^/]+\/runs$/.test(p)) return route.fulfill(json({ items: RUNS, next_cursor: null }));
     if (/\/projects\/[^/]+\/trend$/.test(p)) return route.fulfill(json({ ...example('project-trend.json'), project_id: 'p1' }));
     if (/\/projects\/[^/]+\/checklist$/.test(p)) return route.fulfill(json(example('project-checklist.json').checklist));
+    if (/\/projects\/[^/]+\/github-permissions$/.test(p)) return route.fulfill(json(accounts.project_github_permissions[0]));
     if (/\/projects\/[^/]+\/members$/.test(p)) return route.fulfill(json(accounts.members));
     if (/\/projects\/[^/]+\/audit$/.test(p) || p === '/api/v1/audit') return route.fulfill(json(accounts.audit));
     if (/finding-reviews/.test(p)) return route.fulfill(json({ items: [] }));

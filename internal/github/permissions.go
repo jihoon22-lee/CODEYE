@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// What the platform credential lets CODEYE do on one repository, found
+// What a GitHub credential lets CODEYE do on one repository, found
 // with read-only requests (docs/GITHUB.md#권한-확인). Nothing here writes:
 // a write capability is derived from what GitHub reports (the classic
 // token's scopes, the repository's settings, a refused read), never tried.
@@ -238,14 +238,18 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 		}
 	}
 
+	// Without a token nothing is written and no role is read, whatever the
+	// repository answers.
+	if out.TokenKind == TokenNone {
+		set(CapWritePullRequestComments, StateMissing, ReasonNoCredential)
+		set(CapWriteIssues, StateMissing, ReasonNoCredential)
+		set(CapReadCollaboratorPermission, StateMissing, ReasonNoCredential)
+	}
 	// The token's scopes alone decide a write before any repository: a
 	// classic token with neither repo nor public_repo writes nowhere.
 	classicWrites := out.TokenKind == TokenClassic && !slices.Contains(out.Scopes, "repo") && !slices.Contains(out.Scopes, "public_repo")
 	if repository == "" {
-		if out.TokenKind == TokenNone {
-			set(CapWritePullRequestComments, StateMissing, ReasonNoCredential)
-			set(CapWriteIssues, StateMissing, ReasonNoCredential)
-		} else if classicWrites {
+		if classicWrites {
 			set(CapWritePullRequestComments, StateMissing, ReasonClassicScopeMissing)
 			set(CapWriteIssues, StateMissing, ReasonClassicScopeMissing)
 		}
@@ -319,7 +323,6 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 	}
 	switch {
 	case out.TokenKind == TokenNone:
-		set(CapReadCollaboratorPermission, StateMissing, ReasonNoCredential)
 	case out.Account == "":
 		set(CapReadCollaboratorPermission, StateNotChecked, ReasonAccountUnknown)
 	default:
@@ -330,10 +333,7 @@ func (c *Client) CheckPermissions(ctx context.Context, repository string) Permis
 
 	classicGrants := out.TokenKind == TokenClassic && (slices.Contains(out.Scopes, "repo") || (slices.Contains(out.Scopes, "public_repo") && !repo.Private))
 	write := func(name string, extra func() (string, bool)) {
-		switch {
-		case out.TokenKind == TokenNone:
-			set(name, StateMissing, ReasonNoCredential)
-		case repo.Archived:
+		if repo.Archived {
 			set(name, StateMissing, ReasonArchived)
 		}
 		if extra != nil {

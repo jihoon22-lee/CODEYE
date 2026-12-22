@@ -192,6 +192,26 @@ for (const width of [390, 1440]) {
         expect(await sideways(page)).toBeLessThanOrEqual(0);
       });
     }
+    // TC-1845: the project's GitHub permissions are asked for by the button alone, and the list reads
+    // without a table and without sideways scrolling: every state in view, the reason under it.
+    test('project settings: the GitHub permissions after pressing the button', async ({ page }) => {
+      const asked: string[] = [];
+      page.on('request', r => { if (r.url().endsWith('/github-permissions')) asked.push(r.method()); });
+      await open(page, '#/projects/p1/manage');
+      const place = page.getByRole('region', { name: 'GitHub 권한' });
+      await expect(place.getByRole('button', { name: '권한 확인' })).toBeVisible();
+      await expect(place.getByRole('listitem')).toHaveCount(0);
+      expect(asked).toEqual([]);
+      await place.getByRole('button', { name: '권한 확인' }).click();
+      await expect(place.getByRole('listitem')).toHaveCount(6);
+      expect(asked).toEqual(['GET']);
+      const refused = place.locator('[data-capability="read_pull_requests"]');
+      for (const text of ['✗ 없음', 'PR 분석을 요청할 수 없습니다.', /^주는 곳: /]) await expect(refused.getByText(text)).toBeVisible();
+      await expect(place.locator('[data-capability="write_pull_request_comments"]').getByText('? 확인할 수 없음')).toBeVisible();
+      await expect(place.getByText(/^플랫폼 토큰\(계정 example-platform\)/)).toBeVisible();
+      for (const row of await place.getByRole('listitem').all()) expect(await row.evaluate(li => li.scrollWidth - li.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
     // The long forms share one layout (.form-grid): at desktop width the fields take more than one
     // column and no input or submit button is wider than the input cap; at phone width one column without sideways scrolling.
     // A settings panel's related status sits beside its form (.form-with-side), first in reading order.

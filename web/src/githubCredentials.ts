@@ -105,6 +105,30 @@ export function parseGitHubCapability(v: unknown): GitHubCapability {
   return { name: str(o.name), state: str(o.state), reason: str(o.reason) };
 }
 
+// One capability for a project's managers: whose credential does that work (platform, personal: the
+// owner's token, none: no stored token). The answer names no account, scope or token kind.
+export type ProjectGitHubCapability = GitHubCapability & { credential: string };
+
+// GET /api/v1/projects/{id}/github-permissions. unavailable_reason: the project has no GitHub
+// repository to check (the capabilities are then empty). checked_at is null when GitHub was not asked.
+export type ProjectGitHubPermissions = {
+  host: string | null;
+  repository: string | null;
+  unavailable_reason: string | null;
+  checked_at: string | null;
+  capabilities: ProjectGitHubCapability[];
+};
+
+export function parseProjectGitHubPermissions(v: unknown): ProjectGitHubPermissions {
+  const o = rec(v);
+  if (!Array.isArray(o.capabilities)) throw new TypeError('array');
+  return {
+    host: nullableStr(o.host), repository: nullableStr(o.repository), unavailable_reason: nullableStr(o.unavailable_reason),
+    checked_at: o.checked_at === null ? null : date(o.checked_at),
+    capabilities: o.capabilities.map(c => ({ ...parseGitHubCapability(c), credential: str(rec(c).credential) })),
+  };
+}
+
 export function parseGitHubPermissionCheck(v: unknown): GitHubPermissionCheck {
   const o = rec(v);
   if (!Array.isArray(o.capabilities)) throw new TypeError('array');

@@ -221,6 +221,14 @@ func TestCheckPermissions(t *testing.T) {
 			},
 		},
 		{
+			name: "no token and a repository it cannot see: the writes lack a token", repo: "o/r", kind: TokenNone,
+			setup: func(f *permFake) { f.status["/repos/o/r"] = http.StatusNotFound },
+			want: map[string]string{
+				CapReadRepository: "missing/github_not_found", CapReadContents: "missing/github_not_found", CapWriteIssues: "missing/no_credential",
+				CapWritePullRequestComments: "missing/no_credential", CapReadCollaboratorPermission: "missing/no_credential",
+			},
+		},
+		{
 			name: "installation covering the repository", token: token, repo: "o/r", kind: TokenAppInstallation,
 			setup: func(f *permFake) {
 				f.status["/user"] = http.StatusForbidden

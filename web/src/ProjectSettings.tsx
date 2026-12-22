@@ -1,6 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ApiError, type AnalysisChoices, type Api, type Project, type ProjectDeletion, type Setup } from './api';
 import { describeError, type ErrorText } from './format';
+import type { ProjectGitHubPermissions } from './githubCredentials';
+import { ProjectCapabilities } from './GitHubPermissions';
+import { githubPermissionsKo, projectGitHubPermissionsKo } from './locales/github-credentials-ko';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 import { HelpLink } from './HelpLink';
@@ -22,6 +25,7 @@ export function ProjectSettings({ api, project, setup = null, onChanged, onDelet
       <RenameForm api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
       <ArchiveControl api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
       <RepositorySettingsControl api={api} project={project} onChanged={onChanged} onForbidden={onForbidden} />
+      {project.source.kind === 'git' && <GitHubPermissionsControl api={api} project={project} setup={setup} onForbidden={onForbidden} />}
     </> : <p className="small">{t.managerOnly}</p>}
     {project.can_delete ? <DeleteControl api={api} project={project} onDeleted={onDeleted} onForbidden={onForbidden} />
       : <section aria-labelledby="delete-title"><h3 id="delete-title">{t.deleteTitle}</h3><p className="small">{t.ownerOnly}</p></section>}
@@ -169,6 +173,25 @@ function RepositorySettingsControl({ api, project, onChanged, onForbidden }: Com
       </button>
     </div>
     {error && <ErrorNote error={error} />}
+  </section>;
+}
+
+// Whether the project's own credentials may do its GitHub work on its repository. GitHub is asked
+// only when the button is pressed, and the answer holds nothing back.
+function GitHubPermissionsControl({ api, project, setup, onForbidden }: Common & { setup: Setup | null }) {
+  const { busy, error, run } = useAction();
+  const [result, setResult] = useState<ProjectGitHubPermissions | null>(null);
+  async function check() {
+    setResult(await run(() => api.checkProjectGitHubPermissions(project.id), onForbidden));
+  }
+  return <section aria-labelledby="github-permissions-title" data-github-permissions>
+    <h3 id="github-permissions-title">{projectGitHubPermissionsKo.title}</h3>
+    <p className="small">{projectGitHubPermissionsKo.explain}</p>
+    <div className="actions">
+      <button type="button" onClick={() => void check()} disabled={busy} aria-busy={busy}>{busy ? githubPermissionsKo.checking : githubPermissionsKo.submit}</button>
+    </div>
+    {error && <ErrorNote error={{ ...error, message: `${githubPermissionsKo.failed} ${error.message}` }} />}
+    {result && <ProjectCapabilities result={result} account={setup?.github_connections?.find(g => g.host === result.host)?.account ?? null} />}
   </section>;
 }
 
