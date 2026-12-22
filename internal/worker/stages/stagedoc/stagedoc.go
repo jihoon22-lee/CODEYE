@@ -1,0 +1,313 @@
+// Package stagedoc defines the record of one analysis stage
+// (application/vnd.codeye.analysis-stage+json, docs/EXECUTION.md
+// #단계-기록): the stage's part of the analysis result as the platform
+// settled it, with the commands, conversations and changed files behind it.
+// The worker writes one for every stage.* task whatever its outcome, and the
+// report builder reads it. The part itself keeps the shape of
+// schemas/analysis-result.schema.json; a reader takes its lists as they are,
+// so a record written with an earlier guide stays readable.
+package stagedoc
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+)
+
+const (
+	MediaType     = "application/vnd.codeye.analysis-stage+json"
+	SchemaVersion = "0.1"
+	Kind          = "analysis_stage"
+	// MaxBytes bounds a record.
+	MaxBytes = 32 << 20
+
+	// TaskPrefix starts the key of every stage's task: stage.<id>.
+	TaskPrefix = "stage."
+
+	// MediaOutput is a command's saved output, MediaScreen a saved screen.
+	MediaOutput = "text/plain"
+	MediaScreen = "image/png"
+)
+
+// Why a command's file was not saved with the analysis.
+const (
+	NotSavedCount = "count_limit"
+	NotSavedSize  = "size_limit"
+	NotSavedRead  = "unreadable"
+)
+
+// Document is the record of one stage.
+type Document struct {
+	SchemaVersion string  `json:"schema_version"`
+	Kind          string  `json:"kind"`
+	RunID         string  `json:"run_id"`
+	AttemptID     string  `json:"attempt_id"`
+	Snapshot      string  `json:"snapshot_manifest_digest"`
+	TaskKey       string  `json:"task_key"`
+	Stage         string  `json:"stage"`
+	Title         string  `json:"title"`
+	Order         int     `json:"order"`
+	GuideSHA256   string  `json:"guide_sha256"`
+	Project       Project `json:"project"`
+
+	// Result is the stage's part of the result form: status, reason,
+	// unblock and its lists.
+	Result json.RawMessage `json:"result"`
+	// Why says who decided the status and by what rule (guide.Why*, or
+	// Condition's). Condition is the reason code of a stage no conversation
+	// was held for, "" otherwise.
+	Why       string `json:"why"`
+	Condition string `json:"condition,omitempty"`
+	// Changes say where the status is not what the model proposed.
+	Changes []string `json:"changes"`
+
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+
+	Conversations []Conversation `json:"conversations"`
+	Commands      []Command      `json:"commands"`
+	Connections   []Connection   `json:"connections"`
+	// ChangedFiles are the project's own files the stage's commands changed
+	// or removed; each was put back.
+	ChangedFiles []string `json:"changed_files"`
+	// Findings are the tool results the stage was handed, by the id it saw.
+	Findings    map[string]Finding `json:"findings"`
+	Limitations []string           `json:"limitations"`
+}
+
+// Project is what the stages were told about the project.
+type Project struct {
+	Name     string   `json:"name"`
+	Revision string   `json:"revision"`
+	Scope    []string `json:"scope"`
+}
+
+// Conversation is one session with the model.
+type Conversation struct {
+	Number int `json:"number"`
+	// Share are the ids it was responsible for; empty for a stage of one
+	// conversation.
+	Share     []string  `json:"share"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+	Messages  int       `json:"messages"`
+	Steps     int       `json:"steps"`
+	// Tools counts the calls of each tool.
+	Tools map[string]Calls `json:"tools"`
+	// Records is how many entries it left.
+	Records int `json:"records"`
+	// Finish is how it said the stage ended, nil when it did not.
+	Finish *Finish `json:"finish"`
+	// Ended is why it ended without saying so (a reason code), "" when it
+	// did. Discarded: what it recorded was taken back (A197).
+	Ended     string `json:"ended,omitempty"`
+	Discarded bool   `json:"discarded,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Usage     *Usage `json:"usage"`
+}
+
+type Calls struct {
+	Count   int `json:"count"`
+	Refused int `json:"refused"`
+}
+
+type Finish struct {
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Unblock string `json:"unblock,omitempty"`
+}
+
+type Usage struct {
+	Input  int64 `json:"input"`
+	Output int64 `json:"output"`
+}
+
+// Command is one numbered command.
+type Command struct {
+	ID           string     `json:"id"`
+	Conversation int        `json:"conversation"`
+	Kind         string     `json:"kind"`
+	Purpose      string     `json:"purpose"`
+	Command      string     `json:"command"`
+	State        string     `json:"state"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at"`
+	ExitCode     *int       `json:"exit_code"`
+	Signal       string     `json:"signal,omitempty"`
+	ReadyURL     string     `json:"ready_url,omitempty"`
+	Ready        bool       `json:"ready,omitempty"`
+	// Output is the command's output as it was saved, nil when it printed
+	// nothing.
+	Output *Output `json:"output"`
+	// Screen is the picture it saved.
+	Screen *Screen `json:"screen"`
+}
+
+// Output is a saved output: the artifact with this content hash.
+type Output struct {
+	SHA256 string `json:"sha256,omitempty"`
+	// Bytes is what the command printed, SavedBytes the artifact's size.
+	Bytes      int64 `json:"bytes"`
+	SavedBytes int64 `json:"saved_bytes"`
+	// Cut: the middle or the end was left out.
+	Cut bool `json:"cut,omitempty"`
+	// NotSaved is why there is no artifact.
+	NotSaved string `json:"not_saved,omitempty"`
+}
+
+// Screen is a saved picture of the app.
+type Screen struct {
+	Name     string `json:"name"`
+	SHA256   string `json:"sha256,omitempty"`
+	Bytes    int64  `json:"bytes"`
+	NotSaved string `json:"not_saved,omitempty"`
+}
+
+// Connection is an address the package gateway was asked for.
+type Connection struct {
+	Host   string `json:"host"`
+	Port   string `json:"port"`
+	Opened bool   `json:"opened"`
+	// Reason is why it was not opened.
+	Reason   string `json:"reason,omitempty"`
+	Requests int    `json:"requests"`
+}
+
+// Finding is the tool result behind an id a stage saw.
+type Finding struct {
+	TaskKey       string `json:"task_key"`
+	ObservationID string `json:"observation_id"`
+}
+
+// Encode writes d with every list present.
+func Encode(d Document) ([]byte, error) {
+	d.SchemaVersion, d.Kind = SchemaVersion, Kind
+	list(&d.Changes)
+	list(&d.ChangedFiles)
+	list(&d.Limitations)
+	list(&d.Project.Scope)
+	list(&d.Conversations)
+	list(&d.Commands)
+	list(&d.Connections)
+	if d.Findings == nil {
+		d.Findings = map[string]Finding{}
+	}
+	for i := range d.Conversations {
+		list(&d.Conversations[i].Share)
+		if d.Conversations[i].Tools == nil {
+			d.Conversations[i].Tools = map[string]Calls{}
+		}
+	}
+	if err := d.check(); err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(d)
+	if err == nil && len(b) > MaxBytes {
+		return nil, errors.New("the stage record is too large")
+	}
+	return b, err
+}
+
+func list[T any](l *[]T) {
+	if *l == nil {
+		*l = []T{}
+	}
+}
+
+// Expect is what a reader knows of the record it reads.
+type Expect struct{ RunID, AttemptID, Snapshot, TaskKey string }
+
+// Decode reads a record strictly and checks what it claims against want.
+func Decode(b []byte, want Expect) (Document, error) {
+	var d Document
+	if len(b) > MaxBytes {
+		return d, errors.New("the stage record is too large")
+	}
+	if err := domain.DecodeStrict(b, &d); err != nil {
+		return d, err
+	}
+	switch {
+	case d.SchemaVersion != SchemaVersion || d.Kind != Kind:
+		return d, errors.New("not a stage record of this version")
+	case d.RunID != want.RunID || d.AttemptID != want.AttemptID || d.Snapshot != want.Snapshot || d.TaskKey != want.TaskKey:
+		return d, errors.New("the stage record belongs to another task")
+	}
+	return d, d.check()
+}
+
+func (d Document) check() error {
+	if d.Stage == "" || d.TaskKey != TaskPrefix+d.Stage {
+		return errors.New("the stage and its task key differ")
+	}
+	if _, err := ReadPart(d.Result); err != nil {
+		return err
+	}
+	for i, c := range d.Conversations {
+		if c.Number != i+1 {
+			return errors.New("the conversations are not numbered in order")
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range d.Commands {
+		if !strings.HasPrefix(c.ID, "C") || seen[c.ID] || c.Conversation < 1 || c.Conversation > len(d.Conversations) {
+			return fmt.Errorf("command %q is not one of this stage", c.ID)
+		}
+		seen[c.ID] = true
+	}
+	return nil
+}
+
+// Part is a stage's part of the result as a reader takes it.
+type Part struct {
+	Status  string
+	Reason  string
+	Unblock string
+	// Lists are its lists, and Names their order in the record.
+	Lists map[string][]map[string]any
+	Names []string
+}
+
+var statuses = []string{"done", "partial", "not_done", "not_applicable"}
+
+// ReadPart reads a stage's part without a form: status, reason and unblock
+// are text, everything else is a list of objects.
+func ReadPart(raw json.RawMessage) (Part, error) {
+	p := Part{Lists: map[string][]map[string]any{}}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return p, errors.New("the stage's part is not an object")
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return p, err
+		}
+		name, _ := t.(string)
+		text := map[string]*string{"status": &p.Status, "reason": &p.Reason, "unblock": &p.Unblock}[name]
+		if text != nil {
+			if err := dec.Decode(text); err != nil {
+				return p, err
+			}
+			continue
+		}
+		var l []map[string]any
+		if err := dec.Decode(&l); err != nil {
+			return p, fmt.Errorf("%s: %w", name, err)
+		}
+		if _, twice := p.Lists[name]; twice || slices.ContainsFunc(l, func(e map[string]any) bool { return e == nil }) {
+			return p, fmt.Errorf("%s is not a list of entries", name)
+		}
+		p.Lists[name] = l
+		p.Names = append(p.Names, name)
+	}
+	if !slices.Contains(statuses, p.Status) {
+		return p, fmt.Errorf("unknown status %q", p.Status)
+	}
+	return p, nil
+}

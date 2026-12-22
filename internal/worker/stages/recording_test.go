@@ -23,8 +23,8 @@ func testGuide(t *testing.T) *guide.Pack {
 func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) {
 	t.Helper()
 	p := testGuide(t)
-	files := newSnapshotFiles(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
-	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: lineCounts{files}})
+	files := newPlaces(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
+	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files})
 	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }), b
 }
 
