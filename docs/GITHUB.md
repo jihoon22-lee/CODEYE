@@ -98,7 +98,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 **어디에 쓰는가.**
 
-- 그 사용자가 **소유한** 프로젝트의, 등록된 저장소에서만 쓴다. 소스 가져오기와 읽기 전용 GitHub 조회(PR 번호의 고정, 웹훅이 받은 PR의 조회)다. PR 결과 댓글·줄 댓글·이슈·멘션 계정은 언제나 플랫폼 계정이다.
+- 그 사용자가 **소유한** 프로젝트의, 등록된 저장소에서만 쓴다. 소스 가져오기와 읽기 전용 GitHub 조회(PR 번호의 고정, 웹훅이 받은 PR과 멘션 작성자의 저장소 권한 조회)다. PR 결과 댓글·줄 댓글·이슈를 쓰는 계정과 멘션으로 부르는 계정은 언제나 플랫폼 계정이다.
 - 누가 실행을 시작했든 소유자의 토큰이다. 구성원이 시작한 실행, 예약, 웹훅이 모두 같다. 구성원 화면과 프로젝트 정보에는 "이 프로젝트는 소유자 계정의 토큰으로 소스를 읽습니다"만 보이고 소유자의 GitHub 계정은 보이지 않는다.
 - 소유자가 아닌 사람은 Git 프로젝트의 저장소 주소나 호스트를 바꿀 수 없다. 구성원이 같은 URL을 등록하면 그 사람의 새 프로젝트가 되고, 그 프로젝트는 그 사람의 토큰(없으면 플랫폼 토큰)으로 읽는다. 구성원은 등록된 저장소 안에서 브랜치와 PR을 고를 수 있다.
 - 소유자는 실행을 맡길 때마다 다시 읽는다. 소유권을 바꾸는 경로는 없다. 그런 경로가 생기면 그때의 소유자 토큰을 쓴다.
@@ -132,6 +132,8 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
 관리자는 **관리 > Git 공급자 > 플랫폼 GitHub 인증정보**의 **권한 확인**에서 호스트와 저장소(`OWNER/REPO`, 비우면 토큰만)를 골라 플랫폼 계정이 그 저장소에서 CODEYE의 기능을 쓸 수 있는지 본다. 실행이나 단추를 누르기 전에 무엇이 막힐지 알기 위한 화면이며, 결과는 실행을 막지 않는다. API는 `GET /api/v1/admin/github-credentials/permissions?host=…&repository=…`이다. [API](API.md#계정과-관리자)
 
+프로젝트의 소유자와 관리 담당은 프로젝트의 **설정** 탭에서 자기 저장소를 확인한다([프로젝트의 권한 확인](#프로젝트의-권한-확인)).
+
 | 권한 | CODEYE가 하는 일 | 없으면 | 주는 곳 |
 | --- | --- | --- | --- |
 | `read_repository` | 저장소 정보 읽기(`GET /repos/{owner}/{repo}`) | 이 저장소를 분석할 수 없다 | 저장소 접근(fine-grained: 저장소 선택과 Metadata) |
@@ -146,7 +148,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 | 상태 | 뜻 |
 |---|---|
 | `granted` | 가능 |
-| `missing` | GitHub가 막는다고 분명히 알려 줌 |
+| `missing` | 쓸 토큰이 없거나 GitHub가 막는다고 분명히 알려 줌 |
 | `unknown` | GitHub가 알려 주지 않아 모름 |
 | `not_checked` | 확인이 그 전에 멈춤 |
 
@@ -167,7 +169,7 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 
    읽기가 성공하면 그 권한은 `granted`, 403·404이면 `missing`이다. 저장소 자체를 읽지 못하면(403·404) 모든 권한이 `missing`이다. 빈 저장소의 commits(409)는 `unknown`(`repository_empty`)이다.
 3. 쓰기 권한은 시험하지 않고 다음 순서로 정한다.
-   1. 저장된 토큰이 없으면 `missing`(`no_credential`)이다.
+   1. 저장된 토큰이 없으면 저장소를 읽었는지와 상관없이 `missing`(`no_credential`)이다. `read_collaborator_permission`도 같다.
    2. 보관된 저장소는 `missing`(`repository_archived`)이다.
    3. Issues가 꺼진 저장소의 `write_issues`는 `missing`(`issues_disabled`)이다.
    4. 이슈 목록 읽기가 거부되면 `write_issues`가 `missing`이다.
@@ -218,6 +220,24 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 - 설치 토큰을 플랫폼 토큰으로 넣은 경우에만 설치가 덮는 저장소를 보인다. `all`·`selected`와 확인한 저장소의 포함 여부다.
 - 설치 토큰은 1시간 뒤 만료되므로 플랫폼 토큰으로 오래 쓸 수 없다.
 - SARIF는 파일로 내보내기만 하고 code scanning에 올리지 않으므로 그 권한은 확인하지 않는다.
+
+### 프로젝트의 권한 확인
+
+프로젝트의 **설정** 탭 **GitHub 권한**에서 **권한 확인**을 누르면 그 프로젝트의 저장소를 같은 방법으로 확인한다. 화면을 여는 것만으로는 GitHub에 묻지 않는다. 폴더 프로젝트에는 이 자리가 없다. API는 `GET /api/v1/projects/{id}/github-permissions`이다. [API](API.md#프로젝트의-github-권한)
+
+권한마다 그 일을 실제로 하는 인증정보로 확인하고, 어느 쪽인지 `credential`에 적는다.
+
+| 권한 | 확인에 쓰는 인증정보 |
+|---|---|
+| `read_repository`, `read_contents`, `read_pull_requests` | 소스를 읽는 인증정보다. 소유자의 개인 토큰이 있으면 `personal`, 없으면 `platform`, 둘 다 없으면 `none`(익명)이다 |
+| `write_pull_request_comments`, `write_issues` | 언제나 플랫폼 토큰이다. 없으면 `none`이고 `missing`(`no_credential`)이다 |
+| `read_collaborator_permission` | 소스를 읽는 인증정보다. 멘션은 플랫폼 계정을 부르는 것이라, 플랫폼 토큰이 없으면 댓글과 이슈처럼 `none`이고 `missing`(`no_credential`)이다 |
+
+- 개인 토큰을 쓸 수 없으면 그 토큰이 하는 읽기는 `missing`이고 사유는 `git_personal_token_unavailable`이나 `git_personal_token_owner_disabled`다. 분석과 같이 플랫폼 토큰으로 바꿔 확인하지 않는다.
+- 서비스가 플랫폼 인증정보 파일을 읽지 못하면 플랫폼 토큰이 하는 일과 멘션은 `not_checked`(`credential_file_unreadable`)다.
+- 호스트와 저장소는 프로젝트에서만 읽는다. 요청으로 다른 저장소를 넣을 수 없다.
+- GitHub 저장소가 아니거나 그 호스트의 GitHub API를 쓸 수 없으면(오프라인 정책 포함) GitHub에 묻지 않고 `issue_not_github_repository`로 답한다.
+- scope, 토큰 종류, 계정 이름은 답에 없다. 플랫폼 토큰은 관리자가 **관리 > Git 공급자**에서, 개인 토큰은 소유자가 계정 화면의 **Git 접근 토큰**에서 바꾼다. [결정 A249](DECISIONS.md#계정과-권한)
 
 ## pull request 분석
 
@@ -464,7 +484,7 @@ GitHub.com의 응답에서 확인한 내용(2026-12-23, 공개 저장소의 pull
 3. 저장소의 **Settings > Webhooks**에서 Payload URL을 `<CODEYE 주소>/api/v1/github/webhooks/<project_id>`, 콘텐츠 유형을 `application/json`, Secret을 설정 파일과 같은 값으로 지정한다. `pull_requests`에는 **Pull requests**, `mentions`에는 **Issue comments** 이벤트를 선택한다.
 
 - `pull_requests`는 열기·다시 열기·새 커밋·검토 준비 이벤트를 처리한다.
-- `mentions`는 PR의 새 댓글에서 한 줄로 입력한 `@플랫폼-GitHub-로그인`을 처리한다. 인용·코드·봇·플랫폼 계정 자신의 댓글을 건너뛰고 작성자의 `write`·`admin` 권한을 확인한다. 이를 위해 플랫폼 계정은 PR 읽기와 [저장소 권한 조회](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user)가 가능해야 한다.
+- `mentions`는 PR의 새 댓글에서 한 줄로 입력한 `@플랫폼-GitHub-로그인`을 처리한다. 인용·코드·봇·플랫폼 계정 자신의 댓글을 건너뛰고 작성자의 `write`·`admin` 권한을 확인한다. 이를 위해 플랫폼 토큰이 있어야 하고, 프로젝트의 소스를 읽는 계정(소유자의 개인 토큰이 있으면 그 계정, 없으면 플랫폼 계정)은 PR 읽기와 [저장소 권한 조회](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user)가 가능해야 한다.
 - CODEYE에서 실행을 요청한 계정으로 `actor_user_id`를 기록하고 대기열에 넣기 직전에 그 권한을 다시 확인한다.
 - 자동 분석은 닫힌 PR·draft·포크 PR·다른 SHA로 바뀐 이벤트를 건너뛴다.
 
@@ -479,7 +499,7 @@ GitHub.com의 응답에서 확인한 내용(2026-12-23, 공개 저장소의 pull
 
 ## 범위
 
-제공하는 경로는 저장소 읽기, 브랜치·PR 분석, 결과 댓글과 변경 줄 댓글, 발견에서 이슈 만들기, 플랫폼 인증정보의 권한 확인과 저장소 웹훅이다. GitHub.com과 GHES는 같은 경로를 쓴다. CI 결과 수집과 workflow·status check 생성은 제품 범위 밖이다. 시험은 [연동 시험](TESTING.md#연동)에 있다.
+제공하는 경로는 저장소 읽기, 브랜치·PR 분석, 결과 댓글과 변경 줄 댓글, 발견에서 이슈 만들기, 플랫폼 계정과 프로젝트의 권한 확인, 저장소 웹훅이다. GitHub.com과 GHES는 같은 경로를 쓴다. CI 결과 수집과 workflow·status check 생성은 제품 범위 밖이다. 시험은 [연동 시험](TESTING.md#연동)에 있다.
 
 ## 다중 사용자 설치 (설계 계약)
 

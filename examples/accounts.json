@@ -211,6 +211,36 @@
         {"name": "read_collaborator_permission", "state": "not_checked", "reason": "repository_not_given"}
       ]}
   ],
+  "project_github_permissions": [
+    {"host": "github.com", "repository": "acme/widget", "unavailable_reason": null, "checked_at": "2026-12-23T09:00:00Z",
+      "capabilities": [
+        {"name": "read_repository", "state": "granted", "reason": "read_request_succeeded", "credential": "personal"},
+        {"name": "read_contents", "state": "granted", "reason": "read_request_succeeded", "credential": "personal"},
+        {"name": "read_pull_requests", "state": "missing", "reason": "github_forbidden", "credential": "personal"},
+        {"name": "write_pull_request_comments", "state": "unknown", "reason": "token_permissions_not_exposed", "credential": "platform"},
+        {"name": "write_issues", "state": "missing", "reason": "issues_disabled", "credential": "platform"},
+        {"name": "read_collaborator_permission", "state": "granted", "reason": "read_request_succeeded", "credential": "personal"}
+      ]},
+    {"host": "github.com", "repository": "acme/widget", "unavailable_reason": null, "checked_at": "2026-12-23T09:01:00Z",
+      "capabilities": [
+        {"name": "read_repository", "state": "granted", "reason": "read_request_succeeded", "credential": "platform"},
+        {"name": "read_contents", "state": "granted", "reason": "read_request_succeeded", "credential": "platform"},
+        {"name": "read_pull_requests", "state": "granted", "reason": "read_request_succeeded", "credential": "platform"},
+        {"name": "write_pull_request_comments", "state": "granted", "reason": "classic_scope", "credential": "platform"},
+        {"name": "write_issues", "state": "granted", "reason": "classic_scope", "credential": "platform"},
+        {"name": "read_collaborator_permission", "state": "granted", "reason": "read_request_succeeded", "credential": "platform"}
+      ]},
+    {"host": "github.com", "repository": "acme/widget", "unavailable_reason": null, "checked_at": null,
+      "capabilities": [
+        {"name": "read_repository", "state": "missing", "reason": "git_personal_token_unavailable", "credential": "personal"},
+        {"name": "read_contents", "state": "missing", "reason": "git_personal_token_unavailable", "credential": "personal"},
+        {"name": "read_pull_requests", "state": "missing", "reason": "git_personal_token_unavailable", "credential": "personal"},
+        {"name": "write_pull_request_comments", "state": "missing", "reason": "no_credential", "credential": "none"},
+        {"name": "write_issues", "state": "missing", "reason": "no_credential", "credential": "none"},
+        {"name": "read_collaborator_permission", "state": "missing", "reason": "no_credential", "credential": "none"}
+      ]},
+    {"host": null, "repository": null, "unavailable_reason": "issue_not_github_repository", "checked_at": null, "capabilities": []}
+  ],
   "git_credentials": {"personal_fetch_available": true, "items": [
     {"host": "git.example.test", "state": "none", "login": null, "token_kind": null, "last_check": null, "saved_at": null, "can_save": true, "check_available_at": null,
      "personal_fetch_available": true},

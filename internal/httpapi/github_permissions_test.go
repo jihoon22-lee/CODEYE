@@ -37,7 +37,15 @@ type permGitHub struct {
 	writes    int
 	selection string
 	covered   []string
+	// accounts are more accepted tokens and how GitHub answers for them.
+	accounts map[string]permAccount
+	// private names repositories only one token sees (404 to others).
+	private map[string]string
+	// tokens are the tokens of the requests, in their order.
+	tokens []string
 }
+
+type permAccount struct{ login, scopes string }
 
 func (f *permGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -46,8 +54,11 @@ func (f *permGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.writes++
 	}
 	selection, covered := f.selection, f.covered
-	f.mu.Unlock()
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	f.tokens = append(f.tokens, token)
+	account, known := f.accounts[token]
+	private := f.private
+	f.mu.Unlock()
 	answer := func(status int, v any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -59,6 +70,12 @@ func (f *permGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	switch {
+	case path == "/user" && known:
+		if account.scopes != "" {
+			w.Header().Set("X-OAuth-Scopes", account.scopes)
+		}
+		answer(http.StatusOK, map[string]any{"login": account.login, "id": 2})
+		return
 	case path == "/user":
 		switch token {
 		case permClassicRepo:
@@ -85,8 +102,9 @@ func (f *permGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := parts[2]
+	only, hidden := private[name]
 	switch {
-	case name == "gone":
+	case name == "gone", hidden && only != token:
 		answer(http.StatusNotFound, map[string]string{"message": "Not Found"})
 		return
 	case name == "closed":

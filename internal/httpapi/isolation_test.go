@@ -254,6 +254,9 @@ func isoCases() map[string]isoCase {
 		"members.put":    {need: managerRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.f.projectID, w.namedUser()} }, body: func(*isoWorld) any { return map[string]string{"role": "viewer"} }},
 		"members.delete": {need: managerRole, ok: 204, ids: func(w *isoWorld) []string { return []string{w.f.projectID, w.member(domain.RoleViewer)} }},
 		"projects.audit": {need: managerRole, ok: 200, ids: isoProject},
+		// The world's project is a local folder: a manager learns that there
+		// is no GitHub repository to check.
+		"projects.github_permissions": {need: managerRole, ok: 200, ids: isoProject},
 		"runs.create": {need: runnerRole, ok: 202, ids: isoProject, opts: idem, body: func(*isoWorld) any {
 			return map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 		}},

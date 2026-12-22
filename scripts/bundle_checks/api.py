@@ -554,6 +554,7 @@ def check_account_contracts() -> None:
     role = api_validator("ProjectRole")
     credential = api_validator("GitHubCredential")
     permission = api_validator("GitHubPermissionCheck")
+    project_permission = api_validator("ProjectGitHubPermissions")
     personal = api_validator("GitCredential")
 
     def check(doc: dict) -> None:
@@ -612,6 +613,22 @@ def check_account_contracts() -> None:
                        "A capability is granted without GitHub's evidence")
                 ensure(c["reason"] != "token_permissions_not_exposed" or c["state"] == "unknown", "Permissions GitHub does not expose are unknown")
                 ensure(perm["repository"] is not None or c["state"] != "granted", "Nothing is granted without a repository")
+        for perm in doc["project_github_permissions"]:
+            project_permission.validate(perm)
+            ensure((perm["host"] is None) == (perm["repository"] is None), "A project's host and repository are given together")
+            if perm["unavailable_reason"] is not None:
+                ensure(not perm["capabilities"] and perm["checked_at"] is None, "A project without a GitHub repository has nothing checked")
+                continue
+            ensure(perm["repository"] is not None and [c["name"] for c in perm["capabilities"]] == capability_names,
+                   "A project's check lists every capability once, in order")
+            for c in perm["capabilities"]:
+                write = c["name"].startswith("write_")
+                ensure(c["state"] != "granted" or (perm["checked_at"] is not None and c["reason"] == ("classic_scope" if write else "read_request_succeeded")),
+                       "A project's capability is granted without GitHub's evidence")
+                ensure(c["reason"] != "token_permissions_not_exposed" or c["state"] == "unknown", "Permissions GitHub does not expose are unknown for a project too")
+                ensure(not write or c["credential"] != "personal", "Comments and issues are never written with a personal token")
+                ensure(not write or c["credential"] != "none" or c["state"] == "missing", "Nothing is written without a token")
+                ensure(not c["reason"].startswith("git_personal_token_") or c["credential"] == "personal", "A personal token's reason belongs to a personal token")
 
     check(example)
     negatives = 0
@@ -652,6 +669,18 @@ def check_account_contracts() -> None:
         ("fine-grained write granted by a scope", lambda d: d["github_permissions"][1]["capabilities"][4].update(state="granted", reason="classic_scope")),
         ("permission check missing a capability", lambda d: d["github_permissions"][0]["capabilities"].pop()),
         ("scopes of a token that is not classic", lambda d: d["github_permissions"][1].update(scopes=["repo"])),
+        ("project check with the token's scopes", lambda d: d["project_github_permissions"][0].update(scopes=["repo"])),
+        ("project check naming an account", lambda d: d["project_github_permissions"][0].update(account="dana-gh")),
+        ("project capability without its credential", lambda d: d["project_github_permissions"][0]["capabilities"][0].pop("credential")),
+        ("project credential outside the vocabulary", lambda d: d["project_github_permissions"][0]["capabilities"][0].update(credential="administrator")),
+        ("project comment written with a personal token", lambda d: d["project_github_permissions"][0]["capabilities"][3].update(credential="personal")),
+        ("project write without a token not missing", lambda d: d["project_github_permissions"][2]["capabilities"][4].update(state="unknown")),
+        ("project unexposed permission shown as granted", lambda d: d["project_github_permissions"][0]["capabilities"][3].update(state="granted")),
+        ("project capability granted without asking GitHub", lambda d: d["project_github_permissions"][1].update(checked_at=None)),
+        ("project check missing a capability", lambda d: d["project_github_permissions"][1]["capabilities"].pop()),
+        ("project without a GitHub repository with capabilities",
+         lambda d: d["project_github_permissions"][3].update(capabilities=d["project_github_permissions"][0]["capabilities"])),
+        ("project personal token reason on the platform token", lambda d: d["project_github_permissions"][2]["capabilities"][0].update(credential="platform")),
         ("classic token with an empty scope list", lambda d: d["github_permissions"][3].update(scopes=[])),
     ):
         bad = copy.deepcopy(example)

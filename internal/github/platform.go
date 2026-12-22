@@ -152,21 +152,32 @@ type Platform struct {
 	UserCredentialDir string
 }
 
+// APIAddress is the GitHub API address of an approved host, or
+// ErrNotGitHubProject for a host the offline policy does not allow or one
+// without a usable API address.
+func (p Platform) APIAddress(host, apiURL string) (string, error) {
+	if !HostAllowed(host, p.Offline, p.Hosts) {
+		return "", ErrNotGitHubProject
+	}
+	base, err := ProviderAPI(host, apiURL)
+	if err != nil {
+		return "", ErrNotGitHubProject
+	}
+	if host == Host && p.PublicAPI != "" && apiURL == "" {
+		base = p.PublicAPI
+	}
+	return base, nil
+}
+
 // PersonalClient returns a client for host that authenticates with user's
 // personal token, and the account recorded with it. A token that cannot be
 // read is ErrPersonalTokenUnavailable; a host that is not allowed or has no
 // usable API address is ErrNotGitHubProject. It never returns a client with
 // another credential.
 func (p Platform) PersonalClient(user, host, apiURL string) (*Client, string, error) {
-	if !HostAllowed(host, p.Offline, p.Hosts) {
-		return nil, "", ErrNotGitHubProject
-	}
-	base, err := ProviderAPI(host, apiURL)
+	base, err := p.APIAddress(host, apiURL)
 	if err != nil {
-		return nil, "", ErrNotGitHubProject
-	}
-	if host == Host && p.PublicAPI != "" && apiURL == "" {
-		base = p.PublicAPI
+		return nil, "", err
 	}
 	path := UserCredentialFile(p.UserCredentialDir, user)
 	token, err := UserHostToken(path, host)
@@ -184,15 +195,9 @@ func (p Platform) PersonalClient(user, host, apiURL string) (*Client, string, er
 // Client returns nil for an unavailable or incorrectly configured host.
 // An approved host without a credential may still serve public repositories.
 func (p Platform) Client(host, apiURL string) (*Client, string) {
-	if !HostAllowed(host, p.Offline, p.Hosts) {
-		return nil, ""
-	}
-	base, err := ProviderAPI(host, apiURL)
+	base, err := p.APIAddress(host, apiURL)
 	if err != nil {
 		return nil, ""
-	}
-	if host == Host && p.PublicAPI != "" && apiURL == "" {
-		base = p.PublicAPI
 	}
 	creds, err := ReadPlatformCredentials(p.CredentialFile)
 	if err != nil {
