@@ -189,7 +189,7 @@ func TestChecklistRevisions(t *testing.T) {
 	if c = e.saved(); c.Revision != 1 || *c.AuthorRunID != first.run || *c.CheckedRunID != second.run {
 		t.Fatalf("after the same result %+v", c)
 	}
-	if h, err := e.s.RunChecklist(e.ctx, second.run); err != nil || h == nil || h.Complete {
+	if h, err := e.s.AttemptChecklist(e.ctx, second.o.AttemptID); err != nil || h == nil || h.Complete {
 		t.Fatalf("a stage that did not end done: %+v %v", h, err)
 	}
 
@@ -305,7 +305,7 @@ func TestChecklistOldRevisions(t *testing.T) {
 	if n := e.count("SELECT count(*) FROM project_checklists WHERE project_id=$1", e.project.ID); n != 22 {
 		t.Fatalf("%d revisions while a run works on the first", n)
 	}
-	if h, err := e.s.RunChecklist(e.ctx, run.run); err != nil || h == nil || h.Revision != 1 || h.Content.Items[0].Name != "name of sign-in" {
+	if h, err := e.s.AttemptChecklist(e.ctx, run.o.AttemptID); err != nil || h == nil || h.Revision != 1 || h.Content.Items[0].Name != "name of sign-in" {
 		t.Fatalf("the list the run started from %+v %v", h, err)
 	}
 	e.end(run, result(true, "sign-in", "export"))
@@ -354,10 +354,10 @@ func TestChecklistConcurrentEdits(t *testing.T) {
 // TC-1731: a run's worker gets the revision the run started from, with the
 // file lists of the two sources to compare, or none when no analysis has
 // gone through the list.
-func TestRunChecklist(t *testing.T) {
+func TestAttemptChecklist(t *testing.T) {
 	e := newChecklistEnv(t)
 	first := e.start(0, stagesRun)
-	if h, err := e.s.RunChecklist(e.ctx, first.run); err != nil || h != nil {
+	if h, err := e.s.AttemptChecklist(e.ctx, first.o.AttemptID); err != nil || h != nil {
 		t.Fatalf("nothing is saved: %+v %v", h, err)
 	}
 	e.fix(first, "one")
@@ -365,7 +365,7 @@ func TestRunChecklist(t *testing.T) {
 	for manifest, same := range map[string]bool{"one": true, "two": false} {
 		r := e.start(0, stagesRun)
 		e.fix(r, manifest)
-		h, err := e.s.RunChecklist(e.ctx, r.run)
+		h, err := e.s.AttemptChecklist(e.ctx, r.o.AttemptID)
 		if err != nil || h == nil || h.Revision != 1 || !h.Complete || h.SameSource != same || h.Before == nil || h.Before.RunID != first.run || h.Now == nil || h.Now.RunID != r.run || h.Before.StorageKey == "" {
 			t.Fatalf("%s: %+v %v", manifest, h, err)
 		}
@@ -382,7 +382,7 @@ func TestRunChecklist(t *testing.T) {
 	}
 	o := started{owner(e.n, e.claimOK(e.n, e.n.workers[0], domain.NewID())), r.ID}
 	e.fix(o, "other")
-	if h, err := e.s.RunChecklist(e.ctx, r.ID); err != nil || h == nil || h.Revision != 1 || h.Complete || h.Before != nil || h.SameSource || itemIDs(Checklist{Content: h.Content}) != "sign-in " {
+	if h, err := e.s.AttemptChecklist(e.ctx, o.o.AttemptID); err != nil || h == nil || h.Revision != 1 || h.Complete || h.Before != nil || h.SameSource || itemIDs(Checklist{Content: h.Content}) != "sign-in " {
 		t.Fatalf("a person's list %+v %v", h, err)
 	}
 }

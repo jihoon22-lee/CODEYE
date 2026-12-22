@@ -253,13 +253,17 @@ type RunChecklist struct {
 	Before, Now *ArtifactRecord
 }
 
-// RunChecklist answers nil when the run started without a saved list. It
-// performs no ACL check (controller service).
-func (s *Store) RunChecklist(ctx context.Context, run string) (*RunChecklist, error) {
-	if !validIDs(run) {
+// AttemptChecklist answers nil when the attempt's run started without a
+// saved list. It performs no ACL check (controller service).
+func (s *Store) AttemptChecklist(ctx context.Context, attempt string) (*RunChecklist, error) {
+	if !validIDs(attempt) {
 		return nil, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (*RunChecklist, error) {
+		var run string
+		if err := tx.QueryRow(ctx, "SELECT run_id::text FROM attempts WHERE id=$1", attempt).Scan(&run); err != nil {
+			return nil, err
+		}
 		row, err := readChecklist(tx.QueryRow(ctx, "SELECT "+checklistColumns+" FROM project_checklists WHERE (project_id,revision)=(SELECT project_id,checklist_revision FROM runs WHERE id=$1)", run))
 		if err != nil || row == nil {
 			return nil, err

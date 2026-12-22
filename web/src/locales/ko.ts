@@ -1276,6 +1276,7 @@ export const ko = {
         'project.deleted': '프로젝트 삭제',
         'project.deletion_requested': '프로젝트 삭제 요청',
         'project.deletion_retried': '프로젝트 삭제 다시 시도',
+        'project.checklist_saved': '점검 목록 수정',
         'run.requested': '분석 요청',
         'run.cancel_requested': '취소 요청',
         'report.exported': '보고서 조회·내보내기',
