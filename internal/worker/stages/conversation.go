@@ -53,6 +53,8 @@ type talk struct {
 	book   *guide.Book
 	// gaps lists what the records leave open for this conversation.
 	gaps func() []guide.Gap
+	// unseen lists the screens it used and kept no picture of.
+	unseen func() []string
 	// prompt writes the first message for the tools it is offered.
 	prompt func(tools []string, minutes int) (string, error)
 	source explore.Source
@@ -60,6 +62,9 @@ type talk struct {
 	// commands is whether the conversation gets an isolated space.
 	commands bool
 	packages bool
+	// database is whether the stage's PostgreSQL goes on from one
+	// conversation to the next.
+	database bool
 	evidence *evidence
 	spaces   Spaces
 	model    Model
@@ -122,12 +127,12 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		end = t.deadline
 	}
 
-	pen := newPen(t.stage, hand, t.gaps, t.mask)
-	over := func() bool { return pen.finished() != nil }
-	m := &meter{limit: servedBytes, deadline: end, over: over, now: time.Now}
+	m := &meter{limit: servedBytes, deadline: end, now: time.Now}
+	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
+	m.over = func() bool { return pen.finished() != nil }
 	sets := []stagetools.Toolset{metered{Toolset: stagetools.NewReadSet(t.source), meter: m}}
 	if t.commands {
-		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
+		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, KeepDatabase: t.database, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
 		if err != nil {
 			out.stop = space.RefusalCode(err)
 			if out.stop == "" {
@@ -145,6 +150,9 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 				out.stopped = append(out.stopped, r.Process)
 			}
 		}()
+		if s.Offers().Browser {
+			pen.unseen = t.unseen
+		}
 		sets = append(sets, metered{Toolset: stagetools.NewCommandSet(watched{s, t.evidence}), meter: m})
 	}
 	sets = append(sets, metered{Toolset: pen, meter: m, recording: true})
@@ -251,6 +259,12 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 			// follow-ups.
 			out.record.Messages--
 			continue
+		}
+		if reply.Reason == opencode.ReasonSessionLost && out.record.Messages > 1 {
+			// Nothing was sent: the message before it named no session. How
+			// that one ended is why the conversation ended.
+			out.record.Messages--
+			break
 		}
 		code = ended(reply.Reason)
 		if !goesOn(reply.Reason) {

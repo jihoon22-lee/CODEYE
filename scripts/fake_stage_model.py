@@ -109,6 +109,13 @@ def finish(status: str = "done", reason: str = "", unblock: str = "") -> dict:
     return tool("finish", status=status, **({"reason": reason} if reason else {}), **({"unblock": unblock} if unblock else {}))
 
 
+def finish_in_part(reason):
+    """Ends a stage that has a not_tried: the platform sends the first partial back and takes the second."""
+    answer = yield finish("partial", reason)
+    if "refused: not_finished" in answer:
+        yield finish("partial", reason)
+
+
 def problem(ident, item, severity, title, /, **fields) -> dict:
     return record("problems", id=ident, result_item=item, severity=severity, title="모의: " + title,
                   condition="모의 단계 모델이 정해 둔 조건", impact="모의 단계 모델이 정해 둔 영향", fix="모의 단계 모델이 정해 둔 고칠 점", **fields)
@@ -297,7 +304,7 @@ def conformance(ask):
         else:
             yield record("checks", promise_id=ident, result="met", locations=[place("notes.py", "/api/notes")], note="모의: 목록을 돌려준다")
     if "keep-notes" in ask.ids():
-        yield finish("partial", "모의: 다시 시작해 보지 않았다")
+        yield from finish_in_part("모의: 다시 시작해 보지 않았다")
     else:
         yield finish()
 
@@ -329,7 +336,7 @@ def app(ask):
     if ask.knows("count-command"):
         yield record("checks", id="count-run", checklist_id="count-command", result="not_tried", note="모의: 빌드하지 않았다")
     yield tool("stop", id=number(started))
-    yield finish("partial", "모의: 세는 명령을 써 보지 않았다")
+    yield from finish_in_part("모의: 세는 명령을 써 보지 않았다")
 
 
 def load(ask):

@@ -54,8 +54,9 @@ type World struct {
 	// Command finds a numbered command of the attempt, Output its output.
 	Command func(id string) (Command, bool)
 	Output  func(id string) string
-	// Screen reports a saved screen by the name the model gave or saw.
-	Screen func(name string) bool
+	// Screen is the name a saved screen is kept under, by the name the model
+	// gave or saw; "" for none. The record keeps that name.
+	Screen func(name string) string
 	// Findings are the ids of the tool results the stage was handed.
 	Findings map[string]bool
 	// Mask hides the secret values the caller knows of in a text; what looks
@@ -300,6 +301,9 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	}
 	if faults = h.relations(list, entry); len(faults) > 0 {
 		return Outcome{}, faults, nil
+	}
+	if s := entry.Str("screenshot"); s != "" {
+		entry["screenshot"] = b.world.masked(b.world.Screen(s))
 	}
 	previous := b.copyLists()
 	out := Outcome{Masked: masked, Own: own}

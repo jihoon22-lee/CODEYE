@@ -1,6 +1,7 @@
 package guide
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -159,15 +160,15 @@ func TestSharesFollowTheGuide(t *testing.T) {
 	if got, _, _ := sizes("code_review", ""); !slices.Equal(got, []int{6, 1}) {
 		t.Errorf("code review in batches of %v", got)
 	}
-	if _, _, once := sizes("app", ""); !once {
-		t.Error("the app stage is one conversation")
+	if _, _, once := sizes("load", ""); !once {
+		t.Error("the load stage is one conversation")
 	}
 	if got, _, once := sizes("test", ""); once || !slices.Equal(got, []int{6, 1}) {
 		t.Errorf("tests in batches of %v", got)
 	}
 	// The same stage, handed out in batches by the guide.
-	if got, _, once := sizes("app", PerChecklistBatch, "checklist.items"); once || !slices.Equal(got, []int{6, 1}) {
-		t.Errorf("the app in batches of %v", got)
+	if got, _, once := sizes("load", PerChecklistBatch, "checklist.items"); once || !slices.Equal(got, []int{6, 1}) {
+		t.Errorf("load in batches of %v", got)
 	}
 	got, over, _ := sizes("recheck", "")
 	if !slices.Equal(got, []int{1, 1, 1}) || over != len(p.toRecheck(r))-3 {
@@ -180,6 +181,136 @@ func TestSharesFollowTheGuide(t *testing.T) {
 			t.Errorf("%s out of order or not argued again", e.Str("id"))
 		}
 		severity = n
+	}
+}
+
+// TC-1814: the app stage takes ten items at a time, whatever the platform's
+// own number is. A piece of risky code goes along with the items next to it:
+// it fills no conversation and makes none, unless there is nothing else.
+func TestAppIsUsedTenItemsAtATime(t *testing.T) {
+	p := pack(t)
+	s := p.Stage("app")
+	list := func(kinds string) *Result {
+		r := &Result{Stages: map[string]*StageResult{"checklist": {Lists: map[string][]Entry{"items": nil}}}}
+		for i, k := range kinds {
+			r.Stages["checklist"].Lists["items"] = append(r.Stages["checklist"].Lists["items"], Entry{"id": fmt.Sprintf("%c%d", k, i), "kind": map[rune]string{'u': "screen", 'r': "risky_code"}[k]})
+		}
+		return r
+	}
+	u := strings.Repeat("u", 10)
+	for kinds, want := range map[string][]int{
+		"": nil, "uuu": {3}, u: {10}, u + "u": {10, 1}, u + "rrr": {13}, "rr" + u + "ru": {13, 1},
+		u + u + u + u + u + u: {10, 10, 10, 10, 10, 10}, strings.Repeat("r", 12): {10, 2},
+	} {
+		shares, over, once := p.Shares(s, list(kinds), 6, 3)
+		var got []int
+		var ids []string
+		for _, sh := range shares {
+			got, ids = append(got, len(sh.ids())), append(ids, sh.ids()...)
+		}
+		if once || len(over) > 0 || !slices.Equal(got, want) || !slices.Equal(ids, fields(list(kinds).List("checklist.items"), "id")) {
+			t.Errorf("%q in batches of %v: %v", kinds, got, ids)
+		}
+	}
+}
+
+// TC-1815: a conversation answers for its own share. What another one could
+// not try is not open in it, and the whole stage still is done in part.
+func TestShareOfTheAppAnswersForItself(t *testing.T) {
+	p := pack(t)
+	r := example(t)
+	s := p.Stage("app")
+	items := r.List("checklist.items")
+	first, second := Share{"checklist.items": items[:1]}, Share{"checklist.items": items[1:2]}
+	id, other := items[0].Str("id"), items[1].Str("id")
+	lists := map[string][]Entry{listChecks: {{"id": "x", "checklist_id": id, "result": resultNotTried, "note": "원격 저장소가 없다"}, {"id": "y", "checklist_id": other, "result": "pass"}}}
+	gaps := p.Missing(s, r, lists, first, nil)
+	if len(gaps) != 1 || gapText(gaps) != "해 보지 못한 것: x" || gaps[0].Skipped["x"] != "원격 저장소가 없다" {
+		t.Errorf("%+v", gaps)
+	}
+	if gaps = p.Missing(s, r, lists, second, nil); len(gaps) != 0 {
+		t.Errorf("%+v", gaps)
+	}
+	done := finish("done", "", "")
+	// The second conversation was cut, but its share is covered.
+	turns := []Turn{{Share: first, Finish: finish("partial", "원격이 없다", "")}, {Share: second, Cut: "모델이 끊겼다"}}
+	r.Stages["checklist"].Lists["items"] = items[:2]
+	if got := p.Settle(s, r, Records{Lists: lists, Turns: turns, Commands: 1}); got.Status != StatusPartial || got.Reason != "원격이 없다" {
+		t.Errorf("%+v", got)
+	}
+	turns[0].Finish, turns[1].Finish = done, done
+	if got := p.Settle(s, r, Records{Lists: lists, Turns: turns, Commands: 1}); got.Status != StatusPartial || got.Why != WhyIncomplete || got.Reason != "해 보지 못한 것: x" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// TC-1816: which results were called not tried, and why, is known beside
+// what has no result at all. The words a report gives do not change.
+func TestMissingTellsTheUntriedApart(t *testing.T) {
+	p := pack(t)
+	r := example(t)
+	item, promise := r.List("checklist.items")[0].Str("id"), r.List("documents.promises")[0].Str("id")
+	for id, c := range map[string]struct {
+		skips []string
+		list  string
+		entry Entry
+		what  string
+		name  string
+	}{
+		"code_review": {[]string{listChecks}, listChecks, Entry{"checklist_id": item, "focus": "errors"}, "보지 않은 것", item + "(errors)"},
+		"conformance": {[]string{listChecks}, listChecks, Entry{"promise_id": promise}, "대조하지 않은 약속", promise},
+		"app":         {[]string{listChecks}, listChecks, Entry{"id": "x", "checklist_id": item}, "해 보지 못한 것", "x"},
+		"load":        {[]string{"concurrent_checks", "restart_checks"}, "restart_checks", Entry{"id": "x"}, "해 보지 못한 것", "x"},
+		"test":        {}, "recheck": {}, "environment": {},
+	} {
+		s := p.Stage(id)
+		if !slices.Equal(s.Skips, c.skips) {
+			t.Errorf("%s may leave out in %v", id, s.Skips)
+		}
+		if c.list == "" {
+			continue
+		}
+		c.entry["result"], c.entry["note"] = resultNotTried, "까닭"
+		gaps := p.Missing(s, r, map[string][]Entry{c.list: {c.entry}}, nil, nil)
+		i := slices.IndexFunc(gaps, func(g Gap) bool { return g.What == c.what })
+		if i < 0 || !slices.Contains(gaps[i].Names, c.name) || !maps.Equal(gaps[i].Skipped, map[string]string{c.name: "까닭"}) || strings.Contains(gapText(gaps), "까닭") {
+			t.Errorf("%s: %+v", id, gaps)
+		}
+	}
+}
+
+// TC-1821: the screens a conversation used and kept no picture of are named.
+// The status does not depend on them.
+func TestUnseenScreensAreNamed(t *testing.T) {
+	p := pack(t)
+	s := p.Stage("app")
+	list := func(id, kind string) Entry { return Entry{"id": id, "kind": kind} }
+	share := Share{"checklist.items": {list("seen", "screen"), list("twice", "screen"), list("unseen", "screen"), list("untried", "screen"), list("open", "screen"), list("list", "api")}}
+	lists := map[string][]Entry{listChecks: {
+		{"id": "a", "checklist_id": "seen", "result": "pass", "screenshot": "seen"},
+		{"id": "b", "checklist_id": "twice", "result": "pass"}, {"id": "c", "checklist_id": "twice", "result": "fail", "screenshot": "twice"},
+		{"id": "d", "checklist_id": "unseen", "result": "pass"}, {"id": "e", "checklist_id": "untried", "result": "not_tried"},
+		{"id": "f", "checklist_id": "list", "result": "pass"}, {"id": "g", "checklist_id": "elsewhere", "result": "pass"},
+	}}
+	for _, c := range []struct {
+		kinds []string
+		want  []string
+	}{{[]string{"web_app"}, []string{"unseen"}}, {[]string{"api_server"}, []string{"unseen"}}, {[]string{"desktop_app", "web_app"}, []string{"unseen"}}, {[]string{"desktop_app", "cli"}, nil}} {
+		before := &Result{Stages: map[string]*StageResult{"environment": {Lists: map[string][]Entry{"components": nil}}}}
+		for _, k := range c.kinds {
+			before.Stages["environment"].Lists["components"] = append(before.Stages["environment"].Lists["components"], Entry{"id": k, "kind": k})
+		}
+		if got := p.Unseen(s, before, lists, share); !slices.Equal(got, c.want) {
+			t.Errorf("%v: %v", c.kinds, got)
+		}
+		if got := p.Unseen(p.Stage("test"), before, lists, share); got != nil {
+			t.Errorf("the tests keep no pictures: %v", got)
+		}
+	}
+	for _, g := range p.Missing(s, &Result{}, lists, share, nil) {
+		if slices.Contains(g.Names, "unseen") {
+			t.Errorf("%+v", g)
+		}
 	}
 }
 
@@ -201,7 +332,7 @@ func TestMissingNamesWhatIsLeft(t *testing.T) {
 	if got := gapText(p.Missing(p.Stage("static_analysis"), r, lists, nil, []string{"F1", "F2"})); got != "판단하지 않은 도구 결과: F2" {
 		t.Errorf("%q", got)
 	}
-	long := Gap{"x", strings.Split(strings.Repeat("a,", 11)+"a", ",")}
+	long := Gap{What: "x", Names: strings.Split(strings.Repeat("a,", 11)+"a", ",")}
 	if got := long.String(); !strings.HasSuffix(got, " 밖 4개") {
 		t.Errorf("%q", got)
 	}

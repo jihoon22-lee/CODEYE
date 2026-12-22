@@ -131,6 +131,8 @@ describe('a running staged analysis', () => {
     expect(quiet('test', 50)).toBeNull();
     expect(quiet('code_review', 50)).toBeNull();
     expect(quiet('code_review', 61)).not.toBeNull();
+    expect(quiet('app', 50)).toBeNull();
+    expect(quiet('app', 61)).not.toBeNull();
     // A stage that tells each of its conversations is quiet after one.
     const telling = parseRun(stagedRun({ code_review: { state: 'running', started_at: ago(90), record_status: null, conversation: { number: 2, total: 8 } } }, {}, { last_event_at: ago(31) }));
     expect(quietNotice(telling, NOW.getTime(), true)).not.toBeNull();

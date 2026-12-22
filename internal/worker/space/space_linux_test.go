@@ -589,6 +589,78 @@ func TestStartDatabaseGivesAnEmptyPostgres(t *testing.T) {
 	}
 }
 
+// What a stage's PostgreSQL holds is there for the stage's next
+// conversation, also when the space was closed with the database running. A
+// second one beside it is empty, and so is the next stage's (TC-1819).
+func TestDatabaseGoesOnWithinAStage(t *testing.T) {
+	t.Parallel()
+	dir := os.Getenv("CODEYE_TEST_POSTGRES_DIR")
+	if dir == "" {
+		t.Skip("CODEYE_TEST_POSTGRES_DIR names no PostgreSQL")
+	}
+	b := newBench(t, func(c *Config) { c.PostgresDir = dir })
+	keeps := Stage{KeepDatabase: true}
+	start := func(s *Space, note string) string {
+		t.Helper()
+		r, err := s.StartDatabase(t.Context())
+		if err != nil || !r.Command.Ready || !strings.Contains(r.Note, note) {
+			t.Fatalf("%+v %q %q %v", r.Command, r.Note, r.Output, err)
+		}
+		return r.Command.ID
+	}
+	const at = "psql -At postgresql://postgres@127.0.0.1:%d/app -c '%s'"
+	tables := fmt.Sprintf(at, 5432, "select count(*) from pg_tables where schemaname=$$public$$")
+
+	s := b.open(keeps)
+	id := start(s, "it is empty, and the next conversation")
+	if got := sh(t, s, fmt.Sprintf(at, 5432, "create table members(name text); insert into members values ($$first$$)")); !strings.Contains(got, "INSERT 0 1") {
+		t.Fatalf("%q", got)
+	}
+	start(s, "it is empty")
+	if got := sh(t, s, fmt.Sprintf(at, 5433, "select count(*) from pg_tables where schemaname=$$public$$")); got != "0\n" {
+		t.Errorf("the one beside it: %q", got)
+	}
+	// Stopped and started again in one conversation, it goes on as well.
+	if _, err := s.Stop(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	start(s, "the data it held before")
+	if got := sh(t, s, fmt.Sprintf(at, 5432, "insert into members values ($$second$$)")); !strings.Contains(got, "INSERT 0 1") {
+		t.Fatalf("%q", got)
+	}
+	s.Close()
+
+	s = b.open(keeps)
+	start(s, "the data it held before")
+	if got := sh(t, s, fmt.Sprintf(at, 5432, "select name from members order by 1")); got != "first\nsecond\n" {
+		t.Errorf("%q", got)
+	}
+	s.Close()
+
+	s = b.open(Stage{})
+	start(s, "it is empty")
+	if got := sh(t, s, tables); got != "0\n" {
+		t.Errorf("the next stage: %q", got)
+	}
+	s.Close()
+	s = b.open(keeps)
+	start(s, "it is empty")
+	if got := sh(t, s, tables); got != "0\n" {
+		t.Errorf("a stage after that: %q", got)
+	}
+	s.Close()
+
+	// Data no server can start on is given up, and the next start is empty.
+	if err := os.Truncate(filepath.Join(b.databaseDir(), "files", "global", "pg_control"), 0); err != nil {
+		t.Fatal(err)
+	}
+	s = b.open(keeps)
+	if r, err := s.StartDatabase(t.Context()); err != nil || r.Command.Ready || !strings.Contains(r.Note, "start it again for an empty one") {
+		t.Errorf("%+v %q %v", r.Command, r.Note, err)
+	}
+	start(s, "it is empty")
+}
+
 // Packages come through the gateway while the stage has it, and only from
 // the listed registries; every address asked for is recorded (TC-1661).
 func TestPackagesComeThroughTheGateway(t *testing.T) {

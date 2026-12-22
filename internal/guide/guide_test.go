@@ -93,6 +93,8 @@ func TestLoadRefusesAGuideItCannotFollow(t *testing.T) {
 	for name, c := range map[string]struct{ stages, form, want string }{
 		"an unknown word in the form":   {stages, strings.Replace(form, `"minimum": 0`, `"maximum": 0`, 1), "maximum"},
 		"a way to split it cannot do":   {strings.Replace(stages, `"per": "problem"`, `"per": "pair"`, 1), form, `per "pair"`},
+		"a batch of one conversation":   {strings.Replace(stages, `"id": "load",`, `"id": "load", "batch": 5,`, 1), form, "batch 5"},
+		"a batch below nothing":         {strings.Replace(stages, `"batch": 10`, `"batch": -1`, 1), form, "batch -1"},
 		"a list no earlier stage has":   {strings.Replace(stages, `"receives": ["environment.components", "environment.entry_points"],`, `"receives": ["app.checks"],`, 1), form, "app.checks"},
 		"a key that may be missing":     {strings.Replace(stages, `"steps": ["command_id"]`, `"steps": ["note"]`, 1), form, "note"},
 		"lists that are not the form's": {strings.Replace(stages, `"removed": ["id"]`, `"dropped": ["id"]`, 1), form, "checklist"},
@@ -144,7 +146,7 @@ func exampleWorld(t *testing.T, r *Result) World {
 	files := anyFile{}
 	commands := map[string]Command{}
 	outputs := map[string]string{}
-	screens := map[string]bool{}
+	screens := map[string]string{}
 	for id, s := range r.Stages {
 		for _, list := range s.Lists {
 			for _, e := range list {
@@ -156,7 +158,7 @@ func exampleWorld(t *testing.T, r *Result) World {
 					case "path", "files", "test_path":
 						files[value] = max(files[value], 1)
 					case "screenshot":
-						screens[value] = true
+						screens[value] = value
 					case "command_id", "evidence":
 						if _, ok := commands[value]; !ok {
 							zero := 0
@@ -186,7 +188,7 @@ func exampleWorld(t *testing.T, r *Result) World {
 		}
 	}
 	return World{Files: files, Command: func(id string) (Command, bool) { c, ok := commands[id]; return c, ok },
-		Output: func(id string) string { return outputs[id] }, Screen: func(n string) bool { return screens[n] }, Findings: findings}
+		Output: func(id string) string { return outputs[id] }, Screen: func(n string) string { return screens[n] }, Findings: findings}
 }
 
 func raw(t *testing.T, e Entry) json.RawMessage {

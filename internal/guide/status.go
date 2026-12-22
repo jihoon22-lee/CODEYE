@@ -10,6 +10,9 @@ import (
 type Gap struct {
 	What  string
 	Names []string
+	// Skipped are those of Names a record says were not tried, each with the
+	// reason it gives.
+	Skipped map[string]string
 }
 
 const shownNames = 8
@@ -77,11 +80,12 @@ func (r *Result) DocumentsOnly() bool {
 // stage was handed.
 func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, share Share, findings []string) []Gap {
 	var out []Gap
-	gap := func(what string, names []string) {
+	skipped := func(what string, names []string, why map[string]string) {
 		if len(names) > 0 {
-			out = append(out, Gap{what, names})
+			out = append(out, Gap{What: what, Names: names, Skipped: why})
 		}
 	}
+	gap := func(what string, names []string) { skipped(what, names, nil) }
 	has := func(name string) bool { _, ok := stage.Records[name]; return ok }
 	empty := func(names ...string) {
 		var left []string
@@ -92,11 +96,15 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		}
 		gap("비어 있는 목록", left)
 	}
+	checks := lists[listChecks]
 	items := before.List("checklist.items")
 	promises := before.List("documents.promises")
 	if share != nil {
 		if l, ok := share["checklist.items"]; ok {
 			items = l
+			// What another conversation could not try is not this one's.
+			mine := fieldSet(l, "id")
+			checks = slices.DeleteFunc(slices.Clone(checks), func(e Entry) bool { return !mine[e.Str("checklist_id")] })
 		}
 		if l, ok := share["documents.promises"]; ok {
 			promises = l
@@ -152,35 +160,41 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 	case "checklist":
 		empty("items")
 	case "test":
-		gap("결과가 없는 점검 항목", without(items, fieldSet(lists[listChecks], "checklist_id")))
+		gap("결과가 없는 점검 항목", without(items, fieldSet(checks, "checklist_id")))
 	case "code_review":
-		seen := map[string]bool{}
-		for _, e := range lists[listChecks] {
-			if e.Str("result") != resultNotTried {
-				seen[e.Str("checklist_id")+" "+e.Str("focus")] = true
+		name := func(id, focus string) string { return id + "(" + focus + ")" }
+		seen, why := map[string]bool{}, map[string]string{}
+		for _, e := range checks {
+			if n := name(e.Str("checklist_id"), e.Str("focus")); e.Str("result") == resultNotTried {
+				why[n] = e.Str("note")
+			} else {
+				seen[n] = true
 			}
 		}
 		var left []string
 		for _, i := range items {
 			for _, focus := range enumOf(p.form.lists[stage.ID][listChecks].Properties.parts["focus"]) {
-				if !seen[i.Str("id")+" "+focus] {
-					left = append(left, i.Str("id")+"("+focus+")")
+				if n := name(i.Str("id"), focus); !seen[n] {
+					left = append(left, n)
 				}
 			}
 		}
-		gap("보지 않은 것", left)
+		skipped("보지 않은 것", left, why)
 	case "conformance":
-		seen := map[string]bool{}
-		for _, e := range lists[listChecks] {
-			if e.Str("result") != resultNotTried {
-				seen[e.Str("promise_id")] = true
+		seen, why := map[string]bool{}, map[string]string{}
+		for _, e := range checks {
+			if id := e.Str("promise_id"); e.Str("result") == resultNotTried {
+				why[id] = e.Str("note")
+			} else {
+				seen[id] = true
 			}
 		}
-		gap("대조하지 않은 약속", without(promises, seen))
+		skipped("대조하지 않은 약속", without(promises, seen), why)
 	case "app":
-		usable := slices.DeleteFunc(slices.Clone(items), func(e Entry) bool { return e.Str("kind") == "risky_code" })
-		gap("써 보지 않은 점검 항목", without(usable, fieldSet(lists[listChecks], "checklist_id")))
-		gap("해 보지 못한 것", notTried(lists[listChecks]))
+		usable := slices.DeleteFunc(slices.Clone(items), func(e Entry) bool { return !usable(e) })
+		gap("써 보지 않은 점검 항목", without(usable, fieldSet(checks, "checklist_id")))
+		names, why := notTried(checks)
+		skipped("해 보지 못한 것", names, why)
 	case "load":
 		empty("concurrent_checks", "measurements", "restart_checks")
 		steps := map[string]int{}
@@ -198,7 +212,8 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 			}
 		}
 		gap("한 단만 잰 대상", left)
-		gap("해 보지 못한 것", notTried(slices.Concat(lists["concurrent_checks"], lists["restart_checks"])))
+		names, why := notTried(slices.Concat(lists["concurrent_checks"], lists["restart_checks"]))
+		skipped("해 보지 못한 것", names, why)
 	case "recheck":
 		problems := p.toRecheck(before)
 		if share != nil {
@@ -218,6 +233,29 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				}
 			}
 			gap("글이 없는 항목", left)
+		}
+	}
+	return out
+}
+
+// Unseen are the screens of a share that were used without a picture kept of
+// any of it. It lowers no status. A desktop program has no page a browser
+// could keep.
+func (p *Pack) Unseen(stage *Stage, before *Result, lists map[string][]Entry, share Share) []string {
+	kinds := fieldSet(before.List("environment.components"), "kind")
+	if stage.ID != "app" || kinds["desktop_app"] && !kinds["web_app"] {
+		return nil
+	}
+	used, kept := map[string]bool{}, map[string]bool{}
+	for _, e := range lists[listChecks] {
+		id := e.Str("checklist_id")
+		used[id] = used[id] || e.Str("result") != resultNotTried
+		kept[id] = kept[id] || e.Str("screenshot") != ""
+	}
+	var out []string
+	for _, e := range share["checklist.items"] {
+		if id := e.Str("id"); e.Str("kind") == "screen" && used[id] && !kept[id] {
+			out = append(out, id)
 		}
 	}
 	return out
@@ -250,15 +288,22 @@ func without(l []Entry, seen map[string]bool) []string {
 	return out
 }
 
-func notTried(l []Entry) []string {
-	var out []string
+// notTried are the ids of the entries of l that were not tried, and the
+// reason each gives.
+func notTried(l []Entry) (ids []string, why map[string]string) {
+	why = map[string]string{}
 	for _, e := range l {
 		if e.Str("result") == resultNotTried {
-			out = append(out, e.Str("id"))
+			ids = append(ids, e.Str("id"))
+			why[e.Str("id")] = e.Str("note")
 		}
 	}
-	return out
+	return ids, why
 }
+
+// usable reports a checklist item the app stage has to try: a piece of risky
+// code is tried only where a page or an API reaches it.
+func usable(item Entry) bool { return item.Str("kind") != "risky_code" }
 
 // Problems are the problems of every stage in r, in stage order.
 func (p *Pack) Problems(r *Result) []Entry {
@@ -282,8 +327,9 @@ func (p *Pack) toRecheck(r *Result) []Entry {
 }
 
 // Shares splits a stage into conversations: each share is one conversation's
-// part of the lists the stage hands out, over what a limit left out. once is
-// true for a stage of one conversation, whose shares are empty.
+// part of the lists the stage hands out, over what a limit left out. batch is
+// the size of a part where the stage names none. once is true for a stage of
+// one conversation, whose shares are empty.
 func (p *Pack) Shares(stage *Stage, before *Result, batch, problems int) (shares []Share, over []Entry, once bool) {
 	switch stage.Per {
 	case PerOnce:
@@ -300,12 +346,41 @@ func (p *Pack) Shares(stage *Stage, before *Result, batch, problems int) (shares
 	}
 	// A batch goes through the lists one after another: an entry of one list
 	// says nothing about the entry at the same place of another.
+	if stage.Batch > 0 {
+		batch = stage.Batch
+	}
+	counts := func(Entry) bool { return true }
+	if stage.ID == "app" {
+		counts = usable
+	}
 	for _, list := range stage.Each {
-		for part := range slices.Chunk(before.List(list), max(batch, 1)) {
+		for _, part := range chunks(before.List(list), max(batch, 1), counts) {
 			shares = append(shares, Share{list: part})
 		}
 	}
 	return shares, nil, false
+}
+
+// chunks cuts l into parts of size entries that count. The others go along
+// with their neighbours: a conversation of nothing else would have nothing
+// it must do. Where none counts, all do.
+func chunks(l []Entry, size int, counts func(Entry) bool) [][]Entry {
+	if !slices.ContainsFunc(l, counts) {
+		return slices.Collect(slices.Chunk(l, size))
+	}
+	var out [][]Entry
+	from, n := 0, 0
+	for i, e := range l {
+		if !counts(e) {
+			continue
+		}
+		if n == size {
+			out = append(out, l[from:i:i])
+			from, n = i, 0
+		}
+		n++
+	}
+	return append(out, l[from:])
 }
 
 // Proposal is how a conversation said the stage ended.
@@ -373,9 +448,7 @@ const (
 // judged reports the stages whose records alone say whether everything was
 // done: each thing handed out has a result, and not_tried is one of them.
 func (p *Pack) judged(stage *Stage) bool {
-	checks := p.form.lists[stage.ID][listChecks]
-	return len(stage.Each) > 0 && stage.Commands != CommandsRequired && checks != nil &&
-		slices.Contains(enumOf(checks.Properties.parts["result"]), resultNotTried)
+	return len(stage.Each) > 0 && stage.Commands != CommandsRequired && slices.Contains(stage.Skips, listChecks)
 }
 
 // Settle decides the status of a stage from what it recorded. What the

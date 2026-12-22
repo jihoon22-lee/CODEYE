@@ -256,6 +256,15 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1810 | 맡은 약속과 점검 항목에 모두 결과를 적고 `partial`로 끝낸 대화. 하나를 `not_tried`로 적은 대화, `not_done`으로 끝낸 대화 | 앞은 `done`이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이고 대화의 이유가 보인다 | REQ-056; [A240](DECISIONS.md#분석-단계) |
 | TC-1811 | 첫 답이 화면 하나의 답보다 오래 걸리는 브라우저 | 뜰 때까지 기다리고, 뜬 뒤에는 화면마다 정한 시간만 기다린다 | REQ-055; [A206](DECISIONS.md) |
 | TC-1812 | 다시 확인할 문제가 남았는데 분석 시간이 종합 몫만 남은 때 | 재확인 대화를 열지 않고 문제는 `unconfirmed`로, 단계의 이유에 시간이 남는다. 종합은 대화를 갖는다 | REQ-056; [A214](DECISIONS.md#분석-단계) |
+| TC-1813 | 연결은 받고 아무것도 보내지 않는 모델 서버 | 첫 메시지가 5분 뒤 끊기고 이어 보내지 않는다. 단계의 이유는 "모델이 5분 넘게 아무것도 보내지 않았다"이고 세션을 잃었다고 하지 않는다 | REQ-055,056; [A214](DECISIONS.md#분석-단계) |
+| TC-1814 | 써 볼 항목 11개와 위험한 코드 3개가 섞인 점검 목록, 60개인 목록, 위험한 코드만 있는 목록. 묶음의 크기가 음수이거나 묶음으로 나누지 않는 단계에 적힘 | 앱 단계가 써 볼 항목을 10개씩 맡고 위험한 코드는 옆 항목과 함께 간다. 위험한 코드뿐이면 모두 센다. 잘못 적은 크기는 지침을 읽을 때 거절한다 | REQ-055; [A242](DECISIONS.md#분석-단계) |
+| TC-1815 | 앞 대화가 못 해 본 항목이 있는 앱 단계의 뒤 대화 | 뒤 대화는 자기 몫만 답하고 `done`으로 끝낼 수 있다. 단계 전체는 `partial`이다 | REQ-055,056; [A242](DECISIONS.md#분석-단계) |
+| TC-1816 | `done`이 돌아오자 남은 항목을 모두 `not_tried`로 적고 `partial`로 끝낸 대화. 결과가 없는 항목이 함께 남은 대화 | 한 번 돌려보내며 항목마다 적은 이유를 보인다. 해 보고 같은 `id`로 적으면 바뀐다. 두 번째 `partial`은 받고 단계는 남은 것이 있으면 `partial`이다 | REQ-056; [A243](DECISIONS.md#분석-단계) |
+| TC-1817 | 대화에 남은 시간이 5분 아래일 때의 `done`과 `partial`. `not_tried`가 없는 단계의 같은 끝내기 | 앞은 바로 받는다. 뒤는 `done`을 두 번 돌려보내고 `partial`은 받는다 | REQ-056; [A243](DECISIONS.md#분석-단계) |
+| TC-1818 | 점검 항목이 10개를 넘는 앱 단계 | 대화마다 몇 번째인지 알리고 앞 대화의 기록을 받으며 자기 몫만 적는다. 단계가 끝나면 모든 항목에 결과가 있다 | REQ-055; [A242](DECISIONS.md#분석-단계) |
+| TC-1819 | 앱 단계의 첫 대화가 PostgreSQL에 자료를 넣고 끄지 않은 채 끝남. 뒤 대화와 다음 단계가 DB를 띄움 | 뒤 대화의 DB에 자료가 있고 답이 그렇게 말한다. 같은 대화의 둘째 DB와 다음 단계의 DB는 비어 있다 | REQ-055,057; [A242](DECISIONS.md#분석-단계) |
+| TC-1820 | 두 대화가 같은 이름으로 화면을 저장하고 기록에 그 이름을 적음 | 파일이 둘 다 남고, 기록과 보고서가 각자 저장한 화면을 가리킨다 | REQ-055,060; [A242](DECISIONS.md#분석-단계) |
+| TC-1821 | 써 본 화면 항목에 저장한 화면이 없음. 브라우저가 없는 노드, 데스크톱 앱만 있는 프로젝트 | 브라우저가 있으면 항목의 이름을 한 번 알리고 두 번째 끝내기는 받는다. 상태는 그대로다. 나머지는 묻지 않는다 | REQ-055,056; [A243](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -375,6 +384,14 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestJudgedStageIsDoneByItsRecords` | TC-1810 | 없음 |
 | `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
 | `TestRecheckLeavesTimeForTheSummary` | TC-1812 | 없음 |
+| `TestAppIsUsedTenItemsAtATime`, `TestLoadRefusesAGuideItCannotFollow` | TC-1814 | 없음 |
+| `TestShareOfTheAppAnswersForItself` | TC-1815 | 없음 |
+| `TestUntriedItemsAreSentBack`, `TestMissingTellsTheUntriedApart` | TC-1816 | 없음 |
+| `TestFinishIsTakenWhenLittleTimeIsLeft` | TC-1817 | 없음 |
+| `TestAppStageGoesThroughEveryItem` | TC-1818 | 없음 |
+| `TestDatabaseGoesOnWithinAStage` | TC-1819 | `CODEYE_TEST_POSTGRES_DIR`가 있을 때만 |
+| `TestPicturesOfOneNameStayApart` | TC-1820 | 없음 |
+| `TestPictureOfAScreenIsAskedForOnce`, `TestUnseenScreensAreNamed` | TC-1821 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계 보고서와 진행 화면의 시험
@@ -1758,7 +1775,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810,1811 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1821 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
@@ -1805,7 +1822,7 @@ go test ./...
 | `CODEYE_TEST_JAVA_EXTERNAL_JAR` | 실제 Commons Lang 3.17.0 JAR로 Maven·Gradle 정적 클래스패스 연동 시험(TC-277) |
 | `CODEYE_TEST_JAVA_CLASSPATH_CATALOG`, `CODEYE_TEST_COMMONS_TEXT`, `CODEYE_TEST_COMMONS_CSV` | 운영 노드 분석 경로의 공개 프로젝트 시험(TC-277). 카탈로그와 선택한 Apache Commons 1.13.0 체크아웃의 절대 경로를 지정한다. 카탈로그의 로컬 미러에 두 프로젝트가 선언한 컴파일 의존성을 준비한다. |
 | `CODEYE_TEST_LIZARD`, `CODEYE_TEST_JSCPD`, `CODEYE_TEST_GITLEAKS` | 구조·중복·비밀값 팩 |
-| `CODEYE_TEST_POSTGRES_DIR` | 격리 공간의 DB 시험(TC-1679)이 쓸 배포팩의 `postgres` 폴더 |
+| `CODEYE_TEST_POSTGRES_DIR` | 격리 공간의 DB 시험(TC-1679, TC-1819)이 쓸 배포팩의 `postgres` 폴더 |
 | `CODEYE_TEST_PG_BIN` | 백업·복원 시험의 `pg_dump` 위치(없으면 PATH) |
 | `CODEYE_TEST_DEPS_NETWORK=1` | 공개 Go proxy와 PyPI에서 실제로 받는 의존성 시험(TC-199, TC-218). 네트워크가 필요하다 |
 | `CODEYE_TEST_PYTHON` | 받은 트리를 읽는 실제 mypy 시험의 interpreter(TC-215) |

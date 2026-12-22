@@ -82,6 +82,8 @@ def check_records(root, records, stored, as_saved=False):
             assert result["status"] == ("partial" if name in PARTIAL else "done"), (name, result["status"], result.get("reason"), record["changes"])
         for talk in record["conversations"]:
             assert talk["finish"] and not talk.get("ended"), (name, talk)
+            if ran and any(e.get("result") == "not_tried" for l in result.values() if isinstance(l, list) for e in l):
+                assert talk["tools"]["finish"]["refused"] == 1, (name, talk["tools"])
         for command in record["commands"]:
             for kept in (command["output"], command["screen"]):
                 if kept and not kept.get("not_saved"):

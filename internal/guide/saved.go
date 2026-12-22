@@ -105,5 +105,5 @@ func UnfoundGap(ids []string) []Gap {
 	if len(ids) == 0 {
 		return nil
 	}
-	return []Gap{{"위치를 다시 찾지 않은 항목", ids}}
+	return []Gap{{What: "위치를 다시 찾지 않은 항목", Names: ids}}
 }

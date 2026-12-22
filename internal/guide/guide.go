@@ -43,8 +43,11 @@ type Stage struct {
 	File  string `json:"file"`
 	Per   string `json:"per"`
 	// Each are the lists handed out in shares, one share to a conversation.
-	Each     []string `json:"each"`
-	Commands string   `json:"commands"`
+	Each []string `json:"each"`
+	// Batch is how many entries one conversation of a batched stage takes
+	// (zero: the platform's own number).
+	Batch    int    `json:"batch"`
+	Commands string `json:"commands"`
 	// Receives are the lists every conversation of the stage gets whole.
 	Receives []string `json:"receives"`
 	// Records are the lists the stage writes, each with the fields that name
@@ -53,6 +56,8 @@ type Stage struct {
 
 	// Lists are the names of Records in the form's order.
 	Lists []string `json:"-"`
+	// Skips are those of Lists whose result can be not_tried.
+	Skips []string `json:"-"`
 	// Text is the stage's guide.
 	Text string `json:"-"`
 }
@@ -120,6 +125,9 @@ func Load(files fs.FS, schema []byte) (*Pack, error) {
 		}
 		for _, name := range s.Lists {
 			earlier[s.ID+"."+name] = true
+			if slices.Contains(enumOf(form.lists[s.ID][name].Properties.parts["result"]), resultNotTried) {
+				s.Skips = append(s.Skips, name)
+			}
 		}
 	}
 	if !slices.Equal(ids, order) {
@@ -167,6 +175,9 @@ func (f *form) fits(s Stage, earlier map[string]bool) error {
 		}
 	default:
 		return fmt.Errorf("per %q", s.Per)
+	}
+	if s.Batch < 0 || s.Batch > 0 && s.Per != PerChecklistBatch && s.Per != PerPromiseBatch {
+		return fmt.Errorf("batch %d of a stage per %s", s.Batch, s.Per)
 	}
 	if !slices.Contains([]string{CommandsNone, CommandsOptional, CommandsRequired}, s.Commands) {
 		return fmt.Errorf("commands %q", s.Commands)
