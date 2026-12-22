@@ -3,6 +3,7 @@ package space
 import (
 	"maps"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -244,5 +245,26 @@ func TestFindToolsLeavesTheRustupProxyOut(t *testing.T) {
 	got := FindTools(filepath.Join(n.home, ".cargo/bin") + ":relative:" + filepath.Join(n.home, "tools"))
 	if want := n.at("tools/node"); !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// A worker runs with a scratch HOME: the account's home is known all the
+// same, and another account's own directories are not shown whole either.
+func TestTheAccountsHomeIsNotTheWorkers(t *testing.T) {
+	u, err := user.Current()
+	if err != nil || u.HomeDir == "" {
+		t.Skip("the account has no home")
+	}
+	t.Setenv("HOME", t.TempDir())
+	if got := (&Attempt{}).accountHome(); got != u.HomeDir {
+		t.Errorf("%s, want %s", got, u.HomeDir)
+	}
+	if got := (&Attempt{cfg: Config{Home: "/srv/account"}}).accountHome(); got != "/srv/account" {
+		t.Errorf("%s", got)
+	}
+	n := newNode(t)
+	tool := n.file("other/.local/bin/tool", "x", 0o755)
+	if v := viewTools([]string{tool}, newSight("", nil)); !slices.Equal(v.Shown, []string{tool}) {
+		t.Errorf("%+v", v)
 	}
 }

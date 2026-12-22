@@ -219,6 +219,10 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	hello.Offline, hello.CABundle = ag.cfg.Offline, ag.cfg.CABundle
 	hello.TestPackageManagers = packageManagers(map[string]string{"npm": ag.cfg.PackageManagers["npm"], "python": ag.cfg.PackageManagers["python"]})
 	hello.Tests = ag.cfg.Tests
+	hello.BrowserExecutable = ag.cfg.BrowserExecutable
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		hello.AccountHome = home
+	}
 	hello.JavaClasspathCatalog = ag.cfg.JavaClasspathCatalog
 	hello.Dependencies = ag.dependencies()
 	hello.TestTempRoot = testTemp

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -161,12 +162,23 @@ func (a *Attempt) plan(dir string, find *browserFinder, packages bool) (layout, 
 	return layout{setup: s, env: a.environment(tools, find.executable, packages)}, nil
 }
 
+// accountHome is the home whose directories stay out of sight and whose
+// caches may hold a browser.
+func (a *Attempt) accountHome() string {
+	if a.cfg.Home != "" {
+		return a.cfg.Home
+	}
+	if u, err := user.Current(); err == nil {
+		return u.HomeDir
+	}
+	return ""
+}
+
 // sight is what of the node the spaces of this attempt may show. The
 // attempt's own directories are out of sight without being named: they have
 // their places inside.
 func (a *Attempt) sight() sight {
-	home, _ := os.UserHomeDir()
-	return newSight(home, append([]string{a.cfg.Dir, a.cfg.Workspace, a.cfg.TempParent}, a.cfg.Hidden...))
+	return newSight(a.accountHome(), append([]string{a.cfg.Dir, a.cfg.Workspace, a.cfg.TempParent}, a.cfg.Hidden...))
 }
 
 // postgresDir is the PostgreSQL a space shows, or "" for none. It may lie in

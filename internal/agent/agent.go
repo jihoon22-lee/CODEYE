@@ -204,6 +204,9 @@ type Config struct {
 	// toolchains under their reserved names (--node PATH, docs/ANALYZERS.md#도구-경로). The
 	// worker build decides which names it knows.
 	AnalyzerTools map[string]string
+	// BrowserExecutable (--browser) is the Chromium of the isolated space
+	// ("" = the worker looks for one).
+	BrowserExecutable string
 	// AdvertiseWithoutBaseline (--advertise-without-baseline) lets the node
 	// take analysis work even when no baseline analyzer is usable: the tasks of
 	// unusable tools are recorded unsupported instead of the run waiting for a
@@ -460,7 +463,7 @@ func New(cfg Config) (*Agent, error) {
 			return nil, &ExitError{ExitUsage, "tool paths must be absolute"}
 		}
 	}
-	for _, p := range []string{cfg.JavaClasspathCatalog, cfg.GitExecutable, cfg.GoExecutable, cfg.GoModCache, cfg.DependencyCacheDir, cfg.ModelExecutable, cfg.ModelRelayFile, cfg.ModelCredentialFile, cfg.ModelConfigFile, cfg.GitCredentialFile, cfg.GitUserCredentialDir} {
+	for _, p := range []string{cfg.JavaClasspathCatalog, cfg.GitExecutable, cfg.GoExecutable, cfg.GoModCache, cfg.DependencyCacheDir, cfg.ModelExecutable, cfg.ModelRelayFile, cfg.ModelCredentialFile, cfg.ModelConfigFile, cfg.GitCredentialFile, cfg.GitUserCredentialDir, cfg.BrowserExecutable} {
 		if p != "" && !filepath.IsAbs(p) {
 			return nil, &ExitError{ExitUsage, "tool paths must be absolute"}
 		}

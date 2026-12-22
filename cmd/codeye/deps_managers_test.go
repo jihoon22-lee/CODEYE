@@ -14,7 +14,7 @@ import (
 
 // The package managers are known tool names (agent.tools.npm ...
 // agent.tools.uv become --npm ... --uv) and the index becomes
-// --pip-index-url.
+// --pip-index-url. So does the browser of the isolated space (TC-1664).
 func TestInstanceAgentArgvPackageManagers(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux paths")
@@ -29,13 +29,13 @@ func TestInstanceAgentArgvPackageManagers(t *testing.T) {
 			t.Fatalf("known tools %v lack %s", knownTools(), m)
 		}
 	}
-	raw := `{"schema_version":"0.1","state_dir":"/srv/codeye/state","database":{"mode":"external"},"agent":{"tools":{"python":"/usr/bin/python3","uv":"/opt/uv","pnpm":"/opt/pnpm/bin/pnpm.cjs"},"dependencies":{"pip_index_url":"https://pypi.example/simple","maven_repository_url":"https://maven.example/maven2"}}}`
+	raw := `{"schema_version":"0.1","state_dir":"/srv/codeye/state","database":{"mode":"external"},"agent":{"tools":{"python":"/usr/bin/python3","uv":"/opt/uv","pnpm":"/opt/pnpm/bin/pnpm.cjs","browser":"/opt/chrome/chrome"},"dependencies":{"pip_index_url":"https://pypi.example/simple","maven_repository_url":"https://maven.example/maven2"}}}`
 	cfg, err := instance.Parse([]byte(raw), knownTools())
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(agentArgv(cfg, instance.Layout{Root: cfg.StateDir}, nil, false), " ")
-	for _, want := range []string{" --pip-index-url https://pypi.example/simple", " --maven-repository-url https://maven.example/maven2", " --python /usr/bin/python3", " --uv /opt/uv", " --pnpm /opt/pnpm/bin/pnpm.cjs"} {
+	for _, want := range []string{" --pip-index-url https://pypi.example/simple", " --maven-repository-url https://maven.example/maven2", " --python /usr/bin/python3", " --uv /opt/uv", " --pnpm /opt/pnpm/bin/pnpm.cjs", " --browser /opt/chrome/chrome"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("argv %s lacks %s", got, want)
 		}

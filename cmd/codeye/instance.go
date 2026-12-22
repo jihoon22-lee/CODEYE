@@ -61,11 +61,12 @@ func runInstance(ctx context.Context, args []string, out, stderr io.Writer) (int
 }
 
 // knownTools are the tool names of agent.tools: analyzer tools, shared
-// toolchains and the dependency tasks' package managers.
+// toolchains, the dependency tasks' package managers and the browser.
 func knownTools() []string {
 	tools := append(builtin.ToolFlags(), builtin.ToolchainFlags()...)
-	// The package managers of the dependency fetch (deps.ManagerFlags).
-	return append(tools, deps.ManagerFlags()...)
+	// The package managers of the dependency fetch (deps.ManagerFlags) and
+	// the browser of the isolated space.
+	return append(append(tools, deps.ManagerFlags()...), "browser")
 }
 
 // loadInstanceConfig parses --config (and the extra flags) and loads it.
