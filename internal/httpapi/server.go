@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/hostaddr"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
@@ -124,6 +125,9 @@ type Store interface {
 	GetRunView(ctx context.Context, actor, id string) (postgres.RunView, error)
 	CancelRun(ctx context.Context, actor, id string) (postgres.Run, bool, error)
 	SetProjectAnalysis(ctx context.Context, actor, id string, c domain.AnalysisChoices) (int64, error)
+	ProjectChecklist(ctx context.Context, actor, project string) (postgres.Checklist, error)
+	SaveProjectChecklist(ctx context.Context, actor, project string, read int64, edit checklist.Edit) (postgres.Checklist, []checklist.Fault, error)
+	AttemptChecklist(ctx context.Context, attempt string) (*postgres.RunChecklist, error)
 	RetryRun(ctx context.Context, actor, id string) (postgres.Run, string, error)
 	ConfirmRecovery(ctx context.Context, by postgres.Principal, id string) (postgres.Recovery, error)
 	SourceRootPath(ctx context.Context, id string) (string, error)

@@ -29,6 +29,9 @@ const (
 	// ReasonNotApplicable: the environment stage said the stage does not
 	// concern the project.
 	ReasonNotApplicable = "stage_does_not_apply"
+	// ReasonListUnchanged: no file changed since an analysis went through
+	// the saved checklist, so the stage takes it as it is.
+	ReasonListUnchanged = "stage_checklist_unchanged"
 )
 
 // condition is why a stage was not done and what would allow it, in the

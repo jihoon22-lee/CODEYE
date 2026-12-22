@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -96,6 +97,10 @@ type Job struct {
 	// Scratch is the attempt-private writable directory; every file a
 	// handler returns (execution streams, artifacts) must live inside it.
 	Scratch string
+	// Checklist is the project's saved checklist as the run started with it,
+	// nil when nothing was saved or the controller sends none
+	// (docs/EXECUTION.md#점검-목록과-실행-방법의-저장).
+	Checklist *checklist.Saved
 	// PullRequest is the pull request of a pull-request run: the review
 	// takes its changed files first (docs/REVIEW.md#검토-우선순위). nil for
 	// every other run.

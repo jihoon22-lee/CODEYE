@@ -84,6 +84,7 @@ const (
 const (
 	AuditProjectDeletionRequested = "project.deletion_requested"
 	AuditProjectDeletionRetried   = "project.deletion_retried"
+	AuditProjectChecklistSaved    = "project.checklist_saved"
 )
 
 // auditDetailKeys are the only members an audit detail may carry. Every
@@ -332,7 +333,7 @@ var auditActions = map[string]bool{
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
 	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
 	AuditProjectUnarchived: true, AuditProjectDeleted: true, AuditLoginEmailSet: true, AuditUserEnabled: true, AuditGitHubChecked: true,
-	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true,
+	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true, AuditProjectChecklistSaved: true,
 	AuditGitCredentialSaved: true, AuditGitCredentialChecked: true, AuditGitCredentialRemoved: true,
 }
 

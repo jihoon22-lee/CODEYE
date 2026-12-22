@@ -365,7 +365,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
 	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, RawConfidence: job.ToolSettings, SessionCapStops: job.SessionCapStops, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
-	ajob.ProjectName = projectName(job.Source)
+	ajob.ProjectName, ajob.Checklist = projectName(job.Source), resp.Checklist
 	if job.ToolSettings {
 		rec := toolsettings.Make(a.snapshot, job.ToolOptions)
 		a.tools = &rec

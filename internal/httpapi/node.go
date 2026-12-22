@@ -288,6 +288,13 @@ func (s *Server) attemptEvent(q *request) {
 		s.nodeError(q, err)
 		return
 	}
+	if in.Kind == nodeproto.EventSnapshotFixed {
+		// Not part of the recorded answer: a repeated event gets it again.
+		if out.Checklist, err = s.savedChecklist(ctx, o.AttemptID); err != nil {
+			s.nodeError(q, err)
+			return
+		}
+	}
 	writeJSON(q.w, http.StatusOK, out)
 }
 

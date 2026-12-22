@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
@@ -583,6 +584,10 @@ type EventResponse struct {
 	// the attempt with OutcomeSkipped.
 	InputsDecision *string `json:"inputs_decision,omitempty"`
 	BasisRunID     *string `json:"basis_run_id,omitempty"`
+	// Checklist (snapshot_fixed) is the project's saved checklist the run
+	// starts from, with the files that changed since the analysis that last
+	// went through it. Absent when nothing is saved.
+	Checklist *checklist.Saved `json:"checklist,omitempty"`
 }
 
 // --- artifacts -------------------------------------------------------------

@@ -317,6 +317,41 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestCancelledStage`, `TestCancelledStagesKeepTheFinishedTasks` | TC-1716 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py), `StageModel`([`scripts/test_fake_model_upstream.py`](../scripts/test_fake_model_upstream.py)) | TC-1717 | 없음 |
 
+### 저장된 점검 목록의 시험
+
+[점검 목록과 실행 방법의 저장](EXECUTION.md#점검-목록과-실행-방법의-저장)과 [화면](GUIDE.md#점검-목록)의 시험이다.
+
+| TC | 상황 | 기대 | 요구 |
+|---|---|---|---|
+| TC-1724 | 저장된 판과 새 분석의 목록: 그대로인 항목, 위치만 바뀐 항목, 새 항목, 이유와 함께 뺀 항목, 끝까지 만들지 못한 목록 | id가 유지되고 달라진 것만 바뀐다. 이유 없이 빠진 항목은 남는다. 달라진 것이 없으면 새 판이 없다 | REQ-058; [A221](DECISIONS.md#분석-단계) |
+| TC-1725 | 사람이 더하고, 고치고, 뺀 항목이 있는 판에 분석이 다른 이름을 적거나, 항목을 빼거나, 뺀 id를 다시 적음. 분석이 시작한 뒤에 사람이 고침 | 사람의 글이 남고 위치만 바뀐다. 코드에서 사라진 항목은 찾지 못한 이유가 붙는다. 뺀 항목은 돌아오지 않는다. 나중에 고친 것 위에 합친다 | REQ-058; [A221](DECISIONS.md#분석-단계) |
+| TC-1726 | 실행 방법이 그대로, 바뀜, 실패함, 이번에 확인되지 않음. 사람이 고친 방법 | 구성 요소마다 마지막으로 된 방법이 남는다. 바뀌었으면 바뀐 필드와 앞 방법에서 실패한 명령이 남는다. 사람이 고친 방법은 그 명령이 실패했을 때만 바뀐다 | REQ-058; [A221](DECISIONS.md#분석-단계) |
+| TC-1727 | 비밀 값, 값이 붙은 설정 이름, 주소 속의 비밀번호가 든 명령과 글을 분석과 사람이 각각 넣음 | 분석의 것은 가려서 저장하고 설정은 이름만 남는다. 사람의 것은 자리와 이유로 거절하고 값은 답에 없다 | REQ-058, NFR-006; [A221](DECISIONS.md#분석-단계) |
+| TC-1728 | 사람이 보낸 목록 전체: 고침, 더함, 뺌, 되살림, 빠진 항목, 중복, 형식이 틀린 값, 한도를 넘는 수와 길이 | 앞의 넷이 한 판이 되고 새 항목은 id를 받는다. 나머지는 자리와 이유가 나오고 아무것도 저장되지 않는다 | REQ-058; [A221](DECISIONS.md#분석-단계) |
+| TC-1729 | 실제 PostgreSQL에서 판을 저장하고, 21번 넘게 고치고, 두 사람이 같은 판을 고치고, 프로젝트를 지움. 판이 없던 DB에 migration 적용 | 새 판만 더해지고 이전 판은 20개가 남는다. 늦은 쪽은 409다. 프로젝트와 함께 지워진다 | REQ-058; [A221](DECISIONS.md#분석-단계) |
+| TC-1730 | 구성원, 설정을 고칠 수 있는 사람, 구성원이 아닌 사람이 API로 읽고 고침 | 구성원은 읽고, 소유자와 manager만 고치며, 아닌 사람에게는 없는 프로젝트다. 고친 기록이 감사에 남는다. 응답이 OpenAPI와 맞는다 | REQ-018,058; [A221](DECISIONS.md#분석-단계) |
+| TC-1731 | 분석이 시작한 뒤 목록을 고침, 다시 시도함. 지난 분석과 이번의 스냅샷에서 파일이 생기고, 바뀌고, 없어짐. 견줄 스냅샷이 없음 | run은 시작할 때의 판으로 끝까지 한다. 달라진 파일이 종류와 함께 워커에 간다. 견줄 것이 없으면 그렇게 적는다 | REQ-058; [A222](DECISIONS.md#분석-단계) |
+| TC-1732 | 저장된 목록으로 점검 목록 단계를 시작함. 모델이 새 항목을 더하고, 사람이 뺀 id를 적고, 위치를 찾지 못함. 범위를 좁힌 분석 | 저장된 항목이 이미 적혀 있고 새 것만 더해진다. 뺀 id는 이유와 함께 거절된다. 다시 찾을 항목에 답이 없으면 `partial`이다. 좁힌 분석은 범위 안의 항목만 받는다 | REQ-058; [A222](DECISIONS.md#분석-단계) |
+| TC-1733 | 달라진 파일이 없는 분석. 지난 목록이 일부인 분석, 위치를 찾을 항목이 있는 분석 | 앞의 것은 모델을 부르지 않고 저장된 목록으로 `done`이다. 나머지는 대화를 연다 | REQ-058; [A222](DECISIONS.md#분석-단계) |
+| TC-1734 | 저장된 실행 방법이 있는 프로젝트의 환경 파악과 빌드 단계 | 구성 요소의 id와 저장된 방법을 받는다. 사람이 고친 방법은 그렇게 적혀 있다 | REQ-058; [A222](DECISIONS.md#분석-단계) |
+| TC-1735 | 전체 분석, pull request 분석, 범위를 좁힌 분석, 점검 목록을 하지 못한 분석의 보고서를 만듦 | 전체 분석이 `done`이나 `partial`로 목록을 만든 것만 저장된다. 실패한 명령은 앞 방법의 필드와 맞춰 남는다 | REQ-058; [A221](DECISIONS.md#분석-단계) |
+| TC-1736 | 입력이 같은 예약 실행 앞에서 사람이 목록을 고침. 분석만 목록을 저장함 | 앞은 다시 분석한다. 뒤는 건너뛴다 | REQ-018,058; [A223](DECISIONS.md#분석-단계) |
+| TC-1737 | 저장된 항목에서 나온 코드 위치 없는 문제를 다음 분석과 견줌: 다시 나옴, 같은 확인이 통과함, 확인하지 않음, 모델이나 지침이 바뀜. 저장하기 전의 분석 | 이어진 문제, 고쳐진 문제, 확인하지 못한 문제 둘로 나뉜다. 저장하기 전의 문제는 약한 식별이고 고쳐졌다고 하지 않는다 | REQ-012,058,060; [A224](DECISIONS.md#분석-단계) |
+| TC-1738 | 점검 목록 화면에서 보고, 고치고, 더하고, 빼고, 되살리고, 저장함. 보기만 하는 구성원, 빈 목록, 거절된 부분, 먼저 저장된 새 판 | 종류별 항목에 마지막 결과가 있다. 고친 것은 한 번에 저장된다. 거절된 자리의 이름과 이유가 나오고 적은 것은 남는다. 새 판이 있으면 불러올지 묻는다. 보기만 하는 구성원에게는 단추가 없다. 390px와 1440px에서 가로 스크롤이 없다 | REQ-058, NFR-005; [A221](DECISIONS.md#분석-단계) |
+| TC-1739 | TC-1717의 앱을 두 번 더 분석: 사람이 고친 뒤 같은 소스로, 화면을 고친 소스로 | 같은 소스에서는 점검 목록 단계가 모델을 부르지 않는다. 바뀐 소스에서는 새 항목만 더해지고 사람의 글과 뺀 항목은 그대로다. 저장된 방법으로 앱을 띄운다. 화면 밖 문제 하나는 이어지고 하나는 고쳐진 것으로 센다 | REQ-012,058; [A222, A224](DECISIONS.md#분석-단계) |
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| [`internal/checklist`](../internal/checklist)의 시험 | TC-1724~1728 | 없음 |
+| `internal/storage/postgres`의 `TestChecklist*`, `TestAttemptChecklist`, `TestPersonsEditOfTheChecklistAnalysesAgain`, [`migrations`](../migrations)의 `TestProjectChecklists*` | TC-1729, TC-1731, TC-1736 | 없음 |
+| `internal/httpapi`의 `TestChecklist*` | TC-1730, TC-1731 | 없음 |
+| `internal/worker/run`의 `TestSavedChecklist*`, `internal/worker/stages`의 `saved_test.go`, `internal/guide`의 `saved_test.go` | TC-1731~1734 | 없음 |
+| `internal/reportsvc`의 `checklist_test.go` | TC-1735 | 없음 |
+| `internal/report`의 `TestProblemWithoutAPlace`, `internal/history`의 `TestProblemsOfTheSavedChecklist` | TC-1737 | 없음 |
+| [`ProjectChecklist.test.tsx`](../web/src/ProjectChecklist.test.tsx), [`screens.spec.ts`](../web/e2e/screens.spec.ts)의 "checklist" | TC-1738 | 없음 |
+| [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_saved_list` | TC-1739, TC-1666의 앞 부분, TC-1673의 QA 문제 | 없음 |
+| TC-1724, TC-1726, TC-1732, TC-1739 | TC-1665, TC-1666 | 실제 모델로 분석한 두 결과 |
+
 ### 단계 보고서의 시험
 
 코드는 [`internal/report`](../internal/report), [`internal/history`](../internal/history), [`internal/httpapi`](../internal/httpapi)에 있다. 보고서의 입력은 채운 결과 예시로 만든 단계 기록이고, 만든 보고서가 [`examples/report-stages.json`](../examples/report-stages.json)이다.
@@ -328,7 +363,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestProblemPlaces`, `TestProblemIdentity`, `TestProblemWithoutAPlace`, `TestJudgedToolResults`, `TestJudgedProblemIsHidden`, `TestLoadRecordsDecideTheLevel`, `TestUnknownLists`, `TestPlatformTestsOfAStagesRun` | TC-1718 | 없음 |
 | `TestStagesCodeFree`, `TestStagesExports`, `TestExportOfUnknownRecords`, `TestStagesCodeFreeExports`, `TestFixRequestOfAProblem` | TC-1718 | 없음 |
 | `TestEnclosingDeclaration`, `TestSourceExcerptsOfStageProblems` | TC-1718 | 없음 |
-| `TestProblemsOfTwoAnalyses`, `TestAnalysisAgainstTheEarlierForm` | TC-1673 | QA 문제(점검 목록을 저장한 뒤) |
+| `TestProblemsOfTwoAnalyses`, `TestAnalysisAgainstTheEarlierForm`, `TestProblemsOfTheSavedChecklist` | TC-1673 | 없음 |
 | `TestAnalysisFiles` | TC-1719 | 없음 |
 | `TestStagedRunTellsItsRecords`(`progress`, `storage/postgres`), `TestStageRecordsOverHTTP`, `TestStageProgressIsToldToAControllerThatReadsIt`, `TestStageProgressReachesTheJob`, `TestRecordStatusesOfTheGuide`, `StagedRun.test.tsx`의 "says what the record of an ended stage says", "says which of its conversations a stage holds", `apiRunProgress.test.ts`의 "reads what the records of a staged run say" | TC-1774 | 없음 |
 | `TestListProjectRuns`, `TestProjectLifecycleOverHTTP`, `Routes.test.tsx`의 "leaves the kind of analysis out" | TC-1775 | 없음 |
@@ -1739,7 +1774,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
 | REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1774 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
-| REQ-058 | REQUIREMENTS, ROADMAP | TC-1665,1666 |
+| REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1776,1777 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
@@ -1831,7 +1866,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
   - 이어서 모델 직접 읽기의 제품 경로 시험(TC-437, `scripts/exploration_smoke.py`)을 실행한다. 실제 OpenCode와 가짜 upstream, `--test-upstream` relay를 쓰며 유료 호출이 없다. OpenCode가 없으면(CI) `SKIP(TC-437)`을 출력하고 그 시험만 건너뛰며, 마지막 PASS 줄이 건너뛴 것을 밝힌다.
 - `--exploration`: `--instance` 없이 TC-437과 TC-455만 실행한다.
-- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행한다(TC-1717). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
+- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 단계(probe와 run 하나, 호출 상한 15)만 실행한다(**실모델**, 비용 발생, relay 장부를 거치지 않으므로 비용은 따로 기록한다).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
 - `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 약 2분 걸린다.

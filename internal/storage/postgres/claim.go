@@ -574,6 +574,11 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		return nil, false, err
 	}
 	r.Status, r.LeaseEpoch = domain.RunPreparing, a.Epoch
+	if c.request.Profile == domain.ProfileStages {
+		if err = pinChecklist(ctx, tx, r.ID); err != nil {
+			return nil, false, err
+		}
+	}
 	if _, err = tx.Exec(ctx, "INSERT INTO capacity_reservations(attempt_id,node_id,worker_id,cpu_millis,memory_bytes,disk_bytes) VALUES($1,$2,$3,$4,$5,$6)", a.ID, node, worker, ReserveCPUMillis, ReserveMemoryBytes, ReserveDiskBytes); err != nil {
 		return nil, false, err
 	}

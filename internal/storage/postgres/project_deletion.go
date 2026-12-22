@@ -132,6 +132,7 @@ var deletionSteps = []deletionStep{
 	{table: "github_webhook_deliveries", where: "project_id=$1"},
 	{table: "evidence", where: "project_id=$1"},
 	{table: "reports", where: "project_id=$1"},
+	{table: "project_checklists", where: "project_id=$1"},
 	{table: "report_rejections", where: "run_id IN " + deletionRunsOf},
 	{table: "task_executions", where: "run_id IN " + deletionRunsOf},
 	{table: "node_commands", where: "attempt_id IN " + deletionAttemptsOf},

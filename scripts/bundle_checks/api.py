@@ -380,7 +380,9 @@ def check_comparison_contracts(published: dict) -> None:
         # Rule-context equality is checked at the affected path in history.
         # Analyzer-level differences do not expose that coverage.
         for e in doc["entries"]:
-            ensure(e["state"] != "resolved_observed" or (e["producer"] == "tool" and e["current"] == [] and e["baseline"] and e["reason"] is None), "Resolved entry not observed by a tool")
+            # Besides a tool, only the check of a saved checklist item that was made again and passed observes that a problem is gone (A224).
+            seen = e["producer"] == "tool" or (e["producer"] == "model" and e["analyzer"] == "stages" and e["rule"] in ("check:test.fail", "check:app.fail", "check:load.broken") and e["paths"] == [])
+            ensure(e["state"] != "resolved_observed" or (seen and e["current"] == [] and e["baseline"] and e["reason"] is None), "Resolved entry not observed by a tool or a check made again")
             ensure(e["state"] != "absent_unverified" or (e["current"] == [] and e["baseline"] and e["reason"] is not None), "Absent entry without a reason")
             ensure(e["reason"] != "active_observation_remains" or (e["state"] == "absent_unverified" and e["producer"] == "tool"), "Active observation outside a vanished tool finding")
             ensure(e["state"] != "new" or (e["baseline"] == [] and e["current"]), "New entry with a baseline occurrence")
@@ -438,6 +440,10 @@ def check_comparison_contracts(published: dict) -> None:
     bad = copy.deepcopy(comparison)
     bad["entries"][resolved]["producer"] = "model"
     reject("model candidate resolved", check_comparison, bad)
+    bad["entries"][resolved].update(analyzer="stages", rule="check:app.fail", paths=[])
+    check_comparison(bad)
+    bad["entries"][resolved]["rule"] = "candidate:correctness"
+    reject("problem with a place resolved without a tool", check_comparison, bad)
     bad = copy.deepcopy(comparison)
     bad["entries"][resolved]["state"] = "absent_unverified"
     reject("absent without reason", check_comparison, bad)
@@ -664,6 +670,52 @@ def check_account_contracts() -> None:
 
 
 TERMINAL_RUN_STATUSES = ("completed", "partial", "failed", "cancelled", "skipped")
+
+
+def check_checklist_contracts() -> None:
+    """A project's checklist (docs/API.md#점검-목록): the example documents fit
+    their OpenAPI schemas, the results are the report's, and the edit names
+    every item of the revision it was made from."""
+    example = json_file(ROOT / "examples/project-checklist.json")
+    checklist, edit, fault = (api_validator(n) for n in ("ProjectChecklist", "ProjectChecklistEdit", "ChecklistFault"))
+    schemas = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]
+    checked = schemas["ProjectChecklist"]["properties"]["last_analysis"]["oneOf"][1]["properties"]["items"]["items"]["properties"]
+    item = json_file(ROOT / "schemas/report.schema.json")["$defs"]["analysisChecklistItem"]["properties"]
+    ensure(checked["level"]["enum"] == item["level"]["enum"] and checked["test"]["enum"] == item["test"]["properties"]["result"]["enum"]
+           and checked["app"]["enum"] == item["app"]["properties"]["result"]["enum"], "Checklist results are the report's")
+    ensure(schemas["ChecklistItemKind"]["enum"] == item["kind"]["enum"], "Checklist kinds are the report's")
+
+    def check(doc: dict) -> None:
+        now = doc["checklist"]
+        checklist.validate(now)
+        edit.validate(doc["edit"])
+        ids = [i["id"] for i in now["items"] + now["removed"]]
+        ensure(len(ids) == len(set(ids)), "An item is in the list or taken out, once")
+        ensure((now["revision"] > 0) == (now["author"] is not None) == (now["created_at"] is not None), "A saved revision has an author and a time")
+        if now["author"]:
+            ensure((now["author"]["run_id"] is None) == (now["author"]["kind"] == "user"), "The author is a run or a person")
+        named = {i.get("id") for i in doc["edit"]["items"] + doc["edit"]["removed"]}
+        ensure(doc["edit"]["revision"] == now["revision"] and set(ids) <= named, "An edit names every item of the revision it was made from")
+        for f in doc["refused"]["error"]["details"]["faults"]:
+            fault.validate(f)
+
+    check(example)
+    negatives = 0
+    for name, change in (
+        ("item left out of the edit", lambda d: d["edit"]["removed"].pop()),
+        ("edit of an older revision", lambda d: d["edit"].update(revision=3)),
+        ("item both kept and removed", lambda d: d["checklist"]["removed"][0].update(id="sign-in")),
+        ("author without a kind of its own", lambda d: d["checklist"]["author"].update(kind="analysis")),
+        ("revision without a time", lambda d: d["checklist"].update(created_at=None)),
+        ("edit that sets the origin", lambda d: d["edit"]["items"][0].update(origin="user")),
+        ("fault with a value", lambda d: d["refused"]["error"]["details"]["faults"][0].update(value="x")),
+        ("kind outside the vocabulary", lambda d: d["edit"]["items"][2].update(kind="page")),
+    ):
+        bad = copy.deepcopy(example)
+        change(bad)
+        expect_invalid(name, check, bad)
+        negatives += 1
+    print(f"PASS: project checklist contracts (examples/project-checklist.json; {negatives} negative cases)")
 
 
 def check_project_lifecycle_contracts() -> None:

@@ -230,6 +230,7 @@
 | `GET /project-deletions`, `GET /project-deletions/{id}`, `POST /project-deletions/{id}/retry` | 소유자·삭제를 요청한 사람·관리자(+CSRF) | 삭제 진행과 실패한 삭제의 다시 시도([프로젝트 관리](#프로젝트-관리)) |
 | `GET /projects/{id}/runs` | 구성원 | 실행 기록, 최신순([프로젝트 관리](#프로젝트-관리)) |
 | `PUT /projects/{id}/analysis` | 소유자·manager(+CSRF) | 분석 선택을 바꾼 새 설정 revision. 200과 프로젝트([프로젝트 등록](#프로젝트-등록)) |
+| `GET/PUT /projects/{id}/checklist` | 구성원 / 소유자·manager(+CSRF) | 점검 목록과 실행 방법의 최신 판, 사람이 고친 새 판([점검 목록](#점검-목록)) |
 | `GET /setup` | 세션 | 이 사용자에게 맞춘 첫 화면 정보([설치 정보](#설치-정보)) |
 | `GET/POST /projects/{id}/members`, `PUT/DELETE /projects/{id}/members/{uid}` | 소유자·manager | [구성원](#구성원) |
 | `GET /projects/{id}/audit` | 소유자·manager | 그 프로젝트의 감사 기록([계정과 관리자](#계정과-관리자)) |
@@ -373,6 +374,34 @@
   - 산출물 사용량은 행에서 계산하므로 행이 지워지는 만큼 한 번만 줄어든다.
 - 삭제 중에 프로젝트를 가리키는 행을 만드는 쓰기(새 run, 구성원, 판정, 예약 회차, 웹훅 배달, 보고서 게시, 댓글)는 같은 트랜잭션에서 프로젝트 행을 잠그고 삭제 표시를 확인한다. 그래도 새 행이 마지막 단계와 겹치면 외래 키 위반을 받은 단계가 행 단계를 처음부터 다시 한다. 서비스 감사 기록의 그 프로젝트 행은 지우지 않는다. 노드에 남은 스냅샷 사본과 작업 사본은 노드의 [보존 정리](OPERATIONS.md#보존-정리)가 회수한다. 분석한 원본 폴더와 저장소는 건드리지 않는다. 이유는 [결정 기록](DECISIONS.md)의 A98이다.
 - 삭제를 요청한 뒤 그 프로젝트와 run의 모든 경로는 404다. 노드 경로는 run이 끝날 때까지 그대로 받는다.
+
+### 점검 목록
+
+프로젝트가 분석 사이에 간직하는 점검 목록과 실행 방법이다. 분석이 언제 읽고 쓰는지는 [실행](EXECUTION.md#점검-목록과-실행-방법의-저장)에, 형식은 OpenAPI `ProjectChecklist`·`ProjectChecklistEdit`와 [`examples/project-checklist.json`](../examples/project-checklist.json)에 있다.
+
+- `GET /projects/{id}/checklist`는 최신 판이다. 저장한 것이 없으면 `revision`이 0이고 목록이 비어 있다.
+  - `author`는 이 판을 만든 분석(`run_id`)이나 사람(`user_id`, 표시 이름 `name`)이다.
+  - `last_analysis`는 이 목록을 마지막으로 훑은 분석의 최신 보고서에서 읽은 항목별 결과다. 그런 분석이 없거나 보고서를 읽을 수 없으면 `null`이고 목록은 그대로 보인다.
+- `PUT /projects/{id}/checklist`는 고친 목록 전체를 새 판으로 저장한다. 200은 저장한 뒤의 최신 판이다.
+  - `revision`은 읽은 판 번호다. 그 뒤에 분석이나 다른 사람이 새 판을 만들었으면 409 `CONFLICT`이고 아무것도 바뀌지 않는다.
+  - 읽은 판의 모든 항목이 `items`나 `removed`에 있어야 한다. 빠진 항목은 `left_out`으로 거절한다. 말없이 사라지는 항목이 없다.
+  - `items`에 id 없이 보낸 항목은 새 항목이다. 서버가 이름으로 id를 정한다. `removed`에 있던 id를 `items`에 넣으면 되살린다.
+  - `recipes`에서 빼면 그 구성요소의 실행 방법을 지운다.
+  - 바뀐 것이 없으면 새 판도 감사 기록도 만들지 않는다.
+- 받지 못하는 부분이 있으면 아무것도 저장하지 않고 422 `VALIDATION_FAILED`이며 `details.faults`가 자리(`field`)와 이유(`reason`)를 준다. 보낸 값은 되돌려 주지 않는다.
+
+  | reason | 뜻 |
+  |---|---|
+  | `required` | 이름, 확인 방법, 실행 방법의 명령 가운데 있어야 할 것이 비었다 |
+  | `invalid` | 종류, id, 위치의 형식이 틀렸다 |
+  | `duplicate` | 같은 항목이나 구성요소가 두 번 있다 |
+  | `unknown` | 뺀다고 한 항목이 목록에 없다 |
+  | `left_out` | 읽은 판의 항목이 빠졌다. `field`가 그 id다 |
+  | `too_long`, `too_many` | 한 항목 16 KiB, 목록 512 KiB, 항목 200개, 뺀 항목 400개, 실행 방법 50개를 넘었다 |
+  | `secret_value` | 비밀로 보이는 값이 들었다. 명령에서는 `$이름`으로 설정을 가리킨다 |
+  | `setting_value` | 설정에 이름 말고 값이 들었다 |
+
+- 본문은 1 MiB까지 받는다. 새 판마다 감사 `project.checklist_saved`(detail `revision`)를 남긴다. 분석이 만든 판에는 감사 기록이 없고 판의 `author`가 그 run이다.
 
 ## 실행 요청과 취소
 

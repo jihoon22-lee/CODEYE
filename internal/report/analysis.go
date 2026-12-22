@@ -213,6 +213,9 @@ type AnalysisChecked struct {
 	CodeReview AnalysisReviewPair `json:"code_review"`
 	App        AnalysisAppCheck   `json:"app"`
 	FindingIDs []string           `json:"finding_ids"`
+	// Saved: the item was in the project's saved checklist when the analysis
+	// started, so its id means the same item in another analysis.
+	Saved bool `json:"saved,omitempty"`
 }
 
 // ResultNotTried is a check nobody made.

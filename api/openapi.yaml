@@ -736,6 +736,50 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/projects/{project_id}/checklist:
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getProjectChecklist
+      x-codeye-status: implemented
+      description: >-
+        프로젝트의 점검 목록과 실행 방법의 최신 판(docs/API.md#점검-목록). 프로젝트를 읽을 수 있는 사람이 읽는다(비구성원 404).
+        저장한 것이 없으면 revision 0과 빈 목록이다. last_analysis는 이 목록을 마지막으로 훑은 분석의 최신 보고서에서 읽은 항목별
+        결과이며, 그런 분석이 없거나 보고서를 읽을 수 없으면 null이다.
+      responses:
+        '200':
+          description: 점검 목록의 최신 판
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectChecklist'}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: saveProjectChecklist
+      x-codeye-status: implemented
+      description: >-
+        사람이 고친 목록 전체를 새 판으로 저장한다(owner·manager). revision은 읽은 판 번호이고(저장한 것이 없었으면 0) 그 뒤에 새 판이
+        생겼으면 409 CONFLICT다. 읽은 판의 모든 항목이 items나 removed에 있어야 한다. id 없이 보낸 항목은 새 항목이고 서버가 id를
+        정하며, removed에 있던 id를 items에 넣으면 되살린다. 바뀐 것이 없으면 새 판을 만들지 않고 지금 판을 답한다. 받지 못하는 부분이 있으면
+        아무것도 저장하지 않고 422 VALIDATION_FAILED의 details.faults에 자리와 이유를 준다(ChecklistFault, 보낸 값은 되돌려 주지 않는다).
+        새 판마다 project.checklist_saved 감사 기록을 남긴다. 본문은 1 MiB까지다.
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProjectChecklistEdit'}
+      responses:
+        '200':
+          description: 저장한 뒤의 최신 판
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectChecklist'}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/runs/{run_id}:
     parameters:
       - {$ref: '#/components/parameters/RunId'}
@@ -1099,7 +1143,8 @@ paths:
         resolved_observed는 같은 source variant·scope 안에서 같은 도구(같은 버전)가 이번 run에 성공했고 그 파일을 실제로 분석했으며 규칙
         문맥(rule pack·선택·저장소 설정·소스 안 억제 처리, builder 4 rule_context; go vet은 합성)이 양쪽 모두 알려져 있고 같으며 이번 run이
         그 진단을 억제됨으로 보고하지 않았을 때만이다(docs/ANALYZERS.md#규칙-문맥과-소스-안-억제).
-        모델 후보가 다시 나오지 않은 것은 해결 관찰이 아니다(absent_unverified, model_absence_not_observation). fingerprint 체계가 다르면
+        모델 후보가 다시 나오지 않은 것은 해결 관찰이 아니다(absent_unverified, model_absence_not_observation). 저장된 점검 항목에서 나온 코드
+        위치 없는 문제는 이번 run이 같은 모델과 지침으로 그 항목의 같은 확인을 다시 해 통과했을 때 resolved_observed다. fingerprint 체계가 다르면
         comparable=false이고 entries는 비어 있다. findings는 현재 revision의 각 발견에 대해 게시 시점 disposition(보고서에 고정)과 현재
         disposition(만료·경로 범위·모호한 일치 반영)을 따로 준다. 제목·도구 원문은 싣지 않는다(보고서 본문과 finding_id로 연결).
       parameters:
@@ -2412,6 +2457,8 @@ paths:
         controller가 run 요청·프로젝트 설정 revision·보고서 생성기 버전을 더한 입력 키를 attempt에 기록하고 같은 트랜잭션에서
         inputs_decision(analyse 또는 skip)을 정한다. skip이면 basis_run_id가 그 보고서가 그대로 유효한 run이며 워커는
         outcome skipped로 끝낸다. 같은 attempt의 다른 inputs_identified는 409, preparing이 아닌 run은 422다(A97).
+        profile stages인 run의 snapshot_fixed에는 그 run이 시작한 점검 목록의 판을 checklist로 답한다. 저장 응답의 일부가 아니므로 같은
+        event를 다시 보내면 그때 다시 읽어 답한다(A222).
       requestBody:
         required: true
         content:
@@ -2500,6 +2547,7 @@ paths:
                   version: {type: integer, minimum: 1, description: task version}
                   inputs_decision: {enum: [analyse, skip], description: inputs_identified의 결정}
                   basis_run_id: {type: string, description: inputs_decision이 skip일 때 보고서가 그대로 유효한 run}
+                  checklist: {$ref: '#/components/schemas/SavedChecklist'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
@@ -2873,6 +2921,196 @@ components:
         kind: {enum: [full, paths]}
         paths: {type: array, items: {type: string}}
         review_coverage: {enum: ['', extended], description: '확장 모델 검토를 선택하면 같은 범위의 후속 코드 조사 작업을 최대 999개 배정할 수 있다. 실제 실행은 노드의 모델 호출 상한을 따른다. 비어 있으면 일반 검토다.'}
+    ChecklistItemID: {type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', maxLength: 120}
+    ChecklistItemKind: {enum: [feature, screen, api, command, risky_code]}
+    ChecklistItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, how_to_check, location, origin, edited, missing]
+      properties:
+        id: {$ref: '#/components/schemas/ChecklistItemID'}
+        kind: {$ref: '#/components/schemas/ChecklistItemKind'}
+        name: {type: string}
+        how_to_check: {type: string}
+        location: {type: string, description: 'path:line 또는 path:first-last. 사람이 더한 항목의 위치를 분석이 아직 찾지 않았으면 빈 값'}
+        origin: {enum: [analysis, user], description: 항목을 만든 것}
+        edited: {type: boolean, description: 분석이 만든 항목을 사람이 고치거나 되살렸는지}
+        missing: {type: string, description: 마지막 분석이 코드에서 이 항목을 찾지 못한 이유. 찾았으면 빈 값}
+    ChecklistRemovedItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, how_to_check, location, origin, edited, missing, reason, removed_by]
+      description: 목록에서 뺀 항목. 뺄 때의 내용이 그대로 있다. 사람이 뺀 항목은 분석이 다시 만들지 않는다.
+      properties:
+        id: {$ref: '#/components/schemas/ChecklistItemID'}
+        kind: {$ref: '#/components/schemas/ChecklistItemKind'}
+        name: {type: string}
+        how_to_check: {type: string}
+        location: {type: string}
+        origin: {enum: [analysis, user]}
+        edited: {type: boolean}
+        missing: {type: string}
+        reason: {type: string}
+        removed_by: {enum: [analysis, user]}
+    ChecklistRecipe:
+      type: object
+      additionalProperties: false
+      required: [component_id, install, build, test, start, ready_check, stop, settings, services, origin, change]
+      description: >-
+        구성요소 하나의 실행 방법. settings에는 설정 이름만 있고, 명령에 든 비밀로 보이는 값은 [REDACTED]로 가려 저장한다.
+      properties:
+        component_id: {$ref: '#/components/schemas/ChecklistItemID'}
+        install: {type: string}
+        build: {type: string}
+        test: {type: string}
+        start: {type: string}
+        ready_check: {type: string}
+        stop: {type: string}
+        settings: {type: array, items: {type: string}}
+        services: {type: array, items: {type: string}}
+        origin: {enum: [analysis, user]}
+        change:
+          description: 분석이 이전 실행 방법을 바꿨을 때 바뀐 칸과 이전 명령 가운데 실패한 것. 바꾼 적이 없으면 null
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [fields, failed]
+              properties:
+                fields: {type: array, items: {enum: [install, build, test, start, ready_check, stop, settings, services]}}
+                failed:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [field, command, exit_code, note]
+                    properties:
+                      field: {enum: [install, build, test, start]}
+                      command: {type: string}
+                      exit_code: {type: [integer, 'null']}
+                      note: {type: string}
+    ProjectChecklist:
+      type: object
+      additionalProperties: false
+      required: [revision, created_at, author, items, removed, recipes, last_analysis]
+      properties:
+        revision: {type: integer, minimum: 0, description: 저장한 것이 없으면 0}
+        created_at: {type: [string, 'null'], format: date-time}
+        author:
+          description: 이 판을 만든 분석이나 사람. 저장한 것이 없으면 null
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [kind, run_id, user_id, name]
+              properties:
+                kind: {enum: [analysis, user]}
+                run_id: {type: [string, 'null'], format: uuid}
+                user_id: {type: [string, 'null'], format: uuid}
+                name: {type: string, description: 사람의 표시 이름. 분석이면 빈 값}
+        items: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/ChecklistItem'}}
+        removed: {type: array, maxItems: 400, items: {$ref: '#/components/schemas/ChecklistRemovedItem'}}
+        recipes: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/ChecklistRecipe'}}
+        last_analysis:
+          description: 이 목록을 마지막으로 훑은 분석과 항목별 결과(보고서 schema의 analysisChecklistItem과 같은 값)
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [run_id, items]
+              properties:
+                run_id: {type: string, format: uuid}
+                items:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, level, test, errors, security, app, problems]
+                    properties:
+                      id: {$ref: '#/components/schemas/ChecklistItemID'}
+                      level: {enum: [works, broken, unchecked]}
+                      test: {enum: [pass, fail, no_test, not_tried]}
+                      errors: {enum: [clear, problem, not_tried], description: 코드 검토에서 오류를 본 결과}
+                      security: {enum: [clear, problem, not_tried], description: 코드 검토에서 보안을 본 결과}
+                      app: {enum: [pass, fail, not_tried]}
+                      problems: {type: integer, minimum: 0, description: 이 항목에서 드러난 문제 수}
+    SavedChecklist:
+      type: object
+      additionalProperties: false
+      required: [revision, items, removed, recipes, complete, compared, changes, more_changes]
+      description: run이 시작한 판과, 이 목록을 마지막으로 훑은 분석의 소스에서 달라진 파일. 저장한 것이 없었으면 답에 없다.
+      properties:
+        revision: {type: integer, minimum: 1}
+        items: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/ChecklistItem'}}
+        removed: {type: array, maxItems: 400, items: {$ref: '#/components/schemas/ChecklistRemovedItem'}}
+        recipes: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/ChecklistRecipe'}}
+        complete: {type: boolean, description: 그 분석의 점검 목록 단계가 끝까지 됐는지(done)}
+        compared: {type: boolean, description: 두 소스의 파일 목록을 견줬는지. false면 changes로 아무것도 알 수 없다}
+        changes:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, kind]
+            properties:
+              path: {type: string}
+              kind: {enum: [added, changed, removed]}
+        more_changes: {type: integer, minimum: 0, description: changes에 싣지 않은 파일 수}
+    ProjectChecklistEdit:
+      type: object
+      additionalProperties: false
+      required: [revision, items, removed, recipes]
+      properties:
+        revision: {type: integer, minimum: 0, description: 읽은 판 번호}
+        items:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, name, how_to_check]
+            properties:
+              id: {type: string, description: 새 항목이면 없거나 빈 값}
+              kind: {$ref: '#/components/schemas/ChecklistItemKind'}
+              name: {type: string, minLength: 1}
+              how_to_check: {type: string, minLength: 1}
+              location: {type: [string, 'null'], description: 'path:line. 없으면 저장된 위치를 그대로 둔다'}
+        removed:
+          type: array
+          maxItems: 400
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id: {$ref: '#/components/schemas/ChecklistItemID'}
+              reason: {type: string}
+        recipes:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [component_id]
+            properties:
+              component_id: {$ref: '#/components/schemas/ChecklistItemID'}
+              install: {type: string}
+              build: {type: string}
+              test: {type: string}
+              start: {type: string}
+              ready_check: {type: string}
+              stop: {type: string}
+              settings: {type: array, items: {type: string}, description: 설정 이름만}
+              services: {type: array, items: {type: string}}
+    ChecklistFault:
+      type: object
+      additionalProperties: false
+      required: [field, reason]
+      description: 받지 못한 부분 하나. 422 VALIDATION_FAILED의 details.faults에 있다(50개까지).
+      properties:
+        field: {type: string, description: 'items[3].name처럼 보낸 본문의 자리. left_out이면 빠진 항목의 id'}
+        reason: {enum: [required, invalid, duplicate, unknown, left_out, too_long, too_many, secret_value, setting_value]}
     AnalysisChoices:
       type: object
       additionalProperties: false
@@ -3306,6 +3544,7 @@ components:
         - project.deleted
         - project.deletion_requested
         - project.deletion_retried
+        - project.checklist_saved
         - run.requested
         - run.cancel_requested
         - run.recovery_confirmed

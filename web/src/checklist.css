@@ -1,0 +1,23 @@
+/* The project's checklist (ProjectChecklist.tsx): rows of items with their buttons at the right, and
+   the bar that saves every change, in view while there is something to save. */
+.checklist-items > li { padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+.checklist-items > li[data-out] > .checklist-item > div > p { color: var(--text-muted); }
+.checklist-items > li[data-out] .checklist-name { text-decoration: line-through; }
+.checklist-item { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); }
+.checklist-item > :first-child { flex: 1 1 auto; min-width: 0; }
+.checklist-item > .actions { flex: 0 0 auto; margin: 0; }
+.checklist-item p { margin: 0 0 var(--s1); overflow-wrap: anywhere; }
+.checklist-missing { color: var(--warn); }
+.checklist .field { max-width: 44rem; margin: 0 0 var(--s3); }
+.checklist textarea {
+  width: 100%; min-height: 40px; padding: 7px 10px; resize: vertical; font: inherit; font-weight: 400; font-size: var(--fs-md);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+}
+.checklist textarea.code { font-family: var(--mono); font-size: var(--fs-sm); }
+.checklist-add { margin: var(--s3) 0; padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.checklist-recipe { padding: var(--s2) 0 var(--s3); border-bottom: 1px solid var(--border); }
+.checklist-recipe h4 { margin: var(--s2) 0; }
+.checklist-save { position: sticky; bottom: 0; z-index: 1; margin-top: var(--s4); padding: var(--s3) 0; background: var(--bg); border-top: 1px solid var(--border-strong); }
+.checklist-save .actions { margin: 0; }
+.checklist-save .error { margin-bottom: var(--s3); }
+.checklist-save .error p { margin: 0 0 var(--s2); }

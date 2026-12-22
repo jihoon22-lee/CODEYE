@@ -259,7 +259,7 @@ func TestProblemIdentity(t *testing.T) {
 	}
 }
 
-// TC-1659: a problem without a place in the code is known by its checklist
+// TC-1659, TC-1737: a problem without a place in the code is known by its checklist
 // item and the check that failed, or by its own id when it has none.
 func TestProblemWithoutAPlace(t *testing.T) {
 	s := newStagesRun(t)
@@ -285,13 +285,29 @@ func TestProblemWithoutAPlace(t *testing.T) {
 		t.Fatalf("another identity: %+v", again.FingerprintBasis)
 	}
 
+	// An item of the saved checklist is the same item in every analysis: a
+	// problem known by it keeps the identity, now strong enough to carry a
+	// person's judgement.
+	s.saved = []string{p["checklist_id"].(string)}
+	r := s.build(t)
+	again := r.finding(t, "problem_app-title-hidden")
+	if again.Fingerprint != first.Fingerprint || WeakIdentity(again.FingerprintBasis) || !DispositionCarries(again.FingerprintBasis, 1) {
+		t.Fatalf("a problem of a saved item: %+v", again.FingerprintBasis)
+	}
+	for _, c := range r.Analysis.Checklist {
+		if c.Saved != (c.ID == p["checklist_id"]) {
+			t.Errorf("%s saved %v", c.ID, c.Saved)
+		}
+	}
+
 	// A problem of the build has a command only.
 	s = newStagesRun(t)
 	s.set("build", "problems", []any{map[string]any{"id": "build-lock-stale", "result_item": "error", "severity": "medium", "title": "잠금 파일이 낡아 설치가 실패한다",
 		"condition": "처음 받은 저장소에서 설치할 때", "evidence": []any{"C1"}, "impact": "설치할 수 없다", "fix": "잠금 파일을 다시 만든다"}})
-	r := s.build(t)
+	s.saved = []string{"build-lock-stale"}
+	r = s.build(t)
 	f := r.finding(t, "problem_build-lock-stale")
-	if f.FingerprintBasis.Rule != "check:build.problem" || !slices.Equal(f.FingerprintBasis.Symbols, []string{"build-lock-stale"}) || f.Evidence[0].CommandID != "C1" {
+	if f.FingerprintBasis.Rule != "check:build.problem" || !slices.Equal(f.FingerprintBasis.Symbols, []string{"build-lock-stale"}) || !WeakIdentity(f.FingerprintBasis) || f.Evidence[0].CommandID != "C1" {
 		t.Fatalf("%+v %+v", f.FingerprintBasis, f.Evidence)
 	}
 }

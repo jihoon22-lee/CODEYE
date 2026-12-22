@@ -5,6 +5,7 @@ import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunP
 import { findingIssueURL, fixRequestURL, parseFindingIssueCreated, parseFindingIssueState, parseFixRequest } from './findingIssue';
 import { parseGitHubCredential, parseGitHubCredentials, parseGitHubPermissionCheck } from './githubCredentials';
 import { parseGitCredential, parseGitCredentials } from './gitCredentials';
+import { parseChecklist, parseFaults, type ChecklistEdit, type ChecklistFault } from './checklist';
 import {
   auditQuery, parseAdminProvider, parseAdminProviders, parseAdminSourceRoot, parseAdminSourceRoots, parseAuditPage, parseMember, parseMembers, parseRole, parseSession,
   parseEnabledUser, parseUser, parseUserPage, parseUserWithLink, type AuditFilter, type CreateUserBody, type MemberRole, type ProjectRole,
@@ -29,6 +30,8 @@ export class ApiError extends Error {
     // A refused folder path: the folders this user may read (error.details.readable_folders).
     readonly readableFolders: string[] | null = null,
     readonly reason: string | null = null,
+    // The refused parts of a checklist (error.details.faults): places and reasons, never values.
+    readonly faults: ChecklistFault[] = [],
   ) {
     super(`${kind}:${status}:${code}`);
     this.name = 'ApiError';
@@ -494,6 +497,10 @@ export function createApi(options: ApiOptions = {}) {
     // A login-link-only user (the first administrator) chooses the email and password it signs in with.
     setLoginEmail: (email: string, password: string) =>
       json({ method: 'POST', path: '/api/v1/session/email', body: { email, new_password: password } }, parseSession),
+    // The checklist and the run recipes a project keeps between analyses. A save sends the whole list
+    // with the revision that was read; a newer one is a 409.
+    getChecklist: (projectId: string, signal?: AbortSignal) => json({ method: 'GET', path: `${project(projectId)}/checklist`, signal }, parseChecklist),
+    saveChecklist: (projectId: string, edit: ChecklistEdit) => json({ method: 'PUT', path: `${project(projectId)}/checklist`, body: edit }, parseChecklist),
     // ---- project members and project audit (owner and manager) ----
     listMembers: (projectId: string, signal?: AbortSignal) => json({ method: 'GET', path: `${project(projectId)}/members`, signal }, parseMembers),
     addMember: (projectId: string, identifier: string, role: MemberRole) =>
@@ -644,6 +651,7 @@ function httpError(status: number, text: string, headers?: Headers): ApiError {
   let retryAfter = status === 429 ? seconds(headers?.get('Retry-After') ?? undefined) : null;
   let readable: string[] | null = null;
   let reason: string | null = null;
+  let faults: ChecklistFault[] = [];
   try {
     const body: unknown = JSON.parse(text);
     const error = isRecord(body) && isRecord(body.error) ? body.error : null;
@@ -658,12 +666,13 @@ function httpError(status: number, text: string, headers?: Headers): ApiError {
         const fromBody = seconds(error.details.retry_after_seconds);
         if (fromBody !== null) retryAfter = Math.max(retryAfter ?? 0, fromBody);
       }
+      if (isRecord(error.details)) faults = parseFaults(error.details.faults);
       if (isRecord(error.details) && Array.isArray(error.details.readable_folders)) {
         readable = error.details.readable_folders.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 200);
       }
     }
   } catch { /* non-JSON error body: keep the status-derived defaults */ }
-  return new ApiError('http', status, code, retryable, requestId, message, retryAfter, readable, reason);
+  return new ApiError('http', status, code, retryable, requestId, message, retryAfter, readable, reason, faults);
 }
 
 // ---- response validation: anything unexpected is an invalid_response, never a guess ----

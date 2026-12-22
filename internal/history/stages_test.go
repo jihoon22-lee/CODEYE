@@ -3,6 +3,7 @@ package history
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -97,6 +98,75 @@ func TestProblemsOfTwoAnalyses(t *testing.T) {
 	}
 	if !slices.ContainsFunc(c.Differences, func(d Difference) bool { return d.Key == "analysis_model" }) {
 		t.Errorf("differences %+v", c.Differences)
+	}
+}
+
+// TC-1737: a problem without a place in the code, known by an item of the
+// saved checklist, counts as persisting when both analyses found it and as
+// fixed when the check that had failed passed in the current one, whether or
+// not the stage got through everything else. Without that observation, with
+// an item of no saved list or with another model it is only absent.
+func TestProblemsOfTheSavedChecklist(t *testing.T) {
+	const id, item = "problem_app-list-books-narrow-title-hidden", "list-books"
+	side := func(run, rule string, saved bool) Side {
+		s := stagesSide(t, run)
+		fs := s.Report.Findings
+		i := slices.IndexFunc(fs, func(f report.Finding) bool { return f.ID == id })
+		if i < 0 || fs[i].Problem.ChecklistID != item {
+			t.Fatalf("the example has another problem: %d", i)
+		}
+		b := *fs[i].FingerprintBasis
+		b.Rule, b.Paths, b.Symbols, b.MoveKey = rule, []string{}, []string{item}, ""
+		if saved {
+			b.MoveKey = "fp2:" + strings.Repeat("a", 64)
+		}
+		fs[i].Locations, fs[i].FingerprintBasis, fs[i].Fingerprint = []report.Location{}, &b, "fp2:"+domain.Digest([]byte(rule))
+		c := s.Report.Analysis.Checklist
+		c[slices.IndexFunc(c, func(x report.AnalysisChecked) bool { return x.ID == item })].Saved = saved
+		return s
+	}
+	// passes makes the current side the one in which the item's check of a
+	// stage ended as given and the problem was not found.
+	passes := func(s Side, stage, result string) Side {
+		s.drop(id)
+		c := s.Report.Analysis.Checklist
+		x := &c[slices.IndexFunc(c, func(x report.AnalysisChecked) bool { return x.ID == item })]
+		switch stage {
+		case "test":
+			x.Test.Result = result
+		case "app":
+			x.App.Result = result
+		case "load":
+			i := slices.IndexFunc(s.Report.Analysis.Stages, func(x report.AnalysisStage) bool { return x.ID == stage })
+			s.Report.Analysis.Stages[i].Records = map[string][]map[string]any{"concurrent_checks": {{"id": "x", "checklist_id": "other", "result": "broken"}, {"id": "y", "checklist_id": item, "result": result}}}
+		}
+		s.status(stage, report.StagePartial)
+		return s
+	}
+	if e := entryOf(t, Compare(side("cur", "check:app.fail", true), side("base", "check:app.fail", true)), id); e.State != StatePersisting {
+		t.Errorf("found twice: %+v", e)
+	}
+	for stage, words := range map[string][3]string{"test": {"fail", "pass", "no_test"}, "app": {"fail", "pass", "not_tried"}, "load": {"broken", "correct", "not_tried"}} {
+		rule := "check:" + stage + "." + words[0]
+		base := side("base", rule, true)
+		if e := entryOf(t, Compare(passes(side("cur", rule, true), stage, words[1]), base), id); e.State != StateResolvedObserved || e.Reason != nil {
+			t.Errorf("%s passed: %+v", stage, e)
+		}
+		if e := entryOf(t, Compare(passes(side("cur", rule, true), stage, words[2]), base), id); e.State != StateAbsentUnverified {
+			t.Errorf("%s not checked again: %+v", stage, e)
+		}
+		if e := entryOf(t, Compare(passes(side("cur", rule, false), stage, words[1]), base), id); e.State != StateAbsentUnverified {
+			t.Errorf("%s of an item of no saved list: %+v", stage, e)
+		}
+		if e := entryOf(t, Compare(passes(side("cur", rule, true), stage, words[1]), side("base", rule, false)), id); e.State != StateAbsentUnverified {
+			t.Errorf("%s, found before the list was saved: %+v", stage, e)
+		}
+		other := passes(side("cur", rule, true), stage, words[1])
+		i := slices.IndexFunc(other.Report.Analysis.Stages, func(x report.AnalysisStage) bool { return x.ID == stage })
+		other.Report.Analysis.Stages[i].Models = []report.AnalysisModel{{Model: "example/other"}}
+		if e := entryOf(t, Compare(other, base), id); e.State != StateAbsentUnverified {
+			t.Errorf("%s with another model: %+v", stage, e)
+		}
 	}
 }
 

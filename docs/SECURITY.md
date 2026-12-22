@@ -513,7 +513,7 @@ action 목록(의미가 같은 이름은 묶음):
 | 계정 | `user.created`, `user.disabled`, `user.enabled`(되살릴 때의 관리자 역할), `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
 | 서비스·계정 | `service.settings_set`(바뀐 설정 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음), `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(개인 토큰: host, 확인 결과, 지운 계정의 user_id. token과 GitHub 계정 없음) |
-| 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deletion_requested`(삭제 요청. 이름과 run 수), `project.deletion_retried`(실패한 삭제의 다시 시도. 표 아래), `project.deleted`(백그라운드 작업이 행과 파일을 모두 지운 뒤 요청한 사용자로. 이름과 지운 run 수) |
+| 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deletion_requested`(삭제 요청. 이름과 run 수), `project.deletion_retried`(실패한 삭제의 다시 시도. 표 아래), `project.checklist_saved`(점검 목록이나 실행 방법을 고침. 판 번호), `project.deleted`(백그라운드 작업이 행과 파일을 모두 지운 뒤 요청한 사용자로. 이름과 지운 run 수) |
 | 실행·결과 | `run.requested`, `run.cancel_requested`, `run.recovery_confirmed`(recovery_required attempt의 프로세스가 끝났다는 사람의 확인), `report.exported`, `finding_review.recorded`, `finding_issue.created` |
 | 보존 | `storage.retention_applied`(`codeye cleanup --apply`는 운영자 CLI, 주기 정리의 `apply`는 행위자 종류 `system`. 지운 수·바이트·기준 일수) |
 | 예약 | `schedule.created`, `schedule.updated`, `schedule.deleted` |

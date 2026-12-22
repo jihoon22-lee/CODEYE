@@ -535,6 +535,14 @@ class StageModel(unittest.TestCase):
         calls, _ = self.talk("recheck", "이 대화는 다음만 맡는다: review-list-notes-order")
         self.assertEqual([a["entry"]["problem_id"] for name, a in calls if name == "codeye_record"], ["review-list-notes-order"])
 
+    def test_a_saved_list_is_added_to(self):
+        """TC-1739: told of a saved list, the mock tries a removed item and a person's words, and adds the new item."""
+        calls, _ = self.talk("checklist", "저장된 점검 목록 1개. 이미 기록되어 있으니 달라진 것만 다시 기록한다")
+        self.assertEqual([a["entry"]["id"] for name, a in calls if name == "codeye_record"], ["count-command", "notes-page", "note-form"])
+        lines = {name: len(text.splitlines()) for name, text in stage_model.CHANGED.items()}
+        self.assertEqual(lines, {"notes.py": len(stage_model.PROJECT["notes.py"].splitlines())})
+        self.assertIn("<form", stage_model.CHANGED["notes.py"])
+
     def test_other_requests_are_answered_as_before(self):
         self.assertEqual(stage_model.stage_of("a request of something else"), "")
         self.assertEqual(self.talk("summary", tools=[]), ([], f.TEXT))
