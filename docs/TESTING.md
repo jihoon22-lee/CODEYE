@@ -516,6 +516,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1792 | 분석 방식이 바뀌어 취소된 실행의 화면 | "분석 방식이 바뀌어 다시 시작해야 합니다"와 다시 시도 단추를 보인다. 실행 기록은 "이전 방식"이라고 적는다 | REQ-016; [A236](DECISIONS.md) |
 | TC-1793 | 모델 연결, 소스 보내기, 빌드 스크립트 실행이 꺼져 못 한 단계가 있는 보고서 | "더 나은 결과를 얻으려면"이 단계를 여는 설정과 켜고 다시 시도하는 단추를 보인다 | REQ-013,055; [A236](DECISIONS.md) |
 | TC-1794 | 모델이 없어 정적 분석 단계를 하지 못한 PR의 결과 댓글. 도구가 찾은 것이 있는 PR과 없는 PR | 도구가 찾은 것의 수와 표의 수에 들지 않는다는 것을 적는다. 찾은 것이 없으면 적지 않는다 | REQ-024,060; [A236](DECISIONS.md) |
+| TC-1836 | 줄 댓글 셋을 단 PR에 커밋을 더해 두 건의 줄이 바뀌고, 다음 분석이 그 두 문제를 찾지 않음(`internal/prcomment`의 `TestResultCommentNamesProblemsNotFoundAgain`) | 결과 댓글이 두 건의 위치와 주소를 적고, 아직 있는 문제는 이전 분석의 댓글로 센다. 이전 댓글에는 아무것도 쓰지 않고, 다시 시도해도 같은 글이다 | REQ-048; [A248](DECISIONS.md) |
+| TC-1837 | 고쳐졌다고 볼 근거가 모자란 이전 줄 댓글(`TestResultCommentKeepsQuietWithoutProofThatAProblemIsGone`): 같은 커밋, 분석한 뒤 바뀐 head, 그대로인 줄, 지운 댓글, 다른 파일로 옮긴 문제, 같은 파일에서 결과 항목이나 함수가 같은 문제, 끝나지 않은 단계, 바뀐 지침, 더 늦은 실행의 댓글. 읽지 못하는 이전 보고서, 데이터베이스와 GitHub의 오류, 줄 댓글을 끈 프로젝트 | 결과 댓글이 그 줄 없이 올라가고 게시는 성공이다 | REQ-048; [A248](DECISIONS.md) |
+| TC-1838 | 결과 댓글이 읽는 자료: 같은 PR을 분석한 두 실행의 보고서와 범위(`internal/storage/postgres`의 `TestPublishedSide`), GitHub에서 줄이 사라진 댓글(`internal/github`의 `TestOutdatedLineComments`) | 실행마다 저장된 범위, 소스, 시각과 함께 읽고, 그것으로 비교하면 뒤의 분석이 찾지 않은 문제의 이유가 `model_absence_not_observation`이다. 목록이 여러 쪽이어도 `line`이 `null`인 댓글만 고른다 | REQ-048; [A248](DECISIONS.md) |
 | TC-1797 | 시험하지 않은 OpenCode 판으로 대화한 단계와 시험한 판으로 대화한 단계 | 앞의 단계만 한계 `opencode_version_untested`를 한 번 남긴다. 단계 기록의 한계는 여러 단계가 남겨도 보고서의 `limitations`에 한 번 실린다 | REQ-026; [A238](DECISIONS.md) |
 
 | 시험 | 수용 시험 | 남은 부분 |
@@ -1792,7 +1795,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523 |
-| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773 |
+| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~674,686~689, TC-710~714,716~719, TC-800~804,807,811,813~817,819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~768,770~777,779,780 |
 | REQ-052 | REVIEW, REPORT | TC-862,865 |

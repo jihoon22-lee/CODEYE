@@ -3,6 +3,8 @@ package postgres
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +181,73 @@ func TestDefaultBaselineAndTC14(t *testing.T) {
 	stranger, _ := e.s.CreateUserNamed(e.ctx, "")
 	if _, err := e.s.LoadComparison(e.ctx, stranger, fixed, 0, "", 0); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("non-member comparison %v", err)
+	}
+}
+
+// TC-1838: the comment poster reads the reports of two runs of one pull
+// request, each with the scope and source the service stored for it and the
+// times of run and revision. Compared by them, a stage's problem the later
+// analysis does not have is a model's silence, not a reduced scope or another
+// source. A run without a report is not found.
+func TestPublishedSide(t *testing.T) {
+	s := testStore(t)
+	ctx, user, root, prov := registered(t, s)
+	p, err := s.RegisterProject(ctx, user, ProjectRegistration{Source: domain.Source{Kind: domain.SourceGit, ProviderID: prov.ID, RepositoryURL: "https://github.com/Acme/widget"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &historyEnv{nodeEnv: &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}}
+	e.node = e.enroll("git")
+	raw, err := os.ReadFile("../../../examples/report-stages-pull-request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enqueue := func(key, head string) Run {
+		t.Helper()
+		body, err := domain.FullRun(&domain.PullRequestRef{Number: 7}).Canonical()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.EnqueuePullRequest(ctx, user, p.ID, key, body, testPullRequestPin(head, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	side := func(key, head string) history.Side {
+		t.Helper()
+		r := enqueue(key, head)
+		if _, err := s.PublishedSide(ctx, r.ID, 0); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("before the report: %v", err)
+		}
+		e.beat(e.node, hb(e.node.workers, "idle", []string{nodeproto.AnalysisCapability(domain.ProfileStages), nodeproto.GitSourceCapability("github.com")}))
+		o := owner(e.node, e.claimOK(e.node, e.node.workers[0], "claim-"+key))
+		manifest := domain.Digest([]byte(key))
+		e.mustEvent(e.node, o, nodeproto.EventSnapshotFixed, nodeproto.SnapshotFixedPayload{ManifestDigest: manifest, Kind: "git", Consistency: "git_commit", SourceSHA: &head,
+			ManifestArtifactID: e.artifact(e.node, o, "source_manifest", manifest)})
+		e.finishWithReport(o, r.ID, "44", raw)
+		c, err := s.PublishedSide(ctx, r.ID, 0)
+		if err != nil || c.RunID != r.ID || c.Revision != 1 || c.Profile != domain.ProfileStages || c.Scope.Kind != "full" || !c.RunCreatedAt.Equal(r.CreatedAt) || !c.CreatedAt.After(r.CreatedAt) {
+			t.Fatalf("%s: %+v %v", key, c, err)
+		}
+		if _, err := s.PublishedSide(ctx, r.ID, 9); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("a revision that does not exist: %v", err)
+		}
+		rep, err := report.OpenStored(c.Body, c.BodySHA256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return history.Side{RunID: c.RunID, Profile: c.Profile, Scope: c.Scope, Source: c.Source, Report: rep}
+	}
+	before, after := side("before", strings.Repeat("2", 40)), side("after", strings.Repeat("3", 40))
+	i := slices.IndexFunc(after.Report.Findings, func(f report.Finding) bool { return f.ID == "problem_review-delete-book-any-member" })
+	gone := after.Report.Findings[i].Fingerprint
+	after.Report.Findings = slices.Delete(after.Report.Findings, i, i+1)
+	if x := stateOf(t, history.Compare(after, before), history.StateAbsentUnverified); x.Fingerprint != gone || *x.Reason != history.ReasonModelAbsence {
+		t.Fatalf("the problem not found again: %+v", x)
+	}
+	if _, err := s.PublishedSide(ctx, "nope", 0); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("no run ID: %v", err)
 	}
 }
 

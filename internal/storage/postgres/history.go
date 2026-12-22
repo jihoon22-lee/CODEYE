@@ -255,14 +255,16 @@ func (s *Store) ListFindingReviews(ctx context.Context, actor, project, fingerpr
 // needs: profile and scope from the run request, the source variant from the
 // run's own project revision (not the project's current one).
 type ComparisonSide struct {
-	RunID      string
-	Revision   int
-	CreatedAt  time.Time
-	Body       []byte
-	BodySHA256 string
-	Profile    string
-	Scope      domain.Scope
-	Source     json.RawMessage
+	RunID    string
+	Revision int
+	// CreatedAt is the revision's time, RunCreatedAt the run's.
+	CreatedAt    time.Time
+	RunCreatedAt time.Time
+	Body         []byte
+	BodySHA256   string
+	Profile      string
+	Scope        domain.Scope
+	Source       json.RawMessage
 }
 
 // Baseline selections.
@@ -301,14 +303,14 @@ type BaselineRef struct {
 func loadSide(ctx context.Context, tx pgx.Tx, run string, revision int) (ComparisonSide, error) {
 	var c ComparisonSide
 	var request, config []byte
-	q := `SELECT r.id::text,p.revision,p.created_at,p.body,p.body_sha256,r.request,pr.config FROM runs r
+	q := `SELECT r.id::text,p.revision,p.created_at,r.created_at,p.body,p.body_sha256,r.request,pr.config FROM runs r
 		JOIN reports p ON p.run_id=r.id
 		JOIN project_revisions pr ON pr.project_id=r.project_id AND pr.revision=r.project_revision
 		WHERE r.id=$1 AND ($2=0 OR p.revision=$2) ORDER BY p.revision DESC LIMIT 1`
-	if err := tx.QueryRow(ctx, q, run, revision).Scan(&c.RunID, &c.Revision, &c.CreatedAt, &c.Body, &c.BodySHA256, &request, &config); err != nil {
+	if err := tx.QueryRow(ctx, q, run, revision).Scan(&c.RunID, &c.Revision, &c.CreatedAt, &c.RunCreatedAt, &c.Body, &c.BodySHA256, &request, &config); err != nil {
 		return c, err
 	}
-	c.CreatedAt = c.CreatedAt.UTC()
+	c.CreatedAt, c.RunCreatedAt = c.CreatedAt.UTC(), c.RunCreatedAt.UTC()
 	var req struct {
 		Profile string       `json:"profile"`
 		Scope   domain.Scope `json:"scope"`
@@ -329,6 +331,22 @@ func loadSide(ctx context.Context, tx pgx.Tx, run string, revision int) (Compari
 	}
 	c.Source = src
 	return c, nil
+}
+
+// PublishedSide reads one published revision (0: the newest) of a run with the
+// facts a comparison needs, for the controller's comment poster, which acts
+// for no user: ErrNotFound for a run without a report.
+func (s *Store) PublishedSide(ctx context.Context, runID string, revision int) (ComparisonSide, error) {
+	if !validIDs(runID) || revision < 0 {
+		return ComparisonSide{}, domain.ErrInvalid
+	}
+	return transaction(ctx, s, func(tx pgx.Tx) (ComparisonSide, error) {
+		c, err := loadSide(ctx, tx, runID, revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return c, domain.ErrNotFound
+		}
+		return c, err
+	})
 }
 
 // defaultBaselineSQL selects the default baseline of the run whose ID is the
