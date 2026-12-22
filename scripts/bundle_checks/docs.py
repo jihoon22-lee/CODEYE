@@ -154,6 +154,10 @@ def check_doc_names(markdown_files) -> None:
             ensure(not re.match(r"\d", path.name), "Numbered document name: " + relative)
 
 
+# Files that describe another project: the docs/ paths in them are that project's.
+OTHER_PROJECT_FILES = ("examples/analysis-result.json", "fixtures/practice-app/")
+
+
 def check_code_doc_refs() -> int:
     """Source, schema and example files cite documents by path and section anchor; each must resolve."""
     ignored = {".git", ".claude", ".codeye", ".venv", "node_modules", "dist", "bin", "coverage", "__pycache__"}
@@ -164,7 +168,7 @@ def check_code_doc_refs() -> int:
         dirs[:] = sorted(name for name in dirs if name not in ignored)
         for name in sorted(files):
             path = Path(directory) / name
-            if path.suffix not in suffixes:
+            if path.suffix not in suffixes or path.relative_to(ROOT).as_posix().startswith(OTHER_PROJECT_FILES):
                 continue
             try:
                 text = path.read_text(encoding="utf-8")

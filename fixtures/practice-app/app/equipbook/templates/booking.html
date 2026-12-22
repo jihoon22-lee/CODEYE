@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}예약 {{ booking.id }}{% endblock %}
+{% block content %}
+<h1>예약 {{ booking.id }}</h1>
+<dl>
+  <dt>장비</dt><dd><a href="{{ url_for('web.item_detail', item_id=booking.item_id) }}">{{ booking.item_name }}</a> ({{ booking.item_code }})</dd>
+  <dt>대여자</dt><dd>{{ booking.user_name }} ({{ booking.user_contact or '연락처 없음' }})</dd>
+  <dt>기간</dt><dd>{{ booking.start_date }} ~ {{ booking.end_date }}</dd>
+  <dt>수량</dt><dd>{{ booking.quantity }}</dd>
+  <dt>용도</dt><dd>{{ booking.purpose or '-' }}</dd>
+  <dt>상태</dt><dd>{{ STATUS_LABELS[booking.status] }}</dd>
+</dl>
+
+{% if booking.status == 'reserved' %}
+<h2>기간 바꾸기</h2>
+<form method="post" action="{{ url_for('web.change_period', booking_id=booking.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>시작일 <input type="date" name="start_date" value="{{ booking.start_date }}" min="{{ today }}" required></label>
+  <label>종료일 <input type="date" name="end_date" value="{{ booking.end_date }}" min="{{ today }}" required></label>
+  <button>바꾸기</button>
+</form>
+<form method="post" action="{{ url_for('web.cancel_booking', booking_id=booking.id) }}" data-confirm="이 예약을 취소할까요?">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>예약 취소</button>
+</form>
+{% endif %}
+{% if is_manager() and booking.status in ('reserved', 'out') %}
+<form method="post" action="{{ url_for('web.check_out_booking' if booking.status == 'reserved' else 'web.return_booking', booking_id=booking.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button>{{ '대여 처리' if booking.status == 'reserved' else '반납 처리' }}</button>
+</form>
+{% endif %}
+
+<h2>이력</h2>
+<ul>
+  {% for event in history %}
+  <li><time>{{ event.created_at }}</time> {{ EVENT_LABELS[event.action] }} - {{ event.actor_name }}{% if event.detail %} ({{ event.detail }}){% endif %}</li>
+  {% endfor %}
+</ul>
+{% endblock %}

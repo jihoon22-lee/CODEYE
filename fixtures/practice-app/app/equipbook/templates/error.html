@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}오류{% endblock %}
+{% block content %}
+<h1>오류 {{ status }}</h1>
+<p>{{ message }}</p>
+<p><a href="{{ url_for('web.home') }}">처음으로</a></p>
+{% endblock %}
