@@ -180,7 +180,7 @@ func TestCommandsSeeOnlyWhatTheSpaceShows(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(b.work, "out.txt")); string(got) != "made\n" {
 		t.Errorf("the working copy got %q", got)
 	}
-	for _, p := range []string{private, other, b.cfg.Dir, home + "/.ssh", home + "/.bashrc", "/root", "/etc/shadow", "/etc/sudoers", "/sys/kernel", "/run/systemd", "/var/lib"} {
+	for _, p := range []string{private, other, b.cfg.Dir, home + "/.ssh", home + "/.bashrc", "/root", "/etc/shadow", "/etc/sudoers", "/etc/ssl/private", "/etc/maven/settings.xml", "/sys/kernel", "/run/systemd", "/var/lib"} {
 		if code, out := run(t, s, "ls -d "+p); code == 0 {
 			t.Errorf("%s is visible: %s", p, out)
 		}

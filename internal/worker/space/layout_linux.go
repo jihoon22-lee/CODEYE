@@ -3,6 +3,7 @@ package space
 import (
 	"encoding/xml"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -25,15 +26,41 @@ const (
 	gatewayPort = 61808
 )
 
-// shownEtc are the entries of the node's /etc a program may need: libraries,
-// certificates, fonts, the languages' own settings. The accounts, the hosts
-// and everything else stay out.
+// shownEtc are the entries of the node's /etc a program may need: the
+// linker's, public certificates, fonts, the languages' own settings. Of a
+// directory that may also hold keys or passwords only the harmless part is
+// named. The accounts, the hosts and everything else stay out.
 var shownEtc = []string{
 	"ld.so.cache", "ld.so.conf", "ld.so.conf.d", "alternatives",
-	"ssl", "pki", "ca-certificates", "ca-certificates.conf", "crypto-policies",
+	"ssl/certs", "ssl/openssl.cnf", "pki/ca-trust/extracted", "ca-certificates.conf", "crypto-policies",
 	"fonts", "localtime", "timezone", "os-release", "debian_version", "redhat-release",
 	"mime.types", "magic", "services", "protocols", "locale.alias",
-	"java*", "python3*", "maven", "gradle", "php*", "chromium*",
+	"java-*", "python3*", "maven/m2.conf", "maven/logging", "php/*/cli", "php/*/mods-available", "php.ini", "php.d", "chromium.d",
+}
+
+// showEtc is what a space shows of the /etc at dir: the entries of shownEtc
+// that sight allows, and the directories below them named private, which
+// are covered whatever they hold.
+func showEtc(dir string, sight sight) (binds []bind, covers []string) {
+	for _, pattern := range shownEtc {
+		found, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, p := range found {
+			source, err := filepath.EvalSymlinks(p)
+			if err != nil || !sight.allows(source) {
+				continue // a dangling link shows nothing
+			}
+			target := "/etc" + strings.TrimPrefix(p, dir)
+			binds = append(binds, bind{Source: source, Target: target})
+			_ = filepath.WalkDir(source, func(below string, d fs.DirEntry, err error) error {
+				if d != nil && d.IsDir() && d.Name() == privateDir {
+					covers = append(covers, target+strings.TrimPrefix(below, source))
+					return filepath.SkipDir
+				}
+				return nil
+			})
+		}
+	}
+	return binds, covers
 }
 
 // oldMounts lets a test take the way of kernels before 5.12.
@@ -46,9 +73,9 @@ type layout struct {
 }
 
 // plan decides the content of a space. dir is the space's own directory with
-// root, tmp and the control socket; browser is what the browser needs shown;
-// packages says the gateway is open.
-func (a *Attempt) plan(dir string, browser []string, packages bool) (layout, error) {
+// root, tmp and the control socket; find is the node's browser; packages
+// says the gateway is open.
+func (a *Attempt) plan(dir string, find *browserFinder, packages bool) (layout, error) {
 	cfg, sight := a.cfg, a.sight()
 	tools := viewTools(cfg.Tools, sight)
 	s := setup{Root: filepath.Join(dir, "root"), Dirs: []string{WorkDir, HomeDir, "/tmp", "/opt"}, Self: insideSelf, OldMounts: oldMounts}
@@ -74,19 +101,15 @@ func (a *Attempt) plan(dir string, browser []string, packages bool) (layout, err
 			_ = show(l, l, false)
 		}
 	}
-	for _, pattern := range shownEtc {
-		found, _ := filepath.Glob("/etc/" + pattern)
-		for _, p := range found {
-			_ = show(p, p, false) // a dangling link shows nothing
-		}
-	}
+	etc, covers := showEtc("/etc", sight)
+	s.Binds, s.Covers = append(s.Binds, etc...), covers
 	// The writable ones come before the tools: a tool may lie below them.
 	for _, w := range [][2]string{{cfg.Workspace, WorkDir}, {a.homeDir(), HomeDir}, {filepath.Join(dir, "tmp"), "/tmp"}, {filepath.Join(dir, "tmp"), "/var/tmp"}} {
 		if err := show(w[0], w[1], true); err != nil {
 			return layout{}, err
 		}
 	}
-	for _, p := range append(tools.Shown, browser...) {
+	for _, p := range append(tools.Shown, find.shown()...) {
 		if !inSystem(p) && sight.allows(p) && !slices.ContainsFunc(s.Binds, func(b bind) bool { return b.Source == p && b.Target == p }) {
 			if err := show(p, p, false); err != nil {
 				return layout{}, err
@@ -135,7 +158,7 @@ func (a *Attempt) plan(dir string, browser []string, packages bool) (layout, err
 		s.GatewayPort = gatewayPort
 	}
 	s.HomeFiles = a.homeFiles(packages)
-	return layout{setup: s, env: a.environment(tools, packages)}, nil
+	return layout{setup: s, env: a.environment(tools, find.executable, packages)}, nil
 }
 
 // sight is what of the node the spaces of this attempt may show. The
@@ -164,7 +187,7 @@ func unlessRoot(id int, line string) string {
 
 // environment is what every command of a space starts with. Nothing of the
 // worker's own environment is in it.
-func (a *Attempt) environment(tools toolView, packages bool) map[string]string {
+func (a *Attempt) environment(tools toolView, browser string, packages bool) map[string]string {
 	path := []string{HomeDir + "/.local/bin", HomeDir + "/.cargo/bin", HomeDir + "/go/bin"}
 	path = append(path, tools.Path...)
 	path = append(path, insideLinks, "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
@@ -188,6 +211,10 @@ func (a *Attempt) environment(tools toolView, packages bool) map[string]string {
 	env["PATH"] = strings.Join(path, ":")
 	if java := tools.Roots["java"]; java != "" {
 		env["JAVA_HOME"] = java
+	}
+	if browser != "" {
+		// The project's own browser tests find it too.
+		env["CHROME_BIN"], env["PUPPETEER_EXECUTABLE_PATH"] = browser, browser
 	}
 	r := a.cfg.Registries
 	for k, v := range map[string]string{
