@@ -34,7 +34,8 @@ const (
 	StateStopped State = "stopped"
 	// StateSpaceEnded: it was still running when the stage's space closed.
 	StateSpaceEnded State = "space_ended"
-	// StateNotStarted: the space could not start it.
+	// StateNotStarted: it was not carried out. The space could not start it,
+	// or the page had no control for the browser step.
 	StateNotStarted State = "not_started"
 )
 

@@ -93,7 +93,7 @@ func (c *commandSet) Definitions() []Definition {
 				"url":    str("open: the page, for example http://127.0.0.1:3000/."),
 				"ref":    integer(1, 0, "click, type, select: the control's number in the last list."),
 				"times":  integer(1, 10, "click: how often, without a pause, for example 2 for a double click on a submit button."),
-				"text":   str("type: the text that replaces what is in the field. select: the option's label or value."),
+				"text":   str("type: the text that replaces what is in the field; for a file field the path of a file in the working copy, for a date 2026-01-31. select: the option's label or value."),
 				"key":    str("press: the key, for example Enter, Tab or Escape."),
 				"name":   str("screenshot: the picture's file name, for example orders-after-double-click."),
 				"width":  integer(200, 4096, "resize: the page's width in pixels, for example 390 for a phone."),
@@ -209,6 +209,8 @@ func describe(r space.Reply) string {
 		head += "stopped (" + c.Signal + ")" + took
 	case c.State == space.StateStopped:
 		head += "stopped" + took
+	case c.State == space.StateNotStarted:
+		head += "not done"
 	case c.State == space.StateSpaceEnded:
 		head += "ended with the step's space" + took
 	case c.Signal != "":

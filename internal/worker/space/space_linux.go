@@ -59,8 +59,11 @@ type Space struct {
 	waiting map[int64]chan reply
 	running map[string]*process // every command of this space, ended ones too
 	closing bool
-	page    *browser
-	pages   sync.Mutex // one browser step at a time
+	// The browser, once a step started it. pages lets one step at a time
+	// use it.
+	browsers int
+	page     *browser
+	pages    sync.Mutex
 }
 
 type reply struct {
@@ -150,8 +153,9 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 	if stage.Packages {
 		s.gate = newGateway(a.cfg.Registries)
 	}
-	s.find = newBrowserFinder(a.cfg)
-	plan, err := a.plan(dir, s.find.shown(), s.gate != nil)
+	home, _ := os.UserHomeDir()
+	s.find = newBrowserFinder(a.cfg.Browser, os.Getenv("PATH"), home, a.sight())
+	plan, err := a.plan(dir, s.find, s.gate != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -648,6 +652,11 @@ func (s *Space) Close() executor.Result {
 		<-s.ended
 		s.w.close()
 		<-s.gone
+		s.pages.Lock()
+		if s.page != nil {
+			_ = s.page.conn.out.Close()
+		}
+		s.pages.Unlock()
 		if s.gate != nil {
 			s.gate.close()
 			s.attempt.addConnections(s.gate.connections())

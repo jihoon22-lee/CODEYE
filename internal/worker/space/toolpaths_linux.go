@@ -103,11 +103,17 @@ func newSight(home string, hidden []string) sight {
 	return s
 }
 
+// privateDir is the name of the directories that hold keys.
+const privateDir = "private"
+
 // allows reports whether the resolved path p may be shown: not a path at or
-// below a hidden one, not a directory that holds one, and not a directory
-// that is no one program's installation.
+// below a hidden one, not a directory that holds one, not one named
+// private, and not a directory that is no one program's installation.
 func (s sight) allows(p string) bool {
 	if s.holdsHidden(p) || slices.ContainsFunc(s.hidden, func(h string) bool { return below(p, h) }) {
+		return false
+	}
+	if filepath.Base(p) == privateDir && isDir(p) {
 		return false
 	}
 	return !isDir(p) || !slices.ContainsFunc(s.shared, func(d string) bool { return below(d, p) }) && !sharedDir(p, s.home)
@@ -260,7 +266,10 @@ func sharedDir(dir, home string) bool {
 		// ~/miniconda3 is an installation; ~/.cargo, ~/go and ~/projects
 		// are not.
 		return strings.HasPrefix(segs[0], ".") || segs[0] == "go" || !isDir(filepath.Join(dir, "bin")) || !isDir(filepath.Join(dir, "lib"))
-	case segs[0] == ".config" || segs[0] == ".cache" || segs[0] == ".ssh" || segs[0] == ".gnupg":
+	case segs[0] == ".cache":
+		// A test runner's browser is one installation; other caches are not.
+		return len(segs) < 4 || segs[1] != "ms-playwright" && segs[1] != "puppeteer"
+	case segs[0] == ".config" || segs[0] == ".ssh" || segs[0] == ".gnupg":
 		return true
 	case segs[0] == ".local":
 		return len(segs) == 2

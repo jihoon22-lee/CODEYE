@@ -65,6 +65,8 @@ func TestCommandAnswersSayHowTheCommandEnded(t *testing.T) {
 	stopped.State, stopped.ExitCode, stopped.Signal = space.StateStopped, nil, "SIGTERM"
 	crashed := ended("C4", 0, 1500*time.Millisecond)
 	crashed.ExitCode, crashed.Signal = nil, "SIGSEGV"
+	undone := ended("C6", 0, 0)
+	undone.Kind, undone.State, undone.ExitCode = space.KindBrowser, space.StateNotStarted, nil
 	dropped := ended("C5", 1, 61*time.Second)
 	dropped.OutputDropped = 10
 	for name, c := range map[string]struct {
@@ -79,6 +81,7 @@ func TestCommandAnswersSayHowTheCommandEnded(t *testing.T) {
 		"an app":     {reply: space.Reply{Command: app, Output: "listening\n", Note: "it answers at http://127.0.0.1:1/ with HTTP 200"}, want: []string{"C7: running; it answers at http://127.0.0.1:1/ with HTTP 200\nlistening\n"}},
 		"stopped":    {reply: space.Reply{Command: stopped}, want: []string{"C2: stopped (SIGTERM) after 1.0 s"}},
 		"crashed":    {reply: space.Reply{Command: crashed}, want: []string{"C4: ended by SIGSEGV after 1.5 s"}},
+		"not done":   {reply: space.Reply{Command: undone, Output: "there is no such control"}, want: []string{"C6: not done\nthere is no such control"}, not: []string{": done"}},
 		"cut":        {reply: space.Reply{Command: dropped, Output: "x"}, want: []string{"after 61.0 s", "10 bytes"}},
 		"left a job": {reply: space.Reply{Command: ended("C3", 0, 0), Left: 2, Output: "x"}, want: []string{"2 processes", "stop"}},
 	} {
