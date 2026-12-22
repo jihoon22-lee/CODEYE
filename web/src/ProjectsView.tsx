@@ -16,10 +16,11 @@ import { MembersPanel } from './MembersPanel';
 import { ProjectAudit } from './ProjectAudit';
 import { RunHistory } from './RunHistory';
 import { ProjectSettings } from './ProjectSettings';
-import type { ProjectTab, Route, Router } from './router';
+import { PROJECT_TABS, type ProjectTab, type Route, type Router } from './router';
 
 // The trend tab's chart and table load with the tab, not with the project screen.
 const ProjectTrend = lazy(() => import('./ProjectTrend').then(m => ({ default: m.ProjectTrend })));
+const ProjectChecklist = lazy(() => import('./ProjectChecklist').then(m => ({ default: m.ProjectChecklist })));
 
 // What the address says about the project screen (router.ts): the open project, its tab, the run
 // shown and the comparison base of that run's report.
@@ -308,7 +309,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
   // The run shown: the one the address names, else the project's latest.
   const openRun = route.runId ?? project.last_run?.id ?? null;
   // The audit and management tabs exist only for the owner and managers; a lost role falls back to the run tab.
-  const tabs: ProjectTab[] = project.can_manage ? ['run', 'runs', 'trend', 'members', 'audit', 'manage'] : ['run', 'runs', 'trend', 'members'];
+  const tabs: ProjectTab[] = project.can_manage ? [...PROJECT_TABS] : ['run', 'runs', 'trend', 'checklist', 'members'];
   const tab = tabs.includes(route.tab) ? route.tab : 'run';
   const p = t.projects;
   const status = Object.hasOwn(p.sourceStatuses, project.source_status) ? p.sourceStatuses[project.source_status] : p.sourceStatusUnknown;
@@ -394,6 +395,9 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     {tab === 'trend' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>
       <ProjectTrend api={api} projectId={project.id} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })}
         compareHref={(runId, baseline) => router.href({ view: 'run', projectId: project.id, runId, baseline, comparison: true })} />
+    </Suspense>}
+    {tab === 'checklist' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>
+      <ProjectChecklist api={api} project={project} runHref={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} onForbidden={onRunChange} />
     </Suspense>}
     {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
     {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}

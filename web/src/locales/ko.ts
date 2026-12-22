@@ -32,6 +32,7 @@ export const ko = {
     doctor: `${GUIDE_URL}#환경-진단-파일-보기`,
     runs: `${GUIDE_URL}#지난-실행-찾기`,
     trend: `${GUIDE_URL}#지난-실행-찾기`,
+    checklist: `${GUIDE_URL}#점검-목록`,
     members: `${GUIDE_URL}#구성원과-감사-기록`,
     audit: `${GUIDE_URL}#구성원과-감사-기록`,
     manage: `${GUIDE_URL}#이름-바꾸기-보관-삭제`,
@@ -926,7 +927,7 @@ export const ko = {
     runNotAllowed: (role: string) => `🔒 내 역할(${role})로는 분석을 요청하거나 취소할 수 없습니다. 소유자·관리 담당·실행 담당만 할 수 있습니다.`,
     cancelNotAllowed: '🔒 내 역할로는 취소를 요청할 수 없습니다. 소유자·관리 담당·실행 담당이 할 수 있습니다.',
     forbiddenReload: '권한이 바뀌었을 수 있어 프로젝트 정보를 다시 불러옵니다.',
-    tabs: { label: '프로젝트 화면', run: '분석', runs: '실행 기록', trend: '추세', members: '구성원', audit: '감사 기록', manage: '설정' },
+    tabs: { label: '프로젝트 화면', run: '분석', runs: '실행 기록', trend: '추세', checklist: '점검 목록', members: '구성원', audit: '감사 기록', manage: '설정' },
 
     members: {
       title: '구성원',

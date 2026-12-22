@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ko } from './locales/ko';
+import { checklistKo } from './locales/checklist-ko';
 import { reportKo } from './locales/report-ko';
 import guide from '../../docs/GUIDE.md?raw';
 
@@ -73,6 +74,11 @@ describe('help links of the screens', () => {
     expect(ko.help.audit).toBe(ko.help.members);
     const text = section(ko.help.audit);
     for (const words of ['내 역할', '변경과 보고서 조회 기록', '최신 기록부터', '서버 전체의 감사 기록', '지우거나 고칠 수 없다']) expect(text).toContain(words);
+  });
+
+  it('the checklist section says who changes the list and what the next analysis does with each change', () => {
+    const text = section(ko.help.checklist);
+    for (const words of [checklistKo.add, checklistKo.editShort, checklistKo.removeShort, checklistKo.restoreShort, checklistKo.recipes, '소유자와 관리 담당', '다음 분석', '다시 만들지 않는다', '실패했을 때만', '이름만']) expect(text).toContain(words);
   });
 
   it('the rename, archive and delete section says what archiving does', () => {

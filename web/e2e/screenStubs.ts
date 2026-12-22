@@ -221,6 +221,7 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
     if (/\/schedules$/.test(p)) return route.fulfill(json({ ...example('schedules.json'), can_manage: true }));
     if (/\/projects\/[^/]+\/runs$/.test(p)) return route.fulfill(json({ items: RUNS, next_cursor: null }));
     if (/\/projects\/[^/]+\/trend$/.test(p)) return route.fulfill(json({ ...example('project-trend.json'), project_id: 'p1' }));
+    if (/\/projects\/[^/]+\/checklist$/.test(p)) return route.fulfill(json(example('project-checklist.json').checklist));
     if (/\/projects\/[^/]+\/members$/.test(p)) return route.fulfill(json(accounts.members));
     if (/\/projects\/[^/]+\/audit$/.test(p) || p === '/api/v1/audit') return route.fulfill(json(accounts.audit));
     if (/finding-reviews/.test(p)) return route.fulfill(json({ items: [] }));
