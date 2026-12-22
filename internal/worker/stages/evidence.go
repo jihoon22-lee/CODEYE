@@ -130,7 +130,11 @@ func screenName(s string) string {
 	return strings.TrimSuffix(s, path.Ext(s))
 }
 
-func (e *evidence) screen(name string) bool { return e.screenFile(name) != "" }
+// screen is the name a record keeps for a picture: that of its file, which
+// no other picture has.
+func (e *evidence) screen(name string) string { return pictureName(e.screenFile(name)) }
+
+func pictureName(file string) string { return strings.TrimSuffix(file, path.Ext(file)) }
 
 // screenFile is the saved picture a record means: by the name the model gave
 // it, by its file name, or by the number of the command that took it.
@@ -191,7 +195,9 @@ func readEnds(name string, limit, head int64) (b []byte, cut bool, err error) {
 	return []byte(strings.ToValidUTF8(string(slices.Concat(first, mark, last)), "\uFFFD")), true, nil
 }
 
-// watched notes the names a conversation gives its pictures.
+// watched notes the names a conversation gives its pictures. A name given
+// again means the last picture of that name; what was recorded before keeps
+// the picture it meant.
 type watched struct {
 	Space
 	evidence *evidence
@@ -258,7 +264,7 @@ func (e *evidence) save(dir string, from int, turn func(n int) int) ([]stagedoc.
 			d.Output = o
 		}
 		if c.Image != "" {
-			s := &stagedoc.Screen{Name: e.nameOf(c.Image)}
+			s := &stagedoc.Screen{Name: pictureName(c.Image)}
 			info, err := os.Stat(filepath.Join(e.spaces.OutputDir(), c.Image))
 			switch {
 			case err != nil || !info.Mode().IsRegular() || info.Size() == 0:
@@ -284,21 +290,4 @@ func (e *evidence) save(dir string, from int, turn func(n int) int) ([]stagedoc.
 		out = append(out, d)
 	}
 	return out, files, nil
-}
-
-// nameOf is the name a picture goes by: the one the model gave it, or its
-// file's.
-func (e *evidence) nameOf(file string) string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	var names []string
-	for name, f := range e.screens {
-		if f == file {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return screenName(file)
-	}
-	return slices.Min(names)
 }

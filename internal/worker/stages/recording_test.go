@@ -26,7 +26,7 @@ func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) 
 	files := newPlaces(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
 	mask := newMask([]string{"hunter" + "-of-the-lake"})
 	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files, Mask: mask})
-	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }, mask), b
+	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }, mask, func() time.Duration { return time.Hour }), b
 }
 
 func call(t *testing.T, s stagetools.Toolset, tool string, args any) stagetools.Result {
@@ -100,6 +100,37 @@ func TestFinishIsSentBackWhileSomethingIsOpen(t *testing.T) {
 	}
 	if r := call(t, p, "finish", object{"status": "not_done", "reason": "x", "unblock": "y"}); r.IsError || p.finished().Status != "done" {
 		t.Errorf("the first word stays: %+v", r)
+	}
+}
+
+// TC-1817: with little time left a conversation ends as it says. A stage
+// whose records cannot say not_tried goes by its own rule at any time.
+func TestFinishIsTakenWhenLittleTimeIsLeft(t *testing.T) {
+	open := guide.Gap{What: "써 보지 않은 점검 항목", Names: []string{"sign-in"}}
+	for _, c := range []struct {
+		stage, status string
+		left          time.Duration
+		refused       int
+	}{
+		{"app", "done", time.Hour, 2}, {"app", "partial", time.Hour, 1}, {"app", "not_done", time.Hour, 0}, {"app", "not_applicable", time.Hour, 0},
+		{"app", "done", retryTime, 2}, {"app", "partial", retryTime, 1}, {"app", "done", retryTime - time.Second, 0}, {"app", "partial", retryTime - time.Second, 0},
+		{"load", "partial", time.Hour, 1}, {"code_review", "partial", time.Hour, 1}, {"conformance", "partial", time.Hour, 1},
+		{"test", "partial", time.Hour, 0}, {"test", "done", time.Minute, 2}, {"environment", "partial", time.Hour, 0},
+	} {
+		p, _ := testPen(t, c.stage, open)
+		p.left = func() time.Duration { return c.left }
+		n := 0
+		for ; p.finished() == nil && n < 5; n++ {
+			call(t, p, "finish", object{"status": c.status, "reason": "까닭", "unblock": "할 일"})
+		}
+		if n-1 != c.refused {
+			t.Errorf("%s said %s with %s left: sent back %d times", c.stage, c.status, c.left, n-1)
+		}
+	}
+	// Nothing open: nothing to go back for.
+	p, _ := testPen(t, "app")
+	if r := call(t, p, "finish", object{"status": "partial", "reason": "까닭"}); r.IsError {
+		t.Errorf("%+v", r)
 	}
 }
 

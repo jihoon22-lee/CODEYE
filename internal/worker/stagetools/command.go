@@ -36,7 +36,7 @@ type Commands interface {
 	// StartApp starts a command that keeps running and waits until readyURL
 	// answers.
 	StartApp(ctx context.Context, command, readyURL string) (space.Reply, error)
-	// StartDatabase starts an empty PostgreSQL; the reply's record has its URL.
+	// StartDatabase starts a PostgreSQL; the reply's record has its URL.
 	StartDatabase(ctx context.Context) (space.Reply, error)
 	Browser(ctx context.Context, action space.BrowserAction) (space.Reply, error)
 	Load(ctx context.Context, request space.LoadRequest) (space.Reply, error)
@@ -81,7 +81,7 @@ func (c *commandSet) Definitions() []Definition {
 			})},
 	}
 	if offers.Database {
-		defs = append(defs, Definition{Name: ToolDatabaseStart, Description: "Start an empty PostgreSQL database for the app and return its URL. It has no password and is gone after this step. psql is in the PATH.",
+		defs = append(defs, Definition{Name: ToolDatabaseStart, Description: "Start a PostgreSQL database for the app and return its URL and whether it is empty. It has no password and is gone after this stage. psql is in the PATH.",
 			InputSchema: object(nil, props{})})
 	}
 	if offers.Browser {

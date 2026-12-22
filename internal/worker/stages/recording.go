@@ -35,6 +35,18 @@ const (
 // and the platform decides the status.
 const finishRefusals = 2
 
+// A partial that leaves something open is sent back once in a stage whose
+// records can say not_tried: what a model did not get to is not yet
+// something that could not be tried. A conversation with less than retryTime
+// left ends as it says.
+const (
+	partialRefusals = 1
+	retryTime       = 5 * time.Minute
+	// maxNamed and maxWhy bound what a finish that is sent back names.
+	maxNamed = 40
+	maxWhy   = 200
+)
+
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
@@ -44,15 +56,23 @@ type pen struct {
 	open func() []guide.Gap
 	// mask hides secret values in what finish says; the book masks entries.
 	mask func(string) string
+	// unseen lists the screens used without a picture kept, nil without a
+	// browser.
+	unseen func() []string
+	// left is the time the conversation still has.
+	left func() time.Duration
 
-	mu       sync.Mutex
-	said     *guide.Proposal
-	sentBack int
+	mu   sync.Mutex
+	said *guide.Proposal
+	// sentBack counts the refused finishes by the status they named.
+	sentBack map[string]int
+	// pictures: the conversation was asked for the pictures it left out.
+	pictures bool
 	done     chan struct{}
 }
 
-func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap, mask func(string) string) *pen {
-	return &pen{stage: stage, hand: hand, open: open, mask: mask, done: make(chan struct{})}
+func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap, mask func(string) string, left func() time.Duration) *pen {
+	return &pen{stage: stage, hand: hand, open: open, mask: mask, left: left, sentBack: map[string]int{}, done: make(chan struct{})}
 }
 
 // finished is what the conversation said when it ended the stage, or nil.
@@ -164,20 +184,86 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 	if p.said != nil {
 		return stagetools.Result{Text: "이미 끝냈다. 더 할 일이 없다."}
 	}
-	if in.Status == guide.StatusDone && p.sentBack < finishRefusals {
-		if gaps := p.open(); len(gaps) > 0 {
-			p.sentBack++
-			lines := []string{"done으로 끝내기에는 남은 것이 있다."}
-			for _, g := range gaps {
-				lines = append(lines, "- "+g.String())
-			}
-			lines = append(lines, "마저 하고 기록한 다음 다시 끝낸다. 할 수 없으면 partial과 이유로 끝낸다.")
-			return refusedText(refuseFinish, strings.Join(lines, "\n"))
+	if p.sentBack[in.Status] < p.refusals(in.Status) {
+		var unseen []string
+		if p.unseen != nil && !p.pictures {
+			unseen = p.unseen()
+		}
+		if gaps := p.open(); len(gaps)+len(unseen) > 0 {
+			p.sentBack[in.Status]++
+			p.pictures = p.pictures || len(unseen) > 0
+			return refusedText(refuseFinish, p.leftOpen(in.Status, gaps, unseen))
 		}
 	}
 	p.said = &in
 	close(p.done)
 	return stagetools.Result{Text: "단계를 끝냈다. 더 할 일이 없다."}
+}
+
+// refusals is how often a finish with status is sent back while something is
+// open.
+func (p *pen) refusals(status string) int {
+	switch {
+	case len(p.stage.Skips) > 0 && p.left() < retryTime:
+		return 0
+	case status == guide.StatusDone:
+		return finishRefusals
+	case status == guide.StatusPartial && len(p.stage.Skips) > 0:
+		return partialRefusals
+	}
+	return 0
+}
+
+// leftOpen is what a finish that is sent back is answered with.
+func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string) string {
+	lines := []string{"done으로 끝내기에는 남은 것이 있다."}
+	if status == guide.StatusPartial {
+		lines[0] = "partial로 끝내기 전에 더 해 볼 것이 있다."
+	}
+	if len(p.stage.Skips) == 0 {
+		for _, g := range gaps {
+			lines = append(lines, "- "+g.String())
+		}
+		return strings.Join(append(lines, "마저 하고 기록한 다음 다시 끝낸다. 할 수 없으면 partial과 이유로 끝낸다."), "\n")
+	}
+	var skipped []string
+	for _, g := range gaps {
+		var open []string
+		for _, n := range g.Names {
+			if why, ok := g.Skipped[n]; ok {
+				skipped = append(skipped, strings.TrimSuffix("  - "+n+": "+shorter(why, maxWhy), ": "))
+			} else {
+				open = append(open, n)
+			}
+		}
+		if len(open) > 0 {
+			lines = append(lines, "- "+g.What+": "+strings.Join(atMost(open, maxNamed), ", ")+". 해 보지 않고 not_tried로만 적지 않는다.")
+		}
+	}
+	if len(skipped) > 0 {
+		lines = append(lines, "- not_tried로 적은 것:")
+		lines = append(lines, atMost(skipped, maxNamed)...)
+		lines = append(lines, "  이 컴퓨터에 없는 운영체제, 장치, 브라우저, 권한이나 바깥 계정 때문이 아니면 지금 해 본다. 자료, 로컬 서버, 저장소, 가짜 명령이 없는 것은 이유가 아니다. 만들어서 해 본다. "+
+			"해 본 뒤 같은 "+strings.Join(p.stage.Records[p.stage.Skips[0]], ", ")+"로 다시 기록하면 바뀐다.")
+	}
+	if len(unseen) > 0 {
+		lines = append(lines, "- 저장한 화면이 없는 화면 항목: "+strings.Join(atMost(unseen, maxNamed), ", ")+". 브라우저로 화면을 저장하고, 그 항목의 기록을 screenshot을 넣어 같은 id로 다시 적는다.")
+	}
+	return strings.Join(append(lines, "하나씩 해 보고 기록한 다음 다시 끝낸다. 해 볼 수 없는 것만 남았으면 partial과 이유로 끝낸다."), "\n")
+}
+
+func atMost(l []string, n int) []string {
+	if len(l) <= n {
+		return l
+	}
+	return append(slices.Clone(l[:n]), fmt.Sprintf("밖 %d개", len(l)-n))
+}
+
+func shorter(s string, runes int) string {
+	if r := []rune(s); len(r) > runes {
+		return string(r[:runes]) + "..."
+	}
+	return s
 }
 
 // sentence is a text of a finish: trimmed, with secret values masked.
@@ -252,6 +338,13 @@ func (m *meter) used() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.served >= m.limit
+}
+
+// left is the time the conversation still has.
+func (m *meter) left() time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.deadline.Sub(m.now())
 }
 
 // note is the time left, said once at each of timeNotes.

@@ -83,6 +83,11 @@ type Stage struct {
 	ID string
 	// Packages opens the package gateway.
 	Packages bool
+	// KeepDatabase: what the space's PostgreSQL holds is there again in the
+	// next space, when that keeps it too. A space that does not starts with
+	// an empty one and drops what was kept. Spaces that keep it are open one
+	// at a time.
+	KeepDatabase bool
 	// Timeout bounds the whole space (zero: DefaultTimeout).
 	Timeout time.Duration
 	// TaskID and AttemptEpoch go into the execution's result.
@@ -182,6 +187,7 @@ func NewAttempt(cfg Config) (*Attempt, error) {
 
 func (a *Attempt) homeDir() string        { return filepath.Join(a.cfg.Dir, "home") }
 func (a *Attempt) spacesDir() string      { return filepath.Join(a.cfg.Dir, "spaces") }
+func (a *Attempt) databaseDir() string    { return filepath.Join(a.cfg.Dir, "database") }
 func (a *Attempt) trustStorePath() string { return filepath.Join(a.cfg.Dir, "ca.jks") }
 
 // OutputDir holds the files Command.Output and Command.Image name.

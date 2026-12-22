@@ -391,6 +391,8 @@ def guide_faults(schema, plan):
         errors += [f"stages.json: {stage['id']}: 앞 단계에 없는 목록 {r}" for r in stage["receives"] + each if r not in earlier]
         if bool(each) != (stage["per"] != "once") or set(each) & set(stage["receives"]):
             errors.append(f"stages.json: {stage['id']}: 나누어 받는 목록(each)이 per나 receives와 맞지 않는다")
+        if "batch" in stage and (stage["per"] not in ("checklist_batch", "promise_batch") or stage["batch"] < 1):
+            errors.append(f"stages.json: {stage['id']}: batch는 묶음으로 나눠 받는 단계에 1 이상으로 적는다")
         path = GUIDE / stage["file"]
         if not path.is_file():
             errors.append(f"{stage['file']}: 파일이 없다")

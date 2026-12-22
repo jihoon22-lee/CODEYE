@@ -50,7 +50,7 @@
 
 ## 기록
 
-`concurrent_checks`의 `result`는 `correct` 맞다, `broken` 틀어졌다. `restart_checks`는 `recovered` 그대로다, `data_lost` 잃었다, `did_not_restart` 다시 뜨지 않았다. 해 보지 못했으면 둘 다 `not_tried`와 `note`를 적는다.
+`concurrent_checks`의 `result`는 `correct` 맞다, `broken` 틀어졌다. `restart_checks`는 `recovered` 그대로다, `data_lost` 잃었다, `did_not_restart` 다시 뜨지 않았다. 계정이나 자료가 없으면 만들어서 하고, 그래도 할 수 없을 때만 둘 다 `not_tried`와 `note`를 적는다.
 
 ```json
 {"list": "concurrent_checks", "entry": {
