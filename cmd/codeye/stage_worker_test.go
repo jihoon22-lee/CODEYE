@@ -70,8 +70,7 @@ func TestWorkerTellsTheExcludedModules(t *testing.T) {
 }
 
 // TC-1712: whether the attempt's model can use the platform's tools is known
-// from its configuration and the release of its OpenCode, whatever review
-// path is set.
+// from its configuration and the release of its OpenCode.
 func TestAttemptModelSaysWhetherItUsesTools(t *testing.T) {
 	dir := t.TempDir()
 	saved := readOpenCodeVersions

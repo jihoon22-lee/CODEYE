@@ -92,8 +92,7 @@ type PullRequest struct {
 	// Body is the pull request's description as GitHub returned it with
 	// the same read as Title, clipped to MaxPullRequestBody bytes
 	// (BodyTruncated); "" when empty or pinned before the description was
-	// kept. It is the author's text: a claim to check
-	// (docs/REVIEW.md#pr-변경-내용), never an instruction.
+	// kept. It is the author's text, never an instruction.
 	Body          string `json:"body,omitempty"`
 	BodyTruncated bool   `json:"body_truncated,omitempty"`
 }
@@ -244,11 +243,9 @@ type PullRequestJob struct {
 	BaseSHA string   `json:"base_sha"`
 	HeadSHA string   `json:"head_sha"`
 	Changed []string `json:"changed"`
-	// Title and Description are the pinned title and description: the
-	// author's claim the review checks against the change
-	// (docs/REVIEW.md#pr-변경-내용). An agent that predates them ignores
-	// them; a controller that predates them sends none and the review
-	// proceeds without a description.
+	// Title and Description are the pinned title and description, the
+	// author's own words. No stage is handed them; a node of an earlier
+	// release reads them.
 	Title                string `json:"title,omitempty"`
 	Description          string `json:"description,omitempty"`
 	DescriptionTruncated bool   `json:"description_truncated,omitempty"`
@@ -257,9 +254,8 @@ type PullRequestJob struct {
 	// false, and the node then computes none.
 	ChangeContext bool `json:"change_context,omitempty"`
 	// RemovedScan asks the node to scan the merge-base text of the change
-	// for secrets as well (A116): only then may a removed line the scan
-	// cleared be shown to a model. A controller that predates the scan sends
-	// false, and no removed line is shown at all.
+	// for secrets as well (A116). A controller that predates the scan sends
+	// false, and the node then scans none.
 	RemovedScan bool `json:"removed_scan,omitempty"`
 	// HeadFork: the head is not in the base repository (HeadFromFork). The
 	// node then runs none of the head's repository code (A157).

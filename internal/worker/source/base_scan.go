@@ -17,17 +17,17 @@ import (
 )
 
 // Secrets scan of the merge-base text of a pull request (A116,
-// docs/REVIEW.md#pr-변경-내용). The stages show the lines a pull request
-// removed, which only the merge base holds and the head's secrets analysis
-// never read. Before the acquisition drops its bare repository, the node
-// writes the merge-base version of every changed file whose removed lines
-// could be sent into a scratch tree at its base path and runs the node's
-// secrets analyzer over it (BaseScanner, the configuration of the head
-// scan). The per-file result (BaseScanFile) sits beside the change context and
-// a pinned retry reads it back. It never decides whether the acquisition
+// docs/REVIEW.md#pr-변경-내용). Only the merge base holds the lines a pull
+// request removed: the head's secrets analysis never reads them. Before the
+// acquisition drops its bare repository, the node writes the merge-base
+// version of every changed file that lost lines (BaseCandidates) into a
+// scratch tree at its base path and runs the node's secrets analyzer over
+// it (BaseScanner, the configuration of the head scan). The per-file result
+// (BaseScanFile) sits beside the change context and a pinned retry reads it
+// back. It never decides whether the acquisition
 // succeeds: a missing scanner, a budget or a failed scan leaves the file not
-// scanned, and the stages then show none of its removed lines. Only an
-// unconfirmed process cleanup is ErrRecoveryRequired, as for every git step.
+// scanned. Only an unconfirmed process cleanup is ErrRecoveryRequired, as
+// for every git step.
 
 // removeScanTree removes the scan's work directory (a variable for the
 // tests of a tree that cannot be removed).
@@ -84,8 +84,7 @@ type BaseScan struct {
 	// Analyzer and Version name the analyzer that ran ("" when none did).
 	Analyzer string `json:"analyzer,omitempty"`
 	Version  string `json:"version,omitempty"`
-	// Files are the files whose removed lines a stage could show, by
-	// base path, sorted.
+	// Files are the files of BaseCandidates, by base path, sorted.
 	Files []BaseScanEntry `json:"files"`
 }
 
@@ -194,10 +193,10 @@ func baseBudget(started time.Time, o GitOptions, fetchLimit int64, l Limits) bas
 	return baseLimits{timeout: t, fetch: min(int64(maxChangeHistoryBytes), fetchLimit/2), text: text, file: l.MaxFileBytes}
 }
 
-// BaseCandidates are the base paths whose removed lines a stage could
-// show: files the pull request does not delete, with text hunks and
-// removed lines the context kept, sorted and distinct (a copied file and
-// its source share one).
+// BaseCandidates are the base paths of the files the pull request removed
+// lines from: files it does not delete, with text hunks and removed lines
+// the context kept, sorted and distinct (a copied file and its source share
+// one).
 func BaseCandidates(c *ChangeContext) []string {
 	var out []string
 	for _, f := range c.Files {

@@ -191,9 +191,9 @@ func readOutputs(t *testing.T, raw []byte, others map[string]report.Report) map[
 	return got
 }
 
-// A report that is stored opens, shows, exports, compares and verifies as it
-// did when testdata/stored-outputs.json was written, whatever happens to the
-// code that builds new reports. A digest there changes only with a deliberate
+// TC-1806: a report that is stored opens, shows, exports, compares and
+// verifies as it did when testdata/stored-outputs.json was written, whatever
+// happens to the code that builds new reports. A digest there changes only with a deliberate
 // change of an output; CODEYE_UPDATE_EXAMPLES=1 rewrites the file.
 func TestStoredReportsReadAsBefore(t *testing.T) {
 	const golden = "testdata/stored-outputs.json"

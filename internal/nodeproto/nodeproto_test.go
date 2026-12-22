@@ -55,7 +55,7 @@ func TestScalingFieldsOmittedForStaticAgents(t *testing.T) {
 
 // The pull request's title and description reach a node in the job. A
 // controller that predates them sends a job without them, which a node
-// accepts and reviews without a description; a node that predates them
+// accepts; a node that predates them
 // decodes the job as before (the agent decodes jobs without rejecting
 // unknown fields), so neither side of a version skew fails the run.
 func TestPullRequestJobDescriptionAcrossVersions(t *testing.T) {

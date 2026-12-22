@@ -663,7 +663,7 @@ func normalizeURL(u string) string { return strings.TrimRight(strings.TrimSpace(
 
 // checkOpenCodeLogin checks the shared OpenCode login flags: a mode the
 // product knows, the directories it needs as absolute paths, and no key
-// file or relay beside a login OpenCode keeps itself.
+// file beside a login OpenCode keeps itself.
 func checkOpenCodeLogin(cfg Config) error {
 	switch cfg.ModelOpenCodeLogin {
 	case "", executor.LoginManaged:
