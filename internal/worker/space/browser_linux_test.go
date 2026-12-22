@@ -213,6 +213,43 @@ func TestBrowserUsesAnApp(t *testing.T) {
 	}
 }
 
+// slowBrowser speaks the debugging pipe: it takes its time for the first
+// answer, as a browser does that comes up on a loaded machine.
+const slowBrowser = `#!/usr/bin/env python3
+import json, os, time
+time.sleep(1.5)
+seen = b''
+while True:
+    part = os.read(3, 65536)
+    if not part: break
+    *whole, seen = (seen + part).split(b'\0')
+    for m in whole:
+        os.write(4, json.dumps({'id': json.loads(m)['id'], 'result': {'browserContextId': 'c', 'targetId': 't', 'sessionId': 's'}}).encode() + b'\0')
+`
+
+// A browser that comes up slower than a running one answers is waited for
+// (TC-1811).
+func TestSlowBrowserIsWaitedFor(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	needSpace(t)
+	b := newBench(t, nil)
+	if err := os.WriteFile(filepath.Join(b.work, "slow"), []byte(slowBrowser), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := b.open(Stage{ID: "qa"})
+	s.find.executable, s.answerWait = WorkDir+"/slow", time.Second
+	got, err := s.startBrowser(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.session() != "s" || got.conn.wait != time.Second {
+		t.Errorf("page %q, %s for an answer", got.session(), got.conn.wait)
+	}
+}
+
 func useShop(t *testing.T, set string) {
 	b := newBench(t, func(c *Config) { c.Browser = set })
 	for p, body := range map[string]string{"shop.html": shopPage, "server.py": shopServer, "note.txt": "x"} {

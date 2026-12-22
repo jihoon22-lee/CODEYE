@@ -23,18 +23,18 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 
 ## 첫 시작
 
-| Linux CPU | CODEYE v0.2.10 | 검증 파일 |
+| Linux CPU | CODEYE v0.2.11 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-arm64.tar.gz.sha256) |
 
 1. 위 표에서 CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다.
 2. 그 폴더에서 검증하고, 풀고, 시작한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
    ```sh
-   sha256sum -c codeye-v0.2.10-linux-amd64.tar.gz.sha256 &&
-     tar --keep-old-files -xzf codeye-v0.2.10-linux-amd64.tar.gz &&
-     cd codeye-v0.2.10-linux-amd64 &&
+   sha256sum -c codeye-v0.2.11-linux-amd64.tar.gz.sha256 &&
+     tar --keep-old-files -xzf codeye-v0.2.11-linux-amd64.tar.gz &&
+     cd codeye-v0.2.11-linux-amd64 &&
      sha256sum -c SHA256SUMS &&
      ./codeye up
    ```
@@ -455,7 +455,7 @@ CODEYE는 도구를 설치하지 않는다. 서버 운영자가 도구를 추가
 | 모델 사용 | 도구가 하는 일을 뺀 모든 단계 | 프로젝트의 **설정 > 소스를 모델에 보냄**. 모델 연결은 관리자의 **관리** |
 | 저장소 코드 실행 | 빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트 | 프로젝트의 **설정 > 저장소의 빌드 스크립트 실행** |
 
-실행 화면은 열세 단계를 순서대로 보인다. 색이 칠해진 줄이 지금 하는 단계다. "먼저 시작함"은 그 단계의 도구 일부가 앞서 돌았다는 뜻이다. "끝남"은 단계의 일이 끝났다는 뜻이고, 무엇을 했고 못 했는지는 보고서에 있다. 한 단계가 30분 넘게 조용할 수 있다.
+실행 화면은 열세 단계를 순서대로 보인다. 색이 칠해진 줄이 지금 하는 단계다. "먼저 시작함"은 그 단계의 도구 일부가 앞서 돌았다는 뜻이다. 끝난 단계에는 했음, 일부, 못 함, 해당 없음이 붙는다. 여러 묶음으로 나눠 하는 단계는 "8묶음 중 3번째"처럼 지금 어디인지 보인다. 한 묶음이 30분 가까이 조용할 수 있다.
 
 ### 범위 고르기
 

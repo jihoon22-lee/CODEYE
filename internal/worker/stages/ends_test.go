@@ -281,6 +281,31 @@ func TestTimeLimits(t *testing.T) {
 	}
 }
 
+// TC-1812: the recheck leaves the summary its time. The problems it did not
+// get to stay unconfirmed.
+func TestRecheckLeavesTimeForTheSummary(t *testing.T) {
+	closed := false
+	// A minute is left: of it the recheck keeps 48 seconds for the summary.
+	r := newRig(t, testBase(), Limits{Attempt: 25*time.Minute + 36*time.Second}, func(c *chat) opencode.Reply {
+		closed = c.stage == "summary"
+		if !closed {
+			t.Error("a problem was argued again in the summary's time")
+		}
+		return c.finish("not_done", "모의", "모의")
+	})
+	at := object{"locations": []string{"app/main.py:4"}}
+	r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-high", "error", "high", at)}})
+	r.h.now.deadline = time.Now().Add(time.Minute)
+	r.run(stageTask("recheck"))
+	if p := r.parts["recheck"]; p.Status != "partial" && p.Status != "not_done" || !strings.Contains(p.Reason, "시간") || len(p.Lists["verdicts"]) != 1 || p.Lists["verdicts"][0]["verdict"] != "unconfirmed" {
+		t.Errorf("%+v", p)
+	}
+	r.run(stageTask("summary"))
+	if !closed {
+		t.Errorf("the summary had no turn: %+v", r.parts["summary"])
+	}
+}
+
 // TC-1714: after a cleanup nobody could confirm no later stage starts
 // anything.
 func TestNothingStartsAfterAnUnconfirmedCleanup(t *testing.T) {

@@ -434,9 +434,18 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	if !a.screened {
 		limit(LimNotScreened)
 	}
+	deadline := a.deadline
+	if st.Per == guide.PerProblem {
+		// However many problems there are, the summary still gets its turn.
+		deadline = deadline.Add(-a.limits.closing())
+	}
 	for i := 0; i < len(shares); i++ {
 		share := shares[i]
-		if code := a.stopped(); code != "" || ctx.Err() != nil {
+		code := a.stopped()
+		if code == "" && time.Until(deadline) < shortestMessage {
+			code = ReasonTimeUsed
+		}
+		if code != "" || ctx.Err() != nil {
 			c := conditionOf(code)
 			turns = append(turns, guide.Turn{Share: share, Cut: c.Reason, Unblock: c.Unblock})
 			continue
@@ -451,7 +460,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		t := talk{number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, digest: a.job.Snapshot.Digest, protect: []string{a.job.Snapshot.SnapshotDir},
-			limit: a.limits.Conversation, deadline: a.deadline, hold: a.limits.Hold, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
+			limit: a.limits.Conversation, deadline: deadline, hold: a.limits.Hold, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
 			gaps: func() []guide.Gap {
 				return append(a.guide.Missing(st, before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
 			},

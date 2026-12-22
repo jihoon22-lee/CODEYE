@@ -11,17 +11,17 @@ CODEYE는 프로젝트의 코드와 문서를 분석하는 자체 호스팅 분�
 
 Linux(WSL2 포함)의 일반 계정에서 실행합니다. 배포 파일에 CODEYE 실행 파일, 웹 화면, PostgreSQL 서버 프로그램이 들어 있어 따로 설치할 것이 없습니다. 이미 설치된 PostgreSQL도 쓸 수 있습니다. [준비물과 지원 범위](docs/GUIDE.md#준비물)
 
-| Linux CPU | CODEYE v0.2.10 | 검증 파일 |
+| Linux CPU | CODEYE v0.2.11 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.10/codeye-v0.2.10-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.2.11/codeye-v0.2.11-linux-arm64.tar.gz.sha256) |
 
 배포 파일과 검증 파일을 같은 폴더에 받고 아래를 실행합니다. ARM64는 `amd64`를 `arm64`로 바꿉니다.
 
 ```sh
-sha256sum -c codeye-v0.2.10-linux-amd64.tar.gz.sha256 &&
-  tar --keep-old-files -xzf codeye-v0.2.10-linux-amd64.tar.gz &&
-  cd codeye-v0.2.10-linux-amd64 &&
+sha256sum -c codeye-v0.2.11-linux-amd64.tar.gz.sha256 &&
+  tar --keep-old-files -xzf codeye-v0.2.11-linux-amd64.tar.gz &&
+  cd codeye-v0.2.11-linux-amd64 &&
   sha256sum -c SHA256SUMS &&
   ./codeye up
 ```
