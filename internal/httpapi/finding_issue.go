@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -130,11 +131,9 @@ func (s *Server) issueTargetOf(ctx context.Context, q *request, project string, 
 		return issueTarget{}, err
 	}
 	t := issueTarget{summary: p}
-	src, err := domain.ParseSource(p.Source)
-	host, herr := domain.RepositoryHost(src.RepositoryURL)
-	repo := domain.RepositoryPath(src.RepositoryURL)
+	host, repo, ok := projectRepository(p.Source)
 	switch {
-	case err != nil || src.Kind != domain.SourceGit || herr != nil || strings.Count(repo, "/") != 1:
+	case !ok:
 		t.reason = findingissue.ReasonNotGitHub
 		return t, nil
 	case !report.ValidFingerprint(f.Fingerprint) || f.FingerprintBasis == nil:
@@ -150,6 +149,21 @@ func (s *Server) issueTargetOf(ctx context.Context, q *request, project string, 
 		t.reason = findingissue.ReasonNoToken
 	}
 	return t, nil
+}
+
+// projectRepository is the host and OWNER/REPO of a project's Git source;
+// ok is false for a folder and for an address GitHub does not use.
+func projectRepository(source json.RawMessage) (host, repository string, ok bool) {
+	src, err := domain.ParseSource(source)
+	if err != nil || src.Kind != domain.SourceGit {
+		return "", "", false
+	}
+	host, err = domain.RepositoryHost(src.RepositoryURL)
+	repository = domain.RepositoryPath(src.RepositoryURL)
+	if err != nil || strings.Count(repository, "/") != 1 {
+		return "", "", false
+	}
+	return host, repository, true
 }
 
 type findingIssueView struct {

@@ -1,13 +1,15 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ApiError, type Api } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
-import type { GitHubCapability, GitHubPermissionCheck } from './githubCredentials';
-import { githubPermissionsKo as p } from './locales/github-credentials-ko';
+import type { GitHubCapability, GitHubPermissionCheck, ProjectGitHubPermissions } from './githubCredentials';
+import { githubCredentialsKo, githubPermissionsKo as p, projectGitHubPermissionsKo as own } from './locales/github-credentials-ko';
+import { ko } from './locales/ko';
+import { reasonWithHint } from './reasonHints';
 import { ErrorNote } from './RunPanel';
 
-// The administrator's permission check (docs/GITHUB.md#권한-확인): what the platform credential of a
-// host may do on a repository, capability by capability, from the service's structured states and
-// reasons. Only granted is shown as possible; unknown and not checked say so. A missing capability
+// The permission check (docs/GITHUB.md#권한-확인): the administrator's of the platform credential on any
+// repository, and the list of a project's settings tab. Both show each capability from the service's
+// structured states and reasons. Only granted is shown as possible; unknown and not checked say so. A missing capability
 // says what the user loses and where it is granted. The check never blocks anything.
 
 const repositoryForm = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/;
@@ -91,23 +93,65 @@ function PermissionResult({ result }: { result: GitHubPermissionCheck }) {
 // The state's colour repeats its word and mark (the run status tones); an unknown state has none.
 const STATE_TONES: Record<string, string> = { granted: 'tone-ok', missing: 'tone-bad', unknown: 'tone-warn', not_checked: 'tone-neutral' };
 
+const knownCapability = (name: string) => (Object.hasOwn(p.capabilities, name) ? p.capabilities[name]! : null);
+const capabilityName = (name: string) => knownCapability(name)?.name ?? shorten(name, 64);
+
+function StateBadge({ state }: { state: string }) {
+  return <span className={'badge' + (Object.hasOwn(STATE_TONES, state) ? ' ' + STATE_TONES[state] : '')}>{label(p.states, state, p.stateUnknown)}</span>;
+}
+
+// Reasons no permission answers: the token itself or the repository has to change.
+const NOT_A_PERMISSION = new Set(['token_refused', 'repository_archived', 'git_personal_token_unavailable', 'git_personal_token_owner_disabled']);
+
+// What is lost is said when GitHub refuses (missing) or cannot tell (unknown); a check that stopped
+// before the capability says only why.
+function CapabilityLoss({ c }: { c: GitHubCapability }) {
+  const known = knownCapability(c.name);
+  if (known === null || (c.state !== 'missing' && c.state !== 'unknown')) return null;
+  return <>
+    <span>{c.state === 'unknown' ? p.ifMissing(known.lose) : known.lose}</span>
+    {c.state === 'unknown' && <p className="small">{p.notGranted}</p>}
+    {!NOT_A_PERMISSION.has(c.reason) && <p className="small">{p.grantHere(known.grant)}</p>}
+  </>;
+}
+
 function CapabilityRow({ c, labels }: { c: GitHubCapability; labels: readonly string[] }) {
-  const known = Object.hasOwn(p.capabilities, c.name) ? p.capabilities[c.name]! : null;
-  // What is lost is said when GitHub refuses (missing) or cannot tell (unknown); a check that stopped
-  // before the capability says only why.
-  const explain = known !== null && (c.state === 'missing' || c.state === 'unknown');
   return <tr role="row" data-capability={c.name} data-state={c.state}>
-    <td role="cell" data-label={labels[0]}>{known ? known.name : shorten(c.name, 64)}<br /><code className="small">{c.name}</code></td>
+    <td role="cell" data-label={labels[0]}>{capabilityName(c.name)}<br /><code className="small">{c.name}</code></td>
     <td role="cell" data-label={labels[1]}>
-      <span className={'badge' + (Object.hasOwn(STATE_TONES, c.state) ? ' ' + STATE_TONES[c.state] : '')}>{label(p.states, c.state, p.stateUnknown)}</span>
+      <StateBadge state={c.state} />
       <p className="small">{label(p.reasons, c.reason, p.reasonUnknown)}</p>
     </td>
-    <td role="cell" data-label={labels[2]}>
-      {explain && known && <>
-        <span>{c.state === 'unknown' ? p.ifMissing(known.lose) : known.lose}</span>
-        {c.state === 'unknown' && <p className="small">{p.notGranted}</p>}
-        <p className="small">{p.grantHere(known.grant)}</p>
-      </>}
-    </td>
+    <td role="cell" data-label={labels[2]}><CapabilityLoss c={c} /></td>
   </tr>;
+}
+
+// The reasons only a project's check gives are worded where they came from: the credential list's and
+// the run screen's (with where to act).
+function projectReason(reason: string): string {
+  if (Object.hasOwn(p.reasons, reason)) return p.reasons[reason]!;
+  if (Object.hasOwn(githubCredentialsKo.reasons, reason)) return githubCredentialsKo.reasons[reason]!;
+  return reasonWithHint(reason) ?? p.reasonUnknown(shorten(reason, 64));
+}
+
+// A project's capabilities as a list: a granted one is one line; any other says why, what is lost and
+// where it is granted. Where a credential is changed is said once under the list. account is the
+// platform account of the host, as the tools screen shows it to every user.
+export function ProjectCapabilities({ result, account }: { result: ProjectGitHubPermissions; account: string | null }) {
+  if (result.unavailable_reason !== null) return <p role="status">{own.notGitHub}</p>;
+  const open = new Set(result.capabilities.filter(c => c.state !== 'granted').map(c => c.credential));
+  return <div aria-live="polite">
+    <ul className="plain capability-list" aria-label={own.listLabel(`${result.host}/${result.repository}`)}>
+      {result.capabilities.map(c => <li key={c.name} data-capability={c.name} data-state={c.state} data-credential={c.credential}>
+        <p className="badge-row"><strong>{capabilityName(c.name)}</strong> <StateBadge state={c.state} /> <span className="small">{own.usedBy(label(ko.runs.sourceCredentials, c.credential, x => x))}</span></p>
+        {c.state !== 'granted' && <>
+          <p className="small">{projectReason(c.reason)}</p>
+          <CapabilityLoss c={c} />
+        </>}
+      </li>)}
+    </ul>
+    {(open.has('platform') || open.has('none')) && <p className="small">{own.platformWhere(account)}</p>}
+    {open.has('personal') && <p className="small">{own.personalWhere}</p>}
+    {result.checked_at && <p className="small">{p.checkedAt(formatInstant(result.checked_at))}</p>}
+  </div>;
 }

@@ -71,8 +71,9 @@ export const githubCredentialsKo = {
   checked: (host: string) => `${host}를 다시 확인했습니다.`,
 };
 
-// The permission check under the credential table (docs/GITHUB.md#권한-확인). Each capability has a name,
-// what is lost without it and where it is granted; states and reasons are the service's codes.
+// The permission check under the credential table and on a project's settings tab
+// (docs/GITHUB.md#권한-확인). Each capability has a name, what is lost without it and where it is
+// granted; states and reasons are the service's codes.
 export const githubPermissionsKo = {
   title: '권한 확인',
   host: '호스트',
@@ -103,7 +104,7 @@ export const githubPermissionsKo = {
     excludes: '이 저장소는 설치에 들어 있지 않습니다. GitHub App 설치 설정에서 저장소를 더하세요.',
   },
   capabilities: {
-    read_repository: { name: '저장소 정보 읽기', lose: '이 저장소를 분석할 수 없습니다.', grant: '플랫폼 계정에 저장소 접근을 주세요(fine-grained 토큰은 저장소 선택과 Metadata).' },
+    read_repository: { name: '저장소 정보 읽기', lose: '이 저장소를 분석할 수 없습니다.', grant: '토큰 계정의 저장소 접근(fine-grained 토큰은 저장소 선택과 Metadata: Read).' },
     read_contents: { name: '코드 읽기', lose: '코드를 가져와 분석할 수 없습니다.', grant: 'classic 토큰의 repo scope, 또는 fine-grained 토큰의 Contents: Read.' },
     read_pull_requests: { name: 'pull request 읽기', lose: 'PR 분석을 요청할 수 없습니다.', grant: 'classic 토큰의 repo scope, 또는 fine-grained 토큰의 Pull requests: Read.' },
     write_pull_request_comments: { name: 'PR 결과 댓글 쓰기', lose: 'PR에 결과 댓글을 남길 수 없습니다.', grant: 'classic 토큰의 repo scope(공개 저장소는 public_repo), 또는 fine-grained 토큰의 Issues나 Pull requests: Read and write.' },
@@ -129,7 +130,7 @@ export const githubPermissionsKo = {
     token_refused: 'GitHub가 토큰을 거부했습니다.',
     installation_excludes_repository: 'GitHub App 설치에 이 저장소가 없습니다.',
     repository_not_given: '저장소를 적지 않아 확인하지 않았습니다.',
-    account_unknown: '플랫폼 계정을 알 수 없어 확인하지 않았습니다.',
+    account_unknown: '토큰의 계정을 알 수 없어 확인하지 않았습니다.',
     github_forbidden: 'GitHub가 요청을 거부했습니다(권한 없음).',
     github_not_found: '저장소가 없거나 이 계정이 볼 수 없습니다.',
     github_rate_limited: 'GitHub 요청 한도에 걸려 멈췄습니다. 잠시 뒤 다시 확인하세요.',
@@ -140,4 +141,17 @@ export const githubPermissionsKo = {
   grantHere: (text: string) => `주는 곳: ${text}`,
   notGranted: '확인되지 않아 가능으로 보지 않습니다.',
   ifMissing: (lose: string) => `권한이 없다면: ${lose}`,
+};
+
+// The same check on a project's settings tab: what the project's own credentials may do on its repository.
+export const projectGitHubPermissionsKo = {
+  title: 'GitHub 권한',
+  explain: '이 저장소에서 CODEYE의 기능을 쓸 수 있는지 GitHub에 물어봅니다.',
+  notGitHub: 'GitHub 저장소가 아니어서 해당하는 권한이 없습니다.',
+  listLabel: (target: string) => `${target}의 기능별 권한`,
+  // Whose credential does the work, named as the run screen names the source's (ko.runs.sourceCredentials).
+  usedBy: (credential: string) => `쓰는 인증정보: ${credential}`,
+  // Where that credential is changed, said once when something it does is not granted.
+  platformWhere: (account: string | null) => `플랫폼 토큰${account ? `(계정 ${account})` : ''}은 관리자가 관리 > Git 공급자에서 바꿉니다.`,
+  personalWhere: '개인 토큰은 프로젝트 소유자가 계정 화면의 Git 접근 토큰에서 바꿉니다.',
 };

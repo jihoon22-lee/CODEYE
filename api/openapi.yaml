@@ -1489,6 +1489,28 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AuditPage'}
         default: {$ref: '#/components/responses/Error'}
+  /api/v1/projects/{project_id}/github-permissions:
+    parameters:
+      - {name: project_id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: checkProjectGitHubPermissions
+      x-codeye-status: implemented
+      description: >-
+        이 프로젝트의 저장소에서 CODEYE가 하는 GitHub 일마다, 그 일에 쓰는 인증정보로 할 수 있는지 GitHub에 읽기 요청(GET)만 보내 확인한다
+        (docs/GITHUB.md#권한-확인). owner와 manager만 부른다. viewer·runner 403, 비구성원(관리자 포함) 404. 호스트와 저장소는 프로젝트에서
+        읽으며 query를 받지 않는다(있으면 400). GitHub 저장소가 아니거나 그 호스트의 GitHub API를 쓸 수 없으면 GitHub에 묻지 않고
+        unavailable_reason으로 답한다. 결과는 저장하지 않으며 같은 호스트·저장소·토큰은 30초 동안 같은 결과를 준다. 확인 전체는 20초로
+        제한하고 멈춘 뒤의 나머지는 not_checked다. 아무것도 바꾸지 않으므로 감사하지 않는다.
+      responses:
+        '200':
+          description: 기능마다의 상태와 그 일을 하는 인증정보
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectGitHubPermissions'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/admin/users:
     get:
       operationId: adminListUsers
@@ -3802,8 +3824,8 @@ components:
       enum: [read_repository, read_contents, read_pull_requests, write_pull_request_comments, write_issues, read_collaborator_permission]
     GitHubCapabilityState:
       description: >-
-        granted(GitHub가 읽기 요청을 받아 주었거나 classic 토큰의 scope가 그 일을 허용), missing(GitHub가 읽기를 거부했거나 scope·저장소
-        설정이 그 일을 막음), unknown(GitHub가 토큰의 그 권한을 알려 주지 않음. granted로 보이지 않는다), not_checked(확인이 그 전에 멈춤).
+        granted(GitHub가 읽기 요청을 받아 주었거나 classic 토큰의 scope가 그 일을 허용), missing(그 일에 쓸 토큰이 없거나 GitHub가 읽기를
+        거부했거나 scope·저장소 설정이 그 일을 막음), unknown(GitHub가 토큰의 그 권한을 알려 주지 않음. granted로 보이지 않는다), not_checked(확인이 그 전에 멈춤).
       enum: [granted, missing, unknown, not_checked]
     GitHubCapabilityReason:
       description: >-
@@ -3861,6 +3883,44 @@ components:
               name: {$ref: '#/components/schemas/GitHubCapabilityName'}
               state: {$ref: '#/components/schemas/GitHubCapabilityState'}
               reason: {$ref: '#/components/schemas/GitHubCapabilityReason'}
+    ProjectGitHubPermissions:
+      description: >-
+        한 프로젝트의 저장소에서 CODEYE의 GitHub 일마다 그 일을 하는 인증정보로 확인한 결과. 토큰과 그 일부, scope, 토큰 종류, 계정 이름은
+        없다.
+      type: object
+      additionalProperties: false
+      required: [host, repository, unavailable_reason, checked_at, capabilities]
+      properties:
+        host: {description: '프로젝트의 호스트. 로컬 프로젝트처럼 GitHub 저장소를 가리키지 않으면 null', type: [string, 'null']}
+        repository: {description: 'host와 함께 있거나 함께 null이다', type: [string, 'null'], pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9._-]{1,100}$'}
+        unavailable_reason:
+          description: >-
+            issue_not_github_repository(GitHub 저장소가 아니거나 그 호스트의 GitHub API를 쓸 수 없음. 발견의 이슈 단추와 같은 사유)면
+            capabilities가 비어 있고 checked_at이 null이다. 확인했으면 null.
+          enum: [issue_not_github_repository, null]
+        checked_at: {description: 'GitHub에 물은 시각. 두 인증정보로 물었으면 이른 쪽. 묻지 않았으면 null', type: [string, 'null'], format: date-time}
+        capabilities:
+          description: GitHubCapabilityName의 순서로 여섯 개, 또는 unavailable_reason이 있으면 빈 목록
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, state, reason, credential]
+            properties:
+              name: {$ref: '#/components/schemas/GitHubCapabilityName'}
+              state: {$ref: '#/components/schemas/GitHubCapabilityState'}
+              reason:
+                description: >-
+                  GitHubCapabilityReason, 또는 확인할 토큰을 쓸 수 없는 이유: git_personal_token_unavailable(소유자의 개인 토큰을 읽을 수
+                  없거나 거부됨), git_personal_token_owner_disabled(소유자 계정이 비활성), credential_file_unreadable(플랫폼 인증정보
+                  파일을 읽을 수 없음).
+                anyOf:
+                  - {$ref: '#/components/schemas/GitHubCapabilityReason'}
+                  - {enum: [git_personal_token_unavailable, git_personal_token_owner_disabled, credential_file_unreadable]}
+              credential:
+                description: '그 일을 하는 인증정보: platform(플랫폼 토큰), personal(프로젝트 소유자의 개인 토큰), none(저장된 토큰 없음)'
+                enum: [platform, personal, none]
     RuntimePaths:
       type: object
       additionalProperties: false

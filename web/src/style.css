@@ -405,6 +405,8 @@ ol.run-history-list { display: grid; gap: 0; border-top: 1px solid var(--border)
 .project-settings > section, .project-settings > form { border-top: 1px solid var(--border); padding-top: var(--s4); margin-top: var(--s4); }
 .project-settings > h2 + section, .project-settings > h2 + form { border-top: 0; padding-top: 0; }
 .project-settings .field input { max-width: 32rem; }
+.capability-list > li { padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+.capability-list p { margin: 0 0 var(--s1); overflow-wrap: anywhere; }
 .danger-zone { border: 1px solid var(--bad-line) !important; border-radius: var(--radius-sm); padding: var(--s4) !important; background: var(--bad-soft); }
 .danger-zone h3 { color: var(--bad); margin-top: 0; }
 /* --- run --- */
