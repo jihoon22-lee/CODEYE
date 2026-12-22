@@ -8,7 +8,7 @@ export const analysisStagesKo = {
     // Every profile a run or a schedule can have, by its API value.
     names: { 'deep-review': '기본 분석', 'with-tests': '테스트 포함 분석', stages: '단계별 분석' } as Record<string, string>,
     staged: '단계별 분석',
-    line: '열세 단계를 차례로 거치며 빌드하고, 테스트하고, 앱을 써 보고, 부하를 겁니다. 두세 시간 걸립니다.',
+    line: '열세 단계를 차례로 거치며 빌드하고, 테스트하고, 앱을 써 보고, 부하를 겁니다. 프로젝트 크기와 모델 속도에 따라 몇 시간 걸립니다.',
     pullRequest: 'pull request는 기본 분석으로 봅니다.',
     start: '단계별 분석 시작',
     startScoped: (n: number) => `선택한 경로 ${n}곳 단계별 분석 시작`,

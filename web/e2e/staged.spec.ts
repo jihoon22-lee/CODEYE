@@ -85,7 +85,7 @@ for (const width of [390, 1440]) {
       await page.getByRole('button', { name: '단계별 분석', exact: true }).press('Enter');
       const group = page.getByRole('group', { name: '단계별 분석' });
       await expect(group.getByRole('button', { name: '단계별 분석 시작' })).toBeFocused();
-      await expect(group).toContainText('두세 시간');
+      await expect(group).toContainText('몇 시간');
       await expect(group.locator('[data-staged-off="code"]')).toBeVisible();
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
