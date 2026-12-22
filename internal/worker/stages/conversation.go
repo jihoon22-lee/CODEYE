@@ -36,6 +36,10 @@ const (
 	// what it may read back of its own records beyond that.
 	servedBytes  = 20 << 20
 	recordsBytes = 4 << 20
+	// maxPictures is how many pictures one conversation is shown. Each of
+	// its requests holds every picture before it again, and a server that
+	// refuses one with too many refuses the rest of the conversation.
+	maxPictures = 8
 	// shortestMessage is the time a message needs to be worth sending.
 	shortestMessage = 30 * time.Second
 	// spaceMargin is how long a space outlives the conversation's limit: it
@@ -73,11 +77,13 @@ type talk struct {
 	limit    time.Duration
 	deadline time.Time
 	hold     time.Duration
-	// once: a conversation of the attempt waited for the provider in vain
-	// and none was answered yet, so this one does not wait again.
-	once   bool
-	taskID string
-	epoch  int64
+	// once: a conversation before this one waited for the provider in vain,
+	// so this one does not wait again until it is answered.
+	once bool
+	// pictures is how many pictures it is shown.
+	pictures int
+	taskID   string
+	epoch    int64
 }
 
 // talked is how a conversation went.
@@ -92,6 +98,8 @@ type talked struct {
 	// answered: the model answered at least once, however the conversation
 	// ended.
 	answered bool
+	// pictures is how many it was shown.
+	pictures int
 	// uncertain: a cleanup was not confirmed.
 	uncertain bool
 	// untested: the OpenCode that answered is a release CODEYE was not
@@ -113,7 +121,9 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	out.record = stagedoc.Conversation{Number: t.number, StartedAt: begun.UTC(), Share: shareIDs(t.share), Tools: map[string]stagedoc.Calls{}}
 	out.turn.Share = t.share
 	hand := t.book.Hand(t.share)
+	m := &meter{limit: servedBytes, pictures: t.pictures, now: time.Now}
 	finish := func(code string) {
+		out.pictures = m.seen()
 		out.record.EndedAt = time.Now().UTC()
 		out.turn.Records = hand.Count()
 		out.record.Records = out.turn.Records
@@ -127,7 +137,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		end = t.deadline
 	}
 
-	m := &meter{limit: servedBytes, deadline: end, now: time.Now}
+	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	m.over = func() bool { return pen.finished() != nil }
 	sets := []stagetools.Toolset{metered{Toolset: stagetools.NewReadSet(t.source), meter: m}}
@@ -240,18 +250,25 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 				out.stop = reply.Reason
 				break
 			}
-			if waited || t.once && !out.answered || time.Now().Add(t.hold+shortestMessage).After(t.deadline) || !wait(ctx, t.hold) {
-				out.failed = reply.Reason
+			hold := t.hold
+			if requestRefused(reply) {
+				// The server is there: it is asked once more, at once.
+				code, hold = ReasonRequestRefused, 0
+			}
+			if waited || t.once && !out.answered || time.Now().Add(hold+shortestMessage).After(t.deadline) || !wait(ctx, hold) {
+				out.failed = code
 				break
 			}
-			// The wait is the provider's, not the conversation's: it gets the
-			// time back, within the analysis's own limit.
 			waited = true
-			out.spent += t.hold
-			if end = end.Add(t.hold); t.deadline.Before(end) {
-				end = t.deadline
+			if hold > 0 {
+				// The wait is the provider's, not the conversation's: it gets
+				// the time back, within the analysis's own limit.
+				out.spent += hold
+				if end = end.Add(hold); t.deadline.Before(end) {
+					end = t.deadline
+				}
+				m.extend(end)
 			}
-			m.extend(end)
 			if hand.Count() > 0 || out.record.Steps > 0 {
 				text = goOnText
 			}

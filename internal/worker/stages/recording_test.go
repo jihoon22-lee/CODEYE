@@ -203,7 +203,7 @@ func (s *plainSet) Call(context.Context, string, json.RawMessage) stagetools.Res
 func TestToolsStopAtTheConversationsLimits(t *testing.T) {
 	now := time.Unix(1000, 0)
 	over := false
-	m := &meter{limit: 100, deadline: now.Add(30 * time.Minute), over: func() bool { return over }, now: func() time.Time { return now }}
+	m := &meter{limit: 100, pictures: 8, deadline: now.Add(30 * time.Minute), over: func() bool { return over }, now: func() time.Time { return now }}
 	reading := &plainSet{text: strings.Repeat("x", 60)}
 	read, write := metered{Toolset: reading, meter: m}, metered{Toolset: &plainSet{text: "ok"}, meter: m, recording: true}
 	if r := read.Call(t.Context(), "read_file", nil); r.IsError || r.Text != reading.text {

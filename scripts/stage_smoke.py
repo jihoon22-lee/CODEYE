@@ -1,4 +1,4 @@
-"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739).
+"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1829).
 
 scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
 `stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
@@ -13,6 +13,8 @@ upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 �
 4. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
 5. 저장된 점검 목록으로 두 번 더 분석한다(TC-1739, `check_saved_list`). 같은 소스는 목록을 만들려고 모델을 부르지
    않고, 바뀐 소스는 새 항목만 더한다. 사람이 고치고 뺀 것은 그대로고, 화면 밖 문제의 남음과 고쳐짐을 센다.
+6. 앱 단계는 화면을 아홉 번 저장한다(TC-1829). 가짜 모델 서버가 요청 하나에 그림을 여덟 개까지 받으면 대화 하나로 끝나고,
+   두 개까지만 받으면 끊긴 대화가 남긴 것을 그림 없는 새 대화가 끝낸다. 두 번 다 화면은 모두 저장된다.
 
 격리 공간을 만들 수 없는 컴퓨터에서는 명령이 꼭 필요한 네 단계가 `not_done`과 할 일로 끝나는 것까지 확인하고,
 마지막 줄에 명령을 실행하지 않았다고 적는다. 실제 OpenCode 2.x가 없으면 SKIP 줄을 찍고 건너뛴다(통과로 세지
@@ -59,6 +61,22 @@ def stage_records(state, report):
     return records, stored
 
 
+def went_on(record):
+    """The conversations of a stage but the ones the model's server refused: another one went on with those."""
+    return [t for t in record["conversations"] if t.get("ended") != "model_request_refused"]
+
+
+def check_pictures(records, conversations):
+    """TC-1829: the app stage saved every screen, in so many conversations."""
+    app = records["app"]
+    screens = [c["screen"]["name"] for c in app["commands"] if c["screen"]]
+    if not screens:
+        return False  # no browser here
+    assert len(app["conversations"]) == conversations and len(went_on(app)) == 1, app["conversations"]
+    assert "notes-page" in screens and len(set(screens)) == len(screens) >= mock.PICTURES, screens
+    return True
+
+
 def check_records(root, records, stored, as_saved=False):
     """Whether commands could run here. as_saved: the checklist stage took the saved list as it is, without the model."""
     from jsonschema import Draft202012Validator
@@ -80,7 +98,7 @@ def check_records(root, records, stored, as_saved=False):
         assert not record.get("condition") and record["conversations"], (name, record.get("condition"))
         if ran:
             assert result["status"] == ("partial" if name in PARTIAL else "done"), (name, result["status"], result.get("reason"), record["changes"])
-        for talk in record["conversations"]:
+        for talk in went_on(record):
             assert talk["finish"] and not talk.get("ended"), (name, talk)
             if ran and any(e.get("result") == "not_tried" for l in result.values() if isinstance(l, list) for e in l):
                 assert talk["tools"]["finish"]["refused"] == 1, (name, talk["tools"])
@@ -138,14 +156,14 @@ def check_progress(session, project_id, run_id, view, records):
             if line.startswith(b"data: "):
                 rows.append(json.loads(line[len(b"data: "):]))
     told = [(r["number"], r["total"]) for r in rows if r.get("type") == "task.progress"]
-    several = [len(r["conversations"]) for r in sorted(records.values(), key=lambda r: r["order"]) if len(r["conversations"]) > 1]
+    several = [len(went_on(r)) for r in sorted(records.values(), key=lambda r: r["order"]) if len(went_on(r)) > 1]
     assert [n for n, _ in told] == [i + 1 for total in several for i in range(total)], (told, several)
     row = session.request("GET", f"projects/{project_id}/runs")["items"][0]
     assert row["id"] == run_id and row["profile"] == "stages", row
     return len(told)
 
 
-def check_saved_list(root, session, state, project, first, source, ran):
+def check_saved_list(root, session, state, project, first, source, ran, most_pictures):
     """TC-1739: the list the first run saved, a person's change to it, a run of the same source and one of a changed source."""
     where = f"projects/{project}/checklist"
     ids = lambda items: sorted(x["id"] for x in items)
@@ -177,7 +195,10 @@ def check_saved_list(root, session, state, project, first, source, ran):
     assert session.request("PUT", where, edit)["revision"] == 2
 
     # The same source: the checklist stage asks the model nothing and hands the person's list on.
+    # The model's server takes fewer pictures by now.
+    most_pictures.write_text("2")
     second, before, records = analyse(as_saved=True)
+    pictured = ran and check_pictures(records, 2)
     left = [i for i in everything if i != "count-command"]
     assert records["checklist"]["saved"] == {"revision": 2, "items": [x["id"] for x in kept]}, records["checklist"]["saved"]
     listed = {x["id"]: x for x in records["checklist"]["result"]["items"]}
@@ -197,7 +218,7 @@ def check_saved_list(root, session, state, project, first, source, ran):
     assert now["notes-page"]["how_to_check"] == page["how_to_check"] and now["notes-page"]["name"] == page["name"], now["notes-page"]
     assert [(x["id"], x["removed_by"]) for x in saved["removed"]] == [("count-command", "user")], saved["removed"]
     if not ran:
-        return ". 명령을 실행하지 않아 화면 밖 문제는 견주지 않음"
+        return ". 명령을 실행하지 않아 화면 밖 문제는 견주지 않음", pictured
 
     # A problem seen only by using the app keeps its identity through the saved item: the one that is
     # still there persists, the one that is gone was looked at again and is fixed.
@@ -206,7 +227,7 @@ def check_saved_list(root, session, state, project, first, source, ran):
     states = {names[side["finding_id"]]: e["state"] for e in comparison["entries"] for side in e["current"] + e["baseline"] if side["finding_id"] in names}
     assert comparison["comparable"], comparison["not_comparable_reason"]
     assert states["load-notes-lost-on-restart"] == "persisting" and states["app-notes-page-no-form"] == "resolved_observed", states
-    return ""
+    return "", pictured
 
 
 def run(base, root, env, probe_env):
@@ -236,7 +257,9 @@ def run(base, root, env, probe_env):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
     before = tree(source)
-    fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal")
+    most_pictures = directory / "most-pictures"
+    most_pictures.write_text("8")
+    fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal", "--max-pictures-file", most_pictures)
     config = directory / "config.json"
     config.write_text(json.dumps({
         "schema_version": "0.1", "state_dir": str(state), "listen": f"127.0.0.1:{port}", "database": {"mode": "external"},
@@ -261,6 +284,7 @@ def run(base, root, env, probe_env):
         report = session.request("GET", f"runs/{run_id}/report?revision={view['report']['revision']}")
         records, stored = stage_records(state, report)
         ran = check_records(root, records, stored)
+        pictured = ran and check_pictures(records, 1)
         files = check_analysis(session, run_id, source / "notes", records)
         told = check_progress(session, project["id"], run_id, view, records)
         assert report["repository_settings"].get("excluded_modules") == [{"ecosystem": "python", "path": "old"}], report["repository_settings"]
@@ -270,12 +294,13 @@ def run(base, root, env, probe_env):
                 assert KEY.encode() not in path.read_bytes(), f"키가 상태 파일에 있음: {path.relative_to(state)}"
         commands = sum(len(r["commands"]) for r in records.values())
         screens = sum(1 for r in records.values() for c in r["commands"] if c["screen"])
-        again = check_saved_list(root, session, state, project["id"], run_id, source / "notes", ran)
+        again, refused = check_saved_list(root, session, state, project["id"], run_id, source / "notes", ran, most_pictures)
         print("  단계: " + ", ".join(f"{name} {records[name]['result']['status']}" for name in (f.__name__ for f in mock.STAGES)))
         print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, 보고서로 읽은 파일 {files}개, 진행으로 받은 대화 번호 {told}개, {took:.0f}초")
         cli("stop", "--config", config)
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
         print("PASS: 저장된 점검 목록으로 두 번 더 분석(TC-1739)" + again)
+        print("PASS: 그림을 여덟 개, 두 개까지 받는 모델 서버(TC-1829)" if pictured and refused else "SKIP: 그림을 적게 받는 모델 서버(TC-1829): 격리 공간이나 브라우저가 없습니다")
         return True
     finally:
         if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():

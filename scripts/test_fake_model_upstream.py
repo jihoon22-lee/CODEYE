@@ -78,6 +78,22 @@ class AnswerTest(unittest.TestCase):
             self.assertEqual((code, body["error"]["type"]), (status, openai_type))
 
 
+    def test_requests_with_too_many_pictures(self):
+        """TC-1829: the number may change while the server runs."""
+        tmp = tempfile.TemporaryDirectory(prefix="fake-pictures-")
+        self.addCleanup(tmp.cleanup)
+        most = Path(tmp.name) / "most"
+        fake = f.FakeUpstream(max_pictures_file=most)
+        parts = {"responses": {"type": "input_image", "image_url": "data:x"}, "messages": {"type": "image", "source": {"type": "base64"}},
+                 "chat": {"type": "image_url", "image_url": {"url": "data:x"}}}
+        for api, part in parts.items():
+            body = request(api, SUM)
+            body["input" if api == "responses" else "messages"][0]["content"] += [part, part]
+            for number, status in (("2", 200), ("1", 400)):
+                most.write_text(number)
+                self.assertEqual(fake.respond(body, api)[0], status, (api, number))
+
+
 class ServerTest(unittest.TestCase):
     def serve(self, dump=None) -> int:
         server = f.make_server(f.FakeUpstream("normal", dump))
