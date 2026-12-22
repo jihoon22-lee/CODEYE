@@ -148,7 +148,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		}
 		gap("판단하지 않은 도구 결과", left)
 	case "structure":
-		empty("modules")
+		empty("modules", "comparisons")
 	case "checklist":
 		empty("items")
 	case "test":
@@ -182,7 +182,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		gap("써 보지 않은 점검 항목", without(usable, fieldSet(lists[listChecks], "checklist_id")))
 		gap("해 보지 못한 것", notTried(lists[listChecks]))
 	case "load":
-		empty("measurements", "restart_checks")
+		empty("concurrent_checks", "measurements", "restart_checks")
 		steps := map[string]int{}
 		var targets, left []string
 		for _, e := range lists["measurements"] {
@@ -198,7 +198,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 			}
 		}
 		gap("한 단만 잰 대상", left)
-		gap("해 보지 못한 것", notTried(lists["restart_checks"]))
+		gap("해 보지 못한 것", notTried(slices.Concat(lists["concurrent_checks"], lists["restart_checks"])))
 	case "recheck":
 		problems := p.toRecheck(before)
 		if share != nil {

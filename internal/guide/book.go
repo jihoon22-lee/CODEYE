@@ -13,7 +13,7 @@ import (
 const (
 	// maxEntryBytes bounds one entry: a record is a few sentences.
 	maxEntryBytes = 16 << 10
-	// maxListEntries bounds a list of a stage.
+	// maxListEntries bounds a list of a stage the form sets no bound for.
 	maxListEntries = 1000
 )
 
@@ -292,8 +292,8 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if at >= 0 && b.lists[list][at].hand != h.n && !b.preset[list][key] {
 		return Outcome{}, []Fault{{keys[0], "다른 대화가 이미 쓴 이름이다. 같은 문제면 그 id를 problem_ids에 적고, 다른 것이면 새 이름으로 기록한다"}}, nil
 	}
-	if at < 0 && len(b.lists[list]) >= maxListEntries {
-		return Outcome{}, []Fault{{"list", fmt.Sprintf("이 목록은 %d개까지다. 비슷한 것을 하나로 묶는다", maxListEntries)}}, nil
+	if most := b.pack.form.mostOf(b.stage.ID, list); at < 0 && len(b.lists[list]) >= most {
+		return Outcome{}, []Fault{{"list", fmt.Sprintf("이 목록은 %d개까지다. 같은 대상의 기록에 합쳐 그 id로 다시 기록한다", most)}}, nil
 	}
 	if faults = b.barred(list, entry.Str("id"), at >= 0); len(faults) > 0 {
 		return Outcome{}, faults, nil

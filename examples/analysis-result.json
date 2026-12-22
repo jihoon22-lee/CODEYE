@@ -137,7 +137,9 @@
       "unblock": "이 단계의 시간 한도를 늘려 다시 분석한다",
       "modules": [],
       "flows": [],
-      "risks": []
+      "comparisons": [],
+      "risks": [],
+      "problems": []
     },
     "checklist": {
       "status": "done",
@@ -196,16 +198,19 @@
     },
     "test": {
       "status": "partial",
-      "reason": "시간이 모자라 CSV 넣기의 테스트를 쓰지 못했다",
+      "reason": "시간이 모자라 CSV 넣기와, 일반 회원이 책을 지우는 경우의 테스트를 쓰지 못했다",
       "unblock": "이 단계의 시간 한도를 늘려 다시 분석한다",
-      "suites": [{"command_id": "C7", "name": "pytest 전체", "result": "pass", "passed": 14, "failed": 0, "skipped": 1}],
+      "suites": [
+        {"command_id": "C7", "name": "pytest 전체", "result": "pass", "passed": 14, "failed": 0, "skipped": 1},
+        {"command_id": "C34", "name": "pytest 파일 순서를 거꾸로", "result": "pass", "passed": 14, "failed": 0, "skipped": 1}
+      ],
       "checks": [
         {
           "checklist_id": "login",
           "result": "pass",
           "origin": "existing",
           "test_path": "tests/test_auth.py",
-          "evidence": ["C7"],
+          "evidence": ["C31"],
           "note": "맞는 비밀번호와 틀린 비밀번호"
         },
         {
@@ -213,7 +218,7 @@
           "result": "pass",
           "origin": "existing",
           "test_path": "tests/test_books.py",
-          "evidence": ["C7"],
+          "evidence": ["C32"],
           "note": "정렬과 빈 목록"
         },
         {
@@ -239,7 +244,7 @@
           "result": "pass",
           "origin": "existing",
           "test_path": "tests/test_books.py",
-          "evidence": ["C7"],
+          "evidence": ["C33"],
           "note": "관리자가 지우는 경우만 있다"
         },
         {"checklist_id": "import-books", "result": "no_test", "note": "있던 테스트가 없고, 시간이 모자라 새로 쓰지 못했다"},
@@ -717,6 +722,27 @@
     },
     "load": {
       "status": "done",
+      "concurrent_checks": [
+        {
+          "id": "different-books-together",
+          "checklist_id": "create-loan",
+          "result": "correct",
+          "action": "회원 스무 명이 서로 다른 책을 함께 빌림",
+          "expected": "201이 20개, 회원마다 자기 대여 한 건",
+          "actual": "201이 20개였고 회원마다 자기가 빌린 책이 보였다",
+          "evidence": ["C36", "C37"]
+        },
+        {
+          "id": "same-book-together",
+          "checklist_id": "create-loan",
+          "result": "broken",
+          "action": "회원 스무 명이 같은 책을 함께 빌림",
+          "expected": "201이 하나, 나머지는 409",
+          "actual": "201이 셋이었고 같은 책의 대여가 세 건 남았다",
+          "evidence": ["C38", "C39"],
+          "problem_ids": ["review-create-loan-double-lend"]
+        }
+      ],
       "measurements": [
         {
           "command_id": "C40",
@@ -847,8 +873,9 @@
         },
         {
           "problem_id": "review-create-loan-double-lend",
-          "verdict": "confirmed_by_code",
-          "reason": "빌릴 수 있는지 읽는 곳과 저장하는 곳이 다른 트랜잭션이고 DB에도 막는 제약이 없다",
+          "verdict": "reproduced",
+          "reason": "새 책 하나를 스무 명이 함께 빌리니 201이 둘 나왔다. 읽는 곳과 저장하는 곳이 다른 트랜잭션이고 DB에도 막는 제약이 없다",
+          "evidence": ["C54"],
           "locations": ["app/loans.py:31-46", "app/db.py:30"],
           "broken_promise": "회원이 책을 빌리고 돌려준다(README.md:20)",
           "user_harm": "빌렸다고 안내받은 회원이 책을 받지 못한다"

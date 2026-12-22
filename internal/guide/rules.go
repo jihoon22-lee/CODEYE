@@ -193,6 +193,14 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 		// ends with 0, whatever the rest of the suite does.
 		if e.Str("result") == "pass" && !slices.ContainsFunc(e.Strs("evidence"), func(id string) bool { c, _ := b.command(id); return c.passed() }) {
 			add("evidence", "통과로 끝난 명령이 없다. 그 테스트만 따로 돌려 종료 코드 0으로 끝난 번호를 적거나 result를 고친다")
+		} else if b.wholeOnly(e, "") {
+			add("evidence", "테스트 전체를 돌린 번호뿐이다. 이 항목의 테스트만 따로 돌린 번호를 적는다")
+		}
+	case "test.suites":
+		for _, k := range b.lists[listChecks] {
+			if b.wholeOnly(k.entry, e.Str("command_id")) {
+				add("command_id", "%s은 점검 항목 %s의 근거로 적은 번호다. 테스트 전체를 돌린 번호만 여기에 적는다", e.Str("command_id"), k.entry.Str("checklist_id"))
+			}
 		}
 	}
 	if id := e.Str("command_id"); id != "" {
@@ -206,6 +214,17 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 		out = append(out, b.figures(c, e)...)
 	}
 	return out
+}
+
+// wholeOnly reports a tried check whose evidence is nothing but runs of the
+// whole suite, those recorded and more: such a run says little of one item.
+func (b *Book) wholeOnly(check Entry, more string) bool {
+	if r := check.Str("result"); r != "pass" && r != "fail" {
+		return false
+	}
+	return !slices.ContainsFunc(check.Strs("evidence"), func(id string) bool {
+		return id != more && !slices.ContainsFunc(b.lists["suites"], func(k kept) bool { return k.entry.Str("command_id") == id })
+	})
 }
 
 func (c Command) how() string {

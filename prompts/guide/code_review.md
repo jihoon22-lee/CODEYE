@@ -56,22 +56,22 @@
    명령을 쓸 수 있고 짧은 코드나 요청 하나로 알 수 있으면 실행해 보고 번호를 `evidence`에 적는다.
 6. 기록한다. 항목마다 `errors`와 `security`를 하나씩, 모두 두 개를 적는다. 찾지 못했으면 `clear`로 적고 `note`에 따라가 본 경우를 쓴다.
 
-위험한 곳에 중복이나 지나친 복잡함이 있고 그 때문에 틀리기 쉬운 까닭을 말할 수 있으면 `improvement`로 적는다.
+지금은 맞지만 곧 틀릴 까닭을 말할 수 있는 코드는 `improvement`로 적는다. 묶음마다 가장 중요한 둘까지다. 예: 제한 시간 없는 외부 호출, 까닭을 남기지 않고 삼키는 오류, 닫지 않는 파일. 중복과 복잡한 함수는 구조 분석의 문제에 없을 때만 적는다.
 
 ## 기록
 
 ```json
 {"list": "problems", "entry": {
-  "id": "review-cancel-order-other-member", "result_item": "vulnerability", "severity": "high",
-  "title": "다른 사람의 주문을 취소할 수 있다", "condition": "로그인한 회원이 남의 주문 번호로 취소를 요청할 때",
-  "impact": "내 주문이 모르는 사이에 취소된다", "locations": ["internal/http/orders.go:58", "internal/order/service.go:90"],
-  "fix": "주문의 회원과 로그인한 회원이 같은지 확인한다", "checklist_id": "cancel-order"}}
+  "id": "review-login-outside-redirect", "result_item": "vulnerability", "severity": "high",
+  "title": "로그인한 뒤 다른 사이트로 보낸다", "condition": "로그인 주소의 next에 바깥 주소가 있을 때",
+  "impact": "가짜 로그인 화면에 비밀번호를 넣는다", "locations": ["internal/http/login.go:58"],
+  "fix": "/로 시작하는 자기 사이트의 경로만 받는다", "checklist_id": "log-in"}}
 ```
 
 ```json
 {"list": "checks", "entry": {
-  "checklist_id": "cancel-order", "focus": "security", "result": "problem", "files": ["internal/http/orders.go", "internal/order/service.go"],
-  "problem_ids": ["review-cancel-order-other-member"], "note": "로그인은 확인하지만 주문의 주인은 확인하지 않는다. 부르는 곳은 한 곳이다"}}
+  "checklist_id": "log-in", "focus": "security", "result": "problem", "files": ["internal/http/login.go", "internal/account/service.go"],
+  "problem_ids": ["review-login-outside-redirect"], "note": "next 값을 확인하지 않고 그대로 보낸다. 부르는 곳은 한 곳이다"}}
 ```
 
 ## 끝내기

@@ -17,6 +17,9 @@ const (
 	// minFactBytes is what the tool results keep before the earlier stages'
 	// lists are shortened.
 	minFactBytes = 16 << 10
+	// maxEarlierBytes bounds what a conversation is told of the ones before
+	// it in the same stage.
+	maxEarlierBytes = 48 << 10
 )
 
 // promptInput is what one conversation is told.
@@ -26,8 +29,8 @@ type promptInput struct {
 	before *guide.Result
 	facts  facts
 	share  guide.Share
-	// found are the problems the stage's earlier conversations recorded.
-	found []guide.Entry
+	// earlier are the lists the stage's earlier conversations recorded.
+	earlier map[string][]guide.Entry
 	// tools are the names the model sees, and lacking is what it cannot do
 	// here with the reason.
 	tools   []string
@@ -56,8 +59,8 @@ func prompt(in promptInput) (string, error) {
 		tail = append(tail, "# 작업 사본\n앞 단계의 명령이 바꾼 원래 파일을 되돌려 놓았다. 다시 필요하면 다시 만든다: "+in.mask(strings.Join(in.restored[:min(len(in.restored), 40)], ", ")))
 	}
 	var end []string
-	if len(in.found) > 0 {
-		end = append(end, "# 이 단계의 앞 대화가 찾은 문제\n원인이 같으면 새로 적지 않고 그 id를 problem_ids에 적는다.\n"+entriesText(in.found))
+	if said := earlierText(in.earlier, maxEarlierBytes); said != "" {
+		end = append(end, "# 이 단계의 앞 대화가 남긴 기록\n여기에 있는 일은 되풀이하지 않는다. 원인이 같은 문제는 새로 적지 않고 그 id를 problem_ids에 적는다.\n"+said)
 	}
 	if in.share != nil {
 		var ids, lists []string
@@ -112,6 +115,47 @@ func entriesText(l []guide.Entry) string {
 	e.SetEscapeHTML(false)
 	_ = e.Encode(l)
 	return strings.TrimSpace(b.String())
+}
+
+// earlierText is what the earlier conversations of a stage recorded, in at
+// most room bytes. The oldest entries of the longest list go first, and that
+// is said; problems stay whole, because a later conversation names them.
+func earlierText(lists map[string][]guide.Entry, room int) string {
+	var names []string
+	text, left := map[string]string{}, map[string][]guide.Entry{}
+	total := 0
+	for name, l := range lists {
+		if len(l) > 0 {
+			names = append(names, name)
+			left[name], text[name] = l, entriesText(l)
+			total += len(text[name])
+		}
+	}
+	slices.Sort(names)
+	for total > room {
+		big := ""
+		for _, name := range names {
+			if name != listProblems && len(left[name]) > 0 && (big == "" || len(text[name]) > len(text[big])) {
+				big = name
+			}
+		}
+		if big == "" {
+			break
+		}
+		total -= len(text[big])
+		left[big] = left[big][max(len(left[big])/8, 1):]
+		text[big] = entriesText(left[big])
+		total += len(text[big])
+	}
+	var out []string
+	for _, name := range names {
+		line := "`" + name + "`: " + text[name]
+		if n := len(lists[name]); len(left[name]) < n {
+			line += fmt.Sprintf(" (길이 때문에 %d개 가운데 뒤 %d개만 싣는다)", n, len(left[name]))
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
 }
 
 // factsText writes the tool results in at most room bytes: the section with

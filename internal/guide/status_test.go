@@ -118,12 +118,15 @@ func TestSharesFollowTheGuide(t *testing.T) {
 	if got, _, _ := sizes("code_review", ""); !slices.Equal(got, []int{6, 1}) {
 		t.Errorf("code review in batches of %v", got)
 	}
-	if _, _, once := sizes("test", ""); !once {
-		t.Error("the test stage is one conversation")
+	if _, _, once := sizes("app", ""); !once {
+		t.Error("the app stage is one conversation")
+	}
+	if got, _, once := sizes("test", ""); once || !slices.Equal(got, []int{6, 1}) {
+		t.Errorf("tests in batches of %v", got)
 	}
 	// The same stage, handed out in batches by the guide.
-	if got, _, once := sizes("test", PerChecklistBatch, "checklist.items"); once || !slices.Equal(got, []int{6, 1}) {
-		t.Errorf("tests in batches of %v", got)
+	if got, _, once := sizes("app", PerChecklistBatch, "checklist.items"); once || !slices.Equal(got, []int{6, 1}) {
+		t.Errorf("the app in batches of %v", got)
 	}
 	got, over, _ := sizes("recheck", "")
 	if !slices.Equal(got, []int{1, 1, 1}) || over != len(p.toRecheck(r))-3 {

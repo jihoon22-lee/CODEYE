@@ -432,8 +432,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			},
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{pack: a.guide, stage: st, before: a.before, facts: f, share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
-				if i > 0 {
-					in.found = book.Lists()[listProblems]
+				if i > 0 && st.Per != guide.PerProblem {
+					// Problems are argued again independently of each other.
+					in.earlier = book.Lists()
 				}
 				if lacking != "" {
 					in.lacking = "\n명령 도구가 없다: " + conditionOf(lacking).Reason

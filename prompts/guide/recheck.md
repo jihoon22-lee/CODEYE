@@ -20,6 +20,7 @@
    | 일부러 그렇게 만든 것이 아닌가 | 약속, 테스트의 기대값. 주석만으로는 정하지 않는다 |
    | 구현이 없다는 문제라면 정말 없는가 | 앞 단계와 다른 말로 다시 검색, 시작점의 등록 목록 |
    | 앞 단계의 실수가 아닌가 | 테스트의 기대값, 요청의 모양, 이 컴퓨터에 없는 서비스 |
+   | 두 곳이 어긋난다는 문제라면 정말 같은 규칙인가 | 적힌 곳을 모두 열고, 같은 입력을 양쪽에 넣어 본다 |
    | 바깥 사실에 기대고 있지 않은가 | 라이브러리나 언어의 동작은 설치된 코드나 짧은 실행으로 확인한다 |
 
 3. 틀렸다는 증거가 없고 명령을 쓸 수 있으면 재현한다. 위에서부터 되는 것을 쓴다.
@@ -54,13 +55,13 @@
 
 ```json
 {"list": "verdicts", "entry": {
-  "problem_id": "review-cancel-order-other-member", "verdict": "reproduced",
-  "reason": "회원 둘을 새로 만들고 둘째 회원으로 첫째 회원의 주문을 취소하니 200이 오고 상태가 취소로 바뀌었다",
-  "evidence": ["C61", "C62"], "locations": ["internal/order/service.go:90"],
-  "broken_promise": "주문한 사람만 취소할 수 있다(README.md:36)", "user_harm": "모르는 사람이 내 주문을 취소한다"}}
+  "problem_id": "review-login-outside-redirect", "verdict": "reproduced",
+  "reason": "next에 https://example.org를 넣고 로그인하니 302와 함께 그 주소가 왔다",
+  "evidence": ["C61", "C62"], "locations": ["internal/http/login.go:58"],
+  "broken_promise": "로그인하면 보던 화면으로 돌아간다(README.md:36)", "user_harm": "가짜 로그인 화면에 비밀번호를 넣는다"}}
 ```
 
-틀림은 이렇게 적는다. `"verdict": "wrong", "reason": "라우터가 앞에서 주인을 확인하고 403으로 끝낸다", "locations": ["internal/http/routes.go:44"]`
+틀림은 이렇게 적는다. `"verdict": "wrong", "reason": "라우터가 앞에서 next가 자기 사이트의 경로인지 확인하고 400으로 끝낸다", "locations": ["internal/http/routes.go:44"]`
 
 ## 끝내기
 
