@@ -60,6 +60,17 @@ def check_stage_enums(api: dict, order: list[str], stored: list[str], states: li
     ensure(api["StageDetail"]["enum"] == ["recorded", "not_recorded"], "Stage detail enum mismatch")
 
 
+def check_stage_records(api: dict) -> None:
+    """The states a stage's record can end in are the ones of the result
+    schema of the analysis guide, in OpenAPI and in what a node may send."""
+    schema = json_file(ROOT / "schemas/analysis-result.schema.json")
+    states = [stage["properties"]["status"]["enum"] for stage in schema["properties"]["stages"]["properties"].values()]
+    go = (ROOT / "internal/nodeproto/nodeproto.go").read_text(encoding="utf-8")
+    sent = re.search(r"func ValidRecordStatus\(s string\) bool \{\n\tswitch s \{\n\tcase ([^:]*):", go)
+    ensure(sent is not None and len({tuple(s) for s in states}) == 1, "Stage record states not found")
+    ensure(states[0] == api["StageRecordStatus"]["enum"] == re.findall(r'"([a-z_]+)"', sent.group(1)), "Stage record state mismatch: result schema/OpenAPI/nodeproto")
+
+
 def check_stages(detail, stages: list, order: list[str]) -> None:
     """Cross-field rules of a stage list (project activity or run progress)."""
     if detail != "recorded":
@@ -92,6 +103,11 @@ def check_stages(detail, stages: list, order: list[str]) -> None:
             ensure(s["finished_at"] is None, "Open stage has an end time")
         if s["state"] == "succeeded":
             ensure(not s["counts"] and (planned is None or s["succeeded"] == planned), "Succeeded stage with failures")
+        # What a stage's record says belongs to its end, the conversation it
+        # holds to its running; only a run analysed stage by stage has either.
+        record, talk = s["record_status"], s["conversation"]
+        ensure(record is None or (staged and s["finished_at"] is not None), "A record's status on a stage that has not ended")
+        ensure(talk is None or (staged and s["state"] == "running" and talk["number"] <= talk["total"]), "A conversation of a stage that is not running")
 
 
 def check_activity(doc: dict, order: list[str]) -> None:
@@ -152,6 +168,9 @@ def check_schedule_contracts() -> None:
     listing = json_file(ROOT / "examples/schedules.json")
     run = json_file(ROOT / "examples/run-progress.json")
     skipped_run = json_file(ROOT / "examples/run-skipped.json")
+    staged_run = json_file(ROOT / "examples/run-stages.json")
+    order = stage_vocabulary()[0]
+    check_stage_records(api)
 
     def check_schedules(doc: dict) -> None:
         ensure(set(doc) == {"items", "can_manage"} and isinstance(doc["can_manage"], bool), "Schedule list shape")
@@ -185,6 +204,7 @@ def check_schedule_contracts() -> None:
         if both:
             ensure(doc["duration_seconds"] == int((instant(doc["finished_at"]) - instant(doc["started_at"])).total_seconds()), "duration_seconds is not finished_at - started_at")
         p = doc["progress"]
+        check_stages(p["detail"], p["stages"], order)
         derived = (p["estimated_percent"], p["planned_weight"], p["finished_weight"], p["weight_basis"])
         if p["plan_revision"] is None:
             ensure(derived == (None, None, None, None) and p["plan_changes"] == [], "Plan fields before the plan is fixed")
@@ -233,6 +253,12 @@ def check_schedule_contracts() -> None:
     check_schedules(listing)
     check_progress(run)
     check_stream(stream)
+    # A run analysed stage by stage: what the records of the ended stages say
+    # and the conversation the running one holds.
+    check_progress(staged_run)
+    shown = {s["key"]: s for s in staged_run["progress"]["stages"]}
+    ensure({s["record_status"] for s in shown.values()} >= {"done", "partial", "not_done"} and shown["code_review"]["conversation"] is not None,
+           "The staged run example needs ended records and a conversation")
     trigger = run["trigger"]
     linked = [i for i in listing["items"] if i["id"] == trigger.get("schedule_id")]
     ensure(trigger["kind"] == "schedule" and len(linked) == 1 and linked[0]["last_occurrence"]["run_id"] == run["id"]
@@ -277,6 +303,18 @@ def check_schedule_contracts() -> None:
     bad = copy.deepcopy(run)
     bad["progress"]["plan_changes"][0]["reason"] = "heartbeat"
     reject("plan change from a heartbeat", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["stages"][8]["record_status"] = "done"
+    reject("record status of a running stage", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["stages"][7]["record_status"] = "succeeded"
+    reject("task state as a record status", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["stages"][8]["conversation"]["number"] = 9
+    reject("conversation past the last", check_progress, bad)
+    bad = copy.deepcopy(run)
+    bad["progress"]["stages"][1]["record_status"] = "done"
+    reject("record status outside a staged run", check_progress, bad)
     bad = copy.deepcopy(listing)
     bad["items"][0]["misfire"] = "catch_up"
     reject("unbounded catch-up policy", check_schedules, bad)
@@ -286,7 +324,7 @@ def check_schedule_contracts() -> None:
     reject("gap in event ids", check_stream, stream.replace("id: 22\n", "id: 23\n").replace('"sequence":22,', '"sequence":23,'))
     reject("node identity in event row", check_stream, stream.replace('"status":"failed",', '"status":"failed","node_id":"n1",'))
     reject("control message with id", check_stream, stream.replace("event: heartbeat\n", "id: 23\nevent: heartbeat\n"))
-    print(f"PASS: schedule/progress/stream contracts (3 examples; overlap/misfire/occurrence/reason/stream/weight enums and bounds; {negatives} negative cases)")
+    print(f"PASS: schedule/progress/stream contracts (4 examples; overlap/misfire/occurrence/reason/stream/weight enums and bounds; {negatives} negative cases)")
 
 
 def check_comparison_contracts(published: dict) -> None:

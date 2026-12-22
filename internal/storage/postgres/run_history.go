@@ -16,6 +16,9 @@ import (
 type RunHistoryItem struct {
 	ID     string
 	Status domain.RunStatus
+	// Profile is the kind of analysis the run's request asked for; nil when the
+	// stored request names none.
+	Profile *string
 	// Origin is the schedule occurrence or webhook; nil for a manual request.
 	Origin *RunOrigin
 	// PullRequest is the pinned pull request's number (0 for other runs).
@@ -56,7 +59,7 @@ const terminalRuns = `('completed','partial','failed','cancelled','skipped')`
 
 // runHistorySQL reads one page of a project's runs with one statement; each
 // lateral is an indexed per-run lookup.
-const runHistorySQL = `SELECT r.id::text,r.status,r.created_at,r.schedule_id::text,r.scheduled_for,
+const runHistorySQL = `SELECT r.id::text,r.status,r.request->>'profile',r.created_at,r.schedule_id::text,r.scheduled_for,
 	EXISTS(SELECT 1 FROM github_webhook_deliveries w WHERE w.run_id=r.id),
 	COALESCE((r.pull_request->>'number')::int,0),
 	(SELECT max(e.created_at) FROM events e WHERE e.run_id=r.id AND e.type='attempt.leased'),
@@ -106,7 +109,7 @@ func (s *Store) ListProjectRuns(ctx context.Context, actor, project, cursor stri
 				scheduledFor *time.Time
 				webhook      bool
 			)
-			if err := rows.Scan(&it.ID, &it.Status, &it.CreatedAt, &scheduleID, &scheduledFor, &webhook, &it.PullRequest,
+			if err := rows.Scan(&it.ID, &it.Status, &it.Profile, &it.CreatedAt, &scheduleID, &scheduledFor, &webhook, &it.PullRequest,
 				&it.StartedAt, &it.FinishedAt, &it.SourceRevision, &it.ReportRevision, &it.QualityVerdict, &it.BasisRunID); err != nil {
 				return RunHistoryPage{}, err
 			}

@@ -45,7 +45,9 @@
         "counts": {},
         "reasons": [],
         "started_at": "2026-11-18T03:00:02Z",
-        "finished_at": "2026-11-18T03:00:05Z"
+        "finished_at": "2026-11-18T03:00:05Z",
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "environment",
@@ -56,7 +58,9 @@
         "counts": {},
         "reasons": [],
         "started_at": "2026-11-18T03:00:06Z",
-        "finished_at": "2026-11-18T03:00:08Z"
+        "finished_at": "2026-11-18T03:00:08Z",
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "documents",
@@ -67,7 +71,9 @@
         "counts": {"skipped_policy": 1},
         "reasons": ["no_documents"],
         "started_at": null,
-        "finished_at": "2026-11-18T03:00:06Z"
+        "finished_at": "2026-11-18T03:00:06Z",
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "static_analysis",
@@ -78,7 +84,9 @@
         "counts": {"failed": 1},
         "reasons": ["staticcheck_failed"],
         "started_at": "2026-11-18T03:00:09Z",
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "code_review",
@@ -89,7 +97,9 @@
         "counts": {},
         "reasons": [],
         "started_at": "2026-11-18T03:00:12Z",
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "report",
@@ -100,7 +110,9 @@
         "counts": {},
         "reasons": [],
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       }
     ],
     "last_event_at": "2026-11-18T03:00:20Z",

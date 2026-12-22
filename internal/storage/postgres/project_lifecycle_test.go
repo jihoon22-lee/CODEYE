@@ -186,6 +186,17 @@ func TestListProjectRuns(t *testing.T) {
 	if items[0].ID != scheduled || items[1].ID != queued.ID || items[2].ID != done {
 		t.Fatalf("order %s %s %s", items[0].ID, items[1].ID, items[2].ID)
 	}
+	// TC-1775: each row names the kind of analysis its request asked for; a
+	// request that names none leaves it unknown.
+	for _, it := range items {
+		if it.Profile == nil || *it.Profile != "deep-review" {
+			t.Fatalf("profile of %s: %v", it.ID, it.Profile)
+		}
+	}
+	bare := e.enqueue("r3", `{"source_policy":"latest_at_acquire","scope":{"kind":"full"}}`)
+	if page, err := e.s.ListProjectRuns(e.ctx, viewer, p, "", 1); err != nil || page.Items[0].ID != bare.ID || page.Items[0].Profile != nil {
+		t.Fatalf("a request without a profile: %+v %v", page, err)
+	}
 	if o := items[0].Origin; o == nil || o.ScheduleID != sc.ID || !o.ScheduledFor.Equal(due) {
 		t.Fatalf("schedule origin %+v", o)
 	}

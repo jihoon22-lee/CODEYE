@@ -101,7 +101,7 @@ func (a *httpAttempt) move(key, status string) {
 func (e *env) claimHTTP(f nodeFixture, n nodeproto.EnrollResponse, worker string, epoch int) *httpAttempt {
 	e.t.Helper()
 	sec := nreq{secret: n.NodeSecret}
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.AnalysisCapability(domain.ProfileStages), nodeproto.LocalSourceCapability(f.root.ID)}
 	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", heartbeatBody([]string{worker}, caps), sec).want(e.t, 200, "")
 	cl := e.node("POST", "/api/v1/nodes/"+n.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: worker}, nreq{secret: n.NodeSecret, header: map[string]string{"Idempotency-Key": domain.NewID()}}).want(e.t, 200, "")
 	var claim nodeproto.ClaimResponse
@@ -234,5 +234,67 @@ func TestTC98TC99ActivityOverHTTP(t *testing.T) {
 	list := e.do("GET", "/api/v1/projects", nil, stranger.o()).want(t, 200, "")
 	if len(list.body["items"].([]any)) != 0 || strings.Contains(string(list.raw), runID) {
 		t.Fatalf("stranger list %s", list.raw)
+	}
+}
+
+// TC-1774 over HTTP: a stage of a staged run shows the conversation it holds
+// while it runs and what its record says once it ended, both null otherwise;
+// the event stream tells of both, and other fields of an event stay out of it.
+func TestStageRecordsOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	f := e.nodeFixture()
+	u := f.user
+	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: u.cookie, csrf: u.csrf, idem: "r1"}).want(t, 202, "")
+	runID := run.body["id"].(string)
+	n := e.enrollNode(f.root.ID)
+	a := e.claimHTTP(f, n, domain.NewID(), 1)
+	a.snapshot()
+	a.task("stage.code_review", "code_review")
+	a.task("stage.app", "app")
+	a.ev("run_advance", map[string]any{"status": "running"})
+	stage := func(key string) map[string]any {
+		t.Helper()
+		for _, s := range e.do("GET", "/api/v1/runs/"+runID, nil, u.o()).want(t, 200, "").body["progress"].(map[string]any)["stages"].([]any) {
+			if s.(map[string]any)["key"] == key {
+				return s.(map[string]any)
+			}
+		}
+		t.Fatalf("no stage %s", key)
+		return nil
+	}
+	told := func(key string) [2]any { s := stage(key); return [2]any{s["record_status"], s["conversation"]} }
+	a.move("stage.code_review", "running")
+	if got := told("code_review"); got != [2]any{} {
+		t.Fatalf("a stage that said nothing %v", got)
+	}
+	word := map[string]any{"task_id": a.tasks["stage.code_review"], "number": 2, "total": 8}
+	a.ev("task_progress", word)
+	if got := told("code_review"); got[0] != nil || !reflect.DeepEqual(got[1], map[string]any{"number": float64(2), "total": float64(8)}) {
+		t.Fatalf("a running stage %v", got)
+	}
+	word["number"] = 9
+	a.send(domain.NewID(), "task_progress", word).want(t, 422, "VALIDATION_FAILED")
+	end := a.statusBody("stage.code_review", "succeeded")
+	end["record_status"] = "partial"
+	a.ev("task_status", end)
+	if got := told("code_review"); got != [2]any{"partial", nil} || stage("code_review")["state"] != "succeeded" {
+		t.Fatalf("an ended stage %v", got)
+	}
+	if got := told("app"); got != [2]any{} {
+		t.Fatalf("a waiting stage %v", got)
+	}
+
+	s := e.openStream("", u, runID, "?cursor=0", "")
+	var talk, status map[string]any
+	for _, m := range s.until(func(m sseMessage) bool { return m.data["type"] == "task.status" && m.data["record_status"] != nil }) {
+		switch m.data["type"] {
+		case "task.progress":
+			talk = m.data
+		case "task.status":
+			status = m.data
+		}
+	}
+	if talk["number"] != float64(2) || talk["total"] != float64(8) || talk["task_id"] != a.tasks["stage.code_review"] || status["record_status"] != "partial" || status["status"] != "succeeded" {
+		t.Fatalf("events %v %v", talk, status)
 	}
 }
