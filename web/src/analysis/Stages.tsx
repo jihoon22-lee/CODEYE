@@ -81,6 +81,7 @@ function StageBody({ stage, history, reveal }: { stage: AnalysisStage; history?:
     {Own && !own.first && <Own stage={stage} history={history} reveal={reveal} />}
     {screens.length > 0 && <Part title={s.screens}><div className="an-screens">{screens.map(c => <SavedScreen key={c.id} file={c.screen!} alt={c.purpose ?? c.command} />)}</div></Part>}
     {commands.length > 0 && <details className="an-fold" data-stage-commands={stage.id}><summary>{s.allCommands(stage.counts.commands)}</summary><CommandList commands={commands} /></details>}
+    {stage.models.length > 0 && <p className="an-stage-models">{s.models(stage.models.map(m => m.effort ? `${m.model} (${m.effort})` : m.model))}</p>}
   </>;
 }
 

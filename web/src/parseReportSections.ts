@@ -1020,13 +1020,9 @@ export function parseSections(
   ];
   const found = [...out.staticAnalysis.languages.flatMap((l) => l.tools.flatMap((t) => t.findings)), ...out.codeReview.findings];
   const same = (a: string[], b: string[]) => a.length === b.length && new Set(a).size === a.length && b.every((id) => a.includes(id));
-  // The problems a stage recorded are listed by analysis.results; the sections need not hold them.
-  const listed = new Set(found);
-  const recorded = new Set(r.analysis == null ? [] : array(r.findings, object).filter((f) => f.problem != null).map((f) => str(f.id)));
-  const expected = findingIDs.filter((id) => listed.has(id) || !recorded.has(id));
-  if (!same(placed, observationIDs) || !same(found, expected)) invalid();
+  if (!same(placed, observationIDs) || !same(found, findingIDs)) invalid();
   const sectionCount = (key: string, name: string) => out.overview.find((s) => s.key === key)?.counts[name] ?? invalid();
-  if (sectionCount('static_analysis', 'findings') + sectionCount('code_review', 'findings') !== totalFindings - (findingIDs.length - expected.length)) invalid();
+  if (sectionCount('static_analysis', 'findings') + sectionCount('code_review', 'findings') !== totalFindings) invalid();
   if (sectionCount('gaps', 'gaps') !== out.gaps.length) invalid();
   checkContractFollowup(r, out.documents, includesCode);
   checkRelatedWorkflow(r, out.documents);

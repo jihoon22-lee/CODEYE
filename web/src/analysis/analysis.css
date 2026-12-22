@@ -170,6 +170,8 @@
   .an-expected > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
+.staged-report .an-stage-models { margin-top: .8rem; color: var(--report-muted); font-size: .82rem; }
+
 /* what was not done */
 .an-parts { display: grid; gap: .5rem; }
 .an-part { padding: .55rem .8rem; border: 1px solid var(--report-line); border-radius: .6rem; background: var(--report-canvas); }

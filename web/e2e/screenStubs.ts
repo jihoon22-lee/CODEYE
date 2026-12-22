@@ -234,7 +234,7 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
       const d = STAGED_REPORTS[id!]!();
       if (part === 'report') return route.fulfill(json(d));
       const baseline = BASELINES[id!];
-      if (part === 'comparison') return route.fulfill(json(stagedComparison(d, baseline ? { run_id: baseline, report_created_at: ago(30 * HOUR) } : null)));
+      if (part === 'comparison') return route.fulfill(json(stagedComparison(d, baseline ? { ...STAGED_REPORTS[baseline]?.(), run_id: baseline, created_at: ago(30 * HOUR) } : null)));
       const command = (d.analysis as { commands: { screen?: { artifact_id?: string } }[] }).commands.find(c => part.endsWith(c.screen?.artifact_id ?? '-'));
       return route.fulfill(command ? { status: 200, contentType: 'image/svg+xml', body: SAVED_SCREEN } : { status: 200, contentType: 'text/plain; charset=utf-8', body: SAVED_OUTPUT });
     }

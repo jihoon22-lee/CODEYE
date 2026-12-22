@@ -1,5 +1,4 @@
 import { analysisFileURL, parseAnalysisReport, reportURL } from './analysisReport';
-import { parseStageStates } from './analysis/model';
 import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
@@ -588,9 +587,6 @@ export function createApi(options: ApiOptions = {}) {
     // The saved output of a staged run's command, as the text it is.
     getAnalysisFile: async (id: string, artifactId: string, signal?: AbortSignal) =>
       (await requestText({ method: 'GET', path: analysisFileURL(id, artifactId), headers: { Accept: 'text/plain, */*;q=0.1' }, signal })).text,
-    // The stage states of one published revision; null for an analysis without the thirteen stages.
-    getStageStates: (id: string, revision: number, signal?: AbortSignal) =>
-      json({ method: 'GET', path: reportURL(id, 'json', false, revision), signal }, parseStageStates),
     cancelRun: (id: string) => json({ method: 'POST', path: `${run(id)}/cancel` }, parseAck),
     // null when this browser (or test) has no EventSource: callers poll instead.
     openRunEvents: eventSource === null ? null : (id: string, cursor: number) => eventSource(runEventsURL(id, cursor)),

@@ -5,6 +5,7 @@ import example from '../../../examples/report-stages.json';
 import earlier from '../../../examples/report.json';
 import { createApi } from '../api';
 import { analysisKo as t } from '../locales/analysis-ko';
+import { ko } from '../locales/ko';
 import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
@@ -19,9 +20,8 @@ function open(d: any, { baseline = null, files, finding = null, comparison = fal
   const m = mockFetch(call => {
     const url = call.url.split('?')[0]!;
     if (url.includes('/analysis-files/')) return files ? files(call) : new Response(SAVED_OUTPUT, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    if (url.endsWith('/comparison')) return json(200, stagedComparison(d, baseline && { run_id: baseline.run_id, report_created_at: baseline.created_at }));
+    if (url.endsWith('/comparison')) return json(200, stagedComparison(d, baseline));
     if (url.endsWith(`/runs/${d.run_id}/report`)) return json(200, d);
-    if (baseline && url.endsWith(`/runs/${baseline.run_id}/report`)) return json(200, baseline);
     return apiError(404, 'NOT_FOUND');
   });
   render(<ReportPanel api={createApi({ fetch: m.fetch })} runID={d.run_id} finding={finding} comparison={comparison} />);
@@ -218,6 +218,28 @@ describe('the record of a stage', () => {
     expect(within(fold).getByRole('button', { name: t.command.retry })).toBeTruthy();
   });
 
+  it('says an output whose retention is over is gone, without offering to read it again', async () => {
+    open(stagedReport(example), { files: () => apiError(410, 'RAW_EVIDENCE_REMOVED') });
+    await screen.findByRole('article', { name: reportKo.title });
+    fireEvent.click(within(stageRow('build')).getByRole('button'));
+    const fold = unfold(document.querySelector('[data-stage-commands="build"] > summary')!);
+    unfold(fold.querySelector('.an-command-list summary')!);
+    expect(await within(fold).findByText(t.command.removed)).toBeTruthy();
+    expect(within(fold).queryByRole('button', { name: t.command.retry })).toBeNull();
+  });
+
+  it('names the model that did a stage and gives a command that ended at once its time', () => {
+    const d = stagedReport(example);
+    const c = d.analysis.commands.find((x: any) => x.stage === 'build');
+    Object.assign(c, { started_at: '2026-12-22T01:10:00.100Z', ended_at: '2026-12-22T01:10:00.350Z' });
+    show(d);
+    fireEvent.click(within(stageRow('build')).getByRole('button'));
+    const { model, effort } = example.analysis.stages.find(x => x.id === 'build')!.models[0]!;
+    expect(screen.getByText(t.stage.models([`${model} (${effort})`]))).toBeTruthy();
+    const fold = unfold(document.querySelector('[data-stage-commands="build"] > summary')!);
+    expect(unfold(fold.querySelector('.an-command-list summary')!).textContent).toContain(t.command.underSecond);
+  });
+
   it('shows the screens a stage saved, by their saved file', () => {
     show(stagedReport(example));
     fireEvent.click(within(stageRow('app')).getByRole('button'));
@@ -246,13 +268,14 @@ describe('the comparison with an earlier analysis', () => {
   it('says that only the tools\' results were compared with an analysis of the earlier form', async () => {
     const baseline = { ...structuredClone(earlier), demo: false, run_id: 'run-before' } as any;
     open(stagedReport(example), { baseline, comparison: true });
-    expect(await screen.findByText(t.comparison.oldForm)).toBeTruthy();
+    expect(await screen.findByText(ko.history.comparedTools)).toBeTruthy();
     expect(screen.queryByRole('region', { name: t.comparison.stages })).toBeNull();
   });
 
   it('says there is nothing to compare with for the first analysis', async () => {
     open(stagedReport(example), { comparison: true });
-    expect(await screen.findByText(t.comparison.none)).toBeTruthy();
+    expect(await screen.findByText(ko.history.notComparable.no_baseline!)).toBeTruthy();
+    expect(screen.queryByText(ko.history.comparedTools)).toBeNull();
   });
 
   it('reads a compared problem that has no place in the code', async () => {

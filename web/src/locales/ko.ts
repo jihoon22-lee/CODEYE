@@ -737,6 +737,7 @@ export const ko = {
       fingerprint_scheme_differs: '두 보고서의 발견 식별 방식이 달라 비교하지 않았습니다.',
     } as Record<string, string>,
     notComparableUnknown: (raw: string) => `비교하지 않음 (${raw})`,
+    comparedTools: '두 분석의 방식이 달라 도구 결과만 견줬습니다.',
     differences: '두 실행의 차이',
     noDifferences: '소스 위치·프로필·범위·도구 버전·규칙 문맥과 결과·AI 검토가 같습니다.',
     differenceKeys: {
@@ -747,6 +748,8 @@ export const ko = {
       builder_version: '보고서 생성기 버전',
       repository_settings: '저장소 설정 파일',
       ai_review: 'AI 검토',
+      analysis_model: '단계별 분석의 모델',
+      analysis_guide: '단계별 분석의 지침',
     } as Record<string, string>,
     toolFields: { version: '버전', rule_context: '규칙 문맥', severity_table: '기본 심각도 표', result: '결과', processed_files: '처리 파일 수' } as Record<string, string>,
     toolKey: (tool: string, field: string) => `도구 ${tool} ${field}`,

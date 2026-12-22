@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { analysisFileURL } from '../analysisReport';
+import { ApiError } from '../api';
 import { describeError, label, type ErrorText } from '../format';
 import { analysisKo } from '../locales/analysis-ko';
 import { reportKo } from '../locales/report-ko';
@@ -57,8 +58,9 @@ export function CommandDetail({ c, title = true }: { c: AnalysisCommand; title?:
 }
 
 export function duration(start?: string, end?: string): string {
-  const seconds = Math.round((Date.parse(end ?? '') - Date.parse(start ?? '')) / 1000);
-  return Number.isFinite(seconds) && seconds >= 0 ? reportKo.durationValue(seconds) : '';
+  const seconds = (Date.parse(end ?? '') - Date.parse(start ?? '')) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  return seconds < 1 ? t.underSecond : reportKo.durationValue(Math.round(seconds));
 }
 
 export function SavedScreen({ file, alt }: { file: SavedFile; alt: string }) {
@@ -75,7 +77,7 @@ export function SavedScreen({ file, alt }: { file: SavedFile; alt: string }) {
   </figure>;
 }
 
-type Output = { state: 'loading' } | { state: 'failed'; error: ErrorText } | { state: 'ready'; text: string };
+type Output = { state: 'loading' } | { state: 'removed' } | { state: 'failed'; error: ErrorText } | { state: 'ready'; text: string };
 
 function SavedOutput({ file }: { file: SavedFile }) {
   const { report, api } = useAnalysis();
@@ -89,7 +91,11 @@ function SavedOutput({ file }: { file: SavedFile }) {
     setOutput({ state: 'loading' });
     api.getAnalysisFile(report.runID, artifact, controller.signal).then(
       text => setOutput({ state: 'ready', text }),
-      error => { if (!controller.signal.aborted) setOutput({ state: 'failed', error: describeError(error) }); });
+      error => {
+        if (controller.signal.aborted) return;
+        // 410: the retention period of saved files is over, so asking again brings nothing.
+        setOutput(error instanceof ApiError && error.status === 410 ? { state: 'removed' } : { state: 'failed', error: describeError(error) });
+      });
     return () => controller.abort();
   }, [api, report.runID, artifact, file.bytes, asked]);
   if (file.bytes === 0) return <p className="an-saved-note">{t.noOutput}</p>;
@@ -97,6 +103,7 @@ function SavedOutput({ file }: { file: SavedFile }) {
   if (!artifact) return <div className="an-output">{head}<p className="an-saved-note">{t.notSaved(file.notSaved ?? '')}</p></div>;
   if (!api) return <div className="an-output">{head}</div>;
   if (output.state === 'loading') return <div className="an-output">{head}<p className="an-saved-note" role="status">{t.loading}</p></div>;
+  if (output.state === 'removed') return <div className="an-output">{head}<p className="an-saved-note">{t.removed}</p></div>;
   if (output.state === 'failed') return <div className="an-output">{head}<p className="an-saved-note" role="alert">{t.failed} {output.error.message}{' '}
     <button type="button" className="linklike" onClick={() => setAsked(asked + 1)}>{t.retry}</button></p></div>;
   const rows = output.text.replace(/\n$/, '').split('\n');

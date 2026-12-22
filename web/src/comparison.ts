@@ -54,6 +54,10 @@ export type Comparison = {
   baseline: { runID: string; revision: number; createdAt: string; selection: string } | null;
   comparable: boolean;
   notComparableReason: string | null;
+  // What the entries cover: tool_results when only one side is a staged analysis.
+  compared: string;
+  // Each stage's status on both sides, null on a side without the stage; empty unless both sides are staged.
+  stages: { id: string; baseline: string | null; current: string | null }[];
   differences: { key: string; baseline: string | null; current: string | null }[];
   counts: Record<string, number>;
   entries: ComparisonEntry[];
@@ -191,6 +195,12 @@ export function parseComparison(value: unknown, expectedRun: string, expectedRev
     baseline,
     comparable,
     notComparableReason,
+    // A server before these fields compared every entry and paired no stages.
+    compared: c.compared === undefined ? 'all_results' : str(c.compared),
+    stages: array(c.stages ?? [], (v) => {
+      const s = object(v);
+      return { id: str(s.id), baseline: nullable(s.baseline), current: nullable(s.current) };
+    }),
     differences: array(c.differences, (v) => {
       const d = object(v);
       return { key: str(d.key), baseline: d.baseline === null ? null : text(d.baseline), current: d.current === null ? null : text(d.current) };

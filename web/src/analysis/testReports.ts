@@ -58,6 +58,10 @@ function toolFindingsOnly(d: Json): Json {
   const kept = new Set<string>();
   d.findings = d.findings.filter((f: Json) => { if (f.problem) return false; kept.add(f.id); return true; });
   d.code_review.finding_ids = d.code_review.finding_ids.filter((id: string) => kept.has(id));
+  const opening = d.overview.opening;
+  for (const list of ['actions', 'candidates', 'secondary', 'remaining_priorities']) opening[list] = opening[list].filter((id: string) => kept.has(id));
+  opening.lead = opening.actions.length ? 'actions' : 'candidates';
+  Object.assign(d.overview.sections.find((s: Json) => s.key === 'code_review').counts, { actionable: 0, findings: d.code_review.finding_ids.length, refuted: 0 });
   d.summary = { ...d.summary, actionable_findings: 0, pending_candidates: kept.size, refuted_findings: 0, total_findings: kept.size,
     priorities: d.summary.priorities.filter((id: string) => kept.has(id)) };
   return d;
@@ -101,22 +105,27 @@ export const SAVED_SCREEN = `<svg xmlns="http://www.w3.org/2000/svg" width="390"
 
 // The comparison of a staged report with an earlier one: every problem of this report is in both but
 // the first, which is new.
-export function stagedComparison(report: Json, baseline: { run_id: string; report_created_at: string } | null): Json {
+export function stagedComparison(report: Json, baseline: Json | null): Json {
   const finding = (f: Json) => ({ finding_id: f.id, path: f.locations[0]?.path ?? '', start_line: f.locations[0]?.start_line ?? 0, end_line: f.locations[0]?.end_line ?? 0,
     severity: f.severity, validation: f.validation, category: f.category, disposition: 'open' });
-  const rows = report.findings.filter((f: Json) => f.fingerprint).map((f: Json, i: number) => ({ f, state: i === 0 ? 'new' : 'persisting' }));
+  const tools = baseline !== null && !baseline.analysis;
+  const known = report.findings.filter((f: Json) => f.fingerprint);
+  const rows = (tools ? known.filter((f: Json) => !f.problem) : known).map((f: Json, i: number) => ({ f, state: i === 0 ? 'new' : 'persisting' }));
+  const states = new Map(rows.map(({ f, state }: Json) => [f.id, state]));
   const totals = { total_findings: report.summary.total_findings, actionable_findings: report.summary.actionable_findings,
     pending_candidates: report.summary.pending_candidates, refuted_findings: report.summary.refuted_findings, hidden_findings: 0 };
+  const before = new Map((baseline?.analysis?.stages ?? []).map((s: Json) => [s.id, s.status]));
   return {
     run_id: report.run_id, project_id: 'p1', revision: report.revision, report_created_at: report.created_at,
-    baseline: baseline && { ...baseline, revision: 1, selection: 'default' },
-    comparable: baseline !== null, not_comparable_reason: baseline ? null : 'no_baseline', differences: [],
-    counts: { absent_unverified: 0, changed: 0, new: baseline ? 1 : 0, persisting: baseline ? rows.length - 1 : 0, resolved_observed: 0 },
+    baseline: baseline && { run_id: baseline.run_id, report_created_at: baseline.created_at, revision: 1, selection: 'default' },
+    comparable: baseline !== null, not_comparable_reason: baseline ? null : 'no_baseline', compared: tools ? 'tool_results' : 'all_results', differences: [],
+    stages: before.size ? report.analysis.stages.map((s: Json) => ({ id: s.id, title: s.title, baseline: before.get(s.id) ?? null, current: s.status })) : [],
+    counts: { absent_unverified: 0, changed: 0, new: baseline && rows.length ? 1 : 0, persisting: baseline && rows.length ? rows.length - 1 : 0, resolved_observed: 0 },
     entries: baseline ? rows.map(({ f, state }: Json) => ({ fingerprint: f.fingerprint, state, reason: null, ambiguous: false, producer: f.problem ? 'model' : 'tool',
       analyzer: f.fingerprint_basis?.analyzer ?? 'codeye', rule: f.fingerprint_basis?.rule ?? 'rule', paths: f.locations.slice(0, 1).map((l: Json) => l.path),
       current: [finding(f)], baseline: state === 'new' ? [] : [finding(f)], changes: [], move_candidates: [], review: null })) : [],
     unidentified: { current: 0, baseline: 0 },
-    findings: rows.map(({ f, state }: Json) => ({ finding_id: f.id, fingerprint: f.fingerprint, state: baseline ? state : null, publication_disposition: 'open', current_disposition: 'open', review_match: 'none', review: null })),
+    findings: known.map((f: Json) => ({ finding_id: f.id, fingerprint: f.fingerprint, state: baseline ? states.get(f.id) ?? null : null, publication_disposition: 'open', current_disposition: 'open', review_match: 'none', review: null })),
     summary: { at_publication: totals, current: totals },
     can_review: true, checked_at: report.created_at,
   };

@@ -20,6 +20,8 @@ export type AnalysisStage = {
   id: StageID; title: string; order: number; task: string; status: string;
   reason?: string; unblock?: string; decidedBy: string; condition?: string;
   recorded: boolean; started?: string; ended?: string; counts: StageCounts;
+  // The models that answered the stage's conversations; empty when none did.
+  models: { model: string; effort?: string }[];
   // The stage's own lists, by the names of schemas/analysis-result.schema.json. The names are open.
   records: Record<string, RecordRow[]>;
 };
@@ -114,6 +116,7 @@ function stage(v: unknown, index: number): AnalysisStage {
     recorded: bool(s.recorded), started: text(s.started_at), ended: text(s.ended_at),
     counts: { conversations: count(c.conversations), commands: count(c.commands), commandsFailed: count(c.commands_failed),
       screens: count(c.screens), records: count(c.records), problems: count(c.problems) },
+    models: list(s.models, v => { const m = object(v); return present({ model: str(m.model), effort: text(m.effort) }); }),
     records: Object.fromEntries(Object.entries(s.records === undefined ? {} : object(s.records)).map(([name, rows]) => [name, array(rows, object)])),
   });
 }
@@ -204,18 +207,6 @@ export function parseProblem(v: unknown): Problem {
   return present({ id: str(p.id), stage: stageID(p.stage), item: str(p.result_item), recordedItem: text(p.recorded_item), recordedSeverity: text(p.recorded_severity),
     verdict: text(p.verdict), verdictReason: text(p.verdict_reason), brokenPromise: text(p.broken_promise), userHarm: text(p.user_harm),
     checklist: text(p.checklist_id), promise: text(p.promise_id), commands: array(p.commands, str) });
-}
-
-// The stage states of another report, for the comparison beside this one's: null when that report
-// has no stages (an analysis of the earlier form).
-export type StageState = { id: StageID; status: string; reason?: string };
-export function parseStageStates(value: unknown): StageState[] | null {
-  const report = object(value);
-  if (report.analysis === undefined || report.analysis === null) return null;
-  return array(object(report.analysis).stages, v => {
-    const s = object(v);
-    return present({ id: stageID(s.id), status: str(s.status), reason: text(s.reason) });
-  });
 }
 
 // Where a finding stands among the result items: its list, the refuted fold or the fold of what a

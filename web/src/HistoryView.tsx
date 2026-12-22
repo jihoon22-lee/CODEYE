@@ -84,6 +84,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
         </p>
       )}
       {!c.comparable && <p role="note">{c.notComparableReason ? pick(t.notComparable, c.notComparableReason, t.notComparableUnknown) : null}</p>}
+      {c.baseline && c.compared === 'tool_results' && <p className="notice" role="note" data-compared="tool_results">{t.comparedTools}</p>}
       {c.baseline && (
         <>
           <h6>{t.differences}</h6>
