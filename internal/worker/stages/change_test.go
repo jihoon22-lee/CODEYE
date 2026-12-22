@@ -352,6 +352,39 @@ func TestToolResultsOfChangedFilesComeFirst(t *testing.T) {
 	}
 }
 
+// TC-1764: tools that found nothing in the changed files leave nothing to
+// judge: the stage that ends without a record of its own is done, by the
+// tools the platform ran. Where no tool ran, or in an analysis of the whole
+// project, a stage without a record is still not done.
+func TestToolsThatFoundNothingInTheChange(t *testing.T) {
+	silent := func(c *chat) opencode.Reply {
+		if c.stage == "static_analysis" {
+			return c.finish("done", "", "")
+		}
+		return analyse(c)
+	}
+	r := changeRig(t, silent, storeChange)
+	r.all()
+	if p := r.parts["static_analysis"]; p.Status != guide.StatusDone || p.Reason != "" || len(p.Lists["tools"]) == 0 {
+		t.Errorf("tools that found nothing: %s %q %v", p.Status, p.Reason, p.Lists["tools"])
+	}
+	for name, change := range map[string]func(r *rig){
+		"no tool ran": func(r *rig) {
+			r.h.cfg.Base.(*fakeBase).run = func(string) analysis.TaskResult {
+				return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: "tool_not_configured"}
+			}
+		},
+		"no pull request": func(r *rig) { r.job.PullRequest, r.job.Snapshot.Change = nil, nil },
+	} {
+		r := changeRig(t, silent, storeChange)
+		change(r)
+		r.all()
+		if p := r.parts["static_analysis"]; p.Status != guide.StatusNotDone || r.docs["static_analysis"].Why != guide.WhyNoRecords {
+			t.Errorf("%s: %s %q", name, p.Status, p.Reason)
+		}
+	}
+}
+
 // TC-1765: the code of a pull request from a fork is not run: the stages
 // that have to run it are not done, with the reason and what to do, the ones
 // that may run commands go on without them.

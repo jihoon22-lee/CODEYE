@@ -509,11 +509,12 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 
 	recorded := book.Recorded()
 	records := guide.Records{Lists: book.Lists(), Turns: turns, Findings: f.Order, Commands: a.finished(out.first), Untouched: recorded == 0, Unfound: book.Unfound(), Narrowed: a.change != nil}
-	if recorded > 0 {
+	own := recorded > 0 || a.change.clean(st.ID, f)
+	if own {
 		a.fill(st, book, f, shares, over, turns, &records)
 	}
 	out.Settled = a.guide.Settle(st, before, records)
-	if recorded == 0 {
+	if !own {
 		// What the platform itself adds is no record of the stage.
 		a.fill(st, book, f, shares, over, turns, &records)
 	}

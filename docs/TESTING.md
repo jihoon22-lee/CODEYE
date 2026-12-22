@@ -425,7 +425,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1761 | 저장된 점검 목록이 있는 PR, 변경과 관련된 저장 항목이 없는 PR, 저장된 목록이 없는 PR. 언어마다 바뀐 파일을 import하는 파일 | 첫째는 바뀐 파일의 항목과 그 파일을 import하는 파일의 항목만 쓰고 점검 목록 단계는 모델을 부르지 않는다. 뒤의 둘은 모델이 20개까지 만든다 | REQ-055,058; [A229](DECISIONS.md) |
 | TC-1762 | 바뀐 줄에 적힌 약속, 바뀐 파일이나 폴더를 가리키는 약속, 관련 없는 약속 | 구현 확인 단계는 앞의 둘만 본다. 문서 읽기는 셋 다 뽑는다 | REQ-055,060; [A229](DECISIONS.md) |
 | TC-1763 | 어느 점검 항목, 약속과도 관련이 없는 PR | 볼 것이 없는 단계는 대화를 열지 않고 이유가 있는 `not_applicable`이다 | REQ-055,056; [A229](DECISIONS.md) |
-| TC-1764 | 바뀐 파일과 다른 파일에 도구 결과가 있는 PR | 바뀐 파일의 결과만 번호를 받아 판단을 맡긴다. 나머지는 번호 없이 알린다 | REQ-055; [A229](DECISIONS.md) |
+| TC-1764 | 바뀐 파일과 다른 파일에 도구 결과가 있는 PR. 바뀐 파일에 도구 결과가 없는 PR | 바뀐 파일의 결과만 번호를 받아 판단을 맡긴다. 나머지는 번호 없이 알린다. 뒤의 PR은 돌아간 도구가 있으면 `done`이고 없으면 `not_done`이다 | REQ-055; [A229](DECISIONS.md) |
 | TC-1765 | 포크에서 온 PR, 저장소 코드 실행을 허용한 프로젝트 | 명령을 하나도 실행하지 않는다. 실행이 필요한 네 단계는 이유와 할 일이 있는 `not_done`이고 나머지는 한다 | REQ-011,055,057; [A229](DECISIONS.md) |
 | TC-1766 | 바뀐 줄, 10줄 안, 바뀐 함수 안, 그 밖의 줄, 바뀌지 않은 파일에 위치가 있는 문제. 위치가 없는 문제 | 앞의 셋과 마지막은 이 PR의 문제이고 나머지는 변경 밖이다. 변경 밖의 문제도 재확인을 거쳐 기록에 남는다 | REQ-012,060; [A230](DECISIONS.md) |
 | TC-1767 | 이 PR의 문제와 변경 밖의 문제가 있는 기록, 변경을 계산하지 못한 기록, PR이 아닌 보고서에 적힌 변경 밖의 문제 | 결과 항목의 수와 먼저 볼 문제에 이 PR의 문제만 든다. 문제 하나는 한 목록에만 있다. 뺀 약속은 수로 남는다. PR이 아닌 보고서의 변경 밖 문제는 양식 검사가 거절한다. PR 분석은 점검 목록을 저장하지 않는다 | REQ-058,060; [A230](DECISIONS.md) |
@@ -444,7 +444,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestChecklistOfAPullRequestIsChosenFromTheSavedList`, `TestChecklistOfAPullRequestWithoutSavedItems`, `imports_test.go` | TC-1761 | 없음 |
 | `TestPromisesOfAPullRequest`, `TestPromiseThatNamesAFile` | TC-1762 | 없음 |
 | `TestPullRequestThatConcernsNoItem` | TC-1763 | 없음 |
-| `TestToolResultsOfChangedFilesComeFirst` | TC-1764 | 없음 |
+| `TestToolResultsOfChangedFilesComeFirst`, `TestToolsThatFoundNothingInTheChange` | TC-1764 | 없음 |
 | `TestPullRequestFromAFork` | TC-1765 | 없음 |
 | `TestProblemsNearTheChange` | TC-1766 | 없음 |
 | `TestStagedPullRequestReport`, `TestStagedPullRequestWithoutADiff`, `TestProblemsOutsideTheChangeAreChecked`, `internal/reportsvc`의 `checklist_test.go` | TC-1767 | 없음 |

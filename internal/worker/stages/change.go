@@ -391,6 +391,14 @@ func (c *change) nothing(stage string, before *guide.Result) string {
 	return ""
 }
 
+// clean reports a static analysis whose tools ran and found nothing in the
+// changed files: there is nothing to judge, and the tools the platform ran are
+// what the stage did.
+func (c *change) clean(stage string, f facts) bool {
+	return c != nil && domain.Stage(stage) == domain.StageStaticAnalysis && len(f.Order) == 0 &&
+		slices.ContainsFunc(f.Entries["tools"], func(e guide.Entry) bool { return e.Str("result") == "ran" })
+}
+
 // record is what the record of a stage says of the change: the diff the
 // stage was handed and which of its problems belong to it.
 func (c *change) record(stage string, result *guide.StageResult) *stagedoc.Change {
