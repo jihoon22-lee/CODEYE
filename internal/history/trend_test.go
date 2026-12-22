@@ -1,9 +1,13 @@
 package history
 
 import (
+	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 )
@@ -77,9 +81,46 @@ func TestTC471TrendChangeIsTheComparison(t *testing.T) {
 	hidden.Validation, hidden.Disposition = "supported", "false_positive"
 	shown := gone
 	shown.Validation = "supported"
-	r := RevisionOf(report.Report{Status: "completed", Builder: report.Builder{Version: "28"}, Findings: []report.Finding{hidden, shown},
+	found := []report.Finding{hidden, shown}
+	r := RevisionOf(report.Report{Status: "completed", Builder: report.Builder{Version: "28"}, Findings: found, Summary: report.ComputeSummaryAt("28", found, nil),
 		Coverage: report.Coverage{AIReview: report.AIReview{Status: report.AIReviewPerformed}}})
 	if r.Summary.Actionable != 1 || r.Summary.Hidden != 1 || r.Summary.Total != 2 || r.Status != "completed" || r.AIReview != report.AIReviewPerformed {
 		t.Fatalf("revision %+v", r)
+	}
+}
+
+// TC-1834: the counts at publication are the ones the report itself holds. The trend and the
+// comparison read them and do not count the findings again, so a later change of the counting
+// rules leaves what a published report says alone. Only the counts under today's judgements are
+// counted when they are read.
+func TestCountsAtPublicationAreTheStoredOnes(t *testing.T) {
+	cur := vetRun("cur", "succeeded", "go1.27.4", []string{"a.go"}, vetFinding("f1", "a.go", 5, msg))
+	cur.Report.Summary = report.Summary{TotalFindings: 9, ActionableFindings: 7, PendingCandidates: 3, RefutedFindings: 2, HiddenFindings: 1}
+	want := Counts{Total: 9, Actionable: 7, Pending: 3, Refuted: 2, Hidden: 1}
+	if got := RevisionOf(cur.Report).Summary; got != want {
+		t.Errorf("trend %+v, the report holds %+v", got, want)
+	}
+	c := Compare(cur, vetRun("base", "succeeded", "go1.27.4", []string{"a.go"}))
+	o := ApplyReviews(&c, cur, nil, time.Now())
+	if o.Summary.AtPublication != want || o.Summary.Current.Total != 1 {
+		t.Errorf("comparison %+v, the report holds %+v", o.Summary, want)
+	}
+	// In the reports builders wrote, the stored counts are the ones their findings give.
+	files, err := filepath.Glob("../../examples/report*.json")
+	if err != nil || len(files) < 9 {
+		t.Fatalf("%v %v", files, err)
+	}
+	for _, name := range files {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r report.Report
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, counted := RevisionOf(r).Summary, countsOf(r.Builder.Version, r.Findings, r.Observations); got != counted {
+			t.Errorf("%s: stored %+v, counted %+v", name, got, counted)
+		}
 	}
 }

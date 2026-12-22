@@ -14,6 +14,7 @@ import { RuntimePathForm } from './RuntimePathForm';
 import { OpenCodeSettings } from './OpenCodeSettings';
 import { ErrorNote } from './RunPanel';
 import { RetentionPanel } from './RetentionPanel';
+import { useTabStrip } from './scrollStrip';
 import type { SessionController } from './session';
 
 // The administrator area: accounts, the service (the address to share and its switches), the approved Git hosts and the server-wide
@@ -77,6 +78,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
   // opening (runtimes, OpenCode, Git providers, audit) already read on mount; the user list and the settings
   // live here. The rows shown stay while the re-read runs, and a read in flight is not started twice.
   const { refresh: refreshSettings } = settings;
+  const strip = useTabStrip<HTMLElement>(tab);
   const opened = useRef(tab);
   useEffect(() => {
     if (opened.current === tab) return;
@@ -92,7 +94,7 @@ export function AdminView({ api, controller, me, initialTab, onTab }: Props) {
       <HelpLink href={HELP[tab]} />
       <p className="notice-line">{s.noProjectAccess}</p>
     </section>
-    <nav aria-label={s.tabs.label} className="tabs">
+    <nav ref={strip} aria-label={s.tabs.label} className="tabs scroll-strip">
       {TABS.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => { setTab(x); onTab?.(x); }}>{s.tabs[x]}</button>)}
     </nav>
     <section className="section" aria-labelledby="admin-tab-title">

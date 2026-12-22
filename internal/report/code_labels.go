@@ -26,6 +26,10 @@ type codeLabels struct {
 	// Upstream words the codes upstream_<role>_<state>, which name the role
 	// of an earlier review stage and how it ended; {role} stands for the role.
 	Upstream map[string]string `json:"upstream"`
+	// Detail joins the text of a code with the words of its detail, for a
+	// detail that is a code itself ("code:reason"); {text} and {detail} stand
+	// for the two.
+	Detail string `json:"detail"`
 	// Units are the keys of a tool row's coverage counters. A key with no unit
 	// text falls back to its reason text.
 	Units map[string]string `json:"units"`
@@ -61,7 +65,9 @@ func init() {
 }
 
 // CodeLabel is the text of a code ("code" or "code:detail"). ok is false for a
-// code with no text, which is then shown as is.
+// code with no text, which is then shown as is. A detail that is a code itself
+// is worded too; any other detail (a language, a task key, a number) follows in
+// parentheses.
 func (l Locale) CodeLabel(c string) (string, bool) {
 	base, detail, _ := strings.Cut(c, ":")
 	t, ok := l.Codes[base]
@@ -74,10 +80,13 @@ func (l Locale) CodeLabel(c string) (string, bool) {
 	if !ok {
 		return c, false
 	}
-	if detail != "" {
-		return t + " (" + detail + ")", true
+	if detail == "" {
+		return t, true
 	}
-	return t, true
+	if words, ok := l.CodeLabel(detail); ok {
+		return strings.NewReplacer("{text}", t, "{detail}", words).Replace(l.CodeDetail), true
+	}
+	return t + " (" + detail + ")", true
 }
 
 // upstreamText words upstream_<role>_<state>, built from parts and so not a

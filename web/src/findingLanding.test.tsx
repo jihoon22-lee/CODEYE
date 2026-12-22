@@ -104,17 +104,18 @@ describe('landing on a linked finding', () => {
 
 describe('the sticky tab bar the landing clears', () => {
   const heights: number[] = [];
-  let observe: (() => void) | undefined;
+  // Every element that is watched for its size; the tab strip in the bar watches its own.
+  const observers = new Set<() => void>();
   const rect = Element.prototype.getBoundingClientRect;
   const observer = globalThis.ResizeObserver;
 
   beforeEach(() => {
     heights.length = 0;
-    observe = undefined;
+    observers.clear();
     Element.prototype.getBoundingClientRect = function (this: Element) {
       return this.classList.contains('report-rail') ? { height: heights.at(-1) ?? 0 } as DOMRect : rect.call(this);
     };
-    globalThis.ResizeObserver = class { constructor(cb: () => void) { observe = cb; } observe() {} unobserve() {} disconnect() { observe = undefined; } } as never;
+    globalThis.ResizeObserver = class { constructor(private readonly cb: () => void) { observers.add(cb); } observe() {} unobserve() {} disconnect() { observers.delete(this.cb); } } as never;
   });
   afterEach(() => {
     Element.prototype.getBoundingClientRect = rect;
@@ -128,7 +129,7 @@ describe('the sticky tab bar the landing clears', () => {
     const view = render(document_(loading, first!.id));
     expect(token(view.container)).toBe('58px');
     heights.push(104);
-    act(() => observe?.());
+    act(() => observers.forEach(size => size()));
     expect(token(view.container)).toBe('104px');
   });
 

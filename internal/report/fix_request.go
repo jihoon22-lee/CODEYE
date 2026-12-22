@@ -453,14 +453,19 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 
 	var limits []string
 	for _, s := range f.Limitations {
-		// A recorded limitation code is the catalog's fixed text; its
-		// ":detail" part comes from the run and is treated like stored text.
+		// A recorded limitation code is the catalog's fixed text, and so is a
+		// ":detail" that is a code itself; any other detail comes from the run
+		// and is treated like stored text.
 		base, detail, hasDetail := strings.Cut(s, ":")
 		t, ok := l.CodeLabel(base)
 		switch {
 		case !ok:
 			limits = append(limits, "- "+text(s))
 		case hasDetail:
+			if _, coded := l.CodeLabel(detail); coded {
+				limits = append(limits, "- "+text(l.Code(s)))
+				continue
+			}
 			limits = append(limits, "- "+t+" ("+text(detail)+")")
 		default:
 			limits = append(limits, "- "+t)

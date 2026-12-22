@@ -264,3 +264,26 @@ export async function openStubbed(page: Page, hash: string, { who = 'admin', dis
   await page.addInitScript(() => { (window as { EventSource?: unknown }).EventSource = undefined; });
   await page.goto(`${ORIGIN}/${hash}`);
 }
+
+// A project's trend with as many runs as asked for, one of them with far more findings than the rest
+// and one far longer. Call it after openStubbed: a later route answers first.
+export async function stubTrend(page: Page, runs: (limit: number) => number) {
+  await page.route(/\/projects\/[^/]+\/trend\?/, route => {
+    const limit = Number(new URL(route.request().url()).searchParams.get('limit'));
+    const n = runs(limit);
+    const points = Array.from({ length: n }, (_, i) => {
+      const at = ago((i * 26 + 3) * HOUR), status = i % 3 ? 'partial' : 'completed';
+      const base = i < n - 1 ? { run_id: `trend-${i + 1}`, revision: 1, status: 'partial' } : null;
+      return {
+        run_id: `trend-${i}`, status, pull_request: null, profile: 'stages', scope: 'full', created_at: at, started_at: at, finished_at: at,
+        duration_seconds: i === 2 ? 10_700 : 640 + (i * 97) % 400,
+        report: { revision: 1, status, quality_verdict: 'attention_required', published_at: at, merged_findings: 0, ai_review: 'performed',
+          summary: { total_findings: 40, actionable_findings: i === 5 ? 412 : 6 + (i * 5) % 9, pending_candidates: 3, refuted_findings: 2, hidden_findings: 0 } },
+        baseline: base, comparable: base !== null, not_comparable_reason: base ? null : 'no_baseline',
+        change: base && { new: i === 5 ? 398 : (i * 3) % 5, new_left_out: 0,
+          counts: { new: i === 5 ? 398 : (i * 3) % 5, persisting: 3, changed: 0, absent_unverified: i % 2, resolved_observed: i === 4 ? 400 : (i * 2) % 4 } },
+      };
+    });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ project_id: 'p1', limit, more: limit < 50, partial: false, points }) });
+  });
+}
