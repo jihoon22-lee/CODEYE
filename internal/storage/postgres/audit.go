@@ -84,6 +84,7 @@ const (
 const (
 	AuditProjectDeletionRequested = "project.deletion_requested"
 	AuditProjectDeletionRetried   = "project.deletion_retried"
+	AuditProjectChecklistSaved    = "project.checklist_saved"
 )
 
 // auditDetailKeys are the only members an audit detail may carry. Every

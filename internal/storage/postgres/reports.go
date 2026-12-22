@@ -249,6 +249,9 @@ type ReportPublication struct {
 	Body                       []byte
 	// ExpectRunStatus is the run status observed when the input was loaded.
 	ExpectRunStatus domain.RunStatus
+	// Checklist is what the report gives the project's checklist, nil when
+	// the analysis did not go through the whole of it (A221).
+	Checklist *ChecklistResult
 }
 
 // ReportRecord is a stored report.
@@ -358,6 +361,11 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 		// report (the outbox the controller's poster works through).
 		if err = queuePullRequestComment(ctx, tx, in.RunID, rec.Revision); err != nil {
 			return out{}, err
+		}
+		if in.Checklist != nil {
+			if err = saveAnalysisChecklist(ctx, tx, r, *in.Checklist); err != nil {
+				return out{}, err
+			}
 		}
 		payload := map[string]any{"report_id": rec.ID, "revision": rec.Revision, "status": rec.Status, "quality_verdict": rec.QualityVerdict, "body_sha256": rec.BodySHA256, "attempt_id": a.ID}
 		if r.Status == domain.RunCancelRequested {
