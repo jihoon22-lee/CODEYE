@@ -4564,7 +4564,7 @@ components:
     RunComparison:
       type: object
       additionalProperties: false
-      required: [run_id, project_id, revision, report_created_at, baseline, comparable, not_comparable_reason, differences, counts, entries, unidentified, findings, summary, can_review, checked_at]
+      required: [run_id, project_id, revision, report_created_at, baseline, comparable, not_comparable_reason, compared, differences, stages, counts, entries, unidentified, findings, summary, can_review, checked_at]
       properties:
         run_id: {type: string}
         project_id: {type: string}
@@ -4586,9 +4586,12 @@ components:
           oneOf:
             - type: 'null'
             - enum: [no_baseline, fingerprint_scheme_differs]
+        compared:
+          enum: [all_results, tool_results]
+          description: 'entries가 다루는 범위. tool_results는 한쪽만 열세 단계의 분석 결과(report.analysis)가 있어 도구 결과만 견줬다는 뜻이다(A207). 그때 AI가 찾은 발견은 양쪽 모두 entries와 counts에 없다.'
         differences:
           type: array
-          description: 'source_variant, source_revision, profile, scope, builder_version, repository_settings(상태와 설정 파일 digest 앞 12자), tool:<analyzer>:version|rule_context|result|processed_files, ai_review, review:<role>(모델 / 지침 digest). rule_context 값은 pack@version [선택] config=<repository_config>[:설정 digest 앞 12자|:unrecorded] suppressions=<mode>[ unreported=<규칙,…>]이고 문맥이 없는 행은 unknown이다. 같은 값은 생략한다.'
+          description: 'source_variant, source_revision, profile, scope, builder_version, repository_settings(상태와 설정 파일 digest 앞 12자), tool:<analyzer>:version|rule_context|result|processed_files, ai_review, review:<role>(모델 / 지침 digest), analysis_model(단계가 쓴 모델과 effort), analysis_guide(단계 지침 digest 앞 12자). rule_context 값은 pack@version [선택] config=<repository_config>[:설정 digest 앞 12자|:unrecorded] suppressions=<mode>[ unreported=<규칙,…>]이고 문맥이 없는 행은 unknown이다. 같은 값은 생략한다.'
           items:
             type: object
             additionalProperties: false
@@ -4597,6 +4600,18 @@ components:
               key: {type: string}
               baseline: {type: [string, 'null']}
               current: {type: [string, 'null']}
+        stages:
+          type: array
+          description: '두 분석의 단계 상태를 나란히 놓은 것. 현재 보고서의 단계 순서다. 어느 한쪽에 분석 결과(report.analysis)가 없으면 빈 배열이다.'
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, baseline, current]
+            properties:
+              id: {type: string, minLength: 1}
+              title: {type: string}
+              baseline: {enum: [done, partial, not_done, not_applicable, null], description: 기준 보고서에 이 단계가 없으면 null}
+              current: {enum: [done, partial, not_done, not_applicable, null], description: 현재 보고서에 이 단계가 없으면 null}
         counts:
           type: object
           description: entry(fingerprint) 단위 상태 수
