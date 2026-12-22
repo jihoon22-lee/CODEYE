@@ -244,6 +244,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1715 | 비밀정보 검사가 값을 찾은 프로젝트 | 읽기 도구는 그 줄을 주지 않고, 공간의 출력, 프롬프트, 기록에서 값이 가려진다 | REQ-011,057, NFR-006; [A212](DECISIONS.md) |
 | TC-1716 | 단계가 도는 동안 사용자가 취소함 | 실행은 `cancelled`이고, 끝난 작업의 산출물과 시작하지 않은 작업의 상태가 결과 목록에 있다. 하던 단계의 기록은 없다 | REQ-018,055; [A214](DECISIONS.md) |
 | TC-1717 | 실제 OpenCode와 정해 둔 도구 호출을 내는 가짜 upstream으로 작은 웹 앱을 분석(`scripts/test_postgres.py --smokes-only --stages`) | 열세 단계가 순서대로 끝나고 합친 기록이 결과 양식에 맞는다. 명령의 출력과 화면이 기록이 적은 해시로 저장되어 있다. 원본 폴더는 그대로고 모델 키는 상태 폴더에 없다. 결과의 내용은 분석의 질을 뜻하지 않는다 | REQ-055,056, NFR-006; [A212](DECISIONS.md) |
+| TC-1755 | 양식이 정한 수(60)를 넘는 약속, 같은 이름으로 다시 적은 약속 | 넘는 기록은 상한과 합치는 법을 답하며 거절한다. 같은 이름은 바꿔 넣는다 | REQ-056,061; [A228](DECISIONS.md) |
+| TC-1756 | 점검 항목의 결과에 테스트 전체를 돌린 번호만 적음, 따로 돌린 번호를 함께 적음, 따로 돌린 번호를 전체 실행으로 적음 | 첫째와 셋째를 거절하고 둘째를 넣는다. 앞 대화가 남긴 전체 실행도 같다 | REQ-056; [A228](DECISIONS.md) |
+| TC-1757 | 묶음으로 나눈 단계의 둘째 대화, 길이 상한을 넘는 앞 기록, 문제 재확인의 둘째 대화 | 앞 대화의 기록을 받고, 넘으면 오래된 것부터 줄이고 수를 적으며 문제는 모두 남긴다. 재확인은 앞 판정을 받지 않는다 | REQ-055; [A228](DECISIONS.md) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -298,6 +301,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestSecretsAreMaskedBeforeAnEntryIsKept`, `TestSecretOutsideATextRefusesTheEntry`, `TestRecordingToolsMaskSecrets`, `TestMaskOfFoundValues` | TC-1709 | 없음 |
 | `TestPlanFollowsTheStages`, `TestWorkerPlansTheStages` | TC-1710 | 없음 |
 | `TestAnalysisGoesThroughEveryStage`, `TestPromptKeepsToItsLimit` | TC-1711 | 없음 |
+| `TestListTakesNoMoreThanTheFormSays` | TC-1755 | 없음 |
+| `TestWholeSuiteIsNoEvidenceForOneItem` | TC-1756 | 없음 |
+| `TestEarlierConversationsAreHandedOver`, `TestAnalysisGoesThroughEveryStage` | TC-1757 | 없음 |
 | `TestStagesWithoutTheirConditions`, `TestAttemptModelSaysWhetherItUsesTools` | TC-1712 | 없음 |
 | `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatDoesNotAnswer`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |

@@ -195,6 +195,9 @@ def structure(ask):
     yield tool("search", text="def ")
     yield record("modules", id="notes-app", location=place("notes.py", "class Handler"), role="모의: 화면과 API")
     yield record("flows", id="add-note", description="모의: 요청의 제목이 목록에 들어간다", locations=[place("notes.py", "def do_POST"), place("notes.py", "def add")])
+    yield problem("structure-title-shown-differs", "improvement", "low", "화면과 API가 제목을 따로 내보낸다", locations=[place("notes.py", "<li>"), place("notes.py", "json.dumps(NOTES)")])
+    yield record("comparisons", id="title-shown", subject="모의: 제목을 내보내는 곳", result="conflict", locations=[place("notes.py", "<li>"), place("notes.py", "json.dumps(NOTES)")],
+                 problem_ids=["structure-title-shown-differs"], note="모의: 화면만 태그를 그대로 낸다")
     yield record("risks", id="title-into-page", kind="input_boundary", reason="모의: 받은 제목이 화면에 그대로 나간다", locations=[place("notes.py", "<li>")])
     yield finish()
 
@@ -209,18 +212,26 @@ def checklist(ask):
 
 
 def test(ask):
-    suite = yield tool("run", command="python3 -m unittest -v test_notes 2>&1", purpose="있던 테스트")
-    yield record("suites", command_id=number(suite), name="모의: 있던 테스트", result="pass", passed=1)
+    ids = ask.ids()
+    if "add-note" not in ids:
+        for ident in ids:
+            yield record("checks", checklist_id=ident, result="no_test", note="모의: 테스트가 없다")
+        yield finish()
+        return
+    for name, change in (("있던 테스트", ""), ("있던 테스트, 다른 시간대", "TZ=Pacific/Kiritimati ")):
+        suite = yield tool("run", command=change + "python3 -m unittest -v test_notes 2>&1", purpose=name)
+        yield record("suites", command_id=number(suite), name="모의: " + name, result="pass", passed=1)
     yield tool("write_file", path="test_notes_new.py", content=(
         "import unittest\n\nimport notes\n\n\nclass EmptyTitle(unittest.TestCase):\n    def test_empty_title(self):\n"
         "        with self.assertRaises(ValueError):\n            notes.add(\"\")\n"))
     added = yield tool("run", command="python3 -m unittest test_notes_new 2>&1", purpose="빈 제목을 거절하는지")
-    yield record("suites", command_id=number(added), name="모의: 새 테스트", result="fail", failed=1)
     yield problem("test-add-note-empty-title", "error", "high", "빈 제목을 받아들인다", locations=[place("notes.py", "def add")],
                   evidence=[number(added)], checklist_id="add-note", promise_id="reject-empty-title")
     yield record("checks", checklist_id="add-note", result="fail", origin="new", test_path="test_notes_new.py", evidence=[number(added)],
                  problem_ids=["test-add-note-empty-title"], note="모의: 새 테스트가 실패했다")
-    for ident in ("list-notes", "notes-page", "title-into-page", "count-command"):
+    for ident in ids:
+        if ident == "add-note":
+            continue
         yield record("checks", checklist_id=ident, result="no_test", note="모의: 테스트가 없다")
     yield finish()
 
@@ -297,6 +308,10 @@ def app(ask):
 
 def load(ask):
     started = yield tool("app_start", command="python3 notes.py", ready_url=BASE + "/api/notes")
+    pressed = yield tool("run", purpose="메모 다섯을 함께 남기고 목록을 받는다", command=(
+        f"for i in 1 2 3 4 5; do curl -s -o /dev/null -X POST -d '{{\"title\": \"함께\"}}' {BASE}/api/notes & done; wait; curl -s {BASE}/api/notes"))
+    yield record("concurrent_checks", id="notes-together", checklist_id="add-note", result="correct", action="모의: 메모 다섯을 함께 남긴다",
+                 expected="모의: 메모 다섯", actual="모의: 메모 다섯", evidence=[number(pressed)])
     for together in (2, 8):
         measured = yield tool("load", url=BASE + "/api/notes", concurrency=together, requests=40)
         numbers = json.loads(measured[measured.index("{"):measured.rindex("}") + 1])
