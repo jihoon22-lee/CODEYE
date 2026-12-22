@@ -984,7 +984,7 @@ PR 실행은 PR의 기준(base) 커밋에 있는 `.codeye.yml`을 쓴다. [저�
 **알아 둘 한계**
 
 - 봉인 비교에서 이 기능들은 기본 동작보다 낫다고 보이지 않아 기본값이 꺼짐이다. [결정 A121](DECISIONS.md) · [직접 읽기와 effort의 비교](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-봉인-비교) · [네 스위치의 짝 측정](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)
-- `xhigh`·`max`를 Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 주면, `output_tokens`를 정하지 않은 역할의 호출은 출력 상한 64,000과 제한시간 1,200초를 쓴다. 32,000 상한에서 잰 결과는 [평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)에 있다.
+- `xhigh`·`max`를 Anthropic 키 파일(OpenAI 호환 아님)이나 relay 파일(`relay_file`)의 Claude 모델에 주면, `output_tokens`를 정하지 않은 역할의 호출은 출력 상한 64,000과 제한시간 1,200초를 쓴다. 32,000 상한에서 잰 결과는 [평가 결과](EVALUATION-RESULTS.md#직접-읽기와-effort의-세-갈래-비교를-위한-시험-실행)에 있다.
 - 출력이 출력 상한에 닿은 호출은 보고서 한계 "출력 상한에 닿음"으로 나온다. 답이 잘린 호출은 호출 결과(`model_output_incomplete`, `model_step_output_cap`)도 그렇게 말한다. 생각만 하다 상한에 닿은 단계 뒤 이어 쓰기가 답한 세션 메시지는 받은 호출이고 이 한계만 붙는다.
   - 호출이 상한을 선언했으면 호출 줄에 "출력 상한 N 소진"도 보인다.
   - 그 역할의 `output_tokens`를 올리거나 effort를 낮춘다.
@@ -992,7 +992,7 @@ PR 실행은 PR의 기준(base) 커밋에 있는 `.codeye.yml`을 쓴다. [저�
 - 직접 읽기를 쓸 수 있는 모델은 다음과 같다.
   - OpenAI·Anthropic 키 파일로 연결한 모델
   - OpenCode 2.x에서 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic` 패키지로 설정 파일에 등록한 모델
-  - 평가 relay에서는 `--messages-front`로 시작한 Claude relay와 자체 서빙 모델의 relay만
+  - relay 파일(`relay_file`)로 연결한 모델은 그 파일이 도구 왕복 방식(`tool_round_trips`)을 밝힌 것만
 - 자체 서빙 모델은 도구 호출을 못 하는 일이 있다. 켠 뒤 `codeye model probe`의 `direct reading` 줄을 확인한다. 도구를 부르지 않는 모델은 `NOT CONFIRMED`로 알리고, 그 호출은 아무것도 읽지 않는다.
 - 비교 후보를 켜면 보고서의 AI 코드 검토 절에 "비교 후보 설정"과 그 수가 보인다. 목적 교환마다 전체 조사 호출이 최대 2회 는다. 이 호출은 호출 상한과 별도라서 모듈 단위 후속 검토(slot)는 줄지 않는다.
 - 비용과 응답 시간은 모델·공급자·저장소에 따라 다르다. 운영자가 정한 예산 안에서 작은 저장소로 먼저 확인한다.

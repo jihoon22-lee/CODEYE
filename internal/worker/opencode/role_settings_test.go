@@ -352,11 +352,8 @@ func TestSettingsErrorNamesTheRole(t *testing.T) {
 // The effort leaves OpenCode as each provider's own parameter. Explicit
 // opt-in, never a paid call: run it against scripts/fake_model_upstream.py
 // --dump DIR (CODEYE_TEST_EFFORT_UPSTREAM=http://127.0.0.1:PORT/v1,
-// CODEYE_TEST_EFFORT_DUMP=DIR) and optionally a relay started with
-// --test-upstream in front of it (CODEYE_TEST_REVIEW_RELAY, its ready file;
-// a gpt-* relay model; CODEYE_TEST_REVIEW_LEDGER, its ledger), with
-// CODEYE_TEST_OPENCODE_BIN the OpenCode binary. A role with nothing set
-// sends no effort.
+// CODEYE_TEST_EFFORT_DUMP=DIR) with CODEYE_TEST_OPENCODE_BIN the OpenCode
+// binary. A role with nothing set sends no effort.
 func TestLiveEffortReachesTheUpstream(t *testing.T) {
 	upstream, dump := os.Getenv("CODEYE_TEST_EFFORT_UPSTREAM"), os.Getenv("CODEYE_TEST_EFFORT_DUMP")
 	if upstream == "" || dump == "" {
@@ -381,48 +378,19 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 	}
 	type check struct {
 		name, model, credential string
-		relay                   string
 		effort                  func(map[string]any) any
 	}
 	checks := []check{
-		{"openai", "openai/gpt-6.2-sol", `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, "",
+		{"openai", "openai/gpt-6.2-sol", `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`,
 			func(p map[string]any) any { r, _ := p["reasoning"].(map[string]any); return r["effort"] }},
-		{"anthropic", "anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, "",
+		{"anthropic", "anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`,
 			func(p map[string]any) any { r, _ := p["output_config"].(map[string]any); return r["effort"] }},
-	}
-	lastReserve := func(t *testing.T) map[string]any {
-		t.Helper()
-		raw, err := os.ReadFile(os.Getenv("CODEYE_TEST_REVIEW_LEDGER"))
-		if err != nil {
-			t.Fatalf("relay ledger (CODEYE_TEST_REVIEW_LEDGER): %v", err)
-		}
-		var last map[string]any
-		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-			var rec map[string]any
-			if json.Unmarshal([]byte(line), &rec) == nil && rec["type"] == "reserve" {
-				last = rec
-			}
-		}
-		if last == nil {
-			t.Fatal("no reservation in the relay ledger")
-		}
-		return last
-	}
-	if relay := os.Getenv("CODEYE_TEST_REVIEW_RELAY"); relay != "" {
-		desc, err := readRelay(relay)
-		if err != nil {
-			t.Fatal(err)
-		}
-		checks = append(checks, check{"relay", "codeye-gateway/" + desc.Model, "", relay,
-			func(p map[string]any) any { r, _ := p["reasoning"].(map[string]any); return r["effort"] }})
 	}
 	for _, c := range checks {
 		t.Run(c.name, func(t *testing.T) {
-			cfg := Config{Executable: os.Getenv("CODEYE_TEST_OPENCODE_BIN"), Model: c.model, Timeout: 2 * time.Minute, RelayFile: c.relay,
-				Roles: map[string]RoleSetting{"investigate": {Effort: "high", OutputTokens: 24000}}}
-			if c.credential != "" {
-				cfg.CredentialFile = writeCredential(t, dir, c.credential, 0o600)
-			}
+			cfg := Config{Executable: os.Getenv("CODEYE_TEST_OPENCODE_BIN"), Model: c.model, Timeout: 2 * time.Minute,
+				CredentialFile: writeCredential(t, dir, c.credential, 0o600),
+				Roles:          map[string]RoleSetting{"investigate": {Effort: "high", OutputTokens: 24000}}}
 			for _, role := range []string{"verify", "investigate"} {
 				q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: role, Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
 				reply := cfg.Review(t.Context(), &executor.Executor{}, q)
@@ -450,18 +418,9 @@ func TestLiveEffortReachesTheUpstream(t *testing.T) {
 					t.Fatalf("investigate sent effort %v, recorded %q", got, reply.Effort)
 				case role == "verify" && reply.Effort != "":
 					t.Fatalf("verify recorded effort %q", reply.Effort)
-				case role == "verify" && c.relay == "" && got != nil:
+				case role == "verify" && got != nil:
 					// Nothing set: OpenCode sends no effort field at all.
 					t.Fatalf("verify sent effort %v with nothing set", got)
-				}
-				if c.relay != "" {
-					// The relay's upstream body always carries an effort; what
-					// OpenCode sent is the reservation's effort_source: none
-					// (the relay's default, as before) unless the role set one.
-					want := map[string]string{"verify": "default", "investigate": "client"}[role]
-					if source := lastReserve(t)["effort_source"]; source != want {
-						t.Fatalf("%s: relay effort_source %v, want %s", role, source, want)
-					}
 				}
 				t.Logf("%s %s: upstream effort %v, output cap %v, recorded %q", c.name, role, got, cap, reply.Effort)
 			}
@@ -477,13 +436,11 @@ func relayEnv(t *testing.T, s executor.Spec) string {
 
 // TC-451: the declared output cap reaches the wire with the real OpenCode
 // binary. Explicit opt-in, never a paid call: the same environment as
-// TestLiveEffortReachesTheUpstream (scripts/fake_model_upstream.py --dump;
-// optionally a --test-upstream relay started with --max-output-tokens
-// 65536 and its ledger). Each case sends one investigate call and reads the
-// request the fake upstream received: max_tokens (Messages) or
-// max_output_tokens (Responses) is the declared cap, above 32000 too; a
-// call at xhigh on a Claude model with no cap sends 64000; through the
-// relay the reservation's output cap is the declared one, not clamped.
+// TestLiveEffortReachesTheUpstream (scripts/fake_model_upstream.py --dump).
+// Each case sends one investigate call and reads the request the fake
+// upstream received: max_tokens (Messages) or max_output_tokens (Responses)
+// is the declared cap, above 32000 too; a call at xhigh on a Claude model
+// with no cap sends 64000.
 func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 	upstream, dump, bin := os.Getenv("CODEYE_TEST_EFFORT_UPSTREAM"), os.Getenv("CODEYE_TEST_EFFORT_DUMP"), os.Getenv("CODEYE_TEST_OPENCODE_BIN")
 	if upstream == "" || dump == "" || bin == "" {
@@ -520,33 +477,10 @@ func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 		}
 		return nil
 	}
-	type target struct{ model, credential, relay string }
+	type target struct{ model, credential string }
 	targets := map[string]target{
-		"anthropic": {"anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, ""},
-		"openai":    {"openai/gpt-6.2-sol", `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`, ""},
-	}
-	relay := os.Getenv("CODEYE_TEST_REVIEW_RELAY")
-	if relay != "" {
-		desc, err := readRelay(relay)
-		if err != nil {
-			t.Fatal(err)
-		}
-		targets["relay"] = target{"codeye-gateway/" + desc.Model, "", relay}
-	}
-	lastReserve := func(t *testing.T) map[string]any {
-		t.Helper()
-		raw, err := os.ReadFile(os.Getenv("CODEYE_TEST_REVIEW_LEDGER"))
-		if err != nil {
-			t.Fatalf("relay ledger (CODEYE_TEST_REVIEW_LEDGER): %v", err)
-		}
-		var last map[string]any
-		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-			var rec map[string]any
-			if json.Unmarshal([]byte(line), &rec) == nil && rec["type"] == "reserve" {
-				last = rec
-			}
-		}
-		return last
+		"anthropic": {"anthropic/claude-sonnet-5-5", `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`},
+		"openai":    {"openai/gpt-6.2-sol", `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"` + upstream + `"}`},
 	}
 	for name, tg := range targets {
 		for _, c := range []struct {
@@ -563,11 +497,9 @@ func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 				continue
 			}
 			t.Run(fmt.Sprintf("%s/%d/%s", name, c.setting.OutputTokens, c.setting.Effort), func(t *testing.T) {
-				cfg := Config{Executable: bin, Model: tg.model, Timeout: 2 * time.Minute, RelayFile: tg.relay,
-					Roles: map[string]RoleSetting{"investigate": c.setting}}
-				if tg.credential != "" {
-					cfg.CredentialFile = writeCredential(t, dir, tg.credential, 0o600)
-				}
+				cfg := Config{Executable: bin, Model: tg.model, Timeout: 2 * time.Minute,
+					CredentialFile: writeCredential(t, dir, tg.credential, 0o600),
+					Roles:          map[string]RoleSetting{"investigate": c.setting}}
 				q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "investigate", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
 				reply := cfg.Review(t.Context(), &executor.Executor{}, q)
 				if reply.Reason != "" && reply.Reason != "model_output_invalid" {
@@ -583,11 +515,6 @@ func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 				if got := sent(latest(t)); got != float64(c.want) || reply.OutputCap != c.want {
 					t.Fatalf("sent output cap %v, declared %d, want %d", got, reply.OutputCap, c.want)
 				}
-				if tg.relay != "" {
-					if r := lastReserve(t); r["output_cap"] != float64(c.want) {
-						t.Fatalf("relay reserved output cap %v (requested %v), want %d", r["output_cap"], r["output_cap_requested"], c.want)
-					}
-				}
 				t.Logf("%s: declared %d, sent %v", name, reply.OutputCap, sent(latest(t)))
 			})
 		}
@@ -598,8 +525,7 @@ func TestLiveOutputCapReachesTheUpstream(t *testing.T) {
 // as such through the real OpenCode binary. Explicit opt-in, never a paid
 // call: CODEYE_TEST_CAPPED_UPSTREAM is scripts/fake_model_upstream.py
 // --mode capped (http://127.0.0.1:PORT/v1), CODEYE_TEST_OPENCODE_BIN the
-// binary, and optionally CODEYE_TEST_CAPPED_RELAY a --test-upstream relay
-// ready file in front of it (--max-output-tokens 65536).
+// binary.
 func TestLiveCapStopIsTold(t *testing.T) {
 	upstream, bin := os.Getenv("CODEYE_TEST_CAPPED_UPSTREAM"), os.Getenv("CODEYE_TEST_OPENCODE_BIN")
 	if upstream == "" || bin == "" {
@@ -611,13 +537,6 @@ func TestLiveCapStopIsTold(t *testing.T) {
 	cases := map[string]Config{
 		"anthropic xhigh": {Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh", CredentialFile: key("anthropic")},
 		"openai 48000":    {Model: "openai/gpt-6.2-sol", Roles: map[string]RoleSetting{"investigate": {OutputTokens: 48000}}, CredentialFile: key("openai")},
-	}
-	if relay := os.Getenv("CODEYE_TEST_CAPPED_RELAY"); relay != "" {
-		desc, err := readRelay(relay)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cases["relay xhigh"] = Config{Model: "codeye-gateway/" + desc.Model, RelayFile: relay, Effort: "xhigh"}
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {

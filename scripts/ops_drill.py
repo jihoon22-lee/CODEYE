@@ -17,7 +17,6 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -25,6 +24,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
+from instance_smoke import free_port
 from multinode_smoke import alive, descendants, kill_node
 from node_smoke import Session, wait_for
 
@@ -33,12 +33,6 @@ TERMINAL = {"partial", "completed", "failed", "cancelled", "recovery_required"}
 
 def log(message):
     print(f"[ops-drill {time.strftime('%H:%M:%S')}] {message}", flush=True)
-
-
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 class Cluster:

@@ -400,7 +400,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
     - 자체 서빙 추론 모델이 한 단계에서 생각을 멈추지 않으면 5분 단계 제한까지 기다리게 된다. `output_tokens`로 한 단계를 묶으면 그 단계가 짧게 끝나고, 다시 확인은 그 실행을 세 번까지 새로 한다.
     - 너무 작게 잡으면 정상인 단계도 잘린다. 모델이 보통 쓰는 생각 길이보다 넉넉하게 잡는다.
     - 상한에서 멈춘 호출은 기록에 `model_step_output_cap`과 `model_output_cap_reached`로 남는다. 생각만 하다 상한에 닿은 단계 뒤 OpenCode의 이어 쓰기가 답하면 그 답을 받고 `model_output_cap_reached`만 남는다([세션 호출](REVIEW.md#세션-호출), [결정 A196](DECISIONS.md)).
-  - Anthropic 키 파일(OpenAI 호환 아님)이나 평가 relay의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이다.
+  - Anthropic 키 파일(OpenAI 호환 아님)이나 `relay_file`의 Claude 모델에 가는 `xhigh`·`max` 검토 호출은 `output_tokens`가 없으면 64,000이다.
   - 32,000을 넘는 상한의 호출은 제한시간도 그에 비례해 길어진다([역할별 모델 설정](REVIEW.md#역할별-모델-설정)).
 - **비용.** 비용을 낮추려면 출력 상한·요청 크기와 호출 상한을 줄인다([안내서](GUIDE.md#모델-검토-설정), [요청 크기](REVIEW.md#요청-크기)).
   - 일반 분석은 최대 207회, 확장 분석은 그보다 높은 설정값까지 쓸 수 있다.
@@ -498,7 +498,7 @@ OpenCode 판마다 잰 품질·비용은 [평가 결과](EVALUATION-RESULTS.md)�
   - 운영자는 `agent.model.opencode`에 실제 실행 파일을 준다.
   - 다른 실행 파일을 부르는 바이너리 shim은 내용으로 알아낼 수 없어 그대로 복사된다. 그 경우 호출마다 남는 OpenCode 판 기록과 `opencode_version_untested`가 판이 바뀐 것을 드러낸다.
 - **다른 PATH.** 설정에 `agent.model.opencode`가 없으면 원본은 PATH에서 찾는다. 대화형 셸의 `up`과 다른 PATH로 뜬 서비스(systemd unit의 `start`)는 다른 원본을 볼 수 있고, 그러면 기록의 원본과 달라 같은 환경에서 `up --refresh-opencode`를 할 때까지 `opencode_copy_unused`가 남는다. 경로를 설정에 적으면 생기지 않는다.
-- **명시한 경로는 그대로.** `codeye agent --opencode PATH`, `codeye model probe --executable PATH`, 평가 실행(`scripts/quality_eval.py`, `scripts/regression_pilot.py`)은 준 실행 파일을 그대로 부른다.
+- **명시한 경로는 그대로.** `codeye agent --opencode PATH`, `codeye model probe --executable PATH`는 준 실행 파일을 그대로 부른다.
 - **Windows·macOS.** 서비스 사본은 `up`·`start`가 도는 곳, 곧 Linux에만 있다. 다른 OS에서는 `instance.Supported()`와 서비스 잠금이 지원하지 않는다고 답하므로 `up`·`start`가 사본 단계에 닿지 않는다. 그 OS를 위한 코드는 컴파일하고 `go vet`로 살피지만 도달하지 않는다. Windows의 읽기 전용 속성 생략과 SHA-256 확인만 하는 사본 보호, 확인마다 파일 전체 읽기, macOS의 같은 모드와 기억 규칙이 그 코드다.
 - **판을 올릴 때.** 새 판을 원본 위치에 두고 `codeye model probe --executable 원본 --model PROVIDER/MODEL [--credential-file PATH]`로 확인한 뒤 `codeye up --refresh-opencode`. 다시 복사하면 이전 사본 폴더는 지워지므로 되돌릴 판은 따로 보관한다.
 - **시스템 설정 디렉터리.** OpenCode는 시스템 설정 디렉터리의 설정을 CODEYE의 관리 설정보다 나중에 적용하고, 2.x는 그 안의 plugin도 실행한다.
@@ -1039,11 +1039,14 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 
 ### v0.2.11에서 올릴 때
 
+v0.2.11에서 v0.3.0으로 올릴 때 확인할 것이다.
+
+- **migration 하나를 적용한다.** 29는 저장된 예약의 분석 방식을 바꾼다. 저장된 실행과 보고서는 바뀌지 않는다.
 - **모든 분석이 열세 단계를 거친다.** 테스트 포함, 확장 코드 검토처럼 분석 방식을 고르는 자리가 없다. 분석 하나가 몇 시간 걸린다. [열세 단계](GUIDE.md#열세-단계) · [결정 A234](DECISIONS.md#분석-단계)
 - **올리기 전에 두 설정을 본다.** 꺼져 있으면 그 단계가 못 함으로 남는다.
   - 모델 연결: `codeye model probe`로 확인한다. 도구를 쓰는 대화에는 OpenCode 2.x가 필요하다.
   - 관리자가 아닌 사용자의 저장소 코드 실행: 기본은 꺼짐이다. 그 사용자의 분석에서도 빌드, 테스트, 앱 실행, 부하 테스트를 하려면 **관리 > 서비스**에서 켠다. [결정 A237](DECISIONS.md#분석-단계)
-- **예약은 그대로 돈다.** migration 0029가 저장된 예약의 분석 방식을 바꾼다. 주기, 범위, 다음 시각은 같다. 걸리는 시간이 길어지므로 여러 예약의 시각을 띄워 놓는다.
+- **예약은 그대로 돈다.** 주기, 범위, 다음 시각은 같고 분석 방식만 열세 단계가 된다. 걸리는 시간이 길어지므로 여러 예약의 시각을 띄워 놓는다.
 - **기다리던 분석은 취소된다.** 올리기 전에 요청해 아직 시작하지 않은 분석은 사유 `profile_replaced`로 끝나고, 화면이 "분석 방식이 바뀌어 다시 시작해야 합니다"라고 말한다. **다시 시도**를 누르면 같은 범위를 새로 분석한다. 돌고 있던 분석은 서비스를 멈출 때 끝나기를 기다린다. [결정 A236](DECISIONS.md#분석-단계)
 - **API를 부르는 스크립트를 고친다.** 요청에서 `profile`을 빼거나 `stages`를 보낸다. `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. [실행 요청](API.md#실행-요청과-취소)
 - **이전 보고서는 그대로 열린다.** 새 방식의 첫 분석에는 비교할 이전 분석이 없다. 이전 방식의 실행을 비교 기준으로 고르면 도구 결과만 견준다.

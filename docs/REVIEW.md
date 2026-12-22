@@ -5,7 +5,7 @@ AI 코드 검토는 고정 스냅샷에서 정적 분석 뒤에 실행되는 제
 - 구현 위치: [`internal/worker/review`](../internal/worker/review), [`internal/worker/review/record`](../internal/worker/review/record), [`internal/worker/opencode`](../internal/worker/opencode), [`prompts/review`](../prompts/review)
 - 요구사항: REQ-004/005/009/010/011/012/013/026/027/030, NFR-007/008/010([요구사항](REQUIREMENTS.md))
 - 수용 시험: TC-05, TC-10~12, TC-16, TC-18, TC-33, TC-34, TC-76~79, TC-85~89, TC-97, TC-100, TC-123, TC-128, TC-129, TC-287, TC-288, TC-307~314, TC-335~339([시험](TESTING.md))
-- 품질 평가와 지침 개정 절차: [평가](EVALUATION.md)
+- 품질 평가: [평가](EVALUATION.md)
 
 **차례**: [공통 경계](#공통-경계) · [검토 지침](#검토-지침) · [역할과 산출물](#역할과-산출물) · [검토 대상은 배포 코드다](#검토-대상은-배포-코드다) · [검토 입력 선택](#검토-입력-선택) · [PR 변경 내용](#pr-변경-내용) · [모듈 단위 검토 분할](#모듈-단위-검토-분할) · [단서 후속 조사](#단서-후속-조사) · [모델 직접 읽기](#모델-직접-읽기) · [조사 분리와 보충 후보](#조사-분리와-보충-후보) · [도구 진단 분류](#도구-진단-분류) · [문서 계약 후속 검토](#문서-계약-후속-검토) · [모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별) · [인용](#인용) · [문서 계약 대조](#문서-계약-대조) · [출력 검사](#출력-검사) · [후보 검증과 근거 규칙](#후보-검증과-근거-규칙) · [복구 경로](#복구-경로) · [실패와 task 결과](#실패와-task-결과) · [OpenCode 어댑터 계약](#opencode-어댑터-계약) · [모델 설정](#모델-설정) · [모델에 보낼 수 있는 소스](#모델에-보낼-수-있는-소스) · [검토 기록](#검토-기록) · [보고서 연결](#보고서-연결) · [시험](#시험) · [한계](#한계)
 
@@ -28,7 +28,7 @@ AI 코드 검토는 고정 스냅샷에서 정적 분석 뒤에 실행되는 제
 |---|---|---|
 | `review` 2.16.0 | `0.7`(줄 번호 인용, 모든 역할과 slice), 도구 진단 분류 `0.8`, 단서를 받은 조사와 [단서 후속 조사](#단서-후속-조사) `0.9`. 이전 워커의 `0.2`, slice `0.3`, 계약 후속 검토 `0.4`, HTTP 경로를 고른 문서 `0.5`, 함께 읽은 HTTP 근거 `0.6`도 읽는다 | environment, documents, investigate, interpret, leads, triage, verify, contract |
 
-- 지침 개정은 이 지침 하나에 한다. 개정의 검증 절차는 [평가](EVALUATION.md)에 있다.
+- 검토 지침(`prompts/review`)은 고치지 않는다. 고칠 지침은 분석 단계의 지침이다([분석 지침의 확인](EVALUATION.md#분석-지침의-확인)).
 - 보고서는 Go가 만들므로 종합·보고 역할에 모델을 호출하지 않는다.
 - `scripts/validate_bundle.py`가 `pack.yaml`의 id·역할·언어 지침·[검토 경로 지침](#검토-경로-지침) 목록과 예시 기록의 역할별 digest를 확인한다.
 
@@ -62,7 +62,6 @@ AI 코드 검토는 고정 스냅샷에서 정적 분석 뒤에 실행되는 제
 - 지침 파일에는 평가·시험 사례의 내용을 쓰지 않는다. 사례 ID, 작업 ID, fixture 경로와 식별자, 특정 문서·재시도 횟수·버전 조합이 여기에 해당한다. 예시가 필요하면 사례 없는 규칙으로 쓴다.
 - [`prompts/review/bundle_test.go`](../prompts/review/bundle_test.go)가 사례 ID·fixture 이름을 검사한다. 같은 뜻을 다른 말로 쓴 문장은 이 검사로 잡지 못하므로 지침 검토에서 확인한다.
 - 언어 생태계마다 언어 지침이 있어야 한다(시험으로 고정). 의존성·타입·헤더가 없어 생긴 진단은 결함이 아니라 분석 공백으로 다룬다. 지침에 도구 규칙 ID를 쓰지 않는다.
-- 지침 작성자는 보류 평가 결과와 보류 사례를 읽지 않는다. 범위는 [평가](EVALUATION.md)에 있다.
 
 ## 역할과 산출물
 
@@ -822,7 +821,6 @@ manifest(config)는 아래 파일이다.
 | OpenCode 어댑터 입력 한도 | 1,048,576바이트 | 지침 + 입력. 넘으면 `invalid_review_input` |
 | OpenCode 응답 보관 한도 | 524,288바이트 | 출력 토큰 최대치의 8배. 넘으면 `model_output_incomplete` |
 | relay 프로필 | 출력 = 출력 토큰, 문맥 = 요청 바이트 + 16,384 + 출력 토큰 | 관리형 OpenCode 설정이 relay 모델에 선언하는 한도. 토큰은 요청의 1바이트 이상이므로 요청 바이트가 입력 토큰의 상한이다 |
-| QA 예산 relay | 입력 기본 278,528바이트(최대 1,064,960), 출력 기본 16,384 토큰(`--max-output-tokens`, 최대 65,536) | relay가 받는 요청당 메시지 텍스트와 출력. 운영은 [평가](EVALUATION.md)에 있다 |
 | 호출 제한시간 | 600초(1초~30분) | `--model-timeout`. 기본 요청을 읽고 출력 한도까지 쓰는 호출이 멈췄을 때 끊는 상한이다. 적용 방식은 아래 목록에 있다 |
 
 호출 제한시간의 적용은 아래와 같다.
@@ -850,14 +848,9 @@ manifest(config)는 아래 파일이다.
   - 여섯 생태계가 모두 범위에 있으면 이 짝의 전체 조사는 `review_input_too_large`다.
   - 요청 바이트를 줄일 때는 출력 토큰도 함께 줄인다.
 
-#### relay 예약과 비용
+#### relay 프로필의 여유
 
-- QA 예산 relay는 응답 전에 최대 입력·출력으로 예약하고 보고된 사용량으로 정산한다.
-  - 실패하거나 사용량을 보고하지 않은 호출은 예약 전체를 차감한다.
-  - 출력 한도도 예약에 들어가므로 입력과 출력이 기본 한도에 닿는 요청은 relay의 최악 요율로 약 3.1 USD를, 작은 요청(입력 약 5천 토큰)도 약 0.52 USD를 예약한다.
-  - 예산이 작은 장부에서는 `--max-output-tokens`를 낮춘다.
-  - relay는 연결을 끊은 클라이언트의 요청을 예약·전달하지 않고, 전달한 뒤 끊긴 요청은 이미 upstream에 갔으므로 차감한다.
-- relay 입력 한도의 16,384바이트는 OpenCode가 덧붙이는 메시지 몫이다.
+- relay 프로필이 문맥에 더하는 16,384바이트는 OpenCode가 덧붙이는 메시지 몫이다.
   - 가짜 upstream 실행에서 잰 몫은 요청마다 5,178~5,181바이트(시스템 문구와 identity 파일 읽기 문구, 작업 경로 길이에 따라 조금 다르다)이다.
   - 여유는 약 11,200바이트다.
 - 비용은 요청과 출력 크기에 비례한다.
@@ -870,7 +863,7 @@ manifest(config)는 아래 파일이다.
 - 추론 토큰도 출력으로 센다.
   - 역할에 추론 effort를 주면 같은 출력 한도 안에서 답이 잘릴 수 있다(완료 사유가 `stop`이 아니면 `model_output_incomplete`, 잘린 JSON은 `output_answer_cut`).
   - 역할별 호출 출력 상한과 제한시간으로 그 여유를 따로 준다([역할별 모델 설정](#역할별-모델-설정)).
-  - Anthropic 키 파일이나 평가 relay로 가는 Claude 모델의 `xhigh`·`max` 호출은 정하지 않아도 64,000이고, 상한에서 멈춘 호출은 `model_output_cap_reached`와 호출 기록의 `output_cap`으로 그 원인을 남긴다.
+  - Anthropic 키 파일이나 relay로 가는 Claude 모델의 `xhigh`·`max` 호출은 정하지 않아도 64,000이고, 상한에서 멈춘 호출은 `model_output_cap_reached`와 호출 기록의 `output_cap`으로 그 원인을 남긴다.
   - 출력 토큰 예산은 그대로 답의 크기(서술 길이, 후보 수)를 정한다.
 
 ## PR 변경 내용
@@ -1072,9 +1065,9 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 
 - 단위는 계획 순서로 꺼낸다. 단위 안의 작업은 차례대로 실행한다. 다른 단위의 출력을 읽는 단위는 `review.contract`뿐이다. 이 작업은 slice 기록을 읽으므로 앞의 단위가 모두 끝난 뒤 시작한다.
 - 병렬도 1은 하나씩 실행한다.
-- 예산 relay는 요청을 하나씩 처리한다. 그래서 attempt의 모델이 relay이면 설정과 관계없이 1로 실행한다.
+- relay는 요청을 하나씩 처리한다. 그래서 attempt의 모델이 relay이면 설정과 관계없이 1로 실행한다.
   - 에이전트의 `--model-relay-file`이든, attempt마다 서비스 설정에서 읽는 `agent.model.relay_file`이든 같다.
-  - 대기열에서 기다린 시간이 모델 제한시간을 쓰지 않게 하려는 것이다. 유료 평가 실행은 relay를 거치므로 직렬이다.
+  - 대기열에서 기다린 시간이 모델 제한시간을 쓰지 않게 하려는 것이다.
 - 기본값 4는 보통 상한(99)에서 slice 약 40쌍의 대기 시간을 줄이면서 공급자 동시 요청과 OpenCode 프로세스 메모리를 작게 유지하는 값이다. 동시 요청은 노드의 worker 수 × 병렬도까지 늘어난다.
 
 **결정 규칙.** 상한의 모든 판단은 순차 실행과 같은 결론을 낸다. 쌍의 입장과, 형식 복구·재시도를 포함한 각 호출이 여기에 해당한다. 판단은 "계획 순서에서 이 단위 앞에 있는 단위들의 호출 + 이 단위 자신의 호출 < 문턱"을 묻는다. 문턱은 순차 실행과 같다(입장 예비, 조사 재시도의 확인 예비, 분류 몫).
@@ -1117,7 +1110,7 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
 | 99 | 병렬도 4 | 346초 | 264초 | 100 |
 
 - 요청은 연결 확인 한 번을 포함한다. 검토 쌍 구간은 첫 slice 요청이 도착한 때부터 마지막 답까지다.
-- 같은 상한의 세 실행은 받은 요청의 multiset(`scripts/regression_pilot.py --compare-dumps`), task 상태, 정규화한 보고서가 같다.
+- 같은 상한의 세 실행은 받은 요청의 multiset, task 상태, 정규화한 보고서가 같다.
   - 정규화는 실행 ID, 시각, 산출물 크기, gitleaks 출력 안의 줄 위치를 지운다. gitleaks는 실행마다 탐지를 다른 순서로 쓴다.
   - 목록 순서는 정렬하지 않고 비교했다. 순서만 다른 목록은 `artifacts`(무작위 산출물 ID 순) 하나였다.
 - 상한 20에서는 slice 일곱 쌍이 상한 바로 아래에서 승인되므로, 뒤 쌍이 앞 쌍을 기다려 거의 차례대로 실행됐다.
@@ -1573,8 +1566,6 @@ overview 조사(`review.investigate`)가 보내지 못한 코드와 테스트 �
   - 계획한 후속 조사 task, 호출이 하나 이상 있는 task(`tasks_run`)와 수락한 task
   - 호출하지 않은 task의 이유별 수. 호출 전에 실패한 task는 그 이유로 센다.
   - 호출 수, 새로 보낸 발췌와 그 줄(조사 요청에 없던 줄을 파일마다 한 번), 후보 처리별 수
-  - `scripts/quality_eval.py`와 `quality_score.py`가 이 객체를 그대로 읽는다.
-- 회귀 파일럿 검사는 후속 조사 기록을 조사 줄의 반복 금지 규칙에서 빼고 그 새 줄을 따로 센다([회귀 집합 실행](EVALUATION.md#회귀-집합-실행)).
 
 ### 후속 조사 승인 측정
 
@@ -1644,16 +1635,15 @@ scripted caller로 잰 승인이다. 조건은 최소 요청 예산, Go package�
   - OpenAI 호환 키 파일과 키 없는 모델에서 직접 읽기를 켜면 모델 설정 오류(`model_settings_invalid`)이고 직접 읽기 없이 대신 보내지 않는다.
   - OpenCode 설정 파일에 등록한 모델은 OpenCode 2.x에서 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이면 직접 읽는다([설정 파일의 등록 모델](#설정-파일의-등록-모델)의 직접 읽기, [A125](DECISIONS.md)).
     - 그 밖의 패키지와 1.x 실행 파일은 이유를 밝힌 같은 설정 오류다.
-- **평가 relay(`codeye-gateway`).** ready 파일에 `tool_round_trips: "messages"`를 밝힌 Claude relay에서만 직접 읽는다([A86](DECISIONS.md)). 그런 relay는 `--messages-front`로 시작한다.
-  - 그런 relay에서는 직접 읽든 아니든 모든 검토 호출이 OpenCode의 `@ai-sdk/anthropic` 패키지로 relay의 Messages 앞단(`base_url`의 `/messages`)에 가고, relay가 요청 바이트를 그대로 Anthropic에 전하며 회차마다 예약·정산한다([Messages 앞단](EVALUATION.md#messages-앞단)).
+- **relay(`codeye-gateway`).** relay 파일에 `tool_round_trips: "messages"`를 밝힌 Claude relay에서만 직접 읽는다([A86](DECISIONS.md)).
+  - 그런 relay에서는 직접 읽든 아니든 모든 검토 호출이 OpenCode의 `@ai-sdk/anthropic` 패키지로 relay의 Messages 앞단(`base_url`의 `/messages`)에 간다.
     - 요청은 직접 Anthropic 호출과 같다.
   - effort는 역할이 정했을 때만 보내고, 정하지 않으면 보내지 않아 공급자 기본값(Sonnet 5.5 `high`, Opus 5.5 `medium`)이 적용되며 기록의 effort는 비어 있다.
   - 직접 읽는 호출의 관리 설정 모델은 `tool_call: true`이고, 선언하는 컨텍스트는 relay 요청 한도에 원문 예산과 도구 정의·도구 호출·thinking 블록의 몫 256 KiB를 더한 값이다.
   - 앞단을 밝히지 않은 relay에서는 모든 호출이 chat completions 경로로 간다.
-  - 자체 서빙 모델의 relay(`tool_round_trips: "chat_tools"`, [평가](EVALUATION.md#자체-서빙-모델의-평가와-회귀-실행))도 직접 읽기를 허용하고, 그 호출은 OpenAI 호환 chat completions의 `tool_calls`로 왕복한다(관리 설정 모델의 `tool_call: true`).
+  - 자체 서빙 모델의 relay(`tool_round_trips: "chat_tools"`)도 직접 읽기를 허용하고, 그 호출은 OpenAI 호환 chat completions의 `tool_calls`로 왕복한다(관리 설정 모델의 `tool_call: true`).
   - gpt-* relay와 두 앞단 어느 쪽도 밝히지 않은 relay에서 직접 읽기를 켜면 이유를 밝힌 설정 오류다.
-  - relay를 거친 직접 읽기는 `TestLiveExplorationThroughTheRelay`가 시험한다.
-  - OpenCode 2.4.5가 모든 요청에 더하는 beta 머리글은 앞단이 adaptive thinking 옆에서만 받는다([OpenCode 2.x](#opencode-2x)).
+  - relay 파일로 직접 읽는 제품 경로는 `scripts/exploration_smoke.py`가 시험한다(TC-437).
 
 ### 도구
 
@@ -1787,10 +1777,8 @@ scripted caller로 잰 승인이다. 조건은 최소 요청 예산, Go package�
   - 출력 상한은 단계마다 적용된다.
   - 바이트 예산(기본 96 KiB)이 한 호출이 받는 원문을 묶는다. 공급자 비용의 상한을 미리 정하지는 않는다.
   - 단계 수는 기록되는 도구 호출 수(`tool_calls + grace + 1`, 96 이하)로 묶인다.
-- 평가 relay를 거치면 단계(회차)마다 장부가 예약·정산하고 장부 상한이 그대로 걸린다.
-  - 대화 중간에 예산이 모자라면 그 회차가 거절되어 호출은 실패한 호출(`model_unavailable`)로 끝난다. 호출 기록에는 그때까지의 단계와 도구 호출이 남는다.
-  - relay의 기한(`--upstream-deadline`)은 단계 하나의 제한시간이고 호출 전체는 호출 제한시간이 묶는다.
-  - 호출 기록의 `usage`는 직접 호출처럼 입력·출력만 싣는다. 캐시 쓰기·읽기 토큰은 장부에 있다.
+- 대화 중간에 relay가 회차를 거절하면 호출은 실패한 호출(`model_unavailable`)로 끝난다. 호출 기록에는 그때까지의 단계와 도구 호출이 남는다.
+- 호출 기록의 `usage`는 입력·출력만 싣는다.
 
 ### 세션 프로필
 
@@ -1876,7 +1864,7 @@ scripted caller로 잰 승인이다. 조건은 최소 요청 예산, Go package�
 
 - 모두 기본으로 꺼져 있고 서로 독립이다.
 - 끄면 계획·task 키·요청·기록·보고서에 이 장치가 더하는 것이 없다. 기록과 보고서에는 팩 판·digest가 남는다.
-  - `TestRequestsWithoutChangeContextKeepTheirBytes`(예시 기록의 모든 요청 digest)와 회귀 파일럿의 `--compare-dumps`가 이를 확인한다.
+  - `TestRequestsWithoutChangeContextKeepTheirBytes`(예시 기록의 모든 요청 digest)가 이를 확인한다.
 - 네 스위치를 함께 켠 구성은 봉인 분할의 짝 측정에서 사전 규칙으로 지금 동작보다 낫다고 보이지 않았다. 그래서 기본값은 꺼짐이다([A121](DECISIONS.md), [평가 결과](EVALUATION-RESULTS.md#검토-비교-후보-네-스위치의-봉인-짝-측정)).
 - 스위치는 명시적으로 켜는 설정이다.
 
@@ -2599,7 +2587,7 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
 | 공급자가 키를 거부(HTTP 401·403) | `failed`(`model_auth_failed`) |
 | 공급자에 그 모델이 없음(HTTP 404) | `failed`(`model_not_found`) |
 | 사용량 제한(HTTP 429) | `failed`(`model_rate_limited`) |
-| 평가 relay 파일을 읽지 못함 | `failed`(`model_relay_unavailable`) |
+| relay 파일을 읽지 못함 | `failed`(`model_relay_unavailable`) |
 | 직접 읽기 설정이 규칙을 어김 | `failed`(`model_settings_invalid`) |
 | 완료 사유가 `stop`이 아니거나 출력이 잘림(출력 상한에서 멈춘 호출 포함) | `failed`(`model_output_incomplete`) |
 | 그 밖의 OpenCode·공급자 오류 | `failed`(`model_unavailable`) |
@@ -2663,7 +2651,7 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - 모델 ID는 `PROVIDER/MODEL`이다.
     - provider는 소문자·숫자·`._-`, 모델 부분은 영숫자와 `._:@+-/`이고 단어 사이의 한 칸 공백(이어진 공백·앞뒤 공백 없음)도 받으며 `.`·`..` 경로 조각은 받지 않는다(라우터식 `vendor/model`은 받는다).
     - 전체는 160자까지다([설정 파일의 등록 모델](#설정-파일의-등록-모델)).
-  - 평가용 `codeye-gateway`의 모델(Sol·Terra·Luna와 `claude-opus-5-5`·`claude-sonnet-5-5`, relay가 받는 모델과 같다)은 relay 파일이 있을 때만 쓴다.
+  - `codeye-gateway`의 모델(Sol·Terra·Luna와 `claude-opus-5-5`·`claude-sonnet-5-5`)은 relay 파일이 있을 때만 쓴다.
     - relay 모델의 출력·문맥 한도는 요청 예산에서 정한다([요청 크기](#요청-크기)).
   - 호출당 제한시간은 `--model-timeout`(기본 600초, 1초~30분)이다.
   - 설정이 없거나 형식이 틀리면 요청을 보내지 않는다(`model_not_configured`).
@@ -2705,7 +2693,7 @@ AI 코드 검토가 승인되고 안내 문서와 지원 언어 구현 경로가
   - 같은 세션의 `retry` 이벤트(2.x가 공급자 요청을 다시 보낼 때 낸다)는 답으로 읽지 않는다. 호출이 도는 동안 읽어 공급자가 계속 실패하는지 판정한다([공급자가 계속 실패할 때](#공급자가-계속-실패할-때)). 완료 뒤나 다른 세션의 `retry`는 순서 위반이다.
   - 공급자 사용량 제한 메시지는 `model_rate_limited`로만 남긴다.
 - **공급자와 인증.** 워커는 선택한 provider와 모델만 요청별 `OPENCODE_CONFIG_CONTENT`에 넣는다. OpenCode의 전송 방식·엔드포인트·인증은 [모델 설정](#모델-설정)을 따른다. 키 값은 argv에 넣지 않으며 실행 기록과 표준 출력·오류에서 가린다. 워커는 격리한 HOME과 환경변수로 실행한다.
-- **relay 파일.** 예산 relay를 쓸 때 ready 파일은 일반 파일이고 그룹·기타 권한이 없어야 하며(Windows 제외) 4,096바이트 이하다. `base_url`은 `http://127.0.0.1:PORT/v1`, token은 32~256자다. OpenCode에는 이 임시 로컬 token만 넘기고 실행 기록에서 가린다. 상위 API 키는 relay만 가진다. relay 운영은 [평가](EVALUATION.md)에 있다.
+- **relay 파일.** relay를 쓸 때 그 파일은 일반 파일이고 그룹·기타 권한이 없어야 하며(Windows 제외) 4,096바이트 이하다. `base_url`은 `http://127.0.0.1:PORT/v1`, token은 32~256자다. OpenCode에는 이 임시 로컬 token만 넘기고 실행 기록에서 가린다. 상위 API 키는 relay만 가진다.
 - **취소.** 컨텍스트 취소·제한시간은 프로세스 트리 정리까지 확인한다. 정리를 확인하지 못하면 `recovery_required`로 남기고 작업 디렉터리를 지우지 않는다. 이미 전송된 공급자 추론은 취소 뒤에도 청구될 수 있다. 공급자 측 생성의 확정 중단은 보장하지 않는다.
 - **실패 분류.** `opencode run`이 실패하면 JSON 오류 이벤트의 HTTP 상태와 오류 이름만 읽는다(1.x는 `error.name`·`error.data.statusCode`, 2.x는 `error.type`·`error.status`).
   - 401·403·`provider.auth`는 `model_auth_failed`
@@ -2817,31 +2805,27 @@ OpenCode 2.x의 `run`은 세션 서버를 거친다.
   - 검사는 호출마다 디렉터리 목록만 보고 내용은 읽지 않는다.
   - 시험(`TestLiveSystemConfigCannotOpenTools`)은 마운트 이름공간에 파일을 심는다. 1.19.6은 요청 하나에 도구 없이 끝나고, 2.4.5는 요청 없이 미지원으로 끝나며, plugin은 어느 쪽도 실행되지 않는다.
   - `codeye doctor`·`codeye tools`·`codeye model probe`가 운영자가 할 일과 함께 보인다([운영](OPERATIONS.md#opencode-판-고정)).
-- **평가 relay Messages 앞단.** 2.4.5는 모든 요청에 `anthropic-beta: interleaved-thinking-2025-05-14`를 더 보낸다.
-  - 앞단은 이 beta를 adaptive thinking 옆에서만 받는다.
+- **Messages의 beta 머리글.** 2.4.5는 모든 요청에 `anthropic-beta: interleaved-thinking-2025-05-14`를 더 보낸다.
   - adaptive thinking은 도구 호출 사이의 사고를 스스로 하므로 머리글이 바꾸는 것이 없다.
-  - `max_tokens`가 사고를 포함한 출력을 그대로 묶고 응답 블록과 `stop_reason`도 같다. 그래서 예약·정산 규칙이 그대로다.
-  - thinking 없이 이 beta가 오면 `unsupported_thinking`으로 거절한다([평가](EVALUATION.md)).
+  - `max_tokens`가 사고를 포함한 출력을 그대로 묶고 응답 블록과 `stop_reason`도 같다.
 - **상한 정지의 요청 수.** 2.x는 완료 사유 `length` 뒤 같은 세션에 이어 쓰기 요청을 두 번 더 보내고 세 번째도 잘리면 `output-limit`으로 끝낸다.
   - CODEYE는 첫 `length` 단계에서 호출을 상한 정지로 기록하지만 OpenCode 프로세스는 이어 쓰기를 마칠 때까지 돈다.
     - 그래서 상한에 걸린 호출 하나가 공급자 요청을 최대 3개 쓰고, 요청마다 출력이 선언한 상한까지 갈 수 있다.
-  - 직접 키와 chat completions relay에서는 3개가 모두 나간다. relay는 요청마다 따로 예약하므로 장부 상한은 넘지 않는다.
-  - Messages 앞단 relay는 이어 쓰기 요청을 예약 전에 `conversation_unattributed`로 거절해 1개만 쓴다. 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`).
+  - 키 파일로 부르는 호출에서는 3개가 모두 나간다. 호출은 상한 정지로 남는다(가짜 upstream `--mode capped`, `TestLiveCapStopIsTold`).
   - 상한 정지한 호출의 usage는 출력이 끝낸 모든 단계의 토큰 합이다(2.x는 최대 3단계, 1.x는 상한에 걸린 단계 하나).
     - 이어 쓴 글은 답으로 받지 않는다.
   - 상한 정지한 호출의 기록에는 1.x에서도 토큰이 실린다.
     - 이 기록 때문에 1.x의 요청이 달라지지 않는다(`TestCapStopRecordsTheBilledTokens`).
-  - `scripts/quality_eval.py`의 계획 상한(`upper.ledger_microusd`·`upper.requests`)은 2.x 실행 파일이면 3을 곱한다(`cap_continuations: 2`, `--version`으로 정하고 답을 읽지 못해도 2.x로 본다).
   - 2.x에서 상한을 정하지 않은 호출의 상한은 Anthropic 128,000, OpenAI 없음이다. 1.x는 32,000이다.
     - CODEYE의 검토 호출은 늘 상한을 선언한다. 기본은 16,384, `xhigh`·`max`는 64,000이다. 그래서 이 기본값은 상한을 실을 수 없을 때만 쓰인다.
   - 2.x의 provider ID `openai` 호출(OpenAI 키 파일)은 선언한 상한이 요청에서 지워져 공급자 기본값까지 출력할 수 있고 `model_setting_not_applied`가 남는다.
     - 이 호출의 비용은 호출 수와 상한으로 묶이지 않는다.
-    - 평가 relay는 provider ID가 `codeye-gateway`라 영향이 없다.
+    - relay는 provider ID가 `codeye-gateway`라 영향이 없다.
 - **WebSocket 전송.** OpenAI Responses 경로는 공급자 WebSocket을 먼저 시도하고 HTTP로 돌아온다. 가짜 upstream 시험은 HTTP 경로를 쓴다.
 
-**요청 차이(앞선 측정의 범위).** 이 문서와 [평가](EVALUATION.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다. 자체 서빙 모델의 실행만 2.4.5다. 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다.
+**요청 차이(앞선 측정의 범위).** 이 문서와 [평가 결과](EVALUATION-RESULTS.md)의 요청 크기·비용·품질 측정은 OpenCode 1.19.5·1.19.6으로 한 것이다. 자체 서빙 모델의 실행만 2.4.5다. 2.4.5가 같은 검토 입력에서 보내는 요청은 다르다.
 
-비교는 `scripts/regression_pilot.py --dry-run`과 가짜 upstream `--dump`로 두 판을 같은 사례에 돌린 것이다. 사례는 Q01-before와 PR 사례 P01(요청 5개씩), 직접 읽기를 켠 Q01-before(요청 9개씩)이고, Messages 앞단 relay와 Anthropic 키를 썼다.
+비교는 가짜 upstream `--dump`로 두 판을 같은 사례에 돌린 것이다. 사례는 짧은 Go 함수 하나와 작은 pull request(요청 5개씩), 직접 읽기를 켠 같은 함수(요청 9개씩)이고, Messages 앞단 relay와 Anthropic 키를 썼다.
 
 - 시스템 프롬프트
   - 1.19.6은 약 8.8 KB 한 블록이다. OpenCode 하네스 소개, TodoWrite 안내 등이 들어 있다.
@@ -2979,7 +2963,6 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
   - 키가 없는 설정은 `auto`로 읽는다.
   - Hello의 `model_review_path`로 워커에 가며 `auto`는 싣지 않는다. 이전 감독자가 `auto`를 실어 보내도 워커는 기본과 같게 읽는다.
   - 관리 API `GET /admin/opencode`가 `excerpt`·`direct`만 읽기 전용으로 보여 준다.
-  - 회귀 실행은 `CODEYE_PILOT_REVIEW_PATH`(`quality_eval.py --model-review-path`)로 정하고, 정하지 않으면 `auto`다.
   - `excerpt`: 역할마다 발췌를 실은 요청을 보내는 발췌 경로다. 계획, 요청, 기록이 경로 설정이 없던 때의 검토와 바이트까지 같다(`TestExcerptPathUnchanged`).
   - `direct`: [직접 검토 세션](#직접-검토-세션)을 계획한다. 세션이 도구를 쓸 수 없는 노드에서는 각 세션이 자기 이유로 실패한다. PR 실행도 직접 경로다.
   - `auto`: 아래를 이 순서로 모두 만족하면 직접 경로이고, 아니면 처음 어긋난 조건의 이유로 발췌 경로다. 조건은 `opencode.DirectReviewChoice`의 주석 한 곳에 있다.
@@ -2988,7 +2971,7 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     3. 호출하는 OpenCode 실행 파일의 판을 안다. 아니면 `review_path_opencode_unknown`.
     4. 그 판이 2.x 이상이다. 아니면 `review_path_opencode_unsupported`. 시험하지 않은 2.x 판도 직접 경로이고 호출에 `opencode_version_untested`가 남는다.
     5. 모델의 공급자를 읽을 수 있다. 아니면 `review_path_tools_not_verified`.
-    6. 공급자가 직접 읽을 수 있다. 설정 파일의 모델은 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이고, 키 파일은 OpenAI·Anthropic이고, 평가 relay는 도구 front를 선언한다. 아니면 `review_path_tools_not_verified`.
+    6. 공급자가 직접 읽을 수 있다. 설정 파일의 모델은 패키지가 `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`이고, 키 파일은 OpenAI·Anthropic이고, relay는 도구 front를 선언한다. 아니면 `review_path_tools_not_verified`.
     7. 공유 로그인이 아니면 그 공급자의 도구 호출을 이 세대에서 확인했다(`ToolCallVerifiedOn`). 아니면 `review_path_tools_not_verified`.
     8. PR 실행이 아니다. 아니면 `review_path_pull_request`. 발췌 경로는 PR이 바꾼 파일을 먼저 검토하지만 직접 경로의 세션은 어느 파일이 바뀌었는지 듣지 않기 때문이다.
   - 판은 계획 밖에서 읽고, 호출이 실제로 쓰는 실행 파일의 판이다. 서비스 사본이 돌면 사본 기록의 판이고, 아니면 워커가 그 실행 파일에 `--version`을 한 번 묻는다.
@@ -2998,12 +2981,12 @@ AI 검토를 어느 경로로 할지 정하는 설정이다. 기본은 `auto`이
     - 쓰지 않는다:
       - `review_max_calls`. 세션과 다시 확인은 호출 상한을 세지 않는다. 세션은 6개, 다시 확인은 종류마다 30개까지다.
       - `timeout_seconds`. 메시지마다 정한 시간을 쓴다. 세션 40분과 후속 10분, 다시 확인 질문 10분, 답하기와 비교 15분, 후속 10분이다. 그 안에서 한 단계는 [단계 제한](#세션-호출) 5분이고 운영자 설정이 아니다.
-      - `review_output_tokens`·`review_request_bytes`. 세션 메시지의 출력 상한은 세션 역할의 `output_tokens`로만 정한다. 정하지 않으면 평가 relay 밖에서는 상한을 보내지 않는다. 메시지 글은 1 MiB까지다.
+      - `review_output_tokens`·`review_request_bytes`. 세션 메시지의 출력 상한은 세션 역할의 `output_tokens`로만 정한다. 정하지 않으면 relay 밖에서는 상한을 보내지 않는다. 메시지 글은 1 MiB까지다.
       - 발췌 역할(`roles.investigate` 등)의 값. 세션 역할 `session`·`recheck`은 `model`과 `timeout_seconds`를 받지 않는다. 세션 메시지는 모델 자체와 메시지마다 정한 시간을 쓴다.
       - `explore`·`explore_budget`. 세션은 자기 예산을 쓴다.
       - 비교 후보 옵션.
   - 실행 프로필: `deep-review`, `focused`, `with-tests` 모두 위 규칙을 따른다. `with-tests`의 테스트는 경로와 관계없이 돌고 보고서에 실리지만, 관찰한 테스트 결과를 검토에 쓰는 것은 발췌 경로의 검증 역할뿐이다. 직접 경로의 세션은 테스트 결과를 받지 않는다.
-- **정적 분석 결과 다시 확인 스위치.** 직접 경로는 [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인)을 기본으로 켠다. `agent.model.recheck_static_off: true` 또는 `codeye agent --model-recheck-static-off`로 끈다. Hello의 `model_recheck_static_off`로 워커에 가고, 관리 API `GET /admin/opencode`가 `recheck_static_off`로 읽기 전용으로 보여 준다. 회귀 실행은 `CODEYE_PILOT_RECHECK_STATIC_OFF=1`(`quality_eval.py --model-recheck-static-off`)이다. 발췌 경로에서는 아무 일도 하지 않는다.
+- **정적 분석 결과 다시 확인 스위치.** 직접 경로는 [정적 분석 결과 다시 확인](#정적-분석-결과-다시-확인)을 기본으로 켠다. `agent.model.recheck_static_off: true` 또는 `codeye agent --model-recheck-static-off`로 끈다. Hello의 `model_recheck_static_off`로 워커에 가고, 관리 API `GET /admin/opencode`가 `recheck_static_off`로 읽기 전용으로 보여 준다. 발췌 경로에서는 아무 일도 하지 않는다.
 - **기록.** 직접 경로의 세션 기록은 설정, 고른 경로, 이유(`review_path_configured`, `review_path_tools_verified`)를 `session.review_path`에 담는다.
   - `auto`가 발췌 경로를 고르면 역할 기록마다 이유를 제한 코드로 남긴다(`review_path_opencode_unsupported`, `review_path_opencode_unknown`, `review_path_tools_not_verified`, `review_path_pull_request`).
   - 보고서는 그 제한으로 발췌 경로가 돌았고 왜인지 보여 준다. 직접 경로가 돌았으면 `code_review.review_path`로 보여 준다.
@@ -3400,7 +3383,6 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 자체 서빙 모델 하나(`@ai-sdk/openai-compatible`)의 `codeye model probe --explore`는 `direct reading OK`를 냈다. 도구 세 개를 선언한 요청에 도구 호출 1회가 오고 그 뒤 답이 왔다.
     - 그 모델로 직접 읽기를 켠 회귀 실행 한 사례에서는 직접 읽기 호출 3회 가운데 1회가 도구를 3번 불렀고 읽기 1건이 서빙됐다(판정 `partial`).
     - 전체 회귀 집합 실행의 결과는 [평가 결과](EVALUATION-RESULTS.md#설정-파일-모델의-직접-읽기-회귀-실행opencode-245-2026-12-08)에 있다.
-    - 회귀 실행의 직접 모델 모드는 설정 파일 모델에 직접 읽기를 켜고 보고서의 호출 기록으로 직접 읽기가 있었는지 센다([직접 모델 기능 확인](EVALUATION.md#직접-모델로-하는-기능-확인), [A126](DECISIONS.md)).
 - 모델 목록.
   - `GET /admin/opencode`의 `models`가 선택한 설정 파일(없으면 서비스 계정의 기본 `~/.config/opencode/opencode.json`, 없으면 `.jsonc`)에 등록된 모델의 이름만 싣는다.
   - 키, 주소, 머리글, 파일 내용은 싣지 않는다.
@@ -3447,7 +3429,7 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 | `agent.model.effort` | `minimal`·`low`·`medium`·`high`·`xhigh`·`max` | 모든 검토 호출과 `codeye model probe`의 추론 effort. 없으면 보내지 않는다 |
 | `roles.<역할>.effort` | 같은 값 | 그 역할 호출의 effort. 없으면 위의 값 |
 | `roles.<역할>.model` | `PROVIDER/MODEL` 또는 모델 이름 | 그 역할 호출의 모델. 같은 provider의 모델만 받고 같은 키·엔드포인트를 쓴다. relay로는 relay의 모델만 받는다 |
-| `roles.<역할>.output_tokens` | 1,536~65,536 | 호출 하나의 출력 상한(추론과 답). 없으면 기본 상한이고, Anthropic 키 파일이나 평가 relay로 Claude 모델에 effort `xhigh`·`max`로 가는 호출은 64,000이다(아래 높은 effort의 기본 상한) |
+| `roles.<역할>.output_tokens` | 1,536~65,536 | 호출 하나의 출력 상한(추론과 답). 없으면 기본 상한이고, Anthropic 키 파일이나 relay로 Claude 모델에 effort `xhigh`·`max`로 가는 호출은 64,000이다(아래 높은 effort의 기본 상한) |
 | `roles.<역할>.timeout_seconds` | 1~1800 | 그 역할 호출의 제한시간. 없으면 `timeout_seconds`이고, 호출의 출력 상한이 32,000을 넘으면 600초 × 상한 ÷ 32,000과 그중 긴 값이다(64,000이면 1,200초) |
 | `agent.model.explore`, `roles.<역할>.explore`, `agent.model.explore_budget` | [모델 직접 읽기](#설정) | 조사·검증 호출의 직접 읽기 스위치와 예산 |
 
@@ -3484,8 +3466,8 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 |---|---|---|---|
 | `openai`(`@ai-sdk/openai`, Responses) | `reasoningEffort` | `reasoning.effort` | 가짜 upstream으로 확인 |
 | `anthropic`(`@ai-sdk/anthropic`, Messages) | `effort` | `output_config.effort` | 가짜 upstream으로 확인 |
-| OpenAI 호환(`@ai-sdk/openai-compatible`, 키 파일의 `openai_compatible`, 패키지 없는 설정 provider) | `reasoningEffort` | `reasoning_effort`(chat completions) | 평가 relay를 거쳐 확인(relay가 Responses의 `reasoning.effort`로 옮긴다) |
-| 평가 relay(`codeye-gateway`) | `reasoningEffort` | relay가 받는 `reasoning_effort` | 가짜 upstream으로 확인 |
+| OpenAI 호환(`@ai-sdk/openai-compatible`, 키 파일의 `openai_compatible`, 패키지 없는 설정 provider) | `reasoningEffort` | `reasoning_effort`(chat completions) | relay를 거쳐 확인(relay가 Responses의 `reasoning.effort`로 옮긴다) |
+| relay(`codeye-gateway`) | `reasoningEffort` | relay가 받는 `reasoning_effort` | 가짜 upstream으로 확인 |
 | OpenCode 설정 파일의 provider | 그 `npm` 패키지의 옵션 | 위와 같음 | `@ai-sdk/anthropic`·`@ai-sdk/openai`를 쓰는 다른 이름의 provider로 확인 |
 | 그 밖의 패키지(`google`, `azure`, `xai`, `mistral`, `groq`, `deepinfra`, `cerebras`, `cohere`, `togetherai`, `perplexity`, `openrouter`), 키 없는 OpenCode Zen 모델 | 없음 | 보내지 않음 | 확인하지 않음 |
 
@@ -3516,19 +3498,19 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
   - 관리 환경은 호출이 32,000보다 큰 상한을 선언할 때만 그 호출의 환경에 이 변수를 선언값으로 넣는다(`executor.DeclaredOutputCap`).
     - 그래서 32,000 이하를 선언하거나 아무것도 선언하지 않은 호출의 환경·설정·argv에는 이 변수가 더해지지 않는다. 고정된 digest 그대로다(`TestProfilesWithoutRoleSettingsUnchanged`, `TestOutputTokenMaxOnlyAboveDefault`).
     - 예외는 상한을 선언한 직접 읽는 키 파일 호출의 문맥 한도다. 아래 출력 상한의 탐색 몫만큼 크다.
-    - 선언한 상한은 48,000·64,000에서도 그대로 요청에 실린다(`TestLiveOutputCapReachesTheUpstream`: Anthropic·OpenAI 키, relay의 chat completions와 Messages 앞단).
+    - 선언한 상한은 48,000·64,000에서도 그대로 요청에 실린다(`TestLiveOutputCapReachesTheUpstream`: Anthropic·OpenAI 키).
   - 운영자 OpenCode 설정 파일이 모델에 정한 `limit.output`은 운영자의 값이라 이 변수를 넣지 않는다.
   - 32,000보다 커도 역할 `output_tokens`를 주지 않으면 32,000이 나간다.
   - OpenCode 2.4.5에는 이 최대값과 변수가 없다.
     - 선언한 상한은 그대로 나간다. 선언하지 않으면 Anthropic은 128,000, OpenAI는 상한 없이 나간다.
     - provider ID가 `openai`인 호출(OpenAI 호환 키 파일 포함)은 선언한 상한도 OpenCode가 지워 보내지 않으므로 그 호출 기록에 `output_cap`이 없고 `model_setting_not_applied`가 남는다([OpenCode 2.x](#opencode-2x)).
 - **상한의 범위.** 역할 출력 상한은 1,536~65,536이다.
-  - 65,536은 출력 토큰 예산(`review_output_tokens`)의 최대이자 평가 relay `--max-output-tokens`의 최대다.
-  - 설정한 값, 보내는 값, relay의 예약과 평가 runner의 비용 추정이 같은 값이 된다.
+  - 65,536은 출력 토큰 예산(`review_output_tokens`)의 최대다.
+  - 설정한 값과 보내는 값이 같다.
   - Claude Sonnet 5.5·Opus 5.5의 출력 한도(128K)는 이보다 크다.
   - 모델 한도보다 큰 값을 주면 공급자가 요청을 거부하고 호출이 실패한다. 다른 값으로 바꿔 보내지 않는다.
 - **높은 effort의 기본 상한.** 다음 조건에서 effort `xhigh`·`max`로 가는 검토 호출은 역할의 `output_tokens`가 없으면 64,000을 선언한다(`HighEffortOutputTokens`).
-  - 호출이 실제로 가는 provider 종류가 Anthropic 키 파일(`credential_file`의 `anthropic`, OpenAI 호환 아님)이거나 평가 relay다(`HighEffortKind`).
+  - 호출이 실제로 가는 provider 종류가 Anthropic 키 파일(`credential_file`의 `anthropic`, OpenAI 호환 아님)이거나 relay다(`HighEffortKind`).
   - 모델이 Claude 모델이다. 모델 이름의 마지막 부분이 `claude-`로 시작하면 Claude 모델이다.
   - effort는 역할의 값, 없으면 모든 호출의 값이다.
   - relay에서는 출력 토큰 예산이 64,000보다 작을 때만이다.
@@ -3565,13 +3547,6 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
     - 1,200초는 입력 처리와 변동을 덮는 여유를 둔, 끊지 않기 위한 상한이다([A92](DECISIONS.md)).
   - relay는 답을 다 모은 뒤 한 번에 보내므로 `headerTimeout`·`chunkTimeout`도 같은 값을 따른다.
   - 32,000 이하를 선언하거나 선언하지 않은 호출의 제한시간은 이 규칙으로 늘지 않고 `--model-timeout`이나 제품 기본(600초)이다.
-  - 평가 relay를 쓸 때는 relay의 `--upstream-deadline`을 모든 역할의 실효 제한시간(역할의 `timeout_seconds`, 없으면 위 규칙의 값)과 같게 둔다.
-    - 한 역할만 32,000을 넘는 상한이면 역할마다 제한시간이 달라지므로 `--model-timeout`(모든 역할)을 그 긴 값으로 주어 맞춘다.
-    - 평가 runner는 다른 값을 거절하며 맞출 값을 알린다.
-  - relay의 기한이 클라이언트보다 길면 클라이언트가 이미 버린 답을 relay가 계속 기다려 장부에서 비용을 치르고, relay는 한 번에 한 요청만 보내므로 다음 요청도 그만큼 밀린다.
-    - 짧으면 클라이언트가 아직 기다리는 느린 높은 effort 호출을 relay가 끊고 예약 전액을 차감한다.
-    - relay 기한은 하나이므로 두 경우를 모두 피하는 규칙은 같은 값뿐이다(클라이언트 제한시간은 OpenCode 시작 시간도 포함하므로 relay는 그 몇 초만큼만 더 기다릴 수 있다).
-  - 평가 runner는 이 규칙을 시작 전에 검사한다([표본과 예산](EVALUATION.md#표본과-예산)).
 - **기록.** 호출 기록(`calls[]`)과 보고서의 `review_calls[]`는 실제로 보낸 effort를 `effort`에 싣는다. 보내지 않은 호출과 이 필드가 없던 기록에는 없다.
   - 모델은 `model`에 역할의 모델이 남는다.
   - 이 필드를 받는 decoder와 같은 보고서 생성기(builder 26)가 쓴다. 이전 생성기는 이 필드가 있는 기록을 받지 않았으므로 같은 입력에서 다른 보고서가 나오지 않는다.
@@ -3719,11 +3694,10 @@ OpenCode 설정 파일에 등록된 모델을 그대로 고른다. 두 형식(1.
 
 - 회귀: `go test -race ./internal/worker/review/... ./internal/worker/run`. 실제 OpenCode와 가짜 upstream으로 `codeye start`의 키 파일 경로 전체(시작, probe, 검토 단계 수락, 키 거부 사유, 시험하지 않은 버전, 키 미노출)를 `python3 scripts/test_postgres.py --smokes-only --instance-model`이 확인한다(비용 없음). 예시와 부정 입력: `python3 scripts/validate_bundle.py`. 일반 CI는 유료 모델을 호출하지 않으며 scripted caller만 쓴다. scripted caller 결과는 플랫폼 검사의 근거이고 지침 품질의 근거가 아니다.
 - 실모델 시험은 명시적으로 환경을 준 경우에만 실행한다.
-  - `CODEYE_TEST_OPENCODE_BIN`과 시험마다 필요한 변수를 주고 `go test -v -count=1 -run '^TestLiveInFlightCancel$' ./internal/worker/opencode`처럼 하나씩 실행한다.
-  - 실제 공급자를 부르는 것은 `TestLiveOpenCode`(`CODEYE_TEST_OPENCODE_MODEL`, 키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`)와 `TestLiveInFlightCancel`(`CODEYE_TEST_REVIEW_RELAY`, `CODEYE_TEST_REVIEW_LEDGER`)이다.
-  - `internal/worker/opencode`의 `TestLiveEffortReachesTheUpstream`·`TestLiveOutputCapReachesTheUpstream`·`TestLiveCapStopIsTold`와 `internal/worker/review`의 `TestLiveExploration`·`TestLiveExplorationThroughTheRelay`는 `scripts/fake_model_upstream.py`를 상대로 해 비용이 없다(변수는 각 시험의 주석에 있다).
-  - `TestLiveRelaySlowAnswer`는 비용 없이 relay 뒤에 `scripts/fake_model_upstream.py --delay-seconds 320`을 두고 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다.
-  - 검토 역할 전체를 실모델로 돌리는 경로는 회귀 파일럿(`scripts/regression_pilot.py --pilot`, [평가](EVALUATION.md))이다. 비용이 든다.
+  - `CODEYE_TEST_OPENCODE_BIN`과 시험마다 필요한 변수를 주고 `go test -v -count=1 -run '^TestLiveOpenCode$' ./internal/worker/opencode`처럼 하나씩 실행한다.
+  - 실제 공급자를 부르는 것은 `TestLiveOpenCode`(`CODEYE_TEST_OPENCODE_MODEL`, 키 파일은 `CODEYE_TEST_MODEL_CREDENTIAL`)다.
+  - `internal/worker/opencode`의 `TestLiveEffortReachesTheUpstream`·`TestLiveOutputCapReachesTheUpstream`·`TestLiveCapStopIsTold`·`TestLiveInFlightCancel`과 `internal/worker/review`의 `TestLiveExploration`은 `scripts/fake_model_upstream.py`를 상대로 해 비용이 없다(변수는 각 시험의 주석에 있다).
+  - `TestLiveRelaySlowAnswer`는 `scripts/fake_model_upstream.py --delay-seconds 320`을 가리키는 relay 파일(`CODEYE_TEST_REVIEW_RELAY`)과 `CODEYE_TEST_MODEL_TIMEOUT=400s`로 OpenCode의 기본 300초 대기를 넘는 응답이 검토에 닿는지 본다.
   - 시험 체계는 [시험](TESTING.md)에 있다.
 
 ## 한계

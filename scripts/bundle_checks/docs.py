@@ -1,100 +1,12 @@
-"""Holdout corpus, Markdown link, document naming and source naming checks."""
+"""Markdown link, document naming and source naming checks."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
 import re
-import sys
 
 from .common import ROOT, ensure
-
-
-def check_holdout_corpus() -> None:
-    """보류 corpus의 구조·위치·digest·누설을 도구 없이 확인하고 봉인 digest와 대조한다."""
-    import subprocess
-
-    corpus = ROOT / "fixtures/quality-holdout/corpus.py"
-    env = {"PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8"}
-    result = subprocess.run([sys.executable, "-I", str(corpus), "validate"], capture_output=True, text=True, timeout=300, env=env)
-    tail = " | ".join((result.stdout + result.stderr).strip().splitlines()[-5:])
-    ensure(result.returncode == 0, "holdout corpus validate failed: " + tail)
-    out = subprocess.run([sys.executable, "-I", str(corpus), "digest"], capture_output=True, text=True, timeout=300, env=env)
-    ensure(out.returncode == 0 and out.stdout.split(), "holdout corpus digest failed")
-    sealed = "99904b7bdf1239eb3f0732a465a43ec51ff735594f15f23af11ec701bbc424be"
-    ensure(out.stdout.split()[-1] == sealed, "holdout corpus digest differs from the sealed digest; a changed holdout needs a new seal recorded in docs/EVALUATION.md")
-    print(f"PASS: holdout corpus (structure, locations, digests, leakage scan; sealed digest {sealed[:12]})")
-
-
-# Sealed digest of the project-defects holdout split (docs/EVALUATION.md, 봉인 표) and the main commit
-# the sealed baseline build comes from. None while no holdout split is sealed: the split must then have
-# no case and the table's current-holdout row must say so.
-PROJECT_HOLDOUT_SEAL = None
-PROJECT_HOLDOUT_BASELINE = None
-# Holdout splits spent by one evaluation each. Their cases moved to the `spent` split. Key: the digest
-# each group was sealed with (recomputed under the holdout name, corpus.py SPENT_SEALS); value: the
-# same cases' digest under the spent name. PROJECT_SPENT_DIGEST is the whole spent split.
-PROJECT_SPENT_SEALS = {
-    "d4cec596f2f7b17619113848663d7031f55102b244a9b77294e90ec71875107f":
-        "47b81621586f0ae30351421749483652e59cc9ab9f5b55c2473b12c598481cdb",
-    "60ee262c6ec9cd8937401b68e640e2f868094a1645e631bbd8afb148e05bc8ac":
-        "971db8db49c11a545d14546939778968098f7eee6561ccf88b78887226a91e9c",
-    "f6c66f6f31676398464447d0bf5830e9d2d748eea18edf0de3372c42c3995b2d":
-        "0a0f5418cdd76af635b1777257a8652f9a808e072284cf7666d843e55ded2641",
-}
-PROJECT_SPENT_DIGEST = "88a8d3561eccf26c271dc78dc584923881dfa711d50978a5618770bc6ddce2a3"
-NO_HOLDOUT_ROW = re.compile(r"^\| 프로젝트 규모 holdout\(현재\) \| 없음 \|", re.MULTILINE)
-
-
-def check_project_defect_corpus() -> None:
-    """Project-defects corpus offline: metadata, patches and label locations of every case, the
-    declared holdout state (its seal, or no case and no seal), and each spent group against the digest
-    it was sealed with. Repositories are not fetched (verify does that)."""
-    import subprocess
-
-    corpus = ROOT / "fixtures/project-defects/corpus.py"
-    env = {"PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8"}
-
-    def digest(*argv):
-        return subprocess.run([sys.executable, "-I", str(corpus), "digest", *argv], capture_output=True, text=True,
-                              timeout=300, env=env)
-
-    result = subprocess.run([sys.executable, "-I", str(corpus), "validate"], capture_output=True, text=True, timeout=300, env=env)
-    tail = " | ".join((result.stdout + result.stderr).strip().splitlines()[-5:])
-    ensure(result.returncode == 0, "project-defects corpus validate failed: " + tail)
-    recorded = (ROOT / "docs/EVALUATION.md").read_text(encoding="utf-8")
-    holdout = digest("--split", "holdout")
-    if PROJECT_HOLDOUT_SEAL is None:
-        ensure(PROJECT_HOLDOUT_BASELINE is None, "PROJECT_HOLDOUT_BASELINE is set without a holdout seal")
-        ensure(holdout.returncode != 0 and "has no case" in holdout.stderr,
-               "project-defects holdout split has cases but no seal; record its seal in docs/EVALUATION.md and "
-               "PROJECT_HOLDOUT_SEAL")
-        ensure(NO_HOLDOUT_ROW.search(recorded) is not None,
-               "docs/EVALUATION.md seal table must state that no project-scale holdout is sealed")
-        holdout_note = "no sealed holdout"
-    else:
-        ensure(holdout.returncode == 0 and holdout.stdout.split(), "project-defects holdout digest failed")
-        ensure(holdout.stdout.split()[-1] == PROJECT_HOLDOUT_SEAL, "project-defects holdout digest differs from its "
-               "seal; a changed holdout split needs a new seal recorded in docs/EVALUATION.md")
-        ensure(re.fullmatch(r"[0-9a-f]{40}", PROJECT_HOLDOUT_BASELINE or "") is not None,
-               "PROJECT_HOLDOUT_BASELINE must be a full commit SHA")
-        ensure(NO_HOLDOUT_ROW.search(recorded) is None, "docs/EVALUATION.md seal table still states no sealed holdout")
-        for value in (PROJECT_HOLDOUT_SEAL, PROJECT_HOLDOUT_BASELINE):
-            ensure(value in recorded, "docs/EVALUATION.md seal table lacks " + value[:12])
-        holdout_note = "holdout seal " + PROJECT_HOLDOUT_SEAL[:12]
-    checks = [(["--split", "spent"], PROJECT_SPENT_DIGEST, "the spent split")]
-    for seal, spent_name in PROJECT_SPENT_SEALS.items():
-        checks.append((["--split", "spent", "--seal", seal, "--as-split", "holdout"], seal, "spent seal " + seal[:12]))
-        checks.append((["--split", "spent", "--seal", seal], spent_name, f"spent seal {seal[:12]} under the spent name"))
-    for argv, want, what in checks:
-        out = digest(*argv)
-        ensure(out.returncode == 0 and out.stdout.split(), f"project-defects digest of {what} failed: {out.stderr.strip()}")
-        ensure(out.stdout.split()[-1] == want, f"project-defects digest of {what} differs from the record; spent cases "
-               "must stay as they were when their seal was spent, and a moved split needs its digests recorded")
-    for value in (*PROJECT_SPENT_SEALS, *PROJECT_SPENT_SEALS.values(), PROJECT_SPENT_DIGEST):
-        ensure(value in recorded, "docs/EVALUATION.md seal table lacks " + value[:12])
-    print(f"PASS: project-defects corpus (offline structure, patches, label locations; {holdout_note}, "
-          f"{len(PROJECT_SPENT_SEALS)} spent seals, spent split {PROJECT_SPENT_DIGEST[:12]})")
 
 
 def heading_anchors(text: str) -> set:
@@ -189,9 +101,9 @@ def check_code_doc_refs() -> int:
 # Labels that name a build stage, a release or a pack generation instead of
 # what a thing does. Contents and tracked path names of every text file are
 # checked, in either case: W and two digits as a word or name part (also after
-# _, @, / or -), R and a digit before - or _ (case IDs, relay names), _R and a
-# digit at a word end, "review" joined to R/V and a digit, the holdout's
-# earlier directory name, CODEYE_ with R/W and a digit, and the names of the
+# _, @, / or -), R and a digit before - or _ (names made of a letter and a digit), _R and a
+# digit at a word end, "review" joined to R/V and a digit, R and a digit
+# before "-quality", CODEYE_ with R/W and a digit, and the names of the
 # removed pack selection. tests: scripts/test_stage_labels.py.
 STAGE_PATTERNS = (
     re.compile(r"(?<![A-Za-z0-9])[Ww]\d{2}(?!\d)"),
@@ -205,8 +117,8 @@ STAGE_PATTERNS = (
 # Spellings that contain such a pattern but name something else: a GNU target
 # triplet of the C/C++ toolchain probe. API and upstream versions (/api/v1,
 # /v1/responses, /api/v3), module versions (pgx/v5), analyzer format IDs
-# (go-vet-json-v1), schema_version values and the regression case names
-# (Q01-before) do not match the patterns and need no entry.
+# (go-vet-json-v1) and schema_version values do not match the patterns and
+# need no entry.
 STAGE_KEEP = ("x86_64-w64-mingw32",)
 
 # Dependency lock files carry content hashes; a hash is not a name.

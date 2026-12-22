@@ -30,8 +30,8 @@ func switchOffConfigs(t *testing.T) map[string]Config {
 	}
 	exe := filepath.Join(dir, "opencode")
 	relay := write("relay.json", `{"base_url":"http://127.0.0.1:4567/v1","token":"tok-0123456789abcdef0123456789abcdef","model":"claude-opus-5-5"}`)
-	// The same relay's ready file with the fields a relay started without
-	// --messages-front writes besides the descriptor: nothing changes.
+	// The same relay's file with fields the descriptor does not define:
+	// nothing changes.
 	fields := write("fields.json", `{"base_url":"http://127.0.0.1:4567/v1","token":"tok-0123456789abcdef0123456789abcdef","model":"claude-opus-5-5","pid":7,"max_output_tokens":16384,"max_input_bytes":278528,"upstream_deadline_s":600.0,"script_sha256":"`+strings.Repeat("a", 64)+`"}`)
 	native := write("opencode.json", `{"model":"corp/m","provider":{"corp":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:9000/v1","apiKey":"fixture-secret"},"models":{"m":{"id":"upstream/model"}}}}}`)
 	// OpenCode 2.x form entries: without compatibility settings the managed

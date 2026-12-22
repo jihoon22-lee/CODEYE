@@ -20,7 +20,7 @@ def temporary_postgres(base):
 
     Yields (url, env, probe_env): env is os.environ without PG* variables plus
     GOTOOLCHAIN=local; probe_env adds libpq variables for psql. The server is
-    stopped on exit. Shared by this smoke and scripts/quality_eval.py.
+    stopped on exit.
     """
     password = secrets.token_hex(24)
     password_file = base / "password"
@@ -81,7 +81,6 @@ SMOKES = {
     "instance-model": ("instance_model_smoke", "model settings through a real OpenCode (TC-184, TC-272)"),
     "stages": ("stage_smoke", "the thirteen stages with a scripted mock model through a real OpenCode (TC-1717), then from the saved checklist (TC-1739)"),
     "stages-pull-request": ("stage_pull_request_smoke", "the thirteen stages of a pull request on a fake GitHub, with the scripted mock model through a real OpenCode (TC-1773)"),
-    "pilot": ("regression_pilot", "real-model pilot; sends paid model requests"),
 }
 
 # Smokes that start Chromium. Without web/dist some of them skip their browser
@@ -343,9 +342,6 @@ def main(argv=None):
                 import stage_pull_request_smoke
                 if not stage_pull_request_smoke.run(base, ROOT, env, probe_env):
                     skipped.append("TC-1773 건너뜀: OpenCode 2.x 없음")
-            if "pilot" in selected:
-                import regression_pilot
-                regression_pilot.run(base, ROOT, env)
             tail = f" ({'; '.join(skipped)})" if skipped else ""
             if args.go_shard:
                 print(f"PASS(--go-shard {args.go_shard}): Native PostgreSQL migration·이 부분의 저장 통합·"

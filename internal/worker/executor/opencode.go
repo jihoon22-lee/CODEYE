@@ -30,9 +30,9 @@ type LocalModelRelay struct {
 	Token   string `json:"token"`
 	Model   string `json:"model"`
 	// ToolRoundTrips is RelayMessagesFront when the relay serves the
-	// Anthropic Messages API at BaseURL (a Claude relay started with
-	// --messages-front): every call through it goes there, as built for a
-	// direct Anthropic call. "" when it serves chat completions only.
+	// Anthropic Messages API at BaseURL (a Claude relay whose file says so):
+	// every call through it goes there, as built for a direct Anthropic
+	// call. "" when it serves chat completions only.
 	ToolRoundTrips string `json:"tool_round_trips"`
 	// OutputTokens and ContextTokens are the limits the profile declares
 	// for the model, set by the adapter from the review budget (never read
@@ -162,8 +162,8 @@ func (t *ToolEndpoint) valid() bool {
 // OpenCode 1.19.6 were verified against scripts/fake_model_upstream.py
 // --tools: a credential of OpenAI (Responses: function_call items and
 // function_call_output) or of Anthropic (Messages: tool_use and
-// tool_result blocks), the evaluation relay's Messages front (the same
-// Anthropic package, through scripts/model_budget_relay.py), and the relay's
+// tool_result blocks), a relay's Messages front (the same Anthropic
+// package at the relay's address), and the relay's
 // self-served tool front (OpenAI-compatible chat completions with
 // tool_calls, verified with OpenCode 2.4.5 against a loopback fake). A model
 // of an OpenCode configuration file is verified for OpenCode 2.x only
@@ -308,9 +308,8 @@ func (p *ModelProvider) Relay() bool { return p != nil && p.relay != nil }
 // RelayFront reports whether p is the QA relay's Messages front.
 func (p *ModelProvider) RelayFront() bool { return p.Relay() && p.front }
 
-// MeteredModel reports whether the budget relay accepts this upstream model
-// (scripts/model_budget_relay.py ALLOWED_MODELS: its OpenAI and Anthropic
-// models).
+// MeteredModel reports whether a relay file may name this upstream model (the
+// OpenAI and Anthropic models the relay path knows).
 func MeteredModel(id string) bool {
 	switch id {
 	case "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "claude-opus-5-5", "claude-sonnet-5-5":

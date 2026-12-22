@@ -10,6 +10,7 @@ Linux 전용이다. 모델 호출·네트워크 다운로드는 없다.
 import hashlib
 import json
 import os
+import random
 import shlex
 import shutil
 import socket
@@ -26,10 +27,16 @@ from uuid import uuid4
 TERMINAL = {"partial", "completed", "failed", "cancelled", "recovery_required"}
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def free_port(host="127.0.0.1"):
+    """A port below the range Linux gives to outgoing connections: one from that range may be
+    taken by any connection made before the service listens."""
+    while True:
+        with socket.socket() as sock:
+            try:
+                sock.bind((host, random.randrange(20000, 32768)))
+                return sock.getsockname()[1]
+            except OSError:
+                continue
 
 
 def wait_for(description, probe, timeout=120):

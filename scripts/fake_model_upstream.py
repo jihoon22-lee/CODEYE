@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Dry-run double: a loopback-only fake of the OpenAI Responses and Anthropic Messages endpoints.
 
-It exists so the evaluation runner, OpenCode and the budget relay can be run end
-to end without a model or a key. It is NOT a model: every reply is a fixed
-placeholder derived from the request structure (role name, evidence ids), never
-from labels, and results produced through it carry no quality information. The
-relay reaches it only through `model_budget_relay.py --test-upstream
-http://127.0.0.1:PORT`.
+It exists so the product and OpenCode can be run end to end without a model or a
+key. It is NOT a model: every reply is a fixed placeholder derived from the
+request structure (role name, evidence ids), and results produced through it
+carry no quality information.
 
 `POST /v1/responses` answers in the Responses shape and `POST /v1/messages` in
 the Messages shape (a `thinking` block with empty text and a signature unique
@@ -32,10 +30,9 @@ messages the request holds), a stream ends with `data: [DONE]`, and a client who
 every API 503, as a server in maintenance does.
 `--dump` writes each payload as received, and its request headers beside it
 (`NNNN.headers`, without the credential headers); `payload_messages` reads
-the messages of either shape. Replies satisfy the relay's settlement rules (model
-`<requested>-fake`, `service_tier: default` on Responses, usage within the
-request bounds) and the CODEYE review
-output contract: `workspace_proof` is copied from the attached identity file and
+the messages of either shape. Replies name the model `<requested>-fake`, carry
+`service_tier: default` on Responses and usage within the request's bounds, and
+satisfy the CODEYE review output contract: `workspace_proof` is copied from the attached identity file and
 only evidence ids present in `<review-input>` are cited. A code or test excerpt
 longer than the citation limit is cited as a line range inside it
 (`ev_…:START-END`), and a candidate states a mechanism.
@@ -88,18 +85,17 @@ stands and the rest is not triaged). The choice of an item depends
 on its role, the snapshot digest and the item (candidate ID or position), not
 on the repair block, so the repair of an item gets the same fault.
 
-Modes: `normal` (small usage), `expensive` (usage at the relay's bounds, to
-exhaust a small ledger cap quickly), `fail` (HTTP 500, charged in full by the relay),
+Modes: `normal` (small usage), `expensive` (usage at the request's bounds: its input
+bytes and its output cap), `fail` (HTTP 500),
 `unauthorized` (HTTP 401, which OpenCode does not retry: a fast failing probe). Error
 bodies take the shape of the endpoint asked (`{"type": "error", "error": {...}}` on
 Messages).
-A request with `"stream": true` (OpenCode's OpenAI provider called directly, without
-the relay) gets the same reply as a Responses event stream; its `input` content
+A request with `"stream": true` (OpenCode's OpenAI provider) gets the same reply as a Responses event stream; its `input` content
 may be a list of `input_text` parts.
 `--tls-cert CERT --tls-key KEY` serves HTTPS (an internal endpoint behind a private
 CA, docs/OPERATIONS.md#운영자-ca); the key and certificate are the caller's test files.
-`--delay-seconds N` answers each request N seconds late, to see a slow model through the
-relay (which sends its headers only once the answer is complete) and OpenCode's waits.
+`--delay-seconds N` answers each request N seconds late, to see a slow model and
+OpenCode's waits.
 `--delay-jitter J --seed S` adds to that a delay between 0 and J seconds drawn from the
 seed and the request's review input, so concurrent requests (codeye agent
 --review-parallel) end in a seeded order other than the order they arrived in. Requests
@@ -120,8 +116,7 @@ the split on the product drops the repeated candidate as a duplicate (its
 narrowed-line rule); without the split the first exchange cites the whole
 excerpt, which that rule does not compare, and the candidate is kept.
 `--echo-text TEXT` appends an operator-chosen text to every investigate candidate
-title, to see whether a model's own words reach the verify request (the relay's
-`--allow-model-echo` path). The text comes from the operator, never from labels.
+title, to see whether a model's own words reach the verify request.
 `--tools PLAN` answers a request that offers tools (`tools` in the payload: the
 read-only exploration of docs/REVIEW.md#모델-직접-읽기) with scripted tool
 calls before the answer; a request that offers none is answered as without it.
@@ -716,7 +711,7 @@ def result_for(role: str, review_input, echo: str | None = None, shape: float = 
 
 
 def content_text(content) -> str:
-    """The text of a message: a string (the relay's rebuilt payload) or the
+    """The text of a message: a string or the
     list of input_text (or Messages text) parts OpenCode's OpenAI provider
     sends directly."""
     if isinstance(content, str):
@@ -779,7 +774,7 @@ TOOL_PRESETS = ("explore", "endless", "foreign")
 # Blocks a cache breakpoint looks back for an earlier entry (the API's
 # lookback window).
 CACHE_LOOKBACK = 20
-# Request headers a dump never keeps: the key and the relay token.
+# Request headers a dump never keeps: the credentials.
 CREDENTIAL_HEADERS = frozenset({"authorization", "x-api-key", "api-key", "cookie", "proxy-authorization"})
 # A served range in a tool result: "evidence_id: ev_…" and "lines: START-END".
 SERVED_ID = re.compile(r"evidence_id: (ev_[0-9a-f]{24})\nlines: (\d+)-(\d+)")
@@ -1073,7 +1068,7 @@ class FakeUpstream:
             return self._chat_reply(payload, number, call, text, input_bytes, cap)
         cap = int(payload.get("max_tokens" if messages_api else "max_output_tokens") or 1)
         if self.mode == "expensive":
-            usage_in, usage_out = input_bytes, cap  # the relay's bounds: input bytes and the output cap
+            usage_in, usage_out = input_bytes, cap  # the request's bounds: input bytes and the output cap
         elif self.mode == "capped":
             # The whole cap was written and the answer stops mid-way.
             usage_in, usage_out, text = max(1, input_bytes // 4), cap, text[:len(text) // 2]

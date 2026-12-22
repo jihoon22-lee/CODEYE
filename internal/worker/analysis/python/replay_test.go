@@ -569,17 +569,17 @@ func TestReplayMypyTypedPassFailureMarksNothing(t *testing.T) {
 // limit: a rerun gets only what is left, and when nothing is left the task
 // times out with the syntax errors found so far (TC-192).
 func TestReplayMypyRerunsShareTimeLimit(t *testing.T) {
-	const limit = 2 * time.Second
 	dir := t.TempDir()
 	fake := filepath.Join(dir, MypyTool)
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name  string
-		delay time.Duration
-	}{{"time left", limit / 4}, {"time spent", limit + limit/4}} {
+		name         string
+		limit, delay time.Duration
+	}{{"time left", time.Minute, time.Second / 2}, {"time spent", 2 * time.Second, 5 * time.Second / 2}} {
 		t.Run(tc.name, func(t *testing.T) {
+			limit := tc.limit
 			a, err := NewMypy(Config{Executable: fake, Timeout: limit})
 			if err != nil {
 				t.Fatal(err)

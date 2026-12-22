@@ -200,46 +200,6 @@ def pack_selection(languages=ROLE_EXAMPLE_LANGUAGES, exploration=False, change=F
     return pack, roles
 
 
-def review_path_selection(list_name: str, names) -> dict:
-    """The files and digest of the review-path texts names of list_name a
-    call sends (reviewpack.ForReviewPath): pack.yaml and the files those
-    names map to in pack.yaml's review_path section, without repeats and
-    sorted, hashed the way a role's selection is."""
-    pack_file = ROOT / "prompts/review/pack.yaml"
-    pack = yaml_file(pack_file)
-    check_review_path(pack, pack_file.parent)
-    entries = pack["review_path"][list_name]
-    for name in names:
-        ensure(name in entries, f"unknown review-path text {list_name}.{name}")
-    files = sorted({"pack.yaml", *(entries[name] for name in names)})
-    digest = hashlib.sha256()
-    for relative in files:
-        digest.update(relative.encode("utf-8") + b"\0" + within_root(pack_file.parent / relative).read_bytes() + b"\0")
-    return {"files": files, "digest": digest.hexdigest()}
-
-
-def review_path_roles() -> dict:
-    """The selections of the direct review path's calls, by role and kind
-    (a session's kind is record.SessionKindCode or SessionKindDocuments).
-
-    A session (internal/worker/review/sessions.go, sessionTask) sends the
-    direct list's review text, or review_docs for a documents session, with
-    the wrap-up note and the time-out follow-up. A recheck
-    (internal/worker/review/recheck.go, recheckTask) sends every text of its
-    list: recheck for a model finding, recheck_static for a static analysis
-    result (a slot whose key starts with "o", record.StaticSlot)."""
-    return {
-        "session": {
-            "code": review_path_selection("direct", ("review", "wrapup", "timeout_followup")),
-            "documents": review_path_selection("direct", ("review_docs", "wrapup", "timeout_followup")),
-        },
-        "recheck": {
-            "candidate": review_path_selection("recheck", REVIEW_PATH_NAMES["recheck"]),
-            "static": review_path_selection("recheck_static", REVIEW_PATH_NAMES["recheck_static"]),
-        },
-    }
-
-
 def carries_upstream_evidence(record: dict, *upstream: dict) -> bool:
     """An excerpt ID is bound to path, blob and lines: a record's excerpt
     with the ID of an upstream excerpt is one of the upstream entries

@@ -1,5 +1,5 @@
 {
-  "description": "One tool detection result per case and the analyzer tool arguments the local agent gets from it. cmd/codeye (useDetectedTools, agentArgv) and scripts/quality_eval.py (resolve_tools, analyzer_tool_args) are both tested against this file, so the evaluation runner configures the agent like the service. Compared are --go, --go-mod-cache, the tool flags, --python-both-type-checkers and the dependency fetch settings, as a sorted list.",
+  "description": "One tool detection result per case and the analyzer tool arguments the local agent gets from it. cmd/codeye (useDetectedTools, agentArgv) is tested against this file. Compared are --go, --go-mod-cache, the tool flags, --python-both-type-checkers and the dependency fetch settings, as a sorted list.",
   "cases": [
     {
       "name": "found tools with fetch settings, an explicit tool wins",
