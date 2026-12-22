@@ -1080,7 +1080,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 인증 실패와 철회된 노드는 401 `NODE_UNAUTHENTICATED`다. 경로의 node ID가 인증한 노드와 다르거나 다른 노드의 attempt면 404다. 다른 worker·이전 epoch·만료·종료된 attempt는 409 `STALE_ATTEMPT`다.
 - 워커에게 node secret을 주지 않고 에이전트가 중계한다.
-- 에이전트가 워커에 넘기는 job의 허가 두 개 `allow_model_review`, `allow_repository_code`는 노드 운영자 설정에서 나온다. 관리 서버와 run 요청은 정하지 않는다([분석기](ANALYZERS.md), [보안](SECURITY.md)).
+- 에이전트가 워커에 넘기는 job의 허가 두 개 `allow_model_review`, `allow_repository_code`는 노드 설정, 프로젝트의 분석 선택, 배정의 `offered`가 모두 허용할 때만 참이다([claim](EXECUTION.md#claim)). 포크에서 온 PR head의 저장소 코드는 허용하지 않는다. run 요청은 이 둘을 정하지 않는다.
 - `allow_dependency_fetch`는 운영자 스위치와 프로젝트 선택 `fetch_dependencies`가 둘 다 켜졌을 때만 참이다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
 heartbeat에는 선택 필드가 둘 있다([실행](EXECUTION.md#운영자-복구-확인을-노드가-알게-하는-길)).
