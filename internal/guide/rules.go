@@ -173,7 +173,7 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 			}
 		}
 	case "checklist.removed":
-		if !b.has("items", e.Str("id")) {
+		if !b.has("items", e.Str("id")) && !b.began("items", e.Str("id")) {
 			add("id", "점검 목록에 없는 항목이다")
 		}
 	case "conformance.checks":

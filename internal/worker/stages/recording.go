@@ -136,6 +136,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	default:
 		text = fmt.Sprintf("기록했다. %s %d건.", in.List, out.Count)
 	}
+	if out.Own {
+		text += " 이름, 종류, 확인 방법은 사람이 적은 그대로 두고 위치만 바꿨다."
+	}
 	if out.Masked {
 		text += " 비밀 값으로 보이는 글자는 가렸다."
 	}

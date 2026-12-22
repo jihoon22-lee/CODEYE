@@ -96,8 +96,10 @@ type Book struct {
 	lists map[string][]kept
 	// preset are the entries the stage started with, by list and key.
 	preset map[string]map[string]bool
-	hands  int
-	saved  func(map[string][]Entry) error
+	// start is what the project keeps of one of the lists (saved.go).
+	start Start
+	hands int
+	saved func(map[string][]Entry) error
 }
 
 // kept is an entry with the conversation that wrote it (0: the platform).
@@ -257,6 +259,8 @@ type Outcome struct {
 	Dropped bool
 	// Masked: a secret in one of its texts was hidden.
 	Masked bool
+	// Own: words of the entry stay as a person wrote them.
+	Own bool
 	// Count is how many entries the list has now.
 	Count int
 }
@@ -275,6 +279,7 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if faults != nil {
 		return Outcome{}, faults, nil
 	}
+	own := b.owned(list, entry)
 	entry, masked, faults := b.masked(list, entry)
 	if faults != nil {
 		return Outcome{}, faults, nil
@@ -290,11 +295,14 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if at < 0 && len(b.lists[list]) >= maxListEntries {
 		return Outcome{}, []Fault{{"list", fmt.Sprintf("이 목록은 %d개까지다. 비슷한 것을 하나로 묶는다", maxListEntries)}}, nil
 	}
+	if faults = b.barred(list, entry.Str("id"), at >= 0); len(faults) > 0 {
+		return Outcome{}, faults, nil
+	}
 	if faults = h.relations(list, entry); len(faults) > 0 {
 		return Outcome{}, faults, nil
 	}
 	previous := b.copyLists()
-	out := Outcome{Masked: masked}
+	out := Outcome{Masked: masked, Own: own}
 	if from := counterpart[list]; list == "removed" && !b.preset[from][entry.key(b.stage.Records[from])] {
 		// Nothing was removed since an earlier analysis: the model takes an
 		// entry of its own back.
