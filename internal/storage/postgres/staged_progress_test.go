@@ -13,12 +13,11 @@ import (
 const stagedRun = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
 
 // A staged run is taken only by a node that offers the profile, its tasks
-// keep all thirteen stages, and both views show them in order; a run of
-// another profile keeps the stages it had (TC-1692).
+// keep all thirteen stages, and both views show them in order (TC-1692).
 func TestStagedRunProgress(t *testing.T) {
 	e := newStageEnv(t)
 	n := e.enroll("a", e.root.ID)
-	e.idle(n)
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability(domain.ProfileDeepReview), nodeproto.LocalSourceCapability(e.root.ID)}))
 	r := e.enqueue("staged", stagedRun)
 	want := []string{"source"}
 	for _, s := range domain.TaskStages {

@@ -1,8 +1,8 @@
 import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ApiError, RUN_BODY, STAGED_RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
-import { hostSideHint, improvementHints, operatorHints, type Hint } from './improve';
+import { ApiError, RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
+import { hostSideHint, improvementHints, operatorHints, stageGaps, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
 import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, isStagedProgress, runStatusLabel, shorten, stageName, stageStateText, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
@@ -10,7 +10,7 @@ import { ko as t } from './locales/ko';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
-import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation } from './runProgress';
+import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation, type StageRecord } from './runProgress';
 import { CancelFlow, RunStatusLine } from './RunProgressParts';
 import type { StreamMode } from './runStream';
 import { StageList } from './StageView';
@@ -22,7 +22,7 @@ import { reportKo } from './locales/report-ko';
 const ReportPanel = lazy(() => import('./ReportPanel').then(m => ({ default: m.ReportPanel })));
 import { PullRequestPanel } from './PullRequestPanel';
 import { requestedRunScope, RunScopeField } from './RunScopeField';
-import { StagedNote } from './StagedChoice';
+import { StagedNote } from './StagedNote';
 
 export function ErrorNote({ error }: { error: ErrorText }) {
   return <p role="alert" className="error">{error.message}{error.detail ? <> {error.detail}</> : null}{error.requestId ? <small> {t.errors.requestId(error.requestId)}</small> : null}</p>;
@@ -71,7 +71,6 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
   const [pending, setPending] = useState(false);
   const [lastBody, setLastBody] = useState<ManualRunBody>(RUN_BODY);
   const [pathsInput, setPathsInput] = useState('');
-  const [extended, setExtended] = useState(false);
   const [error, setError] = useState<ErrorText | null>(null);
   const [accepted, setAccepted] = useState<RunAck | null>(null);
   const activeId = runId ?? openRunId;
@@ -79,24 +78,21 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
   // An archived project takes no new run (cancelling one already running stays possible).
   const archived = project.archived_at != null;
   const canRun = project.can_run && !archived;
-  const canTest = project.analysis?.run_build_scripts === true && setup?.available.build_scripts?.available !== false;
-  const canExtend = project.analysis?.send_source_to_model !== false && setup?.available.model_review?.available !== false;
-  const requested = requestedRunScope(pathsInput);
-  const scope: ManualRunBody['scope'] | null = requested && (extended && canExtend ? { ...requested, review_coverage: 'extended' } : requested);
+  const scope = requestedRunScope(pathsInput);
   const retrying = error !== null && JSON.stringify(scope) === JSON.stringify(lastBody.scope) && idempotency.pending(userId, project.id, lastBody);
   const scoped = scope?.kind === 'paths' ? scope.paths.length : null;
-  // The staged analysis takes hours, so its button first shows what it does and what it could not do
-  // as things stand; a second one starts it.
-  const [stagedOpen, setStagedOpen] = useState(false);
-  const stagedId = useId();
-  const stagedToggle = useRef<HTMLButtonElement>(null);
-  const stagedStart = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (stagedOpen) stagedStart.current?.focus(); }, [stagedOpen]);
-  const closeStaged = () => { setStagedOpen(false); stagedToggle.current?.focus(); };
+  // An analysis takes hours, so the button first shows what it does and what it could not do as
+  // things stand; a second one starts it.
+  const [startOpen, setStartOpen] = useState(false);
+  const startId = useId();
+  const startToggle = useRef<HTMLButtonElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (startOpen) startButton.current?.focus(); }, [startOpen]);
+  const closeStart = () => { setStartOpen(false); startToggle.current?.focus(); };
 
-  async function start(profile: ManualRunBody['profile']) {
-    if (pending || !canRun || !scope || (profile === TEST_RUN_BODY.profile && !canTest)) return;
-    const body = { ...RUN_BODY, profile, scope };
+  async function start() {
+    if (pending || !canRun || !scope) return;
+    const body = { ...RUN_BODY, scope };
     setLastBody(body);
     setPending(true);
     setError(null);
@@ -107,7 +103,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
       const ack = await api.createRun(project.id, key, body);
       idempotency.complete(userId, project.id, body);
       setAccepted(ack);
-      setStagedOpen(false);
+      setStartOpen(false);
       setRunId(ack.id);
       onOpenRun?.(ack.id);
       onRunChange?.();
@@ -122,31 +118,22 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
 
   const settings = <details className="disclosure">
       <summary>{t.runs.settings}</summary>
-      <ul className="plain small"><li>{t.runs.profile}</li><li>{t.runs.policy}</li></ul>
+      <ul className="plain small"><li>{t.runs.policy}</li></ul>
       {canRun && <RunScopeField value={pathsInput} onChange={setPathsInput} scope={scope} kind={project.source.kind} disabled={pending} />}
-      {canRun && canExtend && <>
-        <label><input type="checkbox" checked={extended} disabled={pending} onChange={e => setExtended(e.target.checked)}
-          aria-describedby="run-extended-note" /> {t.runs.extendedReview}</label>
-        <p id="run-extended-note" className="small">{t.runs.extendedReviewNote}</p>
-      </>}
     </details>;
   const startButtons = <div className="actions">
-    <button type="button" className={activeId ? undefined : 'primary'} onClick={() => start(RUN_BODY.profile)} disabled={pending || !canRun || !scope} aria-busy={pending && lastBody.profile === RUN_BODY.profile} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
-          {pending && lastBody.profile === RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.start(scoped) : t.runs.start}
-        </button>
-        {canRun && canTest && <button type="button" onClick={() => start(TEST_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={pending && lastBody.profile === TEST_RUN_BODY.profile}>
-          {pending && lastBody.profile === TEST_RUN_BODY.profile ? t.runs.starting : scoped ? t.runs.pathScope.startTests(scoped) : t.runs.startWithTests}
-        </button>}
-        {canRun && <button type="button" ref={stagedToggle} aria-expanded={stagedOpen} aria-controls={stagedId} onClick={() => setStagedOpen(v => !v)} disabled={pending || !scope}>{analysisStagesKo.choice.staged}</button>}
-      </div>;
-  const staging = pending && lastBody.profile === STAGED_RUN_BODY.profile;
-  const stagedPanel = canRun && <div id={stagedId} role="group" aria-labelledby={`${stagedId}-title`} className="staged-start" hidden={!stagedOpen}>
-    <h3 id={`${stagedId}-title`}>{analysisStagesKo.choice.staged}</h3>
-    <StagedNote id={`${stagedId}-note`} analysis={project.analysis ?? null} setup={setup} projectId={project.id} canManage={project.can_manage} isAdmin={isAdmin} />
+    <button type="button" ref={startToggle} className={activeId ? undefined : 'primary'} aria-expanded={canRun ? startOpen : undefined} aria-controls={canRun ? startId : undefined}
+      onClick={() => setStartOpen(v => !v)} disabled={pending || !canRun || !scope} aria-describedby={canRun ? undefined : 'run-not-allowed'}>
+      {scoped ? t.runs.pathScope.start(scoped) : t.runs.start}
+    </button>
+  </div>;
+  const startPanel = canRun && <div id={startId} role="group" aria-labelledby={`${startId}-title`} className="staged-start" hidden={!startOpen}>
+    <h3 id={`${startId}-title`}>{t.runs.start}</h3>
+    <StagedNote id={`${startId}-note`} analysis={project.analysis ?? null} setup={setup} projectId={project.id} canManage={project.can_manage} isAdmin={isAdmin} />
     <div className="actions">
-      <button type="button" ref={stagedStart} className="primary" onClick={() => start(STAGED_RUN_BODY.profile)} disabled={pending || !scope} aria-busy={staging} aria-describedby={`${stagedId}-note`}>
-        {staging ? t.runs.starting : scoped ? analysisStagesKo.choice.startScoped(scoped) : analysisStagesKo.choice.start}</button>
-      <button type="button" onClick={closeStaged}>{analysisStagesKo.choice.close}</button>
+      <button type="button" ref={startButton} className="primary" onClick={start} disabled={pending || !scope} aria-busy={pending} aria-describedby={`${startId}-note`}>
+        {pending ? t.runs.starting : scoped ? analysisStagesKo.choice.startScoped(scoped) : analysisStagesKo.choice.start}</button>
+      <button type="button" onClick={closeStart}>{analysisStagesKo.choice.close}</button>
     </div>
   </div>;
   return <section className={runScreen ? 'section run-panel run-only' : 'section run-panel'} aria-labelledby="run-title">
@@ -155,7 +142,7 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
       <h2 id="run-title" className={runScreen ? 'visually-hidden' : undefined}>{t.runs.title}</h2>
       {actionsTarget === undefined && startButtons}
     </div>
-    {stagedPanel}
+    {startPanel}
     {!canRun && <p id="run-not-allowed" className="small">{archived
       ? `${t.projectManage.archivedNoRun} ${project.can_manage ? t.projectManage.archivedUnarchiveHint : t.projectManage.archivedAskManager}`
       : t.accounts.runNotAllowed(roleLabel(project.role))}</p>}
@@ -228,6 +215,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     spoken.current = sayNow;
   }, [sayNow]);
   const sentenceId = useId();
+  const [records, setRecords] = useState<StageRecord[] | null>(null);
   const stageDetails = useRef<HTMLDivElement>(null);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [focusStages, setFocusStages] = useState(0);
@@ -263,7 +251,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         {' · '}<a className="help-link" href={t.help.run} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
       </p>
     </div>
-    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
+    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} records={records} />}
     {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
     {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} staged={isStagedProgress(run.progress.stages?.stages ?? [])} />}
@@ -294,9 +282,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
     {reportShown && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
     {reportShown && run && <div className="run-report"><Suspense fallback={<p role="status" className="report-loading">{reportKo.loading}</p>}><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
-      finding={finding} findingHref={findingHref && (id => findingHref(runId, id))} comparison={comparison}
+      finding={finding} findingHref={findingHref && (id => findingHref(runId, id))} comparison={comparison} onReport={report => setRecords(report.analysis?.stages ?? null)}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
-      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart && terminal} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
+      extra={report => <ImproveHints api={api} project={project} hints={improvementHints([...report.sections?.gaps ?? [], ...stageGaps(report.analysis)], setup, project, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart && terminal} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
   </div>;
 }
 

@@ -40,7 +40,7 @@ func TestConcurrentReviewTaskStatusAndCancel(t *testing.T) {
 	refused := 0
 	for round := range rounds {
 		e.idle(n)
-		e.enqueue(fmt.Sprintf("concurrent-%d", round), deepReview)
+		e.enqueue(fmt.Sprintf("concurrent-%d", round), fullRun)
 		o, run := e.startRun(n, n.workers[0])
 		var decls []taskDecl
 		for i := 1; i <= slices; i++ {

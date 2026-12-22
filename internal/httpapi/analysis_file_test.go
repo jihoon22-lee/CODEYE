@@ -45,7 +45,7 @@ func TestAnalysisFiles(t *testing.T) {
 		}
 	}
 	// The same file asked of another run the user may read.
-	other := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
+	other := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
 		opts{cookie: a.f.user.cookie, csrf: a.f.user.csrf, idem: domain.NewID()}).want(t, 202, "").body["id"].(string)
 	e.do("GET", at(other, ids["output"]), nil, u).want(t, 404, "NOT_FOUND")
 	e.do("GET", at(a.runID, ids["output"])+"?download=1", nil, u).want(t, 400, "INVALID_REQUEST")

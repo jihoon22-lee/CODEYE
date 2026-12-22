@@ -263,23 +263,24 @@ func ValidateBranchName(b string) error {
 	return nil
 }
 
-// The analysis profiles a run may name.
+// The analysis a run names. A new request names ProfileStages; the other
+// names are of the analyses it replaced and stay in stored runs, their events
+// and their reports.
 const (
-	ProfileDeepReview = "deep-review"
-	ProfileWithTests  = "with-tests"
-	ProfileFocused    = "focused"
 	// ProfileStages goes through the thirteen stages of the analysis guide
 	// (docs/EXECUTION.md#분석-단계-실행).
 	ProfileStages = "stages"
+
+	ProfileDeepReview = "deep-review"
+	ProfileWithTests  = "with-tests"
+	ProfileFocused    = "focused"
 )
 
-// PullRequestProfile is the profile of a pull request run nobody chose one
-// for: every place that makes such a run by itself (a GitHub webhook,
-// `codeye up` with a pull request's address) reads it here.
-const PullRequestProfile = ProfileDeepReview
+// ReplacedProfiles are the names a new request may no longer use.
+var ReplacedProfiles = []string{ProfileDeepReview, ProfileWithTests, ProfileFocused}
 
-// Profiles lists the analysis profiles.
-var Profiles = []string{ProfileDeepReview, ProfileWithTests, ProfileFocused, ProfileStages}
+// ErrProfileReplaced refuses a new request that names one of ReplacedProfiles.
+var ErrProfileReplaced = fmt.Errorf("%w: the profile was replaced by the staged analysis", ErrInvalid)
 
 // RunRequest is the client body of a run creation request. The server, not the
 // client, resolves commands and credentials from the stored project revision.
@@ -302,19 +303,43 @@ type Scope struct {
 const maxScopePaths = 100
 const ReviewCoverageExtended = "extended"
 
-// ParseRunRequest strictly decodes and validates a run creation body.
-func ParseRunRequest(raw []byte) (RunRequest, error) {
-	var r RunRequest
-	if err := DecodeStrict(raw, &r); err != nil {
-		return RunRequest{}, err
-	}
-	return r, r.Validate()
+// FullRun is the request of a run nobody chose a part for: the whole current
+// source, or the pull request pr names. Every place that starts a run by
+// itself (a GitHub webhook, `codeye up`) sends it.
+func FullRun(pr *PullRequestRef) RunRequest {
+	return RunRequest{Profile: ProfileStages, SourcePolicy: "latest_at_acquire", Scope: Scope{Kind: "full"}, PullRequest: pr}
 }
 
-// Validate checks a decoded run request.
+// DecodeRunRequest strictly decodes a run creation body and returns it with
+// the form the server stores. A body without a profile gets ProfileStages, so
+// the stored request always names its analysis.
+func DecodeRunRequest(raw []byte) (RunRequest, json.RawMessage, error) {
+	r := RunRequest{Profile: ProfileStages}
+	if err := DecodeStrict(raw, &r); err != nil {
+		return RunRequest{}, nil, err
+	}
+	stored, err := r.Canonical()
+	return r, stored, err
+}
+
+// Canonical is the stored form of the request (CanonicalJSON).
+func (r RunRequest) Canonical() (json.RawMessage, error) {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return nil, invalidf("json: %v", err)
+	}
+	return CanonicalJSON(raw)
+}
+
+// Validate checks a decoded run request against what a new run may ask for.
+// A stored request with one of ReplacedProfiles does not pass: it is read and
+// shown, never dispatched.
 func (r RunRequest) Validate() error {
-	if !slices.Contains(Profiles, r.Profile) {
-		return invalidf("profile must be deep-review, with-tests, focused or stages")
+	if slices.Contains(ReplacedProfiles, r.Profile) {
+		return ErrProfileReplaced
+	}
+	if r.Profile != ProfileStages {
+		return invalidf("profile must be stages")
 	}
 	if r.SourcePolicy != "latest_at_acquire" {
 		return invalidf("source_policy must be latest_at_acquire")

@@ -82,7 +82,7 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 	}
 
 	// A run accepted before archiving keeps its key; a schedule is due.
-	before := e.enqueue("before", deepReview)
+	before := e.enqueue("before", fullRun)
 	if _, err := e.s.Cancel(e.ctx, e.user, before.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -116,10 +116,10 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 	if _, err := e.s.GetRunView(e.ctx, viewer, before.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.Enqueue(e.ctx, runner, p, "after", json.RawMessage(deepReview)); !errors.Is(err, ErrProjectArchived) {
+	if _, err := e.s.Enqueue(e.ctx, runner, p, "after", json.RawMessage(fullRun)); !errors.Is(err, ErrProjectArchived) {
 		t.Fatalf("enqueue in an archived project: %v", err)
 	}
-	if again, err := e.s.Enqueue(e.ctx, e.user, p, "before", json.RawMessage(deepReview)); err != nil || again.ID != before.ID {
+	if again, err := e.s.Enqueue(e.ctx, e.user, p, "before", json.RawMessage(fullRun)); err != nil || again.ID != before.ID {
 		t.Fatalf("repeated key: %+v %v", again, err)
 	}
 	if _, _, err := e.s.RetryRun(e.ctx, runner, before.ID); !errors.Is(err, ErrProjectArchived) {
@@ -151,7 +151,7 @@ func TestRenameArchiveAndListFilters(t *testing.T) {
 	if n := e.auditCount(AuditProjectUnarchived, p); n != 1 {
 		t.Fatalf("unarchive audit rows %d", n)
 	}
-	if _, err := e.s.Enqueue(e.ctx, runner, p, "after", json.RawMessage(deepReview)); err != nil {
+	if _, err := e.s.Enqueue(e.ctx, runner, p, "after", json.RawMessage(fullRun)); err != nil {
 		t.Fatalf("enqueue after unarchive: %v", err)
 	}
 }
@@ -163,8 +163,8 @@ func TestListProjectRuns(t *testing.T) {
 	e := newHistoryEnv(t)
 	p := e.project.ID
 	viewer, stranger := e.member(domain.RoleViewer), e.newUser()
-	done := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}) })
-	queued := e.enqueue("r2", deepReview)
+	done := e.runWithReport(p, "r1", fullRun, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}) })
+	queued := e.enqueue("r2", fullRun)
 	sc := e.schedule("0 9 * * *", "UTC", "queue", "")
 	due := ts("2030-01-02T09:00:00Z")
 	e.setNext(sc.ID, due)
@@ -189,7 +189,7 @@ func TestListProjectRuns(t *testing.T) {
 	// TC-1775: each row names the kind of analysis its request asked for; a
 	// request that names none leaves it unknown.
 	for _, it := range items {
-		if it.Profile == nil || *it.Profile != "deep-review" {
+		if it.Profile == nil || *it.Profile != "stages" {
 			t.Fatalf("profile of %s: %v", it.ID, it.Profile)
 		}
 	}

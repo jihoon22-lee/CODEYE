@@ -183,10 +183,10 @@ func TestGitHubWebhookDelivery(t *testing.T) {
 		run["pull_request"].(map[string]any)["comment"].(map[string]any)["requested"] != true {
 		t.Fatalf("webhook run is not pinned or does not use the comment setting: %+v", run)
 	}
-	// TC-1771: nobody chose the profile of a webhook run; it is the one
-	// constant every such place reads.
+	// TC-1771: nobody chose the analysis of a webhook run; it goes through
+	// the stages.
 	var profile string
-	if err := e.pool.QueryRow(ctx, "SELECT request->>'profile' FROM runs WHERE id=$1", runID).Scan(&profile); err != nil || profile != domain.PullRequestProfile {
+	if err := e.pool.QueryRow(ctx, "SELECT request->>'profile' FROM runs WHERE id=$1", runID).Scan(&profile); err != nil || profile != domain.ProfileStages {
 		t.Fatalf("webhook run profile %q %v", profile, err)
 	}
 	comment := func(id int, text, login, kind string) map[string]any {
@@ -225,7 +225,7 @@ func TestGitHubWebhookDelivery(t *testing.T) {
 	}
 	countRuns(2)
 	var chosen int
-	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE request->>'profile'=$1", domain.PullRequestProfile).Scan(&chosen); err != nil || chosen != 2 {
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE request->>'profile'=$1", domain.ProfileStages).Scan(&chosen); err != nil || chosen != 2 {
 		t.Fatalf("%d of 2 runs have the profile nobody chose %v", chosen, err)
 	}
 	select {

@@ -80,6 +80,8 @@ export function ReportLayout({ report, rail, children, className = '', purpose, 
   report: AnalysisReport; rail?: ReactNode; children: ReactNode; className?: string; purpose?: Citation; facts?: ReactNode;
 }) {
   const name = report.project?.name;
+  // A report without the stages is read by another section of the guide.
+  const guide = report.analysis ? app.help.report : app.help.earlierReport;
   const start = report.project?.start;
   const finish = report.project?.finish;
   const startedAt = Date.parse(start ?? '');
@@ -98,7 +100,7 @@ export function ReportLayout({ report, rail, children, className = '', purpose, 
       <div className="report-layout">
         {rail && <aside ref={bar} className="report-rail">
           <div className="report-brand"><span className="report-mark"><ReportIcon name="mark" /></span><strong>{t.title}</strong>
-            <a className="report-help" href={app.help.report} target="_blank" rel="noopener noreferrer">{app.help.label}</a></div>
+            <a className="report-help" href={guide} target="_blank" rel="noopener noreferrer">{app.help.label}</a></div>
           {rail}
         </aside>}
         <div className="report-main">
@@ -121,7 +123,7 @@ export function ReportLayout({ report, rail, children, className = '', purpose, 
               {duration !== null && <span className="report-hero-time"><b>{t.duration}</b> {t.durationValue(duration)}</span>}
               {report.commit && <span className="report-hero-time"><b>{t.commit}</b> <code title={report.commit}>{report.commit.slice(0, 12)}</code></span>}
               {/* A narrow report hides the rail's brand line; the help link moves here (report.css). */}
-              {rail && <a className="report-help report-help-narrow" href={app.help.report} target="_blank" rel="noopener noreferrer">{app.help.label}</a>}
+              {rail && <a className="report-help report-help-narrow" href={guide} target="_blank" rel="noopener noreferrer">{app.help.label}</a>}
             </div>
             {facts ?? <ReportKeyFacts report={report} />}
           </header>

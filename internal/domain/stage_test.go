@@ -29,9 +29,8 @@ func TestStageValid(t *testing.T) {
 	}
 }
 
-// The staged analysis is a run like any other (TC-1690), one of a pull
-// request too (TC-1758). The runs of pull requests the platform makes by
-// itself have a profile of their own (TC-1771).
+// The staged analysis is what every new run is (TC-1690), one of a pull
+// request too (TC-1758).
 func TestStagesProfile(t *testing.T) {
 	r := RunRequest{Profile: ProfileStages, SourcePolicy: "latest_at_acquire", Scope: Scope{Kind: "full"}}
 	if err := r.Validate(); err != nil {
@@ -42,13 +41,8 @@ func TestStagesProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.PullRequest = &PullRequestRef{Number: 3}
-	for _, r.Profile = range Profiles {
-		if err := r.Validate(); err != nil {
-			t.Fatalf("%s: %v", r.Profile, err)
-		}
-	}
-	if !slices.Contains(Profiles, PullRequestProfile) {
-		t.Fatalf("%q is no profile", PullRequestProfile)
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
 	}
 	r.Profile, r.PullRequest = "stage", nil
 	if r.Validate() == nil {

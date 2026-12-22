@@ -33,7 +33,7 @@ func (e *env) recoveredRun(f nodeFixture, n nodeproto.EnrollResponse, worker str
 
 func (e *env) nodeHeartbeat(n nodeproto.EnrollResponse, worker string, results ...nodeproto.OperatorRecoveryResult) nodeproto.NodeHeartbeatResponse {
 	e.t.Helper()
-	in := heartbeatBody([]string{worker}, []string{nodeproto.AnalysisCapability("deep-review")})
+	in := heartbeatBody([]string{worker}, []string{nodeproto.AnalysisCapability("stages")})
 	in.OperatorRecoveryResults = results
 	r := e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", in, nreq{secret: n.NodeSecret}).want(e.t, 200, "")
 	var out nodeproto.NodeHeartbeatResponse
@@ -84,7 +84,7 @@ func TestOperatorRecoveryOfferAndAnswer(t *testing.T) {
 		t.Fatalf("another node answered: %v", got)
 	}
 	// Answers the controller cannot accept are refused whole.
-	bad := heartbeatBody([]string{worker}, []string{nodeproto.AnalysisCapability("deep-review")})
+	bad := heartbeatBody([]string{worker}, []string{nodeproto.AnalysisCapability("stages")})
 	bad.OperatorRecoveryResults = []nodeproto.OperatorRecoveryResult{{AttemptID: attempt, State: "done"}}
 	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", bad, nreq{secret: n.NodeSecret}).want(t, 422, "VALIDATION_FAILED")
 

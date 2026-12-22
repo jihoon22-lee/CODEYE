@@ -92,12 +92,12 @@ func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
 		scope = map[string]any{"kind": "full"}
 	}
 	a := attemptRun{f: *f, worker: domain.NewID()}
-	run := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": scope},
+	run := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": scope},
 		opts{cookie: a.f.user.cookie, csrf: a.f.user.csrf, idem: domain.NewID()}).want(t, 202, "")
 	a.runID = run.body["id"].(string)
 	a.node = e.enrollNode(a.f.root.ID)
 	a.sec = nreq{secret: a.node.NodeSecret}
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(a.f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(a.f.root.ID)}
 	e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/heartbeat", heartbeatBody([]string{a.worker}, caps), a.sec).want(t, 200, "")
 	cl := e.node("POST", "/api/v1/nodes/"+a.node.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: a.worker}, nreq{secret: a.node.NodeSecret, header: map[string]string{"Idempotency-Key": domain.NewID()}}).want(t, 200, "")
 	var claim nodeproto.ClaimResponse
@@ -176,7 +176,7 @@ func (e *env) drive(f *nodeFixture, o driveOpts) attemptRun {
 	}
 	rm := analysis.ResultManifest{SchemaVersion: "0.1", RunID: a.runID, AttemptID: a.attemptID, LeaseEpoch: 1,
 		Snapshot: analysis.ManifestSnapshot{ID: *snapshotID(snap), ManifestDigest: a.sourceManifestSHA},
-		Handlers: []analysis.ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:deep-review"}}, CleanupState: manifestCleanup, Limitations: []string{},
+		Handlers: []analysis.ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:stages"}}, CleanupState: manifestCleanup, Limitations: []string{},
 		Tasks: []analysis.ManifestTask{{TaskID: taskID, Key: "go-vet", Required: true, Status: ts, Reason: treason, Limitations: []string{},
 			Executions: []analysis.ManifestExecution{{Name: "go.vet", Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed,
 				Command: analysis.ManifestCommand{Argv: []string{"go", "vet", "-json", "./..."}, Dir: ".", EnvKeys: []string{"PATH"}}, StdoutArtifactID: &stdoutID, StderrArtifactID: &stderrID,

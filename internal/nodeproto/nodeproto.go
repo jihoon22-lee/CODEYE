@@ -730,7 +730,10 @@ const (
 	ReasonArtifactUploadFailed    = "artifact_upload_failed"
 	ReasonDependencyFailed        = "dependency_failed"
 	ReasonActorRevoked            = "actor_revoked"
-	ReasonSourceGrantRevoked      = "source_grant_revoked"
+	// ReasonProfileReplaced: the run waited with a request for an analysis
+	// the service no longer has (domain.ReplacedProfiles).
+	ReasonProfileReplaced    = "profile_replaced"
+	ReasonSourceGrantRevoked = "source_grant_revoked"
 
 	ReasonSourceEntriesLimitExceeded = "source_entries_limit_exceeded"
 	ReasonSourceBytesLimitExceeded   = "source_bytes_limit_exceeded"

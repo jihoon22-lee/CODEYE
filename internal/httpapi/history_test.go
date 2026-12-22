@@ -99,7 +99,10 @@ func (e *env) comparison(u user, path string) comparison {
 	if err := json.Unmarshal(r.raw, &c); err != nil {
 		e.t.Fatal(err)
 	}
-	if strings.Contains(string(r.raw), "raw_message") || strings.Contains(string(r.raw), `"title"`) {
+	// The stages carry their own fixed titles; nothing else may bring a title or a tool's text.
+	delete(r.body, "stages")
+	rest, err := json.Marshal(r.body)
+	if err != nil || strings.Contains(string(rest), "raw_message") || strings.Contains(string(rest), `"title"`) {
 		e.t.Fatalf("comparison carries finding text: %s", r.raw)
 	}
 	return c

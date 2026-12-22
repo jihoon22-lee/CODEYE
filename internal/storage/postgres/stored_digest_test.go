@@ -30,8 +30,8 @@ func TestStoredBodyReadersGetTheStoredDigest(t *testing.T) {
 	p := e.project.ID
 	f := reportFinding("f1", "a.go", 5)
 	withFinding := func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) }
-	kept := e.runWithReport(p, "r1", deepReview, "3", withFinding)
-	altered := e.runWithReport(p, "r2", deepReview, "3", withFinding)
+	kept := e.runWithReport(p, "r1", fullRun, "3", withFinding)
+	altered := e.runWithReport(p, "r2", fullRun, "3", withFinding)
 	alterReportBody(t, e.s, altered)
 	check := func(body []byte, digest string) error { return report.CheckStoredDigest(body, digest) }
 
@@ -58,12 +58,12 @@ func TestStoredBodyReadersGetTheStoredDigest(t *testing.T) {
 
 	// The language list reads the latest report of the project.
 	languages := func(run string) []byte { return []byte(`{"static_analysis":{"languages":[{"ecosystem":"go"}]}}`) }
-	last := e.runWithReport(p, "r3", deepReview, "3", languages)
+	last := e.runWithReport(p, "r3", fullRun, "3", languages)
 	alterReportBody(t, e.s, last)
 	if got, err := e.s.ProjectLanguages(e.ctx, e.user); err != nil || len(got) != 0 {
 		t.Fatalf("languages of an altered body: %v %v", got, err)
 	}
-	e.runWithReport(p, "r4", deepReview, "3", languages)
+	e.runWithReport(p, "r4", fullRun, "3", languages)
 	if got, err := e.s.ProjectLanguages(e.ctx, e.user); err != nil || !slices.Equal(got, []string{"go"}) {
 		t.Fatalf("languages of a kept body: %v %v", got, err)
 	}

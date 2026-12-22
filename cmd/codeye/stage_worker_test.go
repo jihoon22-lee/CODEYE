@@ -12,30 +12,21 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/stages"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
-// TC-1710: the worker offers the analysis by stages: the platform's own
+// TC-1710: the worker's analysis goes by stages: the platform's own
 // tasks in the order of the thirteen stages, each stage's task after its
 // tools, and no task of the AI review.
 func TestWorkerPlansTheStages(t *testing.T) {
 	hs, _, err := workerHandlers(context.Background(), &workerproto.Hello{ScratchRoot: t.TempDir(), AdvertiseWithoutBaseline: true}, &executor.Executor{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(hs, func(h analysis.Handler) bool { return h.Info().Capability == stages.Capability })
-	if i < 0 {
-		t.Fatal("no handler for the analysis by stages")
-	}
+	h := onlyHandler(t, hs, err)
 	fx := packtest.NewFixture(t, "", map[string]string{"go.mod": "module x\n\ngo 1.22\n", "x_test.go": "package x\n", "package.json": `{"name":"x","scripts":{"test":"node --test"}}`}, domain.Scope{})
 	fx.Job.Profile = domain.ProfileStages
-	plan, err := hs[i].Plan(context.Background(), fx.Job)
+	plan, err := h.Plan(context.Background(), fx.Job)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,28 +56,16 @@ func TestWorkerPlansTheStages(t *testing.T) {
 	}
 }
 
-// TC-1777: every handler of a worker says which modules the repository
-// settings leave out of its plan, however many handlers wrap the analyzers.
+// TC-1777: the worker's handler says which modules the repository settings
+// leave out of its plan, however many handlers wrap the analyzers.
 func TestWorkerTellsTheExcludedModules(t *testing.T) {
 	hs, _, err := workerHandlers(context.Background(), &workerproto.Hello{ScratchRoot: t.TempDir(), AdvertiseWithoutBaseline: true}, &executor.Executor{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := onlyHandler(t, hs, err)
 	fx := packtest.NewFixture(t, "", map[string]string{"go.mod": "module x\n\ngo 1.22\n", "x.go": "package x\n", "old/go.mod": "module old\n\ngo 1.22\n", "old/y.go": "package old\n", "old/z.rs": "fn main() {}\n"}, domain.Scope{})
 	fx.Job.RepositorySettings = reposettings.Build(reposettings.Settings{Exclude: []string{"old/"}}, fx.Job.Scope)
-	want, told := []reposettings.ExcludedModule{{Ecosystem: "go", Path: "old"}, {Ecosystem: "rust", Path: "."}}, 0
-	for _, h := range hs {
-		capability := h.Info().Capability
-		if !slices.Contains([]string{stages.Capability, testexec.Capability, pack.Capability}, capability) {
-			continue
-		}
-		told++
-		if got, err := analysis.ExcludedModulesOf(t.Context(), h, fx.Job); err != nil || !slices.Equal(got, want) {
-			t.Errorf("%s: %v %v, want %v", capability, got, err, want)
-		}
-	}
-	if told != 3 {
-		t.Errorf("%d handlers that plan the analyzers", told)
+	want := []reposettings.ExcludedModule{{Ecosystem: "go", Path: "old"}, {Ecosystem: "rust", Path: "."}}
+	if got, err := analysis.ExcludedModulesOf(t.Context(), h, fx.Job); err != nil || !slices.Equal(got, want) {
+		t.Errorf("%v %v, want %v", got, err, want)
 	}
 }
 

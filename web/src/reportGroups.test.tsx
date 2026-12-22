@@ -6,8 +6,6 @@ import withSlices from '../../examples/report-slices.json';
 import scope from '../../examples/review/slices/scope.json';
 import notRequested from '../../internal/report/testdata/report-not-requested.json';
 import { parseAnalysisReport } from './analysisReport';
-import { improvementHints } from './improve';
-import { ko } from './locales/ko';
 import { reportKo as t } from './locales/report-ko';
 import { ReportDocument } from './ReportPanel';
 import { actionPlan } from './reportActions';
@@ -229,18 +227,6 @@ describe('summary grouping', () => {
     const bad = structuredClone(doc);
     for (const x of bad.code_review.ledger.modules) delete x.class;
     expect(() => load(bad)).toThrow();
-  });
-
-  // The line ledger admits a slot with two calls remaining.
-  it('says how many calls the refused slots need', () => {
-    const r = load(withSlices);
-    const ledger = r.sections!.codeReview.ledger!;
-    const project = { analysis: null } as never;
-    const hints = improvementHints(r.sections!.gaps, null, project, ledger);
-    expect(hints.find((h) => h.key === 'budget')!.text).toBe(ko.improve.budgetCalls(14, 4, 22));
-    expect(improvementHints(r.sections!.gaps, null, project).find((h) => h.key === 'budget')!.text).toBe(ko.improve.budget);
-    const many = { ...ledger, callsUsed: 99, primarySlotsRefused: 60 };
-    expect(improvementHints(r.sections!.gaps, null, project, many).find((h) => h.key === 'budget')!.text).toBe(ko.improve.budgetCallsMax(99, 60, 99 + 118 + 2));
   });
 
   it('folds analysis statistics and lists each gap group once', () => {

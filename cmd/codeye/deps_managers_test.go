@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps"
 )
 
@@ -57,25 +56,5 @@ func TestMavenRepositoryCredentialRefused(t *testing.T) {
 	_, err := instance.Parse([]byte(raw), knownTools())
 	if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "maven_repository_url") {
 		t.Fatalf("%v", err)
-	}
-}
-
-// Python packages are prepared only where mypy or pyright is configured and
-// usable.
-func TestPythonConsumers(t *testing.T) {
-	cfg := builtin.Config{Tools: map[string]string{"ruff": "/x/ruff"}}
-	if pythonConsumers(cfg, nil) {
-		t.Fatal("ruff alone reads no third-party packages")
-	}
-	cfg.Tools["mypy"] = "/x/mypy"
-	if !pythonConsumers(cfg, nil) {
-		t.Fatal("configured mypy")
-	}
-	if pythonConsumers(cfg, []builtin.Unavailable{{Name: "mypy", Reason: "probe_failed"}}) {
-		t.Fatal("unusable mypy")
-	}
-	cfg.Tools["pyright"] = "/x/index.js"
-	if !pythonConsumers(cfg, []builtin.Unavailable{{Name: "mypy", Reason: "probe_failed"}}) {
-		t.Fatal("pyright usable")
 	}
 }

@@ -454,7 +454,7 @@ def scenarios(base, root, env):
             return [json.loads(line) for line in (directory / (name + ".log")).read_text().splitlines() if line.startswith("{")]
 
         # --- S1 능력 배정과 대기 ------------------------------------------------------------------------------
-        # 도구는 배정 기준이 아니다: 기준 분석기가 하나라도 쓸 수 있으면 analysis:deep-review를 알리고, 없는
+        # 도구는 배정 기준이 아니다: 기준 분석기가 하나라도 쓸 수 있으면 analysis:stages를 알리고, 없는
         # 도구의 작업은 unsupported로 남는다. 도구가 하나도 없는 노드는 알리지 않는다(docs/EXECUTION.md).
         ruff = shutil.which("ruff")
         other_tool = ["--ruff", ruff] if ruff else ["--advertise-without-baseline"]
@@ -462,10 +462,10 @@ def scenarios(base, root, env):
         agent("nogo", binary, ["nogo"], [*other_tool, "--workers", "1"])
         agent("bare", binary, ["late"], ["--workers", "1"])
         wait_for("go·nogo 노드 능력 광고", lambda: count(
-            "SELECT count(*) FROM nodes WHERE name IN ('go','nogo') AND 'analysis:deep-review'=ANY(capabilities)") == 2, children)
+            "SELECT count(*) FROM nodes WHERE name IN ('go','nogo') AND 'analysis:stages'=ANY(capabilities)") == 2, children)
         wait_for("bare 노드 heartbeat", lambda: count(
             f"SELECT count(*) FROM nodes WHERE name='bare' AND 'source:local:{roots['late']}'=ANY(capabilities)") == 1, children)
-        assert count("SELECT count(*) FROM nodes WHERE name='bare' AND 'analysis:deep-review'=ANY(capabilities)") == 0
+        assert count("SELECT count(*) FROM nodes WHERE name='bare' AND 'analysis:stages'=ANY(capabilities)") == 0
         r_go, r_nogo = session.enqueue(projects["go"]), session.enqueue(projects["nogo"])
         r_late, r_git = session.enqueue(projects["late"]), session.enqueue(projects["git"])
         for rid in (r_late, r_git):
@@ -526,7 +526,7 @@ def scenarios(base, root, env):
         # 실패 대체 노드: autoscale, fx와 c root. 지금은 대기 작업이 없어 worker가 없다.
         agent("gamma", fixture, ["fx", "c"], ["--autoscale", "--max-workers", "2"])
         wait_for("gamma 능력", lambda: count("SELECT count(*) FROM nodes WHERE name='gamma' AND worker_scaling='controller'"
-                                           " AND 'analysis:deep-review'=ANY(capabilities)") == 1, children)
+                                           " AND 'analysis:stages'=ANY(capabilities)") == 1, children)
 
         # --- S2 SIGKILL과 S3 프록시 차단을 같이 시작해 lease 만료 대기를 겹친다 --------------------------------
         assert scalar(f"SELECT status FROM attempts WHERE id='{dead_attempt}'") == "leased"
@@ -651,7 +651,7 @@ def scenarios(base, root, env):
         gamma = agents["gamma"][0]
         t0 = time.monotonic()
         gamma.send_signal(signal.SIGUSR1)
-        wait_for("drain heartbeat", lambda: scalar("SELECT worker_scaling || ':' || (NOT 'analysis:deep-review'=ANY(capabilities))::text FROM nodes WHERE name='gamma'") == "static:true",
+        wait_for("drain heartbeat", lambda: scalar("SELECT worker_scaling || ':' || (NOT 'analysis:stages'=ANY(capabilities))::text FROM nodes WHERE name='gamma'") == "static:true",
                  children, timeout=20)
         starts_at_drain = starts_to("gamma")
         r_after = session.enqueue(projects["after"])

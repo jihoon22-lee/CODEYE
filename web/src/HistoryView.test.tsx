@@ -268,7 +268,7 @@ describe('report history view', () => {
     doc.counts = { new: 0, persisting: 0, changed: 0, absent_unverified: 0, resolved_observed: 0 };
     for (const f of doc.findings) (f as Record<string, unknown>).state = null;
     show(parseComparison(doc, RUN));
-    expect(screen.getByText(/비교할 이전 게시 보고서가 없습니다/)).toBeTruthy();
+    expect(screen.getByText(/비교할 이전 분석이 없습니다/)).toBeTruthy();
     expect(screen.queryByText('＝ 계속 남음')).toBeNull();
   });
 });

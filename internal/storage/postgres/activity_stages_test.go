@@ -3,6 +3,7 @@ package postgres
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,20 @@ func states(v progress.View) string {
 	return string(v.Detail) + ":" + strings.Join(out, ",")
 }
 
+// stagedStates is states of a run whose stages are all rest but the known
+// ones ("key=state").
+func stagedStates(rest string, known ...string) string {
+	out := []string{"source=" + rest}
+	for _, s := range domain.TaskStages {
+		out = append(out, string(s)+"="+rest)
+	}
+	for _, k := range known {
+		key, _, _ := strings.Cut(k, "=")
+		out[slices.IndexFunc(out, func(o string) bool { return strings.HasPrefix(o, key+"=") })] = k
+	}
+	return "recorded:" + strings.Join(out, ",")
+}
+
 func stageOf(t *testing.T, v progress.View, key string) progress.Stage {
 	t.Helper()
 	for _, s := range v.Stages {
@@ -125,7 +140,7 @@ func (e *nodeEnv) secondProject(name string) Project {
 
 func (e *nodeEnv) enqueueIn(project, key string) Run {
 	e.t.Helper()
-	r, err := e.s.Enqueue(e.ctx, e.user, project, key, json.RawMessage(deepReview))
+	r, err := e.s.Enqueue(e.ctx, e.user, project, key, json.RawMessage(fullRun))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -169,7 +184,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 
 	// Project A: a published run, a run needing recovery, a running run and a
 	// queued run (requested in that order).
-	e.enqueue("done", deepReview)
+	e.enqueue("done", fullRun)
 	oDone, rDone := e.startRun(n1, n1.workers[0])
 	done := e.plan(n1, oDone, true, taskDecl{"vet", sa}, taskDecl{"review", cr})
 	e.move(n1, oDone, done["vet"], "running", "")
@@ -180,7 +195,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	e.complete(n1, oDone, "succeeded")
 	e.publish(oDone, rDone, "partial")
 
-	e.enqueue("rec", deepReview)
+	e.enqueue("rec", fullRun)
 	oRec, rRec := e.startRun(n1, n1.workers[1])
 	rec := e.plan(n1, oRec, true, taskDecl{"env", string(domain.StageEnvironment)})
 	e.move(n1, oRec, rec["env"], "running", "")
@@ -189,7 +204,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 		t.Fatalf("sweep %d %v", moved, err)
 	}
 
-	e.enqueue("run", deepReview)
+	e.enqueue("run", fullRun)
 	oRun, rRun := e.startRun(n2, n2.workers[0])
 	run := e.plan(n2, oRun, true, taskDecl{"vet", sa}, taskDecl{"review", cr})
 	e.move(n2, oRun, run["vet"], "running", "")
@@ -205,7 +220,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	e.move(n2, oB, bt["vet"], "succeeded", "")
 	e.move(n2, oB, bt["review"], "running", "")
 
-	rQ := e.enqueue("queued", deepReview)
+	rQ := e.enqueue("queued", fullRun)
 	empty := e.secondProject("empty")
 
 	// A foreign user's project and run never appear.
@@ -220,7 +235,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreignRun, err := e.s.Enqueue(e.ctx, stranger, foreign.ID, "f", json.RawMessage(deepReview))
+	foreignRun, err := e.s.Enqueue(e.ctx, stranger, foreign.ID, "f", json.RawMessage(fullRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +262,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	if a.Run == nil || a.Run.ID != rRun || a.Run.Status != domain.RunRunning || a.OtherActiveRuns != 2 {
 		t.Fatalf("representative %+v other %d (rec %s queued %s)", a.Run, a.OtherActiveRuns, rRec, rQ.ID)
 	}
-	if got := states(*a.Stages); got != "recorded:source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=running,code_review=waiting,report=waiting" {
+	if got := states(*a.Stages); got != stagedStates("no_tasks", "source=succeeded", "static_analysis=running", "code_review=waiting") {
 		t.Fatal(got)
 	}
 	if a.WaitingReason != nil || a.LastEventAt == nil || a.CheckedAt.IsZero() || a.LastEventAt.After(a.CheckedAt) {
@@ -263,7 +278,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	if ab.Run == nil || ab.Run.ID != rB || ab.OtherActiveRuns != 0 || ab.LastReport != nil {
 		t.Fatalf("project b %+v", ab)
 	}
-	if got := states(*ab.Stages); got != "recorded:source=succeeded,environment=no_tasks,documents=skipped,static_analysis=succeeded,code_review=running,report=waiting" {
+	if got := states(*ab.Stages); got != stagedStates("no_tasks", "source=succeeded", "documents=skipped", "static_analysis=succeeded", "code_review=running") {
 		t.Fatal(got)
 	}
 	if docs := stageOf(t, *ab.Stages, "documents"); !reflect.DeepEqual(docs.Reasons, []string{"no_documents"}) || docs.Succeeded != 0 {
@@ -290,7 +305,7 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	if _, _, err := e.s.CancelRun(e.ctx, e.user, rRun); err != nil {
 		t.Fatal(err)
 	}
-	if a := e.activity(e.project.ID); a.Run.ID != rRun || a.Run.Status != domain.RunCancelRequested || states(*a.Stages) != "recorded:source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=running,code_review=waiting,report=waiting" {
+	if a := e.activity(e.project.ID); a.Run.ID != rRun || a.Run.Status != domain.RunCancelRequested || states(*a.Stages) != stagedStates("no_tasks", "source=succeeded", "static_analysis=running", "code_review=waiting") {
 		t.Fatalf("cancel requested %+v %s", a.Run, states(*a.Stages))
 	}
 	if _, err := e.s.CompleteAttempt(e.ctx, n2.id, oRun, Completion{Outcome: "cancelled", Cleanup: "confirmed"}); err != nil {
@@ -300,10 +315,10 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	if a.Run.ID != rRec || a.Run.Status != domain.RunRecoveryRequired || a.OtherActiveRuns != 1 {
 		t.Fatalf("after cancel %+v other %d", a.Run, a.OtherActiveRuns)
 	}
-	if got := states(*a.Stages); got != "recorded:source=succeeded,environment=running,documents=no_tasks,static_analysis=no_tasks,code_review=no_tasks,report=waiting" {
+	if got := states(*a.Stages); got != stagedStates("no_tasks", "source=succeeded", "environment=running") {
 		t.Fatalf("recovery keeps the last stages: %s", got)
 	}
-	if got := states(e.runStages(rRun).View); got != "recorded:source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=cancelled,code_review=cancelled,report=cancelled" {
+	if got := states(e.runStages(rRun).View); got != stagedStates("no_tasks", "source=succeeded", "static_analysis=cancelled", "code_review=cancelled") {
 		t.Fatalf("cancelled run: %s", got)
 	}
 	if _, err := e.s.ConfirmCleanupNode(e.ctx, n1.id, oRec); err != nil {
@@ -318,17 +333,17 @@ func TestTC98RepresentativeRunsAndStages(t *testing.T) {
 	if a.Run.ID != rQ.ID || a.Run.Status != domain.RunQueued || a.OtherActiveRuns != 0 || a.WaitingReason == nil || *a.WaitingReason != want || want != nodeproto.WaitingCapacityFull {
 		t.Fatalf("queued representative %+v reason %v want %q", a.Run, a.WaitingReason, want)
 	}
-	if got := states(*a.Stages); got != "recorded:source=waiting,environment=plan_pending,documents=plan_pending,static_analysis=plan_pending,code_review=plan_pending,report=waiting" {
+	if got := states(*a.Stages); got != stagedStates("plan_pending", "source=waiting") {
 		t.Fatal(got)
 	}
 	if a.LastReport == nil || a.LastReport.RunID != rDone {
 		t.Fatalf("report link moved %+v", a.LastReport)
 	}
-	if got := states(e.runStages(rDone).View); got != "recorded:source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=succeeded,code_review=succeeded,report=succeeded" {
+	if got := states(e.runStages(rDone).View); got != stagedStates("no_tasks", "source=succeeded", "static_analysis=succeeded", "code_review=succeeded") {
 		t.Fatalf("published run %s", got)
 	}
 	// Within one group the latest request wins.
-	rQ2 := e.enqueue("queued-2", deepReview)
+	rQ2 := e.enqueue("queued-2", fullRun)
 	if a := e.activity(e.project.ID); a.Run.ID != rQ2.ID || a.OtherActiveRuns != 1 {
 		t.Fatalf("newer queued run not representative: %+v other %d", a.Run, a.OtherActiveRuns)
 	}
@@ -340,10 +355,10 @@ func TestTC99MixedOutcomesAndExclusions(t *testing.T) {
 	e := newStageEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	e.enqueue("r", deepReview)
+	e.enqueue("r", fullRun)
 	o, run := e.startRun(n, n.workers[0])
 	pre := e.runStages(run)
-	if got := states(pre.View); got != "recorded:source=succeeded,environment=plan_pending,documents=plan_pending,static_analysis=plan_pending,code_review=plan_pending,report=waiting" {
+	if got := states(pre.View); got != stagedStates("plan_pending", "source=succeeded") {
 		t.Fatal(got)
 	}
 	tasks := e.plan(n, o, false,
@@ -369,7 +384,7 @@ func TestTC99MixedOutcomesAndExclusions(t *testing.T) {
 	e.move(n, o, tasks["review"], "skipped_policy", domain.ReasonModelSourceNotApproved)
 	e.mustEvent(n, o, nodeproto.EventRunAdvance, nodeproto.RunAdvancePayload{Status: "finalizing"})
 	v := e.runStages(run)
-	if got := states(v.View); got != "recorded:source=succeeded,environment=succeeded,documents=skipped,static_analysis=partial,code_review=skipped,report=running" {
+	if got := states(v.View); got != stagedStates("no_tasks", "source=succeeded", "environment=succeeded", "documents=skipped", "static_analysis=partial", "code_review=skipped") {
 		t.Fatal(got)
 	}
 	sa := stageOf(t, v.View, "static_analysis")
@@ -394,11 +409,6 @@ func TestTC99MixedOutcomesAndExclusions(t *testing.T) {
 	if err := e.s.pool.QueryRow(e.ctx, "SELECT count(started_at),count(finished_at) FROM tasks WHERE run_id=$1", run).Scan(&dbStarted, &dbFinished); err != nil || dbStarted != 4 || dbFinished != 5 {
 		t.Fatalf("task times started %d finished %d %v", dbStarted, dbFinished, err)
 	}
-	e.complete(n, o, "partial")
-	e.publish(o, run, "partial")
-	if s := stageOf(t, e.runStages(run).View, "report"); s.State != progress.Succeeded || s.StartedAt == nil || s.FinishedAt == nil || s.FinishedAt.Before(*s.StartedAt) {
-		t.Fatalf("report %+v", s)
-	}
 }
 
 // TC-99: a new attempt after retry; replays of the old attempt (old epoch)
@@ -408,7 +418,7 @@ func TestTC99StaleReplayAndDuplicateEvents(t *testing.T) {
 	e := newStageEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	r := e.enqueue("r", deepReview)
+	r := e.enqueue("r", fullRun)
 	o1, _ := e.startRun(n, n.workers[0])
 	sa := string(domain.StageStaticAnalysis)
 	first := e.plan(n, o1, true, taskDecl{"vet", sa}, taskDecl{"legacy", ""})
@@ -465,7 +475,7 @@ func TestTC99StaleReplayAndDuplicateEvents(t *testing.T) {
 	e.mustEvent(n, o2, nodeproto.EventRunAdvance, nodeproto.RunAdvancePayload{Status: "running"})
 	e.move(n, o2, again["vet"], "running", "")
 	before := e.activity(e.project.ID)
-	if before.Run.ID != r.ID || states(*before.Stages) != "recorded:source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=running,code_review=waiting,report=waiting" {
+	if before.Run.ID != r.ID || states(*before.Stages) != stagedStates("no_tasks", "source=succeeded", "static_analysis=running", "code_review=waiting") {
 		t.Fatalf("second attempt %s", states(*before.Stages))
 	}
 	beforeEvents := e.count("SELECT count(*) FROM events WHERE run_id=$1", r.ID)
@@ -510,7 +520,7 @@ func TestTC99LegacyRunIsNotRecorded(t *testing.T) {
 	e := newStageEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	e.enqueue("r", deepReview)
+	e.enqueue("r", fullRun)
 	o, run := e.startRun(n, n.workers[0])
 	tasks := e.plan(n, o, true, taskDecl{"go-vet.root", ""}, taskDecl{"review.context", ""})
 	e.move(n, o, tasks["go-vet.root"], "running", "")

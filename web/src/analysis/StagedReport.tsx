@@ -26,7 +26,7 @@ const ICONS = { overview: 'overview', error: 'alert', vulnerability: 'secret', i
 // Where the screen should land once it is drawn: a finding, a stage's record or a checklist item.
 type Target = { kind: 'finding' | 'stage' | 'checklist'; id: string };
 
-// The report of a staged run (docs/REPORT.md#단계별-분석-화면). The first page answers what came out
+// The report of a staged run (docs/REPORT.md#단계-보고서-화면). The first page answers what came out
 // (six items) and what was done (thirteen stages); every item and the stages have a page of their own.
 export function StagedReport({ report, analysis, history, links, comparison = false }: {
   report: AnalysisReport; analysis: StagedAnalysis; history?: ReportHistory; links?: FindingLinks; comparison?: boolean;

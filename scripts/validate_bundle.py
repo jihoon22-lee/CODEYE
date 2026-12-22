@@ -573,7 +573,7 @@ def main() -> None:
     for pool in platform["pools"]:
         ensure(0 <= pool["min_workers"] <= pool["max_workers"], "Invalid pool bounds")
     project = yaml_file(ROOT / "examples/project.yaml")
-    ensure(project["analysis"]["profile"] == "deep-review", "Unexpected example default profile")
+    ensure(project["analysis"]["profile"] == "stages", "Unexpected example default profile")
     pack_file = ROOT / "prompts/review/pack.yaml"
     pack = yaml_file(pack_file)
     pack_paths = ["pack.yaml", pack["core"], pack["domains"], *pack["roles"].values(), *pack["languages"].values()]

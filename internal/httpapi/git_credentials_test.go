@@ -99,7 +99,7 @@ func (w *personalWorld) project(u user) string {
 
 func (w *personalWorld) prRun(u user, project string, status int, code string) resp {
 	w.e.t.Helper()
-	return w.call("POST", "/api/v1/projects/"+project+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": map[string]any{"number": 7}}, u, status, code)
+	return w.call("POST", "/api/v1/projects/"+project+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": map[string]any{"number": 7}}, u, status, code)
 }
 
 // logins are the accounts of the fake GitHub's requests since n.
@@ -288,7 +288,7 @@ func TestPersonalGitCredentialsOverHTTP(t *testing.T) {
 	// token: only a marked node with a fresh heartbeat reporting the token
 	// directory makes it true.
 	node := e.enrollNode()
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
 	e.node("POST", "/api/v1/nodes/"+node.NodeID+"/heartbeat", heartbeatBody([]string{domain.NewID()}, caps), nreq{secret: node.NodeSecret}).want(t, 200, "")
 	if v := w.call("GET", "/api/v1/account/git-credentials", nil, w.owner, 200, ""); v.body["personal_fetch_available"] != false {
 		t.Fatalf("an unmarked node made personal fetches available %s", v.raw)
@@ -382,7 +382,7 @@ func TestPersonalGitTokenReadsTheOwnersProjects(t *testing.T) {
 	// The service's agent claims the run: the job names the owner, never the token.
 	node := e.enrollNode()
 	worker := domain.NewID()
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
 	e.node("POST", "/api/v1/nodes/"+node.NodeID+"/heartbeat", heartbeatBody([]string{worker}, caps), nreq{secret: node.NodeSecret}).want(t, 200, "")
 	// Reporting the capabilities is not enough: until codeye up/start marks
 	// it as the service's agent the node is offered nothing.

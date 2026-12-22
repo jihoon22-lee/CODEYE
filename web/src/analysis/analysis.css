@@ -1,4 +1,4 @@
-/* The report of a staged run (docs/REPORT.md#단계별-분석-화면). It uses the colours, type and frame
+/* The report of a staged run (docs/REPORT.md#단계-보고서-화면). It uses the colours, type and frame
    of the web report; the widths below are those of the report itself, not of the window. */
 .staged-report :where(ul, ol, dl):where([class^='an-']) { margin: 0; padding: 0; list-style: none; }
 .staged-report dl:where([class^='an-']) { grid-template-columns: minmax(0, 1fr); }

@@ -143,6 +143,22 @@ type AnalysisLookedAt struct {
 	Total int    `json:"total"`
 }
 
+// ToolResultsUnread is how many tool results waited for a static analysis
+// stage that was not done: the problem counts say nothing about them.
+func (a *Analysis) ToolResultsUnread() int {
+	for _, s := range a.Stages {
+		if s.ID != string(domain.StageStaticAnalysis) || s.Status != StageNotDone {
+			continue
+		}
+		for _, x := range a.Results.Error.LookedAt {
+			if x.Stage == s.ID && x.Unit == lookedToolResults && x.Done == 0 {
+				return x.Total
+			}
+		}
+	}
+	return 0
+}
+
 type AnalysisPromiseCounts struct {
 	Met       int `json:"met"`
 	Partial   int `json:"partial"`

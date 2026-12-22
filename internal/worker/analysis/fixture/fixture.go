@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -34,11 +35,12 @@ const ModeFile = "codeye-fixture-mode"
 
 type handler struct{}
 
-// New returns the fixture handler (capability analysis:deep-review).
+// New returns the fixture handler. It takes the place of the staged analysis,
+// the one capability a worker offers, and records no stage.
 func New() analysis.Handler { return handler{} }
 
 func (handler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "codeye-fixture", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "codeye-fixture", Version: "1", Capability: nodeproto.AnalysisCapability(domain.ProfileStages)}
 }
 
 func mode(job analysis.Job) string {

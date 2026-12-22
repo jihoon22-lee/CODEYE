@@ -37,8 +37,7 @@ import test_postgres  # noqa: E402
 # Unit -> reason it is not run on CI. Units are "smoke:NAME" for an option of
 # scripts/test_postgres.py and "script:FILE" for a file under scripts/.
 CI_NOT_RUN = {
-    "smoke:ops-drill": "about 9 minutes on the development host and needs pg_ctl; run by hand (TC-255)",
-    "smoke:exploration": "CI runs TC-437 through --instance; this option only runs it without --instance",
+    "smoke:ops-drill": "about 18 minutes on the development host and needs pg_ctl; run by hand (TC-255)",
     "smoke:instance-model": "needs a real OpenCode (TC-184, TC-272)",
     "smoke:stages": "needs a real OpenCode 2.x (TC-1717, TC-1739)",
     "smoke:stages-pull-request": "needs a real OpenCode 2.x (TC-1773)",

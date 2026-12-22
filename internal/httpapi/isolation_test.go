@@ -110,7 +110,7 @@ func (w *isoWorld) recoveryRequiredRun() string {
 }
 
 func scheduleBody() map[string]any {
-	return map[string]any{"cron": "0 9 * * 1-5", "timezone": "UTC", "run": map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}}
+	return map[string]any{"cron": "0 9 * * 1-5", "timezone": "UTC", "run": map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}}
 }
 
 // isoCase builds one request. ids fills the {id} segments in route order.
@@ -255,7 +255,7 @@ func isoCases() map[string]isoCase {
 		"members.delete": {need: managerRole, ok: 204, ids: func(w *isoWorld) []string { return []string{w.f.projectID, w.member(domain.RoleViewer)} }},
 		"projects.audit": {need: managerRole, ok: 200, ids: isoProject},
 		"runs.create": {need: runnerRole, ok: 202, ids: isoProject, opts: idem, body: func(*isoWorld) any {
-			return map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+			return map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 		}},
 		"schedules.list":   {need: viewerRole, ok: 200, ids: isoProject},
 		"schedules.create": {need: managerRole, ok: 201, ids: isoProject, opts: idem, body: func(*isoWorld) any { return scheduleBody() }},
@@ -779,7 +779,7 @@ func TestExportIsolationAndCrossProjectBaseline(t *testing.T) {
 	}
 	var runs int
 	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE project_id=$1", w.f.projectID).Scan(&runs)
-	e.do("POST", "/api/v1/projects/"+w.f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
+	e.do("POST", "/api/v1/projects/"+w.f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
 		opts{cookie: w.f.user.cookie, csrf: w.f.user.csrf, idem: domain.NewID()}).want(t, 503, "UNAVAILABLE")
 	var after int
 	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE project_id=$1", w.f.projectID).Scan(&after)

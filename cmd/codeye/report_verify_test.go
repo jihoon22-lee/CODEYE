@@ -87,7 +87,7 @@ func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, report
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
+	run, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, report
 		t.Fatal(err)
 	}
 	if _, err := s.NodeHeartbeat(ctx, node.ID, nodeproto.NodeHeartbeatRequest{ProtocolVersion: "0.1",
-		Capabilities:    []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(root.ID)},
+		Capabilities:    []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(root.ID)},
 		Capacity:        nodeproto.Capacity{CPUCores: 8, MemoryAvailableBytes: 16 << 30, DiskAvailableBytes: 100 << 30},
 		ObservedWorkers: []nodeproto.ObservedWorker{{ID: worker, State: "idle"}}, CleanupReports: []nodeproto.CleanupReport{}}); err != nil {
 		t.Fatal(err)

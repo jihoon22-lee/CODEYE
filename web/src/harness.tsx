@@ -110,3 +110,12 @@ export function openAccountMenu() {
   const toggle = screen.getByRole('button', { name: new RegExp(`^${t.accounts.menu.label}`) });
   if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
 }
+
+// Starts an analysis of the open project the way a person does: the project's button shows what the
+// analysis does, and the button there starts it. button: the first one's name (selected paths
+// change it). The panel stays open after a failure, so a retry presses only the second.
+export function startRun(button: string = t.runs.start) {
+  const panel = () => screen.queryByRole('group', { name: t.runs.start });
+  if (panel() === null) fireEvent.click(screen.getByRole('button', { name: button }));
+  fireEvent.click(panel()!.querySelector('button.primary')!);
+}

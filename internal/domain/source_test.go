@@ -84,40 +84,78 @@ func TestRepositoryHostAndName(t *testing.T) {
 	}
 }
 
-func TestParseRunRequest(t *testing.T) {
+// parseRunRequest decodes and checks a body as the API does.
+func parseRunRequest(raw string) (RunRequest, string, error) {
+	r, stored, err := DecodeRunRequest([]byte(raw))
+	if err != nil {
+		return r, "", err
+	}
+	return r, string(stored), r.Validate()
+}
+
+func TestRunRequest(t *testing.T) {
 	ok := []string{
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full","review_coverage":"extended"}}`,
-		`{"profile":"focused","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["src","docs/a.md"]}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full","review_coverage":"extended"}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["src","docs/a.md"]}}`,
 	}
 	for _, raw := range ok {
-		if _, err := ParseRunRequest([]byte(raw)); err != nil {
-			t.Fatalf("ParseRunRequest(%s): %v", raw, err)
+		if _, _, err := parseRunRequest(raw); err != nil {
+			t.Fatalf("%s: %v", raw, err)
 		}
 	}
 	bad := []string{
 		`{}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire"}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire"}`,
 		`{"profile":"fast","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`,
-		`{"profile":"deep-review","source_policy":"pinned","scope":{"kind":"full"}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full","paths":[]}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full","review_coverage":"unbounded"}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":[]}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["../x"]}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["a","a"]}}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"command":"rm -rf /"}`,
-		`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}} {}`,
+		`{"profile":"","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`,
+		`{"profile":"stages","source_policy":"pinned","scope":{"kind":"full"}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full","paths":[]}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full","review_coverage":"unbounded"}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":[]}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["../x"]}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["a","a"]}}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"},"command":"rm -rf /"}`,
+		`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}} {}`,
 		`[]`,
 	}
 	for _, raw := range bad {
-		if _, err := ParseRunRequest([]byte(raw)); !errors.Is(err, ErrInvalid) {
-			t.Errorf("ParseRunRequest(%s) = %v, want ErrInvalid", raw, err)
+		if _, _, err := parseRunRequest(raw); !errors.Is(err, ErrInvalid) || errors.Is(err, ErrProfileReplaced) {
+			t.Errorf("%s = %v, want ErrInvalid", raw, err)
 		}
 	}
-	many := `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["` +
+	many := `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["` +
 		strings.Repeat(`a","`, 100) + `b"]}}`
-	if _, err := ParseRunRequest([]byte(many)); !errors.Is(err, ErrInvalid) {
+	if _, _, err := parseRunRequest(many); !errors.Is(err, ErrInvalid) {
 		t.Errorf("101 scope paths accepted")
+	}
+}
+
+// TC-1784: a request that names no analysis asks for the staged one and is
+// stored as one that names it; the names of the replaced analyses are refused
+// as such.
+func TestRunRequestNamesTheStagedAnalysis(t *testing.T) {
+	rest := `"source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["src"]},"pull_request":{"number":7,"comment":false}}`
+	_, named, err := parseRunRequest(`{"profile":"stages",` + rest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, unnamed, err := parseRunRequest(`{ ` + rest)
+	if err != nil || r.Profile != ProfileStages || unnamed != named {
+		t.Fatalf("without a profile: %+v %s %v, want the form %s", r, unnamed, err, named)
+	}
+	if want := `{"profile":"stages","pull_request":{"comment":false,"number":7},"scope":{"kind":"paths","paths":["src"]},"source_policy":"latest_at_acquire"}`; named != want {
+		t.Fatalf("stored form %s, want %s", named, want)
+	}
+	for _, old := range []string{"deep-review", "with-tests", "focused"} {
+		if _, _, err := parseRunRequest(`{"profile":"` + old + `",` + rest); !errors.Is(err, ErrProfileReplaced) || !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v, want ErrProfileReplaced", old, err)
+		}
+	}
+	for _, pr := range []*PullRequestRef{nil, {Number: 7}} {
+		if r := FullRun(pr); r.Validate() != nil || r.Scope.Kind != "full" || r.PullRequest != pr {
+			t.Errorf("the request of a run nobody chose a part for: %+v", r)
+		}
 	}
 }
 

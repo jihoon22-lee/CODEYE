@@ -53,11 +53,12 @@ export function ItemLead({ text, looked }: { text?: string; looked: LookedAt[] }
   </div>;
 }
 
-// What the tools found when no stage read it: the report's counts by area, and where the results are.
+// What the tools found when no stage read it: the report's counts by area, and where the results
+// are. Nothing found is nothing left unread.
 export function ToolResults() {
   const { report, openStage } = useAnalysis();
   const areas = report.areas;
-  if (!areas || !toolResultsUnread(report.observations)) return null;
+  if (!areas || !toolResultsUnread(report.observations) || TOOL_AREAS.every(area => areas[area] === 0)) return null;
   const k = t.toolResults;
   return <section className="an-tool-results">
     <p><b>{k.title}</b> {k.line}</p>

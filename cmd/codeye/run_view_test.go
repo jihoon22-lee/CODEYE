@@ -114,7 +114,7 @@ func TestRunListStatusReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
+	run, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

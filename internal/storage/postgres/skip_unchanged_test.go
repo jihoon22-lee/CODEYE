@@ -380,7 +380,7 @@ func TestTC493SkipSwitchesAndManualRuns(t *testing.T) {
 	e.analyse(o, run, "succeeded", "", report.BuilderVersion)
 
 	// A manual run with the same inputs analyses.
-	e.enqueue("manual", deepReview)
+	e.enqueue("manual", fullRun)
 	c := e.claimOK(e.n, e.n.workers[0], domain.NewID())
 	if got := decision(e.inputs(owner(e.n, c), sourceA, envA)); got != "analyse" {
 		t.Fatalf("manual run: %s", got)
@@ -605,7 +605,7 @@ func TestTC494NeverSkipBases(t *testing.T) {
 
 	// A webhook run has no schedule.
 	hook, err := transaction(e.ctx, e.s, func(tx pgx.Tx) (Run, error) {
-		return enqueueTx(e.ctx, tx, e.user, e.project.ID, "hook", json.RawMessage(deepReview), &RunOrigin{Webhook: true}, nil)
+		return enqueueTx(e.ctx, tx, e.user, e.project.ID, "hook", json.RawMessage(fullRun), &RunOrigin{Webhook: true}, nil)
 	})
 	if err != nil {
 		t.Fatal(err)

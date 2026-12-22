@@ -275,7 +275,7 @@ describe('schedules of an archived project', () => {
   it('shows them as stopped by the archive and offers no new schedule', async () => {
     const schedule = {
       id: 's1', project_id: 'p1', cron: '0 12 * * 1-5', timezone: 'Asia/Seoul', overlap: 'coalesce_latest', misfire: 'latest_once', enabled: true,
-      run: { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } }, version: 2,
+      run: { profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' } }, version: 2,
       next_run_at: '2026-12-02T03:00:00Z', created_at: '2026-11-10T08:30:00Z', updated_at: '2026-11-10T08:30:00Z', last_occurrence: null, pending_occurrence: null,
     };
     renderApp(backend({
@@ -346,7 +346,7 @@ describe('the run list', () => {
     expect(rows.map(r => r.textContent).join(' ')).not.toContain('run1');
     // TC-1775: the kind of analysis, by the name it is chosen with.
     const kinds = () => [...document.querySelectorAll('.run-history-item')].map(r => [...r.querySelectorAll('dt')].find(d => d.textContent === analysisStagesKo.choice.label)?.nextElementSibling?.textContent);
-    expect(kinds()).toEqual(['단계별 분석', '기본 분석']);
+    expect(kinds()).toEqual(['단계별 분석', '이전 방식']);
     const open = rows[1]!.querySelector('a')!;
     expect(open.getAttribute('href')).toBe('#/projects/p1/runs/run1');
     // The address names the run; the run screen shows it with the comparison base choice.

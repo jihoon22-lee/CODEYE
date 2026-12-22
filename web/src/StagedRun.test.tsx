@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import example from '../../examples/report-stages.json';
-import { STAGED_RUN_BODY, parseRun } from './api';
+import { RUN_BODY, parseRun } from './api';
 import { stagedReport } from './analysis/testReports';
 import { backend, flush, renderApp } from './harness';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
@@ -104,10 +104,10 @@ describe('a running staged analysis', () => {
     const all = Object.fromEntries(KEYS.map(key => [key, { ...DONE(60, 50), record_status: key === 'source' ? null : 'done', conversation: null }]));
     const stages = stageList({ ...all, build: { ...all.build, record_status: 'partial' }, app: { ...all.app, record_status: 'not_done' }, load: { ...all.load, record_status: 'not_applicable' } });
     await open({ last_run: { id: 'run1', status: 'completed' }, activity: { run: { id: 'run1', status: 'completed', requested_at: ago(70) }, other_active_runs: 0, detail: 'recorded', stages, last_event_at: ago(1), checked_at: ago(0), waiting_reason: null, last_report: null } }, {}, '#/projects');
-    expect(document.querySelector('.activity')!.textContent).toContain(analysisStagesKo.undone('빌드·실행 준비 외 1개 단계'));
+    expect(document.querySelector('.activity')!.textContent).toContain(analysisStagesKo.undone('빌드·실행 준비, 앱 실행·QA'));
     cleanup();
     await openRun(stagedRun(Object.fromEntries(stages.map(x => [x.key, x])), { status: 'partial', finished_at: ago(1), duration_seconds: 60 }));
-    expect(document.querySelector('.run-headline')!.textContent).toContain(rp.headline.notFinished('빌드·실행 준비 외 1개 단계'));
+    expect(document.querySelector('.run-headline')!.textContent).toContain(rp.headline.notFinished('빌드·실행 준비, 앱 실행·QA'));
   });
 
   it('names the one stage the record left undone in the project list', async () => {
@@ -146,7 +146,7 @@ describe('a running staged analysis', () => {
   it('says in one sentence how many stages an ended staged run left undone, in the run and in the project list', async () => {
     const left = { state: 'skipped', finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'] };
     const ended = { ...Object.fromEntries(KEYS.map(key => [key, DONE(60, 50)])), build: left, static_analysis: { ...DONE(60, 50), state: 'partial' }, app: left };
-    const undone = '빌드·실행 준비 외 2개 단계';
+    const undone = '빌드·실행 준비, 정적 분석, 앱 실행·QA';
     await openRun(stagedRun(ended, { status: 'partial', finished_at: ago(1), duration_seconds: 60 }));
     expect(document.querySelector('.run-headline')!.textContent).toContain(rp.headline.notFinished(undone));
     cleanup();
@@ -169,12 +169,63 @@ describe('a running staged analysis', () => {
     expect(document.querySelector('.run-sentence')!.textContent).toBe(`${rp.stagePhrases.code_review!.now} 검토 작업 6개 중 2개 끝남.`);
   });
 
+  // TC-1795: an analyzer the node lacks leaves the tasks of static analysis partly finished. The
+  // stage is done all the same: the run, the report and the project list say so.
+  describe('with a tool that could not run', () => {
+    const all = Object.fromEntries(KEYS.map(key => [key, { ...DONE(60, 50), record_status: key === 'source' ? null : 'done' }]));
+    const tool: StageOver = { ...all, static_analysis: { ...all.static_analysis, state: 'partial', planned: 8, finished: 8, succeeded: 7, counts: { unsupported: 1 }, reasons: ['tool_not_configured'] } };
+    const headline = () => document.querySelector('.run-headline')!.textContent!;
+    const activity = async (stages: StageOver) => {
+      await open({ last_run: { id: 'run1', status: 'partial' }, activity: { run: { id: 'run1', status: 'partial', requested_at: ago(70) }, other_active_runs: 0, detail: 'recorded', stages: stageList(stages), last_event_at: ago(1), checked_at: ago(0), waiting_reason: null, last_report: null } }, {}, '#/projects');
+      return document.querySelector('.activity')!.textContent;
+    };
+    const reportWith = (stages: Record<string, { status: string; reason?: string }>) => {
+      const d = stagedReport(example, 'run1') as any;
+      for (const s of d.analysis.stages) { delete s.reason; delete s.unblock; Object.assign(s, { status: 'done' }, stages[s.id]); }
+      return d;
+    };
+
+    it('names the stages whose record is unfinished, with the reason their report gives', async () => {
+      const stages = { ...tool, app: { ...tool.app, record_status: 'partial' }, recheck: { ...tool.recheck, record_status: 'partial' } };
+      const why = '시간이 모자라 빈 파일을 넣어 보지 못했다';
+      const report = reportWith({ app: { status: 'partial', reason: why }, recheck: { status: 'partial', reason: '상한을 넘은 문제가 남았다' } });
+      await openRun(stagedRun(stages, { status: 'partial', finished_at: ago(1), duration_seconds: 60, report: { revision: 1 } }), { 'GET /api/v1/runs/run1/report': () => json(200, report) });
+      expect(headline()).toBe(`${rp.headline.partial} 끝나지 못한 곳: 앱 실행·QA, 문제 재확인. 앱 실행·QA의 사유: ${why}. ${rp.headline.reportKept}`);
+      cleanup();
+      expect(await activity(stages)).toContain(analysisStagesKo.undone('앱 실행·QA, 문제 재확인'));
+    });
+
+    it('gives the tool\'s reason to no stage before the report is read', async () => {
+      await openRun(stagedRun({ ...tool, static_analysis: { ...tool.static_analysis, record_status: 'partial' } }, { status: 'partial', finished_at: ago(1), duration_seconds: 60 }));
+      expect(headline()).toBe(`${rp.headline.partial} ${rp.headline.notFinished(rp.stageNoun('정적 분석'))} ${rp.headline.reportNone}`);
+    });
+
+    it('blames no stage when every one of them is done', async () => {
+      const report = reportWith({ load: { status: 'not_applicable', reason: '서버가 없다' } });
+      await openRun(stagedRun({ ...tool, load: { ...tool.load, record_status: 'not_applicable' } }, { status: 'partial', finished_at: ago(1), duration_seconds: 60, report: { revision: 1 } }), { 'GET /api/v1/runs/run1/report': () => json(200, report) });
+      expect(headline()).toBe(`${rp.headline.partial} ${analysisStagesKo.toolsOnly} ${rp.headline.reportKept}`);
+      cleanup();
+      expect(await activity(tool)).toBe('△ 일부만 완료');
+    });
+
+    it('believes the report where the run view has no record of a stage', async () => {
+      const unsaid = Object.fromEntries(Object.entries(tool).map(([key, x]) => [key, { ...x, record_status: null }]));
+      await openRun(stagedRun(unsaid, { status: 'partial', finished_at: ago(1), duration_seconds: 60, report: { revision: 1 } }), { 'GET /api/v1/runs/run1/report': () => json(200, reportWith({ app: { status: 'not_done', reason: '앱이 뜨지 않는다' } })) });
+      expect(headline()).toContain(`끝나지 못한 곳: ${rp.stageNoun('앱 실행·QA')}. 사유: 앱이 뜨지 않는다.`);
+    });
+
+    it('is not where a cancelled run stopped', async () => {
+      await openRun(stagedRun({ ...tool, code_review: { state: 'cancelled', finished: 1, started_at: ago(9), finished_at: ago(8) } }, { status: 'cancelled', finished_at: ago(8), duration_seconds: 60 }));
+      expect(headline()).toContain(rp.headline.failedAt(rp.stageNoun('코드 검토')));
+    });
+  });
+
   it('leads from the headline of an unfinished staged run to what its report could not do', async () => {
     const ended = Object.fromEntries(KEYS.map(key => [key, DONE(60, 50)]));
     const run = stagedRun({ ...ended, app: { state: 'skipped', finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'] } },
       { status: 'partial', finished_at: ago(1), duration_seconds: 68 * 60, quality_verdict: 'attention_required', report: { revision: 1 } });
     await openRun(run, { 'GET /api/v1/runs/run1/report': () => json(200, stagedReport(example, 'run1')) });
-    expect(document.querySelector('.run-headline')!.textContent).toContain(rp.stageNoun(analysisStagesKo.names.app!));
+    expect(document.querySelector('.run-headline')!.textContent).toContain('앱 실행·QA');
     // The report below lists its stages itself: they are not repeated beside the closed list.
     expect(document.querySelector('.stage-digest')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: rp.headline.toGaps }));
@@ -183,14 +234,14 @@ describe('a running staged analysis', () => {
   });
 });
 
-describe('choosing the staged analysis', () => {
-  const opened = () => fireEvent.click(screen.getByRole('button', { name: k.staged }));
-  const group = () => screen.getByRole('group', { name: k.staged });
+describe('starting an analysis', () => {
+  const opened = () => fireEvent.click(screen.getByRole('button', { name: t.runs.start }));
+  const group = () => screen.getByRole('group', { name: t.runs.start });
 
-  it('says what it does and how long it takes before it starts, and leaves the usual start as it is', async () => {
+  it('says what it does and how long it takes before it starts, and offers no other analysis', async () => {
     const app = await open({ analysis: ON });
-    expect(screen.getByRole('button', { name: t.runs.start })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: k.staged })).toBeNull();
+    expect(document.querySelectorAll('.project-actions button')).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: t.runs.start })).toBeNull();
     opened();
     expect(within(group()).getByText(k.line)).toBeTruthy();
     expect(group().querySelector('[data-staged-off]')).toBeNull();
@@ -199,15 +250,15 @@ describe('choosing the staged analysis', () => {
     expect(app.calls.some(c => c.method === 'POST')).toBe(false);
     fireEvent.click(start);
     await flush();
-    expect(app.calls.find(c => c.method === 'POST')!.body).toEqual(STAGED_RUN_BODY);
+    expect(app.calls.find(c => c.method === 'POST')!.body).toEqual(RUN_BODY);
   });
 
   it('closes without starting and gives the focus back to its button', async () => {
     const app = await open({ analysis: ON });
     opened();
     fireEvent.click(within(group()).getByRole('button', { name: k.close }));
-    expect(screen.queryByRole('group', { name: k.staged })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: k.staged }));
+    expect(screen.queryByRole('group', { name: t.runs.start })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t.runs.start }));
     expect(app.calls.some(c => c.method === 'POST')).toBe(false);
   });
 
@@ -232,12 +283,11 @@ describe('choosing the staged analysis', () => {
     expect(group().querySelector('[data-staged-off="model"]')!.textContent).toContain(t.quick.reasons.model_not_configured);
   });
 
-  it('can be chosen on the start screen and turns the code on in place', async () => {
+  it('is what the start screen begins, which turns the code on in place', async () => {
     const app = await open({}, { 'POST /api/v1/projects': () => json(201, PROJECT) }, '#/projects');
-    const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
-    expect(radio(k.standard).checked).toBe(true);
+    expect(document.querySelectorAll('.quick-form input[type="radio"]')).toHaveLength(0);
     fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r' } });
-    fireEvent.click(radio(k.staged));
+    expect(screen.getByText(k.line)).toBeTruthy();
     expect(document.querySelector('.staged-note')!.textContent).not.toContain(k.pullRequest);
     const note = document.querySelector<HTMLElement>('[data-staged-off="code"]')!;
     fireEvent.click(within(note).getByRole('button', { name: k.turnOn }));
@@ -246,10 +296,10 @@ describe('choosing the staged analysis', () => {
     await flush();
     const posts = app.calls.filter(c => c.method === 'POST');
     expect((posts[0]!.body as { analysis: unknown }).analysis).toEqual(ON);
-    expect(posts[1]!.body).toEqual(STAGED_RUN_BODY);
+    expect(posts[1]!.body).toEqual(RUN_BODY);
   });
 
-  it('can be chosen for a pull request, and says what of it is looked at', async () => {
+  it('is what a pull request gets, and says what of it is looked at', async () => {
     const pr = { number: 7, url: 'https://github.com/o/r/pull/7', repository: 'github.com/o/r', title: 'Fix', base_ref: 'main', base_sha: 'a'.repeat(40),
       head_ref: 'fix', head_sha: 'b'.repeat(40), head_repository: 'o/r', changed_files: 3, resolved_at: ago(1),
       comment: { requested: false, state: 'not_requested', attempts: 0, next_attempt_at: null, reason: null, url: null, updated_at: ago(1) } };
@@ -258,36 +308,44 @@ describe('choosing the staged analysis', () => {
       'POST /api/v1/projects/p1/runs': () => json(202, { id: 'run1', status: 'queued', version: 1, url: '/api/v1/runs/run1' }),
       'GET /api/v1/runs/run1': () => json(200, { ...stagedRun({}), pull_request: pr }),
     }, '#/projects');
-    const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
     fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r/pull/7' } });
-    expect(radio(k.standard).checked).toBe(true);
-    fireEvent.click(radio(k.staged));
     expect(document.querySelector('.staged-note')!.textContent).toContain(k.pullRequest);
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
     const run = app.calls.find(c => c.method === 'POST' && c.url.endsWith('/runs'))!;
-    expect(run.body).toEqual({ ...STAGED_RUN_BODY, pull_request: { number: 7 } });
+    expect(run.body).toEqual({ ...RUN_BODY, pull_request: { number: 7 } });
     expect(document.querySelector('.pull-request')!.textContent).toContain(t.pullRequest.filesStaged(3));
   });
 
-  it('can be scheduled, and a schedule says which analysis it runs', async () => {
+  it('is what a schedule runs, and the form says what it could not do now', async () => {
     const schedule = { id: 's1', project_id: 'p1', cron: '@weekly', timezone: 'UTC', overlap: 'coalesce_latest', misfire: 'latest_once', enabled: true, version: 1, next_run_at: null,
-      created_at: ago(1), updated_at: ago(1), last_occurrence: null, pending_occurrence: null, run: STAGED_RUN_BODY };
+      created_at: ago(1), updated_at: ago(1), last_occurrence: null, pending_occurrence: null, run: RUN_BODY };
     let items: unknown[] = [];
     const app = await open({ analysis: { ...ON, run_build_scripts: false } }, {
       'GET /api/v1/projects/p1/schedules': () => json(200, { items, can_manage: true }),
       'POST /api/v1/projects/p1/schedules': () => { items = [schedule]; return json(201, schedule); },
     });
-    const select = screen.getByLabelText<HTMLSelectElement>(k.label);
-    expect(select.value).toBe('deep-review');
-    fireEvent.change(select, { target: { value: 'stages' } });
-    const form = select.closest('form')!;
+    const form = screen.getByLabelText(t.schedules.cron).closest('form')!;
     expect(within(form).getByText(k.line)).toBeTruthy();
     expect(form.querySelector('[data-staged-off="code"]')).not.toBeNull();
     fireEvent.change(screen.getByLabelText(t.schedules.cron), { target: { value: '@weekly' } });
     fireEvent.click(screen.getByRole('button', { name: t.schedules.create }));
     await flush();
-    expect((app.calls.find(c => c.method === 'POST')!.body as { run: unknown }).run).toEqual(STAGED_RUN_BODY);
-    expect(document.querySelector('ul.schedules')!.textContent).toContain(k.names.stages);
+    expect((app.calls.find(c => c.method === 'POST')!.body as { run: unknown }).run).toEqual(RUN_BODY);
+    expect(document.querySelector('ul.schedules')!.textContent).toContain('@weekly');
+  });
+});
+
+describe('a run that asked for an analysis the service no longer does', () => {
+  it('says to start again, and starting it again opens the new run', async () => {
+    const replaced = stagedRun({ source: { state: 'cancelled', reasons: ['profile_replaced'] } }, { status: 'cancelled', started_at: null, finished_at: ago(1) });
+    const app = await openRun(replaced, {
+      'POST /api/v1/runs/run1/retry': () => json(202, { id: 'run2', status: 'queued', version: 1, url: '/api/v1/runs/run2', retry: 'new_run' }),
+      'GET /api/v1/runs/run2': () => json(200, { ...stagedRun({}), id: 'run2' }),
+    });
+    expect(document.querySelector('.run-sentence')!.textContent).toBe(rp.headline.profileReplaced);
+    fireEvent.click(screen.getByRole('button', { name: t.runs.retry }));
+    await flush();
+    expect(app.calls.some(c => c.method === 'GET' && c.url === '/api/v1/runs/run2')).toBe(true);
   });
 });

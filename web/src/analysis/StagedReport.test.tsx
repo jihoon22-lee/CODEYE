@@ -97,6 +97,29 @@ describe('the first page of a staged report', () => {
     expect(document.getElementById('analysis-stage-static_analysis')!.getAttribute('aria-expanded')).toBe('true');
   });
 
+  // TC-1081
+  it('opens the guide where a report of the stages is explained', () => {
+    show(example);
+    const links = screen.getAllByRole('link', { name: ko.help.label });
+    expect(links.map(link => link.getAttribute('href'))).toEqual(links.map(() => ko.help.report));
+  });
+
+  // TC-1796
+  it('has no box of unread tool results when the tools found nothing', () => {
+    const d = reportOfTools(example, { everyStage: true });
+    const areas = d.summary.areas;
+    for (const area of ['static_analysis', 'structure', 'duplication', 'secrets']) areas[area] = 0;
+    show(d);
+    expect(document.querySelector('.an-tool-results')).toBeNull();
+    // The records of both stages are among the stages all the same.
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(t.tabs.stages) }));
+    for (const id of ['static_analysis', 'structure']) expect(document.getElementById('analysis-stage-' + id)).not.toBeNull();
+    cleanup();
+    areas.secrets = 1;
+    show(d);
+    expect(document.querySelector('.an-tool-results')).not.toBeNull();
+  });
+
   it('gives the reason of the summary stage when there is no paragraph', () => {
     show(reportOfTools(example, { everyStage: true }));
     const lead = document.querySelector<HTMLElement>('.an-overview')!;
@@ -359,7 +382,7 @@ describe('the comparison with an earlier analysis', () => {
     const baseline = { ...structuredClone(earlier), demo: false, run_id: 'run-before' } as any;
     open(stagedReport(example), { baseline, comparison: true });
     expect(await screen.findByText(ko.history.comparedTools)).toBeTruthy();
-    expect(screen.getByText('분석 방식: 기본 분석 → 단계별 분석')).toBeTruthy();
+    expect(screen.getByText('분석 방식: 이전 방식 → 단계별 분석')).toBeTruthy();
     expect(screen.queryByRole('region', { name: t.comparison.stages })).toBeNull();
   });
 

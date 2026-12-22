@@ -45,8 +45,13 @@ describe('help links of the screens', () => {
     for (const words of ['대기열', '추정']) expect(text).toContain(words);
   });
 
-  it('the report section carries the reading guide the overview no longer shows', () => {
+  it('the report section says what each result item answers and what a stage state means', () => {
     const text = section(ko.help.report);
+    for (const words of ['에러', '취약점', '구현 수준', '문서와 구현 차이', '보강할 부분', '못 한 것과 이유', '재현됨', '했음 · 일부 · 못 함 · 해당 없음', '단계별 기록']) expect(text).toContain(words);
+  });
+
+  it('the section of reports made without the stages carries the reading guide the overview no longer shows', () => {
+    const text = section(ko.help.earlierReport);
     for (const state of ['unreviewed', 'inconclusive', 'refuted', 'supported', 'reproduced']) expect(text).toContain(reportKo.validation[state]);
     for (const words of ['도구 진단', 'AI 후보', '분석 공백', '참고']) expect(text).toContain(words);
     // The static analysis page's note on the rule tables (TC-1081).
@@ -91,7 +96,7 @@ describe('help links of the screens', () => {
     for (const words of ['관리자가 시작한 분석은', '다음 분석부터', '만료 30일 안이면 경고', '자동 복구', '실패는 복구됨으로 보이지 않는다', 'systemctl --user start codeye']) expect(service).toContain(words);
     const runtimes = section(ko.help.adminRuntimes);
     for (const words of ['서비스 머신', '다음 로컬 분석부터']) expect(runtimes).toContain(words);
-    expect(section(ko.help.adminOpenCode)).toContain('AI 검토에 사용할 OpenCode를 연결한다');
+    expect(section(ko.help.adminOpenCode)).toContain('분석에 사용할 OpenCode를 연결한다');
     expect(section(ko.help.adminOpenCode)).toContain('자체 서빙 모델은 주소가 설정된 설정 파일을 쓴다');
     const providers = section(ko.help.adminProviders);
     for (const words of ['저장소를 받을 수 있는 Git 호스트', 'GitHub Enterprise Server로 등록한다', '모든 사용자가 쓸 수 있다', '토큰 값은 어디에도 보이지 않는다', '1분에 한 번', '읽기 요청만', '시험 이슈를 만들지 않는다', '30초']) expect(providers).toContain(words);

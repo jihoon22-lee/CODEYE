@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -144,12 +145,16 @@ func (n *normalized) validate(now time.Time) error {
 	}
 	// A schedule repeats a request on the current source; a pull request is
 	// pinned per run and is not scheduled.
-	if req, err := domain.ParseRunRequest(n.Run); err != nil || req.PullRequest != nil {
+	req, stored, err := domain.DecodeRunRequest(n.Run)
+	if err != nil {
 		return domain.ErrInvalid
 	}
-	if n.Run, err = domain.CanonicalJSON(n.Run); err != nil {
+	if err := req.Validate(); errors.Is(err, domain.ErrProfileReplaced) {
+		return domain.ErrProfileReplaced
+	} else if err != nil || req.PullRequest != nil {
 		return domain.ErrInvalid
 	}
+	n.Run = stored
 	if _, ok := n.spec.Next(now, n.loc); !ok {
 		return domain.ErrInvalid
 	}

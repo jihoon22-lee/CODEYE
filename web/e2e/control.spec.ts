@@ -21,6 +21,7 @@ test('real session, project registration, durable request and cancellation', asy
   await expect(page.getByRole('heading', { name: 'browser-fixture', exact: true })).toBeVisible();
   const enqueued = page.waitForResponse(r => r.request().method() === 'POST' && /\/projects\/[^/]+\/runs$/.test(new URL(r.url()).pathname));
   await page.getByRole('button', { name: '새로 분석', exact: true }).click();
+  await page.getByRole('button', { name: '분석 시작', exact: true }).click();
   const response = await enqueued;
   expect(response.status()).toBe(202);
   const run = await response.json();
@@ -33,7 +34,7 @@ test('real session, project registration, durable request and cancellation', asy
   // run has not started source acquisition and has no plan yet.
   const source = page.getByRole('button', { name: '소스 준비 ◷ 대기', exact: true });
   await expect(source).toBeVisible();
-  await expect(page.getByRole('button', { name: '정적 분석 ○ 계획 중', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '정적 분석 ◷ 대기', exact: true })).toBeVisible();
   await source.focus();
   await page.keyboard.press('Enter');
   await expect(source).toHaveAttribute('aria-expanded', 'true');

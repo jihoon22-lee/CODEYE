@@ -93,7 +93,7 @@ describe('the overview folds its guidance and keeps its limits in view', () => {
     expect(inView(within(note as HTMLElement).getByRole('button', { name: a.coverageLink }))).toBe(true);
     // The reading guide is in the written guide behind the help link, not on the overview.
     expect(screen.queryByText(t.readingGuide)).toBeNull();
-    for (const link of screen.getAllByRole('link', { name: ko.help.label })) expect(link.getAttribute('href')).toBe(ko.help.report);
+    for (const link of screen.getAllByRole('link', { name: ko.help.label })) expect(link.getAttribute('href')).toBe(ko.help.earlierReport);
     // Every finding on the default list is a row in view.
     const list = document.querySelector('.report-finding-index')!;
     expect([...list.querySelectorAll('li')].filter(inView)).toHaveLength(report.findings.filter(f => !f.reference).length);

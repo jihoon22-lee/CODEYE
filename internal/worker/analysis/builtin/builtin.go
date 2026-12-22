@@ -1,5 +1,5 @@
 // Package builtin assembles the analysis handlers a worker may advertise.
-// The deep-review handler is a pack.Composite of every analyzer of this
+// The composite is a pack.Composite of every analyzer of this
 // build in catalog order (docs/ANALYZERS.md). An analyzer whose tool is not
 // configured, invalid or fails its startup probe is still a member: it plans
 // its tasks and reports them unsupported. The capability is advertised only
@@ -62,7 +62,7 @@ type Config struct {
 	ToolPath string
 	// JavaClasspathCatalog pins operator-provided local Java dependencies.
 	JavaClasspathCatalog string
-	// AdvertiseWithoutBaseline makes the deep-review capability available
+	// AdvertiseWithoutBaseline makes the composite available
 	// even when no baseline analyzer probed successfully (the service). The
 	// analyzers that are not usable keep planning their tasks and report them
 	// unsupported, so a run on a node without tools finishes with the gaps
@@ -269,7 +269,7 @@ func buildGoFmt(_ context.Context, cfg Config, _ executor.Runner, goh *govet.Han
 }
 
 // Handlers probes the configured tools through runner and returns the
-// handlers that may be advertised (the deep-review composite, if a baseline
+// handlers that may be offered (the analyzer composite, if a baseline
 // analyzer is usable or Config.AdvertiseWithoutBaseline is set) and the
 // analyzers that are not usable.
 func Handlers(ctx context.Context, cfg Config, runner executor.Runner) ([]analysis.Handler, []Unavailable) {
@@ -317,10 +317,10 @@ func noBaseline(missing []Unavailable) bool {
 }
 
 // ErrNoBaseline: no required analyzer is usable, so the node must not
-// advertise deep-review (a lease would only produce unsupported tasks).
+// offer an analysis (a lease would only produce unsupported tasks).
 var ErrNoBaseline = errors.New("no baseline analyzer is usable")
 
-// Composite builds the deep-review composite. A go toolchain that is set
+// Composite builds the analyzer composite. A go toolchain that is set
 // but invalid disables every Go analyzer; a shared toolchain that is not
 // configured or fails its probe disables the analyzers that need it.
 func Composite(ctx context.Context, cfg Config, runner executor.Runner) (*pack.Composite, []Unavailable, error) {

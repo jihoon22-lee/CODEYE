@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 
 // The project trend of a real project (scripts/node_smoke.py): three go vet runs, the second with
 // a new printf misuse and the third with the original misuse fixed. The source is not approved for
-// the model, so the AI review was not requested and every report is completed (docs/DECISIONS.md
-// A181): the points carry no partial note. The numbers themselves are checked against
+// the model, so the stages the model does were not done and every report is partial, which each
+// point says. The numbers themselves are checked against
 // the trend API by the smoke script; this checks what the screen makes of them.
 const env = process.env;
 
@@ -31,8 +31,7 @@ test('the trend tab draws the runs, links them to their comparison and fits a ph
     const label = await point(run, base).locator('title').textContent();
     await expect(point(run, base)).toHaveAccessibleName(label!);
     expect(label).toContain(numbers);
-    expect(label).toContain('완료');
-    expect(label).not.toContain('일부 완료');
+    expect(label).toContain('일부 완료');
   }
   // The drawn signs agree with the names: +1 for the new misuse, −1 for the fix.
   await expect(point(second!, first).locator('text', { hasText: '+1' })).toHaveCount(1);
@@ -47,7 +46,7 @@ test('the trend tab draws the runs, links them to their comparison and fits a ph
   await expect(cells(second!).nth(3)).toHaveText('0');
   await expect(cells(third!).nth(2)).toHaveText('0');
   await expect(cells(third!).nth(3)).toHaveText('1');
-  await expect(cells(third!).nth(4)).not.toContainText('일부 완료');
+  await expect(cells(third!).nth(4)).toContainText('이 실행은 일부 완료');
   await expect(row(first!)).toContainText('같은 조건의 이전 실행이 없음');
 
   // Keyboard: from one point Tab reaches the next run's point, and Enter opens that run at its

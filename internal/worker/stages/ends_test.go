@@ -165,6 +165,30 @@ func TestConversationThatDoesNotFinish(t *testing.T) {
 	}
 }
 
+// TC-1797: a stage held through an OpenCode release CODEYE was not exercised
+// with says so once, however many messages it took.
+func TestStageThroughAnUntestedOpenCode(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if c.stage == "documents" {
+			return opencode.Reply{Text: "끝났다", Version: opencode.TestedVersions[len(opencode.TestedVersions)-1]}
+		}
+		return opencode.Reply{Text: "끝났다", Version: "2.99.0"}
+	})
+	r.run(stageTask("environment"))
+	r.run(stageTask("documents"))
+	marks := func(stage string) (n int) {
+		for _, l := range r.result[stage].Limitations {
+			if l == opencode.LimVersionUntested {
+				n++
+			}
+		}
+		return n
+	}
+	if marks("environment") != 1 || marks("documents") != 0 || len(r.model.chats[0].texts) < 2 {
+		t.Errorf("%v, %v after %d messages", r.result["environment"].Limitations, r.result["documents"].Limitations, len(r.model.chats[0].texts))
+	}
+}
+
 // TC-1714, A197: a conversation that asked for something outside the
 // platform's tools is not followed up and none of its records stay; the
 // other shares of the stage go on.
@@ -192,10 +216,10 @@ func TestForeignRequestVoidsTheConversation(t *testing.T) {
 	}
 }
 
-// TC-1714: a provider that does not answer gets one wait per conversation;
-// after three such conversations in a row, or when it refuses the key, the
-// stages left end at once with that reason.
-func TestProviderThatDoesNotAnswer(t *testing.T) {
+// TC-1714: a provider that answered before and went away gets one wait per
+// conversation; after three such conversations in a row, or when it refuses
+// the key, the stages left end at once with that reason.
+func TestProviderThatWentAway(t *testing.T) {
 	down := true
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 		if down || len(c.texts) == 1 {
@@ -218,6 +242,11 @@ func TestProviderThatDoesNotAnswer(t *testing.T) {
 	if n := len(r.model.chats); n != 4 {
 		t.Errorf("%d conversations", n)
 	}
+	for _, c := range r.model.chats[1:] {
+		if len(c.texts) != 2 {
+			t.Errorf("%s: %d messages, want one before the wait and one after it", c.stage, len(c.texts))
+		}
+	}
 	if got := r.result["documents"]; got.Status != domain.TaskFailed || got.Reason != "model_unavailable" || r.docs["documents"].Condition != "" {
 		t.Errorf("%+v", got)
 	}
@@ -230,6 +259,49 @@ func TestProviderThatDoesNotAnswer(t *testing.T) {
 	r.run(stageTask("documents"))
 	if len(r.model.chats) != 1 || len(r.model.chats[0].texts) != 1 || r.docs["documents"].Condition != opencode.ReasonAuthFailed {
 		t.Errorf("a refused key was tried again: %d conversations", len(r.model.chats))
+	}
+}
+
+// TC-1714: a provider that never answered is waited for once in the whole
+// attempt. Every later stage still asks it, once, so the first answer brings
+// the analysis and its waits back.
+func TestProviderThatNeverAnswered(t *testing.T) {
+	const pause = 300 * time.Millisecond
+	back := ""
+	r := newRig(t, testBase(), Limits{Hold: pause}, func(c *chat) opencode.Reply {
+		if c.stage != back {
+			return opencode.Reply{Reason: "model_unavailable"}
+		}
+		return analyse(c)
+	})
+	messages := func() (n []int) {
+		for _, c := range r.model.chats {
+			n = append(n, len(c.texts))
+		}
+		return n
+	}
+	begun := time.Now()
+	for _, s := range []string{"environment", "documents", "build", "static_analysis", "structure"} {
+		r.run(stageTask(s))
+		if p, got := r.parts[s], r.result[s]; p.Status != "not_done" || !strings.Contains(p.Reason, "모델이 답하지 않았다") || p.Unblock == "" || got.Status != domain.TaskFailed || got.Reason != "model_unavailable" {
+			t.Errorf("%s: %+v, task %+v", s, p, got)
+		}
+	}
+	if got := messages(); !slices.Equal(got, []int{2, 1, 1, 1, 1}) {
+		t.Errorf("messages of each conversation: %v", got)
+	}
+	if took := time.Since(begun); took < pause {
+		t.Errorf("the first conversation did not wait: %s", took)
+	}
+	back = "checklist"
+	r.run(stageTask("checklist"))
+	if p := r.parts["checklist"]; p.Status != "done" {
+		t.Errorf("the provider is back: %+v", p)
+	}
+	back = ""
+	r.run(stageTask("test"))
+	if got := messages()[5:]; len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 2 {
+		t.Errorf("after an answer a conversation waits again: %v", got)
 	}
 }
 

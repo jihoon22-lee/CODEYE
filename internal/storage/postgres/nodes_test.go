@@ -37,7 +37,7 @@ func newNodeEnv(t *testing.T) *nodeEnv {
 	return &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
 }
 
-const deepReview = `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
+const fullRun = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
 
 func (e *nodeEnv) enqueue(key, body string) Run {
 	e.t.Helper()
@@ -68,7 +68,7 @@ func (e *nodeEnv) enroll(name string, roots ...string) testNode {
 }
 
 func capable(roots ...string) []string {
-	caps := []string{nodeproto.AnalysisCapability("deep-review")}
+	caps := []string{nodeproto.AnalysisCapability("stages")}
 	for _, r := range roots {
 		caps = append(caps, nodeproto.LocalSourceCapability(r))
 	}
@@ -164,7 +164,7 @@ func TestRequestBackfillLiteralsAreCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"deep-review", "with-tests", "focused"} {
+	for _, p := range domain.ReplacedProfiles {
 		req := domain.RunRequest{Profile: p, SourcePolicy: "latest_at_acquire", Scope: domain.Scope{Kind: "full"}}
 		raw, _ := json.Marshal(req)
 		canonical, err := domain.CanonicalJSON(raw)
@@ -321,7 +321,7 @@ func TestHeartbeatWorkersCommandsAndValidation(t *testing.T) {
 	// A cancel request becomes exactly one cancel_attempt command, delivered
 	// until acknowledged by the cursor.
 	e.idle(a)
-	r := e.enqueue("c1", deepReview)
+	r := e.enqueue("c1", fullRun)
 	c := e.claimOK(a, a.workers[0], "k1")
 	if _, _, err := e.s.CancelRun(e.ctx, e.user, r.ID); err != nil {
 		t.Fatal(err)
@@ -377,7 +377,7 @@ func TestNodeAttemptHappyPathToFinalizing(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	c := e.claimOK(n, n.workers[0], "k")
 	o := owner(n, c)
 	manifest := domain.Digest([]byte("manifest"))
@@ -462,7 +462,7 @@ func TestLeaseFencingExpiryAndCleanup(t *testing.T) {
 	a, b := e.enroll("a", e.root.ID), e.enroll("b", e.root.ID)
 	e.idle(a)
 	e.idle(b)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	c := e.claimOK(a, a.workers[0], "k")
 	o := owner(a, c)
 	other := o
@@ -522,7 +522,7 @@ func TestUncertainCompletionKeepsReservation(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	e.enqueue("r1", deepReview)
+	e.enqueue("r1", fullRun)
 	c := e.claimOK(n, n.workers[0], "k")
 	o := owner(n, c)
 	reason := "cancelled"
@@ -548,7 +548,7 @@ func TestNodeCommandsCannotBeDeleted(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	e.claimOK(n, n.workers[0], "k")
 	if _, _, err := e.s.CancelRun(e.ctx, e.user, r.ID); err != nil {
 		t.Fatal(err)
@@ -566,7 +566,7 @@ func TestArtifactFinalizeIdempotencyAndFencing(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	e.enqueue("r1", deepReview)
+	e.enqueue("r1", fullRun)
 	c := e.claimOK(n, n.workers[0], "k")
 	o := owner(n, c)
 	sha := domain.Digest([]byte("bytes"))

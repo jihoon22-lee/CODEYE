@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { advance, backend, flush, renderApp, runCalls } from './harness';
+import { advance, backend, flush, renderApp, runCalls, startRun } from './harness';
 import { formatInstant } from './format';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
@@ -23,7 +23,7 @@ describe('run panel over the event stream', () => {
     const app = renderApp(handler, { eventSource: FakeEventSource.factory });
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     return app;
   }
@@ -89,7 +89,7 @@ describe('run panel over the event stream', () => {
 
 const SCHEDULE = {
   id: 's1', project_id: 'p1', cron: '0 12 * * 1-5', timezone: 'Asia/Seoul', overlap: 'coalesce_latest', misfire: 'latest_once', enabled: true,
-  run: { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } }, version: 2,
+  run: { profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' } }, version: 2,
   next_run_at: '2026-11-19T03:00:00Z', created_at: '2026-11-10T08:30:00Z', updated_at: '2026-11-10T08:30:00Z',
   last_occurrence: { scheduled_for: '2026-11-18T03:00:00Z', state: 'skipped', reason: 'overlap_active', missed_from: '2026-11-17T03:00:00Z', decided_at: '2026-11-18T03:00:01Z', run_id: null },
   pending_occurrence: null,
@@ -140,7 +140,7 @@ describe('schedules', () => {
     expect(sent[0]!.headers['idempotency-key']).toBeTruthy();
     expect(sent[1]!.headers['idempotency-key']).toBe(sent[0]!.headers['idempotency-key']);
     expect(sent[1]!.headers['x-codeye-csrf']).toBe('csrf-secret-value');
-    expect(sent[1]!.body).toEqual({ cron: '0 12 * * 1-5', timezone: 'Asia/Seoul', overlap: 'coalesce_latest', misfire: 'latest_once', run: { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } });
+    expect(sent[1]!.body).toEqual({ cron: '0 12 * * 1-5', timezone: 'Asia/Seoul', overlap: 'coalesce_latest', misfire: 'latest_once', run: { profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } });
     expect(screen.getByText(t.schedules.created)).toBeTruthy();
     expect(screen.getByText('0 12 * * 1-5')).toBeTruthy();
     click(t.schedules.delete);

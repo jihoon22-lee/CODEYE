@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -108,13 +107,7 @@ func (s *Store) EnqueueWebhookPullRequest(ctx context.Context, d WebhookDelivery
 	if d.CommentID > 0 {
 		key = fmt.Sprintf("%scomment-%d-%d", webhookRunKeyPrefix, d.RepositoryID, d.CommentID)
 	}
-	request := domain.RunRequest{Profile: domain.PullRequestProfile, Scope: domain.Scope{Kind: "full"}, SourcePolicy: "latest_at_acquire",
-		PullRequest: &domain.PullRequestRef{Number: d.PullNumber}}
-	raw, err := json.Marshal(request)
-	if err != nil {
-		return domain.ErrInvalid
-	}
-	body, err := domain.CanonicalJSON(raw)
+	body, err := domain.FullRun(&domain.PullRequestRef{Number: d.PullNumber}).Canonical()
 	if err != nil {
 		return domain.ErrInvalid
 	}

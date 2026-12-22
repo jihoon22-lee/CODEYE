@@ -368,6 +368,8 @@ func (s *Server) storeError(q *request, err error) {
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "the request conflicts with the current state", false)
 	case errors.Is(err, domain.ErrUnsupported):
 		writeError(q.w, q.r, http.StatusUnprocessableEntity, "SOURCE_UNSUPPORTED", "this source form is not supported", false)
+	case errors.Is(err, domain.ErrProfileReplaced):
+		writeError(q.w, q.r, http.StatusBadRequest, "PROFILE_REPLACED", "every analysis now goes through the same stages; the profiles "+strings.Join(domain.ReplacedProfiles, ", ")+" are gone; send \""+domain.ProfileStages+"\" or leave profile out", false)
 	case errors.Is(err, domain.ErrInvalid):
 		writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request failed validation", false)
 	default:

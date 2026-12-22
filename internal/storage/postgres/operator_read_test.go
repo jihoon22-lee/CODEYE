@@ -16,7 +16,7 @@ func TestOperatorReadsRunsAndReports(t *testing.T) {
 	e.idle(n)
 	sa := string(domain.StageStaticAnalysis)
 
-	e.enqueue("done", deepReview)
+	e.enqueue("done", fullRun)
 	o, done := e.startRun(n, n.workers[0])
 	tasks := e.plan(n, o, true, taskDecl{"vet", sa})
 	e.move(n, o, tasks["vet"], "running", "")
@@ -24,7 +24,7 @@ func TestOperatorReadsRunsAndReports(t *testing.T) {
 	e.mustEvent(n, o, nodeproto.EventRunAdvance, nodeproto.RunAdvancePayload{Status: "finalizing"})
 	e.complete(n, o, "succeeded")
 	e.publish(o, done, "partial")
-	queued := e.enqueue("queued", deepReview)
+	queued := e.enqueue("queued", fullRun)
 
 	// The operator is no member of the project and is not a user at all.
 	runs, err := e.s.OperatorRuns(e.ctx, "", 10)

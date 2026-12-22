@@ -785,14 +785,11 @@ li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
   ul.projects > li { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* choosing the staged analysis: what it does, how long it takes, what it could not do now */
+/* before an analysis starts: what it does, how long it takes, what it could not do now */
 .staged-start { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: var(--s3) var(--s4); margin: var(--s3) 0; max-width: 56rem; }
 .staged-start h3 { margin: 0 0 var(--s1); font-size: var(--fs-md); }
 .staged-note > p { margin: 0 0 var(--s2); }
 .staged-note > .notice { padding: var(--s2) var(--s3); font-size: var(--fs-sm); }
-.analysis-choice { border: 0; padding: 0; margin: var(--s3) 0; min-width: 0; }
-.analysis-choice legend { padding: 0; margin-bottom: var(--s1); }
-.analysis-choice > p, .analysis-choice > .staged-note { margin-top: var(--s1); }
 
 /* the stages of a staged analysis: one numbered column, read from top to bottom */
 ol.stages-numbered { counter-reset: stage; grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
@@ -828,7 +825,7 @@ ol.stages-numbered { counter-reset: stage; grid-template-columns: minmax(0, 1fr)
   ol.stages { align-items: start; }
 }
 /* project list screen: the field comes first, the limits and options below it */
-.quick-form > .analysis-choice { grid-row: 3; margin: var(--s3) 0 var(--s1); }
+.quick-form > .staged-note { grid-row: 3; margin: var(--s3) 0 var(--s1); }
 .quick-form > .limits-note { grid-row: 4; }
 .quick-form > details { grid-row: 5; }
 .quick-form > .field > :is(small, [role='alert']) { grid-row: 2; }

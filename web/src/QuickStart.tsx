@@ -1,13 +1,12 @@
 import { useId, useState, type FormEvent } from 'react';
-import { RUN_BODY, SETUP_AVAILABLE_KEYS, STAGED_RUN_BODY, TEST_RUN_BODY, type AnalysisChoices, type Api, type Project, type Provider, type Setup } from './api';
+import { RUN_BODY, SETUP_AVAILABLE_KEYS, type AnalysisChoices, type Api, type Project, type Provider, type Setup } from './api';
 import { describeError, isTerminalRun, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
-import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 import { CHOICE_AVAILABILITY, choiceLocked, choicesFor, parseTarget, quickBody, unavailableReason } from './quickStart';
 import { ErrorNote } from './RunPanel';
 import { INLINE_DEFAULT_LIMIT, pullRequestRunBody } from './pullRequest';
-import { StagedNote } from './StagedChoice';
+import { StagedNote } from './StagedNote';
 
 // projectHref: the address of a project screen (its management tab with manage), for the links
 // to an archived project the input matched.
@@ -27,8 +26,6 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
   // The line comments of the result comment: the project's choice, on (the default limit) or off.
   const [inlineChoice, setInlineChoice] = useState<'project' | 'on' | 'off'>('project');
   const [comment, setComment] = useState<boolean | null>(null); // null: the project's remembered choice
-  const [withTests, setWithTests] = useState(false);
-  const [staged, setStaged] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<ErrorText | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -36,11 +33,9 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
   const [archived, setArchived] = useState<Project | null>(null);
   const uid = useId();
   const q = t.quick;
-  const k = analysisStagesKo.choice;
   const parsed = parseTarget(input).target;
   const kind = parsed?.kind ?? 'local';
   const choices = choicesFor(kind, setup, touched);
-  const canTest = choices.run_build_scripts && !choiceLocked(setup, 'run_build_scripts');
   const shownBranch = branch ?? (parsed?.kind === 'git' ? parsed.branch ?? '' : '');
   const pullRequest = parsed?.kind === 'git' ? parsed.pullRequest ?? null : null;
   // What this service does not offer the user, said plainly under the field.
@@ -57,8 +52,6 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
     if (!body) { setError(refused); return; }
     setError(null);
     setSubmitting(true);
-    const reviewBody = withTests && canTest ? TEST_RUN_BODY : RUN_BODY;
-    const runBody = staged ? STAGED_RUN_BODY : reviewBody;
     try {
       const project = await api.createProject(body);
       if (project.archived_at) {
@@ -91,17 +84,17 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
             ...(changeInline ? { inline_comment_limit: inlineLimit } : {}),
           });
         }
-        const body = pullRequestRunBody(target.pullRequest, comment, runBody.profile);
+        const body = pullRequestRunBody(target.pullRequest, comment);
         const key = idempotency.keyFor(userId, project.id, body);
-        const ack = await api.createPullRequestRun(project.id, key, target.pullRequest, comment, runBody.profile);
+        const ack = await api.createPullRequestRun(project.id, key, target.pullRequest, comment);
         idempotency.complete(userId, project.id, body);
         runId = ack.id;
-      } else if (runBody === RUN_BODY && active && !isTerminalRun(active.status)) {
+      } else if (active && !isTerminalRun(active.status)) {
         runId = active.id;
       } else {
-        const key = idempotency.keyFor(userId, project.id, runBody);
-        const ack = await api.createRun(project.id, key, runBody);
-        idempotency.complete(userId, project.id, runBody);
+        const key = idempotency.keyFor(userId, project.id, RUN_BODY);
+        const ack = await api.createRun(project.id, key, RUN_BODY);
+        idempotency.complete(userId, project.id, RUN_BODY);
         runId = ack.id;
       }
       setInput('');
@@ -111,8 +104,6 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
       setComment(null);
       setLinkChoice('project');
       setInlineChoice('project');
-      setWithTests(false);
-      setStaged(false);
       onStarted(project, runId);
     } catch (e) {
       setServerError(describeError(e));
@@ -151,13 +142,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
       </div>}
 
     </div>
-    <fieldset className="analysis-choice">
-      <legend>{k.label}</legend>
-      <label className="inline"><input type="radio" name={`${uid}-profile`} checked={!staged} onChange={() => setStaged(false)} /> {k.standard}</label>
-      <label className="inline"><input type="radio" name={`${uid}-profile`} checked={staged} aria-describedby={`${uid}-staged-note`} onChange={() => setStaged(true)} /> {k.staged}</label>
-      {staged ? <StagedNote id={`${uid}-staged-note`} analysis={choices} setup={setup} isAdmin={isAdmin} pullRequest={pullRequest !== null} turnOn={key => setTouched(x => ({ ...x, [key]: true }))} />
-        : <p id={`${uid}-staged-note`} className="small">{k.staged}: {k.line}</p>}
-    </fieldset>
+    <StagedNote id={`${uid}-staged-note`} analysis={choices} setup={setup} isAdmin={isAdmin} pullRequest={pullRequest !== null} turnOn={key => setTouched(x => ({ ...x, [key]: true }))} />
     {limits.length > 0 && <details id="start-unavailable" className="limits-note small">
       <summary>{q.limitsTitle} · {q.limitsCount(limits.length)}</summary>
       <ul className="plain">{limits.map(([key, reason]) => <li key={key} data-unavailable={key}>{q.limitLabels[key] ?? key}: {reason}</li>)}</ul>
@@ -175,11 +160,6 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
       </div>}
       {box('send_source_to_model', q.sendSource, q.sendSourceHelp)}
       {box('run_build_scripts', q.runBuildScripts, q.runBuildScriptsHelp)}
-      <div className="field">
-        <label className="inline"><input type="checkbox" checked={staged || (withTests && canTest)} disabled={!canTest || staged} aria-describedby={`${uid}-tests-help`}
-          onChange={e => setWithTests(e.target.checked)} /> {q.withTests}</label>
-        <small id={`${uid}-tests-help`} className="small">{q.withTestsHelp}</small>
-      </div>
       {box('fetch_dependencies', q.fetchDependencies, q.fetchDependenciesHelp)}
       {pullRequest !== null && <div className="field">
         <label className="inline"><input type="checkbox" checked={comment ?? false} aria-describedby={`${uid}-comment-help`} onChange={e => setComment(e.target.checked)} /> {t.pullRequest.commentBox}</label>
@@ -201,7 +181,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
       </div>}
       </div>
     </details>
-    <button id="start-submit" type="submit" className="primary" disabled={submitting} aria-busy={submitting}>{submitting ? q.submitting : q.submit}</button>
+    <button id="start-submit" type="submit" className="primary" disabled={submitting} aria-busy={submitting} aria-describedby={`${uid}-staged-note`}>{submitting ? q.submitting : q.submit}</button>
     {serverError && <ErrorNote error={serverError} />}
   </form>;
 }

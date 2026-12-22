@@ -417,7 +417,8 @@ func (s *Server) cleanupAttempt(q *request) {
 	writeJSON(q.w, http.StatusAccepted, ackOf(run))
 }
 
-// sweepLoop expires lapsed attempt leases until ctx ends.
+// sweepLoop expires lapsed attempt leases and ends the queued runs no node
+// can ever take, until ctx ends.
 func (s *Server) sweepLoop(ctx context.Context) {
 	t := time.NewTicker(s.sweepEvery)
 	defer t.Stop()
@@ -434,6 +435,16 @@ func (s *Server) sweepLoop(ctx context.Context) {
 			s.log.Warn("lease sweep failed", "error_class", errorClass(err))
 		} else if n > 0 {
 			s.log.Info("lease sweep", "expired_attempts", n)
+		}
+		// A queued run that asks for an analysis the service no longer has
+		// can never be claimed: it is cancelled with profile_replaced.
+		sctx, cancel = context.WithTimeout(ctx, storeTimeout)
+		n, err = s.store.CancelReplacedRuns(sctx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("replaced run sweep failed", "error_class", errorClass(err))
+		} else if n > 0 {
+			s.log.Info("replaced run sweep", "cancelled_runs", n)
 		}
 		// A queued run pinned to a snapshot no registered node holds can
 		// never be claimed: it fails with snapshot_unavailable instead.

@@ -105,10 +105,10 @@ func TestFinishedRunWithUncertainCleanupPublishesAndWaits(t *testing.T) {
 	e.do("DELETE", "/api/v1/projects/"+a.f.projectID, nil, a.f.user.o()).want(t, 409, "PROJECT_HAS_ACTIVE_RUNS")
 	// The waiting run still holds its project: the next run is not handed
 	// to a fresh node.
-	next := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
+	next := e.do("POST", "/api/v1/projects/"+a.f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}},
 		opts{cookie: a.f.user.cookie, csrf: a.f.user.csrf, idem: domain.NewID()}).want(t, 202, "")
 	node, worker := e.enrollNode(a.f.root.ID), domain.NewID()
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(a.f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(a.f.root.ID)}
 	e.node("POST", "/api/v1/nodes/"+node.NodeID+"/heartbeat", heartbeatBody([]string{worker}, caps), nreq{secret: node.NodeSecret}).want(t, 200, "")
 	e.node("POST", "/api/v1/nodes/"+node.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: worker}, nreq{secret: node.NodeSecret, header: map[string]string{"Idempotency-Key": domain.NewID()}}).want(t, 204, "")
 	if w := e.do("GET", "/api/v1/runs/"+next.body["id"].(string), nil, a.f.user.o()).want(t, 200, ""); !strings.Contains(string(w.raw), `"waiting_reason":"project_limit"`) {

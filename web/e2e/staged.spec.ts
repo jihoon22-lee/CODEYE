@@ -80,11 +80,11 @@ for (const width of [390, 1440]) {
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
 
-    test('the staged analysis is chosen with what it could not do now in view', async ({ page }) => {
+    test('an analysis starts with what it could not do now in view', async ({ page }) => {
       await openStubbed(page, '#/projects/p1');
-      await page.getByRole('button', { name: '단계별 분석', exact: true }).press('Enter');
-      const group = page.getByRole('group', { name: '단계별 분석' });
-      await expect(group.getByRole('button', { name: '단계별 분석 시작' })).toBeFocused();
+      await page.getByRole('button', { name: '새로 분석', exact: true }).press('Enter');
+      const group = page.getByRole('group', { name: '새로 분석' });
+      await expect(group.getByRole('button', { name: '분석 시작' })).toBeFocused();
       await expect(group).toContainText('몇 시간');
       await expect(group.locator('[data-staged-off="code"]')).toBeVisible();
       expect(await sideways(page)).toBeLessThanOrEqual(0);

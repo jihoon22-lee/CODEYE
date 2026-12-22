@@ -101,7 +101,7 @@ func (a *httpAttempt) move(key, status string) {
 func (e *env) claimHTTP(f nodeFixture, n nodeproto.EnrollResponse, worker string, epoch int) *httpAttempt {
 	e.t.Helper()
 	sec := nreq{secret: n.NodeSecret}
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.AnalysisCapability(domain.ProfileStages), nodeproto.LocalSourceCapability(f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability(domain.ProfileStages), nodeproto.LocalSourceCapability(f.root.ID)}
 	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", heartbeatBody([]string{worker}, caps), sec).want(e.t, 200, "")
 	cl := e.node("POST", "/api/v1/nodes/"+n.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: worker}, nreq{secret: n.NodeSecret, header: map[string]string{"Idempotency-Key": domain.NewID()}}).want(e.t, 200, "")
 	var claim nodeproto.ClaimResponse
@@ -129,7 +129,7 @@ func TestTC98TC99ActivityOverHTTP(t *testing.T) {
 		}
 	}
 
-	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: u.cookie, csrf: u.csrf, idem: "r1"}).want(t, 202, "")
+	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: u.cookie, csrf: u.csrf, idem: "r1"}).want(t, 202, "")
 	runID := run.body["id"].(string)
 	queued := e.do("GET", "/api/v1/projects/"+f.projectID, nil, u.o()).want(t, 200, "").body["activity"].(map[string]any)
 	if queued["waiting_reason"] != nodeproto.WaitingExecutionUnavailable || queued["detail"] != "recorded" || queued["run"].(map[string]any)["id"] != runID {
@@ -177,10 +177,10 @@ func TestTC98TC99ActivityOverHTTP(t *testing.T) {
 		return d
 	}
 	d := agree()
-	if got := stageStates(t, d["stages"]); got != "source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=running,code_review=waiting,report=waiting" {
+	if got := stageStates(t, d["stages"]); got != "source=succeeded,environment=no_tasks,documents=no_tasks,build=no_tasks,static_analysis=running,structure=no_tasks,checklist=no_tasks,test=no_tasks,code_review=waiting,conformance=no_tasks,app=no_tasks,load=no_tasks,recheck=no_tasks,summary=no_tasks" {
 		t.Fatal(got)
 	}
-	vet := d["stages"].([]any)[3].(map[string]any)
+	vet := d["stages"].([]any)[4].(map[string]any)
 	if vet["key"] != "static_analysis" || vet["planned"] != float64(1) || vet["finished"] != float64(0) || !reflect.DeepEqual(vet["counts"], map[string]any{}) || !reflect.DeepEqual(vet["reasons"], []any{}) || vet["started_at"] == nil || vet["finished_at"] != nil {
 		t.Fatalf("stage JSON %v", vet)
 	}
@@ -219,7 +219,7 @@ func TestTC98TC99ActivityOverHTTP(t *testing.T) {
 	if !bytes.Equal(bytes.TrimSpace(r1.raw), bytes.TrimSpace(r2.raw)) {
 		t.Fatalf("replay differs %s %s", r1.raw, r2.raw)
 	}
-	if twice := agree(); !reflect.DeepEqual(once, twice) || stageStates(t, once["stages"]) != "source=succeeded,environment=no_tasks,documents=no_tasks,static_analysis=succeeded,code_review=waiting,report=waiting" {
+	if twice := agree(); !reflect.DeepEqual(once, twice) || stageStates(t, once["stages"]) != "source=succeeded,environment=no_tasks,documents=no_tasks,build=no_tasks,static_analysis=succeeded,structure=no_tasks,checklist=no_tasks,test=no_tasks,code_review=waiting,conformance=no_tasks,app=no_tasks,load=no_tasks,recheck=no_tasks,summary=no_tasks" {
 		t.Fatalf("duplicate applied twice %v", twice)
 	}
 

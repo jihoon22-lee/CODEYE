@@ -22,7 +22,7 @@ func TestRetentionSweepBoundsAndRespectsReferences(t *testing.T) {
 	n := e.node
 	// A failed run without a fixed snapshot: its raw output is a candidate.
 	e.idle(n)
-	e.enqueue("r1", deepReview)
+	e.enqueue("r1", fullRun)
 	o := owner(n, e.claimOK(n, n.workers[0], "k1"))
 	a1 := domain.Digest([]byte("stdout one"))
 	a2 := domain.Digest([]byte("stdout two"))
@@ -36,7 +36,7 @@ func TestRetentionSweepBoundsAndRespectsReferences(t *testing.T) {
 	}
 	// A cancelled run on a fixed snapshot whose report the publisher has not
 	// written yet: its artifacts stay.
-	e.enqueue("r2", deepReview)
+	e.enqueue("r2", fullRun)
 	e.idle(n)
 	o2, pending := e.startRun(n, n.workers[0])
 	waiting := domain.Digest([]byte("waiting for its report"))
@@ -79,7 +79,7 @@ func TestRetentionSweepBoundsAndRespectsReferences(t *testing.T) {
 	}
 	// a2 is uploaded again by a new run before its file goes: kept.
 	e.idle(n)
-	e.enqueue("r3", deepReview)
+	e.enqueue("r3", fullRun)
 	o3 := owner(n, e.claimOK(n, n.workers[0], "k3"))
 	e.artifact(n, o3, "stdout", a2)
 

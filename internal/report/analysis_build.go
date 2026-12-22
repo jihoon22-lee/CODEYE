@@ -47,7 +47,7 @@ func (StageRecordDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte
 	if err := rec.check(ctx.Source.Lookup); err != nil {
 		return Contribution{}, err
 	}
-	return Contribution{Stage: rec}, nil
+	return Contribution{Stage: rec, Limitations: d.Limitations}, nil
 }
 
 var (

@@ -39,8 +39,8 @@ func newGitEnv(t *testing.T) *gitEnv {
 	if err := s.MarkServiceAgent(ctx, e.local.id); err != nil {
 		t.Fatal(err)
 	}
-	e.localCaps = []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
-	e.remoteCaps = []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}
+	e.localCaps = []string{nodeproto.AnalysisCapability("stages"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability}
+	e.remoteCaps = []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("github.com")}
 	e.projectLimit(10)
 	return e
 }
@@ -60,7 +60,7 @@ func (e *gitEnv) saveToken(user string) {
 
 func (e *gitEnv) enqueueAs(actor, key string) Run {
 	e.t.Helper()
-	r, err := e.s.Enqueue(e.ctx, actor, e.project.ID, key, json.RawMessage(deepReview))
+	r, err := e.s.Enqueue(e.ctx, actor, e.project.ID, key, json.RawMessage(fullRun))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestClaimChoosesTheOwnersCredential(t *testing.T) {
 	// The service's node without the personal capability is not offered it
 	// either, and the owner's removal returns to the platform token.
 	plainLocal := e.enroll("local-old")
-	e.beat(plainLocal, hb(plainLocal.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability}))
+	e.beat(plainLocal, hb(plainLocal.workers, "idle", []string{nodeproto.AnalysisCapability("stages"), nodeproto.ControllerSourcesCapability}))
 	waiting := e.enqueueAs(e.member, "after")
 	e.noClaim(plainLocal, plainLocal.workers[0], "o1")
 	if _, err := e.s.RemoveGitCredential(e.ctx, UserPrincipal(e.user), e.user, "github.com"); err != nil {
@@ -339,7 +339,7 @@ func TestClaimChoosesTheOwnersCredential(t *testing.T) {
 func TestOnlyTheServiceAgentFetchesWithAPersonalToken(t *testing.T) {
 	e := newGitEnv(t)
 	e.saveToken(e.user)
-	pretender := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability, nodeproto.GitSourceCapability("github.com")}
+	pretender := []string{nodeproto.AnalysisCapability("stages"), nodeproto.ControllerSourcesCapability, nodeproto.UserGitCredentialsCapability, nodeproto.GitSourceCapability("github.com")}
 	e.beat(e.remote, hb(e.remote.workers, "idle", pretender))
 	r := e.enqueueAs(e.member, "pretender")
 	e.noClaim(e.remote, e.remote.workers[0], "p1")

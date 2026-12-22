@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { advance, backend, flush, renderApp } from './harness';
+import { advance, backend, flush, renderApp, startRun } from './harness';
 import { ko as t } from './locales/ko';
 import { PROJECT, SESSION, apiError, json, rateLimited, runView, type Call } from './test-utils';
 
@@ -58,7 +58,7 @@ describe('role-gated project actions', () => {
       'POST /api/v1/projects/p1/runs': () => apiError(403, 'FORBIDDEN'),
     });
     const before = projectReads;
-    fireEvent.click(screen.getByRole('button', { name: t.runs.start }));
+    startRun();
     await flush();
     expect(screen.getByRole('alert').textContent).toContain(t.errors.forbidden);
     expect(projectReads).toBeGreaterThan(before);

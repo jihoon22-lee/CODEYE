@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { LoadError, Skeleton } from './LoadState';
-import { RUN_BODY, STAGED_RUN_BODY, type Api, type CreateScheduleBody, type Project, type Schedule, type ScheduleList, type Setup } from './api';
+import { RUN_BODY, type Api, type CreateScheduleBody, type Project, type Schedule, type ScheduleList, type Setup } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { newKey } from './idempotency';
 import { formatRoute } from './router';
-import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
-import { StagedNote } from './StagedChoice';
+import { StagedNote } from './StagedNote';
 import { retryable } from './useRunPolling';
 
 // Project schedules: members see them, managers (can_manage) create and delete. In an archived
@@ -17,15 +16,13 @@ import { retryable } from './useRunPolling';
 
 const label = (labels: Record<string, string>, raw: string) => (Object.hasOwn(labels, raw) ? labels[raw]! : t.schedules.unknown(shorten(raw, 40)));
 
-const k = analysisStagesKo.choice;
-
 function browserZone(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 }
 
 type Props = { api: Api; projectId: string; archived?: boolean; project?: Project; setup?: Setup | null; isAdmin?: boolean };
 
-// project and setup tell the form what a staged analysis could not do as things stand.
+// project and setup tell the form what an analysis could not do as things stand.
 export function SchedulePanel({ api, projectId, archived = false, project, setup = null, isAdmin = false }: Props) {
   const [list, setList] = useState<ScheduleList | null>(null);
   const [error, setError] = useState<ErrorText | null>(null);
@@ -76,7 +73,7 @@ function ScheduleItem({ api, projectId, item, canManage, archived, onChanged }: 
   }
   return <li>
     <p><code>{item.cron}</code> · {item.timezone} · {archived && item.enabled ? s.pausedByArchive : item.enabled ? s.enabled : s.disabled}</p>
-    <p className="small">{item.run && <>{Object.hasOwn(k.names, item.run.profile) ? k.names[item.run.profile] : shorten(item.run.profile, 40)} · </>}{label(s.overlapLabels, item.overlap)} · {label(s.misfireLabels, item.misfire)}
+    <p className="small">{label(s.overlapLabels, item.overlap)} · {label(s.misfireLabels, item.misfire)}
       {item.skips_unchanged !== undefined && <> · {item.skips_unchanged ? s.skipsOn(item.skip_unchanged != null) : s.skipsOff(item.skip_unchanged != null)}</>}</p>
     <p className="small">{archived ? s.archivedNoNext : item.next_run_at ? s.next(formatInstant(item.next_run_at)) : s.nextNone}</p>
     {last && <p className="small">
@@ -107,7 +104,6 @@ function ScheduleForm({ api, projectId, project, setup, isAdmin, onCreated }: { 
   const [misfire, setMisfire] = useState('latest_once');
   // '' leaves the choice to the service default; 'true' and 'false' are the schedule's own.
   const [skipChoice, setSkipChoice] = useState('');
-  const [profile, setProfile] = useState<CreateScheduleBody['run']['profile']>(RUN_BODY.profile);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ErrorText | null>(null);
   const [done, setDone] = useState(false);
@@ -121,7 +117,7 @@ function ScheduleForm({ api, projectId, project, setup, isAdmin, onCreated }: { 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (pending) return;
-    const body: CreateScheduleBody = { cron: cron.trim(), timezone: timezone.trim(), overlap, misfire, ...(skipChoice === '' ? {} : { skip_unchanged: skipChoice === 'true' }), run: profile === STAGED_RUN_BODY.profile ? STAGED_RUN_BODY : RUN_BODY };
+    const body: CreateScheduleBody = { cron: cron.trim(), timezone: timezone.trim(), overlap, misfire, ...(skipChoice === '' ? {} : { skip_unchanged: skipChoice === 'true' }), run: RUN_BODY };
     const text = JSON.stringify(body);
     if (key.current?.body !== text) key.current = { body: text, key: newKey() };
     setPending(true);
@@ -142,13 +138,8 @@ function ScheduleForm({ api, projectId, project, setup, isAdmin, onCreated }: { 
   }
 
   return <form className="form-grid" onSubmit={submit} aria-label={s.create}>
-    <div className="field schedule-profile">
-      <label>{k.label}<select value={profile} onChange={e => setProfile(e.target.value as typeof profile)} aria-describedby={`${projectId}-profile-note`}>
-        {[RUN_BODY.profile, STAGED_RUN_BODY.profile].map(v => <option key={v} value={v}>{k.names[v]}</option>)}
-      </select></label>
-      {profile === STAGED_RUN_BODY.profile
-        ? <StagedNote id={`${projectId}-profile-note`} analysis={project?.analysis ?? null} setup={setup} projectId={projectId} canManage isAdmin={isAdmin} />
-        : <p id={`${projectId}-profile-note`} className="small">{k.staged}: {k.line}</p>}
+    <div className="field schedule-note">
+      <StagedNote analysis={project?.analysis ?? null} setup={setup} projectId={projectId} canManage isAdmin={isAdmin} />
     </div>
     <div className="field">
       <label>{s.cron}<input value={cron} onChange={e => setCron(e.target.value)} required maxLength={200} spellCheck={false} /></label>

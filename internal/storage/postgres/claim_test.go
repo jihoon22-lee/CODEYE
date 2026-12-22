@@ -18,7 +18,7 @@ func TestTC21ConcurrentClaimSingleOwner(t *testing.T) {
 	a, b := e.enroll("a", e.root.ID), e.enroll("b", e.root.ID)
 	e.idle(a)
 	e.idle(b)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	type result struct {
 		node testNode
 		res  ClaimResult
@@ -55,7 +55,7 @@ func TestTC21ConcurrentClaimSingleOwner(t *testing.T) {
 		t.Fatal("no claim succeeded")
 	}
 	lease := winner.res.Response.Lease
-	if lease.RunID != r.ID || lease.LeaseEpoch != 1 || winner.res.Response.Job.Profile != "deep-review" || winner.res.Response.Job.Source.SourceRootID != e.root.ID || winner.res.Response.Job.Snapshot != nil || r.ProjectID == "" || winner.res.Response.Job.ProjectID != r.ProjectID {
+	if lease.RunID != r.ID || lease.LeaseEpoch != 1 || winner.res.Response.Job.Profile != "stages" || winner.res.Response.Job.Source.SourceRootID != e.root.ID || winner.res.Response.Job.Snapshot != nil || r.ProjectID == "" || winner.res.Response.Job.ProjectID != r.ProjectID {
 		t.Fatalf("lease %+v job %+v", lease, winner.res.Response.Job)
 	}
 	if e.count("SELECT count(*) FROM attempts WHERE run_id=$1", r.ID) != 1 ||
@@ -101,7 +101,7 @@ func TestTC21ConcurrentClaimSingleOwner(t *testing.T) {
 	// r2 is in the same project as the running r1; this test is about
 	// ownership, so lift the per-project limit (default 1, see TC-73).
 	e.projectLimit(2)
-	e.enqueue("r2", deepReview)
+	e.enqueue("r2", fullRun)
 	e.idle(c3)
 	e.noClaim(c3, c3.workers[0], "empty")
 	if c := e.claimOK(c3, c3.workers[0], "next"); c.Lease.RunID == r.ID {
@@ -114,7 +114,7 @@ func TestTC21ClaimFailureLeavesNoPartialState(t *testing.T) {
 	e := newNodeEnv(t)
 	a := e.enroll("a", e.root.ID)
 	e.idle(a)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	sqlExec(t, e.s, `CREATE FUNCTION fail_leased() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.type='attempt.leased' THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END $$`)
 	sqlExec(t, e.s, "CREATE TRIGGER fail_leased BEFORE INSERT ON events FOR EACH ROW EXECUTE FUNCTION fail_leased()")
@@ -135,7 +135,7 @@ func TestTC21ClaimFailureLeavesNoPartialState(t *testing.T) {
 
 func TestClaimRefusalsAndWaitingReasons(t *testing.T) {
 	e := newNodeEnv(t)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	if got := e.waiting(r.ID); got != nodeproto.WaitingExecutionUnavailable {
 		t.Fatalf("no node: %q", got)
 	}
@@ -164,7 +164,7 @@ func TestClaimRefusalsAndWaitingReasons(t *testing.T) {
 		t.Fatalf("no analysis capability: %q", got)
 	}
 	// Grant without the matching source capability (agent has no mapping).
-	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review")}))
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("stages")}))
 	e.noClaim(n, n.workers[0], "k3")
 	// Stale heartbeat.
 	e.idle(n)
@@ -204,7 +204,7 @@ func TestClaimRefusalsAndWaitingReasons(t *testing.T) {
 	}
 	e.claimOK(n, n.workers[0], "go")
 	// Legacy run without a stored request is never claimed.
-	legacy := e.enqueue("legacy", deepReview)
+	legacy := e.enqueue("legacy", fullRun)
 	sqlExec(t, e.s, "ALTER TABLE runs DISABLE TRIGGER runs_request_guard")
 	sqlExec(t, e.s, "UPDATE runs SET request=NULL WHERE id=$1", legacy.ID)
 	sqlExec(t, e.s, "ALTER TABLE runs ENABLE TRIGGER runs_request_guard")
@@ -226,8 +226,8 @@ func TestCapacityAccountingWithoutDoubleCounting(t *testing.T) {
 	in := hb(n.workers, "idle", capable(e.root.ID))
 	in.Capacity.MemoryAvailableBytes = 1536 << 20 // 1.5 GiB free
 	e.beat(n, in)
-	e.enqueue("r1", deepReview)
-	e.enqueue("r2", deepReview)
+	e.enqueue("r1", fullRun)
+	e.enqueue("r2", fullRun)
 	e.claimOK(n, n.workers[0], "a")
 	// The first reservation is not yet visible in the observation: 0.5 GiB left.
 	e.noClaim(n, n.workers[1], "b")
@@ -240,7 +240,7 @@ func TestCapacityAccountingWithoutDoubleCounting(t *testing.T) {
 	e.claimOK(n, n.workers[1], "c")
 	// CPU is a policy budget: every active reservation counts.
 	in.Capacity.CPUCores = 2
-	e.enqueue("r3", deepReview)
+	e.enqueue("r3", fullRun)
 	w3 := domain.NewID()
 	in.ObservedWorkers = append(in.ObservedWorkers, nodeproto.ObservedWorker{ID: w3, State: "idle"})
 	in.Capacity.MemoryAvailableBytes = 16 << 30
@@ -248,7 +248,8 @@ func TestCapacityAccountingWithoutDoubleCounting(t *testing.T) {
 	e.noClaim(n, w3, "d")
 }
 
-// Incompatible runs ahead in the queue must not starve a compatible one.
+// Runs no node can take (here of a replaced analysis, before the sweep ends
+// them) ahead in the queue must not starve one a node can.
 func TestClaimPagesPastIncompatibleQueueHead(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
@@ -256,7 +257,7 @@ func TestClaimPagesPastIncompatibleQueueHead(t *testing.T) {
 	for i := 0; i < candidatePage+5; i++ {
 		e.enqueue(fmt.Sprint("focused-", i), `{"profile":"focused","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`)
 	}
-	want := e.enqueue("deep", deepReview)
+	want := e.enqueue("deep", fullRun)
 	if c := e.claimOK(n, n.workers[0], "k"); c.Lease.RunID != want.ID {
 		t.Fatalf("claimed %s", c.Lease.RunID)
 	}
@@ -273,7 +274,7 @@ func TestClaimRechecksActorPermission(t *testing.T) {
 	if err := e.s.SetMember(e.ctx, e.user, e.project.ID, member, domain.RoleRunner); err != nil {
 		t.Fatal(err)
 	}
-	r1, err := e.s.Enqueue(e.ctx, member, e.project.ID, "m1", json.RawMessage(deepReview))
+	r1, err := e.s.Enqueue(e.ctx, member, e.project.ID, "m1", json.RawMessage(fullRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +290,7 @@ func TestClaimRechecksActorPermission(t *testing.T) {
 		t.Fatal("attempt created for revoked actor")
 	}
 	// Legacy source grants do not govern platform acquisition.
-	r2 := e.enqueue("o1", deepReview)
+	r2 := e.enqueue("o1", fullRun)
 	sqlExec(t, e.s, "DELETE FROM source_root_grants WHERE source_root_id=$1 AND user_id=$2", e.root.ID, e.user)
 	if got := e.claimOK(n, n.workers[0], "k2"); got.Lease.RunID != r2.ID {
 		t.Fatalf("claimed run %s, want %s", got.Lease.RunID, r2.ID)
@@ -306,16 +307,16 @@ func TestGitSourceClaimEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
-	r := e.enqueue("g1", deepReview)
+	r := e.enqueue("g1", fullRun)
 	without := e.enroll("no-git")
-	e.beat(without, hb(without.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("gitlab.example")}))
+	e.beat(without, hb(without.workers, "idle", []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("gitlab.example")}))
 	e.noClaim(without, without.workers[0], "k")
 	if got := e.waiting(r.ID); got != nodeproto.WaitingNoCapableNode {
 		t.Fatalf("waiting %q", got)
 	}
 	with := e.enroll("git")
 	e.policy(PoolPolicyUpdate{MinWorkers: intp(0), MaxWorkers: intp(2)})
-	e.ctlBeat(with, 2, 0, []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")},
+	e.ctlBeat(with, 2, 0, []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("github.com")},
 		map[string]string{with.workers[0]: "idle", with.workers[1]: "idle"})
 	offline := WithOfflineGitHosts(ctx, []string{"github.com", "ghe.example"})
 	e.ctx = offline
@@ -359,7 +360,7 @@ func TestPinnedRetryRequiresSnapshotLocation(t *testing.T) {
 	e := newNodeEnv(t)
 	a, b := e.enroll("a", e.root.ID), e.enroll("b", e.root.ID)
 	e.idle(a)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	c := e.claimOK(a, a.workers[0], "k")
 	o := owner(a, c)
 	manifest := domain.Digest([]byte("m"))
@@ -384,7 +385,7 @@ func TestPinnedRetryRequiresSnapshotLocation(t *testing.T) {
 	e2 := newNodeEnv(t)
 	h := e2.enroll("h", e2.root.ID)
 	e2.idle(h)
-	r2 := e2.enqueue("r", deepReview)
+	r2 := e2.enqueue("r", fullRun)
 	c2 := e2.claimOK(h, h.workers[0], "1")
 	o2 := owner(h, c2)
 	mid2 := e2.artifact(h, o2, "source_manifest", manifest)

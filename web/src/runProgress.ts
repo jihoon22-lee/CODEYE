@@ -3,7 +3,7 @@
 // function is pure: the clock is a parameter, so a run opened long after it finished shows the
 // same words and no ticking time.
 import type { RunView, StageView } from './api';
-import { isStagedProgress, isTerminalRun, shownStages, stageNames, stagesAtWork, undoneStages } from './format';
+import { cutLine, isStagedProgress, isTerminalRun, partlyByTools, shownStages, stageNames, stagesAtWork, undoneStages } from './format';
 import { ko as t } from './locales/ko';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { runProgressKo as r } from './locales/run-progress-ko';
@@ -238,9 +238,7 @@ const NOT_SUCCESS = new Set(['failed', 'partial', 'cancelled']);
 // cancellation; failing that, one whose state this screen does not know.
 export function firstUnfinished(run: RunView): StageView | null {
   const stages = visibleStages(run);
-  // A staged analysis that finished in part lists a skipped stage as not done like the others.
-  if (run.status === 'partial' && isStagedRun(run) && undoneStages(stages).length > 0) return undoneStages(stages)[0]!;
-  return stages.find(x => NOT_SUCCESS.has(x.state))
+  return stages.find(x => NOT_SUCCESS.has(x.state) && !partlyByTools(x))
     ?? stages.find(x => !Object.hasOwn(t.stages.states, x.state))
     ?? null;
 }
@@ -248,18 +246,16 @@ export function firstUnfinished(run: RunView): StageView | null {
 // One line under the badge for a run that failed, finished in part, was cancelled, timed out or
 // needs a person to confirm the node's cleanup. The reason is the stage's first reason code in
 // the shared catalog's words (with its hint); a code the catalog lacks is not shown raw here.
-export function failureHeadline(run: RunView): Headline {
+export function failureHeadline(run: RunView, records: StageRecord[] | null = null): Headline {
   if (run.status === 'recovery_required') return recoveryHeadline(run);
+  if (run.status === 'partial' && isStagedRun(run)) return stagedPartialHeadline(run, records);
   const h = r.headline;
   const stage = firstUnfinished(run);
+  if (run.status === 'cancelled' && stage?.reasons.includes('profile_replaced')) return { text: h.profileReplaced, lead: h.profileReplaced, rest: '', stageKey: null };
   // A partial run whose stages were only skipped names the skipped stage instead.
   const skipped = stage === null && run.status === 'partial' ? visibleStages(run).find(x => x.state === 'skipped') ?? null : null;
   const target = stage ?? skipped;
-  // Naming one of several stages of a staged analysis would read as the only one.
-  const others = run.status === 'partial' && isStagedRun(run) ? undoneStages(visibleStages(run)).length - 1 : 0;
-  const noun = target === null ? null
-    : others > 0 ? analysisStagesKo.withOthers(plainStage(target.key, true), others)
-      : r.stageNoun(plainStage(target.key, isStagedRun(run)));
+  const noun = target === null ? null : r.stageNoun(plainStage(target.key, isStagedRun(run)));
   const parts: string[] = [];
   const hasReport = run.reportRevision !== undefined;
   switch (run.status) {
@@ -288,6 +284,37 @@ export function failureHeadline(run: RunView): Headline {
   if (run.status === 'partial') parts.push(hasReport ? h.reportKept : h.reportNone);
   else if (run.status === 'cancelled' && hasReport) parts.push(h.reportSoFar);
   return { text: parts.join(' '), lead: parts[0]!, rest: parts.slice(1).join(' '), stageKey: target?.key ?? null };
+}
+
+// What the published report says of a stage: its state and, unless it is done, why.
+export type StageRecord = { id: string; status: string; reason?: string };
+
+// A staged analysis that finished in part says what its report says: the stages whose record is
+// partial or not done, and the first one's own reason. The report has the words of the reason; until
+// it is read, only the code of a stage none of whose tasks ran is the stage's own. The codes of the
+// tools a stage could not run belong to the stage's row.
+function stagedPartialHeadline(run: RunView, records: StageRecord[] | null): Headline {
+  const h = r.headline;
+  const record = new Map((records ?? []).map(x => [x.id, x]));
+  const stages = visibleStages(run).map(x => ({ ...x, record_status: record.get(x.key)?.status ?? x.record_status }));
+  const undone = undoneStages(stages);
+  const first = undone[0];
+  const parts = [h.partial];
+  if (first !== undefined) {
+    const names = undone.map(x => plainStage(x.key, true));
+    parts.push(h.notFinished(names.length === 1 ? r.stageNoun(names[0]!) : analysisStagesKo.several(names)));
+    const why = (x: StageView): string | null => {
+      const said = cutLine(record.get(x.key)?.reason ?? null, 160).replace(/\.$/, '');
+      if (said !== '') return h.reasonText(said);
+      const code = x.record_status === null || x.state === 'skipped' ? x.reasons[0] : undefined;
+      return code === undefined ? null : reasonSentence(code);
+    };
+    const reason = why(first);
+    // Said of several stages, one reason reads as the reason of them all.
+    if (reason !== null) parts.push(undone.every(x => why(x) === reason) ? reason : analysisStagesKo.reasonOf(names[0]!, reason));
+  } else if (stages.every(x => x.key === 'source' || x.record_status !== null)) parts.push(analysisStagesKo.toolsOnly);
+  parts.push(run.reportRevision !== undefined ? h.reportKept : h.reportNone);
+  return { text: parts.join(' '), lead: parts[0]!, rest: parts.slice(1).join(' '), stageKey: first?.key ?? null };
 }
 
 // --- recovery_required ---

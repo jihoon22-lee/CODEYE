@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -378,24 +377,6 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	return agent.ExitOK
 }
 
-// pythonConsumers reports whether mypy or pyright is configured and usable
-// (not among the unavailable analyzers).
-func pythonConsumers(cfg builtin.Config, missing []builtin.Unavailable) bool {
-	for _, name := range []string{python.MypyName, python.PyrightName} {
-		tool := python.MypyTool
-		if name == python.PyrightName {
-			tool = python.PyrightTool
-		}
-		if cfg.Tools[tool] == "" {
-			continue
-		}
-		if !slices.ContainsFunc(missing, func(u builtin.Unavailable) bool { return u.Name == name }) {
-			return true
-		}
-	}
-	return false
-}
-
 func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
 	// The build hash is of the image this process runs (A97), taken before
 	// anything can replace the file on disk.
@@ -478,16 +459,17 @@ func helloRoles(in map[string]workerproto.ModelRole) map[string]opencode.RoleSet
 	return out
 }
 
-// workerHandlers registers the handlers of this build. Without a usable
-// baseline analyzer (go vet needs --go, ruff needs --ruff) the worker
-// advertises no capability and is never leased, unless the operator asked for
-// it with --advertise-without-baseline (then the tasks of unusable tools end
-// unsupported). The deep-review profile is
-// discovery (env.discover, docs.discover) → dependency tasks (deps.*, when
-// the operator and the project allow fetching) → the analyzer composite (go vet,
-// staticcheck, ruff, mypy, pyright, bandit in catalog order; unconfigured
-// tools plan unsupported tasks) → review roles. Discovery observes the configured go and shared
-// toolchains (--node) and every configured analyzer tool. The test-only fixture handler is left
+// workerHandlers registers the handlers of this build: one, the staged
+// analysis (internal/worker/stages). Under it are the platform's own tasks in
+// this order: discovery (env.discover, docs.discover) → dependency tasks
+// (deps.*, when the operator and the project allow fetching) → C/C++ compile
+// DB generation → the analyzer composite in catalog order (unconfigured tools
+// plan unsupported tasks) → the project's own tests. Discovery observes the
+// configured go and shared toolchains (--node) and every configured analyzer
+// tool. Without a usable baseline analyzer (go vet needs --go, ruff needs
+// --ruff) the worker advertises no capability and is never leased, unless the
+// operator asked for it with --advertise-without-baseline (then the tasks of
+// unusable tools end unsupported). The test-only fixture handler is left
 // unwrapped.
 func workerHandlers(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
 	return workerHandlersWithCaller(ctx, h, runner, workerModel(h))
@@ -535,89 +517,58 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 	}
 	cfg.AdvertiseWithoutBaseline = h.AdvertiseWithoutBaseline
 	hs, missing, versions := builtin.HandlersWithVersions(ctx, cfg, runner)
-	// Fetched dependencies are only worth fetching for an analyzer that
-	// reads them: cargo check for crates, tsc or type-aware ESLint for
-	// node_modules, mypy or pyright for Python packages.
 	unusable := map[string]bool{}
 	for _, m := range missing {
 		unusable[m.Name] = true
 	}
-	depCfg.RustConsumer = !unusable["cargo-check"]
-	depCfg.JSConsumer = !unusable["tsc"] || !unusable["eslint-typed"]
-	depCfg.PythonConsumers = pythonConsumers(cfg, missing)
+	// Fetched dependencies are only worth fetching for a task that reads
+	// them: the project's own tests do, whichever type checkers this node
+	// has. Of Java the compiled classes are for SpotBugs alone.
+	depCfg.RustConsumer, depCfg.JSConsumer, depCfg.JSTests, depCfg.PythonConsumers = true, true, true, true
 	depCfg.JavaConsumer = !unusable["spotbugs"]
-	// more are the handlers of the profiles that run a project's tests.
-	var more []analysis.Handler
 	for i, handler := range hs {
-		if handler.Info().Name == analyzerpack.CompositeName {
-			observer := discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg), Toolchains: builtin.ToolchainProbes(cfg)}
-			// before puts the platform's own tasks in front of static:
-			// discovery, the dependency tasks of fetch, then C/C++ compile DB
-			// generation, which the analyzers of static read
-			// (docs/ANALYZERS.md#compile-db-생성). Review plans only through
-			// its static handler and never sees them.
-			before := func(static analysis.Handler, fetch deps.Config) (analysis.Handler, error) {
-				generated, err := cpp.WrapGeneration(static, cpp.GenerationHandlerConfig{Generate: cpp.GenerateConfig{ToolPath: h.ToolPath},
-					Consumer: !unusable[cpp.CppcheckName] || !unusable[cpp.ClangTidyName] || !unusable[cpp.GCCAnalyzerName]})
-				if err != nil {
-					return nil, err
-				}
-				fetched, err := deps.Wrap(generated, fetch, deps.Fetchers()...)
-				if err != nil {
-					return nil, err
-				}
-				return discovery.Wrap(fetched, discovery.Config{Observer: observer})
-			}
-			reviewed := review.Handler{Static: handler, Caller: caller, MaxCalls: h.ReviewMaxCalls,
-				Budget: review.Budget{RequestBytes: h.ReviewRequestBytes, OutputTokens: h.ReviewOutputTokens}}
-			wrapped, err := before(reviewed, depCfg)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			hs[i] = wrapped
-			testCfg := depCfg
-			// The test suites can consume dependencies on nodes without a
-			// separately configured type checker.
-			testCfg.JSConsumer = true
-			testCfg.JSTests = true
-			testCfg.PythonConsumers = true
-			testCfg.RustConsumer = true
-			testBase, err := before(reviewed, testCfg)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			stageBase, err := before(handler, testCfg)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			testNpm, testPython := h.TestPackageManagers["npm"], h.TestPackageManagers["python"]
-			if testNpm == "" {
-				testNpm = depCfg.NpmScript
-			}
-			if testPython == "" {
-				testPython = depCfg.Python
-			}
-			testTools := testexec.Config{TempRoot: h.TestTempRoot, Go: h.GoExecutable, GoModCache: h.GoModCache, Node: h.AnalyzerTools["node"], Npm: testNpm,
-				Python: testPython, Cargo: h.AnalyzerTools["cargo"], Java: h.AnalyzerTools["java"], ToolPath: h.ToolPath, DependencyCacheRoot: cfg.DependencyCacheRoot}
-			if t := h.Tests; t != nil {
-				testTools.GoTestRun, testTools.GoRace = t.GoRun, t.GoRace
-				testTools.MavenRepository, testTools.GradleHome = t.MavenRepository, t.GradleHome
-			}
-			more = append(more, testexec.New(testBase, testTools))
-			var analyzers []analyzerpack.Descriptor
-			if d, ok := handler.(interface {
-				Descriptors() []analyzerpack.Descriptor
-			}); ok {
-				analyzers = d.Descriptors()
-			}
-			staged, err := newStagesHandler(testexec.New(stageBase, testTools), analyzers, h, caller)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			more = append(more, staged)
+		if handler.Info().Name != analyzerpack.CompositeName {
+			continue
+		}
+		// The compile DB is generated before the analyzers that read it
+		// (docs/ANALYZERS.md#compile-db-생성).
+		generated, err := cpp.WrapGeneration(handler, cpp.GenerationHandlerConfig{Generate: cpp.GenerateConfig{ToolPath: h.ToolPath},
+			Consumer: !unusable[cpp.CppcheckName] || !unusable[cpp.ClangTidyName] || !unusable[cpp.GCCAnalyzerName]})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		fetched, err := deps.Wrap(generated, depCfg, deps.Fetchers()...)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		observer := discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg), Toolchains: builtin.ToolchainProbes(cfg)}
+		base, err := discovery.Wrap(fetched, discovery.Config{Observer: observer})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		testNpm, testPython := h.TestPackageManagers["npm"], h.TestPackageManagers["python"]
+		if testNpm == "" {
+			testNpm = depCfg.NpmScript
+		}
+		if testPython == "" {
+			testPython = depCfg.Python
+		}
+		testTools := testexec.Config{TempRoot: h.TestTempRoot, Go: h.GoExecutable, GoModCache: h.GoModCache, Node: h.AnalyzerTools["node"], Npm: testNpm,
+			Python: testPython, Cargo: h.AnalyzerTools["cargo"], Java: h.AnalyzerTools["java"], ToolPath: h.ToolPath, DependencyCacheRoot: cfg.DependencyCacheRoot}
+		if t := h.Tests; t != nil {
+			testTools.GoTestRun, testTools.GoRace = t.GoRun, t.GoRace
+			testTools.MavenRepository, testTools.GradleHome = t.MavenRepository, t.GradleHome
+		}
+		var analyzers []analyzerpack.Descriptor
+		if d, ok := handler.(interface {
+			Descriptors() []analyzerpack.Descriptor
+		}); ok {
+			analyzers = d.Descriptors()
+		}
+		if hs[i], err = newStagesHandler(testexec.New(base, testTools), analyzers, h, caller); err != nil {
+			return nil, nil, nil, err
 		}
 	}
-	hs = append(hs, more...)
 	var codes []string
 	for _, m := range missing {
 		codes = append(codes, m.Name+":"+m.Reason)

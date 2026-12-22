@@ -46,7 +46,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Enqueue(ctx, other, p.ID, "k1", []byte(deepReview)); err != nil {
+	if _, err := s.Enqueue(ctx, other, p.ID, "k1", []byte(fullRun)); err != nil {
 		t.Fatal(err)
 	}
 	four := 4
@@ -58,7 +58,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	}
 	// The controller's own node, enrolled for no root.
 	n := e.enroll("local")
-	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability}))
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("stages"), nodeproto.ControllerSourcesCapability}))
 	resp := e.claimOK(n, n.workers[0], "c1")
 	if resp.Job.Source.RootPath != dir || resp.Job.Offered == nil || !resp.Job.Offered.ModelReview || resp.Job.Offered.BuildScripts ||
 		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) || !resp.Job.RepositorySettings || !resp.Job.LimitStops || !resp.Job.SessionCapStops || !resp.Job.StageProgress || !resp.Job.ExcludedModules {
@@ -97,7 +97,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	if err := s.SetMember(ctx, admin.ID, ap.ID, other, domain.RoleRunner); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Enqueue(ctx, other, ap.ID, "k3", []byte(deepReview)); err != nil {
+	if _, err := s.Enqueue(ctx, other, ap.ID, "k3", []byte(fullRun)); err != nil {
 		t.Fatal(err)
 	}
 	member := e.claimOK(n, n.workers[1], "c3")

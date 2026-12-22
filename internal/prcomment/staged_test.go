@@ -93,6 +93,29 @@ func TestResultCommentOfAStagedAnalysis(t *testing.T) {
 	}
 }
 
+// TC-1794: without a model nobody reads what the tools found on the changed
+// files. The comment says how many there are, so that the zeros of its table
+// are not taken for a clean change.
+func TestResultCommentSaysTheToolResultsNobodyRead(t *testing.T) {
+	r := stagedReport(t)
+	in := Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r, PublicOrigin: "https://codeye.example"}
+	const said = "모델이 읽지 못해"
+	if body := Render(in); strings.Contains(body, said) {
+		t.Errorf("a judged analysis:\n%s", body)
+	}
+	stage(t, r, "static_analysis").Status = report.StageNotDone
+	looked := r.Analysis.Results.Error.LookedAt
+	i := slices.IndexFunc(looked, func(x report.AnalysisLookedAt) bool { return x.Unit == "tool_results" })
+	looked[i].Done, looked[i].Total = 0, 3
+	if body := Render(in); !strings.Contains(body, "정적 분석 도구가 찾은 것 3건은 "+said+" 위의 수에 없습니다. 보고서에서 봅니다.\n") {
+		t.Errorf("without a model:\n%s", body)
+	}
+	looked[i].Total = 0
+	if body := Render(in); strings.Contains(body, said) {
+		t.Errorf("without tool results:\n%s", body)
+	}
+}
+
 // TC-1769: the result comment of a run of another profile is, byte for byte,
 // what it was before runs of pull requests went through the stages: the
 // golden texts were written by the code of that time.

@@ -69,8 +69,11 @@ type talk struct {
 	limit    time.Duration
 	deadline time.Time
 	hold     time.Duration
-	taskID   string
-	epoch    int64
+	// once: a conversation of the attempt waited for the provider in vain
+	// and none was answered yet, so this one does not wait again.
+	once   bool
+	taskID string
+	epoch  int64
 }
 
 // talked is how a conversation went.
@@ -82,8 +85,14 @@ type talked struct {
 	stop string
 	// failed is the code of a provider that did not answer.
 	failed string
+	// answered: the model answered at least once, however the conversation
+	// ended.
+	answered bool
 	// uncertain: a cleanup was not confirmed.
 	uncertain bool
+	// untested: the OpenCode that answered is a release CODEYE was not
+	// exercised with.
+	untested bool
 	// spent is time that did not count: the wait for the provider.
 	spent time.Duration
 	// stopped are the processes that were ended at a limit of the
@@ -192,6 +201,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 			Timeout: min(left, opencode.MaxSessionMessageTimeout)})
 		out.record.Messages++
 		out.note(reply)
+		out.answered = out.answered || reply.Reason == "" || reply.StepDone || hand.Count() > 0
 		if reply.Cleanup == executor.CleanupUncertain || reply.Reason == "recovery_required" {
 			out.uncertain = true
 			code = "recovery_required"
@@ -223,7 +233,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 				out.stop = reply.Reason
 				break
 			}
-			if waited || time.Now().Add(t.hold+shortestMessage).After(t.deadline) || !wait(ctx, t.hold) {
+			if waited || t.once && !out.answered || time.Now().Add(t.hold+shortestMessage).After(t.deadline) || !wait(ctx, t.hold) {
 				out.failed = reply.Reason
 				break
 			}
@@ -261,6 +271,7 @@ func (o *talked) note(r opencode.Reply) {
 	if r.Effort != "" {
 		o.record.Effort = r.Effort
 	}
+	o.untested = o.untested || opencode.VersionUntested(r.Version)
 	o.record.Steps += r.Steps
 	if r.Stopped.PID != 0 {
 		o.stopped = append(o.stopped, r.Stopped)

@@ -203,7 +203,7 @@ func TestNodeEnrollmentAuthenticationBoundaries(t *testing.T) {
 func TestNodeHTTPVerticalPathToFinalizing(t *testing.T) {
 	e := newEnv(t)
 	f := e.nodeFixture()
-	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
+	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
 	runID := run.body["id"].(string)
 	reason := func() any {
 		v := e.do("GET", "/api/v1/runs/"+runID, nil, f.user.o()).want(t, 200, "")
@@ -232,7 +232,7 @@ func TestNodeHTTPVerticalPathToFinalizing(t *testing.T) {
 	if c204.status != 204 {
 		t.Fatalf("claim without capability %d %s", c204.status, c204.raw)
 	}
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(f.root.ID)}
 	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", heartbeatBody(workers, caps), sec).want(t, 200, "")
 	if reason() != nil {
 		t.Fatalf("claimable run reason %v", reason())
@@ -326,12 +326,12 @@ func TestNodeHTTPVerticalPathToFinalizing(t *testing.T) {
 func TestNodeHTTPCancellationAndCleanup(t *testing.T) {
 	e := newEnv(t)
 	f := e.nodeFixture()
-	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
+	run := e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
 	runID := run.body["id"].(string)
 	n := e.enrollNode(f.root.ID)
 	sec := nreq{secret: n.NodeSecret}
 	w := domain.NewID()
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(f.root.ID)}
 	hbPath := "/api/v1/nodes/" + n.NodeID + "/heartbeat"
 	e.node("POST", hbPath, heartbeatBody([]string{w}, caps), sec).want(t, 200, "")
 	cl := e.node("POST", "/api/v1/nodes/"+n.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: w}, nreq{secret: n.NodeSecret, header: map[string]string{"Idempotency-Key": w + ":1"}}).want(t, 200, "")
@@ -391,10 +391,10 @@ func TestNodeHTTPCancellationAndCleanup(t *testing.T) {
 func TestServeSweepsExpiredLeases(t *testing.T) {
 	e := newEnv(t)
 	f := e.nodeFixture()
-	e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
+	e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
 	n := e.enrollNode(f.root.ID)
 	w := domain.NewID()
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(f.root.ID)}
 	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", heartbeatBody([]string{w}, caps), nreq{secret: n.NodeSecret}).want(t, 200, "")
 	cl := e.node("POST", "/api/v1/nodes/"+n.NodeID+"/claims", nodeproto.ClaimRequest{WorkerID: w}, nreq{secret: n.NodeSecret, header: map[string]string{"Idempotency-Key": "s1"}}).want(t, 200, "")
 	var claim nodeproto.ClaimResponse
@@ -441,11 +441,11 @@ func TestServeAutoscalerStartsWorkerForControllerNode(t *testing.T) {
 	e := newEnv(t)
 	f := e.nodeFixture()
 	n := e.enrollNode(f.root.ID)
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(f.root.ID)}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(f.root.ID)}
 	beat := heartbeatBody(nil, caps)
 	beat.WorkerScaling, beat.MaxWorkers = nodeproto.ScalingController, 2
 	e.node("POST", "/api/v1/nodes/"+n.NodeID+"/heartbeat", beat, nreq{secret: n.NodeSecret}).want(t, 200, "")
-	e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
+	e.do("POST", "/api/v1/projects/"+f.projectID+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: f.user.cookie, csrf: f.user.csrf, idem: "r1"}).want(t, 202, "")
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -54,17 +54,23 @@ func (e *historyEnv) runWithReport(project, key, request, builder string, body f
 	}
 	e.idle(e.node)
 	o, run := e.startRun(e.node, e.node.workers[0])
+	e.finishWithReport(o, run, builder, body(run))
+	return run
+}
+
+// finishWithReport runs one go-vet task of the leased run to finalizing and
+// publishes body.
+func (e *historyEnv) finishWithReport(o Ownership, run, builder string, b []byte) {
+	e.t.Helper()
 	tasks := e.plan(e.node, o, true, taskDecl{"go-vet", string(domain.StageStaticAnalysis)})
 	e.move(e.node, o, tasks["go-vet"], "running", "")
 	e.move(e.node, o, tasks["go-vet"], "succeeded", "")
 	e.mustEvent(e.node, o, nodeproto.EventRunAdvance, nodeproto.RunAdvancePayload{Status: "finalizing"})
 	e.complete(e.node, o, "succeeded")
-	b := body(run)
 	if _, _, err := e.s.PublishReport(e.ctx, ReportPublication{ReportID: domain.NewID(), RunID: run, AttemptID: o.AttemptID, Epoch: o.Epoch, InputDigest: domain.Digest(b),
 		Revision: 1, SchemaVersion: "0.1", BuilderVersion: builder, Status: "partial", QualityVerdict: "inconclusive", Body: b, ExpectRunStatus: domain.RunFinalizing, ResultManifestID: e.resultManifest(o)}); err != nil {
 		e.t.Fatal(err)
 	}
-	return run
 }
 
 type historyEnv struct {
@@ -108,7 +114,7 @@ func stateOf(t *testing.T, c history.Comparison, state string) history.Entry {
 	return history.Entry{}
 }
 
-const pathsScope = `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["cmd"]}}`
+const pathsScope = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"paths","paths":["cmd"]}}`
 
 func TestDefaultBaselineAndTC14(t *testing.T) {
 	e := newHistoryEnv(t)
@@ -120,16 +126,16 @@ func TestDefaultBaselineAndTC14(t *testing.T) {
 	found := func(run string) []byte {
 		return reportBody(t, run, "3", "succeeded", []string{"a.go"}, reportFinding("f-"+run[:8], "a.go", 5))
 	}
-	legacy := e.runWithReport(p, "legacy", deepReview, "2", func(run string) []byte {
+	legacy := e.runWithReport(p, "legacy", fullRun, "2", func(run string) []byte {
 		return reportBody(t, run, "2", "succeeded", []string{"a.go"}, reportFinding("f-"+run[:8], "a.go", 5))
 	})
-	first := e.runWithReport(p, "first", deepReview, "3", found)
+	first := e.runWithReport(p, "first", fullRun, "3", found)
 	// A revision without comparison inputs is never a default baseline.
 	if ref, err := e.s.DefaultBaseline(e.ctx, e.user, first); err != nil || ref != nil {
 		t.Fatalf("legacy chosen as baseline: %+v %v", ref, err)
 	}
 	// TC-14: this run's go vet failed, so the vanished finding is unverified.
-	failed := e.runWithReport(p, "failed", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "failed", nil) })
+	failed := e.runWithReport(p, "failed", fullRun, "3", func(run string) []byte { return reportBody(t, run, "3", "failed", nil) })
 	d, c := e.compare(e.user, failed, "")
 	if d.Selection != BaselineDefault || d.Baseline.RunID != first || !c.Comparable {
 		t.Fatalf("baseline %+v", d.Baseline)
@@ -146,7 +152,7 @@ func TestDefaultBaselineAndTC14(t *testing.T) {
 	// A real successful re-check of the file without the finding. The
 	// failed run is the newer default baseline candidate but has no finding;
 	// compare explicitly against the run that had it.
-	fixed := e.runWithReport(p, "fixed", deepReview, "3", clean)
+	fixed := e.runWithReport(p, "fixed", fullRun, "3", clean)
 	if ref, _ := e.s.DefaultBaseline(e.ctx, e.user, fixed); ref == nil || ref.RunID != failed {
 		t.Fatalf("default baseline of fixed run %+v (want the previous full run)", ref)
 	}
@@ -159,7 +165,7 @@ func TestDefaultBaselineAndTC14(t *testing.T) {
 	}
 	// Another project's run is never a baseline (not revealed).
 	other := e.secondProject("other")
-	foreign := e.runWithReport(other.ID, "foreign", deepReview, "3", found)
+	foreign := e.runWithReport(other.ID, "foreign", fullRun, "3", found)
 	if _, err := e.s.LoadComparison(e.ctx, e.user, fixed, 0, foreign, 0); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("foreign baseline %v", err)
 	}
@@ -180,7 +186,7 @@ func TestFindingReviews(t *testing.T) {
 	e := newHistoryEnv(t)
 	p := e.project.ID
 	f := reportFinding("f1", "a.go", 5)
-	run := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
+	run := e.runWithReport(p, "r1", fullRun, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
 	verify := func(body []byte, _ string) error {
 		var r report.Report
 		if json.Unmarshal(body, &r) != nil {

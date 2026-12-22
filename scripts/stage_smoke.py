@@ -149,7 +149,7 @@ def check_saved_list(root, session, state, project, first, source, ran):
     ids = lambda items: sorted(x["id"] for x in items)
 
     def analyse(as_saved):
-        run_id = session.enqueue(project, profile="stages")
+        run_id = session.enqueue(project)
         view = session.finished(run_id, timeout=900)
         assert view["status"] in ("completed", "partial") and view["report"], view
         report = session.request("GET", f"runs/{run_id}/report?include_code=true")
@@ -252,7 +252,7 @@ def run(base, root, env, probe_env):
         project = session.request("POST", "projects", {"name": "notes", "local_path": str(source / "notes"),
                                   "analysis": {"send_source_to_model": True, "fetch_dependencies": False, "run_build_scripts": True}})
         started = time.monotonic()
-        run_id = session.enqueue(project["id"], profile="stages")
+        run_id = session.enqueue(project["id"])
         view = session.finished(run_id, timeout=900)
         took = time.monotonic() - started
         assert view["status"] in ("completed", "partial") and view["report"], view

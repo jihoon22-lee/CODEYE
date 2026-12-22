@@ -37,7 +37,7 @@ func newChecklistEnv(t *testing.T) *checklistEnv {
 
 func (e *checklistEnv) ready() {
 	e.t.Helper()
-	e.beat(e.n, hb(e.n.workers, "idle", append(capable(e.root.ID), nodeproto.AnalysisCapability(domain.ProfileStages))))
+	e.beat(e.n, hb(e.n.workers, "idle", capable(e.root.ID)))
 }
 
 // started is a run a worker has claimed.
@@ -284,12 +284,6 @@ func TestChecklistOfConcurrentAnalyses(t *testing.T) {
 	e.analyse("three", nil)
 	if c = e.saved(); c.Revision != before.Revision || *c.CheckedRunID != *before.CheckedRunID {
 		t.Fatalf("an analysis with nothing for the list %+v", c)
-	}
-	e.enqueue("other-profile", deepReview)
-	if o := e.claimOK(e.n, e.n.workers[0], domain.NewID()); true {
-		if rev, _ := e.pin(o.Lease.RunID); rev != -1 {
-			t.Fatalf("a run that uses no list pinned %d", rev)
-		}
 	}
 }
 
