@@ -130,7 +130,7 @@ export const QUIET_AFTER_MS: Record<string, number> = {
 };
 // A staged analysis: one conversation of a stage may take half an hour, and a stage that opens
 // several of them records only its end unless it tells each one.
-const STAGED_QUIET_AFTER_MS: Record<string, number> = { source: 3 * MINUTE, code_review: 60 * MINUTE, conformance: 60 * MINUTE, recheck: 60 * MINUTE };
+const STAGED_QUIET_AFTER_MS: Record<string, number> = { source: 3 * MINUTE, test: 60 * MINUTE, code_review: 60 * MINUTE, conformance: 60 * MINUTE, recheck: 60 * MINUTE };
 const STAGED_QUIET_MS = 30 * MINUTE;
 const quietAfter = ({ key, conversation }: StageView, staged: boolean): number =>
   staged ? (conversation === null ? STAGED_QUIET_AFTER_MS[key] : undefined) ?? STAGED_QUIET_MS : Object.hasOwn(QUIET_AFTER_MS, key) ? QUIET_AFTER_MS[key]! : QUIET_UNKNOWN_MS;

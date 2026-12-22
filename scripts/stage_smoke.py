@@ -132,7 +132,7 @@ def check_progress(session, project_id, run_id, view, records):
             if line.startswith(b"data: "):
                 rows.append(json.loads(line[len(b"data: "):]))
     told = [(r["number"], r["total"]) for r in rows if r.get("type") == "task.progress"]
-    several = [len(r["conversations"]) for r in records.values() if len(r["conversations"]) > 1]
+    several = [len(r["conversations"]) for r in sorted(records.values(), key=lambda r: r["order"]) if len(r["conversations"]) > 1]
     assert [n for n, _ in told] == [i + 1 for total in several for i in range(total)], (told, several)
     row = session.request("GET", f"projects/{project_id}/runs")["items"][0]
     assert row["id"] == run_id and row["profile"] == "stages", row

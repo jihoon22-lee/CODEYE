@@ -246,6 +246,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1717 | 실제 OpenCode와 정해 둔 도구 호출을 내는 가짜 upstream으로 작은 웹 앱을 분석(`scripts/test_postgres.py --smokes-only --stages`) | 열세 단계가 순서대로 끝나고 합친 기록이 결과 양식에 맞는다. 명령의 출력과 화면이 기록이 적은 해시로 저장되어 있다. 보고서의 분석 결과가 보고서 양식과 규칙에 맞고 단계의 상태와 문제가 기록 그대로이며, 보고서가 가리키는 출력과 화면을 읽을 수 있다. 원본 폴더는 그대로고 모델 키는 상태 폴더에 없다. 결과의 내용은 분석의 질을 뜻하지 않는다 | REQ-055,056, NFR-006; [A212](DECISIONS.md) |
 | TC-1718 | 단계 기록으로 보고서를 만든다. 재확인의 네 판정과 판정 없는 문제, 코드 위치가 없는 문제, `fix`와 `skip`으로 판단한 도구 결과, 문제로 이어진 Opengrep 결과와 비밀정보 결과, 부하 테스트에서 틀어진 값과 사라진 데이터, 기록이 없는 단계, 이름을 모르는 목록, 사람이 숨긴 문제. 코드 포함과 미포함의 JSON·Markdown·HTML, 문제의 수정 요청문 | 문제마다 발견 하나이고 결과 항목 여섯 가운데 한 자리에 있다. 수는 목록을 센 값과 같다. `wrong`은 접고 `unconfirmed`는 확인된 문제 아래에 둔다. `skip`은 이유와 함께 참고로 가고, 확인된 문제의 Opengrep 결과는 기본 목록에 있으며, 비밀정보 결과의 자리는 바뀌지 않는다. 틀어지거나 사라진 값이 있는 항목은 `broken`이다. 기록이 없는 단계는 `not_done`이다. 내보낸 글은 결과 항목으로 시작하고 코드 미포함에는 단계의 글이 없다 | REQ-012,056,060; [A216, A217](DECISIONS.md#분석-단계) |
 | TC-1719 | 단계가 저장한 출력과 화면, 그 실행의 다른 산출물, 다른 실행의 파일, 내용이 바뀐 파일, 보존 정리가 지운 파일을 ID로 읽는다. 작은 앱의 보고서를 정답과 견주어 채점한다: 위치로만 짝지은 문제, 읽고 정한 짝, 틀림으로 끝난 문제, 상태가 기록과 맞지 않는 보고서, 정답이 든 폴더 | 앞의 둘만 글과 그림으로 나온다. 다른 산출물과 다른 실행의 파일은 404, 바뀐 파일은 500, 지운 파일은 410이다. 심어 둔 문제마다 찾음이나 못 찾음이 나오고 맞지 않는 곳의 수가 나온다. 정답이 든 폴더는 채점하지 않는다 | REQ-027,060, NFR-006; [A218](DECISIONS.md#분석-단계), [A204](DECISIONS.md#분석-단계) |
+| TC-1755 | 양식이 정한 수(60)를 넘는 약속, 같은 이름으로 다시 적은 약속 | 넘는 기록은 상한과 합치는 법을 답하며 거절한다. 같은 이름은 바꿔 넣는다 | REQ-056,061; [A228](DECISIONS.md) |
+| TC-1756 | 점검 항목의 결과에 테스트 전체를 돌린 번호만 적음, 따로 돌린 번호를 함께 적음, 따로 돌린 번호를 전체 실행으로 적음 | 첫째와 셋째를 거절하고 둘째를 넣는다. 앞 대화가 남긴 전체 실행도 같다 | REQ-056; [A228](DECISIONS.md) |
+| TC-1757 | 묶음으로 나눈 단계의 둘째 대화, 길이 상한을 넘는 앞 기록, 문제 재확인의 둘째 대화 | 앞 대화의 기록을 받고, 넘으면 오래된 것부터 줄이고 수를 적으며 문제는 모두 남긴다. 재확인은 앞 판정을 받지 않는다 | REQ-055; [A228](DECISIONS.md) |
 | TC-1774 | 끝난 단계가 넷(했음, 일부, 못 함, 해당 없음), 진행 중인 대화가 여덟 가운데 셋째인 단계, 작업이 실패한 단계, 게시 전의 종합, 다시 시도한 실행. 표지가 없는 작업을 받은 노드 | 진행 응답이 단계마다 기록의 결과를 주고 작업 상태는 그대로다. 대화 번호는 진행 중인 단계에만 있다. 실패한 단계, 게시 전의 종합, 이전 시도에는 값이 없다. 표지가 없으면 노드는 둘 다 보내지 않는다 | REQ-016,055; [A219](DECISIONS.md) |
 | TC-1775 | `stages`로 요청한 실행, 기본 방식의 실행, 분석 방식이 적히지 않은 실행의 목록 | 앞의 둘은 `profile`과 분석 방식의 이름이 있고 마지막은 null이며 화면에 그 줄이 없다 | REQ-016; [A219](DECISIONS.md) |
 | TC-1776 | 모델 없이 끝난 분석: 도구가 결과를 낸 것과 내지 않은 것. 단계에 넘기는 상한을 넘는 결과 | 앞은 `done`이 0이고 `total`이 넘길 결과의 수이며 "도구 결과 6개를 읽지 못함"이다. 뒤는 `total`도 0이고 "도구 결과 없음"이다. `total`은 상한을 넘지 않는다 | REQ-060; [A219](DECISIONS.md) |
@@ -304,6 +307,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestSecretsAreMaskedBeforeAnEntryIsKept`, `TestSecretOutsideATextRefusesTheEntry`, `TestRecordingToolsMaskSecrets`, `TestMaskOfFoundValues` | TC-1709 | 없음 |
 | `TestPlanFollowsTheStages`, `TestWorkerPlansTheStages` | TC-1710 | 없음 |
 | `TestAnalysisGoesThroughEveryStage`, `TestPromptKeepsToItsLimit` | TC-1711 | 없음 |
+| `TestListTakesNoMoreThanTheFormSays` | TC-1755 | 없음 |
+| `TestWholeSuiteIsNoEvidenceForOneItem` | TC-1756 | 없음 |
+| `TestEarlierConversationsAreHandedOver`, `TestAnalysisGoesThroughEveryStage` | TC-1757 | 없음 |
 | `TestStagesWithoutTheirConditions`, `TestAttemptModelSaysWhetherItUsesTools` | TC-1712 | 없음 |
 | `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatDoesNotAnswer`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |

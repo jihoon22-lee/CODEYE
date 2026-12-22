@@ -219,16 +219,19 @@ func analyse(c *chat) opencode.Reply {
 		c.record("tools", object{"name": "ruff", "result": "ran", "note": "앱 전체"})
 	case "structure":
 		c.record("modules", object{"id": "main", "location": "app/main.py:1", "role": "요청"})
+		c.record("comparisons", object{"id": "order-total", "subject": "합계", "result": "consistent", "locations": []string{"app/main.py:2", "app/store.py:2"}, "note": "같다"})
 	case "checklist":
 		for i := 1; i <= 8; i++ {
 			c.record("items", object{"id": fmt.Sprintf("item-%c", 'a'+i-1), "kind": "api", "name": "주문", "how_to_check": "보낸다", "location": fmt.Sprintf("app/main.py:%d", i)})
 		}
 	case "test":
-		a := run("pytest")
-		c.record("suites", object{"command_id": a, "name": "pytest", "result": "fail", "passed": 11, "failed": 1, "note": "하나가 실패한다"})
-		c.record("problems", problem("test-order-total", "error", "medium", object{"evidence": []string{a}}))
-		for i := range 8 {
-			c.record("checks", object{"checklist_id": fmt.Sprintf("item-%c", 'a'+i), "result": "no_test", "note": "없다"})
+		if slices.Contains(c.share(), "item-a") {
+			a := run("pytest")
+			c.record("suites", object{"command_id": a, "name": "pytest", "result": "fail", "passed": 11, "failed": 1, "note": "하나가 실패한다"})
+			c.record("problems", problem("test-order-total", "error", "medium", object{"evidence": []string{a}}))
+		}
+		for _, id := range c.share() {
+			c.record("checks", object{"checklist_id": id, "result": "no_test", "note": "없다"})
 		}
 	case "code_review":
 		for _, id := range c.share() {
@@ -309,7 +312,7 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 	}
 	// Eight checklist items are two batches; three problems but one for
 	// improvement are argued again, the most severe first.
-	if n := len(r.model.of("code_review")); n != 2 || len(r.model.chats) != 15 {
+	if n := len(r.model.of("code_review")); n != 2 || len(r.model.of("test")) != 2 || len(r.model.chats) != 16 {
 		t.Errorf("%d reviews of %d conversations", n, len(r.model.chats))
 	}
 	if first := r.model.of("recheck")[0].share(); !slices.Equal(first, []string{"review-order-negative"}) {
@@ -320,8 +323,14 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 			t.Errorf("%s: closed %v", c.stage, c.closed)
 		}
 	}
-	if text := r.model.of("code_review")[1].texts[0]; !strings.Contains(text, "앞 대화가 찾은 문제") || !strings.Contains(text, "review-order-negative") {
+	if text := r.model.of("code_review")[1].texts[0]; !strings.Contains(text, "앞 대화가 남긴 기록") || !strings.Contains(text, "review-order-negative") {
 		t.Error("a later conversation is not told of the earlier one's problems")
+	}
+	if text := r.model.of("test")[1].texts[0]; !strings.Contains(text, `"command_id":"C3"`) || !strings.Contains(text, `"checklist_id":"item-f"`) {
+		t.Error("a later conversation is not told of the tests that were run")
+	}
+	if text := r.model.of("recheck")[1].texts[0]; strings.Contains(text, "# 이 단계의 앞 대화") {
+		t.Error("a problem is argued again with the verdict of another")
 	}
 	for _, s := range r.spaces.opened {
 		if s.Packages != (s.ID == "build") {
@@ -345,7 +354,7 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 		t.Error("a later stage is not told what was put back")
 	}
 	c := test.Conversations[0]
-	if c.Messages != 1 || c.Records != 10 || c.Finish == nil || c.Tools["record"].Count != 10 || c.Tools["run"].Count != 1 || c.Model != "fake/model" || c.Steps != 1 {
+	if c.Messages != 1 || c.Records != 8 || c.Finish == nil || c.Tools["record"].Count != 8 || c.Tools["run"].Count != 1 || c.Model != "fake/model" || c.Steps != 1 {
 		t.Errorf("%+v", c)
 	}
 	app := r.docs["app"]
@@ -364,7 +373,7 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 	}
 	// Only a stage of several conversations says which one it holds, and the
 	// task carries what the record says of the stage (TC-1774).
-	if want := map[string][]string{"code_review": {"1/2", "2/2"}, "recheck": {"1/2", "2/2"}}; !maps.EqualFunc(r.told, want, slices.Equal) {
+	if want := map[string][]string{"test": {"1/2", "2/2"}, "code_review": {"1/2", "2/2"}, "recheck": {"1/2", "2/2"}}; !maps.EqualFunc(r.told, want, slices.Equal) {
 		t.Errorf("told %v", r.told)
 	}
 	for id, res := range r.result {
