@@ -688,6 +688,21 @@ func (s *stagesRead) standing(e entry) bool {
 	return len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { p := s.byID[id]; return p == nil || p.f.Problem.Verdict != VerdictWrong })
 }
 
+// brokenUnderLoad reports that the load stage saw the item give a wrong value
+// after changes made together, or lose data over a restart, and that its
+// problem still stands. A record that names no item says nothing about one.
+func (s *stagesRead) brokenUnderLoad(id string) bool {
+	load := s.records[string(domain.StageLoad)]
+	for list, result := range map[string]string{"concurrent_checks": "broken", "restart_checks": "data_lost"} {
+		if slices.ContainsFunc(load.list(list), func(e entry) bool {
+			return e.str("checklist_id") == id && e.str("result") == result && s.standing(e)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *stagesRead) checklist() []AnalysisChecked {
 	out := []AnalysisChecked{}
 	for _, item := range s.records[string(domain.StageChecklist)].list("items") {
@@ -696,7 +711,7 @@ func (s *stagesRead) checklist() []AnalysisChecked {
 		x := AnalysisChecked{ID: id, Kind: item.str("kind"), Name: item.str("name"), HowToCheck: item.str("how_to_check"), Location: at, Level: LevelUnchecked,
 			Test: AnalysisTestCheck{Result: ResultNotTried}, CodeReview: AnalysisReviewPair{Errors: AnalysisReviewCheck{Result: ResultNotTried}, Security: AnalysisReviewCheck{Result: ResultNotTried}},
 			App: AnalysisAppCheck{Result: ResultNotTried, Checks: []AnalysisAppTry{}}, FindingIDs: s.linkedTo("checklist_id", id)}
-		works, broken := false, false
+		works, broken := false, s.brokenUnderLoad(id)
 		count := func(e entry) {
 			switch e.str("result") {
 			case "pass":

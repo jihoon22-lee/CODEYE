@@ -147,6 +147,7 @@
 | 404 | `NOT_FOUND`: 없음·비구성원·허가 없는 source root·없는 provider·UUID 아님을 구분하지 않는다. `FINDING_NOT_FOUND`(그 리비전에 없는 발견), `NOT_A_PULL_REQUEST_RUN`(pull request run이 아닌 run의 댓글 미리 보기) |
 | 405 | `METHOD_NOT_ALLOWED` |
 | 409 | 현재 상태와 충돌. code는 표 아래 |
+| 410 | `RAW_EVIDENCE_REMOVED`: [보존 정리](OPERATIONS.md#보존-정리)가 지운 분석 파일 |
 | 411 | `LENGTH_REQUIRED`(노드 산출물 업로드) |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
@@ -239,6 +240,7 @@
 | `POST /runs/{id}/retry` | 소유자·manager·runner(+CSRF) | 202 `{id, status, version, url, retry}`+`Location`([다시 시도](#다시-시도)) |
 | `POST /runs/{id}/recover` | 소유자·manager·runner(+CSRF) | 202 또는 200([정리 확인](#정리-확인)) |
 | `GET /runs/{id}/report`, `GET /runs/{id}/reports` | 구성원 | [보고서 경로](#보고서-경로) |
+| `GET /runs/{id}/analysis-files/{artifact_id}` | 구성원 | 분석 단계가 저장한 명령 출력이나 화면([분석 파일](#get-runsidanalysis-filesartifact_id)) |
 | `GET /runs/{id}/comparison` | 구성원 | [비교와 판정 경로](#비교와-판정-경로) |
 | `GET /projects/{id}/trend` | 구성원 | 최근 실행의 추세([프로젝트 추세](#프로젝트-추세)) |
 | `GET /runs/{id}/pull-request-comment` | 구성원 | pull request run의 결과 댓글을 게시하지 않고 렌더링한 미리 보기([pull request run](#pull-request-run)) |
@@ -704,6 +706,16 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 ### GET /runs/{id}/reports
 
 게시된 리비전 목록이다. 항목마다 `id`, `revision`, `status`, `quality_verdict`, `sha256`(저장 본문 해시), `size_bytes`, `created_at`을 주고, 함께 `latest_revision`, `formats`, `default_include_code: false`, `default_baseline`(`{run_id, revision, url}` 또는 null)을 준다. 비구성원은 404다.
+
+### GET /runs/{id}/analysis-files/{artifact_id}
+
+분석 단계가 저장한 파일 하나를 바이트로 준다. `artifact_id`는 보고서의 `analysis.commands[].output`과 `screen`에 있다([분석 결과](REPORT.md#분석-결과)).
+
+- 명령의 출력은 `text/plain; charset=utf-8`, 화면은 `image/png`로 보낸다. 출력이 HTML이나 스크립트처럼 생겨도 글로 보낸다.
+- 그 실행의 단계가 저장한 파일만 준다. 도구 출력, 소스 목록 같은 다른 산출물과 다른 실행의 파일은 404 `NOT_FOUND`다.
+- 보존 정리가 지운 파일은 410 `RAW_EVIDENCE_REMOVED`다. 보고서의 글과 수는 그대로 남는다.
+- 보내기 전에 크기와 SHA-256을 확인한다. 저장한 내용과 다르면 500 `INTERNAL`이고 바이트를 보내지 않는다.
+- 헤더는 `Cache-Control: private, no-store`, `ETag`(내용의 SHA-256)다. query parameter는 없고 감사 행도 없다.
 
 ### 분석 근거 필드
 

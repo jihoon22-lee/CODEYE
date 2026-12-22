@@ -11,7 +11,9 @@
   },
   "comparable": true,
   "not_comparable_reason": null,
+  "compared": "all_results",
   "differences": [],
+  "stages": [],
   "counts": {
     "absent_unverified": 0,
     "changed": 0,

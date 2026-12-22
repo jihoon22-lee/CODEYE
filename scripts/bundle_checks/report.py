@@ -519,7 +519,7 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
         elif f["validation"] in ("unreviewed", "inconclusive"):
             if hypothesis or (f["validation"] == "unreviewed" and candidate_marks and CANDIDATE_NOT_SHIPPED in limits):
                 continue
-            if f["observation_ids"] and set(f["observation_ids"]) <= settled:
+            if f.get("observation_ids") and set(f["observation_ids"]) <= settled:
                 continue
             pending += 1
             if problem:
