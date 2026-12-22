@@ -370,9 +370,17 @@ const (
 	unblockTime  = "볼 범위를 좁혀 다시 분석한다"
 )
 
+// judged reports the stages whose records alone say whether everything was
+// done: each thing handed out has a result, and not_tried is one of them.
+func (p *Pack) judged(stage *Stage) bool {
+	checks := p.form.lists[stage.ID][listChecks]
+	return len(stage.Each) > 0 && stage.Commands != CommandsRequired && checks != nil &&
+		slices.Contains(enumOf(checks.Properties.parts["result"]), resultNotTried)
+}
+
 // Settle decides the status of a stage from what it recorded. What the
-// conversations said is a proposal: it can only make the status lower than
-// the records allow, never higher.
+// conversations said is a proposal: it can make the status lower than the
+// records allow, never higher. In a judged stage the records speak alone.
 func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 	n := 0
 	for _, l := range r.Lists {
@@ -386,6 +394,7 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 	said := Proposal{Status: StatusDone}
 	var reasons, unblocks []string
 	var cut []Turn
+	var covered []string
 	proposed := map[string]int{}
 	for _, t := range r.Turns {
 		if t.Finish == nil {
@@ -394,6 +403,13 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 			if t.Share == nil || len(p.Missing(stage, before, r.Lists, t.Share, nil)) > 0 {
 				cut = append(cut, t)
 			}
+			continue
+		}
+		if t.Finish.Status == StatusPartial && p.judged(stage) && len(p.Missing(stage, before, r.Lists, t.Share, nil)) == 0 {
+			// It calls a promise that holds in part, or a check that could
+			// not be run, a stage done in part.
+			covered = append(covered, t.Finish.Reason)
+			proposed[StatusDone]++
 			continue
 		}
 		proposed[t.Finish.Status]++
@@ -416,6 +432,9 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 	said.Reason, said.Unblock = joinDistinct(reasons), joinDistinct(unblocks)
 	out := Settled{Proposal: said, Why: WhyModel}
 	change := func(format string, args ...any) { out.Changes = append(out.Changes, fmt.Sprintf(format, args...)) }
+	if len(covered) > 0 {
+		change("일부로 끝낸 대화 %d개가 맡은 것에 모두 결과를 남겼다. 대화가 적은 이유: %s", len(covered), joinDistinct(covered))
+	}
 	lower := func(status, why, reason, unblock string) {
 		out.Status, out.Why = status, why
 		out.Reason = joinDistinct([]string{reason, out.Reason})

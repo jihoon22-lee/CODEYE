@@ -253,6 +253,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1775 | `stages`로 요청한 실행, 기본 방식의 실행, 분석 방식이 적히지 않은 실행의 목록 | 앞의 둘은 `profile`과 분석 방식의 이름이 있고 마지막은 null이며 화면에 그 줄이 없다 | REQ-016; [A219](DECISIONS.md) |
 | TC-1776 | 모델 없이 끝난 분석: 도구가 결과를 낸 것과 내지 않은 것. 단계에 넘기는 상한을 넘는 결과 | 앞은 `done`이 0이고 `total`이 넘길 결과의 수이며 "도구 결과 6개를 읽지 못함"이다. 뒤는 `total`도 0이고 "도구 결과 없음"이다. `total`은 상한을 넘지 않는다 | REQ-060; [A219](DECISIONS.md) |
 | TC-1777 | `exclude`가 모듈 하나, 언어 하나를 통째로 빼는 저장소. 제외된 소스가 없는 모듈을 적은 기록, 표지가 없는 작업 | 보고서, 화면, Markdown·HTML이 모듈의 언어와 경로를 적는다. 맞지 않는 기록은 결과 manifest를 거절한다. 표지가 없으면 계획은 같고 기록에 적지 않는다 | REQ-007,060; [A219](DECISIONS.md), [A220](DECISIONS.md) |
+| TC-1810 | 맡은 약속과 점검 항목에 모두 결과를 적고 `partial`로 끝낸 대화. 하나를 `not_tried`로 적은 대화, `not_done`으로 끝낸 대화 | 앞은 `done`이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이고 대화의 이유가 보인다 | REQ-056; [A240](DECISIONS.md#분석-단계) |
+| TC-1811 | 첫 답이 화면 하나의 답보다 오래 걸리는 브라우저 | 뜰 때까지 기다리고, 뜬 뒤에는 화면마다 정한 시간만 기다린다 | REQ-055; [A206](DECISIONS.md) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -369,6 +371,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestListProjectRuns`, `TestProjectLifecycleOverHTTP`, `Routes.test.tsx`의 "leaves the kind of analysis out" | TC-1775 | 없음 |
 | `TestToolResultsNobodyRead`, `TestUnreadToolResultsStayNamed`, `StagedReport.test.tsx`의 "tells tool results a stage without a model left unread" | TC-1776 | 없음 |
 | `TestExcludedModulesAreNotPlanned`, `TestWorkerTellsTheExcludedModules`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestReportFromRecordsUnderRepositorySettings`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
+| `TestJudgedStageIsDoneByItsRecords` | TC-1810 | 없음 |
+| `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계별 분석 화면의 시험
@@ -1813,7 +1817,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869, TC-1540 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1810,1811 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |

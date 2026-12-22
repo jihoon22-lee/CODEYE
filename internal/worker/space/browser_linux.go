@@ -24,7 +24,9 @@ import (
 var pageScript string
 
 const (
-	browserStartWait = 30 * time.Second
+	// browserStartWait is how long a browser may take to come up: a loaded
+	// machine needs far longer than for an answer of a running one.
+	browserStartWait = 60 * time.Second
 	// stepWait bounds one step, settling included.
 	stepWait = 75 * time.Second
 	// settleMost is how long a step waits for the page to come to rest.
@@ -242,17 +244,22 @@ func (s *Space) startBrowser(ctx context.Context) (*browser, error) {
 	}
 	b := &browser{width: defaultWidth, height: defaultHeight, requests: map[string]string{}}
 	b.conn = newCDP(answers, commands, b.on)
+	b.conn.wait = browserStartWait
 	go func() { <-b.conn.gone; _ = answers.Close() }()
 	started, cancel := context.WithTimeout(ctx, browserStartWait)
 	defer cancel()
 	if err := b.conn.call(started, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil); err != nil {
 		_ = commands.Close()
+		if errors.Is(err, errPageHangs) || errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("it did not answer for %s", browserStartWait)
+		}
 		return nil, fmt.Errorf("%w: %s", err, lastLines(log))
 	}
 	if err := b.reset(started); err != nil {
 		_ = commands.Close()
 		return nil, err
 	}
+	b.conn.wait = s.answerWait
 	return b, nil
 }
 
