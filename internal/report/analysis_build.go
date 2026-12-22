@@ -171,6 +171,8 @@ type stagesRead struct {
 	commands map[string]placedCommand
 	verdicts map[string]entry
 	items    map[string]entry
+	// kept are the ids of the saved checklist the analysis started from.
+	kept     map[string]bool
 	promises map[string]entry
 	problems []*foundProblem
 	byID     map[string]*foundProblem
@@ -200,7 +202,7 @@ type stageLink struct {
 
 func readStages(r *Report, states map[string]*taskState, index map[string]string) *stagesRead {
 	s := &stagesRead{r: r, states: states, index: index, records: map[string]*stageRecord{}, artifact: map[string]map[string]string{},
-		commands: map[string]placedCommand{}, verdicts: map[string]entry{}, items: map[string]entry{}, promises: map[string]entry{}, byID: map[string]*foundProblem{}}
+		commands: map[string]placedCommand{}, verdicts: map[string]entry{}, items: map[string]entry{}, kept: map[string]bool{}, promises: map[string]entry{}, byID: map[string]*foundProblem{}}
 	for _, id := range domain.TaskStages {
 		if st := states[stagedoc.TaskPrefix+string(id)]; st != nil && st.stage != nil && !st.rejected {
 			s.records[string(id)] = st.stage
@@ -226,6 +228,11 @@ func readStages(r *Report, states map[string]*taskState, index map[string]string
 	}
 	for _, e := range s.records["checklist"].list("items") {
 		s.items[e.str("id")] = e
+	}
+	if rec := s.records["checklist"]; rec != nil && rec.doc.Saved != nil {
+		for _, id := range rec.doc.Saved.Items {
+			s.kept[id] = true
+		}
 	}
 	for _, e := range s.records["documents"].list("promises") {
 		s.promises[e.str("id")] = e
@@ -356,7 +363,7 @@ func (s *stagesRead) finding(p *foundProblem) Finding {
 	if item := s.items[x.ChecklistID]; item.str("how_to_check") != "" {
 		f.Verification = []string{item.str("how_to_check")}
 	}
-	setProblemFingerprint(&f, p, s.records[p.stage].doc.Symbols)
+	setProblemFingerprint(&f, p, s.records[p.stage].doc.Symbols, s.kept[x.ChecklistID])
 	return f
 }
 
@@ -446,10 +453,10 @@ const causeCheck = "check"
 // setProblemFingerprint is a problem's identity (A207): the class of the
 // problem, its files and the declarations its places stand in, or without a
 // place in the code the checklist item and the kind of check that failed.
-// Without a declaration nothing tells two problems of one file apart, and
-// until a checklist outlives its analysis nothing says that two items are the
-// same, so those are weak identities.
-func setProblemFingerprint(f *Finding, p *foundProblem, symbols map[string]string) {
+// Without a declaration nothing tells two problems of one file apart, and the
+// id of an item says which item it is only when the item was in the project's
+// saved checklist (kept, A224), so the others are weak identities.
+func setProblemFingerprint(f *Finding, p *foundProblem, symbols map[string]string, kept bool) {
 	b := FingerprintBasis{Producer: ProducerModel, Analyzer: AnalyzerStages, Rule: CauseCandidate + ":" + f.Category}
 	for _, l := range f.Locations {
 		b.Paths = append(b.Paths, l.Path)
@@ -465,7 +472,7 @@ func setProblemFingerprint(f *Finding, p *foundProblem, symbols map[string]strin
 		b.Symbols = []string{cmp.Or(f.Problem.ChecklistID, f.Problem.ID)}
 	}
 	f.Fingerprint = fingerprint(&b, "")
-	if len(b.Paths) == 0 {
+	if len(b.Paths) == 0 && !kept {
 		b.MoveKey = ""
 	}
 	f.FingerprintBasis = &b
@@ -718,7 +725,7 @@ func (s *stagesRead) checklist() []AnalysisChecked {
 		at, _ := placeOf(item.str("location"))
 		x := AnalysisChecked{ID: id, Kind: item.str("kind"), Name: item.str("name"), HowToCheck: item.str("how_to_check"), Location: at, Level: LevelUnchecked,
 			Test: AnalysisTestCheck{Result: ResultNotTried}, CodeReview: AnalysisReviewPair{Errors: AnalysisReviewCheck{Result: ResultNotTried}, Security: AnalysisReviewCheck{Result: ResultNotTried}},
-			App: AnalysisAppCheck{Result: ResultNotTried, Checks: []AnalysisAppTry{}}, FindingIDs: s.linkedTo("checklist_id", id)}
+			App: AnalysisAppCheck{Result: ResultNotTried, Checks: []AnalysisAppTry{}}, FindingIDs: s.linkedTo("checklist_id", id), Saved: s.kept[id]}
 		works, broken := false, s.brokenUnderLoad(id)
 		count := func(e entry) {
 			switch e.str("result") {

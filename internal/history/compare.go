@@ -551,6 +551,9 @@ func unverified(fp string, e *Entry, observed, other Side, vanished bool, active
 		return ReasonScopeReduced
 	}
 	if e.stage != "" {
+		if vanished && itemPassed(b, observed, other) {
+			return ""
+		}
 		if r := stageReason(e.stage, observed, other); r != "" || !vanished {
 			return r
 		}
@@ -665,10 +668,50 @@ func stageReason(id string, observed, other Side) string {
 		return ReasonModelNotPerformed
 	case a.Status == report.StagePartial:
 		return ReasonModelPartial
-	case b != nil && (a.GuideSHA256 != b.GuideSHA256 || !slices.Equal(a.Models, b.Models)):
+	case b != nil && !sameMethod(a, b):
 		return ReasonRulesChanged
 	}
 	return ""
+}
+
+// itemPassed reports that the observing analysis saw a problem without a
+// place in the code gone: the checklist item that identifies it is in the
+// saved checklist, and the check that had failed for it passed now, with the
+// same model and guide. This is an observation, not a model's silence.
+func itemPassed(b report.FingerprintBasis, observed, other Side) bool {
+	if b.Producer != report.ProducerModel || b.MoveKey == "" || len(b.Paths) > 0 || len(b.Symbols) != 1 || observed.Report.Analysis == nil {
+		return false
+	}
+	id := b.Symbols[0]
+	i := slices.IndexFunc(observed.Report.Analysis.Checklist, func(c report.AnalysisChecked) bool { return c.ID == id && c.Saved })
+	if i < 0 {
+		return false
+	}
+	item := observed.Report.Analysis.Checklist[i]
+	stage, passed := "", false
+	switch b.Rule {
+	case "check:test.fail":
+		stage, passed = "test", item.Test.Result == "pass"
+	case "check:app.fail":
+		stage, passed = "app", item.App.Result == "pass"
+	case "check:load.broken":
+		stage = "load"
+		if s := stageOf(observed, stage); s != nil {
+			for _, e := range s.Records["concurrent_checks"] {
+				if e["checklist_id"] == id && e["result"] != "not_tried" {
+					if passed = e["result"] == "correct"; !passed {
+						return false
+					}
+				}
+			}
+		}
+	}
+	return passed && sameMethod(stageOf(observed, stage), stageOf(other, stage))
+}
+
+// sameMethod reports that the same models worked by the same guide.
+func sameMethod(a, b *report.AnalysisStage) bool {
+	return a != nil && b != nil && a.GuideSHA256 == b.GuideSHA256 && slices.Equal(a.Models, b.Models)
 }
 
 // stagePairs are the stages of both analyses, the current side's first in

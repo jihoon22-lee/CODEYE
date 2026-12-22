@@ -65,6 +65,8 @@ type stagesRun struct {
 	findings map[string]stagedoc.Finding
 	// symbols are the declarations around the problems' places.
 	symbols map[string]string
+	// saved are the items of the saved checklist the run started from.
+	saved []string
 	// lines are the source lines the run kept.
 	lines   []sourceexcerpt.Item
 	profile string
@@ -324,6 +326,9 @@ func (s *stagesRun) input(t *testing.T) {
 		}
 		if st.id == "static_analysis" {
 			d.Findings = s.findings
+		}
+		if st.id == "checklist" && s.saved != nil {
+			d.Saved = &stagedoc.Saved{Revision: 2, Items: s.saved}
 		}
 		if p, err := stagedoc.ReadPart(raw); err == nil && len(s.symbols) > 0 {
 			d.Symbols = map[string]string{}
