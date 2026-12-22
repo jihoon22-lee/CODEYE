@@ -6,6 +6,7 @@ import type { Citation, Ledger, Sections, StaticTool } from './parseReportSectio
 import { reportKo as t } from './locales/report-ko';
 import { label } from './format';
 import { codeLabels } from './locales/codeLabels';
+import { problemPlace } from './analysis/model';
 
 // The default secondary path rule of review priority (docs/REVIEW.md#검토-우선순위,
 // record.DefaultSecondary). A test checks it against the rule the scope
@@ -728,6 +729,7 @@ export function findingSection(report: AnalysisReport, id: string): 'code_review
 // Whether a linked finding is in this revision and whether the screen lists it.
 export function findingPlacement(report: AnalysisReport, id: string): 'missing' | 'unlisted' | 'shown' {
   if (!report.findings.some(f => f.id === id)) return 'missing';
+  if (report.analysis && problemPlace(report.analysis, id)) return 'shown';
   return !report.sections || findingSection(report, id) ? 'shown' : 'unlisted';
 }
 

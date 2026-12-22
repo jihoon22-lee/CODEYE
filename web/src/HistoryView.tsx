@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import type { Comparison, ComparisonEntry, FindingStatus } from './comparison';
@@ -43,7 +43,8 @@ function differenceKey(key: string): string {
 // land: the address opened the report at its comparison (a trend link). Once the comparison has
 // been read (or failed to be), so the page does not settle on a placeholder that then grows, the
 // section scrolls into view and its heading takes the focus; only that once, never on a reload.
-export function ComparisonSection({ load, reload, land = false }: { load: ComparisonLoad; reload: () => void; land?: boolean }) {
+// lead: what stands between the heading and the comparison of the findings (a staged report's stage states).
+export function ComparisonSection({ load, reload, land = false, lead }: { load: ComparisonLoad; reload: () => void; land?: boolean; lead?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const landed = useRef(false);
   const settled = load.state !== 'loading';
@@ -56,6 +57,7 @@ export function ComparisonSection({ load, reload, land = false }: { load: Compar
   return (
     <section aria-labelledby="comparison-title" className="comparison" id="report-comparison">
       <h5 id="comparison-title" ref={heading} tabIndex={land ? -1 : undefined}>{t.title}</h5>
+      {lead}
       {load.state === 'loading' && <Skeleton label={t.loading} shape="block" count={2} />}
       {load.state === 'failed' && (
         <>
@@ -121,7 +123,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
                 {gone.map((e) => (
                   <li key={e.fingerprint}>
                     <strong>{stateText(e.state)}</strong> · {pick(t.producers, e.producer, (raw) => raw)} <code>{e.analyzer}</code> <code>{e.rule}</code>
-                    {e.baseline.map((o) => (
+                    {e.baseline.filter((o) => o.path !== '').map((o) => (
                       <div key={o.findingID}>
                         <code>
                           {o.path}:{o.startLine}

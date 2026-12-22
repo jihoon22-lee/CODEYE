@@ -9,6 +9,7 @@ import { reportKo as t } from './locales/report-ko';
 import { ReportIdentity, FindingList, ReportCalls, ReportCounts, ReportExports, ReportReviewStatus, ReportScope, ReportSourceContext, ReportTasks, TextList, explainReason, type ReportHistory } from './ReportParts';
 import { ReportGroup, ReportIcon, ReportLayout } from './ReportLayout';
 import { SectionedReport } from './ReportSections';
+import { StagedReport } from './analysis/StagedReport';
 import { ReportSearch, focusReportFinding } from './ReportSearch';
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from './FindingActions';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
@@ -16,10 +17,12 @@ import { findingPlacement } from './reportGroups';
 
 export type { ReportHistory } from './ReportParts';
 
+// A staged run's report has its own screen; every other report keeps the sectioned one.
 // comparison: open the report at its comparison with the baseline (a trend link).
 export function ReportDocument({ report, history, links, comparison = false }: { report: AnalysisReport; history?: ReportHistory; links?: FindingLinks; comparison?: boolean }) {
   return <ReportSourceContext value={report.sourceBase}>
-    {report.sections ? <SectionedReport report={report} sections={report.sections} history={history} links={links} comparison={comparison} /> : <FlatReport report={report} history={history} links={links} comparison={comparison} />}
+    {report.analysis ? <StagedReport report={report} analysis={report.analysis} history={history} links={links} comparison={comparison} />
+      : report.sections ? <SectionedReport report={report} sections={report.sections} history={history} links={links} comparison={comparison} /> : <FlatReport report={report} history={history} links={links} comparison={comparison} />}
   </ReportSourceContext>;
 }
 

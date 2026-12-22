@@ -132,7 +132,8 @@ function review(v: unknown): ReviewOverlay | null {
 }
 function occurrence(v: unknown): Occurrence {
   const o = object(v);
-  return { findingID: str(o.finding_id), path: str(o.path), startLine: int(o.start_line), endLine: int(o.end_line) };
+  // A problem no code line stands for (a promise nobody carried out) comes with an empty path.
+  return { findingID: str(o.finding_id), path: text(o.path), startLine: int(o.start_line), endLine: int(o.end_line) };
 }
 function entry(v: unknown): ComparisonEntry {
   const e = object(v);

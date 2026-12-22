@@ -1,4 +1,5 @@
-import { parseAnalysisReport, reportURL } from './analysisReport';
+import { analysisFileURL, parseAnalysisReport, reportURL } from './analysisReport';
+import { parseStageStates } from './analysis/model';
 import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
@@ -399,7 +400,7 @@ export function createApi(options: ApiOptions = {}) {
   let onPasswordChangeRequired = options.onPasswordChangeRequired;
   const doFetch: typeof fetch = (...args) => (options.fetch ?? globalThis.fetch)(...args);
 
-  async function request<T>(q: Query, parse: (value: unknown) => T): Promise<T> {
+  async function requestText(q: Query): Promise<{ text: string; status: number }> {
     const headers: Record<string, string> = { Accept: 'application/json', ...q.headers };
     if (q.body !== undefined) headers['Content-Type'] = 'application/json';
     if (q.method !== 'GET' && csrf) headers['X-CODEYE-CSRF'] = csrf;
@@ -431,19 +432,24 @@ export function createApi(options: ApiOptions = {}) {
       if (response.status === 403 && error.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChangeRequired?.();
       throw error;
     }
+    return { text, status: response.status };
+  }
+
+  async function request<T>(q: Query, parse: (value: unknown) => T): Promise<T> {
+    const { text, status } = await requestText(q);
     let value: unknown = undefined;
     if (text !== '') {
       try {
         value = JSON.parse(text);
       } catch {
         // An HTML page (for example a dev server's fallback) is not an API answer.
-        throw new ApiError('invalid_response', response.status, 'invalid_response', false);
+        throw new ApiError('invalid_response', status, 'invalid_response', false);
       }
     }
     try {
       return parse(value);
     } catch {
-      throw new ApiError('invalid_response', response.status, 'invalid_response', false);
+      throw new ApiError('invalid_response', status, 'invalid_response', false);
     }
   }
 
@@ -575,6 +581,12 @@ export function createApi(options: ApiOptions = {}) {
     previewPullRequestComment: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: `${run(id)}/pull-request-comment`, signal }, parseCommentPreview),
     getRun: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: run(id), signal }, parseRun),
     getReport: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: reportURL(id, 'json', true), signal }, v => parseAnalysisReport(v, id)),
+    // The saved output of a staged run's command, as the text it is.
+    getAnalysisFile: async (id: string, artifactId: string, signal?: AbortSignal) =>
+      (await requestText({ method: 'GET', path: analysisFileURL(id, artifactId), headers: { Accept: 'text/plain, */*;q=0.1' }, signal })).text,
+    // The stage states of one published revision; null for an analysis without the thirteen stages.
+    getStageStates: (id: string, revision: number, signal?: AbortSignal) =>
+      json({ method: 'GET', path: reportURL(id, 'json', false, revision), signal }, parseStageStates),
     cancelRun: (id: string) => json({ method: 'POST', path: `${run(id)}/cancel` }, parseAck),
     // null when this browser (or test) has no EventSource: callers poll instead.
     openRunEvents: eventSource === null ? null : (id: string, cursor: number) => eventSource(runEventsURL(id, cursor)),
