@@ -49,6 +49,8 @@ type Input struct {
 	Inline *postgres.InlineOutcome
 	// OnLines are the finding IDs that have a line comment on the changes.
 	OnLines map[string]bool
+	// NotFoundAgain are the line comments of earlier runs that may be closed.
+	NotFoundAgain []EarlierComment
 }
 
 // ProjectMarker is the hidden line that identifies the CODEYE comment of a

@@ -63,6 +63,8 @@ type ReviewComment struct {
 	Path, Body      string
 	Line, StartLine int
 	Side, StartSide string
+	// Outdated: the line is no longer on the pull request's diff.
+	Outdated bool
 }
 
 // Comment is a stored conversation comment.
@@ -239,6 +241,29 @@ func (s *Server) Reviews(repo string, n int) []Review {
 	return out
 }
 
+// SetOutdated makes the line comments of a pull request on path outdated, as
+// a push that changes their lines does, or current again.
+func (s *Server) SetOutdated(repo string, n int, path string, outdated bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rv := range s.reviews[key(repo, n)] {
+		for i := range rv.Comments {
+			if rv.Comments[i].Path == path {
+				rv.Comments[i].Outdated = outdated
+			}
+		}
+	}
+}
+
+// DeleteReviewComments deletes the line comments of a pull request.
+func (s *Server) DeleteReviewComments(repo string, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rv := range s.reviews[key(repo, n)] {
+		rv.Comments = nil
+	}
+}
+
 // AddReview stores a review written by its Author (someone else's review,
 // or a reply the test wants kept).
 func (s *Server) AddReview(repo string, n int, rv Review) int64 {
@@ -365,6 +390,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if len(parts) >= 6 && parts[5] == "reviews" {
 			n, _ := strconv.Atoi(parts[4])
 			s.serveReviews(w, r, parts[1]+"/"+parts[2], n, parts[6:], login)
+			return
+		}
+		if len(parts) == 6 && parts[5] == "comments" && r.Method == http.MethodGet {
+			n, _ := strconv.Atoi(parts[4])
+			s.serveLineComments(w, r, parts[1]+"/"+parts[2], n)
 			return
 		}
 		s.servePull(w, r, parts[1]+"/"+parts[2], parts[4:], login)

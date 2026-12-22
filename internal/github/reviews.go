@@ -106,6 +106,32 @@ func (c *Client) ReviewComments(ctx context.Context, repository string, number i
 	return out, nil
 }
 
+// OutdatedLineComments are the IDs of a pull request's line comments whose
+// lines the change no longer shows: GitHub lists them without a line. (The
+// comments of one review carry no line at all, so this reads the listing of
+// the pull request, at most maxReviewPages pages.)
+func (c *Client) OutdatedLineComments(ctx context.Context, repository string, number int) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	next := repoPath(repository) + "/pulls/" + strconv.Itoa(number) + "/comments?per_page=100"
+	for page := 0; next != "" && page < maxReviewPages; page++ {
+		var batch []struct {
+			ID   int64 `json:"id"`
+			Line *int  `json:"line"`
+		}
+		h, err := c.do(ctx, http.MethodGet, next, nil, &batch)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range batch {
+			if x.Line == nil {
+				out[x.ID] = true
+			}
+		}
+		next = nextLink(h)
+	}
+	return out, nil
+}
+
 // DiffHunks reads a unified-diff patch (GitHub's per-file patch, hunks
 // only) and returns each hunk's head-side line range [first, last]: the
 // added and unchanged lines a line comment on the RIGHT side may name. A
