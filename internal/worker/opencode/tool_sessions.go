@@ -52,3 +52,9 @@ func (cfg Config) ToolSessions(version string) (reason, rule string) {
 	}
 	return "", ""
 }
+
+// ProbesTools reports whether the check of a new connection asks the model to
+// use a platform tool: a model of an OpenCode configuration file, whose
+// server's handling of tool calls is known only by trying. The providers
+// reached with a key had their tool calls verified.
+func (cfg Config) ProbesTools() bool { return cfg.ConfigFile != "" }

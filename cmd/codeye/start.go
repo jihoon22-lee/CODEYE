@@ -188,6 +188,9 @@ func bringUp(ctx context.Context, cfg *instance.Config, layout instance.Layout, 
 	// Detected tools and the model complete the configuration before the
 	// agent argv is built and compared with a running agent's. A failed or
 	// slow check never fails the start (the model is reported not verified).
+	if line := instance.RetiredSettingsText(cfg.RetiredSettings()); line != "" {
+		fmt.Fprintln(out, "configuration:", line)
+	}
 	applyDetectedTools(ctx, cfg, out)
 	refreshErr := keepOpenCodeCopy(ctx, cfg, layout, o.refreshOpenCode, out)
 	model := setupInstanceModelBound(ctx, cfg, layout, o.noProbe, o.probeTimeout, out)

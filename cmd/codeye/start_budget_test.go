@@ -6,34 +6,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
 // slowModelSetup is a service configuration whose OpenCode answers the
 // version question and then takes the given time to fail the check request.
 func slowModelSetup(t *testing.T, delay string) (*instance.Config, instance.Layout) {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("shell script stands in for OpenCode")
-	}
 	base := t.TempDir()
 	home := filepath.Join(base, "home")
-	exe := filepath.Join(home, ".opencode", "bin", "opencode")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo " + opencode.Version + "; exit 0; fi\nsleep " + delay + "\n" +
-		"echo '{\"type\":\"error\",\"sessionID\":\"s\",\"error\":{\"name\":\"APIError\",\"data\":{\"statusCode\":401}}}'\nexit 1\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeOpenCodeScript(t, filepath.Join(home, ".opencode", "bin", "opencode"), testedOpenCode, "sleep "+delay+"\necho '"+authFailedEvent+"'\nexit 1")
 	state := filepath.Join(base, "state")
 	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"},"source_roots":[{"label":"w","path":"/srv/src"}]}`), knownTools())
 	if err != nil {

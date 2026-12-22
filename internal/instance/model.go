@@ -10,13 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/toolfind"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
@@ -51,7 +49,6 @@ const (
 	ModelSourceSecret         = "state_secret"    // <state>/secrets/model.json
 	ModelSourceOpenCode       = "opencode_auth"   // the user's OpenCode auth.json
 	ModelSourceOpenCodeConfig = "opencode_config" // explicit OpenCode config_file
-	ModelSourceRelay          = "relay"           // agent.model.relay_file
 	ModelSourceNone           = "none"            // a provider that needs no key
 	// ModelSourceOpenCodeLogin: OpenCode keeps the key itself and the calls
 	// share its login (agent.model.opencode_login store or home); CODEYE
@@ -259,32 +256,9 @@ type ResolvedModel struct {
 	ConfigFile     string
 	NativeEndpoint string // endpoint for operator diagnostics; contains no authentication fields
 	nativeHome     string
-	RelayFile      string
 	Timeout        time.Duration
-	ReviewMaxCalls int
-	// ReviewParallel is the degree of parallelism of the review pairs (0: the
-	// default).
-	ReviewParallel int
-	// ReviewRequestBytes and ReviewOutputTokens are the review request
-	// budget (0: the default).
-	ReviewRequestBytes int
-	ReviewOutputTokens int
-	// Effort and Roles are agent.model.effort and agent.model.roles (empty:
-	// no effort is sent and every role uses the model-wide settings).
+	// Effort is agent.model.effort ("": none is sent).
 	Effort string
-	Roles  map[string]opencode.RoleSetting
-	// Explore and ExploreBudget are agent.model.explore and
-	// agent.model.explore_budget (off: no call explores).
-	Explore       bool
-	ExploreBudget explore.Budget
-	// Review is the review's comparison options (agent.model.investigation_split
-	// and the others; all off by default).
-	Review opencode.ReviewOptions
-	// ReviewPath is agent.model.review_path as opencode.Config holds it
-	// (opencode.NormalReviewPath: auto, the default, is "").
-	ReviewPath string
-	// RecheckStaticOff is agent.model.recheck_static_off.
-	RecheckStaticOff bool
 	// Login is store or home when the calls use the service account's own
 	// OpenCode login (agent.model.opencode_login); "" is the managed mode.
 	// DataDir (store) and AccountHome (home) are the directories the calls
@@ -311,10 +285,8 @@ func (m *ResolvedModel) Provider() string {
 
 // Caller is the worker-side call configuration of m.
 func (m *ResolvedModel) Caller() opencode.Config {
-	return opencode.Config{Executable: m.OpenCode, Model: m.ID, RelayFile: m.RelayFile, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
-		Offline: m.Offline, CABundle: m.CABundle, OutputTokens: m.ReviewOutputTokens, RequestBytes: m.ReviewRequestBytes,
-		Effort: m.Effort, Roles: m.Roles, Explore: m.Explore, ExploreBudget: m.ExploreBudget, Options: m.Review, ReviewPath: m.ReviewPath, RecheckStaticOff: m.RecheckStaticOff,
-		CopyUnused: m.OpenCodeCopy.Unused, Login: m.Login, DataDir: m.DataDir, AccountHome: m.AccountHome}
+	return opencode.Config{Executable: m.OpenCode, Model: m.ID, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
+		Offline: m.Offline, CABundle: m.CABundle, Effort: m.Effort, CopyUnused: m.OpenCodeCopy.Unused, Login: m.Login, DataDir: m.DataDir, AccountHome: m.AccountHome}
 }
 
 // ResolveModel decides the local agent's model. It returns (nil, nil) when
@@ -345,12 +317,10 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 	if m == nil {
 		m = &Model{}
 	}
-	res := &ResolvedModel{RelayFile: m.RelayFile, Timeout: opencode.DefaultTimeout, ReviewMaxCalls: m.ReviewMaxCalls, ReviewParallel: m.ReviewParallel,
-		ReviewRequestBytes: m.ReviewRequestBytes, ReviewOutputTokens: m.ReviewOutputTokens, Effort: m.Effort, Roles: m.Roles,
-		Explore: m.Explore, Review: m.ReviewOptions(), ReviewPath: opencode.NormalReviewPath(m.ReviewPath), RecheckStaticOff: m.RecheckStaticOff, Offline: cfg.Offline, CABundle: cfg.CABundle}
-	if m.ExploreBudget != nil {
-		res.ExploreBudget = *m.ExploreBudget
+	if m.OnlyRelay() {
+		return nil, ErrRelayRetired
 	}
+	res := &ResolvedModel{Timeout: opencode.DefaultTimeout, Effort: m.Effort, Offline: cfg.Offline, CABundle: cfg.CABundle}
 	if m.TimeoutSeconds > 0 {
 		res.Timeout = time.Duration(m.TimeoutSeconds) * time.Second
 	}
@@ -370,11 +340,6 @@ func resolveModel(cfg *Config, layout Layout, env ModelEnv) (*ResolvedModel, err
 		provider, model = "", m.Name
 	}
 	switch {
-	case m.RelayFile != "":
-		res.Source = ModelSourceRelay
-		if provider == "" {
-			provider = executor.GatewayProvider
-		}
 	case m.CredentialFile != "":
 		p, err := credentialProvider(m.CredentialFile)
 		if err != nil {
@@ -554,11 +519,6 @@ func resolveNativeModel(cfg *Config, m *Model, res *ResolvedModel, layout Layout
 }
 
 func resolveModelExecutable(m *Model, res *ResolvedModel, env ModelEnv) (*ResolvedModel, error) {
-	// A role model is checked against the resolved model: another provider
-	// or a second model through the relay is never reached instead.
-	if err := res.Caller().ValidSettings(); err != nil {
-		return nil, fmt.Errorf("agent.model.%w", err)
-	}
 	res.OpenCode = m.OpenCode
 	if res.OpenCode == "" {
 		res.OpenCode = env.FindOpenCode()
@@ -725,18 +685,19 @@ type modelProbe struct {
 	Fingerprint   string `json:"fingerprint"`
 	Verified      bool   `json:"verified"`
 	Reason        string `json:"reason,omitempty"`
-	// ExploreChecked is whether the probe included the tool round trip of a
-	// model of an OpenCode configuration file.
-	ExploreChecked bool `json:"explore_checked,omitempty"`
+	// ToolsChecked is whether the probe settled the model's use of tools.
+	ToolsChecked bool `json:"tools_checked,omitempty"`
 	// ProviderStatus and ProviderError are what the model provider answered
 	// a probe that failed because of it (opencode.Reply.Provider, A136).
 	ProviderStatus int    `json:"provider_status,omitempty"`
 	ProviderError  string `json:"provider_error,omitempty"`
 }
 
-// ProbeFingerprint identifies selected model inputs without storing credential values.
+// ProbeFingerprint identifies selected model inputs without storing credential
+// values. The first part is what the probe does: a record of another kind of
+// check says nothing about holding a conversation.
 func (m *ResolvedModel) ProbeFingerprint() string {
-	parts := []string{m.ID, m.OpenCode, m.CredentialFile, m.RelayFile}
+	parts := []string{"conversation", m.ID, m.OpenCode, m.CredentialFile}
 	if m.Login != "" {
 		// Another login (or another directory) is another credential.
 		parts = append(parts, "login="+m.Login, m.DataDir, m.AccountHome)
@@ -750,24 +711,9 @@ func (m *ResolvedModel) ProbeFingerprint() string {
 			parts = append(parts, st.ModTime().UTC().Format(time.RFC3339Nano), fmt.Sprint(st.Size()))
 		}
 	}
-	// The probe sends the model-wide effort, and a role model is another
-	// model behind the same credential: a change of either asks for a new
-	// probe.
+	// The probe sends the effort as every conversation does.
 	if m.Effort != "" {
 		parts = append(parts, "effort="+m.Effort)
-	}
-	roles := make([]string, 0, len(m.Roles))
-	for role, r := range m.Roles {
-		if r.Model != "" {
-			roles = append(roles, "role_model="+role+"="+r.Model)
-		}
-	}
-	sort.Strings(roles)
-	parts = append(parts, roles...)
-	// A model of a configuration file whose direct reading is on also gets
-	// a tool round trip; turning it on or off asks for a new probe.
-	if m.Caller().ProbesExploration() {
-		parts = append(parts, "explore")
 	}
 	return strings.Join(parts, "\x00")
 }
@@ -783,9 +729,9 @@ func ModelProbeDue(layout Layout, m *ResolvedModel) bool {
 	if json.Unmarshal(raw, &p) != nil || p.Fingerprint != m.ProbeFingerprint() {
 		return true
 	}
-	// A record made without the tool round trip (the admin screen's check,
-	// or one cut off) leaves that part due.
-	return m.Caller().ProbesExploration() && !p.ExploreChecked
+	// A record made without the tool check (the admin screen's check, or one
+	// cut off) leaves that part due.
+	return m.Caller().ProbesTools() && !p.ToolsChecked
 }
 
 // ModelProbeResult is the recorded probe outcome of m's configuration:
@@ -845,12 +791,11 @@ func RecordModelProbeFor(layout Layout, fingerprint string, verified bool, reaso
 	return RecordModelProbeWith(layout, fingerprint, verified, reason, false, provider...)
 }
 
-// RecordModelProbeWith also says whether the probe included the tool round
-// trip of a model of an OpenCode configuration file, and keeps what the
-// model provider answered a probe that failed because of it (provider; nil
-// for any other outcome).
-func RecordModelProbeWith(layout Layout, fingerprint string, verified bool, reason string, exploreChecked bool, provider ...*opencode.ProviderFailure) error {
-	p := modelProbe{SchemaVersion: recordSchema, Fingerprint: fingerprint, Verified: verified, Reason: reason, ExploreChecked: exploreChecked}
+// RecordModelProbeWith also says whether the probe settled the model's use of
+// tools, and keeps what the model provider answered a probe that failed
+// because of it (provider; nil for any other outcome).
+func RecordModelProbeWith(layout Layout, fingerprint string, verified bool, reason string, toolsChecked bool, provider ...*opencode.ProviderFailure) error {
+	p := modelProbe{SchemaVersion: recordSchema, Fingerprint: fingerprint, Verified: verified, Reason: reason, ToolsChecked: toolsChecked}
 	if len(provider) > 0 && provider[0] != nil && !verified && opencode.ProviderReason(reason) {
 		p.ProviderStatus, p.ProviderError = provider[0].Status, provider[0].Error
 	}

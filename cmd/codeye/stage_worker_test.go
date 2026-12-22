@@ -84,7 +84,7 @@ func TestAttemptModelSaysWhetherItUsesTools(t *testing.T) {
 	if err := os.WriteFile(key, []byte(`{"schema_version":"0.1","provider":"openai","api_key":"`+"fake-key-"+"0123456789"+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "openai/gpt-x", ModelCredentialFile: key, ModelReviewPath: opencode.ReviewPathExcerpt}
+	h := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "openai/gpt-x", ModelCredentialFile: key}
 	one := filepath.Join(dir, "one")
 	if err := os.Mkdir(one, 0o700); err != nil {
 		t.Fatal(err)

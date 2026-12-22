@@ -19,8 +19,6 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/agent/procid"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -212,8 +210,9 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	w.conn = workerproto.NewConn(stdout, stdin)
 	w.conn.Transcript = ag.cfg.Transcript
 	w.conn.Start()
-	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, ReviewMaxCalls: ag.cfg.ReviewMaxCalls, ReviewParallel: ag.cfg.ReviewParallel, AnalyzerSlots: ag.cfg.AnalyzerSlots, ReviewRequestBytes: ag.cfg.ReviewRequestBytes, ReviewOutputTokens: ag.cfg.ReviewOutputTokens, ModelName: ag.cfg.ModelName, ModelRelayFile: ag.cfg.ModelRelayFile, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, GoBuildCacheRoot: ag.goBuildCacheRoot(), ReclaimCache: ag.cfg.GoBuildCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
-	setModelRoles(hello, ag.cfg)
+	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, AnalyzerSlots: ag.cfg.AnalyzerSlots, ModelName: ag.cfg.ModelName, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, GoBuildCacheRoot: ag.goBuildCacheRoot(), ReclaimCache: ag.cfg.GoBuildCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
+	hello.ModelEffort, hello.ModelCopyUnused = ag.cfg.ModelEffort, ag.cfg.ModelCopyUnused
+	hello.ModelOpenCodeLogin, hello.ModelOpenCodeDataDir, hello.ModelOpenCodeHome = ag.cfg.ModelOpenCodeLogin, ag.cfg.ModelOpenCodeDataDir, ag.cfg.ModelOpenCodeHome
 	hello.ModelConfigFile, hello.ModelSettings = ag.cfg.ModelConfigFile, ag.cfg.ModelSettings
 	hello.AdvertiseWithoutBaseline = ag.cfg.AdvertiseWithoutBaseline
 	hello.Offline, hello.CABundle = ag.cfg.Offline, ag.cfg.CABundle
@@ -644,26 +643,4 @@ func (ag *Agent) journalCleanup(attemptID string) (uncertain bool, notes []nodep
 		uncertain = uncertain || a.Uncertain
 	})
 	return uncertain, nodeproto.NormalizeCleanupNotes(notes)
-}
-
-// setModelRoles puts the effort and role settings into a worker's hello;
-// without them the hello is unchanged.
-func setModelRoles(hello *workerproto.Hello, cfg Config) {
-	hello.ModelEffort = cfg.ModelEffort
-	hello.ModelExplore = cfg.ModelExplore
-	hello.ModelCopyUnused = cfg.ModelCopyUnused
-	hello.ModelOpenCodeLogin, hello.ModelOpenCodeDataDir, hello.ModelOpenCodeHome = cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir, cfg.ModelOpenCodeHome
-	hello.ModelReviewOptions = cfg.ModelReviewOptions.Names()
-	hello.ModelReviewPath = opencode.NormalReviewPath(cfg.ModelReviewPath)
-	hello.ModelRecheckStaticOff = cfg.ModelRecheckStaticOff
-	if b := cfg.ModelExploreBudget; b != (explore.Budget{}) {
-		hello.ModelExploreBudget = &workerproto.ExploreBudget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
-	}
-	if len(cfg.ModelRoles) == 0 {
-		return
-	}
-	hello.ModelRoles = map[string]workerproto.ModelRole{}
-	for role, r := range cfg.ModelRoles {
-		hello.ModelRoles[role] = workerproto.ModelRole{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds, Explore: r.Explore}
-	}
 }

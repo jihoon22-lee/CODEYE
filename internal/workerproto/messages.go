@@ -74,48 +74,32 @@ type Limits struct {
 	Retries       int   `json:"retries"`
 }
 
-// ModelRole is one review role's model settings on the wire
-// (opencode.RoleSetting).
-type ModelRole struct {
-	Effort         string `json:"effort,omitempty"`
-	Model          string `json:"model,omitempty"`
-	OutputTokens   int    `json:"output_tokens,omitempty"`
-	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
-	// Explore is the role's exploration switch; absent keeps the
-	// model-wide one (Hello.ModelExplore).
-	Explore *bool `json:"explore,omitempty"`
-}
-
-// ExploreBudget bounds one exploring model call on the wire (explore.Budget);
-// a zero field takes its default.
-type ExploreBudget struct {
-	ToolCalls int `json:"tool_calls,omitempty"`
-	Bytes     int `json:"bytes,omitempty"`
-	ReadLines int `json:"read_lines,omitempty"`
-	ReadBytes int `json:"read_bytes,omitempty"`
-	Grace     int `json:"grace,omitempty"`
+// RetiredHello holds the hello fields that no longer do anything. An agent of
+// an earlier build that starts this worker after an in-place upgrade still
+// sends them; the worker reads them and uses none.
+type RetiredHello struct {
+	ReviewMaxCalls        json.RawMessage `json:"review_max_calls,omitempty"`
+	ReviewParallel        json.RawMessage `json:"review_parallel,omitempty"`
+	ReviewRequestBytes    json.RawMessage `json:"review_request_bytes,omitempty"`
+	ReviewOutputTokens    json.RawMessage `json:"review_output_tokens,omitempty"`
+	ModelRelayFile        json.RawMessage `json:"model_relay_file,omitempty"`
+	ModelRoles            json.RawMessage `json:"model_roles,omitempty"`
+	ModelExplore          json.RawMessage `json:"model_explore,omitempty"`
+	ModelExploreBudget    json.RawMessage `json:"model_explore_budget,omitempty"`
+	ModelReviewOptions    json.RawMessage `json:"model_review_options,omitempty"`
+	ModelReviewPath       json.RawMessage `json:"model_review_path,omitempty"`
+	ModelRecheckStaticOff json.RawMessage `json:"model_recheck_static_off,omitempty"`
 }
 
 // Hello is the first agent→worker message.
 type Hello struct {
 	ModelExecutable string `json:"model_executable,omitempty"`
-	// ReviewMaxCalls is the node operator's model call ceiling per review
-	// attempt; 0 means the default (docs/REVIEW.md#모듈-단위-검토-분할).
-	ReviewMaxCalls int `json:"review_max_calls,omitempty"`
-	// ReviewParallel is how many independent review pairs of an attempt run
-	// at once; 0 means one at a time (docs/REVIEW.md#호출-상한과-승인).
-	ReviewParallel int `json:"review_parallel,omitempty"`
 	// AnalyzerSlots is how many weight units of read-only analyzer tasks of
 	// an attempt run at once (docs/EXECUTION.md#분석기-동시-실행); 0 means
 	// one task at a time.
 	AnalyzerSlots int `json:"analyzer_slots,omitempty"`
-	// ReviewRequestBytes and ReviewOutputTokens are the node operator's
-	// review request budget; 0 means the default (docs/REVIEW.md#요청-크기).
-	ReviewRequestBytes int `json:"review_request_bytes,omitempty"`
-	ReviewOutputTokens int `json:"review_output_tokens,omitempty"`
 	// ModelName is PROVIDER/MODEL.
-	ModelName      string `json:"model_name,omitempty"`
-	ModelRelayFile string `json:"model_relay_file,omitempty"`
+	ModelName string `json:"model_name,omitempty"`
 	// ModelCredentialFile is the file the worker reads the provider's API
 	// key from at every model call (docs/REVIEW.md#모델-설정); the key itself
 	// never travels in the hello.
@@ -125,20 +109,11 @@ type Hello struct {
 	ModelSettings *ModelSettings `json:"model_settings,omitempty"`
 	// ModelTimeoutSeconds bounds one model call; 0 means the default (600).
 	ModelTimeoutSeconds int `json:"model_timeout_seconds,omitempty"`
-	// ModelEffort is the reasoning effort of every review call and
-	// ModelRoles the per-role settings (codeye agent --model-effort,
-	// --model-roles; docs/REVIEW.md#역할별-모델-설정); absent: no effort is
-	// sent and every role uses the model-wide settings.
-	ModelEffort string               `json:"model_effort,omitempty"`
-	ModelRoles  map[string]ModelRole `json:"model_roles,omitempty"`
-	// ModelExplore turns the read-only exploration of the exploring roles
-	// on and ModelExploreBudget bounds each exploring call (codeye agent
-	// --model-explore, --model-explore-budget;
-	// docs/REVIEW.md#모델-직접-읽기); absent: no call explores.
-	ModelExplore       bool           `json:"model_explore,omitempty"`
-	ModelExploreBudget *ExploreBudget `json:"model_explore_budget,omitempty"`
+	// ModelEffort is the reasoning effort of every conversation (codeye
+	// agent --model-effort); absent: none is sent.
+	ModelEffort string `json:"model_effort,omitempty"`
 	// ModelCopyUnused: ModelExecutable is not the service's verified copy
-	// of OpenCode (docs/OPERATIONS.md#opencode-판-고정); review steps carry
+	// of OpenCode (docs/OPERATIONS.md#opencode-판-고정); the stages carry
 	// opencode_copy_unused.
 	ModelCopyUnused bool `json:"model_copy_unused,omitempty"`
 	// ModelOpenCodeLogin is how the calls reach the provider's credential:
@@ -151,23 +126,13 @@ type Hello struct {
 	ModelOpenCodeLogin   string `json:"model_opencode_login,omitempty"`
 	ModelOpenCodeDataDir string `json:"model_opencode_data_dir,omitempty"`
 	ModelOpenCodeHome    string `json:"model_opencode_home,omitempty"`
-	// ModelReviewOptions are the names of the review's comparison options
-	// turned on, sorted (codeye agent --model-investigation-split and the
-	// others; docs/REVIEW.md#조사-분리와-보충-후보); absent: all off.
-	ModelReviewOptions []string `json:"model_review_options,omitempty"`
-	// ModelReviewPath is the review path (codeye agent --model-review-path;
-	// docs/REVIEW.md#검토-경로): excerpt or direct; absent: auto, the default.
-	ModelReviewPath string `json:"model_review_path,omitempty"`
-	// ModelRecheckStaticOff turns off the direct path's recheck of the
-	// static analysis results (codeye agent --model-recheck-static-off;
-	// docs/REVIEW.md#정적-분석-결과-다시-확인); absent: on.
-	ModelRecheckStaticOff bool `json:"model_recheck_static_off,omitempty"`
 	// GitCredentialFile is the file the worker reads a Git host token from
 	// for one fetch of that host (the service's GitHub token,
 	// docs/GITHUB.md); the token never travels in the hello, and analyzers
 	// and the model never see it.
 	GitCredentialFile string `json:"git_credential_file,omitempty"`
 	Header
+	RetiredHello
 	Protocol      string `json:"protocol"`
 	WorkerID      string `json:"worker_id"`
 	DataRoot      string `json:"data_root"`

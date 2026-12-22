@@ -2,6 +2,8 @@ package instance
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -151,70 +153,29 @@ func TestModelSecretFromEnvironment(t *testing.T) {
 // Credential sources in order: agent.model.credential_file, the state
 // secret, OpenCode's auth.json (type api only). The model: agent.model.name,
 // the OpenCode config's model of that provider, the default table.
-// A changed model-wide effort or role model asks for a new probe; without
-// them the fingerprint holds neither.
+// A changed effort asks for a new probe, and so does a record of a check
+// that held no conversation.
 func TestProbeFingerprintFollowsModelSettings(t *testing.T) {
-	m := &ResolvedModel{ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", RelayFile: "/r.json"}
-	if got := m.ProbeFingerprint(); got != "openai/gpt-6.2-sol\x00/opt/opencode\x00\x00/r.json" {
-		t.Fatalf("default fingerprint changed: %q", got)
-	}
+	m := &ResolvedModel{ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", CredentialFile: "/k.json"}
 	base := m.ProbeFingerprint()
-	m.Roles = map[string]opencode.RoleSetting{"verify": {Effort: "high", OutputTokens: 20000}}
-	if m.ProbeFingerprint() != base {
-		t.Fatal("a role effort or output cap (not probed) changed the fingerprint")
+	if base != "conversation\x00openai/gpt-6.2-sol\x00/opt/opencode\x00/k.json" {
+		t.Fatalf("fingerprint %q", base)
 	}
 	m.Effort = "medium"
-	withEffort := m.ProbeFingerprint()
-	if withEffort == base {
-		t.Fatal("the model-wide effort is not in the fingerprint")
-	}
-	m.Roles = map[string]opencode.RoleSetting{"verify": {Model: "gpt-6.1-sol"}, "triage": {Model: "gpt-6-luna"}}
-	withRoles := m.ProbeFingerprint()
-	if withRoles == withEffort {
-		t.Fatal("role models are not in the fingerprint")
-	}
-	for range 5 {
-		if m.ProbeFingerprint() != withRoles {
-			t.Fatal("the fingerprint depends on map order")
-		}
+	if m.ProbeFingerprint() == base {
+		t.Fatal("the effort is not in the fingerprint")
 	}
 }
 
-// Turning direct reading on or off for a model of an OpenCode configuration
-// file asks for a new check (the tool round trip is part of it); the
-// fingerprint of every other kind of model is what it was.
-func TestProbeFingerprintFollowsNativeExploration(t *testing.T) {
-	m := &ResolvedModel{ID: "local/Local LLM", OpenCode: "/opt/opencode", ConfigFile: filepath.Join(t.TempDir(), "absent.json")}
-	off := m.ProbeFingerprint()
-	m.Explore = true
-	if on := m.ProbeFingerprint(); on == off || !strings.HasSuffix(on, "\x00explore") {
-		t.Fatalf("direct reading is not in the fingerprint of a configuration file model: %q", on)
-	}
-	m.Explore, m.Roles = false, map[string]opencode.RoleSetting{"verify": {Explore: boolPtr(true)}}
-	if m.ProbeFingerprint() == off {
-		t.Fatal("a role's direct reading is not in the fingerprint")
-	}
-	for name, other := range map[string]*ResolvedModel{
-		"key file": {ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", CredentialFile: "/k.json", Explore: true},
-		"relay":    {ID: "codeye-gateway/claude-opus-5-5", OpenCode: "/opt/opencode", RelayFile: "/r.json", Explore: true},
-	} {
-		off := *other
-		off.Explore = false
-		if other.ProbeFingerprint() != off.ProbeFingerprint() {
-			t.Errorf("%s: direct reading changed the fingerprint", name)
-		}
-	}
-}
-
-// A probe recorded without the tool round trip (the admin screen's plain
-// check, or a round trip that was cut off) leaves a configuration file model
-// with direct reading due; a model without that round trip is not affected.
-func TestModelProbeDueUntilTheToolRoundTripIsChecked(t *testing.T) {
+// A probe recorded without a settled tool check (the admin screen's check
+// before it ends, or a check that was cut off) leaves a model of an OpenCode
+// configuration file due; a model reached with a key has no tool check.
+func TestModelProbeDueUntilTheToolsAreChecked(t *testing.T) {
 	_, layout := modelConfig(t, "")
 	if err := os.MkdirAll(layout.RunDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	m := &ResolvedModel{ID: "local/Local LLM", OpenCode: "/opt/opencode", ConfigFile: filepath.Join(t.TempDir(), "absent.json"), Explore: true}
+	m := &ResolvedModel{ID: "local/Local LLM", OpenCode: "/opt/opencode", ConfigFile: filepath.Join(t.TempDir(), "absent.json")}
 	for name, record := range map[string]func() error{
 		"plain":         func() error { return RecordModelProbeFor(layout, m.ProbeFingerprint(), true, "") },
 		"not completed": func() error { return RecordModelProbeWith(layout, m.ProbeFingerprint(), true, "", false) },
@@ -223,20 +184,43 @@ func TestModelProbeDueUntilTheToolRoundTripIsChecked(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !ModelProbeDue(layout, m) {
-			t.Errorf("%s: the tool round trip is not due", name)
+			t.Errorf("%s: the tool check is not due", name)
 		}
 	}
 	if err := RecordModelProbeWith(layout, m.ProbeFingerprint(), true, "", true); err != nil || ModelProbeDue(layout, m) {
-		t.Fatalf("a probe with the round trip is not enough: %v", err)
+		t.Fatalf("a probe with the tool check is not enough: %v", err)
 	}
-	// Direct reading off: the plain record is enough.
-	m.Explore = false
-	if err := RecordModelProbeFor(layout, m.ProbeFingerprint(), true, ""); err != nil || ModelProbeDue(layout, m) {
-		t.Fatalf("plain record, no round trip: %v", err)
+	key := &ResolvedModel{ID: "openai/gpt-6.2-sol", OpenCode: "/opt/opencode", CredentialFile: "/k.json"}
+	if err := RecordModelProbeFor(layout, key.ProbeFingerprint(), true, ""); err != nil || ModelProbeDue(layout, key) {
+		t.Fatalf("a model reached with a key: %v", err)
 	}
 }
 
-func boolPtr(v bool) *bool { return &v }
+// TC-1807: the settings that no longer do anything are read whatever their
+// values, named, and change nothing about the model.
+func TestRetiredModelSettingsAreIgnored(t *testing.T) {
+	const now = `"name":"openai/gpt-6.2-sol","effort":"low"`
+	const old = `,"review_max_calls":1,"review_parallel":99,"review_request_bytes":1,"review_output_tokens":null,"roles":{"probe":{"model":"x"}},"explore":true,"explore_budget":[],` +
+		`"investigation_split":true,"investigation_perspectives":true,"repository_map":false,"review_supplements":"yes","review_path":"excerpt","recheck_static_off":true,"relay_file":""`
+	c, _ := modelConfig(t, "{"+now+"}")
+	d, layout := modelConfig(t, "{"+now+old+"}")
+	if got := c.RetiredSettings(); got != nil || RetiredSettingsText(got) != "" {
+		t.Fatalf("without retired settings: %v", got)
+	}
+	names := d.RetiredSettings()
+	if len(names) != 14 || names[0] != "agent.model.relay_file" || !strings.HasPrefix(RetiredSettingsText(names), "settings no longer used: agent.model.relay_file, agent.model.review_max_calls, ") {
+		t.Fatalf("%v", names)
+	}
+	home := fakeHome(t, "", "")
+	a, errA := ResolveModel(c, layout, home)
+	b, errB := ResolveModel(d, layout, home)
+	if errA != nil || errB != nil || !reflect.DeepEqual(a, b) {
+		t.Fatalf("%+v (%v)\n%+v (%v)", a, errA, b, errB)
+	}
+	if _, err := Parse([]byte(`{"schema_version":"0.1","database":{"mode":"external"},"agent":{"model":{"review_calls":1}}}`), tools); err == nil {
+		t.Fatal("a setting that never existed was accepted")
+	}
+}
 
 func TestModelResolutionOrder(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -289,26 +273,18 @@ func TestModelResolutionOrder(t *testing.T) {
 	if m, err = ResolveModel(c, layout, home); err != nil || m.Source != ModelSourceNone || m.CredentialFile != "" || m.Notice == "" {
 		t.Fatalf("keyless: %+v %v", m, err)
 	}
-	// The relay keeps its own model ID and no credential file.
-	c.Agent.Model = &Model{Name: "codeye-gateway/gpt-6.2-sol", RelayFile: "/srv/relay.json"}
-	if m, err = ResolveModel(c, layout, home); err != nil || m.ID != "codeye-gateway/gpt-6.2-sol" || m.CredentialFile != "" || m.RelayFile != "/srv/relay.json" {
+	// A model whose only connection was the relay is not reached with a key
+	// found elsewhere.
+	relay := &Model{Name: "codeye-gateway/gpt-6.2-sol", Effort: "medium"}
+	relay.RelayFile = json.RawMessage(`"/srv/relay.json"`)
+	c.Agent.Model = relay
+	if m, err = ResolveModel(c, layout, home); !errors.Is(err, ErrRelayRetired) || m != nil {
 		t.Fatalf("relay: %+v %v", m, err)
 	}
-	// The effort and role settings reach the worker's call configuration;
-	// a role model of another provider, or a second model through the
-	// relay, makes the model unusable instead of being sent elsewhere.
-	roles := map[string]opencode.RoleSetting{"investigate": {Effort: "high", OutputTokens: 32000, TimeoutSeconds: 1200}}
-	c.Agent.Model = &Model{Name: "codeye-gateway/gpt-6.2-sol", RelayFile: "/srv/relay.json", Effort: "medium", Roles: roles}
-	if m, err = ResolveModel(c, layout, home); err != nil || m.Caller().Effort != "medium" || !reflect.DeepEqual(m.Caller().Roles, roles) {
-		t.Fatalf("role settings: %+v %v", m, err)
-	}
-	c.Agent.Model.Roles = map[string]opencode.RoleSetting{"verify": {Model: "gpt-6.1-sol"}}
-	if _, err = ResolveModel(c, layout, home); err == nil || !strings.Contains(err.Error(), "agent.model.roles.verify.model") {
-		t.Fatalf("second relay model: %v", err)
-	}
-	c.Agent.Model = &Model{Name: "anthropic/claude-opus-5-5", Roles: map[string]opencode.RoleSetting{"triage": {Model: "openai/gpt-6.2-sol"}}}
-	if _, err = ResolveModel(c, layout, home); err == nil {
-		t.Fatal("role model of another provider accepted")
+	// With another connection the retired setting changes nothing.
+	relay.Name, relay.CredentialFile = "local/qwen/coder", explicit
+	if m, err = ResolveModel(c, layout, home); err != nil || m.Source != ModelSourceConfig || m.Caller().Effort != "medium" {
+		t.Fatalf("relay and a key file: %+v %v", m, err)
 	}
 	// A shared secret file is reported, not silently skipped.
 	if err := os.Chmod(layout.ModelSecret(), 0o644); err != nil {

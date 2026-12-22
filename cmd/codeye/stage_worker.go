@@ -86,7 +86,7 @@ func spaceRegistries(h *workerproto.Hello) space.Registries {
 // hiddenPaths are the service's own places: its state, its settings and the
 // files that hold a credential.
 func hiddenPaths(h *workerproto.Hello) []string {
-	out := []string{h.DataRoot, h.ScratchRoot, h.GoBuildCacheRoot, h.GitCredentialFile, h.ModelConfigFile, h.ModelCredentialFile, h.ModelRelayFile,
+	out := []string{h.DataRoot, h.ScratchRoot, h.GoBuildCacheRoot, h.GitCredentialFile, h.ModelConfigFile, h.ModelCredentialFile,
 		h.ModelOpenCodeDataDir, h.JavaClasspathCatalog}
 	if d := h.Dependencies; d != nil {
 		out = append(out, d.CacheRoot, d.AgentStateDir)

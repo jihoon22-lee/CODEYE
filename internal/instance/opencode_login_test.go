@@ -13,8 +13,8 @@ import (
 )
 
 // TC-1023: agent.model.opencode_login takes managed, store or home; a login
-// OpenCode keeps itself is no alternative to a key file or a relay, and the
-// data directory belongs to store alone and is an absolute, clean path.
+// OpenCode keeps itself is no alternative to a key file, and the data
+// directory belongs to store alone and is an absolute, clean path.
 func TestOpenCodeLoginSettingIsValidated(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state")
 	// Absolute paths in the platform's own form, as JSON strings.
@@ -35,7 +35,6 @@ func TestOpenCodeLoginSettingIsValidated(t *testing.T) {
 		"home":                              {`{"opencode_login":"home"}`, true},
 		"unknown":                           {`{"opencode_login":"both"}`, false},
 		"store with a key file":             {`{"opencode_login":"store","credential_file":` + q("model.json") + `}`, false},
-		"home with a relay":                 {`{"opencode_login":"home","relay_file":` + q("relay.json") + `}`, false},
 		"a directory, no login":             {`{"opencode_data_dir":` + q("oc-data") + `}`, false},
 		"a directory with home":             {`{"opencode_login":"home","opencode_data_dir":` + q("oc-data") + `}`, false},
 		"a relative directory":              {`{"opencode_login":"store","opencode_data_dir":"data"}`, false},

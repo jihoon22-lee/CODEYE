@@ -79,21 +79,6 @@ func TestWorkerHandlersComposeDiscovery(t *testing.T) {
 	}
 }
 
-// A model call ceiling or parallelism out of range is refused, never replaced
-// by the default.
-func TestWorkerHandlersRefuseModelBounds(t *testing.T) {
-	for _, n := range []int{14, 2014, -1} {
-		if _, _, err := workerHandlers(context.Background(), &workerproto.Hello{ScratchRoot: t.TempDir(), ReviewMaxCalls: n}, &executor.Executor{}); err == nil {
-			t.Fatalf("call ceiling %d accepted", n)
-		}
-	}
-	for _, n := range []int{-1, 17} {
-		if _, _, err := workerHandlers(context.Background(), &workerproto.Hello{ScratchRoot: t.TempDir(), ReviewParallel: n}, &executor.Executor{}); err == nil {
-			t.Fatalf("review parallelism %d accepted", n)
-		}
-	}
-}
-
 // The shared node toolchain (--node) travels in the hello's analyzer_tools
 // under its reserved name: it is probed at startup, never an unknown tool.
 // With CODEYE_TEST_NODE the real node passes and adds no missing code.

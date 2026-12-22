@@ -644,7 +644,7 @@ def instance_drills(root, env, directory, binary, fixture, go, cluster, drill):
                     (msrc / "ledger/go.mod").write_text("module example.com/ledger\n\ngo 1.22\n")
                     (msrc / "ledger/ledger.go").write_text('package ledger\n\nimport "fmt"\n\nfunc Show() { fmt.Printf("%d\\n", "x") }\n')
                     cfg, state, morigin, _ = config("pm", [("work", msrc)], agent={"go": go, "max_workers": 1,
-                                                                                   "model": {"timeout_seconds": 60, "review_max_calls": 15}})
+                                                                                   "model": {"timeout_seconds": 60}})
                     (state / "secrets").mkdir(parents=True, mode=0o700)
                     key = "sk-codeye-drill-" + os.urandom(8).hex()
                     secret = state / "secrets/model.json"

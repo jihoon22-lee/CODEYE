@@ -22,9 +22,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -49,7 +46,7 @@ func (e *ExitError) Error() string { return e.Msg }
 
 // Config of one agent.
 type Config struct {
-	ModelExecutable, ModelName, ModelRelayFile string
+	ModelExecutable, ModelName string
 	// ModelCredentialFile is where workers read the provider API key at each
 	// model call (--model-credential-file).
 	ModelCredentialFile string
@@ -57,33 +54,15 @@ type Config struct {
 	ModelSettings       *workerproto.ModelSettings
 	// ModelTimeout bounds one model call (--model-timeout); 0 means 600 s.
 	ModelTimeout time.Duration
-	// ReviewMaxCalls is the model call ceiling per review attempt
-	// (--review-max-calls); 0 means record.DefaultMaxCalls.
-	ReviewMaxCalls int
-	// ReviewParallel is how many independent review pairs of an attempt
-	// run at once (--review-parallel); 0 means record.DefaultParallel.
-	ReviewParallel int
 	// AnalyzerSlots is how many weight units of read-only analyzer tasks
 	// one attempt runs at once (--analyzer-slots); 0 means
 	// DefaultAnalyzerSlots of the node's CPUs and worker count.
 	AnalyzerSlots int
-	// ReviewRequestBytes and ReviewOutputTokens are the review request
-	// budget (--review-request-bytes, --review-output-tokens); 0 means the
-	// default.
-	ReviewRequestBytes int
-	ReviewOutputTokens int
-	// ModelEffort and ModelRoles are the reasoning effort of every review
-	// call and the per-role settings (--model-effort, --model-roles); empty
-	// sends no effort and keeps every role on the settings above.
+	// ModelEffort is the reasoning effort of every conversation
+	// (--model-effort); empty sends none.
 	ModelEffort string
-	ModelRoles  map[string]opencode.RoleSetting
-	// ModelExplore and ModelExploreBudget are the exploration switch of the
-	// exploring roles and its budget (--model-explore,
-	// --model-explore-budget); off, no call explores.
-	ModelExplore       bool
-	ModelExploreBudget explore.Budget
 	// ModelCopyUnused: the executable is not the service's verified copy of
-	// OpenCode (--opencode-copy-unused); review steps carry
+	// OpenCode (--opencode-copy-unused); the stages carry
 	// opencode_copy_unused.
 	ModelCopyUnused bool
 	// ModelOpenCodeLogin, ModelOpenCodeDataDir and ModelOpenCodeHome are the
@@ -92,22 +71,11 @@ type Config struct {
 	ModelOpenCodeLogin   string
 	ModelOpenCodeDataDir string
 	ModelOpenCodeHome    string
-	// ModelReviewOptions are the review's comparison options
-	// (--model-investigation-split and the others,
-	// docs/REVIEW.md#조사-분리와-보충-후보); all off by default.
-	ModelReviewOptions opencode.ReviewOptions
-	// ModelReviewPath is the review path (--model-review-path,
-	// docs/REVIEW.md#검토-경로) as opencode.Config holds it: "" (auto, the
-	// default), excerpt or direct.
-	ModelReviewPath string
-	// ModelRecheckStaticOff turns off the direct path's recheck of the
-	// static analysis results (--model-recheck-static-off).
-	ModelRecheckStaticOff bool
-	ModelSourceRoots      map[string]bool
-	ControllerURL         string
-	StateDir              string
-	Name                  string
-	EnrollTokenFile       string
+	ModelSourceRoots     map[string]bool
+	ControllerURL        string
+	StateDir             string
+	Name                 string
+	EnrollTokenFile      string
 	// SourceRoots is the private mapping source_root_id → absolute path.
 	SourceRoots map[string]string
 	// RepositoryCodeSourceRoots are the local source roots whose jobs may run
@@ -383,50 +351,11 @@ func New(cfg Config) (*Agent, error) {
 		}
 		cfg.GitHosts[i] = h
 	}
-	if cfg.ReviewMaxCalls == 0 {
-		cfg.ReviewMaxCalls = record.DefaultMaxCalls
-	} else if !record.ValidMaxCalls(cfg.ReviewMaxCalls) {
-		return nil, &ExitError{ExitUsage, "--review-max-calls must be between 15 and 2013"}
-	}
-	if cfg.ReviewParallel == 0 {
-		cfg.ReviewParallel = record.DefaultParallel
-	} else if !record.ValidParallel(cfg.ReviewParallel) {
-		return nil, &ExitError{ExitUsage, fmt.Sprintf("--review-parallel must be between 1 and %d", record.MaxParallel)}
-	}
-	if !opencode.ValidRequestBytes(cfg.ReviewRequestBytes) {
-		return nil, &ExitError{ExitUsage, fmt.Sprintf("--review-request-bytes must be between %d and %d", opencode.MinRequestBytes, opencode.MaxRequestBytes)}
-	}
-	if !opencode.ValidOutputTokens(cfg.ReviewOutputTokens) {
-		return nil, &ExitError{ExitUsage, fmt.Sprintf("--review-output-tokens must be between %d and %d", opencode.MinOutputTokens, opencode.MaxOutputTokens)}
-	}
-	if err := opencode.ValidRoleSettings(cfg.ModelEffort, cfg.ModelRoles); err != nil {
-		return nil, &ExitError{ExitUsage, "--model-effort or --model-roles: " + err.Error()}
-	}
-	if err := opencode.ValidExploreBudget(cfg.ModelExploreBudget); err != nil {
-		return nil, &ExitError{ExitUsage, "--model-explore-budget: " + err.Error()}
-	}
-	// With a model the settings are checked against it now (a role model of
-	// the same provider; through the relay, the relay's model), not at each
-	// call where every review would fail model_not_configured.
-	if !opencode.ValidReviewPath(cfg.ModelReviewPath) {
-		return nil, &ExitError{ExitUsage, "--model-review-path must be one of " + strings.Join(opencode.ReviewPaths, ", ")}
-	}
-	if cfg.ModelName != "" {
-		check := opencode.Config{Model: cfg.ModelName, RelayFile: cfg.ModelRelayFile, CredentialFile: cfg.ModelCredentialFile, ConfigFile: cfg.ModelConfigFile,
-			Effort: cfg.ModelEffort, Roles: cfg.ModelRoles, Explore: cfg.ModelExplore, ExploreBudget: cfg.ModelExploreBudget,
-			Login: cfg.ModelOpenCodeLogin}
-		if err := check.ValidSettings(); err != nil {
-			return nil, &ExitError{ExitUsage, "--model-roles or --model-explore: " + err.Error()}
-		}
-	}
-	if cfg.ModelRelayFile != "" && cfg.ModelCredentialFile != "" {
-		return nil, &ExitError{ExitUsage, "--model-relay-file and --model-credential-file are alternatives"}
+	if cfg.ModelEffort != "" && !domain.ValidModelEffort(cfg.ModelEffort) {
+		return nil, &ExitError{ExitUsage, "--model-effort must be one of " + strings.Join(domain.ModelEfforts, ", ")}
 	}
 	if err := checkOpenCodeLogin(cfg); err != nil {
 		return nil, &ExitError{ExitUsage, err.Error()}
-	}
-	if cfg.ModelRelayFile != "" && cfg.ModelConfigFile != "" {
-		return nil, &ExitError{ExitUsage, "--model-relay-file and --model-config-file are alternatives"}
 	}
 	if cfg.ModelSettings != nil && (!filepath.IsAbs(cfg.ModelSettings.InstancePath) || !filepath.IsAbs(cfg.ModelSettings.StateDir)) {
 		return nil, &ExitError{ExitUsage, "--model-instance-config must be an absolute path"}
@@ -463,7 +392,7 @@ func New(cfg Config) (*Agent, error) {
 			return nil, &ExitError{ExitUsage, "tool paths must be absolute"}
 		}
 	}
-	for _, p := range []string{cfg.JavaClasspathCatalog, cfg.GitExecutable, cfg.GoExecutable, cfg.GoModCache, cfg.DependencyCacheDir, cfg.ModelExecutable, cfg.ModelRelayFile, cfg.ModelCredentialFile, cfg.ModelConfigFile, cfg.GitCredentialFile, cfg.GitUserCredentialDir, cfg.BrowserExecutable} {
+	for _, p := range []string{cfg.JavaClasspathCatalog, cfg.GitExecutable, cfg.GoExecutable, cfg.GoModCache, cfg.DependencyCacheDir, cfg.ModelExecutable, cfg.ModelCredentialFile, cfg.ModelConfigFile, cfg.GitCredentialFile, cfg.GitUserCredentialDir, cfg.BrowserExecutable} {
 		if p != "" && !filepath.IsAbs(p) {
 			return nil, &ExitError{ExitUsage, "tool paths must be absolute"}
 		}
@@ -757,8 +686,8 @@ func checkOpenCodeLogin(cfg Config) error {
 	default:
 		return errors.New("--opencode-login must be managed, store or home")
 	}
-	if cfg.ModelRelayFile != "" || cfg.ModelCredentialFile != "" {
-		return errors.New("--opencode-login store or home uses the login OpenCode keeps: it is no alternative to --model-relay-file or --model-credential-file")
+	if cfg.ModelCredentialFile != "" {
+		return errors.New("--opencode-login store or home uses the login OpenCode keeps: it cannot be combined with --model-credential-file")
 	}
 	return nil
 }

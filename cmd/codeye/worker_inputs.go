@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -110,13 +109,6 @@ type modelRoute struct {
 	Unreadable       bool   `json:"unreadable,omitempty"`
 }
 
-// relayRoute is the relay descriptor's upstream model and API.
-type relayRoute struct {
-	Model          string `json:"model"`
-	ToolRoundTrips string `json:"tool_round_trips,omitempty"`
-	Unreadable     bool   `json:"unreadable,omitempty"`
-}
-
 // openCodeCopyMarker stands for the service's OpenCode copy in the node
 // facts; openCodeCopyFacts says which release it is.
 const openCodeCopyMarker = "<opencode-copy>"
@@ -134,8 +126,7 @@ type modelFacts struct {
 	Config            opencode.Config    `json:"config"`
 	Executable        executableIdentity `json:"executable"`
 	CredentialPresent bool               `json:"credential_present"`
-	Routes            []modelRoute       `json:"routes,omitempty"`
-	Relay             *relayRoute        `json:"relay,omitempty"`
+	Route             *modelRoute        `json:"route,omitempty"`
 	CABundle          *fileFacts         `json:"ca_bundle,omitempty"`
 }
 
@@ -147,36 +138,27 @@ var modelConfigFields = map[string]string{
 	"Executable":         "kept; identity in executable",
 	"Model":              "kept; the native selection already resolved an alias",
 	"Timeout":            "kept",
-	"RelayFile":          "kept; the relay's upstream model and API in relay",
-	"CredentialFile":     "kept; presence and routing in credential_present and routes",
+	"RelayFile":          "never set",
+	"OutputTokens":       "never set",
+	"RequestBytes":       "never set",
+	"Roles":              "never set",
+	"Explore":            "never set",
+	"ExploreBudget":      "never set",
+	"Options":            "never set",
+	"ReviewPath":         "never set",
+	"RecheckStaticOff":   "never set",
+	"CredentialFile":     "kept; presence and routing in credential_present and route",
 	"ConfigFile":         "kept; pinned by NativeConfigDigest",
 	"NativeHome":         "kept",
 	"NativeConfigDigest": "kept",
 	"Offline":            "kept",
 	"CABundle":           "kept; content digest in ca_bundle",
-	"OutputTokens":       "kept",
-	"RequestBytes":       "kept",
 	"Effort":             "kept",
-	"Roles":              "kept; each role's provider in routes",
-	"Explore":            "kept",
-	"ExploreBudget":      "kept",
-	"Options":            "kept",
-	"ReviewPath":         "kept",
-	"RecheckStaticOff":   "kept",
 	"CopyUnused":         "kept; which executable ran is in executable",
 	"Login":              "kept; the login the calls used decides what OpenCode reads, and its state is outside the digest",
 	"DataDir":            "kept as a path; the login's content is not hashed (a stored key is never read here)",
 	"AccountHome":        "kept as a path; the account's OpenCode files are not hashed",
 	"stepLimit":          "unexported and set by tests only; the service always runs opencode.SessionStepLimit",
-}
-
-// providerOf is the provider part of PROVIDER/MODEL; a role model without
-// one uses the model's provider.
-func providerOf(model, fallback string) string {
-	if p, _, ok := strings.Cut(model, "/"); ok {
-		return p
-	}
-	return fallback
 }
 
 func modelFactsOf(c opencode.Config) modelFacts {
@@ -188,30 +170,14 @@ func modelFactsOf(c opencode.Config) modelFacts {
 		if st, err := os.Stat(c.CredentialFile); err == nil && st.Size() > 0 {
 			m.CredentialPresent = true
 		}
-		main := providerOf(c.Model, "")
-		providers := []string{main}
-		for _, r := range c.Roles {
-			if p := providerOf(r.Model, main); !slices.Contains(providers, p) {
-				providers = append(providers, p)
-			}
-		}
-		slices.Sort(providers)
-		for _, p := range providers {
-			if p == "" {
-				continue
-			}
-			route := modelRoute{Provider: p}
+		if p := c.Provider(); p != "" {
+			m.Route = &modelRoute{Provider: p}
 			if got, err := opencode.ReadCredential(c.CredentialFile, p); err != nil {
-				route.Unreadable = true
+				m.Route.Unreadable = true
 			} else {
-				route.BaseURL, route.OpenAICompatible = got.BaseURL, got.OpenAICompatible
+				m.Route.BaseURL, m.Route.OpenAICompatible = got.BaseURL, got.OpenAICompatible
 			}
-			m.Routes = append(m.Routes, route)
 		}
-	}
-	if c.RelayFile != "" {
-		model, api, err := opencode.RelayRoute(c.RelayFile)
-		m.Relay = &relayRoute{Model: model, ToolRoundTrips: api, Unreadable: err != nil}
 	}
 	return m
 }
@@ -233,7 +199,7 @@ func buildImage() (string, error) {
 }
 
 // workerBuild is the SHA-256 of this worker's executable: the analyzers'
-// parsers, the review instructions and the report inputs are all compiled
+// parsers, the analysis guide and the report inputs are all compiled
 // in, so a new build is a new environment. It is computed once, when the
 // worker starts (primeWorkerBuild), so a binary replaced on disk later is
 // not taken for the running one.
@@ -302,28 +268,18 @@ var helloFields = map[string]string{
 	"TestTempRoot":             "per worker directory",
 	"LeaseMarginSeconds":       "lease timing, not a result",
 	"ModelExecutable":          "kept; its identity is in executables",
-	"ReviewMaxCalls":           "kept",
-	"ReviewParallel":           "kept",
 	"AnalyzerSlots":            "kept",
-	"ReviewRequestBytes":       "kept",
-	"ReviewOutputTokens":       "kept",
 	"ModelName":                "kept",
-	"ModelRelayFile":           "kept; the resolved model facts read it",
 	"ModelCredentialFile":      "kept; the resolved model facts read its routing",
 	"ModelConfigFile":          "kept; the resolved model facts pin it",
 	"ModelSettings":            "kept; the resolved model facts read the instance",
 	"ModelTimeoutSeconds":      "kept",
 	"ModelEffort":              "kept",
-	"ModelRoles":               "kept",
-	"ModelExplore":             "kept",
 	"ModelCopyUnused":          "kept; which executable ran is in the model facts",
 	"ModelOpenCodeLogin":       "kept; in the model facts' config",
 	"ModelOpenCodeDataDir":     "kept; in the model facts' config",
 	"ModelOpenCodeHome":        "kept; in the model facts' config",
-	"ModelExploreBudget":       "kept",
-	"ModelReviewOptions":       "kept",
-	"ModelReviewPath":          "kept",
-	"ModelRecheckStaticOff":    "kept",
+	"RetiredHello":             "left out: read from an earlier agent and used for nothing",
 	"GitCredentialFile":        "kept; a token decides access, not results",
 	"Protocol":                 "kept",
 	"Limits":                   "kept",
@@ -375,6 +331,7 @@ func (s *workerRuntimePaths) attemptEnvironment(scratch string) (json.RawMessage
 	}
 	// Per-worker values that change nothing in a result (helloFields).
 	h.Header, h.WorkerID, h.DataRoot, h.ScratchRoot, h.TestTempRoot, h.LeaseMarginSeconds = workerproto.Header{}, "", "", "", "", 0
+	h.RetiredHello = workerproto.RetiredHello{}
 	// The build cache never changes a result (helloFields).
 	h.GoBuildCacheRoot, h.ReclaimCache = "", false
 	paths := helloPathsOf(&h)

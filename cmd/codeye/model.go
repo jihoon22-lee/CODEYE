@@ -3,28 +3,30 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
 // Probe stages: where a failed probe stopped.
 const (
 	probeStageConfig     = "configuration" // no usable executable, model ID or timeout
-	probeStageCredential = "credential"    // the credential or relay file
+	probeStageCredential = "credential"    // the credential file
 	probeStageOpenCode   = "opencode"      // the executable or its --version answer
 	probeStageRequest    = "request"       // the provider request
-	probeStageOutput     = "output"        // the reply did not pass the output checks
+	probeStageOutput     = "output"        // the reply was not the expected answer
 )
 
 // modelProbeResult is what `codeye model probe` prints (never the key).
@@ -46,79 +48,81 @@ type modelProbeResult struct {
 	ProviderStatus int              `json:"provider_status,omitempty"`
 	ProviderError  string           `json:"provider_error,omitempty"`
 	Cleanup        executor.Cleanup `json:"cleanup"`
-	// Effort and Roles are the configured effort and role settings the
-	// review calls use (the probe itself sends the model-wide effort).
-	Effort string                          `json:"effort,omitempty"`
-	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
-	// Explore lists the roles whose calls explore (the plain probe never
-	// explores; docs/REVIEW.md#모델-직접-읽기).
-	Explore []string `json:"explore,omitempty"`
-	// ExploreCheck is the tool round trip of a model of an OpenCode
-	// configuration file whose direct reading is on (a second probe call,
-	// opencode.Config.ProbeExploration); absent otherwise. It never changes
-	// Verified or the exit status.
-	ExploreCheck *opencode.ExplorationProbe `json:"explore_check,omitempty"`
-	// ReviewOptions lists the review's comparison options turned on
-	// (docs/REVIEW.md#조사-분리와-보충-후보).
-	ReviewOptions []string `json:"review_options,omitempty"`
-	// Recovered names what the client changed to read the probe's answer
-	// (opencode.RecoveredTrailingText, opencode.RecoveredClosers). Only the
-	// text output shows it; the JSON output and the stored probe are as
-	// before.
-	Recovered []string `json:"-"`
-	// HighEffortKind: the provider kind gives Claude models the default
-	// output cap at effort xhigh or max (opencode.Config.HighEffortKind).
-	HighEffortKind bool `json:"-"`
+	// Effort is the configured effort, which the probe sends as every
+	// conversation does.
+	Effort string `json:"effort,omitempty"`
+	// ToolCheck is what the probe found of the model's use of the platform's
+	// tools (nil when there was nothing to check). It never changes Verified
+	// or the exit status.
+	ToolCheck *modelToolCheck `json:"tool_check,omitempty"`
 }
 
-// exploringRoles are the roles of cfg whose calls explore, in plan order.
-func exploringRoles(cfg opencode.Config) []string {
-	var out []string
-	for _, role := range []string{"investigate", "verify"} {
-		if cfg.Explores(role) {
-			out = append(out, role)
-		}
+// Outcomes of the tool check (modelToolCheck.Status).
+const (
+	// toolCheckVerified: the model read a file through the platform's tool
+	// server and then answered.
+	toolCheckVerified = "verified"
+	// toolCheckNoCall: the message ended normally but no call reached the
+	// server.
+	toolCheckNoCall = "no_tool_call"
+	// toolCheckNotChecked: the message did not finish (the caller's time
+	// limit cut it off, or its scratch directory could not be made).
+	toolCheckNotChecked = "not_checked"
+	// toolCheckFailed: the message failed; Reason says why.
+	toolCheckFailed = "failed"
+	// toolCheckUnsupported: this model cannot be offered the tools (Reason
+	// and Rule say what is missing).
+	toolCheckUnsupported = "unsupported"
+)
+
+// modelToolCheck is what a probe says of the model's tool use. It is judged
+// from the calls the platform's server received, never from the model's
+// words.
+type modelToolCheck struct {
+	Status    string `json:"status"`
+	Reason    string `json:"reason,omitempty"`
+	Rule      string `json:"rule,omitempty"`
+	ToolCalls int    `json:"tool_calls"`
+}
+
+// The probe's two messages. The numbers of the second are only in the file.
+const (
+	probeText     = "Add 2 and 3. Answer with the sum only."
+	probeToolText = "Read the file " + probePath + " with the codeye_" + stagetools.ToolReadFile + " tool. It holds two numbers. Answer with their sum only."
+	probePath     = "probe/numbers.txt"
+	// probeServerBytes bounds what the probe's tool server answers.
+	probeServerBytes = 256 << 10
+)
+
+// probeFile is the project of the tool check: one file.
+type probeFile struct{}
+
+func (probeFile) Files() []explore.File { return []explore.File{{Path: probePath, Size: 5}} }
+
+func (probeFile) Lines(p string) ([]string, string, error) {
+	if p != probePath {
+		return nil, explore.RefuseNotInSnapshot, nil
 	}
-	return out
+	return []string{"17", "25"}, "", nil
 }
 
-// probeModel makes one live request with a synthetic input (2 + 3) and
-// checks the answer. It is the same call a review task makes.
+func (probeFile) EvidenceID(string, int, int) string { return "" }
+
+// probeModel asks the model one small question in a conversation of its own,
+// as an analysis stage holds one, and then checks that it can use the
+// platform's tools.
 func probeModel(ctx context.Context, cfg opencode.Config) modelProbeResult {
 	r := probeModelPlain(ctx, cfg)
-	if r.Verified && cfg.ProbesExploration() {
-		probeExploration(ctx, cfg, &r)
+	if r.Verified {
+		probeTools(ctx, cfg, &r)
 	}
 	return r
 }
 
-// probeModelPlain is the probe without the tool round trip of a model of an
-// OpenCode configuration file.
+// probeModelPlain is the question without the tool check.
 func probeModelPlain(ctx context.Context, cfg opencode.Config) modelProbeResult {
-	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Login: sharedLogin(cfg), Roles: cfg.Roles, Explore: exploringRoles(cfg),
-		ReviewOptions:  cfg.Options.Names(),
-		HighEffortKind: cfg.HighEffortKind()}
-	dir, err := os.MkdirTemp("", "codeye-model-probe-")
-	if err != nil {
-		r.Stage, r.Reason, r.Cleanup = probeStageConfig, "workspace_unreachable", executor.CleanupNotStarted
-		return r
-	}
-	// An uncertain run may still own its private scratch directory.
-	reply := cfg.Review(ctx, &executor.Executor{}, opencode.Request{Scratch: dir, SnapshotDigest: strings.Repeat("0", 64), Role: "probe",
-		Instructions: "Return result.sum as the integer sum of a and b.", Input: json.RawMessage(`{"a":2,"b":3}`)})
-	if reply.Cleanup != executor.CleanupUncertain {
-		if err := os.RemoveAll(dir); err != nil {
-			reply.Reason = "recovery_required"
-			reply.Cleanup = executor.CleanupUncertain
-		}
-	}
-	var result struct{ Sum int }
-	if reply.Reason == "" && (json.Unmarshal(reply.Output, &result) != nil || result.Sum != 5) {
-		reply.Reason = "model_output_invalid"
-	}
-	if reply.Reason == "" {
-		r.Recovered = reply.Recovered
-	}
+	r := modelProbeResult{Provider: cfg.Provider(), Model: cfg.Model, Effort: cfg.Effort, Login: sharedLogin(cfg)}
+	reply := probeMessage(ctx, cfg, opencode.Message{Text: probeText}, 5)
 	r.Version, r.VersionTested = reply.Version, opencode.VersionTested(reply.Version)
 	r.Verified, r.Reason, r.Cleanup = reply.Reason == "", reply.Reason, reply.Cleanup
 	if !r.Verified {
@@ -128,6 +132,43 @@ func probeModelPlain(ctx context.Context, cfg opencode.Config) modelProbeResult 
 		}
 	}
 	return r
+}
+
+// probeMessage sends m as the only message of a conversation and expects
+// want as the last number of the answer. A scratch directory that could not
+// be made is workspace_unreachable without a started process.
+func probeMessage(ctx context.Context, cfg opencode.Config, m opencode.Message, want int) opencode.Reply {
+	dir, err := os.MkdirTemp("", "codeye-model-probe-")
+	if err != nil {
+		return opencode.Reply{Reason: "workspace_unreachable", Cleanup: executor.CleanupNotStarted}
+	}
+	session, err := cfg.OpenSession(&executor.Executor{}, dir, strings.Repeat("0", 64), opencode.SessionRoleStage, nil)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return opencode.Reply{Reason: "workspace_unreachable", Cleanup: executor.CleanupNotStarted}
+	}
+	reply := session.Send(ctx, m)
+	if session.Close() == executor.CleanupUncertain && reply.Cleanup != executor.CleanupUncertain {
+		reply.Reason, reply.Cleanup = "recovery_required", executor.CleanupUncertain
+	}
+	// An uncertain run may still own its private scratch directory.
+	if reply.Cleanup != executor.CleanupUncertain {
+		if err := os.RemoveAll(dir); err != nil {
+			reply.Reason, reply.Cleanup = "recovery_required", executor.CleanupUncertain
+		}
+	}
+	if reply.Reason == "" && !endsWithNumber(reply.Text, want) {
+		reply.Reason = "model_output_invalid"
+	}
+	return reply
+}
+
+var probeNumber = regexp.MustCompile(`[0-9]+`)
+
+// endsWithNumber reports whether want is the last number text holds.
+func endsWithNumber(text string, want int) bool {
+	found := probeNumber.FindAllString(text, -1)
+	return len(found) > 0 && found[len(found)-1] == strconv.Itoa(want)
 }
 
 // provider is the provider detail of a failed probe (nil without one), as
@@ -153,40 +194,48 @@ func (r modelProbeResult) providerText() string {
 	return ""
 }
 
-// probeExploration adds the tool round trip to a verified probe. A round
-// trip that did not finish (the caller's deadline, no scratch directory) is
-// reported as not checked; a process that could not be confirmed stopped
-// fails the probe as any call does.
-func probeExploration(ctx context.Context, cfg opencode.Config, r *modelProbeResult) {
-	notChecked := func(reason string) {
-		r.ExploreCheck = &opencode.ExplorationProbe{Status: opencode.ProbeExplorationNotChecked, Reason: reason}
-	}
-	dir, err := os.MkdirTemp("", "codeye-model-probe-")
-	if err != nil {
-		notChecked("workspace_unreachable")
+// probeTools adds the tool check to a verified probe. A model the tools
+// cannot be offered to is named without a call. A model of an OpenCode
+// configuration file is asked to read a file: how such a model and its
+// server handle tool calls is known only by trying. A process that could not
+// be confirmed stopped fails the probe as any message does.
+func probeTools(ctx context.Context, cfg opencode.Config, r *modelProbeResult) {
+	if reason, rule := cfg.ToolSessions(r.Version); reason != "" {
+		r.ToolCheck = &modelToolCheck{Status: toolCheckUnsupported, Reason: reason, Rule: rule}
 		return
 	}
-	check := cfg.ProbeExploration(ctx, &executor.Executor{}, dir)
-	if check.Cleanup != executor.CleanupUncertain {
-		if err := os.RemoveAll(dir); err != nil {
-			check.Cleanup = executor.CleanupUncertain
-		}
+	if !cfg.ProbesTools() {
+		return
 	}
-	if check.Cleanup == executor.CleanupUncertain {
+	server, err := stagetools.Serve(ctx, stagetools.NewReadSet(probeFile{}))
+	if err != nil {
+		r.ToolCheck = &modelToolCheck{Status: toolCheckNotChecked, Reason: opencode.ReasonExplorationUnavailable}
+		return
+	}
+	reply := probeMessage(ctx, cfg, opencode.Message{Text: probeToolText, Server: server, ServerBytes: probeServerBytes}, 42)
+	check := &modelToolCheck{Reason: reply.Reason, ToolCalls: len(server.Close())}
+	switch {
+	case reply.Cleanup == executor.CleanupUncertain:
 		r.Verified, r.Reason, r.Cleanup, r.Stage = false, "recovery_required", executor.CleanupUncertain, probeStageRequest
 		return
+	case ctx.Err() != nil:
+		check.Status, check.Reason = toolCheckNotChecked, "cancelled"
+	case reply.Reason == "workspace_unreachable" && reply.Cleanup == executor.CleanupNotStarted:
+		check.Status = toolCheckNotChecked
+	case check.ToolCalls == 0 && (reply.Reason == "" || reply.Reason == "model_output_invalid"):
+		check.Status, check.Reason = toolCheckNoCall, ""
+	case reply.Reason != "":
+		check.Status = toolCheckFailed
+	default:
+		check.Status = toolCheckVerified
 	}
-	if ctx.Err() != nil {
-		notChecked("cancelled")
-		return
-	}
-	r.ExploreCheck = check
+	r.ToolCheck = check
 }
 
-// exploreChecked is whether the probe settled the direct reading question:
-// true with no round trip to make, or with a conclusive one.
-func (r modelProbeResult) exploreChecked() bool {
-	return r.ExploreCheck == nil || r.ExploreCheck.Status != opencode.ProbeExplorationNotChecked
+// toolsChecked is whether the probe settled the model's tool use: true with
+// nothing to check, or with a conclusive check.
+func (r modelProbeResult) toolsChecked() bool {
+	return r.ToolCheck == nil || r.ToolCheck.Status != toolCheckNotChecked
 }
 
 func probeStage(reply opencode.Reply) string {
@@ -195,11 +244,11 @@ func probeStage(reply opencode.Reply) string {
 		return probeStageConfig
 	case opencode.ReasonCompatibilityUnsupported:
 		return probeStageOpenCode
-	case opencode.ReasonCredentialUnavailable, "model_relay_unavailable":
+	case opencode.ReasonCredentialUnavailable:
 		return probeStageCredential
-	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare:
+	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare, opencode.ReasonSessionUnsupported:
 		return probeStageOpenCode
-	case "model_output_invalid", "model_output_incomplete", "workspace_unreachable", "policy_blocked":
+	case "model_output_invalid", "model_output_incomplete", opencode.ReasonAnswerEmpty, opencode.ReasonStepOutputCap, "policy_blocked":
 		if reply.Version != "" {
 			return probeStageOutput
 		}
@@ -218,7 +267,6 @@ var probeHints = map[string]string{
 	opencode.ReasonModelNameInvalid:         "the model must be PROVIDER/MODEL: a lowercase provider, then a model name of letters, digits and . _ : @ + / - with single spaces inside it (no leading or trailing space, no other whitespace)",
 	opencode.ReasonCompatibilityUnsupported: "the model entry of the OpenCode 2.x configuration file has a compatibility setting this OpenCode release cannot apply (only 2.x does; 1.x carries maxTokensField max_tokens, streamUsage and reasoningField): use an OpenCode 2.x executable or remove the setting",
 	opencode.ReasonCredentialUnavailable:    "the API key file is missing, readable by others (needs mode 0600) or has no key for this provider",
-	"model_relay_unavailable":               "the relay ready file is missing or does not match the model",
 	"opencode_version_unsupported":          "the executable did not answer --version like an OpenCode release",
 	opencode.ReasonVersionTimeout:           "OpenCode did not answer --version within its startup limit",
 	opencode.ReasonAuthFailed:               "the provider rejected the API key",
@@ -226,9 +274,14 @@ var probeHints = map[string]string{
 	"model_rate_limited":                    "the provider's rate or usage limit was reached",
 	"model_timeout":                         "no answer within the per-call timeout (agent.model.timeout_seconds)",
 	"model_unavailable":                     "OpenCode or the provider failed (network, endpoint or provider error)",
-	"model_output_invalid":                  "the model answered, but not with the requested JSON",
+	"model_output_invalid":                  "the model answered, but not with the right sum",
+	opencode.ReasonAnswerEmpty:              "the model ended without an answer",
+	opencode.ReasonStepOutputCap:            "the model used its whole output limit before it answered",
+	opencode.ReasonStepTimeout:              "the model sent nothing for too long",
+	opencode.ReasonSessionUnsupported:       "the analysis holds conversations, which need an OpenCode 2.x executable (agent.model.opencode)",
+	opencode.ReasonToolsNotVerified:         "the stages a model does need tool calls: use an OpenAI or Anthropic key, or an OpenCode configuration file whose provider package was verified (docs/REVIEW.md#모델-설정)",
 	"model_output_incomplete":               "the answer was cut off",
-	"workspace_unreachable":                 "the answer did not prove it read the request's workspace file",
+	"workspace_unreachable":                 "no private directory could be made for the request",
 	"policy_blocked":                        "the model tried to use a tool",
 	opencode.ReasonInvalidShare:             "the login mode home needs an OpenCode 2.x executable (measured with 2.4.5 only), or the account's OpenCode configuration cannot be read as JSON to disable its MCP servers, or the shared directory is not usable",
 	opencode.ReasonExplorationUnavailable:   "OpenCode did not offer the platform's tools to the model",
@@ -290,15 +343,12 @@ func (r modelProbeResult) text() string {
 	}
 	fmt.Fprintf(&b, "model probe: provider %s, model %s, OpenCode %s\n", r.Provider, r.Model, version)
 	b.WriteString(r.loginNote())
-	if settings := roleSettingsText(r.Model, r.Effort, r.Roles, r.Explore, r.ReviewOptions, r.HighEffortKind); settings != "" {
-		fmt.Fprintf(&b, "model settings: %s\n", settings)
+	if r.Effort != "" {
+		fmt.Fprintf(&b, "model settings: effort %s\n", r.Effort)
 	}
 	if r.Verified {
 		b.WriteString("model probe: OK - the model answered the test request correctly\n")
-		if len(r.Recovered) > 0 {
-			fmt.Fprintf(&b, "model probe: note - the answer was read after recovery (%s); review calls read such answers the same way and record it\n", strings.Join(r.Recovered, ", "))
-		}
-		b.WriteString(r.exploreCheckText())
+		b.WriteString(r.toolCheckText())
 		return b.String()
 	}
 	hint := r.hint()
@@ -306,35 +356,36 @@ func (r modelProbeResult) text() string {
 		hint = "see docs/REVIEW.md#실패와-task-결과"
 	}
 	fmt.Fprintf(&b, "model probe: FAILED at %s: %s%s - %s\n", r.Stage, r.Reason, r.providerText(), hint)
-	b.WriteString("model probe: analysis still runs; model review is reported as not performed with this reason\n")
+	b.WriteString("model probe: an analysis still runs its tools; the stages a model does are reported as not done with this reason\n")
 	return b.String()
 }
 
-// exploreCheckText is what the operator is told about the tool round trip:
-// the roles named in the model settings keep their direct reading, and each
-// call's record shows what the model did (its tool calls, or none).
-func (r modelProbeResult) exploreCheckText() string {
-	c := r.ExploreCheck
+// toolCheckText is what the operator is told of the tool check ("" without
+// one).
+func (r modelProbeResult) toolCheckText() string {
+	c := r.ToolCheck
 	if c == nil {
 		return ""
-	}
-	roles := strings.Join(r.Explore, ", ")
-	switch c.Status {
-	case opencode.ProbeExplorationVerified:
-		return fmt.Sprintf("model probe: direct reading OK - the model called the platform's read tool (%d tool calls) and answered after it\n", c.ToolCalls)
-	case opencode.ProbeExplorationNoToolCall:
-		return "model probe: direct reading NOT CONFIRMED - the model answered without calling any platform tool, so the calls of " + roles +
-			" would read nothing: their records show 0 tool calls. Turn direct reading off for this model (agent.model.explore) or use a model that makes tool calls\n"
-	case opencode.ProbeExplorationNotChecked:
-		return "model probe: direct reading NOT CHECKED - the tool round trip did not finish (" + c.Reason + "); run codeye model probe again to check it\n"
-	case opencode.ProbeExplorationUnsupported:
-		return "model probe: direct reading NOT AVAILABLE - " + c.Rule + "; the calls of " + roles + " end " + opencode.ReasonSettingsInvalid + " and no review call falls back to reading without tools\n"
 	}
 	hint := probeHints[c.Reason]
 	if hint == "" {
 		hint = "see docs/REVIEW.md#실패와-task-결과"
 	}
-	return fmt.Sprintf("model probe: direct reading FAILED at the tool round trip: %s - %s. The calls of %s fail the same way (no fallback to reading without tools); the plain answer above still works with direct reading off (agent.model.explore)\n", c.Reason, hint, roles)
+	switch c.Status {
+	case toolCheckVerified:
+		return fmt.Sprintf("model probe: tools OK - the model read a file with the platform's tool (%d tool calls) and answered after it\n", c.ToolCalls)
+	case toolCheckNoCall:
+		return "model probe: tools NOT CONFIRMED - the model answered without calling the platform's tool; the stages a model does need tool calls, so use a model that makes them\n"
+	case toolCheckNotChecked:
+		return "model probe: tools NOT CHECKED - the check did not finish (" + c.Reason + "); run codeye model probe again to check it\n"
+	case toolCheckUnsupported:
+		rule := c.Rule
+		if rule == "" {
+			rule = hint
+		}
+		return "model probe: tools NOT AVAILABLE (" + c.Reason + ") - " + rule + "; the stages a model does are reported as not done with this reason\n"
+	}
+	return fmt.Sprintf("model probe: tools FAILED: %s - %s; the stages a model does fail the same way\n", c.Reason, hint)
 }
 
 // model probe is an explicit live request. doctor stays local and does not
@@ -343,7 +394,7 @@ func (r modelProbeResult) exploreCheckText() string {
 // start passes it to the agent).
 func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "probe" {
-		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH [--explore]] [--credential-file PATH | --relay-file PATH | --opencode-login store|home [--opencode-data-dir PATH]]")
+		fmt.Fprintln(stderr, "expected model probe [--config PATH] or model probe --executable PATH --model PROVIDER/MODEL [--opencode-config-file PATH] [--credential-file PATH | --opencode-login store|home [--opencode-data-dir PATH]]")
 		return 2
 	}
 	flags := flag.NewFlagSet("model probe", flag.ContinueOnError)
@@ -358,7 +409,6 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	var recordLayout instance.Layout
 	flags.StringVar(&cfg.Executable, "executable", "", "")
 	flags.StringVar(&cfg.Model, "model", "", "")
-	flags.StringVar(&cfg.RelayFile, "relay-file", "", "")
 	flags.StringVar(&cfg.CredentialFile, "credential-file", "", "")
 	flags.StringVar(&cfg.ConfigFile, "opencode-config-file", "", "")
 	flags.StringVar(&cfg.Login, "opencode-login", "", "")
@@ -366,17 +416,16 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	flags.DurationVar(&cfg.Timeout, "timeout", 0, "")
 	flags.StringVar(&configPath, "config", "", "")
 	flags.BoolVar(&asJSON, "json", false, "")
-	flags.BoolVar(&cfg.Explore, "explore", false, "")
 	flagsDefined(flags)
+	retired := defineRetired(flags, retiredProbeFlags)
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		fmt.Fprintln(stderr, "invalid model probe options")
 		return 2
 	}
-	if cfg.Explore && cfg.Executable == "" {
-		fmt.Fprintln(stderr, "--explore goes with --executable and --model; the service configuration's own direct reading is probed as it is set")
-		return 2
+	if line := retired.text(); line != "" {
+		fmt.Fprintln(stderr, "model probe:", line)
 	}
-	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.RelayFile != "" || cfg.CredentialFile != "" || cfg.ConfigFile != ""
+	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.CredentialFile != "" || cfg.ConfigFile != ""
 	switch {
 	case explicit && (cfg.Executable == "" || cfg.Model == "" || configPath != ""):
 		fmt.Fprintln(stderr, "model probe needs both --executable and --model (or neither, to probe the service configuration)")
@@ -387,11 +436,6 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 			return 2
 		}
 		m, err := instance.ResolveModel(pcfg, layout, instanceModelEnv())
-		var settingsErr *opencode.SettingsError
-		if errors.As(err, &settingsErr) {
-			fmt.Fprintf(stderr, "model role settings invalid (%s): agent.model.%s\n", opencode.ReasonSettingsInvalid, settingsErr)
-			return 1
-		}
 		if err != nil {
 			fmt.Fprintln(stderr, "model not configured:", err)
 			return 1
@@ -420,8 +464,8 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		cfg.Timeout = opencode.DefaultTimeout
 	}
 	if explicit {
-		if !executor.ValidLogin(cfg.Login) || (cfg.DataDir != "" && cfg.Login != executor.LoginStore) || (cfg.Shared() && (cfg.RelayFile != "" || cfg.CredentialFile != "")) {
-			fmt.Fprintln(stderr, "--opencode-login must be managed, store or home; --opencode-data-dir goes with store; a shared login is no alternative to --relay-file or --credential-file")
+		if !executor.ValidLogin(cfg.Login) || (cfg.DataDir != "" && cfg.Login != executor.LoginStore) || (cfg.Shared() && cfg.CredentialFile != "") {
+			fmt.Fprintln(stderr, "--opencode-login must be managed, store or home; --opencode-data-dir goes with store; a shared login does not go with --credential-file")
 			return 2
 		}
 		switch cfg.Login {
@@ -434,25 +478,15 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		}
 	}
 	if explicit && cfg.ConfigFile != "" {
-		if cfg.RelayFile != "" || !filepath.IsAbs(cfg.ConfigFile) {
-			fmt.Fprintln(stderr, "--opencode-config-file must be an absolute path and cannot be used with --relay-file")
+		if !filepath.IsAbs(cfg.ConfigFile) {
+			fmt.Fprintln(stderr, "--opencode-config-file must be an absolute path")
 			return 2
 		}
 		cfg.NativeHome = instanceModelEnv().Home
 	}
-	if explicit && cfg.Explore {
-		// The settings are judged as the service judges them, so a model
-		// that cannot read directly is named here and not as an unusable
-		// model.
-		var settingsErr *opencode.SettingsError
-		if err := cfg.ValidSettings(); errors.As(err, &settingsErr) {
-			fmt.Fprintf(stderr, "model role settings invalid (%s): agent.model.%s\n", opencode.ReasonSettingsInvalid, settingsErr)
-			return 1
-		}
-	}
 	r := probeModel(ctx, cfg)
 	if recordModel != nil && r.Reason != "cancelled" {
-		if err := instance.RecordModelProbeWith(recordLayout, recordModel.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked(), r.provider()); err != nil {
+		if err := instance.RecordModelProbeWith(recordLayout, recordModel.ProbeFingerprint(), r.Verified, r.Reason, r.toolsChecked(), r.provider()); err != nil {
 			fmt.Fprintln(stderr, "model: cannot record the probe result:", err)
 		}
 	}
@@ -467,70 +501,6 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		return 1
 	}
 	return 0
-}
-
-// roleSettingsText is the effort and role settings in one line, "" without
-// any (docs/REVIEW.md#역할별-모델-설정).
-// highKind is whether the provider kind gives Claude models the default
-// output cap at effort xhigh or max (opencode.Config.HighEffortKind).
-func roleSettingsText(model, effort string, roles map[string]opencode.RoleSetting, exploring, options []string, highKind bool) string {
-	var parts []string
-	if effort != "" {
-		parts = append(parts, "effort "+effort)
-		switch {
-		case opencode.HighEffort(effort) && highKind && opencode.ClaudeModel(model):
-			parts[len(parts)-1] += fmt.Sprintf(" (a role without output_tokens: output %d tokens, timeout scaled with it)", opencode.HighEffortOutputTokens)
-		case opencode.HighEffort(effort) && opencode.ClaudeModel(model):
-			parts[len(parts)-1] += fmt.Sprintf(" (set output_tokens: %d is recommended for it, and this provider gets no default)", opencode.HighEffortOutputTokens)
-		}
-	}
-	if len(exploring) > 0 {
-		parts = append(parts, "exploration "+strings.Join(exploring, ", "))
-	}
-	if len(options) > 0 {
-		parts = append(parts, "review options "+strings.Join(options, ", "))
-	}
-	names := make([]string, 0, len(roles))
-	for role := range roles {
-		names = append(names, role)
-	}
-	sort.Strings(names)
-	for _, role := range names {
-		r := roles[role]
-		var fields []string
-		if r.Model != "" {
-			fields = append(fields, "model "+opencode.RoleModel(model, r.Model))
-		}
-		if r.Effort != "" {
-			fields = append(fields, "effort "+r.Effort)
-		}
-		roleEffort := effort
-		if r.Effort != "" {
-			roleEffort = r.Effort
-		}
-		roleModel := model
-		if r.Model != "" {
-			roleModel = opencode.RoleModel(model, r.Model)
-		}
-		high := opencode.HighEffort(roleEffort) && opencode.ClaudeModel(roleModel)
-		switch {
-		case r.OutputTokens > 0 && high && r.OutputTokens < opencode.HighEffortOutputTokens:
-			fields = append(fields, fmt.Sprintf("output %d tokens (below the %d recommended for effort %s: calls may stop at the cap)", r.OutputTokens, opencode.HighEffortOutputTokens, roleEffort))
-		case r.OutputTokens > 0:
-			fields = append(fields, fmt.Sprintf("output %d tokens", r.OutputTokens))
-		case high && r.Effort != "" && highKind:
-			fields = append(fields, fmt.Sprintf("output %d tokens (default for effort %s)", opencode.HighEffortOutputTokens, roleEffort))
-		case high && r.Effort != "":
-			fields = append(fields, fmt.Sprintf("no output_tokens (%d is recommended for effort %s, and this provider gets no default)", opencode.HighEffortOutputTokens, roleEffort))
-		}
-		if r.TimeoutSeconds > 0 {
-			fields = append(fields, fmt.Sprintf("timeout %ds", r.TimeoutSeconds))
-		}
-		if len(fields) > 0 {
-			parts = append(parts, role+": "+strings.Join(fields, ", "))
-		}
-	}
-	return strings.Join(parts, "; ")
 }
 
 func configArgs(path string) []string {

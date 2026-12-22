@@ -882,6 +882,16 @@
             }
           }
         },
+        "retired_settings": {
+          "description": "Configuration settings that no longer do anything (agent.model.roles, ...). They are read and ignored; absent without any.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^agent\\.model\\.[a-z_]+$"
+          }
+        },
         "tls": {
           "description": "End date of the certificate file the service serves with (tls_cert); for a chain file, of the certificate that expires first. Absent without a certificate file. The service loads the file at start, so a renewed file needs a restart.",
           "type": "object",
@@ -1010,8 +1020,7 @@
                     "config",
                     "state_secret",
                     "opencode_auth",
-                    "opencode_config",
-                    "relay"
+                    "opencode_config"
                   ]
                 },
                 "reason": {
@@ -1461,7 +1470,6 @@
                   "user_go_env",
                   "user_npm_config",
                   "model_key_file",
-                  "relay_file",
                   "builtin_default",
                   "none"
                 ]

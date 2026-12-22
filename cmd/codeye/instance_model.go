@@ -2,20 +2,16 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -28,15 +24,11 @@ var instanceModelEnv = instance.SystemModelEnv
 // resolved from agent.model and the credential files
 // (instance.ResolveModel). Which projects' source the model may read is each
 // project's choice (--project-analysis-policy). Without a usable model it
-// returns no flags; review tasks are then unsupported (model_not_configured)
-// and static analysis runs as usual.
+// returns no flags; the stages a model does are then not done
+// (model_not_configured) and the tools run as usual.
 func modelAgentArgs(cfg *instance.Config, layout instance.Layout) []string {
 	if path := cfg.FilePath(); path != "" {
-		args := []string{"--model-instance-config", path}
-		if m := cfg.Agent.Model; m != nil {
-			args = append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
-		}
-		return args
+		return []string{"--model-instance-config", path}
 	}
 	m, err := instance.ResolveModel(cfg, layout, instanceModelEnv())
 	if err != nil || m == nil {
@@ -51,10 +43,7 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.ConfigFile != "" {
 		args = append(args, "--model-config-file", m.ConfigFile)
 	}
-	switch {
-	case m.RelayFile != "":
-		args = append(args, "--model-relay-file", m.RelayFile)
-	case m.CredentialFile != "":
+	if m.CredentialFile != "" {
 		args = append(args, "--model-credential-file", m.CredentialFile)
 	}
 	if m.Timeout != opencode.DefaultTimeout {
@@ -62,15 +51,6 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	}
 	if m.Effort != "" {
 		args = append(args, "--model-effort", m.Effort)
-	}
-	if len(m.Roles) > 0 {
-		// One argv element of JSON; the values were validated with the
-		// configuration and carry no credential.
-		roles, _ := json.Marshal(m.Roles)
-		args = append(args, "--model-roles", string(roles))
-	}
-	if m.Explore {
-		args = append(args, "--model-explore")
 	}
 	if m.OpenCodeCopy.Unused {
 		args = append(args, "--opencode-copy-unused")
@@ -80,38 +60,6 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 		if m.DataDir != "" {
 			args = append(args, "--opencode-data-dir", m.DataDir)
 		}
-	}
-	if m.ExploreBudget != (explore.Budget{}) {
-		budget, _ := json.Marshal(m.ExploreBudget)
-		args = append(args, "--model-explore-budget", string(budget))
-	}
-	for _, name := range m.Review.Names() {
-		args = append(args, "--model-"+strings.ReplaceAll(name, "_", "-"))
-	}
-	if m.ReviewPath != "" {
-		args = append(args, "--model-review-path", m.ReviewPath)
-	}
-	if m.RecheckStaticOff {
-		args = append(args, "--model-recheck-static-off")
-	}
-	return append(args, budgetArgs(m.ReviewMaxCalls, m.ReviewParallel, m.ReviewRequestBytes, m.ReviewOutputTokens)...)
-}
-
-// budgetArgs are the agent's review budget flags of the configured values
-// (0: the agent's default).
-func budgetArgs(maxCalls, parallel, requestBytes, outputTokens int) []string {
-	var args []string
-	if maxCalls != 0 {
-		args = append(args, "--review-max-calls", strconv.Itoa(maxCalls))
-	}
-	if parallel != 0 {
-		args = append(args, "--review-parallel", strconv.Itoa(parallel))
-	}
-	if requestBytes != 0 {
-		args = append(args, "--review-request-bytes", strconv.Itoa(requestBytes))
-	}
-	if outputTokens != 0 {
-		args = append(args, "--review-output-tokens", strconv.Itoa(outputTokens))
 	}
 	return args
 }
@@ -204,7 +152,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	defer c.readVersion()
 	c.protected = nil
 	if c.settings == nil {
-		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile, c.static.RelayFile)
+		c.protected = append(c.protected, c.static.ConfigFile, c.static.CredentialFile)
 		c.protected = append(c.protected, sharedLoginPaths(c.static.Login, c.static.DataDir, c.static.AccountHome, c.static.DataDir, "")...)
 		c.caller = c.static
 		if c.static.ConfigFile != "" {
@@ -241,7 +189,7 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	env := instance.ModelEnv{Home: c.settings.Home, Executable: c.settings.Executable,
 		ConfigFile: c.settings.OpenCodeConfig, AuthFile: c.settings.OpenCodeAuth, DataHome: c.settings.OpenCodeDataHome}
 	if m := cfg.Agent.Model; m != nil {
-		c.protected = append(c.protected, m.ConfigFile, m.CredentialFile, m.RelayFile)
+		c.protected = append(c.protected, m.ConfigFile, m.CredentialFile)
 	}
 	model, err := instance.ResolveModel(cfg, instance.Layout{Root: c.settings.StateDir}, env)
 	if err == nil && model != nil {
@@ -254,8 +202,8 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	} else if m := cfg.Agent.Model; m != nil {
 		// A file with registered models and no default is a model not
 		// chosen yet, as on the setup page; so is a model entry that only
-		// holds budgets.
-		set := m.Name != "" || m.ConfigFile != "" || m.CredentialFile != "" || m.RelayFile != "" || m.OpenCodeLogin != ""
+		// holds an effort or a time limit.
+		set := m.Name != "" || m.ConfigFile != "" || m.CredentialFile != "" || m.OnlyRelay() || m.OpenCodeLogin != ""
 		c.unusable = err != nil && set && !errors.Is(err, opencode.ErrNativeModelUnset)
 		c.pinNative(m.ConfigFile, m.Name, env.Home)
 	} else {
@@ -350,17 +298,6 @@ func (c *instanceModelCaller) pinNative(path, model, home string) {
 	c.nativeRefs = paths
 	c.protected = append(c.protected, paths...)
 	c.caller.NativeConfigDigest = digest
-	// A role model of the same file reads its own private files (headers
-	// from files); they are protected like the model's own.
-	for _, r := range c.caller.Roles {
-		if r.Model == "" {
-			continue
-		}
-		if roleDigest, rolePaths := opencode.PinNativeConfig(path, opencode.RoleModel(model, r.Model), home); roleDigest == digest {
-			c.nativeRefs = append(c.nativeRefs, rolePaths...)
-			c.protected = append(c.protected, rolePaths...)
-		}
-	}
 }
 
 // setupInstanceModel is the model step of `codeye up`: it writes
@@ -368,8 +305,8 @@ func (c *instanceModelCaller) pinNative(path, model, home string) {
 // OPENCODE_API_KEY when one is set, resolves the model like `codeye start`
 // and, unless noProbe, probes it once when the model configuration differs
 // from the last probe. It prints what it did to out and never prints the
-// key. A failed probe is reported and does not stop `up`: static analysis
-// runs, and the report says why model review was not performed.
+// key. A failed probe is reported and does not stop `up`: the tools
+// run, and the report says why a stage a model does was not done.
 func setupInstanceModel(ctx context.Context, cfg *instance.Config, layout instance.Layout, noProbe bool, out io.Writer) *instance.ResolvedModel {
 	return setupInstanceModelBound(ctx, cfg, layout, noProbe, 0, out)
 }
@@ -393,13 +330,9 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		fmt.Fprintf(out, "model: stored the %s API key from %s in %s (mode 0600)\n", setup.Provider, setup.EnvVar, layout.ModelSecret())
 	}
 	m, err := instance.ResolveModel(cfg, layout, instanceModelEnv())
-	var settingsErr *opencode.SettingsError
 	switch {
-	case errors.As(err, &settingsErr):
-		fmt.Fprintf(out, "model: role settings invalid (%s) - agent.model.%s - model review is skipped, static analysis runs\n", opencode.ReasonSettingsInvalid, settingsErr)
-		return nil
 	case err != nil:
-		fmt.Fprintln(out, "model: not configured -", err, "- model review is skipped, static analysis runs")
+		fmt.Fprintln(out, "model: not configured -", err, "- the stages a model does are not done, the tools run")
 		return nil
 	case m == nil && cfg.Offline:
 		fmt.Fprintf(out, "model: none (offline mode: use an internal endpoint in Admin → OpenCode connection or in base_url in %s) - applies to the next analysis\n", layout.ModelSecret())
@@ -412,8 +345,8 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return nil
 	}
 	fmt.Fprintf(out, "model: %s (key: %s)\n", m.ID, modelSourceText(m, layout))
-	if settings := roleSettingsText(m.ID, m.Effort, m.Roles, exploringRoles(m.Caller()), m.Review.Names(), m.Caller().HighEffortKind()); settings != "" {
-		fmt.Fprintln(out, "model settings:", settings)
+	if m.Effort != "" {
+		fmt.Fprintln(out, "model settings: effort", m.Effort)
 	}
 	if m.Notice != "" {
 		fmt.Fprintln(out, "model:", m.Notice)
@@ -423,8 +356,8 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 	}
 	probeCtx := ctx
 	what := "one check request"
-	if m.Caller().ProbesExploration() {
-		what += " and one tool round trip (direct reading)"
+	if m.Caller().ProbesTools() {
+		what += " and one that uses a tool"
 	}
 	if bound > 0 {
 		var stop context.CancelFunc
@@ -440,7 +373,7 @@ func setupInstanceModelBound(ctx context.Context, cfg *instance.Config, layout i
 		return m
 	}
 	fmt.Fprint(out, r.text())
-	if err := instance.RecordModelProbeWith(layout, m.ProbeFingerprint(), r.Verified, r.Reason, r.exploreChecked(), r.provider()); err != nil {
+	if err := instance.RecordModelProbeWith(layout, m.ProbeFingerprint(), r.Verified, r.Reason, r.toolsChecked(), r.provider()); err != nil {
 		fmt.Fprintln(out, "model: cannot record the probe result (the next codeye up probes again):", err)
 	}
 	return m
@@ -479,8 +412,6 @@ func modelSourceText(m *instance.ResolvedModel, layout instance.Layout) string {
 		return "OpenCode settings in " + m.ConfigFile
 	case instance.ModelSourceOpenCodeLogin:
 		return "the OpenCode login of the service account (" + m.Login + ")"
-	case instance.ModelSourceRelay:
-		return "relay " + m.RelayFile
 	}
 	return "none"
 }
