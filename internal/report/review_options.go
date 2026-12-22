@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
-	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
 )
 
 // The review's comparison options (docs/REPORT.md#조사-분리와-보충-후보): the
@@ -70,110 +69,7 @@ type SupplementCounts struct {
 }
 
 // supplementFiles are the supplementary instructions the report counts.
-var supplementFiles = []string{reviewpack.ContractComparisonFile, reviewpack.DiagnosticCauseFile, reviewpack.LeadsConditionsFile, reviewpack.SnapshotAnswersFile}
-
-// reviewOptionCounts counts the options from the run's decoded review
-// records; nil when no record names an option.
-func reviewOptionCounts(states map[string]*taskState) *ReviewOptionCounts {
-	var recs []*record.Record
-	for _, k := range slices.Sorted(maps.Keys(states)) {
-		st := states[k]
-		if st == nil || st.reviewResult == nil || st.reviewResult.Record == nil || st.lineageRejected {
-			continue
-		}
-		recs = append(recs, st.reviewResult.Record)
-	}
-	var names []string
-	for _, r := range recs {
-		for _, o := range r.ReviewOptions {
-			if !slices.Contains(names, o) {
-				names = append(names, o)
-			}
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	slices.Sort(names)
-	out := &ReviewOptionCounts{Options: names}
-	on := func(o string) bool { return slices.Contains(names, o) }
-	passes := map[string]*PassCounts{}
-	for _, p := range record.InvestigationPurposes {
-		if (p == record.ContractComparisonsPurpose && on(record.OptionInvestigationSplit)) || (p == record.DefectPerspectivesPurpose && on(record.OptionInvestigationPerspectives)) {
-			passes[p] = &PassCounts{Purpose: p, NotSent: map[string]int{}}
-		}
-	}
-	var m *MapCounts
-	if on(record.OptionRepositoryMap) {
-		m = &MapCounts{States: map[string]int{}}
-	}
-	var sup *SupplementCounts
-	if on(record.OptionReviewSupplements) {
-		sup = &SupplementCounts{Calls: map[string]int{}}
-	}
-	for _, r := range recs {
-		out.ComparisonsOutOfPlace += r.OutOfPlaceComparisons
-		for _, p := range r.Passes {
-			c := passes[p.Purpose]
-			if c == nil {
-				continue
-			}
-			c.Calls += p.Calls
-			if p.Calls > 0 {
-				c.Sent++
-			}
-			switch p.State {
-			case record.PassAccepted:
-				c.Accepted++
-			case record.PassRejected:
-				c.Rejected++
-			case record.PassFailed:
-				c.Failed++
-			case record.PassNotSent:
-				c.NotSent[p.Reason]++
-			}
-			c.Returned += p.Returned
-			c.Duplicates += p.Duplicates
-			c.Kept += p.Kept
-		}
-		if x := r.RepositoryMap; x != nil && m != nil {
-			m.Requests++
-			m.States[x.State]++
-			m.Files += x.Files
-			m.Symbols += x.Symbols
-			m.Relations += x.Relations
-			m.Bytes += x.Bytes
-			m.Hidden += x.Hidden
-			m.Trimmed.Symbols += x.Trimmed.Symbols
-			m.Trimmed.Relations += x.Trimmed.Relations
-			m.Trimmed.Files += x.Trimmed.Files
-			if x.Bounded {
-				m.Bounded++
-			}
-		}
-		if sup != nil {
-			for _, c := range r.Calls {
-				for _, f := range c.PackFiles {
-					if slices.Contains(supplementFiles, f) {
-						sup.Calls[f]++
-					}
-				}
-			}
-			if r.SupplementTrimmed > 0 {
-				sup.TrimmedRequests++
-				sup.TrimmedExcerpts += r.SupplementTrimmed
-			}
-			sup.ContractRepairs += r.SupplementRepairItems
-		}
-	}
-	for _, p := range record.InvestigationPurposes {
-		if c := passes[p]; c != nil {
-			out.Passes = append(out.Passes, *c)
-		}
-	}
-	out.RepositoryMap, out.Supplements = m, sup
-	return out
-}
+var supplementFiles = []string{"contract-comparison.md", "diagnostic-cause.md", "leads-conditions.md", "snapshot-answers.md"}
 
 // validateReviewOptions checks the option fields of a report: the options
 // are known and sorted, listed in coverage.ai_review and the code review

@@ -11,7 +11,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -50,16 +49,6 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 		switch code, detail := splitCode(l); code {
 		case LimResultManifestMissing, LimResultManifestRejected:
 			add(SectionReport, code, nil, detail)
-		case record.LimDocumentScopeItemsOmitted, record.LimContractComparisonOmitted, record.LimDocumentItemsOmitted:
-			// A contract whose comparison was left out stays unchecked
-			// (status unknown) in the documents section.
-			add(SectionDocuments, code, nil, detail)
-		case record.LimEnvironmentNotesOmitted:
-			add(SectionEnvironment, code, nil, detail)
-		case record.LimCandidateOmitted, record.LimInterpretItemsOmitted:
-			// Model output items left out after the format repair
-			// (docs/REVIEW.md#출력-오류-분류).
-			add(SectionCodeReview, code, nil, detail)
 		}
 	}
 	switch r.Coverage.TestStatus {
@@ -100,18 +89,15 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 			}
 		}
 		for _, l := range d.Limitations {
-			// A limitation the list already shows per document, or one the
-			// performed documents role answered (discovery itself never
-			// compares guidance), is no further gap.
-			if (l == "document_budget_exceeded" && budget) || (l == "semantic_conflicts_not_assessed" && d.Model.State == ModelPerformed) {
+			// A limitation the list already shows per document is no further
+			// gap.
+			if l == "document_budget_exceeded" && budget {
 				continue
 			}
 			add(SectionDocuments, "discovery_limitation", nil, strPtr(l))
 		}
-		if d.Model.State != ModelPerformed {
-			for _, o := range d.Overlaps {
-				add(SectionDocuments, "overlap_not_assessed", strPtr(o.Path), nil)
-			}
+		for _, o := range d.Overlaps {
+			add(SectionDocuments, "overlap_not_assessed", strPtr(o.Path), nil)
 		}
 		modelGap(SectionDocuments, d.Model)
 	}
@@ -196,37 +182,10 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 				}
 			}
 		}
-		switch s.ModelInput {
-		case ScreenNotScreened, ScreenFailed:
-			add(SectionSecrets, "model_input_"+s.ModelInput, nil, nil)
-		}
 	}
 	if cr := r.CodeReview; cr != nil {
-		if len(cr.Roles) == 0 && cr.Sessions == nil {
+		if len(cr.Roles) == 0 {
 			add(SectionCodeReview, "review_tasks_not_planned", nil, nil)
-		}
-		// The direct path has no role tasks: each review that did not end
-		// with a result is a gap, as a role task is; one skipped for a
-		// reason that keeps the stage (nothing to do) is not.
-		for _, x := range cr.SessionList {
-			subject := strPtr(TaskSessionKey(x.Key))
-			var detail *string
-			if x.Reason != "" {
-				detail = strPtr(x.Reason)
-			}
-			switch x.Outcome {
-			case record.SessionFailed:
-				add(SectionCodeReview, "session_failed", subject, detail)
-			case record.SessionCancelled:
-				add(SectionCodeReview, "session_cancelled", subject, detail)
-			case record.SessionRecoveryRequired:
-				add(SectionCodeReview, "session_recovery_required", subject, detail)
-			case SessionNotRun:
-				if detail != nil && domain.SkipKeepsStage(*detail) {
-					continue
-				}
-				add(SectionCodeReview, "session_not_run", subject, detail)
-			}
 		}
 		for _, t := range cr.Roles {
 			if t.Result == "accepted" || (t.Reason != nil && domain.SkipKeepsStage(*t.Reason)) {
@@ -234,11 +193,8 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 			}
 			add(SectionCodeReview, "role_"+t.Result, strPtr(t.Key), t.Reason)
 		}
-		if len(cr.Roles) > 0 && cr.ExposedFiles == nil {
+		if len(cr.Roles) > 0 {
 			add(SectionCodeReview, "exposure_unknown", nil, nil)
-		}
-		if cr.Ledger != nil {
-			ledgerGaps(cr.Ledger, add)
 		}
 	}
 	if r.staged() {

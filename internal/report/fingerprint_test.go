@@ -39,62 +39,6 @@ func TestToolFingerprintIgnoresPositions(t *testing.T) {
 	}
 }
 
-// TC-09: the identity of a model candidate comes from the evidence the
-// platform fixed, not from the model's wording or citation order.
-func TestModelFingerprintStableAcrossTitles(t *testing.T) {
-	compose := func(edit func(states map[string]*taskState)) Finding {
-		states, base := exampleStages(t)
-		if edit != nil {
-			edit(states)
-		}
-		r, _, lim := compose(states, base)
-		if len(r.Findings) != 2 || len(lim) != 0 {
-			t.Fatalf("findings=%d limitations %v", len(r.Findings), lim)
-		}
-		if err := validateFinding(r.Findings[0], "snap", nil, nil); err != nil {
-			t.Fatal(err)
-		}
-		return r.Findings[0]
-	}
-	first := compose(nil)
-	b := first.FingerprintBasis
-	if b == nil || b.Producer != ProducerModel || b.Rule != CauseCandidate+":"+first.Category || first.Validation == "unreviewed" || len(b.Paths) == 0 || !ValidFingerprint(first.Fingerprint) {
-		t.Fatalf("model basis %+v (%s)", b, first.Validation)
-	}
-	reworded := compose(func(states map[string]*taskState) {
-		for _, key := range []string{"review.investigate", "review.verify"} {
-			c := &states[key].reviewResult.Record.Candidates[0]
-			c.Title, c.Condition, c.Impact, c.Improvement = "다르게 쓴 제목: "+c.Title, "다른 조건", "다른 영향", "다른 개선"
-			slices.Reverse(c.Evidence)
-		}
-	})
-	if reworded.Title == first.Title || reworded.Fingerprint != first.Fingerprint {
-		t.Fatalf("reworded candidate changed identity: %q vs %q", reworded.Fingerprint, first.Fingerprint)
-	}
-	// The verifier's category is not part of the identity either.
-	if reworded.Category != first.Category {
-		t.Fatal("fixture changed category")
-	}
-	// The cause class separates candidates: an unverified candidate and one
-	// the verifier classified differently are other identities, so a
-	// disposition on one never carries to the other.
-	unverified := compose(func(states map[string]*taskState) { states["review.verify"].facts.Status = "failed" })
-	if unverified.Validation != "unreviewed" || unverified.FingerprintBasis.Rule != CauseCandidate+":unclassified" || unverified.Fingerprint == first.Fingerprint {
-		t.Fatalf("unverified candidate shares the verified identity (%s)", unverified.Validation)
-	}
-	recategorized := compose(func(states map[string]*taskState) {
-		v := &states["review.verify"].reviewResult.Record.Verifications[0]
-		if v.Category == "security" {
-			v.Category = "concurrency"
-		} else {
-			v.Category = "security"
-		}
-	})
-	if recategorized.Fingerprint == first.Fingerprint {
-		t.Fatal("verifier cause class is not part of the identity")
-	}
-}
-
 // Security review: a disposition never hides an ambiguous or weak match.
 func TestDispositionNeverCarriesToAmbiguousOrWeakMatch(t *testing.T) {
 	strong := &FingerprintBasis{Producer: ProducerTool, Analyzer: "go.vet", Rule: "printf", Paths: []string{"a.go"}}

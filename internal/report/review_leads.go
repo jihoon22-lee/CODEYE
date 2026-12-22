@@ -52,37 +52,6 @@ type LeadFollowups struct {
 	Dispositions map[string]int `json:"dispositions"`
 }
 
-// LeadsReviewDecoder reads a record of schema 0.9: an investigation that
-// names leads (the whole-run investigate task or a slice's) or a follow-up
-// attached to its own optional task.
-type LeadsReviewDecoder struct{}
-
-func (LeadsReviewDecoder) Key() DecoderKey {
-	return DecoderKey{MediaType: record.MediaType, SchemaVersion: record.SchemaVersionLeads}
-}
-
-func (LeadsReviewDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	if art.Role != "other" {
-		return Contribution{}, invalidf("lead record attached to unexpected role")
-	}
-	stage, slice := "", ""
-	if s, ok := record.LeadsTask(ctx.Task.Key); ok && !ctx.Task.Required {
-		stage, slice = record.StageLeads, s
-	} else if st, key, ok := record.SliceTask(ctx.Task.Key); ok && st == record.StageInvestigate {
-		stage, slice = st, key
-	} else if ctx.Task.Key == "review."+record.StageInvestigate {
-		stage = record.StageInvestigate
-	} else {
-		return Contribution{}, invalidf("lead record attached to unexpected task")
-	}
-	r, err := record.Decode(body, record.Expect{Snapshot: ctx.Snapshot.ManifestDigest,
-		RunID: ctx.RunID, AttemptID: ctx.AttemptID, Stage: stage, Slice: slice, Lookup: ctx.Source.Lookup, ShippedSource: ctx.Source.shippedSource()})
-	if err != nil {
-		return Contribution{}, err
-	}
-	return Contribution{Review: &ReviewResult{Accepted: r.Accepted(), Record: &r}, Limitations: r.PublicLimitations()}, nil
-}
-
 // isLeadsTask reports a follow-up task key (review.leads, review.leads.sNNN).
 func isLeadsTask(key string) bool {
 	_, ok := record.LeadsTask(key)
@@ -96,29 +65,6 @@ func isLeadsSlotTask(key string) bool {
 	return ok && slot != ""
 }
 
-// investigationOf is the investigate task key of a follow-up task.
-func investigationOf(leadsKey string) string {
-	slot, _ := record.LeadsTask(leadsKey)
-	if slot == "" {
-		return "review." + record.StageInvestigate
-	}
-	return "review." + record.StageInvestigate + "." + slot
-}
-
-// leadsLineage checks an accepted follow-up record against the investigate
-// record it names: that record is accepted and the follow-up matches it
-// (record.LeadFollowupMatches).
-func leadsLineage(rec *record.Record, key string, states map[string]*taskState) bool {
-	inv := investigationOf(key)
-	st := states[inv]
-	if !reviewAccepted(st) || !slices.ContainsFunc(rec.Upstream, func(u record.Upstream) bool {
-		return u.Source == inv && u.State == record.UpstreamAccepted
-	}) {
-		return false
-	}
-	return record.LeadFollowupMatches(*rec, *st.reviewResult.Record)
-}
-
 // LeadRefinement is the lineage of a finding whose candidate a lead
 // follow-up refined: the follow-up task, the investigation's candidate it
 // replaced, the lead whose resolved code the refinement rests on and that
@@ -129,110 +75,6 @@ type LeadRefinement struct {
 	CandidateID   string `json:"candidate_id"`
 	Lead          string `json:"lead"`
 	OriginalTitle string `json:"original_title"`
-}
-
-// leadRefinements maps each refined final candidate of an accepted
-// follow-up record (nil: none) to its lineage.
-func leadRefinements(fu *record.Record, task string) map[string]LeadRefinement {
-	if fu == nil || fu.LeadFollowup == nil {
-		return nil
-	}
-	out := map[string]LeadRefinement{}
-	for _, d := range fu.LeadFollowup.Dispositions {
-		if d.Disposition == record.DispositionRefined && d.Original != nil {
-			out[d.FinalID] = LeadRefinement{TaskKey: task, CandidateID: d.CandidateID, Lead: d.Lead, OriginalTitle: d.Original.Title}
-		}
-	}
-	return out
-}
-
-// leadsFor is the accepted follow-up record of an investigation (slot "" for
-// the whole run), nil without one.
-func leadsFor(states map[string]*taskState, slot string) *record.Record {
-	if st := states[record.LeadsTaskKey(slot)]; reviewAccepted(st) && st.reviewResult.Record.LeadFollowup != nil {
-		return st.reviewResult.Record
-	}
-	return nil
-}
-
-// leadsKey is the task key of the follow-up of a verify record's
-// investigation.
-func leadsKeyOf(rec *record.Record) string {
-	if rec.Slice == nil {
-		return record.TaskLeads
-	}
-	return record.LeadsTaskKey(rec.Slice.Key)
-}
-
-// leadFollowups counts the run's leads and follow-ups; nil when the plan
-// held no follow-up task.
-func (c sectionContext) leadFollowups() *LeadFollowups {
-	l := &LeadFollowups{LeadsUnresolved: map[string]int{}, TasksNotRun: map[string]int{}, Dispositions: map[string]int{}}
-	calls := leadCallsByTask(c.r.Coverage.ReviewCalls)
-	lines := map[string]map[int]bool{}
-	for k, st := range c.states {
-		if st == nil {
-			continue
-		}
-		if isLeadsTask(k) {
-			l.TasksPlanned++
-			if calls[k] > 0 {
-				l.TasksRun++
-			} else {
-				l.TasksNotRun[notRunReason(st.facts)]++
-			}
-			if reviewAccepted(st) && st.reviewResult.Record.LeadFollowup != nil {
-				l.TasksAccepted++
-				rec := st.reviewResult.Record
-				f := rec.LeadFollowup
-				l.NewExcerpts += len(f.New)
-				if inv := c.states[investigationOf(k)]; reviewAccepted(inv) {
-					for file, set := range record.LeadNewLineSet(f.New, excerptCatalog(rec.Evidence), inv.reviewResult.Record.Evidence) {
-						if lines[file] == nil {
-							lines[file] = map[int]bool{}
-						}
-						for n := range set {
-							lines[file][n] = true
-						}
-					}
-				}
-				for _, d := range f.Dispositions {
-					l.Dispositions[d.Disposition]++
-				}
-			}
-			continue
-		}
-		if stage, _, ok := record.SliceTask(k); (ok && stage == record.StageInvestigate) || k == "review."+record.StageInvestigate {
-			if !reviewAccepted(st) {
-				continue
-			}
-			for _, x := range st.reviewResult.Record.Leads {
-				l.LeadsAsked++
-				if x.Resolved() {
-					l.LeadsResolved++
-				} else {
-					l.LeadsUnresolved[x.Reason]++
-				}
-			}
-		}
-	}
-	if l.TasksPlanned == 0 {
-		return nil
-	}
-	for _, n := range calls {
-		l.Calls += n
-	}
-	l.NewLines = record.LineCount(lines)
-	return l
-}
-
-// excerptCatalog indexes evidence by ID.
-func excerptCatalog(list []record.Excerpt) map[string]record.Excerpt {
-	out := make(map[string]record.Excerpt, len(list))
-	for _, e := range list {
-		out[e.ID] = e
-	}
-	return out
 }
 
 // leadCallsByTask counts the follow-up calls of each follow-up task.
@@ -324,7 +166,7 @@ func validateLeadFollowups(r Report) error {
 		l = r.CodeReview.LeadFollowups
 	}
 	switch {
-	case l == nil && (planned == 0 || !builderAtLeast(r.Builder.Version, LeadsSince) || r.CodeReview == nil):
+	case l == nil && (planned == 0 || !builderAtLeast(r.Builder.Version, LeadsSince) || builderAtLeast(r.Builder.Version, AnalysisSince) || r.CodeReview == nil):
 		return nil
 	case l == nil:
 		return invalidf("builder %s report with follow-up tasks but no lead_followups", r.Builder.Version)

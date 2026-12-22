@@ -29,7 +29,9 @@ func TestLeadFollowupsValidation(t *testing.T) {
 		"withdrawal is no disposition": func(r *Report) { lf(r).Dispositions["withdrawn"] = 1 },
 		"new lines without a record":   func(r *Report) { lf(r).NewExcerpts, lf(r).NewLines = 1, 4 },
 		"new lines without excerpts":   func(r *Report) { lf(r).NewLines = 3 },
-		"object missing":               func(r *Report) { r.CodeReview.LeadFollowups = nil },
+		// From AnalysisSince a builder leaves the review's records unread and
+		// writes no counters.
+		"object missing": func(r *Report) { atBuilder(r, "42"); r.CodeReview.LeadFollowups = nil },
 		"object without follow-up tasks": func(r *Report) {
 			r.Tasks = slices.DeleteFunc(r.Tasks, func(t Task) bool { return isLeadsTask(t.Key) })
 		},

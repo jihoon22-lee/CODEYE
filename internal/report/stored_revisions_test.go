@@ -445,9 +445,6 @@ func changedRules() map[string]func(*rules) {
 		"every description is a completion claim": func(x *rules) {
 			x.forbiddenClaim = func(string) bool { return true }
 		},
-		"every finding folds into one": func(x *rules) {
-			x.fold = func(r Report) []Finding { return r.Findings[:min(len(r.Findings), 1)] }
-		},
 		"changed lines relate to the changed file only": func(x *rules) {
 			f := x.changeRelation
 			x.changeRelation = func(scope string) string {
@@ -729,7 +726,7 @@ func ruleHelpers() map[string]bool {
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
 		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings changeRelationOf ResultPathClass`) {
+		validAdditionalObservation currentRules SafeExcerptText changeRelationOf ResultPathClass`) {
 		forbidden[name] = true
 	}
 	return forbidden

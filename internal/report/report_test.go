@@ -305,54 +305,15 @@ func TestBuildDeterministic(t *testing.T) {
 	}
 }
 
-type fakeReview struct{ accept bool }
-
-func (fakeReview) Key() DecoderKey {
-	return DecoderKey{MediaType: "application/vnd.codeye.review+json", SchemaVersion: "0.2"}
-}
-func (d fakeReview) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	if !d.accept {
-		return Contribution{}, errors.New("rejected")
-	}
-	return Contribution{Review: &ReviewResult{Accepted: true}}, nil
-}
-
-func withReview(t *testing.T, statuses map[string]string) *fixture {
-	t.Helper()
-	specs := []taskSpec{goVet(t)}
-	for _, k := range []string{"review.investigate", "review.verify"} {
-		if s, ok := statuses[k]; ok {
-			specs = append(specs, taskSpec{key: k, status: s, required: true})
-		}
-	}
-	f := newFixture(t, specs...)
-	// Attach a review document to each review task.
-	var rm analysis.ResultManifest
-	_ = json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm)
-	for i := range rm.Tasks {
-		if !strings.HasPrefix(rm.Tasks[i].Key, "review.") {
-			continue
-		}
-		body := canonical(t, map[string]any{"schema_version": "0.2", "snapshot_manifest_digest": f.in.Snapshot.ManifestDigest})
-		a := ArtifactRef{ID: domain.NewID(), RunID: f.runID, AttemptID: f.attempt, Role: "other", MediaType: "application/vnd.codeye.review+json", SHA256: domain.Digest(body), SizeBytes: int64(len(body))}
-		f.in.Artifacts = append(f.in.Artifacts, a)
-		f.in.Bodies[a.ID] = body
-		rm.Tasks[i].Artifacts = append(rm.Tasks[i].Artifacts, analysis.ManifestArtifact{ArtifactID: a.ID, Role: a.Role, MediaType: a.MediaType, SHA256: a.SHA256, SizeBytes: a.SizeBytes})
-	}
-	f.setManifest(t, rm)
-	return f
-}
-
 // TC-69 (docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백): a report that would be completed is partial
 // when the run had a static analysis gap (a pack-gap task, not required) or
 // planned no analyzer task at all. Neither is counted as a required task.
 func TestStaticAnalysisGapMakesTheReportPartial(t *testing.T) {
-	reg, _ := NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
-	all := map[string]string{"review.investigate": "succeeded", "review.verify": "succeeded"}
-	if r := build(t, withReview(t, all).in, reg); r.Status != StatusCompleted {
+	reg := DefaultRegistry()
+	if r := build(t, reviewRun(t, noModelRows("model_not_configured")...).in, reg); r.Status != StatusCompleted {
 		t.Fatalf("baseline %s %v", r.Status, r.Limitations)
 	}
-	f := withReview(t, all)
+	f := reviewRun(t, noModelRows("model_not_configured")...)
 	var rm analysis.ResultManifest
 	_ = json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm)
 	reason, id := "analyzer_pack_missing", domain.NewID()
@@ -374,7 +335,7 @@ func TestStaticAnalysisGapMakesTheReportPartial(t *testing.T) {
 	}
 	reason = "analyzer_pack_missing"
 	// The same reason on a key outside the gap namespace is not a gap.
-	f = withReview(t, all)
+	f = reviewRun(t, noModelRows("model_not_configured")...)
 	_ = json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm)
 	for i := range f.in.Tasks {
 		if f.in.Tasks[i].Key == "go-vet" {
@@ -385,7 +346,7 @@ func TestStaticAnalysisGapMakesTheReportPartial(t *testing.T) {
 		t.Fatalf("non-gap key read as gap: %v", r.Limitations)
 	}
 	// No analyzer task at all: the static analysis did not run.
-	f = withReview(t, all)
+	f = reviewRun(t, noModelRows("model_not_configured")...)
 	_ = json.Unmarshal(f.in.Bodies[f.in.ResultManifest.ID], &rm)
 	var kept []analysis.ManifestTask
 	for _, mt := range rm.Tasks {
@@ -404,35 +365,6 @@ func TestStaticAnalysisGapMakesTheReportPartial(t *testing.T) {
 	f.setManifest(t, rm)
 	if r := build(t, f.in, reg); r.Status != StatusPartial || !has(r.Limitations, LimStaticAnalysisNotPlanned) || has(r.Limitations, LimRequiredTaskIncomplete) {
 		t.Fatalf("no analyzer task: %s %v", r.Status, r.Limitations)
-	}
-}
-
-// TC-81: completion and a clean verdict need succeeded review tasks whose
-// bytes a registered decoder accepted; a tools-only registry has none.
-func TestAIReviewGate(t *testing.T) {
-	all := map[string]string{"review.investigate": "succeeded", "review.verify": "succeeded"}
-	f := withReview(t, all)
-	toolsOnly, _ := NewRegistry(GoVetDecoder{})
-	r := build(t, f.in, toolsOnly)
-	if r.Status != StatusPartial || r.Coverage.AIReview.Status != AIReviewNotPerformed || r.Coverage.AIReview.RequiredTasks[0].Result != "result_missing" || r.Coverage.LLMExposedFiles != nil {
-		t.Fatalf("succeeded review tasks without a decoder: %s %+v", r.Status, r.Coverage.AIReview)
-	}
-	if !has(r.Limitations, LimUnrecognizedArtifact) {
-		t.Fatalf("unknown review document not reported: %v", r.Limitations)
-	}
-	reg, _ := NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
-	r = build(t, f.in, reg)
-	if r.Status != StatusCompleted || r.Coverage.AIReview.Status != AIReviewPerformed || r.QualityVerdict != VerdictInconclusive {
-		t.Fatalf("accepted review: %s %s %s", r.Status, r.Coverage.AIReview.Status, r.QualityVerdict)
-	}
-	reg, _ = NewRegistry(GoVetDecoder{}, fakeReview{accept: false})
-	if r = build(t, f.in, reg); r.Status != StatusPartial || r.Coverage.AIReview.RequiredTasks[0].Result != "result_rejected" {
-		t.Fatalf("rejected review: %s %+v", r.Status, r.Coverage.AIReview)
-	}
-	f = withReview(t, map[string]string{"review.investigate": "failed", "review.verify": "succeeded"})
-	reg, _ = NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
-	if r = build(t, f.in, reg); r.Status != StatusPartial || r.Coverage.AIReview.Status != AIReviewPartial {
-		t.Fatalf("one failed review task: %s %s", r.Status, r.Coverage.AIReview.Status)
 	}
 }
 
@@ -850,13 +782,14 @@ func stripCodeSpans(md string) string {
 	return out.String()
 }
 
-// TC-81: accepted model records cannot hide a missing required tool result.
-func TestMissingAnalyzerResultWithAcceptedAIReview(t *testing.T) {
-	f := withReview(t, map[string]string{"review.investigate": "succeeded", "review.verify": "succeeded"})
+// TC-81: a run that asked for no AI review cannot hide a missing required
+// tool result.
+func TestMissingAnalyzerResultIsNotClean(t *testing.T) {
+	f := reviewRun(t, noModelRows("model_not_configured")...)
 	delete(f.in.Bodies, f.docArt)
-	reg, _ := NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
+	reg := DefaultRegistry()
 	got := build(t, f.in, reg)
-	if got.Status != StatusPartial || got.QualityVerdict != VerdictInconclusive || got.Coverage.AIReview.Status != AIReviewPerformed {
+	if got.Status != StatusPartial || got.QualityVerdict != VerdictInconclusive || got.Coverage.AIReview.Status != AIReviewNotRequested {
 		t.Fatalf("missing tool result: %s %s %+v", got.Status, got.QualityVerdict, got.Coverage.AIReview)
 	}
 }
@@ -907,9 +840,9 @@ func TestRejectedGoVetCoverageCannotClaimClean(t *testing.T) {
 }
 
 func TestWithTestsProfileRequiresTestResults(t *testing.T) {
-	f := withReview(t, map[string]string{"review.investigate": "succeeded", "review.verify": "succeeded"})
+	f := reviewRun(t, noModelRows("model_not_configured")...)
 	f.in.Run.Profile = "with-tests"
-	reg, _ := NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
+	reg := DefaultRegistry()
 	got := build(t, f.in, reg)
 	if got.Status != StatusPartial || !has(got.Limitations, LimTestsNotPerformed) {
 		t.Fatalf("with-tests without tests: %s %+v", got.Status, got.Limitations)
@@ -917,8 +850,8 @@ func TestWithTestsProfileRequiresTestResults(t *testing.T) {
 }
 
 func TestOversizedExclusionKeepsVerdict(t *testing.T) {
-	f := withReview(t, map[string]string{"review.investigate": "succeeded", "review.verify": "succeeded"})
-	reg, _ := NewRegistry(GoVetDecoder{}, fakeReview{accept: true})
+	f := reviewRun(t, noModelRows("model_not_configured")...)
+	reg := DefaultRegistry()
 	f.rewriteDoc(t, func(d map[string]any) {
 		d["observations"] = []any{}
 		d["parse"].(map[string]any)["observations"] = 0

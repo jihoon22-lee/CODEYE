@@ -187,7 +187,7 @@ func excludedModulesHold(modules []reposettings.ExcludedModule, m source.Manifes
 // rule, and the tool findings that rest on them alone. A secrets task is
 // never filtered (A114). The counts go to s.
 func settingsFilter(c *Contribution, task string, a *reposettings.Applied, s *RepositorySettings) {
-	if a == nil || c.Review != nil || obsdoc.IsSecretTask(task) || len(c.Observations) == 0 {
+	if a == nil || obsdoc.IsSecretTask(task) || len(c.Observations) == 0 {
 		return
 	}
 	dropped := map[string]bool{}

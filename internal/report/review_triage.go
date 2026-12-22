@@ -3,7 +3,6 @@ package report
 import (
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -33,79 +32,11 @@ const (
 
 var triageFindingID = regexp.MustCompile(`^review_(t[0-9]{3})_`)
 
-// TriageReviewDecoder validates a triage slot record (schema 0.8) attached
-// to its own optional triage or verify task.
-type TriageReviewDecoder struct{}
-
-func (TriageReviewDecoder) Key() DecoderKey {
-	return DecoderKey{MediaType: record.MediaType, SchemaVersion: record.SchemaVersionTriage}
-}
-
-func (TriageReviewDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	stage, key, ok := record.TriageTask(ctx.Task.Key)
-	if !ok || art.Role != "other" || ctx.Task.Required {
-		return Contribution{}, invalidf("triage record attached to unexpected task or role")
-	}
-	r, err := record.Decode(body, record.Expect{Snapshot: ctx.Snapshot.ManifestDigest,
-		RunID: ctx.RunID, AttemptID: ctx.AttemptID, Stage: stage, Slice: key, Lookup: ctx.Source.Lookup, ShippedSource: ctx.Source.shippedSource()})
-	if err != nil {
-		return Contribution{}, err
-	}
-	return Contribution{Review: &ReviewResult{Accepted: r.Accepted(), Record: &r}, Limitations: r.PublicLimitations()}, nil
-}
-
 // isTriageTask reports a triage slot task key (review.triage.tNNN,
 // review.verify.tNNN).
 func isTriageTask(key string) bool {
 	_, _, ok := record.TriageTask(key)
 	return ok
-}
-
-// triageKeys are the slot keys of the planned triage tasks, in order.
-func triageKeys(states map[string]*taskState) []string {
-	seen := map[string]bool{}
-	var out []string
-	for k := range states {
-		if _, key, ok := record.TriageTask(k); ok && !seen[key] {
-			seen[key] = true
-			out = append(out, key)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// triageVerifyKey is the verify task of a triage slot record, or "".
-func triageSlot(rec *record.Record) string {
-	if rec.Slice != nil && record.ValidTriageKey(rec.Slice.Key) {
-		return rec.Slice.Key
-	}
-	return ""
-}
-
-// composeTriage adds the findings of every slot's problem groups, with the
-// verdicts of the slot's verify task when usable (review_tNNN_triage_N).
-func composeTriage(r *Report, states map[string]*taskState, obs map[string]Observation) {
-	for _, key := range triageKeys(states) {
-		tri, ver := states["review."+record.StageTriage+"."+key], states["review."+record.StageVerify+"."+key]
-		verdicts, evidence := map[string]record.Verification{}, map[string]record.Excerpt{}
-		var from *record.Record
-		switch {
-		case !reviewAccepted(tri):
-			continue
-		case verdictsUsable("review."+record.StageVerify+"."+key, ver):
-			from = ver.reviewResult.Record
-			for _, x := range from.Verifications {
-				verdicts[x.CandidateID] = x
-			}
-		default:
-			from = tri.reviewResult.Record
-		}
-		for _, e := range from.Evidence {
-			evidence[e.ID] = e
-		}
-		addFindings(r, key+"_", from.Candidates, verdicts, evidence, obs, false, nil)
-	}
 }
 
 // DiagnosticTriage is what the triage slots did with the tool diagnostics
@@ -197,79 +128,6 @@ func interpretedIDs(r Report) map[string]bool {
 	return out
 }
 
-// diagnosticTriage builds the object when the plan held triage slots.
-func (c sectionContext) diagnosticTriage() *DiagnosticTriage {
-	keys := triageKeys(c.states)
-	if len(keys) == 0 {
-		return nil
-	}
-	d := &DiagnosticTriage{Tasks: []AIReviewTask{}, Groups: []TriageResult{}, Limitations: []string{}}
-	findings := map[string]*Finding{}
-	for i := range c.r.Findings {
-		findings[c.r.Findings[i].ID] = &c.r.Findings[i]
-	}
-	triaged := map[string]bool{}
-	for _, key := range keys {
-		for _, stage := range []string{record.StageTriage, record.StageVerify} {
-			item, _ := reviewItem("review."+stage+"."+key, c.states["review."+stage+"."+key])
-			d.Tasks = append(d.Tasks, item)
-		}
-		st := c.states["review."+record.StageTriage+"."+key]
-		if !reviewAccepted(st) {
-			continue
-		}
-		rec := st.reviewResult.Record
-		catalog := map[string]record.Excerpt{}
-		for _, e := range rec.Evidence {
-			catalog[e.ID] = e
-		}
-		for _, l := range rec.PublicLimitations() {
-			if !slices.Contains(d.Limitations, l) {
-				d.Limitations = append(d.Limitations, l)
-			}
-		}
-		for _, g := range rec.TriageGroups {
-			if g.Classification == "" {
-				continue
-			}
-			res := TriageResult{TaskKey: "review." + record.StageTriage + "." + key, GroupID: g.ID, Classification: g.Classification,
-				ObservationIDs: append([]string{}, g.ObservationIDs...), CrossTool: g.CrossTool, Locations: []Location{}}
-			var f *Finding
-			if g.CandidateID != "" {
-				id := "review_" + key + "_" + g.CandidateID
-				if f = findings[id]; f != nil {
-					res.FindingID = &id
-				}
-			}
-			res.Bucket = triageBucket(g.Classification, f)
-			if g.Reason != "" {
-				reason := g.Reason
-				res.Reason = &reason
-			}
-			for _, id := range g.EvidenceIDs {
-				if e, ok := catalog[id]; ok {
-					res.Locations = append(res.Locations, Location{SnapshotID: c.r.Inputs.SnapshotID, Path: e.Path, StartLine: e.Start, EndLine: e.End})
-				}
-			}
-			for _, id := range g.ObservationIDs {
-				triaged[id] = true
-			}
-			d.Groups = append(d.Groups, res)
-		}
-	}
-	interpreted := interpretedIDs(*c.r)
-	for _, id := range diagnosticIDs(*c.r) {
-		d.Diagnostics++
-		switch {
-		case triaged[id]:
-			d.Triaged++
-		case interpreted[id]:
-			d.Interpreted++
-		}
-	}
-	return d
-}
-
 // validateDiagnosticTriage checks the object against the report: present
 // only in a builder-22 report with planned triage tasks, every task row
 // repeats its task, every group names diagnostics of the report once and a
@@ -295,7 +153,7 @@ func validateDiagnosticTriage(r Report, x *rules) error {
 		d = r.CodeReview.DiagnosticTriage
 	}
 	switch {
-	case d == nil && (!planned || n < TriageSince || r.CodeReview == nil):
+	case d == nil && (!planned || n < TriageSince || n >= AnalysisSince || r.CodeReview == nil):
 		return nil
 	case d == nil:
 		return invalidf("builder %s report with triage tasks but no diagnostic triage", r.Builder.Version)

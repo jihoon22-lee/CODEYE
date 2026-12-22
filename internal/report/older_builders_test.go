@@ -34,17 +34,17 @@ func fileOnlyLedgerForTest(r *Report) {
 		withoutTriageForTest(r)
 	}
 	if version, err := strconv.Atoi(r.Builder.Version); err == nil && version < CitedLinesSince {
-		cited := (CitedReviewDecoder{}).Key().String()
+		cited := reviewRecordKey(record.SchemaVersionCitedLines).String()
 		for i := range r.Artifacts {
 			a := &r.Artifacts[i]
 			if a.Decoder == nil || *a.Decoder != cited {
 				continue
 			}
-			key := (ReviewDecoder{}).Key().String()
+			key := reviewRecordKey(record.SchemaVersion).String()
 			if _, _, ok := record.SliceTask(deref(a.TaskKey)); ok {
-				key = (SliceReviewDecoder{}).Key().String()
+				key = reviewRecordKey(record.SchemaVersionSlice).String()
 			} else if deref(a.TaskKey) == record.TaskContract {
-				key = (ContractReviewDecoder{}).Key().String()
+				key = reviewRecordKey(record.SchemaVersionContract).String()
 			}
 			a.Decoder = &key
 		}
@@ -104,7 +104,7 @@ func withoutLeadsForTest(r *Report) {
 	r.Coverage.AIReview.OptionalTasks = slices.DeleteFunc(r.Coverage.AIReview.OptionalTasks, func(t AIReviewTask) bool { return isLeadsTask(t.Key) })
 	// An investigation offered leads is on schema 0.9 (with no lead, its
 	// content is that of 0.7); an earlier builder wrote it on 0.7.
-	leadsKey, cited := (LeadsReviewDecoder{}).Key().String(), (CitedReviewDecoder{}).Key().String()
+	leadsKey, cited := reviewRecordKey(record.SchemaVersionLeads).String(), reviewRecordKey(record.SchemaVersionCitedLines).String()
 	for i := range r.Artifacts {
 		if a := &r.Artifacts[i]; a.Decoder != nil && *a.Decoder == leadsKey {
 			a.Decoder = &cited

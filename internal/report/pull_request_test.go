@@ -116,34 +116,6 @@ func TestPullRequestSectionClassifiesTheChanges(t *testing.T) {
 	}
 }
 
-// With model calls the section counts the changed files the review records
-// show as sent and lists the rest; without calls it does not count at all.
-func TestPullRequestSectionCountsSentFilesOnlyWithModelCalls(t *testing.T) {
-	states, base := exampleStages(t)
-	r, _, _ := compose(states, base)
-	sent := sentPaths(states, reviewRecordKeys(states), true)
-	var seen string
-	for p := range sent {
-		if seen == "" || p < seen {
-			seen = p
-		}
-	}
-	if seen == "" || len(r.Coverage.ReviewCalls) == 0 {
-		t.Fatal("the role records sent nothing")
-	}
-	pin := testPin(domain.PullRequestFile{Path: seen, Status: "modified"}, domain.PullRequestFile{Path: "never/sent.go", Status: "added"})
-	if !modelRequested(r.Coverage.ReviewCalls) || modelRequested([]ReviewCall{{Role: "investigate", Outcome: "model_not_configured"}}) {
-		t.Fatal("modelRequested does not follow the request digests")
-	}
-	s := pullRequestSection(&r, pin, map[string]string{seen: "x"}, sent, modelRequested(r.Coverage.ReviewCalls), nil)
-	if s.Review.SentToModel == nil || *s.Review.SentToModel != 1 || s.Review.NotSentTotal != 1 || len(s.Review.NotSent) != 1 || s.Review.NotSent[0] != "never/sent.go" {
-		t.Fatalf("review %+v", s.Review)
-	}
-	if s := pullRequestSection(&r, pin, nil, sent, false, nil); s.Review.SentToModel != nil || s.Review.NotSentTotal != 0 || len(s.Review.NotSent) != 0 {
-		t.Fatalf("no calls: review %+v", s.Review)
-	}
-}
-
 // A folded finding's relation is the strongest among the survivor and the
 // findings it took in: folding compares the lines the findings narrowed
 // their citations to and needs only an overlap, so a folded finding may
@@ -158,7 +130,7 @@ func TestChangeRelationOfAFoldedFinding(t *testing.T) {
 	survivor := Finding{ID: "review_investigate_1", Locations: []Location{{Path: "a.go", StartLine: 20, EndLine: 22}}, MergedFindings: []MergedFinding{near, far}}
 	r := &Report{Findings: []Finding{survivor}, PullRequest: &PullRequestSection{}, Builder: Builder{Version: "33"}}
 	change := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
-	s := pullRequestSection(r, pin, nil, nil, false, change)
+	s := pullRequestSection(r, pin, nil, change)
 	f := r.Findings[0]
 	if f.ChangeRelation != RelationOnChangedLines || f.ChangeRelationFrom != near.ID || s.Findings.ChangedLines != 1 || len(s.Items) != 1 || s.Items[0].Path != "a.go" || s.Items[0].Line != 10 {
 		t.Fatalf("relation %q from %q items %+v", f.ChangeRelation, f.ChangeRelationFrom, s.Items)
@@ -189,23 +161,23 @@ func TestChangeRelationOfAFoldedFinding(t *testing.T) {
 	// Its own place, when it is as close, gives the relation.
 	r.Findings[0] = survivor
 	r.Findings[0].Locations = []Location{{Path: "a.go", StartLine: 11, EndLine: 11}}
-	s = pullRequestSection(r, pin, nil, nil, false, change)
+	s = pullRequestSection(r, pin, nil, change)
 	if f := r.Findings[0]; f.ChangeRelation != RelationOnChangedLines || f.ChangeRelationFrom != "" || s.Items[0].Line != 11 {
 		t.Fatalf("own place: %q from %q items %+v", f.ChangeRelation, f.ChangeRelationFrom, s.Items)
 	}
 	// Without folded findings the survivor's own place decides; a
 	// removed-line citation puts it on the changed lines at its own place.
 	r.Findings[0] = Finding{ID: "review_investigate_1", Locations: []Location{{Path: "a.go", StartLine: 20, EndLine: 22}}}
-	s = pullRequestSection(r, pin, nil, nil, false, change)
+	s = pullRequestSection(r, pin, nil, change)
 	if r.Findings[0].ChangeRelation != RelationInChangedFile || s.Findings.ChangedFileOtherLines != 1 || len(s.Items) != 0 {
 		t.Fatalf("relation %q section %+v", r.Findings[0].ChangeRelation, s.Findings)
 	}
 	r.Findings[0].Evidence = []Evidence{{ID: "rm", Kind: EvidenceRemoved, Removed: &RemovedLines{Path: "a.go", StartLine: 30, EndLine: 31, DiffSHA256: strings.Repeat("a", 64)}}}
-	s = pullRequestSection(r, pin, nil, nil, false, change)
+	s = pullRequestSection(r, pin, nil, change)
 	if r.Findings[0].ChangeRelation != RelationOnChangedLines || s.Findings.ChangedLines != 1 || len(s.Items) != 1 || s.Items[0].Path != "a.go" || s.Items[0].Line != 20 {
 		t.Fatalf("relation %q items %+v", r.Findings[0].ChangeRelation, s.Items)
 	}
-	if s := pullRequestSection(r, pin, nil, nil, false, nil); s.Change != nil {
+	if s := pullRequestSection(r, pin, nil, nil); s.Change != nil {
 		t.Fatal("a report without the change scope has a change block")
 	}
 }

@@ -2,7 +2,6 @@ package report
 
 import (
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -166,83 +165,6 @@ type PullRequestChange struct {
 	BaseScan *record.BaseScanRef `json:"base_scan,omitempty"`
 }
 
-// changeLimitations are the record limitations about the change context.
-var changeLimitations = map[string]bool{record.LimChangeUnavailable: true, record.LimChangeTrimmed: true, record.LimChangeOmitted: true,
-	record.LimRemovedWithheld: true, record.LimDescriptionWithheld: true, record.LimRemovedPatternScreened: true, record.LimRemovedSecretScanned: true,
-	// What the node could not keep of the diff (internal/worker/source).
-	"change_files_truncated": true, "change_hunks_not_computed": true, "change_removed_lines_not_kept": true}
-
-// pullRequestChange joins the change contexts of the accepted review
-// records: the least level and the most files any request carried, the
-// description state that says the most, the distinct removed blocks and the
-// change limitations.
-func pullRequestChange(recs []*record.Record) *PullRequestChange {
-	c := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
-	blocks := map[record.RemovedBlock]bool{}
-	patternOnly := false
-	descRank := map[string]int{"": 0, record.DescriptionNone: 1, record.DescriptionSent: 2, record.DescriptionTruncated: 3, record.DescriptionWithheld: 4}
-	for _, rec := range recs {
-		ref := rec.ChangeContext
-		if ref == nil {
-			continue
-		}
-		for _, l := range rec.Limitations {
-			if l == record.LimRemovedWithheld && len(ref.RemovedWithheld) > 0 {
-				// The reasons: removed_lines_withheld:<reason>.
-				for _, why := range ref.RemovedWithheld {
-					if x := l + ":" + why; !slices.Contains(c.Limitations, x) {
-						c.Limitations = append(c.Limitations, x)
-					}
-				}
-				continue
-			}
-			if changeLimitations[l] && !slices.Contains(c.Limitations, l) {
-				c.Limitations = append(c.Limitations, l)
-			}
-		}
-		if ref.Unavailable != "" {
-			if c.State != ChangeComputed {
-				c.State, c.Unavailable = ChangeUnavailable, ref.Unavailable
-			}
-			continue
-		}
-		if c.State != ChangeComputed {
-			*c = PullRequestChange{State: ChangeComputed, MergeBase: ref.MergeBase, DiffSHA256: ref.Digest, FilesChanged: ref.Files, LinesAdded: ref.Added, LinesRemoved: ref.Removed,
-				Level: ref.Level, Limitations: c.Limitations}
-		}
-		if c.BaseScan == nil && ref.BaseScan != nil {
-			b := *ref.BaseScan
-			b.NotScannedReasons = slices.Clone(b.NotScannedReasons)
-			b.FlaggedFiles = nil
-			for _, f := range ref.BaseScan.FlaggedFiles {
-				b.FlaggedFiles = append(b.FlaggedFiles, record.BaseScanFlag{Path: f.Path, Rules: slices.Clone(f.Rules)})
-			}
-			c.BaseScan = &b
-		}
-		if len(ref.RemovedBlocks) > 0 && !slices.Contains(rec.Limitations, record.LimRemovedSecretScanned) {
-			// A record that sent removed lines no secrets analyzer scanned
-			// (an older node's): the run cannot say they all were.
-			patternOnly = true
-		}
-		if record.ChangeLevelRank(ref.Level) > record.ChangeLevelRank(c.Level) {
-			c.Level = ref.Level
-		}
-		c.FilesListed = max(c.FilesListed, ref.FilesListed)
-		if descRank[ref.Description] > descRank[c.Description] {
-			c.Description = ref.Description
-		}
-		for _, b := range ref.RemovedBlocks {
-			blocks[b] = true
-		}
-	}
-	c.RemovedBlocks = len(blocks)
-	if patternOnly {
-		c.Limitations = slices.DeleteFunc(c.Limitations, func(l string) bool { return l == record.LimRemovedSecretScanned })
-	}
-	sort.Strings(c.Limitations)
-	return c
-}
-
 // stagesChange is the change block of an analysis by stages: every stage is
 // handed the files and the lines that changed, never a removed line or what
 // the pull request says of itself. Its unavailable state is a run whose
@@ -386,8 +308,6 @@ type PullRequestItem struct {
 	Line  int    `json:"line"`
 }
 
-const maxNotSentListed = 50
-
 // changeIndex answers where a location lies.
 type changeIndex map[string]domain.PullRequestFile
 
@@ -430,7 +350,7 @@ func scopeRank(s string) int {
 // change is what the review records state of the change (pullRequestChange);
 // with it, each finding gets its relation to the change, and a finding that
 // cites lines the pull request removed is on its changed lines.
-func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[string]string, sent map[string]bool, reviewRan bool, change *PullRequestChange) *PullRequestSection {
+func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[string]string, change *PullRequestChange) *PullRequestSection {
 	if pin == nil {
 		return nil
 	}
@@ -440,7 +360,6 @@ func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[strin
 		ChangedFiles: pin.ChangedFiles, FilesListed: len(pin.Files), FilesTruncated: pin.FilesTruncated, Items: []PullRequestItem{}}
 	idx := changeIndex{}
 	withLines := 0
-	var notSent []string
 	for _, f := range pin.Files {
 		idx[f.Path] = f
 		if !f.Reviewable() {
@@ -456,9 +375,6 @@ func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[strin
 		if _, ok := inSnapshot[f.Path]; ok {
 			s.Review.InSnapshot++
 		}
-		if reviewRan && !sent[f.Path] {
-			notSent = append(notSent, f.Path)
-		}
 	}
 	switch {
 	case s.FilesWithoutLines == 0:
@@ -469,13 +385,6 @@ func pullRequestSection(r *Report, pin *domain.PullRequest, inSnapshot map[strin
 		s.LineBasis = LineBasisMixed
 	}
 	s.Review.NotSent = []string{}
-	if reviewRan {
-		n := s.Review.Reviewable - len(notSent)
-		s.Review.SentToModel = &n
-		sort.Strings(notSent)
-		s.Review.NotSentTotal = len(notSent)
-		s.Review.NotSent = append(s.Review.NotSent, notSent[:min(len(notSent), maxNotSentListed)]...)
-	}
 	s.Change = change
 	for i, f := range r.Findings {
 		best, path, line := ScopeElsewhere, "", 0
@@ -735,18 +644,6 @@ func changeLimits(c *PullRequestChange, l Locale) []string {
 	return []string{tf(l, "pr.change_limits", strings.Join(names, "; "))}
 }
 
-// modelRequested is whether any recorded review call carried a request. A
-// run without a model records its calls as model_not_configured with no
-// request.
-func modelRequested(calls []ReviewCall) bool {
-	for _, c := range calls {
-		if c.RequestDigest != "" {
-			return true
-		}
-	}
-	return false
-}
-
 // validChangeRelations checks, at build time, that the findings' relations
 // follow the section: every finding listed in the changes has the relation
 // the rules give its scope, and the relations count as the section's scope
@@ -775,15 +672,4 @@ func validChangeRelations(r Report, x *rules) error {
 		}
 	}
 	return nil
-}
-
-// acceptedRecords are the review records the report keeps, in task order.
-func acceptedRecords(states map[string]*taskState) []*record.Record {
-	var out []*record.Record
-	for _, k := range reviewRecordKeys(states) {
-		if st := states[k]; reviewAccepted(st) || verifyIncomplete(k, st) {
-			out = append(out, st.reviewResult.Record)
-		}
-	}
-	return out
 }

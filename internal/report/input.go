@@ -16,7 +16,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
@@ -204,9 +203,6 @@ type SourceIndex struct {
 	shipped bool
 }
 
-// shippedSource is the expectation of a review record decoder.
-func (s *SourceIndex) shippedSource() *bool { return &s.shipped }
-
 // Lookup returns the manifest sha256 of an included file entry.
 func (s *SourceIndex) Lookup(path string) (string, bool) {
 	sha, ok := s.entries[path]
@@ -230,10 +226,7 @@ type Contribution struct {
 	Observations []Observation
 	Findings     []Finding
 	Tool         *ToolCoverage
-	// Review is set only by review decoders. Accepted means the
-	// decoder validated the review result bytes against the evidence catalog.
-	Review      *ReviewResult
-	Limitations []string
+	Limitations  []string
 	// Analyzer is the envelope identity an analyzer decoder read (ecosystem
 	// and purpose); the sections group tool rows by it and never parse task
 	// keys or analyzer IDs. It adds nothing to the pre-existing fields.
@@ -241,9 +234,6 @@ type Contribution struct {
 	// Discovery is the accepted env.discover/docs.discover document; only
 	// the sections read it.
 	Discovery *envdoc.Document
-	// Scope is the accepted review scope artifact of review.scope; only the
-	// code review ledger reads it.
-	Scope *record.ScopeDoc
 	// Dependencies is the accepted record of a deps.* task; only the
 	// environment section reads it.
 	Dependencies *depdoc.Record
@@ -251,9 +241,6 @@ type Contribution struct {
 	// the snapshot withholds for a secret-like name, as the acquisition
 	// scanned them (A159); nil when the envelope has none.
 	SecretNamedFiles []source.BaseScanEntry
-	// SessionLog is the tool log of a direct review session or recheck
-	// (SessionLogDecoder); only composeDirect reads it.
-	SessionLog *SessionLogRef
 	// Stage is the record of an analysis stage (StageRecordDecoder); only
 	// composeStages reads it.
 	Stage *stageRecord
@@ -275,12 +262,6 @@ type AnalyzerIdentity struct {
 	// runs, read from the recorded go command error of a task that ended
 	// toolchain_unavailable (A166); nil when the record names no pair.
 	Toolchain *[2]string
-}
-
-// ReviewResult is a decoded model review artifact of one task.
-type ReviewResult struct {
-	Accepted bool
-	Record   *record.Record
 }
 
 // ArtifactDecoder turns one verified artifact into a contribution. Decode must
@@ -316,10 +297,10 @@ func NewRegistry(ds ...ArtifactDecoder) (*Registry, error) {
 }
 
 // DefaultRegistry handles tool observations (go vet v0.1 and the generic
-// analyzer envelope, docs/ANALYZERS.md), snapshot-bound review records,
-// discovery documents and the records of the analysis stages.
+// analyzer envelope, docs/ANALYZERS.md), discovery documents and the records
+// of the analysis stages.
 func DefaultRegistry() *Registry {
-	r, err := NewRegistry(GoVetDecoder{}, AnalyzerDecoder{}, ReviewDecoder{}, SliceReviewDecoder{}, ContractReviewDecoder{}, WorkflowReviewDecoder{}, WorkflowReadingDecoder{}, CitedReviewDecoder{}, TriageReviewDecoder{}, LeadsReviewDecoder{}, SessionReviewDecoder{}, SessionLogDecoder{}, ScopeDecoder{}, PriorityScopeDecoder{}, PlannedScopeDecoder{}, EnvironmentDecoder{}, DependenciesDecoder{}, StageRecordDecoder{})
+	r, err := NewRegistry(GoVetDecoder{}, AnalyzerDecoder{}, EnvironmentDecoder{}, DependenciesDecoder{}, StageRecordDecoder{})
 	if err != nil {
 		panic(err)
 	}

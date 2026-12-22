@@ -159,8 +159,7 @@ def main() -> None:
     validators["analyzer.schema.json"].validate(go_vet)
     validators["go-vet-observations.schema.json"].validate(observations)
     check_plan(plan)
-    # examples/report.json is the builder's output for fixtures/modules/input
-    # (internal/worker/review/report_example_test.go); its evidence hashes bind to that tree.
+    # examples/report.json is a stored report of fixtures/modules/input; its evidence hashes bind to that tree.
     modules_root = ROOT / "fixtures/modules/input"
     check_report(report, modules_root)
     # The class of a path that is not shipped code (builder 23): the schema takes its five values, the
@@ -175,8 +174,8 @@ def main() -> None:
     classed["observations"][0]["path_class"] = "tests"
     expect_invalid("unknown path class", validators["report.schema.json"].validate, classed)
     observation_negatives = check_additional_observation_example(report, validators["report.schema.json"])
-    # examples/report-slices.json is the builder's output for fixtures/modules/slices/input
-    # under call ceiling 15 (internal/worker/review/report_slices_example_test.go): review slices and the ledger.
+    # examples/report-slices.json is a stored report of fixtures/modules/slices/input
+    # under call ceiling 15: review slices and the ledger.
     slices_report = json_file(ROOT / "examples/report-slices.json")
     coverage_root = ROOT / "fixtures/modules/slices/input"
     validators["report.schema.json"].validate(slices_report)

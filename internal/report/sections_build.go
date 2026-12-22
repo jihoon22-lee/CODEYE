@@ -94,8 +94,9 @@ func (c sectionContext) discovery(key string) (string, *envdoc.Document) {
 	return DiscoveryMissing, nil
 }
 
-// model tells whether the review role key ran and its record was kept.
-func (c sectionContext) model(key string) (ModelInterpretation, *record.Record) {
+// model says why the section holds no reading of the review role key: this
+// builder reads no record of one, and an analysis by stages plans none.
+func (c sectionContext) model(key string) ModelInterpretation {
 	m := ModelInterpretation{TaskKey: key, State: ModelNotPerformed}
 	st := c.states[key]
 	if st != nil {
@@ -112,43 +113,15 @@ func (c sectionContext) model(key string) (ModelInterpretation, *record.Record) 
 			reason = *st.facts.Reason
 		}
 		m.Reason = strPtr(reason)
-	case st.rejected:
-		m.Reason = strPtr("result_rejected")
-	case !reviewAccepted(st):
-		m.Reason = strPtr("result_missing")
 	default:
-		m.State = ModelPerformed
-		return m, st.reviewResult.Record
+		m.Reason = strPtr("result_missing")
 	}
-	return m, nil
-}
-
-// evidenceOf carries the catalog entries the section's statements cite.
-func evidenceOf(rec *record.Record, lists ...[]string) []SectionEvidence {
-	out := []SectionEvidence{}
-	if rec == nil {
-		return out
-	}
-	want := map[string]bool{}
-	for _, l := range lists {
-		for _, id := range l {
-			want[id] = true
-		}
-	}
-	for _, e := range rec.Evidence {
-		if want[e.ID] {
-			out = append(out, SectionEvidence{ID: e.ID, Kind: e.Kind, Path: e.Path, StartLine: e.Start, EndLine: e.End,
-				BlobSHA256: e.SHA256, DirectivePath: e.DirectivePath, PackageReference: e.PackageReference})
-			delete(want, e.ID)
-		}
-	}
-	sort.Slice(out, func(a, b int) bool { return out[a].ID < out[b].ID })
-	return out
+	return m
 }
 
 func (c sectionContext) environment() *EnvironmentSection {
 	s := &EnvironmentSection{Stage: c.stage(domain.StageEnvironment, nil), Modules: []EnvModule{}, Manifests: []EnvManifest{}, Requirements: []EnvRequirement{},
-		Observed: []EnvObserved{}, Verdicts: []EnvVerdict{}, AnalyzerTools: []EnvAnalyzerTool{}, Limitations: []string{}, Notes: []EnvNote{}}
+		Observed: []EnvObserved{}, Verdicts: []EnvVerdict{}, AnalyzerTools: []EnvAnalyzerTool{}, Limitations: []string{}, Notes: []EnvNote{}, Evidence: []SectionEvidence{}}
 	var doc *envdoc.Document
 	s.Discovery, doc = c.discovery(envdoc.TaskEnvironment)
 	if doc != nil && doc.Environment != nil {
@@ -174,26 +147,16 @@ func (c sectionContext) environment() *EnvironmentSection {
 		}
 		s.Limitations = append(s.Limitations, doc.Limitations...)
 	}
-	var rec *record.Record
 	if deps := c.dependencies(); len(deps) > 0 {
 		s.Dependencies = deps
 	}
-	s.Model, rec = c.model("review.environment")
-	var cited []string
-	if rec != nil {
-		for _, n := range rec.EnvironmentNotes {
-			s.Notes = append(s.Notes, EnvNote{Module: n.Module, RequirementIDs: append([]string{}, n.RequirementIDs...), EvidenceIDs: append([]string{}, n.EvidenceIDs...),
-				AffectedChecks: n.AffectedChecks, StillCheckable: n.StillCheckable, NeededObservation: n.NeededObservation})
-			cited = append(cited, n.EvidenceIDs...)
-		}
-	}
-	s.Evidence = evidenceOf(rec, cited)
+	s.Model = c.model("review.environment")
 	return s
 }
 
 func (c sectionContext) documents() *DocumentsSection {
 	s := &DocumentsSection{Stage: c.stage(domain.StageDocuments, nil), Items: []DocItem{}, Modules: []DocModule{}, Overlaps: []DocOverlap{}, Limitations: []string{},
-		Contracts: []DocContract{}, Conflicts: []DocConflict{}, Questions: []DocQuestion{}, InstructionNotes: []DocInstructionNote{}}
+		Contracts: []DocContract{}, Conflicts: []DocConflict{}, Questions: []DocQuestion{}, InstructionNotes: []DocInstructionNote{}, Evidence: []SectionEvidence{}}
 	var doc *envdoc.Document
 	s.Discovery, doc = c.discovery(envdoc.TaskDocuments)
 	if doc != nil && doc.Documents != nil {
@@ -232,35 +195,7 @@ func (c sectionContext) documents() *DocumentsSection {
 		}
 		s.Limitations = append(s.Limitations, doc.Limitations...)
 	}
-	var rec *record.Record
-	s.Model, rec = c.model("review.documents")
-	var cited [][]string
-	if rec != nil {
-		for _, x := range rec.Contracts {
-			s.Contracts = append(s.Contracts, DocContract{Statement: x.Statement, AppliesTo: x.AppliesTo, EvidenceIDs: append([]string{}, x.EvidenceIDs...)})
-			cited = append(cited, x.EvidenceIDs)
-		}
-		for _, x := range rec.Conflicts {
-			s.Conflicts = append(s.Conflicts, DocConflict{Scope: x.Scope, Summary: x.Summary, Impact: x.Impact, FirstEvidence: append([]string{}, x.FirstEvidence...), SecondEvidence: append([]string{}, x.SecondEvidence...)})
-			cited = append(cited, x.FirstEvidence, x.SecondEvidence)
-		}
-		for _, x := range rec.Questions {
-			s.Questions = append(s.Questions, DocQuestion{Question: x.Question, AppliesTo: x.AppliesTo, EvidenceIDs: append([]string{}, x.EvidenceIDs...)})
-			cited = append(cited, x.EvidenceIDs)
-		}
-		s.Quality = append(s.Quality, rec.DocumentQuality...)
-		for _, x := range s.Quality {
-			cited = append(cited, x.EvidenceIDs)
-		}
-		for _, x := range rec.InstructionNotes {
-			s.InstructionNotes = append(s.InstructionNotes, DocInstructionNote{Note: x.Note, EvidenceIDs: append([]string{}, x.EvidenceIDs...)})
-			cited = append(cited, x.EvidenceIDs)
-		}
-	}
-	s.Evidence = evidenceOf(rec, cited...)
-	if rec != nil {
-		c.addComparisons(s, rec)
-	}
+	s.Model = c.model("review.documents")
 	return s
 }
 
@@ -482,56 +417,19 @@ func (c sectionContext) secrets() *SecretsSection {
 	return s
 }
 
-// screen reads how the review roles screened their inputs, from the task
-// reasons and the limitations of the review records the report decoded.
+// screen says how the model's input was screened: an analysis by stages masks
+// what its records keep, and how the review of an earlier release's run was
+// screened stands in the records this builder does not read.
 func (c sectionContext) screen() string {
 	if c.r != nil && c.r.staged() {
 		return ScreenMasked
 	}
-	withheld, unscreened, decoded := false, false, false
 	for _, k := range c.keys {
-		st := c.states[k]
-		if !strings.HasPrefix(k, "review.") {
-			continue
-		}
-		if st.facts.Reason != nil && *st.facts.Reason == "secret_screen_failed" {
-			// Runs of earlier workers skipped review when the secrets result
-			// was unusable; current workers review unscreened instead.
-			return ScreenFailed
-		}
-		var lims []string
-		switch rr := st.reviewResult; {
-		case rr == nil || st.rejected:
-			continue
-		case rr.Record != nil:
-			lims, decoded = rr.Record.Limitations, decoded || len(rr.Record.Calls) > 0
-		}
-		// files_not_secret_scanned_withheld: text the secrets analyzer did
-		// not show it read was withheld (A117).
-		withheld = withheld || slices.Contains(lims, "secret_files_withheld") || slices.Contains(lims, "files_not_secret_scanned_withheld")
-		unscreened = unscreened || slices.Contains(lims, "model_input_not_secret_screened")
-	}
-	switch {
-	case unscreened:
-		// Not screened wins over withheld: a failed or partial secrets
-		// result withholds what it reported but screened nothing else.
-		return ScreenNotScreened
-	case withheld:
-		return ScreenWithheld
-	case !decoded:
-		return ScreenNoModel
-	}
-	// A completed secrets scan the report accepted, with nothing withheld,
-	// screened the inputs (builder 6; earlier builders read this case as
-	// not screened).
-	for _, k := range c.purposeKeys(PurposeSecrets) {
-		if st := c.states[k]; st.facts.Status == string(domain.TaskSucceeded) && !st.rejected && st.tool != nil && !st.tool.PartialParse {
-			return ScreenScreened
+		if c.states[k].recordNotRead {
+			return ScreenNotRead
 		}
 	}
-	// The records sent inputs and recorded no screening state: the run had no
-	// secrets task to screen with and predates the limitation code.
-	return ScreenNotScreened
+	return ScreenNoModel
 }
 
 func (c sectionContext) codeReview() *CodeReviewSection {
@@ -539,10 +437,8 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 		ExposedFiles: c.r.Coverage.LLMExposedFiles, FindingIDs: []string{}, Limits: []InterpretationLimit{}}
 	ai := c.r.Coverage.AIReview
 	for _, t := range append(append([]AIReviewTask{}, ai.RequiredTasks...), ai.OptionalTasks...) {
-		// The scope and slice tasks are the ledger's rows, the triage slots
-		// the diagnostic triage's, not roles.
-		// The direct review's session and recheck tasks are counted in
-		// sessions and recheck.
+		// The per-module, triage, lead and session tasks of an earlier
+		// release's review are not roles.
 		if t.Key == record.TaskScope || isSliceTask(t.Key) || isTriageTask(t.Key) || isLeadsSlotTask(t.Key) || isDirectTask(t.Key) {
 			continue
 		}
@@ -551,35 +447,6 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 		}
 	}
 	sort.SliceStable(s.Roles, func(a, b int) bool { return roleOrder(s.Roles[a].Key) < roleOrder(s.Roles[b].Key) })
-	for _, call := range c.r.Coverage.ReviewCalls {
-		s.Calls++
-		if call.Outcome == record.OutcomeAccepted {
-			s.AcceptedCalls++
-			if len(call.OutputRecovered) > 0 {
-				s.RecoveredCalls++
-			}
-		}
-		if call.PackID != "" && s.PackID == nil {
-			s.PackID, s.PackVersion = strPtr(call.PackID), strPtr(call.PackVersion)
-		}
-	}
-	if c.reviewPlanned {
-		bytes := 0
-		for _, k := range c.keys {
-			st := c.states[k]
-			if !strings.HasPrefix(k, "review.") || (st.rejected && !st.lineageRejected) ||
-				st.reviewResult == nil || st.reviewResult.Record == nil {
-				continue
-			}
-			for _, call := range st.reviewResult.Record.Calls {
-				if k == record.TaskContract && call.RequestDigest == "" {
-					continue
-				}
-				bytes += call.RequestBytes
-			}
-		}
-		s.RequestBytes = &bytes
-	}
 	tool := map[string]bool{}
 	for _, st := range c.states {
 		for _, id := range st.toolFindings {
@@ -591,30 +458,9 @@ func (c sectionContext) codeReview() *CodeReviewSection {
 			s.FindingIDs = append(s.FindingIDs, f.ID)
 		}
 	}
-	if st := c.states["review.interpret"]; reviewAccepted(st) {
-		for _, l := range st.reviewResult.Record.Limits {
-			s.Limits = append(s.Limits, InterpretationLimit{ObservationIDs: append([]string{}, l.ObservationIDs...), Statement: l.Statement})
-		}
-	}
-	if c.reviewPlanned {
-		s.Ledger = c.ledger()
-	}
-	s.DiagnosticTriage = c.diagnosticTriage()
-	s.LeadFollowups = c.leadFollowups()
-	s.Exploration = c.r.exploration
-	s.ReviewOptions = c.r.reviewOptions
-	s.CandidatesNotShipped = c.candidatesNotShipped(s.FindingIDs)
-	s.MergedFindings = MergedCount(c.r.Findings)
-	s.HypothesesNotShipped = countHypothesesNotShipped(c.r.Findings, s.FindingIDs)
 	if c.r.scopeNonShipped {
 		s.Subject = record.SubjectNonShipped
 	}
-	if d := c.r.direct; d != nil {
-		path, sessions, recheck, coverage := d.path, d.sessions, d.recheck, d.coverage
-		s.ReviewPath, s.Sessions, s.Recheck, s.SessionList, s.SessionCoverage = &path, &sessions, &recheck, d.list, &coverage
-		s.StaticRecheck = d.static
-	}
-	c.addStrengths(s)
 	return s
 }
 
@@ -625,17 +471,4 @@ func roleOrder(key string) int {
 		}
 	}
 	return 99
-}
-
-// candidatesNotShipped counts the model candidates of the code review the
-// platform did not send to verification because all their evidence is on
-// paths that are not shipped code (FindingNotShipped).
-func (c sectionContext) candidatesNotShipped(ids []string) int {
-	n := 0
-	for _, f := range c.r.Findings {
-		if FindingNotShipped(f) && slices.Contains(ids, f.ID) {
-			n++
-		}
-	}
-	return n
 }

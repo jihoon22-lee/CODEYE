@@ -568,6 +568,7 @@
     "review_record_part_question": "검토 기록 검증에 걸린 부분: 다시 확인 질문 (참고)",
     "review_record_part_text": "검토 기록 검증에 걸린 부분: 다시 확인 근거 글 (참고)",
     "review_record_reduced": "검토 기록이 검증에 걸린 부분을 빼고 남음 (참고)",
+    "review_records_not_read": "앞 배포판의 AI 검토로 돌던 실행이라 그 검토의 기록은 읽지 않고 도구 결과만 실음 (미검토)",
     "review_results_not_accepted": "계획된 필수 AI 검토의 결과가 하나도 수락되지 않음 (미검토)",
     "review_slice_limit": "slice 수 상한 밖의 파일은 모듈 단위 검토를 계획하지 않음 (미검토)",
     "review_strength_omitted": "구현 근거를 확인하지 못한 강점 서술을 제외함 (참고)",

@@ -74,7 +74,7 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 			t.Errorf("%s is gated by the item checks and must stay allowed", want)
 		}
 	}
-	for _, deny := range []string{LimArtifactRejected, LimArtifactMissing, LimReviewLineage, LimReviewVerificationIncomplete,
+	for _, deny := range []string{LimArtifactRejected, LimArtifactMissing, LimReviewRecordsNotRead, LimReviewVerificationIncomplete,
 		LimTestExecutionUnverified, LimTestsNotPerformed, LimCleanupUncertain, LimResultManifestMissing, LimResultManifestRejected} {
 		if skipbasis.Repeatable(deny) {
 			t.Errorf("%s must not keep a partial report a basis", deny)

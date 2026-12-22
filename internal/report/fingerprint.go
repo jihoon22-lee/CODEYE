@@ -9,7 +9,6 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // Finding identity (docs/ARCHITECTURE.md#이전-결과-비교, docs/REPORT.md). This file is the only place
@@ -139,69 +138,6 @@ func ToolFingerprint(analyzer, rule, path, symbol, message string) (string, Fing
 		b.Symbols = []string{symbol}
 	}
 	return fingerprint(&b, NormalizeCondition(message)), b
-}
-
-// setModelFingerprint sets the identity of a model candidate from what the
-// platform, not the model's wording, fixed: the cause class (the verifier's
-// category when f carries a verdict), the code/test paths and symbols of the
-// excerpts the candidate cited (as a set, so citation order does not matter)
-// and, for a candidate interpreting tool observations, the condition classes
-// of those observations. Document-only citations fall back to the document
-// paths. It must run after the verdict was applied to f. Candidates of one
-// file without symbols share a fingerprint; such weak identities never carry
-// a disposition automatically (see DispositionCarries).
-func setModelFingerprint(f *Finding, c record.CandidateText, catalog map[string]record.Excerpt, linked []Observation, distinct ...string) {
-	cause := CauseCandidate + ":unclassified"
-	if f.Validation != "unreviewed" {
-		cause = CauseCandidate + ":" + f.Category
-	}
-	b := FingerprintBasis{Producer: ProducerModel, Analyzer: AnalyzerReview, Rule: cause}
-	var docs []string
-	for _, id := range c.Evidence {
-		e := catalog[id]
-		switch e.Kind {
-		case "code", "test":
-			b.Paths = append(b.Paths, e.Path)
-			b.Symbols = append(b.Symbols, e.Symbol)
-		default:
-			docs = append(docs, e.Path)
-		}
-	}
-	if len(b.Paths) == 0 {
-		b.Paths = docs
-	}
-	var conditions []string
-	for _, o := range linked {
-		p := ""
-		if o.Location != nil {
-			p = o.Location.Path
-		}
-		msg := ""
-		if o.RawMessage != nil {
-			msg = NormalizeCondition(*o.RawMessage)
-		}
-		conditions = append(conditions, strings.Join([]string{o.Tool, o.RuleID, p, msg}, "\x1f"))
-	}
-	for _, d := range distinct {
-		if d != "" {
-			// Tells apart candidates the other inputs cannot (the parts of one
-			// triage group): the lines of their diagnostics.
-			conditions = append(conditions, "lines\x1f"+d)
-		}
-	}
-	f.Fingerprint = fingerprint(&b, strings.Join(sortedUnique(conditions), "\x1e"))
-	f.FingerprintBasis = &b
-}
-
-// linkedObservations returns the report observations a candidate cites.
-func linkedObservations(obs map[string]Observation, ids []string) []Observation {
-	var out []Observation
-	for _, id := range ids {
-		if o, ok := obs[id]; ok {
-			out = append(out, o)
-		}
-	}
-	return out
 }
 
 // goVetProcessedPaths lists the snapshot files of packages go vet analyzed,

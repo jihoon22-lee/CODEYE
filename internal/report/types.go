@@ -11,8 +11,9 @@
 package report
 
 import (
-	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
 
 // Version identifiers of this builder. BuilderVersion is part of the input
@@ -59,8 +60,7 @@ const (
 	ExcerptScreenSince = 31
 	// MergedSince is the first builder that folds AI review findings of
 	// different review scopes that state one defect into one finding and
-	// records the folded ones on it (foldDuplicateFindings,
-	// Finding.MergedFindings).
+	// records the folded ones on it (Finding.MergedFindings).
 	MergedSince = 32
 	// ChangeScopeSince is the first builder that writes, for a pull-request
 	// run, what the review saw of the change (pull_request.change), each
@@ -122,41 +122,27 @@ type Report struct {
 	// shipped code (record.ShippedSourceIn is false); sections store it as
 	// code_review.subject.
 	scopeNonShipped bool
-	// exploration counts the exploring calls composeReviews listed; sections
-	// store it as code_review.exploration.
-	exploration *Exploration
-	// reviewOptions counts what the comparison options did (review_options.go).
-	reviewOptions *ReviewOptionCounts
-	// narrowed holds, per AI review finding ID, the code lines its candidate
-	// pointed at with a line range of its own (record.OriginCited), as Build
-	// read them from the review records. Folding compares these lines only
-	// (foldDuplicateFindings); a stored revision does not carry them.
-	narrowed map[string]map[string][]lineSpan
-	// direct is what composeDirect derived of a direct review run; the
-	// sections store it (code_review.sessions, recheck, review_path,
-	// session_list, session_coverage).
-	direct         *directReview
-	Project        *ProjectInfo  `json:"project,omitempty"`
-	SchemaVersion  string        `json:"schema_version"`
-	Demo           bool          `json:"demo"`
-	ID             string        `json:"id"`
-	RunID          string        `json:"run_id"`
-	Revision       int           `json:"revision"`
-	CreatedAt      string        `json:"created_at"`
-	Status         string        `json:"status"`
-	QualityVerdict string        `json:"quality_verdict"`
-	Builder        Builder       `json:"builder"`
-	Export         Export        `json:"export"`
-	Inputs         Inputs        `json:"inputs"`
-	Attempt        Attempt       `json:"attempt"`
-	Summary        Summary       `json:"summary"`
-	Coverage       Coverage      `json:"coverage"`
-	Tasks          []Task        `json:"tasks"`
-	Executions     []Execution   `json:"executions"`
-	Artifacts      []Artifact    `json:"artifacts"`
-	Observations   []Observation `json:"observations"`
-	Findings       []Finding     `json:"findings"`
-	Limitations    []string      `json:"limitations"`
+	Project         *ProjectInfo  `json:"project,omitempty"`
+	SchemaVersion   string        `json:"schema_version"`
+	Demo            bool          `json:"demo"`
+	ID              string        `json:"id"`
+	RunID           string        `json:"run_id"`
+	Revision        int           `json:"revision"`
+	CreatedAt       string        `json:"created_at"`
+	Status          string        `json:"status"`
+	QualityVerdict  string        `json:"quality_verdict"`
+	Builder         Builder       `json:"builder"`
+	Export          Export        `json:"export"`
+	Inputs          Inputs        `json:"inputs"`
+	Attempt         Attempt       `json:"attempt"`
+	Summary         Summary       `json:"summary"`
+	Coverage        Coverage      `json:"coverage"`
+	Tasks           []Task        `json:"tasks"`
+	Executions      []Execution   `json:"executions"`
+	Artifacts       []Artifact    `json:"artifacts"`
+	Observations    []Observation `json:"observations"`
+	Findings        []Finding     `json:"findings"`
+	Limitations     []string      `json:"limitations"`
 
 	// Analysis is the first part of a stages run's report (builder
 	// AnalysisSince on, analysis.go).
@@ -569,7 +555,7 @@ type Finding struct {
 	LeadRefinement *LeadRefinement `json:"lead_refinement,omitempty"`
 	// MergedFindings are the AI review findings of other review scopes the
 	// builder folded into this one because their cited code and verdict
-	// match (builder 32 on, foldDuplicateFindings). Each carries its own
+	// match (builder 32 on). Each carries its own
 	// statement and evidence; this finding's fields stay what its own verify
 	// call established.
 	MergedFindings []MergedFinding `json:"merged_findings,omitempty"`

@@ -10,9 +10,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// sliceExample reads examples/report-slices.json (the builder's output for
-// fixtures/modules/slices/input under call ceiling 15,
-// internal/worker/review/report_slices_example_test.go) as a product report.
+// sliceExample reads examples/report-slices.json, a stored report with review
+// slices and a coverage ledger, as a product report.
 func sliceExample(t *testing.T) Report {
 	t.Helper()
 	raw, err := os.ReadFile("../../examples/report-slices.json")
