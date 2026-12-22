@@ -199,31 +199,3 @@ func TestLimitStoppedProcessWithUncertainCleanupFails(t *testing.T) {
 		}
 	}
 }
-
-// capStopsHandler keeps whether its job said the controller reads cap stops.
-type capStopsHandler struct{ reads *bool }
-
-func (h capStopsHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
-}
-
-func (h capStopsHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
-	return []analysis.TaskSpec{{Key: "t.one", Required: true}}, nil
-}
-
-func (h capStopsHandler) Run(_ context.Context, job analysis.Job, _ analysis.TaskSpec, _ executor.Runner) analysis.TaskResult {
-	*h.reads = job.SessionCapStops
-	return analysis.TaskResult{Status: domain.TaskSucceeded}
-}
-
-// TC-1616: the controller's session_cap_stops sign reaches the handler's
-// job as it came (A196).
-func TestSessionCapStopsReachTheHandler(t *testing.T) {
-	for _, want := range []bool{true, false} {
-		var got bool
-		c, _ := runJobWith(t, capStopsHandler{reads: &got}, nil, func(job *workerproto.Job) { job.SessionCapStops = want })
-		if c.Outcome != "succeeded" || got != want {
-			t.Fatalf("session_cap_stops %v: outcome %s, handler saw %v", want, c.Outcome, got)
-		}
-	}
-}

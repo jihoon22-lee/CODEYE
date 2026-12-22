@@ -26,17 +26,7 @@ import (
 type HandlerInfo struct{ Name, Version, Capability string }
 
 // Job is one attempt as seen by a handler.
-type ObservedTest struct {
-	Path   string
-	Line   int
-	Status string
-}
-
-const MaxTestEvidence = 2048
-
 type Job struct {
-	// TestEvidence is populated by the worker after accepted with-tests tasks.
-	TestEvidence []ObservedTest
 	// AllowModelReview is set from the node operator's explicit source grant.
 	AllowModelReview bool
 	// AllowRepositoryCode is the node operator's explicit grant to run
@@ -67,11 +57,6 @@ type Job struct {
 	// checks or reports; analyzers never read the record itself (TC-1247).
 	ToolOptions   bool
 	MypyTypedPass bool
-	// SessionCapStops: the controller's report builder reads a session-role
-	// call recorded with the outcome model_step_output_cap and a recheck
-	// run tried a third time after one (A196). Without it the review
-	// handler reads such a call as model_output_incomplete, as before.
-	SessionCapStops bool
 	// AllowDependencyFetch lets the dependency tasks fetch the modules'
 	// third-party dependencies from their registries (the project's
 	// fetch_dependencies choice and the node operator's switch,
@@ -131,8 +116,8 @@ type Job struct {
 	// (docs/DECISIONS.md A114) when an entry of it applies; nil otherwise,
 	// and the job is then exactly the job of a run without the file. Scope
 	// is already its effective scope. Analyzers see the whole manifest;
-	// the review reads ReviewView and the report builder classifies the
-	// observations the exclusions and turned-off rules name.
+	// the report builder classifies the observations the exclusions and
+	// turned-off rules name.
 	RepositorySettings *reposettings.Applied
 }
 
@@ -155,16 +140,6 @@ func (j Job) SettingsSuppressed(purpose, analyzer, rule, path string) bool {
 		return false
 	}
 	return (path != "" && a.Excludes(path)) || a.RuleDisabled(analyzer, rule)
-}
-
-// ReviewView is the job as the model review sees it: the files the
-// settings exclude are excluded in its manifest (reposettings.ViewExcluded),
-// so no role reads them.
-func (j Job) ReviewView() Job {
-	if j.RepositorySettings != nil {
-		j.Snapshot.Manifest = j.RepositorySettings.View(j.Snapshot.Manifest)
-	}
-	return j
 }
 
 // GoCacheDirs returns the GOCACHE and STATICCHECK_CACHE of a Go analyzer

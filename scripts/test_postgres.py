@@ -87,12 +87,11 @@ SMOKES = {
 # checks instead of failing, so on CI they refuse to run without a web build.
 BROWSER_SMOKES = ("web", "nodes", "instance", "web-service")
 
-# Packages whose race-enabled tests run longest (internal/worker/review 12-17
-# minutes, internal/report 6-10 minutes on a CI runner). For CI each is split by
-# top-level test name into parts; every other package of `go list ./...` runs in
-# the REST_SHARD, so a new package is picked up without a change here.
+# Packages whose race-enabled tests run longest (internal/report 6-10 minutes on
+# a CI runner). For CI each is split by top-level test name into parts; every
+# other package of `go list ./...` runs in the REST_SHARD, so a new package is
+# picked up without a change here.
 SPLIT_PACKAGES = {
-    "github.com/jihoon22-lee/CODEYE/internal/worker/review": ("review", 3),
     "github.com/jihoon22-lee/CODEYE/internal/report": ("report", 2),
 }
 REST_SHARD = "packages"
@@ -100,28 +99,6 @@ REST_SHARD = "packages"
 # 12-core host, 2026-12-04). They only balance the parts of partition(); a test
 # not listed counts as one second, and a renamed test still runs.
 SLOW_TESTS = {
-    # internal/worker/review
-    "TestExtendedCoverageReadsPastOrdinarySlotLimitOnRetry": 179,
-    "TestPairsTaskCallBoundIsEnforced": 147,
-    "TestSliceRequestSizeWorstCaseAllLanguages": 146,
-    "TestPairsCeilingReachedMidway": 134,
-    "TestPairsRepairsCompeteNearTheCeiling": 127,
-    "TestReviewRequestSizeWorstCase": 124,
-    "TestReportSlicesNotPlanned": 123,
-    "TestSliceAdmissionKeepsTheCeiling": 78,
-    "TestCoverageVisitsSixtySevenModulesWithoutInventingCandidateVerification": 77,
-    "TestSliceSecretGating": 71,
-    "TestReviewRequestSizeWorstCaseAllLanguages": 62,
-    "TestInvestigateKeepsFindingsWhenProbeIsInvalid": 57,
-    "TestPairsCountWriteFailure": 54,
-    "TestPairsVerifySetsAsideEveryCandidate": 44,
-    "TestTriageAdmissionHoldsAShareForTheHighestSeverity": 42,
-    "TestPairsOnePairTimesOut": 41,
-    "TestPairsVerifyWithoutCallsAndTriageRetries": 40,
-    "TestPairsPlentyOfCalls": 39,
-    "TestLeadFollowupLeavesTheLaterRepairs": 26,
-    "TestScriptLeadsReadStatementsOfManyAnglesAndNamesInTime": 26,
-    "TestLeadReadersReadEveryPrefix": 21,
     # internal/report: the first takes most of the package by itself
     "TestStoredRevisionsOpenUnderChangedRules": 199,
     "TestReadPathDoesNotReachRuleHelpers": 15,
@@ -271,7 +248,7 @@ def main(argv=None):
             skipped = []
             if go_suite:
                 # Cumulative deadline for each package's race-enabled test binary.
-                # The review package takes 12 to 17 minutes on a CI runner when it
+                # The report package takes 6 to 10 minutes on a CI runner when it
                 # runs whole; 25 minutes leaves a slow runner room.
                 command = go_shard_command(args.go_shard, env) if args.go_shard else GO_TEST + ["./..."]
                 subprocess.run(command, cwd=ROOT, env=env, check=True)

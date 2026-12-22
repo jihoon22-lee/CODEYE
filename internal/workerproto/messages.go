@@ -373,11 +373,6 @@ type Job struct {
 	// TaskResult.StoppedAtLimit: a task with a process its call ended at a
 	// limit fails with handler_error and nothing is marked.
 	LimitStops bool `json:"limit_stops,omitempty"`
-	// SessionCapStops: the controller reads a session-role call recorded
-	// with the outcome model_step_output_cap and a recheck run's third try
-	// (nodeproto.Job, A196). Without it the worker records such a call as
-	// model_output_incomplete and reads it as before.
-	SessionCapStops bool `json:"session_cap_stops,omitempty"`
 	// StageProgress: the controller reads which conversation a stage holds
 	// and what its record says became of it (nodeproto.Job, A219). Without
 	// it the worker sends neither.

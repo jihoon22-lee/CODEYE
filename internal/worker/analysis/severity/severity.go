@@ -154,9 +154,6 @@ type Result struct {
 	Lowered bool
 }
 
-// Known reports whether a family decided the severity.
-func (r Result) Known() bool { return r.Family != "" }
-
 // Lookup is the default severity of a diagnostic of analyzer with the rule
 // pack id and version it ran with. notShipped says the diagnostic's file is
 // not shipped code (record.PathClass): a family then gives its Lowered

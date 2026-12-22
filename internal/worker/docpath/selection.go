@@ -143,14 +143,6 @@ func (s *Selection) translation(p string) bool {
 // of the sole shallowest documented region when the root has no README.
 func (s *Selection) Primary(p string) bool { return p == s.primary }
 
-// Linked reports whether the verified main README points to p.
-func (s *Selection) Linked(p string) bool { return s.linked[p] }
-
-// Product reports whether a document can supply additional usage excerpts.
-func (s *Selection) Product(p, class string) bool {
-	return !administrative(p, class) && !s.translation(p) && (class == Readme || s.linked[p] || (class == Design && guide(p) != notGuide))
-}
-
 func (s *Selection) rank(p, class string) int {
 	switch {
 	case s.Primary(p):

@@ -194,11 +194,6 @@ const (
 // no file is newly withheld keeps its request bytes.
 var ScreeningLimitations = []string{"default_allowlist_files_flagged", "files_not_shown_read", "large_files_read_in_pieces", "read_copy_not_removed"}
 
-// ScreeningLimitation reports a code of ScreeningLimitations.
-func ScreeningLimitation(code string) bool {
-	return slices.Contains(ScreeningLimitations, code)
-}
-
 // ReadProven reports a secrets envelope whose processed_paths are shown
 // read (PropReadProof).
 func (d Document) ReadProven() bool {

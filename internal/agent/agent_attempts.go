@@ -268,7 +268,6 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	job.ToolSettings = j.ToolSettings
 	job.ToolOptions = j.ToolSettings && j.ToolOptions
 	job.LimitStops = j.LimitStops
-	job.SessionCapStops = j.SessionCapStops
 	job.StageProgress = j.StageProgress
 	job.ExcludedModules = j.ExcludedModules
 	// The model and build scripts need the node's bound, the project's
