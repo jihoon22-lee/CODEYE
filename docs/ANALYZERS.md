@@ -1030,7 +1030,7 @@ type Analyzer interface {
 
 | 생태계 | task | 받는 도구 | 저장소 코드 실행 허가 | 받은 것의 위치 | 읽는 분석기 |
 |---|---|---|---|---|---|
-| Go | `deps.go` | `--go` | 필요 없음 | 공유 캐시 `go/mod` | go vet, Staticcheck |
+| Go | `deps.go` | `--go` | 필요 없음 | 공유 캐시 `go/mod` | go vet, Staticcheck, errcheck |
 | Rust | `deps.rust` | `--cargo` | 필요(분석기가 build script를 실행한다) | 공유 캐시 `rust/cargo` | cargo check, clippy |
 | JS/TS | `deps.javascript` | `--node`와 `--npm`·`--pnpm`·`--yarn` | 필요 없음(lifecycle script 없이 설치) | attempt 실행 사본의 `node_modules` | tsc, type-aware ESLint |
 | Python | `deps.python` | `--python`, `--uv` | 필요 없음(wheel만) | 고정이면 공유 `python/trees/<key>`, 아니면 attempt 트리 | mypy, pyright |
@@ -1038,7 +1038,7 @@ type Analyzer interface {
 
 ### Go 의존성 받기
 
-`deps.go`·`deps.go.mNN` task가 go vet과 같은 모듈 계획으로 모듈마다 의존성을 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비)). go vet과 Staticcheck는 그 뒤에도 `GOPROXY=off`로 실행하고 받은 캐시만 읽는다.
+`deps.go`·`deps.go.mNN` task가 go vet과 같은 모듈 계획으로 모듈마다 의존성을 받는다([의존성 준비](ARCHITECTURE.md#의존성-준비)). go vet·Staticcheck·errcheck는 그 뒤에도 `GOPROXY=off`로 실행하고 받은 캐시만 읽는다.
 
 - 명령: 실행 사본의 모듈 디렉터리에서 `go version`, `go mod edit -json <사본>`, `go mod download -json -modfile=<사본>`.
   - 사본은 attempt의 task 디렉터리에 복사한 `go.mod`·`go.sum`이다. 그래서 받기가 go.mod·go.sum을 고치더라도 실행 사본과 snapshot은 그대로이고 go vet의 drift 검사가 유지된다.
@@ -1582,7 +1582,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
   - 더 막지 않는다.
   - [보안](SECURITY.md)에 적었다.
 
-**측정(12 논리 CPU WSL2, 다른 에이전트의 시험이 함께 돌던 머신, load average 9~28).**
+**측정(12 논리 CPU WSL2, 다른 작업이 함께 돌던 머신, load average 9~28).**
 
 - go1.27.4, Staticcheck 2026.2.2(0.8.2), errcheck v1.30.0.
 - CODEYE가 주는 환경과 argv 그대로(위 표, `go list -e -json=…`, `go vet -json`, `staticcheck -f json -checks … -tests=true -show-ignored`, `errcheck -mod=readonly`) 세 도구를 차례로 실행하고 `nice -n 10`으로 쟀다.
@@ -1592,40 +1592,35 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 - 구성마다 세 번씩 재서 중앙값과 [최소..최대]를 적는다.
 - 벽시계 초 / CPU 초.
 
-| 표본 | 지금(도구마다 빈 캐시) | attempt 안에서 공유 | 같은 스냅샷의 앞 attempt가 남긴 캐시 | 작은 변경 뒤 |
+| 표본 | 도구마다 빈 캐시 | attempt 안에서 공유 | 같은 스냅샷의 앞 attempt가 남긴 캐시 | 작은 변경 뒤 |
 |---|---|---|---|---|
 | 이 저장소 현재 | 87.8 [85.4..88.2] / 676 | 45.3 [41.9..45.9] / 324 | 31.5 [27.8..35.5] / 221 | 29.0 [28.5..32.0] / 221 |
 | 이 저장소 이전 시점 | 43.2 [40.3..46.1] / 331 | 19.8 [18.3..20.6] / 151 | 7.3 [6.7..8.3] / 57 | 7.2 [7.2..7.4] / 57 |
 | 합성 모듈 | 11.3 [11.1..22.3] / 44 | 4.6 [4.6..5.1] / 18 | 0.37 [0.37..0.41] / 0.8 | 0.37 [0.36..0.38] / 0.8 |
 
-- 현재 표본의 도구별 중앙값은 지금 go vet 19.7·Staticcheck 37.8·errcheck 30.1초, 공유 20.3·22.1·1.8초, 남긴 캐시 9.4·20.5·1.7초다.
+- 현재 표본의 도구별 중앙값은 도구마다 빈 캐시 go vet 19.7·Staticcheck 37.8·errcheck 30.1초, 공유 20.3·22.1·1.8초, 남긴 캐시 9.4·20.5·1.7초다.
 - 남긴 캐시에서도 현재 표본이 이전 시점만큼 줄지 않는 것은 패키지 디렉터리가 key에 들어가 프로젝트 자기 패키지(여기서는 대부분의 시간)를 attempt마다 다시 컴파일하기 때문이다.
   - 표준 라이브러리와 의존 모듈만 맞는다.
-- 이전 시점 표본의 도구별 중앙값은 지금 go vet 12.7·Staticcheck 17.1·errcheck 13.3초, 공유 12.9·6.3·0.5초, 남긴 캐시 2.5·4.2·0.5초다.
+- 이전 시점 표본의 도구별 중앙값은 도구마다 빈 캐시 go vet 12.7·Staticcheck 17.1·errcheck 13.3초, 공유 12.9·6.3·0.5초, 남긴 캐시 2.5·4.2·0.5초다.
 - 작은 변경은 패키지 하나의 함수에 Staticcheck가 잡는 대입을 넣고 많이 쓰이는 함수 하나에 `Deprecated:` 주석을 단 것이다(다른 패키지의 호출부에 SA1019가 새로 나온다).
 - 합성 모듈의 변경은 printf 인자를 고치고 함수 하나를 deprecated로 둔 것이다.
 - 캐시 크기는 이전 시점 표본에서 첫 attempt 뒤 Go 225 MB·Staticcheck 19 MB였고 attempt마다 66 MB·16 MB가 늘었다.
   - 현재 표본은 첫 attempt 뒤 417 MB·60 MB, attempt마다 241 MB·57 MB가 늘었다(위 "쓰지 않은 항목 정리"가 이것을 지운다).
 
-**동일성.** 모든 구성의 모든 명령에 대해 종료 코드·stdout·stderr를 작업 사본 경로만 가린 채 같은 소스의 지금 동작과 비교했다.
+**동일성.** 모든 구성의 모든 명령에 대해 종료 코드·stdout·stderr를 작업 사본 경로만 가린 채 같은 소스를 도구마다 빈 캐시로 돌린 실행과 비교했다.
 
-- 표본 셋의 세 번씩, 작은 변경 뒤(변경 전 캐시를 쓴 실행을 변경한 소스의 지금 동작과 비교)를 포함해 모두 같았다.
+- 표본 셋의 세 번씩, 작은 변경 뒤(변경 전 캐시를 쓴 실행을 변경한 소스의 빈 캐시 실행과 비교)를 포함해 모두 같았다.
 - 타입 오류 패키지를 둔 합성 모듈도 같았다(빈 모듈 캐시는 아래).
 - 쓰지 않은 항목 정리도 같은 방식으로 확인했다.
   - 이전 시점 표본에서 캐시를 채우고 모든 수정 시각을 두 시간 앞으로 옮긴 뒤 같은 스냅샷을 분석하고, 다시 두 시간 옮겨 정리 규칙을 적용하면 캐시가 290 MB·36 MB에서 225 MB·20 MB로 줄었고, 그 캐시로 변경한 소스를 분석한 시간(6.8초)과 결과는 정리하지 않은 캐시와 같았다(두 번).
 - CODEYE 수준에서는 실제 워커가 같은 프로젝트를 두 번 분석해 둘째가 `warm`이고 보고서와 관측 envelope이 첫째와 같음을, 에이전트를 거쳐 같은 프로젝트의 claim 둘로도 CI에서 시험한다(TC-564, go vet).
-- 그 시험을 만들 때 서로 import하지 않는 두 패키지에 발견이 있으면 go vet이 패키지를 끝나는 순서대로 출력해, 캐시 없는 두 실행 사이에서도 stdout 순서와 envelope의 stream digest·byte 위치가 달랐다(관측의 id·위치·문장은 같다).
-  - 캐시와 관계없는 비결정성이어서 시험은 발견이 있는 패키지가 다른 패키지를 import하는 모듈을 쓴다.
-  - 지금은 워커가 저장 전에 순서를 정한다([go vet](#go-vet)의 저장하는 순서, TC-730).
+- go vet은 서로 import하지 않는 패키지를 끝나는 순서대로 출력한다. 캐시와 관계없는 차이이고, 워커가 저장 전에 순서를 정한다([go vet](#go-vet)의 저장하는 순서, TC-730).
 
-**CODEYE 수준의 확인.** `TestGoBuildCacheOnRealTools`로 실제 워커와 Go 분석기 셋(그리고 gofmt)을 돌려, task마다 빈 캐시(바꾸기 전 동작), attempt 캐시, 프로젝트 캐시 cold, warm, 그리고 변경한 소스의 task별 빈 캐시와 warm을 한 번씩 비교했다.
+**CODEYE 수준의 확인.** `TestGoBuildCacheOnRealTools`로 실제 워커와 Go 분석기 셋(그리고 gofmt)을 돌려, task마다 빈 캐시, attempt 캐시, 프로젝트 캐시 cold, warm, 그리고 변경한 소스의 task별 빈 캐시와 warm을 한 번씩 비교했다.
 
 - 정규화한 보고서와 관측 envelope(두 순차 실행 사이에서도 달라지는 값만 뺀 [동일성 확인](EXECUTION.md#분석기-동시-실행)의 비교)이 모두 같은 소스의 task별 빈 캐시 실행과 같았다.
-- attempt 전체 벽시계 시간은 이전 시점 표본(슬롯 1)이 46.2초에서 attempt 캐시 24.0초, cold 22.0초, warm 9.3초, 변경 뒤 warm 9.4초(변경한 소스의 빈 캐시 47.3초)였고, 현재 표본(슬롯 3)이 87.4초에서 48.7초, 46.9초, 35.2초, 37.9초(빈 캐시 89.8초)였다.
-- 각 한 번이므로 위 표의 반복 측정과 함께 읽는다.
-- 두 번 쟀다.
-  - 처음은 공간 순위·손상 처리·잠금 보강 전, 다음은 그 뒤(첫 Go task가 캐시를 열고, 잠금을 쥐고, 쓰지 않은 항목을 정리하는 지금 코드)다.
-  - 둘 다 같은 머신이고 attempt 전체 벽시계 초다.
+- 아래 표는 attempt 전체 벽시계 초이고 칸마다 한 번 쟀다. 모두 같은 머신이다.
+- "보강 뒤"가 첫 Go task에서 캐시를 열고 잠금을 쥐고 쓰지 않은 항목을 정리하는 코드다.
 
 | 실행 | 표본 | 슬롯 | load average | task별 빈 캐시 | attempt 캐시 | 프로젝트 cold | 프로젝트 warm | 변경 뒤 warm(그 소스의 빈 캐시) |
 |---|---|---|---|---|---|---|---|---|
@@ -1633,9 +1628,7 @@ Go task가 없는 attempt(Go가 아닌 프로젝트, Go task 전에 끝난 attem
 | 보강 전 | 이 저장소 현재(1,143 Go 파일) | 3 | 5~17 | 87.4 | 48.7 | 46.9 | 35.2 | 37.9 (89.8) |
 | 보강 뒤 | 이 저장소 현재(병합 뒤 1,162 Go 파일) | 3 | 시작 1.8, 끝 12.9 | 80.8 | 46.2 | 44.4 | 34.1 (캐시 493 MB) | 재지 않음 |
 
-모든 실행에서 보고서와 envelope이 같은 소스의 task별 빈 캐시 실행과 같았다.
-
-**빈 모듈 캐시에서 본 기존 비결정성.** 의존 모듈이 없는 표본(빈 `GOMODCACHE`)에서는 비교가 같지 않았다.
+**빈 모듈 캐시의 줄 순서.** 의존 모듈이 없는 표본(빈 `GOMODCACHE`)에서는 비교가 같지 않았다.
 
 - 원인은 캐시가 아니라 줄 순서다.
   - go 명령은 없는 모듈마다 `go: downloading …` 줄과 `module lookup disabled` 오류를 동시에 찍는다.
@@ -2297,7 +2290,6 @@ env.discover와 같은 규칙으로 모듈 선언에서 읽는다. 순서는 `py
 |---|---|
 | `codeye-python-ruff` v1 | `--isolated --no-respect-gitignore --select E711,E712,E713,E714,E721,E722,E9,F,B,BLE,PLE,ASYNC --ignore B905,B911,B912 --unfixable ALL`. 비교·bare except·IO/구문, pyflakes, bugbear, blind except, pylint 오류, async. 스타일 규칙과 S(flake8-bandit)는 고르지 않음. B905·B911·B912는 `strict=` 명시 요구라 제외 |
 | `codeye-python-mypy` v1 | `--config-file= --no-site-packages --explicit-package-bases --follow-imports=silent --check-untyped-defs --no-native-parser --disable-error-code=await-not-async --disable-error-code=name-defined --disable-error-code=no-redef --disable-error-code=str-format`. `--no-native-parser`는 비 ASCII 줄에서 native parser의 열이 틀려서 |
-
 | `codeye-python-pyright` v1 | `config=codeye-managed typeCheckingMode=standard`, `reportAssertAlwaysTrue`·`reportRedeclaration`·`reportUndefinedVariable`·`reportUnsupportedDunderAll`·`reportUnusedExpression`을 `none` |
 | `codeye-python-bandit` v1 | `--ini=codeye-managed --skip B101,B105,B106,B107,B613`. B101 assert는 pytest assert마다 나옴, B105~B107은 메시지에 값 자체가 들어감(비밀값은 gitleaks가 다룸), B613은 ruff PLE2502와 같은 구성 |
 
@@ -2657,7 +2649,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 - 관리 JS 작업은 타입 정보로 확인한 거부 사유의 모든 타입이 원시값일 때만 `@typescript-eslint/prefer-promise-reject-errors` 경고를 남긴다.
   - HTTP 응답 본문에서 받은 문자열이 해당한다.
   - `Error`·객체·`any`·`unknown` 가능성이 있거나 인자가 없으면 보강 경고를 내지 않는다.
-  - 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존하며 이전 보고서의 모델 발견이 보강 관찰을 인용해도 유효하다.
+  - 두 작업이 성공했고 구문 진단과 보강 진단이 같은 경로·줄·바이트 열에서 확인되면 기준선 관찰을 인용하는 발견 한 건을 표시한다. 두 관찰과 원시 출력은 각각 보존한다.
   - 기준선 결과가 없거나 실패하면 검증된 보강 진단으로 발견을 만든다.
 
 - ESLint 억제 계열: `eslint-disable`·`-line`·`-next-line`·블록, `/* eslint rule: off */`(기록 없이 진단을 지움), `/* eslint rule: error */`(선택 밖 규칙을 켬), `/* eslint-env */`, cwd의 `eslint-suppressions.json`. `--no-inline-config`와 빈 관리 suppressions 파일이면 모두 꺼져 억제가 0건이므로 `disabled`다. 그 실행에서 억제 메시지가 하나라도 나오면 `source_suppressions_not_disabled`로 실패한다. 없는 `--suppressions-location` 파일은 exit 2다.
@@ -3559,7 +3551,6 @@ Juliet은 함수 단위로 셌다(`bad` 함수의 결과는 TP, `good` 함수의
 
 - Juliet은 `fopen`·`system` 등을 매크로로 감싸 호출한다. Opengrep은 매크로 뒤의 호출을 보지 못해 그 위험 호출은 하나도 찾지 못했다. 실제 코드의 같은 호출은 fixture에서 찾는다.
 - `fstream`의 놓친 사례는 여러 파일에 걸친 변형(짝수 88, 홀수 72)과 포인터·참조·union·함수 포인터·전역을 거친 한 파일 변형(짝수 24, 홀수 16)이다.
-- 측정 뒤 새 출발점마다 양성·음성 줄을 맞추다가, `recvfrom`으로 버퍼 오프셋에 받은 뒤 종료 문자를 넣으면(`buf[n] = '\0'`) 흐름이 끊기는 것을 fixture에서 찾아 고쳤다(`recv`에는 있던 형태). 고친 뒤 Juliet C/C++, civetweb, lighttpd, h2o를 다시 실행했고 숫자는 같았다.
 
 **레이블 집합이 없는 언어.** JS/TS·Go·Rust에서 라이선스가 분명한 웹 taint 레이블 벤치마크를 찾지 못했다. SecBench.js는 라이선스가 없어 쓰지 않았다. 이 언어들은 애플리케이션 진단만 쟀다.
 
