@@ -1,0 +1,170 @@
+package stagetools
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+)
+
+// files is a project by path. A text that starts with "!" is a refusal
+// code found only by reading.
+type files map[string]string
+
+func (f files) Files() []explore.File {
+	var out []explore.File
+	for _, p := range slices.Sorted(maps.Keys(f)) {
+		if !strings.HasPrefix(f[p], "!path ") {
+			out = append(out, explore.File{Path: p, Size: int64(len(f[p]))})
+		}
+	}
+	return out
+}
+
+func (f files) Lines(p string) ([]string, string, error) {
+	text, ok := f[p]
+	switch {
+	case !ok:
+		return nil, explore.RefuseNotInSnapshot, nil
+	case text == "!error":
+		return nil, "", errors.New("open /srv/state/" + p)
+	case strings.HasPrefix(text, "!"):
+		return nil, strings.TrimPrefix(strings.TrimPrefix(text, "!"), "path "), nil
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n"), "", nil
+}
+
+func (files) EvidenceID(string, int, int) string { return "" }
+func (f files) Refused() map[string]int {
+	return map[string]int{explore.RefuseExcluded: 7, explore.RefuseWithheld: 1}
+}
+
+func ask(t *testing.T, f files, tool, args string) Result {
+	t.Helper()
+	r := NewReadSet(f).Call(t.Context(), tool, json.RawMessage(args))
+	if len(r.Text) > maxReadResult+500 || strings.Count(r.Text, "\n") > 2000 {
+		t.Errorf("%s %s: %d bytes, %d lines are more than OpenCode passes on whole", tool, args, len(r.Text), strings.Count(r.Text, "\n"))
+	}
+	return r
+}
+
+func numbered(n int) string {
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "line %d\n", i)
+	}
+	return b.String()
+}
+
+// The read tools show the project as it was received, with why a file is
+// not shown (TC-1677).
+func TestReadFileServesLines(t *testing.T) {
+	f := files{"src/a.py": "one\ntwo\nthree\n", "long.txt": numbered(5000), "wide.txt": strings.Repeat("w", 100000) + "\nnext\n", "empty": "", "key.env": "!" + explore.RefuseWithheld, "bad": "!error", "big.csv": "!path " + explore.RefuseTooLarge}
+	for args, want := range map[string]string{
+		`{"path":"src/a.py"}`:                                "src/a.py, lines 1-3 of 3\n1| one\n2| two\n3| three\n",
+		`{"path":"/work/src/a.py","start_line":2}`:           "src/a.py, lines 2-3 of 3\n2| two\n3| three\n",
+		`{"path":"./src/a.py","start_line":2,"end_line":2}`:  "src/a.py, lines 2-2 of 3\n2| two\n",
+		`{"path":"src/a.py","start_line":"3","end_line":99}`: "src/a.py, lines 3-3 of 3\n3| three\n",
+		`{"path":"empty"}`:                                   "empty, lines 1-1 of 1\n1| \n",
+	} {
+		if r := ask(t, f, "read_file", args); r.IsError || r.Text != want {
+			t.Errorf("%s: %q", args, r.Text)
+		}
+	}
+	r := ask(t, f, "read_file", `{"path":"long.txt"}`)
+	if r.IsError || !strings.HasPrefix(r.Text, "long.txt, lines 1-") || !strings.Contains(r.Text, "of 5000") || !strings.Contains(r.Text, "start_line") {
+		t.Errorf("%.80q ... %q", r.Text, r.Text[max(0, len(r.Text)-120):])
+	}
+	r = ask(t, f, "read_file", `{"path":"wide.txt"}`)
+	if r.IsError || !strings.Contains(r.Text, "[cut: the line has 100000 bytes]") || !strings.Contains(r.Text, "2| next\n") {
+		t.Errorf("%.80q ... %q", r.Text, r.Text[max(0, len(r.Text)-120):])
+	}
+	for args, want := range map[string]string{
+		`{"path":"key.env"}`:                 "refused: secret_withheld (",
+		`{"path":"big.csv"}`:                 "refused: file_too_large (",
+		`{"path":"missing.py"}`:              "refused: not_in_snapshot (",
+		`{"path":"src"}`:                     "is a directory",
+		`{"path":"../etc/passwd"}`:           "refused: invalid_arguments (",
+		`{"path":"/etc/passwd"}`:             "refused: invalid_arguments (",
+		`{}`:                                 "path is missing",
+		`{"path":"src/a.py","start_line":9}`: "the file has 3 lines",
+		`{"path":"src/a.py","start_line":3,"end_line":2}`: "end_line is below start_line",
+		`{"path":"src/a.py","start_line":0}`:              "start_line",
+	} {
+		if r := ask(t, f, "read_file", args); !r.IsError || !strings.Contains(r.Text, want) {
+			t.Errorf("%s: %q", args, r.Text)
+		}
+	}
+	if r := ask(t, f, "read_file", `{"path":"bad"}`); !r.IsError || strings.Contains(r.Text, "/srv") {
+		t.Errorf("%q", r.Text)
+	}
+}
+
+func TestListFilesNamesOrCountsThem(t *testing.T) {
+	f := files{"README.md": "x", "src/a.py": "x", "src/sub/b.py": "x", "web/c.ts": "x", "big.csv": "!path " + explore.RefuseTooLarge}
+	for args, want := range map[string]string{
+		`{}`:                      "README.md\nsrc/a.py\nsrc/sub/b.py\nweb/c.ts\n(4 files; not readable here: 7 excluded_from_snapshot, 1 secret_withheld)\n",
+		``:                        "README.md\nsrc/a.py\nsrc/sub/b.py\nweb/c.ts\n(4 files; not readable here: 7 excluded_from_snapshot, 1 secret_withheld)\n",
+		`{"path_prefix":"src/"}`:  "src/a.py\nsrc/sub/b.py\n(2 files)\n",
+		`{"path_prefix":"/work"}`: "README.md\nsrc/a.py\nsrc/sub/b.py\nweb/c.ts\n(4 files; not readable here: 7 excluded_from_snapshot, 1 secret_withheld)\n",
+		`{"path_prefix":"sr"}`:    "no files\n",
+		`{"glob":"**/*.py"}`:      "src/a.py\nsrc/sub/b.py\n(2 files)\n",
+		`{"glob":"*.ts"}`:         "web/c.ts\n(1 file)\n",
+	} {
+		if r := ask(t, f, "list_files", args); r.IsError || r.Text != want {
+			t.Errorf("%s: %q", args, r.Text)
+		}
+	}
+	if r := ask(t, f, "list_files", `{"glob":"{a"}`); !r.IsError || !strings.Contains(r.Text, "glob") {
+		t.Errorf("%q", r.Text)
+	}
+	many := files{"top.md": "x"}
+	for i := range 4000 {
+		many[fmt.Sprintf("pkg%02d/sub%d/file%04d.go", i%40, i%2, i)] = "x"
+	}
+	r := ask(t, many, "list_files", `{}`)
+	if !strings.HasPrefix(r.Text, "4001 files are too many to list; by directory:\n") || !strings.Contains(r.Text, "pkg03/ 100\n") || !strings.Contains(r.Text, "top.md\n") || !strings.Contains(r.Text, "path_prefix") {
+		t.Errorf("%.300q", r.Text)
+	}
+	if r = ask(t, many, "list_files", `{"path_prefix":"pkg03"}`); !strings.Contains(r.Text, "pkg03/sub1/file0003.go\n") || !strings.Contains(r.Text, "(100 files)") {
+		t.Errorf("%.300q", r.Text)
+	}
+}
+
+func TestSearchFindsLines(t *testing.T) {
+	f := files{"src/a.py": "import os\ndef pay(amount):\n    return amount\n", "src/b.ts": "pay(1)\nPay(2)\n", "key.env": "!" + explore.RefuseWithheld,
+		"wide.js": strings.Repeat("x", 5000) + "pay(3)" + strings.Repeat("y", 5000) + "\n", "many.txt": strings.Repeat("hit\n", 5000)}
+	for args, want := range map[string]string{
+		`{"pattern":"pay\\(\\d"}`:                              "src/b.ts\n  1: pay(1)\nwide.js\n  1: ...",
+		`{"pattern":"(?i)pay\\(","path_prefix":"src"}`:         "src/a.py\n  2: def pay(amount):\nsrc/b.ts\n  1: pay(1)\n  2: Pay(2)\n(3 lines in 2 files)\n",
+		`{"pattern":"pay(","literal":true,"glob":"*.py"}`:      "src/a.py\n  2: def pay(amount):\n(1 line in 1 file)\n",
+		`{"pattern":"pay(","literal":"true","glob":"*.py"}`:    "src/a.py\n  2: def pay(amount):\n(1 line in 1 file)\n",
+		`{"pattern":"pay(amount","glob":"*.py"}`:               "src/a.py\n  2: def pay(amount):\n(1 line in 1 file; the pattern is no regular expression and was taken as exact text)\n",
+		`{"pattern":"nowhere"}`:                                "no matching lines\n",
+		`{"pattern":"^import","path_prefix":"/work/src/a.py"}`: "src/a.py\n  1: import os\n(1 line in 1 file)\n",
+	} {
+		if r := ask(t, f, "search", args); r.IsError || !strings.HasPrefix(r.Text, want) {
+			t.Errorf("%s: %.300q", args, r.Text)
+		}
+	}
+	if r := ask(t, f, "search", `{"pattern":"pay\\(3"}`); !strings.Contains(r.Text, "xpay(3)y") || len(r.Text) > 1000 {
+		t.Errorf("the match of a long line is not shown: %.300q", r.Text)
+	}
+	if r := ask(t, f, "search", `{"pattern":"hit"}`); r.IsError || !strings.Contains(r.Text, "stopped at") {
+		t.Errorf("%.300q", r.Text[max(0, len(r.Text)-200):])
+	}
+	for args, want := range map[string]string{`{}`: "pattern is missing", `{"pattern":"` + strings.Repeat("a", 2000) + `"}`: "at most", `{"pattern":"x","path_prefix":"../.."}`: "path_prefix"} {
+		if r := ask(t, f, "search", args); !r.IsError || !strings.Contains(r.Text, want) {
+			t.Errorf("%.40s: %q", args, r.Text)
+		}
+	}
+	// A pattern may be spaces: indentation is something to look for.
+	if r := ask(t, f, "search", `{"pattern":"    ","path_prefix":"src/a.py"}`); r.IsError || !strings.Contains(r.Text, "3: ") {
+		t.Errorf("%q", r.Text)
+	}
+}

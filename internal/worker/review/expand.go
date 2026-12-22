@@ -3,13 +3,9 @@ package review
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io"
 	"os"
 	"path"
 	"slices"
@@ -20,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 )
 
 // The model has no file tools (OpenCode tool use is policy_blocked), so the
@@ -395,23 +392,5 @@ func expandWithin(ctx context.Context, snapshot source.Snapshot, scope domain.Sc
 }
 
 func readVerified(root *os.Root, e source.Entry) ([]byte, error) {
-	return readVerifiedWithin(root, e, maxFileBytes)
-}
-
-// readVerifiedWithin is readVerified for a blob of at most limit bytes.
-func readVerifiedWithin(root *os.Root, e source.Entry, limit int64) ([]byte, error) {
-	f, err := root.Open(e.Path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(b)
-	if int64(len(b)) != *e.Size || hex.EncodeToString(sum[:]) != e.SHA256 {
-		return nil, errors.New("snapshot_integrity_failed")
-	}
-	return b, nil
+	return sourceview.ReadVerified(root, e, maxFileBytes)
 }
