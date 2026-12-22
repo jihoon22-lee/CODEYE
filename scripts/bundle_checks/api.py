@@ -20,7 +20,7 @@ SERVER_STAGES = ("source", "report")
 
 
 def stage_vocabulary() -> tuple[list[str], list[str], list[str]]:
-    """Task stage keys in domain.TaskStages order, the migration 0006 CHECK
+    """Task stage keys in domain.TaskStages order, the migration 0027 CHECK
     values, and the progress.State values (docs/ARCHITECTURE.md#표시-단계와-task-단계)."""
     go = (ROOT / "internal/domain/stage.go").read_text(encoding="utf-8")
     consts = dict(re.findall(r'^\s*(Stage\w+)\s+Stage\s*=\s*"([a-z_]+)"', go, re.M))
@@ -28,21 +28,33 @@ def stage_vocabulary() -> tuple[list[str], list[str], list[str]]:
     ensure(bool(consts) and listed is not None, "domain stage constants not found")
     order = [consts[name.strip()] for name in listed.group(1).split(",") if name.strip()]
     ensure(sorted(order) == sorted(consts.values()) and len(order) == len(set(order)), "TaskStages must list every stage once")
-    migrations = sorted((ROOT / "migrations/sql").glob("0006_*.sql"))
-    ensure(len(migrations) == 1, "Missing migration 0006")
+    migrations = sorted((ROOT / "migrations/sql").glob("0027_*.sql"))
+    ensure(len(migrations) == 1, "Missing migration 0027")
     check = re.search(r"stage IN \(([^)]*)\)", migrations[0].read_text(encoding="utf-8"))
-    ensure(check is not None, "Migration 0006 has no stage CHECK")
+    ensure(check is not None, "Migration 0027 has no stage CHECK")
     stored = re.findall(r"'([a-z_]+)'", check.group(1))
     progress = (ROOT / "internal/progress/progress.go").read_text(encoding="utf-8")
     states = re.findall(r'^\s*\w+\s+State\s*=\s*"([a-z_]+)"', progress, re.M)
     return order, stored, states
 
 
+def review_stage_order() -> list[str]:
+    """The stages of a run that is not analysed stage by stage, in
+    domain.ReviewStages order."""
+    go = (ROOT / "internal/domain/stage.go").read_text(encoding="utf-8")
+    consts = dict(re.findall(r'^\s*(Stage\w+)\s+Stage\s*=\s*"([a-z_]+)"', go, re.M))
+    listed = re.search(r"var ReviewStages = \[\]Stage\{([^}]*)\}", go)
+    ensure(listed is not None, "domain.ReviewStages not found")
+    order = [consts[name.strip()] for name in listed.group(1).split(",") if name.strip()]
+    ensure(len(order) == len(set(order)), "ReviewStages repeats a stage")
+    return order
+
+
 def check_stage_enums(api: dict, order: list[str], stored: list[str], states: list[str]) -> None:
-    """The OpenAPI stage vocabulary equals the Go domain, the 0006 CHECK and
+    """The OpenAPI stage vocabulary equals the Go domain, the 0027 CHECK and
     the progress states; StageKey is source, task stages in order, report."""
     ensure(sorted(api["TaskStage"]["enum"]) == sorted(order), "Stage enum mismatch: OpenAPI/domain")
-    ensure(sorted(stored) == sorted(order), "Stage enum mismatch: migration 0006/domain")
+    ensure(sorted(stored) == sorted(order), "Stage enum mismatch: migration 0027/domain")
     ensure(api["StageKey"]["enum"] == [SERVER_STAGES[0], *order, SERVER_STAGES[1]], "StageKey enum/order mismatch")
     ensure(sorted(api["StageState"]["enum"]) == sorted(states) and len(states) == len(set(states)), "Stage state enum mismatch: OpenAPI/progress")
     ensure(api["StageDetail"]["enum"] == ["recorded", "not_recorded"], "Stage detail enum mismatch")
@@ -54,10 +66,15 @@ def check_stages(detail, stages: list, order: list[str]) -> None:
         ensure(stages == [], "Unrecorded run lists stages")
         return
     keys = [s["key"] for s in stages]
-    ensure(len(keys) >= 2 and keys[0] == SERVER_STAGES[0] and keys[-1] == SERVER_STAGES[1], "Stages must start with source and end with report")
-    middle = keys[1:-1]
-    ensure(middle == [k for k in order if k in middle], "Task stages out of order or repeated")
-    ensure(all(k in middle for k in order if k not in ("build", "test")), "Missing task stage")
+    # A run analysed stage by stage lists every analysis stage and ends with the
+    # summary, which carries the report; the other runs end with the report.
+    staged = keys == [SERVER_STAGES[0], *order]
+    if not staged:
+        ensure(len(keys) >= 2 and keys[0] == SERVER_STAGES[0] and keys[-1] == SERVER_STAGES[1], "Stages must start with source and end with report")
+        middle = keys[1:-1]
+        review = review_stage_order()
+        ensure(middle == [k for k in review if k in middle], "Task stages out of order or repeated")
+        ensure(all(k in middle for k in review if k not in ("build", "test")), "Missing task stage")
     for s in stages:
         ensure(s["reasons"] == sorted(set(s["reasons"])), "Stage reasons must be sorted and distinct")
         ensure(s["finished"] == s["succeeded"] + sum(s["counts"].values()), "Stage finished count mismatch")

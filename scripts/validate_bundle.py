@@ -819,7 +819,7 @@ def main() -> None:
     print(f"PASS: {moded} tracked text files and their paths without run-mode names (outside the history files)")
     print(f"PASS: {link_count} local Markdown file links; {len(validators)} JSON Schemas; 24 example contracts")
     print(f"PASS: example evidence hashes/ranges/counts; DAG; {len(required)} requirements traced; {openapi_refs} OpenAPI references")
-    print(f"PASS: task stage enums (domain/OpenAPI/migration 0006/progress: {len(stage_order)} stages, {len(stage_states)} states)")
+    print(f"PASS: task stage enums (domain/OpenAPI/migration 0027/progress: {len(stage_order)} stages, {len(stage_states)} states)")
     print(f"PASS: {25 + len(section_cases) + len(role_negative) + observation_negatives} negative cases; example policy timing; prompt manifest")
     print("Prompt pack SHA-256:", digest.hexdigest())
     print(f"review instructions {pack_doc['version']} (Go-only selection):", ", ".join(f"{role} {value['digest'][:12]}" for role, value in role_files.items()))

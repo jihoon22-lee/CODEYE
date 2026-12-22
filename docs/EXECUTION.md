@@ -98,6 +98,10 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 - 이 근거는 기존 실행에서 추출한다.
 - [합성 예시](../examples/go-test-failures.json) · [보고서의 테스트 결과](REPORT.md#테스트-결과)
 
+## 분석 단계 실행
+
+`stages` 프로필은 분석 지침의 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. PR 실행에서는 고를 수 없다.
+
 ## Native 실행기
 
 코드: [`internal/worker/executor`](../internal/worker/executor). zero value `executor.Executor`를 쓰며 동시 `Run`이 안전하다. 분석기는 `executor.Runner` 인터페이스에 의존한다. 결과는 `Result` 하나이고 오류를 따로 반환하지 않는다.
