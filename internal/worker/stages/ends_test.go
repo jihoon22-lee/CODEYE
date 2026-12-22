@@ -165,6 +165,23 @@ func TestConversationThatDoesNotFinish(t *testing.T) {
 	}
 }
 
+// TC-1813: a message cut before the model sent anything names no session, so
+// the follow-up is not sent; the stage says that the model was silent, not
+// that a session was lost.
+func TestSilentModelIsTheReason(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if len(c.texts) == 1 {
+			return opencode.Reply{Reason: opencode.ReasonStepTimeout}
+		}
+		return opencode.Reply{Reason: opencode.ReasonSessionLost, Cleanup: executor.CleanupNotStarted}
+	})
+	r.run(stageTask("environment"))
+	p, c := r.parts["environment"], r.docs["environment"].Conversations[0]
+	if c.Ended != opencode.ReasonStepTimeout || c.Messages != 1 || p.Status != "not_done" || !strings.Contains(p.Reason, "아무것도 보내지 않았다") {
+		t.Errorf("%+v %+v", c, p)
+	}
+}
+
 // TC-1797: a stage held through an OpenCode release CODEYE was not exercised
 // with says so once, however many messages it took.
 func TestStageThroughAnUntestedOpenCode(t *testing.T) {

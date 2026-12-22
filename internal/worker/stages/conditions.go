@@ -77,6 +77,7 @@ var conditions = map[string]condition{
 
 	"model_unavailable":          {Reason: "모델이 답하지 않았다", Unblock: "모델 서버가 도는지 확인하고 다시 분석한다"},
 	"model_rate_limited":         {Reason: "모델 공급자의 사용량 제한에 걸렸다", Unblock: "사용량 제한이 풀린 다음 다시 분석한다"},
+	opencode.ReasonStepTimeout:   {Reason: "모델이 5분 넘게 아무것도 보내지 않았다", Unblock: "모델 서버가 답하는지 확인하고 다시 분석한다"},
 	opencode.ReasonAuthFailed:    {Reason: "모델 공급자가 인증 정보를 거부했다", Unblock: "관리자가 모델의 인증 정보를 고친 다음 다시 분석한다"},
 	opencode.ReasonModelNotFound: {Reason: "모델 공급자에 설정한 모델이 없다", Unblock: "관리자가 설정의 모델 이름을 고친 다음 다시 분석한다"},
 

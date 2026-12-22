@@ -252,6 +252,12 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 			out.record.Messages--
 			continue
 		}
+		if reply.Reason == opencode.ReasonSessionLost && out.record.Messages > 1 {
+			// Nothing was sent: the message before it named no session. How
+			// that one ended is why the conversation ended.
+			out.record.Messages--
+			break
+		}
 		code = ended(reply.Reason)
 		if !goesOn(reply.Reason) {
 			break
