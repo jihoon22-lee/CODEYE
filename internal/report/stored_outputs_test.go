@@ -193,8 +193,8 @@ func readOutputs(t *testing.T, raw []byte, others map[string]report.Report) map[
 
 // TC-1806: a report that is stored opens, shows, exports, compares and
 // verifies as it did when testdata/stored-outputs.json was written, whatever
-// happens to the code that builds new reports. A digest there changes only with a deliberate
-// change of an output; CODEYE_UPDATE_EXAMPLES=1 rewrites the file.
+// happens to the code that builds new reports. A digest there changes only with
+// a deliberate change of an output; CODEYE_UPDATE_EXAMPLES=1 rewrites the file.
 func TestStoredReportsReadAsBefore(t *testing.T) {
 	const golden = "testdata/stored-outputs.json"
 	others := map[string]report.Report{}
@@ -208,7 +208,7 @@ func TestStoredReportsReadAsBefore(t *testing.T) {
 	}
 	got := map[string]map[string]string{}
 	for _, path := range storedReportFiles(t) {
-		got[filepath.ToSlash(strings.TrimPrefix(path, "../../"))] = readOutputs(t, storedReportBytes(t, path), others)
+		got[strings.TrimPrefix(filepath.ToSlash(path), "../../")] = readOutputs(t, storedReportBytes(t, path), others)
 	}
 	if os.Getenv("CODEYE_UPDATE_EXAMPLES") != "" {
 		b, err := json.MarshalIndent(got, "", "  ")

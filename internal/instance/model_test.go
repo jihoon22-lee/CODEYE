@@ -211,14 +211,17 @@ func TestRetiredModelSettingsAreIgnored(t *testing.T) {
 	if len(names) != 14 || names[0] != "agent.model.relay_file" || !strings.HasPrefix(RetiredSettingsText(names), "settings no longer used: agent.model.relay_file, agent.model.review_max_calls, ") {
 		t.Fatalf("%v", names)
 	}
+	if _, err := Parse([]byte(`{"schema_version":"0.1","database":{"mode":"external"},"agent":{"model":{"review_calls":1}}}`), tools); err == nil {
+		t.Fatal("a setting that never existed was accepted")
+	}
+	if runtime.GOOS == "windows" {
+		return // the OpenCode of fakeHome is a POSIX shell script
+	}
 	home := fakeHome(t, "", "")
 	a, errA := ResolveModel(c, layout, home)
 	b, errB := ResolveModel(d, layout, home)
 	if errA != nil || errB != nil || !reflect.DeepEqual(a, b) {
 		t.Fatalf("%+v (%v)\n%+v (%v)", a, errA, b, errB)
-	}
-	if _, err := Parse([]byte(`{"schema_version":"0.1","database":{"mode":"external"},"agent":{"model":{"review_calls":1}}}`), tools); err == nil {
-		t.Fatal("a setting that never existed was accepted")
 	}
 }
 
