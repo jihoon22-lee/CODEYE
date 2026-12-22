@@ -786,6 +786,7 @@
           "properties": {"entry": {"type": "string"}, "analyzer": {"type": "string"}, "index": {"type": "integer", "minimum": -1}, "value": {"type": "string", "maxLength": 256}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}},
         "ignored_files": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1}},
         "excluded_files": {"type": "integer", "minimum": 0},
+        "excluded_modules": {"type": "array", "minItems": 1, "uniqueItems": true, "description": "선택. 소스가 모두 exclude에 걸려 분석기 작업을 계획하지 않은 모듈의 언어와 경로(저장소 루트는 .)를 언어, 경로 순으로 둔다. 노드가 알리지 않았거나 그런 모듈이 없으면 없다(docs/REPORT.md#저장소-설정).", "items": {"type": "object", "additionalProperties": false, "required": ["ecosystem", "path"], "properties": {"ecosystem": {"enum": ["cpp", "go", "java", "javascript", "python", "rust"]}, "path": {"type": "string", "minLength": 1}}}},
         "suppressed_observations": {"type": "integer", "minimum": 0},
         "suppressed_findings": {"type": "integer", "minimum": 0}
       }},

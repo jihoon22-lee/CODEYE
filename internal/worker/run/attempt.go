@@ -398,6 +398,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if err != nil || len(specs) == 0 {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonHandlerError, nil
 	}
+	w.recordExcludedModules(taskContext, a, handler, ajob)
 	seen := map[string]bool{}
 	for _, s := range specs {
 		// An unknown stage is a handler bug; "" is sent as no stage (not recorded).

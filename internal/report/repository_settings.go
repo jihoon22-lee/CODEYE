@@ -7,6 +7,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -72,6 +73,10 @@ type RepositorySettings struct {
 	// ExcludedFiles is the number of files the settings took out of the
 	// requested scope (the sum of the exclusions and the include's).
 	ExcludedFiles int `json:"excluded_files"`
+	// ExcludedModules are the modules no analyzer was planned for because
+	// the exclude patterns match all their source (A220); absent without
+	// one, and in a report of a worker that did not tell them.
+	ExcludedModules []reposettings.ExcludedModule `json:"excluded_modules,omitempty"`
 	// SuppressedObservations and SuppressedFindings are the tool
 	// diagnostics and tool findings the report leaves out for the settings.
 	SuppressedObservations int `json:"suppressed_observations"`
@@ -145,13 +150,36 @@ func settingsOf(in Input, rm *analysis.ResultManifest, m source.Manifest) (*Repo
 			s.ExcludedFiles++
 		}
 	}
-	if s.ExcludedFiles != rec.ExcludedFiles {
+	if s.ExcludedFiles != rec.ExcludedFiles || !excludedModulesHold(rec.ExcludedModules, m, a) {
 		return s, nil, false
 	}
+	s.ExcludedModules = slices.Clone(rec.ExcludedModules)
 	if !a.Active() {
 		return s, nil, true
 	}
 	return s, a, true
+}
+
+// excludedModulesHold reports that every module holds a source file of its
+// language that an exclude pattern of a matches. Which files are a module's
+// own is the plan's to say: a module inside another is not the outer one's.
+func excludedModulesHold(modules []reposettings.ExcludedModule, m source.Manifest, a *reposettings.Applied) bool {
+	if len(modules) == 0 {
+		return true
+	}
+	out := source.Manifest{}
+	for _, e := range m.Entries {
+		if a.Exclusion(e.Path) >= 0 {
+			out.Entries = append(out.Entries, e)
+		}
+	}
+	return !slices.ContainsFunc(modules, func(x reposettings.ExcludedModule) bool {
+		scope := domain.Scope{Kind: "full"}
+		if x.Path != "." {
+			scope = domain.Scope{Kind: "paths", Paths: []string{x.Path}}
+		}
+		return pack.SourceFiles(out, scope)[x.Ecosystem] == 0
+	})
 }
 
 // settingsFilter leaves out of one analyzer contribution the diagnostics
@@ -266,6 +294,11 @@ func validRepositorySettings(r Report) error {
 			return invalidf("repository settings rule is invalid")
 		}
 		observations += x.Observations
+	}
+	for i, x := range s.ExcludedModules {
+		if x.Ecosystem == "" || x.Path == "" || len(s.Exclude) == 0 || s.ExcludedFiles == 0 || i > 0 && reposettings.CompareModules(s.ExcludedModules[i-1], x) >= 0 {
+			return invalidf("repository settings excluded module is invalid")
+		}
 	}
 	applied := s.State == reposettings.StateApplied
 	if files != s.ExcludedFiles || observations != s.SuppressedObservations || s.SuppressedFindings < 0 ||

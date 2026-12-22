@@ -427,6 +427,11 @@ type Job struct {
 	// send them. Absent from older controllers, which would refuse both:
 	// a stage's progress is then its task's status alone.
 	StageProgress bool `json:"stage_progress,omitempty"`
+	// ExcludedModules: the controller's report builder reads the
+	// repository_settings record's excluded_modules (A219). Only then does
+	// a node write them. Absent from older controllers, whose strict result
+	// manifest decoder would refuse the field.
+	ExcludedModules bool `json:"excluded_modules,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.

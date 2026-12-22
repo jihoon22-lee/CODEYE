@@ -255,16 +255,16 @@ func TestLimitStopsReachTheJob(t *testing.T) {
 	}
 }
 
-// TC-1774: the controller's stage_progress sign reaches the worker's job as
-// it came.
+// TC-1774, TC-1777: the controller's stage_progress and excluded_modules
+// signs reach the worker's job as they came.
 func TestStageProgressReachesTheJob(t *testing.T) {
 	ag := Agent{cfg: Config{}}
 	for _, want := range []bool{true, false} {
 		a := activeAttempt{}
 		a.job.Source = nodeproto.JobSource{Kind: "git"}
-		a.job.StageProgress = want
-		if j := ag.buildJob(&a); j.StageProgress != want {
-			t.Errorf("stage_progress %v: job %v", want, j.StageProgress)
+		a.job.StageProgress, a.job.ExcludedModules = want, want
+		if j := ag.buildJob(&a); j.StageProgress != want || j.ExcludedModules != want {
+			t.Errorf("%v: job %v %v", want, j.StageProgress, j.ExcludedModules)
 		}
 	}
 }

@@ -72,6 +72,21 @@ describe('repository settings in the report', () => {
     expect([item.status, item.reason]).toEqual(['excluded', 'repository_settings']);
     expect(explainReason('repository_settings')).not.toBe('repository_settings');
   });
+  // TC-1777: a module no analyzer was planned for is named with its language.
+  it('names the modules the settings left out as a whole', () => {
+    const built = { ...structuredClone(settingsReport), demo: false } as Doc;
+    const names = (doc: Doc) => {
+      render(<RepositorySettingsNote settings={parseAnalysisReport(doc, doc.run_id).repositorySettings!} />);
+      const text = document.querySelector('[data-settings-state="applied"]')?.textContent ?? '';
+      cleanup();
+      return text;
+    };
+    expect(names(built)).toMatch(/제외 설정으로 분석하지 않은 모듈.*Go.*svc\/b/);
+    expect(names(withSettings({ ...applied, excluded_modules: [{ ecosystem: 'cpp', path: '.' }] }))).toMatch(/C \/ C\+\+.*저장소 루트/);
+    expect(names(withSettings(applied))).not.toContain(t.repositorySettings.excludedModules);
+    const bad = withSettings({ ...applied, exclude: [], excluded_files: 4, suppressed_observations: 6, excluded_modules: [{ ecosystem: 'go', path: 'gen' }] });
+    expect(() => parseAnalysisReport(bad, bad.run_id)).toThrow();
+  });
   it('refuses inconsistent sections and does not show one under an earlier builder', () => {
     const doc = withSettings({ ...applied, excluded_files: 6 });
     expect(() => parseAnalysisReport(doc, doc.run_id)).toThrow();

@@ -210,10 +210,11 @@ def main() -> None:
     rs = settings_report["repository_settings"]
     ensure(rs["state"] == "applied" and rs["source"] == "base"
            and rs["excluded_files"] == sum(x["files"] for x in rs["exclude"]) + rs["include"]["outside_files"] > 0
+           and rs["excluded_modules"] == [{"ecosystem": "go", "path": "svc/b"}]
            and rs["suppressed_observations"] == sum(x["observations"] for x in rs["exclude"]) + rs["include"]["observations"] + sum(x["observations"] for x in rs["disable_rules"])
            and any(l.startswith("repository_settings_excluded_files:") for l in settings_report["limitations"])
            and not any(d["status"] == "selected" and d["path"].startswith("docs/") for d in settings_report["documents"]["items"]),
-           "Repository settings report without its applied section, its sums or its excluded document")
+           "Repository settings report without its applied section, its sums, its excluded module or its excluded document")
     # A completed run whose AI review was not requested (A181): no model on the agent, the
     # review tasks unsupported or skipped as their consequence, and still completed.
     not_requested = json_file(ROOT / "internal/report/testdata/report-not-requested.json")

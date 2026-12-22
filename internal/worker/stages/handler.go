@@ -18,6 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -127,6 +128,12 @@ func New(cfg Config) (*Handler, error) {
 	}
 	cfg.Limits = cfg.Limits.withDefaults()
 	return &Handler{cfg: cfg}, nil
+}
+
+// ExcludedModules implements analysis.ModuleExcluder: the stages plan the
+// tools of the base handler.
+func (h *Handler) ExcludedModules(ctx context.Context, job analysis.Job) ([]reposettings.ExcludedModule, error) {
+	return analysis.ExcludedModulesOf(ctx, h.cfg.Base, job)
 }
 
 func (h *Handler) Info() analysis.HandlerInfo {

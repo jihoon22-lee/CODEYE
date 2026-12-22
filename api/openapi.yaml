@@ -4293,6 +4293,7 @@ components:
         profile: {enum: [deep-review, with-tests, focused, stages]}
         scope: {$ref: '#/components/schemas/Scope'}
         stage_progress: {type: boolean, description: controller가 단계의 기록 상태와 대화 번호를 읽는다(A219). 이전 controller는 보내지 않고 노드는 그때 둘 다 보내지 않는다.}
+        excluded_modules: {type: boolean, description: controller가 저장소 설정 기록의 excluded_modules를 읽는다(A219). 이전 controller는 보내지 않고 노드는 그때 그 모듈을 기록하지 않는다.}
         analysis:
           $ref: '#/components/schemas/AnalysisChoices'
           description: 프로젝트의 분석 선택(기본값 적용). --project-analysis-policy 노드가 따르고, 다른 노드는 자기 root별 허가를 상한으로 둔다. 이전 controller는 보내지 않는다.

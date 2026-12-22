@@ -3,6 +3,7 @@ package reposettings
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -482,6 +483,14 @@ func TestRecordValidation(t *testing.T) {
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	// A record without excluded modules is written as before them.
+	if raw, err := json.Marshal(good); err != nil || strings.Contains(string(raw), "excluded_modules") {
+		t.Fatalf("%s %v", raw, err)
+	}
+	good.ExcludedFiles, good.ExcludedModules = 2, []ExcludedModule{{Ecosystem: "go", Path: "legacy"}, {Ecosystem: "python", Path: "."}}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
 	for name, mutate := range map[string]func(*Record){
 		"state":       func(r *Record) { r.State = "maybe" },
 		"source":      func(r *Record) { r.Source = "" },
@@ -495,6 +504,18 @@ func TestRecordValidation(t *testing.T) {
 		"base no sha": func(r *Record) { r.Source = SourceBase },
 		"rule":        func(r *Record) { r.DisableRules = []Rule{{"Go Vet", "x"}} },
 		"unsorted":    func(r *Record) { r.IgnoredFiles = []string{"b/.codeye.yml", "a/.codeye.yml"} },
+		"module path": func(r *Record) { r.ExcludedModules = []ExcludedModule{{Ecosystem: "go", Path: "../x"}} },
+		"module ecosystem": func(r *Record) {
+			r.ExcludedModules = []ExcludedModule{{Ecosystem: "Go!", Path: "x"}}
+		},
+		"modules unsorted": func(r *Record) {
+			r.ExcludedModules = []ExcludedModule{{Ecosystem: "go", Path: "b"}, {Ecosystem: "go", Path: "a"}}
+		},
+		"module twice": func(r *Record) {
+			r.ExcludedModules = []ExcludedModule{{Ecosystem: "go", Path: "a"}, {Ecosystem: "go", Path: "a"}}
+		},
+		"modules without exclude": func(r *Record) { r.Exclude = []string{} },
+		"modules without files":   func(r *Record) { r.ExcludedFiles = 0 },
 	} {
 		r := good
 		mutate(&r)
