@@ -96,6 +96,58 @@ func TestSessionMessageEndsAfterTheModelFinished(t *testing.T) {
 	}
 }
 
+// foreignStreams are event streams of a stage message that requested
+// something outside the caller's tools, after a call to one of them.
+func foreignStreams(own string) map[string]string {
+	begin := sessionLine("step_start", nil) + sessionLine("tool_use", map[string]any{"tool": own})
+	return map[string]string{"another tool": begin + bashUse, "a permission": begin + permission}
+}
+
+// TC-1701: a message that was ended after its finish is screened like every
+// other end (A197): a request outside the caller's tools makes it
+// policy_blocked, and its process stays named as stopped by the call.
+func TestFinishedSessionMessageIsScreenedForForeignRequests(t *testing.T) {
+	proc := executor.ProcessIdentity{PID: 9, StartTime: 3}
+	for name, stream := range foreignStreams("codeye_finish") {
+		t.Run(name, func(t *testing.T) {
+			finished := make(chan struct{})
+			close(finished)
+			s := stepSession(t, keyConfig(t), t.TempDir(), SessionRoleStage, runnerFunc(func(ctx context.Context, spec executor.Spec) executor.Result {
+				if reflect.DeepEqual(spec.Args, []string{"--version"}) {
+					return successful("opencode v2.6.3\n")
+				}
+				<-ctx.Done()
+				return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed, Process: proc,
+					Stdout: executor.Stream{Data: []byte(stream)}}
+			}))
+			r := s.Send(t.Context(), Message{Text: "x", Server: &fakeServer{listed: true}, ServerBytes: 1,
+				Finished: finished, FinishGrace: 20 * time.Millisecond, Timeout: time.Minute})
+			if r.Reason != "policy_blocked" || r.Stopped != proc || r.Cleanup != executor.CleanupConfirmed {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+}
+
+// TC-1701: a message whose process never asked for the caller's tool list
+// is screened as well: the request outside the tools decides, not the
+// missing tools.
+func TestUnlistedToolServerIsScreenedForForeignRequests(t *testing.T) {
+	for name, stream := range foreignStreams("codeye_run") {
+		t.Run(name, func(t *testing.T) {
+			s := stepSession(t, keyConfig(t), t.TempDir(), SessionRoleStage, runnerFunc(func(_ context.Context, spec executor.Spec) executor.Result {
+				if reflect.DeepEqual(spec.Args, []string{"--version"}) {
+					return successful("opencode v2.6.3\n")
+				}
+				return successful(stream)
+			}))
+			if r := s.Send(t.Context(), Message{Text: "x", Server: &fakeServer{}, ServerBytes: 1}); r.Reason != "policy_blocked" {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+}
+
 // TC-1700: whether a node can hold tool sessions is known before anything
 // is sent, with what is missing.
 func TestToolSessionsSaysWhatIsMissing(t *testing.T) {

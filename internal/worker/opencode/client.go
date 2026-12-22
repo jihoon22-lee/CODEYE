@@ -989,12 +989,19 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		}
 		if run.Cleanup == executor.CleanupConfirmed && errors.Is(context.Cause(ctx), errFinished) {
 			// The model had said it is finished: what it did is the answer,
-			// and its process was ended for going on.
+			// and its process was ended for going on. A request outside the
+			// caller's tools still decides (A197).
 			reply.Cleanup = run.Cleanup
+			if foreignRequest(run.Stdout.Data, exploring) {
+				reply.Reason = "policy_blocked"
+			}
 			return
 		}
 		if st.server != nil && !st.server.Listed() && run.Status == executor.StatusExited && run.Cleanup == executor.CleanupConfirmed && outcome(run) == "" {
 			reply.Cleanup, reply.Reason = run.Cleanup, ReasonExplorationUnavailable
+			if foreignRequest(run.Stdout.Data, exploring) {
+				reply.Reason = "policy_blocked"
+			}
 			return
 		}
 	}
