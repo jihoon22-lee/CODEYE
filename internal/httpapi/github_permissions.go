@@ -233,7 +233,9 @@ type credentialCheck struct {
 	// SourceCredentialPersonal (the owner's token) or SourceCredentialNone
 	// (no stored token: public repositories are read anonymously).
 	credential string
-	check      github.PermissionCheck
+	// token: there is a stored token and the service can read it.
+	token bool
+	check github.PermissionCheck
 	// at is when GitHub was asked, zero when it was not.
 	at time.Time
 }
@@ -340,8 +342,8 @@ func credentialOf(capability string, reads, writes credentialCheck) credentialCh
 	case github.CapReadCollaboratorPermission:
 		// The commenter's role is read like the source (handleWebhookDelivery),
 		// but a comment is a mention only of the platform account
-		// (githubWebhook): without a platform token no mention arrives.
-		if writes.credential == postgres.SourceCredentialNone {
+		// (githubWebhook): without a platform token no mention is taken.
+		if !writes.token {
 			return writes
 		}
 	}
@@ -376,8 +378,8 @@ func (s *Server) platformCheck(ctx context.Context, host, repository string, cli
 	case client.Token == "" && writesOnly:
 		return credentialCheck{credential: postgres.SourceCredentialNone, check: everyCapability(github.StateMissing, github.ReasonNoCredential)}
 	}
-	c := credentialCheck{credential: postgres.SourceCredentialPlatform}
-	if client.Token == "" {
+	c := credentialCheck{credential: postgres.SourceCredentialPlatform, token: client.Token != ""}
+	if !c.token {
 		c.credential = postgres.SourceCredentialNone
 	}
 	c.check, c.at = s.repositoryPermissions(ctx, host, repository, client, permissionTimeout)

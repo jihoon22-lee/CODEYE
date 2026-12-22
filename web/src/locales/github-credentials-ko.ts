@@ -147,7 +147,7 @@ export const githubPermissionsKo = {
 export const projectGitHubPermissionsKo = {
   title: 'GitHub 권한',
   explain: '이 저장소에서 CODEYE의 기능을 쓸 수 있는지 GitHub에 물어봅니다.',
-  notGitHub: 'GitHub 저장소가 아니어서 해당하는 권한이 없습니다.',
+  notApplicable: 'GitHub API를 쓸 수 없는 저장소라 해당하지 않습니다.',
   listLabel: (target: string) => `${target}의 기능별 권한`,
   // Whose credential does the work, named as the run screen names the source's (ko.runs.sourceCredentials).
   usedBy: (credential: string) => `쓰는 인증정보: ${credential}`,

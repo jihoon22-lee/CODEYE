@@ -231,10 +231,10 @@ codeye up https://github.com/OWNER/REPO/pull/123       # pull request
 |---|---|
 | `read_repository`, `read_contents`, `read_pull_requests` | 소스를 읽는 인증정보다. 소유자의 개인 토큰이 있으면 `personal`, 없으면 `platform`, 둘 다 없으면 `none`(익명)이다 |
 | `write_pull_request_comments`, `write_issues` | 언제나 플랫폼 토큰이다. 없으면 `none`이고 `missing`(`no_credential`)이다 |
-| `read_collaborator_permission` | 소스를 읽는 인증정보다. 멘션은 플랫폼 계정을 부르는 것이라, 플랫폼 토큰이 없으면 `none`이고 `missing`(`no_credential`)이다 |
+| `read_collaborator_permission` | 소스를 읽는 인증정보다. 멘션은 플랫폼 계정을 부르는 것이라, 플랫폼 토큰이 없으면 댓글과 이슈처럼 `none`이고 `missing`(`no_credential`)이다 |
 
 - 개인 토큰을 쓸 수 없으면 그 토큰이 하는 읽기는 `missing`이고 사유는 `git_personal_token_unavailable`이나 `git_personal_token_owner_disabled`다. 분석과 같이 플랫폼 토큰으로 바꿔 확인하지 않는다.
-- 서비스가 플랫폼 인증정보 파일을 읽지 못하면 플랫폼 토큰이 하는 일은 `not_checked`(`credential_file_unreadable`)다.
+- 서비스가 플랫폼 인증정보 파일을 읽지 못하면 플랫폼 토큰이 하는 일과 멘션은 `not_checked`(`credential_file_unreadable`)다.
 - 호스트와 저장소는 프로젝트에서만 읽는다. 요청으로 다른 저장소를 넣을 수 없다.
 - GitHub 저장소가 아니거나 그 호스트의 GitHub API를 쓸 수 없으면(오프라인 정책 포함) GitHub에 묻지 않고 `issue_not_github_repository`로 답한다.
 - scope, 토큰 종류, 계정 이름은 답에 없다. 플랫폼 토큰은 관리자가 **관리 > Git 공급자**에서, 개인 토큰은 소유자가 계정 화면의 **Git 접근 토큰**에서 바꾼다. [결정 A249](DECISIONS.md#계정과-권한)

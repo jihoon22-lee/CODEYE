@@ -9,8 +9,8 @@ import { ErrorNote } from './RunPanel';
 
 // The permission check (docs/GITHUB.md#권한-확인): the administrator's of the platform credential on any
 // repository, and the list of a project's settings tab. Both show each capability from the service's
-// structured states and reasons. Only granted is shown as possible; unknown and not checked say so. A missing capability
-// says what the user loses and where it is granted. The check never blocks anything.
+// structured states and reasons. Only granted is shown as possible; unknown and not checked say so. A
+// missing capability says what the user loses and where it is granted. The check never blocks anything.
 
 const repositoryForm = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/;
 
@@ -138,7 +138,7 @@ function projectReason(reason: string): string {
 // where it is granted. Where a credential is changed is said once under the list. account is the
 // platform account of the host, as the tools screen shows it to every user.
 export function ProjectCapabilities({ result, account }: { result: ProjectGitHubPermissions; account: string | null }) {
-  if (result.unavailable_reason !== null) return <p role="status">{own.notGitHub}</p>;
+  if (result.unavailable_reason !== null) return <p role="status">{own.notApplicable}</p>;
   const open = new Set(result.capabilities.filter(c => c.state !== 'granted').map(c => c.credential));
   return <div aria-live="polite">
     <ul className="plain capability-list" aria-label={own.listLabel(`${result.host}/${result.repository}`)}>

@@ -78,10 +78,10 @@ describe('the GitHub permissions of the settings tab', () => {
     expect(place()!.textContent).toContain(own.platformWhere(null));
   });
 
-  it('says when the project has no GitHub repository to ask about', async () => {
+  it('says when the repository host has no GitHub API to ask', async () => {
     mount(() => json(200, { ...NOT_GITHUB, host: 'git.example.test', repository: 'acme/widget' }));
     press();
-    expect(await within(place()!).findByText(own.notGitHub)).toBeTruthy();
+    expect(await within(place()!).findByText(own.notApplicable)).toBeTruthy();
     expect(place()!.querySelector('[data-capability]')).toBeNull();
   });
 

@@ -247,7 +247,8 @@ func (w *permissionWorld) mentions(project, repository string) {
 // TC-1841: a credential that cannot be used is named and never replaced by
 // the other one: a refused personal token (its stored state stays), one the
 // service cannot read, a disabled owner's; no platform token, which stops
-// the comments, the issues and the mentions; an unreadable platform file.
+// the comments, the issues and the mentions; an unreadable platform file,
+// which leaves the same three not_checked.
 func TestProjectPermissionsWithoutAUsableCredential(t *testing.T) {
 	w := newPermissionWorld(t)
 	ctx := context.Background()
@@ -288,7 +289,7 @@ func TestProjectPermissionsWithoutAUsableCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	const unread = "platform/not_checked/credential_file_unreadable"
-	w.expect(w.check(project, w.owner), reads("personal"+readOK, "personal"+readOK, unread))
+	w.expect(w.check(project, w.owner), reads("personal"+readOK, unread, unread))
 	if r := w.check(other, w.manager); r.body["checked_at"] != nil {
 		t.Fatalf("a time without a request %s", r.raw)
 	} else {
