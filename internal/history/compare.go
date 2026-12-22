@@ -49,7 +49,8 @@ const (
 	// resolved finding nor a failed review.
 	ReasonModelNotRequested = "model_review_not_requested"
 	// A model that does not raise a candidate again has not observed that
-	// it was fixed: model candidates are never resolved_observed.
+	// it was fixed: only the check of a saved checklist item that is made
+	// again and passes has (itemPassed).
 	ReasonModelAbsence = "model_absence_not_observation"
 	// Rule context (docs/ANALYZERS.md#규칙-문맥과-소스-안-억제, docs/REPORT.md#항목-상태). A tool finding is
 	// resolved only when its rule pack and selection and the handling of

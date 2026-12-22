@@ -333,7 +333,7 @@ var auditActions = map[string]bool{
 	AuditRecoveryConfirmed: true, AuditRetentionApplied: true, AuditSourceRootEveryone: true, AuditServiceSettingsSet: true,
 	AuditGitHubTokenSet: true, AuditGitHubTokenRemoved: true, AuditProjectRenamed: true, AuditProjectArchived: true,
 	AuditProjectUnarchived: true, AuditProjectDeleted: true, AuditLoginEmailSet: true, AuditUserEnabled: true, AuditGitHubChecked: true,
-	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true,
+	AuditProjectDeletionRequested: true, AuditProjectDeletionRetried: true, AuditProjectChecklistSaved: true,
 	AuditGitCredentialSaved: true, AuditGitCredentialChecked: true, AuditGitCredentialRemoved: true,
 }
 

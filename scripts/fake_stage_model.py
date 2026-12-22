@@ -84,6 +84,10 @@ PROJECT = {
         "}\n"),
 }
 
+# The project after its first analyses: the page has the form its check missed. No line moves, so every
+# place above holds for both.
+CHANGED = {"notes.py": PROJECT["notes.py"].replace("<h1>메모</h1><ul>", '<h1>메모</h1><form method=post><input name=title></form><ul>')}
+
 
 def place(path: str, text: str) -> str:
     """The location of the first line of a project file that holds text."""
@@ -133,6 +137,10 @@ class Ask:
         found = re.findall(r"^이 대화는 다음만 맡는다: (.+)$", self.prompt, re.M)
         return [s.strip() for s in found[-1].split(",")] if found else []
 
+    def knows(self, ident: str) -> bool:
+        """An item of the checklist this stage was handed."""
+        return f'"id":"{ident}"' in self.prompt
+
     def findings(self) -> list[tuple[str, str]]:
         """(id, line) of every tool result handed over."""
         return re.findall(r"^(F\d+) (.+)$", self.prompt, re.M)
@@ -162,10 +170,13 @@ def documents(ask):
 
 
 def build(ask):
+    # The mock says where its way of starting came from: the project's saved recipe or its own.
+    saved = "저장된 실행 방법" in ask.prompt and '"start":"python3 notes.py"' in ask.prompt
     checked = yield tool("run", command="python3 -m py_compile notes.py test_notes.py && echo compiled", purpose="문법 확인")
     yield record("steps", command_id=number(checked), purpose="모의: 문법 확인", result="pass")
     started = yield tool("app_start", command="python3 notes.py", ready_url=BASE + "/api/notes")
-    yield record("steps", command_id=number(started), purpose="모의: 앱이 뜨는지 확인", result="pass")
+    yield record("steps", command_id=number(started), purpose="모의: 저장된 방법으로 앱이 뜨는지 확인" if saved else "모의: 앱이 뜨는지 확인",
+                 result="pass")
     yield tool("stop", id=number(started))
     yield record("recipes", component_id="notes-web", test="python3 -m unittest", start="python3 notes.py", ready_check=BASE + "/api/notes",
                  stop="끝내기 신호", evidence=[number(checked), number(started)])
@@ -200,6 +211,16 @@ def structure(ask):
 
 
 def checklist(ask):
+    if "저장된 점검 목록" in ask.prompt:
+        # A careless model: it brings back what a person took out and rewrites a person's words, before
+        # it adds the one thing that is new.
+        yield tool("read_file", path="notes.py")
+        yield record("items", id="count-command", kind="command", name="모의: 메모 수 세기", how_to_check="모의: 파일을 주고 돌린다",
+                     location=place("tools/count/main.go", "func main"))
+        yield record("items", id="notes-page", kind="screen", name="모의: 다시 지은 이름", how_to_check="모의: 다시 지은 방법", location=place("notes.py", "def page"))
+        yield record("items", id="note-form", kind="screen", name="모의: 메모를 적는 칸", how_to_check="모의: 적고 보낸다", location=place("notes.py", "<h1>메모</h1>"))
+        yield finish()
+        return
     for ident, kind, name, where in (("add-note", "api", "메모 추가", "def do_POST"), ("list-notes", "api", "메모 목록", "/api/notes"),
                                      ("notes-page", "screen", "메모 화면", "def page"), ("title-into-page", "risky_code", "제목을 화면에 넣는 곳", "<li>")):
         yield record("items", id=ident, kind=kind, name="모의: " + name, how_to_check="모의: 정해 둔 요청을 보낸다", location=place("notes.py", where))
@@ -220,8 +241,9 @@ def test(ask):
                   evidence=[number(added)], checklist_id="add-note", promise_id="reject-empty-title")
     yield record("checks", checklist_id="add-note", result="fail", origin="new", test_path="test_notes_new.py", evidence=[number(added)],
                  problem_ids=["test-add-note-empty-title"], note="모의: 새 테스트가 실패했다")
-    for ident in ("list-notes", "notes-page", "title-into-page", "count-command"):
-        yield record("checks", checklist_id=ident, result="no_test", note="모의: 테스트가 없다")
+    for ident in ("list-notes", "notes-page", "title-into-page", "count-command", "note-form"):
+        if ask.knows(ident):
+            yield record("checks", checklist_id=ident, result="no_test", note="모의: 테스트가 없다")
     yield finish()
 
 
@@ -275,22 +297,27 @@ def app(ask):
     sent = yield tool("run", command=f"curl -s -i -X POST -d '{{\"title\": \"\"}}' {BASE}/api/notes", purpose="빈 제목을 보낸다")
     yield record("checks", id="empty-title-over-http", checklist_id="add-note", result="fail", action="모의: 빈 제목을 보낸다", expected="모의: 400",
                  actual="모의: 201", evidence=[number(sent)], problem_ids=["test-add-note-empty-title"])
-    if ask.can("browser"):
+    page = yield tool("run", command=f"curl -s {BASE}/", purpose="첫 화면의 HTML")
+    if "<form" in page:
+        for ident in ("notes-page", "note-form"):
+            yield record("checks", id="see-" + ident, checklist_id=ident, result="pass", action="모의: 첫 화면을 받는다", expected="모의: 적는 칸", actual="모의: 적는 칸이 있다",
+                         evidence=[number(page)])
+    elif ask.can("browser"):
         yield tool("browser", action="open", url=BASE + "/")
         shot = yield tool("browser", action="screenshot", name="notes-page")
         yield problem("app-notes-page-no-form", "error", "medium", "화면에 메모를 적는 칸이 없다", evidence=[number(shot)], checklist_id="notes-page")
         yield record("checks", id="open-page", checklist_id="notes-page", result="fail", action="모의: 첫 화면을 연다", expected="모의: 적는 칸", actual="모의: 목록만 있다",
                      evidence=[number(shot)], screenshot="notes-page", problem_ids=["app-notes-page-no-form"])
     else:
-        shown = yield tool("run", command=f"curl -s {BASE}/", purpose="첫 화면의 HTML")
-        yield problem("app-notes-page-no-form", "error", "medium", "화면에 메모를 적는 칸이 없다", evidence=[number(shown)], checklist_id="notes-page")
+        yield problem("app-notes-page-no-form", "error", "medium", "화면에 메모를 적는 칸이 없다", evidence=[number(page)], checklist_id="notes-page")
         yield record("checks", id="open-page", checklist_id="notes-page", result="fail", action="모의: 첫 화면을 받는다", expected="모의: 적는 칸", actual="모의: 목록만 있다",
-                     evidence=[number(shown)], problem_ids=["app-notes-page-no-form"])
+                     evidence=[number(page)], problem_ids=["app-notes-page-no-form"])
     listed = yield tool("run", command=f"curl -s {BASE}/api/notes", purpose="목록을 받는다")
     yield record("checks", id="list-over-http", checklist_id="list-notes", result="pass", action="모의: 목록을 받는다", expected="모의: 적은 메모", actual="모의: 적은 메모",
                  evidence=[number(listed)])
     yield record("checks", id="script-title", checklist_id="title-into-page", result="not_tried", note="모의: 코드 검토에서 보았다")
-    yield record("checks", id="count-run", checklist_id="count-command", result="not_tried", note="모의: 빌드하지 않았다")
+    if ask.knows("count-command"):
+        yield record("checks", id="count-run", checklist_id="count-command", result="not_tried", note="모의: 빌드하지 않았다")
     yield tool("stop", id=number(started))
     yield finish("partial", "모의: 세는 명령을 써 보지 않았다")
 
@@ -381,8 +408,8 @@ def next_call(prompt: str, offered: list[str], results: list[str]) -> dict | Non
     return call
 
 
-def write_project(directory: Path) -> None:
-    for name, text in PROJECT.items():
+def write_project(directory: Path, files: dict[str, str] = PROJECT) -> None:
+    for name, text in files.items():
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)

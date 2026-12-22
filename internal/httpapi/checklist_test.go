@@ -125,6 +125,10 @@ func TestChecklistOverHTTP(t *testing.T) {
 	e.do("PUT", path, takeOut, stranger.o()).want(t, 404, "NOT_FOUND")
 	e.do("GET", path, nil, stranger.o()).want(t, 404, "NOT_FOUND")
 	e.do("PUT", path, takeOut, manager.o()).want(t, 200, "")
+	audit := e.do("GET", "/api/v1/projects/"+fx.projectID+"/audit?action="+postgres.AuditProjectChecklistSaved, nil, manager.o()).want(t, 200, "")
+	if n := len(audit.body["items"].([]any)); n != 3 {
+		t.Fatalf("%d audit rows for three saved revisions: %s", n, audit.raw)
+	}
 	if d = read(viewer); d.Revision != 3 || *d.Author.UserID != manager.id || len(d.Items) != 0 || len(d.Removed) != 1 || d.Removed[0]["removed_by"] != "user" || d.Removed[0]["reason"] != "없앤 기능" {
 		t.Fatalf("taken out %+v", d)
 	}

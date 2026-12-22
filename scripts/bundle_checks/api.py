@@ -342,7 +342,9 @@ def check_comparison_contracts(published: dict) -> None:
         # Rule-context equality is checked at the affected path in history.
         # Analyzer-level differences do not expose that coverage.
         for e in doc["entries"]:
-            ensure(e["state"] != "resolved_observed" or (e["producer"] == "tool" and e["current"] == [] and e["baseline"] and e["reason"] is None), "Resolved entry not observed by a tool")
+            # Besides a tool, only the check of a saved checklist item that was made again and passed observes that a problem is gone (A224).
+            seen = e["producer"] == "tool" or (e["producer"] == "model" and e["analyzer"] == "stages" and e["rule"] in ("check:test.fail", "check:app.fail", "check:load.broken") and e["paths"] == [])
+            ensure(e["state"] != "resolved_observed" or (seen and e["current"] == [] and e["baseline"] and e["reason"] is None), "Resolved entry not observed by a tool or a check made again")
             ensure(e["state"] != "absent_unverified" or (e["current"] == [] and e["baseline"] and e["reason"] is not None), "Absent entry without a reason")
             ensure(e["reason"] != "active_observation_remains" or (e["state"] == "absent_unverified" and e["producer"] == "tool"), "Active observation outside a vanished tool finding")
             ensure(e["state"] != "new" or (e["baseline"] == [] and e["current"]), "New entry with a baseline occurrence")
@@ -400,6 +402,10 @@ def check_comparison_contracts(published: dict) -> None:
     bad = copy.deepcopy(comparison)
     bad["entries"][resolved]["producer"] = "model"
     reject("model candidate resolved", check_comparison, bad)
+    bad["entries"][resolved].update(analyzer="stages", rule="check:app.fail", paths=[])
+    check_comparison(bad)
+    bad["entries"][resolved]["rule"] = "candidate:correctness"
+    reject("problem with a place resolved without a tool", check_comparison, bad)
     bad = copy.deepcopy(comparison)
     bad["entries"][resolved]["state"] = "absent_unverified"
     reject("absent without reason", check_comparison, bad)

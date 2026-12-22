@@ -1,4 +1,4 @@
-"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717).
+"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739).
 
 scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
 `stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
@@ -11,6 +11,8 @@ upstream(`fake_model_upstream.py --stages`, `fake_stage_model.py`)이다. 모델
 3. 보고서의 분석 결과가 보고서 양식과 규칙에 맞고, 단계의 상태와 문제가 기록 그대로다. 보고서가 가리키는 출력과 화면을
    그 ID로 읽을 수 있고, 내보낸 Markdown과 HTML이 결과 항목으로 시작하며, 코드를 뺀 보고서에는 단계의 글이 없다.
 4. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
+5. 저장된 점검 목록으로 두 번 더 분석한다(TC-1739, `check_saved_list`). 같은 소스는 목록을 만들려고 모델을 부르지
+   않고, 바뀐 소스는 새 항목만 더한다. 사람이 고치고 뺀 것은 그대로고, 화면 밖 문제의 남음과 고쳐짐을 센다.
 
 격리 공간을 만들 수 없는 컴퓨터에서는 명령이 꼭 필요한 네 단계가 `not_done`과 할 일로 끝나는 것까지 확인하고,
 마지막 줄에 명령을 실행하지 않았다고 적는다. 실제 OpenCode 2.x가 없으면 SKIP 줄을 찍고 건너뛴다(통과로 세지
@@ -57,8 +59,8 @@ def stage_records(state, report):
     return records, stored
 
 
-def check_records(root, records, stored):
-    """Whether commands could run here."""
+def check_records(root, records, stored, as_saved=False):
+    """Whether commands could run here. as_saved: the checklist stage took the saved list as it is, without the model."""
     from jsonschema import Draft202012Validator
     assert list(sorted(records, key=lambda s: records[s]["order"])) == [f.__name__ for f in mock.STAGES], sorted(records)
     schema = json.loads((root / "schemas/analysis-result.schema.json").read_text())
@@ -71,6 +73,9 @@ def check_records(root, records, stored):
         result = record["result"]
         if name in NEEDS_COMMANDS and not ran:
             assert result["status"] == "not_done" and result["reason"] and result["unblock"] and not record["conversations"], (name, result)
+            continue
+        if as_saved and name == "checklist":
+            assert record["condition"] == "stage_checklist_unchanged" and not record["conversations"] and result["status"] == "done", record
             continue
         assert not record.get("condition") and record["conversations"], (name, record.get("condition"))
         if ran:
@@ -117,13 +122,75 @@ def check_analysis(session, run_id, source, records):
     return files
 
 
+def check_saved_list(root, session, state, project, first, source, ran):
+    """TC-1739: the list the first run saved, a person's change to it, a run of the same source and one of a changed source."""
+    where = f"projects/{project}/checklist"
+    ids = lambda items: sorted(x["id"] for x in items)
+
+    def analyse(as_saved):
+        run_id = session.enqueue(project, profile="stages")
+        view = session.finished(run_id, timeout=900)
+        assert view["status"] in ("completed", "partial") and view["report"], view
+        report = session.request("GET", f"runs/{run_id}/report?include_code=true")
+        records, stored = stage_records(state, report)
+        assert check_records(root, records, stored, as_saved) == ran
+        return run_id, report, records
+
+    # The whole analysis saved its list, and what built and started the app.
+    saved = session.request("GET", where)
+    assert saved["revision"] == 1 and saved["author"]["run_id"] == first and saved["last_analysis"]["run_id"] == first, saved
+    everything = ["add-note", "count-command", "list-notes", "notes-page", "title-into-page"]
+    assert ids(saved["items"]) == ids(saved["last_analysis"]["items"]) == everything and not saved["removed"], saved
+    assert [(r["component_id"], r["start"]) for r in saved["recipes"]] == ([("notes-web", "python3 notes.py")] if ran else []), saved["recipes"]
+
+    # A person takes one item out and rewrites another.
+    kept = [{k: x[k] for k in ("id", "kind", "name", "how_to_check")} for x in saved["items"] if x["id"] != "count-command"]
+    page = next(x for x in kept if x["id"] == "notes-page")
+    page["how_to_check"] = "사람이 적은 방법: 첫 화면에 적는 칸이 있는지 본다"
+    recipes = [{k: v for k, v in r.items() if k not in ("origin", "change")} for r in saved["recipes"]]
+    edit = {"revision": 1, "items": kept, "removed": [{"id": "count-command", "reason": "이제 쓰지 않는다"}], "recipes": recipes}
+    assert session.request("PUT", where, edit)["revision"] == 2
+
+    # The same source: the checklist stage asks the model nothing and hands the person's list on.
+    second, before, records = analyse(as_saved=True)
+    left = [i for i in everything if i != "count-command"]
+    assert records["checklist"]["saved"] == {"revision": 2, "items": [x["id"] for x in kept]}, records["checklist"]["saved"]
+    listed = {x["id"]: x for x in records["checklist"]["result"]["items"]}
+    assert sorted(listed) == left and listed["notes-page"]["how_to_check"] == page["how_to_check"], listed
+    assert ids(before["analysis"]["checklist"]) == left
+    if ran:
+        assert "모의: 저장된 방법으로 앱이 뜨는지 확인" in [s["purpose"] for s in records["build"]["result"]["steps"]], records["build"]["result"]["steps"]
+    saved = session.request("GET", where)
+    assert saved["revision"] == 2 and saved["author"]["kind"] == "user" and saved["last_analysis"]["run_id"] == second, saved
+
+    # The changed source: the model adds what is new and gets past neither of the person's words.
+    mock.write_project(source, mock.CHANGED)
+    third, after, records = analyse(as_saved=False)
+    saved = session.request("GET", where)
+    now = {x["id"]: x for x in saved["items"]}
+    assert saved["revision"] == 3 and saved["author"]["run_id"] == third and sorted(now) == sorted([*left, "note-form"]), saved
+    assert now["notes-page"]["how_to_check"] == page["how_to_check"] and now["notes-page"]["name"] == page["name"], now["notes-page"]
+    assert [(x["id"], x["removed_by"]) for x in saved["removed"]] == [("count-command", "user")], saved["removed"]
+    if not ran:
+        return ". 명령을 실행하지 않아 화면 밖 문제는 견주지 않음"
+
+    # A problem seen only by using the app keeps its identity through the saved item: the one that is
+    # still there persists, the one that is gone was looked at again and is fixed.
+    comparison = session.request("GET", f"runs/{third}/comparison?revision=1&baseline={second}")
+    names = {f["id"]: f["problem"]["id"] for report in (before, after) for f in report["findings"] if "problem" in f}
+    states = {names[side["finding_id"]]: e["state"] for e in comparison["entries"] for side in e["current"] + e["baseline"] if side["finding_id"] in names}
+    assert comparison["comparable"], comparison["not_comparable_reason"]
+    assert states["load-notes-lost-on-restart"] == "persisting" and states["app-notes-page-no-form"] == "resolved_observed", states
+    return ""
+
+
 def run(base, root, env, probe_env):
     """Whether the smoke ran (False: no OpenCode 2.x)."""
     opencode = opencode_binary()
     directory = base / "stages"
     directory.mkdir(mode=0o700)
     if opencode is None or opencode_major(opencode, directory) != 2:
-        print("SKIP: 단계 분석 smoke(TC-1717): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
+        print("SKIP: 단계 분석 smoke(TC-1717, TC-1739): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
         return False
     binary = base / "codeye"
     subprocess.run(["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE stage_smoke"], env=probe_env, capture_output=True, check=True, timeout=10)
@@ -169,12 +236,14 @@ def run(base, root, env, probe_env):
         for path in state.rglob("*"):
             if path.is_file() and not path.is_symlink() and path != secret:
                 assert KEY.encode() not in path.read_bytes(), f"키가 상태 파일에 있음: {path.relative_to(state)}"
-        cli("stop", "--config", config)
         commands = sum(len(r["commands"]) for r in records.values())
         screens = sum(1 for r in records.values() for c in r["commands"] if c["screen"])
+        again = check_saved_list(root, session, state, project["id"], run_id, source / "notes", ran)
         print("  단계: " + ", ".join(f"{name} {records[name]['result']['status']}" for name in (f.__name__ for f in mock.STAGES)))
         print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, 보고서로 읽은 파일 {files}개, {took:.0f}초")
+        cli("stop", "--config", config)
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
+        print("PASS: 저장된 점검 목록으로 두 번 더 분석(TC-1739)" + again)
         return True
     finally:
         if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():
