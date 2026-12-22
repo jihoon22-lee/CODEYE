@@ -50,6 +50,11 @@ export function reportWithoutProblems(example: Json, runID = 'run-clean'): Json 
     c.app.result = 'pass';
     for (const check of c.app.checks) check.result = 'pass';
   }
+  // The platform's run of the project's own tests ends well too.
+  Object.assign(d.tasks.find((x: Json) => x.key === 'test.python'), { status: 'succeeded', reason: null });
+  const run = d.executions.find((x: Json) => x.name === 'test.run');
+  Object.assign(run, { exit_code: 0, test_cases: { ...run.test_cases, counts: { passed: 14, failed: 0, skipped: 1 }, cases: run.test_cases.cases.filter((c: Json) => c.status !== 'failed') } });
+  d.coverage.test_status = 'passed';
   for (const o of d.observations) if (o.judgement) o.judgement = { verdict: 'skip', reason: '실제로 지나지 않는 줄이다' };
   return toolFindingsOnly(d);
 }
@@ -65,16 +70,6 @@ function toolFindingsOnly(d: Json): Json {
   Object.assign(d.overview.sections.find((s: Json) => s.key === 'code_review').counts, { actionable: 0, findings: d.code_review.finding_ids.length, refuted: 0 });
   d.summary = { ...d.summary, actionable_findings: 0, pending_candidates: kept.size, refuted_findings: 0, total_findings: kept.size,
     priorities: d.summary.priorities.filter((id: string) => kept.has(id)) };
-  return d;
-}
-
-// The platform ran the project's own tests before the test stage: one of three failed.
-export function withToolTests(d: Json): Json {
-  d.tasks.push({ id: 'task-test-python', key: 'test.python', status: 'failed', reason: 'test_command_failed', required_for_verdict: true });
-  d.coverage.test_status = 'failed';
-  d.executions.push({ ...d.executions[0], id: 'test.python/test.run', task_key: 'test.python', name: 'test.run', status: 'exited', cleanup: 'confirmed', cwd: '.',
-    exit_code: 1, stdout_truncated: false, stderr_truncated: false,
-    test_cases: { runner: 'pytest', counts: { passed: 2, failed: 1, skipped: 0 }, cases: [{ name: 'tests/test_loans.py::test_limit', status: 'failed', path: 'tests/test_loans.py', line: 41 }] } });
   return d;
 }
 
@@ -95,7 +90,8 @@ export function reportOfTools(example: Json, { runID = 'run-tools', everyStage =
     if (!part) { delete s.started_at; delete s.ended_at; }
     Object.assign(s.counts, { conversations: 0, commands: 0, commands_failed: 0, screens: 0, problems: 0, records: part ? s.counts.records : 0 });
   }
-  const none = (looked: Json[]) => looked.map(l => ({ ...l, done: 0, total: 0 }));
+  // The tools' results are still there to read.
+  const none = (looked: Json[]) => looked.map(l => ({ ...l, done: 0, total: l.unit === 'tool_results' ? l.total : 0 }));
   for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement']) {
     const r = a.results[item];
     Object.assign(r, { count: 0, unconfirmed: 0, finding_ids: [], wrong_finding_ids: [], looked_at: none(r.looked_at) });

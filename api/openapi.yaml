@@ -2451,6 +2451,8 @@ paths:
         snapshot_fixed는 이 attempt가 먼저 올린 source_manifest artifact(sha256 = manifest_digest)를 요구하며
         같은 트랜잭션에서 snapshot과 snapshot_locations(이 노드)를 기록한다. 고정 입력 재시도에서는 저장된 snapshot과
         같아야 한다. task_created는 run 안의 key로 기존 task를 재사용한다. run_advance의 expected_version은 선택이다.
+        task_progress는 실행 중인 stages 단계 task가 지금 하는 대화의 번호이고 task와 run의 version을 바꾸지 않는다. 실행 중이 아닌 task는 409다.
+        노드는 task_progress와 task_status의 record_status를 claim 응답의 job에 stage_progress가 있을 때만 보낸다(A219).
         inputs_identified는 소스 확보 뒤 snapshot_fixed 전에 attempt마다 한 번 보내는 분석 입력(소스 내용 digest와 분석 환경 digest)이다.
         controller가 run 요청·프로젝트 설정 revision·보고서 생성기 버전을 더한 입력 키를 attempt에 기록하고 같은 트랜잭션에서
         inputs_decision(analyse 또는 skip)을 정한다. skip이면 basis_run_id가 그 보고서가 그대로 유효한 run이며 워커는
@@ -2469,7 +2471,7 @@ paths:
                 worker_id: {type: string, format: uuid}
                 lease_epoch: {type: integer, minimum: 1}
                 client_event_id: {type: string, format: uuid}
-                kind: {enum: [snapshot_fixed, task_created, task_status, run_advance, inputs_identified]}
+                kind: {enum: [snapshot_fixed, task_created, task_status, task_progress, run_advance, inputs_identified]}
                 payload:
                   oneOf:
                     - type: object
@@ -2507,6 +2509,16 @@ paths:
                         expected_version: {type: integer, minimum: 1}
                         status: {$ref: '#/components/schemas/TaskStatus'}
                         reason: {type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,63}$'}
+                        record_status:
+                          description: 선택 필드. 종료 상태로 옮기는 stages 단계 task의 기록이 적은 결과. 종료 상태가 아니거나 알 수 없는 값이면 422.
+                          allOf: [{$ref: '#/components/schemas/StageRecordStatus'}]
+                    - type: object
+                      additionalProperties: false
+                      required: [task_id, number, total]
+                      properties:
+                        task_id: {type: string, format: uuid}
+                        number: {type: integer, minimum: 1, maximum: 10000, description: 지금 대화의 번호. total 이하}
+                        total: {type: integer, minimum: 1, maximum: 10000}
                     - type: object
                       additionalProperties: false
                       required: [status]
@@ -3281,10 +3293,11 @@ components:
     RunListItem:
       type: object
       additionalProperties: false
-      required: [id, status, trigger, pull_request, created_at, started_at, finished_at, duration_seconds, source_revision, quality_verdict, has_report, report_revision]
+      required: [id, status, profile, trigger, pull_request, created_at, started_at, finished_at, duration_seconds, source_revision, quality_verdict, has_report, report_revision]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/RunStatus'}
+        profile: {type: [string, 'null'], description: '실행을 요청한 분석 방식(deep-review, with-tests, stages). 저장된 요청에 없으면 null'}
         trigger: {$ref: '#/components/schemas/RunTrigger'}
         pull_request: {type: [integer, 'null'], minimum: 1, description: pull request run이면 고정한 pull request 번호}
         created_at: {type: string, format: date-time, description: 요청 시각}
@@ -3318,10 +3331,15 @@ components:
     StageDetail:
       description: recorded는 모든 task에 단계 기록이 있음. not_recorded는 단계 없는 task(단계 기록이 없는 이전 워커)가 있어 stages가 비어 있음.
       enum: [recorded, not_recorded]
+    StageRecordStatus:
+      description: >-
+        단계의 기록이 적은 결과(schemas/analysis-result.schema.json의 stages[].status와 같다). done(모두 했음), partial(일부만 함),
+        not_done(하지 못함), not_applicable(이 프로젝트에 해당하지 않음).
+      enum: [done, partial, not_done, not_applicable]
     StageView:
       type: object
       additionalProperties: false
-      required: [key, state, planned, finished, succeeded, counts, reasons, started_at, finished_at]
+      required: [key, state, planned, finished, succeeded, counts, reasons, started_at, finished_at, record_status, conversation]
       properties:
         key: {$ref: '#/components/schemas/StageKey'}
         state: {$ref: '#/components/schemas/StageState'}
@@ -3351,6 +3369,23 @@ components:
           items: {type: string, pattern: '^[a-z][a-z0-9_]{0,63}$'}
         started_at: {type: [string, 'null'], format: date-time, description: 서버가 수용한 DB 시각(현재 attempt)}
         finished_at: {type: [string, 'null'], format: date-time, description: 모든 task가 종료됐을 때의 마지막 종료 DB 시각}
+        record_status:
+          oneOf:
+            - {$ref: '#/components/schemas/StageRecordStatus'}
+            - {type: 'null'}
+          description: >-
+            profile이 stages인 실행에서 끝난 단계의 기록이 적은 결과. state는 task가 어떻게 끝났는지이고 이 값은 그 단계가 무엇을 했는지다.
+            끝나지 않은 단계, 기록을 남기지 못한 단계, 결과를 보내지 않는 노드의 단계, 다른 profile에서는 null. summary는 보고서가 게시된 뒤에 준다.
+        conversation:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [number, total]
+              properties:
+                number: {type: integer, minimum: 1}
+                total: {type: integer, minimum: 1}
+            - {type: 'null'}
+          description: 여러 대화로 나눈 단계가 실행 중일 때 지금 대화의 번호와 전체 수. 그 밖에는 null.
     ProjectActivity:
       type: object
       additionalProperties: false
@@ -4216,9 +4251,9 @@ components:
       description: >-
         SSE 이벤트 행의 data. run_id·sequence·version(그 이벤트 뒤의 run version)·type·at(DB 시각)과 payload 중 허용된
         구조화 필드만 담는다(status, task_id, key, required, stage, weight, reason, snapshot_id, attempt_id, epoch, report_id, revision,
-        quality_verdict, closed_tasks, trigger, schedule_id, scheduled_for). 경로·로그·digest·노드/워커 식별자·자격증명은 보내지 않는다.
-        type은 저장된 이벤트 종류(run.queued, attempt.leased, snapshot.fixed, task.created, task.status, run.status, report.published 등)다.
-      x-codeye-payload-fields: [status, task_id, key, required, stage, weight, reason, snapshot_id, attempt_id, epoch, report_id, revision, quality_verdict, closed_tasks, trigger, schedule_id, scheduled_for]
+        quality_verdict, closed_tasks, trigger, schedule_id, scheduled_for, record_status, number, total). 경로·로그·digest·노드/워커 식별자·자격증명은 보내지 않는다.
+        type은 저장된 이벤트 종류(run.queued, attempt.leased, snapshot.fixed, task.created, task.status, task.progress, run.status, report.published 등)다.
+      x-codeye-payload-fields: [status, task_id, key, required, stage, weight, reason, snapshot_id, attempt_id, epoch, report_id, revision, quality_verdict, closed_tasks, trigger, schedule_id, scheduled_for, record_status, number, total]
       required: [run_id, sequence, version, type, at]
       properties:
         run_id: {type: string}
@@ -4496,6 +4531,8 @@ components:
       properties:
         profile: {enum: [deep-review, with-tests, focused, stages]}
         scope: {$ref: '#/components/schemas/Scope'}
+        stage_progress: {type: boolean, description: controller가 단계의 기록 상태와 대화 번호를 읽는다(A219). 이전 controller는 보내지 않고 노드는 그때 둘 다 보내지 않는다.}
+        excluded_modules: {type: boolean, description: controller가 저장소 설정 기록의 excluded_modules를 읽는다(A219). 이전 controller는 보내지 않고 노드는 그때 그 모듈을 기록하지 않는다.}
         analysis:
           $ref: '#/components/schemas/AnalysisChoices'
           description: 프로젝트의 분석 선택(기본값 적용). --project-analysis-policy 노드가 따르고, 다른 노드는 자기 root별 허가를 상한으로 둔다. 이전 controller는 보내지 않는다.

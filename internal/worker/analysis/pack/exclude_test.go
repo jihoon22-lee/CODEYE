@@ -25,6 +25,11 @@ func (p *perModule) Plan(_ context.Context, job analysis.Job) ([]Task, error) {
 	return out, nil
 }
 
+// wrapper wraps a handler like the discovery and review handlers.
+type wrapper struct{ analysis.Handler }
+
+func (w wrapper) Unwrap() analysis.Handler { return w.Handler }
+
 func planKeys(t *testing.T, c *Composite, j analysis.Job) []string {
 	t.Helper()
 	tasks, err := c.PlanTasks(context.Background(), j)
@@ -62,6 +67,20 @@ func TestExcludedModulesAreNotPlanned(t *testing.T) {
 	j.RepositorySettings = reposettings.Build(settings, j.Scope)
 	if got := planKeys(t, c, j); !slices.Equal(got, []string{"go-vet.m0", "go-vet.m2", "secrets", "pack-gap.python"}) {
 		t.Fatalf("with settings %v", got)
+	}
+	// TC-1777: the modules left out are told with their language, a language
+	// no analyzer covers as the project's root, and none without settings.
+	any := &perModule{fake{d: Descriptor{ID: "any.structure", Name: "structure", Ecosystem: "any", Tool: "structure", ParseVersion: version}}}
+	both, err := NewComposite(vet, &perModule{fake{d: desc("go.second", "second", false)}}, any, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := analysis.ExcludedModulesOf(context.Background(), wrapper{both}, j)
+	if want := []reposettings.ExcludedModule{{Ecosystem: "go", Path: "legacy"}, {Ecosystem: "javascript", Path: "."}}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("excluded modules %v %v, want %v", got, err, want)
+	}
+	if got, err := analysis.ExcludedModulesOf(context.Background(), c, j.WithoutRepositorySettings()); err != nil || len(got) != 0 {
+		t.Fatalf("excluded modules without settings %v %v", got, err)
 	}
 	if res := c.Run(context.Background(), j, analysis.TaskSpec{Key: "go-vet.m2"}, nil); res.Status != domain.TaskSucceeded || !slices.Equal(vet.ran, []string{"go-vet.m2"}) {
 		t.Fatalf("run after a skipped module %+v %v", res, vet.ran)

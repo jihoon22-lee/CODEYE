@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { LoadError, Skeleton } from './LoadState';
 import type { Api, RunListItem, RunTrigger } from './api';
 import { describeError, formatInstant, isKnownRunStatus, runStatusLabel, shorten, type ErrorText } from './format';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko } from './locales/ko';
 import { ErrorNote } from './RunPanel';
 import { HelpLink } from './HelpLink';
@@ -22,6 +23,10 @@ function verdictText(verdict: string | null): string {
   if (verdict === null) return t.notYet;
   return Object.hasOwn(ko.runs.verdictLabels, verdict) ? ko.runs.verdictLabels[verdict]! : ko.runs.statusUnknown;
 }
+
+// The kind of analysis by the name it is chosen with; one this screen does not know as it came.
+const profileText = (profile: string): string =>
+  Object.hasOwn(analysisStagesKo.choice.names, profile) ? analysisStagesKo.choice.names[profile]! : shorten(profile, 40);
 
 type Page = { items: RunListItem[]; next: string | null; loading: boolean; error: ErrorText | null };
 
@@ -70,6 +75,7 @@ export function RunHistory({ api, projectId, openRunId, href }: { api: Api; proj
         </div>
         <dl className="run-history-facts">
           <div><dt>{c.requested}</dt><dd>{formatInstant(run.created_at)}{run.id === openRunId && <small> · {t.current}</small>}</dd></div>
+          {run.profile !== null && <div><dt>{analysisStagesKo.choice.label}</dt><dd>{profileText(run.profile)}</dd></div>}
           <div><dt>{c.trigger}</dt><dd>{triggerText(run)}</dd></div>
           <div><dt>{c.duration}</dt><dd>{run.duration_seconds === null ? t.notYet : t.duration(run.duration_seconds)}</dd></div>
           <div><dt>{c.verdict}</dt><dd>{run.has_report ? verdictText(run.quality_verdict) : t.noReport}</dd></div>

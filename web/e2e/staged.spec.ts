@@ -73,6 +73,8 @@ for (const width of [390, 1440]) {
       const now = page.locator('ol.stages-numbered > li[aria-current="step"]');
       await expect(now).toHaveCount(1);
       await expect(now).toContainText('코드 검토');
+      await expect(now).toContainText('8묶음 중 3번째');
+      await expect(stages.filter({ hasText: '✕ 못 함' })).toHaveCount(1);
       const tops = await stages.evaluateAll(rows => rows.map(r => r.getBoundingClientRect().top));
       expect(tops).toEqual([...tops].sort((a, b) => a - b));
       expect(await sideways(page)).toBeLessThanOrEqual(0);

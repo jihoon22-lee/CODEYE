@@ -10,7 +10,7 @@ import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
 import { apiError, inView, json, mockFetch, type Handler } from '../test-utils';
-import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport, withToolTests } from './testReports';
+import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 afterEach(cleanup);
@@ -66,6 +66,17 @@ describe('the first page of a staged report', () => {
     expect(screen.getByText(t.first.noPriorities)).toBeTruthy();
   });
 
+  it('tells tool results a stage without a model left unread from a project without tool results', () => {
+    const line = () => card('vulnerability').querySelector('[data-looked="static_analysis"]')!.textContent;
+    const d = reportOfTools(example, { everyStage: true });
+    show(d);
+    expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 6개를 읽지 못함`);
+    cleanup();
+    for (const item of ['error', 'vulnerability', 'improvement']) for (const l of d.analysis.results[item].looked_at) l.total = 0;
+    show(d);
+    expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 없음`);
+  });
+
   it('says an item was not looked at instead of a zero when no stage of it ran', () => {
     show(reportOfTools(example));
     for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement', 'implementation']) {
@@ -75,6 +86,8 @@ describe('the first page of a staged report', () => {
     expect(document.querySelectorAll('.an-stage-index > [data-stage-status="not_done"]')).toHaveLength(10);
     expect(within(stageRow('documents')).getByText('모델이 설정되어 있지 않다')).toBeTruthy();
     expect(within(stageRow('documents')).getByText('관리자가 설정에서 모델을 연결한 다음 다시 분석한다')).toBeTruthy();
+    // Tool results nobody read are not a project without any (TC-1776).
+    expect(card('error').querySelector('[data-looked="static_analysis"]')!.textContent).toBe(`${t.stages.static_analysis}: 도구 결과 6개 중 0개`);
     // The results of the tools are counted apart, with the way to them.
     const tools = document.querySelector<HTMLElement>('.an-tool-results')!;
     expect(within(tools).getByText(t.toolResults.title)).toBeTruthy();
@@ -179,6 +192,8 @@ describe('the pages of the items', () => {
       expect(row).toBeTruthy();
       if (part.unblock) expect(row.textContent).toContain(part.unblock);
     }
+    // TC-1777: the module the repository's settings leave out, with its language.
+    expect(panel().querySelector('.report-repository-settings')!.textContent).toMatch(/제외 설정으로 분석하지 않은 모듈.*Python.*legacy/);
   });
 });
 
@@ -234,12 +249,12 @@ describe('the record of a stage', () => {
   });
 
   it('shows the tests the platform ran before the test stage, with the ones that failed', () => {
-    show(withToolTests(stagedReport(example)));
+    show(stagedReport(example));
     fireEvent.click(within(stageRow('test')).getByRole('button'));
     const body = document.getElementById('analysis-stage-test-record')!;
     const ran = body.querySelector<HTMLElement>('[data-test-status="failed"]')!;
     expect(within(body).getByRole('heading', { name: t.stage.toolTests })).toBeTruthy();
-    expect(ran.textContent).toContain('tests/test_loans.py::test_limit');
+    expect(ran.textContent).toContain('tests/test_books.py::test_books_survive_a_restart');
   });
   it('names the model that did a stage and gives a command that ended at once its time', () => {
     const d = stagedReport(example);

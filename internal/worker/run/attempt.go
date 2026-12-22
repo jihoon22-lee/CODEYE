@@ -398,6 +398,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if err != nil || len(specs) == 0 {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonHandlerError, nil
 	}
+	w.recordExcludedModules(taskContext, a, handler, ajob)
 	seen := map[string]bool{}
 	for _, s := range specs {
 		// An unknown stage is a handler bug; "" is sent as no stage (not recorded).
@@ -637,12 +638,15 @@ func safeRun(ctx context.Context, h analysis.Handler, job analysis.Job, t analys
 	return h.Run(ctx, job, t, r)
 }
 
-func (w *worker) setTask(a *attempt, t *taskRun, status domain.TaskStatus, reason string) error {
-	var rp *string
+func (w *worker) setTask(a *attempt, t *taskRun, status domain.TaskStatus, reason, record string) error {
+	var rp, rec *string
 	if reason != "" {
 		rp = &reason
 	}
-	resp, err := w.event(a, nodeproto.EventTaskStatus, nodeproto.TaskStatusPayload{TaskID: t.taskID, ExpectedVersion: t.version, Status: string(status), Reason: rp}, "")
+	if record != "" && a.job.StageProgress {
+		rec = &record
+	}
+	resp, err := w.event(a, nodeproto.EventTaskStatus, nodeproto.TaskStatusPayload{TaskID: t.taskID, ExpectedVersion: t.version, Status: string(status), Reason: rp, RecordStatus: rec}, "")
 	if err != nil {
 		return err
 	}
@@ -662,11 +666,17 @@ func (w *worker) runTask(ctx context.Context, a *attempt, h analysis.Handler, jo
 // runTaskRestoring is runTask; restore=false leaves the workspace restore
 // to the caller (a shared span restores once when it ends, slots.go).
 func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Handler, job analysis.Job, t *taskRun, restore bool) {
-	if err := w.setTask(a, t, domain.TaskRunning, ""); err != nil {
+	if err := w.setTask(a, t, domain.TaskRunning, "", ""); err != nil {
 		return
 	}
 	t.started = true
 	runner := &journalRunner{w: w, a: a, task: t.spec.Key, taskID: t.taskID}
+	if a.job.StageProgress {
+		job.Conversation = func(number, total int) {
+			// Only the display reads it: the stage goes on without.
+			_, _ = w.event(a, nodeproto.EventTaskProgress, nodeproto.TaskProgressPayload{TaskID: t.taskID, Number: number, Total: total}, "")
+		}
+	}
 	res := w.discardFailedBuildCache(safeRun(ctx, h, job, t.spec, runner))
 	if restore {
 		res.Limitations = append(res.Limitations, w.restoreWorkspace(a).limitations()...)
@@ -683,7 +693,12 @@ func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Ha
 		t.status, t.reason = domain.TaskCancelled, nodeproto.ReasonCancelled
 		return
 	}
-	_ = w.setTask(a, t, status, reason)
+	record := res.RecordStatus
+	if status != res.Status {
+		// The worker did not take the result as the stage gave it.
+		record = ""
+	}
+	_ = w.setTask(a, t, status, reason, record)
 }
 
 // Limitations of the task after which the workspace was restored: it left

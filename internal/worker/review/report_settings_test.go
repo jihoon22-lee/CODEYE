@@ -3,6 +3,7 @@ package review
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,11 @@ func settingsReportRun(t *testing.T, yaml string, pr bool) (report.Report, repos
 	plan, err := h.Plan(ctx, j)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if applied != nil {
+		if rec.ExcludedModules, err = analysis.ExcludedModulesOf(ctx, h, j); err != nil || rec.Validate() != nil {
+			t.Fatalf("excluded modules %+v: %v", rec.ExcludedModules, err)
+		}
 	}
 	results := map[string]analysis.TaskResult{}
 	for _, task := range plan {
@@ -129,6 +135,10 @@ func TestReportFromRecordsUnderRepositorySettings(t *testing.T) {
 		s := r.RepositorySettings
 		if s == nil || s.State != reposettings.StateApplied || s.ExcludedFiles != rec.ExcludedFiles || s.ExcludedFiles == 0 || s.Include == nil {
 			t.Fatalf("pr=%v: section %+v", pr, s)
+		}
+		// TC-1777: the module without a planned analyzer is told.
+		if !slices.Equal(s.ExcludedModules, []reposettings.ExcludedModule{{Ecosystem: "go", Path: "svc/b"}}) {
+			t.Fatalf("pr=%v: excluded modules %+v", pr, s.ExcludedModules)
 		}
 		if pr != (s.Source == reposettings.SourceBase) || pr && s.PullRequestChange != reposettings.ChangeUnchanged {
 			t.Fatalf("pr=%v: source %s change %s", pr, s.Source, s.PullRequestChange)

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, createApi, parseRun, runEventsURL } from './api';
 import { json, mockFetch, runView } from './test-utils';
 import runProgress from '../../examples/run-progress.json';
+import stagedRun from '../../examples/run-stages.json';
 import schedules from '../../examples/schedules.json';
 
 const rejection = async (promise: Promise<unknown>) => promise.then(() => null, (e: unknown) => e as ApiError);
@@ -14,6 +15,19 @@ describe('run progress contract parsing', () => {
     expect(v.trigger).toEqual({ kind: 'schedule', schedule_id: runProgress.trigger.schedule_id, scheduled_for: runProgress.trigger.scheduled_for });
     expect(v.progress).toMatchObject({ plan_revision: 2, planned_weight: 11, finished_weight: 3, weight_basis: 'mixed', estimated_percent: 27.3 });
     expect(v.progress.plan_changes).toEqual([{ revision: 2, reason: 'task_added', stage: 'code_review', weight: 3, planned_weight: 11, recorded_at: '2026-11-18T03:00:20Z' }]);
+  });
+
+  it('reads what the records of a staged run say and the conversation it holds (null in an older server)', () => {
+    const stages = parseRun(stagedRun).progress.stages!.stages;
+    const of = (key: string) => stages.find(s => s.key === key)!;
+    expect([of('source'), of('build'), of('test')].map(s => s.record_status)).toEqual([null, 'partial', 'not_done']);
+    expect(of('code_review').conversation).toEqual({ number: 3, total: 8 });
+    const old = structuredClone(stagedRun) as { progress: { stages: Record<string, unknown>[] } };
+    for (const s of old.progress.stages) { delete s.record_status; delete s.conversation; }
+    expect(parseRun(old).progress.stages!.stages.every(s => s.record_status === null && s.conversation === null)).toBe(true);
+    const bad = structuredClone(stagedRun);
+    bad.progress.stages[8]!.conversation = { number: 0, total: 8 };
+    expect(() => parseRun(bad)).toThrow();
   });
 
   it('keeps run views without progress fields valid (fields absent, not invented)', () => {

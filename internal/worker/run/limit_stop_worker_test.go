@@ -74,6 +74,16 @@ func runLimitJob(t *testing.T, h analysis.Handler, runner executor.Runner, limit
 // result manifest.
 func runJobWith(t *testing.T, h analysis.Handler, runner executor.Runner, edit func(*workerproto.Job)) (*workerproto.Complete, analysis.ResultManifest) {
 	t.Helper()
+	c, m, _ := runJobSeen(t, h, runner, edit)
+	if len(m.Tasks) != 1 {
+		t.Fatalf("%d tasks in the manifest", len(m.Tasks))
+	}
+	return c, m
+}
+
+// runJobSeen is runJobWith with the agent that saw the worker's messages.
+func runJobSeen(t *testing.T, h analysis.Handler, runner executor.Runner, edit func(*workerproto.Job)) (*workerproto.Complete, analysis.ResultManifest, *fakeAgent) {
+	t.Helper()
 	e := newEnv(t)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -115,10 +125,7 @@ func runJobWith(t *testing.T, h analysis.Handler, runner executor.Runner, edit f
 	if err := m.Validate(); err != nil {
 		t.Fatalf("manifest invalid: %v\n%s", err, raw)
 	}
-	if len(m.Tasks) != 1 {
-		t.Fatalf("manifest %s", raw)
-	}
-	return c, m
+	return c, m, fa
 }
 
 // TC-1605: a task whose handler names, in StoppedAtLimit, the process its

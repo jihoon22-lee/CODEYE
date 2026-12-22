@@ -323,6 +323,7 @@
 - 권한 오류는 다른 프로젝트 경로와 같다. 비구성원(관리자 포함)은 404, viewer·runner의 이름 바꾸기·보관은 403, 소유자가 아닌 사람의 삭제는 403이다. 본문 형식 오류는 400, 빈 이름·200자 초과·제어 문자는 422 `VALIDATION_FAILED`다. 이름은 앞뒤 공백을 지우고 저장한다. 이름 규칙(글자 수로 200자)은 등록과 같다.
 - **실행 기록**: 항목의 필드는 다음과 같다.
   - `id`, `status`, `has_report`, `report_revision`
+  - `profile`: 요청의 분석 방식. 요청에 적히지 않은 run은 null이다.
   - `trigger`: 수동·예약·웹훅. `GET /runs/{id}`와 같은 형식이다.
   - `pull_request`: 고정한 번호 또는 null
   - `created_at`: 요청 시각
@@ -524,7 +525,7 @@
 
 ## 실행 조회와 진행
 
-`GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다. 입력이 같아 생략된 run은 [`examples/run-skipped.json`](../examples/run-skipped.json)이다.
+`GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다. 입력이 같아 생략된 run은 [`examples/run-skipped.json`](../examples/run-skipped.json), 진행 중인 단계별 분석은 [`examples/run-stages.json`](../examples/run-stages.json)이다.
 
 | 필드 | 규칙 |
 |---|---|
@@ -550,12 +551,14 @@
 `progress.stages`와 프로젝트 `activity.stages`는 같은 함수([`internal/progress`](../internal/progress/progress.go))가 저장된 기록에서 계산한다. 단계 순서, 단계 상태(`plan_pending`, `no_tasks`, `waiting`, `running`, `succeeded`, `skipped`, `failed`, `cancelled`, `partial`)의 판정 조건, `source`·`report` 단계, 단계 기록과 재시도 규칙은 [아키텍처](ARCHITECTURE.md)에 있다. 응답에서 지켜야 할 것은 다음과 같다.
 
 - `detail`은 `recorded` 또는 `not_recorded`다. 단계 키 없이 기록된 task가 있는 실행은 `not_recorded`이고 `stages`는 빈 배열이다. 클라이언트는 단계를 추정하지 않는다.
-- 단계 항목은 `key`, `state`, `planned`, `finished`, `succeeded`, `counts`, `reasons`, `started_at`, `finished_at`이다.
+- 단계 항목은 `key`, `state`, `planned`, `finished`, `succeeded`, `counts`, `reasons`, `started_at`, `finished_at`, `record_status`, `conversation`이다.
   - `planned`는 계획이 확정된 뒤에만 숫자이고 `source`·`report`는 항상 null이다.
   - `finished`는 종료 task 수(성공·실패·제외 포함), `succeeded`는 그중 성공 수다.
   - `counts`는 0이 아닌 비성공 종료 상태별 건수(`failed`, `timed_out`, `cancelled`, `unsupported`, `skipped_policy`, `budget_exhausted`)다.
   - `reasons`는 종료 task의 사유 코드를 중복 제거·정렬한 목록이다.
   - 시각은 서버가 task 전이를 수용한 DB 시각이다.
+  - `record_status`는 끝난 단계의 기록이 말한 결과 `done`, `partial`, `not_done`, `not_applicable`이다. 작업의 상태인 `state`와 따로다. 앱을 띄우지 못한 단계는 `state`가 `succeeded`이고 `record_status`가 `not_done`이다. 단계별 분석이 아니거나 끝나지 않은 단계, 기록을 남기지 못한 단계, 기록 상태를 보내지 않는 노드에서는 null이다.
+  - `conversation`은 대화를 여럿 여는 단계가 지금 하는 대화의 `{number, total}`이다. 대화가 하나인 단계와 진행 중이 아닌 단계에서는 null이다.
 - `key`와 `state`는 열린 문자열로 다룬다. 모르는 값을 성공으로 읽지 않는다.
 - 노드 이벤트 `task_created`의 선택 필드 `stage`가 알 수 없는 값이면 422다.
 
@@ -614,7 +617,7 @@ data: {"run_id":"…"}
 ```
 
 - **이벤트 행**은 이름 없는 메시지다. `id`는 그 run 안의 이벤트 순번이고 run 안에서 단조 증가한다. 이벤트와 DB 상태는 같은 트랜잭션에서 기록한다. 순번을 DB 행 ID와 섞어 쓰지 않는다.
-- `type`은 저장된 이벤트 종류다: `run.queued`, `attempt.leased`, `snapshot.fixed`, `snapshot.confirmed`, `task.created`, `task.status`, `task.stage_recorded`, `task.weight_recorded`, `run.status`, `run.cancel_requested`, `run.retried`, `run.failed`, `attempt.finished`, `attempt.expired`, `attempt.cleanup_confirmed`, `artifact.finalized`, `report.published`, `report.rejected` 등. 클라이언트는 모르는 종류를 무시할 수 있어야 한다.
+- `type`은 저장된 이벤트 종류다: `run.queued`, `attempt.leased`, `snapshot.fixed`, `snapshot.confirmed`, `task.created`, `task.status`, `task.stage_recorded`, `task.weight_recorded`, `task.progress`, `run.status`, `run.cancel_requested`, `run.retried`, `run.failed`, `attempt.finished`, `attempt.expired`, `attempt.cleanup_confirmed`, `artifact.finalized`, `report.published`, `report.rejected` 등. 클라이언트는 모르는 종류를 무시할 수 있어야 한다.
 - `data`는 `run_id`, `sequence`, `version`(그 이벤트 뒤 run version), `type`, `at`(DB 시각)과 payload의 허용 필드만 담는다. 허용 목록은 OpenAPI `RunEventData`의 `x-codeye-payload-fields`이며, 서버 코드와 같은지 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 확인한다. 문자열은 100자 이하만 싣는다. 노드·워커 식별자, digest, 경로, 로그, 자격증명은 보내지 않는다. 거대한 로그를 상태 이벤트에 넣지 않는다.
 - **제어 메시지**(`run.view`, `heartbeat`, `state.resync`, `closed`)는 `id`가 없어 cursor를 움직이지 않는다. heartbeat는 SSE 주석이 아니라 이름 있는 이벤트다(브라우저 EventSource는 주석을 전달하지 않는다). 기본 15초 동안 아무것도 보내지 않았을 때 보내며 진행률을 바꾸지 않는다.
 
@@ -1096,7 +1099,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /nodes/{id}/heartbeat` | 관측한 워커·능력·용량과 `last_command_sequence`를 보고하고 그 cursor 이후 명령을 받는다. |
 | `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. |
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
-| `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`, `run_advance`, `inputs_identified`(소스 확보 뒤 `snapshot_fixed` 전에 attempt마다 한 번 보내는 분석 입력 digest. 응답의 `inputs_decision`이 `skip`이면 `basis_run_id`가 있고 워커는 결과 `skipped`로 끝낸다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 응답에 run 이벤트 순번과 version이 있다. |
+| `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`(선택 `record_status`), `task_progress`(단계의 지금 대화 번호와 전체 수), `run_advance`, `inputs_identified`(소스 확보 뒤 `snapshot_fixed` 전에 attempt마다 한 번 보내는 분석 입력 digest. 응답의 `inputs_decision`이 `skip`이면 `basis_run_id`가 있고 워커는 결과 `skipped`로 끝낸다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 응답에 run 이벤트 순번과 version이 있다. |
 | `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. 확정 직전에 파일이 제거됐으면 503 `UNAVAILABLE`(`retryable: true`)이고 같은 바이트를 다시 보낸다. |
 | `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. 결과 `skipped`는 `inputs_identified`의 답이 `skip`이었던 attempt만 보낼 수 있고 run은 `skipped`가 된다. 선택 필드 `cleanup_notes`(`[{task_key?, code}]`, 최대 32개)는 `cleanup_state: "uncertain"`의 까닭이다. controller는 닫힌 목록 밖의 코드와 중복을 버리고 `confirmed`의 까닭은 적지 않으며, 그것 때문에 완료를 거절하지 않는다. 까닭이 있으면 완료 digest에 들어가고, 없으면 digest가 이전과 같다(A139). |
 | `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인 |

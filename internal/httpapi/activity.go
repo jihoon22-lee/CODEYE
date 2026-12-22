@@ -20,6 +20,15 @@ type stageView struct {
 	Reasons    []string       `json:"reasons"`
 	StartedAt  *time.Time     `json:"started_at"`
 	FinishedAt *time.Time     `json:"finished_at"`
+	// RecordStatus and Conversation belong to a staged analysis (A219).
+	RecordStatus *string           `json:"record_status"`
+	Conversation *conversationView `json:"conversation"`
+}
+
+// conversationView is the conversation a running stage holds.
+type conversationView struct {
+	Number int `json:"number"`
+	Total  int `json:"total"`
 }
 
 func stagesOf(v *progress.View) (*string, []stageView) {
@@ -28,8 +37,15 @@ func stagesOf(v *progress.View) (*string, []stageView) {
 		return nil, out
 	}
 	for _, s := range v.Stages {
-		out = append(out, stageView{Key: s.Key, State: string(s.State), Planned: s.Planned, Finished: s.Finished, Succeeded: s.Succeeded,
-			Counts: s.Counts, Reasons: s.Reasons, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt})
+		x := stageView{Key: s.Key, State: string(s.State), Planned: s.Planned, Finished: s.Finished, Succeeded: s.Succeeded,
+			Counts: s.Counts, Reasons: s.Reasons, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt}
+		if s.RecordStatus != "" {
+			x.RecordStatus = &s.RecordStatus
+		}
+		if c := s.Conversation; c != nil {
+			x.Conversation = &conversationView{Number: c.Number, Total: c.Total}
+		}
+		out = append(out, x)
 	}
 	detail := string(v.Detail)
 	return &detail, out

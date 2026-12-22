@@ -249,6 +249,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1755 | 양식이 정한 수(60)를 넘는 약속, 같은 이름으로 다시 적은 약속 | 넘는 기록은 상한과 합치는 법을 답하며 거절한다. 같은 이름은 바꿔 넣는다 | REQ-056,061; [A228](DECISIONS.md) |
 | TC-1756 | 점검 항목의 결과에 테스트 전체를 돌린 번호만 적음, 따로 돌린 번호를 함께 적음, 따로 돌린 번호를 전체 실행으로 적음 | 첫째와 셋째를 거절하고 둘째를 넣는다. 앞 대화가 남긴 전체 실행도 같다 | REQ-056; [A228](DECISIONS.md) |
 | TC-1757 | 묶음으로 나눈 단계의 둘째 대화, 길이 상한을 넘는 앞 기록, 문제 재확인의 둘째 대화 | 앞 대화의 기록을 받고, 넘으면 오래된 것부터 줄이고 수를 적으며 문제는 모두 남긴다. 재확인은 앞 판정을 받지 않는다 | REQ-055; [A228](DECISIONS.md) |
+| TC-1774 | 끝난 단계가 넷(했음, 일부, 못 함, 해당 없음), 진행 중인 대화가 여덟 가운데 셋째인 단계, 작업이 실패한 단계, 게시 전의 종합, 다시 시도한 실행. 표지가 없는 작업을 받은 노드 | 진행 응답이 단계마다 기록의 결과를 주고 작업 상태는 그대로다. 대화 번호는 진행 중인 단계에만 있다. 실패한 단계, 게시 전의 종합, 이전 시도에는 값이 없다. 표지가 없으면 노드는 둘 다 보내지 않는다 | REQ-016,055; [A219](DECISIONS.md) |
+| TC-1775 | `stages`로 요청한 실행, 기본 방식의 실행, 분석 방식이 적히지 않은 실행의 목록 | 앞의 둘은 `profile`과 분석 방식의 이름이 있고 마지막은 null이며 화면에 그 줄이 없다 | REQ-016; [A219](DECISIONS.md) |
+| TC-1776 | 모델 없이 끝난 분석: 도구가 결과를 낸 것과 내지 않은 것. 단계에 넘기는 상한을 넘는 결과 | 앞은 `done`이 0이고 `total`이 넘길 결과의 수이며 "도구 결과 6개를 읽지 못함"이다. 뒤는 `total`도 0이고 "도구 결과 없음"이다. `total`은 상한을 넘지 않는다 | REQ-060; [A219](DECISIONS.md) |
+| TC-1777 | `exclude`가 모듈 하나, 언어 하나를 통째로 빼는 저장소. 제외된 소스가 없는 모듈을 적은 기록, 표지가 없는 작업 | 보고서, 화면, Markdown·HTML이 모듈의 언어와 경로를 적는다. 맞지 않는 기록은 결과 manifest를 거절한다. 표지가 없으면 계획은 같고 기록에 적지 않는다 | REQ-007,060; [A219](DECISIONS.md), [A220](DECISIONS.md) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -361,6 +365,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestEnclosingDeclaration`, `TestSourceExcerptsOfStageProblems` | TC-1718 | 없음 |
 | `TestProblemsOfTwoAnalyses`, `TestAnalysisAgainstTheEarlierForm`, `TestProblemsOfTheSavedChecklist` | TC-1673 | 없음 |
 | `TestAnalysisFiles` | TC-1719 | 없음 |
+| `TestStagedRunTellsItsRecords`(`progress`, `storage/postgres`), `TestStageRecordsOverHTTP`, `TestStageProgressIsToldToAControllerThatReadsIt`, `TestStageProgressReachesTheJob`, `TestRecordStatusesOfTheGuide`, `StagedRun.test.tsx`의 "says what the record of an ended stage says", "says which of its conversations a stage holds", `apiRunProgress.test.ts`의 "reads what the records of a staged run say" | TC-1774 | 없음 |
+| `TestListProjectRuns`, `TestProjectLifecycleOverHTTP`, `Routes.test.tsx`의 "leaves the kind of analysis out" | TC-1775 | 없음 |
+| `TestToolResultsNobodyRead`, `TestUnreadToolResultsStayNamed`, `StagedReport.test.tsx`의 "tells tool results a stage without a model left unread" | TC-1776 | 없음 |
+| `TestExcludedModulesAreNotPlanned`, `TestWorkerTellsTheExcludedModules`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestReportFromRecordsUnderRepositorySettings`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계별 분석 화면의 시험
@@ -1738,7 +1746,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548, TC-1552,1553,1557, TC-1567,1568, TC-1587,1588,1591, TC-1614,1615,1619, TC-1636,1637, TC-1639~1644 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-1558~1563, TC-1570~1576, TC-1647~1651, TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1546,1549, TC-1551,1557, TC-1567,1569 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
-| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
+| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087, TC-1774,1775 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616 |
@@ -1764,11 +1772,11 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869, TC-1540 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1774 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
-| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754 |
+| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1776,1777 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |

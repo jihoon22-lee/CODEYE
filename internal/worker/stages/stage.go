@@ -77,6 +77,9 @@ type attempt struct {
 	// halted is the code that ends every later conversation of the attempt.
 	halted   string
 	failures int
+	// tell tells which of its conversations the running stage holds (nil:
+	// nobody reads it).
+	tell func(number, total int)
 }
 
 // site is where the commands of an attempt run.
@@ -198,12 +201,13 @@ type outcome struct {
 }
 
 // stage runs one stage to its record.
-func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
+func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, runner executor.Runner, tell func(number, total int)) analysis.TaskResult {
 	if ctx.Err() != nil {
 		return analysis.TaskResult{Status: domain.TaskCancelled, Reason: pack.ReasonCancelled}
 	}
 	st := &a.guide.Stages[order]
 	started := time.Now().UTC()
+	a.tell = tell
 	a.prepare()
 	f := a.tools.of(st.ID)
 	a.kept.tell(domain.Stage(st.ID), &f)
@@ -218,7 +222,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}
-	return analysis.TaskResult{Status: out.status, Reason: out.reason, Artifacts: files, Limitations: out.limitations, StoppedAtLimit: out.stopped}
+	return analysis.TaskResult{Status: out.status, Reason: out.reason, Artifacts: files, Limitations: out.limitations, StoppedAtLimit: out.stopped, RecordStatus: out.Status}
 }
 
 // decide holds the stage's conversations, or says why there are none.
@@ -421,6 +425,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		}
 		if st.Commands != guide.CommandsNone && !commands {
 			limit(LimWithoutCommands)
+		}
+		if a.tell != nil && len(shares) > 1 {
+			a.tell(i+1, len(shares))
 		}
 		out.begun = append(out.begun, len(a.evidence.commands()))
 		t := talk{number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,

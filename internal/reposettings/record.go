@@ -1,9 +1,11 @@
 package reposettings
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
@@ -75,6 +77,22 @@ type Record struct {
 	// subdirectories, or .codeye.yaml); they are never read.
 	IgnoredFiles  []string `json:"ignored_files"`
 	ExcludedFiles int      `json:"excluded_files"`
+	// ExcludedModules are the modules whose every source file the exclude
+	// patterns match: their analyzers were not planned (A220). Absent when
+	// there is none, or when the controller does not read them.
+	ExcludedModules []ExcludedModule `json:"excluded_modules,omitempty"`
+}
+
+// ExcludedModule is a module the settings leave out as a whole: its
+// language ecosystem and its directory ("." the project's root).
+type ExcludedModule struct {
+	Ecosystem string `json:"ecosystem"`
+	Path      string `json:"path"`
+}
+
+// CompareModules orders excluded modules by ecosystem, then path.
+func CompareModules(a, b ExcludedModule) int {
+	return cmp.Or(strings.Compare(a.Ecosystem, b.Ecosystem), strings.Compare(a.Path, b.Path))
 }
 
 // Settings is the record's applied entries.
@@ -94,6 +112,7 @@ var (
 	hex64        = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	objectID     = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 	reasonCode   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	ecosystem    = regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`)
 	entryPattern = regexp.MustCompile(`^(?:version|exclude|include|disable_rules|key)$`)
 )
 
@@ -169,6 +188,15 @@ func (r Record) Validate() error {
 	for _, x := range r.Rejected {
 		if !entryPattern.MatchString(x.Entry) || !reasonCode.MatchString(x.Reason) || x.Index < -1 || (x.Value != "" && SafeValue(x.Value) != x.Value) ||
 			(x.Analyzer != "" && (x.Entry != KeyDisableRules || !analyzerPattern.MatchString(x.Analyzer))) {
+			return errRecord
+		}
+	}
+	if len(r.ExcludedModules) > 0 && (r.State != StateApplied || len(r.Exclude) == 0 || r.ExcludedFiles == 0) {
+		return errRecord
+	}
+	for i, x := range r.ExcludedModules {
+		if !ecosystem.MatchString(x.Ecosystem) || (x.Path != "." && domain.ValidateEvidencePath(x.Path) != nil) ||
+			(i > 0 && CompareModules(r.ExcludedModules[i-1], x) >= 0) {
 			return errRecord
 		}
 	}

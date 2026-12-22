@@ -65,7 +65,17 @@ type Task struct {
 	// CreatedAt its database time; both nil for tasks recorded before plan revisions existed.
 	CreatedSeq *int64
 	CreatedAt  *time.Time
+	// RecordStatus is what the record of a staged run's stage task says
+	// became of the stage; "" until it ended, and from a node that does not
+	// say.
+	RecordStatus string
+	// Conversation is the conversation a running stage task said it holds.
+	Conversation *Conversation
 }
+
+// Conversation is number Number (from 1) of the Total a stage holds one after
+// another.
+type Conversation struct{ Number, Total int }
 
 // DefaultWeight is the weight of a task without a declared weight: the
 // estimate is then the share of finished tasks (task_count basis).
@@ -128,6 +138,11 @@ type Stage struct {
 	Reasons    []string
 	StartedAt  *time.Time
 	FinishedAt *time.Time
+	// RecordStatus is set once every task of a stage ended and its record
+	// says what became of it; State says how the tasks ended.
+	RecordStatus string
+	// Conversation is set while the stage's task runs and holds several.
+	Conversation *Conversation
 }
 
 // View is the ordered stage list of a run. Stages is empty (never nil) when
@@ -231,9 +246,24 @@ func stagedStages(r Run, byStage map[domain.Stage][]Task, fixed bool) []Stage {
 		if key == domain.StageSummary && s.FinishedAt != nil {
 			s = withReport(s, report(r))
 		}
+		s = withRecord(s, byStage[key])
 		out = append(out, s)
 	}
 	return out
+}
+
+// withRecord adds what the stage's own task told of it: the conversation it
+// holds while it runs, or what its record says once the stage has ended.
+func withRecord(s Stage, tasks []Task) Stage {
+	for _, t := range tasks {
+		switch {
+		case t.Status == domain.TaskRunning && t.Conversation != nil:
+			s.Conversation = t.Conversation
+		case t.Status.Terminal() && s.FinishedAt != nil && t.RecordStatus != "":
+			s.RecordStatus = t.RecordStatus
+		}
+	}
+	return s
 }
 
 // withReport is the summary stage whose tasks have ended, carried on by the

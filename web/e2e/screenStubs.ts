@@ -112,13 +112,13 @@ const SETUP_TOOLS = () => {
 };
 
 // A run list with a failed, a skipped and a partial run besides the finished ones.
-const runItem = (id: string, status: string, h: number, o: Record<string, unknown> = {}) => ({ id, status, trigger: { kind: 'manual' }, pull_request: null,
+const runItem = (id: string, status: string, h: number, o: Record<string, unknown> = {}) => ({ id, status, profile: 'deep-review', trigger: { kind: 'manual' }, pull_request: null,
   created_at: ago(h * HOUR), started_at: ago(h * HOUR - 20_000), finished_at: status === 'running' ? null : ago(h * HOUR - 11 * MIN),
   duration_seconds: status === 'running' ? null : 640, source_revision: status === 'skipped' ? null : '4f9c2d1e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d',
   quality_verdict: o.has_report === false ? null : 'attention_required', has_report: true, report_revision: 1, ...o });
 const RUNS = [runItem('run-live', 'running', 0.2, { has_report: false, report_revision: null, quality_verdict: null }), runItem('run-done', 'partial', 2),
   runItem('r-failed', 'failed', 26, { has_report: false, report_revision: null }), runItem('r-skipped', 'skipped', 50, { has_report: false, report_revision: null, basis_run_id: 'run-done', trigger: { kind: 'schedule', schedule_id: 's1' } }),
-  runItem('r-old', 'completed', 74)];
+  runItem('r-old', 'completed', 74, { profile: 'stages' })];
 
 const USER = (id: string, username: string, name: string, o: Record<string, unknown> = {}) => ({ id, username, display_name: name, is_admin: false, must_change_password: false,
   has_password: true, disabled: false, disabled_at: null, created_at: ago(30 * 24 * HOUR), last_login_at: ago(3 * HOUR), ...o });
@@ -153,9 +153,9 @@ const DELETIONS = { items: [{ project_id: 'p9', project_name: 'legacy-batch', re
 const STAGED = ['source', 'environment', 'documents', 'build', 'static_analysis', 'structure', 'checklist', 'test', 'code_review', 'conformance', 'app', 'load', 'recheck', 'summary'];
 const STAGED_RUNNING = STAGED.map((key, i): Stage =>
   key === 'source' ? stage(key, 'succeeded', { planned: null, started_at: ago(62 * MIN), finished_at: ago(61 * MIN) })
-  : key === 'build' ? stage(key, 'partial', { finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'], started_at: ago(50 * MIN), finished_at: ago(48 * MIN) })
-  : i < 8 ? stage(key, 'succeeded', { started_at: ago((60 - 6 * i) * MIN), finished_at: ago((56 - 6 * i) * MIN) })
-  : key === 'code_review' ? stage(key, 'running', { planned: 1, finished: 0, succeeded: 0, started_at: ago(9 * MIN) })
+  : key === 'build' ? stage(key, 'partial', { finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'], started_at: ago(50 * MIN), finished_at: ago(48 * MIN), record_status: 'partial' })
+  : i < 8 ? stage(key, 'succeeded', { record_status: key === 'test' ? 'not_done' : 'done', started_at: ago((60 - 6 * i) * MIN), finished_at: ago((56 - 6 * i) * MIN) })
+  : key === 'code_review' ? stage(key, 'running', { planned: 1, finished: 0, succeeded: 0, started_at: ago(9 * MIN), conversation: { number: 3, total: 8 } })
   : stage(key, 'waiting', {}));
 export const RUN_STAGED_LIVE = { ...RUN_RUNNING, id: 'run-staged-live', profile: 'stages', created_at: ago(62 * MIN), started_at: ago(62 * MIN),
   progress: progress(STAGED_RUNNING, { completed_tasks: 21, total_tasks: 31, estimated_percent: 46 }) };
@@ -166,7 +166,7 @@ const stagedRun = (id: string) => {
     const status = stages.find(x => x.id === s.key)?.status;
     const left = status === 'not_done' ? (id === 'run-tools' ? { state: 'skipped', reasons: ['model_not_configured'] } : { state: 'failed', counts: { timed_out: 1 }, reasons: [] })
       : status === 'partial' && id === 'run-tools' ? { state: 'partial', reasons: ['model_not_configured'] } : { state: 'succeeded', succeeded: 1, reasons: [] };
-    return { ...s, planned: 1, finished: 1, succeeded: 0, counts: {}, started_at: ago(160 * MIN), finished_at: ago(150 * MIN), ...left };
+    return { ...s, planned: 1, finished: 1, succeeded: 0, counts: {}, started_at: ago(160 * MIN), finished_at: ago(150 * MIN), record_status: left.state === 'succeeded' ? status ?? null : null, conversation: null, ...left };
   });
   return { ...RUN_DONE, id, status: ended.some(s => s.state !== 'succeeded') ? 'partial' : 'completed', profile: 'stages', created_at: ago(170 * MIN), started_at: ago(169 * MIN), finished_at: ago(20 * MIN), duration_seconds: 149 * 60,
     progress: progress(ended, { stage: 'done', completed_tasks: 31, total_tasks: 31, estimated_percent: 100, finished_weight: 40 }) };

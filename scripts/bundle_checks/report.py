@@ -665,7 +665,8 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
 
 OPENING_SINCE = 29
 OPENING_COVERAGE = {"required_tools_not_succeeded", "analysis_gaps", "review_scope_not_sent", "review_primary_not_sent",
-                    "model_review_not_performed", "model_not_requested", "model_not_performed", "model_partial"}
+                    "model_review_not_performed", "model_not_requested", "model_not_performed", "model_partial",
+                    "repository_settings_excluded_files", "repository_settings_suppressed_observations", "repository_settings_unavailable"}
 OPENING_NOTICES = {"secrets_detected", "environment_mismatch", "document_conflicts"}
 
 

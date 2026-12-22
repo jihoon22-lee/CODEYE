@@ -53,8 +53,11 @@ export const analysisStagesKo = {
     recheck: { now: '찾은 문제를 하나씩 다시 확인하고 있습니다.', unit: '작업' },
     summary: { now: '결과를 모아 보고서를 만들고 있습니다.', unit: '작업' },
   } as Record<string, { now: string; unit: string | null }>,
-  // The server counts the stage's tasks: that they all ended says nothing of what the stage could
-  // do, and a stage none of whose tasks could run was not done. Every stage is known from the
+  // What the record of an ended stage says became of it, the same words in the run and the report.
+  recordStatus: { done: '했음', partial: '일부', not_done: '못 함', not_applicable: '해당 없음' } as Record<string, string>,
+  recordIcon: { done: '✓', partial: '△', not_done: '✕', not_applicable: '–' } as Record<string, string>,
+  // Without the record's word: that the tasks of a stage all ended says nothing of what the stage
+  // could do, and a stage none of whose tasks could run was not done. Every stage is known from the
   // start: one that is not planned yet simply waits.
   states: { plan_pending: '◷ 대기', succeeded: '✓ 끝남', skipped: '✕ 못 함' } as Record<string, string>,
   // The first unfinished stage of an ended run and how many others there are.
@@ -64,6 +67,8 @@ export const analysisStagesKo = {
   ahead: '◔ 먼저 시작함',
   // A stage's work in the list: tasks the server counts, and the time.
   finishedOf: (finished: number, planned: number) => `${planned}개 중 ${finished}개 끝남`,
+  // The conversation a stage of several holds: it splits its items among them.
+  conversation: (number: number, total: number) => `${total}묶음 중 ${number}번째`,
   since: (clock: string) => `${clock} 시작`,
   took: (span: string) => `걸린 시간 ${span}`,
 };

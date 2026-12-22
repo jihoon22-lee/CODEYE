@@ -5,6 +5,7 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +35,15 @@ func (h *settingsHandler) Plan(_ context.Context, j analysis.Job) ([]analysis.Ta
 	h.mu.Unlock()
 	return []analysis.TaskSpec{{Key: "t.one", Required: true}}, nil
 }
+
+// ExcludedModules tells the module the settings of the test leave out.
+func (*settingsHandler) ExcludedModules(_ context.Context, j analysis.Job) ([]reposettings.ExcludedModule, error) {
+	if !j.RepositorySettings.Excludes("services/api/gen/g.go") {
+		return nil, errors.New("not the job that was planned")
+	}
+	return []reposettings.ExcludedModule{{Ecosystem: "go", Path: "services/api/gen"}}, nil
+}
+
 func (*settingsHandler) Run(context.Context, analysis.Job, analysis.TaskSpec, executor.Runner) analysis.TaskResult {
 	return analysis.TaskResult{Status: domain.TaskSucceeded}
 }
@@ -44,8 +54,10 @@ func (*settingsHandler) Run(context.Context, analysis.Job, analysis.TaskSpec, ex
 // switch leaves the job as it was with the record saying so. A controller
 // that does not announce it reads the record (an older release) gets the
 // job and the result manifest of a run before the settings file existed.
+// TC-1777: the modules the plan leaves out for the settings are in the
+// record of a controller that reads them, and in no other.
 func TestRepositorySettingsThroughTheWorker(t *testing.T) {
-	for _, tc := range []struct{ ignore, controller bool }{{false, true}, {true, true}, {false, false}} {
+	for _, tc := range []struct{ ignore, controller, modules bool }{{false, true, true}, {false, true, false}, {true, true, true}, {false, false, false}} {
 		ignore := tc.ignore
 		e := newEnv(t)
 		for name, body := range map[string]string{
@@ -66,7 +78,7 @@ func TestRepositorySettingsThroughTheWorker(t *testing.T) {
 		fa, in, done, _ := startWorker(t, h)
 		fa.hello(e)
 		job := localJob(e)
-		job.IgnoreRepositorySettings, job.RepositorySettings = ignore, tc.controller
+		job.IgnoreRepositorySettings, job.RepositorySettings, job.ExcludedModules = ignore, tc.controller, tc.modules
 		if err := fa.conn.Send(job); err != nil {
 			t.Fatal(err)
 		}
@@ -97,6 +109,10 @@ func TestRepositorySettingsThroughTheWorker(t *testing.T) {
 		h.mu.Lock()
 		j := h.job
 		h.mu.Unlock()
+		if told := tc.modules && !ignore; told != slices.Equal(rec.ExcludedModules, []reposettings.ExcludedModule{{Ecosystem: "go", Path: "services/api/gen"}}) ||
+			strings.Contains(string(raw), "excluded_modules") != told {
+			t.Fatalf("%+v: excluded modules %s", tc, raw)
+		}
 		if ignore {
 			if rec.State != reposettings.StateIgnored || rec.SHA256 == "" || j.RepositorySettings != nil || j.Scope.Kind != "full" {
 				t.Fatalf("ignored: record %+v, job scope %+v", rec, j.Scope)

@@ -137,6 +137,10 @@ func (p analysisPage) lookedAt(looked []AnalysisLookedAt) string {
 	var out []string
 	for _, x := range looked {
 		if x.Total == 0 {
+			// Tools that found nothing are told apart from results nobody read.
+			if x.Unit == lookedToolResults {
+				out = append(out, tf(p.l, "analysis.looked.none", cmp.Or(p.stages[x.Stage], x.Stage), lab(p.l, "analysis.unit", x.Unit)))
+			}
 			continue
 		}
 		out = append(out, fmt.Sprintf("%s %s %d/%d", cmp.Or(p.stages[x.Stage], x.Stage), lab(p.l, "analysis.unit", x.Unit), x.Done, x.Total))

@@ -18,6 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -129,6 +130,12 @@ func New(cfg Config) (*Handler, error) {
 	return &Handler{cfg: cfg}, nil
 }
 
+// ExcludedModules implements analysis.ModuleExcluder: the stages plan the
+// tools of the base handler.
+func (h *Handler) ExcludedModules(ctx context.Context, job analysis.Job) ([]reposettings.ExcludedModule, error) {
+	return analysis.ExcludedModulesOf(ctx, h.cfg.Base, job)
+}
+
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: domain.ProfileStages, Version: "1", Capability: Capability}
 }
@@ -212,5 +219,5 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	if order < 0 {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}
-	return a.stage(ctx, order, spec, runner)
+	return a.stage(ctx, order, spec, runner, job.Conversation)
 }

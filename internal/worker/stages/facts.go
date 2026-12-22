@@ -29,14 +29,11 @@ import (
 // Bounds of the tool results a stage is handed. What is past one is counted
 // in the section's head.
 const (
-	maxHandedFindings = 300
-	maxHandedSecrets  = 100
-	maxHandedPatterns = 40
-	maxDeferredRules  = 60
-	maxMeasured       = 150
-	maxEdges          = 200
-	maxListed         = 400
-	maxMessageShown   = 300
+	maxDeferredRules = 60
+	maxMeasured      = 150
+	maxEdges         = 200
+	maxListed        = 400
+	maxMessageShown  = 300
 )
 
 // section is one part of the tool results: its lines may be cut from the
@@ -477,11 +474,11 @@ func (w *toolWork) static(f *facts) {
 		}
 		f.add(head+"(id, 도구, 규칙, 위치, 심각도, 설명)", lines...)
 	}
-	list("먼저 볼 도구 결과", shown, maxHandedFindings)
+	list("먼저 볼 도구 결과", shown, report.HandedFindings)
 	if len(patterns) > 0 {
-		list("코드를 읽고 맞는지 정할 패턴 검사 결과", patterns, maxHandedPatterns)
+		list("코드를 읽고 맞는지 정할 패턴 검사 결과", patterns, report.HandedPatterns)
 	}
-	list("비밀 값 검사 결과", secrets, maxHandedSecrets)
+	list("비밀 값 검사 결과", secrets, report.HandedSecrets)
 
 	var rests []*rest
 	n := 0

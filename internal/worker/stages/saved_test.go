@@ -142,6 +142,10 @@ func TestUnchangedProjectKeepsTheListWithoutTheModel(t *testing.T) {
 	if !slices.Equal(entryIDs(p.Lists["items"]), []string{"item-a", "item-b"}) || d.Saved == nil {
 		t.Errorf("items %v", p.Lists["items"])
 	}
+	// The run's screen is told that the stage is done, and of no conversation (TC-1774).
+	if r.result["checklist"].RecordStatus != guide.StatusDone || len(r.told["checklist"]) != 0 {
+		t.Errorf("the task says %q, conversations %v", r.result["checklist"].RecordStatus, r.told["checklist"])
+	}
 	if got := r.model.of("code_review")[0].share(); !slices.Equal(got, []string{"item-a", "item-b"}) {
 		t.Errorf("the review is handed %v", got)
 	}

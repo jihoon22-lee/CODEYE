@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
 // fixtureStages are the stages in their order, with the names the guide gives
@@ -68,7 +70,13 @@ type stagesRun struct {
 	// saved are the items of the saved checklist the run started from.
 	saved []string
 	// lines are the source lines the run kept.
-	lines   []sourceexcerpt.Item
+	lines []sourceexcerpt.Item
+	// tests is what the platform's own run of the project's tests wrote
+	// before the test stage; nil when it ran none.
+	tests *resultdoc.Document
+	// exclude is what the repository's settings file leaves out: the module
+	// in legacy, which has a pyproject.toml and one source file.
+	exclude []string
 	profile string
 
 	in Input
@@ -118,6 +126,13 @@ func newStagesRun(t *testing.T) *stagesRun {
 		"app/books.py:20-28": "list_books", "app/books.py:33": "sort_clause", "app/books.py:57-66": "delete_book", "app/cli.py:21": "import_books", "app/cli.py:29": "import_books", "app/cli.py:34-52": "import_books"}
 	s.findings = map[string]stagedoc.Finding{"F1": {TaskKey: "ruff", ObservationID: rowFee}, "F2": {TaskKey: "ruff", ObservationID: rowBroadCLI}, "F3": {TaskKey: "ruff", ObservationID: rowBroadDB},
 		"F4": {TaskKey: "gitleaks", ObservationID: rowPassword}, "F5": {TaskKey: "opengrep", ObservationID: rowBookSort}, "F6": {TaskKey: "opengrep", ObservationID: rowLoanQuery}}
+	// Without the variable the README leaves out, the test of the database file fails.
+	s.tests = &resultdoc.Document{Runner: "pytest", Counts: resultdoc.Counts{Passed: 13, Failed: 1, Skipped: 1}, Cases: []resultdoc.Case{
+		{Name: "tests/test_auth.py::test_login", Status: resultdoc.Passed, Path: "tests/test_auth.py", Line: 9},
+		{Name: "tests/test_books.py::test_books_survive_a_restart", Status: resultdoc.Failed, Path: "tests/test_books.py", Line: 41},
+		{Name: "tests/test_loans.py::test_reminder_mail", Status: resultdoc.Skipped, Path: "tests/test_loans.py", Line: 58},
+	}}
+	s.exclude = []string{"legacy/"}
 	return s
 }
 
@@ -178,6 +193,14 @@ func (s *stagesRun) manifest(t *testing.T) []byte {
 	}
 	for _, p := range s.parts {
 		walk(p)
+	}
+	if s.tests != nil {
+		for _, c := range s.tests.Cases {
+			paths[c.Path] = true
+		}
+	}
+	if len(s.exclude) > 0 {
+		paths[reposettings.FileName], paths["legacy/pyproject.toml"], paths["legacy/convert.py"] = true, true, true
 	}
 	for _, rows := range s.rows {
 		for _, r := range rows {
@@ -303,9 +326,32 @@ func (s *stagesRun) input(t *testing.T) {
 		}
 		attach(mt, art("observations", analysis.MediaObservations, "", 0, canonical(t, d)))
 	}
+	// The run of the project's own tests: how its commands left is the report's to read.
+	runTests := func(at time.Time) {
+		status, code := domain.TaskSucceeded, 0
+		if s.tests.Counts.Failed > 0 {
+			status, code = domain.TaskFailed, 1
+		}
+		mt := add("test.python", string(domain.StageTest), string(status))
+		if status == domain.TaskFailed {
+			reason := "test_command_failed"
+			mt.Reason, s.in.Tasks[len(s.in.Tasks)-1].Reason = &reason, &reason
+		}
+		doc := *s.tests
+		doc.SchemaVersion, doc.RunID, doc.AttemptID, doc.Snapshot, doc.TaskKey = resultdoc.Version, run, attempt, digest, mt.Key
+		sout, serr := art("stdout", "text/plain", domain.Digest([]byte("output of the tests")), 1874, nil), art("stderr", "text/plain", domain.Digest(nil), 0, nil)
+		doc.StdoutSHA256, doc.StderrSHA256 = sout.SHA256, serr.SHA256
+		mt.Executions = append(mt.Executions, analysis.ManifestExecution{Name: "test.run", Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed,
+			Command: analysis.ManifestCommand{Argv: []string{"python", "-B", "-m", "pytest"}, Dir: ".", EnvKeys: []string{}}, StdoutArtifactID: &sout.ID, StderrArtifactID: &serr.ID,
+			StartedAt: formatTime(at), EndedAt: formatTime(at.Add(6 * time.Second))})
+		attach(mt, art("other", resultdoc.MediaType, "", 0, canonical(t, doc)))
+	}
 	at := start.Add(time.Minute)
 	var last *analysis.ManifestTask
 	for i, st := range fixtureStages {
+		if st.id == string(domain.StageTest) && s.tests != nil {
+			runTests(at.Add(-10 * time.Second))
+		}
 		status := s.status[st.id]
 		if status == "" {
 			status = "succeeded"
@@ -391,6 +437,11 @@ func (s *stagesRun) input(t *testing.T) {
 			t.Fatal(err)
 		}
 		attach(last, art("other", sourceexcerpt.MediaType, "", 0, body))
+	}
+	if len(s.exclude) > 0 {
+		rm.RepositorySettings = &reposettings.Record{State: reposettings.StateApplied, Source: reposettings.SourceHead, SHA256: fixtureBlob(reposettings.FileName),
+			Exclude: s.exclude, Include: []string{}, DisableRules: []reposettings.Rule{}, Rejected: []reposettings.Rejection{}, IgnoredFiles: []string{}, ExcludedFiles: 2,
+			ExcludedModules: []reposettings.ExcludedModule{{Ecosystem: "python", Path: "legacy"}}}
 	}
 	body, err := rm.MarshalCanonical()
 	if err != nil {

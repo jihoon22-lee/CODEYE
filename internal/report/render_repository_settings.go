@@ -24,6 +24,13 @@ func settingsBlock(r Report, l Locale) (secBlock, bool) {
 		}
 		b.Parts = append(b.Parts, secPart{Heading: l.Label("settings.exclude"), Table: t})
 	}
+	if len(s.ExcludedModules) > 0 {
+		t := &secTable{Head: []string{l.Label("settings.col.language"), l.Label("settings.col.module")}}
+		for _, x := range s.ExcludedModules {
+			t.Rows = append(t.Rows, []secCell{txt(lab(l, "inspection.language", x.Ecosystem)), moduleCell(x.Path, l)})
+		}
+		b.Parts = append(b.Parts, secPart{Heading: l.Label("settings.excluded_modules"), Table: t})
+	}
 	if in := s.Include; in != nil {
 		b.Parts = append(b.Parts, secPart{Heading: l.Label("settings.include"),
 			Paras: []string{tf(l, "settings.include_line", strings.Join(in.Paths, ", "), in.OutsideFiles, in.Observations)}})
@@ -61,6 +68,14 @@ func settingsBlock(r Report, l Locale) (secBlock, bool) {
 		b.Parts = append(b.Parts, listPart(l.Label("settings.ignored_files"), items, ""))
 	}
 	return b, true
+}
+
+// moduleCell is a module's directory, the root in words.
+func moduleCell(p string, l Locale) secCell {
+	if p == "." {
+		return txt(l.Label("settings.module_root"))
+	}
+	return code(p)
 }
 
 // settingsParas are the section's sentences: the state, and for a pull

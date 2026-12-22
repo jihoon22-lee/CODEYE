@@ -82,6 +82,8 @@ export type ProjectFilter = { name?: string; archived?: boolean };
 export type RunListItem = {
   id: string;
   status: string;
+  // The kind of analysis the run was asked for (open string); null when the server does not say.
+  profile: string | null;
   trigger: RunTrigger;
   pull_request: number | null;
   created_at: string;
@@ -158,6 +160,11 @@ export type StageView = {
   reasons: string[];
   started_at: string | null;
   finished_at: string | null;
+  // A staged analysis: what the record of an ended stage says became of it (done, partial, not_done,
+  // not_applicable; open string), and the conversation a running stage of several holds. null when
+  // the server or the node does not say.
+  record_status: string | null;
+  conversation: { number: number; total: number } | null;
 };
 export type StageSummary = {
   detail: string; // recorded | not_recorded (open string)
@@ -906,6 +913,8 @@ function parseStage(v: unknown): StageView {
     reasons: list(str)(o.reasons ?? []),
     started_at: nullableDate(o.started_at),
     finished_at: nullableDate(o.finished_at),
+    record_status: nullableStr(o.record_status),
+    conversation: o.conversation == null ? null : { number: int(rec(o.conversation).number, 1), total: int(rec(o.conversation).total, 1) },
   };
 }
 // Shared by project activity and run progress: detail, stages, last_event_at, checked_at.
@@ -979,6 +988,7 @@ function parseRunListItem(v: unknown): RunListItem {
   return {
     id: str(o.id),
     status: str(o.status),
+    profile: nullableStr(o.profile),
     trigger: parseTrigger(o.trigger),
     pull_request: n(o.pull_request),
     created_at: date(o.created_at),

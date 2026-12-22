@@ -65,7 +65,7 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	row := items[0].(map[string]any)
 	if row["id"] != a.runID || row["has_report"] != true || row["report_revision"] != float64(1) || row["quality_verdict"] == nil ||
 		row["started_at"] == nil || row["finished_at"] == nil || row["duration_seconds"] == nil || row["source_revision"] == nil ||
-		row["trigger"].(map[string]any)["kind"] != "manual" || row["pull_request"] != nil {
+		row["trigger"].(map[string]any)["kind"] != "manual" || row["pull_request"] != nil || row["profile"] != "deep-review" {
 		t.Fatalf("run row %s", runs.raw)
 	}
 	// The run screen's document carries the same times as the history row.

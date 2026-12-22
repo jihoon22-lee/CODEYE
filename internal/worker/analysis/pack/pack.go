@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -328,7 +329,21 @@ func (c *Composite) Descriptors() []Descriptor {
 
 // PlanTasks returns every member's tasks in member order, validated.
 func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, error) {
+	tasks, _, err := c.plan(ctx, job)
+	return tasks, err
+}
+
+// ExcludedModules implements analysis.ModuleExcluder: the modules PlanTasks
+// left out for the repository settings, each once with its language. What an
+// analyzer of every language ("any") leaves out is its languages' to tell.
+func (c *Composite) ExcludedModules(ctx context.Context, job analysis.Job) ([]reposettings.ExcludedModule, error) {
+	_, excluded, err := c.plan(ctx, job)
+	return excluded, err
+}
+
+func (c *Composite) plan(ctx context.Context, job analysis.Job) ([]Task, []reposettings.ExcludedModule, error) {
 	var out []Task
+	var excluded []reposettings.ExcludedModule
 	seen := map[string]bool{}
 	for _, m := range c.members {
 		d := m.Descriptor()
@@ -338,23 +353,26 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 		mjob := memberJob(d, job)
 		tasks, err := m.Plan(ctx, mjob)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", d.ID, err)
+			return nil, nil, fmt.Errorf("%s: %w", d.ID, err)
 		}
 		skipped := excludedDirs(d.Ecosystem, tasks, mjob)
 		for _, t := range tasks {
 			k := t.Spec.Key
 			switch {
 			case !analysis.ValidTaskKey(k) || !Owns(d.Name, k) || seen[k] || slices.Contains(reservedKeys, k) || strings.HasPrefix(k, "review."):
-				return nil, fmt.Errorf("pack: analyzer %s planned key %q it does not own", d.ID, k)
+				return nil, nil, fmt.Errorf("pack: analyzer %s planned key %q it does not own", d.ID, k)
 			case t.Spec.Required != (d.Required && len(t.OmittedModules) == 0):
-				return nil, fmt.Errorf("pack: analyzer %s task %s required flag differs from its descriptor", d.ID, k)
+				return nil, nil, fmt.Errorf("pack: analyzer %s task %s required flag differs from its descriptor", d.ID, k)
 			case t.Spec.Stage != domain.StageStaticAnalysis:
-				return nil, fmt.Errorf("pack: analyzer %s task %s is not a static_analysis task", d.ID, k)
+				return nil, nil, fmt.Errorf("pack: analyzer %s task %s is not a static_analysis task", d.ID, k)
 			case t.Module != "." && domain.ValidateEvidencePath(t.Module) != nil:
-				return nil, fmt.Errorf("pack: analyzer %s task %s module is invalid", d.ID, k)
+				return nil, nil, fmt.Errorf("pack: analyzer %s task %s module is invalid", d.ID, k)
 			}
 			seen[k] = true
 			if len(t.OmittedModules) == 0 && skipped[t.Module] {
+				if d.Ecosystem != "any" {
+					excluded = append(excluded, reposettings.ExcludedModule{Ecosystem: d.Ecosystem, Path: t.Module})
+				}
 				continue
 			}
 			// The sharing class is the descriptor's; a task that executes
@@ -367,23 +385,32 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 			out = append(out, t)
 		}
 	}
-	return append(out, c.gaps(job)...), nil
+	gaps, left := c.gaps(job)
+	for _, eco := range left {
+		excluded = append(excluded, reposettings.ExcludedModule{Ecosystem: eco, Path: "."})
+	}
+	slices.SortFunc(excluded, reposettings.CompareModules)
+	return append(out, gaps...), slices.Compact(excluded), nil
 }
 
 // gaps are the gap tasks of job: one per language ecosystem with source in
 // scope and no member analyzer (docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백). A member of ecosystem "any"
 // (structure, secrets) never fills a language gap. An ecosystem that has a
 // member is that member's to plan, including a visible placeholder when its
-// source cannot be analyzed.
-func (c *Composite) gaps(job analysis.Job) []Task {
+// source cannot be analyzed. left are the ecosystems without a member whose
+// every source file the repository settings exclude.
+func (c *Composite) gaps(job analysis.Job) (out []Task, left []string) {
 	covered := map[string]bool{}
 	for _, m := range c.members {
 		covered[m.Descriptor().Ecosystem] = true
 	}
 	files := SourceFiles(job.Snapshot.Manifest, job.Scope)
-	var out []Task
 	for _, eco := range InScope(job.Snapshot.Manifest, job.Scope) {
-		if covered[eco] || len(ExcludedModules(job.Snapshot.Manifest, job.Scope, job.RepositorySettings, eco, []string{"."})) > 0 {
+		if covered[eco] {
+			continue
+		}
+		if len(ExcludedModules(job.Snapshot.Manifest, job.Scope, job.RepositorySettings, eco, []string{"."})) > 0 {
+			left = append(left, eco)
 			continue
 		}
 		n := files[eco]
@@ -391,7 +418,7 @@ func (c *Composite) gaps(job analysis.Job) []Task {
 		out = append(out, Task{Spec: analysis.TaskSpec{Key: GapName + "." + eco, Required: false, Title: "static analysis gap: no " + eco + " analyzer in this build",
 			Stage: domain.StageStaticAnalysis, Slots: 1}, Module: ".", Patterns: []string{}, FilesInScope: &n})
 	}
-	return out
+	return out, left
 }
 
 // leftToAlternative reports that analyzer d plans nothing because the
@@ -476,7 +503,8 @@ func findTask(tasks []Task, key string) *Task {
 // worker), and a key the plan does not produce fails closed.
 func (c *Composite) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
 	if Owns(GapName, task.Key) {
-		if t := findTask(c.gaps(job), task.Key); t != nil {
+		gaps, _ := c.gaps(job)
+		if t := findTask(gaps, task.Key); t != nil {
 			return NotRun(job, gapDescriptor(t.Spec.Key[len(GapName)+1:]), *t, ReasonAnalyzerPackMissing)
 		}
 		return handlerFailure(ReasonUnknownTask)
