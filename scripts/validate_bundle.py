@@ -24,7 +24,7 @@ except ImportError as exc:
 
 # Other scripts import these names from validate_bundle.
 from bundle_checks.common import ROOT, ensure, expect_invalid, json_file, make_validators, within_root, yaml_file
-from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_direct_review_report, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work
+from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_analysis_report, check_direct_review_report, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work
 from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_contracts, check_opengrep_pack, check_python_pack, check_rust_pack, check_staticcheck_pack_contracts, check_structure_pack_contracts
 from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report, check_options_example, check_session_log_example, check_session_record_example, check_recheck_record_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
@@ -274,6 +274,32 @@ def main() -> None:
     bad = copy.deepcopy(static)
     bad["builder"]["version"] = "40"
     expect_invalid("builder-40 report with static recheck counts", validators["report.schema.json"].validate, bad)
+    # The analysis of a stages run (builder 43): thirteen stages, six result items, problems as findings.
+    stages = json_file(ROOT / "examples/report-stages.json")
+    validators["report.schema.json"].validate(stages)
+    check_analysis_report(stages)
+    first = lambda d, verdict: next(f for f in d["findings"] if f.get("problem", {}).get("verdict") == verdict)
+    for name, edit in (("a count the list does not give", lambda d: d["analysis"]["results"]["error"].update(count=9)),
+                       ("a problem in no item", lambda d: d["analysis"]["results"]["vulnerability"].update(finding_ids=[], count=0)),
+                       ("a wrong problem on the default list", lambda d: first(d, "wrong").pop("reference")),
+                       ("an unconfirmed problem above confirmed ones", lambda d: d["analysis"]["results"]["error"]["finding_ids"].reverse()),
+                       ("levels the checklist does not give", lambda d: d["analysis"]["results"]["implementation"].update(works=7, broken=0)),
+                       ("a not-done stage left out", lambda d: d["analysis"]["results"]["not_done"].update(count=0, parts=[])),
+                       ("a problem citing an unknown command", lambda d: first(d, "reproduced")["problem"]["commands"].append("C999")),
+                       ("a screen of another artifact", lambda d: next(c for c in d["analysis"]["commands"] if "screen" in c)["screen"].update(artifact_id="x"))):
+        bad = copy.deepcopy(stages)
+        edit(bad)
+        expect_invalid("analysis report with " + name, check_analysis_report, bad)
+    for name, edit in (("an earlier builder", lambda d: d["builder"].update(version="42")),
+                       ("no analysis", lambda d: d.pop("analysis")),
+                       ("twelve stages", lambda d: d["analysis"]["stages"].pop()),
+                       ("a stage not done without a reason", lambda d: next(s for s in d["analysis"]["stages"] if s["status"] == "not_done").pop("reason")),
+                       ("a problem without a place or a checklist item", lambda d: next(f for f in d["findings"] if f.get("problem") and not f["locations"])["problem"].pop("checklist_id")),
+                       ("a tool finding without a place", lambda d: next(f for f in d["findings"] if "problem" not in f).update(locations=[])),
+                       ("a problem without a verdict", lambda d: first(d, "wrong")["problem"].pop("verdict"))):
+        bad = copy.deepcopy(stages)
+        edit(bad)
+        expect_invalid("analysis report schema: " + name, validators["report.schema.json"].validate, bad)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     ensure(pull_request["inputs"]["source_kind"] == "git"

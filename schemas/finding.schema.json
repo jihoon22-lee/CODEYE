@@ -16,7 +16,7 @@
     "disposition": {"enum": ["open", "acknowledged", "accepted_risk", "false_positive", "fixed_by_user", "suppressed"]},
     "conditions": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["statement", "status", "evidence_ids"], "properties": {"statement": {"type": "string", "minLength": 1}, "status": {"enum": ["verified", "assumed"]}, "evidence_ids": {"$ref": "#/$defs/ids"}}}},
     "impact": {"type": "string", "minLength": 1},
-    "locations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/location"}},
+    "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}, "description": "코드나 문서의 위치. 비어 있는 것은 앱 실행·QA와 부하 테스트에서 찾은, 위치가 없는 문제뿐이다(problem.checklist_id가 있다)."},
     "claims": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["assertion", "kind", "evidence_ids"], "properties": {"assertion": {"type": "string", "minLength": 1}, "kind": {"enum": ["observed", "inferred"]}, "evidence_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}}}},
     "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
     "counterevidence_ids": {"$ref": "#/$defs/ids"},
@@ -29,6 +29,28 @@
       "properties": {"task_key": {"type": "string", "pattern": "^review\\.leads(\\.s[0-9]{3})?$"}, "candidate_id": {"type": "string", "pattern": "^investigate_[1-9][0-9]*$"}, "lead": {"type": "string", "pattern": "^lead_[1-9]$"}, "original_title": {"type": "string", "minLength": 1}}},
     "change_relation": {"enum": ["on_changed_lines", "in_changed_file", "outside_change"], "description": "pull request 보고서(생성기 33부터)에서 이 발견과 변경의 관계. 플랫폼이 위치로 정한다(docs/REPORT.md#변경-범위). 지운 줄을 인용하면 on_changed_lines다. merged_findings가 있으면 이 발견과 합친 발견 중 변경에 가장 가까운 관계(on_changed_lines, in_changed_file, outside_change 순)다. 다른 보고서에는 없다."},
     "change_relation_from": {"type": "string", "pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$", "description": "change_relation을 이 발견 자신의 위치가 아니라 합친 발견의 근거 위치가 정했을 때 그 합친 발견의 ID(merged_findings의 한 항목, 같은 관계). 자신의 위치가 정했으면 없다."},
+    "problem": {
+      "type": "object", "additionalProperties": false, "required": ["id", "stage", "result_item", "commands"],
+      "description": "생성기 43부터. 분석 단계가 적은 문제와 그 재확인(docs/REPORT.md#분석-결과). 도구 발견에는 없다.",
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "단계의 기록에 적힌 id. 발견의 id는 problem_<id>다."},
+        "stage": {"enum": ["build", "static_analysis", "structure", "test", "code_review", "conformance", "app", "load"], "description": "처음 적은 단계."},
+        "result_item": {"enum": ["error", "vulnerability", "doc_gap", "improvement"], "description": "이 문제가 놓인 결과 항목."},
+        "recorded_item": {"enum": ["error", "vulnerability", "doc_gap"], "description": "단계가 적은 결과 항목. 다시 따져 보니 어긴 약속도 사용자의 해도 없어 보강할 부분으로 옮긴 문제에만 있다."},
+        "recorded_severity": {"enum": ["critical", "high", "medium", "low"], "description": "단계가 적은 심각도. 재확인이 바꾼 문제에만 있다."},
+        "verdict": {"enum": ["reproduced", "confirmed_by_code", "wrong", "unconfirmed"], "description": "재확인 결과: 재현됨, 코드로 확인, 틀림, 확인 못 함. 재확인하지 않는 보강할 부분에는 없다."},
+        "verdict_reason": {"type": "string", "minLength": 1, "description": "그렇게 정한 까닭(모델 글). 재확인 기록이 없으면 없다."},
+        "broken_promise": {"type": "string", "minLength": 1, "description": "어긴 약속(모델 글)."},
+        "user_harm": {"type": "string", "minLength": 1, "description": "사용자가 잃거나 겪는 일(모델 글)."},
+        "checklist_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "promise_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "commands": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^C[1-9][0-9]*$"}, "description": "근거가 된 명령: 단계가 적은 것, 재확인이 돌린 것 순서. analysis.commands에서 찾는다."}
+      },
+      "allOf": [
+        {"if": {"properties": {"result_item": {"const": "improvement"}}}, "else": {"required": ["verdict"], "not": {"required": ["recorded_item"]}}},
+        {"if": {"required": ["recorded_item"]}, "then": {"required": ["verdict"]}}
+      ]
+    },
     "reference": {"enum": ["test_or_example_code", "compiler_version_differs", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed", "recheck_refuted", "recheck_inconclusive", "recheck_not_done"], "description": "생성기 36부터. 이 발견이 기본 목록이 아니라 참고인 이유(docs/REPORT.md#기본-목록과-참고). 도구 발견은 그 관찰의 이유를 따른다. 기본 목록이면 없다."},
     "recheck": {"type": "object", "additionalProperties": false, "required": ["outcome", "runs_done", "runs_planned", "refuting_evidence_ids", "sessions"], "description": "생성기 40부터. 직접 검토 발견: 그 후보를 다시 확인한 결과(docs/REPORT.md#직접-검토). 생성기 41부터 다시 확인한 정적 분석 행의 도구 발견에도 있고 그때 sessions는 빈 목록이다(docs/REPORT.md#정적-분석-결과-다시-확인). outcome은 플랫폼이 실행 기록에서 정한 결합 결과이고, 다시 확인 slot 밖의 후보와 시간 한도로 돌지 않은 후보는 not_run, 답 없이 끝난 slot은 not_rechecked다. 생성기 42부터 not_rechecked·not_run인 직접 검토 발견은 기본 목록에 남고(시험·예제 코드는 test_or_example_code), 생성기 41까지는 참고 recheck_not_done이다. refuting_evidence_ids는 반박한 실행이 든 유효한 인용 줄(counterevidence_ids에도 있다), questions는 반박한 실행의 질문(모델 글, 코드 미포함 내보내기에는 없다), sessions는 이 후보를 낸 세션 slot이다.", "properties": {"outcome": {"enum": ["supported", "refuted", "inconclusive", "not_rechecked", "not_run"]}, "runs_done": {"type": "integer", "minimum": 0, "maximum": 2}, "runs_planned": {"type": "integer", "minimum": 0, "maximum": 2}, "investigation_cut": {"const": true, "description": "생성기 41부터. 실행의 답하기가 세션의 도구 호출 한도에서 끝나 그때까지 읽은 것으로 결론을 냈다. 아니면 필드가 없다."}, "refuting_evidence_ids": {"type": "array", "items": {"type": "string", "pattern": "^ev_[0-9a-f]{24}$"}}, "questions": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "string", "minLength": 1}}, "sessions": {"type": "array", "maxItems": 6, "items": {"type": "string", "pattern": "^d0[1-6]$"}, "description": "후보를 낸 세션 slot(하나 이상). 정적 분석 행(생성기 41부터)은 빈 목록이다."}}},
     "merged_findings": {"type": "array", "minItems": 1,
@@ -52,20 +74,23 @@
     {"if": {"required": ["disposition_version"]}, "then": {"required": ["fingerprint_basis"], "properties": {"disposition": {"not": {"const": "open"}}}}},
     {"if": {"required": ["lead_refinement"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}}}},
     {"if": {"required": ["change_relation_from"]}, "then": {"required": ["change_relation", "merged_findings"]}},
-    {"if": {"required": ["merged_findings"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}, "validation": {"enum": ["supported", "inconclusive"]}}}}
+    {"if": {"required": ["merged_findings"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}, "validation": {"enum": ["supported", "inconclusive"]}}}},
+    {"if": {"properties": {"locations": {"maxItems": 0}}}, "then": {"required": ["problem"], "properties": {"problem": {"required": ["checklist_id"]}}}},
+    {"if": {"required": ["fingerprint_basis"], "properties": {"fingerprint_basis": {"properties": {"paths": {"maxItems": 0}}}}}, "then": {"required": ["problem"], "properties": {"locations": {"maxItems": 0}, "fingerprint_basis": {"properties": {"rule": {"pattern": "^check:"}}}}}},
+    {"if": {"required": ["problem"]}, "then": {"properties": {"id": {"pattern": "^problem_[a-z0-9][a-z0-9-]*$"}}}, "else": {"not": {"properties": {"id": {"pattern": "^problem_"}}}}}
   ],
   "$defs": {
     "ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
     "fingerprintBasis": {
       "type": "object", "additionalProperties": false,
-      "description": "fp2 식별 입력 중 저장 가능한 부분. 정규화한 조건(도구 원문)은 해시에만 쓰고 저장하지 않는다. 코드 미포함 내보내기는 symbols를 비운다.",
+      "description": "fp2 식별 입력 중 저장 가능한 부분. 위치가 없는 문제는 paths가 비고 rule이 check:<단계>.<결과>, symbols가 점검 항목의 id다. 정규화한 조건(도구 원문)은 해시에만 쓰고 저장하지 않는다. 코드 미포함 내보내기는 symbols를 비운다.",
       "required": ["scheme", "producer", "analyzer", "rule", "paths", "symbols", "context", "move_key"],
       "properties": {
         "scheme": {"const": "fp2"},
         "producer": {"enum": ["tool", "model"]},
         "analyzer": {"type": "string", "minLength": 1},
         "rule": {"type": "string", "minLength": 1},
-        "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "paths": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
         "symbols": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
         "context": {"type": "string", "pattern": "^(unavailable|[0-9a-f]{64})$"},
         "move_key": {"type": "string", "pattern": "^(|fp2:[0-9a-f]{64})$"}
@@ -91,6 +116,7 @@
         "exit_status": {"enum": ["succeeded", "failed", "timed_out", "cancelled"]},
         "excerpt": {"anyOf": [{"$ref": "#/$defs/sourceExcerpt"}, {"$ref": "#/$defs/documentSourceExcerpt"}]},
         "json_pointer": {"type": "string"},
+        "command_id": {"type": "string", "pattern": "^C[1-9][0-9]*$", "description": "생성기 43부터. 문제의 근거가 된 명령의 번호. artifact_id는 그 단계의 기록이고 json_pointer가 그 안의 자리다. 명령의 출력과 화면은 analysis.commands에서 찾는다."},
         "excerpt_omitted": {"enum": ["excerpt_not_stored", "excerpt_secret_withheld", "excerpt_report_budget", "excerpt_credential_screen", "excerpt_bundle_limit"], "description": "생성기 28부터 코드 포함 보고서에서 위치가 있는 code·document 근거에 발췌가 없을 때 그 이유. excerpt_credential_screen과 excerpt_bundle_limit는 생성기 31부터다. 발췌가 있거나 코드 미포함 내보내기이면 없다."}
       },
       "allOf": [
@@ -99,7 +125,8 @@
         {"if": {"properties": {"kind": {"enum": ["code", "document"]}}, "required": ["kind"]}, "then": {"required": ["location", "blob_sha256"]}},
         {"if": {"properties": {"kind": {"const": "code"}}}, "then": {"properties": {"excerpt": {"$ref": "#/$defs/sourceExcerpt"}}}},
         {"if": {"properties": {"kind": {"enum": ["tool", "execution"]}}, "required": ["kind"]}, "then": {"required": ["artifact_id", "task_execution_id"], "not": {"required": ["excerpt"]}}},
-        {"if": {"properties": {"kind": {"const": "execution"}}, "required": ["kind"]}, "then": {"required": ["exit_status"]}}
+        {"if": {"properties": {"kind": {"const": "execution"}}, "required": ["kind"]}, "then": {"required": ["exit_status"]}},
+        {"if": {"required": ["command_id"]}, "then": {"properties": {"kind": {"const": "execution"}}}}
       ]
     }
   }

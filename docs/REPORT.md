@@ -159,6 +159,7 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 | `findings` | 발견 항목과 후보. [발견 항목 읽기](#발견-항목-읽기) |
 | `limitations` | 한계 코드 목록(`code` 또는 `code:detail`) |
 | `overview`, `environment`, `documents`, `static_analysis`, `metrics`, `secrets`, `code_review`, `gaps` | [분석 종류별 절](#분석-종류별-절)(builder 5부터) |
+| `analysis` | 단계 분석(`stages`)의 첫 부분. [분석 결과](#분석-결과)(builder 43부터, `stages`에만) |
 
 실행 기록은 절대 경로를 싣지 않는다. 검증이 cwd는 작업공간 상대 경로(또는 `[REDACTED]`)인지, argv에 절대 경로가 없는지 확인한다.
 
@@ -227,6 +228,44 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 **코드 미포함.** projection은 모델 문장을 모두 생략 문구로 바꾸고, 모듈 요구의 제약 문자열은 버전 제약 형식일 때만 남긴다. 경로·줄 번호·코드·수·blob hash는 남는다. 비밀정보 탐지는 처음부터 값과 그 일부·hash를 싣지 않는다.
 
 예시는 [`examples/report.json`](../examples/report.json)과 [`examples/report.md`](../examples/report.md)이다. `fixtures/modules/input`을 대상으로 실제 worker 파이프라인과 대본 모델 응답으로 만든 합성 예시(`demo: true`)이며, 생성 시험은 [`report_example_test.go`](../internal/worker/review/report_example_test.go)다.
+
+### 분석 결과
+
+`stages` 실행의 보고서는 `analysis`로 시작한다. 열세 단계의 기록([분석 단계 실행](EXECUTION.md#분석-단계-실행))을 모아 플랫폼이 만들고, 모양은 [`report.schema.json`](../schemas/report.schema.json)의 `analysis`, 채운 예시는 [`report-stages.json`](../examples/report-stages.json)이다.
+
+| 필드 | 담는 것 |
+|---|---|
+| `overview` | 종합 단계가 쓴 개요 |
+| `results` | 결과 항목 여섯: `error`, `vulnerability`, `implementation`, `doc_gap`, `improvement`, `not_done`. 늘 이 순서로 보인다. |
+| `priorities` | 먼저 볼 문제와 그 까닭, 볼 순서대로 |
+| `stages` | 열세 단계의 상태, 까닭, 푸는 법, 상태를 정한 규칙, 한 일의 수, 다른 자리에 없는 기록(`records`) |
+| `checklist` | 점검 항목마다 구현 수준과 테스트·코드 검토·앱 확인의 결과, 이어진 문제 |
+| `promises` | 문서의 약속마다 대조한 결과와 구현한 위치, 이어진 문제 |
+| `recipes` | 부품마다 확인한 설치·빌드·테스트·시작·중지 방법과 성공한 명령 |
+| `commands` | 실행한 명령, 앱, 브라우저 동작, 부하. 저장한 출력과 화면은 산출물 ID로 가리킨다. |
+
+- **수.** 모든 수는 플랫폼이 기록에서 센다. 글(`text`, `overview`, `reason`)은 모델이 쓰고 수의 원천이 되지 않는다.
+- **빈 항목.** 문제가 없는 결과 항목에도 무엇을 얼마나 보았는지(`looked_at`)가 있다. 보지 못한 단계는 `done`이 0이다.
+- **못 한 것.** `not_done.parts`는 끝내지 못한 단계(`stage`), 빌드와 실행을 막은 것(`blocker`), 해 보지 못한 확인(`check`)이다. 해당 없는 단계는 `not_applicable`에 따로 둔다. 기록이 없는 단계는 `recorded: false`이고 상태는 `not_done`이다.
+- **구현 수준.** 테스트나 앱 확인에서 실패한 것이 있으면 `broken`, 실패 없이 된 것이 있으면 `works`, 해 본 것이 없으면 `unchecked`다. 드러낸 문제가 모두 틀림으로 끝난 실패는 세지 않는다.
+- **코드 미포함.** 글은 생략 문구가 되고 `stages[].records`는 빠진다. 상태, 수, 경로, 줄, ID는 남는다.
+
+**문제.** 단계가 적은 문제는 `findings`에 한 건씩 들어가고 ID는 `problem_<문제 id>`다. `finding.problem`에는 적은 단계, 결과 항목, 재확인 판정과 이유, 어긴 약속, 사용자가 겪는 일, 이어진 점검 항목과 명령이 있다.
+
+| 재확인 판정 | `validation` | 자리 |
+|---|---|---|
+| `reproduced` | `reproduced` | `finding_ids`, 심각도 순 |
+| `confirmed_by_code` | `supported` | `finding_ids`, 심각도 순 |
+| `unconfirmed`, 판정 없음 | `inconclusive` | `finding_ids`의 끝, 확인된 문제 아래 |
+| `wrong` | `refuted` | `wrong_finding_ids`, 참고(`recheck_refuted`) |
+| 보강할 부분(재확인하지 않는다) | `unreviewed` | `improvement.finding_ids` |
+
+- 어긴 약속도 사용자가 겪는 일도 비어 있는 문제는 `improvement`로 옮기고, 옮기기 전 항목을 `recorded_item`에 남긴다.
+- 재확인이 바꾼 심각도는 발견에 적용하고 처음 값을 `recorded_severity`에 남긴다.
+- 사람의 판정으로 숨긴 문제는 `hidden_finding_ids`로 옮기고 수에서 뺀다.
+- 코드 위치가 없는 문제는 `locations`가 비고 `checklist_id`가 있다. 식별은 [발견 식별 fp2](#발견-식별-fp2)를 따른다.
+
+**정적 분석의 판단.** 도구 결과마다 단계의 판단이 `observations[].judgement`에 붙는다(`verdict`: `fix`·`skip`, `reason`, 이어진 문제 `finding_id`). 기본 목록에 미치는 영향은 [기본 목록과 참고](#기본-목록과-참고)에 있다.
 
 ### 모듈별 검토 장부
 

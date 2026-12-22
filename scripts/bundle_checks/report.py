@@ -1300,3 +1300,77 @@ def check_direct_review_report(report: dict) -> None:
     ensure(cov["files_read"] == len(cov["files"]) and cov["complete"] == ("not_opened_files" in cov)
            and cov["lines_read"] == sum(r["end_line"] - r["start_line"] + 1 for f in cov["files"] for r in f["ranges"]),
            "code_review.session_coverage does not sum")
+
+
+ANALYSIS_STAGES = ("environment", "documents", "build", "static_analysis", "structure", "checklist", "test", "code_review",
+                   "conformance", "app", "load", "recheck", "summary")
+PROBLEM_ITEMS = ("error", "vulnerability", "doc_gap", "improvement")
+
+
+def check_analysis_report(report: dict) -> None:
+    """The analysis of a stages run (builder 43, docs/REPORT.md#분석-결과): every number follows the lists it counts,
+    every problem stands in one result item, and every reference leads to something the report holds."""
+    analysis, results = report["analysis"], report["analysis"]["results"]
+    ensure(tuple(s["id"] for s in analysis["stages"]) == ANALYSIS_STAGES and
+           [s["order"] for s in analysis["stages"]] == list(range(1, 14)), "The stages are not the thirteen in their order")
+    findings = {f["id"]: f for f in report["findings"]}
+    problems = {i: f["problem"] for i, f in findings.items() if "problem" in f}
+    commands = {c["id"]: c for c in analysis["commands"]}
+    ensure(len(commands) == len(analysis["commands"]), "Duplicate command id")
+    placed = []
+    for item in PROBLEM_ITEMS:
+        r = results[item]
+        listed, wrong, hidden = r["finding_ids"], r["wrong_finding_ids"], r.get("hidden_finding_ids", [])
+        placed += listed + wrong + hidden
+        ensure(all(i in problems and problems[i]["result_item"] == item for i in listed + wrong + hidden), "A problem stands in another result item: " + item)
+        ensure(r["count"] == len(listed), "Problem count mismatch: " + item)
+        open_ = [problems[i].get("verdict") == "unconfirmed" for i in listed]
+        ensure(r["unconfirmed"] == sum(open_) and open_ == sorted(open_), "Unconfirmed problems are miscounted or above confirmed ones: " + item)
+        ensure(all(problems[i].get("verdict") == "wrong" and findings[i].get("reference") == "recheck_refuted" for i in wrong) and
+               not any(problems[i].get("verdict") == "wrong" for i in listed), "A wrong problem is listed or a listed one folded: " + item)
+        ensure(all(x["done"] <= x["total"] for x in r["looked_at"]) and bool(r["looked_at"]), "What was looked at is missing or impossible: " + item)
+    ensure(sorted(placed) == sorted(problems), "A problem is in no result item or in two")
+    levels = [c["level"] for c in analysis["checklist"]]
+    implementation = results["implementation"]
+    ensure(implementation["count"] == len(levels) and all(implementation[k] == levels.count(k) for k in ("works", "broken", "unchecked")), "Implementation counts mismatch")
+    answers = [p["result"] for p in analysis["promises"]]
+    ensure(results["doc_gap"]["promises"] == {k: answers.count(k) for k in ("met", "partial", "different", "missing", "not_tried")}, "Promise counts mismatch")
+    not_done = results["not_done"]
+    ensure(not_done["count"] == len(not_done["parts"]) and
+           [p["stage"] for p in not_done["parts"] if p["kind"] == "stage"] == [s["id"] for s in analysis["stages"] if s["status"] in ("partial", "not_done")] and
+           not_done["not_applicable"] == [s["id"] for s in analysis["stages"] if s["status"] == "not_applicable"], "What was not done does not follow the stages")
+    shown = {i for item in PROBLEM_ITEMS for i in results[item]["finding_ids"]}
+    ensure({p["finding_id"] for p in analysis["priorities"]} <= shown, "A problem to see first is not listed")
+    for stage in analysis["stages"]:
+        own = [c for c in analysis["commands"] if c["stage"] == stage["id"]]
+        ensure(stage["counts"]["commands"] == len(own) and stage["counts"]["screens"] == sum("artifact_id" in c.get("screen", {}) for c in own) and
+               stage["counts"]["problems"] == sum(p["stage"] == stage["id"] for p in problems.values()), "Stage counts mismatch: " + stage["id"])
+    cited = [c for p in problems.values() for c in p["commands"]] + [c for r in analysis["recipes"] for c in r["commands"]]
+    linked = []
+    for entry in analysis["checklist"]:
+        cited += entry["test"].get("commands", []) + [c for x in entry["app"]["checks"] for c in x.get("commands", [])]
+        linked += entry["finding_ids"]
+        screens = [x["screen"] for x in entry["app"]["checks"] if "screen" in x]
+        ensure(all("screen" in commands.get(c, {}) for c in screens), "A screen names a command without one")
+    for promise in analysis["promises"]:
+        cited += promise.get("commands", [])
+        linked += promise["finding_ids"]
+    ensure(set(cited) <= set(commands), "Unknown command number")
+    ensure(set(linked) <= set(problems), "Unknown problem")
+    artifacts = {a["id"]: a for a in report["artifacts"]}
+    for command in analysis["commands"]:
+        for part, media in (("output", "text/plain"), ("screen", "image/png")):
+            saved = command.get(part, {}).get("artifact_id")
+            ensure(saved is None or (saved in artifacts and artifacts[saved]["media_type"] == media and artifacts[saved]["task_key"] == "stage." + command["stage"]),
+                   "A command names a file that is not its stage's artifact: " + command["id"])
+    for finding_id, problem in problems.items():
+        f = findings[finding_id]
+        ensure(finding_id == "problem_" + problem["id"], "A problem finding has another id")
+        ensure(f["validation"] == {"reproduced": "reproduced", "confirmed_by_code": "supported", "wrong": "refuted", "unconfirmed": "inconclusive", None: "unreviewed"}[problem.get("verdict")],
+               "A problem's validation does not follow its verdict: " + finding_id)
+        ensure({e["command_id"] for e in f["evidence"] if e["kind"] == "execution"} == set(problem["commands"]), "A problem's commands are not its evidence: " + finding_id)
+    for obs in report["observations"]:
+        judgement = obs.get("judgement")
+        if judgement:
+            ensure(judgement.get("finding_id") is None or judgement["finding_id"] in problems, "A judged result names an unknown problem")
+            ensure(judgement["verdict"] != "skip" or obs["task_key"] == "gitleaks" or "reference" in obs, "A skipped tool result is on the default list")

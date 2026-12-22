@@ -142,11 +142,268 @@
     "code_review": {"$ref": "#/$defs/codeReviewSection"},
     "gaps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/gap"}, "description": "분석 공백. 비어 있으면 생략하고 overview의 gaps 줄이 수를 싣는다."},
     "pull_request": {"$ref": "#/$defs/pull_request", "description": "pull request run에만 있다(builder 9). 고정한 pull request, 모델에 보낸 변경 파일 수, 변경 부분과 기존 부분으로 나눈 발견·도구 진단 수(docs/REPORT.md#pull-request-보고서)."},
+    "analysis": {"$ref": "#/$defs/analysis"},
     "repository_settings": {"$ref": "#/$defs/repositorySettings", "description": "builder 34부터 모든 보고서에 있다. 저장소 설정 파일(.codeye.yml)의 출처·digest, 적용한 제외·포함·끈 규칙과 각각이 뺀 파일·도구 진단 수, 거부한 항목(docs/REPORT.md#저장소-설정, docs/DECISIONS.md A114)."}
   },
   "$comment": "builder 5 분석 종류별 절(docs/REPORT.md#분석-종류별-절)은 모두 선택이며 함께 있거나 함께 없다. builder 4 이하 리비전에는 없다. builder 6부터 code_review.ledger(모듈별 검토 장부, review.scope가 계획된 실행만)와 review_calls[].task_key가 더해진다. builder 8은 schema 0.2 범위 산출물(검토 우선순위, docs/REVIEW.md#검토-우선순위)에서 장부 행의 class·부차 파일 수와 primary_slots_budget_exhausted를 더하고, slot 키는 s001~s096이다.",
   "dependentRequired": {"overview": ["environment", "documents", "static_analysis", "metrics", "secrets", "code_review"], "environment": ["overview"], "documents": ["overview"], "static_analysis": ["overview"], "metrics": ["overview"], "secrets": ["overview"], "code_review": ["overview"], "gaps": ["overview"]},
   "$defs": {
+    "analysisStageID": {"enum": ["environment", "documents", "build", "static_analysis", "structure", "checklist", "test", "code_review", "conformance", "app", "load", "recheck", "summary"]},
+    "analysisID": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "analysisIDs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/analysisID"}},
+    "analysisFindingIDs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$"}},
+    "analysisCommandIDs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^C[1-9][0-9]*$"}},
+    "analysisText": {"type": "string", "minLength": 1, "description": "모델이 쓴 글. 코드 미포함 내보내기에서는 생략 문구다."},
+    "analysisLocation": {"type": "object", "additionalProperties": false, "required": ["path", "start_line", "end_line"], "properties": {"path": {"type": "string", "minLength": 1}, "start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}}},
+    "analysisLocations": {"type": "array", "items": {"$ref": "#/$defs/analysisLocation"}},
+    "analysisStage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "title", "order", "task_key", "status", "decided_by", "recorded", "counts"],
+      "properties": {
+        "id": {"$ref": "#/$defs/analysisStageID"},
+        "title": {"type": "string", "minLength": 1},
+        "order": {"type": "integer", "minimum": 1, "maximum": 13},
+        "task_key": {"type": "string", "pattern": "^stage\\.[a-z_]+$"},
+        "status": {"enum": ["done", "partial", "not_done", "not_applicable"], "description": "했음, 일부, 못 함, 해당 없음."},
+        "reason": {"$ref": "#/$defs/analysisText", "description": "done이 아닌 까닭."},
+        "unblock": {"$ref": "#/$defs/analysisText", "description": "사용자가 하면 할 수 있게 되는 일."},
+        "decided_by": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "상태를 정한 규칙의 코드(docs/EXECUTION.md#단계의-상태). stage_reported면 모델이 끝낸 상태를 그대로 받았고, 나머지는 플랫폼이 기록을 보고 정했다."},
+        "condition": {"type": "string", "minLength": 1, "description": "대화를 열지 못한 단계의 조건 코드(docs/EXECUTION.md#하지-못하는-조건)."},
+        "recorded": {"type": "boolean", "description": "단계의 기록이 있는지. 실행이 도중에 끝나 기록이 없는 단계는 false이고 상태는 not_done이다."},
+        "started_at": {"type": "string", "format": "date-time"},
+        "ended_at": {"type": "string", "format": "date-time"},
+        "counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["conversations", "commands", "commands_failed", "screens", "records", "problems"],
+          "description": "이 단계가 한 일의 수. 플랫폼이 실행 기록과 남은 기록에서 센다.",
+          "properties": {
+            "conversations": {"type": "integer", "minimum": 0, "description": "모델과 나눈 대화"},
+            "commands": {"type": "integer", "minimum": 0, "description": "실행한 명령, 앱 시작, 브라우저 동작, 부하"},
+            "commands_failed": {"type": "integer", "minimum": 0, "description": "그 가운데 시작하지 못했거나 0이 아닌 코드나 신호로 끝난 것"},
+            "screens": {"type": "integer", "minimum": 0, "description": "저장한 화면"},
+            "records": {"type": "integer", "minimum": 0, "description": "문제를 뺀 기록"},
+            "problems": {"type": "integer", "minimum": 0, "description": "이 단계가 처음 적은 문제"}
+          }
+        },
+        "records": {
+          "type": "object",
+          "description": "단계의 기록 가운데 이 보고서의 다른 자리에 없는 목록. 이름과 항목의 모양은 schemas/analysis-result.schema.json의 그 단계다. problems는 findings에, 실행 방법은 recipes에, 약속과 그 결과는 promises에, 점검 항목과 test·code_review·app의 checks는 checklist에, verdicts는 발견의 problem에, texts와 priorities는 results와 priorities에 있다. 코드 미포함 내보내기에는 없다.",
+          "additionalProperties": {"type": "array", "items": {"type": "object"}}
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "done"}}}, "else": {"required": ["reason"]}},
+        {"if": {"properties": {"recorded": {"const": false}}}, "then": {"properties": {"status": {"const": "not_done"}}, "not": {"required": ["records"]}}}
+      ]
+    },
+    "analysisLookedAt": {
+      "type": "array",
+      "description": "이 항목을 찾으려고 본 것. 찾은 것이 없어도 있다. 하지 못한 단계는 done이 0이다.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["stage", "unit", "done", "total"],
+        "properties": {
+          "stage": {"$ref": "#/$defs/analysisStageID"},
+          "unit": {"enum": ["tool_results", "documents", "comparisons", "checklist", "promises", "concurrent_checks", "targets"], "description": "세는 것: 읽고 판단한 도구 결과, 읽은 문서, 나란히 놓고 견준 것, 확인한 점검 항목, 대조한 약속, 함께 바꾼 뒤 값을 본 확인, 부하를 건 대상."},
+          "done": {"type": "integer", "minimum": 0},
+          "total": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "analysisProblems": {
+      "type": "object", "additionalProperties": false,
+      "required": ["count", "unconfirmed", "finding_ids", "wrong_finding_ids", "looked_at"],
+      "properties": {
+        "text": {"$ref": "#/$defs/analysisText", "description": "종합 단계가 이 항목에 쓴 글. 쓰지 못했으면 없다."},
+        "count": {"type": "integer", "minimum": 0, "description": "finding_ids의 수."},
+        "unconfirmed": {"type": "integer", "minimum": 0, "description": "finding_ids의 끝에서부터 재확인하지 못한 문제의 수. 보강할 부분은 재확인하지 않으므로 늘 0이다."},
+        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "보일 순서: 확인된 문제를 심각도 순으로 놓고 확인하지 못한 문제를 그 아래에 놓는다."},
+        "wrong_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "다시 따져 틀린 것으로 정한 문제. 접어 둔다."},
+        "hidden_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "사람의 판정으로 숨긴 문제. 없으면 필드가 없다."},
+        "looked_at": {"$ref": "#/$defs/analysisLookedAt"},
+        "promises": {
+          "type": "object", "additionalProperties": false, "required": ["met", "partial", "different", "missing", "not_tried"],
+          "description": "문서와 구현 차이에만 있다. 약속을 대조한 결과의 수. 지켜지지 않은 약속은 analysis.promises에서 찾고, 그 문제가 에러나 취약점이면 그 발견으로 이동한다.",
+          "properties": {"met": {"type": "integer", "minimum": 0}, "partial": {"type": "integer", "minimum": 0}, "different": {"type": "integer", "minimum": 0}, "missing": {"type": "integer", "minimum": 0}, "not_tried": {"type": "integer", "minimum": 0}}
+        }
+      }
+    },
+    "analysisChecklistItem": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "name", "how_to_check", "location", "level", "test", "code_review", "app", "finding_ids"],
+      "properties": {
+        "id": {"$ref": "#/$defs/analysisID"},
+        "kind": {"enum": ["feature", "screen", "api", "command", "risky_code"]},
+        "name": {"$ref": "#/$defs/analysisText"},
+        "how_to_check": {"$ref": "#/$defs/analysisText"},
+        "location": {"$ref": "#/$defs/analysisLocation"},
+        "level": {"enum": ["works", "broken", "unchecked"], "description": "실행으로 정한 구현 수준. 앱에서 써 보거나 테스트를 돌려 실패한 것이 있으면 broken, 실패 없이 된 것이 있으면 works, 어느 쪽도 해 보지 않았으면 unchecked다. 드러낸 문제가 모두 틀림으로 끝난 실패는 세지 않는다."},
+        "test": {
+          "type": "object", "additionalProperties": false, "required": ["result"],
+          "properties": {
+            "result": {"enum": ["pass", "fail", "no_test", "not_tried"], "description": "no_test는 이 항목을 확인하는 테스트가 없다는 뜻이고, not_tried는 기록이 없다는 뜻이다."},
+            "origin": {"enum": ["existing", "new"]},
+            "test_path": {"type": "string", "minLength": 1},
+            "note": {"$ref": "#/$defs/analysisText"},
+            "commands": {"$ref": "#/$defs/analysisCommandIDs"}
+          }
+        },
+        "code_review": {
+          "type": "object", "additionalProperties": false, "required": ["errors", "security"],
+          "properties": {
+            "errors": {"$ref": "#/$defs/analysisReviewCheck"},
+            "security": {"$ref": "#/$defs/analysisReviewCheck"}
+          }
+        },
+        "app": {
+          "type": "object", "additionalProperties": false, "required": ["result", "checks"],
+          "properties": {
+            "result": {"enum": ["pass", "fail", "not_tried"], "description": "해 본 것 가운데 실패가 있으면 fail, 모두 되었으면 pass, 해 본 것이 없으면 not_tried다."},
+            "checks": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false, "required": ["id", "result"],
+              "properties": {
+                "id": {"$ref": "#/$defs/analysisID"},
+                "result": {"enum": ["pass", "fail", "not_tried"]},
+                "action": {"$ref": "#/$defs/analysisText"},
+                "expected": {"$ref": "#/$defs/analysisText"},
+                "actual": {"$ref": "#/$defs/analysisText"},
+                "note": {"$ref": "#/$defs/analysisText"},
+                "commands": {"$ref": "#/$defs/analysisCommandIDs"},
+                "screen": {"type": "string", "pattern": "^C[1-9][0-9]*$", "description": "화면을 저장한 명령의 번호. 그 명령의 screen에 산출물이 있다."}
+              }
+            }}
+          }
+        },
+        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "이 항목에서 드러났거나 이 항목에 적힌 문제."}
+      }
+    },
+    "analysisReviewCheck": {
+      "type": "object", "additionalProperties": false, "required": ["result"],
+      "properties": {
+        "result": {"enum": ["clear", "problem", "not_tried"]},
+        "files": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "note": {"$ref": "#/$defs/analysisText"}
+      }
+    },
+    "analysisPromise": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "text", "location", "result", "locations", "finding_ids"],
+      "properties": {
+        "id": {"$ref": "#/$defs/analysisID"},
+        "kind": {"enum": ["feature", "interface", "setup", "setting", "limit"]},
+        "text": {"$ref": "#/$defs/analysisText"},
+        "location": {"$ref": "#/$defs/analysisLocation", "description": "문서의 줄."},
+        "result": {"enum": ["met", "partial", "different", "missing", "not_tried"], "description": "됨, 일부만 됨, 다름, 없음, 대조하지 못함."},
+        "locations": {"$ref": "#/$defs/analysisLocations", "description": "구현한 코드의 위치."},
+        "searched": {"$ref": "#/$defs/analysisText", "description": "구현을 찾지 못한 약속에서 무엇을 어디에서 찾았는지."},
+        "note": {"$ref": "#/$defs/analysisText"},
+        "commands": {"$ref": "#/$defs/analysisCommandIDs"},
+        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs"}
+      }
+    },
+    "analysisRecipe": {
+      "type": "object", "additionalProperties": false, "required": ["component_id", "settings", "services", "commands"],
+      "properties": {
+        "component_id": {"$ref": "#/$defs/analysisID"},
+        "install": {"$ref": "#/$defs/analysisText"},
+        "build": {"$ref": "#/$defs/analysisText"},
+        "test": {"$ref": "#/$defs/analysisText"},
+        "start": {"$ref": "#/$defs/analysisText"},
+        "ready_check": {"$ref": "#/$defs/analysisText"},
+        "stop": {"$ref": "#/$defs/analysisText"},
+        "settings": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "필요한 설정의 이름. 값은 없다."},
+        "services": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "commands": {"$ref": "#/$defs/analysisCommandIDs", "description": "성공한 명령."}
+      }
+    },
+    "analysisSavedFile": {
+      "type": "object", "additionalProperties": false, "required": ["bytes"],
+      "description": "저장한 산출물. artifact_id의 내용은 GET /runs/{run_id}/analysis-files/{artifact_id}로 읽는다. 저장하지 못했으면 artifact_id 대신 not_saved가 있다.",
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "화면에만 있다. 모델이 붙인 이름."},
+        "artifact_id": {"type": "string", "minLength": 1},
+        "bytes": {"type": "integer", "minimum": 0, "description": "명령이 낸 크기."},
+        "cut": {"const": true, "description": "가운데나 끝을 뺐다."},
+        "not_saved": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+      },
+      "oneOf": [{"required": ["artifact_id"]}, {"required": ["not_saved"]}]
+    },
+    "analysisCommand": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "stage", "kind", "command", "state", "exit_code", "started_at"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^C[1-9][0-9]*$"},
+        "stage": {"$ref": "#/$defs/analysisStageID"},
+        "kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "shell, app, browser, load, database 따위."},
+        "purpose": {"$ref": "#/$defs/analysisText"},
+        "command": {"$ref": "#/$defs/analysisText"},
+        "state": {"enum": ["exited", "stopped", "space_ended", "not_started", "running"], "description": "스스로 끝남, 중지 도구로 끝냄, 단계가 끝나 함께 끝남, 시작하지 못함, 끝난 기록 없음."},
+        "exit_code": {"type": ["integer", "null"]},
+        "signal": {"type": "string", "minLength": 1},
+        "started_at": {"type": "string", "format": "date-time"},
+        "ended_at": {"type": "string", "format": "date-time"},
+        "ready": {"type": "boolean", "description": "앱이나 DB가 준비 주소에서 답했는지. 준비를 기다린 명령에만 있다."},
+        "output": {"$ref": "#/$defs/analysisSavedFile"},
+        "screen": {"$ref": "#/$defs/analysisSavedFile"}
+      }
+    },
+    "analysis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["stages", "results", "priorities", "checklist", "promises", "recipes", "commands"],
+      "description": "생성기 43부터 stages 실행에만 있다. 열세 단계의 상태와 결과 항목 여섯(docs/REPORT.md#분석-결과). 모든 수는 플랫폼이 센다. 글은 모델이 썼다.",
+      "properties": {
+        "overview": {"$ref": "#/$defs/analysisText", "description": "종합 단계의 개요. 쓰지 못했으면 없다."},
+        "stages": {"type": "array", "minItems": 13, "maxItems": 13, "items": {"$ref": "#/$defs/analysisStage"}, "description": "정해진 순서의 열세 단계. 하지 못한 단계도 있다."},
+        "results": {
+          "type": "object", "additionalProperties": false,
+          "required": ["error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done"],
+          "description": "결과 항목. 화면은 늘 이 순서로 보인다.",
+          "properties": {
+            "error": {"$ref": "#/$defs/analysisProblems"},
+            "vulnerability": {"$ref": "#/$defs/analysisProblems"},
+            "implementation": {
+              "type": "object", "additionalProperties": false, "required": ["count", "works", "broken", "unchecked", "looked_at"],
+              "properties": {
+                "text": {"$ref": "#/$defs/analysisText"},
+                "count": {"type": "integer", "minimum": 0, "description": "점검 항목의 수. 세 수의 합이다."},
+                "works": {"type": "integer", "minimum": 0},
+                "broken": {"type": "integer", "minimum": 0},
+                "unchecked": {"type": "integer", "minimum": 0},
+                "looked_at": {"$ref": "#/$defs/analysisLookedAt"}
+              }
+            },
+            "doc_gap": {"$ref": "#/$defs/analysisProblems"},
+            "improvement": {"$ref": "#/$defs/analysisProblems"},
+            "not_done": {
+              "type": "object", "additionalProperties": false, "required": ["count", "parts", "not_applicable"],
+              "properties": {
+                "text": {"$ref": "#/$defs/analysisText"},
+                "count": {"type": "integer", "minimum": 0, "description": "parts의 수."},
+                "parts": {"type": "array", "items": {
+                  "type": "object", "additionalProperties": false, "required": ["stage", "kind"],
+                  "properties": {
+                    "stage": {"$ref": "#/$defs/analysisStageID"},
+                    "kind": {"enum": ["stage", "blocker", "check"], "description": "끝내지 못한 단계, 빌드·실행을 막은 것, 해 보지 못한 확인."},
+                    "id": {"$ref": "#/$defs/analysisID", "description": "막은 것이나 확인의 id."},
+                    "title": {"$ref": "#/$defs/analysisText"},
+                    "reason": {"$ref": "#/$defs/analysisText"},
+                    "unblock": {"$ref": "#/$defs/analysisText"}
+                  }
+                }},
+                "not_applicable": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/analysisStageID"}, "description": "이 프로젝트에 해당하지 않는 단계. 까닭은 그 단계의 reason이다."}
+              }
+            }
+          }
+        },
+        "priorities": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["finding_id", "reason"],
+          "properties": {"finding_id": {"type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$"}, "reason": {"$ref": "#/$defs/analysisText"}}
+        }, "description": "종합 단계가 고른 먼저 볼 문제, 볼 순서대로. 틀림이거나 숨긴 문제는 없다."},
+        "checklist": {"type": "array", "items": {"$ref": "#/$defs/analysisChecklistItem"}},
+        "promises": {"type": "array", "items": {"$ref": "#/$defs/analysisPromise"}},
+        "recipes": {"type": "array", "items": {"$ref": "#/$defs/analysisRecipe"}},
+        "commands": {"type": "array", "items": {"$ref": "#/$defs/analysisCommand"}, "description": "모든 단계의 명령, 번호 순서대로."}
+      }
+    },
     "reviewCall": {
       "type": "object",
       "additionalProperties": false,
@@ -396,7 +653,7 @@
         "suggested_fix_count": {"type": "integer", "minimum": 0},
         "path_class": {"enum": ["test", "example", "benchmark", "generated", "vendored"], "description": "builder 23부터. 관찰 위치의 파일이 배포 코드가 아닌 경로일 때 그 종류(record.PathClass, 파일 경로만으로 정한다). 배포 코드, 위치 없는 관찰, builder 22 이전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값 하나를 읽는다."},
         "reference": {"enum": ["test_or_example_code", "compiler_version_differs", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed", "recheck_refuted", "recheck_inconclusive"], "description": "생성기 36부터. 이 결과가 기본 목록이 아니라 참고인 이유(docs/REPORT.md#기본-목록과-참고). 기본 목록이면, 소스에서 끈 진단이면, 그 전 생성기면 없다. unreviewed는 AI 항목에만 쓴다. recheck_refuted·recheck_inconclusive는 생성기 41부터 다시 확인이 참고로 옮긴 정적 분석 행의 관찰에만 쓴다."},
-        "suppressed": {"type": "boolean", "description": "도구가 소스 안 억제로 숨겨졌다고 보고한 진단. finding이 되지 않고 비교의 suppressed_in_source 판단에만 쓰인다. false는 생략한다."},
+        "judgement": {"type": "object", "additionalProperties": false, "required": ["verdict", "reason"], "description": "생성기 43부터. 정적 분석 단계가 코드를 읽고 정한 판단. 단계가 받지 않았거나 판단하지 않은 결과에는 없다.", "properties": {"verdict": {"enum": ["fix", "skip"], "description": "고칠 것, 넘길 것."}, "reason": {"$ref": "#/$defs/analysisText"}, "finding_id": {"type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$", "description": "고칠 것으로 정해 적은 문제."}}}, "suppressed": {"type": "boolean", "description": "도구가 소스 안 억제로 숨겨졌다고 보고한 진단. finding이 되지 않고 비교의 suppressed_in_source 판단에만 쓰인다. false는 생략한다."},
         "related_locations": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/relatedLocation"}},
         "metric": {"type": "object", "additionalProperties": false, "required": ["name", "value", "threshold", "unit"], "description": "docs/ANALYZERS.md: 임계값(value >= threshold)에 닿은 구조·중복 측정값. 이 관찰은 finding의 근거가 될 수 없다(observation_ids에 오면 보고서 무효). 진단에는 없다.", "properties": {
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
@@ -534,6 +791,18 @@
   },
   "allOf": [
     {"if": {"anyOf": [{"required": ["summary"], "properties": {"summary": {"required": ["areas"]}}}, {"required": ["observations"], "properties": {"observations": {"contains": {"anyOf": [{"required": ["reference"]}, {"required": ["raw_confidence"]}]}}}}, {"required": ["findings"], "properties": {"findings": {"contains": {"required": ["reference"]}}}}, {"required": ["secrets"], "properties": {"secrets": {"anyOf": [{"required": ["not_scanned_files"]}, {"required": ["withheld_detections"]}]}}}]}, "then": {"required": ["builder"], "properties": {"builder": {"properties": {"version": {"pattern": "^(3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})$"}}}}}},
+    {"$comment": "분석 결과, 문제로 적힌 발견, 도구 결과의 판단은 생성기 43부터 stages 실행에만 있다.",
+     "if": {"anyOf": [
+        {"required": ["analysis"]},
+        {"required": ["findings"], "properties": {"findings": {"contains": {"required": ["problem"]}}}},
+        {"required": ["observations"], "properties": {"observations": {"contains": {"required": ["judgement"]}}}}
+      ]},
+     "then": {"required": ["builder", "analysis"], "properties": {"builder": {"properties": {"version": {"pattern": "^(4[3-9]|[5-9][0-9]|[1-9][0-9]{2,})$"}}}, "inputs": {"properties": {"profile": {"const": "stages"}}}}}},
+    {"if": {"required": ["builder", "inputs"], "properties": {"builder": {"required": ["version"], "properties": {"version": {"pattern": "^(4[3-9]|[5-9][0-9]|[1-9][0-9]{2,})$"}}}, "inputs": {"required": ["profile"], "properties": {"profile": {"const": "stages"}}}}},
+     "then": {"required": ["analysis"]}},
+    {"$comment": "코드 미포함 내보내기에는 단계의 기록이 없다.",
+     "if": {"required": ["export", "analysis"], "properties": {"export": {"properties": {"include_code": {"const": false}}}}},
+     "then": {"properties": {"analysis": {"properties": {"stages": {"items": {"not": {"required": ["records"]}}}}}}}},
     {"if": {"required": ["repository_settings"]},
      "then": {"required": ["builder"], "properties": {"builder": {"properties": {"version": {"pattern": "^(3[4-9]|[4-9][0-9]|[1-9][0-9]{2,})$"}}}}}},
     {"if": {"properties": {"demo": {"const": false}}}, "then": {"required": ["builder", "export", "attempt", "observations", "executions", "artifacts"], "properties": {"coverage": {"required": ["ai_review", "tools"]}, "summary": {"required": ["raw_observations", "unresolved_observations"]}}}},
