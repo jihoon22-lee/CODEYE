@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}예약 관리{% endblock %}
+{% block content %}
+<h1>예약 관리</h1>
+<form method="get" class="filters">
+  <label>상태
+    <select name="status">
+      <option value="">전체</option>
+      {% for key, label in STATUS_LABELS.items() %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>시작일 <input type="date" name="from" value="{{ start or '' }}"></label>
+  <label>종료일 <input type="date" name="to" value="{{ end or '' }}"></label>
+  <button>보기</button>
+  <a href="{{ url_for('web.export_bookings', status=status, **{'from': start or '', 'to': end or ''}) }}">CSV 내려받기</a>
+</form>
+<p>모두 {{ bookings|length }}건</p>
+<table>
+  <thead><tr><th>번호</th><th>장비</th><th>대여자</th><th>기간</th><th>수량</th><th>상태</th><th>마지막 처리</th></tr></thead>
+  <tbody>
+  {% for booking in bookings %}
+    <tr>
+      <td><a href="{{ url_for('web.booking_detail', booking_id=booking.id) }}">{{ booking.id }}</a></td>
+      <td>{{ booking.item_name }}</td>
+      <td>{{ booking.user_name }}</td>
+      <td>{{ booking.start_date }} ~ {{ booking.end_date }}</td>
+      <td>{{ booking.quantity }}</td>
+      <td>{{ STATUS_LABELS[booking.status] }}{% if booking.status == 'out' and booking.end_date < today %} <em class="late">기한 지남</em>{% endif %}</td>
+      <td>{% if booking.last_event %}{{ EVENT_LABELS[booking.last_event.action] }} {{ booking.last_event.created_at }}{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7">조건에 맞는 예약이 없습니다.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,72 @@
+{
+  "common": "common.md",
+  "result_schema": "schemas/analysis-result.schema.json",
+  "stages": [
+    {
+      "id": "environment", "title": "환경 파악", "file": "environment.md", "per": "once", "commands": "none",
+      "receives": [],
+      "records": {"languages": ["name"], "components": ["id"], "entry_points": ["id"], "applicability": ["stage"]}
+    },
+    {
+      "id": "documents", "title": "문서 읽기", "file": "documents.md", "per": "once", "commands": "none",
+      "receives": ["environment.components", "environment.entry_points"],
+      "records": {"files": ["path"], "promises": ["id"]}
+    },
+    {
+      "id": "build", "title": "빌드·실행 준비", "file": "build.md", "per": "once", "commands": "required",
+      "receives": ["environment.languages", "environment.components", "environment.entry_points", "environment.applicability", "documents.promises"],
+      "records": {"steps": ["command_id"], "recipes": ["component_id"], "blockers": ["id"], "problems": ["id"]}
+    },
+    {
+      "id": "static_analysis", "title": "정적 분석", "file": "static_analysis.md", "per": "once", "commands": "optional",
+      "receives": ["environment.languages", "environment.components", "build.recipes", "build.blockers", "build.problems"],
+      "records": {"tools": ["name"], "judgements": ["id"], "problems": ["id"]}
+    },
+    {
+      "id": "structure", "title": "구조 분석", "file": "structure.md", "per": "once", "commands": "optional",
+      "receives": ["environment.languages", "environment.components", "environment.entry_points"],
+      "records": {"modules": ["id"], "flows": ["id"], "risks": ["id"]}
+    },
+    {
+      "id": "checklist", "title": "점검 목록 작성", "file": "checklist.md", "per": "once", "commands": "none",
+      "receives": ["environment.components", "environment.entry_points", "environment.applicability", "documents.promises", "static_analysis.problems", "structure.modules", "structure.flows", "structure.risks"],
+      "records": {"items": ["id"], "removed": ["id"]}
+    },
+    {
+      "id": "test", "title": "테스트", "file": "test.md", "per": "once", "commands": "required",
+      "receives": ["environment.languages", "environment.components", "environment.applicability", "documents.promises", "build.recipes", "build.blockers", "build.problems", "static_analysis.problems", "checklist.items"],
+      "records": {"suites": ["command_id"], "checks": ["checklist_id"], "problems": ["id"]}
+    },
+    {
+      "id": "code_review", "title": "코드 검토", "file": "code_review.md", "per": "checklist_batch", "each": ["checklist.items"], "commands": "optional",
+      "receives": ["environment.components", "environment.entry_points", "documents.promises", "build.recipes", "build.problems", "static_analysis.problems", "structure.modules", "structure.flows", "structure.risks", "test.checks", "test.problems"],
+      "records": {"checks": ["checklist_id", "focus"], "problems": ["id"]}
+    },
+    {
+      "id": "conformance", "title": "구현 확인", "file": "conformance.md", "per": "promise_batch", "each": ["documents.promises"], "commands": "optional",
+      "receives": ["environment.components", "environment.entry_points", "build.steps", "build.recipes", "build.problems", "static_analysis.problems", "structure.modules", "checklist.items", "test.checks", "test.problems", "code_review.problems"],
+      "records": {"checks": ["promise_id"], "problems": ["id"]}
+    },
+    {
+      "id": "app", "title": "앱 실행·QA", "file": "app.md", "per": "once", "commands": "required",
+      "receives": ["environment.components", "environment.applicability", "documents.promises", "build.recipes", "build.blockers", "build.problems", "static_analysis.problems", "checklist.items", "test.problems", "code_review.problems", "conformance.problems"],
+      "records": {"checks": ["id"], "problems": ["id"]}
+    },
+    {
+      "id": "load", "title": "부하 테스트", "file": "load.md", "per": "once", "commands": "required",
+      "receives": ["environment.components", "environment.applicability", "documents.promises", "build.recipes", "build.blockers", "structure.flows", "checklist.items", "app.checks", "build.problems", "static_analysis.problems", "test.problems", "code_review.problems", "conformance.problems", "app.problems"],
+      "records": {"measurements": ["command_id"], "restart_checks": ["id"], "problems": ["id"]}
+    },
+    {
+      "id": "recheck", "title": "문제 재확인", "file": "recheck.md", "per": "problem", "commands": "optional",
+      "each": ["build.problems", "static_analysis.problems", "test.problems", "code_review.problems", "conformance.problems", "app.problems", "load.problems"],
+      "receives": ["environment.components", "environment.entry_points", "documents.promises", "build.recipes", "build.blockers", "checklist.items", "test.checks", "conformance.checks", "app.checks", "load.measurements", "load.restart_checks"],
+      "records": {"verdicts": ["problem_id"]}
+    },
+    {
+      "id": "summary", "title": "종합", "file": "summary.md", "per": "once", "commands": "none",
+      "receives": ["environment.languages", "environment.components", "environment.applicability", "documents.files", "documents.promises", "build.steps", "build.recipes", "build.blockers", "build.problems", "static_analysis.tools", "static_analysis.problems", "structure.modules", "structure.flows", "structure.risks", "checklist.items", "test.suites", "test.checks", "test.problems", "code_review.checks", "code_review.problems", "conformance.checks", "conformance.problems", "app.checks", "app.problems", "load.measurements", "load.restart_checks", "load.problems", "recheck.verdicts"],
+      "records": {"texts": ["item"], "priorities": ["order"]}
+    }
+  ]
+}

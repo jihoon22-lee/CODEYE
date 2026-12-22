@@ -1,0 +1,928 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeye.dev/schemas/analysis-result.schema.json",
+  "title": "분석 결과",
+  "description": "열세 단계의 상태와 기록. 결과의 수와 단계의 최종 상태는 이 기록과 명령 기록으로 계산한다",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project", "stages"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "project": {
+      "type": "object",
+      "description": "프로젝트 기본 정보",
+      "additionalProperties": false,
+      "required": ["name", "revision", "scope"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text", "description": "프로젝트 이름"},
+        "revision": {"$ref": "#/$defs/text", "description": "분석한 커밋. 없으면 unknown"},
+        "scope": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/path"},
+          "uniqueItems": true,
+          "description": "좁혀서 본 경로. 비어 있으면 전체"
+        }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "description": "열세 단계. 언제나 모두 있고 이 순서로 적는다",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "documents",
+        "build",
+        "static_analysis",
+        "structure",
+        "checklist",
+        "test",
+        "code_review",
+        "conformance",
+        "app",
+        "load",
+        "recheck",
+        "summary"
+      ],
+      "properties": {
+        "environment": {
+          "type": "object",
+          "description": "환경 파악",
+          "additionalProperties": false,
+          "required": ["status", "languages", "components", "entry_points", "applicability"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "languages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "version", "location"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/text", "description": "언어 이름"},
+                  "version": {"$ref": "#/$defs/text", "description": "적힌 버전. 적힌 곳이 없으면 unknown"},
+                  "location": {"$ref": "#/$defs/location", "description": "버전을 읽은 곳"}
+                }
+              },
+              "description": "언어와 버전"
+            },
+            "components": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "kind", "path", "role"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "구성 요소 이름"},
+                  "kind": {
+                    "type": "string",
+                    "enum": ["web_app", "api_server", "cli", "library", "desktop_app", "worker", "documents", "other"],
+                    "description": "구성 요소의 종류"
+                  },
+                  "path": {"$ref": "#/$defs/path", "description": "폴더나 파일. 프로젝트 전체면 ."},
+                  "role": {"$ref": "#/$defs/text", "description": "하는 일"}
+                }
+              },
+              "description": "따로 만들거나 따로 도는 부분"
+            },
+            "entry_points": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "component_id", "location", "note"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "시작점 이름"},
+                  "component_id": {"$ref": "#/$defs/id", "description": "속한 구성 요소"},
+                  "location": {"$ref": "#/$defs/location", "description": "시작하는 코드"},
+                  "note": {"$ref": "#/$defs/text", "description": "무엇이 시작되는지"}
+                }
+              },
+              "description": "실행이 시작되는 곳"
+            },
+            "applicability": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["stage", "applies", "reason"],
+                "properties": {
+                  "stage": {"type": "string", "enum": ["build", "test", "app", "load"], "description": "단계"},
+                  "applies": {"type": "boolean", "description": "이 프로젝트에 해당하는지"},
+                  "reason": {"$ref": "#/$defs/text", "description": "그렇게 본 이유"},
+                  "locations": {"$ref": "#/$defs/locations", "description": "근거가 된 파일"}
+                }
+              },
+              "description": "실행이 필요한 네 단계가 해당하는지"
+            }
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "documents": {
+          "type": "object",
+          "description": "문서 읽기",
+          "additionalProperties": false,
+          "required": ["status", "files", "promises"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path", "result", "note"],
+                "properties": {
+                  "path": {"$ref": "#/$defs/path", "description": "문서 경로"},
+                  "result": {"type": "string", "enum": ["read", "skipped"], "description": "읽었는지"},
+                  "note": {"$ref": "#/$defs/text", "description": "담은 내용 또는 읽지 않은 이유"}
+                }
+              },
+              "description": "찾은 문서"
+            },
+            "promises": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "kind", "text", "location"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "약속 이름"},
+                  "kind": {
+                    "type": "string",
+                    "enum": ["feature", "interface", "setup", "setting", "limit"],
+                    "description": "기능, 화면·API·명령의 모양, 설치와 실행, 설정, 성능·지원 범위·보안"
+                  },
+                  "text": {"$ref": "#/$defs/text", "description": "약속 한 가지"},
+                  "location": {"$ref": "#/$defs/location", "description": "약속이 적힌 문서의 줄"}
+                }
+              },
+              "description": "문서가 사용자에게 한 약속"
+            }
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "build": {
+          "type": "object",
+          "description": "빌드·실행 준비",
+          "additionalProperties": false,
+          "required": ["status", "steps", "recipes", "blockers", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command_id", "purpose", "result"],
+                "properties": {
+                  "command_id": {"$ref": "#/$defs/command_id"},
+                  "purpose": {"$ref": "#/$defs/text", "description": "무엇을 하려는 명령인지"},
+                  "result": {"type": "string", "enum": ["pass", "fail"], "description": "결과"},
+                  "note": {"$ref": "#/$defs/text", "description": "실패한 까닭이나 알아 둘 것"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "fail"}}},
+                    "then": {"required": ["note"]}
+                  }
+                ]
+              },
+              "description": "해 본 명령"
+            },
+            "recipes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["component_id", "evidence"],
+                "properties": {
+                  "component_id": {"$ref": "#/$defs/id", "description": "구성 요소"},
+                  "install": {"$ref": "#/$defs/text", "description": "설치 명령"},
+                  "build": {"$ref": "#/$defs/text", "description": "빌드 명령"},
+                  "test": {"$ref": "#/$defs/text", "description": "테스트 명령"},
+                  "start": {"$ref": "#/$defs/text", "description": "앱을 띄우는 명령"},
+                  "ready_check": {"$ref": "#/$defs/text", "description": "준비됐는지 보는 주소나 출력"},
+                  "stop": {"$ref": "#/$defs/text", "description": "끝내는 방법"},
+                  "settings": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/text"},
+                    "uniqueItems": true,
+                    "description": "필요한 설정의 이름. 값은 적지 않는다"
+                  },
+                  "services": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/text"},
+                    "uniqueItems": true,
+                    "description": "필요한 다른 서비스와 띄우는 명령"
+                  },
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "성공한 명령 번호"}
+                },
+                "allOf": [{"properties": {"evidence": {"minItems": 1}}}]
+              },
+              "description": "실제로 된 방법"
+            },
+            "blockers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "title", "reason", "unblock"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "막힌 곳 이름"},
+                  "title": {"$ref": "#/$defs/text", "description": "무엇이 막혔는지"},
+                  "reason": {"$ref": "#/$defs/text", "description": "막힌 까닭"},
+                  "unblock": {"$ref": "#/$defs/text", "description": "푸는 방법"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"}
+                }
+              },
+              "description": "막힌 곳"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "static_analysis": {
+          "type": "object",
+          "description": "정적 분석",
+          "additionalProperties": false,
+          "required": ["status", "tools", "judgements", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "result", "note"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/text", "description": "도구 이름"},
+                  "result": {"type": "string", "enum": ["ran", "failed", "missing"], "description": "돌았는지"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "직접 돌린 명령 번호"},
+                  "note": {"$ref": "#/$defs/text", "description": "본 범위 또는 돌지 못한 이유"}
+                }
+              },
+              "description": "결과를 읽은 도구"
+            },
+            "judgements": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "finding_ids", "verdict", "reason"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "판단 이름"},
+                  "finding_ids": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^\\S+$"},
+                    "uniqueItems": true,
+                    "description": "도구 결과의 id",
+                    "minItems": 1
+                  },
+                  "verdict": {"type": "string", "enum": ["fix", "skip"], "description": "고칠 것, 넘길 것"},
+                  "reason": {"$ref": "#/$defs/text", "description": "코드를 읽고 그렇게 본 이유"},
+                  "problem_id": {"$ref": "#/$defs/id", "description": "고칠 것이 가리키는 문제"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["verdict"], "properties": {"verdict": {"const": "fix"}}},
+                    "then": {"required": ["problem_id"]}
+                  }
+                ]
+              },
+              "description": "도구 결과의 판단"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "structure": {
+          "type": "object",
+          "description": "구조 분석",
+          "additionalProperties": false,
+          "required": ["status", "modules", "flows", "risks"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "location", "role"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "모듈 이름"},
+                  "location": {"$ref": "#/$defs/location", "description": "모듈의 중심이 되는 코드"},
+                  "role": {"$ref": "#/$defs/text", "description": "맡은 일과 기대는 모듈"}
+                }
+              },
+              "description": "모듈"
+            },
+            "flows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "description", "locations"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "흐름 이름"},
+                  "description": {"$ref": "#/$defs/text", "description": "데이터가 들어와 저장되고 나가기까지"},
+                  "locations": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/location"},
+                    "uniqueItems": true,
+                    "description": "지나는 순서대로 적은 코드 위치",
+                    "minItems": 1
+                  }
+                }
+              },
+              "description": "주요 데이터 흐름"
+            },
+            "risks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "kind", "reason", "locations"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "위험한 곳 이름"},
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "input_boundary",
+                      "shared_state",
+                      "data_storage",
+                      "complexity",
+                      "duplication",
+                      "frequent_change",
+                      "other"
+                    ],
+                    "description": "외부 입력, 공유 상태, 저장, 복잡함, 중복, 잦은 수정, 그 밖"
+                  },
+                  "reason": {"$ref": "#/$defs/text", "description": "깨지기 쉬운 이유"},
+                  "locations": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/location"},
+                    "uniqueItems": true,
+                    "description": "코드 위치",
+                    "minItems": 1
+                  }
+                }
+              },
+              "description": "위험한 곳"
+            }
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "checklist": {
+          "type": "object",
+          "description": "점검 목록 작성",
+          "additionalProperties": false,
+          "required": ["status", "items", "removed"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "kind", "name", "how_to_check", "location"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "다음 분석에서도 쓰는 이름"},
+                  "kind": {
+                    "type": "string",
+                    "enum": ["feature", "screen", "api", "command", "risky_code"],
+                    "description": "기능, 화면, API, 명령, 위험한 코드"
+                  },
+                  "name": {"$ref": "#/$defs/text", "description": "항목 이름"},
+                  "how_to_check": {"$ref": "#/$defs/text", "description": "무엇을 넣고 무엇이 나오면 되는지"},
+                  "location": {"$ref": "#/$defs/location", "description": "구현이 시작되는 코드"}
+                }
+              },
+              "description": "점검 항목"
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "reason"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "이전 목록에 있던 항목"},
+                  "reason": {"$ref": "#/$defs/text", "description": "뺀 이유"}
+                }
+              },
+              "description": "이전 목록에서 뺀 항목"
+            }
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "test": {
+          "type": "object",
+          "description": "테스트",
+          "additionalProperties": false,
+          "required": ["status", "suites", "checks", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "suites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command_id", "name", "result"],
+                "properties": {
+                  "command_id": {"$ref": "#/$defs/command_id"},
+                  "name": {"$ref": "#/$defs/text", "description": "테스트 묶음 이름"},
+                  "result": {"type": "string", "enum": ["pass", "fail", "could_not_run"], "description": "결과"},
+                  "passed": {"$ref": "#/$defs/count", "description": "통과한 수"},
+                  "failed": {"$ref": "#/$defs/count", "description": "실패한 수"},
+                  "skipped": {"$ref": "#/$defs/count", "description": "건너뛴 수"},
+                  "note": {"$ref": "#/$defs/text", "description": "실패나 돌지 못한 까닭"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["fail", "could_not_run"]}}},
+                    "then": {"required": ["note"]}
+                  }
+                ]
+              },
+              "description": "프로젝트에 있던 테스트"
+            },
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["checklist_id", "result", "note"],
+                "properties": {
+                  "checklist_id": {"$ref": "#/$defs/id", "description": "점검 항목"},
+                  "result": {"type": "string", "enum": ["pass", "fail", "no_test"], "description": "통과, 실패, 돌려 본 테스트가 없음"},
+                  "origin": {"type": "string", "enum": ["existing", "new"], "description": "있던 테스트, 이번에 쓴 테스트"},
+                  "test_path": {"$ref": "#/$defs/path", "description": "테스트 파일"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"},
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "무엇을 확인했는지, 또는 테스트가 없는 이유"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["pass", "fail"]}}},
+                    "then": {"required": ["origin", "test_path", "evidence"], "properties": {"evidence": {"minItems": 1}}}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "fail"}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  }
+                ]
+              },
+              "description": "점검 항목마다의 테스트 결과"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "code_review": {
+          "type": "object",
+          "description": "코드 검토",
+          "additionalProperties": false,
+          "required": ["status", "checks", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["checklist_id", "focus", "result", "note"],
+                "properties": {
+                  "checklist_id": {"$ref": "#/$defs/id", "description": "점검 항목"},
+                  "focus": {"type": "string", "enum": ["errors", "security"], "description": "에러를 본 것, 취약점을 본 것"},
+                  "result": {
+                    "type": "string",
+                    "enum": ["problem", "clear", "not_tried"],
+                    "description": "문제 있음, 문제를 찾지 못함, 보지 못함"
+                  },
+                  "files": {"type": "array", "items": {"$ref": "#/$defs/path"}, "uniqueItems": true, "description": "읽은 파일"},
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "따져 본 경우와 결론"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["problem", "clear"]}}},
+                    "then": {"required": ["files"], "properties": {"files": {"minItems": 1}}}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "problem"}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  }
+                ]
+              },
+              "description": "점검 항목마다의 검토 결과"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "conformance": {
+          "type": "object",
+          "description": "구현 확인",
+          "additionalProperties": false,
+          "required": ["status", "checks", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["promise_id", "result", "note"],
+                "properties": {
+                  "promise_id": {"$ref": "#/$defs/id", "description": "약속"},
+                  "result": {
+                    "type": "string",
+                    "enum": ["met", "partial", "different", "missing", "not_tried"],
+                    "description": "됨, 일부, 다름, 없음, 확인하지 못함"
+                  },
+                  "locations": {"$ref": "#/$defs/locations", "description": "구현한 코드"},
+                  "searched": {"$ref": "#/$defs/text", "description": "없다고 보기까지 찾은 말과 폴더"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"},
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "약속과 구현을 견준 결과"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["met", "partial", "different"]}}},
+                    "then": {"required": ["locations"], "properties": {"locations": {"minItems": 1}}}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "missing"}}},
+                    "then": {"required": ["searched"]}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["partial", "different", "missing"]}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  }
+                ]
+              },
+              "description": "약속마다의 대조 결과"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "app": {
+          "type": "object",
+          "description": "앱 실행·QA",
+          "additionalProperties": false,
+          "required": ["status", "checks", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "checklist_id", "result"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "해 본 일의 이름"},
+                  "checklist_id": {"$ref": "#/$defs/id", "description": "점검 항목"},
+                  "result": {"type": "string", "enum": ["pass", "fail", "not_tried"], "description": "됨, 안 됨, 해 보지 못함"},
+                  "action": {"$ref": "#/$defs/text", "description": "한 일과 넣은 값"},
+                  "expected": {"$ref": "#/$defs/text", "description": "나와야 하는 것"},
+                  "actual": {"$ref": "#/$defs/text", "description": "실제로 나온 것"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"},
+                  "screenshot": {"$ref": "#/$defs/text", "description": "저장한 화면 파일 이름"},
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "해 보지 못한 이유나 덧붙일 것"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["pass", "fail"]}}},
+                    "then": {
+                      "required": ["action", "expected", "actual", "evidence"],
+                      "properties": {"evidence": {"minItems": 1}}
+                    }
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "fail"}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "not_tried"}}},
+                    "then": {"required": ["note"]}
+                  }
+                ]
+              },
+              "description": "써 본 결과"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "load": {
+          "type": "object",
+          "description": "부하 테스트",
+          "additionalProperties": false,
+          "required": ["status", "measurements", "restart_checks", "problems"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "measurements": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command_id", "checklist_id", "target", "concurrency", "requests", "failures", "p50_ms", "p95_ms"],
+                "properties": {
+                  "command_id": {"$ref": "#/$defs/command_id", "description": "부하를 건 번호"},
+                  "checklist_id": {"$ref": "#/$defs/id", "description": "점검 항목"},
+                  "target": {"$ref": "#/$defs/text", "description": "요청 방식과 주소"},
+                  "concurrency": {"type": "integer", "minimum": 1, "description": "동시 요청 수"},
+                  "requests": {"$ref": "#/$defs/count", "description": "보낸 요청 수"},
+                  "failures": {"$ref": "#/$defs/count", "description": "실패한 요청 수"},
+                  "requests_per_second": {"$ref": "#/$defs/amount", "description": "초당 처리한 요청 수"},
+                  "p50_ms": {"$ref": "#/$defs/amount", "description": "절반이 끝난 시간(밀리초)"},
+                  "p95_ms": {"$ref": "#/$defs/amount", "description": "95%가 끝난 시간(밀리초)"},
+                  "note": {"$ref": "#/$defs/text", "description": "앞 단과 견준 결과"}
+                }
+              },
+              "description": "부하 도구가 잰 값"
+            },
+            "restart_checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "stored", "result", "note"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "확인 이름"},
+                  "stored": {"$ref": "#/$defs/text", "description": "끄기 전에 저장한 것"},
+                  "result": {
+                    "type": "string",
+                    "enum": ["recovered", "data_lost", "did_not_restart", "not_tried"],
+                    "description": "다시 뜨고 그대로 있음, 잃음, 다시 뜨지 않음, 해 보지 못함"
+                  },
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"},
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "끈 방법과 다시 본 결과"}
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": ["result"],
+                      "properties": {"result": {"enum": ["recovered", "data_lost", "did_not_restart"]}}
+                    },
+                    "then": {"required": ["evidence"], "properties": {"evidence": {"minItems": 1}}}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["data_lost", "did_not_restart"]}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  }
+                ]
+              },
+              "description": "껐다 켠 뒤의 확인"
+            },
+            "problems": {"$ref": "#/$defs/problems"}
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "recheck": {
+          "type": "object",
+          "description": "문제 재확인",
+          "additionalProperties": false,
+          "required": ["status", "verdicts"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "verdicts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["problem_id", "verdict", "reason"],
+                "properties": {
+                  "problem_id": {"$ref": "#/$defs/id", "description": "다시 따진 문제"},
+                  "verdict": {
+                    "type": "string",
+                    "enum": ["reproduced", "confirmed_by_code", "wrong", "unconfirmed"],
+                    "description": "재현됨, 코드로 확인, 틀림, 확인 못 함"
+                  },
+                  "reason": {"$ref": "#/$defs/text", "description": "그렇게 정한 이유"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "재현한 명령 번호"},
+                  "locations": {"$ref": "#/$defs/locations", "description": "확인한 코드"},
+                  "broken_promise": {"type": "string", "description": "어긴 약속과 적힌 곳. 없으면 빈 문자열"},
+                  "user_harm": {"type": "string", "description": "사용자가 잃는 것. 없으면 빈 문자열"},
+                  "severity": {
+                    "type": "string",
+                    "enum": ["critical", "high", "medium", "low"],
+                    "description": "처음 심각도가 맞지 않을 때만 적는 새 심각도"
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["verdict"], "properties": {"verdict": {"const": "reproduced"}}},
+                    "then": {
+                      "required": ["broken_promise", "user_harm", "evidence"],
+                      "properties": {"evidence": {"minItems": 1}}
+                    }
+                  },
+                  {
+                    "if": {"required": ["verdict"], "properties": {"verdict": {"const": "confirmed_by_code"}}},
+                    "then": {
+                      "required": ["broken_promise", "user_harm", "locations"],
+                      "properties": {"locations": {"minItems": 1}}
+                    }
+                  },
+                  {
+                    "if": {"required": ["verdict"], "properties": {"verdict": {"const": "wrong"}}},
+                    "then": {
+                      "anyOf": [
+                        {"required": ["locations"], "properties": {"locations": {"minItems": 1}}},
+                        {"required": ["evidence"], "properties": {"evidence": {"minItems": 1}}}
+                      ]
+                    }
+                  }
+                ]
+              },
+              "description": "문제마다의 재확인 결과"
+            }
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        },
+        "summary": {
+          "type": "object",
+          "description": "종합",
+          "additionalProperties": false,
+          "required": ["status", "texts", "priorities"],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": ["done", "partial", "not_done", "not_applicable"],
+              "description": "했음, 일부, 못 함, 해당 없음"
+            },
+            "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
+            "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "texts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["item", "text"],
+                "properties": {
+                  "item": {
+                    "type": "string",
+                    "enum": ["overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done"],
+                    "description": "개요, 에러, 취약점, 구현 수준, 문서와 구현 차이, 보강할 부분, 못 한 것과 이유"
+                  },
+                  "text": {"$ref": "#/$defs/text", "description": "짧은 글"}
+                }
+              },
+              "description": "개요와 결과 항목마다의 글"
+            },
+            "priorities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["order", "problem_id", "reason"],
+                "properties": {
+                  "order": {"type": "integer", "minimum": 1, "description": "볼 순서"},
+                  "problem_id": {"$ref": "#/$defs/id", "description": "문제"},
+                  "reason": {"$ref": "#/$defs/text", "description": "먼저 볼 이유"}
+                }
+              },
+              "description": "먼저 볼 문제"
+            }
+          },
+          "allOf": [{"$ref": "#/$defs/status_rules"}]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "영어 소문자, 숫자, 하이픈으로 쓴 읽을 수 있는 이름"},
+    "ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+    "text": {"type": "string", "pattern": "\\S", "description": "비어 있지 않은 글"},
+    "path": {"type": "string", "pattern": "^[^/\\s\\\\:][^\\\\:]*$", "description": "프로젝트 맨 위에서 시작하는 상대 경로"},
+    "location": {
+      "type": "string",
+      "pattern": "^[^/\\s\\\\:][^\\\\:]*:[1-9][0-9]*(-[1-9][0-9]*)?$",
+      "description": "상대 경로:줄 또는 상대 경로:첫 줄-끝 줄"
+    },
+    "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}, "uniqueItems": true},
+    "command_id": {"type": "string", "pattern": "^C[1-9][0-9]*$", "description": "명령 번호"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/command_id"}, "uniqueItems": true},
+    "count": {"type": "integer", "minimum": 0},
+    "amount": {"type": "number", "minimum": 0},
+    "problem": {
+      "type": "object",
+      "description": "문제. 코드 위치와 명령 번호 가운데 적어도 하나가 있다",
+      "additionalProperties": false,
+      "required": ["id", "result_item", "title", "severity", "condition", "impact", "fix"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id", "description": "단계, 관련 항목, 잘못된 점을 이은 이름"},
+        "result_item": {
+          "type": "string",
+          "enum": ["error", "vulnerability", "doc_gap", "improvement"],
+          "description": "에러, 취약점, 문서와 구현 차이, 보강할 부분"
+        },
+        "title": {"$ref": "#/$defs/text", "description": "무엇이 잘못되는지 한 문장"},
+        "severity": {"type": "string", "enum": ["critical", "high", "medium", "low"], "description": "심각도"},
+        "condition": {"$ref": "#/$defs/text", "description": "언제, 어떤 입력과 상태에서 일어나는지"},
+        "impact": {"$ref": "#/$defs/text", "description": "사용자가 겪는 일"},
+        "locations": {"$ref": "#/$defs/locations", "description": "코드나 문서의 위치"},
+        "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"},
+        "fix": {"$ref": "#/$defs/text", "description": "고치는 방법"},
+        "checklist_id": {"$ref": "#/$defs/id", "description": "관련된 점검 항목"},
+        "promise_id": {"$ref": "#/$defs/id", "description": "관련된 약속"}
+      },
+      "anyOf": [
+        {"required": ["locations"], "properties": {"locations": {"minItems": 1}}},
+        {"required": ["evidence"], "properties": {"evidence": {"minItems": 1}}}
+      ]
+    },
+    "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}, "description": "이 단계에서 찾은 문제"},
+    "status_rules": {
+      "allOf": [
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "partial"}}},
+          "then": {"required": ["reason"]}
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "not_done"}}},
+          "then": {"required": ["reason", "unblock"]}
+        },
+        {
+          "if": {"required": ["status"], "properties": {"status": {"const": "not_applicable"}}},
+          "then": {"required": ["reason"]}
+        }
+      ]
+    }
+  }
+}

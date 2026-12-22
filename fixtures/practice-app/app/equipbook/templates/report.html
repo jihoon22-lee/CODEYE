@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}사용 현황{% endblock %}
+{% block content %}
+<h1>사용 현황</h1>
+<form method="get" class="filters">
+  <label>월 <input type="month" name="month" value="{{ month }}" pattern="[0-9]{4}-[0-9]{2}" required></label>
+  <button>보기</button>
+</form>
+<table>
+  <thead><tr><th>코드</th><th>장비</th><th>예약 건수</th><th>사용 일수</th></tr></thead>
+  <tbody>
+  {% for entry in usage %}
+    <tr><td>{{ entry.code }}</td><td>{{ entry.name }}</td><td>{{ entry.bookings }}</td><td>{{ entry.days }}</td></tr>
+  {% else %}
+    <tr><td colspan="4">이 달에는 예약이 없습니다.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p>사용 일수는 예약한 수량에 날짜 수를 곱해 더한 값입니다. 취소한 예약은 세지 않습니다.</p>
+{% endblock %}

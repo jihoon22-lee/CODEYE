@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}장비{% endblock %}
+{% block content %}
+<h1>장비</h1>
+<form method="get" class="filters">
+  <label>검색 <input name="q" value="{{ q }}" placeholder="이름 또는 코드"></label>
+  <label>분류
+    <select name="category">
+      <option value="">전체</option>
+      {% for name in categories %}<option{% if name == category %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>정렬
+    <select name="sort">
+      {% for key, label in sorts.items() %}<option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <button>찾기</button>
+</form>
+<p>모두 {{ total }}건</p>
+<table>
+  <thead><tr><th>코드</th><th>이름</th><th>분류</th><th>위치</th><th>수량</th></tr></thead>
+  <tbody>
+  {% for item in items %}
+    <tr>
+      <td>{{ item.code }}</td>
+      <td><a href="{{ url_for('web.item_detail', item_id=item.id) }}">{{ item.name }}</a></td>
+      <td>{{ item.category }}</td>
+      <td>{{ item.location }}</td>
+      <td>{{ item.quantity }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5">조건에 맞는 장비가 없습니다.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="pages">
+  {% if page > 1 %}<a href="{{ url_for('web.item_list', page=page - 1) }}">이전</a>{% endif %}
+  {{ page }} / {{ pages }}
+  {% if page < pages %}<a href="{{ url_for('web.item_list', page=page + 1) }}">다음</a>{% endif %}
+</p>
+{% if is_manager() %}
+<section>
+  <h2>장비 CSV</h2>
+  <p><a href="{{ url_for('web.export_items') }}">장비 CSV 내려받기</a></p>
+  <form method="post" action="{{ url_for('web.import_items') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>CSV 파일 <input type="file" name="file" accept=".csv,text/csv" required></label>
+    <button>가져오기</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
