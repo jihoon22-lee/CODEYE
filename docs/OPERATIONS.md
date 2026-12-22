@@ -7,7 +7,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 | 새 설치·업그레이드 | [설치와 첫 분석](GUIDE.md#첫-시작) · [배포판 업그레이드](#배포판-업그레이드) |
 | 서버 설정·운영 | [서비스 설정 파일](#서비스-설정-파일) · [시작·정지·상태](#up-open-start-stop-status) |
 | 다른 머신에 서비스 | [TLS 수신](#tls-수신) · [받는 주소](#받는-주소) · [계정과 관리자 CLI](#계정과-관리자-cli) |
-| 설치와 도구 점검 | [지원 범위](#지원-범위) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) |
+| 설치와 도구 점검 | [지원 범위](#지원-범위) · [격리 공간에 필요한 것](#격리-공간에-필요한-것) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) |
 | 보관·복구 | [저장 영역과 상한](#저장-영역과-상한) · [백업과 복원](#백업과-복원) · [장애 대응](#장애-대응-runbook) |
 | 여러 노드·인터넷 없는 머신 | [서버·노드 배포](#서버노드-배포) · [폐쇄망 배포팩](#폐쇄망-배포팩) |
 
@@ -15,7 +15,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 
 **차례**
 
-- 설치와 설정: [지원 범위](#지원-범위) · [구성 요소와 수동 실행](#구성-요소와-수동-실행) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) · [서비스 설정 파일](#서비스-설정-파일)
+- 설치와 설정: [지원 범위](#지원-범위) · [구성 요소와 수동 실행](#구성-요소와-수동-실행) · [격리 공간에 필요한 것](#격리-공간에-필요한-것) · [codeye tools](#codeye-tools) · [codeye doctor](#codeye-doctor) · [서비스 설정 파일](#서비스-설정-파일)
 - 실행과 DB: [up, open, start, stop, status](#up-open-start-stop-status) · [관리형 PostgreSQL](#관리형-postgresql) · [외부 PostgreSQL](#외부-postgresql) · [배포판 업그레이드](#배포판-업그레이드)
 - 보관과 복구: [저장 영역과 상한](#저장-영역과-상한) · [백업과 복원](#백업과-복원) · [관측성](#관측성) · [장애 대응 runbook](#장애-대응-runbook) · [보존 정리](#보존-정리) · [사용자 서비스](#사용자-서비스)
 - 배포: [배포 전 점검](#배포-전-점검) · [서버·노드 배포](#서버노드-배포) · [폐쇄망 배포팩](#폐쇄망-배포팩)
@@ -170,6 +170,31 @@ loopback으로만 들으면(`--listen` 없는 기본 `codeye up`) 다른 사람�
 - `codeye up --public-origin …`만 주면 `public_origins`만 바꾸고(그 값으로 바꾼다) 듣는 방식은 그대로 둔다.
 - 실행 중인 controller의 인자가 설정과 달라지면 `up`이 controller만 다시 띄운다(에이전트와 실행 중인 작업은 그대로).
 
+## 격리 공간에 필요한 것
+
+모델의 명령이 도는 [격리 공간](EXECUTION.md#격리-공간)은 Linux 커널의 기능만 쓴다. 설치할 것도 관리자 권한도 필요 없다. 다만 아래 설정이 일반 계정의 user namespace를 막지 않아야 한다.
+
+| 설정 | 필요한 값 | 막혔을 때의 코드 |
+|---|---|---|
+| `user.max_user_namespaces` | 0보다 큼. RHEL 계열에서 0으로 둔 머신이 있다 | `space_namespace_denied` |
+| `kernel.unprivileged_userns_clone`(Debian 계열의 옛 커널에 있다) | 1 | `space_namespace_denied` |
+| `kernel.apparmor_restrict_unprivileged_userns`(Ubuntu 23.10 이상) | 0, 또는 codeye 실행 파일에 `userns`를 허용하는 AppArmor 프로필 | `space_namespace_denied`, `space_mount_denied` |
+
+- 컨테이너 안에서 서비스를 돌리면 그 컨테이너가 user namespace와 `/proc` 마운트를 허용해야 한다. `/proc`의 일부를 가린 컨테이너에서는 `space_proc_denied`다.
+- 막힌 노드에서는 실행이 필요한 단계만 못 함으로 남고 나머지 분석은 계속한다.
+- 읽기 전용 마운트는 커널 5.12부터 한 번에 만든다. 그 전 커널에서는 마운트마다 다시 만든다.
+
+### 앱 화면 시험의 브라우저
+
+앱의 화면을 여는 단계는 노드에 있는 Chromium 계열 브라우저를 격리 공간 안에서 쓴다([동작](EXECUTION.md#브라우저의-동작)). 내려받지 않는다. 다음 순서로 찾아 처음 쓸 수 있는 것을 쓴다.
+
+1. `agent.tools.browser`에 적은 실행 파일. 쓸 수 없으면 다른 것을 찾지 않는다.
+2. `agent.toolchain_path`의 `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable`, `chrome`.
+3. 배포판이 두는 자리(`/usr/lib/chromium`, `/usr/lib64/chromium-browser`, `/opt/google/chrome` 등).
+4. 서비스 계정의 Playwright와 Puppeteer 캐시(`~/.cache/ms-playwright`, `~/.cache/puppeteer`)에서 가장 새 것.
+
+snap으로 설치한 Chromium은 snap 서비스가 있어야 뜨므로 공간에서 쓰지 못하고 건너뛴다. 브라우저가 없으면 배포판의 Chromium이나 Google Chrome 패키지를 설치하거나, 서비스 계정에서 `npx playwright install chromium`을 실행한다. 브라우저가 쓰는 시스템 라이브러리는 노드에 있어야 한다.
+
 ## codeye tools
 
 ```text
@@ -309,7 +334,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 | `agent.toolchain_path` | `/usr/bin:/bin`(Linux) | 절대 경로 목록. 워커 `PATH`이며, 저장소 코드 실행 허가를 받은 작업(Rust build script, C/C++ compile DB 생성)이 cmake·make·ninja·`cc`·`ar` 같은 시스템 build 도구를 여기서 찾는다 |
 | `agent.java_classpath_catalog` | 비어 있음 | SpotBugs가 사용할 로컬 JAR 카탈로그의 절대 경로. [형식과 사용법](ANALYZERS.md#java-로컬-클래스패스) |
 | `agent.go`, `agent.go_mod_cache` | 빈 값 | 절대 경로. 비우면 [탐색](ANALYZERS.md#도구-찾기)이 찾은 go와 그 모듈 캐시를 쓴다 |
-| `agent.tools` | 빈 값 | 이 빌드의 분석기·toolchain 플래그 이름(`staticcheck`, `node`, `ruff` 등)을 키로, 실행 파일의 절대 경로를 값으로. 모르는 이름은 거부한다. 적지 않은 도구는 탐색이 찾은 것을 쓰고, 적은 값은 항상 우선한다 |
+| `agent.tools` | 빈 값 | 이 빌드의 분석기·toolchain 플래그 이름(`staticcheck`, `node`, `ruff` 등)이나 `browser`([앱 화면 시험의 브라우저](#앱-화면-시험의-브라우저))를 키로, 실행 파일의 절대 경로를 값으로. 모르는 이름은 거부한다. 적지 않은 도구는 탐색이 찾은 것을 쓰고, 적은 값은 항상 우선한다 |
 | `agent.python_both_type_checkers` | false | mypy·pyright를 모두 실행. 탐색은 둘 다 찾으면 켠다 |
 | `agent.go_build_cache` | 없음(켜짐, 상한 10 GiB) | `enabled`, `max_bytes`. 프로젝트별 Go 빌드 캐시를 켜고 상한을 정한다. [표 아래](#agentgo_build_cache) |
 | `agent.dependencies` | 없음(의존성 받기 켜짐) | 의존성 받기를 켜고 받을 곳·캐시·제한을 정한다. [표 아래](#agentdependencies) |

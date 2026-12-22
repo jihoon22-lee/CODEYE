@@ -6,10 +6,10 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 )
 
 // Secret screening of model inputs (docs/ANALYZERS.md §보안). The secrets task
@@ -87,22 +87,8 @@ func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job)
 	}
 	lookup := func(p string) (string, bool) { s, ok := index[p]; return s, ok }
 	applied, notRun, unusable := false, false, false
-	var proven []obsdoc.Document
-	withhold := func(d obsdoc.Document) {
-		// Files it kept from the model without reporting there (public
-		// values, A158) are withheld like reported ones.
-		for _, p := range d.WithheldFromModel {
-			out.withheld[p] = true
-		}
-		for _, o := range d.Observations {
-			if o.Path != nil {
-				out.withheld[*o.Path] = true
-			}
-			if o.Location != nil {
-				out.withheld[o.Location.Path] = true
-			}
-		}
-	}
+	var completed []obsdoc.Document
+	files := sourceview.Screen{Withheld: out.withheld, Unread: out.unread}
 	for _, t := range plan {
 		if !record.AnalyzerTaskKey(t.Key) {
 			continue
@@ -126,38 +112,22 @@ func screenSecrets(ctx context.Context, static analysis.Handler, j analysis.Job)
 			unusable = true
 		case d.Outcome.TaskStatus == domain.TaskUnsupported && d.Outcome.ExitClass == obsdoc.ExitNotRun:
 			notRun = true
-		case d.Outcome.TaskStatus == domain.TaskSucceeded && !d.Outcome.PartialParse && d.Parse.OK:
+		case sourceview.Completed(d):
 			applied = true
-			withhold(d)
-			if d.ReadProven() {
-				proven = append(proven, d)
-			}
+			files.Withhold(d)
+			completed = append(completed, d)
 		default:
 			// Failed or partial but readable: unscreened, and every file it
 			// did report is withheld all the same.
 			unusable = true
-			withhold(d)
+			files.Withhold(d)
 		}
 	}
 	if applied && !notRun && !unusable {
 		out.state = screenApplied
 	}
-	// A completed scan that proves its reading lists what it read: every
-	// other non-empty file of the scope is text it did not read (a path or
-	// content gitleaks skips, a file too long to cut into pieces, a budget)
-	// and is withheld like a detected one (A117). An envelope without the
-	// proof (an earlier node, a stand-in) withholds its reports only.
-	for _, d := range proven {
-		read := map[string]bool{}
-		for _, p := range d.Coverage.ProcessedPaths {
-			read[p] = true
-		}
-		for _, e := range j.Snapshot.Manifest.Entries {
-			if e.Kind == "file" && e.ExcludedReason == "" && e.SHA256 != "" && e.Size != nil && *e.Size > 0 &&
-				anypack.InScope(e.Path, j.Scope) && !read[e.Path] && !out.withheld[e.Path] {
-				out.withheld[e.Path], out.unread[e.Path] = true, true
-			}
-		}
+	for _, d := range completed {
+		files.WithholdUnread(d, j.Snapshot.Manifest, j.Scope)
 	}
 	return out
 }

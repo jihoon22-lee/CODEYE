@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path"
@@ -21,6 +20,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/docpath"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 )
 
 // Bounds of the review inputs, in JSON-encoded bytes of excerpt text
@@ -126,7 +126,7 @@ func (s *roleStage) reviewSource(e source.Entry) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+	if !sourceview.IsText(b) {
 		return "", record.ScopeReasonUnreadable, nil
 	}
 	if unread {

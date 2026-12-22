@@ -65,8 +65,12 @@ jobs:
           go install -ldflags "-X github.com/zricethezav/gitleaks/v8/version.Version=v8.30.1" github.com/zricethezav/gitleaks/v8@v8.30.1
           test "$("$(go env GOPATH)/bin/gitleaks" version)" = "v8.30.1"
           echo "CODEYE_TEST_GITLEAKS=$(go env GOPATH)/bin/gitleaks" >> "$GITHUB_ENV"
+      - name: Allow the isolated space of the tests (docs/OPERATIONS.md)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Go race tests of this shard on a throwaway PostgreSQL
         run: python scripts/test_postgres.py --go-shard ${{ matrix.shard }}
+        env:
+          CODEYE_REQUIRE_SPACE: "1"
 
   linux-browser-smokes:
     name: Linux / browser, node and service smokes

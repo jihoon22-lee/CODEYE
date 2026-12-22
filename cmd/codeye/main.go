@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/doctor"
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
 )
 
 func main() {
@@ -24,6 +25,13 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || args[0] == "-help" {
 		writeUsage(out)
 		return 0
+	}
+	// The worker starts these two inside an isolated space; no user does.
+	switch args[0] {
+	case space.InitCommand:
+		return space.InitMain(args[1:])
+	case space.LoadCommand:
+		return space.LoadMain(ctx, os.Stdin, out, stderr)
 	}
 	// COMMAND --help (or -h) prints that command's usage, before any of its
 	// own flag parsing (which treats an unknown flag as an error). The agent

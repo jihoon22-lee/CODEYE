@@ -166,15 +166,21 @@ func readPidFile(t *testing.T, path string) int {
 	if !waitForFile(path, 60*time.Second) {
 		t.Fatalf("pid file %s not written", filepath.Base(path))
 	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	// Windows refuses to open the file for a moment after its writer was
+	// ended, while the system still closes it.
+	var pid int
+	var err error
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var b []byte
+		if b, err = os.ReadFile(path); err == nil {
+			if pid, err = strconv.Atoi(string(b)); err == nil {
+				return pid
+			}
+		}
+		if time.Now().After(end) {
+			t.Fatal(err)
+		}
 	}
-	pid, err := strconv.Atoi(string(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pid
 }
 
 // assertDead checks with the OS (not the executor's own claim) that pid is

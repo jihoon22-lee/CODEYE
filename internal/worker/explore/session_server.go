@@ -141,7 +141,7 @@ func (s *Server) sessionCall(name string, raw json.RawMessage) toolResult {
 	if closed {
 		// A call after the message's server or the session was closed is
 		// refused unrecorded, as the per-call profile refuses it.
-		return toolResult{Content: []textContent{{"text", "refused: the model call has ended"}}, IsError: true}
+		return toolResult{Content: []textContent{{Type: "text", Text: "refused: the model call has ended"}}, IsError: true}
 	}
 	tool := strings.TrimPrefix(name, executor.ToolServer+"_")
 	e := SessionCall{Call: Call{Tool: tool}, Message: s.message}
@@ -177,11 +177,11 @@ func refusal(e *SessionCall, code, detail string) toolResult {
 	c.Refusal, c.Bytes, c.EvidenceID, c.Hits, c.HitPaths, c.HitLines, c.Truncated, c.ScanLimited = code, 0, "", 0, nil, nil, false, false
 	switch {
 	case detail != "":
-		return toolResult{Content: []textContent{{"text", "refused: " + code + " (" + detail + ")"}}, IsError: true}
+		return toolResult{Content: []textContent{{Type: "text", Text: "refused: " + code + " (" + detail + ")"}}, IsError: true}
 	case code == RefuseBudget:
-		return toolResult{Content: []textContent{{"text", SessionBudgetMessage}}, IsError: true}
+		return toolResult{Content: []textContent{{Type: "text", Text: SessionBudgetMessage}}, IsError: true}
 	}
-	return toolResult{Content: []textContent{{"text", "refused: " + code}}, IsError: true}
+	return toolResult{Content: []textContent{{Type: "text", Text: "refused: " + code}}, IsError: true}
 }
 
 // budgetRefusal answers a call past the session's tool budget with the
@@ -291,7 +291,7 @@ func (s *Server) sessionExplore(e *SessionCall, a sessionArgs, bad bool) toolRes
 		s.log.Served = append(s.log.Served, Served{Path: c.Path, Start: c.StartLine, End: c.EndLine, EvidenceID: c.EvidenceID, Text: served})
 		s.mu.Unlock()
 	}
-	return toolResult{Content: []textContent{{"text", text}}}
+	return toolResult{Content: []textContent{{Type: "text", Text: text}}}
 }
 
 // sessionFilter checks a search's or listing's session arguments: exactly
@@ -347,6 +347,10 @@ func patternSize(pattern string) int {
 	}
 	return len(prog.Inst)
 }
+
+// Glob is the file name pattern of a search or listing as the regular
+// expression a path matches.
+func Glob(pattern string) (*regexp.Regexp, error) { return globRegexp(pattern) }
 
 // globRegexp turns a file name pattern into an anchored regular
 // expression: * within one path segment, ** across segments (**/ also
@@ -449,7 +453,7 @@ func (s *Server) submit(e *SessionCall, a sessionArgs, bad bool) toolResult {
 	defer x.mu.Unlock()
 	if id := x.keys[key]; id != "" {
 		e.Finding = id
-		return toolResult{Content: []textContent{{"text", "accepted: " + id + " (already stored)"}}}
+		return toolResult{Content: []textContent{{Type: "text", Text: "accepted: " + id + " (already stored)"}}}
 	}
 	if len(x.findings) >= MaxFindings {
 		return refusal(e, RefuseFindingLimit, fmt.Sprintf("%d findings are stored", MaxFindings))
@@ -463,5 +467,5 @@ func (s *Server) submit(e *SessionCall, a sessionArgs, bad bool) toolResult {
 	x.keys[key] = f.ID
 	x.counts.Findings++
 	e.Finding = f.ID
-	return toolResult{Content: []textContent{{"text", "accepted: " + f.ID}}}
+	return toolResult{Content: []textContent{{Type: "text", Text: "accepted: " + f.ID}}}
 }

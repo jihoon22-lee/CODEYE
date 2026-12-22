@@ -88,6 +88,7 @@ var usageGroups = []usageGroup{
 			"             [--java-classpath-catalog /abs/java-classpath.json]\n" +
 			"             [--test-go-run REGEXP] [--test-go-race] [--test-maven-repository DIR] [--test-gradle-home DIR]\n" +
 			"             [--lizard /abs/lizard] [--jscpd /abs/jscpd/run-jscpd.js] [--gitleaks /abs/gitleaks] [--opengrep /abs/opengrep]\n" +
+			"             [--browser /abs/chrome]\n" +
 			"             [--go-build-cache=false] [--go-build-cache-max-bytes N]\n" +
 			"             [--dependency-fetch [--dependency-cache-dir DIR] [--dependency-timeout 10m] [--dependency-total-timeout 20m] [--dependency-max-bytes N]\n" +
 			"              [--go-proxy LIST] [--go-sumdb NAME] [--go-private PATTERNS] [--go-noproxy PATTERNS] [--go-nosumdb PATTERNS]\n" +

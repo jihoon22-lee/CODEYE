@@ -98,6 +98,19 @@ func NewWorkspaceGuard(s Snapshot, workspace string, keep func(name string) bool
 // It stops at the first error; the workspace is then left as it is and every
 // later task's own drift check still sees the difference.
 func (g *WorkspaceGuard) Restore(ctx context.Context) (RestoreResult, error) {
+	return g.restore(ctx, g.keep)
+}
+
+// RestoreListed puts only the manifest's own files and directories back and
+// leaves every other entry where it is: new files and build output that a
+// later stage of the same attempt uses. An entry that stands in the place
+// of a listed file or directory gives way. Restore undoes the rest at the
+// end of the attempt.
+func (g *WorkspaceGuard) RestoreListed(ctx context.Context) (RestoreResult, error) {
+	return g.restore(ctx, func(string) bool { return true })
+}
+
+func (g *WorkspaceGuard) restore(ctx context.Context, keep func(name string) bool) (RestoreResult, error) {
 	var out RestoreResult
 	root, err := os.OpenRoot(g.workspace)
 	if err != nil {
@@ -105,7 +118,7 @@ func (g *WorkspaceGuard) Restore(ctx context.Context) (RestoreResult, error) {
 	}
 	defer root.Close()
 	seen := map[string]bool{".": true}
-	if err := g.walk(ctx, root, ".", seen, &out); err != nil {
+	if err := g.walk(ctx, root, ".", keep, seen, &out); err != nil {
 		return out, err
 	}
 	// A listed directory that is gone with no file below it to rewrite.
@@ -137,7 +150,7 @@ func (g *WorkspaceGuard) Restore(ctx context.Context) (RestoreResult, error) {
 	return out, nil
 }
 
-func (g *WorkspaceGuard) walk(ctx context.Context, root *os.Root, dir string, seen map[string]bool, out *RestoreResult) error {
+func (g *WorkspaceGuard) walk(ctx context.Context, root *os.Root, dir string, keep func(name string) bool, seen map[string]bool, out *RestoreResult) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -188,11 +201,11 @@ func (g *WorkspaceGuard) walk(ctx context.Context, root *os.Root, dir string, se
 					return ErrUnavailable
 				}
 			}
-			if err := g.walk(ctx, root, rel, seen, out); err != nil {
+			if err := g.walk(ctx, root, rel, keep, seen, out); err != nil {
 				return err
 			}
-		case g.keep != nil && g.keep(d.Name()):
-			// An unlisted data directory or file: left in place, not read.
+		case keep != nil && keep(d.Name()):
+			// An unlisted entry the caller keeps: left in place, not read.
 		default:
 			if err := root.RemoveAll(native); err != nil {
 				return ErrUnavailable

@@ -211,6 +211,21 @@ def go_shard_command(shard, env):
     return GO_TEST + ["-run", "^(" + "|".join(names) + ")$"] + packages
 
 
+def space_skip(env):
+    """Why the isolated space tests did not run on this host, or None when they ran.
+
+    go test says nothing about a skipped test in a passing package, so one test
+    is asked again: it skips for the reason every other one skips for.
+    """
+    out = subprocess.run(["go", "test", "-count=1", "-v", "-run", "^TestThisHostOpensASpace$",
+                          "./internal/worker/space"], cwd=ROOT, env=env, check=True,
+                         capture_output=True, text=True).stdout
+    if "--- PASS: TestThisHostOpensASpace" in out:
+        return None
+    return next((line.strip() for line in out.splitlines() if "no isolated space on this host" in line),
+                "no isolated space test for this host")
+
+
 def build_parser():
     import argparse
     parser = argparse.ArgumentParser(description="Integration tests on a throwaway Native PostgreSQL.",
@@ -260,6 +275,13 @@ def main(argv=None):
                 # runs whole; 25 minutes leaves a slow runner room.
                 command = go_shard_command(args.go_shard, env) if args.go_shard else GO_TEST + ["./..."]
                 subprocess.run(command, cwd=ROOT, env=env, check=True)
+                if args.go_shard in (None, REST_SHARD):
+                    reason = space_skip(env)
+                    print(f"격리 공간 시험: {'건너뜀: ' + reason if reason else '실행'}", flush=True)
+                    if reason and os.environ.get("CODEYE_REQUIRE_SPACE") == "1":
+                        raise SystemExit("this host has to open an isolated space: " + reason)
+                    if reason:
+                        skipped.append("격리 공간 시험 건너뜀")
             subprocess.run(["go", "build", "-o", str(base / "codeye"), "./cmd/codeye"], cwd=ROOT, env=env, check=True)
             env["CODEYE_DATABASE_URL"] = url
             for _ in range(2):

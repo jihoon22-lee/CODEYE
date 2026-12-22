@@ -1,6 +1,9 @@
 package credshape
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The prefilter must agree with the existing credential detector even on
 // unusual whitespace, case folds, prefix boundaries and malformed UTF-8.
@@ -21,4 +24,26 @@ func FuzzSensitivePrefilter(f *testing.F) {
 			t.Fatalf("prefilter differs from regexp for %q: got %v, want %v", content, got, want)
 		}
 	})
+}
+
+func TestMaskKeepsTheNameAndDropsTheValue(t *testing.T) {
+	value := strings.Repeat("a1B2", 6)
+	key := "-----BEGIN RSA " + "PRIVATE KEY-----"
+	for in, want := range map[string]string{
+		"x = 1": "x = 1",
+		`the pass` + `word = "` + value + `"; next`:              `the password = "[REDACTED]"; next`,
+		"Authorization: " + "Bearer " + value + " and more":      "Authorization: [REDACTED] and more",
+		"token s" + "k-" + value + ".":                           "token [REDACTED].",
+		"g" + "hp_" + value + "\n":                               "[REDACTED]\n",
+		"a\n" + key + "\nMIIB\n-----END RSA PRIVATE KEY-----\nb": "a\n[REDACTED]\nb",
+		"a\n" + key + "\nMIIB, cut here":                         "a\n[REDACTED]",
+	} {
+		got := string(Mask([]byte(in)))
+		if got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+		if Credential([]byte(got)) {
+			t.Errorf("%q still holds a credential", got)
+		}
+	}
 }

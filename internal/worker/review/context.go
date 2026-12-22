@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 )
 
 // maxFileBytes bounds a snapshot file the review reads.
-const maxFileBytes = record.MaxSourceBytes
+const maxFileBytes = sourceview.MaxFileBytes
 
 // inScope reports whether a snapshot path lies in the run scope.
 
