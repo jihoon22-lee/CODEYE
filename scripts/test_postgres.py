@@ -76,8 +76,7 @@ SMOKES = {
     "scheduler": ("scheduler_smoke", "controller, autoscaler and fixture agent/worker (TC-71~75)"),
     "multinode": ("multinode_smoke", "eight node identities on one host (TC-250~254)"),
     "ops-drill": ("ops_drill", "operations drill D1~D9 on its own PostgreSQL cluster (TC-255)"),
-    "instance": ("instance_smoke", "codeye start/up, backup and restore; then TC-437 (exploration_smoke)"),
-    "exploration": ("exploration_smoke", "TC-437 and TC-455 without --instance"),
+    "instance": ("instance_smoke", "codeye start/up, backup and restore"),
     "web-service": ("web_service_smoke", "one service, several users over HTTP and TLS (TC-263, TC-264)"),
     "instance-model": ("instance_model_smoke", "model settings through a real OpenCode (TC-184, TC-272)"),
     "stages": ("stage_smoke", "the thirteen stages with a scripted mock model through a real OpenCode (TC-1717), then from the saved checklist (TC-1739)"),
@@ -330,15 +329,6 @@ def main(argv=None):
             if "instance" in selected:
                 import instance_smoke
                 instance_smoke.run(base, ROOT, env, probe_env)
-                # Read-only exploration through the built agent and worker (TC-437); without a
-                # real OpenCode it prints a SKIP line and does not count as passed.
-                import exploration_smoke
-                if not exploration_smoke.run(base, ROOT, env, probe_env):
-                    skipped.append("TC-437 건너뜀: OpenCode 없음")
-            elif "exploration" in selected:
-                import exploration_smoke
-                if not exploration_smoke.run(base, ROOT, env, probe_env):
-                    skipped.append("TC-437 건너뜀: OpenCode 없음")
             if "web-service" in selected:
                 import web_service_smoke
                 web_service_smoke.run(base, ROOT, env)

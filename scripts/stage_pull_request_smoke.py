@@ -28,9 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_stage_model as mock  # noqa: E402
 from bundle_checks.common import make_validators  # noqa: E402
 from bundle_checks.report import check_analysis_report, check_report  # noqa: E402
-from exploration_smoke import opencode_binary  # noqa: E402
 from fake_github import FakeGitHub  # noqa: E402
-from instance_model_smoke import KEY, fake_upstream, opencode_major  # noqa: E402
+from instance_model_smoke import KEY, fake_upstream, opencode_binary, opencode_major  # noqa: E402
 from instance_smoke import Session, free_port, git, git_env, pull_files, wait_for  # noqa: E402
 from stage_smoke import NEEDS_COMMANDS, stage_records  # noqa: E402
 

@@ -34,9 +34,9 @@ class Session:
             return json.load(response)
 
     def enqueue(self, project_id, scope_paths=None):
-        """Queue a deep-review run; scope_paths limits it to those directories (scope kind paths)."""
+        """Queue a run; scope_paths limits it to those directories (scope kind paths)."""
         scope = {"kind": "paths", "paths": list(scope_paths)} if scope_paths else {"kind": "full"}
-        body = {"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": scope}
+        body = {"profile": "stages", "source_policy": "latest_at_acquire", "scope": scope}
         ack = self.request("POST", f"projects/{project_id}/runs", body, {"Idempotency-Key": str(uuid4())})
         assert ack["status"] == "queued"
         return str(UUID(ack["id"]))
@@ -127,8 +127,8 @@ def stream_agrees(session, run_id):
     strip = lambda v: {**v, "progress": {k: x for k, x in v["progress"].items() if k != "checked_at"}}
     assert strip(view) == strip(again), "SSE run.view와 GET 불일치"
     p = view["progress"]
-    # Product handlers declare no weights: the percentage is the finished task ratio.
-    assert p["plan_revision"] is not None and p["weight_basis"] == "task_count" and p["planned_weight"] == p["total_tasks"], p
+    # The model work of a stage declares its weight; a platform task counts as one.
+    assert p["plan_revision"] is not None and p["weight_basis"] == "mixed" and p["planned_weight"] >= p["total_tasks"], p
     assert p["finished_weight"] == p["planned_weight"] and p["estimated_percent"] == 100, p
     return len(rows), p["plan_revision"]
 
@@ -211,10 +211,10 @@ def project_trend(session, cli, user, directory, root, env, origin, project_id, 
     assert points[first]["not_comparable_reason"] == "no_baseline" and points[first]["change"] is None, points[first]
     for run, new, resolved in ((second, 1, 0), (third, 0, 1)):
         p = points[run]
-        # The runs differ only in source: the same status on both sides (A181: completed
-        # when nothing but the not-requested AI review is missing).
+        # The runs differ only in source: the same status on both sides, neither with
+        # the model work of the stages.
         assert p["comparable"] and p["report"]["status"] == p["baseline"]["status"] == points[first]["report"]["status"], p
-        assert p["report"]["ai_review"] == "not_requested", p
+        assert p["report"]["ai_review"] == "not_performed", p
         assert (p["change"]["new"], p["change"]["counts"]["resolved_observed"], p["change"]["new_left_out"]) == (new, resolved, 0), p["change"]
     link = directory / "trend-login"
     cli("login-link", "--user", user, "--output", link, "--origin", origin)
@@ -463,7 +463,7 @@ def run(base, root, env, *, browser=False):
         cancelled = activity_agrees(session, project["id"])
         stages = stage_map(cancelled)
         assert cancelled["run"]["id"] == run_id and cancelled["run"]["status"] == "cancelled" and cancelled["detail"] == "recorded", cancelled
-        assert stages["source"]["state"] == "succeeded" and stages["report"]["state"] in ("succeeded", "cancelled"), stages
+        assert stages["source"]["state"] == "succeeded", stages
         assert stages["static_analysis"]["state"] == "cancelled" and stages["static_analysis"]["counts"] == {"cancelled": 1}, stages
 
         mode.write_text("succeed\n")
@@ -480,7 +480,7 @@ def run(base, root, env, *, browser=False):
         assert done["run"]["id"] == next_run and done["other_active_runs"] == 0 and done["last_report"]["run_id"] == next_run, done
         analysis = stages["static_analysis"]
         assert (analysis["state"], analysis["planned"], analysis["finished"], analysis["succeeded"]) == ("succeeded", 1, 1, 1), analysis
-        assert stages["source"]["state"] == stages["report"]["state"] == "succeeded" and analysis["started_at"] and analysis["finished_at"], stages
+        assert stages["source"]["state"] == "succeeded" and analysis["started_at"] and analysis["finished_at"], stages
         print("PASS: 실제 워커 단계 기록·목록/상세/실행 상세 일치·취소 단계 (시험용 handler)")
         # 별도 root를 등록해 시험용 handler가 실제 분석 요청을 가져갈 수 없게 한다.
         go_source = directory / "go-project"
@@ -571,25 +571,29 @@ def run(base, root, env, *, browser=False):
         assert go_activity["detail"] == "recorded", go_activity
         go_stages = stage_map(go_activity)
         assert go_stages["source"]["state"] == "succeeded", go_stages
-        # The review plans review.environment next to env.discover;
-        # the model is not approved for this source, so that task is skipped by policy
-        # and the stage is partial, never succeeded.
+        # Every stage has its own model work beside the platform's tasks. The model is
+        # not approved for this source, so that work is skipped by policy: a stage with
+        # finished platform tasks is partial, a stage of model work alone is skipped,
+        # and none is succeeded.
         env_stage = go_stages["environment"]
         assert env_stage["state"] == "partial" and env_stage["succeeded"] == 1 and env_stage["counts"] == {"skipped_policy": 1}, go_stages
         assert env_stage["reasons"] == ["model_source_not_approved"], go_stages
-        static_stage = go_stages["static_analysis"]
+        assert go_stages["documents"]["state"] == "partial" and go_stages["documents"]["succeeded"] == 1, go_stages
         # This worker runs go vet and gofmt, optionally staticcheck. The
-        # unconfigured errcheck and four cross-language tools remain visible.
+        # unconfigured errcheck and four cross-language tools remain visible:
+        # the size and duplication tools belong to the structure stage.
         completed_tools = 2 + bool(staticcheck)
+        static_stage = go_stages["static_analysis"]
         assert static_stage["state"] == "partial" and static_stage["succeeded"] == completed_tools, static_stage
-        assert static_stage["counts"] == {"unsupported": 8 - completed_tools}, static_stage
-        assert static_stage["reasons"] == ["tool_not_configured"], static_stage
-        assert static_stage["planned"] == 8 and go_stages["report"]["state"] == "succeeded", go_stages
-        # The model review was not approved for this source: excluded by policy, never success.
-        assert go_stages["code_review"]["state"] == "skipped" and go_stages["code_review"]["reasons"] == ["model_source_not_approved"], go_stages
-        planned_review = go_stages["code_review"]["planned"]
-        assert planned_review >= 4 and go_stages["code_review"]["counts"] == {"skipped_policy": planned_review}, go_stages
-        assert go_stages["documents"]["succeeded"] == 1 and "model_source_not_approved" in go_stages["documents"]["reasons"], go_stages
+        assert static_stage["counts"] == {"skipped_policy": 1, "unsupported": 6 - completed_tools}, static_stage
+        assert static_stage["reasons"] == ["model_source_not_approved", "tool_not_configured"], static_stage
+        assert static_stage["planned"] == 7 and go_stages["structure"]["counts"] == {"skipped_policy": 1, "unsupported": 2}, go_stages
+        model_only = ("build", "checklist", "code_review", "conformance", "app", "load", "recheck", "summary")
+        for key in model_only:
+            stage = go_stages[key]
+            assert (stage["state"], stage["planned"], stage["counts"], stage["reasons"]) == (
+                "skipped", 1, {"skipped_policy": 1}, ["model_source_not_approved"]), (key, stage)
+        assert all(stage["record_status"] == "not_done" for key, stage in go_stages.items() if key != "source"), go_stages
         print(f"PASS: 실제 Go run 단계 표시 detail={go_activity['detail']} (목록/상세 일치)")
         streamed, plan_revision = stream_agrees(session, actual)
         print(f"PASS: 실제 Go run SSE {streamed}개 이벤트 순서 전달, run.view=GET, plan revision {plan_revision}")
@@ -607,24 +611,19 @@ def run(base, root, env, *, browser=False):
         decoders = {a["task_key"]: a["decoder"] for a in full["artifacts"] if a["role"] == "observations"}
         assert decoders["staticcheck"] == "application/vnd.codeye.observations+json;schema_version=0.1;kind=analyzer_observations", decoders
         assert full["summary"]["pending_candidates"] > 0 and full["summary"]["actionable_findings"] == 0
-        # The model is not approved for this source: the AI review was not requested (A181),
-        # its review tasks are not required work, and the conclusion follows the items to
-        # check first of a completed report.
-        assert full["coverage"]["ai_review"]["status"] == "not_requested" and full["coverage"]["ai_review"]["reason"] is None, full["coverage"]["ai_review"]
-        assert "required_task_not_succeeded" not in full["limitations"] and "ai_review_not_performed" not in full["limitations"], full["limitations"]
-        actions = full["overview"]["opening"]["actions"]
-        if full["status"] == "completed":
-            assert full["quality_verdict"] == ("attention_required" if actions else "no_actionable_findings"), (full["quality_verdict"], actions)
-        else:
-            assert full["quality_verdict"] in ("inconclusive", "attention_required"), full["quality_verdict"]
-        print(f"  실제 Go run: {full['status']} · {full['quality_verdict']} · AI 검토 not_requested · 한계 {sorted(full['limitations'])}")
+        # The stages the model does were not done, so the report is partial and says so;
+        # what the tools found is still listed to check first.
+        assert full["coverage"]["ai_review"]["status"] == "not_performed", full["coverage"]["ai_review"]
+        assert (full["status"], full["quality_verdict"]) == ("partial", "inconclusive"), (full["status"], full["quality_verdict"])
+        assert "required_task_not_succeeded" in full["limitations"] and full["overview"]["opening"]["actions"], full["limitations"]
+        print(f"  실제 Go run: {full['status']} · {full['quality_verdict']} · 모델 단계 못 함 · 한계 {sorted(full['limitations'])}")
         # The real worker's discovery artifacts pass the report decoder.
         environment = [a for a in full["artifacts"] if a["media_type"] == "application/vnd.codeye.environment+json"]
         assert sorted(a["task_key"] for a in environment) == ["docs.discover", "env.discover"]
         assert all(a["decoder"] == "application/vnd.codeye.environment+json;schema_version=0.1" for a in environment)
         assert not any(item.endswith((":env.discover", ":docs.discover")) for item in full["limitations"])
         statuses = {task["key"]: task["status"] for task in full["tasks"]}
-        assert all(statuses[k] == "skipped_policy" for k in ("review.investigate", "review.interpret", "review.verify", "review.scope")), statuses
+        assert all(statuses["stage." + k] == "skipped_policy" for k in ("environment", "documents", "static_analysis", "structure", "test", *model_only)), statuses
         assert statuses["env.discover"] == statuses["docs.discover"] == "succeeded"
         assert statuses["staticcheck"] == ("succeeded" if staticcheck else "unsupported"), statuses
         assert statuses["errcheck"] == statuses["lizard"] == statuses["jscpd"] == statuses["gitl" "eaks"] == statuses["opengrep"] == "unsupported", statuses
@@ -653,7 +652,7 @@ def run(base, root, env, *, browser=False):
         section_tools = {t["task_key"]: t for language in full["static_analysis"]["languages"] for t in language["tools"]}
         assert all(section_tools[k]["task_status"] == "unsupported" and section_tools[k]["exit_class"] == "not_run"
                    for k in ("lizard", "jscpd", "gitl" "eaks", "opengrep")), section_tools
-        for key in ("environment", "static_analysis", "code_review"):
+        for key in ("environment", "documents", "code_review"):
             assert full[key]["stage"]["state"] == go_stages[key]["state"], (key, full[key]["stage"], go_stages[key])
         assert full["code_review"]["finding_ids"] == [] and full["documents"]["model"]["state"] == "not_performed", full["code_review"]
         for fmt in ("markdown", "html"):

@@ -143,7 +143,7 @@ def run(base, root, env):
 
         wait_for("두 autoscale 노드 능력 광고", lambda: count(
             "SELECT count(*) FROM nodes WHERE worker_scaling='controller' AND max_workers IN (1,3)"
-            " AND 'analysis:deep-review' = ANY(capabilities)") == 2, children)
+            " AND 'analysis:stages' = ANY(capabilities)") == 2, children)
         assert live_workers() == 0, "autoscale agent가 워커를 미리 시작함"
         assert "capability_probe" in agent_log.read_text()
         log("TC-74 zero workers + probed capability: ok")
@@ -281,7 +281,7 @@ def run(base, root, env):
         target = projects[2]
         schedule = session.request("POST", f"projects/{target}/schedules", {
             "cron": "* * * * *", "timezone": "UTC",
-            "run": {"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}},
+            "run": {"profile": "stages", "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}},
             {"Idempotency-Key": "scheduler-smoke-skip"})
         assert schedule["skip_unchanged"] is None and schedule["skips_unchanged"] is True, schedule
 

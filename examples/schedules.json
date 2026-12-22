@@ -9,7 +9,7 @@
       "misfire": "latest_once",
       "enabled": true,
       "run": {
-        "profile": "deep-review",
+        "profile": "stages",
         "source_policy": "latest_at_acquire",
         "scope": {"kind": "full"}
       },
@@ -41,7 +41,7 @@
       "misfire": "skip",
       "enabled": false,
       "run": {
-        "profile": "focused",
+        "profile": "stages",
         "source_policy": "latest_at_acquire",
         "scope": {"kind": "full"}
       },
@@ -73,7 +73,7 @@
       "misfire": "latest_once",
       "enabled": true,
       "run": {
-        "profile": "deep-review",
+        "profile": "stages",
         "source_policy": "latest_at_acquire",
         "scope": {"kind": "full"}
       },

@@ -63,8 +63,8 @@ class Session:
         with self.client.open(Request(self.origin + "/api/v1/" + path, method=method, data=data, headers=fields), timeout=timeout) as r:
             return (r.read(), r.headers) if raw else json.load(r)
 
-    def enqueue(self, project_id, profile="deep-review"):
-        body = {"profile": profile, "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}
+    def enqueue(self, project_id):
+        body = {"profile": "stages", "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}
         return self.request("POST", f"projects/{project_id}/runs", body, {"Idempotency-Key": str(uuid4())})["id"]
 
     def finished(self, run_id, timeout=240):
@@ -552,10 +552,10 @@ def pull_request(root, env, directory, fixture):
         assert s["review"].get("sent_to_model") is None, s["review"]
         assert s["observations"]["changed_lines"] >= 1 and s["observations"]["elsewhere"] >= 1, s
         md = session.request("GET", f"runs/{run1}/report?format=markdown&include_code=false&detail=summary", raw=True)[0].decode()
-        assert "pull request \\#7" in md and "변경 파일을 먼저 검토했습니다" in md, md[:2000]
+        assert "pull request \\#7" in md and "바뀐 파일 2개" in md and "관련된 것만 분석했습니다" in md, md[:2000]
         comment_state(session, run1, "posted")
         comments = fake.comment_list("acme/widget", 7)
-        assert len(comments) == 1 and head1 in comments[0]["body"] and "parse.go" in comments[0]["body"], comments
+        assert len(comments) == 1 and head1 in comments[0]["body"] and "정적 분석 도구가 찾은 것 1건은 모델이 읽지 못해" in comments[0]["body"], comments
         setup = session.request("GET", "setup")
         assert setup["github_connections"] == [{"enabled": True, "host": "github.com", "token": True, "account": "codeye-bot"}], setup["github_connections"]
         # TC-228: a push, then the same address again: a new run on the new head updates the one comment.

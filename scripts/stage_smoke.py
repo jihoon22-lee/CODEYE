@@ -32,8 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_stage_model as mock  # noqa: E402
 from bundle_checks.common import make_validators  # noqa: E402
 from bundle_checks.report import check_analysis_report, check_report  # noqa: E402
-from exploration_smoke import opencode_binary  # noqa: E402
-from instance_model_smoke import KEY, fake_upstream, opencode_major  # noqa: E402
+from instance_model_smoke import KEY, fake_upstream, opencode_binary, opencode_major  # noqa: E402
 from instance_smoke import Session, free_port  # noqa: E402
 
 MEDIA_STAGE = "application/vnd.codeye.analysis-stage+json"
@@ -150,7 +149,7 @@ def check_saved_list(root, session, state, project, first, source, ran):
     ids = lambda items: sorted(x["id"] for x in items)
 
     def analyse(as_saved):
-        run_id = session.enqueue(project, profile="stages")
+        run_id = session.enqueue(project)
         view = session.finished(run_id, timeout=900)
         assert view["status"] in ("completed", "partial") and view["report"], view
         report = session.request("GET", f"runs/{run_id}/report?include_code=true")
@@ -253,7 +252,7 @@ def run(base, root, env, probe_env):
         project = session.request("POST", "projects", {"name": "notes", "local_path": str(source / "notes"),
                                   "analysis": {"send_source_to_model": True, "fetch_dependencies": False, "run_build_scripts": True}})
         started = time.monotonic()
-        run_id = session.enqueue(project["id"], profile="stages")
+        run_id = session.enqueue(project["id"])
         view = session.finished(run_id, timeout=900)
         took = time.monotonic() - started
         assert view["status"] in ("completed", "partial") and view["report"], view

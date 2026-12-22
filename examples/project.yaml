@@ -7,7 +7,7 @@ source:
   source_root_id: projects
   relative_path: example-project
 analysis:
-  profile: deep-review
+  profile: stages
   languages: auto
   documents: auto
   instruction_pack: codeye.review@1.0.0
