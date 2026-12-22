@@ -129,7 +129,7 @@ func validateReport(r Report, x *rules) error {
 			return invalidf("task %s is not terminal", t.Key)
 		}
 		taskKeys[t.Key] = true
-		if t.RequiredForVerdict && t.Status != "succeeded" && !(notRequested && strings.HasPrefix(t.Key, "review.")) {
+		if t.RequiredForVerdict && t.Status != "succeeded" && !stagesTest(r, t.Key) && !(notRequested && strings.HasPrefix(t.Key, "review.")) {
 			requiredMissing = true
 		}
 	}
@@ -218,8 +218,8 @@ func validateReport(r Report, x *rules) error {
 	default:
 		return invalidf("test status is invalid")
 	}
-	if r.Inputs.Profile == "with-tests" {
-		if r.Status == StatusCompleted && r.Coverage.TestStatus != TestPassed {
+	if r.readsTests() {
+		if r.Status == StatusCompleted && r.Coverage.TestStatus != TestPassed && !r.staged() {
 			return invalidf("completed with-tests report without verified test results")
 		}
 		if x.built() && slices.ContainsFunc(r.Tasks, func(t Task) bool { return testTaskKey(t.Key) }) &&
@@ -392,6 +392,9 @@ func validateReport(r Report, x *rules) error {
 	if err := validDirectReview(r); err != nil {
 		return err
 	}
+	if err := validateAnalysis(r, x); err != nil {
+		return err
+	}
 	return validateSections(r, x)
 }
 
@@ -424,7 +427,7 @@ func validateFinding(f Finding, snapshot string, obs, arts map[string]bool) erro
 	if !validBasis(f) {
 		return invalidf("finding %s fingerprint basis is invalid", f.ID)
 	}
-	if len(f.Conditions) == 0 || len(f.Locations) == 0 || len(f.Claims) == 0 || len(f.Evidence) == 0 || len(f.Verification) == 0 ||
+	if len(f.Conditions) == 0 || len(f.Locations) == 0 && f.Problem == nil || f.Locations == nil || len(f.Claims) == 0 || len(f.Evidence) == 0 || len(f.Verification) == 0 ||
 		f.CounterevidenceIDs == nil || f.ObservationIDs == nil || f.Limitations == nil || f.Recommendation.Tradeoffs == nil {
 		return invalidf("finding %s is missing required parts", f.ID)
 	}
@@ -691,6 +694,11 @@ func project(r Report, includeCode bool, sensitive func([]byte) bool) Report {
 		for j := range o.Related {
 			o.Related[j].RawMessage, o.Related[j].Excerpt = nil, nil
 		}
+		if o.Judgement != nil {
+			j := *o.Judgement
+			j.Reason = textOmitted
+			o.Judgement = &j
+		}
 		if o.Metric != nil {
 			m := *o.Metric
 			m.Excerpt, m.CounterpartExcerpt = nil, nil
@@ -784,8 +792,15 @@ func project(r Report, includeCode bool, sensitive func([]byte) bool) Report {
 			copy.OriginalTitle = textOmitted
 			g.LeadRefinement = &copy
 		}
+		if f.Problem != nil {
+			g.Problem = projectProblem(*f.Problem)
+			if len(f.Locations) == 0 {
+				g.Title = f.Category + " 항목 (" + f.Problem.ID + ")"
+			}
+		}
 		out.Findings[i] = g
 	}
+	out.Analysis = projectAnalysis(r.Analysis)
 	projectSections(&out, r, sensitive)
 	return out
 }

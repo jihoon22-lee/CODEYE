@@ -3,6 +3,7 @@ package report
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -364,6 +365,17 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		"- " + label("fix.validation") + ": " + labelOr("validation."+f.Validation, f.Validation) + " (" + labelOr("fix.meaning."+f.Validation, f.Validation) + ")",
 		"- " + label("fix.origin") + ": " + label("fix.origin."+origin),
 	}
+	problem, commands := f.Problem, map[string]AnalysisCommand{}
+	if problem == nil || r.Analysis == nil {
+		problem = &FindingProblem{}
+	} else {
+		// A problem the stages found says which one and what its recheck said.
+		status = append(item(label("analysis.problem.stage"), stageTitle(r, problem.Stage)),
+			"- "+label("analysis.col.verdict")+": "+strings.Join(slices.DeleteFunc([]string{findingState(l, *f), text(said(problem.VerdictReason))}, func(s string) bool { return s == "" }), " — "))
+		for _, c := range r.Analysis.Commands {
+			commands[c.ID] = c
+		}
+	}
 	severity := "- " + label("fix.severity") + ": " + labelOr("severity."+f.Severity, f.Severity)
 	if strings.TrimSpace(f.SeverityReason) != "" {
 		severity += " (" + text(f.SeverityReason) + ")"
@@ -379,7 +391,8 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 	}
 	section(label("fix.status"), status)
 
-	section(label("fix.problem"), item(label("fix.impact"), f.Impact))
+	section(label("fix.problem"), slices.Concat(item(label("fix.impact"), f.Impact),
+		item(label("analysis.problem.broken_promise"), said(problem.BrokenPromise)), item(label("analysis.problem.user_harm"), said(problem.UserHarm))))
 
 	var conditions []string
 	for _, c := range f.Conditions {
@@ -430,6 +443,10 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		evidence = append(evidence, "- "+prefix+text(e.Description)+where)
 		if e.Excerpt != nil && e.Excerpt.Text != "" {
 			evidence = append(evidence, fixFenced(e.Excerpt.Text)...)
+		}
+		// The command that showed the problem, to run it again.
+		if c := commands[e.CommandID]; said(c.Command) != "" {
+			evidence = append(evidence, fixFenced(c.Command)...)
 		}
 	}
 	section(label("fix.evidence"), evidence)

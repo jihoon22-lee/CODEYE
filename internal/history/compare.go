@@ -81,6 +81,15 @@ const (
 	NotComparableScheme     = "fingerprint_scheme_differs"
 )
 
+// What a comparison covers.
+const (
+	ComparedAll = "all_results"
+	// ComparedTools: one side has the analysis of thirteen stages and the
+	// other the earlier form, so only what the tools reported is compared
+	// (docs/DECISIONS.md A207).
+	ComparedTools = "tool_results"
+)
+
 // Side is one published report revision with the run facts it was made for.
 type Side struct {
 	RunID     string
@@ -129,6 +138,18 @@ type Entry struct {
 
 	basis   report.FingerprintBasis
 	moveKey string
+	// stage recorded the problem the entry stands for; "" for any other
+	// finding.
+	stage string
+}
+
+// StagePair is one analysis stage's status on both sides; nil on a side
+// whose analysis does not have the stage.
+type StagePair struct {
+	ID       string  `json:"id"`
+	Title    string  `json:"title"`
+	Baseline *string `json:"baseline"`
+	Current  *string `json:"current"`
 }
 
 // Difference is one environment, rule, pack or scope difference.
@@ -140,11 +161,15 @@ type Difference struct {
 
 // Comparison of a current revision against a baseline revision.
 type Comparison struct {
-	Comparable          bool           `json:"comparable"`
-	NotComparableReason *string        `json:"not_comparable_reason"`
-	Differences         []Difference   `json:"differences"`
-	Counts              map[string]int `json:"counts"`
-	Entries             []Entry        `json:"entries"`
+	Comparable          bool         `json:"comparable"`
+	NotComparableReason *string      `json:"not_comparable_reason"`
+	Compared            string       `json:"compared"`
+	Differences         []Difference `json:"differences"`
+	// Stages are the stages of two analyses side by side; empty unless both
+	// sides have one.
+	Stages  []StagePair    `json:"stages"`
+	Counts  map[string]int `json:"counts"`
+	Entries []Entry        `json:"entries"`
 	// Unidentified counts findings without an fp2 basis (not compared).
 	Unidentified struct {
 		Current  int `json:"current"`
@@ -162,7 +187,7 @@ func fp2(r report.Report) bool {
 
 // NoBaseline is the comparison when no baseline revision exists.
 func NoBaseline() Comparison {
-	c := Comparison{NotComparableReason: ptr(NotComparableNoBaseline), Differences: []Difference{}, Counts: zeroCounts(), Entries: []Entry{}}
+	c := Comparison{NotComparableReason: ptr(NotComparableNoBaseline), Compared: ComparedAll, Differences: []Difference{}, Stages: []StagePair{}, Counts: zeroCounts(), Entries: []Entry{}}
 	return c
 }
 
@@ -176,7 +201,10 @@ func zeroCounts() map[string]int {
 
 // Compare derives the comparison of cur against base.
 func Compare(cur, base Side) Comparison {
-	c := Comparison{Differences: differences(cur, base), Counts: zeroCounts(), Entries: []Entry{}}
+	c := Comparison{Compared: ComparedAll, Differences: differences(cur, base), Stages: stagePairs(cur, base), Counts: zeroCounts(), Entries: []Entry{}}
+	if (cur.Report.Analysis == nil) != (base.Report.Analysis == nil) {
+		c.Compared = ComparedTools
+	}
 	if !fp2(cur.Report) || !fp2(base.Report) {
 		c.NotComparableReason = ptr(NotComparableScheme)
 		return c
@@ -188,6 +216,9 @@ func Compare(cur, base Side) Comparison {
 	var order []string
 	var add func(f report.Finding, current bool)
 	add = func(f report.Finding, current bool) {
+		if c.Compared == ComparedTools && f.FingerprintBasis != nil && f.FingerprintBasis.Producer == report.ProducerModel {
+			return
+		}
 		// A finding folded into f (builder 32 on) is still an occurrence of
 		// its own fingerprint: a defect two review scopes reported keeps its
 		// entries whichever of them the report shows.
@@ -209,6 +240,9 @@ func Compare(cur, base Side) Comparison {
 			b := *f.FingerprintBasis
 			e = &Entry{Fingerprint: f.Fingerprint, Producer: b.Producer, Analyzer: b.Analyzer, Rule: b.Rule, Paths: append([]string{}, b.Paths...),
 				Current: []Occurrence{}, Baseline: []Occurrence{}, Changes: []string{}, MoveCandidates: []string{}, basis: b, moveKey: b.MoveKey}
+			if f.Problem != nil {
+				e.stage = f.Problem.Stage
+			}
 			byFP[f.Fingerprint] = e
 			order = append(order, f.Fingerprint)
 		}
@@ -233,14 +267,14 @@ func Compare(cur, base Side) Comparison {
 		switch {
 		case len(e.Baseline) == 0:
 			e.State = StateNew
-			if r := unverified(fp, e.basis, base, cur, false, nil); r != "" {
+			if r := unverified(fp, e, base, cur, false, nil); r != "" {
 				e.Reason = ptr(r)
 			}
 		case len(e.Current) == 0:
 			if activeObservations == nil && e.Producer == report.ProducerTool {
 				activeObservations = activeObservationFingerprints(cur.Report)
 			}
-			if r := unverified(fp, e.basis, cur, base, true, activeObservations); r != "" {
+			if r := unverified(fp, e, cur, base, true, activeObservations); r != "" {
 				e.State, e.Reason = StateAbsentUnverified, ptr(r)
 			} else {
 				e.State = StateResolvedObserved
@@ -505,7 +539,8 @@ func reviewRules(r report.Report) []string {
 // would produce) this basis over its location with the rules of other, or
 // "" when it did. For a vanished entry observed is the current side; for a
 // new entry it is the baseline.
-func unverified(fp string, b report.FingerprintBasis, observed, other Side, vanished bool, activeObservations map[string]bool) string {
+func unverified(fp string, e *Entry, observed, other Side, vanished bool, activeObservations map[string]bool) string {
+	b := e.basis
 	if !bytes.Equal(observed.Source, other.Source) {
 		return ReasonSourceVariant
 	}
@@ -514,6 +549,12 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 	}
 	if !covers(observed.Scope, b.Paths) {
 		return ReasonScopeReduced
+	}
+	if e.stage != "" {
+		if r := stageReason(e.stage, observed, other); r != "" || !vanished {
+			return r
+		}
+		return ReasonModelAbsence
 	}
 	if b.Producer == report.ProducerModel {
 		switch observed.Report.Coverage.AIReview.Status {
@@ -600,6 +641,80 @@ func unverified(fp string, b report.FingerprintBasis, observed, other Side, vani
 		return ReasonSuppressionsHidden
 	}
 	return ""
+}
+
+// stageOf is a side's analysis stage; nil without one.
+func stageOf(s Side, id string) *report.AnalysisStage {
+	if s.Report.Analysis == nil {
+		return nil
+	}
+	i := slices.IndexFunc(s.Report.Analysis.Stages, func(x report.AnalysisStage) bool { return x.ID == id })
+	if i < 0 {
+		return nil
+	}
+	return &s.Report.Analysis.Stages[i]
+}
+
+// stageReason is why the observing side's stage could not have found what
+// the other side's found: it did not end done, or another model or another
+// guide did it; "" otherwise.
+func stageReason(id string, observed, other Side) string {
+	a, b := stageOf(observed, id), stageOf(other, id)
+	switch {
+	case a == nil || a.Status == report.StageNotDone || a.Status == report.StageNotApplicable:
+		return ReasonModelNotPerformed
+	case a.Status == report.StagePartial:
+		return ReasonModelPartial
+	case b != nil && (a.GuideSHA256 != b.GuideSHA256 || !slices.Equal(a.Models, b.Models)):
+		return ReasonRulesChanged
+	}
+	return ""
+}
+
+// stagePairs are the stages of both analyses, the current side's first in
+// its order, then those only the baseline has.
+func stagePairs(cur, base Side) []StagePair {
+	out := []StagePair{}
+	if cur.Report.Analysis == nil || base.Report.Analysis == nil {
+		return out
+	}
+	for _, s := range cur.Report.Analysis.Stages {
+		p := StagePair{ID: s.ID, Title: s.Title, Current: ptr(s.Status)}
+		if b := stageOf(base, s.ID); b != nil {
+			p.Baseline = ptr(b.Status)
+		}
+		out = append(out, p)
+	}
+	for _, s := range base.Report.Analysis.Stages {
+		if stageOf(cur, s.ID) == nil {
+			out = append(out, StagePair{ID: s.ID, Title: s.Title, Baseline: ptr(s.Status)})
+		}
+	}
+	return out
+}
+
+// analysisLabels name the models and the guides a side's stages worked with;
+// nil for a report without an analysis.
+func analysisLabels(s Side) (models, guides *string) {
+	if s.Report.Analysis == nil {
+		return nil, nil
+	}
+	var m, g []string
+	for _, stage := range s.Report.Analysis.Stages {
+		for _, x := range stage.Models {
+			label := x.Model
+			if x.Effort != "" {
+				label += " / effort " + x.Effort
+			}
+			m = append(m, label)
+		}
+		if stage.GuideSHA256 != "" {
+			g = append(g, stage.GuideSHA256[:min(12, len(stage.GuideSHA256))])
+		}
+	}
+	slices.Sort(m)
+	slices.Sort(g)
+	return ptr(strings.Join(slices.Compact(m), ", ")), ptr(strings.Join(slices.Compact(g), ", "))
 }
 
 // settingsReason is why the observing side's repository settings kept it
@@ -752,6 +867,10 @@ func differences(cur, base Side) []Difference {
 			diff("tool:"+a+":"+what, label(base, what), label(cur, what))
 		}
 	}
+	baseModels, baseGuides := analysisLabels(base)
+	curModels, curGuides := analysisLabels(cur)
+	diff("analysis_model", baseModels, curModels)
+	diff("analysis_guide", baseGuides, curGuides)
 	diff("ai_review", ptr(base.Report.Coverage.AIReview.Status), ptr(cur.Report.Coverage.AIReview.Status))
 	roles := map[string][2]*string{}
 	for i, s := range []Side{base, cur} {

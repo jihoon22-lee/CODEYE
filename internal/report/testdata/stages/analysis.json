@@ -1,0 +1,1423 @@
+{
+ "schema_version": 1,
+ "project": {
+  "name": "reading-room",
+  "revision": "4f1c2ab",
+  "scope": []
+ },
+ "stages": {
+  "environment": {
+   "status": "done",
+   "languages": [
+    {
+     "name": "Python",
+     "version": ">=3.11",
+     "location": "pyproject.toml:6"
+    }
+   ],
+   "components": [
+    {
+     "id": "web",
+     "kind": "web_app",
+     "path": "app",
+     "role": "책 목록과 대여 화면, 대여 API"
+    },
+    {
+     "id": "import-tool",
+     "kind": "cli",
+     "path": "app/cli.py",
+     "role": "CSV 파일의 책을 DB에 넣는 명령"
+    }
+   ],
+   "entry_points": [
+    {
+     "id": "http-server",
+     "component_id": "web",
+     "location": "app/main.py:14",
+     "note": "FastAPI 서버를 만든다"
+    },
+    {
+     "id": "import-command",
+     "component_id": "import-tool",
+     "location": "app/cli.py:21",
+     "note": "reading-room import 명령"
+    }
+   ],
+   "applicability": [
+    {
+     "stage": "build",
+     "applies": true,
+     "reason": "설치할 Python 패키지가 있다",
+     "locations": [
+      "pyproject.toml:1"
+     ]
+    },
+    {
+     "stage": "test",
+     "applies": true,
+     "reason": "실행할 코드와 pytest 설정이 있다",
+     "locations": [
+      "pyproject.toml:31"
+     ]
+    },
+    {
+     "stage": "app",
+     "applies": true,
+     "reason": "화면, API, 명령이 있다",
+     "locations": [
+      "app/main.py:14",
+      "app/cli.py:21"
+     ]
+    },
+    {
+     "stage": "load",
+     "applies": true,
+     "reason": "HTTP 요청을 받는 서버가 있다",
+     "locations": [
+      "app/main.py:14"
+     ]
+    }
+   ]
+  },
+  "documents": {
+   "status": "done",
+   "files": [
+    {
+     "path": "README.md",
+     "result": "read",
+     "note": "설치, 실행, 기능, 설정"
+    },
+    {
+     "path": "notes/PLAN.md",
+     "result": "skipped",
+     "note": "앞으로 만들 기능의 계획이다"
+    }
+   ],
+   "promises": [
+    {
+     "id": "install-steps",
+     "kind": "setup",
+     "text": "pip install -e '.[dev]' 뒤 uvicorn app.main:app으로 실행한다",
+     "location": "README.md:12-15"
+    },
+    {
+     "id": "lend-book",
+     "kind": "feature",
+     "text": "회원이 책을 빌리고 돌려준다",
+     "location": "README.md:20"
+    },
+    {
+     "id": "loan-limit",
+     "kind": "limit",
+     "text": "한 회원은 책을 최대 다섯 권 빌린다",
+     "location": "README.md:21"
+    },
+    {
+     "id": "overdue-mail",
+     "kind": "feature",
+     "text": "반납일이 지나면 회원에게 메일을 보낸다",
+     "location": "README.md:23"
+    },
+    {
+     "id": "import-encoding",
+     "kind": "interface",
+     "text": "import 명령은 UTF-8과 CP949 CSV를 읽는다",
+     "location": "README.md:31"
+    },
+    {
+     "id": "admin-delete",
+     "kind": "limit",
+     "text": "책은 관리자만 지울 수 있다",
+     "location": "README.md:25"
+    },
+    {
+     "id": "data-path-setting",
+     "kind": "setting",
+     "text": "READING_ROOM_DB로 DB 파일의 위치를 정한다",
+     "location": "README.md:40"
+    }
+   ]
+  },
+  "build": {
+   "status": "done",
+   "steps": [
+    {
+     "command_id": "C1",
+     "purpose": "문서대로 개발용 패키지까지 설치",
+     "result": "pass"
+    },
+    {
+     "command_id": "C2",
+     "purpose": "DB 파일 만들기",
+     "result": "fail",
+     "note": "READING_ROOM_DB가 없어 멈췄다"
+    },
+    {
+     "command_id": "C3",
+     "purpose": "READING_ROOM_DB를 정하고 DB 파일 만들기",
+     "result": "pass"
+    },
+    {
+     "command_id": "C4",
+     "purpose": "앱을 띄우고 /health 응답 확인",
+     "result": "pass"
+    },
+    {
+     "command_id": "C5",
+     "purpose": "테스트 도구가 테스트를 찾는지 확인",
+     "result": "pass"
+    },
+    {
+     "command_id": "C6",
+     "purpose": "예시 CSV로 import 명령 실행",
+     "result": "pass"
+    }
+   ],
+   "recipes": [
+    {
+     "component_id": "web",
+     "install": "pip install -e '.[dev]'",
+     "build": "python -m app.db init",
+     "test": "pytest -q",
+     "start": "uvicorn app.main:app --port 8000",
+     "ready_check": "http://127.0.0.1:8000/health",
+     "stop": "중지 도구로 끝낸다",
+     "settings": [
+      "READING_ROOM_DB"
+     ],
+     "evidence": [
+      "C1",
+      "C3",
+      "C4",
+      "C5"
+     ]
+    },
+    {
+     "component_id": "import-tool",
+     "install": "pip install -e '.[dev]'",
+     "start": "reading-room import sample/books.csv",
+     "ready_check": "종료 코드 0과 넣은 권수 출력",
+     "settings": [
+      "READING_ROOM_DB"
+     ],
+     "evidence": [
+      "C1",
+      "C6"
+     ]
+    }
+   ],
+   "blockers": [],
+   "problems": []
+  },
+  "static_analysis": {
+   "status": "done",
+   "tools": [
+    {
+     "name": "ruff",
+     "result": "ran",
+     "note": "app과 tests 전체"
+    },
+    {
+     "name": "gitleaks",
+     "result": "ran",
+     "note": "프로젝트 전체"
+    },
+    {
+     "name": "opengrep",
+     "result": "ran",
+     "note": "app 전체"
+    },
+    {
+     "name": "mypy",
+     "result": "missing",
+     "note": "설치되어 있지 않다. 프로젝트 설정에도 없다"
+    }
+   ],
+   "judgements": [
+    {
+     "id": "fee-table",
+     "finding_ids": [
+      "F1"
+     ],
+     "verdict": "fix",
+     "reason": "늦은 반납에서만 지나는 줄이라 평소에는 드러나지 않는다. fee_table을 만드는 곳이 없다",
+     "problem_id": "static-return-loan-undefined-name"
+    },
+    {
+     "id": "blind-except",
+     "finding_ids": [
+      "F2",
+      "F3"
+     ],
+     "verdict": "skip",
+     "reason": "명령의 맨 바깥과 연결을 닫는 곳이다. 둘 다 원인을 적고 다시 던진다"
+    },
+    {
+     "id": "test-password",
+     "finding_ids": [
+      "F4"
+     ],
+     "verdict": "skip",
+     "reason": "테스트가 만드는 임시 계정의 값이고 실제 서비스에 쓰이지 않는다"
+    },
+    {
+     "id": "book-sort",
+     "finding_ids": [
+      "F5"
+     ],
+     "verdict": "fix",
+     "reason": "정렬 기준을 문자열로 이어 SQL을 만든다",
+     "problem_id": "static-book-sort-query-injection"
+    },
+    {
+     "id": "loan-query",
+     "finding_ids": [
+      "F6"
+     ],
+     "verdict": "skip",
+     "reason": "이어 붙이는 값이 요청이 아니라 회원 번호 하나이고, 앞에서 정수로 바꾼다"
+    }
+   ],
+   "problems": [
+    {
+     "id": "static-return-loan-undefined-name",
+     "result_item": "error",
+     "title": "늦게 반납하면 서버 오류가 난다",
+     "severity": "high",
+     "condition": "반납일이 지난 책을 반납할 때",
+     "impact": "반납이 저장되지 않아 책이 계속 대여 중으로 남는다",
+     "locations": [
+      "app/loans.py:88"
+     ],
+     "fix": "연체료 표를 불러와 쓰거나 계산을 함수로 옮긴다"
+    },
+    {
+     "id": "static-book-sort-query-injection",
+     "result_item": "vulnerability",
+     "title": "정렬 기준으로 SQL을 바꿀 수 있다",
+     "severity": "high",
+     "condition": "목록 주소의 sort에 SQL을 넣을 때",
+     "impact": "다른 회원의 정보가 새어 나간다",
+     "locations": [
+      "app/books.py:33"
+     ],
+     "fix": "허용한 열 이름만 쓴다",
+     "checklist_id": "book-sort-query"
+    }
+   ]
+  },
+  "structure": {
+   "status": "not_done",
+   "reason": "단계의 시간 한도에 걸려 남긴 기록이 없다",
+   "unblock": "이 단계의 시간 한도를 늘려 다시 분석한다",
+   "modules": [],
+   "flows": [],
+   "comparisons": [],
+   "risks": [],
+   "problems": []
+  },
+  "checklist": {
+   "status": "done",
+   "items": [
+    {
+     "id": "login",
+     "kind": "screen",
+     "name": "로그인",
+     "how_to_check": "맞는 비밀번호로 책 목록이 열리고 틀린 비밀번호로는 안내가 나온다",
+     "location": "app/auth.py:18"
+    },
+    {
+     "id": "list-books",
+     "kind": "screen",
+     "name": "책 목록",
+     "how_to_check": "넣은 책이 제목 순으로 모두 보인다",
+     "location": "app/books.py:12"
+    },
+    {
+     "id": "create-loan",
+     "kind": "api",
+     "name": "POST /loans 책 빌리기",
+     "how_to_check": "빌린 책이 대여 중이 되고 여섯 번째 책은 거절된다",
+     "location": "app/loans.py:24"
+    },
+    {
+     "id": "return-loan",
+     "kind": "api",
+     "name": "POST /loans/{id}/return 반납",
+     "how_to_check": "기한 안과 기한 뒤 모두 책이 다시 빌릴 수 있게 된다",
+     "location": "app/loans.py:71"
+    },
+    {
+     "id": "delete-book",
+     "kind": "api",
+     "name": "DELETE /books/{id} 책 지우기",
+     "how_to_check": "관리자는 지우고 일반 회원은 거절된다",
+     "location": "app/books.py:57"
+    },
+    {
+     "id": "import-books",
+     "kind": "command",
+     "name": "reading-room import",
+     "how_to_check": "UTF-8과 CP949 CSV의 책이 모두 들어간다",
+     "location": "app/cli.py:21"
+    },
+    {
+     "id": "book-sort-query",
+     "kind": "risky_code",
+     "name": "정렬 기준을 넣어 만드는 SQL",
+     "how_to_check": "정렬 기준에 다른 SQL을 넣어도 실행되지 않는다",
+     "location": "app/books.py:33"
+    }
+   ],
+   "removed": []
+  },
+  "test": {
+   "status": "partial",
+   "reason": "시간이 모자라 CSV 넣기와, 일반 회원이 책을 지우는 경우의 테스트를 쓰지 못했다",
+   "unblock": "이 단계의 시간 한도를 늘려 다시 분석한다",
+   "suites": [
+    {
+     "command_id": "C7",
+     "name": "pytest 전체",
+     "result": "pass",
+     "passed": 14,
+     "failed": 0,
+     "skipped": 1
+    },
+    {
+     "command_id": "C34",
+     "name": "pytest 파일 순서를 거꾸로",
+     "result": "pass",
+     "passed": 14,
+     "failed": 0,
+     "skipped": 1
+    }
+   ],
+   "checks": [
+    {
+     "checklist_id": "login",
+     "result": "pass",
+     "origin": "existing",
+     "test_path": "tests/test_auth.py",
+     "evidence": [
+      "C31"
+     ],
+     "note": "맞는 비밀번호와 틀린 비밀번호"
+    },
+    {
+     "checklist_id": "list-books",
+     "result": "pass",
+     "origin": "existing",
+     "test_path": "tests/test_books.py",
+     "evidence": [
+      "C32"
+     ],
+     "note": "정렬과 빈 목록"
+    },
+    {
+     "checklist_id": "create-loan",
+     "result": "fail",
+     "origin": "new",
+     "test_path": "tests/test_guide_loans.py",
+     "evidence": [
+      "C8"
+     ],
+     "problem_ids": [
+      "test-create-loan-limit"
+     ],
+     "note": "여섯 번째 책이 거절되는지 확인했다. 201이 돌아왔다"
+    },
+    {
+     "checklist_id": "return-loan",
+     "result": "fail",
+     "origin": "new",
+     "test_path": "tests/test_guide_loans.py",
+     "evidence": [
+      "C8"
+     ],
+     "problem_ids": [
+      "static-return-loan-undefined-name"
+     ],
+     "note": "기한이 지난 반납에서 NameError가 났다"
+    },
+    {
+     "checklist_id": "delete-book",
+     "result": "pass",
+     "origin": "existing",
+     "test_path": "tests/test_books.py",
+     "evidence": [
+      "C33"
+     ],
+     "note": "관리자가 지우는 경우만 있다"
+    },
+    {
+     "checklist_id": "import-books",
+     "result": "no_test",
+     "note": "있던 테스트가 없고, 시간이 모자라 새로 쓰지 못했다"
+    },
+    {
+     "checklist_id": "book-sort-query",
+     "result": "pass",
+     "origin": "new",
+     "test_path": "tests/test_guide_books.py",
+     "evidence": [
+      "C8"
+     ],
+     "note": "허용하지 않은 정렬 기준은 400으로 거절된다"
+    }
+   ],
+   "problems": [
+    {
+     "id": "test-create-loan-limit",
+     "result_item": "error",
+     "title": "책을 여섯 권까지 빌릴 수 있다",
+     "severity": "medium",
+     "condition": "이미 다섯 권을 빌린 회원이 한 권을 더 빌릴 때",
+     "impact": "정한 한도를 넘어 책이 나가 다른 회원이 빌리지 못한다",
+     "locations": [
+      "app/loans.py:39"
+     ],
+     "evidence": [
+      "C8"
+     ],
+     "fix": "빌린 수를 비교할 때 5권부터 거절한다",
+     "checklist_id": "create-loan",
+     "promise_id": "loan-limit"
+    },
+    {
+     "id": "test-import-books-untested",
+     "result_item": "improvement",
+     "title": "CSV 넣기를 확인하는 테스트가 없다",
+     "severity": "low",
+     "condition": "import 명령의 코드를 고칠 때",
+     "impact": "깨진 것을 배포한 뒤에야 알게 된다",
+     "locations": [
+      "app/cli.py:21"
+     ],
+     "fix": "작은 CSV 두 개로 넣은 권수와 제목을 확인하는 테스트를 쓴다",
+     "checklist_id": "import-books"
+    }
+   ]
+  },
+  "code_review": {
+   "status": "done",
+   "checks": [
+    {
+     "checklist_id": "login",
+     "focus": "errors",
+     "result": "clear",
+     "files": [
+      "app/auth.py"
+     ],
+     "note": "빈 값, 없는 회원, 긴 비밀번호를 따라갔다. 모두 같은 안내로 끝난다"
+    },
+    {
+     "checklist_id": "login",
+     "focus": "security",
+     "result": "clear",
+     "files": [
+      "app/auth.py"
+     ],
+     "note": "비밀번호는 해시로 견주고 로그인 뒤 세션을 새로 만든다"
+    },
+    {
+     "checklist_id": "list-books",
+     "focus": "errors",
+     "result": "problem",
+     "files": [
+      "app/books.py"
+     ],
+     "note": "빈 목록과 없는 쪽 번호를 따라갔다. 없는 쪽도 200으로 답한다",
+     "problem_ids": [
+      "review-list-books-page-over-end"
+     ]
+    },
+    {
+     "checklist_id": "list-books",
+     "focus": "security",
+     "result": "clear",
+     "files": [
+      "app/books.py",
+      "app/templates/books.html"
+     ],
+     "note": "제목은 템플릿이 자동으로 이스케이프한다"
+    },
+    {
+     "checklist_id": "create-loan",
+     "focus": "errors",
+     "result": "problem",
+     "files": [
+      "app/loans.py",
+      "app/db.py"
+     ],
+     "problem_ids": [
+      "review-create-loan-double-lend"
+     ],
+     "note": "없는 책, 빌린 책, 동시 요청을 따라갔다. 동시 요청에서 막는 곳이 없다"
+    },
+    {
+     "checklist_id": "create-loan",
+     "focus": "security",
+     "result": "clear",
+     "files": [
+      "app/loans.py",
+      "app/auth.py"
+     ],
+     "note": "회원 번호는 요청이 아니라 세션에서 온다"
+    },
+    {
+     "checklist_id": "return-loan",
+     "focus": "errors",
+     "result": "problem",
+     "files": [
+      "app/loans.py"
+     ],
+     "problem_ids": [
+      "static-return-loan-undefined-name"
+     ],
+     "note": "늦은 반납에서 정의하지 않은 이름을 쓴다"
+    },
+    {
+     "checklist_id": "return-loan",
+     "focus": "security",
+     "result": "clear",
+     "files": [
+      "app/loans.py"
+     ],
+     "note": "대여한 회원과 세션의 회원을 견준다"
+    },
+    {
+     "checklist_id": "delete-book",
+     "focus": "errors",
+     "result": "clear",
+     "files": [
+      "app/books.py"
+     ],
+     "note": "없는 책은 404, 빌려 간 책은 409로 끝난다"
+    },
+    {
+     "checklist_id": "delete-book",
+     "focus": "security",
+     "result": "problem",
+     "files": [
+      "app/books.py",
+      "app/auth.py"
+     ],
+     "problem_ids": [
+      "review-delete-book-any-member"
+     ],
+     "note": "로그인만 확인하고 관리자인지 보지 않는다"
+    },
+    {
+     "checklist_id": "import-books",
+     "focus": "errors",
+     "result": "problem",
+     "files": [
+      "app/cli.py"
+     ],
+     "problem_ids": [
+      "review-import-books-partial-save"
+     ],
+     "note": "빈 파일, 틀린 줄, 도중 실패를 따라갔다"
+    },
+    {
+     "checklist_id": "import-books",
+     "focus": "security",
+     "result": "clear",
+     "files": [
+      "app/cli.py"
+     ],
+     "note": "파일은 명령을 실행한 사람이 고른다"
+    },
+    {
+     "checklist_id": "book-sort-query",
+     "focus": "errors",
+     "result": "clear",
+     "files": [
+      "app/books.py"
+     ],
+     "note": "기준이 없으면 제목 순을 쓴다"
+    },
+    {
+     "checklist_id": "book-sort-query",
+     "focus": "security",
+     "result": "problem",
+     "files": [
+      "app/books.py"
+     ],
+     "problem_ids": [
+      "static-book-sort-query-injection"
+     ],
+     "note": "정렬 기준을 문자열로 이어 붙인다"
+    }
+   ],
+   "problems": [
+    {
+     "id": "review-create-loan-double-lend",
+     "result_item": "error",
+     "title": "같은 책이 두 회원에게 동시에 대여된다",
+     "severity": "high",
+     "condition": "두 회원이 같은 책을 거의 동시에 빌릴 때",
+     "impact": "한 회원은 빌렸다고 안내받고도 책을 받지 못한다",
+     "locations": [
+      "app/loans.py:31-46"
+     ],
+     "fix": "빌리는 UPDATE에 대여 중이 아니라는 조건을 넣고 바뀐 줄 수를 확인한다",
+     "checklist_id": "create-loan",
+     "promise_id": "lend-book"
+    },
+    {
+     "id": "review-delete-book-any-member",
+     "result_item": "vulnerability",
+     "title": "일반 회원이 책을 지울 수 있다",
+     "severity": "high",
+     "condition": "로그인한 회원이 DELETE /books/{id}를 보낼 때",
+     "impact": "누구나 책과 대여 기록을 없앨 수 있다",
+     "locations": [
+      "app/books.py:57-66"
+     ],
+     "fix": "지우기 전에 세션의 회원이 관리자인지 확인한다",
+     "checklist_id": "delete-book",
+     "promise_id": "admin-delete"
+    },
+    {
+     "id": "review-import-books-partial-save",
+     "result_item": "error",
+     "title": "CSV의 가운데 줄이 틀리면 앞의 책만 들어간다",
+     "severity": "medium",
+     "condition": "줄 하나의 권수가 숫자가 아닐 때",
+     "impact": "다시 넣으면 앞의 책이 두 번 들어간다",
+     "locations": [
+      "app/cli.py:34-52"
+     ],
+     "fix": "파일 전체를 한 트랜잭션으로 넣는다",
+     "checklist_id": "import-books"
+    },
+    {
+     "id": "review-list-books-page-over-end",
+     "result_item": "error",
+     "title": "마지막 쪽을 넘긴 번호에도 빈 목록이 나온다",
+     "severity": "low",
+     "condition": "목록 주소의 page에 마지막보다 큰 수를 넣을 때",
+     "impact": "없는 쪽인데 오류로 보이지 않는다",
+     "locations": [
+      "app/books.py:18"
+     ],
+     "fix": "없는 쪽 번호에는 404로 답한다",
+     "checklist_id": "list-books"
+    }
+   ]
+  },
+  "conformance": {
+   "status": "done",
+   "checks": [
+    {
+     "promise_id": "install-steps",
+     "result": "met",
+     "locations": [
+      "pyproject.toml:1"
+     ],
+     "evidence": [
+      "C1",
+      "C4"
+     ],
+     "note": "적힌 명령으로 설치하고 앱이 떴다"
+    },
+    {
+     "promise_id": "lend-book",
+     "result": "partial",
+     "locations": [
+      "app/loans.py:24",
+      "app/loans.py:71"
+     ],
+     "problem_ids": [
+      "static-return-loan-undefined-name",
+      "review-create-loan-double-lend"
+     ],
+     "note": "빌리기와 기한 안의 반납은 있다. 늦은 반납은 실패하고, 동시에 빌리면 두 회원에게 나간다"
+    },
+    {
+     "promise_id": "loan-limit",
+     "result": "different",
+     "locations": [
+      "app/loans.py:39"
+     ],
+     "problem_ids": [
+      "test-create-loan-limit"
+     ],
+     "note": "문서는 다섯 권, 코드는 여섯 권까지 받는다"
+    },
+    {
+     "promise_id": "overdue-mail",
+     "result": "missing",
+     "searched": "app 전체에서 mail, smtp, overdue, notify, 연체",
+     "problem_ids": [
+      "doc-overdue-mail-missing"
+     ],
+     "note": "반납일을 견주는 코드는 있지만 알리는 코드가 없다"
+    },
+    {
+     "promise_id": "import-encoding",
+     "result": "partial",
+     "locations": [
+      "app/cli.py:29"
+     ],
+     "evidence": [
+      "C9"
+     ],
+     "problem_ids": [
+      "doc-import-encoding-cp949"
+     ],
+     "note": "UTF-8만 읽는다"
+    },
+    {
+     "promise_id": "admin-delete",
+     "result": "different",
+     "locations": [
+      "app/books.py:57"
+     ],
+     "problem_ids": [
+      "review-delete-book-any-member"
+     ],
+     "note": "로그인한 회원이면 모두 지울 수 있다"
+    },
+    {
+     "promise_id": "data-path-setting",
+     "result": "met",
+     "locations": [
+      "app/db.py:9"
+     ],
+     "evidence": [
+      "C3"
+     ],
+     "note": "정한 곳에 파일이 생겼다"
+    }
+   ],
+   "problems": [
+    {
+     "id": "doc-overdue-mail-missing",
+     "result_item": "doc_gap",
+     "title": "연체 메일이 없다",
+     "severity": "medium",
+     "condition": "반납일이 지났을 때",
+     "impact": "회원이 연체를 알지 못한다",
+     "locations": [
+      "README.md:23"
+     ],
+     "fix": "메일을 보내는 작업을 만들거나 문서에서 뺀다",
+     "promise_id": "overdue-mail"
+    },
+    {
+     "id": "doc-import-encoding-cp949",
+     "result_item": "doc_gap",
+     "title": "CP949 CSV를 읽지 못한다",
+     "severity": "medium",
+     "condition": "CP949로 저장한 CSV를 넣을 때",
+     "impact": "엑셀로 저장한 파일을 넣지 못하고 오류만 본다",
+     "locations": [
+      "README.md:31",
+      "app/cli.py:29"
+     ],
+     "evidence": [
+      "C9"
+     ],
+     "fix": "UTF-8로 읽지 못하면 CP949로 다시 읽는다",
+     "checklist_id": "import-books",
+     "promise_id": "import-encoding"
+    }
+   ]
+  },
+  "app": {
+   "status": "partial",
+   "reason": "시간이 모자라 빈 CSV 파일을 넣어 보지 못했다",
+   "unblock": "이 단계의 시간 한도를 늘려 다시 분석한다",
+   "checks": [
+    {
+     "id": "login-right",
+     "checklist_id": "login",
+     "result": "pass",
+     "action": "POST /login에 맞는 비밀번호를 보냄",
+     "expected": "책 목록으로 간다",
+     "actual": "302로 /books에 갔다",
+     "evidence": [
+      "C11"
+     ]
+    },
+    {
+     "id": "login-wrong",
+     "checklist_id": "login",
+     "result": "pass",
+     "action": "틀린 비밀번호를 보냄",
+     "expected": "안내가 나오고 로그인되지 않는다",
+     "actual": "'비밀번호가 맞지 않습니다'가 나왔다",
+     "evidence": [
+      "C12"
+     ]
+    },
+    {
+     "id": "login-screen",
+     "checklist_id": "login",
+     "result": "pass",
+     "action": "로그인 화면을 열고 틀린 비밀번호를 적음",
+     "expected": "입력칸 둘과 안내가 보인다",
+     "actual": "입력칸과 '비밀번호가 맞지 않습니다'가 보였다",
+     "evidence": [
+      "C10"
+     ],
+     "screenshot": "login-wrong-password"
+    },
+    {
+     "id": "list-books-empty",
+     "checklist_id": "list-books",
+     "result": "pass",
+     "action": "책이 없을 때 GET /books를 열었다",
+     "expected": "빈 목록 안내가 나온다",
+     "actual": "'등록한 책이 없습니다'가 HTML에 있었다",
+     "evidence": [
+      "C13"
+     ]
+    },
+    {
+     "id": "list-books-order",
+     "checklist_id": "list-books",
+     "result": "pass",
+     "action": "책 세 권을 넣고 GET /books를 열었다",
+     "expected": "세 권이 제목 순으로 나온다",
+     "actual": "HTML에 세 권이 제목 순으로 있었다",
+     "evidence": [
+      "C14"
+     ]
+    },
+    {
+     "id": "list-books-screen",
+     "checklist_id": "list-books",
+     "result": "fail",
+     "action": "너비 390의 창에서 책 목록을 열었다",
+     "expected": "제목과 빌리기 단추가 보인다",
+     "actual": "제목이 단추에 가려 앞의 두 글자만 보였다",
+     "evidence": [
+      "C35"
+     ],
+     "screenshot": "list-books-narrow",
+     "problem_ids": [
+      "app-list-books-narrow-title-hidden"
+     ]
+    },
+    {
+     "id": "create-loan-normal",
+     "checklist_id": "create-loan",
+     "result": "pass",
+     "action": "회원 가로 로그인해 책 1을 빌림",
+     "expected": "201과 대여 번호",
+     "actual": "201과 대여 번호 1",
+     "evidence": [
+      "C15"
+     ]
+    },
+    {
+     "id": "create-loan-no-book",
+     "checklist_id": "create-loan",
+     "result": "pass",
+     "action": "없는 책 999를 빌림",
+     "expected": "404로 거절",
+     "actual": "404와 '없는 책입니다'",
+     "evidence": [
+      "C16"
+     ]
+    },
+    {
+     "id": "create-loan-lent-book",
+     "checklist_id": "create-loan",
+     "result": "pass",
+     "action": "회원 나로 로그인해 빌려 간 책 1을 빌림",
+     "expected": "409로 거절",
+     "actual": "409와 '대여 중입니다'",
+     "evidence": [
+      "C17"
+     ]
+    },
+    {
+     "id": "create-loan-sixth",
+     "checklist_id": "create-loan",
+     "result": "fail",
+     "action": "다섯 권을 빌린 회원 가로 한 권을 더 빌림",
+     "expected": "409로 거절",
+     "actual": "201과 대여 번호 6",
+     "evidence": [
+      "C18"
+     ],
+     "problem_ids": [
+      "test-create-loan-limit"
+     ]
+    },
+    {
+     "id": "return-loan-in-time",
+     "checklist_id": "return-loan",
+     "result": "pass",
+     "action": "오늘 빌린 책 1을 반납하고 회원 나로 다시 빌림",
+     "expected": "200으로 반납되고 다시 빌릴 수 있다",
+     "actual": "반납은 200, 다시 빌리기는 201",
+     "evidence": [
+      "C19"
+     ]
+    },
+    {
+     "id": "return-loan-late",
+     "checklist_id": "return-loan",
+     "result": "fail",
+     "action": "반납일이 지난 대여를 반납함",
+     "expected": "200과 연체료",
+     "actual": "500 Internal Server Error",
+     "evidence": [
+      "C20"
+     ],
+     "problem_ids": [
+      "static-return-loan-undefined-name"
+     ]
+    },
+    {
+     "id": "return-loan-twice",
+     "checklist_id": "return-loan",
+     "result": "pass",
+     "action": "반납한 대여를 한 번 더 반납함",
+     "expected": "409로 거절",
+     "actual": "409와 '이미 반납했습니다'",
+     "evidence": [
+      "C21"
+     ]
+    },
+    {
+     "id": "return-loan-other-member",
+     "checklist_id": "return-loan",
+     "result": "pass",
+     "action": "회원 나로 회원 가의 대여를 반납함",
+     "expected": "403으로 거절",
+     "actual": "403",
+     "evidence": [
+      "C22"
+     ]
+    },
+    {
+     "id": "delete-book-as-admin",
+     "checklist_id": "delete-book",
+     "result": "pass",
+     "action": "관리자로 DELETE /books/3을 보내고 목록을 다시 읽음",
+     "expected": "목록에서 사라진다",
+     "actual": "204가 오고 목록에 없었다",
+     "evidence": [
+      "C23"
+     ]
+    },
+    {
+     "id": "delete-book-as-member",
+     "checklist_id": "delete-book",
+     "result": "fail",
+     "action": "일반 회원으로 DELETE /books/2를 보냄",
+     "expected": "403으로 거절",
+     "actual": "204로 지워졌다",
+     "evidence": [
+      "C24"
+     ],
+     "problem_ids": [
+      "review-delete-book-any-member"
+     ]
+    },
+    {
+     "id": "delete-book-no-login",
+     "checklist_id": "delete-book",
+     "result": "pass",
+     "action": "로그인하지 않고 DELETE /books/1을 보냄",
+     "expected": "로그인 화면으로 보낸다",
+     "actual": "302로 /login에 갔고 책이 남아 있었다",
+     "evidence": [
+      "C25"
+     ]
+    },
+    {
+     "id": "delete-book-twice",
+     "checklist_id": "delete-book",
+     "result": "pass",
+     "action": "지운 책 3을 한 번 더 지움",
+     "expected": "404",
+     "actual": "404와 '없는 책입니다'",
+     "evidence": [
+      "C26"
+     ]
+    },
+    {
+     "id": "import-books-utf8",
+     "checklist_id": "import-books",
+     "result": "pass",
+     "action": "UTF-8 CSV 세 줄로 import 명령을 실행하고 목록을 다시 읽음",
+     "expected": "책 세 권이 들어간다",
+     "actual": "'3권을 넣었습니다'가 나오고 목록에 보였다",
+     "evidence": [
+      "C27"
+     ]
+    },
+    {
+     "id": "import-books-cp949",
+     "checklist_id": "import-books",
+     "result": "fail",
+     "action": "CP949로 저장한 같은 CSV를 넣음",
+     "expected": "책 세 권이 들어간다",
+     "actual": "UnicodeDecodeError가 나오고 종료 코드가 1이었다",
+     "evidence": [
+      "C28"
+     ],
+     "problem_ids": [
+      "doc-import-encoding-cp949"
+     ]
+    },
+    {
+     "id": "import-books-no-file",
+     "checklist_id": "import-books",
+     "result": "pass",
+     "action": "없는 파일 이름을 넣음",
+     "expected": "안내가 나오고 종료 코드가 0이 아니다",
+     "actual": "'파일을 찾을 수 없습니다'와 종료 코드 2",
+     "evidence": [
+      "C29"
+     ]
+    },
+    {
+     "id": "import-books-empty",
+     "checklist_id": "import-books",
+     "result": "not_tried",
+     "note": "시간이 모자라 빈 파일을 넣어 보지 못했다"
+    }
+   ],
+   "problems": [
+    {
+     "id": "app-list-books-narrow-title-hidden",
+     "result_item": "error",
+     "title": "휴대전화 너비에서 책 제목이 보이지 않는다",
+     "severity": "medium",
+     "condition": "너비 390의 창에서 책 목록을 열 때",
+     "impact": "어느 책을 빌리는지 알 수 없다",
+     "evidence": [
+      "C35"
+     ],
+     "fix": "좁은 창에서는 단추를 제목 아래로 내린다",
+     "checklist_id": "list-books"
+    }
+   ]
+  },
+  "load": {
+   "status": "done",
+   "concurrent_checks": [
+    {
+     "id": "different-books-together",
+     "checklist_id": "create-loan",
+     "result": "correct",
+     "action": "회원 스무 명이 서로 다른 책을 함께 빌림",
+     "expected": "201이 20개, 회원마다 자기 대여 한 건",
+     "actual": "201이 20개였고 회원마다 자기가 빌린 책이 보였다",
+     "evidence": [
+      "C36",
+      "C37"
+     ]
+    },
+    {
+     "id": "same-book-together",
+     "checklist_id": "create-loan",
+     "result": "broken",
+     "action": "회원 스무 명이 같은 책을 함께 빌림",
+     "expected": "201이 하나, 나머지는 409",
+     "actual": "201이 셋이었고 같은 책의 대여가 세 건 남았다",
+     "evidence": [
+      "C38",
+      "C39"
+     ],
+     "problem_ids": [
+      "review-create-loan-double-lend"
+     ]
+    }
+   ],
+   "measurements": [
+    {
+     "command_id": "C40",
+     "checklist_id": "list-books",
+     "target": "GET /books",
+     "concurrency": 1,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 41.2,
+     "p50_ms": 23.8,
+     "p95_ms": 31.5,
+     "note": "책 500권"
+    },
+    {
+     "command_id": "C41",
+     "checklist_id": "list-books",
+     "target": "GET /books",
+     "concurrency": 5,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 42.9,
+     "p50_ms": 115.2,
+     "p95_ms": 148.0,
+     "note": "처리 수가 늘지 않았다"
+    },
+    {
+     "command_id": "C42",
+     "checklist_id": "list-books",
+     "target": "GET /books",
+     "concurrency": 20,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 43.0,
+     "p50_ms": 463.0,
+     "p95_ms": 601.7,
+     "note": "p95가 첫 단의 10배를 넘어 여기서 멈췄다"
+    },
+    {
+     "command_id": "C43",
+     "checklist_id": "create-loan",
+     "target": "POST /loans",
+     "concurrency": 1,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 160.3,
+     "p50_ms": 6.1,
+     "p95_ms": 9.0,
+     "note": "요청마다 다른 책을 빌렸다"
+    },
+    {
+     "command_id": "C44",
+     "checklist_id": "create-loan",
+     "target": "POST /loans",
+     "concurrency": 5,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 480.8,
+     "p50_ms": 9.8,
+     "p95_ms": 15.2
+    },
+    {
+     "command_id": "C45",
+     "checklist_id": "create-loan",
+     "target": "POST /loans",
+     "concurrency": 20,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 611.5,
+     "p50_ms": 31.0,
+     "p95_ms": 52.3
+    },
+    {
+     "command_id": "C46",
+     "checklist_id": "create-loan",
+     "target": "POST /loans",
+     "concurrency": 50,
+     "requests": 200,
+     "failures": 0,
+     "requests_per_second": 622.0,
+     "p50_ms": 78.4,
+     "p95_ms": 88.1,
+     "note": "동시 20일 때와 처리 수가 비슷하다"
+    }
+   ],
+   "restart_checks": [
+    {
+     "id": "loan-kept",
+     "stored": "책 500권과 대여 한 건",
+     "result": "recovered",
+     "evidence": [
+      "C47",
+      "C48"
+     ],
+     "note": "대여 요청을 보내는 도중에 끄고 다시 띄웠다. 책과, 201로 답한 대여가 모두 있었다"
+    }
+   ],
+   "problems": [
+    {
+     "id": "load-list-books-slow",
+     "result_item": "improvement",
+     "title": "책 목록이 동시 요청에서 느려진다",
+     "severity": "low",
+     "condition": "여러 사람이 함께 목록을 열 때",
+     "impact": "목록이 열리기까지 오래 기다린다",
+     "locations": [
+      "app/books.py:20-28"
+     ],
+     "evidence": [
+      "C40",
+      "C41",
+      "C42"
+     ],
+     "fix": "책마다 대여 상태를 따로 읽지 말고 한 번에 읽는다",
+     "checklist_id": "list-books"
+    }
+   ]
+  },
+  "recheck": {
+   "status": "done",
+   "verdicts": [
+    {
+     "problem_id": "static-return-loan-undefined-name",
+     "verdict": "reproduced",
+     "reason": "새 DB에서 반납일이 지난 대여를 반납하니 다시 500이 났다",
+     "evidence": [
+      "C49"
+     ],
+     "locations": [
+      "app/loans.py:88"
+     ],
+     "broken_promise": "책을 빌리고 돌려준다(README.md:20)",
+     "user_harm": "늦은 반납이 저장되지 않는다"
+    },
+    {
+     "problem_id": "test-create-loan-limit",
+     "verdict": "reproduced",
+     "reason": "API로 여섯 권을 차례로 빌리니 모두 201이 나왔다",
+     "evidence": [
+      "C50"
+     ],
+     "broken_promise": "한 회원은 책을 최대 다섯 권 빌린다(README.md:21)",
+     "user_harm": "다른 회원이 빌릴 책이 줄어든다"
+    },
+    {
+     "problem_id": "review-create-loan-double-lend",
+     "verdict": "reproduced",
+     "reason": "새 책 하나를 스무 명이 함께 빌리니 201이 둘 나왔다. 읽는 곳과 저장하는 곳이 다른 트랜잭션이고 DB에도 막는 제약이 없다",
+     "evidence": [
+      "C54"
+     ],
+     "locations": [
+      "app/loans.py:31-46",
+      "app/db.py:30"
+     ],
+     "broken_promise": "회원이 책을 빌리고 돌려준다(README.md:20)",
+     "user_harm": "빌렸다고 안내받은 회원이 책을 받지 못한다"
+    },
+    {
+     "problem_id": "review-delete-book-any-member",
+     "verdict": "reproduced",
+     "reason": "새로 만든 일반 회원으로 책을 지웠다",
+     "evidence": [
+      "C51"
+     ],
+     "locations": [
+      "app/books.py:57"
+     ],
+     "broken_promise": "책은 관리자만 지울 수 있다(README.md:25)",
+     "user_harm": "누구나 책과 대여 기록을 없앤다"
+    },
+    {
+     "problem_id": "review-import-books-partial-save",
+     "verdict": "unconfirmed",
+     "reason": "트랜잭션을 여는 곳이 두 군데라 코드로 정하지 못했고, 시간이 모자라 실행해 보지 못했다"
+    },
+    {
+     "problem_id": "static-book-sort-query-injection",
+     "verdict": "wrong",
+     "reason": "이어 붙이기 전에 허용한 열 이름인지 확인하고 아니면 400으로 끝낸다",
+     "evidence": [
+      "C52"
+     ],
+     "locations": [
+      "app/books.py:27-31"
+     ]
+    },
+    {
+     "problem_id": "doc-overdue-mail-missing",
+     "verdict": "confirmed_by_code",
+     "reason": "메일을 보내는 코드와 패키지가 모두 없다",
+     "locations": [
+      "README.md:23",
+      "pyproject.toml:10-18"
+     ],
+     "broken_promise": "반납일이 지나면 회원에게 메일을 보낸다(README.md:23)",
+     "user_harm": "회원이 연체를 알지 못한다"
+    },
+    {
+     "problem_id": "doc-import-encoding-cp949",
+     "verdict": "reproduced",
+     "reason": "CP949 파일을 새로 만들어 넣으니 UnicodeDecodeError로 끝났다",
+     "evidence": [
+      "C53"
+     ],
+     "broken_promise": "UTF-8과 CP949 CSV를 읽는다(README.md:31)",
+     "user_harm": "엑셀로 저장한 파일을 넣지 못한다"
+    },
+    {
+     "problem_id": "app-list-books-narrow-title-hidden",
+     "verdict": "reproduced",
+     "reason": "너비 390과 360에서 다시 열어 보니 모두 제목이 단추에 가렸다",
+     "evidence": [
+      "C55"
+     ],
+     "broken_promise": "",
+     "user_harm": "휴대전화로는 책을 골라 빌릴 수 없다",
+     "severity": "high"
+    },
+    {
+     "problem_id": "review-list-books-page-over-end",
+     "verdict": "confirmed_by_code",
+     "reason": "쪽 번호의 위쪽 한계를 보는 곳이 없다",
+     "locations": [
+      "app/books.py:18"
+     ],
+     "broken_promise": "",
+     "user_harm": ""
+    }
+   ]
+  },
+  "summary": {
+   "status": "done",
+   "texts": [
+    {
+     "item": "overview",
+     "text": "책방의 책과 대여를 관리하는 웹 앱이다. 설치와 실행은 문서대로 된다. 늦은 반납과 책 지우기에 먼저 고칠 문제가 있다."
+    },
+    {
+     "item": "error",
+     "text": "늦은 반납이 저장되지 않는다. 대여 한도는 한 권 넘게 받는다. 두 회원이 동시에 같은 책을 빌릴 수 있다. 휴대전화 너비에서는 책 제목이 보이지 않는다."
+    },
+    {
+     "item": "vulnerability",
+     "text": "일반 회원이 책을 지울 수 있다. 정렬 기준으로 SQL을 바꾸는 문제는 다시 따져 틀림으로 정했다."
+    },
+    {
+     "item": "implementation",
+     "text": "로그인, 책 목록, 기한 안의 반납, 관리자의 지우기, UTF-8 CSV 넣기는 써 보니 되었다. 늦은 반납, 대여 한도, 지우기 권한, CP949 CSV는 되지 않았다."
+    },
+    {
+     "item": "doc_gap",
+     "text": "연체 메일이 없고 CP949 CSV를 읽지 못한다. 대여 한도와 지우기 권한도 문서와 다르며 에러와 취약점에 적었다."
+    },
+    {
+     "item": "improvement",
+     "text": "CSV 넣기에 테스트가 없다. 책 목록은 동시 요청이 늘면 느려지고, 없는 쪽 번호에도 빈 목록으로 답한다."
+    },
+    {
+     "item": "not_done",
+     "text": "구조 분석은 시간 한도에 걸려 남은 것이 없다. CSV 넣기와, 일반 회원이 책을 지우는 경우의 테스트는 쓰지 못했다. 빈 CSV 파일은 넣어 보지 못했다. 시간 한도를 늘려 다시 분석하면 볼 수 있다."
+    }
+   ],
+   "priorities": [
+    {
+     "order": 1,
+     "problem_id": "review-delete-book-any-member",
+     "reason": "회원이면 누구나 기록을 없앨 수 있고 되돌릴 방법이 없다"
+    },
+    {
+     "order": 2,
+     "problem_id": "static-return-loan-undefined-name",
+     "reason": "늦은 반납은 자주 있고 언제나 실패한다"
+    },
+    {
+     "order": 3,
+     "problem_id": "review-create-loan-double-lend",
+     "reason": "드물지만 회원이 빌렸다고 믿은 책을 받지 못한다"
+    },
+    {
+     "order": 4,
+     "problem_id": "test-create-loan-limit",
+     "reason": "비교 하나만 고치면 문서와 맞는다"
+    }
+   ]
+  }
+ }
+}

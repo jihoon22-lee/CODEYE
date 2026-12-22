@@ -309,15 +309,20 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 	v.OverviewDetail = append(v.OverviewDetail, detail, secPart{Heading: fullOverview[1].Heading, Table: &table})
 	v.OverviewDetail = append(v.OverviewDetail, fullOverview[2:]...)
 	scope := secPart{Heading: l.Label("coverage"), Paras: slices.Concat(v.Notes, v.Limitations)}
-	scope.List = []secItem{
-		{Label: l.Label("coverage.scope"), Text: lab(l, "scope", r.Coverage.ScopeMode)},
-		{Label: l.Label("tests.test"), Text: lab(l, "tests.summary", r.Coverage.TestStatus)},
-		{Label: l.Label("ai_review"), Text: lab(l, "review_status", r.Coverage.AIReview.Status)},
+	scope.List = []secItem{{Label: l.Label("coverage.scope"), Text: lab(l, "scope", r.Coverage.ScopeMode)}}
+	if r.Analysis == nil || v.ReadsTests() {
+		scope.List = append(scope.List, secItem{Label: l.Label("tests.test"), Text: lab(l, "tests.summary", r.Coverage.TestStatus)})
 	}
-	if reason := r.Coverage.AIReview.Reason; reason != nil {
-		scope.List[len(scope.List)-1].Text += " · " + reasonText(l, *reason)
+	if r.Analysis == nil {
+		scope.List = append(scope.List, secItem{Label: l.Label("ai_review"), Text: lab(l, "review_status", r.Coverage.AIReview.Status)})
+		if reason := r.Coverage.AIReview.Reason; reason != nil {
+			scope.List[len(scope.List)-1].Text += " · " + reasonText(l, *reason)
+		}
 	}
 	scopeRows := []countRow{{"inventory_files", l.Label("count.inventory_files"), strconv.Itoa(r.Coverage.InventoryFiles)}, {"tool_processed_files", l.Label("count.processed_files"), v.Processed}, {"llm_exposed_files", l.Label("count.exposed_files"), optInt(r.Coverage.LLMExposedFiles, l.Label("unknown"))}}
+	if r.Analysis != nil {
+		scopeRows = scopeRows[:2]
+	}
 	for _, row := range scopeRows {
 		scope.List = append(scope.List, secItem{Label: row.Label, Text: row.Value})
 	}
@@ -353,6 +358,7 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 		}
 		v.Sections = append(v.Sections, b)
 	}
+	v.Sections = append(v.analysisSections(), v.Sections...)
 	v.Appendix = v.summaryAppendix()
 	for i := range v.Sections {
 		for j := range v.Sections[i].Parts {
@@ -379,7 +385,7 @@ func reviewScopeLine(l Locale, c *CodeReviewSection) string {
 // stored sections only.
 func summarySentences(r Report, l Locale, obs map[string]Observation) []string {
 	var out []string
-	if c := r.CodeReview; c != nil {
+	if c := r.CodeReview; c != nil && r.Analysis == nil {
 		var by = map[string]int{}
 		for _, id := range c.FindingIDs {
 			for _, f := range r.Findings {
@@ -485,13 +491,19 @@ func summarySentences(r Report, l Locale, obs map[string]Observation) []string {
 func (v secView) summaryCodeReview(b secBlock, findings map[string]Finding) secBlock {
 	l := v.L
 	c := v.R.CodeReview
-	parts := []secPart{b.Parts[0]}
 	var ordered []Finding
 	for _, id := range c.FindingIDs {
 		if finding, ok := findings[id]; ok {
 			ordered = append(ordered, finding)
 		}
 	}
+	if v.R.Analysis != nil {
+		if len(ordered) > 0 {
+			b.Parts = v.reviewFindingParts(ordered)
+		}
+		return b
+	}
+	parts := []secPart{b.Parts[0]}
 	if !graded(v.R) || AIReviewRan(v.R) {
 		// An AI review that did not run has no findings to list: its line
 		// says so.
@@ -579,6 +591,7 @@ func (v secView) findingCard(f Finding) secCard {
 			add(&c.Context, "finding.recheck_questions", q, nil)
 		}
 	}
+	c.Context = append(c.Context, problemNotes(l, v.R, f)...)
 	if x := f.LeadRefinement; x != nil {
 		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
 	}

@@ -298,6 +298,9 @@ func (v secView) strengthReading(code *CodeReviewSection) *sectionReading {
 
 func (v secView) codeReviewReadingOrder(parts []secPart) []secPart {
 	l := v.L
+	if v.R.Analysis != nil {
+		return v.problemReadingOrder(parts)
+	}
 	if graded(v.R) && !AIReviewRan(v.R) {
 		// An AI review that did not run: its first visible line says so; the
 		// run's record (ledger, roles) stays folded below.
@@ -416,6 +419,7 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 	}
 	for i := range groups {
 		groups[i].States = findingStates(l, v.R, groups[i].Findings)
+		groups[i].Notes = problemNotesOf(l, v.R, groups[i].Findings)
 	}
 	if p := &groups[0]; len(p.Findings)+len(p.Cards) == 0 {
 		p.Paras = []string{l.Label("review.reading_none")}
@@ -801,6 +805,9 @@ func (v secView) gradedOverview(a AreaCounts, add func(section, label, value str
 		if area == AreaSecrets && (v.R.Secrets == nil || len(v.R.Secrets.TaskKeys) == 0) {
 			continue // no secrets task: no scan result to show
 		}
+		if area == AreaCodeReview && v.R.Analysis != nil {
+			continue // the analysis counts the problems by item
+		}
 		if area == AreaCodeReview && !AIReviewRan(v.R) {
 			row := add(section, "area."+area, aiNotRunText(v.L, v.R))
 			row.Count, row.Status, row.Tone = "—", "", "neutral"
@@ -938,9 +945,12 @@ func mdReadingOverview(p func(...string), v secView) {
 		}
 		p()
 	}
-	if v.R.Inputs.Profile == "with-tests" {
+	if v.ReadsTests() {
 		mdReadingAnchor(p, "test-results")
 		mdPart(p, v.TestRunPart(), l)
+	}
+	if v.R.Analysis != nil {
+		return
 	}
 	p("<details><summary>", mdText(l.Label("reading.context_details")), "</summary>")
 	p()

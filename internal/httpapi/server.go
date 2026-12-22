@@ -174,6 +174,7 @@ type Store interface {
 	RebindFindingIssue(ctx context.Context, actor, project, id string, in postgres.IssueClaimRequest) (postgres.FindingIssue, error)
 	ReleaseFindingIssue(ctx context.Context, id string, drop bool, settle time.Duration) error
 	ListReports(ctx context.Context, actor, runID string) ([]postgres.ReportSummary, error)
+	StageFile(ctx context.Context, actor, runID, id string) (a postgres.ArtifactRecord, removed bool, err error)
 	reportsvc.Store
 	// Pull-request comments.
 	prcomment.Store

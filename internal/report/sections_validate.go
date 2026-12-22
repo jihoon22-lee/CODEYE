@@ -247,7 +247,7 @@ func validateSections(r Report, x *rules) error {
 		return invalidf("findings outside the static analysis and code review sections")
 	}
 	if x.built() {
-		a, b := x.summary(findingsOf(r, StaticFindingIDs(r)), nil), x.summary(findingsOf(r, r.CodeReview.FindingIDs), nil)
+		a, b := x.summary(findingsOf(r, StaticFindingIDs(r)), r.Observations), x.summary(findingsOf(r, r.CodeReview.FindingIDs), r.Observations)
 		s := r.Summary
 		if a.TotalFindings+b.TotalFindings != s.TotalFindings || a.ActionableFindings+b.ActionableFindings != s.ActionableFindings || a.PendingCandidates+b.PendingCandidates != s.PendingCandidates ||
 			a.RefutedFindings+b.RefutedFindings != s.RefutedFindings || a.HiddenFindings+b.HiddenFindings != s.HiddenFindings {

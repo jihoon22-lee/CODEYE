@@ -254,6 +254,9 @@ type Contribution struct {
 	// SessionLog is the tool log of a direct review session or recheck
 	// (SessionLogDecoder); only composeDirect reads it.
 	SessionLog *SessionLogRef
+	// Stage is the record of an analysis stage (StageRecordDecoder); only
+	// composeStages reads it.
+	Stage *stageRecord
 }
 
 // AnalyzerIdentity is the decoded envelope identity of one analyzer task.
@@ -313,10 +316,10 @@ func NewRegistry(ds ...ArtifactDecoder) (*Registry, error) {
 }
 
 // DefaultRegistry handles tool observations (go vet v0.1 and the generic
-// analyzer envelope, docs/ANALYZERS.md), snapshot-bound review records and
-// discovery documents.
+// analyzer envelope, docs/ANALYZERS.md), snapshot-bound review records,
+// discovery documents and the records of the analysis stages.
 func DefaultRegistry() *Registry {
-	r, err := NewRegistry(GoVetDecoder{}, AnalyzerDecoder{}, ReviewDecoder{}, SliceReviewDecoder{}, ContractReviewDecoder{}, WorkflowReviewDecoder{}, WorkflowReadingDecoder{}, CitedReviewDecoder{}, TriageReviewDecoder{}, LeadsReviewDecoder{}, SessionReviewDecoder{}, SessionLogDecoder{}, ScopeDecoder{}, PriorityScopeDecoder{}, PlannedScopeDecoder{}, EnvironmentDecoder{}, DependenciesDecoder{})
+	r, err := NewRegistry(GoVetDecoder{}, AnalyzerDecoder{}, ReviewDecoder{}, SliceReviewDecoder{}, ContractReviewDecoder{}, WorkflowReviewDecoder{}, WorkflowReadingDecoder{}, CitedReviewDecoder{}, TriageReviewDecoder{}, LeadsReviewDecoder{}, SessionReviewDecoder{}, SessionLogDecoder{}, ScopeDecoder{}, PriorityScopeDecoder{}, PlannedScopeDecoder{}, EnvironmentDecoder{}, DependenciesDecoder{}, StageRecordDecoder{})
 	if err != nil {
 		panic(err)
 	}

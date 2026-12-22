@@ -743,7 +743,7 @@ AI 코드 검토 2번 중 2번 결과를 받음
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000704` rev `1` |
-| digest | `785b4f0fe000` |
+| digest | `057de69ebaae` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000701` |
@@ -753,4 +753,4 @@ AI 코드 검토 2번 중 2번 결과를 받음
 | created\_at | `2026-11-18T01:02:03Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `785b4f0fe0001d4dd3574faea70b16c0e0c6eca5698c35e91295c115ed0f8a72`
+digest sha256: `057de69ebaaedd22497767f857c383024f5ab3172454005521688a8e4e7e89a9`

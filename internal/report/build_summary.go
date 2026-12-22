@@ -142,7 +142,9 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 	staticRecheck := builderAtLeast(version, StaticRecheckSince)
 	unrecheckedListed := builderAtLeast(version, UnrecheckedListedSince)
 	s := Summary{TotalFindings: len(findings), RawObservations: len(obs), Priorities: []string{}}
+	settled := map[string]bool{}
 	for _, o := range obs {
+		settled[o.ID] = judgementSettles(o)
 		if o.EvidenceState != EvidenceVerified {
 			s.UnresolvedObservations++
 		}
@@ -158,6 +160,11 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 	for _, f := range findings {
 		if hiddenDisposition[f.Disposition] {
 			s.HiddenFindings++
+		}
+		if improvement(f) {
+			// An improvement is neither to fix nor to confirm: the analysis
+			// lists it in its own result item.
+			continue
 		}
 		// A static analysis row with an answered recheck counts as a
 		// candidate with that recheck does (StaticRecheckSince): supported
@@ -185,12 +192,17 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 				// is about diagnostics outside shipped code.
 				continue
 			}
+			if len(f.ObservationIDs) > 0 && !slices.ContainsFunc(f.ObservationIDs, func(id string) bool { return !settled[id] }) {
+				// The static analysis stage read it: it is no problem, or a
+				// problem of the analysis stands for it.
+				continue
+			}
 			s.PendingCandidates++
 			// A reference result (builder ResultGradeSince) is not one to
 			// check first, nor a direct review finding the recheck did not
 			// answer (UnrecheckedListedSince): it stays on the default list
 			// as "다시 확인 못 함", never as an item to check first.
-			if unrecheckedListed && UnrecheckedListed(f) {
+			if unrecheckedListed && UnrecheckedListed(f) || f.Problem != nil {
 				continue
 			}
 			if !hiddenDisposition[f.Disposition] && f.Reference == "" {

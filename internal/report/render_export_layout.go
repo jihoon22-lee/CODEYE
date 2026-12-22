@@ -77,6 +77,21 @@ func (v secView) KeyFacts() exportKeyFacts {
 		GapsLabel:     l.Label("section.gaps"),
 		Gaps:          len(r.Gaps),
 	}
+	if a := r.Analysis; a != nil {
+		x := a.Results
+		for _, item := range []string{ItemError, ItemVulnerability, "broken", ItemDocGap, ItemImprovement} {
+			n := x.Implementation.Broken
+			if p := x.Of(item); p != nil {
+				n = p.Count
+			}
+			k.Areas = append(k.Areas, exportSeverityCount{Code: item, Label: lab(l, "analysis.item", item), Count: n})
+		}
+		k.GapsLabel, k.Gaps = l.Label("analysis.item.not_done"), x.NotDone.Count
+		if r.Summary.Areas != nil {
+			k.Reference = storedReference(l, *r.Summary.Areas)
+		}
+		return k
+	}
 	if a := r.Summary.Areas; a != nil {
 		for _, area := range Areas {
 			k.Areas = append(k.Areas, exportSeverityCount{Code: area, Label: lab(l, "area", area), Count: a.Of(area), Absent: area == AreaCodeReview && !AIReviewRan(r)})
@@ -199,6 +214,12 @@ func (v secView) FindingIndex() exportFindingIndex {
 	slices.SortStableFunc(findings, func(a, b Finding) int { return sevRank(b.Severity) - sevRank(a.Severity) })
 	anchors := v.anchorSet()
 	ai := aiFindings(r)
+	judged := map[string]ObservationJudgement{}
+	for _, o := range r.Observations {
+		if o.Judgement != nil {
+			judged[o.ID] = *o.Judgement
+		}
+	}
 	row := func(f Finding) exportFindingRow {
 		row := exportFindingRow{
 			Severity:      f.Severity,
@@ -219,7 +240,14 @@ func (v secView) FindingIndex() exportFindingIndex {
 			row.Validation = ""
 			if ai[f.ID] {
 				row.AI = l.Label("keyfacts.producer_model")
+				if f.Problem != nil {
+					row.AI = stageTitle(r, f.Problem.Stage)
+				}
 				row.Validation = findingState(l, f)
+			} else if len(f.ObservationIDs) > 0 {
+				if j, ok := judged[f.ObservationIDs[0]]; ok {
+					row.Validation = judgementText(l, j)
+				}
 			}
 			if hiddenDisposition[f.Disposition] {
 				row.Validation = lab(l, "disposition", f.Disposition)

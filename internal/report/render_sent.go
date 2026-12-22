@@ -64,6 +64,17 @@ func shownSectionCounts(r Report, key string, counts map[string]int) map[string]
 	if _, ok := out["calls"]; ok && key == SectionCodeReview {
 		out["calls"] = sentReviewCalls(r)
 	}
+	if r.Analysis != nil {
+		// What a model role of the earlier reviews counts; the analysis
+		// says what the stages read and found.
+		for _, k := range map[string][]string{
+			SectionEnvironment: {"notes"},
+			SectionDocuments:   {"read", "not_read", "contracts", "conflicts", "questions", "instruction_notes"},
+			SectionCodeReview:  {"calls"},
+		}[key] {
+			delete(out, k)
+		}
+	}
 	return out
 }
 
