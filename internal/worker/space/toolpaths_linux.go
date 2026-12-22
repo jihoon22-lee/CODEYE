@@ -86,12 +86,16 @@ type sight struct {
 	shared []string
 }
 
+// accountDirs are the names of the directories in a home that many programs
+// write to. None is shown whole, in whichever home it lies.
+var accountDirs = []string{".local", ".config", ".cache", ".cargo", ".rustup", ".ssh", ".gnupg"}
+
 func newSight(home string, hidden []string) sight {
 	s := sight{}
 	if home != "" {
 		s.home = resolved(home)
 		// Each on its own: any of them may be a link to another disk.
-		for _, d := range []string{"", ".local", ".local/share", ".local/state", ".local/lib", ".local/opt", ".local/bin", ".config", ".cache", ".cargo", ".rustup", ".ssh", ".gnupg", "go"} {
+		for _, d := range append([]string{"", ".local/share", ".local/state", ".local/lib", ".local/opt", ".local/bin", "go"}, accountDirs...) {
 			s.shared = append(s.shared, resolved(filepath.Join(home, d)))
 		}
 	}
@@ -113,7 +117,7 @@ func (s sight) allows(p string) bool {
 	if s.holdsHidden(p) || slices.ContainsFunc(s.hidden, func(h string) bool { return below(p, h) }) {
 		return false
 	}
-	if filepath.Base(p) == privateDir && isDir(p) {
+	if b := filepath.Base(p); (b == privateDir || slices.Contains(accountDirs, b)) && isDir(p) {
 		return false
 	}
 	return !isDir(p) || !slices.ContainsFunc(s.shared, func(d string) bool { return below(d, p) }) && !sharedDir(p, s.home)

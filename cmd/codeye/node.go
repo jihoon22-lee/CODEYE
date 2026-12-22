@@ -156,6 +156,8 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		managerFlags[name] = fs.String(name, "", "")
 	}
 	pipIndex := fs.String("pip-index-url", "", "")
+	// The Chromium of the isolated space (docs/OPERATIONS.md#앱-화면-시험의-브라우저).
+	browserExe := fs.String("browser", "", "")
 	mavenRepository := fs.String("maven-repository-url", "", "")
 	var testSettings workerproto.TestSettings
 	fs.StringVar(&testSettings.GoRun, "test-go-run", "", "")
@@ -336,6 +338,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	cfg.GoSumDB, cfg.GoPrivate, cfg.GoNoProxy, cfg.GoNoSumDB = *goSumDB, *goPrivate, *goNoProxy, *goNoSumDB
 	cfg.DependencyTimeout, cfg.DependencyTotalTimeout, cfg.DependencyMaxBytes = *depTimeout, *depTotal, *depMax
 	cfg.NpmRegistry = *npmRegistry
+	cfg.BrowserExecutable = *browserExe
 	cfg.PackageManagers, cfg.PipIndexURL = map[string]string{}, *pipIndex
 	cfg.MavenRepositoryURL = *mavenRepository
 	cfg.Offline, cfg.CABundle = *offline, *caBundle

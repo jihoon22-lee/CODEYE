@@ -1,7 +1,7 @@
 // Package sourceview decides which files of a snapshot a model may read and
 // reads them: the gates every source text passes on its way to a model, the
 // files the secrets analysis keeps from it, and the values that analysis
-// found (docs/SECURITY.md#모델에-전달하기-전).
+// found (docs/REVIEW.md#모델-직접-읽기).
 package sourceview
 
 import (

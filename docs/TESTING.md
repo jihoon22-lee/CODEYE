@@ -187,7 +187,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 
 ## 분석 단계
 
-모든 분석이 거치는 [열세 단계](REQUIREMENTS.md#분석-단계)의 시험이다. 이 절의 시험은 모두 **설계(미구현)**이고, [만드는 작업](ROADMAP.md#분석-단계로-다시-세우기)이 실제 시험의 이름을 적는다.
+모든 분석이 거치는 [열세 단계](REQUIREMENTS.md#분석-단계)의 시험이다. 구현한 작업이 실제 시험의 이름을 [표 아래](#격리-공간과-명령-도구의-시험)에 적는다. 이름이 없는 시험은 **설계(미구현)**이고 [만드는 순서](ROADMAP.md#분석-단계로-다시-세우기)에 있다.
 
 | TC | 조건 | 기대 결과 | 요구 |
 |---|---|---|---|
@@ -208,6 +208,34 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1671 | 모델의 명령이 앱을 빌드하고, 작업 사본의 제품 코드를 고치고, 새 테스트 파일을 만든 뒤 단계가 끝남 | 제품 코드는 스냅샷의 내용으로 돌아가고 바뀐 파일이 기록된다. 새 테스트 파일은 남고, 다음 단계의 앱은 고치지 않은 코드의 빌드로 뜬다. 마지막 단계 뒤에는 사본 전체가 되돌아간다. 고친 줄을 근거로 댄 문제는 스냅샷과 맞지 않아 근거로 받지 않는다 | REQ-011,057; [A201](DECISIONS.md) |
 | TC-1672 | 브라우저가 있는 노드와 없는 노드에서 화면이 있는 앱을 분석. 부하를 거는 동안 앱 일부 요청이 실패. PostgreSQL이 필요한 앱과 노드에 없는 서비스가 필요한 앱 | 브라우저가 있으면 확인한 화면마다 저장한 그림이 있다. 없으면 요청과 응답의 결과는 나오고 화면을 보는 부분은 설치 방법을 적은 못 함이다. 부하 결과의 요청 수, 실패 수, 응답 시간은 부하 도구의 JSON과 같다. PostgreSQL이 필요한 앱은 배포팩의 프로그램으로 뜨고, 마지막 앱은 빠진 서비스의 이름과 설치 방법을 적은 못 함이다 | REQ-055,057; [A206](DECISIONS.md) |
 | TC-1673 | 같은 프로젝트를 두 번 분석. 두 번 모두 나온 코드 문제와 QA 문제, 한 번만 나온 문제. 사람이 판정을 남긴 문제. 이 양식 전에 만든 보고서와 비교 | 두 번 나온 문제는 이어진 문제로, 한 번 나온 것은 새 문제나 없어진 문제로 보인다. 판정은 이어진 문제에 남는다. 두 분석의 단계 상태가 나란히 보인다. 이전 양식과의 비교는 도구 결과만 견주고 그렇게 적는다 | REQ-012,060; [A207](DECISIONS.md) |
+| TC-1674 | 단계가 끝날 때, 스냅샷에 있던 파일을 고치고 지우고 폴더와 바꾸고, 새 파일과 빌드 폴더를 남긴 작업 사본 | 스냅샷의 파일만 원래 내용으로 돌아오고 바뀐 파일의 이름이 나온다. 새 파일과 빌드 폴더는 남는다 | REQ-011,057; [A201](DECISIONS.md) |
+| TC-1675 | 비밀정보 검사가 찾은 값과 인증값 모양이 출력에 있음. 값이 두 번의 읽기, 잘린 자리, 색 제어 문자에 걸침. 개인키가 나뉘어 나옴 | 모델이 받는 글, 남긴 파일, 명령 기록 어디에도 값이나 값의 조각이 없다. 가린 줄 앞뒤의 글은 남는다 | REQ-057, NFR-006; [A201](DECISIONS.md) |
+| TC-1676 | 한 단계에서 파일과 홈에 설치한 패키지를 남기고 다음 단계를 연다 | 다음 단계에서 작업 사본과 홈이 그대로이고 명령 번호가 이어진다. `/tmp`와 앞 단계의 프로세스는 없다 | REQ-057; [A201](DECISIONS.md) |
+| TC-1677 | 읽기 도구로 일반 파일, 비밀값이 있는 파일, 생성·압축 파일, 스냅샷 밖의 경로, 긴 파일, 여러 폴더의 검색을 요청 | 일반 파일은 스냅샷의 줄 번호와 함께 나온다. 비밀값이 있는 파일은 내용 없이 이유로 거절되고, 목록은 읽을 수 없는 파일을 이유별 수로 알린다. 비밀정보 검사가 본 줄에서 가릴 값을 꺼낸다 | REQ-011,057, NFR-006; [A201](DECISIONS.md) |
+| TC-1678 | 브라우저로 화면을 열고, 글·날짜·목록·파일을 넣고, 저장 단추를 두 번 누르고, 좁은 창으로 바꾸고, 화면을 저장. 콘솔 오류, 실패한 요청, 대화상자, 새 창, 멈춘 화면, 죽은 브라우저. 노드의 브라우저가 snap이거나 Playwright 캐시에만 있음 | 동작마다 번호와 화면의 글, 누를 수 있는 것의 목록이 나온다. 오류는 그 동작에 한 번 나온다. 저장한 그림이 파일로 남고 모델에게도 간다. 멈춘 화면은 멈췄다고 적고, 죽은 브라우저는 다시 뜬다. 공간 밖의 주소는 열지 않는다. 공간에서 돌 수 없는 브라우저는 고르지 않는다 | REQ-055,057; [A206](DECISIONS.md) |
+| TC-1679 | 앱과 DB를 띄우고 부하를 건다. 준비되기 전에 끝난 앱, 요청 일부가 5xx이거나 답이 없는 앱, 공간 밖의 주소 | 준비 주소가 답하면 준비됨이고, 먼저 끝난 앱은 종료 코드와 출력이 나온다. DB는 비어 있고 단계 뒤에 남지 않는다. 부하의 요청 수, 실패 수, 상태별 수가 앱이 받은 것과 같고 시간은 답을 받은 요청의 것이다. 밖의 주소는 거절한다 | REQ-055,057; [A206](DECISIONS.md) |
+| TC-1680 | `write_file`로 새 파일, 이 분석이 만든 파일, 프로젝트의 원래 파일, 링크를 지나는 경로, `.git`, 사본 밖, 1 MiB를 넘는 내용을 쓴다 | 앞의 둘만 쓴다. 나머지는 이유 코드로 거절하고 파일이 바뀌지 않는다 | REQ-011,057; [A201](DECISIONS.md) |
+| TC-1681 | 도구의 설치 폴더가 서비스의 상태 폴더를 품음, 홈의 공용 폴더 바로 아래의 도구, 링크로 숨긴 경로, `/etc` 아래의 키 폴더와 비밀번호가 든 설정 | 그런 폴더는 보이지 않고 도구는 실행 파일만 보인다. `/etc`에서는 공개 인증서와 공용 설정만 보인다 | REQ-015,057; [A201](DECISIONS.md) |
+
+### 격리 공간과 명령 도구의 시험
+
+실제 공간을 여는 시험이다. user namespace를 막은 머신에서는 이유와 함께 건너뛴다. 코드는 [`internal/worker/space`](../internal/worker/space)와 [`internal/worker/stagetools`](../internal/worker/stagetools)에 있다.
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `TestCommandsSeeOnlyWhatTheSpaceShows`, `TestAHiddenPathOfTheSystemIsCovered`, `TestCommandsHoldNoPrivilege`, `TestCommandsReachOnlyTheInnerLoopback`, `TestPlanShowsNothingElseOfTheNode`, `TestTheExecutableOpensASpaceWithItself` | TC-1660 | 없음 |
+| `TestPackagesComeThroughTheGateway`, `TestGateway*`, `TestPublicAddressesOnly` | TC-1661 | 어느 단계에 통로를 줄지는 단계 실행이 정한다 |
+| `TestTheEndOfASpaceEndsEverythingInIt` | TC-1662 | 단계 상태로 남는 것 |
+| `TestCommandRecords`, `TestACommandGoesOnUnderItsNumber`, `TestCommandsGetTheirOwnEnvironment`, `TestOutput*`, `TestOneSessionReadsAndRuns` | TC-1663 | 없음 |
+| `TestProbeSaysWhatIsMissing` | TC-1664 | 허가를 확인하고 단계를 못 함으로 남기는 것 |
+| `TestRestoreListedKeepsNewFiles`(TC-1674) | TC-1671 | 단계 사이에 부르고 다시 빌드하는 것 |
+| `TestOutputMasks*`, `TestOutputCut*`, `TestMaskKeepsTheNameAndDropsTheValue` | TC-1675 | 없음 |
+| `TestStagesShareTheCopyTheHomeAndTheCount` | TC-1676 | 없음 |
+| `TestViewServesOnlyWhatPassesTheGates`, `TestScreenWithholdsReportsAndWhatWasNotRead`, `TestSecretValuesAreWhatTheReportedLinesHold`, `TestReadFileServesLines`, `TestListFilesNamesOrCountsThem`, `TestSearchFindsLines` | TC-1677 | 없음 |
+| `TestBrowserUsesAnApp`, `TestBrowserIsFoundInPathAndCaches`, `TestPicturesKeepTheirNames`, `TestCDPPairsAnswersWithCalls` | TC-1678 | 없음 |
+| `TestStartAppWaitsForTheAppsAnswer`, `TestStartDatabaseGivesAnEmptyPostgres`, `TestLoad*` | TC-1679 | 없음 |
+| `TestWriteFileMakesNewFilesOnly` | TC-1680 | 없음 |
+| `TestADirectoryThatHoldsAHiddenPathIsNotShown`, `TestToolsShowOnlyTheirInstallation`, `TestSightFollowsLinks`, `TestTheAccountsHomeIsNotTheWorkers`, `TestEtcShowsCertificatesAndNoKeys` | TC-1681 | 없음 |
 
 ## 분석기
 
@@ -1565,7 +1593,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
 | REQ-055,056 | REQUIREMENTS, ROADMAP | TC-1657~1659,1672 |
-| REQ-057 | REQUIREMENTS, ROADMAP | TC-1660~1664,1671,1672 |
+| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, ROADMAP | TC-1665,1666 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
 | REQ-060 | REQUIREMENTS, ROADMAP | TC-1668,1673 |
@@ -1611,6 +1639,7 @@ go test ./...
 | `CODEYE_TEST_JAVA_EXTERNAL_JAR` | 실제 Commons Lang 3.17.0 JAR로 Maven·Gradle 정적 클래스패스 연동 시험(TC-277) |
 | `CODEYE_TEST_JAVA_CLASSPATH_CATALOG`, `CODEYE_TEST_COMMONS_TEXT`, `CODEYE_TEST_COMMONS_CSV` | 운영 노드 분석 경로의 공개 프로젝트 시험(TC-277). 카탈로그와 선택한 Apache Commons 1.13.0 체크아웃의 절대 경로를 지정한다. 카탈로그의 로컬 미러에 두 프로젝트가 선언한 컴파일 의존성을 준비한다. |
 | `CODEYE_TEST_LIZARD`, `CODEYE_TEST_JSCPD`, `CODEYE_TEST_GITLEAKS` | 구조·중복·비밀값 팩 |
+| `CODEYE_TEST_POSTGRES_DIR` | 격리 공간의 DB 시험(TC-1679)이 쓸 배포팩의 `postgres` 폴더 |
 | `CODEYE_TEST_PG_BIN` | 백업·복원 시험의 `pg_dump` 위치(없으면 PATH) |
 | `CODEYE_TEST_DEPS_NETWORK=1` | 공개 Go proxy와 PyPI에서 실제로 받는 의존성 시험(TC-199, TC-218). 네트워크가 필요하다 |
 | `CODEYE_TEST_PYTHON` | 받은 트리를 읽는 실제 mypy 시험의 interpreter(TC-215) |

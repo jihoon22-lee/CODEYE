@@ -153,8 +153,7 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 	if stage.Packages {
 		s.gate = newGateway(a.cfg.Registries)
 	}
-	home, _ := os.UserHomeDir()
-	s.find = newBrowserFinder(a.cfg.Browser, os.Getenv("PATH"), home, a.sight())
+	s.find = newBrowserFinder(a.cfg.Browser, os.Getenv("PATH"), a.accountHome(), a.sight())
 	plan, err := a.plan(dir, s.find, s.gate != nil)
 	if err != nil {
 		return nil, err

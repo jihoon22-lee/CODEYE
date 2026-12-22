@@ -196,11 +196,17 @@ type Hello struct {
 	AnalyzerTools map[string]string `json:"analyzer_tools,omitempty"`
 	// TestPackageManagers carries the operator's npm and Python paths even
 	// when dependency fetching is off.
-	TestPackageManagers  map[string]string `json:"test_package_managers,omitempty"`
-	Tests                *TestSettings     `json:"tests,omitempty"`
-	ToolPath             string            `json:"tool_path"`
-	JavaClasspathCatalog string            `json:"java_classpath_catalog,omitempty"`
-	LeaseMarginSeconds   int               `json:"lease_margin_seconds"`
+	TestPackageManagers map[string]string `json:"test_package_managers,omitempty"`
+	Tests               *TestSettings     `json:"tests,omitempty"`
+	// BrowserExecutable is the operator's Chromium for the isolated space
+	// ("" = look for one). AccountHome is the service account's home, which
+	// the space keeps out of sight: the worker's own HOME is a scratch
+	// directory.
+	BrowserExecutable    string `json:"browser_executable,omitempty"`
+	AccountHome          string `json:"account_home,omitempty"`
+	ToolPath             string `json:"tool_path"`
+	JavaClasspathCatalog string `json:"java_classpath_catalog,omitempty"`
+	LeaseMarginSeconds   int    `json:"lease_margin_seconds"`
 
 	// AdvertiseWithoutBaseline: advertise the analysis capability even when no
 	// baseline analyzer is usable; its tasks end unsupported (the service).

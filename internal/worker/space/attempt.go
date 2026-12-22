@@ -34,6 +34,9 @@ type Config struct {
 	// snapshot: such a file is not written by WriteFile.
 	Original func(path string) bool
 
+	// Home is the service account's home on the node (empty: the account
+	// database's). A worker's own HOME is a scratch directory.
+	Home string
 	// Tools are the node's tools a command may need beyond the system's own:
 	// executables or tool directories (FindTools). Each is shown read-only,
 	// and below the service account's home only its install directory.
