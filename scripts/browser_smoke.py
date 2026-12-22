@@ -16,6 +16,10 @@ def run(base: Path, root: Path, env: dict):
     # answers: no sideways scrolling and every failure or limit marker in view (TC-1073).
     subprocess.run(["npm", "run", "test:e2e", "--", "screens.spec.ts"],
                    cwd=root / "web", env=env, check=True, timeout=120)
+    # The screens of a staged analysis, the same way: its report with problems, without and of the tools
+    # alone, its progress and its choice.
+    subprocess.run(["npm", "run", "test:e2e", "--", "staged.spec.ts"],
+                   cwd=root / "web", env=env, check=True, timeout=120)
     # The saved HTML report opened from disk (TC-1087, TC-1088): the Go test writes the four exports
     # of examples/report.json, the browser checks width, markers and printing. No service is needed.
     exports = base / "exports"

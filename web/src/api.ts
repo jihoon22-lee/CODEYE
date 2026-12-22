@@ -1,4 +1,4 @@
-import { parseAnalysisReport, reportURL } from './analysisReport';
+import { analysisFileURL, parseAnalysisReport, reportURL } from './analysisReport';
 import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
@@ -250,8 +250,10 @@ export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { 
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
 export const TEST_RUN_BODY = { ...RUN_BODY, profile: 'with-tests' } as const;
+// The thirteen stages of the analysis guide in order; not for a pull request.
+export const STAGED_RUN_BODY = { ...RUN_BODY, profile: 'stages' } as const;
 export type ManualRunBody = {
-  profile: 'deep-review' | 'with-tests';
+  profile: 'deep-review' | 'with-tests' | 'stages';
   source_policy: 'latest_at_acquire';
   scope: ({ kind: 'full' } | { kind: 'paths'; paths: string[] }) & { review_coverage?: 'extended' };
 };
@@ -361,9 +363,11 @@ export type Schedule = {
   // The schedule's own choice (null: the service default) and the value in effect.
   skip_unchanged?: boolean | null;
   skips_unchanged?: boolean;
+  // What each occurrence asks for (open string).
+  run?: { profile: string };
 };
 export type ScheduleList = { items: Schedule[]; can_manage: boolean };
-export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY };
+export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY | typeof STAGED_RUN_BODY };
 
 // The subset of EventSource the run stream uses; injectable for tests.
 export type EventSourceLike = {
@@ -399,7 +403,7 @@ export function createApi(options: ApiOptions = {}) {
   let onPasswordChangeRequired = options.onPasswordChangeRequired;
   const doFetch: typeof fetch = (...args) => (options.fetch ?? globalThis.fetch)(...args);
 
-  async function request<T>(q: Query, parse: (value: unknown) => T): Promise<T> {
+  async function requestText(q: Query): Promise<{ text: string; status: number }> {
     const headers: Record<string, string> = { Accept: 'application/json', ...q.headers };
     if (q.body !== undefined) headers['Content-Type'] = 'application/json';
     if (q.method !== 'GET' && csrf) headers['X-CODEYE-CSRF'] = csrf;
@@ -431,19 +435,24 @@ export function createApi(options: ApiOptions = {}) {
       if (response.status === 403 && error.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChangeRequired?.();
       throw error;
     }
+    return { text, status: response.status };
+  }
+
+  async function request<T>(q: Query, parse: (value: unknown) => T): Promise<T> {
+    const { text, status } = await requestText(q);
     let value: unknown = undefined;
     if (text !== '') {
       try {
         value = JSON.parse(text);
       } catch {
         // An HTML page (for example a dev server's fallback) is not an API answer.
-        throw new ApiError('invalid_response', response.status, 'invalid_response', false);
+        throw new ApiError('invalid_response', status, 'invalid_response', false);
       }
     }
     try {
       return parse(value);
     } catch {
-      throw new ApiError('invalid_response', response.status, 'invalid_response', false);
+      throw new ApiError('invalid_response', status, 'invalid_response', false);
     }
   }
 
@@ -575,6 +584,9 @@ export function createApi(options: ApiOptions = {}) {
     previewPullRequestComment: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: `${run(id)}/pull-request-comment`, signal }, parseCommentPreview),
     getRun: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: run(id), signal }, parseRun),
     getReport: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: reportURL(id, 'json', true), signal }, v => parseAnalysisReport(v, id)),
+    // The saved output of a staged run's command, as the text it is.
+    getAnalysisFile: async (id: string, artifactId: string, signal?: AbortSignal) =>
+      (await requestText({ method: 'GET', path: analysisFileURL(id, artifactId), headers: { Accept: 'text/plain, */*;q=0.1' }, signal })).text,
     cancelRun: (id: string) => json({ method: 'POST', path: `${run(id)}/cancel` }, parseAck),
     // null when this browser (or test) has no EventSource: callers poll instead.
     openRunEvents: eventSource === null ? null : (id: string, cursor: number) => eventSource(runEventsURL(id, cursor)),
@@ -1156,6 +1168,7 @@ function parseSchedule(v: unknown): Schedule {
     timezone: str(o.timezone),
     overlap: str(o.overlap),
     misfire: str(o.misfire),
+    ...(o.run == null ? {} : { run: { profile: str(rec(o.run).profile) } }),
     enabled: bool(o.enabled),
     version: int(o.version, 1),
     next_run_at: nullableDate(o.next_run_at),

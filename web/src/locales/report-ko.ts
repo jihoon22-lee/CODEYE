@@ -618,6 +618,7 @@ export const reportKo = {
       not_screened: '탐지 작업이 실행되지 않아 AI 입력을 비밀값으로 거르지 않았습니다.',
       screen_failed: '탐지 결과를 쓸 수 없어 AI에 코드를 보내지 않았습니다.',
       no_model_input: 'AI에 코드를 보내지 않았습니다.',
+      masked_in_records: '단계가 남긴 글과 명령 출력에서 탐지된 값을 가렸습니다.',
     } as Record<string, string>,
     // A secrets task ran but its result is unusable: review ran on the read filters alone.
     modelInputUnusable: (task: string, status: string, reason: string) =>

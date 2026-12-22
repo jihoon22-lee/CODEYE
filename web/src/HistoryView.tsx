@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import type { Comparison, ComparisonEntry, FindingStatus } from './comparison';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { newKey } from './idempotency';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko } from './locales/ko';
 import { retryable } from './useRunPolling';
 
@@ -32,6 +33,9 @@ export function ErrorNote({ error }: { error: ErrorText }) {
   );
 }
 
+// A profile by the name it is chosen with; every other value is the server's own text.
+const differenceValue = (key: string, value: string | null) => value === null ? t.none
+  : key === 'profile' ? pick(analysisStagesKo.choice.names, value, raw => raw) : value;
 function differenceKey(key: string): string {
   if (Object.hasOwn(t.differenceKeys, key)) return t.differenceKeys[key]!;
   const [kind, name, field] = key.split(':');
@@ -43,7 +47,8 @@ function differenceKey(key: string): string {
 // land: the address opened the report at its comparison (a trend link). Once the comparison has
 // been read (or failed to be), so the page does not settle on a placeholder that then grows, the
 // section scrolls into view and its heading takes the focus; only that once, never on a reload.
-export function ComparisonSection({ load, reload, land = false }: { load: ComparisonLoad; reload: () => void; land?: boolean }) {
+// lead: what stands between the heading and the comparison of the findings (a staged report's stage states).
+export function ComparisonSection({ load, reload, land = false, lead }: { load: ComparisonLoad; reload: () => void; land?: boolean; lead?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const landed = useRef(false);
   const settled = load.state !== 'loading';
@@ -56,6 +61,7 @@ export function ComparisonSection({ load, reload, land = false }: { load: Compar
   return (
     <section aria-labelledby="comparison-title" className="comparison" id="report-comparison">
       <h5 id="comparison-title" ref={heading} tabIndex={land ? -1 : undefined}>{t.title}</h5>
+      {lead}
       {load.state === 'loading' && <Skeleton label={t.loading} shape="block" count={2} />}
       {load.state === 'failed' && (
         <>
@@ -82,6 +88,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
         </p>
       )}
       {!c.comparable && <p role="note">{c.notComparableReason ? pick(t.notComparable, c.notComparableReason, t.notComparableUnknown) : null}</p>}
+      {c.baseline && c.compared === 'tool_results' && <p className="notice" role="note" data-compared="tool_results">{t.comparedTools}</p>}
       {c.baseline && (
         <>
           <h6>{t.differences}</h6>
@@ -91,7 +98,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
             <ul>
               {c.differences.map((d) => (
                 <li key={d.key}>
-                  {differenceKey(d.key)}: {t.change(d.baseline ?? t.none, d.current ?? t.none)}
+                  {differenceKey(d.key)}: {t.change(differenceValue(d.key, d.baseline), differenceValue(d.key, d.current))}
                 </li>
               ))}
             </ul>
@@ -121,7 +128,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
                 {gone.map((e) => (
                   <li key={e.fingerprint}>
                     <strong>{stateText(e.state)}</strong> · {pick(t.producers, e.producer, (raw) => raw)} <code>{e.analyzer}</code> <code>{e.rule}</code>
-                    {e.baseline.map((o) => (
+                    {e.baseline.filter((o) => o.path !== '').map((o) => (
                       <div key={o.findingID}>
                         <code>
                           {o.path}:{o.startLine}

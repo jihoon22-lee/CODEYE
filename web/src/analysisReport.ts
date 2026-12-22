@@ -2,6 +2,7 @@
 import { excerptFits, parseSections, parseExcerpt, type Excerpt, type Sections } from './parseReportSections';
 import { diagnosticFindingTitle } from './locales/report-ko';
 import { providerErrors } from './providerErrors';
+import { parseProblem, parseStagedAnalysis, type Problem, type StagedAnalysis } from './analysis/model';
 
 export type Evidence = {
   id: string;
@@ -10,6 +11,8 @@ export type Evidence = {
   path?: string;
   lines?: { start: number; end: number };
   artifact?: string;
+  // The command this evidence is the result of (kind execution, report.analysis.commands).
+  command?: string;
   excerpt?: Excerpt | null;
   // Why a located code or document citation of a report with code shows no
   // text (excerpt_omitted; a revision before builder 28 stated none, so its
@@ -76,6 +79,8 @@ export type Finding = {
   // a refuting run cited, its questions (absent in a code-free export) and
   // the sessions that found it.
   recheck?: FindingRecheck;
+  // What a stage of a staged run recorded about the finding (builder 43 on).
+  problem?: Problem;
 };
 export type FindingRecheck = { outcome: string; runsDone: number; runsPlanned: number; refuting: string[]; questions: string[]; sessions: string[]; investigationCut: boolean };
 // A direct review finding on the default list whose recheck did not answer (builder 42,
@@ -136,6 +141,8 @@ export type Observation = {
   pathClass?: string | null;
   // Why the result is reference ("참고"), builder 36 on; absent on the default list.
   reference?: string;
+  // What the static analysis stage decided after reading the code (builder 43 on).
+  judgement?: { verdict: string; reason: string; finding?: string };
   related?: RelatedObservation[];
   // Structure or duplication measurement (never a finding).
   metric: { name: string; value: number; threshold: number; unit: string; counterpart?: ObservationPlace; excerpt?: Excerpt | null; counterpartExcerpt?: Excerpt | null } | null;
@@ -236,6 +243,9 @@ export type AnalysisReport = {
   // Analysis sections; null for revisions published before they existed,
   // which keep the flat layout.
   sections: Sections | null;
+  // The thirteen stages and the six result items of a staged run (builder 43 on);
+  // absent for every other run, which keeps the sectioned layout.
+  analysis?: StagedAnalysis;
 };
 
 const invalid = (): never => {
@@ -340,6 +350,7 @@ function evidence(v: unknown, expandedDocuments: boolean, includesCode: boolean)
     lines,
     excerpt,
     artifact: nullable(e.artifact_id) ?? undefined,
+    ...(e.command_id == null ? {} : { command: str(e.command_id) }),
     ...(omitted ? { omitted } : {}),
     ...(removed ? { removed } : {}),
   };
@@ -468,6 +479,7 @@ function finding(v: unknown, expandedDocuments: boolean, builder: unknown, inclu
     ...(f.change_relation == null ? {} : { changeRelation: changeRelation(f.change_relation, builder) }),
     ...(f.change_relation_from == null ? {} : { changeRelationFrom: str(f.change_relation_from) }),
     ...(f.recheck == null ? {} : { recheck: findingRecheck(f.recheck, builder) }),
+    ...(f.problem == null ? {} : { problem: parseProblem(f.problem) }),
   });
 }
 
@@ -619,6 +631,10 @@ export function parseAnalysisReport(
       severity: nullable(o.raw_severity),
       suppressed: o.suppressed === true,
       ...(o.reference == null || !graded(builderVersion) ? {} : { reference: referenceCode(o.reference) }),
+      ...(o.judgement == null ? {} : { judgement: (() => {
+        const j = object(o.judgement);
+        return { verdict: str(j.verdict), reason: str(j.reason), ...(j.finding_id == null ? {} : { finding: str(j.finding_id) }) };
+      })() }),
       pathClass: o.path_class === undefined ? null : (() => {
         const c = str(o.path_class);
         // Only builder 23 on, only for a located observation, one of the five classes.
@@ -711,13 +727,16 @@ export function parseAnalysisReport(
     const task = object(v);
     return { key: str(task.key), status: str(task.status), reason: nullable(task.reason), required: task.required_for_verdict === true };
   });
+  // The profiles whose runs have the platform's test tasks (internal/report readsTests): a staged run
+  // has them from its first builder on.
+  const readsTests = input.profile === 'with-tests' || input.profile === 'stages' && Number(builderVersion) >= 43;
   const executions = new Map<string, Record<string, unknown>>();
   const caseResults = new Map<string, CaseResults>();
   const failedTests = new Map<string, GoTestFailure[]>();
   for (const execution of array(r.executions ?? [], object)) {
     if (execution.test_cases !== undefined) {
       const key = str(execution.task_key);
-      if (input.profile !== 'with-tests' || !builder18 || Number(builderVersion) < 19 || !key.startsWith('test.') ||
+      if (!readsTests || !builder18 || Number(builderVersion) < 19 || !key.startsWith('test.') ||
           execution.name !== 'test.run' || execution.cleanup !== 'confirmed' || execution.status !== 'exited' ||
           execution.stdout_truncated !== false || execution.stderr_truncated !== false ||
           typeof execution.exit_code !== 'number' || !Number.isSafeInteger(execution.exit_code) || execution.exit_code < 0 ||
@@ -733,7 +752,7 @@ export function parseAnalysisReport(
     const key = str(execution.task_key);
     const exit = execution.exit_code;
     const cwd = str(execution.cwd);
-    if (input.profile !== 'with-tests' || coverage.test_status !== 'failed' || !builder18 ||
+    if (!readsTests || coverage.test_status !== 'failed' || !builder18 ||
       execution.name !== 'test.run' || !/^test\.go(?:\.m[0-9]{2,})?$/.test(key) || execution.status !== 'exited' || execution.cleanup !== 'confirmed' ||
       typeof exit !== 'number' || !Number.isSafeInteger(exit) || exit < 1 || (cwd !== '.' && (cwd === '[REDACTED]' || !snapshotPath(cwd))) ||
       !tasks.some(task => task.key === key && task.status === 'failed' && ['test_command_failed', 'test_dependencies_unavailable'].includes(task.reason ?? '')) || failedTests.has(key)) invalid();
@@ -751,7 +770,7 @@ export function parseAnalysisReport(
       new Set(failures.map(failure => JSON.stringify([failure.name, failure.path, failure.line]))).size !== failures.length) invalid();
     failedTests.set(key, failures);
   }
-  const testResults = input.profile === 'with-tests' ? (() => {
+  const testResults = readsTests ? (() => {
     return {
       status: str(coverage.test_status),
       tasks: tasks.filter(task => task.key.startsWith('test.')).map((task): TestResult => {
@@ -822,6 +841,7 @@ export function parseAnalysisReport(
     testResults,
     limitations: array(r.limitations, str),
     sections,
+    ...(r.analysis == null ? {} : { analysis: parseStagedAnalysis(r.analysis, findings.map(f => f.id)) }),
   };
 }
 
@@ -844,3 +864,7 @@ export function reportURL(
     '/api/v1/runs/' + encodeURIComponent(id) + '/report?' + params.toString()
   );
 }
+
+// A saved output or screen of a staged run's command (report.analysis.commands[].output, screen).
+export const analysisFileURL = (runID: string, artifactID: string) =>
+  `/api/v1/runs/${encodeURIComponent(runID)}/analysis-files/${encodeURIComponent(artifactID)}`;
