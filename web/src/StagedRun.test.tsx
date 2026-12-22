@@ -232,15 +232,13 @@ describe('choosing the staged analysis', () => {
     expect(group().querySelector('[data-staged-off="model"]')!.textContent).toContain(t.quick.reasons.model_not_configured);
   });
 
-  it('can be chosen on the start screen, not for a pull request, and turns the code on in place', async () => {
+  it('can be chosen on the start screen and turns the code on in place', async () => {
     const app = await open({}, { 'POST /api/v1/projects': () => json(201, PROJECT) }, '#/projects');
     const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
     expect(radio(k.standard).checked).toBe(true);
-    fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r/pull/7' } });
-    expect(radio(k.staged).disabled).toBe(true);
-    expect(screen.getByText(k.pullRequest)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r' } });
     fireEvent.click(radio(k.staged));
+    expect(document.querySelector('.staged-note')!.textContent).not.toContain(k.pullRequest);
     const note = document.querySelector<HTMLElement>('[data-staged-off="code"]')!;
     fireEvent.click(within(note).getByRole('button', { name: k.turnOn }));
     expect(document.querySelector('[data-staged-off="code"]')).toBeNull();
@@ -249,6 +247,27 @@ describe('choosing the staged analysis', () => {
     const posts = app.calls.filter(c => c.method === 'POST');
     expect((posts[0]!.body as { analysis: unknown }).analysis).toEqual(ON);
     expect(posts[1]!.body).toEqual(STAGED_RUN_BODY);
+  });
+
+  it('can be chosen for a pull request, and says what of it is looked at', async () => {
+    const pr = { number: 7, url: 'https://github.com/o/r/pull/7', repository: 'github.com/o/r', title: 'Fix', base_ref: 'main', base_sha: 'a'.repeat(40),
+      head_ref: 'fix', head_sha: 'b'.repeat(40), head_repository: 'o/r', changed_files: 3, resolved_at: ago(1),
+      comment: { requested: false, state: 'not_requested', attempts: 0, next_attempt_at: null, reason: null, url: null, updated_at: ago(1) } };
+    const app = await open({}, {
+      'POST /api/v1/projects': () => json(201, PROJECT),
+      'POST /api/v1/projects/p1/runs': () => json(202, { id: 'run1', status: 'queued', version: 1, url: '/api/v1/runs/run1' }),
+      'GET /api/v1/runs/run1': () => json(200, { ...stagedRun({}), pull_request: pr }),
+    }, '#/projects');
+    const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
+    fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r/pull/7' } });
+    expect(radio(k.standard).checked).toBe(true);
+    fireEvent.click(radio(k.staged));
+    expect(document.querySelector('.staged-note')!.textContent).toContain(k.pullRequest);
+    fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+    await flush();
+    const run = app.calls.find(c => c.method === 'POST' && c.url.endsWith('/runs'))!;
+    expect(run.body).toEqual({ ...STAGED_RUN_BODY, pull_request: { number: 7 } });
+    expect(document.querySelector('.pull-request')!.textContent).toContain(t.pullRequest.filesStaged(3));
   });
 
   it('can be scheduled, and a schedule says which analysis it runs', async () => {

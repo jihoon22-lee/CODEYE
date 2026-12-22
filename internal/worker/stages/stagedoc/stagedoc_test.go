@@ -41,13 +41,26 @@ func TestStageRecordRoundTrip(t *testing.T) {
 	if _, err := Decode([]byte(strings.Replace(string(b), `"title"`, `"titel"`, 1)), want); err == nil {
 		t.Error("an unknown field is refused")
 	}
+	with := func(c Change) func(*Document) { return func(d *Document) { d.Change = &c } }
+	near := sample()
+	near.Change = &Change{MergeBase: strings.Repeat("c", 40), DiffSHA256: strings.Repeat("d", 64), Files: 3, Told: 2, Added: 4, Near: []string{"app/store.py:4"}, Promises: []string{"p1"}}
+	b, err = Encode(near)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Decode(b, want); err != nil || d.Change.Told != 2 || d.Change.Near[0] != "app/store.py:4" || d.Change.Limitations == nil {
+		t.Errorf("%v %+v", err, d.Change)
+	}
 	for name, change := range map[string]func(*Document){
-		"another stage's key":    func(d *Document) { d.TaskKey = "stage.test" },
-		"no status":              func(d *Document) { d.Result = json.RawMessage(`{"steps":[]}`) },
-		"a list that is text":    func(d *Document) { d.Result = json.RawMessage(`{"status":"done","steps":"C1"}`) },
-		"a command twice":        func(d *Document) { d.Commands = append(d.Commands, d.Commands[0]) },
-		"a command of no one":    func(d *Document) { d.Commands[0].Conversation = 2 },
-		"a conversation skipped": func(d *Document) { d.Conversations[0].Number = 2 },
+		"a change of no diff":     with(Change{Files: 1, Told: 1}),
+		"a diff that is not one":  with(Change{Unavailable: "merge_base_not_found", DiffSHA256: strings.Repeat("d", 64), Files: 1, Told: 1}),
+		"more files than changed": with(Change{Unavailable: "merge_base_not_found", Files: 1, Told: 2}),
+		"another stage's key":     func(d *Document) { d.TaskKey = "stage.test" },
+		"no status":               func(d *Document) { d.Result = json.RawMessage(`{"steps":[]}`) },
+		"a list that is text":     func(d *Document) { d.Result = json.RawMessage(`{"status":"done","steps":"C1"}`) },
+		"a command twice":         func(d *Document) { d.Commands = append(d.Commands, d.Commands[0]) },
+		"a command of no one":     func(d *Document) { d.Commands[0].Conversation = 2 },
+		"a conversation skipped":  func(d *Document) { d.Conversations[0].Number = 2 },
 	} {
 		d := sample()
 		change(&d)

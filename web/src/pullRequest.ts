@@ -90,8 +90,8 @@ export function parseCommentPreview(v: unknown): CommentPreview {
   };
 }
 
-// The run request of a pull request: the number and, when the user chose, the comment.
-export function pullRequestRunBody(number: number, comment: boolean | null, profile: 'deep-review' | 'with-tests' = 'deep-review') {
+// The run request of a pull request: the number, the chosen analysis and, when the user chose, the comment.
+export function pullRequestRunBody(number: number, comment: boolean | null, profile: 'deep-review' | 'with-tests' | 'stages') {
   return { profile, source_policy: 'latest_at_acquire', scope: { kind: 'full' }, pull_request: comment === null ? { number } : { number, comment } } as const;
 }
 

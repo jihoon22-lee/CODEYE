@@ -26,7 +26,7 @@ func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("private file modes")
 	}
-	isolatedStore(t)
+	pool, _ := isolatedStore(t)
 	ctx := context.Background()
 	store, err := openStore(ctx)
 	if err != nil {
@@ -69,8 +69,14 @@ func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	up := &running{store: store, user: owner}
 	target := &upTarget{repoURL: "https://github.com/acme/widget", host: github.Host, pullRequest: 7}
 	var out bytes.Buffer
-	if _, err := queuePullRequest(ctx, up, platform, p.ID, target, pullOptions{}, &out); err != nil {
+	queued, err := queuePullRequest(ctx, up, platform, p.ID, target, pullOptions{}, &out)
+	if err != nil {
 		t.Fatalf("pin with the owner's token: %v", err)
+	}
+	// TC-1771: the command names no profile of its own.
+	var profile string
+	if err := pool.QueryRow(ctx, "SELECT request->>'profile' FROM runs WHERE id=$1", queued).Scan(&profile); err != nil || profile != domain.PullRequestProfile {
+		t.Fatalf("run %s profile %q %v", queued, profile, err)
 	}
 	for _, r := range fake.Requests() {
 		if r.Login != "alice" {

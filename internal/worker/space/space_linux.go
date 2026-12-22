@@ -64,6 +64,8 @@ type Space struct {
 	browsers int
 	page     *browser
 	pages    sync.Mutex
+	// answerWait is how long a started browser has for one answer.
+	answerWait time.Duration
 }
 
 type reply struct {
@@ -135,7 +137,7 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 			return nil, err
 		}
 	}
-	s := &Space{attempt: a, stage: stage, dir: dir, ended: make(chan struct{}), gone: make(chan struct{}), cancel: func() {},
+	s := &Space{attempt: a, stage: stage, dir: dir, answerWait: cdpWait, ended: make(chan struct{}), gone: make(chan struct{}), cancel: func() {},
 		waiting: map[int64]chan reply{}, running: map[string]*process{}}
 	started := false
 	defer func() {

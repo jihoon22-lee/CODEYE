@@ -12,6 +12,7 @@
 
 .staged-report .an-overview { margin: .7rem 0 0; max-width: 78ch; font-size: .98rem; line-height: 1.75; }
 .staged-report .an-overview p { margin: 0 0 .2rem; }
+.staged-report .an-change { margin: .4rem 0 0; max-width: 78ch; color: var(--report-muted); }
 .staged-report .an-text { margin: .2rem 0; max-width: 82ch; }
 .staged-report .an-kind { color: var(--report-muted); font-size: .8rem; }
 .staged-report .an-empty { margin: .5rem 0; color: var(--report-muted); }

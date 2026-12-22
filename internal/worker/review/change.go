@@ -12,6 +12,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
 )
 
@@ -105,51 +106,9 @@ func (s *roleStage) changeRef(c *source.ChangeContext) *record.ChangeRef {
 	ref := &record.ChangeRef{BaseSHA: c.BaseSHA, HeadSHA: c.HeadSHA, MergeBase: c.MergeBase, Digest: c.Digest, Files: c.FilesTotal, Added: c.Added, Removed: c.Removed,
 		Description: record.DescriptionNone, RemovedBlocks: []record.RemovedBlock{}}
 	if s.j.PullRequest.RemovedScan {
-		ref.BaseScan = baseScanRef(c, s.j.Snapshot.BaseScan)
+		ref.BaseScan = sourceview.BaseScanOf(c, s.j.Snapshot.BaseScan)
 	}
 	return ref
-}
-
-// baseScanRef counts the scan of the merge-base text of the files whose
-// removed lines the review could send (source.BaseCandidates), by their
-// verdict: a file the scan does not list is not recorded.
-func baseScanRef(c *source.ChangeContext, b *source.BaseScan) *record.BaseScanRef {
-	out := &record.BaseScanRef{}
-	if b != nil {
-		out.Analyzer = b.Analyzer
-	}
-	for _, p := range source.BaseCandidates(c) {
-		out.Files++
-		state, why := b.Verdict(p)
-		switch state {
-		case source.BaseClean:
-			out.Clean++
-		case source.BaseFlagged:
-			out.Flagged++
-			var rules []string
-			for _, f := range b.Files {
-				if f.Path == p {
-					out.Findings += len(f.Findings)
-					for _, x := range f.Findings {
-						if record.ValidRuleID(x.Rule) {
-							rules = addLim(rules, x.Rule)
-						}
-					}
-				}
-			}
-			if len(rules) == 0 {
-				rules = []string{record.UnknownRule}
-			}
-			if len(out.FlaggedFiles) < record.MaxBaseScanFlags {
-				out.FlaggedFiles = append(out.FlaggedFiles, record.BaseScanFlag{Path: p, Rules: rules[:min(len(rules), 8)]})
-			}
-		default:
-			out.NotScanned++
-			out.NotScannedReasons = addLim(out.NotScannedReasons, why)
-		}
-	}
-	slices.Sort(out.NotScannedReasons)
-	return out
 }
 
 // withheldUnrecorded is the reason removedOf gives when the controller

@@ -23,8 +23,9 @@ function InlineLine({ inline }: { inline: InlineComments }) {
 }
 
 // The pull-request line of a run: which pull request and commits the run analyzes, the state
-// of its result comment, and the preview of that comment (nothing is posted).
-export function PullRequestPanel({ api, runId, pr, hasReport }: { api: Api; runId: string; pr: RunPullRequest; hasReport: boolean }) {
+// of its result comment, and the preview of that comment (nothing is posted). staged: the
+// thirteen stages look only at what the change touches.
+export function PullRequestPanel({ api, runId, pr, hasReport, staged = false }: { api: Api; runId: string; pr: RunPullRequest; hasReport: boolean; staged?: boolean }) {
   const [preview, setPreview] = useState<CommentPreview | null>(null);
   const [error, setError] = useState<ErrorText | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,7 +54,7 @@ export function PullRequestPanel({ api, runId, pr, hasReport }: { api: Api; runI
     <p>
       <a href={pr.url} target="_blank" rel="noreferrer noopener">{t.line(pr.number, repo)}</a>{' '}
       {t.commits(pr.head_ref, shortSHA(pr.head_sha), pr.base_ref, shortSHA(pr.base_sha))}
-      {fork && <> {t.fork(pr.head_repository)}</>} {t.files(pr.changed_files)}
+      {fork && <> {t.fork(pr.head_repository)}</>} {staged ? t.filesStaged(pr.changed_files) : t.files(pr.changed_files)}
     </p>
     <p className="small">
       {t.comment}: {state}

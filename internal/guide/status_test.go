@@ -1,6 +1,7 @@
 package guide
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -43,6 +44,8 @@ func TestStatusComesFromTheRecords(t *testing.T) {
 			StatusNotDone, WhyApplies, "해당한다고 했다", true},
 		"not applicable in a project with code": {"code_review", Records{Lists: empty("code_review"), Turns: []Turn{{Finish: finish("not_applicable", "볼 것이 없다", "")}}},
 			StatusNotDone, WhyApplies, "이 프로젝트에 해당한다", true},
+		"not applicable to what a run looks at": {"code_review", Records{Lists: empty("code_review"), Narrowed: true, Turns: []Turn{{Finish: finish("not_applicable", "바뀐 코드가 없다", "")}}},
+			StatusNotApplicable, WhyModel, "바뀐 코드가 없다", false},
 		"no documents": {"documents", Records{Lists: empty("documents"), Turns: []Turn{{Finish: finish("not_applicable", "README가 없다", "")}}},
 			StatusNotApplicable, WhyModel, "README가 없다", false},
 		"problems over the limit": {"recheck", Records{Lists: lists("recheck"), Filled: 2, Fill: "다시 따지는 수를 넘었다", Turns: []Turn{{Finish: finish("done", "", "")}}},
@@ -97,6 +100,44 @@ func TestStatusOfManyConversations(t *testing.T) {
 	part.Turns = []Turn{{Share: first, Finish: done}, {Share: second, Finish: finish("not_done", "코드를 열지 못했다", "읽기를 켠다")}}
 	if got = p.Settle(s, r, part); got.Status != StatusPartial || got.Reason != "코드를 열지 못했다" || got.Unblock != "읽기를 켠다" {
 		t.Errorf("one conversation could not: %+v", got)
+	}
+}
+
+// TC-1810: a stage whose every share has a result is done, also when a
+// conversation called it done in part; one check not tried keeps its word.
+func TestJudgedStageIsDoneByItsRecords(t *testing.T) {
+	p := pack(t)
+	r := example(t)
+	part := finish("partial", "약속 둘이 일부만 맞는다", "")
+	for id, list := range map[string]string{"conformance": "documents.promises", "code_review": "checklist.items"} {
+		s := p.Stage(id)
+		all := r.List(list)
+		half := len(all) / 2
+		turns := []Turn{{Share: Share{list: all[:half]}, Finish: finish("done", "", "")}, {Share: Share{list: all[half:]}, Finish: part}}
+		got := p.Settle(s, r, Records{Lists: r.Stages[id].Lists, Turns: turns})
+		if got.Status != StatusDone || got.Reason != "" || len(got.Changes) != 1 || !strings.Contains(got.Changes[0], part.Reason) {
+			t.Errorf("%s: everything has a result: %+v", id, got)
+		}
+		lists := map[string][]Entry{"problems": r.Stages[id].Lists["problems"]}
+		for i, e := range r.Stages[id].Lists[listChecks] {
+			if e = maps.Clone(e); i == len(r.Stages[id].Lists[listChecks])-1 {
+				e["result"] = resultNotTried
+			}
+			lists[listChecks] = append(lists[listChecks], e)
+		}
+		if got = p.Settle(s, r, Records{Lists: lists, Turns: turns}); got.Status != StatusPartial || got.Why != WhyModel || got.Reason != part.Reason {
+			t.Errorf("%s: one was not tried: %+v", id, got)
+		}
+		turns[1].Finish = finish("not_done", "코드를 열지 못했다", "읽기를 켠다")
+		if got = p.Settle(s, r, Records{Lists: r.Stages[id].Lists, Turns: turns}); got.Status != StatusPartial {
+			t.Errorf("%s: a conversation that could not: %+v", id, got)
+		}
+	}
+	// Elsewhere the records do not say whether everything was done.
+	for _, id := range []string{"test", "app", "load", "environment", "recheck"} {
+		if p.judged(p.Stage(id)) {
+			t.Errorf("%s is not settled by its records", id)
+		}
 	}
 }
 

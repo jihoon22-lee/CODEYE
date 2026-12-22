@@ -26,8 +26,12 @@ export type AnalysisStage = {
   records: Record<string, RecordRow[]>;
 };
 export type ProblemResult = {
-  text?: string; count: number; unconfirmed: number; findings: string[]; wrong: string[]; hidden: string[]; lookedAt: LookedAt[];
-  promises?: Record<PromiseResult, number>;
+  text?: string; count: number; unconfirmed: number; findings: string[];
+  // Problems that stand away from what the pull request of the run changed; empty for every other run.
+  outside: string[];
+  wrong: string[]; hidden: string[]; lookedAt: LookedAt[];
+  // outsideChange: the promises of the documents the change of a pull request does not touch.
+  promises?: Record<PromiseResult, number> & { outsideChange?: number };
 };
 export type ImplementationResult = { text?: string; count: number; works: number; broken: number; unchecked: number; lookedAt: LookedAt[] };
 export type NotDonePart = { stage: StageID; kind: string; id?: string; title?: string; reason?: string; unblock?: string };
@@ -126,11 +130,13 @@ function problemResult(v: unknown, known: (id: string) => string): ProblemResult
   const findings = array(r.finding_ids, x => known(str(x)));
   const out: ProblemResult = present({
     text: text(r.text), count: count(r.count), unconfirmed: count(r.unconfirmed), findings,
+    outside: list(r.outside_finding_ids, x => known(str(x))),
     wrong: array(r.wrong_finding_ids, x => known(str(x))), hidden: list(r.hidden_finding_ids, x => known(str(x))),
     lookedAt: array(r.looked_at, lookedAt),
     promises: r.promises === undefined ? undefined : (() => {
       const p = object(r.promises);
-      return Object.fromEntries(PROMISE_RESULTS.map(k => [k, count(p[k])])) as Record<PromiseResult, number>;
+      return present({ ...Object.fromEntries(PROMISE_RESULTS.map(k => [k, count(p[k])])) as Record<PromiseResult, number>,
+        outsideChange: p.outside_change === undefined ? undefined : count(p.outside_change) });
     })(),
   });
   // The unconfirmed problems are the last ones of the list.
@@ -209,13 +215,15 @@ export function parseProblem(v: unknown): Problem {
     checklist: text(p.checklist_id), promise: text(p.promise_id), commands: array(p.commands, str) });
 }
 
-// Where a finding stands among the result items: its list, the refuted fold or the fold of what a
-// person's judgement hid. null for a finding no item lists (a tool finding).
-export type ProblemPlace = { item: ProblemItem; list: 'open' | 'wrong' | 'hidden' };
+// Where a finding stands among the result items: its list, the fold of what stands outside the
+// change of a pull request, the refuted fold or the fold of what a person's judgement hid. null for
+// a finding no item lists (a tool finding).
+export type ProblemPlace = { item: ProblemItem; list: 'open' | 'outside' | 'wrong' | 'hidden' };
 export function problemPlace(analysis: StagedAnalysis, id: string): ProblemPlace | null {
   for (const item of PROBLEM_ITEMS) {
     const r = analysis.results[item];
     if (r.findings.includes(id)) return { item, list: 'open' };
+    if (r.outside.includes(id)) return { item, list: 'outside' };
     if (r.wrong.includes(id)) return { item, list: 'wrong' };
     if (r.hidden.includes(id)) return { item, list: 'hidden' };
   }

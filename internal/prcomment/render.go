@@ -91,6 +91,15 @@ func Render(in Input) string {
 		fmt.Fprintf(&b, msg("no_report")+"\n", short(p.HeadSHA))
 		return finish(&b, msg("report_sentence"))
 	}
+	if r.Analysis != nil {
+		fmt.Fprintf(&b, "- "+msg("staged.status")+"\n", report.Korean.Label("status."+r.Status))
+		fmt.Fprintf(&b, "- "+msg("head")+"\n", short(p.HeadSHA), short(p.BaseSHA))
+		if in.CurrentHead != "" && in.CurrentHead != p.HeadSHA {
+			fmt.Fprintf(&b, "- **"+msg("head_moved")+"**\n", short(in.CurrentHead))
+		}
+		staged(&b, in)
+		return closing(&b, reportSentence(in)+"\n")
+	}
 	fmt.Fprintf(&b, "- "+msg("status")+"\n", report.Korean.Label("status."+r.Status), report.Korean.Label("verdict."+r.QualityVerdict))
 	if line := areaLine(r); line != "" {
 		b.WriteString("- " + line + "\n")
@@ -190,7 +199,7 @@ func Render(in Input) string {
 			fmt.Fprintf(&b, msg("rest")+"\n\n", inF-shownF, inO-shownO, s.Findings.PreExisting(), s.Observations.PreExisting())
 		}
 	}
-	if line := inlineLine(in.Inline); line != "" {
+	if line := inlineLine(in.Inline, false); line != "" {
 		b.WriteString(line + "\n\n")
 	}
 	if gaps := gapLines(r); len(gaps) > 0 {
@@ -200,14 +209,19 @@ func Render(in Input) string {
 		}
 		b.WriteString("\n")
 	}
-	footer := msg("report_sentence")
-	if in.PublicOrigin != "" {
-		footer = fmt.Sprintf(msg("report_link"), in.PublicOrigin+"/#project="+url.QueryEscape(in.ProjectID)+"&run="+url.QueryEscape(in.RunID))
-	}
+	footer := reportSentence(in)
 	if omitted > 0 {
 		footer = fmt.Sprintf(msg("omitted"), omitted) + " " + footer
 	}
 	return finish(&b, footer)
+}
+
+// reportSentence points to the run's report.
+func reportSentence(in Input) string {
+	if in.PublicOrigin == "" {
+		return msg("report_sentence")
+	}
+	return fmt.Sprintf(msg("report_link"), in.PublicOrigin+"/#project="+url.QueryEscape(in.ProjectID)+"&run="+url.QueryEscape(in.RunID))
 }
 
 // areaLine is the report's default list by area and the reference count,
@@ -302,10 +316,17 @@ func settingsLines(r *report.Report, p domain.PullRequest) []string {
 }
 
 // inlineLine says what the line comments came to, "" when there is nothing
-// to say (turned off, no action item, not tried yet).
-func inlineLine(o *postgres.InlineOutcome) string {
+// to say (turned off, no action item, not tried yet). The items of an
+// analysis by stages have a name of their own.
+func inlineLine(o *postgres.InlineOutcome, staged bool) string {
 	if o == nil {
 		return ""
+	}
+	msg := func(k string) string {
+		if t, ok := messages["staged."+k]; ok && staged {
+			return t
+		}
+		return msg(k)
 	}
 	var parts []string
 	switch o.State {
@@ -370,7 +391,12 @@ func ConfiguredOrigin(origins []string) string {
 }
 
 func finish(b *strings.Builder, ending string) string {
-	footer := "<sub>" + msg("footer") + "</sub>\n\n" + ending + "\n"
+	return closing(b, "<sub>"+msg("footer")+"</sub>\n\n"+ending+"\n")
+}
+
+// closing ends the comment with footer, cutting what stands before it to
+// keep the comment within MaxBody.
+func closing(b *strings.Builder, footer string) string {
 	out := b.String()
 	if len(out)+len(footer) > MaxBody {
 		mark := "\n\n" + msg("cut") + "\n"

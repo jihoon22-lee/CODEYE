@@ -1332,9 +1332,11 @@ def check_analysis_report(report: dict) -> None:
     placed = []
     for item in PROBLEM_ITEMS:
         r = results[item]
-        listed, wrong, hidden = r["finding_ids"], r["wrong_finding_ids"], r.get("hidden_finding_ids", [])
-        placed += listed + wrong + hidden
-        ensure(all(i in problems and problems[i]["result_item"] == item for i in listed + wrong + hidden), "A problem stands in another result item: " + item)
+        listed, wrong, hidden, outside = r["finding_ids"], r["wrong_finding_ids"], r.get("hidden_finding_ids", []), r.get("outside_finding_ids", [])
+        placed += listed + wrong + hidden + outside
+        ensure(all(i in problems and problems[i]["result_item"] == item for i in listed + wrong + hidden + outside), "A problem stands in another result item: " + item)
+        ensure(not outside or "pull_request" in report and all(findings[i]["locations"] and problems[i].get("verdict") != "wrong" for i in outside),
+               "A problem is outside the change of no pull request, or has no place: " + item)
         ensure(r["count"] == len(listed), "Problem count mismatch: " + item)
         open_ = [problems[i].get("verdict") == "unconfirmed" for i in listed]
         ensure(r["unconfirmed"] == sum(open_) and open_ == sorted(open_), "Unconfirmed problems are miscounted or above confirmed ones: " + item)
@@ -1346,7 +1348,9 @@ def check_analysis_report(report: dict) -> None:
     implementation = results["implementation"]
     ensure(implementation["count"] == len(levels) and all(implementation[k] == levels.count(k) for k in ("works", "broken", "unchecked")), "Implementation counts mismatch")
     answers = [p["result"] for p in analysis["promises"]]
-    ensure(results["doc_gap"]["promises"] == {k: answers.count(k) for k in ("met", "partial", "different", "missing", "not_tried")}, "Promise counts mismatch")
+    promises = dict(results["doc_gap"]["promises"])
+    ensure(promises.pop("outside_change", 0) == 0 or "pull_request" in report, "Promises are outside the change of no pull request")
+    ensure(promises == {k: answers.count(k) for k in ("met", "partial", "different", "missing", "not_tried")}, "Promise counts mismatch")
     not_done = results["not_done"]
     ensure(not_done["count"] == len(not_done["parts"]) and
            [p["stage"] for p in not_done["parts"] if p["kind"] == "stage"] == [s["id"] for s in analysis["stages"] if s["status"] in ("partial", "not_done")] and

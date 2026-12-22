@@ -554,7 +554,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 	r.Summary = ComputeSummary(r.Findings, r.Observations)
 	if in.PullRequest != nil {
-		notes.add(NotePullRequestFocus)
+		note := NotePullRequestFocus
+		if stages != nil {
+			note = NotePullRequestChange
+		}
+		notes.add(note)
 	}
 	r.Coverage.Notes = notes.list()
 	if len(snippets) == 0 && len(documentSnippets) == 0 && !excerptsRefused {
@@ -584,8 +588,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 	// The pull-request section counts changed files sent to the model only
 	// when the run sent the model a request: a run without a model (whose
 	// records hold calls with no request) says so instead of "0 of N sent".
-	r.PullRequest = pullRequestSection(&r, in.PullRequest, index.entries, sentPaths(states, reviewRecordKeys(states), true), modelRequested(r.Coverage.ReviewCalls),
-		pullRequestChange(acceptedRecords(states)))
+	change := pullRequestChange(acceptedRecords(states))
+	if stages != nil {
+		change = stagesChange(stages.change())
+	}
+	r.PullRequest = pullRequestSection(&r, in.PullRequest, index.entries, sentPaths(states, reviewRecordKeys(states), true), modelRequested(r.Coverage.ReviewCalls), change)
 	// The opening reads the finished report, so it comes last; the three
 	// renderers show this stored model.
 	if r.Overview != nil {
