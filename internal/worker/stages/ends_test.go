@@ -693,8 +693,8 @@ func TestFoundSecretsReachEveryGate(t *testing.T) {
 }
 
 // TC-1850: a file with a secret on a line the analysis is sure of is read
-// without that line and without the value wherever else it stands, its other
-// lines keep their numbers, and the model and the stage's record are told.
+// without that line and without any other that holds the value, its other lines
+// keep their numbers, and the model and the stage's record are told.
 func TestOnlyTheLinesOfASecretAreHidden(t *testing.T) {
 	secret, other := "tulip"+"-0419-"+"harbour", "bearer-"+"of-7-seals"
 	guide := "# API\n\nCall it with a token:\n\n    " + "Authorization" + ": Bearer " + other + "\n\nThe answer is JSON.\nNever log " + other + ".\n"
@@ -727,9 +727,9 @@ func TestOnlyTheLinesOfASecretAreHidden(t *testing.T) {
 		seen := c.texts[0]
 		if c.stage != "documents" && c.stage != "structure" {
 			for path, want := range map[string]string{
-				p:             "app/settings.py, lines 1-5 of 5\n1| import os\n2| [REDACTED]\n3| PORT = 8080\n4| HOST = \"localhost\"\n5| URL = f\"db://[REDACTED]@db\"\n(2 lines shown with [REDACTED] in place of a secret)\n",
-				"docs/API.md": "docs/API.md, lines 1-8 of 8\n1| # API\n2| \n3| Call it with a token:\n4| \n5| [REDACTED]\n6| \n7| The answer is JSON.\n8| Never log [REDACTED].\n(2 lines shown with [REDACTED] in place of a secret)\n",
-				"app/main.py": "app/main.py, lines 1-2 of 2\n1| a\n2| b = \"[REDACTED]\"\n(1 line shown with [REDACTED] in place of a secret)\n",
+				p:             "app/settings.py, lines 1-5 of 5\n1| import os\n2| [REDACTED]\n3| PORT = 8080\n4| HOST = \"localhost\"\n5| [REDACTED]\n(2 lines shown as [REDACTED] for a secret)\n",
+				"docs/API.md": "docs/API.md, lines 1-8 of 8\n1| # API\n2| \n3| Call it with a token:\n4| \n5| [REDACTED]\n6| \n7| The answer is JSON.\n8| [REDACTED]\n(2 lines shown as [REDACTED] for a secret)\n",
+				"app/main.py": "app/main.py, lines 1-2 of 2\n1| a\n2| [REDACTED]\n(1 line shown as [REDACTED] for a secret)\n",
 			} {
 				text, refused := c.try("read_file", object{"path": path})
 				if seen += text; refused || text != want {

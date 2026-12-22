@@ -77,7 +77,7 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 		"above.py":     {pad + "BUNDLE_GEMS__CONTRIBSYS__COM =\n   \"" + secret() + "\"\n" + pad, []int{9, 10}},
 		"wide.py":      {pad + "가나다 = 1; " + set() + " # 라마\n" + pad, []int{9}},
 		"curl.sh":      {pad + "curl -u \"robot:" + basic + "\" https://example.test/x\n" + pad + "echo " + basic + "\n", []int{9, 18}},
-		"pieces.py":    {strings.Repeat(pad, pieceText/len(pad)+1) + set() + "\n", []int{8*(pieceText/len(pad)+1) + 1}},
+		"user.sh":      {"curl -u \"robot:" + token() + "\" https://example.test/x\n" + pad + "the robot\n", []int{1, 10}},
 		"key.go":       {keyPad + key() + keyPad, nil},
 		"elsewhere.md": {pad + "Never use " + again + ".\n", []int{9}},
 	}
@@ -89,8 +89,9 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 		"beside.py":     set() + "\n" + pad + "password = 'sunshine'\n" + pad,
 		"goes_on.py":    set() + " \\\n  \"" + token() + "\"\n" + pad,
 		// The place is that of the encoded text.
-		"encoded.txt":                   pad + "k = " + base64.StdEncoding.EncodeToString([]byte("api_key = \""+token()+"\"")) + "\n" + pad,
-		"user.sh":                       "curl -u \"robot:" + token() + "\" https://example.test/x\n" + pad + "the robot\n",
+		"encoded.txt": pad + "k = " + base64.StdEncoding.EncodeToString([]byte("api_key = \""+token()+"\"")) + "\n" + pad,
+		// gitleaks may cut it, and counts each piece's lines from its own first.
+		"pieces.py":                     strings.Repeat(pad, pieceText/len(pad)+1) + set() + "\n",
 		"vendor/github.com/acme/x/v.go": pad + set() + "\n" + pad,
 	}
 	files := map[string][]byte{"README.md": []byte("# lines\n")}

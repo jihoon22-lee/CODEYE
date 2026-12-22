@@ -88,6 +88,19 @@ type record struct {
 	Entropy     *float64 `json:"entropy"`
 	ValueBefore *int     `json:"value_before"`
 	ValueAfter  *int     `json:"value_after"`
+	LineBefore  *int     `json:"line_before"`
+	LineAfter   *int     `json:"line_after"`
+}
+
+// around are the bytes of a match before and after its value, and those of
+// the lines it stands in.
+type around struct{ Before, After, LineBefore, LineAfter int }
+
+func (r record) around() *around {
+	if r.ValueBefore == nil || r.ValueAfter == nil || r.LineBefore == nil || r.LineAfter == nil {
+		return nil
+	}
+	return &around{*r.ValueBefore, *r.ValueAfter, *r.LineBefore, *r.LineAfter}
 }
 
 type trailer struct {
@@ -99,9 +112,8 @@ type finding struct {
 	Rule, File                                 string
 	StartLine, EndLine, StartColumn, EndColumn int
 	Entropy                                    float64
-	// Before and After are the bytes of the match around its value, nil when
-	// the record does not say.
-	Before, After      *int
+	// Around are the bytes around the value, nil when the record does not say.
+	Around             *around
 	Index              int
 	ByteStart, ByteEnd int64
 }
@@ -151,7 +163,7 @@ func parseStdout(b []byte) stream {
 			continue
 		}
 		st.Findings = append(st.Findings, finding{Rule: *rec.Rule, File: *rec.File, StartLine: *rec.StartLine, EndLine: *rec.EndLine,
-			StartColumn: *rec.StartColumn, EndColumn: *rec.EndColumn, Entropy: *rec.Entropy, Before: rec.ValueBefore, After: rec.ValueAfter, Index: st.Records - 1, ByteStart: start, ByteEnd: start + int64(len(line))})
+			StartColumn: *rec.StartColumn, EndColumn: *rec.EndColumn, Entropy: *rec.Entropy, Around: rec.around(), Index: st.Records - 1, ByteStart: start, ByteEnd: start + int64(len(line))})
 	}
 	return st
 }
@@ -245,8 +257,8 @@ type assembleInput struct {
 
 // assemble builds the envelope and decides the task outcome. Beside it, and
 // never in it, it returns where the values of the observations stand
-// (analysis.TaskResult.SecretSpans): those of a scan the read check agrees
-// with, once both ended well.
+// (analysis.TaskResult.SecretSpans): those of a scan by a tested gitleaks the
+// read check agrees with, once both ended well.
 func assemble(in assembleInput) (obsdoc.Document, map[string]analysis.SecretSpan) {
 	doc := obsdoc.New(Descriptor().Analyzer(), obsdoc.Component{ID: Name, Version: AdapterVersion},
 		obsdoc.Component{ID: ParserID, Version: ParserVersion}, in.TaskKey, in.ManifestDigest)
@@ -630,7 +642,7 @@ func assemble(in assembleInput) (obsdoc.Document, map[string]analysis.SecretSpan
 		doc.Coverage.FilesSkipped = 0
 	}
 	doc.Limitations = lims
-	if in.Read == nil || o.Failed() {
+	if in.Read == nil || o.Failed() || !doc.Tool.VersionTested {
 		return doc, nil
 	}
 	return doc, values

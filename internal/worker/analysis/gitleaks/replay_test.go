@@ -113,12 +113,14 @@ func TestReplayFindings(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Join(dir, "ignore")); err != nil || len(entries) != 0 {
 		t.Fatalf("ignore dir %v %v", entries, err)
 	}
-	// The match is read once, to count what stands around the value in it.
-	counted := strings.Replace(Template, `{{ $match := splitList "REDACTED" .Match }}`, "", 1)
-	for _, use := range []string{`{{ if eq (len $match) 2 }}`, `{{ len (first $match) }}`, `{{ len (last $match) }}`} {
+	// The match and its lines are read once, to count what stands around the
+	// value in them.
+	counted := Template
+	for _, use := range []string{`{{ $match := splitList "REDACTED" .Match }}`, `{{ $line := splitList "REDACTED" .Line }}`, `{{ if and (eq (len $match) 2) (eq (len $line) 2) }}`,
+		`{{ len (first $match) }}`, `{{ len (last $match) }}`, `{{ len (first $line) }}`, `{{ len (last $line) }}`} {
 		counted = strings.Replace(counted, use, "", 1)
 	}
-	for _, field := range []string{".Secret", ".Match", "$match", ".Line", ".Fingerprint", ".Commit", ".Author", ".Email"} {
+	for _, field := range []string{".Secret", ".Match", "$match", "$line", ".Line", ".Fingerprint", ".Commit", ".Author", ".Email"} {
 		if strings.Contains(counted, field) {
 			t.Fatalf("template prints %s", field)
 		}

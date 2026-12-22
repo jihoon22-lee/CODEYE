@@ -521,11 +521,13 @@ def check_structure_pack_contracts(validators: dict) -> int:
     ensure("--redact=100" in descriptor["execute"]["argv"] and descriptor["execute"]["argv"][-2] == "--", "gitleaks: full redaction, roots after --")
     template = re.search(r"^const Template = `([^`]*)`$", (adapters / secrets_name / (secrets_name + ".go")).read_text(encoding="utf-8"), re.M)
     ensure(template is not None, "gitleaks template constant not found")
-    # The match, in which --redact=100 replaced the value, is only counted.
-    printed = template.group(1).replace('{{ $match := splitList "REDACTED" .Match }}', "", 1)
-    for count in ("{{ if eq (len $match) 2 }}", "{{ len (first $match) }}", "{{ len (last $match) }}"):
+    # The match and its lines, in which --redact=100 replaced the value, are
+    # only counted.
+    printed = template.group(1)
+    for count in ('{{ $match := splitList "REDACTED" .Match }}', '{{ $line := splitList "REDACTED" .Line }}', "{{ if and (eq (len $match) 2) (eq (len $line) 2) }}",
+                  "{{ len (first $match) }}", "{{ len (last $match) }}", "{{ len (first $line) }}", "{{ len (last $line) }}"):
         printed = printed.replace(count, "", 1)
-    ensure(not re.search(r"\$match|\.(?:Secret|Match|Line|Fingerprint|Commit|Author|Email|Message)\b", printed), "gitleaks template must not print secret material")
+    ensure(not re.search(r"\$(?:match|line)|\.(?:Secret|Match|Line|Fingerprint|Commit|Author|Email|Message)\b", printed), "gitleaks template must not print secret material")
 
     def case(name, doc, metric, edit):
         nonlocal negatives

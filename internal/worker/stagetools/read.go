@@ -44,7 +44,7 @@ const (
 // not the working copy the commands change.
 type ReadSet struct {
 	src explore.Source
-	// hid: a line was shown without the secret it holds.
+	// hid: a line that holds a secret was hidden.
 	hid atomic.Bool
 }
 
@@ -52,14 +52,12 @@ type ReadSet struct {
 // read_file and search. src decides what of a file a model may see.
 func NewReadSet(src explore.Source) *ReadSet { return &ReadSet{src: src} }
 
-// Hid reports whether a line was shown without the secret it holds.
+// Hid reports whether a line was hidden for the secret it holds.
 func (r *ReadSet) Hid() bool { return r.hid.Load() }
 
-// hidden are the lines of p src shows without a secret, by number.
-func (r *ReadSet) hidden(p string) map[int]string {
-	if src, ok := r.src.(interface {
-		Hidden(p string) map[int]string
-	}); ok {
+// hidden are the numbers of the lines of p src hides for a secret.
+func (r *ReadSet) hidden(p string) map[int]bool {
+	if src, ok := r.src.(interface{ Hidden(p string) map[int]bool }); ok {
 		return src.Hidden(p)
 	}
 	return nil
@@ -72,7 +70,7 @@ func (r *ReadSet) Definitions() []Definition {
 			"glob":        str("Only files whose path matches, for example src/**/*.py. A pattern without / matches the file name."),
 		})},
 		{Name: ToolReadFile, Description: fmt.Sprintf("Read lines of one file of the project, as it was received for this analysis. Up to %d lines or %d KiB at a time. "+
-			"A secret in a file is shown as "+credshape.Masked+", or its whole line is; the numbers are still those of the file. Note a secret by its file and line only.", maxReadLines, maxReadResult>>10), InputSchema: object([]string{"path"}, props{
+			"A line that holds a secret is shown as "+credshape.Masked+"; the numbers are still those of the file. Note a secret by its file and line only.", maxReadLines, maxReadResult>>10), InputSchema: object([]string{"path"}, props{
 			"path":       str("File path from the project's top directory."),
 			"start_line": integer(1, 0, "First line, counted from 1. Omit for the start of the file."),
 			"end_line":   integer(1, 0, "Last line wanted. Omit for as much as one read returns."),
@@ -270,14 +268,14 @@ func (r *ReadSet) read(a *arguments) Result {
 		}
 		b.WriteString(line)
 		last = n
-		if _, is := hidden[n]; is {
+		if hidden[n] {
 			hid++
 		}
 	}
 	text := fmt.Sprintf("%s, lines %d-%d of %d\n%s", p, start, last, len(lines), b.String())
 	if hid > 0 {
 		r.hid.Store(true)
-		text += fmt.Sprintf("(%s shown with %s in place of a secret)\n", count(hid, "line"), credshape.Masked)
+		text += fmt.Sprintf("(%s shown as %s for a secret)\n", count(hid, "line"), credshape.Masked)
 	}
 	if last < end {
 		text += fmt.Sprintf("(go on with start_line %d)\n", last+1)
@@ -339,7 +337,7 @@ search:
 				break search
 			}
 			b.WriteString(text)
-			if _, is := hidden[n+1]; is {
+			if hidden[n+1] {
 				r.hid.Store(true)
 			}
 			hits++

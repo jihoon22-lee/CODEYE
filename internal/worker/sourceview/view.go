@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/secretlines"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -26,10 +27,10 @@ type View struct {
 }
 
 // verdict is what the gates on its content say of a file: the refusal code,
-// or what is shown in place of the lines that hold a secret, by number.
+// or the numbers of the lines hidden for a secret.
 type verdict struct {
 	refused string
-	shown   map[int]string
+	hidden  map[int]bool
 }
 
 // New opens the snapshot for reading. screen is what the secrets analysis
@@ -83,16 +84,16 @@ func (v *View) Refused() map[string]int {
 	return out
 }
 
-// Hidden are the lines of p, by number, a read shows without a secret they
-// hold: Lines has told what stands there instead.
-func (v *View) Hidden(p string) map[int]string {
+// Hidden are the numbers of the lines of p that hold a secret: Lines gives
+// credshape.Masked for each.
+func (v *View) Hidden(p string) map[int]bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.content[p].shown
+	return v.content[p].hidden
 }
 
-// Lines returns the text lines of p after every gate, without the secrets
-// they hold (secretlines.Hide), or the refusal code. An error is a failure
+// Lines returns the text lines of p after every gate, those that hold a secret
+// as credshape.Masked (secretlines.Hide), or the refusal code. An error is a failure
 // of the snapshot itself.
 func (v *View) Lines(p string) ([]string, string, error) {
 	e, ok := v.entries[p]
@@ -119,7 +120,7 @@ func (v *View) Lines(p string) ([]string, string, error) {
 	}
 	if !known {
 		// The blob is verified on every read, so its verdict stays.
-		content.shown, content.refused = screened(b, v.screen.Reported[p], v.known)
+		content.hidden, content.refused = screened(b, v.screen.Reported[p], v.known)
 		v.mu.Lock()
 		v.content[p] = content
 		v.mu.Unlock()
@@ -128,8 +129,8 @@ func (v *View) Lines(p string) ([]string, string, error) {
 		}
 	}
 	lines := secretlines.Split(string(b))
-	for n, s := range content.shown {
-		lines[n-1] = s
+	for n := range content.hidden {
+		lines[n-1] = credshape.Masked
 	}
 	return lines, "", nil
 }

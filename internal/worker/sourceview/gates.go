@@ -112,21 +112,20 @@ func PathRefusal(e source.Entry, withheld map[string]bool, outside func(p string
 func IsText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
 
 // screened applies the gates on a file's verified bytes: the refusal code, or
-// what is shown in place of the lines that hold a secret, by line number.
-// reported are the secrets the analysis found in it, known replaces the values
-// it found anywhere.
-func screened(b []byte, reported []secretlines.Report, known *strings.Replacer) (map[int]string, string) {
+// the numbers of the lines hidden for a secret. reported are the secrets the
+// analysis found in it, known replaces the values it found anywhere.
+func screened(b []byte, reported []secretlines.Report, known *strings.Replacer) (map[int]bool, string) {
 	if !IsText(b) {
 		return nil, explore.RefuseUnreadable
 	}
-	shown, ok := secretlines.Hide(string(b), reported, known)
+	hidden, ok := secretlines.Hide(string(b), reported, known)
 	switch {
 	case !ok:
 		return nil, explore.RefuseWithheld
 	case record.GeneratedHeader(b):
 		return nil, explore.RefuseGenerated
 	}
-	return shown, ""
+	return hidden, ""
 }
 
 // ReadVerified reads a snapshot blob of at most limit bytes and checks it
