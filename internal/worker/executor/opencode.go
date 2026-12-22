@@ -30,9 +30,9 @@ type LocalModelRelay struct {
 	Token   string `json:"token"`
 	Model   string `json:"model"`
 	// ToolRoundTrips is RelayMessagesFront when the relay serves the
-	// Anthropic Messages API at BaseURL (a Claude relay started with
-	// --messages-front): every call through it goes there, as built for a
-	// direct Anthropic call. "" when it serves chat completions only.
+	// Anthropic Messages API at BaseURL (a Claude relay whose file says so):
+	// every call through it goes there, as built for a direct Anthropic
+	// call. "" when it serves chat completions only.
 	ToolRoundTrips string `json:"tool_round_trips"`
 	// OutputTokens and ContextTokens are the limits the profile declares
 	// for the model, set by the adapter from the review budget (never read
