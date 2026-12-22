@@ -1,6 +1,7 @@
 package skipbasis
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -141,5 +142,10 @@ func TestReportOfStages(t *testing.T) {
 		if ok, why := Report("partial", []byte(c.body)); ok != (c.why == "") || why != c.why {
 			t.Errorf("%s: %v %q, want %q", c.name, ok, why, c.why)
 		}
+	}
+	// The code is one the worker still records: the report builder's test
+	// holds the list to that.
+	if !slices.Contains(DeniedByDefault, withoutCommands) {
+		t.Errorf("%s is not one of the codes denied by default", withoutCommands)
 	}
 }

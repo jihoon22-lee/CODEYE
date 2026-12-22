@@ -274,10 +274,10 @@ def run(base, root, env):
         # --- TC-490: 입력이 같은 두 번째 예약 실행은 분석하지 않고 skipped로 끝난다 -----------------------
         # 실제 serve의 reconcile이 매분 예약을 run으로 만들고, 실제 워커가 소스 확보 뒤 입력 digest를
         # 보고하며, controller가 직전 예약 run의 키와 비교해 정한다(docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
-        # optional: the fixture writes no analysis record, so a required fixture task leaves every report partial
-        # with analysis_artifact_missing, which is never a skip basis. An optional task gives the report a real
-        # analysis's repeatable gaps (no model review, no code excerpts).
-        (source / projects_dirs[2] / "codeye-fixture-mode").write_text("optional\n")
+        # no_model: the fixture leaves the gaps of a real analysis without a model (a record of each stage that
+        # says so, no code excerpts), which the same inputs give again. The other modes record no stage, and an
+        # analysis without the record of a stage is never a skip basis.
+        (source / projects_dirs[2] / "codeye-fixture-mode").write_text("no_model\n")
         target = projects[2]
         schedule = session.request("POST", f"projects/{target}/schedules", {
             "cron": "* * * * *", "timezone": "UTC",
