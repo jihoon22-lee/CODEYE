@@ -100,7 +100,9 @@ func TestReport(t *testing.T) {
 // ended as its model said, left only what the platform's limit leaves out,
 // or was not held for a reason the same inputs give again. One that was cut
 // off, whose record is missing or that names a rule nobody listed does not,
-// whatever the report's limitations say (TC-1822, TC-1823, TC-1824).
+// whatever the report's limitations say (TC-1822, TC-1823, TC-1824). Neither
+// does one whose browser was used without pictures, unless the model's server
+// refuses them (TC-1825).
 func TestReportOfStages(t *testing.T) {
 	stage := func(id, status, by, condition string) string {
 		s := `{"id":"` + id + `","status":"` + status + `","decided_by":"` + by + `"`
@@ -139,14 +141,33 @@ func TestReportOfStages(t *testing.T) {
 		// Only a stage that says why it had no commands explains those that
 		// were held without them.
 		{"without commands for no stated reason", report(lims+","+held, stage("load", "done", "stage_reported", "")), "limitation:stage_held_without_commands"},
+
+		{"without pictures the model's server refuses", report(lims+`,"stage_held_without_pictures:model_request_refused"`, stage("app", "partial", "stage_reported", "")), ""},
+		{"without pictures after a server that was away", report(lims+`,"stage_held_without_pictures:model_unavailable"`, stage("app", "partial", "stage_reported", "")), "limitation:stage_held_without_pictures"},
+		{"without pictures for no stated reason", report(lims+`,"stage_held_without_pictures"`, stage("app", "partial", "stage_reported", "")), "limitation:stage_held_without_pictures"},
 	} {
 		if ok, why := Report("partial", []byte(c.body)); ok != (c.why == "") || why != c.why {
 			t.Errorf("%s: %v %q, want %q", c.name, ok, why, c.why)
 		}
 	}
-	// The code is one the worker still records: the report builder's test
+	// The same of a report every stage of which was done.
+	for limitation, why := range map[string]string{
+		"stage_held_without_pictures:model_request_refused": "",
+		"stage_held_without_pictures:model_unavailable":     "limitation:stage_held_without_pictures",
+		"stage_held_without_pictures":                       "limitation:stage_held_without_pictures",
+		// What a completed report says otherwise takes nothing from it.
+		"model_input_not_secret_screened": "",
+	} {
+		body := `{"status":"completed","limitations":["metrics_not_defects","` + limitation + `"]}`
+		if ok, got := Report("completed", []byte(body)); ok != (why == "") || got != why {
+			t.Errorf("completed with %s: %v %q, want %q", limitation, ok, got, why)
+		}
+	}
+	// The codes are ones the worker still records: the report builder's test
 	// holds the list to that.
-	if !slices.Contains(DeniedByDefault, withoutCommands) {
-		t.Errorf("%s is not one of the codes denied by default", withoutCommands)
+	for _, code := range []string{withoutCommands, withoutPictures, requestRefused} {
+		if !slices.Contains(DeniedByDefault, code) {
+			t.Errorf("%s is not one of the codes denied by default", code)
+		}
 	}
 }

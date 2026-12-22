@@ -517,7 +517,7 @@ func TestTC492PartialReportWithSucceededTasksAnalyses(t *testing.T) {
 	}
 }
 
-// TC-1822, TC-1823: the next scheduled run of the same source analyses again
+// TC-1822, TC-1823, TC-1825: the next scheduled run of the same source analyses again
 // after an analysis one of whose stages was cut off, though every task of it
 // succeeded and its report names no gap; it is skipped when the stage ended
 // as its model said.
@@ -541,6 +541,29 @@ func TestScheduleAnalysesAgainAfterACutStage(t *testing.T) {
 	o, run = e.fire()
 	if got, want := decision(e.inputs(o, sourceA, envA)), "skip "+e.previousRun(run); got != want {
 		t.Fatalf("after a stage the model ended: %s, want %s", got, want)
+	}
+	e.skipped(o)
+
+	// TC-1825: every stage was done, but screens were looked at without
+	// pictures: after a server that was away for a while, and one that takes
+	// no more of them.
+	unseen := func(why string) string {
+		return `{"status":"completed","builder":{"version":"` + report.BuilderVersion + `"},"limitations":["stage_held_without_pictures:` + why + `"],"coverage":{"test_status":"not_run","ai_review":{"status":"completed","required_tasks":[]}}}`
+	}
+	o, run = e.fire()
+	e.inputs(o, sourceB, envA)
+	e.publish(o, run, "succeeded", "", report.BuilderVersion, unseen("model_unavailable"))
+	o, run = e.fire()
+	if got := decision(e.inputs(o, sourceB, envA)); got != "analyse" {
+		t.Fatalf("after screens without pictures: %s", got)
+	}
+	if got, want := e.why(run), "basis_report_not_repeatable:limitation:stage_held_without_pictures"; got != want {
+		t.Fatalf("reason: %s, want %s", got, want)
+	}
+	e.publish(o, run, "succeeded", "", report.BuilderVersion, unseen("model_request_refused"))
+	o, run = e.fire()
+	if got, want := decision(e.inputs(o, sourceB, envA)), "skip "+e.previousRun(run); got != want {
+		t.Fatalf("after pictures the server refused: %s, want %s", got, want)
 	}
 	e.skipped(o)
 }

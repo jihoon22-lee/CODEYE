@@ -184,7 +184,9 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 그림을 본 대화가 모델 서버의 오류로 끊기면 남은 일을 그림 없는 새 대화에 한 번 맡긴다([A245](DECISIONS.md#분석-단계)). 요청 하나에 받는 그림의 수는 서버마다 다르고, 넘긴 대화는 다시 답을 받지 못한다.
 
 - 새 대화는 맡은 것 가운데 결과가 없는 것과 `not_tried`로 적은 것만 받고, 앞 대화의 기록을 본다. 시간은 앞 대화가 남긴 만큼이다. 진행 화면의 대화 번호는 그대로다.
-- 새 대화가 답을 받으면 그 분석의 뒤 대화도 그림 없이 한다. 새 대화도 끊기면 그 이유로 끝난다.
+- 서버가 요청을 받지 않아(`model_request_refused`) 끊겼고 새 대화가 답을 받으면, 그 분석의 뒤 대화도 그림 없이 한다. 5xx나 침묵으로 끊긴 것은 남은 일만 그림 없이 하고, 다음 대화는 다시 그림을 본다.
+- 새 대화도 끊기면 그 이유로 끝난다.
+- 그림 없는 대화가 브라우저를 썼으면 단계에 한계 `stage_held_without_pictures:<끊긴 코드>`를 남긴다. 그 화면은 글과 목록만 보고 확인했고, 겹침이나 색처럼 그림에만 보이는 것은 확인하지 못했다는 뜻이다. 끊긴 코드는 `model_request_refused`, `model_unavailable` 등이다.
 - 남은 것이나 남은 시간이 없을 때, 사용량 제한(429)으로 끊겼을 때는 새 대화를 열지 않는다.
 
 플랫폼에 없는 도구를 요청한 대화는 그때까지의 기록을 버린다([A197](DECISIONS.md)). 프로그램이 끝났는지 확인하지 못하면 `recovery_required`로 끝내고 뒤 단계를 시작하지 않는다.
@@ -250,7 +252,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 출력(`text/plain`)과 화면(`image/png`)은 따로 저장하고, 같은 내용은 한 번만 저장한다. 상한을 넘거나 읽지 못해 저장하지 못한 것은 `not_saved`에 이유를 적는다.
 
-`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
+`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 화면을 [그림 없이](#하지-못하는-조건) 확인한 단계(`stage_held_without_pictures:<끊긴 코드>`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
 
 ### 점검 목록과 실행 방법의 저장
 
@@ -1386,7 +1388,7 @@ codeye serve --reconcile-interval 5s
 - **기준 run.** 같은 예약이 만든 run 중 이 run보다 앞서 만들어졌고 생략되지 않은 가장 최근 run 하나다.
   - 더 앞을 찾지 않으므로 사이에 실패나 바뀐 입력이 있으면 반드시 분석한다.
   - 기준은 다음을 모두 만족해야 한다.
-    - `completed`이거나 `partial`이면서 그 빈칸이 모두 같은 입력으로 다시 나올 이유다.
+    - `completed`이거나 `partial`이면서 그 빈칸이 모두 같은 입력으로 다시 나올 이유다. `completed`여도 아래의 그림 없이 확인한 단계의 한계는 본다.
       - 다시 나올 이유는 [`internal/skipbasis`](../internal/skipbasis/skipbasis.go)의 허용 목록에 이름으로 적은 사유뿐이고, 목록에 없는 사유는 모두 다시 분석한다.
       - **허용 목록.**
         - 노드에 도구가 없다는 일곱 사유(`javac_unavailable`, `java_release_unavailable`, `toolchain_unavailable`, `tool_unavailable`, `gcc_analyzer_unavailable`, `linker_unavailable`, `test_tool_unavailable`, 도구 구성이 키에 있다)
@@ -1414,6 +1416,7 @@ codeye serve --reconcile-interval 5s
         - task가 모두 성공해도 보고서가 `partial`일 수 있으므로 최신 보고서 본문도 본다.
           - 한계(`limitations`)는 모두 허용 목록에 있어야 하고
             - 명령 없이 한 단계가 있다는 `stage_held_without_commands`는 저장소 코드 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 허가하지 않은 것은 설정이라 키에 있다.
+            - 화면을 그림 없이 확인했다는 `stage_held_without_pictures`는 모델 서버가 요청을 받지 않은 것(`:model_request_refused`)만 받는다. 같은 서버는 다시 거절한다. 서버가 잠시 끊긴 것은 다음에 그림을 볼 수 있으므로 분석한다([A245](DECISIONS.md#분석-단계)).
           - 열세 단계는 모두 다음 가운데 하나여야 한다([A244](DECISIONS.md#분석-단계)).
             - `done`이나 `not_applicable`이다.
             - `partial`이나 `not_done`이지만 모델이 그렇게 끝냈다(`decided_by`가 `stage_reported`).
