@@ -3,6 +3,7 @@ package guide
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -235,6 +236,34 @@ func TestStoredChecklistIsFilledInAndTrimmed(t *testing.T) {
 	}
 	if got := fields(lists["removed"], "id"); !slices.Equal(got, []string{items[1].Str("id")}) {
 		t.Errorf("removed %v", got)
+	}
+}
+
+// TC-1702: what a conversation without a valid end recorded is taken back
+// whole: its entries, and the earlier ones it replaced or removed return.
+func TestDiscardedConversationLeavesNoRecord(t *testing.T) {
+	r := example(t)
+	p := pack(t)
+	b := p.NewBook(p.Stage("checklist"), r, exampleWorld(t, r))
+	items := r.List("checklist.items")
+	b.Preset("items", items[:2])
+	var saved map[string][]Entry
+	b.OnRecord(func(l map[string][]Entry) error { saved = l; return nil })
+	h := b.Hand(nil)
+	for list, e := range map[string]Entry{"items": clone(t, items[0], Entry{"name": "다른 이름"}), "removed": {"id": items[1].Str("id"), "reason": "없어진 기능"}} {
+		if _, faults, err := h.Record(list, raw(t, e)); err != nil || faults != nil {
+			t.Fatal(list, faults, err)
+		}
+	}
+	if _, faults, err := h.Record("items", raw(t, items[2])); err != nil || faults != nil {
+		t.Fatal(faults, err)
+	}
+	if err := h.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]Entry{"items": items[:2], "removed": {}}
+	if got := b.Lists(); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(saved, want) || h.Count() != 0 {
+		t.Fatalf("lists %v, saved %v, count %d", got, saved, h.Count())
 	}
 }
 

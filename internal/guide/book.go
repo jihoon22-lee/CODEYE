@@ -173,6 +173,8 @@ type Hand struct {
 	book  *Book
 	n     int
 	share Share
+	// begin are the lists as the conversation found them.
+	begin map[string][]kept
 }
 
 // Hand opens the records to a new conversation. A nil share means the stage
@@ -181,7 +183,30 @@ func (b *Book) Hand(share Share) *Hand {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.hands++
-	return &Hand{book: b, n: b.hands, share: share}
+	return &Hand{book: b, n: b.hands, share: share, begin: b.copyLists()}
+}
+
+func (b *Book) copyLists() map[string][]kept {
+	out := map[string][]kept{}
+	for name, l := range b.lists {
+		out[name] = slices.Clone(l)
+	}
+	return out
+}
+
+// Discard takes back everything the conversation recorded: one that ended in
+// a way its results may not be used leaves the lists as it found them. The
+// conversations of a stage run one after another, so nothing else is lost.
+func (h *Hand) Discard() error {
+	b := h.book
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lists = h.begin
+	h.begin = b.copyLists()
+	if b.saved == nil {
+		return nil
+	}
+	return b.saved(b.all())
 }
 
 // Outcome is an accepted record.
@@ -222,10 +247,7 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if faults = h.relations(list, entry); len(faults) > 0 {
 		return Outcome{}, faults, nil
 	}
-	previous := map[string][]kept{}
-	for name, l := range b.lists {
-		previous[name] = slices.Clone(l)
-	}
+	previous := b.copyLists()
 	out := Outcome{}
 	if from := counterpart[list]; list == "removed" && !b.preset[from][entry.key(b.stage.Records[from])] {
 		// Nothing was removed since an earlier analysis: the model takes an
