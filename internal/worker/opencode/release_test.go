@@ -50,48 +50,32 @@ func TestParseVersion(t *testing.T) {
 	}
 }
 
-// The release decides the run command: 1.x keeps the arguments it was
-// verified with; 2.x and later run a private server of their own in the
-// working directory, with its log level set, and no 1.x-only flag.
-func TestRunCommandFollowsTheRelease(t *testing.T) {
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: time.Minute}
-	for _, tc := range []struct {
-		answer, release string
-		server          bool
-	}{
-		{"1.19.5\n", "1.19.5", false},
-		{"1.19.6\n", "1.19.6", false},
-		{"opencode v2.4.5\n", "2.4.5", true},
-		{"opencode v3.1.0\n", "3.1.0", true},
-	} {
-		t.Run(tc.release, func(t *testing.T) {
-			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "verify", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`)}
-			var run executor.Spec
-			reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-				if reflect.DeepEqual(s.Args, []string{"--version"}) {
-					if len(s.Env) != 0 {
-						t.Fatalf("version probe env %v", s.Env)
-					}
-					return successful(tc.answer)
+// A message runs a private server of its own in the session's directory,
+// with its log level set and the message on standard input; the version
+// probe before it has no environment of its own.
+func TestRunCommand(t *testing.T) {
+	cfg := localConfig(t, time.Minute)
+	for _, release := range []string{"2.4.5", "3.1.0"} {
+		scratch := t.TempDir()
+		var run executor.Spec
+		reply := ask(t.Context(), t, cfg, scratch, runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
+			if reflect.DeepEqual(s.Args, []string{"--version"}) {
+				if len(s.Env) != 0 {
+					t.Fatalf("version probe env %v", s.Env)
 				}
-				run = s
-				proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-				return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{"sum":5}}`))
-			}), q)
-			if reply.Reason != "" || reply.Version != tc.release || VersionUntested(reply.Version) != !VersionTested(tc.release) {
-				t.Fatalf("%+v", reply)
+				return successful("opencode v" + release + "\n")
 			}
-			marker := run.Args[len(run.Args)-1]
-			want := []string{"run", "--pure", "--print-logs", "--log-level", "ERROR", "--model", cfg.Model, "--format", "json", "--title", "CODEYE verify", "--dir", run.Dir, "--file", marker}
-			wantEnv := map[string]string(nil)
-			if tc.server {
-				want = []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", cfg.Model, "--format", "json", "--title", "CODEYE verify", "--file", marker}
-				wantEnv = map[string]string{"OPENCODE_LOG_LEVEL": "ERROR"}
-			}
-			if !reflect.DeepEqual(run.Args, want) || !reflect.DeepEqual(run.Env, wantEnv) || filepath.Dir(marker) != run.Dir {
-				t.Fatalf("args %q env %v", run.Args, run.Env)
-			}
-		})
+			run = s
+			return successful(events("5"))
+		}))
+		if reply.Reason != "" || reply.Version != release || VersionUntested(reply.Version) != !VersionTested(release) {
+			t.Fatalf("%+v", reply)
+		}
+		want := []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", cfg.Model, "--format", "json", "--title", "CODEYE stage"}
+		if !reflect.DeepEqual(run.Args, want) || !reflect.DeepEqual(run.Env, map[string]string{"OPENCODE_LOG_LEVEL": "ERROR"}) ||
+			filepath.Dir(run.Dir) != scratch || run.WorkspaceRoot != run.Dir || string(run.Stdin) != "Return the sum of 2 and 3." || !run.OpenCodeServerGeneration || run.OpenCodeModel != cfg.Model {
+			t.Fatalf("args %q env %v dir %s stdin %q", run.Args, run.Env, run.Dir, run.Stdin)
+		}
 	}
 }
 
@@ -102,16 +86,10 @@ func TestServerLogLevelKeepsTheCAEnvironment(t *testing.T) {
 	if err := os.WriteFile(bundle, []byte("-----BEGIN CERTIFICATE-----\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: time.Minute, CABundle: bundle}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "verify", Input: json.RawMessage(`{}`)}
+	cfg := localConfig(t, time.Minute)
+	cfg.CABundle = bundle
 	var run executor.Spec
-	cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-		if reflect.DeepEqual(s.Args, []string{"--version"}) {
-			return successful("opencode v2.4.5\n")
-		}
-		run = s
-		return successful("")
-	}), q)
+	ask(t.Context(), t, cfg, t.TempDir(), captureRun(&run))
 	want := executor.CAEnv(bundle)
 	want["OPENCODE_LOG_LEVEL"] = "ERROR"
 	if !reflect.DeepEqual(run.Env, want) {
@@ -120,34 +98,23 @@ func TestServerLogLevelKeepsTheCAEnvironment(t *testing.T) {
 }
 
 // 2.x announces each provider retry of the open step with a retry event
-// (no part); the answer the step streams after it is collected as usual.
-// A retry of another session or after the answer is not accepted.
+// (no part); the answer the step streams after it is read as usual. A retry
+// of another session or after the answer is not accepted.
 func TestRetryEventsAreSkipped(t *testing.T) {
-	proof := strings.Repeat("a", 64)
-	answer := `{"workspace_proof":"` + proof + `","result":{"sum":5}}`
 	retry := func(session string) string {
 		line, _ := json.Marshal(map[string]any{"type": "retry", "sessionID": session, "messageID": "msg", "attempt": 2,
 			"error": map[string]any{"type": "provider.internal", "message": "upstream", "status": 500}})
 		return string(line) + "\n"
 	}
-	lines := strings.SplitAfter(events(answer), "\n")
-	withRetry := lines[0] + retry("session") + retry("session") + strings.Join(lines[1:], "")
-	if out, usage, _, reason := collect([]byte(withRetry), proof); reason != "" || string(out) != `{"sum":5}` || usage == nil {
-		t.Fatalf("collect: %q %s", reason, out)
+	lines := strings.SplitAfter(events("answer"), "\n")
+	rest := strings.Join(lines[1:], "")
+	if text, usage, _, reason := collectText([]byte(lines[0]+retry("session")+retry("session")+rest), false); reason != "" || text != "answer" || usage == nil {
+		t.Fatalf("%q %q", reason, text)
 	}
-	if _, _, _, reason := collect([]byte(lines[0]+retry("other")+strings.Join(lines[1:], "")), proof); reason != "model_output_invalid" {
-		t.Fatalf("another session's retry: %q", reason)
-	}
-	if _, _, _, reason := collect([]byte(events(answer)+retry("session")), proof); reason != "model_output_invalid" {
-		t.Fatalf("retry after the answer: %q", reason)
-	}
-	steps := stepEvents(answerStep(answer))
-	stepLines := strings.SplitAfter(steps, "\n")
-	if out, _, _, turns, reason := collectSteps([]byte(stepLines[0]+retry("session")+strings.Join(stepLines[1:], "")), proof); reason != "" || turns != 1 || string(out) != `{"sum":5}` {
-		t.Fatalf("collectSteps: %q %d %s", reason, turns, out)
-	}
-	if _, _, _, _, reason := collectSteps([]byte(steps+retry("session")), proof); reason != "model_output_invalid" {
-		t.Fatalf("collectSteps retry after the answer: %q", reason)
+	for name, stream := range map[string]string{"another session's retry": lines[0] + retry("other") + rest, "retry after the answer": events("answer") + retry("session")} {
+		if _, _, _, reason := collectText([]byte(stream), false); reason != invalidAnswer {
+			t.Fatalf("%s: %q", name, reason)
+		}
 	}
 }
 
@@ -169,7 +136,7 @@ func TestErrorEventShapes(t *testing.T) {
 		`{"type":"error","sessionID":"s","error":{"type":"provider.free-limit","message":"m"}}`:            "model_rate_limited",
 		`{"type":"error","sessionID":"s","error":{"type":"provider.internal","status":500}}`:               "model_unavailable",
 		`{"type":"error","sessionID":"s","error":{"type":"unknown","message":"File not found: identity"}}`: "model_unavailable",
-		`{"type":"error","sessionID":"s","error":{"type":"output-limit","message":"Response still cut"}}`:  LimOutputCapReached,
+		`{"type":"error","sessionID":"s","error":{"type":"output-limit","message":"Response still cut"}}`:  outputCapped,
 		`{"type":"retry","sessionID":"s","error":{"type":"provider.internal","status":500}}`:               "",
 		`{"type":"step_finish","sessionID":"s","part":{"reason":"stop"}}`:                                  "",
 	} {
@@ -179,163 +146,36 @@ func TestErrorEventShapes(t *testing.T) {
 	}
 }
 
-// A 2.x run that ends with the output-limit error is the provider's cap
-// stop: model_output_incomplete with the cap reached, as 1.x's step that
-// ends with length.
-func TestOutputLimitErrorIsTheCapStop(t *testing.T) {
-	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: time.Minute,
-		Roles: map[string]RoleSetting{"investigate": {OutputTokens: 24000}}}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
-	stdout := stepEvents([]map[string]any{{"type": "step_start"}, {"type": "text", "text": "{\"workspace"}, {"type": "step_finish", "reason": "length"}}) +
-		`{"type":"error","sessionID":"session","error":{"type":"output-limit","message":"Response still truncated after two output token limit continuations"}}` + "\n"
-	reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-		if reflect.DeepEqual(s.Args, []string{"--version"}) {
-			return successful("opencode v2.4.5\n")
-		}
-		code := 1
-		return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(stdout)}}
-	}), q)
-	if reply.Reason != "model_output_incomplete" || !reply.CapStopped() || reply.OutputCap != 24000 || reply.Output != nil {
-		t.Fatalf("%+v", reply)
+// A message whose capped step was followed by a refused continuation, by a
+// continuation that completed or by OpenCode's output-limit error ends at
+// the output cap and carries no text; an error before any capped step keeps
+// its own class. The usage is that of every step the output finished.
+func TestCapStopAndItsContinuations(t *testing.T) {
+	capped := func(n int) string {
+		return sessionLine("step_start", nil) + sessionLine("text", map[string]any{"text": "부분"}) +
+			sessionLine("step_finish", map[string]any{"reason": "length", "tokens": map[string]int{"input": 1000 * n, "output": 24000}})
 	}
-	// The continuation 2.x sends after the cap stop is refused (the budget
-	// relay's Messages front does): the call is still the cap stop, not an
-	// unavailable model. An error before any capped step keeps its class.
+	failed := func(kind string) string {
+		return `{"type":"error","sessionID":"ses_s","error":{"type":"` + kind + `","status":400}}` + "\n"
+	}
 	for name, c := range map[string]struct {
 		stdout string
-		want   string
+		exit   int
+		reason string
+		usage  Usage
 	}{
-		"refused continuation": {stepEvents([]map[string]any{{"type": "step_start"}, {"type": "text", "text": "{\"workspace"}, {"type": "step_finish", "reason": "length"}}) +
-			`{"type":"error","sessionID":"session","error":{"type":"unknown","status":400}}` + "\n", "model_output_incomplete"},
-		"error before the cap": {`{"type":"error","sessionID":"session","error":{"type":"unknown","status":400}}` + "\n" +
-			stepEvents([]map[string]any{{"type": "step_start"}, {"type": "step_finish", "reason": "length"}}), "model_unavailable"},
+		"refused continuation":   {capped(1) + failed("unknown"), 1, ReasonStepOutputCap, Usage{1000, 24000}},
+		"completed continuation": {capped(1) + strings.Join(answerLines("나머지"), ""), 0, ReasonStepOutputCap, Usage{1004, 24002}},
+		"output-limit error":     {capped(1) + capped(2) + capped(3) + failed(outputLimitError), 1, ReasonStepOutputCap, Usage{6000, 72000}},
+		"error before the cap":   {failed("unknown") + capped(1), 1, "model_unavailable", Usage{1000, 24000}},
 	} {
-		reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-			if reflect.DeepEqual(s.Args, []string{"--version"}) {
-				return successful("opencode v2.4.5\n")
-			}
-			code := 1
-			return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(c.stdout)}}
-		}), q)
-		if reply.Reason != c.want || reply.CapStopped() != (c.want == "model_output_incomplete") {
-			t.Fatalf("%s: %+v", name, reply)
+		reply := ask(t.Context(), t, keyConfig(t), t.TempDir(), endedRunner(exited(c.exit), []string{c.stdout}))
+		if reply.Reason != c.reason || reply.CapStopped() != (c.reason == ReasonStepOutputCap) || reply.Text != "" || reply.Usage == nil || *reply.Usage != c.usage {
+			t.Fatalf("%s: %+v usage %+v", name, reply, reply.Usage)
 		}
 	}
-}
-
-// After a step that the cap stopped, 2.x asks the provider to continue in
-// a new message of the same session. When that continuation completes, the
-// stitched text is still not an answer: the first length step ends the
-// call as the cap stop, whether the run exits with success or not.
-func TestContinuationAfterTheCapIsNotTheAnswer(t *testing.T) {
-	proof := strings.Repeat("a", 64)
-	head := []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"` + proof + `","res`}, {"type": "step_finish", "reason": "length"}}
-	tail := answerStep(`ult":{"sum":5}}`)
-	stitched := stepEvents(head, tail)
-	if out, _, _, reason := collect([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
-		t.Fatalf("collect: %q %s", reason, out)
-	}
-	if out, _, _, _, reason := collectSteps([]byte(stitched), proof); reason != LimOutputCapReached || out != nil {
-		t.Fatalf("collectSteps: %q %s", reason, out)
-	}
-	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: time.Minute,
-		Roles: map[string]RoleSetting{"investigate": {OutputTokens: 24000}}}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
-	reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-		if reflect.DeepEqual(s.Args, []string{"--version"}) {
-			return successful("opencode v2.4.5\n")
-		}
-		proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-		p := strings.TrimSpace(string(proof))
-		first := []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"` + p + `","res`}, {"type": "step_finish", "reason": "length"}}
-		return successful(stepEvents(first, answerStep(`ult":{}}`)))
-	}), q)
-	if reply.Reason != "model_output_incomplete" || !reply.CapStopped() || reply.OutputCap != 24000 || reply.Output != nil {
-		t.Fatalf("%+v", reply)
-	}
-}
-
-// A cap-stopped call records the tokens the provider billed for every step
-// the output finished: on 2.x the capped answer and the continuations that
-// followed (here also ending in the output-limit error), on 1.x the one
-// capped step. The text is still not an answer.
-func TestCapStopRecordsTheBilledTokens(t *testing.T) {
-	capped := func(n int) []map[string]any {
-		return []map[string]any{{"type": "step_start"}, {"type": "text", "text": `{"workspace_proof":"x`},
-			{"type": "step_finish", "reason": "length", "tokens": map[string]int{"input": 1000 * n, "output": 24000}}}
-	}
-	limit := `{"type":"error","sessionID":"session","error":{"type":"output-limit","status":0}}` + "\n"
-	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
-	for _, tc := range []struct {
-		name, version, stdout string
-		exit                  int
-		want                  Usage
-	}{
-		{"1.x, one capped step", "1.19.6\n", stepEvents(capped(1)), 0, Usage{Input: 1000, Output: 24000}},
-		{"2.x, the capped step and two continuations", "opencode v2.4.5\n", stepEvents(capped(1), capped(2), capped(3)) + limit, 1, Usage{Input: 6000, Output: 72000}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: time.Minute,
-				Roles: map[string]RoleSetting{"investigate": {OutputTokens: 24000}}}
-			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
-			reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-				if reflect.DeepEqual(s.Args, []string{"--version"}) {
-					return successful(tc.version)
-				}
-				code := tc.exit
-				return executor.Result{Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(tc.stdout)}}
-			}), q)
-			if !reply.CapStopped() || reply.Output != nil || reply.Usage == nil || *reply.Usage != tc.want {
-				t.Fatalf("%+v usage %+v", reply, reply.Usage)
-			}
-		})
-	}
-}
-
-// OpenCode 2.x sends OpenAI (provider ID openai) no output cap whatever the
-// model declares: the call records no declared cap and that the setting
-// was not applied. Other providers, the relay and 1.x keep the cap.
-func TestOpenAIOutputCapUnderTheServerGeneration(t *testing.T) {
-	for _, tc := range []struct {
-		name, provider, model, answer string
-		cap                           int
-		notApplied                    bool
-	}{
-		{"openai 2.x", "openai", "openai/gpt-6.2-sol", "opencode v2.4.5", 0, true},
-		{"openai 1.x", "openai", "openai/gpt-6.2-sol", "1.19.6", 24000, false},
-		{"anthropic 2.x", "anthropic", "anthropic/claude-sonnet-5-5", "opencode v2.4.5", 24000, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"`+tc.provider+`","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
-			cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: tc.model, CredentialFile: key, Timeout: time.Minute,
-				Roles: map[string]RoleSetting{"investigate": {OutputTokens: 24000}}}
-			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Input: json.RawMessage(`{}`)}
-			reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-				if reflect.DeepEqual(s.Args, []string{"--version"}) {
-					return successful(tc.answer + "\n")
-				}
-				proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-				return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{}}`))
-			}), q)
-			if reply.Reason != "" || reply.OutputCap != tc.cap || reply.SettingNotApplied != tc.notApplied {
-				t.Fatalf("%+v", reply)
-			}
-		})
-	}
-	// With no cap set nothing is said: the call declared none either way.
-	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"openai","api_key":"fake-key-0123456789","base_url":"http://127.0.0.1:9/v1"}`, 0o600)
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", CredentialFile: key, Timeout: time.Minute}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "verify", Input: json.RawMessage(`{}`)}
-	reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-		if reflect.DeepEqual(s.Args, []string{"--version"}) {
-			return successful("opencode v2.4.5\n")
-		}
-		proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-		return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{}}`))
-	}), q)
-	if reply.Reason != "" || reply.OutputCap != 0 || reply.SettingNotApplied {
-		t.Fatalf("no cap: %+v", reply)
+	// The mark belongs to the cap stop: a cleanup failure after it is not one.
+	if (Reply{Reason: "recovery_required", OutputCapReached: true}).CapStopped() {
+		t.Fatal("a recovery_required message counted as a cap stop")
 	}
 }

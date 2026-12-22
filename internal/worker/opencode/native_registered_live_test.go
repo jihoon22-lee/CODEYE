@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,8 +23,7 @@ import (
 
 // chatUpstream is a loopback OpenAI-compatible chat completions server. It
 // keeps every request and answers as a reasoning model would: a reasoning
-// delta in reasoning_content, then the text that proves the workspace file
-// was read (the last 64-digit hex string of the request), then usage.
+// delta in reasoning_content, then a short text, then usage.
 type chatUpstream struct {
 	mu   sync.Mutex
 	reqs []chatRequest
@@ -35,8 +33,6 @@ type chatRequest struct {
 	Path, Authorization string
 	Body                map[string]any
 }
-
-var proofForm = regexp.MustCompile(`[0-9a-f]{64}`)
 
 func (u *chatUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
@@ -48,11 +44,6 @@ func (u *chatUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
 		http.Error(w, "not here", http.StatusNotFound)
 		return
-	}
-	proofs := proofForm.FindAllString(string(raw), -1)
-	answer := `{"result":{"sum":5}}`
-	if len(proofs) > 0 {
-		answer = `{"workspace_proof":"` + proofs[len(proofs)-1] + `","result":{"sum":5}}`
 	}
 	chunk := func(delta map[string]any, finish any, usage any) {
 		event := map[string]any{"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": "m",
@@ -66,7 +57,7 @@ func (u *chatUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	chunk(map[string]any{"role": "assistant", "content": ""}, nil, nil)
 	chunk(map[string]any{"reasoning_content": "thinking"}, nil, nil)
-	chunk(map[string]any{"content": answer}, nil, nil)
+	chunk(map[string]any{"content": "5"}, nil, nil)
 	chunk(map[string]any{}, "stop", map[string]any{"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8})
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
@@ -128,33 +119,12 @@ func registeredFile(upstream, marker, mcpURL, maxTokensField string, streamUsage
 	return string(data)
 }
 
-// legacyOf is what a person would write for OpenCode 1.x for the same model:
-// the connection, the output limit and the stream usage option.
-func legacyOf(upstream string, streamUsage bool, outputCap int) string {
-	options := map[string]any{"baseURL": upstream + "/v1", "apiKey": "fixture-" + "key-0123456789"}
-	if !streamUsage {
-		options["includeUsage"] = false
-	}
-	data, _ := json.Marshal(map[string]any{"enabled_providers": []string{"local"}, "model": "local/Local LLM", "small_model": "local/Local LLM",
-		"permission": "deny", "tools": map[string]bool{"*": false}, "autoupdate": false, "lsp": false, "formatter": false, "plugin": []string{},
-		"provider": map[string]any{"local": map[string]any{"npm": "@ai-sdk/openai-compatible", "options": options,
-			"models": map[string]any{"Local LLM": map[string]any{"name": "Local LLM", "tool_call": false, "limit": map[string]any{"context": 1048576, "output": outputCap}}}}}})
-	return string(data)
-}
-
 // plainRun is plain OpenCode: the release's own `run` of the model with the
 // configuration file's content as it would read it, in an isolated profile.
 func plainRun(t *testing.T, bin, content string) {
 	t.Helper()
 	dir := t.TempDir()
-	release := liveVersion(t, bin)
-	if release == "" {
-		t.Fatal("the binary did not answer --version")
-	}
-	args := []string{"run", "--pure", "--print-logs", "--log-level", "ERROR", "--model", "local/Local LLM", "--format", "json", "--title", "t", "--dir", dir, "hello"}
-	if releaseMajor(release) >= serverGeneration {
-		args = []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", "local/Local LLM", "--format", "json", "--title", "t", "hello"}
-	}
+	args := []string{"run", "--standalone", "--print-logs", "--log-level", "error", "--model", "local/Local LLM", "--format", "json", "--title", "t", "hello"}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -178,21 +148,15 @@ func withoutToolSources(file string) string {
 	return string(data)
 }
 
-// TestLiveRegisteredModelFromTwoPointXFile: a model registered in an OpenCode
-// 2.x configuration file, a name of two words, is called through the managed
-// profile. With OpenCode 2.x the model server is sent the request plain
-// OpenCode 2.x sends for the same entry (path, authorization, model, the
-// output cap under the file's own field name, stream usage, no reasoning
-// field in a request); with 1.x, the request plain 1.x sends for the same
-// connection written in its own form. A setting 1.x cannot apply makes no
-// call. Nothing else in the file (MCP servers, language servers, plugins,
-// agents, commands, permissions, the model's tool capability) reaches the
-// call. Explicit opt-in, never a paid call: CODEYE_TEST_OPENCODE_BIN.
-func TestLiveRegisteredModelFromTwoPointXFile(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("registered-model check not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
+// TestLiveRegisteredModelFile: a model registered in an OpenCode 2.x
+// configuration file, a name of two words, is called through the managed
+// profile. The model server is sent the request plain OpenCode sends for
+// the same entry (path, authorization, model, the output cap under the
+// file's own field name, stream usage, no reasoning field in a request).
+// Nothing else in the file (MCP servers, language servers, plugins, agents,
+// commands, permissions, the model's tool capability) reaches the message.
+func TestLiveRegisteredModelFile(t *testing.T) {
+	bin, release := liveBin(t)
 	const outputCap = 8192
 	for _, tc := range []struct {
 		name, field string
@@ -216,19 +180,10 @@ func TestLiveRegisteredModelFromTwoPointXFile(t *testing.T) {
 			if err := os.WriteFile(path, []byte(registeredFile(oursServer.URL, marker, mcp.URL+"/mcp", tc.field, tc.usage, outputCap)), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			cfg := Config{Executable: bin, Model: "local/Local LLM", ConfigFile: path, NativeHome: dir, Timeout: 2 * time.Minute,
-				Roles: map[string]RoleSetting{"verify": {OutputTokens: outputCap}}}
-			q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2}`)}
-			reply := cfg.Review(t.Context(), &executor.Executor{}, q)
-			major := releaseMajor(reply.Version)
-			if major < serverGeneration && tc.field == "max_completion_tokens" {
-				if reply.Reason != ReasonCompatibilityUnsupported || len(ours.params()) != 0 {
-					t.Fatalf("1.x with max_completion_tokens: %q, %d requests", reply.Reason, len(ours.params()))
-				}
-				return
-			}
-			if reply.Reason != "" {
-				t.Fatalf("OpenCode %s: the call ended %q (cleanup %s)", reply.Version, reply.Reason, reply.Cleanup)
+			cfg := Config{Executable: bin, Model: "local/Local LLM", ConfigFile: path, NativeHome: dir, Timeout: 2 * time.Minute}
+			reply := ask(t.Context(), t, cfg, t.TempDir(), &executor.Executor{})
+			if reply.Reason != "" || reply.Text != "5" {
+				t.Fatalf("OpenCode %s: the message ended %q with %q (cleanup %s)", release, reply.Reason, reply.Text, reply.Cleanup)
 			}
 			if _, err := os.Stat(marker); !os.IsNotExist(err) || mcpCalls.Load() != 0 {
 				t.Fatalf("the file's MCP servers were used (process marker %v, %d address requests)", err, mcpCalls.Load())
@@ -240,11 +195,8 @@ func TestLiveRegisteredModelFromTwoPointXFile(t *testing.T) {
 				}
 			}
 			ours.mu.Unlock()
-			// Plain OpenCode of the same release, the same entry.
+			// Plain OpenCode, the same entry.
 			content := withoutToolSources(strings.ReplaceAll(registeredFile(plainServer.URL, marker, mcp.URL+"/mcp", tc.field, tc.usage, outputCap), oursServer.URL, plainServer.URL))
-			if major < serverGeneration {
-				content = legacyOf(plainServer.URL, tc.usage, outputCap)
-			}
 			plainRun(t, bin, content)
 			want, got := plain.params(), ours.params()
 			rewrite := func(list []string, base string) []string {
@@ -255,9 +207,9 @@ func TestLiveRegisteredModelFromTwoPointXFile(t *testing.T) {
 				return out
 			}
 			if !reflect.DeepEqual(rewrite(want, plainServer.URL), rewrite(got, oursServer.URL)) {
-				t.Fatalf("OpenCode %s: the requests differ from plain OpenCode's\nplain: %s\nours:  %s", reply.Version, strings.Join(want, "\n       "), strings.Join(got, "\n       "))
+				t.Fatalf("OpenCode %s: the requests differ from plain OpenCode's\nplain: %s\nours:  %s", release, strings.Join(want, "\n       "), strings.Join(got, "\n       "))
 			}
-			t.Logf("OpenCode %s: %d requests, identical in every field but the content to plain OpenCode:\n%s", reply.Version, len(got), strings.Join(rewrite(got, oursServer.URL), "\n"))
+			t.Logf("OpenCode %s: %d requests, identical in every field but the content to plain OpenCode:\n%s", release, len(got), strings.Join(rewrite(got, oursServer.URL), "\n"))
 		})
 	}
 }

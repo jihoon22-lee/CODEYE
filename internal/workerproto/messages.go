@@ -89,6 +89,7 @@ type RetiredHello struct {
 	ModelReviewOptions    json.RawMessage `json:"model_review_options,omitempty"`
 	ModelReviewPath       json.RawMessage `json:"model_review_path,omitempty"`
 	ModelRecheckStaticOff json.RawMessage `json:"model_recheck_static_off,omitempty"`
+	ModelCopyUnused       json.RawMessage `json:"model_copy_unused,omitempty"`
 }
 
 // Hello is the first agent→worker message.
@@ -112,10 +113,6 @@ type Hello struct {
 	// ModelEffort is the reasoning effort of every conversation (codeye
 	// agent --model-effort); absent: none is sent.
 	ModelEffort string `json:"model_effort,omitempty"`
-	// ModelCopyUnused: ModelExecutable is not the service's verified copy
-	// of OpenCode (docs/OPERATIONS.md#opencode-판-고정); the stages carry
-	// opencode_copy_unused.
-	ModelCopyUnused bool `json:"model_copy_unused,omitempty"`
 	// ModelOpenCodeLogin is how the calls reach the provider's credential:
 	// "store" or "home" use the service account's own OpenCode login
 	// (agent.model.opencode_login, codeye agent --opencode-login), absent is
@@ -200,7 +197,7 @@ type TestSettings struct {
 }
 
 // ModelSettings names the trusted host settings a managed worker reloads at the
-// beginning of a review attempt. These fields carry paths, never key values.
+// beginning of an attempt. These fields carry paths, never key values.
 type ModelSettings struct {
 	InstancePath   string `json:"instance_path"`
 	StateDir       string `json:"state_dir"`

@@ -8,7 +8,7 @@ import (
 )
 
 // BaseScanOf counts the scan of the merge-base text of the files whose
-// removed lines the review could send (source.BaseCandidates), by their
+// removed lines a stage could show (source.BaseCandidates), by their
 // verdict: a file the scan does not list is not recorded. The counts and the
 // rules are what a report says of it; the matched text stays on the node.
 func BaseScanOf(c *source.ChangeContext, b *source.BaseScan) *record.BaseScanRef {

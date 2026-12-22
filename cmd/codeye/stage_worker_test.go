@@ -94,7 +94,7 @@ func TestAttemptModelSaysWhetherItUsesTools(t *testing.T) {
 	if reason, rule := caller.ToolSessions(one); reason != "" {
 		t.Errorf("ready model: %s (%s)", reason, rule)
 	}
-	s, err := caller.OpenStageSession(&executor.Executor{}, one, strings.Repeat("0", 64), nil)
+	s, err := caller.OpenStageSession(&executor.Executor{}, one, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

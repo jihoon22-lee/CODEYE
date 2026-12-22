@@ -16,16 +16,15 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
-// The step limit of a session-role call (docs/REVIEW.md#세션-호출, A190). A
+// The step limit of a session message (docs/REVIEW.md#세션-호출, A190). A
 // model that falls into a long loop inside one step keeps that step open,
 // with no event on the stream, for as long as the message's time limit
-// allows. A session-role call is cut when no complete event line has come
-// for SessionStepLimit (the time from the process start to the first event
-// counts the same way); the reason is ReasonStepTimeout. A single-answer
-// call has no step limit.
+// allows. A message is cut when no complete event line has come for
+// SessionStepLimit (the time from the process start to the first event
+// counts the same way); the reason is ReasonStepTimeout.
 const (
-	// SessionStepLimit is the longest a session-role call goes without an
-	// event. Healthy steps of the measured setup took 2 to 130 seconds.
+	// SessionStepLimit is the longest a message goes without an event.
+	// Healthy steps of the measured setup took 2 to 130 seconds.
 	SessionStepLimit = 5 * time.Minute
 	// ReasonStepTimeout: the call was cut because no event came for the
 	// step limit, or (Reply.StepEarlier) not sent because the attempt holds
@@ -38,15 +37,15 @@ const (
 	// process ended by itself, and a fresh try may not end the same way
 	// (A196).
 	ReasonStepOutputCap = "model_step_output_cap"
-	// stepStrikes is how many session-role calls in a row of one attempt,
-	// cut by the step limit before finishing any step, hold the model for
-	// the rest of the attempt.
+	// stepStrikes is how many messages in a row of one attempt, cut by the
+	// step limit before finishing any step, hold the model for the rest of
+	// the attempt.
 	stepStrikes = 4
 	stepPrefix  = "opencode.step-limit-"
 )
 
-// errStepLimit is the cause a session-role call is cancelled with when no
-// event came for the step limit.
+// errStepLimit is the cause a message is cancelled with when no event came
+// for the step limit.
 var errStepLimit = errors.New("no model event for the step limit")
 
 // stepWatch cancels a call whose event stream stays silent for limit: every
@@ -177,7 +176,7 @@ func clearStepStrikes(scratch, model string) {
 	}
 }
 
-// noteStep updates the attempt's strikes after a session-role call that ran
+// noteStep updates the attempt's strikes after a message that ran
 // with confirmed cleanup. A call the provider stopped at its output cap
 // finished its steps only because the cap ended them: it neither strikes
 // nor clears the strikes (A196).

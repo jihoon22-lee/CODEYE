@@ -2,11 +2,9 @@ package opencode
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -128,10 +126,9 @@ func TestSystemConfigPresence(t *testing.T) {
 	}
 }
 
-// A 2.x call is not made when the system directory holds a configuration:
-// only the version probe runs and the reply says why. A 1.x call is made,
-// with the directory redirected by the executor.
-func TestSystemConfigStopsTheServerGeneration(t *testing.T) {
+// No model process starts when the system directory holds a configuration:
+// only the version probe runs and the reply says why.
+func TestSystemConfigStopsTheMessage(t *testing.T) {
 	dir, _ := placeSystemConfig(t)
 	if err := os.MkdirAll(filepath.Join(dir, "plugin"), 0o755); err != nil {
 		t.Fatal(err)
@@ -139,20 +136,12 @@ func TestSystemConfigStopsTheServerGeneration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin", "p.js"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for answer, want := range map[string]string{"opencode v2.4.5": ReasonSystemConfigPresent, "1.19.6": ""} {
-		cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: time.Minute}
-		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "verify", Input: json.RawMessage(`{}`)}
-		calls := 0
-		reply := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-			calls++
-			if reflect.DeepEqual(s.Args, []string{"--version"}) {
-				return successful(answer + "\n")
-			}
-			proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-			return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{}}`))
-		}), q)
-		if reply.Reason != want || (want != "" && calls != 1) || reply.Version == "" {
-			t.Fatalf("%s: %q after %d runs", answer, reply.Reason, calls)
-		}
+	starts := 0
+	reply := ask(t.Context(), t, localConfig(t, time.Minute), t.TempDir(), released(testRelease, func(context.Context, executor.Spec) executor.Result {
+		starts++
+		return successful(events("5"))
+	}))
+	if reply.Reason != ReasonSystemConfigPresent || starts != 0 || reply.Version != "2.4.5" {
+		t.Fatalf("%q after %d model runs", reply.Reason, starts)
 	}
 }

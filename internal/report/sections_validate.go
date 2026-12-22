@@ -401,9 +401,8 @@ func validStage(st SectionStage) error {
 // export holds no model text or repository requirement text.
 func validateModelSections(r Report, x *rules) error {
 	free := !r.Export.IncludeCode
-	// Model statements come from accepted records, whose text already passed
-	// record.ModelText; at build time a secret-like value is rejected here as
-	// well.
+	// Model statements come from accepted records; at build time a secret-like
+	// value is rejected here.
 	text := func(s string) bool { return s != "" && (!free || s == textOmitted) && !x.secret(s) }
 	model := func(m ModelInterpretation, outputs int) error {
 		if (m.State != ModelPerformed && m.State != ModelNotPerformed) || (m.Reason == nil) != (m.State == ModelPerformed) || (m.State != ModelPerformed && outputs != 0) {

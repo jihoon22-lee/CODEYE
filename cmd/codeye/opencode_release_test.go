@@ -60,7 +60,7 @@ func TestToolsFollowTheKeptCopy(t *testing.T) {
 	worker := &instanceModelCaller{settings: localModelSettings(service, state, instance.ModelEnv{Home: filepath.Join(base, "home")})}
 	scratch := filepath.Join(base, "attempt")
 	worker.prepareAttempt(scratch)
-	if got := worker.checked(scratch); got.Executable != rec.Path || got.CopyUnused {
+	if got := worker.checked(scratch); got.Executable != rec.Path {
 		t.Fatalf("the copy does not run: %+v", got)
 	}
 	if reason, rule := worker.ToolSessions(scratch); reason != "" || worker.version != "2.4.5" || reads != 0 {

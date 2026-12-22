@@ -28,21 +28,19 @@ func TestManagedModelEnvironment(t *testing.T) {
 			t.Fatalf("rejected %q", s)
 		}
 	}
-	// codeye-gateway is the relay's provider only; a key-backed provider must
-	// match the model's provider and have a one-line key and an http(s) URL.
+	// A key-backed provider must match the model's provider and have a
+	// one-line key and an http(s) URL.
 	key := &ModelProvider{ID: "openai", APIKey: "sk-test-0123456789"}
-	for name, ok := range map[string]bool{
-		"codeye-gateway/gpt-6.2-sol": false, "openai/gpt-6.2-sol": true, "anthropic/claude": false,
-	} {
+	for name, ok := range map[string]bool{"openai/gpt-6.2-sol": true, "anthropic/claude": false} {
 		if validOpenCode(name, key) != ok {
 			t.Fatalf("%s with an openai key: want %v", name, ok)
 		}
 	}
-	if validOpenCode("codeye-gateway/gpt-6.2-sol", nil) || !validOpenCode("openai/gpt-6.2-sol", nil) {
+	if !validOpenCode("openai/gpt-6.2-sol", nil) {
 		t.Fatal("credential-free rule")
 	}
 	for _, bad := range []ModelProvider{{ID: "openai", APIKey: "a\nb"}, {ID: "openai"}, {ID: "openai", APIKey: "k", BaseURL: "ftp://x"},
-		{ID: "openai", APIKey: "k", BaseURL: "http://u:p@127.0.0.1/v1"}, {ID: GatewayProvider, APIKey: "k"}} {
+		{ID: "openai", APIKey: "k", BaseURL: "http://u:p@127.0.0.1/v1"}} {
 		if ValidProvider(&bad) {
 			t.Fatalf("accepted %+v", bad)
 		}
@@ -67,38 +65,6 @@ func TestManagedModelEnvironment(t *testing.T) {
 		if env[key] != "1" {
 			t.Fatalf("missing %s", key)
 		}
-	}
-}
-
-// The QA relay's profile is pinned byte for byte. Its token limits are the
-// review budget's, here the default (16384 output tokens; the 256 KiB
-// request, OpenCode's overhead and the output as context); a relay
-// without limits declares none. OpenCode waits for the relay's headers and
-// chunks as long as the call may run (600 s here), not its 300 s default.
-func TestRelayProfileUnchanged(t *testing.T) {
-	bare := &LocalModelRelay{BaseURL: "http://127.0.0.1:4567/v1", Token: "tok-0123456789abcdef0123456789abcdef", Model: "gpt-6.2-sol"}
-	if got := managedOpenCodeEnv("codeye-gateway/gpt-6.2-sol", RelayProvider(bare), 0, nil, false)["OPENCODE_CONFIG_CONTENT"]; strings.Contains(got, `"limit"`) {
-		t.Fatalf("relay without limits declared some: %s", got)
-	}
-	r := &LocalModelRelay{BaseURL: "http://127.0.0.1:4567/v1", Token: "tok-0123456789abcdef0123456789abcdef", Model: "gpt-6.2-sol",
-		OutputTokens: 16384, ContextTokens: 262144 + 16384 + 16384}
-	p := RelayProvider(r)
-	if !validOpenCode("codeye-gateway/gpt-6.2-sol", p) || validOpenCode("codeye-gateway/gpt-6.1-sol", p) {
-		t.Fatal("relay model rule")
-	}
-	// The relay's Claude models take the same profile; other names are refused.
-	for model, ok := range map[string]bool{"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5": false, "claude": false} {
-		c := &LocalModelRelay{BaseURL: r.BaseURL, Token: r.Token, Model: model}
-		if MeteredModel(model) != ok || validOpenCode("codeye-gateway/"+model, RelayProvider(c)) != ok {
-			t.Fatalf("relay model rule for %s", model)
-		}
-	}
-	want := `{"autoupdate":false,"enabled_providers":["codeye-gateway"],"formatter":false,"lsp":false,"model":"codeye-gateway/gpt-6.2-sol","permission":"deny","plugin":[],"provider":{"codeye-gateway":{"models":{"gpt-6.2-sol":{"id":"gpt-6.2-sol","limit":{"context":294912,"output":16384},"name":"gpt-6.2-sol","tool_call":false}},"name":"CODEYE budgeted QA relay","npm":"@ai-sdk/openai-compatible","options":{"apiKey":"tok-0123456789abcdef0123456789abcdef","baseURL":"http://127.0.0.1:4567/v1","chunkTimeout":600000,"headerTimeout":600000}}},"share":"disabled","small_model":"codeye-gateway/gpt-6.2-sol","snapshot":false,"tools":{"*":false}}`
-	if got := managedOpenCodeEnv("codeye-gateway/gpt-6.2-sol", p, 600*time.Second, nil, false)["OPENCODE_CONFIG_CONTENT"]; got != want {
-		t.Fatalf("relay profile changed:\n got %s\nwant %s", got, want)
-	}
-	if got := managedOpenCodeEnv("opencode/big-pickle", nil, 600*time.Second, nil, false)["OPENCODE_CONFIG_CONTENT"]; got != `{"autoupdate":false,"enabled_providers":["opencode"],"formatter":false,"lsp":false,"model":"opencode/big-pickle","permission":"deny","plugin":[],"share":"disabled","small_model":"opencode/big-pickle","snapshot":false,"tools":{"*":false}}` {
-		t.Fatalf("credential-free profile changed: %s", got)
 	}
 }
 
@@ -187,7 +153,7 @@ func TestOpenCodeSwitchesAreNotCredentials(t *testing.T) {
 
 func TestNativeCompatibilityProfile(t *testing.T) {
 	newProvider := func(compat map[string]any) *ModelProvider {
-		return &ModelProvider{ID: "local", APIKey: "fixture-key-0000000000", BaseURL: "http://127.0.0.1:9000/v1", Effort: "high", OutputTokens: 8192, ContextTokens: 100000,
+		return &ModelProvider{ID: "local", APIKey: "fixture-key-0000000000", BaseURL: "http://127.0.0.1:9000/v1", Effort: "high",
 			Native: &NativeModel{Package: "@ai-sdk/openai-compatible", ID: "upstream/two words", Name: "Local LLM", Limit: map[string]int{"context": 1048576, "output": 131072},
 				Headers: map[string]string{"X-Route": "lab"}, Timeouts: map[string]any{"timeout": false}, Compatibility: compat}}
 	}
@@ -222,24 +188,12 @@ func TestNativeCompatibilityProfile(t *testing.T) {
 		local.Headers["X-Route"] != "lab" || !reflect.DeepEqual(local.Compatibility, compat) {
 		t.Fatalf("2.x connection: %+v", local)
 	}
-	if model.ModelID != "upstream/two words" || model.Name != "Local LLM" || model.Limit["context"] != 1048576 || model.Limit["output"] != 8192 ||
+	if model.ModelID != "upstream/two words" || model.Name != "Local LLM" || model.Limit["context"] != 1048576 || model.Limit["output"] != 131072 ||
 		model.Capabilities["tools"] != false || model.Settings["reasoningEffort"] != "high" {
 		t.Fatalf("2.x model: %+v", model)
 	}
 	if _, legacy := two.Provider["local"]; legacy || len(two.Enabled) != 1 || two.Enabled[0] != "local" || two.Tools["*"] || two.LSP || len(two.Provider) != len(LocalDiscoveryProviders) {
 		t.Fatalf("2.x profile around the entry: %+v", two)
-	}
-	// OpenCode 1.x: the legacy entry, the stream usage option as includeUsage,
-	// and no field of the 2.x form.
-	one := managedOpenCodeEnv("local/Local LLM", newProvider(compat), time.Minute, nil, false)["OPENCODE_CONFIG_CONTENT"]
-	var legacy struct {
-		Providers map[string]any `json:"providers"`
-		Provider  map[string]struct {
-			Options map[string]any `json:"options"`
-		} `json:"provider"`
-	}
-	if err := json.Unmarshal([]byte(one), &legacy); err != nil || legacy.Providers != nil || legacy.Provider["local"].Options["includeUsage"] != false || strings.Contains(one, "compatibility") {
-		t.Fatalf("1.x profile: %v %s", err, one)
 	}
 	// A native model without compatibility keeps the legacy entry on 2.x.
 	var plain struct {
@@ -248,34 +202,5 @@ func TestNativeCompatibilityProfile(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(managedOpenCodeEnv("local/Local LLM", newProvider(nil), time.Minute, nil, true)["OPENCODE_CONFIG_CONTENT"]), &plain); err != nil || plain.Providers != nil || plain.Provider["local"] == nil {
 		t.Fatalf("no compatibility: %v %+v", err, plain)
-	}
-}
-
-func TestNativeCompatibilityIssue(t *testing.T) {
-	with := func(compat map[string]any) *ModelProvider {
-		return &ModelProvider{ID: "local", Native: &NativeModel{Compatibility: compat}}
-	}
-	for name, tc := range map[string]struct {
-		p          *ModelProvider
-		generation bool
-		want       string
-	}{
-		"nothing":                {with(nil), false, ""},
-		"no native model":        {&ModelProvider{ID: "openai"}, false, ""},
-		"nil":                    {nil, false, ""},
-		"carried by 1.x":         {with(map[string]any{"reasoningField": "reasoning", "maxTokensField": "max_tokens", "streamUsage": false}), false, ""},
-		"max_completion_tokens":  {with(map[string]any{"maxTokensField": "max_completion_tokens", "streamUsage": true}), false, "maxTokensField"},
-		"cache format":           {with(map[string]any{"reasoningField": "reasoning", "cacheFormat": "anthropic"}), false, "cacheFormat"},
-		"first of two, sorted":   {with(map[string]any{"supportsPromptCacheKey": true, "requireSignature": true}), false, "requireSignature"},
-		"2.x applies everything": {with(map[string]any{"maxTokensField": "max_completion_tokens", "cacheFormat": "alibaba", "requireSignature": true}), true, ""},
-	} {
-		if got := NativeCompatibilityIssue(tc.p, tc.generation); got != tc.want {
-			t.Fatalf("%s: %q, want %q", name, got, tc.want)
-		}
-	}
-	for key := range NativeCompatibilityKeys {
-		if key != "reasoningField" && key != "streamUsage" && key != "maxTokensField" && NativeCompatibilityIssue(with(map[string]any{key: true}), false) != key {
-			t.Fatalf("1.x accepts %s", key)
-		}
 	}
 }

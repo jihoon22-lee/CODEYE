@@ -131,8 +131,8 @@ func hasAcceptedContractReview(r Report) bool {
 // calls the report lists. A listed call without a request
 // (model_not_configured and the other outcomes of a call that was never
 // sent) is not one the ledger counts, nor is a whole-run investigation's
-// purpose exchange call, which the ceiling does not bound
-// (record.IsPurposeTask); the documents' workflow selection call is.
+// purpose exchange call, which the ceiling does not
+// bound; the documents' workflow selection call is.
 func ledgerCallsCover(r Report) error {
 	l := r.CodeReview.Ledger
 	sent := 0
@@ -168,7 +168,7 @@ func validateLedger(r Report, x *rules) error {
 		}
 		if slices.Contains(record.InvestigationPurposes, c.Purpose) {
 			// A purpose exchange of the whole-run investigation
-			// (docs/REVIEW.md#조사-분리와-보충-후보).
+			// (docs/REPORT.md#조사-분리와-보충-후보).
 			if c.Role != record.StageInvestigate || c.TaskKey != "review.investigate" {
 				return invalidf("investigation purpose call outside the whole-run investigation")
 			}

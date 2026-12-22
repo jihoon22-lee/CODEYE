@@ -65,7 +65,7 @@ var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	toolPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	// reserved task keys and prefixes belong to discovery, the dependency
-	// tasks (deps.*) and review roles.
+	// tasks (deps.*), the stages and the model review of earlier releases.
 	reservedKeys = []string{"env.discover", "docs.discover"}
 )
 

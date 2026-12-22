@@ -38,7 +38,7 @@ type Config struct {
 	RefreshHandlers func(context.Context, executor.Runner) (*analysis.Registry, error)
 	// AttemptEnvironment returns the node's facts of the attempt prepared in
 	// scratch that can change an analysis result (the worker build, tool
-	// versions and identities, the effective model and review settings) as
+	// versions and identities, the effective model settings) as
 	// JSON. It is called after RefreshHandlers and PrepareAttempt. Nil, or
 	// an error, reports no inputs: the run then always analyses (A97).
 	AttemptEnvironment func(scratch string) (json.RawMessage, error)

@@ -11,9 +11,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
-// TC-313 (docs/REVIEW.md#호출-상한과-승인): the worker's concurrent review
-// pairs post task status changes of one attempt at the same time, while the
-// user cancels the run. Every writer locks project -> run -> attempt -> task
+// TC-313: the worker's concurrent tasks post task status changes of one
+// attempt at the same time, while the user cancels the run. Every writer locks project -> run -> attempt -> task
 // rows (lockAttempt, authorizeRun, closeTasks after the run), so the changes
 // serialize on the run row and none deadlocks: each change commits or is
 // refused for a reason of its own (a task cannot start once the run is

@@ -1,6 +1,6 @@
 // Package modelid defines the one language for a model identity: the
-// PROVIDER/MODEL text an operator selects, a managed call is made with and a
-// call record keeps. It has no dependencies so every validator can share it.
+// PROVIDER/MODEL text an operator selects, a session is opened with and a
+// report names. It has no dependencies so every validator can share it.
 package modelid
 
 import (
@@ -19,14 +19,13 @@ import (
 // identifier is at most MaxLength characters.
 var pattern = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9][A-Za-z0-9._:@+/ -]{0,127})$`)
 
-// MaxLength bounds a whole PROVIDER/MODEL identifier. A call record and the
-// report schema keep the same bound.
+// MaxLength bounds a whole PROVIDER/MODEL identifier. The report schema keeps the
+// same bound.
 const MaxLength = 160
 
 // Valid reports whether id is a PROVIDER/MODEL identifier the managed profile
-// accepts. A name shaped like a credential is refused here, at configuration
-// time, because a call record refuses the same name and every review that
-// used it would end invalid.
+// accepts. A name shaped like a credential is refused, so a key given in the
+// name's place is neither recorded nor shown.
 func Valid(id string) bool {
 	if len(id) > MaxLength || credshape.Credential([]byte(id)) {
 		return false

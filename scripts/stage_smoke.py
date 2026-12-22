@@ -2,7 +2,7 @@
 
 scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
 `stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
-upstream(`fake_model_upstream.py --stages`, `fake_stage_model.py`)이다. 모델 키도 유료 호출도 없고, 결과의
+upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 유료 호출도 없고, 결과의
 내용은 분석의 질에 대해 아무것도 말하지 않는다. 지침의 글은 제품에 든 그대로다.
 
 1. 열세 단계의 작업이 정한 순서대로 모두 끝나고, 단계마다 기록 하나가 저장된다. 기록은 저장 양식
@@ -234,7 +234,7 @@ def run(base, root, env, probe_env):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)
     before = tree(source)
-    fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal", "--stages")
+    fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal")
     config = directory / "config.json"
     config.write_text(json.dumps({
         "schema_version": "0.1", "state_dir": str(state), "listen": f"127.0.0.1:{port}", "database": {"mode": "external"},

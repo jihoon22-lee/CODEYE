@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/modelid"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // corpus holds names a configuration may carry. The credential-shaped ones are
@@ -41,21 +40,10 @@ func corpus() map[string]bool {
 	}
 }
 
-func TestValidMatchesRecordModelIdentity(t *testing.T) {
-	for name := range corpus() {
-		if got, want := modelid.Valid(name), record.ValidModelIdentity(name); got != want {
-			t.Errorf("%q: modelid.Valid=%v record.ValidModelIdentity=%v", name, got, want)
-		}
-	}
-}
-
 func TestValidRefusesCredentialShapedNames(t *testing.T) {
-	for name, ok := range corpus() {
-		if ok {
-			continue
-		}
-		if modelid.Valid(name) {
-			t.Errorf("%q must be refused", name)
+	for name, want := range corpus() {
+		if got := modelid.Valid(name); got != want {
+			t.Errorf("%q: %v", name, got)
 		}
 	}
 	for name, ok := range corpus() {

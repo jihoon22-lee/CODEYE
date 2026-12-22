@@ -3,7 +3,6 @@ package opencode
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // sessionLine is one event of a session message's stream.
@@ -63,9 +61,9 @@ func (r *pacedRunner) Run(ctx context.Context, s executor.Spec) executor.Result 
 	return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed, Stdout: executor.Stream{Data: []byte(out.String())}}
 }
 
-func stepSession(t *testing.T, cfg Config, scratch, role string, r executor.Runner) *Session {
+func stepSession(t *testing.T, cfg Config, scratch string, r executor.Runner) *Session {
 	t.Helper()
-	s, err := cfg.OpenSession(r, scratch, strings.Repeat("0", 64), role, nil)
+	s, err := cfg.OpenSession(r, scratch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +76,7 @@ func answerLines(text string) []string {
 		sessionLine("step_finish", map[string]any{"reason": "stop", "tokens": map[string]int{"input": 4, "output": 2}})}
 }
 
-// TC-1584: a session-role call whose stream goes silent for the step limit
+// TC-1584: a message whose stream goes silent for the step limit
 // is cut with model_step_timeout after the same process stop and cleanup
 // confirmation as the time limit; it carries no provider detail, keeps the
 // session it named and its usage, and says whether a step had finished. A
@@ -88,7 +86,7 @@ func TestSessionStepLimitCutsASilentStream(t *testing.T) {
 	cfg.stepLimit = 150 * time.Millisecond
 	t.Run("silent from the start", func(t *testing.T) {
 		r := &pacedRunner{}
-		s := stepSession(t, cfg, t.TempDir(), SessionRoleRecheck, r)
+		s := stepSession(t, cfg, t.TempDir(), r)
 		begin := time.Now()
 		got := s.Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
 		if got.Reason != ReasonStepTimeout || got.Cleanup != executor.CleanupConfirmed || got.Provider != nil || got.StepDone || got.StepEarlier {
@@ -102,7 +100,7 @@ func TestSessionStepLimitCutsASilentStream(t *testing.T) {
 		lines := []string{sessionLine("step_start", nil), sessionLine("step_finish", map[string]any{"reason": "tool-calls", "tokens": map[string]int{"input": 9, "output": 1}}),
 			sessionLine("step_start", nil)}
 		r := &pacedRunner{lines: lines, gap: 10 * time.Millisecond}
-		s := stepSession(t, cfg, t.TempDir(), SessionRoleReview, r)
+		s := stepSession(t, cfg, t.TempDir(), r)
 		got := s.Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
 		if got.Reason != ReasonStepTimeout || !got.StepDone || got.SessionID != "ses_s" || got.Usage == nil || got.Usage.Input != 9 {
 			t.Fatalf("%+v", got)
@@ -120,7 +118,7 @@ func TestSessionStepLimitCutsASilentStream(t *testing.T) {
 		}
 		lines = append(lines, answerLines("답")[1:]...)
 		r := &pacedRunner{lines: lines, gap: 60 * time.Millisecond, answer: true}
-		s := stepSession(t, cfg, t.TempDir(), SessionRoleRecheck, r)
+		s := stepSession(t, cfg, t.TempDir(), r)
 		got := s.Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
 		if got.Reason != "" || got.Text != "답" || !got.StepDone {
 			t.Fatalf("%+v", got)
@@ -129,11 +127,8 @@ func TestSessionStepLimitCutsASilentStream(t *testing.T) {
 }
 
 // TC-1584: a step cut whose cleanup is not confirmed is recovery_required
-// and leaves no strike; the record's outcome code is the adapter's.
+// and leaves no strike.
 func TestStepCutWithUncertainCleanup(t *testing.T) {
-	if record.StepTimeoutOutcome != ReasonStepTimeout {
-		t.Fatal("record and adapter name the step limit differently")
-	}
 	cfg := keyConfig(t)
 	cfg.stepLimit = 50 * time.Millisecond
 	scratch := t.TempDir()
@@ -144,7 +139,7 @@ func TestStepCutWithUncertainCleanup(t *testing.T) {
 		<-ctx.Done()
 		return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupUncertain}
 	})
-	got := stepSession(t, cfg, scratch, SessionRoleReview, runner).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
+	got := stepSession(t, cfg, scratch, runner).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
 	if got.Reason != "recovery_required" || got.Cleanup != executor.CleanupUncertain {
 		t.Fatalf("%+v", got)
 	}
@@ -153,29 +148,8 @@ func TestStepCutWithUncertainCleanup(t *testing.T) {
 	}
 }
 
-// TC-1584: a single-answer call has no step limit: a silent wait longer
-// than the step limit before its answer is still answered.
-func TestSingleAnswerCallHasNoStepLimit(t *testing.T) {
-	cfg := localConfig(t, 30*time.Second)
-	cfg.stepLimit = 50 * time.Millisecond
-	var sawTap bool
-	runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-		if reflect.DeepEqual(s.Args, []string{"--version"}) {
-			return successful("opencode v2.4.5\n")
-		}
-		sawTap = s.OnStdout != nil
-		time.Sleep(300 * time.Millisecond)
-		proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-		return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{"sum":5}}`))
-	})
-	got := cfg.Review(t.Context(), runner, probeRequest(t, t.TempDir()))
-	if got.Reason != "" || got.StepDone || got.StepEarlier || !sawTap {
-		t.Fatalf("%+v", got)
-	}
-}
-
-// TC-1585: stepStrikes session-role calls in a row of one attempt cut
-// before finishing a step hold the model: every later session-role call of
+// TC-1585: stepStrikes messages in a row of one attempt cut
+// before finishing a step hold the model: every later message of
 // the attempt ends at once with model_step_timeout, not started and marked
 // as ended by the earlier result, and no process starts. A call that
 // finishes a step in between clears the strikes; the hold, once made, stays.
@@ -184,7 +158,7 @@ func TestStepStrikesHoldTheModel(t *testing.T) {
 	cfg.stepLimit = 60 * time.Millisecond
 	cut := func(t *testing.T, scratch string, r *pacedRunner) Reply {
 		t.Helper()
-		s := stepSession(t, cfg, scratch, SessionRoleReview, r)
+		s := stepSession(t, cfg, scratch, r)
 		return s.Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
 	}
 	t.Run("four in a row", func(t *testing.T) {
@@ -199,25 +173,14 @@ func TestStepStrikesHoldTheModel(t *testing.T) {
 		}
 		before := silent.runs.Load()
 		answering := &pacedRunner{lines: answerLines("답"), answer: true}
-		for _, role := range []string{SessionRoleReview, SessionRoleRecheck} {
-			s := stepSession(t, cfg, scratch, role, answering)
-			got := s.Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
-			if got.Reason != ReasonStepTimeout || !got.StepEarlier || got.Cleanup != executor.CleanupNotStarted || got.RequestDigest != "" || got.Provider != nil {
-				t.Fatalf("%s: %+v", role, got)
+		for range 2 {
+			got := cut(t, scratch, answering)
+			if got.Reason != ReasonStepTimeout || !got.StepEarlier || got.Cleanup != executor.CleanupNotStarted || got.Provider != nil {
+				t.Fatalf("%+v", got)
 			}
 		}
 		if answering.runs.Load() != 0 || silent.runs.Load() != before {
 			t.Fatal("a held call started a process")
-		}
-		// A single-answer call is not held by it.
-		if r := cfg.Review(t.Context(), runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-			if reflect.DeepEqual(s.Args, []string{"--version"}) {
-				return successful("opencode v2.4.5\n")
-			}
-			proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-			return successful(events(`{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{"sum":5}}`))
-		}), Request{Scratch: scratch, SnapshotDigest: strings.Repeat("1", 64), Role: "probe", Instructions: "x", Input: json.RawMessage(`{}`)}); r.Reason != "" {
-			t.Fatalf("single answer %+v", r)
 		}
 	})
 	t.Run("a finished step clears the strikes", func(t *testing.T) {
@@ -279,8 +242,7 @@ func TestConcurrentStepStrikes(t *testing.T) {
 // TC-1586: a session answer loses one leading reasoning block: a closed
 // block goes with the whitespace after it; an opening tag without its
 // closing tag makes the whole text reasoning (an empty answer); a tag later
-// in the text and a text without one stay as written. A single-answer call
-// reads its text as before.
+// in the text and a text without one stay as written.
 func TestSessionAnswerDropsALeadingReasoningBlock(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"[THINK]생각\n[/THINK]\n\n결론: 유지", "결론: 유지"},
@@ -303,23 +265,10 @@ func TestSessionAnswerDropsALeadingReasoningBlock(t *testing.T) {
 		"질문 1: [THINK]x[/THINK]": {Text: "질문 1: [THINK]x[/THINK]"},
 	} {
 		r := &pacedRunner{lines: answerLines(in), answer: true}
-		got := stepSession(t, cfg, t.TempDir(), SessionRoleRecheck, r).Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
+		got := stepSession(t, cfg, t.TempDir(), r).Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second})
 		if got.Text != want.Text || got.Reason != want.Reason || got.Usage == nil || got.Usage.Output != 2 {
 			t.Errorf("%q: %+v", in, got)
 		}
-	}
-	// The excerpt path reads the same text as it did: the block is not
-	// removed, so the answer is not the clean envelope.
-	runner := runnerFunc(func(_ context.Context, s executor.Spec) executor.Result {
-		if reflect.DeepEqual(s.Args, []string{"--version"}) {
-			return successful("opencode v2.4.5\n")
-		}
-		proof, _ := os.ReadFile(s.Args[len(s.Args)-1])
-		return successful(events(`[THINK]x[/THINK]{"workspace_proof":"` + strings.TrimSpace(string(proof)) + `","result":{"sum":5}}`))
-	})
-	got := localConfig(t, 30*time.Second).Review(t.Context(), runner, probeRequest(t, t.TempDir()))
-	if got.Reason == "" && len(got.Recovered) == 0 {
-		t.Fatalf("the excerpt path removed the block: %+v", got)
 	}
 }
 
@@ -339,7 +288,7 @@ func TestSessionStaysOpenAfterAnEmptyAnswer(t *testing.T) {
 		}
 		return successful(strings.Join(answerLines(text), ""))
 	})
-	s := stepSession(t, cfg, t.TempDir(), SessionRoleRecheck, runner)
+	s := stepSession(t, cfg, t.TempDir(), runner)
 	if got := s.Send(t.Context(), Message{Text: "질문", Timeout: 30 * time.Second}); got.Reason != ReasonAnswerEmpty || got.SessionID != "ses_s" {
 		t.Fatalf("%+v", got)
 	}

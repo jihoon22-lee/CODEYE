@@ -61,10 +61,6 @@ type Config struct {
 	// ModelEffort is the reasoning effort of every conversation
 	// (--model-effort); empty sends none.
 	ModelEffort string
-	// ModelCopyUnused: the executable is not the service's verified copy of
-	// OpenCode (--opencode-copy-unused); the stages carry
-	// opencode_copy_unused.
-	ModelCopyUnused bool
 	// ModelOpenCodeLogin, ModelOpenCodeDataDir and ModelOpenCodeHome are the
 	// shared OpenCode login of the calls (--opencode-login,
 	// --opencode-data-dir); the home is the agent's own account's.

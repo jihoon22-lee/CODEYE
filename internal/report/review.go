@@ -4,14 +4,13 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // reviewRecord reports a record of the model review of an earlier release.
 // No builder reads one any more (LimReviewRecordsNotRead).
 func reviewRecord(mediaType string) bool {
-	return slices.Contains([]string{record.MediaType, record.ScopeMediaType, explore.SessionLogMediaType}, mediaType)
+	return slices.Contains([]string{record.MediaType, record.ScopeMediaType, record.SessionLogMediaType}, mediaType)
 }
 
 // reviewRecordKey is the decoder key a published report names on the review

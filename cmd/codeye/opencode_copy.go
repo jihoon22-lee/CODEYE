@@ -22,11 +22,10 @@ import (
 //     again only while the executable still has the SHA-256 the copy was
 //     taken from (the same bytes, so the same release). If the executable
 //     changed since, the record stays, the copy counts as unused (calls run
-//     the configured executable with the opencode_copy_unused limitation)
-//     and the output says to run `codeye up --refresh-opencode`.
+//     the configured executable) and the output says to run `codeye up --refresh-opencode`.
 //
 // Taking a first copy that fails leaves the service on the configured
-// executable with that limitation, and the next up or start tries again
+// executable, and the next up or start tries again
 // (there is no pinned executable to protect, and the check is cheap). A
 // refresh that fails keeps the copy in use and its record untouched; the
 // error is returned so that `up --refresh-opencode` exits with an error.
@@ -65,8 +64,7 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 			if notRecorded {
 				what = "took a copy of " + source + " but could not write its record, so the copy was removed"
 			}
-			fmt.Fprintf(out, "opencode: %s (%v) - calls use %s directly and records carry %s\n",
-				what, err, source, instance.LimOpenCodeCopyUnused)
+			fmt.Fprintf(out, "opencode: %s (%v) - calls use %s directly\n", what, err, source)
 			if refresh {
 				return err
 			}
@@ -85,8 +83,8 @@ func keepOpenCodeCopy(ctx context.Context, cfg *instance.Config, layout instance
 	}
 	switch use := instance.UseOpenCodeCopy(layout, source); {
 	case use.Unused:
-		fmt.Fprintf(out, "opencode: the copy is not used (%s) - calls run %s with %s; `codeye up --refresh-opencode` takes a new copy\n",
-			use.Why, use.Executable, instance.LimOpenCodeCopyUnused)
+		fmt.Fprintf(out, "opencode: the copy is not used (%s) - calls run %s; `codeye up --refresh-opencode` takes a new copy\n",
+			use.Why, use.Executable)
 	default:
 		changed, now := instance.OpenCodeSourceChanged(rec)
 		if !changed {

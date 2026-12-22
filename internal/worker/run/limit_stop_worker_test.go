@@ -19,8 +19,8 @@ import (
 // limitHandler runs one process that exits, then one its own call ends at a
 // short limit (the call's context deadline, as a model call's time limit
 // does), and claims success. With account set it names the ended process in
-// StoppedAtLimit, as the review handler does for a session that ends
-// time_limit (A195).
+// StoppedAtLimit, as the stages do for a conversation that ends at its time
+// limit (A195).
 type limitHandler struct {
 	account bool
 	// script replaces the limited process's script ("sleep 300": the limit

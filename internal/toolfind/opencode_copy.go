@@ -7,8 +7,8 @@ import "strings"
 // and `codeye doctor --config`. It names files and releases only.
 type OpenCodeCopy struct {
 	// Status: none (no copy taken yet: calls run the source), in_use, unused
-	// (a copy exists or was attempted but calls run the source, with the
-	// opencode_copy_unused limitation; Reason says why).
+	// (a copy exists or was attempted but calls run the source; Reason says
+	// why).
 	Status string `json:"status"`
 	// SourcePath is the configured or found executable; SourceVersion its
 	// release now ("" when it no longer answers or is gone).
@@ -56,7 +56,7 @@ func (c *OpenCodeCopy) Text() string {
 		b.WriteString("; " + c.Reason)
 	}
 	if c.Status == OpenCodeCopyUnused {
-		b.WriteString("; calls run the source with opencode_copy_unused - `codeye up --refresh-opencode` takes a new copy")
+		b.WriteString("; calls run the source - `codeye up --refresh-opencode` takes a new copy")
 	}
 	return b.String()
 }

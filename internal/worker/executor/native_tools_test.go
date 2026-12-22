@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// nativeExplorers are the models of an OpenCode configuration file whose
+// nativeToolModels are the models of an OpenCode configuration file whose
 // tool calls were verified: each package of NativeToolPackages, and the
 // self-served package with the compatibility settings that make the managed
 // profile use OpenCode 2.x's own providers form.
-func nativeExplorers() map[string]*ModelProvider {
+func nativeToolModels() map[string]*ModelProvider {
 	native := func(pkg string, compat map[string]any) *ModelProvider {
 		return &ModelProvider{ID: "local", APIKey: "k", BaseURL: "http://127.0.0.1:9000/v1",
 			Native: &NativeModel{Package: pkg, ID: "Local LLM", Name: "Local LLM", Limit: map[string]int{"context": 131072, "output": 8192}, Compatibility: compat}}
@@ -30,46 +30,41 @@ func nativeExplorers() map[string]*ModelProvider {
 	}
 }
 
-// A model of an OpenCode configuration file explores on OpenCode 2.x with a
-// package whose tool calls were verified, and nowhere else: not on 1.x, not
-// with another package, not with no package. The kinds that explored before
-// still do on both generations.
+// A model of an OpenCode configuration file can be offered tools with a
+// package whose tool calls were verified, and with no other.
 func TestNativeToolCallVerification(t *testing.T) {
-	for name, p := range nativeExplorers() {
+	for name, p := range nativeToolModels() {
 		verified := !strings.HasPrefix(name, "unverified")
-		if got := ToolCallVerifiedOn(p, true); got != verified {
-			t.Errorf("%s on 2.x: %v", name, got)
-		}
-		if ToolCallVerifiedOn(p, false) || ToolCallVerified(p) {
-			t.Errorf("%s on 1.x: verified", name)
+		if got := ToolCallVerified(p); got != verified {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 	for _, p := range []*ModelProvider{{ID: "openai", APIKey: "k"}, {ID: "anthropic", APIKey: "k"}} {
-		if !ToolCallVerifiedOn(p, true) || !ToolCallVerifiedOn(p, false) || !ToolCallVerified(p) {
+		if !ToolCallVerified(p) {
 			t.Errorf("%s key file lost its verification", p.ID)
 		}
 	}
 	for _, p := range []*ModelProvider{nil, {ID: "local", APIKey: "k", OpenAICompatible: true}} {
-		if ToolCallVerifiedOn(p, true) {
-			t.Errorf("%+v explores", p)
+		if ToolCallVerified(p) {
+			t.Errorf("%+v is offered tools", p)
 		}
 	}
 }
 
-// The profile of an exploring call of a native model differs from the
+// The profile of a message with tools of a native model differs from the
 // profile of the same call without tools in the tool block alone, and the
 // operator's file is never what grants it: the model declares tool calls
 // (tool_call, or capabilities.tools in OpenCode 2.x's providers form) only
 // for the call given the endpoint, every other tool stays off and denied,
 // and the one MCP server is the platform's.
-func TestNativeExploreProfileCarriesOnlyThePlatformTools(t *testing.T) {
+func TestNativeToolProfileCarriesOnlyThePlatformTools(t *testing.T) {
 	tools := &ToolEndpoint{URL: "http://127.0.0.1:40001/mcp", Token: strings.Repeat("t", 43)}
-	for name, p := range nativeExplorers() {
+	for name, p := range nativeToolModels() {
 		if strings.HasPrefix(name, "unverified") {
 			continue
 		}
-		on := ManagedServerExploreProfile("local/Local LLM", p, time.Minute, tools, true)
-		off := ManagedServerProfile("local/Local LLM", p, time.Minute, true)
+		on := ManagedProfile("local/Local LLM", p, time.Minute, tools)
+		off := ManagedProfile("local/Local LLM", p, time.Minute, nil)
 		var onDoc, offDoc map[string]any
 		if json.Unmarshal([]byte(on), &onDoc) != nil || json.Unmarshal([]byte(off), &offDoc) != nil {
 			t.Fatalf("%s: not JSON", name)
@@ -108,7 +103,7 @@ func TestNativeExploreProfileCarriesOnlyThePlatformTools(t *testing.T) {
 		}
 		setDeclared(onDoc)
 		if !reflect.DeepEqual(onDoc, offDoc) {
-			t.Errorf("%s: the exploring profile differs from the plain one beyond the tool block", name)
+			t.Errorf("%s: the profile with tools differs from the plain one beyond the tool block", name)
 		}
 	}
 }
@@ -118,7 +113,7 @@ func TestNativeExploreProfileCarriesOnlyThePlatformTools(t *testing.T) {
 // verified package: the check does not rely on the adapter's.
 func TestNativeToolEndpointNeedsAVerifiedKind(t *testing.T) {
 	tools := &ToolEndpoint{URL: "http://127.0.0.1:40001/mcp", Token: strings.Repeat("t", 43)}
-	for name, p := range nativeExplorers() {
+	for name, p := range nativeToolModels() {
 		for _, generation := range []bool{false, true} {
 			ws := newWorkspace(t)
 			spec := helperSpec(t, ws, "env")

@@ -23,8 +23,7 @@ const (
 
 // Family is a group of rules that report the same kind of construct. Merge
 // says two tools reporting rules of this family on the same line of the
-// same file report the same construct (triage groups them, never the
-// findings, docs/REVIEW.md#도구-진단-분류).
+// same file report the same construct.
 type Family struct {
 	Name     string
 	Severity string

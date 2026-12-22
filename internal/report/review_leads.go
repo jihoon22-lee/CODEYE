@@ -44,11 +44,11 @@ type LeadFollowups struct {
 	Calls int `json:"calls"`
 	// NewExcerpts are the resolved excerpts the accepted follow-ups sent and
 	// NewLines the union, per file, of their lines that no excerpt of the
-	// investigation they follow holds (record.LeadNewLineSet).
+	// investigation they follow holds.
 	NewExcerpts int `json:"new_excerpts"`
 	NewLines    int `json:"new_lines"`
 	// Dispositions count what the accepted follow-ups did with each
-	// candidate (record.Dispositions): kept, refined, contested, added.
+	// candidate: kept, refined, contested, added.
 	Dispositions map[string]int `json:"dispositions"`
 }
 

@@ -39,7 +39,7 @@ func TestAgentIgnoresRetiredOptions(t *testing.T) {
 	stderr.Reset()
 	old := []string{"--model-relay-file", "/srv/relay-value.json", "--model-roles", `{"verify":{"effort":"high"}}`, "--model-explore", "--model-explore-budget", `{"tool_calls":5}`,
 		"--model-investigation-split", "--model-investigation-perspectives=true", "--model-repository-map", "--model-review-supplements",
-		"--model-review-path", "direct", "--model-recheck-static-off", "--review-max-calls", "1", "--review-parallel", "99", "--review-request-bytes", "x", "--review-output-tokens", "-1"}
+		"--model-review-path", "direct", "--model-recheck-static-off", "--review-max-calls", "1", "--review-parallel", "99", "--review-request-bytes", "x", "--review-output-tokens", "-1", "--opencode-copy-unused"}
 	code, _ := runNode(context.Background(), slices.Concat(base, old), io.Discard, &stderr)
 	text := stderr.String()
 	if code != agent.ExitUsage || !strings.Contains(text, "stop here") {
@@ -103,7 +103,7 @@ func TestRelayOnlyConfigurationHasNoModel(t *testing.T) {
 	worker := &instanceModelCaller{settings: localModelSettings(service, state, instance.ModelEnv{Home: home})}
 	scratch := filepath.Join(base, "attempt")
 	worker.prepareAttempt(scratch)
-	s, err := worker.OpenStageSession(nil, scratch, strings.Repeat("0", 64), nil)
+	s, err := worker.OpenStageSession(nil, scratch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestWorkerReadsAnEarlierHello(t *testing.T) {
 	const kept = `{"type":"hello","id":"1","protocol":"p","worker_id":"w","data_root":"","scratch_root":"","limits":{"max_files":0,"max_file_bytes":0,"max_total_bytes":0,"retries":0},` +
 		`"git_executable":"","go_executable":"","go_mod_cache":"","tool_path":"","lease_margin_seconds":0,"model_executable":"/opt/opencode","model_name":"openai/m","model_effort":"low"`
 	const retired = `,"review_max_calls":99,"review_parallel":4,"review_request_bytes":262144,"review_output_tokens":16384,"model_relay_file":"/srv/relay.json","model_roles":{"verify":{"effort":"high"}},` +
-		`"model_explore":true,"model_explore_budget":{"tool_calls":5},"model_review_options":["repository_map"],"model_review_path":"direct","model_recheck_static_off":true`
+		`"model_explore":true,"model_explore_budget":{"tool_calls":5},"model_review_options":["repository_map"],"model_review_path":"direct","model_recheck_static_off":true,"model_copy_unused":true`
 	read := func(line string) *workerproto.Hello {
 		t.Helper()
 		conn := workerproto.NewConn(strings.NewReader(line+"\n"), io.Discard)

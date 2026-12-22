@@ -159,7 +159,7 @@ func TestDirectReviewCompatibility(t *testing.T) {
 		if version != "39" {
 			continue
 		}
-		if r.Coverage.AIReview.Status != AIReviewNotPerformed || deref(r.Coverage.AIReview.Reason) != record.LimDirectReviewNotShown || r.CodeReview.Sessions != nil {
+		if r.Coverage.AIReview.Status != AIReviewNotPerformed || deref(r.Coverage.AIReview.Reason) != "direct_review_not_shown" || r.CodeReview.Sessions != nil {
 			t.Fatalf("stored builder-39 direct run %+v", r.Coverage.AIReview)
 		}
 		if !strings.Contains(string(RenderMarkdown(r, Digest(b), Korean)), "직접 검토 세션의 결과") {

@@ -34,10 +34,9 @@ func ManifestEcosystem(base string) (string, bool) {
 	return "", false
 }
 
-// ModelInputPath reports a path some review role may send to a model:
+// ModelInputPath reports a path a stage may show a model:
 // source of a supported language ecosystem (code and observation excerpts),
-// a guidance document (the documents role) or a module manifest (the
-// environment role quotes its requirement lines). The secrets analyzer is
+// a guidance document or a module manifest. The secrets analyzer is
 // planned when such a file is in scope, so documents and configuration are
 // screened even without supported source.
 func ModelInputPath(p string) bool {

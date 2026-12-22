@@ -44,7 +44,7 @@ func keyConfig(t *testing.T) Config {
 func TestSessionMessagesContinueOneSession(t *testing.T) {
 	cfg := keyConfig(t)
 	scratch := t.TempDir()
-	s, err := cfg.OpenSession(nil, scratch, strings.Repeat("0", 64), "recheck", nil)
+	s, err := cfg.OpenSession(nil, scratch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestSessionMessagesContinueOneSession(t *testing.T) {
 	})
 	one := s.Send(t.Context(), Message{Text: "첫 질문"})
 	two := s.Send(t.Context(), Message{Text: "둘째 질문", Timeout: 90 * time.Second})
-	if one.Reason != "" || one.Text != "answer 첫 질문" || one.SessionID != "ses_1" || one.Usage == nil || one.Usage.Output != 3 || one.RequestDigest == "" {
+	if one.Reason != "" || one.Text != "answer 첫 질문" || one.SessionID != "ses_1" || one.Usage == nil || one.Usage.Output != 3 {
 		t.Fatalf("first: %+v", one)
 	}
 	if two.Reason != "" || two.Text != "answer 둘째 질문" || s.ID() != "ses_1" {
@@ -99,14 +99,13 @@ func TestSessionMessagesContinueOneSession(t *testing.T) {
 // Close reports the cleanup uncertain); a process that ran without naming
 // a session ends it (session_lost); an answer of another session is not
 // read; an empty answer is model_answer_empty; a message stopped by its time
-// limit keeps the session for a follow-up; review roles cannot open a
-// session and session roles cannot send a review request; a time limit
-// above MaxSessionMessageTimeout is refused.
+// limit keeps the session for a follow-up; a time limit above
+// MaxSessionMessageTimeout and an empty message are refused.
 func TestSessionEndsAndRefusals(t *testing.T) {
 	version := func(v string) executor.Result { return successful(v + "\n") }
 	open := func(t *testing.T, cfg Config, run func(n int, spec executor.Spec) executor.Result) *Session {
 		t.Helper()
-		s, err := cfg.OpenSession(nil, t.TempDir(), strings.Repeat("0", 64), "session", nil)
+		s, err := cfg.OpenSession(nil, t.TempDir(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,20 +244,10 @@ func TestSessionEndsAndRefusals(t *testing.T) {
 			t.Fatalf("time limits %v", timeouts)
 		}
 	})
-	t.Run("roles and limits", func(t *testing.T) {
+	t.Run("limits", func(t *testing.T) {
 		cfg := keyConfig(t)
-		if _, err := cfg.OpenSession(nil, t.TempDir(), strings.Repeat("0", 64), "verify", nil); err == nil {
-			t.Fatal("a review role opened a session")
-		}
-		if _, err := cfg.OpenSession(nil, "relative", strings.Repeat("0", 64), "session", nil); err == nil {
+		if _, err := cfg.OpenSession(nil, "relative", nil); err == nil {
 			t.Fatal("a relative scratch opened a session")
-		}
-		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "session", Input: json.RawMessage(`{}`)}
-		if r := cfg.Review(t.Context(), runnerFunc(func(context.Context, executor.Spec) executor.Result {
-			t.Fatal("ran")
-			return executor.Result{}
-		}), q); r.Reason != "invalid_review_role" {
-			t.Fatal(r.Reason)
 		}
 		s := open(t, cfg, func(int, executor.Spec) executor.Result { t.Fatal("ran"); return executor.Result{} })
 		for _, m := range []Message{{Text: "x", Timeout: MaxSessionMessageTimeout + time.Second}, {Text: ""}} {
@@ -274,7 +263,7 @@ func TestSessionEndsAndRefusals(t *testing.T) {
 func TestSessionWithSharedLoginSetsNoDataHome(t *testing.T) {
 	home := t.TempDir()
 	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "acct/m", Login: executor.LoginHome, AccountHome: home, Timeout: time.Minute}
-	s, err := cfg.OpenSession(nil, t.TempDir(), strings.Repeat("0", 64), "session", nil)
+	s, err := cfg.OpenSession(nil, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

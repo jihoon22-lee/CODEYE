@@ -15,6 +15,7 @@ var (
 		{name: "model-repository-map", toggle: true}, {name: "model-review-supplements", toggle: true},
 		{name: "model-review-path"}, {name: "model-recheck-static-off", toggle: true},
 		{name: "review-max-calls"}, {name: "review-parallel"}, {name: "review-request-bytes"}, {name: "review-output-tokens"},
+		{name: "opencode-copy-unused", toggle: true},
 	}
 	retiredProbeFlags = []retiredFlag{{name: "relay-file"}, {name: "explore", toggle: true}}
 )

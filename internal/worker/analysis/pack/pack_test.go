@@ -12,6 +12,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -421,6 +422,27 @@ func TestRepositoryCodeReason(t *testing.T) {
 	}{{false, false, ReasonRepositoryCodeNotAllowed}, {false, true, ReasonRepositoryCodeNotOffered}, {true, false, ReasonRepositoryCodeFromFork}, {true, true, ReasonRepositoryCodeFromFork}} {
 		if got := RepositoryCodeReason(analysis.Job{RepositoryCodeFromFork: c.fork, RepositoryCodeWithheld: c.withheld}); got != c.want {
 			t.Fatalf("fork=%v withheld=%v: %s, want %s", c.fork, c.withheld, got, c.want)
+		}
+	}
+}
+
+// The path rules of the report (record.SourceEcosystem) read the same source
+// extensions as the analyzer packs' definition of an ecosystem in scope, checked over a list of candidate
+// extensions in both directions.
+func TestReportSourceExtensionsMatchPack(t *testing.T) {
+	exts := []string{".go", ".py", ".pyi", ".pyw", ".pyx", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".rs",
+		".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl", ".m", ".mm", ".cu", ".java", ".kt", ".rb", ".php", ".cs", ".swift", ".scala",
+		".GO", ".Py", ".CPP", ".md", ".toml", ".json", ""}
+	for _, ext := range exts {
+		name := "src/f" + ext
+		size := int64(1)
+		m := source.Manifest{Entries: []source.Entry{{Path: name, Kind: "file", SHA256: strings.Repeat("a", 64), Size: &size}}}
+		want := ""
+		for eco := range SourceFiles(m, domain.Scope{Kind: "full"}) {
+			want = eco
+		}
+		if got := record.SourceEcosystem(name); got != want {
+			t.Errorf("%s: record %q, pack %q", name, got, want)
 		}
 	}
 }

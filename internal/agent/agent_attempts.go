@@ -271,8 +271,8 @@ func (ag *Agent) buildJob(att *activeAttempt) *workerproto.Job {
 	job.StageProgress = j.StageProgress
 	job.ExcludedModules = j.ExcludedModules
 	// The model and build scripts need the node's bound, the project's
-	// choice and the service's offer. Without a model the review handler
-	// records model_not_configured.
+	// choice and the service's offer. Without a model the stages record
+	// model_not_configured.
 	job.AllowModelReview = nodeModel && choices.SendSourceToModel && offer.ModelReview
 	// A pull request whose head is in a fork never runs its repository code
 	// (A157): nobody on the project wrote it. The controller also leaves

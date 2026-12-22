@@ -18,7 +18,7 @@ import (
 
 // The C/C++ pack (docs/ANALYZERS.md) through the production composition and
 // the real worker:
-// discovery → the analyzer composite with the C/C++ pack → review roles,
+// discovery → the analyzer composite with the C/C++ pack,
 // artifacts uploaded, report built by the default registry.
 
 func cppFixture(t *testing.T, add map[string]string) map[string]string {

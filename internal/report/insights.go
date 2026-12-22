@@ -42,7 +42,7 @@ func validAdditionalObservation(x record.ContractComparison, catalog map[string]
 	// checks. The stored decision keeps its unknown status.
 	check := x
 	check.Status = "partial"
-	if !check.Valid(catalog) {
+	if !check.ValidWithin(catalog, record.LegacyProseText) {
 		return false
 	}
 	hasNewImplementation := false
@@ -53,7 +53,7 @@ func validAdditionalObservation(x record.ContractComparison, catalog map[string]
 		}
 		if !hasNewImplementation && e.Kind == "code" && freshObservationRange(e, overview) {
 			check.CodeEvidenceIDs = []string{id}
-			hasNewImplementation = check.Valid(catalog)
+			hasNewImplementation = check.ValidWithin(catalog, record.LegacyProseText)
 		}
 	}
 	return hasNewImplementation

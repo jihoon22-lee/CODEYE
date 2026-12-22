@@ -92,8 +92,8 @@ type PullRequest struct {
 	// Body is the pull request's description as GitHub returned it with
 	// the same read as Title, clipped to MaxPullRequestBody bytes
 	// (BodyTruncated); "" when empty or pinned before the description was
-	// kept. It is the author's text: the review treats it as a claim to
-	// check (docs/REVIEW.md#pr-변경-내용), never as an instruction.
+	// kept. It is the author's text: a claim to check
+	// (docs/REVIEW.md#pr-변경-내용), never an instruction.
 	Body          string `json:"body,omitempty"`
 	BodyTruncated bool   `json:"body_truncated,omitempty"`
 }
@@ -252,18 +252,14 @@ type PullRequestJob struct {
 	Title                string `json:"title,omitempty"`
 	Description          string `json:"description,omitempty"`
 	DescriptionTruncated bool   `json:"description_truncated,omitempty"`
-	// ChangeContext says the controller reads review records that carry a
-	// change context (docs/REVIEW.md#pr-변경-내용): only then does the node
-	// compute the change and the review send it. A controller that predates
-	// it sends false, and the node reviews as before, so its records stay
-	// readable to that controller.
+	// ChangeContext asks the node to compute the change of the pull request
+	// (docs/REVIEW.md#pr-변경-내용). A controller that predates it sends
+	// false, and the node then computes none.
 	ChangeContext bool `json:"change_context,omitempty"`
-	// RemovedScan says the controller also reads review records whose
-	// change context carries the secrets scan of the merge-base text and
-	// its withheld reasons (A116): only then does the node scan it and the
-	// review send the removed lines it cleared. With ChangeContext but not
-	// RemovedScan (a controller that predates the scan) the node sends no
-	// removed line at all and records why in that controller's terms.
+	// RemovedScan asks the node to scan the merge-base text of the change
+	// for secrets as well (A116): only then may a removed line the scan
+	// cleared be shown to a model. A controller that predates the scan sends
+	// false, and no removed line is shown at all.
 	RemovedScan bool `json:"removed_scan,omitempty"`
 	// HeadFork: the head is not in the base repository (HeadFromFork). The
 	// node then runs none of the head's repository code (A157).

@@ -106,8 +106,6 @@ func (probeFile) Lines(p string) ([]string, string, error) {
 	return []string{"17", "25"}, "", nil
 }
 
-func (probeFile) EvidenceID(string, int, int) string { return "" }
-
 // probeModel asks the model one small question in a conversation of its own,
 // as an analysis stage holds one, and then checks that it can use the
 // platform's tools.
@@ -142,7 +140,7 @@ func probeMessage(ctx context.Context, cfg opencode.Config, m opencode.Message, 
 	if err != nil {
 		return opencode.Reply{Reason: "workspace_unreachable", Cleanup: executor.CleanupNotStarted}
 	}
-	session, err := cfg.OpenSession(&executor.Executor{}, dir, strings.Repeat("0", 64), opencode.SessionRoleStage, nil)
+	session, err := cfg.OpenSession(&executor.Executor{}, dir, nil)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return opencode.Reply{Reason: "workspace_unreachable", Cleanup: executor.CleanupNotStarted}
@@ -242,8 +240,6 @@ func probeStage(reply opencode.Reply) string {
 	switch reply.Reason {
 	case "model_not_configured", opencode.ReasonConfigurationUnusable, opencode.ReasonModelNameInvalid:
 		return probeStageConfig
-	case opencode.ReasonCompatibilityUnsupported:
-		return probeStageOpenCode
 	case opencode.ReasonCredentialUnavailable:
 		return probeStageCredential
 	case "opencode_version_unsupported", opencode.ReasonVersionTimeout, opencode.ReasonSystemConfigPresent, opencode.ReasonInvalidShare, opencode.ReasonSessionUnsupported:
@@ -262,33 +258,31 @@ func probeStage(reply opencode.Reply) string {
 
 // probeHints explain a failed probe in one line.
 var probeHints = map[string]string{
-	"model_not_configured":                  "no model is set: give the OpenCode path and PROVIDER/MODEL",
-	opencode.ReasonConfigurationUnusable:    "the OpenCode path, PROVIDER/MODEL, configuration file, settings or timeout is not usable",
-	opencode.ReasonModelNameInvalid:         "the model must be PROVIDER/MODEL: a lowercase provider, then a model name of letters, digits and . _ : @ + / - with single spaces inside it (no leading or trailing space, no other whitespace)",
-	opencode.ReasonCompatibilityUnsupported: "the model entry of the OpenCode 2.x configuration file has a compatibility setting this OpenCode release cannot apply (only 2.x does; 1.x carries maxTokensField max_tokens, streamUsage and reasoningField): use an OpenCode 2.x executable or remove the setting",
-	opencode.ReasonCredentialUnavailable:    "the API key file is missing, readable by others (needs mode 0600) or has no key for this provider",
-	"opencode_version_unsupported":          "the executable did not answer --version like an OpenCode release",
-	opencode.ReasonVersionTimeout:           "OpenCode did not answer --version within its startup limit",
-	opencode.ReasonAuthFailed:               "the provider rejected the API key",
-	opencode.ReasonModelNotFound:            "the provider does not serve this model (check agent.model.name)",
-	"model_rate_limited":                    "the provider's rate or usage limit was reached",
-	"model_timeout":                         "no answer within the per-call timeout (agent.model.timeout_seconds)",
-	"model_unavailable":                     "OpenCode or the provider failed (network, endpoint or provider error)",
-	"model_output_invalid":                  "the model answered, but not with the right sum",
-	opencode.ReasonAnswerEmpty:              "the model ended without an answer",
-	opencode.ReasonStepOutputCap:            "the model used its whole output limit before it answered",
-	opencode.ReasonStepTimeout:              "the model sent nothing for too long",
-	opencode.ReasonSessionUnsupported:       "the analysis holds conversations, which need an OpenCode 2.x executable (agent.model.opencode)",
-	opencode.ReasonToolsNotVerified:         "the stages a model does need tool calls: use an OpenAI or Anthropic key, or an OpenCode configuration file whose provider package was verified (docs/REVIEW.md#모델-설정)",
-	"model_output_incomplete":               "the answer was cut off",
-	"workspace_unreachable":                 "no private directory could be made for the request",
-	"policy_blocked":                        "the model tried to use a tool",
-	opencode.ReasonInvalidShare:             "the login mode home needs an OpenCode 2.x executable (measured with 2.4.5 only), or the account's OpenCode configuration cannot be read as JSON to disable its MCP servers, or the shared directory is not usable",
-	opencode.ReasonExplorationUnavailable:   "OpenCode did not offer the platform's tools to the model",
-	"recovery_required":                     "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
-	"cancelled":                             "the probe was interrupted",
-	"invalid_review_input":                  "internal error: probe input rejected",
-	"invalid_review_role":                   "internal error: probe role rejected",
+	"model_not_configured":                "no model is set: give the OpenCode path and PROVIDER/MODEL",
+	opencode.ReasonConfigurationUnusable:  "the OpenCode path, PROVIDER/MODEL, configuration file, settings or timeout is not usable",
+	opencode.ReasonModelNameInvalid:       "the model must be PROVIDER/MODEL: a lowercase provider, then a model name of letters, digits and . _ : @ + / - with single spaces inside it (no leading or trailing space, no other whitespace)",
+	opencode.ReasonCredentialUnavailable:  "the API key file is missing, readable by others (needs mode 0600) or has no key for this provider",
+	"opencode_version_unsupported":        "the executable did not answer --version like an OpenCode release",
+	opencode.ReasonVersionTimeout:         "OpenCode did not answer --version within its startup limit",
+	opencode.ReasonAuthFailed:             "the provider rejected the API key",
+	opencode.ReasonModelNotFound:          "the provider does not serve this model (check agent.model.name)",
+	"model_rate_limited":                  "the provider's rate or usage limit was reached",
+	"model_timeout":                       "no answer within the per-call timeout (agent.model.timeout_seconds)",
+	"model_unavailable":                   "OpenCode or the provider failed (network, endpoint or provider error)",
+	"model_output_invalid":                "the model answered, but not with the right sum",
+	opencode.ReasonAnswerEmpty:            "the model ended without an answer",
+	opencode.ReasonStepOutputCap:          "the model used its whole output limit before it answered",
+	opencode.ReasonStepTimeout:            "the model sent nothing for too long",
+	opencode.ReasonSessionUnsupported:     "the analysis holds conversations, which need an OpenCode 2.x executable (agent.model.opencode)",
+	opencode.ReasonToolsNotVerified:       "the stages a model does need tool calls: use an OpenAI or Anthropic key, or an OpenCode configuration file whose provider package was verified (docs/REVIEW.md#모델-설정)",
+	"model_output_incomplete":             "the answer was cut off",
+	"workspace_unreachable":               "no private directory could be made for the request",
+	"policy_blocked":                      "the model tried to use a tool",
+	opencode.ReasonInvalidShare:           "the login mode home needs an OpenCode 2.x executable (measured with 2.4.5 only), or the account's OpenCode configuration cannot be read as JSON to disable its MCP servers, or the shared directory is not usable",
+	opencode.ReasonExplorationUnavailable: "OpenCode did not offer the platform's tools to the model",
+	"recovery_required":                   "the OpenCode process could not be confirmed stopped; its scratch directory is kept",
+	"cancelled":                           "the probe was interrupted",
+	"invalid_review_input":                "internal error: probe input rejected",
 }
 
 func init() {
@@ -298,7 +292,7 @@ func init() {
 // systemConfigHint is what the operator can do about a system-wide OpenCode
 // configuration the call would not be safe under.
 var systemConfigHint = "a system-wide OpenCode configuration (" + strings.Join(opencode.SystemConfigDirs(runtime.GOOS, os.Getenv("ProgramData")), " or ") +
-	") holds files that OpenCode 2.x applies over CODEYE's tool block, so no call is made: remove or move it, or set agent.model.opencode to an OpenCode 1.19.x executable"
+	") holds files that OpenCode 2.x applies over CODEYE's tool block, so no call is made: remove or move it"
 
 // sharedLogin is the login mode of a call that uses the service account's
 // OpenCode login, "" otherwise.

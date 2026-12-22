@@ -70,9 +70,6 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	modelTimeout := fs.Duration("model-timeout", opencode.DefaultTimeout, "")
 	// The reasoning effort of every conversation (agent.model.effort).
 	modelEffort := fs.String("model-effort", "", "")
-	// The service's copy of OpenCode is not used (docs/OPERATIONS.md#opencode-판-고정):
-	// the stages carry opencode_copy_unused.
-	modelCopyUnused := fs.Bool("opencode-copy-unused", false, "")
 	// How the calls reach the provider's credential: the service account's
 	// own OpenCode login (store: its data directory; home: its whole OpenCode
 	// home), docs/REVIEW.md#opencode-로그인-방식. The data directory defaults to the
@@ -252,7 +249,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers, AnalyzerSlots: *analyzerSlots,
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GitUserCredentialDir: *gitUserCredentials, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
 		ModelExecutable: *modelExe, ModelName: *modelName, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved,
-		ModelEffort: *modelEffort, ModelCopyUnused: *modelCopyUnused,
+		ModelEffort:               *modelEffort,
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
@@ -355,7 +352,7 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	}
 	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
-		Effort: h.ModelEffort, CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
+		Effort: h.ModelEffort, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
 // workerHandlers registers the handlers of this build: one, the staged

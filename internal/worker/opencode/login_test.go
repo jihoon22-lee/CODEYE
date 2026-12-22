@@ -1,11 +1,10 @@
 package opencode
 
 import (
-	"encoding/json"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -31,10 +30,8 @@ func TestKeylessNativeSelectionReadsNoKey(t *testing.T) {
 	}
 }
 
-// The call of a shared login hands the executor the share and no key, and its
-// reply carries the login, so the report records that the account's own login
-// was used. A refused login keeps the same record.
-func TestSharedLoginCallCarriesShareAndRecordsIt(t *testing.T) {
+// The message of a shared login hands the executor the share and no key.
+func TestSharedLoginMessageCarriesTheShare(t *testing.T) {
 	dataHome := t.TempDir()
 	for _, login := range []string{executor.LoginStore, executor.LoginHome} {
 		cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", Login: login, Timeout: time.Minute}
@@ -43,14 +40,8 @@ func TestSharedLoginCallCarriesShareAndRecordsIt(t *testing.T) {
 		} else {
 			cfg.AccountHome = t.TempDir()
 		}
-		if err := cfg.ValidSettings(); err != nil {
-			t.Fatalf("%s: %v", login, err)
-		}
-		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
 		var seen executor.Spec
-		starts := 0
-		reply := cfg.Review(t.Context(), versionedRun(t, "opencode v2.4.5", &seen, &starts), q)
-		if reply.Reason != "" || reply.Login != login {
+		if reply := ask(t.Context(), t, cfg, t.TempDir(), captureRun(&seen)); reply.Reason != "" {
 			t.Fatalf("%s: %+v", login, reply)
 		}
 		if seen.OpenCodeShare == nil || seen.OpenCodeShare.Mode != login {
@@ -62,17 +53,15 @@ func TestSharedLoginCallCarriesShareAndRecordsIt(t *testing.T) {
 		if login == executor.LoginHome && seen.OpenCodeProvider != nil {
 			t.Fatalf("home: provider %+v", seen.OpenCodeProvider)
 		}
-		// Only a home call selects the dedicated deny-all agent.
+		// Only a home message selects the dedicated deny-all agent.
 		agent := slices.Index(seen.Args, "--agent")
 		if (login == executor.LoginHome) != (agent >= 0) || (agent >= 0 && seen.Args[agent+1] != executor.HomeAgent) {
 			t.Fatalf("%s: argv %v", login, seen.Args)
 		}
 	}
-	// A managed call shares nothing.
+	// A managed message shares nothing.
 	var seen executor.Spec
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "opencode/fixture", Timeout: time.Minute}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
-	if reply := cfg.Review(t.Context(), captureRun(t, &seen), q); reply.Login != "" || seen.OpenCodeShare != nil || slices.Contains(seen.Args, "--agent") {
+	if reply := ask(t.Context(), t, localConfig(t, time.Minute), t.TempDir(), captureRun(&seen)); reply.Reason != "" || seen.OpenCodeShare != nil || slices.Contains(seen.Args, "--agent") {
 		t.Fatalf("managed: %+v %+v", reply, seen.OpenCodeShare)
 	}
 }
@@ -91,51 +80,17 @@ func TestSharedLoginSettingsRefusals(t *testing.T) {
 	}
 }
 
-// A home call runs through OpenCode 2.x only: the dedicated agent, the
-// default agent and the disabling of the account's servers were measured
-// there, so a 1.x executable ends before any model request.
-func TestHomeLoginNeedsOpenCodeTwo(t *testing.T) {
-	cfg := Config{Executable: filepath.Join(t.TempDir(), "opencode"), Model: "openai/gpt-6.2-sol", Login: executor.LoginHome, AccountHome: t.TempDir(), Timeout: time.Minute}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2}`)}
-	var seen executor.Spec
-	starts := 0
-	reply := cfg.Review(t.Context(), versionedRun(t, "1.19.6", &seen, &starts), q)
-	if starts != 0 || reply.Reason != ReasonInvalidShare || reply.Version != "1.19.6" {
-		t.Fatalf("1.x: %+v, %d model calls", reply, starts)
-	}
-	reply = cfg.Review(t.Context(), versionedRun(t, "opencode v2.4.5", &seen, &starts), q)
-	if starts != 1 || reply.Reason != "" || reply.Version != "2.4.5" {
-		t.Fatalf("2.x: %+v, %d model calls", reply, starts)
-	}
-	// store is not refused on 1.x: it changes nothing but the data directory
-	// (measured on 2.4.5 only; no 1.x measurement is claimed).
-	store := Config{Executable: cfg.Executable, Model: "openai/gpt-6.2-sol", Login: executor.LoginStore, DataDir: t.TempDir(), Timeout: time.Minute}
-	if reply := store.Review(t.Context(), versionedRun(t, "1.19.6", &seen, &starts), q); reply.Reason == ReasonInvalidShare {
-		t.Fatalf("store on 1.x: %+v", reply)
-	}
-}
-
-// Direct reading in a home call needs a provider whose tool calls were
-// verified: the account configuration's provider package (judged by
-// reading the file, running nothing) or the OpenAI and Anthropic names.
-// Otherwise the call runs without it and the reply says so; it is never a
-// settings failure.
-func TestHomeDirectReadingIsJudgedFromTheAccountConfiguration(t *testing.T) {
-	write := func(t *testing.T, home, body string) {
-		dir := filepath.Join(home, ".config", "opencode")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+// A home login's model is offered tools only when its provider's tool calls
+// were verified: the account configuration's provider package (judged by
+// reading the file, running nothing) or the OpenAI and Anthropic names. A
+// message without tools is sent either way.
+func TestHomeToolsAreJudgedFromTheAccountConfiguration(t *testing.T) {
 	provider := func(pkg string) string {
 		return `{"provider":{"acct":{"npm":"` + pkg + `","options":{"baseURL":"http://127.0.0.1:9/v1"},"models":{"m":{"name":"m"}}}}}`
 	}
 	for name, c := range map[string]struct {
 		config, model string
-		explores      bool
+		tools         bool
 	}{
 		"verified package":    {provider("@ai-sdk/openai-compatible"), "acct/m", true},
 		"unverified package":  {provider("@ai-sdk/google"), "acct/m", false},
@@ -147,34 +102,34 @@ func TestHomeDirectReadingIsJudgedFromTheAccountConfiguration(t *testing.T) {
 	} {
 		home := t.TempDir()
 		if c.config != "" {
-			write(t, home, c.config)
+			dir := filepath.Join(home, ".config", "opencode")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(c.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
-		cfg := Config{Executable: filepath.Join(home, "opencode"), Model: c.model, Login: executor.LoginHome, AccountHome: home, Explore: true, Timeout: time.Minute}
-		if got := cfg.Explores("investigate"); got != c.explores {
-			t.Errorf("%s: Explores = %v, want %v", name, got, c.explores)
+		cfg := Config{Executable: filepath.Join(home, "opencode"), Model: c.model, Login: executor.LoginHome, AccountHome: home, Timeout: time.Minute}
+		want := ReasonToolsNotVerified
+		if c.tools {
+			want = ""
 		}
-		if err := cfg.ValidSettings(); err != nil {
-			t.Errorf("%s: %v", name, err)
+		if reason, rule := cfg.ToolSessions("2.4.5"); reason != want {
+			t.Errorf("%s: ToolSessions %q (%s), want %q", name, reason, rule, want)
 		}
-		q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
-		var seen executor.Spec
 		starts := 0
-		reply := cfg.Review(t.Context(), versionedRun(t, "opencode v2.4.5", &seen, &starts), q)
-		if reply.DirectReadingOff == c.explores || (reply.Reason != "") {
-			t.Errorf("%s: %+v", name, reply)
+		runner := released(testRelease, func(context.Context, executor.Spec) executor.Result { starts++; return successful(events("5")) })
+		s := stepSession(t, cfg, t.TempDir(), runner)
+		if r := s.Send(t.Context(), Message{Text: "x", Server: &fakeServer{listed: true}, ServerBytes: 1}); r.Reason != want || (starts == 1) != c.tools {
+			t.Errorf("%s: with tools %+v after %d runs", name, r, starts)
 		}
-	}
-	// A role not set to read directly records nothing.
-	home := t.TempDir()
-	cfg := Config{Executable: filepath.Join(home, "opencode"), Model: "other/m", Login: executor.LoginHome, AccountHome: home, Timeout: time.Minute}
-	q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("1", 64), Role: "investigate", Instructions: "Return the sum.", Input: json.RawMessage(`{"a":2,"b":3}`)}
-	var seen executor.Spec
-	starts := 0
-	if reply := cfg.Review(t.Context(), versionedRun(t, "opencode v2.4.5", &seen, &starts), q); reply.DirectReadingOff {
-		t.Fatalf("%+v", reply)
+		if r := s.Send(t.Context(), Message{Text: "x"}); r.Reason != "" {
+			t.Errorf("%s: without tools %+v", name, r)
+		}
 	}
 	// store and managed are not affected by this judgement.
-	if (Config{Model: "other/m", Login: executor.LoginStore, DataDir: home, Explore: true}).homeWithoutDirectReading() {
+	if (Config{Model: "other/m", Login: executor.LoginStore, DataDir: t.TempDir()}).homeWithoutTools() {
 		t.Fatal("store judged by the home rule")
 	}
 }

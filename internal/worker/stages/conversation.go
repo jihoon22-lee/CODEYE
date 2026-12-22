@@ -19,7 +19,7 @@ type Model interface {
 	// ToolSessions says why the attempt's model cannot use the platform's
 	// tools in a conversation: "" when it can.
 	ToolSessions(scratch string) (reason, rule string)
-	OpenStageSession(runner executor.Runner, scratch, snapshotDigest string, protected []string) (Session, error)
+	OpenStageSession(runner executor.Runner, scratch string, protected []string) (Session, error)
 }
 
 // Session is one conversation (*opencode.Session).
@@ -64,7 +64,6 @@ type talk struct {
 	spaces   Spaces
 	model    Model
 	scratch  string
-	digest   string
 	protect  []string
 	limit    time.Duration
 	deadline time.Time
@@ -171,7 +170,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		finish("input_limit")
 		return out
 	}
-	session, err := t.model.OpenStageSession(runner, t.scratch, t.digest, t.protect)
+	session, err := t.model.OpenStageSession(runner, t.scratch, t.protect)
 	if err != nil {
 		out.broken = err
 		finish(opencode.ReasonConfigurationUnusable)

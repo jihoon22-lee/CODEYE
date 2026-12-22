@@ -46,7 +46,7 @@ func WriteTable(w io.Writer, r Result, home string) error {
 				where += "  [" + note + "]"
 			}
 			if slices.Contains(t.Notes, NoteOpenCodeSystemConfig) {
-				where += "  [system OpenCode configuration present: model calls are not made; remove or move it, or use OpenCode 1.19.x]"
+				where += "  [system OpenCode configuration present: model calls are not made; remove or move it]"
 			}
 		case Unusable:
 			status, version = "unusable", "-"

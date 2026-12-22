@@ -40,11 +40,11 @@ func fileOnlyLedgerForTest(r *Report) {
 			if a.Decoder == nil || *a.Decoder != cited {
 				continue
 			}
-			key := reviewRecordKey(record.SchemaVersion).String()
+			key := reviewRecordKey("0.2").String()
 			if _, _, ok := record.SliceTask(deref(a.TaskKey)); ok {
-				key = reviewRecordKey(record.SchemaVersionSlice).String()
+				key = reviewRecordKey("0.3").String()
 			} else if deref(a.TaskKey) == record.TaskContract {
-				key = reviewRecordKey(record.SchemaVersionContract).String()
+				key = reviewRecordKey("0.4").String()
 			}
 			a.Decoder = &key
 		}

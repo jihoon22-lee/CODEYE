@@ -8,7 +8,6 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -31,9 +30,9 @@ func earlierReviewRun(t *testing.T, profile string, rows ...reviewRow) Input {
 		case key == record.TaskScope:
 			media = record.ScopeMediaType
 		case strings.HasPrefix(key, record.TaskSessionPrefix):
-			media = explore.SessionLogMediaType
+			media = record.SessionLogMediaType
 		}
-		body := canonical(t, map[string]any{"schema_version": record.SchemaVersion, "snapshot_manifest_digest": f.in.Snapshot.ManifestDigest})
+		body := canonical(t, map[string]any{"schema_version": "0.2", "snapshot_manifest_digest": f.in.Snapshot.ManifestDigest})
 		a := ArtifactRef{ID: domain.NewID(), RunID: f.runID, AttemptID: f.attempt, Role: "other", MediaType: media, SHA256: domain.Digest(body), SizeBytes: int64(len(body))}
 		f.in.Artifacts = append(f.in.Artifacts, a)
 		f.in.Bodies[a.ID] = body

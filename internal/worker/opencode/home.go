@@ -14,17 +14,20 @@ func accountConfigFiles(home string) []string {
 	return []string{filepath.Join(dir, "opencode.jsonc"), filepath.Join(dir, "opencode.json")}
 }
 
-// homeDirectReading reports whether a home-login call may read the snapshot
-// directly: its provider is one whose tool calls were verified. The
-// provider is the account's own, so it is judged from what is readable
-// without running anything: the configuration file the settings name, or
-// the account's OpenCode configuration files (the provider entry's package),
-// else the provider's own name (OpenAI and Anthropic). With OpenCode 2.4.5
-// and an OpenAI-compatible provider defined in a permissive account
-// configuration, the model was offered the three platform tools and nothing
-// else, and its reads were served. Anything else runs without direct
-// reading, which the reply records (Reply.DirectReadingOff).
-func (cfg Config) homeDirectReading() bool {
+// homeWithoutTools reports a home login whose provider's tool calls were not
+// verified: its model is offered no tool. The provider is the account's own,
+// so it is judged from what is readable without running anything: the
+// configuration file the settings name, or the account's OpenCode
+// configuration files (the provider entry's package), else the provider's
+// own name (OpenAI and Anthropic). With OpenCode 2.4.5 and an
+// OpenAI-compatible provider defined in a permissive account configuration,
+// the model was offered the platform's tools and nothing else, and its reads
+// were served.
+func (cfg Config) homeWithoutTools() bool {
+	return cfg.Login == executor.LoginHome && !cfg.homeToolsVerified()
+}
+
+func (cfg Config) homeToolsVerified() bool {
 	if cfg.ConfigFile != "" {
 		if _, p, err := NativeSelectionKeyless(cfg.ConfigFile, cfg.Model, false, cfg.NativeHome); err == nil && p != nil && p.Native != nil {
 			return executor.NativeToolPackage(p.Native.Package)

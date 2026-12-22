@@ -211,7 +211,7 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	w.conn.Transcript = ag.cfg.Transcript
 	w.conn.Start()
 	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, AnalyzerSlots: ag.cfg.AnalyzerSlots, ModelName: ag.cfg.ModelName, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, GoBuildCacheRoot: ag.goBuildCacheRoot(), ReclaimCache: ag.cfg.GoBuildCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
-	hello.ModelEffort, hello.ModelCopyUnused = ag.cfg.ModelEffort, ag.cfg.ModelCopyUnused
+	hello.ModelEffort = ag.cfg.ModelEffort
 	hello.ModelOpenCodeLogin, hello.ModelOpenCodeDataDir, hello.ModelOpenCodeHome = ag.cfg.ModelOpenCodeLogin, ag.cfg.ModelOpenCodeDataDir, ag.cfg.ModelOpenCodeHome
 	hello.ModelConfigFile, hello.ModelSettings = ag.cfg.ModelConfigFile, ag.cfg.ModelSettings
 	hello.AdvertiseWithoutBaseline = ag.cfg.AdvertiseWithoutBaseline

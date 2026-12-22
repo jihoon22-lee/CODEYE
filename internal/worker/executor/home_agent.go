@@ -108,5 +108,5 @@ func homeCallProfile(content string, explore bool, servers []string) (string, er
 // provider is the account's own, which the adapter has judged (the executor
 // cannot know it).
 func homeTools(spec Spec) bool {
-	return spec.OpenCodeShare != nil && spec.OpenCodeShare.Mode == LoginHome && spec.OpenCodeProvider == nil && spec.OpenCodeServerGeneration
+	return spec.OpenCodeShare != nil && spec.OpenCodeShare.Mode == LoginHome && spec.OpenCodeProvider == nil
 }

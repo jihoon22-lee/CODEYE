@@ -21,7 +21,7 @@ const maxNativeConfigBytes = 1 << 20
 
 var errNativeConfig = errors.New("the OpenCode configuration must be a readable JSON or JSONC file of at most 1 MiB")
 var errNativeModelUnset = errors.New("the OpenCode configuration names no default model: choose one of its registered models (PROVIDER/MODEL)")
-var errNativeModelInvalid = errors.New("the model must be PROVIDER/MODEL (single spaces inside the model name only) and not the platform's relay provider")
+var errNativeModelInvalid = errors.New("the model must be PROVIDER/MODEL (single spaces inside the model name only)")
 var errNativeProvider = errors.New("the selected OpenCode provider has unsupported settings; use a bundled provider and literal connection settings, or supply a credential file")
 var errNativeFile = errors.New("the OpenCode provider's file reference must point to a readable private key file")
 
@@ -141,7 +141,7 @@ func (cfg nativeConfig) selection(override string) (name, provider, model string
 		return "", "", "", errNativeModelUnset
 	}
 	provider, model, _ = strings.Cut(name, "/")
-	if !executor.ValidOpenCodeModel(name) || provider == executor.GatewayProvider {
+	if !executor.ValidOpenCodeModel(name) {
 		return "", "", "", errNativeModelInvalid
 	}
 	return name, provider, model, nil

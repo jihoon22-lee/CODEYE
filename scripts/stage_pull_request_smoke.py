@@ -174,7 +174,7 @@ def run(base, root, env, probe_env):
         assert result.returncode == 0, f"{args[0]}: {(result.stdout + result.stderr)[-3000:]}"
 
     state, port = directory / "state", free_port()
-    model, model_port = fake_upstream(root, directory, "fake-stages", "normal", "--stages")
+    model, model_port = fake_upstream(root, directory, "fake-stages", "normal")
     config = directory / "config.json"
     config.write_text(json.dumps({
         "schema_version": "0.1", "state_dir": str(state), "listen": f"127.0.0.1:{port}", "database": {"mode": "external"},

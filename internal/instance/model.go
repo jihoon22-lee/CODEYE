@@ -286,7 +286,7 @@ func (m *ResolvedModel) Provider() string {
 // Caller is the worker-side call configuration of m.
 func (m *ResolvedModel) Caller() opencode.Config {
 	return opencode.Config{Executable: m.OpenCode, Model: m.ID, CredentialFile: m.CredentialFile, ConfigFile: m.ConfigFile, NativeHome: m.nativeHome, Timeout: m.Timeout,
-		Offline: m.Offline, CABundle: m.CABundle, Effort: m.Effort, CopyUnused: m.OpenCodeCopy.Unused, Login: m.Login, DataDir: m.DataDir, AccountHome: m.AccountHome}
+		Offline: m.Offline, CABundle: m.CABundle, Effort: m.Effort, Login: m.Login, DataDir: m.DataDir, AccountHome: m.AccountHome}
 }
 
 // ResolveModel decides the local agent's model. It returns (nil, nil) when
@@ -461,7 +461,7 @@ func resolveSharedModel(cfg *Config, m *Model, res *ResolvedModel, env ModelEnv)
 			name = provider + "/" + name
 		}
 	}
-	if !strings.Contains(name, "/") || !executor.ValidOpenCodeModel(name) || strings.HasPrefix(name, executor.GatewayProvider+"/") {
+	if !strings.Contains(name, "/") || !executor.ValidOpenCodeModel(name) {
 		return nil, errors.New("agent.model.name must be PROVIDER/MODEL when OpenCode keeps the key")
 	}
 	res.ID = name

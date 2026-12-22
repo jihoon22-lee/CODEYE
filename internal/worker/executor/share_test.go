@@ -206,11 +206,6 @@ func TestKeylessProfileIsTheKeyedOneWithoutTheKey(t *testing.T) {
 	if got := managedOpenCodeEnv("local/Local LLM", native, 0, nil, true)["OPENCODE_CONFIG_CONTENT"]; strings.Contains(got, "apiKey") || !strings.Contains(got, "127.0.0.1:9") {
 		t.Fatalf("native profile: %s", got)
 	}
-	// Without the share the executor never accepts a keyless provider, and
-	// the plain validator refuses a keyless relay.
-	if validOpenCode("codeye-gateway/gpt-6.2-sol", &ModelProvider{ID: GatewayProvider, KeyInStore: true}) {
-		t.Fatal("a keyless gateway provider is accepted")
-	}
 	if !ValidLogin("") || !ValidLogin("managed") || !ValidLogin("store") || !ValidLogin("home") || ValidLogin("both") {
 		t.Fatal("login modes")
 	}

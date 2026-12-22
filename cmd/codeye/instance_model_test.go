@@ -220,7 +220,7 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 		t.Fatal("an unreadable native configuration left a stale caller active")
 	}
 	// A model is set but cannot be used: every message says so.
-	broken, err := worker.OpenStageSession(nil, filepath.Join(root, "after"), strings.Repeat("0", 64), nil)
+	broken, err := worker.OpenStageSession(nil, filepath.Join(root, "after"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

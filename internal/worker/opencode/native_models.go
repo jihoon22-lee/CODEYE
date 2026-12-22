@@ -46,7 +46,7 @@ func ListNativeModels(path string) (models []RegisteredModel, truncated bool, er
 	models = []RegisteredModel{}
 	examined := 0
 	for _, id := range cfg.providerIDs() {
-		if id == executor.GatewayProvider || !executor.ValidOpenCodeModel(id+"/m") {
+		if !executor.ValidOpenCodeModel(id + "/m") {
 			continue
 		}
 		p := cfg.provider(id)

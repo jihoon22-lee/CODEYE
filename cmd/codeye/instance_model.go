@@ -52,9 +52,6 @@ func resolvedModelArgs(m *instance.ResolvedModel) []string {
 	if m.Effort != "" {
 		args = append(args, "--model-effort", m.Effort)
 	}
-	if m.OpenCodeCopy.Unused {
-		args = append(args, "--opencode-copy-unused")
-	}
 	if m.Login != "" {
 		args = append(args, "--opencode-login", m.Login)
 		if m.DataDir != "" {
@@ -110,8 +107,7 @@ func (c *instanceModelCaller) unusableFor(scratch string) bool {
 // checked is the configuration of the attempt in scratch (zero: no model),
 // with the service's copy checked again before the call: a copy replaced or
 // corrupted during the attempt is not run; that call and the attempt's later
-// ones run the executable it was taken from, with opencode_copy_unused, as at
-// the attempt's start. The digest is remembered for the file's size, change
+// ones run the executable it was taken from. The digest is remembered for the file's size, change
 // time and inode, so an unchanged copy costs a stat.
 func (c *instanceModelCaller) checked(scratch string) opencode.Config {
 	c.mu.Lock()
@@ -121,7 +117,7 @@ func (c *instanceModelCaller) checked(scratch string) opencode.Config {
 	}
 	if rec := c.copy; rec != nil && c.caller.Executable == rec.Path {
 		if err := instance.VerifyOpenCodeCopy(rec); err != nil {
-			c.caller.Executable, c.caller.CopyUnused, c.copy = rec.SourcePath, true, nil
+			c.caller.Executable, c.copy = rec.SourcePath, nil
 		}
 	}
 	return c.caller

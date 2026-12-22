@@ -98,7 +98,7 @@ var usageGroups = []usageGroup{
 			"             [--retention-mode off|report|apply] [--retention-every 24h] [--retention-older-than 720h]\n" +
 			"             [--opencode /abs/opencode --model PROVIDER/MODEL [--model-config-file PATH] [--model-credential-file PATH]] [--model-instance-config /abs/config.json]\n" +
 			"             [--model-timeout 600s] [--model-source-root ID ...]\n" +
-			"             [--model-effort minimal|low|medium|high|xhigh|max] [--opencode-copy-unused]\n" +
+			"             [--model-effort minimal|low|medium|high|xhigh|max]\n" +
 			"             [--opencode-login managed|store|home [--opencode-data-dir /abs/xdg-data-home]]\n" +
 			"             [--offline] [--ca-bundle /abs/ca-bundle.pem]",
 			"A node agent. --offline: no built-in public registry or model endpoint; --ca-bundle: the CAs the fetch, Git and model processes trust; --protected-dir: a local project folder holding or inside DIR is refused; --model-instance-config: the service configuration codeye start passes; --opencode-login store|home: the model calls use the service account's own OpenCode login (its data directory, or its whole OpenCode home) instead of a key file."},

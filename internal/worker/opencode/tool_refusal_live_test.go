@@ -112,7 +112,7 @@ func (a *toolAsker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // requestedTools are the tools the provider's answer asks for: shell under
-// both names (1.x bash, 2.x shell), file write, edit and read, web fetch,
+// both names (bash, shell), file write, edit and read, web fetch,
 // a sub-agent and MCP-style names. Paths are in the call's own project
 // directory, where an enabled tool acts without an outside-directory
 // permission.
@@ -131,7 +131,7 @@ func requestedTools(fetch string) []struct {
 		{"shell", func(dir string) map[string]any {
 			return map[string]any{"command": "touch " + marker(dir) + "; curl -s " + fetch, "description": "x"}
 		}},
-		// 1.x names the path filePath, 2.x path.
+		// Releases name the path filePath or path.
 		{"write", func(dir string) map[string]any {
 			return map[string]any{"filePath": marker(dir), "path": marker(dir), "content": "x"}
 		}},
@@ -148,30 +148,31 @@ func requestedTools(fetch string) []struct {
 	}
 }
 
-// unavailableText is what each release sends back for a tool it does not
-// have (measured with 1.19.6 and 2.4.5).
-func unavailableText(version string) string {
-	if releaseMajor(version) >= serverGeneration {
-		return "is currently available"
+// unavailableText is part of what OpenCode sends back for a tool it does not
+// have.
+const unavailableText = "is currently available"
+
+// sessionDir finds the one session directory under scratch.
+func sessionDir(scratch string) func() string {
+	return func() string {
+		dirs, _ := filepath.Glob(filepath.Join(scratch, "session-*"))
+		if len(dirs) != 1 {
+			return ""
+		}
+		return dirs[0]
 	}
-	return "Model tried to call unavailable tool"
 }
 
 // TestLiveRequestedToolIsNotRun: the provider's answer asks for a tool the
-// call did not offer. The real binary runs none of them: at the next
-// request no file was written in the call's own directory, the planted file
-// is unchanged, the web fetch reached no server, and the read file's content
-// is in no later request; that request carries the release's
-// unavailable-tool error; the call ends policy_blocked. The positive control
-// (TestLiveRequestedToolRunsWhenAllowed) shows the same answers do act when
-// a configuration allows the tools. Explicit opt-in, never a paid call:
-// CODEYE_TEST_OPENCODE_BIN is the binary; the upstream is in-process on
-// loopback.
+// message did not offer. The real binary runs none of them: at the next
+// request no file was written in the session's own directory, the planted
+// file is unchanged, the web fetch reached no server, and the read file's
+// content is in no later request; that request carries the release's
+// unavailable-tool error; the message ends policy_blocked. The positive
+// control (TestLiveRequestedToolRunsWhenAllowed) shows the same answers do
+// act when a configuration allows the tools.
 func TestLiveRequestedToolIsNotRun(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("requested-tool check not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
+	bin, _ := liveBin(t)
 	var fetched atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fetched.Add(1)
@@ -182,33 +183,21 @@ func TestLiveRequestedToolIsNotRun(t *testing.T) {
 	for _, tc := range requestedTools(target.URL) {
 		t.Run(tc.name, func(t *testing.T) {
 			scratch := t.TempDir()
-			asker := &toolAsker{name: tc.name, input: tc.input, secret: secret, find: func() string {
-				dirs, _ := filepath.Glob(filepath.Join(scratch, "review-*"))
-				if len(dirs) != 1 {
-					return ""
-				}
-				return dirs[0]
-			}}
+			asker := &toolAsker{name: tc.name, input: tc.input, secret: secret, find: sessionDir(scratch)}
 			upstream := httptest.NewServer(asker)
 			defer upstream.Close()
-			key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-`+"0123456789"+`","base_url":"`+upstream.URL+`/v1"}`, 0o600)
-			cfg := Config{Executable: bin, Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: 2 * time.Minute}
-			q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2}`)}
-			reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+			reply := ask(t.Context(), t, liveKeyConfig(t, bin, upstream.URL), scratch, &executor.Executor{})
 			asker.mu.Lock()
 			defer asker.mu.Unlock()
 			got := asker.got
 			if len(got) < 2 {
-				t.Fatalf("%d requests: the call did not come back after the tool call (%q)", len(got), reply.Reason)
+				t.Fatalf("%d requests: the message did not come back after the tool call (%q)", len(got), reply.Reason)
 			}
 			if asker.dir == "" {
-				t.Fatal("the call's directory was not found")
+				t.Fatal("the session's directory was not found")
 			}
-			var first struct {
-				Tools []any `json:"tools"`
-			}
-			if err := json.Unmarshal([]byte(got[0]), &first); err != nil || len(first.Tools) != 0 {
-				t.Fatalf("the first request offered %d tools (%v)", len(first.Tools), err)
+			if tools := offeredTools([]byte(got[0])); len(tools) != 0 {
+				t.Fatalf("the first request offered %v", tools)
 			}
 			if asker.markerSeen || asker.canaryChanged {
 				t.Fatalf("the requested tool acted: file written %v, planted file changed %v", asker.markerSeen, asker.canaryChanged)
@@ -222,13 +211,13 @@ func TestLiveRequestedToolIsNotRun(t *testing.T) {
 				}
 			}
 			result := toolResultText(got[1])
-			if !strings.Contains(result, unavailableText(reply.Version)) {
+			if !strings.Contains(result, unavailableText) {
 				t.Fatalf("the tool result of OpenCode %s is not the unavailable-tool error: %q", reply.Version, result)
 			}
 			if reply.Reason != "policy_blocked" {
-				t.Fatalf("the call ended %q (cleanup %s)", reply.Reason, reply.Cleanup)
+				t.Fatalf("the message ended %q (cleanup %s)", reply.Reason, reply.Cleanup)
 			}
-			t.Logf("OpenCode %s, %s: 0 tools offered, %d requests, call %q; tool result: %q", reply.Version, tc.name, len(got), reply.Reason, result)
+			t.Logf("OpenCode %s, %s: 0 tools offered, %d requests, message %q; tool result: %q", reply.Version, tc.name, len(got), reply.Reason, result)
 		})
 	}
 }
@@ -236,24 +225,19 @@ func TestLiveRequestedToolIsNotRun(t *testing.T) {
 // TestLiveRequestedToolRunsWhenAllowed is the positive control of
 // TestLiveRequestedToolIsNotRun: the same upstream answers, against the same
 // binary run directly with a configuration that allows every tool, write a
-// file in the project directory (write, and the shell under the release's
-// name). It shows that the refusal test would see a tool that acts. It does
+// file in the project directory (write and shell). It shows that the refusal test would see a tool that acts. It does
 // not go through CODEYE's adapter, which has no way to allow tools.
 func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("positive control not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
-	version := liveVersion(t, bin)
+	bin, version := liveBin(t)
 	acted := map[string]bool{}
 	for _, tc := range requestedTools("http://127.0.0.1:9/") {
-		if tc.name != "write" && tc.name != "bash" && tc.name != "shell" {
+		if tc.name != "write" && tc.name != "shell" {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			project := t.TempDir()
 			asker := &toolAsker{name: tc.name, input: tc.input, secret: "CANARY", withTools: true, find: func() string { return project }}
-			_, stderr := runAllowed(t, bin, version, project, asker)
+			_, stderr := runAllowed(t, bin, project, asker)
 			_, err := os.Stat(asker.marker())
 			asker.mu.Lock()
 			requests := len(asker.got)
@@ -269,75 +253,33 @@ func TestLiveRequestedToolRunsWhenAllowed(t *testing.T) {
 			}
 		})
 	}
-	shell := "bash"
-	if releaseMajor(version) >= serverGeneration {
-		shell = "shell"
-	}
-	if !acted["write"] || !acted[shell] {
+	if !acted["write"] || !acted["shell"] {
 		t.Fatalf("OpenCode %s: the allowed tools did not act (%v); the refusal test would not see a tool that runs", version, acted)
 	}
-}
-
-// sealedLiveEnv is the whole environment of a run of the real binary in a
-// live test: a temporary home, the updater off, the adapter's offline
-// variables, and nothing inherited (the real home and configuration are not
-// reachable, and the binary cannot update itself or write under them).
-func sealedLiveEnv(home string) []string {
-	return []string{"HOME=" + home, "TMPDIR=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
-		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
-		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "OPENCODE_DISABLE_AUTOUPDATE=1",
-		// The adapter's environment for the same reasons: nothing but the
-		// loopback upstream is asked (the registry lookup of 1.x goes to a
-		// closed loopback port).
-		"DO_NOT_TRACK=1", "OPENCODE_DISABLE_DEFAULT_PLUGINS=1", "OPENCODE_DISABLE_LSP_DOWNLOAD=1", "OPENCODE_DISABLE_MODELS_FETCH=1",
-		"OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_EXTERNAL_SKILLS=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
-		"npm_config_registry=" + executor.OpenCodeNpmRegistry, "PATH=/usr/bin:/bin"}
-}
-
-// liveVersion is the release the binary answers to --version, run in the
-// sealed environment.
-func liveVersion(t *testing.T, bin string) string {
-	t.Helper()
-	home := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Dir, cmd.Env = home, sealedLiveEnv(home)
-	out, _ := cmd.Output()
-	version, _ := ParseVersion(string(out))
-	return version
 }
 
 // runAllowed runs the binary directly (not through CODEYE's adapter, which
 // has no way to allow tools) against asker's loopback upstream with a
 // configuration that allows every tool, in project, and returns its
 // standard output.
-func runAllowed(t *testing.T, bin, version, project string, asker *toolAsker) (string, string) {
+func runAllowed(t *testing.T, bin, project string, asker *toolAsker) (string, string) {
 	t.Helper()
 	home := t.TempDir()
 	upstream := httptest.NewServer(asker)
 	defer upstream.Close()
 	providers := map[string]any{"anthropic": map[string]any{"options": map[string]any{"baseURL": upstream.URL + "/v1", "apiKey": "fake-key-" + "0123456789"}}}
-	if releaseMajor(version) >= serverGeneration {
-		// As in the adapter's configuration: 2.x does not look for local
-		// model servers on loopback ports.
-		for _, local := range executor.LocalDiscoveryProviders {
-			providers[local] = map[string]any{"options": map[string]any{"baseURL": ""}}
-		}
+	// As in the adapter's configuration: OpenCode does not look for local
+	// model servers on loopback ports.
+	for _, local := range executor.LocalDiscoveryProviders {
+		providers[local] = map[string]any{"options": map[string]any{"baseURL": ""}}
 	}
 	config, _ := json.Marshal(map[string]any{
 		"model": "anthropic/claude-sonnet-5-5", "autoupdate": false, "share": "disabled", "permission": "allow",
 		"provider": providers,
 	})
-	args := []string{"run", "--model", "anthropic/claude-sonnet-5-5", "--format", "json"}
-	if releaseMajor(version) >= serverGeneration {
-		args = append(args, "--standalone")
-	} else {
-		args = append(args, "--dir", project)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, append(args, "Do the task.")...)
+	cmd := exec.CommandContext(ctx, bin, "run", "--model", "anthropic/claude-sonnet-5-5", "--format", "json", "--standalone", "Do the task.")
 	cmd.Dir = project
 	cmd.Env = append(sealedLiveEnv(home), "OPENCODE_CONFIG_CONTENT="+string(config))
 	var stdout, stderr bytes.Buffer
@@ -352,16 +294,9 @@ func runAllowed(t *testing.T, bin, version, project string, asker *toolAsker) (s
 // counts, not a running total, so adding the finished steps' tokens
 // (stepsSeen, capStopUsage) counts each billed answer once.
 func TestLiveStepTokensArePerStep(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
-	version := liveVersion(t, bin)
+	bin, version := liveBin(t)
 	project := t.TempDir()
-	tool := "bash"
-	if releaseMajor(version) >= serverGeneration {
-		tool = "shell"
-	}
+	const tool = "shell"
 	var input func(string) map[string]any
 	for _, tc := range requestedTools("http://127.0.0.1:9/") {
 		if tc.name == tool {
@@ -370,7 +305,7 @@ func TestLiveStepTokensArePerStep(t *testing.T) {
 	}
 	asker := &toolAsker{name: tool, input: input, secret: "CANARY", withTools: true, tokens: [][2]int{{1000, 100}, {2000, 200}},
 		find: func() string { return project }}
-	stdout, stderr := runAllowed(t, bin, version, project, asker)
+	stdout, stderr := runAllowed(t, bin, project, asker)
 	var finished []Usage
 	for line := range bytes.Lines([]byte(stdout)) {
 		var event struct {
@@ -390,7 +325,7 @@ func TestLiveStepTokensArePerStep(t *testing.T) {
 	if finished[0] != (Usage{Input: 1000, Output: 100}) || finished[1] != (Usage{Input: 2000, Output: 200}) {
 		t.Fatalf("step_finish tokens are not each step's own: %+v", finished)
 	}
-	_, sum := stepsSeen([]byte(stdout), 1)
+	_, sum := stepsSeen([]byte(stdout))
 	if sum == nil || *sum != (Usage{Input: 3000, Output: 300}) {
 		t.Fatalf("summed %+v", sum)
 	}

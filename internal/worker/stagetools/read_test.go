@@ -39,7 +39,6 @@ func (f files) Lines(p string) ([]string, string, error) {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n"), "", nil
 }
 
-func (files) EvidenceID(string, int, int) string { return "" }
 func (f files) Refused() map[string]int {
 	return map[string]int{explore.RefuseExcluded: 7, explore.RefuseWithheld: 1}
 }

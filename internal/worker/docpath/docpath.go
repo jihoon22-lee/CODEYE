@@ -27,7 +27,7 @@ var (
 
 // Classify returns the document class of a snapshot path, or "" when the
 // path is not a document. Classification looks at names only: an
-// agent-instruction file is data for later review roles and grants nothing.
+// agent-instruction file is data for the later stages and grants nothing.
 func Classify(p string) string {
 	base := path.Base(p)
 	lower := strings.ToLower(base)

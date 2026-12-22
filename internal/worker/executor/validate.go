@@ -183,7 +183,7 @@ func prepare(spec Spec) (*prepared, *specError) {
 	if serr != nil {
 		return nil, serr
 	}
-	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !ToolCallVerifiedOn(spec.OpenCodeProvider, spec.OpenCodeServerGeneration) && !homeTools(spec)) {
+	if spec.OpenCodeTools != nil && (spec.OpenCodeModel == "" || !spec.OpenCodeTools.valid() || !spec.OpenCodeServerGeneration || !ToolCallVerified(spec.OpenCodeProvider) && !homeTools(spec)) {
 		return nil, reject("invalid_opencode_tools", "invalid tool endpoint or a provider kind without verified tool calls")
 	}
 	if spec.OpenCodeModel != "" || spec.OpenCodeProvider != nil {
@@ -197,7 +197,7 @@ func prepare(spec Spec) (*prepared, *specError) {
 		// (/etc/opencode, /Library/Application Support/opencode,
 		// %ProgramData%\opencode) after the isolated profile, so a file there
 		// could turn tools on, add an endpoint or a plugin. Every call, key
-		// file, relay or native, points it at a directory that does not
+		// file or native, points it at a directory that does not
 		// exist. OpenCode 2.x has no such variable; the adapter refuses the
 		// call when that directory holds anything (opencode.SystemConfig).
 		env[ManagedConfigDirEnv] = filepath.Join(dir, ".managed-opencode")

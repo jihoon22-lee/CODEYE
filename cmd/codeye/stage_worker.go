@@ -135,9 +135,9 @@ func (c *instanceModelCaller) ToolSessions(scratch string) (reason, rule string)
 
 // OpenStageSession opens the conversation of a stage with the configuration
 // the attempt selected (checked).
-func (c *instanceModelCaller) OpenStageSession(runner executor.Runner, scratch, snapshotDigest string, protected []string) (stages.Session, error) {
+func (c *instanceModelCaller) OpenStageSession(runner executor.Runner, scratch string, protected []string) (stages.Session, error) {
 	if c.unusableFor(scratch) {
 		return unusableSession{}, nil
 	}
-	return c.checked(scratch).OpenSession(runner, scratch, snapshotDigest, opencode.SessionRoleStage, protected)
+	return c.checked(scratch).OpenSession(runner, scratch, protected)
 }

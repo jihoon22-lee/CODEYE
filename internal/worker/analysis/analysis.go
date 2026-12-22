@@ -86,9 +86,8 @@ type Job struct {
 	// nil when nothing was saved or the controller sends none
 	// (docs/EXECUTION.md#점검-목록과-실행-방법의-저장).
 	Checklist *checklist.Saved
-	// PullRequest is the pull request of a pull-request run: the review
-	// takes its changed files first (docs/REVIEW.md#검토-우선순위). nil for
-	// every other run.
+	// PullRequest is the pull request of a pull-request run, nil for every
+	// other run.
 	PullRequest *domain.PullRequestJob
 	// GoBuildCache is the attempt's Go build and Staticcheck cache (A105)
 	// when it is fixed in advance; otherwise GoBuildCacheSource opens it
