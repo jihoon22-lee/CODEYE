@@ -27,6 +27,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -114,13 +115,14 @@ func goAndAnyCatalog(t *testing.T, c *pack.Composite) *pack.Composite {
 // catalog(composite) when catalog is not nil.
 func runPackCatalog(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite) packRun {
 	t.Helper()
-	return runPackInputs(t, files, tools, catalog, nil)
+	return runPackInputs(t, files, tools, catalog, nil, false)
 }
 
 // runPackInputs is runPackCatalog on a worker that reports its analysis
 // inputs with the node facts env and is told to analyse (nil env: the
-// worker reports none).
-func runPackInputs(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite, env func(string) (json.RawMessage, error)) packRun {
+// worker reports none). staged runs it as the analysis by stages of a node
+// without a model.
+func runPackInputs(t *testing.T, files map[string]string, tools map[string]string, catalog func(*testing.T, *pack.Composite) *pack.Composite, env func(string) (json.RawMessage, error), staged bool) packRun {
 	t.Helper()
 	goExe := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(goExe); err != nil {
@@ -147,9 +149,15 @@ func runPackInputs(t *testing.T, files map[string]string, tools map[string]strin
 	if catalog != nil {
 		c = catalog(t, c)
 	}
-	h, err := discovery.Wrap(c, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe, Analyzers: builtin.Probes(cfg)}})
+	platform, err := discovery.Wrap(c, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe, Analyzers: builtin.Probes(cfg)}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	var h analysis.Handler = platform
+	if staged {
+		if h, err = stages.New(stages.Config{Base: h}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fa, in, done, _ := startWorkerWith(t, h, env)
 	if env != nil {
@@ -202,19 +210,7 @@ func runPackInputs(t *testing.T, files map[string]string, tools map[string]strin
 			out.uploads = append(out.uploads, b)
 		}
 	}
-	out.stages = map[string]domain.Stage{}
-	for _, m := range fa.msgs {
-		if v, ok := m.(*workerproto.Event); ok && v.Kind == nodeproto.EventTaskCreated {
-			var p struct {
-				Key   string       `json:"key"`
-				Stage domain.Stage `json:"stage"`
-			}
-			if err := json.Unmarshal(v.Payload, &p); err != nil {
-				t.Fatal(err)
-			}
-			out.stages[p.Key] = p.Stage
-		}
-	}
+	out.stages = taskStages(t, fa)
 	if out.report, err = report.Build(reportInput(t, fa, out.manifest, *out.complete.ResultManifestClientArtifact), report.DefaultRegistry()); err != nil {
 		t.Fatal(err)
 	}
