@@ -57,9 +57,11 @@ type stagesRun struct {
 	noRecord  map[string]bool
 	status    map[string]string
 	condition map[string]string
-	rows      map[string][]fixtureRow
-	findings  map[string]stagedoc.Finding
-	profile   string
+	// why is who decided a stage's status where the stage did not.
+	why      map[string]string
+	rows     map[string][]fixtureRow
+	findings map[string]stagedoc.Finding
+	profile  string
 
 	in Input
 }
@@ -87,7 +89,7 @@ func newStagesRun(t *testing.T) *stagesRun {
 	var form struct {
 		Stages map[string]map[string]any `json:"stages"`
 	}
-	s := &stagesRun{noRecord: map[string]bool{}, status: map[string]string{}, condition: map[string]string{}, profile: "stages"}
+	s := &stagesRun{noRecord: map[string]bool{}, status: map[string]string{}, condition: map[string]string{}, why: map[string]string{"structure": "stage_cut_short"}, profile: "stages"}
 	read("analysis.json", &form)
 	read("commands.json", &s.commands)
 	s.parts = form.Stages
@@ -307,6 +309,9 @@ func (s *stagesRun) input(t *testing.T) {
 		d := stagedoc.Document{RunID: run, AttemptID: attempt, Snapshot: digest, TaskKey: mt.Key, Stage: st.id, Title: st.title, Order: i + 1, GuideSHA256: strings.Repeat("9", 64),
 			Project: stagedoc.Project{Name: "reading-room", Revision: "unknown"}, Result: raw, Why: "stage_reported", Condition: s.condition[st.id], StartedAt: at,
 			Conversations: []stagedoc.Conversation{{Number: 1, StartedAt: at, EndedAt: at.Add(3 * time.Minute), Messages: 1, Steps: 8, Records: 4}}}
+		if why := s.why[st.id]; why != "" {
+			d.Why = why
+		}
 		if st.id == "static_analysis" {
 			d.Findings = s.findings
 		}
@@ -344,20 +349,4 @@ func (s *stagesRun) input(t *testing.T) {
 	}
 	m := art("result_manifest", analysis.MediaResultManifest, "", 0, body)
 	s.in.ResultManifest = &m
-}
-
-func TestStagesFixtureBuilds(t *testing.T) {
-	r := newStagesRun(t).build(t)
-	if len(r.Observations) != 6 {
-		t.Fatalf("observations %d, limitations %v", len(r.Observations), r.Limitations)
-	}
-	if p := os.Getenv("STAGES_DUMP"); p != "" {
-		b, err := Marshal(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 }

@@ -485,6 +485,9 @@ func (c sectionContext) secrets() *SecretsSection {
 // screen reads how the review roles screened their inputs, from the task
 // reasons and the limitations of the review records the report decoded.
 func (c sectionContext) screen() string {
+	if c.r != nil && c.r.staged() {
+		return ScreenMasked
+	}
 	withheld, unscreened, decoded := false, false, false
 	for _, k := range c.keys {
 		st := c.states[k]

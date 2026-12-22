@@ -22,7 +22,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "42"
+	BuilderVersion             = "43"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -69,7 +69,7 @@ const (
 	ChangeScopeSince = 33
 	// ResultGradeSince (grade.go) is 36, TidyUpSince 37, ToolchainVersionsSince 38,
 	// AIReviewOptionalSince (build_ai_review.go) 39, DirectReviewSince
-	// (review_direct.go) 40.
+	// (review_direct.go) 40, AnalysisSince (analysis.go) 43.
 )
 
 // Why a located code or document evidence of a finding has no excerpt
@@ -157,6 +157,10 @@ type Report struct {
 	Observations   []Observation `json:"observations"`
 	Findings       []Finding     `json:"findings"`
 	Limitations    []string      `json:"limitations"`
+
+	// Analysis is the first part of a stages run's report (builder
+	// AnalysisSince on, analysis.go).
+	Analysis *Analysis `json:"analysis,omitempty"`
 
 	// Per-analysis sections (builder 5, sections_types.go). Absent in
 	// earlier revisions, which renderers show with the flat layout.
@@ -477,6 +481,9 @@ type Observation struct {
 	// list (grade.go, builder ResultGradeSince); omitted on the default
 	// list, for a suppressed diagnostic and in earlier revisions.
 	Reference string `json:"reference,omitempty"`
+	// Judgement is what the static analysis stage said of the result (builder
+	// AnalysisSince on, stages runs only).
+	Judgement *ObservationJudgement `json:"judgement,omitempty"`
 }
 
 // RelatedObservation carries a tool-reported position or note of one diagnostic.
@@ -586,6 +593,9 @@ type Finding struct {
 	// candidate (builder DirectReviewSince on, review_direct.go); absent on
 	// every other finding.
 	Recheck *FindingRecheck `json:"recheck,omitempty"`
+	// Problem is the stages' record of the problem this finding stands for
+	// (builder AnalysisSince on, analysis.go); absent on every other finding.
+	Problem *FindingProblem `json:"problem,omitempty"`
 }
 
 type Condition struct {
@@ -628,6 +638,9 @@ type Evidence struct {
 	// ChangeScopeSince on): lines of the merge base a pull request removed,
 	// which are in no snapshot, so the evidence has no location.
 	Removed *RemovedLines `json:"removed,omitempty"`
+	// CommandID is the number of the command an execution evidence of a
+	// problem is (analysis.commands).
+	CommandID string `json:"command_id,omitempty"`
 }
 
 // RemovedLines are lines of the merge base a pull request removed: the

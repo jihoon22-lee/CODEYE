@@ -263,7 +263,7 @@ builder 5부터 보고서는 위 필드에 더해 분석 종류마다 한 블록
 - 어긴 약속도 사용자가 겪는 일도 비어 있는 문제는 `improvement`로 옮기고, 옮기기 전 항목을 `recorded_item`에 남긴다.
 - 재확인이 바꾼 심각도는 발견에 적용하고 처음 값을 `recorded_severity`에 남긴다.
 - 사람의 판정으로 숨긴 문제는 `hidden_finding_ids`로 옮기고 수에서 뺀다.
-- 코드 위치가 없는 문제는 `locations`가 비고 `checklist_id`가 있다. 식별은 [발견 식별 fp2](#발견-식별-fp2)를 따른다.
+- 코드 위치가 없는 문제는 `locations`가 비고, 근거가 된 명령이 `problem.commands`에 있다. 앱 실행·QA와 부하 테스트에서 찾은 것에는 `checklist_id`도 있다. 식별은 [발견 식별 fp2](#발견-식별-fp2)를 따른다.
 
 **정적 분석의 판단.** 도구 결과마다 단계의 판단이 `observations[].judgement`에 붙는다(`verdict`: `fix`·`skip`, `reason`, 이어진 문제 `finding_id`). 기본 목록에 미치는 영향은 [기본 목록과 참고](#기본-목록과-참고)에 있다.
 

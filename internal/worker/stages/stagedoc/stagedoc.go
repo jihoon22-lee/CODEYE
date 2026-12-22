@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -261,6 +262,12 @@ func (d Document) check() error {
 		seen[c.ID] = true
 	}
 	return nil
+}
+
+// DocumentPath reports a file a problem's place is read in as prose, not as
+// code: the report and the excerpts of its code show the two apart.
+func DocumentPath(p string) bool {
+	return slices.Contains([]string{".md", ".markdown", ".mdx", ".rst", ".adoc", ".asciidoc", ".txt"}, strings.ToLower(path.Ext(p)))
 }
 
 // Part is a stage's part of the result as a reader takes it.

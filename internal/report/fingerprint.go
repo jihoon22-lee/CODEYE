@@ -312,7 +312,7 @@ func validBasis(f Finding) bool {
 		return f.DispositionVersion == nil
 	}
 	if !ValidFingerprint(f.Fingerprint) || b.Scheme != FingerprintScheme || (b.Producer != ProducerTool && b.Producer != ProducerModel) ||
-		b.Analyzer == "" || b.Rule == "" || len(b.Paths) == 0 || b.Symbols == nil || b.Context == "" || (b.MoveKey != "" && !ValidFingerprint(b.MoveKey)) {
+		b.Analyzer == "" || b.Rule == "" || (len(b.Paths) == 0) != (len(f.Locations) == 0 && f.Problem != nil) || b.Symbols == nil || b.Context == "" || (b.MoveKey != "" && !ValidFingerprint(b.MoveKey)) {
 		return false
 	}
 	for _, p := range b.Paths {

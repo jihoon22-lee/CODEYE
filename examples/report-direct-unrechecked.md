@@ -684,7 +684,7 @@ AI 코드 검토 1번 중 1번 결과를 받음
 | 항목 | 값 |
 |---|---|
 | report | `0195f3a0-0000-7000-8000-000000000704` rev `1` |
-| digest | `892bf50be5d8` |
+| digest | `23aca49ef43d` |
 | status | `partial` |
 | quality\_verdict | `attention_required` |
 | run | `0195f3a0-0000-7000-8000-000000000701` |
@@ -694,4 +694,4 @@ AI 코드 검토 1번 중 1번 결과를 받음
 | created\_at | `2026-11-18T01:02:03Z` |
 | export | 코드 포함 내보내기\(권한 있는 사용자 전용\) |
 
-digest sha256: `892bf50be5d8214ad3a1b27248d49142e5c63da926fd16eda092b370e7799958`
+digest sha256: `23aca49ef43d5ab66ce9ed72f16e18057eeae14d3fee9d05bdd4602f9eb53fc1`

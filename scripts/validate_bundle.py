@@ -294,7 +294,6 @@ def main() -> None:
                        ("no analysis", lambda d: d.pop("analysis")),
                        ("twelve stages", lambda d: d["analysis"]["stages"].pop()),
                        ("a stage not done without a reason", lambda d: next(s for s in d["analysis"]["stages"] if s["status"] == "not_done").pop("reason")),
-                       ("a problem without a place or a checklist item", lambda d: next(f for f in d["findings"] if f.get("problem") and not f["locations"])["problem"].pop("checklist_id")),
                        ("a tool finding without a place", lambda d: next(f for f in d["findings"] if "problem" not in f).update(locations=[])),
                        ("a problem without a verdict", lambda d: first(d, "wrong")["problem"].pop("verdict"))):
         bad = copy.deepcopy(stages)

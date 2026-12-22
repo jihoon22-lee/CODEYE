@@ -92,9 +92,20 @@ func checkFirst(r Report) []Finding {
 	for _, o := range r.Observations {
 		obs[o.ID] = o
 	}
+	// A tool result behind a confirmed problem of the stages is that problem.
+	problems := stageProblems(r)
+	stands := func(f Finding) bool {
+		return slices.ContainsFunc(f.ObservationIDs, func(id string) bool {
+			j := obs[id].Judgement
+			return j != nil && !improvement(problems[j.FindingID]) && slices.Contains([]string{ValidationSupported, ValidationReproduced}, problems[j.FindingID].Validation)
+		})
+	}
 	var list []Finding
 	for _, f := range r.Findings {
-		if hiddenDisposition[f.Disposition] || f.Reference != "" || f.Severity == "info" ||
+		if stands(f) {
+			continue
+		}
+		if hiddenDisposition[f.Disposition] || f.Reference != "" || f.Severity == "info" || improvement(f) ||
 			ai[f.ID] && f.Validation != ValidationSupported && f.Validation != ValidationReproduced {
 			continue
 		}
@@ -133,7 +144,7 @@ func defaultListInfo(r Report) int {
 	ai := aiFindings(r)
 	n := 0
 	for _, f := range r.Findings {
-		if !hiddenDisposition[f.Disposition] && f.Reference == "" && f.Severity == "info" &&
+		if !hiddenDisposition[f.Disposition] && f.Reference == "" && f.Severity == "info" && !improvement(f) &&
 			(!ai[f.ID] || f.Validation == ValidationSupported || f.Validation == ValidationReproduced) {
 			n++
 		}
@@ -177,7 +188,7 @@ var noticeAttention = map[string]bool{"secrets_detected": true, "environment_mis
 func actionableFindings(r Report, outside func(Finding) bool) (primary, secondary []Finding) {
 	var actionable []Finding
 	for _, finding := range r.Findings {
-		if hiddenDisposition[finding.Disposition] || finding.Validation != ValidationSupported && finding.Validation != ValidationReproduced {
+		if hiddenDisposition[finding.Disposition] || improvement(finding) || finding.Validation != ValidationSupported && finding.Validation != ValidationReproduced {
 			continue
 		}
 		actionable = append(actionable, finding)
@@ -220,7 +231,7 @@ func pendingCandidates(r Report, outside func(Finding) bool) (primary, secondary
 	}
 	var pending []Finding
 	for _, f := range r.Findings {
-		if !slices.Contains(review.FindingIDs, f.ID) || hiddenDisposition[f.Disposition] ||
+		if !slices.Contains(review.FindingIDs, f.ID) || hiddenDisposition[f.Disposition] || improvement(f) ||
 			f.Validation != ValidationInconclusive && f.Validation != ValidationUnreviewed {
 			continue
 		}

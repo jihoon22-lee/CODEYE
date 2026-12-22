@@ -16,7 +16,7 @@
     "disposition": {"enum": ["open", "acknowledged", "accepted_risk", "false_positive", "fixed_by_user", "suppressed"]},
     "conditions": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["statement", "status", "evidence_ids"], "properties": {"statement": {"type": "string", "minLength": 1}, "status": {"enum": ["verified", "assumed"]}, "evidence_ids": {"$ref": "#/$defs/ids"}}}},
     "impact": {"type": "string", "minLength": 1},
-    "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}, "description": "코드나 문서의 위치. 비어 있는 것은 앱 실행·QA와 부하 테스트에서 찾은, 위치가 없는 문제뿐이다(problem.checklist_id가 있다)."},
+    "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}, "description": "코드나 문서의 위치. 비어 있는 것은 단계가 위치 없이 적은 문제뿐이다(problem가 있다). 그런 문제는 근거가 된 명령이 problem.commands에 있다."},
     "claims": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["assertion", "kind", "evidence_ids"], "properties": {"assertion": {"type": "string", "minLength": 1}, "kind": {"enum": ["observed", "inferred"]}, "evidence_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}}}},
     "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
     "counterevidence_ids": {"$ref": "#/$defs/ids"},
@@ -75,7 +75,7 @@
     {"if": {"required": ["lead_refinement"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}}}},
     {"if": {"required": ["change_relation_from"]}, "then": {"required": ["change_relation", "merged_findings"]}},
     {"if": {"required": ["merged_findings"]}, "then": {"properties": {"id": {"pattern": "^review_(s[0-9]{3}_)?investigate_[0-9]+$"}, "validation": {"enum": ["supported", "inconclusive"]}}}},
-    {"if": {"properties": {"locations": {"maxItems": 0}}}, "then": {"required": ["problem"], "properties": {"problem": {"required": ["checklist_id"]}}}},
+    {"if": {"properties": {"locations": {"maxItems": 0}}}, "then": {"required": ["problem"]}},
     {"if": {"required": ["fingerprint_basis"], "properties": {"fingerprint_basis": {"properties": {"paths": {"maxItems": 0}}}}}, "then": {"required": ["problem"], "properties": {"locations": {"maxItems": 0}, "fingerprint_basis": {"properties": {"rule": {"pattern": "^check:"}}}}}},
     {"if": {"required": ["problem"]}, "then": {"properties": {"id": {"pattern": "^problem_[a-z0-9][a-z0-9-]*$"}}}, "else": {"not": {"properties": {"id": {"pattern": "^problem_"}}}}}
   ],

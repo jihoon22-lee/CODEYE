@@ -1,0 +1,369 @@
+package report
+
+import (
+	"bytes"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+)
+
+func (r Report) finding(t *testing.T, id string) Finding {
+	t.Helper()
+	i := slices.IndexFunc(r.Findings, func(f Finding) bool { return f.ID == id })
+	if i < 0 {
+		t.Fatalf("no finding %s", id)
+	}
+	return r.Findings[i]
+}
+
+func (r Report) observation(t *testing.T, id string) Observation {
+	t.Helper()
+	i := slices.IndexFunc(r.Observations, func(o Observation) bool { return o.ID == id })
+	if i < 0 {
+		t.Fatalf("no observation %s", id)
+	}
+	return r.Observations[i]
+}
+
+// TC-1718: the example of a stages run is what the builder writes; the
+// bundle checks and the web read it. CODEYE_UPDATE_EXAMPLES=1 rewrites it.
+func TestStagesExample(t *testing.T) {
+	r := newStagesRun(t).build(t)
+	got, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "../../examples/report-stages.json"
+	if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
+		if err := os.WriteFile(name, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is not what the builder writes; rerun with CODEYE_UPDATE_EXAMPLES=1", name)
+	}
+	if _, err := Unmarshal(want); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TC-1657: every stage is in the report whatever became of it. A stage
+// without a record says so, and nothing it would have counted is a success.
+func TestStagesWithoutARecord(t *testing.T) {
+	s := newStagesRun(t)
+	s.noRecord["load"], s.noRecord["app"] = true, true
+	s.status["load"], s.status["app"] = "failed", "succeeded"
+	r := s.build(t)
+	if r.Status != StatusPartial || len(r.Analysis.Stages) != 13 {
+		t.Fatalf("status %s with %d stages", r.Status, len(r.Analysis.Stages))
+	}
+	for _, i := range []int{9, 10} {
+		if x := r.Analysis.Stages[i]; x.Recorded || x.Status != StageNotDone || x.DecidedBy != StageRecordMissing || x.Reason != textStageRecordMissing || x.Title != fixtureStages[i].title {
+			t.Fatalf("%+v", x)
+		}
+	}
+	for _, id := range []string{"app", "load"} {
+		if !slices.ContainsFunc(r.Analysis.Results.NotDone.Parts, func(p AnalysisUndone) bool { return p.Stage == id && p.Kind == UndoneStage }) {
+			t.Fatalf("%s is not among the undone parts", id)
+		}
+	}
+	for _, c := range r.Analysis.Checklist {
+		if c.App.Result != ResultNotTried {
+			t.Fatalf("%s was used in the app: %+v", c.ID, c.App)
+		}
+	}
+	if r.Coverage.AIReview.Status != AIReviewPartial {
+		t.Fatalf("AI review %s", r.Coverage.AIReview.Status)
+	}
+
+	// A record another task or run wrote is no record.
+	s = newStagesRun(t)
+	s.input(t)
+	for i, a := range s.in.Artifacts {
+		if a.MediaType == stagedoc.MediaType {
+			b := bytes.Replace(s.in.Bodies[a.ID], []byte(`"title":"환경 파악"`), []byte(`"title":"환경 파악","x":1`), 1)
+			s.replaceBody(t, i, b)
+			break
+		}
+	}
+	r = build(t, s.in, mustRegistry(t))
+	if x := r.Analysis.Stages[0]; x.Recorded || x.Reason != textStageRecordUnreadable || !slices.Contains(r.Limitations, LimArtifactRejected+":stage.environment") {
+		t.Fatalf("%+v, limitations %v", x, r.Limitations)
+	}
+}
+
+// TC-1658: the recheck decides where a problem stands: confirmed ones first,
+// then the unconfirmed; a wrong one is folded; one that breaks no promise
+// and harms nobody is an improvement.
+func TestProblemPlaces(t *testing.T) {
+	const id = "review-create-loan-double-lend"
+	find := func(t *testing.T, s *stagesRun) (Report, Finding) {
+		r := s.build(t)
+		return r, r.finding(t, "problem_"+id)
+	}
+	for _, c := range []struct {
+		name string
+		edit func(v map[string]any)
+		want func(r Report, f Finding) bool
+	}{
+		{"confirmed", func(map[string]any) {}, func(r Report, f Finding) bool {
+			return slices.Contains(r.Analysis.Results.Error.FindingIDs, f.ID) && f.Reference == "" && f.Validation == ValidationReproduced && slices.Contains(r.Overview.Opening.Actions, f.ID)
+		}},
+		{"unconfirmed", func(v map[string]any) { v["verdict"] = "unconfirmed" }, func(r Report, f Finding) bool {
+			x := r.Analysis.Results.Error
+			return slices.Contains(x.FindingIDs[len(x.FindingIDs)-2:], f.ID) && x.Unconfirmed == 2 && f.Reference == "" && f.Validation == ValidationInconclusive &&
+				!slices.Contains(r.Overview.Opening.Actions, f.ID) && !slices.Contains(r.Summary.Priorities, f.ID)
+		}},
+		{"no answer", func(v map[string]any) { v["problem_id"] = "another-problem" }, func(r Report, f Finding) bool {
+			return f.Problem.Verdict == VerdictUnconfirmed && f.Problem.VerdictReason == "" && f.Validation == ValidationInconclusive
+		}},
+		{"wrong", func(v map[string]any) { v["verdict"] = "wrong" }, func(r Report, f Finding) bool {
+			x := r.Analysis.Results.Error
+			return !slices.Contains(x.FindingIDs, f.ID) && slices.Contains(x.WrongFindingIDs, f.ID) && f.Reference == RefRecheckRefuted && f.Validation == ValidationRefuted
+		}},
+		{"nobody is harmed", func(v map[string]any) { delete(v, "broken_promise"); delete(v, "user_harm") }, func(r Report, f Finding) bool {
+			return slices.Contains(r.Analysis.Results.Improvement.FindingIDs, f.ID) && !slices.Contains(r.Analysis.Results.Error.FindingIDs, f.ID) &&
+				f.Problem.RecordedItem == ItemError && f.Category == "maintainability" && !slices.Contains(r.Overview.Opening.Actions, f.ID)
+		}},
+		{"another severity", func(v map[string]any) { v["severity"] = "low" }, func(r Report, f Finding) bool {
+			return f.Severity == "low" && f.Problem.RecordedSeverity == "high" && f.SeverityReason == textStageSeverityAgain
+		}},
+		{"reproduced by an unknown command", func(v map[string]any) { v["evidence"] = []any{"C999"} }, func(r Report, f Finding) bool {
+			return f.Problem.Verdict == VerdictUnconfirmed && f.Validation == ValidationInconclusive
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStagesRun(t)
+			// The problem itself cites the code only, so the verdict's
+			// command alone can reproduce it.
+			delete(s.entry(t, "code_review", "problems", "id", id), "evidence")
+			c.edit(s.entry(t, "recheck", "verdicts", "problem_id", id))
+			r, f := find(t, s)
+			if !c.want(r, f) {
+				t.Fatalf("%+v\nproblem %+v\nerror %+v", f, f.Problem, r.Analysis.Results.Error)
+			}
+		})
+	}
+}
+
+// TC-1659: a problem without a place in the code is known by its checklist
+// item and the check that failed, or by its own id when it has none.
+func TestProblemWithoutAPlace(t *testing.T) {
+	s := newStagesRun(t)
+	p := s.entry(t, "app", "problems", "id", "app-list-books-narrow-title-hidden")
+	delete(p, "locations")
+	first := s.build(t).finding(t, "problem_app-list-books-narrow-title-hidden")
+	b := first.FingerprintBasis
+	if len(first.Locations) != 0 || b.Rule != "check:app.fail" || !slices.Equal(b.Symbols, []string{p["checklist_id"].(string)}) || len(b.Paths) != 0 || !WeakIdentity(b) {
+		t.Fatalf("%+v %+v", first.Locations, b)
+	}
+	// The wording, the severity and the id are the model's of the day.
+	p["title"], p["severity"], p["id"] = "좁은 화면에서 책 제목이 보이지 않는다", "low", "app-title-hidden"
+	for _, name := range []string{"checks", "problems"} {
+		for _, e := range s.list("app", name) {
+			replaceID(e.(map[string]any), "app-list-books-narrow-title-hidden", "app-title-hidden")
+		}
+	}
+	replaceID(s.entry(t, "recheck", "verdicts", "problem_id", "app-list-books-narrow-title-hidden"), "app-list-books-narrow-title-hidden", "app-title-hidden")
+	for _, e := range s.list("summary", "priorities") {
+		replaceID(e.(map[string]any), "app-list-books-narrow-title-hidden", "app-title-hidden")
+	}
+	if again := s.build(t).finding(t, "problem_app-title-hidden"); again.Fingerprint != first.Fingerprint {
+		t.Fatalf("another identity: %+v", again.FingerprintBasis)
+	}
+
+	// A problem of the build has a command only.
+	s = newStagesRun(t)
+	s.set("build", "problems", []any{map[string]any{"id": "build-lock-stale", "result_item": "error", "severity": "medium", "title": "잠금 파일이 낡아 설치가 실패한다",
+		"condition": "처음 받은 저장소에서 설치할 때", "evidence": []any{"C1"}, "impact": "설치할 수 없다", "fix": "잠금 파일을 다시 만든다"}})
+	r := s.build(t)
+	f := r.finding(t, "problem_build-lock-stale")
+	if f.FingerprintBasis.Rule != "check:build.problem" || !slices.Equal(f.FingerprintBasis.Symbols, []string{"build-lock-stale"}) || f.Evidence[0].CommandID != "C1" {
+		t.Fatalf("%+v %+v", f.FingerprintBasis, f.Evidence)
+	}
+}
+
+func replaceID(e map[string]any, old, id string) {
+	for k, v := range e {
+		switch x := v.(type) {
+		case string:
+			if x == old {
+				e[k] = id
+			}
+		case []any:
+			for i := range x {
+				if x[i] == old {
+					x[i] = id
+				}
+			}
+		}
+	}
+}
+
+// TC-1718: the static analysis stage's judgement and the recheck decide
+// where a tool result stands.
+func TestJudgedToolResults(t *testing.T) {
+	r := newStagesRun(t).build(t)
+	// F3 (ruff BLE001 in app/db.py) was read and is not worth fixing.
+	o := r.observation(t, rowBroadDB)
+	if o.Judgement == nil || o.Judgement.Verdict != JudgedSkip || o.Judgement.Reason == "" || o.Reference != RefNotAProblem {
+		t.Fatalf("%+v %q", o.Judgement, o.Reference)
+	}
+	// F1 became a confirmed problem and stays; the problem stands for it
+	// among the items to see first.
+	if o := r.observation(t, rowFee); o.Reference != "" || o.Judgement.FindingID == "" {
+		t.Fatalf("%+v %q", o.Judgement, o.Reference)
+	}
+	for _, id := range r.Overview.Opening.Actions {
+		if slices.Contains(r.finding(t, id).ObservationIDs, rowFee) {
+			t.Fatal("the tool result stands beside its problem")
+		}
+	}
+	// A secrets result is judged and never folded for it.
+	if o := r.observation(t, rowPassword); o.Reference == RefNotAProblem || o.Reference == RefRecheckRefuted {
+		t.Fatalf("a secrets result was folded: %q", o.Reference)
+	}
+
+	verdict := func(t *testing.T, verdict string) Observation {
+		s := newStagesRun(t)
+		s.entry(t, "recheck", "verdicts", "problem_id", "static-book-sort-query-injection")["verdict"] = verdict
+		return s.build(t).observation(t, rowBookSort)
+	}
+	for v, want := range map[string]string{"reproduced": "", "confirmed_by_code": "", "wrong": RefRecheckRefuted, "unconfirmed": RefNoisyRule} {
+		if o := verdict(t, v); o.Reference != want {
+			t.Fatalf("a row whose problem is %s stands at %q", v, o.Reference)
+		}
+	}
+
+	// A result nobody judged and one judged worth fixing stay where the
+	// grading puts them.
+	s := newStagesRun(t)
+	s.set("static_analysis", "judgements", []any{})
+	r = s.build(t)
+	for id, want := range map[string]string{rowFee: "", rowBroadDB: "", rowBookSort: RefNoisyRule} {
+		if o := r.observation(t, id); o.Judgement != nil || o.Reference != want {
+			t.Fatalf("%s: %+v %q", id, o.Judgement, o.Reference)
+		}
+	}
+}
+
+// TC-1718: a problem a person judged leaves the list and its count.
+func TestJudgedProblemIsHidden(t *testing.T) {
+	s := newStagesRun(t)
+	f := s.build(t).finding(t, "problem_doc-import-encoding-cp949")
+	if !WeakIdentity(f.FingerprintBasis) {
+		t.Fatal("a problem known by its file alone has a strong identity")
+	}
+	s.in.Reviews = []ReviewFact{{Fingerprint: f.Fingerprint, Version: 1, Disposition: "false_positive"}}
+	if again := build(t, s.in, mustRegistry(t)).finding(t, f.ID); again.Disposition != "open" {
+		t.Fatal("a judgement was carried to a problem only its file names")
+	}
+}
+
+// TC-1718: lists the report has no place for are shown as recorded, and any
+// stage may record problems.
+func TestUnknownLists(t *testing.T) {
+	s := newStagesRun(t)
+	s.set("structure", "comparisons", []any{map[string]any{"subject": "대출 기간", "places": []any{"app/loans.py:12", "app/books.py:20"}, "result": "conflict", "note": "14일과 21일", "problem_ids": []any{"structure-loan-days"}}})
+	s.set("structure", "problems", []any{map[string]any{"id": "structure-loan-days", "result_item": "error", "severity": "medium", "title": "대출 기간이 두 곳에서 다르다",
+		"condition": "예약에서 빌릴 때", "locations": []any{"app/loans.py:12"}, "impact": "연체료가 다르게 나온다", "fix": "한 곳에서 정한다"}})
+	s.set("structure", "later_list", []any{map[string]any{"name": "새 목록"}})
+	r := s.build(t)
+	x := r.Analysis.Stages[4]
+	if len(x.Records["comparisons"]) != 1 || len(x.Records["later_list"]) != 1 || x.Records["problems"] != nil || x.Counts.Problems != 1 {
+		t.Fatalf("%+v", x)
+	}
+	if f := r.finding(t, "problem_structure-loan-days"); f.Problem.Stage != "structure" || !slices.Contains(r.Analysis.Results.Error.FindingIDs, f.ID) {
+		t.Fatalf("%+v", f.Problem)
+	}
+}
+
+// TC-1718: the code-free export of a stages report keeps the counts, ids and
+// paths and none of the stages' texts.
+func TestStagesCodeFree(t *testing.T) {
+	s := newStagesRun(t)
+	r := s.build(t)
+	b, err := MarshalStored(Project(r, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			if strings.ContainsFunc(x, func(c rune) bool { return c >= '가' && c <= '힣' }) {
+				texts = append(texts, x)
+			}
+		case map[string]any:
+			for _, e := range x {
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	for _, p := range s.parts {
+		walk(p)
+	}
+	for _, c := range s.commands {
+		texts = append(texts, c.Purpose, c.Command)
+	}
+	for _, x := range texts {
+		if x != "" && len(x) > 6 && bytes.Contains(b, []byte(x)) {
+			t.Fatalf("the code-free export holds %q", x)
+		}
+	}
+	free, err := Unmarshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if free.Analysis.Results.Error.Count != r.Analysis.Results.Error.Count || len(free.Analysis.Commands) != len(r.Analysis.Commands) || free.Analysis.Stages[4].Records != nil {
+		t.Fatal("the code-free export lost its counts")
+	}
+}
+
+// TC-1669: a run whose every stage is done or does not apply is complete;
+// the platform's own test runs are the test stage's to judge.
+func TestStagesStatus(t *testing.T) {
+	s := newStagesRun(t)
+	for _, st := range fixtureStages {
+		p := s.parts[st.id]
+		if p["status"] != "not_applicable" {
+			p["status"] = "done"
+			delete(p, "reason")
+			delete(p, "unblock")
+		}
+	}
+	r := s.build(t)
+	if r.Status != StatusCompleted || r.Coverage.AIReview.Status != AIReviewPerformed || r.Coverage.AIReview.Reason != nil {
+		t.Fatalf("%s %+v %v", r.Status, r.Coverage.AIReview, r.Limitations)
+	}
+}
+
+func (s *stagesRun) replaceBody(t *testing.T, i int, body []byte) {
+	t.Helper()
+	a := &s.in.Artifacts[i]
+	old := a.SHA256
+	a.SHA256, a.SizeBytes = Digest(body), int64(len(body))
+	s.in.Bodies[a.ID] = body
+	m := s.in.ResultManifest
+	raw := bytes.ReplaceAll(s.in.Bodies[m.ID], []byte(old), []byte(a.SHA256))
+	raw = bytes.Replace(raw, []byte(`"sha256":"`+a.SHA256+`","size_bytes":`+itoa(int(a.SizeBytes)-6)), []byte(`"sha256":"`+a.SHA256+`","size_bytes":`+itoa(int(a.SizeBytes))), 1)
+	for j := range s.in.Artifacts {
+		if s.in.Artifacts[j].ID == m.ID {
+			s.in.Artifacts[j].SHA256, s.in.Artifacts[j].SizeBytes = Digest(raw), int64(len(raw))
+			*m = s.in.Artifacts[j]
+		}
+	}
+	s.in.Bodies[m.ID] = raw
+}

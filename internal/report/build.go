@@ -62,6 +62,8 @@ type taskState struct {
 	// sessionLogs are the accepted tool logs of a direct review session or
 	// recheck task (SessionLogDecoder).
 	sessionLogs []SessionLogRef
+	// stage is the accepted record of a stage.* task (StageRecordDecoder).
+	stage *stageRecord
 }
 
 // Build validates the input and produces the report. Every refusal wraps
@@ -344,6 +346,13 @@ func Build(in Input, reg *Registry) (Report, error) {
 				if c.SecretNamedFiles != nil {
 					st.secretNamed = c.SecretNamedFiles
 				}
+				if c.Stage != nil {
+					if st.stage != nil {
+						st.rejected = true
+						lim.add(LimArtifactRejected + ":" + k)
+					}
+					st.stage = c.Stage
+				}
 				if c.SessionLog != nil {
 					st.sessionLogs = append(st.sessionLogs, *c.SessionLog)
 				}
@@ -389,6 +398,10 @@ func Build(in Input, reg *Registry) (Report, error) {
 	deduplicateManagedJSRejections(&r, states)
 	composeReviews(&r, states, lim)
 	composeDirect(&r, states, lim, index.entries)
+	var stages *stagesRead
+	if r.staged() {
+		stages = composeStages(&r, states, index.entries)
+	}
 	applyDispositions(&r, in.Reviews, in.Now)
 	// After the dispositions: only findings a person judged alike fold, so
 	// no judgement is hidden in or lost to another finding.
@@ -406,7 +419,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 	for _, k := range keys {
 		st := states[k]
-		if !strings.HasPrefix(k, "review.") && st.facts.Stage != string(domain.StageTest) && !st.decoded {
+		if !strings.HasPrefix(k, "review.") && !stageTask(k) && st.facts.Stage != string(domain.StageTest) && !st.decoded {
 			known = false
 		}
 	}
@@ -433,6 +446,12 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if r.direct != nil && r.Coverage.AIReview.Status != AIReviewNotRequested {
 		r.Coverage.AIReview.Status, r.Coverage.AIReview.Reason = r.direct.status()
 	}
+	if stages != nil {
+		// The stages are this run's model work: no review.* task is planned.
+		stages.settle(r.Findings)
+		r.Analysis = stages.analysis()
+		r.Coverage.AIReview.Status, r.Coverage.AIReview.Reason = r.Analysis.status()
+	}
 	if x := reviewOptionCounts(states); x != nil {
 		r.Coverage.AIReview.ReviewOptions, r.reviewOptions = x.Options, x
 	}
@@ -447,7 +466,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 			reviewPlanned = true
 		}
 	}
-	if !reviewPlanned {
+	if !reviewPlanned && stages == nil {
 		zero := 0
 		r.Coverage.LLMExposedFiles = &zero // no model task was planned in this run
 	}
@@ -485,14 +504,14 @@ func Build(in Input, reg *Registry) (Report, error) {
 		}
 		// The review tasks of a run that did not ask for an AI review are
 		// not required work (A181).
-		if st.facts.Required && st.facts.Status != string(domain.TaskSucceeded) &&
+		if st.facts.Required && st.facts.Status != string(domain.TaskSucceeded) && !stagesTest(r, k) &&
 			!(r.Coverage.AIReview.Status == AIReviewNotRequested && strings.HasPrefix(k, "review.")) {
 			requiredMissing = true
 		}
 		if st.facts.Stage == string(domain.StageTest) && testTaskKey(k) {
 			task := Task{Key: k, Status: st.facts.Status, Reason: st.facts.Reason}
 			testTasks = append(testTasks, task)
-			if st.facts.Status == string(domain.TaskSucceeded) && testResult(task, testRuns[k]) != TestPassed {
+			if st.facts.Status == string(domain.TaskSucceeded) && testResult(task, testRuns[k]) != TestPassed && !stagesTest(r, k) {
 				lim.add(LimTestExecutionUnverified + ":" + k)
 				incompleteResult = true
 			}
@@ -514,7 +533,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if in.Attempt.Cleanup != "confirmed" || (rm != nil && rm.CleanupState != "confirmed") {
 		lim.add(LimCleanupUncertain)
 	}
-	if len(testTasks) == 0 {
+	if len(testTasks) == 0 && stages == nil {
 		notes.add(NoteNoTestsPlanned)
 	}
 	r.Coverage.TestStatus = overallTestStatus(testTasks, testRuns)
@@ -577,6 +596,12 @@ func Build(in Input, reg *Registry) (Report, error) {
 		return Report{}, err
 	}
 	return r, nil
+}
+
+// stagesTest reports a platform test task of a stages run: how it ended is
+// the test stage's to say, so it is not required work of its own.
+func stagesTest(r Report, key string) bool {
+	return r.Inputs.Profile == domain.ProfileStages && testTaskKey(key)
 }
 
 // shippedOf is record.ShippedSourceIn of the run as its review saw it: the
