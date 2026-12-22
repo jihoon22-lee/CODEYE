@@ -2,8 +2,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import example from '../../examples/report.json';
-import workflowDocuments from '../../examples/review/documents-workflow-reading.json';
-import workflowInvestigation from '../../examples/review/investigate-workflow-reading.json';
 import { parseAnalysisReport } from './analysisReport';
 import { ReportDocument } from './ReportPanel';
 import { reportKo as t } from './locales/report-ko';
@@ -132,13 +130,17 @@ it('opens three related positions without changing the comparison and keeps only
   // follow-ups; an older revision has neither.
   delete doc.code_review.diagnostic_triage;
   delete doc.code_review.lead_followups;
-  const contract = workflowDocuments.contracts[0];
-  const { contract_index: _index, ...comparison } = workflowInvestigation.contract_comparisons[0];
-  const { read_evidence_id, change_evidence_id, test_evidence_id } = workflowInvestigation.workflow_reading;
-  const refs = { read_evidence_id, change_evidence_id, test_evidence_id };
-  const evidence = structuredClone(workflowInvestigation.evidence) as Array<Record<string, any>>;
-  const testSource = evidence.find(e => e.id === test_evidence_id)!;
-  const docSource = evidence.find(e => e.id === contract.evidence_ids[0])!;
+  const evidenceID = (fill: string) => `ev_${fill.repeat(24)}`;
+  const refs = { read_evidence_id: evidenceID('a'), change_evidence_id: evidenceID('b'), test_evidence_id: evidenceID('c') };
+  const { read_evidence_id, change_evidence_id, test_evidence_id } = refs;
+  const contract = { statement: '목록에서 책장을 비운 뒤 같은 항목을 조회하면 비어 있음을 안내한다.', applies_to: 'archive', evidence_ids: [evidenceID('d')] };
+  const comparison = { applies_to: 'archive', status: 'unknown', reason: '빈 결과에 오류 응답을 내는 조회 처리기를 확인했다.',
+    document_evidence_ids: contract.evidence_ids, code_evidence_ids: [read_evidence_id] };
+  const row = (id: string, kind: string, path: string, start_line: number, end_line: number): Record<string, any> =>
+    ({ id, kind, path, start_line, end_line, blob_sha256: '0'.repeat(64) });
+  const testSource = row(test_evidence_id, 'test', 'archive/routes_test.go', 19, 33);
+  const docSource = row(contract.evidence_ids[0], 'document', 'archive/README.md', 1, 3);
+  const evidence = [docSource, row(read_evidence_id, 'code', 'archive/routes.go', 26, 34), row(change_evidence_id, 'code', 'archive/routes.go', 35, 42), testSource];
   docSource.excerpt = { start_line: 1, end_line: 3, text: '# 책장 안내\n\n목록에서 책을 지운 뒤 다시 찾습니다。' };
   const testText = 'func TestRelatedArchive(t *testing.T) {';
   testSource.excerpt = { start_line: testSource.start_line, end_line: testSource.start_line, text: testText };

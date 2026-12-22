@@ -3,13 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import sectioned from '../../examples/report.json';
 import withSlices from '../../examples/report-slices.json';
-import scope from '../../examples/review/slices/scope.json';
 import notRequested from '../../internal/report/testdata/report-not-requested.json';
 import { parseAnalysisReport } from './analysisReport';
 import { reportKo as t } from './locales/report-ko';
 import { ReportDocument } from './ReportPanel';
 import { actionPlan } from './reportActions';
-import { aiNotRunText, SECONDARY_NOT_FOR_GO, SECONDARY_SEGMENTS, gapGroups, overviewFacts, places, projectReadings, readingSummary, ruleGroups, secondaryPath, secondaryReviewPath, severityOf, slotRuns } from './reportGroups';
+import { aiNotRunText, gapGroups, overviewFacts, places, projectReadings, readingSummary, ruleGroups, severityOf, slotRuns } from './reportGroups';
 
 afterEach(cleanup);
 
@@ -63,26 +62,6 @@ describe('summary grouping', () => {
     expect(row()?.value).toBe(t.reading.secretsOutcome(0));
     secrets.tasks = [];
     expect(row()).toBeUndefined();
-  });
-
-  // The screen classifies paths with a copy of the default secondary rule;
-  // the scope artifact records the rule the worker used.
-  it('uses the secondary path rule the review scope records', () => {
-    expect(SECONDARY_SEGMENTS).toEqual(scope.priority.secondary.segments);
-    expect(SECONDARY_NOT_FOR_GO).toEqual(scope.priority.secondary.not_for_go);
-    expect(secondaryPath('fixtures/go/a.go')).toBe(true);
-    expect(secondaryPath('internal/Tests/Data/x.py')).toBe(true);
-    expect(secondaryPath('tests/x.py')).toBe(false);
-    expect(secondaryPath('cmd/build/main.go')).toBe(false);
-    expect(secondaryPath('web/build/app.js')).toBe(true);
-    // The file name is not a directory.
-    expect(secondaryPath('internal/examples')).toBe(false);
-    expect(secondaryReviewPath('internal/examples/demo.go')).toBe(true);
-    expect(secondaryReviewPath('cmd/build/main.go')).toBe(false);
-    expect(secondaryReviewPath('cmd/run_test.go')).toBe(true);
-    expect(secondaryReviewPath('service/test_worker.py')).toBe(true);
-    expect(secondaryReviewPath('web/MyComponent.spec.tsx')).toBe(true);
-    expect(secondaryReviewPath('service/tests/load.go')).toBe(true);
   });
 
   it('omits secondary, unanchored and suppressed candidates from the project opening', () => {

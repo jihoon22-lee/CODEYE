@@ -2,7 +2,7 @@
 """Validate CODEYE contracts and examples, independently of runtime tests.
 
 Checks local Markdown links and anchors, JSON Schemas,
-examples, evidence locations/hashes, counts, DAGs, prompt references,
+examples, evidence locations/hashes, counts, DAGs,
 OpenAPI references/path parameters, and a small set of negative cases.
 It is not a complete OpenAPI semantic validator or a product E2E test.
 """
@@ -24,9 +24,9 @@ except ImportError as exc:
 
 # Other scripts import these names from validate_bundle.
 from bundle_checks.common import ROOT, ensure, expect_invalid, json_file, make_validators, within_root, yaml_file
-from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_analysis_report, check_direct_review_report, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work
+from bundle_checks.report import check_analyzer, check_area_contracts, check_analyzer_observations, check_document_comparisons, check_document_excerpt_contracts, check_excerpt_omitted_contracts, check_opening_contracts, check_go_test_failure_contracts, check_held_back_summary_contract, check_analysis_report, check_direct_review_report, check_lead_builder_contract, check_merged_finding_contracts, check_change_scope_contracts, check_source_credential_contract, check_observations, check_plan, check_report, check_required_work, check_explore_report, check_options_report
 from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_contracts, check_opengrep_pack, check_python_pack, check_rust_pack, check_staticcheck_pack_contracts, check_structure_pack_contracts
-from bundle_checks.review import ROLE_STAGES, check_contract_example, check_environment_example, check_probe_example, check_stage_examples, check_path_class_table, check_not_shipped_examples, check_slice_examples, check_triage_examples, check_workflow_example, pack_selection, shared_excerpt, slice_examples, triage_examples, check_leads_examples, leads_examples, check_explore_example, check_explore_report, check_options_example, check_session_log_example, check_session_record_example, check_recheck_record_example
+from bundle_checks.evidence import check_environment_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_checklist_contracts, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
 from bundle_checks.sarif import check_sarif_examples
 from bundle_checks.guide import check_analysis_guide, check_practice_app
@@ -149,8 +149,8 @@ def main() -> None:
     print(f"PASS: review records 0.9, lead follow-up calls and refined findings need builder 26; {lead_builder_negatives} negative cases")
     merged_negatives = check_merged_finding_contracts(validators, json_file(ROOT / "internal/report/testdata/report-folded.json"))
     print(f"PASS: findings of two review scopes folded into one (builder 32); {merged_negatives} negative cases")
-    change_negatives = check_change_scope_contracts(validators, json_file(ROOT / "internal/report/testdata/report-pr-change.json"), json_file(ROOT / "examples/review/investigate.json"))
-    print(f"PASS: pull-request change scope, relations, removed-line evidence and record change context (builder 33); {change_negatives} negative cases")
+    change_negatives = check_change_scope_contracts(validators, json_file(ROOT / "internal/report/testdata/report-pr-change.json"))
+    print(f"PASS: pull-request change scope, relations, removed-line evidence (builder 33); {change_negatives} negative cases")
     area_negatives = check_area_contracts(validators, report)
     print(f"PASS: default list and reference grades, area counts and withheld secret files (builder 36); {area_negatives} negative cases")
     credential_negatives = check_source_credential_contract(validators, report)
@@ -401,20 +401,8 @@ def main() -> None:
     check_python_pack(validators)
     print(f"PASS: structure and secrets pack contracts (lizard, jscpd, gitleaks descriptors and real envelopes; {check_structure_pack_contracts(validators)} negative cases)")
     print(f"PASS: pattern taint pack (opengrep descriptor, embedded rule files and real envelope; {check_opengrep_pack(validators)} negative cases)")
-    review_validator = validators["review-record.schema.json"]
-    pack_doc, role_files = pack_selection()
-    role_raw = {stage: (ROOT / "examples/review" / (stage + ".json")).read_text(encoding="utf-8") for stage in ROLE_STAGES}
-    role_docs = {stage: json.loads(text) for stage, text in role_raw.items()}
-    for doc in role_docs.values():
-        review_validator.validate(doc)
-    check_stage_examples(role_docs, role_raw, pack_doc, role_files)
-    path_rows = check_path_class_table()
-    not_shipped_negatives = check_not_shipped_examples(role_docs)
-    print(f"PASS: candidate_not_shipped marker bound to the evidence ({path_rows} path classes shared with the Go rule; {not_shipped_negatives} negative cases)")
     held_back_negatives = check_held_back_summary_contract()
     print(f"PASS: held-back hypotheses and set-aside candidates left out of the summary counts and priorities, by builder; {held_back_negatives} negative cases")
-    workflow_negatives = check_workflow_example(review_validator, pack_doc, role_files)
-    print(f"PASS: workflow routes and submitted source attached to the accepted document contract; {workflow_negatives} negative cases")
     workflow_report = copy.deepcopy(unscreened)
     workflow_artifact = next(a for a in workflow_report["artifacts"] if a["task_key"] == "review.documents" and a["media_type"] == "application/vnd.codeye.review+json")
     workflow_artifact["decoder"] = "application/vnd.codeye.review+json;schema_version=0.5"
@@ -427,112 +415,18 @@ def main() -> None:
     validators["report.schema.json"].validate(workflow_report)
     workflow_report["builder"]["version"] = "13"
     expect_invalid("older builder marking a workflow selection call", validators["report.schema.json"].validate, workflow_report)
-    probe_negatives = check_probe_example(review_validator, role_docs, role_raw)
-    print(f"PASS: review navigation probe bound to the example snapshot; {probe_negatives} negative cases")
-    contract_negatives = check_contract_example(review_validator, pack_doc, role_files)
-    print(f"PASS: final contract review bound to accepted documents and overview artifacts; {contract_negatives} negative cases")
-    slice_negatives = check_slice_examples(slice_examples(), validators)
-    print(f"PASS: review slices (scope and review records bound to the coverage fixture; {slice_negatives} negative cases)")
-    triage_negatives = check_triage_examples(triage_examples(), validators)
-    print(f"PASS: diagnostic triage slot (triage and verify records bound to the triage fixture; {triage_negatives} negative cases)")
-    leads_negatives = check_leads_examples(leads_examples(), validators)
-    print(f"PASS: lead follow-up (investigation, follow-up and verify records bound to each other; {leads_negatives} negative cases)")
-    explore_negatives = check_explore_example(validators) + check_explore_report(validators, report)
-    print(f"PASS: read-only exploration (tool calls chained into the call digest, served reads bound to their excerpts, report counts; {explore_negatives} negative cases)")
-    session_negatives = check_session_log_example(validators)
-    print(f"PASS: review session tool log (schema, digest chained over the entries, counts; {session_negatives} negative cases)")
-    session_record_negatives = check_session_record_example(validators)
-    print(f"PASS: direct review session record (schema, tool counts, candidates bound to the submissions, message order; {session_record_negatives} negative cases)")
-    recheck_record_negatives = check_recheck_record_example(validators)
-    print(f"PASS: recheck record (schema, combined outcome from the runs, served citations, refuting evidence, target upstream, step order; {recheck_record_negatives} negative cases)")
-    options_negatives = check_options_example(validators)
-    print(f"PASS: review comparison candidates (option files, purpose calls and passes of the example record, report counts; {options_negatives} negative cases)")
-    # Review 2.0.0 (docs/REVIEW.md#복구-경로): a stage keeps at most three calls (the
-    # request, one repair, one retry of a reply that was not JSON).
-    retried = copy.deepcopy(role_docs["verify"])
-    first = retried["calls"][0]
-    retried["calls"] = [dict(first, attempt=1, output_errors=["evidence_id_dropped", "evidence_id_unknown"]),
-                        dict(first, attempt=2, outcome="output_rejected", output_errors=["output_not_json"], usage=None),
-                        dict(first, attempt=3)]
-    review_validator.validate(retried)
-    too_many = copy.deepcopy(retried)
-    too_many["calls"].append(dict(first, attempt=4))
-    expect_invalid("review stage with four calls", review_validator.validate, too_many)
-    fourth = copy.deepcopy(retried)
-    fourth["calls"][2]["attempt"] = 4
-    expect_invalid("review call attempt 4", review_validator.validate, fourth)
-    # A call names the reasoning effort it sent (docs/REVIEW.md#역할별-모델-설정);
-    # a call that sent none has no field, as every earlier record.
-    with_effort = copy.deepcopy(role_docs["investigate"])
-    with_effort["calls"][0]["effort"] = "high"
-    review_validator.validate(with_effort)
-    with_effort["calls"][0]["effort"] = "extreme"
-    expect_invalid("review call with an unknown effort", review_validator.validate, with_effort)
-    with_effort["calls"][0]["effort"] = ""
-    expect_invalid("review call with an empty effort", review_validator.validate, with_effort)
-    # A call that ended for its provider names its HTTP status and OpenCode's
-    # error type; a call not sent for an earlier such failure claims no
-    # request (docs/REVIEW.md#공급자가-계속-실패할-때, A136).
-    provider = copy.deepcopy(role_docs["investigate"])
-    failed_call = provider["calls"][0]
-    failed_call.update(outcome="model_unavailable", provider_status=530, provider_error="provider.internal")
-    review_validator.validate(provider)
-    review_validator.validate(dict(provider, calls=[dict(failed_call, provider_error="other")]))
-    # One list of provider error types: the record and report schemas, the
-    # API and the worker's record package name the same ones.
-    provider_errors = json_file(ROOT / "schemas/review-record.schema.json")["$defs"]["call"]["properties"]["provider_error"]["enum"]
-    ensure(json_file(ROOT / "schemas/report.schema.json")["$defs"]["reviewCall"]["properties"]["provider_error"]["enum"] == provider_errors, "report provider_error enum differs from the review record's")
-    ensure(yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["OpenCodeSettings"]["properties"]["provider_error"]["enum"] == provider_errors, "OpenCodeSettings provider_error enum differs from the review record's")
-    go_list = re.search(r"var providerErrors = \[\]string\{(.*?)\}", (ROOT / "internal/worker/review/record/stage.go").read_text(encoding="utf-8"), re.S)
+    explore_negatives = check_explore_report(validators, report)
+    print(f"PASS: exploration counts of a review report; {explore_negatives} negative cases")
+    options_negatives = check_options_report(validators, json_file(ROOT / "examples/options/report.json"))
+    print(f"PASS: option names, purpose calls and passes of a review report; {options_negatives} negative cases")
+    # One list of provider error types: the report schema, the API, the
+    # record package and the web name the same ones.
+    provider_errors = json_file(ROOT / "schemas/report.schema.json")["$defs"]["reviewCall"]["properties"]["provider_error"]["enum"]
+    ensure(yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]["OpenCodeSettings"]["properties"]["provider_error"]["enum"] == provider_errors, "OpenCodeSettings provider_error enum differs from the report schema's")
+    go_list = re.search(r"var providerErrors = \[\]string\{(.*?)\}", (ROOT / "internal/worker/review/record/call.go").read_text(encoding="utf-8"), re.S)
     ensure(go_list is not None and re.findall(r'"([^"]+)"', go_list.group(1)) + ["other"] == provider_errors, "record.providerErrors differs from the schema enum")
     web_list = re.search(r"export const providerErrors: readonly string\[\] = \[(.*?)\];", (ROOT / "web/src/providerErrors.ts").read_text(encoding="utf-8"), re.S)
     ensure(web_list is not None and re.findall(r"'([^']+)'", web_list.group(1)) == provider_errors, "web providerErrors differs from the schema enum")
-    provider["calls"].append(dict(failed_call, attempt=2, request_sha256="", request_bytes=0, opencode_version="", usage=None, provider_failure_earlier=True))
-    review_validator.validate(provider)
-    for name, change in {
-        "review call with provider detail on an accepted call": lambda c: c.update(outcome="accepted"),
-        "review call with a provider status out of range": lambda c: c.update(provider_status=1033),
-        "review call with a malformed provider error": lambda c: c.update(provider_error="<html>"),
-        "review call with an unlisted provider error": lambda c: c.update(provider_error="provider.network"),
-    }.items():
-        bad = copy.deepcopy(provider)
-        change(bad["calls"][0])
-        expect_invalid(name, review_validator.validate, bad)
-    for name, change in {
-        "review call not sent with a request digest": lambda c: c.update(request_sha256="a" * 64),
-        "review call not sent with a request size": lambda c: c.update(request_bytes=1024),
-        "review call not sent with an OpenCode version": lambda c: c.update(opencode_version="2.4.5"),
-        "review call not sent with a timeout outcome": lambda c: c.update(outcome="model_timeout"),
-    }.items():
-        bad = copy.deepcopy(provider)
-        change(bad["calls"][1])
-        expect_invalid(name, review_validator.validate, bad)
-    # Schema 0.7 (docs/REVIEW.md#schema-07줄-번호-인용): narrowed citations, a
-    # candidate's mechanism, wider candidate IDs and longer prose; none of them
-    # is valid in an earlier record, which keeps its own bounds.
-    wide = copy.deepcopy(role_docs["investigate"])
-    wide["evidence"][0]["origin"] = "cited"
-    wide["candidates"][0].update(id="investigate_16", mechanism="m" * 2400, impact="i" * 1200)
-    review_validator.validate(wide)
-    earlier = copy.deepcopy(role_docs["investigate"])
-    earlier["schema_version"] = "0.2"
-    earlier["candidates"][0].pop("mechanism", None)
-    review_validator.validate(earlier)
-    seven_negatives = {
-        "0.7 mechanism over 2400 bytes": (wide, lambda d: d["candidates"][0].update(mechanism="m" * 2401)),
-        "0.7 prose over 1200 bytes": (wide, lambda d: d["candidates"][0].update(impact="i" * 1201)),
-        "0.7 candidate ID beyond 16": (wide, lambda d: d["candidates"][0].update(id="investigate_17")),
-        "0.7 unknown origin": (wide, lambda d: d["evidence"][0].update(origin="whole")),
-        "cited origin on an earlier record": (earlier, lambda d: d["evidence"][0].update(origin="cited")),
-        "mechanism on an earlier record": (earlier, lambda d: d["candidates"][0].update(mechanism="m")),
-        "fifth candidate ID on an earlier record": (earlier, lambda d: d["candidates"][0].update(id="investigate_5")),
-        "prose over 400 bytes on an earlier record": (earlier, lambda d: d["candidates"][0].update(impact="i" * 401)),
-    }
-    for name, (base, edit) in seven_negatives.items():
-        bad = copy.deepcopy(base)
-        edit(bad)
-        expect_invalid(name, review_validator.validate, bad)
-    print(f"PASS: review record schema 0.7 bounds and earlier-record bounds; {len(seven_negatives)} negative cases")
     dependencies = json_file(ROOT / "examples/dependencies.json")
     validators["dependencies.schema.json"].validate(dependencies)
     for name, edit in {
@@ -573,14 +467,6 @@ def main() -> None:
         ensure(0 <= pool["min_workers"] <= pool["max_workers"], "Invalid pool bounds")
     project = yaml_file(ROOT / "examples/project.yaml")
     ensure(project["analysis"]["profile"] == "stages", "Unexpected example default profile")
-    pack_file = ROOT / "prompts/review/pack.yaml"
-    pack = yaml_file(pack_file)
-    pack_paths = ["pack.yaml", pack["core"], pack["domains"], *pack["roles"].values(), *pack["languages"].values()]
-    digest = hashlib.sha256()
-    for relative in sorted(set(pack_paths)):
-        path = within_root(pack_file.parent / relative)
-        ensure(path.is_file(), "Missing prompt: " + relative)
-        digest.update(relative.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
     # Every defined requirement is cited by a test row or the trace table (check_doc_ids also
     # requires a trace-table row of its own); REQ-a~b ranges name every number in them.
     required = set(requirement_ids((ROOT / "docs/REQUIREMENTS.md").read_text(encoding="utf-8")))
@@ -773,9 +659,10 @@ def main() -> None:
     expect_invalid("report verify stopped at a revision but complete", validators["report-verify.schema.json"].validate, bad)
     check_upgrade_output(validators["upgrade.schema.json"], json_file(ROOT / "examples/upgrade.json"))
     role_calls = copy.deepcopy(published)
+    first = next(c for c in report["coverage"]["review_calls"] if c["outcome"] == "accepted")
     role_calls["coverage"]["review_calls"] = [
-        {key: call[key] for key in ("role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")}
-        for stage in ROLE_STAGES for call in role_docs[stage]["calls"]]
+        {key: first[key] for key in ("model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version")} | {"role": role}
+        for role in ("environment", "documents", "investigate", "interpret", "verify")]
     validators["report.schema.json"].validate(role_calls)
     bad = copy.deepcopy(role_calls)
     bad["coverage"]["review_calls"][0]["pack_sha256"] = "invalid"
@@ -810,40 +697,6 @@ def main() -> None:
     expect_invalid("report with 2014 review calls", validators["report.schema.json"].validate, most)
     role_calls["coverage"]["review_calls"][0]["pack_version"] = "2.0.0 rc1"
     expect_invalid("invalid report pack version", validators["report.schema.json"].validate, role_calls)
-
-    def role_case(stage, edit, check):
-        docs = copy.deepcopy(role_docs)
-        edit(docs[stage])
-        return lambda _: check(docs[stage]) if check else check_stage_examples(docs, role_raw, pack_doc, role_files)
-
-    def set_key(key, value, index=0, field=None):
-        def edit(doc):
-            if field is None:
-                doc[key] = value
-            else:
-                doc[key][index][field] = value
-        return edit
-
-    fake_id = "ev_" + "0" * 24
-    role_negative = [
-        ("review fabricated evidence", "investigate", lambda d: d["candidates"][0]["evidence_ids"].append(fake_id), None),
-        ("review scope generalization", "documents", set_key("contracts", ".", 1, "applies_to"), None),
-        ("review pack digest drift", "verify", set_key("calls", "0" * 64, 0, "pack_sha256"), None),
-        ("review language guide outside the selection", "investigate", lambda d: d["calls"][0]["pack_files"].insert(3, "languages/python.md"), None),
-        ("review altered upstream candidate", "verify", lambda d: d["candidates"][0].update(title=d["candidates"][0]["title"] + "!"), None),
-        ("review verify relabels an upstream excerpt", "verify", lambda d: shared_excerpt(d, role_docs["investigate"]).update(origin="declaration"), None),
-        ("review model reproduction verdict", "verify", set_key("verifications", "reproduced", 0, "verdict"), review_validator.validate),
-        ("review source text", "investigate", lambda d: d["evidence"][0].update(text="raw source"), review_validator.validate),
-        ("review platform verdict in environment output", "environment", lambda d: d["environment_notes"][0].update(status="satisfied"), review_validator.validate),
-        ("review interpret candidate without observation", "interpret", lambda d: d["candidates"][0].pop("observation_ids"), review_validator.validate),
-        ("review failed record keeps accepted call", "documents", lambda d: [d.update(outcome="failed", failure_reason="model_timeout")] + [d.pop(k) for k in ("contracts", "conflicts", "questions", "instruction_notes")], review_validator.validate),
-        ("review investigate given raw tool observations", "investigate", lambda d: d.update(observations=docs_obs), review_validator.validate),
-        ("review source range outside the file", "investigate", lambda d: d["evidence"][0].update(end_line=100000), None),
-        ("review unknown counterevidence", "verify", lambda d: d["verifications"][0].update(counterevidence_ids=[fake_id]), None),
-    ]
-    docs_obs = copy.deepcopy(role_docs["interpret"]["observations"])
-    for name, stage, edit, check in role_negative:
-        expect_invalid(name, role_case(stage, edit, check), None)
     bad = copy.deepcopy(activity)
     bad["stages"][3]["counts"]["timed_out"] = 0
     expect_invalid("zero stage count", activity_validator.validate, bad)
@@ -864,9 +717,7 @@ def main() -> None:
     print(f"PASS: {link_count} local Markdown file links; {len(validators)} JSON Schemas; 24 example contracts")
     print(f"PASS: example evidence hashes/ranges/counts; DAG; {len(required)} requirements traced; {openapi_refs} OpenAPI references")
     print(f"PASS: task stage enums (domain/OpenAPI/migration 0027/progress: {len(stage_order)} stages, {len(stage_states)} states)")
-    print(f"PASS: {25 + len(section_cases) + len(role_negative) + observation_negatives} negative cases; example policy timing; prompt manifest")
-    print("Prompt pack SHA-256:", digest.hexdigest())
-    print(f"review instructions {pack_doc['version']} (Go-only selection):", ", ".join(f"{role} {value['digest'][:12]}" for role, value in role_files.items()))
+    print(f"PASS: {25 + len(section_cases) + observation_negatives} negative cases; example policy timing")
     print("Scope: documentation/fixture contracts only; not CODEYE runtime or model-quality evidence.")
 
 

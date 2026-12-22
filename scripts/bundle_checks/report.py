@@ -9,7 +9,12 @@ from pathlib import Path
 import re
 
 from .common import ROOT, ensure, expect_invalid, json_file, source_location
-from .review import PURPOSE_ORDER as PURPOSE_CALLS, document_claim_covers, evidence_document_scope, package_reference_scope
+from .evidence import document_claim_covers, evidence_document_scope, package_reference_scope
+
+
+# The purposes of a further exchange of the whole-run investigation of an
+# earlier release (record.InvestigationPurposes).
+PURPOSE_CALLS = ("contract_comparisons", "defect_perspectives")
 
 
 def check_plan(plan: dict) -> None:
@@ -260,7 +265,7 @@ def check_area_contracts(validators: dict, base: dict) -> int:
 
 def check_lead_builder_contract(validators: dict, base: dict) -> int:
     """A review record on schema 0.9, a lead follow-up call or a refined
-    finding binds the report to builder 26 (docs/REVIEW.md#단서-후속-조사):
+    finding binds the report to builder 26 (docs/REPORT.md#단서-후속-조사):
     without them a builder 25 report is valid, with any it is not. Returns
     the negative cases run."""
     check_report_schema = validators["report.schema.json"].validate
@@ -387,23 +392,20 @@ def check_source_credential_contract(validators: dict, report: dict) -> int:
     return len(cases)
 
 
-def check_change_scope_contracts(validators: dict, report: dict, record: dict) -> int:
+def check_change_scope_contracts(validators: dict, report: dict) -> int:
     """The change scope of a pull-request report (builder 33,
-    internal/report/testdata/report-pr-change.json) and the change context of
-    a review record (docs/REVIEW.md#pr-변경-내용): the report validates and
-    binds to the modules fixture; it states a computed change, every finding
-    has a relation, and removed-line evidence has no snapshot place. A
-    relation or change block before builder 33, removed evidence with a
-    location, a computed change without its diff, an unavailable one with
-    one, and a record whose unavailable change keeps removed blocks are
-    invalid. A withheld reason on the change limitations, a folded finding
-    with its own relation and a survivor naming the folded finding that gave
-    its relation validate; an unknown folded relation, a source without
-    folded findings and an unknown withheld reason do not. The merge-base
-    secrets scan (A116) validates as counts with its closed reasons, on the
-    report's change block and the record's change context alike; an unknown
-    reason or a scan without its counts does not. Returns the negative cases
-    run."""
+    internal/report/testdata/report-pr-change.json, docs/REPORT.md#변경-범위):
+    the report validates and binds to the modules fixture; it states a
+    computed change, every finding has a relation, and removed-line evidence
+    has no snapshot place. A relation or change block before builder 33,
+    removed evidence with a location, a computed change without its diff and
+    an unavailable one with one are invalid. A withheld reason on the change
+    limitations, a folded finding with its own relation and a survivor naming
+    the folded finding that gave its relation validate; an unknown folded
+    relation and a source without folded findings do not. The merge-base
+    secrets scan (A116) validates as counts with its closed reasons; an
+    unknown reason or a scan without its counts does not. Returns the
+    negative cases run."""
     check_report_schema = validators["report.schema.json"].validate
     check_report_schema(report)
     check_report(report, ROOT / "fixtures/modules/input")
@@ -453,29 +455,7 @@ def check_change_scope_contracts(validators: dict, report: dict, record: dict) -
     cases["an unknown folded relation"] = changed(lambda r, f: f.update(merged_findings=[{**merged, "change_relation": "near_change"}], validation="supported"))
     for name, doc in cases.items():
         expect_invalid(name, check_report_schema, doc)
-    check_record = validators["review-record.schema.json"].validate
-    sha = "1" * 40
-    unavailable = copy.deepcopy(record)
-    unavailable["change_context"] = {"base_sha": sha, "head_sha": "2" * 40, "unavailable": "merge_base_not_found", "files": 0, "added": 0, "removed": 0, "files_listed": 0, "removed_blocks": []}
-    check_record(unavailable)
-    computed = copy.deepcopy(unavailable)
-    computed["change_context"] = {"base_sha": sha, "head_sha": "2" * 40, "merge_base": "3" * 40, "digest": "a" * 64, "files": 2, "added": 1, "removed": 3,
-                                  "level": "full", "files_listed": 2, "description": "sent", "removed_blocks": [{"path": "gateway.go", "start_line": 11, "end_line": 13}]}
-    check_record(computed)
-    check_record({**computed, "change_context": {**computed["change_context"], "removed_withheld": ["file_deleted", "high_entropy"]}})
-    check_record({**computed, "change_context": {**computed["change_context"], "removed_withheld": ["base_not_scanned", "base_secret"], "base_scan": flagged}})
-    record_cases = {
-        "an unavailable record change with removed blocks": lambda: {**unavailable, "change_context": {**unavailable["change_context"], "removed_blocks": [{"path": "a.go", "start_line": 1, "end_line": 1}]}},
-        "a computed record change without its level": lambda: {**computed, "change_context": {k: v for k, v in computed["change_context"].items() if k != "level"}},
-        "an unknown withheld reason": lambda: {**computed, "change_context": {**computed["change_context"], "removed_withheld": ["looks_odd"]}},
-        "a record base scan with an unknown reason": lambda: {**computed, "change_context": {**computed["change_context"], "base_scan": {**flagged, "not_scanned_reasons": ["tool_was_tired"]}}},
-        "a record flagged file with a malformed rule": lambda: {**computed, "change_context": {**computed["change_context"], "base_scan": {**flagged, "flagged_files": [{"path": "a.go", "rules": ["no spaces"]}]}}},
-        "removed evidence of another origin": lambda: {**computed, "evidence": computed["evidence"] + [{"id": "ev_" + "0" * 24, "path": "gateway.go", "sha256": "a" * 64,
-                                                                                                    "start_line": 11, "end_line": 13, "kind": "removed", "origin": "context"}]},
-    }
-    for name, build in record_cases.items():
-        expect_invalid(name, check_record, build())
-    return len(cases) + len(record_cases)
+    return len(cases)
 
 
 def marker_in_effect(version: object, since: int) -> bool:
@@ -1049,9 +1029,9 @@ def check_dependencies(report: dict) -> None:
 
 
 SLICE_TASK = re.compile(r"^review\.(investigate|verify)\.(s0(?:0[1-9]|[12][0-9]|3[0-2]))$")
-# A diagnostic triage slot's tasks (builder 22, docs/REVIEW.md#도구-진단-분류).
+# A diagnostic triage slot's tasks (builder 22, docs/REPORT.md#도구-진단-분류).
 TRIAGE_TASK = re.compile(r"^review\.(triage|verify)\.(t(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2}))$")
-# A lead follow-up task (builder 26, docs/REVIEW.md#단서-후속-조사).
+# A lead follow-up task (builder 26, docs/REPORT.md#단서-후속-조사).
 LEADS_TASK = re.compile(r"^review\.(leads)(?:\.(s(?:00[1-9]|0[1-9][0-9]|[1-9][0-9]{2})))?$")
 SLICE_FINDING = re.compile(r"^review_(s[0-9]{3})_")
 LEDGER_FILE_COUNTS = ("files_sent_to_model", "files_withheld", "files_unreadable", "files_budget_exhausted", "files_not_planned",
@@ -1084,7 +1064,7 @@ def check_ledger(report: dict) -> None:
     ensure(ledger["scope"]["task_status"] == scope["status"] and ledger["scope"].get("reason") == scope["reason"], "Ledger scope differs from its task")
     ensure((ledger["max_calls"] is None) == (ledger["scope"]["result"] != "accepted") and (ledger["modules"] == [] or ledger["max_calls"] is not None), "Ledger budget without its scope artifact")
     # The calls of the comparison candidates' purpose exchanges are outside the call
-    # ceiling (docs/REVIEW.md#조사-분리와-보충-후보), so the ledger does not count them.
+    # ceiling (docs/REPORT.md#조사-분리와-보충-후보), so the ledger does not count them.
     sent = sum(1 for c in report["coverage"].get("review_calls", [])
                if c.get("request_sha256") and c.get("purpose") not in PURPOSE_CALLS)
     ensure(ledger["calls_used"] is None or ledger["calls_used"] >= sent, "Ledger counts fewer calls than the report lists (calls without a request were never sent)")
@@ -1390,3 +1370,72 @@ def check_analysis_report(report: dict) -> None:
         if judgement:
             ensure(judgement.get("finding_id") is None or judgement["finding_id"] in problems, "A judged result names an unknown problem")
             ensure(judgement["verdict"] != "skip" or obs["task_key"] == "gitleaks" or "reference" in obs, "A skipped tool result is on the default list")
+
+
+def check_explore_report(validators: dict, report: dict) -> int:
+    """The report's exploration fields (docs/REPORT.md#모델-직접-읽기):
+    an exploring call of investigate or verify carries turns, its tool call
+    count and digest, and code_review.exploration counts with known refusal
+    codes; returns the negative cases run."""
+    report_v = validators["report.schema.json"]
+    doc = copy.deepcopy(report)
+    call = next(c for c in doc["coverage"]["review_calls"] if c["role"] == "investigate")
+    call.update(turns=3, tool_calls=2, tool_calls_sha256="0" * 64)
+    counts = {"calls": 1, "tool_calls": 2, "reads_requested": 2, "reads_served": 1, "reads_refused": 1, "searches": 0, "lines_read": 5, "files_read": 1}
+    doc["code_review"]["exploration"] = {"run": counts, "roles": [dict(counts, role="investigate")], "refusals": {"secret_withheld": 1}}
+    report_v.validate(doc)
+    negatives = 0
+    for name, edit in {
+        "a refusal code the tools do not have": lambda d: d["code_review"]["exploration"]["refusals"].update(nope=1),
+        "a digest without the tool call count": lambda d: next(c for c in d["coverage"]["review_calls"] if c.get("tool_calls_sha256")).pop("tool_calls"),
+        "exploration fields on the documents call": lambda d: next(c for c in d["coverage"]["review_calls"] if c["role"] == "documents").update(turns=1),
+        "a role row without its role": lambda d: d["code_review"]["exploration"]["roles"][0].pop("role"),
+    }.items():
+        broken = copy.deepcopy(doc)
+        edit(broken)
+        expect_invalid(name, report_v.validate, broken)
+        negatives += 1
+    return negatives
+
+
+def check_options_report(validators: dict, report: dict) -> int:
+    """The report of a review run with every option on
+    (examples/options/report.json): the same option names in coverage and the
+    code review section, purpose calls under the whole-run investigation and
+    pass counts that match them, and a ledger that counts the calls under the
+    ceiling. Returns the negative cases run."""
+    validate = validators["report.schema.json"].validate
+
+    def check(doc: dict) -> None:
+        validate(doc)
+        section = doc["code_review"].get("review_options") or {}
+        ensure(doc["coverage"]["ai_review"].get("review_options") == section.get("options"), "report review options match the coverage")
+        purposes = [c for c in doc["coverage"]["review_calls"] if c.get("purpose") in PURPOSE_CALLS]
+        ensure(all(c["role"] == "investigate" and c["task_key"] == "review.investigate" for c in purposes),
+               "purpose calls belong to the whole-run investigation")
+        for entry in section.get("passes") or []:
+            ensure(entry["calls"] == sum(1 for c in purposes if c["purpose"] == entry["purpose"]), f"{entry['purpose']} report calls")
+        check_ledger(doc)
+
+    check(report)
+    sent = [c for c in report["coverage"]["review_calls"] if c.get("request_sha256")]
+    ceiling_calls = sum(1 for c in sent if c.get("purpose") not in PURPOSE_CALLS)
+    ensure(report["code_review"]["ledger"]["calls_used"] == ceiling_calls < len(sent),
+           "the example ledger counts exactly the calls under the ceiling and has purpose calls beside them")
+    cases = {
+        "report options that differ from coverage": lambda d: d["code_review"]["review_options"].update(options=["repository_map"]),
+        "report purpose call outside the investigation":
+            lambda d: next(c for c in d["coverage"]["review_calls"] if c.get("purpose") == "defect_perspectives").update(role="verify"),
+        "a ledger below the calls under the ceiling": lambda d: d["code_review"]["ledger"].update(calls_used=ceiling_calls - 1),
+    }
+    for name, edit in cases.items():
+        broken = copy.deepcopy(report)
+        edit(broken)
+        expect_invalid(name, check, broken)
+    stripped = copy.deepcopy(report)
+    del stripped["coverage"]["ai_review"]["review_options"]
+    del stripped["code_review"]["review_options"]
+    for c in stripped["coverage"]["review_calls"]:
+        c.pop("purpose", None) if c.get("purpose") in PURPOSE_CALLS else None
+    validate(stripped)
+    return len(cases)

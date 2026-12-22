@@ -145,7 +145,7 @@
     "analysis": {"$ref": "#/$defs/analysis"},
     "repository_settings": {"$ref": "#/$defs/repositorySettings", "description": "builder 34부터 모든 보고서에 있다. 저장소 설정 파일(.codeye.yml)의 출처·digest, 적용한 제외·포함·끈 규칙과 각각이 뺀 파일·도구 진단 수, 거부한 항목(docs/REPORT.md#저장소-설정, docs/DECISIONS.md A114)."}
   },
-  "$comment": "builder 5 분석 종류별 절(docs/REPORT.md#분석-종류별-절)은 모두 선택이며 함께 있거나 함께 없다. builder 4 이하 리비전에는 없다. builder 6부터 code_review.ledger(모듈별 검토 장부, review.scope가 계획된 실행만)와 review_calls[].task_key가 더해진다. builder 8은 schema 0.2 범위 산출물(검토 우선순위, docs/REVIEW.md#검토-우선순위)에서 장부 행의 class·부차 파일 수와 primary_slots_budget_exhausted를 더하고, slot 키는 s001~s096이다.",
+  "$comment": "builder 5 분석 종류별 절(docs/REPORT.md#분석-종류별-절)은 모두 선택이며 함께 있거나 함께 없다. builder 4 이하 리비전에는 없다. builder 6부터 code_review.ledger(모듈별 검토 장부, review.scope가 계획된 실행만)와 review_calls[].task_key가 더해진다. builder 8은 schema 0.2 범위 산출물(검토 우선순위)에서 장부 행의 class·부차 파일 수와 primary_slots_budget_exhausted를 더하고, slot 키는 s001~s096이다.",
   "dependentRequired": {"overview": ["environment", "documents", "static_analysis", "metrics", "secrets", "code_review"], "environment": ["overview"], "documents": ["overview"], "static_analysis": ["overview"], "metrics": ["overview"], "secrets": ["overview"], "code_review": ["overview"], "gaps": ["overview"]},
   "$defs": {
     "analysisStageID": {"enum": ["environment", "documents", "build", "static_analysis", "structure", "checklist", "test", "code_review", "conformance", "app", "load", "recheck", "summary"]},
@@ -415,11 +415,11 @@
       "required": ["role", "model", "opencode_version", "pack_sha256", "request_sha256", "outcome", "pack_id", "pack_version"],
       "properties": {
         "role": {"enum": ["environment", "documents", "investigate", "interpret", "leads", "triage", "verify", "contract", "session", "recheck"]},
-        "purpose": {"enum": ["workflow_selection", "contract_comparisons", "defect_perspectives"], "description": "workflow_selection은 문서 검토의 경로 보충 선택, 나머지는 비교 후보 설정이 더한 전체 조사의 교환이다(docs/REVIEW.md#조사-분리와-보충-후보)."},
+        "purpose": {"enum": ["workflow_selection", "contract_comparisons", "defect_perspectives"], "description": "workflow_selection은 문서 검토의 경로 보충 선택, 나머지는 비교 후보 설정이 더한 전체 조사의 교환이다(docs/REPORT.md#조사-분리와-보충-후보)."},
         "model": {"type": "string", "maxLength": 160},
-        "effort": {"enum": ["minimal", "low", "medium", "high", "xhigh", "max"], "description": "호출이 보낸 추론 effort. 보내지 않은 호출과 이 필드가 없던 기록의 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},
-        "output_recovered": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["output_trailing_text_dropped", "output_closers_repaired", "output_inner_closer_repaired", "output_repeated_answer_dropped", "output_null_members_dropped"]}, "description": "수락한 호출의 답을 읽으려고 클라이언트가 답 뒤의 글을 버렸거나(output_trailing_text_dropped), 끝 닫는 괄호를 바꿨거나(output_closers_repaired), 본문 안의 틀린 닫는 괄호 하나를 고쳤거나(output_inner_closer_repaired), 같은 답의 사본과 글을 버렸거나(output_repeated_answer_dropped), 값이 null인 멤버를 뺐다(output_null_members_dropped). 있는 그대로 읽은 호출과 수락하지 않은 호출에는 없다(docs/REVIEW.md#출력-검사)."},
-        "output_cap": {"type": "integer", "minimum": 1, "maximum": 65536, "description": "공급자가 출력 상한에서 멈춘 호출(검토 요청은 outcome model_output_incomplete, 세션 역할 메시지는 model_step_output_cap)이 선언한 출력 상한. 다른 호출에는 없다(docs/REVIEW.md#역할별-모델-설정)."},
+        "effort": {"enum": ["minimal", "low", "medium", "high", "xhigh", "max"], "description": "호출이 보낸 추론 effort. 보내지 않은 호출과 이 필드가 없던 기록의 호출에는 없다."},
+        "output_recovered": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["output_trailing_text_dropped", "output_closers_repaired", "output_inner_closer_repaired", "output_repeated_answer_dropped", "output_null_members_dropped"]}, "description": "수락한 호출의 답을 읽으려고 클라이언트가 답 뒤의 글을 버렸거나(output_trailing_text_dropped), 끝 닫는 괄호를 바꿨거나(output_closers_repaired), 본문 안의 틀린 닫는 괄호 하나를 고쳤거나(output_inner_closer_repaired), 같은 답의 사본과 글을 버렸거나(output_repeated_answer_dropped), 값이 null인 멤버를 뺐다(output_null_members_dropped). 있는 그대로 읽은 호출과 수락하지 않은 호출에는 없다."},
+        "output_cap": {"type": "integer", "minimum": 1, "maximum": 65536, "description": "공급자가 출력 상한에서 멈춘 호출(검토 요청은 outcome model_output_incomplete, 세션 역할 메시지는 model_step_output_cap)이 선언한 출력 상한. 다른 호출에는 없다."},
         "opencode_version": {"type": "string", "maxLength": 64},
         "pack_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "request_sha256": {"type": "string", "pattern": "^(|[0-9a-f]{64})$"},
@@ -690,7 +690,15 @@
       }
     },
     "packageReference": {"oneOf": [
-      {"$ref": "https://schemas.codeye.invalid/v0.1/review-record.schema.json#/$defs/package_reference"},
+      {"type": "object", "additionalProperties": false, "required": ["manifest_path", "manifest_sha256", "entry_path", "entry_sha256", "name", "callable", "export"], "properties": {
+        "manifest_path": {"allOf": [{"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^:\\\\\\u0000-\\u001f\\u007f]+(?<!/)$"}, {"pattern": "(^|/)package\\.json$"}]},
+        "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "entry_path": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^:\\\\\\u0000-\\u001f\\u007f]+(?<!/)$"},
+        "entry_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "name": {"type": "string", "maxLength": 128, "pattern": "^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$"},
+        "callable": {"type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,63}(?:\\.[A-Za-z_$][A-Za-z0-9_$]{0,63})?$"},
+        "export": {"type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,63}$"}
+      }},
       {"type": "object", "additionalProperties": false, "required": ["manifest_path", "manifest_sha256", "entry_path", "entry_sha256"], "properties": {
         "manifest_path": {"type": "string", "pattern": "(^|/)package\\.json$"}, "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "entry_path": {"type": "string", "minLength": 1}, "entry_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
