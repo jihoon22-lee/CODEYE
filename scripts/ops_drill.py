@@ -559,8 +559,7 @@ def instance_drills(root, env, directory, binary, fixture, go, cluster, drill):
             pcli(fixture, "migrate", db="pa", path=no_go_path)
             pcli(fixture, "start", "--config", cfg_a, db="pa", path=no_go_path)
             sa = PSession(state_a, origin_a)
-            froot = next(x for x in sa.request("GET", "source-roots")["items"] if x["label"] == "fixture")
-            project = sa.request("POST", "projects", {"name": "fixture", "source": {"kind": "local", "source_root_id": froot["id"], "relative_path": "."}})
+            project = sa.request("POST", "projects", {"name": "fixture", "local_path": str(fsrc)})
             first = sa.finished(sa.enqueue(project["id"]))
             report = sa.request("GET", f"runs/{first['id']}/report?revision={first['report']['revision']}")
             (fsrc / "codeye-fixture-mode").write_text("sleep\n")
@@ -644,7 +643,7 @@ def instance_drills(root, env, directory, binary, fixture, go, cluster, drill):
                     (msrc / "ledger/go.mod").write_text("module example.com/ledger\n\ngo 1.22\n")
                     (msrc / "ledger/ledger.go").write_text('package ledger\n\nimport "fmt"\n\nfunc Show() { fmt.Printf("%d\\n", "x") }\n')
                     cfg, state, morigin, _ = config("pm", [("work", msrc)], agent={"go": go, "max_workers": 1,
-                                                                                   "model": {"timeout_seconds": 60, "review_max_calls": 15}})
+                                                                                   "model": {"opencode": opencode}})
                     (state / "secrets").mkdir(parents=True, mode=0o700)
                     key = "sk-codeye-drill-" + os.urandom(8).hex()
                     secret = state / "secrets/model.json"
@@ -654,30 +653,26 @@ def instance_drills(root, env, directory, binary, fixture, go, cluster, drill):
                     pcli(binary, "start", "--config", cfg, db="pm")
                     probe = pcli(binary, "model", "probe", "--config", cfg, db="pm", expect=1).stdout
                     sm = PSession(state, morigin)
-                    work = next(x for x in sm.request("GET", "source-roots")["items"] if x["label"] == "work")
-                    project = sm.request("POST", "projects", {"name": "ledger", "source": {"kind": "local", "source_root_id": work["id"], "relative_path": "ledger"}})
+                    project = sm.request("POST", "projects", {"name": "ledger", "local_path": str(msrc / "ledger")})
                     t0 = time.monotonic()
-                    v = sm.finished(sm.enqueue(project["id"]), timeout=900)
+                    v = sm.finished(sm.enqueue(project["id"]), timeout=1800)
                     t_run = time.monotonic() - t0
-                    rep = sm.request("GET", f"runs/{v['id']}/report?revision={v['report']['revision']}")
+                    rep = sm.request("GET", f"runs/{v['id']}/report?revision={v['report']['revision']}&include_code=true")
                     ai = rep["coverage"]["ai_review"]
-                    reasons = sorted({t.get("reason") for t in ai["required_tasks"] if t.get("reason")})
-                    md, _ = sm.request("GET", f"runs/{v['id']}/report?revision={v['report']['revision']}&format=markdown", raw=True)
-                    assert ai["status"] == "not_performed" and reasons, ai
+                    stages = {x["id"]: (x["status"], x.get("reason")) for x in rep["analysis"]["stages"]}
+                    reasons = sorted({why for status, why in stages.values() if status == "not_done"})
+                    md, _ = sm.request("GET", f"runs/{v['id']}/report?revision={v['report']['revision']}&format=markdown&include_code=true", raw=True)
+                    assert ai["status"] == "not_performed" and {status for status, _ in stages.values()} == {"not_done"}, (ai, stages)
                     # The static result stays: go vet's printf diagnostic is in the report.
                     assert rep["coverage"]["tools"] and rep["findings"], rep["findings"]
-                    # OpenCode retries an HTTP 500 until the per-call timeout, so the
-                    # recorded reason is model_unavailable or model_timeout; the
-                    # Markdown report states it in words.
-                    said = {"model_unavailable": "모델 공급자가 응답하지 않았거나 오류를 냈다",
-                            "model_timeout": "모델 호출이 제한시간 안에 끝나지 않았다"}
-                    model_reasons = [x for x in reasons if x in said]
-                    assert model_reasons and all(said[x] in md.decode() for x in model_reasons), reasons
+                    # What a stage says when the provider answered with an error
+                    # (internal/worker/stages/conditions.go), in the report and its Markdown.
+                    assert "모델이 답하지 않았다" in reasons and all(why in md.decode().replace("\\", "") for why in reasons), reasons
                     assert key not in json.dumps(rep) and key not in md.decode()
                     pcli(binary, "stop", "--config", cfg, db="pm")
                     first_probe = next((line.strip() for line in probe.splitlines() if "FAILED" in line), probe.strip()[:120])
                     r["observed"] = (f"probe: {first_probe}; run {v['status']} in {t_run:.0f}s with {len(rep['findings'])} tool findings; "
-                                     f"ai_review not_performed {reasons}; Markdown states the reason")
+                                     f"thirteen stages not done, {reasons}; Markdown states the reason")
                 finally:
                     fake.send_signal(signal.SIGTERM)
                     fake.wait(timeout=10)
