@@ -508,7 +508,7 @@ class StageModel(unittest.TestCase):
     def talk(self, stage, share="", tools=None):
         """Every call the fake makes for a stage, each answered as the platform would, and its closing text."""
         upstream = f.FakeUpstream("normal", None, stages=True)
-        prompt = "F1 go.vet printf tools/count/main.go:13 x\nF2 go.vet assign tools/count/main.go:16 x\n" + share
+        prompt = "F1 go.vet printf tools/count/main.go:13 medium x\nF2 go.vet assign tools/count/main.go:16 medium x\n" + share
         prompt += f'\n\n지금 단계는 "{stage_model.titles()[stage]}"이다. 이 단계의 일만 하고, 기록한 다음 codeye_finish로 끝내라.'
         items, calls = [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}], []
         while len(calls) < 100:

@@ -420,7 +420,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			packages: st.ID == string(domain.StageBuild), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, digest: a.job.Snapshot.Digest, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: a.limits.Conversation, deadline: a.deadline, hold: a.limits.Hold, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
-			gaps: func() []guide.Gap { return a.guide.Missing(st, a.before, book.Lists(), share, f.Order) },
+			gaps: func() []guide.Gap { return a.guide.Missing(st, a.before, f.known(book.Lists()), share, f.Order) },
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{pack: a.guide, stage: st, before: a.before, facts: f, share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if i > 0 {

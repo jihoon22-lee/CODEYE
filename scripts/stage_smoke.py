@@ -31,6 +31,8 @@ from instance_smoke import Session, free_port  # noqa: E402
 
 MEDIA_STAGE = "application/vnd.codeye.analysis-stage+json"
 NEEDS_COMMANDS = ("build", "test", "app", "load")
+# What the mock leaves undone; every other stage ends done.
+PARTIAL = ("build", "conformance", "app")
 
 
 def tree(directory):
@@ -67,6 +69,8 @@ def check_records(root, records, stored):
             assert result["status"] == "not_done" and result["reason"] and result["unblock"] and not record["conversations"], (name, result)
             continue
         assert not record.get("condition") and record["conversations"], (name, record.get("condition"))
+        if ran:
+            assert result["status"] == ("partial" if name in PARTIAL else "done"), (name, result["status"], result.get("reason"), record["changes"])
         for talk in record["conversations"]:
             assert talk["finish"] and not talk.get("ended"), (name, talk)
         for command in record["commands"]:

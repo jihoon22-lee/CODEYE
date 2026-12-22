@@ -76,7 +76,7 @@ PROJECT = {
         "func main() {\n"
         '\tdata, err := os.ReadFile("notes.json")\n'
         "\tif err != nil {\n"
-        '\t\tfmt.Printf("cannot read: %d\\n", err)\n'
+        '\t\tfmt.Printf("cannot read: %d\\n", "notes.json")\n'
         "\t\tos.Exit(1)\n"
         "\t}\n"
         "\tdata = data\n"
@@ -176,16 +176,14 @@ def build(ask):
 
 
 def static_analysis(ask):
-    fixed = False
-    for ident, line in ask.findings():
-        if "printf" in line:
-            fixed = True
-            yield tool("read_file", path="tools/count/main.go")
-            yield problem("static-count-format", "error", "medium", "오류 글에 숫자 형식을 쓴다",
-                          locations=[place("tools/count/main.go", "cannot read")])
-            yield record("judgements", id="format-mismatch", finding_ids=[ident], verdict="fix", reason="모의: 글이 깨져 나온다",
-                         problem_id="static-count-format")
-        else:
+    wrong = place("tools/count/main.go", "cannot read")
+    fixed = [ident for ident, line in ask.findings() if wrong in line]
+    if fixed:
+        yield tool("read_file", path="tools/count/main.go")
+        yield problem("static-count-format", "error", "medium", "오류 글에 숫자 형식을 쓴다", locations=[wrong])
+        yield record("judgements", id="format-mismatch", finding_ids=fixed, verdict="fix", reason="모의: 글이 깨져 나온다", problem_id="static-count-format")
+    for ident, _ in ask.findings():
+        if ident not in fixed:
             yield record("judgements", id="skip-" + ident.lower(), finding_ids=[ident], verdict="skip", reason="모의: 동작이 달라지지 않는다")
     if fixed:
         yield finish()
@@ -266,7 +264,10 @@ def conformance(ask):
             yield record("checks", promise_id=ident, result="not_tried", note="모의: 앱을 다시 시작해 봐야 안다")
         else:
             yield record("checks", promise_id=ident, result="met", locations=[place("notes.py", "/api/notes")], note="모의: 목록을 돌려준다")
-    yield finish()
+    if "keep-notes" in ask.ids():
+        yield finish("partial", "모의: 다시 시작해 보지 않았다")
+    else:
+        yield finish()
 
 
 def app(ask):
@@ -291,15 +292,16 @@ def app(ask):
     yield record("checks", id="script-title", checklist_id="title-into-page", result="not_tried", note="모의: 코드 검토에서 보았다")
     yield record("checks", id="count-run", checklist_id="count-command", result="not_tried", note="모의: 빌드하지 않았다")
     yield tool("stop", id=number(started))
-    yield finish()
+    yield finish("partial", "모의: 세는 명령을 써 보지 않았다")
 
 
 def load(ask):
     started = yield tool("app_start", command="python3 notes.py", ready_url=BASE + "/api/notes")
-    measured = yield tool("load", url=BASE + "/api/notes", concurrency=2, requests=40)
-    numbers = json.loads(measured[measured.index("{"):measured.rindex("}") + 1])
-    yield record("measurements", command_id=number(measured), checklist_id="list-notes", target="모의: GET /api/notes", concurrency=2,
-                 requests=numbers["requests"], failures=numbers["failures"], p50_ms=numbers["p50_ms"], p95_ms=numbers["p95_ms"])
+    for together in (2, 8):
+        measured = yield tool("load", url=BASE + "/api/notes", concurrency=together, requests=40)
+        numbers = json.loads(measured[measured.index("{"):measured.rindex("}") + 1])
+        yield record("measurements", command_id=number(measured), checklist_id="list-notes", target="모의: GET /api/notes", concurrency=together,
+                     requests=numbers["requests"], failures=numbers["failures"], p50_ms=numbers["p50_ms"], p95_ms=numbers["p95_ms"])
     yield tool("run", command=f"curl -s -X POST -d '{{\"title\": \"남을 메모\"}}' {BASE}/api/notes", purpose="메모 하나를 남긴다")
     yield tool("stop", id=number(started))
     again = yield tool("app_start", command="python3 notes.py", ready_url=BASE + "/api/notes")
@@ -324,7 +326,7 @@ def recheck(ask):
         entry = {"problem_id": ident, "verdict": verdict, "reason": "모의: 정해 둔 답"}
         if verdict == "reproduced" and ask.can("run"):
             shown = yield tool("run", command="python3 -c 'import notes; notes.add(\"\"); print(notes.NOTES)'", purpose="다시 해 본다")
-            entry.update(evidence=[number(shown)], user_harm="모의: 잘못된 메모가 남는다")
+            entry.update(evidence=[number(shown)], broken_promise="", user_harm="모의: 잘못된 메모가 남는다")
         elif verdict == "reproduced":
             entry.update(verdict="unconfirmed", reason="모의: 명령을 돌릴 수 없어 다시 해 보지 못했다")
         elif verdict == "confirmed_by_code":

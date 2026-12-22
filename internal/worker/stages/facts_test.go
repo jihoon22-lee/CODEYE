@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
@@ -128,8 +129,18 @@ func TestToolResultsOfAStage(t *testing.T) {
 	if !strings.HasPrefix(went["pyright"], "missing ") || !strings.HasPrefix(went["mypy"], "ran ") || !strings.Contains(went["mypy"], "작업 2개 가운데 1개만") || !strings.Contains(went["bandit"], "파일 1개") || went["lizard"] == "" {
 		t.Errorf("%v", went)
 	}
+	// What the platform records by itself is not asked of the conversation:
+	// with every result judged the stage can end.
 	p := testGuide(t)
-	b := p.NewBook(p.Stage("static_analysis"), nil, w.world())
+	st := p.Stage("static_analysis")
+	judged := map[string][]guide.Entry{"judgements": {{"id": "all", "finding_ids": []any{"F1", "F2", "F3"}, "verdict": "skip"}}}
+	if gaps := p.Missing(st, &guide.Result{}, s.known(judged), nil, s.Order); len(gaps) != 0 {
+		t.Errorf("left open: %v", gaps)
+	}
+	if own := s.known(map[string][]guide.Entry{"tools": {{"name": "own", "result": "failed"}}}); len(own["tools"]) != 1 {
+		t.Errorf("the conversation's own list stands: %v", own)
+	}
+	b := p.NewBook(st, nil, w.world())
 	for _, e := range s.Entries["tools"] {
 		if err := b.Put("tools", e); err != nil {
 			t.Error(err)

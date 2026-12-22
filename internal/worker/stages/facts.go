@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -54,6 +55,18 @@ type facts struct {
 	Order    []string
 	// Entries are records that need no model: which tools ran.
 	Entries map[string][]guide.Entry
+}
+
+// known are a stage's lists with what the platform records by itself in the
+// ones left empty.
+func (f facts) known(lists map[string][]guide.Entry) map[string][]guide.Entry {
+	out := maps.Clone(lists)
+	for name, l := range f.Entries {
+		if len(out[name]) == 0 {
+			out[name] = l
+		}
+	}
+	return out
 }
 
 func (f *facts) add(title string, lines ...string) {
