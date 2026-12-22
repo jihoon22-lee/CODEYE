@@ -38,8 +38,9 @@ const (
 	LimNotRestored = "workspace_restore_failed"
 )
 
-// failuresInARow ends the conversations of an attempt: the provider did not
-// answer that many of them one after another, each after its wait.
+// failuresInARow ends the conversations of an attempt whose model answered
+// before: the provider did not answer that many of them one after another,
+// each after its wait.
 const failuresInARow = 3
 
 // attempt is what the stages of one attempt share. The stages run one after
@@ -77,8 +78,14 @@ type attempt struct {
 	asked int
 
 	// halted is the code that ends every later conversation of the attempt.
-	halted   string
+	halted string
+	// failures counts the conversations in a row the provider did not
+	// answer, and answered is whether it answered any of the attempt. One
+	// that went away in the middle is waited for, since the work before it
+	// is worth the time; one that never answered is waited for once, and
+	// every later conversation only asks.
 	failures int
+	answered bool
 	// tell tells which of its conversations the running stage holds (nil:
 	// nobody reads it).
 	tell func(number, total int)
@@ -460,7 +467,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		t := talk{number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
-			limit: a.limits.Conversation, deadline: deadline, hold: a.limits.Hold, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
+			limit: a.limits.Conversation, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
 			gaps: func() []guide.Gap {
 				return append(a.guide.Missing(st, before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
 			},
@@ -491,6 +498,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if r.broken != nil {
 			broken = r.record.Ended
 		}
+		if r.answered && !a.answered {
+			a.answered, a.failures = true, 0
+		}
 		switch {
 		case r.uncertain:
 			uncertain = true
@@ -510,7 +520,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			a.halted = r.stop
 		case r.failed != "":
 			failed = r.failed
-			if a.failures++; a.failures >= failuresInARow {
+			if a.failures++; a.answered && a.failures >= failuresInARow {
 				a.halted = r.failed
 			}
 		default:

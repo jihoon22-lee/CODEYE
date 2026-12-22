@@ -24,7 +24,7 @@ fresh home, configuration and state:
      `go_proxy`, `pip_index_url`, `npm_registry`, `git_hosts` and a key file
      whose base_url is the internal endpoint, the missing module, a Python
      wheel and an npm package are fetched from the mirror, a Git project is
-     acquired from it and the model review goes through the internal endpoint;
+     acquired from it and the stages' conversations go through the internal endpoint;
   4. each tool against the mirror with and without the CA bundle (go, git, npm,
      pnpm, yarn, pip, uv, OpenCode): with it the request succeeds, without it
      TLS verification fails;
@@ -590,10 +590,13 @@ def inner(args) -> int:
         d = deps(report, "deps.go")
         assert d and d["task_status"] == "succeeded", d
         ai = report["coverage"]["ai_review"]
-        assert ai["status"] == "performed", ai
+        # The double's script fits another project, so its records are partly refused; the
+        # conversations are what goes through the internal endpoint.
+        held = [x["id"] for x in report["analysis"]["stages"] if x.get("models")]
+        assert ai["status"] in ("performed", "partial") and held, (ai, report["analysis"]["stages"])
         go_requests = [r for r in mirror.requests if "/go/" in r]
         step("mirror + CA: Go", run=view["status"], deps_go=f"{d['task_status']}/{d['state']}", mirror_requests=len(go_requests),
-             ai_review=ai["status"])
+             ai_review=ai["status"], stages=len(held))
 
         results = {}
         for name, key in (("pyproj", "deps.python"), ("jsproj", "deps.javascript")):

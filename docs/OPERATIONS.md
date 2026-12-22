@@ -1047,7 +1047,7 @@ v0.2.11에서 v0.3.0으로 올릴 때 확인할 것이다.
   - 모델 연결: `codeye model probe`로 확인한다. 도구를 쓰는 대화에는 OpenCode 2.x가 필요하다.
   - 관리자가 아닌 사용자의 저장소 코드 실행: 기본은 꺼짐이다. 그 사용자의 분석에서도 빌드, 테스트, 앱 실행, 부하 테스트를 하려면 **관리 > 서비스**에서 켠다. [결정 A237](DECISIONS.md#분석-단계)
 - **예약은 그대로 돈다.** 주기, 범위, 다음 시각은 같고 분석 방식만 열세 단계가 된다. 걸리는 시간이 길어지므로 여러 예약의 시각을 띄워 놓는다.
-- **기다리던 분석은 취소된다.** 올리기 전에 요청해 아직 시작하지 않은 분석은 사유 `profile_replaced`로 끝나고, 화면이 "분석 방식이 바뀌어 다시 시작해야 합니다"라고 말한다. **다시 시도**를 누르면 같은 범위를 새로 분석한다. 돌고 있던 분석은 서비스를 멈출 때 끝나기를 기다린다. [결정 A236](DECISIONS.md#분석-단계)
+- **기다리던 분석은 취소된다.** 올리기 전에 요청해 아직 시작하지 않은 분석은 사유 `profile_replaced`로 끝나고, 화면이 "분석 방식이 바뀌어 다시 시작해야 합니다"라고 말한다. **다시 시도**를 누르면 같은 범위를 새로 분석한다. 돌고 있던 분석은 서비스를 멈출 때 끝나기를 기다리고, `stop.drain_timeout_seconds`를 넘기면 실패로 끝난다. 이것도 **다시 시도**가 새 분석을 만든다. [결정 A236](DECISIONS.md#분석-단계)
 - **API를 부르는 스크립트를 고친다.** 요청에서 `profile`을 빼거나 `stages`를 보낸다. `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. [실행 요청](API.md#실행-요청과-취소)
 - **이전 보고서는 그대로 열린다.** 새 방식의 첫 분석에는 비교할 이전 분석이 없다. 이전 방식의 실행을 비교 기준으로 고르면 도구 결과만 견준다.
 - **`agent.model`의 `review_*` 값은 지우지 않아도 된다.** 열세 단계는 쓰지 않는다. [모델 검토 설정](GUIDE.md#모델-검토-설정)
@@ -1566,7 +1566,7 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 | 상황 | 보이는 것 | 할 일 | 확인 | 훈련 |
 |---|---|---|---|---|
-| 모델 endpoint 실패 | `codeye model probe`가 `FAILED at request: …`. run은 `partial`이고 AI 코드 검토가 `not_performed`다. [표 아래](#모델-endpoint-실패) | 공급자 상태·키 파일·`base_url`을 고친다. 재시작은 필요 없다(키 파일은 호출마다 읽는다). 고친 뒤 다시 시도 | `model probe`가 `OK`, 다음 run의 AI 코드 검토가 `performed` | D1: HTTP 500을 OpenCode가 호출 제한시간까지 재시도해 사유는 `model_timeout`, 제한시간 60초에서 run 136초 |
+| 모델 endpoint 실패 | `codeye model probe`가 `FAILED at request: …`. run은 `partial`이고 모델이 하는 단계에 "모델이 답하지 않았다"가 남는다. [표 아래](#모델-endpoint-실패) | 공급자 상태·키 파일·`base_url`을 고친다. 재시작은 필요 없다(키 파일은 호출마다 읽는다). 고친 뒤 다시 시도 | `model probe`가 `OK`, 다음 run의 단계에 그 이유가 없다 | D1: HTTP 500에서 run 704초, 열세 단계가 모두 못 함이고 정적 분석의 발견은 남음 |
 | 노드 offline(사망) | `codeye node list`의 `last_heartbeat_at`이 20초보다 오래됨. 실행 중이던 run은 lease 만료 뒤 `recovery_required`. [표 아래](#노드-offline사망) | 노드가 돌아오면 기다린다. 돌아오지 않으면 프로세스가 없는지 확인한 뒤 `codeye run recover --id RUN_ID --confirm-cleanup` | 출력의 `retry`가 `same_run`·`new_run`이고 그 run이 끝난다. 감사 `run.recovery_confirmed` | D2·TC-251: SIGKILL 뒤 `recovery_required` 34~35초, 확인 뒤 다른 노드에서 끝남 |
 | 노드와 controller 사이 연결 끊김 | 노드 stale, 노드 로그 `heartbeat_failed`·`lease_lost`. run은 `recovery_required` | 연결을 복구한다. 노드가 돌아오면 정리 보고로 run이 `failed`가 된다. 같은 run은 그 사이 다른 노드에서 실행되지 않는다 | 노드 로그 `cleanup_reported accepted=true`, run `failed`, `POST /runs/{id}/retry`로 다시 실행 | TC-252: 차단 → `lease_lost` 19초, 복구 → `failed` 1초 미만 |
 | DB unavailable | `GET /api/v1/ready`가 503 `database_unavailable`, 화면·API가 503. 노드 로그 `heartbeat_failed reply_code=unavailable` | PostgreSQL을 되살린다. controller·에이전트는 재시작하지 않아도 다시 연결한다. lease 여유(20초)보다 오래 끊겼으면 진행 중 작업은 에이전트가 멈췄고 DB가 돌아온 뒤 `failed`가 된다 | `/ready` 200, `codeye doctor`의 database `available`, 정합성 질의(아래) 0건, 새 run이 끝남 | D3: 8초 중단은 작업이 그대로 끝남. 40초 중단은 `lease_lost` 20초, DB 복귀 뒤 4.7초에 `failed` |
@@ -1598,9 +1598,8 @@ SELECT count(*) FROM runs r WHERE r.status='running'
 
 - `codeye model probe`는 공급자가 답했으면 `(the model provider answered HTTP 530, provider.internal)`처럼 상태와 오류 종류를 붙인다.
 - run은 정적 분석을 마치고 `partial`이 된다.
-- 보고서의 AI 코드 검토는 `not_performed`와 사유다. 사유는 `model_unavailable`·`model_timeout`·`model_auth_failed` 등이고 Markdown에는 문장으로 나온다.
-- AI 검토 절이 공급자의 응답과 끝난·보내지 않은 호출 수를 말한다.
-- OpenCode 2.x는 계속 실패하는 공급자의 호출을 몇 초~2분 안에 끝낸다. 같은 실행의 뒤 호출은 보내지 않는다([A136](DECISIONS.md)).
+- 모델이 하는 단계는 못 함이나 일부로 끝나고 이유와 푸는 방법을 적는다. 응답이 없으면 "모델이 답하지 않았다", 인증을 거부하면 "모델 공급자가 인증 정보를 거부했다"다.
+- 처음부터 답하지 않는 공급자는 첫 대화만 10분까지 기다리고 run이 12분쯤에 끝난다. 분석하다가 내려간 공급자는 대화마다 10분까지 기다리고, 세 대화가 이어서 실패하면 남은 단계를 묻지 않고 끝낸다. [분석 단계 실행](EXECUTION.md#분석-단계-실행)
 
 ### 노드 offline(사망)
 
