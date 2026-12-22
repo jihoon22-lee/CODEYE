@@ -97,6 +97,13 @@ describe('the first page of a staged report', () => {
     expect(document.getElementById('analysis-stage-static_analysis')!.getAttribute('aria-expanded')).toBe('true');
   });
 
+  // TC-1081
+  it('opens the guide where a report of the stages is explained', () => {
+    show(example);
+    const links = screen.getAllByRole('link', { name: ko.help.label });
+    expect(links.map(link => link.getAttribute('href'))).toEqual(links.map(() => ko.help.report));
+  });
+
   // TC-1796
   it('has no box of unread tool results when the tools found nothing', () => {
     const d = reportOfTools(example, { everyStage: true });

@@ -3750,7 +3750,7 @@ A200~A207은 [분석 단계로 다시 세우기](ROADMAP.md#분석-단계로-다
       - 이름이 필요한 접힘은 `aria-labelledby`로 `summary`를 가리킨다.
       - 마우스를 올려야 보이는 `title`도 접힘으로 친다. 그때도 핵심 낱말(예: 진행률의 "추정")은 화면에 남긴다.
     - 사용 안내 링크: 화면이 무엇인지, 어떻게 읽는지, 용어와 배지의 뜻처럼 쓸 때마다 다시 읽지 않는 문단이다. 화면에서 뺀 문단의 내용은 링크가 닿는 [GUIDE.md](GUIDE.md)의 절에 있어야 한다.
-      - 주소는 `web/src/locales/ko.ts`의 `help`에 화면마다 `GUIDE.md#절` 하나로 둔다: `help.projects`·`help.run`·`help.report`.
+      - 주소는 `web/src/locales/ko.ts`의 `help`에 화면마다 `GUIDE.md#절` 하나로 둔다: `help.projects`·`help.run`·`help.report`. 이전 방식의 보고서 화면은 `help.earlierReport`다.
       - `web/src/helpLinks.test.ts`가 그 절이 있는지와 뺀 문단의 핵심 낱말이 그 절에 있는지 확인한다. 새 화면은 여기에 키와 시험 줄을 더한다.
       - 링크는 화면마다 하나만 보인다. 자리는 머리말 오른쪽(`.page-head` 안의 `.help-link`), 실행 화면의 갱신 방식 줄, 보고서 목차의 브랜드 줄(`.report-help`)이다. 목차가 탭 줄이 되는 좁은 보고서는 제목 부분의 `.report-help-narrow`다.
       - 나머지 화면의 키: 도구와 진단 파일 보기는 `help.tools`·`help.doctor`, 프로젝트 탭은 `help.runs`·`help.trend`·`help.members`·`help.audit`·`help.manage`, 관리 탭은 `help.adminUsers`·`help.adminService`·`help.adminRuntimes`·`help.adminOpenCode`·`help.adminProviders`·`help.adminAudit`, 계정의 Git 접근 토큰은 `help.account`다. `helpLinks.test.ts`는 `help`의 모든 키를 확인한다.

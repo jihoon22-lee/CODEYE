@@ -28,6 +28,7 @@ export const ko = {
     projects: `${GUIDE_URL}#프로젝트와-source-root`,
     run: `${GUIDE_URL}#실행-화면-읽는-법`,
     report: `${GUIDE_URL}#보고서-읽기`,
+    earlierReport: `${GUIDE_URL}#이전-방식의-보고서`,
     tools: `${GUIDE_URL}#사용할-수-있는-도구-확인`,
     doctor: `${GUIDE_URL}#환경-진단-파일-보기`,
     runs: `${GUIDE_URL}#지난-실행-찾기`,
