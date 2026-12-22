@@ -255,6 +255,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1777 | `exclude`가 모듈 하나, 언어 하나를 통째로 빼는 저장소. 제외된 소스가 없는 모듈을 적은 기록, 표지가 없는 작업 | 보고서, 화면, Markdown·HTML이 모듈의 언어와 경로를 적는다. 맞지 않는 기록은 결과 manifest를 거절한다. 표지가 없으면 계획은 같고 기록에 적지 않는다 | REQ-007,060; [A219](DECISIONS.md), [A220](DECISIONS.md) |
 | TC-1810 | 맡은 약속과 점검 항목에 모두 결과를 적고 `partial`로 끝낸 대화. 하나를 `not_tried`로 적은 대화, `not_done`으로 끝낸 대화 | 앞은 `done`이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이고 대화의 이유가 보인다 | REQ-056; [A240](DECISIONS.md#분석-단계) |
 | TC-1811 | 첫 답이 화면 하나의 답보다 오래 걸리는 브라우저 | 뜰 때까지 기다리고, 뜬 뒤에는 화면마다 정한 시간만 기다린다 | REQ-055; [A206](DECISIONS.md) |
+| TC-1812 | 다시 확인할 문제가 남았는데 분석 시간이 종합 몫만 남은 때 | 재확인 대화를 열지 않고 문제는 `unconfirmed`로, 단계의 이유에 시간이 남는다. 종합은 대화를 갖는다 | REQ-056; [A214](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -373,6 +374,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestExcludedModulesAreNotPlanned`, `TestWorkerTellsTheExcludedModules`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestReportFromRecordsUnderRepositorySettings`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
 | `TestJudgedStageIsDoneByItsRecords` | TC-1810 | 없음 |
 | `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
+| `TestRecheckLeavesTimeForTheSummary` | TC-1812 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계별 분석 화면의 시험
