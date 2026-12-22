@@ -1,0 +1,293 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import example from '../../../examples/report-stages.json';
+import earlier from '../../../examples/report.json';
+import { createApi } from '../api';
+import { analysisKo as t } from '../locales/analysis-ko';
+import { reportKo } from '../locales/report-ko';
+import { parseAnalysisReport } from '../analysisReport';
+import { ReportDocument, ReportPanel } from '../ReportPanel';
+import { apiError, inView, json, mockFetch, type Handler } from '../test-utils';
+import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+afterEach(cleanup);
+
+// The report as the run screen shows it, with the API answering from the given reports.
+function open(d: any, { baseline = null, files, finding = null, comparison = false }: { baseline?: any; files?: Handler; finding?: string | null; comparison?: boolean } = {}) {
+  const m = mockFetch(call => {
+    const url = call.url.split('?')[0]!;
+    if (url.includes('/analysis-files/')) return files ? files(call) : new Response(SAVED_OUTPUT, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (url.endsWith('/comparison')) return json(200, stagedComparison(d, baseline && { run_id: baseline.run_id, report_created_at: baseline.created_at }));
+    if (url.endsWith(`/runs/${d.run_id}/report`)) return json(200, d);
+    if (baseline && url.endsWith(`/runs/${baseline.run_id}/report`)) return json(200, baseline);
+    return apiError(404, 'NOT_FOUND');
+  });
+  render(<ReportPanel api={createApi({ fetch: m.fetch })} runID={d.run_id} finding={finding} comparison={comparison} />);
+  return m;
+}
+const show = (d: any) => render(<ReportDocument report={parseAnalysisReport(d, d.run_id)} />);
+const card = (item: string) => document.querySelector<HTMLElement>(`.an-card[data-item="${item}"]`)!;
+const stageRow = (stage: string) => document.querySelector<HTMLElement>(`.an-stage-index [data-stage="${stage}"]`)!;
+const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+const unfold = (summary: Element) => { const d = summary.closest('details')!; d.open = true; fireEvent(d, new Event('toggle')); return d; };
+const ITEMS = ['error', 'vulnerability', 'implementation', 'doc_gap', 'improvement', 'not_done'];
+
+describe('the first page of a staged report', () => {
+  it('shows the paragraph, the six items with their counts, the problems to look at first and the thirteen stages', () => {
+    show(stagedReport(example));
+    const a = example.analysis;
+    expect(screen.getByText(a.overview)).toBeTruthy();
+    expect([...document.querySelectorAll<HTMLElement>('.an-card')].map(c => c.dataset.item)).toEqual(ITEMS);
+    expect(within(card('error')).getByText('5건')).toBeTruthy();
+    expect(within(card('vulnerability')).getByText('1건')).toBeTruthy();
+    expect(within(card('not_done')).getByText('4건')).toBeTruthy();
+    expect(card('implementation').textContent).toContain('됨 2');
+    expect([...document.querySelectorAll<HTMLElement>('[data-open-finding]')].map(b => b.dataset.openFinding)).toEqual(a.priorities.map(p => p.finding_id));
+    expect([...document.querySelectorAll<HTMLElement>('.an-stage-index > li')].map(l => l.dataset.stage)).toEqual(a.stages.map(s => s.id));
+    // A stage that was not done says why and what would let it be done, without a click.
+    const structure = a.stages.find(s => s.id === 'structure')!;
+    expect(stageRow('structure').textContent).toContain(t.stageStatus.not_done);
+    expect(within(stageRow('structure')).getByText(structure.reason!)).toBeTruthy();
+    expect(within(stageRow('structure')).getByText(structure.unblock!)).toBeTruthy();
+  });
+
+  it('says what was looked at for every item nothing was found for', () => {
+    show(reportWithoutProblems(example));
+    for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement']) {
+      expect(within(card(item)).getByText(t.first.none)).toBeTruthy();
+      expect(within(card(item)).getByText(t.first.looked)).toBeTruthy();
+      expect(card(item).querySelectorAll('[data-looked]').length).toBeGreaterThan(0);
+    }
+    expect(within(card('error')).getByText(`${t.stages.code_review}: 점검 항목 7개 중 7개`)).toBeTruthy();
+    expect(within(card('not_done')).getByText(t.first.nothing)).toBeTruthy();
+    expect(screen.getByText(t.first.noPriorities)).toBeTruthy();
+  });
+
+  it('says an item was not looked at instead of a zero when no stage of it ran', () => {
+    show(reportOfTools(example));
+    for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement', 'implementation']) {
+      expect(within(card(item)).getByText(t.first.notLooked)).toBeTruthy();
+      expect(within(card(item)).queryByText(t.first.none)).toBeNull();
+    }
+    expect(document.querySelectorAll('.an-stage-index > [data-stage-status="not_done"]')).toHaveLength(10);
+    expect(within(stageRow('documents')).getByText('모델이 설정되어 있지 않다')).toBeTruthy();
+    expect(within(stageRow('documents')).getByText('관리자가 설정에서 모델을 연결한 다음 다시 분석한다')).toBeTruthy();
+    // The results of the tools are counted apart, with the way to them.
+    const tools = document.querySelector<HTMLElement>('.an-tool-results')!;
+    expect(within(tools).getByText(t.toolResults.title)).toBeTruthy();
+    fireEvent.click(within(tools).getByRole('button', { name: t.first.openStage(t.stages.static_analysis!) }));
+    expect(screen.getByRole('tab', { selected: true }).textContent).toContain(t.tabs.stages);
+    expect(document.getElementById('analysis-stage-static_analysis')!.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('gives the reason of the summary stage when there is no paragraph', () => {
+    show(reportOfTools(example, { everyStage: true }));
+    const lead = document.querySelector<HTMLElement>('.an-overview')!;
+    expect(within(lead).getByText(t.first.noOverview)).toBeTruthy();
+    expect(within(lead).getByText('모델이 설정되어 있지 않다')).toBeTruthy();
+    expect(document.querySelectorAll('.an-stage-index > [data-stage-status="not_done"]')).toHaveLength(13);
+  });
+
+  it('keeps the earlier screen for a report without an analysis', () => {
+    const d = structuredClone(earlier) as any;
+    d.demo = false;
+    show(d);
+    expect(document.querySelector('.staged-report')).toBeNull();
+    expect(document.querySelector('.an-card')).toBeNull();
+    expect(document.querySelector('[aria-controls="report-section-gaps"]')).not.toBeNull();
+  });
+});
+
+describe('the pages of the items', () => {
+  it('lists the problems in the report\'s order, the unsettled ones apart and the wrong ones folded', () => {
+    show(stagedReport(example));
+    tab('에러');
+    const ids = [...panel().querySelectorAll<HTMLElement>('[data-finding-id]')].map(x => x.dataset.findingId);
+    expect(ids).toEqual(example.analysis.results.error.finding_ids);
+    const unsettled = panel().querySelector<HTMLElement>('[data-problems="unconfirmed"]')!;
+    expect(within(unsettled).getAllByText(t.verdict.unconfirmed!).length).toBeGreaterThan(0);
+    expect(unsettled.querySelectorAll('[data-finding-id]')).toHaveLength(1);
+    expect(panel().querySelector('[data-problems="confirmed"] [data-verdict]')!.textContent).toContain(t.verdict.reproduced);
+    tab('취약점');
+    const wrong = panel().querySelector<HTMLDetailsElement>('[data-problems="wrong"]')!;
+    expect(wrong.open).toBe(false);
+    expect(within(wrong).getByText(t.problem.wrong(1))).toBeTruthy();
+    // An improvement is not rechecked: it carries no verdict.
+    tab('보강할 부분');
+    expect(panel().querySelector('[data-verdict]')).toBeNull();
+  });
+
+  it('says of one problem when it happens, what it does, why it is worth fixing, how to fix it and what shows it', async () => {
+    open(stagedReport(example));
+    await screen.findByRole('article', { name: reportKo.title });
+    const id = 'problem_review-create-loan-double-lend';
+    const f = (example.findings as any[]).find(x => x.id === id);
+    tab('에러');
+    const body = unfold(panel().querySelector(`[data-finding-id="${id}"] > summary`)!);
+    for (const name of [t.problem.when, t.problem.what, t.problem.worth, t.problem.fix]) expect(within(body).getByText(name)).toBeTruthy();
+    expect(within(body).getByText(f.impact)).toBeTruthy();
+    expect(within(body).getByText(f.recommendation.summary)).toBeTruthy();
+    const command = f.problem.commands[0];
+    const ref = within(body).getAllByRole('button', { name: t.command.open(command) })[0]!;
+    fireEvent.click(ref);
+    expect(ref.getAttribute('aria-expanded')).toBe('true');
+    expect(within(body).getByRole('region', { name: t.command.open(command) })).toBeTruthy();
+  });
+
+  it('shows a promise beside the code that breaks it and leads to a problem kept under another item', () => {
+    show(stagedReport(example));
+    tab('문서와 구현 차이');
+    const limit = example.analysis.promises.find(p => p.id === 'loan-limit')!;
+    expect(panel().textContent).toContain(limit.text);
+    const link = panel().querySelector<HTMLElement>('[data-open-finding="problem_test-create-loan-limit"]')
+      ?? within(panel()).getAllByRole('button').find(b => b.textContent!.includes((example.findings as any[]).find(f => f.id === 'problem_test-create-loan-limit').title))!;
+    fireEvent.click(link);
+    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('에러');
+    expect(panel().querySelector<HTMLDetailsElement>('[data-finding-id="problem_test-create-loan-limit"]')!.open).toBe(true);
+  });
+
+  it('gives every checklist item one row with the review, the test and the try, and narrows the list', () => {
+    show(stagedReport(example));
+    tab('구현 수준');
+    const rows = () => [...panel().querySelectorAll<HTMLElement>('details[data-checklist]')].map(r => r.dataset.checklist);
+    expect(rows()).toEqual(example.analysis.checklist.map(c => c.id));
+    const lend = panel().querySelector<HTMLElement>('[data-checklist="create-loan"] > summary')!;
+    expect(lend.textContent).toContain(t.implementation.level.broken);
+    expect(lend.textContent).toContain(t.implementation.testResult.fail);
+    fireEvent.click(within(panel()).getByRole('button', { name: t.implementation.broken }));
+    expect(rows()).toEqual(example.analysis.checklist.filter(c => c.level === 'broken').map(c => c.id));
+    fireEvent.click(within(panel()).getByRole('button', { name: t.implementation.noTest }));
+    expect(rows()).toEqual(['import-books']);
+    const body = unfold(panel().querySelector('[data-checklist="import-books"] > summary')!);
+    expect(within(body).getByText(t.implementation.howToCheck)).toBeTruthy();
+    expect(within(body).getByText(example.analysis.checklist.find(c => c.id === 'import-books')!.how_to_check)).toBeTruthy();
+  });
+
+  it('lists what was not done with the reason and what would let it be done', () => {
+    show(stagedReport(example));
+    tab('못 한 것과 이유');
+    for (const part of example.analysis.results.not_done.parts) {
+      const row = [...panel().querySelectorAll<HTMLElement>('.an-part')].find(x => x.textContent!.includes(part.reason!))!;
+      expect(row).toBeTruthy();
+      if (part.unblock) expect(row.textContent).toContain(part.unblock);
+    }
+  });
+});
+
+describe('the record of a stage', () => {
+  it('opens to what the stage left and to its commands with their saved output', async () => {
+    const m = open(stagedReport(example));
+    await screen.findByRole('article', { name: reportKo.title });
+    fireEvent.click(within(stageRow('build')).getByRole('button'));
+    const row = document.getElementById('analysis-stage-build')!;
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    const record = document.getElementById(row.getAttribute('aria-controls')!)!;
+    expect(within(record).getByText(t.stage.recipes)).toBeTruthy();
+    const commands = example.analysis.commands.filter(c => c.stage === 'build');
+    const fold = unfold(record.querySelector('[data-stage-commands="build"] > summary')!);
+    expect(fold.querySelectorAll('.an-command-list > li')).toHaveLength(commands.length);
+    const saved = commands.find(c => (c as any).output?.artifact_id)! as any;
+    unfold([...fold.querySelectorAll('.an-command-list summary')].find(s => s.querySelector('b')!.textContent === saved.id)!);
+    // A long output shows its first and last lines; the rest is one click away.
+    const all = await within(fold).findByRole('button', { name: t.command.whole });
+    expect(m.calls.some(c => c.url === `/api/v1/runs/run-staged/analysis-files/${saved.output.artifact_id}`)).toBe(true);
+    const lines = SAVED_OUTPUT.trimEnd().split('\n');
+    expect(fold.textContent).toContain(lines[0]);
+    expect(fold.textContent).toContain(lines.at(-1));
+    expect(fold.textContent).not.toContain(lines[40]);
+    fireEvent.click(all);
+    expect(fold.textContent).toContain(lines[40]);
+  });
+
+  it('says why an output was not saved, and offers to read again one the server did not give', async () => {
+    const d = stagedReport(example);
+    const [first, second] = d.analysis.commands.filter((c: any) => c.stage === 'build' && c.output?.artifact_id);
+    first.output = { bytes: 10, not_saved: '저장 상한을 넘었다' };
+    open(d, { files: () => apiError(500, 'INTERNAL') });
+    await screen.findByRole('article', { name: reportKo.title });
+    fireEvent.click(within(stageRow('build')).getByRole('button'));
+    const fold = unfold(document.querySelector('[data-stage-commands="build"] > summary')!);
+    const rowOf = (id: string) => [...fold.querySelectorAll('.an-command-list summary')].find(s => s.querySelector('b')!.textContent === id)!;
+    unfold(rowOf(first.id));
+    expect(within(fold).getByText(t.command.notSaved('저장 상한을 넘었다'))).toBeTruthy();
+    unfold(rowOf(second.id));
+    expect((await within(fold).findByRole('alert')).textContent).toContain(t.command.failed);
+    expect(within(fold).getByRole('button', { name: t.command.retry })).toBeTruthy();
+  });
+
+  it('shows the screens a stage saved, by their saved file', () => {
+    show(stagedReport(example));
+    fireEvent.click(within(stageRow('app')).getByRole('button'));
+    const images = [...document.querySelectorAll<HTMLImageElement>('#analysis-stage-app-record .an-screens img')];
+    const saved = example.analysis.commands.filter(c => c.stage === 'app' && (c as any).screen);
+    expect(images.map(i => i.getAttribute('src'))).toEqual(saved.map(c => `/api/v1/runs/run-staged/analysis-files/${(c as any).screen.artifact_id}`));
+    expect(images.every(i => i.alt !== '')).toBe(true);
+  });
+});
+
+describe('the comparison with an earlier analysis', () => {
+  it('puts the stage states of both analyses side by side', async () => {
+    const baseline = reportOfTools(example, { runID: 'run-tools' });
+    open(stagedReport(example), { baseline, comparison: true });
+    const table = within(await screen.findByRole('region', { name: t.comparison.stages })).getByRole('table');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(13);
+    const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map(c => c.textContent);
+    expect(cells(rows[1]!)[0]).toContain(t.stageStatus.not_done);
+    expect(cells(rows[1]!)[1]).toContain(t.stageStatus.done);
+    expect(cells(rows[1]!)[1]).toContain(t.comparison.changed);
+    const changed = example.analysis.stages.filter((x, i) => x.status !== baseline.analysis.stages[i].status).map(x => t.stages[x.id]);
+    expect(rows.filter(r => r.dataset.changed).map(r => within(r).getByRole('rowheader').textContent)).toEqual(changed);
+  });
+
+  it('says that only the tools\' results were compared with an analysis of the earlier form', async () => {
+    const baseline = { ...structuredClone(earlier), demo: false, run_id: 'run-before' } as any;
+    open(stagedReport(example), { baseline, comparison: true });
+    expect(await screen.findByText(t.comparison.oldForm)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: t.comparison.stages })).toBeNull();
+  });
+
+  it('says there is nothing to compare with for the first analysis', async () => {
+    open(stagedReport(example), { comparison: true });
+    expect(await screen.findByText(t.comparison.none)).toBeTruthy();
+  });
+
+  it('reads a compared problem that has no place in the code', async () => {
+    const d = stagedReport(example);
+    const f = d.findings.find((x: any) => x.problem && x.fingerprint);
+    f.locations = [];
+    open(d, { baseline: reportOfTools(example), comparison: true });
+    await screen.findByRole('region', { name: t.comparison.stages });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('moving about the staged report', () => {
+  it('moves between the pages with the arrow keys and keeps one tab stop', () => {
+    show(stagedReport(example));
+    const list = screen.getByRole('tablist', { name: t.tabs.label });
+    const tabs = within(list).getAllByRole('tab');
+    expect(tabs.map(x => x.querySelector('span:not([class])')!.textContent)).toEqual([t.tabs.overview, ...ITEMS.map(i => t.items[i]), t.tabs.stages]);
+    tabs[0]!.focus();
+    fireEvent.keyDown(tabs[0]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
+    expect(tabs.filter(x => x.tabIndex === 0)).toEqual([tabs[1]]);
+    fireEvent.keyDown(tabs[1]!, { key: 'End' });
+    expect(document.activeElement).toBe(tabs.at(-1));
+  });
+
+  it('opens the problem an address names on the page of its item', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const id = example.analysis.results.vulnerability.finding_ids[0]!;
+    open(stagedReport(example), { finding: id });
+    await waitFor(() => expect(screen.getByRole('tab', { selected: true }).textContent).toContain('취약점'));
+    const row = panel().querySelector<HTMLDetailsElement>(`[data-finding-id="${id}"]`)!;
+    expect(row.open).toBe(true);
+    expect(inView(row.querySelector('.finding-body')!)).toBe(true);
+  });
+});
