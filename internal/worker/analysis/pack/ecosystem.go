@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -87,6 +88,47 @@ func InScope(m source.Manifest, scope domain.Scope) []string {
 	var out []string
 	for eco := range SourceFiles(m, scope) {
 		out = append(out, eco)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// ExcludedModules are the directories of modules whose every source file of
+// the ecosystem ("any": of every language) in scope matches an exclude
+// pattern of the repository settings, sorted. A file belongs to the deepest
+// directory that holds it; a module without source files is never excluded.
+func ExcludedModules(m source.Manifest, scope domain.Scope, settings *reposettings.Applied, ecosystem string, modules []string) []string {
+	if settings == nil || len(settings.Patterns()) == 0 || len(modules) == 0 {
+		return nil
+	}
+	left := map[string]int{}
+	known := map[string]bool{}
+	for _, d := range modules {
+		known[d] = true
+	}
+	for _, e := range m.Entries {
+		eco, ok := sourceExtensions[strings.ToLower(path.Ext(e.Path))]
+		if !ok || e.Kind != "file" || e.ExcludedReason != "" || (ecosystem != "any" && eco != ecosystem) || !PathInScope(e.Path, scope) || UnderDataDir(e.Path) {
+			continue
+		}
+		dir := DirOf(e.Path)
+		for !known[dir] && dir != "." {
+			dir = DirOf(dir)
+		}
+		if !known[dir] {
+			continue
+		}
+		if settings.Exclusion(e.Path) < 0 {
+			left[dir]++
+		} else if _, seen := left[dir]; !seen {
+			left[dir] = 0
+		}
+	}
+	var out []string
+	for d, n := range left {
+		if n == 0 {
+			out = append(out, d)
+		}
 	}
 	slices.Sort(out)
 	return out

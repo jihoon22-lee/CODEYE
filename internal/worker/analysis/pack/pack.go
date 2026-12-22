@@ -115,6 +115,11 @@ type Descriptor struct {
 	// whose findings depend on the time it gets (docs/ANALYZERS.md#동시-실행-등급).
 	// A task that executes repository code always runs alone.
 	Slots int
+	// Alternative is the Name of an analyzer that checks the same thing. A
+	// repository that does not set this analyzer's tool up
+	// (analysis.Job.ToolsNotSetUp) gets the alternative alone where the
+	// node can run it; "" always plans both.
+	Alternative string
 }
 
 // Analyzer is the envelope identity of the descriptor.
@@ -327,10 +332,15 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 	seen := map[string]bool{}
 	for _, m := range c.members {
 		d := m.Descriptor()
-		tasks, err := m.Plan(ctx, memberJob(d, job))
+		if c.leftToAlternative(d, job) {
+			continue
+		}
+		mjob := memberJob(d, job)
+		tasks, err := m.Plan(ctx, mjob)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", d.ID, err)
 		}
+		skipped := excludedDirs(d.Ecosystem, tasks, mjob)
 		for _, t := range tasks {
 			k := t.Spec.Key
 			switch {
@@ -344,6 +354,9 @@ func (c *Composite) PlanTasks(ctx context.Context, job analysis.Job) ([]Task, er
 				return nil, fmt.Errorf("pack: analyzer %s task %s module is invalid", d.ID, k)
 			}
 			seen[k] = true
+			if len(t.OmittedModules) == 0 && skipped[t.Module] {
+				continue
+			}
 			// The sharing class is the descriptor's; a task that executes
 			// repository code (a build script may write anywhere in the
 			// copy) always runs alone.
@@ -370,13 +383,40 @@ func (c *Composite) gaps(job analysis.Job) []Task {
 	files := SourceFiles(job.Snapshot.Manifest, job.Scope)
 	var out []Task
 	for _, eco := range InScope(job.Snapshot.Manifest, job.Scope) {
-		if covered[eco] {
+		if covered[eco] || len(ExcludedModules(job.Snapshot.Manifest, job.Scope, job.RepositorySettings, eco, []string{"."})) > 0 {
 			continue
 		}
 		n := files[eco]
 		// A gap task starts no process and only writes its envelope.
 		out = append(out, Task{Spec: analysis.TaskSpec{Key: GapName + "." + eco, Required: false, Title: "static analysis gap: no " + eco + " analyzer in this build",
 			Stage: domain.StageStaticAnalysis, Slots: 1}, Module: ".", Patterns: []string{}, FilesInScope: &n})
+	}
+	return out
+}
+
+// leftToAlternative reports that analyzer d plans nothing because the
+// repository does not set its tool up and a usable member checks the same
+// thing.
+func (c *Composite) leftToAlternative(d Descriptor, job analysis.Job) bool {
+	return d.Alternative != "" && slices.Contains(job.ToolsNotSetUp, d.Tool) && slices.ContainsFunc(c.members, func(m Analyzer) bool {
+		_, standIn := m.(notConfigured)
+		return !standIn && m.Descriptor().Name == d.Alternative
+	})
+}
+
+// excludedDirs are the module directories of tasks whose every source file
+// the repository settings exclude: their diagnostics would all be left out
+// of the report, so the tasks are not planned.
+func excludedDirs(ecosystem string, tasks []Task, job analysis.Job) map[string]bool {
+	var dirs []string
+	for _, t := range tasks {
+		if len(t.OmittedModules) == 0 {
+			dirs = append(dirs, t.Module)
+		}
+	}
+	out := map[string]bool{}
+	for _, d := range ExcludedModules(job.Snapshot.Manifest, job.Scope, job.RepositorySettings, ecosystem, dirs) {
+		out[d] = true
 	}
 	return out
 }
