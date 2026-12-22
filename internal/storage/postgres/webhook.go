@@ -108,7 +108,7 @@ func (s *Store) EnqueueWebhookPullRequest(ctx context.Context, d WebhookDelivery
 	if d.CommentID > 0 {
 		key = fmt.Sprintf("%scomment-%d-%d", webhookRunKeyPrefix, d.RepositoryID, d.CommentID)
 	}
-	request := domain.RunRequest{Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, SourcePolicy: "latest_at_acquire",
+	request := domain.RunRequest{Profile: domain.PullRequestProfile, Scope: domain.Scope{Kind: "full"}, SourcePolicy: "latest_at_acquire",
 		PullRequest: &domain.PullRequestRef{Number: d.PullNumber}}
 	raw, err := json.Marshal(request)
 	if err != nil {

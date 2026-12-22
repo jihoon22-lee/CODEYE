@@ -16,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gitleaks"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
@@ -23,6 +24,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 )
 
 // fakeBase stands in for the platform's own tasks.
@@ -125,6 +127,14 @@ func newRig(t *testing.T, base *fakeBase, limits Limits, turn func(c *chat) open
 		t.Fatal(err)
 	}
 	return r
+}
+
+// project gives the attempt another project than testProject.
+func (r *rig) project(files map[string]string) {
+	r.t.Helper()
+	change := r.job.Snapshot.Change
+	r.job.Snapshot = packtest.NewFixture(r.t, r.t.TempDir(), files, domain.Scope{Kind: "full"}).Job.Snapshot
+	r.job.Snapshot.Change = change
 }
 
 // all runs every task of the plan and reads the stages' records back.
@@ -461,6 +471,33 @@ func TestStagesWithoutTheirConditions(t *testing.T) {
 				t.Errorf("%s: %s %s %+v %+v", c.stage, d.Condition, d.Why, r.result[c.stage], p)
 			}
 		})
+	}
+}
+
+// TC-1759: the node finds the secrets analyzer that scans a pull request's
+// merge base inside the handlers of the profiles that wrap an analysis.
+func TestTheNodeFindsTheSecretsAnalyzerOfAWrappedAnalysis(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "gitleaks")
+	if err := os.WriteFile(exe, []byte("not run\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a, err := gitleaks.New(gitleaks.Settings{Executable: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite, err := pack.NewComposite(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withTests := testexec.New(composite, testexec.Config{})
+	staged, err := New(Config{Base: withTests, Analyzers: testAnalyzers, Model: &fakeModel{t: t}, Spaces: func(context.Context, SpaceRequest) (Spaces, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []analysis.Handler{withTests, staged} {
+		if got := analysis.TreeScannerOf(h); got != analysis.TreeScanner(a) {
+			t.Errorf("%T: found %v", h, got)
+		}
 	}
 }
 

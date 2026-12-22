@@ -266,7 +266,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
     {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
-    {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} />}
+    {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} staged={isStagedProgress(run.progress.stages?.stages ?? [])} />}
     <div className="actions">
       {(!terminal || (run?.snapshot_id && !run.reportRevision)) && <button type="button" onClick={refresh}>{t.runs.refresh}</button>}
       {terminal && status !== null && RETRYABLE.has(status) && (canStart

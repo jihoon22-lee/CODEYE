@@ -1316,6 +1316,7 @@ export const ko = {
     commits: (head: string, headSHA: string, base: string, baseSHA: string) => `${head} ${headSHA} → ${base} ${baseSHA}를 분석합니다.`,
     fork: (repo: string) => `head 저장소: ${repo}.`,
     files: (n: number) => `변경 파일 ${n}개를 먼저 검토하고, 저장소의 나머지는 같은 깊이로 검토하지 않을 수 있습니다.`,
+    filesStaged: (n: number) => `바뀐 파일 ${n}개와 관련된 것만 분석합니다.`,
     comment: '결과 댓글',
     commentStates: {
       not_requested: '남기지 않음',

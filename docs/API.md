@@ -411,7 +411,7 @@
 {"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}
 ```
 
-- `profile`은 `deep-review`, `with-tests`, `focused`, `stages`다. `stages`는 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거치는 분석이며 `pull_request`와 함께 보내면 400이다. `scope.kind`는 `full` 또는 `paths`다. 형식은 OpenAPI가 정한다.
+- `profile`은 `deep-review`, `with-tests`, `focused`, `stages`다. `stages`는 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거치는 분석이고, `pull_request`와 함께 보내면 바뀐 것과 관련된 것만 본다([pull request의 범위](EXECUTION.md#pull-request의-범위)). `scope.kind`는 `full` 또는 `paths`다. 형식은 OpenAPI가 정한다.
 - `scope.kind=paths`에는 다음 실행이 확보할 스냅샷의 파일이나 폴더를 `scope.paths`에 최대 100개까지 적는다. 경로는 프로젝트 기준이며 고정한 시점의 로컬 사본 또는 등록 브랜치의 Git 커밋에서 찾는다. 기존 보고서 리비전은 이전 실행의 스냅샷과 범위를 보존한다.
 - `scope.review_coverage: "extended"`는 선택한 범위의 확장 코드 검토를 요청한다. 생략하면 일반 검토다. 이 선택은 고정하며, 실제 호출 상한은 실행하는 노드의 설정이 정한다. 기존 프로필과 경로 범위를 사용할 수 있다.
 - `with-tests`는 코드 실행 권한과 도구를 확인한 뒤 작업 사본에서 지원하는 기존 테스트를 실행한다. 게시 결과의 `coverage.test_status`와 `test.*` 작업, `test.run` 실행 행에서 확인한 범위와 종료 결과를 읽을 수 있다. [보고서 판정](REPORT.md#상태와-판정)
@@ -463,7 +463,7 @@
 
 ### pull request run
 
-승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
+승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. `profile`에 `stages`를 보내면 열세 단계로 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
 
 - controller가 대상 호스트의 플랫폼 GitHub 인증정보로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽는다. 인증정보가 없으면 익명으로 읽는다. 읽은 값은 run의 `runs.pull_request`에 한 번 고정하고 바꾸지 않는다. 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
 - `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시키고, `codeye up --comment`는 기억된 값과 다를 때 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다(다른 선택 필드는 그대로).
@@ -478,7 +478,7 @@
 - 거절: viewer는 GitHub에 묻기 전에 403이다. 승인된 GitHub API를 사용할 수 없는 프로젝트(Git 저장소가 아님, 승인되지 않았거나 오프라인 정책이 막는 호스트)는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
 - `GET /runs/{id}`의 `pull_request`가 고정한 값과 댓글 상태(`comment.state`: `not_requested`·`waiting_for_report`·`pending`·`posted`·`superseded`·`failed`, `reason`, `url`, `attempts`, `next_attempt_at`, `inline`)다.
   - `inline`은 줄 댓글의 결과 `{state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url}`이고(`state`: `off`·`nothing`·`posted`·`partial`·`skipped`·`failed`·`pending`) 게시 시도가 줄 댓글에 닿기 전에는 `null`이다.
-  - 수는 먼저 확인할 항목인 발견의 수이며 `posted`는 GitHub가 만들었다고 답한 것만 센다.
+  - 수는 먼저 확인할 항목인 발견의 수이며(`stages`의 보고서에서는 재확인을 통과한 이 PR의 에러·취약점·문서와 구현 차이) `posted`는 GitHub가 만들었다고 답한 것만 센다.
   - `already_posted`는 이전 run이 이 pull request에 이미 줄 댓글을 단 occurrence다(같은 fingerprint의 먼저 확인할 항목은 기록된 행과 위치로 짝지어 행 수만큼이 이미 단 것이고, 넘는 것만 새로 단다. 줄이 옮겨졌어도 다시 달지 않는다).
   - 다섯 수(`posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted`)의 합은 먼저 확인할 항목 수다(`off` 제외).
   - `not_posted`에는 사유가 있다. 다른 run이 보내는 중이면 `being_sent_elsewhere`이고 그것뿐이면 상태는 `skipped`다. 글을 만들 수 없으면 `comment_unavailable`이다.

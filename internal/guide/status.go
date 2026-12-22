@@ -341,6 +341,9 @@ type Records struct {
 	Untouched bool
 	// Unfound are the entries it was to find again and did not (Start).
 	Unfound []string
+	// Narrowed: the platform had the stage look at a part of the project
+	// only, so that it may have found nothing of its own there.
+	Narrowed bool
 }
 
 // The reasons the platform gives a stage's status for.
@@ -461,7 +464,7 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 		switch {
 		case known && applies:
 			text = "환경 파악이 이 단계가 해당한다고 했다"
-		case !known && len(r.Turns) > 0 && !before.DocumentsOnly() && (stage.ID != "documents" || n > 0):
+		case !known && !r.Narrowed && len(r.Turns) > 0 && !before.DocumentsOnly() && (stage.ID != "documents" || n > 0):
 			text = "이 단계는 이 프로젝트에 해당한다"
 		}
 		if text != "" {

@@ -3,7 +3,10 @@
 Used by scripts/instance_smoke.py with a fixture build (CODEYE_TEST_GITHUB_API) so a pull-request
 run and its result comment run end to end without the network. It serves GET /user, GET
 /repos/O/R/pulls/N, GET /repos/O/R/pulls/N/files, GET and POST /repos/O/R/issues/N/comments and
-PATCH /repos/O/R/issues/comments/ID. Every request must carry "Authorization: Bearer <token>"
+PATCH /repos/O/R/issues/comments/ID. With reviews=True it also lists and creates the reviews of a
+pull request with their line comments (GET and POST /repos/O/R/pulls/N/reviews, GET
+/repos/O/R/pulls/N/reviews/ID/comments); a comment on a line outside the hunks of the listed files
+is refused with 422, as GitHub does. Every request must carry "Authorization: Bearer <token>"
 of a known token (add_token gives a second user one), else 401; with allow_anonymous a request
 without the header reads public pull requests. A private pull request is visible to its readers
 only (404 to anyone else). It records every request, with the login of its token, so a test can
@@ -18,14 +21,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class FakeGitHub:
-    def __init__(self, token: str, login: str, *, allow_anonymous: bool = False):
-        self.token, self.login = token, login
+    def __init__(self, token: str, login: str, *, allow_anonymous: bool = False, reviews: bool = False):
+        self.token, self.login, self.takes_reviews = token, login, reviews
         self.logins: dict[str, str] = {token: login}
         self.allow_anonymous = allow_anonymous
         # (method, path, login of the token or None for none or an unknown one)
         self.calls: list[tuple[str, str, str | None]] = []
         self.pulls: dict[tuple[str, int], dict] = {}
         self.comments: dict[tuple[str, int], list[dict]] = {}
+        self.reviews: dict[tuple[str, int], list[dict]] = {}
         self.requests: list[tuple[str, str, bool]] = []
         self.next_id = 5000
         self.lock = threading.Lock()
@@ -85,6 +89,37 @@ class FakeGitHub:
         with self.lock:
             return [dict(c) for c in self.comments.get((repo.lower(), number), [])]
 
+    def review_list(self, repo: str, number: int) -> list[dict]:
+        with self.lock:
+            return json.loads(json.dumps(self.reviews.get((repo.lower(), number), [])))
+
+    def serve_reviews(self, h: BaseHTTPRequestHandler, method: str, repo: str, number: int, review: str | None, body, login: str | None):
+        key = (repo.lower(), number)
+        with self.lock:
+            p = self.pulls.get(key)
+            if p is None or (p["readers"] is not None and login not in p["readers"]):
+                return self.reply(h, 404, {"message": "Not Found"})
+            url = f"https://github.com/{repo}/pull/{number}"
+            view = lambda r: {"id": r["id"], "body": r["body"], "commit_id": r["commit_id"], "state": "COMMENTED",
+                              "html_url": f"{url}#pullrequestreview-{r['id']}", "user": {"login": r["author"]}}
+            kept = self.reviews.setdefault(key, [])
+            if review is not None:
+                found = next((r for r in kept if r["id"] == int(review)), None)
+                if method != "GET" or found is None:
+                    return self.reply(h, 404, {"message": "Not Found"})
+                return self.reply(h, 200, [{**c, "html_url": f"{url}#discussion_r{c['id']}", "pull_request_review_id": found["id"]} for c in found["comments"]])
+            if method == "GET":
+                return self.reply(h, 200, [view(r) for r in kept])
+            hunks = {f["filename"]: [(int(a), int(a) + int(n or 1) - 1) for a, n in re.findall(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", f.get("patch", ""), re.M)] for f in p["files"]}
+            on_diff = lambda c: any(a <= c.get("start_line", c["line"]) and c["line"] <= b for a, b in hunks.get(c["path"], []))
+            if body["event"] != "COMMENT" or body["commit_id"] != p["head"]["sha"] or not all(c["side"] == "RIGHT" and on_diff(c) for c in body["comments"]):
+                return self.reply(h, 422, {"message": "Unprocessable Entity", "errors": ["Line could not be resolved"]})
+            made = {"id": self.next_id + 1, "author": login, "body": body["body"], "commit_id": body["commit_id"],
+                    "comments": [{**c, "id": self.next_id + 2 + i} for i, c in enumerate(body["comments"])]}
+            self.next_id += 1 + len(made["comments"])
+            kept.append(made)
+            return self.reply(h, 200, view(made))
+
     def serve(self, h: BaseHTTPRequestHandler, method: str):
         header = h.headers.get("Authorization")
         login = self.logins.get(header[len("Bearer "):]) if header and header.startswith("Bearer ") else None
@@ -111,6 +146,9 @@ class FakeGitHub:
                 if m[3]:
                     return self.reply(h, 200, p["files"])
                 return self.reply(h, 200, {k: v for k, v in p.items() if k not in ("files", "readers")})
+        m = re.fullmatch(r"/repos/([^/]+/[^/]+)/pulls/(\d+)/reviews(?:/(\d+)/comments)?", path)
+        if m and self.takes_reviews and method in ("GET", "POST"):
+            return self.serve_reviews(h, method, m[1], int(m[2]), m[3], body, login)
         m = re.fullmatch(r"/repos/([^/]+/[^/]+)/issues/(\d+)/comments", path)
         if m:
             key = (m[1].lower(), int(m[2]))

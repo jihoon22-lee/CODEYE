@@ -263,8 +263,7 @@ func ValidateBranchName(b string) error {
 	return nil
 }
 
-// The analysis profiles a run may name. A pull request run takes every
-// profile but ProfileStages.
+// The analysis profiles a run may name.
 const (
 	ProfileDeepReview = "deep-review"
 	ProfileWithTests  = "with-tests"
@@ -273,6 +272,11 @@ const (
 	// (docs/EXECUTION.md#분석-단계-실행).
 	ProfileStages = "stages"
 )
+
+// PullRequestProfile is the profile of a pull request run nobody chose one
+// for: every place that makes such a run by itself (a GitHub webhook,
+// `codeye up` with a pull request's address) reads it here.
+const PullRequestProfile = ProfileDeepReview
 
 // Profiles lists the analysis profiles.
 var Profiles = []string{ProfileDeepReview, ProfileWithTests, ProfileFocused, ProfileStages}
@@ -311,9 +315,6 @@ func ParseRunRequest(raw []byte) (RunRequest, error) {
 func (r RunRequest) Validate() error {
 	if !slices.Contains(Profiles, r.Profile) {
 		return invalidf("profile must be deep-review, with-tests, focused or stages")
-	}
-	if r.Profile == ProfileStages && r.PullRequest != nil {
-		return invalidf("profile stages does not analyze a pull request")
 	}
 	if r.SourcePolicy != "latest_at_acquire" {
 		return invalidf("source_policy must be latest_at_acquire")

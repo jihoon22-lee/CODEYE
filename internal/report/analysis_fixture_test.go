@@ -69,6 +69,10 @@ type stagesRun struct {
 	symbols map[string]string
 	// saved are the items of the saved checklist the run started from.
 	saved []string
+	// pull is the pull request the run is of, change what its stages were
+	// handed of the change.
+	pull   *domain.PullRequest
+	change *stagedoc.Change
 	// lines are the source lines the run kept.
 	lines []sourceexcerpt.Item
 	// tests is what the platform's own run of the project's tests wrote
@@ -279,7 +283,10 @@ func (s *stagesRun) input(t *testing.T) {
 		Run:            RunFacts{ID: run, ProjectID: ids(), Profile: s.profile, ScopeKind: "full"},
 		Snapshot:       SnapshotFacts{ID: snap, ManifestDigest: digest, Consistency: "stable_copy_best_effort"},
 		Attempt:        AttemptFacts{ID: attempt, Number: 1, Epoch: 1, CompletionStatus: "finalizing", Cleanup: "confirmed"},
-		SourceManifest: src, Bodies: map[string][]byte{}}
+		SourceManifest: src, Bodies: map[string][]byte{}, PullRequest: s.pull}
+	if s.pull != nil {
+		s.in.Snapshot.SourceSHA, s.in.Snapshot.Consistency = &s.pull.HeadSHA, "git_commit"
+	}
 	art := func(role, media, sha string, size int64, body []byte) ArtifactRef {
 		a := ArtifactRef{ID: ids(), RunID: run, AttemptID: attempt, Role: role, MediaType: media, SHA256: sha, SizeBytes: size}
 		if body != nil {
@@ -373,6 +380,23 @@ func (s *stagesRun) input(t *testing.T) {
 		if st.id == "static_analysis" {
 			d.Findings = s.findings
 		}
+		if s.change != nil {
+			c := *s.change
+			c.Near, c.Promises = nil, nil
+			if p, err := stagedoc.ReadPart(raw); err == nil {
+				for _, e := range p.Lists["problems"] {
+					for _, place := range entry(e).strs("locations") {
+						if slices.Contains(s.change.Near, place) {
+							c.Near = append(c.Near, place)
+						}
+					}
+				}
+			}
+			if st.id == "documents" {
+				c.Promises = s.change.Promises
+			}
+			d.Change = &c
+		}
 		if st.id == "checklist" && s.saved != nil {
 			d.Saved = &stagedoc.Saved{Revision: 2, Items: s.saved}
 		}
@@ -442,6 +466,10 @@ func (s *stagesRun) input(t *testing.T) {
 		rm.RepositorySettings = &reposettings.Record{State: reposettings.StateApplied, Source: reposettings.SourceHead, SHA256: fixtureBlob(reposettings.FileName),
 			Exclude: s.exclude, Include: []string{}, DisableRules: []reposettings.Rule{}, Rejected: []reposettings.Rejection{}, IgnoredFiles: []string{}, ExcludedFiles: 2,
 			ExcludedModules: []reposettings.ExcludedModule{{Ecosystem: "python", Path: "legacy"}}}
+		if s.pull != nil { // the settings of the base commit hold
+			x := rm.RepositorySettings
+			x.Source, x.BaseSHA, x.HeadSHA256, x.PullRequestChange = reposettings.SourceBase, s.pull.BaseSHA, x.SHA256, reposettings.ChangeUnchanged
+		}
 	}
 	body, err := rm.MarshalCanonical()
 	if err != nil {

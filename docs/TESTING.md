@@ -216,7 +216,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1679 | 앱과 DB를 띄우고 부하를 건다. 준비되기 전에 끝난 앱, 요청 일부가 5xx이거나 답이 없는 앱, 공간 밖의 주소 | 준비 주소가 답하면 준비됨이고, 먼저 끝난 앱은 종료 코드와 출력이 나온다. DB는 비어 있고 단계 뒤에 남지 않는다. 부하의 요청 수, 실패 수, 상태별 수가 앱이 받은 것과 같고 시간은 답을 받은 요청의 것이다. 밖의 주소는 거절한다 | REQ-055,057; [A206](DECISIONS.md) |
 | TC-1680 | `write_file`로 새 파일, 이 분석이 만든 파일, 프로젝트의 원래 파일, 링크를 지나는 경로, `.git`, 사본 밖, 1 MiB를 넘는 내용을 쓴다 | 앞의 둘만 쓴다. 나머지는 이유 코드로 거절하고 파일이 바뀌지 않는다 | REQ-011,057; [A201](DECISIONS.md) |
 | TC-1681 | 도구의 설치 폴더가 서비스의 상태 폴더를 품음, 홈의 공용 폴더 바로 아래의 도구, 링크로 숨긴 경로, `/etc` 아래의 키 폴더와 비밀번호가 든 설정 | 그런 폴더는 보이지 않고 도구는 실행 파일만 보인다. `/etc`에서는 공개 인증서와 공용 설정만 보인다 | REQ-015,057; [A201](DECISIONS.md) |
-| TC-1690 | `stages` 프로필로 분석을 요청. 같은 프로필과 PR 번호를 함께 요청 | 앞은 다른 분석처럼 대기열에 든다. 뒤는 거절된다 | REQ-055; [A203](DECISIONS.md) |
+| TC-1690 | `stages` 프로필로 분석을 요청. 모르는 프로필로 요청 | 앞은 다른 분석처럼 대기열에 든다. 뒤는 거절된다 | REQ-055; [A203](DECISIONS.md) |
 | TC-1691 | 단계가 있는 작업과 없는 작업이 든 DB에 새 단계 값의 migration 적용 | 앞의 값은 그대로고 일곱 단계가 더 들어간다. 모르는 값은 거부된다 | REQ-016,055; [A203](DECISIONS.md) |
 | TC-1692 | 열세 단계의 분석이 대기, 실행, 보고서 게시를 지남. 앞 단계의 결과를 다음 단계에 줌 | 두 화면의 단계가 같은 순서로 보이고 종합 단계가 보고서 게시를 이어받는다. 다음 단계는 앞의 모든 상태와 `stages.json`에 적힌 목록만 받는다 | REQ-016,055; [A200](DECISIONS.md), [A203](DECISIONS.md) |
 | TC-1693 | `stages.json`에 없는 단계, 없는 목록, 양식에 없는 이름이 있는 지침 | 워커가 시작할 때 거절하고 무엇이 틀렸는지 적는다 | REQ-061; [A213](DECISIONS.md) |
@@ -393,7 +393,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1749 | 못 한 것의 세 종류, 단계 하나의 기록 | 이유와 하려면 할 일이 있다. 단계는 남긴 목록, 명령, 단계를 한 모델을 보인다. 테스트 단계는 도구로 돌린 테스트의 결과도 보인다 | REQ-055,056,060; [A225](DECISIONS.md) |
 | TC-1750 | 단계별 분석끼리, 이전 양식과, 첫 분석의 비교. 코드 위치가 없는 문제 | 단계 상태를 나란히 보이고 달라진 단계에 표시한다. 이전 양식과는 도구 결과만 견줬다고 말한다. 위치가 없는 문제도 읽는다 | REQ-017,060; [A225](DECISIONS.md) |
 | TC-1751 | 진행 중, 뒤 단계의 도구가 먼저 돈 실행, 일부 완료, 취소, 이전 분석의 실행. 오래 조용한 단계 | 열세 단계가 처음부터 순서대로 있고 지금 하는 단계는 하나다. 작업이 여럿인 단계만 수를 보인다. 일부 완료는 앞선 단계와 나머지 수를, 취소는 멈춘 단계를 말한다. 이전 분석의 실행은 그대로다 | REQ-016,055, NFR-005; [A226](DECISIONS.md) |
-| TC-1752 | 프로젝트 화면, 첫 화면, 예약에서 단계별 분석을 고름. 모델 사용이나 저장소 코드 실행이 꺼진 프로젝트, 설정을 바꿀 수 없는 사용자, pull request 주소 | 고른 요청만 `stages`를 보내고 기본 시작은 그대로다. 못 하게 될 단계와 켜는 자리, 또는 바꿀 수 있는 사람을 말한다. pull request에는 선택이 없다 | REQ-055,057; [A227](DECISIONS.md) |
+| TC-1752 | 프로젝트 화면, 첫 화면, 예약에서 단계별 분석을 고름. 모델 사용이나 저장소 코드 실행이 꺼진 프로젝트, 설정을 바꿀 수 없는 사용자 | 고른 요청만 `stages`를 보내고 기본 시작은 그대로다. 못 하게 될 단계와 켜는 자리, 또는 바꿀 수 있는 사람을 말한다 | REQ-055,057; [A227](DECISIONS.md) |
 | TC-1753 | 키보드만으로 탭, 문제, 명령, 전체 출력을 엶. 문제를 가리키는 주소 | 방향키로 탭을 옮기고 초점 자리는 하나다. 주소는 그 문제가 있는 항목을 열고 문제를 펼친다 | NFR-005; [A225](DECISIONS.md) |
 | TC-1754 | 빌드한 앱을 Chromium 390px와 1440px로 엶(`web/e2e/staged.spec.ts`, `scripts/browser_smoke.py`가 실행) | 예시, 문제 없음, 도구만의 세 보고서의 모든 탭과 펼친 상태, 진행 화면, 고르는 상자에 문서 가로 스크롤이 없다 | REQ-060, NFR-005; [A225](DECISIONS.md) |
 
@@ -416,6 +416,48 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `StagedRun.test.tsx`의 "choosing the staged analysis" | TC-1752 | 없음 |
 | `StagedReport.test.tsx`의 "moving about the staged report", `staged.spec.ts`의 "open with the keyboard alone" | TC-1753 | 없음 |
 | [`staged.spec.ts`](../web/e2e/staged.spec.ts) | TC-1754 | 없음 |
+
+### pull request의 단계별 분석
+
+[pull request의 범위](EXECUTION.md#pull-request의-범위), [보고서](REPORT.md#pull-request를-단계로-분석한-보고서), [댓글](GITHUB.md#결과-댓글)의 시험이다. GitHub은 가짜 서버이고 모델 호출은 정해 둔 답이다.
+
+| TC | 상황 | 기대 | 요구 |
+|---|---|---|---|
+| TC-1758 | `stages`와 `pull_request`를 함께 요청. `stages`로 예약을 만듦 | 앞은 202이고 PR을 고정한 실행이 대기열에 들며 `analysis:stages`를 가진 노드가 받는다. 뒤는 201이다 | REQ-024,055; [A229](DECISIONS.md) |
+| TC-1759 | PR 실행의 처리기가 테스트 실행 처리기와 단계 처리기로 감싸여 있음. 바뀌기 전 파일에 비밀값이 있음 | 노드가 안에 든 비밀정보 분석기를 찾아 merge base 쪽 파일을 검사하고, 단계 기록이 그 결과를 적는다 | REQ-024,049; [A232](DECISIONS.md) |
+| TC-1760 | 고친 파일, 더한 파일, 지운 파일, 이름을 바꾼 파일이 있는 PR. 변경을 계산하지 못한 PR | 모든 단계가 파일과 바뀐 줄의 목록을 받고 지운 파일은 지웠다고 적혀 있다. 계산하지 못했으면 GitHub이 알려 준 파일 전체를 바뀐 것으로 본다 | REQ-049,055; [A229](DECISIONS.md) |
+| TC-1761 | 저장된 점검 목록이 있는 PR, 변경과 관련된 저장 항목이 없는 PR, 저장된 목록이 없는 PR. 언어마다 바뀐 파일을 import하는 파일 | 첫째는 바뀐 파일의 항목과 그 파일을 import하는 파일의 항목만 쓰고 점검 목록 단계는 모델을 부르지 않는다. 뒤의 둘은 모델이 20개까지 만든다 | REQ-055,058; [A229](DECISIONS.md) |
+| TC-1762 | 바뀐 줄에 적힌 약속, 바뀐 파일이나 폴더를 가리키는 약속, 관련 없는 약속 | 구현 확인 단계는 앞의 둘만 본다. 문서 읽기는 셋 다 뽑는다 | REQ-055,060; [A229](DECISIONS.md) |
+| TC-1763 | 어느 점검 항목, 약속과도 관련이 없는 PR | 볼 것이 없는 단계는 대화를 열지 않고 이유가 있는 `not_applicable`이다 | REQ-055,056; [A229](DECISIONS.md) |
+| TC-1764 | 바뀐 파일과 다른 파일에 도구 결과가 있는 PR. 바뀐 파일에 도구 결과가 없는 PR | 바뀐 파일의 결과만 번호를 받아 판단을 맡긴다. 나머지는 번호 없이 알린다. 뒤의 PR은 돌아간 도구가 있으면 `done`이고 없으면 `not_done`이다 | REQ-055; [A229](DECISIONS.md) |
+| TC-1765 | 포크에서 온 PR, 저장소 코드 실행을 허용한 프로젝트 | 명령을 하나도 실행하지 않는다. 실행이 필요한 네 단계는 이유와 할 일이 있는 `not_done`이고 나머지는 한다 | REQ-011,055,057; [A229](DECISIONS.md) |
+| TC-1766 | 바뀐 줄, 10줄 안, 바뀐 함수 안, 그 밖의 줄, 바뀌지 않은 파일에 위치가 있는 문제. 위치가 없는 문제 | 앞의 셋과 마지막은 이 PR의 문제이고 나머지는 변경 밖이다. 변경 밖의 문제도 재확인을 거쳐 기록에 남는다 | REQ-012,060; [A230](DECISIONS.md) |
+| TC-1767 | 이 PR의 문제와 변경 밖의 문제가 있는 기록, 변경을 계산하지 못한 기록, PR이 아닌 보고서에 적힌 변경 밖의 문제 | 결과 항목의 수와 먼저 볼 문제에 이 PR의 문제만 든다. 문제 하나는 한 목록에만 있다. 뺀 약속은 수로 남는다. PR이 아닌 보고서의 변경 밖 문제는 양식 검사가 거절한다. PR 분석은 점검 목록을 저장하지 않는다 | REQ-058,060; [A230](DECISIONS.md) |
+| TC-1768 | 단계로 분석한 PR의 보고서, 못 한 단계와 볼 것이 없던 단계, 멘션과 HTML이 든 제목, 종합이 고른 것이 없는 보고서, 변경을 계산하지 못한 보고서 | 결과 댓글에 항목 여섯의 수, 먼저 볼 문제와 링크, 변경 밖의 수, 못 한 단계의 이유와 할 일, 보고서 링크가 있다. 저장된 글은 글자로만 보인다. 다른 검토 방식의 말은 없다 | REQ-024,060; [A231](DECISIONS.md) |
+| TC-1769 | 다른 방식으로 분석한 보고서 셋의 결과 댓글을 다시 만듦 | 단계별 분석을 PR에 열기 전의 코드가 만든 글과 바이트까지 같다 | REQ-024; [A231](DECISIONS.md) |
+| TC-1770 | 추가한 줄, hunk의 문맥 줄, 문서의 줄과 코드의 줄에 위치가 있는 문제. 확인하지 못한 문제, 보강할 부분, 변경 밖의 문제, 숨긴 문제. 같은 PR의 두 번째 분석 | 재확인을 통과한 에러·취약점·문서와 구현 차이만 추가한 줄에 댓글이 달리고, 댓글은 재확인의 판정과 찾은 단계를 적는다. 문맥 줄에는 달지 않는다. 두 번째 분석은 다시 달지 않는다 | REQ-048; [A231](DECISIONS.md) |
+| TC-1771 | 웹훅의 PR 이벤트와 멘션, `codeye up …/pull/N` | 저장된 요청의 분석 방식이 모두 `domain.PullRequestProfile`이다 | REQ-024; [A232](DECISIONS.md) |
+| TC-1772 | 첫 화면에 PR 주소를 넣고 단계별 분석을 고름. PR의 단계 보고서를 엶. 예약의 분석 방식 | 요청이 `stages`와 PR 번호를 함께 보내고, 포크에서 못 하게 될 단계를 먼저 말한다. 보고서는 변경의 크기와 "이 PR의 변경 밖"을 항목마다 접어 보이고 뺀 약속의 수를 말한다. 예약도 고를 수 있다 | REQ-055,060; [A229](DECISIONS.md), [A230](DECISIONS.md) |
+| TC-1773 | 실제 서비스와 OpenCode, 정해 둔 답을 내는 가짜 upstream, 가짜 GitHub으로 PR 둘을 분석(`scripts/test_postgres.py --smokes-only --stages-pull-request`). 처음은 저장소 안의 PR, 다음은 목록을 저장한 뒤 포크에서 온 PR | 열세 단계가 끝나고 보고서가 양식에 맞는다. 결과 댓글 하나와 바뀐 줄의 줄 댓글이 가짜 GitHub에 있다. PR은 목록을 저장하지 않는다. 포크의 PR은 저장된 목록에서 고른 항목만 보고 명령을 실행하지 않는다 | REQ-024,048,055, NFR-006; [A229](DECISIONS.md), [A231](DECISIONS.md) |
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `TestStagesProfile`, `TestPullRequestRunsOverHTTP`, `TestStagedPullRequestRunIsClaimed` | TC-1758 | 없음 |
+| `TestTheNodeFindsTheSecretsAnalyzerOfAWrappedAnalysis`, `TestStagesRecordTheScanOfTheMergeBase` | TC-1759 | 없음 |
+| `TestStagesAreHandedTheChange`, `TestChangeWithoutADiff` | TC-1760 | 없음 |
+| `TestChecklistOfAPullRequestIsChosenFromTheSavedList`, `TestChecklistOfAPullRequestWithoutSavedItems`, `imports_test.go` | TC-1761 | 없음 |
+| `TestPromisesOfAPullRequest`, `TestPromiseThatNamesAFile` | TC-1762 | 없음 |
+| `TestPullRequestThatConcernsNoItem` | TC-1763 | 없음 |
+| `TestToolResultsOfChangedFilesComeFirst`, `TestToolsThatFoundNothingInTheChange` | TC-1764 | 없음 |
+| `TestPullRequestFromAFork` | TC-1765 | 없음 |
+| `TestProblemsNearTheChange` | TC-1766 | 없음 |
+| `TestStagedPullRequestReport`, `TestStagedPullRequestWithoutADiff`, `TestProblemsOutsideTheChangeAreChecked`, `internal/reportsvc`의 `checklist_test.go` | TC-1767 | 없음 |
+| `TestResultCommentOfAStagedAnalysis` | TC-1768 | 없음 |
+| `TestResultCommentOfOtherProfilesIsUnchanged` | TC-1769 | 없음 |
+| `TestLineCommentsOfAStagedAnalysis` | TC-1770 | 없음 |
+| `TestGitHubWebhookDelivery`, `TestUpPullRequestUsesTheOwnersPersonalToken` | TC-1771 | 없음 |
+| [`StagedRun.test.tsx`](../web/src/StagedRun.test.tsx), [`StagedReport.test.tsx`](../web/src/analysis/StagedReport.test.tsx), [`parseAnalysis.test.ts`](../web/src/analysis/parseAnalysis.test.ts)의 pull request 시험 | TC-1772 | 없음 |
+| [`scripts/stage_pull_request_smoke.py`](../scripts/stage_pull_request_smoke.py) | TC-1773 | 실제 모델로 PR을 분석하는 것 |
 
 ## 분석기
 
@@ -1755,7 +1797,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616 |
 | REQ-023 | EXECUTION | TC-25 |
-| REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258 |
+| REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258, TC-1758,1759,1768,1769,1771 |
 | REQ-026 | REVIEW, OPERATIONS | TC-12,34,76,182,183,184,272,920~926,929,930,990~994, TC-1100~1109, TC-1130~1148, TC-1525~1531, TC-1544,1545,1547,1550, TC-1554~1556, TC-1568,1569, TC-1577~1579, TC-1584~1592, TC-1605,1606,1609, TC-1610~1619, TC-1623~1625, TC-1630~1638, TC-1641,1642,1644 |
 | REQ-027 | REVIEW, EVALUATION | TC-33,97,100,283,284,420,421,422,423,424,425,426,927,928,990~994, TC-1220~1225, TC-1525,1526, TC-1532~1538, TC-1539~1542, TC-1544~1548, TC-1551~1555, TC-1567,1568, TC-1577~1579, TC-1586,1587,1589,1592, TC-1614, TC-1626, TC-1639~1641,1643, TC-1647 |
 | REQ-028,029 | ARCHITECTURE, REPORT | TC-14,31 |
@@ -1770,17 +1812,17 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523 |
-| REQ-048 | GITHUB, API, SECURITY | TC-550~556 |
+| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~689, TC-710~719, TC-800~819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~781 |
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869, TC-1540 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1774,1810,1811 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1810,1811 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
-| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1776,1777 |
+| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
@@ -1871,6 +1913,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
   - 이어서 모델 직접 읽기의 제품 경로 시험(TC-437, `scripts/exploration_smoke.py`)을 실행한다. 실제 OpenCode와 가짜 upstream, `--test-upstream` relay를 쓰며 유료 호출이 없다. OpenCode가 없으면(CI) `SKIP(TC-437)`을 출력하고 그 시험만 건너뛰며, 마지막 PASS 줄이 건너뛴 것을 밝힌다.
 - `--exploration`: `--instance` 없이 TC-437과 TC-455만 실행한다.
 - `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
+- `--stages-pull-request`: 같은 가짜 upstream과 OpenCode 2.x, 가짜 GitHub(`scripts/fake_github.py`)으로 pull request 둘을 열세 단계로 분석하고 댓글까지 확인한다(TC-1773). 유료 호출도 실제 GitHub으로 가는 요청도 없다. 건너뛰는 조건은 `--stages`와 같다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 단계(probe와 run 하나, 호출 상한 15)만 실행한다(**실모델**, 비용 발생, relay 장부를 거치지 않으므로 비용은 따로 기록한다).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
 - `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 약 2분 걸린다.
@@ -1924,7 +1967,7 @@ Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 
 - `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다.
 - 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다.
 - matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다.
-- CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--stages`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다.
+- CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--stages`, `--stages-pull-request`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다.
 - `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다.
 
 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 본다. 고른 시험의 skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.
