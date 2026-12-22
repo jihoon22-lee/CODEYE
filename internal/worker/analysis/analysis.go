@@ -111,6 +111,10 @@ type Job struct {
 	// RecordBuildCache: the result manifest may carry tasks[].build_cache
 	// (the controller sent the project, so it reads the field).
 	RecordBuildCache bool
+	// ToolsNotSetUp are the analyzer tools the repository's configuration
+	// files do not set up, for the analyzers that then leave the check to
+	// another one (pack.Descriptor.Alternative).
+	ToolsNotSetUp []string
 	// RepositorySettings is the effect of the repository's settings file
 	// (docs/DECISIONS.md A114) when an entry of it applies; nil otherwise,
 	// and the job is then exactly the job of a run without the file. Scope

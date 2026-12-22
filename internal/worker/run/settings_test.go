@@ -184,6 +184,9 @@ func TestToolOptionsThroughTheWorker(t *testing.T) {
 		if err != nil || (m.ToolSettings != nil) != tc.settings || j.ToolOptions != tc.options || j.MypyTypedPass != tc.options {
 			t.Fatalf("%+v: manifest %s, job %v %v", tc, raw, j.ToolOptions, j.MypyTypedPass)
 		}
+		if len(j.ToolsNotSetUp) != 0 {
+			t.Fatalf("%+v: tools not set up %v", tc, j.ToolsNotSetUp)
+		}
 		if !tc.settings {
 			continue
 		}

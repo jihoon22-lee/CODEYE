@@ -363,6 +363,9 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if job.ToolSettings {
 		rec := toolsettings.Make(a.snapshot, job.ToolOptions)
 		a.tools = &rec
+		if rec.MypyAbsent() {
+			ajob.ToolsNotSetUp = []string{toolsettings.Mypy}
+		}
 		if job.ToolOptions {
 			// The record decides only which facts an analyzer records for
 			// the report (mypy's extra_option), never what it checks.
