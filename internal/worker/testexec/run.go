@@ -62,6 +62,10 @@ func New(base analysis.Handler, tools Config) *Handler {
 	return &Handler{base: base, tools: tools, goTool: g, rustTool: r}
 }
 
+// Unwrap is the analysis the tests run after: the node finds the secrets
+// analyzer for a pull request's merge base through it (analysis.TreeScannerOf).
+func (h *Handler) Unwrap() analysis.Handler { return h.base }
+
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: "with-tests", Version: "1", Capability: Capability}
 }

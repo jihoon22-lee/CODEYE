@@ -79,6 +79,9 @@ func (f *facts) add(title string, lines ...string) {
 // report from several goroutines.
 type toolWork struct {
 	job analysis.Job
+	// change puts the results of its files first; nil for a run of no pull
+	// request.
+	change *change
 
 	mu      sync.Mutex
 	specs   []analysis.TaskSpec
@@ -463,6 +466,13 @@ func (w *toolWork) static(f *facts) {
 	bySeverity := func(a, b row) int { return severity.Rank(b.Severity) - severity.Rank(a.Severity) }
 	slices.SortStableFunc(shown, bySeverity)
 	slices.SortStableFunc(patterns, bySeverity)
+	var others []row
+	if w.change != nil {
+		for _, l := range []*[]row{&shown, &patterns, &secrets} {
+			others = append(others, slices.DeleteFunc(slices.Clone(*l), func(r row) bool { return w.change.touches(r.Path) })...)
+			*l = slices.DeleteFunc(*l, func(r row) bool { return !w.change.touches(r.Path) })
+		}
+	}
 	list := func(title string, rows []row, limit int) {
 		lines := []string{}
 		for _, r := range rows[:min(len(rows), limit)] {
@@ -482,6 +492,16 @@ func (w *toolWork) static(f *facts) {
 		list("코드를 읽고 맞는지 정할 패턴 검사 결과", patterns, maxHandedPatterns)
 	}
 	list("비밀 값 검사 결과", secrets, maxHandedSecrets)
+	if len(others) > 0 {
+		lines = nil
+		for _, r := range others[:min(len(others), maxOtherResults)] {
+			lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s %s %s %s %s", r.Tool, r.RuleID, at(r.Path, r.StartLine, r.EndLine), r.Severity, short(r.Message, maxMessageShown))))
+		}
+		if more := len(others) - maxOtherResults; more > 0 {
+			lines = append(lines, fmt.Sprintf(textMoreFiles, more))
+		}
+		f.add(fmt.Sprintf(textOtherResults, len(others)), lines...)
+	}
 
 	var rests []*rest
 	n := 0
@@ -502,6 +522,7 @@ func (w *toolWork) static(f *facts) {
 func (w *toolWork) structure(f *facts) {
 	type measured struct {
 		value int
+		path  string
 		line  string
 	}
 	var complexity, duplicates []measured
@@ -522,16 +543,22 @@ func (w *toolWork) structure(f *facts) {
 				if len(o.Related) > 0 && o.Related[0].Location != nil {
 					other = " = " + at(o.Related[0].Location.Path, o.Related[0].Location.StartLine, o.Related[0].Location.EndLine)
 				}
-				duplicates = append(duplicates, measured{o.Metric.Value, fmt.Sprintf("%s%s (%d줄)", place, other, o.Metric.Value)})
+				duplicates = append(duplicates, measured{o.Metric.Value, o.Location.Path, fmt.Sprintf("%s%s (%d줄)", place, other, o.Metric.Value)})
 			case o.Metric != nil:
-				complexity = append(complexity, measured{o.Metric.Value, fmt.Sprintf("%s %s %d (기준 %d) %s", place, o.Metric.Name, o.Metric.Value, o.Metric.Threshold, short(o.RawMessage, 80))})
+				complexity = append(complexity, measured{o.Metric.Value, o.Location.Path, fmt.Sprintf("%s %s %d (기준 %d) %s", place, o.Metric.Name, o.Metric.Value, o.Metric.Threshold, short(o.RawMessage, 80))})
 			case report.ObservationArea(report.Observation{TaskKey: t.spec.Key, Tool: doc.Analyzer.ID, RuleID: o.RuleID}) == report.AreaStructure:
 				rules = append(rules, fmt.Sprintf("%s %s %s", place, o.RuleID, short(o.RawMessage, 160)))
 			}
 		}
 	}
 	list := func(title string, l []measured) {
-		slices.SortStableFunc(l, func(a, b measured) int { return b.value - a.value })
+		changed := func(m measured) int {
+			if w.change.touches(m.path) {
+				return 0
+			}
+			return 1
+		}
+		slices.SortStableFunc(l, func(a, b measured) int { return cmp.Or(changed(a)-changed(b), b.value-a.value) })
 		var lines []string
 		for _, m := range l[:min(len(l), maxMeasured)] {
 			lines = append(lines, m.line)
@@ -562,6 +589,28 @@ func (w *toolWork) structure(f *facts) {
 		}
 		f.add(head, edges[:min(len(edges), maxEdges)]...)
 	}
+}
+
+// goImports are the folders the Go package of each folder imports, from the
+// package graphs of the attempt.
+func (w *toolWork) goImports() map[string][]string {
+	out := map[string][]string{}
+	for _, t := range w.all(func(analysis.TaskSpec) bool { return true }) {
+		var g gograph.Document
+		if !t.artifact(gograph.MediaType, &g) {
+			continue
+		}
+		dirs := map[string]string{}
+		for _, n := range g.Nodes {
+			dirs[n.Import] = n.Dir
+		}
+		for _, e := range g.Edges {
+			if from, to := dirs[e.From], dirs[e.To]; e.Kind == gograph.Production && from != "" && to != "" {
+				out[from] = append(out[from], to)
+			}
+		}
+	}
+	return out
 }
 
 func (w *toolWork) tests(f *facts) {

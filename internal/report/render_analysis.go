@@ -91,8 +91,11 @@ func textCell(s string) secCell { return txt(cmp.Or(said(s), "-")) }
 func (p analysisPage) opening() secBlock {
 	l, r := p.l, p.a.Results
 	lead := secPart{}
+	if p.v.R.PullRequest != nil {
+		lead.Paras = stagedPullRequestLead(p.v.R, l)
+	}
 	if said(p.a.Overview) != "" {
-		lead.Paras = []string{p.a.Overview}
+		lead.Paras = append(lead.Paras, p.a.Overview)
 	}
 	t := &secTable{NoteBelow: true, Head: []string{l.Label("analysis.col.item"), l.Label("analysis.field.result"), l.Label("analysis.col.looked_at")}}
 	add := func(item, result string, looked []AnalysisLookedAt) {
@@ -123,6 +126,9 @@ func (p analysisPage) problemCount(x AnalysisProblems) string {
 	out := tf(p.l, "analysis.count", x.Count)
 	if x.Unconfirmed > 0 {
 		out += " · " + tf(p.l, "analysis.unconfirmed", x.Unconfirmed)
+	}
+	if n := len(x.OutsideFindingIDs); n > 0 {
+		out += " · " + tf(p.l, "analysis.outside", n)
 	}
 	return out
 }
@@ -157,6 +163,9 @@ func (p analysisPage) results() secBlock {
 	problems := func(item string, more ...secPart) {
 		x := r.Of(item)
 		inside := []secPart{{Table: p.problemTable(x.FindingIDs)}}
+		if len(x.OutsideFindingIDs) > 0 {
+			inside = append(inside, secPart{Fold: tf(l, "analysis.outside", len(x.OutsideFindingIDs)), Table: p.problemTable(x.OutsideFindingIDs)})
+		}
 		if len(x.WrongFindingIDs) > 0 {
 			inside = append(inside, secPart{Fold: tf(l, "analysis.wrong", len(x.WrongFindingIDs)), Table: p.problemTable(x.WrongFindingIDs)})
 		}
@@ -203,7 +212,7 @@ func (p analysisPage) place(f Finding) secCell {
 
 func (p analysisPage) promiseParts() []secPart {
 	x := p.a.Results.DocGap.Promises
-	if x == nil || len(p.a.Promises) == 0 {
+	if x == nil || len(p.a.Promises)+x.OutsideChange == 0 {
 		return nil
 	}
 	l := p.l
@@ -215,6 +224,9 @@ func (p analysisPage) promiseParts() []secPart {
 		if c.n > 0 {
 			counts = append(counts, lab(l, "analysis.value", c.result)+" "+strconv.Itoa(c.n))
 		}
+	}
+	if x.OutsideChange > 0 {
+		counts = append(counts, tf(l, "analysis.promises_outside", x.OutsideChange))
 	}
 	t := &secTable{NoteBelow: true, Head: []string{l.Label("analysis.field.promise_id"), l.Label("analysis.field.result"), l.Label("analysis.field.location"), l.Label("analysis.field.note")}}
 	for _, a := range p.a.Promises {

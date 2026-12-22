@@ -117,16 +117,18 @@ func (r *AnalysisResults) Of(item string) *AnalysisProblems {
 // AnalysisProblems is one result item of problems. FindingIDs are in the
 // order they are shown: the confirmed ones by severity, then the Unconfirmed
 // ones. WrongFindingIDs were argued again and found wrong, HiddenFindingIDs
-// are hidden by a person's judgement.
+// are hidden by a person's judgement, and OutsideFindingIDs, of a pull
+// request's analysis, have no place near what it changes.
 type AnalysisProblems struct {
-	Text             string                 `json:"text,omitempty"`
-	Count            int                    `json:"count"`
-	Unconfirmed      int                    `json:"unconfirmed"`
-	FindingIDs       []string               `json:"finding_ids"`
-	WrongFindingIDs  []string               `json:"wrong_finding_ids"`
-	HiddenFindingIDs []string               `json:"hidden_finding_ids,omitempty"`
-	LookedAt         []AnalysisLookedAt     `json:"looked_at"`
-	Promises         *AnalysisPromiseCounts `json:"promises,omitempty"`
+	Text              string                 `json:"text,omitempty"`
+	Count             int                    `json:"count"`
+	Unconfirmed       int                    `json:"unconfirmed"`
+	FindingIDs        []string               `json:"finding_ids"`
+	WrongFindingIDs   []string               `json:"wrong_finding_ids"`
+	HiddenFindingIDs  []string               `json:"hidden_finding_ids,omitempty"`
+	OutsideFindingIDs []string               `json:"outside_finding_ids,omitempty"`
+	LookedAt          []AnalysisLookedAt     `json:"looked_at"`
+	Promises          *AnalysisPromiseCounts `json:"promises,omitempty"`
 }
 
 // AnalysisLookedAt is how much of what a stage could look at it looked at.
@@ -143,6 +145,9 @@ type AnalysisPromiseCounts struct {
 	Different int `json:"different"`
 	Missing   int `json:"missing"`
 	NotTried  int `json:"not_tried"`
+	// OutsideChange counts the promises a pull request's analysis did not
+	// compare because the change does not concern them; they are not listed.
+	OutsideChange int `json:"outside_change,omitempty"`
 }
 
 // Implementation levels of a checklist item.
@@ -355,6 +360,16 @@ const (
 	JudgedFix  = "fix"
 	JudgedSkip = "skip"
 )
+
+// problems counts the open problems of a pull request's analysis, those of its
+// change apart from the others.
+func (a *Analysis) problems() (inside, outside int) {
+	for _, item := range ProblemItems {
+		x := a.Results.Of(item)
+		inside, outside = inside+x.Count, outside+len(x.OutsideFindingIDs)
+	}
+	return inside, outside
+}
 
 // staged reports a report of the stages profile with its analysis.
 func (r Report) staged() bool {

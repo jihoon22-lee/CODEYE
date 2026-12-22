@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 const (
@@ -84,7 +85,10 @@ type Document struct {
 	Symbols map[string]string `json:"symbols,omitempty"`
 	// Saved is the project's kept list the stage started from, nil when
 	// there was none or the stage keeps no list.
-	Saved       *Saved   `json:"saved,omitempty"`
+	Saved *Saved `json:"saved,omitempty"`
+	// Change is the pull request's change the stage was handed, nil for a run
+	// of no pull request.
+	Change      *Change  `json:"change,omitempty"`
 	Limitations []string `json:"limitations"`
 }
 
@@ -93,6 +97,31 @@ type Document struct {
 type Saved struct {
 	Revision int64    `json:"revision"`
 	Items    []string `json:"items"`
+}
+
+// Change is what the platform told a stage of the pull request's change, and
+// what of the stage's records belongs to it.
+type Change struct {
+	// MergeBase and DiffSHA256 name the diff the node computed; both are ""
+	// when it could not (Unavailable), and the files are then the ones the
+	// host listed.
+	MergeBase   string `json:"merge_base,omitempty"`
+	DiffSHA256  string `json:"diff_sha256,omitempty"`
+	Unavailable string `json:"unavailable,omitempty"`
+	// Files, Added and Removed are the totals, Told the files that were named.
+	Files       int      `json:"files"`
+	Added       int      `json:"added"`
+	Removed     int      `json:"removed"`
+	Told        int      `json:"told"`
+	Limitations []string `json:"limitations"`
+	// BaseScan is the secrets scan of the merge base's text.
+	BaseScan *record.BaseScanRef `json:"base_scan,omitempty"`
+	// Near are the places of the stage's problems that belong to the change,
+	// as the problems write them.
+	Near []string `json:"near"`
+	// Promises are the ids of the promises the change concerns: the documents
+	// stage's record has them.
+	Promises []string `json:"promises,omitempty"`
 }
 
 // Project is what the stages were told about the project.
@@ -218,6 +247,12 @@ func Encode(d Document) ([]byte, error) {
 		list(&s.Items)
 		d.Saved = &s
 	}
+	if d.Change != nil {
+		c := *d.Change
+		list(&c.Limitations)
+		list(&c.Near)
+		d.Change = &c
+	}
 	for i := range d.Conversations {
 		list(&d.Conversations[i].Share)
 		if d.Conversations[i].Tools == nil {
@@ -272,6 +307,10 @@ func (d Document) check() error {
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
 		}
+	}
+	if c := d.Change; c != nil && ((c.MergeBase == "") != (c.DiffSHA256 == "") || (c.MergeBase == "") == (c.Unavailable == "") || c.Told > c.Files || c.Told < 0 ||
+		c.BaseScan != nil && (c.MergeBase == "" || !c.BaseScan.Valid())) {
+		return errors.New("the change of the pull request is not whole")
 	}
 	seen := map[string]bool{}
 	for _, c := range d.Commands {

@@ -1,7 +1,9 @@
 package report
 
 import (
+	"cmp"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
@@ -67,6 +69,62 @@ func ActionItems(r Report) []Finding {
 			out = append(out, f)
 		}
 	}
+	return out
+}
+
+// LineCommentItems are the findings a run comments on the changed lines of its
+// pull request, in the order they are sent: the action items, or of an
+// analysis by stages the errors, vulnerabilities and document gaps of the
+// change that the recheck confirmed, most severe first.
+func LineCommentItems(r Report) []Finding {
+	if r.Analysis == nil {
+		return ActionItems(r)
+	}
+	return slices.DeleteFunc(openProblems(r), func(f Finding) bool {
+		return f.Problem.Verdict != VerdictReproduced && f.Problem.Verdict != VerdictByCode
+	})
+}
+
+// FirstProblems are the problems of an analysis by stages to see first: the
+// ones its summary chose, and without any the errors, vulnerabilities and
+// document gaps, confirmed ones first.
+func FirstProblems(r Report) []Finding {
+	if r.Analysis == nil {
+		return nil
+	}
+	byID := make(map[string]Finding, len(r.Findings))
+	for _, f := range r.Findings {
+		byID[f.ID] = f
+	}
+	var out []Finding
+	for _, p := range r.Analysis.Priorities {
+		// A later judgement may have moved one off its item's list.
+		if f := byID[p.FindingID]; f.Problem != nil && slices.Contains(r.Analysis.Results.Of(f.Problem.ResultItem).FindingIDs, f.ID) {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return openProblems(r)
+	}
+	return out
+}
+
+// openProblems are the errors, vulnerabilities and document gaps on their
+// items' lists, confirmed ones first and each part most severe first.
+func openProblems(r Report) []Finding {
+	byID := make(map[string]Finding, len(r.Findings))
+	for _, f := range r.Findings {
+		byID[f.ID] = f
+	}
+	var out []Finding
+	for _, item := range []string{ItemError, ItemVulnerability, ItemDocGap} {
+		for _, id := range r.Analysis.Results.Of(item).FindingIDs {
+			out = append(out, byID[id])
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(count(unconfirmedProblem(a)), count(unconfirmedProblem(b))), cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]))
+	})
 	return out
 }
 

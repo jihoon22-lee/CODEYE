@@ -129,6 +129,11 @@ func New(cfg Config) (*Handler, error) {
 	return &Handler{cfg: cfg}, nil
 }
 
+// Unwrap is the analysis whose tools the stages read: the node finds the
+// secrets analyzer for a pull request's merge base through it
+// (analysis.TreeScannerOf).
+func (h *Handler) Unwrap() analysis.Handler { return h.cfg.Base }
+
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: domain.ProfileStages, Version: "1", Capability: Capability}
 }

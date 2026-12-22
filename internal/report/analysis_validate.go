@@ -89,6 +89,9 @@ func validateAnalysis(r Report, x *rules) error {
 			}},
 			{p.WrongFindingIDs, func(f Finding) bool { return f.Problem.Verdict == VerdictWrong }},
 			{p.HiddenFindingIDs, func(f Finding) bool { return f.Problem.Verdict != VerdictWrong && hiddenDisposition[f.Disposition] }},
+			{p.OutsideFindingIDs, func(f Finding) bool {
+				return r.PullRequest != nil && len(f.Locations) > 0 && f.Problem.Verdict != VerdictWrong && !hiddenDisposition[f.Disposition]
+			}},
 		} {
 			for _, id := range list.ids {
 				if f, ok := findings[id]; !ok || placed[id] || f.Problem == nil || f.Problem.ResultItem != item || !list.fits(f) {
@@ -161,7 +164,7 @@ func validateAnalysis(r Report, x *rules) error {
 	} else if err := validLookedAt(stages, m.LookedAt); err != nil {
 		return err
 	}
-	if c := a.Results.DocGap.Promises; c == nil || c.Met+c.Partial+c.Different+c.Missing+c.NotTried != len(a.Promises) {
+	if c := a.Results.DocGap.Promises; c == nil || c.Met+c.Partial+c.Different+c.Missing+c.NotTried != len(a.Promises) || c.OutsideChange < 0 || c.OutsideChange > 0 && r.PullRequest == nil {
 		return invalidf("the document result does not count the promises")
 	}
 	n := a.Results.NotDone

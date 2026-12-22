@@ -682,6 +682,19 @@ builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적�
 - 읽을 때는 구조만 본다. 관계가 위치 규칙과 맞는지는 생성할 때만 바꿔 시험하는 규칙(`rules.changeRelation`)으로 확인한다(A107). builder 32 리비전은 `testdata/builder32`의 고정 출력대로 열린다.
 - PR 결과 댓글은 변경 줄(지운 줄 포함)의 발견을 변경 파일의 다른 발견보다 먼저 나열하고, 그 안에서 검증 단계·심각도 순이다.
 
+#### pull request를 단계로 분석한 보고서
+
+`stages`로 분석한 PR의 보고서는 [분석 결과](#분석-결과)와 `pull_request` 절을 함께 싣는다. 단계가 본 것이 [바뀐 것과 관련된 것](EXECUTION.md#pull-request의-범위)뿐이므로 뜻이 다른 곳이 있다([A230](DECISIONS.md)). 예시는 [`report-stages-pull-request.json`](../examples/report-stages-pull-request.json)이다.
+
+- 결과 항목의 문제는 이 PR의 것과 그 밖의 것으로 나뉜다. 위치가 모두 변경 밖인 문제는 `outside_finding_ids`에 있고 `count`와 `finding_ids`, `priorities`에 들지 않는다. 화면과 내보내기는 "이 PR의 변경 밖 N건"으로 접어 보인다. 나누는 근거는 단계 기록의 `change.near`다.
+- `analysis.promises`에는 변경과 관련된 약속만 있다. 뺀 수는 `doc_gap.promises.outside_change`에 있고, 못 한 것으로 세지 않는다.
+- `pull_request.change`는 단계 기록에서 만든다.
+  - `computed`면 `level`이 `map`이고, 바뀐 줄을 계산하지 못했으면 `files`다. 지운 줄과 PR의 제목·설명은 단계에 주지 않으므로 `removed_blocks`는 0, `description`은 `none`이다.
+  - `unavailable`이면 GitHub이 알려 준 파일 전체를 변경으로 보았다는 뜻이다.
+- `review.sent_to_model`은 null이다. 단계는 모델에 파일을 골라 보내지 않고 모델이 저장소를 직접 읽는다.
+- 분석 결과의 첫머리에 PR과 커밋, 바뀐 파일과 줄의 수를 적고, 종합 절에 이 PR의 문제 수와 변경 밖의 수를 적는다.
+- 해석 메모는 `pull_request_focus` 대신 `pull_request_change_only`다.
+
 ### 저장소 설정
 
 builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 파일(`.codeye.yml`)이 run에 한 일을 적는다([사용 안내서](GUIDE.md#저장소-설정-파일codeyeyml), [A114](DECISIONS.md)). 워커가 result manifest에 남긴 기록에서 만들고, 수는 생성기가 스냅샷 manifest와 관찰에서 다시 센다.
@@ -1004,7 +1017,7 @@ AI 코드 검토가 실행되지 않았으면 그 절의 첫 줄은 상태 한 �
 | `tool_processed_files` | 분석기 task가 모두 처리 파일 수를 알려 줄 때만 숫자다. 처리 경로를 모두 기록했으면 경로 합집합 크기(여러 도구가 읽은 파일을 한 번만 셈), 아니면 합이다. 모르면 null이며 0이 아니다. |
 | `llm_exposed_files` | 모델에 보낸 파일 수. 검토 task가 계획되지 않았으면 0, 계산할 수 없으면 null(미확인)이다. |
 | `test_status` | 기존 테스트의 확인된 실행 상태. [테스트 결과](#테스트-결과) |
-| `notes` | 해석 메모 코드: `inventory_counts_all_included_files`, `tests_not_planned`, `tool_processed_files_unknown`, `tool_reported_zero_is_not_clean`(도구가 0건을 보고한 것은 결함 없음이 아니다), `pull_request_focus`(pull request 실행은 변경 파일을 먼저 검토했다, [pull request 보고서](#pull-request-보고서)) |
+| `notes` | 해석 메모 코드: `inventory_counts_all_included_files`, `tests_not_planned`, `tool_processed_files_unknown`, `tool_reported_zero_is_not_clean`(도구가 0건을 보고한 것은 결함 없음이 아니다), `pull_request_change_only`(PR을 단계로 분석해 변경과 관련된 것만 봄), `pull_request_focus`(pull request 실행은 변경 파일을 먼저 검토했다, [pull request 보고서](#pull-request-보고서)) |
 | `ai_review`, `review_calls` | [AI 검토 상태](#ai-검토-상태) |
 | `tools` | 분석기 task마다 한 행 |
 

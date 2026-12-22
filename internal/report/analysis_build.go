@@ -192,6 +192,8 @@ type foundProblem struct {
 	f       Finding
 	// links are the checks that name it, in stage order.
 	links []stageLink
+	// outside: it has places, and none belongs to the pull request's change.
+	outside bool
 }
 
 // stageLink is a check of a stage that names a problem.
@@ -243,6 +245,9 @@ func readStages(r *Report, states map[string]*taskState, index map[string]string
 				continue // the recorder refuses an id another stage took
 			}
 			p := &foundProblem{stage: string(id), e: e, verdict: s.verdicts[e.str("id")]}
+			if c, places := s.records[string(id)].doc.Change, e.strs("locations"); c != nil && len(places) > 0 {
+				p.outside = !slices.ContainsFunc(places, func(place string) bool { return slices.Contains(c.Near, place) })
+			}
 			s.byID[e.str("id")] = p
 			s.problems = append(s.problems, p)
 		}
@@ -523,9 +528,11 @@ func (s *stagesRead) analysis() *Analysis {
 	}
 	a.Commands = s.commandList()
 	a.Checklist = s.checklist()
-	a.Promises = s.promiseList()
+	var outside int
+	a.Promises, outside = s.promiseList()
 	a.Recipes = s.recipes()
 	a.Results = s.results(a)
+	a.Results.DocGap.Promises.OutsideChange = outside
 	texts := map[string]string{}
 	for _, e := range s.records["summary"].list("texts") {
 		texts[e.str("item")] = e.str("text")
@@ -788,18 +795,38 @@ func (s *stagesRead) screenOf(name string) string {
 	return slices.MaxFunc(found, commandOrder) // a name used again shows the later screen
 }
 
-func (s *stagesRead) promiseList() []AnalysisPromise {
-	out := []AnalysisPromise{}
+// change is what the stages of a pull request's analysis were handed of its
+// change; nil when no stage recorded one.
+func (s *stagesRead) change() *stagedoc.Change {
+	for _, id := range domain.TaskStages {
+		if rec := s.records[string(id)]; rec != nil && rec.doc.Change != nil {
+			return rec.doc.Change
+		}
+	}
+	return nil
+}
+
+// promiseList are the promises the analysis is about, and how many a pull
+// request's analysis left out.
+func (s *stagesRead) promiseList() ([]AnalysisPromise, int) {
+	out, left := []AnalysisPromise{}, 0
+	var change *stagedoc.Change
+	if rec := s.records[string(domain.StageDocuments)]; rec != nil {
+		change = rec.doc.Change
+	}
 	for _, e := range s.records[string(domain.StageDocuments)].list("promises") {
 		at, _ := placeOf(e.str("location"))
 		x := AnalysisPromise{ID: e.str("id"), Kind: e.str("kind"), Text: e.str("text"), Location: at, Result: ResultNotTried, Locations: []AnalysisPlace{}, FindingIDs: s.linkedTo("promise_id", e.str("id"))}
 		if l := s.checksOf(domain.StageConformance, "promise_id", x.ID); len(l) > 0 {
 			c := l[0]
 			x.Result, x.Locations, x.Searched, x.Note, x.Commands = c.str("result"), c.places("locations"), c.str("searched"), c.str("note"), s.knownCommands(c.strs("evidence"))
+		} else if change != nil && !slices.Contains(change.Promises, x.ID) && len(x.FindingIDs) == 0 {
+			left++
+			continue
 		}
 		out = append(out, x)
 	}
-	return out
+	return out, left
 }
 
 func (s *stagesRead) recipes() []AnalysisRecipe {
@@ -897,7 +924,7 @@ func count(b bool) int {
 // problemsOf places the problems of one result item (docs/REPORT.md#분석-결과).
 func (s *stagesRead) problemsOf(item string, looked ...AnalysisLookedAt) AnalysisProblems {
 	out := AnalysisProblems{FindingIDs: []string{}, WrongFindingIDs: []string{}, LookedAt: looked}
-	var listed []Finding
+	var listed, outside []Finding
 	for _, p := range s.problems {
 		f := p.f
 		switch {
@@ -906,13 +933,20 @@ func (s *stagesRead) problemsOf(item string, looked ...AnalysisLookedAt) Analysi
 			out.WrongFindingIDs = append(out.WrongFindingIDs, f.ID)
 		case hiddenDisposition[f.Disposition]:
 			out.HiddenFindingIDs = append(out.HiddenFindingIDs, f.ID)
+		case p.outside:
+			outside = append(outside, f)
 		default:
 			listed = append(listed, f)
 		}
 	}
-	slices.SortStableFunc(listed, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(count(unconfirmedProblem(a)), count(unconfirmedProblem(b))), cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]), cmp.Compare(a.ID, b.ID))
-	})
+	for _, l := range [][]Finding{listed, outside} {
+		slices.SortStableFunc(l, func(a, b Finding) int {
+			return cmp.Or(cmp.Compare(count(unconfirmedProblem(a)), count(unconfirmedProblem(b))), cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]), cmp.Compare(a.ID, b.ID))
+		})
+	}
+	for _, f := range outside {
+		out.OutsideFindingIDs = append(out.OutsideFindingIDs, f.ID)
+	}
 	for _, f := range listed {
 		out.FindingIDs = append(out.FindingIDs, f.ID)
 		out.Unconfirmed += count(unconfirmedProblem(f))

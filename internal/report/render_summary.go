@@ -286,7 +286,7 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 	ov := byID["overview"]
 	v.buildProjectOpening()
 	ov.Parts = nil
-	if r.PullRequest != nil {
+	if r.PullRequest != nil && r.Analysis == nil { // the analysis opens with it
 		ov.Parts = []secPart{{Paras: pullRequestParas(r, l)[:1]}}
 	}
 	fullOverview := byID["overview"].Parts
