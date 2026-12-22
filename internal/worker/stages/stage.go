@@ -145,8 +145,9 @@ func (a *attempt) prepare() {
 	}
 	a.screened = complete && len(found) > 0
 	m := a.job.Snapshot.Manifest
-	a.secrets = sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, found...)
-	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, found...), a.secrets)
+	masked, hidden := sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, found...)
+	a.secrets = masked
+	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, found...), hidden)
 	a.mask = newMask(a.secrets)
 }
 

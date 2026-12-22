@@ -34,7 +34,7 @@ type verdict struct {
 }
 
 // New opens the snapshot for reading. screen is what the secrets analysis
-// keeps from a model, secrets are the values it found (SecretValues).
+// keeps from a model, secrets are the values it found and hides (SecretValues).
 func New(snapshot source.Snapshot, screen Screen, secrets []string) *View {
 	v := &View{snapshot: snapshot, screen: screen, known: secretlines.Replacer(secrets), entries: map[string]source.Entry{}, content: map[string]verdict{}}
 	for _, e := range snapshot.Manifest.Entries {

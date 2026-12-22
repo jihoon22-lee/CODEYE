@@ -273,10 +273,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1827 | 같은 대화. 모델 서버는 요청 하나에 그림을 2개까지 받음 | 끊긴 대화가 남긴 항목만 그림 없는 새 대화가 받아 끝내고 단계는 `done`이다. 새 대화는 앞 대화의 기록을 본다. 뒤 단계의 대화도 그림이 없고 도구 설명이 그렇게 말한다. 대화 번호를 새로 알리지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 | TC-1828 | 그림 없는 새 대화도 끊김. 상태 400, 413, 503, 429. 남은 시간이 없음, 맡은 것에 모두 결과가 있음, 세 묶음이 이어서 끊김 | 400과 413은 기다리지 않고 한 번 더 물은 뒤 "모델 서버가 요청을 받지 않았다"로 끝난다. 503은 두 대화를 합쳐 한 번만 기다린다. 429, 남은 시간이 없음, 남은 것이 없음은 새 대화를 열지 않는다. 두 대화를 실패 하나로 세어 세 묶음 뒤에 남은 대화를 열지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계), [A214](DECISIONS.md#분석-단계) |
 | TC-1829 | 실제 OpenCode 2.x와 그림의 수를 세어 400을 주는 가짜 upstream. 세션 하나(`TestLiveServerRefusesPictures`), 열세 단계(`--stages`)에서 화면을 아홉 번 저장하는 앱 단계 | 요청마다 앞 그림이 다시 실리고, 넘은 요청과 그 세션의 다음 메시지가 바로 `model_unavailable`과 상태 400으로 끝난다. 8개까지 받는 서버에서는 앱 단계가 대화 하나로, 2개까지 받는 서버에서는 끊긴 대화와 그림 없는 대화로 끝나고 화면은 모두 저장된다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
-| TC-1846 | 비밀값이 첫 줄, 마지막 줄, 여러 줄, 다른 줄에 또 있는 글. 값이 낱말처럼 생김, 사용자 이름이 붙음, 짧음. 보고된 값이 이웃 줄로 이어짐, 다른 줄이나 같은 줄에 비밀번호가 더 있음(낱말, `.`이나 괄호가 든 값, `none-`으로 시작하는 값, 함수 호출, 다음 줄의 값). 개인 키, `Authorization` 헤더, 헤더 예시와 `password: true`가 있는 안내 문서, 자리가 맞지 않는 보고, 절반 넘게 비밀값인 글 | 그 줄과 값이나 그 조각이 있는 줄은 모두 `[REDACTED]`가 된다. 줄 수와 다른 줄은 그대로다. 값이 이어지거나 보고가 있는 글에 다른 비밀번호가 더 있으면, 보고의 자리가 글과 맞지 않으면, 절반 넘게 가려지면 글을 주지 않는다. 안내 문서는 헤더 줄만 가려진다 | REQ-011, NFR-006; [A251](DECISIONS.md#분석-단계) |
-| TC-1847 | 비밀정보 검사의 관찰. 값의 자리를 넘긴 완전한 성공, 자리가 없음, 읽음 증명이 없음, 부분 결과, 실패, 다른 해시, 위치 없음, `withheld_from_model`에 있음 | 첫째만 줄을 가리고 나머지는 파일을 통째로 뺀다. 한 파일에서 찾은 값, `사용자:비밀번호`의 비밀번호, 보고된 줄의 다른 비밀번호가 있는 줄은 다른 파일에서도 가려진다. 짧은 낱말과 사용자 이름은 다른 파일에서 찾지 않는다. 이름이 인증정보인 파일은 열지 않는다 | REQ-011, NFR-006; [A251](DECISIONS.md#분석-단계) |
+| TC-1846 | 비밀값이 첫 줄, 마지막 줄, 다른 줄에 또 있는 글. 값이 낱말처럼 생김, 따옴표나 사용자 이름이 붙음, 8자보다 짧음, 짧은 조각이 있음. 보고된 값이 이웃 줄로 이어짐, 같은 줄이나 다른 줄에 비밀번호가 더 있음(낱말, `.`이나 괄호가 든 값, `none-`으로 시작하는 값, 함수 호출). 그 값이 이름 없는 줄에 또 나옴, 낱말임, 다음 줄이나 블록, 괄호, 여러 줄 문자열에 있음. 개인 키, `Authorization` 헤더, 헤더 예시와 `password: true`가 있는 안내 문서, 자리가 맞지 않는 보고, 절반 넘게 비밀값인 글 | 그 줄, 값이나 그 조각이 있는 줄, 비밀번호나 토큰이라는 이름 뒤에 `=`나 `:`가 있는 줄은 모두 `[REDACTED]`가 된다. 이름이 받은 값은 낱말이나 짧은 글이 아니면 다른 줄에서도 가려진다. 줄 수와 다른 줄은 그대로다. 값이나 조각이 짧으면, 값이 그 줄에서 끝나지 않으면, 보고의 자리가 글과 맞지 않으면, 절반 넘게 가려지면 글을 주지 않는다 | REQ-011, NFR-006; [A251](DECISIONS.md#분석-단계) |
+| TC-1847 | 비밀정보 검사의 관찰. 값의 자리를 넘긴 완전한 성공, 자리가 없음, 읽음 증명이 없음, 부분 결과, 실패, 다른 해시, 위치 없음, `withheld_from_model`에 있음 | 첫째만 줄을 가리고 나머지는 파일을 통째로 뺀다. 한 파일에서 찾은 값과 그 조각이 있는 줄은 다른 파일에서도 가려진다. 낱말로 된 사용자 이름은 가려지지 않고, `토큰:x-oauth-basic`의 토큰은 가려진다. 정확히 아는 값이 먼저 등록된다. 자리를 몰라도 명령의 출력에서 가리던 값은 자리를 알 때도 모두 가린다. 이름이 인증정보인 파일은 열지 않는다 | REQ-011, NFR-006; [A251](DECISIONS.md#분석-단계) |
 | TC-1848 | gitleaks의 보통 검사와 읽음 검사가 같은 줄을 보고함, 한쪽만 보고함, 읽음 검사가 더 길게 보고함, 값 앞뒤의 길이가 없음, entropy나 열이 글과 맞지 않음, 한 글자 옆인데 entropy는 같음, 한 조각보다 큰 파일, 시험하지 않은 gitleaks 판, 실패한 검사 | 같은 줄을 보고하고 글이 맞는 관찰에만 값의 자리가 있다. 산출물에는 값이 없고 envelope에는 자리도 없다. 큰 파일, 시험하지 않은 판, 실패한 검사는 자리를 넘기지 않는다 | REQ-007,011; [A251](DECISIONS.md#분석-단계) |
-| TC-1849 | 실제 gitleaks. 비밀값이 첫 줄, 줄바꿈 없는 마지막 줄, CRLF, 빈 줄 뒤, 탭 뒤, 한글 뒤, 이름의 다음 줄, 한 줄에 둘, JSON, `curl -u`, 여러 줄 개인 키, 다른 파일에 있음(`CODEYE_TEST_GITLEAKS`가 있을 때) | 읽을 수 있는 파일은 비밀값이 있는 줄만 바뀌고 줄 수가 같다. 비밀값도 그 뒷부분도 나오지 않는다. 비밀값뿐인 파일, base64 안의 값, allowlist 파일, 한 조각을 넘는 파일, 두 검사의 줄이 다른 파일, 값이 이어지거나 다른 비밀번호가 더 있는 파일은 읽지 못한다 | REQ-007,011; [A251](DECISIONS.md#분석-단계) |
+| TC-1849 | 실제 gitleaks. 비밀값이 첫 줄, 줄바꿈 없는 마지막 줄, CRLF, 빈 줄 뒤, 탭 뒤, 한글 뒤, 이름의 다음 줄, 한 줄에 둘, JSON, `curl -u`, 여러 줄 개인 키, 다른 파일에 있음(`CODEYE_TEST_GITLEAKS`가 있을 때) | 읽을 수 있는 파일은 비밀값이 있는 줄만 바뀌고 줄 수가 같다. 비밀값도 그 뒷부분도 나오지 않는다. 비밀값뿐인 파일, base64 안의 값, allowlist 파일, 한 조각을 넘는 파일, 두 검사의 줄이 다른 파일, 사용자 이름이 짧은 `curl -u`가 있는 파일, 값이 이어지는 파일은 읽지 못한다 | REQ-007,011; [A251](DECISIONS.md#분석-단계) |
 | TC-1850 | 비밀값이 있는 설정 파일, 헤더 예시가 있는 문서, 같은 값이 있는 다른 파일을 단계의 모델이 읽고 찾음 | 다른 줄은 원본 번호로 나오고, 값은 읽기, 검색, 첫 메시지, 기록 어디에도 없다. 읽기의 끝에 가린 줄의 수가 있다. 그런 줄을 본 단계만 `model_input_secret_lines_hidden`을 남기고, 예약 실행의 생략을 막지 않는다. 보고서의 발췌는 그 파일의 원문을 싣지 않는다 | REQ-011,057, NFR-006; [A251](DECISIONS.md#분석-단계) |
 | TC-1851 | 자격증명 모양이 한 줄 있는 문서와 그런 줄뿐인 문서의 문서 탐색 | 앞의 문서는 `selected`이고 줄 수가 있다. 뒤의 문서는 `credential_like_content`로 빠진다 | REQ-011; [A251](DECISIONS.md#분석-단계) |
 | TC-1852 | 받기를 끈 job과 켠 job의 없는 패키지(`tsc`·`eslint`의 `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `rustpack`의 `TestMissingCrateIsAFailureUnlessDownloadsAreOff`, 재생과 실제 도구 시험의 `gap`·`nodeps`). cargo가 crates.io, 다른 레지스트리, Git에서 찾지 못함, 경로와 vendor 디렉터리에 없음, 맞는 버전이 없음, 다른 오류가 함께 있음. tsc에 문법 오류나 어긋난 종료 코드가 함께 있음, 저장소 안의 파일이 없음 | 받기를 끈 job에서 받아야 하는 패키지만 없으면 `unsupported`(`dependency_download_disabled`)이고 처리 파일은 null이다. 나머지는 `failed`(`dependency_unavailable`)다. 미지원만 예약 생략의 기준이 될 수 있다 | REQ-044, REQ-013; [A252](DECISIONS.md#분석기) |
@@ -342,7 +342,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatWentAway`, `TestProviderThatNeverAnswered`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |
 | `TestFoundSecretsReachEveryGate` | TC-1715 | 없음 |
 | `TestHideTakesTheSecretAndLeavesTheLines`, `FuzzHideKeepsNoValue`, `TestReplacerTakesTheLongestValueFirst`([`secretlines`](../internal/worker/secretlines)) | TC-1846 | 없음 |
-| `TestWhatOtherFilesAreSearchedFor`, `TestScreenHidesOnlyLinesItIsSureOf`, `TestValuesOfOneFileAreHiddenInTheOthers`, `TestSecretValuesAreWhatTheReportedLinesHold` | TC-1847 | 없음 |
+| `TestScreenHidesOnlyLinesItIsSureOf`, `TestValuesOfOneFileAreHiddenInTheOthers`, `TestSecretValuesAreWhatTheReportedLinesHold` | TC-1847 | 없음 |
 | `TestValueSpansAreOnlyThoseOfSureReports` | TC-1848 | 없음 |
 | `TestRealGitleaksPlacesTheValuesToHide` | TC-1849 | 없음 |
 | `TestOnlyTheLinesOfASecretAreHidden`, `TestReadSaysWhereASecretWasHidden`, `TestSourceExcerptsOfStageProblems` | TC-1850 | 없음 |
@@ -530,6 +530,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1792 | 분석 방식이 바뀌어 취소된 실행의 화면 | "분석 방식이 바뀌어 다시 시작해야 합니다"와 다시 시도 단추를 보인다. 실행 기록은 "이전 방식"이라고 적는다 | REQ-016; [A236](DECISIONS.md) |
 | TC-1793 | 모델 연결, 소스 보내기, 빌드 스크립트 실행이 꺼져 못 한 단계가 있는 보고서 | "더 나은 결과를 얻으려면"이 단계를 여는 설정과 켜고 다시 시도하는 단추를 보인다 | REQ-013,055; [A236](DECISIONS.md) |
 | TC-1794 | 모델이 없어 정적 분석 단계를 하지 못한 PR의 결과 댓글. 도구가 찾은 것이 있는 PR과 없는 PR | 도구가 찾은 것의 수와 표의 수에 들지 않는다는 것을 적는다. 찾은 것이 없으면 적지 않는다 | REQ-024,060; [A236](DECISIONS.md) |
+| TC-1836 | 줄 댓글 셋을 단 PR에 커밋을 더해 두 건의 줄이 바뀌고, 다음 분석이 그 두 문제를 찾지 않음(`internal/prcomment`의 `TestResultCommentNamesProblemsNotFoundAgain`) | 결과 댓글이 두 건의 위치와 주소를 적고, 아직 있는 문제는 이전 분석의 댓글로 센다. 이전 댓글에는 아무것도 쓰지 않고, 다시 시도해도 같은 글이다 | REQ-048; [A248](DECISIONS.md) |
+| TC-1837 | 고쳐졌다고 볼 근거가 모자란 이전 줄 댓글(`TestResultCommentKeepsQuietWithoutProofThatAProblemIsGone`): 같은 커밋, 분석한 뒤 바뀐 head, 그대로인 줄, 지운 댓글, 다른 파일로 옮긴 문제, 같은 파일에서 결과 항목이나 함수가 같은 문제, 끝나지 않은 단계, 바뀐 지침, 더 늦은 실행의 댓글. 읽지 못하는 이전 보고서, 데이터베이스와 GitHub의 오류, 줄 댓글을 끈 프로젝트 | 결과 댓글이 그 줄 없이 올라가고 게시는 성공이다 | REQ-048; [A248](DECISIONS.md) |
+| TC-1838 | 결과 댓글이 읽는 자료: 같은 PR을 분석한 두 실행의 보고서와 범위(`internal/storage/postgres`의 `TestPublishedSide`), GitHub에서 줄이 사라진 댓글(`internal/github`의 `TestOutdatedLineComments`) | 실행마다 저장된 범위, 소스, 시각과 함께 읽고, 그것으로 비교하면 뒤의 분석이 찾지 않은 문제의 이유가 `model_absence_not_observation`이다. 목록이 여러 쪽이어도 `line`이 `null`인 댓글만 고른다 | REQ-048; [A248](DECISIONS.md) |
 | TC-1797 | 시험하지 않은 OpenCode 판으로 대화한 단계와 시험한 판으로 대화한 단계 | 앞의 단계만 한계 `opencode_version_untested`를 한 번 남긴다. 단계 기록의 한계는 여러 단계가 남겨도 보고서의 `limitations`에 한 번 실린다 | REQ-026; [A238](DECISIONS.md) |
 
 | 시험 | 수용 시험 | 남은 부분 |
@@ -1806,7 +1809,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523 |
-| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773 |
+| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~674,686~689, TC-710~714,716~719, TC-800~804,807,811,813~817,819 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~768,770~777,779,780 |
 | REQ-052 | REVIEW, REPORT | TC-862,865 |

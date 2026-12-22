@@ -83,6 +83,9 @@ func staged(b *strings.Builder, in Input) {
 	if line := inlineLine(in.Inline, true); line != "" {
 		b.WriteString(line + "\n\n")
 	}
+	if line := earlierLine(in.NotFoundAgain); line != "" {
+		b.WriteString(line + "\n\n")
+	}
 	if lines := undoneStages(a); len(lines) > 0 {
 		b.WriteString("#### " + msg("staged.not_done") + "\n\n")
 		for _, line := range lines {
