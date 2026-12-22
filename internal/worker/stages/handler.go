@@ -59,8 +59,12 @@ const (
 	// provider's calls by itself.
 	DefaultHold     = 10*time.Minute + 15*time.Second
 	DefaultBatch    = 6
-	DefaultProblems = 20
+	DefaultProblems = 40
 )
+
+// closing is the part of the attempt's time the recheck leaves to the
+// summary: a quarter of an hour of eight.
+func (l Limits) closing() time.Duration { return l.Attempt / 32 }
 
 func (l Limits) withDefaults() Limits {
 	return Limits{Conversation: cmp.Or(l.Conversation, DefaultConversation), Attempt: cmp.Or(l.Attempt, DefaultAttempt), Hold: cmp.Or(l.Hold, DefaultHold),
