@@ -112,7 +112,7 @@ func (h *Hand) relations(list string, e Entry) []Fault {
 				add(at, "받은 도구 결과에 없는 id다: %s", value)
 			}
 		case "screenshot":
-			if b.world.Screen == nil || !b.world.Screen(value) {
+			if b.world.Screen == nil || b.world.Screen(value) == "" {
 				add(at, "저장한 화면이 아니다: %s. 브라우저 도구로 저장한 이름을 적거나 필드를 뺀다", value)
 			}
 		}

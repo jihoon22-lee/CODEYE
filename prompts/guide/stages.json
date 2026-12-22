@@ -48,8 +48,8 @@
       "records": {"checks": ["promise_id"], "problems": ["id"]}
     },
     {
-      "id": "app", "title": "앱 실행·QA", "file": "app.md", "per": "once", "commands": "required",
-      "receives": ["environment.components", "environment.applicability", "documents.promises", "build.recipes", "build.blockers", "build.problems", "static_analysis.problems", "structure.problems", "checklist.items", "test.problems", "code_review.problems", "conformance.problems"],
+      "id": "app", "title": "앱 실행·QA", "file": "app.md", "per": "checklist_batch", "each": ["checklist.items"], "batch": 10, "commands": "required",
+      "receives": ["environment.components", "environment.applicability", "documents.promises", "build.recipes", "build.blockers", "build.problems", "static_analysis.problems", "structure.problems", "test.problems", "code_review.problems", "conformance.problems"],
       "records": {"checks": ["id"], "problems": ["id"]}
     },
     {

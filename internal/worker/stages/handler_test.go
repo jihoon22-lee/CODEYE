@@ -258,8 +258,8 @@ func analyse(c *chat) opencode.Reply {
 	case "app":
 		c.use("app_start", object{"command": "serve", "ready_url": "http://127.0.0.1:8000/"})
 		a := last(c.use("browser", object{"action": "screenshot", "name": "orders"}))
-		for i := range 8 {
-			c.record("checks", object{"id": fmt.Sprintf("check-%c", 'a'+i), "checklist_id": fmt.Sprintf("item-%c", 'a'+i), "result": "pass", "action": "연다", "expected": "보인다", "actual": "보였다", "evidence": []string{a}, "screenshot": "orders"})
+		for _, id := range c.share() {
+			c.record("checks", object{"id": "use-" + id, "checklist_id": id, "result": "pass", "action": "연다", "expected": "보인다", "actual": "보였다", "evidence": []string{a}, "screenshot": "orders"})
 		}
 	case "load":
 		for _, n := range []int{1, 8} {
@@ -274,6 +274,8 @@ func analyse(c *chat) opencode.Reply {
 		c.record("priorities", object{"order": 1, "problem_id": "review-order-negative", "reason": "돈이 걸린다"})
 	}
 	if c.stage == "load" {
+		// A partial that leaves something open is taken the second time.
+		c.try("finish", object{"status": "partial", "reason": "숫자를 읽지 못했다"})
 		return c.finish("partial", "숫자를 읽지 못했다", "")
 	}
 	return c.finish("done", "", "")
@@ -343,8 +345,8 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 		t.Error("a problem is argued again with the verdict of another")
 	}
 	for _, s := range r.spaces.opened {
-		if s.Packages != (s.ID == "build") {
-			t.Errorf("%s: packages %v", s.ID, s.Packages)
+		if s.Packages != (s.ID == "build") || s.KeepDatabase != (s.ID == "app") {
+			t.Errorf("%s: packages %v, database kept %v", s.ID, s.Packages, s.KeepDatabase)
 		}
 	}
 	if len(r.asked) != 1 || r.spaces.closed != len(r.spaces.opened) {

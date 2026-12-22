@@ -176,7 +176,7 @@ func TestChecklistOfAPullRequestIsChosenFromTheSavedList(t *testing.T) {
 	if p.Lists["items"][2]["location"] != "app/billing.py:2" {
 		t.Errorf("an item of a renamed file stands at %v", p.Lists["items"][2]["location"])
 	}
-	for _, stage := range []string{"test", "code_review"} {
+	for _, stage := range []string{"test", "code_review", "app"} {
 		if got := r.model.of(stage); len(got) != 1 || !slices.Equal(got[0].share(), []string{"take", "order", "bill"}) {
 			t.Errorf("%s looks at %v", stage, got[0].share())
 		}

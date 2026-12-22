@@ -20,6 +20,7 @@ const (
 	insideSelf     = "/opt/codeye/bin/codeye"
 	insideLinks    = "/opt/codeye/links"
 	insidePostgres = "/opt/codeye/postgres"
+	insideDatabase = "/opt/codeye/database"
 	insideCA       = "/etc/codeye/ca.pem"
 	insideTrust    = "/etc/codeye/ca.jks"
 	insideOutput   = "/run/codeye/commands"
@@ -75,8 +76,8 @@ type layout struct {
 
 // plan decides the content of a space. dir is the space's own directory with
 // root, tmp and the control socket; find is the node's browser; packages
-// says the gateway is open.
-func (a *Attempt) plan(dir string, find *browserFinder, packages bool) (layout, error) {
+// says the gateway is open, and database that the space keeps its database.
+func (a *Attempt) plan(dir string, find *browserFinder, packages, database bool) (layout, error) {
 	cfg, sight := a.cfg, a.sight()
 	tools := viewTools(cfg.Tools, sight)
 	s := setup{Root: filepath.Join(dir, "root"), Dirs: []string{WorkDir, HomeDir, "/tmp", "/opt"}, Self: insideSelf, OldMounts: oldMounts}
@@ -126,6 +127,11 @@ func (a *Attempt) plan(dir string, find *browserFinder, packages bool) (layout, 
 	if postgres := a.postgresDir(); postgres != "" {
 		if err := show(postgres, insidePostgres, false); err != nil {
 			return layout{}, err
+		}
+		if database {
+			if err := show(a.databaseDir(), insideDatabase, true); err != nil {
+				return layout{}, err
+			}
 		}
 	}
 	if cfg.CABundle != "" {

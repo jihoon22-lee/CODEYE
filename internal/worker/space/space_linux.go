@@ -64,6 +64,9 @@ type Space struct {
 	browsers int
 	page     *browser
 	pages    sync.Mutex
+	// kept is the running database whose data the next space gets.
+	kept      *process
+	databases sync.Mutex
 	// answerWait is how long a started browser has for one answer.
 	answerWait time.Duration
 }
@@ -156,7 +159,15 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 		s.gate = newGateway(a.cfg.Registries)
 	}
 	s.find = newBrowserFinder(a.cfg.Browser, os.Getenv("PATH"), a.accountHome(), a.sight())
-	plan, err := a.plan(dir, s.find, s.gate != nil)
+	if stage.KeepDatabase {
+		err = os.MkdirAll(a.databaseDir(), 0o700)
+	} else {
+		err = source.Remove(a.databaseDir())
+	}
+	if err != nil {
+		return nil, err
+	}
+	plan, err := a.plan(dir, s.find, s.gate != nil, stage.KeepDatabase)
 	if err != nil {
 		return nil, err
 	}

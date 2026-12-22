@@ -17,6 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
 )
 
 // given puts what earlier stages left, for a test of a later one.
@@ -107,11 +108,153 @@ func TestStageWithNothingHandedOver(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply { t.Error("a conversation about nothing"); return opencode.Reply{} })
 	r.given("documents", "done", "", "", nil)
 	r.run(stageTask("conformance"))
+	// Without a checklist nothing is used either.
+	r.given("checklist", "not_done", "모델이 답하지 않았다", "모델 서버를 켠다", nil)
+	r.run(stageTask("app"))
+	if p := r.parts["app"]; p.Status != "not_done" || !strings.Contains(p.Reason, "모델이 답하지 않았다") || p.Unblock != "모델 서버를 켠다" {
+		t.Errorf("%+v", p)
+	}
 	r.given("documents", "not_done", "모델이 답하지 않았다", "모델 서버를 켠다", nil)
 	first := r.parts["conformance"]
 	r.run(stageTask("conformance"))
 	if first.Status != "not_applicable" || r.parts["conformance"].Status != "not_done" || !strings.Contains(r.parts["conformance"].Reason, "모델이 답하지 않았다") || r.parts["conformance"].Unblock != "모델 서버를 켠다" {
 		t.Errorf("%+v then %+v", first, r.parts["conformance"])
+	}
+}
+
+func tried(c *chat, id, result, note string) {
+	e := object{"id": "use-" + id, "checklist_id": id, "result": result}
+	if note != "" {
+		e["note"] = note
+	}
+	if result != "not_tried" {
+		line := c.use("run", object{"command": "curl " + id, "purpose": "써 본다"})
+		number, _, _ := strings.Cut(strings.TrimLeft(line, "[ "), " ")
+		e["evidence"], e["action"], e["expected"], e["actual"] = []string{strings.Trim(number, "]:,.")}, "보낸다", "받는다", "받았다"
+	}
+	c.record("checks", e)
+}
+
+// TC-1816: a conversation told that its done leaves items open, and that
+// then calls them all not tried, is sent back once more with each reason it
+// gave. What it tries then replaces the record. The second partial is taken,
+// and the stage is done in part for what is left.
+func TestUntriedItemsAreSentBack(t *testing.T) {
+	say := func(c *chat, status string) (string, bool) {
+		return c.try("finish", object{"status": status, "reason": "원격 저장소가 없다"})
+	}
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		tried(c, "item-a", "pass", "")
+		text, refused := say(c, "done")
+		if !refused || !strings.Contains(text, "써 보지 않은 점검 항목: item-b, item-c, item-d. 해 보지 않고 not_tried로만 적지 않는다") || strings.Contains(text, "not_tried로 적은 것") {
+			t.Errorf("%v %s", refused, text)
+		}
+		for id, why := range map[string]string{"item-b": "원격 저장소가 없는 시험 프로젝트라", "item-c": "macOS에서만 된다", "item-d": strings.Repeat("길", maxWhy+1)} {
+			tried(c, id, "not_tried", why)
+		}
+		text, refused = say(c, "partial")
+		for _, want := range []string{"use-item-b: 원격 저장소가 없는 시험 프로젝트라", "use-item-c: macOS에서만 된다", "use-item-d: " + strings.Repeat("길", maxWhy) + "...", "만들어서 해 본다", "같은 id로 다시 기록하면 바뀐다"} {
+			if !refused || !strings.Contains(text, want) || strings.Contains(text, "해 보지 않고") {
+				t.Errorf("%v, nothing of %q in %s", refused, want, text)
+			}
+		}
+		tried(c, "item-b", "pass", "")
+		tried(c, "item-d", "pass", "")
+		if text, refused = say(c, "partial"); refused {
+			t.Errorf("the second partial: %s", text)
+		}
+		return opencode.Reply{Text: "끝"}
+	})
+	r.given("checklist", "done", "", "", map[string][]object{"items": items(4)})
+	r.run(stageTask("app"))
+	p := r.parts["app"]
+	if p.Status != "partial" || p.Reason != "원격 저장소가 없다" || len(p.Lists["checks"]) != 4 || len(r.model.chats) != 1 {
+		t.Errorf("%d conversations, %+v", len(r.model.chats), p)
+	}
+	left := 0
+	for _, e := range p.Lists["checks"] {
+		if e["result"] == "not_tried" {
+			left++
+		}
+	}
+	if left != 1 {
+		t.Errorf("%d left: %+v", left, p.Lists["checks"])
+	}
+}
+
+// TC-1821: a screen used without a picture of it is asked for once, with a
+// done as with a partial. Without a browser nothing is asked.
+func TestPictureOfAScreenIsAskedForOnce(t *testing.T) {
+	for _, browser := range []bool{true, false} {
+		sent := 0
+		r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+			tried(c, "item-a", "pass", "")
+			tried(c, "item-b", "pass", "")
+			for range 3 {
+				text, refused := c.try("finish", object{"status": "done"})
+				if !refused {
+					break
+				}
+				if sent++; !strings.Contains(text, "저장한 화면이 없는 화면 항목: item-a. 브라우저로") || strings.Contains(text, "써 보지 않은") {
+					t.Errorf("%s", text)
+				}
+			}
+			return opencode.Reply{Text: "끝"}
+		})
+		r.spaces.blind = !browser
+		all := items(2)
+		all[0]["kind"] = "screen"
+		r.given("checklist", "done", "", "", map[string][]object{"items": all})
+		r.run(stageTask("app"))
+		if want := map[bool]int{true: 1}[browser]; sent != want || r.parts["app"].Status != "done" {
+			t.Errorf("browser %v: sent back %d times, %+v", browser, sent, r.parts["app"])
+		}
+	}
+}
+
+// TC-1818: the app stage works through its items in conversations of ten.
+// Each says which one it is, starts the app anew, is told what the ones
+// before it recorded and may take only its own items; every item of the
+// stage is tried.
+func TestAppStageGoesThroughEveryItem(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if c.n == 2 {
+			if text, refused := c.try("record", object{"list": "checks", "entry": object{"id": "x", "checklist_id": "item-a", "result": "not_tried", "note": "까닭"}}); !refused || !strings.Contains(text, "이 대화의 몫이 아니다") {
+				t.Errorf("%s", text)
+			}
+			if !strings.Contains(c.texts[0], `"id":"use-item-j"`) {
+				t.Error("not told of the earlier conversation's checks")
+			}
+		}
+		return analyse(c)
+	})
+	all := items(12)
+	all[3]["kind"] = "risky_code"
+	r.given("checklist", "done", "", "", map[string][]object{"items": all})
+	r.run(stageTask("app"))
+	p, d := r.parts["app"], r.docs["app"]
+	if p.Status != "done" || len(p.Lists["checks"]) != 12 || !slices.Equal(r.told["app"], []string{"1/2", "2/2"}) {
+		t.Errorf("told %v, %+v", r.told, p)
+	}
+	if len(d.Conversations) != 2 || len(d.Conversations[0].Share) != 11 || len(d.Conversations[1].Share) != 1 {
+		t.Errorf("%+v", d.Conversations)
+	}
+	var names []string
+	apps := 0
+	for _, c := range d.Commands {
+		if c.Screen != nil {
+			names = append(names, c.Screen.Name)
+		}
+		if c.Kind == string(space.KindApp) {
+			apps++
+		}
+	}
+	// Both conversations called their picture orders, and each check has its own.
+	if e := p.Lists["checks"]; e[0]["screenshot"] != "orders" || e[11]["screenshot"] != "orders-2" {
+		t.Errorf("%v and %v", e[0], e[11])
+	}
+	if !slices.Equal(names, []string{"orders", "orders-2"}) || apps != 2 || len(r.spaces.opened) != 2 || !r.spaces.opened[1].KeepDatabase {
+		t.Errorf("screens %v, %d apps, %+v", names, apps, r.spaces.opened)
 	}
 }
 

@@ -102,17 +102,31 @@ func (s *Space) answers(ctx context.Context, raw string) (int, error) {
 	return resp.StatusCode, nil
 }
 
-// databaseScript starts an empty PostgreSQL and says when it answers. Its
-// data lies in the space's own /tmp and goes with the space. Any password is
-// accepted: the server listens on the inner loopback only.
+// databaseScript starts a PostgreSQL and says when it answers. It starts
+// empty, with its data in DATA or in the space's own /tmp, or with HELD on
+// the data another one left in DATA: that one may have been killed, and the
+// process its pid file names is none of this space's servers. Data it cannot
+// start on is given up. Any password is accepted: the server listens on the
+// inner loopback only.
 const databaseScript = `set -e
-data=$(mktemp -d /tmp/postgres.XXXXXX)
-initdb -D "$data" -U postgres -A trust -E UTF8 --no-locale --no-sync >/dev/null
-postgres -D "$data" -p "$PORT" -c listen_addresses=127.0.0.1 -c unix_socket_directories=/tmp -c fsync=off -c max_connections=200 &
+data=${DATA:-$(mktemp -d /tmp/postgres.XXXXXX)}
+if [ -n "$HELD" ]; then
+	rm -f "$data/files/postmaster.pid"
+else
+	rm -rf "$data/files"
+	initdb -D "$data/files" -U postgres -A trust -E UTF8 --no-locale --no-sync >/dev/null
+fi
+postgres -D "$data/files" -p "$PORT" -c listen_addresses=127.0.0.1 -c unix_socket_directories=/tmp -c fsync=off -c max_connections=200 &
 server=$!
 trap 'kill -TERM $server; wait $server' TERM INT
-until pg_isready -q -h 127.0.0.1 -p "$PORT"; do kill -0 $server; sleep 0.1; done
-psql -q -X -h 127.0.0.1 -p "$PORT" -U postgres -d postgres -c 'CREATE DATABASE app' >/dev/null
+until pg_isready -q -h 127.0.0.1 -p "$PORT"; do
+	kill -0 $server || { rm -f "$data/` + databaseHeld + `"; exit 1; }
+	sleep 0.1
+done
+if [ -z "$HELD" ]; then
+	psql -q -X -h 127.0.0.1 -p "$PORT" -U postgres -d postgres -c 'CREATE DATABASE app' >/dev/null
+	: >"$data/` + databaseHeld + `"
+fi
 echo "$READY"
 wait $server
 `
@@ -121,10 +135,29 @@ const (
 	databasePort  = 5432
 	databaseReady = "the database answers"
 	databaseWait  = 60 * time.Second
+	// databaseHeld is the file that says the data beside it is whole.
+	databaseHeld = "held"
 )
 
-// StartDatabase starts an empty PostgreSQL in the space. The record's
-// ReadyURL is its address.
+// database is the directory a new PostgreSQL keeps its data in, "" for one
+// that ends with the space, and whether another one left data there.
+func (s *Space) database() (dir string, held bool) {
+	if !s.stage.KeepDatabase {
+		return "", false
+	}
+	if s.kept != nil {
+		select {
+		case <-s.kept.exited:
+		default:
+			return "", false // it is in use
+		}
+	}
+	_, err := os.Lstat(filepath.Join(s.attempt.databaseDir(), databaseHeld))
+	return insideDatabase, err == nil
+}
+
+// StartDatabase starts a PostgreSQL in the space, an empty one unless the
+// stage keeps its database. The record's ReadyURL is its address.
 func (s *Space) StartDatabase(ctx context.Context) (Reply, error) {
 	if s.attempt.postgresDir() == "" {
 		return Reply{}, &Refusal{RefuseNoDatabase, "this node has no PostgreSQL for a space"}
@@ -140,8 +173,20 @@ func (s *Space) StartDatabase(ctx context.Context) (Reply, error) {
 		}
 		_ = c.Close()
 	}
-	p, err := s.start(ctx, program{kind: KindDatabase, purpose: "start an empty PostgreSQL", shown: fmt.Sprintf("postgres -p %d", port),
-		argv: []string{"/bin/sh", "-c", databaseScript}, env: []string{fmt.Sprintf("PORT=%d", port), "READY=" + databaseReady, "PATH=" + insidePostgres + "/bin:/usr/bin:/bin"}})
+	s.databases.Lock()
+	data, held := s.database()
+	purpose, holds, env := "start an empty PostgreSQL", "it is empty", []string{fmt.Sprintf("PORT=%d", port), "READY=" + databaseReady, "PATH=" + insidePostgres + "/bin:/usr/bin:/bin", "DATA=" + data}
+	switch {
+	case held:
+		purpose, holds, env = "start PostgreSQL with the data of before", "it has the data it held before", append(env, "HELD=yes")
+	case data != "":
+		holds += ", and the next conversation of this stage finds what you put in it"
+	}
+	p, err := s.start(ctx, program{kind: KindDatabase, purpose: purpose, shown: fmt.Sprintf("postgres -p %d", port), argv: []string{"/bin/sh", "-c", databaseScript}, env: env})
+	if err == nil && data != "" {
+		s.kept = p
+	}
+	s.databases.Unlock()
 	if err != nil {
 		return Reply{}, err
 	}
@@ -150,13 +195,16 @@ func (s *Space) StartDatabase(ctx context.Context) (Reply, error) {
 	for begin := time.Now(); note == ""; {
 		if strings.Contains(p.out.start(), databaseReady) {
 			s.attempt.update(p.record, func(c *Command) { c.ReadyURL, c.Ready = address, true })
-			note = "it answers at " + address + " (no password, a superuser)"
+			note = "it answers at " + address + " (no password, a superuser); " + holds
 			break
 		}
 		select {
 		case <-p.exited:
 			s.wait(ctx, p, settleWait)
 			note = "the database did not start"
+			if held {
+				note += " with the data it held before; start it again for an empty one"
+			}
 		case <-s.gone:
 			return Reply{}, errEnded
 		case <-ctx.Done():

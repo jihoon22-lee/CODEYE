@@ -48,7 +48,7 @@ func TestPlanShowsNothingElseOfTheNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Dir(n.file("state/spaces/1/tmp/x", "", 0o600))
-	l, err := a.plan(filepath.Dir(dir), &browserFinder{dir: n.home + "/srv/other"}, false)
+	l, err := a.plan(filepath.Dir(dir), &browserFinder{dir: n.home + "/srv/other"}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

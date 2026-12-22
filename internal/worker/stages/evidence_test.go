@@ -2,11 +2,13 @@ package stages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,8 @@ type fakeSpaces struct {
 	commands []space.Command
 	status   executor.Status
 	onRun    func(line string)
+	// blind: the node has no browser.
+	blind bool
 }
 
 func newFakeSpaces(t *testing.T) *fakeSpaces {
@@ -69,7 +73,7 @@ func (s *fakeSpace) add(kind space.Kind, line, purpose, output string, change fu
 }
 
 func (s *fakeSpace) Offers() space.Offers {
-	return space.Offers{Browser: true, Packages: s.stage.Packages}
+	return space.Offers{Browser: !s.f.blind, Packages: s.stage.Packages}
 }
 func (s *fakeSpace) Run(_ context.Context, line, purpose string) (space.Reply, error) {
 	if s.f.onRun != nil {
@@ -94,7 +98,12 @@ func (s *fakeSpace) StartDatabase(context.Context) (space.Reply, error) {
 func (s *fakeSpace) Browser(_ context.Context, a space.BrowserAction) (space.Reply, error) {
 	r := s.add(space.KindBrowser, a.Action, "", "the page\n", nil)
 	if a.Action == "screenshot" {
-		file := r.Command.ID + ".png"
+		// Like the space's own: the name asked for, with a number when taken.
+		name := cmp.Or(strings.TrimSuffix(a.Name, ".png"), "screen")
+		file := name + ".png"
+		for n := 2; slices.ContainsFunc(s.f.commands, func(c space.Command) bool { return c.Image == file }); n++ {
+			file = fmt.Sprintf("%s-%d.png", name, n)
+		}
 		if err := os.WriteFile(filepath.Join(s.f.dir, file), []byte("\x89PNG "+a.Name), 0o600); err != nil {
 			return space.Reply{}, err
 		}
@@ -157,14 +166,46 @@ func TestEvidenceOfARecord(t *testing.T) {
 	if _, ok := w.Command("C9"); ok || w.Output("C9") != "" {
 		t.Error("an unknown number")
 	}
-	for name, want := range map[string]bool{"orders-after": true, "orders-after.png": true, "C3": true, "C3.png": true, "orders": false, "": false} {
-		if w.Screen(name) != want {
-			t.Errorf("screen %q: %v", name, !want)
+	for name, want := range map[string]string{"orders-after": "Orders-After", "orders-after.png": "Orders-After", "C3": "Orders-After", "C3.png": "Orders-After", "orders": "", "": ""} {
+		if got := w.Screen(name); got != want {
+			t.Errorf("screen %q: %q", name, got)
 		}
 	}
 	for p, want := range map[string]bool{"tests/test_new.py": true, "app.py": false, "tests": false, "../x": false, "gone.py": false} {
 		if w.Made(p) != want {
 			t.Errorf("made %q: %v", p, !want)
+		}
+	}
+}
+
+// TC-1820: a name given again means the picture taken last, and a record
+// keeps the name of its picture's file: what an earlier conversation, or an
+// earlier check, recorded goes on meaning the picture it saw.
+func TestPicturesOfOneNameStayApart(t *testing.T) {
+	f := newFakeSpaces(t)
+	e := newEvidence(f, "", func(string) bool { return true })
+	inner, _ := f.Open(context.Background(), nil, space.Stage{ID: "app"})
+	s := watched{inner, e}
+	var kept []string
+	for _, name := range []string{"orders", "Orders.png", "orders-2"} {
+		if _, err := s.Browser(context.Background(), space.BrowserAction{Action: "screenshot", Name: name}); err != nil {
+			t.Fatal(err)
+		}
+		kept = append(kept, e.screen(name), e.screen(strings.TrimSuffix(name, ".png")+".png"))
+	}
+	if want := []string{"orders", "orders", "Orders", "Orders", "orders-2", "orders-2"}; !slices.Equal(kept, want) {
+		t.Errorf("kept as %q", kept)
+	}
+	if got := e.screen("orders"); got != "Orders" {
+		t.Errorf("the name means %q now", got)
+	}
+	saved, _, err := e.save(filepath.Join(t.TempDir(), "saved"), 0, func(int) int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range saved {
+		if c.Screen.Name != kept[2*i] {
+			t.Errorf("%s is saved as %q", c.ID, c.Screen.Name)
 		}
 	}
 }
