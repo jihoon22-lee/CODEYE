@@ -9,6 +9,7 @@ import { ReportIcon, ReportLayout } from '../ReportLayout';
 import { ReportExports, ReportIdentity, ReportTasks, type ReportHistory } from '../ReportParts';
 import { BaseScanFiles } from '../ReportSections';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation } from '../ReportSearch';
+import { useTabStrip } from '../scrollStrip';
 import { AnalysisProvider, useAnalysis, type AnalysisView } from './context';
 import { Implementation } from './Implementation';
 import { PROBLEM_ITEMS, RESULT_ITEMS, nothingLookedAt, problemPlace, type ProblemItem, type ResultItem, type StageID, type StagedAnalysis } from './model';
@@ -78,15 +79,7 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
       if (row) { row.open = true; focusReportSearchLocation(row.querySelector('summary')); }
     }
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The chosen tab stays in view in a strip that scrolls sideways.
-  useLayoutEffect(() => {
-    const button = document.getElementById(tabID(tab));
-    const strip = button?.parentElement;
-    if (!button || !strip || strip.scrollWidth <= strip.clientWidth) return;
-    const item = button.getBoundingClientRect(), view = strip.getBoundingClientRect();
-    if (item.left < view.left) strip.scrollLeft += item.left - view.left;
-    if (item.right > view.right) strip.scrollLeft += item.right - view.right;
-  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const strip = useTabStrip<HTMLDivElement>(tab);
 
   // The finding the address names, again once the current judgements arrive above it.
   const focus = links?.focus;
@@ -138,7 +131,7 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
     <AnalysisProvider value={view}>
       <p role="status" className="visually-hidden">{announcement}</p>
       <ReportLayout report={report} className="sectioned-report staged-report" facts={<Lead />} rail={<>
-        <div role="tablist" aria-label={t.tabs.label} className="nav report-tabs">{tabs.map((key, i) =>
+        <div ref={strip} role="tablist" aria-label={t.tabs.label} className="nav report-tabs scroll-strip">{tabs.map((key, i) =>
           <button key={key} type="button" role="tab" id={tabID(key)} aria-selected={tab === key} aria-controls={panelID(key)} tabIndex={tab === key ? 0 : -1}
             className={tab === key ? 'nav-link active' : 'nav-link'} onClick={() => select(key)} onKeyDown={e => onKey(e, i)}>
             <ReportIcon name={ICONS[key]} /><span>{title(key)}</span>{count(key) !== undefined && <small className="report-rail-count" aria-hidden="true">{count(key)}</small>}

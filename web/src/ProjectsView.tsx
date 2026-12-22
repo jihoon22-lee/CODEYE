@@ -16,6 +16,7 @@ import { MembersPanel } from './MembersPanel';
 import { ProjectAudit } from './ProjectAudit';
 import { RunHistory } from './RunHistory';
 import { ProjectSettings } from './ProjectSettings';
+import { useTabStrip } from './scrollStrip';
 import { PROJECT_TABS, type ProjectTab, type Route, type Router } from './router';
 
 // The trend tab's chart and table load with the tab, not with the project screen.
@@ -318,6 +319,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
   const openRunRoute = (runId: string) => navigate({ view: 'run', projectId: project.id, runId, baseline: null });
   // The run screen (an address naming a run) shows that run alone: the tabs fold into the breadcrumb.
   const runScreen = route.runId !== null;
+  const strip = useTabStrip<HTMLElement>(`${runScreen}:${tab}`);
   // The header holds the project's primary action; the run panel puts its start buttons there.
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   // When the open run was requested (from the run panel's reading of it): the breadcrumb names it so.
@@ -380,7 +382,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
       </details>
       </div>
     </section>
-    {!runScreen && <nav aria-label={t.accounts.tabs.label} className="tabs">
+    {!runScreen && <nav ref={strip} aria-label={t.accounts.tabs.label} className="tabs scroll-strip">
       {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => go(x)}>{t.accounts.tabs[x]}</button>)}
     </nav>}
     {tab === 'run' && <>

@@ -15,7 +15,7 @@ export const trendKo = {
   partialAnswer: '일부만 계산됐습니다. 다시 불러오면 이어서 계산합니다.',
   partialReload: '다시 불러오기',
   chartLabel: '실행별 추세 그래프',
-  panels: { actionable: '먼저 확인할 항목', change: '새로 생긴 것 · 해결된 것', duration: '걸린 시간' },
+  panels: { actionable: '먼저 확인할 항목', change: '새로 생긴 것 · 해결된 것', duration: (longest: string | null) => (longest ? `걸린 시간 (최대 ${longest})` : '걸린 시간') },
   // Marks drawn in the chart; the legend below names them.
   marks: {
     noNumbers: '✕',
@@ -35,6 +35,7 @@ export const trendKo = {
     resolvedBar: '▼ 해결된 것 (아래)',
     limited: '* 일부만 셈 (세지 않은 수는 표에 있음)',
     notCompared: '– 비교하지 않음',
+    shortened: '┄ 점선 위와 끊긴 막대: 매우 큰 값을 줄여 그림 (적힌 수는 그대로)',
   },
   columns: { run: '실행', status: '상태', actionable: '먼저 확인할 항목', added: '새로 생긴 것', resolved: '해결된 것', leftOut: '세지 않은 것', duration: '걸린 시간', baseline: '비교 기준' },
   caption: '실행별 추세 (최신순)',
