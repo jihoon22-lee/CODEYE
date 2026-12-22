@@ -55,6 +55,7 @@ func TestResultCommentOfAStagedAnalysis(t *testing.T) {
 	t.Logf("%s", body)
 	for _, want := range []string{
 		ProjectMarker(project), "- 상태: 부분 결과\n", "- 분석한 head: `aaaaaaa` (base `1111111`)", "- 바뀐 파일 3개(추가 8줄, 삭제 41줄)와 관련된 것만 분석했습니다.",
+		"- 기준 커밋 `1111111`의 저장소 설정 파일(.codeye.yml)을 적용했습니다. 변경 파일 0개를 분석에서 뺐고, 도구 진단 0건을 보고서에서 뺐습니다.\n",
 		"| 에러 | 3건 |", "| 취약점 | 0건 |", "| 구현 수준 | 동작함 2 · 동작하지 않음 5 · 확인 못 함 0 |", "| 문서와 구현 차이 | 1건 |", "| 보강할 부분 | 0건 |", "| 못 한 것 | 4건 |",
 		"#### 먼저 볼 문제", "1. **[높음] 같은 책이 두 회원에게 동시에 대여된다** — `app/loans.py:31` · 변경 줄에 댓글 · [보고서에서 보기](https://codeye.example/#/projects/" + project + "/runs/" + runA + "/findings/problem_review-create-loan-double-lend)",
 		"2. **[보통] 한도 @\u2060octocat #\u206012 &lt;b&gt;x&lt;/b&gt; …** — `app/loans.py:39`", "이 PR의 변경 밖에서 찾은 문제 6건은 보고서에 따로 있습니다.",
@@ -66,7 +67,7 @@ func TestResultCommentOfAStagedAnalysis(t *testing.T) {
 			t.Errorf("the comment lacks %q", want)
 		}
 	}
-	for _, no := range []string{"결론:", "AI에 보냈습니다", "AI 검토를 하지 않아", "정적 분석만", "도구 진단", "분석 공백", "먼저 검토했습니다", "make test", "먼저 확인할 항목"} {
+	for _, no := range []string{"결론:", "AI에 보냈습니다", "AI 검토를 하지 않아", "정적 분석만", "변경 부분의 도구 진단", "도구 진단도 나오지", "분석 공백", "먼저 검토했습니다", "make test", "먼저 확인할 항목"} {
 		if strings.Contains(body, no) {
 			t.Errorf("the comment says %q", no)
 		}
@@ -155,12 +156,15 @@ func TestLineCommentsOfAStagedAnalysis(t *testing.T) {
 		return p.inline(context.Background(), github.New(fake.URL, token), "codeye-bot", job(run, headA, 1), source(run, 10), &r, headA, false)
 	}
 	res := send(runA, r)
-	// The double lending (31-46, clamped to the hunk), the limit (39) and the
-	// missing mail (README.md 23); the narrow title has no place.
-	if res.outcome.State != postgres.InlineOutcomePosted || res.outcome.Posted != 3 || res.outcome.Outside != 1 || !slices.Equal(at(fake), []string{"app/loans.py:36-42", "app/loans.py:0-39", "README.md:0-23"}) {
+	// The double lending (31-46, clamped to the added lines), the limit (39)
+	// and the missing mail (README.md 23); the narrow title has no place.
+	if res.outcome.State != postgres.InlineOutcomePosted || res.outcome.Posted != 3 || res.outcome.Outside != 1 || !slices.Equal(at(fake), []string{"app/loans.py:37-40", "app/loans.py:0-39", "README.md:0-23"}) {
 		t.Fatalf("%+v at %v", res.outcome, at(fake))
 	}
 	rv := fake.Reviews("acme/widget", 7)[0]
+	if body := rv.Comments[0].Body; !strings.Contains(body, "심각도: 높음 · 재확인: 재현함 · 찾은 단계: 코드 검토") || strings.Contains(body, "AI 후보") || strings.Contains(body, "AI 코드 검토") {
+		t.Errorf("the comment speaks of another review:\n%s", body)
+	}
 	if !strings.Contains(rv.Body, "CODEYE가 다시 확인한 문제 3건") || !strings.Contains(rv.Comments[0].Body, "같은 책이 두 회원에게 동시에 대여된다") || !res.onLines["problem_test-create-loan-limit"] {
 		t.Errorf("%s\n%s", rv.Body, rv.Comments[0].Body)
 	}
@@ -183,6 +187,15 @@ func TestLineCommentsOfAStagedAnalysis(t *testing.T) {
 	e.FindingIDs = slices.DeleteFunc(e.FindingIDs, func(id string) bool { return id == "problem_review-create-loan-double-lend" })
 	if got := ids(report.LineCommentItems(r)); len(got) != 2 {
 		t.Errorf("a hidden problem is commented on: %v", got)
+	}
+
+	// A line the change only shows around its own is not a changed one.
+	r = stagedReport(t)
+	problem(r, "test-create-loan-limit").Locations[0].StartLine, problem(r, "test-create-loan-limit").Locations[0].EndLine = 41, 42
+	fake, m = inlineFake(t, headA, files, commentable), newMem()
+	p = inlinePoster(fake, m)
+	if res := send(runA, r); res.outcome.Posted != 2 || res.outcome.Outside != 2 {
+		t.Errorf("a line around the change: %+v at %v", res.outcome, at(fake))
 	}
 
 	// A document gap names the document first and the code after it: the

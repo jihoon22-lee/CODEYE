@@ -181,13 +181,19 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 		res.outcome.NotPosted = len(items)
 		return passing(err)
 	}
-	hunks := map[string][][2]int{}
+	// The lines a comment may stand on: every line the diff shows, and of an
+	// analysis by stages, whose scope is the change, the added ones only.
+	ranges := github.DiffHunks
+	if r.Analysis != nil {
+		ranges = github.ChangedLines
+	}
+	lines := map[string][][2]int{}
 	for _, f := range files {
 		if f.Patch == nil || f.Status == domain.FileRemoved {
 			continue
 		}
-		if h, ok := github.DiffHunks(*f.Patch); ok {
-			hunks[f.Filename] = h
+		if l, ok := ranges(*f.Patch); ok {
+			lines[f.Filename] = l
 		}
 	}
 	// Earlier attempts: finish what an unknown outcome left before
@@ -234,7 +240,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 				res.elsewhere++
 			}
 		default:
-			it, ok := placeOnDiff(f, hunks)
+			it, ok := placeOnDiff(f, lines)
 			if !ok {
 				res.outcome.Outside++
 				continue
@@ -522,17 +528,17 @@ func storeTrouble(res *inlineResult, n int, last bool) *inlineResult {
 }
 
 // placeOnDiff maps the first of a finding's places (commentPlaces) that lies
-// on a hunk of its file onto it: the lines of the range inside the first hunk
-// it overlaps. ok is false when
-// the finding has no fp2 identity, the file has no patch or the range touches
-// no hunk. Paths are matched exactly: a report's locations are paths of the
-// repository snapshot, as GitHub's file names are.
-func placeOnDiff(f report.Finding, hunks map[string][][2]int) (inlineItem, bool) {
+// on the lines a comment may stand on: the part of the place inside the first
+// range it overlaps. ok is false when the finding has no fp2 identity, the
+// file has no patch or no place touches a range. Paths are matched exactly: a
+// report's locations are paths of the repository snapshot, as GitHub's file
+// names are.
+func placeOnDiff(f report.Finding, lines map[string][][2]int) (inlineItem, bool) {
 	if !identified(f) {
 		return inlineItem{}, false
 	}
 	for _, loc := range commentPlaces(f) {
-		for _, h := range hunks[loc.Path] {
+		for _, h := range lines[loc.Path] {
 			start, end := max(loc.StartLine, h[0]), min(loc.EndLine, h[1])
 			if start <= end {
 				return inlineItem{f: f, path: loc.Path, locStart: loc.StartLine, locEnd: loc.EndLine, start: start, line: end}, true

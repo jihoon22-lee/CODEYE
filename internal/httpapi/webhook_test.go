@@ -224,6 +224,10 @@ func TestGitHubWebhookDelivery(t *testing.T) {
 	for e.srv.processWebhook(ctx) {
 	}
 	countRuns(2)
+	var chosen int
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE request->>'profile'=$1", domain.PullRequestProfile).Scan(&chosen); err != nil || chosen != 2 {
+		t.Fatalf("%d of 2 runs have the profile nobody chose %v", chosen, err)
+	}
 	select {
 	case err := <-updated:
 		if err != nil {

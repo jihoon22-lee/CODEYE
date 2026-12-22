@@ -94,7 +94,7 @@ def posted(session, run_id):
 
 def check_pull_request(session, state, fake, run_id, project, work, head):
     """The first pull request: made without a saved list. Whether commands could run here."""
-    view, report, records = analysed(session, state, run_id, work)
+    _, report, records = analysed(session, state, run_id, work)
     assert report["inputs"]["commit_sha"] == head and report["pull_request"]["head_analyzed"], report["inputs"]
     assert list(sorted(records, key=lambda s: records[s]["order"])) == [f.__name__ for f in mock.STAGES], sorted(records)
     for name, record in records.items():
@@ -126,7 +126,7 @@ def check_pull_request(session, state, fake, run_id, project, work, head):
     assert comment["inline"]["state"] == "posted", comment
     [review] = fake.review_list(REPOSITORY, 7)
     assert [f"{c['path']}:{c['line']}" for c in review["comments"]] == [SHOWN], review
-    return ran, view, result["body"]
+    return ran
 
 
 def check_fork(session, state, fake, run_id, project, work, saved):
@@ -199,16 +199,13 @@ def run(base, root, env, probe_env):
             return session.request("POST", f"projects/{project}/runs", body, {"Idempotency-Key": str(uuid4())})["id"]
 
         started = time.monotonic()
-        ran, view, body = check_pull_request(session, state, fake, enqueue(pull_request={"number": 7}), project, work, head)
+        ran = check_pull_request(session, state, fake, enqueue(pull_request={"number": 7}), project, work, head)
         took = time.monotonic() - started
         whole = session.finished(enqueue(), timeout=900)
         assert whole["report"], whole
         saved = session.request("GET", f"projects/{project}/checklist")
         assert saved["revision"] == 1 and len(saved["items"]) == 5, saved
         check_fork(session, state, fake, enqueue(pull_request={"number": 8}), project, work, saved)
-        kept = os.environ.get("CODEYE_TEST_KEEP_COMMENT")
-        if kept:
-            Path(kept).write_text(body)
         cli("stop", "--config", config)
         print(f"PASS: pull request의 열세 단계(TC-1773), 처음 것 {took:.0f}초" + ("" if ran else ". 이 컴퓨터에서 명령을 실행하지 않음"))
         return True

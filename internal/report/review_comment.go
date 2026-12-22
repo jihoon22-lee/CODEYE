@@ -198,13 +198,20 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 	if secret {
 		title = l.Label("review_comment.secret_title")
 	}
-	var out []string
-	out = append(out, "**"+title+"**", "")
-	out = append(out, strings.Join([]string{
+	about := []string{
 		l.Label("fix.severity") + ": " + labelOr("severity."+f.Severity, f.Severity),
 		l.Label("fix.validation") + ": " + labelOr("validation."+f.Validation, f.Validation) + " (" + labelOr("fix.meaning."+f.Validation, f.Validation) + ")",
 		l.Label("fix.origin") + ": " + l.Label("fix.origin."+origin),
-	}, " · "))
+	}
+	footer := l.Label("review_comment.footer")
+	if r.Analysis != nil && f.Problem != nil {
+		// A problem the stages found says what its recheck decided and which
+		// stage found it.
+		about = append(about[:1], l.Label("analysis.col.verdict")+": "+findingState(l, *f), l.Label("analysis.problem.stage")+": "+text(stageTitle(r, f.Problem.Stage)))
+		footer = l.Label("review_comment.stages_footer")
+	}
+	var out []string
+	out = append(out, "**"+title+"**", "", strings.Join(about, " · "))
 	var lines []string
 	if secret {
 		lines = append(lines, "- "+l.Label("review_comment.secret"))
@@ -238,7 +245,7 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 		// The link is the service's own address, never stored text.
 		out = append(out, "", "["+l.Label("review_comment.link")+"]("+in.Link+")")
 	}
-	out = append(out, "", "<sub>"+l.Label("review_comment.footer")+"</sub>")
+	out = append(out, "", "<sub>"+footer+"</sub>")
 	if in.Marker != "" {
 		out = append(out, in.Marker)
 	}

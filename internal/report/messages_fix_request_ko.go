@@ -50,6 +50,7 @@ func init() {
 		"review_comment.secret_title":   "비밀값 탐지와 관련된 발견",
 		"review_comment.secret":         "비밀값 탐지와 관련된 발견이라 제목과 서술은 보고서에 있습니다.",
 		"review_comment.footer":         "CODEYE AI 코드 검토가 남긴 댓글입니다.",
+		"review_comment.stages_footer":  "CODEYE 분석이 남긴 댓글입니다.",
 		"fix.issue_cut":                 "(GitHub 이슈 길이 제한으로 나머지는 CODEYE의 발견 링크에 있습니다.)",
 	} {
 		Korean.Labels[k] = v
