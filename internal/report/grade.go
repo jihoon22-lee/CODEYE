@@ -361,6 +361,8 @@ type gradeContext struct {
 	// security are the observations of tool findings in the security
 	// category.
 	security map[string]bool
+	// problems are the findings the stages' problems became, by ID.
+	problems map[string]Finding
 }
 
 // gradeResults stores the grade of every observation and finding. It runs
@@ -371,7 +373,8 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Findings {
 		byID[r.Findings[i].ID] = &r.Findings[i]
 	}
-	c := gradeContext{tools: tools, mypy: map[string]mypyFile{}, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{}}
+	c := gradeContext{tools: tools, mypy: map[string]mypyFile{}, triage: map[string]string{}, top: complexityTop(r.Observations), compiler: map[string]bool{}, security: map[string]bool{},
+		problems: stageProblems(*r)}
 	// The diagnostics of a task are folded for its compiler version only
 	// when the report shows both versions on that task's gap line: the same
 	// condition decides the line and the grade.
@@ -412,7 +415,7 @@ func gradeResults(r *Report, tools *toolsettings.Record) {
 	for i := range r.Observations {
 		o := &r.Observations[i]
 		if !o.Suppressed {
-			o.Reference = c.observation(*o)
+			o.Reference = c.judged(*o, c.observation(*o))
 		}
 		obsByID[o.ID] = *o
 	}
@@ -457,6 +460,15 @@ func toolFindingReference(f Finding, obs map[string]Observation) string {
 // all test or example code is test code; the rest (reproduced, supported,
 // inconclusive) is the AI code review area's default list.
 func aiReference(f Finding) string {
+	if x := f.Problem; x != nil {
+		// A problem the stages recorded: only one the recheck found wrong is
+		// folded (A202). One in test code stays: the stage read the code and
+		// says what to do about it.
+		if x.Verdict == VerdictWrong {
+			return RefRecheckRefuted
+		}
+		return ""
+	}
 	if x := f.Recheck; x != nil {
 		// A direct review finding: a supported recheck is on the default
 		// list (DirectReviewSince), and so is one the recheck did not answer

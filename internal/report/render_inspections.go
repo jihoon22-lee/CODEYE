@@ -494,6 +494,7 @@ func (v secView) staticTable(language StaticLanguage, obs map[string]Observation
 			}
 			detail.Notes = append(detail.Notes, notes...)
 		}
+		detail.Notes = append(detail.Notes, judgementNotes(l, g.ObservationIDs, obs)...)
 		table.Rows = append(table.Rows, []secCell{code(g.Analyzer), code(g.Rule), txt(cell), num(g.Count), txt(lab(l, "severity", g.Severity)), code(location)})
 		table.Details = append(table.Details, detail)
 	}

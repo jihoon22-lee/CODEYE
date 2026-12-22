@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -326,8 +327,12 @@ func validationState(l Locale, r Report, f Finding) string {
 
 // findingState is the label of a finding's validation, or for a direct
 // review finding on the default list the recheck did not answer its name
-// "다시 확인 못 함" (UnrecheckedListed).
+// "다시 확인 못 함" (UnrecheckedListed). A problem the stages found says what
+// the recheck decided.
 func findingState(l Locale, f Finding) string {
+	if f.Problem != nil {
+		return lab(l, "analysis.value", cmp.Or(f.Problem.Verdict, "suggested"))
+	}
 	if UnrecheckedListed(f) {
 		return lab(l, "recheck", f.Recheck.Outcome)
 	}

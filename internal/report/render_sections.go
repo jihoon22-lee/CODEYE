@@ -61,6 +61,9 @@ type secPart struct {
 	// States are the notes beside the validation of Findings, by ID
 	// (findingStates).
 	States map[string]string
+	// Notes are what the stages recorded of the problems among Findings, by
+	// ID (problemNotes).
+	Notes map[string][]secItem
 	// Cards are the short finding cards of the summary layout.
 	Cards []secCard
 	Tone  string
@@ -74,6 +77,8 @@ type secTable struct {
 	Head        []string
 	Rows        [][]secCell
 	TestResults bool
+	// NoteBelow puts a cell's note on a line of its own.
+	NoteBelow bool
 	// Details is parallel to Rows when a table has an individual inspection.
 	// Details in every table with the same DetailGroup open one at a time.
 	Details     []secTableDetail
@@ -325,7 +330,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	for _, o := range r.Observations {
 		obs[o.ID] = o
 	}
-	title := func(k string) string { return lab(l, "section", k) }
+	title := func(k string) string { return lab(l, "section", v.labelKey("section.", k)) }
 	states := map[string]string{}
 	for _, s := range r.Overview.Sections {
 		if s.State != nil {
@@ -359,7 +364,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	opening := r.opening()
 	var remaining []secItem
 	for _, a := range opening.RemainingAttention {
-		remaining = append(remaining, secItem{Text: attentionText(l, a.Code, a.Count), Link: a.Section})
+		remaining = append(remaining, secItem{Text: attentionText(l, v.labelKey("attention.", a.Code), a.Count), Link: a.Section})
 	}
 	for _, id := range opening.RemainingPriorities {
 		if f, ok := findings[id]; ok {
@@ -445,7 +450,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 		mp.Empty = l.Label("none")
 	}
-	env.Parts = append(env.Parts, mp)
+	if r.Analysis == nil {
+		// The stages read the project of their own run; no model role reads
+		// this section's results.
+		env.Parts = append(env.Parts, mp)
+	}
 	v.Sections = append(v.Sections, env)
 
 	// Documents.
@@ -524,7 +533,9 @@ func newSecView(r Report, digest string, l Locale) secView {
 		!slices.ContainsFunc(d.Items, func(item DocItem) bool { return optText(item.Reason, "") != "credential_like_content" }) {
 		dp.Paras = []string{tf(l, "model.not_performed", l.Label("inspection.documents_withheld"))}
 	}
-	docs.Parts = append(docs.Parts, dp)
+	if r.Analysis == nil {
+		docs.Parts = append(docs.Parts, dp)
+	}
 	v.Sections = append(v.Sections, docs)
 
 	// Static analysis.
@@ -634,7 +645,11 @@ func newSecView(r Report, digest string, l Locale) secView {
 	c := r.CodeReview
 	cb := secBlock{ID: SectionCodeReview, Title: title(SectionCodeReview), State: states[SectionCodeReview]}
 	lead = []string{stageLine(l, c.Stage)}
-	if c.Sessions != nil {
+	if r.Analysis != nil {
+		// The problems the stages found, each with its evidence. What the
+		// stages did is the analysis's to say.
+		lead = nil
+	} else if c.Sessions != nil {
 		// The review that read the repository has no role tasks: its path,
 		// reviews and counts are its own parts below.
 		lead = nil
@@ -702,12 +717,18 @@ func newSecView(r Report, digest string, l Locale) secView {
 			cb.Parts[0].Paras = append([]string{AreaLine(l, *areas, AreaCodeReview)}, cb.Parts[0].Paras...)
 		}
 	}
+	if r.Analysis != nil {
+		cb.Parts, cb.State = nil, ""
+	}
 	reviewed := pick(c.FindingIDs)
-	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Empty: aiNoneText(l, "review.no_findings", r.Coverage.AIReview.Status)}
+	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Notes: problemNotesOf(l, r, reviewed), Empty: aiNoneText(l, "review.no_findings", r.Coverage.AIReview.Status)}
 	if c.MergedFindings > 0 {
 		found.Paras = []string{tf(l, "review.merged_count", c.MergedFindings)}
 	}
-	if areas == nil || AIReviewRan(r) {
+	if r.Analysis != nil {
+		found.Empty = l.Label("analysis.no_problems")
+	}
+	if areas == nil || AIReviewRan(r) || r.Analysis != nil {
 		cb.Parts = append(cb.Parts, found)
 	}
 	if len(c.Limits) > 0 && (areas == nil || AIReviewRan(r)) {
@@ -747,6 +768,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		gb.Parts = append(gb.Parts, gp)
 	}
 	v.Sections = append(v.Sections, gb)
+	v.Sections = append(v.analysisSections(), v.Sections...)
 	for i := range v.Sections {
 		for j := range v.Sections[i].Parts {
 			x := &v.Sections[i].Parts[j]
@@ -1078,7 +1100,9 @@ func renderMarkdownSections(r Report, digest string, l Locale) []byte {
 	p()
 	p(mdText(l.Label("appendix.lead")))
 	p()
-	mdAIReview(p, r, l, "### ")
+	if r.Analysis == nil {
+		mdAIReview(p, r, l, "### ")
+	}
 	mdCoverage(p, r, v.view, l, "### ")
 	mdTasks(p, r, l, "### ")
 	mdAppendix(p, r, v.view, l, "### ")
@@ -1092,8 +1116,8 @@ func mdCell(c secCell) string {
 	if c.Code {
 		text = mdCode(c.Text + c.Suffix)
 	}
-	if c.Anchor == SectionGaps {
-		text = "[" + text + "](#gaps)"
+	if c.Anchor == SectionGaps || strings.HasPrefix(c.Anchor, problemAnchor) || strings.HasPrefix(c.Anchor, resultAnchor) {
+		text = "[" + text + "](#" + c.Anchor + ")"
 	} else if c.URL != "" {
 		text = "[" + text + "](<" + c.URL + ">)"
 	}
@@ -1136,6 +1160,9 @@ func mdPart(p func(...string), part secPart, l Locale) {
 			p("</details>")
 			p()
 		}()
+	}
+	if strings.HasPrefix(part.Anchor, resultAnchor) {
+		mdReadingAnchor(p, part.Anchor)
 	}
 	if part.Heading != "" {
 		p("### ", mdText(part.Heading))
@@ -1202,7 +1229,7 @@ func mdPart(p func(...string), part secPart, l Locale) {
 	}
 	mdWorkflowCitations(p, part.Workflow)
 	for _, f := range part.Findings {
-		mdFinding(p, l, f, part.States[f.ID], "#### ", true)
+		mdFinding(p, l, f, part.States[f.ID], part.Notes[f.ID], "#### ", true)
 	}
 	mdCitations(p, part.Sources)
 	mdCards(p, part.Cards)
@@ -1309,13 +1336,13 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{template "finding_index" $}}
 <div class="report-overview-side">
 {{template "reading_overview" $}}
-{{if eq $.R.Inputs.Profile "with-tests"}}<div id="test-results" class="report-test-results" data-test-status="{{$.R.Coverage.TestStatus}}">{{template "part" (pair $l $.TestRunPart)}}</div>{{end}}
-<details class="card report-disclosure">
+{{if $.ReadsTests}}<div id="test-results" class="report-test-results" data-test-status="{{$.R.Coverage.TestStatus}}">{{template "part" (pair $l $.TestRunPart)}}</div>{{end}}
+{{if not $.R.Analysis}}<details class="card report-disclosure">
 <summary>{{reportIcon "chevron-down"}} {{$l.Label "reading.context_details"}}</summary>
 {{template "decision" $}}
 {{if $.Behaviors.Rows}}{{template "behaviors" $}}{{end}}
 </details>
-<details class="card report-disclosure">
+{{end}}<details class="card report-disclosure">
 <summary>{{reportIcon "chevron-down"}} {{$l.Label "opening.coverage_details"}}</summary>
 {{if $.Summary}}{{range $.OverviewDetail}}{{template "part" (pair $l .)}}{{end}}{{else}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}
 </details>
@@ -1327,17 +1354,17 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{if .Summary}}<details class="card report-disclosure"><summary>{{reportIcon "chevron-down"}} {{.L.Label "opening.run_details"}}</summary>
 {{range .Appendix}}{{template "part" (pair $l .)}}{{end}}</details>
 {{else}}<details class="export-guide"><summary>{{tf .L "export.section_guide" 1}}</summary><p>{{.L.Label "appendix.lead"}}</p></details>
-<h3>{{.L.Label "ai_review"}}</h3>
+{{if not .R.Analysis}}<h3>{{.L.Label "ai_review"}}</h3>
 <p>상태: <code data-field="ai_review">{{.R.Coverage.AIReview.Status}}</code> {{with .R.Coverage.AIReview.Reason}}{{reasonHTML $l .}}{{end}}</p>
 {{range .R.ProviderAnswers}}<p>모델 공급자 응답: {{if .Status}}HTTP <code>{{.Status}}</code>{{else}}HTTP 상태 없음{{end}}{{if .Error}} <code>{{.Error}}</code>{{end}} · 이 응답으로 끝난 호출 {{.Ended}}개{{if .NotSent}} · 그 때문에 보내지 않은 호출 {{.NotSent}}개{{end}}</p>
 {{end}}{{if .R.Coverage.ReviewCalls}}<ul>{{range .R.Coverage.ReviewCalls}}<li>{{$.CallLabel .}} <code>{{.Role}}</code>{{if .Purpose}} ({{$l.Label (printf "call.%s" .Purpose)}}){{end}} · <code>{{.Model}}</code>{{if .Effort}} · effort <code>{{.Effort}}</code>{{end}}{{if .OutputCap}} · 출력 상한 <code>{{.OutputCap}}</code> 소진{{end}}{{if .ProviderStatus}} · 공급자 HTTP <code>{{.ProviderStatus}}</code>{{end}}{{if .ProviderError}} · 공급자 오류 <code>{{.ProviderError}}</code>{{end}}{{if .ProviderEarlier}} · 앞선 호출의 공급자 실패로 보내지 않음{{end}} · OpenCode <code>{{.Version}}</code> · <code>{{.Outcome}}</code> · 지침{{if .PackID}} <code>{{.PackID}}@{{.PackVersion}}</code>{{end}} <code>{{.PackDigest}}</code></li>{{end}}</ul>{{end}}
-<h3>{{.L.Label "coverage"}}</h3>
+{{end}}<h3>{{.L.Label "coverage"}}</h3>
 <ul>
 <li>scope: <code>{{.R.Coverage.ScopeMode}}</code></li>
 <li>inventory_files: <span data-count="inventory_files">{{.R.Coverage.InventoryFiles}}</span></li>
 <li>tool_processed_files: <span data-count="tool_processed_files">{{.Processed}}</span></li>
-<li>llm_exposed_files: {{derefInt .R.Coverage.LLMExposedFiles "미확정"}}</li>
-<li>test_status: <code>{{.R.Coverage.TestStatus}}</code></li>
+{{if not .R.Analysis}}<li>llm_exposed_files: {{derefInt .R.Coverage.LLMExposedFiles "미확정"}}</li>
+{{end}}<li>test_status: <code>{{.R.Coverage.TestStatus}}</code></li>
 {{range .Notes}}<li>{{.}}</li>{{end}}
 </ul>
 <h3>{{.L.Label "tasks"}}</h3>
@@ -1517,18 +1544,19 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{range .Counts}}<tr><td>{{.Label}}</td><td data-count="{{.Name}}">{{.Value}}</td></tr>
 {{end}}</table>
 {{end}}{{if and .Table .Table.Rows}}<div class="scroll"><table{{if eq .Table.DetailGroup "metrics-detail"}} class="report-measurement-table"{{else if .Table.TestResults}} class="report-test-result-table"{{end}}>{{if .Table.TestResults}}<thead>{{end}}<tr>{{range .Table.Head}}<th scope="col">{{.}}</th>{{end}}{{if .Table.Details}}<th scope="col">{{$l.Label "inspection.detail_column"}}</th>{{end}}</tr>{{if .Table.TestResults}}</thead>{{end}}
-{{$t := .Table}}{{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
+{{$t := .Table}}{{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
 {{if $t.Details}}{{with index $t.Details $i}}<tr class="report-row-detail" id="{{.ID}}"><td colspan="{{$t.DetailColumns}}">
 {{template "inspection_detail" (inspectionPair $l .)}}</td></tr>{{end}}{{end}}
 {{end}}</table></div>
 {{end}}{{if .List}}<ul>{{range .List}}<li{{with .ObservationID}} id="{{.}}" data-observation="{{.}}"{{end}}>{{template "item" .}}</li>{{end}}</ul>
-{{end}}{{template "workflow_reading" .Workflow}}{{range .Sources}}{{template "citation" .}}{{end}}{{$states := .States}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
+{{end}}{{template "workflow_reading" .Workflow}}{{range .Sources}}{{template "citation" .}}{{end}}{{$states := .States}}{{$notes := .Notes}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
 <h4>{{.Title}}</h4>
 <ul>
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
 <li>{{$l.Label "col.validation"}} · {{findingState $l .}}{{with index $states .ID}} · {{.}}{{end}} · {{$l.Label "opening.disposition"}} · {{lab $l "disposition" .Disposition}}</li>{{with recheckText $l .}}
 <li data-recheck>{{.}}</li>{{end}}{{range recheckQuestions .}}
-<li data-recheck-question>{{$l.Label "finding.recheck_questions"}} · {{.}}</li>{{end}}{{with .LeadRefinement}}
+<li data-recheck-question>{{$l.Label "finding.recheck_questions"}} · {{.}}</li>{{end}}{{range index $notes .ID}}
+<li data-problem-note>{{template "item" .}}</li>{{end}}{{with .LeadRefinement}}
 <li data-candidate="{{.CandidateID}}" data-task="{{.TaskKey}}" data-lead="{{.Lead}}">{{$l.Label "finding.lead_refinement"}} · {{.OriginalTitle}}</li>{{end}}{{if .MergedFindings}}
 <li data-merged="{{mergedIDs .}}"><details class="report-merged"><summary>{{$l.Label "finding.merged"}} · {{mergedText $l .}}</summary><ul>{{range .MergedFindings}}<li data-merged-id="{{.ID}}" data-task="{{.TaskKey}}"><strong>{{.Title}}</strong><ul>{{range mergedDetails $l .}}<li>{{.}}</li>{{end}}</ul></li>{{end}}</ul></details></li>{{end}}{{if .ChangeRelation}}
 <li data-change-relation="{{.ChangeRelation}}"{{with .ChangeRelationFrom}} data-change-relation-from="{{.}}"{{end}}>{{$l.Label "finding.change_relation"}} · {{relationText $l .}}</li>{{end}}

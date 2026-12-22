@@ -151,7 +151,7 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	}
 	for _, f := range r.Findings {
 		f.Title = v.FindingTitle[f.ID]
-		mdFinding(p, l, f, citedTextNote(l, r, f), "### ", false)
+		mdFinding(p, l, f, citedTextNote(l, r, f), nil, "### ", false)
 	}
 	p("## ", mdText(l.Label("observations")))
 	p()
@@ -410,7 +410,7 @@ func mdTasks(p func(...string), r Report, l Locale, h string) {
 }
 
 // mdFinding renders one finding under heading level h.
-func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned bool) {
+func mdFinding(p func(...string), l Locale, f Finding, note string, notes []secItem, h string, sectioned bool) {
 	if sectioned {
 		mdReadingAnchor(p, f.ID)
 	}
@@ -423,6 +423,9 @@ func mdFinding(p func(...string), l Locale, f Finding, note, h string, sectioned
 		for _, q := range recheckQuestions(f) {
 			p("  - ", mdText(l.Label("finding.recheck_questions")), " · ", mdText(q))
 		}
+	}
+	for _, x := range notes {
+		mdItem(p, x)
 	}
 	if x := f.LeadRefinement; x != nil {
 		p("- ", mdText(l.Label("finding.lead_refinement")), " · ", mdText(x.OriginalTitle))

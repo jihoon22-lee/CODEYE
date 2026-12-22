@@ -20,7 +20,7 @@ type TestCaseResults struct {
 const testResultDecoder = resultdoc.MediaType + ";schema_version=0.1"
 
 func (in Input) testCases(task *taskState, e Execution, arts map[string]ArtifactRef, sources *SourceIndex) (*TestCaseResults, string) {
-	if in.Run.Profile != "with-tests" || in.Attempt.Cleanup != "confirmed" || task.facts.Stage != string(domain.StageTest) ||
+	if !RunsTests(in.Run.Profile) || in.Attempt.Cleanup != "confirmed" || task.facts.Stage != string(domain.StageTest) ||
 		!testTaskKey(e.TaskKey) || e.Name != "test.run" || !confirmedTestExit(e) || e.StdoutTruncated || e.StderrTruncated ||
 		task.facts.Status != string(task.manifest.Status) || uniqueTestRun(task.manifest.Executions) == nil {
 		return nil, ""
@@ -69,7 +69,7 @@ func validateTestCases(r Report) error {
 		if cases == nil {
 			continue
 		}
-		if !builderAtLeast(r.Builder.Version, TestCaseResultsSince) || r.Inputs.Profile != "with-tests" || r.Attempt.CleanupState != "confirmed" ||
+		if !builderAtLeast(r.Builder.Version, TestCaseResultsSince) || !r.readsTests() || r.Attempt.CleanupState != "confirmed" ||
 			e.Name != "test.run" || !testTaskKey(e.TaskKey) || !confirmedTestExit(e) || e.StdoutTruncated || e.StderrTruncated || accepted[e.TaskKey] != 1 ||
 			(!r.Export.IncludeCode && len(cases.Cases) > 0) || resultdoc.ValidateCases(cases.Runner, cases.Counts, cases.Cases, nil) != nil {
 			return invalidf("invalid test case results")

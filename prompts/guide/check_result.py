@@ -513,6 +513,9 @@ def self_test(schema, plan):
 
 
 def main():
+    # 한글을 모르는 콘솔(Windows의 cp1252)에서도 결과를 읽을 수 있게 한다.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="분석 결과 파일을 검사한다")
     parser.add_argument("result", nargs="?", type=Path, help="결과 파일")
     parser.add_argument("--commands", type=Path, help="명령 기록 파일. 한 줄에 {\"id\": \"C1\", ...} 하나")

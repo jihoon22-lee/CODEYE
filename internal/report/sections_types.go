@@ -70,6 +70,10 @@ const (
 	ScreenNotScreened = "not_screened"
 	ScreenFailed      = "screen_failed"
 	ScreenNoModel     = "no_model_input"
+	// ScreenMasked: the stages read the project as it is, and the values the
+	// secrets analysis found are masked in every text and output they kept
+	// (builder AnalysisSince).
+	ScreenMasked = "masked_in_records"
 )
 
 // SectionStage is the display stage state of the tasks a section covers,

@@ -1071,7 +1071,8 @@ func (g *callGraph) reach(t *testing.T, roots ...string) map[*graphNode]*graphNo
 				}
 			case *ast.AssignStmt:
 				for i, lhs := range node.Lhs {
-					if i < len(node.Rhs) && len(node.Lhs) == len(node.Rhs) && types.IsInterface(n.info.TypeOf(lhs)) {
+					// The variable of a type switch has a type in each case only.
+					if to := n.info.TypeOf(lhs); to != nil && i < len(node.Rhs) && len(node.Lhs) == len(node.Rhs) && types.IsInterface(to) {
 						handle(n.info.TypeOf(node.Rhs[i]), n)
 					}
 				}

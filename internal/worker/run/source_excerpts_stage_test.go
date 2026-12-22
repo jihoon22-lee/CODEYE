@@ -1,0 +1,44 @@
+package run
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+)
+
+// TC-1718: the places of the problems a stage recorded are citations of report
+// findings, so their lines are kept with the run; a place outside the
+// project's files asks for nothing.
+func TestSourceExcerptsOfStageProblems(t *testing.T) {
+	part, err := stagedoc.ReadPart(json.RawMessage(`{"status":"done","checks":[{"checklist_id":"loans","locations":["app/cli.py:3"]}],
+		"problems":[{"id":"late","locations":["app/loans.py:88-90","README.md:20"]},{"id":"limit","locations":["app/loans.py:88","gone.py:1","app/loans.py"]}],
+		"verdicts":[{"problem_id":"late","locations":["app/db.py:30"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]source.Entry{}
+	for _, p := range []string{"app/loans.py", "app/cli.py", "app/db.py", "README.md"} {
+		files[p] = source.Entry{Path: p, SHA256: "sha-" + p, Kind: "file"}
+	}
+	g := excerptGroups{ends: map[excerptRequest]int{}}
+	g.addStage(part, func(p string) (string, bool) { e, ok := files[p]; return e.SHA256, ok })
+	doc := g.collect("run", "attempt", "digest", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, true, true)
+	var got []string
+	for _, x := range doc.Items {
+		got = append(got, x.Path)
+		if x.Path == "app/loans.py" && (x.Anchor != 88 || x.Excerpt.EndLine != 90) {
+			t.Errorf("the longest citation of a line is kept: %+v", x)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"README.md", "app/db.py", "app/loans.py"}) || len(doc.Omitted) != 0 {
+		t.Fatalf("excerpts of %v, omitted %+v", got, doc.Omitted)
+	}
+	g = excerptGroups{ends: map[excerptRequest]int{}}
+	if g.addStage(stagedoc.Part{}, func(string) (string, bool) { return "", false }); !g.empty() {
+		t.Error("a stage without a problem asks for nothing")
+	}
+}

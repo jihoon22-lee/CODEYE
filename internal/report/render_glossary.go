@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 //go:embed reportui/overview_glossary.json
@@ -21,6 +22,9 @@ var koreanGuideLines = func() []string {
 }()
 
 func (v view) ReadingGuide() secPart {
+	if v.R.Analysis != nil {
+		return secPart{Fold: v.L.Label("reading.guide"), Paras: strings.Split(v.L.Label("analysis.guide"), "\n")}
+	}
 	return secPart{Fold: v.L.Label("reading.guide"), Paras: v.L.GuideLines}
 }
 

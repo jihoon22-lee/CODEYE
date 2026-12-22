@@ -14,6 +14,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
@@ -57,9 +59,15 @@ type stagesRun struct {
 	noRecord  map[string]bool
 	status    map[string]string
 	condition map[string]string
-	rows      map[string][]fixtureRow
-	findings  map[string]stagedoc.Finding
-	profile   string
+	// why is who decided a stage's status where the stage did not.
+	why      map[string]string
+	rows     map[string][]fixtureRow
+	findings map[string]stagedoc.Finding
+	// symbols are the declarations around the problems' places.
+	symbols map[string]string
+	// lines are the source lines the run kept.
+	lines   []sourceexcerpt.Item
+	profile string
 
 	in Input
 }
@@ -87,9 +95,10 @@ func newStagesRun(t *testing.T) *stagesRun {
 	var form struct {
 		Stages map[string]map[string]any `json:"stages"`
 	}
-	s := &stagesRun{noRecord: map[string]bool{}, status: map[string]string{}, condition: map[string]string{}, profile: "stages"}
+	s := &stagesRun{noRecord: map[string]bool{}, status: map[string]string{}, condition: map[string]string{}, why: map[string]string{"structure": "stage_cut_short"}, profile: "stages"}
 	read("analysis.json", &form)
 	read("commands.json", &s.commands)
+	read("lines.json", &s.lines)
 	s.parts = form.Stages
 	s.rows = map[string][]fixtureRow{
 		"ruff": {
@@ -103,6 +112,8 @@ func newStagesRun(t *testing.T) *stagesRun {
 			{rowLoanQuery, "codeye.python.sql-injection", "HTTP request input is built into the text of an SQL statement", "error", "security", "app/loans.py", 97},
 		},
 	}
+	s.symbols = map[string]string{"app/loans.py:88": "return_loan", "app/loans.py:39": "create_loan", "app/loans.py:31-46": "create_loan", "app/books.py:18": "list_books",
+		"app/books.py:20-28": "list_books", "app/books.py:33": "sort_clause", "app/books.py:57-66": "delete_book", "app/cli.py:21": "import_books", "app/cli.py:29": "import_books", "app/cli.py:34-52": "import_books"}
 	s.findings = map[string]stagedoc.Finding{"F1": {TaskKey: "ruff", ObservationID: rowFee}, "F2": {TaskKey: "ruff", ObservationID: rowBroadCLI}, "F3": {TaskKey: "ruff", ObservationID: rowBroadDB},
 		"F4": {TaskKey: "gitleaks", ObservationID: rowPassword}, "F5": {TaskKey: "opengrep", ObservationID: rowBookSort}, "F6": {TaskKey: "opengrep", ObservationID: rowLoanQuery}}
 	return s
@@ -291,6 +302,7 @@ func (s *stagesRun) input(t *testing.T) {
 		attach(mt, art("observations", analysis.MediaObservations, "", 0, canonical(t, d)))
 	}
 	at := start.Add(time.Minute)
+	var last *analysis.ManifestTask
 	for i, st := range fixtureStages {
 		status := s.status[st.id]
 		if status == "" {
@@ -306,9 +318,22 @@ func (s *stagesRun) input(t *testing.T) {
 		}
 		d := stagedoc.Document{RunID: run, AttemptID: attempt, Snapshot: digest, TaskKey: mt.Key, Stage: st.id, Title: st.title, Order: i + 1, GuideSHA256: strings.Repeat("9", 64),
 			Project: stagedoc.Project{Name: "reading-room", Revision: "unknown"}, Result: raw, Why: "stage_reported", Condition: s.condition[st.id], StartedAt: at,
-			Conversations: []stagedoc.Conversation{{Number: 1, StartedAt: at, EndedAt: at.Add(3 * time.Minute), Messages: 1, Steps: 8, Records: 4}}}
+			Conversations: []stagedoc.Conversation{{Number: 1, StartedAt: at, EndedAt: at.Add(3 * time.Minute), Messages: 1, Steps: 8, Records: 4, Model: "example/model", Effort: "high"}}}
+		if why := s.why[st.id]; why != "" {
+			d.Why = why
+		}
 		if st.id == "static_analysis" {
 			d.Findings = s.findings
+		}
+		if p, err := stagedoc.ReadPart(raw); err == nil && len(s.symbols) > 0 {
+			d.Symbols = map[string]string{}
+			for _, e := range p.Lists["problems"] {
+				for _, place := range entry(e).strs("locations") {
+					if name := s.symbols[place]; name != "" {
+						d.Symbols[place] = name
+					}
+				}
+			}
 		}
 		for j, c := range s.commands {
 			if c.Stage != st.id {
@@ -337,6 +362,30 @@ func (s *stagesRun) input(t *testing.T) {
 			t.Fatal(err)
 		}
 		attach(mt, art("other", stagedoc.MediaType, "", 0, body))
+		last = mt
+	}
+	if last != nil && len(s.lines) > 0 {
+		var entries struct {
+			Entries []source.Entry `json:"entries"`
+		}
+		if err := json.Unmarshal(src, &entries); err != nil {
+			t.Fatal(err)
+		}
+		doc := sourceexcerpt.Document{SchemaVersion: sourceexcerpt.OmittedVersion, RunID: run, AttemptID: attempt, Snapshot: digest, Items: []sourceexcerpt.Item{}}
+		for _, x := range s.lines {
+			x.EndLine = x.StartLine + strings.Count(x.Text, "\n")
+			for _, e := range entries.Entries {
+				if e.Path == x.Path {
+					x.SHA256 = e.SHA256
+				}
+			}
+			doc.Items = append(doc.Items, x)
+		}
+		body, err := sourceexcerpt.Encode(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attach(last, art("other", sourceexcerpt.MediaType, "", 0, body))
 	}
 	body, err := rm.MarshalCanonical()
 	if err != nil {
@@ -344,20 +393,4 @@ func (s *stagesRun) input(t *testing.T) {
 	}
 	m := art("result_manifest", analysis.MediaResultManifest, "", 0, body)
 	s.in.ResultManifest = &m
-}
-
-func TestStagesFixtureBuilds(t *testing.T) {
-	r := newStagesRun(t).build(t)
-	if len(r.Observations) != 6 {
-		t.Fatalf("observations %d, limitations %v", len(r.Observations), r.Limitations)
-	}
-	if p := os.Getenv("STAGES_DUMP"); p != "" {
-		b, err := Marshal(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 }

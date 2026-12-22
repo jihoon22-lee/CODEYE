@@ -493,13 +493,20 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
 
     A hypothesis about diagnostics outside shipped code (hypothesis_not_shipped, builder 25) is neither an
     action item nor a pending candidate whatever its verification said. A candidate not sent to verification
-    (unreviewed with candidate_not_shipped, builder 24) is not pending either. Both are listed, not counted."""
+    (unreviewed with candidate_not_shipped, builder 24) is not pending either. Both are listed, not counted.
+    Of a stages run (builder 43) an improvement is none of the three, a problem the recheck did not confirm is
+    pending but never one to check first, and a tool result the static analysis stage settled is not pending."""
     version = (report.get("builder") or {}).get("version")
     hypothesis_marks = marker_in_effect(version, HYPOTHESIS_NOT_SHIPPED_SINCE)
     candidate_marks = marker_in_effect(version, CANDIDATE_NOT_SHIPPED_SINCE)
     actionable = pending = refuted = 0
     candidates = []
+    settled = {o["id"] for o in report.get("observations", []) if "judgement" in o and not o["task_key"].startswith("gitleaks") and
+               (o["judgement"]["verdict"] == "skip" or "finding_id" in o["judgement"])}
     for f in report["findings"]:
+        problem = f.get("problem")
+        if problem and problem["result_item"] == "improvement":
+            continue
         limits = f.get("limitations", [])
         hypothesis = hypothesis_marks and HYPOTHESIS_NOT_SHIPPED in limits
         hidden = f["disposition"] in HIDDEN_DISPOSITIONS
@@ -512,7 +519,11 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
         elif f["validation"] in ("unreviewed", "inconclusive"):
             if hypothesis or (f["validation"] == "unreviewed" and candidate_marks and CANDIDATE_NOT_SHIPPED in limits):
                 continue
+            if f["observation_ids"] and set(f["observation_ids"]) <= settled:
+                continue
             pending += 1
+            if problem:
+                continue
             # A reference result (builder 36) is no candidate to check first (ComputeSummary).
             if not hidden and not f.get("reference"):
                 candidates.append((2 if TRIAGE_FINDING_ID.match(f["id"]) else 3, f))

@@ -241,6 +241,9 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 			ledgerGaps(cr.Ledger, add)
 		}
 	}
+	if r.staged() {
+		out = slices.DeleteFunc(out, stageTells)
+	}
 	sort.SliceStable(out, func(a, b int) bool {
 		x, y := out[a], out[b]
 		if gapSectionOrder[x.Section] != gapSectionOrder[y.Section] {
@@ -252,6 +255,20 @@ func (c sectionContext) gaps(oversized []string) []Gap {
 		return deref(x.Subject) < deref(y.Subject)
 	})
 	return out
+}
+
+// stageTells reports a gap a stages run's own stages answer for: what a
+// model role did not read, and what the platform's document discovery and
+// test runs left out. The stages read the documents and run the tests
+// themselves, and analysis.results.not_done says what they did not do.
+func stageTells(g Gap) bool {
+	switch g.Code {
+	case "model_not_performed", "overlap_not_assessed", "review_tasks_not_planned", "tests_not_run", "test_results_partial":
+		return true
+	case "discovery_limitation":
+		return g.Section == SectionDocuments
+	}
+	return g.Section == SectionDocuments && strings.HasPrefix(g.Code, "document_")
 }
 
 func splitCode(c string) (string, *string) {
@@ -372,7 +389,7 @@ func overviewOf(r Report) Overview {
 				n["observations"] += len(t.ObservationIDs)
 			}
 		}
-		fs := ComputeSummary(findingsOf(r, StaticFindingIDs(r)), nil)
+		fs := ComputeSummary(findingsOf(r, StaticFindingIDs(r)), r.Observations)
 		n["findings"], n["actionable"], n["pending"] = fs.TotalFindings, fs.ActionableFindings, fs.PendingCandidates
 		line(SectionStaticAnalysis, &s.Stage, n)
 		need("0", SectionStaticAnalysis, "actionable_findings", fs.ActionableFindings)
@@ -393,7 +410,7 @@ func overviewOf(r Report) Overview {
 		need("1", SectionSecrets, "secrets_detected", secretsToCheck(r))
 	}
 	if cr := r.CodeReview; cr != nil {
-		fs := ComputeSummary(findingsOf(r, cr.FindingIDs), nil)
+		fs := ComputeSummary(findingsOf(r, cr.FindingIDs), r.Observations)
 		n := map[string]int{"calls": cr.Calls, "findings": fs.TotalFindings, "actionable": fs.ActionableFindings, "pending": fs.PendingCandidates, "refuted": fs.RefutedFindings}
 		notSent, primaryNotSent := 0, -1
 		if l := cr.Ledger; l != nil && len(l.Modules) > 0 {
@@ -440,7 +457,8 @@ func overviewOf(r Report) Overview {
 		// A run that did not ask for an AI review sent nothing by choice:
 		// no attention says the review or its scope is missing (A181).
 		switch {
-		case reviewNotRequestedRule(r):
+		case reviewNotRequestedRule(r) || r.staged():
+			// The analysis says what each stage of a stages run did.
 		case r.Coverage.AIReview.Status != AIReviewPerformed:
 			need("5", SectionCodeReview, "model_review_not_performed", 1)
 		}
