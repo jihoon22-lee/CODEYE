@@ -14,7 +14,7 @@ import (
 )
 
 // Python pack (docs/ANALYZERS.md#python-팩): ruff is the Python baseline, so a node with only
-// --ruff advertises deep-review.
+// --ruff advertises the analysis.
 func TestRuffOnlyNodeAdvertisesDeepReview(t *testing.T) {
 	ruff := os.Getenv("CODEYE_TEST_RUFF")
 	if ruff == "" {

@@ -34,7 +34,7 @@ type testHandler struct {
 }
 
 func (h *testHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
 }
 func (h *testHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
 	if h.tasks != nil {
@@ -245,7 +245,7 @@ func (fa *fakeAgent) hello(e env) {
 }
 
 func localJob(e env) *workerproto.Job {
-	return &workerproto.Job{Attempt: workerproto.AttemptRef{ID: domain.NewID(), RunID: domain.NewID(), Epoch: 1}, Profile: "deep-review", Scope: json.RawMessage(`{"kind":"full"}`), Source: workerproto.JobSource{Kind: "local", ApprovedRoot: e.src, RelativePath: "."}}
+	return &workerproto.Job{Attempt: workerproto.AttemptRef{ID: domain.NewID(), RunID: domain.NewID(), Epoch: 1}, Profile: "stages", Scope: json.RawMessage(`{"kind":"full"}`), Source: workerproto.JobSource{Kind: "local", ApprovedRoot: e.src, RelativePath: "."}}
 }
 
 func waitComplete(t *testing.T, fa *fakeAgent) *workerproto.Complete {
@@ -333,7 +333,7 @@ func TestCancelKillsGrandchildAndReportsCancelled(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	fa.conn.Send(&workerproto.Cancel{Reason: workerproto.CancelRunRequested})
 	c := waitComplete(t, fa)
-	if c.Outcome != "cancelled" || c.CleanupState != "confirmed" || c.Reason == nil || *c.Reason != "cancelled" || c.ResultManifestClientArtifact != nil {
+	if c.Outcome != "cancelled" || c.CleanupState != "confirmed" || c.Reason == nil || *c.Reason != "cancelled" || c.ResultManifestClientArtifact == nil {
 		t.Fatalf("complete %+v", c)
 	}
 	if groupAlive(ps.PGID) {

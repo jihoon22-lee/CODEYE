@@ -41,7 +41,7 @@ func TestSelected(t *testing.T) {
 	}, scope)
 	job := fx.Job
 	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
-	job.Profile = "with-tests"
+	job.Profile = "stages"
 	p, err := plans(job)
 	if err != nil || len(p) != 1 || p[0].spec.Key != goKey || p[0].spec.Stage != domain.StageTest {
 		t.Fatalf("plan %+v, %v", p, err)

@@ -89,7 +89,7 @@ func newFixture(t testing.TB, base string, files map[string][]byte, scope domain
 	if scope.Kind == "" {
 		scope.Kind = "full"
 	}
-	return Fixture{SourceRoot: src, Job: analysis.Job{RunID: "run-1", AttemptID: "attempt-1", Epoch: 1, Profile: "deep-review", Scope: scope, Snapshot: loaded, Scratch: scratch}}
+	return Fixture{SourceRoot: src, Job: analysis.Job{RunID: "run-1", AttemptID: "attempt-1", Epoch: 1, Profile: "stages", Scope: scope, Snapshot: loaded, Scratch: scratch}}
 }
 
 // Canary writes a file outside any source tree holding value and returns

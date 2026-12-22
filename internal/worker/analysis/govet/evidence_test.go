@@ -52,7 +52,7 @@ func TestRealTargetEvidence(t *testing.T) {
 	}
 	loaded.WorkspaceDir = ws
 	snapBefore := packtest.TreeHash(t, loaded.SnapshotDir)
-	job := analysis.Job{RunID: "evidence-run", AttemptID: "evidence-attempt", Epoch: 1, Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: scratch}
+	job := analysis.Job{RunID: "evidence-run", AttemptID: "evidence-attempt", Epoch: 1, Profile: "stages", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: scratch}
 	h := newHandler(t, Config{GoModCache: modcache})
 	tasks, err := h.Plan(ctx, job)
 	if err != nil {

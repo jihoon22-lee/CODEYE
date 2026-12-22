@@ -23,7 +23,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -51,9 +50,8 @@ func rustFixture(t *testing.T, name string) map[string]string {
 	return out
 }
 
-// runRustPack runs the production deep-review composition (discovery → the
-// analyzer composite → review roles) through the real worker on a Rust
-// snapshot. goExe is configured because go vet is the only other baseline
+// runRustPack runs the platform's tasks (discovery → the analyzer composite)
+// through the real worker on a Rust snapshot. goExe is configured because go vet is the only other baseline
 // analyzer; the snapshot has no Go, so go vet plans nothing. allow is the
 // node operator's repository-code grant for the job's source.
 func runRustPack(t *testing.T, files map[string]string, tools map[string]string, allow bool) packRun {
@@ -80,7 +78,7 @@ func runRustPack(t *testing.T, files map[string]string, tools map[string]string,
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := discovery.Wrap(review.Handler{Static: c}, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe, Analyzers: builtin.Probes(cfg)}})
+	h, err := discovery.Wrap(c, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe, Analyzers: builtin.Probes(cfg)}})
 	if err != nil {
 		t.Fatal(err)
 	}

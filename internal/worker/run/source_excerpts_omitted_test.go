@@ -1,10 +1,8 @@
 package run
 
 import (
-	"fmt"
 	"testing"
 
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
@@ -23,7 +21,7 @@ func (s screenedSnapshot) Range(e source.Entry, start, end int) (sourceexcerpt.E
 func screenedFixture() (map[string]source.Entry, excerptGroups) {
 	files := map[string]source.Entry{"a.go": {Path: "a.go", SHA256: "sha-a.go", Kind: "file"}}
 	g := excerptGroups{ends: map[excerptRequest]int{}}
-	g.addRecord(syntheticReview("a.go", 4, 0), false) // cites lines 1, 11, 21, 31
+	g.cite("a.go", 4) // cites lines 1, 11, 21, 31
 	return files, g
 }
 
@@ -69,17 +67,7 @@ func TestSourceExcerptsListNoOmissionsForAnOlderController(t *testing.T) {
 func TestSourceExcerptsListFindingCitationsTheCapsLeftOut(t *testing.T) {
 	files := map[string]source.Entry{}
 	g := excerptGroups{ends: map[excerptRequest]int{}}
-	var rec record.Record
-	var cited []string
-	for i := range 250 {
-		file := fmt.Sprintf("f%03d.go", i)
-		files[file] = source.Entry{Path: file, SHA256: "sha-" + file, Kind: "file"}
-		id := "ev_find_" + file
-		rec.Evidence = append(rec.Evidence, record.Excerpt{ID: id, Path: file, SHA256: "sha-" + file, Start: 1, End: 20, Kind: "code", Origin: record.OriginCited})
-		cited = append(cited, id)
-	}
-	rec.Candidates = []record.Candidate{{CandidateText: record.CandidateText{ID: "investigate_1", Evidence: cited}}}
-	g.addRecord(rec, false)
+	g.citeBulk(files, 250)
 	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true, true)
 	body, err := sourceexcerpt.Encode(doc)
 	if err != nil || len(body) > sourceexcerpt.MaxBytes {

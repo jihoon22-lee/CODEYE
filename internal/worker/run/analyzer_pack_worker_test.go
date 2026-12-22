@@ -26,7 +26,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
@@ -50,9 +49,9 @@ type packRun struct {
 	blobs [][]byte
 }
 
-// runPack runs the production deep-review composition (discovery → the
-// analyzer composite → review roles) through the real worker on a small
-// Go module with a go vet and a staticcheck finding.
+// runPack runs the platform's tasks (discovery → the analyzer composite)
+// through the real worker on a small Go module with a go vet and a
+// staticcheck finding.
 func runPack(t *testing.T, tools map[string]string) packRun {
 	return runPackFiles(t, map[string]string{
 		"main.go":    "package main\n",
@@ -148,7 +147,7 @@ func runPackInputs(t *testing.T, files map[string]string, tools map[string]strin
 	if catalog != nil {
 		c = catalog(t, c)
 	}
-	h, err := discovery.Wrap(review.Handler{Static: c}, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe, Analyzers: builtin.Probes(cfg)}})
+	h, err := discovery.Wrap(c, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe, Analyzers: builtin.Probes(cfg)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +530,7 @@ func TestDependencyAndTestModuleGapsReachReport(t *testing.T) {
 	}()
 	fa.hello(e)
 	job := localJob(e)
-	job.Profile = "with-tests"
+	job.Profile = "stages"
 	job.AllowDependencyFetch = true
 	if err := fa.conn.Send(job); err != nil {
 		t.Fatal(err)
@@ -548,7 +547,7 @@ func TestDependencyAndTestModuleGapsReachReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := reportInput(t, fa, m, id)
-	input.Run.Profile = "with-tests"
+	input.Run.Profile = "stages"
 	for i := range input.Tasks {
 		key := input.Tasks[i].Key
 		if strings.HasPrefix(key, "test.") {

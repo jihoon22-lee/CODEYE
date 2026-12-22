@@ -35,7 +35,7 @@ import (
 const (
 	HandlerName    = "go-vet"
 	HandlerVersion = "1"
-	Capability     = "analysis:deep-review"
+	Capability     = "analysis:stages"
 )
 
 // Defaults for one execution.

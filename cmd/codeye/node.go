@@ -6,7 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"io"
 	"os"
 	"path/filepath"
@@ -98,10 +98,10 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	// The direct path's recheck of static analysis results
 	// (docs/REVIEW.md#정적-분석-결과-다시-확인): on unless turned off.
 	modelRecheckStaticOff := fs.Bool("model-recheck-static-off", false, "")
-	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
-	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
-	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
-	reviewOutputTokens := fs.Int("review-output-tokens", review.DefaultOutputTokens, "")
+	reviewMaxCalls := fs.Int("review-max-calls", record.DefaultMaxCalls, "")
+	reviewParallel := fs.Int("review-parallel", record.DefaultParallel, "")
+	reviewRequestBytes := fs.Int("review-request-bytes", opencode.DefaultRequestBytes, "")
+	reviewOutputTokens := fs.Int("review-output-tokens", opencode.DefaultOutputTokens, "")
 	fs.Var(&modelRoots, "model-source-root", "")
 	// The repository-code grant (docs/ANALYZERS.md#저장소-코드-실행-허가) is a node operator setting
 	// per local source root, like the model-source grant; nothing in a run
@@ -194,7 +194,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "invalid agent options; use codeye --help")
 		return agent.ExitUsage
 	}
-	if !review.ValidMaxCalls(*reviewMaxCalls) {
+	if !record.ValidMaxCalls(*reviewMaxCalls) {
 		fmt.Fprintln(stderr, "invalid --review-max-calls; expected 15..2013 (default 99)")
 		return agent.ExitUsage
 	}
@@ -206,16 +206,16 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "invalid --go-build-cache-max-bytes; expected 0 (default limit) or more")
 		return agent.ExitUsage
 	}
-	if !review.ValidParallel(*reviewParallel) {
-		fmt.Fprintf(stderr, "invalid --review-parallel; expected 1..%d (default %d)\n", review.MaxParallel, review.DefaultParallel)
+	if !record.ValidParallel(*reviewParallel) {
+		fmt.Fprintf(stderr, "invalid --review-parallel; expected 1..%d (default %d)\n", record.MaxParallel, record.DefaultParallel)
 		return agent.ExitUsage
 	}
-	if !review.ValidRequestBytes(*reviewRequestBytes) {
-		fmt.Fprintf(stderr, "invalid --review-request-bytes; expected %d..%d (default %d)\n", review.MinRequestBytes, review.MaxRequestBytes, review.DefaultRequestBytes)
+	if !opencode.ValidRequestBytes(*reviewRequestBytes) {
+		fmt.Fprintf(stderr, "invalid --review-request-bytes; expected %d..%d (default %d)\n", opencode.MinRequestBytes, opencode.MaxRequestBytes, opencode.DefaultRequestBytes)
 		return agent.ExitUsage
 	}
-	if !review.ValidOutputTokens(*reviewOutputTokens) {
-		fmt.Fprintf(stderr, "invalid --review-output-tokens; expected %d..%d (default %d)\n", review.MinOutputTokens, review.MaxOutputTokens, review.DefaultOutputTokens)
+	if !opencode.ValidOutputTokens(*reviewOutputTokens) {
+		fmt.Fprintf(stderr, "invalid --review-output-tokens; expected %d..%d (default %d)\n", opencode.MinOutputTokens, opencode.MaxOutputTokens, opencode.DefaultOutputTokens)
 		return agent.ExitUsage
 	}
 	if len(testSettings.GoRun) > 512 || strings.ContainsAny(testSettings.GoRun, "\x00\r\n") {
@@ -385,7 +385,6 @@ func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
 	tools := &workerRuntimePaths{caller: model}
 	return workerrun.Main(ctx, workerrun.Config{In: in, Out: out, Stderr: stderr,
 		PrepareAttempt:     model.prepareAttempt,
-		SerialModel:        model.servesOneAtATime,
 		RefreshHandlers:    tools.refresh,
 		AttemptEnvironment: tools.attemptEnvironment,
 		Handlers: func(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
@@ -475,7 +474,7 @@ func workerHandlers(ctx context.Context, h *workerproto.Hello, runner executor.R
 	return workerHandlersWithCaller(ctx, h, runner, workerModel(h))
 }
 
-func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller review.Caller) ([]analysis.Handler, []string, error) {
+func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller any) ([]analysis.Handler, []string, error) {
 	hs, codes, _, err := workerHandlersFacts(ctx, h, runner, caller)
 	return hs, codes, err
 }
@@ -483,14 +482,14 @@ func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner 
 // workerHandlersFacts is workerHandlersWithCaller plus the startup probe
 // versions of the usable analyzers and toolchains (the tool facts of the
 // analysis input key, A97).
-func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller review.Caller) ([]analysis.Handler, []string, map[string]string, error) {
-	if h.ReviewMaxCalls != 0 && !review.ValidMaxCalls(h.ReviewMaxCalls) {
+func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller any) ([]analysis.Handler, []string, map[string]string, error) {
+	if h.ReviewMaxCalls != 0 && !record.ValidMaxCalls(h.ReviewMaxCalls) {
 		return nil, nil, nil, errors.New("review call ceiling out of range")
 	}
-	if h.ReviewParallel != 0 && !review.ValidParallel(h.ReviewParallel) {
+	if h.ReviewParallel != 0 && !record.ValidParallel(h.ReviewParallel) {
 		return nil, nil, nil, errors.New("review parallelism out of range")
 	}
-	if !review.ValidRequestBytes(h.ReviewRequestBytes) || !review.ValidOutputTokens(h.ReviewOutputTokens) {
+	if !opencode.ValidRequestBytes(h.ReviewRequestBytes) || !opencode.ValidOutputTokens(h.ReviewOutputTokens) {
 		return nil, nil, nil, errors.New("review request budget out of range")
 	}
 	cfg := builtin.Config{GoExecutable: h.GoExecutable, GoModCache: h.GoModCache, Tools: h.AnalyzerTools, ProbeDir: h.ScratchRoot, ToolPath: h.ToolPath, JavaClasspathCatalog: h.JavaClasspathCatalog}

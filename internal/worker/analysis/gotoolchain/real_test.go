@@ -207,7 +207,7 @@ func TestRealGoTestsRunWithTheCachedToolchain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := testexec.New(emptyBase{}, testexec.Config{Go: s.node, GoModCache: cache})
 			job := s.job(t)
-			job.Profile, job.AllowRepositoryCode = "with-tests", true
+			job.Profile, job.AllowRepositoryCode = "stages", true
 			tasks, err := h.Plan(context.Background(), job)
 			if err != nil || len(tasks) != 1 {
 				t.Fatalf("plan %v %v", tasks, err)

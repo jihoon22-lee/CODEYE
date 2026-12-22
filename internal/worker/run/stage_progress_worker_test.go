@@ -21,7 +21,7 @@ import (
 type twoTalks struct{ listened *bool }
 
 func (h twoTalks) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
 }
 
 func (h twoTalks) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {

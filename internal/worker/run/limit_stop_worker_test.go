@@ -29,7 +29,7 @@ type limitHandler struct {
 }
 
 func (h *limitHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
 }
 
 func (h *limitHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
@@ -204,7 +204,7 @@ func TestLimitStoppedProcessWithUncertainCleanupFails(t *testing.T) {
 type capStopsHandler struct{ reads *bool }
 
 func (h capStopsHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
 }
 
 func (h capStopsHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {

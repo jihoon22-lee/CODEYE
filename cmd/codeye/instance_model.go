@@ -17,7 +17,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -123,8 +122,9 @@ func localModelSettings(path, root string, env instance.ModelEnv) *workerproto.M
 		OpenCodeDataHome: env.OpenCodeDataHome()}
 }
 
-// A worker serves multiple attempts. Review calls in one attempt share the
-// same selection, while a new attempt reads the current atomic config file.
+// A worker serves multiple attempts. The conversations of one attempt share
+// the same selection, while a new attempt reads the current atomic config
+// file.
 type instanceModelCaller struct {
 	settings   *workerproto.ModelSettings
 	static     opencode.Config
@@ -151,15 +151,6 @@ type instanceModelCaller struct {
 	versions map[string]string
 }
 
-var _ review.Caller = (*instanceModelCaller)(nil)
-
-func (c *instanceModelCaller) Review(ctx context.Context, runner executor.Runner, q opencode.Request) opencode.Reply {
-	if c.unusableFor(q.Scratch) {
-		return opencode.Reply{Reason: opencode.ReasonConfigurationUnusable, Cleanup: executor.CleanupNotStarted}
-	}
-	return c.checked(q.Scratch).Review(ctx, runner, q)
-}
-
 // unusableFor reports an attempt whose configuration sets a model that could
 // not be resolved (prepareAttempt).
 func (c *instanceModelCaller) unusableFor(scratch string) bool {
@@ -168,12 +159,12 @@ func (c *instanceModelCaller) unusableFor(scratch string) bool {
 	return scratch == c.scratch && c.unusable
 }
 
-// checked is selected with the service's copy checked again before the
-// call: a copy replaced or corrupted during the attempt is not run; that
-// call and the attempt's later ones run the executable it was taken from,
-// with opencode_copy_unused, as at the attempt's start. The digest is
-// remembered for the file's size, change time and inode, so an unchanged
-// copy costs a stat.
+// checked is the configuration of the attempt in scratch (zero: no model),
+// with the service's copy checked again before the call: a copy replaced or
+// corrupted during the attempt is not run; that call and the attempt's later
+// ones run the executable it was taken from, with opencode_copy_unused, as at
+// the attempt's start. The digest is remembered for the file's size, change
+// time and inode, so an unchanged copy costs a stat.
 func (c *instanceModelCaller) checked(scratch string) opencode.Config {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -188,8 +179,9 @@ func (c *instanceModelCaller) checked(scratch string) opencode.Config {
 	return c.caller
 }
 
-// selectedWithCopy is selected with the service's copy when the attempt's
-// calls run it (nil otherwise).
+// selectedWithCopy is the configuration of the attempt in scratch (zero: no
+// model) with the service's copy when the attempt's calls run it (nil
+// otherwise).
 func (c *instanceModelCaller) selectedWithCopy(scratch string) (opencode.Config, *instance.OpenCodeCopy) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -200,32 +192,6 @@ func (c *instanceModelCaller) selectedWithCopy(scratch string) (opencode.Config,
 		return c.caller, rec
 	}
 	return c.caller, nil
-}
-
-// Exploration answers from the configuration the attempt in scratch selected
-// (prepareAttempt), the one its Review calls use; an attempt it did not
-// prepare has no model and does not explore.
-func (c *instanceModelCaller) Exploration(scratch, role string) (bool, explore.Budget) {
-	return c.selected(scratch).Exploration(scratch, role)
-}
-
-// ReviewOptions answers from the configuration the attempt in scratch
-// selected, as Exploration does; an attempt it did not prepare has every
-// option off.
-func (c *instanceModelCaller) ReviewOptions(scratch string) opencode.ReviewOptions {
-	return c.selected(scratch).ReviewOptions(scratch)
-}
-
-var _ review.OptionsCaller = (*instanceModelCaller)(nil)
-
-// selected is the configuration of the attempt in scratch (zero: no model).
-func (c *instanceModelCaller) selected(scratch string) opencode.Config {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if scratch != c.scratch {
-		return opencode.Config{}
-	}
-	return c.caller
 }
 
 func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
@@ -298,9 +264,8 @@ func (c *instanceModelCaller) prepareAttempt(scratch string) []string {
 	return c.protected
 }
 
-// readVersion reads the release of the attempt's OpenCode, which decides the
-// automatic review path (opencode.DirectReviewChoice) and whether a stage's
-// conversation can offer tools (ToolSessions): the release of the
+// readVersion reads the release of the attempt's OpenCode, which decides
+// whether a stage's conversation can offer tools (ToolSessions): the release of the
 // executable the calls use, that is the kept copy's recorded release, else
 // the release read from the executable once per worker. Called with c.mu
 // held, before the attempt's source is acquired, never while a plan is made.
@@ -330,29 +295,8 @@ func (c *instanceModelCaller) readVersion() {
 // replace it.
 var readOpenCodeVersions = instance.DetectOpenCode
 
-// ReviewPath answers from the configuration the attempt in scratch selected
-// and its OpenCode release (prepareAttempt): an attempt it did not prepare
-// runs the excerpt path.
-func (c *instanceModelCaller) ReviewPath(scratch string) opencode.PathChoice {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if scratch != c.scratch {
-		return opencode.DirectReviewChoice(opencode.Config{ReviewPath: opencode.ReviewPathExcerpt}, "")
-	}
-	return opencode.DirectReviewChoice(c.caller, c.version)
-}
-
-// OpenReviewSession opens a session of the configuration the attempt's
-// calls use (checked, as Review).
-func (c *instanceModelCaller) OpenReviewSession(runner executor.Runner, scratch, snapshotDigest, role string, protected []string) (review.ReviewSession, error) {
-	if c.unusableFor(scratch) {
-		return unusableSession{}, nil
-	}
-	return c.checked(scratch).OpenSession(runner, scratch, snapshotDigest, role, protected)
-}
-
 // unusableSession answers every message of an attempt whose configuration
-// sets a model that could not be resolved, as Review does.
+// sets a model that could not be resolved.
 type unusableSession struct{}
 
 func (unusableSession) Send(context.Context, opencode.Message) opencode.Reply {
@@ -360,8 +304,6 @@ func (unusableSession) Send(context.Context, opencode.Message) opencode.Reply {
 }
 
 func (unusableSession) Close() executor.Cleanup { return executor.CleanupConfirmed }
-
-var _ review.SessionCaller = (*instanceModelCaller)(nil)
 
 // sharedLoginPaths are the places a shared OpenCode login reads and writes,
 // which an analysed project must not be or contain: for store the OpenCode
@@ -390,15 +332,6 @@ func sharedLoginPaths(mode, dataDir, home, dataHome, configFile string) []string
 		}
 	}
 	return out
-}
-
-// servesOneAtATime reports whether the model the attempt in scratch resolved
-// (prepareAttempt) is a budget relay, which serves one request at a time.
-// An attempt it did not prepare counts as one: the pairs then run in order.
-func (c *instanceModelCaller) servesOneAtATime(scratch string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.scratch != scratch || c.caller.RelayFile != ""
 }
 
 func (c *instanceModelCaller) pinNative(path, model, home string) {

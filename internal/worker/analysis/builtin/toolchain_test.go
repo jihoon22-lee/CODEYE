@@ -106,7 +106,7 @@ func stubJob(t *testing.T) analysis.Job {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return analysis.Job{RunID: "r", AttemptID: "a", Epoch: 1, Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: t.TempDir()}
+	return analysis.Job{RunID: "r", AttemptID: "a", Epoch: 1, Profile: "stages", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: t.TempDir()}
 }
 
 // runFakelint runs the JS analyzer's task through the composite.

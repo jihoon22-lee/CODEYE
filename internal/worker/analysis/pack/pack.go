@@ -28,7 +28,7 @@ import (
 const (
 	CompositeName    = "analyzers"
 	CompositeVersion = "1"
-	Capability       = "analysis:deep-review"
+	Capability       = "analysis:stages"
 )
 
 // Task reasons of the pack contract (TaskResult.Reason and outcome.reason).

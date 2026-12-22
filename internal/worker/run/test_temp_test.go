@@ -24,7 +24,7 @@ type tempHandler struct {
 }
 
 func (h *tempHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "temp", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "temp", Version: "1", Capability: "analysis:stages"}
 }
 func (h *tempHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
 	return []analysis.TaskSpec{{Key: "t.temp", Required: true}}, nil

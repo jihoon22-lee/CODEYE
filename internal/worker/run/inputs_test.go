@@ -133,7 +133,7 @@ func TestEnvironmentDigestCoversJobChoices(t *testing.T) {
 		"withheld":     func(j *workerproto.Job) { j.ModelReviewWithheld = true },
 		"build code":   func(j *workerproto.Job) { j.AllowRepositoryCode = true },
 		"fetch":        func(j *workerproto.Job) { j.AllowDependencyFetch = true },
-		"profile":      func(j *workerproto.Job) { j.Profile = "with-tests" },
+		"profile":      func(j *workerproto.Job) { j.Profile = "focused" },
 		"branch":       func(j *workerproto.Job) { j.Source.Branch = "release" },
 	} {
 		j := localJob(e)

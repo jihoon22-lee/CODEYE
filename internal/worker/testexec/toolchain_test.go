@@ -53,7 +53,7 @@ func TestUncertainToolchainCheckStopsTheTests(t *testing.T) {
 	}, domain.Scope{Kind: "full"})
 	job := fx.Job
 	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
-	job.Profile = "with-tests"
+	job.Profile = "stages"
 	job.AllowRepositoryCode = true
 	p, err := plans(job)
 	if err != nil || len(p) != 1 || p[0].spec.Key != goKey {

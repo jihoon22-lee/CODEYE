@@ -40,7 +40,7 @@ func jobFiles(t *testing.T, files map[string]string) analysis.Job {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return analysis.Job{RunID: "r", AttemptID: "a", Epoch: 1, Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: t.TempDir()}
+	return analysis.Job{RunID: "r", AttemptID: "a", Epoch: 1, Profile: "stages", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: t.TempDir()}
 }
 
 func version(b []byte) (string, bool) { return strings.TrimSpace(string(b)), len(b) > 0 }

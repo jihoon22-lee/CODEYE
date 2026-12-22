@@ -69,7 +69,7 @@ func snapshotOf(t *testing.T, src string, scope domain.Scope) analysis.Job {
 		t.Fatalf("clone: %v", err)
 	}
 	loaded.WorkspaceDir = ws
-	return analysis.Job{RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: "deep-review", Scope: scope, Snapshot: loaded, Scratch: scratch}
+	return analysis.Job{RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: "stages", Scope: scope, Snapshot: loaded, Scratch: scratch}
 }
 
 // jobOf writes files into a fresh source tree and snapshots it.
@@ -109,7 +109,7 @@ func exited(code int, stdout string) executor.Result {
 type noopHandler struct{ planned []analysis.TaskSpec }
 
 func (h noopHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "noop", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "noop", Version: "1", Capability: "analysis:stages"}
 }
 func (h noopHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
 	return append([]analysis.TaskSpec(nil), h.planned...), nil

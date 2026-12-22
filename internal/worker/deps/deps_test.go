@@ -56,13 +56,13 @@ func jobOf(t *testing.T, files map[string]string) (analysis.Job, string) {
 		t.Fatalf("clone: %v", err)
 	}
 	loaded.WorkspaceDir = ws
-	return analysis.Job{AllowDependencyFetch: true, RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: "deep-review", Snapshot: loaded, Scratch: scratch}, src
+	return analysis.Job{AllowDependencyFetch: true, RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: "stages", Snapshot: loaded, Scratch: scratch}, src
 }
 
 type innerHandler struct{ planned []analysis.TaskSpec }
 
 func (h innerHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "analyzers", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "analyzers", Version: "1", Capability: "analysis:stages"}
 }
 func (h innerHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
 	return append([]analysis.TaskSpec(nil), h.planned...), nil

@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 type modeHandler struct{}
 
 func (modeHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "mode", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "mode", Version: "1", Capability: "analysis:stages"}
 }
 func (modeHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {
 	return []analysis.TaskSpec{{Key: "mode.run", Required: true}}, nil
@@ -138,7 +138,7 @@ func newHarness(t *testing.T, mode string) *harness {
 }
 
 func (h *harness) job() nodeproto.Job {
-	return nodeproto.Job{Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, Source: nodeproto.JobSource{Kind: "local", SourceRootID: h.rootID, RelativePath: "."}, Resources: nodeproto.Resources{CPUMillis: 1000, MemoryBytes: 1 << 30}}
+	return nodeproto.Job{Profile: "stages", Scope: domain.Scope{Kind: "full"}, Source: nodeproto.JobSource{Kind: "local", SourceRootID: h.rootID, RelativePath: "."}, Resources: nodeproto.Resources{CPUMillis: 1000, MemoryBytes: 1 << 30}}
 }
 
 func startAgent(t *testing.T, cfg Config) (*Agent, context.CancelFunc, chan error) {

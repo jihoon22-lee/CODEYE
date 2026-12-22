@@ -29,7 +29,7 @@ type leftoverHandler struct{}
 const leftoverOriginal = "print('original')\n"
 
 func (leftoverHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
 }
 
 func (leftoverHandler) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {

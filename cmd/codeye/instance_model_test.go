@@ -3,13 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -244,13 +242,10 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	first, next := filepath.Join(root, "first"), filepath.Join(root, "next")
 	worker.prepareAttempt(first)
 	if worker.caller.Model != "" {
-		t.Fatal("the initial configuration unexpectedly enables model review")
+		t.Fatal("the initial configuration unexpectedly has a model")
 	}
-	// No model set: the call says so; the report reads it as an AI review
-	// that was not requested (A181).
-	call := opencode.Request{Scratch: first, SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Input: json.RawMessage(`{}`)}
-	if r := worker.Review(t.Context(), nil, call); r.Reason != opencode.ReasonNotConfigured {
-		t.Fatalf("no model: %q", r.Reason)
+	if reason, _ := worker.ToolSessions(first); reason != opencode.ReasonNotConfigured {
+		t.Fatalf("no model: %q", reason)
 	}
 	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"config_file":%q,"credential_file":%q}}}`, filepath.Join(root, "opencode"), profile, credential))
 	write(profile, `{"model":"corp/default","provider":{"corp":{"options":{"baseURL":"http://127.0.0.1:9000/v1","headers":{"X-Token":"{file:../tokens/private-header}"}}}}}`)
@@ -277,57 +272,18 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	if worker.caller.Model != "" {
 		t.Fatal("an unreadable native configuration left a stale caller active")
 	}
-	// A model is set but cannot be used: a requested review that failed.
-	call.Scratch = filepath.Join(root, "after")
-	if r := worker.Review(t.Context(), nil, call); r.Reason != opencode.ReasonConfigurationUnusable {
+	// A model is set but cannot be used: every message says so.
+	broken, err := worker.OpenStageSession(nil, filepath.Join(root, "after"), strings.Repeat("0", 64), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := broken.Send(t.Context(), opencode.Message{Text: "x"}); r.Reason != opencode.ReasonConfigurationUnusable {
 		t.Fatalf("unusable model: %q", r.Reason)
 	}
 	for _, name := range []string{"settings", "auth", "tokens"} {
 		if err := source.CheckProtected(root, name, protected); !errors.Is(err, source.ErrHoldsProtected) {
 			t.Fatalf("invalid native config cleared %s protection: %v", name, err)
 		}
-	}
-}
-
-// TC-313: in the service the agent has no model flags; the attempt resolves
-// agent.model from the configuration file. An attempt whose model is a
-// budget relay runs its review pairs one at a time, the next attempt with a
-// key file runs them at the configured degree, and an attempt the caller did
-// not prepare counts as serial.
-func TestServiceRelayRunsReviewPairsOneAtATime(t *testing.T) {
-	root := t.TempDir()
-	state, service := filepath.Join(root, "state"), filepath.Join(root, "service.json")
-	credential := filepath.Join(root, "model.json")
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const config = `{"schema_version":"0.1","database":{"mode":"external"}`
-	opencodeExe := filepath.Join(root, "opencode")
-	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"name":"codeye-gateway/gpt-6.2-sol","relay_file":%q,"review_parallel":4}}}`, opencodeExe, filepath.Join(root, "relay.json")))
-	cfg, err := instance.LoadForStateDir(service, knownTools(), state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if args := modelAgentArgs(cfg, instance.Layout{Root: state}); slices.Contains(args, "--model-relay-file") || !slices.Contains(args, "--model-instance-config") {
-		t.Fatalf("service agent args: %v", args)
-	}
-	worker := &instanceModelCaller{settings: localModelSettings(service, state, instance.ModelEnv{})}
-	first, next := filepath.Join(root, "first"), filepath.Join(root, "next")
-	worker.prepareAttempt(first)
-	if worker.caller.RelayFile == "" || !worker.servesOneAtATime(first) {
-		t.Fatalf("relay attempt: caller relay %q, serial %v", worker.caller.RelayFile, worker.servesOneAtATime(first))
-	}
-	write(credential, `{"schema_version":"0.1","provider":"openai","api_key":"sk-fixture","base_url":"http://127.0.0.1:9/v1"}`)
-	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"credential_file":%q,"review_parallel":4}}}`, opencodeExe, credential))
-	worker.prepareAttempt(next)
-	if worker.caller.CredentialFile != credential || worker.servesOneAtATime(next) {
-		t.Fatalf("key attempt: caller %q, serial %v", worker.caller.CredentialFile, worker.servesOneAtATime(next))
-	}
-	if !worker.servesOneAtATime(first) {
-		t.Fatal("an attempt the caller does not hold counts as parallel")
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
@@ -393,12 +392,11 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	defer releaseBuildCache()
 	ajob.RecordBuildCache = domain.ValidID(job.ProjectID)
 	ajob.ReclaimCache = w.reclaimCache(a)
-	taskContext := review.WithAttemptSourceIndex(a.ctx, ajob.ReviewView())
-	specs, err := safePlan(taskContext, handler, ajob)
+	specs, err := safePlan(a.ctx, handler, ajob)
 	if err != nil || len(specs) == 0 {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonHandlerError, nil
 	}
-	w.recordExcludedModules(taskContext, a, handler, ajob)
+	w.recordExcludedModules(a.ctx, a, handler, ajob)
 	seen := map[string]bool{}
 	for _, s := range specs {
 		// An unknown stage is a handler bug; "" is sent as no stage (not recorded).
@@ -432,19 +430,9 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		return nodeproto.OutcomeFailed, nodeproto.ReasonHandlerError, nil
 	}
 
-	keys := make([]string, len(tasks))
-	for i, t := range tasks {
-		keys[i] = t.spec.Key
-	}
-	// The independent review pairs after the whole-run roles may run
-	// concurrently; their call ceiling stays the sequential one
-	// (review.Schedule, docs/REVIEW.md#호출-상한과-승인).
-	schedule := review.NewSchedule(keys)
-	taskContext = review.WithSchedule(taskContext, schedule)
-	start, end := schedule.Region()
 	slots := w.analyzerSlots()
 	for i := 0; i < len(tasks); i++ {
-		if j := sharedSpan(tasks, i); slots > 1 && j-i > 1 && (j <= start || i >= end) {
+		if j := sharedSpan(tasks, i); slots > 1 && j-i > 1 {
 			// Read-only analyzers share the attempt's analyzer slots
 			// (slots.go); everything else keeps its plan position.
 			span := tasks[i:j]
@@ -456,35 +444,16 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 			runShared(slots, weights, func(int) bool {
 				return a.ctx.Err() == nil && !a.stopNew.Load()
 			}, func(k int) {
-				w.runTaskRestoring(taskContext, a, handler, job, span[k], false)
+				w.runTaskRestoring(a.ctx, a, handler, job, span[k], false)
 			})
 			w.restoreAfterSpan(a, span)
-			for _, t := range span {
-				collectTestEvidence(&ajob, t)
-			}
 			i = j - 1
-			continue
-		}
-		if i == start && end > start {
-			job := ajob
-			schedule.Run(taskContext, w.reviewParallel(a), func(k int) bool {
-				if a.ctx.Err() != nil || a.stopNew.Load() {
-					return false
-				}
-				w.runTask(taskContext, a, handler, job, tasks[k])
-				return true
-			})
-			for _, t := range tasks[start:end] {
-				collectTestEvidence(&ajob, t)
-			}
-			i = end - 1
 			continue
 		}
 		if a.ctx.Err() != nil || a.stopNew.Load() {
 			break
 		}
-		w.runTask(taskContext, a, handler, ajob, tasks[i])
-		collectTestEvidence(&ajob, tasks[i])
+		w.runTask(a.ctx, a, handler, ajob, tasks[i])
 	}
 	if a.ctx.Err() != nil {
 		return nodeproto.OutcomeCancelled, nodeproto.ReasonCancelled, w.cancelledManifest(a, handler, tasks)
@@ -536,14 +505,14 @@ func projectName(s workerproto.JobSource) string {
 	return repo[strings.LastIndexAny(repo, "/:")+1:]
 }
 
-// cancelledManifest uploads the result manifest of an analysis by stages the
-// user cancelled, so the stages that had ended stay in its report. Their
-// artifacts were uploaded as each one ended; the cancelled stage and those
-// after it have none. nil for any other profile, for another reason to stop
-// (the attempt no longer holds its lease or its agent), and when the upload
-// fails: the attempt is then cancelled without results.
+// cancelledManifest uploads the result manifest of an analysis the user
+// cancelled, so the stages that had ended stay in its report. Their artifacts
+// were uploaded as each one ended; the cancelled stage and those after it have
+// none. nil for another reason to stop (the attempt no longer holds its lease
+// or its agent) and when the upload fails: the attempt is then cancelled
+// without results.
 func (w *worker) cancelledManifest(a *attempt, h analysis.Handler, tasks []*taskRun) *string {
-	if a.job.Profile != domain.ProfileStages || a.cancelReason() != workerproto.CancelRunRequested {
+	if a.cancelReason() != workerproto.CancelRunRequested {
 		return nil
 	}
 	cancelled := nodeproto.ReasonCancelled
@@ -565,21 +534,6 @@ func (w *worker) cancelledManifest(a *attempt, h analysis.Handler, tasks []*task
 		return nil
 	}
 	return &a.manifestClientID
-}
-
-// reviewParallel is how many independent review pairs of attempt a run at
-// once: the agent's setting (1 when the hello has none). A budget relay
-// serves one request at a time, so with a relay the pairs run one after
-// another and no request waits in the relay's queue against its own model
-// timeout. The relay is the hello's (codeye agent --model-relay-file) or the
-// one the attempt resolved from the service configuration
-// (agent.model.relay_file, Config.SerialModel).
-func (w *worker) reviewParallel(a *attempt) int {
-	n := w.hello.ReviewParallel
-	if n < 1 || w.hello.ModelRelayFile != "" || (w.cfg.SerialModel != nil && w.cfg.SerialModel(a.scratch)) {
-		return 1
-	}
-	return n
 }
 
 // analyzerSlots is how many weight units of read-only analyzer tasks of an

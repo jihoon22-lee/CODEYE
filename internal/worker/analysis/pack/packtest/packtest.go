@@ -117,7 +117,7 @@ func NewFixture(t testing.TB, base string, files map[string]string, scope domain
 	if scope.Kind == "" {
 		scope.Kind = "full"
 	}
-	return Fixture{Base: base, SourceRoot: src, DataRoot: data, Job: analysis.Job{RunID: "run-1", AttemptID: "attempt-1", Epoch: 1, Profile: "deep-review", Scope: scope, Snapshot: loaded, Scratch: scratch}}
+	return Fixture{Base: base, SourceRoot: src, DataRoot: data, Job: analysis.Job{RunID: "run-1", AttemptID: "attempt-1", Epoch: 1, Profile: "stages", Scope: scope, Snapshot: loaded, Scratch: scratch}}
 }
 
 // Planner plans and runs analyzer tasks (a pack.Analyzer without its

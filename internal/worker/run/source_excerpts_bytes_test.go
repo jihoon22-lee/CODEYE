@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
@@ -21,40 +20,28 @@ func (bulkySnapshot) Range(_ source.Entry, start, _ int) (sourceexcerpt.Excerpt,
 	return sourceexcerpt.Excerpt{StartLine: start, EndLine: start + 19, Text: strings.Join(lines, "\n")}, ""
 }
 
-// TC-452: 250 near-cap finding citations would fill the 384 KiB byte cap on
-// their own; the byte floors still leave text for the read-change-test
-// triple, the other model citations and the tool diagnostics. Every window
-// left out is a citation the report then marks excerpt_not_stored (TC-453).
-func TestSourceExcerptsByteFloorsKeepEveryClass(t *testing.T) {
-	files := map[string]source.Entry{}
-	g := excerptGroups{ends: map[excerptRequest]int{}}
-	var rec record.Record
-	var cited []string
-	for i := range 250 {
+// citeBulk makes g ask for the first 20 lines of n files, each a problem's
+// place in a window near the size cap.
+func (g *excerptGroups) citeBulk(files map[string]source.Entry, n int) {
+	var keys []excerptRequest
+	for i := range n {
 		file := fmt.Sprintf("f%03d.go", i)
 		files[file] = source.Entry{Path: file, SHA256: "sha-" + file, Kind: "file"}
-		id := "ev_find_" + file
-		rec.Evidence = append(rec.Evidence, record.Excerpt{ID: id, Path: file, SHA256: "sha-" + file, Start: 1, End: 20, Kind: "code", Origin: record.OriginCited})
-		cited = append(cited, id)
+		r := excerptRequest{Key: sourceexcerpt.Key{Path: file, SHA256: "sha-" + file, Line: 1}, model: true}
+		g.ends[r] = 20
+		keys = append(keys, r)
 	}
-	rec.Candidates = []record.Candidate{{CandidateText: record.CandidateText{ID: "investigate_1", Evidence: cited}}}
-	files["flow.go"] = source.Entry{Path: "flow.go", SHA256: "sha-flow.go", Kind: "file"}
-	var strengths []string
-	for i, line := range []int{100, 200, 300, 400, 500} {
-		id := fmt.Sprintf("ev_other_%d", i)
-		rec.Evidence = append(rec.Evidence, record.Excerpt{ID: id, Path: "flow.go", SHA256: "sha-flow.go", Start: line, End: line + 19, Kind: "code", Origin: record.OriginCited})
-		strengths = append(strengths, id)
-	}
-	rec.Strengths = []record.Strength{{EvidenceIDs: strengths}}
-	g.addRecord(rec, false)
-	// The workflow triple (three ranges of one file) and 60 diagnostics.
-	var triple []excerptRequest
-	for _, line := range []int{10, 30, 50} {
-		r := excerptRequest{Key: sourceexcerpt.Key{Path: "flow.go", SHA256: "sha-flow.go", Line: line}, model: true}
-		g.ends[r] = line + 19
-		triple = append(triple, r)
-	}
-	g.workflow = [][]excerptRequest{triple}
+	g.findings = append(g.findings, keys)
+}
+
+// TC-452: 250 near-cap finding citations would fill the 384 KiB byte cap on
+// their own; the byte floor still leaves text for the tool diagnostics. Every
+// window left out is a citation the report then marks excerpt_not_stored
+// (TC-453).
+func TestSourceExcerptsByteFloorKeepsTheDiagnostics(t *testing.T) {
+	files := map[string]source.Entry{}
+	g := excerptGroups{ends: map[excerptRequest]int{}}
+	g.citeBulk(files, 250)
 	files["lint.go"] = source.Entry{Path: "lint.go", SHA256: "sha-lint.go", Kind: "file"}
 	var diags []excerptRequest
 	for i := range 60 {
@@ -69,18 +56,13 @@ func TestSourceExcerptsByteFloorsKeepEveryClass(t *testing.T) {
 	}
 	count := map[string]int{}
 	for _, item := range doc.Items {
-		switch {
-		case item.Path == "lint.go":
+		if item.Path == "lint.go" {
 			count["diagnostics"]++
-		case item.Path == "flow.go" && item.Anchor < 100:
-			count["triple"]++
-		case item.Path == "flow.go":
-			count["other"]++
-		default:
+		} else {
 			count["findings"]++
 		}
 	}
-	if count["triple"] != 3 || count["other"] != 5 || count["diagnostics"] != 60 || count["findings"] < 150 {
+	if count["diagnostics"] != 60 || count["findings"] < 150 {
 		t.Fatalf("windows per class %v: a class was starved", count)
 	}
 	if count["findings"] == 250 {
@@ -90,25 +72,14 @@ func TestSourceExcerptsByteFloorsKeepEveryClass(t *testing.T) {
 }
 
 // A window the budget refused in an early pass is taken by a later pass once
-// the classes after it left room: the diagnostics floor goes unused here.
+// the diagnostics left room: the diagnostics floor goes unused here.
 func TestSourceExcerptsRetryWindowsTheBudgetRefused(t *testing.T) {
 	files := map[string]source.Entry{}
 	g := excerptGroups{ends: map[excerptRequest]int{}}
-	var rec record.Record
-	var cited []string
-	for i := range 250 {
-		file := fmt.Sprintf("f%03d.go", i)
-		files[file] = source.Entry{Path: file, SHA256: "sha-" + file, Kind: "file"}
-		id := "ev_find_" + file
-		rec.Evidence = append(rec.Evidence, record.Excerpt{ID: id, Path: file, SHA256: "sha-" + file, Start: 1, End: 20, Kind: "code", Origin: record.OriginCited})
-		cited = append(cited, id)
-	}
-	rec.Candidates = []record.Candidate{{CandidateText: record.CandidateText{ID: "investigate_1", Evidence: cited}}}
-	g.addRecord(rec, false)
-	first := excerptGroups{findings: g.findings, ends: g.ends}
-	doc := first.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true, false)
+	g.citeBulk(files, 250)
+	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, bulkySnapshot{}, func() bool { return false }, true, false)
 	body, _ := sourceexcerpt.Encode(doc)
-	// With no other class, the findings use the floors too: the bundle ends
+	// With no diagnostics, the findings use the floor too: the bundle ends
 	// within one window of the byte cap.
 	if len(body) < sourceexcerpt.MaxBytes-4<<10 {
 		t.Fatalf("refused finding windows were not retried: %d windows, %d bytes", len(doc.Items), len(body))
@@ -122,7 +93,7 @@ func TestSourceExcerptsStayNarrowForAnOlderController(t *testing.T) {
 	g := excerptGroups{ends: map[excerptRequest]int{}}
 	for _, spec := range []string{"a.go", "b.go", "c.go"} {
 		files[spec] = source.Entry{Path: spec, SHA256: "sha-" + spec, Kind: "file"}
-		g.addRecord(syntheticReview(spec, 60, 0), false)
+		g.cite(spec, 60)
 	}
 	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, false, false)
 	if len(doc.Items) != sourceexcerpt.NarrowMaxItems || doc.SchemaVersion != sourceexcerpt.Version {
