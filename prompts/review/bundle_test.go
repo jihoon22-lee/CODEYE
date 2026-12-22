@@ -201,8 +201,7 @@ func TestGoSelectionDigestsPinned(t *testing.T) {
 
 // No instruction file refers to an evaluation or test case: regression case
 // IDs, build-stage or acceptance IDs, fixture paths, or names from the review
-// fixtures. An earlier investigate example carried a regression answer
-// (docs/EVALUATION.md#회귀-집합-실행).
+// fixtures.
 func TestNoCaseSpecificText(t *testing.T) {
 	banned := regexp.MustCompile(`\bQ\d{2}\b|\bR0\b|\bW\d{2}\b|\bTC-\d+|(?i:fixture|corpus|holdout|svc/|example\.test|caller-closes|gateway)|\bCharge\b|\bForward\b|\bNormalize\b`)
 	n := 0

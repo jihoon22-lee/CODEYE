@@ -13,16 +13,11 @@ Linux 전용이다. 모델 호출·네트워크 다운로드는 없다.
 import json
 import os
 import shutil
-import socket
 import stat
 import subprocess
 from pathlib import Path
 
-
-def free_port(host):
-    with socket.socket() as sock:
-        sock.bind((host, 0))
-        return sock.getsockname()[1]
+from instance_smoke import free_port
 
 
 def self_signed(directory, ip):

@@ -48,6 +48,15 @@ def fake_upstream(root, directory, name, mode, *extra):
     return process, json.loads(ready.read_text())["port"]
 
 
+def opencode_binary():
+    """The OpenCode executable of the smokes that use a real one; None without one."""
+    for candidate in (os.environ.get("CODEYE_TEST_OPENCODE_BIN"), shutil.which("opencode"),
+                      str(Path.home() / ".opencode/bin/opencode")):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def opencode_major(opencode, directory):
     """The major number of the OpenCode release at opencode ("1.19.6" or "opencode v2.4.5"),
     asked as CODEYE asks it: a scratch HOME and self-update off."""

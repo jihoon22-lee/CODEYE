@@ -12,8 +12,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/toolfind"
 )
 
-// toolResolutionCases is fixtures/tool-resolution/cases.json; the evaluation
-// runner's test (scripts/test_quality_eval.py) reads the same file.
+// toolResolutionCases is fixtures/tool-resolution/cases.json.
 type toolResolutionCases struct {
 	Cases []struct {
 		Name            string `json:"name"`
@@ -57,8 +56,7 @@ func analyzerToolPairs(argv []string) [][]string {
 }
 
 // The service turns a detection result into the agent's analyzer tool
-// arguments exactly as the fixture says; the evaluation runner is held to the
-// same file, so the two cannot drift apart unnoticed.
+// arguments exactly as the fixture says.
 func TestDetectedToolsBecomeTheFixtureAgentArguments(t *testing.T) {
 	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{} }
 	t.Cleanup(func() { instanceModelEnv = instance.SystemModelEnv })
