@@ -8,7 +8,9 @@ upstream(`fake_model_upstream.py --stages`, `fake_stage_model.py`)이다. 모델
 1. 열세 단계의 작업이 정한 순서대로 모두 끝나고, 단계마다 기록 하나가 저장된다. 기록은 저장 양식
    (`schemas/analysis-result.schema.json`)에 맞고 상태가 그 내용과 맞는다.
 2. 명령의 출력과 저장한 화면이 기록이 적은 해시로 저장되어 있다.
-3. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
+3. 보고서의 분석 결과가 보고서 양식과 규칙에 맞고, 단계의 상태와 문제가 기록 그대로다. 보고서가 가리키는 출력과 화면을
+   그 ID로 읽을 수 있고, 내보낸 Markdown과 HTML이 결과 항목으로 시작하며, 코드를 뺀 보고서에는 단계의 글이 없다.
+4. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
 
 격리 공간을 만들 수 없는 컴퓨터에서는 명령이 꼭 필요한 네 단계가 `not_done`과 할 일로 끝나는 것까지 확인하고,
 마지막 줄에 명령을 실행하지 않았다고 적는다. 실제 OpenCode 2.x가 없으면 SKIP 줄을 찍고 건너뛴다(통과로 세지
@@ -25,6 +27,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_stage_model as mock  # noqa: E402
+from bundle_checks.common import make_validators  # noqa: E402
+from bundle_checks.report import check_analysis_report, check_report  # noqa: E402
 from exploration_smoke import opencode_binary  # noqa: E402
 from instance_model_smoke import KEY, fake_upstream, opencode_major  # noqa: E402
 from instance_smoke import Session, free_port  # noqa: E402
@@ -80,6 +84,39 @@ def check_records(root, records, stored):
     return ran
 
 
+def check_analysis(session, run_id, source, records):
+    """The report's analysis against the stored records, and the files and exports a reader opens."""
+    report = session.request("GET", f"runs/{run_id}/report?include_code=true")
+    make_validators()["report.schema.json"].validate(report)
+    check_report(report, source)
+    check_analysis_report(report)
+    analysis = report["analysis"]
+    for stage in analysis["stages"]:
+        record = records[stage["id"]]
+        assert stage["recorded"] and stage["status"] == record["result"]["status"], stage
+        assert stage["counts"]["commands"] == len(record["commands"]), stage
+    written = sorted(p["id"] for r in records.values() for p in r["result"].get("problems", []))
+    assert written and written == sorted(f["problem"]["id"] for f in report["findings"] if "problem" in f), written
+    hashes = {a["id"]: a["sha256"] for a in report["artifacts"]}
+    files = 0
+    for command in analysis["commands"]:
+        for part, media in (("output", "text/plain; charset=utf-8"), ("screen", "image/png")):
+            saved = command.get(part, {}).get("artifact_id")
+            if saved:
+                body, headers = session.request("GET", f"runs/{run_id}/analysis-files/{saved}", raw=True)
+                assert hashlib.sha256(body).hexdigest() == hashes[saved] and headers["Content-Type"] == media, (command["id"], headers["Content-Type"])
+                files += 1
+    for kind in ("markdown", "html"):
+        body, _ = session.request("GET", f"runs/{run_id}/report?format={kind}&include_code=true", raw=True)
+        # Markdown escapes punctuation the text itself does not mean as markup.
+        text = body.decode().replace("\\", "")
+        shown = [analysis["overview"], *(f["title"] for f in report["findings"] if "problem" in f and f["validation"] == "reproduced")]
+        assert len(shown) > 1 and all(s in text for s in shown), (kind, [s for s in shown if s not in text])
+    bare, _ = session.request("GET", f"runs/{run_id}/report", raw=True)
+    assert "모의" not in bare.decode(), "코드를 뺀 보고서에 단계의 글이 있습니다"
+    return files
+
+
 def run(base, root, env, probe_env):
     """Whether the smoke ran (False: no OpenCode 2.x)."""
     opencode = opencode_binary()
@@ -127,6 +164,7 @@ def run(base, root, env, probe_env):
         report = session.request("GET", f"runs/{run_id}/report?revision={view['report']['revision']}")
         records, stored = stage_records(state, report)
         ran = check_records(root, records, stored)
+        files = check_analysis(session, run_id, source / "notes", records)
         assert tree(source) == before, "프로젝트의 원본 폴더가 바뀌었습니다"
         for path in state.rglob("*"):
             if path.is_file() and not path.is_symlink() and path != secret:
@@ -135,7 +173,7 @@ def run(base, root, env, probe_env):
         commands = sum(len(r["commands"]) for r in records.values())
         screens = sum(1 for r in records.values() for c in r["commands"] if c["screen"])
         print("  단계: " + ", ".join(f"{name} {records[name]['result']['status']}" for name in (f.__name__ for f in mock.STAGES)))
-        print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, {took:.0f}초")
+        print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, 보고서로 읽은 파일 {files}개, {took:.0f}초")
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
         return True
     finally:

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
@@ -96,6 +97,25 @@ func TestStagesWithoutARecord(t *testing.T) {
 	r = build(t, s.in, mustRegistry(t))
 	if x := r.Analysis.Stages[0]; x.Recorded || x.Reason != textStageRecordUnreadable || !slices.Contains(r.Limitations, LimArtifactRejected+":stage.environment") {
 		t.Fatalf("%+v, limitations %v", x, r.Limitations)
+	}
+}
+
+// TC-1718: the platform's own test tasks of a stages run are read as in the
+// with-tests profile, and how they ended is the test stage's to say: a failed
+// one is no missing required work.
+func TestPlatformTestsOfAStagesRun(t *testing.T) {
+	read := func(profile string) Report {
+		f := newTestFailureFixture(t)
+		f.in.Run.Profile = profile
+		return build(t, f.in, DefaultRegistry())
+	}
+	with, staged := read(domain.ProfileWithTests), read(domain.ProfileStages)
+	e := testExecutions(staged.Executions)["test.go"]
+	if len(e.GoTestFailures) != 1 || e.GoTestFailures[0].Path != testFailureFixturePath || staged.Coverage.TestStatus != TestFailed {
+		t.Fatalf("test status %s, %+v", staged.Coverage.TestStatus, e)
+	}
+	if !slices.Contains(with.Limitations, LimRequiredTaskIncomplete) || slices.Contains(staged.Limitations, LimRequiredTaskIncomplete) {
+		t.Fatalf("limitations %v with tests, %v with stages", with.Limitations, staged.Limitations)
 	}
 }
 
@@ -332,6 +352,13 @@ func TestLoadRecordsDecideTheLevel(t *testing.T) {
 		e["result"], e["checklist_id"], e["problem_ids"] = result, item, []any{problem}
 		return e
 	}
+	// named makes the problem of the records name that item, or none.
+	named := func(s *stagesRun, id string) {
+		p := s.entry(t, "code_review", "problems", "id", problem)
+		if delete(p, "checklist_id"); id != "" {
+			p["checklist_id"] = id
+		}
+	}
 	for _, c := range []struct {
 		name, want string
 		change     func(s *stagesRun)
@@ -340,14 +367,40 @@ func TestLoadRecordsDecideTheLevel(t *testing.T) {
 		{"a broken value whose problem was found wrong", LevelWorks, func(s *stagesRun) {
 			s.entry(t, "recheck", "verdicts", "problem_id", problem)["verdict"] = "wrong"
 		}},
-		{"a broken value that names no item", LevelWorks, func(s *stagesRun) { delete(together(s), "checklist_id") }},
+		{"a broken value whose problem names the item", LevelBroken, func(s *stagesRun) {
+			delete(together(s), "checklist_id")
+			named(s, item)
+		}},
+		{"a broken value whose problem names the item and was found wrong", LevelWorks, func(s *stagesRun) {
+			delete(together(s), "checklist_id")
+			named(s, item)
+			s.entry(t, "recheck", "verdicts", "problem_id", problem)["verdict"] = "wrong"
+		}},
+		{"a broken value of another item than its problem's", LevelWorks, func(s *stagesRun) {
+			together(s)["checklist_id"] = "list-books"
+			named(s, item)
+		}},
+		{"a broken value that names no item", LevelWorks, func(s *stagesRun) {
+			delete(together(s), "checklist_id")
+			named(s, "")
+		}},
 		{"lost data", LevelBroken, func(s *stagesRun) {
 			s.set("load", "concurrent_checks", []any{})
 			restart(s, "data_lost")
 		}},
+		{"lost data whose problem names the item", LevelBroken, func(s *stagesRun) {
+			s.set("load", "concurrent_checks", []any{})
+			delete(restart(s, "data_lost"), "checklist_id")
+			named(s, item)
+		}},
 		{"lost data that names no item", LevelWorks, func(s *stagesRun) {
 			s.set("load", "concurrent_checks", []any{})
 			delete(restart(s, "data_lost"), "checklist_id")
+			named(s, "")
+		}},
+		{"an app that did not start again", LevelWorks, func(s *stagesRun) {
+			s.set("load", "concurrent_checks", []any{})
+			restart(s, "did_not_restart")
 		}},
 		{"right values and nothing else tried", LevelUnchecked, func(s *stagesRun) {
 			for _, stage := range []string{"test", "app"} {

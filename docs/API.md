@@ -727,6 +727,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `observations[].path_class` | 생성기 23부터. 관찰 위치의 파일이 배포 코드가 아닐 때 그 종류(`test`·`example`·`benchmark`·`generated`·`vendored`). 파일 경로만으로 정하며 배포 코드, 위치 없는 관찰, 이전 리비전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다. [기본 심각도](ANALYZERS.md#기본-심각도) |
 | `observations[].related_locations` | C/C++ 도구가 원래 진단과 연결한 보조 위치·가정. 코드 미포함 응답은 위치와 유형을 남긴다. |
 | `metrics.go_package_dependencies` | Go 모듈의 import 관계와 줄 위치. 목록 조사가 끝나면 `unlisted_files`로 목록에 없던 후보 파일 수를 표시한다. |
+| `analysis`, `findings[].problem`, `observations[].judgement` | 생성기 43부터 `stages` 실행만. 열세 단계의 상태와 결과 항목 여섯, 문제마다의 단계·재확인 판정·어긴 약속·명령, 도구 결과에 대한 정적 분석 단계의 판단. [분석 결과](REPORT.md#분석-결과) |
 | `findings[].recheck`, `code_review.review_path`·`sessions`·`recheck`·`session_list`·`session_coverage` | 생성기 40부터 직접 검토 세션이 계획된 실행만. 후보마다의 다시 확인 결과와 실행 수, 반박 근거 줄 ID, 반박한 실행의 질문(코드 미포함 응답에는 없다), 그리고 실행한 경로, 세션 결과별 수, 후보의 다시 확인 결과별 수와 실행 수, 세션 목록, 세션이 읽은 줄 범위와 읽지 않은 출하 코드 파일. 수는 모두 기록에서 센 값이다. [직접 검토](REPORT.md#직접-검토) |
 | `code_review.static_recheck`, `findings[].recheck.investigation_cut`, 관찰의 `reference` `recheck_refuted`·`recheck_inconclusive` | 생성기 41부터. 직접 경로가 정적 분석 행을 다시 확인한 실행만 `static_recheck`(다시 확인할 수 있던 행, 모델에 보내지 않아 그대로 둔 행, slot, 결과별 수, 실행 수)를 싣는다. 다시 확인한 행의 도구 발견은 `recheck`를 싣고(`sessions`는 빈 목록), 반박되거나 확인되지 않은 행의 기본 목록 관찰은 그 이유로 참고가 된다. 도구의 진단은 그대로다. `investigation_cut`은 답하기가 도구 호출 한도에서 끝난 실행이 있을 때만 있다. [정적 분석 결과 다시 확인](REPORT.md#정적-분석-결과-다시-확인) |
 | `findings[].reference` (`recheck_not_done`) | 생성기 42부터 다시 확인 결과가 `not_rechecked`·`not_run`인 직접 검토 발견은 기본 목록에 남고 `reference`가 없다(시험·예제 코드는 `test_or_example_code`). `recheck_not_done`은 생성기 40·41의 리비전에만 있다. [직접 검토](REPORT.md#직접-검토) |
@@ -792,7 +793,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 비교는 요청마다 저장된 게시 보고서에서 다시 계산한다. 응답은 다음을 담는다.
   - 현재 리비전의 `run_id`·`project_id`·`revision`·`report_created_at`
   - `baseline`: `run_id`, `revision`, `report_created_at`, `selection` 또는 null
-  - 비교 결과: `comparable`, `not_comparable_reason`, `differences`, `counts`, `entries`, `unidentified`
+  - 비교 결과: `comparable`, `not_comparable_reason`, `compared`(`all_results`·`tool_results`), `differences`, `stages`(두 분석의 단계 상태), `counts`, `entries`, `unidentified`
   - 판정 오버레이: `findings`, `summary.at_publication`, `summary.current`
   - `can_review`, 그리고 DB 시각인 `checked_at`
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
