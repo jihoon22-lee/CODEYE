@@ -167,7 +167,8 @@
                   "location": {"$ref": "#/$defs/location", "description": "약속이 적힌 문서의 줄"}
                 }
               },
-              "description": "문서가 사용자에게 한 약속"
+              "description": "문서가 사용자에게 한 약속. 60개까지",
+              "maxItems": 60
             }
           },
           "allOf": [{"$ref": "#/$defs/status_rules"}]
@@ -365,6 +366,39 @@
               },
               "description": "주요 데이터 흐름"
             },
+            "comparisons": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "subject", "locations", "result", "note"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "견준 것의 이름"},
+                  "subject": {"$ref": "#/$defs/text", "description": "견준 규칙, 자료, 주고받는 모양"},
+                  "locations": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/location"},
+                    "uniqueItems": true,
+                    "description": "나란히 놓고 본 코드 위치. 두 곳 이상",
+                    "minItems": 2
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": ["consistent", "conflict"],
+                    "description": "서로 맞음, 어긋남"
+                  },
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "곳마다의 값과 조건"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "conflict"}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  }
+                ]
+              },
+              "description": "여러 곳을 나란히 놓고 견준 결과"
+            },
             "risks": {
               "type": "array",
               "items": {
@@ -397,7 +431,8 @@
                 }
               },
               "description": "위험한 곳"
-            }
+            },
+            "problems": {"$ref": "#/$defs/problems"}
           },
           "allOf": [{"$ref": "#/$defs/status_rules"}]
         },
@@ -688,6 +723,47 @@
             },
             "reason": {"$ref": "#/$defs/text", "description": "했음이 아닌 이유"},
             "unblock": {"$ref": "#/$defs/text", "description": "할 수 있게 하는 방법"},
+            "concurrent_checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "checklist_id", "result"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "확인 이름"},
+                  "checklist_id": {"$ref": "#/$defs/id", "description": "점검 항목"},
+                  "result": {
+                    "type": "string",
+                    "enum": ["correct", "broken", "not_tried"],
+                    "description": "값이 맞음, 값이 틀어짐, 해 보지 못함"
+                  },
+                  "action": {"$ref": "#/$defs/text", "description": "함께 보낸 요청과 그 수"},
+                  "expected": {"$ref": "#/$defs/text", "description": "성공해야 하는 수와 남아야 하는 값"},
+                  "actual": {"$ref": "#/$defs/text", "description": "성공한 수와 다시 읽은 값"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"},
+                  "problem_ids": {"$ref": "#/$defs/ids", "description": "이 결과가 드러낸 문제의 id"},
+                  "note": {"$ref": "#/$defs/text", "description": "해 보지 못한 이유나 덧붙일 것"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"enum": ["correct", "broken"]}}},
+                    "then": {
+                      "required": ["action", "expected", "actual", "evidence"],
+                      "properties": {"evidence": {"minItems": 1}}
+                    }
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "broken"}}},
+                    "then": {"required": ["problem_ids"], "properties": {"problem_ids": {"minItems": 1}}}
+                  },
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "not_tried"}}},
+                    "then": {"required": ["note"]}
+                  }
+                ]
+              },
+              "description": "같은 것을 함께 바꾼 뒤 값이 맞는지 본 결과"
+            },
             "measurements": {
               "type": "array",
               "items": {

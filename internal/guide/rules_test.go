@@ -3,6 +3,7 @@ package guide
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -415,5 +416,73 @@ func TestSecretOutsideATextRefusesTheEntry(t *testing.T) {
 	b.world.Mask = func(s string) string { return strings.ReplaceAll(s, "critical", "[REDACTED]") }
 	if _, faults, err := h.Record("problems", raw(t, of("test.problems", 0, Entry{"severity": "critical"}))); err != nil || faults != nil {
 		t.Errorf("a value of the form: %s %v", texts(faults), err)
+	}
+}
+
+// TC-1755: a list the form bounds takes no entry past its bound. An entry of
+// the same name still replaces the one that is there.
+func TestListTakesNoMoreThanTheFormSays(t *testing.T) {
+	r := example(t)
+	b, h, _ := bookAt(t, "documents", nil)
+	most := b.pack.form.mostOf("documents", "promises")
+	if most != 60 || b.pack.form.mostOf("documents", "files") != maxListEntries {
+		t.Fatalf("promises %d, files %d", most, b.pack.form.mostOf("documents", "files"))
+	}
+	promise := func(i int, text string) json.RawMessage {
+		return raw(t, clone(t, r.List("documents.promises")[0], Entry{"id": fmt.Sprintf("promise-%d", i), "text": text}))
+	}
+	for i := range most {
+		if _, faults, _ := h.Record("promises", promise(i, "한다")); len(faults) > 0 {
+			t.Fatal(i, texts(faults))
+		}
+	}
+	if _, faults, _ := h.Record("promises", promise(most, "한다")); !strings.Contains(texts(faults), "60개까지다") {
+		t.Errorf("one too many: %s", texts(faults))
+	}
+	if out, faults, _ := h.Record("promises", promise(3, "두 가지를 한다")); len(faults) > 0 || !out.Replaced || out.Count != most {
+		t.Errorf("the same name again: %+v %s", out, texts(faults))
+	}
+}
+
+// TC-1756: a run of the whole suite says nothing of one checklist item: a
+// check that only cites such runs is refused, in either order of recording.
+func TestWholeSuiteIsNoEvidenceForOneItem(t *testing.T) {
+	r := example(t)
+	suite := r.List("test.suites")[0]
+	whole := suite.Str("command_id")
+	var check Entry
+	for _, e := range r.List("test.checks") {
+		if e.Str("result") == "pass" {
+			check = e
+			break
+		}
+	}
+	own := check.Strs("evidence")[0]
+
+	b, first, _ := bookAt(t, "test", nil)
+	if _, faults, _ := first.Record("suites", raw(t, suite)); len(faults) > 0 {
+		t.Fatal(texts(faults))
+	}
+	b.world.Command = passing(b.world.Command)
+	// The suite belongs to an earlier conversation of the stage.
+	h := b.Hand(nil)
+	if _, faults, _ := h.Record(listChecks, raw(t, clone(t, check, Entry{"evidence": []any{whole}}))); !strings.Contains(texts(faults), "전체를 돌린 번호뿐이다") {
+		t.Errorf("only the whole suite: %s", texts(faults))
+	}
+	if _, faults, _ := h.Record(listChecks, raw(t, clone(t, check, Entry{"evidence": []any{whole, own}}))); len(faults) > 0 {
+		t.Errorf("a run of its own beside it: %s", texts(faults))
+	}
+	if _, faults, _ := h.Record("suites", raw(t, Entry{"command_id": own, "name": "x", "result": "pass"})); !strings.Contains(texts(faults), "의 근거로 적은 번호다") {
+		t.Errorf("the item's own run as a suite: %s", texts(faults))
+	}
+}
+
+// passing is find with every command ended by itself with 0.
+func passing(find func(string) (Command, bool)) func(string) (Command, bool) {
+	return func(id string) (Command, bool) {
+		c, ok := find(id)
+		zero := 0
+		c.Finished, c.ExitCode = true, &zero
+		return c, ok
 	}
 }

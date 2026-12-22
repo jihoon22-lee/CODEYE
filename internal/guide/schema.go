@@ -47,6 +47,7 @@ type node struct {
 	AdditionalProperties *bool            `json:"additionalProperties"`
 	Items                *node            `json:"items"`
 	MinItems             int              `json:"minItems"`
+	MaxItems             *int             `json:"maxItems"`
 	UniqueItems          bool             `json:"uniqueItems"`
 	Pattern              string           `json:"pattern"`
 	Minimum              *float64         `json:"minimum"`
@@ -149,6 +150,8 @@ type form struct {
 	// order of a stage's lists.
 	lists map[string]map[string]*node
 	names map[string][]string
+	// most is how many entries a list takes, for the lists the form bounds.
+	most map[string]int
 }
 
 // The fields of a stage that are not lists.
@@ -159,7 +162,7 @@ func parseForm(raw []byte) (*form, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	f := &form{root: root, lists: map[string]map[string]*node{}, names: map[string][]string{}}
+	f := &form{root: root, lists: map[string]map[string]*node{}, names: map[string][]string{}, most: map[string]int{}}
 	if err := f.checkRefs(root); err != nil {
 		return nil, nil, err
 	}
@@ -179,6 +182,9 @@ func parseForm(raw []byte) (*form, []string, error) {
 				err = errors.New("not a list")
 			}
 			if err == nil {
+				if list.MaxItems != nil {
+					f.most[id+"."+name] = *list.MaxItems
+				}
 				list, err = f.resolved(list.Items)
 			}
 			if err != nil {
@@ -189,6 +195,14 @@ func parseForm(raw []byte) (*form, []string, error) {
 		}
 	}
 	return f, stages.Properties.names, nil
+}
+
+// mostOf is how many entries a list takes.
+func (f *form) mostOf(stage, list string) int {
+	if n, ok := f.most[stage+"."+list]; ok {
+		return min(n, maxListEntries)
+	}
+	return maxListEntries
 }
 
 func (f *form) checkRefs(n *node) error {
@@ -419,6 +433,9 @@ func (f *form) walk(v any, n *node, at, hint string) []Fault {
 	case []any:
 		if len(v) < n.MinItems {
 			add(at, fmt.Sprintf("적어도 %d개를 적는다", n.MinItems))
+		}
+		if n.MaxItems != nil && len(v) > *n.MaxItems {
+			add(at, fmt.Sprintf("%d개까지만 적는다", *n.MaxItems))
 		}
 		if n.UniqueItems {
 			seen := map[string]bool{}

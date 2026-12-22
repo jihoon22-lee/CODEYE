@@ -36,7 +36,7 @@ MUST_APPLY = {
 ANNOTATIONS = {"$schema", "$id", "$defs", "title", "description"}
 CHECKED = {
     "$ref", "type", "const", "enum", "required", "properties", "additionalProperties", "items",
-    "minItems", "uniqueItems", "pattern", "minimum", "allOf", "anyOf", "if", "then",
+    "minItems", "maxItems", "uniqueItems", "pattern", "minimum", "allOf", "anyOf", "if", "then",
 }
 
 
@@ -114,6 +114,8 @@ def walk(value, schema, root, at):
     if isinstance(value, list):
         if len(value) < schema.get("minItems", 0):
             errors.append(f"{at}: 적어도 {schema['minItems']}개가 있어야 한다")
+        if len(value) > schema.get("maxItems", len(value)):
+            errors.append(f"{at}: {schema['maxItems']}개까지만 적는다. 지금 {len(value)}개다. 비슷한 것을 하나로 합친다")
         if schema.get("uniqueItems") and len({json.dumps(v, sort_keys=True) for v in value}) != len(value):
             errors.append(f"{at}: 같은 값이 두 번 있다")
         if "items" in schema:
@@ -196,7 +198,7 @@ def relation_faults(result, plan, commands=None):
 
     for stage in plan["stages"]:
         for name, keys in stage["records"].items():
-            seen = Counter(tuple(e[k] for k in keys) for e in stages[stage["id"]][name])
+            seen = Counter(tuple(e[k] for k in keys) for e in stages[stage["id"]].get(name, []))
             for key, count in seen.items():
                 if count > 1:
                     errors.append(f"{stage['id']}.{name}: 같은 이름으로 거듭 적은 항목 {', '.join(map(str, key))}")
@@ -235,6 +237,11 @@ def relation_faults(result, plan, commands=None):
         for entry in stages[name]["problems"]:
             if not entry.get("locations") and "checklist_id" not in entry:
                 errors.append(f"{name}.problems: 코드 위치가 없으면 checklist_id를 적는다. 문제 {entry['id']}")
+
+    whole = {e["command_id"] for e in stages["test"]["suites"]}
+    for entry in stages["test"]["checks"]:
+        if entry["result"] in ("pass", "fail") and set(entry["evidence"]) <= whole:
+            errors.append(f"test.checks: 전체를 돌린 번호뿐이다. 이 항목의 테스트만 따로 돌린 번호를 적는다. 점검 항목 {entry['checklist_id']}")
 
     judged = Counter(f for e in stages["static_analysis"]["judgements"] for f in e["finding_ids"])
     errors += [f"static_analysis.judgements: 거듭 판단한 도구 결과 {f}" for f, n in judged.items() if n > 1]
@@ -279,10 +286,10 @@ def status_faults(stages, items, problems, verdicts):
     lacks("environment", "applicability에 없는 단계", [s for s in RUN_STAGES if s not in applies])
     lacks("environment", "비어 있는 목록", [] if stages["environment"]["components"] else ["components"])
     for stage, name in (
-        ("documents", "files"), ("build", "recipes"), ("structure", "modules"),
-        ("checklist", "items"), ("load", "measurements"), ("load", "restart_checks"),
+        ("documents", "files"), ("build", "recipes"), ("structure", "modules"), ("structure", "comparisons"),
+        ("checklist", "items"), ("load", "concurrent_checks"), ("load", "measurements"), ("load", "restart_checks"),
     ):
-        lacks(stage, "비어 있는 목록", [] if stages[stage][name] else [name])
+        lacks(stage, "비어 있는 목록", [] if stages[stage].get(name) else [name])
 
     lacks("build", "막힌 곳", [e["id"] for e in stages["build"]["blockers"]])
     lacks("static_analysis", "돌아간 것", [] if any(e["result"] == "ran" for e in stages["static_analysis"]["tools"]) else ["도구 없음"])
@@ -294,7 +301,8 @@ def status_faults(stages, items, problems, verdicts):
     tried = {e["checklist_id"] for e in stages["app"]["checks"]}
     lacks("app", "써 보지 않은 점검 항목", [i for i, e in items.items() if e["kind"] != "risky_code" and i not in tried])
     lacks("app", "해 보지 못한 것", [e["id"] for e in stages["app"]["checks"] if e["result"] == "not_tried"])
-    lacks("load", "해 보지 못한 것", [e["id"] for e in stages["load"]["restart_checks"] if e["result"] == "not_tried"])
+    pressed = stages["load"].get("concurrent_checks", []) + stages["load"]["restart_checks"]
+    lacks("load", "해 보지 못한 것", [e["id"] for e in pressed if e["result"] == "not_tried"])
     lacks("recheck", "다시 따지지 않은 문제", unchecked(problems, verdicts))
     texts = {e["item"] for e in stages["summary"]["texts"]}
     lacks("summary", "글이 없는 항목", [t for t in SUMMARY_ITEMS if t not in texts])
@@ -356,6 +364,10 @@ def words(part, schema):
     if "$ref" in part:
         found |= words(schema["$defs"][part["$ref"].split("/")[-1]], schema)
     return found.union(*(words(p, schema) for p in part.values()))
+
+
+def stage_list(schema, stage, name):
+    return schema["properties"]["stages"]["properties"][stage]["properties"][name]
 
 
 def guide_faults(schema, plan):
@@ -429,6 +441,7 @@ MUTATIONS = [
     ({"stages.test.problems.0.locations.0": "app/loans.py:9-3"}, "끝 줄이 첫 줄보다 앞인 범위"),
     ({"stages.test.checks.0.evidence": ["7"]}, "checks[0].evidence[0]"),
     ({"stages.test.checks.0.evidence": []}, "checks[0].evidence: 적어도 1개"),
+    ({"stages.test.checks.0.evidence": ["C7"]}, "전체를 돌린 번호뿐이다"),
     ({"stages.test.checks.2.problem_ids": None}, "checks[2]: problem_ids 필드가"),
     ({"stages.test.suites.0.passed": "14"}, "suites[0].passed: 값의 종류가 integer"),
     ({"stages.test.suites.0.passed": -1}, "suites[0].passed: 0보다"),
@@ -457,6 +470,18 @@ MUTATIONS = [
     ({"stages.build.blockers.0": {"id": "db", "title": "DB", "reason": "없음", "unblock": "설치"}}, "막힌 곳: db"),
     ({"stages.static_analysis.tools": []}, "static_analysis: done으로 적을 수 없다"),
     ({"stages.structure.status": "done"}, "structure: done으로 적을 수 없다"),
+    ({"stages.structure.status": "done", "stages.structure.comparisons": None}, "비어 있는 목록: comparisons"),
+    ({"stages.structure.comparisons.0": {"id": "fee", "subject": "연체료", "result": "consistent", "note": "같다",
+                                         "locations": ["app/loans.py:88"]}}, "comparisons[0].locations: 적어도 2개"),
+    ({"stages.structure.comparisons.0": {"id": "fee", "subject": "연체료", "result": "conflict", "note": "다르다",
+                                         "locations": ["app/loans.py:88", "app/cli.py:40"]}}, "comparisons[0]: problem_ids 필드가"),
+    ({"stages.load.concurrent_checks": []}, "비어 있는 목록: concurrent_checks"),
+    ({"stages.load.concurrent_checks": None}, "비어 있는 목록: concurrent_checks"),
+    ({"stages.load.concurrent_checks.0.actual": None}, "concurrent_checks[0]: actual 필드가"),
+    ({"stages.load.concurrent_checks.1.problem_ids": None}, "concurrent_checks[1]: problem_ids 필드가"),
+    ({"stages.load.concurrent_checks.1.checklist_id": "pay"}, "점검 목록에 없는 checklist_id pay"),
+    ({"stages.load.concurrent_checks.0.result": "not_tried", "stages.load.concurrent_checks.0.note": "계정을 만들지 못했다"},
+     "해 보지 못한 것: different-books-together"),
     ({"stages.test.checks.6": None, "stages.test.status": "done"}, "test: done으로 적을 수 없다"),
     ({"stages.load.problems.0.locations": None, "stages.load.problems.0.checklist_id": None}, "코드 위치가 없으면 checklist_id"),
     ({"stages.code_review.checks.13.result": "not_tried"}, "book-sort-query(security)"),
@@ -505,6 +530,24 @@ def self_test(schema, plan):
     no_server["stages"]["load"] = {"status": "not_applicable", "reason": "요청을 받는 서버가 없다",
                                    "measurements": [], "restart_checks": [], "problems": []}
     errors += [f"해당 없음을 받지 않는다: {e}" for e in check(no_server, schema, plan)]
+
+    # 구조 분석의 문제도 재확인을 거친다. 보강할 부분은 거치지 않는다.
+    found = copy.deepcopy(example)
+    problem = {"id": "structure-loan-days-differ", "result_item": "error", "severity": "medium", "title": "x",
+               "condition": "x", "impact": "x", "fix": "x", "locations": ["app/loans.py:52", "app/cli.py:40"]}
+    found["stages"]["structure"]["problems"] = [problem]
+    if not any("structure-loan-days-differ" in e for e in check(found, schema, plan)):
+        errors.append("재확인하지 않은 구조 분석의 문제를 가려내지 못한다")
+    problem["result_item"] = "improvement"
+    errors += [f"보강할 부분을 받지 않는다: {e}" for e in check(found, schema, plan)]
+
+    # 약속은 정한 수까지만 받는다.
+    promises = [dict(example["stages"]["documents"]["promises"][0], id=f"promise-{n}") for n in range(61)]
+    at = "result.stages.documents.promises"
+    if walk(promises[:60], stage_list(schema, "documents", "promises"), schema, at):
+        errors.append("약속 60개를 받지 않는다")
+    if not any("60개까지만" in e for e in walk(promises, stage_list(schema, "documents", "promises"), schema, at)):
+        errors.append("놓친 오류: 약속 61개")
 
     used = {c for c, _ in commands_used(example["stages"], "stages")}
     if check(example, schema, plan, used) or not check(example, schema, plan, used - {"C8"}):
