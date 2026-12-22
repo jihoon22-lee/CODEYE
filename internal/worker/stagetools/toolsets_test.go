@@ -1,6 +1,9 @@
 package stagetools
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -32,6 +35,16 @@ func TestToolsetsOfferTheGuidesTools(t *testing.T) {
 	all := []string{"run", "output", "stop", "app_start", "database_start", "browser", "load", "write_file"}
 	if got := names(NewCommandSet(&fakeSpace{offers: space.Offers{Browser: true, Database: true}})); !slices.Equal(got, all) {
 		t.Errorf("command set %v", got)
+	}
+	guide, err := os.ReadFile(filepath.Join("..", "..", "..", "prompts", "guide", "common.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := append([]string{"record", "finish"}, append(names(NewReadSet(nil)), all...)...)
+	for _, m := range regexp.MustCompile("`codeye_([a-z_]+)").FindAllStringSubmatch(string(guide), -1) {
+		if !slices.Contains(offered, m[1]) {
+			t.Errorf("the guide names codeye_%s, which no tool set offers", m[1])
+		}
 	}
 	s, err := Serve(t.Context(), NewReadSet(nil), NewCommandSet(&fakeSpace{offers: space.Offers{Browser: true, Database: true}}))
 	if err != nil {

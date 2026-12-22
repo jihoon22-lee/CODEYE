@@ -175,10 +175,10 @@ func (a *Attempt) accountHome() string {
 }
 
 // sight is what of the node the spaces of this attempt may show. The
-// attempt's own directories are out of sight without being named: they have
-// their places inside.
+// project's source and the attempt's own directories are out of sight
+// without being named: what a stage needs of them has its place inside.
 func (a *Attempt) sight() sight {
-	return newSight(a.accountHome(), append([]string{a.cfg.Dir, a.cfg.Workspace, a.cfg.TempParent}, a.cfg.Hidden...))
+	return newSight(a.accountHome(), slices.Concat([]string{a.cfg.Dir, a.cfg.Workspace, a.cfg.TempParent}, a.cfg.ProtectedRoots, a.cfg.Hidden))
 }
 
 // postgresDir is the PostgreSQL a space shows, or "" for none. It may lie in

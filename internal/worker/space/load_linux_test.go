@@ -31,8 +31,9 @@ func load(t *testing.T, r LoadRequest) (LoadResult, int, string) {
 }
 
 // The load tool counts every request once, by its status or by why it got
-// no answer, and measures the answered ones (TC-1671).
+// no answer, and measures the answered ones (TC-1679).
 func TestLoadCountsAndTimesRequests(t *testing.T) {
+	t.Parallel()
 	var n atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch i := n.Add(1); {

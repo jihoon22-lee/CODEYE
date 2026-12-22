@@ -1,8 +1,8 @@
 # 실행
 
-[저장소 코드 실행 권한](#신뢰와-실행-권한)과 [기존 테스트 실행](#기존-테스트-실행)은 분석 프로필이 실제로 하는 일을 설명한다. [Native 실행기](#native-실행기), [노드 에이전트](#노드-에이전트), [노드 프로토콜](#노드-프로토콜), [워커 풀과 자동 증감](#워커-풀과-자동-증감), [예약](#예약)에서 실행 세부를 확인한다. 상태 전이와 데이터 모델은 [아키텍처](ARCHITECTURE.md), 서비스 시작과 백업은 [운영](OPERATIONS.md), 노드 경로의 HTTP 계약은 [API](API.md)에 있다.
+[저장소 코드 실행 권한](#신뢰와-실행-권한)과 [기존 테스트 실행](#기존-테스트-실행)은 분석 프로필이 실제로 하는 일을 설명한다. [Native 실행기](#native-실행기), [격리 공간](#격리-공간), [명령 도구](#명령-도구), [노드 에이전트](#노드-에이전트), [노드 프로토콜](#노드-프로토콜), [워커 풀과 자동 증감](#워커-풀과-자동-증감), [예약](#예약)에서 실행 세부를 확인한다. 상태 전이와 데이터 모델은 [아키텍처](ARCHITECTURE.md), 서비스 시작과 백업은 [운영](OPERATIONS.md), 노드 경로의 HTTP 계약은 [API](API.md)에 있다.
 
-**차례**: [객체와 범위](#객체와-범위) · [신뢰와 실행 권한](#신뢰와-실행-권한) · [기존 테스트 실행](#기존-테스트-실행) · [Native 실행기](#native-실행기) · [노드 에이전트](#노드-에이전트) · [노드 프로토콜](#노드-프로토콜) · [배정과 자원 회계](#배정과-자원-회계) · [워커 풀과 자동 증감](#워커-풀과-자동-증감) · [여러 노드에서 확인한 것](#여러-노드에서-확인한-것) · [예약](#예약)
+**차례**: [객체와 범위](#객체와-범위) · [신뢰와 실행 권한](#신뢰와-실행-권한) · [기존 테스트 실행](#기존-테스트-실행) · [Native 실행기](#native-실행기) · [격리 공간](#격리-공간) · [명령 도구](#명령-도구) · [노드 에이전트](#노드-에이전트) · [노드 프로토콜](#노드-프로토콜) · [배정과 자원 회계](#배정과-자원-회계) · [워커 풀과 자동 증감](#워커-풀과-자동-증감) · [여러 노드에서 확인한 것](#여러-노드에서-확인한-것) · [예약](#예약)
 
 ## 객체와 범위
 
@@ -273,6 +273,125 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 
 실행기 라이브러리의 구현과 각 머신의 실시간 능력 probe는 다르다. `doctor`는 프로세스 제어를 확인하는 항목을 두지 않는다. 바이너리가 빌드됐다는 이유로 그 계정에서 Job Object나 전체 프로세스 제어를 확인했다고 표시하지 않는다([운영](OPERATIONS.md#codeye-doctor)).
 
+## 격리 공간
+
+코드: [`internal/worker/space`](../internal/worker/space). 모델의 명령과 앱이 도는 곳이다. 실행이 필요한 분석 단계가 시작할 때 하나를 열고 끝날 때 닫는다([A201](DECISIONS.md)). 무엇이 보이고 무엇이 막히는지는 [보안](SECURITY.md#격리-공간의-경계)에, 노드가 갖출 것은 [운영](OPERATIONS.md#격리-공간에-필요한-것)에 있다. 지금의 분석 프로필은 이 공간을 쓰지 않는다. [단계 실행](ROADMAP.md#분석-단계로-다시-세우기)이 쓴다.
+
+```go
+a, err := space.NewAttempt(space.Config{Self: exe, Workspace: copy, Dir: dir /* … */})
+s, err := a.Open(ctx, runner, space.Stage{ID: "build", Packages: true}) // 못 열면 이유 코드가 든 *space.Refusal
+r, err := s.Run(ctx, "npm ci", "테스트와 개발에 쓸 패키지를 받는다")          // r.Command.ID == "C1"
+res := s.Close()                                                        // executor.Result: 정리 확인
+records := a.Commands()                                                 // 모든 단계의 명령 기록
+```
+
+- **여는 법.** 워커가 실행기로 `codeye space-init`(도움말에 없는 하위 명령)을 한 번 실행한다. 이 프로세스가 새 사용자·마운트·네트워크·PID·IPC·UTS namespace를 만들고, 루트를 새로 꾸며 `pivot_root`로 바꾸고, namespace에 대한 권한을 모두 버린 뒤 공간의 첫 프로세스로 남는다. 명령은 이 프로세스가 워커의 요청을 받아 띄운다. 도구가 더 필요하지 않다(util-linux, Docker 없음).
+- **닫는 법.** 공간 하나가 실행기의 실행 하나다. 단계의 끝, 단계 제한시간(기본 6시간), 취소, 워커의 종료가 모두 첫 프로세스를 끝낸다. 남은 앱과 자식에는 종료를 요청하고 2초 뒤 강제로 끝낸다. PID namespace의 모든 프로세스가 끝난 것은 커널이 확인해 주고, 확인하지 못하면 결과가 `recovery_required`다([결과 상태](#결과-상태)).
+- **단계가 이어 쓰는 것.** 작업 사본(`/work`), 임시 홈(`/home/user`), 명령 번호와 기록, 출력 파일. `/tmp`와 프로세스, 앱과 DB는 그 단계의 것이다.
+- **단계 사이의 작업 사본.** 단계가 끝나면 `WorkspaceGuard.RestoreListed`가 스냅샷에 있던 파일만 원래 내용으로 되돌리고 바뀐 파일을 알려 준다. 빌드 결과와 새 테스트 파일은 남는다. 사본 전체는 마지막 단계 뒤에 `Restore`가 되돌린다.
+- **환경변수.** 워커의 환경은 가지 않는다. 공간이 정한 `HOME`, `PATH`, 도구별 설정만 있다. 통로가 없는 단계에는 도구의 오프라인 설정(`npm_config_offline`, `PIP_NO_INDEX`, `GOPROXY=off` 등)을 넣어, 없는 패키지를 네트워크 시도 없이 바로 알린다.
+
+### 패키지 통로
+
+단계가 요청할 때(`Stage.Packages`)만 있다. 빌드·실행 준비 단계가 쓴다. 공간 안에서는 `127.0.0.1:61808`의 HTTP 프록시로 보이고, 받는 쪽은 공간 밖의 워커다. `HTTPS_PROXY` 계열과 npm·pip·Go·Cargo·uv·Maven·Gradle의 설정이 이 주소를 가리킨다.
+
+- 아래 주소의 443에만 `CONNECT`를 연다. 노드가 오프라인 모드면 이 목록은 비고 운영자가 정한 registry만 남는다. 그것도 없으면 통로가 없다.
+
+| 언어 | 기본으로 여는 주소 |
+|---|---|
+| Python | `pypi.org`, `files.pythonhosted.org` |
+| JS/TS | `registry.npmjs.org`, `registry.yarnpkg.com`, `repo.yarnpkg.com`, `nodejs.org` |
+| Go | `proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com`(proxy가 큰 모듈을 여기서 준다) |
+| Rust | `crates.io`, `index.crates.io`, `static.crates.io` |
+| Java | `repo.maven.apache.org`, `repo1.maven.org`, `services.gradle.org`, `downloads.gradle.org`, `plugins.gradle.org`, `plugins-artifacts.gradle.org` |
+
+- 운영자가 [의존성 받기](OPERATIONS.md#agentdependencies)에 적은 registry를 더한다. `http://` registry는 `GET`과 `HEAD`만 넘긴다. 사설망 주소로 풀리는 이름은 운영자가 적은 registry일 때만 연다.
+- 요청한 주소마다 열었는지, 거절한 이유(`host_not_listed`, `private_address`, `method_not_allowed`, `unreachable`), 횟수, 처음과 마지막 시각을 기록한다(`Attempt.Connections`).
+- GitHub 같은 소스 호스트는 목록에 없다. Gradle Wrapper의 배포본처럼 `github.com`으로 넘겨 주는 내려받기와 Git 주소로 적은 의존성은 받지 못한다. 노드의 Gradle을 쓰거나 운영자 registry를 정한다.
+- 노드 자신의 loopback에 있는 registry는 공간 안의 `NO_PROXY`(`localhost`, `127.0.0.1`)에 걸려 닿지 않는다. 머신 이름이나 LAN 주소로 적는다.
+
+### 못 여는 이유
+
+`space.Probe`가 빈 공간을 열고 명령 하나를 돌려 확인한다. 이 노드에서는 실행이 필요한 단계가 아래 코드와 함께 못 함으로 남는다.
+
+| 코드 | 뜻 |
+|---|---|
+| `space_unsupported_os` | Linux가 아니다 |
+| `space_namespace_denied` | 커널이 이 계정의 user namespace를 거절했다 |
+| `space_mount_denied` | namespace 안의 마운트나 `pivot_root`를 거절했다 |
+| `space_proc_denied` | 새 `/proc`을 마운트하지 못했다 |
+| `space_init_failed` | 그 밖의 준비가 실패했다. 실패한 동작이 함께 남는다 |
+
+## 명령 도구
+
+코드: [`internal/worker/stagetools`](../internal/worker/stagetools). 한 단계의 모델 세션이 받는 도구 서버다. 워커가 `127.0.0.1`의 새 포트에 열고 OpenCode에 주소와 일회용 token을 준다. 모델은 `codeye_`가 앞에 붙은 이름으로 부른다. 이름은 [분석 지침](../prompts/guide/common.md)의 도구 표와 같다. 도구는 묶음(`Toolset`)으로 더한다. 읽기 묶음과 명령 묶음이 있고, 단계의 결과를 기록하는 도구는 단계 실행이 자기 묶음으로 더한다.
+
+| 도구 | 하는 일 |
+|---|---|
+| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [모델 직접 읽기](REVIEW.md#모델-직접-읽기)와 같은 안전 관문을 거치고, 읽을 수 없는 파일은 이유별 수로 알린다 |
+| `run(command, purpose)` | 셸 명령 하나를 `/work`에서 돌린다. 2분 안에 끝나지 않으면 번호를 돌려주고 계속 돈다 |
+| `output(id, wait_seconds)` | 마지막으로 읽은 곳부터 이어 읽는다. 끝나기를 110초까지 기다린다 |
+| `stop(id)` | 명령과 그것이 띄운 모든 프로세스를 끝낸다 |
+| `app_start(command, ready_url)` | 계속 도는 앱을 띄우고 준비 주소가 답할 때까지 90초 기다린다 |
+| `database_start()` | 배포팩의 PostgreSQL로 빈 DB를 띄우고 주소를 준다. 배포팩에 PostgreSQL이 있을 때만 있다 |
+| `browser(action, ...)` | 앱을 브라우저로 한 동작씩 쓴다. 노드에 [브라우저](OPERATIONS.md#앱-화면-시험의-브라우저)가 있을 때만 있다 |
+| `load(url, ...)` | 앱에 요청을 여러 개 보내고 잰다 |
+| `write_file(path, content)` | 작업 사본에 새 파일을 만들거나 이 분석이 만든 파일을 바꾼다. 프로젝트의 원래 파일, `.git`, 사본 밖은 거절한다 |
+
+### 번호와 기록
+
+- 명령, 앱, DB, 브라우저의 동작, 부하는 attempt 전체에서 이어지는 번호(`C1`, `C2`, …)를 받는다. 단계의 결과는 이 번호를 근거로 댄다.
+- 기록(`space.Command`)에는 단계, 종류, 목적, 명령, 상태, 시작과 끝 시각, 종료 코드나 신호, 출력 파일의 이름·크기·SHA-256, 저장한 화면의 파일 이름이 있다. 도구 호출 기록(`stagetools.CallRecord`)에는 도구 이름, 시각, 인자와 답의 크기, 거절 코드가 있다. 인자는 2 KiB 이하이고 인증값 모양이 없을 때만 남긴다.
+- 상태는 `running`, `exited`(스스로 끝남), `stopped`(중지함), `space_ended`(단계가 끝날 때까지 돌고 있었음), `not_started`(하지 못함) 가운데 하나다.
+- 명령마다 새 셸이 뜬다. 명령이 끝난 뒤에도 도는 자식이 있으면 수를 알리고 `stop`으로 끝내게 한다.
+
+### 명령의 출력과 상한
+
+- 파일에는 앞에서부터 32 MiB까지 남기고 넘은 양을 적는다. 모델은 공간 안의 `/run/codeye/commands/번호.log`에서 전체를 다시 읽을 수 있다.
+- 한 번의 답에는 14,000바이트까지 싣는다. 넘으면 앞 3분의 1과 뒤 3분의 2를 남기고 가운데를 얼마나 뺐는지 적는다. 잘린 출력은 명령의 실패가 아니다.
+- 가림은 [보안](SECURITY.md#격리-공간의-경계)에 있다.
+
+| 값 | 상한 |
+|---|---|
+| 명령 한 줄 | 64 KiB. 더 길면 파일로 쓰고 실행한다 |
+| 한 공간에서 함께 도는 명령 | 64개 |
+| `write_file`의 파일 | 1 MiB |
+| 부하 | 동시 64개, 60초, 요청 200,000개. 기본은 1개, 10초 |
+
+어느 도구든 2분 안팎에 답한다. OpenCode의 도구 응답 제한(2.x 기본 12시간)보다 훨씬 짧다.
+
+### 브라우저의 동작
+
+`open`, `look`, `click`, `type`, `select`, `press`, `screenshot`, `errors`, `back`, `reload`, `resize`, `reset`이 있다. 플랫폼이 디버깅 파이프로 Chromium을 직접 다루며 다른 프로그램을 설치하지 않는다.
+
+- 동작마다 화면의 주소·제목·글, 번호를 붙인 누를 수 있는 것의 목록(값, 선택지, 비활성, 입력 검사의 결과), 그 동작 뒤에 나온 콘솔 오류·스크립트 오류·실패한 요청·대화상자를 돌려준다. `errors`는 세션을 연 뒤의 오류 전부를 보인다.
+- 번호는 그 화면의 목록에서만 뜻이 있다. 없는 번호를 누르면 `not_started`와 새 목록이 온다.
+- `click`의 `times`는 쉬지 않고 여러 번 누른다. 저장 단추를 두 번 누르는 시험에 쓴다.
+- `screenshot`은 그림을 모델에게 돌려주고 출력 폴더에 PNG로 남긴다. 같은 이름이 있으면 번호를 붙인다.
+- `resize`는 창의 폭을 바꾼다. 기본은 1280×900이다. 화면이 창보다 넓으면 옆으로 밀린다고 알리고, 좁은 창에서 viewport 태그가 없으면 그것도 알린다.
+- `reset`은 쿠키와 저장소가 없는 새 세션을 연다. 공간 안의 앱(`127.0.0.1`, `localhost`)과 `file:///work/` 아래만 연다.
+- 답하지 않는 화면은 20초 뒤에 멈췄다고 적는다. 끝난 브라우저는 다음 동작이 다시 띄우고 그 사실을 알린다.
+- `iframe`의 내용은 글과 목록에 나오지 않는다. 화면 그림에는 보인다.
+
+### 부하의 결과
+
+`load`는 `requests`, `failures`(답이 없거나 5xx), `by_status`, `requests_per_second`, `p50_ms`, `p95_ms`, `p99_ms`, `max_ms`를 JSON으로 낸다. 시간은 답을 받은 요청의 것이다. 보고서의 수는 이 출력에서만 온다.
+
+### 거절 코드
+
+| 코드 | 언제 |
+|---|---|
+| `invalid_arguments` | 인자가 빠졌거나 모양이 다르다. 고칠 것을 함께 적는다 |
+| `invalid_command` | 명령이 비었거나 너무 길다 |
+| `unknown_command` | 그런 번호가 없거나 앞 단계에서 끝난 명령이다 |
+| `too_many_commands` | 함께 도는 명령이 상한에 닿았다 |
+| `not_started` | 공간이 그 일을 시작하지 못했다 |
+| `not_the_app` | 주소가 공간 안의 앱이 아니다 |
+| `invalid_path`, `file_of_the_project`, `content_too_large` | `write_file`이 쓰지 않는 경로와 내용 |
+| `invalid_action`, `no_browser`, `no_database` | 브라우저 동작이 틀렸거나 노드에 없다 |
+| `space_ended` | 단계의 공간이 끝났다 |
+| `unknown_tool`, `tool_failed` | 그런 도구가 없거나 공간이 답하지 못했다 |
+
 ## 노드 에이전트
 
 코드: [`internal/agent`](../internal/agent)(agent, client, journal, supervisor, reconcile, scaler, spawn), [`internal/agent/procid`](../internal/agent/procid), [`internal/workerproto`](../internal/workerproto), [`internal/worker/run`](../internal/worker/run), [`cmd/codeye/node.go`](../cmd/codeye/node.go). 노드 패키지는 저장 계층·pgx·HTTP 서버 패키지에 의존하지 않는다.
@@ -284,7 +403,7 @@ codeye agent --controller URL --state-dir DIR [--name NAME] [--enroll-token-file
              [--source-root ID=/abs/path ...] [--git /abs/git --git-host HOST ...]
              [--workers N | --autoscale [--max-workers N]] [--analyzer-slots N] [--toolchain-path PATH]
              [--go /abs/go] [--go-mod-cache /abs/dir] [--<tool> /abs/path ...] [--node /abs/node]
-             [--python-both-type-checkers] [--repo-code-source-root ID ...]
+             [--python-both-type-checkers] [--browser /abs/chrome] [--repo-code-source-root ID ...]
              [--dependency-fetch [--dependency-cache-dir DIR] [--dependency-timeout 10m]
               [--dependency-total-timeout 20m] [--dependency-max-bytes N]
               [--go-proxy LIST] [--go-sumdb NAME] [--go-private PATTERNS]
@@ -317,6 +436,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류. 실제 상한은 이 값과 `cache` quota의 4분의 1, quota가 없으면 쓸 수 있는 공간의 4분의 1 가운데 작은 값). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. 잠금과 열린 파일에서 Windows가 다른 점은 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)의 Windows 항목에 있다. |
 | `--toolchain-path` | 워커 `PATH`(기본 `/usr/bin:/bin`). |
 | `--go`, `--go-mod-cache`, `--<tool>`, `--node`, `--python-both-type-checkers` | 분석 도구와 공유 toolchain 경로. 절대 경로만 받고 PATH를 검색하거나 내려받지 않는다. 지정하지 않은 도구의 작업은 `unsupported`(`tool_not_configured`)로 끝난다([분석기](ANALYZERS.md)). |
+| `--browser` | [격리 공간](#격리-공간)이 쓸 Chromium 계열 실행 파일의 절대 경로. 지정하지 않으면 워커가 [찾는다](OPERATIONS.md#앱-화면-시험의-브라우저). Hello `browser_executable`로 간다. |
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
 | `--dependency-fetch` 외 의존성 옵션 | 의존성 받기 운영자 스위치(기본 꺼짐)와 캐시·예산·Go 받기 설정, npm 레지스트리(`--npm-registry`)와 Python index(`--pip-index-url`), Maven 저장소(`--maven-repository-url`), 패키지 관리자 경로(`--npm`·`--pnpm`·`--yarn`·`--python`·`--uv`, JS 관리자는 `--node`도 쓴다). 패키지 관리자는 hello `dependencies.package_managers`로 간다. 스위치가 꺼져 있으면 다른 의존성 옵션은 쓰이지 않는다. 켜면 hello `dependencies`로 워커에 전달되고, run마다 프로젝트 선택 `fetch_dependencies`도 켜져 있어야 계획한다([의존성 준비](ARCHITECTURE.md#의존성-준비), [분석기](ANALYZERS.md#에이전트-플래그)). |
 | `--opencode`, `--model`, `--model-config-file`, `--model-credential-file`, `--model-relay-file`, `--model-timeout`, `--model-source-root` | 모델 실행, OpenCode JSON·JSONC 설정과 인증 파일(경로만 받고 워커가 읽는다), 호출당 제한시간(기본 600초, 1초~30분), root별 모델 전송 승인([검토](REVIEW.md#모델-설정)). 키 파일과 relay 파일은 함께 쓰지 않는다. |

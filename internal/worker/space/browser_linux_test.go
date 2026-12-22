@@ -86,7 +86,7 @@ func TestBrowserActionsAreCheckedFirst(t *testing.T) {
 }
 
 // The finder takes the program itself, not a launcher that needs the snap
-// service, and shows only its own directory (TC-1664).
+// service, and shows only its own directory (TC-1678).
 func TestBrowserIsFoundInPathAndCaches(t *testing.T) {
 	elf := "\x7fELF"
 	for _, c := range []struct {
@@ -188,8 +188,9 @@ http.server.ThreadingHTTPServer(('127.0.0.1', 8000), H).serve_forever()
 `
 
 // A user's way through an app: read the page, fill a form, see what it did,
-// what went wrong, and start over logged out (TC-1664).
+// what went wrong, and start over logged out (TC-1678).
 func TestBrowserUsesAnApp(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("no python3")
 	}

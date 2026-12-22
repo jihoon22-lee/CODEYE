@@ -92,6 +92,7 @@ func TestOutputMasksFoundValuesAndShapes(t *testing.T) {
 // An output longer than the file's limit keeps the file's beginning, and
 // the model still sees its end.
 func TestOutputPastTheLimitIsDroppedAndNoted(t *testing.T) {
+	t.Parallel()
 	c, p := testCapture(t, 1000)
 	r, w := io.Pipe()
 	go c.follow(r)
@@ -119,6 +120,7 @@ func TestOutputPastTheLimitIsDroppedAndNoted(t *testing.T) {
 
 // What the windows cut never shows half of a value the mask knows.
 func TestOutputCutDoesNotShowHalfAValue(t *testing.T) {
+	t.Parallel()
 	found := strings.Repeat("Q", 40)
 	c, _ := testCapture(t, 1<<20, found)
 	line := "x " + found + " y\n"
@@ -241,6 +243,7 @@ func TestOutputMasksAPrivateKeyReadInParts(t *testing.T) {
 // A window or the file's limit that cuts a text without a line break leaves
 // no half of a value at its edge (TC-1675).
 func TestOutputCutWithoutALineBreakLeavesNoHalfValue(t *testing.T) {
+	t.Parallel()
 	found := "pass phrase " + strings.Repeat("Q", 28)
 	shaped := "g" + "hp_" + strings.Repeat("Z", 36)
 	leaks := func(s string) bool {

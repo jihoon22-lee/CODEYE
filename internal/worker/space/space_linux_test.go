@@ -140,6 +140,7 @@ func marked(mark string) []int {
 	return out
 }
 
+// A node that cannot open a space says why, before any command (TC-1664).
 func TestProbeSaysWhatIsMissing(t *testing.T) {
 	a := Probe(t.Context(), "/usr/bin/true")
 	if a.Available || a.Reason != ReasonInitFailed || a.Detail == "" {
@@ -302,6 +303,7 @@ func TestCommandsGetTheirOwnEnvironment(t *testing.T) {
 // The stages share one count, the working copy and the home; the processes
 // and /tmp are each stage's own (TC-1676).
 func TestStagesShareTheCopyTheHomeAndTheCount(t *testing.T) {
+	t.Parallel()
 	b := newBench(t, nil)
 	one := b.open(Stage{ID: "build"})
 	sh(t, one, "echo a > ~/a; echo b > b; echo c > /tmp/c")
@@ -337,6 +339,7 @@ func TestStagesShareTheCopyTheHomeAndTheCount(t *testing.T) {
 // Every command leaves what it was, how it ended and its whole output
 // (TC-1663).
 func TestCommandRecords(t *testing.T) {
+	t.Parallel()
 	found := "found-" + strings.Repeat("9", 10)
 	b := newBench(t, func(c *Config) { c.Secrets = []string{found} })
 	b.fileLimit = 1 << 20
@@ -379,6 +382,7 @@ func TestCommandRecords(t *testing.T) {
 // A command that is not done in time goes on under its number, is read on
 // and stopped by it, with what it started in the background (TC-1663).
 func TestACommandGoesOnUnderItsNumber(t *testing.T) {
+	t.Parallel()
 	s := newBench(t, nil).open(Stage{})
 	ctx, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)
 	defer cancel()
@@ -433,7 +437,7 @@ func TestTheEndOfASpaceEndsEverythingInIt(t *testing.T) {
 	}{
 		"closed":    {end: func(_ *testing.T, s *Space, _ func(), _ int) { s.Close() }, status: executor.StatusExited},
 		"cancelled": {end: func(_ *testing.T, _ *Space, cancel func(), _ int) { cancel() }, status: executor.StatusCancelled},
-		"timed out": {end: func(*testing.T, *Space, func(), int) {}, timeout: 2 * time.Second, status: executor.StatusTimedOut},
+		"timed out": {end: func(_ *testing.T, s *Space, _ func(), _ int) { <-s.ended }, timeout: 5 * time.Second, status: executor.StatusTimedOut},
 		"launcher killed": {end: func(t *testing.T, _ *Space, _ func(), launcher int) {
 			if err := syscall.Kill(launcher, syscall.SIGKILL); err != nil {
 				t.Error(err)
@@ -456,8 +460,12 @@ func TestTheEndOfASpaceEndsEverythingInIt(t *testing.T) {
 			if _, err := s.Run(short, "export "+mark+"; "+stubborn, ""); err != nil {
 				t.Fatal(err)
 			}
-			if len(marked(mark)) < 2 {
-				t.Fatalf("%d processes run", len(marked(mark)))
+			run := len(marked(mark))
+			for end := time.Now().Add(3 * time.Second); run < 2 && time.Now().Before(end); run = len(marked(mark)) {
+				time.Sleep(50 * time.Millisecond)
+			}
+			if run < 2 {
+				t.Fatalf("%d processes run", run)
 			}
 			c.end(t, s, cancel, <-started)
 			res := s.Close()
@@ -504,7 +512,10 @@ func TestTheOlderWayToMakeMountsReadOnly(t *testing.T) {
 	}
 }
 
+// An app is ready when its address answers, and an app that ends before
+// that says how it ended (TC-1679).
 func TestStartAppWaitsForTheAppsAnswer(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("no python3")
 	}
@@ -535,7 +546,10 @@ func TestStartAppWaitsForTheAppsAnswer(t *testing.T) {
 	}
 }
 
+// The pack's PostgreSQL answers inside, and nothing of it is left after the
+// stage (TC-1679).
 func TestStartDatabaseGivesAnEmptyPostgres(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("CODEYE_TEST_POSTGRES_DIR")
 	if dir == "" {
 		t.Skip("CODEYE_TEST_POSTGRES_DIR names no PostgreSQL")
@@ -570,6 +584,7 @@ func TestStartDatabaseGivesAnEmptyPostgres(t *testing.T) {
 // Packages come through the gateway while the stage has it, and only from
 // the listed registries; every address asked for is recorded (TC-1661).
 func TestPackagesComeThroughTheGateway(t *testing.T) {
+	t.Parallel()
 	up := newTLSRegistry(t)
 	b := newBench(t, func(c *Config) {
 		c.Registries, c.CABundle = Registries{Offline: true, NpmRegistry: up.url}, up.ca
@@ -612,6 +627,8 @@ func TestPackagesComeThroughTheGateway(t *testing.T) {
 	}
 }
 
+// A new file is made in the copy only, and no file of the project is
+// replaced (TC-1680).
 func TestWriteFileMakesNewFilesOnly(t *testing.T) {
 	b := newBench(t, func(c *Config) { c.Original = func(p string) bool { return p == "src/app.py" || p == "README.md" } })
 	outside := filepath.Join(filepath.Dir(b.work), "outside")

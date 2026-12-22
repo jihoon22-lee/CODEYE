@@ -14,7 +14,7 @@ import (
 
 // The package managers are known tool names (agent.tools.npm ...
 // agent.tools.uv become --npm ... --uv) and the index becomes
-// --pip-index-url. So does the browser of the isolated space (TC-1664).
+// --pip-index-url. So does the browser of the isolated space (TC-1678).
 func TestInstanceAgentArgvPackageManagers(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux paths")

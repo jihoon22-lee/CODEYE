@@ -8,7 +8,7 @@ import (
 )
 
 // Of the node's /etc a space shows public certificates and settings, never a
-// key, a password file or a directory named private (TC-1660).
+// key, a password file or a directory named private (TC-1681).
 func TestEtcShowsCertificatesAndNoKeys(t *testing.T) {
 	n := newNode(t)
 	etc := filepath.Join(n.home, "etc")
@@ -42,8 +42,8 @@ func TestPlanShowsNothingElseOfTheNode(t *testing.T) {
 	n := newNode(t)
 	tool := n.exe("srv/tool/bin/tool")
 	self, work := n.exe("codeye"), filepath.Dir(n.file("work/a", "x", 0o600))
-	hidden := filepath.Dir(n.file("srv/other/state", "x", 0o600))
-	a, err := NewAttempt(Config{Self: self, Workspace: work, Dir: n.home + "/state", Tools: []string{tool, hidden}, Hidden: []string{hidden}, PostgresDir: filepath.Dir(n.file("srv/pg/bin/x", "x", 0o600))})
+	hidden, source := filepath.Dir(n.file("srv/other/state", "x", 0o600)), filepath.Dir(n.file("srv/project/main.go", "x", 0o600))
+	a, err := NewAttempt(Config{Self: self, Workspace: work, Dir: n.home + "/state", Tools: []string{tool, hidden, source}, Hidden: []string{hidden}, ProtectedRoots: []string{source}, PostgresDir: filepath.Dir(n.file("srv/pg/bin/x", "x", 0o600))})
 	if err != nil {
 		t.Fatal(err)
 	}

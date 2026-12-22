@@ -142,7 +142,7 @@ func TestToolsShowOnlyTheirInstallation(t *testing.T) {
 }
 
 // A directory that holds a hidden path is never shown, whoever asks for it:
-// of the tool in it only its own file is (TC-1660).
+// of the tool in it only its own file is (TC-1681).
 func TestADirectoryThatHoldsAHiddenPathIsNotShown(t *testing.T) {
 	const state, project = "srv/service/state", "projects/other"
 	for _, c := range []struct {
@@ -249,7 +249,8 @@ func TestFindToolsLeavesTheRustupProxyOut(t *testing.T) {
 }
 
 // A worker runs with a scratch HOME: the account's home is known all the
-// same, and another account's own directories are not shown whole either.
+// same, and another account's own directories are not shown whole either
+// (TC-1681).
 func TestTheAccountsHomeIsNotTheWorkers(t *testing.T) {
 	u, err := user.Current()
 	if err != nil || u.HomeDir == "" {
