@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
@@ -96,6 +97,25 @@ func TestStagesWithoutARecord(t *testing.T) {
 	r = build(t, s.in, mustRegistry(t))
 	if x := r.Analysis.Stages[0]; x.Recorded || x.Reason != textStageRecordUnreadable || !slices.Contains(r.Limitations, LimArtifactRejected+":stage.environment") {
 		t.Fatalf("%+v, limitations %v", x, r.Limitations)
+	}
+}
+
+// TC-1718: the platform's own test tasks of a stages run are read as in the
+// with-tests profile, and how they ended is the test stage's to say: a failed
+// one is no missing required work.
+func TestPlatformTestsOfAStagesRun(t *testing.T) {
+	read := func(profile string) Report {
+		f := newTestFailureFixture(t)
+		f.in.Run.Profile = profile
+		return build(t, f.in, DefaultRegistry())
+	}
+	with, staged := read(domain.ProfileWithTests), read(domain.ProfileStages)
+	e := testExecutions(staged.Executions)["test.go"]
+	if len(e.GoTestFailures) != 1 || e.GoTestFailures[0].Path != testFailureFixturePath || staged.Coverage.TestStatus != TestFailed {
+		t.Fatalf("test status %s, %+v", staged.Coverage.TestStatus, e)
+	}
+	if !slices.Contains(with.Limitations, LimRequiredTaskIncomplete) || slices.Contains(staged.Limitations, LimRequiredTaskIncomplete) {
+		t.Fatalf("limitations %v with tests, %v with stages", with.Limitations, staged.Limitations)
 	}
 }
 

@@ -315,7 +315,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 |---|---|---|
 | `TestStagesExample`, `TestStagesStatus` | TC-1657, TC-1718 | 없음 |
 | `TestStagesWithoutARecord` | TC-1658, TC-1718 | 없음 |
-| `TestProblemPlaces`, `TestProblemIdentity`, `TestProblemWithoutAPlace`, `TestJudgedToolResults`, `TestJudgedProblemIsHidden`, `TestLoadRecordsDecideTheLevel`, `TestUnknownLists` | TC-1718 | 없음 |
+| `TestProblemPlaces`, `TestProblemIdentity`, `TestProblemWithoutAPlace`, `TestJudgedToolResults`, `TestJudgedProblemIsHidden`, `TestLoadRecordsDecideTheLevel`, `TestUnknownLists`, `TestPlatformTestsOfAStagesRun` | TC-1718 | 없음 |
 | `TestStagesCodeFree`, `TestStagesExports`, `TestExportOfUnknownRecords`, `TestStagesCodeFreeExports`, `TestFixRequestOfAProblem` | TC-1718 | 없음 |
 | `TestEnclosingDeclaration`, `TestSourceExcerptsOfStageProblems` | TC-1718 | 없음 |
 | `TestProblemsOfTwoAnalyses`, `TestAnalysisAgainstTheEarlierForm` | TC-1673 | QA 문제(점검 목록을 저장한 뒤) |
