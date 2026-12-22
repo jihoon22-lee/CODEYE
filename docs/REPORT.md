@@ -687,7 +687,7 @@ builder 33부터 `pull_request.change`가 AI 검토가 본 변경 내용을 적�
 `stages`로 분석한 PR의 보고서는 [분석 결과](#분석-결과)와 `pull_request` 절을 함께 싣는다. 단계가 본 것이 [바뀐 것과 관련된 것](EXECUTION.md#pull-request의-범위)뿐이므로 뜻이 다른 곳이 있다([A230](DECISIONS.md)). 예시는 [`report-stages-pull-request.json`](../examples/report-stages-pull-request.json)이다.
 
 - 결과 항목의 문제는 이 PR의 것과 그 밖의 것으로 나뉜다. 위치가 모두 변경 밖인 문제는 `outside_finding_ids`에 있고 `count`와 `finding_ids`, `priorities`에 들지 않는다. 화면과 내보내기는 "이 PR의 변경 밖 N건"으로 접어 보인다. 나누는 근거는 단계 기록의 `change.near`다.
-- `analysis.promises`에는 변경과 관련된 약속만 있다. 뺀 수는 `doc_gap.promises.outside_change`에 있고, 못 한 것으로 세지 않는다.
+- `analysis.promises`에는 변경과 관련된 약속과 문제가 가리키는 약속만 있다. 뺀 수는 `doc_gap.promises.outside_change`에 있고, 못 한 것으로 세지 않는다.
 - `pull_request.change`는 단계 기록에서 만든다.
   - `computed`면 `level`이 `map`이고, 바뀐 줄을 계산하지 못했으면 `files`다. 지운 줄과 PR의 제목·설명은 단계에 주지 않으므로 `removed_blocks`는 0, `description`은 `none`이다.
   - `unavailable`이면 GitHub이 알려 준 파일 전체를 변경으로 보았다는 뜻이다.
