@@ -167,9 +167,14 @@ type Finish struct {
 	Unblock string `json:"unblock,omitempty"`
 }
 
+// Usage is the tokens a conversation spent as the provider reported them.
+// Input leaves out the input tokens read from or written to the provider's
+// prompt cache, which CacheRead and CacheWrite count.
 type Usage struct {
-	Input  int64 `json:"input"`
-	Output int64 `json:"output"`
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	CacheRead  int64 `json:"cache_read,omitempty"`
+	CacheWrite int64 `json:"cache_write,omitempty"`
 }
 
 // Command is one numbered command.

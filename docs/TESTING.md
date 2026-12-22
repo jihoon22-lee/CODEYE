@@ -281,6 +281,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1851 | 자격증명 모양이 한 줄 있는 문서와 그런 줄뿐인 문서의 문서 탐색 | 앞의 문서는 `selected`이고 줄 수가 있다. 뒤의 문서는 `credential_like_content`로 빠진다 | REQ-011; [A251](DECISIONS.md#분석-단계) |
 | TC-1852 | 받기를 끈 job과 켠 job의 없는 패키지(`tsc`·`eslint`의 `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `rustpack`의 `TestMissingCrateIsAFailureUnlessDownloadsAreOff`, 재생과 실제 도구 시험의 `gap`·`nodeps`). cargo가 crates.io, 다른 레지스트리, Git에서 찾지 못함, 경로와 vendor 디렉터리에 없음, 맞는 버전이 없음, 다른 오류가 함께 있음. tsc에 문법 오류나 어긋난 종료 코드가 함께 있음, 저장소 안의 파일이 없음 | 받기를 끈 job에서 받아야 하는 패키지만 없으면 `unsupported`(`dependency_download_disabled`)이고 처리 파일은 null이다. 나머지는 `failed`(`dependency_unavailable`)다. 미지원만 예약 생략의 기준이 될 수 있다 | REQ-044, REQ-013; [A252](DECISIONS.md#분석기) |
 | TC-1853 | `.codeye.yml`이 폴더를 제외함. PR이 제외한 파일과 다른 파일을 바꿈, 제외한 폴더 안으로·밖으로·안에서 이름을 바꿈, 그 안으로 베낌, 변경을 계산하지 못해 GitHub의 목록을 씀, 제외한 바뀐 파일에서 비밀값을 찾음, 제외한 문서와 다른 문서가 있음 | 단계는 제외하지 않은 파일과 문서의 이름과 수만 받는다. 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 받는다. 제외한 파일의 비밀값에는 `F` 번호가 붙고 그 위치는 이 PR의 변경이다. 단계 기록은 PR이 바꾼 파일을 모두 센다 | REQ-051; [A114](DECISIONS.md) |
+| TC-1854 | 공급자가 입력 가운데 캐시에서 읽은 토큰을 알려 줌(실제 OpenCode와 루프백 모델 서버, 입력 50 중 40) | 대화의 `usage`가 캐시에 들지 않은 입력 10과 `cache_read` 40을 따로 적는다. 여러 메시지와 끊긴 메시지에서도 더한다 | REQ-056; [단계 기록](EXECUTION.md#단계-기록) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -350,6 +351,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestDocumentsExclusionAndUnreadable` | TC-1851 | 없음 |
 | `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `TestMissingCrateIsAFailureUnlessDownloadsAreOff` | TC-1852 | 없음 |
 | `TestExcludedFilesAreNotHandedToTheStages`, `TestRenamesAcrossTheExcludedFolders`, `TestSecretInAnExcludedChangedFileIsOfTheChange` | TC-1853 | 없음 |
+| `TestLiveSessionCapStop`(`CODEYE_TEST_OPENCODE_BIN`이 있을 때), `TestCutMessageKeepsItsStepsAndUsage` | TC-1854 | 없음 |
 | `TestCancelledStage`, `TestCancelledStagesKeepTheFinishedTasks` | TC-1716 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py), `StageModel`([`scripts/test_fake_model_upstream.py`](../scripts/test_fake_model_upstream.py)) | TC-1717 | 없음 |
 

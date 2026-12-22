@@ -174,9 +174,28 @@ const (
 	ReasonConfigurationUnusable = "model_configuration_unusable"
 )
 
+// Usage is the tokens OpenCode reports for a step. Input leaves out the
+// input tokens the provider read from its prompt cache or wrote to it; Cache
+// counts those.
 type Usage struct {
 	Input  int64 `json:"input"`
 	Output int64 `json:"output"`
+	Cache  struct {
+		Read  int64 `json:"read"`
+		Write int64 `json:"write"`
+	} `json:"cache"`
+}
+
+// sum adds step to total, which is nil until a step reports its tokens.
+func (total *Usage) sum(step Usage) *Usage {
+	if total == nil {
+		total = &Usage{}
+	}
+	total.Input += step.Input
+	total.Output += step.Output
+	total.Cache.Read += step.Cache.Read
+	total.Cache.Write += step.Cache.Write
+	return total
 }
 
 // Reply is what one message brought.
@@ -607,11 +626,7 @@ func stepsSeen(raw []byte) (int, *Usage) {
 		case event.Type == "step_start":
 			n++
 		case event.Type == "step_finish" && event.Part.Tokens != nil:
-			if usage == nil {
-				usage = &Usage{}
-			}
-			usage.Input += event.Part.Tokens.Input
-			usage.Output += event.Part.Tokens.Output
+			usage = usage.sum(*event.Part.Tokens)
 		}
 	}
 	return n, usage

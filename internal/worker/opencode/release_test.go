@@ -164,10 +164,10 @@ func TestCapStopAndItsContinuations(t *testing.T) {
 		reason string
 		usage  Usage
 	}{
-		"refused continuation":   {capped(1) + failed("unknown"), 1, ReasonStepOutputCap, Usage{1000, 24000}},
-		"completed continuation": {capped(1) + strings.Join(answerLines("나머지"), ""), 0, ReasonStepOutputCap, Usage{1004, 24002}},
-		"output-limit error":     {capped(1) + capped(2) + capped(3) + failed(outputLimitError), 1, ReasonStepOutputCap, Usage{6000, 72000}},
-		"error before the cap":   {failed("unknown") + capped(1), 1, "model_unavailable", Usage{1000, 24000}},
+		"refused continuation":   {capped(1) + failed("unknown"), 1, ReasonStepOutputCap, Usage{Input: 1000, Output: 24000}},
+		"completed continuation": {capped(1) + strings.Join(answerLines("나머지"), ""), 0, ReasonStepOutputCap, Usage{Input: 1004, Output: 24002}},
+		"output-limit error":     {capped(1) + capped(2) + capped(3) + failed(outputLimitError), 1, ReasonStepOutputCap, Usage{Input: 6000, Output: 72000}},
+		"error before the cap":   {failed("unknown") + capped(1), 1, "model_unavailable", Usage{Input: 1000, Output: 24000}},
 	} {
 		reply := ask(t.Context(), t, keyConfig(t), t.TempDir(), endedRunner(exited(c.exit), []string{c.stdout}))
 		if reply.Reason != c.reason || reply.CapStopped() != (c.reason == ReasonStepOutputCap) || reply.Text != "" || reply.Usage == nil || *reply.Usage != c.usage {
