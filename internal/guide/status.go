@@ -360,7 +360,7 @@ type Settled struct {
 
 const (
 	unblockAgain = "다시 분석한다. 되풀이되면 도구를 잘 쓰는 모델로 바꾼다"
-	unblockTime  = "시간 한도를 늘리거나 볼 범위를 좁혀 다시 분석한다"
+	unblockTime  = "볼 범위를 좁혀 다시 분석한다"
 )
 
 // Settle decides the status of a stage from what it recorded. What the

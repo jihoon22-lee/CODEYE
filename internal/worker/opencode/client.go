@@ -316,6 +316,9 @@ type Reply struct {
 	Text      string
 	SessionID string
 	Usage     *Usage
+	// Steps counts the model steps a session message's output started, for a
+	// message without the platform's own exploration log (Exploration.Turns).
+	Steps int
 	// Model is the model the call used and Effort the reasoning effort it
 	// sent ("" when none was sent). SettingNotApplied: an effort or output
 	// cap was set and the provider kind cannot carry it (LimSettingNotApplied).
@@ -985,7 +988,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		// steps it finished.
 		reply.SessionID = sessionOf(run.Stdout.Data)
 		if tools == nil {
-			_, reply.Usage = stepsSeen(run.Stdout.Data, 0)
+			reply.Steps, reply.Usage = stepsSeen(run.Stdout.Data, 0)
 		}
 		if run.Cleanup == executor.CleanupConfirmed && errors.Is(context.Cause(ctx), errFinished) {
 			// The model had said it is finished: what it did is the answer,

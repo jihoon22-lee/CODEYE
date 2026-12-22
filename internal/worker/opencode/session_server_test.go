@@ -34,7 +34,7 @@ func TestSessionMessageWithTheCallersToolServer(t *testing.T) {
 		return successful(stream)
 	}))
 	for range 2 {
-		if r := s.Send(t.Context(), Message{Text: "x", Server: server, ServerBytes: 1 << 20}); r.Reason != "" || r.Text != "done" || r.SessionID != "ses_1" || r.Usage == nil {
+		if r := s.Send(t.Context(), Message{Text: "x", Server: server, ServerBytes: 1 << 20}); r.Reason != "" || r.Text != "done" || r.SessionID != "ses_1" || r.Usage == nil || r.Steps != 2 {
 			t.Fatalf("%+v", r)
 		}
 	}
