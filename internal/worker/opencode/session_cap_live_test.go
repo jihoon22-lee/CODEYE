@@ -81,7 +81,8 @@ func (u *cappedChatUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		chunk(map[string]any{}, "tool_calls", map[string]any{"prompt_tokens": 50, "completion_tokens": 5, "total_tokens": 55})
 	default:
 		chunk(map[string]any{"content": "ANSWER-PLAIN"}, nil, nil)
-		chunk(map[string]any{}, "stop", map[string]any{"prompt_tokens": 50, "completion_tokens": 3, "total_tokens": 53})
+		chunk(map[string]any{}, "stop", map[string]any{"prompt_tokens": 50, "completion_tokens": 3, "total_tokens": 53,
+			"prompt_tokens_details": map[string]any{"cached_tokens": 40}})
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
@@ -143,6 +144,9 @@ func TestLiveSessionCapStop(t *testing.T) {
 		}
 		if r.Reason != want || r.OutputCapReached != m.capped || (r.Text == "") != m.capped || r.Cleanup != executor.CleanupConfirmed || r.SessionID == "" {
 			t.Fatalf("OpenCode %s, %q: %+v", release, m.text, r)
+		}
+		if m.requests == 1 && (r.Usage == nil || r.Usage.Input != 10 || r.Usage.Cache.Read != 40) {
+			t.Fatalf("%q: a prompt of 50 tokens, 40 of them cached, is recorded as %+v", m.text, r.Usage)
 		}
 		caps := up.sent(before)
 		if len(caps) != m.requests || calls() != m.called {

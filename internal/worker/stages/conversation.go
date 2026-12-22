@@ -321,6 +321,8 @@ func (o *talked) note(r opencode.Reply) {
 		}
 		o.record.Usage.Input += u.Input
 		o.record.Usage.Output += u.Output
+		o.record.Usage.CacheRead += u.Cache.Read
+		o.record.Usage.CacheWrite += u.Cache.Write
 	}
 }
 
