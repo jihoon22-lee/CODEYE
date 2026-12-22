@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import example from '../../../examples/report-stages.json';
+import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { createApi } from '../api';
 import { analysisKo as t } from '../locales/analysis-ko';
@@ -179,6 +180,67 @@ describe('the pages of the items', () => {
       expect(row).toBeTruthy();
       if (part.unblock) expect(row.textContent).toContain(part.unblock);
     }
+  });
+});
+
+describe('the report of a pull request', () => {
+  it('counts the problems of the change, and says how much of it was looked at and what stands outside', () => {
+    show(stagedReport(pullExample));
+    const line = document.querySelector<HTMLElement>('[data-change-scope]')!;
+    expect(line.textContent).toContain(t.change.computed(3, 8, 41));
+    expect(line.textContent).toContain(t.change.outsideCount(6));
+    const { error, improvement } = pullExample.analysis.results;
+    expect(within(card('error')).getByText(t.first.count(error.finding_ids.length))).toBeTruthy();
+    expect(within(card('error')).getByText(t.first.outside(error.outside_finding_ids.length))).toBeTruthy();
+    expect(within(card('improvement')).getByText(t.first.none)).toBeTruthy();
+    expect(within(card('improvement')).getByText(t.first.outside(improvement.outside_finding_ids.length))).toBeTruthy();
+    expect(document.querySelector('[data-base-scan]')!.textContent).toContain(t.change.baseScan(2, 2, 0, 0));
+  });
+
+  it('keeps the problems outside the change in a fold of their own, and the promises it does not touch as a count', () => {
+    show(stagedReport(pullExample));
+    tab('에러');
+    const ids = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('[data-finding-id]')].map(x => x.dataset.findingId);
+    const { error, improvement } = pullExample.analysis.results;
+    const outside = panel().querySelector<HTMLDetailsElement>('[data-problems="outside"]')!;
+    expect(outside.open).toBe(false);
+    expect(within(outside).getByText(t.problem.outside(error.outside_finding_ids.length))).toBeTruthy();
+    expect(ids(outside)).toEqual(error.outside_finding_ids);
+    expect(ids(panel())).toEqual([...error.finding_ids, ...error.outside_finding_ids]);
+    tab('보강할 부분');
+    expect(within(panel()).getByText(t.problem.noneInChange)).toBeTruthy();
+    expect(ids(panel().querySelector('[data-problems="outside"]')!)).toEqual(improvement.outside_finding_ids);
+    tab('문서와 구현 차이');
+    expect(panel().querySelector('[data-promises="outside"]')!.textContent).toBe(t.promise.outsideChange + '3');
+  });
+
+  it('opens the fold for a problem outside the change that an address names', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const id = pullExample.analysis.results.vulnerability.outside_finding_ids[0]!;
+    open(stagedReport(pullExample), { finding: id });
+    await waitFor(() => expect(screen.getByRole('tab', { selected: true }).textContent).toContain('취약점'));
+    expect(panel().querySelector<HTMLDetailsElement>('[data-problems="outside"]')!.open).toBe(true);
+    expect(panel().querySelector<HTMLDetailsElement>(`[data-finding-id="${id}"]`)!.open).toBe(true);
+  });
+
+  it('says why the changed lines are not known, and which changed files the stages were not told of', () => {
+    const d = stagedReport(pullExample);
+    d.pull_request.change = { state: 'unavailable', unavailable: 'history_too_large', files_changed: 0, files_listed: 0, lines_added: 0, lines_removed: 0, removed_blocks: 0, limitations: [] };
+    show(d);
+    expect(document.querySelector('[data-change-scope]')!.textContent).toContain(t.change.wholeFiles(t.change.unavailable.history_too_large!));
+    cleanup();
+    const many = stagedReport(pullExample);
+    many.pull_request.change.files_changed = 500;
+    many.pull_request.change.files_listed = 400;
+    show(many);
+    expect(document.querySelector('[data-change-scope]')!.textContent).toContain(t.change.filesLeft(100));
+  });
+
+  it('says nothing of a change for any other report', () => {
+    show(stagedReport(example));
+    expect(document.querySelector('[data-change-scope], [data-base-scan]')).toBeNull();
+    tab('에러');
+    expect(panel().querySelector('[data-problems="outside"]')).toBeNull();
   });
 });
 

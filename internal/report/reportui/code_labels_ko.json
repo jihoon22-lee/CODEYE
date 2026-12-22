@@ -89,6 +89,7 @@
     "cgo_not_allowed": "Go: 저장소 코드 실행 허가가 없어 cgo를 켜고 다시 분석하지 않음 (분석 공백)",
     "cgo_not_used": "Go: cgo를 켜도 더 많은 패키지를 분석하지 못해 cgo 없이 분석함 (분석 공백)",
     "check_level_branches_limited": "cppcheck가 검사 수준의 분기 수 한도에 걸려 일부 경로를 분석하지 않음 (분석 공백)",
+    "checklist_without_added_files": "이 PR이 더한 소스 파일을 위치로 둔 점검 항목이 저장된 점검 목록에 없음 (일부만 검토)",
     "checksum_mismatch": "받은 모듈의 checksum이 go.sum과 다름 (실패)",
     "citation_list_trimmed": "근거 목록에서 반복된 ID를 빼거나 한도까지 앞의 항목만 남김 (참고)",
     "citation_range_from_candidate": "긴 발췌를 줄 범위 없이 인용한 검증 근거를 그 후보가 인용한 줄 범위로 기록함 (참고)",

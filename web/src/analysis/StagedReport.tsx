@@ -2,10 +2,12 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, type
 import type { AnalysisReport, Finding } from '../analysisReport';
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from '../FindingActions';
 import { ComparisonSection } from '../HistoryView';
+import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
 import { reportKo } from '../locales/report-ko';
 import { ReportIcon, ReportLayout } from '../ReportLayout';
 import { ReportExports, ReportIdentity, ReportTasks, type ReportHistory } from '../ReportParts';
+import { BaseScanFiles } from '../ReportSections';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation } from '../ReportSearch';
 import { AnalysisProvider, useAnalysis, type AnalysisView } from './context';
 import { Implementation } from './Implementation';
@@ -152,6 +154,7 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
           <summary><strong>{t.tabs.details}</strong></summary>
           <p>{reportKo.revision(report.revision)}</p>
           <ReportIdentity report={report} showStatus={false} />
+          <BaseScan />
           <p>{reportKo.snapshot} <code>{report.snapshot}</code></p>
           <ReportTasks report={report} technical />
         </details>
@@ -161,12 +164,36 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   </FindingActionsContext>;
 }
 
-// The paragraph of the summary stage, or why there is none.
+// The paragraph of the summary stage, or why there is none; for a pull request, then what of the
+// change was looked at.
 function Lead() {
   const { overview, stages } = useAnalysis().analysis;
-  if (overview) return <p className="an-overview">{overview}</p>;
   const summary = stages.find(s => s.id === 'summary');
-  return <div className="an-overview"><p>{t.first.noOverview}</p>{summary && <ReasonLines reason={summary.reason} unblock={summary.unblock} />}</div>;
+  return <>
+    {overview ? <p className="an-overview">{overview}</p>
+      : <div className="an-overview"><p>{t.first.noOverview}</p>{summary && <ReasonLines reason={summary.reason} unblock={summary.unblock} />}</div>}
+    <ChangeLine />
+  </>;
+}
+
+function ChangeLine() {
+  const { analysis, report: { changeScope: scope } } = useAnalysis();
+  if (!scope) return null;
+  const c = t.change;
+  const outside = PROBLEM_ITEMS.reduce((n, item) => n + analysis.results[item].outside.length, 0);
+  return <p className="an-change small" data-change-scope={scope.state}>
+    {scope.state === 'computed' ? c.computed(scope.files, scope.added, scope.removed)
+      : scope.state === 'unavailable' ? c.wholeFiles(label(c.unavailable, scope.unavailable!)) : c.notRecorded}
+    {scope.files > scope.listed && <> {c.filesLeft(scope.files - scope.listed)}</>}
+    {outside > 0 && <> {c.outsideCount(outside)}</>}
+  </p>;
+}
+
+// The secrets scan of the files as they were before the pull request.
+function BaseScan() {
+  const scan = useAnalysis().report.changeScope?.baseScan;
+  if (!scan || scan.files === 0) return null;
+  return <p data-base-scan="">{t.change.baseScan(scan.files, scan.clean, scan.flagged, scan.notScanned)}<BaseScanFiles scan={scan} /></p>;
 }
 
 function Problems({ item, history }: { item: ProblemItem; history?: ReportHistory }) {

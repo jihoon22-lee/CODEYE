@@ -153,7 +153,9 @@ export type ChangeScope = {
   state: 'computed' | 'unavailable' | 'not_recorded';
   unavailable?: string;
   mergeBase?: string;
+  // The files of the change, and how many of them the review or the stages were told of.
   files: number;
+  listed: number;
   added: number;
   removed: number;
   level?: string;
@@ -362,7 +364,7 @@ function parseChangeScope(v: unknown, builder: unknown): ChangeScope {
   const c = object(v);
   const state = str(c.state);
   if ((state !== 'computed' && state !== 'unavailable' && state !== 'not_recorded') || Number(builder) < 33) invalid();
-  const out: ChangeScope = { state: state as ChangeScope['state'], files: count(c.files_changed), added: count(c.lines_added), removed: count(c.lines_removed),
+  const out: ChangeScope = { state: state as ChangeScope['state'], files: count(c.files_changed), listed: count(c.files_listed), added: count(c.lines_added), removed: count(c.lines_removed),
     removedBlocks: count(c.removed_blocks), limitations: array(c.limitations, str) };
   if (state === 'computed') {
     out.mergeBase = str(c.merge_base);

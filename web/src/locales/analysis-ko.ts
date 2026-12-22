@@ -33,6 +33,7 @@ export const analysisKo = {
     looked: '본 것',
     stagesOf: '이 항목을 보는 단계',
     unconfirmed: (n: number) => `확인 못 함 ${n}`,
+    outside: (n: number) => `이 PR의 변경 밖 ${n}`,
     count: (n: number) => `${n}건`,
     features: (n: number) => `${n}개`,
     openStage: (name: string) => `${name} 기록 보기`,
@@ -41,6 +42,24 @@ export const analysisKo = {
     reason: '이유',
     unblock: '하려면',
     sameReason: '위와 같은 이유',
+  },
+  // The analysis of a pull request: what of it the stages looked at.
+  change: {
+    outside: '이 PR의 변경 밖',
+    computed: (files: number, added: number, removed: number) => `이 PR이 바꾼 파일 ${files}개(추가 ${added}줄, 삭제 ${removed}줄)와 관련된 것만 분석했습니다.`,
+    wholeFiles: (reason: string) => `바뀐 줄을 계산하지 못해(${reason}) 바뀐 파일 전체를 이 PR의 변경으로 보았습니다.`,
+    notRecorded: '단계가 남긴 기록이 없어 무엇을 보았는지 알 수 없습니다.',
+    filesLeft: (n: number) => `바뀐 파일 ${n}개는 너무 많아 단계에 알리지 못했습니다.`,
+    outsideCount: (n: number) => `변경 밖에서 찾은 문제 ${n}건은 항목마다 따로 있습니다.`,
+    baseScan: (files: number, clean: number, flagged: number, notScanned: number) =>
+      `바뀌기 전 파일 ${files}개의 비밀정보 검사: 찾은 것 없음 ${clean}개, 비밀값을 찾음 ${flagged}개, 검사하지 못함 ${notScanned}개.`,
+    unavailable: {
+      base_unavailable: '기준 커밋을 받지 못함',
+      merge_base_not_found: 'merge base를 찾지 못함',
+      history_too_large: '커밋 이력이 커서 merge base까지 받지 못함',
+      time_budget: '제한시간을 넘음',
+      diff_failed: '비교에 실패함',
+    } as Record<string, string>,
   },
   toolResults: {
     title: '도구가 찾은 것',
@@ -85,6 +104,8 @@ export const analysisKo = {
     wrong: (n: number) => `다시 보니 틀린 것 ${n}건`,
     hidden: (n: number) => `사람이 판정해 숨긴 것 ${n}건`,
     none: '찾은 문제가 없습니다.',
+    outside: (n: number) => `이 PR의 변경 밖 ${n}건`,
+    noneInChange: '이 PR의 변경에서 찾은 문제가 없습니다.',
     notLooked: '이 항목을 보는 단계를 하지 못했습니다.',
   },
   promise: {
@@ -99,6 +120,8 @@ export const analysisKo = {
     searched: '찾아본 곳',
     met: (n: number) => `지켜진 약속 ${n}개`,
     none: '문서에서 찾은 약속이 없습니다.',
+    outsideChange: '이 PR과 관련 없음',
+    noneInChange: '이 PR과 관련된 약속이 없습니다.',
     elsewhere: (item: string) => `${item}에 있음`,
   },
   implementation: {
@@ -133,7 +156,7 @@ export const analysisKo = {
     check: '해 보지 못한 확인',
     other: '그 밖',
     none: '못 한 것이 없습니다.',
-    notApplicable: '이 프로젝트에 해당하지 않는 단계',
+    notApplicable: '해당하지 않는 단계',
     gaps: '도구 결과에서 빠진 범위',
     noReason: '적힌 이유가 없습니다.',
   },

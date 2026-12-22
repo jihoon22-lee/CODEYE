@@ -253,7 +253,7 @@ export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { 
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
 export const TEST_RUN_BODY = { ...RUN_BODY, profile: 'with-tests' } as const;
-// The thirteen stages of the analysis guide in order; not for a pull request.
+// The thirteen stages of the analysis guide in order.
 export const STAGED_RUN_BODY = { ...RUN_BODY, profile: 'stages' } as const;
 export type ManualRunBody = {
   profile: 'deep-review' | 'with-tests' | 'stages';
@@ -585,7 +585,7 @@ export function createApi(options: ApiOptions = {}) {
     createRun: (projectId: string, idempotencyKey: string, body: ManualRunBody = RUN_BODY) =>
       json({ method: 'POST', path: `/api/v1/projects/${encodeURIComponent(projectId)}/runs`, body, headers: { 'Idempotency-Key': idempotencyKey } }, parseAck),
     // A pull-request run; comment null follows the project's remembered choice.
-    createPullRequestRun: (projectId: string, idempotencyKey: string, number: number, comment: boolean | null, profile?: 'deep-review' | 'with-tests') =>
+    createPullRequestRun: (projectId: string, idempotencyKey: string, number: number, comment: boolean | null, profile: ManualRunBody['profile']) =>
       json({ method: 'POST', path: `/api/v1/projects/${encodeURIComponent(projectId)}/runs`, body: pullRequestRunBody(number, comment, profile), headers: { 'Idempotency-Key': idempotencyKey } }, parseAck),
     // The comment the run posts or would post; nothing is posted.
     previewPullRequestComment: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: `${run(id)}/pull-request-comment`, signal }, parseCommentPreview),

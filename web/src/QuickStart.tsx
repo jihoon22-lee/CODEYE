@@ -43,8 +43,6 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
   const canTest = choices.run_build_scripts && !choiceLocked(setup, 'run_build_scripts');
   const shownBranch = branch ?? (parsed?.kind === 'git' ? parsed.branch ?? '' : '');
   const pullRequest = parsed?.kind === 'git' ? parsed.pullRequest ?? null : null;
-  // A pull request is analysed the standard way only.
-  const stagedOn = staged && pullRequest === null;
   // What this service does not offer the user, said plainly under the field.
   const limits = SETUP_AVAILABLE_KEYS.flatMap(key => { const r = unavailableReason(setup, key); return r ? [[key, r] as const] : []; });
 
@@ -60,7 +58,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
     setError(null);
     setSubmitting(true);
     const reviewBody = withTests && canTest ? TEST_RUN_BODY : RUN_BODY;
-    const runBody = stagedOn ? STAGED_RUN_BODY : reviewBody;
+    const runBody = staged ? STAGED_RUN_BODY : reviewBody;
     try {
       const project = await api.createProject(body);
       if (project.archived_at) {
@@ -93,9 +91,9 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
             ...(changeInline ? { inline_comment_limit: inlineLimit } : {}),
           });
         }
-        const body = pullRequestRunBody(target.pullRequest, comment, reviewBody.profile);
+        const body = pullRequestRunBody(target.pullRequest, comment, runBody.profile);
         const key = idempotency.keyFor(userId, project.id, body);
-        const ack = await api.createPullRequestRun(project.id, key, target.pullRequest, comment, reviewBody.profile);
+        const ack = await api.createPullRequestRun(project.id, key, target.pullRequest, comment, runBody.profile);
         idempotency.complete(userId, project.id, body);
         runId = ack.id;
       } else if (runBody === RUN_BODY && active && !isTerminalRun(active.status)) {
@@ -155,10 +153,9 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
     </div>
     <fieldset className="analysis-choice">
       <legend>{k.label}</legend>
-      <label className="inline"><input type="radio" name={`${uid}-profile`} checked={!stagedOn} onChange={() => setStaged(false)} /> {k.standard}</label>
-      <label className="inline"><input type="radio" name={`${uid}-profile`} checked={stagedOn} disabled={pullRequest !== null} aria-describedby={`${uid}-staged-note`} onChange={() => setStaged(true)} /> {k.staged}</label>
-      {pullRequest !== null ? <p id={`${uid}-staged-note`} className="small">{k.pullRequest}</p>
-        : stagedOn ? <StagedNote id={`${uid}-staged-note`} analysis={choices} setup={setup} isAdmin={isAdmin} turnOn={key => setTouched(x => ({ ...x, [key]: true }))} />
+      <label className="inline"><input type="radio" name={`${uid}-profile`} checked={!staged} onChange={() => setStaged(false)} /> {k.standard}</label>
+      <label className="inline"><input type="radio" name={`${uid}-profile`} checked={staged} aria-describedby={`${uid}-staged-note`} onChange={() => setStaged(true)} /> {k.staged}</label>
+      {staged ? <StagedNote id={`${uid}-staged-note`} analysis={choices} setup={setup} isAdmin={isAdmin} pullRequest={pullRequest !== null} turnOn={key => setTouched(x => ({ ...x, [key]: true }))} />
         : <p id={`${uid}-staged-note`} className="small">{k.staged}: {k.line}</p>}
     </fieldset>
     {limits.length > 0 && <details id="start-unavailable" className="limits-note small">
@@ -179,7 +176,7 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
       {box('send_source_to_model', q.sendSource, q.sendSourceHelp)}
       {box('run_build_scripts', q.runBuildScripts, q.runBuildScriptsHelp)}
       <div className="field">
-        <label className="inline"><input type="checkbox" checked={stagedOn || (withTests && canTest)} disabled={!canTest || stagedOn} aria-describedby={`${uid}-tests-help`}
+        <label className="inline"><input type="checkbox" checked={staged || (withTests && canTest)} disabled={!canTest || staged} aria-describedby={`${uid}-tests-help`}
           onChange={e => setWithTests(e.target.checked)} /> {q.withTests}</label>
         <small id={`${uid}-tests-help`} className="small">{q.withTestsHelp}</small>
       </div>
