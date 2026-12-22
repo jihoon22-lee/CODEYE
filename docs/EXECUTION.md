@@ -148,12 +148,17 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 모델이 말한 상태는 제안이다. 플랫폼은 기록을 보고 그대로 두거나 낮춘다. 코드 검토와 구현 확인은 맡은 것마다 결과를 적으므로 기록만으로 정한다. 모두 결과가 있으면 대화가 `partial`로 끝내도 `done`이다([A240](DECISIONS.md#분석-단계)).
 
-| 기록 | 상태 |
-|---|---|
-| 남긴 기록이 없다 | `not_done` |
-| 명령이 꼭 필요한 단계(빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트)에 끝까지 돌아간 명령이 없다 | `not_done` |
-| 끝맺지 못한 대화가 있거나, 맡은 것 가운데 결과가 없는 것이 있다 | `partial` |
-| 해당한다고 정해진 단계를 `not_applicable`로 끝냈다 | 기록이 있으면 `partial`, 없으면 `not_done` |
+| 기록 | 상태 | 규칙(`decided_by`) |
+|---|---|---|
+| 모델이 말한 상태를 낮출 까닭이 없다 | 모델이 말한 상태 | `stage_reported` |
+| 남긴 기록이 없다 | `not_done` | `stage_without_records` |
+| 명령이 꼭 필요한 단계(빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트)에 끝까지 돌아간 명령이 없다 | `not_done` | `stage_without_command` |
+| 끝맺지 못한 대화가 있다 | 기록이 있으면 `partial`, 없으면 `not_done` | `stage_cut_short` |
+| 맡은 것 가운데 결과가 없는 것이 있다. 문제 재확인에서 다시 따지지 못한 문제도 여기에 든다 | `partial` | `stage_incomplete` |
+| 문제 재확인에서 한 분석에 다시 따지는 수(40개)를 넘은 문제만 남았다. 판정을 남기지 못했거나 `partial`, `not_done`으로 끝낸 대화가 없다 | `partial` | `stage_over_limit` |
+| 해당한다고 정해진 단계를 `not_applicable`로 끝냈다 | 기록이 있으면 `partial`, 없으면 `not_done` | `stage_applies` |
+
+대화를 열지 못한 단계는 [하지 못하는 조건](#하지-못하는-조건)의 코드가 규칙이다. 예약 실행은 이 값으로 [다시 분석할지](#입력이-같은-예약-실행의-생략)를 정한다.
 
 환경 파악이 해당 없음으로 적은 단계는 대화 없이 `not_applicable`이다. 웹 앱, API 서버, CLI, 라이브러리의 빌드·테스트·앱 실행처럼 종류로 정해지는 단계는 해당 없음으로 적을 수 없다.
 
@@ -1377,6 +1382,7 @@ codeye serve --reconcile-interval 5s
       - 다시 나올 이유는 [`internal/skipbasis`](../internal/skipbasis/skipbasis.go)의 허용 목록에 이름으로 적은 사유뿐이고, 목록에 없는 사유는 모두 다시 분석한다.
       - **허용 목록.**
         - 노드에 도구가 없다는 일곱 사유(`javac_unavailable`, `java_release_unavailable`, `toolchain_unavailable`, `tool_unavailable`, `gcc_analyzer_unavailable`, `linker_unavailable`, `test_tool_unavailable`, 도구 구성이 키에 있다)
+        - 앞 단계가 남긴 것이 없어 하지 못한 단계(`stage_app_not_started`, `stage_nothing_handed_over`). 다시 할지는 앞 단계의 상태가 정한다
         - 도구·설정이 정하지 않은 것과 저장소 구조에서 나오는 사유
         - 의존성 받기를 허용하지 않아 건너뛴 사유
         - 모델 사용 정책 사유
@@ -1399,6 +1405,13 @@ codeye serve --reconcile-interval 5s
         - 성공하지 않은 task는 모두 `unsupported`·`skipped_policy`이면서 사유가 허용 목록에 있어야 하고, 실패·시간 초과·취소 task가 있으면 분석한다.
         - task가 모두 성공해도 보고서가 `partial`일 수 있으므로 최신 보고서 본문도 본다.
           - 한계(`limitations`)는 모두 허용 목록에 있어야 하고
+            - 명령 없이 한 단계가 있다는 `stage_held_without_commands`는 저장소 코드 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 허가하지 않은 것은 설정이라 키에 있다.
+          - 열세 단계는 모두 다음 가운데 하나여야 한다([A244](DECISIONS.md#분석-단계)).
+            - `done`이나 `not_applicable`이다.
+            - `partial`이나 `not_done`이지만 모델이 그렇게 끝냈다(`decided_by`가 `stage_reported`).
+            - `partial`이지만 문제 재확인의 상한을 넘은 문제만 남았다(`stage_over_limit`). 상한은 제품이 정한 수라 다시 분석해도 그만큼만 따진다.
+            - 대화를 열지 못한 조건이 허용 목록에 있다(모델 미설정, 저장소 코드 미허용 등).
+          - 그래서 대화가 하나라도 끝맺지 못한 단계, 맡은 것이 남은 단계, 시간을 다 쓴 단계, 기록이 없는 단계가 있으면 분석한다. 단계의 task는 이때도 `succeeded`라 단계의 상태를 봐야 안다. `analysis`가 없는 이전 보고서에는 이 검사가 없다.
           - AI 검토 항목은 `accepted`·`not_planned`이거나 허용된 task 사유로 끝난 것이어야 하며(`result_missing`·`result_rejected`·불완전한 수락은 분석)
           - 시험 상태는 `passed`나 `not_run`이어야 한다(그 밖의 값은 분석).
       - 모델 기록 계보 불일치, 받지 못한 필수 artifact, 확인하지 못한 시험 실행도 한계로 나타나 분석한다.
@@ -1430,7 +1443,7 @@ codeye serve --reconcile-interval 5s
     - `basis_key_missing`
     - `inputs_changed:<부분>`(digest가 다른 부분을 `source`·`environment`·`request`·`settings`·`checklist`로, 저장된 부분이 모두 같으면 `other`)
     - `basis_task_not_repeatable:<task 상태>:<사유>`
-    - `basis_report_not_repeatable:<보고서 쪽 이유>`(`limitation:<코드>`, `ai_review:<결과>`, `tests_<상태>` 등)
+    - `basis_report_not_repeatable:<보고서 쪽 이유>`(`limitation:<코드>`, `stage:<단계>:<규칙>`, `stages_missing`, `ai_review:<결과>`, `tests_<상태>` 등)
     - 그리고 결정 없이 스냅샷을 고정한 run의 `inputs_unknown`.
   - 실행 화면 API의 `inputs_reason`, 예약 목록 마지막 occurrence의 `inputs_reason`, `codeye run status`(예약 run의 `inputs   analysed, not skipped: <코드>`)가 이를 보여 예약이 왜 계속 분석하는지 알 수 있다.
 - **한계.** 실행 파일의 같은 크기·같은 수정 시각 교체는 알아차리지 못한다(도구 버전은 시작 때 확인한 값이다).

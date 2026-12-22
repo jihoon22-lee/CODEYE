@@ -159,10 +159,11 @@ var DeniedByDefault = []string{
 	"workspace_changed_in_shared_span", "workspace_drift", "workspace_inheritance_not_resolved",
 	"workspace_leftovers_removed", "workspace_link_refused",
 	"workspace_restore_failed", "workspace_restored_after_task",
-	// The analysis by stages: whether a conversation could be held, how it
-	// ended and what an earlier stage left.
-	"model_tools_not_verified", "model_tools_opencode_unknown", "model_tools_opencode_unsupported", "stage_app_not_started",
+	// The analysis by stages: whether a conversation could be held and how it
+	// ended. Report takes stage_held_without_commands where a stage says that
+	// the project's commands may not run.
+	"model_tools_not_verified", "model_tools_opencode_unknown", "model_tools_opencode_unsupported",
 	"checklist_without_added_files", "stage_checklist_from_change", "stage_checklist_unchanged",
 	"stage_conversation_timeout", "stage_conversation_unfinished", "stage_does_not_apply", "stage_held_without_commands",
-	"stage_not_started_after_recovery", "stage_nothing_handed_over", "stage_outside_change", "stage_time_used", "stage_workspace_unavailable",
+	"stage_not_started_after_recovery", "stage_outside_change", "stage_time_used", "stage_workspace_unavailable",
 }

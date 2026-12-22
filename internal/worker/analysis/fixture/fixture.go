@@ -6,10 +6,12 @@
 //
 // Mode is the first line of "codeye-fixture-mode" at the snapshot root:
 // succeed (default) | fail | partial | sleep | pause | unsupported |
-// optional; for pause the second line is the number of seconds to work.
-// optional succeeds with its task not required: the fixture writes no
-// analysis record, so a required task leaves the report partial with
-// analysis_artifact_missing, which is never a skip basis (A97). Linux only
+// no_model; for pause the second line is the number of seconds to work.
+// no_model leaves the gaps of a real analysis without a model, which the
+// same inputs give again (A97, A244): each stage has a record that says no
+// model is configured, and the fixture's own task is not required, because
+// it writes no analysis record and a required one without it leaves
+// analysis_artifact_missing. Every other mode records no stage. Linux only
 // (/bin/sh). No network, no user-provided strings reach a shell.
 package fixture
 
@@ -20,23 +22,29 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // ModeFile is read from the snapshot root.
 const ModeFile = "codeye-fixture-mode"
 
+// noModel is the mode that records the stages.
+const noModel = "no_model"
+
 type handler struct{}
 
 // New returns the fixture handler. It takes the place of the staged analysis,
-// the one capability a worker offers, and records no stage.
+// the one capability a worker offers.
 func New() analysis.Handler { return handler{} }
 
 func (handler) Info() analysis.HandlerInfo {
@@ -50,7 +58,7 @@ func mode(job analysis.Job) string {
 	}
 	m := strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
 	switch m {
-	case "succeed", "fail", "partial", "sleep", "pause", "unsupported", "optional":
+	case "succeed", "fail", "partial", "sleep", "pause", "unsupported", noModel:
 		return m
 	}
 	return "succeed"
@@ -76,15 +84,48 @@ func pauseSeconds(job analysis.Job) int {
 
 func (handler) Plan(_ context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {
 	// The fixture's shell tasks stand in for tool runs (display stage only).
-	tasks := []analysis.TaskSpec{{Key: "fixture.scan", Required: mode(job) != "optional", Title: "fixture scan", Stage: domain.StageStaticAnalysis}}
+	tasks := []analysis.TaskSpec{{Key: "fixture.scan", Required: mode(job) != noModel, Title: "fixture scan", Stage: domain.StageStaticAnalysis}}
 	if mode(job) == "partial" {
 		tasks = append(tasks, analysis.TaskSpec{Key: "fixture.extra", Required: true, Title: "fixture extra", Stage: domain.StageStaticAnalysis})
+	}
+	if mode(job) == noModel {
+		p, err := guide.Default()
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range p.Stages {
+			tasks = append(tasks, analysis.TaskSpec{Key: stagedoc.TaskPrefix + s.ID, Required: true, Title: s.Title, Stage: domain.Stage(s.ID)})
+		}
 	}
 	return tasks, nil
 }
 
+// withoutModel records a stage as one no model was configured for.
+func withoutModel(job analysis.Job, task analysis.TaskSpec) analysis.TaskResult {
+	failed := analysis.TaskResult{Status: domain.TaskFailed, Reason: "handler_error"}
+	p, err := guide.Default()
+	if err != nil {
+		return failed
+	}
+	order := slices.IndexFunc(p.Stages, func(s guide.Stage) bool { return string(task.Stage) == s.ID })
+	now := time.Now().UTC()
+	b, err := stagedoc.Encode(stagedoc.Document{RunID: job.RunID, AttemptID: job.AttemptID, Snapshot: job.Snapshot.Digest, TaskKey: task.Key, Stage: string(task.Stage), Title: task.Title, Order: order + 1,
+		GuideSHA256: p.SHA256, Result: json.RawMessage(`{"status":"not_done","reason":"fixture: no model","unblock":"fixture"}`), Why: "model_not_configured", Condition: "model_not_configured", StartedAt: now, EndedAt: now})
+	if err != nil {
+		return failed
+	}
+	path := filepath.Join(job.Scratch, "exec", task.Key, "stage.json")
+	if os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, b, 0600) != nil {
+		return failed
+	}
+	return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: "model_not_configured", Artifacts: []analysis.ArtifactFile{{Path: path, Role: "other", MediaType: stagedoc.MediaType}}}
+}
+
 func (handler) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
 	m := mode(job)
+	if m == noModel && strings.HasPrefix(task.Key, stagedoc.TaskPrefix) {
+		return withoutModel(job, task)
+	}
 	if m == "unsupported" || runtime.GOOS != "linux" {
 		return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: "analysis_unsupported", Limitations: []string{"fixture_mode_unsupported"}}
 	}

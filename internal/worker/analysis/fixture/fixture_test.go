@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 func job(t *testing.T, mode string) analysis.Job {
@@ -55,9 +56,25 @@ func TestFixtureModes(t *testing.T) {
 	if r := runAll(t, ctx, job(t, "unsupported")); r[0].Status != domain.TaskUnsupported || r[0].Reason != "analysis_unsupported" {
 		t.Fatalf("unsupported %+v", r)
 	}
+	// Without a model every stage has a record that says so.
+	j := job(t, "no_model")
+	r := runAll(t, ctx, j)
+	if len(r) != 14 || r[0].Status != domain.TaskSucceeded {
+		t.Fatalf("no_model %+v", r)
+	}
+	for _, s := range r[1:] {
+		b, err := os.ReadFile(s.Artifacts[0].Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := stagedoc.Decode(b, stagedoc.Expect{TaskKey: filepath.Base(filepath.Dir(s.Artifacts[0].Path))})
+		if err != nil || d.Condition != "model_not_configured" || s.Reason != d.Condition || s.Status != domain.TaskUnsupported {
+			t.Errorf("no_model %+v %+v %v", s, d, err)
+		}
+	}
 	cctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	r := runAll(t, cctx, job(t, "sleep"))
+	r = runAll(t, cctx, job(t, "sleep"))
 	if r[0].Status != domain.TaskCancelled || len(r[0].Executions) != 1 || r[0].Executions[0].Result.Cleanup != executor.CleanupConfirmed {
 		t.Fatalf("sleep %+v", r)
 	}

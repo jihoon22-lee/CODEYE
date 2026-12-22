@@ -44,7 +44,7 @@ func TestTC731MissingModuleOnANodeThatDoesNotFetch(t *testing.T) {
 		goTasks = append(goTasks, "errcheck")
 	}
 
-	r := runPackInputs(t, missingModuleFiles(), tools, nil, staticEnvironment)
+	r := runPackInputs(t, missingModuleFiles(), tools, nil, staticEnvironment, true)
 	rows := taskRows(r.manifest)
 	for _, k := range goTasks {
 		if rows[k] != "unsupported/"+govet.ReasonModulesNotCached {
@@ -84,7 +84,7 @@ func TestTC731MissingModuleOnANodeThatDoesNotFetch(t *testing.T) {
 
 	// The same run without recorded facts: the missing module is not known
 	// to be the node's, so it stays a failure that never counts as a basis.
-	failed := runPackInputs(t, missingModuleFiles(), tools, nil, nil)
+	failed := runPackInputs(t, missingModuleFiles(), tools, nil, nil, true)
 	rows = taskRows(failed.manifest)
 	if rows["go-vet"] != "failed/"+govet.ReasonDependency || skipbasis.TaskGap("failed", govet.ReasonDependency) {
 		t.Fatalf("go-vet without recorded facts = %s", rows["go-vet"])

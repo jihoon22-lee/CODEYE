@@ -3,15 +3,16 @@
 // (A97, docs/EXECUTION.md#입력이-같은-예약-실행의-생략).
 //
 // The rule is an allow-list: a gap of the earlier run (a task that did not
-// succeed, a report limitation, an AI review task without an accepted
-// result) keeps it a basis only when its code is one the same inputs give
-// again. Every other code, and every code this package has not seen, means
-// the run analyses again. A missed skip costs one analysis; a wrong skip
-// hides a regression.
+// succeed, a report limitation, an analysis stage that was not done) keeps
+// it a basis only when its code is one the same inputs give again. Every
+// other code, and every code this package has not seen, means the run
+// analyses again. A missed skip costs one analysis; a wrong skip hides a
+// regression.
 package skipbasis
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,8 +44,12 @@ const (
 	// or needed, decided from the settings and the source.
 	ReviewPolicy Category = "review_policy"
 	// ReportGated: a report limitation that only summarizes gaps this
-	// package checks one by one (the tasks and the AI review items).
+	// package checks one by one (the tasks, the analysis stages and the AI
+	// review items).
 	ReportGated Category = "report_gated"
+	// StageGated: a stage that was not done because of what an earlier
+	// stage left; that stage's own row says whether it stands.
+	StageGated Category = "stage_gated"
 	// OfflineModules: a node that does not fetch dependencies lacks, in its
 	// offline module cache, a module version the source's go.sum names;
 	// which of those versions the cache holds is in the key (A112).
@@ -149,6 +154,9 @@ var Allowed = map[string]Category{
 	"ai_review_partial":           ReportGated,
 	"required_task_not_succeeded": ReportGated,
 
+	"stage_app_not_started":     StageGated,
+	"stage_nothing_handed_over": StageGated,
+
 	"metrics_not_defects": Note,
 	// No code excerpts in the report: the excerpts come from the same tool
 	// diagnostics and accepted review records, so the same inputs give the
@@ -202,9 +210,8 @@ var Allowed = map[string]Category{
 	"repository_settings_rules_disabled": Configuration,
 	"repository_settings_rejected":       Configuration,
 
-	// The review path the setting names, and auto's excerpt path for a pull
-	// request's run: the run kind and the review path setting are in the
-	// key (A189).
+	// The review path of an earlier release's report: the run kind and the
+	// setting were in the key (A189).
 	"review_path_configured":   Configuration,
 	"review_path_pull_request": Configuration,
 }
@@ -213,39 +220,29 @@ var Allowed = map[string]Category{
 // Every other code that is not Allowed is denied too (Repeatable); this
 // list records the decisions a reviewer asked for so they are not undone.
 var Denied = map[string]string{
-	"leads_not_admitted":              "the review call ceiling, the same cause as a budget",
-	"leads_slot_not_run":              "the review call ceiling, the same cause as a budget",
-	"dependency_failed":               "an I/O error or an invalid scope record",
-	"execution_unsupported":           "the containment failed to start",
-	"policy_blocked":                  "the model's own reply",
-	"opencode_version_unsupported":    "the model executable's version answer",
-	"opencode_system_config_present":  "a system-wide OpenCode configuration of the moment",
-	"model_endpoint_not_configured":   "an offline endpoint check of the moment",
-	"go_packages_unavailable":         "go list may have loaded fewer packages for want of modules",
-	"dependency_unavailable":          "a module download, or a missing module the recorded inputs do not explain (go_modules_not_cached is the repeatable case)",
-	"registry_unreachable":            "the network",
-	"model_credential_unavailable":    "a credential file of the moment",
-	"model_name_invalid":              "a model name the operator entered of the moment",
-	"model_configuration_unusable":    "a model configuration the call could not use at the moment",
-	"model_compatibility_unsupported": "a configuration file and an OpenCode release of the moment",
-	"test_execution_unverified":       "a test result that was not read",
-	"required_tests_not_performed":    "tests that did not run",
-	"artifact_rejected":               "a record the builder refused",
-	"analysis_artifact_missing":       "a record that did not arrive",
-	"review_lineage_mismatch":         "a review record that does not match its inputs",
-	"review_verification_incomplete":  "a verification that did not finish",
-	"cleanup_uncertain":               "a node that did not confirm its cleanup",
-	"result_missing":                  "an AI review task without a record",
-	"result_rejected":                 "an AI review task whose record was refused",
+	"leads_not_admitted":             "the review call ceiling, the same cause as a budget",
+	"leads_slot_not_run":             "the review call ceiling, the same cause as a budget",
+	"dependency_failed":              "an I/O error or an invalid scope record",
+	"execution_unsupported":          "the containment failed to start",
+	"policy_blocked":                 "the model's own reply",
+	"opencode_version_unsupported":   "the model executable's version answer",
+	"opencode_system_config_present": "a system-wide OpenCode configuration of the moment",
+	"model_endpoint_not_configured":  "an offline endpoint check of the moment",
+	"go_packages_unavailable":        "go list may have loaded fewer packages for want of modules",
+	"dependency_unavailable":         "a module download, or a missing module the recorded inputs do not explain (go_modules_not_cached is the repeatable case)",
+	"registry_unreachable":           "the network",
+	"model_credential_unavailable":   "a credential file of the moment",
+	"model_name_invalid":             "a model name the operator entered of the moment",
+	"model_configuration_unusable":   "a model configuration the call could not use at the moment",
+	"test_execution_unverified":      "a test result that was not read",
+	"required_tests_not_performed":   "tests that did not run",
+	"artifact_rejected":              "a record the builder refused",
+	"analysis_artifact_missing":      "a record that did not arrive",
+	"review_verification_incomplete": "a verification that did not finish",
+	"cleanup_uncertain":              "a node that did not confirm its cleanup",
+	"result_missing":                 "an AI review task without a record",
 
 	"repository_settings_unavailable": "a pull request base the host may serve next time",
-
-	// The choice of auto between the review paths (A189) reads the node's
-	// OpenCode release and the model's configuration at the attempt.
-	"review_path_opencode_unknown":     "a version probe of the moment, which can time out",
-	"review_path_opencode_unsupported": "the model executable's version answer",
-	"review_path_tools_not_verified":   "a model configuration and credential the call read at the moment",
-	"review_path_tools_verified":       "a model configuration and credential the call read at the moment",
 }
 
 // base is the code without its ":<task or detail>" suffix.
@@ -278,6 +275,25 @@ var gapResults = map[string]bool{"not_planned": true, "skipped": true, "not_succ
 // not import the report builder).
 const aiReviewOptionalSince = 39
 
+// What this package reads of an analysis stage (internal/guide,
+// internal/worker/stages), which it does not import.
+const (
+	stageDone          = "done"
+	stagePartial       = "partial"
+	stageNotDone       = "not_done"
+	stageNotApplicable = "not_applicable"
+	// stageReported is the decided_by of a stage that ended as its model
+	// said. A rule not named here means that the platform lowered the status
+	// or that a conversation was cut off.
+	stageReported = "stage_reported"
+	// stageOverLimit is the decided_by of a stage that left only what a
+	// limit of the platform leaves out of every analysis.
+	stageOverLimit = "stage_over_limit"
+	// withoutCommands is the limitation of a stage that can use commands and
+	// was held without them.
+	withoutCommands = "stage_held_without_commands"
+)
+
 // reportGaps are the parts of a stored report that say why it is partial.
 type reportGaps struct {
 	Status      string   `json:"status"`
@@ -293,6 +309,45 @@ type reportGaps struct {
 			OptionalTasks []reviewTask `json:"optional_tasks"`
 		} `json:"ai_review"`
 	} `json:"coverage"`
+	// Analysis is nil in the report of a run that was not one by stages.
+	Analysis *struct {
+		Stages []stage `json:"stages"`
+	} `json:"analysis"`
+}
+
+// stage is how an analysis stage ended: DecidedBy is the rule that gave its
+// status, Condition the code of a stage no conversation was held for.
+type stage struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	DecidedBy string `json:"decided_by"`
+	Condition string `json:"condition"`
+}
+
+// stands reports whether the same inputs would leave the stage no better
+// off: it was done or does not apply, its model ended it, it left only what
+// the platform's limit leaves out, or it was not held for a reason that
+// repeats. A stage that was cut off, by the provider, a time limit or a
+// cleanup nobody confirmed, may be done next time, also when all its other
+// conversations ended.
+func (s stage) stands() bool {
+	switch s.Status {
+	case stageDone, stageNotApplicable:
+		return true
+	case stagePartial, stageNotDone:
+		return s.DecidedBy == stageReported || s.DecidedBy == stageOverLimit || s.Condition != "" && Repeatable(s.Condition)
+	}
+	return false
+}
+
+// withheld reports a stage that says the project's commands may not run. It
+// explains the stages that were held without them.
+func (s stage) withheld() bool {
+	switch s.Condition {
+	case "repository_code_not_allowed", "repository_code_not_offered", "repository_code_from_fork":
+		return s.Status == stageNotDone
+	}
+	return false
 }
 
 type reviewTask struct {
@@ -304,9 +359,10 @@ type reviewTask struct {
 // Report reasons whether a stored report of the basis run (its status
 // column and body) stands for the same inputs. A completed report does. A
 // partial one does only when its body says partial too, every limitation is
-// repeatable, no AI review task lacks or lost its record, and no test
-// failed or ran in part. Anything else, including a body this function
-// cannot read, is a no; the second value names why.
+// repeatable, no analysis stage was cut off or lost its record, no AI
+// review task lacks or lost its record, and no test failed or ran in part.
+// Anything else, including a body this function cannot read, is a no; the
+// second value names why.
 func Report(status string, body []byte) (bool, string) {
 	switch status {
 	case "completed":
@@ -319,9 +375,22 @@ func Report(status string, body []byte) (bool, string) {
 	if json.Unmarshal(body, &r) != nil || r.Status != "partial" {
 		return false, "report_unreadable"
 	}
+	var stages []stage
+	if r.Analysis != nil {
+		if stages = r.Analysis.Stages; len(stages) == 0 {
+			return false, "stages_missing"
+		}
+	}
 	for _, l := range r.Limitations {
-		if !Repeatable(l) {
+		if !Repeatable(l) && !(l == withoutCommands && slices.ContainsFunc(stages, stage.withheld)) {
 			return false, "limitation:" + base(l)
+		}
+	}
+	// The tasks of a stage that was cut off succeeded, and no limitation
+	// says so: only its row does.
+	for _, s := range stages {
+		if !s.stands() {
+			return false, "stage:" + s.ID + ":" + s.DecidedBy
 		}
 	}
 	// A run that did not ask for an AI review (report builder 39 on,

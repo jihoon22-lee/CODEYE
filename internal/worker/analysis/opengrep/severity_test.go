@@ -27,10 +27,6 @@ func TestSeverityCoversEveryRule(t *testing.T) {
 		if got.Severity != want || got.Family != family || !got.Capped || got.Lowered {
 			t.Errorf("%s: %+v, want %s %s capped", id, got, want, family)
 		}
-		f, _ := severity.FamilyOf(got.Family)
-		if f.Merge != (family == "injection") {
-			t.Errorf("%s: merge %v", id, f.Merge)
-		}
 		if r := severity.Reason(got); !strings.Contains(r, "측정이 없어") {
 			t.Errorf("%s: reason %q", id, r)
 		}

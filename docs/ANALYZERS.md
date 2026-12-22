@@ -776,8 +776,7 @@ type Analyzer interface {
    - builder 23 보고서는 `+paths.1`을 적는다.
    - 표가 없는 행은 이 필드를 생략한다.
 6. 지표(`metrics`)와 비밀값(`secrets`) 분석기는 표를 두지 않는다. 카탈로그의 진단 분석기는 모두 표가 있어야 한다(TC-292).
-7. 계열의 `merge`는 서로 다른 두 도구가 같은 파일·같은 줄에서 그 계열의 규칙을 보고하면 같은 구성으로 본다는 뜻이다.
-   - finding은 합치지 않는다(TC-102 유지). 이전 보고서의 [도구 진단 분류](REPORT.md#도구-진단-분류)가 이 값으로 진단을 묶었다.
+7. 서로 다른 두 도구가 같은 파일·같은 줄을 보고해도 finding은 합치지 않는다(TC-102).
 8. **경로 규칙**(`paths.2`)은 builder 24부터 적용한다. builder 23은 `paths.1`이다.
    - 시험·예제·벤치마크·생성물·외부 코드 경로의 진단은 계열의 표 심각도를 그대로 쓰지 않고 표의 "배포 코드가 아닌 경로" 열로 낮춘다.
    - `high`·`medium` 계열은 `low`, 중단 경로·성능·유지보수 계열은 `info`, 그 밖은 그대로다.
@@ -809,33 +808,32 @@ type Analyzer interface {
     - 이전 보고서와 비교하면 같은 시험 파일의 finding이 `persisting`이고 심각도 차이는 이 차이 하나다.
 11. 표의 규칙은 계열 등급보다 낮은 **상한**(`Cap`)을 둘 수 있다.
     - 그 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없을 때 쓴다.
-    - 같은 줄 병합은 계열로 정하므로 상한을 두어도 다른 도구 보고와 한 묶음이 된다.
     - 상한으로 낮춘 심각도의 사유는 별도의 고정 문장이다.
     - 상한은 계열 등급보다 낮아야 한다(표 검사).
     - 경로 규칙은 상한 뒤에 적용한다. 상한이 정한 등급보다 경로 열이 낮으면 경로 열이 되고 사유는 경로 규칙의 문장이다.
 
-| 계열 | 기본 심각도 | 배포 코드가 아닌 경로 | 같은 줄 병합 | 근거 |
-|---|---|---|---|---|
-| `null_dereference` | high | low | 예 | 경로에 들어오면 프로세스가 멈추거나 정의되지 않은 동작이 된다 |
-| `memory_safety` | high | low | 예 | 범위 밖 접근·해제 뒤 사용·초기화하지 않은 값은 데이터 손상과 보안 문제로 이어진다 |
-| `undefined_behavior` | high | low | 예 | 컴파일러와 플랫폼에 따라 결과가 달라 시험으로 드러나지 않을 수 있다 |
-| `concurrency` | high | low | 예 | 경합·잠금 복사·공유 변수 포획은 재현이 어렵고 데이터를 바꾼다 |
-| `injection` | high | low | 예 | 외부 입력이 명령·질의·경로·코드로 실행된다 |
-| `resource_leak` | medium | low | 예 | 오래 실행하면 파일·연결·잠금이 고갈되지만 한 번의 호출은 대개 끝난다 |
-| `unchecked_error` | medium | low | 예 | 실패가 조용히 사라져 이후 동작이 틀린 상태로 이어질 수 있다 |
-| `exception_handling` | medium | low | 아니오 | 빈 처리부·너무 넓은 처리는 실패를 숨기지만 영향은 호출 경로마다 다르다 |
-| `logic_error` | medium | low | 예 | 항상 같은 비교·자기 대입 등은 의도와 다른 동작일 가능성이 높다 |
-| `api_misuse` | medium | low | 예 | 라이브러리 계약을 어겨 특정 입력에서 잘못된 결과가 난다 |
-| `type_error` | medium | low | 아니오 | 타입·컴파일 오류는 빌드 문맥에 따라 분석 공백일 수도 있다 |
-| `security_weakness` | medium | low | 아니오 | 약한 암호·안전하지 않은 설정은 배포 맥락에 따라 위험이 달라진다 |
-| `panic_path` | low | info | 아니오 | unwrap·panic·assert는 의도한 불변식 표현인 경우가 많다 |
-| `deprecated_api` | low | low | 아니오 | 지금 동작은 맞고 이후 버전에서 문제가 된다 |
-| `unused_code` | low | low | 예 | 동작에는 영향이 없거나 작고, 남은 값이 논리 실수를 가리킬 때만 문제다 |
-| `performance` | low | info | 아니오 | 정확성은 맞고 비용만 늘어난다 |
-| `maintainability` | low | info | 아니오 | 복잡도·의존 규칙·시험 형태는 변경 비용의 문제다 |
-| `documentation` | info | info | 아니오 | 문서 주석의 형식이다 |
-| `style` | info | info | 아니오 | 명명·단순화 제안이다 |
-| `formatting` | info | info | 아니오 | 서식 차이다 |
+| 계열 | 기본 심각도 | 배포 코드가 아닌 경로 | 근거 |
+|---|---|---|---|
+| `null_dereference` | high | low | 경로에 들어오면 프로세스가 멈추거나 정의되지 않은 동작이 된다 |
+| `memory_safety` | high | low | 범위 밖 접근·해제 뒤 사용·초기화하지 않은 값은 데이터 손상과 보안 문제로 이어진다 |
+| `undefined_behavior` | high | low | 컴파일러와 플랫폼에 따라 결과가 달라 시험으로 드러나지 않을 수 있다 |
+| `concurrency` | high | low | 경합·잠금 복사·공유 변수 포획은 재현이 어렵고 데이터를 바꾼다 |
+| `injection` | high | low | 외부 입력이 명령·질의·경로·코드로 실행된다 |
+| `resource_leak` | medium | low | 오래 실행하면 파일·연결·잠금이 고갈되지만 한 번의 호출은 대개 끝난다 |
+| `unchecked_error` | medium | low | 실패가 조용히 사라져 이후 동작이 틀린 상태로 이어질 수 있다 |
+| `exception_handling` | medium | low | 빈 처리부·너무 넓은 처리는 실패를 숨기지만 영향은 호출 경로마다 다르다 |
+| `logic_error` | medium | low | 항상 같은 비교·자기 대입 등은 의도와 다른 동작일 가능성이 높다 |
+| `api_misuse` | medium | low | 라이브러리 계약을 어겨 특정 입력에서 잘못된 결과가 난다 |
+| `type_error` | medium | low | 타입·컴파일 오류는 빌드 문맥에 따라 분석 공백일 수도 있다 |
+| `security_weakness` | medium | low | 약한 암호·안전하지 않은 설정은 배포 맥락에 따라 위험이 달라진다 |
+| `panic_path` | low | info | unwrap·panic·assert는 의도한 불변식 표현인 경우가 많다 |
+| `deprecated_api` | low | low | 지금 동작은 맞고 이후 버전에서 문제가 된다 |
+| `unused_code` | low | low | 동작에는 영향이 없거나 작고, 남은 값이 논리 실수를 가리킬 때만 문제다 |
+| `performance` | low | info | 정확성은 맞고 비용만 늘어난다 |
+| `maintainability` | low | info | 복잡도·의존 규칙·시험 형태는 변경 비용의 문제다 |
+| `documentation` | info | info | 문서 주석의 형식이다 |
+| `style` | info | info | 명명·단순화 제안이다 |
+| `formatting` | info | info | 서식 차이다 |
 
 **팩별 표**(표 목록은 [`builtin.SeverityTables`](../internal/worker/analysis/builtin/severity.go)가 한곳에 모은다):
 
@@ -3257,7 +3255,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
       - `read_check_size_budget`(사본 2 GiB 초과)
       - `read_check_failed`(묶음의 종료 코드·로그·트레일러 불일치나 주지 않은 경로의 보고)
     - 하나라도 있으면 한계 `files_not_shown_read`가 남고 그 파일은 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)).
-    - 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`; `obsdoc.ScreeningLimitations`)는 모델 요청의 도구 한계에 넣지 않는다.
+    - 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`)는 모델 요청의 도구 한계에 넣지 않는다.
     - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있을 때다.
       - 그러면 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어, 어떤 자르기로도 위 범위를 지킬 수 없다.
       - 이 조건이 거짓이면 자르기는 언제나 끝난다.
