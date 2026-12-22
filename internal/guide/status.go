@@ -559,7 +559,9 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 		case required && r.Commands == 0:
 			change("%s 끝냈지만 끝까지 돌아간 명령이 하나도 없다", statusWord(out.Status))
 			lower(StatusNotDone, WhyNoCommand, "끝까지 돌아간 명령이 하나도 없다", unblockAgain)
-		case out.Status == StatusDone && r.Filled > 0:
+		case out.Why == WhyModel && r.Filled > 0:
+			// Also where a conversation called its own part partial: the
+			// stage did not end on that word.
 			lower(StatusPartial, WhyIncomplete, r.Fill, unblockTime)
 		case out.Status == StatusDone && len(gaps) > 0:
 			change("했음으로 끝냈지만 남은 것이 있다. %s", gapText(gaps))

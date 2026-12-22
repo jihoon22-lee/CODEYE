@@ -102,6 +102,30 @@ func TestProblemsAreArguedAgainOneByOne(t *testing.T) {
 	}
 }
 
+// TC-1822: a problem left without a verdict because its conversation was cut
+// off is told by the stage, also when another conversation called its own
+// problem done in part: the stage did not end as a model said.
+func TestCutRecheckIsNotTheModelsWord(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		id := c.share()[0]
+		if id == "p-low" {
+			return opencode.Reply{Text: "모르겠다"}
+		}
+		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		return c.finish("partial", "실행해 보지 못했다", "앱을 띄운다")
+	})
+	at := object{"locations": []string{"app/main.py:4"}}
+	r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-high", "error", "high", at), problem("p-low", "error", "low", at)}})
+	r.run(stageTask("recheck"))
+	p, d := r.parts["recheck"], r.docs["recheck"]
+	if len(d.Conversations) != 2 || d.Conversations[1].Ended != ReasonUnfinished {
+		t.Fatalf("%+v", d.Conversations)
+	}
+	if p.Status != "partial" || d.Why != guide.WhyIncomplete || !strings.Contains(p.Reason, "문제 1개는 다시 따지지 못해") || !strings.Contains(p.Reason, "실행해 보지 못했다") || p.Unblock != "앱을 띄운다" {
+		t.Errorf("%s %+v", d.Why, p)
+	}
+}
+
 // TC-1713: nothing to hand out is no work, unless the stage before did not
 // get to it.
 func TestStageWithNothingHandedOver(t *testing.T) {

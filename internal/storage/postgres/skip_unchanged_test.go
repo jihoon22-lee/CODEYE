@@ -517,6 +517,34 @@ func TestTC492PartialReportWithSucceededTasksAnalyses(t *testing.T) {
 	}
 }
 
+// TC-1822, TC-1823: the next scheduled run of the same source analyses again
+// after an analysis one of whose stages was cut off, though every task of it
+// succeeded and its report names no gap; it is skipped when the stage ended
+// as its model said.
+func TestScheduleAnalysesAgainAfterACutStage(t *testing.T) {
+	e := newSkipEnv(t)
+	stages := func(by string) string {
+		return `{"status":"partial","builder":{"version":"` + report.BuilderVersion + `"},"limitations":["ai_review_partial"],"coverage":{"test_status":"not_run","ai_review":{"status":"partial","required_tasks":[]}},` +
+			`"analysis":{"stages":[{"id":"environment","status":"done","decided_by":"stage_reported"},{"id":"app","status":"partial","decided_by":"` + by + `"}]}}`
+	}
+	o, run := e.fire()
+	e.inputs(o, sourceA, envA)
+	e.publish(o, run, "succeeded", "", report.BuilderVersion, stages("stage_cut_short"))
+	o, run = e.fire()
+	if got := decision(e.inputs(o, sourceA, envA)); got != "analyse" {
+		t.Fatalf("after a cut stage: %s", got)
+	}
+	if got, want := e.why(run), "basis_report_not_repeatable:stage:app:stage_cut_short"; got != want {
+		t.Fatalf("reason: %s, want %s", got, want)
+	}
+	e.publish(o, run, "succeeded", "", report.BuilderVersion, stages("stage_reported"))
+	o, run = e.fire()
+	if got, want := decision(e.inputs(o, sourceA, envA)), "skip "+e.previousRun(run); got != want {
+		t.Fatalf("after a stage the model ended: %s, want %s", got, want)
+	}
+	e.skipped(o)
+}
+
 // TC-494 (never skip): a basis that is still running, a basis analysed
 // before inputs were recorded (no key), a basis whose report is gone, a
 // rerun on the fixed snapshot, and a webhook run all analyse.
