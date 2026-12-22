@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -94,6 +96,8 @@ type rig struct {
 	docs   map[string]stagedoc.Document
 	parts  map[string]stagedoc.Part
 	result map[string]analysis.TaskResult
+	// told are the conversations each stage said it holds.
+	told map[string][]string
 }
 
 var testProject = map[string]string{
@@ -105,7 +109,7 @@ var testProject = map[string]string{
 
 func newRig(t *testing.T, base *fakeBase, limits Limits, turn func(c *chat) opencode.Reply) *rig {
 	t.Helper()
-	r := &rig{t: t, model: &fakeModel{t: t, turn: turn}, spaces: newFakeSpaces(t), docs: map[string]stagedoc.Document{}, parts: map[string]stagedoc.Part{}, result: map[string]analysis.TaskResult{}}
+	r := &rig{t: t, model: &fakeModel{t: t, turn: turn}, spaces: newFakeSpaces(t), docs: map[string]stagedoc.Document{}, parts: map[string]stagedoc.Part{}, result: map[string]analysis.TaskResult{}, told: map[string][]string{}}
 	r.job = packtest.NewFixture(t, t.TempDir(), testProject, domain.Scope{Kind: "full"}).Job
 	r.job.AllowModelReview, r.job.AllowRepositoryCode, r.job.ProjectName = true, true, "shop"
 	if limits.Hold == 0 {
@@ -137,8 +141,10 @@ func (r *rig) all() {
 
 func (r *rig) run(s analysis.TaskSpec) {
 	r.t.Helper()
-	res := r.h.Run(r.t.Context(), r.job, s, nil)
 	id, ok := strings.CutPrefix(s.Key, stagedoc.TaskPrefix)
+	job := r.job
+	job.Conversation = func(number, total int) { r.told[id] = append(r.told[id], fmt.Sprintf("%d/%d", number, total)) }
+	res := r.h.Run(r.t.Context(), job, s, nil)
 	if !ok {
 		return
 	}
@@ -356,6 +362,16 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 			t.Errorf("%s: %+v", id, d)
 		}
 	}
+	// Only a stage of several conversations says which one it holds, and the
+	// task carries what the record says of the stage (TC-1774).
+	if want := map[string][]string{"code_review": {"1/2", "2/2"}, "recheck": {"1/2", "2/2"}}; !maps.EqualFunc(r.told, want, slices.Equal) {
+		t.Errorf("told %v", r.told)
+	}
+	for id, res := range r.result {
+		if res.RecordStatus != r.parts[id].Status || !nodeproto.ValidRecordStatus(res.RecordStatus) {
+			t.Errorf("%s: the task says %q, the record %q", id, res.RecordStatus, r.parts[id].Status)
+		}
+	}
 	// The load tool ran, but nothing was recorded of it.
 	if load := r.parts["load"]; r.docs["load"].Why != guide.WhyNoRecords || load.Reason == "" || load.Unblock == "" {
 		t.Errorf("%+v", load)
@@ -436,5 +452,17 @@ func TestStagesWithoutTheirConditions(t *testing.T) {
 				t.Errorf("%s: %s %s %+v %+v", c.stage, d.Condition, d.Why, r.result[c.stage], p)
 			}
 		})
+	}
+}
+
+// TC-1774: the states a record can end in are the ones the controller takes.
+func TestRecordStatusesOfTheGuide(t *testing.T) {
+	for _, s := range []string{guide.StatusDone, guide.StatusPartial, guide.StatusNotDone, guide.StatusNotApplicable} {
+		if !nodeproto.ValidRecordStatus(s) {
+			t.Errorf("%s is refused", s)
+		}
+	}
+	if nodeproto.ValidRecordStatus("succeeded") || nodeproto.ValidRecordStatus("") {
+		t.Error("a task's state is taken for a record's")
 	}
 }

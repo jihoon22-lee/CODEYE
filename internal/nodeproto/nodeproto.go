@@ -422,6 +422,11 @@ type Job struct {
 	// would refuse both: such a call is recorded as model_output_incomplete
 	// and read as before.
 	SessionCapStops bool `json:"session_cap_stops,omitempty"`
+	// StageProgress: the controller reads task_progress events and the
+	// record_status of a task_status event (A219). Only then does a node
+	// send them. Absent from older controllers, which would refuse both:
+	// a stage's progress is then its task's status alone.
+	StageProgress bool `json:"stage_progress,omitempty"`
 }
 
 // ClaimResponse is the 200 body. 204 (no body) means nothing claimable.
@@ -451,6 +456,7 @@ const (
 	EventSnapshotFixed = "snapshot_fixed"
 	EventTaskCreated   = "task_created"
 	EventTaskStatus    = "task_status"
+	EventTaskProgress  = "task_progress"
 	EventRunAdvance    = "run_advance"
 	// EventInputsIdentified reports the analysis inputs of an attempt after
 	// source acquisition and before snapshot_fixed (InputsIdentifiedPayload).
@@ -516,11 +522,38 @@ type TaskCreatedPayload struct {
 }
 
 // TaskStatusPayload moves a task. ExpectedVersion is the task version.
+// RecordStatus is what the record of an analysis stage says became of the
+// stage (guide.Status*), which the task's own status does not: a stage that
+// could not start the app ends as succeeded. Only a task that ended has one,
+// and only a controller that sent Job.StageProgress reads it.
 type TaskStatusPayload struct {
 	TaskID          string  `json:"task_id"`
 	ExpectedVersion int64   `json:"expected_version"`
 	Status          string  `json:"status"`
 	Reason          *string `json:"reason"`
+	RecordStatus    *string `json:"record_status,omitempty"`
+}
+
+// ValidRecordStatus reports a state the record of an analysis stage can say
+// the stage ended in (guide.Status*).
+func ValidRecordStatus(s string) bool {
+	switch s {
+	case "done", "partial", "not_done", "not_applicable":
+		return true
+	}
+	return false
+}
+
+// MaxConversations bounds TaskProgressPayload.Total.
+const MaxConversations = 10000
+
+// TaskProgressPayload says which of its conversations a running task holds
+// now: number Number (from 1) of Total. It moves nothing: the task keeps its
+// status and version.
+type TaskProgressPayload struct {
+	TaskID string `json:"task_id"`
+	Number int    `json:"number"`
+	Total  int    `json:"total"`
 }
 
 // RunAdvancePayload moves the run to running or finalizing. ExpectedVersion is

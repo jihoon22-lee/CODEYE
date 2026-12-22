@@ -134,14 +134,23 @@ func (s *Store) RecordAttemptEvent(ctx context.Context, node string, o Ownership
 			out.TaskID, out.Version = &id, &version
 		case nodeproto.EventTaskStatus:
 			var p nodeproto.TaskStatusPayload
-			if domain.DecodeStrict(ev.Payload, &p) != nil || !validIDs(p.TaskID) || p.ExpectedVersion < 1 || !domain.TaskStatus(p.Status).Valid() || (p.Reason != nil && !reasonPattern.MatchString(*p.Reason)) {
+			if domain.DecodeStrict(ev.Payload, &p) != nil || !validIDs(p.TaskID) || p.ExpectedVersion < 1 || !domain.TaskStatus(p.Status).Valid() || (p.Reason != nil && !reasonPattern.MatchString(*p.Reason)) ||
+				(p.RecordStatus != nil && (!nodeproto.ValidRecordStatus(*p.RecordStatus) || !domain.TaskStatus(p.Status).Terminal())) {
 				return out, domain.ErrInvalid
 			}
-			version, err := setTaskStatusTx(ctx, tx, &r, a, p.TaskID, p.ExpectedVersion, domain.TaskStatus(p.Status), p.Reason)
+			version, err := setTaskStatusTx(ctx, tx, &r, a, p.TaskID, p.ExpectedVersion, domain.TaskStatus(p.Status), p.Reason, p.RecordStatus)
 			if err != nil {
 				return out, err
 			}
 			out.Version = &version
+		case nodeproto.EventTaskProgress:
+			var p nodeproto.TaskProgressPayload
+			if domain.DecodeStrict(ev.Payload, &p) != nil || !validIDs(p.TaskID) || p.Number < 1 || p.Total < p.Number || p.Total > nodeproto.MaxConversations {
+				return out, domain.ErrInvalid
+			}
+			if err := recordTaskProgressTx(ctx, tx, &r, p); err != nil {
+				return out, err
+			}
 		case nodeproto.EventRunAdvance:
 			var p nodeproto.RunAdvancePayload
 			if domain.DecodeStrict(ev.Payload, &p) != nil || (p.Status != string(domain.RunRunning) && p.Status != string(domain.RunFinalizing)) {

@@ -124,6 +124,7 @@ var eventFields = map[string]bool{
 	"status": true, "task_id": true, "key": true, "required": true, "stage": true, "weight": true, "reason": true,
 	"snapshot_id": true, "attempt_id": true, "epoch": true, "report_id": true, "revision": true, "quality_verdict": true,
 	"closed_tasks": true, "trigger": true, "schedule_id": true, "scheduled_for": true,
+	"record_status": true, "number": true, "total": true,
 }
 
 // eventData builds the data object of one event row.

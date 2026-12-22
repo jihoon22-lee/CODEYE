@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 var (
@@ -170,11 +171,11 @@ func (s *Store) SetTaskStatus(ctx context.Context, o Ownership, id string, expec
 		if err = activeLease(ctx, tx, r, a, o); err != nil {
 			return 0, err
 		}
-		return setTaskStatusTx(ctx, tx, &r, a, id, expected, next, nil)
+		return setTaskStatusTx(ctx, tx, &r, a, id, expected, next, nil, nil)
 	})
 }
 
-func setTaskStatusTx(ctx context.Context, tx pgx.Tx, r *Run, a attempt, id string, expected int64, next domain.TaskStatus, reason *string) (int64, error) {
+func setTaskStatusTx(ctx context.Context, tx pgx.Tx, r *Run, a attempt, id string, expected int64, next domain.TaskStatus, reason, record *string) (int64, error) {
 	var status domain.TaskStatus
 	var version int64
 	if err := tx.QueryRow(ctx, "SELECT status,version FROM tasks WHERE run_id=$1 AND id=$2 FOR UPDATE", r.ID, id).Scan(&status, &version); err != nil {
@@ -204,7 +205,23 @@ func setTaskStatusTx(ctx context.Context, tx pgx.Tx, r *Run, a attempt, id strin
 	if reason != nil {
 		payload["reason"] = *reason
 	}
+	if record != nil {
+		payload["record_status"] = *record
+	}
 	return version, appendEvent(ctx, tx, r, "task.status", payload, true)
+}
+
+// recordTaskProgressTx records which conversation a running task holds. The
+// event is all there is of it (loadRunStages reads the latest).
+func recordTaskProgressTx(ctx context.Context, tx pgx.Tx, r *Run, p nodeproto.TaskProgressPayload) error {
+	var status domain.TaskStatus
+	if err := tx.QueryRow(ctx, "SELECT status FROM tasks WHERE run_id=$1 AND id=$2", r.ID, p.TaskID).Scan(&status); err != nil {
+		return err
+	}
+	if status != domain.TaskRunning {
+		return domain.ErrConflict
+	}
+	return appendEvent(ctx, tx, r, "task.progress", map[string]any{"task_id": p.TaskID, "number": p.Number, "total": p.Total}, false)
 }
 
 // closeTasks settles the tasks and this attempt's executions left open when a run

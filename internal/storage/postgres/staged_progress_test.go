@@ -1,11 +1,13 @@
 package postgres
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/progress"
 )
 
 const stagedRun = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
@@ -49,5 +51,62 @@ func TestStagedRunProgress(t *testing.T) {
 	}
 	if s := stageOf(t, e.runStages(run).View, "load"); s.State != "waiting" || *s.Planned != 1 {
 		t.Fatalf("load %+v", s)
+	}
+}
+
+// TC-1774: the run's view reads which conversation a running stage holds and
+// what an ended stage's record says, each from the current attempt. Neither
+// moves the task or the run.
+func TestStagedRunTellsItsRecords(t *testing.T) {
+	e := newStageEnv(t)
+	n := e.enroll("a", e.root.ID)
+	e.idle(n)
+	e.enqueue("staged", stagedRun)
+	sqlExec(t, e.s, "UPDATE nodes SET capabilities=array_append(capabilities,$2::text) WHERE id=$1", n.id, nodeproto.AnalysisCapability(domain.ProfileStages))
+	o, run := e.startRun(n, n.workers[0])
+	tasks := e.plan(n, o, true, taskDecl{"stage.code_review", "code_review"}, taskDecl{"stage.app", "app"})
+	review, app := tasks["stage.code_review"], tasks["stage.app"]
+	talk := func(p *plannedTask, number, total int) (nodeproto.EventResponse, error) {
+		return e.event(n, o, nodeproto.EventTaskProgress, nodeproto.TaskProgressPayload{TaskID: p.id, Number: number, Total: total})
+	}
+	if _, err := talk(review, 1, 3); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("a task that does not run: %v", err)
+	}
+	e.move(n, o, review, "running", "")
+	for _, c := range [][2]int{{0, 3}, {4, 3}, {1, nodeproto.MaxConversations + 1}} {
+		if _, err := talk(review, c[0], c[1]); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("conversation %d of %d: %v", c[0], c[1], err)
+		}
+	}
+	for i := range 2 {
+		if _, err := talk(review, i+1, 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := stageOf(t, e.runStages(run).View, "code_review"); s.Conversation == nil || *s.Conversation != (progress.Conversation{Number: 2, Total: 3}) || s.RecordStatus != "" {
+		t.Fatalf("code review %+v", s)
+	}
+	end := func(p *plannedTask, status, record string) error {
+		r, err := e.event(n, o, nodeproto.EventTaskStatus, nodeproto.TaskStatusPayload{TaskID: p.id, ExpectedVersion: p.version, Status: status, RecordStatus: stagePtr(record)})
+		if err == nil {
+			p.version = *r.Version
+		}
+		return err
+	}
+	if err := end(review, "succeeded", "succeeded"); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("a record's status of no meaning: %v", err)
+	}
+	if err := end(app, "running", "done"); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("the record of a stage that has not ended: %v", err)
+	}
+	if err := errors.Join(end(review, "succeeded", "partial"), end(app, "running", ""), end(app, "succeeded", "not_done")); err != nil {
+		t.Fatal(err)
+	}
+	v := e.runStages(run).View
+	if s := stageOf(t, v, "code_review"); s.State != "succeeded" || s.RecordStatus != "partial" || s.Conversation != nil {
+		t.Errorf("code review %+v", s)
+	}
+	if s := stageOf(t, v, "app"); s.State != "succeeded" || s.RecordStatus != "not_done" {
+		t.Errorf("app %+v", s)
 	}
 }

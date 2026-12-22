@@ -212,5 +212,5 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	if order < 0 {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}
-	return a.stage(ctx, order, spec, runner)
+	return a.stage(ctx, order, spec, runner, job.Conversation)
 }

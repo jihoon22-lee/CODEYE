@@ -51,11 +51,14 @@ const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.cre
 	(SELECT f.payload->>'reason' FROM events f WHERE f.run_id=x.id AND f.type='run.failed' AND f.sequence>COALESCE(bound.seq,0)
 		ORDER BY f.sequence DESC LIMIT 1),
 	(SELECT j.reason FROM report_rejections j JOIN attempts a ON a.id=j.attempt_id WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
-	COALESCE((SELECT json_agg(json_build_object('stage',t.stage,'status',t.status,'reason',t.reason,'started_at',t.started_at,'finished_at',t.finished_at,
+	COALESCE((SELECT json_agg(json_build_object('id',t.id,'stage',t.stage,'status',t.status,'reason',t.reason,'started_at',t.started_at,'finished_at',t.finished_at,
 			'weight',t.weight,'created_sequence',t.created_sequence,
 			'created_at',(SELECT ce.created_at FROM events ce WHERE ce.run_id=t.run_id AND ce.sequence=t.created_sequence)) ORDER BY t.id)
 		FROM tasks t WHERE t.run_id=x.id),'[]'::json),
 	COALESCE(x.request->>'profile','')='stages',
+	COALESCE((SELECT json_agg(json_build_object('task_id',w.payload->>'task_id','record_status',w.payload->>'record_status','number',w.payload->'number','total',w.payload->'total') ORDER BY w.sequence)
+		FROM events w WHERE x.request->>'profile'='stages' AND w.run_id=x.id AND w.sequence>COALESCE(bound.seq,0)
+		AND (w.type='task.progress' OR w.type='task.status' AND w.payload ? 'record_status')),'[]'::json),
 	statement_timestamp()
 	FROM runs x
 	LEFT JOIN LATERAL (SELECT max(b.sequence) AS seq FROM events b
@@ -70,6 +73,7 @@ const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.cre
 	WHERE x.id=ANY($1::uuid[])`
 
 type stageTaskRow struct {
+	ID         string     `json:"id"`
 	Stage      *string    `json:"stage"`
 	Status     string     `json:"status"`
 	Reason     *string    `json:"reason"`
@@ -78,6 +82,15 @@ type stageTaskRow struct {
 	Weight     *int       `json:"weight"`
 	CreatedSeq *int64     `json:"created_sequence"`
 	CreatedAt  *time.Time `json:"created_at"`
+}
+
+// stageWordRow is one event in which a stage of the current attempt told of
+// itself: the conversation it holds, or what its record says at its end.
+type stageWordRow struct {
+	TaskID       string  `json:"task_id"`
+	RecordStatus *string `json:"record_status"`
+	Number       int     `json:"number"`
+	Total        int     `json:"total"`
 }
 
 func utc(t *time.Time) *time.Time {
@@ -115,22 +128,35 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 			lastEvent, lastLease, report *time.Time
 			attemptReason, queueFailure  *string
 			reject                       *string
-			tasks                        []byte
+			tasks, words                 []byte
 		)
 		if err := rows.Scan(&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
-			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueFailure, &reject, &tasks, &in.Staged, &rs.CheckedAt); err != nil {
+			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueFailure, &reject, &tasks, &in.Staged, &words, &rs.CheckedAt); err != nil {
 			return nil, err
 		}
 		var stored []stageTaskRow
 		if err := json.Unmarshal(tasks, &stored); err != nil {
 			return nil, err
 		}
+		var told []stageWordRow
+		if err := json.Unmarshal(words, &told); err != nil {
+			return nil, err
+		}
+		records, talks := map[string]string{}, map[string]*progress.Conversation{}
+		for _, w := range told {
+			if w.RecordStatus != nil {
+				records[w.TaskID] = *w.RecordStatus
+			} else {
+				talks[w.TaskID] = &progress.Conversation{Number: w.Number, Total: w.Total}
+			}
+		}
 		in.Status = rs.Status
 		in.LeasedAt, in.SnapshotAt, in.RunningAt, in.FinalizingAt, in.ReportAt = utc(in.LeasedAt), utc(in.SnapshotAt), utc(in.RunningAt), utc(in.FinalizingAt), utc(report)
 		in.AttemptReason, in.QueueFailure, in.ReportRejection = deref(attemptReason), deref(queueFailure), deref(reject)
 		for _, t := range stored {
 			in.Tasks = append(in.Tasks, progress.Task{Stage: domain.Stage(deref(t.Stage)), Status: domain.TaskStatus(t.Status), Reason: deref(t.Reason),
-				StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt)})
+				StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt),
+				RecordStatus: records[t.ID], Conversation: talks[t.ID]})
 		}
 		rs.View = progress.Compute(in)
 		rs.RequestedAt, rs.LastEventAt, rs.LastLeaseAt, rs.CheckedAt = rs.RequestedAt.UTC(), utc(lastEvent), utc(lastLease), rs.CheckedAt.UTC()

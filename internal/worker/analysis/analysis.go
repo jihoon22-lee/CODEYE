@@ -111,6 +111,10 @@ type Job struct {
 	// answers the bytes freed (dependency fetches call it before giving up
 	// for the quota). nil: nothing can be reclaimed.
 	ReclaimCache func(ctx context.Context, bytes int64) int64
+	// Conversation tells the controller which of its conversations with the
+	// model the running task holds now: number (from 1) of total. nil: the
+	// controller does not read it.
+	Conversation func(number, total int)
 	// RecordBuildCache: the result manifest may carry tasks[].build_cache
 	// (the controller sent the project, so it reads the field).
 	RecordBuildCache bool
@@ -246,6 +250,10 @@ type TaskResult struct {
 	// (ManifestExecution.StoppedAtLimit); every other execution must still
 	// have exited (A195).
 	StoppedAtLimit []executor.ProcessIdentity
+
+	// RecordStatus is what the record of an analysis stage says became of
+	// the stage (guide.Status*); "" for every other task.
+	RecordStatus string
 
 	// OmittedModules lists the dependency or test module paths left outside the plan.
 	OmittedModules []string

@@ -255,6 +255,20 @@ func TestLimitStopsReachTheJob(t *testing.T) {
 	}
 }
 
+// TC-1774: the controller's stage_progress sign reaches the worker's job as
+// it came.
+func TestStageProgressReachesTheJob(t *testing.T) {
+	ag := Agent{cfg: Config{}}
+	for _, want := range []bool{true, false} {
+		a := activeAttempt{}
+		a.job.Source = nodeproto.JobSource{Kind: "git"}
+		a.job.StageProgress = want
+		if j := ag.buildJob(&a); j.StageProgress != want {
+			t.Errorf("stage_progress %v: job %v", want, j.StageProgress)
+		}
+	}
+}
+
 // TC-1616: the controller's session_cap_stops sign reaches the worker's job
 // as it came; without it the worker records a session-role call stopped at
 // its output cap as before (A196).

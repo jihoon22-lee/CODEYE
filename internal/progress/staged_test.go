@@ -82,3 +82,37 @@ func TestOtherProfilesKeepTheirStages(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// TC-1774: a stage says which of its conversations it holds while it runs,
+// and what its record says once it has ended; how its tasks ended stays its
+// state. The summary has ended when the report is there.
+func TestStagedRunTellsItsRecords(t *testing.T) {
+	tasks := stagedTasks(domain.TaskSucceeded)
+	for i := range tasks {
+		tasks[i].RecordStatus, tasks[i].Conversation = "done", &Conversation{Number: 2, Total: 2}
+	}
+	app, review := &tasks[9], &tasks[7]
+	app.RecordStatus = "not_done"
+	r := Run{Status: domain.RunFinalizing, SnapshotFixed: true, RunningAt: at(3), FinalizingAt: at(30), Staged: true, Tasks: tasks}
+	if s := find(t, Compute(r), "app"); s.State != Succeeded || s.RecordStatus != "not_done" || s.Conversation != nil {
+		t.Errorf("app %+v", s)
+	}
+	if s := find(t, Compute(r), "summary"); s.RecordStatus != "" {
+		t.Errorf("summary while the report is made: %+v", s)
+	}
+	r.Status, r.ReportAt = domain.RunCompleted, at(40)
+	if s := find(t, Compute(r), "summary"); s.RecordStatus != "done" {
+		t.Errorf("summary with the report: %+v", s)
+	}
+	r.Status, r.ReportAt = domain.RunRunning, nil
+	*review = task(domain.StageCodeReview, domain.TaskRunning, "")
+	review.Conversation = &Conversation{Number: 3, Total: 6}
+	if s := find(t, Compute(r), "code_review"); s.Conversation == nil || *s.Conversation != (Conversation{Number: 3, Total: 6}) || s.RecordStatus != "" {
+		t.Errorf("code review %+v", s)
+	}
+	// Tools of the stage still run after its own task: it has not ended.
+	r.Tasks = append(r.Tasks, task(domain.StageApp, domain.TaskRunning, ""))
+	if s := find(t, Compute(r), "app"); s.RecordStatus != "" {
+		t.Errorf("app with a running tool %+v", s)
+	}
+}

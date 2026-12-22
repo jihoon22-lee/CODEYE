@@ -40,6 +40,7 @@ var jobFields = map[string]string{
 	"PullRequest":            "kept",
 	"SourceExcerptEditions":  "kept",
 	"ProjectID":              "names the node's build cache of the project, not a result (A105)",
+	"StageProgress":          "how the run's progress is told, not a result (A219)",
 	"GoBuildCacheRefused":    "whether the node lets the attempt use the project build cache, not a result (A105)",
 
 	// Absent while off, so the digest of every other job stays as it was.
@@ -59,6 +60,7 @@ func jobInputs(job *workerproto.Job) workerproto.Job {
 	j.Source.ProtectedDirs = nil
 	j.Source.CredentialKind, j.Source.CredentialFile = "", ""
 	j.ProjectID, j.GoBuildCacheRefused = "", ""
+	j.StageProgress = false
 	if len(j.Scope) == 0 {
 		j.Scope = json.RawMessage("null")
 	}
