@@ -12,6 +12,10 @@ import (
 // /bin, /sbin and /lib* follow as the links or directories they are.
 var systemTrees = []string{"/usr", "/nix/store"}
 
+// systemPath are the directories of the system in a space's PATH, behind the
+// tools'.
+var systemPath = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+
 var systemLinks = []string{"/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"}
 
 // developerTools are the programs FindTools looks for: the build and run
@@ -69,7 +73,8 @@ type toolView struct {
 	Shown []string
 	// Path are the directories that go in front of the system's in PATH.
 	Path []string
-	// Links are names for tools whose directory is not shown: name to file.
+	// Links are names for tools PATH would not give or give wrong: name to
+	// file.
 	Links map[string]string
 	// Roots are the install directories by tool name.
 	Roots map[string]string
@@ -143,6 +148,7 @@ func resolved(p string) string {
 // viewTools decides what of the node a tool needs. A tool below a system
 // tree is already there. Any other shows its install directory (the one
 // above bin) where sight allows it, else the tool's own file, else nothing.
+// Of two tools of one name the first counts.
 func viewTools(tools []string, sight sight) toolView {
 	v := toolView{Links: map[string]string{}, Roots: map[string]string{}}
 	show := func(p string) bool {
@@ -159,8 +165,14 @@ func viewTools(tools []string, sight sight) toolView {
 		return true
 	}
 	addPath := func(dir string) {
-		if !slices.Contains(v.Path, dir) {
+		if !slices.Contains(v.Path, dir) && !slices.Contains(systemPath, dir) {
 			v.Path = append(v.Path, dir)
+		}
+	}
+	chosen := map[string]string{}
+	choose := func(name, file string) {
+		if chosen[name] == "" {
+			chosen[name] = file
 		}
 	}
 	add := func(tool string) {
@@ -187,34 +199,49 @@ func viewTools(tools []string, sight sight) toolView {
 		if inSystem(real) {
 			if d := filepath.Dir(tool); inSystem(d) {
 				addPath(d)
-			} else {
-				v.Links[name] = real
 			}
+			choose(name, real)
 			return
 		}
 		root := installDir(real)
 		if !show(root) {
 			if show(real) {
-				v.Links[name] = real
+				choose(name, real)
 			}
 			return
 		}
-		v.Roots[name] = root
+		if v.Roots[name] == "" {
+			v.Roots[name] = root
+		}
 		if base := pythonHome(root); base != "" && !inSystem(base) && !show(installDir(base)) {
 			// A virtual environment runs the Python it was made from.
 			show(base)
 		}
 		if bin := filepath.Join(root, "bin"); filepath.Dir(tool) == bin || executableIn(bin, name) {
 			addPath(bin)
-		} else {
-			v.Links[name] = real
 		}
+		choose(name, real)
 	}
 	for _, t := range tools {
 		add(t)
 	}
+	for name, file := range chosen {
+		if firstInPath(append(slices.Clone(v.Path), systemPath...), name) != file {
+			v.Links[name] = file
+		}
+	}
 	slices.Sort(v.Shown)
 	return v
+}
+
+// firstInPath is the file a shell finds under name, its links followed.
+func firstInPath(dirs []string, name string) string {
+	for _, d := range dirs {
+		if real, ok := executableFile(filepath.Join(d, name)); ok {
+			return real
+		}
+	}
+	return ""
 }
 
 func executableIn(dir, name string) bool {

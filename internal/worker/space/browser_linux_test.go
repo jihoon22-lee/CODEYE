@@ -88,6 +88,8 @@ func TestBrowserActionsAreCheckedFirst(t *testing.T) {
 // The finder takes the program itself, not a launcher that needs the snap
 // service, and shows only its own directory (TC-1678).
 func TestBrowserIsFoundInPathAndCaches(t *testing.T) {
+	packaged := packagedBrowsers
+	defer func() { packagedBrowsers = packaged }()
 	elf := "\x7fELF"
 	for _, c := range []struct {
 		name      string
@@ -118,20 +120,24 @@ func TestBrowserIsFoundInPathAndCaches(t *testing.T) {
 			n.file(".cache/ms-playwright/chromium_headless_shell-1300/chrome-headless-shell-linux64/chrome-headless-shell", elf, 0o755)
 			return "", n.home + "/srv/bin"
 		}, want: ".cache/ms-playwright/chromium-1234/chrome-linux64/chrome", dir: ".cache/ms-playwright/chromium-1234/chrome-linux64"},
+		{name: "the distribution's place", make: func(n node) (string, string) {
+			n.file("srv/packaged/chromium", elf, 0o755)
+			n.file(".cache/ms-playwright/chromium-1234/chrome-linux64/chrome", elf, 0o755)
+			return "", ""
+		}, want: "srv/packaged/chromium", dir: "srv/packaged"},
+		{name: "puppeteer's newest", make: func(n node) (string, string) {
+			n.file(".cache/puppeteer/chrome/linux-99.0.1/chrome-linux64/chrome", elf, 0o755)
+			n.file(".cache/puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome", elf, 0o755)
+			return "", ""
+		}, want: ".cache/puppeteer/chrome/linux-131.0.6778.85/chrome-linux64/chrome", dir: ".cache/puppeteer/chrome/linux-131.0.6778.85/chrome-linux64"},
 		{name: "only the headless shell", make: func(n node) (string, string) {
 			n.file(".cache/ms-playwright/chromium_headless_shell-1300/chrome-headless-shell-linux64/chrome-headless-shell", elf, 0o755)
 			return "", ""
 		}, want: ".cache/ms-playwright/chromium_headless_shell-1300/chrome-headless-shell-linux64/chrome-headless-shell", dir: ".cache/ms-playwright/chromium_headless_shell-1300/chrome-headless-shell-linux64"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.want == "" || strings.HasPrefix(c.want, ".cache") {
-				for _, p := range packagedBrowsers {
-					if _, ok := executableFile(p); ok && c.name != "the operator's is broken" {
-						t.Skipf("this host has %s", p)
-					}
-				}
-			}
 			n := newNode(t)
+			packagedBrowsers = []string{n.home + "/srv/packaged/chromium"}
 			set, path := c.make(n)
 			f := newBrowserFinder(set, path, n.home, newSight(n.home, nil))
 			want, dir := "", ""
@@ -308,6 +314,9 @@ func useShop(t *testing.T, set string) {
 	r = do(BrowserAction{Action: "select", Ref: ref(`"크기"`), Text: "보통"})
 	holds("no such option", "작게 | 크게")
 
+	if r = do(BrowserAction{Action: "resize", Width: 400}); r.Command.Command != "browser resize 400x900" {
+		t.Errorf("%s", r.Command.Command)
+	}
 	do(BrowserAction{Action: "resize", Width: 390, Height: 844})
 	holds("Window: 390x844 (the page is ")
 	r = do(BrowserAction{Action: "screenshot", Name: "orders narrow"})

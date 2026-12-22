@@ -118,6 +118,29 @@ func TestAttemptEnvironmentFacts(t *testing.T) {
 	}
 }
 
+// The operator's browser counts by the program that lies there, not by its
+// path alone.
+func TestAttemptEnvironmentKeysTheBrowserByItsFile(t *testing.T) {
+	dir := t.TempDir()
+	browser := filepath.Join(dir, "chrome")
+	env := func(body string) string {
+		t.Helper()
+		if err := os.WriteFile(browser, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		paths := &workerRuntimePaths{}
+		paths.setFacts(&workerproto.Hello{BrowserExecutable: browser}, nil, nil)
+		doc, err := paths.attemptEnvironment(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(doc)
+	}
+	if first := env("one build"); env("another build of it") == first {
+		t.Fatal("a replaced browser is a new environment")
+	}
+}
+
 // The service's OpenCode copy counts by its release and SHA-256: taking the
 // same bytes again under another path and time (a refresh, or the move to a
 // digest-named folder) is the same environment, other bytes are not.

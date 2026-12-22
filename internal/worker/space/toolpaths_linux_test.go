@@ -21,7 +21,7 @@ func newNode(t *testing.T) node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return node{t, filepath.Join(dir, "home", "service")}
+	return node{t, filepath.Join(dir, "home-2", "service")}
 }
 
 func (n node) exe(rel string) string { return n.file(rel, "#!/bin/sh\n", 0o755) }
@@ -226,6 +226,34 @@ func TestSightFollowsLinks(t *testing.T) {
 		if s.allows(d) {
 			t.Errorf("%s is shown", d)
 		}
+	}
+}
+
+func TestTheNodesChoiceOfAToolIsTheOneInside(t *testing.T) {
+	n := newNode(t)
+	real, err := filepath.EvalSymlinks("/usr/bin/env")
+	if err != nil {
+		t.Skip("no /usr/bin/env")
+	}
+	n.exe("srv/new/bin/env")
+	n.exe("srv/new/bin/tool")
+	n.exe("srv/old/bin/tool")
+	n.exe("srv/old/bin/other")
+	s := newSight(n.home, nil)
+	// The node's own env goes before the system's, whatever else is named.
+	v := viewTools(append([]string{"/usr/bin/sh"}, n.at("srv/new/bin/env")...), s)
+	if !slices.Equal(v.Path, n.at("srv/new/bin")) || len(v.Links) != 0 {
+		t.Errorf("%+v", v)
+	}
+	// The system's env was chosen, but another one lies beside a tool.
+	v = viewTools(append([]string{"/usr/bin/env"}, n.at("srv/new/bin/tool")...), s)
+	if v.Links["env"] != real || len(v.Links) != 1 {
+		t.Errorf("%+v", v)
+	}
+	// Two installations hold the same name: the first one named counts.
+	v = viewTools(n.at("srv/old/bin/other", "srv/new/bin/tool", "srv/old/bin/tool"), s)
+	if !maps.Equal(v.Links, map[string]string{"tool": n.home + "/srv/new/bin/tool"}) {
+		t.Errorf("%+v", v)
 	}
 }
 

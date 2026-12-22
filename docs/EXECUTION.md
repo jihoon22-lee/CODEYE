@@ -1174,7 +1174,7 @@ codeye serve --reconcile-interval 5s
   - 분석 환경 digest는 다음을 담는다.
     - 워커 실행 파일의 SHA-256(워커가 시작할 때 실행 중인 이미지 `/proc/self/exe`에서 한 번 계산한다. 분석기 해석기·검토 지침·opengrep 규칙 같은 내장 규칙·보고서 입력이 들어 있다).
     - hello 전체에서 워커별 필드만 비운 것(설정된 도구 경로, 시작 때 확인한 분석기·도구 체인 버전과 쓸 수 없는 분석기, 시험·의존성·모델 설정)
-    - 도구 실행 파일의 실제 경로·크기·수정 시각
+    - 도구와 `agent.tools.browser`가 가리키는 실행 파일의 실제 경로·크기·수정 시각
     - Java classpath 목록 파일과 CA 묶음 파일의 내용 SHA-256.
     - 이 attempt에 정한 모델 설정 전체(`opencode.Config`)와 그 실행 파일 정체(서비스의 [OpenCode 사본](OPERATIONS.md#opencode-판-고정)을 부르는 attempt는 사본의 경로·크기·수정 시각 대신 사본의 릴리스와 SHA-256만 넣는다. 사본을 digest 폴더로 옮기거나 같은 파일을 다시 복사해도 키가 바뀌지 않고, 다른 파일이면 바뀐다)
     - 인증정보 파일의 경로 정보(모델과 역할 모델마다 `provider`·`base_url`·`openai_compatible`, `api_key`는 넣지 않고 있는지만)

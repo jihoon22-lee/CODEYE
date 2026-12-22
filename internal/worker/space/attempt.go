@@ -28,7 +28,8 @@ type Config struct {
 	Workspace string
 	// Dir is a directory of the attempt outside the working copy, not used
 	// by an attempt before. It keeps the temporary home (HomeDir inside) and
-	// the commands' outputs over the stages.
+	// the commands' outputs over the stages. Package managers leave read-only
+	// directories in the home: source.Remove takes them away.
 	Dir string
 	// Original reports whether a slash path of the working copy was in the
 	// snapshot: such a file is not written by WriteFile.

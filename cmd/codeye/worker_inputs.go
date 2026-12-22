@@ -274,6 +274,7 @@ func helloPathsOf(h *workerproto.Hello) []string {
 	add(h.GitExecutable)
 	add(h.GoExecutable)
 	add(h.ModelExecutable)
+	add(h.BrowserExecutable)
 	for _, p := range h.AnalyzerTools {
 		add(p)
 	}
@@ -334,6 +335,8 @@ var helloFields = map[string]string{
 	"AnalyzerTools":            "kept; identities in executables",
 	"TestPackageManagers":      "kept; identities in executables",
 	"Tests":                    "kept as paths; the Maven and Gradle homes are download caches, their content is not hashed (a test result that is not passed keeps no basis)",
+	"BrowserExecutable":        "kept; identity in executables",
+	"AccountHome":              "kept as a path; the same for every worker of the service account, what lies in it is not hashed",
 	"ToolPath":                 "kept as a path list; the Rust pack's linker and the Go analyzers' cgo compilers are searched there (a cgo result is never a skip basis, A179)",
 	"JavaClasspathCatalog":     "kept; its content digest is in files",
 	"AdvertiseWithoutBaseline": "kept",

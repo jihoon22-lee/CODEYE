@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // The test binary stands in for the codeye executable: it answers the two
@@ -61,6 +62,12 @@ func needSpace(t *testing.T) {
 	}
 }
 
+// scripts/test_postgres.py asks this one whether the tests that need a space
+// ran on this host.
+func TestThisHostOpensASpace(t *testing.T) {
+	needSpace(t)
+}
+
 // bench is one attempt of a test.
 type bench struct {
 	*Attempt
@@ -86,6 +93,7 @@ func newBench(t *testing.T, change func(*Config)) bench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = source.Remove(cfg.Dir) })
 	return bench{a, t, cfg.Workspace, cfg}
 }
 

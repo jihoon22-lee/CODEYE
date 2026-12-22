@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // browserFinder is the Chromium of this node and what a space has to show
@@ -71,13 +70,13 @@ func newBrowserFinder(set, pathList, home string, sight sight) *browserFinder {
 	return &browserFinder{missing: "this node has no Chromium or Chrome a space can run"}
 }
 
-var digits = regexp.MustCompile(`-(\d+)`)
+var cachedBuild = regexp.MustCompile(`/(?:ms-playwright/[^/]*|puppeteer/chrome/linux)-(\d+)[^/]*/`)
 
-// revision is the number in a cache directory's name: the newest build is
-// tried first.
+// revision is the number in the name of the cache's directory for one build:
+// the newest is tried first.
 func revision(p string) int {
 	n := 0
-	if m := digits.FindStringSubmatch(strings.ReplaceAll(p, "ms-playwright", "")); m != nil {
+	if m := cachedBuild.FindStringSubmatch(p); m != nil {
 		n, _ = strconv.Atoi(m[1])
 	}
 	return n
