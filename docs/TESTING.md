@@ -328,6 +328,48 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestAnalysisFiles` | TC-1719 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
+### 단계별 분석 화면의 시험
+
+[단계별 분석 화면](REPORT.md#단계별-분석-화면), [진행](REPORT.md#단계별-분석의-진행), [고르기](REPORT.md#단계별-분석-고르기)의 시험이다. 웹 단위 시험은 `web/src`에 있고 예시 보고서로 돈다.
+
+| TC | 상황 | 기대 | 요구 |
+|---|---|---|---|
+| TC-1740 | `analysis`가 있는 예시, 문제가 없는 보고서, 도구 결과만 있는 보고서, 도구로 돌린 테스트 결과가 있는 보고서, 기록이 빠진 단계, 없는 발견을 가리키는 항목, 빠진 단계, 이전 양식의 보고서 | 앞의 다섯은 읽는다. 어긋난 둘은 응답 형식 오류다. 이전 양식은 `analysis` 없이 읽고 지금까지의 화면으로 연다 | REQ-060; [A225](DECISIONS.md) |
+| TC-1741 | 예시 보고서의 요약 | 개요, 항목 여섯과 보고서가 준 수, 먼저 볼 문제, 열세 단계가 정한 순서로 있다. 못 한 단계에는 이유와 하려면 할 일이 있다. 개요가 없으면 종합 단계의 이유를 보인다 | REQ-055,060; [A225](DECISIONS.md) |
+| TC-1742 | 찾은 문제가 하나도 없는 보고서 | 항목마다 "찾은 것 없음"과 단계별로 본 것이 있다 | REQ-060; [A225](DECISIONS.md) |
+| TC-1743 | 모델 없이 도구로만 한 보고서 | 항목은 "보지 못함"과 그 항목을 보는 단계의 상태다. 0건이라고 하지 않는다. 도구가 찾은 것은 영역별 수로 따로 있다 | REQ-055,060; [A225](DECISIONS.md) |
+| TC-1744 | 확인된 문제, 확인 못 한 문제, 틀린 문제, 다른 항목에 있는 문제 | 보고서의 순서로 확인된 문제가 먼저, 확인 못 한 문제가 아래, 틀린 문제는 접혀 있다. 이어진 문제는 그 항목으로 옮겨 가 펼친다 | REQ-059,060; [A225](DECISIONS.md) |
+| TC-1745 | 문제 하나를 펼침 | 언제, 무엇이 생기나, 고칠 가치, 고치는 방향, 고친 뒤 확인할 것, 다시 확인한 결과, 근거가 있다. 명령 번호를 누르면 그 자리에 명령이 열린다 | REQ-059,060; [A225](DECISIONS.md) |
+| TC-1746 | 긴 출력, 저장하지 못한 출력, 서버가 주지 못한 출력, 보관 기간이 지난 출력(410), 저장한 화면, 1초가 안 걸린 명령 | 처음과 끝을 보이고 전부 볼 수 있다. 저장하지 못한 이유를 적는다. 읽지 못한 것은 다시 읽을 수 있고 지난 것은 지웠다고 말한다 | REQ-012,060; [A225](DECISIONS.md) |
+| TC-1747 | 문서의 약속과 다른 구현 | 약속과 구현을 나란히 보이고 이어진 문제로 간다 | REQ-060; [A225](DECISIONS.md) |
+| TC-1748 | 점검 항목 일곱의 구현 수준 | 항목마다 한 줄이고 "안 되는 것", "테스트 없는 것"으로 거른다. 펼치면 확인하는 법과 근거, 부하 테스트에서 본 결과가 있다 | REQ-060; [A225](DECISIONS.md) |
+| TC-1749 | 못 한 것의 세 종류, 단계 하나의 기록 | 이유와 하려면 할 일이 있다. 단계는 남긴 목록, 명령, 단계를 한 모델을 보인다. 테스트 단계는 도구로 돌린 테스트의 결과도 보인다 | REQ-055,056,060; [A225](DECISIONS.md) |
+| TC-1750 | 단계별 분석끼리, 이전 양식과, 첫 분석의 비교. 코드 위치가 없는 문제 | 단계 상태를 나란히 보이고 달라진 단계에 표시한다. 이전 양식과는 도구 결과만 견줬다고 말한다. 위치가 없는 문제도 읽는다 | REQ-017,060; [A225](DECISIONS.md) |
+| TC-1751 | 진행 중, 뒤 단계의 도구가 먼저 돈 실행, 일부 완료, 취소, 이전 분석의 실행. 오래 조용한 단계 | 열세 단계가 처음부터 순서대로 있고 지금 하는 단계는 하나다. 작업이 여럿인 단계만 수를 보인다. 일부 완료는 앞선 단계와 나머지 수를, 취소는 멈춘 단계를 말한다. 이전 분석의 실행은 그대로다 | REQ-016,055, NFR-005; [A226](DECISIONS.md) |
+| TC-1752 | 프로젝트 화면, 첫 화면, 예약에서 단계별 분석을 고름. 모델 사용이나 저장소 코드 실행이 꺼진 프로젝트, 설정을 바꿀 수 없는 사용자, pull request 주소 | 고른 요청만 `stages`를 보내고 기본 시작은 그대로다. 못 하게 될 단계와 켜는 자리, 또는 바꿀 수 있는 사람을 말한다. pull request에는 선택이 없다 | REQ-055,057; [A227](DECISIONS.md) |
+| TC-1753 | 키보드만으로 탭, 문제, 명령, 전체 출력을 엶. 문제를 가리키는 주소 | 방향키로 탭을 옮기고 초점 자리는 하나다. 주소는 그 문제가 있는 항목을 열고 문제를 펼친다 | NFR-005; [A225](DECISIONS.md) |
+| TC-1754 | 빌드한 앱을 Chromium 390px와 1440px로 엶(`web/e2e/staged.spec.ts`, `scripts/browser_smoke.py`가 실행) | 예시, 문제 없음, 도구만의 세 보고서의 모든 탭과 펼친 상태, 진행 화면, 고르는 상자에 문서 가로 스크롤이 없다 | REQ-060, NFR-005; [A225](DECISIONS.md) |
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `StagedReport.test.tsx`의 "says what was looked at for every item", "keeps the earlier screen" | TC-1668 | 실제 분석의 보고서 |
+| `StagedReport.test.tsx`의 "the comparison with an earlier analysis" | TC-1673 | 같은 프로젝트를 두 번 분석하는 것 |
+| `parseAnalysis.test.ts`의 "report.analysis of a staged run", `StagedReport.test.tsx`의 "keeps the earlier screen" | TC-1740 | 없음 |
+| `StagedReport.test.tsx`의 "shows the paragraph, the six items", "gives the reason of the summary stage" | TC-1741 | 없음 |
+| `StagedReport.test.tsx`의 "says what was looked at for every item" | TC-1742 | 없음 |
+| `StagedReport.test.tsx`의 "says an item was not looked at" | TC-1743 | 없음 |
+| `StagedReport.test.tsx`의 "lists the problems in the report's order", "shows a promise beside the code" | TC-1744 | 없음 |
+| `StagedReport.test.tsx`의 "says of one problem when it happens" | TC-1745 | 없음 |
+| `StagedReport.test.tsx`의 "opens to what the stage left", "says why an output was not saved", "says an output whose retention is over", "names the model that did a stage", "shows the screens a stage saved" | TC-1746 | 없음 |
+| `StagedReport.test.tsx`의 "shows a promise beside the code" | TC-1747 | 없음 |
+| `StagedReport.test.tsx`의 "gives every checklist item one row" | TC-1748 | 없음 |
+| `StagedReport.test.tsx`의 "lists what was not done", "opens to what the stage left", "names the model that did a stage", "shows the tests the platform ran" | TC-1749 | 없음 |
+| `StagedReport.test.tsx`의 "the comparison with an earlier analysis" | TC-1750 | 없음 |
+| `StagedRun.test.tsx`의 "a running staged analysis" | TC-1751 | 없음 |
+| `StagedRun.test.tsx`의 "choosing the staged analysis" | TC-1752 | 없음 |
+| `StagedReport.test.tsx`의 "moving about the staged report", `staged.spec.ts`의 "open with the keyboard alone" | TC-1753 | 없음 |
+| [`staged.spec.ts`](../web/e2e/staged.spec.ts) | TC-1754 | 없음 |
+
 ## 분석기
 
 Go 형식 비교는 TC-07·TC-08·TC-101의 판정과 범위를 따른다. `TestReadOnlyGoFmtCoverage`는 실제 도구의 서식 일치, 서식 차이, 구문 오류, 제외 경로, 입력 작업 사본 불변을 시험한다.
@@ -1691,11 +1733,11 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, ROADMAP | TC-1665,1666 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
-| REQ-060 | REQUIREMENTS, ROADMAP | TC-1668,1673 |
+| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
-| NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, [UI 성능](#고위험-시나리오) |
+| NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, TC-1751,1753,1754, [UI 성능](#고위험-시나리오) |
 | NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163, TC-1547,1550, TC-1555,1556, TC-1569, TC-1584,1585, TC-1611~1613, TC-1618,1619, TC-1630~1633, TC-1638 |
 | NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33, TC-1548, TC-1553,1557, TC-1568, TC-1641,1642 |
 
@@ -1750,7 +1792,7 @@ npm --prefix web run build   # tsc 검사와 정적 자산 빌드
 
 Playwright 종단 시험(`web/e2e/`)은 실제 서버가 필요하므로 단독으로 돌리지 않고 `scripts/test_postgres.py`의 smoke가 실행한다.
 
-`--web`이 `screens.spec.ts`(서버 없이 빌드한 앱과 예시 API 응답으로 연다)·`control.spec.ts`·`password.spec.ts`, `--nodes`와 `--web`을 함께 주면 `report.spec.ts`·`finding-actions.spec.ts`·`trend.spec.ts`, `--instance`가 `start.spec.ts`·`up.spec.ts`, `--web-service`가 `service.spec.ts`를 실행한다. 빌드된 `web/dist`와 `npx playwright install chromium`(web 디렉터리에서)이 필요하다.
+`--web`이 `screens.spec.ts`와 `staged.spec.ts`(서버 없이 빌드한 앱과 예시 API 응답으로 연다)·`control.spec.ts`·`password.spec.ts`, `--nodes`와 `--web`을 함께 주면 `report.spec.ts`·`finding-actions.spec.ts`·`trend.spec.ts`, `--instance`가 `start.spec.ts`·`up.spec.ts`, `--web-service`가 `service.spec.ts`를 실행한다. 빌드된 `web/dist`와 `npx playwright install chromium`(web 디렉터리에서)이 필요하다.
 
 ### 문서·계약 검사
 

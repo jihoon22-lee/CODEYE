@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AnalysisReport } from './analysisReport';
+import type { AnalysisReport, Finding } from './analysisReport';
 import { reportKo as t } from './locales/report-ko';
 import { reportSearchKo as s } from './locales/report-search-ko';
 import type { Citation } from './parseReportSections';
@@ -33,7 +33,7 @@ function entry(target: ReportSearchTarget, title: string, section: string, locat
   };
 }
 
-function searchEntries(report: AnalysisReport): SearchEntry[] {
+function searchEntries(report: AnalysisReport, listName?: (finding: Finding) => string | undefined): SearchEntry[] {
   const { sections, includesCode } = report;
   const citations = new Map(sections?.documents.citations.map(c => [c.id, c]));
   const codeReview = new Set(sections?.codeReview.findings);
@@ -51,7 +51,7 @@ function searchEntries(report: AnalysisReport): SearchEntry[] {
     const ruleNames = f.observations.flatMap(id => rules.get(id) ?? []);
     const locations = [...new Set([...f.locations, ...f.evidence.flatMap(e => e.path ?? [])])];
     const placeAndRules = [...locations, ...ruleNames];
-    entries.push(entry({ kind: 'finding', id: f.id, section }, f.displayTitle ?? f.title, section === 'findings' ? t.findings : t.sections.titles[section],
+    entries.push(entry({ kind: 'finding', id: f.id, section }, f.displayTitle ?? f.title, listName?.(f) ?? (section === 'findings' ? t.findings : t.sections.titles[section]),
       placeAndRules, includesCode ? [f.impact, f.recommendation, ...f.conditions.map(c => c.statement),
         ...f.claims.map(c => c.assertion), ...f.evidence.map(e => e.excerpt?.text ?? '')] : []));
   }
@@ -81,14 +81,15 @@ export function focusReportSearchLocation(target: HTMLElement | null | undefined
   target?.scrollIntoView?.({ block: 'start' });
 }
 
-export function ReportSearch({ report, navigate }: { report: AnalysisReport; navigate: (target: ReportSearchTarget) => void }) {
+// listName: where this report lists a finding, when not in the section its kind belongs to.
+export function ReportSearch({ report, navigate, listName }: { report: AnalysisReport; navigate: (target: ReportSearchTarget) => void; listName?: (finding: Finding) => string | undefined }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [visible, setVisible] = useState(pageSize);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
-  const entries = useMemo(() => open ? searchEntries(report) : [], [open, report]);
+  const entries = useMemo(() => open ? searchEntries(report, listName) : [], [open, report, listName]);
   const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
   const hits = open && terms.length > 0 ? matchingEntries(entries, terms) : [];
 

@@ -59,7 +59,7 @@ function shortList(list: string[]) {
 // list costs nothing until asked for (keyboard reachable through summary).
 // children gets whether the fold is open because the address asked for it (reveal), not because
 // the reader opened it again after closing it.
-function More({ title, children, reveal }: { title: string; children: (revealed: boolean) => ReactNode; reveal?: { id: string } }) {
+export function More({ title, children, reveal }: { title: string; children: (revealed: boolean) => ReactNode; reveal?: { id: string } }) {
   const [open, setOpen] = useState(false);
   const [closedRequest, setClosedRequest] = useState<{ id: string }>();
   const revealed = reveal !== undefined && reveal !== closedRequest;
@@ -90,7 +90,7 @@ function anchor(key: string) {
   return 'report-section-' + key;
 }
 
-function Table({ head, rows, empty, compact }: { head: string[]; rows: ReactNode[][]; empty?: string; compact?: boolean }) {
+export function Table({ head, rows, empty, compact }: { head: string[]; rows: ReactNode[][]; empty?: string; compact?: boolean }) {
   if (rows.length === 0) return empty ? <p>{empty}</p> : null;
   // Columns of numbers align right in tabular figures.
   const numeric = head.map((_, j) => rows.every((row) => typeof row[j] === 'number'));
@@ -150,7 +150,7 @@ function TestDeclaration({ path, line }: GoTestFailure) {
   return href ? <a href={href} target="_blank" rel="noopener noreferrer" aria-label={t.sourceActionAt(t.viewTestCode, location)}>{label}</a> : label;
 }
 
-function TestRunOverview({ results, id }: { results: NonNullable<AnalysisReport['testResults']>; id: string }) {
+export function TestRunOverview({ results, id }: { results: NonNullable<AnalysisReport['testResults']>; id: string }) {
   const reasons = new Set(results.tasks.map(task => task.reason));
   const reason = results.status === 'not_run' && reasons.size === 1 ? [...reasons][0] : null;
   const rows = results.tasks.flatMap(task => {
@@ -206,7 +206,7 @@ function ModelNote({ model }: { model: ModelState }) {
   return <p>{s.noModel(label(s.modelReasons, model.reason ?? '') || explainReason(model.reason ?? ''))}</p>;
 }
 
-function ObservationTable({ ids, byID }: { ids: string[]; byID: Map<string, Observation> }) {
+export function ObservationTable({ ids, byID }: { ids: string[]; byID: Map<string, Observation> }) {
   return (
     <Table
       head={[s.col.rule, s.col.location, s.col.message]}
@@ -596,6 +596,179 @@ export function RepositorySettingsNote({ settings }: { settings: RepositorySetti
   );
 }
 
+// What the detailed tool views need besides the sections: opening the gap list from a row that names
+// a gap, and the tool finding to bring into view.
+type ToolResultProps = {
+  report: AnalysisReport; sections: Sections; byID: Map<string, Observation>; gapTasks: Set<string>; openGap: () => void;
+};
+
+// The static analysis tools: what each inspected, the diagnostics by rule and the raw results.
+export function StaticToolResults({ report, sections, byID, gapTasks, openGap, history, reveal }: ToolResultProps & { history?: ReportHistory; reveal?: { id: string } }) {
+  const areas = report.areas;
+  const staticLanguages = regularStaticLanguages(sections);
+  const staticTools = staticLanguages.flatMap(language => language.tools);
+  const staticAccepted = staticTools.filter(acceptedStaticResult).length;
+  const staticFindings = sections.staticAnalysis.languages.flatMap(language => language.tools.flatMap(tool => tool.findings));
+  const sevOf = severityOf(report.findings, staticFindings);
+  const allDiagnostics = staticTools.flatMap(tool => tool.observations);
+  const suppressed = allDiagnostics.filter((id) => byID.get(id)?.suppressed && !byID.get(id)?.metric).length;
+  return (
+    <>
+      {areas && <p data-area-line="static_analysis">{areaLine(areas, 'static_analysis')}</p>}
+      <p>{staticTools.length ? t.reading.staticResults(staticAccepted, staticTools.length) : inspectionsKo.noStaticTasks}</p>
+      <StaticDiagnosticReading languages={staticLanguages} findings={report.findings} byID={byID} severityOf={sevOf} graded={areas !== undefined} />
+      {staticLanguages.map(lang => (
+        <InspectionReading environment={sections.environment} gapTasks={gapTasks} openGap={openGap} key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
+      ))}
+      <details><summary>{inspectionsKo.allAnalyzerCounts}</summary><SectionCounts sections={sections} keyName="static_analysis" /></details>
+      <details><summary>{t.glossary}</summary><Table head={[s.col.tool,s.col.message]} rows={Object.entries(t.tools)} /></details>
+      {/* How the rule tables group and rate diagnostics is in the guide behind the report's help link. */}
+      {suppressed > 0 && <p className="small">{sm.suppressedRows(suppressed)}</p>}
+      <More title={areas ? sm.rawDiagnostics(allDiagnostics.length) : sm.allDiagnostics(allDiagnostics.length)} reveal={reveal}>
+        {() => (
+          <>
+            {staticLanguages.map((lang) => (
+              <section key={lang.ecosystem ?? 'unknown'}>
+                <h6>{s.language(lang.ecosystem)}</h6>
+                <Table
+                  head={[s.col.task, s.col.tool, s.col.required, s.col.status, s.col.result, s.col.version, s.col.files, s.col.diagnostics, s.col.rules]}
+                  rows={lang.tools.map((x) => {
+                    const diagnostics = acceptedStaticResult(x) ? String(x.observations.length) : s.notRun;
+                    return [
+                      <code key="k">{x.task}</code>,
+                      <code key="t">{or(x.analyzer)}</code>,
+                      label(s.requiredLabel, String(x.required)),
+                      <>
+                        {label(s.taskStatus, x.status)}
+                        {x.reason && <small> · {explainReason(x.reason)}</small>}
+                      </>,
+                      label(s.result, x.result),
+                      or(x.version),
+                      (x.inScope ?? t.unknown) + ' / ' + (x.processed ?? t.unknown),
+                      diagnostics,
+                      or(x.rules.map((r) => r.rule + ' ' + r.count).join(', ')),
+                    ];
+                  })}
+                />
+              </section>
+            ))}
+            <h6>{t.observations}</h6>
+            <ObservationTable ids={allDiagnostics} byID={byID} />
+            <h6>{inspectionsKo.allAnalyzerFindings}</h6>
+            <FindingList findings={pick(report.findings, staticFindings)} history={history} empty={noneText(staticCoverage(sections), s.noFindings, s.noFindingsPartial)} reveal={reveal} />
+          </>
+        )}
+      </More>
+    </>
+  );
+}
+
+// Structure measurements and duplicated code.
+export function MeasuredResults({ report, sections, byID, gapTasks, openGap }: ToolResultProps) {
+  const areas = report.areas;
+  const m = sections.metrics;
+  return (
+    <>
+      {areas && <p data-area-line="metrics">{t.reading.metricsAreas(areaLine(areas, 'structure'), areaLine(areas, 'duplication'))}</p>}
+      <StageLine stage={m.stage} />
+      <p>{s.metricsLead}</p>
+      <ReportGoDependencies graphs={m.goDependencies ?? []} />
+      <MeasurementReading gapTasks={gapTasks} openGap={openGap} sections={sections} byID={byID} graded={report.areas !== undefined} />
+      {!areas && <details><summary>{inspectionsKo.counts}</summary><SectionCounts sections={sections} keyName="metrics" /></details>}
+    </>
+  );
+}
+
+// The secrets scan: its tasks, what it could not scan and where it reported a value.
+export function SecretResults({ report, sections, byID }: Pick<ToolResultProps, 'report' | 'sections' | 'byID'>) {
+  const areas = report.areas;
+  const sc = sections.secrets;
+  // Not screened because a secrets task ran but its result is unusable: name
+  // that task with its state and reason (review still ran on the read filters).
+  const unusableScreen = sc.modelInput === 'not_screened'
+    ? sc.tasks.map((k) => report.tasks.find((x) => x.key === k)).find((r) => r && r.status !== 'succeeded' && r.status !== 'unsupported')
+    : undefined;
+  // A graded revision says what the model input held back only when source went to a model (or a
+  // failed screen kept it from a review that had one); a run without AI says nothing of AI there
+  // (internal/report modelInputShown).
+  const modelInputShown = !report.areas || modelInputSent(report) || (sc.modelInput === 'screen_failed' && report.aiReview !== 'not_requested' && !noModel(report));
+  // An empty default list with detections in the reference says where they are (internal/report
+  // secretsNoneText).
+  const secretsChecked = secretsCoverage(report.tasks, sections);
+  const secretsReference = report.areas?.byArea.secrets ?? 0;
+  const secretsNone = report.areas && secretsReference > 0 && (secretsChecked === 'all' || secretsChecked === 'some')
+    ? (secretsChecked === 'all' ? s.noSecretsDefault : s.noSecretsDefaultPartial)(secretsReference)
+    : noneText(secretsChecked, s.noSecrets, s.noSecretsPartial);
+  // A graded revision lists the detections of its default list and folds the reference ones by
+  // reason; an earlier revision folds those on secondary paths.
+  const detectionReference = (x: (typeof sc.detections)[number]) => byID.get(x.observation)?.reference;
+  const detectionsPrimary = sc.detections.filter((x) => areas ? !detectionReference(x) : !secondaryPath(locationPath(x.place)));
+  const detectionsSecondary = areas ? [] : sc.detections.filter((x) => secondaryPath(locationPath(x.place)));
+  const detectionsByReason = areas ? REFERENCE_REASONS.map(code => [code, sc.detections.filter(x => detectionReference(x) === code)] as const).filter(([, list]) => list.length > 0) : [];
+  const detectionRow = (x: (typeof sc.detections)[number]) => [<code key="r">{x.rule}</code>, <code key="p">{x.place}</code>];
+  // A report in a file the snapshot withholds for its name: the same row, marked as outside the snapshot.
+  const withheldRow = (x: (typeof sc.withheld)[number]) => [<code key="r">{x.rule}</code>, <span key="p" data-withheld><code>{x.place}</code> <small>{t.keyFacts.withheldFile}</small></span>];
+  return (
+    <>
+      {areas && <p data-area-line="secrets">{areaLine(areas, 'secrets')}</p>}
+      <StageLine stage={sc.stage} />
+      <p>{s.secretsLead}</p>
+      {modelInputShown && <p data-model-input>
+        {unusableScreen
+          ? s.modelInputUnusable(unusableScreen.key, label(s.taskStatus, unusableScreen.status), unusableScreen.reason ? explainReason(unusableScreen.reason) : '—')
+          : label(s.modelInput, sc.modelInput)}
+      </p>}
+      {sc.notScannedFiles.length > 0 && <p data-secrets-not-scanned={sc.notScannedFiles.length}>{t.keyFacts.secretsNotScanned(sc.notScannedFiles.length, sc.notScannedFiles.join(', '))}</p>}
+      {!areas && <SectionCounts sections={sections} keyName="secrets" />}
+      <Table
+        head={[s.col.task, s.col.status, s.col.reason]}
+        rows={sc.tasks.map((k) => {
+          const row = report.tasks.find((x) => x.key === k);
+          return [<code key="k">{k}</code>, label(s.taskStatus, row?.status ?? ''), row?.reason ? explainReason(row.reason) : '—'];
+        })}
+        empty={s.gapLabels.not_planned}
+      />
+      {sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sc.tasks.includes(tool.task))
+        .map(tool => <ToolCoverageNotes key={tool.task} tool={tool} />)}
+      <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : secretsNone} />
+      {detectionsSecondary.length > 0 && (
+        <More title={sm.secondaryDetections(detectionsSecondary.length)}>{() => <Table head={[s.col.rule, s.col.location]} rows={detectionsSecondary.map(detectionRow)} />}</More>
+      )}
+      {detectionsByReason.map(([code, list]) => (
+        <details key={code} data-reference={code}><summary>{codeLabels.reference[code]} {list.length}건</summary><Table head={[s.col.rule, s.col.location]} rows={list.map(detectionRow)} /></details>
+      ))}
+    </>
+  );
+}
+
+// The scope no analysis covered, by section and cause (docs/REPORT.md#한계-코드).
+export function GapResults({ report, sections }: Pick<ToolResultProps, 'report' | 'sections'>) {
+  const areas = report.areas;
+  const taskNames = new Map(sections.environment.dependencies.map(dep => [dep.task, dep.module ?? dep.manager ?? s.dependencies.heading]));
+  for (const language of sections.staticAnalysis.languages) for (const tool of language.tools) {
+    taskNames.set(tool.task, inspectionsKo.tool[tool.analyzer ?? '']?.[0] ?? tool.tool ?? tool.analyzer ?? s.col.tool);
+  }
+  for (const role of sections.codeReview.roles) taskNames.set(role.key, t.reviewRoles[role.key.split('.')[1]] ?? s.col.role);
+  // The one gap count leaves out the gaps that only say an AI review that did not run did not run.
+  const aiOnlyGap = (g: (typeof sections.gaps)[number]) => aiOnlyGapOf(report, g);
+  const gapRow = (g: ReturnType<typeof gapGroups>[number]) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.toolchain ? s.toolchainNote(g.toolchain.required, g.toolchain.node) : g.detail ? explainReason(g.detail) : g.versions ? s.compilerVersionNote(g.versions[0], g.versions[1]) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>];
+  return (
+    <>
+      {areas && <p data-area-line="gaps">{t.reading.gapsCount(areas.gaps)}</p>}
+      <p>{s.gapsLead}</p>
+      <Table
+        head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]}
+        rows={gapGroups(areas ? sections.gaps.filter(g => !aiOnlyGap(g)) : sections.gaps).map(gapRow)}
+        empty={s.noGaps}
+      />
+      {areas && sections.gaps.some(aiOnlyGap) && (
+        <details data-gaps-ai-only><summary>{t.reading.gapsAIOnly(sections.gaps.filter(aiOnlyGap).length)}</summary>
+          <Table head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]} rows={gapGroups(sections.gaps.filter(aiOnlyGap)).map(gapRow)} /></details>
+      )}
+    </>
+  );
+}
+
 export function SectionedReport({ report, sections, history, links, comparison = false }: { report: AnalysisReport; sections: Sections; history?: ReportHistory; links?: FindingLinks; comparison?: boolean }) {
   // Sections the overview points at start open; the rest stay collapsed.
   const [open, setOpen] = useState<Set<string>>(() => new Set(sections.attention.map((a) => a.section)));
@@ -721,35 +894,12 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const e = sections.environment;
   const d = sections.documents;
   const behaviors = projectBehaviors(d, report.includesCode !== false);
-  const staticLanguages = regularStaticLanguages(sections);
-  const staticTools = staticLanguages.flatMap(language => language.tools);
-  const staticAccepted = staticTools.filter(acceptedStaticResult).length;
-  const m = sections.metrics;
-  const sc = sections.secrets;
-  // Not screened because a secrets task ran but its result is unusable: name
-  // that task with its state and reason (review still ran on the read filters).
-  const unusableScreen = sc.modelInput === 'not_screened'
-    ? sc.tasks.map((k) => report.tasks.find((x) => x.key === k)).find((r) => r && r.status !== 'succeeded' && r.status !== 'unsupported')
-    : undefined;
-  // A graded revision says what the model input held back only when source went to a model (or a
-  // failed screen kept it from a review that had one); a run without AI says nothing of AI there
-  // (internal/report modelInputShown).
-  const modelInputShown = !report.areas || modelInputSent(report) || (sc.modelInput === 'screen_failed' && report.aiReview !== 'not_requested' && !noModel(report));
-  // An empty default list with detections in the reference says where they are (internal/report
-  // secretsNoneText).
-  const secretsChecked = secretsCoverage(report.tasks, sections);
-  const secretsReference = report.areas?.byArea.secrets ?? 0;
-  const secretsNone = report.areas && secretsReference > 0 && (secretsChecked === 'all' || secretsChecked === 'some')
-    ? (secretsChecked === 'all' ? s.noSecretsDefault : s.noSecretsDefaultPartial)(secretsReference)
-    : noneText(secretsChecked, s.noSecrets, s.noSecretsPartial);
   const cr = sections.codeReview;
   // A graded revision counts the calls sent: a record of a call never sent is not a call, and with
   // none sent there is no request size to state.
   const calls = report.areas ? sentReviewCalls(report) : cr.calls;
   const investigationRequests = report.calls.filter(call => call.requested && !call.purpose && call.role === 'investigate').length;
   const verificationRequests = report.calls.filter(call => call.requested && !call.purpose && call.role === 'verify').length;
-  const staticFindings = sections.staticAnalysis.languages.flatMap(language => language.tools.flatMap(tool => tool.findings));
-  const sevOf = severityOf(report.findings, staticFindings);
   const facts = overviewFacts(report, sections);
   const readingSignals = readingSummary(report);
   const modSecondary = (id: string) => secondaryDir(moduleDir(id));
@@ -761,11 +911,6 @@ export function SectionedReport({ report, sections, history, links, comparison =
   const reviewFindings = allReviewFindings.filter(f => !duplicates.has(f.id));
   const supported = (f: Finding) => f.validation === 'supported' || f.validation === 'reproduced';
   const currentDisposition = new Map(history?.load.state === 'ready' ? history.load.value.findings.map(f => [f.findingID, f.current]) : []);
-  const taskNames = new Map(e.dependencies.map(dep => [dep.task, dep.module ?? dep.manager ?? s.dependencies.heading]));
-  for (const language of sections.staticAnalysis.languages) for (const tool of language.tools) {
-    taskNames.set(tool.task, inspectionsKo.tool[tool.analyzer ?? '']?.[0] ?? tool.tool ?? tool.analyzer ?? s.col.tool);
-  }
-  for (const role of cr.roles) taskNames.set(role.key, t.reviewRoles[role.key.split('.')[1]] ?? s.col.role);
   const gapTasks = new Set(sections.gaps.flatMap(g => g.subject ? [JSON.stringify([g.subject, g.detail])] : []));
   const isDisposed = (f: Finding) => {
     const disposition = currentDisposition.get(f.id) ?? f.disposition;
@@ -784,23 +929,8 @@ export function SectionedReport({ report, sections, history, links, comparison =
     (role.result === 'accepted' && role.key === 'review.investigate') ||
     ((role.result === 'accepted' || role.result === 'accepted_incomplete') && role.key === 'review.verify')
   ) || cr.ledger?.modules.some(module => module.completed > 0);
-  const allDiagnostics = staticTools.flatMap(tool => tool.observations);
-  const suppressed = allDiagnostics.filter((id) => byID.get(id)?.suppressed && !byID.get(id)?.metric).length;
-
-  // A graded revision lists the detections of its default list and folds the reference ones by
-  // reason; an earlier revision folds those on secondary paths.
   const areas = report.areas;
   const aiRan = aiReviewRan(report);
-  const detectionReference = (x: (typeof sc.detections)[number]) => byID.get(x.observation)?.reference;
-  const detectionsPrimary = sc.detections.filter((x) => areas ? !detectionReference(x) : !secondaryPath(locationPath(x.place)));
-  const detectionsSecondary = areas ? [] : sc.detections.filter((x) => secondaryPath(locationPath(x.place)));
-  const detectionsByReason = areas ? REFERENCE_REASONS.map(code => [code, sc.detections.filter(x => detectionReference(x) === code)] as const).filter(([, list]) => list.length > 0) : [];
-  // The one gap count leaves out the gaps that only say an AI review that did not run did not run.
-  const aiOnlyGap = (g: (typeof sections.gaps)[number]) => aiOnlyGapOf(report, g);
-  const gapRow = (g: ReturnType<typeof gapGroups>[number]) => [label(s.titles, g.section), label(s.gapLabels, g.code), g.toolchain ? s.toolchainNote(g.toolchain.required, g.toolchain.node) : g.detail ? explainReason(g.detail) : g.versions ? s.compilerVersionNote(g.versions[0], g.versions[1]) : '—', g.subjects.length, <span key="s">{g.subjects.map(subject => taskNames.get(subject) ?? subject).join(', ')}</span>];
-  const detectionRow = (x: (typeof sc.detections)[number]) => [<code key="r">{x.rule}</code>, <code key="p">{x.place}</code>];
-  // A report in a file the snapshot withholds for its name: the same row, marked as outside the snapshot.
-  const withheldRow = (x: (typeof sc.withheld)[number]) => [<code key="r">{x.rule}</code>, <span key="p" data-withheld><code>{x.place}</code> <small>{t.keyFacts.withheldFile}</small></span>];
   // Environment and document rows of modules below a secondary path move behind
   // a disclosure; a mismatch stays in view because the overview points at it.
   const envModules = e.modules.filter((x) => !modSecondary(x.id));
@@ -916,96 +1046,10 @@ export function SectionedReport({ report, sections, history, links, comparison =
         </details>
       </>
     ),
-    static_analysis: (
-      <>
-        {areas && <p data-area-line="static_analysis">{areaLine(areas, 'static_analysis')}</p>}
-        <p>{staticTools.length ? t.reading.staticResults(staticAccepted, staticTools.length) : inspectionsKo.noStaticTasks}</p>
-        <StaticDiagnosticReading languages={staticLanguages} findings={report.findings} byID={byID} severityOf={sevOf} graded={areas !== undefined} />
-        {staticLanguages.map(lang => (
-          <InspectionReading environment={e} gapTasks={gapTasks} openGap={() => go('gaps')} key={lang.ecosystem ?? 'unknown'} language={lang} byID={byID} />
-        ))}
-        <details><summary>{inspectionsKo.allAnalyzerCounts}</summary><SectionCounts sections={sections} keyName="static_analysis" /></details>
-        <details><summary>{t.glossary}</summary><Table head={[s.col.tool,s.col.message]} rows={Object.entries(t.tools)} /></details>
-        {/* How the rule tables group and rate diagnostics is in the guide behind the report's help link. */}
-        {suppressed > 0 && <p className="small">{sm.suppressedRows(suppressed)}</p>}
-        <More title={areas ? sm.rawDiagnostics(allDiagnostics.length) : sm.allDiagnostics(allDiagnostics.length)} reveal={findingTarget?.section === 'static_analysis' ? findingTarget : undefined}>
-          {() => (
-            <>
-              {staticLanguages.map((lang) => (
-                <section key={lang.ecosystem ?? 'unknown'}>
-                  <h6>{s.language(lang.ecosystem)}</h6>
-                  <Table
-                    head={[s.col.task, s.col.tool, s.col.required, s.col.status, s.col.result, s.col.version, s.col.files, s.col.diagnostics, s.col.rules]}
-                    rows={lang.tools.map((x) => {
-                      const diagnostics = acceptedStaticResult(x) ? String(x.observations.length) : s.notRun;
-                      return [
-                        <code key="k">{x.task}</code>,
-                        <code key="t">{or(x.analyzer)}</code>,
-                        label(s.requiredLabel, String(x.required)),
-                        <>
-                          {label(s.taskStatus, x.status)}
-                          {x.reason && <small> · {explainReason(x.reason)}</small>}
-                        </>,
-                        label(s.result, x.result),
-                        or(x.version),
-                        (x.inScope ?? t.unknown) + ' / ' + (x.processed ?? t.unknown),
-                        diagnostics,
-                        or(x.rules.map((r) => r.rule + ' ' + r.count).join(', ')),
-                      ];
-                    })}
-                  />
-                </section>
-              ))}
-              <h6>{t.observations}</h6>
-              <ObservationTable ids={allDiagnostics} byID={byID} />
-              <h6>{inspectionsKo.allAnalyzerFindings}</h6>
-              <FindingList findings={pick(report.findings, staticFindings)} history={history} empty={noneText(staticCoverage(sections), s.noFindings, s.noFindingsPartial)} reveal={findingTarget} />
-            </>
-          )}
-        </More>
-      </>
-    ),
-    metrics: (
-      <>
-        {areas && <p data-area-line="metrics">{t.reading.metricsAreas(areaLine(areas, 'structure'), areaLine(areas, 'duplication'))}</p>}
-        <StageLine stage={m.stage} />
-        <p>{s.metricsLead}</p>
-        <ReportGoDependencies graphs={m.goDependencies ?? []} />
-        <MeasurementReading gapTasks={gapTasks} openGap={() => go('gaps')} sections={sections} byID={byID} graded={report.areas !== undefined} />
-        {!areas && <details><summary>{inspectionsKo.counts}</summary><SectionCounts sections={sections} keyName="metrics" /></details>}
-      </>
-    ),
-    secrets: (
-      <>
-        {areas && <p data-area-line="secrets">{areaLine(areas, 'secrets')}</p>}
-        <StageLine stage={sc.stage} />
-        <p>{s.secretsLead}</p>
-        {modelInputShown && <p data-model-input>
-          {unusableScreen
-            ? s.modelInputUnusable(unusableScreen.key, label(s.taskStatus, unusableScreen.status), unusableScreen.reason ? explainReason(unusableScreen.reason) : '—')
-            : label(s.modelInput, sc.modelInput)}
-        </p>}
-        {sc.notScannedFiles.length > 0 && <p data-secrets-not-scanned={sc.notScannedFiles.length}>{t.keyFacts.secretsNotScanned(sc.notScannedFiles.length, sc.notScannedFiles.join(', '))}</p>}
-        {!areas && <SectionCounts sections={sections} keyName="secrets" />}
-        <Table
-          head={[s.col.task, s.col.status, s.col.reason]}
-          rows={sc.tasks.map((k) => {
-            const row = report.tasks.find((x) => x.key === k);
-            return [<code key="k">{k}</code>, label(s.taskStatus, row?.status ?? ''), row?.reason ? explainReason(row.reason) : '—'];
-          })}
-          empty={s.gapLabels.not_planned}
-        />
-        {sections.staticAnalysis.languages.flatMap(lang => lang.tools).filter(tool => sc.tasks.includes(tool.task))
-          .map(tool => <ToolCoverageNotes key={tool.task} tool={tool} />)}
-        <Table head={[s.col.rule, s.col.location]} rows={[...detectionsPrimary.map(detectionRow), ...sc.withheld.map(withheldRow)]} empty={detectionsSecondary.length > 0 ? undefined : secretsNone} />
-        {detectionsSecondary.length > 0 && (
-          <More title={sm.secondaryDetections(detectionsSecondary.length)}>{() => <Table head={[s.col.rule, s.col.location]} rows={detectionsSecondary.map(detectionRow)} />}</More>
-        )}
-        {detectionsByReason.map(([code, list]) => (
-          <details key={code} data-reference={code}><summary>{codeLabels.reference[code]} {list.length}건</summary><Table head={[s.col.rule, s.col.location]} rows={list.map(detectionRow)} /></details>
-        ))}
-      </>
-    ),
+    static_analysis: <StaticToolResults report={report} sections={sections} byID={byID} gapTasks={gapTasks} openGap={() => go('gaps')} history={history}
+      reveal={findingTarget?.section === 'static_analysis' ? findingTarget : undefined} />,
+    metrics: <MeasuredResults report={report} sections={sections} byID={byID} gapTasks={gapTasks} openGap={() => go('gaps')} />,
+    secrets: <SecretResults report={report} sections={sections} byID={byID} />,
     code_review: areas && !aiRan ? <><p data-ai-not-run>{aiNotRunText(report)}</p>{cr.direct && report.aiReview !== 'not_requested' && <DirectReviewBlock d={cr.direct} />}</> : (
       <>
         {areas && <p data-area-line="code_review">{areaLine(areas, 'code_review')}</p>}
@@ -1083,21 +1127,7 @@ export function SectionedReport({ report, sections, history, links, comparison =
         </details>
       </>
     ),
-    gaps: (
-      <>
-        {areas && <p data-area-line="gaps">{t.reading.gapsCount(areas.gaps)}</p>}
-        <p>{s.gapsLead}</p>
-        <Table
-          head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]}
-          rows={gapGroups(areas ? sections.gaps.filter(g => !aiOnlyGap(g)) : sections.gaps).map(gapRow)}
-          empty={s.noGaps}
-        />
-        {areas && sections.gaps.some(aiOnlyGap) && (
-          <details data-gaps-ai-only><summary>{t.reading.gapsAIOnly(sections.gaps.filter(aiOnlyGap).length)}</summary>
-            <Table head={[s.col.section, s.col.gap, s.col.detail, s.col.count, s.col.subject]} rows={gapGroups(sections.gaps.filter(aiOnlyGap)).map(gapRow)} /></details>
-        )}
-      </>
-    ),
+    gaps: <GapResults report={report} sections={sections} />,
   };
   const railCounts = new Map<string, string>();
   for (const row of readingSignals) {
