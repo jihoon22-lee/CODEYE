@@ -113,9 +113,9 @@ func IsText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
 
 // screened applies the gates on a file's verified bytes: the refusal code, or
 // what is shown in place of the lines that hold a secret, by line number.
-// reported are the lines the secrets analysis points at, known replaces the
-// values it found anywhere.
-func screened(b []byte, reported []secretlines.Range, known *strings.Replacer) (map[int]string, string) {
+// reported are the secrets the analysis found in it, known replaces the values
+// it found anywhere.
+func screened(b []byte, reported []secretlines.Report, known *strings.Replacer) (map[int]string, string) {
 	if !IsText(b) {
 		return nil, explore.RefuseUnreadable
 	}

@@ -3276,7 +3276,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - **잰 시간.** 이 저장소(2,764개)에서 보통 검사 3.3초, 읽음 검사 4.6초(gitleaks 3.7초). 22,112개 파일(이 저장소 8벌)에서 보통 검사 28.2초, 읽음 검사 38.2초(gitleaks 30.6초, 사본 쓰기·지우기 약 7.5초).
   - **실도구 시험.** CI의 packages 부분이 gitleaks 8.30.1을 Go 모듈로 설치해(`go install`, Go checksum database 확인, 판 문자열 확인) `CODEYE_TEST_GITLEAKS`로 실도구 시험을 돌린다.
   - PR의 merge base 쪽 검사는 파일을 조각으로 나누지 않는다. 한 조각에 드는 파일(99,952바이트 이하)만 깨끗하다고 본다([A116](DECISIONS.md), [A117](DECISIONS.md)).
-- 열은 버린다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하고, 큰 파일 경계의 동작은 알 수 없어 보정하지 않는다. 위치는 줄 범위뿐이다.
+- 열은 기록하지 않는다(`secret_columns_not_recorded`). 8.30은 첫 줄 뒤에서 열을 1씩 크게 보고하고, 큰 파일 경계의 동작은 알 수 없다. 위치는 줄 범위뿐이다. 열은 [값의 자리](#모델-입력의-비밀값-선별)를 구할 때만 쓰고, 그때는 그 자리의 글이 값의 entropy와 맞는지 본다.
 
 | 종료/로그 | 결과 |
 |---|---|
@@ -3293,7 +3293,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 원래 비밀값, 그 일부, 소문자형, hex, hash는 다음 어디에도 없어야 한다. executor가 저장하는 stdout·stderr 산출물, envelope와 보고서, 전체·코드 제외 내보내기(JSON, HTML, Markdown), DB 행, 로그, 웹 UI, CODEYE가 만드는 모델 입력이다.
 
 - gitleaks는 CODEYE 보고 템플릿으로만 출력한다.
-  - 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy만 읽는다. `.Secret`·`.Match`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다. `validate_bundle`이 템플릿 상수를 검사한다.
+  - 템플릿은 규칙, 파일, symlink 표시, 줄·열, entropy와 일치에서 값의 앞뒤에 있는 글의 길이(`value_before`·`value_after`)만 찍는다. 길이는 `--redact=100`이 값을 `REDACTED`로 바꾼 `.Match`에서 센다. `.Secret`·`.Line`·`.Fingerprint`·커밋·작성자는 읽지 않는다. `validate_bundle`이 템플릿 상수를 검사한다.
   - `--redact=100`은 로그도 가린다.
   - 로그 수준은 info로 고정한다. debug·trace는 원문과 해독값을 찍는다. `-v`는 주지 않는다.
 - 관찰 문구는 고정 템플릿 `secret detected by gitleaks rule <rule> (value withheld)`이며 entropy와 위치도 넣지 않는다.
@@ -3310,9 +3310,9 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 - 비밀값 작업은 모든 단계의 대화보다 먼저 끝난다. 비밀값 작업이 `succeeded`가 아니거나 계획에 없으면 `model_input_not_secret_screened`가 남는다.
 - 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 통째로 뺀다.
-- 관찰의 줄이 스냅샷 파일의 줄과 정확히 같다고 보장할 때만 `target.properties`에 `report_lines=exact`를 적는다. 이 값이 있는 완전한 성공 envelope에서만 [줄만 가린다](REVIEW.md#가린-줄). 없으면 관찰이 있는 파일을 통째로 뺀다([A251](DECISIONS.md#분석-단계)).
-  - 줄을 보장하지 못하는 파일은 관찰이 있어도 `withheld_from_model`에 적는다.
-  - gitleaks는 읽음 검사까지 끝나면 이 값을 적는다. 읽음 검사만 보고했거나 더 길게 보고한 파일, 보통 검사만 보고한 파일, 한 조각을 넘는 파일을 `withheld_from_model`에 넣는다.
+- 관찰의 값이 파일의 어느 바이트인지 정확히 알 때만 그 자리를 `analysis.TaskResult.SecretSpans`에 관찰 ID로 넣는다. 자리가 있는 관찰만 [줄을 가리고](REVIEW.md#가린-줄), 하나라도 없는 파일은 통째로 뺀다([A251](DECISIONS.md#분석-단계)).
+  - 이 필드는 워커의 메모리에만 있다. envelope, 노드 이벤트, 로그에는 쓰지 않는다. 저장하는 gitleaks 출력에 있는 것은 줄·열과 앞뒤 길이뿐이고 값은 없다.
+  - gitleaks는 보통 검사의 줄과 열, 값 앞뒤의 길이로 자리를 구한다([`value.go`](../internal/worker/analysis/gitleaks/value.go)). 그 자리의 스냅샷 글이 보고된 entropy와 맞아야 하고, 읽음 검사도 같은 줄을 보고해야 한다. 읽음 검사만 보고했거나 더 길게 보고한 것, 부호를 풀어 찾은 값, 1 MiB를 넘는 파일의 값에는 자리가 없다.
 - "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다.
 - 비밀값 결과의 문구는 모델에 가지 않는다. 정적 분석 단계는 고정된 문구와 위치만 받는다.
 

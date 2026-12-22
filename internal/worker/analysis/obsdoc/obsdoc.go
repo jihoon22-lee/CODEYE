@@ -131,10 +131,9 @@ type Document struct {
 	WorkspaceDrift []string      `json:"workspace_drift"`
 	Limitations    []string      `json:"limitations"`
 	// WithheldFromModel are the snapshot files a secrets analyzer keeps from
-	// every model input as a whole: files where it detected a
-	// public-by-design value the report does not show (A158), and files with
-	// an observation whose lines it did not establish on the file itself
-	// (A251). Secrets analyzers only; sorted, unique manifest files; absent
+	// every model input without an observation there: files whose every
+	// detection was a public-by-design value the report does not show
+	// (A158). Secrets analyzers only; sorted, unique manifest files; absent
 	// when there are none. The secrets screen withholds them whatever the
 	// task's outcome.
 	WithheldFromModel []string `json:"withheld_from_model,omitempty"`
@@ -187,21 +186,6 @@ const (
 	PropReadProof         = "read_proof"
 	ReadProofMarkedPieces = "marked_pieces"
 )
-
-// Exact lines of a secrets envelope (target.properties, A251): with
-// PropReportLines = ReportLinesExact, the lines of every observation are the
-// lines of the snapshot file itself, except in the files WithheldFromModel
-// lists.
-const (
-	PropReportLines  = "report_lines"
-	ReportLinesExact = "exact"
-)
-
-// LinesExact reports a secrets envelope that says its observations' lines
-// are those of the snapshot files (PropReportLines).
-func (d Document) LinesExact() bool {
-	return d.Analyzer.IsSecrets() && d.Target.Properties[PropReportLines] == ReportLinesExact
-}
 
 // ReadProven reports a secrets envelope whose processed_paths are shown
 // read (PropReadProof).

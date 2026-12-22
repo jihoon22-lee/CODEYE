@@ -60,8 +60,11 @@ const Config = "# CODEYE rule pack codeye-secrets-gitleaks v1: the built-in gitl
 
 // Template is the CODEYE report template: one JSON object per finding
 // with only non-secret fields, then a trailer with the finding count so a
-// cut stream is detected.
-const Template = `{{ range . }}{"rule":{{ toJson .RuleID }},"file":{{ toJson .File }},"symlink":{{ toJson .SymlinkFile }},"start_line":{{ .StartLine }},"end_line":{{ .EndLine }},"start_column":{{ .StartColumn }},"end_column":{{ .EndColumn }},"entropy":{{ printf "%.4f" .Entropy }}}
+// cut stream is detected. value_before and value_after are the bytes of the
+// match before and after the value it found (valueSpan): --redact=100 leaves
+// the match with the word REDACTED in the value's place, so the template never
+// sees the value. They are left out when the match has the word twice.
+const Template = `{{ range . }}{{ $match := splitList "REDACTED" .Match }}{"rule":{{ toJson .RuleID }},"file":{{ toJson .File }},"symlink":{{ toJson .SymlinkFile }},"start_line":{{ .StartLine }},"end_line":{{ .EndLine }},"start_column":{{ .StartColumn }},"end_column":{{ .EndColumn }},"entropy":{{ printf "%.4f" .Entropy }}{{ if eq (len $match) 2 }},"value_before":{{ len (first $match) }},"value_after":{{ len (last $match) }}{{ end }}}
 {{ end }}{"codeye_end":true,"findings":{{ len . }}}
 `
 
@@ -408,5 +411,8 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if w := job.Snapshot.WithheldScan; w != nil && w.Validate(job.Snapshot.Digest) == nil {
 		in.SecretNamed = w
 	}
-	return r.Finish(assemble(in))
+	doc, spans := assemble(in)
+	res := r.Finish(doc)
+	res.SecretSpans = spans
+	return res
 }

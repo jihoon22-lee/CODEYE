@@ -134,19 +134,19 @@ func (a *attempt) prepare() {
 		return
 	}
 	a.ready = true
-	var docs []obsdoc.Document
+	var found []sourceview.Found
 	complete := true
 	for _, t := range a.tools.all(func(s analysis.TaskSpec) bool { return a.h.purpose(s.Key) == obsdoc.PurposeSecrets }) {
 		d, _, ok := t.observations()
 		if ok {
-			docs = append(docs, d)
+			found = append(found, sourceview.Found{Doc: d, Spans: t.result.SecretSpans})
 		}
 		complete = complete && ok && sourceview.Completed(d)
 	}
-	a.screened = complete && len(docs) > 0
+	a.screened = complete && len(found) > 0
 	m := a.job.Snapshot.Manifest
-	a.secrets = sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, docs...)
-	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, docs...), a.secrets)
+	a.secrets = sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, found...)
+	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, found...), a.secrets)
 	a.mask = newMask(a.secrets)
 }
 

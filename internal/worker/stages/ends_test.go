@@ -708,7 +708,7 @@ func TestOnlyTheLinesOfASecretAreHidden(t *testing.T) {
 	sha, _ := newPlaces(r.job.Snapshot).sha("app/settings.py")
 	p := "app/settings.py"
 	doc := obsdoc.Document{Analyzer: obsdoc.Analyzer{ID: "secrets.gitleaks", Purpose: obsdoc.PurposeSecrets}, Outcome: obsdoc.Outcome{TaskStatus: domain.TaskSucceeded}, Parse: obsdoc.Parse{OK: true},
-		Target: obsdoc.Target{Properties: map[string]string{"read_proof": "marked_pieces", "report_lines": "exact"}}, Coverage: obsdoc.Coverage{ProcessedPaths: slices.Sorted(maps.Keys(files))},
+		Target: obsdoc.Target{Properties: map[string]string{"read_proof": "marked_pieces"}}, Coverage: obsdoc.Coverage{ProcessedPaths: slices.Sorted(maps.Keys(files))},
 		Observations: []obsdoc.Observation{{ID: "o1", RuleID: "generic", Path: &p, Location: &obsdoc.Location{Path: p, StartLine: 2, EndLine: 2, ColumnUnit: "byte", BlobSHA256: sha}}}}
 	artifact := filepath.Join(t.TempDir(), "observations.json")
 	if err := os.WriteFile(artifact, []byte(mustJSON(t, doc)), 0o600); err != nil {
@@ -718,7 +718,9 @@ func TestOnlyTheLinesOfASecretAreHidden(t *testing.T) {
 		if key != "gitleaks" {
 			return analysis.TaskResult{Status: domain.TaskSucceeded}
 		}
-		return analysis.TaskResult{Status: domain.TaskSucceeded, Artifacts: []analysis.ArtifactFile{{Path: artifact, Role: "observations", MediaType: analysis.MediaObservations}}}
+		at := strings.Index(files[p], secret)
+		return analysis.TaskResult{Status: domain.TaskSucceeded, Artifacts: []analysis.ArtifactFile{{Path: artifact, Role: "observations", MediaType: analysis.MediaObservations}},
+			SecretSpans: map[string]analysis.SecretSpan{"o1": {Start: at, End: at + len(secret)}}}
 	}
 	r.model.lenient = true
 	r.model.turn = func(c *chat) opencode.Reply {

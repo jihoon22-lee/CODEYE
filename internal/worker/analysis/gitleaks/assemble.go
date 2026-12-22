@@ -3,7 +3,6 @@ package gitleaks
 import (
 	"encoding/json"
 	"errors"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -87,6 +86,8 @@ type record struct {
 	StartColumn *int     `json:"start_column"`
 	EndColumn   *int     `json:"end_column"`
 	Entropy     *float64 `json:"entropy"`
+	ValueBefore *int     `json:"value_before"`
+	ValueAfter  *int     `json:"value_after"`
 }
 
 type trailer struct {
@@ -97,8 +98,12 @@ type trailer struct {
 type finding struct {
 	Rule, File                                 string
 	StartLine, EndLine, StartColumn, EndColumn int
-	Index                                      int
-	ByteStart, ByteEnd                         int64
+	Entropy                                    float64
+	// Before and After are the bytes of the match around its value, nil when
+	// the record does not say.
+	Before, After      *int
+	Index              int
+	ByteStart, ByteEnd int64
 }
 
 type stream struct {
@@ -146,7 +151,7 @@ func parseStdout(b []byte) stream {
 			continue
 		}
 		st.Findings = append(st.Findings, finding{Rule: *rec.Rule, File: *rec.File, StartLine: *rec.StartLine, EndLine: *rec.EndLine,
-			StartColumn: *rec.StartColumn, EndColumn: *rec.EndColumn, Index: st.Records - 1, ByteStart: start, ByteEnd: start + int64(len(line))})
+			StartColumn: *rec.StartColumn, EndColumn: *rec.EndColumn, Entropy: *rec.Entropy, Before: rec.ValueBefore, After: rec.ValueAfter, Index: st.Records - 1, ByteStart: start, ByteEnd: start + int64(len(line))})
 	}
 	return st
 }
@@ -238,8 +243,11 @@ type assembleInput struct {
 	Public *publicValues
 }
 
-// assemble builds the envelope and decides the task outcome.
-func assemble(in assembleInput) obsdoc.Document {
+// assemble builds the envelope and decides the task outcome. Beside it, and
+// never in it, it returns where the values of the observations stand
+// (analysis.TaskResult.SecretSpans): those of a scan the read check agrees
+// with, once both ended well.
+func assemble(in assembleInput) (obsdoc.Document, map[string]analysis.SecretSpan) {
 	doc := obsdoc.New(Descriptor().Analyzer(), obsdoc.Component{ID: Name, Version: AdapterVersion},
 		obsdoc.Component{ID: ParserID, Version: ParserVersion}, in.TaskKey, in.ManifestDigest)
 	doc.Module.Dir = anypack.ModuleDir
@@ -335,6 +343,8 @@ func assemble(in assembleInput) obsdoc.Document {
 	// complete scan whose read check proved the file read; otherwise they
 	// stay observations.
 	candidates := map[int]bool{}
+	// spans are the values' places by observation.
+	spans := map[int]analysis.SecretSpan{}
 	// seen holds the scans' observations by file, rule and start line, so a
 	// read check report of the same match adds nothing; ends are their end
 	// lines. A match whose last line crosses a cut of the scans is reported
@@ -413,6 +423,9 @@ func assemble(in assembleInput) obsdoc.Document {
 			if in.Public.Public(file, f.Rule, f.StartLine, f.EndLine, f.StartColumn, f.EndColumn) {
 				candidates[len(doc.Observations)-1] = true
 			}
+			if s, ok := in.Public.valueSpan(file, f); ok {
+				spans[len(doc.Observations)-1] = s
+			}
 		}
 		if dropped > 0 {
 			doc.ToolErrors = append(doc.ToolErrors, obsdoc.ToolError{Execution: s.Exec, Kind: "result_outside_snapshot", Unit: s.Root,
@@ -450,10 +463,6 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 		return x.Index < y.Index
 	})
-	// inexact are the files with an observation whose lines are not those of
-	// two scans that agree: one the read check alone or more widely reported,
-	// whose lines were counted on a copy, and one it did not report.
-	inexact := map[string]bool{}
 	for _, h := range extra {
 		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) {
 			continue
@@ -467,7 +476,6 @@ func assemble(in assembleInput) obsdoc.Document {
 			}
 			replace = i
 		}
-		inexact[h.Path] = true
 		msg := Message(h.Rule)
 		pos := h.Path + ":" + strconv.Itoa(h.StartLine) + ":0"
 		end := h.Path + ":" + strconv.Itoa(h.EndLine) + ":0"
@@ -483,14 +491,20 @@ func assemble(in assembleInput) obsdoc.Document {
 			// A longer match than the scan's: not the classified value.
 			doc.Observations[replace] = ob
 			delete(candidates, replace)
+			delete(spans, replace)
 			continue
 		}
 		doc.Observations = append(doc.Observations, ob)
 	}
+	// A report the read check did not make is not one two scans agree on.
 	for _, left := range seen {
 		for _, i := range left {
-			inexact[doc.Observations[i].Unit] = true
+			delete(spans, i)
 		}
+	}
+	values := map[string]analysis.SecretSpan{}
+	for i, s := range spans {
+		values[doc.Observations[i].ID] = s
 	}
 	// processed_paths are claimed fail-closed. With the read check (A117)
 	// they are the files it showed read and did not flag; without one
@@ -505,6 +519,7 @@ func assemble(in assembleInput) obsdoc.Document {
 		for i, ob := range doc.Observations {
 			if rf := in.Read.Files[ob.Unit]; candidates[i] && rf != nil && rf.State == "" && !rf.Allowlisted {
 				public[ob.Unit] = true
+				delete(values, ob.ID)
 				continue
 			}
 			kept = append(kept, ob)
@@ -574,22 +589,12 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 		lims = slices.Compact(slices.Sorted(slices.Values(lims)))
 	}
-	withheld := maps.Clone(public)
 	if len(public) > 0 {
 		lims = append(lims, LimPublicValuesNotReported)
-	}
-	if in.Read != nil && !o.Failed() {
-		// gitleaks counts the lines of a file of more than one piece across
-		// its own cuts, which nothing else checks.
-		doc.Target.Properties[obsdoc.PropReportLines] = obsdoc.ReportLinesExact
-		for p := range observed {
-			if e := byPath[p]; inexact[p] || e.Size == nil || *e.Size > pieceText {
-				withheld[p] = true
-			}
+		for p := range public {
+			doc.WithheldFromModel = append(doc.WithheldFromModel, p)
 		}
-	}
-	if len(withheld) > 0 {
-		doc.WithheldFromModel = slices.Sorted(maps.Keys(withheld))
+		sort.Strings(doc.WithheldFromModel)
 	}
 	if in.Read != nil {
 		doc.Target.Properties[PropReadProof] = ReadProofMarkedPieces
@@ -625,5 +630,8 @@ func assemble(in assembleInput) obsdoc.Document {
 		doc.Coverage.FilesSkipped = 0
 	}
 	doc.Limitations = lims
-	return doc
+	if in.Read == nil || o.Failed() {
+		return doc, nil
+	}
+	return doc, values
 }

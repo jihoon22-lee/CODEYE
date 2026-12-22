@@ -520,7 +520,12 @@ def check_structure_pack_contracts(validators: dict) -> int:
     same_argv(descriptor, secrets, secrets_name + ".scan")
     ensure("--redact=100" in descriptor["execute"]["argv"] and descriptor["execute"]["argv"][-2] == "--", "gitleaks: full redaction, roots after --")
     template = re.search(r"^const Template = `([^`]*)`$", (adapters / secrets_name / (secrets_name + ".go")).read_text(encoding="utf-8"), re.M)
-    ensure(template is not None and not re.search(r"\.(?:Secret|Match|Line|Fingerprint|Commit|Author|Email|Message)\b", template.group(1)), "gitleaks template must not read secret material")
+    ensure(template is not None, "gitleaks template constant not found")
+    # The match, in which --redact=100 replaced the value, is only counted.
+    printed = template.group(1).replace('{{ $match := splitList "REDACTED" .Match }}', "", 1)
+    for count in ("{{ if eq (len $match) 2 }}", "{{ len (first $match) }}", "{{ len (last $match) }}"):
+        printed = printed.replace(count, "", 1)
+    ensure(not re.search(r"\$match|\.(?:Secret|Match|Line|Fingerprint|Commit|Author|Email|Message)\b", printed), "gitleaks template must not print secret material")
 
     def case(name, doc, metric, edit):
         nonlocal negatives
