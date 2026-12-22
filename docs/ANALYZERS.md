@@ -11,7 +11,7 @@
 ## 선정 원칙
 
 - 도구를 나열하지 않고 분석 관점의 빈틈을 채운다. 같은 검사기를 포함한 wrapper와 원본을 함께 실행하지 않는다.
-- 도구가 진단한 사실과 실제 결함 여부를 분리한다. 모든 도구 진단은 검토 전의 낮은 등급 관찰이다.
+- 도구가 진단한 사실과 실제 결함 여부를 분리한다. 도구 진단은 확인 전의 관찰이고, 심각도는 [기본 심각도](#기본-심각도) 표가 정한다.
 - 모든 도구를 필수로 설치하지 않는다. 생태계마다 기준 분석기 하나만 판정 필수이고 나머지는 추가 깊이다.
 - parser와 종료 코드 해석은 실제로 실행한 도구 버전에 고정한다. 그 범위 밖의 버전은 `version_tested=false`로 표시한다([확인한 도구 버전](#확인한-도구-버전)).
 - 기본 정적 규칙은 동작·오류·보안·성능 위험을 우선한다. Go의 서식 비교는 독립 작업이다. 모든 규칙 일괄 활성화를 기본으로 삼지 않는다.
@@ -66,7 +66,7 @@
 
 ### 에이전트 플래그
 
-도구 경로는 노드 운영자만 정한다. run 요청, 프로젝트 프로필, 스냅샷, 대상 저장소 설정은 도구·허가를 바꾸지 못한다.
+도구 경로는 노드 운영자만 정한다. run 요청, 프로젝트 설정, 스냅샷, 대상 저장소 설정은 도구·허가를 바꾸지 못한다.
 
 | 플래그 | 값 | 쓰는 분석기 |
 |---|---|---|
@@ -467,7 +467,7 @@ type Analyzer interface {
 
 - 계획은 멤버 순서대로 이어 붙인다. 단계는 모두 `static_analysis`다.
 - task key는 정확히 한 분석기가 소유한다. `key == Name`이거나 `Name + "."`로 시작해야 한다. 접두어만 같은 key(`go-vetx`)는 소유하지 않는다.
-- 생성 시 ID 중복, 이름 겹침, 예약 이름(`review*`, `env.discover`·`docs.discover`, `pack-gap`)을 거부한다.
+- 생성 시 ID 중복, 이름 겹침, 예약 이름(`review*`, `deps`, `env.discover`·`docs.discover`, `pack-gap`)을 거부한다.
 - 계획 시 소유하지 않은 key, 중복 key, Descriptor와 다른 `Required`, `static_analysis`가 아닌 단계, 잘못된 모듈 경로는 오류다.
 - `Run`은 key의 소유자에게만 보낸다. 소유자가 없거나 소유 분석기의 계획에 없는 key는 `failed`(`handler_error`, `unknown_task`)다.
 
@@ -691,11 +691,11 @@ type Analyzer interface {
 4. `raw_severity`는 짧은 단어(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)일 때만 보고서 관찰로 옮긴다.
    - 도구 자신의 확신도 `raw_confidence`(같은 모양의 짧은 단어, bandit만 쓴다)는 envelope 검증이 모양을 확인하고 생성기 36부터 보고서 관찰로 옮긴다.
    - byte가 아닌 열은 0으로 두고 제약을 남긴다.
-5. manifest와 맞고 억제되지 않은 비지표 관찰은 **검토 전 도구 finding**이 된다.
+5. manifest와 맞고 억제되지 않은 비지표 관찰은 **도구 finding**이 된다.
    - severity는 [기본 심각도](#기본-심각도) 표가 정한다.
      - builder `22`부터 적용한다. 그 전 보고서는 모두 `low`다.
      - 시험·예제 등 배포 코드가 아닌 경로의 진단은 builder `23`부터 [경로 규칙](#기본-심각도)(23은 `paths.1`, 24부터 `paths.2`)으로 낮춘다.
-   - validation은 `unreviewed`, disposition은 `open`이며 검토 없이는 actionable이 아니다.
+   - validation은 `unreviewed`, disposition은 `open`이다. 모델의 판단은 이 값을 바꾸지 않고 단계 기록과 결과 항목에 따로 남는다.
    - 문구는 도구 이름이나 코드를 담지 않는 고정 템플릿이다. 심각도 사유도 표가 정한 고정 문장이다.
    - 억제된 관찰과 지표 관찰은 보고서 관찰로만 남고, 그것을 인용하는 finding은 보고서 검증이 거부한다.
 6. 분석기·규칙·경로·시작 행·시작 열·메시지가 모두 같은 관찰만 한 finding으로 묶는다(TC-09). 도구 사이 자동 병합은 하지 않는다(TC-102).
@@ -776,8 +776,7 @@ type Analyzer interface {
    - builder 23 보고서는 `+paths.1`을 적는다.
    - 표가 없는 행은 이 필드를 생략한다.
 6. 지표(`metrics`)와 비밀값(`secrets`) 분석기는 표를 두지 않는다. 카탈로그의 진단 분석기는 모두 표가 있어야 한다(TC-292).
-7. 계열의 `merge`는 서로 다른 두 도구가 같은 파일·같은 줄에서 그 계열의 규칙을 보고하면 같은 구성으로 본다는 뜻이다.
-   - finding은 합치지 않는다(TC-102 유지). 이전 보고서의 [도구 진단 분류](REPORT.md#도구-진단-분류)가 이 값으로 진단을 묶었다.
+7. 계열의 `merge`는 서로 다른 두 도구가 같은 파일·같은 줄에서 그 계열의 규칙을 보고하면 같은 구성으로 본다는 표시다. finding은 합치지 않는다(TC-102). 이전 보고서의 [도구 진단 분류](REPORT.md#도구-진단-분류)가 이 값으로 진단을 묶었다.
 8. **경로 규칙**(`paths.2`)은 builder 24부터 적용한다. builder 23은 `paths.1`이다.
    - 시험·예제·벤치마크·생성물·외부 코드 경로의 진단은 계열의 표 심각도를 그대로 쓰지 않고 표의 "배포 코드가 아닌 경로" 열로 낮춘다.
    - `high`·`medium` 계열은 `low`, 중단 경로·성능·유지보수 계열은 `info`, 그 밖은 그대로다.
@@ -787,7 +786,7 @@ type Analyzer interface {
    - 배포 코드의 진단은 낮추지 않는다.
    - 근거: [평가 결과](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#분류-묶음의-독립-판정).
 9. 경로의 종류는 하나의 공용 규칙([`record.PathClass`](../internal/worker/review/record/priority.go))이 파일 경로만 보고 **확실한 것만** 정한다.
-   - 요청의 `path_class`, 조사 후보를 검증에서 빼는 결정, 도구 진단의 심각도와 분류 순서가 모두 이 값 하나를 읽는다.
+   - 관찰의 `path_class`와 도구 진단의 심각도가 이 값 하나를 읽는다.
    - 확실한 것은 언어의 시험 파일 이름 규칙과 잘 알려진 뿌리 아래의 파일이다.
      - 시험 파일 이름 규칙은 Go `*_test.go`, Python `test_*.py`·`*_test.py`·`conftest.py`, JS·TS `*.test.*`·`*.spec.*`, Java `*Test.java`·`*Tests.java`, Rust `tests.rs`, C/C++ `test_*`·`*_test` 등이다.
      - `test`: Java `src/test/`, `testdata`·`test-data`·`__tests__`·`__snapshots__`, 소스 트리 안이 아닌 `tests/`와 저장소 첫 디렉터리 `test/`.
@@ -797,7 +796,7 @@ type Analyzer interface {
    - 소스 트리 안은 앞선 디렉터리에 `src`·`lib`·`main`·`internal`·`pkg`·`app`·`cmd`·`include`가 있는 경우다.
    - 소스 트리 안의 `test`·`demo`·`gen`·`build`·`fixtures`·`mocks`·`dist`·`generated` 같은 디렉터리 이름은 추측이라 쓰지 않고 그 코드는 배포 코드로 남는다.
      - builder 23 보고서의 검증에만 이것들을 시험·예제·생성물로 보는 `record.LegacyPathClass`를 쓴다.
-   - 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도와 후보 결정에는 쓰지 않는다.
+   - 파일 첫 줄의 생성 표지는 보고서 생성기가 보지 못하므로 도구 심각도에는 쓰지 않는다.
      - 경로 종류 `generated`는 그래서 보고서의 관찰에는 나타나지 않는다.
      - 모델의 읽기 도구는 첫 줄에 그 표지가 있는 파일을 보여 주지 않는다(`record.GeneratedHeader`).
    - 벤치마크 구간은 보조 경로 규칙이 아니므로 범위 산출물은 그대로다.
@@ -809,7 +808,6 @@ type Analyzer interface {
     - 이전 보고서와 비교하면 같은 시험 파일의 finding이 `persisting`이고 심각도 차이는 이 차이 하나다.
 11. 표의 규칙은 계열 등급보다 낮은 **상한**(`Cap`)을 둘 수 있다.
     - 그 규칙이 실제 코드에서 보고하는 것의 정확도가 계열 등급을 뒷받침한다는 측정이 없을 때 쓴다.
-    - 같은 줄 병합은 계열로 정하므로 상한을 두어도 다른 도구 보고와 한 묶음이 된다.
     - 상한으로 낮춘 심각도의 사유는 별도의 고정 문장이다.
     - 상한은 계열 등급보다 낮아야 한다(표 검사).
     - 경로 규칙은 상한 뒤에 적용한다. 상한이 정한 등급보다 경로 열이 낮으면 경로 열이 되고 사유는 경로 규칙의 문장이다.
@@ -855,19 +853,16 @@ type Analyzer interface {
 
 - 명령·SQL·경로·코드 평가·역직렬화·HTML 출력은 요청 바이트가 명령·질의·파일 이름·코드·페이지가 되므로 `injection` 계열이다.
   - 같은 구성을 보고하는 bandit(셸·SQL·Markup), SpotBugs(SQL·경로·서블릿 XSS), clang-tidy(`bugprone-command-processor`), ESLint(eval 계열)와 같은 계열이다.
-  - 그래서 같은 줄의 두 보고는 한 분류 묶음이 된다.
 - SSRF는 요청 입력이 서버가 보내는 요청의 대상을 고르게 한다.
   - 무엇이 드러나는지는 서버가 닿을 수 있는 곳에 달려 있어 `security_weakness` 계열이다.
-  - 다른 도구 보고와 합치지 않는다.
 - **기본 심각도는 상한으로 낮춘다.** `injection` 규칙은 medium, SSRF는 low다.
-  - 실제 애플리케이션에서 잰 정확도가 낮다([측정](#opengrep-규칙-측정)). high로 두면 오탐이 목록과 분류의 맨 앞에 선다.
+  - 실제 애플리케이션에서 잰 정확도가 낮다([측정](#opengrep-규칙-측정)). high로 두면 오탐이 목록의 맨 앞에 선다.
   - 상한을 올리려면 실제 애플리케이션에서 잰 보고 전용 근거가 있어야 한다.
-  - 분류가 `problem`으로 보고 검증이 지지한 묶음은 검증이 정한 심각도를 가진 모델 finding이 되므로, 실제 흐름은 이 상한 때문에 낮아지지 않는다(`TestOpengrepDiagnosticTriage`).
 - 규칙을 더하면 계열과 상한을 정해야 한다(`TestSeverityCoversEveryRule`).
 
 **SpotBugs 표 2**:
 
-- [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기를 `injection` 계열로 더해 같은 줄 보고를 한 묶음으로 만든다.
+- [엔진 중복](#엔진-중복-1)에서 taint 팩과 같은 줄을 보고한 경로(`PT_*`)·서블릿 XSS(`XSS_*`) 검출기는 `injection` 계열이다.
 - 기본 심각도는 low 상한이다. 포함 검사를 거친 음성 fixture에서도 `PT_ABSOLUTE_PATH_TRAVERSAL`이 보고된다.
 
 **bandit 표 2**:
@@ -1119,7 +1114,7 @@ type Analyzer interface {
       - `tsconfig.json`은 보지 않는다.
       - 스크립트는 테스트 실행이 고르는 것과 같은 함수(`jsts.SelectTestScripts`)로 고른다.
       - 패키지는 자기 위에서 가장 가까운 설치 루트에 속한다. 범위가 일부 파일만 가리키는 패키지와 모듈 상한 밖 패키지는 실행하지 않으므로 세지 않는다.
-    - 테스트 없는 분석은 앞의 하나만 본다. `tsconfig.json`이 없는 JS만의 프로젝트는 그대로 `no_dependency_consumer`다.
+    - 저장소 코드 실행을 허용하지 않은 분석은 앞의 하나만 본다. `tsconfig.json`이 없는 JS만의 프로젝트는 그대로 `no_dependency_consumer`다.
 - **명령.** `<node> <entry script>`로 실행한다. 먼저 `--version`(pnpm은 `--config.pm-on-fail=ignore --version`), 그다음 설치다.
   - npm: `ci`, lockfile이 없으면 `install --no-package-lock --no-save`. 옵션은 다음과 같다.
     - `--ignore-scripts --no-audit --no-fund --include=dev --include=optional --include=peer --engine-strict=false --prefer-offline`
@@ -1197,7 +1192,7 @@ type Analyzer interface {
   - `toolchain_unavailable`(버전을 읽을 수 없음)
   - `package_manager_not_configured`(`--node`나 관리자 스크립트 없음, corepack shim)
   - 공통 사유
-- **설치 패키지의 쓰임.** 설치한 패키지는 타입 검사기(tsc·type-aware ESLint)만 읽는다. 스냅샷의 일부가 아니므로 그 파일 내용은 보고서의 코드 발췌나 모델 입력에 들어가지 않는다(진단 메시지가 의존성의 타입 이름을 담을 수는 있다). 프로젝트 밖을 가리키는 `file:` 의존성은 위 사전 검사가 막고, 링크 정리가 둘째 방어선이다.
+- **설치 패키지의 쓰임.** 설치한 패키지는 타입 검사기(tsc·type-aware ESLint)와 테스트 실행이 읽는다. 스냅샷의 일부가 아니므로 그 파일 내용은 보고서의 코드 발췌나 모델 입력에 들어가지 않는다(진단 메시지가 의존성의 타입 이름을 담을 수는 있다). 프로젝트 밖을 가리키는 `file:` 의존성은 위 사전 검사가 막고, 링크 정리가 둘째 방어선이다.
 
 ### Python 의존성 받기
 
@@ -2131,6 +2126,14 @@ GCC 13 이상이 설치된 노드에서 `gcc --version`을 확인한다. 한 C �
   - [A67](DECISIONS.md)
 - 저장 stderr는 작업 사본에 위치를 확인한 진단의 구조화된 원문만 사용한다. 기본 진단과 상태 전이의 위치는 스냅샷 해시·줄 및 저장된 JSON의 바이트 범위에 연결한다. 컴파일 DB digest와 소스 안 억제 상태를 함께 기록한다. [GCC 13 정적 분석 옵션](https://gcc.gnu.org/onlinedocs/gcc-13.4.0/gcc/Static-Analyzer-Options.html)
 
+**관련 위치.** C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세에 표시한다.
+
+- Cppcheck의 위치 설명, clang-tidy의 메모와 GCC 파일 디스크립터 경로를 보존한다.
+- `clang-analyzer-*`가 명시한 가정과 분기 선택을 구분한다. 실제 실행에 대한 증거가 아니다.
+- 각 위치에서 확인한 파일·줄 및 raw 스트림의 바이트 구간을 남긴다. 바이트 구간이 없는 산출물도 알려진 위치를 표시한다.
+- 미해결 위치는 소스 발췌를 만들지 않는다.
+- 코드 미포함 내보내기에서는 관련 메모와 코드 발췌를 제외한다.
+
 ### C/C++ 규칙 문맥과 억제
 
 | | cppcheck `codeye-cpp-cppcheck` v1 | clang-tidy `codeye-cpp-clang-tidy` v1 |
@@ -2910,14 +2913,6 @@ clippy 작업은 allow-by-default인 여섯 lint를 `-W`로 켠다. 소스의 `#
   - build script는 분리된 자식을 만들 수 있으며 그 위험은 허가 범위 안에 있다.
   - 신뢰 경계가 다른 저장소에는 허가를 주지 않거나 별도 계정·노드를 쓴다.
 
-C/C++ 진단의 관련 위치는 도구가 반환한 순서로 한 건의 상세에 표시한다.
-
-- Cppcheck의 위치 설명, clang-tidy의 메모와 GCC 파일 디스크립터 경로를 보존한다.
-- `clang-analyzer-*`가 명시한 가정과 분기 선택을 구분한다. 실제 실행에 대한 증거가 아니다.
-- 각 위치에서 확인한 파일·줄 및 raw 스트림의 바이트 구간을 남긴다. 바이트 구간이 없는 산출물도 알려진 위치를 표시한다.
-- 미해결 위치는 소스 발췌를 만들지 않는다.
-- 코드 미포함 내보내기에서는 관련 메모와 코드 발췌를 제외한다.
-
 ## Java 팩
 
 - [PMD](https://docs.pmd-code.org/pmd-doc-7.29.0/pmd_userdocs_cli_reference.html)는 기준 소스 검사고 [SpotBugs](https://spotbugs.readthedocs.io/en/stable/running.html)는 바이트코드를 읽는 추가 검사다.
@@ -3074,7 +3069,7 @@ go vet 작업이 남긴 `go list -e` 목록을 사용한다.
 
 ### 지표는 결함이 아니다
 
-lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 측정값일 뿐이고 결함, finding, 결함 수, 먼저 확인할 항목 수, 정적 분석 단계가 판단할 번호가 되지 않는다(결정 A28).
+lizard·jscpd가 내는 것은 구조 지표다. 지표는 임계값을 넘은 측정값일 뿐이고 결함, finding, 결함 수, 정적 분석 단계가 판단할 번호가 되지 않는다(결정 A28).
 
 - envelope 관찰의 선택 필드 `metric{name, value, threshold, unit}`. `unit`은 `count`·`lines`·`tokens`이고 `value >= threshold`이며 억제될 수 없다.
 - `obsdoc.Document.Active()`는 지표 관찰을 세지 않는다. 지표만 있는 성공은 `success_without_findings`이고, 지표만 있는데 `success_with_findings`를 주장하면 무효다.
@@ -3257,7 +3252,6 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
       - `read_check_size_budget`(사본 2 GiB 초과)
       - `read_check_failed`(묶음의 종료 코드·로그·트레일러 불일치나 주지 않은 경로의 보고)
     - 하나라도 있으면 한계 `files_not_shown_read`가 남고 그 파일은 모델 입력에서 뺀다([모델 입력의 비밀값 선별](#모델-입력의-비밀값-선별)).
-    - 읽음 검사의 선별 한계(`files_not_shown_read`, `default_allowlist_files_flagged`, `large_files_read_in_pieces`, `read_copy_not_removed`; `obsdoc.ScreeningLimitations`)는 모델 요청의 도구 한계에 넣지 않는다.
     - **조각으로 자를 수 없는 조건.** 어떤 줄 [u, v)에서 v−1+32,768 이후의 첫 줄 시작(없으면 파일 끝)이 u보다 99,952바이트 넘게 뒤에 있을 때다.
       - 그러면 그 줄의 끝에서 시작하는 32,768바이트 이하의 여러 줄 일치를 통째로 담는 줄 단위 조각이 없어, 어떤 자르기로도 위 범위를 지킬 수 없다.
       - 이 조건이 거짓이면 자르기는 언제나 끝난다.
@@ -3300,7 +3294,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
   - 로그 수준은 info로 고정한다. debug·trace는 원문과 해독값을 찍는다. `-v`는 주지 않는다.
 - 관찰 문구는 고정 템플릿 `secret detected by gitleaks rule <rule> (value withheld)`이며 entropy와 위치도 넣지 않는다.
 - fingerprint는 `report.ToolFingerprint(analyzer, rule, path, "", 고정 문구)`다. 비밀값 hash를 쓰지 않는다. 같은 파일에서 같은 규칙이 두 번 탐지되면 fingerprint가 같은 finding 두 개가 되고, 사람의 판정은 이월되지 않으며, run 비교는 `ambiguous`로 표시한다.
-- 보고서에는 코드 발췌가 없다. lizard 산출물은 함수 이름·줄·지표, jscpd 산출물은 경로·줄 범위만 담는다.
+- 이 팩의 관찰에는 코드가 없다. lizard 산출물은 함수 이름·줄·지표, jscpd 산출물은 경로·줄 범위만 담는다.
 - 비밀값 finding 위치의 `blob_sha256`은 파일 전체 hash이며 스냅샷 manifest에도 이미 있다. 짧은 비밀값 한 줄만 담은 파일은 내용을 추측해 대조할 수 있다. 코드 제외 내보내기에서도 지우지 않는다.
 - 비밀값 분석기는 envelope의 `analyzer.purpose=secrets`로 판별한다([분석기 목적](#분석기-목적)). 도구 이름 목록을 두지 않는다.
 
