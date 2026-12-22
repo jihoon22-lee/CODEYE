@@ -418,10 +418,14 @@ func PackageName(id string) string {
 // Cargo prints progress and warnings there too; those carry no fact and are
 // never an error by themselves (the exit status and build-finished decide).
 type StderrFacts struct {
-	Toolchain       bool // rustc too old/new, edition or feature gate, missing std
-	LockMissing     bool
-	LockOutdated    bool
-	Dependency      bool
+	Toolchain    bool // rustc too old/new, edition or feature gate, missing std
+	LockMissing  bool
+	LockOutdated bool
+	Dependency   bool
+	// Offline: every error is about a dependency cargo looked for in a
+	// registry or a Git repository, which --offline keeps it from. A missing
+	// directory, a version that does not fit and any other error is not.
+	Offline         bool
 	Linker          bool
 	ManifestInvalid bool
 	BuildScript     bool
@@ -433,6 +437,9 @@ type StderrFacts struct {
 
 var (
 	errorLine = regexp.MustCompile(`^error(\[E[0-9]{4}\])?: `)
+	// notReached is what cargo 1.99 says of such a dependency: the registry
+	// whose index it does not have, or the request it did not make.
+	notReached = regexp.MustCompile("^(?:location searched: (?:crates\\.io|`[^`]+`) index(?: \\(.*\\))?$|\\s+(?:can't checkout from .*: you are in the offline mode \\(--offline\\)$|attempting to make an HTTP request, but --offline was specified))")
 )
 
 // ClassifyStderr reads cargo's stderr. Only cargo's own error lines count: they
@@ -443,6 +450,9 @@ var (
 func ClassifyStderr(stderr []byte) StderrFacts {
 	var f StderrFacts
 	afterError := false
+	// errors are cargo's errors, unreached the ones notReached explains;
+	// open: the last one is not explained yet.
+	errors, unreached, open := 0, 0, false
 	for _, l := range strings.Split(string(stderr), "\n") {
 		l = strings.TrimRight(l, "\r")
 		if strings.TrimSpace(l) == "" {
@@ -450,6 +460,9 @@ func ClassifyStderr(stderr []byte) StderrFacts {
 		}
 		f.Lines++
 		if !strings.HasPrefix(l, "error") {
+			if open && notReached.MatchString(l) {
+				unreached, open = unreached+1, false
+			}
 			// TOML syntax errors point into the manifest on the next line:
 			// " --> Cargo.toml:1:9".
 			if afterError && strings.HasPrefix(l, " --> ") && strings.Contains(l, "Cargo.toml:") {
@@ -459,6 +472,7 @@ func ClassifyStderr(stderr []byte) StderrFacts {
 			continue
 		}
 		afterError = true
+		errors, open = errors+1, !strings.Contains(l, "failed to select a version for")
 		switch {
 		case strings.Contains(l, "cannot create the lock file") && strings.Contains(l, "--locked"):
 			f.LockMissing = true
@@ -486,6 +500,7 @@ func ClassifyStderr(stderr []byte) StderrFacts {
 			f.Other++
 		}
 	}
+	f.Offline = f.Dependency && errors == unreached
 	return f
 }
 

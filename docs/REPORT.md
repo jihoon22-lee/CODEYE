@@ -600,10 +600,10 @@ builder 7부터 환경 절은 `deps.*` task마다 한 행(`environment.dependenc
 - 공백(`gaps`, 절 `environment`):
   - `dependencies_not_prepared`: 성공하지 않은 의존성 task. 받을 것이 없어 건너뛴 task는 넣지 않는다. `subject`는 task key, `detail`은 사유다.
   - `dependencies_not_fetched`: 그 생태계의 의존성 task가 없는데(의존성 받기가 꺼져 있었다) 분석기가 의존성을 풀지 못했다.
-    - 분석기 task가 `dependency_unavailable`이나 `go_modules_not_cached`로 끝났다. `detail`은 그 사유다. `go_modules_not_cached`는 [받기를 끈 노드의 Go 모듈 캐시에 없는 모듈](ANALYZERS.md#받기를-끈-노드의-없는-모듈)이다.
+    - 분석기 task가 `dependency_unavailable`, `go_modules_not_cached`, `dependency_download_disabled`로 끝났다. `detail`은 그 사유다. 뒤의 둘은 [받기를 끈 노드의 없는 모듈](ANALYZERS.md#받기를-끈-노드의-없는-모듈)이다.
     - 또는 Python 타입 검사기가 성공했지만 coverage에 `import_unresolved` 단위와 `third_party_packages_not_installed`가 있다(`detail` `imports_unresolved`).
     - `subject`는 분석기 task key다.
-    - `go_modules_not_cached` task는 실패가 아니라 미지원이다. 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 센다.
+    - `go_modules_not_cached`와 `dependency_download_disabled` task는 실패가 아니라 미지원이다. 읽는 법의 "필수 분석 작업" 줄에서 실패 수가 아닌 미지원 수로 센다.
     - 성공하지 않은 필수 task가 이런 미지원뿐이면 그 줄은 주의 색이다. 실패가 하나라도 있으면 실패 색이다(`render_reading.go`).
     - 보고서 상태 `partial`과 한계 `required_task_not_succeeded`는 그대로다.
   - `dependency_versions_not_pinned`: lockfile이 버전을 고정하지 않아 받는 도구가 버전을 골랐다. 받은 것이 있는 기록(`prepared`·`partial`)에만 단다. 받기 전에 건너뛴 기록은 `pinned`가 false여도 달지 않는다.

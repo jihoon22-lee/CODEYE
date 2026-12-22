@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -530,17 +531,21 @@ func TestRealWorkspaceDrift(t *testing.T) {
 }
 
 // TC-68-style configuration errors: a registry dependency with no offline
-// source and a missing Cargo.lock fail with explicit reasons; cargo is offline
+// source and a missing Cargo.lock end with explicit reasons; cargo is offline
 // and --locked, so nothing is downloaded or generated.
 func TestRealConfigurationErrors(t *testing.T) {
 	for _, tc := range []struct {
 		fixture, capName, reason string
-	}{{"nodeps", "check-nodeps", ReasonDependency}, {"missinglock", "check-missinglock", ReasonLockMissing}, {"lockoutdated", "check-lockoutdated", ReasonLockOutdated},
+	}{{"nodeps", "check-nodeps", pack.ReasonDownloadsOff}, {"missinglock", "check-missinglock", ReasonLockMissing}, {"lockoutdated", "check-lockoutdated", ReasonLockOutdated},
 		{"manifestbad", "check-manifestbad", ReasonManifestInvalid}, {"toonew", "check-toonew", ReasonToolchain}} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			res, doc, _, fx, a := realRun(t, KindCheck, tc.fixture, "cargo-check", tc.capName, domain.Scope{}, nil)
 			// the capture is named after the case; the mutation of the lock file is checked below
-			if res.Status != domain.TaskFailed || res.Reason != tc.reason || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || doc.Coverage.ProcessedPaths != nil {
+			status := domain.TaskFailed
+			if tc.reason == pack.ReasonDownloadsOff {
+				status = domain.TaskUnsupported
+			}
+			if res.Status != status || res.Reason != tc.reason || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || doc.Coverage.ProcessedPaths != nil {
 				t.Fatalf("status %s/%s %+v", res.Status, res.Reason, doc.Outcome)
 			}
 			// Nothing was downloaded into the scratch Cargo home.

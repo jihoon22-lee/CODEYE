@@ -1398,7 +1398,7 @@ codeye serve --reconcile-interval 5s
         - 모델 사용 정책 사유
         - 보고서에 코드 발췌가 없다는 `controller_holds_no_snapshot_bytes`(발췌는 같은 도구 진단과 수락된 단계 기록에서 나오므로 같은 입력이면 같다. 발췌 업로드를 잃어도 빠지는 것은 보이는 발췌뿐이고 결과는 같다. 진단이 없는 보고서에는 늘 붙는다)
         - 원인이 저장소에 있는 `go_module_unavailable`(`go.mod`를 읽을 수 없거나 replace가 모듈 밖을 가리킴, 네트워크를 쓰지 않는다)과 `java_classes_unavailable`(javac가 성공했지만 class가 없음)
-        - 그리고 받기를 끈 노드의 모듈 캐시에 `go.sum`이 가리키는 모듈이 없는 `go_modules_not_cached`(그 모듈들의 캐시 상태가 키에 있다, A112)다.
+        - 그리고 받기를 끈 노드의 모듈 캐시에 `go.sum`이 가리키는 모듈이 없는 `go_modules_not_cached`(그 모듈들의 캐시 상태가 키에 있다, A112)와, 받기를 끈 job의 Rust·tsc·type-aware ESLint에 패키지가 없는 `dependency_download_disabled`(노드 쪽 의존성을 읽지 않아 소스가 정한다, A252)다.
       - `analysis_artifact_missing`(성공한 필수 task의 분석 기록을 읽지 못함)은 기록을 잃은 경우와 구별할 수 없어 허용하지 않는다.
       - 목록에 적어 둔 거부 사유는
         - 응답 시간 상한 밖의 후보(`leads_not_admitted`, `leads_slot_not_run`)
@@ -1459,9 +1459,8 @@ codeye serve --reconcile-interval 5s
   - 실행 화면 API의 `inputs_reason`, 예약 목록 마지막 occurrence의 `inputs_reason`, `codeye run status`(예약 run의 `inputs   analysed, not skipped: <코드>`)가 이를 보여 예약이 왜 계속 분석하는지 알 수 있다.
 - **한계.** 실행 파일의 같은 크기·같은 수정 시각 교체는 알아차리지 못한다(도구 버전은 시작 때 확인한 값이다).
   - 도구 경로와 수정 시각이 키에 있으므로 연이은 예약 실행이 도구를 따로 설치한 다른 노드에 배정되면 보통 생략하지 않는다.
-  - `dependency_unavailable`(의존성을 받았는데도 모듈이 없음, 기록된 오프라인 모듈 사실로 설명되지 않는 모듈 오류, 다른 언어 분석기의 의존성 없음)은 실패 task로 끝나므로 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다.
-  - 받기를 끈 노드의 Go 프로젝트는 `go_modules_not_cached`로 끝나 생략될 수 있다(A112).
-  - 다른 언어(Rust·TypeScript·ESLint)의 의존성 없음은 이렇게 구분하지 않으므로 생략하지 않는다.
+  - `dependency_unavailable`(의존성을 받았는데도 모듈이 없음, 기록된 오프라인 모듈 사실로 설명되지 않는 모듈 오류, 저장소 안의 없는 파일)은 실패 task로 끝나므로 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다.
+  - 받기를 끈 노드의 프로젝트는 Go는 `go_modules_not_cached`(A112), Rust와 TypeScript는 `dependency_download_disabled`(A252)로 끝나 생략될 수 있다.
   - 허용 목록은 좁으므로 다시 나오는 사유인데도 목록에 없어 생략하지 않는 경우가 있다.
   - 이는 분석을 한 번 더 하는 쪽의 어긋남이다.
   - 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다.

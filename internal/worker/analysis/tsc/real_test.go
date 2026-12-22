@@ -13,6 +13,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts/jststest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
@@ -141,8 +142,8 @@ func TestRealTscCleanWritesNothing(t *testing.T) {
 	}
 }
 
-// TC-112: an unresolved package is a coverage gap: the task fails with
-// dependency_unavailable and every diagnostic (the implicit any that
+// TC-112: an unresolved package is a coverage gap: the task ends
+// dependency_download_disabled and every diagnostic (the implicit any that
 // follows from the missing types and the independent type error alike) is
 // withheld as a tool error, never an observation.
 func TestRealTscDependencyGap(t *testing.T) {
@@ -151,7 +152,7 @@ func TestRealTscDependencyGap(t *testing.T) {
 	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
 	jststest.Capture(t, "gap", res)
 	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || len(doc.Observations) != 0 {
+	if res.Status != domain.TaskUnsupported || res.Reason != pack.ReasonDownloadsOff || doc.Outcome.ExitClass != obsdoc.ExitConfigurationError || len(doc.Observations) != 0 {
 		t.Fatalf("gap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
 	}
 	kinds := map[string]int{}
@@ -207,7 +208,7 @@ func TestRealTscUntypedModules(t *testing.T) {
 	res = packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
 	jststest.Capture(t, "untypedgap", res)
 	doc, _ = jststest.ReadEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 {
+	if res.Status != domain.TaskUnsupported || res.Reason != pack.ReasonDownloadsOff || len(doc.Observations) != 0 {
 		t.Fatalf("untypedgap %s/%s %+v %+v", res.Status, res.Reason, doc.Outcome, doc.Observations)
 	}
 }
@@ -468,7 +469,7 @@ func TestRealTscPackageGapNextToGeneratedModule(t *testing.T) {
 	res := packtest.RunTask(t, a, fx.Job, "tsc", &executor.Executor{})
 	jststest.Capture(t, "generated-package", res)
 	doc, _ := jststest.ReadEnvelope(t, fx.Job, res)
-	if res.Status != domain.TaskFailed || res.Reason != ReasonDependency || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
+	if res.Status != domain.TaskUnsupported || res.Reason != pack.ReasonDownloadsOff || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimRepositoryImports) {
 		t.Fatalf("package gap %s/%s %+v %v", res.Status, res.Reason, doc.Observations, doc.Limitations)
 	}
 	deps := 0

@@ -22,6 +22,8 @@ func TestTaskGap(t *testing.T) {
 		{"unsupported", "java_classes_unavailable", true},
 		{"skipped_policy", "no_dependencies", true},
 		{"unsupported", "go_modules_not_cached", true},
+		{"unsupported", "dependency_download_disabled", true},
+		{"failed", "dependency_download_disabled", false},
 		{"failed", "go_modules_not_cached", false},
 		{"failed", "dependency_unavailable", false},
 		{"unsupported", "dependency_unavailable", false},

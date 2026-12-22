@@ -71,8 +71,10 @@ const outsideProgram = "was not found in any of the provided project(s)"
 const tsconfigUnparsed = "Unable to parse the specified 'tsconfig' file"
 
 type assembleInput struct {
-	Typed                   bool
-	ManagedJS               bool
+	Typed     bool
+	ManagedJS bool
+	// DownloadsOff: the job fetches no dependencies.
+	DownloadsOff            bool
 	TaskKey, ManifestDigest string
 	Module                  jsts.Module
 	Patterns                []string
@@ -429,6 +431,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	// configuration did not load, has incomplete types: every type-aware
 	// diagnostic may follow from that (measured, docs/ANALYZERS.md#의존성-공백), so none is an
 	// observation. They stay in stdout and are listed as withheld.
+	missing := in.Typed && gap
 	if in.Typed && len(repoImports) > 0 && !gap && !config && in.Resolver != nil {
 		// As in tsc: the importing files and the files that import those
 		// are not judged; the others keep their results; most files
@@ -562,6 +565,9 @@ func assemble(in assembleInput) obsdoc.Document {
 	if config {
 		fail(domain.TaskFailed, ReasonConfig, obsdoc.ExitConfigurationError)
 	}
+	if missing && in.DownloadsOff && !parseErr {
+		fail(domain.TaskUnsupported, pack.ReasonDownloadsOff, obsdoc.ExitConfigurationError)
+	}
 	if gap {
 		fail(domain.TaskFailed, ReasonDependency, obsdoc.ExitConfigurationError)
 	}
@@ -587,7 +593,7 @@ func assemble(in assembleInput) obsdoc.Document {
 	case class == obsdoc.ExitNotRun:
 		doc.Observations, partial = []obsdoc.Observation{}, false
 		doc.Coverage.ProcessedPaths = []string{}
-	case reason != "" && status != domain.TaskUnsupported:
+	case reason != "" && (status != domain.TaskUnsupported || reason == pack.ReasonDownloadsOff):
 		// A failed run never claims files as processed.
 		doc.Coverage.ProcessedPaths = nil
 	}

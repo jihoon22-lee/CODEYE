@@ -442,7 +442,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		}
 	}
 	files := govet.IncludedFiles(job.Snapshot.Manifest)
-	in := assembleInput{Kind: a.kind, TaskKey: mod.Key, ManifestDigest: job.Snapshot.Digest, ModuleDir: mod.Dir, Patterns: mod.Patterns, Files: files, ScopeFiles: mod.Files, Linker: a.linker != "", ToolPath: len(a.toolDirs) > 0}
+	in := assembleInput{DownloadsOff: !job.AllowDependencyFetch, Kind: a.kind, TaskKey: mod.Key, ManifestDigest: job.Snapshot.Digest, ModuleDir: mod.Dir, Patterns: mod.Patterns, Files: files, ScopeFiles: mod.Files, Linker: a.linker != "", ToolPath: len(a.toolDirs) > 0}
 	write := func(doc obsdoc.Document) analysis.TaskResult {
 		res := analysis.TaskResult{Status: doc.Outcome.TaskStatus, Limitations: doc.Limitations}
 		if doc.Outcome.Reason != nil {

@@ -184,12 +184,23 @@
 - 대안:
   - 사유는 그대로 두고 상태만 `unsupported`로 바꾸는 안은 받기를 켠 실패와 같은 코드를 쓰게 되어 허용 목록이 둘을 가리지 못해 버렸다.
   - 노드의 모듈 캐시 전체 목록을 키에 넣는 안은 위 이유로 버렸다.
-  - 다른 언어는 이 결정에 넣지 않았다. cargo의 오프라인 crate 없음, tsc·type-aware ESLint의 `node_modules` 없음이 그것이다. 판정 코드가 분석기마다 따로라서 Go와 함께 바꾸지 않았다([로드맵](ROADMAP.md)).
+  - 다른 언어는 이 결정에 넣지 않았다. cargo의 오프라인 crate 없음, tsc·type-aware ESLint의 `node_modules` 없음은 A252가 정한다.
 - 한계:
   - 캐시 파일의 내용은 첫 byte를 읽을 수 있는지 말고는 보지 않는다. 같은 이름으로 손상된 파일은 `verifying module` 실패나 이름 없는 오류가 되어 기준이 되지 않는다.
   - 사실은 쓸 수 있는 파일의 존재만 담으므로 크기·내용이 같은 채 바뀐 캐시는 알아차리지 못하고, 최대 나이가 이를 한정한다.
   - 기존 테스트 실행(`with-tests`)의 Go 테스트는 이 판단을 하지 않는다.
 - 자세한 동작: [분석기](ANALYZERS.md#받기를-끈-노드의-없는-모듈), 키의 구성은 [실행](EXECUTION.md#입력이-같은-예약-실행의-생략)
+
+**A252 — 의존성을 받지 않는 job에서 Rust, tsc, type-aware ESLint에 없는 패키지는 `unsupported`(`dependency_download_disabled`)로 끝낸다.** (기록 2026-12-23) REQ-044, REQ-013과 TC-1852에 대해 A112가 Go에 한해 닫은 한계를 나머지 언어에서도 닫는다.
+
+- 근거:
+  - 이 도구들은 받기를 끈 job에서 노드 쪽 의존성을 읽지 않는다. cargo는 빈 scratch `CARGO_HOME`을, tsc와 ESLint는 스냅샷에 없는 `node_modules`를 본다. 결과는 소스와 도구로 정해지고 둘은 이미 생략 키에 있다. Go처럼 캐시 상태를 키에 더할 것이 없다.
+  - 받기를 켠 실패(다시 하면 될 수 있다)와 다른 코드를 쓴다. 허용 목록은 새 코드만 받고 `dependency_unavailable`은 계속 거부한다.
+  - 판정은 도구의 오류가 모두 이 원인일 때만이다. cargo 1.99의 문장은 찾은 곳을 말한다(`location searched: crates.io index`, `` `<이름>` index``, `you are in the offline mode (--offline)`). 경로와 vendor 디렉터리는 받기와 상관없으므로 실패로 남는다.
+  - 저장소 안의 파일을 찾지 못한 import로 끝난 tsc·ESLint는 받기를 켜도 풀리지 않으므로 바꾸지 않는다.
+- 대안: 사유를 `go_modules_not_cached`와 합치는 안은 두 코드의 조건(캐시 사실이 키에 있음)이 달라 버렸다.
+- 한계: cargo가 문장을 바꾸면 전처럼 실패로 끝난다.
+- 자세한 동작: [분석기](ANALYZERS.md#받기를-끈-노드의-없는-모듈)
 
 **A114 — 저장소 설정 파일 `.codeye.yml`은 그 프로젝트의 분석을 좁히기만 하고, 효과는 모두 구조화 데이터로 보고서에 남으며, PR 실행은 base의 설정을 쓴다.** (기록 2026-12-04) REQ-051과 TC-760~781에 대해 저장소 루트의 `.codeye.yml` 하나가 `exclude`·`include`·`disable_rules`로 분석을 좁히게 한다. [아키텍처](ARCHITECTURE.md#기본-제외-정책)가 설계 계약으로 남긴 "생성 헤더·vendored code 같은 예외를 사용자가 추가하는 기능"의 답이다.
 
