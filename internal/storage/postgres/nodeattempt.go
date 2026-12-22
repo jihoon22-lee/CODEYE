@@ -338,6 +338,27 @@ func (s *Store) ArtifactByID(ctx context.Context, id string) (ArtifactRecord, er
 	return a, classify(err)
 }
 
+// StageFile is a file an analysis stage of runID saved, for an actor who may
+// read the run. Only what is stored with the role "other" qualifies: the
+// caller checks the media type. removed says that the retention sweep took
+// the content; the row alone is left.
+func (s *Store) StageFile(ctx context.Context, actor, runID, id string) (a ArtifactRecord, removed bool, err error) {
+	if !validIDs(actor, runID, id) {
+		return a, false, domain.ErrInvalid
+	}
+	a, err = transaction(ctx, s, func(tx pgx.Tx) (ArtifactRecord, error) {
+		var a ArtifactRecord
+		if _, err := authorizeRunRead(ctx, tx, actor, runID); err != nil {
+			return a, err
+		}
+		err := tx.QueryRow(ctx, `SELECT id::text,run_id::text,attempt_id::text,role,media_type,sha256,storage_key,size_bytes,content_removed_at IS NOT NULL
+			FROM artifacts WHERE id=$1 AND run_id=$2 AND role='other' AND finalized AND attempt_id IS NOT NULL`, id, runID).
+			Scan(&a.ID, &a.RunID, &a.AttemptID, &a.Role, &a.MediaType, &a.SHA256, &a.StorageKey, &a.SizeBytes, &removed)
+		return a, err
+	})
+	return a, removed, err
+}
+
 // SweepExpiredAttempts moves every leased attempt whose lease expired (by the
 // database clock) to recovery_required with uncertain cleanup. The reservation
 // is kept until the owning node confirms cleanup. It returns how many moved.

@@ -12,6 +12,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github/githubtest"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // The isolation table (TC-140): every route of the router, every actor. The
@@ -52,7 +53,9 @@ type isoWorld struct {
 	actors   map[string]user
 	rank     map[string]int // project role rank; 0 = not a member
 	findings []map[string]any
-	seq      int
+	// savedFile is a file an analysis stage of the run saved.
+	savedFile string
+	seq       int
 	// accepting is set while building a request the actor may make (a
 	// refused request does not use up an unreviewed finding).
 	accepting bool
@@ -262,6 +265,7 @@ func isoCases() map[string]isoCase {
 		"setup.get":                 {need: signedIn, ok: 200},
 		"runs.report":               {need: viewerRole, ok: 200, ids: isoRun, query: "?format=json&include_code=true"},
 		"runs.reports":              {need: viewerRole, ok: 200, ids: isoRun},
+		"runs.analysis_file":        {need: viewerRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.run.runID, w.savedFile} }},
 		"runs.comparison":           {need: viewerRole, ok: 200, ids: isoRun},
 		"projects.trend":            {need: viewerRole, ok: 200, ids: isoProject},
 		"runs.pull_request_comment": {need: viewerRole, ok: 200, ids: func(w *isoWorld) []string { return []string{w.pullRequestRun()} }},
@@ -405,9 +409,12 @@ func newIsoWorld(t *testing.T) *isoWorld {
 	gh.AddPullRequest("acme/widget", githubtest.PullRequest{Number: 7, Title: "Fix", State: "open", BaseRef: "main", BaseSHA: strings.Repeat("1", 40), HeadRef: "fix", HeadSHA: strings.Repeat("2", 40), HeadRepo: "acme/widget"})
 	e.inst = &Instance{StateDir: filepath.Join(t.TempDir(), "state"), GitHubAPI: gh.URL, OpenCode: &testOpenCodeConnection{}, RuntimePaths: &testRuntimePaths{}}
 	fastStreams(e, StreamConfig{})
-	a := e.driveAttempt("succeeded")
+	var savedFile string
+	a := e.drive(nil, driveOpts{taskStatus: "succeeded", files: func(put func(role, media string, body []byte) string) {
+		savedFile = put("other", stagedoc.MediaOutput, []byte("ok"))
+	}})
 	e.publishRun(a)
-	w := &isoWorld{e: e, f: a.f, run: a, actors: map[string]user{}, rank: map[string]int{}, gh: gh}
+	w := &isoWorld{e: e, f: a.f, run: a, savedFile: savedFile, actors: map[string]user{}, rank: map[string]int{}, gh: gh}
 	w.actors["owner"], w.rank["owner"] = a.f.user, 4
 	w.actors["admin"] = e.login(e.newAdminAccount("iso-admin"))
 	for name, role := range map[string]domain.Role{"viewer": domain.RoleViewer, "runner": domain.RoleRunner, "manager": domain.RoleManager} {
