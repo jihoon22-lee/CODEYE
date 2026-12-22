@@ -47,21 +47,45 @@ const (
 // MaxTimeout (30 minutes) is the bound of a single-answer call.
 const MaxSessionMessageTimeout = 2 * time.Hour
 
-// The session roles: a direct review session and a recheck of a candidate.
+// The session roles: a direct review session, a recheck of a candidate and a
+// conversation of an analysis stage (docs/EXECUTION.md#분석-단계-실행).
 const (
 	SessionRoleReview  = "session"
 	SessionRoleRecheck = "recheck"
+	SessionRoleStage   = "stage"
 )
 
-// SessionRole reports a role whose calls are session messages: a direct
-// review session and a recheck of a candidate.
+// SessionRole reports a role whose calls are session messages.
 func SessionRole(role string) bool {
 	switch role {
-	case SessionRoleReview, SessionRoleRecheck:
+	case SessionRoleReview, SessionRoleRecheck, SessionRoleStage:
 		return true
 	}
 	return false
 }
+
+// ToolServer is a tool endpoint the caller of a session message opened and
+// closes itself (stagetools.Server).
+type ToolServer interface {
+	Endpoint() *executor.ToolEndpoint
+	// Listed reports whether the tool list was asked for.
+	Listed() bool
+}
+
+// MaxServerBytes bounds Message.ServerBytes. JSON escapes and the frame of
+// each event make the stream longer than what was served.
+const MaxServerBytes = 32 << 20
+
+// serverStdout is the event stream's share for n bytes a server answers.
+func serverStdout(n int64) int64 { return 6*n + 32<<20 }
+
+// DefaultFinishGrace is how long a message's process may go on after the
+// model said its work is finished.
+const DefaultFinishGrace = time.Minute
+
+// errFinished is the cause a message's process is ended with when the model
+// said it is finished and still did not stop.
+var errFinished = errors.New("the model finished its work")
 
 // sessionTurn is what call needs of one session message.
 type sessionTurn struct {
@@ -73,6 +97,10 @@ type sessionTurn struct {
 	timeout     time.Duration
 	budget      *explore.Budget
 	tools       *explore.Session
+	server      ToolServer
+	serverBytes int64
+	finished    <-chan struct{}
+	finishGrace time.Duration
 }
 
 // Message is one message of a session.
@@ -93,6 +121,18 @@ type Message struct {
 	// earlier messages, and Budget is not used. nil serves the per-call
 	// profile.
 	Tools *explore.Session
+	// Server, when set, is the caller's own tool endpoint and takes the
+	// place of Explore and Tools: the caller decides what its tools do and
+	// keeps their log. ServerBytes bounds what the server answers over the
+	// message (text, and pictures as they are encoded): every answer comes
+	// back in the event stream, whose limit follows from it.
+	Server      ToolServer
+	ServerBytes int64
+	// Finished, when set, is closed once the model said through a tool that
+	// its work is finished: a process that has not ended FinishGrace later
+	// (0: DefaultFinishGrace) is ended, and the message counts as answered.
+	Finished    <-chan struct{}
+	FinishGrace time.Duration
 	// Timeout is the message's time limit (0: the role's call limit), at
 	// most MaxSessionMessageTimeout.
 	Timeout time.Duration
@@ -163,12 +203,14 @@ func (s *Session) Send(ctx context.Context, m Message) Reply {
 		return Reply{Reason: ReasonSessionClosed, Cleanup: executor.CleanupNotStarted}
 	case s.broken != "":
 		return Reply{Reason: s.broken, Cleanup: executor.CleanupNotStarted}
-	case m.Timeout < 0 || m.Timeout > MaxSessionMessageTimeout, m.Tools != nil && m.Explore == nil:
+	case m.Timeout < 0 || m.Timeout > MaxSessionMessageTimeout, m.Tools != nil && m.Explore == nil,
+		m.Server != nil && (m.Explore != nil || m.ServerBytes <= 0 || m.ServerBytes > MaxServerBytes), m.Finished != nil && m.Server == nil:
 		return Reply{Reason: "invalid_review_input", Cleanup: executor.CleanupNotStarted}
 	}
 	q := Request{Scratch: s.scratch, SnapshotDigest: s.snapshot, Role: s.role, ProtectedRoots: s.protected, Explore: m.Explore, Input: json.RawMessage(`{}`)}
 	reply := s.cfg.call(ctx, s.runner, q, &sessionTurn{dir: s.dir, data: s.data, id: s.id, version: s.version,
-		text: m.Text, timeout: m.Timeout, budget: m.Budget, tools: m.Tools})
+		text: m.Text, timeout: m.Timeout, budget: m.Budget, tools: m.Tools,
+		server: m.Server, serverBytes: m.ServerBytes, finished: m.Finished, finishGrace: m.FinishGrace})
 	if s.version == "" && reply.Version != "" && reply.Reason != ReasonSessionUnsupported {
 		s.version = reply.Version
 	}
@@ -352,4 +394,25 @@ func collectText(raw []byte, tools bool) (text string, usage *Usage, turns int, 
 		return "", usage, turns, session, ReasonAnswerEmpty, capped
 	}
 	return text, usage, turns, session, "", capped
+}
+
+// endAfterFinish ends the message's process when it goes on longer than the
+// grace after the model said it is finished.
+func (st *sessionTurn) endAfterFinish(ended <-chan struct{}, stop func(error)) {
+	select {
+	case <-ended:
+		return
+	case <-st.finished:
+	}
+	grace := st.finishGrace
+	if grace <= 0 {
+		grace = DefaultFinishGrace
+	}
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-ended:
+	case <-timer.C:
+		stop(errFinished)
+	}
 }

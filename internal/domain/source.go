@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -262,6 +263,20 @@ func ValidateBranchName(b string) error {
 	return nil
 }
 
+// The analysis profiles a run may name. A pull request run takes every
+// profile but ProfileStages.
+const (
+	ProfileDeepReview = "deep-review"
+	ProfileWithTests  = "with-tests"
+	ProfileFocused    = "focused"
+	// ProfileStages goes through the thirteen stages of the analysis guide
+	// (docs/EXECUTION.md#분석-단계-실행).
+	ProfileStages = "stages"
+)
+
+// Profiles lists the analysis profiles.
+var Profiles = []string{ProfileDeepReview, ProfileWithTests, ProfileFocused, ProfileStages}
+
 // RunRequest is the client body of a run creation request. The server, not the
 // client, resolves commands and credentials from the stored project revision.
 type RunRequest struct {
@@ -294,10 +309,11 @@ func ParseRunRequest(raw []byte) (RunRequest, error) {
 
 // Validate checks a decoded run request.
 func (r RunRequest) Validate() error {
-	switch r.Profile {
-	case "deep-review", "with-tests", "focused":
-	default:
-		return invalidf("profile must be deep-review, with-tests or focused")
+	if !slices.Contains(Profiles, r.Profile) {
+		return invalidf("profile must be deep-review, with-tests, focused or stages")
+	}
+	if r.Profile == ProfileStages && r.PullRequest != nil {
+		return invalidf("profile stages does not analyze a pull request")
 	}
 	if r.SourcePolicy != "latest_at_acquire" {
 		return invalidf("source_policy must be latest_at_acquire")

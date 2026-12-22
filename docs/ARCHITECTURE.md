@@ -104,12 +104,12 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 | prepare | 실행 사본·런타임·도구 manifest, 모듈별 의존성 기록 | 의존성 준비 실패는 그 task만 끝내고 분석 계속 | Go·Rust·JS/TS·Python·Java(Maven) 의존성 받기 구현, C/C++는 CMake configure로 compile DB만 만든다(저장소 코드 실행 허가 필요). C/C++ 의존성 받기와 빌드는 설계 계약(미구현) |
 | analyze | 도구 observation, 맥락 중심 가설 | task별 제한시간과 부분 실패 | 구현 |
 | verify | 지지·기각·보류와 반대 근거 | 예산 종료 시 미검토 유지 | 구현 |
-| test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | `with-tests`에서 구현, Linux 전용 loopback 필요 |
+| test | 기존 테스트 실행 기록, 케이스별 결과와 확인된 소스 위치 | 미실행·실패·시간 초과 사유를 기록 | `with-tests`와 `stages`에서 구현, Linux 전용 loopback 필요 |
 | finalize | 결과 manifest, 산출물 확정, 프로세스 정리 확인 | 정리 미확인은 `recovery_required` | 구현 |
 | synthesize | 발견 집계와 범위·한계 | 검증한 근거를 사용 | 구현 |
 | report | 구조화 보고서와 JSON·Markdown·HTML·SARIF 내보내기, 발견의 수정 요청문·이슈 본문 | 산출물을 확인하지 못하면 상태와 사유를 기록 | 구현 |
 
-`deep-review`는 계획을 확정한 뒤 작업을 탐색, 선택한 의존성 준비, 분석기 팩, AI 코드 검토 순으로 실행한다. 탐색은 `env.discover`·`docs.discover`, 의존성 준비는 `deps.*`다. `with-tests`는 기존 테스트 작업 `test.*`를 추가한다. AI 코드 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+`deep-review`는 계획을 확정한 뒤 작업을 탐색, 선택한 의존성 준비, 분석기 팩, AI 코드 검토 순으로 실행한다. 탐색은 `env.discover`·`docs.discover`, 의존성 준비는 `deps.*`다. `with-tests`는 기존 테스트 작업 `test.*`를 추가한다. AI 코드 검토를 켜면 첫 후보 검증 직전에 테스트를 수행한다. 워커가 접수한 케이스 중 검토 입력의 테스트 줄과 연결된 상태를 후보 검증에서 참조할 수 있다. `stages`는 같은 도구 작업을 [열세 단계](EXECUTION.md#분석-단계-실행)의 순서로 놓고 단계마다 `stage.*` 작업을 더한다. 테스트에서 사용할 의존성은 분석기가 없어도 준비할 수 있다. [의존성 준비](#의존성-준비) · [분석기](ANALYZERS.md) · [검토](REVIEW.md) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 ### task 계획 계약
 
@@ -529,9 +529,10 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 표시 단계와 task 단계
 
-- 화면은 `source`, `environment`, `documents`, (`build`, `test`), `static_analysis`, `code_review`, `report` 순서로 표시한다. `build`·`test`는 해당 task가 계획될 때만 표시한다. 실제 테스트 실행 순서와 후보 검증의 관계는 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)을 따른다.
+- `stages` 프로필의 실행은 `source` 뒤에 [열세 단계](REQUIREMENTS.md#분석-단계)를 그 순서로 모두 표시한다. 보고서 게시 상태는 마지막 단계 `summary`가 이어받는다. `summary`의 task가 모두 끝나고 보고서가 게시되면 그 단계가 끝난다.
+- 다른 프로필의 화면은 `source`, `environment`, `documents`, (`build`, `test`), `static_analysis`, `code_review`, `report` 순서로 표시한다. `build`·`test`는 해당 task가 계획될 때만 표시한다. 실제 테스트 실행 순서와 후보 검증의 관계는 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)을 따른다.
 - `source`와 `report`는 서버 기록에서 계산한다. 나머지는 task의 단계 키(`tasks.stage`)에서 계산한다.
-- task 단계 enum: `environment`, `documents`, `static_analysis`, `code_review`, `build`, `test`.
+- task 단계 enum: `environment`, `documents`, `build`, `static_analysis`, `structure`, `checklist`, `test`, `code_review`, `conformance`, `app`, `load`, `recheck`, `summary`.
 - 워커는 계획 때 `TaskSpec.Stage`를 채우고 `task_created`의 선택 필드 `stage`로 보낸다. 서버는 enum을 검증해 저장한다.
 - 단계가 없는 task가 하나라도 있으면(단계를 기록하지 않던 이전 워커의 실행) 그 run은 `detail: "not_recorded"`이고 단계 목록은 비어 있다. migration에서 backfill하지 않고 key 접두어로 추정하지 않는다. 단계가 모두 있으면 `detail: "recorded"`다.
 - 시작·종료 시각은 서버가 task 전이를 수용한 DB 시각(`tasks.started_at`, `tasks.finished_at`)이다. 워커 시계를 쓰지 않는다.
@@ -547,6 +548,8 @@ task key와 단계의 대응:
 | `review.investigate`, `review.interpret`, `review.leads`([단서 후속 조사](REVIEW.md#단서-후속-조사)), `review.verify` | `code_review` |
 | `review.scope`, `review.investigate.sNNN`, `review.leads.sNNN`, `review.verify.sNNN`(모듈 단위 slice, [검토](REVIEW.md#모듈-단위-검토-분할)), `review.contract` | `code_review` |
 | `test.*` | `test` |
+| 복잡도·중복·의존 그래프를 재는 분석기 task(`stages` 프로필) | `structure` |
+| `stage.<단계>`(`stages` 프로필, [분석 단계 실행](EXECUTION.md#분석-단계-실행)) | 그 단계 |
 
 ### task 단계의 상태
 

@@ -1,0 +1,516 @@
+package guide
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Gap is one kind of thing a stage's records leave open.
+type Gap struct {
+	What  string
+	Names []string
+}
+
+const shownNames = 8
+
+func (g Gap) String() string {
+	names := g.Names
+	more := ""
+	if len(names) > shownNames {
+		more = fmt.Sprintf(" 밖 %d개", len(names)-shownNames)
+		names = names[:shownNames]
+	}
+	return g.What + ": " + strings.Join(names, ", ") + more
+}
+
+func gapText(gaps []Gap) string {
+	parts := make([]string, len(gaps))
+	for i, g := range gaps {
+		parts[i] = g.String()
+	}
+	return strings.Join(parts, ". ")
+}
+
+// Applies reports what the environment stage said of a stage, and whether it
+// said anything.
+func (r *Result) Applies(stage string) (applies, known bool) {
+	for _, e := range r.List("environment.applicability") {
+		if e.Str("stage") == stage {
+			applies, known = e["applies"].(bool)
+			return applies, known
+		}
+	}
+	return false, false
+}
+
+// applicable are the stages the environment stage decides on.
+func (p *Pack) applicable() []string {
+	list := p.form.lists["environment"]["applicability"]
+	if list == nil {
+		return nil
+	}
+	return enumOf(list.Properties.parts["stage"])
+}
+
+func enumOf(n *node) []string {
+	if n == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range n.Enum {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// DocumentsOnly reports a project whose every component is text.
+func (r *Result) DocumentsOnly() bool {
+	parts := r.List("environment.components")
+	return len(parts) > 0 && !slices.ContainsFunc(parts, func(e Entry) bool { return e.Str("kind") != "documents" })
+}
+
+// Missing lists what the records in lists leave open for stage to be done.
+// share narrows it to one conversation; findings are the tool results the
+// stage was handed.
+func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, share Share, findings []string) []Gap {
+	var out []Gap
+	gap := func(what string, names []string) {
+		if len(names) > 0 {
+			out = append(out, Gap{what, names})
+		}
+	}
+	has := func(name string) bool { _, ok := stage.Records[name]; return ok }
+	empty := func(names ...string) {
+		var left []string
+		for _, n := range names {
+			if has(n) && len(lists[n]) == 0 {
+				left = append(left, n)
+			}
+		}
+		gap("비어 있는 목록", left)
+	}
+	items := before.List("checklist.items")
+	promises := before.List("documents.promises")
+	if share != nil {
+		if l, ok := share["checklist.items"]; ok {
+			items = l
+		}
+		if l, ok := share["documents.promises"]; ok {
+			promises = l
+		}
+	}
+	switch stage.ID {
+	case "environment":
+		if has("applicability") {
+			said := &Result{Stages: map[string]*StageResult{"environment": {Lists: lists}}}
+			var left []string
+			for _, s := range p.applicable() {
+				if _, known := said.Applies(s); !known {
+					left = append(left, s)
+				}
+			}
+			gap("applicability에 없는 단계", left)
+		}
+		empty("components")
+	case "documents":
+		empty("files")
+	case "build":
+		empty("recipes")
+		ready := fieldSet(lists["recipes"], "component_id")
+		var left []string
+		for _, c := range before.List("environment.components") {
+			if slices.Contains(mustApply[c.Str("kind")], stage.ID) && !ready[c.Str("id")] {
+				left = append(left, c.Str("id"))
+			}
+		}
+		if len(lists["recipes"]) > 0 {
+			gap("실행 방법이 없는 구성 요소", left)
+		}
+		gap("막힌 곳", fields(lists["blockers"], "id"))
+	case "static_analysis":
+		if has("tools") && !slices.ContainsFunc(lists["tools"], func(e Entry) bool { return e.Str("result") == "ran" }) {
+			gap("돌아간 도구", []string{"없음"})
+		}
+		judged := map[string]bool{}
+		for _, e := range lists["judgements"] {
+			for _, f := range e.Strs("finding_ids") {
+				judged[f] = true
+			}
+		}
+		var left []string
+		for _, f := range findings {
+			if !judged[f] {
+				left = append(left, f)
+			}
+		}
+		gap("판단하지 않은 도구 결과", left)
+	case "structure":
+		empty("modules")
+	case "checklist":
+		empty("items")
+	case "test":
+		gap("결과가 없는 점검 항목", without(items, fieldSet(lists[listChecks], "checklist_id")))
+	case "code_review":
+		seen := map[string]bool{}
+		for _, e := range lists[listChecks] {
+			if e.Str("result") != resultNotTried {
+				seen[e.Str("checklist_id")+" "+e.Str("focus")] = true
+			}
+		}
+		var left []string
+		for _, i := range items {
+			for _, focus := range enumOf(p.form.lists[stage.ID][listChecks].Properties.parts["focus"]) {
+				if !seen[i.Str("id")+" "+focus] {
+					left = append(left, i.Str("id")+"("+focus+")")
+				}
+			}
+		}
+		gap("보지 않은 것", left)
+	case "conformance":
+		seen := map[string]bool{}
+		for _, e := range lists[listChecks] {
+			if e.Str("result") != resultNotTried {
+				seen[e.Str("promise_id")] = true
+			}
+		}
+		gap("대조하지 않은 약속", without(promises, seen))
+	case "app":
+		usable := slices.DeleteFunc(slices.Clone(items), func(e Entry) bool { return e.Str("kind") == "risky_code" })
+		gap("써 보지 않은 점검 항목", without(usable, fieldSet(lists[listChecks], "checklist_id")))
+		gap("해 보지 못한 것", notTried(lists[listChecks]))
+	case "load":
+		empty("measurements", "restart_checks")
+		steps := map[string]int{}
+		var targets, left []string
+		for _, e := range lists["measurements"] {
+			t := e.Str("target")
+			if steps[t] == 0 {
+				targets = append(targets, t)
+			}
+			steps[t]++
+		}
+		for _, t := range targets {
+			if steps[t] < 2 {
+				left = append(left, t)
+			}
+		}
+		gap("한 단만 잰 대상", left)
+		gap("해 보지 못한 것", notTried(lists["restart_checks"]))
+	case "recheck":
+		problems := p.toRecheck(before)
+		if share != nil {
+			problems = nil
+			for _, l := range sortedKeys(share) {
+				problems = append(problems, share[l]...)
+			}
+		}
+		gap("다시 따지지 않은 문제", without(problems, fieldSet(lists["verdicts"], "problem_id")))
+	case "summary":
+		if texts := p.form.lists[stage.ID]["texts"]; texts != nil {
+			said := fieldSet(lists["texts"], "item")
+			var left []string
+			for _, i := range enumOf(texts.Properties.parts["item"]) {
+				if !said[i] {
+					left = append(left, i)
+				}
+			}
+			gap("글이 없는 항목", left)
+		}
+	}
+	return out
+}
+
+func fields(l []Entry, name string) []string {
+	out := make([]string, 0, len(l))
+	for _, e := range l {
+		out = append(out, e.Str(name))
+	}
+	return out
+}
+
+func fieldSet(l []Entry, name string) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range l {
+		out[e.Str(name)] = true
+	}
+	return out
+}
+
+// without are the ids of l that are not in seen.
+func without(l []Entry, seen map[string]bool) []string {
+	var out []string
+	for _, e := range l {
+		if !seen[e.Str("id")] {
+			out = append(out, e.Str("id"))
+		}
+	}
+	return out
+}
+
+func notTried(l []Entry) []string {
+	var out []string
+	for _, e := range l {
+		if e.Str("result") == resultNotTried {
+			out = append(out, e.Str("id"))
+		}
+	}
+	return out
+}
+
+// Problems are the problems of every stage in r, in stage order.
+func (p *Pack) Problems(r *Result) []Entry {
+	var out []Entry
+	for _, s := range p.Stages {
+		out = append(out, r.List(s.ID+"."+listProblems)...)
+	}
+	return out
+}
+
+var severities = []string{"critical", "high", "medium", "low"}
+
+// toRecheck are the problems to argue again, the most severe first and
+// otherwise in the order they were found.
+func (p *Pack) toRecheck(r *Result) []Entry {
+	out := slices.DeleteFunc(p.Problems(r), func(e Entry) bool { return !Rechecked(e.Str("result_item")) })
+	slices.SortStableFunc(out, func(a, b Entry) int {
+		return slices.Index(severities, a.Str("severity")) - slices.Index(severities, b.Str("severity"))
+	})
+	return out
+}
+
+// Shares splits a stage into conversations: each share is one conversation's
+// part of the lists the stage hands out, over what a limit left out. once is
+// true for a stage of one conversation, whose shares are empty.
+func (p *Pack) Shares(stage *Stage, before *Result, batch, problems int) (shares []Share, over []Entry, once bool) {
+	switch stage.Per {
+	case PerOnce:
+		return nil, nil, true
+	case PerProblem:
+		all := p.toRecheck(before)
+		if len(all) > problems {
+			all, over = all[:problems], all[problems:]
+		}
+		for _, e := range all {
+			shares = append(shares, Share{stage.Each[0]: {e}})
+		}
+		return shares, over, false
+	}
+	// A batch goes through the lists one after another: an entry of one list
+	// says nothing about the entry at the same place of another.
+	for _, list := range stage.Each {
+		for part := range slices.Chunk(before.List(list), max(batch, 1)) {
+			shares = append(shares, Share{list: part})
+		}
+	}
+	return shares, nil, false
+}
+
+// Proposal is how a conversation said the stage ended.
+type Proposal struct {
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Unblock string `json:"unblock,omitempty"`
+}
+
+// Turn is one conversation as the status is decided from it.
+type Turn struct {
+	Share Share
+	// Finish is nil when it ended without one; Cut then says why it ended.
+	Finish *Proposal
+	Cut    string
+	// Unblock is what would let it end, for a conversation that was cut.
+	Unblock string
+	Records int
+}
+
+// Records is what is known of a stage when its last conversation ended.
+type Records struct {
+	Lists map[string][]Entry
+	Turns []Turn
+	// Commands is how many commands of the stage ended by themselves.
+	Commands int
+	Findings []string
+	// Filled is how many entries the platform wrote for what no
+	// conversation reached, and Fill why.
+	Filled int
+	Fill   string
+}
+
+// The reasons the platform gives a stage's status for.
+const (
+	// WhyModel: the status and the reason are the model's.
+	WhyModel      = "stage_reported"
+	WhyNoRecords  = "stage_without_records"
+	WhyNoCommand  = "stage_without_command"
+	WhyIncomplete = "stage_incomplete"
+	WhyCut        = "stage_cut_short"
+	WhyApplies    = "stage_applies"
+)
+
+// Settled is a stage's status as the platform decided it.
+type Settled struct {
+	Proposal
+	Why string
+	// Changes says where and why the status is not what the model proposed.
+	Changes []string
+}
+
+const (
+	unblockAgain = "다시 분석한다. 되풀이되면 도구를 잘 쓰는 모델로 바꾼다"
+	unblockTime  = "볼 범위를 좁혀 다시 분석한다"
+)
+
+// Settle decides the status of a stage from what it recorded. What the
+// conversations said is a proposal: it can only make the status lower than
+// the records allow, never higher.
+func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
+	n := 0
+	for _, l := range r.Lists {
+		n += len(l)
+	}
+	gaps := p.Missing(stage, before, r.Lists, nil, r.Findings)
+	applies, known := before.Applies(stage.ID)
+	required := stage.Commands == CommandsRequired
+
+	// Put the conversations together: the lowest of what they said.
+	said := Proposal{Status: StatusDone}
+	var reasons, unblocks []string
+	var cut []Turn
+	proposed := map[string]int{}
+	for _, t := range r.Turns {
+		if t.Finish == nil {
+			// Without a last word its records speak: a share that is covered
+			// is finished.
+			if t.Share == nil || len(p.Missing(stage, before, r.Lists, t.Share, nil)) > 0 {
+				cut = append(cut, t)
+			}
+			continue
+		}
+		proposed[t.Finish.Status]++
+		if t.Finish.Status != StatusDone {
+			reasons = append(reasons, t.Finish.Reason)
+			unblocks = append(unblocks, t.Finish.Unblock)
+		}
+	}
+	finished := len(r.Turns) - len(cut)
+	switch {
+	case len(r.Turns) == 0 || proposed[StatusNotApplicable] > 0 && proposed[StatusNotApplicable] == len(r.Turns):
+		said.Status = StatusNotApplicable
+	case len(cut) > 0:
+		said.Status = StatusPartial
+	case proposed[StatusNotDone] > 0 && proposed[StatusNotDone] == len(r.Turns):
+		said.Status = StatusNotDone
+	case proposed[StatusPartial]+proposed[StatusNotDone]+proposed[StatusNotApplicable] > 0:
+		said.Status = StatusPartial
+	}
+	said.Reason, said.Unblock = joinDistinct(reasons), joinDistinct(unblocks)
+	out := Settled{Proposal: said, Why: WhyModel}
+	change := func(format string, args ...any) { out.Changes = append(out.Changes, fmt.Sprintf(format, args...)) }
+	lower := func(status, why, reason, unblock string) {
+		out.Status, out.Why = status, why
+		out.Reason = joinDistinct([]string{reason, out.Reason})
+		if out.Unblock == "" {
+			out.Unblock = unblock
+		}
+	}
+
+	if len(cut) > 0 {
+		reason := cut[0].Cut
+		if len(r.Turns) > 1 {
+			reason = fmt.Sprintf("대화 %d개 가운데 %d개가 끝맺지 못했다. %s", len(r.Turns), len(cut), reason)
+		}
+		unblock := cut[0].Unblock
+		if unblock == "" {
+			unblock = unblockAgain
+		}
+		status := StatusPartial
+		if n == 0 {
+			status = StatusNotDone
+		}
+		lower(status, WhyCut, reason, unblock)
+	}
+
+	if out.Status == StatusNotApplicable {
+		text := ""
+		switch {
+		case known && applies:
+			text = "환경 파악이 이 단계가 해당한다고 했다"
+		case !known && len(r.Turns) > 0 && !before.DocumentsOnly() && (stage.ID != "documents" || n > 0):
+			text = "이 단계는 이 프로젝트에 해당한다"
+		}
+		if text != "" {
+			change("해당 없음으로 끝냈지만 %s", text)
+			lower(StatusNotDone, WhyApplies, text, unblockAgain)
+			if n > 0 {
+				out.Status = StatusPartial
+			}
+		}
+	}
+
+	if out.Status == StatusDone || out.Status == StatusPartial {
+		switch {
+		case n == 0:
+			if len(cut) == 0 {
+				change("%s 끝냈지만 남긴 기록이 없다", statusWord(out.Status))
+			}
+			lower(StatusNotDone, WhyNoRecords, "남긴 기록이 없다", unblockAgain)
+		case required && r.Commands == 0:
+			change("%s 끝냈지만 끝까지 돌아간 명령이 하나도 없다", statusWord(out.Status))
+			lower(StatusNotDone, WhyNoCommand, "끝까지 돌아간 명령이 하나도 없다", unblockAgain)
+		case out.Status == StatusDone && r.Filled > 0:
+			lower(StatusPartial, WhyIncomplete, r.Fill, unblockTime)
+		case out.Status == StatusDone && len(gaps) > 0:
+			change("했음으로 끝냈지만 남은 것이 있다. %s", gapText(gaps))
+			lower(StatusPartial, WhyIncomplete, gapText(gaps), "")
+		}
+	}
+	if finished == 0 && len(r.Turns) == 0 && out.Reason == "" {
+		out.Reason = "맡길 것이 없다"
+	}
+	return out.whole()
+}
+
+// whole fills what the form asks of a status.
+func (s Settled) whole() Settled {
+	switch s.Status {
+	case StatusDone:
+		s.Reason, s.Unblock = "", ""
+	case StatusPartial:
+		if s.Reason == "" {
+			s.Reason = "일부만 했다"
+		}
+	case StatusNotDone:
+		if s.Reason == "" {
+			s.Reason = "하지 못했다"
+		}
+		if s.Unblock == "" {
+			s.Unblock = unblockAgain
+		}
+	case StatusNotApplicable:
+		s.Unblock = ""
+	}
+	return s
+}
+
+func statusWord(s string) string {
+	return map[string]string{StatusDone: "했음으로", StatusPartial: "일부로"}[s]
+}
+
+const maxReasonRunes = 1200
+
+func joinDistinct(parts []string) string {
+	var out []string
+	for _, s := range parts {
+		if s = strings.TrimSpace(s); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	text := strings.Join(out, " / ")
+	if r := []rune(text); len(r) > maxReasonRunes {
+		text = string(r[:maxReasonRunes-3]) + "..."
+	}
+	return text
+}

@@ -413,6 +413,38 @@ func TestCloneWorkspaceRejectsSymlinkedDestinationParents(t *testing.T) {
 	}
 }
 
+// A copy for one attempt goes into that attempt's own directory, and nowhere
+// outside the directory the caller names.
+func TestCloneBelowStaysInTheNamedDirectory(t *testing.T) {
+	root, data := fixture(t)
+	put(t, root, "a.txt", "x")
+	s := acquire(t, root, ".", data)
+	scratch := t.TempDir()
+	inside := filepath.Join(scratch, "work")
+	if err := CloneBelow(context.Background(), s, scratch, inside); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(inside, "a.txt")); err != nil || string(b) != "x" {
+		t.Fatalf("copy = %q, %v", b, err)
+	}
+	outside := filepath.Join(t.TempDir(), "work")
+	if err := CloneBelow(context.Background(), s, scratch, outside); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("copied outside the named directory: %v", err)
+	}
+	if err := CloneBelow(context.Background(), s, "relative", inside); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("accepted a relative directory: %v", err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(scratch, "out")); err != nil {
+		t.Skip("symlink creation unavailable")
+	}
+	if err := CloneBelow(context.Background(), s, scratch, filepath.Join(scratch, "out", "work")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("copied through a symlink to elsewhere: %v", err)
+	}
+	if _, err := os.Stat(outside); !os.IsNotExist(err) {
+		t.Fatal("the refused copy was written")
+	}
+}
+
 // chunkReader returns small chunks forever and counts reads.
 type chunkReader struct {
 	reads  int

@@ -55,6 +55,7 @@ const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.cre
 			'weight',t.weight,'created_sequence',t.created_sequence,
 			'created_at',(SELECT ce.created_at FROM events ce WHERE ce.run_id=t.run_id AND ce.sequence=t.created_sequence)) ORDER BY t.id)
 		FROM tasks t WHERE t.run_id=x.id),'[]'::json),
+	COALESCE(x.request->>'profile','')='stages',
 	statement_timestamp()
 	FROM runs x
 	LEFT JOIN LATERAL (SELECT max(b.sequence) AS seq FROM events b
@@ -117,7 +118,7 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 			tasks                        []byte
 		)
 		if err := rows.Scan(&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
-			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueFailure, &reject, &tasks, &rs.CheckedAt); err != nil {
+			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueFailure, &reject, &tasks, &in.Staged, &rs.CheckedAt); err != nil {
 			return nil, err
 		}
 		var stored []stageTaskRow

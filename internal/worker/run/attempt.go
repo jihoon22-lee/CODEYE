@@ -243,7 +243,12 @@ func (w *worker) runJob(parent context.Context, a *attempt) {
 	switch r := a.cancelReason(); r {
 	case "":
 	case workerproto.CancelRunRequested:
-		outcome, reason, manifestID = nodeproto.OutcomeCancelled, nodeproto.ReasonCancelled, nil
+		// Only cancelledManifest names a manifest for a cancelled attempt:
+		// any other one describes an attempt that went to its end.
+		if outcome != nodeproto.OutcomeCancelled {
+			manifestID = nil
+		}
+		outcome, reason = nodeproto.OutcomeCancelled, nodeproto.ReasonCancelled
 	default:
 		outcome, reason, manifestID = nodeproto.OutcomeFailed, r, nil
 	}
@@ -360,6 +365,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
 	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, RawConfidence: job.ToolSettings, SessionCapStops: job.SessionCapStops, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
+	ajob.ProjectName = projectName(job.Source)
 	if job.ToolSettings {
 		rec := toolsettings.Make(a.snapshot, job.ToolOptions)
 		a.tools = &rec
@@ -480,7 +486,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 		collectTestEvidence(&ajob, tasks[i])
 	}
 	if a.ctx.Err() != nil {
-		return nodeproto.OutcomeCancelled, nodeproto.ReasonCancelled, nil
+		return nodeproto.OutcomeCancelled, nodeproto.ReasonCancelled, w.cancelledManifest(a, handler, tasks)
 	}
 	w.saveSourceExcerpts(a, tasks)
 	outcome, reason := decideOutcome(tasks)
@@ -513,6 +519,51 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	}
 	cid := a.manifestClientID
 	return outcome, reason, &cid
+}
+
+// projectName is the name the analyzed source has itself: the repository's,
+// or the project folder's. "" when it has none a reader would know.
+func projectName(s workerproto.JobSource) string {
+	if s.Kind == "local" {
+		name := filepath.Base(filepath.Join(s.ApprovedRoot, filepath.FromSlash(s.RelativePath)))
+		if name == "." || name == string(filepath.Separator) {
+			return ""
+		}
+		return name
+	}
+	repo := strings.TrimSuffix(strings.TrimRight(s.RepositoryURL, "/"), ".git")
+	return repo[strings.LastIndexAny(repo, "/:")+1:]
+}
+
+// cancelledManifest uploads the result manifest of an analysis by stages the
+// user cancelled, so the stages that had ended stay in its report. Their
+// artifacts were uploaded as each one ended; the cancelled stage and those
+// after it have none. nil for any other profile, for another reason to stop
+// (the attempt no longer holds its lease or its agent), and when the upload
+// fails: the attempt is then cancelled without results.
+func (w *worker) cancelledManifest(a *attempt, h analysis.Handler, tasks []*taskRun) *string {
+	if a.job.Profile != domain.ProfileStages || a.cancelReason() != workerproto.CancelRunRequested {
+		return nil
+	}
+	cancelled := nodeproto.ReasonCancelled
+	for _, t := range tasks {
+		if !t.started {
+			t.started, t.status = true, domain.TaskCancelled
+			t.manifest = analysis.ManifestTask{TaskID: t.taskID, Key: t.spec.Key, Required: t.spec.Required, Executions: []analysis.ManifestExecution{}, Artifacts: []analysis.ManifestArtifact{}, Limitations: []string{"task_not_started"}}
+		}
+		if t.status == domain.TaskCancelled {
+			t.manifest.Reason, t.manifest.OmittedModules = &cancelled, nil
+		}
+	}
+	cleanup, _ := w.cleanupState(a)
+	path, err := w.writeManifest(a, h, tasks, cleanup)
+	if err != nil {
+		return nil
+	}
+	if _, err := w.uploadManifest(a, path); err != nil {
+		return nil
+	}
+	return &a.manifestClientID
 }
 
 // reviewParallel is how many independent review pairs of attempt a run at

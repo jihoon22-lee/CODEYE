@@ -180,4 +180,9 @@ var DeniedByDefault = []string{
 	"workspace_changed_in_shared_span", "workspace_drift", "workspace_inheritance_not_resolved",
 	"workspace_leftovers_removed", "workspace_link_refused", "workspace_proof_mismatch",
 	"workspace_restore_failed", "workspace_restored_after_task", "workspace_unreachable",
+	// The analysis by stages: whether a conversation could be held, how it
+	// ended and what an earlier stage left.
+	"model_tools_not_verified", "model_tools_opencode_unknown", "model_tools_opencode_unsupported", "stage_app_not_started",
+	"stage_conversation_timeout", "stage_conversation_unfinished", "stage_does_not_apply", "stage_held_without_commands",
+	"stage_not_started_after_recovery", "stage_nothing_handed_over", "stage_time_used", "stage_workspace_unavailable",
 }

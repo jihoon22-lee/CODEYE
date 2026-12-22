@@ -73,7 +73,7 @@ func runPublicJavaClasspath(t *testing.T, java, spotbugs, project, catalog strin
 		ScratchRoot: scratch, JavaClasspathCatalog: catalog, AdvertiseWithoutBaseline: true,
 		AnalyzerTools: map[string]string{"java": java, "spotbugs": spotbugs},
 	}, runner)
-	if err != nil || len(hs) != 2 {
+	if err != nil || len(hs) != 3 {
 		t.Fatalf("configure worker handlers: %v (%d handlers)", err, len(hs))
 	}
 	data := t.TempDir()

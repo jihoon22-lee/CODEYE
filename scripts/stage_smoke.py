@@ -1,0 +1,145 @@
+"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717).
+
+scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
+`stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
+upstream(`fake_model_upstream.py --stages`, `fake_stage_model.py`)이다. 모델 키도 유료 호출도 없고, 결과의
+내용은 분석의 질에 대해 아무것도 말하지 않는다. 지침의 글은 제품에 든 그대로다.
+
+1. 열세 단계의 작업이 정한 순서대로 모두 끝나고, 단계마다 기록 하나가 저장된다. 기록은 저장 양식
+   (`schemas/analysis-result.schema.json`)에 맞고 상태가 그 내용과 맞는다.
+2. 명령의 출력과 저장한 화면이 기록이 적은 해시로 저장되어 있다.
+3. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
+
+격리 공간을 만들 수 없는 컴퓨터에서는 명령이 꼭 필요한 네 단계가 `not_done`과 할 일로 끝나는 것까지 확인하고,
+마지막 줄에 명령을 실행하지 않았다고 적는다. 실제 OpenCode 2.x가 없으면 SKIP 줄을 찍고 건너뛴다(통과로 세지
+않는다).
+"""
+import hashlib
+import json
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fake_stage_model as mock  # noqa: E402
+from exploration_smoke import opencode_binary  # noqa: E402
+from instance_model_smoke import KEY, fake_upstream, opencode_major  # noqa: E402
+from instance_smoke import Session, free_port  # noqa: E402
+
+MEDIA_STAGE = "application/vnd.codeye.analysis-stage+json"
+NEEDS_COMMANDS = ("build", "test", "app", "load")
+# What the mock leaves undone; every other stage ends done.
+PARTIAL = ("build", "conformance", "app")
+
+
+def tree(directory):
+    return {str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(directory.rglob("*")) if p.is_file()}
+
+
+def stage_records(state, report):
+    """The stored record of every stage, by its id, and the stored files by their hash."""
+    records, stored = {}, {}
+    for artifact in report["artifacts"]:
+        body = (state / "artifacts/sha256" / artifact["sha256"][:2] / artifact["sha256"]).read_bytes()
+        assert hashlib.sha256(body).hexdigest() == artifact["sha256"], artifact
+        stored[artifact["sha256"]] = (artifact, body)
+        if artifact["media_type"] == MEDIA_STAGE:
+            record = json.loads(body)
+            assert record["stage"] not in records, record["stage"]
+            records[record["stage"]] = record
+    return records, stored
+
+
+def check_records(root, records, stored):
+    """Whether commands could run here."""
+    from jsonschema import Draft202012Validator
+    assert list(sorted(records, key=lambda s: records[s]["order"])) == [f.__name__ for f in mock.STAGES], sorted(records)
+    schema = json.loads((root / "schemas/analysis-result.schema.json").read_text())
+    whole = {"schema_version": schema["properties"]["schema_version"]["const"], "project": records["environment"]["project"],
+             "stages": {f.__name__: records[f.__name__]["result"] for f in mock.STAGES}}
+    problems = [f"{'/'.join(map(str, e.absolute_path))}: {e.message[:200]}" for e in Draft202012Validator(schema).iter_errors(whole)]
+    assert not problems, problems[:10]
+    ran = not records["build"].get("condition")
+    for name, record in records.items():
+        result = record["result"]
+        if name in NEEDS_COMMANDS and not ran:
+            assert result["status"] == "not_done" and result["reason"] and result["unblock"] and not record["conversations"], (name, result)
+            continue
+        assert not record.get("condition") and record["conversations"], (name, record.get("condition"))
+        if ran:
+            assert result["status"] == ("partial" if name in PARTIAL else "done"), (name, result["status"], result.get("reason"), record["changes"])
+        for talk in record["conversations"]:
+            assert talk["finish"] and not talk.get("ended"), (name, talk)
+        for command in record["commands"]:
+            for kept in (command["output"], command["screen"]):
+                if kept and not kept.get("not_saved"):
+                    assert kept["sha256"] in stored, (name, command["id"])
+    return ran
+
+
+def run(base, root, env, probe_env):
+    """Whether the smoke ran (False: no OpenCode 2.x)."""
+    opencode = opencode_binary()
+    directory = base / "stages"
+    directory.mkdir(mode=0o700)
+    if opencode is None or opencode_major(opencode, directory) != 2:
+        print("SKIP: 단계 분석 smoke(TC-1717): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
+        return False
+    binary = base / "codeye"
+    subprocess.run(["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE stage_smoke"], env=probe_env, capture_output=True, check=True, timeout=10)
+    run_env = dict(env, CODEYE_DATABASE_URL=env["CODEYE_DATABASE_URL"].replace("/postgres?", "/stage_smoke?"))
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENCODE_API_KEY"):
+        run_env.pop(name, None)
+
+    def cli(*args, timeout=200):
+        result = subprocess.run([str(binary), *map(str, args)], cwd=directory, env=run_env, capture_output=True, text=True, timeout=timeout)
+        assert result.returncode == 0, f"{args[0]}: {(result.stdout + result.stderr)[-3000:]}"
+        return result.stdout
+
+    state, source, port = directory / "state", directory / "src", free_port()
+    mock.write_project(source / "notes")
+    before = tree(source)
+    fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal", "--stages")
+    config = directory / "config.json"
+    config.write_text(json.dumps({
+        "schema_version": "0.1", "state_dir": str(state), "listen": f"127.0.0.1:{port}", "database": {"mode": "external"},
+        "source_roots": [{"label": "work", "path": str(source)}],
+        "agent": {"go": shutil.which("go"), "max_workers": 1, "model": {"opencode": opencode}}}))
+    config.chmod(0o600)
+    (state / "secrets").mkdir(parents=True, mode=0o700)
+    secret = state / "secrets/model.json"
+    secret.write_text(json.dumps({"schema_version": "0.1", "provider": "openai", "api_key": KEY, "base_url": f"http://127.0.0.1:{fake_port}/v1"}) + "\n")
+    secret.chmod(0o600)
+    try:
+        cli("migrate")
+        cli("start", "--config", config)
+        session = Session(state, f"http://127.0.0.1:{port}")
+        project = session.request("POST", "projects", {"name": "notes", "local_path": str(source / "notes"),
+                                  "analysis": {"send_source_to_model": True, "fetch_dependencies": False, "run_build_scripts": True}})
+        started = time.monotonic()
+        run_id = session.enqueue(project["id"], profile="stages")
+        view = session.finished(run_id, timeout=900)
+        took = time.monotonic() - started
+        assert view["status"] in ("completed", "partial") and view["report"], view
+        report = session.request("GET", f"runs/{run_id}/report?revision={view['report']['revision']}")
+        records, stored = stage_records(state, report)
+        ran = check_records(root, records, stored)
+        assert tree(source) == before, "프로젝트의 원본 폴더가 바뀌었습니다"
+        for path in state.rglob("*"):
+            if path.is_file() and not path.is_symlink() and path != secret:
+                assert KEY.encode() not in path.read_bytes(), f"키가 상태 파일에 있음: {path.relative_to(state)}"
+        cli("stop", "--config", config)
+        commands = sum(len(r["commands"]) for r in records.values())
+        screens = sum(1 for r in records.values() for c in r["commands"] if c["screen"])
+        print("  단계: " + ", ".join(f"{name} {records[name]['result']['status']}" for name in (f.__name__ for f in mock.STAGES)))
+        print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, {took:.0f}초")
+        print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
+        return True
+    finally:
+        if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():
+            subprocess.run([str(binary), "stop", "--config", str(config)], cwd=directory, env=run_env, capture_output=True, timeout=200)
+        fake.send_signal(signal.SIGTERM)
+        fake.wait(timeout=10)

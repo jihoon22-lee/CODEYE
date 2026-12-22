@@ -1,0 +1,220 @@
+package stages
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+)
+
+const (
+	// defaultPromptBytes bounds a conversation's first message.
+	defaultPromptBytes = 160 << 10
+	minPromptBytes     = 96 << 10
+	maxPromptBytes     = 1 << 20
+	// minFactBytes is what the tool results keep before the earlier stages'
+	// lists are shortened.
+	minFactBytes = 16 << 10
+)
+
+// promptInput is what one conversation is told.
+type promptInput struct {
+	pack   *guide.Pack
+	stage  *guide.Stage
+	before *guide.Result
+	facts  facts
+	share  guide.Share
+	// found are the problems the stage's earlier conversations recorded.
+	found []guide.Entry
+	// tools are the names the model sees, and lacking is what it cannot do
+	// here with the reason.
+	tools   []string
+	lacking string
+	// restored are the project's files earlier commands changed.
+	restored []string
+	minutes  int
+	limit    int
+	mask     func(string) string
+}
+
+// prompt writes a conversation's first message in at most limit bytes: the
+// guide and the form whole, the tool results and the earlier lists as far as
+// they fit, each cut with its count.
+func prompt(in promptInput) (string, error) {
+	head := []string{in.pack.Common, in.stage.Text,
+		"# 이 단계가 남기는 목록의 양식(JSON schema)\n" + string(in.pack.Form(in.stage.ID)),
+		"# 이 대화의 도구\n쓸 수 있는 도구: " + strings.Join(in.tools, ", ") + in.lacking}
+	var tail []string
+	project, err := json.Marshal(in.before.Project)
+	if err != nil {
+		return "", err
+	}
+	tail = append(tail, "# 프로젝트\n"+string(project))
+	if len(in.restored) > 0 {
+		tail = append(tail, "# 작업 사본\n앞 단계의 명령이 바꾼 원래 파일을 되돌려 놓았다. 다시 필요하면 다시 만든다: "+in.mask(strings.Join(in.restored[:min(len(in.restored), 40)], ", ")))
+	}
+	var end []string
+	if len(in.found) > 0 {
+		end = append(end, "# 이 단계의 앞 대화가 찾은 문제\n원인이 같으면 새로 적지 않고 그 id를 problem_ids에 적는다.\n"+entriesText(in.found))
+	}
+	if in.share != nil {
+		var ids, lists []string
+		for _, list := range sharedLists(in.share) {
+			lists = append(lists, "`"+list+"`: "+entriesText(in.share[list]))
+			for _, e := range in.share[list] {
+				ids = append(ids, e.Str("id"))
+			}
+		}
+		end = append(end, "# 이 대화의 몫\n이 대화는 다음만 맡는다: "+strings.Join(ids, ", ")+"\n"+strings.Join(lists, "\n"))
+	}
+	end = append(end, fmt.Sprintf("지금 단계는 \"%s\"이다. 이 단계의 일만 하고, 기록한 다음 codeye_finish로 끝내라. 이 대화의 시간은 %d분이다.", in.stage.Title, in.minutes))
+
+	limit := in.limit
+	if limit <= 0 {
+		limit = defaultPromptBytes
+	}
+	fixed := 0
+	for _, p := range slices.Concat(head, tail, end) {
+		fixed += len(p) + 2
+	}
+	room := max(limit-fixed, minFactBytes*2)
+	found := in.mask(factsText(in.facts, room))
+	given, err := givenText(in, room-min(len(found), max(room/2, minFactBytes)))
+	if err != nil {
+		return "", err
+	}
+	if len(found)+len(given) > room {
+		found = in.mask(factsText(in.facts, max(room-len(given), minFactBytes)))
+	}
+	parts := head
+	if found != "" {
+		parts = append(parts, "# 플랫폼이 도구로 먼저 얻은 결과\n"+found)
+	}
+	parts = append(parts, tail...)
+	parts = append(parts, "# 앞 단계가 남긴 결과\n"+given)
+	return strings.Join(append(parts, end...), "\n\n"), nil
+}
+
+func sharedLists(s guide.Share) []string {
+	var out []string
+	for list := range s {
+		out = append(out, list)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func entriesText(l []guide.Entry) string {
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(l)
+	return strings.TrimSpace(b.String())
+}
+
+// factsText writes the tool results in at most room bytes: the section with
+// the most text gives up its last lines first.
+func factsText(f facts, room int) string {
+	if len(f.Sections) == 0 {
+		return ""
+	}
+	size := make([]int, len(f.Sections))
+	keep := make([]int, len(f.Sections))
+	total := 0
+	for i, s := range f.Sections {
+		keep[i] = len(s.Lines)
+		size[i] = len(s.Title) + 100
+		for _, l := range s.Lines {
+			size[i] += len(l) + 1
+		}
+		total += size[i]
+	}
+	for total > room {
+		big := 0
+		for i := range size {
+			if size[i] > size[big] {
+				big = i
+			}
+		}
+		if keep[big] == 0 {
+			break
+		}
+		drop := max(keep[big]/8, 1)
+		for range drop {
+			keep[big]--
+			n := len(f.Sections[big].Lines[keep[big]]) + 1
+			size[big] -= n
+			total -= n
+		}
+	}
+	var out []string
+	for i, s := range f.Sections {
+		text := "## " + s.Title + "\n" + strings.Join(s.Lines[:keep[i]], "\n")
+		if keep[i] < len(s.Lines) {
+			text += fmt.Sprintf("\n(길이 때문에 %d줄 가운데 앞 %d줄만 싣는다)", len(s.Lines), keep[i])
+		}
+		out = append(out, text)
+	}
+	return strings.Join(out, "\n")
+}
+
+// givenText is what the earlier stages left, in at most room bytes: the
+// longest list loses its last entries first, and that is said.
+func givenText(in promptInput, room int) (string, error) {
+	r := &guide.Result{Project: in.before.Project, Stages: map[string]*guide.StageResult{}}
+	full := map[string]int{}
+	size := map[string]int{}
+	for id, s := range in.before.Stages {
+		c := *s
+		c.Lists = map[string][]guide.Entry{}
+		for name, l := range s.Lists {
+			c.Lists[name] = l
+			if key := id + "." + name; slices.Contains(in.stage.Receives, key) {
+				full[key] = len(l)
+				size[key] = len(entriesText(l))
+			}
+		}
+		r.Stages[id] = &c
+	}
+	for {
+		b, err := in.pack.Given(in.stage, r, nil)
+		if err != nil {
+			return "", err
+		}
+		if len(b) <= room {
+			return string(b) + cutNote(r, full), nil
+		}
+		big := ""
+		for key, n := range size {
+			if n > 2 && (big == "" || n > size[big] || n == size[big] && key < big) {
+				big = key
+			}
+		}
+		if big == "" {
+			return string(b) + cutNote(r, full), nil
+		}
+		stage, list, _ := strings.Cut(big, ".")
+		l := r.Stages[stage].Lists[list]
+		l = l[:len(l)-max(len(l)/8, 1)]
+		r.Stages[stage].Lists[list] = l
+		size[big] = len(entriesText(l))
+	}
+}
+
+func cutNote(r *guide.Result, full map[string]int) string {
+	var out []string
+	for key, n := range full {
+		if left := len(r.List(key)); left < n {
+			out = append(out, fmt.Sprintf("%s은 %d개 가운데 앞 %d개", key, n, left))
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	slices.Sort(out)
+	return "\n(길이 때문에 일부만 싣는다: " + strings.Join(out, ", ") + ")"
+}
+
+const goOnText = "아직 끝나지 않았다. 남은 일을 하고 기록한 다음 codeye_finish로 끝내라. 못 한 일은 이유와 함께 남긴다."

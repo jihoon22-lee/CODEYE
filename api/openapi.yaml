@@ -553,7 +553,7 @@ paths:
               additionalProperties: false
               required: [profile, source_policy, scope]
               properties:
-                profile: {enum: [deep-review, with-tests, focused]}
+                profile: {enum: [deep-review, with-tests, focused, stages]}
                 source_policy: {const: latest_at_acquire}
                 scope: {$ref: '#/components/schemas/Scope'}
                 pull_request: {$ref: '#/components/schemas/PullRequestRef'}
@@ -3037,12 +3037,14 @@ components:
         basis_run_id: {type: string, description: skipped run에만 있다. 같은 입력의 보고서가 그대로 유효한 예약의 이전 run}
     TaskStage:
       description: >-
-        task가 계획 시 기록하는 표시 단계(docs/ARCHITECTURE.md#표시-단계와-task-단계). domain.Stage와 migration 0006 CHECK와 같다.
+        task가 계획 시 기록하는 표시 단계(docs/ARCHITECTURE.md#표시-단계와-task-단계). domain.Stage와 migration 0027 CHECK와 같다.
         source/report는 서버 기록에서 계산하며 task 단계가 아니다.
-      enum: [environment, documents, static_analysis, code_review, build, test]
+      enum: [environment, documents, build, static_analysis, structure, checklist, test, code_review, conformance, app, load, recheck, summary]
     StageKey:
-      description: 화면 단계. source, task 단계(environment, documents, build, test, static_analysis, code_review 순), report 순으로 반환한다.
-      enum: [source, environment, documents, build, test, static_analysis, code_review, report]
+      description: >-
+        화면 단계. profile이 stages인 실행은 source 뒤에 분석 단계 열셋을 아래 순서로 모두 반환하고, 보고서 게시 상태는 마지막 summary에 담는다.
+        다른 실행은 source, task 단계(environment, documents, build, test, static_analysis, code_review 순), report 순으로 반환한다.
+      enum: [source, environment, documents, build, static_analysis, structure, checklist, test, code_review, conformance, app, load, recheck, summary, report]
     StageState:
       description: >-
         plan_pending(계획 미확정), no_tasks(계획 확정·해당 task 없음), waiting(모두 queued/blocked),
@@ -3986,7 +3988,7 @@ components:
       description: 수동 run 요청과 같은 계약. occurrence마다 일반 요청처럼 요청자 권한을 다시 검사하고 소스는 acquire에서 고정한다.
       required: [profile, source_policy, scope]
       properties:
-        profile: {enum: [deep-review, with-tests, focused]}
+        profile: {enum: [deep-review, with-tests, focused, stages]}
         source_policy: {const: latest_at_acquire}
         scope: {$ref: '#/components/schemas/Scope'}
     ScheduleCreate:
@@ -4228,7 +4230,7 @@ components:
       type: object
       required: [profile, scope, source, snapshot, resources]
       properties:
-        profile: {enum: [deep-review, with-tests, focused]}
+        profile: {enum: [deep-review, with-tests, focused, stages]}
         scope: {$ref: '#/components/schemas/Scope'}
         analysis:
           $ref: '#/components/schemas/AnalysisChoices'

@@ -399,19 +399,29 @@ func finalize(ctx context.Context, s *Snapshot) error {
 // CloneWorkspace verifies all retained snapshot hashes before creating another
 // independent execution copy. It never reacquires the original source.
 func CloneWorkspace(ctx context.Context, s Snapshot, destination string) error {
-	if !filepath.IsAbs(destination) || !filepath.IsAbs(s.Root) {
+	if !filepath.IsAbs(s.Root) {
+		return ErrInvalid
+	}
+	return CloneBelow(ctx, s, filepath.Dir(s.Root), destination)
+}
+
+// CloneBelow is CloneWorkspace for a copy below dir, a platform-owned
+// directory such as an attempt's scratch.
+func CloneBelow(ctx context.Context, s Snapshot, dir, destination string) error {
+	if !filepath.IsAbs(destination) || !filepath.IsAbs(dir) {
 		return ErrInvalid
 	}
 	resolved, err := outsideSource(destination, s.SnapshotDir)
 	if err != nil {
 		return err
 	}
-	managed, err := filepath.EvalSymlinks(filepath.Dir(s.Root))
+	managed, err := filepath.EvalSymlinks(dir)
 	if err != nil || !within(managed, resolved) {
 		return ErrInvalid
 	}
 	return cloneWorkspace(ctx, s, resolved)
 }
+
 func cloneWorkspace(ctx context.Context, s Snapshot, destination string) error {
 	if err := os.Mkdir(destination, 0700); err != nil {
 		return ErrUnavailable

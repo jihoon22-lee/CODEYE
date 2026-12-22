@@ -316,6 +316,9 @@ type Reply struct {
 	Text      string
 	SessionID string
 	Usage     *Usage
+	// Steps counts the model steps a session message's output started, for a
+	// message without the platform's own exploration log (Exploration.Turns).
+	Steps int
 	// Model is the model the call used and Effort the reasoning effort it
 	// sent ("" when none was sent). SettingNotApplied: an effort or output
 	// cap was set and the provider kind cannot carry it (LimSettingNotApplied).
@@ -624,12 +627,12 @@ func stoppedAtLimit(ctx context.Context, r executor.Result) bool {
 }
 
 // limitCause reports whether the call's context ended at a limit the call
-// applies: its own deadline, the step limit, the tool budget or the watch
-// of a provider that keeps failing.
+// applies: its own deadline, the step limit, the tool budget, the watch of a
+// provider that keeps failing or the end of a model that had finished.
 func limitCause(ctx context.Context) bool {
 	cause := context.Cause(ctx)
 	return errors.Is(cause, errReviewDeadline) || errors.Is(cause, errStepLimit) || errors.Is(cause, explore.ErrBudgetExceeded) ||
-		errors.Is(cause, errProviderFailing)
+		errors.Is(cause, errProviderFailing) || errors.Is(cause, errFinished)
 }
 
 func outcome(r executor.Result) string {
@@ -669,7 +672,9 @@ func (cfg Config) Review(ctx context.Context, runner executor.Runner, q Request)
 // (session.go: plain text in a session kept across messages).
 func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, st *sessionTurn) (reply Reply) {
 	settingsErr := cfg.ValidSettings()
-	exploring := q.Explore != nil
+	// exploring: the call offers tools, the platform's over a snapshot or
+	// the caller's own server.
+	exploring := q.Explore != nil || st != nil && st.server != nil
 	explores := cfg.Explores(q.Role)
 	budget := cfg.ExploreBudget.Resolved()
 	if st != nil {
@@ -941,6 +946,9 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		spec.OpenCodeTools = tools.Endpoint()
 		p := st.tools.Profile()
 		spec.StdoutLimit += int64(8*p.Bytes + 8<<10*(p.ToolCalls+p.Grace+1+2*explore.MaxFindings))
+	} else if exploring && st != nil && st.server != nil {
+		spec.OpenCodeTools = st.server.Endpoint()
+		spec.StdoutLimit += serverStdout(st.serverBytes)
 	} else if exploring {
 		tools, err = explore.Start(q.Explore, budget, stop)
 		if err != nil {
@@ -961,6 +969,11 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 	if st != nil {
 		steps = newStepWatch(cfg.stepLimitOf(), stop)
 	}
+	if st != nil && st.finished != nil {
+		ended := make(chan struct{})
+		defer close(ended)
+		go st.endAfterFinish(ended, stop)
+	}
 	run = runner.Run(ctx, spec)
 	if steps != nil {
 		steps.close()
@@ -975,7 +988,24 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		// steps it finished.
 		reply.SessionID = sessionOf(run.Stdout.Data)
 		if tools == nil {
-			_, reply.Usage = stepsSeen(run.Stdout.Data, 0)
+			reply.Steps, reply.Usage = stepsSeen(run.Stdout.Data, 0)
+		}
+		if run.Cleanup == executor.CleanupConfirmed && errors.Is(context.Cause(ctx), errFinished) {
+			// The model had said it is finished: what it did is the answer,
+			// and its process was ended for going on. A request outside the
+			// caller's tools still decides (A197).
+			reply.Cleanup = run.Cleanup
+			if foreignRequest(run.Stdout.Data, exploring) {
+				reply.Reason = "policy_blocked"
+			}
+			return
+		}
+		if st.server != nil && !st.server.Listed() && run.Status == executor.StatusExited && run.Cleanup == executor.CleanupConfirmed && outcome(run) == "" {
+			reply.Cleanup, reply.Reason = run.Cleanup, ReasonExplorationUnavailable
+			if foreignRequest(run.Stdout.Data, exploring) {
+				reply.Reason = "policy_blocked"
+			}
+			return
 		}
 	}
 	if tools != nil {
@@ -1007,7 +1037,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		return
 	}
 	if reply.Reason != "" && reply.Reason != "recovery_required" && (run.Status != executor.StatusCancelled || limitCause(ctx)) &&
-		foreignRequest(run.Stdout.Data, tools != nil) {
+		foreignRequest(run.Stdout.Data, exploring) {
 		// However the process ended (a limit the call applies, the
 		// provider's output cap, an exit other than 0, a cut output), a
 		// stream that requested a tool outside the platform's ends as it
@@ -1060,7 +1090,7 @@ func (cfg Config) call(ctx context.Context, runner executor.Runner, q Request, s
 		var turns int
 		var usage *Usage
 		var session string
-		reply.Text, usage, turns, session, reply.Reason, reply.CappedSteps = collectText(run.Stdout.Data, tools != nil)
+		reply.Text, usage, turns, session, reply.Reason, reply.CappedSteps = collectText(run.Stdout.Data, exploring)
 		if usage != nil {
 			reply.Usage = usage
 		}

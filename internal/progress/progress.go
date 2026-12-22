@@ -7,6 +7,7 @@ package progress
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -106,7 +107,11 @@ type Run struct {
 	QueueFailure string
 	// ReportRejection is the current attempt's publication refusal reason.
 	ReportRejection string
-	Tasks           []Task
+	// Staged: the run's profile goes through the thirteen stages
+	// (domain.ProfileStages). Its display is the source and those stages; the
+	// last one, the summary, takes over the report.
+	Staged bool
+	Tasks  []Task
 }
 
 // Stage is the computed state of one display stage. Planned is set only once
@@ -174,8 +179,10 @@ func planFixed(r Run) bool {
 	return r.RunningAt != nil
 }
 
-// Compute derives the ordered stage list: source, the task stages in
-// domain.TaskStages order (build/test only when planned), then report.
+// Compute derives the ordered stage list: source, the task stages, then
+// report. A staged run shows every stage of domain.TaskStages, whether or not
+// tasks are planned for it, and no report of its own (Run.Staged); any other
+// run shows domain.ReviewStages, build and test only when planned.
 func Compute(r Run) View {
 	fixed := planFixed(r)
 	plan := computePlan(r, fixed)
@@ -187,17 +194,20 @@ func Compute(r Run) View {
 		byStage[t.Stage] = append(byStage[t.Stage], t)
 	}
 	stages := []Stage{source(r)}
+	if r.Staged {
+		return View{Detail: Recorded, Stages: append(stages, stagedStages(r, byStage, fixed)...), Plan: plan}
+	}
 	if r.Status == domain.RunSkipped {
 		// The source was acquired and found unchanged: no stage after it ran
 		// (A97). Build and test are shown only when planned, so never here.
-		for _, key := range domain.TaskStages {
+		for _, key := range domain.ReviewStages {
 			if key != domain.StageBuild && key != domain.StageTest {
 				stages = append(stages, withReason(Stage{Key: string(key), State: Skipped, Counts: map[string]int{}, Reasons: []string{}}, ReasonInputsUnchanged))
 			}
 		}
 		return View{Detail: Recorded, Stages: append(stages, report(r)), Plan: plan}
 	}
-	for _, key := range domain.TaskStages {
+	for _, key := range domain.ReviewStages {
 		tasks := byStage[key]
 		if len(tasks) == 0 && (key == domain.StageBuild || key == domain.StageTest) {
 			continue
@@ -206,6 +216,45 @@ func Compute(r Run) View {
 	}
 	stages = append(stages, report(r))
 	return View{Detail: Recorded, Stages: stages, Plan: plan}
+}
+
+// stagedStages are the thirteen stages of a staged run.
+func stagedStages(r Run, byStage map[domain.Stage][]Task, fixed bool) []Stage {
+	var out []Stage
+	for _, key := range domain.TaskStages {
+		if r.Status == domain.RunSkipped {
+			// The source was acquired and found unchanged: no stage ran (A97).
+			out = append(out, withReason(Stage{Key: string(key), State: Skipped, Counts: map[string]int{}, Reasons: []string{}}, ReasonInputsUnchanged))
+			continue
+		}
+		s := taskStage(string(key), byStage[key], fixed)
+		if key == domain.StageSummary && s.FinishedAt != nil {
+			s = withReport(s, report(r))
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// withReport is the summary stage whose tasks have ended, carried on by the
+// report made from the stages: it runs until the report is published and
+// fails with the reason when none is.
+func withReport(s, rep Stage) Stage {
+	switch rep.State {
+	case Succeeded:
+		s.FinishedAt = rep.FinishedAt
+	case Waiting, Running:
+		s.State, s.FinishedAt = Running, nil
+	case Failed:
+		s.State = Failed
+		for _, r := range rep.Reasons {
+			if !slices.Contains(s.Reasons, r) {
+				s.Reasons = append(s.Reasons, r)
+			}
+		}
+		sort.Strings(s.Reasons)
+	}
+	return s
 }
 
 func weightOf(t Task) int {

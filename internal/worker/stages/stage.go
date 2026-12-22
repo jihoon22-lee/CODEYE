@@ -1,0 +1,649 @@
+package stages
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+)
+
+// Limitations a stage's task carries.
+const (
+	// LimWithoutCommands: a stage that can use commands was held without
+	// them.
+	LimWithoutCommands = "stage_held_without_commands"
+	// LimNotScreened: no complete secrets analysis chose what the model may
+	// read; the filters on names and values still apply.
+	LimNotScreened = "model_input_not_secret_screened"
+	// LimNotRestored: the project's files in the working copy could not be
+	// put back, so no later stage runs commands.
+	LimNotRestored = "workspace_restore_failed"
+)
+
+// failuresInARow ends the conversations of an attempt: the provider did not
+// answer that many of them one after another, each after its wait.
+const failuresInARow = 3
+
+// attempt is what the stages of one attempt share. The stages run one after
+// another; only the tool results are written from several goroutines.
+type attempt struct {
+	h        *Handler
+	guide    *guide.Pack
+	limits   Limits
+	job      analysis.Job
+	deadline time.Time
+	tools    *toolWork
+	places   *places
+	// before is the result of the stages that ended.
+	before *guide.Result
+	// held are the condition codes of the stages no conversation was held
+	// for.
+	held map[string]string
+
+	ready    bool
+	view     explore.Source
+	mask     func(string) string
+	secrets  []string
+	screened bool
+
+	site     *site
+	evidence *evidence
+	// restored are the project's files that commands changed so far.
+	restored []string
+	// asked is how many addresses the package gateways had been asked for
+	// when the last stage ended.
+	asked int
+
+	// halted is the code that ends every later conversation of the attempt.
+	halted   string
+	failures int
+}
+
+// site is where the commands of an attempt run.
+type site struct {
+	// code is why there is none.
+	code      string
+	workspace string
+	guard     *source.WorkspaceGuard
+}
+
+func newAttempt(h *Handler, job analysis.Job) *attempt {
+	p := newPlaces(job.Snapshot)
+	project := guide.Project{Name: job.ProjectName, Revision: job.Snapshot.Manifest.SourceSHA, Scope: slices.Clone(job.Scope.Paths)}
+	if project.Name == "" {
+		project.Name = "project"
+	}
+	if project.Revision == "" {
+		project.Revision = "unknown"
+	}
+	return &attempt{h: h, guide: h.cfg.Guide, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt),
+		tools: &toolWork{job: job, results: map[string]analysis.TaskResult{}}, places: p, held: map[string]string{},
+		before: &guide.Result{Project: project, Stages: map[string]*guide.StageResult{}}, evidence: newEvidence(nil, "", p.original)}
+}
+
+// prepare reads the secrets analysis before the first conversation: it
+// decides which files a model may read and which values are masked.
+func (a *attempt) prepare() {
+	if a.ready {
+		return
+	}
+	a.ready = true
+	var docs []obsdoc.Document
+	complete := true
+	for _, t := range a.tools.all(func(s analysis.TaskSpec) bool { return a.h.purpose(s.Key) == obsdoc.PurposeSecrets }) {
+		d, _, ok := t.observations()
+		if ok {
+			docs = append(docs, d)
+		}
+		complete = complete && ok && sourceview.Completed(d)
+	}
+	a.screened = complete && len(docs) > 0
+	m := a.job.Snapshot.Manifest
+	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, docs...).Withheld)
+	a.secrets = sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, docs...)
+	a.mask = newMask(a.secrets)
+}
+
+func (a *attempt) dir() string { return filepath.Join(a.job.Scratch, "stages") }
+
+// place opens the working copy of the stages once. It is their own: the
+// platform's tools go on reading the attempt's untouched one, while what a
+// stage builds here is there for the next.
+func (a *attempt) place(ctx context.Context) {
+	if a.site != nil {
+		return
+	}
+	a.site = &site{workspace: filepath.Join(a.dir(), "work")}
+	fail := func(err error) {
+		if a.site.code = space.RefusalCode(err); a.site.code == "" {
+			a.site.code = ReasonWorkspace
+		}
+	}
+	if a.h.cfg.Spaces == nil {
+		a.site.code = space.ReasonUnsupportedOS
+		return
+	}
+	if err := os.MkdirAll(a.dir(), 0o700); err != nil {
+		fail(err)
+		return
+	}
+	if err := source.CloneBelow(ctx, a.job.Snapshot, a.job.Scratch, a.site.workspace); err != nil {
+		fail(err)
+		return
+	}
+	guard, err := source.NewWorkspaceGuard(a.job.Snapshot, a.site.workspace, pack.DataDir)
+	if err != nil {
+		fail(err)
+		return
+	}
+	spaces, err := a.h.cfg.Spaces(ctx, SpaceRequest{Workspace: a.site.workspace, Dir: filepath.Join(a.dir(), "space"), Temp: filepath.Join(a.job.Scratch, "tmp"), Original: a.places.original,
+		Secrets: a.secrets, Protected: []string{a.job.Snapshot.SnapshotDir}})
+	if err != nil {
+		fail(err)
+		return
+	}
+	a.site.guard = guard
+	a.evidence = newEvidence(spaces, a.site.workspace, a.places.original)
+}
+
+// commands says whether a stage's conversations may run commands, and the
+// code of what keeps them from it.
+func (a *attempt) commands(ctx context.Context, st *guide.Stage) (bool, string) {
+	if st.Commands == guide.CommandsNone {
+		return false, ""
+	}
+	if !a.job.AllowRepositoryCode {
+		return false, pack.RepositoryCodeReason(a.job)
+	}
+	a.place(ctx)
+	return a.site.code == "", a.site.code
+}
+
+// outcome is what became of one stage.
+type outcome struct {
+	guide.Settled
+	lists map[string][]guide.Entry
+	// condition is the code of a stage no conversation was held for.
+	condition   string
+	status      domain.TaskStatus
+	reason      string
+	limitations []string
+	talks       []stagedoc.Conversation
+	changed     []string
+	stopped     []executor.ProcessIdentity
+	// first is the attempt's command count when the stage began, and begun
+	// the count when each conversation did.
+	first int
+	begun []int
+}
+
+// stage runs one stage to its record.
+func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
+	if ctx.Err() != nil {
+		return analysis.TaskResult{Status: domain.TaskCancelled, Reason: pack.ReasonCancelled}
+	}
+	st := &a.guide.Stages[order]
+	started := time.Now().UTC()
+	a.prepare()
+	f := a.tools.of(st.ID)
+	out := a.decide(ctx, st, f, runner)
+	a.before.Stages[st.ID] = &guide.StageResult{Status: out.Status, Reason: out.Reason, Unblock: out.Unblock, Lists: out.lists}
+	a.held[st.ID] = out.condition
+	if ctx.Err() != nil {
+		// Nothing of a cancelled stage is kept; the ones before it are.
+		return analysis.TaskResult{Status: domain.TaskCancelled, Reason: pack.ReasonCancelled}
+	}
+	files, err := a.write(st, order, spec, f, out, started)
+	if err != nil {
+		return pack.Failed(analysis.ReasonHandlerError)
+	}
+	return analysis.TaskResult{Status: out.status, Reason: out.reason, Artifacts: files, Limitations: out.limitations, StoppedAtLimit: out.stopped}
+}
+
+// decide holds the stage's conversations, or says why there are none.
+func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
+	if e := a.excluded(st); e != nil {
+		why := e.Str("reason")
+		return a.without(st, f, condition{Code: ReasonNotApplicable, Reason: why, Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
+	}
+	if code := a.stopped(); code != "" {
+		return a.without(st, f, conditionOf(code), guide.StatusNotDone)
+	}
+	if code, rule := a.modelCondition(); code != "" {
+		c := conditionOf(code)
+		if rule != "" {
+			c.Reason += "(" + a.mask(rule) + ")"
+		}
+		return a.without(st, f, c, guide.StatusNotDone)
+	}
+	commands, lacking := a.commands(ctx, st)
+	if st.Commands == guide.CommandsRequired && !commands {
+		return a.without(st, f, conditionOf(lacking), guide.StatusNotDone)
+	}
+	if c, cut := a.notStarted(st); cut {
+		return a.without(st, f, c, guide.StatusNotDone)
+	}
+	shares, over, once := a.guide.Shares(st, a.before, a.limits.Batch, a.limits.Problems)
+	if once {
+		shares = []guide.Share{nil}
+	} else if len(shares) == 0 {
+		return a.nothing(st, f)
+	}
+	return a.hold(ctx, st, f, runner, shares, over, commands, lacking)
+}
+
+// excluded is what the environment stage said of a stage that does not
+// concern the project.
+func (a *attempt) excluded(st *guide.Stage) guide.Entry {
+	if applies, known := a.before.Applies(st.ID); applies || !known {
+		return nil
+	}
+	for _, e := range a.before.List("environment.applicability") {
+		if e.Str("stage") == st.ID {
+			return e
+		}
+	}
+	return nil
+}
+
+// stopped is the code of what ends every conversation from now on.
+func (a *attempt) stopped() string {
+	if a.halted == "" && time.Until(a.deadline) < shortestMessage {
+		a.halted = ReasonTimeUsed
+	}
+	return a.halted
+}
+
+// modelCondition is why the model of this attempt may not or cannot hold
+// the conversations.
+func (a *attempt) modelCondition() (code, rule string) {
+	switch {
+	case a.job.ModelReviewWithheld:
+		return domain.ReasonModelReviewNotOffered, ""
+	case !a.job.AllowModelReview:
+		return domain.ReasonModelSourceNotApproved, ""
+	case a.h.cfg.Model == nil:
+		return opencode.ReasonNotConfigured, ""
+	}
+	return a.h.cfg.Model.ToolSessions(a.job.Scratch)
+}
+
+// notStarted cuts off a stage that uses the running app when the build
+// stage could not start it (docs/EXECUTION.md#분석-단계-실행).
+func (a *attempt) notStarted(st *guide.Stage) (condition, bool) {
+	if st.ID != string(domain.StageApp) && st.ID != string(domain.StageLoad) {
+		return condition{}, false
+	}
+	build := a.before.Stages[string(domain.StageBuild)]
+	if build == nil || build.Status == guide.StatusNotApplicable {
+		return condition{}, false
+	}
+	// kinds are the components the stage uses, by whether they have to be
+	// started for it.
+	served, other := map[string]bool{}, false
+	for _, c := range a.before.List("environment.components") {
+		switch c.Str("kind") {
+		case "web_app", "api_server":
+			served[c.Str("id")] = true
+		case "documents":
+		default:
+			other = true
+		}
+	}
+	recipes := build.Lists["recipes"]
+	starts := slices.ContainsFunc(recipes, func(e guide.Entry) bool {
+		return e.Str("start") != "" && (len(served) == 0 || served[e.Str("component_id")])
+	})
+	switch {
+	case starts:
+		return condition{}, false
+	case st.ID == string(domain.StageApp) && other && len(recipes) > 0:
+		// A command line tool or a library is used without starting it.
+		return condition{}, false
+	case len(served) == 0 && len(recipes) > 0:
+		return condition{}, false
+	}
+	c := condition{Code: ReasonBuildFailed, Reason: "빌드·실행 준비에서 앱을 띄우지 못했다", Unblock: build.Unblock, Status: domain.TaskSucceeded}
+	if build.Reason != "" {
+		c.Reason += ". " + build.Reason
+	}
+	if c.Unblock == "" {
+		c.Unblock = "앱이 뜨지 않은 까닭을 고친 다음 다시 분석한다"
+	}
+	return c, true
+}
+
+// nothing settles a stage that works through what earlier stages left when
+// they left nothing: there was nothing to find, or they did not get to it.
+func (a *attempt) nothing(st *guide.Stage, f facts) outcome {
+	var open *guide.StageResult
+	for _, list := range st.Each {
+		id, _, _ := strings.Cut(list, ".")
+		s := a.before.Stages[id]
+		if s == nil {
+			continue
+		}
+		if s.Status == guide.StatusDone || s.Status == guide.StatusNotApplicable {
+			return a.without(st, f, condition{Code: ReasonNothingGiven, Reason: "맡길 것이 없다", Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
+		}
+		if open == nil {
+			open = s
+		}
+	}
+	c := condition{Code: ReasonNothingGiven, Reason: "앞 단계가 넘겨준 것이 없다", Unblock: unblockAgain, Status: domain.TaskSucceeded}
+	if open != nil {
+		c.Reason += ". " + open.Reason
+		if open.Unblock != "" {
+			c.Unblock = open.Unblock
+		}
+	}
+	return a.without(st, f, c, guide.StatusNotDone)
+}
+
+func (a *attempt) world(f facts) guide.World {
+	w := a.evidence.world(a.places, f.Findings)
+	w.Mask = a.mask
+	return w
+}
+
+// without settles a stage no conversation is held for: what the platform's
+// own tools left stays.
+func (a *attempt) without(st *guide.Stage, f facts, c condition, status string) outcome {
+	book := a.guide.NewBook(st, a.before, a.world(f))
+	out := outcome{Settled: guide.Settled{Proposal: guide.Proposal{Status: status, Reason: a.mask(c.Reason)}, Why: c.Code}, condition: c.Code, status: c.Status, first: len(a.evidence.commands())}
+	if status == guide.StatusNotDone {
+		out.Unblock = c.Unblock
+	}
+	if c.Status != domain.TaskSucceeded {
+		out.reason = c.Code
+	}
+	for _, name := range st.Lists {
+		for _, e := range f.Entries[name] {
+			_ = book.Put(name, e)
+		}
+	}
+	out.lists = book.Lists()
+	return out
+}
+
+// hold holds the stage's conversations one after another and settles what
+// they recorded.
+func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry, commands bool, lacking string) outcome {
+	out := outcome{first: len(a.evidence.commands())}
+	dir := filepath.Join(a.dir(), st.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
+	}
+	book := a.guide.NewBook(st, a.before, a.world(f))
+	book.OnRecord(func(l map[string][]guide.Entry) error { return replaceFile(filepath.Join(dir, "records.json"), l) })
+	var turns []guide.Turn
+	var failed, broken string
+	uncertain := false
+	limit := func(code string) {
+		if !slices.Contains(out.limitations, code) {
+			out.limitations = append(out.limitations, code)
+		}
+	}
+	if !a.screened {
+		limit(LimNotScreened)
+	}
+	for i := 0; i < len(shares); i++ {
+		share := shares[i]
+		if code := a.stopped(); code != "" || ctx.Err() != nil {
+			c := conditionOf(code)
+			turns = append(turns, guide.Turn{Share: share, Cut: c.Reason, Unblock: c.Unblock})
+			continue
+		}
+		if st.Commands != guide.CommandsNone && !commands {
+			limit(LimWithoutCommands)
+		}
+		out.begun = append(out.begun, len(a.evidence.commands()))
+		t := talk{number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
+			packages: st.ID == string(domain.StageBuild), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
+			scratch: a.job.Scratch, digest: a.job.Snapshot.Digest, protect: []string{a.job.Snapshot.SnapshotDir},
+			limit: a.limits.Conversation, deadline: a.deadline, hold: a.limits.Hold, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
+			gaps: func() []guide.Gap { return a.guide.Missing(st, a.before, f.known(book.Lists()), share, f.Order) },
+			prompt: func(tools []string, minutes int) (string, error) {
+				in := promptInput{pack: a.guide, stage: st, before: a.before, facts: f, share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				if i > 0 {
+					in.found = book.Lists()[listProblems]
+				}
+				if lacking != "" {
+					in.lacking = "\n명령 도구가 없다: " + conditionOf(lacking).Reason
+				}
+				return prompt(in)
+			}}
+		r := t.run(ctx, runner)
+		if commands && a.restore(ctx, &out) != nil {
+			limit(LimNotRestored)
+			commands, lacking, a.site.code = false, ReasonWorkspace, ReasonWorkspace
+		}
+		out.talks = append(out.talks, r.record)
+		out.stopped = append(out.stopped, r.stopped...)
+		if ctx.Err() != nil {
+			return out
+		}
+		if r.broken != nil {
+			broken = r.record.Ended
+		}
+		switch {
+		case r.uncertain:
+			uncertain = true
+			a.halted = ReasonStopped
+		case r.stop != "" && a.evidence.spaces != nil && r.record.Messages == 0:
+			// The space did not open: this node has none after all.
+			commands, lacking, a.site.code = false, r.stop, r.stop
+			switch {
+			case st.Commands == guide.CommandsOptional:
+				out.talks, out.begun = out.talks[:len(out.talks)-1], out.begun[:len(out.begun)-1]
+				i--
+				continue
+			case len(out.talks) == 1:
+				return a.without(st, f, conditionOf(r.stop), guide.StatusNotDone)
+			}
+		case r.stop != "":
+			a.halted = r.stop
+		case r.failed != "":
+			failed = r.failed
+			if a.failures++; a.failures >= failuresInARow {
+				a.halted = r.failed
+			}
+		default:
+			a.failures = 0
+		}
+		turns = append(turns, r.turn)
+	}
+
+	records := guide.Records{Lists: book.Lists(), Turns: turns, Findings: f.Order, Commands: a.finished(out.first)}
+	recorded := 0
+	for _, l := range records.Lists {
+		recorded += len(l)
+	}
+	if recorded > 0 {
+		a.fill(st, book, f, shares, over, turns, &records)
+	}
+	out.Settled = a.guide.Settle(st, a.before, records)
+	if recorded == 0 {
+		// What the platform itself adds is no record of the stage.
+		a.fill(st, book, f, shares, over, turns, &records)
+	}
+	out.lists = book.Lists()
+	out.status = domain.TaskSucceeded
+	switch {
+	case uncertain:
+		out.status, out.reason = domain.TaskFailed, nodeRecovery
+	case recorded > 0:
+	case broken != "":
+		out.status, out.reason = domain.TaskFailed, broken
+	case failed != "" && !slices.ContainsFunc(turns, func(t guide.Turn) bool { return t.Finish != nil }):
+		out.status, out.reason = domain.TaskFailed, failed
+	}
+	return out
+}
+
+const nodeRecovery = "recovery_required"
+
+// finished counts the commands from one number on that ended by themselves
+// or answered.
+func (a *attempt) finished(from int) int {
+	n := 0
+	for _, c := range a.evidence.commands()[from:] {
+		if c.Finished() || c.Ready {
+			n++
+		}
+	}
+	return n
+}
+
+// restore puts the project's own files in the working copy back and keeps
+// what else the commands made.
+func (a *attempt) restore(ctx context.Context, out *outcome) error {
+	r, err := a.site.guard.RestoreListed(ctx)
+	for _, p := range r.Restored {
+		if !slices.Contains(out.changed, p) {
+			out.changed = append(out.changed, p)
+		}
+		if !slices.Contains(a.restored, p) {
+			a.restored = append(a.restored, p)
+		}
+	}
+	return err
+}
+
+const (
+	listProblems = "problems"
+	listVerdicts = "verdicts"
+)
+
+// fill writes what the platform knows by itself: which tools ran, and that a
+// problem nobody judged is unconfirmed.
+func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guide.Share, over []guide.Entry, turns []guide.Turn, r *guide.Records) {
+	lists := book.Lists()
+	for _, name := range st.Lists {
+		if len(lists[name]) > 0 {
+			continue
+		}
+		for _, e := range f.Entries[name] {
+			_ = book.Put(name, e)
+		}
+	}
+	if _, judges := st.Records[listVerdicts]; judges && st.Per == guide.PerProblem {
+		judged := map[string]bool{}
+		for _, e := range lists[listVerdicts] {
+			judged[e.Str("problem_id")] = true
+		}
+		put := func(p guide.Entry, why string) {
+			if judged[p.Str("id")] {
+				return
+			}
+			if book.Put(listVerdicts, guide.Entry{"problem_id": p.Str("id"), "verdict": "unconfirmed", "reason": why}) == nil {
+				r.Filled++
+			}
+		}
+		for i, s := range shares {
+			why := "판정을 남기지 못하고 끝났다"
+			if turns[i].Finish == nil && turns[i].Cut != "" {
+				why = turns[i].Cut
+			}
+			for _, list := range sharedLists(s) {
+				for _, p := range s[list] {
+					put(p, why)
+				}
+			}
+		}
+		for _, p := range over {
+			put(p, fmt.Sprintf("한 분석에서 다시 따지는 %d개를 넘었다", a.limits.Problems))
+		}
+		if r.Filled > 0 {
+			r.Fill = fmt.Sprintf("문제 %d개는 다시 따지지 못해 확인 못 함으로 남겼다", r.Filled)
+		}
+	}
+	r.Lists = book.Lists()
+}
+
+// write saves the stage's record with the outputs and pictures of its
+// commands.
+func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f facts, out outcome, started time.Time) ([]analysis.ArtifactFile, error) {
+	dir := filepath.Join(a.dir(), st.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	part, err := a.guide.EncodeStage(st.ID, a.before.Stages[st.ID])
+	if err != nil {
+		return nil, err
+	}
+	commands, files, err := a.evidence.save(filepath.Join(dir, "commands"), out.first, func(n int) int {
+		turn := 1
+		for i, first := range out.begun {
+			if n >= first {
+				turn = i + 1
+			}
+		}
+		return turn
+	})
+	if err != nil {
+		return nil, err
+	}
+	d := stagedoc.Document{RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
+		GuideSHA256: a.guide.SHA256, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
+		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations}
+	if a.evidence.spaces != nil {
+		all := a.evidence.spaces.Connections()
+		for _, c := range all[min(a.asked, len(all)):] {
+			d.Connections = append(d.Connections, stagedoc.Connection{Host: c.Host, Port: c.Port, Opened: c.Allowed, Reason: c.Reason, Requests: c.Count})
+		}
+		a.asked = len(all)
+	}
+	// The names a model gave its pictures and the addresses its commands
+	// asked for are no records of a list: they are masked here.
+	for i := range d.Commands {
+		if s := d.Commands[i].Screen; s != nil {
+			s.Name = a.mask(s.Name)
+		}
+	}
+	for i := range d.Connections {
+		d.Connections[i].Host = a.mask(d.Connections[i].Host)
+	}
+	for i := range d.ChangedFiles {
+		d.ChangedFiles[i] = a.mask(d.ChangedFiles[i])
+	}
+	b, err := stagedoc.Encode(d)
+	if err != nil {
+		return nil, err
+	}
+	name := filepath.Join(dir, "stage.json")
+	if err := os.WriteFile(name, b, 0o600); err != nil {
+		return nil, err
+	}
+	return append([]analysis.ArtifactFile{{Path: name, Role: "other", MediaType: stagedoc.MediaType}}, files...), nil
+}
+
+// replaceFile writes v as JSON in one step.
+func replaceFile(name string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(name+".new", b, 0o600); err != nil {
+		return errors.Join(err, os.Remove(name+".new"))
+	}
+	return os.Rename(name+".new", name)
+}

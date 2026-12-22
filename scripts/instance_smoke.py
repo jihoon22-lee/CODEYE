@@ -63,8 +63,8 @@ class Session:
         with self.client.open(Request(self.origin + "/api/v1/" + path, method=method, data=data, headers=fields), timeout=timeout) as r:
             return (r.read(), r.headers) if raw else json.load(r)
 
-    def enqueue(self, project_id):
-        body = {"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}
+    def enqueue(self, project_id, profile="deep-review"):
+        body = {"profile": profile, "source_policy": "latest_at_acquire", "scope": {"kind": "full"}}
         return self.request("POST", f"projects/{project_id}/runs", body, {"Idempotency-Key": str(uuid4())})["id"]
 
     def finished(self, run_id, timeout=240):

@@ -159,6 +159,10 @@ excerpt that lead gets no result. An added candidate cites the lead's
 line and its first resolved excerpt. `--shape-errors` makes a share of the
 results repeat (`lead_result_duplicate`, the repeat is dropped). Without
 `--leads`, or without a candidate, the investigation names no lead.
+`--stages` answers a request of a stage analysis (its prompt names the stage) as
+`fake_stage_model.py` does: the next scripted tool call of that stage for the
+small project of that module, then a closing sentence. Other requests are
+answered as without it.
 
 Stdlib only.
 """
@@ -176,6 +180,9 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fake_stage_model  # noqa: E402
 
 # OpenCode 1.x sends the attached identity file as a Read tool result ("1: <proof>") before the prompt;
 # 2.x appends it to the prompt text as a file block after the review input.
@@ -935,9 +942,10 @@ def cache_segments(payload: dict) -> list[tuple[str, bool]]:
 class FakeUpstream:
     def __init__(self, mode: str, dump: Path | None, echo: str | None = None, delay: float = 0.0,
                  shape: float = 0.0, integrity: float = 0.0, jitter: float = 0.0, seed: int = 0, leads: bool | str = False,
-                 tools: str | None = None):
+                 tools: str | None = None, stages: bool = False):
         self.mode = mode
         self.tools = tools
+        self.stages = stages
         # When set, a chat completions request without this bearer token is
         # answered 401 (a test of the key a client sends).
         self.expect_bearer: str | None = None
@@ -1041,7 +1049,14 @@ class FakeUpstream:
                 return 401, {"type": "error", "error": {"type": "authentication_error", "message": "fake: invalid x-api-key"}}
             return 401, {"error": {"message": "fake: invalid api key", "type": "invalid_request_error", "code": "invalid_api_key"}}
         call = None
-        if self.tools and offered_tools(payload):
+        stage_prompt = next((m["content"] for m in payload_messages(payload) if m["role"] == "user" and fake_stage_model.stage_of(m["content"])),
+                            "") if self.stages else ""
+        if stage_prompt:
+            role = "stage"
+            offered = offered_tools(payload)
+            call = fake_stage_model.next_call(stage_prompt, offered, tool_results(payload)) if offered else None
+            text = json.dumps(call["arguments"]) if call else TEXT
+        elif self.tools and offered_tools(payload):
             role, review_input, proof = read_prompt(payload)
             plan = load_plan(self.tools)
             results = tool_results(payload)
@@ -1263,6 +1278,7 @@ def main(argv=None) -> int:
                              "of a bare --leads) names qualified calls only, project any undeclared project call")
     parser.add_argument("--tools", metavar="PLAN",
                         help="answer a request that offers tools with scripted tool calls: explore, endless, foreign or a plan file")
+    parser.add_argument("--stages", action="store_true", help="answer a stage analysis with the scripted tool calls of fake_stage_model.py")
     parser.add_argument("--delay-seconds", type=float, default=0.0, help="answer every request this many seconds late")
     parser.add_argument("--delay-jitter", type=float, default=0.0, metavar="SECONDS",
                         help="add a seeded delay between 0 and SECONDS per request (see --seed)")
@@ -1292,7 +1308,7 @@ def main(argv=None) -> int:
         print("--shape-errors and --integrity-errors are between 0 and 1", file=sys.stderr)
         return 2
     fake = FakeUpstream(args.mode, args.dump, args.echo_text, args.delay_seconds, args.shape_errors, args.integrity_errors,
-                        args.delay_jitter, args.seed, args.leads, args.tools)
+                        args.delay_jitter, args.seed, args.leads, args.tools, args.stages)
     server = make_server(fake)
     if args.tls_cert is not None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

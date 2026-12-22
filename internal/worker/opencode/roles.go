@@ -42,8 +42,11 @@ func ExploreRole(role string) bool { return role == "investigate" || role == "ve
 // SettingRole reports a role a setting may name: a model role of the review
 // instruction pack (not the live probe), or a session role of the direct
 // review path (SessionRole), whose settings are effort and output_tokens
-// only (A196).
-func SettingRole(role string) bool { return role != "probe" && (ReviewRole(role) || SessionRole(role)) }
+// only (A196). A stage's conversations use the model as it is set: its
+// effort for every role and no cap of their own.
+func SettingRole(role string) bool {
+	return role != "probe" && role != SessionRoleStage && (ReviewRole(role) || SessionRole(role))
+}
 
 // LimSettingNotApplied marks records with a call whose effort or output cap
 // was set but cannot be carried to the model's provider kind

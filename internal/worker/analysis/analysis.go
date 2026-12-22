@@ -88,6 +88,9 @@ type Job struct {
 	// Snapshot.SnapshotDir is read-only; Snapshot.WorkspaceDir is a fresh
 	// writable clone for this attempt. Snapshot.Digest is the manifest digest.
 	Snapshot source.Snapshot
+	// ProjectName is what the source calls itself: the repository's or the
+	// folder's name.
+	ProjectName string
 	// SourceDir is the private local source path, used only to reject local auxiliary dependency inputs from the original project.
 	SourceDir string
 	// Scratch is the attempt-private writable directory; every file a

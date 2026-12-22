@@ -187,7 +187,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 
 ## 분석 단계
 
-모든 분석이 거치는 [열세 단계](REQUIREMENTS.md#분석-단계)의 시험이다. 구현한 작업이 실제 시험의 이름을 [표 아래](#격리-공간과-명령-도구의-시험)에 적는다. 이름이 없는 시험은 **설계(미구현)**이고 [만드는 순서](ROADMAP.md#분석-단계로-다시-세우기)에 있다.
+모든 분석이 거치는 [열세 단계](REQUIREMENTS.md#분석-단계)의 시험이다. 구현한 작업이 실제 시험의 이름을 [아래 두 표](#격리-공간과-명령-도구의-시험)에 적는다. 이름이 없는 시험은 **설계(미구현)**이고 [만드는 순서](ROADMAP.md#분석-단계로-다시-세우기)에 있다.
 
 | TC | 조건 | 기대 결과 | 요구 |
 |---|---|---|---|
@@ -216,6 +216,34 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1679 | 앱과 DB를 띄우고 부하를 건다. 준비되기 전에 끝난 앱, 요청 일부가 5xx이거나 답이 없는 앱, 공간 밖의 주소 | 준비 주소가 답하면 준비됨이고, 먼저 끝난 앱은 종료 코드와 출력이 나온다. DB는 비어 있고 단계 뒤에 남지 않는다. 부하의 요청 수, 실패 수, 상태별 수가 앱이 받은 것과 같고 시간은 답을 받은 요청의 것이다. 밖의 주소는 거절한다 | REQ-055,057; [A206](DECISIONS.md) |
 | TC-1680 | `write_file`로 새 파일, 이 분석이 만든 파일, 프로젝트의 원래 파일, 링크를 지나는 경로, `.git`, 사본 밖, 1 MiB를 넘는 내용을 쓴다 | 앞의 둘만 쓴다. 나머지는 이유 코드로 거절하고 파일이 바뀌지 않는다 | REQ-011,057; [A201](DECISIONS.md) |
 | TC-1681 | 도구의 설치 폴더가 서비스의 상태 폴더를 품음, 홈의 공용 폴더 바로 아래의 도구, 링크로 숨긴 경로, `/etc` 아래의 키 폴더와 비밀번호가 든 설정 | 그런 폴더는 보이지 않고 도구는 실행 파일만 보인다. `/etc`에서는 공개 인증서와 공용 설정만 보인다 | REQ-015,057; [A201](DECISIONS.md) |
+| TC-1690 | `stages` 프로필로 분석을 요청. 같은 프로필과 PR 번호를 함께 요청 | 앞은 다른 분석처럼 대기열에 든다. 뒤는 거절된다 | REQ-055; [A203](DECISIONS.md) |
+| TC-1691 | 단계가 있는 작업과 없는 작업이 든 DB에 새 단계 값의 migration 적용 | 앞의 값은 그대로고 일곱 단계가 더 들어간다. 모르는 값은 거부된다 | REQ-016,055; [A203](DECISIONS.md) |
+| TC-1692 | 열세 단계의 분석이 대기, 실행, 보고서 게시를 지남. 앞 단계의 결과를 다음 단계에 줌 | 두 화면의 단계가 같은 순서로 보이고 종합 단계가 보고서 게시를 이어받는다. 다음 단계는 앞의 모든 상태와 `stages.json`에 적힌 목록만 받는다 | REQ-016,055; [A200](DECISIONS.md), [A203](DECISIONS.md) |
+| TC-1693 | `stages.json`에 없는 단계, 없는 목록, 양식에 없는 이름이 있는 지침 | 워커가 시작할 때 거절하고 무엇이 틀렸는지 적는다 | REQ-061; [A213](DECISIONS.md) |
+| TC-1694 | 채운 예시의 기록을 하나씩 넣음. 결과 검사기가 틀렸다고 하는 변경을 기록 하나로 넣음 | 예시는 모두 들어가고 합친 결과가 검사기를 통과한다. 틀린 기록은 틀린 필드의 이름과 함께 거절된다 | REQ-056; [A213](DECISIONS.md) |
+| TC-1695 | 기록 없이 끝냄, 돌아간 명령 없이 끝냄, 남은 항목이 있는데 끝냄, 실패한 명령을 근거로 통과를 적음, 출력에 없는 수를 적음 | 상태가 낮아지고 이유와 남은 것의 이름이 나온다. 기록은 거절된다. 모델의 말로 상태가 올라가지 않는다 | REQ-013,056; [A213](DECISIONS.md) |
+| TC-1696 | 한 단계를 묶음으로 나눈 대화들. 하나가 끝맺지 못함 | 대화마다 자기 몫만 적고 서로의 문제를 본다. 상태는 모든 대화의 기록에서 정해진다 | REQ-055,056; [A213](DECISIONS.md) |
+| TC-1697 | 앞 분석의 점검 목록을 받아 시작함. `removed`에 적은 항목 | 목록이 처음부터 차 있고 적은 항목만 빠진다 | REQ-058; [A213](DECISIONS.md) |
+| TC-1698 | 웹 앱의 테스트 단계를 해당 없음으로 적음 | 기록이 거절된다 | REQ-055; [A213](DECISIONS.md) |
+| TC-1699 | 세션 메시지마다 부른 쪽의 도구 서버를 씀. 끝냈다고 한 모델이 계속 말함 | 도구 서버의 주소가 메시지마다 전달되고, 끝낸 뒤의 말은 잠시 기다린 뒤 끊는다. 그 메시지는 답한 것으로 센다 | REQ-055; [A212](DECISIONS.md) |
+| TC-1700 | OpenCode 1.x, 읽지 못한 버전, 도구 호출을 확인하지 않은 모델 | 대화를 열기 전에 무엇이 모자란지 나온다 | REQ-026,055; [A214](DECISIONS.md) |
+| TC-1701 | 끝냈다고 한 대화, 도구 목록을 묻지 않은 대화에 플랫폼에 없는 도구 요청이 있음 | 다른 끝과 똑같이 검사하고 `policy_blocked`가 된다 | REQ-011,026; [A197](DECISIONS.md) |
+| TC-1702 | 무효가 된 대화가 기록을 넣고, 바꾸고, 뺀 뒤 끝남 | 앞 대화가 남긴 기록이 원래대로 돌아온다 | REQ-056; [A213](DECISIONS.md) |
+| TC-1703 | 스냅샷에 없는 파일, 줄 수를 넘는 줄, 읽기 도구가 내용을 주지 않는 파일을 위치로 적음 | 앞의 둘은 거절되고 마지막은 줄 수로 확인된다 | REQ-011,056; [A213](DECISIONS.md) |
+| TC-1704 | 기록 도구로 넣고 바꾸고 읽음. 남은 일이 있는 `done`. 도구가 돌려줄 양이나 시간을 다 씀 | 틀린 기록은 고칠 것과 함께 돌아온다. `done`은 두 번 돌아오고 세 번째에 받는다. 한도를 다 쓴 대화도 기록하고 끝낼 수 있다 | REQ-056; [A213](DECISIONS.md) |
+| TC-1705 | 단계 기록을 쓰고 읽음. 스스로 어긋나거나 다른 작업의 기록 | 같은 내용으로 읽히고 나머지는 거절된다 | REQ-056; [A215](DECISIONS.md) |
+| TC-1706 | 없는 명령 번호, 시작하지 못한 명령, 저장하지 않은 화면을 근거로 적음 | 거절된다. 작업 사본에 만든 테스트 파일의 경로는 받는다 | REQ-013,056; [A213](DECISIONS.md) |
+| TC-1707 | 같은 출력 여러 개, 상한을 넘는 출력과 화면 | 같은 내용은 한 번 저장된다. 긴 출력은 앞과 뒤가 남고, 저장하지 못한 것은 이유가 남는다 | REQ-012,056; [A215](DECISIONS.md) |
+| TC-1708 | 분석기, 비밀정보 검사, 크기·중복, 의존 그래프, 의존성 받기, 기존 테스트의 결과가 있는 분석 | 단계마다 자기 결과를 받는다. 정적 분석은 먼저 보일 결과와 패턴 검사 결과를 번호로, 나머지를 규칙별 수로 받는다. 플랫폼이 적는 도구 목록은 남은 일로 세지 않는다 | REQ-007,055; [A212](DECISIONS.md) |
+| TC-1709 | 인증값 모양과 비밀정보 검사가 찾은 값을 기록의 글, 글이 아닌 필드, 끝내는 말에 적음 | 글은 가려서 넣고 나머지는 거절한다. 저장한 기록 어디에도 값이 없다 | REQ-011, NFR-006; [A213](DECISIONS.md) |
+| TC-1710 | 분석기와 단계가 있는 계획. 워커의 핸들러 구성 | 비밀정보 검사가 맨 앞이고, 단계의 작업은 자기 도구 뒤에 순서대로 있다. 워커가 `analysis:stages`를 알린다 | REQ-055; [A212](DECISIONS.md) |
+| TC-1711 | 정해 둔 답을 내는 대화로 열세 단계를 실행. 길이 상한을 넘는 도구 결과와 앞 기록 | 단계마다 지침과 양식 전체, 앞 결과를 받고 기록 하나를 남긴다. 상한을 넘으면 도구 결과와 앞 기록만 줄고 줄인 수가 적힌다 | REQ-055,061; [A212](DECISIONS.md) |
+| TC-1712 | 모델 없음, 소스를 모델에 보내지 않음, 저장소 코드 실행 허가 없음, 격리 공간 없음 | 해당하는 단계만 이유 코드와 할 일을 적은 못 함이다. 열세 단계가 모두 있고 도구 작업은 그대로 돈다 | REQ-055,057; [A214](DECISIONS.md) |
+| TC-1713 | 문제가 상한보다 많음, 재확인이 판정을 남기지 않음, 앞 단계가 넘긴 것이 없음 | 심각한 문제부터 하나씩 대화를 연다. 판정이 없는 문제는 `unconfirmed`다. 넘긴 것이 없으면 해당 없음이고, 앞 단계를 못 했으면 못 함이다 | REQ-059; [A214](DECISIONS.md) |
+| TC-1714 | 끝맺지 않는 대화, 무효가 된 대화, 답하지 않는 모델, 대화와 분석의 시간 한도, 확인하지 못한 정리 | 두 번까지 이어 묻는다. 모델은 대화마다 한 번 기다리고 세 번 이어 실패하면 멈춘다. 한도 뒤에는 새 말을 보내지 않고 남긴 기록은 남는다. 정리를 확인하지 못하면 뒤 단계를 시작하지 않는다 | REQ-055, NFR-002; [A214](DECISIONS.md) |
+| TC-1715 | 비밀정보 검사가 값을 찾은 프로젝트 | 읽기 도구는 그 줄을 주지 않고, 공간의 출력, 프롬프트, 기록에서 값이 가려진다 | REQ-011,057, NFR-006; [A212](DECISIONS.md) |
+| TC-1716 | 단계가 도는 동안 사용자가 취소함 | 실행은 `cancelled`이고, 끝난 작업의 산출물과 시작하지 않은 작업의 상태가 결과 목록에 있다. 하던 단계의 기록은 없다 | REQ-018,055; [A214](DECISIONS.md) |
+| TC-1717 | 실제 OpenCode와 정해 둔 도구 호출을 내는 가짜 upstream으로 작은 웹 앱을 분석(`scripts/test_postgres.py --smokes-only --stages`) | 열세 단계가 순서대로 끝나고 합친 기록이 결과 양식에 맞는다. 명령의 출력과 화면이 기록이 적은 해시로 저장되어 있다. 원본 폴더는 그대로고 모델 키는 상태 폴더에 없다. 결과의 내용은 분석의 질을 뜻하지 않는다 | REQ-055,056, NFR-006; [A212](DECISIONS.md) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -224,11 +252,11 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | 시험 | 수용 시험 | 남은 부분 |
 |---|---|---|
 | `TestCommandsSeeOnlyWhatTheSpaceShows`, `TestAHiddenPathOfTheSystemIsCovered`, `TestCommandsHoldNoPrivilege`, `TestCommandsReachOnlyTheInnerLoopback`, `TestPlanShowsNothingElseOfTheNode`, `TestTheExecutableOpensASpaceWithItself` | TC-1660 | 없음 |
-| `TestPackagesComeThroughTheGateway`, `TestGateway*`, `TestPublicAddressesOnly` | TC-1661 | 어느 단계에 통로를 줄지는 단계 실행이 정한다 |
-| `TestTheEndOfASpaceEndsEverythingInIt` | TC-1662 | 단계 상태로 남는 것 |
+| `TestPackagesComeThroughTheGateway`, `TestGateway*`, `TestPublicAddressesOnly` | TC-1661 | 없음 |
+| `TestTheEndOfASpaceEndsEverythingInIt` | TC-1662 | 없음 |
 | `TestCommandRecords`, `TestACommandGoesOnUnderItsNumber`, `TestCommandsGetTheirOwnEnvironment`, `TestOutput*`, `TestOneSessionReadsAndRuns` | TC-1663 | 없음 |
-| `TestProbeSaysWhatIsMissing` | TC-1664 | 허가를 확인하고 단계를 못 함으로 남기는 것 |
-| `TestRestoreListedKeepsNewFiles`(TC-1674) | TC-1671 | 단계 사이에 부르고 다시 빌드하는 것 |
+| `TestProbeSaysWhatIsMissing` | TC-1664 | [아래](#단계-실행과-기록의-시험) |
+| `TestRestoreListedKeepsNewFiles`(TC-1674), `TestAnalysisGoesThroughEveryStage` | TC-1671 | 다시 빌드하는 것은 다음 단계의 모델이 한다 |
 | `TestOutputMasks*`, `TestOutputCut*`, `TestMaskKeepsTheNameAndDropsTheValue` | TC-1675 | 없음 |
 | `TestStagesShareTheCopyTheHomeAndTheCount` | TC-1676 | 없음 |
 | `TestViewServesOnlyWhatPassesTheGates`, `TestScreenWithholdsReportsAndWhatWasNotRead`, `TestSecretValuesAreWhatTheReportedLinesHold`, `TestReadFileServesLines`, `TestListFilesNamesOrCountsThem`, `TestSearchFindsLines` | TC-1677 | 없음 |
@@ -236,6 +264,46 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestStartAppWaitsForTheAppsAnswer`, `TestStartDatabaseGivesAnEmptyPostgres`, `TestLoad*` | TC-1679 | 없음 |
 | `TestWriteFileMakesNewFilesOnly` | TC-1680 | 없음 |
 | `TestADirectoryThatHoldsAHiddenPathIsNotShown`, `TestToolsShowOnlyTheirInstallation`, `TestSightFollowsLinks`, `TestTheAccountsHomeIsNotTheWorkers`, `TestEtcShowsCertificatesAndNoKeys` | TC-1681 | 없음 |
+
+### 단계 실행과 기록의 시험
+
+코드는 [`internal/worker/stages`](../internal/worker/stages), [`internal/guide`](../internal/guide), [`internal/worker/opencode`](../internal/worker/opencode)에 있다. 모델은 정해 둔 답을 내는 대역이다. 대역의 결과는 경로의 근거이고 분석의 질의 근거가 아니다.
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `TestAnalysisGoesThroughEveryStage`, `TestResultOfAnAnalysisThatCouldDoNothing`, `TestComponentKindDecidesWhatApplies` | TC-1657 | 실제 모델로 네 종류의 저장소를 분석하는 것, 보고서의 단계 |
+| `TestStagesWithoutTheirConditions`, `TestProviderThatDoesNotAnswer`, `TestTimeLimits`, `TestCancelledStagesKeepTheFinishedTasks` | TC-1658 | 보고서에 남는 것 |
+| `TestStatusComesFromTheRecords`, `TestPassNeedsACommandThatPassed`, `TestNumbersAreThoseOfTheOutput` | TC-1659 | 없음 |
+| `TestStagesWithoutTheirConditions` | TC-1664 | 없음 |
+| `TestGuideIsTheRepositoryFiles`, `TestExampleIsRecordedAndPassesTheChecker` | TC-1669 | 실제 모델로 연습용 앱을 분석하는 것 |
+| `TestStagesProfile` | TC-1690 | 없음 |
+| `TestAnalysisStagesMigration` | TC-1691 | 없음 |
+| `TestStagedRunShowsThirteenStages`, `TestStagedRunProgress`, `TestGivenHoldsWhatTheGuideNames` | TC-1692 | 없음 |
+| `TestLoadRefusesAGuideItCannotFollow` | TC-1693 | 없음 |
+| `TestExampleIsRecordedAndPassesTheChecker`, `TestWrongEntryIsRefusedWithItsField` | TC-1694 | 없음 |
+| `TestStatusComesFromTheRecords`, `TestMissingNamesWhatIsLeft`, `TestPassNeedsACommandThatPassed`, `TestNumbersAreThoseOfTheOutput` | TC-1695 | 없음 |
+| `TestSharesFollowTheGuide`, `TestConversationsKeepToTheirShare`, `TestStatusOfManyConversations` | TC-1696 | 없음 |
+| `TestStoredChecklistIsFilledInAndTrimmed` | TC-1697 | 저장한 목록을 다음 분석에 주는 것 |
+| `TestComponentKindDecidesWhatApplies` | TC-1698 | 없음 |
+| `TestSessionMessageWithTheCallersToolServer`, `TestSessionMessageEndsAfterTheModelFinished` | TC-1699 | 없음 |
+| `TestToolSessionsSaysWhatIsMissing` | TC-1700 | 없음 |
+| `TestFinishedSessionMessageIsScreenedForForeignRequests`, `TestUnlistedToolServerIsScreenedForForeignRequests` | TC-1701 | 없음 |
+| `TestDiscardedConversationLeavesNoRecord` | TC-1702 | 없음 |
+| `TestPlacesOfTheSnapshot` | TC-1703 | 없음 |
+| `TestRecordingTools`, `TestFinishIsSentBackWhileSomethingIsOpen`, `TestToolsStopAtTheConversationsLimits` | TC-1704 | 없음 |
+| `TestStageRecordRoundTrip` | TC-1705 | 없음 |
+| `TestEvidenceOfARecord` | TC-1706 | 없음 |
+| `TestSavedEvidence` | TC-1707 | 없음 |
+| `TestToolResultsOfAStage`, `TestStaticRowsLeaveOutOpengrep` | TC-1708 | 없음 |
+| `TestSecretsAreMaskedBeforeAnEntryIsKept`, `TestSecretOutsideATextRefusesTheEntry`, `TestRecordingToolsMaskSecrets`, `TestMaskOfFoundValues` | TC-1709 | 없음 |
+| `TestPlanFollowsTheStages`, `TestWorkerPlansTheStages` | TC-1710 | 없음 |
+| `TestAnalysisGoesThroughEveryStage`, `TestPromptKeepsToItsLimit` | TC-1711 | 없음 |
+| `TestStagesWithoutTheirConditions`, `TestAttemptModelSaysWhetherItUsesTools` | TC-1712 | 없음 |
+| `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
+| `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatDoesNotAnswer`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |
+| `TestFoundSecretsReachEveryGate` | TC-1715 | 없음 |
+| `TestCancelledStage`, `TestCancelledStagesKeepTheFinishedTasks` | TC-1716 | 없음 |
+| [`scripts/stage_smoke.py`](../scripts/stage_smoke.py), `StageModel`([`scripts/test_fake_model_upstream.py`](../scripts/test_fake_model_upstream.py)) | TC-1717 | 없음 |
 
 ## 분석기
 
@@ -1596,7 +1664,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869, TC-1540 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, ROADMAP | TC-1657~1659,1672 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, ROADMAP | TC-1665,1666 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
@@ -1690,6 +1758,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
   - 이어서 모델 직접 읽기의 제품 경로 시험(TC-437, `scripts/exploration_smoke.py`)을 실행한다. 실제 OpenCode와 가짜 upstream, `--test-upstream` relay를 쓰며 유료 호출이 없다. OpenCode가 없으면(CI) `SKIP(TC-437)`을 출력하고 그 시험만 건너뛰며, 마지막 PASS 줄이 건너뛴 것을 밝힌다.
 - `--exploration`: `--instance` 없이 TC-437과 TC-455만 실행한다.
+- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행한다(TC-1717). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 단계(probe와 run 하나, 호출 상한 15)만 실행한다(**실모델**, 비용 발생, relay 장부를 거치지 않으므로 비용은 따로 기록한다).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
 - `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 약 2분 걸린다.
@@ -1743,7 +1812,7 @@ Linux 검증을 여러 작업으로 나눴으므로 `scripts/ci_coverage.py`가 
 - `gofmt`·`go vet`·`validate_bundle.py`·`corpus.py --check`·CLI 빌드·이 검사 자신은 Linux 작업에서 정확히 한 번 돈다.
 - 브라우저 smoke 앞에는 웹 빌드와 Chromium 설치가 있고, `--nodes`는 `--web`과 같이 돈다.
 - matrix 작업은 `fail-fast: false`이고 `continue-on-error`가 없으며, 센 일을 하는 작업·단계에 조건(`if:`)이 없고, 그 줄은 `|| true` 같은 덧붙임 없이 그대로 돈다.
-- CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다.
+- CI에서 돌리지 않는 것(`--ops-drill`, `--exploration`, `--instance-model`, `--stages`, `--pilot`, `test_opencode_policy.py`, `offline_smoke.py`)은 `CI_NOT_RUN`에 이유와 함께 적혀 있고, 거기 적힌 것을 CI가 고르면 그것도 실패다.
 - `--go`는 `go list ./...`의 package마다 정확히 한 부분에 들고, 나눈 package의 `go test -race -list` 이름이 부분들에 빠짐없이 한 번씩 드는지도 확인한다.
 
 새 smoke나 scripts 시험 파일을 더하면 CI 작업에 넣거나 이유를 적기 전까지 이 검사가 실패한다. `scripts/test_ci_coverage.py`가 부분·smoke·시험 파일·명령을 빼거나 겹치게 한 workflow를 이 검사가 잡는지 시험한다. 이 검사는 무엇을 고르는지를 본다. 고른 시험의 skip은 각 작업 로그의 SKIP 줄과 마지막 PASS 줄로 본다.

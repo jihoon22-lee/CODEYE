@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 // Stage is the user-facing pipeline stage a planned task belongs to
 // (docs/ARCHITECTURE.md#표시-단계와-task-단계). The worker sets it at plan time; the server validates and
 // stores it once. Tasks recorded without a stage have none and are never
@@ -13,22 +15,27 @@ const (
 	StageCodeReview     Stage = "code_review"
 	StageBuild          Stage = "build"
 	StageTest           Stage = "test"
+	StageStructure      Stage = "structure"
+	StageChecklist      Stage = "checklist"
+	StageConformance    Stage = "conformance"
+	StageApp            Stage = "app"
+	StageLoad           Stage = "load"
+	StageRecheck        Stage = "recheck"
+	StageSummary        Stage = "summary"
 )
 
-// TaskStages lists the task stage keys in reading order. The display also has
-// server-derived "source" (before) and "report" (after) stages that no task
-// carries.
-var TaskStages = []Stage{StageEnvironment, StageDocuments, StageBuild, StageTest, StageStaticAnalysis, StageCodeReview}
+// TaskStages lists every task stage key in the order a staged analysis
+// (ProfileStages) goes through them. The display also has server-derived
+// "source" (before) and "report" (after) stages that no task carries.
+var TaskStages = []Stage{StageEnvironment, StageDocuments, StageBuild, StageStaticAnalysis, StageStructure, StageChecklist, StageTest, StageCodeReview, StageConformance, StageApp, StageLoad, StageRecheck, StageSummary}
+
+// ReviewStages lists the stages of the profiles without the fixed stage
+// order (every profile but ProfileStages), in reading order.
+var ReviewStages = []Stage{StageEnvironment, StageDocuments, StageBuild, StageTest, StageStaticAnalysis, StageCodeReview}
 
 // Valid reports whether s is a known task stage. The empty stage is not valid;
 // callers that accept legacy records must check for "" separately.
-func (s Stage) Valid() bool {
-	switch s {
-	case StageEnvironment, StageDocuments, StageStaticAnalysis, StageCodeReview, StageBuild, StageTest:
-		return true
-	}
-	return false
-}
+func (s Stage) Valid() bool { return s != "" && slices.Contains(TaskStages, s) }
 
 // Controlled skip reasons for a planned role that had nothing to review
 // (docs/ARCHITECTURE.md#표시-단계와-task-단계). They are stored in the task reason with status skipped_policy

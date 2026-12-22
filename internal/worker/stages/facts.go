@@ -1,0 +1,591 @@
+package stages
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/report"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/gograph"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/opengrep"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
+)
+
+// Bounds of the tool results a stage is handed. What is past one is counted
+// in the section's head.
+const (
+	maxHandedFindings = 300
+	maxHandedSecrets  = 100
+	maxHandedPatterns = 40
+	maxDeferredRules  = 60
+	maxMeasured       = 150
+	maxEdges          = 200
+	maxListed         = 400
+	maxMessageShown   = 300
+)
+
+// section is one part of the tool results: its lines may be cut from the
+// end when a prompt is too long.
+type section struct {
+	Title string
+	Lines []string
+}
+
+// facts are what the platform's own tools found for one stage.
+type facts struct {
+	Sections []section
+	// Findings are the tool results with an id a record may name, and Order
+	// those ids as they were listed.
+	Findings map[string]stagedoc.Finding
+	Order    []string
+	// Entries are records that need no model: which tools ran.
+	Entries map[string][]guide.Entry
+}
+
+// known are a stage's lists with what the platform records by itself in the
+// ones left empty.
+func (f facts) known(lists map[string][]guide.Entry) map[string][]guide.Entry {
+	out := maps.Clone(lists)
+	for name, l := range f.Entries {
+		if len(out[name]) == 0 {
+			out[name] = l
+		}
+	}
+	return out
+}
+
+func (f *facts) add(title string, lines ...string) {
+	if len(lines) > 0 {
+		f.Sections = append(f.Sections, section{title, lines})
+	}
+}
+
+// toolWork is what the tool tasks of an attempt left. Read-only analyzers
+// report from several goroutines.
+type toolWork struct {
+	job analysis.Job
+
+	mu      sync.Mutex
+	specs   []analysis.TaskSpec
+	results map[string]analysis.TaskResult
+}
+
+func (w *toolWork) put(spec analysis.TaskSpec, r analysis.TaskResult) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, twice := w.results[spec.Key]; !twice {
+		w.specs = append(w.specs, spec)
+	}
+	w.results[spec.Key] = r
+}
+
+// work is one tool task with its result.
+type work struct {
+	spec   analysis.TaskSpec
+	result analysis.TaskResult
+}
+
+func (w *toolWork) all(keep func(analysis.TaskSpec) bool) []work {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []work
+	for _, s := range w.specs {
+		if keep(s) {
+			out = append(out, work{s, w.results[s.Key]})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b work) int { return cmp.Compare(a.spec.Key, b.spec.Key) })
+	return out
+}
+
+// artifact reads the first artifact of a media type into v. Its writer runs
+// in this process and validated it.
+func (w work) artifact(media string, v any) bool {
+	for _, a := range w.result.Artifacts {
+		if a.MediaType != media {
+			continue
+		}
+		b, err := os.ReadFile(a.Path)
+		return err == nil && json.Unmarshal(b, v) == nil
+	}
+	return false
+}
+
+// observations is a task's analyzer document in the common envelope; ok is
+// false for a go vet document, which has its own (vet).
+func (w work) observations() (doc obsdoc.Document, vet *govet.Document, ok bool) {
+	if w.artifact(analysis.MediaObservations, &doc) && doc.Analyzer.ID != "" {
+		return doc, nil, true
+	}
+	var v govet.Document
+	if w.artifact(analysis.MediaObservations, &v) && v.AnalyzerID != "" {
+		return obsdoc.Document{}, &v, true
+	}
+	return obsdoc.Document{}, nil, false
+}
+
+func jsonLine(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	var out any
+	_ = json.Unmarshal(b, &out)
+	var text strings.Builder
+	e := json.NewEncoder(&text)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(out)
+	return strings.TrimSpace(text.String())
+}
+
+// whyText words a task's status and reason code.
+func whyText(status domain.TaskStatus, reason string) string {
+	if reason == "" {
+		return string(status)
+	}
+	text, known := report.Korean.CodeLabel(reason)
+	if !known {
+		return string(status) + ", " + reason
+	}
+	return text
+}
+
+func at(path string, start, end int) string {
+	if start < 1 {
+		start = 1
+	}
+	if end > start {
+		return fmt.Sprintf("%s:%d-%d", path, start, end)
+	}
+	return fmt.Sprintf("%s:%d", path, start)
+}
+
+func short(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-3]) + "..."
+	}
+	return s
+}
+
+// of gathers the tool results of one stage.
+func (w *toolWork) of(stage string) facts {
+	f := facts{Findings: map[string]stagedoc.Finding{}, Entries: map[string][]guide.Entry{}}
+	switch domain.Stage(stage) {
+	case domain.StageEnvironment:
+		w.environment(&f)
+	case domain.StageDocuments:
+		w.documents(&f)
+	case domain.StageBuild:
+		w.build(&f)
+	case domain.StageStaticAnalysis:
+		w.static(&f)
+	case domain.StageStructure:
+		w.structure(&f)
+	case domain.StageTest:
+		w.tests(&f)
+	}
+	return f
+}
+
+func (w *toolWork) environment(f *facts) {
+	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Key == envdoc.TaskEnvironment }) {
+		var d envdoc.Document
+		if !t.artifact(envdoc.MediaType, &d) {
+			f.add("환경 읽기", "돌지 못했다: "+whyText(t.result.Status, t.result.Reason))
+			continue
+		}
+		var lines []string
+		for _, m := range d.Modules {
+			lines = append(lines, jsonLine(map[string]any{"path": m.Path, "ecosystem": m.Ecosystem, "manifests": m.Manifests, "in_scope": m.InScope}))
+		}
+		f.add(fmt.Sprintf("모듈 %d개", len(lines)), lines...)
+		if d.Environment == nil {
+			continue
+		}
+		lines = nil
+		for _, r := range d.Environment.Requirements {
+			lines = append(lines, fmt.Sprintf("%s %s %s", r.Tool, r.Constraint, at(r.Source.Path, r.Source.StartLine, r.Source.EndLine)))
+		}
+		f.add("적힌 버전 요구", lines...)
+		versions := map[string]string{}
+		for _, o := range d.Environment.Observations {
+			versions[o.Tool] = o.Status
+			if o.Version != nil {
+				versions[o.Tool] = *o.Version
+			}
+		}
+		for _, o := range d.Environment.AnalyzerTools {
+			if o.Version != nil {
+				versions[o.Tool] = *o.Version
+			}
+		}
+		if len(versions) > 0 {
+			f.add("이 컴퓨터의 도구와 버전", jsonLine(versions))
+		}
+	}
+}
+
+func (w *toolWork) documents(f *facts) {
+	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Key == envdoc.TaskDocuments }) {
+		var d envdoc.Document
+		if !t.artifact(envdoc.MediaType, &d) || d.Documents == nil {
+			f.add("문서 찾기", "돌지 못했다: "+whyText(t.result.Status, t.result.Reason))
+			continue
+		}
+		var lines []string
+		for _, i := range d.Documents.Items {
+			line := i.Path + " " + i.Class
+			if i.LineCount != nil {
+				line += fmt.Sprintf(" %d줄", *i.LineCount)
+			}
+			lines = append(lines, line)
+		}
+		f.add(fmt.Sprintf("찾은 문서 %d개(경로, 종류, 줄 수)", len(lines)), lines...)
+	}
+}
+
+func (w *toolWork) build(f *facts) {
+	var lines []string
+	for _, t := range w.all(func(s analysis.TaskSpec) bool { return strings.HasPrefix(s.Key, depdoc.TaskPrefix) }) {
+		var d depdoc.Record
+		if !t.artifact(depdoc.MediaType, &d) {
+			lines = append(lines, t.spec.Key+": "+whyText(t.result.Status, t.result.Reason))
+			continue
+		}
+		line := fmt.Sprintf("%s(%s): %s, 받음 %d", d.Module.Path, d.Manager.Name, d.State, d.Counts.Prepared)
+		if d.Counts.Declared != nil {
+			line += fmt.Sprintf(", 적힌 수 %d", *d.Counts.Declared)
+		}
+		if d.Counts.Failed > 0 {
+			line += fmt.Sprintf(", 못 받음 %d", d.Counts.Failed)
+		}
+		if d.Reason != nil {
+			line += ". " + whyText(t.result.Status, *d.Reason)
+		}
+		for _, x := range d.FailedItems[:min(len(d.FailedItems), 10)] {
+			line += "; " + x.Name + " " + x.Reason
+		}
+		lines = append(lines, line)
+	}
+	f.add("플랫폼이 분석기를 위해 미리 받아 본 의존성(작업 사본에는 들어 있지 않다)", lines...)
+	lines = nil
+	for _, t := range w.all(func(s analysis.TaskSpec) bool {
+		return s.Stage == domain.StageBuild && !strings.HasPrefix(s.Key, depdoc.TaskPrefix)
+	}) {
+		lines = append(lines, t.spec.Key+": "+whyText(t.result.Status, t.result.Reason))
+	}
+	f.add("그 밖의 준비 작업", lines...)
+}
+
+// analyzers are the analyzer tasks, whichever stage they are shown under.
+func (w *toolWork) analyzers() []work {
+	return w.all(func(s analysis.TaskSpec) bool {
+		return s.Stage == domain.StageStaticAnalysis || s.Stage == domain.StageStructure
+	})
+}
+
+// toolName is the analyzer's name in a task key: ruff.m01 is ruff.
+func toolName(key string) string { name, _, _ := strings.Cut(key, "."); return name }
+
+// tools are the analyzers that were planned, each with how it went: records
+// the platform can make by itself.
+func (w *toolWork) tools() []guide.Entry {
+	type tally struct {
+		ran, all, files int
+		missing         bool
+		why             string
+	}
+	by := map[string]*tally{}
+	var names []string
+	for _, t := range w.analyzers() {
+		name := toolName(t.spec.Key)
+		c := by[name]
+		if c == nil {
+			c = &tally{}
+			by[name] = c
+			names = append(names, name)
+		}
+		c.all++
+		switch t.result.Status {
+		case domain.TaskSucceeded:
+			c.ran++
+			if d, vet, ok := t.observations(); ok && vet == nil {
+				c.files += len(d.Coverage.ProcessedPaths)
+			}
+		case domain.TaskUnsupported, domain.TaskSkippedPolicy:
+			c.missing = true
+		}
+		if t.result.Status != domain.TaskSucceeded && c.why == "" {
+			c.why = whyText(t.result.Status, t.result.Reason)
+		}
+	}
+	var out []guide.Entry
+	for _, name := range names {
+		c := by[name]
+		e := guide.Entry{"name": name, "result": "ran", "note": "플랫폼이 돌렸다"}
+		switch {
+		case c.ran == 0 && c.missing:
+			e["result"], e["note"] = "missing", c.why
+		case c.ran == 0:
+			e["result"], e["note"] = "failed", c.why
+		default:
+			if c.files > 0 {
+				e["note"] = fmt.Sprintf("플랫폼이 돌렸다. 파일 %d개를 보았다", c.files)
+			}
+			if c.ran < c.all {
+				e["note"] = fmt.Sprintf("%s. 작업 %d개 가운데 %d개만 돌았다. %s", e["note"], c.all, c.ran, c.why)
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func (w *toolWork) lookup() func(string) (string, bool) {
+	shas := map[string]string{}
+	for _, e := range w.job.Snapshot.Manifest.Entries {
+		if e.Kind == "file" && e.ExcludedReason == "" {
+			shas[e.Path] = e.SHA256
+		}
+	}
+	return func(p string) (string, bool) { s, ok := shas[p]; return s, ok }
+}
+
+// static lists what the report shows first of the static analysis, each
+// under an id a judgement names; the rest is told by counts.
+func (w *toolWork) static(f *facts) {
+	tools := w.tools()
+	f.Entries["tools"] = tools
+	var lines []string
+	for _, e := range tools {
+		lines = append(lines, fmt.Sprintf("%s: %s. %s", e["name"], e["result"], e["note"]))
+	}
+	f.add("플랫폼이 돌린 도구", lines...)
+
+	in := report.StaticRecheckInput{Lookup: w.lookup(), Settings: w.job.RepositorySettings}
+	if w.job.RawConfidence {
+		in.Tools = report.ReadStaticToolConfig(w.job.Snapshot, w.job.ToolOptions)
+	}
+	type row struct {
+		report.StaticRecheckRow
+		task string
+	}
+	// patterns are the rows of the pattern scan: the report sets all of them
+	// aside because no rule of it is right often enough (A192), and only
+	// reading the code tells which one is real. They are handed over so
+	// that the stage can.
+	var shown, patterns []row
+	type rest struct {
+		tool, rule string
+		n          int
+		examples   []string
+	}
+	deferred := map[string]*rest{}
+	var secrets []row
+	for _, t := range w.analyzers() {
+		doc, vet, ok := t.observations()
+		if !ok {
+			continue
+		}
+		in.TaskKey = t.spec.Key
+		first := map[string]bool{}
+		var rows []report.StaticRecheckRow
+		later := func(tool, rule, path string, line int, message string) {
+			if first[fmt.Sprint(rule, "\x00", path, "\x00", line, "\x00", message)] {
+				return
+			}
+			r := deferred[tool+" "+rule]
+			if r == nil {
+				r = &rest{tool: tool, rule: rule}
+				deferred[tool+" "+rule] = r
+			}
+			if r.n++; len(r.examples) < 3 {
+				r.examples = append(r.examples, at(path, line, 0))
+			}
+		}
+		mark := func() {
+			for _, r := range rows {
+				first[fmt.Sprint(r.RuleID, "\x00", r.Path, "\x00", r.StartLine, "\x00", r.Message)] = true
+				shown = append(shown, row{r, t.spec.Key})
+			}
+		}
+		if vet != nil {
+			in.Succeeded = vet.Outcome.TaskStatus == domain.TaskSucceeded
+			rows = report.GoVetRowsShownFirst(*vet, in)
+			mark()
+			for _, o := range vet.Observations {
+				if o.Location != nil {
+					later(o.Tool, o.RuleID, o.Location.Path, o.Location.StartLine, o.RawMessage)
+				}
+			}
+			continue
+		}
+		in.Succeeded = doc.Outcome.TaskStatus == domain.TaskSucceeded
+		rows = report.StaticRowsShownFirst(doc, in)
+		mark()
+		if doc.Analyzer.ID == opengrep.AnalyzerID {
+			aside := in
+			aside.Reference = report.RefNoisyRule
+			for _, r := range report.StaticRowsShownFirst(doc, aside) {
+				first[fmt.Sprint(r.RuleID, "\x00", r.Path, "\x00", r.StartLine, "\x00", r.Message)] = true
+				patterns = append(patterns, row{r, t.spec.Key})
+			}
+		}
+		for _, o := range doc.Observations {
+			if o.Location == nil || o.Suppressed || o.Metric != nil {
+				continue
+			}
+			switch report.ObservationArea(report.Observation{TaskKey: t.spec.Key, Tool: doc.Analyzer.ID, RuleID: o.RuleID}) {
+			case report.AreaSecrets:
+				secrets = append(secrets, row{report.StaticRecheckRow{ObservationID: o.ID, Tool: doc.Analyzer.ID, RuleID: o.RuleID, Path: o.Location.Path, StartLine: o.Location.StartLine,
+					Message: "비밀 값으로 보이는 글자"}, t.spec.Key})
+			case report.AreaStatic:
+				later(doc.Analyzer.ID, o.RuleID, o.Location.Path, o.Location.StartLine, o.RawMessage)
+			}
+		}
+	}
+	bySeverity := func(a, b row) int { return severity.Rank(b.Severity) - severity.Rank(a.Severity) }
+	slices.SortStableFunc(shown, bySeverity)
+	slices.SortStableFunc(patterns, bySeverity)
+	list := func(title string, rows []row, limit int) {
+		lines := []string{}
+		for _, r := range rows[:min(len(rows), limit)] {
+			id := fmt.Sprintf("F%d", len(f.Order)+1)
+			f.Order = append(f.Order, id)
+			f.Findings[id] = stagedoc.Finding{TaskKey: r.task, ObservationID: r.ObservationID}
+			lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s %s %s %s %s %s", id, r.Tool, r.RuleID, at(r.Path, r.StartLine, r.EndLine), r.Severity, short(r.Message, maxMessageShown))))
+		}
+		head := fmt.Sprintf("%s %d건", title, len(rows))
+		if len(rows) > limit {
+			head += fmt.Sprintf(" 가운데 앞 %d건", limit)
+		}
+		f.add(head+"(id, 도구, 규칙, 위치, 심각도, 설명)", lines...)
+	}
+	list("먼저 볼 도구 결과", shown, maxHandedFindings)
+	if len(patterns) > 0 {
+		list("코드를 읽고 맞는지 정할 패턴 검사 결과", patterns, maxHandedPatterns)
+	}
+	list("비밀 값 검사 결과", secrets, maxHandedSecrets)
+
+	var rests []*rest
+	n := 0
+	for _, r := range deferred {
+		rests = append(rests, r)
+		n += r.n
+	}
+	slices.SortFunc(rests, func(a, b *rest) int {
+		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.tool+a.rule, b.tool+b.rule))
+	})
+	lines = nil
+	for _, r := range rests[:min(len(rests), maxDeferredRules)] {
+		lines = append(lines, fmt.Sprintf("%s %s: %d건, 예 %s", r.tool, r.rule, r.n, strings.Join(r.examples, ", ")))
+	}
+	f.add(fmt.Sprintf("참고로 미뤄 둔 결과 %d건(판단하지 않아도 된다. 도구, 규칙, 수, 예)", n), lines...)
+}
+
+func (w *toolWork) structure(f *facts) {
+	type measured struct {
+		value int
+		line  string
+	}
+	var complexity, duplicates []measured
+	var rules []string
+	for _, t := range w.analyzers() {
+		doc, vet, ok := t.observations()
+		if !ok || vet != nil {
+			continue
+		}
+		for _, o := range doc.Observations {
+			if o.Location == nil || o.Suppressed {
+				continue
+			}
+			place := at(o.Location.Path, o.Location.StartLine, o.Location.EndLine)
+			switch {
+			case o.Metric != nil && o.Metric.Name == jscpd.MetricDuplicate:
+				other := ""
+				if len(o.Related) > 0 && o.Related[0].Location != nil {
+					other = " = " + at(o.Related[0].Location.Path, o.Related[0].Location.StartLine, o.Related[0].Location.EndLine)
+				}
+				duplicates = append(duplicates, measured{o.Metric.Value, fmt.Sprintf("%s%s (%d줄)", place, other, o.Metric.Value)})
+			case o.Metric != nil:
+				complexity = append(complexity, measured{o.Metric.Value, fmt.Sprintf("%s %s %d (기준 %d) %s", place, o.Metric.Name, o.Metric.Value, o.Metric.Threshold, short(o.RawMessage, 80))})
+			case report.ObservationArea(report.Observation{TaskKey: t.spec.Key, Tool: doc.Analyzer.ID, RuleID: o.RuleID}) == report.AreaStructure:
+				rules = append(rules, fmt.Sprintf("%s %s %s", place, o.RuleID, short(o.RawMessage, 160)))
+			}
+		}
+	}
+	list := func(title string, l []measured) {
+		slices.SortStableFunc(l, func(a, b measured) int { return b.value - a.value })
+		var lines []string
+		for _, m := range l[:min(len(l), maxMeasured)] {
+			lines = append(lines, m.line)
+		}
+		head := fmt.Sprintf("%s %d곳", title, len(l))
+		if len(l) > maxMeasured {
+			head += fmt.Sprintf(" 가운데 큰 것부터 %d곳", maxMeasured)
+		}
+		f.add(head, lines...)
+	}
+	list("복잡한 함수", complexity)
+	list("중복된 코드", duplicates)
+	f.add(fmt.Sprintf("의존 규칙을 어긴 곳 %d곳", len(rules)), rules[:min(len(rules), maxMeasured)]...)
+	for _, t := range w.all(func(analysis.TaskSpec) bool { return true }) {
+		var g gograph.Document
+		if !t.artifact(gograph.MediaType, &g) {
+			continue
+		}
+		var edges []string
+		for _, e := range g.Edges {
+			if e.Kind == "production" {
+				edges = append(edges, e.From+" -> "+e.To)
+			}
+		}
+		head := fmt.Sprintf("Go 패키지의 의존 %d개(%s)", len(edges), g.Module)
+		if len(edges) > maxEdges {
+			head += fmt.Sprintf(" 가운데 앞 %d개", maxEdges)
+		}
+		f.add(head, edges[:min(len(edges), maxEdges)]...)
+	}
+}
+
+func (w *toolWork) tests(f *facts) {
+	var lines []string
+	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
+		line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
+		var d resultdoc.Document
+		if t.artifact(resultdoc.MediaType, &d) {
+			line += fmt.Sprintf(". %s 통과 %d, 실패 %d, 건너뜀 %d", d.Runner, d.Counts.Passed, d.Counts.Failed, d.Counts.Skipped)
+			failed := 0
+			for _, c := range d.Cases {
+				if c.Status != "failed" {
+					continue
+				}
+				if failed++; failed > 20 {
+					break
+				}
+				line += "; 실패 " + c.Name
+				if c.Path != "" {
+					line += " " + at(c.Path, c.Line, 0)
+				}
+			}
+		}
+		lines = append(lines, line)
+	}
+	f.add("플랫폼이 돌려 본 기존 테스트(번호가 없으므로 근거로 쓰려면 다시 돌린다)", lines...)
+}

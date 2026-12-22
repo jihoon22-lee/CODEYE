@@ -22,7 +22,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
-var profiles = map[string]bool{"deep-review": true, "with-tests": true, "focused": true}
+var profiles = map[string]bool{"deep-review": true, "with-tests": true, "focused": true, "stages": true}
 
 var (
 	hex64       = regexp.MustCompile(`^[0-9a-f]{64}$`)

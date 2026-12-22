@@ -41,13 +41,17 @@ type StaticRecheckRow struct {
 // succeeded (the controller's acceptance, as the worker knows it), the
 // repository's analyzer configuration (StaticToolConfig; the zero value
 // when the run records none) and the repository settings file's effect
-// (nil without one).
+// (nil without one). Reference asks for the rows the grade puts on the
+// reference list for that reason instead of the rows shown first (empty):
+// a stage that reads the code can judge the rows of a noisy rule, which no
+// single rule can (A192).
 type StaticRecheckInput struct {
 	TaskKey   string
 	Lookup    func(path string) (sha string, ok bool)
 	Succeeded bool
 	Tools     StaticToolConfig
 	Settings  *reposettings.Applied
+	Reference string
 }
 
 // StaticToolConfig is the repository's analyzer configuration record as the
@@ -172,7 +176,8 @@ func GoVetRowsShownFirst(d govet.Document, in StaticRecheckInput) []StaticRechec
 }
 
 // shownFirst grades each group as gradeResults does and keeps the groups of
-// the static analysis area on the default list.
+// the static analysis area on the default list, or the groups set aside for
+// in.Reference.
 func shownFirst(groups map[string]*staticGroup, order []string, in StaticRecheckInput, compiler bool) []StaticRecheckRow {
 	var out []StaticRecheckRow
 	for _, k := range order {
@@ -197,7 +202,7 @@ func shownFirst(groups map[string]*staticGroup, order []string, in StaticRecheck
 				break
 			}
 		}
-		if !shown {
+		if in.Reference == "" && !shown || in.Reference != "" && (shown || c.observation(first) != in.Reference) {
 			continue
 		}
 		l := first.Location
