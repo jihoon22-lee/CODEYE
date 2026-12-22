@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -101,6 +102,39 @@ func inputs(job analysis.Job, name string) []source.Entry {
 	return files
 }
 
+// wholeModules are the files of inScope that belong to a module whose every
+// source is in scope: the relations of half a module say nothing about it.
+// A JavaScript module is the directory of a package.json; an import
+// contract covers the whole repository.
+func wholeModules(job analysis.Job, name string, inScope []source.Entry) []source.Entry {
+	if job.Scope.Kind != "paths" {
+		return inScope
+	}
+	full := job
+	full.Scope = domain.Scope{Kind: "full"}
+	packages := map[string]bool{}
+	if name == DependencyCruiser {
+		for _, e := range anypack.Files(full, func(p string) bool { return path.Base(p) == "package.json" }, true) {
+			packages[pack.DirOf(e.Path)] = true
+		}
+	}
+	module := func(p string) string {
+		dir := pack.DirOf(p)
+		for !packages[dir] && dir != "." {
+			dir = pack.DirOf(dir)
+		}
+		return dir
+	}
+	missing := map[string]int{}
+	for _, e := range inputs(full, name) {
+		missing[module(e.Path)]++
+	}
+	for _, e := range inScope {
+		missing[module(e.Path)]--
+	}
+	return slices.DeleteFunc(slices.Clone(inScope), func(e source.Entry) bool { return missing[module(e.Path)] != 0 })
+}
+
 type Analyzer struct {
 	tool    *anypack.Tool
 	desc    pack.Descriptor
@@ -167,12 +201,16 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	}
 	doc := a.document(run)
 	var outcome anypack.Outcome
-	files := inputs(job, a.desc.Name)
-	if len(files) == 0 {
+	inScope := inputs(job, a.desc.Name)
+	files := wholeModules(job, a.desc.Name, inScope)
+	if len(inScope) == 0 {
 		outcome.Fail(domain.TaskUnsupported, anypack.ReasonNoAnalyzableFiles, obsdoc.ExitNotRun)
-	} else if job.Scope.Kind == "paths" && !slices.Contains(anypack.Roots(job.Scope), ".") {
+	} else if len(files) == 0 {
 		outcome.Fail(domain.TaskUnsupported, "dependency_graph_scope_requires_full", obsdoc.ExitNotRun)
 	} else {
+		if len(files) < len(inScope) {
+			doc.Limitations = append(doc.Limitations, "dependency_sources_omitted")
+		}
 		stage, err := run.Mkdir("project")
 		if err != nil {
 			outcome.Fail(domain.TaskFailed, "scratch_unavailable", obsdoc.ExitNotRun)

@@ -318,7 +318,7 @@ func parseCruiser(run *anypack.Run, files []source.Entry, doc *obsdoc.Document, 
 			}
 		}
 	}
-	if len(seen) != len(files) {
+	if len(seen) != len(files) && !slices.Contains(doc.Limitations, "dependency_sources_omitted") {
 		doc.Limitations = append(doc.Limitations, "dependency_sources_omitted")
 	}
 	resolver := anypack.NewResolver(run.Job.Snapshot.SnapshotDir, files, nil)
