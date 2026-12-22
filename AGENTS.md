@@ -50,7 +50,7 @@
 
 ## 분석 지침 변경
 
-- 분석 단계의 지침은 `prompts/guide/` 한 벌이다. 고치면 심어 둔 문제가 있는 작은 앱을 한 번 분석해 검증한다([A204](docs/DECISIONS.md#분석-단계)). 아래 두 규칙의 읽지 않을 자료에는 그 앱의 정답도 든다.
+- 분석 단계의 지침은 `prompts/guide/` 한 벌이다. 고치면 심어 둔 문제가 있는 작은 앱을 한 번 분석해 검증한다([A204](docs/DECISIONS.md#분석-단계)). 앱은 `fixtures/practice-app/app`에 있다. 지침을 고치는 작성자는 그 정답(`fixtures/practice-app/answers`)과 아래 규칙의 읽지 않을 자료를 읽지 않는다.
 - 검토 지침 개정은 `prompts/review/` 하나에 하고, 합성 회귀 집합의 실행 한 번으로 검증한다([품질 평가](docs/EVALUATION.md)).
 - 검토 지침을 고치는 작성자는 [보류 평가 결과](docs/EVALUATION-RESULTS.md), `fixtures/quality-holdout/`, `fixtures/project-defects/`(dev 분할 포함)를 읽지 않는다. 그 내용을 다른 문서에 요약해 옮기지도 않는다.
 - 실제 모델 호출은 소유자가 정한 예산의 장부를 거친다. 예산이 부족하면 멈추고 보고한다.

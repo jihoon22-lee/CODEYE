@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""분석 결과 파일을 검사한다. 표준 라이브러리만 쓴다.
+
+    python3 prompts/guide/check_result.py analysis-result.json
+    python3 prompts/guide/check_result.py analysis-result.json --commands commands.jsonl
+    python3 prompts/guide/check_result.py --self-test
+
+틀린 곳마다 한 줄을 쓰고 1로 끝난다. 틀린 곳이 없으면 요약을 쓰고 0으로 끝난다.
+"""
+import argparse
+import copy
+import json
+import math
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[2]
+SCHEMA = HERE / "schemas" / "analysis-result.schema.json"
+GUIDE = HERE / "prompts" / "guide"
+EXAMPLE = HERE / "examples" / "analysis-result.json"
+
+RECHECKED = ("error", "vulnerability", "doc_gap")
+RUN_STAGES = ("build", "test", "app", "load")
+# 구성 요소의 종류가 정하는, 반드시 해당하는 단계
+MUST_APPLY = {
+    "web_app": ("build", "test", "app"),
+    "api_server": ("build", "test", "app", "load"),
+    "cli": ("build", "test", "app"),
+    "library": ("build", "test", "app"),
+    "desktop_app": ("build", "test", "app"),
+    "worker": ("build", "test"),
+}
+
+ANNOTATIONS = {"$schema", "$id", "$defs", "title", "description"}
+CHECKED = {
+    "$ref", "type", "const", "enum", "required", "properties", "additionalProperties", "items",
+    "minItems", "uniqueItems", "pattern", "minimum", "allOf", "anyOf", "if", "then",
+}
+
+
+# --- 파일 읽기 --------------------------------------------------------------
+
+def load_json(text):
+    """JSON을 읽는다. 같은 필드가 두 번 있거나 수가 아닌 수(NaN, Infinity)가 있으면 거절한다."""
+    def finite(word):
+        value = float(word)
+        if not math.isfinite(value):
+            raise ValueError(f"쓸 수 없는 수 {word}")
+        return value
+
+    def once(pairs):
+        for name, count in Counter(name for name, _ in pairs).items():
+            if count > 1:
+                raise ValueError(f"같은 필드가 {count}번 있다: {name}")
+        return dict(pairs)
+
+    return json.loads(text, parse_float=finite, parse_constant=finite, object_pairs_hook=once)
+
+
+# --- 결과 양식 -------------------------------------------------------------
+
+def is_type(value, name):
+    if name == "object":
+        return isinstance(value, dict)
+    if name == "array":
+        return isinstance(value, list)
+    if name == "string":
+        return isinstance(value, str)
+    if name == "boolean":
+        return isinstance(value, bool)
+    if name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if name == "integer":
+        return is_type(value, "number") and value == int(value)
+    raise ValueError(f"모르는 type: {name}")
+
+
+def same(a, b):
+    return a == b and isinstance(a, bool) == isinstance(b, bool)
+
+
+def show(value):
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+def walk(value, schema, root, at):
+    """값이 schema에 맞지 않는 곳을 문장으로 돌려준다."""
+    errors = []
+    if "$ref" in schema:
+        errors += walk(value, root["$defs"][schema["$ref"].removeprefix("#/$defs/")], root, at)
+    if "type" in schema and not is_type(value, schema["type"]):
+        return errors + [f"{at}: 값의 종류가 {schema['type']} 아님: {show(value)}"]
+    if "const" in schema and not same(value, schema["const"]):
+        errors.append(f"{at}: 정해진 값 {show(schema['const'])}만 쓴다")
+    if "enum" in schema and not any(same(value, v) for v in schema["enum"]):
+        errors.append(f"{at}: 쓸 수 없는 값 {show(value)}. 쓸 수 있는 값: {', '.join(schema['enum'])}")
+    if isinstance(value, str) and "pattern" in schema and not re.search(schema["pattern"], value):
+        errors.append(f"{at}: 모양이 틀린 값 {show(value)}. 규칙: {schema['pattern']}")
+    if "minimum" in schema and is_type(value, "number") and value < schema["minimum"]:
+        errors.append(f"{at}: {schema['minimum']}보다 작을 수 없다")
+    if isinstance(value, dict):
+        for name in schema.get("required", []):
+            if name not in value:
+                errors.append(f"{at}: {name} 필드가 빠졌다")
+        known = schema.get("properties", {})
+        for name, item in value.items():
+            if name in known:
+                errors += walk(item, known[name], root, f"{at}.{name}")
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"{at}: {name} 필드는 양식에 없다")
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0):
+            errors.append(f"{at}: 적어도 {schema['minItems']}개가 있어야 한다")
+        if schema.get("uniqueItems") and len({json.dumps(v, sort_keys=True) for v in value}) != len(value):
+            errors.append(f"{at}: 같은 값이 두 번 있다")
+        if "items" in schema:
+            for n, item in enumerate(value):
+                errors += walk(item, schema["items"], root, f"{at}[{n}]")
+    for part in schema.get("allOf", []):
+        errors += walk(value, part, root, at)
+    if "anyOf" in schema and all(walk(value, part, root, at) for part in schema["anyOf"]):
+        names = [name for part in schema["anyOf"] for name in part.get("required", [])]
+        errors.append(f"{at}: 다음 필드 가운데 적어도 하나를 채운다: {', '.join(names)}")
+    if "if" in schema and not walk(value, schema["if"], root, at):
+        errors += walk(value, schema.get("then", {}), root, at)
+    return errors
+
+
+def schema_faults(schema, at="schema"):
+    """이 검사기가 다루지 못하는 낱말과 닫히지 않은 object를 찾는다."""
+    faults = [f"{at}: 검사기가 모르는 낱말 {k}" for k in schema if k not in ANNOTATIONS | CHECKED]
+    if schema.get("type") == "object" and schema.get("additionalProperties") is not False:
+        faults.append(f"{at}: additionalProperties가 false가 아니다")
+    for name in ("properties", "$defs"):
+        for key, part in schema.get(name, {}).items():
+            faults += schema_faults(part, f"{at}.{key}")
+    for name in ("items", "if", "then"):
+        if name in schema:
+            faults += schema_faults(schema[name], f"{at}.{name}")
+    for name in ("allOf", "anyOf"):
+        for n, part in enumerate(schema.get(name, [])):
+            faults += schema_faults(part, f"{at}.{name}[{n}]")
+    return faults
+
+
+# --- 기록 사이의 관계 --------------------------------------------------------
+
+def location_faults(value, at):
+    """상위 폴더로 나가는 경로와 뒤집힌 줄 범위를 찾는다."""
+    if isinstance(value, dict):
+        return [e for k, v in value.items() for e in location_faults(v, f"{at}.{k}")]
+    if not isinstance(value, list):
+        if at.endswith((".location", ".path", ".test_path")):
+            return location_faults([value], at)
+        return []
+    if not at.endswith((".locations", ".files", ".scope", ".location", ".path", ".test_path")) or any(
+        not isinstance(v, str) for v in value
+    ):
+        return [e for n, v in enumerate(value) for e in location_faults(v, f"{at}[{n}]")]
+    errors = []
+    for text in value:
+        path, _, lines = text.partition(":")
+        if ".." in path.split("/"):
+            errors.append(f"{at}: 프로젝트 밖을 가리키는 경로 {text}")
+        first, _, last = lines.partition("-")
+        if last and int(last) < int(first):
+            errors.append(f"{at}: 끝 줄이 첫 줄보다 앞인 범위 {text}")
+    return errors
+
+
+def commands_used(value, at):
+    """(명령 번호, 적힌 곳)을 모두 돌려준다."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "command_id":
+                yield item, f"{at}.{key}"
+            elif key == "evidence":
+                for number in item:
+                    yield number, f"{at}.{key}"
+            else:
+                yield from commands_used(item, f"{at}.{key}")
+    elif isinstance(value, list):
+        for n, item in enumerate(value):
+            yield from commands_used(item, f"{at}[{n}]")
+
+
+def relation_faults(result, plan, commands=None):
+    errors = []
+    stages = result["stages"]
+    order = [s["id"] for s in plan["stages"]]
+    if list(stages) != order:
+        errors.append(f"stages: 단계의 순서가 다르다. 맞는 순서: {', '.join(order)}")
+
+    for stage in plan["stages"]:
+        for name, keys in stage["records"].items():
+            seen = Counter(tuple(e[k] for k in keys) for e in stages[stage["id"]][name])
+            for key, count in seen.items():
+                if count > 1:
+                    errors.append(f"{stage['id']}.{name}: 같은 이름으로 거듭 적은 항목 {', '.join(map(str, key))}")
+
+    problems = {}
+    for name in order:
+        for entry in stages[name].get("problems", []):
+            if entry["id"] in problems and name != problems[entry["id"]][0]:
+                errors.append(f"{name}.problems: {problems[entry['id']][0]}에도 있는 문제 id {entry['id']}")
+            problems.setdefault(entry["id"], (name, entry))
+
+    items = {e["id"]: e for e in stages["checklist"]["items"]}
+    known = {
+        "checklist_id": (set(items), "점검 목록"),
+        "promise_id": ({e["id"] for e in stages["documents"]["promises"]}, "약속 목록"),
+        "problem_id": (set(problems), "문제 목록"),
+        "component_id": ({e["id"] for e in stages["environment"]["components"]}, "구성 요소 목록"),
+    }
+    for name in order:
+        for list_name, entries in stages[name].items():
+            if not isinstance(entries, list):
+                continue
+            for n, entry in enumerate(entries):
+                at = f"{name}.{list_name}[{n}]"
+                for field, (ids, where) in known.items():
+                    if field in entry and entry[field] not in ids:
+                        errors.append(f"{at}: {where}에 없는 {field} {entry[field]}")
+                for problem in entry.get("problem_ids", []):
+                    if problem not in problems:
+                        errors.append(f"{at}: 문제 목록에 없는 problem_ids {problem}")
+    for entry in stages["checklist"]["removed"]:
+        if entry["id"] in items:
+            errors.append(f"checklist.removed: 점검 목록에도 있는 항목 {entry['id']}")
+
+    for name in ("app", "load"):
+        for entry in stages[name]["problems"]:
+            if not entry.get("locations") and "checklist_id" not in entry:
+                errors.append(f"{name}.problems: 코드 위치가 없으면 checklist_id를 적는다. 문제 {entry['id']}")
+
+    judged = Counter(f for e in stages["static_analysis"]["judgements"] for f in e["finding_ids"])
+    errors += [f"static_analysis.judgements: 거듭 판단한 도구 결과 {f}" for f, n in judged.items() if n > 1]
+
+    for entry in stages["conformance"]["checks"]:
+        linked = [problems[p][1]["result_item"] for p in entry.get("problem_ids", []) if p in problems]
+        if entry["result"] in ("partial", "different", "missing") and linked and not set(linked) & set(RECHECKED):
+            errors.append(f"conformance.checks: 보강할 부분만 가리키는 약속 {entry['promise_id']}")
+
+    verdicts = {e["problem_id"]: e["verdict"] for e in stages["recheck"]["verdicts"]}
+    for entry in stages["summary"]["priorities"]:
+        if verdicts.get(entry["problem_id"]) == "wrong":
+            errors.append(f"summary.priorities: 재확인에서 틀림으로 끝난 문제 {entry['problem_id']}")
+
+    errors += location_faults(result, "result")
+    if commands is not None:
+        errors += [f"{at}: 명령 기록에 없는 번호 {c}" for c, at in commands_used(stages, "stages") if c not in commands]
+    return errors + status_faults(stages, items, problems, verdicts)
+
+
+def status_faults(stages, items, problems, verdicts):
+    """남은 기록보다 높게 적힌 상태를 찾는다."""
+    errors = []
+    applies = {e["stage"]: e["applies"] for e in stages["environment"]["applicability"]}
+    for name in RUN_STAGES:
+        if applies.get(name) is False and stages[name]["status"] != "not_applicable":
+            errors.append(f"{name}: 환경 파악이 해당하지 않는다고 했으므로 not_applicable이어야 한다")
+        if applies.get(name) is True and stages[name]["status"] == "not_applicable":
+            errors.append(f"{name}: 환경 파악이 해당한다고 했으므로 not_applicable일 수 없다")
+
+    for part in stages["environment"]["components"]:
+        for name in MUST_APPLY.get(part["kind"], ()):
+            if applies.get(name) is False:
+                errors.append(f"environment.applicability: {part['kind']}인 {part['id']}에는 {name} 단계가 해당한다")
+
+    missing = {}
+
+    def lacks(stage, what, names):
+        if names:
+            missing.setdefault(stage, []).append(f"{what}: {', '.join(names)}")
+
+    lacks("environment", "applicability에 없는 단계", [s for s in RUN_STAGES if s not in applies])
+    lacks("environment", "비어 있는 목록", [] if stages["environment"]["components"] else ["components"])
+    for stage, name in (
+        ("documents", "files"), ("build", "recipes"), ("structure", "modules"),
+        ("checklist", "items"), ("load", "measurements"), ("load", "restart_checks"),
+    ):
+        lacks(stage, "비어 있는 목록", [] if stages[stage][name] else [name])
+
+    lacks("build", "막힌 곳", [e["id"] for e in stages["build"]["blockers"]])
+    lacks("static_analysis", "돌아간 것", [] if any(e["result"] == "ran" for e in stages["static_analysis"]["tools"]) else ["도구 없음"])
+    lacks("test", "결과가 없는 점검 항목", [i for i in items if i not in {e["checklist_id"] for e in stages["test"]["checks"]}])
+    reviewed = {(e["checklist_id"], e["focus"]) for e in stages["code_review"]["checks"] if e["result"] != "not_tried"}
+    lacks("code_review", "보지 않은 것", [f"{i}({f})" for i in items for f in ("errors", "security") if (i, f) not in reviewed])
+    compared = {e["promise_id"] for e in stages["conformance"]["checks"] if e["result"] != "not_tried"}
+    lacks("conformance", "대조하지 않은 약속", [p["id"] for p in stages["documents"]["promises"] if p["id"] not in compared])
+    tried = {e["checklist_id"] for e in stages["app"]["checks"]}
+    lacks("app", "써 보지 않은 점검 항목", [i for i, e in items.items() if e["kind"] != "risky_code" and i not in tried])
+    lacks("app", "해 보지 못한 것", [e["id"] for e in stages["app"]["checks"] if e["result"] == "not_tried"])
+    lacks("load", "해 보지 못한 것", [e["id"] for e in stages["load"]["restart_checks"] if e["result"] == "not_tried"])
+    lacks("recheck", "다시 따지지 않은 문제", unchecked(problems, verdicts))
+    texts = {e["item"] for e in stages["summary"]["texts"]}
+    lacks("summary", "글이 없는 항목", [t for t in SUMMARY_ITEMS if t not in texts])
+
+    for stage, reasons in missing.items():
+        if stages[stage]["status"] == "done":
+            errors += [f"{stage}: done으로 적을 수 없다. {r}" for r in reasons]
+    return errors
+
+
+SUMMARY_ITEMS = ("overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done")
+
+
+def unchecked(problems, verdicts):
+    return [p for p, (_, e) in problems.items() if e["result_item"] in RECHECKED and p not in verdicts]
+
+
+def check(result, schema, plan, commands=None):
+    errors = walk(result, schema, schema, "result")
+    return errors or relation_faults(result, plan, commands)
+
+
+def summary(result):
+    stages = result["stages"]
+    problems = {e["id"]: (n, e) for n, s in stages.items() for e in s.get("problems", [])}
+    verdicts = {e["problem_id"]: e["verdict"] for e in stages["recheck"]["verdicts"]}
+    left = unchecked(problems, verdicts)
+    state = Counter(s["status"] for s in stages.values())
+    item = Counter(e["result_item"] for _, e in problems.values())
+    lines = [
+        "통과",
+        "단계: " + ", ".join(f"{k} {v}" for k, v in sorted(state.items())),
+        "문제: " + (", ".join(f"{k} {v}" for k, v in sorted(item.items())) or "없음"),
+    ]
+    if left:
+        lines.append(f"재확인 기록이 없어 확인 못 함으로 세는 문제 {len(left)}건: {', '.join(left)}")
+    return "\n".join(lines)
+
+
+# --- 자체 시험 --------------------------------------------------------------
+
+def examples_in(path):
+    """단계 글에 든 기록 예를 (목록, 기록)으로 꺼낸다."""
+    for block in re.findall(r"```json\n(.*?)```", path.read_text(encoding="utf-8"), re.S):
+        try:
+            entry = json.loads(block)
+            yield entry["list"], entry["entry"]
+        except (ValueError, KeyError, TypeError):
+            yield "읽을 수 없는 예", block
+
+
+def words(part, schema):
+    """양식 한 부분의 필드 이름과 쓸 수 있는 값을 모은다."""
+    if isinstance(part, list):
+        return set().union(*(words(p, schema) for p in part))
+    if not isinstance(part, dict):
+        return set()
+    found = set(part.get("enum", [])) | set(part.get("properties", {}))
+    if "$ref" in part:
+        found |= words(schema["$defs"][part["$ref"].split("/")[-1]], schema)
+    return found.union(*(words(p, schema) for p in part.values()))
+
+
+def guide_faults(schema, plan):
+    errors = []
+    stage_schemas = schema["properties"]["stages"]["properties"]
+    if [s["id"] for s in plan["stages"]] != list(stage_schemas):
+        errors.append("stages.json과 결과 양식의 단계가 다르다")
+    common = (GUIDE / plan["common"]).read_text(encoding="utf-8")
+    for name, entry in examples_in(GUIDE / plan["common"]):
+        errors += [f"{plan['common']}: {e}" for e in walk([entry], schema["$defs"][name], schema, name)]
+    earlier = set()
+    for stage in plan["stages"]:
+        lists = {k: v for k, v in stage_schemas[stage["id"]]["properties"].items() if k not in ("status", "reason", "unblock")}
+        if set(lists) != set(stage["records"]):
+            errors.append(f"stages.json: {stage['id']}의 목록이 결과 양식과 다르다")
+        for name, keys in stage["records"].items():
+            entry = lists[name].get("items") or schema["$defs"][lists[name]["$ref"].split("/")[-1]]["items"]
+            entry = schema["$defs"][entry["$ref"].split("/")[-1]] if "$ref" in entry else entry
+            errors += [f"stages.json: {stage['id']}.{name}: 필수 필드가 아닌 {k}" for k in keys if k not in entry["required"]]
+        each = stage.get("each", [])
+        errors += [f"stages.json: {stage['id']}: 앞 단계에 없는 목록 {r}" for r in stage["receives"] + each if r not in earlier]
+        if bool(each) != (stage["per"] != "once") or set(each) & set(stage["receives"]):
+            errors.append(f"stages.json: {stage['id']}: 나누어 받는 목록(each)이 per나 receives와 맞지 않는다")
+        path = GUIDE / stage["file"]
+        if not path.is_file():
+            errors.append(f"{stage['file']}: 파일이 없다")
+        else:
+            text = common + path.read_text(encoding="utf-8")
+            absent = [w for w in sorted(words(lists, schema)) if not re.search(rf"\b{re.escape(w)}\b", text)]
+            errors += [f"{stage['file']}: 글에 나오지 않는 필드나 값 {w}" for w in absent]
+            shown = Counter()
+            for name, entry in examples_in(path):
+                shown[name] += 1
+                if name not in lists:
+                    errors.append(f"{stage['file']}: 이 단계에 없는 목록 {name}")
+                else:
+                    errors += [f"{stage['file']}: {e}" for e in walk([entry], lists[name], schema, name)]
+            errors += [f"{stage['file']}: {name}의 기록 예가 {shown[name]}개다" for name in lists if shown[name] != 1]
+        earlier |= {f"{stage['id']}.{name}" for name in lists}
+    return errors
+
+
+def edit(result, path, value):
+    """점으로 이은 경로의 값을 바꾼다. value가 None이면 지운다."""
+    *parents, last = [int(p) if p.isdigit() else p for p in path.split(".")]
+    for part in parents:
+        result = result[part]
+    if value is None:
+        del result[last]
+    elif last == len(result) and isinstance(result, list):
+        result.append(value)
+    else:
+        result[last] = value
+
+
+# (바꿀 곳, 새 값, 나와야 하는 오류에 든 말)
+MUTATIONS = [
+    ({"schema_version": 2}, "schema_version: 정해진 값"),
+    ({"note": "x"}, "note 필드는 양식에 없다"),
+    ({"stages.load": None}, "load 필드가 빠졌다"),
+    ({"stages.app.reason": None}, "stages.app: reason 필드가"),
+    ({"stages.app.reason": "  "}, "stages.app.reason"),
+    ({"stages.structure.unblock": None}, "stages.structure: unblock 필드가"),
+    ({"stages.structure.reason": None}, "stages.structure: reason 필드가"),
+    ({"stages.build.status": "ok"}, "stages.build.status"),
+    ({"stages.checklist.items.0.id": "로그인"}, "items[0].id"),
+    ({"stages.checklist.items.0.location": "app/auth.py"}, "items[0].location"),
+    ({"stages.checklist.items.0.location": "app/auth.py:0"}, "items[0].location"),
+    ({"stages.checklist.items.0.location": "/srv/app/auth.py:3"}, "items[0].location"),
+    ({"stages.checklist.items.0.location": "../auth.py:3"}, "프로젝트 밖을 가리키는 경로"),
+    ({"stages.test.problems.0.locations.0": "app/loans.py:9-3"}, "끝 줄이 첫 줄보다 앞인 범위"),
+    ({"stages.test.checks.0.evidence": ["7"]}, "checks[0].evidence[0]"),
+    ({"stages.test.checks.0.evidence": []}, "checks[0].evidence: 적어도 1개"),
+    ({"stages.test.checks.2.problem_ids": None}, "checks[2]: problem_ids 필드가"),
+    ({"stages.test.suites.0.passed": "14"}, "suites[0].passed: 값의 종류가 integer"),
+    ({"stages.test.suites.0.passed": -1}, "suites[0].passed: 0보다"),
+    ({"stages.code_review.checks.0.files": ["app/auth.py", "app/auth.py"]}, "같은 값이 두 번"),
+    ({"stages.static_analysis.judgements.0.problem_id": None}, "judgements[0]: problem_id 필드가"),
+    ({"stages.conformance.checks.3.searched": None}, "checks[3]: searched 필드가"),
+    ({"stages.recheck.verdicts.0.evidence": None}, "verdicts[0]: evidence 필드가"),
+    ({"stages.recheck.verdicts.0.user_harm": None}, "verdicts[0]: user_harm 필드가"),
+    ({"stages.test.problems.1.locations": None}, "적어도 하나를 채운다: locations, evidence"),
+    ({"stages.test.checks.0.checklist_id": "logout"}, "점검 목록에 없는 checklist_id logout"),
+    ({"stages.conformance.checks.0.promise_id": "pay"}, "약속 목록에 없는 promise_id pay"),
+    ({"stages.recheck.verdicts.0.problem_id": "ghost"}, "문제 목록에 없는 problem_id ghost"),
+    ({"stages.app.checks.9.problem_ids": ["ghost"]}, "문제 목록에 없는 problem_ids ghost"),
+    ({"stages.build.recipes.0.component_id": "db"}, "구성 요소 목록에 없는 component_id db"),
+    ({"stages.checklist.items.1.id": "login"}, "checklist.items: 같은 이름으로 거듭 적은 항목 login"),
+    ({"stages.load.problems.0.id": "test-create-loan-limit"}, "test에도 있는 문제 id test-create-loan-limit"),
+    ({"stages.checklist.removed.0": {"id": "login", "reason": "없앰"}}, "점검 목록에도 있는 항목 login"),
+    ({"stages.static_analysis.judgements.1.finding_ids": ["F1"]}, "거듭 판단한 도구 결과 F1"),
+    ({"stages.conformance.checks.4.problem_ids": ["test-import-books-untested"]}, "보강할 부분만 가리키는 약속 import-encoding"),
+    ({"stages.summary.priorities.0.problem_id": "review-book-sort-query-injection"}, "틀림으로 끝난 문제 review-book-sort"),
+    ({"stages.environment.applicability.3.applies": False}, "load: 환경 파악이 해당하지 않는다고"),
+    ({"stages.environment.applicability.2.applies": False}, "web_app인 web에는 app 단계가 해당한다"),
+    ({"stages.recheck.verdicts.5.locations": None, "stages.recheck.verdicts.5.evidence": None}, "verdicts[5]: 다음 필드"),
+    ({"stages.app.status": "not_applicable"}, "app: 환경 파악이 해당한다고"),
+    ({"stages.app.status": "done"}, "app: done으로 적을 수 없다"),
+    ({"stages.build.blockers.0": {"id": "db", "title": "DB", "reason": "없음", "unblock": "설치"}}, "막힌 곳: db"),
+    ({"stages.static_analysis.tools": []}, "static_analysis: done으로 적을 수 없다"),
+    ({"stages.structure.status": "done"}, "structure: done으로 적을 수 없다"),
+    ({"stages.test.checks.6": None, "stages.test.status": "done"}, "test: done으로 적을 수 없다"),
+    ({"stages.load.problems.0.locations": None, "stages.load.problems.0.checklist_id": None}, "코드 위치가 없으면 checklist_id"),
+    ({"stages.code_review.checks.13.result": "not_tried"}, "book-sort-query(security)"),
+    ({"stages.recheck.verdicts.7": None}, "recheck: done으로 적을 수 없다"),
+    ({"stages.summary.texts.6": None}, "글이 없는 항목: not_done"),
+]
+
+
+def self_test(schema, plan):
+    errors = schema_faults(schema) + guide_faults(schema, plan)
+    example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    errors += [f"예시: {e}" for e in check(example, schema, plan)]
+    if errors:
+        return errors
+
+    for changes, expected in MUTATIONS:
+        broken = copy.deepcopy(example)
+        for path, value in changes.items():
+            edit(broken, path, value)
+        found = check(broken, schema, plan)
+        if not any(expected in e for e in found):
+            errors.append(f"놓친 오류: {changes} -> {found}")
+
+    swapped = copy.deepcopy(example)
+    swapped["stages"] = dict(sorted(swapped["stages"].items()))
+    if not any("순서가 다르다" in e for e in check(swapped, schema, plan)):
+        errors.append("놓친 오류: 단계의 순서")
+
+    for text in ('{"a": NaN}', '{"a": 1e999}', '{"a": 1, "a": 2}'):
+        try:
+            load_json(text)
+            errors.append(f"놓친 오류: {text}")
+        except ValueError:
+            pass
+
+    # 재확인하지 못한 문제가 남은 결과는 통과하고 확인 못 함으로 센다.
+    left = copy.deepcopy(example)
+    left["stages"]["recheck"].update(status="partial", reason="시간 한도에 걸렸다")
+    gone = left["stages"]["recheck"]["verdicts"].pop()["problem_id"]
+    if check(left, schema, plan) or gone not in summary(left):
+        errors.append("재확인 기록이 없는 문제를 확인 못 함으로 세지 않는다")
+
+    # 서버가 없는 프로젝트의 부하 테스트는 해당 없음이다.
+    no_server = copy.deepcopy(example)
+    no_server["stages"]["environment"]["applicability"][3]["applies"] = False
+    no_server["stages"]["load"] = {"status": "not_applicable", "reason": "요청을 받는 서버가 없다",
+                                   "measurements": [], "restart_checks": [], "problems": []}
+    errors += [f"해당 없음을 받지 않는다: {e}" for e in check(no_server, schema, plan)]
+
+    used = {c for c, _ in commands_used(example["stages"], "stages")}
+    if check(example, schema, plan, used) or not check(example, schema, plan, used - {"C8"}):
+        errors.append("명령 기록에 없는 번호를 가려내지 못한다")
+    return errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description="분석 결과 파일을 검사한다")
+    parser.add_argument("result", nargs="?", type=Path, help="결과 파일")
+    parser.add_argument("--commands", type=Path, help="명령 기록 파일. 한 줄에 {\"id\": \"C1\", ...} 하나")
+    parser.add_argument("--self-test", action="store_true", help="검사기, 지침, 예시가 서로 맞는지 본다")
+    args = parser.parse_args()
+    if bool(args.result) == args.self_test:
+        parser.error("결과 파일이나 --self-test 가운데 하나를 준다")
+
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    plan = json.loads((GUIDE / "stages.json").read_text(encoding="utf-8"))
+    if args.self_test:
+        errors, done = self_test(schema, plan), "자체 시험 통과"
+    else:
+        try:
+            result = load_json(args.result.read_text(encoding="utf-8"))
+            commands = None
+            if args.commands:
+                lines = args.commands.read_text(encoding="utf-8").splitlines()
+                commands = {load_json(line)["id"] for line in lines if line.strip()}
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"파일을 읽지 못했다: {error}")
+            return 1
+        errors = check(result, schema, plan, commands)
+        done = None if errors else summary(result)
+    print("\n".join(errors) if errors else done)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
