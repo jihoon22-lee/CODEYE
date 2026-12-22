@@ -433,7 +433,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 ### 문서 탐색
 
 - 대상: README, CONTRIBUTING, 설계 문서, 경로별 `AGENTS.md` 등. 분류는 `readme`, `agent_instructions`, `design`, `contributing`, `other`다.
-- 상태: `selected`, `budget_exceeded`, `excluded`, `unreadable`. 사유 코드는 `document_too_large`, `read_budget_exhausted`, `out_of_scope`, `credential_like_content`, `not_utf8`, `contains_nul`, `lfs_object_not_acquired`, `not_a_regular_file`과 manifest 제외 사유다.
+- 상태: `selected`, `budget_exceeded`, `excluded`, `unreadable`. 사유 코드는 `document_too_large`, `read_budget_exhausted`, `out_of_scope`, `credential_like_content`, `not_utf8`, `contains_nul`, `lfs_object_not_acquired`, `not_a_regular_file`과 manifest 제외 사유다. 자격증명 모양이 있는 문서는 [그 줄을 가리고](REVIEW.md#가린-줄) 읽을 수 있으면 `selected`이고, 대부분이 그런 줄이면 `credential_like_content`다.
 - 스냅샷을 로컬에서 읽는 기본 예산은 문서당 512 KiB, 합계 4 MiB, 최대 1,000개이며 산출물의 `budget`에 기록한다. 별도 예산이 지정되면 해당 값을 적용한다. 예산 초과는 `document_limit_exceeded`·`document_budget_exceeded`, 범위 밖 문서는 `documents_out_of_scope` limitation으로 남긴다.
 - 안내 문서는 시작·사용·구성·동작·참조 가이드와 의미 있는 경로의 `index.md`·`+page.md`도 포함한다. 발견한 문서가 상한 안에 들면 에이전트 지침, README, CONTRIBUTING, 설계, 기타 순으로 읽는다. 같은 분류 안에서는 얕은 경로가 먼저다.
 - 설계·안내 문서가 읽기 예산을 두고 경쟁하면 대표 README와 제품 안내가 있을 때의 루트 `AGENTS.md`, 경로에서 식별한 제품 요구사항, README에서 연결한 안내와 제품 가이드를 먼저 읽는다. 루트 README가 없고 가장 얕은 README 디렉터리가 하나면 그 디렉터리의 README를 대표로 쓴다. 일반 모듈 README와 지역 지침도 후보로 유지하고 운영·기여 문서와 기본본이 있는 번역은 뒤로 둔다. 검증된 Markdown README의 로컬 링크는 스냅샷의 범위 안 후보에서 찾는다. 읽기 순위와 별개로 목록은 같은 상한에서 경로순이며 문서 상태와 실제 읽은 바이트를 기록한다.

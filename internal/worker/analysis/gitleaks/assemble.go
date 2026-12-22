@@ -3,6 +3,7 @@ package gitleaks
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -449,6 +450,10 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 		return x.Index < y.Index
 	})
+	// inexact are the files with an observation whose lines are not those of
+	// two scans that agree: one the read check alone or more widely reported,
+	// whose lines were counted on a copy, and one it did not report.
+	inexact := map[string]bool{}
 	for _, h := range extra {
 		if _, ok := byPath[h.Path]; !ok || !RuleIDPattern.MatchString(h.Rule) {
 			continue
@@ -462,6 +467,7 @@ func assemble(in assembleInput) obsdoc.Document {
 			}
 			replace = i
 		}
+		inexact[h.Path] = true
 		msg := Message(h.Rule)
 		pos := h.Path + ":" + strconv.Itoa(h.StartLine) + ":0"
 		end := h.Path + ":" + strconv.Itoa(h.EndLine) + ":0"
@@ -480,6 +486,11 @@ func assemble(in assembleInput) obsdoc.Document {
 			continue
 		}
 		doc.Observations = append(doc.Observations, ob)
+	}
+	for _, left := range seen {
+		for _, i := range left {
+			inexact[doc.Observations[i].Unit] = true
+		}
 	}
 	// processed_paths are claimed fail-closed. With the read check (A117)
 	// they are the files it showed read and did not flag; without one
@@ -563,12 +574,22 @@ func assemble(in assembleInput) obsdoc.Document {
 		}
 		lims = slices.Compact(slices.Sorted(slices.Values(lims)))
 	}
+	withheld := maps.Clone(public)
 	if len(public) > 0 {
 		lims = append(lims, LimPublicValuesNotReported)
-		for p := range public {
-			doc.WithheldFromModel = append(doc.WithheldFromModel, p)
+	}
+	if in.Read != nil && !o.Failed() {
+		// gitleaks counts the lines of a file of more than one piece across
+		// its own cuts, which nothing else checks.
+		doc.Target.Properties[obsdoc.PropReportLines] = obsdoc.ReportLinesExact
+		for p := range observed {
+			if e := byPath[p]; inexact[p] || e.Size == nil || *e.Size > pieceText {
+				withheld[p] = true
+			}
 		}
-		sort.Strings(doc.WithheldFromModel)
+	}
+	if len(withheld) > 0 {
+		doc.WithheldFromModel = slices.Sorted(maps.Keys(withheld))
 	}
 	if in.Read != nil {
 		doc.Target.Properties[PropReadProof] = ReadProofMarkedPieces

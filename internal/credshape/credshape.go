@@ -16,15 +16,38 @@ const Masked = "[REDACTED]"
 // The value of each shape Credential knows, as Mask replaces it: what names
 // the value stays, so the text still says what was there, and the masked
 // text is no credential to Credential any more. A private key goes up to its END line or the end of the text.
+// value is the pattern's group that holds the value alone, 0 for all of it.
 var values = []struct {
 	pattern *regexp.Regexp
 	with    string
+	value   int
 }{
-	{regexp.MustCompile(`(?is)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`), Masked},
-	{regexp.MustCompile(`(?i)\bsk-[A-Za-z0-9_-]{12,}`), Masked},
-	{regexp.MustCompile(`(?i)\bgh[pousr]_[A-Za-z0-9_]{16,}`), Masked},
-	{regexp.MustCompile(`(?i)(authorization\s*[:=]\s*["']?)(?:bearer|basic)\s+[^\s"']{8,}`), "${1}" + Masked},
-	{regexp.MustCompile(`(?i)((?:api[_-]?key|password|client_secret)\s*[:=]\s*["'])[A-Za-z0-9+/_.=-]{12,}(["'])`), "${1}" + Masked + "${2}"},
+	{regexp.MustCompile(`(?is)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`), Masked, 0},
+	{regexp.MustCompile(`(?i)\bsk-[A-Za-z0-9_-]{12,}`), Masked, 0},
+	{regexp.MustCompile(`(?i)\bgh[pousr]_[A-Za-z0-9_]{16,}`), Masked, 0},
+	{regexp.MustCompile(`(?i)(authorization\s*[:=]\s*["']?)(?:bearer|basic)\s+([^\s"']{8,})`), "${1}" + Masked, 2},
+	{regexp.MustCompile(`(?i)((?:api[_-]?key|password|client_secret)\s*[:=]\s*["'])([A-Za-z0-9+/_.=-]{12,})(["'])`), "${1}" + Masked + "${3}", 2},
+}
+
+// Found is one credential-like value of a text: the bytes from Start to End
+// hold it and what names it.
+type Found struct {
+	Start, End int
+	Value      string
+}
+
+// Find lists the credential-like values of b, those Mask replaces.
+func Find(b []byte) []Found {
+	if !Credential(b) {
+		return nil
+	}
+	var out []Found
+	for _, v := range values {
+		for _, m := range v.pattern.FindAllSubmatchIndex(b, -1) {
+			out = append(out, Found{Start: m[0], End: m[1], Value: string(b[m[2*v.value]:m[2*v.value+1]])})
+		}
+	}
+	return out
 }
 
 // Mask replaces every credential-like value in b and leaves b as it is when

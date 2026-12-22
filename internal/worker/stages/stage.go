@@ -38,6 +38,9 @@ const (
 	// LimNotScreened: no complete secrets analysis chose what the model may
 	// read; the filters on names and values still apply.
 	LimNotScreened = "model_input_not_secret_screened"
+	// LimSecretLinesHidden: a conversation was shown lines of the project
+	// without the secrets they hold.
+	LimSecretLinesHidden = "model_input_secret_lines_hidden"
 	// LimNotRestored: the project's files in the working copy could not be
 	// put back, so no later stage runs commands.
 	LimNotRestored = "workspace_restore_failed"
@@ -142,8 +145,8 @@ func (a *attempt) prepare() {
 	}
 	a.screened = complete && len(docs) > 0
 	m := a.job.Snapshot.Manifest
-	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, docs...).Withheld)
 	a.secrets = sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, docs...)
+	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, docs...), a.secrets)
 	a.mask = newMask(a.secrets)
 }
 
@@ -514,6 +517,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		}
 		if r.untested {
 			limit(opencode.LimVersionUntested)
+		}
+		if r.hid {
+			limit(LimSecretLinesHidden)
 		}
 		if blind != "" && r.browsed() {
 			limit(LimWithoutPictures + ":" + blind)

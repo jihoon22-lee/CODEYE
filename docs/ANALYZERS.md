@@ -3218,7 +3218,7 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
     - 연속한 바이트로 된 알파벳(base64·16진수 알파벳).
   - 모든 scan과 읽음 증명 검사가 끝나고 작업이 실패하지 않았으며 그 파일을 읽었다고 보였을 때만 뺀다. 그 밖에는 관찰로 남는다.
   - CODEYE 설정은 바꾸지 않는다. 그래서 보통 검사, 읽음 증명 검사, merge base 검사, 이름으로 뺀 파일의 검사가 찾는 것은 이 규칙과 관계없다.
-  - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
+  - 공개용 값만 탐지된 파일은 처리 파일이 아니고(`flagged_public_value`) envelope의 `withheld_from_model`에 있다. 모델 입력 선별과 보고서의 코드 발췌는 이 목록을 작업 결과와 관계없이 통째로 뺀다. 한계 `public_values_not_reported`, rule pack 선택 `public-values=not-reported`.
 - **읽음 증명 검사(head 검사)**([A117](DECISIONS.md)).
   - gitleaks 8.30.1은 파일을 조각으로 읽는다.
     - 먼저 100,000바이트를 읽고, 빈 줄이 나올 때까지 최대 25,000바이트를 더 읽은 뒤 자른다(`sources/file.go`·`common.go`).
@@ -3304,12 +3304,15 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 
 ### 모델 입력의 비밀값 선별
 
-비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 결과가 모델이 읽지 못할 파일을 정한다. 규칙은 [`internal/worker/sourceview/screen.go`](../internal/worker/sourceview/screen.go)에, 결과별 처리는 [모델 연결](REVIEW.md#모델-입력의-비밀값-선별)에 있다.
+비밀값 분석기(`purpose=secrets`인 descriptor와 envelope)의 결과가 모델에 가릴 줄과 읽지 못할 파일을 정한다. 규칙은 [`internal/worker/sourceview/screen.go`](../internal/worker/sourceview/screen.go)에, 결과별 처리는 [모델 연결](REVIEW.md#모델-입력의-비밀값-선별)에 있다.
 
 분석기 쪽에서 지켜야 할 것은 다음과 같다.
 
 - 비밀값 작업은 모든 단계의 대화보다 먼저 끝난다. 비밀값 작업이 `succeeded`가 아니거나 계획에 없으면 `model_input_not_secret_screened`가 남는다.
-- 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 뺀다.
+- 실패·부분 envelope라도 해석되면 그 관찰 경로는 모델 입력에서 통째로 뺀다.
+- 관찰의 줄이 스냅샷 파일의 줄과 정확히 같다고 보장할 때만 `target.properties`에 `report_lines=exact`를 적는다. 이 값이 있는 완전한 성공 envelope에서만 [줄만 가린다](REVIEW.md#가린-줄). 없으면 관찰이 있는 파일을 통째로 뺀다([A251](DECISIONS.md#분석-단계)).
+  - 줄을 보장하지 못하는 파일은 관찰이 있어도 `withheld_from_model`에 적는다.
+  - gitleaks는 읽음 검사까지 끝나면 이 값을 적는다. 읽음 검사만 보고했거나 더 길게 보고한 파일, 보통 검사만 보고한 파일, 한 조각을 넘는 파일을 `withheld_from_model`에 넣는다.
 - "완전한 성공"은 `succeeded`, 부분 파싱 아님, parse OK다.
 - 비밀값 결과의 문구는 모델에 가지 않는다. 정적 분석 단계는 고정된 문구와 위치만 받는다.
 
@@ -3323,13 +3326,14 @@ gitleaks 탐지는 미검토 낮음 보안 finding이다. 비밀값 엔진은 gi
 - `read_proof`가 있는 성공 envelope에서 처리 파일이 아닌 범위 안 파일은 모델 입력에서 뺀다.
   - 긴 줄 때문에 조각으로 자를 수 없는 파일(한 줄 JSON·압축된 스크립트 등, `line_too_long_for_pieces`)도 여기에 든다.
   - 뺀 파일에서 끌어낸 사실(환경 문서의 요구 문자열 등)은 모델 입력에 남을 수 있다.
-  - 읽음 표지가 없는 이전 envelope는 탐지 파일만 뺀다.
-  - 읽기 도구의 거절 `secret_withheld`는 "비밀정보 검사로 제외"라는 뜻이라 탐지 파일과 읽지 않은 파일 두 경우에 함께 쓴다.
+  - 읽음 표지가 없는 envelope는 탐지 파일만 통째로 뺀다.
+  - 읽기 도구의 거절 `secret_withheld`는 [통째로 뺀 파일](REVIEW.md#가린-줄) 모두에 쓴다.
   - 이진·UTF-8이 아닌 파일은 처리 파일이 아니지만 읽기 도구가 원래 그런 파일을 보여 주지 않으므로 잃는 것이 없다.
 - 한 조각을 넘는 파일에서 여러 줄에 걸치고 32,768바이트보다 긴 일치는 놓칠 수 있다(위 읽음 증명 검사).
 - 저장소 `.gitleaksignore`가 숨긴 탐지도 같다. 저장소가 받아들인 값으로 보고 따르며 그 파일은 digest와 함께 규칙 문맥에 남는다. 그래서 무시 항목이 숨긴 탐지의 파일은 모델 입력이 될 수 있다(기본 allowlist 파일의 선별에는 무시 항목을 쓰지 않는다).
 - 비밀값 규칙이 모르는 형식(임의 문자열 암호)과 git 이력 안의 지운 비밀값은 선별되지 않는다.
-- pyright 메시지의 문자열 literal 값처럼 다른 분석기의 진단 문구는 이 팩이 가리지 않는다. 탐지된 파일에 위치한 관찰의 문구만 모델 입력에서 뺀다.
+- 보고는 줄만 말하고 열을 말하지 않으므로, 같은 파일의 다른 줄에서 바꾸는 값은 보고된 줄에서 비밀값일 수 있는 글(따옴표 안, 대입의 오른쪽, URL의 비밀번호)이다. 값의 일부만 떼어 쓴 줄은 바꾸지 않는다.
+- pyright 메시지의 문자열 literal 값처럼 다른 분석기의 진단 문구는 이 팩이 가리지 않는다. 탐지된 값과 같은 글만 모델 입력에서 가린다.
 
 ## Opengrep 패턴·taint 팩
 

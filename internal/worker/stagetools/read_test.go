@@ -167,3 +167,32 @@ func TestSearchFindsLines(t *testing.T) {
 		t.Errorf("%q", r.Text)
 	}
 }
+
+// secretFiles is a project whose lines hold secrets at the given numbers.
+type secretFiles struct {
+	files
+	hidden map[int]string
+}
+
+func (f secretFiles) Hidden(string) map[int]string { return f.hidden }
+
+// What a read says of lines that are shown without their secret, and whether
+// such a line was shown at all (TC-1850).
+func TestReadSaysWhereASecretWasHidden(t *testing.T) {
+	src := secretFiles{files: files{"a.py": "one\n[REDACTED]\nthree [REDACTED]\nfour\n"}, hidden: map[int]string{2: "[REDACTED]", 3: "three [REDACTED]"}}
+	for _, c := range []struct {
+		tool, args, want string
+		hid              bool
+	}{
+		{ToolReadFile, `{"path":"a.py"}`, "a.py, lines 1-4 of 4\n1| one\n2| [REDACTED]\n3| three [REDACTED]\n4| four\n(2 lines shown with [REDACTED] in place of a secret)\n", true},
+		{ToolReadFile, `{"path":"a.py","start_line":3,"end_line":3}`, "a.py, lines 3-3 of 4\n3| three [REDACTED]\n(1 line shown with [REDACTED] in place of a secret)\n", true},
+		{ToolReadFile, `{"path":"a.py","start_line":4}`, "a.py, lines 4-4 of 4\n4| four\n", false},
+		{ToolSearch, `{"pattern":"four"}`, "a.py\n  4: four\n(1 line in 1 file)\n", false},
+		{ToolSearch, `{"pattern":"three"}`, "a.py\n  3: three [REDACTED]\n(1 line in 1 file)\n", true},
+	} {
+		r := NewReadSet(src)
+		if got := r.Call(t.Context(), c.tool, json.RawMessage(c.args)); got.Text != c.want || r.Hid() != c.hid {
+			t.Errorf("%s: %q, hid %v", c.args, got.Text, r.Hid())
+		}
+	}
+}

@@ -100,6 +100,8 @@ type talked struct {
 	answered bool
 	// pictures is how many it was shown.
 	pictures int
+	// hid: it was shown a line without the secret the line holds.
+	hid bool
 	// uncertain: a cleanup was not confirmed.
 	uncertain bool
 	// untested: the OpenCode that answered is a release CODEYE was not
@@ -121,9 +123,10 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	out.record = stagedoc.Conversation{Number: t.number, StartedAt: begun.UTC(), Share: shareIDs(t.share), Tools: map[string]stagedoc.Calls{}}
 	out.turn.Share = t.share
 	hand := t.book.Hand(t.share)
+	files := stagetools.NewReadSet(t.source)
 	m := &meter{limit: servedBytes, pictures: t.pictures, now: time.Now}
 	finish := func(code string) {
-		out.pictures = m.seen()
+		out.pictures, out.hid = m.seen(), files.Hid()
 		out.record.EndedAt = time.Now().UTC()
 		out.turn.Records = hand.Count()
 		out.record.Records = out.turn.Records
@@ -140,7 +143,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	m.over = func() bool { return pen.finished() != nil }
-	sets := []stagetools.Toolset{metered{Toolset: stagetools.NewReadSet(t.source), meter: m}}
+	sets := []stagetools.Toolset{metered{Toolset: files, meter: m}}
 	if t.commands {
 		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, KeepDatabase: t.database, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
 		if err != nil {

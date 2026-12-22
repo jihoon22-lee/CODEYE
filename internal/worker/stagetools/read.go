@@ -10,9 +10,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
+	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
 )
@@ -38,22 +40,39 @@ const (
 	searchTime = 25 * time.Second
 )
 
-// readSet reads the analysis's snapshot: the project as it was received,
+// ReadSet reads the analysis's snapshot: the project as it was received,
 // not the working copy the commands change.
-type readSet struct{ src explore.Source }
+type ReadSet struct {
+	src explore.Source
+	// hid: a line was shown without the secret it holds.
+	hid atomic.Bool
+}
 
 // NewReadSet offers the files of src (sourceview.View): list_files,
-// read_file and search. src decides which file a model may see.
-func NewReadSet(src explore.Source) Toolset { return &readSet{src: src} }
+// read_file and search. src decides what of a file a model may see.
+func NewReadSet(src explore.Source) *ReadSet { return &ReadSet{src: src} }
 
-func (r *readSet) Definitions() []Definition {
+// Hid reports whether a line was shown without the secret it holds.
+func (r *ReadSet) Hid() bool { return r.hid.Load() }
+
+// hidden are the lines of p src shows without a secret, by number.
+func (r *ReadSet) hidden(p string) map[int]string {
+	if src, ok := r.src.(interface {
+		Hidden(p string) map[int]string
+	}); ok {
+		return src.Hidden(p)
+	}
+	return nil
+}
+
+func (r *ReadSet) Definitions() []Definition {
 	return []Definition{
 		{Name: ToolListFiles, Description: "List the project's files, as it was received for this analysis. A long list is given as counts by directory.", InputSchema: object(nil, props{
 			"path_prefix": str("Only files at or below this path. Omit for all."),
 			"glob":        str("Only files whose path matches, for example src/**/*.py. A pattern without / matches the file name."),
 		})},
 		{Name: ToolReadFile, Description: fmt.Sprintf("Read lines of one file of the project, as it was received for this analysis. Up to %d lines or %d KiB at a time. "+
-			"A file that holds a secret is not shown; note its name and place only.", maxReadLines, maxReadResult>>10), InputSchema: object([]string{"path"}, props{
+			"A secret in a file is shown as "+credshape.Masked+", or its whole line is; the numbers are still those of the file. Note a secret by its file and line only.", maxReadLines, maxReadResult>>10), InputSchema: object([]string{"path"}, props{
 			"path":       str("File path from the project's top directory."),
 			"start_line": integer(1, 0, "First line, counted from 1. Omit for the start of the file."),
 			"end_line":   integer(1, 0, "Last line wanted. Omit for as much as one read returns."),
@@ -68,7 +87,7 @@ func (r *readSet) Definitions() []Definition {
 	}
 }
 
-func (r *readSet) Call(ctx context.Context, name string, raw json.RawMessage) Result {
+func (r *ReadSet) Call(ctx context.Context, name string, raw json.RawMessage) Result {
 	a := readArguments(raw)
 	var res Result
 	switch name {
@@ -108,7 +127,7 @@ func (a *arguments) projectPath(name string) string {
 }
 
 // selected are the files a listing or search looks at.
-func (r *readSet) selected(a *arguments) []explore.File {
+func (r *ReadSet) selected(a *arguments) []explore.File {
 	prefix, pattern := a.projectPath("path_prefix"), strings.TrimPrefix(strings.TrimSpace(a.text("glob")), "./")
 	var glob *regexp.Regexp
 	if pattern != "" {
@@ -125,7 +144,7 @@ func (r *readSet) selected(a *arguments) []explore.File {
 	})
 }
 
-func (r *readSet) list(a *arguments) Result {
+func (r *ReadSet) list(a *arguments) Result {
 	all := len(a.values) == 0 || a.projectPath("path_prefix") == "" && a.text("glob") == ""
 	found := r.selected(a)
 	if bad, is := a.problem(); is {
@@ -205,7 +224,7 @@ func byDirectory(found []explore.File, prefix, note string) string {
 // refusedHint says what a refusal means for the next step.
 var refusedHint = map[string]string{
 	explore.RefuseNotInSnapshot: "the project has no such file; list_files shows the paths",
-	explore.RefuseWithheld:      "the file holds something shaped like a secret, or the secrets check did not read it, so its text is not shown",
+	explore.RefuseWithheld:      "most of the file is a secret, or the secrets check could not tell where in it one is, so its text is not shown",
 	explore.RefuseExcluded:      "installed dependencies, build output and files the operator excludes are not part of the analysis",
 	explore.RefuseNotProject:    "it lies in a build output or installed dependency directory",
 	explore.RefuseGenerated:     "generated or minified code; look at what it is made from",
@@ -214,7 +233,7 @@ var refusedHint = map[string]string{
 	explore.RefuseSymlink:       "a symbolic link; read the file it points to",
 }
 
-func (r *readSet) read(a *arguments) Result {
+func (r *ReadSet) read(a *arguments) Result {
 	p, start, end := a.projectPath("path"), a.integer("start_line", 1, 1<<30), a.integer("end_line", 1, 1<<30)
 	if p == "" {
 		a.fail("path is missing")
@@ -243,7 +262,7 @@ func (r *readSet) read(a *arguments) Result {
 		end = len(lines)
 	}
 	var b strings.Builder
-	last := start - 1
+	last, hid, hidden := start-1, 0, r.hidden(p)
 	for n := start; n <= end && n < start+maxReadLines; n++ {
 		line := fmt.Sprintf("%d| %s\n", n, shorten(lines[n-1], maxLineShown))
 		if b.Len()+len(line) > maxReadResult {
@@ -251,15 +270,22 @@ func (r *readSet) read(a *arguments) Result {
 		}
 		b.WriteString(line)
 		last = n
+		if _, is := hidden[n]; is {
+			hid++
+		}
 	}
 	text := fmt.Sprintf("%s, lines %d-%d of %d\n%s", p, start, last, len(lines), b.String())
+	if hid > 0 {
+		r.hid.Store(true)
+		text += fmt.Sprintf("(%s shown with %s in place of a secret)\n", count(hid, "line"), credshape.Masked)
+	}
 	if last < end {
 		text += fmt.Sprintf("(go on with start_line %d)\n", last+1)
 	}
 	return Result{Text: text}
 }
 
-func (r *readSet) search(ctx context.Context, a *arguments) Result {
+func (r *ReadSet) search(ctx context.Context, a *arguments) Result {
 	pattern, literal := a.text("pattern"), a.flag("literal")
 	switch {
 	case pattern == "":
@@ -298,7 +324,7 @@ search:
 		if code != "" {
 			continue
 		}
-		first := true
+		first, hidden := true, r.hidden(f.Path)
 		for n, line := range lines {
 			at := re.FindStringIndex(line[:min(len(line), maxMatched)])
 			if at == nil {
@@ -313,6 +339,9 @@ search:
 				break search
 			}
 			b.WriteString(text)
+			if _, is := hidden[n+1]; is {
+				r.hid.Store(true)
+			}
 			hits++
 			if first {
 				first = false
