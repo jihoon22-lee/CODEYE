@@ -6,8 +6,8 @@ import { analysisStagesKo } from './analysis-stages-ko';
 export const analysisKo = {
   // The names of the stages in the order of the report; the same names the report stores.
   stages: analysisStagesKo.names,
-  stageStatus: { done: '했음', partial: '일부', not_done: '못 함', not_applicable: '해당 없음' } as Record<string, string>,
-  stageIcon: { done: '✓', partial: '△', not_done: '✕', not_applicable: '–' } as Record<string, string>,
+  stageStatus: analysisStagesKo.recordStatus,
+  stageIcon: analysisStagesKo.recordIcon,
   tabs: {
     label: '보고서 목차',
     overview: '요약',

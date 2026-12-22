@@ -48,6 +48,9 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
   </div>;
 }
 
+// What the record of an ended stage says, as the look of its row.
+const RECORD_LOOK: Record<string, string> = { done: 'succeeded', partial: 'partial', not_done: 'skipped', not_applicable: 'no_tasks' };
+
 // A stage stored as running while the run is being stopped, or while the service cannot tell
 // whether its work stopped, is not shown as running.
 function stateLabel(stage: StageView, runStatus: string, staged: boolean, now: boolean): string {
@@ -56,16 +59,19 @@ function stateLabel(stage: StageView, runStatus: string, staged: boolean, now: b
     if (runStatus === 'recovery_required') return rp.recovery.unconfirmedStage;
     if (runStatus === 'cancel_requested' || runStatus === 'cancelling') return rp.recovery.stoppingStage;
   }
+  const record = stage.record_status;
+  if (record !== null && Object.hasOwn(analysisStagesKo.recordStatus, record)) return `${analysisStagesKo.recordIcon[record]!} ${analysisStagesKo.recordStatus[record]!}`;
   if (staged && Object.hasOwn(analysisStagesKo.states, stage.state) && !stage.reasons.includes('inputs_unchanged')) return analysisStagesKo.states[stage.state]!;
   return stageStateText(stage.state);
 }
 
-// What a row of a staged analysis says beside the state: how much of the stage has ended (a stage
-// with one task has nothing to count) and its time.
+// What a row of a staged analysis says beside the state: how far the stage is (the conversation it
+// holds, or how many of its tasks have ended; a stage with one task has nothing to count) and its time.
 function rowFacts(stage: StageView, now: boolean): string {
   const facts: string[] = [];
   const running = stage.state === 'running';
-  if (stage.planned !== null && stage.planned > 1 && (running || stage.finished < stage.planned) && stage.finished + (running ? 1 : 0) > 0) facts.push(analysisStagesKo.finishedOf(stage.finished, stage.planned));
+  if (stage.conversation !== null) facts.push(analysisStagesKo.conversation(stage.conversation.number, stage.conversation.total));
+  else if (stage.planned !== null && stage.planned > 1 && (running || stage.finished < stage.planned) && stage.finished + (running ? 1 : 0) > 0) facts.push(analysisStagesKo.finishedOf(stage.finished, stage.planned));
   if (now && stage.started_at) facts.push(analysisStagesKo.since(formatRecordTime(new Date(stage.started_at), new Date())));
   if (stage.started_at && stage.finished_at) facts.push(analysisStagesKo.took(formatSpan(Date.parse(stage.finished_at) - Date.parse(stage.started_at))));
   return facts.join(' · ');
@@ -78,7 +84,7 @@ function StageItem({ stage, runStatus, staged, now }: { stage: StageView; runSta
   const counts = countsText(stage.counts);
   const known = Object.hasOwn(s.states, stage.state);
   const facts = staged ? rowFacts(stage, now) : '';
-  const look = !known ? 'unknown' : stage.state === 'running' && !now ? 'waiting' : stage.state;
+  const look = stage.record_status !== null && Object.hasOwn(RECORD_LOOK, stage.record_status) ? RECORD_LOOK[stage.record_status]! : !known ? 'unknown' : stage.state === 'running' && !now ? 'waiting' : stage.state;
   return <li className={`stage st-${look}${staged && stage.key === 'source' ? ' stage-before' : ''}`} aria-current={staged && now ? 'step' : undefined}>
     <button type="button" className="stage-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(v => !v)}>
       <strong>{name}</strong> <span>{stateLabel(stage, runStatus, staged, now)}</span>{facts !== '' && <> <small>{facts}</small></>}
@@ -118,7 +124,10 @@ export function ProjectActivity({ project }: { project: Project }) {
     const attention = stages.filter(x => x.state !== 'running' && (['failed', 'partial', 'cancelled'].includes(x.state) || !Object.hasOwn(s.states, x.state)));
     if (running.length > 0) running.forEach(x => parts.push(s.activeNow(stageName(x.key, staged))));
     const undone = staged ? undoneStages(stages) : [];
+    // A stage its record says was not done has ended: its state names no trouble.
+    const byRecord = undone.length === 1 && undone[0]!.record_status !== null;
     if (undone.length > 1) parts.push(analysisStagesKo.undone(analysisStagesKo.withOthers(stageName(undone[0]!.key, true), undone.length - 1)));
+    else if (byRecord) parts.push(analysisStagesKo.undone(stageName(undone[0]!.key, true)));
     else if (attention.length > 0) attention.forEach(x => parts.push(s.attention(stageName(x.key, staged), stageStateText(x.state))));
     else if (running.length === 0 && !isTerminalRun(status)) {
       const waiting = stages.filter(x => x.state === 'waiting');

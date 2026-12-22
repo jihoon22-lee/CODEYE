@@ -83,12 +83,56 @@ describe('a running staged analysis', () => {
     expect(rowOf('부하 테스트').textContent).toContain(t.stages.states.no_tasks);
   });
 
+  // The record's word comes with an ended stage (TC-1774): that its tasks ended says nothing of what
+  // it could do. A server or node that sends none leaves the stage as ended.
+  it('says what the record of an ended stage says, in the words of the report', async () => {
+    const record = (status: string, more = {}) => ({ ...DONE(60, 50), record_status: status, conversation: null, ...more });
+    await openRun(stagedRun({
+      environment: record('done'), documents: record('partial'), build: record('not_done'), checklist: record('not_applicable'), structure: DONE(50, 40),
+      static_analysis: record('done', { state: 'partial', planned: 9, finished: 9, succeeded: 8, counts: { failed: 1 }, reasons: ['staticcheck_failed'] }),
+      test: { state: 'running', started_at: ago(9), record_status: null, conversation: null },
+    }));
+    expect(['환경 파악', '문서 읽기', '빌드·실행 준비', '점검 목록 작성', '정적 분석', '구조 분석'].map(name => rowOf(name).querySelector('.stage-toggle > span')!.textContent))
+      .toEqual(['✓ 했음', '△ 일부', '✕ 못 함', '– 해당 없음', '✓ 했음', '✓ 끝남']);
+    // A tool that failed stays beside the word.
+    expect(rowOf('정적 분석').querySelector('.stage-notes')!.textContent).toContain(t.stages.countLabels.failed);
+    expect(rowOf('빌드·실행 준비').className).toContain('st-skipped');
+    expect(document.querySelector('.stages')!.textContent).not.toContain('성공');
+  });
+
+  it('counts a stage whose record says it was not done among the ones a run left undone', async () => {
+    const all = Object.fromEntries(KEYS.map(key => [key, { ...DONE(60, 50), record_status: key === 'source' ? null : 'done', conversation: null }]));
+    const stages = stageList({ ...all, build: { ...all.build, record_status: 'partial' }, app: { ...all.app, record_status: 'not_done' }, load: { ...all.load, record_status: 'not_applicable' } });
+    await open({ last_run: { id: 'run1', status: 'completed' }, activity: { run: { id: 'run1', status: 'completed', requested_at: ago(70) }, other_active_runs: 0, detail: 'recorded', stages, last_event_at: ago(1), checked_at: ago(0), waiting_reason: null, last_report: null } }, {}, '#/projects');
+    expect(document.querySelector('.activity')!.textContent).toContain(analysisStagesKo.undone('빌드·실행 준비 외 1개 단계'));
+    cleanup();
+    await openRun(stagedRun(Object.fromEntries(stages.map(x => [x.key, x])), { status: 'partial', finished_at: ago(1), duration_seconds: 60 }));
+    expect(document.querySelector('.run-headline')!.textContent).toContain(rp.headline.notFinished('빌드·실행 준비 외 1개 단계'));
+  });
+
+  it('names the one stage the record left undone in the project list', async () => {
+    const all = Object.fromEntries(KEYS.map(key => [key, { ...DONE(60, 50), record_status: key === 'source' ? null : 'done', conversation: null }]));
+    await open({ last_run: { id: 'run1', status: 'completed' }, activity: { run: { id: 'run1', status: 'completed', requested_at: ago(70) }, other_active_runs: 0, detail: 'recorded',
+      stages: stageList({ ...all, app: { ...all.app, record_status: 'not_done' } }), last_event_at: ago(1), checked_at: ago(0), waiting_reason: null, last_report: null } }, {}, '#/projects');
+    expect(document.querySelector('.activity')!.textContent).toContain(analysisStagesKo.undone('앱 실행·QA'));
+  });
+
+  it('says which of its conversations a stage holds, in its row and in the sentence', async () => {
+    await openRun(stagedRun({ environment: DONE(68, 60), code_review: { state: 'running', started_at: ago(9), record_status: null, conversation: { number: 3, total: 8 } } }));
+    expect(rowOf('코드 검토').textContent).toContain('8묶음 중 3번째');
+    expect(document.querySelector('.run-sentence')!.textContent).toBe(`${analysisStagesKo.phrases.code_review!.now} 8묶음 중 3번째.`);
+    expect(document.querySelector('[aria-live] ')!.textContent).not.toContain('3번째');
+  });
+
   it('waits longer before it calls a long stage quiet than it does for the earlier analysis', () => {
     const quiet = (key: string, minutes: number) => quietNotice(parseRun(stagedRun({ [key]: { state: 'running', started_at: ago(minutes) } }, {}, { last_event_at: ago(minutes) })), NOW.getTime(), true);
     expect(quiet('environment', 25)).toBeNull();
     expect(quiet('environment', 31)).not.toBeNull();
     expect(quiet('code_review', 50)).toBeNull();
     expect(quiet('code_review', 61)).not.toBeNull();
+    // A stage that tells each of its conversations is quiet after one.
+    const telling = parseRun(stagedRun({ code_review: { state: 'running', started_at: ago(90), record_status: null, conversation: { number: 2, total: 8 } } }, {}, { last_event_at: ago(31) }));
+    expect(quietNotice(telling, NOW.getTime(), true)).not.toBeNull();
     expect(QUIET_AFTER_MS.code_review).toBe(15 * 60_000);
   });
 

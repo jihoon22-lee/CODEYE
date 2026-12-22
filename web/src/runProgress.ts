@@ -128,12 +128,12 @@ export const QUIET_AFTER_MS: Record<string, number> = {
   code_review: 15 * MINUTE,
   report: 3 * MINUTE,
 };
-// A staged analysis: one conversation of a stage may take half an hour, and the stages that open
-// several of them record only their end.
+// A staged analysis: one conversation of a stage may take half an hour, and a stage that opens
+// several of them records only its end unless it tells each one.
 const STAGED_QUIET_AFTER_MS: Record<string, number> = { source: 3 * MINUTE, code_review: 60 * MINUTE, conformance: 60 * MINUTE, recheck: 60 * MINUTE };
 const STAGED_QUIET_MS = 30 * MINUTE;
-const quietAfter = (key: string, staged: boolean): number =>
-  staged ? STAGED_QUIET_AFTER_MS[key] ?? STAGED_QUIET_MS : Object.hasOwn(QUIET_AFTER_MS, key) ? QUIET_AFTER_MS[key]! : QUIET_UNKNOWN_MS;
+const quietAfter = ({ key, conversation }: StageView, staged: boolean): number =>
+  staged ? (conversation === null ? STAGED_QUIET_AFTER_MS[key] : undefined) ?? STAGED_QUIET_MS : Object.hasOwn(QUIET_AFTER_MS, key) ? QUIET_AFTER_MS[key]! : QUIET_UNKNOWN_MS;
 const QUIET_DEFAULT_MS = 3 * MINUTE;
 const QUIET_UNKNOWN_MS = 15 * MINUTE;
 const QUIET_CANCEL_MS = 3 * MINUTE;
@@ -153,7 +153,7 @@ export function quietNotice(run: RunView, nowMs: number, fresh: boolean): QuietN
   if (cancelling) limit = QUIET_CANCEL_MS;
   else {
     const running = stagesAtWork(visibleStages(run));
-    if (running.length > 0) limit = Math.max(...running.map(x => quietAfter(x.key, isStagedRun(run))));
+    if (running.length > 0) limit = Math.max(...running.map(x => quietAfter(x, isStagedRun(run))));
   }
   const quiet = nowMs - last;
   if (quiet < limit) return null;
@@ -162,8 +162,10 @@ export function quietNotice(run: RunView, nowMs: number, fresh: boolean): QuietN
 
 // --- the sentence ---
 
-// A stage of a staged analysis with one task has nothing to count: it runs or it has ended.
+// A stage of a staged analysis counts the conversations it holds; with one task and none told it
+// has nothing to count: it runs or it has ended.
 function stageCount(st: StageView, staged: boolean): string {
+  if (st.conversation !== null) return ` ${analysisStagesKo.conversation(st.conversation.number, st.conversation.total)}.`;
   const { unit } = phraseOf(st.key, staged);
   if (unit === null || (st.planned === null && st.finished === 0) || (staged && (st.planned ?? 0) < 2)) return '';
   return ' ' + r.count(unit, st.finished, st.planned);

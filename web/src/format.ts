@@ -102,10 +102,11 @@ export const stagesAtWork = <T extends { key: string; state: string }>(stages: T
   const running = stages.filter(x => x.state === 'running');
   return isStagedProgress(stages) ? running.slice(0, 1) : running;
 };
-// The stages of a staged analysis that did not get done, in order: a stage none of whose tasks
-// could run counts too, because the report has a place for each of the thirteen.
-export const undoneStages = <T extends { state: string }>(stages: T[]): T[] =>
-  stages.filter(x => ['failed', 'partial', 'cancelled', 'skipped'].includes(x.state));
+// The stages of a staged analysis that did not get done, in order. The record of an ended stage
+// says so itself; without its word a stage none of whose tasks could run counts too, because the
+// report has a place for each of the thirteen.
+export const undoneStages = <T extends { state: string; record_status: string | null }>(stages: T[]): T[] =>
+  stages.filter(x => x.record_status !== null ? ['partial', 'not_done'].includes(x.record_status) : ['failed', 'partial', 'cancelled', 'skipped'].includes(x.state));
 // The stages a screen lists: every stage of a staged analysis in the server's order, and for the
 // earlier analysis the ones that have work.
 export const shownStages = <T extends { key: string; state: string }>(stages: T[]): T[] =>
