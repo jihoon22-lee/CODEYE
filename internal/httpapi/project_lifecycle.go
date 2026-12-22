@@ -81,8 +81,11 @@ func (s *Server) removeWebhookConfig(project string) {
 
 // runListItem is one row of GET /projects/{id}/runs.
 type runListItem struct {
-	ID      string      `json:"id"`
-	Status  string      `json:"status"`
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	// Profile is the kind of analysis the run was asked for; null when its
+	// stored request names none.
+	Profile *string     `json:"profile"`
 	Trigger triggerView `json:"trigger"`
 	// PullRequest is the pinned pull request's number for a pull-request run.
 	PullRequest *int       `json:"pull_request"`
@@ -127,7 +130,7 @@ func (s *Server) listProjectRuns(q *request) {
 	}
 	items := make([]runListItem, 0, len(page.Items))
 	for _, r := range page.Items {
-		it := runListItem{ID: r.ID, Status: string(r.Status), Trigger: triggerView{Kind: postgres.TriggerManual}, CreatedAt: r.CreatedAt,
+		it := runListItem{ID: r.ID, Status: string(r.Status), Profile: r.Profile, Trigger: triggerView{Kind: postgres.TriggerManual}, CreatedAt: r.CreatedAt,
 			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, SourceRevision: r.SourceRevision, QualityVerdict: r.QualityVerdict,
 			HasReport: r.ReportRevision != nil, ReportRevision: r.ReportRevision, BasisRunID: r.BasisRunID}
 		if o := r.Origin; o != nil {

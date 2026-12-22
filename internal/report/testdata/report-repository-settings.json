@@ -14,8 +14,8 @@
       "id": "0195f3a0-0000-7000-8000-000000000567",
       "media_type": "application/vnd.codeye.result-manifest+json",
       "role": "result_manifest",
-      "sha256": "3aa501f8701ea88ea17d2868c8d27f5fd20e6cbdcf094eb6ed265cebf727b3f1",
-      "size_bytes": 20649,
+      "sha256": "5fdddcf8dc3da4a5c260c2ed8c5866bf869d576a75421ae59009de3faaa4ea15",
+      "size_bytes": 20704,
       "task_key": null
     },
     {
@@ -542,7 +542,7 @@
   },
   "builder": {
     "id": "codeye-report",
-    "input_digest": "2954fadbc7a115d70e811c58ff7b1826131ac950b705f6f3fbfb813d12392028",
+    "input_digest": "0b8f0a8c2db20db446bfc648b71ce3cbf2487b6cf7288e1a589f1be10754f25e",
     "result_manifest_artifact_id": null,
     "version": "43"
   },
@@ -3170,6 +3170,12 @@
       }
     ],
     "excluded_files": 2,
+    "excluded_modules": [
+      {
+        "ecosystem": "go",
+        "path": "svc/b"
+      }
+    ],
     "head_sha256": "e50fd424f6f94bab0c6f52d21d1593402c463cf7ea6f07f3890b1ff9bbd0436f",
     "ignored_files": [],
     "include": {

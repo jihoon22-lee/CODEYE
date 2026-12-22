@@ -692,7 +692,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
    - 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다).
    - 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다.
    - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 AI 코드 검토의 보기와 보고서 생성기의 분류에 쓰인다.
-   - 기록은 result manifest의 `repository_settings`에 남는다.
+   - 기록은 result manifest의 `repository_settings`에 남는다. 계획한 뒤에 `exclude`가 통째로 뺀 모듈의 언어와 경로(`excluded_modules`)를 더한다. 작업에 `excluded_modules: true`가 있을 때만 적으며, 이전 controller는 이 표지를 싣지 않는다([A219](DECISIONS.md#분석-단계)).
    - 작업에 `tool_settings: true`가 있으면 저장소의 도구 설정 파일(ruff·clippy·gitleaks·타입 검사기 등)을 실행하지 않고 자료로 읽어 result manifest의 `tool_settings`에 싣는다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)). 보고서의 표시 등급에만 쓰인다.
    - `tool_options: true`도 있으면 그 기록이 옵션 판(`edition: 2`)이고 mypy 관찰에 `extra_option`이 실릴 수 있다([A177](DECISIONS.md)). 에이전트는 `tool_settings`와 함께일 때만 이 표지를 넘긴다. 이전 controller는 이 표지를 싣지 않아 이전 기록을 받는다.
    - 설정 파일은 소스 내용 digest에, 스위치는 분석 환경 digest의 작업 필드에 들어 생략 판단에 반영된다.
@@ -890,7 +890,7 @@ process group 종료(`procid.TerminateVerifiedGroup`):
 | `POST /api/v1/nodes/{node_id}/heartbeat` | Bearer | 관측·능력·정리 보고, 명령 수신 |
 | `POST /api/v1/nodes/{node_id}/claims` | Bearer | attempt 배정(`Idempotency-Key` 필수). 200 또는 204(배정할 것 없음) |
 | `POST /api/v1/attempts/{attempt_id}/heartbeat` | Bearer | lease 갱신, `cancel_requested` 수신 |
-| `POST /api/v1/attempts/{attempt_id}/events` | Bearer | `inputs_identified`, `snapshot_fixed`, `task_created`, `task_status`, `run_advance` |
+| `POST /api/v1/attempts/{attempt_id}/events` | Bearer | `inputs_identified`, `snapshot_fixed`, `task_created`, `task_status`, `task_progress`, `run_advance` |
 | `PUT /api/v1/attempts/{attempt_id}/artifacts/{client_artifact_id}` | Bearer | 산출물 업로드 |
 | `POST /api/v1/attempts/{attempt_id}/complete` | Bearer | attempt 완료 |
 | `POST /api/v1/attempts/{attempt_id}/cleanup` | Bearer | 정리 확인(`confirmed`만) |
@@ -997,7 +997,9 @@ claim 응답의 job:
 - `inputs_identified`(`source_digest`, `environment_digest`, 64자리 hex)는 `preparing` run의 attempt마다 한 번이다. 응답의 `inputs_decision`(`analyse`·`skip`)과 `basis_run_id`가 결정이다. 같은 `client_event_id`의 재전송은 같은 결정을 받고, 다른 본문의 두 번째 보고는 409다. 이 이벤트를 모르는 이전 controller는 요청을 거절하며 워커는 그때 분석한다.
 - `snapshot_fixed`는 같은 attempt가 먼저 PUT한 `source_manifest` artifact(sha256 = `manifest_digest`)를 요구한다. kind·consistency 조합은 `local`/`stable_copy_best_effort`(source SHA null) 또는 `git`/`git_commit`(source SHA 40·64자리 hex)이다.
 - `task_created`는 run 안의 key가 같으면 기존 task와 현재 version을 돌려준다. 선택 `stage`·`weight`의 기록 규칙은 [아키텍처](ARCHITECTURE.md)에 있다.
-- `task_status`는 task의 `expected_version`을 요구한다. 오래된 version은 409다.
+- `task_status`는 task의 `expected_version`을 요구한다. 오래된 version은 409다. 선택 `record_status`는 끝난 단계의 기록이 말한 결과(`done`·`partial`·`not_done`·`not_applicable`)다.
+- `task_progress`(`task_id`, `number`, `total`)는 실행 중인 task가 지금 하는 대화의 번호와 전체 수다. task의 version은 바뀌지 않는다.
+- 노드는 claim의 `job`에 `stage_progress: true`가 있을 때만 `record_status`와 `task_progress`를 보낸다([A219](DECISIONS.md#분석-단계)). 이전 controller는 둘을 거절하므로 이 표지를 싣지 않는다. 보고 방식일 뿐이라 분석 환경 digest에는 들지 않는다.
 - `run_advance`는 `running` 또는 `finalizing`으로 옮긴다. `expected_version`은 선택이며 주면 현재 run version과 같아야 한다. 모든 응답에 `run_version`이 있다.
 - 같은 `client_event_id`와 같은 canonical 본문은 저장된 응답을 다시 받는다. 본문이 다르면 409다.
 

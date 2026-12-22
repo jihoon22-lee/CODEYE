@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_stage_model as mock  # noqa: E402
@@ -122,6 +123,27 @@ def check_analysis(session, run_id, source, records):
     return files
 
 
+def check_progress(session, project_id, run_id, view, records):
+    """What the run's screens read: how each stage went, the conversations told while it ran, the kind of analysis."""
+    stages = {s["key"]: s for s in view["progress"]["stages"]}
+    for name, record in records.items():
+        assert stages[name]["record_status"] == record["result"]["status"] and stages[name]["conversation"] is None, stages[name]
+    rows = []
+    with session.client.open(Request(f"{session.origin}/api/v1/runs/{run_id}/events?cursor=0", headers={"Accept": "text/event-stream"}), timeout=10) as stream:
+        # The stored rows come first, then the run's view; the stream itself stays open.
+        for line in stream:
+            if line.startswith(b"event: run.view"):
+                break
+            if line.startswith(b"data: "):
+                rows.append(json.loads(line[len(b"data: "):]))
+    told = [(r["number"], r["total"]) for r in rows if r.get("type") == "task.progress"]
+    several = [len(r["conversations"]) for r in sorted(records.values(), key=lambda r: r["order"]) if len(r["conversations"]) > 1]
+    assert [n for n, _ in told] == [i + 1 for total in several for i in range(total)], (told, several)
+    row = session.request("GET", f"projects/{project_id}/runs")["items"][0]
+    assert row["id"] == run_id and row["profile"] == "stages", row
+    return len(told)
+
+
 def check_saved_list(root, session, state, project, first, source, ran):
     """TC-1739: the list the first run saved, a person's change to it, a run of the same source and one of a changed source."""
     where = f"projects/{project}/checklist"
@@ -134,6 +156,8 @@ def check_saved_list(root, session, state, project, first, source, ran):
         report = session.request("GET", f"runs/{run_id}/report?include_code=true")
         records, stored = stage_records(state, report)
         assert check_records(root, records, stored, as_saved) == ran
+        # A checklist stage that held no conversation tells how it went all the same.
+        check_progress(session, project, run_id, view, records)
         return run_id, report, records
 
     # The whole analysis saved its list, and what built and started the app.
@@ -205,6 +229,11 @@ def run(base, root, env, probe_env):
 
     state, source, port = directory / "state", directory / "src", free_port()
     mock.write_project(source / "notes")
+    # A module the project's settings leave out as a whole.
+    for name, text in ((".codeye.yml", 'version: "1"\nexclude:\n  - old/\n'), ("old/pyproject.toml", '[project]\nname = "old"\nversion = "0"\n'), ("old/convert.py", "VALUE = 1\n")):
+        path = source / "notes" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
     before = tree(source)
     fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal", "--stages")
     config = directory / "config.json"
@@ -232,6 +261,8 @@ def run(base, root, env, probe_env):
         records, stored = stage_records(state, report)
         ran = check_records(root, records, stored)
         files = check_analysis(session, run_id, source / "notes", records)
+        told = check_progress(session, project["id"], run_id, view, records)
+        assert report["repository_settings"].get("excluded_modules") == [{"ecosystem": "python", "path": "old"}], report["repository_settings"]
         assert tree(source) == before, "프로젝트의 원본 폴더가 바뀌었습니다"
         for path in state.rglob("*"):
             if path.is_file() and not path.is_symlink() and path != secret:
@@ -240,7 +271,7 @@ def run(base, root, env, probe_env):
         screens = sum(1 for r in records.values() for c in r["commands"] if c["screen"])
         again = check_saved_list(root, session, state, project["id"], run_id, source / "notes", ran)
         print("  단계: " + ", ".join(f"{name} {records[name]['result']['status']}" for name in (f.__name__ for f in mock.STAGES)))
-        print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, 보고서로 읽은 파일 {files}개, {took:.0f}초")
+        print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, 보고서로 읽은 파일 {files}개, 진행으로 받은 대화 번호 {told}개, {took:.0f}초")
         cli("stop", "--config", config)
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
         print("PASS: 저장된 점검 목록으로 두 번 더 분석(TC-1739)" + again)

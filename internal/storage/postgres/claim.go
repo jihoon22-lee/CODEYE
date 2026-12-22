@@ -66,7 +66,7 @@ func freshGitAllowed(ctx context.Context, host string) bool {
 func claimedJob(c *candidate, projectID string) nodeproto.Job {
 	return nodeproto.Job{Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
 		Resources:             nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes},
-		SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: projectID, RepositorySettings: true, ToolSettings: true, ToolOptions: true, LimitStops: true, SessionCapStops: true}
+		SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: projectID, RepositorySettings: true, ToolSettings: true, ToolOptions: true, LimitStops: true, SessionCapStops: true, StageProgress: true, ExcludedModules: true}
 }
 
 type candidate struct {

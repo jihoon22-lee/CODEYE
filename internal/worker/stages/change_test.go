@@ -69,7 +69,7 @@ func changeRig(t *testing.T, turn func(c *chat) opencode.Reply, files ...source.
 
 var storeChange = changed("app/store.py", source.ChangeModified, source.Hunk{OldStart: 4, OldLines: 1, NewStart: 4, NewLines: 1})
 
-func (r *rig) told(stage string) string {
+func (r *rig) handed(stage string) string {
 	r.t.Helper()
 	l := r.model.of(stage)
 	if len(l) == 0 {
@@ -132,7 +132,7 @@ func TestChangeWithoutADiff(t *testing.T) {
 	if x := r.docs["code_review"].Change; x.Unavailable != source.ChangeMergeBaseNotFound || x.MergeBase != "" || x.Files != 1 {
 		t.Errorf("%+v", x)
 	}
-	if text := r.told("documents"); !strings.Contains(text, `{"path":"app/store.py","status":"modified","whole_file":true}`) {
+	if text := r.handed("documents"); !strings.Contains(text, `{"path":"app/store.py","status":"modified","whole_file":true}`) {
 		t.Errorf("not told that the whole file counts: %s", text)
 	}
 	c := r.h.attempt(r.job).change
@@ -181,7 +181,7 @@ func TestChecklistOfAPullRequestIsChosenFromTheSavedList(t *testing.T) {
 			t.Errorf("%s looks at %v", stage, got[0].share())
 		}
 	}
-	if text := r.told("app"); strings.Contains(text, `"id":"mail"`) || !strings.Contains(text, `"id":"take"`) {
+	if text := r.handed("app"); strings.Contains(text, `"id":"mail"`) || !strings.Contains(text, `"id":"take"`) {
 		t.Error("the app stage is handed items the change does not concern")
 	}
 
@@ -226,7 +226,7 @@ func TestChecklistOfAPullRequestWithoutSavedItems(t *testing.T) {
 		s.Removed = []checklist.Removed{{ID: "gone", Name: "없앤 기능", Reason: "쓰지 않는다", RemovedBy: checklist.ByUser}}
 	})
 	r.all()
-	text := r.told("checklist")
+	text := r.handed("checklist")
 	if !strings.Contains(text, textNoSavedItem) || !strings.Contains(text, "gone: 없앤 기능") || strings.Contains(text, "저장된 점검 목록 0개") {
 		t.Error("the stage is not told why it makes a list")
 	}
@@ -396,7 +396,7 @@ func TestProblemsNearTheChange(t *testing.T) {
 	if got := r.docs["code_review"].Change.Near; !slices.Equal(got, []string{"app/store.py:5", "app/store.py:3"}) {
 		t.Errorf("near the change: %v", got)
 	}
-	if text := r.told("summary"); !strings.Contains(text, "바뀐 줄 근처가 아닌 문제") || !strings.Contains(text, "in-audit, in-mail") {
+	if text := r.handed("summary"); !strings.Contains(text, "바뀐 줄 근처가 아닌 문제") || !strings.Contains(text, "in-audit, in-mail") {
 		t.Error("the summary is not told what lies outside the change")
 	}
 

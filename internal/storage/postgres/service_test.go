@@ -61,7 +61,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.ControllerSourcesCapability}))
 	resp := e.claimOK(n, n.workers[0], "c1")
 	if resp.Job.Source.RootPath != dir || resp.Job.Offered == nil || !resp.Job.Offered.ModelReview || resp.Job.Offered.BuildScripts ||
-		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) || !resp.Job.RepositorySettings || !resp.Job.LimitStops || !resp.Job.SessionCapStops {
+		!slices.Equal(resp.Job.SourceExcerptEditions, sourceexcerpt.ReadableEditions) || !resp.Job.RepositorySettings || !resp.Job.LimitStops || !resp.Job.SessionCapStops || !resp.Job.StageProgress || !resp.Job.ExcludedModules {
 		t.Fatalf("job %+v offer %+v", resp.Job.Source, resp.Job.Offered)
 	}
 	// The administrator's switches change what other users' runs get.
@@ -130,7 +130,7 @@ func TestEveryoneRootsOfferAndControllerNode(t *testing.T) {
 func TestClaimedJobFlags(t *testing.T) {
 	c := candidate{analysis: domain.AnalysisChoices{}}
 	j := claimedJob(&c, "p1")
-	if !j.SessionCapStops || !j.LimitStops || !j.RepositorySettings || !j.ToolSettings || !j.ToolOptions || j.ProjectID != "p1" || j.Analysis != &c.analysis ||
+	if !j.ExcludedModules || !j.StageProgress || !j.SessionCapStops || !j.LimitStops || !j.RepositorySettings || !j.ToolSettings || !j.ToolOptions || j.ProjectID != "p1" || j.Analysis != &c.analysis ||
 		!slices.Equal(j.SourceExcerptEditions, sourceexcerpt.ReadableEditions) {
 		t.Fatalf("job %+v", j)
 	}

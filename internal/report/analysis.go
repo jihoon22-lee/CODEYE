@@ -131,6 +131,10 @@ type AnalysisProblems struct {
 	Promises          *AnalysisPromiseCounts `json:"promises,omitempty"`
 }
 
+// lookedToolResults is the unit of the tool results the static analysis stage
+// judges.
+const lookedToolResults = "tool_results"
+
 // AnalysisLookedAt is how much of what a stage could look at it looked at.
 type AnalysisLookedAt struct {
 	Stage string `json:"stage"`

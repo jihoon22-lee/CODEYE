@@ -849,8 +849,12 @@ func (s *stagesRead) results(a *Analysis) AnalysisResults {
 	}
 	rec := func(stage domain.Stage) *stageRecord { return s.records[string(stage)] }
 
+	// The results the stage had to judge are counted whether it judged them or
+	// not, so that nobody reads "none was read" as "there was none".
 	judged, handed := map[string]bool{}, 0
-	if static := rec(domain.StageStaticAnalysis); static != nil {
+	if static := rec(domain.StageStaticAnalysis); static == nil {
+		handed = handedResults(s.r)
+	} else {
 		handed = len(static.doc.Findings)
 		for _, e := range static.list("judgements") {
 			for _, id := range e.strs("finding_ids") {
@@ -860,7 +864,7 @@ func (s *stagesRead) results(a *Analysis) AnalysisResults {
 			}
 		}
 	}
-	tools := look(domain.StageStaticAnalysis, "tool_results", len(judged), handed)
+	tools := look(domain.StageStaticAnalysis, lookedToolResults, len(judged), handed)
 	compared := len(rec(domain.StageStructure).list("comparisons"))
 	comparisons := look(domain.StageStructure, "comparisons", compared, compared)
 	var tests, errorsRead, securityRead, used, usable int

@@ -115,6 +115,23 @@ func TestStageWithNothingHandedOver(t *testing.T) {
 	}
 }
 
+// TC-1776: the record of a stage no conversation was held for still names the
+// tool results it would have been handed.
+func TestUnreadToolResultsStayNamed(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, nil)
+	r.job.AllowModelReview = false
+	r.given("environment", "done", "", "", nil)
+	sha, _ := newPlaces(r.job.Snapshot).sha("app/main.py")
+	doc := obsdoc.Document{Analyzer: obsdoc.Analyzer{ID: "python.bandit"}, Outcome: obsdoc.Outcome{TaskStatus: domain.TaskSucceeded}, Observations: []obsdoc.Observation{
+		{ID: "o1", RuleID: "B602", Category: "security", RawSeverity: ptr("HIGH"), RawConfidence: ptr("HIGH"), RawMessage: "shell=True",
+			Location: &obsdoc.Location{Path: "app/main.py", StartLine: 2, StartCol: 1, EndLine: 2, EndCol: 2, ColumnUnit: "byte", BlobSHA256: sha}}}}
+	putTask(t, r.h.attempt(r.job).tools, "bandit", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, doc)
+	r.run(stageTask("static_analysis"))
+	if d := r.docs["static_analysis"]; r.parts["static_analysis"].Status != guide.StatusNotDone || len(d.Conversations) != 0 || len(d.Findings) != 1 || d.Findings["F1"].ObservationID != "o1" {
+		t.Errorf("%+v %+v", r.parts["static_analysis"], d.Findings)
+	}
+}
+
 // TC-1714: a conversation that ends without ending its stage is followed up
 // twice in the same session; then what it recorded decides the status.
 func TestConversationThatDoesNotFinish(t *testing.T) {

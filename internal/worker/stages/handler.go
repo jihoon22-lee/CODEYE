@@ -129,9 +129,10 @@ func New(cfg Config) (*Handler, error) {
 	return &Handler{cfg: cfg}, nil
 }
 
-// Unwrap is the analysis whose tools the stages read: the node finds the
-// secrets analyzer for a pull request's merge base through it
-// (analysis.TreeScannerOf).
+// Unwrap is the analysis whose tools the stages read: through it the node
+// finds the secrets analyzer for a pull request's merge base
+// (analysis.TreeScannerOf) and the modules the repository settings leave out
+// (analysis.ExcludedModulesOf).
 func (h *Handler) Unwrap() analysis.Handler { return h.cfg.Base }
 
 func (h *Handler) Info() analysis.HandlerInfo {
@@ -217,5 +218,5 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	if order < 0 {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}
-	return a.stage(ctx, order, spec, runner)
+	return a.stage(ctx, order, spec, runner, job.Conversation)
 }

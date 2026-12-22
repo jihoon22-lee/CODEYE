@@ -57,6 +57,7 @@ func init() {
 		"analysis.no_problems":      "찾은 문제가 없습니다.",
 		"analysis.moved":            "%s에서 옮김",
 		"analysis.count":            "%d건",
+		"analysis.looked.none":      "%s %s 없음",
 		"analysis.unconfirmed":      "확인 못 함 %d건",
 		"analysis.wrong":            "다시 확인해 틀린 것으로 정한 문제 %d건",
 		"analysis.hidden":           "문제 아님으로 판단한 문제 %d건",

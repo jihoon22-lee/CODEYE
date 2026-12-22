@@ -584,6 +584,10 @@ export function RepositorySettingsNote({ settings }: { settings: RepositorySetti
         <p><strong>{rs.exclude}</strong></p>
         <Table head={[rs.col.pattern, rs.col.files, rs.col.observations]} rows={settings.exclude.map(x => [<code key="p">{x.pattern}</code>, String(x.files), String(x.observations)])} />
       </>}
+      {settings.excludedModules.length > 0 && <>
+        <p><strong>{rs.excludedModules}</strong></p>
+        <Table head={[rs.col.language, rs.col.module]} rows={settings.excludedModules.map(x => [inspectionsKo.languages[x.ecosystem] ?? x.ecosystem, x.path === '.' ? rs.moduleRoot : <code key="m">{x.path}</code>])} />
+      </>}
       {settings.include && <p>{rs.include(settings.include.paths.join(', '), settings.include.outsideFiles, settings.include.observations)}</p>}
       {settings.disableRules.length > 0 && <>
         <p><strong>{rs.disableRules}</strong></p>

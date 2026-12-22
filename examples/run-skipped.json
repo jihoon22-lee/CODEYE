@@ -46,7 +46,9 @@
         "counts": {},
         "reasons": [],
         "started_at": "2026-11-18T00:00:02Z",
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "environment",
@@ -59,7 +61,9 @@
           "inputs_unchanged"
         ],
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "documents",
@@ -72,7 +76,9 @@
           "inputs_unchanged"
         ],
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "static_analysis",
@@ -85,7 +91,9 @@
           "inputs_unchanged"
         ],
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "code_review",
@@ -98,7 +106,9 @@
           "inputs_unchanged"
         ],
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       },
       {
         "key": "report",
@@ -111,7 +121,9 @@
           "inputs_unchanged"
         ],
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "record_status": null,
+        "conversation": null
       }
     ],
     "last_event_at": "2026-11-18T00:00:09Z",

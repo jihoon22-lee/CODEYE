@@ -4,7 +4,7 @@ import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { parseAnalysisReport } from '../analysisReport';
 import { STAGE_IDS, nothingLookedAt, problemPlace } from './model';
-import { reportOfTools, reportWithoutProblems, stagedReport, withToolTests } from './testReports';
+import { reportOfTools, reportWithoutProblems, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const parse = (d: any) => parseAnalysisReport(d, d.run_id);
@@ -22,8 +22,9 @@ describe('report.analysis of a staged run', () => {
   });
 
   it('reads the results of the tests the platform ran, which no profile without test tasks has', () => {
-    const d = withToolTests(stagedReport(example));
-    expect(parse(d).testResults).toMatchObject({ status: 'failed', tasks: [{ key: 'test.python', result: 'failed', cases: { passed: 2, failed: 1 } }] });
+    const d = stagedReport(example);
+    expect(parse(d).testResults).toMatchObject({ status: 'failed', tasks: [{ key: 'test.python', result: 'failed', cases: { passed: 13, failed: 1, skipped: 1 } }] });
+    expect(parse(reportWithoutProblems(example)).testResults).toMatchObject({ status: 'passed' });
     expect(() => parse({ ...d, inputs: { ...d.inputs, profile: 'deep-review' } })).toThrow(TypeError);
   });
 

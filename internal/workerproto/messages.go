@@ -378,6 +378,14 @@ type Job struct {
 	// (nodeproto.Job, A196). Without it the worker records such a call as
 	// model_output_incomplete and reads it as before.
 	SessionCapStops bool `json:"session_cap_stops,omitempty"`
+	// StageProgress: the controller reads which conversation a stage holds
+	// and what its record says became of it (nodeproto.Job, A219). Without
+	// it the worker sends neither.
+	StageProgress bool `json:"stage_progress,omitempty"`
+	// ExcludedModules: the controller reads the repository_settings
+	// record's excluded_modules (nodeproto.Job, A219). Without it the
+	// worker leaves the modules out of the plan and out of the record.
+	ExcludedModules bool `json:"excluded_modules,omitempty"`
 
 	Header
 	Attempt   AttemptRef      `json:"attempt"`

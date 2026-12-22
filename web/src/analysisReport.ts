@@ -182,6 +182,8 @@ export type RepositorySettings = {
   rejected: { entry: string; analyzer: string | null; index: number; value: string | null; reason: string }[];
   ignoredFiles: string[];
   excludedFiles: number;
+  // The modules no analyzer was planned for: the exclude patterns match all their source. '.' is the root.
+  excludedModules: { ecosystem: string; path: string }[];
   suppressedObservations: number;
   suppressedFindings: number;
 };
@@ -408,10 +410,12 @@ function parseRepositorySettings(v: unknown): RepositorySettings {
   });
   const out: RepositorySettings = { state: state as RepositorySettings['state'], source: source as RepositorySettings['source'], baseSHA: opt(s.base_sha), sha256: opt(s.sha256),
     reason: opt(s.reason), pullRequestChange: change as RepositorySettings['pullRequestChange'], exclude, include, disableRules, rejected, ignoredFiles: array(s.ignored_files, str),
-    excludedFiles: count(s.excluded_files), suppressedObservations: count(s.suppressed_observations), suppressedFindings: count(s.suppressed_findings) };
+    excludedFiles: count(s.excluded_files),
+    excludedModules: s.excluded_modules === undefined ? [] : array(s.excluded_modules, x => { const o = object(x); return { ecosystem: str(o.ecosystem), path: str(o.path) }; }),
+    suppressedObservations: count(s.suppressed_observations), suppressedFindings: count(s.suppressed_findings) };
   const files = exclude.reduce((n, x) => n + x.files, 0) + (include?.outsideFiles ?? 0);
   const observations = exclude.reduce((n, x) => n + x.observations, 0) + (include?.observations ?? 0) + disableRules.reduce((n, x) => n + x.observations, 0);
-  if (files !== out.excludedFiles || observations !== out.suppressedObservations) invalid();
+  if (files !== out.excludedFiles || observations !== out.suppressedObservations || (out.excludedModules.length > 0 && (!exclude.length || !out.excludedFiles))) invalid();
   return out;
 }
 

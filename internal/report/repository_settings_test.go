@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,6 +134,66 @@ func TestRepositorySettingsSuppressDiagnostics(t *testing.T) {
 	for _, want := range []string{"저장소 설정", "**/*_test.go", "copylocks", "분석하지 않았습니다", "파일 2개를 분석에서 뺐습니다"} {
 		if !strings.Contains(md, want) || !strings.Contains(string(html), strings.ReplaceAll(want, "*", "*")) {
 			t.Errorf("rendering lacks %q", want)
+		}
+	}
+}
+
+// TC-1777: the modules the settings left out as a whole are named with
+// their language in the section and in both text formats; a record that
+// names a module without an excluded source file is not trusted, and a
+// section that names one without an exclusion is invalid.
+func TestExcludedModulesAreReported(t *testing.T) {
+	record := func(f *fixture, pattern string, module reposettings.ExcludedModule) reposettings.Record {
+		var m source.Manifest
+		if err := json.Unmarshal(f.in.SourceManifest, &m); err != nil {
+			t.Fatal(err)
+		}
+		rec := settingsRecord([]string{pattern}, []reposettings.Rule{}, reposettings.Build(reposettings.Settings{Exclude: []string{pattern}}, domain.Scope{Kind: "full"}).CountExcluded(m))
+		rec.ExcludedModules = []reposettings.ExcludedModule{module}
+		return rec
+	}
+	f := newFixture(t, goVet(t))
+	withSettings(t, f, record(f, "bad/", reposettings.ExcludedModule{Ecosystem: "go", Path: "bad"}))
+	r := build(t, f.in, DefaultRegistry())
+	if s := r.RepositorySettings; !slices.Equal(s.ExcludedModules, []reposettings.ExcludedModule{{Ecosystem: "go", Path: "bad"}}) {
+		t.Fatalf("section %+v, limitations %v", s, r.Limitations)
+	}
+	md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean))
+	html, err := RenderHTML(r, strings.Repeat("0", 64), Korean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"markdown": md, "html": string(html)} {
+		_, part, ok := strings.Cut(text, "제외 설정으로 분석하지 않은 모듈")
+		if !ok || !strings.Contains(part, "Go") || !strings.Contains(part, "bad") {
+			t.Errorf("%s does not name the module", name)
+		}
+	}
+	for name, x := range map[string]struct {
+		pattern string
+		module  reposettings.ExcludedModule
+	}{
+		"a module the patterns leave in": {"go.mod", reposettings.ExcludedModule{Ecosystem: "go", Path: "bad"}},
+		"a language without source":      {"bad/", reposettings.ExcludedModule{Ecosystem: "rust", Path: "bad"}},
+		"a directory without source":     {"bad/", reposettings.ExcludedModule{Ecosystem: "go", Path: "none"}},
+	} {
+		f := newFixture(t, goVet(t))
+		withSettings(t, f, record(f, x.pattern, x.module))
+		if r := build(t, f.in, DefaultRegistry()); !has(r.Limitations, LimResultManifestRejected+":repository_settings_mismatch") {
+			t.Errorf("%s was accepted: %+v", name, r.RepositorySettings)
+		}
+	}
+	for name, edit := range map[string]func(*RepositorySettings){
+		"no exclusion": func(s *RepositorySettings) { s.Exclude, s.ExcludedFiles = []SettingsExclusion{}, 0 },
+		"twice":        func(s *RepositorySettings) { s.ExcludedModules = append(s.ExcludedModules, s.ExcludedModules[0]) },
+		"no path":      func(s *RepositorySettings) { s.ExcludedModules = []reposettings.ExcludedModule{{Ecosystem: "go"}} },
+	} {
+		bad, s := r, *r.RepositorySettings
+		s.ExcludedModules = slices.Clone(s.ExcludedModules)
+		edit(&s)
+		bad.RepositorySettings = &s
+		if validRepositorySettings(bad) == nil {
+			t.Errorf("a section with %s passed", name)
 		}
 	}
 }

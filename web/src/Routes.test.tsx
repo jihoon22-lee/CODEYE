@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import { backend, flush, renderApp } from './harness';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 import { PROJECT, SESSION, apiError, json, runView } from './test-utils';
 import comparisonExample from '../../examples/comparison.json';
@@ -27,9 +28,9 @@ const goTo = async (hash: string) => {
 
 const RUNS = {
   items: [
-    { id: 'run2', status: 'running', trigger: { kind: 'schedule', schedule_id: 's1', scheduled_for: '2026-11-30T00:00:00Z' }, pull_request: null, created_at: '2026-11-30T00:00:01Z',
+    { id: 'run2', status: 'running', profile: 'stages', trigger: { kind: 'schedule', schedule_id: 's1', scheduled_for: '2026-11-30T00:00:00Z' }, pull_request: null, created_at: '2026-11-30T00:00:01Z',
       started_at: '2026-11-30T00:00:05Z', finished_at: null, duration_seconds: null, source_revision: null, quality_verdict: null, has_report: false, report_revision: null },
-    { id: 'run1', status: 'completed', trigger: { kind: 'manual' }, pull_request: 7, created_at: '2026-11-29T00:00:00Z', started_at: '2026-11-29T00:00:02Z',
+    { id: 'run1', status: 'completed', profile: 'deep-review', trigger: { kind: 'manual' }, pull_request: 7, created_at: '2026-11-29T00:00:00Z', started_at: '2026-11-29T00:00:02Z',
       finished_at: '2026-11-29T00:01:32Z', duration_seconds: 90, source_revision: 'a'.repeat(40), quality_verdict: 'no_actionable_findings', has_report: true, report_revision: 1 },
   ],
   next_cursor: null,
@@ -343,11 +344,23 @@ describe('the run list', () => {
     expect(rows[1]!.textContent).toContain(t.runHistory.duration(90));
     expect(rows[1]!.textContent).toContain(t.runs.verdictLabels.no_actionable_findings!);
     expect(rows.map(r => r.textContent).join(' ')).not.toContain('run1');
+    // TC-1775: the kind of analysis, by the name it is chosen with.
+    const kinds = () => [...document.querySelectorAll('.run-history-item')].map(r => [...r.querySelectorAll('dt')].find(d => d.textContent === analysisStagesKo.choice.label)?.nextElementSibling?.textContent);
+    expect(kinds()).toEqual(['단계별 분석', '기본 분석']);
     const open = rows[1]!.querySelector('a')!;
     expect(open.getAttribute('href')).toBe('#/projects/p1/runs/run1');
     // The address names the run; the run screen shows it with the comparison base choice.
     await goTo('#/projects/p1/runs/run1');
     expect(screen.getByRole('heading', { name: t.runs.current })).toBeTruthy();
+  });
+
+  it('leaves the kind of analysis out when the server does not say and shows one it does not know as it came', async () => {
+    const [a, b] = RUNS.items;
+    renderApp(backend({ 'GET /api/v1/projects/p1/runs': () => json(200, { items: [{ ...a, profile: 'quick-look' }, { ...b, profile: undefined }], next_cursor: null }) }), { hash: '#/projects/p1/runs' });
+    await flush();
+    const rows = document.querySelectorAll('.run-history-item');
+    expect(rows[0]!.textContent).toContain('quick-look');
+    expect(rows[1]!.textContent).not.toContain(analysisStagesKo.choice.label);
   });
 
   it('puts a chosen comparison base into the address', async () => {

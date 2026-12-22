@@ -73,6 +73,10 @@ func TestStagesExports(t *testing.T) {
 				t.Errorf("%s: Markdown links to %q, which has no anchor", detail, m[1])
 			}
 		}
+		// TC-1777: the module the settings left out is told in both formats.
+		if !strings.Contains(md, "제외 설정으로 분석하지 않은 모듈") || !strings.Contains(md, "| Python | `legacy` |") || !strings.Contains(string(page), "제외 설정으로 분석하지 않은 모듈") {
+			t.Errorf("%s: the excluded module is not told", detail)
+		}
 		// The words of the earlier reviews and bare codes of the form.
 		for _, no := range []string{"AI 후보", "모델 호출", "문서 대조와 판단 근거", "AI에 보낸 파일", ">not\\_tried<", "| not\\_tried", "masked\\_in\\_records", "confirmed\\_by\\_code |", "%!"} {
 			if strings.Contains(md, no) {
