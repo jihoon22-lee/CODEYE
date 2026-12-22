@@ -279,6 +279,13 @@ def main() -> None:
     stages = json_file(ROOT / "examples/report-stages.json")
     validators["report.schema.json"].validate(stages)
     check_analysis_report(stages)
+    # What the platform's own tasks leave in a real report: the run of the project's tests with its
+    # cases, and a module its settings file leaves out.
+    ran = [e for e in stages["executions"] if e["name"] == "test.run"]
+    ensure(len(ran) == 1 and ran[0]["task_key"] == "test.python" and ran[0]["test_cases"]["counts"]["failed"] == 1
+           and any(c["status"] == "failed" for c in ran[0]["test_cases"]["cases"]) and stages["coverage"]["test_status"] == "failed"
+           and stages["repository_settings"]["excluded_modules"] == [{"ecosystem": "python", "path": "legacy"}],
+           "The stages example lacks the platform's own test run or the module its settings leave out")
     first = lambda d, verdict: next(f for f in d["findings"] if f.get("problem", {}).get("verdict") == verdict)
     for name, edit in (("a count the list does not give", lambda d: d["analysis"]["results"]["error"].update(count=9)),
                        ("a problem in no item", lambda d: d["analysis"]["results"]["vulnerability"].update(finding_ids=[], count=0)),
@@ -296,6 +303,7 @@ def main() -> None:
                        ("twelve stages", lambda d: d["analysis"]["stages"].pop()),
                        ("a stage not done without a reason", lambda d: next(s for s in d["analysis"]["stages"] if s["status"] == "not_done").pop("reason")),
                        ("a tool finding without a place", lambda d: next(f for f in d["findings"] if "problem" not in f).update(locations=[])),
+                       ("an excluded module of an unknown language", lambda d: d["repository_settings"]["excluded_modules"][0].update(ecosystem="any")),
                        ("a problem without a verdict", lambda d: first(d, "wrong")["problem"].pop("verdict"))):
         bad = copy.deepcopy(stages)
         edit(bad)

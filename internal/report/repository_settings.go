@@ -296,7 +296,7 @@ func validRepositorySettings(r Report) error {
 		observations += x.Observations
 	}
 	for i, x := range s.ExcludedModules {
-		if x.Ecosystem == "" || x.Path == "" || len(s.Exclude) == 0 || s.ExcludedFiles == 0 || i > 0 && reposettings.CompareModules(s.ExcludedModules[i-1], x) >= 0 {
+		if x.Ecosystem == "" || x.Path == "" || len(s.Exclude) == 0 || s.ExcludedFiles == 0 || slices.Contains(s.ExcludedModules[:i], x) {
 			return invalidf("repository settings excluded module is invalid")
 		}
 	}

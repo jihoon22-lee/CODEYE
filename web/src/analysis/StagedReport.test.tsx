@@ -10,7 +10,7 @@ import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
 import { apiError, inView, json, mockFetch, type Handler } from '../test-utils';
-import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport, withToolTests } from './testReports';
+import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 afterEach(cleanup);
@@ -192,6 +192,8 @@ describe('the pages of the items', () => {
       expect(row).toBeTruthy();
       if (part.unblock) expect(row.textContent).toContain(part.unblock);
     }
+    // TC-1777: the module the repository's settings leave out, with its language.
+    expect(panel().querySelector('.report-repository-settings')!.textContent).toMatch(/제외 설정으로 분석하지 않은 모듈.*Python.*legacy/);
   });
 });
 
@@ -247,12 +249,12 @@ describe('the record of a stage', () => {
   });
 
   it('shows the tests the platform ran before the test stage, with the ones that failed', () => {
-    show(withToolTests(stagedReport(example)));
+    show(stagedReport(example));
     fireEvent.click(within(stageRow('test')).getByRole('button'));
     const body = document.getElementById('analysis-stage-test-record')!;
     const ran = body.querySelector<HTMLElement>('[data-test-status="failed"]')!;
     expect(within(body).getByRole('heading', { name: t.stage.toolTests })).toBeTruthy();
-    expect(ran.textContent).toContain('tests/test_loans.py::test_limit');
+    expect(ran.textContent).toContain('tests/test_books.py::test_books_survive_a_restart');
   });
   it('names the model that did a stage and gives a command that ended at once its time', () => {
     const d = stagedReport(example);
