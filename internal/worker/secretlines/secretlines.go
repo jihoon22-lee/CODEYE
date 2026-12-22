@@ -85,7 +85,7 @@ func Hide(text string, reported []Report, known *strings.Replacer) (map[int]bool
 			parts, _ := Values(v)
 			for _, v := range parts {
 				// An ordinary word stays in the other lines.
-				if !letters.MatchString(v) {
+				if !Word(v) {
 					values = append(values, v)
 				}
 			}
@@ -139,6 +139,9 @@ func Values(value string) (values []string, sure bool) {
 	}
 	return values, sure
 }
+
+// Word reports a value that may be an ordinary word or a name.
+func Word(value string) bool { return letters.MatchString(value) }
 
 // Replacer puts credshape.Masked in place of each of values.
 func Replacer(values []string) *strings.Replacer {

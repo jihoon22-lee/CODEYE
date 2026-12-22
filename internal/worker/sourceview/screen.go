@@ -134,7 +134,8 @@ var (
 // too: quoted strings, the right side of an assignment, a URL's password. Text
 // that is a plain word or a name is taken only from a line that has nothing
 // else. A value the analysis knows the place of adds itself and the password in
-// it (secretlines.Values). Hidden is of such a line that value alone: the other
+// it (secretlines.Values), before the others; a user's name that is a word is
+// none of them. Hidden is of such a line that value alone: the other
 // text of the line is a URL or a number many files have. A file that cannot be
 // read gives none.
 func SecretValues(snapshotDir string, m source.Manifest, found ...Found) (masked, hidden []string) {
@@ -150,7 +151,7 @@ func SecretValues(snapshotDir string, m source.Manifest, found ...Found) (masked
 		}
 	}
 	files := map[string][]string{}
-	var exact []string
+	var guessed []string
 	add := func(to *[]string, values ...string) {
 		for _, v := range values {
 			if !slices.Contains(*to, v) && len(*to) < maxValues {
@@ -180,21 +181,21 @@ func SecretValues(snapshotDir string, m source.Manifest, found ...Found) (masked
 					value := text[v.Start:v.End]
 					known, _ = secretlines.Values(value)
 					user := strings.Trim(value[:max(strings.IndexAny(value, ":@"), 0)], "\"'`")
-					known = slices.DeleteFunc(known, func(v string) bool { return v == user })
+					known = slices.DeleteFunc(known, func(v string) bool { return v == user && secretlines.Word(v) })
 				}
 			}
-			add(&exact, known...)
+			add(&masked, known...)
 			add(&hidden, known...)
 			from, to := max(o.Location.StartLine, 1), min(max(o.Location.EndLine, o.Location.StartLine), len(lines), o.Location.StartLine+maxValueLines)
 			for n := from; n <= to; n++ {
 				values := lineValues(lines[n-1], to > from)
-				if add(&masked, values...); len(known) == 0 {
+				if add(&guessed, values...); len(known) == 0 {
 					add(&hidden, values...)
 				}
 			}
 		}
 	}
-	add(&masked, exact...)
+	add(&masked, guessed...)
 	return masked, hidden
 }
 
