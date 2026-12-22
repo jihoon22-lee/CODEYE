@@ -11,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 )
 
 // The closed world of one investigate task's leads
@@ -130,7 +131,7 @@ func (s *roleStage) worldBytes(e source.Entry) (string, bool, error) {
 		return "", false, err
 	}
 	defer root.Close()
-	b, err := readVerifiedWithin(root, e, maxWorldBytes)
+	b, err := sourceview.ReadVerified(root, e, maxWorldBytes)
 	if err != nil {
 		return "", false, err
 	}

@@ -150,6 +150,9 @@ var DeniedByDefault = []string{
 	"source_files_not_compared", "source_grant_revoked", "source_holds_codeye_data",
 	"source_in_excluded_directories", "source_limit_exceeded", "source_suppressed_observations",
 	"source_suppressions_not_disabled", "source_syntax_errors", "source_unavailable", "source_unreachable",
+	// Whether the node opens an isolated space is a kernel setting of the
+	// moment, which the key does not hold.
+	"space_init_failed", "space_mount_denied", "space_namespace_denied", "space_proc_denied", "space_unsupported_os",
 	"source_unstable", "source_unsupported", "spotbugs_analysis_errors", "spotbugs_failed",
 	"staticcheck_failed", "staticcheck_not_run", "stub_shadowed_sources_not_type_checked", "submodule_objects_not_acquired",
 	"suppression_diff_inconsistent", "syntax_error", "syntax_errors", "system_includes_not_parsed",

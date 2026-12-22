@@ -348,6 +348,10 @@ func patternSize(pattern string) int {
 	return len(prog.Inst)
 }
 
+// Glob is the file name pattern of a search or listing as the regular
+// expression a path matches.
+func Glob(pattern string) (*regexp.Regexp, error) { return globRegexp(pattern) }
+
 // globRegexp turns a file name pattern into an anchored regular
 // expression: * within one path segment, ** across segments (**/ also
 // matches no directory), ? one character other than /, {a,b} one of the

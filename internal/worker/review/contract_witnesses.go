@@ -598,11 +598,6 @@ func (s *roleStage) contractWitnesses(g codeGroups, docs record.Record) (contrac
 		goTraces: goTraces, goOption: goOption, goJSONFields: goJSONFields, cDefinitions: cRuntime.choose(queries), cFamily: cFamilies.choose(queries), queries: queries, claimWitnesses: contractClaimCandidates(matches), jsOptions: jsOptions}, nil
 }
 
-func minifiedSource(path string) bool {
-	lower := strings.ToLower(path)
-	return strings.HasSuffix(lower, ".min.js") || strings.HasSuffix(lower, ".min.mjs") || strings.HasSuffix(lower, ".min.cjs")
-}
-
 type contractCallChoice struct {
 	site                sourceCall
 	start, score, query int

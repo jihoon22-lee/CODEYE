@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 )
 
 // Review input selection for the source ecosystems besides Go. Go files,
@@ -16,43 +16,11 @@ import (
 // this file only decides the C/C++, Python, JS/TS and Rust files.
 // Classification is by path (record/source.go): no file is parsed.
 
-// generatedDirs are directory names that hold build output, installed
-// dependencies or copied third-party code in the non-Go ecosystems. The
-// snapshot already drops node_modules and __pycache__ everywhere and
-// build/dist/target/venv at its top (source.exclusion); these catch the
-// nested ones (a crate's own target, packages/x/dist, a C/C++ build tree).
-// Go is exempt: Go packages named build or dist are ordinary source.
-var generatedDirs = []string{"build", "dist", "target", "coverage", "htmlcov", "site-packages", "venv", "__pycache__", "third_party"}
-
-// reviewDataPath reports a non-Go path below a directory that is not the
-// project's own source: the analyzer packs' data directories (hidden,
-// testdata, vendor, node_modules: anypack.DataDir, the rule of
-// pack.SourceFiles) or one of generatedDirs.
-func reviewDataPath(p string) bool {
-	segs := strings.Split(p, "/")
-	return slices.ContainsFunc(segs[:len(segs)-1], func(seg string) bool {
-		return anypack.DataDir(seg) || slices.Contains(generatedDirs, strings.ToLower(seg))
-	})
-}
-
-// notProjectSource reports a source file excludedSource leaves out
-// because it lies below a build-output or installed-dependency directory:
-// one of generatedDirs other than third_party (vendored code, the project's
-// own copy) or node_modules. Like excludedSource it never holds for Go,
-// whose own rules (goIgnored) do not skip such directories, nor for a file
-// of no source ecosystem. Exploration refuses these
-// (record.ToolNotProjectSource); the rest of what excludedSource leaves out
-// (hidden, testdata, vendor and third_party directories) it may read.
-func notProjectSource(p string) bool {
-	if !excludedSource(p) {
-		return false
-	}
-	segs := strings.Split(p, "/")
-	return slices.ContainsFunc(segs[:len(segs)-1], func(seg string) bool {
-		seg = strings.ToLower(seg)
-		return seg == "node_modules" || (seg != "third_party" && slices.Contains(generatedDirs, seg))
-	})
-}
+// The path rules a model's read shares with the review's own selection.
+func reviewDataPath(p string) bool   { return sourceview.DataPath(p) }
+func notProjectSource(p string) bool { return sourceview.NotProjectSource(p) }
+func excludedSource(p string) bool   { return sourceview.ExcludedSource(p) }
+func minifiedSource(p string) bool   { return sourceview.Minified(p) }
 
 // otherSource returns the ecosystem of a non-Go source path a review may
 // read, or "". A Go path (any case of .go) is never "other": it follows the
@@ -69,12 +37,6 @@ func otherSource(p string) string {
 // directory (reviewDataPath) and was not offered to the model, so an empty
 // or thin code context is explained.
 const limExcludedSource = "source_in_excluded_directories"
-
-// excludedSource reports non-Go source that reviewDataPath leaves out.
-func excludedSource(p string) bool {
-	eco := record.SourceEcosystem(p)
-	return eco != "" && eco != "go" && reviewDataPath(p)
-}
 
 // entryPoint reports a conventional program or library entry file of a
 // non-Go ecosystem. Test paths are never entry points. A JS/TS index file is

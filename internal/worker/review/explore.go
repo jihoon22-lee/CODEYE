@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceview"
 	reviewpack "github.com/jihoon22-lee/CODEYE/prompts/review"
 )
 
@@ -103,31 +103,18 @@ func (x *exploreSource) sendSent(evidence []record.Excerpt) {
 	}
 }
 
-// pathRefusal applies the gates that need no content.
+// pathRefusal applies the gates that need no content: the shared ones and
+// the task's own boundary, the run's scope and a pull request's files.
 func (x *exploreSource) pathRefusal(e source.Entry) string {
-	switch {
-	case e.Kind == "symlink":
-		return explore.RefuseSymlink
-	case e.Kind != "file":
-		return explore.RefuseNotInSnapshot
-	case e.ExcludedReason != "":
-		return explore.RefuseExcluded
-	case e.SHA256 == "" || e.Size == nil || domain.ValidateEvidencePath(e.Path) != nil:
-		return explore.RefuseUnreadable
-	case x.s.secretFiles()[e.Path] || record.Sensitive([]byte(e.Path)):
-		return explore.RefuseWithheld
-	case notProjectSource(e.Path):
-		return explore.RefuseNotProject
-	case !inScope(e.Path, normalizedScope(x.s.j.Scope)):
-		return explore.RefuseOutsideScope
-	case outsideChange(x.changed, e.Path) && !x.sent[e.Path]:
-		return explore.RefuseOutsideChange
-	case *e.Size > maxFileBytes:
-		return explore.RefuseTooLarge
-	case minifiedSource(e.Path):
-		return explore.RefuseGenerated
-	}
-	return ""
+	return sourceview.PathRefusal(e, x.s.secretFiles(), func(p string) string {
+		switch {
+		case !inScope(p, normalizedScope(x.s.j.Scope)):
+			return explore.RefuseOutsideScope
+		case outsideChange(x.changed, p) && !x.sent[p]:
+			return explore.RefuseOutsideChange
+		}
+		return ""
+	})
 }
 
 // Files are the files a read may serve: every gate on the path passes and
