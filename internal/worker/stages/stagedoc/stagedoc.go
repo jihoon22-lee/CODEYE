@@ -77,8 +77,12 @@ type Document struct {
 	// or removed; each was put back.
 	ChangedFiles []string `json:"changed_files"`
 	// Findings are the tool results the stage was handed, by the id it saw.
-	Findings    map[string]Finding `json:"findings"`
-	Limitations []string           `json:"limitations"`
+	Findings map[string]Finding `json:"findings"`
+	// Symbols name the declaration around a place of the stage's problems,
+	// by the place as the problem writes it. A place without a name is left
+	// out.
+	Symbols     map[string]string `json:"symbols,omitempty"`
+	Limitations []string          `json:"limitations"`
 }
 
 // Project is what the stages were told about the project.

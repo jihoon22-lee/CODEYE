@@ -625,6 +625,9 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	for i := range d.ChangedFiles {
 		d.ChangedFiles[i] = a.mask(d.ChangedFiles[i])
 	}
+	if p, err := stagedoc.ReadPart(part); err == nil {
+		d.Symbols = a.symbols(p.Lists["problems"])
+	}
 	b, err := stagedoc.Encode(d)
 	if err != nil {
 		return nil, err
