@@ -78,10 +78,12 @@ type Reply struct {
 	Command Command
 	// Output is the text for the model: masked, its middle cut.
 	Output string
+	// Left are processes the command started that outlived it.
+	Left int
 	// Image is a saved screen (PNG).
 	Image []byte
-	// Note is what the space did that the output does not say (the wait
-	// ended first, the app ended before it answered).
+	// Note is what the space did that neither the record nor the output
+	// says.
 	Note string
 }
 
@@ -115,22 +117,14 @@ type BrowserAction struct {
 	Action string
 	URL    string
 	// Ref is the control's number in the last list the page gave.
-	Ref    int
+	Ref int
+	// Times is how often a click is repeated without a pause.
+	Times  int
 	Text   string
 	Key    string
 	Name   string
 	Width  int
 	Height int
-}
-
-// LoadRequest is one load run against an app of the space.
-type LoadRequest struct {
-	URL         string            `json:"url"`
-	Method      string            `json:"method,omitempty"`
-	Body        string            `json:"body,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
-	Concurrency int               `json:"concurrency,omitempty"`
-	Seconds     int               `json:"seconds,omitempty"`
 }
 
 // Offers is what this node's space can do beyond running commands. A tool

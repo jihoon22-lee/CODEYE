@@ -282,3 +282,13 @@ func around(s string, marks ...string) string {
 	}
 	return ""
 }
+
+// A cut inside a very long line drops what touches it there, and nothing of
+// the lines after it.
+func TestOutputKeepsTheLinesAfterACutLine(t *testing.T) {
+	r := newRedactor(nil)
+	b := []byte(strings.Repeat("x", maxEdgeLine+10) + "\nfirst line\nend\n")
+	if got := string(r.cutStart(b)); got != "\nfirst line\nend\n" {
+		t.Errorf("%.60q", got)
+	}
+}

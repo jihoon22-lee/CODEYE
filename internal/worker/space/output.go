@@ -109,6 +109,13 @@ func (c *capture) size() (total, dropped int64) {
 	return c.total, max(0, c.total-c.limit)
 }
 
+// start is the unmasked beginning of the output, for the space's own use.
+func (c *capture) start() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return string(c.head)
+}
+
 // all is the text of the whole output for the model, from its start.
 func (c *capture) all(running bool) string {
 	c.mu.Lock()
