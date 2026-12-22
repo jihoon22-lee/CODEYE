@@ -152,7 +152,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	// comment that follows keeps the rest of the posting pass.
 	ctx, cancelAll := context.WithTimeout(ctx, p.inlineWindow())
 	defer cancelAll()
-	items := report.ActionItems(*r)
+	items := report.LineCommentItems(*r)
 	if len(items) == 0 {
 		return res.stop(postgres.InlineOutcomeNothing, "")
 	}
@@ -181,13 +181,19 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 		res.outcome.NotPosted = len(items)
 		return passing(err)
 	}
-	hunks := map[string][][2]int{}
+	// The lines a comment may stand on: every line the diff shows, and of an
+	// analysis by stages, whose scope is the change, the added ones only.
+	ranges := github.DiffHunks
+	if r.Analysis != nil {
+		ranges = github.ChangedLines
+	}
+	lines := map[string][][2]int{}
 	for _, f := range files {
 		if f.Patch == nil || f.Status == domain.FileRemoved {
 			continue
 		}
-		if h, ok := github.DiffHunks(*f.Patch); ok {
-			hunks[f.Filename] = h
+		if l, ok := ranges(*f.Patch); ok {
+			lines[f.Filename] = l
 		}
 	}
 	// Earlier attempts: finish what an unknown outcome left before
@@ -234,7 +240,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 				res.elsewhere++
 			}
 		default:
-			it, ok := placeOnDiff(f, hunks)
+			it, ok := placeOnDiff(f, lines)
 			if !ok {
 				res.outcome.Outside++
 				continue
@@ -362,7 +368,7 @@ func (p *Poster) inline(ctx context.Context, c *github.Client, login string, j p
 	if len(released) > 0 {
 		_ = p.Store.DropInlineComments(context.WithoutCancel(ctx), released)
 	}
-	p.send(ctx, c, j, batch, drafts, res, last)
+	p.send(ctx, c, j, batch, drafts, r.Analysis != nil, res, last)
 	if res.outcome.State != "" {
 		// send ended the attempt (a refusal, an unknown outcome, a retry).
 		return res
@@ -443,28 +449,37 @@ func matchOccurrences(items []report.Finding, rows []postgres.InlineComment) (ma
 	return matched, highest
 }
 
-// placeDistance is how far an item's first ranged location is from where a
-// row recorded its finding: 0 for overlapping lines of the same file, the gap
-// in lines for the same file, and more than any gap for another file or an
-// item without a ranged location.
+// placeDistance is how far the places an item may be commented on are from
+// where a row recorded its finding: 0 for overlapping lines of the same file,
+// the gap in lines for the same file, and more than any gap for another file
+// or an item without a ranged location.
 func placeDistance(f report.Finding, row postgres.InlineComment) int {
 	const elsewhere = 1 << 30
-	for _, loc := range f.Locations {
-		if loc.StartLine < 1 || loc.EndLine < loc.StartLine {
-			continue
-		}
-		if loc.Path != row.Path {
-			return elsewhere
-		}
+	nearest := elsewhere + 1
+	for _, loc := range commentPlaces(f) {
 		switch {
+		case loc.Path != row.Path:
+			nearest = min(nearest, elsewhere)
 		case loc.EndLine < row.LocationStart:
-			return row.LocationStart - loc.EndLine
+			nearest = min(nearest, row.LocationStart-loc.EndLine)
 		case loc.StartLine > row.LocationEnd:
-			return loc.StartLine - row.LocationEnd
+			nearest = min(nearest, loc.StartLine-row.LocationEnd)
+		default:
+			return 0
 		}
-		return 0
 	}
-	return elsewhere + 1
+	return nearest
+}
+
+// commentPlaces are the places of a finding a line comment may stand on: its
+// first ranged one, and every ranged one of a stage's problem, whose first
+// place is often the line of a document it breaks.
+func commentPlaces(f report.Finding) []report.Location {
+	out := slices.DeleteFunc(slices.Clone(f.Locations), func(l report.Location) bool { return l.StartLine < 1 || l.EndLine < l.StartLine })
+	if f.Problem == nil && len(out) > 1 {
+		return out[:1]
+	}
+	return out
 }
 
 // identified reports a finding with an fp2 identity: without one a later run
@@ -512,26 +527,23 @@ func storeTrouble(res *inlineResult, n int, last bool) *inlineResult {
 	return res.stop(postgres.InlineOutcomeFailed, ReasonStore)
 }
 
-// placeOnDiff maps a finding's first ranged location onto one hunk of its file:
-// the lines of the range inside the first hunk it overlaps. ok is false when
-// the finding has no fp2 identity, the file has no patch or the range touches
-// no hunk. Paths are matched exactly: a report's locations are paths of the
-// repository snapshot, as GitHub's file names are.
-func placeOnDiff(f report.Finding, hunks map[string][][2]int) (inlineItem, bool) {
+// placeOnDiff maps the first of a finding's places (commentPlaces) that lies
+// on the lines a comment may stand on: the part of the place inside the first
+// range it overlaps. ok is false when the finding has no fp2 identity, the
+// file has no patch or no place touches a range. Paths are matched exactly: a
+// report's locations are paths of the repository snapshot, as GitHub's file
+// names are.
+func placeOnDiff(f report.Finding, lines map[string][][2]int) (inlineItem, bool) {
 	if !identified(f) {
 		return inlineItem{}, false
 	}
-	for _, loc := range f.Locations {
-		if loc.StartLine < 1 || loc.EndLine < loc.StartLine {
-			continue
-		}
-		for _, h := range hunks[loc.Path] {
+	for _, loc := range commentPlaces(f) {
+		for _, h := range lines[loc.Path] {
 			start, end := max(loc.StartLine, h[0]), min(loc.EndLine, h[1])
 			if start <= end {
 				return inlineItem{f: f, path: loc.Path, locStart: loc.StartLine, locEnd: loc.EndLine, start: start, line: end}, true
 			}
 		}
-		return inlineItem{}, false
 	}
 	return inlineItem{}, false
 }
@@ -563,7 +575,7 @@ type sendPart struct {
 // comment singled out and no review made yet, is a rate limit: GitHub is
 // refusing the endpoint, not a line, so splitting stops (on the last attempt
 // the split goes on, there being no later one).
-func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJob, batch string, drafts []draft, res *inlineResult, last bool) {
+func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJob, batch string, drafts []draft, staged bool, res *inlineResult, last bool) {
 	queue := []sendPart{{ds: drafts, pair: -1}}
 	requests, made, pairs := 0, 0, 0
 	refusedHalves := map[int]int{}
@@ -617,7 +629,7 @@ func (p *Poster) send(ctx context.Context, c *github.Client, j postgres.CommentJ
 			comments[i] = d.c
 		}
 		rv, err := c.CreateReview(ctx, j.Pin.Repository, j.Pin.Number, github.ReviewRequest{CommitID: j.Pin.HeadSHA, Event: github.ReviewEventComment,
-			Body: reviewBody(len(part.ds), batch), Comments: comments})
+			Body: reviewBody(len(part.ds), batch, staged), Comments: comments})
 		if err == nil && rv.ID > 0 {
 			made++
 			p.recordReview(ctx, c, j, rv, part.ds, res)
@@ -797,6 +809,10 @@ func (p *Poster) forbiddenReason(ctx context.Context, c *github.Client, reposito
 }
 
 // reviewBody is the short text of a review: what it is and the batch marker.
-func reviewBody(n int, batch string) string {
-	return fmt.Sprintf(msg("review_body"), n) + "\n\n<sub>" + msg("review_footer") + "</sub>\n" + ReviewMarker(batch) + "\n"
+func reviewBody(n int, batch string, staged bool) string {
+	body := "review_body"
+	if staged {
+		body = "staged." + body
+	}
+	return fmt.Sprintf(msg(body), n) + "\n\n<sub>" + msg("review_footer") + "</sub>\n" + ReviewMarker(batch) + "\n"
 }

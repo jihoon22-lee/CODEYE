@@ -15,9 +15,10 @@ export function stagedLimits(analysis: AnalysisChoices | null, setup: Setup | nu
 }
 
 // One line on what the staged analysis does and how long it takes, then what it could not do as
-// things stand and where to change that. turnOn: the form itself holds the project's choice.
-export function StagedNote({ id, analysis, setup, projectId, canManage = false, isAdmin = false, turnOn }: {
-  id?: string; analysis: AnalysisChoices | null; setup: Setup | null; projectId?: string; canManage?: boolean; isAdmin?: boolean; turnOn?: (key: keyof AnalysisChoices) => void;
+// things stand and where to change that. pullRequest: the run looks only at what a pull request changes.
+// turnOn: the form itself holds the project's choice.
+export function StagedNote({ id, analysis, setup, projectId, canManage = false, isAdmin = false, pullRequest = false, turnOn }: {
+  id?: string; analysis: AnalysisChoices | null; setup: Setup | null; projectId?: string; canManage?: boolean; isAdmin?: boolean; pullRequest?: boolean; turnOn?: (key: keyof AnalysisChoices) => void;
 }) {
   const limits = stagedLimits(analysis, setup);
   const where = (key: keyof AnalysisChoices, off: Off, available: SetupAvailableKey) => {
@@ -28,7 +29,7 @@ export function StagedNote({ id, analysis, setup, projectId, canManage = false, 
     return <>{k.askManager}</>;
   };
   return <div className="staged-note">
-    <p id={id} className="small">{k.line}</p>
+    <p id={id} className="small">{k.line}{pullRequest && <> {k.pullRequest}</>}</p>
     {limits.model !== null && <p className="notice" data-staged-off="model">{k.modelOff} {where('send_source_to_model', limits.model, 'model_review')}</p>}
     {limits.code !== null && <p className="notice" data-staged-off="code">{k.codeOff} {where('run_build_scripts', limits.code, 'build_scripts')}</p>}
   </div>;

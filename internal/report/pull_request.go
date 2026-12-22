@@ -8,6 +8,8 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // Pull-request focus (docs/REPORT.md#pull-request-보고서, builder 9): a run of a
@@ -46,6 +48,10 @@ const (
 // Note of a pull-request report: the changed files were reviewed first and
 // the rest of the repository was not necessarily reviewed at the same depth.
 const NotePullRequestFocus = "pull_request_focus"
+
+// NotePullRequestChange of an analysis by stages: the stages looked only at
+// what the change concerns.
+const NotePullRequestChange = "pull_request_change_only"
 
 // PullRequestSection is the report's pull-request block.
 type PullRequestSection struct {
@@ -234,6 +240,28 @@ func pullRequestChange(recs []*record.Record) *PullRequestChange {
 		c.Limitations = slices.DeleteFunc(c.Limitations, func(l string) bool { return l == record.LimRemovedSecretScanned })
 	}
 	sort.Strings(c.Limitations)
+	return c
+}
+
+// stagesChange is the change block of an analysis by stages: every stage is
+// handed the files and the lines that changed, never a removed line or what
+// the pull request says of itself. Its unavailable state is a run whose
+// stages took the listed files as changed whole.
+func stagesChange(ref *stagedoc.Change) *PullRequestChange {
+	c := &PullRequestChange{State: ChangeNotRecorded, Limitations: []string{}}
+	switch {
+	case ref == nil:
+	case ref.Unavailable != "":
+		c.State, c.Unavailable = ChangeUnavailable, ref.Unavailable
+	default:
+		c.State, c.MergeBase, c.DiffSHA256, c.FilesChanged, c.LinesAdded, c.LinesRemoved = ChangeComputed, ref.MergeBase, ref.DiffSHA256, ref.Files, ref.Added, ref.Removed
+		c.FilesListed, c.Level, c.Description, c.BaseScan = ref.Told, record.ChangeLevelMap, record.DescriptionNone, ref.BaseScan
+		c.Limitations = append(c.Limitations, ref.Limitations...)
+		slices.Sort(c.Limitations)
+		if slices.Contains(c.Limitations, source.ChangeHunksNotComputed) {
+			c.Level = record.ChangeLevelFiles
+		}
+	}
 	return c
 }
 
@@ -560,13 +588,10 @@ func pullRequestParas(r Report, l Locale) []string {
 	if s == nil {
 		return nil
 	}
-	repo := strings.TrimPrefix(s.Repository, "github.com/")
-	var out []string
-	if s.HeadRepository != "" && !strings.EqualFold(s.HeadRepository, repo) {
-		out = append(out, tf(l, "pr.lead_fork", s.Number, repo, s.HeadRepository, s.HeadRef, s.BaseRef, short(s.HeadSHA), short(s.BaseSHA)))
-	} else {
-		out = append(out, tf(l, "pr.lead", s.Number, repo, s.HeadRef, s.BaseRef, short(s.HeadSHA), short(s.BaseSHA)))
+	if r.Analysis != nil {
+		return stagedPullRequestParas(r, l)
 	}
+	out := []string{pullRequestLead(s, l)}
 	if !s.HeadAnalyzed {
 		out = append(out, tf(l, "pr.head_differs", short(s.HeadSHA)))
 	}
@@ -597,6 +622,60 @@ func pullRequestParas(r Report, l Locale) []string {
 	return append(out, l.Label("pr.depth"))
 }
 
+// pullRequestLead names the pull request and the commits.
+func pullRequestLead(s *PullRequestSection, l Locale) string {
+	repo := strings.TrimPrefix(s.Repository, "github.com/")
+	if s.HeadRepository != "" && !strings.EqualFold(s.HeadRepository, repo) {
+		return tf(l, "pr.lead_fork", s.Number, repo, s.HeadRepository, s.HeadRef, s.BaseRef, short(s.HeadSHA), short(s.BaseSHA))
+	}
+	return tf(l, "pr.lead", s.Number, repo, s.HeadRef, s.BaseRef, short(s.HeadSHA), short(s.BaseSHA))
+}
+
+// stagedPullRequestLead opens the analysis of a pull request: which one, and
+// what of it the stages looked at.
+func stagedPullRequestLead(r Report, l Locale) []string {
+	s := r.PullRequest
+	out := []string{pullRequestLead(s, l)}
+	switch c := s.Change; {
+	case c == nil || c.State == ChangeNotRecorded:
+		out = append(out, l.Label("pr.stages_not_recorded"))
+	case c.State == ChangeUnavailable:
+		out = append(out, tf(l, "pr.stages_whole_files", lab(l, "pr.unavailable", c.Unavailable), s.Review.Reviewable))
+	default:
+		out = append(out, tf(l, "pr.stages_change", short(c.MergeBase), c.FilesChanged, c.LinesAdded, c.LinesRemoved))
+	}
+	return out
+}
+
+// stagedPullRequestParas are the overview sentences of an analysis by stages
+// of a pull request.
+func stagedPullRequestParas(r Report, l Locale) []string {
+	s := r.PullRequest
+	out := stagedPullRequestLead(r, l)
+	if !s.HeadAnalyzed {
+		out = append(out, tf(l, "pr.head_differs", short(s.HeadSHA)))
+	}
+	if c := s.Change; c != nil && c.FilesChanged > c.FilesListed {
+		out = append(out, tf(l, "pr.stages_files_left", c.FilesChanged-c.FilesListed))
+	}
+	if s.FilesRemoved > 0 {
+		out = append(out, tf(l, "pr.stages_files_removed", s.FilesRemoved))
+	}
+	if n := s.Review.Reviewable - s.Review.InSnapshot; n > 0 {
+		out = append(out, tf(l, "pr.files_missing", n))
+	}
+	inside, outside := r.Analysis.problems()
+	out = append(out, tf(l, "pr.stages_counts", inside, outside, s.Observations.InChanges(), s.Observations.PreExisting()))
+	if c := s.Change; c != nil {
+		if b := c.BaseScan; b != nil && b.Files > 0 {
+			out = append(out, tf(l, "pr.stages_base_scan", b.Files, b.Clean, b.Flagged, b.Findings, b.NotScanned))
+			out = append(out, baseScanDetails(b, l)...)
+		}
+		out = append(out, changeLimits(c, l)...)
+	}
+	return out
+}
+
 // changeParas are the sentences of the change scope block: what the review
 // saw of the change, and its limitations. Nothing before ChangeScopeSince.
 func changeParas(c *PullRequestChange, l Locale) []string {
@@ -615,33 +694,45 @@ func changeParas(c *PullRequestChange, l Locale) []string {
 	}
 	if b := c.BaseScan; b != nil {
 		out = append(out, tf(l, "pr.change_base_scan", b.Files, b.Clean, b.Flagged, b.Findings, b.NotScanned))
-		if len(b.FlaggedFiles) > 0 {
-			var names []string
-			for _, f := range b.FlaggedFiles {
-				names = append(names, tf(l, "pr.change_base_flagged_file", f.Path, strings.Join(f.Rules, ", ")))
-			}
-			s := tf(l, "pr.change_base_flagged", strings.Join(names, "; "))
-			if more := b.Flagged - len(b.FlaggedFiles); more > 0 {
-				s += " " + tf(l, "pr.change_base_flagged_more", more)
-			}
-			out = append(out, s)
-		}
-		if len(b.NotScannedReasons) > 0 {
-			var why []string
-			for _, r := range b.NotScannedReasons {
-				why = append(why, lab(l, "pr.base_reason", r))
-			}
-			out = append(out, tf(l, "pr.change_base_not_scanned", strings.Join(why, ", ")))
-		}
+		out = append(out, baseScanDetails(b, l)...)
 	}
-	if len(c.Limitations) > 0 {
+	return append(out, changeLimits(c, l)...)
+}
+
+// baseScanDetails name the files the scan of the merge base found a secret in
+// and why it could not read others.
+func baseScanDetails(b *record.BaseScanRef, l Locale) []string {
+	var out []string
+	if len(b.FlaggedFiles) > 0 {
 		var names []string
-		for _, code := range c.Limitations {
-			names = append(names, l.Code(code))
+		for _, f := range b.FlaggedFiles {
+			names = append(names, tf(l, "pr.change_base_flagged_file", f.Path, strings.Join(f.Rules, ", ")))
 		}
-		out = append(out, tf(l, "pr.change_limits", strings.Join(names, "; ")))
+		s := tf(l, "pr.change_base_flagged", strings.Join(names, "; "))
+		if more := b.Flagged - len(b.FlaggedFiles); more > 0 {
+			s += " " + tf(l, "pr.change_base_flagged_more", more)
+		}
+		out = append(out, s)
+	}
+	if len(b.NotScannedReasons) > 0 {
+		var why []string
+		for _, r := range b.NotScannedReasons {
+			why = append(why, lab(l, "pr.base_reason", r))
+		}
+		out = append(out, tf(l, "pr.change_base_not_scanned", strings.Join(why, ", ")))
 	}
 	return out
+}
+
+func changeLimits(c *PullRequestChange, l Locale) []string {
+	if len(c.Limitations) == 0 {
+		return nil
+	}
+	var names []string
+	for _, code := range c.Limitations {
+		names = append(names, l.Code(code))
+	}
+	return []string{tf(l, "pr.change_limits", strings.Join(names, "; "))}
 }
 
 // modelRequested is whether any recorded review call carried a request. A

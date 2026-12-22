@@ -169,6 +169,20 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 		t.Fatalf("%d GitHub writes before any report", fake.Writes())
 	}
 
+	// TC-1758: a pull request run may ask for the analysis by stages, and
+	// so may a schedule of the project.
+	staged := runBody(map[string]any{"number": 7})
+	staged["profile"] = domain.ProfileStages
+	sr := run(u, p, staged, 202, "")
+	if pr := e.do("GET", "/api/v1/runs/"+sr.body["id"].(string), nil, u.o()).want(t, 200, "").body["pull_request"].(map[string]any); pr["number"] != float64(7) || pr["head_sha"] != head {
+		t.Fatalf("staged pull request run %v", pr)
+	}
+	nightly := scheduleBody()
+	nightly["run"].(map[string]any)["profile"] = domain.ProfileStages
+	if s := e.do("POST", "/api/v1/projects/"+p+"/schedules", nightly, opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}).want(t, 201, ""); s.body["run"].(map[string]any)["profile"] != domain.ProfileStages {
+		t.Fatalf("schedule %s", s.raw)
+	}
+
 	// GitHub's answers.
 	run(u, p, runBody(map[string]any{"number": 8}), 422, "PULL_REQUEST_NOT_FOUND")
 	fake.FailPrefix, fake.FailStatus = "/repos/acme/widget/pulls/7", 429

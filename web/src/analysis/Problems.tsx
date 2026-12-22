@@ -69,14 +69,15 @@ export function ToolResults() {
 const TOOL_AREAS = ['static_analysis', 'structure', 'duplication', 'secrets'] as const;
 
 // The problems of one item: the confirmed ones first, the ones the recheck could not settle below
-// them, then folds for what it found wrong and for what a person's judgement hid.
+// them, then folds for what stands outside the change of a pull request, for what the recheck found
+// wrong and for what a person's judgement hid.
 export function ProblemList({ item, history }: { item: ProblemItem; history?: ReportHistory }) {
   const { analysis, findings } = useAnalysis();
   const r = analysis.results[item];
   const rows = (ids: string[]) => ids.flatMap(id => findings.get(id) ?? []).map(f => <ProblemCard key={f.id} f={f} history={history} />);
   const open = r.findings.length - r.unconfirmed;
   return <>
-    {r.findings.length === 0 && <p className="an-empty">{nothingLookedAt(analysis, r.lookedAt) ? p.notLooked : p.none}</p>}
+    {r.findings.length === 0 && <p className="an-empty">{r.outside.length > 0 ? p.noneInChange : nothingLookedAt(analysis, r.lookedAt) ? p.notLooked : p.none}</p>}
     {r.findings.length === 0 && item !== 'doc_gap' && <ToolResults />}
     {open > 0 && <section className="an-problems" data-problems="confirmed">
       {r.unconfirmed > 0 && <h6>{p.confirmed}</h6>}
@@ -86,6 +87,7 @@ export function ProblemList({ item, history }: { item: ProblemItem; history?: Re
       <h6>{p.unconfirmed}</h6>
       {rows(r.findings.slice(open))}
     </section>}
+    {r.outside.length > 0 && <details className="an-fold" data-problems="outside"><summary>{p.outside(r.outside.length)}</summary>{rows(r.outside)}</details>}
     {r.wrong.length > 0 && <details className="an-fold" data-problems="wrong"><summary>{p.wrong(r.wrong.length)}</summary>{rows(r.wrong)}</details>}
     {r.hidden.length > 0 && <details className="an-fold" data-problems="hidden"><summary>{p.hidden(r.hidden.length)}</summary>{rows(r.hidden)}</details>}
   </>;

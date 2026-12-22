@@ -307,6 +307,18 @@ def main() -> None:
         bad = copy.deepcopy(stages)
         edit(bad)
         expect_invalid("analysis report schema: " + name, validators["report.schema.json"].validate, bad)
+    # The same analysis of a pull request: the problems outside its change stand apart.
+    staged_pull = json_file(ROOT / "examples/report-stages-pull-request.json")
+    validators["report.schema.json"].validate(staged_pull)
+    check_analysis_report(staged_pull)
+    ensure(staged_pull["analysis"]["results"]["error"]["outside_finding_ids"] and staged_pull["analysis"]["results"]["doc_gap"]["promises"]["outside_change"] == 3 and
+           staged_pull["pull_request"]["change"]["state"] == "computed", "The staged pull-request example does not tell what is outside the change")
+    for name, edit in (("a problem of the change outside it too", lambda d: d["analysis"]["results"]["error"]["outside_finding_ids"].append(d["analysis"]["results"]["error"]["finding_ids"][0])),
+                       ("a problem outside the change in no item", lambda d: d["analysis"]["results"]["vulnerability"].pop("outside_finding_ids")),
+                       ("no pull request", lambda d: d.pop("pull_request"))):
+        bad = copy.deepcopy(staged_pull)
+        edit(bad)
+        expect_invalid("staged pull-request report with " + name, check_analysis_report, bad)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     ensure(pull_request["inputs"]["source_kind"] == "git"

@@ -25,13 +25,14 @@ export function DocGap({ history }: { history?: ReportHistory }) {
 function PromiseCounts() {
   const { analysis } = useAnalysis();
   const counts = analysis.results.doc_gap.promises;
-  if (!counts || analysis.promises.length === 0) return null;
-  return <dl className="an-counts">{PROMISE_RESULTS.map(k => <div key={k}><dt>{d.results[k]}</dt><dd>{counts[k]}</dd></div>)}</dl>;
+  if (!counts || analysis.promises.length === 0 && !counts.outsideChange) return null;
+  return <dl className="an-counts">{PROMISE_RESULTS.map(k => <div key={k}><dt>{d.results[k]}</dt><dd>{counts[k]}</dd></div>)}
+    {!!counts.outsideChange && <div data-promises="outside"><dt>{d.outsideChange}</dt><dd>{counts.outsideChange}</dd></div>}</dl>;
 }
 
 export function PromiseList() {
   const { analysis } = useAnalysis();
-  if (analysis.promises.length === 0) return <p className="an-empty">{d.none}</p>;
+  if (analysis.promises.length === 0) return <p className="an-empty">{analysis.results.doc_gap.promises?.outsideChange ? d.noneInChange : d.none}</p>;
   const met = analysis.promises.filter(x => x.result === 'met');
   const rest = analysis.promises.filter(x => x.result !== 'met');
   const count = analysis.results.doc_gap.promises?.met;
@@ -60,6 +61,6 @@ export function ProblemLinks({ ids }: { ids: string[] }) {
   return <ul className="an-links">{rows.map(f => {
     const place = placeOf(f.id);
     return <li key={f.id}><button type="button" className="linklike" data-open-finding={f.id} onClick={() => openFinding(f.id)}>{f.displayTitle ?? f.title}</button>
-      {place && <span className="an-kind">{label(t.items, place.item)}{place.list === 'wrong' ? ` · ${t.verdict.wrong}` : ''}</span>}</li>;
+      {place && <span className="an-kind">{label(t.items, place.item)}{place.list === 'wrong' ? ` · ${t.verdict.wrong}` : place.list === 'outside' ? ` · ${t.change.outside}` : ''}</span>}</li>;
   })}</ul>;
 }

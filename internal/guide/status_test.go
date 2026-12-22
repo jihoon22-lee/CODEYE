@@ -43,6 +43,8 @@ func TestStatusComesFromTheRecords(t *testing.T) {
 			StatusNotDone, WhyApplies, "해당한다고 했다", true},
 		"not applicable in a project with code": {"code_review", Records{Lists: empty("code_review"), Turns: []Turn{{Finish: finish("not_applicable", "볼 것이 없다", "")}}},
 			StatusNotDone, WhyApplies, "이 프로젝트에 해당한다", true},
+		"not applicable to what a run looks at": {"code_review", Records{Lists: empty("code_review"), Narrowed: true, Turns: []Turn{{Finish: finish("not_applicable", "바뀐 코드가 없다", "")}}},
+			StatusNotApplicable, WhyModel, "바뀐 코드가 없다", false},
 		"no documents": {"documents", Records{Lists: empty("documents"), Turns: []Turn{{Finish: finish("not_applicable", "README가 없다", "")}}},
 			StatusNotApplicable, WhyModel, "README가 없다", false},
 		"problems over the limit": {"recheck", Records{Lists: lists("recheck"), Filled: 2, Fill: "다시 따지는 수를 넘었다", Turns: []Turn{{Finish: finish("done", "", "")}}},

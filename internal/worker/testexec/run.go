@@ -12,7 +12,6 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nativepath"
-	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -63,14 +62,13 @@ func New(base analysis.Handler, tools Config) *Handler {
 	return &Handler{base: base, tools: tools, goTool: g, rustTool: r}
 }
 
+// Unwrap is the analysis the tests run after: through it the node finds the
+// secrets analyzer for a pull request's merge base (analysis.TreeScannerOf)
+// and the modules the repository settings leave out (analysis.ExcludedModulesOf).
+func (h *Handler) Unwrap() analysis.Handler { return h.base }
+
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: "with-tests", Version: "1", Capability: Capability}
-}
-
-// ExcludedModules implements analysis.ModuleExcluder: the analyzers are the
-// base handler's to plan.
-func (h *Handler) ExcludedModules(ctx context.Context, job analysis.Job) ([]reposettings.ExcludedModule, error) {
-	return analysis.ExcludedModulesOf(ctx, h.base, job)
 }
 
 func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {

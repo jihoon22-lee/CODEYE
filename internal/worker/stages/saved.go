@@ -13,10 +13,14 @@ import (
 
 const listItems = "items"
 
+const textTakenOut = "사용자가 뺀 항목 %d개. 다시 만들지 않는다"
+
 // kept is what the project keeps from one analysis to the next, as the
 // stages of this attempt start from it. A nil one is a project that keeps
 // nothing yet.
 type kept struct {
+	// saved is nil when only the start is set: a pull request of a project
+	// that keeps nothing.
 	saved *checklist.Saved
 	start guide.Start
 	// ids are the items of the run's scope.
@@ -98,7 +102,7 @@ func (k *kept) unchanged() bool {
 
 // record names what the checklist stage started from.
 func (k *kept) record(stage string) *stagedoc.Saved {
-	if k == nil || domain.Stage(stage) != domain.StageChecklist {
+	if k == nil || k.saved == nil || domain.Stage(stage) != domain.StageChecklist {
 		return nil
 	}
 	return &stagedoc.Saved{Revision: k.saved.Revision, Items: slices.Clone(k.ids)}
@@ -113,7 +117,7 @@ func (k *kept) open(stage string, book *guide.Book) {
 
 // tell adds what a stage is told of the saved list and recipes.
 func (k *kept) tell(stage domain.Stage, f *facts) {
-	if k == nil {
+	if k == nil || k.saved == nil {
 		return
 	}
 	switch stage {
@@ -139,7 +143,7 @@ func (k *kept) tellChecklist(f *facts) {
 	part("저장된 점검 목록 %d개. 이미 기록되어 있으니 달라진 것만 다시 기록한다", k.recorded)
 	part("위치를 다시 찾아야 하는 항목 %d개. 찾으면 위치와 함께 items에, 없으면 이유와 함께 removed에 기록한다", k.find)
 	part("지난 분석이 코드에서 찾지 못한 항목 %d개. 다시 생겼으면 위치와 함께 items에 기록한다", k.gone)
-	part("사용자가 뺀 항목 %d개. 다시 만들지 않는다", k.out)
+	part(textTakenOut, k.out)
 	if !k.saved.Complete {
 		f.add("지난 분석은 목록을 끝까지 만들지 못했다", "빠진 항목을 처음 만들 때처럼 찾아 더한다.")
 	}
@@ -159,6 +163,16 @@ func (k *kept) tellChecklist(f *facts) {
 		}
 		f.add(fmt.Sprintf("지난 분석 뒤 달라진 파일 %d개", len(k.changes)+k.saved.MoreChanges), lines...)
 	}
+}
+
+// tellNone says to a pull request's checklist stage that no saved item is
+// about the change.
+func (k *kept) tellNone(f *facts) {
+	if k.saved == nil || len(k.start.Entries) > 0 {
+		return
+	}
+	f.add("저장된 점검 목록", textNoSavedItem)
+	f.add(fmt.Sprintf(textTakenOut, len(k.out)), k.out...)
 }
 
 // recipeLine writes a recipe in the fields the build stage records it with.
@@ -182,12 +196,24 @@ func recipeLine(r checklist.Recipe) string {
 	return line
 }
 
-// asSaved settles the checklist stage of a project in which nothing changed:
-// the list is the saved one.
-func (a *attempt) asSaved(st *guide.Stage, f facts) outcome {
-	out := a.without(st, f, condition{Code: ReasonListUnchanged, Status: domain.TaskSucceeded}, guide.StatusDone)
+// asSaved settles the checklist stage without a conversation: the list is the
+// saved one, whole when nothing changed in the project (code
+// ReasonListUnchanged) or the part of it a pull request concerns.
+func (a *attempt) asSaved(st *guide.Stage, f facts, code string) outcome {
+	out := a.without(st, f, condition{Code: code, Status: domain.TaskSucceeded}, guide.StatusDone)
 	book := a.guide.NewBook(st, a.before, a.world(f))
 	a.kept.open(st.ID, book)
 	out.lists = book.Lists()
+	return out
+}
+
+// fromChange settles the checklist stage of a pull request with the saved
+// items the change concerns. What it adds to the project is in no item yet,
+// and that is said.
+func (a *attempt) fromChange(st *guide.Stage, f facts) outcome {
+	out := a.asSaved(st, f, ReasonListForChange)
+	if a.change.unlisted(out.lists[listItems]) {
+		out.limitations = append(out.limitations, LimNewFilesUnlisted)
+	}
 	return out
 }

@@ -81,6 +81,7 @@ SMOKES = {
     "web-service": ("web_service_smoke", "one service, several users over HTTP and TLS (TC-263, TC-264)"),
     "instance-model": ("instance_model_smoke", "model settings through a real OpenCode (TC-184, TC-272)"),
     "stages": ("stage_smoke", "the thirteen stages with a scripted mock model through a real OpenCode (TC-1717), then from the saved checklist (TC-1739)"),
+    "stages-pull-request": ("stage_pull_request_smoke", "the thirteen stages of a pull request on a fake GitHub, with the scripted mock model through a real OpenCode (TC-1773)"),
 }
 
 # Smokes that start Chromium. Without web/dist some of them skip their browser
@@ -347,6 +348,10 @@ def main(argv=None):
                 import stage_smoke
                 if not stage_smoke.run(base, ROOT, env, probe_env):
                     skipped.append("TC-1717·TC-1739 건너뜀: OpenCode 2.x 없음")
+            if "stages-pull-request" in selected:
+                import stage_pull_request_smoke
+                if not stage_pull_request_smoke.run(base, ROOT, env, probe_env):
+                    skipped.append("TC-1773 건너뜀: OpenCode 2.x 없음")
             tail = f" ({'; '.join(skipped)})" if skipped else ""
             if args.go_shard:
                 print(f"PASS(--go-shard {args.go_shard}): Native PostgreSQL migration·이 부분의 저장 통합·"
