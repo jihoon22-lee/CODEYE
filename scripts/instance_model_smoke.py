@@ -35,9 +35,9 @@ KEY = "sk-codeye-smoke-" + os.urandom(12).hex()
 REAL = os.environ.get("CODEYE_SMOKE_REAL_MODEL_CREDENTIAL", "")
 
 
-def fake_upstream(root, directory, name, mode):
+def fake_upstream(root, directory, name, mode, *more):
     ready = directory / f"{name}.json"
-    process = subprocess.Popen([sys.executable, str(root / "scripts/fake_model_upstream.py"), "--ready-file", str(ready), "--mode", mode],
+    process = subprocess.Popen([sys.executable, str(root / "scripts/fake_model_upstream.py"), "--ready-file", str(ready), "--mode", mode, *map(str, more)],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(f"fake upstream {name}", lambda: ready.exists() and ready.read_text().strip(), 30)
     return process, json.loads(ready.read_text())["port"]

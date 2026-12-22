@@ -86,6 +86,10 @@ type attempt struct {
 	// every later conversation only asks.
 	failures int
 	answered bool
+	// unpictured: the model's server refused a conversation that was shown
+	// pictures and answered the one that went on without them, so no later
+	// conversation is shown any.
+	unpictured bool
 	// tell tells which of its conversations the running stage holds (nil:
 	// nobody reads it).
 	tell func(number, total int)
@@ -446,8 +450,18 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		// However many problems there are, the summary still gets its turn.
 		deadline = deadline.Add(-a.limits.closing())
 	}
+	// again is what a conversation that was shown pictures left when the
+	// model's server refused it: the next one goes on with that.
+	var again *remainder
 	for i := 0; i < len(shares); i++ {
-		share := shares[i]
+		share, within, rest := shares[i], a.limits.Conversation, again
+		if again = nil; rest != nil {
+			share, within = rest.share, rest.limit
+		}
+		pictures := maxPictures
+		if rest != nil || a.unpictured {
+			pictures = 0
+		}
 		code := a.stopped()
 		if code == "" && time.Until(deadline) < shortestMessage {
 			code = ReasonTimeUsed
@@ -460,21 +474,21 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if st.Commands != guide.CommandsNone && !commands {
 			limit(LimWithoutCommands)
 		}
-		if a.tell != nil && len(shares) > 1 {
+		if a.tell != nil && len(shares) > 1 && rest == nil {
 			a.tell(i+1, len(shares))
 		}
 		out.begun = append(out.begun, len(a.evidence.commands()))
 		t := talk{number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
-			limit: a.limits.Conversation, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
+			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
 			gaps: func() []guide.Gap {
 				return append(a.guide.Missing(st, before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
 			},
 			unseen: func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{pack: a.guide, stage: st, before: before, facts: f, share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
-				if i > 0 && st.Per != guide.PerProblem {
+				if (i > 0 || rest != nil) && st.Per != guide.PerProblem {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
 				}
@@ -502,6 +516,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if r.answered && !a.answered {
 			a.answered, a.failures = true, 0
 		}
+		if rest != nil && r.answered {
+			a.unpictured = true
+		}
 		switch {
 		case r.uncertain:
 			uncertain = true
@@ -520,6 +537,14 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		case r.stop != "":
 			a.halted = r.stop
 		case r.failed != "":
+			if commands {
+				again = a.remains(st, before, book, share, within, deadline, r)
+			}
+			if again != nil {
+				// Its turn is that of the conversation that goes on with it.
+				i--
+				continue
+			}
 			failed = r.failed
 			if a.failures++; a.answered && a.failures >= failuresInARow {
 				a.halted = r.failed
@@ -556,6 +581,32 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 }
 
 const nodeRecovery = "recovery_required"
+
+// remainder is what is left of a conversation's share and of its time.
+type remainder struct {
+	share guide.Share
+	limit time.Duration
+}
+
+// remains is what a conversation the provider failed leaves to one without
+// pictures: nil when it was shown none, when its share has a result for
+// everything, or when no time is left. A rate limit has nothing to do with
+// what a request holds.
+func (a *attempt) remains(st *guide.Stage, before *guide.Result, book *guide.Book, share guide.Share, limit time.Duration, deadline time.Time, r talked) *remainder {
+	if r.pictures == 0 || r.failed == "model_rate_limited" {
+		return nil
+	}
+	out := &remainder{limit: limit - r.record.EndedAt.Sub(r.record.StartedAt) + r.spent}
+	if out.limit < shortestMessage || time.Until(deadline) < shortestMessage {
+		return nil
+	}
+	if share != nil {
+		if out.share = a.guide.Rest(st, before, book.Lists(), share); out.share == nil {
+			return nil
+		}
+	}
+	return out
+}
 
 // finished counts the commands from one number on that ended by themselves
 // or answered.

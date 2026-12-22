@@ -248,6 +248,47 @@ func TestShareOfTheAppAnswersForItself(t *testing.T) {
 	}
 }
 
+// TC-1827: what a cut conversation leaves to the next one is what has no
+// result or was not tried, and what no record names. A covered share leaves
+// nothing.
+func TestRestOfAShare(t *testing.T) {
+	p := pack(t)
+	r := example(t)
+	item := func(id, kind string) Entry { return Entry{"id": id, "kind": kind} }
+	ids := func(s Share) string {
+		var out []string
+		for _, l := range s {
+			out = append(out, fields(l, "id")...)
+		}
+		return strings.Join(out, " ")
+	}
+	items := Share{"checklist.items": {item("a", "screen"), item("b", "screen"), item("c", "api"), item("d", "risky_code"), item("e", "risky_code")}}
+	named := func(id, result string, more Entry) Entry {
+		e := Entry{"id": "use-" + id, "result": result}
+		maps.Copy(e, more)
+		return e
+	}
+	app := map[string][]Entry{listChecks: {named("a", "pass", Entry{"checklist_id": "a"}), named("b", resultNotTried, Entry{"checklist_id": "b"}), named("d", "fail", Entry{"checklist_id": "d"})}}
+	if got := ids(p.Rest(p.Stage("app"), r, app, items)); got != "b c e" {
+		t.Errorf("app: %s", got)
+	}
+	app[listChecks] = append(app[listChecks][:1], named("b", "pass", Entry{"checklist_id": "b"}), named("c", "fail", Entry{"checklist_id": "c"}))
+	if got := p.Rest(p.Stage("app"), r, app, items); got != nil {
+		t.Errorf("a covered share leaves %v", got)
+	}
+	one := Entry{"checklist_id": "a", "focus": "errors", "result": "clear"}
+	if got := ids(p.Rest(p.Stage("code_review"), r, map[string][]Entry{listChecks: {one}}, Share{"checklist.items": {item("a", "api")}})); got != "a" {
+		t.Errorf("an item seen for one of its focuses: %s", got)
+	}
+	problem := Share{"code_review.problems": {{"id": "p"}}}
+	if got := ids(p.Rest(p.Stage("recheck"), r, nil, problem)); got != "p" {
+		t.Errorf("recheck: %s", got)
+	}
+	if got := p.Rest(p.Stage("recheck"), r, map[string][]Entry{"verdicts": {{"problem_id": "p", "verdict": "wrong"}}}, problem); got != nil {
+		t.Errorf("a judged problem is left: %v", got)
+	}
+}
+
 // TC-1816: which results were called not tried, and why, is known beside
 // what has no result at all. The words a report gives do not change.
 func TestMissingTellsTheUntriedApart(t *testing.T) {

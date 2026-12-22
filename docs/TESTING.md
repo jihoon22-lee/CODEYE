@@ -268,6 +268,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1822 | 소스와 설정이 그대로인 예약 실행. 직전 분석에 끊긴 단계(모델 서버 끊김, 대화 시간 한도, 분석 시간 한도, 복구 뒤 시작 못 함), 여러 대화 중 하나만 끊긴 단계, 맡은 것이 남은 단계(재확인의 상한만 넘은 것은 TC-1824), 기록이 없는 단계, 처음 보는 규칙의 단계가 있음 | 모두 다시 분석하고 `inputs_reason`이 `basis_report_not_repeatable:stage:<단계>:<규칙>`이다. 다시 따지지 못한 문제가 있는 재확인은 다른 대화가 `partial`로 끝냈어도 `stage_incomplete`다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1823 | 같은 예약 실행. 직전 분석의 단계가 모두 했음이나 해당 없음이거나, 모델이 스스로 `partial`이나 `not_done`으로 끝냈거나, 모델 미설정이나 저장소 코드 미허용으로 하지 못함. 단계 기록이 없는 이전 보고서 | 생략한다. 명령 없이 한 단계의 한계는 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 이전 보고서의 판단은 그대로다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1824 | 다시 따질 문제가 상한(40개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
+| TC-1826 | 앱 실행·QA의 대화가 화면을 메시지 둘에 걸쳐 10개 저장함. 모델 서버는 요청 하나에 그림을 8개까지 받음 | 그림은 8개만 보이고 거절이 없다. 9번째부터의 답은 저장한 이름, 화면의 글, 그림을 다 보았다는 말을 담고, 화면은 모두 저장되어 기록의 근거가 된다. 답이 남은 수를 알린다. 다음 대화는 다시 8개다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
+| TC-1827 | 같은 대화. 모델 서버는 요청 하나에 그림을 2개까지 받음 | 끊긴 대화가 남긴 항목만 그림 없는 새 대화가 받아 끝내고 단계는 `done`이다. 새 대화는 앞 대화의 기록을 본다. 뒤 단계의 대화도 그림이 없고 도구 설명이 그렇게 말한다. 대화 번호를 새로 알리지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
+| TC-1828 | 그림 없는 새 대화도 끊김. 상태 400, 413, 503, 429. 남은 시간이 없음, 맡은 것에 모두 결과가 있음, 세 묶음이 이어서 끊김 | 400과 413은 기다리지 않고 한 번 더 물은 뒤 "모델 서버가 요청을 받지 않았다"로 끝난다. 503은 두 대화를 합쳐 한 번만 기다린다. 429, 남은 시간이 없음, 남은 것이 없음은 새 대화를 열지 않는다. 두 대화를 실패 하나로 세어 세 묶음 뒤에 남은 대화를 열지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계), [A214](DECISIONS.md#분석-단계) |
+| TC-1829 | 실제 OpenCode 2.x와 그림의 수를 세어 400을 주는 가짜 upstream. 세션 하나(`TestLiveServerRefusesPictures`), 열세 단계(`--stages`)에서 화면을 아홉 번 저장하는 앱 단계 | 요청마다 앞 그림이 다시 실리고, 넘은 요청과 그 세션의 다음 메시지가 바로 `model_unavailable`과 상태 400으로 끝난다. 8개까지 받는 서버에서는 앱 단계가 대화 하나로, 2개까지 받는 서버에서는 끊긴 대화와 그림 없는 대화로 끝나고 화면은 모두 저장된다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -399,6 +403,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestReportOfStages`, `TestStagesReportAsASkipBasis` | TC-1822~TC-1824 | 없음 |
 | `TestProblemsOverTheLimitHaveTheirOwnRule`, `TestStatusComesFromTheRecords` | TC-1824 | 없음 |
 | `TestScheduleAnalysesAgainAfterACutStage` | TC-1822, TC-1823 | `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
+| `TestConversationIsShownEightPictures`, `TestToolsStopAtTheConversationsLimits` | TC-1826 | 없음 |
+| `TestServerThatTakesFewerPictures`, `TestRestOfAShare` | TC-1827 | 없음 |
+| `TestConversationWithoutPicturesIsCutToo` | TC-1828 | 없음 |
+| `TestLiveServerRefusesPictures`, [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_pictures` | TC-1829 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계 보고서와 진행 화면의 시험
@@ -1782,7 +1790,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1824 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1824,1826~1829 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
@@ -1874,7 +1882,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--scheduler`: 별도 DB에서 실제 controller·autoscaler와 `-tags codeye_fixture`로 빌드한 agent·worker(TC-71~75). fixture handler는 시험용이며 분석 결과가 아니다.
 - `--instance`: `codeye start`/`status`/`stop`, 백업·복원, 복원본 재시작(TC-125, TC-127, TC-32), 관리형 PostgreSQL의 `codeye up` 경로(TC-170~173, 웹 빌드가 있으면 TC-171의 Chromium 확인 포함), 경로·Git 주소 입력(TC-187, 웹 빌드가 있으면 TC-188의 Chromium 확인 포함, cargo가 있으면 빌드 스크립트 안내까지).
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
-- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
+- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계를 본다(TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
 - `--stages-pull-request`: 같은 가짜 upstream과 OpenCode 2.x, 가짜 GitHub(`scripts/fake_github.py`)으로 pull request 둘을 열세 단계로 분석하고 댓글까지 확인한다(TC-1773). 유료 호출도 실제 GitHub으로 가는 요청도 없다. 건너뛰는 조건은 `--stages`와 같다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.

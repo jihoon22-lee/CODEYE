@@ -21,6 +21,9 @@ type fakeModel struct {
 	rule   string
 	turn   func(c *chat) opencode.Reply
 	chats  []*chat
+	// takes is how many pictures the model's server takes in one request, 0
+	// for any number.
+	takes int
 	// lenient: a refused call is the test's own to look at.
 	lenient bool
 }
@@ -47,7 +50,15 @@ type chat struct {
 	texts  []string
 	now    opencode.Message
 	closed bool
+	// pictures are the ones it was shown: every later request holds them.
+	pictures int
 }
+
+// tooMany is the refusal of a request with more pictures than the server
+// takes, in the middle of a message.
+type tooMany struct{}
+
+func (c *chat) full() bool { return c.model.takes > 0 && c.pictures > c.model.takes }
 
 func (c *chat) Close() executor.Cleanup { c.closed = true; return executor.CleanupConfirmed }
 
@@ -61,7 +72,7 @@ func (c *chat) Send(_ context.Context, m opencode.Message) opencode.Reply {
 		}
 	}
 	c.now = m
-	r := c.model.turn(c)
+	r := c.answer()
 	if r.Cleanup == "" {
 		r.Cleanup = executor.CleanupConfirmed
 	}
@@ -70,6 +81,23 @@ func (c *chat) Send(_ context.Context, m opencode.Message) opencode.Reply {
 		r.Steps = 1
 	}
 	return r
+}
+
+// answer is what the message ends with.
+func (c *chat) answer() (r opencode.Reply) {
+	refused := opencode.Reply{Reason: "model_unavailable", Provider: &opencode.ProviderFailure{Status: http.StatusBadRequest, Error: "provider.invalid-request"}}
+	if c.full() {
+		return refused
+	}
+	defer func() {
+		if x := recover(); x == (tooMany{}) {
+			refused.StepDone = true
+			r = refused
+		} else if x != nil {
+			panic(x)
+		}
+	}()
+	return c.model.turn(c)
 }
 
 func (c *chat) rpc(method string, params any) map[string]any {
@@ -101,6 +129,18 @@ func (c *chat) tools() []string {
 	return out
 }
 
+// says is the description a tool is offered with.
+func (c *chat) says(tool string) string {
+	l, _ := c.rpc("tools/list", object{})["tools"].([]any)
+	for _, x := range l {
+		if d := x.(map[string]any); d["name"] == tool {
+			s, _ := d["description"].(string)
+			return s
+		}
+	}
+	return ""
+}
+
 // try calls a tool and returns its text and whether it was refused.
 func (c *chat) try(tool string, args any) (string, bool) {
 	r := c.rpc("tools/call", object{"name": tool, "arguments": args})
@@ -109,6 +149,12 @@ func (c *chat) try(tool string, args any) (string, bool) {
 	for _, x := range l {
 		s, _ := x.(map[string]any)["text"].(string)
 		text += s
+		if x.(map[string]any)["type"] == "image" {
+			c.pictures++
+		}
+	}
+	if c.full() {
+		panic(tooMany{})
 	}
 	refused, _ := r["isError"].(bool)
 	return text, refused

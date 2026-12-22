@@ -23,6 +23,8 @@ The step of a request is the number of tool results it already carries.
 `--mode`: `normal`; `fail` (HTTP 500), `unauthorized` (HTTP 401) and
 `unavailable` (HTTP 503) answer every request with that error in the shape of
 the endpoint.
+`--max-pictures-file FILE` answers a request with more pictures than the
+number the file holds at that moment with HTTP 400.
 `--dump DIR` writes each payload as received and its request headers beside it
 (`NNNN.headers`, without the credential headers).
 `--tls-cert CERT --tls-key KEY` serves HTTPS (an internal endpoint behind a
@@ -122,6 +124,13 @@ def tool_results(payload: dict) -> list[str]:
     return out
 
 
+def pictures(value) -> int:
+    """How many pictures a payload carries, in the parts of any of the three shapes."""
+    if isinstance(value, dict):
+        return (value.get("type") in ("input_image", "image", "image_url")) + sum(map(pictures, value.values()))
+    return sum(map(pictures, value)) if isinstance(value, list) else 0
+
+
 def answer(payload: dict) -> tuple[dict | None, str]:
     """(tool call or None, text) a request is answered with."""
     asked = [m["content"] for m in payload_messages(payload) if m["role"] == "user"]
@@ -142,12 +151,14 @@ def answer(payload: dict) -> tuple[dict | None, str]:
 # Status, Messages error type and OpenAI error type of the failing modes.
 FAILURES = {"fail": (500, "api_error", "server_error"), "unauthorized": (401, "authentication_error", "invalid_request_error"),
             "unavailable": (503, "overloaded_error", "server_error")}
+TOO_MANY = "too many pictures"
 
 
 class FakeUpstream:
-    def __init__(self, mode: str = "normal", dump: Path | None = None):
+    def __init__(self, mode: str = "normal", dump: Path | None = None, max_pictures_file: Path | None = None):
         self.mode = mode
         self.dump = dump
+        self.max_pictures_file = max_pictures_file
         self.calls = 0
         self.lock = threading.Lock()
 
@@ -165,6 +176,10 @@ class FakeUpstream:
             if api == "messages":
                 return status, {"type": "error", "error": {"type": messages_type, "message": f"fake: {self.mode}"}}
             return status, {"error": {"message": f"fake: {self.mode}", "type": openai_type, "code": self.mode}}
+        if self.max_pictures_file is not None and pictures(payload) > int(self.max_pictures_file.read_text()):
+            if api == "messages":
+                return 400, {"type": "error", "error": {"type": "invalid_request_error", "message": TOO_MANY}}
+            return 400, {"error": {"message": TOO_MANY, "type": "invalid_request_error", "code": None}}
         call, text = answer(payload)
         written = json.dumps(call["arguments"], ensure_ascii=False) if call else text
         usage_in = max(1, sum(len(m["content"].encode()) for m in payload_messages(payload)) // 4)
@@ -357,6 +372,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ready-file", required=True, type=Path, help="fresh path; receives {\"port\": N}")
     parser.add_argument("--mode", choices=("normal", *FAILURES), default="normal")
+    parser.add_argument("--max-pictures-file", type=Path, help="refuse a request with more pictures than the number in this file")
     parser.add_argument("--dump", type=Path, help="write every received payload here")
     parser.add_argument("--tls-cert", type=Path, help="serve HTTPS with this certificate chain (PEM)")
     parser.add_argument("--tls-key", type=Path, help="the private key of --tls-cert (PEM)")
@@ -369,7 +385,7 @@ def main(argv=None) -> int:
         return 2
     if args.dump is not None:
         args.dump.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fake = FakeUpstream(args.mode, args.dump)
+    fake = FakeUpstream(args.mode, args.dump, args.max_pictures_file)
     server = make_server(fake)
     if args.tls_cert is not None:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

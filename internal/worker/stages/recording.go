@@ -286,16 +286,20 @@ func faultText(faults []guide.Fault) stagetools.Result {
 	return refusedText(refuseEntry, strings.Join(lines, "\n"))
 }
 
-// meter bounds one conversation: how much its tools hand out, and how long
-// it has left. The recording tools go on answering when the rest is used up.
+// meter bounds one conversation: how much its tools hand out, how many of
+// the screens they save it is shown as pictures, and how long it has left.
+// The recording tools go on answering when the rest is used up.
 type meter struct {
 	limit    int64
+	pictures int
 	deadline time.Time
 	over     func() bool
 	now      func() time.Time
 
 	mu     sync.Mutex
 	served int64
+	// shown is how many pictures the conversation was given.
+	shown int
 	// readBack is what the recording tools answered.
 	readBack int64
 	warned   int
@@ -332,6 +336,49 @@ func (m *meter) take(n int64) bool {
 	}
 	m.served += n
 	return true
+}
+
+// show takes the picture out of a result the conversation is not to see it
+// of, and says what it can still see. The screen was saved in any case.
+func (m *meter) show(r stagetools.Result) stagetools.Result {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	const still = " 화면은 저장했고, 이 답의 글과 목록이 그 화면이다. 글과 목록은 look으로도 계속 볼 수 있다.)"
+	size := pictureSize(r.Images)
+	switch left := m.pictures - m.shown - len(r.Images); {
+	case m.pictures == 0:
+		r.Images = nil
+		r.Text += "\n\n(이 대화에는 그림을 보여 주지 않는다." + still
+	case left < 0:
+		r.Images = nil
+		r.Text += fmt.Sprintf("\n\n(이 대화에서 볼 수 있는 그림 %d개를 다 보았다.%s", m.pictures, still)
+	case m.served+size > m.limit:
+		r.Images = nil
+		r.Text += "\n\n(이 대화가 받을 수 있는 양을 넘어 그림은 보여 주지 않는다." + still
+	default:
+		m.shown += len(r.Images)
+		m.served += size
+		if left == 0 {
+			r.Text += "\n\n(이 대화에서 보는 마지막 그림이다. 다음 screenshot부터는 화면을 저장하고 글과 목록만 준다.)"
+		} else {
+			r.Text += fmt.Sprintf("\n\n(이 대화에서 그림을 %d개 더 볼 수 있다. 글과 목록으로 알 수 있는 것은 look으로 본다.)", left)
+		}
+	}
+	return r
+}
+
+// seen is how many pictures the conversation was shown.
+func (m *meter) seen() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.shown
+}
+
+func pictureSize(images []stagetools.Image) (n int64) {
+	for _, i := range images {
+		n += int64(len(i.Data))*4/3 + 4
+	}
+	return n
 }
 
 func (m *meter) used() bool {
@@ -371,6 +418,22 @@ type metered struct {
 	recording bool
 }
 
+// Definitions says how many pictures the browser shows.
+func (s metered) Definitions() []stagetools.Definition {
+	defs := s.Toolset.Definitions()
+	for i := range defs {
+		if defs[i].Name != stagetools.ToolBrowser {
+			continue
+		}
+		if s.meter.pictures == 0 {
+			defs[i].Description += " A screenshot is saved for the report; you get the page's text and controls, not the picture."
+		} else {
+			defs[i].Description += fmt.Sprintf(" You are shown the picture of the first %d screenshots of this conversation; later ones are saved for the report and you get the page's text and controls.", s.meter.pictures)
+		}
+	}
+	return defs
+}
+
 func (s metered) Call(ctx context.Context, name string, args json.RawMessage) stagetools.Result {
 	if !s.recording {
 		switch {
@@ -382,24 +445,17 @@ func (s metered) Call(ctx context.Context, name string, args json.RawMessage) st
 	}
 	r := s.Toolset.Call(ctx, name, args)
 	r.Text += s.meter.note()
-	size := int64(len(r.Text))
-	for _, i := range r.Images {
-		size += int64(len(i.Data))*4/3 + 4
-	}
 	if s.recording {
-		if !s.meter.reread(size) {
+		if !s.meter.reread(int64(len(r.Text))) {
 			return outputUsed()
 		}
 		return r
 	}
-	if !s.meter.take(size) {
-		// The picture is the large part, and it is saved all the same.
-		if len(r.Images) > 0 && s.meter.take(int64(len(r.Text))) {
-			r.Images = nil
-			r.Text += "\n\n(이 대화가 받을 수 있는 양을 넘어 그림은 보여 주지 않는다. 화면은 저장했다.)"
-			return r
-		}
+	if !s.meter.take(int64(len(r.Text))) {
 		return outputUsed()
+	}
+	if len(r.Images) > 0 {
+		r = s.meter.show(r)
 	}
 	return r
 }

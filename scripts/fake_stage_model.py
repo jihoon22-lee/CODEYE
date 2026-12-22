@@ -19,6 +19,8 @@ from pathlib import Path
 
 GUIDE = Path(__file__).resolve().parents[1] / "prompts/guide/stages.json"
 PORT = 18231
+# The screenshots the app stage takes of the project's first page.
+PICTURES = 9
 BASE = f"http://127.0.0.1:{PORT}"
 
 PROJECT = {
@@ -322,6 +324,9 @@ def app(ask):
     elif ask.can("browser"):
         yield tool("browser", action="open", url=BASE + "/")
         shot = yield tool("browser", action="screenshot", name="notes-page")
+        # More pictures than a conversation is shown.
+        for more in range(2, PICTURES + 1):
+            yield tool("browser", action="screenshot", name=f"notes-page-again-{more}")
         yield problem("app-notes-page-no-form", "error", "medium", "화면에 메모를 적는 칸이 없다", evidence=[number(shot)], checklist_id="notes-page")
         yield record("checks", id="open-page", checklist_id="notes-page", result="fail", action="모의: 첫 화면을 연다", expected="모의: 적는 칸", actual="모의: 목록만 있다",
                      evidence=[number(shot)], screenshot="notes-page", problem_ids=["app-notes-page-no-form"])
