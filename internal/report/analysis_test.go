@@ -149,6 +149,13 @@ func TestToolResultsNobodyRead(t *testing.T) {
 	if got := looked(none, "정적 분석 도구 결과 없음"); got != tools(0, 0) {
 		t.Errorf("no tool results and no record: %+v", got)
 	}
+	many := Report{}
+	for range HandedSecrets + 1 {
+		many.Observations = append(many.Observations, Observation{TaskKey: "gitleaks", Location: &ObservationLocation{Path: "a.env"}})
+	}
+	if got := handedResults(&many); got != HandedSecrets {
+		t.Errorf("%d of %d results are handed over, not %d", got, len(many.Observations), HandedSecrets)
+	}
 }
 
 // TC-1718: the platform's own test tasks of a stages run are read as in the

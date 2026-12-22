@@ -246,6 +246,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1717 | 실제 OpenCode와 정해 둔 도구 호출을 내는 가짜 upstream으로 작은 웹 앱을 분석(`scripts/test_postgres.py --smokes-only --stages`) | 열세 단계가 순서대로 끝나고 합친 기록이 결과 양식에 맞는다. 명령의 출력과 화면이 기록이 적은 해시로 저장되어 있다. 보고서의 분석 결과가 보고서 양식과 규칙에 맞고 단계의 상태와 문제가 기록 그대로이며, 보고서가 가리키는 출력과 화면을 읽을 수 있다. 원본 폴더는 그대로고 모델 키는 상태 폴더에 없다. 결과의 내용은 분석의 질을 뜻하지 않는다 | REQ-055,056, NFR-006; [A212](DECISIONS.md) |
 | TC-1718 | 단계 기록으로 보고서를 만든다. 재확인의 네 판정과 판정 없는 문제, 코드 위치가 없는 문제, `fix`와 `skip`으로 판단한 도구 결과, 문제로 이어진 Opengrep 결과와 비밀정보 결과, 부하 테스트에서 틀어진 값과 사라진 데이터, 기록이 없는 단계, 이름을 모르는 목록, 사람이 숨긴 문제. 코드 포함과 미포함의 JSON·Markdown·HTML, 문제의 수정 요청문 | 문제마다 발견 하나이고 결과 항목 여섯 가운데 한 자리에 있다. 수는 목록을 센 값과 같다. `wrong`은 접고 `unconfirmed`는 확인된 문제 아래에 둔다. `skip`은 이유와 함께 참고로 가고, 확인된 문제의 Opengrep 결과는 기본 목록에 있으며, 비밀정보 결과의 자리는 바뀌지 않는다. 틀어지거나 사라진 값이 있는 항목은 `broken`이다. 기록이 없는 단계는 `not_done`이다. 내보낸 글은 결과 항목으로 시작하고 코드 미포함에는 단계의 글이 없다 | REQ-012,056,060; [A216, A217](DECISIONS.md#분석-단계) |
 | TC-1719 | 단계가 저장한 출력과 화면, 그 실행의 다른 산출물, 다른 실행의 파일, 내용이 바뀐 파일, 보존 정리가 지운 파일을 ID로 읽는다. 작은 앱의 보고서를 정답과 견주어 채점한다: 위치로만 짝지은 문제, 읽고 정한 짝, 틀림으로 끝난 문제, 상태가 기록과 맞지 않는 보고서, 정답이 든 폴더 | 앞의 둘만 글과 그림으로 나온다. 다른 산출물과 다른 실행의 파일은 404, 바뀐 파일은 500, 지운 파일은 410이다. 심어 둔 문제마다 찾음이나 못 찾음이 나오고 맞지 않는 곳의 수가 나온다. 정답이 든 폴더는 채점하지 않는다 | REQ-027,060, NFR-006; [A218](DECISIONS.md#분석-단계), [A204](DECISIONS.md#분석-단계) |
+| TC-1774 | 끝난 단계가 넷(했음, 일부, 못 함, 해당 없음), 진행 중인 대화가 여덟 가운데 셋째인 단계, 작업이 실패한 단계, 게시 전의 종합, 다시 시도한 실행. 표지가 없는 작업을 받은 노드 | 진행 응답이 단계마다 기록의 결과를 주고 작업 상태는 그대로다. 대화 번호는 진행 중인 단계에만 있다. 실패한 단계, 게시 전의 종합, 이전 시도에는 값이 없다. 표지가 없으면 노드는 둘 다 보내지 않는다 | REQ-016,055; [A219](DECISIONS.md) |
+| TC-1775 | `stages`로 요청한 실행, 기본 방식의 실행, 분석 방식이 적히지 않은 실행의 목록 | 앞의 둘은 `profile`과 분석 방식의 이름이 있고 마지막은 null이며 화면에 그 줄이 없다 | REQ-016; [A219](DECISIONS.md) |
+| TC-1776 | 모델 없이 끝난 분석: 도구가 결과를 낸 것과 내지 않은 것. 단계에 넘기는 상한을 넘는 결과 | 앞은 `done`이 0이고 `total`이 넘길 결과의 수이며 "도구 결과 6개를 읽지 못함"이다. 뒤는 `total`도 0이고 "도구 결과 없음"이다. `total`은 상한을 넘지 않는다 | REQ-060; [A219](DECISIONS.md) |
+| TC-1777 | `exclude`가 모듈 하나, 언어 하나를 통째로 빼는 저장소. 제외된 소스가 없는 모듈을 적은 기록, 표지가 없는 작업 | 보고서, 화면, Markdown·HTML이 모듈의 언어와 경로를 적는다. 맞지 않는 기록은 결과 manifest를 거절한다. 표지가 없으면 계획은 같고 기록에 적지 않는다 | REQ-007,060; [A219](DECISIONS.md), [A220](DECISIONS.md) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -320,6 +324,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestEnclosingDeclaration`, `TestSourceExcerptsOfStageProblems` | TC-1718 | 없음 |
 | `TestProblemsOfTwoAnalyses`, `TestAnalysisAgainstTheEarlierForm` | TC-1673 | QA 문제(점검 목록을 저장한 뒤) |
 | `TestAnalysisFiles` | TC-1719 | 없음 |
+| `TestStagedRunTellsItsRecords`(`progress`, `storage/postgres`), `TestStageRecordsOverHTTP`, `TestStageProgressIsToldToAControllerThatReadsIt`, `TestStageProgressReachesTheJob`, `TestRecordStatusesOfTheGuide`, `StagedRun.test.tsx`의 "says what the record of an ended stage says", "says which of its conversations a stage holds", `apiRunProgress.test.ts`의 "reads what the records of a staged run say" | TC-1774 | 없음 |
+| `TestListProjectRuns`, `TestProjectLifecycleOverHTTP`, `Routes.test.tsx`의 "leaves the kind of analysis out" | TC-1775 | 없음 |
+| `TestToolResultsNobodyRead`, `TestUnreadToolResultsStayNamed`, `StagedReport.test.tsx`의 "tells tool results a stage without a model left unread" | TC-1776 | 없음 |
+| `TestExcludedModulesAreNotPlanned`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestReportFromRecordsUnderRepositorySettings`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계별 분석 화면의 시험
@@ -1697,7 +1705,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-980~985, TC-1220~1225, TC-1290~1296, TC-1542,1543, TC-1548, TC-1552,1553,1557, TC-1567,1568, TC-1587,1588,1591, TC-1614,1615,1619, TC-1636,1637, TC-1639~1644 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-1558~1563, TC-1570~1576, TC-1647~1651, TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1546,1549, TC-1551,1557, TC-1567,1569 |
 | REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189 |
-| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087 |
+| REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087, TC-1774,1775 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
 | REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616 |
@@ -1723,11 +1731,11 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT, API, EXECUTION, GUIDE, SECURITY, EVALUATION | TC-850~869, TC-1540 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1774 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, ROADMAP | TC-1665,1666 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
-| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754 |
+| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1776,1777 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
