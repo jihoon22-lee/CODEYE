@@ -20,7 +20,7 @@ func TestTC99PlanRevisionAndWeightedProgress(t *testing.T) {
 	e := newStageEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	r := e.enqueue("plan", deepReview)
+	r := e.enqueue("plan", fullRun)
 	o, _ := e.startRun(n, n.workers[0])
 	sa, cr := string(domain.StageStaticAnalysis), string(domain.StageCodeReview)
 	create := func(key, stage string, w *int) *plannedTask {
@@ -112,7 +112,7 @@ func TestTC99PlanRevisionAndWeightedProgress(t *testing.T) {
 // The SSE event page: head and contiguous sequences, ACL per call.
 func TestRunEventsPage(t *testing.T) {
 	e := newStageEnv(t)
-	r := e.enqueue("events", deepReview)
+	r := e.enqueue("events", fullRun)
 	page, err := e.s.RunEvents(e.ctx, e.user, r.ID, 0, 10)
 	if err != nil || page.Head != 1 || len(page.Events) != 1 || page.Events[0].Sequence != 1 || page.Events[0].Type != "run.queued" || page.Events[0].CreatedAt.IsZero() {
 		t.Fatalf("page %+v %v", page, err)

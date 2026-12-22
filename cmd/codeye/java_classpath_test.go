@@ -73,9 +73,7 @@ func runPublicJavaClasspath(t *testing.T, java, spotbugs, project, catalog strin
 		ScratchRoot: scratch, JavaClasspathCatalog: catalog, AdvertiseWithoutBaseline: true,
 		AnalyzerTools: map[string]string{"java": java, "spotbugs": spotbugs},
 	}, runner)
-	if err != nil || len(hs) != 3 {
-		t.Fatalf("configure worker handlers: %v (%d handlers)", err, len(hs))
-	}
+	h := onlyHandler(t, hs, err)
 	data := t.TempDir()
 	acquired, err := source.AcquireLocal(ctx, project, ".", data, limits)
 	if err != nil {
@@ -90,10 +88,10 @@ func runPublicJavaClasspath(t *testing.T, java, spotbugs, project, catalog strin
 		t.Fatal(err)
 	}
 	job := analysis.Job{
-		RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: "deep-review",
+		RunID: domain.NewID(), AttemptID: domain.NewID(), Epoch: 1, Profile: domain.ProfileStages,
 		Scope: domain.Scope{Kind: "paths", Paths: []string{"src/main/java"}}, Snapshot: snapshot, Scratch: scratch, SourceDir: project,
 	}
-	plan, err := hs[0].Plan(ctx, job)
+	plan, err := h.Plan(ctx, job)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +99,7 @@ func runPublicJavaClasspath(t *testing.T, java, spotbugs, project, catalog strin
 		if task.Key != "spotbugs" {
 			continue
 		}
-		result := hs[0].Run(ctx, job, task, runner)
+		result := h.Run(ctx, job, task, runner)
 		doc, body := packtest.ReadEnvelope(t, job, result, "CODEYE_JAVA_CLASSPATH_DUMP")
 		packtest.AssertNoNodePaths(t, body, project, catalog, scratch)
 		if result.Status != status || doc.Coverage.Units["java_classpath_verified"] != verified || doc.Coverage.Units["java_classpath_unresolved"] != 0 {

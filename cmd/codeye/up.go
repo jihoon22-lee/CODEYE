@@ -33,9 +33,6 @@ import (
 // the browser.
 // `codeye open` only issues and opens a new link.
 
-// upRunBody is the run request of `codeye up PATH` (the web app's default).
-const upRunBody = `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
-
 func cmdUp(ctx context.Context, args []string, out, stderr io.Writer) int {
 	var configFlag, binDir string
 	var noOpen, noProbe, offline, refreshOpenCode bool
@@ -495,7 +492,11 @@ func analyzeTarget(ctx context.Context, up *running, cfg *instance.Config, layou
 		run, err := queuePullRequest(ctx, up, platformGitHub(cfg, layout), projectID, t, pull, out)
 		return projectID, run, err
 	}
-	run, err := up.store.Enqueue(ctx, up.user, projectID, "up-"+domain.NewID(), json.RawMessage(upRunBody))
+	body, err := domain.FullRun(nil).Canonical()
+	if err != nil {
+		return "", "", err
+	}
+	run, err := up.store.Enqueue(ctx, up.user, projectID, "up-"+domain.NewID(), body)
 	if err != nil {
 		return "", "", fmt.Errorf("cannot queue the analysis: %w", err)
 	}

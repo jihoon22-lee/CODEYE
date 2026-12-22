@@ -112,9 +112,10 @@ type Run struct {
 	ReportAt *time.Time
 	// AttemptReason is the current attempt's completion reason ("" if none).
 	AttemptReason string
-	// QueueFailure is the controller's reason for failing the run while it
-	// waited in the queue after its latest lease or retry ("" if it did not).
-	QueueFailure string
+	// QueueReason is the controller's reason for ending the run (failed or
+	// cancelled) while it waited in the queue after its latest lease or retry
+	// ("" if it did not).
+	QueueReason string
 	// ReportRejection is the current attempt's publication refusal reason.
 	ReportRejection string
 	// Staged: the run's profile goes through the thirteen stages
@@ -362,11 +363,15 @@ func source(r Run) Stage {
 	case r.Status == domain.RunQueued:
 		s.State = Waiting
 		return s
-	case r.Status == domain.RunFailed && r.QueueFailure != "":
-		// The controller failed it while it waited in the queue, also when a
-		// pinned snapshot is recorded (snapshot_unavailable, actor_revoked).
+	case (r.Status == domain.RunFailed || r.Status == domain.RunCancelled) && r.QueueReason != "":
+		// The controller ended it while it waited in the queue, also when a
+		// pinned snapshot is recorded (snapshot_unavailable, actor_revoked,
+		// profile_replaced).
 		s.State = Failed
-		s = withReason(s, r.QueueFailure)
+		if r.Status == domain.RunCancelled {
+			s.State = Cancelled
+		}
+		s = withReason(s, r.QueueReason)
 	case r.SnapshotFixed:
 		s.State, s.StartedAt, s.FinishedAt = Succeeded, r.LeasedAt, r.SnapshotAt
 	case r.Status == domain.RunSkipped:

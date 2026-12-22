@@ -31,7 +31,7 @@ func newFilesFixture(t *testing.T) *filesFixture {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	e.enqueue("r1", deepReview)
+	e.enqueue("r1", fullRun)
 	o := owner(n, e.claimOK(n, n.workers[0], "k1"))
 	store, err := artifactstore.Open(filepath.Join(t.TempDir(), "artifacts"))
 	if err != nil {

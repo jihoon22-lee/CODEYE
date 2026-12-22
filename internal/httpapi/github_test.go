@@ -46,7 +46,7 @@ func (w *isoWorld) pullRequestRun() string {
 	}
 	pin := domain.PullRequest{Host: "github.com", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open", BaseRef: "main",
 		BaseSHA: strings.Repeat("1", 40), HeadRef: "fix", HeadSHA: strings.Repeat("2", 40), ResolvedAt: time.Now().UTC(), Files: []domain.PullRequestFile{}}
-	r, err := e.store.EnqueuePullRequest(ctx, w.f.user.id, p.ID, "iso-pr", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7}}`), pin)
+	r, err := e.store.EnqueuePullRequest(ctx, w.f.user.id, p.ID, "iso-pr", json.RawMessage(`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7}}`), pin)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 		return e.do("POST", "/api/v1/projects", map[string]any{"source": map[string]any{"kind": "git", "provider_id": provider, "repository_url": repo}}, u.o()).want(t, 201, "").body["id"].(string)
 	}
 	runBody := func(pr map[string]any) map[string]any {
-		return map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": pr}
+		return map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": pr}
 	}
 	run := func(u user, p string, body any, status int, code string) resp {
 		return e.do("POST", "/api/v1/projects/"+p+"/runs", body, opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}).want(t, status, code)
@@ -123,7 +123,7 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 		t.Fatalf("preview %s", pv.raw)
 	}
 	// A branch run has no pull-request block and no preview.
-	plain := run(u, p, map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, 202, "")
+	plain := run(u, p, map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, 202, "")
 	if pv := e.do("GET", "/api/v1/runs/"+plain.body["id"].(string), nil, u.o()).want(t, 200, ""); pv.body["pull_request"] != nil {
 		t.Fatalf("branch run %s", pv.raw)
 	}
@@ -280,7 +280,7 @@ func TestOfflineGHESPullRequestUsesConfiguredPlatform(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := e.do("POST", "/api/v1/projects", map[string]any{"source": map[string]any{"kind": "git", "provider_id": provider.ID, "repository_url": "https://" + host + "/acme/widget"}}, u.o()).want(t, 201, "")
-	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": map[string]any{"number": 7}}
+	body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": map[string]any{"number": 7}}
 	run := e.do("POST", "/api/v1/projects/"+p.body["id"].(string)+"/runs", body, opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}).want(t, 202, "")
 	preview := e.do("GET", "/api/v1/runs/"+run.body["id"].(string)+"/pull-request-comment", nil, u.o()).want(t, 200, "")
 	if preview.body["current_head_sha"] != head || strings.Contains(string(preview.raw), token) {

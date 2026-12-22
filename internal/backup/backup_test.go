@@ -24,7 +24,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
-const deepReview = `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
+const fullRun = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
 
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
@@ -115,7 +115,7 @@ type node struct {
 
 func (n node) beat(states map[string]*string) {
 	n.t.Helper()
-	in := nodeproto.NodeHeartbeatRequest{ProtocolVersion: "0.1", Capabilities: []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.LocalSourceCapability(n.root)},
+	in := nodeproto.NodeHeartbeatRequest{ProtocolVersion: "0.1", Capabilities: []string{nodeproto.AnalysisCapability("stages"), nodeproto.LocalSourceCapability(n.root)},
 		Capacity: nodeproto.Capacity{CPUCores: 8, MemoryAvailableBytes: 16 << 30, DiskAvailableBytes: 100 << 30}, ObservedWorkers: []nodeproto.ObservedWorker{}, CleanupReports: []nodeproto.CleanupReport{}}
 	for _, w := range n.workers {
 		st := "idle"
@@ -185,7 +185,7 @@ func seed(t *testing.T, s *postgres.Store, artifactDir string) world {
 	n := node{t: t, s: s, art: art, id: ni.ID, root: root.ID, workers: []string{domain.NewID(), domain.NewID()}}
 	w.workers = n.workers
 	n.beat(nil)
-	r1 := must(s.Enqueue(ctx, w.owner, p.ID, "r1", json.RawMessage(deepReview)))
+	r1 := must(s.Enqueue(ctx, w.owner, p.ID, "r1", json.RawMessage(fullRun)))
 	o1 := n.claim(n.workers[0])
 	mid, msha := n.upload(o1, "source_manifest", []byte(`{"manifest":"r1"}`))
 	n.event(o1, nodeproto.EventSnapshotFixed, nodeproto.SnapshotFixedPayload{ManifestDigest: msha, Kind: "local", Consistency: "stable_copy_best_effort", ManifestArtifactID: mid})
@@ -206,12 +206,12 @@ func seed(t *testing.T, s *postgres.Store, artifactDir string) world {
 	}
 	w.published = r1.ID
 	n.beat(nil)
-	r2 := must(s.Enqueue(ctx, w.owner, p.ID, "r2", json.RawMessage(deepReview)))
+	r2 := must(s.Enqueue(ctx, w.owner, p.ID, "r2", json.RawMessage(fullRun)))
 	w.inflightOwner = n.claim(n.workers[1])
 	w.inflight = r2.ID
 	n.upload(w.inflightOwner, "stdout", []byte("partial output of the in-flight attempt\n"))
 	// A schedule whose slot is materialized once before the backup.
-	sc := must(s.CreateSchedule(ctx, w.owner, p.ID, "sched", postgres.ScheduleInput{Cron: "@hourly", Timezone: "UTC", Overlap: "queue", Run: json.RawMessage(deepReview)}))
+	sc := must(s.CreateSchedule(ctx, w.owner, p.ID, "sched", postgres.ScheduleInput{Cron: "@hourly", Timezone: "UTC", Overlap: "queue", Run: json.RawMessage(fullRun)}))
 	w.schedule = sc.ID
 	return w
 }

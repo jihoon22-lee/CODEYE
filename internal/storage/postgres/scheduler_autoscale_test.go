@@ -94,7 +94,7 @@ func TestTC71AutoscalerZeroToMaxToZero(t *testing.T) {
 	if r := e.reconcile(); len(r.Actions) != 0 || r.Status.CapacityState != "healthy" || r.Status.LiveWorkers != 0 {
 		t.Fatalf("idle pool scaled: %+v", r)
 	}
-	runs := []Run{e.enqueue("r1", deepReview), e.enqueue("r2", deepReview), e.enqueue("r3", deepReview)}
+	runs := []Run{e.enqueue("r1", fullRun), e.enqueue("r2", fullRun), e.enqueue("r3", fullRun)}
 	if got := e.waiting(runs[0].ID); got != "" {
 		t.Fatalf("claimable run waiting reason %q", got)
 	}
@@ -142,7 +142,7 @@ func TestTC71AutoscalerZeroToMaxToZero(t *testing.T) {
 		t.Fatalf("stop commands %+v", out.Commands)
 	}
 	// A worker told to stop can no longer claim, even before the agent applied it.
-	e.enqueue("r4", deepReview)
+	e.enqueue("r4", fullRun)
 	if _, err := e.s.ClaimAttempt(e.ctx, n.id, starts[0], "k4"); err != domain.ErrConflict {
 		t.Fatalf("stopping worker claimed: %v", err)
 	}
@@ -186,8 +186,8 @@ func TestTC71WarmMinimumCooldownsAndStartTimeout(t *testing.T) {
 	}
 	// Two runs: one matches the warm worker, the other needs a start that the
 	// scale-up cooldown defers (reported, not silently dropped).
-	e.enqueue("r1", deepReview)
-	e.enqueue("r2", deepReview)
+	e.enqueue("r1", fullRun)
+	e.enqueue("r2", fullRun)
 	r = e.reconcile()
 	if len(r.Actions) != 0 || !contains(r.Status.Reasons, ScaleReasonScaleUpCooldown) {
 		t.Fatalf("cooldown: %+v", r)
@@ -230,7 +230,7 @@ func TestTC72DrainWhenMaxFallsBelowBusy(t *testing.T) {
 	caps := capable(e.root.ID)
 	e.ctlBeat(n, 4, 0, caps, nil)
 	for _, k := range []string{"r1", "r2", "r3", "r4"} {
-		e.enqueue(k, deepReview)
+		e.enqueue(k, fullRun)
 	}
 	r := e.reconcile()
 	starts := kinds(r.Actions)[nodeproto.CommandStartWorker]
@@ -298,8 +298,8 @@ func TestTC72DrainWhenMaxFallsBelowBusy(t *testing.T) {
 	}
 	e.claimOK(n, kept, "k-after")
 	// max 0 (min 0) pauses the pool: the idle worker stops, runs wait.
-	e.enqueue("r5", deepReview)
-	r5 := e.enqueue("r6", deepReview)
+	e.enqueue("r5", fullRun)
+	r5 := e.enqueue("r6", fullRun)
 	e.policy(PoolPolicyUpdate{MaxWorkers: intp(0)})
 	if r := e.reconcile(); r.Status.CapacityState != "paused" {
 		t.Fatalf("paused: %+v", r)
@@ -323,9 +323,9 @@ func TestTC73ProjectRoundRobinFairness(t *testing.T) {
 	}
 	n := e.enroll("a", e.root.ID)
 	n.workers = n.workers[:1]
-	a1, a2 := e.enqueue("a1", deepReview), e.enqueue("a2", deepReview)
-	e.enqueue("a3", deepReview)
-	b1, err := e.s.Enqueue(e.ctx, e.user, other.ID, "b1", []byte(deepReview))
+	a1, a2 := e.enqueue("a1", fullRun), e.enqueue("a2", fullRun)
+	e.enqueue("a3", fullRun)
+	b1, err := e.s.Enqueue(e.ctx, e.user, other.ID, "b1", []byte(fullRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,8 +350,8 @@ func TestTC73BudgetsAndDemandGate(t *testing.T) {
 	caps := capable(e.root.ID)
 	// No analysis capability (e.g. probe found no handler): no scale-up.
 	e.ctlBeat(n, 4, 0, []string{nodeproto.LocalSourceCapability(e.root.ID)}, nil)
-	r1 := e.enqueue("r1", deepReview)
-	r2 := e.enqueue("r2", deepReview)
+	r1 := e.enqueue("r1", fullRun)
+	r2 := e.enqueue("r2", fullRun)
 	if r := e.reconcile(); len(r.Actions) != 0 {
 		t.Fatalf("started without capability: %+v", r)
 	}
@@ -377,7 +377,7 @@ func TestTC73BudgetsAndDemandGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o1, err := e.s.Enqueue(e.ctx, e.user, other.ID, "o1", []byte(deepReview))
+	o1, err := e.s.Enqueue(e.ctx, e.user, other.ID, "o1", []byte(fullRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,9 +417,9 @@ func TestTC73NodeBudgetAndStaticNodes(t *testing.T) {
 	}
 	n := e.enroll("ctl", e.root.ID)
 	e.ctlBeat(n, 1, 0, capable(e.root.ID), nil)
-	e.enqueue("r1", deepReview)
-	e.enqueue("r2", deepReview)
-	e.enqueue("r3", deepReview)
+	e.enqueue("r1", fullRun)
+	e.enqueue("r2", fullRun)
+	e.enqueue("r3", fullRun)
 	r := e.reconcile()
 	if len(r.Actions) != 1 || r.Actions[0].NodeID != n.id || r.Status.CapacityState != "degraded_capacity" || !contains(r.Status.Reasons, ScaleReasonNodeCapacity) {
 		t.Fatalf("node max_workers: %+v", r)
@@ -488,8 +488,8 @@ func TestTC73ClaimHonoursReducedNodeCap(t *testing.T) {
 	n := e.enroll("ctl", e.root.ID)
 	w1, w2 := domain.NewID(), domain.NewID()
 	e.ctlBeat(n, 2, 0, capable(e.root.ID), map[string]string{w1: "idle", w2: "idle"})
-	e.enqueue("node-one", deepReview)
-	r2 := e.enqueue("node-two", deepReview)
+	e.enqueue("node-one", fullRun)
+	r2 := e.enqueue("node-two", fullRun)
 	e.claimOK(n, w1, "node-one-claim")
 	e.ctlBeat(n, 1, 0, capable(e.root.ID), map[string]string{w1: "busy", w2: "idle"})
 	e.noClaim(n, w2, "node-two-claim")

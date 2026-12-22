@@ -13,7 +13,7 @@ import (
 func (e *nodeEnv) expiredOnNode(n testNode, key string) (Run, Ownership) {
 	e.t.Helper()
 	e.idle(n)
-	r := e.enqueue(key, deepReview)
+	r := e.enqueue(key, fullRun)
 	o := owner(n, e.claimOK(n, n.workers[0], "claim-"+key))
 	manifest := domain.Digest([]byte("manifest-" + key))
 	mid := e.artifact(n, o, "source_manifest", manifest)
@@ -133,7 +133,7 @@ func TestRecoveryCauseAndCleanupNotes(t *testing.T) {
 		{Code: "free_text_is_not_a_code"},
 	}
 	e.idle(a)
-	plain := e.enqueue("r0", deepReview)
+	plain := e.enqueue("r0", fullRun)
 	o := owner(a, e.claimOK(a, a.workers[0], "claim-r0"))
 	if _, err := e.s.CompleteAttempt(e.ctx, a.id, o, Completion{Outcome: "failed", Cleanup: "confirmed", CleanupNotes: notes}); err != nil {
 		t.Fatal(err)

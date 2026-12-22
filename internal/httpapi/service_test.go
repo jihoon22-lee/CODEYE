@@ -66,7 +66,7 @@ func TestSharedServiceForOtherUsers(t *testing.T) {
 	}
 	pb := gitProject(bob)
 	runPR := func(u user, p string, status int, code string) resp {
-		body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": map[string]any{"number": 7}}
+		body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": map[string]any{"number": 7}}
 		return e.do("POST", "/api/v1/projects/"+p+"/runs", body, opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}).want(t, status, code)
 	}
 	logins := func(from int) []string {

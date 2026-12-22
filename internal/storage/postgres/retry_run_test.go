@@ -28,7 +28,7 @@ func TestRetryRunQueuesANewRunWhenThereIsNoHeldSnapshot(t *testing.T) {
 		t.Fatalf("repeat gave another run: %v %v %v", again, how, err)
 	}
 	var request json.RawMessage
-	if err := s.pool.QueryRow(ctx, "SELECT request FROM runs WHERE id=$1", next.ID).Scan(&request); err != nil || string(request) != `{"profile": "deep-review"}` {
+	if err := s.pool.QueryRow(ctx, "SELECT request FROM runs WHERE id=$1", next.ID).Scan(&request); err != nil || string(request) != `{"profile": "stages"}` {
 		t.Fatalf("request %s %v", request, err)
 	}
 	// A failed run whose snapshot no node holds acquires anew.

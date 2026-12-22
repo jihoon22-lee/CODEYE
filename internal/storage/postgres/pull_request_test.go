@@ -20,7 +20,7 @@ func testPullRequestPin(head string, comment bool) domain.PullRequest {
 		Files: []domain.PullRequestFile{{Path: "a.go", Status: "modified", LinesKnown: true, Lines: [][2]int{{3, 4}}}, {Path: "gone.go", Status: "removed"}}, Comment: comment}
 }
 
-const prBody = `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7}}`
+const prBody = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7}}`
 
 // A pull-request run stores its pin once: the request and pin must agree,
 // the pin must be of the project's repository, the claimed job carries the
@@ -36,7 +36,7 @@ func TestPullRequestRunPinAndJob(t *testing.T) {
 	head := strings.Repeat("2", 40)
 	pin := testPullRequestPin(head, false)
 	// Request and pin must go together and name the same number.
-	if _, err := s.EnqueuePullRequest(ctx, user, p.ID, "x1", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`), pin); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := s.EnqueuePullRequest(ctx, user, p.ID, "x1", json.RawMessage(`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`), pin); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("pin without a pull_request request: %v", err)
 	}
 	if _, err := s.Enqueue(ctx, user, p.ID, "x2", json.RawMessage(prBody)); !errors.Is(err, domain.ErrInvalid) {
@@ -70,7 +70,7 @@ func TestPullRequestRunPinAndJob(t *testing.T) {
 
 	e := &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
 	n := e.enroll("git")
-	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}))
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("github.com")}))
 	c := e.claimOK(n, n.workers[0], "k")
 	j := c.Job.PullRequest
 	if c.Lease.RunID != r.ID || j == nil || j.Number != 7 || j.HeadSHA != head || j.BaseSHA != pin.BaseSHA || len(j.Changed) != 1 || j.Changed[0] != "a.go" || c.Job.Source.Branch != "" {
@@ -133,7 +133,7 @@ func TestRecoveredPullRequestRunKeepsItsPin(t *testing.T) {
 	}
 	head := strings.Repeat("2", 40)
 	e := &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
-	caps := []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}
+	caps := []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("github.com")}
 	pinOf := func(runID string) (domain.PullRequest, string) {
 		t.Helper()
 		var pin, request []byte
@@ -314,7 +314,7 @@ func TestPullRequestCommentOutbox(t *testing.T) {
 	if _, err := s.PullRequestCommentPreview(ctx, user, older.ID, 0); err != nil {
 		t.Fatal(err)
 	}
-	branchRun, err := s.Enqueue(ctx, user, p.ID, "b1", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
+	branchRun, err := s.Enqueue(ctx, user, p.ID, "b1", json.RawMessage(`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestBuildScriptsOfferForOtherUsersAndForkHeads(t *testing.T) {
 	}
 	e := &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
 	n := e.enroll("git")
-	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}))
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("github.com")}))
 	claim := func(key string, enqueue func() error) *nodeproto.ClaimResponse {
 		t.Helper()
 		if err := enqueue(); err != nil {
@@ -349,10 +349,10 @@ func TestBuildScriptsOfferForOtherUsersAndForkHeads(t *testing.T) {
 			t.Fatalf("complete %s: %v", key, err)
 		}
 		// The worker reports itself idle again before the next claim.
-		e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("deep-review"), nodeproto.GitSourceCapability("github.com")}))
+		e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability("stages"), nodeproto.GitSourceCapability("github.com")}))
 		return c
 	}
-	branch := claim("b", func() error { _, err := s.Enqueue(ctx, user, p.ID, "branch", []byte(deepReview)); return err })
+	branch := claim("b", func() error { _, err := s.Enqueue(ctx, user, p.ID, "branch", []byte(fullRun)); return err })
 	if a := branch.Job.Analysis; a == nil || !a.RunBuildScripts || branch.Job.Offered == nil || branch.Job.Offered.BuildScripts || branch.Job.PullRequest != nil {
 		t.Fatalf("another user's run: analysis %+v offer %+v", branch.Job.Analysis, branch.Job.Offered)
 	}

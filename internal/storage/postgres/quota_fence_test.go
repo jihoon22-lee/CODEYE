@@ -16,7 +16,7 @@ func TestStorageQuotaRefusesOnlyNewClaims(t *testing.T) {
 	e := newNodeEnv(t)
 	e.projectLimit(5)
 	n := e.enroll("a", e.root.ID)
-	first := e.enqueue("first", deepReview)
+	first := e.enqueue("first", fullRun)
 
 	// The heartbeat field is validated: node areas only, no duplicates.
 	for _, bad := range [][]string{{"artifacts"}, {"bogus"}, {"cache", "cache"}} {
@@ -64,7 +64,7 @@ func TestStorageQuotaRefusesOnlyNewClaims(t *testing.T) {
 	sha := domain.Digest([]byte("blob-1"))
 	e.artifact(n, o, "stdout", sha)
 	e.artifact(n, o, "stderr", sha) // same content: counted once
-	second := e.enqueue("second", deepReview)
+	second := e.enqueue("second", fullRun)
 	e.noClaim(n, n.workers[1], "q3")
 	if got := e.waiting(second.ID); got != nodeproto.WaitingStorageQuotaExceeded {
 		t.Fatalf("second run: %q", got)
@@ -115,9 +115,9 @@ func TestFenceRestoredNeverRevivesLeases(t *testing.T) {
 	e.projectLimit(5)
 	n := e.enroll("old", e.root.ID)
 	e.idle(n)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	o := owner(n, e.claimOK(n, n.workers[0], "k"))
-	queued := e.enqueue("r2", deepReview)
+	queued := e.enqueue("r2", fullRun)
 	if err := e.s.IssueLaunchToken(e.ctx, e.user, hashOf("launch-a"), time.Minute); err != nil {
 		t.Fatal(err)
 	}

@@ -65,7 +65,7 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 	row := items[0].(map[string]any)
 	if row["id"] != a.runID || row["has_report"] != true || row["report_revision"] != float64(1) || row["quality_verdict"] == nil ||
 		row["started_at"] == nil || row["finished_at"] == nil || row["duration_seconds"] == nil || row["source_revision"] == nil ||
-		row["trigger"].(map[string]any)["kind"] != "manual" || row["pull_request"] != nil || row["profile"] != "deep-review" {
+		row["trigger"].(map[string]any)["kind"] != "manual" || row["pull_request"] != nil || row["profile"] != "stages" {
 		t.Fatalf("run row %s", runs.raw)
 	}
 	// The run screen's document carries the same times as the history row.
@@ -99,7 +99,7 @@ func TestProjectLifecycleOverHTTP(t *testing.T) {
 		t.Fatal("archived project listed wrongly")
 	}
 	e.do("GET", "/api/v1/projects?archived=maybe", nil, owner.o()).want(t, 400, "INVALID_REQUEST")
-	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	e.do("POST", "/api/v1/projects/"+p+"/runs", body, opts{cookie: owner.cookie, csrf: owner.csrf, idem: domain.NewID()}).want(t, 409, "PROJECT_ARCHIVED")
 	e.do("POST", "/api/v1/runs/"+a.runID+"/retry", nil, owner.o()).want(t, 409, "PROJECT_ARCHIVED")
 	e.do("POST", "/api/v1/projects/"+p+"/schedules", scheduleBody(), opts{cookie: owner.cookie, csrf: owner.csrf, idem: domain.NewID()}).want(t, 409, "PROJECT_ARCHIVED")

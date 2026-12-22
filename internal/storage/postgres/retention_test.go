@@ -19,7 +19,7 @@ func TestRetentionMarksOldRawArtifactsOfFinishedRuns(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
 	e.idle(n)
-	r := e.enqueue("r1", deepReview)
+	r := e.enqueue("r1", fullRun)
 	o := owner(n, e.claimOK(n, n.workers[0], "k"))
 	shared := domain.Digest([]byte("shared stderr"))
 	stdout := e.artifact(n, o, "stdout", domain.Digest([]byte("old stdout")))
@@ -39,7 +39,7 @@ func TestRetentionMarksOldRawArtifactsOfFinishedRuns(t *testing.T) {
 	}
 	// A newer run shares the stderr content.
 	e.idle(n)
-	e.enqueue("r2", deepReview)
+	e.enqueue("r2", fullRun)
 	o2 := owner(n, e.claimOK(n, n.workers[0], "k2"))
 	e.artifact(n, o2, "stderr", shared)
 	p, err = e.s.PlanRetention(e.ctx, 30*24*time.Hour)

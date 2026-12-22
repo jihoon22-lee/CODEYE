@@ -16,7 +16,7 @@ import (
 // event page (SSE) over real PostgreSQL. Skips (NOT executed) without
 // CODEYE_TEST_DATABASE_URL.
 
-const scheduleRun = `{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
+const scheduleRun = `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`
 
 func ts(s string) time.Time {
 	t, err := time.Parse(time.RFC3339, s)
@@ -241,7 +241,7 @@ func TestTC25CoalesceLatestWhileRunning(t *testing.T) {
 		t.Fatalf("run.queued %v %v", events, err)
 	}
 	// A manual run is not the schedule's run and does not block it.
-	manual := e.enqueue("manual", deepReview)
+	manual := e.enqueue("manual", fullRun)
 	mv, _ := e.s.GetRunView(e.ctx, e.user, manual.ID)
 	if mv.Origin != nil {
 		t.Fatalf("manual run origin %+v", mv.Origin)
@@ -414,11 +414,27 @@ func TestScheduleManagement(t *testing.T) {
 		{Cron: "@daily", Timezone: "Mars/Olympus", Run: json.RawMessage(scheduleRun)},
 		{Cron: "@daily", Timezone: "UTC", Overlap: "catch_up", Run: json.RawMessage(scheduleRun)},
 		{Cron: "@daily", Timezone: "UTC", Misfire: "all", Run: json.RawMessage(scheduleRun)},
-		{Cron: "@daily", Timezone: "UTC", Run: json.RawMessage(`{"profile":"deep-review","source_policy":"pinned","scope":{"kind":"full"}}`)},
+		{Cron: "@daily", Timezone: "UTC", Run: json.RawMessage(`{"profile":"stages","source_policy":"pinned","scope":{"kind":"full"}}`)},
 	} {
 		if _, err := e.s.CreateSchedule(e.ctx, e.user, e.project.ID, domain.NewID(), bad); !errors.Is(err, domain.ErrInvalid) {
 			t.Errorf("accepted %+v: %v", bad, err)
 		}
+	}
+	// TC-1785: a former analysis is refused as such, on creation and on a
+	// change, and a request without one is stored as the staged analysis.
+	for _, profile := range domain.ReplacedProfiles {
+		run := json.RawMessage(`{"profile":"` + profile + `","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`)
+		if _, err := e.s.CreateSchedule(e.ctx, e.user, e.project.ID, domain.NewID(), ScheduleInput{Cron: "@daily", Timezone: "UTC", Run: run}); !errors.Is(err, domain.ErrProfileReplaced) {
+			t.Errorf("created with %s: %v", profile, err)
+		}
+		if _, err := e.s.UpdateSchedule(e.ctx, e.user, e.project.ID, a.ID, a.Version, SchedulePatch{Run: run}); !errors.Is(err, domain.ErrProfileReplaced) {
+			t.Errorf("changed to %s: %v", profile, err)
+		}
+	}
+	unnamed := in
+	unnamed.Run = json.RawMessage(`{"source_policy":"latest_at_acquire","scope":{"kind":"full"}}`)
+	if same, err := e.s.CreateSchedule(e.ctx, e.user, e.project.ID, "same", unnamed); err != nil || same.ID != a.ID {
+		t.Errorf("the same schedule without its profile: %+v %v", same, err)
 	}
 	viewer, runner, stranger := e.member(domain.RoleViewer), e.member(domain.RoleRunner), e.newUser()
 	for _, u := range []string{viewer, runner} {

@@ -75,7 +75,7 @@ func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	}
 	// TC-1771: the command names no profile of its own.
 	var profile string
-	if err := pool.QueryRow(ctx, "SELECT request->>'profile' FROM runs WHERE id=$1", queued).Scan(&profile); err != nil || profile != domain.PullRequestProfile {
+	if err := pool.QueryRow(ctx, "SELECT request->>'profile' FROM runs WHERE id=$1", queued).Scan(&profile); err != nil || profile != domain.ProfileStages {
 		t.Fatalf("run %s profile %q %v", queued, profile, err)
 	}
 	for _, r := range fake.Requests() {

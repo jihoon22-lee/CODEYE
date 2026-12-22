@@ -21,6 +21,7 @@ type stepStore struct {
 }
 
 func (s *stepStore) SweepExpiredAttempts(ctx context.Context) (int, error) { return s.sweep(ctx) }
+func (s *stepStore) CancelReplacedRuns(context.Context) (int, error)       { return 0, nil }
 func (s *stepStore) FailUnheldPinnedRuns(context.Context) (int, error)     { return 0, nil }
 
 // guardedLog fails the test for any line written after the guarded function

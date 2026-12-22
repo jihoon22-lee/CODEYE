@@ -93,7 +93,7 @@ func TestTC472ProjectTrendOverHTTP(t *testing.T) {
 	}
 	order := []string{queued, again.runID, failed.runID, fixed.runID, base.runID}
 	for i, p := range d.Points {
-		if p.RunID != order[i] || p.Profile != "deep-review" || p.Scope != "full" || p.PullRequest != nil {
+		if p.RunID != order[i] || p.Profile != "stages" || p.Scope != "full" || p.PullRequest != nil {
 			t.Fatalf("point %d %s", i, raw)
 		}
 	}

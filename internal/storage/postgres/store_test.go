@@ -74,7 +74,7 @@ func seed(t *testing.T, s *Store) (context.Context, string, Project, Run) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.Enqueue(ctx, actor, p.ID, "first", json.RawMessage(`{"profile":"deep-review"}`))
+	r, err := s.Enqueue(ctx, actor, p.ID, "first", json.RawMessage(`{"profile":"stages"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,11 +173,11 @@ func TestProjectACLRevisionAndEnqueue(t *testing.T) {
 	}
 	_, err = s.ReviseProject(ctx, owner, p.ID, 1, json.RawMessage(`{}`))
 	expect(t, err, domain.ErrConflict)
-	same, err := s.Enqueue(ctx, owner, p.ID, "first", json.RawMessage(`{ "profile": "deep-review" }`))
+	same, err := s.Enqueue(ctx, owner, p.ID, "first", json.RawMessage(`{ "profile": "stages" }`))
 	if err != nil || same.ID != r.ID || same.ProjectRevision != 1 {
 		t.Fatal(same, err)
 	}
-	_, err = s.Enqueue(ctx, owner, p.ID, "first", json.RawMessage(`{"profile":"focused"}`))
+	_, err = s.Enqueue(ctx, owner, p.ID, "first", json.RawMessage(`{"profile":"stages","scope":{"kind":"full"}}`))
 	expect(t, err, domain.ErrConflict)
 	_, err = s.pool.Exec(ctx, "UPDATE project_revisions SET config='{}' WHERE project_id=$1", p.ID)
 	if err == nil {

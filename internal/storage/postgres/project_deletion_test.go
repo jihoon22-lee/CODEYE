@@ -67,7 +67,7 @@ func TestProjectDeletionRemovesEverything(t *testing.T) {
 	e := newHistoryEnv(t)
 	p := e.project.ID
 	f := reportFinding("f1", "a.go", 5)
-	run := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
+	run := e.runWithReport(p, "r1", fullRun, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
 	verify := func(body []byte, _ string) error {
 		var r report.Report
 		if json.Unmarshal(body, &r) != nil || len(r.Findings) == 0 {
@@ -91,7 +91,7 @@ func TestProjectDeletionRemovesEverything(t *testing.T) {
 	e.idle(e.node)
 	o, working := e.startRun(e.node, e.node.workers[0])
 	// A run nothing has claimed.
-	waiting := e.enqueue("waiting", deepReview).ID
+	waiting := e.enqueue("waiting", fullRun).ID
 	_ = scheduled
 	shared := domain.Digest([]byte("shared stdout"))
 	own := domain.Digest([]byte("own stdout"))
@@ -131,7 +131,7 @@ func TestProjectDeletionRemovesEverything(t *testing.T) {
 	if names := e.listNames(e.user, ProjectFilter{}); len(names) != 1 || names[0] != "other" {
 		t.Fatalf("list while deleting %v", names)
 	}
-	if _, err := e.s.Enqueue(e.ctx, e.user, p, "late", json.RawMessage(deepReview)); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := e.s.Enqueue(e.ctx, e.user, p, "late", json.RawMessage(fullRun)); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("enqueue while deleting: %v", err)
 	}
 	// The queued run is cancelled; the working run is asked to.
@@ -310,7 +310,7 @@ func TestProjectDeletionInBatchesResumes(t *testing.T) {
 	e := newStageEnv(t)
 	p := e.project.ID
 	for i := 0; i < 5; i++ {
-		e.endRun(e.enqueue("batch-"+string(rune('a'+i)), deepReview).ID)
+		e.endRun(e.enqueue("batch-"+string(rune('a'+i)), fullRun).ID)
 	}
 	events := e.count("SELECT count(*) FROM events e JOIN runs r ON r.id=e.run_id WHERE r.project_id=$1", p)
 	defer func(n int) { deleteBatchSize = n }(deleteBatchSize)
@@ -393,7 +393,7 @@ func TestDeleteRacingEnqueue(t *testing.T) {
 		}()
 		go func() {
 			<-start
-			_, enqErr = e.s.Enqueue(e.ctx, e.user, p, "race", json.RawMessage(deepReview))
+			_, enqErr = e.s.Enqueue(e.ctx, e.user, p, "race", json.RawMessage(fullRun))
 			done <- struct{}{}
 		}()
 		close(start)
@@ -464,7 +464,7 @@ func TestProjectDeletionWaitsForRecovery(t *testing.T) {
 func TestProjectDeletionFileFailureAndRetry(t *testing.T) {
 	e := newHistoryEnv(t)
 	p := e.project.ID
-	e.enqueue("r", deepReview)
+	e.enqueue("r", fullRun)
 	e.idle(e.node)
 	o, working := e.startRun(e.node, e.node.workers[0])
 	own := domain.Digest([]byte("own stdout"))
@@ -537,7 +537,7 @@ func TestProjectDeletionReleasesArtifactQuota(t *testing.T) {
 		return n
 	}
 	before := usage()
-	e.enqueue("r", deepReview)
+	e.enqueue("r", fullRun)
 	e.idle(e.node)
 	o, working := e.startRun(e.node, e.node.workers[0])
 	e.artifact(e.node, o, "stdout", domain.Digest([]byte("quota stdout")))
@@ -599,7 +599,7 @@ func (e *nodeEnv) rowsNamingProject(p string) map[string]int {
 func TestProjectDeletionWritersAddNothing(t *testing.T) {
 	e := newHistoryEnv(t)
 	p := e.project.ID
-	run := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte {
+	run := e.runWithReport(p, "r1", fullRun, "3", func(run string) []byte {
 		return reportBody(t, run, "3", "succeeded", []string{"a.go"}, reportFinding("f1", "a.go", 5))
 	})
 	sc := e.schedule("0 9 * * *", "UTC", "skip", "")
@@ -626,7 +626,7 @@ func TestProjectDeletionWritersAddNothing(t *testing.T) {
 		if _, err := e.s.ClaimWebhookDelivery(e.ctx); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("%s: a delivery of the project was claimed: %v", phase, err)
 		}
-		if _, err := e.s.Enqueue(e.ctx, e.user, p, "late-"+phase, json.RawMessage(deepReview)); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := e.s.Enqueue(e.ctx, e.user, p, "late-"+phase, json.RawMessage(fullRun)); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("%s: enqueue %v", phase, err)
 		}
 		if _, _, err := e.s.RetryRun(e.ctx, e.user, run); !errors.Is(err, domain.ErrNotFound) {

@@ -476,7 +476,7 @@ func TestProjectsSourcesAndACL(t *testing.T) {
 	e.do("GET", "/api/v1/projects/"+pid, nil, b.o()).want(t, 404, "NOT_FOUND")
 	e.do("GET", "/api/v1/projects/"+domain.NewID(), nil, a.o()).want(t, 404, "NOT_FOUND")
 	e.do("GET", "/api/v1/projects/not-a-uuid", nil, a.o()).want(t, 404, "NOT_FOUND")
-	runBody := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	runBody := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	ob := b.o()
 	ob.idem = "k-b"
 	e.do("POST", "/api/v1/projects/"+pid+"/runs", runBody, ob).want(t, 404, "NOT_FOUND")
@@ -504,19 +504,60 @@ func registerProject(e *env, u user) string {
 	return p.body["id"].(string)
 }
 
+// TC-1791: a run and a schedule are asked for without naming an analysis, or by
+// its one name; a name an earlier version took is answered with what changed.
+func TestRequestsForAReplacedAnalysis(t *testing.T) {
+	e := newEnv(t)
+	a := e.newUser()
+	runs := "/api/v1/projects/" + registerProject(e, a) + "/runs"
+	schedules := strings.TrimSuffix(runs, "runs") + "schedules"
+	request := func(profile any) map[string]any {
+		body := map[string]any{"source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+		if profile != nil {
+			body["profile"] = profile
+		}
+		return body
+	}
+	send := func(path string, body any, idem string) resp {
+		return e.do("POST", path, body, opts{cookie: a.cookie, csrf: a.csrf, idem: idem})
+	}
+	for _, old := range domain.ReplacedProfiles {
+		for path, body := range map[string]any{runs: request(old), schedules: map[string]any{"cron": "@daily", "timezone": "UTC", "run": request(old)}} {
+			r := send(path, body, domain.NewID()).want(t, 400, "PROFILE_REPLACED")
+			if msg := r.body["error"].(map[string]any)["message"].(string); !strings.Contains(msg, old) || !strings.Contains(msg, `"stages"`) {
+				t.Fatalf("%s: %s", path, msg)
+			}
+		}
+	}
+	send(runs, request(""), domain.NewID()).want(t, 422, "VALIDATION_FAILED")
+
+	// Left out and named, it is the same request: the same key answers with the same run.
+	first := send(runs, request(nil), "r1").want(t, 202, "")
+	if again := send(runs, request("stages"), "r1").want(t, 202, ""); again.body["id"] != first.body["id"] {
+		t.Fatalf("replay %s", again.raw)
+	}
+	history := e.do("GET", runs, nil, a.o()).want(t, 200, "").body["items"].([]any)
+	if len(history) != 1 || history[0].(map[string]any)["profile"] != "stages" {
+		t.Fatalf("runs %v", history)
+	}
+	if s := send(schedules, map[string]any{"cron": "@daily", "timezone": "UTC", "run": request(nil)}, "s1").want(t, 201, ""); s.body["run"].(map[string]any)["profile"] != "stages" {
+		t.Fatalf("schedule %s", s.raw)
+	}
+}
+
 func TestRunsIdempotencyStatusAndCancel(t *testing.T) {
 	e := newEnv(t)
 	a := e.newUser()
 	pid := registerProject(e, a)
 	path := "/api/v1/projects/" + pid + "/runs"
-	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	e.do("POST", path, body, a.o()).want(t, 400, "INVALID_REQUEST") // no key
 	o := a.o()
 	o.idem = "bad key"
 	e.do("POST", path, body, o).want(t, 400, "INVALID_REQUEST")
 	o.idem = "key-1"
-	e.do("POST", path, `{"profile":"deep-review"`, o).want(t, 400, "INVALID_REQUEST")
-	e.do("POST", path, map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "command": "rm"}, o).want(t, 400, "INVALID_REQUEST")
+	e.do("POST", path, `{"profile":"stages"`, o).want(t, 400, "INVALID_REQUEST")
+	e.do("POST", path, map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "command": "rm"}, o).want(t, 400, "INVALID_REQUEST")
 	e.do("POST", path, map[string]any{"profile": "fast", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, o).want(t, 422, "VALIDATION_FAILED")
 
 	r1 := e.do("POST", path, body, o).want(t, 202, "")
@@ -524,11 +565,11 @@ func TestRunsIdempotencyStatusAndCancel(t *testing.T) {
 	if r1.body["status"] != "queued" || r1.body["url"] != "/api/v1/runs/"+rid || r1.header.Get("Location") != "/api/v1/runs/"+rid {
 		t.Fatalf("ack %s", r1.raw)
 	}
-	r2 := e.do("POST", path, `{ "scope": {"kind":"full"}, "source_policy":"latest_at_acquire", "profile":"deep-review" }`, o).want(t, 202, "")
+	r2 := e.do("POST", path, `{ "scope": {"kind":"full"}, "source_policy":"latest_at_acquire", "profile":"stages" }`, o).want(t, 202, "")
 	if r2.body["id"] != rid {
 		t.Fatalf("replay created a new run: %s", r2.raw)
 	}
-	e.do("POST", path, map[string]any{"profile": "focused", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, o).want(t, 409, "IDEMPOTENCY_CONFLICT")
+	e.do("POST", path, map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "paths", "paths": []string{"cmd"}}}, o).want(t, 409, "IDEMPOTENCY_CONFLICT")
 	var runs int
 	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM runs").Scan(&runs); err != nil || runs != 1 {
 		t.Fatalf("runs = %d %v", runs, err)
@@ -576,7 +617,7 @@ func TestDatabaseFailureNeverAccepts(t *testing.T) {
 	e.pool.Close()
 	o := a.o()
 	o.idem = "k"
-	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	r := e.do("POST", "/api/v1/projects/"+pid+"/runs", body, o).want(t, 503, "UNAVAILABLE")
 	if r.body["error"].(map[string]any)["retryable"] != true {
 		t.Fatal("503 not retryable")
@@ -600,7 +641,7 @@ func TestRestartKeepsRunsAndSessions(t *testing.T) {
 	pid := registerProject(e, a)
 	o := a.o()
 	o.idem = "durable"
-	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	rid := e.do("POST", "/api/v1/projects/"+pid+"/runs", body, o).want(t, 202, "").body["id"].(string)
 	e.start(t.TempDir()) // new pool, store, server and port
 	v := e.do("GET", "/api/v1/runs/"+rid, nil, a.o()).want(t, 200, "")

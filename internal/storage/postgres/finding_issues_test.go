@@ -20,7 +20,7 @@ func TestFindingIssueClaimKeepsWhatWasSent(t *testing.T) {
 	e := newHistoryEnv(t)
 	p := e.project.ID
 	f := reportFinding("f1", "a.go", 5)
-	run := e.runWithReport(p, "r1", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
+	run := e.runWithReport(p, "r1", fullRun, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}, f) })
 	verify := func(body []byte, _ string) error {
 		var r report.Report
 		if json.Unmarshal(body, &r) != nil {
@@ -74,7 +74,7 @@ func TestFindingIssueClaimKeepsWhatWasSent(t *testing.T) {
 	// A second finding: the retry finds nothing, rebinds, and the row says
 	// what it will send.
 	g := reportFinding("f2", "b.go", 9)
-	run2 := e.runWithReport(p, "r2", deepReview, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"b.go"}, g) })
+	run2 := e.runWithReport(p, "r2", fullRun, "3", func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"b.go"}, g) })
 	verify2 := func(body []byte, _ string) error {
 		var r report.Report
 		if json.Unmarshal(body, &r) != nil || len(r.Findings) != 1 || r.Findings[0].Fingerprint != g.Fingerprint {

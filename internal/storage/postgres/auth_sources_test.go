@@ -231,7 +231,7 @@ func TestSourceRegistryAndRegisterProject(t *testing.T) {
 	if err != nil || src != local {
 		t.Fatalf("summary source = %s, %v", page2.Items[0].Source, err)
 	}
-	r, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"deep-review","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
+	r, err := s.Enqueue(ctx, user, p.ID, "k1", json.RawMessage(`{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

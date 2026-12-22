@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -118,8 +117,7 @@ func queuePullRequest(ctx context.Context, up *running, platform github.Platform
 		}
 		return "", pullRequestError(err, t)
 	}
-	body := map[string]any{"profile": domain.PullRequestProfile, "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": ref}
-	raw, err := json.Marshal(body)
+	raw, err := domain.FullRun(&ref).Canonical()
 	if err != nil {
 		return "", err
 	}

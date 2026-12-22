@@ -164,7 +164,7 @@ func isView(m sseMessage) bool { return m.event == "run.view" }
 
 func (e *env) createRun(u user, project string) string {
 	e.t.Helper()
-	r := e.do("POST", "/api/v1/projects/"+project+"/runs", map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}).want(e.t, 202, "")
+	r := e.do("POST", "/api/v1/projects/"+project+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}).want(e.t, 202, "")
 	return r.body["id"].(string)
 }
 
@@ -611,7 +611,7 @@ func TestScheduleAPI(t *testing.T) {
 	f := e.nodeFixture()
 	m := f.user
 	path := "/api/v1/projects/" + f.projectID + "/schedules"
-	body := map[string]any{"cron": "0 9 * * 1-5", "timezone": "Asia/Seoul", "run": map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}}
+	body := map[string]any{"cron": "0 9 * * 1-5", "timezone": "Asia/Seoul", "run": map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}}
 	e.do("POST", path, body, m.o()).want(t, 400, "INVALID_REQUEST") // no Idempotency-Key
 	created := e.do("POST", path, body, opts{cookie: m.cookie, csrf: m.csrf, idem: "s1"}).want(t, 201, "")
 	id := created.body["id"].(string)
@@ -679,7 +679,7 @@ func TestServeLoopMaterializesSchedule(t *testing.T) {
 	f := e.nodeFixture()
 	m := f.user
 	path := "/api/v1/projects/" + f.projectID + "/schedules"
-	created := e.do("POST", path, map[string]any{"cron": "*/5 * * * *", "timezone": "UTC", "run": map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}},
+	created := e.do("POST", path, map[string]any{"cron": "*/5 * * * *", "timezone": "UTC", "run": map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}},
 		opts{cookie: m.cookie, csrf: m.csrf, idem: "serve"}).want(t, 201, "")
 	id := created.body["id"].(string)
 	var due time.Time
@@ -735,7 +735,7 @@ func TestTC493ScheduleSkipChoiceOverHTTP(t *testing.T) {
 	f := e.nodeFixture()
 	m := f.user
 	path := "/api/v1/projects/" + f.projectID + "/schedules"
-	run := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	run := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
 	plain := e.do("POST", path, map[string]any{"cron": "@daily", "timezone": "UTC", "run": run}, opts{cookie: m.cookie, csrf: m.csrf, idem: "plain"}).want(t, 201, "")
 	if v, ok := plain.body["skip_unchanged"]; !ok || v != nil || plain.body["skips_unchanged"] != true {
 		t.Fatalf("default choice %s", plain.raw)

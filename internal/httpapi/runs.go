@@ -44,8 +44,8 @@ func (s *Server) createRun(q *request) {
 	if !ok {
 		return
 	}
-	var req domain.RunRequest
-	if domain.DecodeStrict(body, &req) != nil {
+	req, body, err := domain.DecodeRunRequest(body)
+	if err != nil {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "body must be a run request object", false)
 		return
 	}
@@ -54,7 +54,6 @@ func (s *Server) createRun(q *request) {
 		return
 	}
 	var run postgres.Run
-	var err error
 	if req.PullRequest != nil {
 		pin, ok := s.pinPullRequest(q, q.params[0], *req.PullRequest)
 		if !ok {

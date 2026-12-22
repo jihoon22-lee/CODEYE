@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -394,13 +395,15 @@ func (s *Store) Retry(ctx context.Context, actor, id string, expected int64) (Ru
 // run again on its own snapshot: every attempt is released with confirmed
 // cleanup and, when located is true, a live node (not revoked, heartbeat
 // fresh) still holds the snapshot. A snapshot held only by a node that went
-// silent would keep the run waiting for that node, so it is not "held".
+// silent would keep the run waiting for that node, so it is not "held". A run
+// of a replaced analysis never does: its request cannot be dispatched.
 func pinnedRetryable(ctx context.Context, tx pgx.Tx, r Run, located bool) (bool, error) {
 	if r.SnapshotID == nil || (r.Status != domain.RunFailed && r.Status != domain.RunCancelled) {
 		return false, nil
 	}
 	var unsafe bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM attempts WHERE run_id=$1 AND (status!='released' OR cleanup_state!='confirmed'))", r.ID).Scan(&unsafe); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM attempts WHERE run_id=$1 AND (status!='released' OR cleanup_state!='confirmed'))
+		OR EXISTS(SELECT 1 FROM runs WHERE id=$1 AND `+replacedProfileSQL+`)`, r.ID, domain.ReplacedProfiles).Scan(&unsafe); err != nil {
 		return false, err
 	}
 	// The location rows are read FOR KEY SHARE: a node's snapshot release
@@ -434,6 +437,22 @@ func requeuePinned(ctx context.Context, tx pgx.Tx, r *Run) error {
 	return appendEvent(ctx, tx, r, "run.retried", map[string]any{"snapshot_id": r.SnapshotID}, true)
 }
 
+// stagedRequest is the stored request with the staged analysis in the place of
+// a replaced one, and whether it had one; everything else stays as it was.
+func stagedRequest(request json.RawMessage) (json.RawMessage, bool, error) {
+	var fields map[string]json.RawMessage
+	var profile string
+	if err := json.Unmarshal(request, &fields); err != nil {
+		return nil, false, err
+	}
+	if json.Unmarshal(fields["profile"], &profile) != nil || !slices.Contains(domain.ReplacedProfiles, profile) {
+		return request, false, nil
+	}
+	fields["profile"] = json.RawMessage(`"` + domain.ProfileStages + `"`)
+	out, err := json.Marshal(fields)
+	return out, true, err
+}
+
 // Ways RetryRun ran a run again.
 const (
 	// RetrySameRun: the failed or cancelled run itself was queued again on
@@ -450,7 +469,8 @@ const (
 // snapshot (Retry). Any other failed, cancelled, partial, completed or
 // skipped run gets a new run with the same request that acquires the source
 // anew. The new run is a manual one, so a skipped run's retry analyses even if
-// nothing changed (A97). Repeating the call for the same run version returns
+// nothing changed (A97). A run of a replaced analysis (domain.ReplacedProfiles)
+// always gets a new run: the staged analysis of the same scope. Repeating the call for the same run version returns
 // the same new run. A run that has not finished, or that needs recovery, is
 // ErrConflict. Both ways record run.requested.
 func (s *Store) RetryRun(ctx context.Context, actor, id string) (Run, string, error) {
@@ -499,13 +519,23 @@ func (s *Store) RetryRun(ctx context.Context, actor, id string) (Run, string, er
 			// A run from before requests were stored cannot be repeated.
 			return result{run: r}, domain.ErrConflict
 		}
-		canonical, err := domain.CanonicalJSON(request)
+		staged, replaced, err := stagedRequest(request)
 		if err != nil {
 			return result{run: r}, domain.ErrConflict
 		}
+		canonical, err := domain.CanonicalJSON(staged)
+		if err != nil {
+			return result{run: r}, domain.ErrConflict
+		}
+		key := "retry:" + r.ID + ":" + strconv.FormatInt(r.Version, 10)
+		if replaced {
+			// A retry of this version from before the replacement has its own
+			// key and its own request.
+			key += ":" + domain.ProfileStages
+		}
 		// A pull-request run runs again on the same pinned head; a new head
 		// is a new request of the pull request.
-		next, err := enqueueTx(ctx, tx, actor, r.ProjectID, "retry:"+r.ID+":"+strconv.FormatInt(r.Version, 10), canonical, nil, pin)
+		next, err := enqueueTx(ctx, tx, actor, r.ProjectID, key, canonical, nil, pin)
 		return result{next, RetryNewRun}, err
 	})
 	return out.run, out.how, err

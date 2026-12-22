@@ -1,7 +1,7 @@
 // Package pack is the analyzer-pack contract (docs/ANALYZERS.md). A language pack
 // (C/C++, Python, JS/TS, Go, Rust, structure and
 // secrets) contributes Analyzers; the Composite turns an ordered list of them
-// into the one analysis.Handler of the deep-review capability. Planning reads
+// into the one analysis.Handler the staged analysis runs. Planning reads
 // only the snapshot manifest and scope, so an analyzer whose tool the operator
 // did not configure still plans its tasks and reports them as unsupported.
 package pack
@@ -23,7 +23,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
-// Composite identity: the deep-review handler of a node.
+// Composite identity. A worker registers no composite: the staged analysis
+// (internal/worker/stages) runs one and offers its own capability.
 const (
 	CompositeName    = "analyzers"
 	CompositeVersion = "1"
@@ -300,7 +301,7 @@ func NewComposite(members ...Analyzer) (*Composite, error) {
 	return &Composite{members: append([]Analyzer(nil), members...)}, nil
 }
 
-// Info is the deep-review handler identity. Each task's envelope records
+// Info is the composite identity. Each task's envelope records
 // the analyzer, adapter and parser that produced it.
 func (c *Composite) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: CompositeName, Version: CompositeVersion, Capability: Capability}
