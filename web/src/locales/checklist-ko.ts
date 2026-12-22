@@ -33,7 +33,6 @@ export const checklistKo = {
   removedBecause: (reason: string) => `뺀 이유: ${reason}`,
   removedByAnalysis: '분석이 뺌',
   reason: '뺀 이유 (선택)',
-  reasonOf: (name: string) => `${name}을(를) 뺀 이유 (선택)`,
 
   add: '항목 추가',
   addNow: '추가',

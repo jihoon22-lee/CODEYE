@@ -177,7 +177,7 @@ function Item({ item: x, checked, manage, editing, bad, onEdit, onChange, onRemo
         {x.saved?.location ? <p className="small"><code>{x.saved.location}</code></p> : !x.out && !x.saved?.missing && <p className="small">{t.noPlace}</p>}
         {x.saved?.missing && !x.out && <p className="small checklist-missing">{t.missing(x.saved.missing)}</p>}
         {checked && !x.out && <p className="small">{[
-          `${t.results.test} ${of(words.testResult, checked.test)}`,
+          checked.test === 'no_test' ? words.testResult.no_test : `${t.results.test} ${of(words.testResult, checked.test)}`,
           `${t.results.errors} ${of(words.review, checked.errors)}`,
           `${t.results.security} ${of(words.review, checked.security)}`,
           `${t.results.app} ${of(words.appResult, checked.app)}`,
@@ -187,7 +187,7 @@ function Item({ item: x, checked, manage, editing, bad, onEdit, onChange, onRemo
           {was.reason !== '' && <p className="small">{t.removedBecause(was.reason)}</p>}
           {was.removed_by === 'analysis' && <p className="small">{t.removedByAnalysis}</p>}
         </>}
-        {x.out && !was && <Field label={t.reasonOf(name)} value={x.reason} invalid={bad('reason')} focus onChange={text => onChange({ reason: text })} />}
+        {x.out && !was && <Field label={t.reason} value={x.reason} invalid={bad('reason')} focus onChange={text => onChange({ reason: text })} />}
       </div>
       {manage && <div className="actions">
         {x.out ? <button type="button" className="small-button" aria-label={t.restore(name)} onClick={() => onChange({ out: false, reason: was?.reason ?? '' })}>{t.restoreShort}</button> : <>
@@ -226,9 +226,10 @@ const recipeField = (field: string) => (field === 'settings' ? t.settings : fiel
 // One line that grows with its text: a command or a sentence may hold a line break, which an input
 // would drop.
 function Field({ label, value, invalid, focus = false, code = false, onChange }: { label: string; value: string; invalid: true | undefined; focus?: boolean; code?: boolean; onChange: (text: string) => void }) {
-  return <label className="field">{label}
-    <textarea rows={Math.max(1, value.split('\n').length)} value={value} aria-invalid={invalid} autoFocus={focus} spellCheck={!code} className={code ? 'code' : undefined} onChange={e => onChange(e.target.value)} />
-  </label>;
+  const id = useId();
+  return <div className="field"><label htmlFor={id}>{label}</label>
+    <textarea id={id} rows={Math.max(1, value.split('\n').length)} value={value} aria-invalid={invalid} autoFocus={focus} spellCheck={!code} className={code ? 'code' : undefined} onChange={e => onChange(e.target.value)} />
+  </div>;
 }
 
 function AddItem({ onAdd }: { onAdd: (item: { kind: string; name: string; how: string }) => void }) {

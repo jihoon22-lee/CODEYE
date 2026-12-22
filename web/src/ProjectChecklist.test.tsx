@@ -41,6 +41,8 @@ describe('the project checklist', () => {
     expect(within(signIn).getByText(c.edited)).toBeTruthy();
     expect(within(signIn).getByText(k.level.broken!)).toBeTruthy();
     expect(within(signIn).getByText(c.problems(2), { exact: false })).toBeTruthy();
+    expect(within(await item('주문 목록 화면')).getByText(`${k.testResult.no_test} · `, { exact: false })).toBeTruthy();
+    expect(within(await item('주문 목록 화면')).queryByText(`${c.results.test} ${k.testResult.no_test}`, { exact: false })).toBeNull();
     const added = await item('밤마다 내보내기');
     expect(within(added).getByText(c.added)).toBeTruthy();
     expect(inView(within(added).getByText(c.missing('이 이름의 명령이 코드에 없다')))).toBe(true);
@@ -78,7 +80,7 @@ describe('the project checklist', () => {
     type(c.how, '세 번 틀린 뒤에도 들어가지는지 본다', signIn);
 
     fireEvent.click(button(await item('밤마다 내보내기'), c.remove('밤마다 내보내기')));
-    type(c.reasonOf('밤마다 내보내기'), '다른 저장소로 옮겼다');
+    type(c.reason, '다른 저장소로 옮겼다', await item('밤마다 내보내기'));
     fireEvent.click(button(await item('팩스 알림'), c.restore('팩스 알림')));
 
     fireEvent.click(screen.getByRole('button', { name: c.add }));
