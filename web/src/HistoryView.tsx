@@ -4,6 +4,7 @@ import { ApiError, type Api } from './api';
 import type { Comparison, ComparisonEntry, FindingStatus } from './comparison';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { newKey } from './idempotency';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko } from './locales/ko';
 import { retryable } from './useRunPolling';
 
@@ -32,6 +33,9 @@ export function ErrorNote({ error }: { error: ErrorText }) {
   );
 }
 
+// A profile by the name it is chosen with; every other value is the server's own text.
+const differenceValue = (key: string, value: string | null) => value === null ? t.none
+  : key === 'profile' ? pick(analysisStagesKo.choice.names, value, raw => raw) : value;
 function differenceKey(key: string): string {
   if (Object.hasOwn(t.differenceKeys, key)) return t.differenceKeys[key]!;
   const [kind, name, field] = key.split(':');
@@ -94,7 +98,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
             <ul>
               {c.differences.map((d) => (
                 <li key={d.key}>
-                  {differenceKey(d.key)}: {t.change(d.baseline ?? t.none, d.current ?? t.none)}
+                  {differenceKey(d.key)}: {t.change(differenceValue(d.key, d.baseline), differenceValue(d.key, d.current))}
                 </li>
               ))}
             </ul>

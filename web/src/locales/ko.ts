@@ -729,7 +729,7 @@ export const ko = {
     reload: '비교 다시 불러오기',
     baseline: (runId: string, revision: number, at: string) => `기준: 실행 ${runId} · 리비전 ${revision} · 게시 ${at}`,
     selection: {
-      default: '자동 선택: 같은 소스 위치·프로필·범위로 먼저 게시된 보고서',
+      default: '자동 선택: 같은 소스 위치·분석 방식·범위로 먼저 게시된 보고서',
       explicit: '직접 지정한 기준',
     } as Record<string, string>,
     notComparable: {
@@ -739,11 +739,11 @@ export const ko = {
     notComparableUnknown: (raw: string) => `비교하지 않음 (${raw})`,
     comparedTools: '두 분석의 방식이 달라 도구 결과만 견줬습니다.',
     differences: '두 실행의 차이',
-    noDifferences: '소스 위치·프로필·범위·도구 버전·규칙 문맥과 결과·AI 검토가 같습니다.',
+    noDifferences: '소스 위치·분석 방식·범위·도구 버전·규칙 문맥과 결과·AI 검토가 같습니다.',
     differenceKeys: {
       source_variant: '소스 위치',
       source_revision: '소스 리비전',
-      profile: '프로필',
+      profile: '분석 방식',
       scope: '분석 범위',
       builder_version: '보고서 생성기 버전',
       repository_settings: '저장소 설정 파일',

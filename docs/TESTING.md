@@ -311,7 +311,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 
 | TC | 상황 | 기대 | 요구 |
 |---|---|---|---|
-| TC-1740 | `analysis`가 있는 예시, 문제가 없는 보고서, 도구 결과만 있는 보고서, 기록이 빠진 단계, 없는 발견을 가리키는 항목, 빠진 단계, 이전 양식의 보고서 | 앞의 넷은 읽는다. 어긋난 둘은 응답 형식 오류다. 이전 양식은 `analysis` 없이 읽고 지금까지의 화면으로 연다 | REQ-060; [A225](DECISIONS.md) |
+| TC-1740 | `analysis`가 있는 예시, 문제가 없는 보고서, 도구 결과만 있는 보고서, 도구로 돌린 테스트 결과가 있는 보고서, 기록이 빠진 단계, 없는 발견을 가리키는 항목, 빠진 단계, 이전 양식의 보고서 | 앞의 다섯은 읽는다. 어긋난 둘은 응답 형식 오류다. 이전 양식은 `analysis` 없이 읽고 지금까지의 화면으로 연다 | REQ-060; [A225](DECISIONS.md) |
 | TC-1741 | 예시 보고서의 요약 | 개요, 항목 여섯과 보고서가 준 수, 먼저 볼 문제, 열세 단계가 정한 순서로 있다. 못 한 단계에는 이유와 하려면 할 일이 있다. 개요가 없으면 종합 단계의 이유를 보인다 | REQ-055,060; [A225](DECISIONS.md) |
 | TC-1742 | 찾은 문제가 하나도 없는 보고서 | 항목마다 "찾은 것 없음"과 단계별로 본 것이 있다 | REQ-060; [A225](DECISIONS.md) |
 | TC-1743 | 모델 없이 도구로만 한 보고서 | 항목은 "보지 못함"과 그 항목을 보는 단계의 상태다. 0건이라고 하지 않는다. 도구가 찾은 것은 영역별 수로 따로 있다 | REQ-055,060; [A225](DECISIONS.md) |
@@ -320,7 +320,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1746 | 긴 출력, 저장하지 못한 출력, 서버가 주지 못한 출력, 보관 기간이 지난 출력(410), 저장한 화면, 1초가 안 걸린 명령 | 처음과 끝을 보이고 전부 볼 수 있다. 저장하지 못한 이유를 적는다. 읽지 못한 것은 다시 읽을 수 있고 지난 것은 지웠다고 말한다 | REQ-012,060; [A225](DECISIONS.md) |
 | TC-1747 | 문서의 약속과 다른 구현 | 약속과 구현을 나란히 보이고 이어진 문제로 간다 | REQ-060; [A225](DECISIONS.md) |
 | TC-1748 | 점검 항목 일곱의 구현 수준 | 항목마다 한 줄이고 "안 되는 것", "테스트 없는 것"으로 거른다. 펼치면 확인하는 법과 근거, 부하 테스트에서 본 결과가 있다 | REQ-060; [A225](DECISIONS.md) |
-| TC-1749 | 못 한 것의 세 종류, 단계 하나의 기록 | 이유와 하려면 할 일이 있다. 단계는 남긴 목록, 명령, 단계를 한 모델을 보인다 | REQ-055,056,060; [A225](DECISIONS.md) |
+| TC-1749 | 못 한 것의 세 종류, 단계 하나의 기록 | 이유와 하려면 할 일이 있다. 단계는 남긴 목록, 명령, 단계를 한 모델을 보인다. 테스트 단계는 도구로 돌린 테스트의 결과도 보인다 | REQ-055,056,060; [A225](DECISIONS.md) |
 | TC-1750 | 단계별 분석끼리, 이전 양식과, 첫 분석의 비교. 코드 위치가 없는 문제 | 단계 상태를 나란히 보이고 달라진 단계에 표시한다. 이전 양식과는 도구 결과만 견줬다고 말한다. 위치가 없는 문제도 읽는다 | REQ-017,060; [A225](DECISIONS.md) |
 | TC-1751 | 진행 중, 뒤 단계의 도구가 먼저 돈 실행, 일부 완료, 취소, 이전 분석의 실행. 오래 조용한 단계 | 열세 단계가 처음부터 순서대로 있고 지금 하는 단계는 하나다. 작업이 여럿인 단계만 수를 보인다. 일부 완료는 앞선 단계와 나머지 수를, 취소는 멈춘 단계를 말한다. 이전 분석의 실행은 그대로다 | REQ-016,055, NFR-005; [A226](DECISIONS.md) |
 | TC-1752 | 프로젝트 화면, 첫 화면, 예약에서 단계별 분석을 고름. 모델 사용이나 저장소 코드 실행이 꺼진 프로젝트, 설정을 바꿀 수 없는 사용자, pull request 주소 | 고른 요청만 `stages`를 보내고 기본 시작은 그대로다. 못 하게 될 단계와 켜는 자리, 또는 바꿀 수 있는 사람을 말한다. pull request에는 선택이 없다 | REQ-055,057; [A227](DECISIONS.md) |
@@ -340,7 +340,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `StagedReport.test.tsx`의 "opens to what the stage left", "says why an output was not saved", "says an output whose retention is over", "names the model that did a stage", "shows the screens a stage saved" | TC-1746 | 없음 |
 | `StagedReport.test.tsx`의 "shows a promise beside the code" | TC-1747 | 없음 |
 | `StagedReport.test.tsx`의 "gives every checklist item one row" | TC-1748 | 없음 |
-| `StagedReport.test.tsx`의 "lists what was not done", "opens to what the stage left", "names the model that did a stage" | TC-1749 | 없음 |
+| `StagedReport.test.tsx`의 "lists what was not done", "opens to what the stage left", "names the model that did a stage", "shows the tests the platform ran" | TC-1749 | 없음 |
 | `StagedReport.test.tsx`의 "the comparison with an earlier analysis" | TC-1750 | 없음 |
 | `StagedRun.test.tsx`의 "a running staged analysis" | TC-1751 | 없음 |
 | `StagedRun.test.tsx`의 "choosing the staged analysis" | TC-1752 | 없음 |

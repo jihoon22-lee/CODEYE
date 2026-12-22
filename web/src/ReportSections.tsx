@@ -150,7 +150,7 @@ function TestDeclaration({ path, line }: GoTestFailure) {
   return href ? <a href={href} target="_blank" rel="noopener noreferrer" aria-label={t.sourceActionAt(t.viewTestCode, location)}>{label}</a> : label;
 }
 
-function TestRunOverview({ results, id }: { results: NonNullable<AnalysisReport['testResults']>; id: string }) {
+export function TestRunOverview({ results, id }: { results: NonNullable<AnalysisReport['testResults']>; id: string }) {
   const reasons = new Set(results.tasks.map(task => task.reason));
   const reason = results.status === 'not_run' && reasons.size === 1 ? [...reasons][0] : null;
   const rows = results.tasks.flatMap(task => {

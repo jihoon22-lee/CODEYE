@@ -181,7 +181,7 @@
 .an-stages { display: grid; gap: .5rem; }
 .an-stages > li { min-width: 0; border: 1px solid var(--report-line); border-radius: .7rem; background: var(--report-surface); }
 .staged-report .an-stages > li > h6 { margin: 0; }
-.staged-report .an-stages > li > h6 > button { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; width: 100%; min-height: 2.7rem; padding: .4rem .8rem; border: 0; border-radius: .7rem; background: none; color: var(--report-ink); text-align: start; font-size: .95rem; font-weight: 700; }
+.staged-report .an-stages > li > h6 > button { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: .15rem .6rem; width: 100%; min-height: 2.7rem; padding: .4rem .8rem; border: 0; border-radius: .7rem; background: none; color: var(--report-ink); text-align: start; font-size: .95rem; font-weight: 700; }
 .staged-report .an-stages > li > h6 > button:hover { background: var(--report-blue-soft); }
 .an-stages > li > h6 .report-icon { color: var(--report-blue); --tblr-icon-size: .95rem; transform: rotate(-90deg); }
 .an-stages > li > h6 > button[aria-expanded='true'] .report-icon { transform: none; }

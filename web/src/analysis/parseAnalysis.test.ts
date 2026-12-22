@@ -3,7 +3,7 @@ import example from '../../../examples/report-stages.json';
 import earlier from '../../../examples/report.json';
 import { parseAnalysisReport } from '../analysisReport';
 import { STAGE_IDS, nothingLookedAt } from './model';
-import { reportOfTools, reportWithoutProblems, stagedReport } from './testReports';
+import { reportOfTools, reportWithoutProblems, stagedReport, withToolTests } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const parse = (d: any) => parseAnalysisReport(d, d.run_id);
@@ -18,6 +18,12 @@ describe('report.analysis of a staged run', () => {
     expect(a.checklist).toHaveLength(example.analysis.checklist.length);
     expect(a.commands).toHaveLength(example.analysis.commands.length);
     expect(a.promises.map(p => p.result)).toEqual(example.analysis.promises.map(p => p.result));
+  });
+
+  it('reads the results of the tests the platform ran, which no profile without test tasks has', () => {
+    const d = withToolTests(stagedReport(example));
+    expect(parse(d).testResults).toMatchObject({ status: 'failed', tasks: [{ key: 'test.python', result: 'failed', cases: { passed: 2, failed: 1 } }] });
+    expect(() => parse({ ...d, inputs: { ...d.inputs, profile: 'deep-review' } })).toThrow(TypeError);
   });
 
   it('reads a report without problems, one of the tools alone and one no stage left a record in', () => {

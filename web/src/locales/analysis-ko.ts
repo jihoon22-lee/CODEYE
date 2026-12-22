@@ -142,6 +142,7 @@ export const analysisKo = {
     screens: '저장한 화면',
     recipes: '확인한 실행 방법',
     checks: '항목마다의 결과',
+    toolTests: '도구로 돌린 테스트',
     promises: '약속마다의 결과',
     judged: '도구 결과의 판단',
     tool: '도구 결과',

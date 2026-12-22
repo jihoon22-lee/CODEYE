@@ -727,13 +727,16 @@ export function parseAnalysisReport(
     const task = object(v);
     return { key: str(task.key), status: str(task.status), reason: nullable(task.reason), required: task.required_for_verdict === true };
   });
+  // The profiles whose runs have the platform's test tasks (internal/report readsTests): a staged run
+  // has them from its first builder on.
+  const readsTests = input.profile === 'with-tests' || input.profile === 'stages' && Number(builderVersion) >= 43;
   const executions = new Map<string, Record<string, unknown>>();
   const caseResults = new Map<string, CaseResults>();
   const failedTests = new Map<string, GoTestFailure[]>();
   for (const execution of array(r.executions ?? [], object)) {
     if (execution.test_cases !== undefined) {
       const key = str(execution.task_key);
-      if (input.profile !== 'with-tests' || !builder18 || Number(builderVersion) < 19 || !key.startsWith('test.') ||
+      if (!readsTests || !builder18 || Number(builderVersion) < 19 || !key.startsWith('test.') ||
           execution.name !== 'test.run' || execution.cleanup !== 'confirmed' || execution.status !== 'exited' ||
           execution.stdout_truncated !== false || execution.stderr_truncated !== false ||
           typeof execution.exit_code !== 'number' || !Number.isSafeInteger(execution.exit_code) || execution.exit_code < 0 ||
@@ -749,7 +752,7 @@ export function parseAnalysisReport(
     const key = str(execution.task_key);
     const exit = execution.exit_code;
     const cwd = str(execution.cwd);
-    if (input.profile !== 'with-tests' || coverage.test_status !== 'failed' || !builder18 ||
+    if (!readsTests || coverage.test_status !== 'failed' || !builder18 ||
       execution.name !== 'test.run' || !/^test\.go(?:\.m[0-9]{2,})?$/.test(key) || execution.status !== 'exited' || execution.cleanup !== 'confirmed' ||
       typeof exit !== 'number' || !Number.isSafeInteger(exit) || exit < 1 || (cwd !== '.' && (cwd === '[REDACTED]' || !snapshotPath(cwd))) ||
       !tasks.some(task => task.key === key && task.status === 'failed' && ['test_command_failed', 'test_dependencies_unavailable'].includes(task.reason ?? '')) || failedTests.has(key)) invalid();
@@ -767,7 +770,7 @@ export function parseAnalysisReport(
       new Set(failures.map(failure => JSON.stringify([failure.name, failure.path, failure.line]))).size !== failures.length) invalid();
     failedTests.set(key, failures);
   }
-  const testResults = input.profile === 'with-tests' ? (() => {
+  const testResults = readsTests ? (() => {
     return {
       status: str(coverage.test_status),
       tasks: tasks.filter(task => task.key.startsWith('test.')).map((task): TestResult => {

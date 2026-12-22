@@ -30,6 +30,7 @@ export function reportWithoutProblems(example: Json, runID = 'run-clean'): Json 
     s.counts.problems = 0;
     s.counts.commands_failed = 0;
     if (s.records?.judgements) s.records.judgements = [];
+    for (const c of s.records?.concurrent_checks ?? []) { Object.assign(c, { result: 'correct', actual: c.expected }); delete c.problem_ids; }
   }
   const full = (looked: Json[]) => looked.map(l => ({ ...l, done: Math.max(l.total, 3), total: Math.max(l.total, 3) }));
   for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement']) {
@@ -64,6 +65,16 @@ function toolFindingsOnly(d: Json): Json {
   Object.assign(d.overview.sections.find((s: Json) => s.key === 'code_review').counts, { actionable: 0, findings: d.code_review.finding_ids.length, refuted: 0 });
   d.summary = { ...d.summary, actionable_findings: 0, pending_candidates: kept.size, refuted_findings: 0, total_findings: kept.size,
     priorities: d.summary.priorities.filter((id: string) => kept.has(id)) };
+  return d;
+}
+
+// The platform ran the project's own tests before the test stage: one of three failed.
+export function withToolTests(d: Json): Json {
+  d.tasks.push({ id: 'task-test-python', key: 'test.python', status: 'failed', reason: 'test_command_failed', required_for_verdict: true });
+  d.coverage.test_status = 'failed';
+  d.executions.push({ ...d.executions[0], id: 'test.python/test.run', task_key: 'test.python', name: 'test.run', status: 'exited', cleanup: 'confirmed', cwd: '.',
+    exit_code: 1, stdout_truncated: false, stderr_truncated: false,
+    test_cases: { runner: 'pytest', counts: { passed: 2, failed: 1, skipped: 0 }, cases: [{ name: 'tests/test_loans.py::test_limit', status: 'failed', path: 'tests/test_loans.py', line: 41 }] } });
   return d;
 }
 
@@ -118,7 +129,8 @@ export function stagedComparison(report: Json, baseline: Json | null): Json {
   return {
     run_id: report.run_id, project_id: 'p1', revision: report.revision, report_created_at: report.created_at,
     baseline: baseline && { run_id: baseline.run_id, report_created_at: baseline.created_at, revision: 1, selection: 'default' },
-    comparable: baseline !== null, not_comparable_reason: baseline ? null : 'no_baseline', compared: tools ? 'tool_results' : 'all_results', differences: [],
+    comparable: baseline !== null, not_comparable_reason: baseline ? null : 'no_baseline', compared: tools ? 'tool_results' : 'all_results',
+    differences: tools ? [{ key: 'profile', baseline: 'deep-review', current: 'stages' }] : [],
     stages: before.size ? report.analysis.stages.map((s: Json) => ({ id: s.id, title: s.title, baseline: before.get(s.id) ?? null, current: s.status })) : [],
     counts: { absent_unverified: 0, changed: 0, new: baseline && rows.length ? 1 : 0, persisting: baseline && rows.length ? rows.length - 1 : 0, resolved_observed: 0 },
     entries: baseline ? rows.map(({ f, state }: Json) => ({ fingerprint: f.fingerprint, state, reason: null, ambiguous: false, producer: f.problem ? 'model' : 'tool',

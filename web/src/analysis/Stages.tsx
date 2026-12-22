@@ -4,7 +4,7 @@ import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
 import type { ReportHistory } from '../ReportParts';
 import { ReportIcon } from '../ReportLayout';
-import { MeasuredResults, SecretResults, StaticToolResults, Table } from '../ReportSections';
+import { MeasuredResults, SecretResults, StaticToolResults, Table, TestRunOverview } from '../ReportSections';
 import { CommandList, CommandRefs, SavedScreen, duration } from './Commands';
 import { ResultState, StageState, State, useAnalysis } from './context';
 import { AppLine, ReviewLine, TestLine } from './Implementation';
@@ -153,11 +153,15 @@ function ChecklistTable(): ReactNode {
   return <Part title={s.checklist}><Table head={[m.item, t.fields.kind!, m.howToCheck, t.fields.location!]}
     rows={analysis.checklist.map(c => [c.name, label(m.kinds, c.kind), c.howToCheck, <Place key="p" at={c.location} />])} /></Part>;
 }
+// The project's own tests as the platform ran them, which the stage starts from, then the test of each item.
 function TestTable(): ReactNode {
-  const { analysis } = useAnalysis();
+  const { analysis, report } = useAnalysis();
   const rows = analysis.checklist.filter(c => c.test.result !== 'not_tried');
-  if (rows.length === 0) return null;
-  return <Part title={s.checks}><Table head={[m.item, m.test]} rows={rows.map(c => [c.name, <TestLine key="t" c={c} />])} /><ItemButton item="implementation" /></Part>;
+  const ran = report.testResults;
+  return <>
+    {ran && ran.tasks.length > 0 && <Part title={s.toolTests}><TestRunOverview results={ran} id="analysis-tool-tests" /></Part>}
+    {rows.length > 0 && <Part title={s.checks}><Table head={[m.item, m.test]} rows={rows.map(c => [c.name, <TestLine key="t" c={c} />])} /><ItemButton item="implementation" /></Part>}
+  </>;
 }
 function ReviewTable(): ReactNode {
   const { analysis } = useAnalysis();
