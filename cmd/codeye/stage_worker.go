@@ -35,7 +35,7 @@ func nodeSpaces(h *workerproto.Hello) func(context.Context, stages.SpaceRequest)
 			return nil, &space.Refusal{Code: a.Reason, Detail: a.Detail}
 		}
 		cfg := space.Config{Self: self, Workspace: r.Workspace, Dir: r.Dir, Original: r.Original, Secrets: r.Secrets, ProtectedRoots: r.Protected,
-			Tools: spaceTools(h), Hidden: append(hiddenPaths(h), r.Protected...), Registries: spaceRegistries(h), CABundle: h.CABundle, PostgresDir: packPostgres(),
+			Home: h.AccountHome, Browser: h.BrowserExecutable, Tools: spaceTools(h), Hidden: append(hiddenPaths(h), r.Protected...), Registries: spaceRegistries(h), CABundle: h.CABundle, PostgresDir: packPostgres(),
 			TempParent: r.Temp}
 		a, err := space.NewAttempt(cfg)
 		if err != nil {

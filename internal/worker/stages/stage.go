@@ -221,7 +221,8 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 // decide holds the stage's conversations, or says why there are none.
 func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
 	if e := a.excluded(st); e != nil {
-		return a.without(st, f, condition{Code: ReasonNotApplicable, Reason: e.Str("reason"), Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
+		why := e.Str("reason")
+		return a.without(st, f, condition{Code: ReasonNotApplicable, Reason: why, Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
 	}
 	if code := a.stopped(); code != "" {
 		return a.without(st, f, conditionOf(code), guide.StatusNotDone)
