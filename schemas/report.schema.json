@@ -221,11 +221,13 @@
         "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "보일 순서: 확인된 문제를 심각도 순으로 놓고 확인하지 못한 문제를 그 아래에 놓는다."},
         "wrong_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "다시 따져 틀린 것으로 정한 문제. 접어 둔다."},
         "hidden_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "사람의 판정으로 숨긴 문제. 없으면 필드가 없다."},
+        "outside_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "pull request를 분석한 실행만: 위치가 모두 이 PR의 변경 밖인 문제. finding_ids와 같은 순서로 놓고 count에 세지 않는다. 없으면 필드가 없다."},
         "looked_at": {"$ref": "#/$defs/analysisLookedAt"},
         "promises": {
           "type": "object", "additionalProperties": false, "required": ["met", "partial", "different", "missing", "not_tried"],
           "description": "문서와 구현 차이에만 있다. 약속을 대조한 결과의 수. 지켜지지 않은 약속은 analysis.promises에서 찾고, 그 문제가 에러나 취약점이면 그 발견으로 이동한다.",
-          "properties": {"met": {"type": "integer", "minimum": 0}, "partial": {"type": "integer", "minimum": 0}, "different": {"type": "integer", "minimum": 0}, "missing": {"type": "integer", "minimum": 0}, "not_tried": {"type": "integer", "minimum": 0}}
+          "properties": {"met": {"type": "integer", "minimum": 0}, "partial": {"type": "integer", "minimum": 0}, "different": {"type": "integer", "minimum": 0}, "missing": {"type": "integer", "minimum": 0}, "not_tried": {"type": "integer", "minimum": 0},
+            "outside_change": {"type": "integer", "minimum": 1, "description": "pull request를 분석한 실행만: 이 PR과 관련이 없어 대조하지 않고 analysis.promises에도 싣지 않은 약속의 수. 0이면 필드가 없다."}}
         }
       }
     },

@@ -93,6 +93,32 @@ func TestPullRequestRunPinAndJob(t *testing.T) {
 
 }
 
+// TC-1758: a pull-request run by stages is claimed by a node that offers the
+// staged analysis, as the pinned pull request.
+func TestStagedPullRequestRunIsClaimed(t *testing.T) {
+	s := testStore(t)
+	ctx, user, root, prov := registered(t, s)
+	p, err := s.RegisterProject(ctx, user, ProjectRegistration{Source: domain.Source{Kind: domain.SourceGit, ProviderID: prov.ID, RepositoryURL: "https://github.com/Acme/widget"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("2", 40)
+	body := strings.Replace(prBody, domain.ProfileDeepReview, domain.ProfileStages, 1)
+	r, err := s.EnqueuePullRequest(ctx, user, p.ID, "staged-pr", json.RawMessage(body), testPullRequestPin(head, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &nodeEnv{t: t, s: s, ctx: ctx, user: user, root: root, project: p}
+	n := e.enroll("git")
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability(domain.ProfileDeepReview), nodeproto.GitSourceCapability("github.com")}))
+	e.noClaim(n, n.workers[0], "k0")
+	e.beat(n, hb(n.workers, "idle", []string{nodeproto.AnalysisCapability(domain.ProfileStages), nodeproto.GitSourceCapability("github.com")}))
+	c := e.claimOK(n, n.workers[0], "k")
+	if j := c.Job.PullRequest; c.Lease.RunID != r.ID || c.Job.Profile != domain.ProfileStages || j == nil || j.Number != 7 || j.HeadSHA != head || j.BaseSHA != strings.Repeat("1", 40) {
+		t.Fatalf("claimed job %+v pull request %+v", c.Job, c.Job.PullRequest)
+	}
+}
+
 // TC-246 with TC-227: a recovery_required pull-request run keeps its pull request through the
 // operator confirmation: on the held snapshot it is the same run, and when
 // the holder went silent the new run carries the same pinned head, request

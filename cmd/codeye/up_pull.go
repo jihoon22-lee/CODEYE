@@ -118,7 +118,7 @@ func queuePullRequest(ctx context.Context, up *running, platform github.Platform
 		}
 		return "", pullRequestError(err, t)
 	}
-	body := map[string]any{"profile": "deep-review", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": ref}
+	body := map[string]any{"profile": domain.PullRequestProfile, "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}, "pull_request": ref}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return "", err

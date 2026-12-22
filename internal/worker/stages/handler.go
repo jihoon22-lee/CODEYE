@@ -18,7 +18,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
-	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -130,11 +129,11 @@ func New(cfg Config) (*Handler, error) {
 	return &Handler{cfg: cfg}, nil
 }
 
-// ExcludedModules implements analysis.ModuleExcluder: the stages plan the
-// tools of the base handler.
-func (h *Handler) ExcludedModules(ctx context.Context, job analysis.Job) ([]reposettings.ExcludedModule, error) {
-	return analysis.ExcludedModulesOf(ctx, h.cfg.Base, job)
-}
+// Unwrap is the analysis whose tools the stages read: through it the node
+// finds the secrets analyzer for a pull request's merge base
+// (analysis.TreeScannerOf) and the modules the repository settings leave out
+// (analysis.ExcludedModulesOf).
+func (h *Handler) Unwrap() analysis.Handler { return h.cfg.Base }
 
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: domain.ProfileStages, Version: "1", Capability: Capability}

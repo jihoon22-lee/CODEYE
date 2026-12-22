@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
@@ -71,6 +72,25 @@ func (f *places) Lines(p string) (int, bool) {
 	}
 	f.counts[p] = n
 	return n, n >= 0
+}
+
+// text are the lines of a file of the snapshot, nil when it cannot be read as
+// text.
+func (f *places) text(p string) []string {
+	e, ok := f.entries[p]
+	if !ok || e.Size == nil || *e.Size > maxSymbolFile {
+		return nil
+	}
+	root, err := os.OpenRoot(f.dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	b, err := sourceview.ReadVerified(root, e, maxSymbolFile)
+	if err != nil || !sourceview.IsText(b) {
+		return nil
+	}
+	return strings.Split(string(b), "\n")
 }
 
 func lineCount(b []byte) int {

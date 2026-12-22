@@ -100,7 +100,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 ## 분석 단계 실행
 
-코드: [`internal/worker/stages`](../internal/worker/stages), [`internal/guide`](../internal/guide), [`cmd/codeye/stage_worker.go`](../cmd/codeye/stage_worker.go). `stages` 프로필(능력 `analysis:stages`)은 분석 지침의 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. PR 실행에서는 고를 수 없다.
+코드: [`internal/worker/stages`](../internal/worker/stages), [`internal/guide`](../internal/guide), [`cmd/codeye/stage_worker.go`](../cmd/codeye/stage_worker.go). `stages` 프로필(능력 `analysis:stages`)은 분석 지침의 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. pull request도 같은 열세 단계를 거치되 [바뀐 것과 관련된 것](#pull-request의-범위)만 본다.
 
 지침의 글은 [`prompts/guide/`](../prompts/guide)에, 단계의 순서와 받는 것, 남기는 목록은 `stages.json`에, 기록의 양식은 [`analysis-result.schema.json`](../schemas/analysis-result.schema.json)에 있다. 실행 코드는 이 파일들을 읽어 움직인다. 단계의 글이나 양식을 고쳐도 코드는 그대로다. 지침이 이 코드가 따를 수 없는 모양이면 워커가 시작할 때 거절한다.
 
@@ -171,6 +171,31 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | 저장하는 명령 출력 | 하나에 4 MiB(앞 1 MiB와 뒤), 분석 전체 64 MiB |
 | 저장하는 화면 | 하나에 2 MiB, 분석 전체 60개 |
 
+### pull request의 범위
+
+코드: [`internal/worker/stages/change.go`](../internal/worker/stages/change.go), 문구는 [`change_text.go`](../internal/worker/stages/change_text.go). PR 실행에서 단계마다 무엇을 보는지는 플랫폼이 변경에서 계산해 정하고, 모델은 정하지 않는다([A229](DECISIONS.md)).
+
+모든 단계가 바뀐 파일의 목록을 받는다. 파일마다 한 줄이고 지운 파일도 든다. 바뀐 줄의 범위와 줄이 지워진 자리가 붙는다. 변경은 노드가 merge base와 견줘 계산한 것이다([GitHub 연동](GITHUB.md)). 계산하지 못했으면 GitHub이 알려 준 파일 목록을 쓰고 그 파일 전체를 바뀐 것으로 본다.
+
+| 단계 | PR에서 보는 것 |
+|---|---|
+| 환경 파악, 빌드·실행 준비 | 프로젝트 전체. 뒤 단계가 쓴다 |
+| 문서 읽기 | 약속을 평소처럼 모두 뽑는다 |
+| 정적 분석 | 바뀐 파일의 도구 결과에만 `F` 번호를 붙여 판단을 맡긴다. 다른 파일의 결과는 번호 없이 100건까지 알린다 |
+| 구조 분석 | 바뀐 파일의 크기와 중복이 앞에 온다. 바뀐 파일이 든 모듈과 그것을 쓰는 모듈 |
+| 점검 목록 작성 | 저장된 목록에서 바뀐 파일이 위치인 항목과, 바뀐 파일을 import하는 파일이 위치인 항목만 쓴다. 이때 모델을 부르지 않는다. 그런 항목이 하나도 없으면 모델이 바뀐 것과 관련된 항목을 20개까지 만든다 |
+| 테스트, 코드 검토, 앱 실행·QA, 부하 테스트 | 그 점검 항목 |
+| 구현 확인 | 바뀐 줄에 적힌 약속, 바뀐 소스 파일이 스스로 적은 약속, 바뀐 파일이나 그 폴더를 가리키는 약속 |
+| 문제 재확인, 종합 | 평소와 같다. 종합은 변경 밖의 문제가 무엇인지 함께 받는다 |
+
+- import는 파일의 import 줄에서 읽는다(Go, Python, JS/TS, Java, Kotlin, C/C++, Rust). Go는 `gograph`의 패키지 그래프도 쓴다. 같은 Go·Java 패키지의 파일은 서로 쓰는 것으로 본다. import 없이 이름으로만 이어진 코드(설정에 적힌 클래스, 라우팅 문자열)는 찾지 못한다.
+- 볼 것이 없는 단계는 대화를 열지 않고 `not_applicable`이다. 이유는 "이 변경과 관련된 점검 항목이 없다"나 "이 변경과 관련된 약속이 없다"이고 `condition`은 `stage_outside_change`다.
+- 바뀐 파일에 도구 결과가 하나도 없으면 정적 분석이 판단할 것이 없다. 플랫폼이 돌린 도구가 그 단계의 기록이고, 모델이 따로 남긴 것이 없어도 `done`이다. 돌아간 도구가 없으면 `not_done`이다.
+- 저장된 목록에서 고른 점검 목록 단계의 `condition`은 `stage_checklist_from_change`다. PR이 더한 소스 파일을 위치로 둔 항목이 없으면 제약 `checklist_without_added_files`를 남긴다. PR 분석은 목록을 저장하지 않는다.
+- 문제는 위치로 나눈다. 위치 하나라도 바뀐 줄에서 10줄 안이거나 바뀐 줄이 든 선언(함수, 클래스) 안이면 이 PR의 문제다. 위치가 모두 그 밖이면 받아서 보고서가 [이 PR의 변경 밖](REPORT.md#pull-request를-단계로-분석한-보고서)으로 나눠 보인다. 위치가 없는 문제(앱을 써서 본 것)는 점검 항목을 변경에서 골랐으므로 이 PR의 문제다.
+- 포크에서 온 PR의 코드는 실행하지 않는다([저장소 코드 실행](#신뢰와-실행-권한)). 명령이 꼭 필요한 네 단계는 이유와 할 일을 적고 `not_done`이고, 나머지는 명령 도구 없이 한다.
+- 단계의 시간 한도는 전체 분석과 같다. 항목이 줄어든 만큼 대화 수가 준다.
+
 ### 단계 기록
 
 단계마다 산출물 하나(`application/vnd.codeye.analysis-stage+json`)를 남긴다. 형식은 [`stagedoc`](../internal/worker/stages/stagedoc)이 정한다. 못 한 단계에도 있다.
@@ -188,6 +213,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | `findings` | 단계가 받은 `F` 번호마다 분석기 작업과 진단 ID |
 | `symbols` | 문제의 위치마다 그 줄을 둘러싼 선언의 이름. 플랫폼이 스냅샷에서 읽으며, 찾지 못한 위치는 없다. 보고서가 [발견의 식별](REPORT.md#발견-식별-fp2)에 쓴다 |
 | `saved` | 점검 목록 단계가 받고 시작한 저장된 판의 번호와 항목의 id. 저장된 판이 없으면 필드가 없다 |
+| `change` | PR 실행만: 단계가 받은 변경의 merge base와 해시, 바뀐 파일과 줄의 수, 계산하지 못한 이유, 이 단계의 문제 위치 가운데 변경에 든 것(`near`), 변경과 관련된 약속(`promises`, 문서 읽기만), 바뀌기 전 파일의 비밀정보 검사 결과 |
 
 출력(`text/plain`)과 화면(`image/png`)은 따로 저장하고, 같은 내용은 한 번만 저장한다. 상한을 넘거나 읽지 못해 저장하지 못한 것은 `not_saved`에 이유를 적는다.
 

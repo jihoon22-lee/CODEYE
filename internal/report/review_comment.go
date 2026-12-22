@@ -1,7 +1,9 @@
 package report
 
 import (
+	"cmp"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
@@ -67,6 +69,62 @@ func ActionItems(r Report) []Finding {
 			out = append(out, f)
 		}
 	}
+	return out
+}
+
+// LineCommentItems are the findings a run comments on the changed lines of its
+// pull request, in the order they are sent: the action items, or of an
+// analysis by stages the errors, vulnerabilities and document gaps of the
+// change that the recheck confirmed, most severe first.
+func LineCommentItems(r Report) []Finding {
+	if r.Analysis == nil {
+		return ActionItems(r)
+	}
+	return slices.DeleteFunc(openProblems(r), func(f Finding) bool {
+		return f.Problem.Verdict != VerdictReproduced && f.Problem.Verdict != VerdictByCode
+	})
+}
+
+// FirstProblems are the problems of an analysis by stages to see first: the
+// ones its summary chose, and without any the errors, vulnerabilities and
+// document gaps, confirmed ones first.
+func FirstProblems(r Report) []Finding {
+	if r.Analysis == nil {
+		return nil
+	}
+	byID := make(map[string]Finding, len(r.Findings))
+	for _, f := range r.Findings {
+		byID[f.ID] = f
+	}
+	var out []Finding
+	for _, p := range r.Analysis.Priorities {
+		// A later judgement may have moved one off its item's list.
+		if f := byID[p.FindingID]; f.Problem != nil && slices.Contains(r.Analysis.Results.Of(f.Problem.ResultItem).FindingIDs, f.ID) {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return openProblems(r)
+	}
+	return out
+}
+
+// openProblems are the errors, vulnerabilities and document gaps on their
+// items' lists, confirmed ones first and each part most severe first.
+func openProblems(r Report) []Finding {
+	byID := make(map[string]Finding, len(r.Findings))
+	for _, f := range r.Findings {
+		byID[f.ID] = f
+	}
+	var out []Finding
+	for _, item := range []string{ItemError, ItemVulnerability, ItemDocGap} {
+		for _, id := range r.Analysis.Results.Of(item).FindingIDs {
+			out = append(out, byID[id])
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(count(unconfirmedProblem(a)), count(unconfirmedProblem(b))), cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]))
+	})
 	return out
 }
 
@@ -140,13 +198,20 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 	if secret {
 		title = l.Label("review_comment.secret_title")
 	}
-	var out []string
-	out = append(out, "**"+title+"**", "")
-	out = append(out, strings.Join([]string{
+	about := []string{
 		l.Label("fix.severity") + ": " + labelOr("severity."+f.Severity, f.Severity),
 		l.Label("fix.validation") + ": " + labelOr("validation."+f.Validation, f.Validation) + " (" + labelOr("fix.meaning."+f.Validation, f.Validation) + ")",
 		l.Label("fix.origin") + ": " + l.Label("fix.origin."+origin),
-	}, " · "))
+	}
+	footer := l.Label("review_comment.footer")
+	if r.Analysis != nil && f.Problem != nil {
+		// A problem the stages found says what its recheck decided and which
+		// stage found it.
+		about = append(about[:1], l.Label("analysis.col.verdict")+": "+findingState(l, *f), l.Label("analysis.problem.stage")+": "+text(stageTitle(r, f.Problem.Stage)))
+		footer = l.Label("review_comment.stages_footer")
+	}
+	var out []string
+	out = append(out, "**"+title+"**", "", strings.Join(about, " · "))
 	var lines []string
 	if secret {
 		lines = append(lines, "- "+l.Label("review_comment.secret"))
@@ -180,7 +245,7 @@ func BuildReviewComment(in ReviewCommentInput, l Locale) (string, error) {
 		// The link is the service's own address, never stored text.
 		out = append(out, "", "["+l.Label("review_comment.link")+"]("+in.Link+")")
 	}
-	out = append(out, "", "<sub>"+l.Label("review_comment.footer")+"</sub>")
+	out = append(out, "", "<sub>"+footer+"</sub>")
 	if in.Marker != "" {
 		out = append(out, in.Marker)
 	}

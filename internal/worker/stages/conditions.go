@@ -32,6 +32,11 @@ const (
 	// ReasonListUnchanged: no file changed since an analysis went through
 	// the saved checklist, so the stage takes it as it is.
 	ReasonListUnchanged = "stage_checklist_unchanged"
+	// ReasonListForChange: the checklist of a pull request is the saved items
+	// the change concerns; the platform chose them.
+	ReasonListForChange = "stage_checklist_from_change"
+	// ReasonOutsideChange: a pull request changes nothing the stage looks at.
+	ReasonOutsideChange = "stage_outside_change"
 )
 
 // condition is why a stage was not done and what would allow it, in the
