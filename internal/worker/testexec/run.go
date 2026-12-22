@@ -12,6 +12,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nativepath"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -64,6 +65,12 @@ func New(base analysis.Handler, tools Config) *Handler {
 
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: "with-tests", Version: "1", Capability: Capability}
+}
+
+// ExcludedModules implements analysis.ModuleExcluder: the analyzers are the
+// base handler's to plan.
+func (h *Handler) ExcludedModules(ctx context.Context, job analysis.Job) ([]reposettings.ExcludedModule, error) {
+	return analysis.ExcludedModulesOf(ctx, h.base, job)
 }
 
 func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {

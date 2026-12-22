@@ -327,7 +327,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestStagedRunTellsItsRecords`(`progress`, `storage/postgres`), `TestStageRecordsOverHTTP`, `TestStageProgressIsToldToAControllerThatReadsIt`, `TestStageProgressReachesTheJob`, `TestRecordStatusesOfTheGuide`, `StagedRun.test.tsx`의 "says what the record of an ended stage says", "says which of its conversations a stage holds", `apiRunProgress.test.ts`의 "reads what the records of a staged run say" | TC-1774 | 없음 |
 | `TestListProjectRuns`, `TestProjectLifecycleOverHTTP`, `Routes.test.tsx`의 "leaves the kind of analysis out" | TC-1775 | 없음 |
 | `TestToolResultsNobodyRead`, `TestUnreadToolResultsStayNamed`, `StagedReport.test.tsx`의 "tells tool results a stage without a model left unread" | TC-1776 | 없음 |
-| `TestExcludedModulesAreNotPlanned`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestReportFromRecordsUnderRepositorySettings`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
+| `TestExcludedModulesAreNotPlanned`, `TestWorkerTellsTheExcludedModules`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestReportFromRecordsUnderRepositorySettings`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
 ### 단계별 분석 화면의 시험
