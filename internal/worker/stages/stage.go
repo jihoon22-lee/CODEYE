@@ -471,6 +471,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			limit(LimNotRestored)
 			commands, lacking, a.site.code = false, ReasonWorkspace, ReasonWorkspace
 		}
+		if r.untested {
+			limit(opencode.LimVersionUntested)
+		}
 		out.talks = append(out.talks, r.record)
 		out.stopped = append(out.stopped, r.stopped...)
 		if ctx.Err() != nil {

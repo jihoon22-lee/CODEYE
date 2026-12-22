@@ -46,6 +46,9 @@ func staged(b *strings.Builder, in Input) {
 	problems(report.ItemImprovement)
 	row("not_done", fmt.Sprintf(label("analysis.count"), a.Results.NotDone.Count))
 	b.WriteString("\n")
+	if n := a.ToolResultsUnread(); n > 0 {
+		fmt.Fprintf(b, msg("staged.tools_unread")+"\n\n", n)
+	}
 
 	if first := report.FirstProblems(*r); len(first) > 0 {
 		b.WriteString("#### " + label("analysis.first") + "\n\n")

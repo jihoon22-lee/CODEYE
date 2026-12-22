@@ -62,7 +62,9 @@ type stagesRun struct {
 	status    map[string]string
 	condition map[string]string
 	// why is who decided a stage's status where the stage did not.
-	why      map[string]string
+	why map[string]string
+	// limits are the limitations a stage's record carries.
+	limits   map[string][]string
 	rows     map[string][]fixtureRow
 	findings map[string]stagedoc.Finding
 	// symbols are the declarations around the problems' places.
@@ -377,6 +379,7 @@ func (s *stagesRun) input(t *testing.T) {
 		if why := s.why[st.id]; why != "" {
 			d.Why = why
 		}
+		d.Limitations = s.limits[st.id]
 		if st.id == "static_analysis" {
 			d.Findings = s.findings
 		}

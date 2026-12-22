@@ -84,6 +84,9 @@ type talked struct {
 	failed string
 	// uncertain: a cleanup was not confirmed.
 	uncertain bool
+	// untested: the OpenCode that answered is a release CODEYE was not
+	// exercised with.
+	untested bool
 	// spent is time that did not count: the wait for the provider.
 	spent time.Duration
 	// stopped are the processes that were ended at a limit of the
@@ -261,6 +264,7 @@ func (o *talked) note(r opencode.Reply) {
 	if r.Effort != "" {
 		o.record.Effort = r.Effort
 	}
+	o.untested = o.untested || opencode.VersionUntested(r.Version)
 	o.record.Steps += r.Steps
 	if r.Stopped.PID != 0 {
 		o.stopped = append(o.stopped, r.Stopped)

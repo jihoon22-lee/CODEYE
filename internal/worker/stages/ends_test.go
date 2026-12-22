@@ -165,6 +165,30 @@ func TestConversationThatDoesNotFinish(t *testing.T) {
 	}
 }
 
+// TC-1797: a stage held through an OpenCode release CODEYE was not exercised
+// with says so once, however many messages it took.
+func TestStageThroughAnUntestedOpenCode(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if c.stage == "documents" {
+			return opencode.Reply{Text: "끝났다", Version: opencode.TestedVersions[len(opencode.TestedVersions)-1]}
+		}
+		return opencode.Reply{Text: "끝났다", Version: "2.99.0"}
+	})
+	r.run(stageTask("environment"))
+	r.run(stageTask("documents"))
+	marks := func(stage string) (n int) {
+		for _, l := range r.result[stage].Limitations {
+			if l == opencode.LimVersionUntested {
+				n++
+			}
+		}
+		return n
+	}
+	if marks("environment") != 1 || marks("documents") != 0 || len(r.model.chats[0].texts) < 2 {
+		t.Errorf("%v, %v after %d messages", r.result["environment"].Limitations, r.result["documents"].Limitations, len(r.model.chats[0].texts))
+	}
+}
+
 // TC-1714, A197: a conversation that asked for something outside the
 // platform's tools is not followed up and none of its records stay; the
 // other shares of the stage go on.

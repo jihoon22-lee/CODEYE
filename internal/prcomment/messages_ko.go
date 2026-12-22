@@ -53,6 +53,7 @@ var messages = map[string]string{
 	"staged.whole_files":    "바뀐 줄을 계산하지 못해 바뀐 파일 %d개 전체를 변경으로 보았습니다.",
 	"staged.not_recorded":   "단계가 남긴 기록이 없습니다.",
 	"staged.outside":        "이 PR의 변경 밖에서 찾은 문제 %d건은 보고서에 따로 있습니다.",
+	"staged.tools_unread":   "정적 분석 도구가 찾은 것 %d건은 모델이 읽지 못해 위의 수에 없습니다. 보고서에서 봅니다.",
 	"staged.not_done":       "못 한 단계",
 	"staged.unblock":        "할 일: %s",
 	"staged.not_applicable": "이 변경에서 볼 것이 없던 단계: %s",

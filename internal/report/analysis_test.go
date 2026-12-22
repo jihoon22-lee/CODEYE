@@ -55,6 +55,25 @@ func TestStagesExample(t *testing.T) {
 	}
 }
 
+// TC-1797: a limitation a stage's record carries is one of the report's, told
+// once however many stages have it.
+func TestStageLimitationsReachTheReport(t *testing.T) {
+	s := newStagesRun(t)
+	s.limits = map[string][]string{"environment": {"opencode_version_untested"}, "documents": {"opencode_version_untested"}, "app": {"stage_held_without_commands"}}
+	r := s.build(t)
+	for _, code := range []string{"opencode_version_untested", "stage_held_without_commands"} {
+		n := 0
+		for _, l := range r.Limitations {
+			if l == code {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s is told %d times: %v", code, n, r.Limitations)
+		}
+	}
+}
+
 // TC-1657: every stage is in the report whatever became of it. A stage
 // without a record says so, and nothing it would have counted is a success.
 func TestStagesWithoutARecord(t *testing.T) {
