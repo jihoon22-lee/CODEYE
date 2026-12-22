@@ -93,6 +93,7 @@ export const runProgressKo = {
     notFinished: (noun: string) => `끝나지 못한 곳: ${noun}.`,
     lastStage: (noun: string) => `마지막 단계: ${noun}.`,
     reason: (text: string, hint: string | null) => (hint === null ? `사유: ${text}.` : `사유: ${text}. ${hint}.`),
+    reasonText: (text: string) => `사유: ${text}.`,
     skippedAt: (noun: string) => `제외된 곳: ${noun}.`,
     reasonUnknown: '사유: 이 화면이 모르는 코드입니다.',
     timedOutCount: (n: number) => `시간 초과 ${n}건.`,

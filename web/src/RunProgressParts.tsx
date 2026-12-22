@@ -3,7 +3,7 @@ import type { RunView } from './api';
 import { isTerminalRun } from './format';
 import { runProgressKo as r } from './locales/run-progress-ko';
 import { formatRoute } from './router';
-import { cancelFlow, failureHeadline, formatRecordTime, formatSpan, needsExplanation, quietNotice, serverNowMs, statusSentence, timingText, visibleStages } from './runProgress';
+import { cancelFlow, failureHeadline, formatRecordTime, formatSpan, needsExplanation, quietNotice, serverNowMs, statusSentence, timingText, visibleStages, type StageRecord } from './runProgress';
 
 // The browser's clock, re-read every few seconds while a run is still changing. A finished run
 // has no timer at all, and a hidden tab pauses it (the next read happens when it is shown again).
@@ -57,11 +57,13 @@ type SentenceProps = {
   canCancel: boolean;
   isAdmin: boolean;
   onShowStages: () => void;
+  // The stages of the published report, once this page has read it.
+  records: StageRecord[] | null;
 };
 
 // The sentence a person reads: what is happening, how long, and whether it has gone quiet. For a
 // run that did not finish cleanly the sentence is the headline, with links to the details.
-export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, isAdmin, onShowStages }: SentenceProps) {
+export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, isAdmin, onShowStages, records }: SentenceProps) {
   const final = isTerminalRun(run.status);
   // A run waiting for a person to confirm the node has no running clock either.
   const now = useNow(!final && fresh && run.status !== 'recovery_required');
@@ -70,7 +72,7 @@ export function RunStatusLine({ run, viewAt, fresh, confirmedAt, id, canCancel, 
   const heard = confirmedAt !== null && now - confirmedAt.getTime() <= CONTACT_FRESH_MS;
   const quiet = quietNotice(run, nowMs, fresh && heard);
   const explain = needsExplanation(run.status);
-  const headline = explain ? failureHeadline(run) : null;
+  const headline = explain ? failureHeadline(run, records) : null;
   const hasReport = run.reportRevision !== undefined;
   const [gaps, setGaps] = useState<GapsResult>('opened');
   const k = r.headline;

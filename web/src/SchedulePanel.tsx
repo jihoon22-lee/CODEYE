@@ -6,7 +6,7 @@ import { newKey } from './idempotency';
 import { formatRoute } from './router';
 import { ko as t } from './locales/ko';
 import { ErrorNote } from './RunPanel';
-import { StagedNote } from './StagedChoice';
+import { StagedNote } from './StagedNote';
 import { retryable } from './useRunPolling';
 
 // Project schedules: members see them, managers (can_manage) create and delete. In an archived

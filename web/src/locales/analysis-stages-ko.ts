@@ -58,8 +58,11 @@ export const analysisStagesKo = {
   // could do, and a stage none of whose tasks could run was not done. Every stage is known from the
   // start: one that is not planned yet simply waits.
   states: { plan_pending: '◷ 대기', succeeded: '✓ 끝남', skipped: '✕ 못 함' } as Record<string, string>,
-  // The first unfinished stage of an ended run and how many others there are.
-  withOthers: (name: string, others: number) => `${name} 외 ${others}개 단계`,
+  // The unfinished stages of an ended run: by name up to three, then the first and how many others.
+  several: (names: string[]) => names.length <= 3 ? names.join(', ') : `${names[0]} 외 ${names.length - 1}개 단계`,
+  // An unfinished run every stage of which is done: some tool work the report asks for is missing.
+  toolsOnly: '해당하는 단계는 모두 했습니다. 도구 검사 일부를 하지 못했습니다.',
+  reasonOf: (name: string, reason: string) => `${name}의 ${reason}`,
   undone: (stages: string) => `끝내지 못함: ${stages}`,
   // A tool of a later stage that ran ahead of it (the secret check runs before every stage).
   ahead: '◔ 먼저 시작함',

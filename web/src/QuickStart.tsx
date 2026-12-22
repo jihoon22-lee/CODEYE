@@ -6,7 +6,7 @@ import { ko as t } from './locales/ko';
 import { CHOICE_AVAILABILITY, choiceLocked, choicesFor, parseTarget, quickBody, unavailableReason } from './quickStart';
 import { ErrorNote } from './RunPanel';
 import { INLINE_DEFAULT_LIMIT, pullRequestRunBody } from './pullRequest';
-import { StagedNote } from './StagedChoice';
+import { StagedNote } from './StagedNote';
 
 // projectHref: the address of a project screen (its management tab with manage), for the links
 // to an archived project the input matched.

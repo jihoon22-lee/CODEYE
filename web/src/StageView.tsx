@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { Project, StageSummary, StageView } from './api';
 import { Time } from './CopyText';
-import { formatClock, formatInstant, isStagedProgress, isTerminalRun, runStatusText, shorten, shownStages, stageName, stageStateText, stagesAtWork, undoneStages } from './format';
+import { formatClock, formatInstant, isStagedProgress, isTerminalRun, runStatusText, shorten, shownStages, stageName, stageStateText, stagesAtWork, partlyByTools, undoneStages } from './format';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
@@ -121,12 +121,12 @@ export function ProjectActivity({ project }: { project: Project }) {
     const stages = shownStages(a.stages);
     const staged = isStagedProgress(stages);
     const running = stagesAtWork(stages);
-    const attention = stages.filter(x => x.state !== 'running' && (['failed', 'partial', 'cancelled'].includes(x.state) || !Object.hasOwn(s.states, x.state)));
+    const attention = stages.filter(x => x.state !== 'running' && !partlyByTools(x) && (['failed', 'partial', 'cancelled'].includes(x.state) || !Object.hasOwn(s.states, x.state)));
     if (running.length > 0) running.forEach(x => parts.push(s.activeNow(stageName(x.key, staged))));
     const undone = staged ? undoneStages(stages) : [];
     // A stage its record says was not done has ended: its state names no trouble.
     const byRecord = undone.length === 1 && undone[0]!.record_status !== null;
-    if (undone.length > 1) parts.push(analysisStagesKo.undone(analysisStagesKo.withOthers(stageName(undone[0]!.key, true), undone.length - 1)));
+    if (undone.length > 1) parts.push(analysisStagesKo.undone(analysisStagesKo.several(undone.map(x => stageName(x.key, true)))));
     else if (byRecord) parts.push(analysisStagesKo.undone(stageName(undone[0]!.key, true)));
     else if (attention.length > 0) attention.forEach(x => parts.push(s.attention(stageName(x.key, staged), stageStateText(x.state))));
     else if (running.length === 0 && !isTerminalRun(status)) {

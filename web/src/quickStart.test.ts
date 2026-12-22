@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Setup } from './api';
-import { hostSideHint, improvementHints, operatorHints, type Gap } from './improve';
+import { hostSideHint, improvementHints, operatorHints, stageGaps, type Gap } from './improve';
 import type { Dependency } from './parseReportSections';
 import { ko as t } from './locales/ko';
 import { choiceLocked, choicesFor, parseTarget, quickBody, unavailableReason } from './quickStart';
@@ -92,14 +92,13 @@ const project = (analysis: Project['analysis']): Project => ({
 const gap = (code: string, subject: string | null, detail: string | null, section = 'static_analysis'): Gap => ({ section, code, subject, detail });
 
 describe('better results', () => {
-  it('turns gaps into actions: the missing tool with its hint, the model key, the call ceiling and the build scripts', () => {
+  it('turns gaps into actions: the missing tool with its hint, the model and the build scripts', () => {
     const hints = improvementHints([
       gap('task_unsupported', 'cppcheck', 'tool_not_configured'),
       gap('task_unsupported', 'cppcheck.m02', 'tool_not_configured'),
       gap('task_unsupported', 'go-vet', 'tool_not_configured'),
       gap('role_not_succeeded', 'review.interpret', 'model_not_configured', 'code_review'),
       gap('role_not_succeeded', 'review.investigate', 'model_not_configured', 'code_review'),
-      gap('review_scope_budget_exhausted', null, null, 'code_review'),
       gap('task_unsupported', 'cargo-check.m01', 'repository_code_not_allowed'),
       gap('tests_not_run', null, null, 'report'),
     ], OPERATOR, project({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true }));
@@ -107,14 +106,13 @@ describe('better results', () => {
       { key: 'tool:cppcheck', text: t.improve.tool('cppcheck', 'apt install cppcheck') },
       { key: 'tool:go', text: t.improve.toolGeneric('go') },
       { key: 'model', text: t.improve.model },
-      { key: 'budget', text: t.improve.budget },
       // Dependency fetching is on, so the same switch fetches the crates first.
       { key: 'build_scripts', text: t.improve.buildScriptsCrates('cargo-check'), turnOn: 'run_build_scripts' },
     ]);
     // What the server operator does is said in words; no hint tells the reader to run a terminal
     // command (the restart command is offered apart, folded, to an administrator).
     for (const h of hints) expect(h.text).not.toMatch(/codeye up을 다시 실행/);
-    for (const h of hints.filter(h => hostSideHint(h.key) && h.key !== 'budget')) expect(h.text).toContain('서버 운영자');
+    for (const h of hints.filter(h => hostSideHint(h.key))) expect(h.text).toContain('서버 운영자');
     const noFetch = project({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: false });
     expect(improvementHints([gap('task_unsupported', 'clippy', 'repository_code_not_allowed')], OPERATOR, noFetch)).toEqual([
       { key: 'build_scripts', text: t.improve.buildScripts('clippy'), turnOn: 'run_build_scripts' },
@@ -126,14 +124,12 @@ describe('better results', () => {
       gap('task_unsupported', 'staticcheck', 'tool_not_configured'),
       gap('task_unsupported', 'gitleaks', 'tool_not_configured', 'secrets'),
       gap('role_not_succeeded', 'review.investigate', 'model_not_configured', 'code_review'),
-      gap('review_scope_budget_exhausted', null, null, 'code_review'),
       gap('task_unsupported', 'cargo-check', 'repository_code_not_allowed'),
     ];
     const hints = improvementHints(gaps, SETUP, project({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true }));
     expect(hints).toEqual([
       { key: 'ask_admin_tools', text: t.improve.askAdminTools('staticcheck, gitleaks') },
       { key: 'model', text: t.improve.askAdminModel },
-      { key: 'budget', text: t.improve.askAdmin(t.improve.budget) },
       // The project's own switch stays the user's (or the project manager's) to turn on.
       { key: 'build_scripts', text: t.improve.buildScriptsCrates('cargo-check'), turnOn: 'run_build_scripts' },
     ]);
@@ -149,6 +145,21 @@ describe('better results', () => {
     const withheld = [gap('role_skipped', 'review.interpret', 'model_source_not_approved', 'code_review')];
     expect(improvementHints(withheld, OPERATOR, project({ send_source_to_model: false, run_build_scripts: true, fetch_dependencies: true }))).toEqual([{ key: 'send_source', text: t.improve.sendSource, turnOn: 'send_source_to_model' }]);
     expect(improvementHints([gap('tests_not_run', null, null, 'report')], OPERATOR, project(undefined))).toEqual([]);
+  });
+
+  // TC-1793: the stages an analysis could not do name the same settings as the gaps of its tools.
+  it('offers the setting that opens the stages an analysis could not do', () => {
+    const stages = (conditions: Record<string, string>) => stageGaps({ stages: [{ title: '문서 읽기' }, ...Object.entries(conditions).map(([title, condition]) => ({ title, condition }))] } as never);
+    const off = project({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true });
+    expect(improvementHints(stages({ 테스트: 'repository_code_not_allowed', '앱 실행·QA': 'repository_code_not_allowed' }), OPERATOR, off)).toEqual([
+      { key: 'build_scripts', text: t.improve.buildScripts('테스트, 앱 실행·QA'), turnOn: 'run_build_scripts' },
+    ]);
+    expect(improvementHints(stages({ '환경 파악': 'model_not_configured', '코드 검토': 'model_not_configured' }), OPERATOR, off)).toEqual([{ key: 'model', text: t.improve.model }]);
+    expect(improvementHints(stages({ '환경 파악': 'model_source_not_approved' }), OPERATOR, project({ send_source_to_model: false, run_build_scripts: true, fetch_dependencies: true })))
+      .toEqual([{ key: 'send_source', text: t.improve.sendSource, turnOn: 'send_source_to_model' }]);
+    // A stage the run did, and a condition no setting opens, name nothing.
+    expect(improvementHints(stages({ 테스트: 'repository_code_from_fork' }), OPERATOR, off)).toEqual([]);
+    expect(stageGaps(undefined)).toEqual([]);
   });
 
   it('says that the administrator did not offer the build scripts or the model review, with nothing to turn on', () => {
@@ -232,13 +243,13 @@ describe('better results', () => {
     expect(improvementHints(js, { ...OPERATOR, tools: null }, project(choices)).map(h => h.key)).toEqual(['tool:npm', 'tool:pnpm', 'tool:yarn']);
     // The record names the manager the lockfile chose: only that one is said.
     const chose = (manager: string) => [{ task: 'deps.javascript', manager } as Dependency];
-    expect(improvementHints(js, managers, project(choices), null, chose('yarn'))).toEqual([
+    expect(improvementHints(js, managers, project(choices), chose('yarn'))).toEqual([
       { key: 'tool:yarn', text: t.improve.tool('yarn', 'npm install yarn@1') },
     ]);
-    expect(improvementHints(js, { ...OPERATOR, tools: null }, project(choices), null, chose('pnpm')).map(h => h.key)).toEqual(['tool:pnpm']);
+    expect(improvementHints(js, { ...OPERATOR, tools: null }, project(choices), chose('pnpm')).map(h => h.key)).toEqual(['tool:pnpm']);
     // Without node the managers cannot run: node is the missing piece.
     const noNode = { ...managers, tools: { detected_at: null, tools: managers.tools.tools.map(x => x.name === 'node' ? { ...x, status: 'not_found', path: null } : x) } };
-    expect(improvementHints(js, noNode, project(choices), null, chose('pnpm'))).toEqual([
+    expect(improvementHints(js, noNode, project(choices), chose('pnpm'))).toEqual([
       { key: 'tool:node', text: t.improve.packageManager('node') },
     ]);
   });

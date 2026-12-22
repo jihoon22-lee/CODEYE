@@ -105,11 +105,12 @@ function FlatReport({ report, history, links, comparison = false }: { report: An
   );
 }
 
-// The report of a finished run opens by itself; extra renders above it (the improvement hints).
+// The report of a finished run opens by itself; extra renders above it (the improvement hints)
+// and onReport is told of it.
 // baseline: the run the address names as the comparison base (null: the server's default).
 // finding: the finding the address names; findingHref: the address of a finding of this run.
-export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null, finding = null, findingHref, comparison = false }: {
-  api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; claimReportLanding?: (runId: string) => boolean; baseline?: string | null;
+export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null, finding = null, findingHref, comparison = false, onReport }: {
+  api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; onReport?: (report: AnalysisReport) => void; claimReportLanding?: (runId: string) => boolean; baseline?: string | null;
   finding?: string | null; findingHref?: (findingId: string) => string; comparison?: boolean;
 }) {
   const [requested, setRequested] = useState(1);
@@ -156,13 +157,15 @@ export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = 
     api
       .getReport(runID, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setReport(value);
+        if (controller.signal.aborted) return;
+        setReport(value);
+        onReport?.(value);
       })
       .catch((err) => {
         if (!controller.signal.aborted) setError(describeError(err));
       });
     return () => controller.abort();
-  }, [api, runID, requested]);
+  }, [api, runID, requested]); // eslint-disable-line react-hooks/exhaustive-deps
   const placement = finding && report ? findingPlacement(report, finding) : null;
   if (report) return <>
     {placement === 'missing' && <p role="alert" className="notice">{fa.notInRevision(report.revision, finding!)}</p>}

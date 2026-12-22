@@ -367,7 +367,7 @@ test('a link from an action card opens the collapsed blocks around its target in
 
 test('published report exposes the same counts, evidence and revision in the browser and exports', async ({page}) => {
   const login = process.env.CODEYE_TEST_REPORT_LOGIN;
-  test.skip(!login, '실제 게시 보고서는 회귀 파일럿에서 생성한다');
+  test.skip(!login, 'scripts/node_smoke.py가 게시한 보고서로 실행한다');
   const project = process.env.CODEYE_TEST_REPORT_PROJECT!;
   const id = process.env.CODEYE_TEST_REPORT_ID!;
   await page.goto(readFileSync(login!, 'utf8').trim());
@@ -397,8 +397,6 @@ test('published report exposes the same counts, evidence and revision in the bro
   const response = await page.request.get('/api/v1/runs/' + id + '/report?format=json&include_code=true');
   expect(response.ok()).toBe(true);
   const doc = await response.json();
-  const stats = report.locator('details.report-more > summary').filter({hasText: /^분석 상태와 통계$/});
-  await expect(report.locator('.report-summary')).toHaveCount(0);
   const hero = report.locator('.report-hero');
   await expect(hero.getByRole('heading', { name: project, exact: true })).toBeVisible();
   await expect(hero.getByText(doc.project.source, {exact: true})).toBeVisible();
@@ -406,131 +404,60 @@ test('published report exposes the same counts, evidence and revision in the bro
   await expect(hero.getByText(status!, {exact: true})).toBeVisible();
   const labeledTime = (label: string) => hero.getByText(label, {exact: true}).locator('..').locator('time');
   if (doc.project.started_at) await expect(labeledTime('시작 시각')).toHaveAttribute('datetime', doc.project.started_at);
-  if (doc.project.finished_at) {
-    await expect(labeledTime('종료 시각')).toHaveAttribute('datetime', doc.project.finished_at);
-    await expect(hero.getByText('분석 종료', {exact: true})).toHaveCount(0);
-  }
-  if (doc.inputs.commit_sha) await expect(hero.getByText(doc.inputs.commit_sha.slice(0, 12), {exact: true})).toHaveAttribute('title', doc.inputs.commit_sha);
-  const judgment = report.locator('.report-executive');
-  await expect(judgment).toHaveCount(1);
-  const context = report.locator('details.report-overview-context');
-  await expect(context).not.toHaveAttribute('open', '');
-  await expect(report.getByRole('tabpanel', {name: '종합', exact: true}).locator('details.report-overview-context pre:visible')).toHaveCount(0);
-  await context.locator(':scope > summary').press('Enter');
-  await expect(context).toHaveAttribute('open', '');
-  // A reading with nothing to act on keeps its judgment card one fold deeper, under "문서 동작 대조".
-  const assessment = context.locator('details.report-behavior-assessment');
-  if (await assessment.count()) {
-    await expect(judgment).toBeHidden();
-    await assessment.locator(':scope > summary').press('Enter');
-    await expect(assessment).toHaveAttribute('open', '');
-  }
-  await expect(judgment).toBeVisible();
-  await expect(judgment.locator('table, .model-reading-list')).toHaveCount(0);
-  await expect(judgment.getByText('적용 범위', {exact:true})).toHaveCount(0);
-  const comparisonRows = judgment.locator('.report-comparison-rows');
-  const checkComparisonEvidence = async () => {
-    if (!await comparisonRows.count()) return;
-    await expect(comparisonRows.locator('dt')).toHaveText(['설명서', '코드']);
-    for (const excerpt of await comparisonRows.locator('details.report-excerpt').all()) {
-      const control = excerpt.locator('summary');
-      await expect(excerpt.locator('pre')).toBeHidden();
-      await control.press('Enter');
-      await expect(excerpt.locator('pre')).toBeVisible();
-      await expect.poll(() => report.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-      await control.press('Space');
-      await expect(excerpt.locator('pre')).toBeHidden();
-    }
-  };
-  expect(await hero.locator('.report-verdict .icon').evaluate(icon => getComputedStyle(icon).maskImage)).not.toBe('none');
+  if (doc.project.finished_at) await expect(labeledTime('종료 시각')).toHaveAttribute('datetime', doc.project.finished_at);
   expect(await hero.evaluate(async () => {
     await document.fonts.ready;
     return [...document.fonts].some(font => font.family.replaceAll('"', '') === 'CODEYE Noto Sans KR' && font.status === 'loaded');
   })).toBe(true);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const overview = report.getByRole('tab', { name: '종합', exact: true });
-  await expect(overview).toBeVisible();
-  await expect.poll(() => report.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-  await checkComparisonEvidence();
-  const glossary = judgment.locator('details.report-glossary');
-  if (await glossary.count()) {
-    await expect(glossary).toHaveCount(1);
-    await expect(glossary.locator('dl')).toBeHidden();
-    await glossary.locator('summary').press('Enter');
-    await expect(glossary.locator('dl')).toBeVisible();
-    await expect.poll(() => report.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    await glossary.locator('summary').press('Space');
-    await expect(glossary.locator('dl')).toBeHidden();
-  }
+
+  // The thirteen stages stand in order with the state the report stored for each.
+  const index = report.locator('.an-stage-index > li');
+  expect(await index.evaluateAll(rows => rows.map(row => [row.getAttribute('data-stage'), row.getAttribute('data-stage-status')])))
+    .toEqual(doc.analysis.stages.map((x: { id: string; status: string }) => [x.id, x.status]));
+  // No stage read the tool results, so the first page counts them by area.
+  const tools = report.locator('.an-tool-results');
+  await expect(tools.locator('dd')).toHaveText((['static_analysis', 'structure', 'duplication', 'secrets'] as const).map(area => String(doc.summary.areas[area])));
+
+  // The list of pages stands above the report on a phone and beside it on a desktop, and is moved through by keyboard.
+  const fits = () => expect.poll(() => report.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
   const rail = report.locator('.report-rail');
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => (await hero.boundingBox())!.y < (await rail.boundingBox())!.y).toBe(true);
+  await fits();
+  const overview = report.getByRole('tab', { name: '요약', exact: true });
+  await overview.focus();
   await overview.press('ArrowDown');
-  const next = report.locator('[aria-controls="report-section-environment"]');
+  const next = report.locator('[aria-controls="report-section-error"]');
   await expect(next).toBeFocused();
   await expect(next).toHaveAttribute('aria-selected', 'true');
   await next.press('Home');
   await expect(overview).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 960 });
   await expect.poll(async () => (await rail.boundingBox())!.x < (await hero.boundingBox())!.x).toBe(true);
-  await expect.poll(() => report.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-  await checkComparisonEvidence();
-  await stats.click();
-  const rows = report.getByRole('tabpanel', {name: '종합', exact: true}).locator('.report-counts > div');
-  await expect(rows.filter({hasText:'발견 사항'}).locator('dd')).toHaveText(String(doc.summary.total_findings));
-  if (doc.overview) {
-    const tabOrder = ['overview', 'environment', 'documents', 'static_analysis', 'metrics', 'secrets', 'code_review', 'gaps'];
-    const tabs = report.getByRole('tablist').getByRole('tab');
-    expect(await tabs.evaluateAll(elements => elements.map(element => element.getAttribute('aria-controls')))).toEqual(tabOrder.map(key => 'report-section-' + key));
-    // A graded revision (summary.areas) opens the structure and secrets sections with the area's stored
-    // count instead of their count tables, and an AI review that did not run is one line.
-    const aiRan = ['performed', 'partial'].includes(doc.coverage?.ai_review?.status);
-    for (const section of doc.overview.sections) {
-      if (section.key === 'gaps') continue;
-      if (doc.summary.areas && (section.key === 'metrics' || section.key === 'secrets' || section.key === 'code_review' && !aiRan)) continue;
-      await report.getByRole('tablist').locator('[aria-controls="report-section-' + section.key + '"]').click();
-      const counts = report.locator('[data-section-counts="' + section.key + '"]');
-      const disclosure = counts.locator('xpath=ancestor::details[not(@open)][last()]/summary');
-      while (await disclosure.count()) {
-        await expect(disclosure).toBeVisible();
-        await disclosure.press('Enter');
-      }
-      for (const [key, value] of Object.entries(section.counts as Record<string, number>)) {
-        const cell = counts.locator('[data-count="' + key + '"] dd');
-        await expect(cell).toBeVisible();
-        await expect(cell).toHaveText(String(value));
-      }
-    }
-  }
-  if (doc.findings.length) {
-    // The summary view keeps the full lists (static findings, the other
-    // review findings) behind disclosures that render when opened.
-    const key = doc.code_review.finding_ids.includes(doc.findings[0].id) ? 'code_review' : 'static_analysis';
-    await report.getByRole('tablist').locator('[aria-controls="report-section-' + key + '"]').click();
-    const more = report.locator('details.report-more:not([open]) > summary:visible');
-    while (await more.count() > 0) await more.first().click();
-    const item = doc.findings[0];
-    const section = report.locator('#report-section-' + key);
-    const indexed = section.locator('button.report-finding-select').filter({ hasText: item.title }).first();
-    const card = await indexed.count() ? section.locator('.report-workbench-detail') :
-      section.locator('details.finding-card').filter({has: page.locator('summary > strong, summary > .report-index-title > strong').getByText(item.title, {exact:true})}).first();
-    if (await indexed.count()) await indexed.press('Enter');
-    else await card.locator('summary').first().click();
-    await expect(card.getByText(item.impact, {exact:true}).first()).toBeVisible();
-    // The claims and evidence sit behind the card's own disclosure.
-    await card.locator('details.finding-evidence > summary').click();
-    const first = item.evidence.find((entry: { location?: unknown }) => entry.location);
-    if (first) {
-      const evidence = card.locator('.finding-evidence li[id]').filter({hasText:first.location.path}).first();
-      await expect(evidence).toBeVisible();
-      const excerpt = evidence.locator('.report-excerpt summary');
-      if (await excerpt.count()) {
-        await expect(excerpt).toHaveCount(1);
-        await expect(evidence.locator('pre')).toBeHidden();
-        await excerpt.press('Enter');
-        await expect(evidence.locator('pre')).toBeVisible();
-      }
-    }
-  }
+  await fits();
+
+  // The tool finding stands in the record of the static analysis stage with its evidence.
+  await tools.getByRole('button', {name: '정적 분석 기록 보기'}).press('Enter');
+  const record = report.locator('#analysis-stage-static_analysis-record');
+  await expect(record).toBeVisible();
+  await record.locator('details[data-tool-results] > summary').press('Enter');
+  const more = record.locator('details.report-more:not([open]) > summary:visible');
+  while (await more.count() > 0) await more.first().click();
+  const item = doc.findings[0];
+  const card = record.locator('details.finding-card').filter({has: page.locator('summary > strong, summary > .report-index-title > strong').getByText(item.title, {exact:true})}).first();
+  await card.locator('summary').first().click();
+  await expect(card.getByText(item.impact, {exact:true}).first()).toBeVisible();
+  // The claims and evidence sit behind the card's own disclosure.
+  await card.locator('details.finding-evidence > summary').click();
+  const cited = item.evidence.find((entry: { location?: unknown }) => entry.location);
+  const evidence = card.locator('.finding-evidence li[id]').filter({hasText:cited.location.path}).first();
+  await expect(evidence).toBeVisible();
+  const excerpt = evidence.locator('.report-excerpt summary');
+  await expect(excerpt).toHaveCount(1);
+  await expect(evidence.locator('pre')).toBeHidden();
+  await excerpt.press('Enter');
+  await expect(evidence.locator('pre')).toBeVisible();
+  await fits();
   // The link names are the labels the report screen shows (locales/report-ko.ts exportFormats).
   for (const [format, label] of [['json','JSON'],['markdown','Markdown'],['html','HTML']]) {
     const ref = await report.getByRole('link', {name:label,exact:true}).getAttribute('href');

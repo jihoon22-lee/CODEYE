@@ -97,6 +97,22 @@ describe('the first page of a staged report', () => {
     expect(document.getElementById('analysis-stage-static_analysis')!.getAttribute('aria-expanded')).toBe('true');
   });
 
+  // TC-1796
+  it('has no box of unread tool results when the tools found nothing', () => {
+    const d = reportOfTools(example, { everyStage: true });
+    const areas = d.summary.areas;
+    for (const area of ['static_analysis', 'structure', 'duplication', 'secrets']) areas[area] = 0;
+    show(d);
+    expect(document.querySelector('.an-tool-results')).toBeNull();
+    // The records of both stages are among the stages all the same.
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(t.tabs.stages) }));
+    for (const id of ['static_analysis', 'structure']) expect(document.getElementById('analysis-stage-' + id)).not.toBeNull();
+    cleanup();
+    areas.secrets = 1;
+    show(d);
+    expect(document.querySelector('.an-tool-results')).not.toBeNull();
+  });
+
   it('gives the reason of the summary stage when there is no paragraph', () => {
     show(reportOfTools(example, { everyStage: true }));
     const lead = document.querySelector<HTMLElement>('.an-overview')!;

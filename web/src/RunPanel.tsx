@@ -2,7 +2,7 @@ import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, RUN_BODY, type AnalysisChoices, type Api, type ManualRunBody, type OperatorRecovery, type Project, type RetryAck, type RunAck, type RunProgress, type RunTrigger, type RunView, type Setup } from './api';
-import { hostSideHint, improvementHints, operatorHints, type Hint } from './improve';
+import { hostSideHint, improvementHints, operatorHints, stageGaps, type Hint } from './improve';
 import type { AnalysisReport } from './analysisReport';
 import { canCancelRun, describeError, roleLabel, formatClock, formatInstant, isKnownRunStatus, isTerminalRun, isStagedProgress, runStatusLabel, shorten, stageName, stageStateText, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
@@ -10,7 +10,7 @@ import { ko as t } from './locales/ko';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { findingActionsKo as fa } from './locales/finding-actions-ko';
-import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation } from './runProgress';
+import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation, type StageRecord } from './runProgress';
 import { CancelFlow, RunStatusLine } from './RunProgressParts';
 import type { StreamMode } from './runStream';
 import { StageList } from './StageView';
@@ -22,7 +22,7 @@ import { reportKo } from './locales/report-ko';
 const ReportPanel = lazy(() => import('./ReportPanel').then(m => ({ default: m.ReportPanel })));
 import { PullRequestPanel } from './PullRequestPanel';
 import { requestedRunScope, RunScopeField } from './RunScopeField';
-import { StagedNote } from './StagedChoice';
+import { StagedNote } from './StagedNote';
 
 export function ErrorNote({ error }: { error: ErrorText }) {
   return <p role="alert" className="error">{error.message}{error.detail ? <> {error.detail}</> : null}{error.requestId ? <small> {t.errors.requestId(error.requestId)}</small> : null}</p>;
@@ -215,6 +215,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     spoken.current = sayNow;
   }, [sayNow]);
   const sentenceId = useId();
+  const [records, setRecords] = useState<StageRecord[] | null>(null);
   const stageDetails = useRef<HTMLDivElement>(null);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [focusStages, setFocusStages] = useState(0);
@@ -250,7 +251,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
         {' · '}<a className="help-link" href={t.help.run} target="_blank" rel="noopener noreferrer">{t.help.label}</a>
       </p>
     </div>
-    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} />}
+    {run && <RunStatusLine run={run} viewAt={viewAt} fresh={fresh} confirmedAt={confirmedAt} id={sentenceId} canCancel={canRun} isAdmin={isAdmin} onShowStages={showStages} records={records} />}
     {status !== null && <CancelFlow status={status} />}
     {status !== null && !isKnownRunStatus(status) && <p className="notice">{t.runs.statusUnknownNote} <code>{shorten(status, 40)}</code></p>}
     {run?.pull_request && <PullRequestPanel api={api} runId={runId} pr={run.pull_request} hasReport={!!run.reportRevision} staged={isStagedProgress(run.progress.stages?.stages ?? [])} />}
@@ -281,9 +282,9 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
     {reportShown && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
     {reportShown && run && <div className="run-report"><Suspense fallback={<p role="status" className="report-loading">{reportKo.loading}</p>}><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
-      finding={finding} findingHref={findingHref && (id => findingHref(runId, id))} comparison={comparison}
+      finding={finding} findingHref={findingHref && (id => findingHref(runId, id))} comparison={comparison} onReport={report => setRecords(report.analysis?.stages ?? null)}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
-      extra={report => <ImproveHints api={api} project={project} hints={improvementHints(report.sections?.gaps ?? [], setup, project, report.sections?.codeReview.ledger ?? null, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart && terminal} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
+      extra={report => <ImproveHints api={api} project={project} hints={improvementHints([...report.sections?.gaps ?? [], ...stageGaps(report.analysis)], setup, project, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart && terminal} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
   </div>;
 }
 

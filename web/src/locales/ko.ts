@@ -164,22 +164,14 @@ export const ko = {
     after: '서버 운영자가 설치하고 서비스를 다시 시작한 뒤 "다시 시도"를 누르세요.',
     model: '관리 화면의 OpenCode 연결에서 모델을 설정하고 연결을 확인한 뒤 다시 분석하세요.',
     modelOperator: '서비스 노드의 OpenCode와 모델 설정을 확인한 뒤 다시 분석하세요.',
-    budget: '모델 호출 상한 때문에 조사하지 못한 소스가 있습니다. 일반 검토의 상한을 넘겨 조사하려면 노드의 agent.model.review_max_calls를 높이고 실행 설정에서 확장 코드 검토를 선택하세요.',
-    // From the ledger: the calls this run used and the ceiling that admits every refused slot
-    // (each slot one investigate and one verify call, without format repair).
-    budgetCalls: (used: number, slots: number, needed: number) =>
-      `모델 호출 상한 때문에 주요 파일의 slot ${slots}개를 검토하지 못했습니다. 이번 실행은 호출 ${used}회를 썼고, 남은 slot을 모두 검토하려면 상한이 ${needed}회 이상이어야 합니다(형식 복구가 없을 때). 서버 운영자가 설정의 agent.model.review_max_calls를 ${needed} 이상으로 올리고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
-    budgetCallsMax: (used: number, slots: number, needed: number, ceiling = 207) =>
-      `이번 실행은 모델을 ${used}회 호출했고, 주요 파일의 후속 조사 ${slots}개가 남았습니다. 남은 조사에는 약 ${needed}회가 필요하며 현재 방식의 상한은 ${ceiling}회입니다. 실행 설정과 보고서에서 남은 범위를 확인할 수 있습니다.`,
-    notPlanned: (n: number) => `slot 상한(96개) 밖이라 계획하지 않은 주요 파일 ${n}개는 호출 상한을 올려도 검토되지 않습니다.`,
     buildScripts: (tasks: string) => `이 프로젝트에서 "저장소의 빌드 스크립트 실행"을 켜면 ${tasks}도 실행합니다.`,
     buildScriptsCrates: (tasks: string) => `이 프로젝트에서 "저장소의 빌드 스크립트 실행"을 켜면 분석 전에 Rust crate를 받아 두고 ${tasks}도 실행합니다.`,
     buildScriptsAction: '켜고 다시 시도',
-    sendSource: '이 프로젝트에서 "소스를 모델에 보냄"을 켜면 AI 검토를 합니다.',
+    sendSource: '이 프로젝트에서 "소스를 모델에 보냄"을 켜면 모델이 하는 단계도 합니다.',
     sendSourceAction: '켜고 다시 시도',
     operatorGrant: (tasks: string) => `${tasks}는 저장소 코드를 실행해야 합니다. 노드 운영자가 이 소스에 저장소 코드 실행을 허가해야 실행합니다.`,
     buildScriptsNotOffered: (tasks: string) => `${tasks}는 저장소 코드를 실행해야 합니다. 관리자가 다른 사용자의 저장소 빌드 스크립트 실행을 허용하지 않아 실행하지 않았습니다. 필요하면 관리자에게 요청하세요.`,
-    modelNotOffered: '관리자가 다른 사용자의 AI 검토를 허용하지 않아 AI 검토를 하지 않았습니다. 필요하면 관리자에게 요청하세요.',
+    modelNotOffered: '관리자가 다른 사용자의 모델 사용을 허용하지 않아 모델이 하는 단계를 하지 않았습니다. 필요하면 관리자에게 요청하세요.',
     fetchDependencies: (tasks: string) => `${tasks}는 프로젝트가 쓰는 외부 라이브러리를 찾지 못했습니다. 이 프로젝트에서 "의존성 받기"를 켜면 분석 전에 라이브러리를 받아 둡니다.`,
     fetchDependenciesAction: '의존성 받기 켜고 다시 시도',
     dependencySwitch: (tasks: string) => `${tasks}는 프로젝트가 쓰는 외부 라이브러리를 찾지 못했습니다. 이 프로젝트의 "의존성 받기"는 켜져 있지만 이 컴퓨터의 설정에서 꺼져 있습니다. 서버 운영자가 설정의 agent.dependencies.enabled를 true로 바꾸고 서비스를 다시 시작한 뒤 다시 시도하세요.`,
@@ -196,7 +188,7 @@ export const ko = {
     // A user who is not the administrator cannot install tools or run codeye up: the same remedies,
     // as something to ask the person who runs the service.
     askAdminTools: (names: string) => `이 서비스에 ${names}이(가) 없어 그 분석을 하지 못했습니다. 필요하면 이 서비스의 관리자에게 설치를 요청하세요.`,
-    askAdminModel: 'AI 검토가 필요하면 관리자에게 관리 화면의 OpenCode 연결에서 모델을 설정해 달라고 요청하세요.',
+    askAdminModel: '모델이 하는 단계까지 하려면 관리자에게 관리 화면의 OpenCode 연결에서 모델을 설정해 달라고 요청하세요.',
     askAdminLead,
     askAdmin: (text: string) => `${askAdminLead}${text}`,
     sending: '바꾸는 중…',

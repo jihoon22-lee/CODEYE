@@ -105,8 +105,12 @@ export const stagesAtWork = <T extends { key: string; state: string }>(stages: T
 // The stages of a staged analysis that did not get done, in order. The record of an ended stage
 // says so itself; without its word a stage none of whose tasks could run counts too, because the
 // report has a place for each of the thirteen.
+// The record alone decides once there is one: a tool that could not run leaves the tasks of a stage
+// partly finished, not the stage.
 export const undoneStages = <T extends { state: string; record_status: string | null }>(stages: T[]): T[] =>
   stages.filter(x => x.record_status !== null ? ['partial', 'not_done'].includes(x.record_status) : ['failed', 'partial', 'cancelled', 'skipped'].includes(x.state));
+// Whether the tasks of a stage are partly finished while its record says how the stage itself went.
+export const partlyByTools = (x: { state: string; record_status: string | null }): boolean => x.state === 'partial' && x.record_status !== null;
 // The stages a screen lists: every stage of a staged analysis in the server's order, and for the
 // earlier analysis the ones that have work.
 export const shownStages = <T extends { key: string; state: string }>(stages: T[]): T[] =>
