@@ -66,6 +66,17 @@ describe('the first page of a staged report', () => {
     expect(screen.getByText(t.first.noPriorities)).toBeTruthy();
   });
 
+  it('tells tool results a stage without a model left unread from a project without tool results', () => {
+    const line = () => card('vulnerability').querySelector('[data-looked="static_analysis"]')!.textContent;
+    const d = reportOfTools(example, { everyStage: true });
+    show(d);
+    expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 6개를 읽지 못함`);
+    cleanup();
+    for (const item of ['error', 'vulnerability', 'improvement']) for (const l of d.analysis.results[item].looked_at) l.total = 0;
+    show(d);
+    expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 없음`);
+  });
+
   it('says an item was not looked at instead of a zero when no stage of it ran', () => {
     show(reportOfTools(example));
     for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement', 'implementation']) {
@@ -75,6 +86,8 @@ describe('the first page of a staged report', () => {
     expect(document.querySelectorAll('.an-stage-index > [data-stage-status="not_done"]')).toHaveLength(10);
     expect(within(stageRow('documents')).getByText('모델이 설정되어 있지 않다')).toBeTruthy();
     expect(within(stageRow('documents')).getByText('관리자가 설정에서 모델을 연결한 다음 다시 분석한다')).toBeTruthy();
+    // Tool results nobody read are not a project without any (TC-1776).
+    expect(card('error').querySelector('[data-looked="static_analysis"]')!.textContent).toBe(`${t.stages.static_analysis}: 도구 결과 6개 중 0개`);
     // The results of the tools are counted apart, with the way to them.
     const tools = document.querySelector<HTMLElement>('.an-tool-results')!;
     expect(within(tools).getByText(t.toolResults.title)).toBeTruthy();

@@ -9,6 +9,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/opengrep"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -52,6 +53,34 @@ type StaticRecheckInput struct {
 	Tools     StaticToolConfig
 	Settings  *reposettings.Applied
 	Reference string
+}
+
+// How many tool results the static analysis stage is handed at most: rows
+// shown first, rows of the pattern scan, and found secrets.
+const (
+	HandedFindings = 300
+	HandedPatterns = 40
+	HandedSecrets  = 100
+)
+
+// handedResults counts the tool results of a finished report the static
+// analysis stage had to judge, for a stage that left no record of them: the
+// rows the worker hands over, by the same grade.
+func handedResults(r *Report) int {
+	byID := make(map[string]Observation, len(r.Observations))
+	var findings, patterns, secrets int
+	for _, o := range r.Observations {
+		byID[o.ID] = o
+		secrets += count(o.Location != nil && !o.Suppressed && ObservationArea(o) == AreaSecrets)
+	}
+	for _, f := range r.Findings {
+		if f.Problem != nil || len(f.ObservationIDs) == 0 || findingArea(f, byID) != AreaStatic {
+			continue
+		}
+		findings += count(f.Reference == "")
+		patterns += count(f.Reference == RefNoisyRule && byID[f.ObservationIDs[0]].Tool == opengrep.AnalyzerID)
+	}
+	return min(findings, HandedFindings) + min(patterns, HandedPatterns) + min(secrets, HandedSecrets)
 }
 
 // StaticToolConfig is the repository's analyzer configuration record as the

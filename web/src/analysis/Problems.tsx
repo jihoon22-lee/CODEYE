@@ -30,6 +30,9 @@ export function Severity({ value }: { value: string }) {
 
 function lookedText(analysis: StagedAnalysis, l: LookedAt): string {
   const status = stageStatus(analysis, l.stage);
+  // Tool results are there or not whether a stage read them.
+  if (l.unit === 'tool_results' && l.total === 0) return t.lookedEmpty(stageTitle(l.stage), label(t.units, l.unit));
+  if (l.unit === 'tool_results' && l.done === 0 && !stageDid(analysis, l.stage)) return t.lookedUnread(stageTitle(l.stage), label(t.units, l.unit), l.total);
   if (l.done === 0 && (!stageDid(analysis, l.stage) || l.total === 0 && status !== 'done')) return t.lookedNone(stageTitle(l.stage), label(t.stageStatus, status));
   const unit = label(t.units, l.unit);
   return l.total === 0 ? t.lookedEmpty(stageTitle(l.stage), unit) : t.looked(stageTitle(l.stage), unit, l.done, l.total);

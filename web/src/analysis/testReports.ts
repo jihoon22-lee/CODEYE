@@ -95,7 +95,8 @@ export function reportOfTools(example: Json, { runID = 'run-tools', everyStage =
     if (!part) { delete s.started_at; delete s.ended_at; }
     Object.assign(s.counts, { conversations: 0, commands: 0, commands_failed: 0, screens: 0, problems: 0, records: part ? s.counts.records : 0 });
   }
-  const none = (looked: Json[]) => looked.map(l => ({ ...l, done: 0, total: 0 }));
+  // The tools' results are still there to read.
+  const none = (looked: Json[]) => looked.map(l => ({ ...l, done: 0, total: l.unit === 'tool_results' ? l.total : 0 }));
   for (const item of ['error', 'vulnerability', 'doc_gap', 'improvement']) {
     const r = a.results[item];
     Object.assign(r, { count: 0, unconfirmed: 0, finding_ids: [], wrong_finding_ids: [], looked_at: none(r.looked_at) });

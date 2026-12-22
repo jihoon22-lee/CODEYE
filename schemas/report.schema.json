@@ -200,7 +200,7 @@
     },
     "analysisLookedAt": {
       "type": "array",
-      "description": "이 항목을 찾으려고 본 것. 찾은 것이 없어도 있다. 하지 못한 단계는 done이 0이다.",
+      "description": "이 항목을 찾으려고 본 것. 찾은 것이 없어도 있다. 하지 못한 단계는 done이 0이다. 도구 결과의 total은 정적 분석 단계가 판단할 결과의 수이고 단계가 읽지 못했어도 그대로다. 0이면 도구 결과가 없다.",
       "items": {
         "type": "object", "additionalProperties": false, "required": ["stage", "unit", "done", "total"],
         "properties": {

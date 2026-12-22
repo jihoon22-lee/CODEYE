@@ -100,6 +100,57 @@ func TestStagesWithoutARecord(t *testing.T) {
 	}
 }
 
+// TC-1776: how many tool results the static analysis stage judged is told of
+// the results it had to judge: a stage that held no conversation, or left no
+// record, judged none of them, which is not a project without any.
+func TestToolResultsNobodyRead(t *testing.T) {
+	looked := func(s *stagesRun, line string) AnalysisLookedAt {
+		t.Helper()
+		r := s.build(t)
+		if md := string(RenderMarkdown(r, strings.Repeat("0", 64), Korean)); !strings.Contains(md, line) {
+			t.Errorf("no %q in the export", line)
+		}
+		for _, item := range []AnalysisProblems{r.Analysis.Results.Error, r.Analysis.Results.Vulnerability, r.Analysis.Results.Improvement} {
+			if item.LookedAt[0] != r.Analysis.Results.Error.LookedAt[0] {
+				t.Fatalf("%+v and %+v", item.LookedAt[0], r.Analysis.Results.Error.LookedAt[0])
+			}
+		}
+		return r.Analysis.Results.Error.LookedAt[0]
+	}
+	tools := func(done, total int) AnalysisLookedAt {
+		return AnalysisLookedAt{Stage: "static_analysis", Unit: "tool_results", Done: done, Total: total}
+	}
+	if got := looked(newStagesRun(t), "정적 분석 도구 결과 6/6"); got != tools(6, 6) {
+		t.Errorf("a stage that judged them: %+v", got)
+	}
+	// Without a model the record still names what would have been handed over.
+	unread := newStagesRun(t)
+	unread.condition["static_analysis"], unread.why["static_analysis"] = "opencode_not_configured", "opencode_not_configured"
+	unread.set("static_analysis", "status", "not_done")
+	unread.set("static_analysis", "reason", "모델이 설정되어 있지 않다")
+	unread.set("static_analysis", "judgements", []any{})
+	if got := looked(unread, "정적 분석 도구 결과 0/6"); got != tools(0, 6) {
+		t.Errorf("a stage without a model: %+v", got)
+	}
+	// Without a record the report's own results say it: the ones on the
+	// default list, the pattern scan's and the found secrets.
+	lost := newStagesRun(t)
+	lost.noRecord["static_analysis"], lost.status["static_analysis"] = true, "failed"
+	if got := looked(lost, "정적 분석 도구 결과 0/6"); got != tools(0, 6) {
+		t.Errorf("a stage without a record: %+v", got)
+	}
+	none := newStagesRun(t)
+	none.rows, none.findings = map[string][]fixtureRow{}, map[string]stagedoc.Finding{}
+	none.set("static_analysis", "judgements", []any{})
+	if got := looked(none, "정적 분석 도구 결과 없음"); got != tools(0, 0) {
+		t.Errorf("a project without tool results: %+v", got)
+	}
+	none.noRecord["static_analysis"] = true
+	if got := looked(none, "정적 분석 도구 결과 없음"); got != tools(0, 0) {
+		t.Errorf("no tool results and no record: %+v", got)
+	}
+}
+
 // TC-1718: the platform's own test tasks of a stages run are read as in the
 // with-tests profile, and how they ended is the test stage's to say: a failed
 // one is no missing required work.

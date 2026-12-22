@@ -57,6 +57,7 @@ export const analysisKo = {
   } as Record<string, string>,
   looked: (stage: string, unit: string, done: number, total: number) => `${stage}: ${unit} ${total}개 중 ${done}개`,
   lookedEmpty: (stage: string, unit: string) => `${stage}: ${unit} 없음`,
+  lookedUnread: (stage: string, unit: string, total: number) => `${stage}: ${unit} ${total}개를 읽지 못함`,
   lookedNone: (stage: string, status: string) => `${stage}: ${status}`,
   verdict: {
     reproduced: '재현됨',
