@@ -504,7 +504,7 @@
 
 `GET /setup`은 로그인한 사용자의 분석 기본값, Git 호스트 목록, 모델 상태와 도구 정보를 준다. 도구 경로와 힌트는 관리자에게만 표시한다.
 
-- 관리형 설치의 모델 상태는 저장된 OpenCode 설정을 읽는다. 일반 계정은 AI 코드 검토의 사용 가능 여부를 보고, 관리자는 모델 ID와 최근 연결 확인 결과도 본다.
+- 관리형 설치의 모델 상태는 저장된 OpenCode 설정을 읽는다. 일반 계정은 모델을 쓸 수 있는지를 보고, 관리자는 모델 ID와 최근 연결 확인 결과도 본다.
 - `available`은 `git_url`, `local_path`, `pull_requests`, `model_review`, `build_scripts`, `fetch_dependencies`별 가용 여부와 사유를 담는다. 절대 경로 등록은 해당 경로를 서비스 계정이 실제로 읽을 수 있는지 확인한다.
 - `github_connections`는 호스트별 `enabled`, `host`, `token`(설정 여부), 선택 `account` 및 `reason`이다. 서비스 시작 시 확인한 상태로 토큰 값은 포함하지 않는다. [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 오프라인에서는 설정한 GHES가 `git.hosts`에 표시된다. `readable_folders`는 이전 클라이언트용 필드이며 빈 배열이다.
@@ -747,65 +747,45 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 ### 분석 근거 필드
 
-이 필드는 근거를 확보한 경우에만 반환한다. 예전 리비전에는 항목이 없을 수 있다. 전체 구조는 [보고서 스키마](../schemas/report.schema.json)에 있다.
+아래 필드는 근거가 있을 때만 있다. 이전 리비전에는 없을 수 있다. 전체 구조는 [보고서 스키마](../schemas/report.schema.json)에 있다.
 
 | 필드 | 해석 |
 |---|---|
+| `analysis`, `findings[].problem`, `observations[].judgement` | 열세 단계의 상태와 결과 항목 여섯, 문제마다의 단계·재확인 판정·어긴 약속·명령, 도구 결과에 대한 정적 분석 단계의 판단(생성기 43부터). [분석 결과](REPORT.md#분석-결과) |
 | `observations[].metric.counterpart` | 중복된 코드의 두 번째 블록. 첫 블록은 같은 관찰의 `location`이다. |
 | `observations[].path_class` | 생성기 23부터. 관찰 위치의 파일이 배포 코드가 아닐 때 그 종류(`test`·`example`·`benchmark`·`generated`·`vendored`). 파일 경로만으로 정하며 배포 코드, 위치 없는 관찰, 이전 리비전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다. [기본 심각도](ANALYZERS.md#기본-심각도) |
 | `observations[].related_locations` | C/C++ 도구가 원래 진단과 연결한 보조 위치·가정. 코드 미포함 응답은 위치와 유형을 남긴다. |
 | `metrics.go_package_dependencies` | Go 모듈의 import 관계와 줄 위치. 목록 조사가 끝나면 `unlisted_files`로 목록에 없던 후보 파일 수를 표시한다. |
-| `analysis`, `findings[].problem`, `observations[].judgement` | 생성기 43부터 `stages` 실행만. 열세 단계의 상태와 결과 항목 여섯, 문제마다의 단계·재확인 판정·어긴 약속·명령, 도구 결과에 대한 정적 분석 단계의 판단. [분석 결과](REPORT.md#분석-결과) |
-| `findings[].recheck`, `code_review.review_path`·`sessions`·`recheck`·`session_list`·`session_coverage` | 생성기 40부터 직접 검토 세션이 계획된 실행만. 후보마다의 다시 확인 결과와 실행 수, 반박 근거 줄 ID, 반박한 실행의 질문(코드 미포함 응답에는 없다), 그리고 실행한 경로, 세션 결과별 수, 후보의 다시 확인 결과별 수와 실행 수, 세션 목록, 세션이 읽은 줄 범위와 읽지 않은 출하 코드 파일. 수는 모두 기록에서 센 값이다. [직접 검토](REPORT.md#직접-검토) |
-| `code_review.static_recheck`, `findings[].recheck.investigation_cut`, 관찰의 `reference` `recheck_refuted`·`recheck_inconclusive` | 생성기 41부터. 직접 경로가 정적 분석 행을 다시 확인한 실행만 `static_recheck`(다시 확인할 수 있던 행, 모델에 보내지 않아 그대로 둔 행, slot, 결과별 수, 실행 수)를 싣는다. 다시 확인한 행의 도구 발견은 `recheck`를 싣고(`sessions`는 빈 목록), 반박되거나 확인되지 않은 행의 기본 목록 관찰은 그 이유로 참고가 된다. 도구의 진단은 그대로다. `investigation_cut`은 답하기가 도구 호출 한도에서 끝난 실행이 있을 때만 있다. [정적 분석 결과 다시 확인](REPORT.md#정적-분석-결과-다시-확인) |
-| `findings[].reference` (`recheck_not_done`) | 생성기 42부터 다시 확인 결과가 `not_rechecked`·`not_run`인 직접 검토 발견은 기본 목록에 남고 `reference`가 없다(시험·예제 코드는 `test_or_example_code`). `recheck_not_done`은 생성기 40·41의 리비전에만 있다. [직접 검토](REPORT.md#직접-검토) |
-| `code_review.subject` | 생성기 24부터. 검토 범위에 배포 코드가 없을 때만 `non_shipped`(예제만 있는 저장소, 시험만 바꾼 PR). 그 코드가 검토 대상이라 어떤 후보도 검증에서 빠지지 않는다. |
-| `code_review.candidates_not_shipped` | 생성기 24부터. 인용한 코드·시험 근거가 모두 시험·예제·벤치마크·생성물·외부 코드 경로에 있어 검증하지 않은 조사 후보의 수(1 이상일 때만 있다). 그 후보는 검증 상태 `unreviewed`와 한계 `candidate_not_shipped`를 가진 발견으로 `findings`에 남으며 요약의 `pending_candidates`와 `priorities`에는 들지 않는다. |
-| `code_review.lead_followups` | 생성기 26부터 단서 후속 조사가 계획된 실행의 단서·후속 조사 수: `leads_asked`, `leads_resolved`, `leads_unresolved`(이유별), `tasks_planned`, `tasks_run`(호출이 있는 task), `tasks_accepted`, `tasks_not_run`(이유별), `calls`, `new_excerpts`, `new_lines`(파일마다 한 번 센 새 줄), `dispositions`(`kept`·`refined`·`contested`·`added`별). 모두 기록, task 행, 호출 기록에서 센 값이다. [단서 후속 조사](REPORT.md#단서-후속-조사) |
-| `findings[].lead_refinement` | 생성기 26부터. 단서 후속 조사가 고친 조사 후보의 발견에만 있다: `task_key`(`review.leads`·`review.leads.sNNN`), `candidate_id`(고치기 전 조사 후보), `lead`(고친 근거가 된 단서), `original_title`(원래 후보의 제목, 코드 미포함 응답은 생략 문구). [단서 후속 조사](REPORT.md#단서-후속-조사) |
-| `findings[].merged_findings` | 생성기 32부터. 다른 검토 범위가 같은 결함을 적어 이 조사 발견에 합친 발견(ID 순)이다. 필드는 표 아래 |
-| `code_review.diagnostic_triage` | 생성기 22부터 분류 slot이 계획된 실행의 도구 진단 분류. `diagnostics`(대상 진단 수), `triaged`(분류한 진단 수), `interpreted`(해석 후보가 다룬 진단 수)는 보고서의 관찰에서 센 값이고 나머지는 분류하지 않은 진단이다. `groups[]`는 묶음마다 `classification`(`problem`·`harmless`·`unclear`), `bucket`(`attention`·`refuted`·`harmless`), `observation_ids`, 모델의 `reason`(코드 미포함 응답은 생략 문구), 인용 위치 `locations`, 문제 묶음의 `finding_id`를 준다. [도구 진단 분류](REPORT.md#도구-진단-분류) |
 | `coverage.tools[].severity_table` | 생성기 22부터 그 도구 finding의 심각도를 정한 기본 심각도 표(`<규칙 팩>/<표 버전>`, 생성기 23부터 배포 코드가 아닌 경로를 낮추는 경로 규칙이 `+paths.1`처럼 붙는다). 표가 없으면 생략하고 finding은 `low`다. [기본 심각도](ANALYZERS.md#기본-심각도) |
 | `overview.opening` | 생성기 29부터 필수. 종합 첫머리의 화면용 모델이다. `lead`(`actions`·`none_found`·`no_review_evidence`·`not_assessed`), `notes[]`(`code`와 필요할 때 `count`·`reason`·`scope`), 먼저 확인할 발견 ID `actions`, 알림 코드 `notices`, 비교 불일치 색인 `mismatches`, 조사 후보 ID `candidates`, 보조 발견 ID `secondary`, 범위 주의 코드 `coverage`, 남은 항목 `remaining_attention`·`remaining_priorities`를 담는다. 문장은 담지 않으며 Markdown·HTML·웹이 같은 모델을 그린다. 이전 리비전에는 없고 화면이 이전처럼 정한다. [먼저 확인할 항목의 배치](REPORT.md#조치-항목-우선-배치) |
-| `documents.quality`, `documents.comparisons`, `code_review.strengths` | 수락된 모델 해석과 근거 ID. 문서 비교의 `code_evidence_ids`를 따라가면 근거가 코드인지 테스트인지 구별할 수 있다. |
 | `documents.documentation_gaps` | 공개 CLI 선언의 `source`와 이름을 검색한 안내 문서 `searched`를 함께 제공한다. 코드 미포함 응답은 `symbol`과 `default`를 생략하고 선언 위치와 검색 범위를 보존한다. |
-| `documents.evidence[].directive_path`, `package_reference` | Python docstring을 가리킨 원래 문서, 또는 사용 예제와 연결된 로컬 npm 패키지의 manifest와 진입 파일. |
 | `executions[].go_test_failures` | 실패한 Go 테스트의 선언 경로와 줄. 코드 포함 응답에는 확인한 테스트 이름도 들어간다. 배열이 없으면 실행 상태·종료 코드와 `coverage.test_status`를 읽는다. [예시](../examples/go-test-failures.json) |
-
-**`findings[].merged_findings`.** [같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기)
-
-- 항목의 필드:
-  - `id`, `task_key`(`review.investigate`·`review.investigate.sNNN`)
-  - `title`·`condition`·`impact`: 모델 서술. 코드 미포함 응답은 생략 문구다.
-  - `severity`
-  - `evidence`: ID·종류·스냅샷 위치·`blob_sha256`. 발췌는 없다. 이 발견의 `evidence`와 따로다.
-  - `counterevidence_ids`: 그 `evidence` 안의 ID
-  - `fingerprint`·`fingerprint_basis`: 코드 미포함 응답에는 없다.
-- 합친 발견은 `findings`와 집계에 없다.
-- 이 발견의 `evidence`·`counterevidence_ids`·`locations`는 자기 검증 그대로다.
-- 합친 수는 `code_review.merged_findings`다.
 
 **테스트 케이스.** 생성기 19부터 `executions[].test_cases`는 이번 `test.run`에 연결된 `runner`, `counts.{passed,failed,skipped}`를 제공한다. 코드 포함 응답의 선택 필드 `cases`는 최대 128개이며 검증한 위치만 경로·줄을 갖는다. 전체 개수는 표본 길이와 다를 수 있다. 코드 미포함 응답에서는 `cases`를 생략한다. [보고서 스키마](../schemas/report.schema.json)
 
-**문서와 구현 대조.** 기존 미확인 계약의 판정이 바뀌면 비교에 `followup: true`와 새 근거를 싣는다.
-
-- 결론을 유지하며 추가로 읽은 구현은 `additional_observation`에 둔다.
-- `related_workflow`는 같은 동작의 조회 코드·변경 코드·테스트를 각각 근거 ID로 연결한다.
-- 테스트 실행 여부는 `coverage.test_status`에서 확인한다.
-- 조사 범위를 벗어나 생략한 항목은 `gaps[]`의 `document_scope_items_omitted`에 기록한다.
-- 형식 복구 뒤에도 검사를 통과하지 못해 뺀 대조는 `gaps[]`의 `contract_comparison_omitted`에 기록하고 그 계약은 미확인으로 둔다.
-- 형식 복구 뒤 뺀 다른 모델 출력 항목도 그 절의 `gaps[]`에 남는다(`document_items_omitted`, `environment_notes_omitted`, `review_candidate_omitted`, `interpretation_items_omitted`).
-- 일부 후보만 판정한 검증은 `coverage.ai_review`의 task 결과 `accepted_incomplete`와 한계 `review_verification_incomplete`로 보인다([AI 검토 상태](REPORT.md#ai-검토-상태)).
-
 **발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다.
 
-- 도구 진단 문맥은 최대 9줄이다.
-- 새 모델의 코드 발췌는 최대 50줄·JSON 인코딩 1,800바이트다.
-- 생성기 18의 문서 인용은 최대 40줄·2,000바이트다.
-- 생성기 28부터 `include_code=true` 응답은 원문이 없는 발견의 code·document 인용에 이유 `excerpt_omitted`를 싣는다. 값은 `excerpt_not_stored`, `excerpt_secret_withheld`, `excerpt_report_budget`이고, 생성기 31부터 `excerpt_credential_screen`, `excerpt_bundle_limit`도 있다.
+- 도구 진단 문맥은 최대 9줄이다. 문제가 인용한 코드는 최대 50줄·JSON 인코딩 1,800바이트다.
+- `include_code=true` 응답은 원문이 없는 인용에 이유 `excerpt_omitted`를 싣는다. 이유 코드와 창을 고르는 순서는 [근거 발췌](REPORT.md#근거-발췌와-문서-대조)에 있다.
 - `include_code=false`는 발췌와 그 이유를 생략하고 경로·줄·근거 참조를 보존한다. [코드 미포함 응답](REPORT.md#코드-미포함-내보내기)
 
 **실행 정보.** 보고서의 선택 필드 `project`는 해당 실행의 `name`, `source`(Git 주소 또는 서버 경로), `started_at`, `finished_at`을 담는다. 시간은 워커 배정과 반납의 UTC 시각이다. 이전 리비전에서 누락된 값은 조회 시 추정하지 않는다.
+
+### 이전 보고서의 필드
+
+열세 단계 이전의 분석이 만든 리비전에만 있는 필드다. 저장된 값을 그대로 준다. 뜻은 [보고서 문서의 이전 보고서](REPORT.md#이전-보고서)에 있다.
+
+| 필드 | 설명 |
+|---|---|
+| `documents.quality`, `documents.comparisons`, `code_review.strengths` | [문서 대조](REPORT.md#이전-보고서의-문서-대조)와 모델 해석. 문장마다 근거 ID가 있다. 형식 복구 뒤에 뺀 항목은 그 절의 `gaps[]`에 있다. |
+| `documents.evidence[].directive_path`, `package_reference` | docstring을 가리킨 원래 문서, 사용 예제와 이어진 로컬 npm 패키지의 manifest와 진입 파일 |
+| `findings[].recheck`, `code_review.review_path`·`sessions`·`recheck`·`session_list`·`session_coverage` | [직접 검토](REPORT.md#직접-검토) |
+| `code_review.static_recheck`, `findings[].recheck.investigation_cut`, 관찰의 `reference` `recheck_inconclusive` | [정적 분석 결과 다시 확인](REPORT.md#정적-분석-결과-다시-확인) |
+| `code_review.diagnostic_triage` | [도구 진단 분류](REPORT.md#도구-진단-분류) |
+| `code_review.lead_followups`, `findings[].lead_refinement` | [단서 후속 조사](REPORT.md#단서-후속-조사) |
+| `findings[].merged_findings`, `code_review.merged_findings` | [같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기). 합친 발견은 `findings`와 집계에 없다. 항목의 `evidence`에는 발췌가 없고, 코드 미포함 응답은 `title`·`condition`·`impact`를 생략 문구로 바꾸고 `fingerprint`를 뺀다. |
+| `code_review.subject`, `code_review.candidates_not_shipped` | 검토 범위에 배포 코드가 없었는지(`non_shipped`), 배포하지 않는 경로만 인용해 검증하지 않은 후보의 수 |
+| `coverage.ai_review`의 `accepted_incomplete` | 후보의 일부만 판정한 검증 작업. 한계 `review_verification_incomplete`가 함께 있다. |
 
 ## 비교와 판정 경로
 
@@ -825,18 +805,18 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
   - 판정 오버레이: `findings`, `summary.at_publication`, `summary.current`
   - `can_review`, 그리고 DB 시각인 `checked_at`
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
-- 한쪽 실행이 AI 검토를 요청하지 않았으면(`coverage.ai_review.status: not_requested`, 생성기 39부터) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
+- 한쪽이 AI 검토를 요청하지 않은 이전 실행이면(`coverage.ai_review.status: not_requested`) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
 - 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
   - 값은 만든 상태(`created`)의 `finding_issues` 행에서 한 번의 조회로 읽으며 GitHub를 호출하지 않는다.
   - 식별이 없는 발견에는 붙지 않는다.
   - 웹은 이 값으로 접힌 발견 카드와 결과 행에 "이슈 #N" 링크를 보이고 카드마다 따로 요청하지 않는다.
-  - 발견의 식별에 이슈가 없으면 그 발견에 합친 발견(`findings[].merged_findings`)의 식별로 만든 첫 이슈를 담는다.
+  - 이전 보고서의 합친 발견(`findings[].merged_findings`)은 식별을 따로 갖는다. 발견의 식별에 이슈가 없으면 합친 발견의 식별로 만든 첫 이슈를 담는다.
   - 합친 발견이 있으면 항목은 `merged[]`(합친 발견마다 `finding_id`, `fingerprint`, 그 식별의 최신 `review`와 `review_match`, `issue`)도 담는다.
   - 그 검토는 보이기만 하고 이 발견의 `current_disposition`과 `summary`에는 쓰지 않는다([같은 결함의 검토 결과 합치기](REPORT.md#같은-결함의-검토-결과-합치기)).
 
 ### 프로젝트 추세
 
-`GET /projects/{id}/trend?limit=N`은 최근 run마다 게시 시점 먼저 확인할 항목, 걸린 시간, 기본 기준과의 새로 생긴 것·해결된 것을 준다. 뜻과 비교 규칙은 [보고서와 화면](REPORT.md#프로젝트-추세)에 있다. 점의 `report.merged_findings`는 그 리비전이 같은 결함으로 합친 AI 검토 발견의 수다(생성기 32 전은 0). 형식은 OpenAPI `ProjectTrend`와 [`examples/project-trend.json`](../examples/project-trend.json)이다.
+`GET /projects/{id}/trend?limit=N`은 최근 run마다 게시 시점 먼저 확인할 항목, 걸린 시간, 기본 기준과의 새로 생긴 것·해결된 것을 준다. 뜻과 비교 규칙은 [보고서와 화면](REPORT.md#프로젝트-추세)에 있다. 점의 `report.merged_findings`는 [이전 보고서](#이전-보고서의-필드)가 합친 발견의 수이고 다른 보고서에서는 0이다. 형식은 OpenAPI `ProjectTrend`와 [`examples/project-trend.json`](../examples/project-trend.json)이다.
 
 - 권한은 실행 기록과 같다(구성원, viewer 포함). 비구성원은 404다.
 - 입력이 같아 생략된 `skipped` run은 점이 아니다. 분석하지 않았으므로 그릴 값이 없고, 기준 run의 점이 그 입력의 결과다. 실행 기록에는 남는다.
@@ -844,7 +824,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 점의 필드:
   - `run_id`, `status`, `pull_request`, `profile`, `scope`(`full`·`paths`)
   - 실행 기록과 같은 `created_at`·`started_at`·`finished_at`·`duration_seconds`
-  - `report`: 최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`. 없으면 null이다. `ai_review`가 `not_requested`(AI 검토를 요청하지 않은 실행)인 점은 `status`가 `completed`일 수 있다. `not_performed`·`partial`(요청했으나 하지 못함)은 늘 `partial` 이하다.
+  - `report`: 최신 게시 리비전의 `revision`·`status`·`quality_verdict`·`published_at`·`ai_review`·`summary`. 없으면 null이다. `ai_review`가 `not_performed`·`partial`이면 `status`는 늘 `partial` 이하다. `not_requested`는 AI 검토를 요청하지 않은 이전 실행이다.
   - `baseline`: `GET /runs/{id}/comparison`의 기본 기준과 같은 `run_id`·`revision`과 그 보고서의 `status`(`completed`·`partial`). 없으면 null이다.
   - `comparable`
   - `not_comparable_reason`: `no_report`·`not_computed_yet`·`report_unreadable`·`report_failed`·`report_cancelled`·`no_baseline`·`fingerprint_scheme_differs`·`baseline_unreadable`
