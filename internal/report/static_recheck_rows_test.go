@@ -169,4 +169,14 @@ func TestStaticRowsLeaveOutOpengrep(t *testing.T) {
 	if rows := StaticRowsShownFirst(d, in); len(rows) != 0 {
 		t.Fatalf("opengrep rows %+v", rows)
 	}
+	// TC-1708: asked for by their reference reason they are all there, and
+	// asking for a reason they do not have gives none.
+	in.Reference = RefNoisyRule
+	if rows := StaticRowsShownFirst(d, in); len(rows) == 0 || rows[0].Tool != opengrep.AnalyzerID {
+		t.Fatalf("rows of a noisy rule %+v", rows)
+	}
+	in.Reference = RefNotAProblem
+	if rows := StaticRowsShownFirst(d, in); len(rows) != 0 {
+		t.Fatalf("rows of another reason %+v", rows)
+	}
 }

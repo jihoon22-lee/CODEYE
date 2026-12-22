@@ -73,6 +73,9 @@ func TestToolResultsOfAStage(t *testing.T) {
 	putTask(t, w, "mypy.m02", domain.StageStaticAnalysis, domain.TaskFailed, "analyzer_error", "", nil)
 	putTask(t, w, "mypy.m01", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, analyzer("python.mypy", ""))
 	putTask(t, w, "pyright", domain.StageStaticAnalysis, domain.TaskUnsupported, "tool_not_configured", "", nil)
+	patterns := analyzer("any.opengrep", "")
+	patterns.Observations = []obsdoc.Observation{{ID: "g1", RuleID: "python.taint.ssrf", Category: "security", RawSeverity: ptr("ERROR"), RawMessage: "request input reaches a URL", Location: loc(2)}}
+	putTask(t, w, "opengrep", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, patterns)
 	leaks := analyzer("any.gitleaks", obsdoc.PurposeSecrets)
 	leaks.Observations = []obsdoc.Observation{{ID: "s1", RuleID: "generic", RawMessage: "secret", Location: loc(3)}}
 	putTask(t, w, "gitleaks", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, leaks)
@@ -112,7 +115,10 @@ func TestToolResultsOfAStage(t *testing.T) {
 	if !strings.Contains(text, "python.bandit B404: 1건, 예 app/a.py:1") {
 		t.Errorf("what is not shown first is counted: %s", text)
 	}
-	if len(s.Order) != 2 || s.Findings["F1"].TaskKey != "bandit" || s.Findings["F1"].ObservationID != "o1" || s.Findings["F2"].ObservationID != "s1" {
+	if !strings.Contains(text, "코드를 읽고 맞는지 정할 패턴 검사 결과 1건") || !strings.Contains(text, "F2 any.opengrep python.taint.ssrf app/a.py:2 ") || strings.Contains(text, "any.opengrep python.taint.ssrf: ") {
+		t.Errorf("rows of a noisy rule are handed over under ids: %s", text)
+	}
+	if len(s.Order) != 3 || s.Findings["F1"].TaskKey != "bandit" || s.Findings["F1"].ObservationID != "o1" || s.Findings["F2"].ObservationID != "g1" || s.Findings["F3"].ObservationID != "s1" {
 		t.Errorf("%v %v", s.Order, s.Findings)
 	}
 	went := map[string]string{}

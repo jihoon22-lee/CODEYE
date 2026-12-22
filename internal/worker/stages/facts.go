@@ -17,6 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jscpd"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/opengrep"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/severity"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
@@ -29,6 +30,7 @@ import (
 const (
 	maxHandedFindings = 300
 	maxHandedSecrets  = 100
+	maxHandedPatterns = 40
 	maxDeferredRules  = 60
 	maxMeasured       = 150
 	maxEdges          = 200
@@ -371,7 +373,11 @@ func (w *toolWork) static(f *facts) {
 		report.StaticRecheckRow
 		task string
 	}
-	var shown []row
+	// patterns are the rows of the pattern scan: the report sets all of them
+	// aside because no rule of it is right often enough (A192), and only
+	// reading the code tells which one is real. They are handed over so
+	// that the stage can.
+	var shown, patterns []row
 	type rest struct {
 		tool, rule string
 		n          int
@@ -420,6 +426,14 @@ func (w *toolWork) static(f *facts) {
 		in.Succeeded = doc.Outcome.TaskStatus == domain.TaskSucceeded
 		rows = report.StaticRowsShownFirst(doc, in)
 		mark()
+		if doc.Analyzer.ID == opengrep.AnalyzerID {
+			aside := in
+			aside.Reference = report.RefNoisyRule
+			for _, r := range report.StaticRowsShownFirst(doc, aside) {
+				first[fmt.Sprint(r.RuleID, "\x00", r.Path, "\x00", r.StartLine, "\x00", r.Message)] = true
+				patterns = append(patterns, row{r, t.spec.Key})
+			}
+		}
 		for _, o := range doc.Observations {
 			if o.Location == nil || o.Suppressed || o.Metric != nil {
 				continue
@@ -433,7 +447,9 @@ func (w *toolWork) static(f *facts) {
 			}
 		}
 	}
-	slices.SortStableFunc(shown, func(a, b row) int { return severity.Rank(b.Severity) - severity.Rank(a.Severity) })
+	bySeverity := func(a, b row) int { return severity.Rank(b.Severity) - severity.Rank(a.Severity) }
+	slices.SortStableFunc(shown, bySeverity)
+	slices.SortStableFunc(patterns, bySeverity)
 	list := func(title string, rows []row, limit int) {
 		lines := []string{}
 		for _, r := range rows[:min(len(rows), limit)] {
@@ -449,6 +465,9 @@ func (w *toolWork) static(f *facts) {
 		f.add(head+"(id, 도구, 규칙, 위치, 심각도, 설명)", lines...)
 	}
 	list("먼저 볼 도구 결과", shown, maxHandedFindings)
+	if len(patterns) > 0 {
+		list("코드를 읽고 맞는지 정할 패턴 검사 결과", patterns, maxHandedPatterns)
+	}
 	list("비밀 값 검사 결과", secrets, maxHandedSecrets)
 
 	var rests []*rest
