@@ -208,6 +208,9 @@ describe('failure headline', () => {
   it('covers a cancelled run, a recovery wait and a run status the server may add', () => {
     expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }])).text).toBe('분석이 취소되었습니다. 멈춘 곳: 빌드 단계.');
     expect(failureHeadline(ended('cancelled', [{ key: 'build', state: 'cancelled' }], { report: { revision: 1 } })).text).toContain(r.headline.reportSoFar);
+    // A run that asked for an analysis the service no longer does says to start again, and names no stage.
+    expect(failureHeadline(ended('cancelled', [{ key: 'source', state: 'cancelled', reasons: ['profile_replaced'] }]))).toEqual({
+      text: '분석 방식이 바뀌어 다시 시작해야 합니다.', lead: '분석 방식이 바뀌어 다시 시작해야 합니다.', rest: '', stageKey: null });
     expect(failureHeadline(ended('recovery_required', [{ key: 'code_review', state: 'running' }])).text).toBe(`${r.headline.recovery} 마지막 단계: AI 코드 검토 단계.`);
     expect(failureHeadline(ended('timed_out', [{ key: 'test', state: 'failed', counts: { timed_out: 1 } }])).text).toContain(r.headline.timedOut);
   });

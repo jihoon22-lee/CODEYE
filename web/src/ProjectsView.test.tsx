@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import sectioned from '../../examples/report.json';
-import { PROVIDERS, advance, backend, flush, openAccountMenu, renderApp, runCalls } from './harness';
+import { PROVIDERS, advance, backend, flush, openAccountMenu, renderApp, runCalls, startRun } from './harness';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { reportKo } from './locales/report-ko';
@@ -308,13 +308,13 @@ describe('starting a run', () => {
     expect(screen.getByText(t.runs.pathScope.invalid)).toBeTruthy();
     expect((screen.getByRole('button', { name: t.runs.start }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(field, { target: { value: 'web/\n./internal/report\nweb' } });
-    click(t.runs.pathScope.start(2));
+    startRun(t.runs.pathScope.start(2));
     await flush();
     fireEvent.change(field, { target: { value: 'internal/report/\nweb' } });
-    click(t.runs.pathScope.start(2));
+    startRun(t.runs.pathScope.start(2));
     await flush();
     fireEvent.change(field, { target: { value: '' } });
-    click(t.runs.start);
+    startRun();
     await flush();
     const posts = calls.filter(c => c.method === 'POST');
     expect(posts.map(p => p.url)).toEqual(Array(3).fill('/api/v1/projects/p1/runs'));
@@ -324,59 +324,25 @@ describe('starting a run', () => {
     expect(posts[2].headers['idempotency-key']).not.toBe(posts[0].headers['idempotency-key']);
   });
 
-  it('keeps the test run request separate from a normal run and retries its own request', async () => {
-    let attempt = 0;
-    const project = { ...PROJECT, analysis: { send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true } };
-    const { calls } = renderApp(backend({
-      'GET /api/v1/projects': () => json(200, { items: [project], next_cursor: null }),
-      'POST /api/v1/projects/p1/runs': () => (++attempt === 1 ? 'network' : undefined),
-    }));
-    await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.startWithTests);
-    await flush();
-    expect(screen.getByText(t.runs.retryNote)).toBeTruthy();
-    click(t.runs.start);
-    await flush();
-    click(t.runs.startWithTests);
-    await flush();
-    const posts = calls.filter(c => c.method === 'POST' && c.url === '/api/v1/projects/p1/runs');
-    expect(posts.map(p => (p.body as { profile: string }).profile)).toEqual(['with-tests', 'deep-review', 'with-tests']);
-    expect(posts[0].headers['idempotency-key']).toBe(posts[2].headers['idempotency-key']);
-    expect(posts[0].headers['idempotency-key']).not.toBe(posts[1].headers['idempotency-key']);
-  });
-
   it('retries a lost request with the same Idempotency-Key, then uses a new key for a new request', async () => {
     let attempt = 0;
     const { calls } = renderApp(backend({ 'POST /api/v1/projects/p1/runs': () => (++attempt === 1 ? 'network' : undefined) }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     expect(screen.getByText(t.runs.retryNote)).toBeTruthy();
-    click(t.runs.start);
+    startRun();
     await flush();
-    click(t.runs.start);
+    startRun();
     await flush();
     const posts = calls.filter(c => c.method === 'POST' && c.url === '/api/v1/projects/p1/runs');
     expect(posts).toHaveLength(3);
     expect(posts[0]!.headers['idempotency-key']).toBeTruthy();
     expect(posts[1]!.headers['idempotency-key']).toBe(posts[0]!.headers['idempotency-key']);
     expect(posts[2]!.headers['idempotency-key']).not.toBe(posts[0]!.headers['idempotency-key']);
-    expect(posts[0]!.body).toEqual({ profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } });
+    expect(posts[0]!.body).toEqual({ profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' } });
     expect(posts[0]!.headers['x-codeye-csrf']).toBeTruthy();
-  });
-
-  it('only opts into expanded model coverage for the selected run', async () => {
-    const { calls } = renderApp(backend());
-    await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    fireEvent.click(screen.getByText(t.runs.settings));
-    fireEvent.click(screen.getByLabelText(t.runs.extendedReview));
-    click(t.runs.start);
-    await flush();
-    const req = calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects/p1/runs');
-    expect(req?.body).toEqual({ profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full', review_coverage: 'extended' } });
   });
 
   it('keeps the same key after a server error too', async () => {
@@ -384,9 +350,9 @@ describe('starting a run', () => {
     const { calls } = renderApp(backend({ 'POST /api/v1/projects/p1/runs': () => (++attempt === 1 ? apiError(503, 'UNAVAILABLE', 'm', true) : undefined) }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
-    click(t.runs.start);
+    startRun();
     await flush();
     const keys = calls.filter(c => c.method === 'POST' && c.url.endsWith('/runs')).map(c => c.headers['idempotency-key']);
     expect(keys[0]).toBe(keys[1]);
@@ -397,7 +363,7 @@ describe('starting a run', () => {
       renderApp();
       await flush();
       fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-      click(t.runs.start);
+      startRun();
       await flush();
     })();
     expect(screen.getByText(t.runs.statusLabels.queued!)).toBeTruthy();
@@ -426,7 +392,7 @@ describe('run polling', () => {
     const app = renderApp(handler);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     return app;
   }
@@ -537,7 +503,7 @@ describe('cancellation', () => {
     const app = renderApp();
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     return app;
   }
@@ -550,7 +516,7 @@ describe('cancellation', () => {
     }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     click(t.runs.cancel);
     expect(calls.some(c => c.url.endsWith('/cancel'))).toBe(false); // nothing sent before confirming
@@ -569,7 +535,7 @@ describe('cancellation', () => {
     renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, view) }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     click(t.runs.cancel);
     click(t.runs.cancelYes);
@@ -582,7 +548,7 @@ describe('cancellation', () => {
     renderApp(backend({ 'POST /api/v1/runs/run1/cancel': () => apiError(409, 'CONFLICT') }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     click(t.runs.cancel);
     click(t.runs.cancelYes);
@@ -596,7 +562,7 @@ describe('cancellation', () => {
     renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, { id: 'run1', project_id: 'p1', status: 'cancelling', version: 3, snapshot_id: null, progress: { stage: '', plan_revision: null, completed_tasks: 0, total_tasks: null, estimated_percent: null, waiting_reason: null } }) }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    click(t.runs.start);
+    startRun();
     await flush();
     // The button stays, disabled, with the reason; the flow shows where the cancel stands.
     const cancel = screen.getByRole('button', { name: t.runs.cancel }) as HTMLButtonElement;

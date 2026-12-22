@@ -1,17 +1,15 @@
-// The staged analysis outside its report: its choice on the start and schedule forms, the names of
-// its thirteen stages, and what the run screen says while one of them runs. The report and the run
+// The analysis outside its report: what the start and schedule forms say of it, the names of its
+// thirteen stages, and what the run screen says while one of them runs. The report and the run
 // screen name a stage the same way.
 export const analysisStagesKo = {
   choice: {
     label: '분석 방식',
-    standard: '기본 분석',
-    // Every profile a run or a schedule can have, by its API value.
-    names: { 'deep-review': '기본 분석', 'with-tests': '테스트 포함 분석', stages: '단계별 분석' } as Record<string, string>,
-    staged: '단계별 분석',
+    // Every profile a stored run can have, by its API value.
+    names: { focused: '이전 방식', 'deep-review': '이전 방식', 'with-tests': '이전 방식(테스트 포함)', stages: '단계별 분석' } as Record<string, string>,
     line: '열세 단계를 차례로 거치며 빌드하고, 테스트하고, 앱을 써 보고, 부하를 겁니다. 두세 시간 걸립니다.',
     pullRequest: 'pull request는 바뀐 파일과 관련된 것만 봅니다. 포크에서 온 pull request는 코드를 실행하지 않아 빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트가 못 함으로 남습니다.',
-    start: '단계별 분석 시작',
-    startScoped: (n: number) => `선택한 경로 ${n}곳 단계별 분석 시작`,
+    start: '분석 시작',
+    startScoped: (n: number) => `선택한 경로 ${n}곳 분석 시작`,
     close: '닫기',
     codeOff: '"저장소의 빌드 스크립트 실행"이 꺼져 있어 빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트는 못 함으로 남습니다.',
     modelOff: '모델을 쓰지 않아 도구가 하는 일만 하고, 나머지는 못 함으로 남습니다.',

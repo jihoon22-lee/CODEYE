@@ -62,7 +62,7 @@ describe('pull-request addresses', () => {
     expect(created.body).toMatchObject({ source: { kind: 'git', repository_url: 'https://github.com/acme/widget' } });
     expect(a.calls.find(c => c.method === 'PUT')!.body).toMatchObject({ comment_on_pull_request: true, omit_comment_report_link: true });
     const run = a.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects/p-repo/runs')!;
-    expect(run.body).toEqual({ profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' }, pull_request: { number: 7, comment: true } });
+    expect(run.body).toEqual({ profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' }, pull_request: { number: 7, comment: true } });
     // The run shows its pull request and comment state.
     expect(screen.getByText(t.pullRequest.line(7, 'acme/widget'))).toBeTruthy();
     expect(screen.getByText(t.pullRequest.commentStates.posted!, { exact: false })).toBeTruthy();

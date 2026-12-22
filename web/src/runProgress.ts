@@ -252,6 +252,7 @@ export function failureHeadline(run: RunView): Headline {
   if (run.status === 'recovery_required') return recoveryHeadline(run);
   const h = r.headline;
   const stage = firstUnfinished(run);
+  if (run.status === 'cancelled' && stage?.reasons.includes('profile_replaced')) return { text: h.profileReplaced, lead: h.profileReplaced, rest: '', stageKey: null };
   // A partial run whose stages were only skipped names the skipped stage instead.
   const skipped = stage === null && run.status === 'partial' ? visibleStages(run).find(x => x.state === 'skipped') ?? null : null;
   const target = stage ?? skipped;

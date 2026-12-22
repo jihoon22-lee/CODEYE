@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import example from '../../examples/report-stages.json';
-import { STAGED_RUN_BODY, parseRun } from './api';
+import { RUN_BODY, parseRun } from './api';
 import { stagedReport } from './analysis/testReports';
 import { backend, flush, renderApp } from './harness';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
@@ -183,14 +183,14 @@ describe('a running staged analysis', () => {
   });
 });
 
-describe('choosing the staged analysis', () => {
-  const opened = () => fireEvent.click(screen.getByRole('button', { name: k.staged }));
-  const group = () => screen.getByRole('group', { name: k.staged });
+describe('starting an analysis', () => {
+  const opened = () => fireEvent.click(screen.getByRole('button', { name: t.runs.start }));
+  const group = () => screen.getByRole('group', { name: t.runs.start });
 
-  it('says what it does and how long it takes before it starts, and leaves the usual start as it is', async () => {
+  it('says what it does and how long it takes before it starts, and offers no other analysis', async () => {
     const app = await open({ analysis: ON });
-    expect(screen.getByRole('button', { name: t.runs.start })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: k.staged })).toBeNull();
+    expect(document.querySelectorAll('.project-actions button')).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: t.runs.start })).toBeNull();
     opened();
     expect(within(group()).getByText(k.line)).toBeTruthy();
     expect(group().querySelector('[data-staged-off]')).toBeNull();
@@ -199,15 +199,15 @@ describe('choosing the staged analysis', () => {
     expect(app.calls.some(c => c.method === 'POST')).toBe(false);
     fireEvent.click(start);
     await flush();
-    expect(app.calls.find(c => c.method === 'POST')!.body).toEqual(STAGED_RUN_BODY);
+    expect(app.calls.find(c => c.method === 'POST')!.body).toEqual(RUN_BODY);
   });
 
   it('closes without starting and gives the focus back to its button', async () => {
     const app = await open({ analysis: ON });
     opened();
     fireEvent.click(within(group()).getByRole('button', { name: k.close }));
-    expect(screen.queryByRole('group', { name: k.staged })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: k.staged }));
+    expect(screen.queryByRole('group', { name: t.runs.start })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t.runs.start }));
     expect(app.calls.some(c => c.method === 'POST')).toBe(false);
   });
 
@@ -232,12 +232,11 @@ describe('choosing the staged analysis', () => {
     expect(group().querySelector('[data-staged-off="model"]')!.textContent).toContain(t.quick.reasons.model_not_configured);
   });
 
-  it('can be chosen on the start screen and turns the code on in place', async () => {
+  it('is what the start screen begins, which turns the code on in place', async () => {
     const app = await open({}, { 'POST /api/v1/projects': () => json(201, PROJECT) }, '#/projects');
-    const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
-    expect(radio(k.standard).checked).toBe(true);
+    expect(document.querySelectorAll('.quick-form input[type="radio"]')).toHaveLength(0);
     fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r' } });
-    fireEvent.click(radio(k.staged));
+    expect(screen.getByText(k.line)).toBeTruthy();
     expect(document.querySelector('.staged-note')!.textContent).not.toContain(k.pullRequest);
     const note = document.querySelector<HTMLElement>('[data-staged-off="code"]')!;
     fireEvent.click(within(note).getByRole('button', { name: k.turnOn }));
@@ -246,10 +245,10 @@ describe('choosing the staged analysis', () => {
     await flush();
     const posts = app.calls.filter(c => c.method === 'POST');
     expect((posts[0]!.body as { analysis: unknown }).analysis).toEqual(ON);
-    expect(posts[1]!.body).toEqual(STAGED_RUN_BODY);
+    expect(posts[1]!.body).toEqual(RUN_BODY);
   });
 
-  it('can be chosen for a pull request, and says what of it is looked at', async () => {
+  it('is what a pull request gets, and says what of it is looked at', async () => {
     const pr = { number: 7, url: 'https://github.com/o/r/pull/7', repository: 'github.com/o/r', title: 'Fix', base_ref: 'main', base_sha: 'a'.repeat(40),
       head_ref: 'fix', head_sha: 'b'.repeat(40), head_repository: 'o/r', changed_files: 3, resolved_at: ago(1),
       comment: { requested: false, state: 'not_requested', attempts: 0, next_attempt_at: null, reason: null, url: null, updated_at: ago(1) } };
@@ -258,36 +257,44 @@ describe('choosing the staged analysis', () => {
       'POST /api/v1/projects/p1/runs': () => json(202, { id: 'run1', status: 'queued', version: 1, url: '/api/v1/runs/run1' }),
       'GET /api/v1/runs/run1': () => json(200, { ...stagedRun({}), pull_request: pr }),
     }, '#/projects');
-    const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
     fireEvent.change(screen.getByLabelText(t.quick.field), { target: { value: 'https://github.com/o/r/pull/7' } });
-    expect(radio(k.standard).checked).toBe(true);
-    fireEvent.click(radio(k.staged));
     expect(document.querySelector('.staged-note')!.textContent).toContain(k.pullRequest);
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
     const run = app.calls.find(c => c.method === 'POST' && c.url.endsWith('/runs'))!;
-    expect(run.body).toEqual({ ...STAGED_RUN_BODY, pull_request: { number: 7 } });
+    expect(run.body).toEqual({ ...RUN_BODY, pull_request: { number: 7 } });
     expect(document.querySelector('.pull-request')!.textContent).toContain(t.pullRequest.filesStaged(3));
   });
 
-  it('can be scheduled, and a schedule says which analysis it runs', async () => {
+  it('is what a schedule runs, and the form says what it could not do now', async () => {
     const schedule = { id: 's1', project_id: 'p1', cron: '@weekly', timezone: 'UTC', overlap: 'coalesce_latest', misfire: 'latest_once', enabled: true, version: 1, next_run_at: null,
-      created_at: ago(1), updated_at: ago(1), last_occurrence: null, pending_occurrence: null, run: STAGED_RUN_BODY };
+      created_at: ago(1), updated_at: ago(1), last_occurrence: null, pending_occurrence: null, run: RUN_BODY };
     let items: unknown[] = [];
     const app = await open({ analysis: { ...ON, run_build_scripts: false } }, {
       'GET /api/v1/projects/p1/schedules': () => json(200, { items, can_manage: true }),
       'POST /api/v1/projects/p1/schedules': () => { items = [schedule]; return json(201, schedule); },
     });
-    const select = screen.getByLabelText<HTMLSelectElement>(k.label);
-    expect(select.value).toBe('deep-review');
-    fireEvent.change(select, { target: { value: 'stages' } });
-    const form = select.closest('form')!;
+    const form = screen.getByLabelText(t.schedules.cron).closest('form')!;
     expect(within(form).getByText(k.line)).toBeTruthy();
     expect(form.querySelector('[data-staged-off="code"]')).not.toBeNull();
     fireEvent.change(screen.getByLabelText(t.schedules.cron), { target: { value: '@weekly' } });
     fireEvent.click(screen.getByRole('button', { name: t.schedules.create }));
     await flush();
-    expect((app.calls.find(c => c.method === 'POST')!.body as { run: unknown }).run).toEqual(STAGED_RUN_BODY);
-    expect(document.querySelector('ul.schedules')!.textContent).toContain(k.names.stages);
+    expect((app.calls.find(c => c.method === 'POST')!.body as { run: unknown }).run).toEqual(RUN_BODY);
+    expect(document.querySelector('ul.schedules')!.textContent).toContain('@weekly');
+  });
+});
+
+describe('a run that asked for an analysis the service no longer does', () => {
+  it('says to start again, and starting it again opens the new run', async () => {
+    const replaced = stagedRun({ source: { state: 'cancelled', reasons: ['profile_replaced'] } }, { status: 'cancelled', started_at: null, finished_at: ago(1) });
+    const app = await openRun(replaced, {
+      'POST /api/v1/runs/run1/retry': () => json(202, { id: 'run2', status: 'queued', version: 1, url: '/api/v1/runs/run2', retry: 'new_run' }),
+      'GET /api/v1/runs/run2': () => json(200, { ...stagedRun({}), id: 'run2' }),
+    });
+    expect(document.querySelector('.run-sentence')!.textContent).toBe(rp.headline.profileReplaced);
+    fireEvent.click(screen.getByRole('button', { name: t.runs.retry }));
+    await flush();
+    expect(app.calls.some(c => c.method === 'GET' && c.url === '/api/v1/runs/run2')).toBe(true);
   });
 });

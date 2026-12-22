@@ -76,6 +76,8 @@ export const runProgressKo = {
     timedOut: '시간이 초과되어 분석이 끝나지 못했습니다.',
     partial: '일부만 끝났습니다.',
     cancelled: '분석이 취소되었습니다.',
+    // The run asked for an analysis this service no longer does; it ended without starting.
+    profileReplaced: '분석 방식이 바뀌어 다시 시작해야 합니다.',
     // By the cause the server gives (recovery.cause); the first is for a cause this screen does
     // not know or a server that does not say.
     recovery: '분석하던 컴퓨터에서 작업이 모두 멈췄는지 확인하지 못했습니다.',

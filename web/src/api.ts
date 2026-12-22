@@ -258,14 +258,12 @@ export type RunView = {
 // absent on servers that predate it (they always retry).
 export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { task_key?: string; code: string }[]; on_confirm?: string };
 
-export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
-export const TEST_RUN_BODY = { ...RUN_BODY, profile: 'with-tests' } as const;
-// The thirteen stages of the analysis guide in order.
-export const STAGED_RUN_BODY = { ...RUN_BODY, profile: 'stages' } as const;
+// Every analysis takes the thirteen stages of the analysis guide in order.
+export const RUN_BODY = { profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
 export type ManualRunBody = {
-  profile: 'deep-review' | 'with-tests' | 'stages';
+  profile: 'stages';
   source_policy: 'latest_at_acquire';
-  scope: ({ kind: 'full' } | { kind: 'paths'; paths: string[] }) & { review_coverage?: 'extended' };
+  scope: { kind: 'full' } | { kind: 'paths'; paths: string[] };
 };
 
 // Either a declared source, or an absolute folder path on the server that it maps onto a folder
@@ -377,7 +375,7 @@ export type Schedule = {
   run?: { profile: string };
 };
 export type ScheduleList = { items: Schedule[]; can_manage: boolean };
-export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY | typeof STAGED_RUN_BODY };
+export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY };
 
 // The subset of EventSource the run stream uses; injectable for tests.
 export type EventSourceLike = {
@@ -592,8 +590,8 @@ export function createApi(options: ApiOptions = {}) {
     createRun: (projectId: string, idempotencyKey: string, body: ManualRunBody = RUN_BODY) =>
       json({ method: 'POST', path: `/api/v1/projects/${encodeURIComponent(projectId)}/runs`, body, headers: { 'Idempotency-Key': idempotencyKey } }, parseAck),
     // A pull-request run; comment null follows the project's remembered choice.
-    createPullRequestRun: (projectId: string, idempotencyKey: string, number: number, comment: boolean | null, profile: ManualRunBody['profile']) =>
-      json({ method: 'POST', path: `/api/v1/projects/${encodeURIComponent(projectId)}/runs`, body: pullRequestRunBody(number, comment, profile), headers: { 'Idempotency-Key': idempotencyKey } }, parseAck),
+    createPullRequestRun: (projectId: string, idempotencyKey: string, number: number, comment: boolean | null) =>
+      json({ method: 'POST', path: `/api/v1/projects/${encodeURIComponent(projectId)}/runs`, body: pullRequestRunBody(number, comment), headers: { 'Idempotency-Key': idempotencyKey } }, parseAck),
     // The comment the run posts or would post; nothing is posted.
     previewPullRequestComment: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: `${run(id)}/pull-request-comment`, signal }, parseCommentPreview),
     getRun: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: run(id), signal }, parseRun),

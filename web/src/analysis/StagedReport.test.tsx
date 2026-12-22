@@ -359,7 +359,7 @@ describe('the comparison with an earlier analysis', () => {
     const baseline = { ...structuredClone(earlier), demo: false, run_id: 'run-before' } as any;
     open(stagedReport(example), { baseline, comparison: true });
     expect(await screen.findByText(ko.history.comparedTools)).toBeTruthy();
-    expect(screen.getByText('분석 방식: 기본 분석 → 단계별 분석')).toBeTruthy();
+    expect(screen.getByText('분석 방식: 이전 방식 → 단계별 분석')).toBeTruthy();
     expect(screen.queryByRole('region', { name: t.comparison.stages })).toBeNull();
   });
 
