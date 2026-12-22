@@ -163,6 +163,7 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 | 상황 | 끊긴 이유 |
 |---|---|
 | 공급자가 답하지 않음, 사용량 제한, 키 거부, 없는 모델 | `model_unavailable`, `model_rate_limited`, `model_auth_failed`, `model_not_found`. 남긴 기록이 없으면 task는 `failed`다 |
+| 서버가 요청을 받지 않음(HTTP 400, 413, 415, 422) | `model_request_refused`. 남긴 기록이 없으면 task는 `failed`다. 그림을 본 대화면 [그림 없이 한 번 더 연다](EXECUTION.md#하지-못하는-조건) |
 | 대화의 시간이 다 됨 | `stage_conversation_timeout` |
 | 두 번 이어 물어도 끝맺지 않음 | `stage_conversation_unfinished` |
 | 이벤트가 5분 동안 오지 않음, 출력 상한에서 멈춤 | `model_step_timeout`, `model_step_output_cap` |

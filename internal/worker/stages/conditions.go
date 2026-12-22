@@ -1,6 +1,8 @@
 package stages
 
 import (
+	"net/http"
+
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
@@ -22,6 +24,9 @@ const (
 	ReasonUnfinished = "stage_conversation_unfinished"
 	// ReasonTimeout: the conversation's time limit was reached.
 	ReasonTimeout = "stage_conversation_timeout"
+	// ReasonRequestRefused: the model's server refused the request itself,
+	// the same one each time it was asked.
+	ReasonRequestRefused = "model_request_refused"
 	// ReasonBuildFailed: the app did not start in the build stage.
 	ReasonBuildFailed = "stage_app_not_started"
 	// ReasonNothingGiven: the stage before left nothing to work through.
@@ -76,6 +81,7 @@ var conditions = map[string]condition{
 		Unblock: "도구 호출이 확인된 모델을 연결하거나 OpenCode 설정 파일에 등록한 모델을 고르고 다시 분석한다"},
 
 	"model_unavailable":          {Reason: "모델이 답하지 않았다", Unblock: "모델 서버가 도는지 확인하고 다시 분석한다"},
+	ReasonRequestRefused:         {Reason: "모델 서버가 요청을 받지 않았다", Unblock: "관리자가 모델 서버의 기록에서 거절한 까닭을 확인한 다음 다시 분석한다"},
 	"model_rate_limited":         {Reason: "모델 공급자의 사용량 제한에 걸렸다", Unblock: "사용량 제한이 풀린 다음 다시 분석한다"},
 	opencode.ReasonStepTimeout:   {Reason: "모델이 5분 넘게 아무것도 보내지 않았다", Unblock: "모델 서버가 답하는지 확인하고 다시 분석한다"},
 	opencode.ReasonAuthFailed:    {Reason: "모델 공급자가 인증 정보를 거부했다", Unblock: "관리자가 모델의 인증 정보를 고친 다음 다시 분석한다"},
@@ -118,6 +124,19 @@ func conditionOf(code string) condition {
 	}
 	c.Code = code
 	return c
+}
+
+// requestRefused reports an answer that says the request is wrong or too
+// large, not that the server is away: waiting does not change it.
+func requestRefused(r opencode.Reply) bool {
+	if r.Reason != "model_unavailable" || r.Provider == nil {
+		return false
+	}
+	switch r.Provider.Status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
 }
 
 // modelGone reports a provider answer that no later call can change.

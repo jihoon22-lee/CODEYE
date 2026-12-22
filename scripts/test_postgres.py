@@ -79,7 +79,7 @@ SMOKES = {
     "instance": ("instance_smoke", "codeye start/up, backup and restore"),
     "web-service": ("web_service_smoke", "one service, several users over HTTP and TLS (TC-263, TC-264)"),
     "instance-model": ("instance_model_smoke", "model settings through a real OpenCode (TC-184, TC-272)"),
-    "stages": ("stage_smoke", "the thirteen stages with a scripted mock model through a real OpenCode (TC-1717), then from the saved checklist (TC-1739)"),
+    "stages": ("stage_smoke", "the thirteen stages with a scripted mock model through a real OpenCode (TC-1717), then from the saved checklist (TC-1739) and with a model server that takes few pictures (TC-1829)"),
     "stages-pull-request": ("stage_pull_request_smoke", "the thirteen stages of a pull request on a fake GitHub, with the scripted mock model through a real OpenCode (TC-1773)"),
 }
 

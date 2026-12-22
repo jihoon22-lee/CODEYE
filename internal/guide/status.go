@@ -238,6 +238,32 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 	return out
 }
 
+// Rest is the part of a share the records in lists leave to another
+// conversation, nil when nothing of it is missing. An entry the stage need
+// not go through stays in it as long as no record names it.
+func (p *Pack) Rest(stage *Stage, before *Result, lists map[string][]Entry, share Share) Share {
+	if len(p.Missing(stage, before, lists, share, nil)) == 0 {
+		return nil
+	}
+	named := map[string]bool{}
+	for _, list := range []string{listChecks, "verdicts"} {
+		for _, e := range lists[list] {
+			for _, field := range []string{"checklist_id", "promise_id", "problem_id"} {
+				named[e.Str(field)] = true
+			}
+		}
+	}
+	out := Share{}
+	for list, entries := range share {
+		for _, e := range entries {
+			if !named[e.Str("id")] || len(p.Missing(stage, before, lists, Share{list: {e}}, nil)) > 0 {
+				out[list] = append(out[list], e)
+			}
+		}
+	}
+	return out
+}
+
 // Unseen are the screens of a share that were used without a picture kept of
 // any of it. It lowers no status. A desktop program has no page a browser
 // could keep.

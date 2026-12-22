@@ -108,7 +108,7 @@ func (s *fakeSpace) Browser(_ context.Context, a space.BrowserAction) (space.Rep
 			return space.Reply{}, err
 		}
 		s.f.commands[len(s.f.commands)-1].Image = file
-		r.Command.Image = file
+		r.Command.Image, r.Image, r.Output = file, []byte("\x89PNG "+a.Name), "saved "+file+"\n"+r.Output
 	}
 	return r, nil
 }
