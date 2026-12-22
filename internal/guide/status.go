@@ -409,9 +409,11 @@ type Records struct {
 	Commands int
 	Findings []string
 	// Filled is how many entries the platform wrote for what no
-	// conversation reached, and Fill why.
-	Filled int
-	Fill   string
+	// conversation reached, and Fill why. OverLimit is how many of them were
+	// left out by a limit of the platform, before any conversation.
+	Filled    int
+	OverLimit int
+	Fill      string
 	// Untouched: the lists hold nothing but what the stage started with.
 	Untouched bool
 	// Unfound are the entries it was to find again and did not (Start).
@@ -428,8 +430,10 @@ const (
 	WhyNoRecords  = "stage_without_records"
 	WhyNoCommand  = "stage_without_command"
 	WhyIncomplete = "stage_incomplete"
-	WhyCut        = "stage_cut_short"
-	WhyApplies    = "stage_applies"
+	// WhyOverLimit: all that is left is what the platform's limit left out.
+	WhyOverLimit = "stage_over_limit"
+	WhyCut       = "stage_cut_short"
+	WhyApplies   = "stage_applies"
 )
 
 // Settled is a stage's status as the platform decided it.
@@ -562,7 +566,11 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 		case out.Why == WhyModel && r.Filled > 0:
 			// Also where a conversation called its own part partial: the
 			// stage did not end on that word.
-			lower(StatusPartial, WhyIncomplete, r.Fill, unblockTime)
+			why := WhyIncomplete
+			if out.Status == StatusDone && r.Filled == r.OverLimit && len(gaps) == 0 {
+				why = WhyOverLimit
+			}
+			lower(StatusPartial, why, r.Fill, unblockTime)
 		case out.Status == StatusDone && len(gaps) > 0:
 			change("했음으로 끝냈지만 남은 것이 있다. %s", gapText(gaps))
 			lower(StatusPartial, WhyIncomplete, gapText(gaps), "")

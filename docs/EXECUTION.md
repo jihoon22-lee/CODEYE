@@ -155,6 +155,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | 명령이 꼭 필요한 단계(빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트)에 끝까지 돌아간 명령이 없다 | `not_done` | `stage_without_command` |
 | 끝맺지 못한 대화가 있다 | 기록이 있으면 `partial`, 없으면 `not_done` | `stage_cut_short` |
 | 맡은 것 가운데 결과가 없는 것이 있다. 문제 재확인에서 다시 따지지 못한 문제도 여기에 든다 | `partial` | `stage_incomplete` |
+| 문제 재확인에서 한 분석에 다시 따지는 수(40개)를 넘은 문제만 남았다. 판정을 남기지 못했거나 `partial`, `not_done`으로 끝낸 대화가 없다 | `partial` | `stage_over_limit` |
 | 해당한다고 정해진 단계를 `not_applicable`로 끝냈다 | 기록이 있으면 `partial`, 없으면 `not_done` | `stage_applies` |
 
 대화를 열지 못한 단계는 [하지 못하는 조건](#하지-못하는-조건)의 코드가 규칙이다. 예약 실행은 이 값으로 [다시 분석할지](#입력이-같은-예약-실행의-생략)를 정한다.
@@ -1408,6 +1409,7 @@ codeye serve --reconcile-interval 5s
           - 열세 단계는 모두 다음 가운데 하나여야 한다([A244](DECISIONS.md#분석-단계)).
             - `done`이나 `not_applicable`이다.
             - `partial`이나 `not_done`이지만 모델이 그렇게 끝냈다(`decided_by`가 `stage_reported`).
+            - `partial`이지만 문제 재확인의 상한을 넘은 문제만 남았다(`stage_over_limit`). 상한은 제품이 정한 수라 다시 분석해도 그만큼만 따진다.
             - 대화를 열지 못한 조건이 허용 목록에 있다(모델 미설정, 저장소 코드 미허용 등).
           - 그래서 대화가 하나라도 끝맺지 못한 단계, 맡은 것이 남은 단계, 시간을 다 쓴 단계, 기록이 없는 단계가 있으면 분석한다. 단계의 task는 이때도 `succeeded`라 단계의 상태를 봐야 안다. `analysis`가 없는 이전 보고서에는 이 검사가 없다.
           - AI 검토 항목은 `accepted`·`not_planned`이거나 허용된 task 사유로 끝난 것이어야 하며(`result_missing`·`result_rejected`·불완전한 수락은 분석)

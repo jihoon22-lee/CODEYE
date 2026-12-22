@@ -625,9 +625,11 @@ func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guid
 				}
 			}
 		}
+		reached := r.Filled
 		for _, p := range over {
 			put(p, fmt.Sprintf("한 분석에서 다시 따지는 %d개를 넘었다", a.limits.Problems))
 		}
+		r.OverLimit = r.Filled - reached
 		if r.Filled > 0 {
 			r.Fill = fmt.Sprintf("문제 %d개는 다시 따지지 못해 확인 못 함으로 남겼다", r.Filled)
 		}

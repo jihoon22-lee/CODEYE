@@ -283,9 +283,12 @@ const (
 	stageNotDone       = "not_done"
 	stageNotApplicable = "not_applicable"
 	// stageReported is the decided_by of a stage that ended as its model
-	// said. Every other rule means that the platform lowered the status or
-	// that a conversation was cut off.
+	// said. A rule not named here means that the platform lowered the status
+	// or that a conversation was cut off.
 	stageReported = "stage_reported"
+	// stageOverLimit is the decided_by of a stage that left only what a
+	// limit of the platform leaves out of every analysis.
+	stageOverLimit = "stage_over_limit"
 	// withoutCommands is the limitation of a stage that can use commands and
 	// was held without them.
 	withoutCommands = "stage_held_without_commands"
@@ -322,16 +325,17 @@ type stage struct {
 }
 
 // stands reports whether the same inputs would leave the stage no better
-// off: it was done or does not apply, its model ended it, or it was not held
-// for a reason that repeats. A stage that was cut off, by the provider, a
-// time limit or a cleanup nobody confirmed, may be done next time, also when
-// all its other conversations ended.
+// off: it was done or does not apply, its model ended it, it left only what
+// the platform's limit leaves out, or it was not held for a reason that
+// repeats. A stage that was cut off, by the provider, a time limit or a
+// cleanup nobody confirmed, may be done next time, also when all its other
+// conversations ended.
 func (s stage) stands() bool {
 	switch s.Status {
 	case stageDone, stageNotApplicable:
 		return true
 	case stagePartial, stageNotDone:
-		return s.DecidedBy == stageReported || s.Condition != "" && Repeatable(s.Condition)
+		return s.DecidedBy == stageReported || s.DecidedBy == stageOverLimit || s.Condition != "" && Repeatable(s.Condition)
 	}
 	return false
 }

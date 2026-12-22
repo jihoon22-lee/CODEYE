@@ -44,7 +44,7 @@ func TestBuiltPartialReportIsASkipBasis(t *testing.T) {
 // The report of an analysis by stages is a basis when each stage ended as its
 // model said or for want of what the settings withhold, and none when one was
 // cut off or left no record: every task succeeded and no limitation says so
-// (TC-1822, TC-1823).
+// (TC-1822, TC-1823, TC-1824).
 func TestStagesReportAsASkipBasis(t *testing.T) {
 	// ended is a run whose stages are done but for what change does to them.
 	ended := func(change func(s *stagesRun)) Report {
@@ -79,6 +79,7 @@ func TestStagesReportAsASkipBasis(t *testing.T) {
 	}{
 		{"every stage done", func(*stagesRun) {}, ""},
 		{"ended in part by the model", func(s *stagesRun) { undone(s, "app", "partial", guide.WhyModel, "") }, ""},
+		{"only problems over the limit left", func(s *stagesRun) { undone(s, "recheck", "partial", guide.WhyOverLimit, "") }, ""},
 		{"not allowed to run the project", func(s *stagesRun) {
 			undone(s, "app", "not_done", "repository_code_not_allowed", "repository_code_not_allowed")
 			s.limits = map[string][]string{"code_review": {"stage_held_without_commands"}}

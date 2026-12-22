@@ -265,8 +265,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1819 | 앱 단계의 첫 대화가 PostgreSQL에 자료를 넣고 끄지 않은 채 끝남. 뒤 대화와 다음 단계가 DB를 띄움 | 뒤 대화의 DB에 자료가 있고 답이 그렇게 말한다. 같은 대화의 둘째 DB와 다음 단계의 DB는 비어 있다 | REQ-055,057; [A242](DECISIONS.md#분석-단계) |
 | TC-1820 | 두 대화가 같은 이름으로 화면을 저장하고 기록에 그 이름을 적음 | 파일이 둘 다 남고, 기록과 보고서가 각자 저장한 화면을 가리킨다 | REQ-055,060; [A242](DECISIONS.md#분석-단계) |
 | TC-1821 | 써 본 화면 항목에 저장한 화면이 없음. 브라우저가 없는 노드, 데스크톱 앱만 있는 프로젝트 | 브라우저가 있으면 항목의 이름을 한 번 알리고 두 번째 끝내기는 받는다. 상태는 그대로다. 나머지는 묻지 않는다 | REQ-055,056; [A243](DECISIONS.md#분석-단계) |
-| TC-1822 | 소스와 설정이 그대로인 예약 실행. 직전 분석에 끊긴 단계(모델 서버 끊김, 대화 시간 한도, 분석 시간 한도, 복구 뒤 시작 못 함), 여러 대화 중 하나만 끊긴 단계, 맡은 것이 남은 단계, 기록이 없는 단계, 처음 보는 규칙의 단계가 있음 | 모두 다시 분석하고 `inputs_reason`이 `basis_report_not_repeatable:stage:<단계>:<규칙>`이다. 다시 따지지 못한 문제가 있는 재확인은 다른 대화가 `partial`로 끝냈어도 `stage_incomplete`다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
+| TC-1822 | 소스와 설정이 그대로인 예약 실행. 직전 분석에 끊긴 단계(모델 서버 끊김, 대화 시간 한도, 분석 시간 한도, 복구 뒤 시작 못 함), 여러 대화 중 하나만 끊긴 단계, 맡은 것이 남은 단계(재확인의 상한만 넘은 것은 TC-1824), 기록이 없는 단계, 처음 보는 규칙의 단계가 있음 | 모두 다시 분석하고 `inputs_reason`이 `basis_report_not_repeatable:stage:<단계>:<규칙>`이다. 다시 따지지 못한 문제가 있는 재확인은 다른 대화가 `partial`로 끝냈어도 `stage_incomplete`다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1823 | 같은 예약 실행. 직전 분석의 단계가 모두 했음이나 해당 없음이거나, 모델이 스스로 `partial`이나 `not_done`으로 끝냈거나, 모델 미설정이나 저장소 코드 미허용으로 하지 못함. 단계 기록이 없는 이전 보고서 | 생략한다. 명령 없이 한 단계의 한계는 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 이전 보고서의 판단은 그대로다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
+| TC-1824 | 다시 따질 문제가 상한(40개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -395,7 +396,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestPicturesOfOneNameStayApart` | TC-1820 | 없음 |
 | `TestPictureOfAScreenIsAskedForOnce`, `TestUnseenScreensAreNamed` | TC-1821 | 없음 |
 | `TestCutRecheckIsNotTheModelsWord`, `TestSharesWithoutTimeCutTheStage` | TC-1822 | 없음 |
-| `TestReportOfStages`, `TestStagesReportAsASkipBasis` | TC-1822, TC-1823 | 없음 |
+| `TestReportOfStages`, `TestStagesReportAsASkipBasis` | TC-1822~TC-1824 | 없음 |
+| `TestProblemsOverTheLimitHaveTheirOwnRule`, `TestStatusComesFromTheRecords` | TC-1824 | 없음 |
 | `TestScheduleAnalysesAgainAfterACutStage` | TC-1822, TC-1823 | `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
 | [`scripts/test_guide_score.py`](../scripts/test_guide_score.py) | TC-1670, TC-1719 | 연습용 앱을 실제 모델로 분석한 보고서의 채점 |
 
@@ -1771,7 +1773,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
 | REQ-040 | REPORT, API | TC-470~473, TC-644 |
 | REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
-| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822,1823 |
+| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1824 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523 |
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773 |
@@ -1780,7 +1782,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1823 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1824 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |

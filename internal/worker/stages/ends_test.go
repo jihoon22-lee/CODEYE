@@ -126,6 +126,35 @@ func TestCutRecheckIsNotTheModelsWord(t *testing.T) {
 	}
 }
 
+// TC-1824: a recheck that left nothing but the problems over the limit says
+// so by a rule of its own. With a conversation cut off as well it does not.
+func TestProblemsOverTheLimitHaveTheirOwnRule(t *testing.T) {
+	at := object{"locations": []string{"app/main.py:4"}}
+	for _, c := range []struct {
+		limit  int
+		why    string
+		reason string
+	}{
+		{1, guide.WhyOverLimit, "문제 2개는 다시 따지지 못해"},
+		{2, guide.WhyIncomplete, "문제 2개는 다시 따지지 못해"},
+	} {
+		r := newRig(t, testBase(), Limits{Problems: c.limit}, func(c *chat) opencode.Reply {
+			id := c.share()[0]
+			if id == "p-medium" {
+				return opencode.Reply{Text: "모르겠다"}
+			}
+			c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+			return c.finish("done", "", "")
+		})
+		r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-high", "error", "high", at), problem("p-medium", "error", "medium", at), problem("p-low", "error", "low", at)}})
+		r.run(stageTask("recheck"))
+		p, d := r.parts["recheck"], r.docs["recheck"]
+		if len(d.Conversations) != c.limit || p.Status != "partial" || d.Why != c.why || !strings.Contains(p.Reason, c.reason) || p.Unblock != "볼 범위를 좁혀 다시 분석한다" {
+			t.Errorf("limit %d: %s %+v, %d conversations", c.limit, d.Why, p, len(d.Conversations))
+		}
+	}
+}
+
 // TC-1713: nothing to hand out is no work, unless the stage before did not
 // get to it.
 func TestStageWithNothingHandedOver(t *testing.T) {

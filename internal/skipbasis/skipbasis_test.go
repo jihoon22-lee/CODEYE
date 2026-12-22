@@ -97,10 +97,10 @@ func TestReport(t *testing.T) {
 }
 
 // An analysis by stages stands when every stage was done, does not apply,
-// ended as its model said, or was not held for a reason the same inputs give
-// again. One that was cut off, whose record is missing or that names a rule
-// nobody listed does not, whatever the report's limitations say (TC-1822,
-// TC-1823).
+// ended as its model said, left only what the platform's limit leaves out,
+// or was not held for a reason the same inputs give again. One that was cut
+// off, whose record is missing or that names a rule nobody listed does not,
+// whatever the report's limitations say (TC-1822, TC-1823, TC-1824).
 func TestReportOfStages(t *testing.T) {
 	stage := func(id, status, by, condition string) string {
 		s := `{"id":"` + id + `","status":"` + status + `","decided_by":"` + by + `"`
@@ -118,6 +118,7 @@ func TestReportOfStages(t *testing.T) {
 	for _, c := range []struct{ name, body, why string }{
 		{"all done or not applicable", report(lims, stage("summary", "done", "stage_reported", ""), stage("load", "not_applicable", "stage_does_not_apply", "stage_does_not_apply")), ""},
 		{"ended in part by the model", report(lims, stage("app", "partial", "stage_reported", ""), stage("load", "not_done", "stage_reported", "")), ""},
+		{"only problems over the limit left", report(lims, stage("recheck", "partial", "stage_over_limit", "")), ""},
 		{"no model", report(`"ai_review_not_performed"`, stage("documents", "not_done", "model_not_configured", "model_not_configured")), ""},
 		{"no permission to run the project", report(lims+","+held, withheld, stage("app", "not_done", "repository_code_not_allowed", "repository_code_not_allowed")), ""},
 		{"the app did not start", report(lims, stage("build", "partial", "stage_reported", ""), stage("app", "not_done", "stage_app_not_started", "stage_app_not_started")), ""},
