@@ -1,0 +1,164 @@
+package stages
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
+)
+
+func testGuide(t *testing.T) *guide.Pack {
+	t.Helper()
+	p, err := guide.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) {
+	t.Helper()
+	p := testGuide(t)
+	files := newSnapshotFiles(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
+	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: lineCounts{files}})
+	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }), b
+}
+
+func call(t *testing.T, s stagetools.Toolset, tool string, args any) stagetools.Result {
+	t.Helper()
+	b, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Call(context.Background(), tool, b)
+}
+
+type object = map[string]any
+
+// TC-1704: a model records one entry at a time. A wrong one comes back with
+// the field and how to put it right, the same name replaces the entry, and
+// what was recorded can be read back.
+func TestRecordingTools(t *testing.T) {
+	p, b := testPen(t, "environment")
+	good := object{"id": "shop", "kind": "web_app", "path": "app", "role": "주문을 받는다"}
+	if r := call(t, p, "record", object{"list": "components", "entry": good}); r.IsError || r.Text != "기록했다. components 1건." {
+		t.Fatalf("%+v", r)
+	}
+	r := call(t, p, "record", object{"list": "components", "entry": object{"id": "shop", "kind": "website", "path": "app", "role": "주문"}})
+	if !r.IsError || !strings.HasPrefix(r.Text, "refused: invalid_entry\n") || !strings.Contains(r.Text, "- kind: ") || !strings.Contains(r.Text, "web_app") {
+		t.Fatalf("%+v", r)
+	}
+	good["role"] = "주문과 결제를 받는다"
+	if r = call(t, p, "record", object{"list": "components", "entry": good}); r.IsError || !strings.HasPrefix(r.Text, "바꿔 기록했다") {
+		t.Fatalf("%+v", r)
+	}
+	if r = call(t, p, "records", object{"list": "components"}); r.IsError || !strings.Contains(r.Text, "주문과 결제") || len(b.Lists()["components"]) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	for _, args := range []any{object{}, object{"list": "components"}, object{"list": 3, "entry": good}} {
+		if r = call(t, p, "record", args); !r.IsError || !strings.HasPrefix(r.Text, "refused: invalid_arguments") {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+	for _, d := range p.Definitions() {
+		if d.Name == "record" && !strings.Contains(string(d.InputSchema), `"enum":["languages","components","entry_points","applicability"]`) {
+			t.Errorf("the lists of the stage are named: %s", d.InputSchema)
+		}
+	}
+}
+
+// TC-1704: finish is asked for a reason where one is due, and a done that
+// leaves something open is sent back twice before it is taken.
+func TestFinishIsSentBackWhileSomethingIsOpen(t *testing.T) {
+	p, _ := testPen(t, "environment", guide.Gap{What: "비어 있는 목록", Names: []string{"components"}})
+	for _, args := range []object{{}, {"status": "finished"}, {"status": "partial"}, {"status": "not_done", "reason": "막혔다"}} {
+		if r := call(t, p, "finish", args); !r.IsError || p.finished() != nil {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+	for range finishRefusals {
+		if r := call(t, p, "finish", object{"status": "done"}); !r.IsError || !strings.Contains(r.Text, "비어 있는 목록: components") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	select {
+	case <-p.done:
+		t.Fatal("not finished yet")
+	default:
+	}
+	if r := call(t, p, "finish", object{"status": "done", "reason": " "}); r.IsError {
+		t.Fatalf("%+v", r)
+	}
+	<-p.done
+	if got := p.finished(); got == nil || got.Status != "done" {
+		t.Fatalf("%+v", got)
+	}
+	if r := call(t, p, "finish", object{"status": "not_done", "reason": "x", "unblock": "y"}); r.IsError || p.finished().Status != "done" {
+		t.Errorf("the first word stays: %+v", r)
+	}
+	secret := "ghp_" + strings.Repeat("a1B2", 9)
+	p, _ = testPen(t, "environment")
+	call(t, p, "finish", object{"status": "partial", "reason": "토큰 " + secret + " 때문에 막혔다"})
+	if got := p.finished(); got == nil || strings.Contains(got.Reason, secret) {
+		t.Errorf("a key in a reason is masked: %+v", got)
+	}
+}
+
+type plainSet struct {
+	text   string
+	images []stagetools.Image
+	calls  int
+}
+
+func (s *plainSet) Definitions() []stagetools.Definition { return nil }
+func (s *plainSet) Call(context.Context, string, json.RawMessage) stagetools.Result {
+	s.calls++
+	return stagetools.Result{Text: s.text, Images: s.images}
+}
+
+// TC-1704: a conversation that used up what its tools may hand out, or its
+// time, hears it and can still record and finish.
+func TestToolsStopAtTheConversationsLimits(t *testing.T) {
+	now := time.Unix(1000, 0)
+	over := false
+	m := &meter{limit: 100, deadline: now.Add(30 * time.Minute), over: func() bool { return over }, now: func() time.Time { return now }}
+	reading := &plainSet{text: strings.Repeat("x", 60)}
+	read, write := metered{Toolset: reading, meter: m}, metered{Toolset: &plainSet{text: "ok"}, meter: m, recording: true}
+	if r := read.Call(t.Context(), "read_file", nil); r.IsError || r.Text != reading.text {
+		t.Fatalf("%+v", r)
+	}
+	if r := read.Call(t.Context(), "read_file", nil); !strings.HasPrefix(r.Text, "refused: output_limit") {
+		t.Fatalf("%+v", r)
+	}
+	reading.text, reading.images = "화면", []stagetools.Image{{Data: make([]byte, 80), MediaType: "image/png"}}
+	if r := read.Call(t.Context(), "browser", nil); r.IsError || r.Images != nil || !strings.HasPrefix(r.Text, "화면") {
+		t.Fatalf("the text of a picture too large is kept: %+v", r)
+	}
+	m.served = m.limit
+	before := reading.calls
+	if r := read.Call(t.Context(), "run", nil); !r.IsError || reading.calls != before {
+		t.Error("nothing runs once the limit is reached")
+	}
+	if r := write.Call(t.Context(), "record", nil); r.Text != "ok" {
+		t.Errorf("%+v", r)
+	}
+	now = now.Add(21 * time.Minute)
+	if r := write.Call(t.Context(), "record", nil); !strings.Contains(r.Text, "남은 시간 9분") {
+		t.Errorf("%+v", r)
+	}
+	if r := write.Call(t.Context(), "record", nil); r.Text != "ok" {
+		t.Errorf("said once: %+v", r)
+	}
+	now = now.Add(7 * time.Minute)
+	if r := write.Call(t.Context(), "record", nil); !strings.Contains(r.Text, "남은 시간 2분") {
+		t.Errorf("%+v", r)
+	}
+	over = true
+	if r := read.Call(t.Context(), "run", nil); !strings.HasPrefix(r.Text, "refused: conversation_finished") {
+		t.Errorf("%+v", r)
+	}
+}
