@@ -461,6 +461,16 @@ func (r Record) Mypy(p string) (Setting, string, bool) {
 	return r.nearest(Mypy, p, mypyConfigOrder)
 }
 
+// MypyAbsent reports a repository that does not set mypy up: no file of the
+// record holds a mypy setting and none that could hold one was left unread.
+func (r Record) MypyAbsent() bool {
+	return len(r.Files)+len(r.Unread) < MaxFiles &&
+		!slices.ContainsFunc(r.Files, func(f File) bool {
+			return slices.ContainsFunc(f.Settings, func(s Setting) bool { return s.Tool == Mypy })
+		}) &&
+		!slices.ContainsFunc(r.Unread, func(u Unread) bool { return slices.Contains(mypyConfigOrder, path.Base(u.Path)) })
+}
+
 // pyrightConfigOrder: pyright takes pyrightconfig.json over the
 // [tool.pyright] table of pyproject.toml in the same directory.
 var pyrightConfigOrder = []string{"pyrightconfig.json", "pyproject.toml"}

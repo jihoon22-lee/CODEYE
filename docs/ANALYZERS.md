@@ -672,6 +672,7 @@ deep-review capability는 시작 probe에 성공한 기준 분석기가 하나 �
 - 저장소 설정 파일(`.codeye.yml`)의 `disable_rules`는 분석기 ID(`go.vet`, `python.ruff` 등 `analyzer.id`)와 그 도구의 규칙 ID로 적는다.
   - `secrets` 분석기의 규칙은 끌 수 없고(`secrets_not_disableable`) 그 작업은 설정의 `include`·`exclude`와 관계없이 요청 범위 전체를 본다.
   - 다른 분석기는 `include`로 좁힌 범위에서 제외 파일까지 그대로 읽는다.
+  - 소스 파일이 모두 `exclude`에 걸리는 모듈에는 분석기 작업을 계획하지 않는다. 파일은 그 분석기가 나눈 모듈 가운데 가장 깊은 것에 속한다. 그 언어의 소스가 모두 걸리면 [팩 공백](#범위에-없는-생태계와-팩-공백) 작업도 없다([A220](DECISIONS.md)).
   - 보고서 생성기가 제외 경로와 끈 규칙의 관찰을 빼고 센다([저장소 설정](REPORT.md#저장소-설정), A114).
 - 값은 `pack.Descriptor.Purpose`에서 오며 같은 분석기의 모든 envelope(설정되지 않은 도구의 `not_run` envelope 포함)에 같은 값이 들어간다. 그래서 관찰이 없어도 보고서가 그 작업을 지표·비밀정보 절에 놓을 수 있다.
 - 진단 분석기는 필드를 쓰지 않는다. 다른 분석기 envelope의 바이트는 바뀌지 않는다.
@@ -2292,7 +2293,10 @@ env.discover와 같은 규칙으로 모듈 선언에서 읽는다. 순서는 `py
 
 - `--mypy`만 주면 mypy, `--pyright`(+`--node`)만 주면 pyright가 실행된다. 다른 쪽 task는 계획되고 `unsupported`(`tool_not_configured`)이므로 `static_analysis` 단계는 `partial`이다.
 - 둘 다 실행하려면 `--python-both-type-checkers`가 필요하다. 둘 다 선택하면 두 task에 `python_type_checkers_both_selected`를 남긴다. 실제로 실행됐는지는 각 task 상태가 기록한다(예: `--node`가 없으면 pyright는 `toolchain_not_configured`).
-- 이 선택은 agent 플래그 검사로만 집행하고 hello에 새 필드를 두지 않는다. 워커는 두 경로가 모두 오면 둘 다 실행한다. 두 검사기의 같은 구성 진단은 별도 관찰·별도 finding이다.
+- 이 선택은 agent 플래그 검사로만 집행하고 hello에 새 필드를 두지 않는다. 두 검사기의 같은 구성 진단은 별도 관찰·별도 finding이다.
+- 둘 다 선택한 노드에서도 mypy 설정이 없는 저장소는 pyright만 실행하고 mypy 작업은 계획하지 않는다([A220](DECISIONS.md)). pyright 진단은 저장소에 pyright 설정이 없으면 참고 "추가 검사"에 있다.
+  - 설정이 없다는 것은 [저장소 설정 기록](#저장소-설정-기록)에 mypy 설정이 하나도 없고, mypy가 읽는 파일 가운데 읽지 못한 것도 없다는 뜻이다. 한 패키지에만 있어도 저장소 전체에서 mypy를 실행한다.
+  - pyright를 실행할 수 없는 노드에서는 설정이 없어도 mypy를 실행한다.
 
 ### Python 규칙 팩
 
@@ -2687,7 +2691,7 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 
 ### JS/TS 모듈 의존 규칙
 
-[dependency-cruiser](https://github.com/sverweij/dependency-cruiser/blob/main/doc/cli.md)는 전체 소스 범위에서 모듈 의존과 순환을 확인한다.
+[dependency-cruiser](https://github.com/sverweij/dependency-cruiser/blob/main/doc/cli.md)는 모듈 의존과 순환을 확인한다.
 
 - 루트에 `.dependency-cruiser.json`이 있으면 선언된 JSON 규칙을 읽는다. 파일이 없으면 관리되는 순환 규칙을 사용한다.
 - JavaScript·TypeScript 형식의 실행 가능한 설정과 webpack·resolver 등 프로젝트 모듈을 불러오는 옵션은 지원하지 않는다.
@@ -2696,7 +2700,8 @@ tsc와 type-aware 작업은 실행 전에 tsconfig 체인 전체(루트, 로컬 
 - Node 권한 모드가 사본 디렉터리와 운영자 도구 설치만 읽게 한다.
 - 별도 프로젝트 구성이나 설치된 프로젝트 의존성을 사용하지 않고, 일반적인 소스 상대 import를 해석한다.
 - 해석하지 못한 의존성과 도구가 다루지 않은 파일은 별도로 센다.
-- JS/TS 입력 중 특정 파일·폴더만 고른 경우 전체 그래프에 대한 판정을 생략한다.
+- 좁힌 범위에서는 JS/TS 소스가 모두 범위 안에 있는 모듈만 분석한다([A220](DECISIONS.md)). 모듈은 가장 가까운 상위 `package.json`의 디렉터리이고, 없으면 저장소 루트다.
+  - 일부만 범위에 든 모듈의 파일은 넣지 않고 `dependency_sources_omitted`를 남긴다. 그런 모듈뿐이면 도구를 실행하지 않고 `dependency_graph_scope_requires_full`로 끝낸다.
 - 규칙 결과는 도구의 JSON으로 읽는다. 선택 소스에서 유일한 import 위치를 확인하면 근거로 연결한다.
 
 - **따르지 않은 대상.** 출력 `modules`에는 분석한 소스 말고도 따라가지 않은 import 대상(Node core 모듈, 해석하지 못한 이름, `doNotFollow`에 걸린 `node_modules` 패키지)이 항목으로 들어 있다. 이 항목은 소스가 아니므로 분석 소스로 세지 않고 `target.properties.dependency_targets_not_followed`로 센다. 이런 대상을 금지한 규칙(`dependencyTypes: ["core"]`, `couldNotResolve` 등)의 위반은 해당 import 줄의 관찰로 남긴다.

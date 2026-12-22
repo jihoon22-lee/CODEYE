@@ -264,6 +264,10 @@ Go 형식 비교는 TC-07·TC-08·TC-101의 판정과 범위를 따른다. `Test
 | TC-191 | Python: 구문 오류 파일(`def broken(:`)과 Python 2 `print` 파일 옆에 실제 결함이 있는 정상 파일(`fixtures/python/syntaxmix`), 네 도구 각각, 실도구와 재생 | ruff·mypy·pyright·bandit 모두 성공하고 정상 파일의 결함(E722·`return-value`·`reportReturnType`·B602)이 남는다. 두 파일은 `syntax_error` 단위이고 처리 파일에 없으며 제약 `unparsable_files_not_analyzed`가 남고 tool error가 없다. 위치를 주는 도구의 구문 오류는 파일마다 한 관찰이다. 파일 이름은 대상 속성 `unparsable_files`에 있다. mypy는 구문 오류 파일을 하나씩 빼고 다시 실행하며(`mypy.check.r01`…), 정상 파일이 그 파일을 import해도(`fixtures/python/syntaximport`) 재실행이 그 모듈을 건너뛰어 정상 파일의 결함이 남는다 | REQ-007,008,013; TC-108 |
 | TC-192 | mypy 재실행이 작업 제한시간 안에서 시간이 남음·다 씀 | 첫 실행과 재실행이 제한시간 하나를 나눠 쓰고 재실행은 남은 시간만 받는다. 시간이 없으면 재실행을 시작하지 않고 찾은 구문 오류를 남긴 채 `timed_out`(`timeout`, `mypy_reruns_time_limit_reached`)이다 | REQ-007,013; TC-08 |
 | TC-193 | ESLint: 해석하지 못하는 파일과 정상 파일, 해석하지 못하는 파일만 있음 | 정상 파일의 관찰로 성공하고 해석하지 못한 파일은 `parse-error` 관찰 하나, `parse_error` 단위, `unparsable_files_not_analyzed`다. 해석할 수 있는 파일이 없으면 `parse_errors`로 실패한다 | REQ-007,008,013; TC-108 |
+| TC-1720 | 소스가 모두 `exclude`에 걸리는 모듈, 일부만 걸리는 모듈, 소스가 모두 걸리는 언어, 비밀정보 분석기 | 첫 모듈의 분석기 작업과 그 언어의 팩 공백 작업이 계획에 없다. 나머지 모듈의 task key와 비밀정보 작업은 설정이 없을 때와 같고 그대로 실행된다 | REQ-007,013; [A220](DECISIONS.md) |
+| TC-1721 | mypy 설정이 있는 저장소와 없는 저장소, pyright가 있는 노드와 없는 노드 | 설정이 없고 pyright가 있을 때만 mypy 작업이 없다 | REQ-007; [A220](DECISIONS.md) |
+| TC-1722 | 모듈 전체, 모듈의 소스 전부, 모듈의 일부, 둘을 섞은 범위에서 의존 그래프 | 소스가 모두 범위에 든 모듈만 분석한다. 일부만 든 모듈뿐이면 `dependency_graph_scope_requires_full`이다 | REQ-007; [A220](DECISIONS.md) |
+| TC-1723 | mypy 설정이 없음, 다른 도구 설정만 있음, 한 패키지에만 있음, 옵션을 읽지 못함, mypy가 읽는 파일을 읽지 못함 | 앞의 둘만 mypy 설정이 없는 저장소다 | REQ-007; [A220](DECISIONS.md) |
 
 TC-107은 C 구조체 멤버의 앞 대입이 읽히기 전에 덮어쓰이는 경우, 앞 대입을 제거한 수정본, 중간에 읽는 대조군을 포함한다. Cppcheck 2.22.0에서 첫 입력에만 `redundantAssignment`가 나오며 두 대입 줄을 기록한다. 다른 style만 보고된 경우 도구의 exit 2와 원시 XML을 보존하며 관찰은 0건이다(`TestRealCppcheckRedundantAssignment`, `TestReplayCppcheckRedundantAssignment`).
 

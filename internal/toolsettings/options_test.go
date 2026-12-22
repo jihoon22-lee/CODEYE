@@ -411,3 +411,27 @@ func TestUndecidedToolKeepsTheOthers(t *testing.T) {
 		t.Error("undecided in a record without options")
 	}
 }
+
+// TC-1723: a repository sets mypy up when any file of the record holds a
+// mypy setting, undecided options included; a file mypy reads that was left
+// unread leaves it open, so mypy is not called absent.
+func TestMypyAbsent(t *testing.T) {
+	file := func(p, tool string) File { return File{Path: p, Settings: []Setting{{Tool: tool}}} }
+	for _, tc := range []struct {
+		name string
+		rec  Record
+		want bool
+	}{
+		{"no configuration", Record{}, true},
+		{"other tools only", Record{Files: []File{file("pyproject.toml", Ruff), file("web/pyrightconfig.json", Pyright)}}, true},
+		{"in one package", Record{Files: []File{file("pyproject.toml", Ruff), file("svc/mypy.ini", Mypy)}}, false},
+		{"undecided options", Record{Files: []File{{Path: "setup.cfg", Settings: []Setting{{Tool: Mypy, Options: []string{OptionUndecided}}}}}}, false},
+		{"unread mypy file", Record{Unread: []Unread{{Path: "pyproject.toml", Reason: ReasonMalformed}}}, false},
+		{"unread other file", Record{Unread: []Unread{{Path: "eslint.config.js", Reason: ReasonTooLarge}}}, true},
+		{"more files than the record keeps", Record{Files: slices.Repeat([]File{file("a/ruff.toml", Ruff)}, MaxFiles)}, false},
+	} {
+		if got := tc.rec.MypyAbsent(); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
