@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_model_upstream as f  # noqa: E402
+import fake_stage_model as stage_model  # noqa: E402
 
 
 def payload(item: int) -> dict:
@@ -496,6 +497,48 @@ class ToolModeTest(unittest.TestCase):
         self.assertEqual(planned.respond(self.responses())[1]["output"][0]["type"], "message")
         # Without tools in the request the mode answers as before.
         self.assertEqual(planned.respond(payload(1))[1]["output"][0]["type"], "message")
+
+
+class StageModel(unittest.TestCase):
+    """TC-1717: the scripted mock of a stage analysis."""
+
+    TOOLS = [{"type": "function", "name": "codeye_" + n} for n in
+             ("list_files", "read_file", "search", "run", "output", "stop", "app_start", "browser", "load", "write_file", "record", "records", "finish")]
+
+    def talk(self, stage, share="", tools=None):
+        """Every call the fake makes for a stage, each answered as the platform would, and its closing text."""
+        upstream = f.FakeUpstream("normal", None, stages=True)
+        prompt = "F1 go.vet printf tools/count/main.go:13 x\nF2 go.vet assign tools/count/main.go:16 x\n" + share
+        prompt += f'\n\n지금 단계는 "{stage_model.titles()[stage]}"이다. 이 단계의 일만 하고, 기록한 다음 codeye_finish로 끝내라.'
+        items, calls = [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}], []
+        while len(calls) < 100:
+            _, body = upstream.respond({"input": items, "tools": self.TOOLS if tools is None else tools, "model": "m", "max_output_tokens": 100})
+            answer = body["output"][0]
+            if answer["type"] != "function_call":
+                return calls, answer["content"][0]["text"]
+            calls.append((answer["name"], json.loads(answer["arguments"])))
+            result = f'C{len(calls)}: exit code 0 after 1s\n{{"requests": 40, "failures": 0, "p50_ms": 1, "p95_ms": 2}}'
+            items += [answer, {"type": "function_call_output", "call_id": answer["call_id"], "output": result}]
+        self.fail(f"{stage} does not end")
+
+    def test_every_stage_records_and_finishes(self):
+        self.assertEqual([p.__name__ for p in stage_model.STAGES], list(stage_model.titles()))
+        for stage in stage_model.titles():
+            with self.subTest(stage):
+                calls, last = self.talk(stage, "이 대화는 다음만 맡는다: add-note, title-into-page")
+                self.assertEqual(calls[-1][0], "codeye_finish")
+                self.assertEqual([c for c in calls if c[0] == "codeye_finish"], calls[-1:])
+                self.assertTrue(any(name == "codeye_record" for name, _ in calls))
+                self.assertEqual(last, f.TEXT)
+
+    def test_a_share_is_all_a_conversation_records(self):
+        calls, _ = self.talk("recheck", "이 대화는 다음만 맡는다: review-list-notes-order")
+        self.assertEqual([a["entry"]["problem_id"] for name, a in calls if name == "codeye_record"], ["review-list-notes-order"])
+
+    def test_other_requests_are_answered_as_before(self):
+        self.assertEqual(stage_model.stage_of("a request of something else"), "")
+        self.assertEqual(self.talk("summary", tools=[]), ([], f.TEXT))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -80,6 +80,7 @@ SMOKES = {
     "exploration": ("exploration_smoke", "TC-437 and TC-455 without --instance"),
     "web-service": ("web_service_smoke", "one service, several users over HTTP and TLS (TC-263, TC-264)"),
     "instance-model": ("instance_model_smoke", "model settings through a real OpenCode (TC-184, TC-272)"),
+    "stages": ("stage_smoke", "the thirteen stages with a scripted mock model through a real OpenCode (TC-1717)"),
     "pilot": ("regression_pilot", "real-model pilot; sends paid model requests"),
 }
 
@@ -321,6 +322,10 @@ def main(argv=None):
             if "instance-model" in selected:
                 import instance_model_smoke
                 instance_model_smoke.run(base, ROOT, env, probe_env)
+            if "stages" in selected:
+                import stage_smoke
+                if not stage_smoke.run(base, ROOT, env, probe_env):
+                    skipped.append("TC-1717 건너뜀: OpenCode 2.x 없음")
             if "pilot" in selected:
                 import regression_pilot
                 regression_pilot.run(base, ROOT, env)
