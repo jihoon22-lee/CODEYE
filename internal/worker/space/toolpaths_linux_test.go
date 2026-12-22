@@ -21,7 +21,7 @@ func newNode(t *testing.T) node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return node{t, filepath.Join(dir, "home", "service")}
+	return node{t, filepath.Join(dir, "home-2", "service")}
 }
 
 func (n node) exe(rel string) string { return n.file(rel, "#!/bin/sh\n", 0o755) }

@@ -62,6 +62,12 @@ func needSpace(t *testing.T) {
 	}
 }
 
+// scripts/test_postgres.py asks this one whether the tests that need a space
+// ran on this host.
+func TestThisHostOpensASpace(t *testing.T) {
+	needSpace(t)
+}
+
 // bench is one attempt of a test.
 type bench struct {
 	*Attempt
