@@ -75,47 +75,97 @@ type toolView struct {
 	Roots map[string]string
 }
 
+// sight decides which of the node's own paths a space may show. Everything
+// shown beside the system goes through allows.
+type sight struct {
+	home string
+	// hidden are the resolved paths that stay out of sight.
+	hidden []string
+	// shared are directories of the service account that are never shown
+	// whole. What lies below one may be.
+	shared []string
+}
+
+func newSight(home string, hidden []string) sight {
+	s := sight{}
+	if home != "" {
+		s.home = resolved(home)
+		// Each on its own: any of them may be a link to another disk.
+		for _, d := range []string{"", ".local", ".local/share", ".local/state", ".local/lib", ".local/opt", ".local/bin", ".config", ".cache", ".cargo", ".rustup", ".ssh", ".gnupg", "go"} {
+			s.shared = append(s.shared, resolved(filepath.Join(home, d)))
+		}
+	}
+	for _, h := range hidden {
+		if h != "" {
+			s.hidden = append(s.hidden, resolved(h))
+		}
+	}
+	return s
+}
+
+// allows reports whether the resolved path p may be shown: not a path at or
+// below a hidden one, not a directory that holds one, and not a directory
+// that is no one program's installation.
+func (s sight) allows(p string) bool {
+	if s.holdsHidden(p) || slices.ContainsFunc(s.hidden, func(h string) bool { return below(p, h) }) {
+		return false
+	}
+	return !isDir(p) || !slices.ContainsFunc(s.shared, func(d string) bool { return below(d, p) }) && !sharedDir(p, s.home)
+}
+
+func (s sight) holdsHidden(dir string) bool {
+	return slices.ContainsFunc(s.hidden, func(h string) bool { return below(h, dir) })
+}
+
+// resolved follows the links of p as far as p exists: a path that is made
+// later is known by where it will be.
+func resolved(p string) string {
+	p = filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	if d := filepath.Dir(p); d != p {
+		return filepath.Join(resolved(d), filepath.Base(p))
+	}
+	return p
+}
+
 // viewTools decides what of the node a tool needs. A tool below a system
 // tree is already there. Any other shows its install directory (the one
-// above bin), but never a directory many programs or the account's own
-// files share: of those only the tool's own file is shown. A tool at or
-// below a hidden path is not shown at all.
-func viewTools(tools []string, home string, hidden []string) toolView {
+// above bin) where sight allows it, else the tool's own file, else nothing.
+func viewTools(tools []string, sight sight) toolView {
 	v := toolView{Links: map[string]string{}, Roots: map[string]string{}}
-	show := func(p string) {
+	show := func(p string) bool {
+		if !sight.allows(p) {
+			return false
+		}
 		for _, s := range v.Shown {
 			if below(p, s) {
-				return
+				return true
 			}
 		}
 		v.Shown = slices.DeleteFunc(v.Shown, func(s string) bool { return below(s, p) })
 		v.Shown = append(v.Shown, p)
+		return true
 	}
 	addPath := func(dir string) {
 		if !slices.Contains(v.Path, dir) {
 			v.Path = append(v.Path, dir)
 		}
 	}
-	var add func(tool string)
-	add = func(tool string) {
+	add := func(tool string) {
 		if !filepath.IsAbs(tool) {
 			return
 		}
 		tool = filepath.Clean(tool)
 		real, err := filepath.EvalSymlinks(tool)
-		if err != nil || slices.ContainsFunc(hidden, func(h string) bool { return below(real, h) }) {
-			return
-		}
-		st, err := os.Stat(real)
 		if err != nil {
 			return
 		}
-		if st.IsDir() {
-			if sharedDir(real, home) {
+		name := filepath.Base(tool)
+		if isDir(real) {
+			if !inSystem(real) && !show(real) {
 				return
-			}
-			if !inSystem(real) {
-				show(real)
 			}
 			if bin := filepath.Join(real, "bin"); isDir(bin) {
 				addPath(bin)
@@ -128,29 +178,26 @@ func viewTools(tools []string, home string, hidden []string) toolView {
 			if d := filepath.Dir(tool); inSystem(d) {
 				addPath(d)
 			} else {
-				v.Links[filepath.Base(tool)] = real
+				v.Links[name] = real
 			}
 			return
 		}
 		root := installDir(real)
-		if sharedDir(root, home) {
-			show(real)
-			v.Links[filepath.Base(tool)] = real
+		if !show(root) {
+			if show(real) {
+				v.Links[name] = real
+			}
 			return
 		}
-		show(root)
-		v.Roots[filepath.Base(tool)] = root
-		if base := pythonHome(root); base != "" {
+		v.Roots[name] = root
+		if base := pythonHome(root); base != "" && !inSystem(base) && !show(installDir(base)) {
 			// A virtual environment runs the Python it was made from.
-			if b := installDir(base); !inSystem(base) && !sharedDir(b, home) {
-				show(b)
-			}
+			show(base)
 		}
-		switch bin := filepath.Join(root, "bin"); {
-		case filepath.Dir(tool) == bin || executableIn(bin, filepath.Base(tool)):
+		if bin := filepath.Join(root, "bin"); filepath.Dir(tool) == bin || executableIn(bin, name) {
 			addPath(bin)
-		default:
-			v.Links[filepath.Base(tool)] = real
+		} else {
+			v.Links[name] = real
 		}
 	}
 	for _, t := range tools {

@@ -1,11 +1,16 @@
 package space
 
 import (
-	"context"
+	"cmp"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
-
-	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
 // Paths inside a space.
@@ -21,20 +26,21 @@ type Config struct {
 	Self string
 	// Workspace is the attempt's working copy, WorkDir inside.
 	Workspace string
-	// Dir is a directory of the attempt outside the working copy. It keeps
-	// the temporary home (HomeDir inside), the commands' records and their
-	// outputs over the stages.
+	// Dir is a directory of the attempt outside the working copy, not used
+	// by an attempt before. It keeps the temporary home (HomeDir inside) and
+	// the commands' outputs over the stages.
 	Dir string
-	// Original reports whether a path of the working copy was in the
+	// Original reports whether a slash path of the working copy was in the
 	// snapshot: such a file is not written by WriteFile.
 	Original func(path string) bool
 
 	// Tools are the node's tools a command may need beyond the system's own:
-	// executables or tool directories. Each is shown read-only, and below
-	// the service account's home only its install directory.
+	// executables or tool directories (FindTools). Each is shown read-only,
+	// and below the service account's home only its install directory.
 	Tools []string
-	// Hidden are paths that stay out of sight even where a shown directory
-	// holds them: the service's state, its configuration.
+	// Hidden are paths that stay out of sight: the service's state and its
+	// configuration, other projects. A tool's directory that holds one is
+	// not shown; of that tool only its own file is.
 	Hidden []string
 	// Registries are the package registries the node's operator set.
 	Registries Registries
@@ -73,89 +79,161 @@ type Stage struct {
 	ID string
 	// Packages opens the package gateway.
 	Packages bool
-	// Timeout bounds the whole space.
+	// Timeout bounds the whole space (zero: DefaultTimeout).
 	Timeout time.Duration
 	// TaskID and AttemptEpoch go into the execution's result.
 	TaskID       string
 	AttemptEpoch int64
 }
 
+// DefaultTimeout bounds a space whose stage names no limit.
+const DefaultTimeout = 6 * time.Hour
+
 // Availability is whether this node can open spaces.
 type Availability struct {
-	Available bool   `json:"available"`
-	Reason    string `json:"reason,omitempty"`
-	Detail    string `json:"detail,omitempty"`
+	Available bool `json:"available"`
+	// Reason is one of the Reason codes, Detail the step that failed.
+	Reason string `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
-// ReasonNotServed: this build has no space behind the interface yet.
-const ReasonNotServed = "space_not_served"
+// Why a node cannot open a space.
+const (
+	ReasonUnsupportedOS   = "space_unsupported_os"
+	ReasonNamespaceDenied = "space_namespace_denied"
+	ReasonMountDenied     = "space_mount_denied"
+	ReasonProcDenied      = "space_proc_denied"
+	ReasonInitFailed      = "space_init_failed"
+)
 
-// Probe opens an empty space and closes it again.
-func Probe(ctx context.Context, self string) Availability {
-	return Availability{Reason: ReasonNotServed}
+// Codes of requests a space refuses.
+const (
+	RefuseEnded      = "space_ended"
+	RefuseCommand    = "invalid_command"
+	RefuseNoCommand  = "unknown_command"
+	RefuseTooMany    = "too_many_commands"
+	RefuseNotStarted = "not_started"
+	RefuseAddress    = "not_the_app"
+	RefusePath       = "invalid_path"
+	RefuseOriginal   = "file_of_the_project"
+	RefuseContent    = "content_too_large"
+	RefuseNoDatabase = "no_database"
+	RefuseNoBrowser  = "no_browser"
+	RefuseAction     = "invalid_action"
+)
+
+// MaxWriteBytes bounds a file WriteFile makes.
+const MaxWriteBytes = 1 << 20
+
+// Attempt keeps what the stages of one attempt share. Its methods may be
+// called from several goroutines.
+type Attempt struct {
+	cfg    Config
+	redact *redactor
+	// fileLimit bounds the kept output of one command.
+	fileLimit int64
+
+	mu          sync.Mutex
+	commands    []*Command
+	connections []Connection
+	spaces      int
 }
 
-// Attempt keeps what the stages of one attempt share.
-type Attempt struct{ cfg Config }
-
-// NewAttempt prepares cfg.Dir. An attempt that continues in the same
-// directory goes on counting where the last one stopped.
+// NewAttempt prepares cfg.Dir.
 func NewAttempt(cfg Config) (*Attempt, error) {
-	if cfg.Self == "" || cfg.Workspace == "" || cfg.Dir == "" {
-		return nil, errors.New("space: Self, Workspace and Dir are required")
+	for name, p := range map[string]string{"Self": cfg.Self, "Workspace": cfg.Workspace, "Dir": cfg.Dir} {
+		if !filepath.IsAbs(p) {
+			return nil, fmt.Errorf("space: %s is not an absolute path", name)
+		}
 	}
-	return &Attempt{cfg: cfg}, nil
+	for _, h := range cfg.Hidden {
+		if !filepath.IsAbs(h) {
+			return nil, errors.New("space: a hidden path is not absolute")
+		}
+	}
+	a := &Attempt{cfg: cfg, redact: newRedactor(cfg.Secrets), fileLimit: maxOutputFile}
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	for _, d := range []string{a.homeDir(), a.OutputDir(), a.spacesDir()} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.CABundle != "" {
+		raw, err := os.ReadFile(cfg.CABundle)
+		if err != nil {
+			return nil, errors.New("space: the CA bundle is not readable")
+		}
+		store := trustStore(raw, time.Now())
+		if store == nil {
+			return nil, errors.New("space: the CA bundle holds no certificate")
+		}
+		if err := os.WriteFile(a.trustStorePath(), store, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
+
+func (a *Attempt) homeDir() string        { return filepath.Join(a.cfg.Dir, "home") }
+func (a *Attempt) spacesDir() string      { return filepath.Join(a.cfg.Dir, "spaces") }
+func (a *Attempt) trustStorePath() string { return filepath.Join(a.cfg.Dir, "ca.jks") }
 
 // OutputDir holds the files Command.Output and Command.Image name.
-func (a *Attempt) OutputDir() string { return a.cfg.Dir }
+func (a *Attempt) OutputDir() string { return filepath.Join(a.cfg.Dir, "commands") }
 
 // Commands are the records of every command so far, in number order.
-func (a *Attempt) Commands() []Command { return nil }
-
-// Open starts a stage's space through runner: one executor run whose end is
-// the end of everything in it. A node that cannot open one gets a Refusal.
-func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage) (*Space, error) {
-	return nil, &Refusal{Code: ReasonNotServed}
+func (a *Attempt) Commands() []Command {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]Command, len(a.commands))
+	for i, c := range a.commands {
+		out[i] = *c
+	}
+	return out
 }
 
-// Space is one stage's open space.
-type Space struct{ offers Offers }
-
-func (s *Space) Offers() Offers { return s.offers }
-
-// Close ends the space and every process in it. The result says whether
-// the end was confirmed.
-func (s *Space) Close() executor.Result { return executor.Result{} }
-
-func (s *Space) Run(ctx context.Context, command, purpose string) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
+// Connections are the addresses the commands asked the package gateways for,
+// with whether each was opened. An open space adds its own when it closes.
+func (a *Attempt) Connections() []Connection {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.connections)
 }
 
-func (s *Space) Output(ctx context.Context, id string, wait time.Duration) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
+func (a *Attempt) addConnections(more []Connection) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.connections = append(a.connections, more...)
+	slices.SortStableFunc(a.connections, func(x, y Connection) int {
+		return cmp.Or(x.FirstAt.Compare(y.FirstAt), cmp.Compare(x.Host, y.Host))
+	})
 }
 
-func (s *Space) Stop(ctx context.Context, id string) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
+// record numbers a new command.
+func (a *Attempt) record(stage string, kind Kind, purpose, command string) *Command {
+	purpose = strings.ToValidUTF8(strings.TrimSpace(purpose), "\uFFFD")
+	if len(purpose) > maxPurpose {
+		purpose = strings.ToValidUTF8(purpose[:maxPurpose], "") + "..."
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := &Command{ID: "C" + strconv.Itoa(len(a.commands)+1), Stage: stage, Kind: kind, Purpose: a.redact.text(purpose),
+		Command: a.redact.text(strings.ToValidUTF8(command, "\uFFFD")), State: StateRunning, StartedAt: time.Now().UTC()}
+	a.commands = append(a.commands, c)
+	return c
 }
 
-func (s *Space) StartApp(ctx context.Context, command, readyURL string) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
-}
+// maxPurpose bounds the purpose a record keeps.
+const maxPurpose = 500
 
-func (s *Space) StartDatabase(ctx context.Context) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
-}
-
-func (s *Space) Browser(ctx context.Context, action BrowserAction) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
-}
-
-func (s *Space) Load(ctx context.Context, request LoadRequest) (Reply, error) {
-	return Reply{}, &Refusal{Code: ReasonNotServed}
-}
-
-func (s *Space) WriteFile(ctx context.Context, path, content string) error {
-	return &Refusal{Code: ReasonNotServed}
+// update changes a record and returns its copy.
+func (a *Attempt) update(c *Command, change func(*Command)) Command {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if change != nil {
+		change(c)
+	}
+	return *c
 }

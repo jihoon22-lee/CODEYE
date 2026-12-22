@@ -102,10 +102,11 @@ func (r *redactor) cutStart(b []byte) []byte {
 		return b[i+1:]
 	}
 	known := r.ended(b)
-	n := len(escapeRest.Find(b))
+	line, _, _ := bytes.Cut(b, []byte("\n"))
+	n := len(escapeRest.Find(line))
 	for range 3 {
-		n += len(b[n:]) - len(bytes.TrimLeftFunc(b[n:], func(c rune) bool { return !inRun(c) }))
-		n += len(b[n:]) - len(bytes.TrimLeftFunc(b[n:], inRun))
+		n += len(line[n:]) - len(bytes.TrimLeftFunc(line[n:], func(c rune) bool { return !inRun(c) }))
+		n += len(line[n:]) - len(bytes.TrimLeftFunc(line[n:], inRun))
 	}
 	b = b[max(n, known):]
 	return b[r.ended(b):]

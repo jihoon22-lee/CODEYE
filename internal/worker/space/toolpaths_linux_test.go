@@ -122,7 +122,7 @@ func TestToolsShowOnlyTheirInstallation(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			n := newNode(t)
-			v := viewTools(c.make(n), n.home, n.at(".local/state/codeye"))
+			v := viewTools(c.make(n), newSight(n.home, n.at(".local/state/codeye")))
 			links := map[string]string{}
 			for k, r := range c.links {
 				links[k] = filepath.Join(n.home, r)
@@ -140,8 +140,96 @@ func TestToolsShowOnlyTheirInstallation(t *testing.T) {
 	}
 }
 
+// A directory that holds a hidden path is never shown, whoever asks for it:
+// of the tool in it only its own file is (TC-1660).
+func TestADirectoryThatHoldsAHiddenPathIsNotShown(t *testing.T) {
+	const state, project = "srv/service/state", "projects/other"
+	for _, c := range []struct {
+		name  string
+		make  func(n node) []string
+		shown []string
+		links map[string]string
+	}{
+		{name: "the installation holds the state", make: func(n node) []string {
+			return []string{n.exe("srv/service/bin/tool")}
+		}, shown: []string{"srv/service/bin/tool"}, links: map[string]string{"tool": "srv/service/bin/tool"}},
+		{name: "the installation holds it further down", make: func(n node) []string {
+			return []string{n.exe("srv/bin/tool")}
+		}, shown: []string{"srv/bin/tool"}, links: map[string]string{"tool": "srv/bin/tool"}},
+		{name: "a directory argument", make: func(n node) []string { return n.at("srv", "srv/service", state) }},
+		{name: "the python of a virtual environment", make: func(n node) []string {
+			n.exe("srv/service/bin/python3")
+			n.file("opt/venv/pyvenv.cfg", "home = "+n.home+"/srv/service/bin\n", 0o644)
+			return []string{n.exe("opt/venv/bin/ruff")}
+		}, shown: []string{"opt/venv", "srv/service/bin/python3"}},
+		{name: "a tool of another project", make: func(n node) []string {
+			return []string{n.exe("projects/other/.venv/bin/ruff")}
+		}},
+		{name: "the way there is a link", make: func(n node) []string {
+			n.exe("srv/service/bin/tool")
+			return []string{n.link("alias", n.home+"/srv/service") + "/bin/tool"}
+		}, shown: []string{"srv/service/bin/tool"}, links: map[string]string{"tool": "srv/service/bin/tool"}},
+		{name: "an installation beside it", make: func(n node) []string {
+			return []string{n.exe("srv/tool/bin/tool")}
+		}, shown: []string{"srv/tool"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := newNode(t)
+			n.file(state+"/key", "x", 0o600)
+			n.file(project+"/main.go", "x", 0o600)
+			v := viewTools(c.make(n), newSight(n.home, n.at(state, project)))
+			if got, want := v.Shown, n.at(c.shown...); !slices.Equal(got, want) && len(got)+len(want) > 0 {
+				t.Errorf("shown %v, want %v", got, want)
+			}
+			links := map[string]string{}
+			for k, r := range c.links {
+				links[k] = filepath.Join(n.home, r)
+			}
+			if !maps.Equal(v.Links, links) {
+				t.Errorf("links %v, want %v", v.Links, links)
+			}
+		})
+	}
+}
+
+// The check knows a hidden path that is reached through a link or not made
+// yet, and the account's shared directories wherever they lie.
+func TestSightFollowsLinks(t *testing.T) {
+	n := newNode(t)
+	disk := filepath.Dir(n.home) + "/disk"
+	n.file("../disk/local/bin/uv", "#!/bin/sh\n", 0o755)
+	n.link(".local", disk+"/local")
+	n.link("state", disk+"/app/state")
+	s := newSight(n.home, []string{n.home + "/state/later", n.home + "/new/config"})
+	for p, want := range map[string]bool{
+		disk + "/local": false, disk: false, disk + "/local/bin": false, disk + "/local/bin/uv": true,
+		n.home: false, filepath.Dir(n.home): false, n.home + "/new": false, n.home + "/new/config/x": false,
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.allows(p); got != want {
+			t.Errorf("%s: %v, want %v", p, got, want)
+		}
+	}
+	if err := os.MkdirAll(disk+"/app/state/later", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if s := newSight(n.home, []string{n.home + "/state/later"}); s.allows(disk+"/app") || s.allows(disk+"/app/state/later/x") {
+		t.Error("a hidden path behind a link is shown")
+	}
+	for _, d := range n.at(".config", ".cache", ".config/app", ".cache/tool") {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if s.allows(d) {
+			t.Errorf("%s is shown", d)
+		}
+	}
+}
+
 func TestToolsOfTheSystemNeedNothingShown(t *testing.T) {
-	v := viewTools([]string{"/usr/bin/env", "/bin/sh"}, "/home/nobody", nil)
+	v := viewTools([]string{"/usr/bin/env", "/bin/sh"}, newSight("/home/nobody", nil))
 	if len(v.Shown) != 0 || len(v.Links) != 0 {
 		t.Errorf("%+v", v)
 	}
