@@ -155,7 +155,7 @@ const STAGED_RUNNING = STAGED.map((key, i): Stage =>
   key === 'source' ? stage(key, 'succeeded', { planned: null, started_at: ago(62 * MIN), finished_at: ago(61 * MIN) })
   : key === 'build' ? stage(key, 'partial', { finished: 1, counts: { skipped_policy: 1 }, reasons: ['repository_code_not_allowed'], started_at: ago(50 * MIN), finished_at: ago(48 * MIN) })
   : i < 8 ? stage(key, 'succeeded', { started_at: ago((60 - 6 * i) * MIN), finished_at: ago((56 - 6 * i) * MIN) })
-  : key === 'code_review' ? stage(key, 'running', { planned: 5, finished: 2, succeeded: 2, started_at: ago(9 * MIN) })
+  : key === 'code_review' ? stage(key, 'running', { planned: 1, finished: 0, succeeded: 0, started_at: ago(9 * MIN) })
   : stage(key, 'waiting', {}));
 const STAGED_DONE = STAGED_RUNNING.map(s => ({ ...s, state: s.key === 'build' ? s.state : 'succeeded', planned: s.planned ?? 1, finished: 1, succeeded: 1, started_at: ago(160 * MIN), finished_at: ago(150 * MIN) }));
 export const RUN_STAGED_LIVE = { ...RUN_RUNNING, id: 'run-staged-live', profile: 'stages', created_at: ago(62 * MIN), started_at: ago(62 * MIN),

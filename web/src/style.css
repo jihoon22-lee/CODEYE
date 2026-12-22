@@ -785,6 +785,36 @@ li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
   ul.projects > li { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* choosing the staged analysis: what it does, how long it takes, what it could not do now */
+.staged-start { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: var(--s3) var(--s4); margin: var(--s3) 0; max-width: 56rem; }
+.staged-start h3 { margin: 0 0 var(--s1); font-size: var(--fs-md); }
+.staged-note > p { margin: 0 0 var(--s2); }
+.staged-note > .notice { padding: var(--s2) var(--s3); font-size: var(--fs-sm); }
+.analysis-choice { border: 0; padding: 0; margin: var(--s3) 0; min-width: 0; }
+.analysis-choice legend { padding: 0; margin-bottom: var(--s1); }
+.analysis-choice > p, .analysis-choice > .staged-note { margin-top: var(--s1); }
+
+/* the stages of a staged analysis: one numbered column, read from top to bottom */
+ol.stages-numbered { counter-reset: stage; grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.stages-numbered li.stage { counter-increment: stage; border: 0; border-bottom: 1px solid var(--border); border-left: 4px solid var(--neutral-line); border-radius: 0; padding: var(--s1) var(--s3); }
+.stages-numbered li.stage:last-child { border-bottom: 0; }
+.stages-numbered li.stage-before { counter-increment: none; }
+.stages-numbered li.stage.st-succeeded { border-left-color: var(--ok-line); }
+.stages-numbered li.stage.st-running { border-left-color: var(--info-line); background: var(--info-soft); }
+.stages-numbered li.stage.st-partial, .stages-numbered li.stage.st-skipped, .stages-numbered li.stage.st-unknown { border-left-color: var(--warn-line); }
+.stages-numbered li.stage.st-skipped .stage-toggle span { color: var(--warn); }
+.stages-numbered li.stage.st-failed { border-left-color: var(--bad); }
+.stages-numbered .stage-toggle { display: grid; grid-template-columns: 1.5rem 9.5rem 8rem minmax(0, 1fr); column-gap: var(--s3); align-items: baseline; justify-content: start; }
+.stages-numbered .stage-toggle::before { content: counter(stage); color: var(--text-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.stages-numbered .stage-before .stage-toggle::before { content: ''; }
+.stages-numbered .stage-toggle small { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; }
+.stages-numbered .stage-notes, .stages-numbered li.stage [id] > ul { margin-left: calc(1.5rem + var(--s3) + 4px); }
+.stages-numbered li.stage.st-waiting strong, .stages-numbered li.stage.st-plan_pending strong { font-weight: 500; color: var(--text-muted); }
+@media (max-width: 640px) {
+  .stages-numbered .stage-toggle { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+  .stages-numbered .stage-toggle small { grid-column: 2 / -1; }
+}
+
 /* wide run screen: the sentence on the left and the progress on the right of one band; the stages and
    everything else span the width */
 .run-body { display: contents; }
@@ -798,8 +828,9 @@ li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
   ol.stages { align-items: start; }
 }
 /* project list screen: the field comes first, the limits and options below it */
-.quick-form > .limits-note { grid-row: 3; }
-.quick-form > details { grid-row: 4; }
+.quick-form > .analysis-choice { grid-row: 3; margin: var(--s3) 0 var(--s1); }
+.quick-form > .limits-note { grid-row: 4; }
+.quick-form > details { grid-row: 5; }
 .quick-form > .field > :is(small, [role='alert']) { grid-row: 2; }
 .quick-form > .field > input[type='text'] { grid-row: 1; }
 .quick-form > button[type='submit'] { grid-row: 1; }

@@ -251,8 +251,10 @@ export type RunRecovery = { attempt_id: string; cause: string; cleanup_notes: { 
 
 export const RUN_BODY = { profile: 'deep-review', source_policy: 'latest_at_acquire', scope: { kind: 'full' } } as const;
 export const TEST_RUN_BODY = { ...RUN_BODY, profile: 'with-tests' } as const;
+// The thirteen stages of the analysis guide in order; not for a pull request.
+export const STAGED_RUN_BODY = { ...RUN_BODY, profile: 'stages' } as const;
 export type ManualRunBody = {
-  profile: 'deep-review' | 'with-tests';
+  profile: 'deep-review' | 'with-tests' | 'stages';
   source_policy: 'latest_at_acquire';
   scope: ({ kind: 'full' } | { kind: 'paths'; paths: string[] }) & { review_coverage?: 'extended' };
 };
@@ -362,9 +364,11 @@ export type Schedule = {
   // The schedule's own choice (null: the service default) and the value in effect.
   skip_unchanged?: boolean | null;
   skips_unchanged?: boolean;
+  // What each occurrence asks for (open string).
+  run?: { profile: string };
 };
 export type ScheduleList = { items: Schedule[]; can_manage: boolean };
-export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY };
+export type CreateScheduleBody = { cron: string; timezone: string; overlap?: string; misfire?: string; skip_unchanged?: boolean; run: typeof RUN_BODY | typeof STAGED_RUN_BODY };
 
 // The subset of EventSource the run stream uses; injectable for tests.
 export type EventSourceLike = {
@@ -1168,6 +1172,7 @@ function parseSchedule(v: unknown): Schedule {
     timezone: str(o.timezone),
     overlap: str(o.overlap),
     misfire: str(o.misfire),
+    ...(o.run == null ? {} : { run: { profile: str(rec(o.run).profile) } }),
     enabled: bool(o.enabled),
     version: int(o.version, 1),
     next_run_at: nullableDate(o.next_run_at),

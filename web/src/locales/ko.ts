@@ -410,7 +410,7 @@ export const ko = {
   runs: {
     title: '분석 실행',
     settings: '분석 설정',
-    profile: '분석 방식: 심층 검토(deep-review)',
+    profile: '분석 방식: 기본 분석(deep-review)',
     extendedReview: '확장 코드 검토',
     extendedReviewNote: '노드의 모델 호출 상한이 207회를 넘는 경우 더 많은 원문을 조사합니다. 실행 시간과 모델 비용이 늘 수 있습니다.',
     policy: '소스: 분석을 시작할 때의 최신 내용을 고정해 씁니다',

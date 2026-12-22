@@ -243,7 +243,7 @@ export function ProjectsView({ api, userId, isAdmin = false, idempotency, route,
   const create = <section className="section start-panel" aria-labelledby="create-title">
     <h2 id="create-title" className="visually-hidden">{p.createTitle}</h2>
     {(roots.error || providers.error) && <p role="alert" className="error">{p.lookupFailed} {(roots.error ?? providers.error)!.message}</p>}
-    <QuickStart api={api} userId={userId} idempotency={idempotency} setup={setup} providers={providers.items}
+    <QuickStart api={api} userId={userId} idempotency={idempotency} setup={setup} providers={providers.items} isAdmin={isAdmin}
       projectHref={(id, manage) => router.href({ view: 'project', projectId: id, tab: manage ? 'manage' : 'run' })}
       onStarted={(project, run) => {
         commit([project, ...latest.current.filter(x => x.id !== project.id)]);
@@ -388,7 +388,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
         finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null} comparisonRunId={route.runId && route.comparison ? route.runId : null}
         findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: runId === route.runId ? route.baseline : null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
         onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline, ...(route.finding ? { finding: route.finding } : {}) }, { replace: true }) : undefined} />
-      {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} />}
+      {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} project={project} setup={setup} isAdmin={isAdmin} />}
     </>}
     {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}
     {tab === 'trend' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>

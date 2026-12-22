@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 
 // skipped: a scheduled run whose inputs equal its schedule's previous analysis; it is final, not completed.
@@ -84,14 +85,21 @@ export function runStatusText(status: string): string {
 }
 
 export const STAGE_ORDER = ['source', 'environment', 'documents', 'build', 'test', 'static_analysis', 'code_review', 'report'];
-export const stageName = (key: string): string =>
-  Object.hasOwn(t.stages.names, key) ? t.stages.names[key]! : t.stages.unknownName(shorten(key, 40));
+// The stages of a staged analysis have keys the earlier analysis never had, and names of their own.
+export const isStagedProgress = (stages: { key: string }[]) => stages.some(s => s.key === 'checklist' || s.key === 'recheck' || s.key === 'summary');
+export const stageNames = (staged: boolean): Record<string, string> => (staged ? analysisStagesKo.names : t.stages.names);
+export const stageName = (key: string, staged = false): string =>
+  Object.hasOwn(stageNames(staged), key) ? stageNames(staged)[key]! : t.stages.unknownName(shorten(key, 40));
 export const stageStateText = (state: string): string =>
   Object.hasOwn(t.stages.states, state) ? t.stages.states[state]! : t.stages.unknownState(shorten(state, 40));
 export function orderStages<T extends { key: string }>(stages: T[]): T[] {
   const rank = (k: string) => { const i = STAGE_ORDER.indexOf(k); return i < 0 ? STAGE_ORDER.length : i; };
   return stages.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s.key) - rank(b.s.key) || a.i - b.i).map(x => x.s);
 }
+// The stages a screen lists: every stage of a staged analysis in the server's order, and for the
+// earlier analysis the ones that have work.
+export const shownStages = <T extends { key: string; state: string }>(stages: T[]): T[] =>
+  isStagedProgress(stages) ? stages : orderStages(stages.filter(x => x.state !== 'no_tasks'));
 
 // A project role in words; an unrecognised role keeps its raw value and grants nothing.
 export const roleLabel = (role: string): string =>

@@ -1,41 +1,11 @@
-// Texts of the staged analysis: its report screen (src/analysis), its stages on the run screen and
-// its choice on the start and schedule forms. Short, plain words; a value the screen does not know is
-// shown as it came.
+// Texts of a staged analysis's report screen (src/analysis). Short, plain words; a value the screen
+// does not know is shown as it came. The stages' names and the choice of this analysis are in
+// analysis-stages-ko.ts, which the run screen reads too.
+import { analysisStagesKo } from './analysis-stages-ko';
+
 export const analysisKo = {
-  profile: {
-    name: '단계별 분석',
-    line: '열세 단계를 차례로 거치며 빌드하고, 테스트하고, 앱을 써 보고, 부하를 겁니다. 두세 시간 걸립니다.',
-    start: '단계별 분석 시작',
-    startScoped: (n: number) => `고른 경로 ${n}곳 단계별 분석`,
-    choice: '분석 방식',
-    standard: '기본 분석',
-    withTests: '기존 테스트까지',
-    unknown: (raw: string) => raw,
-    // Shown while the run could not execute the repository's code.
-    offTitle: '저장소 코드 실행이 꺼져 있어 네 단계는 못 함이 됩니다.',
-    offStages: '빌드·실행 준비, 테스트, 앱 실행·QA, 부하 테스트',
-    offRest: '나머지 단계는 코드를 읽고 분석합니다.',
-    offProject: '프로젝트의 분석 선택에서 "저장소 코드 실행"을 켜면 모두 할 수 있습니다.',
-    offOpen: '분석 선택 열기',
-    offService: '서비스에서 막혀 있습니다. 관리자가 관리 › 서비스에서 켤 수 있습니다.',
-  },
   // The names of the stages in the order of the report; the same names the report stores.
-  stages: {
-    source: '소스 준비',
-    environment: '환경 파악',
-    documents: '문서 읽기',
-    build: '빌드·실행 준비',
-    static_analysis: '정적 분석',
-    structure: '구조 분석',
-    checklist: '점검 목록 작성',
-    test: '테스트',
-    code_review: '코드 검토',
-    conformance: '구현 확인',
-    app: '앱 실행·QA',
-    load: '부하 테스트',
-    recheck: '문제 재확인',
-    summary: '종합',
-  } as Record<string, string>,
+  stages: analysisStagesKo.names,
   stageStatus: { done: '했음', partial: '일부', not_done: '못 함', not_applicable: '해당 없음' } as Record<string, string>,
   stageIcon: { done: '✓', partial: '△', not_done: '✕', not_applicable: '–' } as Record<string, string>,
   tabs: {

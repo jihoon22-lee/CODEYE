@@ -3,8 +3,9 @@
 // function is pure: the clock is a parameter, so a run opened long after it finished shows the
 // same words and no ticking time.
 import type { RunView, StageView } from './api';
-import { isTerminalRun, orderStages } from './format';
+import { isStagedProgress, isTerminalRun, shownStages, stageNames } from './format';
 import { ko as t } from './locales/ko';
+import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { runProgressKo as r } from './locales/run-progress-ko';
 import { codeText } from './locales/codeLabels';
 
@@ -15,18 +16,24 @@ export const isWorking = (status: string) => WORKING.has(status);
 const NEEDS_EXPLANATION = new Set(['failed', 'partial', 'cancelled', 'recovery_required', 'timed_out']);
 export const needsExplanation = (status: string) => NEEDS_EXPLANATION.has(status);
 
-// The stages as the list shows them: no_tasks stages carry no information, order is fixed.
+// The stages as the list shows them.
 export function visibleStages(run: RunView): StageView[] {
   const s = run.progress.stages;
-  if (!s || s.detail !== 'recorded') return [];
-  return orderStages(s.stages.filter(x => x.state !== 'no_tasks'));
+  return s?.detail === 'recorded' ? shownStages(s.stages) : [];
 }
 
-const hasStageNames = (key: string) => Object.hasOwn(r.stagePhrases, key);
+// Whether the run is a staged analysis: its stages have their own names, phrases and pace.
+export const isStagedRun = (run: RunView): boolean => isStagedProgress(run.progress.stages?.stages ?? []);
+
+const phraseOf = (key: string, staged: boolean): { now: string; unit: string | null } => {
+  const phrases = staged ? analysisStagesKo.phrases : r.stagePhrases;
+  return Object.hasOwn(phrases, key) ? phrases[key]! : { now: r.stageUnknownNow, unit: null };
+};
 
 // The stage in words that never carry a raw key: an unknown key reads as "an unknown stage".
-export function plainStage(key: string): string {
-  return Object.hasOwn(t.stages.names, key) ? t.stages.names[key]! : r.stageNounUnknown;
+export function plainStage(key: string, staged = false): string {
+  const names = stageNames(staged);
+  return Object.hasOwn(names, key) ? names[key]! : r.stageNounUnknown;
 }
 
 // --- clock ---
@@ -121,6 +128,12 @@ export const QUIET_AFTER_MS: Record<string, number> = {
   code_review: 15 * MINUTE,
   report: 3 * MINUTE,
 };
+// A staged analysis: one conversation of a stage may take half an hour, and the stages that open
+// several of them record only their end.
+const STAGED_QUIET_AFTER_MS: Record<string, number> = { source: 3 * MINUTE, code_review: 60 * MINUTE, conformance: 60 * MINUTE, recheck: 60 * MINUTE };
+const STAGED_QUIET_MS = 30 * MINUTE;
+const quietAfter = (key: string, staged: boolean): number =>
+  staged ? STAGED_QUIET_AFTER_MS[key] ?? STAGED_QUIET_MS : Object.hasOwn(QUIET_AFTER_MS, key) ? QUIET_AFTER_MS[key]! : QUIET_UNKNOWN_MS;
 const QUIET_DEFAULT_MS = 3 * MINUTE;
 const QUIET_UNKNOWN_MS = 15 * MINUTE;
 const QUIET_CANCEL_MS = 3 * MINUTE;
@@ -140,7 +153,7 @@ export function quietNotice(run: RunView, nowMs: number, fresh: boolean): QuietN
   if (cancelling) limit = QUIET_CANCEL_MS;
   else {
     const running = visibleStages(run).filter(x => x.state === 'running');
-    if (running.length > 0) limit = Math.max(...running.map(x => (Object.hasOwn(QUIET_AFTER_MS, x.key) ? QUIET_AFTER_MS[x.key]! : QUIET_UNKNOWN_MS)));
+    if (running.length > 0) limit = Math.max(...running.map(x => quietAfter(x.key, isStagedRun(run))));
   }
   const quiet = nowMs - last;
   if (quiet < limit) return null;
@@ -149,9 +162,10 @@ export function quietNotice(run: RunView, nowMs: number, fresh: boolean): QuietN
 
 // --- the sentence ---
 
-function stageCount(st: StageView): string {
-  const unit = hasStageNames(st.key) ? r.stagePhrases[st.key]!.unit : null;
-  if (unit === null || (st.planned === null && st.finished === 0)) return '';
+// A stage of a staged analysis with one task has nothing to count: it runs or it has ended.
+function stageCount(st: StageView, staged: boolean): string {
+  const { unit } = phraseOf(st.key, staged);
+  if (unit === null || (st.planned === null && st.finished === 0) || (staged && (st.planned ?? 0) < 2)) return '';
   return ' ' + r.count(unit, st.finished, st.planned);
 }
 
@@ -176,11 +190,12 @@ export function statusSentence(run: RunView): string {
 
 function workingSentence(run: RunView): string {
   const stages = visibleStages(run);
+  const staged = isStagedRun(run);
   const running = stages.filter(x => x.state === 'running');
   if (running.length > 0) {
     return running.map((st, i) => {
-      const phrase = hasStageNames(st.key) ? r.stagePhrases[st.key]!.now : r.stageUnknownNow;
-      return (i === 0 ? phrase : r.alsoRunning(phrase)) + stageCount(st);
+      const phrase = phraseOf(st.key, staged).now;
+      return (i === 0 ? phrase : r.alsoRunning(phrase)) + stageCount(st, staged);
     }).join(' ');
   }
   if (run.status === 'preparing') return r.preparing;
@@ -198,7 +213,7 @@ export function announcement(run: RunView | null): string {
   if (status === 'queued' || status === 'cancel_requested' || status === 'cancelling' || needsExplanation(status) || isTerminalRun(status)) return statusSentence(run);
   if (status === 'preparing' || status === 'running' || status === 'finalizing') {
     const running = visibleStages(run).filter(x => x.state === 'running');
-    if (running.length > 0) return running.map(st => (hasStageNames(st.key) ? r.stagePhrases[st.key]!.now : r.stageUnknownNow)).join(' ');
+    if (running.length > 0) return running.map(st => phraseOf(st.key, isStagedRun(run)).now).join(' ');
     return workingSentence(run);
   }
   return r.unknownStatus;
@@ -236,7 +251,7 @@ export function failureHeadline(run: RunView): Headline {
   // A partial run whose stages were only skipped names the skipped stage instead.
   const skipped = stage === null && run.status === 'partial' ? visibleStages(run).find(x => x.state === 'skipped') ?? null : null;
   const target = stage ?? skipped;
-  const noun = target === null ? null : r.stageNoun(plainStage(target.key));
+  const noun = target === null ? null : r.stageNoun(plainStage(target.key, isStagedRun(run)));
   const parts: string[] = [];
   const hasReport = run.reportRevision !== undefined;
   switch (run.status) {
@@ -280,7 +295,7 @@ function recoveryHeadline(run: RunView): Headline {
     : cause === 'lease_expired' ? h.recoveryUnresponsive : cause === 'cleanup_unconfirmed' ? h.recoveryCleanup : h.recovery;
   const running = visibleStages(run).filter(x => x.state === 'running');
   const last = running.length > 0 ? running[running.length - 1]! : null;
-  const rest = last === null ? '' : h.lastStage(r.stageNoun(plainStage(last.key)));
+  const rest = last === null ? '' : h.lastStage(r.stageNoun(plainStage(last.key, isStagedRun(run))));
   return { text: rest === '' ? lead : `${lead} ${rest}`, lead, rest, stageKey: last?.key ?? null };
 }
 

@@ -240,6 +240,3 @@ export const nothingLookedAt = (analysis: StagedAnalysis, looked: LookedAt[]) =>
   looked.every(l => l.done === 0 && stageStatus(analysis, l.stage) !== 'done');
 // The tools left results and no stage read them (no model was connected): they are in no result item.
 export const toolResultsUnread = (observations: { judgement?: unknown }[]) => observations.length > 0 && observations.every(o => o.judgement === undefined);
-
-// The stages of a running staged analysis have keys the earlier analysis never had.
-export const isStagedProgress = (stages: { key: string }[]) => stages.some(s => s.key === 'checklist' || s.key === 'recheck' || s.key === 'summary');
