@@ -10,7 +10,7 @@ import (
 
 func finish(status, reason, unblock string) *Proposal { return &Proposal{status, reason, unblock} }
 
-// TC-1695 (TC-1659): the platform decides the status; what the model said
+// TC-1695 (TC-1659, TC-1824): the platform decides the status; what the model said
 // can lower it but not raise it above its records.
 func TestStatusComesFromTheRecords(t *testing.T) {
 	p := pack(t)
@@ -49,8 +49,12 @@ func TestStatusComesFromTheRecords(t *testing.T) {
 			StatusNotApplicable, WhyModel, "바뀐 코드가 없다", false},
 		"no documents": {"documents", Records{Lists: empty("documents"), Turns: []Turn{{Finish: finish("not_applicable", "README가 없다", "")}}},
 			StatusNotApplicable, WhyModel, "README가 없다", false},
-		"problems over the limit": {"recheck", Records{Lists: lists("recheck"), Filled: 2, Fill: "다시 따지는 수를 넘었다", Turns: []Turn{{Finish: finish("done", "", "")}}},
+		"problems over the limit": {"recheck", Records{Lists: lists("recheck"), Filled: 2, OverLimit: 2, Fill: "다시 따지는 수를 넘었다", Turns: []Turn{{Finish: finish("done", "", "")}}},
+			StatusPartial, WhyOverLimit, "다시 따지는 수를 넘었다", false},
+		"problems over the limit and one without a verdict": {"recheck", Records{Lists: lists("recheck"), Filled: 2, OverLimit: 1, Fill: "다시 따지는 수를 넘었다", Turns: []Turn{{Finish: finish("done", "", "")}}},
 			StatusPartial, WhyIncomplete, "다시 따지는 수를 넘었다", false},
+		"problems over the limit and a conversation done in part": {"recheck", Records{Lists: lists("recheck"), Filled: 2, OverLimit: 2, Fill: "다시 따지는 수를 넘었다", Turns: []Turn{{Finish: finish("partial", "앱을 띄우지 못했다", "")}}},
+			StatusPartial, WhyIncomplete, "앱을 띄우지 못했다", false},
 		"nothing handed out": {"recheck", Records{Lists: empty("recheck")}, StatusNotApplicable, WhyModel, "맡길 것이 없다", false},
 	} {
 		s := p.Settle(p.Stage(c.stage), r, c.records)

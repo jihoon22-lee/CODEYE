@@ -1,6 +1,10 @@
 package skipbasis
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 // Which unfinished tasks of a basis repeat with the same inputs: an
 // allow-list, denied by default.
@@ -89,5 +93,60 @@ func TestReport(t *testing.T) {
 		if got, why := Report(c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%s: %v (%s), want %v", c.name, got, why, c.want)
 		}
+	}
+}
+
+// An analysis by stages stands when every stage was done, does not apply,
+// ended as its model said, left only what the platform's limit leaves out,
+// or was not held for a reason the same inputs give again. One that was cut
+// off, whose record is missing or that names a rule nobody listed does not,
+// whatever the report's limitations say (TC-1822, TC-1823, TC-1824).
+func TestReportOfStages(t *testing.T) {
+	stage := func(id, status, by, condition string) string {
+		s := `{"id":"` + id + `","status":"` + status + `","decided_by":"` + by + `"`
+		if condition != "" {
+			s += `,"condition":"` + condition + `"`
+		}
+		return s + `}`
+	}
+	report := func(limitations string, stages ...string) string {
+		return `{"status":"partial","builder":{"version":"43"},"limitations":[` + limitations + `],"coverage":{"test_status":"not_run","ai_review":{"status":"partial","required_tasks":[]}},` +
+			`"analysis":{"stages":[` + strings.Join(append([]string{stage("environment", "done", "stage_reported", "")}, stages...), ",") + `]}}`
+	}
+	const lims, held = `"ai_review_partial","required_task_not_succeeded"`, `"stage_held_without_commands"`
+	withheld := stage("build", "not_done", "repository_code_not_allowed", "repository_code_not_allowed")
+	for _, c := range []struct{ name, body, why string }{
+		{"all done or not applicable", report(lims, stage("summary", "done", "stage_reported", ""), stage("load", "not_applicable", "stage_does_not_apply", "stage_does_not_apply")), ""},
+		{"ended in part by the model", report(lims, stage("app", "partial", "stage_reported", ""), stage("load", "not_done", "stage_reported", "")), ""},
+		{"only problems over the limit left", report(lims, stage("recheck", "partial", "stage_over_limit", "")), ""},
+		{"no model", report(`"ai_review_not_performed"`, stage("documents", "not_done", "model_not_configured", "model_not_configured")), ""},
+		{"no permission to run the project", report(lims+","+held, withheld, stage("app", "not_done", "repository_code_not_allowed", "repository_code_not_allowed")), ""},
+		{"the app did not start", report(lims, stage("build", "partial", "stage_reported", ""), stage("app", "not_done", "stage_app_not_started", "stage_app_not_started")), ""},
+		{"nothing handed over", report(lims, withheld, stage("recheck", "not_done", "stage_nothing_handed_over", "stage_nothing_handed_over")), ""},
+
+		{"a conversation cut off", report(lims, stage("app", "partial", "stage_cut_short", "")), "stage:app:stage_cut_short"},
+		{"nothing before the cut", report(lims, stage("code_review", "not_done", "stage_cut_short", "")), "stage:code_review:stage_cut_short"},
+		{"what follows from a stage cut off", report(lims, stage("build", "partial", "stage_cut_short", ""), stage("app", "not_done", "stage_app_not_started", "stage_app_not_started")), "stage:build:stage_cut_short"},
+		{"left open", report(lims, stage("recheck", "partial", "stage_incomplete", "")), "stage:recheck:stage_incomplete"},
+		{"no time left", report(lims, stage("summary", "not_done", "stage_time_used", "stage_time_used")), "stage:summary:stage_time_used"},
+		{"not started after a recovery", report(lims, stage("load", "not_done", "stage_not_started_after_recovery", "stage_not_started_after_recovery")), "stage:load:stage_not_started_after_recovery"},
+		{"provider gone", report(lims, stage("load", "not_done", "model_unavailable", "model_unavailable")), "stage:load:model_unavailable"},
+		{"no space", report(lims, stage("load", "not_done", "space_init_failed", "space_init_failed")), "stage:load:space_init_failed"},
+		{"no record", report(lims, stage("load", "not_done", "stage_record_missing", "")), "stage:load:stage_record_missing"},
+		{"a rule nobody listed", report(lims, stage("load", "partial", "stage_something_new", "")), "stage:load:stage_something_new"},
+		{"a status nobody listed", report(lims, stage("load", "skipped", "stage_reported", "")), "stage:load:stage_reported"},
+		{"no stages", strings.Replace(report(lims), stage("environment", "done", "stage_reported", ""), "", 1), "stages_missing"},
+		// Only a stage that says why it had no commands explains those that
+		// were held without them.
+		{"without commands for no stated reason", report(lims+","+held, stage("load", "done", "stage_reported", "")), "limitation:stage_held_without_commands"},
+	} {
+		if ok, why := Report("partial", []byte(c.body)); ok != (c.why == "") || why != c.why {
+			t.Errorf("%s: %v %q, want %q", c.name, ok, why, c.why)
+		}
+	}
+	// The code is one the worker still records: the report builder's test
+	// holds the list to that.
+	if !slices.Contains(DeniedByDefault, withoutCommands) {
+		t.Errorf("%s is not one of the codes denied by default", withoutCommands)
 	}
 }

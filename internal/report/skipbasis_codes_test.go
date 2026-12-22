@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/skipbasis"
 )
 
@@ -46,16 +47,11 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 			undecided = append(undecided, c.value+" ("+c.where+")")
 		}
 	}
-	// A code family the direct review path records: every string constant
-	// of the worker whose value has one of these prefixes is a reason or a
+	// Every string constant of the worker with this prefix is a reason or a
 	// limitation, so the scan must see it (declare it under a reason or
-	// limitation name, as opencode.ReasonPath… are).
-	notCodes := map[string]string{
-		"recheck_no_tool_use": "a recheck run's failure inside its record, not a task reason or limitation",
-		"session_final_text":  "a candidate origin, not a task reason or limitation",
-	}
-	for _, c := range familyConstants(t, "../worker", "review_path_", "session_", "recheck_") {
-		if _, ok := notCodes[c.value]; !ok && !seen[c.value] {
+	// limitation name, as opencode.ReasonSessionLost is).
+	for _, c := range familyConstants(t, "../worker", "session_") {
+		if !seen[c.value] {
 			undecided = append(undecided, c.value+" ("+c.where+", not seen by the scan)")
 		}
 	}
@@ -64,6 +60,11 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 		t.Errorf("%d emitted codes are neither allowed nor denied in internal/skipbasis:\n%s", len(undecided), strings.Join(undecided, "\n"))
 	}
 	for _, c := range skipbasis.DeniedByDefault {
+		if !seen[c] {
+			t.Errorf("denied code %s is no longer emitted; drop it", c)
+		}
+	}
+	for c := range skipbasis.Denied {
 		if !seen[c] {
 			t.Errorf("denied code %s is no longer emitted; drop it", c)
 		}
@@ -80,7 +81,8 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 			t.Errorf("%s must not keep a partial report a basis", deny)
 		}
 	}
-	if TestFailed != "failed" || TestPartial != "partial" || StatusPartial != "partial" || StatusCompleted != "completed" {
+	if TestFailed != "failed" || TestPartial != "partial" || StatusPartial != "partial" || StatusCompleted != "completed" ||
+		StageDone != "done" || StagePartial != "partial" || StageNotDone != "not_done" || StageNotApplicable != "not_applicable" || guide.WhyModel != "stage_reported" || guide.WhyOverLimit != "stage_over_limit" {
 		t.Error("skipbasis.Report reads these words literally")
 	}
 }

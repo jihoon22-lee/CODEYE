@@ -4288,7 +4288,7 @@ components:
     InputsReason:
       type: [string, 'null']
       pattern: '^[a-z0-9_.:+-]{1,200}$'
-      description: '입력이 같은 예약 실행의 생략(A97)에서 이 run이 생략하지 않고 분석한 이유의 코드. 예: inputs_changed:source, basis_report_not_repeatable:limitation:<코드>, basis_task_not_repeatable:<상태>:<사유>, not_scheduled, switched_off, basis_missing, basis_too_old, inputs_unknown. 내용이 아니라 코드만 담는다. 생략했거나 아직 정하지 않았으면 null'
+      description: '입력이 같은 예약 실행의 생략(A97)에서 이 run이 생략하지 않고 분석한 이유의 코드. 예: inputs_changed:source, basis_report_not_repeatable:limitation:<코드>, basis_report_not_repeatable:stage:<단계>:<규칙>, basis_task_not_repeatable:<상태>:<사유>, not_scheduled, switched_off, basis_missing, basis_too_old, inputs_unknown. 내용이 아니라 코드만 담는다. 생략했거나 아직 정하지 않았으면 null'
     ScheduleOccurrence:
       type: object
       additionalProperties: false

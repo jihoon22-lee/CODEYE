@@ -21,13 +21,10 @@ const (
 	High   = "high"
 )
 
-// Family is a group of rules that report the same kind of construct. Merge
-// says two tools reporting rules of this family on the same line of the
-// same file report the same construct.
+// Family is a group of rules that report the same kind of construct.
 type Family struct {
 	Name     string
 	Severity string
-	Merge    bool
 	// Lowered is the severity of the family on a path that is not shipped
 	// code (a test, example, benchmark, generated or vendored file, see
 	// PathRule): never above Severity.
@@ -46,26 +43,26 @@ const PathRule = "paths.2"
 // The families, most severe first. The rationale of each is in
 // docs/ANALYZERS.md#기본-심각도.
 var families = []Family{
-	{"null_dereference", High, true, Low, "널·nil 역참조"},
-	{"memory_safety", High, true, Low, "메모리 안전(범위 밖 접근, 해제 뒤 사용, 초기화하지 않은 값)"},
-	{"undefined_behavior", High, true, Low, "정의되지 않은 동작"},
-	{"concurrency", High, true, Low, "동시성(경합, 잠금 복사, 공유 변수 포획)"},
-	{"injection", High, true, Low, "입력 주입(명령·SQL·경로·코드 실행)"},
-	{"resource_leak", Medium, true, Low, "자원 누수(파일·연결·잠금·취소 함수 해제 누락)"},
-	{"unchecked_error", Medium, true, Low, "오류 무시"},
-	{"exception_handling", Medium, false, Low, "예외 처리(빈 처리부, 너무 넓은 처리, 처리 밖 예외)"},
-	{"logic_error", Medium, true, Low, "의심스러운 논리(항상 같은 비교, 자기 대입, 잘못된 형식 문자열)"},
-	{"api_misuse", Medium, true, Low, "API 오용(잘못된 인자, 계약 위반)"},
-	{"type_error", Medium, false, Low, "타입·컴파일 오류"},
-	{"security_weakness", Medium, false, Low, "보안 약점(약한 암호, 고정 자격증명, 안전하지 않은 설정)"},
-	{"panic_path", Low, false, Info, "중단 경로(unwrap·panic·assert)"},
-	{"deprecated_api", Low, false, Low, "사용 중단 API"},
-	{"unused_code", Low, true, Low, "쓰지 않는 코드·값"},
-	{"performance", Low, false, Info, "성능"},
-	{"maintainability", Low, false, Info, "유지보수(복잡한 구조, 의존 규칙, 시험 코드 형태)"},
-	{"documentation", Info, false, Info, "문서 주석"},
-	{"style", Info, false, Info, "스타일·명명·단순화"},
-	{"formatting", Info, false, Info, "서식"},
+	{"null_dereference", High, Low, "널·nil 역참조"},
+	{"memory_safety", High, Low, "메모리 안전(범위 밖 접근, 해제 뒤 사용, 초기화하지 않은 값)"},
+	{"undefined_behavior", High, Low, "정의되지 않은 동작"},
+	{"concurrency", High, Low, "동시성(경합, 잠금 복사, 공유 변수 포획)"},
+	{"injection", High, Low, "입력 주입(명령·SQL·경로·코드 실행)"},
+	{"resource_leak", Medium, Low, "자원 누수(파일·연결·잠금·취소 함수 해제 누락)"},
+	{"unchecked_error", Medium, Low, "오류 무시"},
+	{"exception_handling", Medium, Low, "예외 처리(빈 처리부, 너무 넓은 처리, 처리 밖 예외)"},
+	{"logic_error", Medium, Low, "의심스러운 논리(항상 같은 비교, 자기 대입, 잘못된 형식 문자열)"},
+	{"api_misuse", Medium, Low, "API 오용(잘못된 인자, 계약 위반)"},
+	{"type_error", Medium, Low, "타입·컴파일 오류"},
+	{"security_weakness", Medium, Low, "보안 약점(약한 암호, 고정 자격증명, 안전하지 않은 설정)"},
+	{"panic_path", Low, Info, "중단 경로(unwrap·panic·assert)"},
+	{"deprecated_api", Low, Low, "사용 중단 API"},
+	{"unused_code", Low, Low, "쓰지 않는 코드·값"},
+	{"performance", Low, Info, "성능"},
+	{"maintainability", Low, Info, "유지보수(복잡한 구조, 의존 규칙, 시험 코드 형태)"},
+	{"documentation", Info, Info, "문서 주석"},
+	{"style", Info, Info, "스타일·명명·단순화"},
+	{"formatting", Info, Info, "서식"},
 }
 
 // Families lists every family, most severe first.
@@ -88,7 +85,7 @@ type Rule struct {
 	// Cap is the highest default severity of the rule's diagnostics ("" =
 	// the family's). A table sets it when what the rule was measured to
 	// report does not support the family's severity (the rationale is next
-	// to the table); the family still decides same-line merging.
+	// to the table).
 	Cap string
 }
 
