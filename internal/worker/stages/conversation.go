@@ -1,0 +1,320 @@
+package stages
+
+import (
+	"context"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
+)
+
+// Model holds the conversations of an attempt, which its scratch directory
+// names.
+type Model interface {
+	// ToolSessions says why the attempt's model cannot use the platform's
+	// tools in a conversation: "" when it can.
+	ToolSessions(scratch string) (reason, rule string)
+	OpenStageSession(runner executor.Runner, scratch, snapshotDigest string, protected []string) (Session, error)
+}
+
+// Session is one conversation (*opencode.Session).
+type Session interface {
+	Send(ctx context.Context, m opencode.Message) opencode.Reply
+	Close() executor.Cleanup
+}
+
+const (
+	// maxMessages is a conversation's first message and two that ask it to
+	// go on.
+	maxMessages = 3
+	// servedBytes is what the tools of one conversation hand out, recordsBytes
+	// what it may read back of its own records beyond that.
+	servedBytes  = 20 << 20
+	recordsBytes = 4 << 20
+	// shortestMessage is the time a message needs to be worth sending.
+	shortestMessage = 30 * time.Second
+	// spaceMargin is how long a space outlives the conversation's limit: it
+	// is closed when the conversation ends, and this only bounds a failure.
+	spaceMargin = 10 * time.Minute
+	// serviceTool starts the names the model sees.
+	serviceTool = executor.ToolServer + "_"
+)
+
+// talk is one conversation to hold.
+type talk struct {
+	number int
+	stage  *guide.Stage
+	share  guide.Share
+	book   *guide.Book
+	// gaps lists what the records leave open for this conversation.
+	gaps func() []guide.Gap
+	// prompt writes the first message for the tools it is offered.
+	prompt func(tools []string, minutes int) (string, error)
+	source explore.Source
+	mask   func(string) string
+	// commands is whether the conversation gets an isolated space.
+	commands bool
+	packages bool
+	evidence *evidence
+	spaces   Spaces
+	model    Model
+	scratch  string
+	digest   string
+	protect  []string
+	limit    time.Duration
+	deadline time.Time
+	hold     time.Duration
+	taskID   string
+	epoch    int64
+}
+
+// talked is how a conversation went.
+type talked struct {
+	record stagedoc.Conversation
+	turn   guide.Turn
+	// stop is a code no later conversation can do anything about: the space
+	// that cannot be opened, the provider that refuses the key.
+	stop string
+	// failed is the code of a provider that did not answer.
+	failed string
+	// uncertain: a cleanup was not confirmed.
+	uncertain bool
+	// spent is time that did not count: the wait for the provider.
+	spent time.Duration
+	// stopped are the processes that were ended at a limit of the
+	// conversation's own (A195).
+	stopped []executor.ProcessIdentity
+	// broken is a failure of the platform itself.
+	broken error
+}
+
+// run holds one conversation and returns once its session, its tools and
+// its space are closed.
+func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
+	begun := time.Now()
+	out.record = stagedoc.Conversation{Number: t.number, StartedAt: begun.UTC(), Share: shareIDs(t.share), Tools: map[string]stagedoc.Calls{}}
+	out.turn.Share = t.share
+	hand := t.book.Hand(t.share)
+	finish := func(code string) {
+		out.record.EndedAt = time.Now().UTC()
+		out.turn.Records = hand.Count()
+		out.record.Records = out.turn.Records
+		if code != "" {
+			c := conditionOf(code)
+			out.record.Ended, out.turn.Cut, out.turn.Unblock = code, c.Reason, c.Unblock
+		}
+	}
+	end := begun.Add(t.limit)
+	if t.deadline.Before(end) {
+		end = t.deadline
+	}
+
+	pen := newPen(t.stage, hand, t.gaps, t.mask)
+	over := func() bool { return pen.finished() != nil }
+	m := &meter{limit: servedBytes, deadline: end, over: over, now: time.Now}
+	sets := []stagetools.Toolset{metered{Toolset: stagetools.NewReadSet(t.source), meter: m}}
+	if t.commands {
+		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
+		if err != nil {
+			out.stop = space.RefusalCode(err)
+			if out.stop == "" {
+				out.broken, out.stop = err, ReasonWorkspace
+			}
+			finish(out.stop)
+			return out
+		}
+		defer func() {
+			r := s.Close()
+			if r.Cleanup == executor.CleanupUncertain {
+				out.uncertain = true
+			}
+			if r.Status == executor.StatusCancelled || r.Status == executor.StatusTimedOut {
+				out.stopped = append(out.stopped, r.Process)
+			}
+		}()
+		sets = append(sets, metered{Toolset: stagetools.NewCommandSet(watched{s, t.evidence}), meter: m})
+	}
+	sets = append(sets, metered{Toolset: pen, meter: m, recording: true})
+	var names []string
+	for _, set := range sets {
+		for _, d := range set.Definitions() {
+			names = append(names, serviceTool+d.Name)
+		}
+	}
+	server, err := stagetools.Serve(ctx, sets...)
+	if err != nil {
+		out.broken = err
+		finish(opencode.ReasonExplorationUnavailable)
+		return out
+	}
+	defer func() {
+		for _, c := range server.Close() {
+			n := out.record.Tools[c.Tool]
+			n.Count++
+			if c.Refusal != "" {
+				n.Refused++
+			}
+			out.record.Tools[c.Tool] = n
+		}
+	}()
+	text, err := t.prompt(names, max(int(time.Until(end).Minutes()), 1))
+	if err != nil {
+		out.broken = err
+		finish("input_limit")
+		return out
+	}
+	session, err := t.model.OpenStageSession(runner, t.scratch, t.digest, t.protect)
+	if err != nil {
+		out.broken = err
+		finish(opencode.ReasonConfigurationUnusable)
+		return out
+	}
+	defer func() {
+		if session.Close() == executor.CleanupUncertain {
+			out.uncertain = true
+		}
+	}()
+
+	waited := false
+	code := ReasonUnfinished
+	for out.record.Messages < maxMessages {
+		left := time.Until(end)
+		if left < shortestMessage && out.record.Messages > 0 || left <= 0 {
+			code = ReasonTimeout
+			break
+		}
+		reply := session.Send(ctx, opencode.Message{Text: text, Server: server, ServerBytes: servedBytes + recordsBytes, Finished: pen.done,
+			Timeout: min(left, opencode.MaxSessionMessageTimeout)})
+		out.record.Messages++
+		out.note(reply)
+		if reply.Cleanup == executor.CleanupUncertain || reply.Reason == "recovery_required" {
+			out.uncertain = true
+			code = "recovery_required"
+			break
+		}
+		if reply.Reason == "policy_blocked" {
+			// The conversation asked for something outside the platform's
+			// tools: none of it is used, and it is not asked again (A197).
+			if err := hand.Discard(); err != nil {
+				out.broken = err
+			}
+			out.record.Discarded = true
+			code = "policy_blocked"
+			break
+		}
+		if p := pen.finished(); p != nil {
+			out.turn.Finish = p
+			out.record.Finish = &stagedoc.Finish{Status: p.Status, Reason: p.Reason, Unblock: p.Unblock}
+			code = ""
+			break
+		}
+		if ctx.Err() != nil {
+			code = "cancelled"
+			break
+		}
+		if opencode.ProviderReason(reply.Reason) {
+			code = reply.Reason
+			if modelGone(reply.Reason) {
+				out.stop = reply.Reason
+				break
+			}
+			if waited || time.Now().Add(t.hold+shortestMessage).After(t.deadline) || !wait(ctx, t.hold) {
+				out.failed = reply.Reason
+				break
+			}
+			// The wait is the provider's, not the conversation's: it gets the
+			// time back, within the analysis's own limit.
+			waited = true
+			out.spent += t.hold
+			if end = end.Add(t.hold); t.deadline.Before(end) {
+				end = t.deadline
+			}
+			m.extend(end)
+			if hand.Count() > 0 || out.record.Steps > 0 {
+				text = goOnText
+			}
+			// The message that was not answered is not counted against the
+			// follow-ups.
+			out.record.Messages--
+			continue
+		}
+		code = ended(reply.Reason)
+		if !goesOn(reply.Reason) {
+			break
+		}
+		text = goOnText
+	}
+	finish(code)
+	return out
+}
+
+// note adds what a reply says of its call to the conversation's record.
+func (o *talked) note(r opencode.Reply) {
+	if r.Model != "" {
+		o.record.Model = r.Model
+	}
+	if r.Effort != "" {
+		o.record.Effort = r.Effort
+	}
+	o.record.Steps += r.Steps
+	if r.Stopped.PID != 0 {
+		o.stopped = append(o.stopped, r.Stopped)
+	}
+	if u := r.Usage; u != nil {
+		if o.record.Usage == nil {
+			o.record.Usage = &stagedoc.Usage{}
+		}
+		o.record.Usage.Input += u.Input
+		o.record.Usage.Output += u.Output
+	}
+}
+
+// ended is the code a conversation without a finish ends with when its last
+// message ended with reason.
+func ended(reason string) string {
+	switch reason {
+	case "", opencode.ReasonAnswerEmpty:
+		return ReasonUnfinished
+	case "model_timeout":
+		return ReasonTimeout
+	}
+	return reason
+}
+
+// goesOn reports a message after which the same session takes another one:
+// the model stopped by itself or was stopped, and nothing says that the next
+// message cannot be answered.
+func goesOn(reason string) bool {
+	switch reason {
+	case opencode.ReasonExplorationUnavailable, opencode.ReasonSessionLost, opencode.ReasonSessionClosed, opencode.ReasonSessionUnsupported, opencode.ReasonSessionVersionChanged,
+		opencode.ReasonNotConfigured, opencode.ReasonConfigurationUnusable, "invalid_review_input", "cancelled":
+		return false
+	}
+	return true
+}
+
+func shareIDs(s guide.Share) []string {
+	var out []string
+	for _, list := range sharedLists(s) {
+		for _, e := range s[list] {
+			out = append(out, e.Str("id"))
+		}
+	}
+	return out
+}
+
+func wait(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}

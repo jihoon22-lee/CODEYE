@@ -1,0 +1,149 @@
+package stages
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+)
+
+// fakeModel stands in for the model: turn answers each message by calling
+// the conversation's own tool server, as OpenCode does for a model.
+type fakeModel struct {
+	t      *testing.T
+	reason string
+	rule   string
+	turn   func(c *chat) opencode.Reply
+	chats  []*chat
+	// lenient: a refused call is the test's own to look at.
+	lenient bool
+}
+
+func (m *fakeModel) ToolSessions(string) (string, string) { return m.reason, m.rule }
+
+func (m *fakeModel) OpenStageSession(executor.Runner, string, string, []string) (Session, error) {
+	c := &chat{model: m, n: len(m.chats) + 1}
+	m.chats = append(m.chats, c)
+	return c, nil
+}
+
+// of are the conversations of one stage.
+func (m *fakeModel) of(stage string) []*chat {
+	return slices.DeleteFunc(slices.Clone(m.chats), func(c *chat) bool { return c.stage != stage })
+}
+
+// chat is one conversation.
+type chat struct {
+	model *fakeModel
+	n     int
+	// stage is read from the first message, as a model reads it.
+	stage  string
+	texts  []string
+	now    opencode.Message
+	closed bool
+}
+
+func (c *chat) Close() executor.Cleanup { c.closed = true; return executor.CleanupConfirmed }
+
+func (c *chat) Send(_ context.Context, m opencode.Message) opencode.Reply {
+	c.texts = append(c.texts, m.Text)
+	if len(c.texts) == 1 {
+		for _, s := range testGuide(c.model.t).Stages {
+			if strings.Contains(m.Text, "지금 단계는 \""+s.Title+"\"이다") {
+				c.stage = s.ID
+			}
+		}
+	}
+	c.now = m
+	r := c.model.turn(c)
+	if r.Cleanup == "" {
+		r.Cleanup = executor.CleanupConfirmed
+	}
+	r.Model = "fake/model"
+	if !opencode.ProviderReason(r.Reason) {
+		r.Steps = 1
+	}
+	return r
+}
+
+func (c *chat) rpc(method string, params any) map[string]any {
+	c.model.t.Helper()
+	body, _ := json.Marshal(object{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	ep := c.now.Server.Endpoint()
+	req, _ := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+ep.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.model.t.Error(err)
+		return nil
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	r, _ := out["result"].(map[string]any)
+	return r
+}
+
+// tools are the names the conversation is offered.
+func (c *chat) tools() []string {
+	var out []string
+	l, _ := c.rpc("tools/list", object{})["tools"].([]any)
+	for _, x := range l {
+		name, _ := x.(map[string]any)["name"].(string)
+		out = append(out, name)
+	}
+	return out
+}
+
+// try calls a tool and returns its text and whether it was refused.
+func (c *chat) try(tool string, args any) (string, bool) {
+	r := c.rpc("tools/call", object{"name": tool, "arguments": args})
+	text := ""
+	l, _ := r["content"].([]any)
+	for _, x := range l {
+		s, _ := x.(map[string]any)["text"].(string)
+		text += s
+	}
+	refused, _ := r["isError"].(bool)
+	return text, refused
+}
+
+// use is try for a call that has to work.
+func (c *chat) use(tool string, args any) string {
+	c.model.t.Helper()
+	text, refused := c.try(tool, args)
+	if refused && !c.model.lenient {
+		c.model.t.Errorf("%s, conversation %d: %s: %s", c.stage, c.n, tool, text)
+	}
+	return text
+}
+
+func (c *chat) record(list string, entries ...object) {
+	c.model.t.Helper()
+	for _, e := range entries {
+		c.use("record", object{"list": list, "entry": e})
+	}
+}
+
+func (c *chat) finish(status, reason, unblock string) opencode.Reply {
+	c.model.t.Helper()
+	c.use("finish", object{"status": status, "reason": reason, "unblock": unblock})
+	return opencode.Reply{Text: "끝"}
+}
+
+// share are the ids the first message makes the conversation responsible
+// for.
+func (c *chat) share() []string {
+	_, rest, ok := strings.Cut(c.texts[0], "이 대화는 다음만 맡는다: ")
+	if !ok {
+		return nil
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	return strings.Split(line, ", ")
+}

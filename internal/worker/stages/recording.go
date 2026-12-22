@@ -207,7 +207,28 @@ type meter struct {
 
 	mu     sync.Mutex
 	served int64
-	warned int
+	// readBack is what the recording tools answered.
+	readBack int64
+	warned   int
+}
+
+// extend moves the time limit back, for time the conversation did not have.
+func (m *meter) extend(to time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deadline, m.warned = to, 0
+}
+
+// reread counts what the recording tools answer. Only a long answer, the
+// records read back, is refused past the limit.
+func (m *meter) reread(n int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.readBack+n > recordsBytes && n > 4<<10 {
+		return false
+	}
+	m.readBack += n
+	return true
 }
 
 // timeNotes are the moments, before the time limit, a tool result says so.
@@ -270,6 +291,9 @@ func (s metered) Call(ctx context.Context, name string, args json.RawMessage) st
 		size += int64(len(i.Data))*4/3 + 4
 	}
 	if s.recording {
+		if !s.meter.reread(size) {
+			return outputUsed()
+		}
 		return r
 	}
 	if !s.meter.take(size) {
