@@ -574,6 +574,12 @@ func (v secView) hasReviewText(s string) bool {
 func (v secView) openingLimits() secPart {
 	l, r := v.L, v.R
 	p := secPart{Heading: l.Label("opening.limits")}
+	if r.Analysis != nil {
+		if len(r.Gaps) > 0 {
+			p.List = append(p.List, secItem{Text: l.Label("opening.gaps"), Link: SectionGaps})
+		}
+		return p
+	}
 	if r.Coverage.AIReview.Status != AIReviewPerformed {
 		p.Paras = append(p.Paras, l.Label("opening.model."+r.Coverage.AIReview.Status))
 	}

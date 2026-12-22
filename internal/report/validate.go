@@ -218,8 +218,8 @@ func validateReport(r Report, x *rules) error {
 	default:
 		return invalidf("test status is invalid")
 	}
-	if r.Inputs.Profile == "with-tests" {
-		if r.Status == StatusCompleted && r.Coverage.TestStatus != TestPassed {
+	if r.readsTests() {
+		if r.Status == StatusCompleted && r.Coverage.TestStatus != TestPassed && !r.staged() {
 			return invalidf("completed with-tests report without verified test results")
 		}
 		if x.built() && slices.ContainsFunc(r.Tasks, func(t Task) bool { return testTaskKey(t.Key) }) &&

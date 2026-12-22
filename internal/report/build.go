@@ -470,10 +470,12 @@ func Build(in Input, reg *Registry) (Report, error) {
 		zero := 0
 		r.Coverage.LLMExposedFiles = &zero // no model task was planned in this run
 	}
-	switch r.Coverage.AIReview.Status {
-	case AIReviewNotPerformed:
+	switch {
+	case stages != nil:
+		// The analysis says what each stage did.
+	case r.Coverage.AIReview.Status == AIReviewNotPerformed:
 		lim.add(LimAIReviewNotPerformed)
-	case AIReviewPartial:
+	case r.Coverage.AIReview.Status == AIReviewPartial:
 		lim.add(LimAIReviewPartial)
 	}
 

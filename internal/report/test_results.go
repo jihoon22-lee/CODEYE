@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,9 +71,16 @@ func overallTestStatus(tasks []Task, executions map[string]Execution) string {
 	}
 }
 
+// ReadsTests reports whether the page has the platform's test results. In a
+// stages run without a test task of the platform the test stage's own runs are
+// the tests, and the analysis shows them.
+func (v secView) ReadsTests() bool {
+	return v.R.readsTests() && (v.R.Analysis == nil || slices.ContainsFunc(v.R.Tasks, func(t Task) bool { return testTaskKey(t.Key) }))
+}
+
 func (v secView) TestRunPart() secPart {
 	r := v.R
-	if r.Inputs.Profile != "with-tests" {
+	if !v.ReadsTests() {
 		return secPart{}
 	}
 	l := v.L

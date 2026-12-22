@@ -149,6 +149,10 @@ func sectionIcon(key string) string {
 	switch key {
 	case "overview":
 		return "dashboard"
+	case SectionAnalysis, SectionResults:
+		return "list-details"
+	case SectionStages, SectionRecipes:
+		return "terminal-2"
 	case SectionEnvironment:
 		return "server"
 	case SectionDocuments:

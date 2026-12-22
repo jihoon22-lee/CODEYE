@@ -41,22 +41,31 @@ const StageRecordMissing = "stage_record_missing"
 
 // AnalysisStage is one stage: how it ended and how much it did.
 type AnalysisStage struct {
-	ID        string              `json:"id"`
-	Title     string              `json:"title"`
-	Order     int                 `json:"order"`
-	TaskKey   string              `json:"task_key"`
-	Status    string              `json:"status"`
-	Reason    string              `json:"reason,omitempty"`
-	Unblock   string              `json:"unblock,omitempty"`
-	DecidedBy string              `json:"decided_by"`
-	Condition string              `json:"condition,omitempty"`
-	Recorded  bool                `json:"recorded"`
-	StartedAt string              `json:"started_at,omitempty"`
-	EndedAt   string              `json:"ended_at,omitempty"`
-	Counts    AnalysisStageCounts `json:"counts"`
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Order     int    `json:"order"`
+	TaskKey   string `json:"task_key"`
+	Status    string `json:"status"`
+	Reason    string `json:"reason,omitempty"`
+	Unblock   string `json:"unblock,omitempty"`
+	DecidedBy string `json:"decided_by"`
+	Condition string `json:"condition,omitempty"`
+	Recorded  bool   `json:"recorded"`
+	StartedAt string `json:"started_at,omitempty"`
+	EndedAt   string `json:"ended_at,omitempty"`
+	// GuideSHA256 is the guide the stage worked by, Models the models that
+	// answered its conversations.
+	GuideSHA256 string              `json:"guide_sha256,omitempty"`
+	Models      []AnalysisModel     `json:"models,omitempty"`
+	Counts      AnalysisStageCounts `json:"counts"`
 	// Records are the stage's lists that have no place of their own in the
 	// report, as the stage recorded them (docs/REPORT.md#분석-결과).
 	Records map[string][]map[string]any `json:"records,omitempty"`
+}
+
+type AnalysisModel struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort,omitempty"`
 }
 
 type AnalysisStageCounts struct {
@@ -347,6 +356,19 @@ const (
 // staged reports a report of the stages profile with its analysis.
 func (r Report) staged() bool {
 	return r.Inputs.Profile == domain.ProfileStages && builderAtLeast(r.Builder.Version, AnalysisSince)
+}
+
+// RunsTests reports a profile whose run has the platform's test tasks, so
+// their results are read: with-tests, and stages, whose test stage starts
+// from them.
+func RunsTests(profile string) bool {
+	return profile == domain.ProfileWithTests || profile == domain.ProfileStages
+}
+
+// readsTests is RunsTests of a stored revision: a stages run's test results
+// are read from builder AnalysisSince on.
+func (r Report) readsTests() bool {
+	return r.Inputs.Profile == domain.ProfileWithTests || r.staged()
 }
 
 // stageTask reports the key of an analysis stage's task.

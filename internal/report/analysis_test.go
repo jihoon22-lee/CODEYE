@@ -153,6 +153,34 @@ func TestProblemPlaces(t *testing.T) {
 	}
 }
 
+// TC-1673, code problems: two problems of one file are two identities by the
+// declaration each stands in, and one keeps its own when the lines move or
+// the model words it another way, so a person's judgement of it carries. In
+// a file whose declarations nothing names, only the file is left and the
+// judgement waits for a person.
+func TestProblemIdentity(t *testing.T) {
+	const id = "static-book-sort-query-injection"
+	s := newStagesRun(t)
+	r := s.build(t)
+	first, other := r.finding(t, "problem_"+id), r.finding(t, "problem_review-delete-book-any-member")
+	b := first.FingerprintBasis
+	if b.Rule != "candidate:security" || !slices.Equal(b.Paths, []string{"app/books.py"}) || !slices.Equal(b.Symbols, []string{"sort_clause"}) || first.Fingerprint == other.Fingerprint || !DispositionCarries(b, 1) {
+		t.Fatalf("%+v and %+v", b, other.FingerprintBasis)
+	}
+	p := s.entry(t, "static_analysis", "problems", "id", id)
+	p["title"], p["severity"], p["locations"] = "정렬 값이 질의에 이어 붙는다", "medium", []any{"app/books.py:35"}
+	s.symbols["app/books.py:35"] = "sort_clause"
+	if again := s.build(t).finding(t, "problem_"+id); again.Fingerprint != first.Fingerprint {
+		t.Fatalf("another identity: %+v", again.FingerprintBasis)
+	}
+	s.symbols = nil
+	r = s.build(t)
+	first, other = r.finding(t, "problem_"+id), r.finding(t, "problem_review-delete-book-any-member")
+	if first.Fingerprint != other.Fingerprint || DispositionCarries(first.FingerprintBasis, 1) {
+		t.Fatalf("%+v and %+v", first.FingerprintBasis, other.FingerprintBasis)
+	}
+}
+
 // TC-1659: a problem without a place in the code is known by its checklist
 // item and the check that failed, or by its own id when it has none.
 func TestProblemWithoutAPlace(t *testing.T) {
@@ -254,13 +282,26 @@ func TestJudgedToolResults(t *testing.T) {
 	}
 }
 
-// TC-1718: a problem a person judged leaves the list and its count.
+// TC-1718: a problem a person judged leaves the list, its count and the items
+// to see first, and is listed as hidden. A problem only its file names keeps
+// waiting for that person.
 func TestJudgedProblemIsHidden(t *testing.T) {
 	s := newStagesRun(t)
-	f := s.build(t).finding(t, "problem_doc-import-encoding-cp949")
-	if !WeakIdentity(f.FingerprintBasis) {
-		t.Fatal("a problem known by its file alone has a strong identity")
+	before := s.build(t)
+	f := before.finding(t, "problem_review-delete-book-any-member")
+	if !slices.Contains(before.Analysis.Results.Vulnerability.FindingIDs, f.ID) || !slices.ContainsFunc(before.Analysis.Priorities, func(p AnalysisPriority) bool { return p.FindingID == f.ID }) {
+		t.Fatalf("the example does not show %s first", f.ID)
 	}
+	s.in.Reviews = []ReviewFact{{Fingerprint: f.Fingerprint, Version: 1, Disposition: "false_positive"}}
+	r := build(t, s.in, mustRegistry(t))
+	x := r.Analysis.Results.Vulnerability
+	if r.finding(t, f.ID).Disposition != "false_positive" || slices.Contains(x.FindingIDs, f.ID) || !slices.Equal(x.HiddenFindingIDs, []string{f.ID}) ||
+		x.Count != before.Analysis.Results.Vulnerability.Count-1 || slices.ContainsFunc(r.Analysis.Priorities, func(p AnalysisPriority) bool { return p.FindingID == f.ID }) {
+		t.Fatalf("%+v\npriorities %+v", x, r.Analysis.Priorities)
+	}
+
+	s.symbols = nil
+	f = s.build(t).finding(t, f.ID)
 	s.in.Reviews = []ReviewFact{{Fingerprint: f.Fingerprint, Version: 1, Disposition: "false_positive"}}
 	if again := build(t, s.in, mustRegistry(t)).finding(t, f.ID); again.Disposition != "open" {
 		t.Fatal("a judgement was carried to a problem only its file names")

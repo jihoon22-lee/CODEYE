@@ -356,7 +356,7 @@ func (s *stagesRead) finding(p *foundProblem) Finding {
 	if item := s.items[x.ChecklistID]; item.str("how_to_check") != "" {
 		f.Verification = []string{item.str("how_to_check")}
 	}
-	setProblemFingerprint(&f, p)
+	setProblemFingerprint(&f, p, s.records[p.stage].doc.Symbols)
 	return f
 }
 
@@ -444,13 +444,18 @@ const AnalyzerStages = "stages"
 const causeCheck = "check"
 
 // setProblemFingerprint is a problem's identity (A207): the class of the
-// problem and its files, or without a place in the code the checklist item
-// and the kind of check that failed. Neither tells two problems of one file
-// or one item apart for certain, so both are weak identities.
-func setProblemFingerprint(f *Finding, p *foundProblem) {
+// problem, its files and the declarations its places stand in, or without a
+// place in the code the checklist item and the kind of check that failed.
+// Without a declaration nothing tells two problems of one file apart, and
+// until a checklist outlives its analysis nothing says that two items are the
+// same, so those are weak identities.
+func setProblemFingerprint(f *Finding, p *foundProblem, symbols map[string]string) {
 	b := FingerprintBasis{Producer: ProducerModel, Analyzer: AnalyzerStages, Rule: CauseCandidate + ":" + f.Category}
 	for _, l := range f.Locations {
 		b.Paths = append(b.Paths, l.Path)
+	}
+	for _, place := range p.e.strs("locations") {
+		b.Symbols = append(b.Symbols, symbols[place])
 	}
 	if len(b.Paths) == 0 {
 		b.Rule = causeCheck + ":" + p.stage + ".problem"
@@ -460,7 +465,9 @@ func setProblemFingerprint(f *Finding, p *foundProblem) {
 		b.Symbols = []string{cmp.Or(f.Problem.ChecklistID, f.Problem.ID)}
 	}
 	f.Fingerprint = fingerprint(&b, "")
-	b.MoveKey = ""
+	if len(b.Paths) == 0 {
+		b.MoveKey = ""
+	}
 	f.FingerprintBasis = &b
 }
 
@@ -552,6 +559,12 @@ func (s *stagesRead) stage(i int, id string) AnalysisStage {
 	d := rec.doc
 	out.Recorded, out.Title, out.Status, out.Reason, out.Unblock = true, d.Title, rec.part.Status, rec.part.Reason, rec.part.Unblock
 	out.DecidedBy, out.Condition, out.StartedAt, out.EndedAt = d.Why, d.Condition, formatTime(d.StartedAt), formatTime(d.EndedAt)
+	out.GuideSHA256 = d.GuideSHA256
+	for _, c := range d.Conversations {
+		if m := (AnalysisModel{Model: c.Model, Effort: c.Effort}); c.Model != "" && !slices.Contains(out.Models, m) {
+			out.Models = append(out.Models, m)
+		}
+	}
 	out.Counts.Conversations, out.Counts.Commands = len(d.Conversations), len(d.Commands)
 	for _, c := range d.Commands {
 		if commandFailed(c) {
