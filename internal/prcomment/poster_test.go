@@ -2,6 +2,7 @@ package prcomment
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -76,7 +77,9 @@ type memStore struct {
 	// The line comments (inline_test.go).
 	inline     memInline
 	failInline bool
-	now        func() time.Time
+	// failSide fails the reading of a published report to compare with.
+	failSide error
+	now      func() time.Time
 	// claimHook runs inside ClaimInlineComments (under the lock) before
 	// the claims are inserted, as another run claiming at the same time.
 	claimHook func()
@@ -97,6 +100,18 @@ func storedSource(c postgres.CommentPreview) postgres.CommentPreview {
 
 func (m *memStore) PullRequestCommentSource(_ context.Context, run string, _ int) (postgres.CommentPreview, error) {
 	return m.sources[run], nil
+}
+
+func (m *memStore) PublishedSide(_ context.Context, run string, _ int) (postgres.ComparisonSide, error) {
+	src, ok := m.sources[run]
+	switch {
+	case m.failSide != nil:
+		return postgres.ComparisonSide{}, m.failSide
+	case !ok || src.ReportBody == nil:
+		return postgres.ComparisonSide{}, domain.ErrNotFound
+	}
+	return postgres.ComparisonSide{RunID: run, Revision: 1, RunCreatedAt: time.UnixMicro(src.Version), Body: src.ReportBody, BodySHA256: src.ReportSHA256,
+		Profile: domain.ProfileStages, Scope: domain.Scope{Kind: "full"}, Source: json.RawMessage(`{}`)}, nil
 }
 
 func (m *memStore) NewerPullRequestCommentPosted(_ context.Context, run string) (bool, error) {

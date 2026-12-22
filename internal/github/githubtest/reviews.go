@@ -23,6 +23,34 @@ func (s *Server) reviewCommentJSON(repo string, n int, rv *Review, c ReviewComme
 	return out
 }
 
+// serveLineComments lists the line comments of all reviews of a pull request.
+// Unlike the listing of one review it says where each stands now: line is null
+// for an outdated comment.
+func (s *Server) serveLineComments(w http.ResponseWriter, r *http.Request, repo string, n int) {
+	s.mu.Lock()
+	all := []map[string]any{}
+	for _, rv := range s.reviews[key(repo, n)] {
+		for _, c := range rv.Comments {
+			out := s.reviewCommentJSON(repo, n, rv, c)
+			out["original_line"] = c.Line
+			if c.Outdated {
+				out["line"], out["start_line"] = nil, nil
+			}
+			all = append(all, out)
+		}
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	page = max(page, 1)
+	size := s.perPage(r)
+	s.mu.Unlock()
+	from := min((page-1)*size, len(all))
+	to := min(from+size, len(all))
+	if to < len(all) {
+		w.Header().Set("Link", fmt.Sprintf(`<%s%s?per_page=%d&page=%d>; rel="next"`, s.URL, r.URL.Path, size, page+1))
+	}
+	writeJSON(w, http.StatusOK, all[from:to])
+}
+
 // serveReviews answers the reviews of a pull request: list, create (event
 // COMMENT, the current head as commit_id, line comments checked against the
 // declared Commentable ranges), and one review's comments.

@@ -20,6 +20,7 @@ type Store interface {
 	NewerPullRequestCommentPosted(ctx context.Context, runID string) (bool, error)
 	FinishPullRequestComment(ctx context.Context, runID string, o postgres.CommentOutcome) error
 	PullRequestInlineComments(ctx context.Context, runID string) ([]postgres.InlineComment, error)
+	PublishedSide(ctx context.Context, runID string, revision int) (postgres.ComparisonSide, error)
 	ClaimInlineComments(ctx context.Context, runID, commit string, claims []postgres.InlineClaim) (string, []postgres.InlineComment, error)
 	FinishInlineComments(ctx context.Context, review int64, posted map[string]postgres.InlinePostedComment) error
 	DropInlineComments(ctx context.Context, ids []string) error
@@ -146,7 +147,7 @@ func (p *Poster) post(ctx context.Context, c *github.Client, login *string, j po
 	// line comments again and updates the result comment.
 	in := p.inline(ctx, c, *login, j, src, &r, info.Head.SHA, j.Attempts >= MaxAttempts)
 	body := Render(Input{PublicOrigin: commentOrigin(p.PublicOrigin, src), ProjectID: j.ProjectID, RunID: j.RunID, Version: j.Version, Pin: pin, Report: &r, CurrentHead: info.Head.SHA,
-		Inline: &in.outcome, OnLines: in.onLines})
+		Inline: &in.outcome, OnLines: in.onLines, NotFoundAgain: p.notFoundAgain(ctx, c, j, src.InlineLimit, &r)})
 	var posted github.Comment
 	switch {
 	case mine != nil && mine.Body == body:

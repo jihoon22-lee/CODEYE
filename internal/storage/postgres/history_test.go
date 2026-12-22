@@ -3,6 +3,7 @@ package postgres
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,35 @@ func TestDefaultBaselineAndTC14(t *testing.T) {
 	stranger, _ := e.s.CreateUserNamed(e.ctx, "")
 	if _, err := e.s.LoadComparison(e.ctx, stranger, fixed, 0, "", 0); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("non-member comparison %v", err)
+	}
+}
+
+// TC-1838: the comment poster reads a run's newest report, or the revision it
+// names, with the scope and source of that run and the times of both; a run
+// without a report is not found.
+func TestPublishedSide(t *testing.T) {
+	e := newHistoryEnv(t)
+	body := func(run string) []byte { return reportBody(t, run, "3", "succeeded", []string{"a.go"}) }
+	run := e.runWithReport(e.project.ID, "side", pathsScope, "3", body)
+	want, err := e.s.LoadComparison(e.ctx, e.user, run, 0, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created time.Time
+	if err := e.s.pool.QueryRow(e.ctx, "SELECT created_at FROM runs WHERE id=$1", run).Scan(&created); err != nil {
+		t.Fatal(err)
+	}
+	for _, revision := range []int{0, 1} {
+		got, err := e.s.PublishedSide(e.ctx, run, revision)
+		if err != nil || !reflect.DeepEqual(got, want.Current) || got.Scope.Kind != "paths" || !got.RunCreatedAt.Equal(created) || !got.CreatedAt.After(created) {
+			t.Fatalf("revision %d: %+v %v", revision, got, err)
+		}
+	}
+	if _, err := e.s.PublishedSide(e.ctx, run, 9); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("a revision that does not exist: %v", err)
+	}
+	if _, err := e.s.PublishedSide(e.ctx, "nope", 0); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("no run ID: %v", err)
 	}
 }
 

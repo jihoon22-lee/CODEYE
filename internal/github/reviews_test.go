@@ -111,3 +111,30 @@ func asError(err error, e **Error) bool {
 	*e = x
 	return ok
 }
+
+// The line comments the change no longer shows, over the pages of the pull
+// request's listing: GitHub gives those no line.
+func TestOutdatedLineComments(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/repos/acme/widget/pulls/7/comments" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`[{"id":3,"position":1,"line":null,"original_line":9}]`))
+			return
+		}
+		w.Header().Set("Link", `<`+srv.URL+`/repos/acme/widget/pulls/7/comments?per_page=100&page=2>; rel="next"`)
+		_, _ = w.Write([]byte(`[{"id":1,"position":4,"line":12,"original_line":12},{"id":2,"position":1,"line":null,"original_line":30}]`))
+	}))
+	defer srv.Close()
+	got, err := New(srv.URL, "tok-review-123456").OutdatedLineComments(t.Context(), "acme/widget", 7)
+	if err != nil || fmt.Sprint(got) != "map[2:true 3:true]" {
+		t.Fatalf("%v %v", got, err)
+	}
+	if _, err := New(srv.URL, "tok-review-123456").OutdatedLineComments(t.Context(), "acme/other", 7); KindOf(err) != KindNotFound {
+		t.Fatalf("a missing pull request: %v", err)
+	}
+}
