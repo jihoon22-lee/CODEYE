@@ -331,7 +331,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 - pull request 댓글은 외부에 공개되는 출력이다.
   - 코드 인용, 도구 원문, 증거, 비밀정보를 싣지 않고, 모델 문장은 첫 줄만 쓰며 `&`를 먼저 escape해 mention·issue 참조·자동 링크·HTML이 살아나지 않게 한다.
   - 숨은 marker는 token 계정이 쓴 댓글에서만 믿는다.
-  - 변경 줄 댓글(검토)도 같다. 먼저 확인할 항목의 제목·영향·발생 조건(최대 2개)·개선 방향 첫 문단에서 코드 블록을 빼고 code span을 `…`로 바꿔 한 줄로 줄인 뒤 400자에서 자르고 발견에서 만드는 이슈와 같은 함수로 멘션·참조·URL·HTML·수식·Markdown을 글자로 만든다.
+  - 변경 줄 댓글(검토)도 같다. 확인된 문제의 제목·영향·발생 조건(최대 2개)·개선 방향 첫 문단에서 코드 블록을 빼고 code span을 `…`로 바꿔 한 줄로 줄인 뒤 400자에서 자르고 발견에서 만드는 이슈와 같은 함수로 멘션·참조·URL·HTML·수식·Markdown을 글자로 만든다.
   - 코드 발췌·근거·도구 원문·fingerprint·코드 제안 블록은 싣지 않고 링크는 CODEYE의 발견 링크(공개 주소가 있고 프로젝트가 링크 생략을 고르지 않았을 때)뿐이다.
   - 숨은 표지는 임의 ID만 담는다.
   - 영향·조건·개선 방향 같은 서술은 기본으로 실린다. 공개 저장소라면 누구나 결함의 내용과 생기는 조건을 고치기 전부터 그 줄 옆에서 읽는다(결정 A104).
@@ -367,7 +367,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
   - 따로 띄운 노드: 노드 운영자가 source root마다 준 허가(`--repo-code-source-root`)가 상한이다. Git 소스는 허가를 받지 않는다.
   - 프로젝트 선택을 따르는 노드(`codeye up`이 띄운 노드, A40·A53): 관리자가 아닌 사람이 시작한 run은 관리자 스위치 "다른 사용자의 저장소 빌드 스크립트 실행 허용"이 켜져 있어야 한다. 이 스위치는 기본 끔이다. 그 위에서 프로젝트의 분석 선택 "저장소의 빌드 스크립트 실행"(`analysis.run_build_scripts`)을 따른다.
     - **기본값.** 새로 등록하는 프로젝트는 로컬 폴더와 Git 저장소 모두 기본 켬이다([A157](DECISIONS.md)).
-    - 등록하는 사용자가 그 프로젝트의 소유자이고, 소유자가 분석하려고 고른 저장소의 코드라고 본다. 켜진 동안 그 저장소의 코드(build script, `build.rs`, proc macro, 설정 프로그램, 기존 테스트)가 서비스 계정 권한으로 이 컴퓨터에서 실행된다(Native 실행이며 격리가 없다).
+    - 등록하는 사용자가 그 프로젝트의 소유자이고, 소유자가 분석하려고 고른 저장소의 코드라고 본다. 켜진 동안 그 저장소의 코드(build script, `build.rs`, proc macro, 설정 프로그램, 기존 테스트)가 서비스 계정 권한으로 이 컴퓨터에서 실행된다. 분석기의 빌드 작업은 격리 없이 돌고, 기존 테스트는 아래의 namespace 안에서, 모델의 명령은 [격리 공간](#격리-공간의-경계)에서 돈다.
     - 기본으로 실행되는 범위: 관리자가 시작한 run은 그 관리자의 프로젝트든 다른 사용자의 프로젝트든 프로젝트 선택대로 실행한다. 관리자가 아닌 사용자가 시작한 run은 관리자 스위치가 꺼져 있는 기본 설정에서 실행하지 않고 `repository_code_not_offered`로 남는다.
     - **포크 PR.** PR head가 base 저장소 밖에 있으면(포크, 또는 GitHub가 head 저장소를 주지 않는 경우) 그 run은 프로젝트 선택과 관리자 스위치에 관계없이 저장소 코드를 실행하지 않는다. 프로젝트의 누구도 쓰지 않은 코드이기 때문이다. controller가 배정의 `offered.build_scripts`를 끄고 `pull_request.head_fork`를 싣는다. 작업은 `repository_code_from_fork`로 끝나고 보고서가 그 사유를 한 줄로 보인다. base 저장소 안의 PR head는 프로젝트 선택을 따른다.
     - 실행했다는 사실은 그 작업의 한계 `repository_code_executed`로 보고서에 남는다.
@@ -470,8 +470,8 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
   - 볼 사람은 구성원 정리로 줄이며, 지우는 길은 프로젝트 삭제뿐이다([저장 보고서 확인](OPERATIONS.md#저장-보고서-확인), [A107](DECISIONS.md#보고서) 9).
 - **표시.** 원시 증거가 지워진 run은 `raw_evidence_removed_at`과 화면의 "원시 증거가 삭제됨"을 보인다. 보고서는 그대로 열린다.
 - **백업.** 지운 뒤의 백업은 그 내용을 담지 않는다. 이전 백업에는 남아 있으므로 백업 보관 기간은 운영자가 따로 정한다.
-- **설계 예시(미구현).** 영역별 기본값은 운영 예시이며 법적 보존 기준이 아니다. 값은 workspace 1일, snapshot 14일, raw artifact 30일, 보고서·검토 이력 90일이다. [platform.yaml](../examples/platform.yaml)의 `retention_days`도 설계 예시다.
-- pinned run의 별도 승인, 보고서·검토 이력의 삭제, 영역마다 다른 보존 기간은 없다. 주기 정리는 있으나 기준은 한 값이다.
+- **설계 예시(미구현).** 영역별 기본값은 운영 예시이며 법적 보존 기준이 아니다. 값은 workspace 1일, snapshot 14일, raw artifact 30일, 보고서·판정 이력 90일이다. [platform.yaml](../examples/platform.yaml)의 `retention_days`도 설계 예시다.
+- pinned run의 별도 승인, 보고서·판정 이력의 삭제, 영역마다 다른 보존 기간은 없다. 주기 정리는 있으나 기준은 한 값이다.
 - 삭제 순서: 신규 접근 중지 → 진행 작업 취소·정리 → 참조 확인 → artifact GC → 감사 요약 유지. 프로젝트 삭제가 이 순서를 따른다. 보존 정리는 끝난 run만 고르고, 커밋 뒤 남은 참조가 없는 파일만 지우며, 실행 중인 attempt가 쓸 수 있는 snapshot 사본을 남긴다. 파일을 지우는 쪽은 백업이 쥔 잠금을 기다린다.
 - 다중 프로젝트 간 cache가 삭제·권한 철회를 우회하지 않게 한다.
 - 외래키 CASCADE로 감사·보고서 증거를 예상치 않게 삭제하지 않도록 명시적 GC 작업을 쓴다. 오류로 생긴 고아 산출물은 격리하고 유예 기간 뒤 수거한다.
@@ -510,7 +510,7 @@ action 목록(의미가 같은 이름은 묶음):
 
 `project.deletion_retried`의 detail `failure`에는 실패 사유가 있다. 이 action을 더한 [0021 migration](../migrations/sql/0021_background_delete_and_retention.sql)의 주석은 `reason`이라 적었지만 기록하는 키는 `failure`다. 적용된 migration 파일은 checksum으로 고정되어 고치지 않는다.
 
-목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019·0021·0024가 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
+목록은 migration(0010에서 만들고 0011·0013·0014·0017·0018·0019·0021·0024·0028이 늘린 CHECK), 저장 계층 상수, OpenAPI `AuditAction`에 같게 적고 [`scripts/validate_bundle.py`](../scripts/validate_bundle.py)가 대조한다. 예약이 만든 run의 `run.requested`는 행위자 종류 `system`이고 예약의 actor를 사용자로 남긴다.
 
 감사 행을 쓰지 않는 변경은 다음과 같다.
 
