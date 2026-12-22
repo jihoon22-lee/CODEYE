@@ -24,8 +24,9 @@ func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) 
 	t.Helper()
 	p := testGuide(t)
 	files := newPlaces(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
-	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files})
-	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }), b
+	mask := newMask([]string{"hunter" + "-of-the-lake"})
+	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files, Mask: mask})
+	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }, mask), b
 }
 
 func call(t *testing.T, s stagetools.Toolset, tool string, args any) stagetools.Result {
@@ -100,11 +101,40 @@ func TestFinishIsSentBackWhileSomethingIsOpen(t *testing.T) {
 	if r := call(t, p, "finish", object{"status": "not_done", "reason": "x", "unblock": "y"}); r.IsError || p.finished().Status != "done" {
 		t.Errorf("the first word stays: %+v", r)
 	}
-	secret := "ghp_" + strings.Repeat("a1B2", 9)
-	p, _ = testPen(t, "environment")
-	call(t, p, "finish", object{"status": "partial", "reason": "토큰 " + secret + " 때문에 막혔다"})
-	if got := p.finished(); got == nil || strings.Contains(got.Reason, secret) {
-		t.Errorf("a key in a reason is masked: %+v", got)
+}
+
+// TC-1709: a key or a value the secrets analysis found does not get into the
+// records, whichever tool the model writes it with.
+func TestRecordingToolsMaskSecrets(t *testing.T) {
+	key, found := "gh"+"p_"+strings.Repeat("a1B2", 9), "hunter"+"-of-the-lake"
+	p, b := testPen(t, "environment")
+	r := call(t, p, "record", object{"list": "components", "entry": object{"id": "shop", "kind": "web_app", "path": "app", "role": "키 " + key + "와 " + found + "를 쓴다"}})
+	if r.IsError || !strings.Contains(r.Text, "가렸다") || b.Lists()["components"][0].Str("role") != "키 [REDACTED]와 [REDACTED]를 쓴다" {
+		t.Errorf("%+v %v", r, b.Lists())
+	}
+	if r = call(t, p, "records", object{}); strings.Contains(r.Text, key) || strings.Contains(r.Text, found) {
+		t.Errorf("read back: %s", r.Text)
+	}
+	call(t, p, "finish", object{"status": "not_done", "reason": "토큰 " + key + " 때문에 막혔다", "unblock": found + "를 바꾼다"})
+	if got := p.finished(); got == nil || got.Reason != "토큰 [REDACTED] 때문에 막혔다" || got.Unblock != "[REDACTED]를 바꾼다" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// TC-1709: a value that holds another goes first, and one of several lines
+// is known by each of them.
+func TestMaskOfFoundValues(t *testing.T) {
+	long, inner := "value-inner-one-outer", "value-inner-one"
+	mask := newMask([]string{inner, long, "short", "line-one-of-it\n  line-two-of-it\n"})
+	for in, want := range map[string]string{
+		"a " + long + " b " + inner: "a [REDACTED] b [REDACTED]",
+		"short":                     "short",
+		"x line-two-of-it y":        "x [REDACTED] y",
+		"plain":                     "plain",
+	} {
+		if got := mask(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
 	}
 }
 

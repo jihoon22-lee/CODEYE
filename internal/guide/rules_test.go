@@ -92,7 +92,7 @@ func TestWrongEntryIsRefusedWithItsField(t *testing.T) {
 		"placeless without an item": {"load.problems", of("load.problems", 0, Entry{"locations": nil, "checklist_id": nil}), "checklist_id: 코드 위치가 없는"},
 		"promise only improvable":   {"conformance.checks", of("conformance.checks", 4, Entry{"problem_ids": any1("test-import-books-untested")}), "보강할 부분"},
 		"priority that was wrong":   {"summary.priorities", of("summary.priorities", 0, Entry{"problem_id": "review-book-sort-query-injection"}), "틀림으로 끝난"},
-		"a value like a key":        {"test.problems", of("test.problems", 0, Entry{"title": "키가 드러난다: " + "sk-" + strings.Repeat("a", 24)}), "title: 비밀번호나 키"},
+		"a name like a key":         {"test.problems", of("test.problems", 0, Entry{"id": "sk-" + strings.Repeat("a", 24)}), "id: 비밀번호나 키"},
 		"screen nobody saved":       {"app.checks", of("app.checks", 0, Entry{"screenshot": "ghost.png"}), "screenshot: 저장한 화면이 아니다"},
 	} {
 		stage, list, _ := strings.Cut(c.list, ".")
@@ -326,5 +326,41 @@ func TestComponentKindDecidesWhatApplies(t *testing.T) {
 	off["applies"] = false
 	if got := record("applicability", off); !strings.Contains(got, "api_server인 api에는") {
 		t.Errorf("load off for a server: %q", got)
+	}
+}
+
+// TC-1709: a secret in a text of an entry is masked before the entry is
+// kept: what looks like a credential and what the secrets analysis found.
+// Names, places and command numbers stay as they are.
+func TestSecretsAreMaskedBeforeAnEntryIsKept(t *testing.T) {
+	r := example(t)
+	key, found := "sk-"+strings.Repeat("a1", 12), "hunter"+"-of-the-lake"
+	b, h, _ := bookAt(t, "test", nil)
+	b.world.Mask = func(s string) string { return strings.ReplaceAll(s, found, "[REDACTED]") }
+	var saved map[string][]Entry
+	b.OnRecord(func(l map[string][]Entry) error { saved = l; return nil })
+	in := clone(t, r.List("test.problems")[0], Entry{"title": "키 " + key + "가 드러난다", "condition": "값 " + found + "을 넣을 때", "id": "test-" + found})
+	out, faults, err := h.Record("problems", raw(t, in))
+	if err != nil || faults != nil || !out.Masked {
+		t.Fatalf("%+v %s %v", out, texts(faults), err)
+	}
+	for _, e := range []Entry{b.Lists()["problems"][0], saved["problems"][0]} {
+		if e.Str("title") != "키 [REDACTED]가 드러난다" || e.Str("condition") != "값 [REDACTED]을 넣을 때" {
+			t.Errorf("kept as %q and %q", e.Str("title"), e.Str("condition"))
+		}
+		if e.Str("id") != "test-"+found || !slices.Equal(e.Strs("locations"), in.Strs("locations")) || !slices.Equal(e.Strs("evidence"), in.Strs("evidence")) || e.Str("severity") != in.Str("severity") {
+			t.Errorf("a name, a place or a number changed: %v", e)
+		}
+	}
+	if out, _, _ := h.Record("problems", raw(t, clone(t, r.List("test.problems")[0], Entry{"id": "test-plain"}))); out.Masked {
+		t.Error("nothing to mask")
+	}
+
+	b, h, _ = bookAt(t, "summary", nil)
+	if _, faults, err := h.Record("texts", raw(t, Entry{"item": "overview", "text": "비밀번호는 " + key + "다"})); err != nil || faults != nil || b.Lists()["texts"][0].Str("text") != "비밀번호는 [REDACTED]다" {
+		t.Errorf("%s %v %v", texts(faults), err, b.Lists())
+	}
+	if err := b.Put("texts", Entry{"item": "error", "text": key}); err != nil || b.Lists()["texts"][1].Str("text") != "[REDACTED]" {
+		t.Errorf("the platform's own entry: %v %v", err, b.Lists())
 	}
 }

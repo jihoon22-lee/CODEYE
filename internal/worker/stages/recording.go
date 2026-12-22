@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
@@ -43,6 +42,8 @@ type pen struct {
 	hand  *guide.Hand
 	// open lists what the records still leave open for this conversation.
 	open func() []guide.Gap
+	// mask hides secret values in what finish says; the book masks entries.
+	mask func(string) string
 
 	mu       sync.Mutex
 	said     *guide.Proposal
@@ -50,8 +51,8 @@ type pen struct {
 	done     chan struct{}
 }
 
-func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap) *pen {
-	return &pen{stage: stage, hand: hand, open: open, done: make(chan struct{})}
+func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap, mask func(string) string) *pen {
+	return &pen{stage: stage, hand: hand, open: open, mask: mask, done: make(chan struct{})}
 }
 
 // finished is what the conversation said when it ended the stage, or nil.
@@ -122,17 +123,23 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		return refusedText(refuseArguments, "list에 목록 이름, entry에 JSON 객체 하나를 준다")
 	}
 	out, faults, err := p.hand.Record(in.List, in.Entry)
+	text := ""
 	switch {
 	case err != nil:
 		return refusedText(refuseStore, "플랫폼이 기록을 저장하지 못했다. 한 번 더 기록한다")
 	case faults != nil:
 		return faultText(faults)
 	case out.Dropped:
-		return stagetools.Result{Text: fmt.Sprintf("뺐다. %s에는 이제 %d건이 있다.", in.List, out.Count)}
+		text = fmt.Sprintf("뺐다. %s에는 이제 %d건이 있다.", in.List, out.Count)
 	case out.Replaced:
-		return stagetools.Result{Text: fmt.Sprintf("바꿔 기록했다. %s %d건.", in.List, out.Count)}
+		text = fmt.Sprintf("바꿔 기록했다. %s %d건.", in.List, out.Count)
+	default:
+		text = fmt.Sprintf("기록했다. %s %d건.", in.List, out.Count)
 	}
-	return stagetools.Result{Text: fmt.Sprintf("기록했다. %s %d건.", in.List, out.Count)}
+	if out.Masked {
+		text += " 비밀 값으로 보이는 글자는 가렸다."
+	}
+	return stagetools.Result{Text: text}
 }
 
 func (p *pen) finish(args json.RawMessage) stagetools.Result {
@@ -140,7 +147,7 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 	if json.Unmarshal(orEmpty(args), &in) != nil {
 		return refusedText(refuseArguments, "status, reason, unblock은 글이다")
 	}
-	in.Status, in.Reason, in.Unblock = strings.TrimSpace(in.Status), said(in.Reason), said(in.Unblock)
+	in.Status, in.Reason, in.Unblock = strings.TrimSpace(in.Status), p.sentence(in.Reason), p.sentence(in.Unblock)
 	switch {
 	case !guide.ValidStatus(in.Status):
 		return refusedText(refuseFinish, "status는 done, partial, not_done, not_applicable 가운데 하나다")
@@ -170,9 +177,9 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 	return stagetools.Result{Text: "단계를 끝냈다. 더 할 일이 없다."}
 }
 
-// said is a sentence of a finish: trimmed, with credential-like text masked.
-func said(s string) string {
-	return string(credshape.Mask([]byte(strings.ToValidUTF8(strings.TrimSpace(s), "\uFFFD"))))
+// sentence is a text of a finish: trimmed, with secret values masked.
+func (p *pen) sentence(s string) string {
+	return p.mask(strings.ToValidUTF8(strings.TrimSpace(s), "\uFFFD"))
 }
 
 // refusedText is a refusal whose explanation the model reads as it stands.

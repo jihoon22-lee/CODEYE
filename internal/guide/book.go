@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/jihoon22-lee/CODEYE/internal/credshape"
 )
 
 const (
@@ -56,6 +58,16 @@ type World struct {
 	Screen func(name string) bool
 	// Findings are the ids of the tool results the stage was handed.
 	Findings map[string]bool
+	// Mask hides the secret values the caller knows of in a text; what looks
+	// like a credential is masked without it.
+	Mask func(string) string
+}
+
+func (w World) masked(s string) string {
+	if w.Mask != nil {
+		s = w.Mask(s)
+	}
+	return string(credshape.Mask([]byte(s)))
 }
 
 // Share is what one conversation is responsible for: entries of the lists
@@ -114,6 +126,7 @@ func (b *Book) Preset(list string, entries []Entry) (left int) {
 		b.preset[list] = map[string]bool{}
 	}
 	for _, e := range entries {
+		e, _ = b.masked(list, e)
 		if len(b.pack.form.walk(map[string]any(e), b.pack.form.lists[b.stage.ID][list], "", "")) > 0 {
 			left++
 			continue
@@ -131,11 +144,25 @@ func (b *Book) Preset(list string, entries []Entry) (left int) {
 func (b *Book) Put(list string, e Entry) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	e, _ = b.masked(list, e)
 	if faults := b.pack.form.walk(map[string]any(e), b.pack.form.lists[b.stage.ID][list], "", ""); len(faults) > 0 {
 		return fmt.Errorf("%s.%s: %s", b.stage.ID, list, faults[0])
 	}
 	b.keep(list, e, 0)
 	return nil
+}
+
+// masked is an entry with the secrets in its texts hidden, before anything is
+// done with it. Ids, places and command numbers are left alone: the rules
+// refuse one that looks like a credential.
+func (b *Book) masked(list string, e Entry) (Entry, bool) {
+	changed := false
+	v := b.pack.form.mapTexts(map[string]any(e), b.pack.form.lists[b.stage.ID][list], func(s string) string {
+		m := b.world.masked(s)
+		changed = changed || m != s
+		return m
+	})
+	return Entry(v.(map[string]any)), changed
 }
 
 func (b *Book) keep(list string, e Entry, hand int) (replaced bool) {
@@ -215,6 +242,8 @@ type Outcome struct {
 	// Dropped: the entry took one back that this analysis itself had put in
 	// the list, and is not kept.
 	Dropped bool
+	// Masked: a secret in one of its texts was hidden.
+	Masked bool
 	// Count is how many entries the list has now.
 	Count int
 }
@@ -233,6 +262,7 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if faults != nil {
 		return Outcome{}, faults, nil
 	}
+	entry, masked := b.masked(list, entry)
 	if faults = b.pack.form.walk(map[string]any(entry), b.pack.form.lists[b.stage.ID][list], "", ""); len(faults) > 0 {
 		return Outcome{}, faults, nil
 	}
@@ -248,7 +278,7 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 		return Outcome{}, faults, nil
 	}
 	previous := b.copyLists()
-	out := Outcome{}
+	out := Outcome{Masked: masked}
 	if from := counterpart[list]; list == "removed" && !b.preset[from][entry.key(b.stage.Records[from])] {
 		// Nothing was removed since an earlier analysis: the model takes an
 		// entry of its own back.

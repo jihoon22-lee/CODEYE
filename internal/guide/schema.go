@@ -279,6 +279,43 @@ func join(at, name string) string {
 	return at + "." + name
 }
 
+// textDef is the definition of a sentence. A string without a definition, a
+// pattern and fixed values is one too.
+const textDef = defsPrefix + "text"
+
+func (n *node) text() bool {
+	return n.Ref == textDef || n.Type == "string" && n.Ref == "" && n.pattern == nil && n.Enum == nil && n.Const == nil
+}
+
+// mapTexts is v with f applied to every text the form n describes; names,
+// places and numbers stay as they are. v itself is not changed.
+func (f *form) mapTexts(v any, n *node, change func(string) string) any {
+	if s, ok := v.(string); ok && n != nil && n.text() {
+		return change(s)
+	}
+	for n != nil && n.Ref != "" {
+		n = f.root.Defs.parts[strings.TrimPrefix(n.Ref, defsPrefix)]
+	}
+	if n == nil {
+		return v
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for name, x := range v {
+			out[name] = f.mapTexts(x, n.Properties.parts[name], change)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, x := range v {
+			out[i] = f.mapTexts(x, n.Items, change)
+		}
+		return out
+	}
+	return v
+}
+
 // walk lists what of v does not fit n.
 func (f *form) walk(v any, n *node, at, hint string) []Fault {
 	var out []Fault
