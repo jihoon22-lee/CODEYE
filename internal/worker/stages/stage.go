@@ -52,6 +52,8 @@ type attempt struct {
 	deadline time.Time
 	tools    *toolWork
 	places   *places
+	// kept is the saved checklist and the recipes the project keeps.
+	kept *kept
 	// before is the result of the stages that ended.
 	before *guide.Result
 	// held are the condition codes of the stages no conversation was held
@@ -94,7 +96,7 @@ func newAttempt(h *Handler, job analysis.Job) *attempt {
 	if project.Revision == "" {
 		project.Revision = "unknown"
 	}
-	return &attempt{h: h, guide: h.cfg.Guide, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt),
+	return &attempt{h: h, guide: h.cfg.Guide, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt), kept: newKept(job.Checklist, job.Scope, p),
 		tools: &toolWork{job: job, results: map[string]analysis.TaskResult{}}, places: p, held: map[string]string{},
 		before: &guide.Result{Project: project, Stages: map[string]*guide.StageResult{}}, evidence: newEvidence(nil, "", p.original)}
 }
@@ -204,6 +206,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	started := time.Now().UTC()
 	a.prepare()
 	f := a.tools.of(st.ID)
+	a.kept.tell(domain.Stage(st.ID), &f)
 	out := a.decide(ctx, st, f, runner)
 	a.before.Stages[st.ID] = &guide.StageResult{Status: out.Status, Reason: out.Reason, Unblock: out.Unblock, Lists: out.lists}
 	a.held[st.ID] = out.condition
@@ -223,6 +226,9 @@ func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner e
 	if e := a.excluded(st); e != nil {
 		why := e.Str("reason")
 		return a.without(st, f, condition{Code: ReasonNotApplicable, Reason: why, Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
+	}
+	if domain.Stage(st.ID) == domain.StageChecklist && a.kept.unchanged() {
+		return a.asSaved(st, f)
 	}
 	if code := a.stopped(); code != "" {
 		return a.without(st, f, conditionOf(code), guide.StatusNotDone)
@@ -393,6 +399,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		return a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
 	}
 	book := a.guide.NewBook(st, a.before, a.world(f))
+	a.kept.open(st.ID, book)
 	book.OnRecord(func(l map[string][]guide.Entry) error { return replaceFile(filepath.Join(dir, "records.json"), l) })
 	var turns []guide.Turn
 	var failed, broken string
@@ -420,7 +427,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			packages: st.ID == string(domain.StageBuild), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, digest: a.job.Snapshot.Digest, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: a.limits.Conversation, deadline: a.deadline, hold: a.limits.Hold, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
-			gaps: func() []guide.Gap { return a.guide.Missing(st, a.before, f.known(book.Lists()), share, f.Order) },
+			gaps: func() []guide.Gap {
+				return append(a.guide.Missing(st, a.before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
+			},
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{pack: a.guide, stage: st, before: a.before, facts: f, share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if i > 0 && st.Per != guide.PerProblem {
@@ -473,11 +482,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		turns = append(turns, r.turn)
 	}
 
-	records := guide.Records{Lists: book.Lists(), Turns: turns, Findings: f.Order, Commands: a.finished(out.first)}
-	recorded := 0
-	for _, l := range records.Lists {
-		recorded += len(l)
-	}
+	recorded := book.Recorded()
+	records := guide.Records{Lists: book.Lists(), Turns: turns, Findings: f.Order, Commands: a.finished(out.first), Untouched: recorded == 0, Unfound: book.Unfound()}
 	if recorded > 0 {
 		a.fill(st, book, f, shares, over, turns, &records)
 	}
@@ -605,7 +611,7 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	}
 	d := stagedoc.Document{RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
 		GuideSHA256: a.guide.SHA256, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
-		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations}
+		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations, Saved: a.kept.record(st.ID)}
 	if a.evidence.spaces != nil {
 		all := a.evidence.spaces.Connections()
 		for _, c := range all[min(a.asked, len(all)):] {

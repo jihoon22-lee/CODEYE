@@ -108,6 +108,8 @@ func (s *Server) apiRoutes() []route {
 		r("POST", "project-deletions/{id}/retry", "project_deletions.retry", true, false, (*Server).retryProjectDeletion).audits(postgres.AuditProjectDeletionRetried),
 		r("PUT", "projects/{id}/archived", "projects.archive", true, true, (*Server).archiveProject).audits(postgres.AuditProjectArchived, postgres.AuditProjectUnarchived),
 		r("PUT", "projects/{id}/analysis", "projects.analysis.put", true, true, (*Server).putProjectAnalysis).audits(postgres.AuditProjectRevised),
+		r("GET", "projects/{id}/checklist", "projects.checklist", true, false, (*Server).getChecklist),
+		r("PUT", "projects/{id}/checklist", "projects.checklist.put", true, true, (*Server).putChecklist).audits(postgres.AuditProjectChecklistSaved),
 		r("GET", "projects/{id}/members", "members.list", true, false, (*Server).listMembers),
 		r("POST", "projects/{id}/members", "members.add", true, true, (*Server).addMember).audits(postgres.AuditMemberSet),
 		r("PUT", "projects/{id}/members/{id}", "members.put", true, true, (*Server).putMember).audits(postgres.AuditMemberSet),
@@ -324,8 +326,10 @@ func (s *Server) dispatch(rt route, q *request) {
 }
 
 // readBody reads at most maxBodyBytes. It writes the error response itself.
-func (q *request) readBody() ([]byte, bool) {
-	body, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, maxBodyBytes))
+func (q *request) readBody() ([]byte, bool) { return q.readBodyUpTo(maxBodyBytes) }
+
+func (q *request) readBodyUpTo(limit int64) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, limit))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {

@@ -103,6 +103,9 @@ func TestProjectDeletionRemovesEverything(t *testing.T) {
 	e.idle(e.node)
 	o2, _ := e.startRun(e.node, e.node.workers[1])
 	e.artifact(e.node, o2, "stdout", shared)
+	// A checklist an analysis made and a person changed.
+	sqlExec(t, e.s, `INSERT INTO project_checklists(project_id,revision,content,author_run_id,author_user_id,analysis_revision,user_revision,checked_run_id,checked_snapshot_id)
+		SELECT $1,n,'{}',CASE n WHEN 1 THEN r.id END,CASE n WHEN 2 THEN r.actor_id END,1,n-1+(n-1),r.id,r.snapshot_id FROM runs r,generate_series(1,2) n WHERE r.id=$2`, p, run)
 	// Pull-request comment and webhook delivery rows of the project.
 	sqlExec(t, e.s, `INSERT INTO pull_request_comments(run_id,project_id,repository,number,head_sha,state) VALUES($1,$2,'github.com/acme/widget',7,$3,'pending')`, run, p, strings.Repeat("2", 40))
 	sqlExec(t, e.s, `INSERT INTO pull_request_inline_comments(id,project_id,run_id,repository,number,fingerprint,ordinal,commit_sha,path,location_start,location_end,start_line,line,state,batch_id,review_id)
@@ -185,6 +188,7 @@ func TestProjectDeletionRemovesEverything(t *testing.T) {
 		"evidence":                  "SELECT count(*) FROM evidence WHERE project_id=$1",
 		"reports":                   "SELECT count(*) FROM reports WHERE project_id=$1",
 		"finding_reviews":           "SELECT count(*) FROM finding_reviews WHERE project_id=$1",
+		"project_checklists":        "SELECT count(*) FROM project_checklists WHERE project_id=$1",
 		"schedules":                 "SELECT count(*) FROM schedules WHERE project_id=$1",
 		"snapshots":                 "SELECT count(*) FROM snapshots WHERE project_id=$1",
 		"pull_request_comments":     "SELECT count(*) FROM pull_request_comments WHERE project_id=$1",

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
@@ -67,7 +68,9 @@ type fakeAgent struct {
 	staleOn string
 	// inputs answers inputs_identified: "skip", "analyse" or "invalid" (a
 	// controller that predates the event).
-	inputs    string
+	inputs string
+	// saved is the checklist it answers snapshot_fixed with.
+	saved     *checklist.Saved
 	started   chan *workerproto.ProcessStarted
 	complete  chan *workerproto.Complete
 	ready     chan *workerproto.Ready
@@ -161,7 +164,7 @@ func (fa *fakeAgent) loop() {
 				}
 			case nodeproto.EventSnapshotFixed:
 				id := domain.NewID()
-				resp.SnapshotID = &id
+				resp.SnapshotID, resp.Checklist = &id, fa.saved
 			case nodeproto.EventTaskCreated:
 				id, ver := domain.NewID(), int64(1)
 				resp.TaskID, resp.Version = &id, &ver

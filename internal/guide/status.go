@@ -337,6 +337,10 @@ type Records struct {
 	// conversation reached, and Fill why.
 	Filled int
 	Fill   string
+	// Untouched: the lists hold nothing but what the stage started with.
+	Untouched bool
+	// Unfound are the entries it was to find again and did not (Start).
+	Unfound []string
 }
 
 // The reasons the platform gives a stage's status for.
@@ -371,7 +375,7 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 	for _, l := range r.Lists {
 		n += len(l)
 	}
-	gaps := p.Missing(stage, before, r.Lists, nil, r.Findings)
+	gaps := append(p.Missing(stage, before, r.Lists, nil, r.Findings), UnfoundGap(r.Unfound)...)
 	applies, known := before.Applies(stage.ID)
 	required := stage.Commands == CommandsRequired
 
@@ -427,7 +431,7 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 			unblock = unblockAgain
 		}
 		status := StatusPartial
-		if n == 0 {
+		if n == 0 || r.Untouched {
 			status = StatusNotDone
 		}
 		lower(status, WhyCut, reason, unblock)

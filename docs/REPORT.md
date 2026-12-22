@@ -1560,10 +1560,11 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 |---|---|---|---|---|
 | 코드 위치가 있고 둘러싼 선언을 찾음 | `candidate:<category>` | 문제의 파일 | 위치를 둘러싼 선언의 이름(단계 기록의 `symbols`) | 강함. 사람의 판정이 이어진다 |
 | 코드 위치가 있고 선언이 없음 | `candidate:<category>` | 문제의 파일 | 없음 | 약함 |
-| 코드 위치가 없음 | `check:<단계>.<실패한 확인의 결과>`, 이어진 확인이 없으면 `check:<단계>.problem` | 없음 | 점검 항목 id, 없으면 문제 id | 약함 |
+| 코드 위치가 없음 | `check:<단계>.<실패한 확인의 결과>`, 이어진 확인이 없으면 `check:<단계>.problem` | 없음 | 점검 항목 id, 없으면 문제 id | 저장된 점검 목록의 항목이면 강함, 아니면 약함([A224](DECISIONS.md#분석-단계)) |
 
 - 선언의 이름은 플랫폼이 스냅샷의 줄에서 읽는다. 모델이 적은 이름은 쓰지 않는다.
 - 같은 함수에 있는 같은 종류의 문제 둘은 식별이 같고, 비교에서 모호한 묶음이 된다.
+- 저장된 점검 목록의 항목은 다음 분석에서도 같은 id다. 분석이 그 항목을 받고 시작했으면 `analysis.checklist[].saved`가 `true`다. 이번 분석이 새로 만든 항목의 id는 다음 분석이 저장된 목록으로 받은 뒤부터 강한 식별이 된다.
 
 **공통 규칙.**
 
@@ -1595,6 +1596,14 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 - 두 쪽 모두 `analysis`가 있으면 모든 발견을 비교하고(`compared: all_results`) `stages`에 두 분석의 단계 상태를 나란히 싣는다. 한쪽에만 있는 단계는 다른 쪽이 null이다.
 - 한쪽에만 있으면 도구 결과만 비교한다(`compared: tool_results`). 모델이 적은 발견은 세지 않고 `stages`는 비어 있다.
+- 저장된 점검 항목에서 나온 코드 위치 없는 문제는 다시 해 본 결과로 고쳐짐을 센다. 이번 분석이 같은 모델과 지침으로 그 항목의 같은 확인을 다시 해 통과했으면 `resolved_observed`다. 다시 해 보지 않았으면 `absent_unverified`다.
+
+  | 실패했던 확인 | 통과로 보는 결과 |
+  |---|---|
+  | 테스트(`check:test.fail`) | 그 항목의 테스트가 `pass` |
+  | 앱 확인(`check:app.fail`) | 그 항목의 앱 확인이 `pass` |
+  | 부하에서 틀어진 값(`check:load.broken`) | 그 항목의 함께 바꿔 본 결과가 모두 `correct` |
+
 - 단계가 적은 문제의 이유는 그 문제를 적은 단계가 정한다. 관찰한 쪽에서 그 단계가 못 함이나 해당 없음이면 `model_review_not_performed`, 일부면 `model_review_partial`, 모델이나 지침이 다르면 `rules_changed`다. 단계가 같은 조건으로 끝났는데 다시 나오지 않은 문제는 `model_absence_not_observation`이다.
 
 ### 항목 상태
@@ -1604,10 +1613,10 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 | `new` | 이번에만 있다. 기준 run이 이 위치를 같은 방식으로 볼 수 없었다면 `reason`에 그 이유를 단다. |
 | `persisting` | 양쪽에 있고 개수·심각도·검증 상태·영역이 같다. 줄 위치만 다르면 `changes: ["lines"]`인 persisting이다. |
 | `changed` | 양쪽에 있고 `count`·`severity`·`validation`·`category` 중 하나가 다르다(`changes`에 적는다). |
-| `resolved_observed` | 기준에만 있고 아래 조건을 모두 확인했다. 도구 발견만 가능하다. |
+| `resolved_observed` | 기준에만 있고 아래 조건을 모두 확인했다. 도구 발견과, 저장된 점검 항목을 다시 해 본 [단계의 문제](#기본-기준)만 가능하다. |
 | `absent_unverified` | 기준에만 있고 아래 조건 중 하나라도 확인되지 않는다. `reason`이 필수다. |
 
-**`resolved_observed` 조건.**
+**도구 발견의 `resolved_observed` 조건.**
 
 - 이번 run이 같은 source variant·scope에서 같은 분석기를 성공적으로 실행했다. task 성공, 성공 exit class, 부분 파싱 아님, 산출물 거부 아님, 처리 파일 수 확인이 모두 맞아야 한다.
 - 그 분석기의 `processed_paths`가 발견의 모든 경로를 포함한다.
@@ -1620,7 +1629,7 @@ move_key    = 같은 식에서 첫 값을 "codeye-move-key"로, paths를 빈 값
 
 같은 식별의 진단을 이번 실행의 성공 행이 계속 관찰하고 있으면 발견 목록에서 사라져도 `absent_unverified`로 남긴다. 예를 들어 관리 JS와 구문 검사에서 같은 호출을 지적해 한 건만 표시해도 원시 진단은 유지된다.
 
-**사라짐은 해결이 아니다.** 도구 실패·산출물 거부·부분 파싱·미계획·범위 축소·파일 미분석·도구 버전이나 규칙 문맥 변경·버전 미상·source variant 차이 때문에 사라진 발견은 `absent_unverified`와 이유로 남는다. 모델이 후보를 다시 내지 않은 것은 관찰이 아니므로 모델 후보는 절대 `resolved_observed`가 되지 않는다. 모델 후보의 해결은 사람 판정(`fixed_by_user`)이나 도구 관찰로만 남는다.
+**사라짐은 해결이 아니다.** 도구 실패·산출물 거부·부분 파싱·미계획·범위 축소·파일 미분석·도구 버전이나 규칙 문맥 변경·버전 미상·source variant 차이 때문에 사라진 발견은 `absent_unverified`와 이유로 남는다. 모델이 후보를 다시 내지 않은 것은 관찰이 아니므로 `resolved_observed`가 되지 않는다. 모델 후보의 해결은 사람 판정(`fixed_by_user`), 도구 관찰, 저장된 점검 항목의 확인이 통과한 기록으로만 남는다.
 
 ### 이유 코드와 우선순위
 

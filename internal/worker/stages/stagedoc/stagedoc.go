@@ -81,8 +81,18 @@ type Document struct {
 	// Symbols name the declaration around a place of the stage's problems,
 	// by the place as the problem writes it. A place without a name is left
 	// out.
-	Symbols     map[string]string `json:"symbols,omitempty"`
-	Limitations []string          `json:"limitations"`
+	Symbols map[string]string `json:"symbols,omitempty"`
+	// Saved is the project's kept list the stage started from, nil when
+	// there was none or the stage keeps no list.
+	Saved       *Saved   `json:"saved,omitempty"`
+	Limitations []string `json:"limitations"`
+}
+
+// Saved names the kept list a stage started from: its revision and the ids
+// of the items in the scope of the run.
+type Saved struct {
+	Revision int64    `json:"revision"`
+	Items    []string `json:"items"`
 }
 
 // Project is what the stages were told about the project.
@@ -202,6 +212,11 @@ func Encode(d Document) ([]byte, error) {
 	list(&d.Connections)
 	if d.Findings == nil {
 		d.Findings = map[string]Finding{}
+	}
+	if d.Saved != nil {
+		s := *d.Saved
+		list(&s.Items)
+		d.Saved = &s
 	}
 	for i := range d.Conversations {
 		list(&d.Conversations[i].Share)

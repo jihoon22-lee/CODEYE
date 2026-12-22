@@ -183,6 +183,7 @@ var DeniedByDefault = []string{
 	// The analysis by stages: whether a conversation could be held, how it
 	// ended and what an earlier stage left.
 	"model_tools_not_verified", "model_tools_opencode_unknown", "model_tools_opencode_unsupported", "stage_app_not_started",
+	"stage_checklist_unchanged",
 	"stage_conversation_timeout", "stage_conversation_unfinished", "stage_does_not_apply", "stage_held_without_commands",
 	"stage_not_started_after_recovery", "stage_nothing_handed_over", "stage_time_used", "stage_workspace_unavailable",
 }

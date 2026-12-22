@@ -233,7 +233,8 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 	}
 	_, created, err := p.Store.PublishReport(ctx, postgres.ReportPublication{ReportID: built.ID, RunID: runID, AttemptID: a.ID, Epoch: a.Epoch, ResultManifestID: a.ResultManifestID,
 		InputDigest: digest, Revision: built.Revision, SchemaVersion: report.SchemaVersion, BuilderVersion: report.BuilderVersion,
-		Status: built.Status, QualityVerdict: built.QualityVerdict, Body: body, ExpectRunStatus: pub.Run.Status})
+		Status: built.Status, QualityVerdict: built.QualityVerdict, Body: body, ExpectRunStatus: pub.Run.Status,
+		Checklist: checklistOf(pub, built)})
 	switch {
 	case err == nil && created:
 		return OutcomePublished, nil

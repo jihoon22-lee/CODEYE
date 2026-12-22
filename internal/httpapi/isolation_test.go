@@ -232,6 +232,19 @@ func isoCases() map[string]isoCase {
 		"projects.analysis.put": {need: managerRole, ok: 200, ids: isoProject, body: func(*isoWorld) any {
 			return map[string]bool{"send_source_to_model": true, "run_build_scripts": true}
 		}},
+		"projects.checklist": {need: viewerRole, ok: 200, ids: isoProject},
+		// The whole list as it is, with one item more.
+		"projects.checklist.put": {need: managerRole, ok: 200, ids: isoProject, body: func(w *isoWorld) any {
+			c, err := w.e.store.ProjectChecklist(context.Background(), w.f.user.id, w.f.projectID)
+			if err != nil {
+				w.e.t.Fatal(err)
+			}
+			items := []any{map[string]string{"kind": "feature", "name": w.name("item"), "how_to_check": "본다"}}
+			for _, x := range c.Content.Items {
+				items = append(items, map[string]string{"id": x.ID, "kind": x.Kind, "name": x.Name, "how_to_check": x.HowToCheck})
+			}
+			return map[string]any{"revision": c.Revision, "items": items, "removed": []any{}, "recipes": []any{}}
+		}},
 		"members.list": {need: managerRole, ok: 200, ids: isoProject},
 		"members.add": {need: managerRole, ok: 200, ids: isoProject, body: func(w *isoWorld) any {
 			name := w.name("u")

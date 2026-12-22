@@ -654,6 +654,7 @@ task key와 단계의 대응:
 | [0016](../migrations/sql/0016_github_webhooks.sql) | `github_webhook_deliveries` | 서명을 확인한 저장소 웹훅의 중복 방지, 후속 처리 lease·상태, 그 전달이 만든 run 참조. |
 | [0017](../migrations/sql/0017_project_lifecycle.sql) | `projects.archived_at`, `runs_project_created_idx`, 불변 표 trigger의 프로젝트 삭제 예외, `audit_events.project_id` 외래키 제거, 감사 action `project.renamed`·`project.archived`·`project.unarchived`·`project.deleted` | 프로젝트 보관(되돌릴 수 있음)과 영구 삭제, 실행 기록 keyset. 기존 행은 바꾸지 않는다(모두 보관하지 않은 상태로 읽힌다). [A83](DECISIONS.md) |
 | [0021](../migrations/sql/0021_background_delete_and_retention.sql) | `projects.deleted_at`을 되돌리지 못하게 하는 trigger, `project_deletions`·`project_deletion_files`(백그라운드 삭제의 상태와 지울 파일), `retention_sweeps`·`retention_files`(보존 정리의 결과와 지울 파일), 감사 action `project.deletion_requested`·`project.deletion_retried` | 삭제 작업은 DB 행이 상태의 전부라 재시작해도 잇고 controller가 둘이어도 한 곳에서만 진행한다. 기존 행은 바꾸지 않는다. [A98](DECISIONS.md) |
+| [0028](../migrations/sql/0028_project_checklists.sql) | `project_checklists`(점검 목록과 실행 방법의 판. 만든 분석이나 사람, 마지막으로 훑은 분석과 그 스냅샷), `runs.checklist_revision`·`checklist_user_revision`(실행이 시작한 판), 감사 action `project.checklist_saved` | 판의 내용과 만든 것은 바뀌지 않고 마지막으로 훑은 분석만 바뀐다. 최신 판과 그 앞 20판, 끝나지 않은 실행이 시작한 판을 남긴다. 기존 행은 바꾸지 않는다. [A221](DECISIONS.md#분석-단계) |
 
 migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_at)`다. 0006~0010은 기존 행을 바꾸지 않는다(0010은 새 열의 기본값만 채운다). 0011은 쓰지 않은 로그인 링크를 끝내고 로그인 제한 카운터를 버린다.
 

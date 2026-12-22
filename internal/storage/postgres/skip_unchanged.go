@@ -19,8 +19,9 @@ import (
 //
 // The worker reports the two facts only it knows (the source content digest
 // and the environment digest) before fixing a snapshot. The controller adds
-// the facts it holds (the run request, the project settings revision, the
-// report builder and schema versions), stores the key on the attempt and
+// the facts it holds (the run request, the project settings revision, a
+// person's last change of the saved checklist, the report builder and schema
+// versions), stores the key on the attempt and
 // decides once, under the run lock and the lease check of RecordAttemptEvent.
 // The answer is stored with the client event, so a replay gives the same
 // decision.
@@ -42,7 +43,7 @@ const (
 	inputsBasisTooOld      = "basis_too_old"
 	inputsBasisKeyMissing  = "basis_key_missing"
 	// inputsChanged + ":" + the differing parts joined by "+" (source,
-	// environment, request, settings; other when none of the stored parts
+	// environment, request, settings, checklist; other when none of the stored parts
 	// differs, as after a report schema change).
 	inputsChanged = "inputs_changed"
 	// inputsBasisTaskGap + ":" + task status + ":" + reason.
@@ -77,10 +78,16 @@ func boundedReason(why string) string {
 
 // inputsKey is the run's analysis input key: the worker's two digests and
 // the controller's facts. The version prefix changes when the key's parts
-// change, so an older key never equals a newer one.
-func inputsKey(p nodeproto.InputsIdentifiedPayload, requestDigest string, projectRevision int64) string {
-	return domain.Digest([]byte(strings.Join([]string{"codeye-inputs/1", p.SourceDigest, p.EnvironmentDigest, requestDigest,
-		strconv.FormatInt(projectRevision, 10), report.BuilderVersion, report.SchemaVersion}, "\x00")))
+// change, so an older key never equals a newer one. checklist is the last
+// revision of the saved checklist a person made before the run started; it
+// is a part only of the key of a run that has one (A223).
+func inputsKey(p nodeproto.InputsIdentifiedPayload, requestDigest string, projectRevision, checklist int64) string {
+	parts := []string{"codeye-inputs/1", p.SourceDigest, p.EnvironmentDigest, requestDigest, strconv.FormatInt(projectRevision, 10), report.BuilderVersion, report.SchemaVersion}
+	if checklist > 0 {
+		parts[0] = "codeye-inputs/2"
+		parts = append(parts, strconv.FormatInt(checklist, 10))
+	}
+	return domain.Digest([]byte(strings.Join(parts, "\x00")))
 }
 
 // recordInputs stores the attempt's input key and decides whether the run
@@ -95,7 +102,8 @@ func recordInputs(ctx context.Context, tx pgx.Tx, r *Run, a attempt, p nodeproto
 	}
 	var recorded *string
 	var requestDigest string
-	if err := tx.QueryRow(ctx, "SELECT a.inputs_digest,r.request_digest FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1", a.ID).Scan(&recorded, &requestDigest); err != nil {
+	var checklist int64
+	if err := tx.QueryRow(ctx, "SELECT a.inputs_digest,r.request_digest,COALESCE(r.checklist_user_revision,0) FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1", a.ID).Scan(&recorded, &requestDigest, &checklist); err != nil {
 		return "", nil, err
 	}
 	if recorded != nil {
@@ -103,8 +111,8 @@ func recordInputs(ctx context.Context, tx pgx.Tx, r *Run, a attempt, p nodeproto
 		// (the same event replays the stored answer before reaching here).
 		return "", nil, domain.ErrConflict
 	}
-	key := inputsKey(p, requestDigest, r.ProjectRevision)
-	basis, why, err := skipBasis(ctx, tx, r, a, key, p, requestDigest)
+	key := inputsKey(p, requestDigest, r.ProjectRevision, checklist)
+	basis, why, err := skipBasis(ctx, tx, r, a, key, p, requestDigest, checklist)
 	if err != nil {
 		return "", nil, err
 	}
@@ -133,7 +141,7 @@ func recordInputs(ctx context.Context, tx pgx.Tx, r *Run, a attempt, p nodeproto
 // nil and the reason this run analyses. The basis is the schedule's most
 // recent earlier run that was not itself skipped; it is never searched
 // further back, so a failed or changed run in between always analyses.
-func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p nodeproto.InputsIdentifiedPayload, requestDigest string) (*string, string, error) {
+func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p nodeproto.InputsIdentifiedPayload, requestDigest string, checklist int64) (*string, string, error) {
 	var schedule *string
 	if err := tx.QueryRow(ctx, "SELECT schedule_id::text FROM runs WHERE id=$1", r.ID).Scan(&schedule); err != nil {
 		return nil, "", err
@@ -197,9 +205,9 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p 
 	}
 	var basisKey, basisSource, basisEnvironment *string
 	var basisRequest string
-	var basisRevision int64
-	if err := tx.QueryRow(ctx, `SELECT a.inputs_digest,a.inputs_source_digest,a.inputs_environment_digest,r.request_digest,r.project_revision
-		FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1`, attemptID).Scan(&basisKey, &basisSource, &basisEnvironment, &basisRequest, &basisRevision); err != nil {
+	var basisRevision, basisChecklist int64
+	if err := tx.QueryRow(ctx, `SELECT a.inputs_digest,a.inputs_source_digest,a.inputs_environment_digest,r.request_digest,r.project_revision,COALESCE(r.checklist_user_revision,0)
+		FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1`, attemptID).Scan(&basisKey, &basisSource, &basisEnvironment, &basisRequest, &basisRevision, &basisChecklist); err != nil {
 		return nil, "", err
 	}
 	if basisKey == nil {
@@ -219,6 +227,9 @@ func skipBasis(ctx context.Context, tx pgx.Tx, r *Run, a attempt, key string, p 
 		}
 		if basisRevision != r.ProjectRevision {
 			parts = append(parts, "settings")
+		}
+		if basisChecklist != checklist {
+			parts = append(parts, "checklist")
 		}
 		if len(parts) == 0 {
 			parts = append(parts, "other")

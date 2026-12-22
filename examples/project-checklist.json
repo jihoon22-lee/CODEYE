@@ -1,0 +1,53 @@
+{
+  "checklist": {
+    "revision": 4,
+    "created_at": "2026-12-22T09:12:00Z",
+    "author": {"kind": "user", "run_id": null, "user_id": "0198d2a4-6b1e-7c55-8a10-2f7f3f7f1a01", "name": "dana"},
+    "items": [
+      {"id": "sign-in", "kind": "feature", "name": "로그인", "how_to_check": "맞는 비밀번호와 틀린 비밀번호로 들어가 본다", "location": "src/auth/login.ts:42-88", "origin": "analysis", "edited": true, "missing": ""},
+      {"id": "orders-list", "kind": "screen", "name": "주문 목록 화면", "how_to_check": "목록을 열고 다음 쪽으로 넘긴다", "location": "src/pages/Orders.tsx:12", "origin": "analysis", "edited": false, "missing": ""},
+      {"id": "nightly-export", "kind": "command", "name": "밤마다 내보내기", "how_to_check": "명령을 실행하고 만들어진 파일을 연다", "location": "", "origin": "user", "edited": false, "missing": "이 이름의 명령이 코드에 없다"}
+    ],
+    "removed": [
+      {"id": "fax-notice", "kind": "feature", "name": "팩스 알림", "how_to_check": "주문을 넣고 알림을 본다", "location": "src/notice/fax.ts:7", "origin": "analysis", "edited": false, "missing": "", "reason": "더 쓰지 않는 기능", "removed_by": "user"}
+    ],
+    "recipes": [
+      {
+        "component_id": "web", "install": "npm ci", "build": "npm run build", "test": "npm test", "start": "DATABASE_URL=$DATABASE_URL npm start",
+        "ready_check": "http://127.0.0.1:3000/health가 200", "stop": "", "settings": ["DATABASE_URL", "PORT"], "services": ["postgresql"], "origin": "analysis",
+        "change": {"fields": ["install"], "failed": [{"field": "install", "command": "npm install --offline", "exit_code": 1, "note": "받아 둔 패키지가 없다"}]}
+      }
+    ],
+    "last_analysis": {
+      "run_id": "0198d2a4-6b1e-7c55-8a10-2f7f3f7f1b02",
+      "items": [
+        {"id": "sign-in", "level": "broken", "test": "pass", "errors": "clear", "security": "problem", "app": "fail", "problems": 2},
+        {"id": "orders-list", "level": "works", "test": "no_test", "errors": "clear", "security": "clear", "app": "pass", "problems": 0}
+      ]
+    }
+  },
+  "edit": {
+    "revision": 4,
+    "items": [
+      {"id": "sign-in", "kind": "feature", "name": "로그인", "how_to_check": "맞는 비밀번호와 틀린 비밀번호로 들어가 본다"},
+      {"id": "orders-list", "kind": "screen", "name": "주문 목록 화면", "how_to_check": "목록을 열고 다음 쪽으로 넘긴 뒤 뒤로 간다"},
+      {"kind": "api", "name": "GET /health", "how_to_check": "200을 답하는지 본다"}
+    ],
+    "removed": [
+      {"id": "fax-notice", "reason": "더 쓰지 않는 기능"},
+      {"id": "nightly-export", "reason": "다른 저장소로 옮겼다"}
+    ],
+    "recipes": [
+      {
+        "component_id": "web", "install": "npm ci", "build": "npm run build", "test": "npm test", "start": "DATABASE_URL=$DATABASE_URL npm start",
+        "ready_check": "http://127.0.0.1:3000/health가 200", "stop": "", "settings": ["DATABASE_URL", "PORT"], "services": ["postgresql"]
+      }
+    ]
+  },
+  "refused": {
+    "error": {
+      "code": "VALIDATION_FAILED", "message": "parts of the list were refused; nothing was saved", "retryable": false, "request_id": "req_0123456789abcdef01234567",
+      "details": {"faults": [{"field": "recipes[0].start", "reason": "secret_value"}, {"field": "nightly-export", "reason": "left_out"}]}
+    }
+  }
+}

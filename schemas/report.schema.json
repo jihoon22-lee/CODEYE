@@ -275,7 +275,8 @@
             }}
           }
         },
-        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "이 항목에서 드러났거나 이 항목에 적힌 문제."}
+        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "이 항목에서 드러났거나 이 항목에 적힌 문제."},
+        "saved": {"const": true, "description": "분석이 시작할 때 프로젝트의 저장된 점검 목록에 있던 항목. 다른 분석의 같은 id와 같은 항목이다. 아니면 필드가 없다."}
       }
     },
     "analysisReviewCheck": {
