@@ -6,7 +6,7 @@ import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
 import { reportKo } from '../locales/report-ko';
 import { ReportIcon, ReportLayout } from '../ReportLayout';
-import { ReportExports, ReportIdentity, ReportTasks, type ReportHistory } from '../ReportParts';
+import { ReportExports, ReportIdentity, ReportTasks, TextList, explainReason, type ReportHistory } from '../ReportParts';
 import { BaseScanFiles } from '../ReportSections';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation } from '../ReportSearch';
 import { useTabStrip } from '../scrollStrip';
@@ -149,6 +149,10 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
           <ReportIdentity report={report} showStatus={false} />
           <BaseScan />
           <p>{reportKo.snapshot} <code>{report.snapshot}</code></p>
+          {report.limitations.length > 0 && <section>
+            <h6>{reportKo.scope}</h6>
+            <TextList values={report.limitations.map(explainReason)} />
+          </section>}
           <ReportTasks report={report} technical />
         </details>
         <ReportExports report={report} />

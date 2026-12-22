@@ -36,6 +36,14 @@ export function limits(p: TrendPoint): string[] {
 }
 const limited = (p: TrendPoint) => limits(p).length > 0;
 
+// The first run after the last one analysed the earlier way (points: newest first); from it on
+// every run is of the thirteen stages. Null when the window holds only one of the two, or an
+// earlier-way run is the newest.
+function stagesFrom(points: TrendPoint[]): TrendPoint | null {
+  const last = points.findIndex(p => p.profile !== 'stages');
+  return last > 0 ? points[last - 1]! : null;
+}
+
 // The words a point's link says: the run, its status and every number it has, with what was left out.
 export function pointLabel(p: TrendPoint): string {
   const parts = [runName(p.created_at), runStatusLabel(p.status)];
@@ -126,6 +134,8 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: Href }) {
   const bar = Math.max(4, Math.min(18, step * 0.45));
   const index = new Map(ps.map((p, i) => [p.run_id, i]));
   const every = Math.max(1, Math.ceil(ps.length / 12));
+  const basis = stagesFrom(points);
+  const basisX = basis && LEFT + step * index.get(basis.run_id)!;
   const muted = { fill: 'var(--text-muted)', fontSize: 11 };
   const value = { fill: 'var(--text)', fontSize: 11, textAnchor: 'middle' as const };
   return <div className="trend-chart-box">
@@ -144,6 +154,7 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: Href }) {
           {scaleA.cut !== null && <line x1={LEFT} x2={W - RIGHT} y1={atA(scaleA.at)} y2={atA(scaleA.at)} stroke="var(--border-strong)" strokeDasharray="4 3" />}
           <line x1={LEFT} x2={W - RIGHT} y1={mid} y2={mid} stroke="var(--border-strong)" />
           <line x1={LEFT} x2={W - RIGHT} y1={C.top + C.h} y2={C.top + C.h} stroke="var(--border-strong)" />
+          {basisX !== null && <line data-basis-line="" x1={basisX} x2={basisX} y1={A.top} y2={C.top + C.h} stroke="var(--text-muted)" strokeDasharray="2 4" />}
           {/* A run is joined to the run it was compared with (same source, profile, scope and pull request). */}
           {ps.map((p, i) => {
             const j = p.baseline ? index.get(p.baseline.run_id) : undefined;
@@ -249,11 +260,13 @@ export function ProjectTrend({ api, projectId, href, compareHref }: {
   // A compared point opens its run at the comparison: what was new and what was resolved.
   const point: Href = p => (p.change && p.baseline ? compareHref(p.run_id, p.baseline.run_id) : href(p.run_id));
   const reload = () => setReloads(n => n + 1);
+  const basis = stagesFrom(points);
   const trend = load.state === 'ready' ? load.trend : null;
   return <section className="panel project-trend" aria-labelledby="trend-title" aria-busy={busy}>
     {/* How the trend counts (published values, a changing baseline, partial runs) is in the guide. */}
     <div className="page-head"><h2 id="trend-title">{t.title}</h2><HelpLink href={ko.help.trend} /></div>
     {points.some(p => (p.report?.merged_findings ?? 0) > 0) && <p className="small" data-merged-intro>{t.mergedIntro}</p>}
+    {basis && <p className="small" data-basis-change>{t.basisChange(runName(basis.created_at))}</p>}
     {load.state === 'failed' && <LoadError error={load.error} prefix={t.loadFailed} onRetry={reload} retryLabel={t.reload} />}
     <div aria-live="polite">
       {load.state === 'loading' ? <Skeleton label={t.loading} live={false} shape="block" />

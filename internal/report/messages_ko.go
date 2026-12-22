@@ -7,11 +7,13 @@ type Locale struct {
 	Labels     map[string]string
 	// Codes are the reason and limitation codes, ModelReasons the codes of a
 	// model review role that would be ambiguous elsewhere, Units the coverage
-	// counter keys. All three come from reportui/code_labels_ko.json, which the
-	// web report reads too.
+	// counter keys, CodeDetail how a code and the words of its detail are
+	// joined. They come from reportui/code_labels_ko.json, which the web report
+	// reads too.
 	Codes            map[string]string
 	ModelReasons     map[string]string
 	Upstream         map[string]string
+	CodeDetail       string
 	Units            map[string]string
 	RuleDescriptions map[string]string
 }
@@ -160,6 +162,7 @@ var Korean = Locale{
 	Codes:        koreanCodeLabels.Reasons,
 	ModelReasons: koreanCodeLabels.ModelReasons,
 	Upstream:     koreanCodeLabels.Upstream,
+	CodeDetail:   koreanCodeLabels.Detail,
 	Units:        koreanCodeLabels.Units,
 }
 

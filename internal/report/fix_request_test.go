@@ -73,6 +73,19 @@ func TestFixRequestNamesTheCandidateAndItsOutcome(t *testing.T) {
 	}
 }
 
+// TC-1833: a limitation whose detail is a code itself reads as words here too;
+// a detail the run wrote stays stored text.
+func TestFixRequestWordsALimitationAndItsReason(t *testing.T) {
+	r := storedExample(t, "../../examples/report.json")
+	r.Findings[0].Limitations = []string{"stage_held_without_pictures:model_request_refused", "static_analysis_gap:go"}
+	text := fixRequestOf(t, r, r.Findings[0].ID, FixRequestInput{}).Body
+	for _, line := range []string{Korean.Codes["stage_held_without_pictures"] + ". 이유: " + Korean.Codes["model_request_refused"], Korean.Codes["static_analysis_gap"] + " (go)"} {
+		if !strings.Contains(text, "- "+line+"\n") {
+			t.Errorf("no line %q in:\n%s", line, text)
+		}
+	}
+}
+
 func TestFixRequestIsStableAndShowsBothJudgements(t *testing.T) {
 	r := storedExample(t, "../../examples/report.json")
 	id := r.Findings[0].ID

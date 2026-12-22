@@ -43,10 +43,10 @@ type Revision struct {
 	MergedFindings int
 }
 
-// RevisionOf reads a stored revision. The counts are the comparison's at_publication counts
-// (report.ComputeSummary over the stored findings), equal to the validated stored summary.
+// RevisionOf reads a stored revision. The counts are the comparison's at_publication counts:
+// the revision's own summary.
 func RevisionOf(r report.Report) Revision {
-	return Revision{Status: r.Status, AIReview: r.Coverage.AIReview.Status, BuilderVersion: r.Builder.Version, Summary: countsOf(r.Builder.Version, r.Findings, r.Observations),
+	return Revision{Status: r.Status, AIReview: r.Coverage.AIReview.Status, BuilderVersion: r.Builder.Version, Summary: countsIn(r.Summary),
 		MergedFindings: report.MergedCount(r.Findings)}
 }
 

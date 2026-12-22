@@ -39,7 +39,7 @@ func vetRun(run, status, version string, processed []string, findings ...report.
 	if findings == nil {
 		findings = []report.Finding{}
 	}
-	r := report.Report{RunID: run, Builder: report.Builder{Version: report.BuilderVersion}, Findings: findings, Tasks: []report.Task{{Key: "go-vet", Status: status}},
+	r := report.Report{RunID: run, Builder: report.Builder{Version: report.BuilderVersion}, Findings: findings, Summary: report.ComputeSummary(findings, nil), Tasks: []report.Task{{Key: "go-vet", Status: status}},
 		Coverage: report.Coverage{Tools: []report.ToolCoverage{tc}, AIReview: report.AIReview{Status: report.AIReviewNotPerformed}}}
 	return Side{RunID: run, Revision: 1, Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, Source: localSource, Report: r}
 }

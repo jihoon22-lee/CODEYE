@@ -356,6 +356,32 @@ func TestCodeLabelForms(t *testing.T) {
 	}
 }
 
+// A detail that is a code of the catalog reads as that code's words, in every
+// rendering; the code itself stays in the title or code span. A detail with no
+// words (a language, a task key, a number) is shown as it is. The web gives the
+// same texts (web/src/codeLabels.test.ts). TC-1833
+func TestADetailThatIsACodeReadsAsItsWords(t *testing.T) {
+	l := Korean
+	const code = "stage_held_without_pictures:model_request_refused"
+	want := l.Codes["stage_held_without_pictures"] + ". 이유: " + l.Codes["model_request_refused"]
+	for c, text := range map[string]string{
+		code: want,
+		"stage_held_without_pictures:static_analysis_gap:go": l.Codes["stage_held_without_pictures"] + ". 이유: " + l.Codes["static_analysis_gap"] + " (go)",
+		"stage_held_without_pictures:code_nobody_defined":    l.Codes["stage_held_without_pictures"] + " (code_nobody_defined)",
+		"static_analysis_gap:go":                             l.Codes["static_analysis_gap"] + " (go)",
+	} {
+		if got := l.Code(c); got != text {
+			t.Errorf("%s = %q, want %q", c, got, text)
+		}
+	}
+	if got := string(reasonHTML(l, code)); got != `<span title="`+code+`">`+want+`</span>` {
+		t.Errorf("HTML: %s", got)
+	}
+	if got := mdReason(l, code); got != mdText(want)+" `"+code+"`" {
+		t.Errorf("Markdown: %s", got)
+	}
+}
+
 // The catalog words what happened and what it means. Where on the web screens
 // to act on it is a web-only hint, so no export carries a menu or screen
 // pointer, and every text uses the one noun-ending register. TC-329
