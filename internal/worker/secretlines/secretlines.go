@@ -76,7 +76,19 @@ func Hide(text string, reported []Report, known *strings.Replacer) (map[int]bool
 	}
 	if len(hidden) > 0 {
 		for _, m := range name.FindAllStringIndex(text, -1) {
-			hide(lineSpan(text, m[0], min(m[1]+1, len(text))))
+			rest, _, _ := strings.Cut(text[m[1]:], "\n")
+			v, ends := given(rest)
+			if !ends {
+				return nil, false
+			}
+			hide(lineSpan(text, m[0], m[1]))
+			parts, _ := Values(v)
+			for _, v := range parts {
+				// An ordinary word stays in the other lines.
+				if !letters.MatchString(v) {
+					values = append(values, v)
+				}
+			}
 		}
 	}
 	found, written, gone := Replacer(values), 0, 0
@@ -143,9 +155,14 @@ var (
 	header   = regexp.MustCompile(`(?s)^([\w+/=.~\-]+)([^\w+/=.~\-\s].*)$`)
 	alnum    = regexp.MustCompile(`[A-Za-z0-9]`)
 	unbroken = regexp.MustCompile("^[\\s\"'`#*/+]*([A-Za-z0-9+/_=.\\-]{8,})[\\s\"'`,;+\\\\)]*$")
-	// name gives what follows it, at the end of a line the next line, a name
-	// that says it is a secret.
-	name = regexp.MustCompile(`(?i)(?:pass(?:word|wd|phrase)|pwd|secret|token|api[_-]?key|credential)[\w\-]*[^\w\s:=]{0,3}\s*[:=]+>?[^\S\n]*\n?`)
+	// name gives what follows it a name that says it is a secret.
+	name    = regexp.MustCompile(`(?i)(?:pass(?:word|wd|phrase)|pwd|secret|token|api[_-]?key|credential)[\w\-]*[^\w\s:=]{0,3}\s*[:=]+>?`)
+	letters = regexp.MustCompile(`^\pL+$`)
+	// value is the first thing given to a name.
+	value = regexp.MustCompile("^[\\s\\\\]*(?:\"([^\"]*)\"|'([^']*)'|`([^`]*)`|([^\\s\"'`][^\\s\"'`,;]*))")
+	// below is what is given in the next lines: a block, a string of several
+	// lines, nothing but a note, an expression that goes on.
+	below = regexp.MustCompile(`^[\s\\]*(?:[|>#]|//|/\*|"""|''')|[\\+]\s*$`)
 )
 
 // run is what a line has when that is one unbroken run of characters and what
@@ -157,4 +174,22 @@ func run(line string) string {
 		return ""
 	}
 	return m[1]
+}
+
+// given is the value of a name that rest, what its line has after it, begins
+// with. It does not end when it is, or may go on, in the next lines.
+func given(rest string) (v string, ends bool) {
+	m, depth := value.FindStringSubmatch(rest), 0
+	for _, r := range rest {
+		switch r {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth = max(depth-1, 0)
+		}
+	}
+	if m == nil || depth > 0 || below.MatchString(rest) {
+		return "", false
+	}
+	return strings.Trim(m[1]+m[2]+m[3]+m[4], `\`), true
 }

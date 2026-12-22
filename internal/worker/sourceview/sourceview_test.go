@@ -160,7 +160,8 @@ func TestValuesOfOneFileAreHiddenInTheOthers(t *testing.T) {
 	d := secretsDocument(obsdoc.Location{Path: "a.py", StartLine: 1, EndLine: 1})
 	d.Coverage.ProcessedPaths = []string{"a.py", "b.py", named}
 	found := Found{Doc: d}
-	v := New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), SecretValues(snap.SnapshotDir, snap.Manifest, found))
+	_, hidden := SecretValues(snap.SnapshotDir, snap.Manifest, found)
+	v := New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), hidden)
 	if lines, code, err := v.Lines("b.py"); err != nil || code != "" || !slices.Equal(lines, []string{"x", "[REDACTED]"}) {
 		t.Errorf("%q %s %v", lines, code, err)
 	}
@@ -169,13 +170,14 @@ func TestValuesOfOneFileAreHiddenInTheOthers(t *testing.T) {
 			t.Errorf("%s: %q", p, code)
 		}
 	}
-	// Where the value is known, so are the user's name and the password in it.
-	snap = snapshotOf(t, map[string]string{"a.sh": "curl -u \"robot-account:hunter2024\"\nb\nc\n", "b.py": "x\nlogin('hunter2024')\n", "c.py": "k = 1\nthe robot\n"})
+	// Where the value is known, so is the password in it.
+	snap = snapshotOf(t, map[string]string{"a.sh": "curl -u \"robot-account:hunter2024\"\nb\nc\n", "b.py": "x\nlogin('hunter2024')\n", "c.py": "k = 1\nthe robot-account\n"})
 	d = secretsDocument(obsdoc.Location{Path: "a.sh", StartLine: 1, EndLine: 1, BlobSHA256: snap.Manifest.Entries[0].SHA256})
 	d.Coverage.ProcessedPaths = []string{"a.sh", "b.py", "c.py"}
 	found = Found{Doc: d, Spans: map[string]analysis.SecretSpan{"o0": {Start: 9, End: 33}}}
-	v = New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), SecretValues(snap.SnapshotDir, snap.Manifest, found))
-	for p, want := range map[string][]string{"a.sh": {"[REDACTED]", "b", "c"}, "b.py": {"x", "[REDACTED]"}, "c.py": {"k = 1", "the robot"}} {
+	_, hidden = SecretValues(snap.SnapshotDir, snap.Manifest, found)
+	v = New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), hidden)
+	for p, want := range map[string][]string{"a.sh": {"[REDACTED]", "b", "c"}, "b.py": {"x", "[REDACTED]"}, "c.py": {"k = 1", "the robot-account"}} {
 		if lines, code, err := v.Lines(p); err != nil || code != "" || !slices.Equal(lines, want) {
 			t.Errorf("%s: %q %s %v", p, lines, code, err)
 		}
@@ -224,7 +226,10 @@ func TestSecretValuesAreWhatTheReportedLinesHold(t *testing.T) {
 	}
 	doc := secretsDocument(at("quoted.py", 2, 2), at("plain.env", 1, 1), at("conf.yml", 2, 2), at("url.txt", 1, 1), at("curl.sh", 1, 1),
 		at("words.py", 1, 1), at("key.pem", 1, 4), at("short.py", 1, 1), at("gone.py", 1, 1), at("plain.env", 7, 9))
-	got := SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc})
+	got, hidden := SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc})
+	if !slices.Equal(got, hidden) {
+		t.Errorf("%q is hidden, not %q", hidden, got)
+	}
 	holds := func(want string) bool {
 		return slices.ContainsFunc(got, func(s string) bool { return strings.Contains(want, s) || strings.Contains(s, want) })
 	}
@@ -241,12 +246,26 @@ func TestSecretValuesAreWhatTheReportedLinesHold(t *testing.T) {
 	if !slices.Contains(got, v("q")) || !slices.Contains(got, v("u")) {
 		t.Errorf("a value is not one by itself in %q", got)
 	}
-	// Where the analysis knows the value, it is that alone, whatever it looks
-	// like (TC-1847).
-	named := strings.Index(files["quoted.py"], "DATABASE_PASSWORD")
-	doc = secretsDocument(at("quoted.py", 2, 2), at("short.py", 1, 1))
-	got = SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc, Spans: map[string]analysis.SecretSpan{"o0": {Start: named, End: named + 17}, "o1": {Start: 7, End: 11}}})
-	if !slices.Equal(got, []string{"DATABASE_PASSWORD", "pin = '1234'"}) {
-		t.Errorf("%q", got)
+	// Knowing where the value is only adds it and its password: what a line
+	// gives without that is masked too (TC-1847).
+	files["curl.sh"] = "curl -u \"robot-account:hunter2024\" x\n"
+	snap = snapshotOf(t, files)
+	named, user := strings.Index(files["quoted.py"], "DATABASE_PASSWORD"), strings.Index(files["curl.sh"], "robot")
+	doc = secretsDocument(at("quoted.py", 2, 2), at("short.py", 1, 1), at("curl.sh", 1, 1), at("words.py", 1, 1), at("key.pem", 1, 4))
+	spans := map[string]analysis.SecretSpan{"o0": {Start: named, End: named + 17}, "o1": {Start: 7, End: 11}, "o2": {Start: user, End: user + 24}, "o4": {Start: 0, End: len(files["key.pem"])}}
+	without, _ := SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc})
+	got, hidden = SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc, Spans: spans})
+	for _, want := range append(without, "DATABASE_PASSWORD", "hunter2024", "robot-account:hunter2024") {
+		if !slices.Contains(got, want) {
+			t.Errorf("%q is not in %q", want, got)
+		}
+	}
+	for _, not := range []string{"robot-account", "1234"} {
+		if slices.Contains(got, not) {
+			t.Errorf("%s is masked", not)
+		}
+	}
+	if want := []string{"DATABASE_PASSWORD", "pin = '1234'", "hunter2024", "robot-account:hunter2024", "correct-horse-battery", key[1], key[2]}; !slices.Equal(hidden, want) {
+		t.Errorf("%q is hidden, not %q", hidden, want)
 	}
 }

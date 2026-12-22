@@ -126,17 +126,21 @@ var (
 	word     = regexp.MustCompile(`^(?:[A-Z][A-Z_\-. ]*|[a-z][a-z_\-. /:]*)$`)
 )
 
-// SecretValues are the values the secrets analysis found, for masking them in
-// what commands print (space.Config.Secrets) and for hiding the lines of other
-// files that hold them. Where it does not know a value (secretlines.Values), and
-// the file is withheld whole for it, they are what can be one on the lines
-// reported: quoted strings, the right side of an assignment, a URL's password.
-// Text that is a plain word or a name is then taken only from a line that has
-// nothing else. A file that cannot be read gives none.
-func SecretValues(snapshotDir string, m source.Manifest, found ...Found) []string {
+// SecretValues are the values the secrets analysis found: masked in what
+// commands print and a stage keeps (space.Config.Secrets), and hidden, the ones
+// whose lines a reader of other files does not get.
+//
+// Masked is what can be one on the lines reported, of a file withheld whole
+// too: quoted strings, the right side of an assignment, a URL's password. Text
+// that is a plain word or a name is taken only from a line that has nothing
+// else. A value the analysis knows the place of adds itself and the password in
+// it (secretlines.Values). Hidden is of such a line that value alone: the other
+// text of the line is a URL or a number many files have. A file that cannot be
+// read gives none.
+func SecretValues(snapshotDir string, m source.Manifest, found ...Found) (masked, hidden []string) {
 	root, err := os.OpenRoot(snapshotDir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer root.Close()
 	entries := map[string]source.Entry{}
@@ -146,11 +150,11 @@ func SecretValues(snapshotDir string, m source.Manifest, found ...Found) []strin
 		}
 	}
 	files := map[string][]string{}
-	var out []string
-	add := func(values ...string) {
+	var exact []string
+	add := func(to *[]string, values ...string) {
 		for _, v := range values {
-			if !slices.Contains(out, v) && len(out) < maxValues {
-				out = append(out, v)
+			if !slices.Contains(*to, v) && len(*to) < maxValues {
+				*to = append(*to, v)
 			}
 		}
 	}
@@ -170,21 +174,28 @@ func SecretValues(snapshotDir string, m source.Manifest, found ...Found) []strin
 				}
 				files[p] = lines
 			}
+			var known []string
 			if v, ok := f.Spans[o.ID]; ok {
 				if text := strings.Join(lines, "\n"); v.Start >= 0 && v.Start < v.End && v.End <= len(text) {
-					if values, _ := secretlines.Values(text[v.Start:v.End]); len(values) > 0 {
-						add(values...)
-						continue
-					}
+					value := text[v.Start:v.End]
+					known, _ = secretlines.Values(value)
+					user := strings.Trim(value[:max(strings.IndexAny(value, ":@"), 0)], "\"'`")
+					known = slices.DeleteFunc(known, func(v string) bool { return v == user })
 				}
 			}
+			add(&exact, known...)
+			add(&hidden, known...)
 			from, to := max(o.Location.StartLine, 1), min(max(o.Location.EndLine, o.Location.StartLine), len(lines), o.Location.StartLine+maxValueLines)
 			for n := from; n <= to; n++ {
-				add(lineValues(lines[n-1], to > from)...)
+				values := lineValues(lines[n-1], to > from)
+				if add(&masked, values...); len(known) == 0 {
+					add(&hidden, values...)
+				}
 			}
 		}
 	}
-	return out
+	add(&masked, exact...)
+	return masked, hidden
 }
 
 // lineValues are the possible secrets of one line. The lines of a value of

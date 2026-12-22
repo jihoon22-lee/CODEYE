@@ -110,7 +110,8 @@ func TestRealGitleaksPlacesTheValuesToHide(t *testing.T) {
 	}
 	m := fx.Job.Snapshot.Manifest
 	found := sourceview.Found{Doc: doc, Spans: res.SecretSpans}
-	v := sourceview.New(fx.Job.Snapshot, sourceview.NewScreen(m, fx.Job.Scope, found), sourceview.SecretValues(fx.Job.Snapshot.SnapshotDir, m, found))
+	_, hidden := sourceview.SecretValues(fx.Job.Snapshot.SnapshotDir, m, found)
+	v := sourceview.New(fx.Job.Snapshot, sourceview.NewScreen(m, fx.Job.Scope, found), hidden)
 	for p := range files {
 		lines, code, err := v.Lines(p)
 		if err != nil {
