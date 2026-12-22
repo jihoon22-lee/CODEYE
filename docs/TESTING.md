@@ -280,7 +280,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1850 | 비밀값이 있는 설정 파일, 헤더 예시가 있는 문서, 같은 값이 있는 다른 파일을 단계의 모델이 읽고 찾음 | 다른 줄은 원본 번호로 나오고, 값은 읽기, 검색, 첫 메시지, 기록 어디에도 없다. 읽기의 끝에 가린 줄의 수가 있다. 그런 줄을 본 단계만 `model_input_secret_lines_hidden`을 남기고, 예약 실행의 생략을 막지 않는다. 보고서의 발췌는 그 파일의 원문을 싣지 않는다 | REQ-011,057, NFR-006; [A251](DECISIONS.md#분석-단계) |
 | TC-1851 | 자격증명 모양이 한 줄 있는 문서와 그런 줄뿐인 문서의 문서 탐색 | 앞의 문서는 `selected`이고 줄 수가 있다. 뒤의 문서는 `credential_like_content`로 빠진다 | REQ-011; [A251](DECISIONS.md#분석-단계) |
 | TC-1852 | 받기를 끈 job과 켠 job의 없는 패키지(`tsc`·`eslint`의 `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `rustpack`의 `TestMissingCrateIsAFailureUnlessDownloadsAreOff`, 재생과 실제 도구 시험의 `gap`·`nodeps`). cargo가 crates.io, 다른 레지스트리, Git에서 찾지 못함, 경로와 vendor 디렉터리에 없음, 맞는 버전이 없음, 다른 오류가 함께 있음. tsc에 문법 오류나 어긋난 종료 코드가 함께 있음, 저장소 안의 파일이 없음 | 받기를 끈 job에서 받아야 하는 패키지만 없으면 `unsupported`(`dependency_download_disabled`)이고 처리 파일은 null이다. 나머지는 `failed`(`dependency_unavailable`)다. 미지원만 예약 생략의 기준이 될 수 있다 | REQ-044, REQ-013; [A252](DECISIONS.md#분석기) |
-| TC-1853 | `.codeye.yml`이 폴더 둘을 제외함. PR이 제외한 파일 둘과 다른 파일 하나를 바꿈, 변경을 계산하지 못해 GitHub의 목록을 씀, 제외한 문서와 다른 문서가 있음 | 단계는 제외하지 않은 파일과 문서의 이름과 수만 받는다. 제외한 파일은 문제의 위치가 변경에 드는지 볼 때도 변경이 아니다. 단계 기록은 PR이 바꾼 파일을 모두 센다 | REQ-051; [A114](DECISIONS.md) |
+| TC-1853 | `.codeye.yml`이 폴더를 제외함. PR이 제외한 파일과 다른 파일을 바꿈, 제외한 폴더 안으로·밖으로·안에서 이름을 바꿈, 그 안으로 베낌, 변경을 계산하지 못해 GitHub의 목록을 씀, 제외한 바뀐 파일에서 비밀값을 찾음, 제외한 문서와 다른 문서가 있음 | 단계는 제외하지 않은 파일과 문서의 이름과 수만 받는다. 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 받는다. 제외한 파일의 비밀값에는 `F` 번호가 붙고 그 위치는 이 PR의 변경이다. 단계 기록은 PR이 바꾼 파일을 모두 센다 | REQ-051; [A114](DECISIONS.md) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -349,7 +349,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestOnlyTheLinesOfASecretAreHidden`, `TestReadSaysWhereASecretWasHidden`, `TestSourceExcerptsOfStageProblems` | TC-1850 | 없음 |
 | `TestDocumentsExclusionAndUnreadable` | TC-1851 | 없음 |
 | `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `TestMissingCrateIsAFailureUnlessDownloadsAreOff` | TC-1852 | 없음 |
-| `TestExcludedFilesAreNotHandedToTheStages` | TC-1853 | 없음 |
+| `TestExcludedFilesAreNotHandedToTheStages`, `TestRenamesAcrossTheExcludedFolders`, `TestSecretInAnExcludedChangedFileIsOfTheChange` | TC-1853 | 없음 |
 | `TestCancelledStage`, `TestCancelledStagesKeepTheFinishedTasks` | TC-1716 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py), `StageModel`([`scripts/test_fake_model_upstream.py`](../scripts/test_fake_model_upstream.py)) | TC-1717 | 없음 |
 

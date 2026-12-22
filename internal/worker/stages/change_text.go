@@ -10,6 +10,8 @@ const (
 
 	textChangedFiles = "바뀐 파일 %d개(added 새로 생김, modified 바뀜, deleted 지움, renamed 이름 바뀜, copied 베낌. lines는 지금 파일에서 바뀐 줄, removed_at은 줄이 지워진 자리, whole_file은 바뀐 줄을 몰라 전체를 바뀐 것으로 보는 파일)"
 	textMoreFiles    = "나머지 %d개는 싣지 않았다."
+	// A pull request that changes excluded files only.
+	textNoFileInScope = "볼 범위에 바뀐 파일이 없다."
 
 	textOtherResults = "바뀌지 않은 파일의 도구 결과 %d건(번호가 없고 판단하지 않아도 된다. 이 변경 때문에 생긴 것만 문제로 적는다)"
 
