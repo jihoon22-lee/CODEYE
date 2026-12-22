@@ -10,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/docpath"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/javaproject"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/secretlines"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -131,7 +132,7 @@ func Inventory(m source.Manifest, scope envdoc.Scope, modules []envdoc.Module, b
 				ds.Budget.ReadBytes -= *e.Size // the manifest said UTF-8; not counted as a read document
 			case bytes.IndexByte(b, 0) >= 0:
 				set(envdoc.DocUnreadable, envdoc.ReasonNUL)
-			case record.Sensitive(b):
+			case !shown(b):
 				set(envdoc.DocExcluded, envdoc.ReasonCredentialLike)
 			case d.Class == envdoc.ClassJavaAPI && (record.GeneratedHeader(b) || len(javaproject.APIDocuments(e.Path, string(b))) == 0):
 				set(envdoc.DocExcluded, envdoc.ReasonNoJavaAPI)
@@ -155,6 +156,13 @@ func Inventory(m source.Manifest, scope envdoc.Scope, modules []envdoc.Module, b
 		lims = append(lims, LimConflictsUnassessed)
 	}
 	return ds, lims, nil
+}
+
+// shown reports a text a model may read once the lines with a credential's
+// shape are hidden.
+func shown(b []byte) bool {
+	_, ok := secretlines.Hide(string(b), nil, nil)
+	return ok
 }
 
 // attach fills module documents and overlap groups from guidance documents.

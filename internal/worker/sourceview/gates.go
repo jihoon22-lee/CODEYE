@@ -19,6 +19,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/anypack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/secretlines"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -110,17 +111,21 @@ func PathRefusal(e source.Entry, withheld map[string]bool, outside func(p string
 // IsText reports bytes a model can read as source: UTF-8 without a NUL.
 func IsText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
 
-// ContentRefusal applies the gates on a file's verified bytes.
-func ContentRefusal(b []byte) string {
-	switch {
-	case !IsText(b):
-		return explore.RefuseUnreadable
-	case record.Sensitive(b):
-		return explore.RefuseWithheld
-	case record.GeneratedHeader(b):
-		return explore.RefuseGenerated
+// screened applies the gates on a file's verified bytes: the refusal code, or
+// the numbers of the lines hidden for a secret. reported are the secrets the
+// analysis found in it, known replaces the values it found anywhere.
+func screened(b []byte, reported []secretlines.Report, known *strings.Replacer) (map[int]bool, string) {
+	if !IsText(b) {
+		return nil, explore.RefuseUnreadable
 	}
-	return ""
+	hidden, ok := secretlines.Hide(string(b), reported, known)
+	switch {
+	case !ok:
+		return nil, explore.RefuseWithheld
+	case record.GeneratedHeader(b):
+		return nil, explore.RefuseGenerated
+	}
+	return hidden, ""
 }
 
 // ReadVerified reads a snapshot blob of at most limit bytes and checks it

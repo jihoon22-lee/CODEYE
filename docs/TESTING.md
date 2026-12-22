@@ -211,7 +211,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1674 | 단계가 끝날 때, 스냅샷에 있던 파일을 고치고 지우고 폴더와 바꾸고, 새 파일과 빌드 폴더를 남긴 작업 사본 | 스냅샷의 파일만 원래 내용으로 돌아오고 바뀐 파일의 이름이 나온다. 새 파일과 빌드 폴더는 남는다 | REQ-011,057; [A201](DECISIONS.md) |
 | TC-1675 | 비밀정보 검사가 찾은 값과 인증값 모양이 출력에 있음. 값이 두 번의 읽기, 잘린 자리, 색 제어 문자에 걸침. 개인키가 나뉘어 나옴 | 모델이 받는 글, 남긴 파일, 명령 기록 어디에도 값이나 값의 조각이 없다. 가린 줄 앞뒤의 글은 남는다 | REQ-057, NFR-006; [A201](DECISIONS.md) |
 | TC-1676 | 한 단계에서 파일과 홈에 설치한 패키지를 남기고 다음 단계를 연다 | 다음 단계에서 작업 사본과 홈이 그대로이고 명령 번호가 이어진다. `/tmp`와 앞 단계의 프로세스는 없다 | REQ-057; [A201](DECISIONS.md) |
-| TC-1677 | 읽기 도구로 일반 파일, 비밀값이 있는 파일, 생성·압축 파일, 스냅샷 밖의 경로, 긴 파일, 여러 폴더의 검색을 요청 | 일반 파일은 스냅샷의 줄 번호와 함께 나온다. 비밀값이 있는 파일은 내용 없이 이유로 거절되고, 목록은 읽을 수 없는 파일을 이유별 수로 알린다. 비밀정보 검사가 본 줄에서 가릴 값을 꺼낸다 | REQ-011,057, NFR-006; [A201](DECISIONS.md) |
+| TC-1677 | 읽기 도구로 일반 파일, 비밀값이 있는 파일, 생성·압축 파일, 스냅샷 밖의 경로, 긴 파일, 여러 폴더의 검색을 요청 | 일반 파일은 스냅샷의 줄 번호와 함께 나온다. 통째로 뺀 파일은 내용 없이 이유로 거절되고, 목록은 읽을 수 없는 파일을 이유별 수로 알린다. 비밀정보 검사가 본 줄에서 가릴 값을 꺼낸다 | REQ-011,057, NFR-006; [A201](DECISIONS.md) |
 | TC-1678 | 브라우저로 화면을 열고, 글·날짜·목록·파일을 넣고, 저장 단추를 두 번 누르고, 좁은 창으로 바꾸고, 화면을 저장. 콘솔 오류, 실패한 요청, 대화상자, 새 창, 멈춘 화면, 죽은 브라우저. 노드의 브라우저가 snap이거나 Playwright 캐시에만 있음 | 동작마다 번호와 화면의 글, 누를 수 있는 것의 목록이 나온다. 오류는 그 동작에 한 번 나온다. 저장한 그림이 파일로 남고 모델에게도 간다. 멈춘 화면은 멈췄다고 적고, 죽은 브라우저는 다시 뜬다. 공간 밖의 주소는 열지 않는다. 공간에서 돌 수 없는 브라우저는 고르지 않는다 | REQ-055,057; [A206](DECISIONS.md) |
 | TC-1679 | 앱과 DB를 띄우고 부하를 건다. 준비되기 전에 끝난 앱, 요청 일부가 5xx이거나 답이 없는 앱, 공간 밖의 주소 | 준비 주소가 답하면 준비됨이고, 먼저 끝난 앱은 종료 코드와 출력이 나온다. DB는 비어 있고 단계 뒤에 남지 않는다. 부하의 요청 수, 실패 수, 상태별 수가 앱이 받은 것과 같고 시간은 답을 받은 요청의 것이다. 밖의 주소는 거절한다 | REQ-055,057; [A206](DECISIONS.md) |
 | TC-1680 | `write_file`로 새 파일, 이 분석이 만든 파일, 프로젝트의 원래 파일, 링크를 지나는 경로, `.git`, 사본 밖, 1 MiB를 넘는 내용을 쓴다 | 앞의 둘만 쓴다. 나머지는 이유 코드로 거절하고 파일이 바뀌지 않는다 | REQ-011,057; [A201](DECISIONS.md) |
@@ -273,6 +273,12 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1827 | 같은 대화. 모델 서버는 요청 하나에 그림을 2개까지 받음 | 끊긴 대화가 남긴 항목만 그림 없는 새 대화가 받아 끝내고 단계는 `done`이다. 새 대화는 앞 대화의 기록을 본다. 뒤 단계의 대화도 그림이 없고 도구 설명이 그렇게 말한다. 대화 번호를 새로 알리지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 | TC-1828 | 그림 없는 새 대화도 끊김. 상태 400, 413, 503, 429. 남은 시간이 없음, 맡은 것에 모두 결과가 있음, 세 묶음이 이어서 끊김 | 400과 413은 기다리지 않고 한 번 더 물은 뒤 "모델 서버가 요청을 받지 않았다"로 끝난다. 503은 두 대화를 합쳐 한 번만 기다린다. 429, 남은 시간이 없음, 남은 것이 없음은 새 대화를 열지 않는다. 두 대화를 실패 하나로 세어 세 묶음 뒤에 남은 대화를 열지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계), [A214](DECISIONS.md#분석-단계) |
 | TC-1829 | 실제 OpenCode 2.x와 그림의 수를 세어 400을 주는 가짜 upstream. 세션 하나(`TestLiveServerRefusesPictures`), 열세 단계(`--stages`)에서 화면을 아홉 번 저장하는 앱 단계 | 요청마다 앞 그림이 다시 실리고, 넘은 요청과 그 세션의 다음 메시지가 바로 `model_unavailable`과 상태 400으로 끝난다. 8개까지 받는 서버에서는 앱 단계가 대화 하나로, 2개까지 받는 서버에서는 끊긴 대화와 그림 없는 대화로 끝나고 화면은 모두 저장된다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
+| TC-1846 | 비밀값이 첫 줄, 마지막 줄, 다른 줄에 또 있는 글. 값이 낱말처럼 생김, 따옴표나 사용자 이름이 붙음, 8자보다 짧음, 짧은 조각이 있음. 보고된 값이 이웃 줄로 이어짐, 같은 줄이나 다른 줄에 비밀번호가 더 있음(낱말, `.`이나 괄호가 든 값, `none-`으로 시작하는 값, 함수 호출). 그 값이 이름 없는 줄에 또 나옴, 낱말임, 다음 줄이나 블록, 괄호, 여러 줄 문자열에 있음. 개인 키, `Authorization` 헤더, 헤더 예시와 `password: true`가 있는 안내 문서, 자리가 맞지 않는 보고, 절반 넘게 비밀값인 글 | 그 줄, 값이나 그 조각이 있는 줄, 비밀번호나 토큰이라는 이름 뒤에 `=`나 `:`가 있는 줄은 모두 `[REDACTED]`가 된다. 이름이 받은 값은 낱말이나 짧은 글이 아니면 다른 줄에서도 가려진다. 줄 수와 다른 줄은 그대로다. 값이나 조각이 짧으면, 값이 그 줄에서 끝나지 않으면, 보고의 자리가 글과 맞지 않으면, 절반 넘게 가려지면 글을 주지 않는다 | REQ-011, NFR-006; [A251](DECISIONS.md#분석-단계) |
+| TC-1847 | 비밀정보 검사의 관찰. 값의 자리를 넘긴 완전한 성공, 자리가 없음, 읽음 증명이 없음, 부분 결과, 실패, 다른 해시, 위치 없음, `withheld_from_model`에 있음 | 첫째만 줄을 가리고 나머지는 파일을 통째로 뺀다. 한 파일에서 찾은 값과 그 조각이 있는 줄은 다른 파일에서도 가려진다. 낱말로 된 사용자 이름은 가려지지 않고, `토큰:x-oauth-basic`의 토큰은 가려진다. 정확히 아는 값이 먼저 등록된다. 자리를 몰라도 명령의 출력에서 가리던 값은 자리를 알 때도 모두 가린다. 이름이 인증정보인 파일은 열지 않는다 | REQ-011, NFR-006; [A251](DECISIONS.md#분석-단계) |
+| TC-1848 | gitleaks의 보통 검사와 읽음 검사가 같은 줄을 보고함, 한쪽만 보고함, 읽음 검사가 더 길게 보고함, 값 앞뒤의 길이가 없음, entropy나 열이 글과 맞지 않음, 한 글자 옆인데 entropy는 같음, 한 조각보다 큰 파일, 시험하지 않은 gitleaks 판, 실패한 검사 | 같은 줄을 보고하고 글이 맞는 관찰에만 값의 자리가 있다. 산출물에는 값이 없고 envelope에는 자리도 없다. 큰 파일, 시험하지 않은 판, 실패한 검사는 자리를 넘기지 않는다 | REQ-007,011; [A251](DECISIONS.md#분석-단계) |
+| TC-1849 | 실제 gitleaks. 비밀값이 첫 줄, 줄바꿈 없는 마지막 줄, CRLF, 빈 줄 뒤, 탭 뒤, 한글 뒤, 이름의 다음 줄, 한 줄에 둘, JSON, `curl -u`, 여러 줄 개인 키, 다른 파일에 있음(`CODEYE_TEST_GITLEAKS`가 있을 때) | 읽을 수 있는 파일은 비밀값이 있는 줄만 바뀌고 줄 수가 같다. 비밀값도 그 뒷부분도 나오지 않는다. 비밀값뿐인 파일, base64 안의 값, allowlist 파일, 한 조각을 넘는 파일, 두 검사의 줄이 다른 파일, 사용자 이름이 짧은 `curl -u`가 있는 파일, 값이 이어지는 파일은 읽지 못한다 | REQ-007,011; [A251](DECISIONS.md#분석-단계) |
+| TC-1850 | 비밀값이 있는 설정 파일, 헤더 예시가 있는 문서, 같은 값이 있는 다른 파일을 단계의 모델이 읽고 찾음 | 다른 줄은 원본 번호로 나오고, 값은 읽기, 검색, 첫 메시지, 기록 어디에도 없다. 읽기의 끝에 가린 줄의 수가 있다. 그런 줄을 본 단계만 `model_input_secret_lines_hidden`을 남기고, 예약 실행의 생략을 막지 않는다. 보고서의 발췌는 그 파일의 원문을 싣지 않는다 | REQ-011,057, NFR-006; [A251](DECISIONS.md#분석-단계) |
+| TC-1851 | 자격증명 모양이 한 줄 있는 문서와 그런 줄뿐인 문서의 문서 탐색 | 앞의 문서는 `selected`이고 줄 수가 있다. 뒤의 문서는 `credential_like_content`로 빠진다 | REQ-011; [A251](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -334,6 +340,12 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatWentAway`, `TestProviderThatNeverAnswered`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |
 | `TestFoundSecretsReachEveryGate` | TC-1715 | 없음 |
+| `TestHideTakesTheSecretAndLeavesTheLines`, `FuzzHideKeepsNoValue`, `TestReplacerTakesTheLongestValueFirst`([`secretlines`](../internal/worker/secretlines)) | TC-1846 | 없음 |
+| `TestScreenHidesOnlyLinesItIsSureOf`, `TestValuesOfOneFileAreHiddenInTheOthers`, `TestSecretValuesAreWhatTheReportedLinesHold` | TC-1847 | 없음 |
+| `TestValueSpansAreOnlyThoseOfSureReports` | TC-1848 | 없음 |
+| `TestRealGitleaksPlacesTheValuesToHide` | TC-1849 | 없음 |
+| `TestOnlyTheLinesOfASecretAreHidden`, `TestReadSaysWhereASecretWasHidden`, `TestSourceExcerptsOfStageProblems` | TC-1850 | 없음 |
+| `TestDocumentsExclusionAndUnreadable` | TC-1851 | 없음 |
 | `TestCancelledStage`, `TestCancelledStagesKeepTheFinishedTasks` | TC-1716 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py), `StageModel`([`scripts/test_fake_model_upstream.py`](../scripts/test_fake_model_upstream.py)) | TC-1717 | 없음 |
 

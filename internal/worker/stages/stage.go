@@ -38,6 +38,9 @@ const (
 	// LimNotScreened: no complete secrets analysis chose what the model may
 	// read; the filters on names and values still apply.
 	LimNotScreened = "model_input_not_secret_screened"
+	// LimSecretLinesHidden: a conversation was shown lines of the project
+	// without the secrets they hold.
+	LimSecretLinesHidden = "model_input_secret_lines_hidden"
 	// LimNotRestored: the project's files in the working copy could not be
 	// put back, so no later stage runs commands.
 	LimNotRestored = "workspace_restore_failed"
@@ -131,19 +134,20 @@ func (a *attempt) prepare() {
 		return
 	}
 	a.ready = true
-	var docs []obsdoc.Document
+	var found []sourceview.Found
 	complete := true
 	for _, t := range a.tools.all(func(s analysis.TaskSpec) bool { return a.h.purpose(s.Key) == obsdoc.PurposeSecrets }) {
 		d, _, ok := t.observations()
 		if ok {
-			docs = append(docs, d)
+			found = append(found, sourceview.Found{Doc: d, Spans: t.result.SecretSpans})
 		}
 		complete = complete && ok && sourceview.Completed(d)
 	}
-	a.screened = complete && len(docs) > 0
+	a.screened = complete && len(found) > 0
 	m := a.job.Snapshot.Manifest
-	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, docs...).Withheld)
-	a.secrets = sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, docs...)
+	masked, hidden := sourceview.SecretValues(a.job.Snapshot.SnapshotDir, m, found...)
+	a.secrets = masked
+	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, found...), hidden)
 	a.mask = newMask(a.secrets)
 }
 
@@ -514,6 +518,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		}
 		if r.untested {
 			limit(opencode.LimVersionUntested)
+		}
+		if r.hid {
+			limit(LimSecretLinesHidden)
 		}
 		if blind != "" && r.browsed() {
 			limit(LimWithoutPictures + ":" + blind)

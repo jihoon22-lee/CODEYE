@@ -7,12 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/secretlines"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -49,7 +52,7 @@ func TestViewServesOnlyWhatPassesTheGates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(snap.SnapshotDir, "changed.txt"), []byte("two\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	v := New(snap, map[string]bool{"found.env": true})
+	v := New(snap, Screen{Withheld: map[string]bool{"found.env": true}}, nil)
 	for p, want := range map[string]string{"src/app.py": "", "found.env": explore.RefuseWithheld, "dist/gen.js": explore.RefuseNotProject, "lib/x.min.js": explore.RefuseGenerated,
 		"bin.dat": explore.RefuseUnreadable, "keys.py": explore.RefuseWithheld, "gen.go": explore.RefuseGenerated, "big.txt": explore.RefuseTooLarge, "link": explore.RefuseSymlink,
 		"d": explore.RefuseNotInSnapshot, "node_modules/a.js": explore.RefuseExcluded, "missing": explore.RefuseNotInSnapshot, "../x": explore.RefuseNotInSnapshot} {
@@ -85,9 +88,100 @@ func secretsDocument(observed ...obsdoc.Location) obsdoc.Document {
 	d.Outcome.TaskStatus, d.Parse.OK = domain.TaskSucceeded, true
 	d.Target.Properties = map[string]string{obsdoc.PropReadProof: obsdoc.ReadProofMarkedPieces}
 	for _, l := range observed {
-		d.Observations = append(d.Observations, obsdoc.Observation{Path: &l.Path, Location: &l})
+		d.Observations = append(d.Observations, obsdoc.Observation{ID: "o" + strconv.Itoa(len(d.Observations)), Path: &l.Path, Location: &l})
 	}
 	return d
+}
+
+// A report hides its lines alone only when everything about it is sure: the
+// scan is complete and proves it read the file, saw the very text the snapshot
+// has, and handed on where the value stands. Anything else keeps the whole file
+// from a model (TC-1847).
+func TestScreenHidesOnlyLinesItIsSureOf(t *testing.T) {
+	snap := snapshotOf(t, map[string]string{"a.py": "one\nk = 'q7q7q7q7q7'\nthree\nfour\n", "b.py": "x"})
+	sha := snap.Manifest.Entries[0].SHA256
+	sure := func(change func(d *obsdoc.Document)) Screen {
+		spans := map[string]analysis.SecretSpan{"o0": {Start: 9, End: 19}}
+		d := secretsDocument(obsdoc.Location{Path: "a.py", StartLine: 2, EndLine: 2, BlobSHA256: sha})
+		d.Coverage.ProcessedPaths = []string{"a.py", "b.py"}
+		change(&d)
+		return NewScreen(snap.Manifest, domain.Scope{}, Found{Doc: d, Spans: spans})
+	}
+	s := sure(func(*obsdoc.Document) {})
+	if len(s.Withheld) != 0 || !maps.EqualFunc(s.Reported, map[string][]secretlines.Report{"a.py": {{First: 2, Last: 2, Start: 9, End: 19}}}, slices.Equal) {
+		t.Errorf("%+v", s)
+	}
+	v := New(snap, s, nil)
+	for range 2 {
+		if lines, code, err := v.Lines("a.py"); err != nil || code != "" || !slices.Equal(lines, []string{"one", "[REDACTED]", "three", "four"}) {
+			t.Errorf("%q %s %v", lines, code, err)
+		}
+	}
+	if hidden := v.Hidden("a.py"); !maps.Equal(hidden, map[int]bool{2: true}) || len(v.Hidden("b.py")) != 0 {
+		t.Errorf("%v", hidden)
+	}
+	other := "elsewhere.py"
+	for name, change := range map[string]func(d *obsdoc.Document){
+		"value's place not known":  func(d *obsdoc.Document) { d.Observations[0].ID = "o9" },
+		"reading not proven":       func(d *obsdoc.Document) { delete(d.Target.Properties, obsdoc.PropReadProof) },
+		"file not read":            func(d *obsdoc.Document) { d.Coverage.ProcessedPaths = []string{"b.py"} },
+		"file kept from the model": func(d *obsdoc.Document) { d.WithheldFromModel = []string{"a.py"} },
+		"scan in part":             func(d *obsdoc.Document) { d.Outcome.PartialParse = true },
+		"scan failed":              func(d *obsdoc.Document) { d.Outcome.TaskStatus = domain.TaskFailed },
+		"another text":             func(d *obsdoc.Document) { d.Observations[0].Location.BlobSHA256 = strings.Repeat("0", 64) },
+		"no lines":                 func(d *obsdoc.Document) { d.Observations[0].Location = nil },
+		"another file's path":      func(d *obsdoc.Document) { d.Observations[0].Path = &other },
+		"one of two reports not sure": func(d *obsdoc.Document) {
+			d.Observations = append(d.Observations, obsdoc.Observation{Path: d.Observations[0].Path})
+		},
+	} {
+		if s := sure(change); !s.Withheld["a.py"] || len(s.Reported) != 0 {
+			t.Errorf("%s: %+v", name, s)
+		}
+	}
+	// Lines the text does not have, or that do not hold the value.
+	for _, at := range [][2]int{{4, 5}, {9, 9}, {1, 1}, {0, 2}} {
+		v := New(snap, sure(func(d *obsdoc.Document) {
+			d.Observations[0].Location.StartLine, d.Observations[0].Location.EndLine = at[0], at[1]
+		}), nil)
+		if lines, code, _ := v.Lines("a.py"); code != explore.RefuseWithheld || lines != nil {
+			t.Errorf("lines %v: %q %s", at, lines, code)
+		}
+	}
+}
+
+// The gates on the name come before any line: a file whose path is a
+// credential's is not opened because its secret is on a known line
+// (TC-1847), and a value found in one file is hidden in the others.
+func TestValuesOfOneFileAreHiddenInTheOthers(t *testing.T) {
+	value := strings.Repeat("7q", 8)
+	named := "g" + "hp_" + strings.Repeat("a1", 12) + "/a.py"
+	snap := snapshotOf(t, map[string]string{"a.py": "k = '" + value + "'\nb\nc\n", "b.py": "x\nuse('" + value + "')\n", named: "a\nb\n"})
+	d := secretsDocument(obsdoc.Location{Path: "a.py", StartLine: 1, EndLine: 1})
+	d.Coverage.ProcessedPaths = []string{"a.py", "b.py", named}
+	found := Found{Doc: d}
+	_, hidden := SecretValues(snap.SnapshotDir, snap.Manifest, found)
+	v := New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), hidden)
+	if lines, code, err := v.Lines("b.py"); err != nil || code != "" || !slices.Equal(lines, []string{"x", "[REDACTED]"}) {
+		t.Errorf("%q %s %v", lines, code, err)
+	}
+	for _, p := range []string{"a.py", named} {
+		if _, code, _ := v.Lines(p); code != explore.RefuseWithheld {
+			t.Errorf("%s: %q", p, code)
+		}
+	}
+	// Where the value is known, so is the password in it.
+	snap = snapshotOf(t, map[string]string{"a.sh": "curl -u \"administrator:hunter2024\"\nb\nc\n", "b.py": "x\nlogin('hunter2024')\n", "c.py": "k = 1\nthe administrator\n"})
+	d = secretsDocument(obsdoc.Location{Path: "a.sh", StartLine: 1, EndLine: 1, BlobSHA256: snap.Manifest.Entries[0].SHA256})
+	d.Coverage.ProcessedPaths = []string{"a.sh", "b.py", "c.py"}
+	found = Found{Doc: d, Spans: map[string]analysis.SecretSpan{"o0": {Start: 9, End: 33}}}
+	_, hidden = SecretValues(snap.SnapshotDir, snap.Manifest, found)
+	v = New(snap, NewScreen(snap.Manifest, domain.Scope{}, found), hidden)
+	for p, want := range map[string][]string{"a.sh": {"[REDACTED]", "b", "c"}, "b.py": {"x", "[REDACTED]"}, "c.py": {"k = 1", "the administrator"}} {
+		if lines, code, err := v.Lines(p); err != nil || code != "" || !slices.Equal(lines, want) {
+			t.Errorf("%s: %q %s %v", p, lines, code, err)
+		}
+	}
 }
 
 func TestScreenWithholdsReportsAndWhatWasNotRead(t *testing.T) {
@@ -95,18 +189,18 @@ func TestScreenWithholdsReportsAndWhatWasNotRead(t *testing.T) {
 	d := secretsDocument(obsdoc.Location{Path: "a.py", StartLine: 1, EndLine: 1})
 	d.Coverage.ProcessedPaths = []string{"a.py", "b.py"}
 	d.WithheldFromModel = []string{"b.py"}
-	s := NewScreen(snap.Manifest, domain.Scope{Kind: "paths", Paths: []string{"a.py", "b.py", "c.py", "empty"}}, d)
+	s := NewScreen(snap.Manifest, domain.Scope{Kind: "paths", Paths: []string{"a.py", "b.py", "c.py", "empty"}}, Found{Doc: d})
 	if want := map[string]bool{"a.py": true, "b.py": true, "c.py": true}; !maps.Equal(s.Withheld, want) || !maps.Equal(s.Unread, map[string]bool{"c.py": true}) {
 		t.Errorf("%+v", s)
 	}
 	// A scan that did not end well still withholds what it reported.
 	d.Outcome.PartialParse = true
-	if s = NewScreen(snap.Manifest, domain.Scope{}, d); !maps.Equal(s.Withheld, map[string]bool{"a.py": true, "b.py": true}) || len(s.Unread) != 0 {
+	if s = NewScreen(snap.Manifest, domain.Scope{}, Found{Doc: d}); !maps.Equal(s.Withheld, map[string]bool{"a.py": true, "b.py": true}) || len(s.Unread) != 0 {
 		t.Errorf("%+v", s)
 	}
 	other := secretsDocument(obsdoc.Location{Path: "a.py", StartLine: 1, EndLine: 1})
 	other.Analyzer.Purpose = "defects"
-	if s = NewScreen(snap.Manifest, domain.Scope{}, other); len(s.Withheld) != 0 {
+	if s = NewScreen(snap.Manifest, domain.Scope{}, Found{Doc: other}); len(s.Withheld) != 0 {
 		t.Errorf("another analyzer's document: %+v", s)
 	}
 }
@@ -130,8 +224,12 @@ func TestSecretValuesAreWhatTheReportedLinesHold(t *testing.T) {
 	at := func(p string, from, to int) obsdoc.Location {
 		return obsdoc.Location{Path: p, StartLine: from, EndLine: to}
 	}
-	got := SecretValues(snap.SnapshotDir, snap.Manifest, secretsDocument(at("quoted.py", 2, 2), at("plain.env", 1, 1), at("conf.yml", 2, 2), at("url.txt", 1, 1), at("curl.sh", 1, 1),
-		at("words.py", 1, 1), at("key.pem", 1, 4), at("short.py", 1, 1), at("gone.py", 1, 1), at("plain.env", 7, 9)))
+	doc := secretsDocument(at("quoted.py", 2, 2), at("plain.env", 1, 1), at("conf.yml", 2, 2), at("url.txt", 1, 1), at("curl.sh", 1, 1),
+		at("words.py", 1, 1), at("key.pem", 1, 4), at("short.py", 1, 1), at("gone.py", 1, 1), at("plain.env", 7, 9))
+	got, hidden := SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc})
+	if !slices.Equal(got, hidden) {
+		t.Errorf("%q is hidden, not %q", hidden, got)
+	}
 	holds := func(want string) bool {
 		return slices.ContainsFunc(got, func(s string) bool { return strings.Contains(want, s) || strings.Contains(s, want) })
 	}
@@ -147,5 +245,32 @@ func TestSecretValuesAreWhatTheReportedLinesHold(t *testing.T) {
 	}
 	if !slices.Contains(got, v("q")) || !slices.Contains(got, v("u")) {
 		t.Errorf("a value is not one by itself in %q", got)
+	}
+	// Knowing where the value is only adds it and its password: what a line
+	// gives without that is masked too (TC-1847).
+	files["curl.sh"] = "curl -u \"administrator:hunter2024\" x\n"
+	files["basic.sh"] = "curl -u \"" + v("s") + ":x-oauth-basic\" x\n"
+	snap = snapshotOf(t, files)
+	named, user := strings.Index(files["quoted.py"], "DATABASE_PASSWORD"), strings.Index(files["curl.sh"], "admin")
+	doc = secretsDocument(at("quoted.py", 2, 2), at("short.py", 1, 1), at("curl.sh", 1, 1), at("words.py", 1, 1), at("key.pem", 1, 4), at("basic.sh", 1, 1))
+	spans := map[string]analysis.SecretSpan{"o0": {Start: named, End: named + 17}, "o1": {Start: 7, End: 11}, "o2": {Start: user, End: user + 24}, "o4": {Start: 0, End: len(files["key.pem"])}, "o5": {Start: 9, End: 9 + 13 + 14}}
+	without, _ := SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc})
+	got, hidden = SecretValues(snap.SnapshotDir, snap.Manifest, Found{Doc: doc, Spans: spans})
+	for _, want := range append(without, "DATABASE_PASSWORD", "hunter2024", "administrator:hunter2024", v("s")) {
+		if !slices.Contains(got, want) {
+			t.Errorf("%q is not in %q", want, got)
+		}
+	}
+	for _, not := range []string{"administrator", "1234"} {
+		if slices.Contains(got, not) {
+			t.Errorf("%s is masked", not)
+		}
+	}
+	// The values known for sure are the ones a limit leaves in.
+	if !slices.Equal(got[:3], []string{"DATABASE_PASSWORD", "hunter2024", "administrator:hunter2024"}) {
+		t.Errorf("%q come first", got[:3])
+	}
+	if want := []string{"DATABASE_PASSWORD", "pin = '1234'", "hunter2024", "administrator:hunter2024", "correct-horse-battery", key[1], key[2], v("s"), "x-oauth-basic", v("s") + ":x-oauth-basic"}; !slices.Equal(hidden, want) {
+		t.Errorf("%q is hidden, not %q", hidden, want)
 	}
 }

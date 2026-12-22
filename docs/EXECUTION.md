@@ -252,7 +252,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 출력(`text/plain`)과 화면(`image/png`)은 따로 저장하고, 같은 내용은 한 번만 저장한다. 상한을 넘거나 읽지 못해 저장하지 못한 것은 `not_saved`에 이유를 적는다.
 
-`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 화면을 [그림 없이](#하지-못하는-조건) 확인한 단계(`stage_held_without_pictures:<끊긴 코드>`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
+`limitations`는 단계의 결과를 읽을 때 알아야 할 코드다. 명령 없이 한 단계(`stage_held_without_commands`), 화면을 [그림 없이](#하지-못하는-조건) 확인한 단계(`stage_held_without_pictures:<끊긴 코드>`), 비밀값으로 거르지 않은 입력(`model_input_not_secret_screened`), 비밀값이 든 줄을 가리고 보인 단계(`model_input_secret_lines_hidden`), 되돌리지 못한 작업 사본(`workspace_restore_failed`), 시험하지 않은 OpenCode 판(`opencode_version_untested`), 목록에 없는 새 파일(`checklist_without_added_files`)이다. 보고서의 `limitations`가 같은 코드를 한 번씩 싣는다.
 
 ### 점검 목록과 실행 방법의 저장
 
@@ -522,7 +522,7 @@ records := a.Commands()                                                 // 모�
 
 | 도구 | 하는 일 |
 |---|---|
-| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [읽어도 되는 파일](REVIEW.md#모델-입력의-비밀값-선별)만 주고, 읽을 수 없는 파일은 이유별 수로 알린다 |
+| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [읽어도 되는 파일](REVIEW.md#모델-입력의-비밀값-선별)만 [비밀값이 든 줄을 가려](REVIEW.md#가린-줄) 주고, 읽을 수 없는 파일은 이유별 수로 알린다 |
 | `run(command, purpose)` | 셸 명령 하나를 `/work`에서 돌린다. 2분 안에 끝나지 않으면 번호를 돌려주고 계속 돈다 |
 | `output(id, wait_seconds)` | 마지막으로 읽은 곳부터 이어 읽는다. 끝나기를 110초까지 기다린다 |
 | `stop(id)` | 명령과 그것이 띄운 모든 프로세스를 끝낸다 |

@@ -180,13 +180,14 @@ func TestDocumentsExclusionAndUnreadable(t *testing.T) {
 		"svc/README.md":   "x\x00y\n",
 		"svc/AGENTS.md":   "token: \"" + "sk-" + strings.Repeat("A", 20) + "\"\n",
 		"svc/CLAUDE.md":   "\xff\xfe\n",
+		"svc/docs/API.md": "# API\n\n`" + "Authorization" + ": Bearer <access_token>`를 보낸다.\n\n답은 JSON이다.\n",
 		"other/README.md": "out of scope\n",
 	}
 	j := jobOf(t, files, domain.Scope{Kind: "paths", Paths: []string{"README.md", "svc"}})
 	d := runDocs(t, j, Budget{})
 	for p, want := range map[string]string{
 		"README.md": "selected/", "svc/README.md": "unreadable/contains_nul", "svc/AGENTS.md": "excluded/credential_like_content",
-		"svc/CLAUDE.md": "unreadable/not_utf8", "other/README.md": "excluded/out_of_scope",
+		"svc/CLAUDE.md": "unreadable/not_utf8", "svc/docs/API.md": "selected/", "other/README.md": "excluded/out_of_scope",
 	} {
 		if s, r := statusOf(t, d, p); s+"/"+r != want {
 			t.Errorf("%s: %s/%s, want %s", p, s, r, want)

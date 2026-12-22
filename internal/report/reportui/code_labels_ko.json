@@ -378,6 +378,7 @@
     "model_credential_unavailable": "모델 API 키 파일이 없거나 읽을 수 없어 호출하지 않음 (미지원)",
     "model_endpoint_not_configured": "자체 서빙 모델 주소(options.baseURL 또는 base_url)가 설정되지 않음 (설정 오류)",
     "model_input_not_secret_screened": "비밀값 탐지가 실행되지 않아 AI 입력을 비밀값 기준으로 거르지 않음 (참고)",
+    "model_input_secret_lines_hidden": "비밀값이 든 줄은 AI에 가리고 보여 줌. 가린 줄의 내용은 AI가 확인하지 못함 (참고)",
     "model_name_invalid": "모델 이름이 PROVIDER/MODEL 형식이 아니거나 키처럼 보임 (설정 오류)",
     "model_not_configured": "모델이 설정되지 않아 AI 검토를 하지 않음 (미실행)",
     "model_not_found": "모델 공급자에 그 모델이 없음. agent.model.name을 확인함",

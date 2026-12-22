@@ -120,6 +120,8 @@ var Allowed = map[string]Category{
 	"go_module_unavailable": SourceShape,
 	// javac succeeded and wrote no class (javapack/run.go).
 	"java_classes_unavailable": SourceShape,
+	// The model was shown lines without the secrets they hold.
+	"model_input_secret_lines_hidden": SourceShape,
 
 	// The Go analyzers end so only when the job does not fetch, the cache
 	// is in the state recorded with the key, and every go command error is

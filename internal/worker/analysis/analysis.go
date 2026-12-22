@@ -237,10 +237,20 @@ type TaskResult struct {
 	// OmittedModules lists the dependency or test module paths left outside the plan.
 	OmittedModules []string
 
+	// SecretSpans are where the values the secrets analysis found stand in
+	// the snapshot's files, by observation ID (A251). An observation is
+	// missing when the analysis does not know it exactly. They stay in the
+	// memory of the worker: no record, event or log says them.
+	SecretSpans map[string]SecretSpan
+
 	// BuildCache is set by a Go analyzer task that ran with the job's
 	// shared cache (Job.BuildCacheRecord); the manifest records it.
 	BuildCache *BuildCache
 }
+
+// SecretSpan are the bytes [Start, End) of an observation's file that are the
+// value found.
+type SecretSpan struct{ Start, End int }
 
 // Handler plans and runs the tasks of one capability.
 type Handler interface {

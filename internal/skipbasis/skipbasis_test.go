@@ -142,6 +142,8 @@ func TestReportOfStages(t *testing.T) {
 		// were held without them.
 		{"without commands for no stated reason", report(lims+","+held, stage("load", "done", "stage_reported", "")), "limitation:stage_held_without_commands"},
 
+		{"lines of a secret hidden from the model", report(lims+`,"model_input_secret_lines_hidden"`, stage("documents", "done", "stage_reported", "")), ""},
+
 		{"without pictures the model's server refuses", report(lims+`,"stage_held_without_pictures:model_request_refused"`, stage("app", "partial", "stage_reported", "")), ""},
 		{"without pictures after a server that was away", report(lims+`,"stage_held_without_pictures:model_unavailable"`, stage("app", "partial", "stage_reported", "")), "limitation:stage_held_without_pictures"},
 		{"without pictures for no stated reason", report(lims+`,"stage_held_without_pictures"`, stage("app", "partial", "stage_reported", "")), "limitation:stage_held_without_pictures"},
