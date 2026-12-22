@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/history"
@@ -17,9 +16,6 @@ import (
 // (docs/GITHUB.md#결과-댓글): the result comment names them, CODEYE closes none.
 
 const (
-	// earlierWindow bounds the reading of earlier reports and of GitHub's
-	// listing; what is left of the posting pass stays for the result comment.
-	earlierWindow = 15 * time.Second
 	// maxEarlierRuns is how many earlier runs are read, the newest ones.
 	maxEarlierRuns = 5
 	// maxEarlierListed is how many comments the line names.
@@ -38,15 +34,14 @@ type EarlierComment struct {
 // since and whose problem this analysis by stages did not find again, oldest
 // first. A model that says nothing proves little, so all of it must hold: the
 // comment was made on another commit, GitHub no longer shows its lines in the
-// change, the stage that had found the problem ended done with the same model
+// change (as of the analyzed head, so not once it moved on), the stage that had found the problem ended done with the same model
 // and guide, and nothing it found now may be the same problem. Whatever
-// cannot be read leaves the comments out; it never fails the result comment.
-func (p *Poster) notFoundAgain(ctx context.Context, c *github.Client, j postgres.CommentJob, limit int, r *report.Report) []EarlierComment {
-	if r.Analysis == nil || limit <= 0 {
+// cannot be read, or not within ctx, the time of the line comments, leaves
+// the comments out; it never fails the result comment.
+func (p *Poster) notFoundAgain(ctx context.Context, c *github.Client, j postgres.CommentJob, limit int, r *report.Report, head string) []EarlierComment {
+	if r.Analysis == nil || limit <= 0 || head != j.Pin.HeadSHA {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, earlierWindow)
-	defer cancel()
 	rows, err := p.Store.PullRequestInlineComments(ctx, j.RunID)
 	if err != nil {
 		p.earlierTrouble(j, err)
@@ -129,13 +124,23 @@ func (p *Poster) vanished(ctx context.Context, j postgres.CommentJob, cur histor
 	for _, e := range history.Compare(cur, historySide(then, old)).Entries {
 		absent[e.Fingerprint] = e.State == history.StateAbsentUnverified && *e.Reason == history.ReasonModelAbsence && len(e.MoveCandidates) == 0
 	}
+	// Several problems of one declaration share an identity, and other stages
+	// may have found them: each of them has to be gone.
+	for _, f := range old.Findings {
+		if f.Problem == nil || !stageDone(cur.Report, f.Problem.Stage) || slices.ContainsFunc(cur.Report.Findings, func(g report.Finding) bool { return mayBeSame(f, g) }) {
+			absent[f.Fingerprint] = false
+		}
+	}
 	for _, row := range rows {
-		i := slices.IndexFunc(old.Findings, func(f report.Finding) bool { return f.Fingerprint == row.Fingerprint })
-		if absent[row.Fingerprint] && i >= 0 && !slices.ContainsFunc(cur.Report.Findings, func(f report.Finding) bool { return mayBeSame(f, old.Findings[i]) }) {
+		if absent[row.Fingerprint] {
 			gone[row.ID] = true
 		}
 	}
 	return nil
+}
+
+func stageDone(r report.Report, id string) bool {
+	return slices.ContainsFunc(r.Analysis.Stages, func(s report.AnalysisStage) bool { return s.ID == id && s.Status == report.StageDone })
 }
 
 func historySide(s postgres.ComparisonSide, r report.Report) history.Side {

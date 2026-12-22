@@ -160,12 +160,17 @@ func TestResultCommentKeepsQuietWithoutProofThatAProblemIsGone(t *testing.T) {
 		"a problem of the same function under another item": func(t *testing.T, s *pushed) report.Report {
 			return inLoans(elsewhere(t), "problem_review-list-books-page-over-end", "create_loan")
 		},
-		"the stages did not finish": func(t *testing.T, s *pushed) report.Report {
+		"the stage did not finish": func(t *testing.T, s *pushed) report.Report {
 			r := elsewhere(t)
-			for _, id := range []string{"code_review", "test"} {
-				x := stage(t, r, id)
-				x.Status, x.Reason = report.StagePartial, "시간이 모자랐다"
-			}
+			x := stage(t, r, "code_review")
+			x.Status, x.Reason = report.StagePartial, "시간이 모자랐다"
+			return r
+		},
+		// The two problems are of one function and share an identity.
+		"the stage of one of the two did not finish": func(t *testing.T, s *pushed) report.Report {
+			r := elsewhere(t)
+			x := stage(t, r, "test")
+			x.Status, x.Reason = report.StagePartial, "시간이 모자랐다"
 			return r
 		},
 		"another guide": func(t *testing.T, s *pushed) report.Report {
@@ -221,11 +226,37 @@ func TestResultCommentKeepsQuietWithoutProofThatAProblemIsGone(t *testing.T) {
 			}
 		})
 	}
-	// The same commit analyzed again.
+	// A push after the analysis: what GitHub shows now is of a commit nobody
+	// analyzed.
 	s := newPushed(t)
+	s.fake.SetHead("acme/widget", 7, strings.Repeat("c", 40))
+	s.analyze(t, runB, headB, 200, elsewhere(t))
+	if strings.Contains(s.body(), notFoundAgainText) {
+		t.Errorf("the head moved:\n%s", s.body())
+	}
+	// The same commit analyzed again.
+	s = newPushed(t)
 	s.fake.SetHead("acme/widget", 7, headA)
 	s.analyze(t, runB, headA, 200, elsewhere(t))
 	if strings.Contains(s.body(), notFoundAgainText) {
 		t.Errorf("the same commit:\n%s", s.body())
+	}
+}
+
+// TC-1836: at most ten of them are named and the rest counted, and one whose
+// address GitHub did not give, or that is no address, is named without a link.
+func TestEarlierCommentsLine(t *testing.T) {
+	l := []EarlierComment{{Path: "a.go", Line: 1, URL: "https://github.com/acme/widget/pull/7#discussion_r1"}, {Path: "b`.go", Line: 2}, {Path: "c.go", Line: 3, URL: "https://x/) [y](z"}}
+	for len(l) < 12 {
+		l = append(l, EarlierComment{Path: "d.go", Line: len(l) + 1})
+	}
+	line := earlierLine(l)
+	for _, want := range []string{"가운데 12건은", ": [`a.go:1`](https://github.com/acme/widget/pull/7#discussion_r1), ", ", `c.go:3`, ", ", `d.go:10` 외 2건"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("%q lacks %q", line, want)
+		}
+	}
+	if strings.Contains(line, "d.go:11") || strings.Contains(line, "[y]") || earlierLine(nil) != "" {
+		t.Errorf("%q", line)
 	}
 }

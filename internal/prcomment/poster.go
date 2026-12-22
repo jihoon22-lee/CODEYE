@@ -145,9 +145,11 @@ func (p *Poster) post(ctx context.Context, c *github.Client, login *string, j po
 	// one that is to be repeated (a rate limit, an outcome not known yet) is
 	// shown as pending, and the row stays pending so a later attempt tries the
 	// line comments again and updates the result comment.
+	earlier, cancel := context.WithTimeout(ctx, p.inlineWindow())
+	defer cancel()
 	in := p.inline(ctx, c, *login, j, src, &r, info.Head.SHA, j.Attempts >= MaxAttempts)
 	body := Render(Input{PublicOrigin: commentOrigin(p.PublicOrigin, src), ProjectID: j.ProjectID, RunID: j.RunID, Version: j.Version, Pin: pin, Report: &r, CurrentHead: info.Head.SHA,
-		Inline: &in.outcome, OnLines: in.onLines, NotFoundAgain: p.notFoundAgain(ctx, c, j, src.InlineLimit, &r)})
+		Inline: &in.outcome, OnLines: in.onLines, NotFoundAgain: p.notFoundAgain(earlier, c, j, src.InlineLimit, &r, info.Head.SHA)})
 	var posted github.Comment
 	switch {
 	case mine != nil && mine.Body == body:
