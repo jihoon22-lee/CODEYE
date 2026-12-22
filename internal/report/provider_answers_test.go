@@ -60,12 +60,4 @@ func TestReviewCallsCarryTheProviderAnswer(t *testing.T) {
 			t.Fatalf("html lacks %q: %v", want, err)
 		}
 	}
-	states, base := exampleStages(t)
-	call := &states["review.investigate"].reviewResult.Record.Calls[0]
-	call.Outcome, call.ProviderStatus, call.ProviderError = "model_unavailable", 530, "provider.internal"
-	composed, _, _ := compose(states, base)
-	raw := must(json.Marshal(composed.Coverage.ReviewCalls))
-	if bytes.Count(raw, []byte(`"provider_status":530`)) != 1 || bytes.Count(raw, []byte(`"provider_error":"provider.internal"`)) != 1 {
-		t.Fatalf("provider detail: %s", raw)
-	}
 }

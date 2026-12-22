@@ -10,7 +10,7 @@ import (
 
 // TreeScanner is a secrets analyzer that can scan a directory outside the
 // snapshot: the merge-base text of a pull request's changed files, which
-// the acquisition writes before the review may send their removed lines
+// the acquisition writes before it drops the base commit
 // (A116, source.BaseScanner). It runs with the configuration of its head
 // scan and only through runner.
 type TreeScanner interface {

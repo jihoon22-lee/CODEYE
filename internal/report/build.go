@@ -2,7 +2,6 @@ package report
 
 import (
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 
@@ -30,21 +29,13 @@ var (
 )
 
 type taskState struct {
-	facts        TaskFacts
-	manifest     *analysis.ManifestTask
-	rejected     bool
-	decoded      bool
-	review       bool
-	reviewResult *ReviewResult
-	// The final contract record decoded, but its comparison was not applicable.
-	contractLineageRejected bool
-	// lineageRejected: a decoded review record the report set aside for its
-	// lineage (review_lineage_mismatch). Its content is not used; its calls,
-	// request bytes and exploration still count (composeReviews).
-	lineageRejected bool
-	// decodedSHA is the SHA-256 of each accepted artifact by media type; an
-	// role record binds its upstream inputs to these digests.
-	decodedSHA map[string]string
+	facts    TaskFacts
+	manifest *analysis.ManifestTask
+	rejected bool
+	decoded  bool
+	// recordNotRead: the task holds a record of the model review of an
+	// earlier release (LimReviewRecordsNotRead).
+	recordNotRead bool
 	// What the sections read of the accepted contributions: the analyzer
 	// identity, the tool row, the discovery document and the IDs of the tool
 	// findings this task's artifacts produced.
@@ -52,16 +43,11 @@ type taskState struct {
 	tool         *ToolCoverage
 	discovery    *envdoc.Document
 	toolFindings []string
-	// scope is the accepted review scope artifact (review.scope).
-	scope *record.ScopeDoc
 	// dependencies is the accepted record of a deps.* task.
 	dependencies *depdoc.Record
 	// secretNamed is the secrets analyzer's list of the files withheld for
 	// a secret-like name (A159); nil when its envelope has none.
 	secretNamed []source.BaseScanEntry
-	// sessionLogs are the accepted tool logs of a direct review session or
-	// recheck task (SessionLogDecoder).
-	sessionLogs []SessionLogRef
 	// stage is the accepted record of a stage.* task (StageRecordDecoder).
 	stage *stageRecord
 }
@@ -285,6 +271,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 					}
 					continue
 				}
+				if reviewRecord(art.MediaType) {
+					st.recordNotRead = true
+					lim.add(LimReviewRecordsNotRead)
+					continue
+				}
 				d, ok := reg.lookup(art, body)
 				if !ok {
 					if strings.HasSuffix(art.MediaType, "+json") {
@@ -308,18 +299,6 @@ func Build(in Input, reg *Registry) (Report, error) {
 				settingsFilter(&c, k, applied, settings)
 				decoderOf[art.ID] = d.Key().String()
 				st.decoded = true
-				if st.decodedSHA == nil {
-					st.decodedSHA = map[string]string{}
-				}
-				st.decodedSHA[art.MediaType] = art.SHA256
-				if c.Review != nil {
-					if st.reviewResult != nil {
-						st.rejected = true
-						lim.add(LimArtifactRejected + ":" + k)
-					}
-					st.reviewResult = c.Review
-					st.review = c.Review.Accepted
-				}
 				for _, o := range c.Observations {
 					obsSeen[o.ID] = true
 				}
@@ -337,9 +316,6 @@ func Build(in Input, reg *Registry) (Report, error) {
 				if c.Discovery != nil {
 					st.discovery = c.Discovery
 				}
-				if c.Scope != nil {
-					st.scope = c.Scope
-				}
 				if c.Dependencies != nil {
 					st.dependencies = c.Dependencies
 				}
@@ -352,9 +328,6 @@ func Build(in Input, reg *Registry) (Report, error) {
 						lim.add(LimArtifactRejected + ":" + k)
 					}
 					st.stage = c.Stage
-				}
-				if c.SessionLog != nil {
-					st.sessionLogs = append(st.sessionLogs, *c.SessionLog)
 				}
 				r.Observations = append(r.Observations, c.Observations...)
 				r.Findings = append(r.Findings, c.Findings...)
@@ -396,16 +369,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 		r.Artifacts = append(r.Artifacts, item)
 	}
 	deduplicateManagedJSRejections(&r, states)
-	composeReviews(&r, states, lim)
-	composeDirect(&r, states, lim, index.entries)
 	var stages *stagesRead
 	if r.staged() {
 		stages = composeStages(&r, states, index.entries)
 	}
 	applyDispositions(&r, in.Reviews, in.Now)
-	// After the dispositions: only findings a person judged alike fold, so
-	// no judgement is hidden in or lost to another finding.
-	r.Findings = foldDuplicateFindings(r)
 	sortReport(&r)
 
 	// Coverage: processed files only when every analyzer task produced a known count.
@@ -442,23 +410,12 @@ func Build(in Input, reg *Registry) (Report, error) {
 		}
 	}
 
-	r.Coverage.AIReview = decideAIReview(states, r.Coverage.ReviewCalls)
-	if r.direct != nil && r.Coverage.AIReview.Status != AIReviewNotRequested {
-		r.Coverage.AIReview.Status, r.Coverage.AIReview.Reason = r.direct.status()
-	}
+	r.Coverage.AIReview = decideAIReview(states)
 	if stages != nil {
 		// The stages are this run's model work: no review.* task is planned.
 		stages.settle(r.Findings)
 		r.Analysis = stages.analysis()
 		r.Coverage.AIReview.Status, r.Coverage.AIReview.Reason = r.Analysis.status()
-	}
-	if x := reviewOptionCounts(states); x != nil {
-		r.Coverage.AIReview.ReviewOptions, r.reviewOptions = x.Options, x
-	}
-	if slices.ContainsFunc(append(slices.Clone(r.Coverage.AIReview.RequiredTasks), r.Coverage.AIReview.OptionalTasks...), func(t AIReviewTask) bool {
-		return t.Result == ResultAcceptedIncomplete
-	}) {
-		lim.add(LimReviewVerificationIncomplete)
 	}
 	reviewPlanned := false
 	for _, k := range keys {
@@ -518,7 +475,9 @@ func Build(in Input, reg *Registry) (Report, error) {
 				incompleteResult = true
 			}
 		} else if st.facts.Required && st.facts.Status == string(domain.TaskSucceeded) && !st.decoded {
-			lim.add(LimArtifactMissing + ":" + k)
+			if !st.recordNotRead {
+				lim.add(LimArtifactMissing + ":" + k)
+			}
 			incompleteResult = true
 		}
 		if st.rejected {
@@ -585,14 +544,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 	r.Metrics.GoDependencies = goGraphs
 	r.QualityVerdict = reportVerdict(r)
 	attachExcerpts(&r, snippets, documentSnippets, omittedExcerpts, legacyExcerpts)
-	// The pull-request section counts changed files sent to the model only
-	// when the run sent the model a request: a run without a model (whose
-	// records hold calls with no request) says so instead of "0 of N sent".
-	change := pullRequestChange(acceptedRecords(states))
+	change := stagesChange(nil)
 	if stages != nil {
 		change = stagesChange(stages.change())
 	}
-	r.PullRequest = pullRequestSection(&r, in.PullRequest, index.entries, sentPaths(states, reviewRecordKeys(states), true), modelRequested(r.Coverage.ReviewCalls), change)
+	r.PullRequest = pullRequestSection(&r, in.PullRequest, index.entries, change)
 	// The opening reads the finished report, so it comes last; the three
 	// renderers show this stored model.
 	if r.Overview != nil {

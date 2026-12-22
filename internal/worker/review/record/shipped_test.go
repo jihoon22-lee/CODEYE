@@ -7,8 +7,7 @@ import (
 )
 
 // ShippedSourceIn is a pure function of the included file paths, the run scope
-// and, for a pull request, the changed files: the worker, the record
-// validation and the report builder all compute it.
+// and, for a pull request, the changed files.
 func TestShippedSourceIn(t *testing.T) {
 	all := []string{"go.mod", "svc/a.go", "svc/a_test.go", "examples/main.go", "README.md"}
 	testsOnly := []string{"go.mod", "svc/a_test.go", "testdata/in.go", "examples/main.go"}
@@ -35,23 +34,6 @@ func TestShippedSourceIn(t *testing.T) {
 	} {
 		if got := ShippedSourceIn(c.files, c.scope, c.pr, c.changed); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-// With no shipped code in the scope no candidate carries the marker.
-func TestNotShippedMatchesHonoursTheScope(t *testing.T) {
-	catalog := map[string]Excerpt{"ev_a": {ID: "ev_a", Path: "svc/a_test.go", Kind: "test"}}
-	cand := []Candidate{{CandidateText: CandidateText{ID: "investigate_1", Evidence: []string{"ev_a"}}, Origin: StageInvestigate}}
-	marked := []Verification{{CandidateID: "investigate_1", Verdict: VerdictUnreviewed, Limitations: []string{LimCandidateNotShipped}}}
-	unmarked := []Verification{{CandidateID: "investigate_1", Verdict: VerdictInconclusive}}
-	for _, c := range []struct {
-		shipped  bool
-		verdicts []Verification
-		want     bool
-	}{{true, marked, true}, {true, unmarked, false}, {false, marked, false}, {false, unmarked, true}} {
-		if got := NotShippedMatches(cand, c.verdicts, catalog, c.shipped); got != c.want {
-			t.Errorf("shipped %v marked %v: %v, want %v", c.shipped, c.verdicts[0].Verdict == VerdictUnreviewed, got, c.want)
 		}
 	}
 }

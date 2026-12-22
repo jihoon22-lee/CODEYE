@@ -1027,7 +1027,6 @@ export const ko = {
           model_configuration_unusable: '설정한 모델을 쓸 수 없습니다. 실행 파일, 설정 파일, 모델 이름과 제한 시간을 확인하세요.',
           model_name_invalid: '모델 이름 형식이 맞지 않습니다. 공급자/모델 형태로 쓰고, 모델 이름 안에는 한 칸 공백만 둘 수 있고 키나 토큰처럼 보이는 글자는 둘 수 없습니다. 목록에서 고르면 정확한 이름이 들어갑니다.',
           model_compatibility_unsupported: '이 모델 항목의 호환 설정을 지금의 OpenCode 버전이 전달하지 못해 호출하지 않았습니다. OpenCode 2.x 실행 파일을 지정하거나 호환 설정을 줄이세요.',
-          model_settings_invalid: '설정 파일의 역할별 모델 설정(agent.model.effort·roles)이 규칙을 어깁니다. 아래 표시된 역할의 설정을 고치세요.',
           model_credential_unavailable: '서비스 계정이 인증 파일을 읽을 수 있는지, 파일에 지정한 공급자의 인증정보가 있는지 확인하세요.',
           model_auth_failed: '공급자가 인증을 거부했습니다. 서비스 계정에서 모델 인증을 갱신한 뒤 다시 확인하세요.',
           model_not_found: '공급자가 이 모델을 찾지 못했습니다. 설정 파일 또는 모델 지정의 공급자/모델 이름을 확인하세요.',

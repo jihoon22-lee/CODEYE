@@ -21,7 +21,7 @@ const (
 )
 
 // Applied is the effect of a settings file on one run: the scope it
-// analyses and the predicates the review and the report builder share.
+// analyses and the predicates the stages and the report builder share.
 // The worker and the report builder derive it from the same Record and the
 // run's requested scope (Build), so both sides agree on every path.
 type Applied struct {
@@ -189,7 +189,7 @@ func (a *Applied) Patterns() []string {
 	return out
 }
 
-// View is manifest m as the review sees it: every analysable file an
+// View is manifest m as the stages see it: every analysable file an
 // exclude pattern names is excluded with ViewExcluded. Files outside the
 // include are left as they are (the effective scope already leaves them
 // out). m itself is not changed.

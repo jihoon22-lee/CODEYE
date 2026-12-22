@@ -64,7 +64,7 @@ func TestGenerationProjects(t *testing.T) {
 type staticPlanner struct{ keys []string }
 
 func (s staticPlanner) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "static", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "static", Version: "1", Capability: "analysis:stages"}
 }
 
 func (s staticPlanner) Plan(context.Context, analysis.Job) ([]analysis.TaskSpec, error) {

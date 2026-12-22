@@ -64,7 +64,7 @@ func TestDefaultSeverityByFamily(t *testing.T) {
 	if got := DefaultSeverity(staticcheck.AnalyzerID, staticcheck.RulePackID, "99", "SA5011", "", ""); got.Severity != severity.Low || !got.Mismatch || severity.Reason(got) != severity.ReasonMismatch {
 		t.Fatalf("other rule-pack version: %+v", got)
 	}
-	if got := DefaultSeverity("any.sarif", "x", "1", "r", "error", ""); got.Severity != severity.Low || got.Known() || severity.Reason(got) != severity.ReasonUnknown {
+	if got := DefaultSeverity("any.sarif", "x", "1", "r", "error", ""); got.Severity != severity.Low || got.Family != "" || severity.Reason(got) != severity.ReasonUnknown {
 		t.Fatalf("unknown analyzer: %+v", got)
 	}
 	for _, r := range severity.Reasons() {
@@ -115,7 +115,7 @@ func TestDefaultSeverityOnPathsThatAreNotShipped(t *testing.T) {
 	if !slices.Contains(severity.Reasons(), severity.Reason(got)) || severity.Reason(got) == severity.Reason(sc("SA5011", "")) {
 		t.Fatalf("lowered reason %q", severity.Reason(got))
 	}
-	if got := DefaultSeverity("any.sarif", "x", "1", "r", "error", "test"); got.Severity != severity.Low || got.Lowered || got.Known() {
+	if got := DefaultSeverity("any.sarif", "x", "1", "r", "error", "test"); got.Severity != severity.Low || got.Lowered || got.Family != "" {
 		t.Fatalf("unknown analyzer on a test path: %+v", got)
 	}
 	// Every family lowers to a level that is not above its own.

@@ -445,9 +445,6 @@ func changedRules() map[string]func(*rules) {
 		"every description is a completion claim": func(x *rules) {
 			x.forbiddenClaim = func(string) bool { return true }
 		},
-		"every finding folds into one": func(x *rules) {
-			x.fold = func(r Report) []Finding { return r.Findings[:min(len(r.Findings), 1)] }
-		},
 		"changed lines relate to the changed file only": func(x *rules) {
 			f := x.changeRelation
 			x.changeRelation = func(scope string) string {
@@ -729,7 +726,7 @@ func ruleHelpers() map[string]bool {
 		DocumentClaimCovers UserGuide PackSetsAside HypothesisNotShipped ComputeSummary overviewOf openingOf decideOpening reportVerdict
 		DecideVerdict overallTestStatus diagnosticIDs ledgerStatus triageBucket carriesRelated containsForbidden ValidDiagnostic
 		ValidCitation ValidDocumentCitation validReportCitation ValidWithin ValidDirectivePath ValidPackageReference
-		validAdditionalObservation currentRules SafeExcerptText foldDuplicateFindings changeRelationOf ResultPathClass`) {
+		validAdditionalObservation currentRules SafeExcerptText changeRelationOf ResultPathClass`) {
 		forbidden[name] = true
 	}
 	return forbidden
@@ -816,7 +813,7 @@ var pinnedOutsideRules = map[string]string{
 	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
 	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",
 	"worker/discovery/envdoc":   "96d574c869d65d7e25c81c8ada42d4ed989433e1158427d4e5d07b599fa132bd",
-	"worker/review/record":      "843c47a6f7662ce09050a71cf2a40ea76be7915ca794af641766aeac368096a6",
+	"worker/review/record":      "7f9da0101ab74096f54b53071f4838d164045a333aae708d2e6169d8c9369044",
 	"worker/testexec/faildoc":   "bc07a68a2c8f65630e1d0e4d2f6209c2ade6e95862a029f8888cef8509710df2",
 	"worker/testexec/resultdoc": "537edeba4e26c34230ca58c29e80d2692aad92189c3710144104b6622bdb38d7",
 }

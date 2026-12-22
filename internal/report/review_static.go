@@ -1,10 +1,6 @@
 package report
 
 import (
-	"strings"
-
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -46,96 +42,6 @@ type StaticRecheckCounts struct {
 	RunsPlanned  int `json:"runs_planned"`
 	RunsAnswered int `json:"runs_answered"`
 	RunsFailed   int `json:"runs_failed"`
-}
-
-// composeStatic binds the static slots' records to the report's tool
-// findings and counts them. A record binds when it targets an observation,
-// its record_sha256 is the digest of the analyzer task's accepted
-// observations artifact, the observation is one of that task's in this
-// report and a static analysis diagnostic (not a secret or a measurement),
-// and the tool finding holding it has no recheck yet. A run whose static
-// slots all found no row gets no counts (nil). The finding
-// then carries the recheck (recheckOf); gradeResults places it.
-func composeStatic(r *Report, states map[string]*taskState, limits *stringSet, keys []string, sha func(string) string) *StaticRecheckCounts {
-	obs := make(map[string]Observation, len(r.Observations))
-	for _, o := range r.Observations {
-		obs[o.ID] = o
-	}
-	owner := map[string]*Finding{}
-	for i := range r.Findings {
-		f := &r.Findings[i]
-		if strings.HasPrefix(f.ID, "review_") {
-			continue
-		}
-		for _, id := range f.ObservationIDs {
-			owner[id] = f
-		}
-	}
-	c := &StaticRecheckCounts{}
-	for _, k := range keys {
-		st := states[k]
-		if st.facts.Status == string(domain.TaskSkippedPolicy) && deref(st.facts.Reason) == domain.ReasonNoStaticRecheckRow {
-			continue
-		}
-		c.Planned++
-		var rec *record.Record
-		if !st.rejected && st.reviewResult != nil {
-			rec = st.reviewResult.Record
-		}
-		if rec == nil {
-			c.RunsPlanned += record.RecheckRuns
-			if sessionDidNotRun(st.facts.Status) {
-				c.NotRun++
-			} else {
-				c.NotRechecked++
-			}
-			continue
-		}
-		x := rec.Recheck
-		c.Rows, c.Withheld = max(c.Rows, x.Candidates), max(c.Withheld, x.WithheldRows)
-		t := x.Target
-		o, held := obs[t.ObservationID]
-		f := owner[t.ObservationID]
-		up := states[t.Task]
-		if t.Kind != record.RecheckTargetObservation || !held || o.TaskKey != t.Task || ObservationArea(o) != AreaStatic || o.Metric != nil || f == nil || f.Recheck != nil ||
-			up == nil || up.rejected || up.decodedSHA[analysis.MediaObservations] != t.RecordSHA256 {
-			limits.add(LimReviewLineage + ":" + k)
-			st.lineageRejected = true
-			c.RunsPlanned += record.RecheckRuns
-			c.NotRechecked++
-			continue
-		}
-		rc := recheckOf(f, rec, r.Inputs.SnapshotID, sha)
-		f.Recheck = &rc
-		switch rc.Outcome {
-		case RecheckOutcomeSupported:
-			c.Supported++
-		case RecheckOutcomeRefuted:
-			c.Refuted++
-		case RecheckOutcomeInconclusive:
-			c.Inconclusive++
-		case RecheckOutcomeNotRun:
-			c.NotRun++
-		default:
-			c.NotRechecked++
-		}
-		c.RunsPlanned += rc.RunsPlanned
-		c.RunsAnswered += rc.RunsDone
-		for _, run := range x.Runs {
-			if run.Outcome == record.RunFailed {
-				c.RunsFailed++
-			}
-		}
-	}
-	if c.Planned == 0 {
-		// Every slot found no row: nothing was rechecked and no record
-		// says how many rows were withheld.
-		return nil
-	}
-	c.Rows = max(c.Rows, c.Planned)
-	c.NotRun += c.Rows - c.Planned
-	c.Answered = c.Supported + c.Refuted + c.Inconclusive
-	return c
 }
 
 // staticPlacement is the reference reason a static row's recheck gives the

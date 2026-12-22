@@ -164,17 +164,6 @@ func whole(raw json.RawMessage) int64 {
 	return int64(f)
 }
 
-// eventFailure reads the provider failure of an error or retry event (both
-// shapes, docs/REVIEW.md#공급자가-계속-실패할-때); nil when the line is neither or names
-// neither a status nor a type.
-func eventFailure(line []byte) *ProviderFailure {
-	ev := readEvent(line)
-	if (ev.Type != "error" && ev.Type != retryEvent) || ev.Failure == (ProviderFailure{}) {
-		return nil
-	}
-	return &ev.Failure
-}
-
 // errProviderFailing is the cause a call is cancelled with when OpenCode's
 // retry notices show the provider keeps failing (retryWatch).
 var errProviderFailing = errors.New("model provider keeps failing")
@@ -397,7 +386,7 @@ func (w *retryWatch) repeated() bool {
 // attempt (Request.Scratch) to the same model do not call it again while it
 // holds (docs/REVIEW.md#공급자가-계속-실패할-때, A136). It is a file in the attempt's
 // scratch directory, so it lives exactly as long as the attempt's other
-// review state and needs nothing shared between processes.
+// state and needs nothing shared between processes.
 //
 //   - A typed authentication failure or model not found (typedFailure)
 //     holds for the rest of the attempt.
@@ -549,43 +538,4 @@ func readHeld(scratch, model string) (heldFailure, bool) {
 		h.Error = ""
 	}
 	return h, true
-}
-
-// TransientFailure reports whether a call that ended before any output may
-// succeed if sent again in a new session: a rate limit, a timeout, or a
-// provider that failed in transport or on its side (5xx, 408, 429, a
-// transport, timeout, internal or unknown error type), or a call the step
-// limit cut. An authentication failure, a model the provider does not
-// serve, a request the provider refuses as such (invalid request, content
-// filter, a quota or budget, an unsupported operation) and any other 4xx
-// answer the same way again, so they are not transient.
-func TransientFailure(r Reply) bool {
-	switch r.Reason {
-	case "model_rate_limited", "model_timeout":
-		return true
-	case ReasonStepTimeout:
-		// A call the step limit cut may answer in a new session; one not
-		// sent because the attempt holds the model would not (A190).
-		return !r.StepEarlier
-	case "model_unavailable":
-	default:
-		return false
-	}
-	f := r.Provider
-	if f == nil {
-		return true
-	}
-	switch f.Error {
-	case "provider.auth", "ProviderAuthError", "provider.no-route", "ProviderModelNotFoundError", "ModelNotFoundError",
-		"provider.invalid-request", "provider.content-filter", "provider.budget-limit", "provider.model-budget-limit", "provider.quota",
-		"provider.chatgpt-limit", "provider.chatgpt-workspace-limit", "provider.go-limit", "provider.unsupported-operation":
-		return false
-	}
-	switch {
-	case f.Status == 408 || f.Status == 429 || f.Status >= 500:
-		return true
-	case f.Status >= 400:
-		return false
-	}
-	return true
 }

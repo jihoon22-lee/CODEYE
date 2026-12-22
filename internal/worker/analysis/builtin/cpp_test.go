@@ -12,7 +12,7 @@ import (
 )
 
 // C/C++ pack (docs/ANALYZERS.md#기준-분석기와-추가-깊이, docs/ANALYZERS.md#cc-팩): cppcheck is the C/C++ baseline, so a node
-// with only --cppcheck advertises deep-review; clang-tidy is extra depth and
+// with only --cppcheck advertises the analysis; clang-tidy is extra depth and
 // alone advertises nothing. A configured path that is not a file is
 // invalid_config and the analyzer stays a member.
 func TestCppAnalyzersAdvertiseOnlyWithTheBaseline(t *testing.T) {

@@ -26,7 +26,7 @@ func TestSessionMessageWithTheCallersToolServer(t *testing.T) {
 	server := &fakeServer{listed: true}
 	stream := toolEvents("ses_1", "codeye_run", "done")
 	var specs []executor.Spec
-	s := stepSession(t, cfg, t.TempDir(), SessionRoleStage, runnerFunc(func(_ context.Context, spec executor.Spec) executor.Result {
+	s := stepSession(t, cfg, t.TempDir(), runnerFunc(func(_ context.Context, spec executor.Spec) executor.Result {
 		if reflect.DeepEqual(spec.Args, []string{"--version"}) {
 			return successful("opencode v2.6.3\n")
 		}
@@ -54,7 +54,6 @@ func TestSessionMessageWithTheCallersToolServer(t *testing.T) {
 	for name, m := range map[string]Message{
 		"no bound on what it answers": {Text: "x", Server: server},
 		"too much":                    {Text: "x", Server: server, ServerBytes: MaxServerBytes + 1},
-		"beside the snapshot tools":   {Text: "x", Server: server, ServerBytes: 1, Explore: liveSource{}},
 		"a finish without tools":      {Text: "x", Finished: make(chan struct{})},
 	} {
 		if r := s.Send(t.Context(), m); r.Reason != "invalid_review_input" {
@@ -83,13 +82,13 @@ func TestSessionMessageEndsAfterTheModelFinished(t *testing.T) {
 	scratch := t.TempDir()
 	finished := make(chan struct{})
 	close(finished)
-	r := stepSession(t, cfg, scratch, SessionRoleStage, hang).Send(t.Context(), Message{Text: "x", Server: &fakeServer{listed: true}, ServerBytes: 1,
+	r := stepSession(t, cfg, scratch, hang).Send(t.Context(), Message{Text: "x", Server: &fakeServer{listed: true}, ServerBytes: 1,
 		Finished: finished, FinishGrace: 20 * time.Millisecond, Timeout: time.Minute})
 	if r.Reason != "" || r.Stopped != proc || r.SessionID != "ses_1" || r.Cleanup != executor.CleanupConfirmed {
 		t.Fatalf("finished: %+v", r)
 	}
 	for i := range stepStrikes + 1 {
-		r = stepSession(t, cfg, scratch, SessionRoleStage, hang).Send(t.Context(), Message{Text: "x", Server: &fakeServer{listed: true}, ServerBytes: 1, Timeout: 20 * time.Millisecond})
+		r = stepSession(t, cfg, scratch, hang).Send(t.Context(), Message{Text: "x", Server: &fakeServer{listed: true}, ServerBytes: 1, Timeout: 20 * time.Millisecond})
 		if r.Reason != "model_timeout" || r.Stopped != proc || runs != i+2 {
 			t.Fatalf("conversation %d cut by its time limit: %+v after %d runs", i, r, runs)
 		}
@@ -112,7 +111,7 @@ func TestFinishedSessionMessageIsScreenedForForeignRequests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			finished := make(chan struct{})
 			close(finished)
-			s := stepSession(t, keyConfig(t), t.TempDir(), SessionRoleStage, runnerFunc(func(ctx context.Context, spec executor.Spec) executor.Result {
+			s := stepSession(t, keyConfig(t), t.TempDir(), runnerFunc(func(ctx context.Context, spec executor.Spec) executor.Result {
 				if reflect.DeepEqual(spec.Args, []string{"--version"}) {
 					return successful("opencode v2.6.3\n")
 				}
@@ -135,7 +134,7 @@ func TestFinishedSessionMessageIsScreenedForForeignRequests(t *testing.T) {
 func TestUnlistedToolServerIsScreenedForForeignRequests(t *testing.T) {
 	for name, stream := range foreignStreams("codeye_run") {
 		t.Run(name, func(t *testing.T) {
-			s := stepSession(t, keyConfig(t), t.TempDir(), SessionRoleStage, runnerFunc(func(_ context.Context, spec executor.Spec) executor.Result {
+			s := stepSession(t, keyConfig(t), t.TempDir(), runnerFunc(func(_ context.Context, spec executor.Spec) executor.Result {
 				if reflect.DeepEqual(spec.Args, []string{"--version"}) {
 					return successful("opencode v2.6.3\n")
 				}
@@ -172,8 +171,5 @@ func TestToolSessionsSaysWhatIsMissing(t *testing.T) {
 		if got, rule := c.cfg.ToolSessions(c.version); got != c.want {
 			t.Errorf("%s: %q (%s), want %q", name, got, rule, c.want)
 		}
-	}
-	if SettingRole(SessionRoleStage) {
-		t.Error("a stage takes the model's own settings")
 	}
 }

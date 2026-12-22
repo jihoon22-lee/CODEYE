@@ -74,6 +74,9 @@ const (
 	// secrets analysis found are masked in every text and output they kept
 	// (builder AnalysisSince).
 	ScreenMasked = "masked_in_records"
+	// ScreenNotRead: the run was made by the review of an earlier release,
+	// whose records this builder does not read (LimReviewRecordsNotRead).
+	ScreenNotRead = "records_not_read"
 )
 
 // SectionStage is the display stage state of the tasks a section covers,

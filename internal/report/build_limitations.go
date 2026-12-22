@@ -40,6 +40,12 @@ const (
 // report holds no text for (Evidence.ExcerptOmitted says why).
 const LimReviewExcerptsMissing = "review_evidence_excerpt_missing"
 
+// LimReviewRecordsNotRead: the run was made by the model review of an earlier
+// release (its tasks were already running when the controller was upgraded).
+// This builder reads the records of the analysis stages only, so the report
+// holds the tools' results and none of that review's.
+const LimReviewRecordsNotRead = "review_records_not_read"
+
 // LimSourceExcerptsUnreadable (":<reason>", a sourceexcerpt.Refused code):
 // the attempt's excerpt bundle was refused, so the report holds no excerpt;
 // edition_unknown means a worker newer than this controller (upgrade the

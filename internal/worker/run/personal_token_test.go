@@ -121,7 +121,7 @@ func TestPersonalTokenFetch(t *testing.T) {
 	}
 	// The job's credential is not part of the analysis inputs.
 	env := json.RawMessage(`{"worker_build":"x"}`)
-	job := &workerproto.Job{Profile: "deep-review", Source: workerproto.JobSource{Kind: "git", RepositoryURL: "https://github.com/acme/widget", AllowedHost: "github.com"}}
+	job := &workerproto.Job{Profile: "stages", Source: workerproto.JobSource{Kind: "git", RepositoryURL: "https://github.com/acme/widget", AllowedHost: "github.com"}}
 	plain, err := environmentDigest(env, job, nil)
 	if err != nil {
 		t.Fatal(err)

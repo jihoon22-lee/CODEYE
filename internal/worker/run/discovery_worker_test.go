@@ -15,14 +15,12 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
-// Discovery through the real worker: the deep-review composition (discovery →
-// go vet → review roles) on the fixture repository with the actual Go
+// Discovery through the real worker: the platform tasks (discovery →
+// go vet) on the fixture repository with the actual Go
 // toolchain. Discovery runs first, its probe execution is recorded cleanly
 // (so the worker keeps the success), and the svc/b mismatch verdict agrees
 // with go vet's toolchain_unavailable failure on the same node.
@@ -58,7 +56,7 @@ func TestDiscoveryTasksThroughTheWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := discovery.Wrap(review.Handler{Static: vet}, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe}})
+	h, err := discovery.Wrap(vet, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: goExe}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,23 +109,11 @@ func TestDiscoveryTasksThroughTheWorker(t *testing.T) {
 		if task.Reason != nil {
 			r = *task.Reason
 		}
-		_, _, slice := record.SliceTask(task.Key)
-		if leadSlot, ok := record.LeadsTask(task.Key); slice || ok && leadSlot != "" {
-			if task.Status != "skipped_policy" || r != "model_source_not_approved" {
-				t.Fatalf("slice reused an unapproved source: %+v", task)
-			}
-			continue
-		}
 		got = append(got, row{task.Key, string(task.Status), r})
 	}
 	want := []row{
 		{"env.discover", "succeeded", ""}, {"docs.discover", "succeeded", ""},
 		{"go-vet", "succeeded", ""}, {"go-vet.m01", "succeeded", ""}, {"go-vet.m02", "failed", govet.ReasonToolchain},
-		{"review.environment", "skipped_policy", "model_source_not_approved"}, {"review.documents", "skipped_policy", "model_source_not_approved"}, {"review.investigate", "skipped_policy", "model_source_not_approved"},
-		{"review.interpret", "skipped_policy", "model_source_not_approved"}, {"review.leads", "skipped_policy", "model_source_not_approved"}, {"review.verify", "skipped_policy", "model_source_not_approved"},
-		{"review.scope", "skipped_policy", "model_source_not_approved"},
-		{"review.triage.t001", "skipped_policy", "model_source_not_approved"}, {"review.verify.t001", "skipped_policy", "model_source_not_approved"},
-		{"review.triage.t002", "skipped_policy", "model_source_not_approved"}, {"review.verify.t002", "skipped_policy", "model_source_not_approved"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("tasks %v", got)

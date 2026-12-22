@@ -27,7 +27,7 @@ type fakeModel struct {
 
 func (m *fakeModel) ToolSessions(string) (string, string) { return m.reason, m.rule }
 
-func (m *fakeModel) OpenStageSession(executor.Runner, string, string, []string) (Session, error) {
+func (m *fakeModel) OpenStageSession(executor.Runner, string, []string) (Session, error) {
 	c := &chat{model: m, n: len(m.chats) + 1}
 	m.chats = append(m.chats, c)
 	return c, nil

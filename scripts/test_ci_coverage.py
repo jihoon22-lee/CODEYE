@@ -42,8 +42,8 @@ class WorkflowCoverageTests(unittest.TestCase):
 
     def test_dropped_go_shard(self):
         flow = workflow()
-        flow["jobs"]["linux-go"]["strategy"]["matrix"]["shard"].remove("review-2")
-        self.assertProblem(flow, "Go shard review-2 is run by no Linux job")
+        flow["jobs"]["linux-go"]["strategy"]["matrix"]["shard"].remove("report-2")
+        self.assertProblem(flow, "Go shard report-2 is run by no Linux job")
 
     def test_repeated_go_shard(self):
         flow = workflow()
@@ -58,7 +58,7 @@ class WorkflowCoverageTests(unittest.TestCase):
 
     def test_unknown_shard_or_option_fails(self):
         flow = workflow()
-        flow["jobs"]["linux-go"]["strategy"]["matrix"]["shard"].append("review-9")
+        flow["jobs"]["linux-go"]["strategy"]["matrix"]["shard"].append("report-9")
         self.assertProblem(flow, "invalid choice")
         flow = workflow()
         step_with(flow["jobs"]["linux-scheduler"], "test_postgres.py")["run"] += " --schedular"
@@ -157,7 +157,7 @@ class WorkflowCoverageTests(unittest.TestCase):
 
     def test_unsupported_matrix_forms(self):
         flow = workflow()
-        flow["jobs"]["linux-go"]["strategy"]["matrix"]["exclude"] = [{"shard": "review-1"}]
+        flow["jobs"]["linux-go"]["strategy"]["matrix"]["exclude"] = [{"shard": "report-1"}]
         self.assertProblem(flow, "matrix exclude is not supported")
         flow = workflow()
         flow["jobs"]["linux-go"]["strategy"]["matrix"] = {"part": ["a"]}

@@ -37,9 +37,11 @@ var ReviewStages = []Stage{StageEnvironment, StageDocuments, StageBuild, StageTe
 // callers that accept legacy records must check for "" separately.
 func (s Stage) Valid() bool { return s != "" && slices.Contains(TaskStages, s) }
 
-// Controlled skip reasons for a planned role that had nothing to review
+// Controlled skip reasons for a planned model task that had nothing to do
 // (docs/ARCHITECTURE.md#표시-단계와-task-단계). They are stored in the task reason with status skipped_policy
-// and are never counted as a successful model review.
+// and are never counted as work the model did. The runs of an earlier
+// release's model review keep all of them; the first two are also why a
+// stage holds no conversation.
 const (
 	ReasonModelSourceNotApproved = "model_source_not_approved"
 	// ReasonModelReviewNotOffered: the project chose the model review but the
@@ -51,13 +53,12 @@ const (
 	// ReasonNoReviewScope: a review slice whose planned files the overview
 	// already sent, or that are all withheld or unreadable.
 	ReasonNoReviewScope = "no_review_scope"
-	// ReasonNoRecheckCandidate: a recheck slot past the run's candidates
-	// (docs/REVIEW.md#후보-다시-확인).
+	// ReasonNoRecheckCandidate: a recheck slot past the run's candidates.
 	ReasonNoRecheckCandidate = "no_recheck_candidate"
 	// ReasonNoStaticRecheckRow: a static recheck slot past the run's static
-	// analysis results on the default list (docs/REVIEW.md#정적-분석-결과-다시-확인).
+	// analysis results on the default list.
 	ReasonNoStaticRecheckRow = "no_static_recheck_row"
-	// Lead follow-ups that made no call (docs/REVIEW.md#단서-후속-조사):
+	// Lead follow-ups that made no call (docs/REPORT.md#단서-후속-조사):
 	// ReasonLeadsNotOffered, the investigate request held its whole scope and
 	// offered no leads; ReasonNoLeads, it offered leads and the investigation
 	// named none; ReasonNoLeadsResolved, the platform found none of the
@@ -70,8 +71,8 @@ const (
 	ReasonNoLeadsResolved  = "no_leads_resolved"
 	ReasonLeadsNotAdmitted = "leads_not_admitted"
 	ReasonLeadsSlotNotRun  = "leads_slot_not_run"
-	// ReasonLeadsReplaced: the investigation explored the snapshot itself
-	// (docs/REVIEW.md#모델-직접-읽기), so the platform-resolved follow-up was
+	// ReasonLeadsReplaced: the investigation read the snapshot itself
+	// (docs/REPORT.md#모델-직접-읽기), so the platform-resolved follow-up was
 	// not planned for it.
 	ReasonLeadsReplaced = "leads_replaced_by_exploration"
 )

@@ -8,9 +8,8 @@ import { label } from './format';
 import { codeLabels } from './locales/codeLabels';
 import { problemPlace } from './analysis/model';
 
-// The default secondary path rule of review priority (docs/REVIEW.md#검토-우선순위,
-// record.DefaultSecondary). A test checks it against the rule the scope
-// example records. Path-only: generated-file headers are not seen here.
+// The default secondary path rule (record.DefaultSecondary). A test checks it
+// against the Go source. Path-only: generated-file headers are not seen here.
 export const SECONDARY_SEGMENTS = ['fixtures', 'testdata', 'test-data', 'tests/data', 'examples', 'samples', 'demo', 'vendor', 'third_party', 'node_modules', 'generated', 'gen', 'mocks', '__snapshots__', 'dist', 'build'];
 export const SECONDARY_NOT_FOR_GO = ['build', 'dist'];
 

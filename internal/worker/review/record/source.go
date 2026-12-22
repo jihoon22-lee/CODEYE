@@ -61,14 +61,13 @@ func (e Excerpt) IsJavaAPIDocument() bool {
 	return e.Kind == "document" && docpath.JavaAPIPath(e.Path)
 }
 
-// Source classification of snapshot paths. It decides from a
-// path alone whether an excerpt may carry kind code, test or config, so the
-// review builders and every decoder (worker, report) apply one rule. It reads
-// no file and parses no language.
+// Source classification of snapshot paths. It decides from a path alone
+// whether an excerpt is code or a test. It reads no file and parses no
+// language.
 
 // sourceExtensions are the extensions that make a path source of a language
 // ecosystem: the analyzer packs' definition of an ecosystem in scope
-// (pack.SourceFiles, docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백). A review test keeps the two equal.
+// (pack.SourceFiles, docs/ANALYZERS.md#범위에-없는-생태계와-팩-공백).
 var sourceExtensions = map[string]string{
 	".go": "go",
 	".py": "python", ".pyi": "python",
@@ -84,24 +83,6 @@ var sourceExtensions = map[string]string{
 // "python", "javascript", "rust", "cpp"), or "" when the path is no source.
 func SourceEcosystem(p string) string {
 	return sourceExtensions[strings.ToLower(path.Ext(p))]
-}
-
-// manifests are the build manifests the review reads as module context,
-// by lower-cased base name. compile_commands.json is not one: it
-// is generated build output that usually holds absolute paths of the machine
-// that wrote it, and the C/C++ pack already reads it as data (docs/ANALYZERS.md).
-var manifests = map[string]string{
-	"go.mod":         "go",
-	"pyproject.toml": "python", "setup.cfg": "python",
-	"package.json": "javascript", "tsconfig.json": "javascript",
-	"cargo.toml": "rust",
-	"pom.xml":    "java", "build.gradle": "java", "build.gradle.kts": "java", "settings.gradle": "java", "settings.gradle.kts": "java",
-	"cmakelists.txt": "cpp",
-}
-
-// ManifestEcosystem returns the ecosystem of a build manifest path, or "".
-func ManifestEcosystem(p string) string {
-	return manifests[strings.ToLower(path.Base(p))]
 }
 
 // IsTestPath reports whether a source path is a test file by the naming
@@ -146,12 +127,6 @@ func IsTestPath(p string) bool {
 
 func jsTestFile(base string) bool {
 	return base == "test.js" || base == "test.ts" || strings.HasSuffix(base, ".test-d.ts")
-}
-
-// SourceKindMatches accepts the former code kind for JavaScript and
-// TypeScript test names recognized after older records were saved.
-func sourceKindMatches(p, kind string) bool {
-	return SourceKind(p) == kind || (kind == "code" && jsTestFile(strings.ToLower(path.Base(p))))
 }
 
 // SourceKind returns the excerpt kind a path may carry as source: "test"

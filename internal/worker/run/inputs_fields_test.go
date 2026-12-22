@@ -32,7 +32,7 @@ func TestJobInputsZeroPerAttemptFields(t *testing.T) {
 	env := json.RawMessage(`{"worker_build":"x"}`)
 	job := func(attempt string, epoch int64, version int64, protected []string, branch string) *workerproto.Job {
 		return &workerproto.Job{Header: workerproto.Header{Type: "job", ID: attempt}, Attempt: workerproto.AttemptRef{ID: attempt, RunID: "r" + attempt, Epoch: epoch},
-			Profile: "deep-review", Resources: json.RawMessage(`{"cpu":1}`), RunVersion: version,
+			Profile: "stages", Resources: json.RawMessage(`{"cpu":1}`), RunVersion: version,
 			Source: workerproto.JobSource{Kind: "git", RepositoryURL: "https://git.example/r", Branch: branch, ProtectedDirs: protected}}
 	}
 	a, err := environmentDigest(env, job("a", 1, 3, nil, "main"), nil)

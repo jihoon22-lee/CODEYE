@@ -52,7 +52,7 @@
       "id": "opencode_cli",
       "status": "available",
       "reason": "version_only",
-      "version": "1.19.5"
+      "version": "2.4.5"
     },
     {
       "id": "analyzers",
@@ -100,7 +100,7 @@
     {
       "name": "opencode",
       "status": "found",
-      "version": "1.19.5",
+      "version": "2.4.5",
       "version_tested": true,
       "source": "~/.opencode/bin"
     },
@@ -226,13 +226,17 @@
       "copy": {
         "status": "in_use",
         "source_path": "/home/user/.opencode/bin/opencode",
-        "source_version": "1.19.6",
+        "source_version": "2.4.5",
         "copy_path": "/home/user/.local/state/codeye/opencode/bin/opencode",
-        "copy_version": "1.19.6",
+        "copy_version": "2.4.5",
         "copy_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
         "source_changed": false
       }
-    }
+    },
+    "retired_settings": [
+      "agent.model.roles",
+      "agent.model.explore"
+    ]
   },
   "offline": {
     "enabled": true,

@@ -10,7 +10,6 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
@@ -41,33 +40,9 @@ type OpenCodeSettings struct {
 	// HTTP status and OpenCode's error type (A136); absent otherwise.
 	ProviderStatus int    `json:"provider_status,omitempty"`
 	ProviderError  string `json:"provider_error,omitempty"`
-	// SettingsError names the role setting and the rule it breaks when
-	// Reason is model_settings_invalid.
-	SettingsError string `json:"settings_error,omitempty"`
-	// Effort and Roles are the reasoning effort and per-role settings of
-	// the configuration file (agent.model.effort, agent.model.roles); this
-	// API shows them and does not change them.
-	Effort string                          `json:"effort,omitempty"`
-	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
-	// Explore and ExploreBudget are agent.model.explore and
-	// agent.model.explore_budget (docs/REVIEW.md#모델-직접-읽기), shown and
-	// not changed by this API.
-	Explore       bool            `json:"explore,omitempty"`
-	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
-	// ReviewOptions are the names of the review's comparison options the
-	// configuration file turns on (agent.model.investigation_split and the
-	// others, docs/REVIEW.md#조사-분리와-보충-후보), sorted; shown and not
-	// changed by this API.
-	ReviewOptions []string `json:"review_options,omitempty"`
-	// ReviewPath is agent.model.review_path (docs/REVIEW.md#검토-경로):
-	// excerpt or direct; absent for auto, the default. Shown and
-	// not changed by this API.
-	ReviewPath string `json:"review_path,omitempty"`
-	// RecheckStaticOff is agent.model.recheck_static_off
-	// (docs/REVIEW.md#정적-분석-결과-다시-확인): present when the direct path's
-	// recheck of static analysis results is turned off. Shown and not
-	// changed by this API.
-	RecheckStaticOff bool `json:"recheck_static_off,omitempty"`
+	// Effort is agent.model.effort, the reasoning effort of every
+	// conversation; this API shows it and does not change it.
+	Effort string `json:"effort,omitempty"`
 	// Models are the models the selected OpenCode configuration file
 	// registers (the default OpenCode configuration of the service account
 	// when no file is selected), by name only: ID, display names and whether
@@ -290,7 +265,7 @@ func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error)
 	case errors.Is(err, ErrOpenCodeValidation):
 		details := map[string]any{}
 		switch settings.Reason {
-		case "opencode_unavailable", "opencode_data_dir_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "model_configuration_unusable", "opencode_config_invalid", "model_settings_invalid", opencode.ReasonModelNameInvalid:
+		case "opencode_unavailable", "opencode_data_dir_unavailable", "model_credential_unavailable", "model_endpoint_not_configured", "model_not_configured", "model_configuration_unusable", "opencode_config_invalid", opencode.ReasonModelNameInvalid:
 			details["reason"] = settings.Reason
 		}
 		writeErrorDetails(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "check the service paths and model name", false, details)

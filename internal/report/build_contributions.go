@@ -116,8 +116,7 @@ func checkContribution(c Contribution, obsSeen, findSeen map[string]bool, arts m
 		if err := validateFinding(f, snapshot, local, artIDs); err != nil {
 			return err
 		}
-		// Only a review decoder may produce anything but unreviewed findings.
-		if c.Review == nil && f.Validation != "unreviewed" {
+		if f.Validation != "unreviewed" {
 			return invalidf("tool-only finding must be unreviewed")
 		}
 		for _, id := range f.ObservationIDs {

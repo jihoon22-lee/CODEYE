@@ -20,10 +20,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// PolicyGoVet is the deterministic mapping from go vet analyzers to finding
-// categories. go vet reports no severity; the policy never raises one.
-const PolicyGoVet = "go-vet-v1"
-
 var goVetCategory = map[string]string{
 	"appends": "correctness", "asmdecl": "correctness", "assign": "correctness", "atomic": "concurrency",
 	"bools": "correctness", "buildtag": "maintainability", "cgocall": "correctness", "composites": "maintainability",

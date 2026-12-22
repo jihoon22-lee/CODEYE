@@ -37,7 +37,7 @@ func fakeRust(t *testing.T, withRustup bool) (dir string) {
 }
 
 // Rust pack (docs/ANALYZERS.md#rust-팩): cargo is the Rust baseline analyzer, so a node with only
-// --cargo (no --go) advertises deep-review. Its Go and clippy members are
+// --cargo (no --go) advertises the analysis. Its Go and clippy members are
 // visible unsupported stand-ins.
 func TestCargoAloneAdvertisesDeepReview(t *testing.T) {
 	dir := fakeRust(t, false)

@@ -24,9 +24,8 @@ jobs:
   linux-go:
     name: Linux / Go race and database tests (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # Measured whole on a hosted runner: internal/worker/review 12-17 minutes,
-    # internal/report 6-10 minutes (one test is about two thirds of it), the
-    # other packages together about 3-5 minutes. Each part is expected to take
+    # Measured whole on a hosted runner: internal/report 6-10 minutes (one test
+    # is about two thirds of it), the other packages together about 3-5 minutes. Each part is expected to take
     # under 10 minutes with setup and race build; the limit leaves room for a
     # runner twice as slow, because a job cancelled at its limit is not a pass.
     timeout-minutes: 30
@@ -34,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         # The shard names of scripts/test_postgres.py (go_shard_names).
-        shard: [packages, review-1, review-2, review-3, report-1, report-2]
+        shard: [packages, report-1, report-2]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

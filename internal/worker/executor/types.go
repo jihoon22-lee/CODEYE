@@ -97,22 +97,21 @@ type Spec struct {
 	// are rejected.
 	Env map[string]string `json:"-"`
 
-	// OpenCodeModel selects the managed, tool-free OpenCode provider profile.
+	// OpenCodeModel selects the managed OpenCode provider profile.
 	// Other commands leave this empty. No provider credentials are inherited.
 	OpenCodeModel string `json:"-"`
 	// OpenCodeProvider is the provider the model is reached through (its
-	// credential and endpoint, or the QA relay); nil for providers that
+	// credential and endpoint); nil for providers that
 	// need no credential. Its key is masked like Redact values.
 	OpenCodeProvider *ModelProvider `json:"-"`
-	// OpenCodeTools is the platform's read-only tool endpoint of an
-	// exploring call (docs/REVIEW.md#모델-직접-읽기): the managed profile
-	// then offers its codeye_* tools and nothing else. nil keeps every
+	// OpenCodeTools is the platform's tool endpoint of a message
+	// (docs/REVIEW.md#세션-호출): the managed profile then offers its codeye_* tools and nothing else. nil keeps every
 	// tool off. Its token is masked like Redact values.
 	OpenCodeTools *ToolEndpoint `json:"-"`
 	// OpenCodeServerGeneration marks a call through OpenCode 2.x or later:
 	// the managed profile then also turns off the start-up discovery of
-	// local model servers (docs/REVIEW.md#opencode-2x). False keeps the 1.x
-	// profile byte for byte.
+	// local model servers (docs/REVIEW.md#opencode-2x). It is false for the
+	// call that asks the executable for its version.
 	OpenCodeServerGeneration bool `json:"-"`
 	// OpenCodeShare makes the call use the service account's own OpenCode
 	// login instead of the credential the managed profile carries

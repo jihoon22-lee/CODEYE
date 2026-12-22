@@ -3,13 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,21 +70,10 @@ func TestInstanceModelFromSecret(t *testing.T) {
 // once, and does not probe again (no second paid call) until the
 // configuration changes, even before the state tree exists.
 func TestSetupInstanceModelProbesOnce(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("shell script stands in for OpenCode")
-	}
 	base := t.TempDir()
 	home := filepath.Join(base, "home")
-	exe := filepath.Join(home, ".opencode", "bin", "opencode")
 	calls := filepath.Join(base, "calls")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\necho x >> " + calls + "\nif [ \"$1\" = --version ]; then echo " + opencode.Version + "; exit 0; fi\n" +
-		"echo '{\"type\":\"error\",\"sessionID\":\"s\",\"error\":{\"name\":\"APIError\",\"data\":{\"statusCode\":401}}}'\nexit 1\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeOpenCodeScript(t, filepath.Join(home, ".opencode", "bin", "opencode"), testedOpenCode, "echo x >> "+calls+"\necho '"+authFailedEvent+"'\nexit 1")
 	state := filepath.Join(base, "state")
 	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"},"source_roots":[{"label":"w","path":"/srv/src"}]}`), knownTools())
 	if err != nil {
@@ -157,16 +144,9 @@ func TestSetupInstanceModelOfflineKeepsKeyFile(t *testing.T) {
 // The probe names the provider, model and OpenCode release and, when it
 // fails, the stage and reason; an untested release is said so.
 func TestModelProbeOutput(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("shell script stands in for OpenCode")
-	}
+	skipWithSystemConfig(t)
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "opencode")
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.20.0; exit 0; fi\n" +
-		"echo '{\"type\":\"error\",\"sessionID\":\"s\",\"error\":{\"name\":\"APIError\",\"data\":{\"statusCode\":401}}}'\nexit 1\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exe := writeOpenCodeScript(t, filepath.Join(dir, "opencode"), "2.99.0", "echo '"+authFailedEvent+"'\nexit 1")
 	cred := filepath.Join(dir, "model.json")
 	if err := os.WriteFile(cred, []byte(`{"schema_version":"0.1","provider":"openai","api_key":"sk-probe-key"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -174,7 +154,7 @@ func TestModelProbeOutput(t *testing.T) {
 	var out, errb bytes.Buffer
 	code := modelCommand(context.Background(), []string{"probe", "--executable", exe, "--model", "openai/gpt-6.2-sol", "--credential-file", cred, "--timeout", "20s"}, &out, &errb)
 	text := out.String()
-	if code != 1 || !strings.Contains(text, "provider openai, model openai/gpt-6.2-sol, OpenCode 1.20.0 (not a tested release: "+opencode.TestedVersionList()) ||
+	if code != 1 || !strings.Contains(text, "provider openai, model openai/gpt-6.2-sol, OpenCode 2.99.0 (not a tested release: "+opencode.TestedVersionList()) ||
 		!strings.Contains(text, "FAILED at request: model_auth_failed") || strings.Contains(text+errb.String(), "sk-probe-key") {
 		t.Fatalf("code %d\n%s%s", code, text, errb.String())
 	}
@@ -182,41 +162,6 @@ func TestModelProbeOutput(t *testing.T) {
 	if code := modelCommand(context.Background(), []string{"probe", "--json", "--executable", exe, "--model", "openai/gpt-6.2-sol", "--credential-file", filepath.Join(dir, "none.json")}, &out, &errb); code != 1 ||
 		!strings.Contains(out.String(), `"stage":"credential"`) || !strings.Contains(out.String(), `"reason":"model_credential_unavailable"`) {
 		t.Fatalf("%d %s", code, out.String())
-	}
-}
-
-// A probe whose answer needed recovery is verified and says so in its text
-// output, naming the code; a clean answer prints no note, and the JSON
-// output is the same shape either way.
-func TestModelProbeNamesARecoveredAnswer(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("shell script stands in for OpenCode")
-	}
-	dir := t.TempDir()
-	cred := filepath.Join(dir, "model.json")
-	if err := os.WriteFile(cred, []byte(`{"schema_version":"0.1","provider":"openai","api_key":"sk-probe-key"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	run := func(tail string) (int, string) {
-		exe := filepath.Join(dir, "opencode")
-		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.19.6; exit 0; fi\nfor a; do p=$a; done\nproof=$(cat \"$p\")\n" +
-			"printf '{\"type\":\"step_start\",\"sessionID\":\"s\",\"part\":{\"type\":\"step_start\",\"sessionID\":\"s\",\"messageID\":\"m\"}}\\n'\n" +
-			"printf '{\"type\":\"text\",\"sessionID\":\"s\",\"part\":{\"type\":\"text\",\"sessionID\":\"s\",\"messageID\":\"m\",\"text\":\"{\\\\\"workspace_proof\\\\\":\\\\\"%s\\\\\",\\\\\"result\\\\\":{\\\\\"sum\\\\\":5}}" + tail + "\"}}\\n' \"$proof\"\n" +
-			"printf '{\"type\":\"step_finish\",\"sessionID\":\"s\",\"part\":{\"type\":\"step_finish\",\"sessionID\":\"s\",\"messageID\":\"m\",\"reason\":\"stop\",\"tokens\":{\"input\":1,\"output\":1}}}\\n'\n"
-		if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		var out, errb bytes.Buffer
-		code := modelCommand(context.Background(), []string{"probe", "--executable", exe, "--model", "openai/gpt-6.2-sol", "--credential-file", cred, "--timeout", "20s"}, &out, &errb)
-		return code, out.String() + errb.String()
-	}
-	code, text := run("")
-	if code != 0 || !strings.Contains(text, "model probe: OK") || strings.Contains(text, "recovery") {
-		t.Fatalf("clean answer: %d\n%s", code, text)
-	}
-	code, text = run("}")
-	if code != 0 || !strings.Contains(text, "model probe: OK") || !strings.Contains(text, "note - the answer was read after recovery (output_closers_repaired)") {
-		t.Fatalf("recovered answer: %d\n%s", code, text)
 	}
 }
 
@@ -244,13 +189,10 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	first, next := filepath.Join(root, "first"), filepath.Join(root, "next")
 	worker.prepareAttempt(first)
 	if worker.caller.Model != "" {
-		t.Fatal("the initial configuration unexpectedly enables model review")
+		t.Fatal("the initial configuration unexpectedly has a model")
 	}
-	// No model set: the call says so; the report reads it as an AI review
-	// that was not requested (A181).
-	call := opencode.Request{Scratch: first, SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Input: json.RawMessage(`{}`)}
-	if r := worker.Review(t.Context(), nil, call); r.Reason != opencode.ReasonNotConfigured {
-		t.Fatalf("no model: %q", r.Reason)
+	if reason, _ := worker.ToolSessions(first); reason != opencode.ReasonNotConfigured {
+		t.Fatalf("no model: %q", reason)
 	}
 	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"config_file":%q,"credential_file":%q}}}`, filepath.Join(root, "opencode"), profile, credential))
 	write(profile, `{"model":"corp/default","provider":{"corp":{"options":{"baseURL":"http://127.0.0.1:9000/v1","headers":{"X-Token":"{file:../tokens/private-header}"}}}}}`)
@@ -277,9 +219,12 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	if worker.caller.Model != "" {
 		t.Fatal("an unreadable native configuration left a stale caller active")
 	}
-	// A model is set but cannot be used: a requested review that failed.
-	call.Scratch = filepath.Join(root, "after")
-	if r := worker.Review(t.Context(), nil, call); r.Reason != opencode.ReasonConfigurationUnusable {
+	// A model is set but cannot be used: every message says so.
+	broken, err := worker.OpenStageSession(nil, filepath.Join(root, "after"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := broken.Send(t.Context(), opencode.Message{Text: "x"}); r.Reason != opencode.ReasonConfigurationUnusable {
 		t.Fatalf("unusable model: %q", r.Reason)
 	}
 	for _, name := range []string{"settings", "auth", "tokens"} {
@@ -289,66 +234,14 @@ func TestManagedWorkerLoadsModelBeforeSourceAndProtectsFiles(t *testing.T) {
 	}
 }
 
-// TC-313: in the service the agent has no model flags; the attempt resolves
-// agent.model from the configuration file. An attempt whose model is a
-// budget relay runs its review pairs one at a time, the next attempt with a
-// key file runs them at the configured degree, and an attempt the caller did
-// not prepare counts as serial.
-func TestServiceRelayRunsReviewPairsOneAtATime(t *testing.T) {
-	root := t.TempDir()
-	state, service := filepath.Join(root, "state"), filepath.Join(root, "service.json")
-	credential := filepath.Join(root, "model.json")
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const config = `{"schema_version":"0.1","database":{"mode":"external"}`
-	opencodeExe := filepath.Join(root, "opencode")
-	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"name":"codeye-gateway/gpt-6.2-sol","relay_file":%q,"review_parallel":4}}}`, opencodeExe, filepath.Join(root, "relay.json")))
-	cfg, err := instance.LoadForStateDir(service, knownTools(), state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if args := modelAgentArgs(cfg, instance.Layout{Root: state}); slices.Contains(args, "--model-relay-file") || !slices.Contains(args, "--model-instance-config") {
-		t.Fatalf("service agent args: %v", args)
-	}
-	worker := &instanceModelCaller{settings: localModelSettings(service, state, instance.ModelEnv{})}
-	first, next := filepath.Join(root, "first"), filepath.Join(root, "next")
-	worker.prepareAttempt(first)
-	if worker.caller.RelayFile == "" || !worker.servesOneAtATime(first) {
-		t.Fatalf("relay attempt: caller relay %q, serial %v", worker.caller.RelayFile, worker.servesOneAtATime(first))
-	}
-	write(credential, `{"schema_version":"0.1","provider":"openai","api_key":"sk-fixture","base_url":"http://127.0.0.1:9/v1"}`)
-	write(service, config+fmt.Sprintf(`,"agent":{"model":{"opencode":%q,"credential_file":%q,"review_parallel":4}}}`, opencodeExe, credential))
-	worker.prepareAttempt(next)
-	if worker.caller.CredentialFile != credential || worker.servesOneAtATime(next) {
-		t.Fatalf("key attempt: caller %q, serial %v", worker.caller.CredentialFile, worker.servesOneAtATime(next))
-	}
-	if !worker.servesOneAtATime(first) {
-		t.Fatal("an attempt the caller does not hold counts as parallel")
-	}
-}
-
 // TC-370: the check request is announced before it is sent (with its longest
 // duration and how to skip it), and a check cut short by the caller's
 // deadline leaves the model configured and the check recorded as not
 // verified, as any other failed check.
 func TestSetupInstanceModelAnnouncesAndBoundsProbe(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("shell script stands in for OpenCode")
-	}
 	base := t.TempDir()
 	home := filepath.Join(base, "home")
-	exe := filepath.Join(home, ".opencode", "bin", "opencode")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo " + opencode.Version + "; exit 0; fi\nexec sleep 30\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeOpenCodeScript(t, filepath.Join(home, ".opencode", "bin", "opencode"), testedOpenCode, "exec sleep 30")
 	state := filepath.Join(base, "state")
 	cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":"`+state+`","database":{"mode":"external"},"source_roots":[{"label":"w","path":"/srv/src"}]}`), knownTools())
 	if err != nil {

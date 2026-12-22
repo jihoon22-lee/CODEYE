@@ -13,9 +13,9 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// exampleReport reads examples/report.json (the builder's output for
-// fixtures/modules/input, internal/worker/review/report_example_test.go)
-// as a product report: the stored example only differs in its demo flag.
+// exampleReport reads examples/report.json, a stored report of
+// fixtures/modules/input, as a product report: the stored example only
+// differs in its demo flag.
 func exampleReport(t *testing.T) Report {
 	t.Helper()
 	return storedExample(t, "../../examples/report.json")

@@ -159,7 +159,7 @@ func TestWorkerScansThePullRequestBase(t *testing.T) {
 	gitHello(t, fa, e)
 	pr := &domain.PullRequestJob{Number: 7, BaseSHA: base, HeadSHA: head, ChangeContext: true, RemovedScan: true}
 	job := func() *workerproto.Job {
-		return &workerproto.Job{Attempt: workerproto.AttemptRef{ID: domain.NewID(), RunID: domain.NewID(), Epoch: 1}, Profile: "deep-review", Scope: []byte(`{"kind":"full"}`),
+		return &workerproto.Job{Attempt: workerproto.AttemptRef{ID: domain.NewID(), RunID: domain.NewID(), Epoch: 1}, Profile: "stages", Scope: []byte(`{"kind":"full"}`),
 			Source:      workerproto.JobSource{Kind: "git", RepositoryURL: "file://" + e.src, AllowedHost: "git.example.invalid", AllowedLocalRoot: e.src},
 			PullRequest: pr}
 	}

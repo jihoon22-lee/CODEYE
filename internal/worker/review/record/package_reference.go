@@ -20,11 +20,6 @@ type PackageReference struct {
 	Export         string `json:"export,omitempty"`
 }
 
-const (
-	LimDocumentScopeItemsOmitted = "document_scope_items_omitted"
-	LimDocumentPackageNarrowed   = "document_package_scope_narrowed"
-)
-
 const packageNamePart = `[a-z0-9][a-z0-9._-]*`
 const packageIdentifier = `[A-Za-z_$][A-Za-z0-9_$]{0,63}`
 
@@ -95,13 +90,6 @@ func documentsSupportScope(ids []string, catalog map[string]Excerpt, scope, stat
 		}
 	}
 	return len(outside) == 0 || packageScopeCovers(outside, scope, statement, narrower)
-}
-
-// PackageScopeCovers checks citations whose physical scopes do not include
-// the claim. A cited verified call may carry directly adjacent support from
-// the same verified page. Other pages need their own applicable evidence.
-func PackageScopeCovers(outside []Excerpt, scope, statement string) bool {
-	return packageScopeCovers(outside, scope, statement, false)
 }
 
 func packageScopeCovers(outside []Excerpt, scope, statement string, narrower bool) bool {

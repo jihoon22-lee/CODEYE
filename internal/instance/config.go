@@ -28,9 +28,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/hostaddr"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -240,11 +237,12 @@ func (a Agent) DependencyCache(l Layout) string {
 // AutoDetectEnabled reports whether tools are detected on start.
 func (a Agent) AutoDetectEnabled() bool { return a.AutoDetect == nil || *a.AutoDetect }
 
-// Model is the optional review model (docs/REVIEW.md#모델-설정). Every field
-// may be empty: the API key comes from a credential file (credential_file,
-// <state>/secrets/model.json or OpenCode's auth.json), the model from
-// name or the provider's default, OpenCode from ~/.opencode/bin or PATH.
-// Without any model the review stage is skipped, never replaced by another model.
+// Model is the optional model of the analysis stages (docs/REVIEW.md#모델-설정).
+// Every field may be empty: the API key comes from a credential file
+// (credential_file, <state>/secrets/model.json or OpenCode's auth.json), the
+// model from name or the provider's default, OpenCode from ~/.opencode/bin or
+// PATH. Without any model the stages a model does are not done, never handed
+// to another model.
 type Model struct {
 	OpenCode string `json:"opencode,omitempty"`
 	// Name is PROVIDER/MODEL, or a model name of the credential's provider.
@@ -253,7 +251,6 @@ type Model struct {
 	ConfigFile string `json:"config_file,omitempty"`
 	// CredentialFile is a CODEYE model credential or an OpenCode auth.json.
 	CredentialFile string `json:"credential_file,omitempty"`
-	RelayFile      string `json:"relay_file,omitempty"`
 	// OpenCodeLogin is how the calls reach the provider's credential:
 	// "managed" (also absent) injects the key CODEYE reads into an isolated
 	// OpenCode home, "store" shares only OpenCode's data directory (the
@@ -266,58 +263,81 @@ type Model struct {
 	// directory holds the login; absent: the service account's
 	// $XDG_DATA_HOME or ~/.local/share.
 	OpenCodeDataDir string `json:"opencode_data_dir,omitempty"`
-	// TimeoutSeconds bounds one model call (default 600, 1..1800).
+	// TimeoutSeconds bounds the connection check (codeye model probe and the
+	// check of codeye up; default 600, 1..1800). A stage's conversation has
+	// the stage's own time limit.
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
-	// ReviewMaxCalls is the model call ceiling per review attempt
-	// (codeye agent --review-max-calls); 0 means the default.
-	ReviewMaxCalls int `json:"review_max_calls,omitempty"`
-	// ReviewParallel is how many independent review pairs of an attempt
-	// run at once (codeye agent --review-parallel); 0 means the default.
-	ReviewParallel int `json:"review_parallel,omitempty"`
-	// ReviewRequestBytes and ReviewOutputTokens are the review request
-	// budget (codeye agent --review-request-bytes, --review-output-tokens);
-	// 0 means the default.
-	ReviewRequestBytes int `json:"review_request_bytes,omitempty"`
-	ReviewOutputTokens int `json:"review_output_tokens,omitempty"`
-	// Effort is the reasoning effort of every review call and Roles the
-	// model, effort, output cap and call time limit of single review roles
-	// (codeye agent --model-effort, --model-roles;
-	// docs/REVIEW.md#역할별-모델-설정). Both empty: no effort is sent and every
-	// role uses the settings above.
-	Effort string                          `json:"effort,omitempty"`
-	Roles  map[string]opencode.RoleSetting `json:"roles,omitempty"`
-	// Explore turns the read-only exploration of the exploring roles on
-	// (codeye agent --model-explore; a role's roles.<role>.explore decides
-	// for that role) and ExploreBudget bounds each exploring call (codeye
-	// agent --model-explore-budget; docs/REVIEW.md#모델-직접-읽기). Both
-	// absent: no call explores.
-	Explore       bool            `json:"explore,omitempty"`
-	ExploreBudget *explore.Budget `json:"explore_budget,omitempty"`
-	// The review's comparison options (codeye agent
-	// --model-investigation-split, --model-investigation-perspectives,
-	// --model-repository-map, --model-review-supplements;
-	// docs/REVIEW.md#조사-분리와-보충-후보). All absent: no comparison option
-	// applies.
-	InvestigationSplit        bool `json:"investigation_split,omitempty"`
-	InvestigationPerspectives bool `json:"investigation_perspectives,omitempty"`
-	RepositoryMap             bool `json:"repository_map,omitempty"`
-	ReviewSupplements         bool `json:"review_supplements,omitempty"`
-	// ReviewPath is the review path (codeye agent --model-review-path;
-	// docs/REVIEW.md#검토-경로): auto, the default (also when the key is
-	// absent, as in a configuration written before auto was the default),
-	// excerpt or direct.
-	ReviewPath string `json:"review_path,omitempty"`
-	// RecheckStaticOff turns off the direct path's recheck of the static
-	// analysis results the report shows first (codeye agent
-	// --model-recheck-static-off; docs/REVIEW.md#정적-분석-결과-다시-확인); it is on
-	// by default.
-	RecheckStaticOff bool `json:"recheck_static_off,omitempty"`
+	// Effort is the reasoning effort of every conversation (codeye agent
+	// --model-effort); empty: none is sent.
+	Effort string `json:"effort,omitempty"`
+	retiredModel
 }
 
-// ReviewOptions are the model's review comparison options.
-func (m *Model) ReviewOptions() opencode.ReviewOptions {
-	return opencode.ReviewOptions{InvestigationSplit: m.InvestigationSplit, InvestigationPerspectives: m.InvestigationPerspectives,
-		RepositoryMap: m.RepositoryMap, ReviewSupplements: m.ReviewSupplements}
+// retiredModel holds the agent.model keys that no longer do anything. A file
+// that has them still loads; Config.RetiredSettings names them.
+type retiredModel struct {
+	RelayFile                 json.RawMessage `json:"relay_file,omitempty"`
+	ReviewMaxCalls            json.RawMessage `json:"review_max_calls,omitempty"`
+	ReviewParallel            json.RawMessage `json:"review_parallel,omitempty"`
+	ReviewRequestBytes        json.RawMessage `json:"review_request_bytes,omitempty"`
+	ReviewOutputTokens        json.RawMessage `json:"review_output_tokens,omitempty"`
+	Roles                     json.RawMessage `json:"roles,omitempty"`
+	Explore                   json.RawMessage `json:"explore,omitempty"`
+	ExploreBudget             json.RawMessage `json:"explore_budget,omitempty"`
+	InvestigationSplit        json.RawMessage `json:"investigation_split,omitempty"`
+	InvestigationPerspectives json.RawMessage `json:"investigation_perspectives,omitempty"`
+	RepositoryMap             json.RawMessage `json:"repository_map,omitempty"`
+	ReviewSupplements         json.RawMessage `json:"review_supplements,omitempty"`
+	ReviewPath                json.RawMessage `json:"review_path,omitempty"`
+	RecheckStaticOff          json.RawMessage `json:"recheck_static_off,omitempty"`
+}
+
+// RetiredSettings are the settings of the file that no longer do anything
+// (agent.model.roles, ...), in the order of the documentation.
+func (c *Config) RetiredSettings() []string {
+	if c.Agent.Model == nil {
+		return nil
+	}
+	m := &c.Agent.Model.retiredModel
+	var out []string
+	for _, k := range []struct {
+		name string
+		set  json.RawMessage
+	}{
+		{"relay_file", m.RelayFile}, {"review_max_calls", m.ReviewMaxCalls}, {"review_parallel", m.ReviewParallel},
+		{"review_request_bytes", m.ReviewRequestBytes}, {"review_output_tokens", m.ReviewOutputTokens}, {"roles", m.Roles},
+		{"explore", m.Explore}, {"explore_budget", m.ExploreBudget}, {"investigation_split", m.InvestigationSplit},
+		{"investigation_perspectives", m.InvestigationPerspectives}, {"repository_map", m.RepositoryMap},
+		{"review_supplements", m.ReviewSupplements}, {"review_path", m.ReviewPath}, {"recheck_static_off", m.RecheckStaticOff},
+	} {
+		if k.set != nil {
+			out = append(out, "agent.model."+k.name)
+		}
+	}
+	return out
+}
+
+// RetiredSettingsText is what codeye doctor and the start say of
+// RetiredSettings ("" without any).
+func RetiredSettingsText(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return "settings no longer used: " + strings.Join(names, ", ") + " (they have no effect; remove them from the configuration file)"
+}
+
+// ErrRelayRetired: the model was reached through agent.model.relay_file
+// alone, which no longer exists. The model is not taken from another
+// credential in its place.
+var ErrRelayRetired = errors.New("agent.model.relay_file is no longer used and nothing else says how to reach the model: set agent.model.credential_file, config_file or opencode_login, or use Admin → OpenCode connection")
+
+// OnlyRelay reports a model whose only connection was the relay.
+func (m *Model) OnlyRelay() bool {
+	var path string
+	if m == nil || m.RelayFile == nil || json.Unmarshal(m.RelayFile, &path) == nil && path == "" {
+		return false
+	}
+	return m.CredentialFile == "" && m.ConfigFile == "" && (m.OpenCodeLogin == "" || m.OpenCodeLogin == executor.LoginManaged)
 }
 
 // Quota are storage area limits in bytes (0 = no limit).
@@ -834,24 +854,18 @@ func (c *Config) validate(knownTools []string) error {
 			return errors.New("agent.model.name must be PROVIDER/MODEL or a model name (single spaces only inside the model name, and no text shaped like a key or token)")
 		}
 		for _, field := range []struct{ name, path string }{
-			{"relay_file", m.RelayFile}, {"credential_file", m.CredentialFile}, {"config_file", m.ConfigFile},
+			{"credential_file", m.CredentialFile}, {"config_file", m.ConfigFile},
 		} {
 			if field.path != "" && !absClean(field.path) {
 				return fmt.Errorf("agent.model.%s must be an absolute, clean path", field.name)
 			}
 		}
-		if m.RelayFile != "" && m.CredentialFile != "" {
-			return errors.New("agent.model.relay_file and agent.model.credential_file are alternatives")
-		}
-		if m.RelayFile != "" && m.ConfigFile != "" {
-			return errors.New("agent.model.relay_file and agent.model.config_file are alternatives")
-		}
 		if !executor.ValidLogin(m.OpenCodeLogin) {
 			return errors.New("agent.model.opencode_login must be managed, store or home")
 		}
 		if m.OpenCodeLogin == executor.LoginStore || m.OpenCodeLogin == executor.LoginHome {
-			if m.CredentialFile != "" || m.RelayFile != "" {
-				return errors.New("agent.model.opencode_login store or home uses the login OpenCode keeps: it cannot be combined with credential_file or relay_file")
+			if m.CredentialFile != "" {
+				return errors.New("agent.model.opencode_login store or home uses the login OpenCode keeps: it cannot be combined with credential_file")
 			}
 		}
 		if m.OpenCodeDataDir != "" && (m.OpenCodeLogin != executor.LoginStore || !absClean(m.OpenCodeDataDir)) {
@@ -860,28 +874,8 @@ func (c *Config) validate(knownTools []string) error {
 		if m.TimeoutSeconds < 0 || m.TimeoutSeconds > 1800 {
 			return errors.New("agent.model.timeout_seconds must be 1..1800 (0 = 600)")
 		}
-		if m.ReviewMaxCalls != 0 && !record.ValidMaxCalls(m.ReviewMaxCalls) {
-			return errors.New("agent.model.review_max_calls must be between 15 and 2013")
-		}
-		if m.ReviewParallel != 0 && !record.ValidParallel(m.ReviewParallel) {
-			return fmt.Errorf("agent.model.review_parallel must be between 1 and %d", record.MaxParallel)
-		}
-		if !opencode.ValidRequestBytes(m.ReviewRequestBytes) {
-			return fmt.Errorf("agent.model.review_request_bytes must be between %d and %d", opencode.MinRequestBytes, opencode.MaxRequestBytes)
-		}
-		if !opencode.ValidOutputTokens(m.ReviewOutputTokens) {
-			return fmt.Errorf("agent.model.review_output_tokens must be between %d and %d", opencode.MinOutputTokens, opencode.MaxOutputTokens)
-		}
-		if err := opencode.ValidRoleSettings(m.Effort, m.Roles); err != nil {
-			return fmt.Errorf("agent.model.%w", err)
-		}
-		if m.ExploreBudget != nil {
-			if err := opencode.ValidExploreBudget(*m.ExploreBudget); err != nil {
-				return fmt.Errorf("agent.model.%w", err)
-			}
-		}
-		if !opencode.ValidReviewPath(m.ReviewPath) {
-			return fmt.Errorf("agent.model.review_path must be one of %s", strings.Join(opencode.ReviewPaths, ", "))
+		if m.Effort != "" && !domain.ValidModelEffort(m.Effort) {
+			return fmt.Errorf("agent.model.effort must be one of %s", strings.Join(domain.ModelEfforts, ", "))
 		}
 	}
 	for _, v := range []int64{c.Quota.SnapshotBytes, c.Quota.WorkspaceBytes, c.Quota.CacheBytes, c.Quota.LogsBytes, c.Quota.ArtifactsBytes} {

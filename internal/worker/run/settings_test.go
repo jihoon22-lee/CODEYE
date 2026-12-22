@@ -27,7 +27,7 @@ type settingsHandler struct {
 }
 
 func (*settingsHandler) Info() analysis.HandlerInfo {
-	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:deep-review"}
+	return analysis.HandlerInfo{Name: "test", Version: "1", Capability: "analysis:stages"}
 }
 func (h *settingsHandler) Plan(_ context.Context, j analysis.Job) ([]analysis.TaskSpec, error) {
 	h.mu.Lock()

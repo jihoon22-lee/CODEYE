@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 )
@@ -33,27 +32,16 @@ func (s fakeSnapshot) Diagnostic(_ source.Entry, anchor int) (sourceexcerpt.Exce
 	return s.lines(max(anchor-3, 1), anchor+5), true
 }
 
-// syntheticReview is one accepted record whose candidates and verifications
-// cite n ranges of one file, and whose strengths cite m more.
-func syntheticReview(file string, n, m int) record.Record {
-	var r record.Record
-	var cited, strengths []string
-	for i := range n + m {
-		id := fmt.Sprintf("ev_%s_%d", file, i)
-		r.Evidence = append(r.Evidence, record.Excerpt{ID: id, Path: file, SHA256: "sha-" + file, Start: 10*i + 1, End: 10*i + 4, Kind: "code", Origin: record.OriginCited})
-		if i < n {
-			cited = append(cited, id)
-		} else {
-			strengths = append(strengths, id)
-		}
+// cite asks for n places of file, four lines each, as the problems of one
+// stage do.
+func (g *excerptGroups) cite(file string, n int) {
+	var keys []excerptRequest
+	for i := range n {
+		r := excerptRequest{Key: sourceexcerpt.Key{Path: file, SHA256: "sha-" + file, Line: 10*i + 1}, model: true}
+		g.ends[r] = 10*i + 4
+		keys = append(keys, r)
 	}
-	half := len(cited) / 2
-	r.Candidates = []record.Candidate{{CandidateText: record.CandidateText{ID: "investigate_1", Evidence: cited[:half]}}}
-	r.Verifications = []record.Verification{{CandidateID: "investigate_1", SupportingEvidence: cited[half:]}}
-	if len(strengths) > 0 {
-		r.Strengths = []record.Strength{{EvidenceIDs: strengths}}
-	}
-	return r
+	g.findings = append(g.findings, keys)
 }
 
 // TC-452: the citations of report findings get room before tool diagnostics,
@@ -62,14 +50,11 @@ func syntheticReview(file string, n, m int) record.Record {
 func TestSourceExcerptsKeepEveryFindingCitationBeforeDiagnostics(t *testing.T) {
 	files := map[string]source.Entry{}
 	g := excerptGroups{ends: map[excerptRequest]int{}}
-	// Two large records (a whole investigation and its verification) and a
-	// small one, as in a run whose verify cites dozens of ranges.
-	for _, spec := range []struct {
-		file   string
-		n, ext int
-	}{{"verify.go", 50, 4}, {"investigate.go", 50, 4}, {"slice.go", 12, 0}} {
-		files[spec.file] = source.Entry{Path: spec.file, SHA256: "sha-" + spec.file, Kind: "file"}
-		g.addRecord(syntheticReview(spec.file, spec.n, spec.ext), spec.file == "investigate.go")
+	// Two stages with dozens of places and a small one.
+	cited := map[string]int{"errors.go": 50, "security.go": 50, "recheck.go": 12}
+	for _, file := range []string{"errors.go", "security.go", "recheck.go"} {
+		files[file] = source.Entry{Path: file, SHA256: "sha-" + file, Kind: "file"}
+		g.cite(file, cited[file])
 	}
 	// Ninety tool diagnostics in three observation documents.
 	for d := range 3 {
@@ -87,8 +72,7 @@ func TestSourceExcerptsKeepEveryFindingCitationBeforeDiagnostics(t *testing.T) {
 	for _, item := range doc.Items {
 		stored[item.Key()] = true
 	}
-	for _, file := range []string{"verify.go", "investigate.go", "slice.go"} {
-		n := map[string]int{"verify.go": 50, "investigate.go": 50, "slice.go": 12}[file]
+	for file, n := range cited {
 		for i := range n {
 			if key := (sourceexcerpt.Key{Path: file, SHA256: "sha-" + file, Line: 10*i + 1}); !stored[key] {
 				t.Errorf("finding citation %v has no stored window", key)
@@ -127,15 +111,9 @@ func TestSourceExcerptsKeepEveryFindingCitationBeforeDiagnostics(t *testing.T) {
 func TestSourceExcerptsStayNarrowWhenTheyFit(t *testing.T) {
 	files := map[string]source.Entry{"a.go": {Path: "a.go", SHA256: "sha-a.go", Kind: "file"}}
 	g := excerptGroups{ends: map[excerptRequest]int{}}
-	g.addRecord(syntheticReview("a.go", 6, 2), false)
+	g.cite("a.go", 8)
 	doc := g.collect("run", "attempt", "snapshot", files, map[string]bool{}, fakeSnapshot{}, func() bool { return false }, true, false)
 	if len(doc.Items) != 8 || doc.SchemaVersion != sourceexcerpt.Version {
 		t.Fatalf("%d windows as %s, want 8 as %s", len(doc.Items), doc.SchemaVersion, sourceexcerpt.Version)
-	}
-	// Finding citations come first, then the other model citations.
-	for i, item := range doc.Items[:6] {
-		if item.Anchor != 10*i+1 {
-			t.Fatalf("window %d anchors line %d, want the finding citations first", i, item.Anchor)
-		}
 	}
 }

@@ -329,3 +329,38 @@ func TestOperationsOpenCodeKeyAndCopy(t *testing.T) {
 		t.Fatalf("the database was read: %s", raw)
 	}
 }
+
+// TC-1807: doctor names the configuration's settings that no longer do
+// anything in one line and in the JSON report, without their values; without
+// any there is neither.
+func TestDoctorNamesRetiredSettings(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	collect := func(model string) (Report, string) {
+		t.Helper()
+		quoted, _ := json.Marshal(state)
+		cfg, err := instance.Parse([]byte(`{"schema_version":"0.1","state_dir":`+string(quoted)+`,"agent":{"model":`+model+`}}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		menv := instance.ModelEnv{Getenv: func(string) string { return "" }, Home: t.TempDir()}
+		detect := func(context.Context) toolfind.Result { return toolfind.Result{SchemaVersion: toolfind.SchemaVersion} }
+		r := Collect(context.Background(), Options{WorkDir: t.TempDir(), Timeout: time.Second, Instance: cfg, Detect: detect, ModelEnv: &menv}, &fakeRunner{result: Result{Reason: "executable_missing"}})
+		var out bytes.Buffer
+		if err := r.Write(&out, "text"); err != nil {
+			t.Fatal(err)
+		}
+		return r, out.String()
+	}
+	r, text := collect(`{"effort":"low","relay_file":"/srv/relay-value.json","review_parallel":3}`)
+	const want = "settings no longer used: agent.model.relay_file, agent.model.review_parallel (they have no effect; remove them from the configuration file)\n"
+	if strings.Count(text, "no longer used") != 1 || !strings.Contains(text, want) || strings.Contains(text, "relay-value") {
+		t.Fatalf("%s", text)
+	}
+	if raw, _ := json.Marshal(r.Operations); !strings.Contains(string(raw), `"retired_settings":["agent.model.relay_file","agent.model.review_parallel"]`) {
+		t.Fatalf("%s", raw)
+	}
+	r, text = collect(`{"effort":"low"}`)
+	if raw, _ := json.Marshal(r.Operations); strings.Contains(string(raw), "retired_settings") || strings.Contains(text, "no longer used") {
+		t.Fatalf("%s\n%s", raw, text)
+	}
+}

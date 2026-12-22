@@ -47,7 +47,7 @@ func snapshotJobs(t *testing.T, files map[string]string) (analysis.Job, analysis
 		if err := source.CloneWorkspace(ctx, loaded, loaded.WorkspaceDir); err != nil {
 			t.Fatal(err)
 		}
-		jobs[i] = analysis.Job{RunID: "r", AttemptID: "a", Epoch: 1, Profile: "deep-review", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: t.TempDir()}
+		jobs[i] = analysis.Job{RunID: "r", AttemptID: "a", Epoch: 1, Profile: "stages", Scope: domain.Scope{Kind: "full"}, Snapshot: loaded, Scratch: t.TempDir()}
 	}
 	return jobs[0], jobs[1]
 }

@@ -2,7 +2,7 @@
 
 scripts/test_postgres.py --instance-model 이 임시 PostgreSQL 안에서 실행한다. 실제 OpenCode 2.x
 (~/.opencode/bin/opencode 또는 CODEYE_TEST_OPENCODE_BIN)를 쓰고, 공급자는 OpenAI provider에
-base_url만 바꾼 가짜 upstream(scripts/fake_model_upstream.py --stages)이다. 모델 호출 비용은 없다.
+base_url만 바꾼 가짜 upstream(scripts/fake_model_upstream.py)이다. 모델 호출 비용은 없다.
 
 1. agent.model 없이 <state>/secrets/model.json만 둔 서비스 설정으로 start → model probe 성공 →
    작은 프로젝트 run → 단계마다 그 모델과 한 대화가 기록되고 보고서가 게시된다.
@@ -35,9 +35,9 @@ KEY = "sk-codeye-smoke-" + os.urandom(12).hex()
 REAL = os.environ.get("CODEYE_SMOKE_REAL_MODEL_CREDENTIAL", "")
 
 
-def fake_upstream(root, directory, name, mode, *extra):
+def fake_upstream(root, directory, name, mode):
     ready = directory / f"{name}.json"
-    process = subprocess.Popen([sys.executable, str(root / "scripts/fake_model_upstream.py"), "--ready-file", str(ready), "--mode", mode, *extra],
+    process = subprocess.Popen([sys.executable, str(root / "scripts/fake_model_upstream.py"), "--ready-file", str(ready), "--mode", mode],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(f"fake upstream {name}", lambda: ready.exists() and ready.read_text().strip(), 30)
     return process, json.loads(ready.read_text())["port"]
@@ -107,7 +107,7 @@ def run(base, root, env, probe_env):
 
     fakes = []
     if not REAL:
-        good, good_port = fake_upstream(root, directory, "fake-ok", "normal", "--stages")
+        good, good_port = fake_upstream(root, directory, "fake-ok", "normal")
         bad, bad_port = fake_upstream(root, directory, "fake-401", "unauthorized")
         fakes = [good, bad]
     state = directory / "state"

@@ -166,8 +166,8 @@ func TestOpenCodeCopyFailureIsRecorded(t *testing.T) {
 	}
 }
 
-// The resolved model runs the copy and records its source; the caller's
-// configuration carries the limitation only when the copy is not used.
+// The resolved model runs the copy, records its source and says when the copy
+// is not used.
 func TestResolvedModelRunsTheCopy(t *testing.T) {
 	probeFromFile(t)
 	state := t.TempDir()
@@ -176,7 +176,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 	cfg := &Config{StateDir: state}
 	cfg.Agent.Model = &Model{OpenCode: source, Name: "opencode/big-pickle"}
 	m, err := ResolveModel(cfg, l, ModelEnv{Home: t.TempDir()})
-	if err != nil || m.OpenCode != source || !m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != source || !m.OpenCodeCopy.Unused {
 		t.Fatalf("before the copy: %+v %v", m, err)
 	}
 	rec, err := TakeOpenCodeCopy(t.Context(), l, source)
@@ -184,7 +184,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = ResolveModel(cfg, l, ModelEnv{Home: t.TempDir()})
-	if err != nil || m.OpenCode != rec.Path || m.OpenCodeSource != source || m.Caller().Executable != rec.Path || m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != rec.Path || m.OpenCodeSource != source || m.Caller().Executable != rec.Path || m.OpenCodeCopy.Unused {
 		t.Fatalf("with the copy: %+v %v", m, err)
 	}
 	// A worker of the agent up started is given the copy and resolves the
@@ -193,7 +193,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 	found := &Config{StateDir: state}
 	found.Agent.Model = &Model{Name: "opencode/big-pickle"}
 	m, err = ResolveModel(found, l, ModelEnv{Home: t.TempDir(), Executable: rec.Path})
-	if err != nil || m.OpenCode != rec.Path || m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != rec.Path || m.OpenCodeCopy.Unused {
 		t.Fatalf("worker with the copy: %+v %v", m, err)
 	}
 	if err := os.Chmod(rec.Path, 0o700); err != nil {
@@ -203,7 +203,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = ResolveModel(found, l, ModelEnv{Home: t.TempDir(), Executable: rec.Path})
-	if err != nil || m.OpenCode != source || !m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != source || !m.OpenCodeCopy.Unused {
 		t.Fatalf("worker with a changed copy: %+v %v", m, err)
 	}
 	if err := os.Remove(l.OpenCodeCopyRecord()); err != nil {
@@ -213,7 +213,7 @@ func TestResolvedModelRunsTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = ResolveModel(cfg, l, ModelEnv{Home: t.TempDir()})
-	if err != nil || m.OpenCode != source || !m.Caller().CopyUnused {
+	if err != nil || m.OpenCode != source || !m.OpenCodeCopy.Unused {
 		t.Fatalf("failed copy: %+v %v", m, err)
 	}
 }

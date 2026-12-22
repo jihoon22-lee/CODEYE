@@ -1,7 +1,6 @@
 package run
 
 import (
-	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -17,13 +16,12 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
-// saveSourceExcerpts runs after the analyzers and review roles, so even a
+// saveSourceExcerpts runs after the analyzers and the stages, so even a
 // partial secret scan can withhold the files it reported. Excerpt availability
 // does not change the recorded status of a tool or model task.
 func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
@@ -69,25 +67,6 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 				if part, err := stagedoc.ReadPart(d.Result); err == nil {
 					g.addStage(part, lookup)
 				}
-			case record.MediaType:
-				if task.status != domain.TaskSucceeded {
-					continue
-				}
-				_, slice, _ := record.SliceTask(task.spec.Key)
-				if _, slot, triage := record.TriageTask(task.spec.Key); triage {
-					slice = slot
-				}
-				body := readExcerptInput(art.Path, record.MaxBytes)
-				rec, err := record.Decode(body, record.Expect{RunID: a.job.Attempt.RunID, AttemptID: a.job.Attempt.ID,
-					Snapshot: a.snapshot.Digest, Slice: slice, Lookup: lookup})
-				if err != nil || !rec.Accepted() {
-					continue
-				}
-				if rec.Session != nil || rec.Recheck != nil {
-					g.addDirect(rec, lookup)
-					continue
-				}
-				g.addRecord(rec, task.spec.Key == "review.investigate")
 			}
 		}
 		if host == nil && task.status.Terminal() && len(task.manifest.Artifacts) > 0 {
@@ -126,77 +105,20 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 	}
 }
 
-// excerptRequest is one window to read: a model citation (the range from
-// its first line to the longest end among citations sharing that start) or
+// excerptRequest is one window to read: a place a stage named (the range from
+// its first line to the longest end among places sharing that start) or
 // the context of a tool diagnostic.
 type excerptRequest struct {
 	sourceexcerpt.Key
 	model, document bool
 }
 
-// excerptGroups holds an attempt's requests by kind, one group per record or
-// observation document. findings are the citations of candidates and
-// verifications (what a report finding shows), cited every other citation
-// of model output, workflow the read-change-test triple of the whole
-// investigation.
+// excerptGroups holds an attempt's requests by kind, one group per stage
+// record or observation document. findings are the lines the stages' problems
+// and their rechecks point at, ends the last line of each such request.
 type excerptGroups struct {
-	findings, cited, workflow, diagnostics [][]excerptRequest
-	ends                                   map[excerptRequest]int
-}
-
-func (g *excerptGroups) model(evidence []record.Excerpt) []excerptRequest {
-	var keys []excerptRequest
-	for _, e := range evidence {
-		req := excerptRequest{Key: sourceexcerpt.Key{Path: e.Path, SHA256: e.SHA256, Line: e.Start}, model: true, document: e.Kind == "document"}
-		keys = append(keys, req)
-		g.ends[req] = max(g.ends[req], e.End)
-	}
-	return keys
-}
-
-func (g *excerptGroups) addRecord(rec record.Record, investigate bool) {
-	findings := rec.FindingEvidence()
-	if keys := g.model(findings); len(keys) > 0 {
-		g.findings = append(g.findings, keys)
-	}
-	// The other citations only: a finding citation the budget refused
-	// waits for the findings' own later pass, not the other class's share.
-	other := slices.DeleteFunc(rec.CitedEvidence(), func(e record.Excerpt) bool {
-		return slices.ContainsFunc(findings, func(f record.Excerpt) bool { return f.ID == e.ID })
-	})
-	if keys := g.model(other); len(keys) > 0 {
-		g.cited = append(g.cited, keys)
-	}
-	if investigate && rec.WorkflowReading != nil {
-		g.workflow = append(g.workflow, g.model(rec.WorkflowReadingEvidence()))
-	}
-}
-
-// addDirect asks for the windows a direct review finding shows
-// (docs/REPORT.md#직접-검토): the locations of an accepted session's
-// candidates and the code a refuting recheck cited.
-func (g *excerptGroups) addDirect(rec record.Record, lookup func(string) (string, bool)) {
-	var evidence []record.Excerpt
-	if s := rec.Session; s != nil {
-		for _, c := range s.Candidates {
-			locs := c.Locations
-			if f := s.CandidateFinding(c); f != nil {
-				locs = f.Locations
-			}
-			for _, l := range locs {
-				if sha, ok := lookup(l.Path); ok {
-					evidence = append(evidence, record.Excerpt{Path: l.Path, SHA256: sha, Start: l.StartLine, End: l.EndLine,
-						Kind: cmp.Or(record.SourceKind(l.Path), "document")})
-				}
-			}
-		}
-	}
-	if rec.Recheck != nil {
-		evidence = append(evidence, rec.Evidence...)
-	}
-	if keys := g.model(evidence); len(keys) > 0 {
-		g.findings = append(g.findings, keys)
-	}
+	findings, diagnostics [][]excerptRequest
+	ends                  map[excerptRequest]int
 }
 
 // addStage asks for the lines a stage's problems, and what the recheck said
@@ -226,7 +148,7 @@ func (g *excerptGroups) addStage(part stagedoc.Part, lookup func(string) (string
 }
 
 func (g excerptGroups) empty() bool {
-	return len(g.findings)+len(g.cited)+len(g.workflow)+len(g.diagnostics) == 0
+	return len(g.findings)+len(g.diagnostics) == 0
 }
 
 // excerptReader reads windows of a snapshot file (snapshotReader in a run).
@@ -258,31 +180,26 @@ func (r snapshotReader) Diagnostic(e source.Entry, anchor int) (sourceexcerpt.Ex
 	return x, why == ""
 }
 
-// Byte floors of the excerpt bundle (sourceexcerpt.MaxBytes in all): what
-// the finding citations, the read-change-test triple and the other model
-// citations must leave for the classes after them. A window is at most about
-// 2 KB (1,800 bytes of text plus path and bounds), so the triple's floor
-// holds three of them, the other citations' about 15 and the diagnostics'
-// about 30 (more of their 9-line windows, which are usually smaller).
 const (
-	excerptFloorWorkflow    = 8 << 10
-	excerptFloorCited       = 32 << 10
-	excerptFloorDiagnostics = 64 << 10
+	// excerptFloorDiagnostics are the bytes of the excerpt bundle
+	// (sourceexcerpt.MaxBytes in all) the finding citations must leave for the
+	// tool diagnostics. A window is at most about 2 KB (1,800 bytes of text
+	// plus path and bounds), so it holds about 50; a diagnostic's 9-line
+	// window is usually smaller.
+	excerptFloorDiagnostics = 104 << 10
 	// excerptOmissionRoom is held back from the windows for the omissions
 	// list of sourceexcerpt.OmittedVersion: about 50 entries.
 	excerptOmissionRoom = 8 << 10
 )
 
 // collect reads the windows in the order they get room: the citations of
-// report findings first, the workflow triple, the other model citations,
-// tool diagnostics, then whatever was refused or not reached. Each class may
-// spend the bytes left minus the floors of the classes after it, so no class
-// is starved to nothing by an earlier one, and bytes a class leaves unused
-// flow to the next. Item counts are bounded too: half the cap for finding
-// citations, three more for the triple, 64 more for other citations. Each
-// pass takes one request of every group in turn, so one large record cannot
-// crowd out another. A window the byte budget refused is not marked done: a
-// later pass with more room may still take it. wide is whether the
+// report findings first, tool diagnostics, then whatever was refused or not
+// reached. The findings may at first spend the bytes left minus the
+// diagnostics' floor and take half the item cap, so neither class is starved
+// to nothing by the other, and what one leaves unused the other may take.
+// Each pass takes one request of every group in turn, so one large record
+// cannot crowd out another. A window the byte budget refused is not marked
+// done: a later pass with more room may still take it. wide is whether the
 // controller reads sourceexcerpt.WideVersion (nodeproto.Job): only then may
 // a bundle hold more than sourceexcerpt.NarrowMaxItems windows, and only such
 // a bundle is written as that edition. omissions is whether it reads
@@ -387,13 +304,9 @@ func (g excerptGroups) collect(run, attempt, snapshot string, files map[string]s
 			}
 		}
 	}
-	add(g.findings, capItems/2, excerptFloorWorkflow+excerptFloorCited+excerptFloorDiagnostics)
-	add(g.workflow, min(capItems, len(doc.Items)+3), excerptFloorCited+excerptFloorDiagnostics)
-	add(g.cited, min(capItems, len(doc.Items)+sourceexcerpt.NarrowMaxItems/2), excerptFloorDiagnostics)
+	add(g.findings, capItems/2, excerptFloorDiagnostics)
 	add(g.diagnostics, capItems, 0)
 	add(g.findings, capItems, 0)
-	add(g.workflow, capItems, 0)
-	add(g.cited, capItems, 0)
 	add(g.diagnostics, capItems, 0)
 	if omissions {
 		budget += excerptOmissionRoom

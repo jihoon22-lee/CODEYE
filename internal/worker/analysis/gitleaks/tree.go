@@ -25,8 +25,8 @@ import (
 
 // Scan of the merge-base text of a pull request (A116,
 // docs/ANALYZERS.md#gitleaks): the acquisition writes the base version of
-// the changed files whose removed lines the review could send into a tree
-// at their base paths, and gitleaks scans it with the head scan's argv,
+// the changed files that lost lines into a tree at their base paths, and
+// gitleaks scans it with the head scan's argv,
 // configuration and report template. Nothing of the repository configures
 // it: the tree holds no ignore file (Reads), and the head's
 // .gitleaksignore names head lines, so it is not applied. No secret value

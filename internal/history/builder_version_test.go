@@ -43,7 +43,7 @@ func checkHistoricalBaseline(t *testing.T, version string) {
 		Change: &report.PullRequestChange{State: report.ChangeComputed, MergeBase: "0123456789abcdef0123456789abcdef01234567", FilesChanged: 1,
 			LinesAdded: 2, LinesRemoved: 1, Level: "full", FilesListed: 1, Description: "sent", Limitations: []string{}}}
 	cur.Report.Documents = &report.DocumentsSection{Comparisons: []report.DocComparison{{Status: "match", Statement: "same behavior", Followup: true}}}
-	cur.Report.Gaps = []report.Gap{{Section: report.SectionDocuments, Code: record.LimDocumentScopeItemsOmitted}}
+	cur.Report.Gaps = []report.Gap{{Section: report.SectionDocuments, Code: "document_scope_items_omitted"}}
 	cur.Report.CodeReview = &report.CodeReviewSection{
 		Strengths: []record.Strength{{Title: "guarded return"}},
 		Ledger: &report.ReviewLedger{Files: []report.LedgerFile{{Path: "a.go", ModuleID: "go:.", TotalLines: 12,

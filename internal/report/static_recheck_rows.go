@@ -15,19 +15,17 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// The rows of the static analysis area the report shows first, for the
-// worker's recheck of static analysis results (docs/REVIEW.md#정적-분석-결과-다시-확인,
-// A188). A row is one tool finding as the decoders build it (the
+// The rows of the static analysis area the report shows first, for the stage
+// that judges tool results against the code (A188). A row is one tool finding as the decoders build it (the
 // observations of one rule, place and message with a verified location);
 // it is shown first when the report's grade puts it on the default list
 // (gradeContext.observation, toolFindingReference) and its area is static
 // analysis. The worker calls these functions with the documents it reads
-// so that it rechecks exactly the rows the report would show first.
+// so that the stage judges exactly the rows the report would show first.
 
 // StaticRecheckRow is one static analysis row the report shows first.
-// ObservationID is the first observation of its finding, the one a recheck
-// record names (record.RecheckTarget.ObservationID); Severity is the
-// finding's default severity.
+// ObservationID is the first observation of its finding, the one a judgement
+// names; Severity is the finding's default severity.
 type StaticRecheckRow struct {
 	ObservationID      string
 	Tool, RuleID       string

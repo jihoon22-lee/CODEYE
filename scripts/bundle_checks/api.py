@@ -1161,6 +1161,12 @@ def check_doctor_operations(validator, example) -> None:
     bad["operations"]["opencode"]["copy"].update(status="none")
     cases.append(("no copy with a copy path", bad))
     bad = copy.deepcopy(example)
+    bad["operations"]["retired_settings"] = []
+    cases.append(("an empty list of retired settings", bad))
+    bad = copy.deepcopy(example)
+    bad["operations"]["retired_settings"] = ["agent.model.relay_file=/abs/path"]
+    cases.append(("a retired setting with its value", bad))
+    bad = copy.deepcopy(example)
     bad["checks"] = [c for c in bad["checks"] if c["id"] != "database"] + [{"id": "model", "status": "unverified", "reason": "adapter_contract_pending"}]
     cases.append(("a check that is no longer reported", bad))
     # The offline readiness section (docs/OPERATIONS.md#오프라인-준비-점검) is optional and closed.

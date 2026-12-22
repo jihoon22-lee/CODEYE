@@ -51,7 +51,7 @@ func TestEditFileSetsOffline(t *testing.T) {
 }
 
 // Offline, the model is reached only through an endpoint the operator
-// named: a key file with base_url or the relay. OpenCode's own login, a key
+// named: a key file with base_url. OpenCode's own login, a key
 // file without base_url and a keyless model are refused.
 func TestOfflineModelNeedsAnEndpoint(t *testing.T) {
 	if runtime.GOOS == "windows" {

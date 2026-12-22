@@ -145,11 +145,11 @@ func validateReport(r Report, x *rules) error {
 	}
 	arts := map[string]bool{}
 	artifactSizes := map[string]int64{}
-	workflowKey := (WorkflowReviewDecoder{}).Key()
-	readingKey := (WorkflowReadingDecoder{}).Key()
-	citedKey := (CitedReviewDecoder{}).Key()
-	triageKey := (TriageReviewDecoder{}).Key()
-	leadsKey := (LeadsReviewDecoder{}).Key()
+	workflowKey := reviewRecordKey(record.SchemaVersionWorkflow)
+	readingKey := reviewRecordKey(record.SchemaVersionWorkflowReading)
+	citedKey := reviewRecordKey(record.SchemaVersionCitedLines)
+	triageKey := reviewRecordKey(record.SchemaVersionTriage)
+	leadsKey := reviewRecordKey(record.SchemaVersionLeads)
 	for _, a := range r.Artifacts {
 		if !domain.ValidID(a.ID) || arts[a.ID] || !hex64.MatchString(a.SHA256) || a.SizeBytes < 0 {
 			return invalidf("artifact %s is invalid", a.ID)

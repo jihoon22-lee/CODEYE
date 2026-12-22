@@ -319,12 +319,9 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
   - 포함 문자열: `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY`, `CREDENTIAL`, `ACCESS_KEY`, `DATABASE_URL`, `_DSN`.
   - 접두어: `AWS_`, `AZURE_`, `CODEYE_DB`, `ANTHROPIC_`, `OPENAI_`, `OPENCODE_`.
 - 기본 환경에는 최소 시스템 경로, 언어·locale, 명시적 미러·CA, task 전용 temp만 둔다. 운영 DB URL, 사용자 SSH agent, 클라우드 토큰, Git 댓글 토큰을 전달하지 않는다. 환경변수 제거만으로 원래 계정 비밀에 대한 OS 파일 접근까지 막았다고 하지 않는다.
-- 모델 실행(OpenCode)은 같은 실행기를 쓰며 loopback relay에만 일회용 토큰을 준다([검토](REVIEW.md)).
-  - OpenCode 1.x의 모든 호출에는 시스템 설정 디렉터리를 실행별 빈 디렉터리로 바꾸는 `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 더 붙는다.
-  - 이 키가 더해져도 공급자 요청은 같다([OpenCode 2.x](REVIEW.md#opencode-2x)).
-  - 직접 읽기 호출은 워커가 그 호출 동안만 `127.0.0.1`에 여는 읽기 도구 서버와 그 서버의 일회용 token을 함께 받는다.
-  - 서버는 워커 프로세스 안의 goroutine이라 별도 프로세스가 없고, 호출이 끝나거나 취소되면 닫힌다.
-  - 예산을 넘긴 호출의 취소도 다른 취소처럼 프로세스 트리 정리를 확인한다([모델 직접 읽기](REVIEW.md#모델-직접-읽기)).
+- 모델 실행(OpenCode)은 같은 실행기를 쓴다([세션 호출](REVIEW.md#세션-호출)).
+  - 워커가 메시지가 도는 동안만 `127.0.0.1`에 여는 [도구 서버](#명령-도구)와 그 서버의 일회용 token을 함께 받는다. 서버는 워커 프로세스 안의 goroutine이라 별도 프로세스가 없고, 메시지가 끝나거나 취소되면 닫힌다.
+  - 한도로 끝낸 메시지도 다른 취소처럼 프로세스 트리 정리를 확인한다.
 - 실행기는 네트워크를 막거나 제한하지 않는다. 내려받지 않는 분석기는 `GOPROXY=off` 같은 도구 설정으로 오프라인을 지킨다. 의존성 받기는 레지스트리 주소를 argv·환경변수로 정할 뿐이며, 도구가 다른 주소로 접속하지 않는다는 것은 도구 설정에 기대고 플랫폼이 강제하지 않는다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
 
 ### 실행별 파일
@@ -495,7 +492,7 @@ records := a.Commands()                                                 // 모�
 
 | 도구 | 하는 일 |
 |---|---|
-| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [모델 직접 읽기](REVIEW.md#모델-직접-읽기)와 같은 안전 관문을 거치고, 읽을 수 없는 파일은 이유별 수로 알린다 |
+| `list_files`, `read_file`, `search` | 스냅샷을 읽는다. 작업 사본이 아니다. [읽어도 되는 파일](REVIEW.md#모델-입력의-비밀값-선별)만 주고, 읽을 수 없는 파일은 이유별 수로 알린다 |
 | `run(command, purpose)` | 셸 명령 하나를 `/work`에서 돌린다. 2분 안에 끝나지 않으면 번호를 돌려주고 계속 돈다 |
 | `output(id, wait_seconds)` | 마지막으로 읽은 곳부터 이어 읽는다. 끝나기를 110초까지 기다린다 |
 | `stop(id)` | 명령과 그것이 띄운 모든 프로세스를 끝낸다 |
@@ -579,10 +576,9 @@ codeye agent --controller URL --state-dir DIR [--name NAME] [--enroll-token-file
               [--python /abs/python3] [--uv /abs/uv] [--pip-index-url URL]
               [--maven-repository-url URL]]
              [--opencode /abs/opencode --model PROVIDER/MODEL
-              [--model-config-file PATH] [--model-credential-file PATH | --model-relay-file PATH]
+              [--model-config-file PATH] [--model-credential-file PATH] [--model-effort LEVEL]
               [--opencode-login managed|store|home] [--opencode-data-dir PATH]]
-             [--model-timeout 180s] [--model-source-root ID ...]
-             [--review-max-calls 15..2013] [--review-parallel 1..16]
+             [--model-timeout 600s] [--model-source-root ID ...]
              [--go-build-cache=false] [--go-build-cache-max-bytes N]
              [--storage-quota AREA=BYTES ...] [--storage-log-dir DIR]
              [--retention-mode report|apply|off] [--retention-every 24h] [--retention-older-than 720h]
@@ -606,15 +602,10 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--browser` | [격리 공간](#격리-공간)이 쓸 Chromium 계열 실행 파일의 절대 경로. 지정하지 않으면 워커가 [찾는다](OPERATIONS.md#앱-화면-시험의-브라우저). Hello `browser_executable`로 간다. |
 | `--repo-code-source-root ID` | 그 local source root에서 저장소 코드를 실행하는 분석 작업을 허가한다. ID는 `--source-root` 매핑이 있어야 한다([분석기](ANALYZERS.md)). |
 | `--dependency-fetch` 외 의존성 옵션 | 의존성 받기 운영자 스위치(기본 꺼짐)와 캐시·예산·Go 받기 설정, npm 레지스트리(`--npm-registry`)와 Python index(`--pip-index-url`), Maven 저장소(`--maven-repository-url`), 패키지 관리자 경로(`--npm`·`--pnpm`·`--yarn`·`--python`·`--uv`, JS 관리자는 `--node`도 쓴다). 패키지 관리자는 hello `dependencies.package_managers`로 간다. 스위치가 꺼져 있으면 다른 의존성 옵션은 쓰이지 않는다. 켜면 hello `dependencies`로 워커에 전달되고, run마다 프로젝트 선택 `fetch_dependencies`도 켜져 있어야 계획한다([의존성 준비](ARCHITECTURE.md#의존성-준비), [분석기](ANALYZERS.md#에이전트-플래그)). |
-| `--opencode`, `--model`, `--model-config-file`, `--model-credential-file`, `--model-relay-file`, `--model-timeout`, `--model-source-root` | 모델 실행, OpenCode JSON·JSONC 설정과 인증 파일(경로만 받고 워커가 읽는다), 호출당 제한시간(기본 600초, 1초~30분), root별 모델 전송 승인([검토](REVIEW.md#모델-설정)). 키 파일과 relay 파일은 함께 쓰지 않는다. |
-| `--opencode-login managed\|store\|home`, `--opencode-data-dir ABSOLUTE_PATH` | 호출이 모델 인증정보를 얻는 길. `store`는 데이터 디렉터리(필수), `home`은 서비스 계정의 홈(`HOME`)을 쓰며 둘 다 키 파일·relay와 함께 쓰지 않는다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)). |
-| `--model-effort LEVEL`, `--model-roles JSON` | 모든 검토 호출의 추론 effort와 역할별 모델·effort·호출 출력 상한·호출 제한시간(`agent.model.effort`·`roles`와 같은 값, JSON 객체 하나가 argv 한 칸). 주지 않으면 effort를 보내지 않고 모든 역할이 위 설정을 쓴다. 틀린 값은 사용 오류다. Hello `model_effort`·`model_roles`로 워커에 간다([검토](REVIEW.md#역할별-모델-설정)). |
-| `--model-explore`, `--model-explore-budget JSON` | 조사·검증 호출의 모델 직접 읽기와 그 예산(`agent.model.explore`·`explore_budget`과 같은 값, `{tool_calls, bytes, read_lines, read_bytes, grace}`, 0은 기본값). 역할별로 끄거나 켜는 값은 `--model-roles`의 `explore`다. 주지 않으면 어떤 호출도 직접 읽지 않는다. 확인하지 않은 provider 종류, relay, 기록이 담지 못하는 예산은 사용 오류다. Hello `model_explore`·`model_explore_budget`으로 워커에 간다([검토](REVIEW.md#모델-직접-읽기)). |
-| `--opencode-copy-unused` | `--opencode`가 서비스의 OpenCode 사본이 아니다(사본이 없거나 맞지 않거나 복사가 실패함, [운영](OPERATIONS.md#opencode-판-고정)). `up`·`start`가 붙이는 표시일 뿐 부르는 실행 파일은 바꾸지 않으며, 검토 단계 기록에 `opencode_copy_unused`가 남는다. Hello `model_copy_unused`로 워커에 간다. |
-| `--model-investigation-split`, `--model-investigation-perspectives`, `--model-repository-map`, `--model-review-supplements` | 비교 후보 스위치(`agent.model.investigation_split`·`investigation_perspectives`·`repository_map`·`review_supplements`와 같은 값). 주지 않으면 모두 꺼져 요청이 그대로다. Hello `model_review_options`(켠 이름의 정렬된 목록)로 워커에 가고 분석 입력 키에 든다([검토](REVIEW.md#조사-분리와-보충-후보)). |
-| `--review-request-bytes N`, `--review-output-tokens N` | AI 코드 검토 요청 하나의 메시지 바이트(기본 262,144, 40,000~1,048,576)와 호출당 출력 토큰(기본 16,384, 1,536~65,536). 모든 역할의 코드 원문·단위·서술·후보 상한을 이 둘에서 계산한다. 범위 밖이면 사용 오류다. Hello `review_request_bytes`·`review_output_tokens`로 워커에 간다([검토](REVIEW.md#요청-크기)). |
-| `--review-max-calls N` | attempt당 AI 코드 검토 호출 상한(기본 99, 15~2,013). 일반 검토에는 최대 207회가 적용된다([안내서](GUIDE.md#모델-검토-설정)). 범위 밖이면 사용 오류다. 전체 역할 다섯 개가 최대 15회를 쓰고 남은 호출로 모듈 단위 slice를 차례로 허용한다. Hello `review_max_calls`로 워커에 전달되고 run 요청으로는 바꿀 수 없다([검토](REVIEW.md#모듈-단위-검토-분할)). |
-| `--review-parallel N` | attempt 안에서 함께 실행할 독립 검토 단위 수(slice 단위(조사·단서 후속 조사·검증), `review.contract`, 분류 쌍. 기본 4, 1~16). 1이면 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `review_parallel`로 워커에 가고, 이 필드가 없는 hello는 1이다. `--model-relay-file`을 쓰거나, 서비스에서 attempt가 읽은 `agent.model.relay_file`이 relay를 고르면 1로 실행한다. relay가 요청을 하나씩 처리하기 때문이다. 호출 수·비용·보고서는 병렬도와 관계없이 같다([호출 상한과 승인](REVIEW.md#호출-상한과-승인)). |
+| `--opencode`, `--model`, `--model-config-file`, `--model-credential-file`, `--model-timeout`, `--model-source-root` | 모델 실행, OpenCode JSON·JSONC 설정과 인증 파일(경로만 받고 워커가 읽는다), 자기 상한이 없는 호출의 제한시간(기본 600초, 1초~30분), root별 모델 전송 승인([모델 설정](REVIEW.md#모델-설정)). |
+| `--opencode-login managed\|store\|home`, `--opencode-data-dir ABSOLUTE_PATH` | 호출이 모델 인증정보를 얻는 길. `store`는 데이터 디렉터리(필수), `home`은 서비스 계정의 홈(`HOME`)을 쓰며 둘 다 키 파일과 함께 쓰지 않는다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)). |
+| `--model-effort LEVEL` | 모든 대화의 추론 effort(`agent.model.effort`와 같은 값). 주지 않으면 effort를 보내지 않는다. 틀린 값은 사용 오류다. Hello `model_effort`로 워커에 간다([모델 설정](REVIEW.md#모델-설정)). |
+| `--model-relay-file`, `--model-roles`, `--model-explore`, `--model-explore-budget`, `--model-investigation-split`, `--model-investigation-perspectives`, `--model-repository-map`, `--model-review-supplements`, `--review-max-calls`, `--review-parallel`, `--review-request-bytes`, `--review-output-tokens`, `--model-review-path`, `--model-recheck-static-off`, `--opencode-copy-unused` | 더 쓰지 않는다. 한 릴리스 동안 읽고 무시하며, 시작할 때 이름을 한 줄로 알린다([A241](DECISIONS.md#분석-단계)). |
 | `--storage-quota AREA=BYTES`, `--storage-log-dir` | 노드 저장 영역 상한(`snapshot`, `workspace`, `cache`, `logs`, 영역마다 한 번)([운영](OPERATIONS.md)). |
 | `--retention-mode`, `--retention-every`, `--retention-older-than` | 노드의 주기적 보존 정리. 기본 `report`(지울 것을 세기만 함), 하루마다, 30일보다 오래된 snapshot·작업 사본·은퇴한 디렉터리. `apply`일 때만 지우고 `off`는 돌지 않는다. 시작 1분 뒤 첫 정리를 한다([보존 정리](OPERATIONS.md#보존-정리), A98). |
 | `--offline`, `--ca-bundle` | 오프라인 모드와 더할 CA 묶음([오프라인 모드](OPERATIONS.md#오프라인-모드)). |
@@ -693,14 +684,14 @@ codeye worker      # agent가 실행한다. 옵션 없음.
    - PR 실행은 확보할 때 merge base부터 head까지의 변경을 계산해 스냅샷 옆 `change-context.json`에 두고, 고정 snapshot의 재시도는 그 파일을 읽는다.
    - 계산은 자기 제한시간과 크기 한도를 따로 갖고, 한도에 걸린 Git 단계는 프로세스 그룹 정리를 확인한 뒤 변경 내용 없음(`time_budget`·`history_too_large`)으로 끝나 스냅샷 취득을 실패시키지 않는다.
    - 정리를 확인하지 못하면(Linux가 아닌 OS 포함) 다른 Git 명령처럼 `recovery_required`다([PR 변경 내용](REVIEW.md#pr-변경-내용)).
-   - 그 뒤 bare 저장소를 지우기 전에 지운 줄을 보낼 수 있는 파일의 merge base 쪽 내용을 노드의 gitleaks로 검사해 스냅샷 옆 `change-base-scan.json`에 둔다(A116).
-   - 이 검사도 자기 제한시간(기본 1분)과 크기 한도를 갖고, 넘거나 gitleaks가 없으면 그 파일의 지운 줄을 보내지 않을 뿐 취득은 끝난다.
+   - 그 뒤 bare 저장소를 지우기 전에 줄을 지운 파일의 merge base 쪽 내용을 노드의 gitleaks로 검사해 스냅샷 옆 `change-base-scan.json`에 둔다(A116).
+   - 이 검사도 자기 제한시간(기본 1분)과 크기 한도를 갖고, 넘거나 gitleaks가 없으면 그 파일을 검사하지 않은 것으로 적고 취득은 끝난다.
    - gitleaks는 실행기로 돌고 취득 intent가 감싸며, 제한시간에 걸린 프로세스의 정리를 확인하지 못하면 취득이 `recovery_required`다.
 3. intent done → `inputs_identified` 이벤트 → `source_manifest` artifact → `snapshot_fixed` 이벤트. `inputs_identified`는 소스 내용과 분석 환경의 digest를 보낸다. controller가 `skip`으로 답해 생략하면 방금 만든 스냅샷 사본을 지우고 `skipped`(reason `inputs_unchanged`)로 완료한다([입력이 같은 예약 실행의 생략](#입력이-같은-예약-실행의-생략)).
 4. 저장소 설정 파일(`.codeye.yml`, A114)을 읽는다.
    - 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다).
    - 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다.
-   - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 AI 코드 검토의 보기와 보고서 생성기의 분류에 쓰인다.
+   - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 정적 분석 단계의 입력과 보고서 생성기의 분류에 쓰인다.
    - 기록은 result manifest의 `repository_settings`에 남는다. 계획한 뒤에 `exclude`가 통째로 뺀 모듈의 언어와 경로(`excluded_modules`)를 더한다. 작업에 `excluded_modules: true`가 있을 때만 적으며, 이전 controller는 이 표지를 싣지 않는다([A219](DECISIONS.md#분석-단계)).
    - 작업에 `tool_settings: true`가 있으면 저장소의 도구 설정 파일(ruff·clippy·gitleaks·타입 검사기 등)을 실행하지 않고 자료로 읽어 result manifest의 `tool_settings`에 싣는다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)). 보고서의 표시 등급에만 쓰인다.
    - `tool_options: true`도 있으면 그 기록이 옵션 판(`edition: 2`)이고 mypy 관찰에 `extra_option`이 실릴 수 있다([A177](DECISIONS.md)). 에이전트는 `tool_settings`와 함께일 때만 이 표지를 넘긴다. 이전 controller는 이 표지를 싣지 않아 이전 기록을 받는다.
@@ -742,20 +733,20 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 넘는 패턴은 그 항목만 `pattern_budget_exceeded`로 거절한다.
   - 그래서 경로 하나를 맞추는 일은 경로 길이의 고정 배수를 넘지 않고(시험이 일의 양을 센다), 워커와 생성기는 경로마다 결과를 기억해 한 run·한 보고서 생성에서 경로를 한 번만 맞춘다.
   - 16MiB인 스냅샷 manifest의 최악은 생성기 한 번에 수 초다.
-- **`include`.** glob이 아닌 경로 목록(run 범위 `paths`와 같은 검사, 100개)이다. run 범위와 겹치는 부분으로 실제 범위를 좁힌다(요청이 `full`이면 `include`가, `paths`면 겹치는 경로가 범위다). 겹치는 것이 없으면 적용하지 않고 `include_outside_run_scope`로 거절한다. 사람이 고른 범위가 저장소 파일보다 앞선다. 이 범위는 run 범위 `paths`와 같은 길로 탐색·의존성 받기·기존 테스트·분석기 계획·AI 코드 검토에 간다.
-- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. AI 코드 검토는 제외 경로 파일을 읽지 않고 그 관찰도 해석 요청에 싣지 않는다([AI 코드 검토](REVIEW.md)). 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
-- **비밀정보는 설정 밖이다.** 비밀정보 분석기는 요청한 run 범위 전체를 읽고(`include`도 적용하지 않는다) 그 관찰은 제외 경로에 있어도 걸러지지 않는다. 그 규칙은 끌 수 없다(`secrets_not_disableable`). 비밀정보 결과로 모델 입력에서 뺀 파일은 그대로 빠지고, 설정은 모델이 읽을 파일을 줄이기만 한다.
-- **PR 실행.** head 스냅샷이 아니라 고정한 base 커밋의 파일을 쓴다. 읽는 것은 base 커밋의 그 한 파일뿐이다(위 attempt 순서 4). base에 파일이 없으면 설정 없음이고, base를 읽지 못하면 head를 믿지 않고 설정 없이 분석하며 `repository_settings_unavailable`을 남긴다. head의 파일이 base와 다르면 보고서가 그 사실과 두 digest를 보이고 바뀐 설정 파일은 다른 변경 파일처럼 검토 대상이다.
+- **`include`.** glob이 아닌 경로 목록(run 범위 `paths`와 같은 검사, 100개)이다. run 범위와 겹치는 부분으로 실제 범위를 좁힌다(요청이 `full`이면 `include`가, `paths`면 겹치는 경로가 범위다). 겹치는 것이 없으면 적용하지 않고 `include_outside_run_scope`로 거절한다. 사람이 고른 범위가 저장소 파일보다 앞선다. 이 범위는 run 범위 `paths`와 같은 길로 탐색·의존성 받기·기존 테스트·분석기 계획·분석 단계에 간다.
+- **`exclude`와 `disable_rules`는 분류다.** 도구는 설정이 없을 때와 같은 입력으로 실행한다(패키지 단위 도구는 제외 파일이 있어야 타입 검사를 한다). 보고서 생성기가 제외 경로의 관찰과 꺼진 규칙의 관찰, 그 관찰만으로 된 도구 발견을 빼고 항목마다 수를 센다. 입력 쪽에서 걸러 낼 수 없어 출력 쪽에서 거른다. 정적 분석 단계도 제외 경로의 관찰과 꺼진 규칙의 관찰을 받지 않는다. 모델의 읽기 도구는 제외 경로의 파일을 막지 않는다. 분석기 계획·의존성 받기·저장소 코드 실행 판단은 전체 manifest를 그대로 본다.
+- **비밀정보는 설정 밖이다.** 비밀정보 분석기는 요청한 run 범위 전체를 읽고(`include`도 적용하지 않는다) 그 관찰은 제외 경로에 있어도 걸러지지 않는다. 그 규칙은 끌 수 없다(`secrets_not_disableable`). 비밀정보 결과로 모델 입력에서 뺀 파일은 설정과 관계없이 빠진다.
+- **PR 실행.** head 스냅샷이 아니라 고정한 base 커밋의 파일을 쓴다. 읽는 것은 base 커밋의 그 한 파일뿐이다(위 attempt 순서 4). base에 파일이 없으면 설정 없음이고, base를 읽지 못하면 head를 믿지 않고 설정 없이 분석하며 `repository_settings_unavailable`을 남긴다. head의 파일이 base와 다르면 보고서가 그 사실과 두 digest를 보이고 바뀐 설정 파일은 다른 변경 파일처럼 분석한다.
 - **우선순위.** 프로젝트 스위치(`analysis.ignore_repository_settings`) → run 요청 범위 → 파일이다. 파일은 스위치와 요청을 넓히지 못한다. 스위치는 켤 때만 작업 필드로 실리므로 꺼진 값은 JSON에 없어 기존 digest가 바뀌지 않는다.
 - **생략 판단과의 관계.** 브랜치·로컬 run의 설정 파일은 스냅샷 파일이라 소스 내용 digest에 들고, 해석 규칙은 워커 실행 파일 digest에, 프로젝트 스위치와 controller의 표지(`repository_settings`)는 작업 필드로 분석 환경 digest에 든다. PR run은 생략하지 않는다. 한계 `repository_settings_excluded_files`·`repository_settings_rules_disabled`·`repository_settings_rejected`는 같은 소스에서 되풀이되므로 기준 보고서에 있어도 되고 `repository_settings_unavailable`은 아니다.
-- **모델 요청.** 파일이 없거나, 프로젝트가 무시하거나, 거절되거나, 적용할 항목이 하나도 없으면 작업에 설정을 싣지 않으므로 모델 요청은 설정이 없을 때와 바이트까지 같다. 적용할 항목이 있어도 어느 파일·관찰에도 맞지 않으면 마찬가지다(TC-769). 검토 지침은 이 사실을 모델에게 말하지 않는다. 제외 파일은 그 run의 검토 입력에 없을 뿐이다.
+- **적용할 것이 없을 때.** 파일이 없거나, 프로젝트가 무시하거나, 거절되거나, 적용할 항목이 하나도 없으면 작업에 설정을 싣지 않으므로 단계의 입력은 설정이 없을 때와 같다. 단계의 지침은 설정이 뺀 것을 모델에게 말하지 않는다.
 
 ### 분석기 동시 실행
 
-한 attempt의 task는 계획 순서대로 하나씩 실행하는 것이 기본이다. 예외는 둘이다. 검토 쌍은 `--review-parallel`로 함께 실행하고([호출 상한과 승인](REVIEW.md#호출-상한과-승인)), 읽기 전용 분석기는 attempt의 분석기 슬롯(`--analyzer-slots`) 안에서 함께 실행한다.
+한 attempt의 task는 계획 순서대로 하나씩 실행하는 것이 기본이다. 읽기 전용 분석기만 attempt의 분석기 슬롯(`--analyzer-slots`) 안에서 함께 실행한다.
 
 - **읽기 전용 분석기.** 분석기 서술의 `Slots`가 1 이상인 분석기 task다. 작업 사본과 스냅샷을 읽기만 하고, 쓰는 것은 자기 task scratch와 Go 분석기 셋이 함께 쓰는 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)뿐이며, 다른 task의 결과를 읽지 않는다. 빌드 캐시는 동시 사용에 안전하고 결과의 입력이 아니다(A105). 의존성 기록(`deps.*`)과 compile DB는 앞선 task가 만든 것을 읽으므로 이 구간보다 앞에 끝나 있다. 어떤 분석기가 이 등급인지는 [분석기 동시 실행 등급](ANALYZERS.md#동시-실행-등급)에 있다.
-- **혼자 실행하는 task.** 그 밖의 모든 task(환경·문서 탐색, 의존성 받기, compile DB 생성, 기존 테스트, 검토 역할, `Slots`가 0인 분석기, 저장소 코드를 실행하는 분석기 task)는 계획 위치에서 혼자 실행한다. 앞의 모든 task가 끝난 뒤 시작하고, 끝나기 전에는 뒤의 task가 시작하지 않는다. 순차 실행과 같다.
+- **혼자 실행하는 task.** 그 밖의 모든 task(환경·문서 탐색, 의존성 받기, compile DB 생성, 기존 테스트, 단계의 대화, `Slots`가 0인 분석기, 저장소 코드를 실행하는 분석기 task)는 계획 위치에서 혼자 실행한다. 앞의 모든 task가 끝난 뒤 시작하고, 끝나기 전에는 뒤의 task가 시작하지 않는다. 순차 실행과 같다.
 - **공유 구간.** 계획에서 읽기 전용 task가 이어진 구간이다. 구간 안의 task는 계획 순서로 시작한다. 실행 중인 task의 슬롯 합과 자기 슬롯이 attempt의 슬롯 수를 넘지 않을 때 시작하고, 슬롯이 슬롯 수보다 큰 task는 혼자 실행한다. 슬롯 수가 1이면 구간을 만들지 않는다.
 - **결과는 순차 실행과 같다.** task마다 자기 실행·산출물·상태·사유를 따로 기록하고, result manifest의 task 순서는 계획 순서다. 보고서는 완료 순서를 쓰지 않는다(산출물은 역할과 ID, task는 manifest 순서). 실행 시각만 다르다.
 - **실패와 시간 초과.** 한 task의 실패·시간 초과·미지원은 그 task의 상태일 뿐 형제 task를 멈추지 않는다(순차 실행과 같다). 제한시간은 실행마다 벽시계 시간이므로 함께 도는 도구 때문에 느려진 도구가 제한시간에 걸릴 수 있다. 그때는 숨지 않고 그 task가 `timed_out`이다. 제한 안에서 시간에 따라 결과가 조용히 달라지는 분석기(규칙별 제한시간에 걸린 규칙을 버리는 Opengrep)는 혼자 실행한다.
@@ -795,8 +786,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 그래서 관리 규칙 `codeye/program-diagnostics`는 program을 처음 만났을 때, 다른 규칙이 검사기에 묻기 전에, 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다.
   - program 진단은 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙인다([분석기](ANALYZERS.md#실행-규칙)).
   - 도구 오류의 내용과 수는 그대로이고 붙는 위치와 순서만 정해진다. 보고서에는 도구 오류의 수만 들어간다.
-- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task(탐색, 검토 역할)가 아래 한계다. 중복 타입 검사는 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)가 줄인다(A105). 위 측정값은 이 캐시가 없을 때의 값이다.
-- **화면.** 진행 표시는 단계별 task 수를 센다. 같은 단계의 여러 task가 함께 `running`이어도 단계는 `running`이고 끝난 수가 늘어난다. 검토 쌍이 이미 그렇게 표시된다.
+- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task가 아래 한계다. 중복 타입 검사는 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)가 줄인다(A105). 위 측정값은 이 캐시가 없을 때의 값이다.
+- **화면.** 진행 표시는 단계별 task 수를 센다. 같은 단계의 여러 task가 함께 `running`이어도 단계는 `running`이고 끝난 수가 늘어난다.
 
 ### runner 감싸기
 
@@ -806,8 +797,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`(`handler_error`)로 낮춘다.
   - 예외는 하나다. handler가 자기 호출이 한도로 직접 끝낸 프로세스를 결과에 프로세스 식별자(PID와 시작 시각)로 적고(`TaskResult.StoppedAtLimit`) 결과 판단에 넣은 경우다. 그 실행이 `cancelled`나 `timed_out`이고, 정리가 확인됐고, stdout이 잘리거나 불완전하지 않으면 성공의 근거로 받는다. 결과 manifest의 그 실행에는 `stopped_at_limit: true`가 붙고, manifest 검증도 이 표시가 있는 실행만 성공한 작업에 허용한다.
   - controller가 작업에 `limit_stops: true`를 실을 때만 이 예외를 쓴다. 이 표지가 없는 이전 controller는 표시가 있는 manifest를 거절하므로, 그때 워커는 handler가 적은 것을 무시한다.
-  - 같은 방식으로 작업의 `session_cap_stops: true`는 워커가 handler의 작업(`analysis.Job.SessionCapStops`)에 그대로 넘긴다. 검토 handler는 그때만 출력 상한에서 멈춘 세션 메시지를 `model_step_output_cap`으로 기록한다. 빈 상한 단계 뒤 받은 메시지와 단계 제한 표시의 규칙은 표지와 상관없다. 출력 상한에서 멈춘 OpenCode 프로세스는 스스로 끝나므로(`exited`) 이 예외와 상관없이 성공의 근거가 된다. [결정 A196](DECISIONS.md)
-  - 지금 이렇게 하는 handler는 직접 경로의 세션 작업(`review.session.dNN`)과 다시 확인 작업(`review.recheck.rNNN`·`oNNN`)뿐이다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](DECISIONS.md)
+  - 지금 이렇게 하는 handler는 분석 단계의 대화(`stage.*`)다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](DECISIONS.md)
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).
 
 ### attempt 결과
@@ -1165,13 +1155,13 @@ claim 응답의 job:
 - 프로세스 실행 중 DB 행 잠금을 유지하지 않는다.
 - 우선순위 등급, 대기 시간 aging, resource-fit 실패 횟수 노출, 대형 작업의 예약 슬롯은 설계 계약(미구현)이다. PR이 예약 작업을 늘 굶기는 정책을 기본으로 두지 않는다.
 - 한 노드가 함께 실행하는 분석기 슬롯은 많아야 워커 수 × `--analyzer-slots`다([분석기 동시 실행](#분석기-동시-실행)).
-- 한 노드의 동시 모델 요청은 많아야 워커 수 × `--review-parallel`이다. 전체 역할 다섯 개와 `review.scope`는 하나씩 실행하고 그 뒤의 검토 쌍만 함께 실행한다.
+- 한 노드의 동시 모델 요청은 많아야 워커 수다. attempt 하나는 대화를 하나씩 연다.
 - endpoint별 동시 모델 요청 상한(`model_max_inflight`)과 노드·endpoint 전체의 모델 semaphore는 설계 계약(미구현)이다.
 
 ### 자원 회계
 
 - 예약 수요는 attempt마다 고정값(CPU 1000m, 메모리 1 GiB, disk 1 GiB)이다. OS 제한이 아니라 admission 회계다.
-- 예약 수요는 `--review-parallel`과 관계없이 같다. 함께 실행하는 모델 요청마다 OpenCode 프로세스가 하나씩 뜬다. 이 저장소를 가짜 upstream으로 검토할 때 프로세스 하나가 약 0.5 GiB를 썼다. 병렬도 4에서 OpenCode 프로세스 전체의 최대 RSS는 2.0~3.1 GiB였다. 이 값은 0.5초마다 호스트의 모든 OpenCode 프로세스를 표본으로 센 대략값이며, 버전 확인과 끝나는 중인 프로세스가 섞인다. 메모리가 작은 노드는 병렬도를 낮춘다.
+- 모델 대화마다 OpenCode 프로세스가 하나씩 뜬다. 프로세스 하나가 약 0.5 GiB를 쓴다. 메모리가 작은 노드는 워커 수를 낮춘다.
 - CPU는 노드가 보고한 core 수를 정책 예산으로 보고 활성 예약 전체를 뺀다.
 - 메모리·disk는 OS가 실행 중 사용량을 이미 뺀 관측 여유다. 그래서 마지막 heartbeat 이후 만들어져 아직 관측에 반영되지 않은 예약만 뺀다. 관측 여유에서 모든 예약을 다시 빼는 이중 계산을 하지 않는다.
 - 관측 직후 아직 메모리를 쓰지 않은 워커는 다음 관측에서 과소 반영될 수 있다. 메모리·disk 관측은 heartbeat 간격만큼 늦다.
@@ -1340,15 +1330,14 @@ codeye serve --reconcile-interval 5s
   - 보고서 생성기 버전과 보고서 schema 버전
   - run이 시작한 [저장된 점검 목록](#점검-목록과-실행-방법의-저장)에서 사람이 마지막으로 고친 판의 번호. 사람이 고친 적이 있을 때만 넣는다. 분석이 저장한 판은 넣지 않는다. 그 판은 직전 분석의 결과라 넣으면 분석이 끝날 때마다 한 번 더 분석하게 된다([A223](DECISIONS.md)).
   - 분석 환경 digest는 다음을 담는다.
-    - 워커 실행 파일의 SHA-256(워커가 시작할 때 실행 중인 이미지 `/proc/self/exe`에서 한 번 계산한다. 분석기 해석기·검토 지침·opengrep 규칙 같은 내장 규칙·보고서 입력이 들어 있다).
+    - 워커 실행 파일의 SHA-256(워커가 시작할 때 실행 중인 이미지 `/proc/self/exe`에서 한 번 계산한다. 분석기 해석기·분석 지침·opengrep 규칙 같은 내장 규칙·보고서 입력이 들어 있다).
     - hello 전체에서 워커별 필드만 비운 것(설정된 도구 경로, 시작 때 확인한 분석기·도구 체인 버전과 쓸 수 없는 분석기, 시험·의존성·모델 설정)
     - 도구와 `agent.tools.browser`가 가리키는 실행 파일의 실제 경로·크기·수정 시각
     - Java classpath 목록 파일과 CA 묶음 파일의 내용 SHA-256.
     - 이 attempt에 정한 모델 설정 전체(`opencode.Config`)와 그 실행 파일 정체(서비스의 [OpenCode 사본](OPERATIONS.md#opencode-판-고정)을 부르는 attempt는 사본의 경로·크기·수정 시각 대신 사본의 릴리스와 SHA-256만 넣는다. 사본을 digest 폴더로 옮기거나 같은 파일을 다시 복사해도 키가 바뀌지 않고, 다른 파일이면 바뀐다)
-    - 인증정보 파일의 경로 정보(모델과 역할 모델마다 `provider`·`base_url`·`openai_compatible`, `api_key`는 넣지 않고 있는지만)
-    - relay 파일이 가리키는 상위 모델과 도구 왕복 수
+    - 인증정보 파일의 경로 정보(`provider`·`base_url`·`openai_compatible`, `api_key`는 넣지 않고 있는지만)
     - native 설정 파일은 그 digest.
-    - 그리고 job 전체에서 attempt마다 다른 필드(header, attempt, 자원 예약, 고정 스냅샷, run version, 보호 폴더 목록)만 비운 것(profile, scope, AI 코드 검토·저장소 코드·의존성 받기 허용과 서비스가 빼 둔 것, 소스 위치, PR, 발췌 판)이다.
+    - 그리고 job 전체에서 attempt마다 다른 필드(header, attempt, 자원 예약, 고정 스냅샷, run version, 보호 폴더 목록)만 비운 것(profile, scope, 모델 사용·저장소 코드·의존성 받기 허용과 서비스가 빼 둔 것, 소스 위치, PR, 발췌 판)이다.
   - hello·job·모델 설정 구조체의 새 필드는 넣을지 뺄지를 표에 정하지 않으면 시험(`TestHelloFieldsDecided`, `TestModelConfigFieldsDecided`, `TestJobFieldsDecided`)이 실패한다.
   - 워커 ID·data root·scratch 경로·lease 여유 같은 워커별 값은 넣지 않는다.
   - [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)의 위치(hello `go_build_cache_root`)와 그 캐시를 고르는 job의 `project_id`도 넣지 않는다.
@@ -1375,8 +1364,8 @@ codeye serve --reconcile-interval 5s
         - 노드에 도구가 없다는 일곱 사유(`javac_unavailable`, `java_release_unavailable`, `toolchain_unavailable`, `tool_unavailable`, `gcc_analyzer_unavailable`, `linker_unavailable`, `test_tool_unavailable`, 도구 구성이 키에 있다)
         - 도구·설정이 정하지 않은 것과 저장소 구조에서 나오는 사유
         - 의존성 받기를 허용하지 않아 건너뛴 사유
-        - 검토 정책 사유
-        - 보고서에 코드 발췌가 없다는 `controller_holds_no_snapshot_bytes`(발췌는 같은 도구 진단과 수락된 검토 기록에서 나오므로 같은 입력이면 같다. 발췌 업로드를 잃어도 빠지는 것은 보이는 발췌뿐이고 결과는 같다. 진단이 없는 보고서에는 늘 붙는다)
+        - 모델 사용 정책 사유
+        - 보고서에 코드 발췌가 없다는 `controller_holds_no_snapshot_bytes`(발췌는 같은 도구 진단과 수락된 단계 기록에서 나오므로 같은 입력이면 같다. 발췌 업로드를 잃어도 빠지는 것은 보이는 발췌뿐이고 결과는 같다. 진단이 없는 보고서에는 늘 붙는다)
         - 원인이 저장소에 있는 `go_module_unavailable`(`go.mod`를 읽을 수 없거나 replace가 모듈 밖을 가리킴, 네트워크를 쓰지 않는다)과 `java_classes_unavailable`(javac가 성공했지만 class가 없음)
         - 그리고 받기를 끈 노드의 모듈 캐시에 `go.sum`이 가리키는 모듈이 없는 `go_modules_not_cached`(그 모듈들의 캐시 상태가 키에 있다, A112)다.
       - `analysis_artifact_missing`(성공한 필수 task의 분석 기록을 읽지 못함)은 기록을 잃은 경우와 구별할 수 없어 허용하지 않는다.
@@ -1388,7 +1377,7 @@ codeye serve --reconcile-interval 5s
         - `opencode_version_unsupported`
         - `model_endpoint_not_configured`
         - 모듈 사용 가능 여부에 달린 `go_packages_unavailable`, `dependency_unavailable`, `registry_unreachable`, `model_credential_unavailable`
-        - 검토 결과를 잃거나 거절한 사유 등이다.
+        - 모델 결과를 잃거나 거절한 사유 등이다.
       - 시간 초과·예산·요청 한도·모델 출력·상한·탐색 예산·lease·quota·비정상 종료 사유는 이름으로 적지 않아도 거부된다.
       - `TestSkipBasisClassifiesEveryCode`는 코드가 내보내는 사유를 모두 찾아 허용·거부 어느 쪽에도 없는 사유가 있으면 실패한다.
       - 빈칸은 두 곳에서 본다.
@@ -1397,7 +1386,7 @@ codeye serve --reconcile-interval 5s
           - 한계(`limitations`)는 모두 허용 목록에 있어야 하고
           - AI 검토 항목은 `accepted`·`not_planned`이거나 허용된 task 사유로 끝난 것이어야 하며(`result_missing`·`result_rejected`·불완전한 수락은 분석)
           - 시험 상태는 `passed`나 `not_run`이어야 한다(그 밖의 값은 분석).
-      - 검토 기록 계보 불일치, 받지 못한 필수 artifact, 확인하지 못한 시험 실행도 한계로 나타나 분석한다.
+      - 모델 기록 계보 불일치, 받지 못한 필수 artifact, 확인하지 못한 시험 실행도 한계로 나타나 분석한다.
     - 최신 보고서가 있고 그 생성기 버전이 지금과 같다.
     - 그 보고서가 `schedule_skip_max_age_hours`(기본 168시간)보다 오래되지 않았다.
     - 그 보고서를 만든 attempt의 `inputs_digest`가 이 run의 키와 같다.
@@ -1438,7 +1427,7 @@ codeye serve --reconcile-interval 5s
   - 이는 분석을 한 번 더 하는 쪽의 어긋남이다.
   - 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다.
   - 기본 최대 나이 7일이 이 차이를 한정한다.
-  - AI 코드 검토는 같은 입력에서도 결과가 달라질 수 있으며, 생략은 같은 입력의 검토를 되풀이하지 않는다는 선택이다.
+  - 모델의 판단은 같은 입력에서도 결과가 달라질 수 있으며, 생략은 같은 입력의 분석을 되풀이하지 않는다는 선택이다.
   - 생략한 run은 확보한 스냅샷 사본을 그 자리에서 지우고, 지우지 못하면 워커 로그에 `skipped_snapshot_not_removed`를 남긴 채 노드 보존 정리가 회수한다.
 
 ### 예약 데이터

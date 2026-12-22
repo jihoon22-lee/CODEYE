@@ -47,7 +47,7 @@ type Destination struct {
 	// whose public endpoint OpenCode would use. "" with origin none.
 	Value string `json:"value,omitempty"`
 	// Origin: config, user_go_env, user_npm_config, model_key_file,
-	// relay_file, builtin_default or none.
+	// builtin_default or none.
 	Origin string `json:"origin"`
 	// Reason says why there is none (offline, not configured).
 	Reason string `json:"reason,omitempty"`
@@ -184,8 +184,6 @@ func modelDestination(cfg *instance.Config, menv instance.ModelEnv) Destination 
 		return Destination{Kind: "model_endpoint", Origin: "none", Reason: opencode.ReasonEndpointNotConfigured}
 	case err != nil || m == nil:
 		return Destination{Kind: "model_endpoint", Origin: "none", Reason: "model_not_configured"}
-	case m.RelayFile != "":
-		return Destination{Kind: "model_endpoint", Value: "loopback relay", Origin: "relay_file"}
 	}
 	if m.CredentialFile != "" {
 		if p, err := opencode.ReadCredential(m.CredentialFile, m.Provider()); err == nil && p.BaseURL != "" {

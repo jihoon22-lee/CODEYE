@@ -23,8 +23,7 @@ const (
 
 // Family is a group of rules that report the same kind of construct. Merge
 // says two tools reporting rules of this family on the same line of the
-// same file report the same construct (triage groups them, never the
-// findings, docs/REVIEW.md#도구-진단-분류).
+// same file report the same construct.
 type Family struct {
 	Name     string
 	Severity string
@@ -153,9 +152,6 @@ type Result struct {
 	// Severity is the lowered one and the reason says so.
 	Lowered bool
 }
-
-// Known reports whether a family decided the severity.
-func (r Result) Known() bool { return r.Family != "" }
 
 // Lookup is the default severity of a diagnostic of analyzer with the rule
 // pack id and version it ran with. notShipped says the diagnostic's file is

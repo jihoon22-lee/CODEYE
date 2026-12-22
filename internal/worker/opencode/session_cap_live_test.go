@@ -21,7 +21,7 @@ import (
 // reasoning only and the finish reason length (the step used its whole
 // output cap and wrote no answer); so is OpenCode's continuation request of
 // a message that holds MSG-CAPALL. The continuation of a message that holds
-// MSG-CAPTOOL calls codeye_read_source, and the request with its result
+// MSG-CAPTOOL calls codeye_read_file, and the request with its result
 // gets the answer. Every other request gets a short answer.
 // It keeps the output cap each request carried.
 type cappedChatUpstream struct {
@@ -77,7 +77,7 @@ func (u *cappedChatUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		chunk(map[string]any{}, "length", map[string]any{"prompt_tokens": 50, "completion_tokens": 2000, "total_tokens": 2050})
 	case callTool:
 		chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "call_cap_1", "type": "function",
-			"function": map[string]any{"name": "codeye_read_source", "arguments": `{"path":"app/charge.go","start_line":1,"end_line":3}`}}}}, nil, nil)
+			"function": map[string]any{"name": "codeye_read_file", "arguments": `{"path":"app/charge.go","start_line":1,"end_line":3}`}}}}, nil, nil)
 		chunk(map[string]any{}, "tool_calls", map[string]any{"prompt_tokens": 50, "completion_tokens": 5, "total_tokens": 55})
 	default:
 		chunk(map[string]any{"content": "ANSWER-PLAIN"}, nil, nil)
@@ -93,81 +93,68 @@ func (u *cappedChatUpstream) sent(n int) []any {
 	return append([]any(nil), u.caps[n:]...)
 }
 
-// TC-1618, TC-1619: through the real OpenCode 2.x binary, a session-role
-// message whose step the model server ends with the finish reason length and
-// reasoning only is followed by OpenCode's own continuation requests. When
-// the continuation answers (one request more), or calls a tool and then
-// answers, the message is answered with that text and counts the empty
-// capped step (TC-1619). When the two continuations are cut too, OpenCode
-// ends with its output-limit error and the message ends with
+// TC-1618, TC-1619: through the real OpenCode binary, a message whose step
+// the model server ends with the finish reason length and reasoning only is
+// followed by OpenCode's own continuation requests. When the continuation
+// answers (one request more), or calls a tool and then answers, the message
+// is answered with that text (TC-1619). When the two continuations are cut
+// too, OpenCode ends with its output-limit error and the message ends with
 // model_step_output_cap: no text, the cap named, the session still open for
-// the next message (TC-1618). A message with tools ends the same way. Without a role cap each request carries the model's own output
-// limit (131072 in the file); with output_tokens 2000 for the role, 2000.
-// Explicit opt-in, never a paid call: CODEYE_TEST_OPENCODE_BIN (2.x); the
-// model server is in-process on loopback.
+// the next message (TC-1618). A message with tools ends the same way. Each
+// request carries the output limit of the file's model (131072).
 func TestLiveSessionCapStop(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("session cap stop not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
+	const outputLimit = 131072
+	bin, release := liveBin(t)
 	up := &cappedChatUpstream{}
 	upstream := httptest.NewServer(up)
 	defer upstream.Close()
 	path := filepath.Join(t.TempDir(), "opencode.json")
-	file := withoutToolSources(registeredFile(upstream.URL, filepath.Join(t.TempDir(), "m"), "http://127.0.0.1:9/mcp", "max_tokens", true, 131072))
+	file := withoutToolSources(registeredFile(upstream.URL, filepath.Join(t.TempDir(), "m"), "http://127.0.0.1:9/mcp", "max_tokens", true, outputLimit))
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		roles map[string]RoleSetting
-		cap   float64
-	}{{nil, 131072}, {map[string]RoleSetting{SessionRoleRecheck: {OutputTokens: 2000}}, 2000}} {
-		cfg := Config{Executable: bin, Model: "local/Local LLM", ConfigFile: path, Timeout: 2 * time.Minute, Roles: tc.roles}
-		s, err := cfg.OpenSession(&executor.Executor{}, t.TempDir(), strings.Repeat("0", 64), SessionRoleRecheck, nil)
-		if err != nil {
-			t.Fatal(err)
+	cfg := Config{Executable: bin, Model: "local/Local LLM", ConfigFile: path, Timeout: 2 * time.Minute}
+	s, err := cfg.OpenSession(&executor.Executor{}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []struct {
+		text             string
+		tools, capped    bool
+		requests, called int
+	}{
+		{"MSG-ONE: answer.", false, false, 1, 0},
+		{"MSG-CAP: think.", false, false, 2, 0},
+		{"MSG-CAPTOOL: read.", true, false, 3, 1},
+		{"MSG-CAPALL: think.", false, true, 3, 0},
+		{"MSG-CAPALL: read.", true, true, 3, 0},
+		{"MSG-AFTER: answer.", false, false, 1, 0},
+	} {
+		message, calls := Message{Text: m.text}, func() int { return 0 }
+		if m.tools {
+			server := serveTools(t, liveSource{})
+			message.Server, message.ServerBytes, calls = server, 1<<20, func() int { return len(server.Calls()) }
 		}
-		for _, m := range []struct {
-			msg      Message
-			requests int
-			capped   bool
-			empty    int
-		}{
-			{Message{Text: "MSG-ONE: answer."}, 1, false, 0},
-			{Message{Text: "MSG-CAP: think."}, 2, false, 1},
-			{Message{Text: "MSG-CAPTOOL: read.", Explore: liveSource{}}, 3, false, 1},
-			{Message{Text: "MSG-CAPALL: think."}, 3, true, 0},
-			{Message{Text: "MSG-CAPALL: read.", Explore: liveSource{}}, 3, true, 0},
-			{Message{Text: "MSG-AFTER: answer."}, 1, false, 0},
-		} {
-			before := len(up.sent(0))
-			r := s.Send(t.Context(), m.msg)
-			caps := up.sent(before)
-			t.Logf("OpenCode %s, cap %v, %.20q: reason %q, text %q, cap reached %v, empty capped steps %d, declared %d, usage %+v, requests %d", r.Version, tc.cap, m.msg.Text, r.Reason, r.Text, r.OutputCapReached, r.CappedSteps, r.OutputCap, r.Usage, len(caps))
-			if releaseMajor(r.Version) < serverGeneration && r.Version != "" {
-				t.Skipf("OpenCode %s: sessions need 2.x", r.Version)
-			}
-			if m.empty > 0 && (r.Exploration == nil) != (m.msg.Explore == nil) {
-				t.Fatalf("%q: exploration %+v", m.msg.Text, r.Exploration)
-			}
-			want := ""
-			if m.capped {
-				want = ReasonStepOutputCap
-			}
-			if r.Reason != want || r.OutputCapReached != m.capped || (r.Text == "") != m.capped || r.CappedSteps != m.empty || r.Cleanup != executor.CleanupConfirmed || r.SessionID == "" || len(caps) != m.requests {
-				t.Fatalf("%q: %+v, %d requests", m.msg.Text, r, len(caps))
-			}
-			if wantCap := int(tc.cap); tc.roles != nil && r.OutputCap != wantCap {
-				t.Fatalf("declared %d", r.OutputCap)
-			}
-			for _, c := range caps {
-				if c != tc.cap {
-					t.Fatalf("a request carried max_tokens %v, want %v", c, tc.cap)
-				}
+		before := len(up.sent(0))
+		r := s.Send(t.Context(), message)
+		want := ""
+		if m.capped {
+			want = ReasonStepOutputCap
+		}
+		if r.Reason != want || r.OutputCapReached != m.capped || (r.Text == "") != m.capped || r.Cleanup != executor.CleanupConfirmed || r.SessionID == "" {
+			t.Fatalf("OpenCode %s, %q: %+v", release, m.text, r)
+		}
+		caps := up.sent(before)
+		if len(caps) != m.requests || calls() != m.called {
+			t.Fatalf("%q: %d requests and %d tool calls, want %d and %d", m.text, len(caps), calls(), m.requests, m.called)
+		}
+		for _, c := range caps {
+			if c != float64(outputLimit) {
+				t.Fatalf("a request carried max_tokens %v, want %d", c, outputLimit)
 			}
 		}
-		if c := s.Close(); c != executor.CleanupConfirmed {
-			t.Fatalf("close: %s", c)
-		}
+	}
+	if c := s.Close(); c != executor.CleanupConfirmed {
+		t.Fatalf("close: %s", c)
 	}
 }

@@ -18,13 +18,12 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
-// goWorkerHandlers (worker role "worker-go") is the deep-review composition
-// of the worker with the hello's go and no other analyzer tool: discovery,
-// the analyzer composite (go vet, gofmt) and review without a model.
+// goWorkerHandlers (worker role "worker-go") are the
+// platform's tasks with the hello's go and no other analyzer tool: discovery
+// and the analyzer composite (go vet, gofmt).
 func goWorkerHandlers(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
 	probe, err := os.MkdirTemp("", "probe-")
 	if err != nil {
@@ -35,7 +34,7 @@ func goWorkerHandlers(ctx context.Context, h *workerproto.Hello, runner executor
 	if err != nil {
 		return nil, nil, err
 	}
-	d, err := discovery.Wrap(review.Handler{Static: c}, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg)}})
+	d, err := discovery.Wrap(c, discovery.Config{Observer: discovery.ProbeObserver{GoExecutable: h.GoExecutable, Analyzers: builtin.Probes(cfg)}})
 	if err != nil {
 		return nil, nil, err
 	}

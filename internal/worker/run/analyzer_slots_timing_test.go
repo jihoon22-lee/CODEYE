@@ -24,7 +24,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/cpp"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
@@ -39,10 +38,9 @@ type slotsRun struct {
 	envelopes, stdout map[string][]byte
 }
 
-// runWithSlots runs the production deep-review composition (discovery →
-// compile DB generation → the analyzer composite → review roles without a
-// model) on a copy of src with tools, through the real worker whose hello
-// carries slots.
+// runWithSlots runs the platform's tasks (discovery → compile DB generation
+// → the analyzer composite) on a copy of src with tools, through the real
+// worker whose hello carries slots.
 func runWithSlots(t *testing.T, src string, tools map[string]string, goModCache string, slots int, repoCode bool) slotsRun {
 	t.Helper()
 	return runWith(t, src, tools, goModCache, slots, repoCode, runCache{})
@@ -71,7 +69,7 @@ func runWith(t *testing.T, src string, tools map[string]string, goModCache strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	gen, err := cpp.WrapGeneration(review.Handler{Static: c}, cpp.GenerationHandlerConfig{Consumer: tools[cpp.CppcheckName] != "" || tools[cpp.ClangTidyName] != ""})
+	gen, err := cpp.WrapGeneration(c, cpp.GenerationHandlerConfig{Consumer: tools[cpp.CppcheckName] != "" || tools[cpp.ClangTidyName] != ""})
 	if err != nil {
 		t.Fatal(err)
 	}

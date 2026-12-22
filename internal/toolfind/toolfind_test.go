@@ -174,7 +174,7 @@ func TestDetectFindsEveryToolInItsLocation(t *testing.T) {
 	// ~/.local/bin, ~/.opencode/bin and the CODEYE tool prefix.
 	script(t, filepath.Join(tr.home, ".local", "bin", "ruff"), versionOutputs["ruff"])
 	// OpenCode answers only when the probe turns its self-update off.
-	write(t, filepath.Join(tr.home, ".opencode", "bin", "opencode"), "#!/bin/sh\n[ \"$OPENCODE_DISABLE_AUTOUPDATE\" = 1 ] || exit 3\n"+printfLines("1.19.5"), 0o755)
+	write(t, filepath.Join(tr.home, ".opencode", "bin", "opencode"), "#!/bin/sh\n[ \"$OPENCODE_DISABLE_AUTOUPDATE\" = 1 ] || exit 3\n"+printfLines("2.4.5"), 0o755)
 	tools := tr.tools()
 	for _, n := range []string{"mypy", "bandit", "lizard", "opengrep"} {
 		script(t, filepath.Join(tools, "bin", n), versionOutputs[n])
@@ -215,7 +215,7 @@ func TestDetectFindsEveryToolInItsLocation(t *testing.T) {
 		"git":         {filepath.Join(usrbin, "git"), "2.53.0", SourcePath},
 		"gh":          {filepath.Join(usrbin, "gh"), "2.86.0", SourcePath},
 		"node":        {filepath.Join(nodeBin, "node"), "24.18.0", SourcePath},
-		"opencode":    {filepath.Join(tr.home, ".opencode", "bin", "opencode"), "1.19.5", "~/.opencode/bin"},
+		"opencode":    {filepath.Join(tr.home, ".opencode", "bin", "opencode"), "2.4.5", "~/.opencode/bin"},
 		"ruff":        {filepath.Join(tr.home, ".local", "bin", "ruff"), "0.16.3", "~/.local/bin"},
 		"mypy":        {filepath.Join(tools, "bin", "mypy"), "2.4.1", "codeye-tools/bin"},
 		"bandit":      {filepath.Join(tools, "bin", "bandit"), "1.9.4", "codeye-tools/bin"},

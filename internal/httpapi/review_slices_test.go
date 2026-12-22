@@ -47,7 +47,7 @@ func (a *httpAttempt) sliceTasks() []string {
 	return keys
 }
 
-// TC-168 (docs/REVIEW.md#모듈-단위-검토-분할): the server takes the slice task
+// TC-168 (docs/REPORT.md#모듈별-검토-장부): the server takes the slice task
 // keys, budget_exhausted from queued (a verify after its refused investigate)
 // and from running (a refused investigate) with review_budget_exhausted, and
 // no_review_scope; the plan stays at revision 1 because every task exists

@@ -3,7 +3,6 @@ package report
 import (
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -36,349 +35,11 @@ const (
 	LedgerPartial = "partial"
 )
 
-// SliceReviewDecoder validates a slice record (schema 0.3) attached to its
-// own slice task.
-type SliceReviewDecoder struct{}
-
-func (SliceReviewDecoder) Key() DecoderKey {
-	return DecoderKey{MediaType: record.MediaType, SchemaVersion: record.SchemaVersionSlice}
-}
-
-func (SliceReviewDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	stage, key, ok := record.SliceTask(ctx.Task.Key)
-	if !ok || art.Role != "other" {
-		return Contribution{}, invalidf("review slice record attached to unexpected task or role")
-	}
-	r, err := record.Decode(body, record.Expect{Snapshot: ctx.Snapshot.ManifestDigest,
-		RunID: ctx.RunID, AttemptID: ctx.AttemptID, Stage: stage, Slice: key, Lookup: ctx.Source.Lookup, ShippedSource: ctx.Source.shippedSource()})
-	if err != nil {
-		return Contribution{}, err
-	}
-	return Contribution{Review: &ReviewResult{Accepted: r.Accepted(), Record: &r}, Limitations: r.Limitations}, nil
-}
-
-// ScopeDecoder validates the review scope artifact of review.scope against
-// the attempt and the snapshot manifest. PlannedScopeDecoder reads the
-// earlier schema 0.1 (plan-time slices) an older worker writes.
-type (
-	ScopeDecoder         struct{}
-	PriorityScopeDecoder struct{}
-	PlannedScopeDecoder  struct{}
-)
-
-func (ScopeDecoder) Key() DecoderKey {
-	return DecoderKey{MediaType: record.ScopeMediaType, SchemaVersion: record.ScopeSchemaVersion}
-}
-
-func (PlannedScopeDecoder) Key() DecoderKey {
-	return DecoderKey{MediaType: record.ScopeMediaType, SchemaVersion: record.ScopeSchemaPlanned}
-}
-
-func (PriorityScopeDecoder) Key() DecoderKey {
-	return DecoderKey{MediaType: record.ScopeMediaType, SchemaVersion: record.ScopeSchemaPriority}
-}
-
-func (PriorityScopeDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	return ScopeDecoder{}.Decode(ctx, art, body)
-}
-
-func (PlannedScopeDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	return ScopeDecoder{}.Decode(ctx, art, body)
-}
-
-func (ScopeDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte) (Contribution, error) {
-	if ctx.Task.Key != record.TaskScope || art.Role != "other" {
-		return Contribution{}, invalidf("review scope artifact attached to unexpected task or role")
-	}
-	d, err := record.DecodeScope(body, record.Expect{Snapshot: ctx.Snapshot.ManifestDigest, RunID: ctx.RunID, AttemptID: ctx.AttemptID, Lookup: ctx.Source.Lookup, ShippedSource: ctx.Source.shippedSource()})
-	if err != nil {
-		return Contribution{}, err
-	}
-	return Contribution{Scope: &d, Limitations: d.Limitations}, nil
-}
-
-// scopeAccepted reports a review.scope task whose artifact the report kept.
-func scopeAccepted(st *taskState) bool {
-	return st != nil && !st.rejected && st.facts.Status == string(domain.TaskSucceeded) && st.scope != nil
-}
-
 // isSliceTask reports a review slice task key (review.investigate.sNNN,
 // review.verify.sNNN).
 func isSliceTask(key string) bool {
 	_, _, ok := record.SliceTask(key)
 	return ok
-}
-
-// sliceKeys are the slice keys of the planned slice tasks, in plan order.
-func sliceKeys(states map[string]*taskState) []string {
-	seen := map[string]bool{}
-	var out []string
-	for k := range states {
-		if _, key, ok := record.SliceTask(k); ok && !seen[key] {
-			seen[key] = true
-			out = append(out, key)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// reviewRecordKeys are the review tasks that may hold a role record, in the
-// order their lineage is checked: the whole-run roles, then each triage
-// slot's triage before its verify, then each slice's investigate before its
-// verify.
-func reviewRecordKeys(states map[string]*taskState) []string {
-	var out []string
-	for _, stage := range record.Stages {
-		// The investigation's follow-up comes before its verify.
-		if stage == record.StageVerify && states[record.TaskLeads] != nil {
-			out = append(out, record.TaskLeads)
-		}
-		out = append(out, "review."+stage)
-	}
-	// The diagnostic triage slots run before review.scope.
-	for _, key := range triageKeys(states) {
-		out = append(out, "review."+record.StageTriage+"."+key, "review."+record.StageVerify+"."+key)
-	}
-	for _, key := range sliceKeys(states) {
-		out = append(out, "review."+record.StageInvestigate+"."+key)
-		if states[record.LeadsTaskKey(key)] != nil {
-			out = append(out, record.LeadsTaskKey(key))
-		}
-		out = append(out, "review."+record.StageVerify+"."+key)
-	}
-	if states[record.TaskContract] != nil {
-		out = append(out, record.TaskContract)
-	}
-	return out
-}
-
-// noCallStatus is a review task status that made no model call.
-func noCallStatus(s string) bool {
-	return s == string(domain.TaskSkippedPolicy) || s == string(domain.TaskUnsupported) || s == string(domain.TaskBudgetExhausted)
-}
-
-// contractCallRecord keeps a decoded record of the optional contract call
-// even when the task or its lineage makes its verdict unusable.
-func contractCallRecord(st *taskState) bool {
-	return st != nil && (!st.rejected || st.contractLineageRejected) &&
-		st.reviewResult != nil && st.reviewResult.Record != nil
-}
-
-// sentPaths are the snapshot paths the model received according to the
-// accepted role records and the optional contract call record. Without
-// explored, the ranges reads served on request do not count: the ledger
-// counts the planned excerpts and the exploration its reads apart. With
-// explored, what the tools sent counts from every record that holds it,
-// whatever the task's outcome (a failed record keeps its explored ranges
-// and the files its searches showed lines of).
-func sentPaths(states map[string]*taskState, keys []string, explored bool) map[string]bool {
-	out := map[string]bool{}
-	for _, k := range keys {
-		st := states[k]
-		if explored && st != nil && st.reviewResult != nil && st.reviewResult.Record != nil {
-			rec := st.reviewResult.Record
-			for _, e := range rec.Evidence {
-				if e.Origin == record.OriginExplored {
-					out[e.Path] = true
-				}
-			}
-			for _, p := range searchedPaths(rec) {
-				out[p] = true
-			}
-		}
-		if !reviewAccepted(st) && !verifyIncomplete(k, st) && !(k == record.TaskContract && contractCallRecord(st)) {
-			continue
-		}
-		rec := st.reviewResult.Record
-		if slices.ContainsFunc(rec.Calls, func(c record.Call) bool { return c.RequestDigest != "" }) {
-			for _, e := range rec.Evidence {
-				if (explored || e.Origin != record.OriginExplored) && e.Kind != record.KindRemoved {
-					out[e.Path] = true
-				}
-			}
-			if explored {
-				for _, p := range searchedPaths(rec) {
-					out[p] = true
-				}
-			}
-		}
-	}
-	return out
-}
-
-// ledger builds the code review ledger: present when review.scope was
-// planned (the plan had files beyond the overview), with one row per module
-// of the accepted scope artifact.
-func (c sectionContext) ledger() *ReviewLedger {
-	scopeState := c.states[record.TaskScope]
-	if scopeState == nil {
-		return nil
-	}
-	// The scope task holds an artifact, not a review record: it is accepted
-	// when the report kept that artifact.
-	scopeItem, _ := reviewItem(record.TaskScope, scopeState)
-	if scopeAccepted(scopeState) {
-		scopeItem.Result = "accepted"
-	}
-	l := &ReviewLedger{Scope: scopeItem, Modules: []LedgerModule{}}
-	keys := reviewRecordKeys(c.states)
-	// Module rows describe the ranges planned for the overview and slices.
-	// The final contract's independently selected ranges count in the
-	// report-wide exposure and request budget.
-	moduleKeys := keys
-	if len(keys) != 0 && keys[len(keys)-1] == record.TaskContract {
-		moduleKeys = keys[:len(keys)-1]
-	}
-	sent := sentPaths(c.states, moduleKeys, false)
-
-	// Calls: those the ceiling bounds. First those before the slices as the
-	// scope artifact counted them (the attempt's own counter, failed
-	// whole-run calls included), else the whole-run records; then every
-	// slice task's record. A task that may have called without a usable
-	// record leaves the count unknown.
-	calls, callsKnown := 0, true
-	bytes, bytesKnown := 0, true
-	doc := scopeState.scope
-	if !scopeAccepted(scopeState) {
-		doc = nil
-	}
-	for _, k := range keys {
-		st := c.states[k]
-		if st == nil {
-			continue
-		}
-		// A triage slot's calls are not in the scope artifact's count
-		// (calls_before_slices): they are counted from its records like a
-		// slice's.
-		whole := !isSliceTask(k) && !isTriageTask(k) && !isLeadsSlotTask(k) && k != record.TaskContract
-		switch {
-		case reviewAccepted(st), verifyIncomplete(k, st), k == record.TaskContract && contractCallRecord(st),
-			// A record set aside for its lineage still states the calls it
-			// made and their request sizes (composeReviews lists them).
-			st.lineageRejected && st.reviewResult != nil && st.reviewResult.Record != nil,
-			doc != nil && doc.LineCoverage() && !st.rejected && st.reviewResult != nil && st.reviewResult.Record != nil:
-			for _, call := range st.reviewResult.Record.Calls {
-				if k == record.TaskContract && call.RequestDigest == "" {
-					continue
-				}
-				bytes += call.RequestBytes
-				// The purpose exchanges' calls are outside the ceiling
-				// (record.IsPurposeTask); the options counts list them.
-				if (!whole || doc == nil) && call.RequestDigest != "" && !slices.Contains(record.InvestigationPurposes, call.Purpose) {
-					calls++
-				}
-			}
-		case noCallStatus(st.facts.Status):
-			// A record of a call that was not made (model_not_configured)
-			// still states its request size; the section sums every record.
-			if !st.rejected && st.reviewResult != nil && st.reviewResult.Record != nil {
-				for _, call := range st.reviewResult.Record.Calls {
-					bytes += call.RequestBytes
-				}
-			}
-		default:
-			bytesKnown = false
-			if !whole || doc == nil {
-				callsKnown = false
-			}
-		}
-	}
-	if doc != nil {
-		calls += doc.Budget.CallsBeforeSlices
-		mc, mb := doc.Budget.MaxCalls, doc.Budget.MaxRequestBytes
-		l.MaxCalls, l.MaxRequestBytes = &mc, &mb
-		l.ExtendedCoverage = doc.LineCoverage() && doc.Limits.MaxSlices == record.MaxSlices
-	}
-	if callsKnown {
-		l.CallsUsed = &calls
-	}
-	if bytesKnown {
-		l.RequestBytesSent = &bytes
-	}
-
-	if doc != nil {
-		if doc.LineCoverage() {
-			c.lineCoverage(doc, l)
-			l.Status = ledgerStatus(*l, c.r.Tasks)
-			return l
-		}
-		// A schema 0.2 artifact says each file's class; the ledger then
-		// tells primary files the ceiling refused (budget exhausted, not
-		// planned) from secondary files it did not reach.
-		classes := !doc.Planned()
-		rows := map[string]*LedgerModule{}
-		for _, m := range doc.Modules {
-			row := &LedgerModule{ModuleID: m.ID, Discovered: m.Discovered, FilesEligible: m.FilesEligible, FilesNotPlanned: m.FilesNotPlanned, Slices: []LedgerSlice{}}
-			if classes {
-				row.Class, row.FilesSecondary = m.Class, m.FilesSecondary
-				row.FilesNotPlanned, row.FilesSecondaryNotReached = m.FilesNotPlanned-m.FilesSecondaryNotPlanned, m.FilesSecondaryNotPlanned
-			}
-			rows[m.ID] = row
-		}
-		exhausted := func(slice string) bool {
-			st := c.states["review.investigate."+slice]
-			return slice != "" && st != nil && st.facts.Status == string(domain.TaskBudgetExhausted)
-		}
-		count := func(f record.ScopeFile, slice string) {
-			row := rows[f.Module]
-			verify := "review.verify"
-			if slice != "" && f.State != record.FileCoveredByOverview {
-				verify = "review.verify." + slice
-			}
-			switch {
-			case sent[f.Path]:
-				row.FilesSentToModel++
-				row.BytesSent += f.PlannedBytes
-				if f.PlannedLines < f.TotalLines {
-					row.FilesTruncated++
-				}
-				if reviewAccepted(c.states[verify]) {
-					row.FilesWithCompletedReview++
-				}
-				if f.Class == record.ClassSecondary {
-					row.FilesSecondarySent++
-				}
-			case f.State == record.FileWithheld:
-				row.FilesWithheld++
-			case f.State == record.FileUnreadable:
-				row.FilesUnreadable++
-			case f.State == record.FilePlanned && exhausted(slice) && f.Class == record.ClassSecondary:
-				row.FilesSecondaryNotReached++
-			case f.State == record.FilePlanned && exhausted(slice):
-				row.FilesBudgetExhausted++
-			default:
-				row.FilesNotSent++
-			}
-		}
-		for _, f := range doc.Overview.Files {
-			count(f, "")
-		}
-		for _, f := range doc.Excluded {
-			count(f, "")
-		}
-		for _, s := range doc.Slices {
-			for _, f := range s.Files {
-				count(f, s.Key)
-			}
-			if classes && s.Class == record.ClassPrimary && exhausted(s.Key) {
-				l.PrimarySlotsBudgetExhausted++
-			}
-			for _, m := range s.Modules {
-				for _, k := range []string{s.InvestigateTask, s.VerifyTask} {
-					if st := c.states[k]; st != nil {
-						rows[m].Slices = append(rows[m].Slices, LedgerSlice{TaskKey: k, Status: st.facts.Status, Reason: st.facts.Reason})
-					}
-				}
-			}
-		}
-		for _, m := range doc.Modules {
-			l.Modules = append(l.Modules, *rows[m.ID])
-		}
-		sort.Slice(l.Modules, func(a, b int) bool { return l.Modules[a].ModuleID < l.Modules[b].ModuleID })
-	}
-	l.Status = ledgerStatus(*l, c.r.Tasks)
-	return l
 }
 
 // ledgerStatus derives the ledger status from its rows and the task rows.
@@ -441,50 +102,6 @@ func ledgerClassTotals(l *ReviewLedger) classTotals {
 	return t
 }
 
-// ledgerGaps are the gap entries of the scope the review did not send or
-// did not finish: per module and kind, and the scope task itself.
-func ledgerGaps(l *ReviewLedger, add func(section, code string, subject, detail *string)) {
-	if l.Scope.Result != "accepted" {
-		add(SectionCodeReview, "review_scope_"+l.Scope.Result, strPtr(l.Scope.Key), l.Scope.Reason)
-	}
-	codes := map[string]map[string]bool{}
-	for _, f := range l.Files {
-		for _, r := range f.Remaining {
-			var code string
-			switch r.Reason {
-			case lineBudgetExhausted:
-				code = "review_scope_budget_exhausted"
-			case record.ScopeReasonSlotLimit:
-				code = "review_scope_not_planned"
-			case record.ScopeReasonLineLimit, record.ScopeReasonBlankRange:
-				code = "review_scope_line_input_limit"
-			case lineReviewUnaccepted:
-				code = "review_scope_response_unaccepted"
-			case lineReviewUnconfirmed:
-				code = "review_scope_request_unconfirmed"
-			default:
-				continue
-			}
-			if codes[f.ModuleID] == nil {
-				codes[f.ModuleID] = map[string]bool{}
-			}
-			codes[f.ModuleID][code] = true
-		}
-	}
-	for _, m := range l.Modules {
-		for _, g := range []struct {
-			code string
-			n    int
-		}{{"review_scope_budget_exhausted", m.FilesBudgetExhausted}, {"review_scope_not_planned", m.FilesNotPlanned}, {"review_scope_secondary_not_reached", m.FilesSecondaryNotReached},
-			{"review_scope_withheld", m.FilesWithheld}, {"review_scope_unreadable", m.FilesUnreadable}, {"review_scope_not_sent", m.FilesNotSent},
-			{"review_scope_line_input_limit", 0}, {"review_scope_response_unaccepted", 0}, {"review_scope_request_unconfirmed", 0}} {
-			if g.n > 0 || codes[m.ModuleID][g.code] {
-				add(SectionCodeReview, g.code, strPtr(m.ModuleID), nil)
-			}
-		}
-	}
-}
-
 var (
 	ledgerStatuses = []string{LedgerComplete, LedgerPartial, LedgerOverviewOnly}
 	sliceFindingID = regexp.MustCompile(`^review_(s[0-9]{3})_`)
@@ -514,8 +131,8 @@ func hasAcceptedContractReview(r Report) bool {
 // calls the report lists. A listed call without a request
 // (model_not_configured and the other outcomes of a call that was never
 // sent) is not one the ledger counts, nor is a whole-run investigation's
-// purpose exchange call, which the ceiling does not bound
-// (record.IsPurposeTask); the documents' workflow selection call is.
+// purpose exchange call, which the ceiling does not
+// bound; the documents' workflow selection call is.
 func ledgerCallsCover(r Report) error {
 	l := r.CodeReview.Ledger
 	sent := 0
@@ -551,7 +168,7 @@ func validateLedger(r Report, x *rules) error {
 		}
 		if slices.Contains(record.InvestigationPurposes, c.Purpose) {
 			// A purpose exchange of the whole-run investigation
-			// (docs/REVIEW.md#조사-분리와-보충-후보).
+			// (docs/REPORT.md#조사-분리와-보충-후보).
 			if c.Role != record.StageInvestigate || c.TaskKey != "review.investigate" {
 				return invalidf("investigation purpose call outside the whole-run investigation")
 			}
@@ -612,7 +229,7 @@ func validateLedger(r Report, x *rules) error {
 		l = r.CodeReview.Ledger
 	}
 	switch {
-	case l == nil && (!planned || n < LedgerSince || r.CodeReview == nil):
+	case l == nil && (!planned || n < LedgerSince || n >= AnalysisSince || r.CodeReview == nil):
 		return nil
 	case l == nil:
 		return invalidf("builder %s report with review.scope but no ledger", r.Builder.Version)

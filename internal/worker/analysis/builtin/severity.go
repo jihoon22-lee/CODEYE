@@ -17,9 +17,8 @@ import (
 )
 
 // SeverityTables are the default-severity tables of the diagnostic
-// analyzers, each kept next to its pack (docs/ANALYZERS.md#기본-심각도). The
-// report builder and the review triage read the same list. Metric and
-// secret analyzers have none: their observations are no defect candidates.
+// analyzers, each kept next to its pack (docs/ANALYZERS.md#기본-심각도).
+// Metric and secret analyzers have none: their observations are no defect candidates.
 // An analyzer without a table keeps low for every rule.
 func SeverityTables() []severity.Table {
 	return []severity.Table{

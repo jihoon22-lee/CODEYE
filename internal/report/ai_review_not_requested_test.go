@@ -1,12 +1,12 @@
 package report
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 )
 
@@ -246,55 +246,26 @@ func TestSARIFNotRequestedIsANote(t *testing.T) {
 }
 
 // TC-1519: the stored example of a completed run without a requested AI
-// review (testdata/report-not-requested.json) is what the builder writes;
-// the bundle checks and the web read it. CODEYE_UPDATE_EXAMPLES=1 rewrites it.
+// review (testdata/report-not-requested.json), which the bundle checks and
+// the web read, opens as completed and not requested.
 func TestNotRequestedStoredExample(t *testing.T) {
-	r := build(t, reviewRun(t, noModelRows("model_not_configured")...).in, mustRegistry(t))
-	got, err := Marshal(r)
+	body, err := os.ReadFile("testdata/report-not-requested.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "testdata/report-not-requested.json"
-	if os.Getenv("CODEYE_UPDATE_EXAMPLES") == "1" {
-		if err := os.WriteFile(name, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(name)
+	r, err := OpenStored(body, domain.Digest(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("%s is not what the builder writes; rerun with CODEYE_UPDATE_EXAMPLES=1", name)
-	}
-	stored, err := Unmarshal(want)
-	if err != nil || stored.Status != StatusCompleted || stored.Coverage.AIReview.Status != AIReviewNotRequested {
-		t.Fatalf("stored example: %v %s %s", err, stored.Status, stored.Coverage.AIReview.Status)
+	if r.Status != StatusCompleted || r.Coverage.AIReview.Status != AIReviewNotRequested {
+		t.Fatalf("stored example: %s %s", r.Status, r.Coverage.AIReview.Status)
 	}
 }
 
 // TC-1523: a review call that went out makes the AI review requested
-// whatever the task rows say: the rule needs zero sent calls, so a run whose
-// rows look like "no model" but that sent a call is partial, and a stored
-// not_requested report listing a sent call is rejected.
+// whatever the task rows say: a stored not_requested report listing a sent
+// call is rejected.
 func TestSentCallIsARequestedReview(t *testing.T) {
-	str := func(s string) *string { return &s }
-	states := map[string]*taskState{
-		"review.investigate": {facts: TaskFacts{Key: "review.investigate", Status: "unsupported", Reason: str("model_not_configured"), Required: true}},
-		"review.verify":      {facts: TaskFacts{Key: "review.verify", Status: "skipped_policy", Reason: str("dependency_failed"), Required: true}},
-	}
-	if got := decideAIReview(states, nil); got.Status != AIReviewNotRequested {
-		t.Fatalf("no call: %s", got.Status)
-	}
-	sent := []ReviewCall{{Role: "investigate", RequestDigest: strings.Repeat("a", 64), Outcome: "model_unavailable"}}
-	got := decideAIReview(states, sent)
-	if got.Status != AIReviewNotPerformed || decideStatus("", true, false, got.Status) != StatusPartial {
-		t.Fatalf("sent call: %s", got.Status)
-	}
-	// A call that was never sent (no request digest) changes nothing.
-	if got := decideAIReview(states, []ReviewCall{{Role: "investigate", Outcome: "model_not_configured"}}); got.Status != AIReviewNotRequested {
-		t.Fatalf("unsent call: %s", got.Status)
-	}
 	r := build(t, reviewRun(t, noModelRows("model_not_configured")...).in, mustRegistry(t))
 	r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: "investigate", TaskKey: "review.investigate", RequestDigest: strings.Repeat("a", 64), Outcome: "model_unavailable"})
 	if err := ValidateStored(r); err == nil || !strings.Contains(err.Error(), "not_requested") {

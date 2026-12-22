@@ -98,12 +98,12 @@ func TestHandlersAdvertiseOnlyProbedToolchains(t *testing.T) {
 		t.Fatalf("real probe: %d %+v", len(hs), missing)
 	}
 	reg, err := analysis.NewRegistry(hs...)
-	if err != nil || len(reg.Infos()) != 1 || reg.Infos()[0].Capability != "analysis:deep-review" || reg.Infos()[0].Name != pack.CompositeName {
+	if err != nil || len(reg.Infos()) != 1 || reg.Infos()[0].Capability != "analysis:stages" || reg.Infos()[0].Name != pack.CompositeName {
 		t.Fatalf("registry: %v %+v", err, reg)
 	}
 	c, ok := hs[0].(*pack.Composite)
 	if !ok {
-		t.Fatalf("deep-review handler is %T", hs[0])
+		t.Fatalf("composite handler is %T", hs[0])
 	}
 	var ids []string
 	for _, d := range c.Descriptors() {

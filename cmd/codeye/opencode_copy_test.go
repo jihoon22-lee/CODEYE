@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
-	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
 // TC-929: a worker of the service checks the copy before every call, not
@@ -47,7 +46,7 @@ func TestWorkerChecksTheCopyBeforeEachCall(t *testing.T) {
 	scratch := filepath.Join(base, "attempt")
 	worker.prepareAttempt(scratch)
 	for range 3 {
-		if got := worker.checked(scratch); got.Executable != rec.Path || got.CopyUnused {
+		if got := worker.checked(scratch); got.Executable != rec.Path {
 			t.Fatalf("intact copy: %+v", got)
 		}
 	}
@@ -66,13 +65,13 @@ func TestWorkerChecksTheCopyBeforeEachCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if got := worker.checked(scratch); got.Executable != source || !got.CopyUnused {
+		if got := worker.checked(scratch); got.Executable != source {
 			t.Fatalf("changed copy: %+v", got)
 		}
 	}
 	// The next attempt resolves again and still does not run it.
 	worker.prepareAttempt(filepath.Join(base, "attempt-2"))
-	if got := worker.checked(filepath.Join(base, "attempt-2")); got.Executable != source || !got.CopyUnused {
+	if got := worker.checked(filepath.Join(base, "attempt-2")); got.Executable != source {
 		t.Fatalf("next attempt: %+v", got)
 	}
 }
@@ -138,10 +137,10 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if err != nil || rec == nil || rec.Status != instance.OpenCodeCopyKept {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if m := resolved(); m.OpenCode != rec.Path || m.Caller().CopyUnused {
+	if m := resolved(); m.OpenCode != rec.Path || m.OpenCodeCopy.Unused {
 		t.Fatalf("%+v", m)
 	}
-	if args := strings.Join(resolvedModelArgs(resolved()), " "); !strings.Contains(args, "--opencode "+rec.Path) || strings.Contains(args, "--opencode-copy-unused") {
+	if args := strings.Join(resolvedModelArgs(resolved()), " "); !strings.Contains(args, "--opencode "+rec.Path) {
 		t.Fatalf("agent args with the copy: %s", args)
 	}
 
@@ -172,7 +171,7 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if kept, _ := instance.ReadOpenCodeCopy(layout); *kept != *again {
 		t.Fatalf("record changed: %+v", kept)
 	}
-	if m := resolved(); m.OpenCode != again.Path || m.Caller().CopyUnused {
+	if m := resolved(); m.OpenCode != again.Path || m.OpenCodeCopy.Unused {
 		t.Fatalf("%+v", m)
 	}
 
@@ -194,7 +193,7 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if out := keep(false); !strings.Contains(out, "the service runs its copy of "+source+" (OpenCode 2.4.5") {
 		t.Fatalf("corrupt copy, same source: %s", out)
 	}
-	if m := resolved(); m.OpenCode == source || m.Caller().CopyUnused {
+	if m := resolved(); m.OpenCode == source || m.OpenCodeCopy.Unused {
 		t.Fatalf("%+v", m)
 	}
 
@@ -210,15 +209,12 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if kept, _ := instance.ReadOpenCodeCopy(layout); *kept != *cur {
 		t.Fatalf("record changed: %+v", kept)
 	}
-	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused || !strings.Contains(m.OpenCodeCopy.Why, "kept copy") || !strings.Contains(m.OpenCodeCopy.Why, "source has changed") {
+	if m := resolved(); m.OpenCode != source || !m.OpenCodeCopy.Unused || !strings.Contains(m.OpenCodeCopy.Why, "kept copy") || !strings.Contains(m.OpenCodeCopy.Why, "source has changed") {
 		t.Fatalf("%+v", m)
 	}
-	// The agent is told, and its workers carry the limitation.
-	if args := strings.Join(resolvedModelArgs(resolved()), " "); !strings.Contains(args, "--opencode "+source+" ") || !strings.Contains(args, "--opencode-copy-unused") {
+	// The agent is given the source.
+	if args := strings.Join(resolvedModelArgs(resolved()), " "); !strings.Contains(args, "--opencode "+source+" ") {
 		t.Fatalf("agent args without the copy: %s", args)
-	}
-	if !workerModel(&workerproto.Hello{ModelExecutable: source, ModelCopyUnused: true}).CopyUnused {
-		t.Fatal("the worker lost the limitation")
 	}
 	// A refresh whose source fails its check keeps the record, too.
 	write("not a release")
@@ -233,7 +229,7 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	if out := keep(true); !strings.Contains(out, "(OpenCode 2.4.6") {
 		t.Fatalf("refresh: %s", out)
 	}
-	if m := resolved(); m.OpenCode == source || m.Caller().CopyUnused {
+	if m := resolved(); m.OpenCode == source || m.OpenCodeCopy.Unused {
 		t.Fatalf("%+v", m)
 	}
 	// A copy that is gone is taken again, too.
@@ -249,11 +245,10 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 	}
 
 	// A first copy that fails is not an error of up or start: calls run the
-	// configured executable with the limitation, and the next start tries
-	// again.
+	// configured executable, and the next start tries again.
 	layout = instance.Layout{Root: filepath.Join(base, "state-2")}
 	write("not a release")
-	if out := keep(false); !strings.Contains(out, "could not keep a copy of "+source) || !strings.Contains(out, instance.LimOpenCodeCopyUnused) {
+	if out := keep(false); !strings.Contains(out, "could not keep a copy of "+source) || !strings.Contains(out, "calls use "+source+" directly") {
 		t.Fatalf("first copy failed: %s", out)
 	}
 	write("1.19.6")
@@ -263,17 +258,16 @@ func TestUpKeepsTheOpenCodeCopy(t *testing.T) {
 
 	// A copy whose record cannot be written (here the record's path is a
 	// directory) is told as such, never as a copy the service runs; calls
-	// run the source with the limitation, and up without a refresh is not
-	// an error.
+	// run the source, and up without a refresh is not an error.
 	layout = instance.Layout{Root: filepath.Join(base, "state-3")}
 	if err := os.MkdirAll(layout.OpenCodeCopyRecord(), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	out, err := keepErr(false)
-	if err != nil || !strings.Contains(out, "could not write its record") || strings.Contains(out, "runs its copy") || !strings.Contains(out, instance.LimOpenCodeCopyUnused) {
+	if err != nil || !strings.Contains(out, "could not write its record") || strings.Contains(out, "runs its copy") || !strings.Contains(out, "calls use "+source+" directly") {
 		t.Fatalf("unrecorded copy: %v %s", err, out)
 	}
-	if m := resolved(); m.OpenCode != source || !m.Caller().CopyUnused {
+	if m := resolved(); m.OpenCode != source || !m.OpenCodeCopy.Unused {
 		t.Fatalf("%+v", m)
 	}
 	if out, err := keepErr(true); err == nil {

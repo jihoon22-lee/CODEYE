@@ -74,7 +74,7 @@ func TestLegacyPathClassIsTheEarlierRule(t *testing.T) {
 		}
 	}
 	for _, seg := range DefaultSecondary.Segments {
-		if !contains(PathClasses, pathClassOfSegment[seg]) {
+		if pathClassOfSegment[seg] == "" {
 			t.Errorf("secondary segment %s has no path class", seg)
 		}
 	}

@@ -767,6 +767,7 @@ var koSectionLabels = map[string]string{
 	"secrets.model_input.not_screened":                  "탐지 작업이 실행되지 않아 AI 입력을 비밀값으로 거르지 않았습니다.",
 	"secrets.model_input.screen_failed":                 "탐지 결과를 쓸 수 없어 AI에 코드를 보내지 않았습니다.",
 	"secrets.model_input.no_model_input":                "AI에 코드를 보내지 않았습니다.",
+	"secrets.model_input.records_not_read":              "앞 배포판의 AI 검토로 돌던 실행입니다. 그 검토의 기록은 읽지 않습니다.",
 
 	// A secrets task ran but its result is unusable: review ran on the read
 	// filters alone (screen_failed is the state of earlier revisions, when

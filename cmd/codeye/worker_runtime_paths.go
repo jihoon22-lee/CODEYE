@@ -10,14 +10,13 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
 type workerRuntimePaths struct {
 	hello   *workerproto.Hello
 	current map[string]string
-	caller  review.Caller
+	caller  any
 	// facts are the tool facts of the registry in use (attemptEnvironment).
 	facts *toolFacts
 }

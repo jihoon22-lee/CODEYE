@@ -26,20 +26,20 @@ func (s stubHandler) Run(context.Context, Job, TaskSpec, executor.Runner) TaskRe
 }
 
 func TestRegistry(t *testing.T) {
-	a := stubHandler{HandlerInfo{"go-vet", "1", "analysis:deep-review"}}
-	b := stubHandler{HandlerInfo{"fixture", "1", "analysis:focused"}}
+	a := stubHandler{HandlerInfo{"go-vet", "1", "analysis:stages"}}
+	b := stubHandler{HandlerInfo{"fixture", "1", "analysis:zoom"}}
 	r, err := NewRegistry(a, b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	infos := r.Infos()
-	if len(infos) != 2 || infos[0].Capability != "analysis:deep-review" || infos[1].Capability != "analysis:focused" {
+	if len(infos) != 2 || infos[0].Capability != "analysis:stages" || infos[1].Capability != "analysis:zoom" {
 		t.Fatalf("infos = %+v", infos)
 	}
-	if h, ok := r.Lookup("analysis:deep-review"); !ok || h.Info().Name != "go-vet" {
+	if h, ok := r.Lookup("analysis:stages"); !ok || h.Info().Name != "go-vet" {
 		t.Fatal("lookup failed")
 	}
-	if _, ok := r.Lookup("analysis:with-tests"); ok {
+	if _, ok := r.Lookup("analysis:other"); ok {
 		t.Fatal("unknown capability found")
 	}
 	empty, err := NewRegistry()
@@ -51,9 +51,9 @@ func TestRegistry(t *testing.T) {
 		hs   []Handler
 	}{
 		{"nil", []Handler{nil}},
-		{"dup capability", []Handler{a, stubHandler{HandlerInfo{"other", "1", "analysis:deep-review"}}}},
+		{"dup capability", []Handler{a, stubHandler{HandlerInfo{"other", "1", "analysis:stages"}}}},
 		{"dup name", []Handler{a, stubHandler{HandlerInfo{"go-vet", "1", "analysis:focused"}}}},
-		{"bad capability", []Handler{stubHandler{HandlerInfo{"x", "1", "deep-review"}}}},
+		{"bad capability", []Handler{stubHandler{HandlerInfo{"x", "1", "stages"}}}},
 		{"bad name", []Handler{stubHandler{HandlerInfo{"X Y", "1", "analysis:x"}}}},
 		{"no version", []Handler{stubHandler{HandlerInfo{"x", "", "analysis:x"}}}},
 	}
@@ -111,7 +111,7 @@ func validManifest() ResultManifest {
 	return ResultManifest{
 		SchemaVersion: ResultManifestSchemaVersion, RunID: "r", AttemptID: "a", LeaseEpoch: 1,
 		Snapshot: ManifestSnapshot{ID: "s", ManifestDigest: strings.Repeat("a", 64)},
-		Handlers: []ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:deep-review"}},
+		Handlers: []ManifestHandler{{Name: "go-vet", Version: "1", Capability: "analysis:stages"}},
 		Tasks: []ManifestTask{{TaskID: "t", Key: "go-vet", Required: true, Status: domain.TaskFailed, Reason: &reason,
 			Executions: []ManifestExecution{{Name: "go.vet", Status: executor.StatusExited, ExitCode: &code, Cleanup: executor.CleanupConfirmed,
 				Command: ManifestCommand{Argv: []string{"go", "vet"}, Dir: ".", EnvKeys: []string{"PATH"}}}},

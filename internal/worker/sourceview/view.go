@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
@@ -112,10 +111,3 @@ func (v *View) Lines(p string) ([]string, string, error) {
 	}
 	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), "", nil
 }
-
-// EvidenceID is the platform's evidence ID of lines start..end of p.
-func (v *View) EvidenceID(p string, start, end int) string {
-	return record.ExcerptID(v.snapshot.Digest, p, v.entries[p].SHA256, start, end)
-}
-
-var _ explore.Source = (*View)(nil)

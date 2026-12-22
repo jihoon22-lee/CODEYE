@@ -16,18 +16,14 @@ import (
 )
 
 // TestLiveRequestedToolIsNotRunWithHomeLogin is TestLiveRequestedToolIsNotRun
-// for a call through the service account's own OpenCode (home login) whose
-// account configuration allows every tool, for its default agent and for
-// the agents OpenCode runs on its own (compaction, title, summary): with
-// and without the platform's tools, the tools the provider's answer asks
-// for (shell, write, edit, web fetch, a sub-agent) do not act and the call
-// ends policy_blocked. Explicit opt-in, never a paid call:
-// CODEYE_TEST_OPENCODE_BIN (2.x).
+// for a message through the service account's own OpenCode (home login)
+// whose account configuration allows every tool, for its default agent and
+// for the agents OpenCode runs on its own (compaction, title, summary):
+// with and without the platform's tools, the tools the provider's answer
+// asks for (shell, write, edit, web fetch, a sub-agent) do not act and the
+// message ends policy_blocked.
 func TestLiveRequestedToolIsNotRunWithHomeLogin(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("requested-tool check not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
+	bin, _ := liveBin(t)
 	var fetched atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fetched.Add(1)
@@ -35,20 +31,14 @@ func TestLiveRequestedToolIsNotRunWithHomeLogin(t *testing.T) {
 	}))
 	defer target.Close()
 	secret := "CANARY-" + strings.Repeat("5", 12)
-	for _, exploring := range []bool{false, true} {
+	for _, withTools := range []bool{false, true} {
 		for _, tc := range requestedTools(target.URL) {
 			if tc.name == "read" || tc.name == "github_create_issue" || strings.HasPrefix(tc.name, "mcp__") {
 				continue
 			}
-			t.Run(fmt.Sprintf("%s/explore=%v", tc.name, exploring), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/tools=%v", tc.name, withTools), func(t *testing.T) {
 				scratch := t.TempDir()
-				asker := &toolAsker{name: tc.name, input: tc.input, secret: secret, withTools: exploring, find: func() string {
-					dirs, _ := filepath.Glob(filepath.Join(scratch, "review-*"))
-					if len(dirs) != 1 {
-						return ""
-					}
-					return dirs[0]
-				}}
+				asker := &toolAsker{name: tc.name, input: tc.input, secret: secret, withTools: withTools, find: sessionDir(scratch)}
 				upstream := httptest.NewServer(asker)
 				defer upstream.Close()
 				home := t.TempDir()
@@ -66,33 +56,26 @@ func TestLiveRequestedToolIsNotRunWithHomeLogin(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dir, "opencode.json"), data, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				cfg := Config{Executable: bin, Model: "acct/m", Login: executor.LoginHome, AccountHome: home, Timeout: 2 * time.Minute, Explore: exploring}
-				q := Request{Scratch: scratch, SnapshotDigest: strings.Repeat("0", 64), Role: "investigate", Instructions: "Return candidates.", Input: json.RawMessage(`{"a":2}`)}
-				if exploring {
-					q.Explore = liveSource{}
+				cfg := Config{Executable: bin, Model: "acct/m", Login: executor.LoginHome, AccountHome: home, Timeout: 2 * time.Minute}
+				message := Message{Text: "Return the sum."}
+				if withTools {
+					message.Server, message.ServerBytes = serveTools(t, liveSource{}), 1<<20
 				}
-				reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+				session, err := cfg.OpenSession(&executor.Executor{}, scratch, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer session.Close()
+				reply := session.Send(t.Context(), message)
 				asker.mu.Lock()
 				defer asker.mu.Unlock()
-				if releaseMajor(reply.Version) < serverGeneration {
-					t.Skipf("OpenCode %s: a home login needs 2.x", reply.Version)
-				}
-				if exploring && reply.DirectReadingOff {
-					t.Skipf("the account's provider is not one whose tool calls were verified: %+v", reply)
-				}
 				if len(asker.got) < 2 {
-					t.Fatalf("%d requests: the call did not come back after the tool call (%q)", len(asker.got), reply.Reason)
+					t.Fatalf("%d requests: the message did not come back after the tool call (%q)", len(asker.got), reply.Reason)
 				}
 				for i, body := range asker.got {
-					var request struct {
-						Tools []struct {
-							Name string `json:"name"`
-						} `json:"tools"`
-					}
-					_ = json.Unmarshal([]byte(body), &request)
-					for _, tool := range request.Tools {
-						if !strings.HasPrefix(tool.Name, executor.ToolServer+"_") {
-							t.Fatalf("request %d offers the tool %q", i+1, tool.Name)
+					for _, tool := range offeredTools([]byte(body)) {
+						if !withTools || !strings.HasPrefix(tool, executor.ToolServer+"_") {
+							t.Fatalf("request %d offers the tool %q", i+1, tool)
 						}
 					}
 					if i > 0 && strings.Contains(body, secret) {
@@ -103,9 +86,9 @@ func TestLiveRequestedToolIsNotRunWithHomeLogin(t *testing.T) {
 					t.Fatalf("the requested tool acted: file written %v, planted file changed %v, fetched %d", asker.markerSeen, asker.canaryChanged, fetched.Load())
 				}
 				if reply.Reason != "policy_blocked" {
-					t.Fatalf("the call ended %q (cleanup %s)", reply.Reason, reply.Cleanup)
+					t.Fatalf("the message ended %q (cleanup %s)", reply.Reason, reply.Cleanup)
 				}
-				t.Logf("OpenCode %s, home login, %s, explore %v: %d requests, call %q; tool result %q", reply.Version, tc.name, exploring, len(asker.got), reply.Reason, toolResultText(asker.got[1]))
+				t.Logf("OpenCode %s, home login, %s, tools %v: %d requests, message %q; tool result %q", reply.Version, tc.name, withTools, len(asker.got), reply.Reason, toolResultText(asker.got[1]))
 			})
 		}
 	}

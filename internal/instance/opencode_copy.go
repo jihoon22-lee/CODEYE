@@ -48,12 +48,6 @@ const (
 	OpenCodeCopyFailed = "failed" // taking the copy failed; calls use the source
 )
 
-// LimOpenCodeCopyUnused is the limitation of a review step whose calls used
-// the configured executable instead of the service's copy: the copy could not
-// be taken, is missing or no longer matches its record, or the configured
-// executable is not the one it was taken from.
-const LimOpenCodeCopyUnused = opencode.LimOpenCodeCopyUnused
-
 // OpenCodeCopy is the record of the service's copy. It holds no credential.
 type OpenCodeCopy struct {
 	Status string `json:"status"`
@@ -264,7 +258,7 @@ const whyLauncher = "the source is a launcher script, not the OpenCode executabl
 // On failure the record and the copy it names stay as they are, and the error
 // is returned together with the kept copy so a failed refresh does not read as
 // success. Without a kept copy, a record of status failed is written so calls
-// go to the source with LimOpenCodeCopyUnused. If the record cannot be
+// go to the source. If the record cannot be
 // written, no new copy is left behind (ErrOpenCodeCopyNotRecorded).
 func TakeOpenCodeCopy(ctx context.Context, l Layout, source string) (*OpenCodeCopy, error) {
 	TidyOpenCodeCopies(l)

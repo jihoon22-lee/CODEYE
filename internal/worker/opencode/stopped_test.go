@@ -7,13 +7,12 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 )
 
-// TC-1609: a session-role call names its model process as stopped
-// (Reply.Stopped) only when the call itself ended it at a limit it applies
-// (its own deadline or process timer, the step limit, the tool budget, the
-// failing-provider watch) and its cleanup was confirmed; the caller's
+// TC-1609: a session message names its model process as stopped
+// (Reply.Stopped) only when the message itself ended it at a limit it applies
+// (its own deadline or process timer, the step limit, the failing-provider
+// watch, the end of a model that had finished) and its cleanup was confirmed; the caller's
 // cancellation, an uncertain cleanup and a process that exited are not.
 func TestStoppedAtLimit(t *testing.T) {
 	cut := executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed, Process: executor.ProcessIdentity{PID: 7, StartTime: 1}}
@@ -22,7 +21,7 @@ func TestStoppedAtLimit(t *testing.T) {
 		stop(cause)
 		return ctx
 	}
-	deadline, cancel := context.WithTimeoutCause(context.Background(), time.Nanosecond, errReviewDeadline)
+	deadline, cancel := context.WithTimeoutCause(context.Background(), time.Nanosecond, errMessageDeadline)
 	defer cancel()
 	<-deadline.Done()
 	parent, cancelParent := context.WithCancel(context.Background())
@@ -44,12 +43,11 @@ func TestStoppedAtLimit(t *testing.T) {
 		want bool
 	}{
 		{"step limit", stoppedBy(errStepLimit), cut, true},
-		{"tool budget", stoppedBy(explore.ErrBudgetExceeded), cut, true},
+		{"finished model", stoppedBy(errFinished), cut, true},
 		{"provider watch", stoppedBy(errProviderFailing), cut, true},
 		{"own deadline", deadline, cut, true},
 		{"process timer", context.Background(), timedOut, true},
 		{"caller cancelled", own, cut, false},
-		{"source read failed", stoppedBy(explore.ErrSourceFailed), cut, false},
 		{"uncertain cleanup", stoppedBy(errStepLimit), uncertain, false},
 		{"exited", stoppedBy(errStepLimit), exited, false},
 		{"no process", stoppedBy(errStepLimit), noPID, false},
@@ -73,7 +71,7 @@ func TestSessionReplyNamesStoppedProcess(t *testing.T) {
 		<-ctx.Done()
 		return executor.Result{Status: executor.StatusCancelled, Reason: "context_cancelled", Cleanup: executor.CleanupConfirmed, Process: proc}
 	})
-	got := stepSession(t, cfg, t.TempDir(), SessionRoleReview, runner).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
+	got := stepSession(t, cfg, t.TempDir(), runner).Send(t.Context(), Message{Text: "검토", Timeout: 30 * time.Second})
 	if got.Reason != ReasonStepTimeout || got.Stopped != proc {
 		t.Fatalf("step cut %+v", got)
 	}
@@ -83,7 +81,7 @@ func TestSessionReplyNamesStoppedProcess(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 	}()
-	got = stepSession(t, cfg, t.TempDir(), SessionRoleReview, runner).Send(ctx, Message{Text: "검토", Timeout: 30 * time.Second})
+	got = stepSession(t, cfg, t.TempDir(), runner).Send(ctx, Message{Text: "검토", Timeout: 30 * time.Second})
 	if got.Reason != "cancelled" || got.Stopped != (executor.ProcessIdentity{}) {
 		t.Fatalf("caller cancelled %+v", got)
 	}

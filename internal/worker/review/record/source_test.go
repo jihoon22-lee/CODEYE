@@ -1,7 +1,6 @@
 package record
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -20,46 +19,6 @@ func TestSourceKinds(t *testing.T) {
 	for p, want := range cases {
 		if got := SourceKind(p); got != want {
 			t.Errorf("SourceKind(%q) = %q, want %q", p, got, want)
-		}
-	}
-	manifests := map[string]string{
-		"go.mod": "go", "sub/pyproject.toml": "python", "setup.cfg": "python", "web/package.json": "javascript", "tsconfig.json": "javascript",
-		"crate/Cargo.toml": "rust", "CMakeLists.txt": "cpp", "build/compile_commands.json": "", "compile_commands.json": "",
-		"Makefile": "", "go.sum": "", "package-lock.json": "", "requirements.txt": "", "setup.py": "",
-	}
-	for p, want := range manifests {
-		if got := ManifestEcosystem(p); got != want {
-			t.Errorf("ManifestEcosystem(%q) = %q, want %q", p, got, want)
-		}
-	}
-}
-
-// The decoder accepts excerpts of every review ecosystem with the kind
-// their path allows and rejects a kind the path does not allow.
-func TestExcerptKindsOfOtherLanguages(t *testing.T) {
-	snapshot, sha := strings.Repeat("7", 64), strings.Repeat("a", 64)
-	lookup := func(string) (string, bool) { return sha, true }
-	ex := func(p, kind, origin string, end int) Excerpt {
-		return Excerpt{ID: ExcerptID(snapshot, p, sha, 1, end), Path: p, SHA256: sha, Start: 1, End: end, Kind: kind, Origin: origin}
-	}
-	role := []struct {
-		e  Excerpt
-		ok bool
-	}{
-		{ex("src/queue.ts", "code", "context", 40), true},
-		{ex("src/queue.test.ts", "test", "context", 14), true},
-		{ex("src/ring.cc", "code", "observation", 21), true},
-		{ex("tests/it.rs", "test", "observation", 8), true},
-		{ex("src/queue.test.ts", "code", "context", 14), false},
-		{ex("src/test.js", "code", "context", 14), true}, // Legacy evidence from before this test name was recognized.
-		{ex("src/queue.test-d.ts", "code", "context", 14), true},
-		{ex("src/queue.test-d.ts", "test", "context", 14), true},
-		{ex("src/queue.ts", "test", "context", 40), false},
-		{ex("package.json", "code", "context", 8), false},
-	}
-	for _, c := range role {
-		if err := checkExcerpt(c.e, snapshot, lookup, boundsOf(SchemaVersion)); (err == nil) != c.ok {
-			t.Errorf("role %s %s/%s: %v", c.e.Path, c.e.Kind, c.e.Origin, err)
 		}
 	}
 }
@@ -99,11 +58,11 @@ func TestPythonDocstringEvidenceRequiresSeparateImplementation(t *testing.T) {
 		"runtime": {Path: implementation, Kind: "code", Start: 1, End: 23},
 		"test":    {Path: "module/tests/test_values.py", Kind: "test", Start: 1, End: 5},
 	}
-	if comparison.Valid(catalog) {
+	if comparison.ValidWithin(catalog, LegacyProseText) {
 		t.Fatal("documentation and static test expectations sufficed as implementation")
 	}
 	catalog["runtime"] = Excerpt{Path: implementation, Kind: "code", Start: 22, End: 33}
-	if !comparison.Valid(catalog) {
+	if !comparison.ValidWithin(catalog, LegacyProseText) {
 		t.Fatal("independent implementation could not support the comparison")
 	}
 }

@@ -63,17 +63,6 @@ const (
 // not verify are unreviewed with their reason.
 const LimReviewVerificationIncomplete = "review_verification_incomplete"
 
-// verifyIncomplete reports a whole-run or slice verify task whose accepted
-// record the report uses although the task failed (ResultAcceptedIncomplete).
-func verifyIncomplete(k string, st *taskState) bool {
-	verify := "review." + record.StageVerify
-	if st == nil || (k != verify && !strings.HasPrefix(k, verify+".")) || st.rejected || st.facts.Status != string(domain.TaskFailed) ||
-		st.facts.Reason == nil || (*st.facts.Reason != record.ReasonOutputIncomplete && *st.facts.Reason != record.ReasonInputIncomplete) {
-		return false
-	}
-	return st.reviewResult != nil && st.reviewResult.Record != nil && st.reviewResult.Record.Accepted() && st.reviewResult.Record.Stage == record.StageVerify
-}
-
 // validIncompleteVerify checks every accepted_incomplete review task: a
 // builder that sets it, a verify task (whole run or slice) that failed for
 // unreviewed candidates, and the report limitation that says so.
@@ -98,18 +87,10 @@ func validIncompleteVerify(r Report) error {
 	return nil
 }
 
-// verdictsUsable reports a verify task whose verdicts the findings carry: a
-// succeeded task with an accepted record, or an incomplete one.
-func verdictsUsable(k string, st *taskState) bool {
-	return reviewAccepted(st) || verifyIncomplete(k, st)
-}
-
-func reviewItem(k string, st *taskState) (AIReviewTask, bool) {
+// reviewItem is the row of a review task of an earlier release's run: how
+// the task ended, and no result (LimReviewRecordsNotRead).
+func reviewItem(k string, st *taskState) AIReviewTask {
 	item := AIReviewTask{Key: k}
-	if st == nil {
-		item.Result = "not_planned"
-		return item, false
-	}
 	s := st.facts.Status
 	item.TaskStatus = &s
 	if st.facts.Reason != nil {
@@ -119,23 +100,12 @@ func reviewItem(k string, st *taskState) (AIReviewTask, bool) {
 	switch {
 	case st.facts.Status == string(domain.TaskSkippedPolicy):
 		item.Result = "skipped"
-	case verifyIncomplete(k, st):
-		item.Result = ResultAcceptedIncomplete
-		return item, true
 	case st.facts.Status != string(domain.TaskSucceeded):
 		item.Result = "not_succeeded"
-	case st.rejected:
-		item.Result = "result_rejected"
-	case k == record.TaskScope && scopeAccepted(st):
-		item.Result = "accepted"
-		return item, true
-	case !st.review:
-		item.Result = "result_missing"
 	default:
-		item.Result = "accepted"
-		return item, true
+		item.Result = "result_missing"
 	}
-	return item, false
+	return item
 }
 
 // AIReviewOptionalSince is the first builder that tells an AI review that
@@ -196,19 +166,14 @@ func reviewNotRequested(tasks []Task, sent bool) bool {
 	return cause
 }
 
-// reviewNotRequestedIn is reviewNotRequested of the task states: a call is
-// sent when the report lists one (calls) or any decoded review record of the
-// attempt, accepted or set aside, holds one.
-func reviewNotRequestedIn(states map[string]*taskState, calls []ReviewCall) bool {
-	sent := modelRequested(calls)
+// reviewNotRequestedIn is reviewNotRequested of the task states: a review
+// that sent a call ends no task for want of a model or of the approval.
+func reviewNotRequestedIn(states map[string]*taskState) bool {
 	tasks := make([]Task, 0, len(states))
 	for k, st := range states {
 		tasks = append(tasks, Task{Key: k, Status: st.facts.Status, Reason: st.facts.Reason})
-		if st.reviewResult != nil && st.reviewResult.Record != nil {
-			sent = sent || slices.ContainsFunc(st.reviewResult.Record.Calls, func(c record.Call) bool { return c.RequestDigest != "" })
-		}
 	}
-	return reviewNotRequested(tasks, sent)
+	return reviewNotRequested(tasks, false)
 }
 
 // reviewNotRequestedRule reports a report whose rules read not_requested as
@@ -217,33 +182,23 @@ func reviewNotRequestedRule(r Report) bool {
 	return r.Coverage.AIReview.Status == AIReviewNotRequested && builderAtLeast(r.Builder.Version, AIReviewOptionalSince)
 }
 
-func decideAIReview(states map[string]*taskState, calls []ReviewCall) AIReview {
+// decideAIReview is the AI review of a run that is not an analysis by
+// stages (composeStages decides that one's): none was planned, or the review
+// tasks of an earlier release's run, whose records are not read.
+func decideAIReview(states map[string]*taskState) AIReview {
 	out := AIReview{RequiredTasks: []AIReviewTask{}}
 	required, optional := requiredReviewKeys(states)
-	accepted, planned := 0, 0
 	for _, k := range required {
-		item, ok := reviewItem(k, states[k])
-		if states[k] != nil {
-			planned++
-		}
-		if ok {
-			accepted++
-		}
-		out.RequiredTasks = append(out.RequiredTasks, item)
+		out.RequiredTasks = append(out.RequiredTasks, reviewItem(k, states[k]))
 	}
 	for _, k := range optional {
-		item, _ := reviewItem(k, states[k])
-		out.OptionalTasks = append(out.OptionalTasks, item)
+		out.OptionalTasks = append(out.OptionalTasks, reviewItem(k, states[k]))
 	}
 	reason := func(s string) *string { return &s }
 	switch {
-	case len(required) > 0 && accepted == len(required):
-		out.Status = AIReviewPerformed
-	case accepted == 0 && reviewNotRequestedIn(states, calls):
+	case reviewNotRequestedIn(states):
 		out.Status = AIReviewNotRequested
-	case accepted > 0:
-		out.Status, out.Reason = AIReviewPartial, reason("required_review_incomplete")
-	case planned == 0:
+	case len(required) == 0:
 		out.Status, out.Reason = AIReviewNotPerformed, reason("review_tasks_not_planned")
 	default:
 		out.Status, out.Reason = AIReviewNotPerformed, reason("review_results_not_accepted")

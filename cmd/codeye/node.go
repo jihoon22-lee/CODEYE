@@ -5,16 +5,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+
 	"github.com/jihoon22-lee/CODEYE/internal/agent"
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/quota"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/builtin"
@@ -24,7 +23,6 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	workerrun "github.com/jihoon22-lee/CODEYE/internal/worker/run"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
@@ -64,44 +62,20 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	var roots, gitHosts, modelRoots, codeRoots, storageQuota, protectedDirs multiFlag
 	modelExe := fs.String("opencode", "", "")
 	modelName := fs.String("model", "", "")
-	modelRelay := fs.String("model-relay-file", "", "")
 	// The provider API key is read by workers from this file at each model
 	// call; it is never an argument (docs/REVIEW.md#모델-설정).
 	modelCredential := fs.String("model-credential-file", "", "")
 	modelConfig := fs.String("model-config-file", "", "")
 	modelInstance := fs.String("model-instance-config", "", "")
 	modelTimeout := fs.Duration("model-timeout", opencode.DefaultTimeout, "")
-	// The reasoning effort of every review call and the per-role settings
-	// (a JSON object of agent.model.roles; docs/REVIEW.md#역할별-모델-설정).
+	// The reasoning effort of every conversation (agent.model.effort).
 	modelEffort := fs.String("model-effort", "", "")
-	modelRoles := fs.String("model-roles", "", "")
-	// The read-only exploration of the exploring roles and its budget (a
-	// JSON object of agent.model.explore_budget; docs/REVIEW.md#모델-직접-읽기).
-	modelExplore := fs.Bool("model-explore", false, "")
-	// The service's copy of OpenCode is not used (docs/OPERATIONS.md#opencode-판-고정):
-	// review steps carry opencode_copy_unused.
-	modelCopyUnused := fs.Bool("opencode-copy-unused", false, "")
 	// How the calls reach the provider's credential: the service account's
 	// own OpenCode login (store: its data directory; home: its whole OpenCode
 	// home), docs/REVIEW.md#opencode-로그인-방식. The data directory defaults to the
 	// account's own.
 	openCodeLogin := fs.String("opencode-login", "", "")
 	openCodeDataDir := fs.String("opencode-data-dir", "", "")
-	modelExploreBudget := fs.String("model-explore-budget", "", "")
-	// The review's comparison options (docs/REVIEW.md#조사-분리와-보충-후보).
-	modelSplit := fs.Bool("model-investigation-split", false, "")
-	modelPerspectives := fs.Bool("model-investigation-perspectives", false, "")
-	modelMap := fs.Bool("model-repository-map", false, "")
-	modelSupplements := fs.Bool("model-review-supplements", false, "")
-	// The review path (docs/REVIEW.md#검토-경로): auto (the default), excerpt or direct.
-	modelReviewPath := fs.String("model-review-path", "", "")
-	// The direct path's recheck of static analysis results
-	// (docs/REVIEW.md#정적-분석-결과-다시-확인): on unless turned off.
-	modelRecheckStaticOff := fs.Bool("model-recheck-static-off", false, "")
-	reviewMaxCalls := fs.Int("review-max-calls", review.DefaultMaxCalls, "")
-	reviewParallel := fs.Int("review-parallel", review.DefaultParallel, "")
-	reviewRequestBytes := fs.Int("review-request-bytes", review.DefaultRequestBytes, "")
-	reviewOutputTokens := fs.Int("review-output-tokens", review.DefaultOutputTokens, "")
 	fs.Var(&modelRoots, "model-source-root", "")
 	// The repository-code grant (docs/ANALYZERS.md#저장소-코드-실행-허가) is a node operator setting
 	// per local source root, like the model-source grant; nothing in a run
@@ -190,12 +164,9 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	retentionEvery := fs.Duration("retention-every", agent.DefaultRetentionEvery, "")
 	retentionOlderThan := fs.Duration("retention-older-than", agent.DefaultRetentionOlderThan, "")
 	flagsDefined(fs)
+	retired := defineRetired(fs, retiredAgentFlags)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *controller == "" || *stateDir == "" {
 		fmt.Fprintln(stderr, "invalid agent options; use codeye --help")
-		return agent.ExitUsage
-	}
-	if !review.ValidMaxCalls(*reviewMaxCalls) {
-		fmt.Fprintln(stderr, "invalid --review-max-calls; expected 15..2013 (default 99)")
 		return agent.ExitUsage
 	}
 	if *analyzerSlots < 0 || *analyzerSlots > agent.MaxAnalyzerSlots {
@@ -204,18 +175,6 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	if *goBuildCacheMax < 0 {
 		fmt.Fprintln(stderr, "invalid --go-build-cache-max-bytes; expected 0 (default limit) or more")
-		return agent.ExitUsage
-	}
-	if !review.ValidParallel(*reviewParallel) {
-		fmt.Fprintf(stderr, "invalid --review-parallel; expected 1..%d (default %d)\n", review.MaxParallel, review.DefaultParallel)
-		return agent.ExitUsage
-	}
-	if !review.ValidRequestBytes(*reviewRequestBytes) {
-		fmt.Fprintf(stderr, "invalid --review-request-bytes; expected %d..%d (default %d)\n", review.MinRequestBytes, review.MaxRequestBytes, review.DefaultRequestBytes)
-		return agent.ExitUsage
-	}
-	if !review.ValidOutputTokens(*reviewOutputTokens) {
-		fmt.Fprintf(stderr, "invalid --review-output-tokens; expected %d..%d (default %d)\n", review.MinOutputTokens, review.MaxOutputTokens, review.DefaultOutputTokens)
 		return agent.ExitUsage
 	}
 	if len(testSettings.GoRun) > 512 || strings.ContainsAny(testSettings.GoRun, "\x00\r\n") {
@@ -289,9 +248,8 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		ControllerURL: *controller, StateDir: abs, Name: *name, EnrollTokenFile: *tokenFile,
 		SourceRoots: mapping, Workers: *workers, Autoscale: *autoscale, MaxWorkers: *maxWorkers, AnalyzerSlots: *analyzerSlots,
 		ToolPath: *toolPath, JavaClasspathCatalog: *javaClasspath, GitExecutable: *git, GitHosts: gitHosts, GitCredentialFile: *gitCredential, GitUserCredentialDir: *gitUserCredentials, GoExecutable: *goExe, GoModCache: *goModCache, AnalyzerTools: tools,
-		ModelExecutable: *modelExe, ModelName: *modelName, ModelRelayFile: *modelRelay, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved, ReviewMaxCalls: *reviewMaxCalls, ReviewParallel: *reviewParallel,
-		ReviewRequestBytes: *reviewRequestBytes, ReviewOutputTokens: *reviewOutputTokens, ModelEffort: *modelEffort, ModelExplore: *modelExplore, ModelCopyUnused: *modelCopyUnused,
-		ModelReviewOptions:        opencode.ReviewOptions{InvestigationSplit: *modelSplit, InvestigationPerspectives: *modelPerspectives, RepositoryMap: *modelMap, ReviewSupplements: *modelSupplements},
+		ModelExecutable: *modelExe, ModelName: *modelName, ModelCredentialFile: *modelCredential, ModelTimeout: *modelTimeout, ModelSourceRoots: approved,
+		ModelEffort:               *modelEffort,
 		RepositoryCodeSourceRoots: codeApproved,
 		StorageQuota:              limits,
 		StorageLogDir:             *storageLogDir,
@@ -303,8 +261,6 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		Log:                       stderr,
 	}
 	cfg.ModelConfigFile = *modelConfig
-	cfg.ModelReviewPath = opencode.NormalReviewPath(*modelReviewPath)
-	cfg.ModelRecheckStaticOff = *modelRecheckStaticOff
 	cfg.ModelOpenCodeLogin, cfg.ModelOpenCodeDataDir = *openCodeLogin, *openCodeDataDir
 	switch *openCodeLogin {
 	case executor.LoginStore:
@@ -313,18 +269,6 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 		}
 	case executor.LoginHome:
 		cfg.ModelOpenCodeHome = instanceModelEnv().Home
-	}
-	if *modelRoles != "" {
-		if err := domain.DecodeStrict([]byte(*modelRoles), &cfg.ModelRoles); err != nil {
-			fmt.Fprintln(stderr, "invalid --model-roles: expected a JSON object of review roles to {effort, model, output_tokens, timeout_seconds, explore}")
-			return agent.ExitUsage
-		}
-	}
-	if *modelExploreBudget != "" {
-		if err := domain.DecodeStrict([]byte(*modelExploreBudget), &cfg.ModelExploreBudget); err != nil {
-			fmt.Fprintln(stderr, "invalid --model-explore-budget: expected a JSON object {tool_calls, bytes, read_lines, read_bytes, grace}")
-			return agent.ExitUsage
-		}
 	}
 	if testSettings != (workerproto.TestSettings{}) {
 		cfg.Tests = &testSettings
@@ -361,6 +305,9 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	drain, stopDrain := drainSignal()
 	defer stopDrain()
 	cfg.Drain = drain
+	if line := retired.text(); line != "" {
+		fmt.Fprintln(stderr, "codeye agent:", line)
+	}
 	ag, err := newAgent(cfg)
 	if err == nil {
 		err = ag.Run(ctx)
@@ -385,16 +332,9 @@ func runWorker(ctx context.Context, in io.Reader, out, stderr io.Writer) int {
 	tools := &workerRuntimePaths{caller: model}
 	return workerrun.Main(ctx, workerrun.Config{In: in, Out: out, Stderr: stderr,
 		PrepareAttempt:     model.prepareAttempt,
-		SerialModel:        model.servesOneAtATime,
 		RefreshHandlers:    tools.refresh,
 		AttemptEnvironment: tools.attemptEnvironment,
 		Handlers: func(ctx context.Context, h *workerproto.Hello, runner executor.Runner) ([]analysis.Handler, []string, error) {
-			// A review option list the supervisor could not have written is an
-			// error at start, never "every option off": a run must not pass as
-			// an arm whose switches did not take effect.
-			if err := checkHelloOptions(h); err != nil {
-				return nil, nil, err
-			}
 			tools.hello, tools.current = h, helloPaths(h)
 			model.settings, model.static, model.offline, model.caBundle = h.ModelSettings, workerModel(h), h.Offline, h.CABundle
 			hs, codes, versions, err := workerHandlersFacts(ctx, h, runner, model)
@@ -410,53 +350,9 @@ func workerModel(h *workerproto.Hello) opencode.Config {
 	if h.ModelTimeoutSeconds > 0 {
 		timeout = time.Duration(h.ModelTimeoutSeconds) * time.Second
 	}
-	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, RelayFile: h.ModelRelayFile, CredentialFile: h.ModelCredentialFile,
+	return opencode.Config{Executable: h.ModelExecutable, Model: h.ModelName, CredentialFile: h.ModelCredentialFile,
 		ConfigFile: h.ModelConfigFile, Timeout: timeout, Offline: h.Offline, CABundle: h.CABundle,
-		OutputTokens: h.ReviewOutputTokens, RequestBytes: h.ReviewRequestBytes, Effort: h.ModelEffort, Roles: helloRoles(h.ModelRoles),
-		Explore: h.ModelExplore, ExploreBudget: helloExploreBudget(h.ModelExploreBudget), Options: helloReviewOptions(h.ModelReviewOptions), ReviewPath: opencode.NormalReviewPath(h.ModelReviewPath),
-		RecheckStaticOff: h.ModelRecheckStaticOff, CopyUnused: h.ModelCopyUnused, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
-}
-
-// checkHelloOptions refuses a hello whose review option list does not
-// parse (unsorted, repeated or unknown names).
-func checkHelloOptions(h *workerproto.Hello) error {
-	if _, err := opencode.ParseReviewOptions(h.ModelReviewOptions); err != nil {
-		return fmt.Errorf("hello model_review_options: %w", err)
-	}
-	// An explicit "auto" (a supervisor that wrote the setting before auto
-	// was the default) reads as the empty form (workerModel normalises it).
-	if !opencode.ValidReviewPath(h.ModelReviewPath) {
-		return fmt.Errorf("hello model_review_path: %q is not auto, excerpt or direct", h.ModelReviewPath)
-	}
-	return nil
-}
-
-// helloReviewOptions is the hello's review options; runWorker refuses a
-// hello whose list does not parse before anything uses it.
-func helloReviewOptions(names []string) opencode.ReviewOptions {
-	o, _ := opencode.ParseReviewOptions(names)
-	return o
-}
-
-// helloExploreBudget is the hello's exploration budget (zero: the defaults).
-func helloExploreBudget(b *workerproto.ExploreBudget) explore.Budget {
-	if b == nil {
-		return explore.Budget{}
-	}
-	return explore.Budget{ToolCalls: b.ToolCalls, Bytes: b.Bytes, ReadLines: b.ReadLines, ReadBytes: b.ReadBytes, Grace: b.Grace}
-}
-
-// helloRoles are the hello's role settings for the call configuration (nil
-// without any).
-func helloRoles(in map[string]workerproto.ModelRole) map[string]opencode.RoleSetting {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]opencode.RoleSetting, len(in))
-	for role, r := range in {
-		out[role] = opencode.RoleSetting{Effort: r.Effort, Model: r.Model, OutputTokens: r.OutputTokens, TimeoutSeconds: r.TimeoutSeconds, Explore: r.Explore}
-	}
-	return out
+		Effort: h.ModelEffort, Login: h.ModelOpenCodeLogin, DataDir: h.ModelOpenCodeDataDir, AccountHome: h.ModelOpenCodeHome}
 }
 
 // workerHandlers registers the handlers of this build: one, the staged
@@ -475,7 +371,7 @@ func workerHandlers(ctx context.Context, h *workerproto.Hello, runner executor.R
 	return workerHandlersWithCaller(ctx, h, runner, workerModel(h))
 }
 
-func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller review.Caller) ([]analysis.Handler, []string, error) {
+func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller any) ([]analysis.Handler, []string, error) {
 	hs, codes, _, err := workerHandlersFacts(ctx, h, runner, caller)
 	return hs, codes, err
 }
@@ -483,16 +379,7 @@ func workerHandlersWithCaller(ctx context.Context, h *workerproto.Hello, runner 
 // workerHandlersFacts is workerHandlersWithCaller plus the startup probe
 // versions of the usable analyzers and toolchains (the tool facts of the
 // analysis input key, A97).
-func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller review.Caller) ([]analysis.Handler, []string, map[string]string, error) {
-	if h.ReviewMaxCalls != 0 && !review.ValidMaxCalls(h.ReviewMaxCalls) {
-		return nil, nil, nil, errors.New("review call ceiling out of range")
-	}
-	if h.ReviewParallel != 0 && !review.ValidParallel(h.ReviewParallel) {
-		return nil, nil, nil, errors.New("review parallelism out of range")
-	}
-	if !review.ValidRequestBytes(h.ReviewRequestBytes) || !review.ValidOutputTokens(h.ReviewOutputTokens) {
-		return nil, nil, nil, errors.New("review request budget out of range")
-	}
+func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner executor.Runner, caller any) ([]analysis.Handler, []string, map[string]string, error) {
 	cfg := builtin.Config{GoExecutable: h.GoExecutable, GoModCache: h.GoModCache, Tools: h.AnalyzerTools, ProbeDir: h.ScratchRoot, ToolPath: h.ToolPath, JavaClasspathCatalog: h.JavaClasspathCatalog}
 	var depCfg deps.Config
 	if d := h.Dependencies; d != nil {

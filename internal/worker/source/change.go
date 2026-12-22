@@ -21,7 +21,7 @@ import (
 // A109). The node computes what the pull request changes from the
 // repository it already fetched: the merge base of the pinned base and head
 // commits and the diff from it to the head, with rename detection. It is
-// the input the review gives the model about the change; it never decides
+// the input the stages give the model about the change; it never decides
 // whether the acquisition succeeds. Whatever cannot be computed leaves the
 // snapshot as it is and the context records why (Unavailable).
 
@@ -33,8 +33,7 @@ const ChangeContextFile = "change-context.json"
 // ChangeContextVersion is the document version.
 const ChangeContextVersion = "0.1"
 
-// Reasons a change context is unavailable (Unavailable); the review records
-// change_context_unavailable:<reason>.
+// Reasons a change context is unavailable (Unavailable).
 const (
 	// ChangeBaseUnavailable: the host did not serve the pinned base commit
 	// (a force-pushed or deleted base).

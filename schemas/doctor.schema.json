@@ -882,6 +882,16 @@
             }
           }
         },
+        "retired_settings": {
+          "description": "Configuration settings that no longer do anything (agent.model.roles, ...). They are read and ignored; absent without any.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^agent\\.model\\.[a-z_]+$"
+          }
+        },
         "tls": {
           "description": "End date of the certificate file the service serves with (tls_cert); for a chain file, of the certificate that expires first. Absent without a certificate file. The service loads the file at start, so a renewed file needs a restart.",
           "type": "object",
@@ -1010,8 +1020,7 @@
                     "config",
                     "state_secret",
                     "opencode_auth",
-                    "opencode_config",
-                    "relay"
+                    "opencode_config"
                   ]
                 },
                 "reason": {
@@ -1162,7 +1171,7 @@
               ]
             },
             "copy": {
-              "description": "The service's own copy of the OpenCode executable (docs/OPERATIONS.md#opencode-판-고정). Absent without a service configuration or an OpenCode executable. status none: no copy taken yet, calls run the source; in_use: calls run the copy; unused: calls run the source with the opencode_copy_unused limitation (reason says why). source_changed: the source is no longer the executable copied; the service keeps its copy until `codeye up --refresh-opencode`.",
+              "description": "The service's own copy of the OpenCode executable (docs/OPERATIONS.md#opencode-판-고정). Absent without a service configuration or an OpenCode executable. status none: no copy taken yet, calls run the source; in_use: calls run the copy; unused: calls run the source (reason says why). source_changed: the source is no longer the executable copied; the service keeps its copy until `codeye up --refresh-opencode`.",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -1461,7 +1470,6 @@
                   "user_go_env",
                   "user_npm_config",
                   "model_key_file",
-                  "relay_file",
                   "builtin_default",
                   "none"
                 ]

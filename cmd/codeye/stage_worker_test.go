@@ -70,8 +70,7 @@ func TestWorkerTellsTheExcludedModules(t *testing.T) {
 }
 
 // TC-1712: whether the attempt's model can use the platform's tools is known
-// from its configuration and the release of its OpenCode, whatever review
-// path is set.
+// from its configuration and the release of its OpenCode.
 func TestAttemptModelSaysWhetherItUsesTools(t *testing.T) {
 	dir := t.TempDir()
 	saved := readOpenCodeVersions
@@ -84,7 +83,7 @@ func TestAttemptModelSaysWhetherItUsesTools(t *testing.T) {
 	if err := os.WriteFile(key, []byte(`{"schema_version":"0.1","provider":"openai","api_key":"`+"fake-key-"+"0123456789"+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "openai/gpt-x", ModelCredentialFile: key, ModelReviewPath: opencode.ReviewPathExcerpt}
+	h := &workerproto.Hello{ModelExecutable: filepath.Join(dir, "opencode"), ModelName: "openai/gpt-x", ModelCredentialFile: key}
 	one := filepath.Join(dir, "one")
 	if err := os.Mkdir(one, 0o700); err != nil {
 		t.Fatal(err)
@@ -94,7 +93,7 @@ func TestAttemptModelSaysWhetherItUsesTools(t *testing.T) {
 	if reason, rule := caller.ToolSessions(one); reason != "" {
 		t.Errorf("ready model: %s (%s)", reason, rule)
 	}
-	s, err := caller.OpenStageSession(&executor.Executor{}, one, strings.Repeat("0", 64), nil)
+	s, err := caller.OpenStageSession(&executor.Executor{}, one, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

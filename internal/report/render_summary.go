@@ -64,9 +64,9 @@ const summaryShown = 5
 // summaryMessageRunes cuts a one-line description.
 const summaryMessageRunes = 100
 
-// secondaryPath reports a path below a secondary path segment (the default
-// review priority rule, docs/REVIEW.md#검토-우선순위, whose segments have not
-// changed since the rule was introduced, before builder 19). The report side
+// secondaryPath reports a path below a secondary path segment
+// (docs/REPORT.md#조치-항목-우선-배치; the segments have not changed since the
+// rule was introduced, before builder 19). The report side
 // is path-only: it does not see generated-file headers.
 //
 // The renderers keep their own copy of the segments and the match: a stored

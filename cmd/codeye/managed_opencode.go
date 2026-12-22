@@ -49,10 +49,7 @@ func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpap
 	if m := cfg.Agent.Model; m != nil {
 		view.OpenCodeFields = httpapi.OpenCodeFields{Executable: m.OpenCode, ConfigFile: m.ConfigFile, CredentialFile: m.CredentialFile, Model: m.Name,
 			OpenCodeLogin: m.OpenCodeLogin, OpenCodeDataDir: m.OpenCodeDataDir}
-		view.Effort, view.Roles, view.Explore, view.ExploreBudget = m.Effort, m.Roles, m.Explore, m.ExploreBudget
-		view.ReviewOptions = m.ReviewOptions().Names()
-		view.ReviewPath = opencode.NormalReviewPath(m.ReviewPath)
-		view.RecheckStaticOff = m.RecheckStaticOff
+		view.Effort = m.Effort
 	}
 	if view.OpenCodeLogin == "" {
 		view.OpenCodeLogin = executor.LoginManaged
@@ -63,12 +60,9 @@ func (c *managedOpenCode) current(cfg *instance.Config, listModels bool) (httpap
 	}
 	m, err := instance.ResolveModel(cfg, c.layout, instanceModelEnv())
 	var keyRef *opencode.NativeKeyReference
-	var settingsErr *opencode.SettingsError
 	switch {
 	case view.Executable != "" && !usableExecutable(view.Executable):
 		view.Reason = "opencode_unavailable"
-	case errors.As(err, &settingsErr):
-		view.Reason, view.SettingsError = opencode.ReasonSettingsInvalid, "agent.model."+settingsErr.Error()
 	case errors.Is(err, instance.ErrOpenCodeDataDir):
 		view.Reason = "opencode_data_dir_unavailable"
 	case errors.Is(err, opencode.ErrNativeEndpoint):

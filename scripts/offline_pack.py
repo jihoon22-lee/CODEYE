@@ -211,18 +211,12 @@ def copy_go_notices(stage: Path, env: dict[str, str]) -> None:
 
 
 def embedded_inventory() -> dict:
-    """What the binary embeds (go:embed): migrations and prompt packs."""
+    """What the binary embeds (go:embed): migrations and the analysis guide."""
     migrations = [{"name": p.name, "sha256": sha256_file(p)} for p in sorted((ROOT / "migrations/sql").glob("*.sql"))]
     packs = []
-    for d in sorted((ROOT / "prompts").iterdir()):
-        meta = d / "pack.yaml"
-        if not meta.is_file():
-            continue
-        text = meta.read_text(encoding="utf-8")
-        ident = re.search(r"^id:\s*(\S+)", text, re.M)
-        version = re.search(r"^version:\s*(\S+)", text, re.M)
-        files = [p for p in sorted(d.rglob("*")) if p.is_file() and (p.suffix in (".md", ".yaml"))]
-        packs.append({"id": ident.group(1) if ident else d.name, "version": version.group(1) if version else "", "files": len(files),
+    for d in sorted(p for p in (ROOT / "prompts").iterdir() if p.is_dir()):
+        files = [p for p in sorted(d.rglob("*")) if p.suffix in (".md", ".json")]
+        packs.append({"id": d.name, "files": len(files),
                       "sha256": hashlib.sha256(b"".join(p.relative_to(d).as_posix().encode() + b"\0" + p.read_bytes() + b"\0" for p in files)).hexdigest()})
     return {"migrations": migrations, "prompt_packs": packs}
 

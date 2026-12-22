@@ -2,14 +2,10 @@ package discovery
 
 import (
 	"bytes"
-	"context"
-	"os"
 	"slices"
 	"sort"
-	"strings"
 	"unicode/utf8"
 
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/docpath"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/javaproject"
@@ -44,75 +40,6 @@ const (
 // Classify returns the document class of a snapshot path, or "" when the
 // path is not a document (envdoc.ClassifyDocument).
 func Classify(p string) string { return envdoc.ClassifyDocument(p) }
-
-// EligibleDocuments lists, from the manifest alone, the guidance documents
-// docs.discover may read in this scope: included regular files of a guidance
-// class inside the scope. Sizes, budget and content checks are decided when
-// the documents are read, so a run can still select none of them. The
-// review planner uses it to decide whether the documents role is required.
-func EligibleDocuments(m source.Manifest, scope domain.Scope) []string {
-	s, ok := normalScope(scope)
-	if !ok {
-		return nil
-	}
-	var out []string
-	for _, e := range m.Entries {
-		class := Classify(e.Path)
-		if e.Kind == "file" && e.ExcludedReason == "" && e.SHA256 != "" && e.Size != nil &&
-			envdoc.IsGuidance(class) && class != envdoc.ClassJavaAPI && pathInScope(e.Path, s) {
-			out = append(out, e.Path)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// HasJavaAPIDocuments is used only when no ordinary guidance path already
-// requires the documents role. It stops at the first verified public comment
-// and shares the inventory's per-file and total read limits.
-func HasJavaAPIDocuments(ctx context.Context, snapshot source.Snapshot, scope domain.Scope, pr *domain.PullRequestJob) (bool, error) {
-	normal, ok := normalScope(scope)
-	if !ok {
-		return false, nil
-	}
-	var candidates []source.Entry
-	for _, e := range snapshot.Manifest.Entries {
-		if docpath.JavaAPIPath(e.Path) && e.Kind == "file" && e.ExcludedReason == "" && e.SHA256 != "" && e.Size != nil &&
-			e.Encoding == "utf-8" && *e.Size <= DefaultBudget.PerDocumentBytes && pathInScope(e.Path, normal) &&
-			(pr == nil || slices.Contains(pr.Changed, e.Path)) {
-			candidates = append(candidates, e)
-		}
-	}
-	if len(candidates) == 0 {
-		return false, nil
-	}
-	root, err := os.OpenRoot(snapshot.SnapshotDir)
-	if err != nil {
-		return false, err
-	}
-	defer root.Close()
-	read := verifiedReader(root)
-	slices.SortFunc(candidates, func(a, b source.Entry) int { return strings.Compare(a.Path, b.Path) })
-	remaining := DefaultBudget.TotalBytes
-	for _, e := range candidates[:min(len(candidates), DefaultBudget.MaxDocuments)] {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if *e.Size > remaining {
-			continue
-		}
-		remaining -= *e.Size
-		body, err := read(e)
-		if err != nil {
-			return false, err
-		}
-		if utf8.Valid(body) && bytes.IndexByte(body, 0) < 0 && !record.Sensitive(body) && !record.GeneratedHeader(body) &&
-			len(javaproject.APIDocuments(e.Path, string(body))) > 0 {
-			return true, nil
-		}
-	}
-	return false, nil
-}
 
 // readFunc returns the verified bytes of an included file entry; any error is
 // a snapshot integrity failure.

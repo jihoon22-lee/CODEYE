@@ -28,8 +28,8 @@ function omitMetricExcerpts(doc: Record<string, any>) {
   }
 }
 
-// examples/report.json is the builder's output for fixtures/modules/input
-// (internal/worker/review/report_example_test.go), stored with demo: true;
+// examples/report.json is a report of fixtures/modules/input, stored with
+// demo: true;
 // examples/report-go-vet.json is a revision published before the sections.
 function example(name: 'report.json' | 'report-go-vet.json' | 'report-slices.json' | 'report-unscreened.json' | 'report-screen-unusable.json'): Record<string, any> {
   const docs = { 'report.json': sectioned, 'report-go-vet.json': flat, 'report-slices.json': withSlices, 'report-unscreened.json': unscreened, 'report-screen-unusable.json': screenUnusable };
@@ -1413,9 +1413,8 @@ describe('analysis sections', () => {
     expect(section.querySelector('[data-count="dependencies"]')).toBeNull();
   });
 
-  // examples/report-slices.json is the builder's output for
-  // fixtures/modules/slices/input under call ceiling 15
-  // (internal/worker/review/report_slices_example_test.go).
+  // examples/report-slices.json is a stored report of
+  // fixtures/modules/slices/input under call ceiling 15.
   it('shows the per-module review ledger with the stored numbers and never calls the sent scope verified', () => {
     const doc = example('report-slices.json');
     const r = parseAnalysisReport(doc, doc.run_id);
@@ -1478,8 +1477,7 @@ describe('analysis sections', () => {
   });
 
   // internal/report/testdata/report-unscreened.json: the same fixture without
-  // a secrets scan at the default ceiling
-  // (internal/worker/review/report_slices_example_test.go).
+  // a secrets scan at the default ceiling.
   it('reviews the modules without a secrets screen and says the input was not screened', () => {
     const doc = example('report-unscreened.json');
     const r = parseAnalysisReport(doc, doc.run_id);
@@ -1498,8 +1496,7 @@ describe('analysis sections', () => {
   });
 
   // internal/report/testdata/report-screen-unusable.json: the same fixture
-  // after a secrets scan that ran but failed
-  // (internal/worker/review/report_slices_example_test.go).
+  // after a secrets scan that ran but failed.
   it('names the failed secrets task when the review ran without a usable screen', () => {
     const doc = example('report-screen-unusable.json');
     const r = parseAnalysisReport(doc, doc.run_id);

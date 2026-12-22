@@ -107,8 +107,8 @@ func Descriptor() pack.Descriptor {
 // included regular file in scope (configuration, documents and data
 // included; gitleaks' own global allowlist decides what it skips). Unlike
 // the other analyzers of ecosystem "any" it is not gated on supported
-// language source: it is planned whenever a file some review role may send
-// to a model is in scope (envdoc.ModelInputPath: supported source, a
+// language source: it is planned whenever a file a stage may show a model
+// is in scope (envdoc.ModelInputPath: supported source, a
 // guidance document or a module manifest), because its result screens every
 // model input (docs/REVIEW.md#모델-입력의-비밀값-선별). Without a configured
 // gitleaks the task still exists and ends unsupported (tool_not_configured),

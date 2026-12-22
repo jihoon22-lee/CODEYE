@@ -49,7 +49,6 @@ var jobFields = map[string]string{
 	"ToolSettings":             "kept",
 	"ToolOptions":              "kept",
 	"LimitStops":               "kept",
-	"SessionCapStops":          "kept",
 	"ExcludedModules":          "kept",
 }
 

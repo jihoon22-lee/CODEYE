@@ -38,6 +38,9 @@ type Operations struct {
 	// OpenCode is the model key the agent would pass and the service's copy
 	// of the OpenCode executable.
 	OpenCode *OpenCodeOperations `json:"opencode,omitempty"`
+	// RetiredSettings are the configuration's settings that no longer do
+	// anything (agent.model.roles, ...); absent without any.
+	RetiredSettings []string `json:"retired_settings,omitempty"`
 }
 
 // OpenCodeOperations: Credential says whether the configured provider has a
@@ -197,6 +200,7 @@ func operations(cfg *instance.Config, now time.Time) *Operations {
 	}
 	ops.GitHub = instance.GitHubCredentialStates(cfg)
 	ops.TLS = instance.CertificateExpiry(cfg, now)
+	ops.RetiredSettings = cfg.RetiredSettings()
 	return ops
 }
 
@@ -290,6 +294,11 @@ func (o *Operations) write(w io.Writer) error {
 	}
 	if err := o.OpenCode.write(w); err != nil {
 		return err
+	}
+	if line := instance.RetiredSettingsText(o.RetiredSettings); line != "" {
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return err
+		}
 	}
 	for _, g := range o.GitHub {
 		line := fmt.Sprintf("github %s %s (%s)", g.Host, g.State, g.Source)

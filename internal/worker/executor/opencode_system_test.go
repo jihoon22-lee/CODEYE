@@ -11,18 +11,16 @@ import (
 	"time"
 )
 
-// Every OpenCode call, key file, relay, native or keyless, points 1.x's
+// Every OpenCode call, key file, native or keyless, points 1.x's
 // system configuration directory at one that does not exist, so a file in
 // /etc/opencode (or the platform's equivalent) cannot turn tools on.
 func TestEveryCallHidesTheSystemConfigDir(t *testing.T) {
-	relay := &LocalModelRelay{BaseURL: "http://127.0.0.1:9/v1", Token: strings.Repeat("r", 40), Model: "gpt-6.2-sol"}
 	for _, c := range []struct {
 		name, model string
 		provider    *ModelProvider
 	}{
 		{"keyless", "opencode/big-pickle", nil},
 		{"key file", "openai/gpt-6.2-sol", &ModelProvider{ID: "openai", APIKey: strings.Repeat("k", 24)}},
-		{"relay", GatewayProvider + "/gpt-6.2-sol", RelayProvider(relay)},
 		{"native", "openai/gpt-6.2-sol", &ModelProvider{ID: "openai", APIKey: strings.Repeat("k", 24), Native: &NativeModel{}}},
 	} {
 		ws := newWorkspace(t)

@@ -390,7 +390,7 @@ func TestNothingToReviewDoesNotDegradeStage(t *testing.T) {
 	}
 }
 
-// TC-168 (docs/REVIEW.md#모듈-단위-검토-분할): review slices are code_review
+// TC-168 (docs/REPORT.md#모듈별-검토-장부): review slices are code_review
 // tasks. A slice left with nothing to send (no_review_scope) does not
 // degrade the stage; a slice the call ceiling refused, or one skipped for a
 // missing secrets screen, does: the stage is partial and the reason stays
@@ -447,7 +447,7 @@ func TestReviewSlicesInCodeReviewStage(t *testing.T) {
 	}
 }
 
-// TC-314 (docs/REVIEW.md#호출-상한과-승인): review pairs run concurrently, so
+// TC-314: the review pairs of an earlier release ran concurrently, so
 // several code_review tasks are running at once and a later slice may end
 // before an earlier one. The stage stays running with every running task
 // counted as unfinished, its start is the earliest task start, and the

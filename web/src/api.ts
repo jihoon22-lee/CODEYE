@@ -335,8 +335,6 @@ export type OpenCodeSettings = OpenCodeSettingsInput & {
   editable: boolean; configured: boolean; effective_model: string | null; probe: string | null; reason: string | null;
   /** What the model provider answered a failed connection check: HTTP status and OpenCode's error type; null when not named. */
   provider_status: number | null; provider_error: string | null;
-  /** The role setting and the rule it breaks when reason is model_settings_invalid. */
-  settings_error?: string;
 };
 /** What the service found for the OpenCode connection on its own machine (admin only); nothing in it is applied. */
 export type DetectedSupport = 'tested' | 'untested' | 'unknown';
@@ -860,8 +858,7 @@ function parseOpenCodeSettings(v: unknown): OpenCodeSettings {
     models: Array.isArray(o.models) ? o.models.map(m => { const r = rec(m);
       return { id: str(r.id), name: str(r.name), provider: str(r.provider), default: bool(r.default) }; }) : [],
     models_source: o.models_source === 'config_file' || o.models_source === 'default_config' ? o.models_source : 'none',
-    models_file: typeof o.models_file === 'string' ? o.models_file : '', models_error: typeof o.models_error === 'string' ? o.models_error : '', models_truncated: o.models_truncated === true,
-    ...(typeof o.settings_error === 'string' && o.settings_error ? { settings_error: o.settings_error } : {}) };
+    models_file: typeof o.models_file === 'string' ? o.models_file : '', models_error: typeof o.models_error === 'string' ? o.models_error : '', models_truncated: o.models_truncated === true };
 }
 function parseOpenCodeDetection(v: unknown): OpenCodeDetection {
   const o = rec(v);

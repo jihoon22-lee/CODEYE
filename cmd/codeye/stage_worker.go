@@ -86,7 +86,7 @@ func spaceRegistries(h *workerproto.Hello) space.Registries {
 // hiddenPaths are the service's own places: its state, its settings and the
 // files that hold a credential.
 func hiddenPaths(h *workerproto.Hello) []string {
-	out := []string{h.DataRoot, h.ScratchRoot, h.GoBuildCacheRoot, h.GitCredentialFile, h.ModelConfigFile, h.ModelCredentialFile, h.ModelRelayFile,
+	out := []string{h.DataRoot, h.ScratchRoot, h.GoBuildCacheRoot, h.GitCredentialFile, h.ModelConfigFile, h.ModelCredentialFile,
 		h.ModelOpenCodeDataDir, h.JavaClasspathCatalog}
 	if d := h.Dependencies; d != nil {
 		out = append(out, d.CacheRoot, d.AgentStateDir)
@@ -134,10 +134,10 @@ func (c *instanceModelCaller) ToolSessions(scratch string) (reason, rule string)
 }
 
 // OpenStageSession opens the conversation of a stage with the configuration
-// the attempt's calls use (checked, as Review).
-func (c *instanceModelCaller) OpenStageSession(runner executor.Runner, scratch, snapshotDigest string, protected []string) (stages.Session, error) {
+// the attempt selected (checked).
+func (c *instanceModelCaller) OpenStageSession(runner executor.Runner, scratch string, protected []string) (stages.Session, error) {
 	if c.unusableFor(scratch) {
 		return unusableSession{}, nil
 	}
-	return c.checked(scratch).OpenSession(runner, scratch, snapshotDigest, opencode.SessionRoleStage, protected)
+	return c.checked(scratch).OpenSession(runner, scratch, protected)
 }

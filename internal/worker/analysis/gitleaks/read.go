@@ -95,10 +95,10 @@ const (
 // Limitations of the read check.
 const (
 	// LimFilesNotShownRead: a text file in scope was not shown read; it is
-	// not a processed file and the review withholds it.
+	// not a processed file and the stages withhold it.
 	LimFilesNotShownRead = "files_not_shown_read"
 	// LimAllowlistFlagged: the screen of a default allowlist file reported
-	// something; the review withholds it, the report has no finding.
+	// something; the stages withhold it, the report has no finding.
 	LimAllowlistFlagged = "default_allowlist_files_flagged"
 	// LimPiecesRead: a file larger than one piece was read as overlapping
 	// pieces (the bound of decision A117).
@@ -336,7 +336,7 @@ func ignored(sets map[string]map[string]bool, roots []string, p, rule string, li
 	return held
 }
 
-// readOrder puts the files a review role may send first (envdoc.ModelInputPath),
+// readOrder puts the files a stage may show a model first (envdoc.ModelInputPath),
 // then the others, each by path.
 func readOrder(files []*readFile) {
 	sort.SliceStable(files, func(a, b int) bool {

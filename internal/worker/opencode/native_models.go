@@ -33,8 +33,8 @@ const (
 // ListNativeModels lists the models the configuration file at path
 // registers, in either provider form, sorted by provider and model. A model
 // the managed profile cannot carry (an invalid name, an unsupported setting,
-// a disabled model, the relay's provider) is left out: choosing it would end
-// in a configuration error. Each provider is parsed once. truncated says the
+// a disabled model) is left out: choosing it would end in a configuration
+// error. Each provider is parsed once. truncated says the
 // list was cut at one of the two bounds, so more models may be registered
 // than listed. The error is the one readNativeConfig gives.
 func ListNativeModels(path string) (models []RegisteredModel, truncated bool, err error) {
@@ -46,7 +46,7 @@ func ListNativeModels(path string) (models []RegisteredModel, truncated bool, er
 	models = []RegisteredModel{}
 	examined := 0
 	for _, id := range cfg.providerIDs() {
-		if id == executor.GatewayProvider || !executor.ValidOpenCodeModel(id+"/m") {
+		if !executor.ValidOpenCodeModel(id + "/m") {
 			continue
 		}
 		p := cfg.provider(id)

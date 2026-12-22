@@ -4,62 +4,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
-// exploringRecords are an investigation that read, re-read, was refused and
-// searched, and a verify that read one more range of the same file.
-func exploringRecords() []*record.Record {
-	inv := []record.ToolCall{
-		{Tool: record.ToolRead, Path: "src/a.go", StartLine: 1, EndLine: 10, EvidenceID: "e1", Bytes: 100},
-		{Tool: record.ToolRead, Path: "src/a.go", StartLine: 5, EndLine: 12, EvidenceID: "e2", Bytes: 80},
-		{Tool: record.ToolRead, Path: ".env", Refusal: record.ToolNotInSnapshot},
-		{Tool: record.ToolSearch, Path: "src", Query: "Close", Hits: 2, HitPaths: []string{"src/b.go"}, Bytes: 60},
-	}
-	ver := []record.ToolCall{
-		{Tool: record.ToolRead, Path: "src/a.go", StartLine: 11, EndLine: 14, EvidenceID: "e3", Bytes: 40},
-		{Tool: record.ToolList, Refusal: record.ToolOutsideScope},
-	}
-	return []*record.Record{
-		{Stage: record.StageDocuments, Calls: []record.Call{{Role: "documents"}}},
-		{Stage: record.StageInvestigate, Calls: []record.Call{{Role: "investigate", Turns: 5, ToolCalls: inv, ToolDigest: record.ToolDigest(inv)}}},
-		{Stage: record.StageVerify, Calls: []record.Call{{Role: "verify", Turns: 3, ToolCalls: ver, ToolDigest: record.ToolDigest(ver)}}},
-	}
-}
-
+// exploringReport is a report whose investigation read, re-read, was refused
+// and searched, and whose verification read one more range of the same file.
 func exploringReport(t *testing.T) Report {
 	t.Helper()
-	recs := exploringRecords()
-	r := Report{Builder: Builder{Version: BuilderVersion}, CodeReview: &CodeReviewSection{Exploration: exploration(recs)}}
-	for _, rec := range recs {
-		for _, c := range rec.Calls {
-			r.Coverage.ReviewCalls = append(r.Coverage.ReviewCalls, ReviewCall{Role: c.Role, TaskKey: "review." + rec.Stage,
-				Turns: c.Turns, ToolCalls: len(c.ToolCalls), ToolDigest: c.ToolDigest})
-		}
-	}
-	return r
-}
-
-// The counts come from the call records: reads requested, served and
-// refused, searches, and the distinct lines and files served, per role and
-// for the run (the run's lines are the union). TC-386
-func TestExplorationCountsFromTheRecords(t *testing.T) {
-	x := exploration(exploringRecords())
-	want := ExplorationCounts{Calls: 2, ToolCalls: 6, ReadsRequested: 4, ReadsServed: 3, ReadsRefused: 1, Searches: 1, LinesRead: 14, FilesRead: 1}
-	if x == nil || x.Run != want || len(x.Roles) != 2 || x.Roles[0].Role != "investigate" || x.Roles[0].LinesRead != 12 ||
-		x.Roles[1].Role != "verify" || x.Roles[1].LinesRead != 4 || x.Refusals[record.ToolNotInSnapshot] != 1 || x.Refusals[record.ToolOutsideScope] != 1 {
-		t.Fatalf("exploration %+v", x)
-	}
-	if exploration(exploringRecords()[:1]) != nil {
-		t.Fatal("a run without exploring calls has an exploration object")
-	}
-	if got := searchedPaths(exploringRecords()[1]); len(got) != 1 || got[0] != "src/b.go" {
-		t.Fatalf("searched paths %v", got)
-	}
-	if err := validateExploration(exploringReport(t)); err != nil {
-		t.Fatal(err)
-	}
+	x := &Exploration{
+		Run: ExplorationCounts{Calls: 2, ToolCalls: 6, ReadsRequested: 4, ReadsServed: 3, ReadsRefused: 1, Searches: 1, LinesRead: 14, FilesRead: 1},
+		Roles: []ExplorationCounts{{Role: "investigate", Calls: 1, ToolCalls: 4, ReadsRequested: 3, ReadsServed: 2, ReadsRefused: 1, Searches: 1, LinesRead: 12, FilesRead: 1},
+			{Role: "verify", Calls: 1, ToolCalls: 2, ReadsRequested: 1, ReadsServed: 1, LinesRead: 4, FilesRead: 1}},
+		Refusals: map[string]int{record.ToolNotInSnapshot: 1, record.ToolOutsideScope: 1}}
+	digest := strings.Repeat("d", 64)
+	return Report{Builder: Builder{Version: BuilderVersion}, CodeReview: &CodeReviewSection{Exploration: x},
+		Coverage: Coverage{ReviewCalls: []ReviewCall{{Role: "documents", TaskKey: "review.documents"},
+			{Role: "investigate", TaskKey: "review.investigate", Turns: 5, ToolCalls: 4, ToolDigest: digest},
+			{Role: "verify", TaskKey: "review.verify", Turns: 3, ToolCalls: 2, ToolDigest: digest}}}}
 }
 
 // The validator ties the object to the call fields, refuses the fields in an
@@ -86,6 +47,9 @@ func TestExplorationValidation(t *testing.T) {
 		if err := validateExploration(r); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	if err := validateExploration(exploringReport(t)); err != nil {
+		t.Fatal(err)
 	}
 	old := Report{Builder: Builder{Version: "26"}, CodeReview: &CodeReviewSection{}, Coverage: Coverage{ReviewCalls: []ReviewCall{{Role: "investigate"}}}}
 	if err := validateExploration(old); err != nil {
@@ -117,42 +81,5 @@ func TestExplorationRendering(t *testing.T) {
 	}
 	if strings.Contains(all, "%!") || strings.Contains(all, "explore.") {
 		t.Errorf("unrendered label or format:\n%s", all)
-	}
-}
-
-// What a model call was sent by its tools counts as sent whatever the
-// task's outcome: the explored ranges and the files a search showed lines
-// of, also of a failed or cancelled record. Without explored, as before,
-// only an accepted record's planned excerpts count.
-func TestExposureCountsEveryExploringRecord(t *testing.T) {
-	calls := []record.ToolCall{
-		{Tool: record.ToolRead, Path: "src/a.go", StartLine: 1, EndLine: 2, EvidenceID: "e1", Bytes: 10},
-		{Tool: record.ToolSearch, Query: "x", Hits: 1, HitPaths: []string{"src/b.go"}, HitLines: [][]int{{4}}, Bytes: 20},
-	}
-	for _, status := range []domain.TaskStatus{domain.TaskFailed, domain.TaskCancelled, domain.TaskTimedOut} {
-		rec := &record.Record{Stage: record.StageInvestigate, Outcome: record.OutcomeFailed,
-			Calls:    []record.Call{{Role: "investigate", RequestDigest: strings.Repeat("1", 64), Turns: 2, ToolCalls: calls, ToolDigest: record.ToolDigest(calls)}},
-			Evidence: []record.Excerpt{{ID: "e1", Path: "src/a.go", Start: 1, End: 2, Origin: record.OriginExplored}, {ID: "p1", Path: "src/c.go", Start: 1, End: 1}}}
-		states := map[string]*taskState{"review.investigate": {facts: TaskFacts{Status: string(status)}, review: true, reviewResult: &ReviewResult{Record: rec}}}
-		sent := sentPaths(states, []string{"review.investigate"}, true)
-		if !sent["src/a.go"] || !sent["src/b.go"] || sent["src/c.go"] {
-			t.Fatalf("%s: sent %v", status, sent)
-		}
-		if planned := sentPaths(states, []string{"review.investigate"}, false); len(planned) != 0 {
-			t.Fatalf("%s: planned %v", status, planned)
-		}
-	}
-}
-
-// A reduced record's searches that could not be stored still count in the
-// exposure: the files its SearchShown names join the searched files.
-func TestSearchShownCountsAsSearched(t *testing.T) {
-	rec := exploringRecords()[1]
-	rec.SearchShown = []record.ShownLines{{Path: "src/c.go", Lines: []int{3}}, {Path: "src/d.go"}}
-	got := searchedPaths(rec)
-	for _, p := range []string{"src/b.go", "src/c.go", "src/d.go"} {
-		if !strings.Contains(strings.Join(got, ","), p) {
-			t.Fatalf("searched paths %v lack %s", got, p)
-		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 // snapshot and writes below its own scratch directory, so its result does not
 // depend on which other such task runs beside it. A maximal sequence of
 // consecutive such tasks in the plan is a shared span. Every other task
-// (discovery, dependency fetch, compile DB generation, tests, review roles,
+// (discovery, dependency fetch, compile DB generation, tests, model stages,
 // analyzers that write, execute repository code or whose findings depend on
 // the time they get) runs alone at its plan position, as in sequential
 // execution.

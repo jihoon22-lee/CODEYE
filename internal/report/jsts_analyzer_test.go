@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/eslint"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // The real ESLint and tsc envelopes (docs/ANALYZERS.md; examples/, and the
@@ -193,37 +192,11 @@ func TestManagedJavaScriptRejectionsDeduplicateOnlyAcceptedBaseline(t *testing.T
 			if len(tier.ObservationIDs) != 1 || (len(tier.FindingIDs) > 0) != tc.wantSupplement {
 				t.Fatalf("supplement counts %+v", tier)
 			}
-			if !tc.wantSupplement {
-				assertManagedRejectionReviewLineage(t, r, tier.ObservationIDs[0])
+			// The raw diagnostic stays when its finding is left out.
+			if o := r.Observations[slices.IndexFunc(r.Observations, func(o Observation) bool { return o.ID == tier.ObservationIDs[0] })]; o.Location == nil || o.RawRef.ArtifactID == "" || o.RawRef.JSONPointer == "" {
+				t.Fatalf("the supplemental raw diagnostic was lost: %+v", o)
 			}
 		})
-	}
-}
-
-func assertManagedRejectionReviewLineage(t *testing.T, r Report, supplementID string) {
-	t.Helper()
-	obs := map[string]Observation{}
-	for _, o := range r.Observations {
-		obs[o.ID] = o
-	}
-	typed, ok := obs[supplementID]
-	if !ok || typed.Location == nil || typed.RawRef.ArtifactID == "" || typed.RawRef.JSONPointer == "" {
-		t.Fatalf("the supplemental raw diagnostic was lost: %+v", typed)
-	}
-	states, _ := exampleStages(t)
-	states[typed.TaskKey] = states["go-vet"]
-	ref := record.ObservationRef{ID: typed.ID, TaskKey: typed.TaskKey, Tool: typed.Tool, RuleID: typed.RuleID,
-		Path: typed.Location.Path, StartLine: typed.Location.StartLine}
-	interpret := states["review.interpret"].reviewResult.Record
-	interpret.Upstream[0].Source = typed.TaskKey
-	interpret.Observations[0] = ref
-	verify := states["review.verify"].reviewResult.Record
-	verify.Observations[0] = ref
-	reviewed, _, limits := compose(states, r)
-	if len(limits) != 0 || !slices.ContainsFunc(reviewed.Findings, func(f Finding) bool {
-		return f.ID == "review_interpret_1" && slices.Equal(f.ObservationIDs, []string{typed.ID})
-	}) {
-		t.Fatalf("interpret or verify lost the supplemental reference: %v", limits)
 	}
 }
 

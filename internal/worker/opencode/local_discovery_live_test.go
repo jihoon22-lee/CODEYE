@@ -28,11 +28,17 @@ var discoveryProbePath = map[string]string{"ollama": "/api/tags", "lmstudio": "/
 // lmstudio) is called at its own server and nowhere else, in either file
 // form. Where the three default ports are free on this machine they are
 // bound and must see no connection; a taken port is skipped, not failed.
-// Explicit opt-in, loopback fakes only: CODEYE_TEST_OPENCODE_BIN.
 func TestLiveSelectedLocalDiscoveryProvider(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("local discovery check not requested (CODEYE_TEST_OPENCODE_BIN)")
+	installed, release := liveBin(t)
+	// The run gets a copy of its own: a server of the same installation that
+	// runs on this machine for someone else probes these ports too.
+	bin := filepath.Join(t.TempDir(), "opencode")
+	data, err := os.ReadFile(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, data, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	var connections atomic.Int32
 	var listeners []net.Listener
@@ -90,12 +96,10 @@ func TestLiveSelectedLocalDiscoveryProvider(t *testing.T) {
 				if err := os.WriteFile(path, data, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				cfg := Config{Executable: bin, Model: id + "/Local LLM", ConfigFile: path, NativeHome: dir, Timeout: 2 * time.Minute,
-					Roles: map[string]RoleSetting{"verify": {OutputTokens: 8192}}}
-				q := Request{Scratch: t.TempDir(), SnapshotDigest: strings.Repeat("0", 64), Role: "verify", Instructions: "Return result.sum.", Input: json.RawMessage(`{"a":2}`)}
-				reply := cfg.Review(t.Context(), &executor.Executor{}, q)
+				cfg := Config{Executable: bin, Model: id + "/Local LLM", ConfigFile: path, NativeHome: dir, Timeout: 2 * time.Minute}
+				reply := ask(t.Context(), t, cfg, t.TempDir(), &executor.Executor{})
 				if reply.Reason != "" {
-					t.Fatalf("OpenCode %s: the call ended %q (cleanup %s)", reply.Version, reply.Reason, reply.Cleanup)
+					t.Fatalf("OpenCode %s: the message ended %q (cleanup %s)", release, reply.Reason, reply.Cleanup)
 				}
 				if len(upstream.params()) == 0 {
 					t.Fatal("the model server saw no request")
@@ -109,9 +113,9 @@ func TestLiveSelectedLocalDiscoveryProvider(t *testing.T) {
 					switch {
 					case strings.HasSuffix(r.Path, "/chat/completions"):
 						chats++
-					case releaseMajor(reply.Version) >= serverGeneration && r.Path == discoveryProbePath[id]:
+					case r.Path == discoveryProbePath[id]:
 					default:
-						t.Errorf("OpenCode %s sent the model server a request to %s", reply.Version, r.Path)
+						t.Errorf("OpenCode %s sent the model server a request to %s", release, r.Path)
 					}
 				}
 				upstream.mu.Unlock()
@@ -119,10 +123,10 @@ func TestLiveSelectedLocalDiscoveryProvider(t *testing.T) {
 					t.Fatal("the model server saw no chat completion")
 				}
 				if n := connections.Load(); n != 0 {
-					t.Fatalf("OpenCode %s connected %d times to a default local discovery port", reply.Version, n)
+					t.Fatalf("OpenCode %s connected %d times to a default local discovery port", release, n)
 				}
 				t.Logf("OpenCode %s: %d request(s) to the model server, %d connection(s) to watched default ports (%d watched)",
-					reply.Version, len(upstream.params()), connections.Load(), len(listeners))
+					release, len(upstream.params()), connections.Load(), len(listeners))
 			})
 		}
 	}

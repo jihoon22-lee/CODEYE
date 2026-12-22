@@ -9,10 +9,9 @@ import (
 // results the report shows as test and example code ("테스트·예제 코드",
 // docs/REPORT.md#기본-목록과-참고) from report builder 36: tests, test data,
 // fixtures and doubles, examples, benchmarks, generated and vendored files.
-// It is "" for product code. It is wider than PathClass, which decides
-// what the review does not verify and stays narrow on purpose: a reader
-// loses nothing when a result is listed under reference (it stays one fold
-// away), while a candidate PathClass marks is never verified at all.
+// It is "" for product code. It is wider than PathClass, which lowers a
+// severity and stays narrow on purpose: a reader loses nothing when a
+// result is listed under reference, one fold away.
 //
 // Only the path is read. A file whose generated header the report cannot
 // see is product code unless its name says it is generated.

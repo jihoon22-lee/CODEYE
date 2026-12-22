@@ -2,7 +2,7 @@
 // analyzer packs (docs/ANALYZERS.md). One document describes one analyzer
 // task: which tool ran where, how each execution ended, what the parser read
 // and which raw tool diagnostics it kept. It is I/O free so the worker, the
-// review roles and the report decoder validate the same bytes with the
+// stages and the report decoder validate the same bytes with the
 // same rules. A parser failure is never encoded as "no observations".
 package obsdoc
 
@@ -181,7 +181,7 @@ func (a Analyzer) IsSecrets() bool { return a.Purpose == PurposeSecrets }
 // Read proof of a secrets envelope (target.properties, A117): with
 // PropReadProof = ReadProofMarkedPieces, coverage.processed_paths are the
 // files the analyzer showed it read whole (and its screen did not flag),
-// and the review withholds the other non-empty files of the task's scope.
+// and the stages withhold the other non-empty files of the task's scope.
 const (
 	PropReadProof         = "read_proof"
 	ReadProofMarkedPieces = "marked_pieces"
@@ -189,15 +189,8 @@ const (
 
 // Screening limitations of a secrets envelope's read check (A117): facts
 // about how the platform screened the model input, not about the code. They
-// stay in the envelope, the review records' screening data and the report,
-// and never in a model request's tool limitations, so a project in which
-// no file is newly withheld keeps its request bytes.
+// stay in the envelope and the report.
 var ScreeningLimitations = []string{"default_allowlist_files_flagged", "files_not_shown_read", "large_files_read_in_pieces", "read_copy_not_removed"}
-
-// ScreeningLimitation reports a code of ScreeningLimitations.
-func ScreeningLimitation(code string) bool {
-	return slices.Contains(ScreeningLimitations, code)
-}
 
 // ReadProven reports a secrets envelope whose processed_paths are shown
 // read (PropReadProof).

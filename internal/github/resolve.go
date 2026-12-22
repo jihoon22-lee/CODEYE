@@ -70,7 +70,7 @@ func resolveInfo(ctx context.Context, c *Client, host, repository string, number
 		p.State = "open"
 	}
 	if info.Body != nil {
-		// The description travels to the review as the author's claim
+		// The description travels to the model as the author's claim
 		// (docs/REVIEW.md#pr-변경-내용); a long one keeps its start.
 		p.Body = clip(*info.Body, domain.MaxPullRequestBody)
 		p.BodyTruncated = p.Body != "" && p.Body != strings.ToValidUTF8(*info.Body, "")

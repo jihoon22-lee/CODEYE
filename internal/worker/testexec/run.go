@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	Capability              = "analysis:with-tests"
+	Capability              = "analysis:stages"
 	runName                 = "test.run"
 	isolationName           = "test.isolation"
 	accountName             = "test.isolation-account"
@@ -80,21 +80,10 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 	if err != nil {
 		return nil, err
 	}
-	at := len(base)
-	if job.AllowModelReview {
-		for i, spec := range base {
-			if spec.Key == "review.verify" {
-				at = i
-				break
-			}
-		}
-	}
-	result := make([]analysis.TaskSpec, 0, len(base)+len(p))
-	result = append(result, base[:at]...)
 	for _, t := range p {
-		result = append(result, t.spec)
+		base = append(base, t.spec)
 	}
-	return append(result, base[at:]...), nil
+	return base, nil
 }
 
 func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {

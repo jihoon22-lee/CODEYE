@@ -15,14 +15,14 @@ func TestReadmeLinksPromoteOnlyLocalUnambiguousGuidance(t *testing.T) {
 		t.Fatal("the only regional primary README did not yield local links")
 	}
 	for _, p := range []string{"workspace/docs/panels.md", "workspace/docs/start/+page.md"} {
-		if !s.Product(p, Classify(p)) {
-			t.Errorf("linked guidance was skipped: %s", p)
+		if s.rank(p, Classify(p)) != 3 {
+			t.Errorf("linked guidance does not rank as linked: %s", p)
 		}
 	}
 	for _, p := range []string{"workspace/docs/inline.md", "workspace/docs/fenced.md", "workspace/docs/remote.md", "workspace/docs/ambiguous.md",
 		"workspace/docs/ambiguous/index.md", "workspace/README.fr.md", "workspace/docs/issue_template/guide.md"} {
-		if s.Product(p, Classify(p)) {
-			t.Errorf("candidate should not be treated as product guidance: %s", p)
+		if s.rank(p, Classify(p)) <= 3 {
+			t.Errorf("a document the README does not lead to ranks as linked guidance: %s", p)
 		}
 	}
 }

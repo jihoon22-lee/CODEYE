@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
 // sessionUpstream is a loopback Messages upstream for session messages. It
 // answers the newest marker a request carries (markers are sent in this
 // order): MSG-ONE with ANSWER-ONE; MSG-TWO with ANSWER-TWO and whether the
 // request still holds the first message and its answer (the session's
-// history); MSG-TOOLS first with a call of codeye_read_source, then, once
+// history); MSG-TOOLS first with a call of codeye_read_file, then, once
 // the tool result is back, with ANSWER-TOOLS; MSG-SLOW only after slow;
 // MSG-AFTER with ANSWER-AFTER and whether MSG-SLOW is in the history.
 type sessionUpstream struct {
@@ -75,7 +76,7 @@ func (u *sessionUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	delta := map[string]any{"type": "text_delta", "text": text}
 	stop := "end_turn"
 	if tool {
-		block = map[string]any{"type": "tool_use", "id": "toolu_session_1", "name": "codeye_read_source", "input": map[string]any{}}
+		block = map[string]any{"type": "tool_use", "id": "toolu_session_1", "name": "codeye_read_file", "input": map[string]any{}}
 		delta = map[string]any{"type": "input_json_delta", "partial_json": `{"path":"app/charge.go","start_line":1,"end_line":3}`}
 		stop = "tool_use"
 	}
@@ -100,22 +101,16 @@ func (u *sessionUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // (OpenCode 2.x): the second message's request carries the first message
 // and its answer, a message with tools reaches the platform's server, a
 // message stopped by its time limit (its output may name no session yet)
-// leaves the session to a follow-up that still sees it, every answer names the same session, the store lies in the
-// session's directory, and Close removes that directory. Explicit opt-in,
-// never a paid call: CODEYE_TEST_OPENCODE_BIN is the binary; the upstream is
-// in-process on loopback.
+// leaves the session to a follow-up that still sees it, every answer names
+// the same session, the store lies in the session's directory, and Close
+// removes that directory.
 func TestLiveSessionContinues(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("session check not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
+	bin, _ := liveBin(t)
 	up := &sessionUpstream{slow: 40 * time.Second}
 	upstream := httptest.NewServer(up)
 	defer upstream.Close()
-	key := writeCredential(t, t.TempDir(), `{"schema_version":"0.1","provider":"anthropic","api_key":"fake-key-`+"0123456789"+`","base_url":"`+upstream.URL+`/v1"}`, 0o600)
-	cfg := Config{Executable: bin, Model: "anthropic/claude-sonnet-5-5", CredentialFile: key, Timeout: 2 * time.Minute}
 	scratch := t.TempDir()
-	s, err := cfg.OpenSession(&executor.Executor{}, scratch, strings.Repeat("0", 64), "recheck", nil)
+	s, err := liveKeyConfig(t, bin, upstream.URL).OpenSession(&executor.Executor{}, scratch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,9 +125,6 @@ func TestLiveSessionContinues(t *testing.T) {
 	if one.Reason != "" || one.Text != "ANSWER-ONE" || one.SessionID == "" || one.Cleanup != executor.CleanupConfirmed {
 		t.Fatalf("first message: %+v", one)
 	}
-	if releaseMajor(one.Version) < serverGeneration {
-		t.Skipf("OpenCode %s: sessions need 2.x", one.Version)
-	}
 	stores, _ := filepath.Glob(filepath.Join(dir, "data", "opencode", "*"))
 	if len(stores) == 0 {
 		t.Fatalf("no OpenCode store in the session's data home %s", filepath.Join(dir, "data"))
@@ -141,10 +133,11 @@ func TestLiveSessionContinues(t *testing.T) {
 	if two.Reason != "" || two.Text != "ANSWER-TWO history=true" || two.SessionID != one.SessionID {
 		t.Fatalf("second message: %+v", two)
 	}
-	tools := send(Message{Text: "MSG-TOOLS: read the file.", Explore: liveSource{}})
-	if tools.Reason != "" || tools.Text != "ANSWER-TOOLS" || tools.SessionID != one.SessionID || tools.Exploration == nil ||
-		len(tools.Exploration.Calls) != 1 || len(tools.Exploration.Served) != 1 {
-		t.Fatalf("message with tools: %+v (exploration %+v)", tools, tools.Exploration)
+	server := serveTools(t, liveSource{})
+	tools := send(Message{Text: "MSG-TOOLS: read the file.", Server: server, ServerBytes: 1 << 20})
+	calls := server.Calls()
+	if tools.Reason != "" || tools.Text != "ANSWER-TOOLS" || tools.SessionID != one.SessionID || len(calls) != 1 || calls[0].Tool != stagetools.ToolReadFile || calls[0].Refusal != "" {
+		t.Fatalf("message with tools: %+v (calls %+v)", tools, calls)
 	}
 	slow := send(Message{Text: "MSG-SLOW: take your time.", Timeout: 15 * time.Second})
 	if slow.Reason != "model_timeout" || slow.Cleanup != executor.CleanupConfirmed || (slow.SessionID != "" && slow.SessionID != one.SessionID) {
@@ -171,13 +164,9 @@ func TestLiveSessionContinues(t *testing.T) {
 // the conversation (its compaction agent) while the file allows every tool
 // to every agent, compaction included. No request of the session, the
 // summary's included, offers a tool other than the platform's, and no
-// message ends policy_blocked. Explicit opt-in, never a paid call:
-// CODEYE_TEST_OPENCODE_BIN (2.x).
+// message ends policy_blocked.
 func TestLiveSessionCompactionOffersNoTool(t *testing.T) {
-	bin := os.Getenv("CODEYE_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("session check not requested (CODEYE_TEST_OPENCODE_BIN)")
-	}
+	bin, _ := liveBin(t)
 	up := &sessionUpstream{}
 	upstream := httptest.NewServer(up)
 	defer upstream.Close()
@@ -192,18 +181,19 @@ func TestLiveSessionCompactionOffersNoTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{Executable: bin, Model: "acct/m", ConfigFile: path, Timeout: 2 * time.Minute}
-	s, err := cfg.OpenSession(&executor.Executor{}, t.TempDir(), strings.Repeat("0", 64), "session", nil)
+	s, err := cfg.OpenSession(&executor.Executor{}, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	filler := strings.Repeat("filler words to fill the context window. ", 300)
-	for i, m := range []Message{{Text: "MSG-ONE " + filler}, {Text: "MSG-TWO " + filler, Explore: liveSource{}}, {Text: "MSG-TOOLS " + filler, Explore: liveSource{}}} {
+	for i, text := range []string{"MSG-ONE ", "MSG-TWO ", "MSG-TOOLS "} {
+		m := Message{Text: text + filler}
+		if i > 0 {
+			m.Server, m.ServerBytes = serveTools(t, liveSource{}), 1<<20
+		}
 		r := s.Send(t.Context(), m)
 		t.Logf("message %d: reason %q, text %q, version %s", i+1, r.Reason, r.Text, r.Version)
-		if i == 0 && releaseMajor(r.Version) < serverGeneration {
-			t.Skipf("OpenCode %s: sessions need 2.x", r.Version)
-		}
 		if r.Reason == "policy_blocked" {
 			t.Fatalf("message %d ended policy_blocked", i+1)
 		}
@@ -212,15 +202,9 @@ func TestLiveSessionCompactionOffersNoTool(t *testing.T) {
 	defer up.mu.Unlock()
 	summaries := 0
 	for i, body := range up.got {
-		var request struct {
-			Tools []struct {
-				Name string `json:"name"`
-			} `json:"tools"`
-		}
-		_ = json.Unmarshal([]byte(body), &request)
-		for _, tool := range request.Tools {
-			if !strings.HasPrefix(tool.Name, executor.ToolServer+"_") {
-				t.Fatalf("request %d offers the tool %q", i+1, tool.Name)
+		for _, tool := range offeredTools([]byte(body)) {
+			if !strings.HasPrefix(tool, executor.ToolServer+"_") {
+				t.Fatalf("request %d offers the tool %q", i+1, tool)
 			}
 		}
 		// OpenCode's compaction request, and every later one that carries

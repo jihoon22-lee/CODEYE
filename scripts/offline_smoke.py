@@ -550,7 +550,7 @@ def inner(args) -> int:
         build_npm(mirror_root / "npm", mirror.url("npm/"))
         build_git(mirror_root / "git", env)
         ready = work / "upstream.json"
-        upstream = subprocess.Popen([sys.executable, HERE / "fake_model_upstream.py", "--ready-file", ready, "--stages", "--tls-cert", tls / "server.pem", "--tls-key", tls / "server.key"],
+        upstream = subprocess.Popen([sys.executable, HERE / "fake_model_upstream.py", "--ready-file", ready, "--tls-cert", tls / "server.pem", "--tls-key", tls / "server.key"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         wait_for("model upstream", lambda: ready.exists() and ready.read_text().strip(), 30)
         upstream_port = json.loads(ready.read_text())["port"]

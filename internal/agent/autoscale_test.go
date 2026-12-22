@@ -79,7 +79,7 @@ func TestAutoscaleZeroWorkersAdvertisesProbedCapabilities(t *testing.T) {
 			if hb.WorkerScaling != nodeproto.ScalingController || hb.MaxWorkers != 2 || len(hb.ObservedWorkers) != 0 {
 				t.Fatalf("heartbeat %+v", hb)
 			}
-			if got := slices.Contains(hb.Capabilities, "analysis:deep-review"); got != tc.want {
+			if got := slices.Contains(hb.Capabilities, "analysis:stages"); got != tc.want {
 				t.Fatalf("analysis capability %v want %v: %v", got, tc.want, hb.Capabilities)
 			}
 			if !slices.Contains(hb.Capabilities, nodeproto.LocalSourceCapability(h.rootID)) {
@@ -214,7 +214,7 @@ func TestDrainingAgentLeavesTheScalingPlan(t *testing.T) {
 	hb := waitHB(t, h.fc, 30*time.Second, "draining heartbeat", func(hb nodeproto.NodeHeartbeatRequest) bool {
 		return hb.WorkerScaling == "" && observed(hb)[w1] == "busy"
 	})
-	if hb.MaxWorkers != 0 || slices.Contains(hb.Capabilities, "analysis:deep-review") {
+	if hb.MaxWorkers != 0 || slices.Contains(hb.Capabilities, "analysis:stages") {
 		t.Fatalf("draining heartbeat %+v", hb)
 	}
 	if !slices.Contains(hb.Capabilities, nodeproto.LocalSourceCapability(h.rootID)) {
