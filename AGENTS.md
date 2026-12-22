@@ -1,6 +1,6 @@
 # CODEYE 개발 에이전트 지침
 
-이 파일은 **CODEYE 자체를 구현하는 개발 에이전트**를 위한 지침이다. 대상 프로젝트를 분석하는 런타임 지침은 `prompts/guide/`에 있다. 옛 검토의 지침은 걷어낼 때까지 `prompts/review/`에 있다.
+이 파일은 **CODEYE 자체를 구현하는 개발 에이전트**를 위한 지침이다. 대상 프로젝트를 분석하는 런타임 지침은 `prompts/guide/`에 있다.
 
 ## 착수 순서
 
@@ -9,7 +9,7 @@
 3. 관련 주제 문서와 [수용 시험](docs/TESTING.md)을 읽고 요구사항 ID·수용 테스트 ID를 연결한다.
 4. 현재 저장소와 실행 환경을 조사한다. 실제 도구·버전·권한을 확인하기 전에는 호환성을 주장하지 않는다.
 
-주제 문서: [실행·노드·스케줄링](docs/EXECUTION.md) · [분석기](docs/ANALYZERS.md) · [모델 검토](docs/REVIEW.md) · [보고서·화면](docs/REPORT.md) · [API](docs/API.md) · [운영](docs/OPERATIONS.md) · [보안](docs/SECURITY.md) · [GitHub 연동](docs/GITHUB.md) · [품질 평가](docs/EVALUATION.md) · [결정 기록](docs/DECISIONS.md) · [사용 안내서](docs/GUIDE.md) · [변경 이력](CHANGELOG.md)
+주제 문서: [실행·노드·스케줄링](docs/EXECUTION.md) · [분석기](docs/ANALYZERS.md) · [모델 연결](docs/REVIEW.md) · [보고서·화면](docs/REPORT.md) · [API](docs/API.md) · [운영](docs/OPERATIONS.md) · [보안](docs/SECURITY.md) · [GitHub 연동](docs/GITHUB.md) · [품질 평가](docs/EVALUATION.md) · [결정 기록](docs/DECISIONS.md) · [사용 안내서](docs/GUIDE.md) · [변경 이력](CHANGELOG.md)
 
 ## 고정된 제품 방향
 
@@ -52,7 +52,6 @@
 
 - 분석 단계의 지침은 `prompts/guide/` 한 벌이다. 고치면 심어 둔 문제가 있는 작은 앱을 한 번 분석해 검증한다([A204](docs/DECISIONS.md#분석-단계)). 앱은 `fixtures/practice-app/app`에 있다.
 - 지침을 고치는 작성자는 작은 앱의 정답(`fixtures/practice-app/answers`)과 [평가 결과](docs/EVALUATION-RESULTS.md)를 읽지 않는다. 그 내용을 다른 문서에 요약해 옮기지도 않는다.
-- 검토 지침(`prompts/review/`)은 고치지 않는다. 옛 검토와 함께 걷어낸다.
 - 실제 모델 호출은 소유자가 정한 예산의 장부를 거친다. 예산이 부족하면 멈추고 보고한다.
 
 ## 완료 정의
