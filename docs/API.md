@@ -372,7 +372,7 @@
 
 ### 점검 목록
 
-프로젝트가 분석 사이에 간직하는 점검 목록과 실행 방법이다. 분석이 언제 읽고 쓰는지는 [실행](EXECUTION.md#점검-목록과-실행-방법의-저장)에, 형식은 OpenAPI `ProjectChecklist`·`ProjectChecklistEdit`와 [`examples/project-checklist.json`](../examples/project-checklist.json)에 있다.
+프로젝트가 분석 사이에 간직하는 점검 목록과 실행 방법이다. 분석이 언제 읽고 쓰는지는 [실행](EXECUTION.md#점검-목록과-실행-방법의-저장)에, 형식은 OpenAPI `ProjectChecklist`·`ProjectChecklistEdit`와 [`examples/project-checklist.json`](../examples/project-checklist.json)에 있다. 노드는 `snapshot_fixed`의 답(`checklist`, OpenAPI `SavedChecklist`)으로 run이 시작한 판, 달라진 파일, [지난 분석이 남긴 것](EXECUTION.md#지난-분석에서-이어받는-것)을 받는다.
 
 - `GET /projects/{id}/checklist`는 최신 판이다. 저장한 것이 없으면 `revision`이 0이고 목록이 비어 있다.
   - `author`는 이 판을 만든 분석(`run_id`)이나 사람(`user_id`, 표시 이름 `name`)이다.

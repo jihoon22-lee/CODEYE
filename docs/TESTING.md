@@ -413,6 +413,44 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_saved_list` | TC-1739, TC-1666의 앞 부분, TC-1673의 QA 문제 | 없음 |
 | TC-1724, TC-1726, TC-1732, TC-1739 | TC-1665, TC-1666 | 실제 모델로 분석한 두 결과 |
 
+### 지난 분석을 이어받는 시험
+
+[지난 분석에서 이어받는 것](EXECUTION.md#지난-분석에서-이어받는-것)의 시험이다. 단계의 시험은 저장된 보고서에서 읽은 것으로 다음 분석을 시작하고, 정해 둔 도구 호출을 내는 가짜 대화로 끝낸다.
+
+| TC | 상황 | 기대 | 요구 |
+|---|---|---|---|
+| TC-1890 | 막힌 곳, 돌리지 못한 테스트, 써 보지 않은 항목, 대조하지 못한 약속이 있는 저장된 보고서(생성기 44, 43). 없는 보고서, 해시가 다른 보고서, 읽을 수 없는 보고서, 일부 경로만 본 분석과 PR의 보고서. 범위를 좁힌 실행과 PR 실행 | 막힌 곳, 이유마다 묶은 해 보지 못한 것, 문서와 약속이 저장된 목록과 함께 간다. 소스를 견줄 수 없어도 같다. 나머지에는 `earlier`가 없고 목록은 그대로 간다 | REQ-058; [A261](DECISIONS.md#분석-단계) |
+| TC-1891 | 문제 100개, 약속 60개, 해 보지 못한 항목 100개, 막힌 곳 20개의 보고서와 가장 큰 점검 목록. 한 메시지에 다 들지 않는 긴 글 | 앞의 것은 빠지는 것 없이 한 메시지에 든다. 뒤의 것은 해 보지 못한 것, 문서, 막힌 곳 순으로 빠지고 뺀 수가 맞는다. 한도까지 채운 답이 워커의 처리기에 그대로 닿는다 | REQ-058; [A261](DECISIONS.md#분석-단계) |
+| TC-1892 | 이어받은 것이 있는 분석과 없는 분석. 달라진 파일을 다 알 수 없는 분석 | 환경 파악의 단계 기록에만 지난 분석의 id, 끝난 때, 받은 목록, 견줄 수 있었는지가 있다. 없는 분석의 단계는 이어받은 것을 말하지 않는다 | REQ-055,058; [A261](DECISIONS.md#분석-단계) |
+| TC-1893 | 지난 막힌 곳 둘을 받은 준비 단계. 둘 다 다시 적음, 둘 다 풀렸다고 적음, 하나를 말하지 않고 `done`이나 `partial`로 끝냄, `not_done`으로 끝냄, 남은 시간이 5분 아래임 | 말하지 않은 것은 이름과 지난 이유로 한 번 돌려보낸다. 그래도 남으면 `partial`이고 플랫폼이 다시 해 보지 않았다는 말과 함께 `blockers`에 옮긴다. 둘 다 풀렸으면 `done`이다. 뒤의 둘은 돌려보내지 않는다 | REQ-055,056; [A262](DECISIONS.md#분석-단계) |
+| TC-1894 | `cleared` 기록. 지난 막힌 곳이 아닌 `id`, 명령이 없거나 실패한 명령만 있는 `works`, 이유만 있는 `not_needed`. 같은 `id`를 `blockers`에도 적음. 이 목록이 없는 이전 단계 기록 | 앞의 둘은 고칠 것과 함께 거절한다. `not_needed`는 받는다. 두 목록 가운데 나중에 적은 쪽에만 있다. 이전 기록은 그대로 열린다 | REQ-056; [A262](DECISIONS.md#분석-단계) |
+| TC-1895 | 지난 막힌 곳이 있는데 준비 단계를 하지 못함: 실행 허가가 없음, 모델이 없음, 대화가 끊김. 프로젝트에 해당하지 않게 된 단계 | 셋은 막힌 곳이 그대로 남고, 몇 번을 지나도 다시 해 보지 않았다는 말이 한 번만 붙는다. 넷째에는 막힌 곳이 없다 | REQ-055,056; [A262](DECISIONS.md#분석-단계) |
+| TC-1896 | 바뀐 것이 없는 소스, 코드와 빌드 파일만 바뀐 소스, 넘긴 문서만 바뀐 소스, 약속이 없던 문서가 없어진 소스. 모델이 없는 분석 | 문서 읽기가 대화 없이 `done`이고 문서와 약속이 지난번과 같다. 구현 확인은 그 약속을 나눠 맡는다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
+| TC-1897 | 문서 하나가 바뀌고 하나가 새로 생김. 바뀐 문서의 약속 둘 가운데 하나는 그대로고 하나는 사라짐. 새 문서를 읽지 않고 끝냄 | 나머지 문서와 약속은 적힌 채 시작한다. 읽지 않은 문서와 다시 적지 않은 약속을 한 번 알린다. 사라진 약속은 상태를 낮추지 않는다. 바뀐 문서를 끝까지 읽지 않으면 `partial`이고 그 약속은 지금 줄로 남는다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
+| TC-1898 | 약속이 있던 문서가 없어짐, 다른 문서로 옮김, 그 대화가 끊김. 폴더로 적은 문서 가운데 하나가 바뀜, 약속의 줄이 문서의 끝을 넘음 | 모든 기록의 위치가 지금 소스에 있다. 옮긴 약속은 같은 `id`다. 폴더는 다시 읽는다. 넘은 줄은 마지막 줄이다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
+| TC-1899 | 견줄 소스가 없음, 달라진 파일이 1,000개를 넘음, 지난 문서 읽기가 `partial`, `.codeye.yml`이 바뀜, 지금 양식에 없는 종류의 약속. 지난 약속이 60개 | 문서가 하나도 적히지 않은 채 까닭과 지난 약속의 이름을 받고 시작한다. 열어 보지 않은 문서의 약속은 남는다. 약속은 60개를 넘지 않는다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
+| TC-1900 | 지난번에 해 보지 못한 앱 항목, 약속, 테스트, 부하 테스트. 단계가 여러 대화로 나뉨 | 그것을 맡은 대화만 이유와 함께 받는다. 돌리지 못한 테스트는 이번 기록이 생길 때까지 알린다. 준비 단계는 모두 받는다. 상태는 이번 기록으로 정한다 | REQ-055,056; [A261](DECISIONS.md#분석-단계) |
+| TC-1901 | 풀린 막힌 곳과 대화 없이 끝난 문서 읽기가 있는 보고서의 화면, Markdown, HTML | 준비 단계의 기록에 지난 분석이 적은 이름, 됨이나 필요 없어짐, 이유가 있다. 문서 읽기에 까닭이 우리말로 보이고 코드는 보이지 않는다. 대화로 끝난 단계에는 까닭이 없다 | REQ-060; [A262, A263](DECISIONS.md#분석-단계) |
+| TC-1902 | TC-1739의 두 분석. 준비 단계의 모델은 지난 막힌 곳을 말하지 않고 끝내려 함 | 두 분석 모두 바로 앞 분석을 이어받는다. 문서 읽기는 모델을 부르지 않고 문서와 약속이 앞 보고서와 같다. 준비 단계는 한 번 돌아와, 앞의 것은 막힌 곳을 다시 적고 뒤의 것은 풀렸다고 적는다 | REQ-055,058; [A261](DECISIONS.md#분석-단계) |
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `TestWhatAReportLeavesForTheNextAnalysis`, `TestWhatAReportDoesNotLeave`(`report`), `TestTheLastAnalysisGoesWithTheChecklist`(`httpapi`), `TestSavedExample`(`checklist`) | TC-1890 | 없음 |
+| `TestAttemptChecklistReport`(`storage/postgres`) | TC-1890 | `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
+| `TestCarryLeavesOutTheLeastImportant`(`checklist`), `TestTheLastOfALargeAnalysisFits`(`httpapi`), `TestSavedChecklistReachesTheHandler`(`worker/run`) | TC-1891 | 없음 |
+| `TestTheLastAnalysisIsRecordedOnce`, `TestStageRecordOfTheLastAnalysis` | TC-1892 | 없음 |
+| `TestNextBuildAnswersForWhatStoppedTheLast`, `TestEarlierBlockersNeedAnAnswer` | TC-1893 | 없음 |
+| `TestFinishIsNotHeldBackForTheLastAnalysisWithoutTime` | TC-1893, TC-1897 | 없음 |
+| `TestEarlierBlockerIsClearedWithACommand`, `TestStageWithoutTheListOfClearedBlockers`, [`check_result.py`](../prompts/guide/check_result.py)의 `--self-test` | TC-1894 | 없음 |
+| `TestBlockersStayWithoutAConversation` | TC-1895 | 없음 |
+| `TestUnchangedDocumentsAreTakenAsTheyWere` | TC-1896 | 없음 |
+| `TestOnlyChangedDocumentsAreReadAgain`, `TestChangedDocumentsAreReadAgain` | TC-1897 | 없음 |
+| `TestPromisesOfADocumentThatIsGone` | TC-1898 | 없음 |
+| `TestDocumentsAreAllReadWhenTheChangesAreNotKnown` | TC-1899 | 없음 |
+| `TestStagesAreToldWhatCouldNotBeTried` | TC-1900 | 없음 |
+| `TestExportsOfAnAnalysisThatWentOn`, [`StagedReport.test.tsx`](../web/src/analysis/StagedReport.test.tsx)의 "says what a stage took from the last analysis and what is no longer in the way" | TC-1901 | 없음 |
+| [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_went_on` | TC-1902 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
+
 ### 단계 보고서의 시험
 
 코드는 [`internal/report`](../internal/report), [`internal/history`](../internal/history), [`internal/httpapi`](../internal/httpapi)에 있다. 보고서의 입력은 채운 결과 예시로 만든 단계 기록이고, 만든 보고서가 [`examples/report-stages.json`](../examples/report-stages.json)이다.
@@ -1860,11 +1898,11 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875,1892~1900,1902 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859,1870 |
-| REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
+| REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739,1890~1892,1896~1899,1902 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
-| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796 |
+| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796,1901 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
@@ -1952,7 +1990,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--scheduler`: 별도 DB에서 실제 controller·autoscaler와 `-tags codeye_fixture`로 빌드한 agent·worker(TC-71~75). fixture handler는 시험용이며 분석 결과가 아니다.
 - `--instance`: `codeye start`/`status`/`stop`, 백업·복원, 복원본 재시작(TC-125, TC-127, TC-32), 관리형 PostgreSQL의 `codeye up` 경로(TC-170~173, 웹 빌드가 있으면 TC-171의 Chromium 확인 포함), 경로·Git 주소 입력(TC-187, 웹 빌드가 있으면 TC-188의 Chromium 확인 포함, cargo가 있으면 빌드 스크립트 안내까지).
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
-- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록으로 두 번 더 분석한다(TC-1717, TC-1739). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계와 그 한계를 본다(TC-1825, TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
+- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록과 앞 분석이 남긴 것으로 두 번 더 분석한다(TC-1717, TC-1739, TC-1902). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계와 그 한계를 본다(TC-1825, TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
 - `--stages-pull-request`: 같은 가짜 upstream과 OpenCode 2.x, 가짜 GitHub(`scripts/fake_github.py`)으로 pull request 둘을 열세 단계로 분석하고 댓글까지 확인한다(TC-1773). 유료 호출도 실제 GitHub으로 가는 요청도 없다. 건너뛰는 조건은 `--stages`와 같다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
