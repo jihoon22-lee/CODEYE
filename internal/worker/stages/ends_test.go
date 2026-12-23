@@ -63,8 +63,9 @@ func reviewAll(c *chat) {
 }
 
 // TC-1713: the problems are argued again one conversation each, the most
-// severe first up to the limit. What was not reached, or was left without a
-// verdict, is unconfirmed, and an improvement is not argued at all.
+// severe first and the ones for improvement last, up to the limit. What was not
+// reached, or was left without a verdict, is unconfirmed and happens as often
+// as it was found to.
 func TestProblemsAreArguedAgainOneByOne(t *testing.T) {
 	r := newRig(t, testBase(), Limits{Problems: 3}, func(c *chat) opencode.Reply {
 		id := c.share()[0]
@@ -74,14 +75,14 @@ func TestProblemsAreArguedAgainOneByOne(t *testing.T) {
 		if id == "p-high" {
 			return opencode.Reply{Text: "모르겠다"}
 		}
-		if _, refused := c.try("record", object{"list": "verdicts", "entry": object{"problem_id": "p-low", "verdict": "unconfirmed", "reason": "남의 것"}}); !refused {
+		if _, refused := c.try("record", object{"list": "verdicts", "entry": object{"problem_id": "p-low", "verdict": "unconfirmed", "occurs": "usual", "reason": "남의 것"}}); !refused {
 			c.model.t.Error("a verdict on another conversation's problem was kept")
 		}
-		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
 		return c.finish("done", "", "")
 	})
 	at := object{"locations": []string{"app/main.py:4"}}
-	r.given("static_analysis", "done", "", "", map[string][]object{"problems": {problem("p-low", "error", "low", at), problem("p-better", "improvement", "critical", at), problem("p-medium", "error", "medium", at)}})
+	r.given("static_analysis", "done", "", "", map[string][]object{"problems": {problem("p-low", "error", "low", at), problem("p-better", "improvement", "medium", object{"locations": []string{"app/main.py:4"}, "occurs": "none"}), problem("p-medium", "error", "medium", at)}})
 	r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-critical", "vulnerability", "critical", at), problem("p-high", "error", "high", at)}})
 	r.run(stageTask("recheck"))
 	var order, verdicts []string
@@ -89,13 +90,13 @@ func TestProblemsAreArguedAgainOneByOne(t *testing.T) {
 		order = append(order, c.share()[0])
 	}
 	for _, v := range r.parts["recheck"].Lists["verdicts"] {
-		verdicts = append(verdicts, fmt.Sprint(v["problem_id"], " ", v["verdict"]))
+		verdicts = append(verdicts, fmt.Sprint(v["problem_id"], " ", v["verdict"], " ", v["occurs"]))
 	}
 	if want := []string{"p-critical", "p-high", "p-medium"}; !slices.Equal(order, want) {
 		t.Errorf("argued %v", order)
 	}
 	slices.Sort(verdicts)
-	if want := []string{"p-critical confirmed_by_code", "p-high unconfirmed", "p-low unconfirmed", "p-medium confirmed_by_code"}; !slices.Equal(verdicts, want) {
+	if want := []string{"p-better unconfirmed none", "p-critical confirmed_by_code usual", "p-high unconfirmed usual", "p-low unconfirmed usual", "p-medium confirmed_by_code usual"}; !slices.Equal(verdicts, want) {
 		t.Errorf("%v", verdicts)
 	}
 	if p := r.parts["recheck"]; p.Status != "partial" || p.Reason == "" || r.result["recheck"].Status != domain.TaskSucceeded || len(r.model.of("recheck")[1].texts) != maxMessages {
@@ -112,7 +113,7 @@ func TestCutRecheckIsNotTheModelsWord(t *testing.T) {
 		if id == "p-low" {
 			return opencode.Reply{Text: "모르겠다"}
 		}
-		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
 		return c.finish("partial", "실행해 보지 못했다", "앱을 띄운다")
 	})
 	at := object{"locations": []string{"app/main.py:4"}}
@@ -144,7 +145,7 @@ func TestProblemsOverTheLimitHaveTheirOwnRule(t *testing.T) {
 			if id == "p-medium" {
 				return opencode.Reply{Text: "모르겠다"}
 			}
-			c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+			c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
 			return c.finish("done", "", "")
 		})
 		r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-high", "error", "high", at), problem("p-medium", "error", "medium", at), problem("p-low", "error", "low", at)}})
@@ -160,7 +161,7 @@ func TestProblemsOverTheLimitHaveTheirOwnRule(t *testing.T) {
 // and one the least severe is left, wherever it stands in the lists.
 func TestTheHundredMostSevereProblemsAreArguedAgain(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
-		c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "confirmed_by_code", "occurs": "usual", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
 		return c.finish("done", "", "")
 	})
 	at := object{"locations": []string{"app/main.py:4"}}
@@ -196,7 +197,7 @@ func TestRecheckOutOfTimeLeavesTheLeastSevere(t *testing.T) {
 			return c.finish("not_done", "모의", "모의")
 		}
 		id := c.share()[0]
-		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
 		if id == "p-high" {
 			time.Sleep(time.Until(end))
 		}

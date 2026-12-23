@@ -95,7 +95,7 @@ func TestServerThatTakesFewerPictures(t *testing.T) {
 		}
 		if c.stage == "recheck" {
 			c.use("browser", object{"action": "screenshot", "name": "again"})
-			c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "unconfirmed", "reason": "모른다"})
+			c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "unconfirmed", "occurs": "usual", "reason": "모른다"})
 			return c.finish("done", "", "")
 		}
 		if c.n == 2 && !strings.Contains(c.texts[0], `"id":"use-item-b"`) {
@@ -225,7 +225,7 @@ func TestStagesSayTheyWereHeldWithoutPictures(t *testing.T) {
 				return x.finish("partial", "모른다", "")
 			case x.stage == "recheck":
 				x.use("browser", object{"action": "screenshot", "name": "again"})
-				x.record("verdicts", object{"problem_id": x.share()[0], "verdict": "unconfirmed", "reason": "모른다"})
+				x.record("verdicts", object{"problem_id": x.share()[0], "verdict": "unconfirmed", "occurs": "usual", "reason": "모른다"})
 				return x.finish("done", "", "")
 			case x.n == 1:
 				if len(x.texts) == 1 {

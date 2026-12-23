@@ -189,7 +189,10 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 			}
 		}
 	case "summary.priorities":
-		ids := fields(b.pack.Candidates(b.before, b.world.Outside), "id")
+		var ids []string
+		for _, c := range b.pack.Candidates(b.before, b.world.Outside) {
+			ids = append(ids, c.Problem.Str("id"))
+		}
 		if len(ids) == 0 {
 			add("problem_id", "먼저 볼 문제로 고를 것이 없다. 비워 둔다")
 		} else if !slices.Contains(ids, e.Str("problem_id")) {

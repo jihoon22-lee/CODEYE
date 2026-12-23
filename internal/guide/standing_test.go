@@ -2,9 +2,9 @@ package guide
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -85,16 +85,23 @@ func resultOf(problems, verdicts []Entry) *Result {
 // is left. A problem that was wrong or lies outside the change is never one.
 func TestCandidatesToSeeFirst(t *testing.T) {
 	p := pack(t)
+	candidates := func(r *Result, outside func(Entry) bool) []string {
+		var out []string
+		for _, c := range p.Candidates(r, outside) {
+			out = append(out, c.Problem.Str("id"))
+		}
+		return out
+	}
 	for _, c := range loadStanding(t).Candidates {
 		r := resultOf(c.Problems, c.Verdicts)
-		if got := fields(p.Candidates(r, nil), "id"); !slices.Equal(got, c.Want) {
+		if got := candidates(r, nil); !slices.Equal(got, c.Want) {
 			t.Errorf("%s: %v, want %v", c.Name, got, c.Want)
 		}
 		if len(c.Want) < 2 {
 			continue
 		}
 		away := func(e Entry) bool { return e.Str("id") == c.Want[0] }
-		if got := fields(p.Candidates(r, away), "id"); !slices.Equal(got, c.Want[1:]) {
+		if got := candidates(r, away); !slices.Equal(got, c.Want[1:]) {
 			t.Errorf("%s: %v without %s", c.Name, got, c.Want[0])
 		}
 	}
@@ -147,12 +154,5 @@ func TestPriorityIsACandidate(t *testing.T) {
 }
 
 func candidateFault(ids ...string) string {
-	s := ""
-	for i, id := range ids {
-		if i > 0 {
-			s += ", "
-		}
-		s += id
-	}
-	return fmt.Sprintf("problem_id: 먼저 볼 문제의 후보가 아니다. 후보에서 고른다: %s", s)
+	return "problem_id: 먼저 볼 문제의 후보가 아니다. 후보에서 고른다: " + strings.Join(ids, ", ")
 }

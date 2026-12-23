@@ -50,7 +50,9 @@ func Stand(problem, verdict Entry) Standing {
 }
 
 // Confirmed reports a problem the recheck found to be real.
-func (s Standing) Confirmed() bool { return s.Verdict == VerdictReproduced || s.Verdict == VerdictByCode }
+func (s Standing) Confirmed() bool {
+	return s.Verdict == VerdictReproduced || s.Verdict == VerdictByCode
+}
 
 // Folded reports a problem that is rare or does not happen now and is not
 // severe: the report folds it below the others. What makes a weakness rare is
@@ -91,25 +93,33 @@ func (s Standing) Compare(o Standing) int {
 		cmp.Compare(slices.Index(occurrences, s.Occurs), slices.Index(occurrences, o.Occurs)))
 }
 
+// Candidate is a problem to choose from, with where it stands.
+type Candidate struct {
+	Problem Entry
+	Standing
+}
+
 // Candidates are the problems of r the summary chooses the ones to see first
 // from, in the order to see them: the confirmed ones that are not folded,
 // without any the ones that are not confirmed, and without those the folded
 // ones. One the recheck found wrong is never among them, nor one outside
 // reports, the problems beside the change of a pull request.
-func (p *Pack) Candidates(r *Result, outside func(Entry) bool) []Entry {
+func (p *Pack) Candidates(r *Result, outside func(Entry) bool) []Candidate {
 	verdicts := map[string]Entry{}
 	for _, v := range r.List("recheck.verdicts") {
 		verdicts[v.Str("problem_id")] = v
 	}
-	stand := func(e Entry) Standing { return Stand(e, verdicts[e.Str("id")]) }
-	out := slices.DeleteFunc(p.Problems(r), func(e Entry) bool {
-		return stand(e).Verdict == VerdictWrong || outside != nil && outside(e)
+	var out []Candidate
+	for _, e := range p.Problems(r) {
+		if s := Stand(e, verdicts[e.Str("id")]); s.Verdict != VerdictWrong && (outside == nil || !outside(e)) {
+			out = append(out, Candidate{e, s})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Candidate) int {
+		return cmp.Or(a.Compare(b.Standing), cmp.Compare(a.Problem.Str("id"), b.Problem.Str("id")))
 	})
-	slices.SortStableFunc(out, func(a, b Entry) int {
-		return cmp.Or(stand(a).Compare(stand(b)), cmp.Compare(a.Str("id"), b.Str("id")))
-	})
-	for i, e := range out {
-		if stand(e).part() != stand(out[0]).part() {
+	for i, c := range out {
+		if c.part() != out[0].part() {
 			return out[:i]
 		}
 	}
