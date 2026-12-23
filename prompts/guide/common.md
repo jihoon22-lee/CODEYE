@@ -44,6 +44,7 @@
 - `stages.json`의 순서대로 단계의 글을 하나씩 읽고 따른다. 묶음이나 하나씩 받는다고 적힌 단계에서는 목록 전체를 차례로 본다.
 - 모든 단계를 `analysis-result.json` 하나에 적는다. 시작할 때 `examples/analysis-result.json`의 모양대로 열세 단계를 모두 `not_done`과 빈 목록으로 채우고, `reason`은 "아직 하지 않았다", `unblock`은 "이 단계를 한다"로 둔다.
 - 실행한 명령에 `C1`부터 번호를 붙여 `commands.jsonl`에 한 줄씩 남긴다. 예: `{"id": "C1", "command": "npm ci", "exit_code": 0, "output": "C1.txt"}`
+- 같은 프로젝트의 지난 `analysis-result.json`이 있으면 거기서 틀림과 고쳐짐으로 끝나지 않은 문제가 지난 분석에서 남은 문제다. 그 뒤 바뀐 파일은 `git diff`로 알아낸다. 검사할 때는 지난 파일을 `--earlier`로 함께 준다.
 - 단계를 끝낼 때마다 `python3 check_result.py analysis-result.json --commands commands.jsonl`을 돌려 틀린 곳을 고친다. 원래 파일이 바뀌지 않았는지도 보고, 바뀌었으면 되돌린다.
 
 ## 기록하는 법
@@ -74,6 +75,7 @@
 
 - `id`는 단계의 말(`build`, `static`, `structure`, `test`, `review`, `doc`, `app`, `load`), 관련 항목의 id, 잘못된 점을 잇는다. 다른 대화가 쓴 id와 겹치지 않는다.
 - 앞 단계의 문제 목록에 같은 원인이 있으면 새로 적지 않고 그 id를 `problem_ids`에 적는다. 원인이 하나면 문제도 하나다.
+- 지난 분석에서 찾아 아직 남은 문제를 받았으면 그것도 이미 적힌 문제다. 같은 문제를 만나면 새로 적지 않고 그 id를 `problem_ids`에 적는다. 아직 있는지는 문제 재확인이 따지므로, 이 단계의 시간은 아직 적히지 않은 문제를 찾는 데 쓴다.
 - `condition`에는 그 일이 일어나는 입력이나 상태를 쓴다. `improvement`에는 언제 손해를 보는지 쓴다. 예: "외부 서비스가 늦게 답해 요청이 모두 기다리면". 구체적으로 쓸 수 없으면 기록하지 않는다. 이름, 줄 길이, 취향은 문제가 아니다.
 
 `result_item`은 위에서부터 처음 맞는 것을 고른다.

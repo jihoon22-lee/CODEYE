@@ -249,7 +249,7 @@ func TestExportsOfAnAnalysisThatWentOn(t *testing.T) {
 		Blockers: []checklist.Blocker{{ID: "mail-server", Title: "메일 서버", Reason: "주소가 없다", Unblock: "주소를 준다"}}}}
 	s.set("build", "cleared", []any{map[string]any{"id": "mail-server", "result": "works", "reason": "가짜 메일 서버를 띄웠다", "evidence": []any{"C1"}},
 		map[string]any{"id": "old-python", "result": "not_needed", "reason": "3.12로 올렸다"}})
-	s.condition = map[string]string{"documents": "stage_documents_unchanged", "checklist": "stage_checklist_unchanged"}
+	s.condition = map[string]string{"documents": "stage_documents_unchanged", "checklist": "stage_checklist_unchanged", "recheck": "stage_problems_unchanged"}
 	r := s.build(t)
 	if l := r.Analysis.Stages[2].Records["cleared"]; len(l) != 2 || l[0]["title"] != "메일 서버" || l[1]["title"] != "old-python" {
 		t.Fatalf("%v", l)

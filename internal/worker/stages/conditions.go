@@ -41,6 +41,9 @@ const (
 	// none of them has to be read again, so the stage takes them and their
 	// promises as they are.
 	ReasonDocumentsUnchanged = "stage_documents_unchanged"
+	// ReasonProblemsUnchanged: no problem was found and those of the last
+	// analysis need not be argued again, so they keep their verdicts.
+	ReasonProblemsUnchanged = "stage_problems_unchanged"
 	// ReasonListForChange: the checklist of a pull request is the saved items
 	// the change concerns; the platform chose them.
 	ReasonListForChange = "stage_checklist_from_change"

@@ -3,6 +3,7 @@ package history
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -296,5 +297,35 @@ func TestAmbiguousGroupHasOneConfirmedFinding(t *testing.T) {
 	review.FindingID, review.Version = "b", 3
 	if got := match(map[string]Review{a.Fingerprint: review}); !slices.Equal(got, []string{"a:candidate:open", "b:applied:false_positive"}) {
 		t.Fatalf("confirmed on b %v", got)
+	}
+}
+
+// TC-1916: a judgement the revision was published with stays on its finding
+// although another one has the same identity, until a person makes a newer one.
+func TestAPublishedJudgementStaysOnItsFinding(t *testing.T) {
+	now := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
+	a, b, version := vetFinding("a", "a.go", 5, msg), vetFinding("b", "a.go", 9, msg), int64(2)
+	a.Disposition, a.DispositionVersion = "false_positive", &version
+	cur := vetRun("cur", "succeeded", "go1.27.4", []string{"a.go"}, a, b)
+	c := Compare(cur, vetRun("base", "succeeded", "go1.27.4", []string{"a.go"}))
+	past := now.Add(-time.Minute)
+	for _, x := range []struct {
+		version     int64
+		disposition string
+		expires     *time.Time
+		want        string
+	}{
+		{2, "false_positive", nil, "a:applied:false_positive b:candidate:open"},
+		{3, "false_positive", nil, "a:candidate:open b:candidate:open"},
+		{3, "open", nil, "a:reverted:open b:reverted:open"},
+		{2, "false_positive", &past, "a:expired:open b:expired:open"},
+	} {
+		var got []string
+		for _, f := range ApplyReviews(&c, cur, map[string]Review{a.Fingerprint: {Fingerprint: a.Fingerprint, Version: x.version, Disposition: x.disposition, Reason: "test", ExpiresAt: x.expires, RunID: "base", ReportRevision: 1, FindingID: "old"}}, now).Findings {
+			got = append(got, f.FindingID+":"+f.ReviewMatch+":"+f.CurrentDisposition)
+		}
+		if strings.Join(got, " ") != x.want {
+			t.Errorf("version %d %s: %v, want %s", x.version, x.disposition, got, x.want)
+		}
 	}
 }

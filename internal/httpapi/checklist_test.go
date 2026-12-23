@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -201,8 +202,45 @@ func TestTheLastAnalysisGoesWithTheChecklist(t *testing.T) {
 	}
 	for _, same := range []bool{true, false} {
 		out := saved(postgres.RunChecklist{SameSource: same, Report: rec(stored)})
-		if e := out.Earlier; out.Compared != same || e == nil || e.RunID != doc["run_id"] || e.FinishedAt == "" || e.Documents == nil || len(e.Documents.Promises) == 0 || len(e.NotTried) == 0 {
+		if e := out.Earlier; out.Compared != same || e == nil || e.RunID != doc["run_id"] || e.FinishedAt == "" || e.Documents == nil || len(e.Documents.Promises) == 0 || len(e.NotTried) == 0 || len(e.Problems) != 11 {
 			t.Errorf("the same source %v: %+v", same, out)
+		}
+	}
+	// TC-1916: a problem a person hid since goes on marked, only the one they
+	// judged of two with the same identity. One they opened again does not.
+	const lend = "review-create-loan-double-lend"
+	hidden := func(change func(*postgres.FindingReview)) string {
+		var names []string
+		r := rec(stored)
+		r.RunID, r.Revision = doc["run_id"].(string), 1
+		for _, p := range saved(postgres.RunChecklist{SameSource: true, Report: r}).Earlier.Problems {
+			if p.Entry["id"] != lend {
+				continue
+			}
+			review := postgres.FindingReview{Fingerprint: p.Fingerprint, Version: 3, Disposition: "false_positive", RunID: r.RunID, ReportRevision: 1, FindingID: "problem_" + lend}
+			change(&review)
+			for _, q := range saved(postgres.RunChecklist{SameSource: true, Report: r, Reviews: []postgres.FindingReview{review}, ReadAt: time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)}).Earlier.Problems {
+				if q.Hidden {
+					names = append(names, q.Entry["id"].(string))
+				}
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	past := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		change func(*postgres.FindingReview)
+		want   string
+	}{
+		"not a defect":           {func(*postgres.FindingReview) {}, lend},
+		"only seen":              {func(r *postgres.FindingReview) { r.Disposition = "acknowledged" }, ""},
+		"opened again":           {func(r *postgres.FindingReview) { r.Disposition = "open" }, ""},
+		"until yesterday":        {func(r *postgres.FindingReview) { r.ExpiresAt = &past }, ""},
+		"of another finding":     {func(r *postgres.FindingReview) { r.FindingID = "problem_test-create-loan-limit" }, "test-create-loan-limit"},
+		"of an earlier analysis": {func(r *postgres.FindingReview) { r.RunID = domain.NewID() }, ""},
+	} {
+		if got := hidden(c.change); got != c.want {
+			t.Errorf("%s: hidden %q, want %q", name, got, c.want)
 		}
 	}
 	part := maps.Clone(doc)
@@ -219,8 +257,10 @@ func TestTheLastAnalysisGoesWithTheChecklist(t *testing.T) {
 	}
 }
 
-// TC-1891: beside the largest list there is room for what a large analysis
-// left: a hundred problems, the most promises and every check not tried.
+// TC-1891, TC-1917: what a large analysis left travels with the list: a
+// hundred problems with their verdicts, the most promises, what blocked it and
+// every check not tried. Beside the largest list only some of those checks
+// stay behind.
 func TestTheLastOfALargeAnalysisFits(t *testing.T) {
 	stored, err := os.ReadFile("../../examples/report-stages.json")
 	if err != nil {
@@ -230,51 +270,63 @@ func TestTheLastOfALargeAnalysisFits(t *testing.T) {
 	if err := json.Unmarshal(stored, &r); err != nil {
 		t.Fatal(err)
 	}
-	name, long := strings.Repeat("가", 60), strings.Repeat("가", 300)
+	text := func(n int) string { return strings.Repeat("가", n) }
 	fill := func(n int, one func(i int)) {
 		for i := range n {
 			one(i)
 		}
 	}
-	f, p, c := r.Findings[0], r.Analysis.Promises[0], r.Analysis.Checklist[0]
+	f := r.Findings[slices.IndexFunc(r.Findings, func(f report.Finding) bool { return f.ID == "problem_review-create-loan-double-lend" })]
+	p, c := r.Analysis.Promises[0], r.Analysis.Checklist[0]
 	r.Findings, r.Analysis.Promises, r.Analysis.Checklist = nil, nil, nil
-	fill(100, func(i int) { f.ID = fmt.Sprintf("f-%d", i); r.Findings = append(r.Findings, f) })
+	f.Title, f.Impact, f.Recommendation.Summary, f.Conditions[0].Statement = text(60), text(120), text(150), text(120)
+	fill(100, func(i int) {
+		x, q := f, *f.Problem
+		q.ID, q.VerdictReason, q.BrokenPromise, q.UserHarm = fmt.Sprintf("problem-%d", i), text(300), text(80), text(80)
+		x.ID, x.Problem = "problem_"+q.ID, &q
+		r.Findings = append(r.Findings, x)
+	})
 	fill(60, func(i int) {
-		p.ID, p.Text, p.Result, p.Note = fmt.Sprintf("promise-%d", i), long, "not_tried", long
+		p.ID, p.Text, p.Result, p.Note = fmt.Sprintf("promise-%d", i), text(200), "not_tried", text(200)
 		r.Analysis.Promises = append(r.Analysis.Promises, p)
 	})
 	fill(100, func(i int) {
-		c.ID, c.Name = fmt.Sprintf("item-%d", i), name
-		c.Test = report.AnalysisTestCheck{Result: "not_tried", Note: fmt.Sprint(i, long)}
+		c.ID, c.Name = fmt.Sprintf("item-%d", i), text(60)
+		c.Test = report.AnalysisTestCheck{Result: "not_tried", Note: fmt.Sprint(i, text(200))}
 		r.Analysis.Checklist = append(r.Analysis.Checklist, c)
 	})
 	for i, st := range r.Analysis.Stages {
 		if st.ID == string(domain.StageBuild) {
 			blockers := []map[string]any{}
 			fill(20, func(n int) {
-				blockers = append(blockers, map[string]any{"id": fmt.Sprintf("blocker-%d", n), "title": "막힌 곳", "reason": long, "unblock": long})
+				blockers = append(blockers, map[string]any{"id": fmt.Sprintf("blocker-%d", n), "title": "막힌 곳", "reason": text(200), "unblock": text(200)})
 			})
 			r.Analysis.Stages[i].Records["blockers"] = blockers
 		}
 	}
 	body := canonicalJSON(t, r)
-	content := checklist.Content{Items: []checklist.Item{{ID: "a", Kind: "feature", Name: "a"}}}.Whole()
-	raw, err := content.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	content.Items[0].HowToCheck = strings.Repeat("a", checklist.MaxBytes-len(raw))
-	s := &Server{store: storedReport{list: &postgres.RunChecklist{Content: content, SameSource: true, Report: &postgres.ReportRecord{Body: body, BodySHA256: domain.Digest(body)}}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	out, err := s.savedChecklist(context.Background(), "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(out)
-	if err != nil || len(b) > checklist.MaxSavedBytes {
-		t.Fatalf("%d bytes, %v", len(b), err)
-	}
-	if e := out.Earlier; e == nil || e.LeftOut != 0 || len(e.Blockers) != 20 || len(e.Documents.Promises) != 60 || len(e.NotTried) < 100 {
-		t.Errorf("%d bytes, %d left out, %d blockers, %d reasons", len(b), e.LeftOut, len(e.Blockers), len(e.NotTried))
+	for _, x := range []struct {
+		list      int // bytes the list takes
+		allTheWay bool
+	}{{100 << 10, true}, {checklist.MaxBytes, false}} {
+		content := checklist.Content{Items: []checklist.Item{{ID: "a", Kind: "feature", Name: "a"}}}.Whole()
+		raw, err := content.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content.Items[0].HowToCheck = strings.Repeat("a", x.list-len(raw))
+		s := &Server{store: storedReport{list: &postgres.RunChecklist{Content: content, SameSource: true, Report: &postgres.ReportRecord{Body: body, BodySHA256: domain.Digest(body)}}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		out, err := s.savedChecklist(context.Background(), "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(out)
+		if err != nil || len(b) > checklist.MaxSavedBytes {
+			t.Fatalf("%d bytes, %v", len(b), err)
+		}
+		if e := out.Earlier; e == nil || len(e.Problems) != 100 || e.MoreProblems != 0 || e.Problems[99].Verdict["locations"] == nil || len(e.Blockers) != 20 || e.Documents == nil || len(e.Documents.Promises) != 60 || len(e.NotTried) == 0 || (e.LeftOut == 0) != x.allTheWay {
+			t.Errorf("beside a list of %d bytes: %d bytes, %d left out, %d problems and %d more, %d blockers, documents %v, %d reasons", x.list, len(b), e.LeftOut, len(e.Problems), e.MoreProblems, len(e.Blockers), e.Documents != nil, len(e.NotTried))
+		}
 	}
 }
 

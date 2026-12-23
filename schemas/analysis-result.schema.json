@@ -867,8 +867,8 @@
                   "problem_id": {"$ref": "#/$defs/id", "description": "다시 따진 문제"},
                   "verdict": {
                     "type": "string",
-                    "enum": ["reproduced", "confirmed_by_code", "wrong", "unconfirmed"],
-                    "description": "재현됨, 코드로 확인, 틀림, 확인 못 함"
+                    "enum": ["reproduced", "confirmed_by_code", "wrong", "fixed", "unconfirmed"],
+                    "description": "재현됨, 코드로 확인, 틀림, 고쳐짐, 확인 못 함. 고쳐짐은 지난 분석에서 찾은 문제에만 쓴다"
                   },
                   "reason": {"$ref": "#/$defs/text", "description": "그렇게 정한 이유"},
                   "evidence": {"$ref": "#/$defs/evidence", "description": "재현한 명령 번호"},
@@ -898,7 +898,7 @@
                     }
                   },
                   {
-                    "if": {"required": ["verdict"], "properties": {"verdict": {"const": "wrong"}}},
+                    "if": {"required": ["verdict"], "properties": {"verdict": {"enum": ["wrong", "fixed"]}}},
                     "then": {
                       "anyOf": [
                         {"required": ["locations"], "properties": {"locations": {"minItems": 1}}},

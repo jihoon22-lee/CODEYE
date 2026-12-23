@@ -65,7 +65,7 @@ func prompt(in promptInput) (string, error) {
 	if in.share != nil {
 		var ids, lists []string
 		for _, list := range sharedLists(in.share) {
-			lists = append(lists, "`"+list+"`: "+entriesText(in.share[list]))
+			lists = append(lists, "`"+list+"`: "+in.mask(entriesText(in.share[list])))
 			for _, e := range in.share[list] {
 				ids = append(ids, e.Str("id"))
 			}

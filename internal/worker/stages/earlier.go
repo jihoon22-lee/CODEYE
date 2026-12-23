@@ -53,6 +53,12 @@ type earlier struct {
 	all             string
 	// changes are the changed documents as the stage is told of them.
 	changes []string
+
+	// problems are the ones it left (carried.go), lost how many of them this
+	// analysis cannot go on with, and changed the files that changed since.
+	problems []carried
+	lost     int
+	changed  []checklist.FileChange
 }
 
 func newEarlier(job analysis.Job, files *places, g *guide.Pack) *earlier {
@@ -60,7 +66,7 @@ func newEarlier(job analysis.Job, files *places, g *guide.Pack) *earlier {
 	if s == nil || s.Earlier == nil {
 		return nil
 	}
-	e := &earlier{left: s.Earlier, compared: s.Compared && s.MoreChanges == 0, places: files,
+	e := &earlier{left: s.Earlier, compared: s.Compared && s.MoreChanges == 0, places: files, changed: s.Changes,
 		reads: func(p string) bool { return pack.PathInScope(p, job.Scope) && !job.RepositorySettings.Excludes(p) }}
 	for _, b := range s.Earlier.Blockers {
 		e.blockers = append(e.blockers, guide.Entry{"id": b.ID, "title": b.Title, "reason": strings.TrimSuffix(b.Reason, textNotTriedAgain), "unblock": b.Unblock})
@@ -68,6 +74,7 @@ func newEarlier(job analysis.Job, files *places, g *guide.Pack) *earlier {
 	if d := s.Earlier.Documents; d != nil {
 		e.documents(d, s.Changes, g)
 	}
+	e.take(s.Earlier.Problems, s.Changes)
 	return e
 }
 
@@ -178,11 +185,20 @@ func (e *earlier) there(p string) bool {
 }
 
 // now is a place of the last analysis as this source has it, "" when its file
-// is gone. A line past the end is the last one.
+// is gone or is not read any more.
 func (e *earlier) now(location string) string {
+	if !e.reads(pathOf(location)) {
+		return ""
+	}
+	return e.spot(location)
+}
+
+// spot is a place as this source has it, "" when its file is gone. A line past
+// the end is the last one.
+func (e *earlier) spot(location string) string {
 	p, ok := guide.ParsePlace(location)
 	lines, _ := e.places.Lines(p.Path)
-	if !ok || lines == 0 || !e.reads(p.Path) {
+	if !ok || lines == 0 {
 		return ""
 	}
 	return at(p.Path, min(p.Start, lines), min(p.End, lines))
@@ -199,7 +215,11 @@ func (e *earlier) result() guide.Earlier {
 	if e == nil {
 		return guide.Earlier{}
 	}
-	return guide.Earlier{Blockers: e.blockers, Documents: e.read, Promises: e.again}
+	out := guide.Earlier{Blockers: e.blockers, Documents: e.read, Promises: e.again}
+	for _, p := range e.problems {
+		out.Problems = append(out.Problems, guide.Carried{Entry: p.Entry, Verdict: p.Verdict, Again: p.Again(), Hidden: p.Hidden, Fix: e.fixes(p)})
+	}
+	return out
 }
 
 // record is what the environment stage's record keeps of it for all of them.
@@ -207,7 +227,12 @@ func (e *earlier) record(stage string) *stagedoc.Earlier {
 	if e == nil || domain.Stage(stage) != domain.StageEnvironment {
 		return nil
 	}
-	return &stagedoc.Earlier{Earlier: *e.left, Compared: e.compared}
+	out := &stagedoc.Earlier{Earlier: *e.left, Compared: e.compared}
+	out.MoreProblems += e.lost
+	for _, p := range e.problems {
+		out.Problems = append(out.Problems, p.Problem)
+	}
+	return out
 }
 
 // open begins the documents stage with what it takes as it was.

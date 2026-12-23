@@ -9,7 +9,7 @@ import (
 // importForms are the lines by which a file names another one it uses.
 var importForms = map[string]*regexp.Regexp{
 	"go":     regexp.MustCompile(`^\s*(?:import\s+)?(?:[\w.]+\s+)?"([\w./~+-]+)"\s*(?://.*)?$`),
-	"python": regexp.MustCompile(`^\s*(?:from\s+(\.*[\w.]*)\s+import\s+([\w\s,.*]+)|import\s+([\w\s,.]+))`),
+	"python": regexp.MustCompile(`^\s*(?:from\s+(\.*[\w.]*)\s+import\s+([\w\s,.*(]+)|import\s+([\w\s,.]+))`),
 	"script": regexp.MustCompile(`(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"]([^'"]+)['"]`),
 	"java":   regexp.MustCompile(`^\s*import\s+(?:static\s+)?([\w.]+?)(\.\*)?\s*;?\s*$`),
 	"c":      regexp.MustCompile(`^\s*#\s*include\s+"([^"]+)"`),

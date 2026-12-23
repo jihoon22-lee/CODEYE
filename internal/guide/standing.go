@@ -36,7 +36,7 @@ type Standing struct {
 func Stand(problem, verdict Entry) Standing {
 	s := Standing{Item: problem.Str("result_item"), Severity: problem.Str("severity"), Occurs: problem.Str("occurs"),
 		Verdict: VerdictUnconfirmed, Promise: verdict.Str("broken_promise") != ""}
-	if v := verdict.Str("verdict"); v == VerdictReproduced || v == VerdictByCode || v == VerdictWrong {
+	if v := verdict.Str("verdict"); v == VerdictReproduced || v == VerdictByCode || v == VerdictWrong || v == VerdictFixed {
 		s.Verdict = v
 	}
 	if v := verdict.Str("severity"); slices.Contains(severities, v) {
@@ -99,20 +99,33 @@ type Candidate struct {
 	Standing
 }
 
-// Candidates are the problems of r the summary chooses the ones to see first
-// from, in the order to see them: the confirmed ones that are not folded,
-// without any the ones that are not confirmed, and without those the folded
-// ones. One the recheck found wrong is never among them, nor one outside
-// reports, the problems beside the change of a pull request.
+// Candidates are the problems of r, found by it or left by an earlier
+// analysis, the summary chooses the ones to see first from, in the order to
+// see them: the confirmed ones that are not folded, without any the ones that
+// are not confirmed, and without those the folded ones. One the recheck found
+// wrong or fixed is never among them, nor one a person put aside, nor one
+// outside reports, the problems beside the change of a pull request.
 func (p *Pack) Candidates(r *Result, outside func(Entry) bool) []Candidate {
 	verdicts := map[string]Entry{}
 	for _, v := range r.List("recheck.verdicts") {
 		verdicts[v.Str("problem_id")] = v
 	}
 	var out []Candidate
-	for _, e := range p.Problems(r) {
-		if s := Stand(e, verdicts[e.Str("id")]); s.Verdict != VerdictWrong && (outside == nil || !outside(e)) {
+	add := func(e, last Entry) {
+		v := verdicts[e.Str("id")]
+		if v == nil {
+			v = last
+		}
+		if s := Stand(e, v); s.Verdict != VerdictWrong && s.Verdict != VerdictFixed && (outside == nil || !outside(e)) {
 			out = append(out, Candidate{e, s})
+		}
+	}
+	for _, e := range p.Problems(r) {
+		add(e, nil)
+	}
+	for _, c := range r.Earlier.Problems {
+		if !c.Hidden {
+			add(c.Entry, c.Verdict)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Candidate) int {

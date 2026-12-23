@@ -3115,7 +3115,7 @@ components:
     EarlierAnalysis:
       type: object
       additionalProperties: false
-      required: [run_id, finished_at, blockers, not_tried, documents, left_out]
+      required: [run_id, finished_at, blockers, not_tried, documents, problems, more_problems, left_out]
       description: >-
         점검 목록을 마지막으로 훑은 분석이 보고서에 남긴 것(docs/EXECUTION.md#지난-분석에서-이어받는-것). 전체 소스를 보는 run에만 있다.
         그 보고서를 읽을 수 없으면 없다.
@@ -3184,7 +3184,42 @@ components:
                       kind: {type: string}
                       text: {type: string}
                       location: {type: string, description: path:line 또는 path:start-end}
+        problems:
+          type: array
+          maxItems: 100
+          description: 보고서에 서 있는 문제. 심각한 것부터이고, 틀림이나 고쳐짐으로 끝난 것은 없다
+          items: {$ref: '#/components/schemas/EarlierProblem'}
+        more_problems: {type: integer, minimum: 0, description: problems에 싣지 않은 문제 수}
         left_out: {type: integer, minimum: 0, description: 한 메시지에 자리가 없어 싣지 않은 수}
+    EarlierProblem:
+      type: object
+      additionalProperties: false
+      required: [stage, entry, verdict, commands, evidence_run_id, found_run_id, found_at, fingerprint, fingerprint_basis, hidden]
+      description: 지난 분석이 찾았고 그 뒤 틀렸거나 고쳐졌다고 밝혀지지 않은 문제
+      properties:
+        stage: {$ref: '#/components/schemas/TaskStage'}
+        entry:
+          type: object
+          description: 그 단계가 적은 문제(schemas/analysis-result.schema.json의 problem). 위치는 지난 소스의 것이고, 근거 명령은 commands에 있다. occurs는 재확인이 정한 값이 있으면 그 값이고, 단계가 이 값을 적기 전의 기록이면 없다
+          required: [id, result_item, severity, title, condition, impact, fix]
+          not: {required: [evidence]}
+        verdict:
+          description: 마지막 재확인의 판정(같은 스키마의 recheck.verdicts). 다시 따진 적이 없으면 null
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [verdict, reason]
+              not: {required: [evidence]}
+              properties:
+                verdict: {enum: [reproduced, confirmed_by_code, unconfirmed]}
+        commands: {type: array, items: {type: string, pattern: '^C[1-9][0-9]*$'}, description: evidence_run_id의 분석이 돌린 근거 명령의 번호}
+        evidence_run_id: {type: string, format: uuid, description: 판정을 내리고 근거 명령을 돌린 분석}
+        found_run_id: {type: string, format: uuid, description: 처음 찾은 분석}
+        found_at: {type: string, format: date-time, description: 처음 찾은 분석이 끝난 때}
+        fingerprint: {type: string, pattern: '^fp2:[0-9a-f]{64}$'}
+        fingerprint_basis: {type: object, description: 'fingerprint를 만든 값(보고서의 findings[].fingerprint_basis)'}
+        hidden: {type: boolean, description: 사람이 숨긴 문제}
+        changed: {type: boolean, description: '걸린 코드가 그 문제를 마지막으로 확인한 뒤 바뀌었고, 지난 분석이 다시 확인하지 못했다. 그렇지 않으면 없다'}
     ProjectChecklistEdit:
       type: object
       additionalProperties: false

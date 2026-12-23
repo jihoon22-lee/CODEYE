@@ -13,12 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
@@ -107,9 +109,79 @@ type Saved struct {
 // Earlier is what the last analysis left, as this one's stages received it.
 type Earlier struct {
 	checklist.Earlier
+	// Problems stand for the ones of checklist.Earlier, whose places are those
+	// of the source the last analysis read.
+	Problems []Problem `json:"problems"`
 	// Compared: it is known of every file whether it changed since that
 	// analysis.
 	Compared bool `json:"compared"`
+}
+
+// Whether the code a problem of an earlier analysis is about changed since it
+// was last seen to be there: the files it and its verdict name, or one that
+// imports them or is imported by them. It counts as changed too when that is
+// not known.
+const (
+	ProblemSame    = "same"
+	ProblemChanged = "changed"
+	// ProblemGone: none of the files it names is in the source any more.
+	ProblemGone = "gone"
+)
+
+// Problem is a problem of an earlier analysis with its places as this source
+// has them.
+type Problem struct {
+	checklist.Problem
+	// State stands for Changed too, which the record does not name.
+	State string `json:"state"`
+	// Gone are the places in files that are no longer there. Entry and Verdict
+	// do not name them.
+	Gone []string `json:"gone"`
+}
+
+// Again reports a problem the recheck has to argue again: its code changed, or
+// there is no verdict on it or none that says how often it happens. One a
+// person put aside is left as it is. A problem it does not have to argue
+// again keeps its verdict, and so does one it did not come to: only the
+// verdicts of this analysis's recheck stage say which it argued.
+func (p Problem) Again() bool {
+	entry, verdict := guide.Entry(p.Entry), guide.Entry(p.Verdict)
+	settled := verdict.Str("verdict") == guide.VerdictReproduced || verdict.Str("verdict") == guide.VerdictByCode
+	return !p.Hidden && (p.State != ProblemSame || !settled || verdict.Str("occurs") == "" && entry.Str("occurs") == "")
+}
+
+var (
+	commandID = regexp.MustCompile(`^C[1-9][0-9]*$`)
+	// carriedVerdicts are the verdicts a problem still stands with.
+	carriedVerdicts = []string{guide.VerdictReproduced, guide.VerdictByCode, guide.VerdictUnconfirmed}
+)
+
+// Check refuses a problem a reader of the record could not show, or one that
+// says two things of itself.
+func (p Problem) Check() error {
+	entry, verdict := guide.Entry(p.Entry), guide.Entry(p.Verdict)
+	var basis map[string]any
+	places := len(entry.Strs("locations")) + len(verdict.Strs("locations"))
+	switch {
+	case !domain.Stage(p.Stage).Valid():
+		return errors.New("it is of no stage")
+	case slices.ContainsFunc([]string{"id", "result_item", "severity", "title", "condition", "impact", "fix"}, func(f string) bool { return entry.Str(f) == "" }):
+		return errors.New("it does not have its parts")
+	case p.Verdict != nil && (!slices.Contains(carriedVerdicts, verdict.Str("verdict")) || verdict.Str("reason") == ""):
+		return errors.New("its verdict is none a problem stands with")
+	case entry["evidence"] != nil || verdict["evidence"] != nil:
+		return errors.New("it names commands of another analysis as its evidence")
+	case slices.ContainsFunc(p.Commands, func(id string) bool { return !commandID.MatchString(id) }):
+		return errors.New("it names something that is no command")
+	case p.EvidenceRunID == "" || p.FoundRunID == "" || p.FoundAt == "":
+		return errors.New("it does not say which analysis found it")
+	case p.Fingerprint == "" || json.Unmarshal(p.FingerprintBasis, &basis) != nil || basis == nil:
+		return errors.New("it has no identity")
+	case p.Changed || !slices.Contains([]string{ProblemSame, ProblemChanged, ProblemGone}, p.State) || p.State == ProblemSame && len(p.Gone) > 0 ||
+		(p.State == ProblemGone) != (places == 0 && len(p.Gone) > 0):
+		return errors.New("its state is not what its places say")
+	}
+	return nil
 }
 
 // Change is what the platform told a stage of the pull request's change, and
@@ -273,6 +345,12 @@ func Encode(d Document) ([]byte, error) {
 		e := *d.Earlier
 		list(&e.Blockers)
 		list(&e.NotTried)
+		list(&e.Problems)
+		e.Problems = slices.Clone(e.Problems)
+		for i := range e.Problems {
+			list(&e.Problems[i].Commands)
+			list(&e.Problems[i].Gone)
+		}
 		d.Earlier = &e
 	}
 	if d.Change != nil {
@@ -336,8 +414,21 @@ func (d Document) check() error {
 			return errors.New("the conversations are not numbered in order")
 		}
 	}
-	if d.Earlier != nil && (domain.Stage(d.Stage) != domain.StageEnvironment || d.Earlier.RunID == "") {
-		return errors.New("the last analysis is not where the environment stage leaves it")
+	if d.Earlier != nil {
+		if domain.Stage(d.Stage) != domain.StageEnvironment || d.Earlier.RunID == "" {
+			return errors.New("the last analysis is not where the environment stage leaves it")
+		}
+		seen := map[any]bool{}
+		for _, p := range d.Earlier.Problems {
+			err := p.Check()
+			if err == nil && seen[p.Entry["id"]] {
+				err = errors.New("it is there twice")
+			}
+			if err != nil {
+				return fmt.Errorf("problem %v of an earlier analysis: %w", p.Entry["id"], err)
+			}
+			seen[p.Entry["id"]] = true
+		}
 	}
 	if c := d.Change; c != nil && ((c.MergeBase == "") != (c.DiffSHA256 == "") || (c.MergeBase == "") == (c.Unavailable == "") || c.Told > c.Files || c.Told < 0 ||
 		c.BaseScan != nil && (c.MergeBase == "" || !c.BaseScan.Valid())) {

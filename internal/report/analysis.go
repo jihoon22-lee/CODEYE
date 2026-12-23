@@ -358,6 +358,8 @@ const (
 	VerdictByCode      = "confirmed_by_code"
 	VerdictWrong       = "wrong"
 	VerdictUnconfirmed = "unconfirmed"
+	// VerdictFixed: an earlier analysis found it, and it is no longer there.
+	VerdictFixed = "fixed"
 )
 
 // FindingProblem is what the stages recorded of the problem a finding
@@ -385,7 +387,41 @@ type FindingProblem struct {
 	ChecklistID   string   `json:"checklist_id,omitempty"`
 	PromiseID     string   `json:"promise_id,omitempty"`
 	Commands      []string `json:"commands"`
+	// Earlier is where a problem of an earlier analysis comes from; absent for
+	// one this analysis found.
+	Earlier *ProblemEarlier `json:"earlier,omitempty"`
 }
+
+// ProblemEarlier is where a problem an earlier analysis found comes from and
+// what this one made of it. The next analysis reads it to go on with the
+// problem (EarlierAnalysis).
+type ProblemEarlier struct {
+	State string `json:"state"`
+	// FoundRunID is the analysis that found it first, FoundAt when that one
+	// ended.
+	FoundRunID string `json:"found_run_id"`
+	FoundAt    string `json:"found_at"`
+	// Commands are the commands of EvidenceRunID, the analysis the verdict
+	// carried to this one is of.
+	EvidenceRunID string   `json:"evidence_run_id"`
+	Commands      []string `json:"commands"`
+	// Changed: its code changed since it was last seen to be there, and Gone
+	// are the places it had in files that are no longer there. A problem that
+	// was seen again, which is one that was reproduced or confirmed by the
+	// code, has neither.
+	Changed bool     `json:"changed,omitempty"`
+	Gone    []string `json:"gone,omitempty"`
+}
+
+// What an analysis made of a problem of an earlier one: the problem keeps the
+// verdict it had, was argued again and is still there, was found fixed, or
+// keeps its verdict although its code changed because nobody got to it.
+const (
+	EarlierKept       = "kept"
+	EarlierConfirmed  = "confirmed"
+	EarlierFixed      = "fixed"
+	EarlierNotChecked = "not_checked"
+)
 
 // ObservationJudgement is what the static analysis stage said of a tool
 // result after reading the code (builder AnalysisSince on): worth fixing or

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/history"
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -169,22 +170,36 @@ func (s *Server) savedChecklist(ctx context.Context, attempt string) (*checklist
 			s.log.Warn("the sources of two analyses were not compared", "attempt_id", attempt, "error", err)
 		}
 	}
-	if e := s.earlierAnalysis(c.Report); e != nil {
+	if e := s.earlierAnalysis(c); e != nil {
 		out.Carry(*e)
 	}
 	return out, nil
 }
 
-// earlierAnalysis is what the analysis of a report left for the next one, nil
-// when that is nothing or the report cannot be read.
-func (s *Server) earlierAnalysis(rec *postgres.ReportRecord) *checklist.Earlier {
+// earlierAnalysis is what the analysis that last went through the list left
+// for the next one, nil when that is nothing or its report cannot be read. The
+// judgements people made of its findings are today's.
+func (s *Server) earlierAnalysis(c *postgres.RunChecklist) *checklist.Earlier {
+	rec := c.Report
 	if rec == nil {
 		return nil
+	}
+	reviews := map[string]history.Review{}
+	for _, r := range c.Reviews {
+		reviews[r.Fingerprint] = reviewOf(r)
+	}
+	hidden := func(f report.Finding, matches int) bool {
+		r, ok := reviews[f.Fingerprint]
+		if !ok {
+			return false
+		}
+		d, _ := history.Effective(&r, f, history.Side{RunID: rec.RunID, Revision: rec.Revision}, matches, c.ReadAt)
+		return report.HiddenDisposition(d)
 	}
 	err := report.CheckStoredDigest(rec.Body, rec.BodySHA256)
 	if err == nil {
 		var e *checklist.Earlier
-		if e, err = report.EarlierAnalysis(rec.Body); err == nil {
+		if e, err = report.EarlierAnalysis(rec.Body, hidden); err == nil {
 			return e
 		}
 	}

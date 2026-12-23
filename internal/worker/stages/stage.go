@@ -151,6 +151,7 @@ func (a *attempt) prepare() {
 	a.secrets = masked
 	a.view = sourceview.New(a.job.Snapshot, sourceview.NewScreen(m, a.job.Scope, found...), hidden)
 	a.mask = newMask(a.secrets)
+	a.earlier.hide(a.mask)
 }
 
 func (a *attempt) dir() string { return filepath.Join(a.job.Scratch, "stages") }
@@ -243,6 +244,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 		a.kept.tell(domain.Stage(st.ID), &f)
 	}
 	a.earlier.tell(st.ID, &f, a.guide)
+	a.tellCarried(st.ID, &f)
 	a.tellCandidates(st.ID, &f)
 	a.change.tell(st.ID, &f, a.before)
 	out := a.decide(ctx, st, f, runner)
@@ -394,6 +396,9 @@ func (a *attempt) nothing(st *guide.Stage, f facts) outcome {
 			continue
 		}
 		if s.Status == guide.StatusDone || s.Status == guide.StatusNotApplicable {
+			if st.Per == guide.PerProblem && a.earlier != nil && len(a.earlier.problems) > 0 {
+				return a.asSaved(st, f, ReasonProblemsUnchanged)
+			}
 			return a.without(st, f, condition{Code: ReasonNothingGiven, Reason: "맡길 것이 없다", Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
 		}
 		if open == nil {
@@ -510,7 +515,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
-				in := promptInput{pack: a.guide, stage: st, before: before, facts: a.earlier.missed(st.ID, share, book.Lists(), f), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				in := promptInput{pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), f)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if (i > 0 || rest != nil) && st.Per != guide.PerProblem {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
@@ -675,7 +680,8 @@ const (
 )
 
 // fill writes what the platform knows by itself: which tools ran, and that a
-// problem nobody judged is unconfirmed.
+// problem nobody judged is unconfirmed. One of the last analysis keeps the
+// verdict it has: it counts as left, and no verdict is recorded for it.
 func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guide.Share, over []guide.Entry, turns []guide.Turn, r *guide.Records) {
 	lists := book.Lists()
 	for _, name := range st.Lists {
@@ -691,8 +697,14 @@ func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guid
 		for _, e := range lists[listVerdicts] {
 			judged[e.Str("problem_id")] = true
 		}
+		var kept []guide.Entry
 		put := func(p guide.Entry, why string) {
 			if judged[p.Str("id")] {
+				return
+			}
+			if a.earlier.problem(p.Str("id")) != nil {
+				kept = append(kept, guide.Entry{"problem_id": p.Str("id")})
+				r.Filled++
 				return
 			}
 			// How often it happens is what the stage that found it said.
@@ -716,9 +728,17 @@ func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guid
 			put(p, fmt.Sprintf("한 분석에서 다시 따지는 %d개를 넘었다", a.limits.Problems))
 		}
 		r.OverLimit = r.Filled - reached
-		if r.Filled > 0 {
-			r.Fill = fmt.Sprintf("문제 %d개는 다시 따지지 못해 확인 못 함으로 남겼다", r.Filled)
+		var left []string
+		if n := r.Filled - len(kept); n > 0 {
+			left = append(left, fmt.Sprintf("문제 %d개는 다시 따지지 못해 확인 못 함으로 남겼다", n))
 		}
+		if n := len(kept); n > 0 {
+			left = append(left, fmt.Sprintf("지난 분석의 문제 %d개는 다시 따지지 못해 지난 판정을 그대로 두었다", n))
+		}
+		r.Fill = strings.Join(left, ". ")
+		r.Lists = book.Lists()
+		r.Lists[listVerdicts] = append(r.Lists[listVerdicts], kept...)
+		return
 	}
 	r.Lists = book.Lists()
 }

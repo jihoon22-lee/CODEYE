@@ -43,6 +43,12 @@
       "want": {"item": "improvement", "severity": "low", "verdict": "wrong", "occurs": "none", "promise": false}
     },
     {
+      "name": "one of an earlier analysis that is fixed",
+      "problem": {"id": "p", "result_item": "error", "severity": "medium", "occurs": "usual"},
+      "verdict": {"problem_id": "p", "verdict": "fixed", "occurs": "none", "reason": "x"},
+      "want": {"item": "error", "severity": "medium", "verdict": "fixed", "occurs": "none", "promise": false}
+    },
+    {
       "name": "a record from before the field says nothing of how often",
       "problem": {"id": "p", "result_item": "error", "severity": "low"},
       "verdict": {"problem_id": "p", "verdict": "reproduced", "broken_promise": "", "user_harm": "x"},
@@ -88,12 +94,14 @@
         {"id": "low-open", "result_item": "error", "severity": "low", "occurs": "usual"},
         {"id": "medium-open", "result_item": "doc_gap", "severity": "medium", "occurs": "sometimes"},
         {"id": "medium-rare", "result_item": "error", "severity": "medium", "occurs": "usual"},
-        {"id": "medium-wrong", "result_item": "error", "severity": "medium", "occurs": "usual"}
+        {"id": "medium-wrong", "result_item": "error", "severity": "medium", "occurs": "usual"},
+        {"id": "medium-fixed", "result_item": "error", "severity": "medium", "occurs": "usual"}
       ],
       "verdicts": [
         {"problem_id": "low-open", "verdict": "unconfirmed", "occurs": "usual"},
         {"problem_id": "medium-rare", "verdict": "reproduced", "occurs": "rare", "broken_promise": "", "user_harm": "x"},
-        {"problem_id": "medium-wrong", "verdict": "wrong", "occurs": "none"}
+        {"problem_id": "medium-wrong", "verdict": "wrong", "occurs": "none"},
+        {"problem_id": "medium-fixed", "verdict": "fixed", "occurs": "none"}
       ],
       "want": ["medium-open", "low-open"]
     },
@@ -112,10 +120,47 @@
       "want": ["low-rare", "low-none"]
     },
     {
-      "name": "none where every problem was wrong",
-      "problems": [{"id": "low-wrong", "result_item": "error", "severity": "low", "occurs": "usual"}],
-      "verdicts": [{"problem_id": "low-wrong", "verdict": "wrong", "occurs": "none"}],
+      "name": "none where every problem was wrong or is fixed",
+      "problems": [{"id": "low-wrong", "result_item": "error", "severity": "low", "occurs": "usual"}, {"id": "low-fixed", "result_item": "error", "severity": "low", "occurs": "usual"}],
+      "verdicts": [{"problem_id": "low-wrong", "verdict": "wrong", "occurs": "none"}, {"problem_id": "low-fixed", "verdict": "fixed", "occurs": "none"}],
       "want": []
+    },
+    {
+      "name": "one an earlier analysis left stands where this recheck left it, or else the last one",
+      "earlier": [
+        {"entry": {"id": "old-raised", "result_item": "error", "severity": "medium", "occurs": "usual"}, "verdict": {"verdict": "reproduced", "severity": "high", "occurs": "usual", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-lowered-now", "result_item": "error", "severity": "critical", "occurs": "usual"}, "verdict": {"verdict": "reproduced", "occurs": "usual", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-confirmed-now", "result_item": "error", "severity": "medium", "occurs": "usual"}, "verdict": {"verdict": "unconfirmed", "occurs": "usual"}},
+        {"entry": {"id": "old-harmless", "result_item": "error", "severity": "medium", "occurs": "usual"}, "verdict": {"verdict": "confirmed_by_code", "occurs": "usual", "broken_promise": "", "user_harm": ""}},
+        {"entry": {"id": "old-silent", "result_item": "error", "severity": "medium"}, "verdict": {"verdict": "reproduced", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-rare", "result_item": "error", "severity": "medium", "occurs": "usual"}, "verdict": {"verdict": "reproduced", "occurs": "rare", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-rare-now", "result_item": "error", "severity": "medium", "occurs": "usual"}, "verdict": {"verdict": "reproduced", "occurs": "usual", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-open", "result_item": "error", "severity": "high", "occurs": "usual"}, "verdict": {"verdict": "unconfirmed", "occurs": "usual"}},
+        {"entry": {"id": "old-never-argued", "result_item": "error", "severity": "high", "occurs": "usual"}, "verdict": null},
+        {"entry": {"id": "old-fixed", "result_item": "error", "severity": "high", "occurs": "usual"}, "verdict": {"verdict": "reproduced", "occurs": "usual", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-wrong", "result_item": "error", "severity": "high", "occurs": "usual"}, "verdict": {"verdict": "confirmed_by_code", "occurs": "usual", "broken_promise": "", "user_harm": "x"}}
+      ],
+      "problems": [{"id": "new-usual", "result_item": "error", "severity": "medium", "occurs": "usual"}],
+      "verdicts": [
+        {"problem_id": "new-usual", "verdict": "reproduced", "occurs": "usual", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "old-lowered-now", "verdict": "reproduced", "severity": "low", "occurs": "usual", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "old-confirmed-now", "verdict": "reproduced", "occurs": "sometimes", "broken_promise": "README.md:3", "user_harm": ""},
+        {"problem_id": "old-rare-now", "verdict": "reproduced", "occurs": "rare", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "old-fixed", "verdict": "fixed", "occurs": "none"},
+        {"problem_id": "old-wrong", "verdict": "wrong", "occurs": "none"}
+      ],
+      "want": ["old-raised", "old-confirmed-now", "new-usual", "old-harmless", "old-silent", "old-lowered-now"]
+    },
+    {
+      "name": "without a confirmed one those nobody could confirm in either analysis",
+      "earlier": [
+        {"entry": {"id": "old-open", "result_item": "vulnerability", "severity": "medium", "occurs": "rare"}, "verdict": {"verdict": "unconfirmed", "occurs": "rare"}},
+        {"entry": {"id": "old-open-now", "result_item": "error", "severity": "high", "occurs": "usual"}, "verdict": {"verdict": "reproduced", "occurs": "usual", "broken_promise": "", "user_harm": "x"}},
+        {"entry": {"id": "old-never-argued", "result_item": "error", "severity": "medium"}, "verdict": null}
+      ],
+      "problems": [{"id": "new-open", "result_item": "error", "severity": "medium", "occurs": "sometimes"}],
+      "verdicts": [{"problem_id": "old-open-now", "verdict": "unconfirmed", "occurs": "usual"}],
+      "want": ["old-open-now", "new-open", "old-never-argued", "old-open"]
     }
   ]
 }

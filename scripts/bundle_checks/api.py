@@ -745,6 +745,8 @@ def check_checklist_contracts() -> None:
         ("kind outside the vocabulary", lambda d: d["edit"]["items"][2].update(kind="page")),
         ("what another analysis left", lambda d: d["saved"]["earlier"].update(run_id=d["checklist"]["author"]["user_id"])),
         ("a check not tried in no stage", lambda d: d["saved"]["earlier"]["not_tried"][0].update(stage="tests")),
+        ("a problem that was found wrong", lambda d: d["saved"]["earlier"]["problems"][0]["verdict"].update(verdict="wrong")),
+        ("a problem with another analysis's commands as its evidence", lambda d: d["saved"]["earlier"]["problems"][0]["entry"].update(evidence=["C31"])),
     ):
         bad = copy.deepcopy(example)
         change(bad)

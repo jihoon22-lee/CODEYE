@@ -119,6 +119,7 @@ def finish_in_part(reason):
 
 
 def problem(ident, item, severity, title, /, **fields) -> dict:
+    # Where the last analysis left the same problem the platform sends it back; the checks name it all the same.
     # The mock says of every problem that it happens often; how often it really does is the recheck's word (OCCURS).
     return record("problems", id=ident, result_item=item, severity=severity, occurs="usual", title="모의: " + title,
                   condition="모의 단계 모델이 정해 둔 조건", impact="모의 단계 모델이 정해 둔 영향", fix="모의 단계 모델이 정해 둔 고칠 점", **fields)
@@ -155,6 +156,10 @@ class Ask:
         """The problems the summary may choose the ones to see first from, in the order it was handed them."""
         _, _, rest = self.prompt.partition("## 먼저 볼 문제의 후보")
         return re.findall(r'"problem_id":"([^"]+)"', rest.partition("\n## ")[0])
+
+    def moved(self) -> bool:
+        """The problem to argue again is of the last analysis, and its code changed since."""
+        return "그 뒤 이 문제에 걸린 코드가 바뀌었다" in self.prompt
 
     def findings(self) -> list[tuple[str, str]]:
         """(id, line) of every tool result handed over."""
@@ -390,10 +395,15 @@ VERDICTS = {"test-add-note-empty-title": "reproduced", "review-list-notes-order"
 OCCURS = {"test-add-note-empty-title": "rare", "review-title-into-page-script": "rare", "review-notes-page-paging": "sometimes",
           "review-add-note-length": "rare", "doc-export-notes-missing": "rare", "structure-title-shown-differs": "none"}
 SELDOM = {"error": ["review-add-note-length"], "vulnerability": [], "doc_gap": ["doc-export-notes-missing"], "improvement": ["structure-title-shown-differs"]}
+# What CHANGED fixed, with the line that shows it.
+FIXED = {"app-notes-page-no-form": place("notes.py", "<h1>메모</h1>")}
 
 
 def recheck(ask):
     for ident in ask.ids():
+        if ident in FIXED and ask.moved():
+            yield record("verdicts", problem_id=ident, verdict="fixed", occurs="none", reason="모의: 화면에 적는 칸이 생겼다", locations=[FIXED[ident]])
+            continue
         verdict = VERDICTS.get(ident, "confirmed_by_code")
         entry = {"problem_id": ident, "verdict": verdict, "occurs": OCCURS.get(ident, "usual"), "reason": "모의: 정해 둔 답"}
         if verdict == "reproduced" and ask.can("run"):

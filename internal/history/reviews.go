@@ -145,8 +145,11 @@ func countsIn(s report.Summary) Counts {
 // Effective decides the disposition of finding f of revision side now. A
 // non-open review is applied when it is not expired, its path scope covers
 // the finding and either the person set it on this very finding (same run,
-// revision and finding ID) or the fingerprint names exactly one finding of
-// this revision with a strong identity (report.DispositionCarries).
+// revision and finding ID), or this revision was published with it on the
+// finding, or the fingerprint names exactly one finding of this revision with a
+// strong identity (report.DispositionCarries). Published with it is a problem
+// an analysis goes on with from an earlier one: it is the one the person
+// judged however its identity looks.
 func Effective(r *Review, f report.Finding, side Side, matches int, now time.Time) (string, string) {
 	if r == nil {
 		return "open", MatchNone
@@ -158,7 +161,8 @@ func Effective(r *Review, f report.Finding, side Side, matches int, now time.Tim
 		return "open", MatchExpired
 	case f.FingerprintBasis == nil || !report.ReviewApplies(r.PathPrefix, f.FingerprintBasis.Paths):
 		return "open", MatchOutOfScope
-	case (r.RunID == side.RunID && r.ReportRevision == side.Revision && r.FindingID == f.ID) || report.DispositionCarries(f.FingerprintBasis, matches):
+	case (r.RunID == side.RunID && r.ReportRevision == side.Revision && r.FindingID == f.ID) || (f.DispositionVersion != nil && *f.DispositionVersion == r.Version) ||
+		report.DispositionCarries(f.FingerprintBasis, matches):
 		return r.Disposition, MatchApplied
 	}
 	return "open", MatchCandidate

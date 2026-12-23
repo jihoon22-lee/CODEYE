@@ -255,6 +255,10 @@ type RunChecklist struct {
 	// and for a run of some folders or of a pull request, which does not go
 	// on from an analysis of the whole.
 	Report *ReportRecord
+	// Reviews are the latest judgements people made of the project's findings,
+	// for the ones of Report, as of ReadAt.
+	Reviews []FindingReview
+	ReadAt  time.Time
 }
 
 // AttemptChecklist answers nil when the attempt's run started without a
@@ -264,8 +268,8 @@ func (s *Store) AttemptChecklist(ctx context.Context, attempt string) (*RunCheck
 		return nil, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (*RunChecklist, error) {
-		var run string
-		if err := tx.QueryRow(ctx, "SELECT run_id::text FROM attempts WHERE id=$1", attempt).Scan(&run); err != nil {
+		var run, project string
+		if err := tx.QueryRow(ctx, "SELECT r.id::text,r.project_id::text FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1", attempt).Scan(&run, &project); err != nil {
 			return nil, err
 		}
 		row, err := readChecklist(tx.QueryRow(ctx, "SELECT "+checklistColumns+" FROM project_checklists WHERE (project_id,revision)=(SELECT project_id,checklist_revision FROM runs WHERE id=$1)", run))
@@ -280,7 +284,12 @@ func (s *Store) AttemptChecklist(ctx context.Context, attempt string) (*RunCheck
 			AND EXISTS(SELECT 1 FROM runs WHERE id=$2 AND pull_request IS NULL AND request->'scope'->>'kind'='full') ORDER BY revision DESC LIMIT 1`, *row.checkedRun, run))
 		if err == nil {
 			out.Report = &last
-		} else if !errors.Is(err, pgx.ErrNoRows) {
+			if out.Reviews, err = latestReviews(ctx, tx, project); err != nil {
+				return nil, err
+			}
+			err = tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&out.ReadAt)
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
 		if out.Now, err = sourceManifest(ctx, tx, run); err != nil || out.Now == nil {

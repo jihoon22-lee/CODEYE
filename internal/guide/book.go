@@ -229,6 +229,8 @@ type Hand struct {
 	share Share
 	// begin are the lists as the conversation found them.
 	begin map[string][]kept
+	// asked are the problems of an earlier analysis it was asked about.
+	asked map[string]bool
 }
 
 // Hand opens the records to a new conversation. A nil share means the stage
@@ -237,7 +239,7 @@ func (b *Book) Hand(share Share) *Hand {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.hands++
-	return &Hand{book: b, n: b.hands, share: share, begin: b.copyLists()}
+	return &Hand{book: b, n: b.hands, share: share, begin: b.copyLists(), asked: map[string]bool{}}
 }
 
 func (b *Book) copyLists() map[string][]kept {
@@ -319,6 +321,9 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	}
 	if s := entry.Str("screenshot"); s != "" {
 		entry["screenshot"] = b.world.masked(b.world.Screen(s))
+	}
+	if list == listVerdicts {
+		b.ownSeverity(entry)
 	}
 	previous := b.copyLists()
 	out := Outcome{Masked: masked, Own: own}
