@@ -3848,7 +3848,7 @@ components:
                 result:
                   description: >-
                     valid, token_refused(401), github_forbidden, github_rate_limited, github_unavailable, github_response_invalid,
-                    github_not_found, no_credential
+                    github_body_too_large, github_not_found, no_credential
                   type: string
                   pattern: '^[a-z_]{1,64}$'
                 checked_at: {type: string, format: date-time}
@@ -3876,7 +3876,7 @@ components:
         read_request_succeeded, classic_scope, classic_scope_missing, token_permissions_not_exposed, issues_disabled, repository_archived,
         repository_empty, no_credential, token_refused, installation_excludes_repository, repository_not_given, account_unknown, 그리고 그 상태를
         정한 응답의 종류 github_forbidden(403), github_not_found(404), github_rate_limited, github_unavailable(연결 실패·시간 초과·5xx),
-        github_response_invalid.
+        github_response_invalid, github_body_too_large(422, 요청 내용이 너무 김).
       enum: [read_request_succeeded, classic_scope, classic_scope_missing, token_permissions_not_exposed, issues_disabled, repository_archived,
         repository_empty, no_credential, token_refused, installation_excludes_repository, repository_not_given, account_unknown, github_forbidden,
         github_not_found, github_rate_limited, github_unavailable, github_response_invalid, github_body_too_large]
