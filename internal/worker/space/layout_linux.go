@@ -160,6 +160,7 @@ func (a *Attempt) plan(dir string, find *browserFinder, packages, database bool)
 		{"/etc/hosts", "127.0.0.1 localhost codeye\n::1 localhost\n"},
 		{"/etc/nsswitch.conf", "passwd: files\ngroup: files\nhosts: files dns\n"},
 		{"/etc/resolv.conf", ""},
+		{"/etc/machine-id", a.machineID + "\n"},
 	}
 	if packages {
 		s.GatewayPort = gatewayPort
@@ -216,11 +217,12 @@ func (a *Attempt) environment(tools toolView, browser string, packages bool) map
 		"PIP_BREAK_SYSTEM_PACKAGES": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1",
 		"npm_config_prefix": HomeDir + "/.local", "npm_config_update_notifier": "false", "npm_config_audit": "false", "npm_config_fund": "false",
 		"YARN_ENABLE_TELEMETRY": "0", "NEXT_TELEMETRY_DISABLED": "1", "DO_NOT_TRACK": "1",
-		"UV_PYTHON_DOWNLOADS": "never", "GOTELEMETRY": "off",
-		// Binaries a package fetches from hosts that are no registry: their
-		// download would fail the whole install.
-		"PUPPETEER_SKIP_DOWNLOAD": "1", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1", "CYPRESS_INSTALL_BINARY": "0",
-		"ELECTRON_SKIP_BINARY_DOWNLOAD": "1", "SENTRYCLI_SKIP_DOWNLOAD": "1",
+		"GOTELEMETRY": "off",
+		// What these packages download while they are installed can be missing
+		// for this system or on a host that is not open, and the whole install
+		// would fail with it. The commands of Playwright and Puppeteer that
+		// install a browser do so whatever is set here.
+		"PUPPETEER_SKIP_DOWNLOAD": "1", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1", "CYPRESS_INSTALL_BINARY": "0", "SENTRYCLI_SKIP_DOWNLOAD": "1",
 	}
 	if a.postgresDir() != "" {
 		path = append(path, insidePostgres+"/bin")
@@ -251,12 +253,22 @@ func (a *Attempt) environment(tools toolView, browser string, packages bool) map
 		for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "npm_config_https_proxy", "npm_config_proxy", "YARN_HTTPS_PROXY", "YARN_HTTP_PROXY"} {
 			env[k] = proxy
 		}
-		// The gateway opens no source host, so a module comes from a proxy
-		// or not at all.
+		// Node's own fetch and Electron's installer take the proxy only when
+		// they are told to.
+		env["NODE_USE_ENV_PROXY"], env["ELECTRON_GET_USE_PROXY"] = "1", "1"
+		// The Go proxy has every public module. For any other the space has no
+		// credentials, so asking its source would not help.
 		env["GOPROXY"] = "https://proxy.golang.org"
 		if r.GoProxy != "" {
 			env["GOPROXY"] = r.GoProxy
 		}
+	}
+	if packages && !r.Offline {
+		// Of the two places uv takes a Python from, the one that is open.
+		env["UV_PYTHON_INSTALL_MIRROR"] = "https://github.com/astral-sh/python-build-standalone/releases/download"
+	} else {
+		// Both would come from GitHub.
+		env["ELECTRON_SKIP_BINARY_DOWNLOAD"], env["UV_PYTHON_DOWNLOADS"] = "1", "never"
 	}
 	env["NO_PROXY"], env["no_proxy"] = "localhost,127.0.0.1,::1", "localhost,127.0.0.1,::1"
 	if a.cfg.CABundle != "" {

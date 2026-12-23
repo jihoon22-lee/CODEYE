@@ -3,6 +3,8 @@ package space
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -125,6 +127,64 @@ func TestGatewayOpensOnlyTheListedRegistries(t *testing.T) {
 	}
 }
 
+// What a project's own commands download comes the way its hosts hand it out:
+// GitHub and Playwright answer with another host's address. The hosts beside
+// them stay closed (TC-1855).
+func TestGatewayOpensWhatInstallCommandsDownload(t *testing.T) {
+	sends := map[string]string{
+		"github.com/o/app/releases/download/v1/app":                                "release-assets.githubusercontent.com/app",
+		"github.com/o/app/archive/refs/tags/v1.zip":                                "codeload.github.com/o/app/zip/refs/tags/v1",
+		"github.com/o/app/raw/main/install.sh":                                     "raw.githubusercontent.com/o/app/main/install.sh",
+		"api.github.com/repos/o/app/releases/assets/1":                             "release-assets.githubusercontent.com/app",
+		"cdn.playwright.dev/builds/cft/1/linux64/chrome-linux64.zip":               "storage.googleapis.com/chrome-for-testing-public/1/linux64/chrome-linux64.zip",
+		"cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1/linux.zip": "playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/ffmpeg/1/linux.zip",
+		"playwright.azureedge.net/builds/chromium/1/chromium-linux.zip":            "playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/chromium/1/chromium-linux.zip",
+	}
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if to := sends[r.Host+r.URL.Path]; to != "" {
+			http.Redirect(w, r, "https://"+to, http.StatusTemporaryRedirect)
+			return
+		}
+		fmt.Fprint(w, r.Host+r.URL.Path)
+	}))
+	defer up.Close()
+	names := map[string]string{}
+	for from, to := range sends {
+		for _, u := range []string{from, to} {
+			host, _, _ := strings.Cut(u, "/")
+			names[host] = "140.82.112.3"
+		}
+	}
+	g, addr, _ := startGateway(t, Registries{}, names, up.Listener.Addr().String())
+	trusted := x509.NewCertPool()
+	trusted.AddCert(up.Certificate())
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: addr}),
+		TLSClientConfig: &tls.Config{RootCAs: trusted, ServerName: "example.com"}}} // whom the test server's certificate names
+	defer client.CloseIdleConnections()
+	for from, to := range sends {
+		resp, err := client.Get("https://" + from)
+		if err != nil {
+			t.Errorf("%s: %v", from, err)
+			continue
+		}
+		got, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(got) != to {
+			t.Errorf("%s gave %q, want %q", from, got, to)
+		}
+	}
+	for _, target := range []string{"github.com:22", "github.com:80", "gist.github.com:443", "download.cypress.io:443"} {
+		if code, body, _ := tunnel(t, addr, target); code != http.StatusForbidden || !strings.Contains(body, refusedHost) {
+			t.Errorf("%s: %d %q", target, code, body)
+		}
+	}
+	for _, c := range g.connections() {
+		if _, listed := names[c.Host]; c.Allowed != (listed && c.Port == "443") {
+			t.Errorf("recorded %+v", c)
+		}
+	}
+}
+
 // An http:// registry the operator set is read through whole-URL requests;
 // nothing else is.
 func TestGatewayForwardsReadsOfAPlainOperatorRegistry(t *testing.T) {
@@ -154,9 +214,11 @@ func TestGatewayForwardsReadsOfAPlainOperatorRegistry(t *testing.T) {
 			t.Errorf("%s %s: %d", c.method, c.url, resp.StatusCode)
 		}
 	}
-	// Offline, a public registry is not on the list.
-	if code, _, _ := tunnel(t, addr, "pypi.org:443"); code != http.StatusForbidden {
-		t.Errorf("pypi offline: %d", code)
+	// Offline, no public host is on the list.
+	for _, target := range []string{"pypi.org:443", "cdn.playwright.dev:443", "github.com:443"} {
+		if code, _, _ := tunnel(t, addr, target); code != http.StatusForbidden {
+			t.Errorf("%s offline: %d", target, code)
+		}
 	}
 }
 
@@ -174,7 +236,7 @@ func TestGatewayListFollowsTheOperatorsSettings(t *testing.T) {
 		t.Errorf("%v", g.registries)
 	}
 	g = newGateway(Registries{GoSumDB: "sum.golang.google.cn"})
-	if !g.registries["sum.golang.google.cn:443"].operator || g.registries["pypi.org:443"].operator || len(g.registries) != len(defaultRegistries)+1 {
+	if !g.registries["sum.golang.google.cn:443"].operator || g.registries["pypi.org:443"].operator || len(g.registries) != len(publicHosts)+1 {
 		t.Errorf("%v", g.registries)
 	}
 }

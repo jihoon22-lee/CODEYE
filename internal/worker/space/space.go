@@ -133,6 +133,8 @@ type BrowserAction struct {
 type Offers struct {
 	Browser  bool `json:"browser"`
 	Database bool `json:"database"`
-	// Packages: the package gateway of this space is open.
+	// Packages: the package gateway of this space is open. Public: it opens
+	// the public hosts too, not only the registries the operator set.
 	Packages bool `json:"packages"`
+	Public   bool `json:"public"`
 }

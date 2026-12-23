@@ -20,7 +20,10 @@
    | JS/TS | `npm ci`, `pnpm install --frozen-lockfile`, `npm run build` | 테스트 하나만 실행 |
    | Rust | `cargo fetch`, `cargo build` | `cargo test --no-run` |
 
-3. 테스트, 규칙 검사, 타입 검사에 쓰는 개발용 패키지까지 지금 받는다. 패키지를 내려받을 수 있는 단계는 여기뿐이다. 표의 마지막 칸으로 테스트 도구까지 받아졌는지 확인한다.
+3. 테스트, 규칙 검사, 타입 검사에 쓰는 개발용 패키지까지 지금 받는다. 내려받을 수 있는 단계는 여기뿐이고, 언어별 패키지 저장소, Playwright의 브라우저, GitHub에서 받을 수 있다. 표의 마지막 칸으로 테스트 도구까지 받아졌는지 확인한다.
+   - 브라우저는 패키지와 함께 받아지지 않는다. 브라우저 테스트가 있거나 브라우저 확장 프로그램이면 `npx playwright install chromium`을 따로 한다(Python은 `.venv/bin/playwright install chromium`). 관리자 권한이 없으므로 `--with-deps`는 뺀다.
+   - 프로젝트에 Playwright가 없으면 홈 폴더에 새 폴더를 만들고 거기서 `npm install playwright`부터 한다.
+   - Playwright가 이 운영체제를 지원하지 않는다고 하면 앞에 `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64`(ARM은 `ubuntu24.04-arm64`)를 붙인다.
 4. 설정이 필요하면 예시 설정(`.env.example`)을 보고 새 파일 `.env.guide`에 시험용 값을 채우고, 실행 명령이 그 파일을 읽게 한다. 실행 방법에는 설정의 이름만 적는다. 외부 서비스의 진짜 키가 있어야 하는 기능은 막힌 곳으로 적고 나머지를 계속한다.
 5. DB 같은 다른 서비스가 필요하면 이 컴퓨터에 실행 파일이 있는지 보고 빈 것을 새로 띄운다. PostgreSQL은 `initdb`로 임시 폴더에 만들고 `postgres -D 폴더`로 띄운다. 뒤 단계가 다시 띄울 수 있게 띄우는 명령을 `services`에 적는다. SQLite처럼 파일로 쓰는 DB는 그대로 쓴다. 이미 돌고 있는 남의 DB에는 연결하지 않는다.
 6. 구성 요소마다 한 번 실행한다.
@@ -28,6 +31,7 @@
    - CLI: 도움말과 문서의 첫 예를 실행한다.
    - 라이브러리: 문서의 첫 예를 새 파일에 옮겨 실행한다.
    - 데스크톱 앱: 빌드한 뒤 `xvfb-run`이 있으면 그것으로 띄워 본다.
+   - 브라우저 확장 프로그램: 3에서 받은 Chromium에 `--load-extension=빌드한 폴더`로 띄우는 스크립트를 쓴다(Playwright의 `launchPersistentContext`, `channel: 'chromium'`). 설치된 Google Chrome은 이 옵션을 받지 않는다.
 7. 실패의 까닭을 나눈다.
 
    | 까닭 | 할 일 |

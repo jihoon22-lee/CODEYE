@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
@@ -59,5 +60,28 @@ func TestCommandSetLeavesOutWhatTheNodeLacks(t *testing.T) {
 	got := names(NewCommandSet(&fakeSpace{}))
 	if slices.Contains(got, "browser") || slices.Contains(got, "database_start") || !slices.Contains(got, "run") {
 		t.Errorf("%v", got)
+	}
+}
+
+// The model is told what a command of this step may download. A node that is
+// offline does not promise GitHub (TC-1857).
+func TestRunSaysWhatMayBeDownloaded(t *testing.T) {
+	for _, c := range []struct {
+		offers space.Offers
+		want   string
+	}{
+		{space.Offers{Packages: true, Public: true}, "the package registries, Playwright's browser downloads and GitHub"},
+		{space.Offers{Packages: true}, "this node's own package registries"},
+		{space.Offers{}, "no way to the internet"},
+	} {
+		about := ""
+		for _, d := range NewCommandSet(&fakeSpace{offers: c.offers}).Definitions() {
+			if d.Name == ToolRun {
+				about = d.Description
+			}
+		}
+		if !strings.Contains(about, c.want) || strings.Contains(about, "GitHub") != c.offers.Public {
+			t.Errorf("%+v: %s", c.offers, about)
+		}
 	}
 }

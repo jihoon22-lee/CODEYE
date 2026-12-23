@@ -15,16 +15,24 @@ import (
 	"time"
 )
 
-// defaultRegistries are the public package sources of the languages an
-// analysis meets, each on 443. proxy.golang.org hands large modules out from
-// storage.googleapis.com.
-var defaultRegistries = []string{
+// publicHosts are what the install commands of a project may reach, each on
+// 443: the package sources of the languages an analysis meets, Playwright's
+// browsers and GitHub.
+var publicHosts = []string{
+	// proxy.golang.org hands large modules out from storage.googleapis.com.
 	"pypi.org", "files.pythonhosted.org",
 	"registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "nodejs.org",
 	"proxy.golang.org", "sum.golang.org", "storage.googleapis.com",
 	"crates.io", "index.crates.io", "static.crates.io",
 	"repo.maven.apache.org", "repo1.maven.org",
 	"services.gradle.org", "downloads.gradle.org", "plugins.gradle.org", "plugins-artifacts.gradle.org",
+	// Playwright asks the first, up to its release 1.49 the second. Both send
+	// it on to the third, for Chrome for Testing to storage.googleapis.com.
+	"cdn.playwright.dev", "playwright.azureedge.net", "playwright.download.prss.microsoft.com",
+	// github.com sends a release file on to release-assets and a source
+	// archive to codeload. Installers look a release up at api and are
+	// themselves read from raw.
+	"github.com", "release-assets.githubusercontent.com", "codeload.github.com", "api.github.com", "raw.githubusercontent.com",
 }
 
 // Reasons of a refused connection.
@@ -58,7 +66,7 @@ type registry struct {
 }
 
 // gateway is the only way out of a space: an HTTP proxy that opens the
-// listed package registries and nothing else.
+// listed hosts and nothing else.
 type gateway struct {
 	registries map[string]registry // host:port
 	resolve    func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -78,7 +86,7 @@ type gateway struct {
 func newGateway(r Registries) *gateway {
 	list := map[string]registry{}
 	if !r.Offline {
-		for _, h := range defaultRegistries {
+		for _, h := range publicHosts {
 			list[net.JoinHostPort(h, "443")] = registry{}
 		}
 	}
@@ -266,7 +274,7 @@ func (g *gateway) refuse(w http.ResponseWriter, target, reason string) {
 	if reason == refusedDial {
 		status = http.StatusBadGateway
 	}
-	http.Error(w, "codeye: "+target+" refused by the package gateway ("+reason+"); only the package registries can be reached", status)
+	http.Error(w, "codeye: "+target+" refused by the package gateway ("+reason+"); only the hosts on its list can be reached", status)
 }
 
 var errPrivate = errors.New("the name leads to a private address")

@@ -268,7 +268,7 @@
   - `analysis`를 기록하지 않은 기존 설정을 읽을 때의 기본값은 그대로다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `run_build_scripts: false`다. 그래서 이미 등록한 프로젝트의 run은 바뀌지 않는다.
   - `GET /setup`의 `analysis_defaults`는 등록 기본값에 요청자의 제공 범위(관리자가 아닌 사용자에게는 관리자 스위치)를 적용한 값이다.
   - `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다.
-  - 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+  - 이 선택은 노드 운영자 스위치(`--dependency-fetch`)와 함께 모든 노드에서 의존성 받기를 정한다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 빌드·실행 준비 단계가 받는 것은 `run_build_scripts`가 정한다([패키지 통로](EXECUTION.md#패키지-통로)).
   - 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다.
   - `--project-analysis-policy`로 띄운 노드(`codeye up`이 띄운다)는 로컬·Git 모두 이 선택과, 배정의 `offered`(관리자가 아닌 사람이 시작한 run에 관리자 스위치가 허용한 것)를 함께 따른다.
   - 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다.

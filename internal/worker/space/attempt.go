@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
 // Paths inside a space.
@@ -141,6 +143,9 @@ type Attempt struct {
 	redact *redactor
 	// fileLimit bounds the kept output of one command.
 	fileLimit int64
+	// machineID is the /etc/machine-id of every space: programs tell
+	// computers apart by it. It is not the node's.
+	machineID string
 
 	mu          sync.Mutex
 	commands    []*Command
@@ -160,7 +165,7 @@ func NewAttempt(cfg Config) (*Attempt, error) {
 			return nil, errors.New("space: a hidden path is not absolute")
 		}
 	}
-	a := &Attempt{cfg: cfg, redact: newRedactor(cfg.Secrets), fileLimit: maxOutputFile}
+	a := &Attempt{cfg: cfg, redact: newRedactor(cfg.Secrets), fileLimit: maxOutputFile, machineID: strings.ReplaceAll(domain.NewID(), "-", "")}
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return nil, err
 	}
