@@ -46,7 +46,7 @@
           "impact": "예약한 회원이 약속한 날에 책을 받지 못한다",
           "locations": ["app/loans.py:60-71"],
           "fix": "연장하기 전에 예약이 있는지 보고 있으면 거절한다",
-          "occurs": "rare",
+          "occurs": "sometimes",
           "checklist_id": "renew-loan"
         },
         "verdict": {

@@ -509,7 +509,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestFixedNeedsAChangeAndAProof`(`guide`), `TestWhatShowsThatAProblemIsFixed`, [`check_result.py`](../prompts/guide/check_result.py)의 `--self-test` | TC-1920 | 없음 |
 | `TestCarriedProblemIsNotRecordedAgain`(`guide`), `TestAStageKnowsTheProblemsThatWereLeft` | TC-1921 | 없음 |
 | `TestWhatIsToldOfTheProblemsThatWereLeft` | TC-1922 | 없음 |
-| `TestCarriedProblemsAreCandidates`(`guide`), `TestSummaryTellsOldProblemsFromNewOnes` | TC-1923 | 없음 |
+| `TestCandidatesToSeeFirst`, `TestPriorityIsACandidate`(`guide`), `check_problem_standing`, `TestSummaryTellsOldProblemsFromNewOnes` | TC-1923 | 없음 |
 | `TestProblemsStayFromOneAnalysisToTheNext` | TC-1924의 다섯 분석 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_problems_went_on` | TC-1924의 두 분석 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 

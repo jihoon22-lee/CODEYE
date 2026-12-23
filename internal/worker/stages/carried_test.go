@@ -521,11 +521,16 @@ func TestSummaryTellsOldProblemsFromNewOnes(t *testing.T) {
 		t.Errorf("%s %q %v", p.Status, p.Reason, p.Lists["priorities"])
 	}
 
-	// One nobody got to is said to be so.
-	r = carriedOn(t, theLeft(), linked(storeChanged), analyse)
+	// One nobody got to is said to be so, and to see first as it stood: how
+	// often it happens is said of none that has it from nowhere.
+	left := theLeft()
+	delete(left[1].Entry, "occurs")
+	delete(left[1].Verdict, "occurs")
+	r = carriedOn(t, left, linked(storeChanged), analyse)
 	r.h.cfg.Limits.Problems = 1
 	r.all()
-	has(t, "the summary", r.model.of("summary")[0].texts[0], `"this_time":"다시 확인하지 못해 지난 판정을 두었다"`)
+	has(t, "the summary", r.model.of("summary")[0].texts[0], `"this_time":"다시 확인하지 못해 지난 판정을 두었다"`,
+		`{"problem_id":"left-settled","result_item":"error","severity":"high","title":"제목 left-settled","verdict":"reproduced"}`)
 	// And without a last analysis nothing is said of any.
 	r = newRig(t, testBase(), Limits{}, analyse)
 	r.spaces.answers["pytest"], r.spaces.code["pytest"] = "11 passed, 1 failed\n", 1
