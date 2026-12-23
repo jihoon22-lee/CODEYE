@@ -211,6 +211,8 @@ export const ko = {
   empty: '아직 불러온 진단 결과가 없습니다.',
   device: '진단 환경',
   checks: '능력별 진단',
+  fixFirst: '먼저 고칠 항목',
+  fixFirstCount: (n: number) => `꼭 필요한 항목 ${n}개가 준비되지 않았습니다. 분석하기 전에 먼저 고치세요.`,
   columns: ['항목', '상태', '확인 범위·사유', '버전'],
   unknown: '미측정',
   statuses: { available: '확인됨', unavailable: '사용 불가', unverified: '검증 전', not_configured: '미설정' },

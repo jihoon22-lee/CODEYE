@@ -1736,7 +1736,7 @@ go vet 문서에는 규칙 팩이 없어 builder 4 decoder가 `codeye-go-vet-def
 - 관리자는 **OpenCode 연결**을 열어 서비스 머신의 경로를 저장하고 모델 응답을 확인한다.
 - [관리자 설정](GUIDE.md#관리자-화면에서-연결하기)
 
-`codeye doctor --format json`이 만든 파일(최대 1 MiB)을 브라우저 안에서만 읽어 호스트와 검사 결과 표를 보여준다. 업로드·저장하지 않는다. 검증기는 빌드 시 스키마에서 생성하며 브라우저에서 `eval`·`new Function`을 쓰지 않는다.
+`codeye doctor --format json`이 만든 파일(최대 1 MiB)을 브라우저 안에서만 읽어 호스트와 검사 결과 표를 보여준다. `blocking`인 검사는 표의 맨 위에 **먼저 고칠 항목**으로 보인다. 업로드·저장하지 않는다. 검증기는 빌드 시 스키마에서 생성하며 브라우저에서 `eval`·`new Function`을 쓰지 않는다.
 
 ## 이전 보고서
 
