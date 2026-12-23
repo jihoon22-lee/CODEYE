@@ -79,6 +79,8 @@ export const AUDIT_ACTIONS = [
   'pool.policy_set', 'scheduler.limits_set', 'scheduler.artifact_quota_set', 'attempt.stale_rejected',
   'source_root.everyone_set', 'service.settings_set', 'account.github_token_set', 'account.github_token_removed', 'github.credential_checked',
   'project.renamed', 'project.archived', 'project.unarchived', 'project.deleted', 'project.checklist_saved',
+  'project.deletion_requested', 'project.deletion_retried', 'run.recovery_confirmed', 'storage.retention_applied',
+  'account.git_credential_saved', 'account.git_credential_checked', 'account.git_credential_removed',
 ] as const;
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

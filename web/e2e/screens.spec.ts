@@ -160,7 +160,7 @@ for (const width of [390, 1440]) {
       { name: 'report finding page', hash: '#/projects/p1/runs/run-done/findings/review_investigate_1', anchor: '이전-방식의-보고서',
         markers: p => [p.getByText('문제 아님 · 보통')] },
       { name: 'pull request run', hash: '#/projects/p1/runs/run-pr', anchor: '이전-방식의-보고서',
-        markers: p => [p.getByText(/게시하지 못함 \(permission_denied\)/), p.getByText(/변경 파일 3개를 먼저 검토하고/)] },
+        markers: p => [p.getByText(/게시하지 못함 \(GitHub가 요청을 거부함\)/), p.getByText(/변경 파일 3개를 먼저 검토하고/)] },
       { name: 'project list that failed to load, with a failed deletion', hash: '#/projects', anchor: '프로젝트와-source-root', opts: { fail: /^\/api\/v1\/projects$/ },
         markers: p => [p.getByText('삭제하지 못함'), p.getByText(/프로젝트 목록을 불러오지 못했습니다/)] },
       { name: 'run history while loading', hash: '#/projects/p1/runs', anchor: '지난-실행-찾기', opts: { hang: /\/runs$/ },

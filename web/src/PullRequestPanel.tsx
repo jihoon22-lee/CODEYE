@@ -36,7 +36,6 @@ export function PullRequestPanel({ api, runId, pr, hasReport, staged = false }: 
   // line comments are tried again.
   const state = c.state === 'pending' && c.url ? t.commentPostedLinesPending
     : Object.hasOwn(t.commentStates, c.state) ? t.commentStates[c.state] : c.state;
-  // The result comment's reasons are the same GitHub codes as the line comments'.
 
   async function show() {
     setLoading(true);

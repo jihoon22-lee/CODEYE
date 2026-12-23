@@ -339,7 +339,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 | `agent.go_build_cache` | 없음(켜짐, 상한 10 GiB) | `enabled`, `max_bytes`. 프로젝트별 Go 빌드 캐시를 켜고 상한을 정한다. [표 아래](#agentgo_build_cache) |
 | `agent.dependencies` | 없음(의존성 받기 켜짐) | 의존성 받기를 켜고 받을 곳·캐시·제한을 정한다. [표 아래](#agentdependencies) |
 | `agent.auto_detect` | true | `false`이면 도구를 탐색하지 않고 위 명시 설정만 쓴다 |
-| `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | 모델 실행 파일·설정·키 파일·호출 상한을 정한다. [표 아래](#agentmodel) |
+| `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | 모델 실행 파일·설정·키 파일·로그인·effort를 정한다. [표 아래](#agentmodel) |
 | `quota.*_bytes` | 0(상한 없음) | `snapshot`·`workspace`·`cache`·`logs`·`artifacts`, 음수 거부 |
 | `retention.mode`, `retention.every_hours`, `retention.older_than_days` | `report`, 24, 30 | 주기적 [보존 정리](#보존-정리). mode는 `off`(정리를 돌리지 않는다)·`report`(대상을 세어 결과만 남기고 아무것도 지우지 않는다)·`apply`(기본값이 아니다. 기준보다 오래된 원시 도구 출력의 내용과 파일, 노드의 snapshot·작업 사본, 은퇴한 에이전트 디렉터리를 지운다), 주기 1~720시간, 기준 1~36500일(0이나 빈 값은 기본값, 범위 밖은 설정 오류). controller와 `up`·`start`가 띄운 에이전트가 같은 값을 쓴다. 기본값이면 명령줄에 아무것도 더하지 않는다 |
 | `backup_dir` | 빈 값(백업은 `<state_dir>-backups`에 만든다) | 절대 경로. `state_dir` 안이거나 `state_dir`를 포함하면 거부 |
