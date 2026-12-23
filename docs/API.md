@@ -377,7 +377,7 @@
 
 - `GET /projects/{id}/checklist`는 최신 판이다. 저장한 것이 없으면 `revision`이 0이고 목록이 비어 있다.
   - `author`는 이 판을 만든 분석(`run_id`)이나 사람(`user_id`, 표시 이름 `name`)이다.
-  - `last_analysis`는 이 목록을 마지막으로 훑은 분석의 최신 보고서에서 읽은 항목별 결과다. 그런 분석이 없거나 보고서를 읽을 수 없으면 `null`이고 목록은 그대로 보인다.
+  - `last_analysis`는 이 목록을 마지막으로 훑은 분석의 최신 보고서에서 읽은 항목별 결과다. `problems`는 그 항목에서 드러난 문제의 수이고 틀리거나 고쳐진 문제와 사람이 숨긴 문제는 세지 않는다. 그런 분석이 없거나 보고서를 읽을 수 없으면 `null`이고 목록은 그대로 보인다.
 - `PUT /projects/{id}/checklist`는 고친 목록 전체를 새 판으로 저장한다. 200은 저장한 뒤의 최신 판이다.
   - `revision`은 읽은 판 번호다. 그 뒤에 분석이나 다른 사람이 새 판을 만들었으면 409 `CONFLICT`이고 아무것도 바뀌지 않는다.
   - 읽은 판의 모든 항목이 `items`나 `removed`에 있어야 한다. 빠진 항목은 `left_out`으로 거절한다. 말없이 사라지는 항목이 없다.
@@ -768,6 +768,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | 필드 | 해석 |
 |---|---|
 | `analysis`, `findings[].problem`, `observations[].judgement` | 열세 단계의 상태와 결과 항목 여섯, 문제마다의 단계·재확인 판정·어긴 약속·명령, 도구 결과에 대한 정적 분석 단계의 판단(생성기 43부터). 생성기 44부터 문제마다 얼마나 자주 생기는지(`problem.occurs`)와 항목마다 접은 문제의 수(`folded`)가 있다. [분석 결과](REPORT.md#분석-결과) |
+| `analysis.earlier`, `findings[].problem.earlier`, `analysis.results.*.fixed_finding_ids` | 이어받은 지난 분석과 새로 찾음·그대로·다시 확인함·고쳐짐·다시 확인 못 함의 수, 문제마다 처음 찾은 분석과 이번에 어떻게 되었는지, 고쳐진 문제(생성기 44부터). 이어받은 분석이 없으면 셋 다 없다. [지난 분석에서 이어진 문제](REPORT.md#carried-problems) |
 | `observations[].metric.counterpart` | 중복된 코드의 두 번째 블록. 첫 블록은 같은 관찰의 `location`이다. |
 | `observations[].path_class` | 생성기 23부터. 관찰 위치의 파일이 배포 코드가 아닐 때 그 종류(`test`·`example`·`benchmark`·`generated`·`vendored`). 파일 경로만으로 정하며 배포 코드, 위치 없는 관찰, 이전 리비전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다. [기본 심각도](ANALYZERS.md#기본-심각도) |
 | `observations[].related_locations` | C/C++ 도구가 원래 진단과 연결한 보조 위치·가정. 코드 미포함 응답은 위치와 유형을 남긴다. |
@@ -820,6 +821,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
   - 비교 결과: `comparable`, `not_comparable_reason`, `compared`(`all_results`·`tool_results`), `differences`, `stages`(두 분석의 단계 상태), `counts`, `entries`, `unidentified`
   - 판정 오버레이: `findings`, `summary.at_publication`, `summary.current`
   - `can_review`, 그리고 DB 시각인 `checked_at`
+- `entries`는 식별마다 하나다. 지난 분석에서 [이어진 문제](REPORT.md#carried-problems)는 이름으로 짝지어 저마다 하나이므로 `fingerprint`가 같은 항목이 여럿일 수 있다. `current[]`와 `baseline[]`의 `finding_id`로 구분한다.
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
 - 한쪽이 AI 검토를 요청하지 않은 이전 실행이면(`coverage.ai_review.status: not_requested`) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
 - 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
@@ -832,7 +834,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 ### 프로젝트 추세
 
-`GET /projects/{id}/trend?limit=N`은 최근 run마다 게시 시점 먼저 확인할 항목, 걸린 시간, 기본 기준과의 새로 생긴 것·해결된 것을 준다. 뜻과 비교 규칙은 [보고서와 화면](REPORT.md#프로젝트-추세)에 있다. 점의 `report.merged_findings`는 [이전 보고서](#이전-보고서의-필드)가 합친 발견의 수이고 다른 보고서에서는 0이다. 형식은 OpenAPI `ProjectTrend`와 [`examples/project-trend.json`](../examples/project-trend.json)이다.
+`GET /projects/{id}/trend?limit=N`은 최근 run마다 게시 시점 먼저 확인할 항목, 걸린 시간, 기본 기준과의 새로 생긴 것·해결된 것을 준다. 뜻과 비교 규칙은 [보고서와 화면](REPORT.md#프로젝트-추세)에 있다. 점의 `report.merged_findings`는 [이전 보고서](#이전-보고서의-필드)가 합친 발견의 수이고 다른 보고서에서는 0이다. `report.carried_findings`는 먼저 확인할 항목 가운데 지난 분석에서 이어진 문제의 수다. 형식은 OpenAPI `ProjectTrend`와 [`examples/project-trend.json`](../examples/project-trend.json)이다.
 
 - 권한은 실행 기록과 같다(구성원, viewer 포함). 비구성원은 404다.
 - 입력이 같아 생략된 `skipped` run은 점이 아니다. 분석하지 않았으므로 그릴 값이 없고, 기준 run의 점이 그 입력의 결과다. 실행 기록에는 남는다.

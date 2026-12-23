@@ -399,7 +399,7 @@ func TestWhatBecameOfAProblem(t *testing.T) {
 	r := s.build(t)
 	md := strings.ReplaceAll(string(RenderMarkdownAt(r, "0", Korean, DetailFull)), "\\", "")
 	for _, want := range []string{"| 확인 못 함 | 다시 봤지만 확인 못 함 · 처음 찾음 ", "- **지난 분석 뒤** 이번에 다시 봤지만 확인하지 못했습니다.",
-		"- **지금 소스에 없는 위치** `app/limits.py:3`", "| 다시 따지지 않음 · 처음 찾음 ", "- **지난 분석 뒤** 문제 아님으로 판단한 문제라서 다시 따지지 않았습니다.",
+		"- **지금 소스에 없는 위치** `app/limits.py:3`", "| 다시 따지지 않음 · 처음 찾음 ", "- **지난 분석 뒤** 사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.",
 		"- **지난 분석 뒤** 다시 확인할 문제였지만 이번에는 하지 못했습니다."} {
 		if !strings.Contains(md, want) {
 			t.Errorf("the export does not hold %q", want)

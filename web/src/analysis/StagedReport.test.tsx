@@ -438,7 +438,7 @@ describe('the report of an analysis that went on from the last one', () => {
     expect(story(AGAIN).textContent).not.toContain('없는 위치');
     tab('보강할 부분');
     expect(since(row('problem_review-list-books-page-over-end'))).toEqual([`이어짐 · 다시 따지지 않음 · ${found}`]);
-    expect(story('problem_review-list-books-page-over-end').textContent).toContain('문제 아님으로 판단한 문제라서 다시 따지지 않았습니다.');
+    expect(story('problem_review-list-books-page-over-end').textContent).toContain('사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.');
     // The record of the recheck lists only what this analysis argued.
     fireEvent.click(screen.getByRole('tab', { name: new RegExp(t.tabs.stages!) }));
     fireEvent.click(document.getElementById('analysis-stage-recheck')!);

@@ -101,7 +101,7 @@ func init() {
 		"analysis.earlier.fixed":            "고쳐짐",
 		"analysis.earlier.not_checked":      "다시 확인 못 함",
 		"analysis.earlier_said.kept":        "문제가 있는 코드가 그대로여서 지난 판정을 두었습니다.",
-		"analysis.earlier_said.aside":       "문제 아님으로 판단한 문제라서 다시 따지지 않았습니다.",
+		"analysis.earlier_said.aside":       "사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.",
 		"analysis.earlier_said.confirmed":   "이번에 다시 확인했습니다.",
 		"analysis.earlier_said.unsettled":   "이번에 다시 봤지만 확인하지 못했습니다.",
 		"analysis.earlier_said.wrong":       "이번에 다시 확인해 틀린 것으로 정했습니다.",
