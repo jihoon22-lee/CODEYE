@@ -35,6 +35,13 @@ func Split(text string) []string { return strings.Split(strings.TrimSuffix(text,
 // hidden: then the file is the secret.
 func Hide(text string, reported []Report, known *strings.Replacer) (map[int]bool, bool) {
 	lines, hidden := Split(text), map[int]bool{}
+	var starts []int // of the lines, once a place in the text is asked for
+	span := func(start, end int) (first, last int) {
+		if starts == nil {
+			starts = lineStarts(lines)
+		}
+		return lineAt(starts, start), lineAt(starts, end-1)
+	}
 	hide := func(first, last int) {
 		for n := first; n <= min(last, len(lines)); n++ {
 			hidden[n] = true
@@ -50,13 +57,13 @@ func Hide(text string, reported []Report, known *strings.Replacer) (map[int]bool
 		if r.First < 1 || r.Last > len(lines) || r.Start < 0 || r.End > len(text) || r.Start >= r.End {
 			return nil, false
 		}
-		if first, last := lineSpan(text, r.Start, r.End); first < r.First || last > r.Last || !take(text[r.Start:r.End]) {
+		if first, last := span(r.Start, r.End); first < r.First || last > r.Last || !take(text[r.Start:r.End]) {
 			return nil, false
 		}
 		hide(r.First, r.Last)
 	}
 	for _, f := range credshape.Find([]byte(text)) {
-		hide(lineSpan(text, f.Start, f.End))
+		hide(span(f.Start, f.End))
 		v := f.Value
 		// The shape of a header's value takes what follows it too: a mark, the
 		// words after it in a language without spaces between them.
@@ -81,7 +88,7 @@ func Hide(text string, reported []Report, known *strings.Replacer) (map[int]bool
 			if !ends {
 				return nil, false
 			}
-			hide(lineSpan(text, m[0], m[1]))
+			hide(span(m[0], m[1]))
 			parts, _ := Values(v)
 			for _, v := range parts {
 				// An ordinary word stays in the other lines.
@@ -106,10 +113,23 @@ func Hide(text string, reported []Report, known *strings.Replacer) (map[int]bool
 	return hidden, 2*gone <= written
 }
 
-// lineSpan are the first and the last line of the bytes [start, end) of text.
-func lineSpan(text string, start, end int) (first, last int) {
-	first = 1 + strings.Count(text[:start], "\n")
-	return first, first + strings.Count(strings.TrimSuffix(text[start:end], "\n"), "\n")
+// lineStarts are the offsets in a text at which its lines (Split) begin.
+func lineStarts(lines []string) []int {
+	starts, at := make([]int, len(lines)), 0
+	for i, l := range lines {
+		starts[i], at = at, at+len(l)+1
+	}
+	return starts
+}
+
+// lineAt is the number of the line that has the byte at offset i, counted from
+// 1. The end of a line belongs to it.
+func lineAt(starts []int, i int) int {
+	n, begins := slices.BinarySearch(starts, i)
+	if begins {
+		n++
+	}
+	return n
 }
 
 // Values are what a value is looked for by: the lines of a private key, or a

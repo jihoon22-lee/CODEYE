@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -43,6 +44,27 @@ func TestSourceExcerptsOfStageProblems(t *testing.T) {
 	doc = g.collect("run", "attempt", "digest", files, map[string]bool{"app/loans.py": true}, fakeSnapshot{}, func() bool { return false }, true, true)
 	if len(doc.Items) != 2 || slices.ContainsFunc(doc.Items, func(x sourceexcerpt.Item) bool { return x.Path == "app/loans.py" }) || len(doc.Omitted) != 0 {
 		t.Errorf("a file with a secret: %+v, omitted %+v", doc.Items, doc.Omitted)
+	}
+	// A document no excerpt is made of, for its size, is not one the bundle had
+	// no room for, and a line as far down as only such a document has does not
+	// make the others' reasons unreadable (TC-1872).
+	big, sha := int64(6<<20), strings.Repeat("b", 64)
+	files["docs/manual.md"] = source.Entry{Path: "docs/manual.md", SHA256: sha, Kind: "file", Size: &big}
+	large, err := stagedoc.ReadPart(json.RawMessage(`{"status":"done","problems":[{"id":"manual","locations":["docs/manual.md:600000"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.addStage(large, func(p string) (string, bool) { return sha, true })
+	for _, stopped := range []bool{false, true} {
+		doc = g.collect("run", "attempt", "digest", files, map[string]bool{}, fakeSnapshot{}, func() bool { return stopped }, true, true)
+		body, err := sourceexcerpt.Encode(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, why := sourceexcerpt.Check(body, "run", "attempt", "digest", func(p string) (string, bool) { e, ok := files[p]; return e.SHA256, ok }); why != "" ||
+			slices.ContainsFunc(doc.Omitted, func(o sourceexcerpt.Omission) bool { return o.Path == "docs/manual.md" }) || stopped != (len(doc.Omitted) > 0) {
+			t.Errorf("stopped %v: refused for %q, omitted %+v", stopped, why, doc.Omitted)
+		}
 	}
 	g = excerptGroups{ends: map[excerptRequest]int{}}
 	if g.addStage(stagedoc.Part{}, func(string) (string, bool) { return "", false }); !g.empty() {

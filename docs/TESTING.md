@@ -287,6 +287,9 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1867 | 돌리지 못한 테스트만 남은 테스트 단계. 대화가 모두 `done`이라 한 것, 하나가 `partial`이라 한 것, 나중에 돌려 `pass`나 `fail`로 적은 것. 소스와 설정이 그대로인 다음 예약 실행 | 규칙은 차례로 `stage_tests_not_run`, `stage_reported`이고 상태는 `partial`이다. 셋째는 `done`이다. 예약 실행은 모두 생략한다. 보고서가 다른 이유로도 `partial`이면 그 이유로 판단한다 | REQ-044,055; [A256](DECISIONS.md#분석-단계) |
 | TC-1868 | 다시 따질 문제가 101개. 가장 가벼운 문제가 목록의 맨 앞에 있음 | 심각한 100개를 문제마다 대화 하나로 다시 따진다. 남은 하나는 가장 가벼운 문제고, 판정은 `unconfirmed`, 이유는 100개를 넘었다는 말이다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
 | TC-1869 | 재확인을 하는 동안 종합의 몫을 뺀 시간을 다 씀. 심각도가 다른 문제 넷 가운데 둘을 따진 뒤임 | 심각한 둘만 판정이 있고 가벼운 둘은 시간 한도를 이유로 `unconfirmed`다. 단계는 `partial`이고 종합의 대화가 열린다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
+| TC-1870 | 4 MiB가 넘는 설명서와 자료 파일이 있는 프로젝트. 명령이 없는 문서 읽기 단계가 설명서의 55,000번째 줄을 찾고 그 둘레를 읽음. 자료 파일이 이름 순서로 코드보다 앞에 있음, 8 MiB가 넘는 파일을 읽음 | 찾은 줄과 읽은 줄이 원본 번호로 나온다. 한 번에 나가는 양은 짧은 파일과 같고 이어 읽을 줄을 알린다. 찾기는 512 KiB가 넘는 파일을 다른 파일 뒤에 본다. 8 MiB가 넘으면 `file_too_large`다 | REQ-055,057; [A258](DECISIONS.md#분석-단계) |
+| TC-1871 | 600 KiB가 넘는 문서의 끝 가까이에 있는 헤더 예시, 그 값이 또 나오는 줄, 다른 파일에서 보고된 값. 값의 자리를 모르는 보고가 있는 2 MiB가 넘는 파일 | 문서는 그 세 줄만 `[REDACTED]`이고 줄 번호가 그대로다. 뒤의 파일은 통째로 빠지고, 거기서 찾은 값은 다른 파일과 명령의 출력에서 가려진다 | REQ-011, NFR-006; [A258](DECISIONS.md#분석-단계) |
+| TC-1872 | 단계의 기록이 512 KiB가 넘는 문서의 줄을 위치로 댐. 원문 묶음을 만들다 시간이 다 됨 | 기록을 받는다. 원문 묶음에는 그 위치가 원문으로도, 자리가 없어 뺀 것으로도 들어가지 않고 다른 파일의 원문은 그대로 있다 | REQ-055,056; [A258](DECISIONS.md#분석-단계) |
 | TC-1875 | 보고서의 못 한 것. 돌리지 못했다고 적고 같은 이름으로 나중에 돌린 테스트, 돌리지 못한 채 남은 테스트 | 남은 테스트만 이유와 함께 못 한 것에 있다 | REQ-055,056; [A256](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
@@ -420,6 +423,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestTestsThatCouldNotRunAreAskedForOnce`, `TestTestsThatCouldNotRunAreSentBackToTheirConversation` | TC-1866 | 없음 |
 | `TestTestsNotRunAreABasisWhereDoneOnesAre`, `TestReportOfStages` | TC-1867 | 없음 |
 | `TestTestsRunLaterAreNotUndone` | TC-1875 | 없음 |
+| `TestLargeDocumentIsReadAndCited` | TC-1870, TC-1872 | 없음 |
+| `TestLargeFilesAreSearchedLast`, `TestViewServesOnlyWhatPassesTheGates` | TC-1870 | 없음 |
+| `TestLargeFilesPassTheSameGates` | TC-1870, TC-1871 | 없음 |
+| `TestSourceExcerptsOfStageProblems` | TC-1872 | 없음 |
 | `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
 | `TestRecheckLeavesTimeForTheSummary` | TC-1812 | 없음 |
 | `TestAppIsUsedTenItemsAtATime`, `TestLoadRefusesAGuideItCannotFollow` | TC-1814 | 없음 |
@@ -1838,8 +1845,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829 |
-| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872,1875 |
+| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1870 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796 |
