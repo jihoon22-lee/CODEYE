@@ -591,7 +591,7 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 | `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_not_admitted`, `leads_slot_not_run`, `leads_replaced_by_exploration` | 아니오 |
 
 - `leads_not_admitted`는 읽을 단서가 있었는데 호출 상한이 거절한 것이다. 그래서 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다. 나머지 사유는 그 목록에 없다(`domain.NothingToReview`).
-- 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 둔다.
+- 호출 상한으로 거절된 task는 `budget_exhausted`(`review_budget_exhausted`)였다. 다른 성공 task와 함께 있으면 단계는 `partial`이다.
 
 ### 끝난 단계의 결과와 지금 대화
 
