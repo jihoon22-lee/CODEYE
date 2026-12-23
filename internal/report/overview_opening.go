@@ -3,6 +3,8 @@ package report
 import (
 	"cmp"
 	"slices"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 )
 
 // The opening of the overview (docs/REPORT.md#조치-항목-우선-배치) as data:
@@ -95,12 +97,20 @@ func checkFirst(r Report) []Finding {
 		obs[o.ID] = o
 	}
 	// A tool result behind a confirmed problem of the stages is that problem,
-	// and one behind a folded problem is folded with it.
+	// and one behind a folded problem is folded with it: but for a secrets
+	// result, which no judgement of a model folds.
 	problems := stageProblems(r)
 	stands := func(f Finding) bool {
 		return slices.ContainsFunc(f.ObservationIDs, func(id string) bool {
-			j := obs[id].Judgement
-			return j != nil && (folded[j.FindingID] || !improvement(problems[j.FindingID]) && slices.Contains([]string{ValidationSupported, ValidationReproduced}, problems[j.FindingID].Validation))
+			o := obs[id]
+			if o.Judgement == nil {
+				return false
+			}
+			p := problems[o.Judgement.FindingID]
+			if folded[p.ID] {
+				return !obsdoc.IsSecretTask(o.TaskKey)
+			}
+			return !improvement(p) && slices.Contains([]string{ValidationSupported, ValidationReproduced}, p.Validation)
 		})
 	}
 	var list []Finding

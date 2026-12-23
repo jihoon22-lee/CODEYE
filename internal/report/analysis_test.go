@@ -402,7 +402,7 @@ func TestSeldomProblemsAreFolded(t *testing.T) {
 
 // TC-1908: a tool result stands where the grading put it when its problem is
 // a confirmed improvement, and behind a folded problem it is no item to check
-// first either.
+// first either. A secrets result stays one: no judgement of a model folds it.
 func TestToolResultsOfSeldomProblems(t *testing.T) {
 	s := newStagesRun(t)
 	s.entry(t, "static_analysis", "problems", "id", "static-book-sort-query-injection")["result_item"] = ItemImprovement
@@ -412,16 +412,30 @@ func TestToolResultsOfSeldomProblems(t *testing.T) {
 	}
 
 	const fee = "static-return-loan-undefined-name"
-	first := func(r Report) bool {
-		return slices.ContainsFunc(r.Overview.Opening.Actions, func(id string) bool { return slices.Contains(r.finding(t, id).ObservationIDs, rowFee) })
+	first := func(r Report, row string) bool {
+		return slices.ContainsFunc(r.Overview.Opening.Actions, func(id string) bool { return slices.Contains(r.finding(t, id).ObservationIDs, row) })
 	}
 	s = newStagesRun(t)
 	s.entry(t, "static_analysis", "problems", "id", fee)["severity"] = "medium"
 	v := s.entry(t, "recheck", "verdicts", "problem_id", fee)
 	v["occurs"], v["verdict"] = "rare", "unconfirmed"
 	r := s.build(t)
-	if o := r.observation(t, rowFee); o.Reference != "" || placeOfProblem(r, fee) != "error folded" || first(r) {
+	if o := r.observation(t, rowFee); o.Reference != "" || placeOfProblem(r, fee) != "error folded" || first(r, rowFee) {
 		t.Errorf("the result of a folded problem stands at %q, to check first %v", o.Reference, r.Overview.Opening.Actions)
+	}
+
+	const key = "static-key-in-source"
+	s = newStagesRun(t)
+	s.rows["gitleaks"][0].rule, s.rows["gitleaks"][0].path = "private-key", "app/auth.py"
+	j := s.entry(t, "static_analysis", "judgements", "id", "test-password")
+	j["verdict"], j["problem_id"] = JudgedFix, key
+	s.set("static_analysis", "problems", append(s.list("static_analysis", "problems"), map[string]any{"id": key, "result_item": ItemVulnerability, "title": "소스에 키가 있다", "severity": "medium", "occurs": "none",
+		"condition": "저장소를 받은 사람이 파일을 열 때", "impact": "키가 보인다", "locations": []any{"app/auth.py:14"}, "fix": "키를 바꾸고 소스에서 뺀다"}))
+	s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), map[string]any{"problem_id": key, "verdict": "confirmed_by_code", "occurs": "none", "reason": "쓰는 곳이 없는 키다",
+		"locations": []any{"app/auth.py:14"}, "broken_promise": "", "user_harm": "키를 다시 쓰면 새어 나간다"}))
+	r = s.build(t)
+	if o := r.observation(t, rowPassword); o.Reference != "" || placeOfProblem(r, key) != "vulnerability folded" || !first(r, rowPassword) {
+		t.Errorf("a secrets result whose problem is %s stands at %q, to check first %v", placeOfProblem(r, key), o.Reference, r.Overview.Opening.Actions)
 	}
 }
 
