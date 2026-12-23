@@ -22,7 +22,7 @@ var (
 	}
 	// SpotBugsSeverity: the path traversal (PT_) and servlet XSS (XSS_)
 	// detectors report the request-to-sink flows of the taint pack on the same
-	// line (docs/ANALYZERS.md#엔진-중복-1), so they are injection like SQL_ and
+	// line (docs/analyzers/opengrep.md#엔진-중복), so they are injection like SQL_ and
 	// triage groups those reports. Their default severity stays low, as when
 	// they were not in this table: no measurement of what they report on
 	// real code supports injection's high, and one fired on a negative taint

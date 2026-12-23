@@ -10,7 +10,7 @@ import (
 )
 
 // GapCompileDBNotGenerated: the C/C++ compile DB generation task
-// (docs/ANALYZERS.md#compile-db-생성) did not succeed; the C/C++ analyzers
+// (docs/analyzers/c-cpp.md#compile-db-생성) did not succeed; the C/C++ analyzers
 // then read no generated database. Detail is the task reason.
 const GapCompileDBNotGenerated = "compile_db_not_generated"
 

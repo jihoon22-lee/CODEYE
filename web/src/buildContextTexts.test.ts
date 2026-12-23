@@ -4,7 +4,7 @@ import { reportKo } from './locales/report-ko';
 
 // The reasons and limitations of the C/C++ compile DB generation, the Rust
 // build scripts and dependency-cruiser read as sentences like their
-// neighbours (docs/ANALYZERS.md#compile-db-생성), never as raw codes.
+// neighbours (docs/analyzers/c-cpp.md#compile-db-생성), never as raw codes.
 const codes = [
   'compile_db_missing', 'build_tool_not_configured', 'compile_db_generation_failed', 'compile_db_not_written',
   'compile_db_generated', 'compile_db_generation_partial', 'compile_db_generation_not_allowed', 'compile_db_generation_unavailable',

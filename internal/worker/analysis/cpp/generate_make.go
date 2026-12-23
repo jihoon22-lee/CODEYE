@@ -18,7 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 )
 
-// Compile DB generation outside CMake (docs/ANALYZERS.md#compile-db-생성).
+// Compile DB generation outside CMake (docs/analyzers/c-cpp.md#compile-db-생성).
 // A snapshot without a compile DB and without a CMake project, but with a
 // Makefile or an autotools project, gets its database from a make dry run:
 // `make -n -w -k` prints the commands the default goal would run without

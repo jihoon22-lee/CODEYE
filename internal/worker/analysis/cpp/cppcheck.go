@@ -21,7 +21,7 @@ import (
 // cppcheck identity: the baseline (required) C/C++ analyzer. It parses
 // translation units without build flags (tolerating unknown headers and
 // macros, unlike a compiler), so it is the one C/C++ tool a node can run on
-// every snapshot (docs/ANALYZERS.md#기준-분석기와-추가-깊이, docs/ANALYZERS.md#cc-팩).
+// every snapshot (docs/ANALYZERS.md#기준-분석기와-추가-깊이, docs/analyzers/c-cpp.md#cc-팩).
 const (
 	CppcheckID             = "cpp.cppcheck"
 	CppcheckName           = "cppcheck"
@@ -45,7 +45,7 @@ const (
 // default change of the tool cannot change the rules silently. Inline
 // suppressions stay off (no --inline-suppr) because suppressed diagnostics
 // vanish without any record, so source_suppressions is "disabled"
-// (docs/ANALYZERS.md#cppcheck).
+// (docs/analyzers/c-cpp.md#cppcheck).
 var CppcheckSelection = []string{"--enable=warning,performance,portability,information,missingInclude,style", "--check-level=normal", "--platform=native"}
 
 // CppcheckXMLFlag asks for the XML results version 2 on stderr. It is the

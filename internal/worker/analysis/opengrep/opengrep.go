@@ -1,4 +1,4 @@
-// Package opengrep is the pattern and taint adapter (docs/ANALYZERS.md#opengrep-패턴taint-팩).
+// Package opengrep is the pattern and taint adapter (docs/analyzers/opengrep.md#opengrep-패턴taint-팩).
 // It runs the operator-installed Opengrep natively through the executor
 // runner over the attempt workspace copy with the CODEYE rule pack
 // codeye-taint only: intra-file taint rules that follow HTTP request input

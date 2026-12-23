@@ -149,7 +149,7 @@ func (c sectionContext) dependencyGaps(add func(section, code string, subject, d
 }
 
 // The Python type checkers' codes for imports no installed package
-// resolved (docs/ANALYZERS.md#importstub-공백).
+// resolved (docs/analyzers/python.md#importstub-공백).
 const (
 	pythonImportUnresolved  = "import_unresolved"
 	pythonNoThirdParty      = "third_party_packages_not_installed"

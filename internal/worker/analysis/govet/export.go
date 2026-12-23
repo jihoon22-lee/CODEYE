@@ -29,7 +29,7 @@ import (
 // neither the counters nor the child start. os.UserConfigDir reads
 // XDG_CONFIG_HOME on Unix except darwin; on Windows the executor passes no
 // AppData, so telemetry is off; darwin has no override and is not covered
-// (docs/ANALYZERS.md#go-공통-환경과-빌드-문맥).
+// (docs/analyzers/go.md#go-공통-환경과-빌드-문맥).
 func DisableTelemetry(env map[string]string, dir string) error {
 	switch runtime.GOOS {
 	case "windows", "darwin", "ios", "plan9":

@@ -10,7 +10,7 @@ import (
 // names a URL with userinfo, such as https://user:token@proxy.example.
 // Such a value is never carried into configuration, flags, the worker
 // hello or a report: it would put a credential where the platform keeps
-// none (docs/ANALYZERS.md#go-의존성-받기).
+// none (docs/analyzers/dependencies.md#go-의존성-받기).
 func GoSettingCarriesCredentials(value string) bool {
 	for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '|' || r == ' ' || r == '\t' }) {
 		if !strings.Contains(part, "@") {

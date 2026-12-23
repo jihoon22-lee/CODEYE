@@ -306,7 +306,7 @@ func TestReplayClippyFindings(t *testing.T) {
 		t.Fatalf("clippy spec %+v", m)
 	}
 	// clippy runs as cargo-clippy, never as `cargo clippy`: a repository alias
-	// cannot shadow the external subcommand (measured, docs/ANALYZERS.md#rust-실행과-lint-수준).
+	// cannot shadow the external subcommand (measured, docs/analyzers/rust.md#rust-실행과-lint-수준).
 	if m.Args[0] != "clippy" {
 		t.Fatalf("args %v", m.Args)
 	}
@@ -321,7 +321,7 @@ func TestReplayClippyFindings(t *testing.T) {
 	}
 }
 
-// The outcome table on captured bytes (docs/ANALYZERS.md#rust-결과-판정).
+// The outcome table on captured bytes (docs/analyzers/rust.md#rust-결과-판정).
 func TestReplayOutcomeTable(t *testing.T) {
 	for _, tc := range []struct {
 		name, fixture, capture string

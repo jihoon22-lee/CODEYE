@@ -1,6 +1,6 @@
 // Package gobuildcache keeps the Go analyzers' build cache (GOCACHE) and
 // Staticcheck cache (STATICCHECK_CACHE) of a project on a node between
-// attempts (decision A105, docs/ANALYZERS.md#go-빌드-캐시).
+// attempts (decision A105, docs/analyzers/go.md#go-빌드-캐시).
 //
 // Layout under the root (<agent state>/cache/go-build by default):
 //

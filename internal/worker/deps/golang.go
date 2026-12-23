@@ -25,7 +25,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// Go reasons (docs/ANALYZERS.md#go-의존성-받기).
+// Go reasons (docs/analyzers/dependencies.md#go-의존성-받기).
 const (
 	ReasonGoModuleNotOnProxy = "module_not_on_proxy"
 	ReasonGoChecksumMismatch = "checksum_mismatch"

@@ -466,7 +466,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		if path.Base(p) == "rust-toolchain.toml" || path.Base(p) == "rust-toolchain" {
 			if pack.UnderDir(p, mod.Dir) || pack.UnderDir(mod.Dir, pack.DirOf(p)) {
 				// Real toolchain binaries are named by the operator; the
-				// repository's choice is only recorded (docs/ANALYZERS.md#rust-환경).
+				// repository's choice is only recorded (docs/analyzers/rust.md#rust-환경).
 				in.ExtraLimitations = append(in.ExtraLimitations, "rust_toolchain_file_ignored")
 			}
 		}
@@ -745,7 +745,7 @@ func readDepInfo(targetDir string, roots []string, mod string, files map[string]
 var lintsSection = regexp.MustCompile(`(?m)^\s*(?:\[(?:workspace\.)?lints\b|(?:workspace\.)?lints\b)`)
 
 // ruleConfig lists the repository files that choose which diagnostics the
-// tool reports (docs/ANALYZERS.md#rust-규칙-문맥과-억제): Cargo configuration of the module directory and
+// tool reports (docs/analyzers/rust.md#rust-규칙-문맥과-억제): Cargo configuration of the module directory and
 // its ancestors, clippy.toml files (clippy only) and the Cargo.toml files
 // that carry lint tables. known is false when the list is too long or cargo
 // can also read configuration outside the snapshot: the directories above the

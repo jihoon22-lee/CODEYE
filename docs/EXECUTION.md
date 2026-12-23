@@ -16,12 +16,12 @@
 ## 신뢰와 실행 권한
 
 - 정적 분석도 JS 설정, build script, compiler plugin, proc macro 등을 실행할 수 있다. "정적"이라는 이름만으로 무실행으로 분류하지 않는다.
-  - 허가를 받아야 하는 정적 분석 쪽 실행은 Rust cargo check·clippy·rustdoc과 C/C++ compile DB 생성(CMake configure, [compile DB 생성](ANALYZERS.md#compile-db-생성))이다. 이 작업들은 시스템 C 도구를 이름으로 찾으므로 자식 `PATH`에 `--toolchain-path`가 들어간다.
-  - Go 분석기 셋도 cgo 없이 패키지를 뺄 때 같은 허가가 있으면 cgo를 켜고 한 번 더 확인한다. 이 확인은 C 컴파일러와 pkg-config를 실행하므로 `PATH`에 `--toolchain-path`가 들어간다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인), [A179](DECISIONS.md)).
+  - 허가를 받아야 하는 정적 분석 쪽 실행은 Rust cargo check·clippy·rustdoc과 C/C++ compile DB 생성(CMake configure, [compile DB 생성](analyzers/c-cpp.md#compile-db-생성))이다. 이 작업들은 시스템 C 도구를 이름으로 찾으므로 자식 `PATH`에 `--toolchain-path`가 들어간다.
+  - Go 분석기 셋도 cgo 없이 패키지를 뺄 때 같은 허가가 있으면 cgo를 켜고 한 번 더 확인한다. 이 확인은 C 컴파일러와 pkg-config를 실행하므로 `PATH`에 `--toolchain-path`가 들어간다([cgo를 켠 확인](analyzers/go.md#cgo를-켠-확인), [A179](decisions/analyzers.md#분석기)).
 - Native에서 실행되는 자식은 실행 계정의 권한을 가진다. 디렉터리 복사, venv, 환경변수 allowlist는 보안 샌드박스가 아니다. 신뢰 경계가 다른 프로젝트는 별도 계정·노드를 쓴다.
 - 같은 OS 사용자로 도는 분석 도구는 `<state-dir>/node.json`(노드 비밀값)을 읽을 수 있다. 파일 권한 0600은 같은 사용자를 막지 못한다. 실행 계정 분리는 운영 배치에서 한다.
 - 저장소 코드 실행에는 프로젝트의 `run_build_scripts`, 실행자에 대한 서비스의 허용 범위, 노드의 실행 허가를 모두 적용한다. 새로 등록하는 프로젝트는 로컬 폴더와 Git 저장소 모두 기본 켬이다. 선택을 기록하지 않은 Git 프로젝트는 끔으로 읽는다. 관리자가 시작한 실행에는 다른 사용자용 서비스 스위치를 적용하지 않는다.
-- `codeye up`이 띄운 노드는 `--project-analysis-policy`로 로컬·Git 모두에서 프로젝트 설정을 적용한다. 운영자가 직접 시작한 기본 노드는 `--repo-code-source-root`를 지정한 로컬 루트에서만 허용한다. 저장소 설정과 PR 내용은 이 범위를 높일 수 없다. 허가가 없으면 `unsupported`(`repository_code_not_allowed`), 서비스가 실행자에게만 제공하지 않은 경우 `repository_code_not_offered`, 포크에서 온 PR head이면 `repository_code_from_fork`다([A157](DECISIONS.md)). [분석기 허가 집행](ANALYZERS.md#저장소-코드-실행-허가)
+- `codeye up`이 띄운 노드는 `--project-analysis-policy`로 로컬·Git 모두에서 프로젝트 설정을 적용한다. 운영자가 직접 시작한 기본 노드는 `--repo-code-source-root`를 지정한 로컬 루트에서만 허용한다. 저장소 설정과 PR 내용은 이 범위를 높일 수 없다. 허가가 없으면 `unsupported`(`repository_code_not_allowed`), 서비스가 실행자에게만 제공하지 않은 경우 `repository_code_not_offered`, 포크에서 온 PR head이면 `repository_code_from_fork`다([A157](decisions/analyzers.md#분석기)). [분석기 허가 집행](ANALYZERS.md#저장소-코드-실행-허가)
 - 검사기·플러그인·설치 스크립트·빌드·기존 테스트를 개별적으로 승인하는 상세 권한 정책은 설계 계약이다.
 - 선택 Container·VM 실행기는 설계 계약(미구현)이다. 같은 실행 계약에 이미지 digest·mount·network·user·runtime 필드를 더한다. 모든 실행을 Container로 옮겨야만 쓸 수 있게 만들지 않는다. 컨테이너에서도 원본 쓰기 mount·운영 secret·무제한 자원을 기본 허용하지 않는다. 컨테이너 엔진이 있다고 네트워크 격리와 자원 제한이 적용된다고 보지 않고 실제 능력을 보고한다.
 
@@ -32,7 +32,7 @@
 | 대상 | 실행 범위와 명령 |
 |---|---|
 | Go | 범위에 `_test.go`가 있는 모듈에 `go test -json -vet=off -count=1`과 모듈·패키지 패턴을 넘긴다. `go mod edit -json`으로 사본 밖 모듈 경로를 먼저 확인한다. `go vet`은 별도 정적 분석 작업이다. 운영자는 `-run`의 Go 정규식으로 하위 테스트를 고르고 `-race`를 켤 수 있다. |
-| JS/TS | `package.json`에 선언된 `test:unit` 또는 `test`, `test:module` 또는 `test:integration`, `test:e2e` 또는 `e2e`를 `npm run`으로 실행한다. 동일한 명령을 한 번만 실행하며 전용 스크립트를 호출하는 묶음 `test`도 제외한다. Jest·Vitest·Playwright를 직접 실행하는 스크립트에 JSON reporter를 지정하고, `node --test`에서는 TAP을 읽는다. Node 24는 파이프로 출력할 때도 기본 reporter가 TAP이 아니어서, reporter를 정하지 않은 `node --test` 스크립트에는 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 직접 정하면 그대로 둔다. 다른 스크립트의 실행과 종료 코드는 기록되며 개별 테스트 근거가 없으면 `test_results_unavailable`로 끝난다. 스크립트가 부르는 `jest`·`vitest` 같은 명령은 이번 attempt의 의존성 설치가 만든 `node_modules/.bin`에서 찾는다([JS/TS 받기](ANALYZERS.md#jsts-의존성-받기)). |
+| JS/TS | `package.json`에 선언된 `test:unit` 또는 `test`, `test:module` 또는 `test:integration`, `test:e2e` 또는 `e2e`를 `npm run`으로 실행한다. 동일한 명령을 한 번만 실행하며 전용 스크립트를 호출하는 묶음 `test`도 제외한다. Jest·Vitest·Playwright를 직접 실행하는 스크립트에 JSON reporter를 지정하고, `node --test`에서는 TAP을 읽는다. Node 24는 파이프로 출력할 때도 기본 reporter가 TAP이 아니어서, reporter를 정하지 않은 `node --test` 스크립트에는 `NODE_OPTIONS=--test-reporter=tap`을 준다. 스크립트가 `--test-reporter`를 직접 정하면 그대로 둔다. 다른 스크립트의 실행과 종료 코드는 기록되며 개별 테스트 근거가 없으면 `test_results_unavailable`로 끝난다. 스크립트가 부르는 `jest`·`vitest` 같은 명령은 이번 attempt의 의존성 설치가 만든 `node_modules/.bin`에서 찾는다([JS/TS 받기](analyzers/dependencies.md#jsts-의존성-받기)). |
 | Python | `test*.py`·`*_test.py`가 있는 모듈에서 pytest 설정·`conftest.py`·pytest 테스트 선언이 보이면 pytest와 JUnit XML을 사용한다. 다른 모듈은 `python -B -m unittest discover --verbose`를 쓴다. unittest가 테스트를 하나도 찾지 못해 `Ran 0 tests`·`NO TESTS RAN`과 종료 코드 5로 끝나면(Python 3.12 이상) pytest의 종료 코드 5와 같이 `no_tests_executed`다. pytest는 다른 Python 모듈의 하위 디렉터리를 제외하고 프로젝트의 수집 설정을 따른다. 두 방식 모두 준비된 해당 모듈의 site-packages를 읽을 수 있다. |
 | C/C++ | `enable_testing()` 또는 `include(CTest)`와 정적으로 확인할 수 있는 테스트 등록이 있는 CMake 프로젝트를 configure·build한 뒤 CTest를 실행한다. `add_subdirectory`로 포함된 하위 디렉터리는 상위 빌드와 함께 실행한다. 구성·빌드가 실패하면 `test_preparation_failed`이고 종료까지 도달한 CTest의 JUnit XML로 건수를 센다. |
 | Java | `src/test`·`src/integrationTest`의 Java 테스트를 포함하는 Maven reactor 또는 Gradle 빌드 루트를 한 번 실행한다. Maven은 오프라인 `verify`로 Surefire 테스트와 POM에 연결된 Failsafe 테스트를 실행한다. Gradle은 오프라인 `test`를 실행한다. 빌드 설정의 provider가 JUnit 4·5 또는 TestNG를 실행해 표준 XML을 써야 테스트를 확인할 수 있다. |
@@ -47,9 +47,9 @@
 - 오프라인 Java 의존성과 플러그인이 필요하면 준비한 캐시 디렉터리를 `agent.tests.maven_repository` 또는 `agent.tests.gradle_home`으로 지정한다.
 - 별도 노드의 플래그는 `--test-maven-repository DIR`와 `--test-gradle-home DIR`다.
 - Maven·Gradle wrapper가 빌드 도구를 내려받는 경로는 사용하지 않는다.
-- SpotBugs의 정적 컴파일에 쓸 JAR의 출처와 해시는 별도의 [Java 로컬 클래스패스](ANALYZERS.md#java-로컬-클래스패스)에서 설정한다.
+- SpotBugs의 정적 컴파일에 쓸 JAR의 출처와 해시는 별도의 [Java 로컬 클래스패스](analyzers/java.md#java-로컬-클래스패스)에서 설정한다.
 
-의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 테스트를 실행하는 노드의 의존성 받기는 `tsconfig.json`이 없어도, 설치 루트가 맡는 패키지에 실행할 테스트 스크립트가 있으면 설치한다([A176](DECISIONS.md)). 저장소 코드 실행을 허가하지 않은 분석은 `tsconfig.json`이 있는 모듈만 받는다.
+의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 테스트를 실행하는 노드의 의존성 받기는 `tsconfig.json`이 없어도, 설치 루트가 맡는 패키지에 실행할 테스트 스크립트가 있으면 설치한다([A176](decisions/analyzers.md#분석기)). 저장소 코드 실행을 허가하지 않은 분석은 `tsconfig.json`이 있는 모듈만 받는다.
 
 JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필요한 작업은 파일 선택만으로 실행 범위를 넓히지 않는다. Playwright의 브라우저가 필요한 테스트는 노드에 브라우저와 실행에 필요한 라이브러리가 준비되어 있어야 한다.
 
@@ -59,7 +59,7 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 - 호스트의 IP 루프백 서비스와 외부 IP 라우트는 이 네트워크에 없다.
 - 테스트 프로세스가 끝나면 PID namespace에 남은 프로세스도 종료한다.
 - 전제 조건을 충족하지 못한 노드에서는 `test_isolation_unavailable`로 남긴다.
-- loopback을 올린 뒤 안쪽 user namespace를 하나 더 만들어 테스트를 플랫폼 계정의 uid·gid로 실행한다([A178](DECISIONS.md)). 테스트가 보는 파일 권한과 프로세스 소유자는 그 계정의 것이다. 테스트는 네트워크·마운트·PID namespace를 바꿀 권한이 없다.
+- loopback을 올린 뒤 안쪽 user namespace를 하나 더 만들어 테스트를 플랫폼 계정의 uid·gid로 실행한다([A178](decisions/execution.md#소스와-실행)). 테스트가 보는 파일 권한과 프로세스 소유자는 그 계정의 것이다. 테스트는 네트워크·마운트·PID namespace를 바꿀 권한이 없다.
 - 계정 대응에는 두 가지가 필요하다.
   - util-linux 2.36 이상의 `unshare --map-user`·`--map-group`. util-linux 2.36 미만(예: RHEL 8의 2.32)에는 이 옵션이 없다.
   - 중첩 user namespace를 허용하는 커널. gid 대응에 setgroups 거부가 필요하므로 Linux 3.19 이상이다.
@@ -111,13 +111,13 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 3. 모델은 [명령 도구](#명령-도구)로 읽고 실행하며, `record`로 기록을 하나씩 남기고 `finish`로 끝낸다.
 4. 플랫폼이 남은 명령을 끝내고, 바뀐 원래 파일을 되돌리고, 상태를 정해 [단계 기록](#단계-기록)을 저장한다.
 
-대화의 수는 `stages.json`의 `per`가 정한다. 대부분 하나다. 테스트와 코드 검토는 점검 목록을, 구현 확인은 약속 목록을 6개씩, 앱 실행·QA는 점검 목록을 10개씩 나눠 열고, 문제 재확인은 문제마다 하나씩 연다. 묶음의 크기는 `batch`로 정하고, 없으면 6이다. 앱 실행·QA는 위험한 코드(`risky_code`) 항목을 세지 않고 옆 항목의 묶음에 함께 넣는다. 나눌 목록이 비어 있으면 대화를 열지 않는다([A242](DECISIONS.md#분석-단계)). 나눈 대화는 차례로 돌고, 뒤 대화는 같은 단계의 앞 대화가 남긴 기록을 받는다. 문제 재확인은 받지 않는다.
+대화의 수는 `stages.json`의 `per`가 정한다. 대부분 하나다. 테스트와 코드 검토는 점검 목록을, 구현 확인은 약속 목록을 6개씩, 앱 실행·QA는 점검 목록을 10개씩 나눠 열고, 문제 재확인은 문제마다 하나씩 연다. 묶음의 크기는 `batch`로 정하고, 없으면 6이다. 앱 실행·QA는 위험한 코드(`risky_code`) 항목을 세지 않고 옆 항목의 묶음에 함께 넣는다. 나눌 목록이 비어 있으면 대화를 열지 않는다([A242](decisions/stages.md#분석-단계)). 나눈 대화는 차례로 돌고, 뒤 대화는 같은 단계의 앞 대화가 남긴 기록을 받는다. 문제 재확인은 받지 않는다.
 
-문제 재확인은 앞 단계가 적은 문제를 모두 받는다. 전체 소스의 분석은 [지난 분석에서 남은 문제](#문제)도 함께 다시 따진다. 심각한 문제부터 하고, 보강할 부분(`improvement`)은 그 뒤에 심각한 것부터 한다([A265](DECISIONS.md#분석-단계)). 100개를 넘은 문제는 이유와 함께 `unconfirmed`이고, 지난 분석에서 남은 문제면 지난 판정을 둔다. 종합할 시간 15분을 남기고 멈추며, 그때까지 다루지 못한 문제도 같다. 시간이 모자라면 뒤의 문제부터 남는다([A257](DECISIONS.md#분석-단계)). 이런 문제의 `occurs`(얼마나 자주 생기는지)는 문제를 적은 단계의 값이다.
+문제 재확인은 앞 단계가 적은 문제를 모두 받는다. 전체 소스의 분석은 [지난 분석에서 남은 문제](#문제)도 함께 다시 따진다. 심각한 문제부터 하고, 보강할 부분(`improvement`)은 그 뒤에 심각한 것부터 한다([A265](decisions/stages.md#분석-단계)). 100개를 넘은 문제는 이유와 함께 `unconfirmed`이고, 지난 분석에서 남은 문제면 지난 판정을 둔다. 종합할 시간 15분을 남기고 멈추며, 그때까지 다루지 못한 문제도 같다. 시간이 모자라면 뒤의 문제부터 남는다([A257](decisions/stages.md#분석-단계)). 이런 문제의 `occurs`(얼마나 자주 생기는지)는 문제를 적은 단계의 값이다.
 
 정적 분석 단계는 도구 결과를 `F1` 같은 번호로 받아 `fix`나 `skip`으로 판단한다. 보고서가 먼저 보이는 결과 300건, 패턴 검사(Opengrep) 결과 40건, 비밀정보 결과 100건까지 번호를 붙인다. 나머지는 규칙별 수와 예로 알린다.
 
-종합 단계는 먼저 볼 문제의 후보를 볼 순서대로 받고 그 안에서 고른다. 후보는 확인된 문제 가운데 보고서가 [접지 않는 것](REPORT.md#folded-problems)이다. 하나도 없으면 접지 않는 확인 못 한 문제, 그것도 없으면 접는 문제다. 보고서와 같은 코드([`standing.go`](../internal/guide/standing.go))가 정한다([A265](DECISIONS.md#분석-단계)).
+종합 단계는 먼저 볼 문제의 후보를 볼 순서대로 받고 그 안에서 고른다. 후보는 확인된 문제 가운데 보고서가 [접지 않는 것](REPORT.md#folded-problems)이다. 하나도 없으면 접지 않는 확인 못 한 문제, 그것도 없으면 접는 문제다. 보고서와 같은 코드([`standing.go`](../internal/guide/standing.go))가 정한다([A265](decisions/stages.md#분석-단계)).
 
 ### 기록 도구
 
@@ -138,7 +138,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 #### 끝내기를 돌려보내는 때
 
-남은 일은 맡은 것 가운데 결과가 없는 것과 `not_tried`로 적은 것이다. 돌려보내는 답은 남은 것의 이름을 모두 적고, `not_tried`는 모델이 적은 이유를 함께 보인다. 한 가지에 40개까지다. 같은 `id`로 다시 기록하면 바뀐다([A243](DECISIONS.md#분석-단계)).
+남은 일은 맡은 것 가운데 결과가 없는 것과 `not_tried`로 적은 것이다. 돌려보내는 답은 남은 것의 이름을 모두 적고, `not_tried`는 모델이 적은 이유를 함께 보인다. 한 가지에 40개까지다. 같은 `id`로 다시 기록하면 바뀐다([A243](decisions/stages.md#분석-단계)).
 
 | 끝내는 말 | 돌려보내는 수(대화마다) |
 |---|---|
@@ -147,13 +147,13 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | `not_done`, `not_applicable` | 돌려보내지 않는다 |
 
 - `not_tried`를 적을 수 있는 단계는 대화에 남은 시간이 5분 아래면 돌려보내지 않는다.
-- 테스트에서 `could_not_run`으로 남은 테스트는 그것을 적은 대화에만 한 번 알린다. `done`이든 `partial`이든 같고, 표의 수와 따로 센다. 답에는 테스트의 이름, 명령 번호, 모델이 적은 이유가 있다. 대화에 남은 시간이 5분 아래면 알리지 않는다([A256](DECISIONS.md#분석-단계)).
+- 테스트에서 `could_not_run`으로 남은 테스트는 그것을 적은 대화에만 한 번 알린다. `done`이든 `partial`이든 같고, 표의 수와 따로 센다. 답에는 테스트의 이름, 명령 번호, 모델이 적은 이유가 있다. 대화에 남은 시간이 5분 아래면 알리지 않는다([A256](decisions/stages.md#분석-단계)).
 - 앱 실행·QA에서 브라우저를 쓸 수 있는데 써 본 화면 항목에 저장한 화면이 하나도 없으면, 그 항목의 이름을 대화마다 한 번 알린다. 단계의 상태에는 영향이 없다. 데스크톱 앱만 있는 프로젝트에는 묻지 않는다.
 - [지난 분석에서 이어받은 것](#지난-분석에서-이어받는-것) 가운데 답하지 않은 것은 한 번 알린다. 빌드·실행 준비에서는 지난 막힌 곳과 그 이유, 문서 읽기에서는 바뀐 문서에 있던 약속이다. `done`이든 `partial`이든 같고, 표의 수와 따로 센다. 대화에 남은 시간이 5분 아래면 알리지 않는다.
 
 #### 사용자가 읽는 글의 낱말
 
-종합의 글(`texts`, `priorities`의 `reason`)과 `finish`의 `reason`, `unblock`은 보고서에 그대로 나온다. 여기에 `partial`이나 `severity` 같은 기록 양식의 낱말, `C12` 같은 명령 번호가 있으면 플랫폼이 우리말로 다시 적으라고 돌려보낸다. 답에는 "일부만 함", "심각도"처럼 낱말마다 대신 쓸 말이 있다([A259](DECISIONS.md#분석-단계)).
+종합의 글(`texts`, `priorities`의 `reason`)과 `finish`의 `reason`, `unblock`은 보고서에 그대로 나온다. 여기에 `partial`이나 `severity` 같은 기록 양식의 낱말, `C12` 같은 명령 번호가 있으면 플랫폼이 우리말로 다시 적으라고 돌려보낸다. 답에는 "일부만 함", "심각도"처럼 낱말마다 대신 쓸 말이 있다([A259](decisions/stages.md#분석-단계)).
 
 - 글마다 한 번이다. `finish`는 대화마다 한 번이고, 남은 일을 다 돌려보낸 뒤에 본다. 대화에 남은 시간이 5분 아래면 돌려보내지 않는다.
 - 돌려보낸 글도 받아 둔 것이다. 다시 와도 그대로거나 다시 오지 않으면 그 글을 쓴다. 단계의 상태는 달라지지 않는다.
@@ -166,7 +166,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 모델이 말한 상태는 제안이다. 플랫폼은 기록을 보고 그대로 두거나 낮춘다.
 
-- **맡은 것마다 결과를 적는 단계.** 테스트, 코드 검토, 구현 확인, 앱 실행·QA는 기록만으로 정한다. 맡은 것에 모두 결과가 있고 `not_tried`가 없으면 대화가 `partial`로 끝내도 그 몫은 끝난 것이다. 실패한 항목, 찾은 문제, 저장하지 않은 화면은 남은 것이 아니다. 대화가 적은 이유는 단계 기록에 남는다([A240](DECISIONS.md#분석-단계), [A256](DECISIONS.md#분석-단계)).
+- **맡은 것마다 결과를 적는 단계.** 테스트, 코드 검토, 구현 확인, 앱 실행·QA는 기록만으로 정한다. 맡은 것에 모두 결과가 있고 `not_tried`가 없으면 대화가 `partial`로 끝내도 그 몫은 끝난 것이다. 실패한 항목, 찾은 문제, 저장하지 않은 화면은 남은 것이 아니다. 대화가 적은 이유는 단계 기록에 남는다([A240](decisions/stages.md#분석-단계), [A256](decisions/stages.md#분석-단계)).
 - **돌리지 못한 테스트.** 테스트의 `suites`에 `could_not_run`이 남으면 대화가 `done`이라 해도 `partial`이다. 이름이 같은 기록 가운데 명령 번호가 가장 큰 것만 본다. 나중에 돌려 `pass`나 `fail`로 적었으면 남은 것이 아니다. 보고서의 [못 한 것](REPORT.md#분석-결과)도 같은 규칙으로 센다.
 
 | 기록 | 상태 | 규칙(`decided_by`) |
@@ -203,7 +203,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 - 인증이 거부되면 바로 남은 대화를 열지 않는다.
 - 모델 서버가 요청을 받지 않으면(HTTP 400, 413, 415, 422) 기다리지 않고 바로 한 번 더 묻는다. 또 거절하면 대화를 `model_request_refused`로 끝낸다.
 
-그림을 본 대화가 모델 서버의 오류로 끊기면 남은 일을 그림 없는 새 대화에 한 번 맡긴다([A245](DECISIONS.md#분석-단계)). 요청 하나에 받는 그림의 수는 서버마다 다르고, 넘긴 대화는 다시 답을 받지 못한다.
+그림을 본 대화가 모델 서버의 오류로 끊기면 남은 일을 그림 없는 새 대화에 한 번 맡긴다([A245](decisions/stages.md#분석-단계)). 요청 하나에 받는 그림의 수는 서버마다 다르고, 넘긴 대화는 다시 답을 받지 못한다.
 
 - 새 대화는 맡은 것 가운데 결과가 없는 것과 `not_tried`로 적은 것만 받고, 앞 대화의 기록을 본다. 시간은 앞 대화가 남긴 만큼이다. 진행 화면의 대화 번호는 그대로다.
 - 서버가 요청을 받지 않아(`model_request_refused`) 끊겼고 새 대화가 답을 받으면, 그 분석의 뒤 대화도 그림 없이 한다. 5xx나 침묵으로 끊긴 것은 남은 일만 그림 없이 하고, 다음 대화는 다시 그림을 본다.
@@ -211,7 +211,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 - 그림 없는 대화가 브라우저를 썼으면 단계에 한계 `stage_held_without_pictures:<끊긴 코드>`를 남긴다. 그 화면은 글과 목록만 보고 확인했고, 겹침이나 색처럼 그림에만 보이는 것은 확인하지 못했다는 뜻이다. 끊긴 코드는 `model_request_refused`, `model_unavailable` 등이다.
 - 남은 것이나 남은 시간이 없을 때, 사용량 제한(429)으로 끊겼을 때는 새 대화를 열지 않는다.
 
-플랫폼에 없는 도구를 요청한 대화는 그때까지의 기록을 버린다([A197](DECISIONS.md)). 프로그램이 끝났는지 확인하지 못하면 `recovery_required`로 끝내고 뒤 단계를 시작하지 않는다.
+플랫폼에 없는 도구를 요청한 대화는 그때까지의 기록을 버린다([A197](decisions/models.md#모델-연결과-호출)). 프로그램이 끝났는지 확인하지 못하면 `recovery_required`로 끝내고 뒤 단계를 시작하지 않는다.
 
 분석을 취소하면 끝난 단계의 기록은 남아 보고서로 나온다. 하던 단계의 기록은 남지 않는다.
 
@@ -231,7 +231,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 ### pull request의 범위
 
-코드: [`internal/worker/stages/change.go`](../internal/worker/stages/change.go), 문구는 [`change_text.go`](../internal/worker/stages/change_text.go). PR 실행에서 단계마다 무엇을 보는지는 플랫폼이 변경에서 계산해 정하고, 모델은 정하지 않는다([A229](DECISIONS.md)).
+코드: [`internal/worker/stages/change.go`](../internal/worker/stages/change.go), 문구는 [`change_text.go`](../internal/worker/stages/change_text.go). PR 실행에서 단계마다 무엇을 보는지는 플랫폼이 변경에서 계산해 정하고, 모델은 정하지 않는다([A229](decisions/stages.md#분석-단계)).
 
 모든 단계가 바뀐 파일의 목록을 받는다. 파일마다 한 줄이고 지운 파일도 든다. [저장소 설정](#저장소-설정-파일-해석과-적용)이 제외한 파일은 들지 않는다. 이름을 바꿔 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 든다. 목록에서만 빠지므로, 제외한 파일에서 찾은 비밀값도 바뀐 파일의 결과로 판단을 맡기고 이 PR의 문제로 센다. 바뀐 줄의 범위와 줄이 지워진 자리가 붙는다. 변경은 노드가 merge base와 견줘 계산한 것이다([GitHub 연동](GITHUB.md)). 계산하지 못했으면 GitHub이 알려 준 파일 목록을 쓰고 그 파일 전체를 바뀐 것으로 본다.
 
@@ -280,7 +280,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 ### 점검 목록과 실행 방법의 저장
 
-코드: [`internal/checklist`](../internal/checklist)(판의 내용과 합치는 규칙), [`internal/storage/postgres/checklist.go`](../internal/storage/postgres/checklist.go)(저장), [`internal/worker/stages/saved.go`](../internal/worker/stages/saved.go)(단계가 쓰는 법). 점검 목록과 실행 방법은 프로젝트에 저장되어 다음 분석이 이어 쓴다([A221](DECISIONS.md)). 사용자는 [프로젝트의 점검 목록 화면](GUIDE.md#점검-목록)에서 고치고, 화면은 [점검 목록 API](API.md#점검-목록)를 쓴다.
+코드: [`internal/checklist`](../internal/checklist)(판의 내용과 합치는 규칙), [`internal/storage/postgres/checklist.go`](../internal/storage/postgres/checklist.go)(저장), [`internal/worker/stages/saved.go`](../internal/worker/stages/saved.go)(단계가 쓰는 법). 점검 목록과 실행 방법은 프로젝트에 저장되어 다음 분석이 이어 쓴다([A221](decisions/stages.md#분석-단계)). 사용자는 [프로젝트의 점검 목록 화면](GUIDE.md#점검-목록)에서 고치고, 화면은 [점검 목록 API](API.md#점검-목록)를 쓴다.
 
 #### 판
 
@@ -301,7 +301,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 2. 스냅샷이 정해지면 서버가 그 판, 이 목록을 마지막으로 훑은 분석의 스냅샷에서 달라진 파일, [그 분석이 남긴 것](#지난-분석에서-이어받는-것)을 워커에 준다. 두 스냅샷의 파일 목록과 해시를 견주며 1,000개까지 싣고 나머지는 수로 알린다.
 3. 점검 목록 단계는 저장된 항목이 이미 적힌 채 시작한다. 모델은 바뀐 파일을 보고 빠진 기능을 더하고, 사라진 것을 이유와 함께 빼고, 바뀐 위치를 고친다. 위치를 다시 찾아야 하는 항목(파일이 없어졌거나 사람이 위치 없이 더한 것)은 따로 받고, 답하지 않으면 단계가 `partial`이다.
 4. 빌드·실행 준비는 지난번에 된 방법을 받아 먼저 해 본다.
-5. 달라진 파일이 하나도 없고 지난 목록이 끝까지 만든 것(`done`)이면 점검 목록 단계는 모델을 부르지 않고 저장된 목록을 그대로 쓴다([A222](DECISIONS.md)). 이때 단계 기록의 `condition`은 `stage_checklist_unchanged`다.
+5. 달라진 파일이 하나도 없고 지난 목록이 끝까지 만든 것(`done`)이면 점검 목록 단계는 모델을 부르지 않고 저장된 목록을 그대로 쓴다([A222](decisions/stages.md#분석-단계)). 이때 단계 기록의 `condition`은 `stage_checklist_unchanged`다.
 
 볼 범위를 좁힌 실행은 범위 안에 위치가 있는 항목만 받는다.
 
@@ -320,7 +320,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 ### 지난 분석에서 이어받는 것
 
-코드: [`internal/report/earlier.go`](../internal/report/earlier.go)(보고서에서 읽기), [`internal/checklist/earlier.go`](../internal/checklist/earlier.go)(모양과 크기), [`internal/worker/stages/earlier.go`](../internal/worker/stages/earlier.go)(단계가 쓰는 법). 전체 소스를 보는 분석은 지난 분석이 막힌 곳과 해 보지 못한 것을 다시 해 보고, 바뀐 문서만 다시 읽고, 찾은 문제를 이어 간다([A261](DECISIONS.md#분석-단계)).
+코드: [`internal/report/earlier.go`](../internal/report/earlier.go)(보고서에서 읽기), [`internal/checklist/earlier.go`](../internal/checklist/earlier.go)(모양과 크기), [`internal/worker/stages/earlier.go`](../internal/worker/stages/earlier.go)(단계가 쓰는 법). 전체 소스를 보는 분석은 지난 분석이 막힌 곳과 해 보지 못한 것을 다시 해 보고, 바뀐 문서만 다시 읽고, 찾은 문제를 이어 간다([A261](decisions/stages.md#분석-단계)).
 
 지난 분석은 저장된 [점검 목록](#점검-목록과-실행-방법의-저장)을 마지막으로 훑은 분석이다. 서버가 그 분석의 가장 새 보고서에서 다음을 읽어, 저장된 목록과 달라진 파일을 보낼 때 `earlier`로 함께 보낸다.
 
@@ -340,7 +340,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 #### 막힌 곳
 
-빌드·실행 준비는 지난 막힌 곳을 하나씩 다시 해 본다([A262](DECISIONS.md#분석-단계)).
+빌드·실행 준비는 지난 막힌 곳을 하나씩 다시 해 본다([A262](decisions/stages.md#분석-단계)).
 
 - 아직 막혔으면 같은 `id`로 `blockers`에 적는다. 되거나(`works`) 필요 없어졌으면(`not_needed`) `cleared`에 적는다. `works`에는 종료 코드 0으로 끝난 명령이 있어야 한다. 지난 막힌 곳이 아닌 `id`는 `cleared`에 적을 수 없다.
 - 어느 쪽에도 적지 않은 것이 있으면 `done`이 아니다. 플랫폼이 지난 이유에 "(이번 분석에서는 다시 해 보지 않았다)"를 붙여 `blockers`에 옮겨 적는다. 단계를 하지 못한 분석도 같다. 그래서 풀리지 않은 것은 다음 분석까지 이어진다.
@@ -352,7 +352,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 #### 문서와 약속
 
-문서 읽기는 지난 분석 뒤 바뀐 문서만 다시 읽는다([A263](DECISIONS.md#분석-단계)).
+문서 읽기는 지난 분석 뒤 바뀐 문서만 다시 읽는다([A263](decisions/stages.md#분석-단계)).
 
 | 지난 분석 뒤 | 문서 읽기 |
 |---|---|
@@ -367,7 +367,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 #### 문제
 
-찾은 문제는 고쳐지거나 틀렸다고 밝혀질 때까지 다음 분석으로 이어진다([A266, A267](DECISIONS.md#분석-단계)). 워커가 받은 문제의 위치를 지금 소스에 맞추고 상태를 정해 환경 파악의 단계 기록에 남긴다. 모델이 없거나 분석이 도중에 끝나도 남는다. 코드는 [`stages/carried.go`](../internal/worker/stages/carried.go)이고 단계의 규칙은 [`guide/carried.go`](../internal/guide/carried.go)다.
+찾은 문제는 고쳐지거나 틀렸다고 밝혀질 때까지 다음 분석으로 이어진다([A266, A267](decisions/stages.md#분석-단계)). 워커가 받은 문제의 위치를 지금 소스에 맞추고 상태를 정해 환경 파악의 단계 기록에 남긴다. 모델이 없거나 분석이 도중에 끝나도 남는다. 코드는 [`stages/carried.go`](../internal/worker/stages/carried.go)이고 단계의 규칙은 [`guide/carried.go`](../internal/guide/carried.go)다.
 
 | 필드 | 내용 |
 |---|---|
@@ -581,7 +581,7 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 
 ## 격리 공간
 
-코드: [`internal/worker/space`](../internal/worker/space). 모델의 명령과 앱이 도는 곳이다. 실행이 필요한 분석 단계가 시작할 때 하나를 열고 끝날 때 닫는다([A201](DECISIONS.md)). 무엇이 보이고 무엇이 막히는지는 [보안](SECURITY.md#격리-공간의-경계)에, 노드가 갖출 것은 [운영](OPERATIONS.md#격리-공간에-필요한-것)에 있다. [분석 단계 실행](#분석-단계-실행)이 쓴다.
+코드: [`internal/worker/space`](../internal/worker/space). 모델의 명령과 앱이 도는 곳이다. 실행이 필요한 분석 단계가 시작할 때 하나를 열고 끝날 때 닫는다([A201](decisions/stages.md#분석-단계)). 무엇이 보이고 무엇이 막히는지는 [보안](SECURITY.md#격리-공간의-경계)에, 노드가 갖출 것은 [운영](OPERATIONS.md#격리-공간에-필요한-것)에 있다. [분석 단계 실행](#분석-단계-실행)이 쓴다.
 
 ```go
 a, err := space.NewAttempt(space.Config{Self: exe, Workspace: copy, Dir: dir /* … */})
@@ -617,7 +617,7 @@ records := a.Commands()                                                 // 모�
 - 통로는 요청에 인증정보를 더하지 않는다. 비공개 저장소의 의존성과 인증이 필요한 registry의 패키지는 받지 못한다.
 - 운영자가 [의존성 받기](OPERATIONS.md#agentdependencies)에 적은 registry를 더한다. `http://` registry는 `GET`과 `HEAD`만 넘긴다. 사설망 주소로 풀리는 이름은 운영자가 적은 registry일 때만 연다.
 - 요청한 주소마다 열었는지, 거절한 이유(`host_not_listed`, `private_address`, `method_not_allowed`, `unreachable`), 횟수, 처음과 마지막 시각, 보낸 바이트와 받은 바이트를 기록한다(`Attempt.Connections`). 바이트는 암호화와 헤더까지 세고, 단계가 끝날 때까지 열려 있던 연결의 것도 든다.
-- **설치하다가 받는 큰 파일.** 패키지 설치 하나가 큰 파일을 받지 못해 통째로 실패하지 않게 환경변수로 정한다([A253](DECISIONS.md#분석-단계)).
+- **설치하다가 받는 큰 파일.** 패키지 설치 하나가 큰 파일을 받지 못해 통째로 실패하지 않게 환경변수로 정한다([A253](decisions/stages.md#분석-단계)).
   - Playwright, Puppeteer, Cypress, Sentry CLI는 패키지를 설치할 때 브라우저나 실행 파일을 받지 않는다. `npx playwright install chromium`처럼 브라우저를 설치하는 명령은 받는다.
   - Electron의 실행 파일과 uv의 Python은 GitHub에서 온다. 통로가 GitHub를 열면 받고, 그 밖에는 `ELECTRON_SKIP_BINARY_DOWNLOAD`와 `UV_PYTHON_DOWNLOADS=never`로 받지 않는다.
 - 노드 자신의 loopback에 있는 registry는 공간 안의 `NO_PROXY`(`localhost`, `127.0.0.1`)에 걸려 닿지 않는다. 머신 이름이나 LAN 주소로 적는다.
@@ -667,7 +667,7 @@ records := a.Commands()                                                 // 모�
 |---|---|
 | 명령 한 줄 | 64 KiB. 더 길면 파일로 쓰고 실행한다 |
 | 한 공간에서 함께 도는 명령 | 64개 |
-| `read_file`과 `search`가 여는 파일 | 8 MiB([A258](DECISIONS.md#분석-단계)). 더 크면 `file_too_large`로 답한다 |
+| `read_file`과 `search`가 여는 파일 | 8 MiB([A258](decisions/stages.md#분석-단계)). 더 크면 `file_too_large`로 답한다 |
 | `read_file`의 답 하나 | 1,500줄이나 40 KiB. 남은 줄이 있으면 이어 읽을 줄 번호를 준다 |
 | `search`의 답 하나 | 200줄이나 40 KiB, 찾는 시간 25초. 512 KiB가 넘는 파일은 다른 파일을 모두 본 뒤에 찾는다 |
 | `write_file`의 파일 | 1 MiB |
@@ -747,7 +747,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--workers N` | 고정 워커 수(기본 1). `--autoscale`과 함께 쓸 수 없다. |
 | `--autoscale`, `--max-workers N` | 워커 0개로 시작해 controller 명령을 따른다. 로컬 상한은 1~16, 기본 2. `--max-workers`는 `--autoscale`에서만 쓴다. |
 | `--analyzer-slots N` | attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수(1~64). 주지 않으면 에이전트가 쓸 수 있는 CPU 수(Go의 `GOMAXPROCS`: 컨테이너의 CPU 할당량과 운영자가 준 `GOMAXPROCS`를 따른다) ÷ 워커 수(고정 모드는 `--workers`, 자동 모드는 `--max-workers`)이고 1~4로 자른다. 1이면 모든 작업을 하나씩 실행한다. 범위 밖이면 사용 오류다. Hello `analyzer_slots`로 워커에 간다([분석기 동시 실행](#분석기-동시-실행)). |
-| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류. 실제 상한은 이 값과 `cache` quota의 4분의 1, quota가 없으면 쓸 수 있는 공간의 4분의 1 가운데 작은 값). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. 잠금과 열린 파일에서 Windows가 다른 점은 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)의 Windows 항목에 있다. |
+| `--go-build-cache=false`, `--go-build-cache-max-bytes N` | 프로젝트별 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)를 끄거나(기본 켬) 모든 프로젝트 캐시 합의 상한을 정한다(기본 10 GiB, 음수는 사용 오류. 실제 상한은 이 값과 `cache` quota의 4분의 1, quota가 없으면 쓸 수 있는 공간의 4분의 1 가운데 작은 값). 켜져 있으면 hello `go_build_cache_root`(`<state>/cache/go-build`)로 워커에 간다. 꺼져 있으면 Go 분석기 셋은 attempt scratch의 캐시 하나를 함께 쓴다. 잠금과 열린 파일에서 Windows가 다른 점은 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)의 Windows 항목에 있다. |
 | `--toolchain-path` | 워커 `PATH`(기본 `/usr/bin:/bin`). |
 | `--go`, `--go-mod-cache`, `--<tool>`, `--node`, `--python-both-type-checkers` | 분석 도구와 공유 toolchain 경로. 절대 경로만 받고 PATH를 검색하거나 내려받지 않는다. 지정하지 않은 도구의 작업은 `unsupported`(`tool_not_configured`)로 끝난다([분석기](ANALYZERS.md)). |
 | `--browser` | [격리 공간](#격리-공간)이 쓸 Chromium 계열 실행 파일의 절대 경로. 지정하지 않으면 워커가 [찾는다](OPERATIONS.md#앱-화면-시험의-브라우저). Hello `browser_executable`로 간다. |
@@ -756,14 +756,14 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 | `--opencode`, `--model`, `--model-config-file`, `--model-credential-file`, `--model-timeout`, `--model-source-root` | 모델 실행, OpenCode JSON·JSONC 설정과 인증 파일(경로만 받고 워커가 읽는다), 자기 상한이 없는 호출의 제한시간(기본 600초, 1초~30분), root별 모델 전송 승인([모델 설정](REVIEW.md#모델-설정)). |
 | `--opencode-login managed\|store\|home`, `--opencode-data-dir ABSOLUTE_PATH` | 호출이 모델 인증정보를 얻는 길. `store`는 데이터 디렉터리(필수), `home`은 서비스 계정의 홈(`HOME`)을 쓰며 둘 다 키 파일과 함께 쓰지 않는다([OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)). |
 | `--model-effort LEVEL` | 모든 대화의 추론 effort(`agent.model.effort`와 같은 값). 주지 않으면 effort를 보내지 않는다. 틀린 값은 사용 오류다. Hello `model_effort`로 워커에 간다([모델 설정](REVIEW.md#모델-설정)). |
-| `--model-relay-file`, `--model-roles`, `--model-explore`, `--model-explore-budget`, `--model-investigation-split`, `--model-investigation-perspectives`, `--model-repository-map`, `--model-review-supplements`, `--review-max-calls`, `--review-parallel`, `--review-request-bytes`, `--review-output-tokens`, `--model-review-path`, `--model-recheck-static-off`, `--opencode-copy-unused` | 더 쓰지 않는다. 한 릴리스 동안 읽고 무시하며, 시작할 때 이름을 한 줄로 알린다([A241](DECISIONS.md#분석-단계)). |
+| `--model-relay-file`, `--model-roles`, `--model-explore`, `--model-explore-budget`, `--model-investigation-split`, `--model-investigation-perspectives`, `--model-repository-map`, `--model-review-supplements`, `--review-max-calls`, `--review-parallel`, `--review-request-bytes`, `--review-output-tokens`, `--model-review-path`, `--model-recheck-static-off`, `--opencode-copy-unused` | 더 쓰지 않는다. 한 릴리스 동안 읽고 무시하며, 시작할 때 이름을 한 줄로 알린다([A241](decisions/stages.md#분석-단계)). |
 | `--storage-quota AREA=BYTES`, `--storage-log-dir` | 노드 저장 영역 상한(`snapshot`, `workspace`, `cache`, `logs`, 영역마다 한 번)([운영](OPERATIONS.md)). |
 | `--retention-mode`, `--retention-every`, `--retention-older-than` | 노드의 주기적 보존 정리. 기본 `report`(지울 것을 세기만 함), 하루마다, 30일보다 오래된 snapshot·작업 사본·은퇴한 디렉터리. `apply`일 때만 지우고 `off`는 돌지 않는다. 시작 1분 뒤 첫 정리를 한다([보존 정리](OPERATIONS.md#보존-정리), A98). |
 | `--offline`, `--ca-bundle` | 오프라인 모드와 더할 CA 묶음([오프라인 모드](OPERATIONS.md#오프라인-모드)). |
 | `--git-credential-file` | 플랫폼 Git 인증정보 파일의 경로. 워커가 배정된 저장소 호스트의 토큰만 읽고, 값은 인자에 없다([플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)). |
 | `--protected-dir DIR` | 반복 가능. 이 디렉터리(상태·백업 폴더)를 품거나 그 안에 있는 로컬 프로젝트 폴더는 확보 전에 거부한다(`source_holds_codeye_data`, [보안](SECURITY.md#소스와-네트워크)). |
 | `--project-analysis-policy`, `--controller-sources`, `--controller-record`, `--model-instance-config`, `--advertise-without-baseline` | `codeye up`·`start`가 띄우는 같은 머신의 에이전트용이다. 프로젝트 분석 선택 적용, controller의 root·Git host 사용(`source:controller`), controller 프로세스 기록, 새 분석의 모델을 읽을 서비스 설정, 기준 분석기 없이도 일을 받기([운영](OPERATIONS.md)). |
-| `--java-classpath-catalog`, `--test-*` | [Java 로컬 클래스패스](ANALYZERS.md#java-로컬-클래스패스) 목록 파일과 [기존 테스트](#기존-테스트-실행) 설정. |
+| `--java-classpath-catalog`, `--test-*` | [Java 로컬 클래스패스](analyzers/java.md#java-로컬-클래스패스) 목록 파일과 [기존 테스트](#기존-테스트-실행) 설정. |
 
 - 거부된 인자 값은 출력하지 않는다(자격증명이 들어 있을 수 있다).
 - 등록 결과는 `<state-dir>/node.json`(0600, 디렉터리 0700)에 저장한다. 저장된 controller와 `--controller`가 다르면 요청을 보내기 전에 종료한다(exit 2). 노드 비밀값을 다른 controller에 보내지 않기 위해서다.
@@ -843,9 +843,9 @@ codeye worker      # agent가 실행한다. 옵션 없음.
    - 브랜치·로컬 run은 스냅샷 루트의 파일, PR run은 확보할 때 base 커밋에서 Git argv로 읽어 스냅샷 옆 `base-settings.json`에 둔 파일이다(고정 snapshot의 재시도는 그 파일을 다시 읽는다).
    - 프로젝트 스위치(`ignore_repository_settings`)가 켜졌거나 파일이 없거나 거절되면 작업은 그대로다.
    - 적용할 항목이 있으면 `include`와 요청 범위의 교집합이 작업 범위가 되고(비밀정보 분석기는 요청 범위 그대로), 제외·끈 규칙은 정적 분석 단계의 입력과 보고서 생성기의 분류에 쓰인다.
-   - 기록은 result manifest의 `repository_settings`에 남는다. 계획한 뒤에 `exclude`가 통째로 뺀 모듈의 언어와 경로(`excluded_modules`)를 더한다. 작업에 `excluded_modules: true`가 있을 때만 적으며, 이전 controller는 이 표지를 싣지 않는다([A219](DECISIONS.md#분석-단계)).
+   - 기록은 result manifest의 `repository_settings`에 남는다. 계획한 뒤에 `exclude`가 통째로 뺀 모듈의 언어와 경로(`excluded_modules`)를 더한다. 작업에 `excluded_modules: true`가 있을 때만 적으며, 이전 controller는 이 표지를 싣지 않는다([A219](decisions/stages.md#분석-단계)).
    - 작업에 `tool_settings: true`가 있으면 저장소의 도구 설정 파일(ruff·clippy·gitleaks·타입 검사기 등)을 실행하지 않고 자료로 읽어 result manifest의 `tool_settings`에 싣는다([저장소 설정 기록](ANALYZERS.md#저장소-설정-기록)). 보고서의 표시 등급에만 쓰인다.
-   - `tool_options: true`도 있으면 그 기록이 옵션 판(`edition: 2`)이고 mypy 관찰에 `extra_option`이 실릴 수 있다([A177](DECISIONS.md)). 에이전트는 `tool_settings`와 함께일 때만 이 표지를 넘긴다. 이전 controller는 이 표지를 싣지 않아 이전 기록을 받는다.
+   - `tool_options: true`도 있으면 그 기록이 옵션 판(`edition: 2`)이고 mypy 관찰에 `extra_option`이 실릴 수 있다([A177](decisions/reports.md#보고서)). 에이전트는 `tool_settings`와 함께일 때만 이 표지를 넘긴다. 이전 controller는 이 표지를 싣지 않아 이전 기록을 받는다.
    - 설정 파일은 소스 내용 digest에, 스위치는 분석 환경 digest의 작업 필드에 들어 생략 판단에 반영된다.
 5. `Plan` → `task_created` × n → `run_advance running`.
 6. task마다 `running` → handler 실행 → 작업 사본을 스냅샷 내용으로 되돌림 → stdout·stderr·artifact 업로드 → 종료 상태.
@@ -896,7 +896,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 
 한 attempt의 task는 계획 순서대로 하나씩 실행하는 것이 기본이다. 읽기 전용 분석기만 attempt의 분석기 슬롯(`--analyzer-slots`) 안에서 함께 실행한다.
 
-- **읽기 전용 분석기.** 분석기 서술의 `Slots`가 1 이상인 분석기 task다. 작업 사본과 스냅샷을 읽기만 하고, 쓰는 것은 자기 task scratch와 Go 분석기 셋이 함께 쓰는 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)뿐이며, 다른 task의 결과를 읽지 않는다. 빌드 캐시는 동시 사용에 안전하고 결과의 입력이 아니다(A105). 의존성 기록(`deps.*`)과 compile DB는 앞선 task가 만든 것을 읽으므로 이 구간보다 앞에 끝나 있다. 어떤 분석기가 이 등급인지는 [분석기 동시 실행 등급](ANALYZERS.md#동시-실행-등급)에 있다.
+- **읽기 전용 분석기.** 분석기 서술의 `Slots`가 1 이상인 분석기 task다. 작업 사본과 스냅샷을 읽기만 하고, 쓰는 것은 자기 task scratch와 Go 분석기 셋이 함께 쓰는 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)뿐이며, 다른 task의 결과를 읽지 않는다. 빌드 캐시는 동시 사용에 안전하고 결과의 입력이 아니다(A105). 의존성 기록(`deps.*`)과 compile DB는 앞선 task가 만든 것을 읽으므로 이 구간보다 앞에 끝나 있다. 어떤 분석기가 이 등급인지는 [분석기 동시 실행 등급](ANALYZERS.md#동시-실행-등급)에 있다.
 - **혼자 실행하는 task.** 그 밖의 모든 task(환경·문서 탐색, 의존성 받기, compile DB 생성, 기존 테스트, 단계의 대화, `Slots`가 0인 분석기, 저장소 코드를 실행하는 분석기 task)는 계획 위치에서 혼자 실행한다. 앞의 모든 task가 끝난 뒤 시작하고, 끝나기 전에는 뒤의 task가 시작하지 않는다. 순차 실행과 같다.
 - **공유 구간.** 계획에서 읽기 전용 task가 이어진 구간이다. 구간 안의 task는 계획 순서로 시작한다. 실행 중인 task의 슬롯 합과 자기 슬롯이 attempt의 슬롯 수를 넘지 않을 때 시작하고, 슬롯이 슬롯 수보다 큰 task는 혼자 실행한다. 슬롯 수가 1이면 구간을 만들지 않는다.
 - **결과는 순차 실행과 같다.** task마다 자기 실행·산출물·상태·사유를 따로 기록하고, result manifest의 task 순서는 계획 순서다. 보고서는 완료 순서를 쓰지 않는다(산출물은 역할과 ID, task는 manifest 순서). 실행 시각만 다르다.
@@ -937,7 +937,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 그래서 관리 규칙 `codeye/program-diagnostics`는 program을 처음 만났을 때, 다른 규칙이 검사기에 묻기 전에, 검사할 파일을 경로 순서로 모두 검사해 파일별 공백 진단을 기록한다.
   - program 진단은 경로 순서로 처음이면서 program에 있고 구문 오류가 없는 파일에 붙인다([분석기](ANALYZERS.md#실행-규칙)).
   - 도구 오류의 내용과 수는 그대로이고 붙는 위치와 순서만 정해진다. 보고서에는 도구 오류의 수만 들어간다.
-- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task가 아래 한계다. 중복 타입 검사는 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)가 줄인다(A105). 위 측정값은 이 캐시가 없을 때의 값이다.
+- **이득이 작은 이유.** 순차 시간의 약 6할이 Go 셋(Staticcheck 35~40초, errcheck 26~34초, go vet 18~19초)이다. 셋 모두 각자 빈 빌드 캐시에서 같은 패키지를 타입 검사하고 이미 여러 코어를 쓴다(슬롯 2). 슬롯 3에서는 Go task가 하나씩만 돌고, 슬롯 4에서 둘이 겹치면 서로 느려진다(Staticcheck 73초). 구간에서 가장 긴 task와 혼자 실행하는 task가 아래 한계다. 중복 타입 검사는 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)가 줄인다(A105). 위 측정값은 이 캐시가 없을 때의 값이다.
 - **화면.** 진행 표시는 단계별 task 수를 센다. 같은 단계의 여러 task가 함께 `running`이어도 단계는 `running`이고 끝난 수가 늘어난다.
 
 ### runner 감싸기
@@ -948,7 +948,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - handler가 `succeeded`라고 해도 기록된 실행이 신호 종료·비종료·잘림·불완전·정리 불확실이면 `failed`(`handler_error`)로 낮춘다.
   - 예외는 하나다. handler가 자기 호출이 한도로 직접 끝낸 프로세스를 결과에 프로세스 식별자(PID와 시작 시각)로 적고(`TaskResult.StoppedAtLimit`) 결과 판단에 넣은 경우다. 그 실행이 `cancelled`나 `timed_out`이고, 정리가 확인됐고, stdout이 잘리거나 불완전하지 않으면 성공의 근거로 받는다. 결과 manifest의 그 실행에는 `stopped_at_limit: true`가 붙고, manifest 검증도 이 표시가 있는 실행만 성공한 작업에 허용한다.
   - controller가 작업에 `limit_stops: true`를 실을 때만 이 예외를 쓴다. 이 표지가 없는 이전 controller는 표시가 있는 manifest를 거절하므로, 그때 워커는 handler가 적은 것을 무시한다.
-  - 지금 이렇게 하는 handler는 분석 단계의 대화(`stage.*`)다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](DECISIONS.md)
+  - 지금 이렇게 하는 handler는 분석 단계의 대화(`stage.*`)다. 적지 않은 프로세스, 다른 방식으로 끝난 프로세스, 정리가 불확실한 프로세스는 성공을 막는다. [결정 A195](decisions/models.md#모델-연결과-호출)
 - 명령 argv·dir과 stdout·stderr는 handler가 명시적으로 돌려준 실행만 게시한다. 기록됐지만 반환되지 않은 실행은 `unreported`로 상태·정리만 남긴다(모델 출력 등 비공개 내용 보호).
 
 ### attempt 결과
@@ -1124,14 +1124,14 @@ claim 응답의 job:
 - local source는 `source_root_id`·`relative_path`만 보낸다. 서버는 노드 경로를 저장하지 않는다. `source:controller` 노드(`codeye up`이 띄운 에이전트, `--controller-sources`)에는 웹에서 더한 root도 쓸 수 있도록 controller의 root 경로(`root_path`)를 함께 보낸다. Git은 URL·branch·host를 보낸다.
 - `analysis`는 프로젝트의 분석 선택이다. `offered`는 run을 시작한 사람에게 서비스가 허용하는 것(`{model_review, build_scripts}`)이다. 활성 관리자는 둘 다 true이고, 아니면 관리자 스위치를 따른다.
   - 프로젝트 선택을 따르는 노드는 둘의 교집합만 한다. `offered` 때문에 빠진 것은 보고서 한계 `model_review_not_offered`·`repository_code_not_offered`가 된다.
-  - PR head가 base 저장소 밖에 있으면 controller가 `offered.build_scripts`를 false로 보내고 `pull_request.head_fork`를 true로 싣는다. 포크, 또는 GitHub가 저장소를 주지 않은 head가 그렇다. 노드는 그 run의 저장소 코드를 실행하지 않고 사유를 `repository_code_from_fork`로 남긴다([A157](DECISIONS.md)).
+  - PR head가 base 저장소 밖에 있으면 controller가 `offered.build_scripts`를 false로 보내고 `pull_request.head_fork`를 true로 싣는다. 포크, 또는 GitHub가 저장소를 주지 않은 head가 그렇다. 노드는 그 run의 저장소 코드를 실행하지 않고 사유를 `repository_code_from_fork`로 남긴다([A157](decisions/analyzers.md#분석기)).
 - Git fetch는 워커가 설정된 플랫폼 인증정보 파일에서 배정된 저장소 호스트의 토큰만 읽는다. `personal` 작업은 `source.credential`에 종류와 소유자 ID만 싣고(토큰·경로 없음), 서비스의 에이전트가 자기 `--git-user-credential-dir`의 그 소유자 파일 경로를 워커에 주며 워커는 그 한 호스트 항목만 읽는다. 플랫폼 토큰으로 넘어가지 않는다. 웹 요청자의 신원은 소스 인증정보 선택에 쓰지 않는다([개인 토큰](GITHUB.md#개인-토큰)). [플랫폼 GitHub 계정](GITHUB.md#플랫폼-github-계정)
 - 고정 입력 재시도는 `job.snapshot`(ID, manifest digest, kind, consistency, source SHA)을 함께 보낸다. 워커는 그것을 로컬에서 `Load`하고 다시 가져오지 않는다.
 - `resources`는 그 claim이 잡은 예약이다(OS 제한이 아니다).
 - `source_excerpt_editions`는 controller의 보고서 생성기가 읽는 표시용 발췌 묶음의 판이다. 에이전트가 워커에 그대로 넘기고, 워커는 이 목록에 있는 판만 쓴다. 이 필드가 없는 이전 controller에는 창 128개 이하의 이전 판만 쓰고, 빠진 발견 인용의 이유 목록(`0.5`)은 목록에 그 판이 있을 때만 싣는다. [근거 발췌](REPORT.md#근거-발췌와-문서-대조)
 - `repository_settings: true`는 controller의 보고서 생성기가 result manifest의 저장소 설정 기록을 읽는다는 표지다. 에이전트가 워커에 그대로 넘기고, 워커는 이 표지가 있을 때만 저장소 설정 파일(PR이면 기준 커밋의 파일)을 읽어 적용하고 기록한다. 표지가 없는 이전 controller의 run은 설정 파일이 없던 때와 같다. [저장소 설정](REPORT.md#저장소-설정)
 - `project_id`는 배정된 run의 프로젝트다.
-  - 노드는 그 프로젝트의 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)를 고르는 데만 쓰고 워커에 job `project_id`로 넘긴다.
+  - 노드는 그 프로젝트의 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)를 고르는 데만 쓰고 워커에 job `project_id`로 넘긴다.
   - 공간이 없어 그 attempt에 프로젝트 캐시를 주지 않으면 job `go_build_cache_refused`에 이유를 적는다.
   - 의존성 받기가 공간이 모자라면 워커는 에이전트에 `reclaim_cache`(attempt, 필요한 bytes)를 보내고 에이전트는 쓰지 않는 프로젝트 캐시를 지운 bytes로 답한다.
   - 워커는 hello의 `reclaim_cache: true`를 받았을 때만 보낸다.
@@ -1149,7 +1149,7 @@ claim 응답의 job:
 - `task_created`는 run 안의 key가 같으면 기존 task와 현재 version을 돌려준다. 선택 `stage`·`weight`의 기록 규칙은 [아키텍처](ARCHITECTURE.md)에 있다.
 - `task_status`는 task의 `expected_version`을 요구한다. 오래된 version은 409다. 선택 `record_status`는 끝난 단계의 기록이 말한 결과(`done`·`partial`·`not_done`·`not_applicable`)다.
 - `task_progress`(`task_id`, `number`, `total`)는 실행 중인 task가 지금 하는 대화의 번호와 전체 수다. task의 version은 바뀌지 않는다.
-- 노드는 claim의 `job`에 `stage_progress: true`가 있을 때만 `record_status`와 `task_progress`를 보낸다([A219](DECISIONS.md#분석-단계)). 이전 controller는 둘을 거절하므로 이 표지를 싣지 않는다. 보고 방식일 뿐이라 분석 환경 digest에는 들지 않는다.
+- 노드는 claim의 `job`에 `stage_progress: true`가 있을 때만 `record_status`와 `task_progress`를 보낸다([A219](decisions/stages.md#분석-단계)). 이전 controller는 둘을 거절하므로 이 표지를 싣지 않는다. 보고 방식일 뿐이라 분석 환경 digest에는 들지 않는다.
 - `run_advance`는 `running` 또는 `finalizing`으로 옮긴다. `expected_version`은 선택이며 주면 현재 run version과 같아야 한다. 모든 응답에 `run_version`이 있다.
 - 같은 `client_event_id`와 같은 canonical 본문은 저장된 응답을 다시 받는다. 본문이 다르면 409다.
 
@@ -1292,7 +1292,7 @@ claim 응답의 job:
 | 11 | `capacity_full` | 그 밖의 호환 노드 여유 부족(자원, pool 상한) |
 | — | null | 호환 노드에 여유가 있어 다음 idle 워커가 가져갈 수 있음 |
 
-이전 이름의 `profile`로 저장된 run은 기다리지 않는다. controller의 주기 점검이 `queued`인 그런 run을 `cancelled`(사유 `profile_replaced`)로 끝낸다. 노드가 하나도 없거나 멈춰 있어도 같다. 노드가 이미 하고 있는 run은 끝까지 하고, 다시 `queued`로 돌아오면 그때 끝낸다([A236](DECISIONS.md#분석-단계)).
+이전 이름의 `profile`로 저장된 run은 기다리지 않는다. controller의 주기 점검이 `queued`인 그런 run을 `cancelled`(사유 `profile_replaced`)로 끝낸다. 노드가 하나도 없거나 멈춰 있어도 같다. 노드가 이미 하고 있는 run은 끝까지 하고, 다시 `queued`로 돌아오면 그때 끝낸다([A236](decisions/stages.md#분석-단계)).
 
 프로젝트 `capability_gaps`의 `execution_unavailable`은 등록 노드가 하나도 없을 때만 나온다. `source_access_unverified`와 `report_unavailable`은 계속 표시한다. 특정 run의 배정 가능성은 `waiting_reason`이 따로 말한다.
 
@@ -1479,7 +1479,7 @@ codeye serve --reconcile-interval 5s
   - run 요청 본문의 digest(profile·`source_policy`·scope)
   - 프로젝트 설정 리비전
   - 보고서 생성기 버전과 보고서 schema 버전
-  - run이 시작한 [저장된 점검 목록](#점검-목록과-실행-방법의-저장)에서 사람이 마지막으로 고친 판의 번호. 사람이 고친 적이 있을 때만 넣는다. 분석이 저장한 판은 넣지 않는다. 그 판은 직전 분석의 결과라 넣으면 분석이 끝날 때마다 한 번 더 분석하게 된다([A223](DECISIONS.md)).
+  - run이 시작한 [저장된 점검 목록](#점검-목록과-실행-방법의-저장)에서 사람이 마지막으로 고친 판의 번호. 사람이 고친 적이 있을 때만 넣는다. 분석이 저장한 판은 넣지 않는다. 그 판은 직전 분석의 결과라 넣으면 분석이 끝날 때마다 한 번 더 분석하게 된다([A223](decisions/stages.md#분석-단계)).
   - 분석 환경 digest는 다음을 담는다.
     - 워커 실행 파일의 SHA-256(워커가 시작할 때 실행 중인 이미지 `/proc/self/exe`에서 한 번 계산한다. 분석기 해석기·분석 지침·opengrep 규칙 같은 내장 규칙·보고서 입력이 들어 있다).
     - hello 전체에서 워커별 필드만 비운 것(설정된 도구 경로, 시작 때 확인한 분석기·도구 체인 버전과 쓸 수 없는 분석기, 시험·의존성·모델 설정)
@@ -1491,17 +1491,17 @@ codeye serve --reconcile-interval 5s
     - 그리고 job 전체에서 attempt마다 다른 필드(header, attempt, 자원 예약, 고정 스냅샷, run version, 보호 폴더 목록)만 비운 것(profile, scope, 모델 사용·저장소 코드·의존성 받기 허용과 서비스가 빼 둔 것, 소스 위치, PR, 발췌 판)이다.
   - hello·job·모델 설정 구조체의 새 필드는 넣을지 뺄지를 표에 정하지 않으면 시험(`TestHelloFieldsDecided`, `TestModelConfigFieldsDecided`, `TestJobFieldsDecided`)이 실패한다.
   - 워커 ID·data root·scratch 경로·lease 여유 같은 워커별 값은 넣지 않는다.
-  - [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)의 위치(hello `go_build_cache_root`)와 그 캐시를 고르는 job의 `project_id`도 넣지 않는다.
+  - [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)의 위치(hello `go_build_cache_root`)와 그 캐시를 고르는 job의 `project_id`도 넣지 않는다.
   - 캐시는 결과를 바꾸지 않고, 넣으면 cold·warm과 켜고 끄기가 생략을 막는다(A105).
   - 경로로만 넣고 내용을 hash하지 않는 것은 내려받기 캐시다.
     - Go 모듈 캐시(`go.sum`이 고정한 모듈의 캐시), Maven 저장소와 Gradle home, 의존성 캐시 root가 그렇다.
   - 캐시에 없던 것은 반복되지 않는 빈칸(실패 task, `dependency_unavailable`, 통과하지 않은 시험)으로 끝나 기준이 되지 않는다.
   - 예외 하나가 Go 모듈 캐시의 프로젝트 몫이다.
     - 워커는 스냅샷의 Go 모듈마다 `go.sum`이 가리키는 모듈 버전을 운영자 모듈 캐시가 갖고 있는지(go 명령이 열어 읽을 수 있는 캐시 파일이 있는지만, 캐시 전체가 아니다)를 오프라인 모듈 사실로 적어 분석 환경 digest에 넣는다(문서 `version` 3의 `go_modules`).
-    - 그래서 받기를 끈 노드에서 그 모듈이 없어 끝난 `go_modules_not_cached`는 다시 나오는 빈칸이고, 필요한 모듈이 캐시에 들어오거나 빠지면 키가 바뀐다([받기를 끈 노드의 없는 모듈](ANALYZERS.md#받기를-끈-노드의-없는-모듈), A112).
+    - 그래서 받기를 끈 노드에서 그 모듈이 없어 끝난 `go_modules_not_cached`는 다시 나오는 빈칸이고, 필요한 모듈이 캐시에 들어오거나 빠지면 키가 바뀐다([받기를 끈 노드의 없는 모듈](analyzers/dependencies.md#받기를-끈-노드의-없는-모듈), A112).
   - 도구 검색 경로(`tool_path`)도 경로 목록으로만 넣는다.
     - 거기서 찾는 실행 파일은 Rust 링커와 Go 분석기의 cgo 확인이 쓰는 C 컴파일러·C++ 컴파일러·pkg-config다.
-    - cgo를 켠 확인을 하거나 시도하지 못한 작업의 제약(`cgo_*`)은 생략 기준이 되지 않으므로 컴파일러는 key에 넣지 않는다. 헤더와 pkg-config 파일은 넣을 수 없다([A179](DECISIONS.md)).
+    - cgo를 켠 확인을 하거나 시도하지 못한 작업의 제약(`cgo_*`)은 생략 기준이 되지 않으므로 컴파일러는 key에 넣지 않는다. 헤더와 pkg-config 파일은 넣을 수 없다([A179](decisions/analyzers.md#분석기)).
   - 대상 저장소 안의 도구 설정은 소스 내용 digest에 들어 있다.
   - 사람의 판정은 넣지 않는다.
     - 판정은 보고서를 다시 만들지 않고 화면에서 바로 적용되기 때문이다.
@@ -1534,11 +1534,11 @@ codeye serve --reconcile-interval 5s
       - 빈칸은 두 곳에서 본다.
         - 성공하지 않은 task는 모두 `unsupported`·`skipped_policy`이면서 사유가 허용 목록에 있어야 하고, 실패·시간 초과·취소 task가 있으면 분석한다.
         - task가 모두 성공해도 보고서가 `partial`일 수 있으므로 최신 보고서 본문도 본다.
-          - 돌리지 못한 테스트(`stage_tests_not_run`)만 없었으면 `completed`였을 보고서는 `completed`와 같이 본다. 그림 없이 한 단계의 한계만 묻고, 아래의 나머지는 묻지 않는다([A256](DECISIONS.md#분석-단계)).
+          - 돌리지 못한 테스트(`stage_tests_not_run`)만 없었으면 `completed`였을 보고서는 `completed`와 같이 본다. 그림 없이 한 단계의 한계만 묻고, 아래의 나머지는 묻지 않는다([A256](decisions/stages.md#분석-단계)).
           - 한계(`limitations`)는 모두 허용 목록에 있어야 한다.
             - 명령 없이 한 단계가 있다는 `stage_held_without_commands`는 저장소 코드 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 허가하지 않은 것은 설정이라 키에 있다.
-            - 화면을 그림 없이 확인했다는 `stage_held_without_pictures`는 모델 서버가 요청을 받지 않은 것(`:model_request_refused`)만 받는다. 같은 서버는 다시 거절한다. 서버가 잠시 끊긴 것은 다음에 그림을 볼 수 있으므로 분석한다([A245](DECISIONS.md#분석-단계)).
-          - 열세 단계는 모두 다음 가운데 하나여야 한다([A244](DECISIONS.md#분석-단계)).
+            - 화면을 그림 없이 확인했다는 `stage_held_without_pictures`는 모델 서버가 요청을 받지 않은 것(`:model_request_refused`)만 받는다. 같은 서버는 다시 거절한다. 서버가 잠시 끊긴 것은 다음에 그림을 볼 수 있으므로 분석한다([A245](decisions/stages.md#분석-단계)).
+          - 열세 단계는 모두 다음 가운데 하나여야 한다([A244](decisions/stages.md#분석-단계)).
             - `done`이나 `not_applicable`이다.
             - `partial`이나 `not_done`이지만 모델이 그렇게 끝냈다(`decided_by`가 `stage_reported`).
             - `partial`이지만 문제 재확인의 상한을 넘은 문제만 남았다(`stage_over_limit`). 상한은 제품이 정한 수라 다시 분석해도 그만큼만 따진다.

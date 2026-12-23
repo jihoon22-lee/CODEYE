@@ -280,7 +280,7 @@ disable_rules:      # 분석기별로 끌 규칙
 
 보고서의 **저장소 설정** 부분은 파일의 digest, 패턴마다 뺀 파일 수와 도구 진단 수, 끈 규칙마다 뺀 진단 수, 받아들이지 않은 항목을 보여 준다. 파일이 적용되지 않은 이유(없음, 거부, 무시, PR 기준 커밋을 읽지 못함)도 항상 나온다.
 
-프로젝트 관리자는 **설정** 탭의 **저장소 설정 파일 무시**로 이 프로젝트에서 파일을 적용하지 않게 할 수 있다. 그때도 보고서는 파일이 있었고 무시했다고 적는다. [결정 A114](DECISIONS.md)
+프로젝트 관리자는 **설정** 탭의 **저장소 설정 파일 무시**로 이 프로젝트에서 파일을 적용하지 않게 할 수 있다. 그때도 보고서는 파일이 있었고 무시했다고 적는다. [결정 A114](decisions/execution.md#소스와-실행)
 
 ### 점검 목록
 
@@ -370,12 +370,12 @@ C/C++에서 저장소에 `compile_commands.json`이 없으면, build 스크립�
 
 Opengrep을 설치하면 여섯 언어 모두에서 CODEYE 규칙 팩으로 요청 입력이 명령 실행·파일 경로·SQL·외부 요청·역직렬화·코드 평가·HTML 출력에 닿는 흐름을 한 파일 안에서 찾는다.
 
-설치는 릴리스 실행 파일 하나를 `~/.local/share/codeye-tools/bin/opengrep`에 두는 것이다. [Opengrep 패턴·taint 팩](ANALYZERS.md#opengrep-패턴taint-팩)
+설치는 릴리스 실행 파일 하나를 `~/.local/share/codeye-tools/bin/opengrep`에 두는 것이다. [Opengrep 패턴·taint 팩](analyzers/opengrep.md#opengrep-패턴taint-팩)
 
 **알아 둘 한계**
 
 - 파일 사이의 흐름은 찾지 않는다.
-- 진단은 모델이 읽고 판단해야 하는 후보다. 문제로 확인한 것은 결과 항목에 오르고, 나머지는 도구 결과의 참고("오탐이 잦은 규칙")에 놓인다. [측정](ANALYZERS.md#opengrep-규칙-측정)
+- 진단은 모델이 읽고 판단해야 하는 후보다. 문제로 확인한 것은 결과 항목에 오르고, 나머지는 도구 결과의 참고("오탐이 잦은 규칙")에 놓인다. [측정](analyzers/opengrep.md#opengrep-규칙-측정)
 - 결과가 없다는 것이 보안 검사 범위의 근거는 아니다.
 - 런타임에서만 결정되는 호출이나 다른 빌드 구성의 동작은 코드에서 확인한 경로와 구분한다.
 
@@ -383,7 +383,7 @@ Opengrep을 설치하면 여섯 언어 모두에서 CODEYE 규칙 팩으로 요�
 
 Java를 처음 분석할 때는 웹의 **도구** 화면이나 `./codeye tools`에서 JDK·PMD·SpotBugs의 탐색 결과를 확인한다.
 
-- 외부 JAR가 필요한 프로젝트는 노드의 로컬 클래스패스 목록을 설정한다. [Java 클래스패스](ANALYZERS.md#java-로컬-클래스패스)
+- 외부 JAR가 필요한 프로젝트는 노드의 로컬 클래스패스 목록을 설정한다. [Java 클래스패스](analyzers/java.md#java-로컬-클래스패스)
 - 기존 Java 테스트까지 실행하려면 해당 빌드에 필요한 Maven 또는 Gradle과 의존성 캐시를 준비한다. [테스트 실행 조건](EXECUTION.md#기존-테스트-실행)
 
 ## 사용할 수 있는 도구 확인
@@ -924,7 +924,7 @@ Go 프로젝트를 분석하는 노드는 다음 분석이 빨라지도록 프�
 - 상한은 10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값이다.
 - 끄려면 설정의 `agent.go_build_cache.enabled`를 `false`로 둔다.
 
-[Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)
+[Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)
 
 ### 로그아웃 뒤에도 실행
 

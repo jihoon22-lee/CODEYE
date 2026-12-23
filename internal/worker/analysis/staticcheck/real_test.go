@@ -21,7 +21,7 @@ import (
 // Real staticcheck tests run only with CODEYE_TEST_STATICCHECK (CI has no
 // staticcheck). CODEYE_STATICCHECK_CAPTURE=DIR also writes the redacted
 // staticcheck.check streams and exit code of each case to DIR, which is how
-// testdata/*.stdout|stderr|exit were captured (docs/ANALYZERS.md#staticcheck).
+// testdata/*.stdout|stderr|exit were captured (docs/analyzers/go.md#staticcheck).
 
 func capture(t *testing.T, name string, res analysis.TaskResult) {
 	t.Helper()

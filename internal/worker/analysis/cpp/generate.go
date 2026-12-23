@@ -24,7 +24,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
-// Compile DB generation (docs/ANALYZERS.md#compile-db-생성). When the
+// Compile DB generation (docs/analyzers/c-cpp.md#compile-db-생성). When the
 // snapshot has no compile_commands.json but a CMake project, one task runs
 // the project's CMake configure step on the attempt's workspace copy with
 // CMAKE_EXPORT_COMPILE_COMMANDS. Configure executes repository build

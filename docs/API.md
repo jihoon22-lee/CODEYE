@@ -264,7 +264,7 @@
   - 앞의 둘은 있어야 한다(아니면 422 `VALIDATION_FAILED`).
   - 분석 선택 필드의 객체가 아니면(JSON이 아님, 다른 타입, 모르는 필드, 필드 값의 타입이 다름) 다른 요청 본문처럼 400 `INVALID_REQUEST`다.
   - 뒤의 넷은 pull request 댓글과 저장소 설정 파일의 선택이다([pull request run](#pull-request-run)).
-  - 없으면 등록 기본값이다. 로컬 폴더와 Git 저장소 모두 `send_source_to_model: true`, `run_build_scripts: true`다([A157](DECISIONS.md)). Git 저장소는 이 값을 설정의 `analysis`에 저장한다. 로컬 폴더는 저장하지 않으며 읽을 때의 기본값이 같다.
+  - 없으면 등록 기본값이다. 로컬 폴더와 Git 저장소 모두 `send_source_to_model: true`, `run_build_scripts: true`다([A157](decisions/analyzers.md#분석기)). Git 저장소는 이 값을 설정의 `analysis`에 저장한다. 로컬 폴더는 저장하지 않으며 읽을 때의 기본값이 같다.
   - `analysis`를 기록하지 않은 기존 설정을 읽을 때의 기본값은 그대로다. 로컬 폴더는 둘 다 `true`, Git 저장소는 `run_build_scripts: false`다. 그래서 이미 등록한 프로젝트의 run은 바뀌지 않는다.
   - `GET /setup`의 `analysis_defaults`는 등록 기본값에 요청자의 제공 범위(관리자가 아닌 사용자에게는 관리자 스위치)를 적용한 값이다.
   - `fetch_dependencies`는 선택이고 없으면 `true`다(두 종류 모두). 설정에는 `false`일 때만 쓴다.
@@ -279,12 +279,12 @@
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
 - 분석하지 못한 단위는 관찰 산출물의 선택 필드 `coverage.units_not_analyzed`에 64개까지 담는다. 항목은 `unit`·`path`·`scope`·`reason`이다.
-  - Go 분석기 작업(go vet·Staticcheck·errcheck)이 타입 검사에 실패한 패키지를 빼고 성공하면 그 패키지를 적는다. `scope`는 `package`·`test_files`다([두 번째 실행](ANALYZERS.md#타입-오류-패키지를-뺀-두-번째-실행)).
+  - Go 분석기 작업(go vet·Staticcheck·errcheck)이 타입 검사에 실패한 패키지를 빼고 성공하면 그 패키지를 적는다. `scope`는 `package`·`test_files`다([두 번째 실행](analyzers/go.md#타입-오류-패키지를-뺀-두-번째-실행)).
   - 보고서 공백은 한 항목에 한 줄이다. 코드는 `packages_not_analyzed`·`package_tests_not_analyzed`, `subject`는 `작업 key · 디렉터리`, `detail`은 사유다.
   - JS/TS 분석기(tsc·type-aware ESLint)는 저장소 안 파일을 찾지 못한 import마다 `scope` `import`를 적는다. `unit`은 지정자, `path`는 import한 파일, `reason`은 `module_not_found`다.
-  - 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](DECISIONS.md)).
+  - 보고서는 없는 모듈마다 `repository_import_unresolved` 한 줄을 둔다([A180](decisions/analyzers.md#분석기)).
 - 의존성 준비와 테스트의 미실행 목록은 결과 manifest의 `tasks[].omitted_modules`에 정렬된 스냅샷 상대 경로 배열로 담는다. `deps.<생태계>.omitted`·`test.<생태계>.omitted` 작업의 상태는 `unsupported`이고 각각 `dependency_module_limit_exceeded`·`test_module_limit_exceeded`를 기록한다. 보고서는 각 경로를 환경·보고서 공백의 `subject`에 `생태계 · 모듈 경로`로 표시한다. [결과 manifest 예시](../examples/result-manifest-module-limit.json)
-- 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`가 있고 값은 `true`만 쓴다([결정 A195](DECISIONS.md)).
+- 결과 manifest의 실행 기록에는 선택 필드 `tasks[].executions[].stopped_at_limit`가 있고 값은 `true`만 쓴다([결정 A195](decisions/models.md#모델-연결과-호출)).
   - 작업의 handler가 자기 호출을 한도로 직접 끝냈고 결과 판단에 넣었다고 적은 실행이다.
   - `cancelled`·`timed_out`이고 정리가 `confirmed`이며 stdout이 잘리지 않은 실행에만 붙는다.
   - `succeeded` 작업이 `exited`가 아닌 실행을 가질 수 있는 유일한 경우다.
@@ -296,7 +296,7 @@
   - `attempt` 범위는 늘 `cold`·0이다.
   - `reason`은 `attempt` 범위에만 있고 프로젝트 캐시를 쓸 수 있었는데 쓰지 않은 이유다(`cache_area_full`, `disk_space_low`, `lock_unavailable`, `discard_pending`, `unavailable`).
   - `discarded: true`는 `project` 범위에만 있고 그 task가 실패해 캐시를 다음 사용 전에 비우게 했다는 뜻이다.
-  - 노드 경로는 담지 않는다. 보고서는 쓰지 않는다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105).
+  - 노드 경로는 담지 않는다. 보고서는 쓰지 않는다([Go 빌드 캐시](analyzers/go.md#go-빌드-캐시), A105).
 - 프로젝트 응답의 `source_status`는 등록만 확인한 소스이므로 `declared_unverified`다. 실행별 배치 가능 여부는 대기 사유로 따로 보고한다. `capability_gaps`의 값은 다음과 같다.
   - `source_access_unverified`: 항상
   - `execution_unavailable`: 철회되지 않은 등록 노드가 없음
@@ -422,7 +422,7 @@
 ```
 
 - `profile`은 `stages` 하나다. 모든 분석이 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. 필드를 빼면 `stages`이고, 저장한 요청에는 그 값이 들어간다. `pull_request`와 함께 보내면 바뀐 것과 관련된 것만 본다([pull request의 범위](EXECUTION.md#pull-request의-범위)).
-- 이전 이름 `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. `profile`을 빼거나 `stages`를 보낸다. 그 밖의 이름은 422 `VALIDATION_FAILED`다. 이전 이름으로 저장된 run, 보고서, 예약 이력은 그 이름 그대로 읽는다([A234](DECISIONS.md#분석-단계)).
+- 이전 이름 `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. `profile`을 빼거나 `stages`를 보낸다. 그 밖의 이름은 422 `VALIDATION_FAILED`다. 이전 이름으로 저장된 run, 보고서, 예약 이력은 그 이름 그대로 읽는다([A234](decisions/stages.md#분석-단계)).
 - `scope.kind`는 `full` 또는 `paths`다. 형식은 OpenAPI가 정한다.
 - `scope.kind=paths`에는 다음 실행이 확보할 스냅샷의 파일이나 폴더를 `scope.paths`에 최대 100개까지 적는다. 경로는 프로젝트 기준이며 고정한 시점의 로컬 사본 또는 등록 브랜치의 Git 커밋에서 찾는다. 기존 보고서 리비전은 이전 실행의 스냅샷과 범위를 보존한다.
 - `scope.review_coverage: "extended"`는 받아서 요청에 남기지만 열세 단계의 분석은 쓰지 않는다. 이전 분석 방식의 검토 폭을 정하던 값이다.
@@ -823,7 +823,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
   - `can_review`, 그리고 DB 시각인 `checked_at`
 - `entries`는 식별마다 하나다. 지난 분석에서 [이어진 문제](REPORT.md#carried-problems)는 이름으로 짝지어 저마다 하나이므로 `fingerprint`가 같은 항목이 여럿일 수 있다. `current[]`와 `baseline[]`의 `finding_id`로 구분한다.
 - 발견 목록에서 사라진 도구 진단이 현재 실행의 원시 관찰에 남아 있으면 `{"state":"absent_unverified","reason":"active_observation_remains"}`로 표시한다.
-- 한쪽이 AI 검토를 요청하지 않은 이전 실행이면(`coverage.ai_review.status: not_requested`) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](DECISIONS.md)).
+- 한쪽이 AI 검토를 요청하지 않은 이전 실행이면(`coverage.ai_review.status: not_requested`) 다른 쪽에만 있는 AI 검토 발견은 `absent_unverified` 또는 `new`이고 `reason`은 `model_review_not_requested`다. 해결이나 악화로 세지 않는다([A181](decisions/reports.md#보고서)).
 - 판정 오버레이의 `findings[]` 항목은 그 발견 식별(fp2)로 이 프로젝트에서 만든 GitHub 이슈가 있으면 `issue`(`number`, `url`)를 담고, 없으면 필드를 생략한다.
   - 값은 만든 상태(`created`)의 `finding_issues` 행에서 한 번의 조회로 읽으며 GitHub를 호출하지 않는다.
   - 식별이 없는 발견에는 붙지 않는다.
@@ -866,7 +866,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 ### 발견의 수정 요청문과 GitHub 이슈
 
-발견 하나의 수정 요청문과 GitHub 이슈 본문은 서버의 한 builder([`fix_request.go`](../internal/report/fix_request.go))가 저장 보고서의 구조화 필드와 고정 문구로만 만든다. 화면의 "수정 요청문 복사"와 이슈 본문이 같은 글이고, 이슈 본문은 [GitHub에 쓰는 규칙](REPORT.md#발견-카드의-동작)을 더 따른다. 결정은 [A94](DECISIONS.md#보고서)다. 발견 ID가 그 리비전에 없으면 404 `FINDING_NOT_FOUND`다.
+발견 하나의 수정 요청문과 GitHub 이슈 본문은 서버의 한 builder([`fix_request.go`](../internal/report/fix_request.go))가 저장 보고서의 구조화 필드와 고정 문구로만 만든다. 화면의 "수정 요청문 복사"와 이슈 본문이 같은 글이고, 이슈 본문은 [GitHub에 쓰는 규칙](REPORT.md#발견-카드의-동작)을 더 따른다. 결정은 [A94](decisions/reports.md#보고서)다. 발견 ID가 그 리비전에 없으면 404 `FINDING_NOT_FOUND`다.
 
 | 경로 | 권한 | 결과 |
 |---|---|---|
@@ -963,7 +963,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/opencode` | — | 저장한 경로와 모델, 수정 가능 여부, 현재 선택된 모델과 연결 확인 결과, 설정 파일의 등록 모델. 표 아래 |
 | `PUT /admin/opencode` | `{executable, config_file, credential_file, model, opencode_login?, opencode_data_dir?}` | 관리형 서비스의 로컬 OpenCode 설정을 교체한다. 표 아래 |
 | `GET /admin/opencode/detected` | — | 서비스 계정이 이 머신에서 쓸 수 있는 것을 찾아 알린다. 아무것도 적용하지 않는다. 표 아래 |
-| `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 보내기 전에 감사 `service.settings_set`을 남기며, 남기지 못하면 보내지 않고 503이다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](DECISIONS.md)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
+| `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 보내기 전에 감사 `service.settings_set`을 남기며, 남기지 못하면 보내지 않고 503이다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](decisions/models.md#모델-연결과-호출)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
@@ -1038,7 +1038,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - 다음은 422 `VALIDATION_FAILED`다. 모르는 모드, 인증 파일과의 조합, `store`가 아닌 모드의 데이터 디렉터리, 상대 경로.
 - 응답과 GET은 두 필드를 항상 싣는다(기본 `managed`, `""`). 데이터 디렉터리를 쓸 수 없으면 `reason: opencode_data_dir_unavailable`이다.
 
-**`GET /admin/opencode/detected`.** 관리자만 부르고 읽기만 하며 감사 기록이 없다([A134](DECISIONS.md)).
+**`GET /admin/opencode/detected`.** 관리자만 부르고 읽기만 하며 감사 기록이 없다([A134](decisions/models.md#모델-연결과-호출)).
 
 - `executables`: 설치 프로그램의 `~/.opencode/bin/opencode`와 서비스 프로세스 PATH의 디렉터리에서 찾은 실행 파일이다. 최대 8개, `{path, version, support}`다.
   - `path`는 실행 파일 칸에 그대로 넣는 값이다. 서비스 계정 홈 아래면 `~/`, 그 밖은 절대 경로다.

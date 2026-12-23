@@ -10,7 +10,7 @@ import (
 )
 
 // TC-1600: the module names mypy 2.4.1 gave these layouts with the pack's
-// flags (measured, docs/ANALYZERS.md#mypy-같은-이름-모듈), and the base
+// flags (measured, docs/analyzers/python.md#mypy-같은-이름-모듈), and the base
 // directory each name is relative to.
 func TestMypyModuleOf(t *testing.T) {
 	inits := map[string]bool{"pkg": true, "my-app/pkg": true, "src/lib": true, "bad-name": true}

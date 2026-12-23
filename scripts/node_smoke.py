@@ -506,7 +506,7 @@ def run(base, root, env, *, browser=False):
             tool_args += ["--node", node_toolchain]
         # The Python tools named by CODEYE_TEST_RUFF/MYPY/PYRIGHT/BANDIT are
         # probed at worker startup (the Go fixture plans no Python task); both
-        # type checkers need the explicit choice (docs/ANALYZERS.md#타입-검사기-선택).
+        # type checkers need the explicit choice (docs/analyzers/python.md#타입-검사기-선택).
         python_tools = {t: os.environ.get("CODEYE_TEST_" + t.upper(), "") for t in ("ruff", "mypy", "pyright", "bandit")}
         python_tools = {t: p for t, p in python_tools.items() if p and (t != "pyright" or node_toolchain)}
         for tool, path in python_tools.items():

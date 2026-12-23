@@ -441,7 +441,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 }
 
 // Selection is the rule-pack part of the staticcheck argv: the checks, the
-// test files and -show-ignored (source suppressions are reported, docs/ANALYZERS.md#staticcheck).
+// test files and -show-ignored (source suppressions are reported, docs/analyzers/go.md#staticcheck).
 // Measured with 2026.2.2: -checks replaces staticcheck.conf
 // "checks" (a conf disabling SA1000 and U1000 changes nothing), and with
 // -show-ignored a run whose only problems are ignored ones exits 1.

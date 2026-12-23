@@ -17,7 +17,7 @@ import (
 
 // Lockfiles are the package lockfile names an install root is found by,
 // in the order a directory holding several is resolved
-// (docs/ANALYZERS.md#jsts-의존성-받기).
+// (docs/analyzers/dependencies.md#jsts-의존성-받기).
 var Lockfiles = []string{"pnpm-lock.yaml", "yarn.lock", "npm-shrinkwrap.json", "package-lock.json", "bun.lock", "bun.lockb"}
 
 // InstallRoot is one directory where a package manager installs the

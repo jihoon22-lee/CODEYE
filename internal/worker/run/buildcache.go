@@ -20,7 +20,7 @@ import (
 var perTaskGoBuildCaches = false
 
 // goBuildCache returns the source of the attempt's Go build and Staticcheck
-// cache (A105, docs/ANALYZERS.md#go-빌드-캐시) and the function that ends
+// cache (A105, docs/analyzers/go.md#go-빌드-캐시) and the function that ends
 // its use once the attempt's tasks have finished (never nil). The cache is
 // opened when the first Go analyzer task asks for it, so an attempt without a
 // Go task neither marks the project cache used nor trims it.

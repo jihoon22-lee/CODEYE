@@ -12,7 +12,7 @@ import (
 )
 
 // Limitations of a type checker run that read the third-party packages the
-// attempt's deps.python task prepared (docs/ANALYZERS.md#python-의존성-받기).
+// attempt's deps.python task prepared (docs/analyzers/dependencies.md#python-의존성-받기).
 const (
 	// LimThirdPartyPrepared replaces LimNoThirdParty: the checker resolved
 	// imports against the prepared packages.

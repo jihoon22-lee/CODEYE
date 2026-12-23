@@ -15,7 +15,7 @@ import (
 
 // A registry dependency served by a vendor directory (source replacement in
 // the repository's own .cargo/config.toml) resolves offline with the scratch
-// CARGO_HOME: the one route to registry dependencies (docs/ANALYZERS.md#오프라인-의존성). cargo
+// CARGO_HOME: the one route to registry dependencies (docs/analyzers/rust.md#오프라인-의존성). cargo
 // still writes its lock and cache files into CARGO_HOME while offline, which
 // is why a read-only operator cache cannot be given to it.
 func TestRealVendoredDependencies(t *testing.T) {

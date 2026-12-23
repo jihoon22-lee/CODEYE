@@ -111,7 +111,7 @@ def check_python_pack(validators: dict) -> None:
     ruff_ignore = go_string_constant(src / "ruff.go", "RuffIgnore")
     argv = descriptors["ruff"]["execute"]["argv"]
     ensure(argv[argv.index("--select") + 1] == ruff_rules and argv[argv.index("--ignore") + 1] == ruff_ignore, "ruff descriptor differs from RuffRules/RuffIgnore")
-    ensure(not any(r.startswith("S") for r in ruff_rules.split(",")), "ruff S rules re-implement bandit (docs/ANALYZERS.md#python-엔진-중복)")
+    ensure(not any(r.startswith("S") for r in ruff_rules.split(",")), "ruff S rules re-implement bandit (docs/analyzers/python.md#python-엔진-중복)")
     ensure({"--isolated", "--unfixable", "--"} <= set(argv), "ruff: isolated configuration, no fix edits in stdout, -- before targets")
     ensure("--config-file=" in descriptors["mypy"]["execute"]["argv"], "mypy runs with the CODEYE configuration only (plugins execute code)")
     bandit_argv = descriptors["bandit"]["execute"]["argv"]
@@ -562,7 +562,7 @@ def check_structure_pack_contracts(validators: dict) -> int:
 
 
 def check_opengrep_pack(validators: dict) -> int:
-    """(docs/ANALYZERS.md#opengrep-패턴taint-팩) the Opengrep descriptor and the real envelope.
+    """(docs/analyzers/opengrep.md#opengrep-패턴taint-팩) the Opengrep descriptor and the real envelope.
 
     The rule pack is CODEYE's own embedded files only (no registry, URL or
     interfile switch), the rule list matches the embedded rule IDs with one

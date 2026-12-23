@@ -13,7 +13,7 @@ import (
 
 // LimRepositoryImports is the limitation of a run that left imports of the
 // repository's own files, which did not resolve, as a limit of the files
-// concerned instead of a missing dependency (docs/ANALYZERS.md#의존성-공백).
+// concerned instead of a missing dependency (docs/analyzers/javascript.md#의존성-공백).
 const LimRepositoryImports = "repository_imports_unresolved"
 
 // ReasonModuleNotFound is the unit gap reason of such an import.

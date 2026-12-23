@@ -24,7 +24,7 @@ import (
 )
 
 // Scan of the merge-base text of a pull request (A116,
-// docs/ANALYZERS.md#gitleaks): the acquisition writes the base version of
+// docs/analyzers/structure.md#gitleaks): the acquisition writes the base version of
 // the changed files that lost lines into a tree at their base paths, and
 // gitleaks scans it with the head scan's argv,
 // configuration and report template. Nothing of the repository configures
