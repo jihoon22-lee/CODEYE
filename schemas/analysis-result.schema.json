@@ -862,7 +862,7 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["problem_id", "verdict", "reason"],
+                "required": ["problem_id", "verdict", "reason", "occurs"],
                 "properties": {
                   "problem_id": {"$ref": "#/$defs/id", "description": "다시 따진 문제"},
                   "verdict": {
@@ -879,7 +879,8 @@
                     "type": "string",
                     "enum": ["critical", "high", "medium", "low"],
                     "description": "처음 심각도가 맞지 않을 때만 적는 새 심각도"
-                  }
+                  },
+                  "occurs": {"$ref": "#/$defs/occurs"}
                 },
                 "allOf": [
                   {
@@ -981,7 +982,7 @@
       "type": "object",
       "description": "문제. 코드 위치와 명령 번호 가운데 적어도 하나가 있다",
       "additionalProperties": false,
-      "required": ["id", "result_item", "title", "severity", "condition", "impact", "fix"],
+      "required": ["id", "result_item", "title", "severity", "occurs", "condition", "impact", "fix"],
       "properties": {
         "id": {"$ref": "#/$defs/id", "description": "단계, 관련 항목, 잘못된 점을 이은 이름"},
         "result_item": {
@@ -991,6 +992,7 @@
         },
         "title": {"$ref": "#/$defs/text", "description": "무엇이 잘못되는지 한 문장"},
         "severity": {"type": "string", "enum": ["critical", "high", "medium", "low"], "description": "심각도"},
+        "occurs": {"$ref": "#/$defs/occurs"},
         "condition": {"$ref": "#/$defs/text", "description": "언제, 어떤 입력과 상태에서 일어나는지"},
         "impact": {"$ref": "#/$defs/text", "description": "사용자가 겪는 일"},
         "locations": {"$ref": "#/$defs/locations", "description": "코드나 문서의 위치"},
@@ -1005,6 +1007,11 @@
       ]
     },
     "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}, "description": "이 단계에서 찾은 문제"},
+    "occurs": {
+      "type": "string",
+      "enum": ["usual", "sometimes", "rare", "none"],
+      "description": "얼마나 자주 생기는지. 기본 설정의 흔한 조작, 제대로 쓰는 중에 가끔, 이상한 값이나 드문 고장이 있어야, 쓰는 사람에게는 생기지 않음"
+    },
     "status_rules": {
       "allOf": [
         {

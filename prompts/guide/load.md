@@ -60,7 +60,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "load-upload-photo-mixed", "result_item": "error", "severity": "high",
+  "id": "load-upload-photo-mixed", "result_item": "error", "severity": "high", "occurs": "sometimes",
   "title": "함께 올린 사진이 서로 바뀐다", "condition": "여럿이 같은 초에 사진을 올릴 때", "impact": "내 앨범에 남의 사진이 들어간다",
   "locations": ["internal/photo/store.go:44"], "evidence": ["C50"], "fix": "임시 파일 이름을 시각 대신 난수로 짓는다", "checklist_id": "upload-photo"}}
 ```

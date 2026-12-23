@@ -59,7 +59,6 @@
 | `path`, `files` | 줄 없는 경로. `src/orders.py` |
 | `command_id`, `evidence` | 명령 번호 하나 `"C3"`, 명령 번호 여럿 `["C3", "C5"]` |
 | `problem_ids` | 이 결과가 드러낸 문제의 id. 문제를 먼저 기록하고 적는다 |
-| `result`, `verdict` | 단계의 글에 적힌 값 가운데 하나 |
 
 ## 문제를 적는 법
 
@@ -67,7 +66,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "review-create-order-negative-quantity", "result_item": "error", "severity": "high",
+  "id": "review-create-order-negative-quantity", "result_item": "error", "severity": "high", "occurs": "rare",
   "title": "수량에 음수를 넣으면 재고가 늘어난다", "condition": "수량이 0보다 작은 주문을 보낼 때",
   "impact": "없는 재고가 생겨 팔 수 없는 물건이 팔린다", "locations": ["src/orders.py:42"], "evidence": ["C12"],
   "fix": "수량이 1보다 작으면 400으로 거절한다", "checklist_id": "create-order"}}
@@ -85,6 +84,15 @@
 4. `improvement` 보강할 부분: 지금은 맞지만 고치면 좋다. 확인하지 않는 테스트, 복사된 규칙, 지나치게 복잡한 함수, 쓰지 않는 코드, 느린 요청이다. 틀린 것이 아니라는 이유로 버리지 말고, 보이면 어느 단계에서든 적는다.
 
 `severity`는 겪는 일로 정한다. `critical`은 흔한 조건에서 데이터를 잃거나 새거나 앱 전체가 멈춘다. `high`는 주요 기능이 실제로 있을 만한 조건에서 틀린다. `medium`은 드문 조건에서 틀리거나 피할 방법이 있다. `low`는 영향이 작다. `improvement`는 `medium`이나 `low`다.
+
+`occurs`는 얼마나 자주 생기는지다. 크게 말하지 말고, 적은 조건이 실제로 언제 생기는지로 정한다. 취약점은 공격하는 사람이 하는 일이 조건이므로, 그럴 수 있는 사람이 실제로 있으면 `sometimes`다.
+
+| `occurs` | 뜻 |
+|---|---|
+| `usual` | 기본 설정으로 흔한 조작이나 입력을 하면 생긴다 |
+| `sometimes` | 늘은 아니지만 제대로 쓰는 중에 생긴다. 널리 쓰는 다른 설정, 두 사람이나 두 창이 함께 쓸 때, 재시작, 잠깐 끊긴 네트워크처럼 |
+| `rare` | 일부러 이상한 값을 넣거나, 파일을 손으로 망가뜨리거나, 드문 고장이 겹치거나, 아주 큰 규모여야 생긴다 |
+| `none` | 쓰는 사람에게는 생기지 않는다. 코드의 모양, 겹치는 코드, 빠진 테스트, 앞으로의 걱정이다 |
 
 ## 단계 끝내기
 

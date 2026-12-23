@@ -11,7 +11,7 @@ import { ko } from '../locales/ko';
 import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
-import { apiError, inView, json, mockFetch, type Handler } from '../test-utils';
+import { apiError, inView, json, mockFetch, storedReport, type Handler } from '../test-utils';
 import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,6 +36,8 @@ const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const unfold = (summary: Element) => { const d = summary.closest('details')!; d.open = true; fireEvent(d, new Event('toggle')); return d; };
 const ITEMS = ['error', 'vulnerability', 'implementation', 'doc_gap', 'improvement', 'not_done'];
+const listed = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('[data-finding-id]')].map(x => x.dataset.findingId);
+const often = (root: ParentNode) => [...root.querySelectorAll('[data-occurs]')].map(x => x.textContent);
 
 describe('what limits a staged report', () => {
   // TC-1833: the exports list the report's limitations; the screen has the same list, in words.
@@ -193,9 +195,73 @@ describe('the pages of the items', () => {
     const wrong = panel().querySelector<HTMLDetailsElement>('[data-problems="wrong"]')!;
     expect(wrong.open).toBe(false);
     expect(within(wrong).getByText(t.problem.wrong(1))).toBeTruthy();
-    // An improvement is not rechecked: it carries no verdict.
+    // An improvement is rechecked as the others are.
     tab('보강할 부분');
-    expect(panel().querySelector('[data-verdict]')).toBeNull();
+    expect([...panel().querySelectorAll<HTMLElement>('summary [data-verdict]')].map(x => x.dataset.verdict)).toEqual(['confirmed_by_code', 'confirmed_by_code', 'confirmed_by_code']);
+  });
+
+  // TC-1912
+  it('says of every problem how often it happens and folds the ones that are rare or do not happen now below the others', () => {
+    show(stagedReport(example));
+    const { improvement } = example.analysis.results;
+    expect(within(card('improvement')).getByText(t.first.count(improvement.count))).toBeTruthy();
+    expect(within(card('improvement')).getByText('드물거나 지금은 생기지 않음 2')).toBeTruthy();
+    expect(card('error').textContent).not.toContain('드물거나');
+    expect(often(document.querySelector('.an-priorities')!)).toHaveLength(example.analysis.priorities.length);
+    tab('보강할 부분');
+    const fold = panel().querySelector<HTMLDetailsElement>('details[data-problems="folded"]')!;
+    expect(fold.open).toBe(false);
+    expect(within(fold).getByText('드물거나 지금은 생기지 않는 문제 2개')).toBeTruthy();
+    expect(listed(fold)).toEqual(improvement.finding_ids.slice(1));
+    expect(listed(panel().querySelector('[data-problems="confirmed"]')!)).toEqual(improvement.finding_ids.slice(0, 1));
+    expect(often(panel())).toEqual(['가끔 생김', '드물게 생김', '지금은 생기지 않음']);
+    tab('에러');
+    expect(panel().querySelector('[data-problems="folded"]')).toBeNull();
+    expect(often(panel())[0]).toBe('흔히 생김');
+    // The recheck decided it, so its record tells it with the verdict.
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(t.tabs.stages!) }));
+    fireEvent.click(document.getElementById('analysis-stage-recheck')!);
+    const record = document.getElementById('analysis-stage-recheck-record')!;
+    expect([...record.querySelectorAll('th')].map(x => x.textContent)).toContain('얼마나 자주');
+    expect(often(record)).toHaveLength(example.findings.filter((f: any) => f.problem).length);
+  });
+
+  // TC-1912
+  it('has only the fold where every problem of an item is folded', () => {
+    const d = stagedReport(example);
+    d.analysis.results.improvement.folded = 3;
+    show(d);
+    tab('보강할 부분');
+    expect(listed(panel().querySelector('[data-problems="folded"]')!)).toEqual(example.analysis.results.improvement.finding_ids);
+    expect(panel().querySelector('[data-problems="confirmed"], .an-empty')).toBeNull();
+  });
+
+  // TC-1912
+  it('opens the fold for a problem that an address names', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const id = example.analysis.results.improvement.finding_ids.at(-1)!;
+    open(stagedReport(example), { finding: id });
+    await waitFor(() => expect(screen.getByRole('tab', { selected: true }).textContent).toContain('보강할 부분'));
+    expect(panel().querySelector<HTMLDetailsElement>('[data-problems="folded"]')!.open).toBe(true);
+    const row = panel().querySelector<HTMLDetailsElement>(`[data-finding-id="${id}"]`)!;
+    expect(row.open).toBe(true);
+    expect(inView(row.querySelector('.finding-body')!)).toBe(true);
+  });
+
+  // TC-1912
+  it('says nothing of how often and folds nothing in a report from before a problem said it', () => {
+    const d = stagedReport(storedReport('builder43/report-stages'));
+    show(d);
+    expect(card('improvement').textContent).not.toContain('드물거나');
+    tab('보강할 부분');
+    expect(listed(panel())).toEqual(d.analysis.results.improvement.finding_ids);
+    // Only what the recheck moved here was argued again then.
+    const argued = d.findings.filter((f: any) => f.problem?.result_item === 'improvement' && f.problem.verdict).map((f: any) => f.id);
+    expect([...panel().querySelectorAll('summary [data-verdict]')].map(x => x.closest<HTMLElement>('[data-finding-id]')!.dataset.findingId)).toEqual(argued);
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(t.tabs.stages!) }));
+    fireEvent.click(document.getElementById('analysis-stage-recheck')!);
+    expect([...document.querySelectorAll('#analysis-stage-recheck-record th')].map(x => x.textContent)).toEqual([t.fields.problem_id, t.fields.result, t.fields.reason]);
+    expect(document.querySelector('[data-occurs], [data-problems="folded"]')).toBeNull();
   });
 
   it('says of one problem when it happens, what it does, why it is worth fixing, how to fix it and what shows it', async () => {

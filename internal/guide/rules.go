@@ -31,11 +31,9 @@ const (
 	resultNotRun   = "could_not_run"
 )
 
-// Rechecked reports a kind of problem the recheck argues again: an
-// improvement is taken as it is.
-func Rechecked(item string) bool {
-	return item == itemError || item == itemVulnerability || item == itemDocGap
-}
+// mostFirst is how many problems to see first the summary's text asks for at
+// most: a refused one is answered with as many candidates.
+const mostFirst = 7
 
 // mustApply are the stages a kind of component always takes part in: a model
 // cannot declare them out.
@@ -186,15 +184,19 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 		}
 	case "conformance.checks":
 		if ids := e.Strs("problem_ids"); len(ids) > 0 && slices.Contains([]string{"partial", "different", "missing"}, e.Str("result")) {
-			if !slices.ContainsFunc(ids, func(id string) bool { return Rechecked(b.problem(id).Str("result_item")) }) {
+			if !slices.ContainsFunc(ids, func(id string) bool { return b.problem(id).Str("result_item") != ItemImprovement }) {
 				add("problem_ids", "약속과 다른 구현은 보강할 부분(improvement)이 아니다. error나 doc_gap인 문제를 기록하고 그 id를 적는다")
 			}
 		}
 	case "summary.priorities":
-		for _, v := range b.before.List("recheck.verdicts") {
-			if v.Str("problem_id") == e.Str("problem_id") && v.Str("verdict") == VerdictWrong {
-				add("problem_id", "재확인에서 틀림으로 끝난 문제다. 먼저 볼 문제에 넣지 않는다")
-			}
+		var ids []string
+		for _, c := range b.pack.Candidates(b.before, b.world.Outside) {
+			ids = append(ids, c.Problem.Str("id"))
+		}
+		if len(ids) == 0 {
+			add("problem_id", "먼저 볼 문제로 고를 것이 없다. 비워 둔다")
+		} else if !slices.Contains(ids, e.Str("problem_id")) {
+			add("problem_id", "먼저 볼 문제의 후보가 아니다. 후보에서 고른다: %s", strings.Join(ids[:min(len(ids), mostFirst)], ", "))
 		}
 	case "test.checks":
 		// A test that passed can be shown passing: run by itself its command

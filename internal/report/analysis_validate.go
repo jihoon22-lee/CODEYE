@@ -4,12 +4,14 @@ import (
 	"slices"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 var (
 	stageStatuses   = []string{StageDone, StagePartial, StageNotDone, StageNotApplicable}
 	problemVerdicts = []string{VerdictReproduced, VerdictByCode, VerdictWrong, VerdictUnconfirmed}
+	problemOccurs   = []string{guide.OccursUsual, guide.OccursSometimes, guide.OccursRare, guide.OccursNone}
 	checkedLevels   = []string{LevelWorks, LevelBroken, LevelUnchecked}
 	undoneKinds     = []string{UndoneStage, UndoneBlocker, UndoneCheck}
 	// verdictValidation is the validation of a problem by its verdict.
@@ -73,19 +75,23 @@ func validateAnalysis(r Report, x *rules) error {
 		return !slices.ContainsFunc(ids, func(id string) bool { return !commands[id] })
 	}
 	placed := map[string]bool{}
+	seldom := builderAtLeast(r.Builder.Version, SeldomFoldedSince)
 	for _, item := range ProblemItems {
 		p := a.Results.Of(item)
-		if p.Count != len(p.FindingIDs) || p.FindingIDs == nil || p.WrongFindingIDs == nil {
+		if p.Count != len(p.FindingIDs) || p.FindingIDs == nil || p.WrongFindingIDs == nil || p.Folded < 0 || p.Folded > p.Count || p.Folded > 0 && !seldom {
 			return invalidf("analysis result %s does not count its problems", item)
 		}
-		unconfirmed := 0
+		open, unconfirmed := p.FindingIDs[:p.Count-p.Folded], 0
 		for _, list := range []struct {
 			ids  []string
 			fits func(Finding) bool
 		}{
-			{p.FindingIDs, func(f Finding) bool {
+			{open, func(f Finding) bool {
 				unconfirmed += count(unconfirmedProblem(f))
 				return f.Problem.Verdict != VerdictWrong && !hiddenDisposition[f.Disposition]
+			}},
+			{p.FindingIDs[len(open):], func(f Finding) bool {
+				return f.Problem.Occurs != "" && f.Problem.Verdict != VerdictWrong && !hiddenDisposition[f.Disposition]
 			}},
 			{p.WrongFindingIDs, func(f Finding) bool { return f.Problem.Verdict == VerdictWrong }},
 			{p.HiddenFindingIDs, func(f Finding) bool { return f.Problem.Verdict != VerdictWrong && hiddenDisposition[f.Disposition] }},
@@ -100,7 +106,7 @@ func validateAnalysis(r Report, x *rules) error {
 				placed[id] = true
 			}
 		}
-		if unconfirmed != p.Unconfirmed {
+		if unconfirmed != p.Unconfirmed || seldom && slices.ContainsFunc(open[:len(open)-unconfirmed], func(id string) bool { return unconfirmedProblem(findings[id]) }) {
 			return invalidf("analysis result %s does not count its unconfirmed problems", item)
 		}
 		if err := validLookedAt(stages, p.LookedAt); err != nil {
@@ -114,7 +120,8 @@ func validateAnalysis(r Report, x *rules) error {
 		}
 		if _, ok := stages[x.Stage]; !ok || !placed[f.ID] || f.ID != "problem_"+x.ID || verdictValidation[x.Verdict] != f.Validation ||
 			x.Verdict != "" && !slices.Contains(problemVerdicts, x.Verdict) || (x.RecordedItem != "") && (x.ResultItem != ItemImprovement || a.Results.Of(x.RecordedItem) == nil) ||
-			(x.Verdict == "") != (x.ResultItem == ItemImprovement && x.RecordedItem == "") || !known(x.Commands) {
+			(x.Verdict == "") != (!seldom && x.ResultItem == ItemImprovement && x.RecordedItem == "") ||
+			x.Occurs != "" && (!seldom || !slices.Contains(problemOccurs, x.Occurs)) || !known(x.Commands) {
 			return invalidf("finding %s differs from the problem it stands for", f.ID)
 		}
 		for _, e := range f.Evidence {

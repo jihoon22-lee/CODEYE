@@ -18,11 +18,17 @@ const p = t.problem;
 const VERDICT_TONES: Record<string, Tone> = { reproduced: 'ok', confirmed_by_code: 'ok', unconfirmed: 'muted', wrong: 'muted' };
 const VERDICT_ICONS: Record<string, string> = { reproduced: '●', confirmed_by_code: '◐', unconfirmed: '○', wrong: '✕' };
 
-// The recheck's answer in words. An improvement is not rechecked and shows none.
+// The recheck's answer in words. An improvement of a report from before the improvements were
+// rechecked has none.
 export function Verdict({ f }: { f: Finding }) {
-  if (!f.problem || f.problem.item === 'improvement') return null;
+  if (!f.problem || f.problem.item === 'improvement' && !f.problem.verdict) return null;
   const verdict = f.problem.verdict ?? 'unconfirmed';
   return <State tone={VERDICT_TONES[verdict] ?? 'plain'} icon={VERDICT_ICONS[verdict]} data-verdict={verdict}>{label(t.verdict, verdict)}</State>;
+}
+// How often a problem happens, in words; nothing in a report from before the stages said so.
+export function Occurs({ f }: { f: Finding }) {
+  const occurs = f.problem?.occurs;
+  return occurs ? <span className="an-kind" data-occurs={occurs}>{label(t.occurs, occurs)}</span> : null;
 }
 export function Severity({ value }: { value: string }) {
   return <span className={'badge pill sev sev-' + (Object.hasOwn(reportKo.severity, value) ? value : 'unknown')}>{reportKo.severityBadge(label(reportKo.severity, value))}</span>;
@@ -70,13 +76,13 @@ export function ToolResults() {
 const TOOL_AREAS = ['static_analysis', 'structure', 'duplication', 'secrets'] as const;
 
 // The problems of one item: the confirmed ones first, the ones the recheck could not settle below
-// them, then folds for what stands outside the change of a pull request, for what the recheck found
-// wrong and for what a person's judgement hid.
+// them, then folds for the ones that are rare or do not happen now, for what stands outside the
+// change of a pull request, for what the recheck found wrong and for what a person's judgement hid.
 export function ProblemList({ item, history }: { item: ProblemItem; history?: ReportHistory }) {
   const { analysis, findings } = useAnalysis();
   const r = analysis.results[item];
   const rows = (ids: string[]) => ids.flatMap(id => findings.get(id) ?? []).map(f => <ProblemCard key={f.id} f={f} history={history} />);
-  const open = r.findings.length - r.unconfirmed;
+  const folded = r.findings.length - r.folded, open = folded - r.unconfirmed;
   return <>
     {r.findings.length === 0 && <p className="an-empty">{r.outside.length > 0 ? p.noneInChange : nothingLookedAt(analysis, r.lookedAt) ? p.notLooked : p.none}</p>}
     {r.findings.length === 0 && item !== 'doc_gap' && <ToolResults />}
@@ -86,8 +92,9 @@ export function ProblemList({ item, history }: { item: ProblemItem; history?: Re
     </section>}
     {r.unconfirmed > 0 && <section className="an-problems" data-problems="unconfirmed">
       <h6>{p.unconfirmed}</h6>
-      {rows(r.findings.slice(open))}
+      {rows(r.findings.slice(open, folded))}
     </section>}
+    {r.folded > 0 && <details className="an-fold" data-problems="folded"><summary>{p.folded(r.folded)}</summary>{rows(r.findings.slice(folded))}</details>}
     {r.outside.length > 0 && <details className="an-fold" data-problems="outside"><summary>{p.outside(r.outside.length)}</summary>{rows(r.outside)}</details>}
     {r.wrong.length > 0 && <details className="an-fold" data-problems="wrong"><summary>{p.wrong(r.wrong.length)}</summary>{rows(r.wrong)}</details>}
     {r.hidden.length > 0 && <details className="an-fold" data-problems="hidden"><summary>{p.hidden(r.hidden.length)}</summary>{rows(r.hidden)}</details>}
@@ -109,6 +116,7 @@ export function ProblemCard({ f, history }: { f: Finding; history?: ReportHistor
         <span className="an-problem-marks">
           <Severity value={f.severity} />
           <Verdict f={f} />
+          <Occurs f={f} />
           {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
           {badge && <span className="badge pill tone-plain">{badge}</span>}
           <IssueBadge issue={status?.issue} />

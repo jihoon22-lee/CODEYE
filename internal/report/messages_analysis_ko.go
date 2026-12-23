@@ -35,6 +35,7 @@ func init() {
 			"‘구현 수준’은 점검 항목마다 테스트와 앱 실행의 결과로 정합니다. 실패가 있으면 ‘동작하지 않음’, 통과만 있으면 ‘동작함’, 실행한 확인이 없으면 ‘확인 못 함’입니다.\n" +
 			"‘보강할 부분’은 고장은 아니지만 고치면 나아지는 점입니다.\n" +
 			"테스트·예제 코드의 도구 결과와 정적 분석 단계가 두어도 된다고 본 도구 결과는 ‘참고’로 접어 두었습니다.",
+		"analysis.guide_folded": "드물게 생기거나 지금은 생기지 않는 문제는 항목마다 끝에 접어 두었습니다.",
 
 		"attention.staged.pending_candidates":   "더 확인할 문제가 %d건 있습니다.",
 		"actions.staged.candidates_note":        "다시 확인했지만 정하지 못했거나 아직 확인하지 않은 문제입니다.",
@@ -59,6 +60,7 @@ func init() {
 		"analysis.count":            "%d건",
 		"analysis.looked.none":      "%s %s 없음",
 		"analysis.unconfirmed":      "확인 못 함 %d건",
+		"analysis.folded":           "드물거나 지금은 생기지 않는 문제 %d개",
 		"analysis.wrong":            "다시 확인해 틀린 것으로 정한 문제 %d건",
 		"analysis.hidden":           "문제 아님으로 판단한 문제 %d건",
 		"analysis.outside":          "이 PR의 변경 밖 %d건",
@@ -74,6 +76,14 @@ func init() {
 		"analysis.col.did":       "한 일",
 		"analysis.col.why":       "까닭과 할 일",
 		"analysis.col.command":   "명령",
+
+		// How often a problem happens.
+		"analysis.occurs":           "얼마나 자주",
+		"analysis.occurs.usual":     "흔히 생김",
+		"analysis.occurs.sometimes": "가끔 생김",
+		"analysis.occurs.rare":      "드물게 생김",
+		"analysis.occurs.none":      "지금은 생기지 않음",
+		"review.reading_seldom":     "드물거나 지금은 생기지 않는 문제",
 
 		"analysis.did.commands": "명령 %d건",
 		"analysis.did.screens":  "화면 %d장",

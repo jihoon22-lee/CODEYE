@@ -37,6 +37,7 @@ export function reportWithoutProblems(example: Json, runID = 'run-clean'): Json 
     const r = a.results[item];
     Object.assign(r, { count: 0, unconfirmed: 0, finding_ids: [], wrong_finding_ids: [], looked_at: full(r.looked_at) });
     delete r.text;
+    delete r.folded;
   }
   const n = a.checklist.length;
   Object.assign(a.results.implementation, { works: n, broken: 0, unchecked: 0, looked_at: full(a.results.implementation.looked_at), text: '점검한 기능이 모두 되었다.' });
@@ -96,6 +97,7 @@ export function reportOfTools(example: Json, { runID = 'run-tools', everyStage =
     const r = a.results[item];
     Object.assign(r, { count: 0, unconfirmed: 0, finding_ids: [], wrong_finding_ids: [], looked_at: none(r.looked_at) });
     delete r.text;
+    delete r.folded;
   }
   a.results.doc_gap.promises = { met: 0, partial: 0, different: 0, missing: 0, not_tried: 0 };
   a.results.implementation = { count: 0, works: 0, broken: 0, unchecked: 0, looked_at: none(a.results.implementation.looked_at) };

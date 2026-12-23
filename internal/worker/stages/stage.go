@@ -243,6 +243,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 		a.kept.tell(domain.Stage(st.ID), &f)
 	}
 	a.earlier.tell(st.ID, &f, a.guide)
+	a.tellCandidates(st.ID, &f)
 	a.change.tell(st.ID, &f, a.before)
 	out := a.decide(ctx, st, f, runner)
 	a.before.Stages[st.ID] = &guide.StageResult{Status: out.Status, Reason: out.Reason, Unblock: out.Unblock, Lists: out.lists}
@@ -411,7 +412,7 @@ func (a *attempt) nothing(st *guide.Stage, f facts) outcome {
 
 func (a *attempt) world(f facts) guide.World {
 	w := a.evidence.world(a.places, f.Findings)
-	w.Mask = a.mask
+	w.Mask, w.Outside = a.mask, a.change.outside
 	return w
 }
 
@@ -694,7 +695,8 @@ func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guid
 			if judged[p.Str("id")] {
 				return
 			}
-			if book.Put(listVerdicts, guide.Entry{"problem_id": p.Str("id"), "verdict": "unconfirmed", "reason": why}) == nil {
+			// How often it happens is what the stage that found it said.
+			if book.Put(listVerdicts, guide.Entry{"problem_id": p.Str("id"), "verdict": guide.VerdictUnconfirmed, "occurs": p.Str("occurs"), "reason": why}) == nil {
 				r.Filled++
 			}
 		}

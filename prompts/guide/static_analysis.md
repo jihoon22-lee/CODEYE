@@ -52,7 +52,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "static-create-order-commit-ignored", "result_item": "error", "severity": "high",
+  "id": "static-create-order-commit-ignored", "result_item": "error", "severity": "high", "occurs": "sometimes",
   "title": "저장에 실패한 주문을 성공으로 답한다", "condition": "DB가 Commit을 거절할 때",
   "impact": "주문했다고 안내받았지만 주문이 없다", "locations": ["internal/order/store.go:74"],
   "fix": "Commit의 오류를 돌려주고 500으로 답한다"}}

@@ -45,7 +45,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "structure-date-language-differ", "result_item": "error", "severity": "low",
+  "id": "structure-date-language-differ", "result_item": "error", "severity": "low", "occurs": "usual",
   "title": "화면과 메일의 날짜가 다른 언어로 나온다", "condition": "한국어 회원이 알림 메일을 받을 때",
   "impact": "메일의 날짜를 읽기 어렵다", "locations": ["web/format.go:12", "mail/format.go:27"], "fix": "메일도 회원의 언어로 적는다"}}
 ```

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,9 +126,9 @@ func (v secView) KeyFacts() exportKeyFacts {
 	return k
 }
 
-// exportFindingIndex lists every finding, the most severe first. Refuted
-// findings stay in the list with their validation, so its rows match the
-// findings the sections hold.
+// exportFindingIndex lists every finding, the most severe first and the
+// problems folded in their item last. Refuted findings stay in the list with
+// their validation, so its rows match the findings the sections hold.
 type exportFindingIndex struct {
 	Heading string
 	Rows    []exportFindingRow
@@ -211,7 +212,10 @@ func (v secView) FindingIndex() exportFindingIndex {
 		return exportFindingIndex{}
 	}
 	findings := slices.Clone(r.Findings)
-	slices.SortStableFunc(findings, func(a, b Finding) int { return sevRank(b.Severity) - sevRank(a.Severity) })
+	folded := r.Analysis.folded()
+	slices.SortStableFunc(findings, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(count(folded[a.ID]), count(folded[b.ID])), sevRank(b.Severity)-sevRank(a.Severity))
+	})
 	anchors := v.anchorSet()
 	ai := aiFindings(r)
 	judged := map[string]ObservationJudgement{}

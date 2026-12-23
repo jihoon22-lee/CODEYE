@@ -145,6 +145,9 @@ func (s *stageRecord) check(lookup func(string) (string, bool)) error {
 					return fmt.Errorf("%q is no id", v)
 				}
 			}
+			if v := e.str("occurs"); v != "" && !slices.Contains(problemOccurs, v) {
+				return fmt.Errorf("%q does not say how often a problem happens", v)
+			}
 			if name != "problems" {
 				continue
 			}
@@ -303,30 +306,22 @@ func init() {
 // and places are the stage's, its validation and severity follow the recheck.
 func (s *stagesRead) finding(p *foundProblem) Finding {
 	e, v := p.e, p.verdict
-	x := &FindingProblem{ID: e.str("id"), Stage: p.stage, ResultItem: e.str("result_item"), ChecklistID: e.str("checklist_id"), PromiseID: e.str("promise_id"), Commands: []string{}}
-	severity, validation, reason := e.str("severity"), ValidationUnreviewed, textStageSeverity
-	if x.ResultItem != ItemImprovement {
-		x.Verdict = VerdictUnconfirmed
-		if v != nil {
-			x.Verdict, x.VerdictReason, x.BrokenPromise, x.UserHarm = v.str("verdict"), v.str("reason"), v.str("broken_promise"), v.str("user_harm")
-			if again := v.str("severity"); severities[again] && again != severity {
-				x.RecordedSeverity, severity, reason = severity, again, textStageSeverityAgain
-			}
-		}
-		if x.Verdict == VerdictReproduced && !slices.ContainsFunc(append(e.strs("evidence"), v.strs("evidence")...), s.known) {
-			x.Verdict = VerdictUnconfirmed // reproduced by a command the report does not have
-		}
-		// The recheck found the problem real but neither a promise broken nor
-		// a user harmed (A202).
-		if (x.Verdict == VerdictReproduced || x.Verdict == VerdictByCode) && x.BrokenPromise == "" && x.UserHarm == "" {
-			x.RecordedItem, x.ResultItem = x.ResultItem, ItemImprovement
-		}
-		validation = map[string]string{VerdictReproduced: ValidationReproduced, VerdictByCode: ValidationSupported, VerdictWrong: ValidationRefuted}[x.Verdict]
-		if validation == "" {
-			x.Verdict, validation = VerdictUnconfirmed, ValidationInconclusive
-		}
+	if v.str("verdict") == VerdictReproduced && !slices.ContainsFunc(append(e.strs("evidence"), v.strs("evidence")...), s.known) {
+		v = maps.Clone(v)
+		v["verdict"] = VerdictUnconfirmed // reproduced by a command the report does not have
 	}
-	f := Finding{SchemaVersion: "0.1", ID: "problem_" + x.ID, Title: titleOf(e), Category: itemCategory[x.ResultItem], Severity: severity, SeverityReason: reason,
+	at := guide.Stand(guide.Entry(e), guide.Entry(v))
+	x := &FindingProblem{ID: e.str("id"), Stage: p.stage, ResultItem: at.Item, Occurs: at.Occurs, Verdict: at.Verdict, VerdictReason: v.str("reason"),
+		BrokenPromise: v.str("broken_promise"), UserHarm: v.str("user_harm"), ChecklistID: e.str("checklist_id"), PromiseID: e.str("promise_id"), Commands: []string{}}
+	if item := e.str("result_item"); item != at.Item {
+		x.RecordedItem = item
+	}
+	reason := textStageSeverity
+	if severity := e.str("severity"); severity != at.Severity {
+		x.RecordedSeverity, reason = severity, textStageSeverityAgain
+	}
+	validation := verdictValidation[x.Verdict]
+	f := Finding{SchemaVersion: "0.1", ID: "problem_" + x.ID, Title: titleOf(e), Category: itemCategory[x.ResultItem], Severity: at.Severity, SeverityReason: reason,
 		Validation: validation, Disposition: "open", Impact: e.str("impact"), Locations: []Location{}, Evidence: []Evidence{}, CounterevidenceIDs: []string{}, ObservationIDs: []string{},
 		Recommendation: Recommendation{Summary: e.str("fix"), Tradeoffs: []string{}}, Limitations: []string{}, Problem: x}
 	if x.ResultItem == ItemImprovement {
@@ -965,7 +960,7 @@ func (s *stagesRead) problemsOf(item string, looked ...AnalysisLookedAt) Analysi
 	}
 	for _, l := range [][]Finding{listed, outside} {
 		slices.SortStableFunc(l, func(a, b Finding) int {
-			return cmp.Or(cmp.Compare(count(unconfirmedProblem(a)), count(unconfirmedProblem(b))), cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]), cmp.Compare(a.ID, b.ID))
+			return cmp.Or(standingOf(a).Compare(standingOf(b)), cmp.Compare(a.ID, b.ID))
 		})
 	}
 	for _, f := range outside {
@@ -973,10 +968,22 @@ func (s *stagesRead) problemsOf(item string, looked ...AnalysisLookedAt) Analysi
 	}
 	for _, f := range listed {
 		out.FindingIDs = append(out.FindingIDs, f.ID)
-		out.Unconfirmed += count(unconfirmedProblem(f))
+		switch at := standingOf(f); {
+		case at.Folded():
+			out.Folded++
+		case !at.Confirmed():
+			out.Unconfirmed++
+		}
 	}
 	out.Count = len(listed)
 	return out
+}
+
+// standingOf is where the finding of a problem stands, by the rule the
+// summary stage was given the problems to choose from with.
+func standingOf(f Finding) guide.Standing {
+	x := f.Problem
+	return guide.Standing{Item: x.ResultItem, Severity: f.Severity, Occurs: x.Occurs, Verdict: x.Verdict, Promise: x.BrokenPromise != ""}
 }
 
 // improvement reports a problem that stands with the improvements: nothing
@@ -1037,6 +1044,8 @@ func stageProblems(r Report) map[string]Finding {
 // it (docs/REPORT.md#기본-목록과-참고): code is where the grading put it.
 //   - A result whose problem was confirmed is on the default list, one of a
 //     rule on the noise list too: what the rule cannot tell, the recheck did.
+//     One the stage only saw an improvement in stays where the grading put it:
+//     nothing it says is broken.
 //   - A result behind a problem the recheck found wrong is folded with it.
 //   - A result it judged not worth fixing is no problem.
 //
@@ -1047,14 +1056,14 @@ func (c gradeContext) judged(o Observation, code string) string {
 	if j == nil || obsdoc.IsSecretTask(o.TaskKey) {
 		return code
 	}
-	verdict := ""
+	verdict, improves := "", false
 	if x := c.problems[j.FindingID].Problem; x != nil {
-		verdict = x.Verdict
+		verdict, improves = x.Verdict, x.ResultItem == ItemImprovement && x.RecordedItem == ""
 	}
 	switch {
 	case code != "" && code != RefNoisyRule:
 		return code
-	case verdict == VerdictReproduced || verdict == VerdictByCode:
+	case (verdict == VerdictReproduced || verdict == VerdictByCode) && !improves:
 		return ""
 	case verdict == VerdictWrong:
 		return RefRecheckRefuted

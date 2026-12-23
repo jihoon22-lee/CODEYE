@@ -55,7 +55,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "doc-default-port-different", "result_item": "doc_gap", "severity": "low",
+  "id": "doc-default-port-different", "result_item": "doc_gap", "severity": "low", "occurs": "usual",
   "title": "정하지 않은 포트가 문서와 다르다", "condition": "PORT를 정하지 않고 실행할 때", "impact": "문서의 주소로 열면 아무것도 나오지 않는다",
   "locations": ["README.md:52", "cmd/api/main.go:27"], "fix": "README의 8080을 9090으로 고친다. 배포 설정도 9090을 쓴다", "promise_id": "default-port"}}
 ```

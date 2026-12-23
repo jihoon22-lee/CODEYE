@@ -26,7 +26,9 @@ export type AnalysisStage = {
   records: Record<string, RecordRow[]>;
 };
 export type ProblemResult = {
-  text?: string; count: number; unconfirmed: number; findings: string[];
+  // findings lists the confirmed problems, then the unconfirmed ones, then the folded ones: the ones
+  // that are rare or do not happen now, confirmed or not.
+  text?: string; count: number; unconfirmed: number; folded: number; findings: string[];
   // Problems that stand away from what the pull request of the run changed; empty for every other run.
   outside: string[];
   wrong: string[]; hidden: string[]; lookedAt: LookedAt[];
@@ -67,9 +69,10 @@ export type StagedAnalysis = {
   recipes: Recipe[];
   commands: AnalysisCommand[];
 };
-// What a stage recorded about one finding (finding.problem); tool findings have none.
+// What a stage recorded about one finding (finding.problem); tool findings have none. occurs is how
+// often it happens; a report from before the stages said so has none.
 export type Problem = {
-  id: string; stage: StageID; item: string; recordedItem?: string; recordedSeverity?: string;
+  id: string; stage: StageID; item: string; recordedItem?: string; recordedSeverity?: string; occurs?: string;
   verdict?: string; verdictReason?: string; brokenPromise?: string; userHarm?: string;
   checklist?: string; promise?: string; commands: string[];
 };
@@ -129,7 +132,7 @@ function problemResult(v: unknown, known: (id: string) => string): ProblemResult
   const r = object(v);
   const findings = array(r.finding_ids, x => known(str(x)));
   const out: ProblemResult = present({
-    text: text(r.text), count: count(r.count), unconfirmed: count(r.unconfirmed), findings,
+    text: text(r.text), count: count(r.count), unconfirmed: count(r.unconfirmed), folded: r.folded === undefined ? 0 : count(r.folded), findings,
     outside: list(r.outside_finding_ids, x => known(str(x))),
     wrong: array(r.wrong_finding_ids, x => known(str(x))), hidden: list(r.hidden_finding_ids, x => known(str(x))),
     lookedAt: array(r.looked_at, lookedAt),
@@ -139,8 +142,8 @@ function problemResult(v: unknown, known: (id: string) => string): ProblemResult
         outsideChange: p.outside_change === undefined ? undefined : count(p.outside_change) });
     })(),
   });
-  // The unconfirmed problems are the last ones of the list.
-  if (out.unconfirmed > findings.length || out.count !== findings.length) invalid();
+  // The folded problems are the last ones of the list, the unconfirmed ones the last before them.
+  if (out.unconfirmed + out.folded > findings.length || out.count !== findings.length) invalid();
   return out;
 }
 
@@ -211,7 +214,7 @@ export function parseStagedAnalysis(value: unknown, findingIDs: Iterable<string>
 export function parseProblem(v: unknown): Problem {
   const p = object(v);
   return present({ id: str(p.id), stage: stageID(p.stage), item: str(p.result_item), recordedItem: text(p.recorded_item), recordedSeverity: text(p.recorded_severity),
-    verdict: text(p.verdict), verdictReason: text(p.verdict_reason), brokenPromise: text(p.broken_promise), userHarm: text(p.user_harm),
+    occurs: text(p.occurs), verdict: text(p.verdict), verdictReason: text(p.verdict_reason), brokenPromise: text(p.broken_promise), userHarm: text(p.user_harm),
     checklist: text(p.checklist_id), promise: text(p.promise_id), commands: array(p.commands, str) });
 }
 

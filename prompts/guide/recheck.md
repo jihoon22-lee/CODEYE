@@ -4,11 +4,11 @@
 
 ## 받는 것
 
-다시 따질 문제 하나, 구성 요소, 시작점, 약속, 실행 방법, 막힌 곳, 점검 목록, 테스트와 구현 확인과 앱 실행과 부하의 기록. 이 대화에서는 받은 문제 하나만 다룬다.
-
-다시 따질 것은 `error`, `vulnerability`, `doc_gap`이다. `improvement`는 따지지 않는다. 여러 문제를 스스로 골라야 하면 심각한 것부터 한다.
+다시 따질 문제 하나, 구성 요소, 시작점, 약속, 실행 방법, 막힌 곳, 점검 목록, 테스트와 구현 확인과 앱 실행과 부하의 기록. 이 대화에서는 받은 문제 하나만 다룬다. 여러 문제를 스스로 골라야 하면 심각한 것부터 하고 `improvement`는 맨 뒤에 한다.
 
 ## 순서
+
+`improvement`는 재현하지 않는다. 적힌 곳의 코드가 말한 그대로인지, 이미 다른 곳에서 해결하고 있지 않은지 읽는다. 5번의 표에서 `confirmed_by_code`, `wrong`, `unconfirmed` 가운데 하나를 정하고 6번으로 간다.
 
 1. 문제의 `condition`만 읽고, 적힌 위치의 코드를 함수 전체와 부르는 곳까지 직접 연다. 위치가 틀렸으면 맞는 곳을 찾는다.
 2. 틀렸다고 보고 증거를 찾는다.
@@ -45,23 +45,22 @@
 
    재현에 실패했다는 것만으로 `wrong`이라고 하지 않는다. 막는 코드나 다른 결과를 보인 실행이 있어야 한다.
 6. 고칠 가치를 따로 적는다. 일어난다는 것과 고칠 가치가 있다는 것은 다르다.
+   - `occurs`: 얼마나 자주 생기는지. 1번에서 읽은 조건과 코드로 스스로 다시 정한다. 문제를 적은 사람은 크게 말하는 버릇이 있으니 적힌 값을 믿고 시작하지 않는다. `wrong`이면 `none`이다.
    - `broken_promise`: 어긴 약속의 문장과 줄. 문서가 아니어도 API 명세, 함수 설명, 표준처럼 밖에 알린 것이면 된다. 없으면 `""`를 적는다.
-   - `user_harm`: 사용자가 잃거나 겪는 일. 돈, 데이터, 시간, 틀린 정보, 새어 나간 정보처럼 구체적으로 쓴다. 개발자가 불편한 것은 해가 아니다. 없으면 `""`를 적는다.
-
-   둘 다 `""`인 문제는 보강할 부분으로 옮겨진다.
+   - `user_harm`: 사용자가 잃거나 겪는 일. 돈, 데이터, 시간, 틀린 정보, 새어 나간 정보처럼 구체적으로 쓴다. 개발자가 불편한 것은 해가 아니다. 없으면 `""`를 적는다. 약속도 해도 없는 문제는 보강할 부분으로 옮겨진다.
 7. 다시 따져 보니 심각도가 맞지 않으면 새 `severity`를 적는다.
 
 ## 기록
 
 ```json
 {"list": "verdicts", "entry": {
-  "problem_id": "review-login-outside-redirect", "verdict": "reproduced",
+  "problem_id": "review-login-outside-redirect", "verdict": "reproduced", "occurs": "sometimes",
   "reason": "next에 https://example.org를 넣고 로그인하니 302와 함께 그 주소가 왔다",
   "evidence": ["C61", "C62"], "locations": ["internal/http/login.go:58"],
   "broken_promise": "로그인하면 보던 화면으로 돌아간다(README.md:36)", "user_harm": "가짜 로그인 화면에 비밀번호를 넣는다"}}
 ```
 
-틀림은 이렇게 적는다. `"verdict": "wrong", "reason": "라우터가 앞에서 next가 자기 사이트의 경로인지 확인하고 400으로 끝낸다", "locations": ["internal/http/routes.go:44"]`
+틀림은 이렇게 적는다. `"verdict": "wrong", "occurs": "none", "reason": "라우터가 앞에서 next가 자기 사이트의 경로인지 확인하고 400으로 끝낸다", "locations": ["internal/http/routes.go:44"]`
 
 ## 끝내기
 
