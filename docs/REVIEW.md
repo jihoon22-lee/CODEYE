@@ -272,7 +272,7 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 
 - **오프라인 모드.** 운영자가 적은 주소(설정 파일의 `options.baseURL`, 키 파일의 `base_url`)로만 부르고, 환경변수의 키를 저장하지 않는다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
 - **CA.** `ca_bundle`이 있으면 OpenCode에 `NODE_EXTRA_CA_CERTS` 등으로 준다.
-- **더 쓰지 않는 설정.** 다음은 한 릴리스 동안 읽고 무시한다. 남아 있으면 `codeye doctor`와 시작할 때의 글이 이름을 한 줄로 알린다([A241](decisions/stages.md#분석-단계)).
+- **더 쓰지 않는 설정.** 다음은 읽고 무시한다. 남아 있으면 `codeye doctor`와 시작할 때의 글이 이름을 한 줄로 알린다([A241](decisions/stages.md#분석-단계)).
   - `agent.model`의 `relay_file`, `roles`, `explore`, `explore_budget`, `investigation_split`, `investigation_perspectives`, `repository_map`, `review_supplements`, `review_path`, `recheck_static_off`, `review_max_calls`, `review_parallel`, `review_request_bytes`, `review_output_tokens`. 같은 뜻의 `codeye agent` 플래그도 같다.
   - `relay_file`로만 모델에 닿던 설정은 모델 없이 시작하고, 무엇을 정해야 하는지 말한다. 다른 키로 대신 부르지 않는다.
 
