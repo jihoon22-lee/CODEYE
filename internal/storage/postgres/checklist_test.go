@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
@@ -386,6 +387,8 @@ func TestAttemptChecklist(t *testing.T) {
 // TC-1890: a run of the whole source also gets the newest report of the
 // analysis that last went through the list, also when there is no source to
 // compare yet. A run of some folders and one of a pull request get none.
+// TC-1916: with the report come the latest judgements people made of the
+// project's findings.
 func TestAttemptChecklistReport(t *testing.T) {
 	e := newChecklistEnv(t)
 	report := func(r started) *ReportRecord {
@@ -397,7 +400,17 @@ func TestAttemptChecklistReport(t *testing.T) {
 		return h.Report
 	}
 	first := e.analyse("one", result(true, "sign-in"))
+	fingerprint := "fp2:" + strings.Repeat("a", 64)
+	for i, disposition := range []string{"false_positive", "open", "suppressed"} {
+		if _, _, err := e.s.SetFindingReview(e.ctx, e.user, e.project.ID, ReviewRequest{Fingerprint: fingerprint, Disposition: disposition, Reason: "사유", RunID: first.run, ReportRevision: 1, FindingID: "problem_a",
+			Expected: int64(i), Key: disposition, Digest: strings.Repeat("a", 64), Verify: func([]byte, string) error { return nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	whole := e.start(0, stagesRun)
+	if h, err := e.s.AttemptChecklist(e.ctx, whole.o.AttemptID); err != nil || len(h.Reviews) != 1 || h.Reviews[0].Fingerprint != fingerprint || h.Reviews[0].Version != 3 || h.Reviews[0].Disposition != "suppressed" || time.Since(h.ReadAt).Abs() > time.Hour {
+		t.Fatalf("%+v %v", h, err)
+	}
 	for _, fixed := range []bool{false, true} {
 		if fixed {
 			e.fix(whole, "two")
@@ -411,6 +424,9 @@ func TestAttemptChecklistReport(t *testing.T) {
 	e.fix(part, "one")
 	if r := report(part); r != nil {
 		t.Fatalf("a run of some folders: %+v", r)
+	}
+	if h, err := e.s.AttemptChecklist(e.ctx, part.o.AttemptID); err != nil || len(h.Reviews) != 0 {
+		t.Fatalf("a run of some folders: %+v %v", h, err)
 	}
 	e.end(part, nil)
 

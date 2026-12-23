@@ -110,12 +110,13 @@ type Problem struct {
 // Carry puts what the last analysis left beside the list. What there is no
 // room for is left out and counted, the least important first: the checks
 // that were not made, from the last stage on, then the documents, whole,
-// because a part of them would pass for all of them, and the blockers last.
+// because a part of them would pass for all of them, then the problems, from
+// the least severe on, and the blockers last.
 func (s *Saved) Carry(e Earlier) {
 	size := func(v any) int { b, _ := json.Marshal(v); return len(b) }
 	s.Earlier = &e
-	// A few bytes are for the count, which grows as entries go.
-	over := size(s) + 8 - MaxSavedBytes
+	// A few bytes are for the counts, which grow as entries go.
+	over := size(s) + 16 - MaxSavedBytes
 	for n := len(e.NotTried) - 1; over > 0 && n >= 0; n-- {
 		over -= size(e.NotTried[n])
 		e.LeftOut += max(len(e.NotTried[n].Checks), 1)
@@ -125,6 +126,11 @@ func (s *Saved) Carry(e Earlier) {
 		over -= size(d)
 		e.LeftOut += len(d.Files) + len(d.Promises)
 		e.Documents = nil
+	}
+	for n := len(e.Problems) - 1; over > 0 && n >= 0; n-- {
+		over -= size(e.Problems[n])
+		e.MoreProblems++
+		e.Problems = e.Problems[:n]
 	}
 	for n := len(e.Blockers) - 1; over > 0 && n >= 0; n-- {
 		over -= size(e.Blockers[n])

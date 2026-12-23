@@ -14,8 +14,9 @@ import (
 // project (docs/EXECUTION.md#지난-분석에서-이어받는-것), nil when that is
 // nothing: the report of a part of the project, of a pull request or of a run
 // without an analysis. It takes only the fields it needs, which every builder
-// since AnalysisSince stores alike.
-func EarlierAnalysis(body []byte) (*checklist.Earlier, error) {
+// since AnalysisSince stores alike. hidden reports a finding a person put
+// aside, whose identity matches findings of the report have.
+func EarlierAnalysis(body []byte, hidden func(f Finding, matches int) bool) (*checklist.Earlier, error) {
 	var r struct {
 		RunID     string `json:"run_id"`
 		CreatedAt string `json:"created_at"`
@@ -27,6 +28,7 @@ func EarlierAnalysis(body []byte) (*checklist.Earlier, error) {
 		} `json:"coverage"`
 		PullRequest *struct{} `json:"pull_request"`
 		Analysis    *Analysis `json:"analysis"`
+		Findings    []Finding `json:"findings"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
 		return nil, err
@@ -34,7 +36,8 @@ func EarlierAnalysis(body []byte) (*checklist.Earlier, error) {
 	if r.Analysis == nil || r.PullRequest != nil || r.Coverage.ScopeMode != "full" {
 		return nil, nil
 	}
-	out := &checklist.Earlier{RunID: r.RunID, FinishedAt: cmp.Or(r.Project.FinishedAt, r.CreatedAt), Blockers: []checklist.Blocker{}, NotTried: []checklist.NotTried{}, Problems: []checklist.Problem{}}
+	out := &checklist.Earlier{RunID: r.RunID, FinishedAt: cmp.Or(r.Project.FinishedAt, r.CreatedAt), Blockers: []checklist.Blocker{}, NotTried: []checklist.NotTried{}}
+	out.Problems, out.MoreProblems = standingProblems(r.Findings, out.RunID, out.FinishedAt, hidden)
 	for _, st := range r.Analysis.Stages {
 		switch domain.Stage(st.ID) {
 		case domain.StageBuild:
@@ -49,6 +52,96 @@ func EarlierAnalysis(body []byte) (*checklist.Earlier, error) {
 		}
 	}
 	return out, nil
+}
+
+// standingProblems are the problems of an analysis nobody has found wrong or
+// fixed, the most severe first: behind them what can be improved, and last the
+// ones a person put aside. More than one analysis goes on with are counted.
+func standingProblems(findings []Finding, run, finished string, hidden func(Finding, int) bool) ([]checklist.Problem, int) {
+	type standing struct {
+		checklist.Problem
+		improvement bool
+		severity    int
+	}
+	var all []standing
+	matches := FingerprintOccurrences(findings)
+	for _, f := range findings {
+		p := f.Problem
+		if p == nil || p.Verdict == VerdictWrong || p.Verdict == VerdictFixed || f.FingerprintBasis == nil {
+			continue
+		}
+		x := standing{problemOf(f, run, finished), p.ResultItem == ItemImprovement, severityRank[f.Severity]}
+		x.Hidden = hidden(f, matches[f.Fingerprint])
+		all = append(all, x)
+	}
+	last := func(is bool) int {
+		if is {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(all, func(a, b standing) int {
+		return cmp.Or(last(a.Hidden)-last(b.Hidden), last(a.improvement)-last(b.improvement), a.severity-b.severity)
+	})
+	out := []checklist.Problem{}
+	for _, x := range all[:min(len(all), checklist.MaxProblems)] {
+		out = append(out, x.Problem)
+	}
+	return out, len(all) - len(out)
+}
+
+// problemOf is the problem of a finding as the stage that found it and the
+// last verdict on it recorded it, which the finding's own fields hold together.
+func problemOf(f Finding, run, finished string) checklist.Problem {
+	p := f.Problem
+	e := map[string]any{"id": p.ID, "result_item": cmp.Or(p.RecordedItem, p.ResultItem), "severity": cmp.Or(p.RecordedSeverity, f.Severity),
+		"title": f.Title, "impact": f.Impact, "fix": f.Recommendation.Summary}
+	var again []string
+	if len(f.Conditions) > 0 {
+		e["condition"], again = f.Conditions[0].Statement, f.Conditions[0].EvidenceIDs
+	}
+	set := func(m map[string]any, field string, places []Location) {
+		var refs []any
+		for _, l := range places {
+			refs = append(refs, AnalysisPlace{l.Path, l.StartLine, l.EndLine}.Ref())
+		}
+		if refs != nil {
+			m[field] = refs
+		}
+	}
+	set(e, "locations", f.Locations)
+	for field, id := range map[string]string{"checklist_id": p.ChecklistID, "promise_id": p.PromiseID} {
+		if id != "" {
+			e[field] = id
+		}
+	}
+	basis, _ := json.Marshal(f.FingerprintBasis)
+	out := checklist.Problem{Stage: p.Stage, Entry: e, Commands: append([]string{}, p.Commands...), EvidenceRunID: run, FoundRunID: run, FoundAt: finished, Fingerprint: f.Fingerprint, FingerprintBasis: basis}
+	if p.VerdictReason != "" {
+		v := map[string]any{"verdict": p.Verdict, "reason": p.VerdictReason, "broken_promise": p.BrokenPromise, "user_harm": p.UserHarm}
+		if p.RecordedSeverity != "" {
+			v["severity"] = f.Severity
+		}
+		// The verdict names places of its own where it does not stand on what
+		// the stage that found the problem named.
+		if len(f.Claims) == 0 || !slices.Equal(again, f.Claims[0].EvidenceIDs) {
+			var places []Location
+			for _, x := range f.Evidence {
+				if x.Location != nil && slices.Contains(again, x.ID) {
+					places = append(places, *x.Location)
+				}
+			}
+			set(v, "locations", places)
+		}
+		out.Verdict = v
+	}
+	if x := p.Earlier; x != nil {
+		out.FoundRunID, out.FoundAt = x.FoundRunID, x.FoundAt
+		if x.State == EarlierKept || x.State == EarlierNotChecked {
+			out.EvidenceRunID, out.Commands = x.EvidenceRunID, append([]string{}, x.Commands...)
+		}
+	}
+	return out
 }
 
 func (a *Analysis) documents(st AnalysisStage) *checklist.Documents {

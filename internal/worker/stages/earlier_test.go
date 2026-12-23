@@ -78,7 +78,7 @@ func analyzedAgain(t *testing.T, last []byte, files map[string]string, turn func
 	t.Helper()
 	s := savedList(nil)
 	s.Changes, s.MoreChanges = checklist.Compare(documented(nil), files)
-	e, err := report.EarlierAnalysis(last)
+	e, err := report.EarlierAnalysis(last, func(report.Finding, int) bool { return false })
 	if err != nil {
 		t.Fatal(err)
 	}
