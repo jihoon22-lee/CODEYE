@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -27,6 +28,26 @@ type jobAccounting struct {
 	TotalProcesses            uint32
 	ActiveProcesses           uint32
 	TotalTerminatedProcesses  uint32
+}
+
+// The calls that read and set a Job take the address of v as a plain number.
+// Nothing keeps that number right when the stack v is on moves, and the call
+// itself can make the stack grow: the system then writes where v was, and a
+// Job with processes in it reads as empty. Pinning v puts it on the heap,
+// where it stays until the call has returned.
+func queryJob[T any](job windows.Handle, class int32, v *T) error {
+	var pin runtime.Pinner
+	pin.Pin(v)
+	defer pin.Unpin()
+	return windows.QueryInformationJobObject(job, class, uintptr(unsafe.Pointer(v)), uint32(unsafe.Sizeof(*v)), nil)
+}
+
+func setJob[T any](job windows.Handle, class uint32, v *T) error {
+	var pin runtime.Pinner
+	pin.Pin(v)
+	defer pin.Unpin()
+	_, err := windows.SetInformationJobObject(job, class, uintptr(unsafe.Pointer(v)), uint32(unsafe.Sizeof(*v)))
+	return err
 }
 
 // winProc contains the main process in a dedicated Job Object. The process
@@ -89,8 +110,7 @@ func startContained(cmd *exec.Cmd) (platformProc, *startFailure) {
 	p.job = job
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+	if err := setJob(job, windows.JobObjectExtendedLimitInformation, &limits); err != nil {
 		return fail("job_object_unavailable", "cannot set KILL_ON_JOB_CLOSE")
 	}
 	if err := windows.AssignProcessToJobObject(job, h); err != nil {
@@ -163,8 +183,7 @@ func (p *winProc) mainExited() bool {
 
 func (p *winProc) accounting() (jobAccounting, error) {
 	var info jobAccounting
-	err := windows.QueryInformationJobObject(p.job, windows.JobObjectBasicAccountingInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil)
+	err := queryJob(p.job, windows.JobObjectBasicAccountingInformation, &info)
 	return info, err
 }
 
@@ -189,8 +208,7 @@ func (p *winProc) readJob() (jobReading, error) {
 	if r.active == 0 {
 		return r, nil
 	}
-	err = windows.QueryInformationJobObject(p.job, windows.JobObjectBasicProcessIdList,
-		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
+	err = queryJob(p.job, windows.JobObjectBasicProcessIdList, &list)
 	// ERROR_MORE_DATA still fills the buffer.
 	r.moreData = errors.Is(err, windows.ERROR_MORE_DATA)
 	if err != nil && !r.moreData {
@@ -280,8 +298,7 @@ func (p *winProc) observe(r *ResourceReport) {
 		r.CPUScope = "job"
 	}
 	var ext windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	if windows.QueryInformationJobObject(p.job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&ext)), uint32(unsafe.Sizeof(ext)), nil) == nil {
+	if queryJob(p.job, windows.JobObjectExtendedLimitInformation, &ext) == nil {
 		r.PeakMemoryBytes = int64(ext.PeakJobMemoryUsed)
 		r.PeakMemoryScope = "job"
 	}
