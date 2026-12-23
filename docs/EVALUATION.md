@@ -41,7 +41,7 @@ v0.3.0 전의 AI 코드 검토를 잰 기록에 나오는 말은 [v0.2.11의 용
 | `fixtures/practice-app/answers` | 정답과, 정답 하나하나를 앱을 띄워 확인하는 `verify.py`. 지침을 쓰거나 고치는 사람과 에이전트는 읽지 않는다 |
 
 - 지침과 양식과 예시가 서로 맞는지는 `python3 prompts/guide/check_result.py --self-test`로 본다. `scripts/validate_bundle.py`가 이 시험과 정답의 위치를 함께 확인한다.
-- 결과 하나는 `python3 prompts/guide/check_result.py <결과> --commands <명령 기록>`으로 검사한다. 양식, 단계 사이의 참조, 기록과 맞지 않는 상태, 없는 명령 번호를 찾는다. 같은 프로젝트의 지난 결과를 `--earlier`로 함께 주면 거기서 남은 문제도 안다.
+- 결과 하나는 `python3 prompts/guide/check_result.py <결과> --commands <명령 기록>`으로 검사한다. 양식, 단계 사이의 참조, 기록과 맞지 않는 상태, 없는 명령 번호를 찾는다. 같은 프로젝트의 지난 결과를 `--earlier`로 함께 주면 거기서 이어진 문제를 가리킨 참조와 판정도 함께 본다.
 - 보고서는 `python3 -I scripts/guide_score.py --report <보고서> --answers <정답> --source <분석한 폴더>`로 채점한다. 보고서는 코드를 넣어 받은 JSON(`include_code=true`)이다.
   - 심어 둔 문제마다 찾음과 못 찾음, 문제가 아닌데 문제로 적은 곳, 정답과 짝이 없는 문제, 단계의 상태나 결과가 실행 기록과 맞지 않는 곳을 센다. 재확인에서 틀림으로 끝난 문제는 찾은 것으로 세지 않는다.
   - 같은 파일의 같은 줄(앞뒤 3줄)에 있는 문제를 먼저 짝짓고, 읽고 정한 짝(`--matches`)이 그보다 앞선다. 정답의 일이 일어나는 조건과 결과를 말한 문제만 짝으로 정한다. 위치로만 짝지은 수는 따로 쓴다.

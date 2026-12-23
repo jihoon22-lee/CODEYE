@@ -2,11 +2,24 @@
 
 수용 시험(TC)의 정의, 요구사항과 시험의 연결, 시험을 실행하는 방법을 정한다. TC 번호와 뜻은 바꾸지 않는다. 요구사항 ID의 뜻은 [요구사항](REQUIREMENTS.md)에 있다.
 
-**차례**: [시험을 읽는 방법](#시험을-읽는-방법) · [입력·환경](testing/execution.md#입력환경) · [저장](testing/execution.md#저장) · [API·인증](testing/accounts.md#api인증) · [계정·권한·감사](testing/accounts.md#계정권한감사) · [소스 확보](testing/execution.md#소스-확보) · [실행기](testing/execution.md#실행기) · [노드·워커·스케줄러](testing/execution.md#노드워커스케줄러) · [분석 단계](testing/stages.md#분석-단계) · [분석기](testing/analyzers.md#분석기) · [의존성 준비](testing/execution.md#의존성-준비) · [도구 탐지](testing/execution.md#도구-탐지) · [모델 연결](testing/models.md#모델-연결) · [보고서·화면](testing/reports.md#보고서화면) · [이력·비교](testing/reports.md#이력비교) · [예약·진행·SSE](testing/progress.md#예약진행sse) · [평가](testing/models.md#평가) · [운영](testing/operations.md#운영) · [연동](testing/accounts.md#연동) · [여러 사용자의 한 서비스](testing/accounts.md#여러-사용자의-한-서비스) · [지운 시험](#지운-시험) · [요구사항 추적표](#요구사항-추적표) · [고위험 시나리오](#고위험-시나리오) · [시험 실행 방법](#시험-실행-방법) · [보조 검증과 제품 시험의 차이](#보조-검증과-제품-시험의-차이)
+**이 문서**: [시험을 읽는 방법](#시험을-읽는-방법) · [지운 시험](#지운-시험) · [요구사항 추적표](#요구사항-추적표) · [고위험 시나리오](#고위험-시나리오) · [시험 실행 방법](#시험-실행-방법) · [보조 검증과 제품 시험의 차이](#보조-검증과-제품-시험의-차이)
+
+시험의 표는 주제별 문서에 있다.
+
+| 문서 | 시험하는 것 |
+|---|---|
+| [실행](testing/execution.md) | [입력·환경](testing/execution.md#입력환경) · [저장](testing/execution.md#저장) · [소스 확보](testing/execution.md#소스-확보) · [실행기](testing/execution.md#실행기) · [노드·워커·스케줄러](testing/execution.md#노드워커스케줄러) · [의존성 준비](testing/execution.md#의존성-준비) · [도구 탐지](testing/execution.md#도구-탐지) |
+| [분석 단계](testing/stages.md) | [열세 단계의 지침, 실행, 기록, 이어받기](testing/stages.md#분석-단계) |
+| [분석기](testing/analyzers.md) | [정적 분석 도구의 실행과 결과](testing/analyzers.md#분석기) |
+| [모델](testing/models.md) | [모델 연결](testing/models.md#모델-연결) · [평가](testing/models.md#평가) |
+| [보고서와 화면](testing/reports.md) | [보고서·화면](testing/reports.md#보고서화면) · [이력·비교](testing/reports.md#이력비교) |
+| [예약과 진행](testing/progress.md) | [예약·진행·SSE](testing/progress.md#예약진행sse) |
+| [계정과 연동](testing/accounts.md) | [API·인증](testing/accounts.md#api인증) · [계정·권한·감사](testing/accounts.md#계정권한감사) · [연동](testing/accounts.md#연동) · [여러 사용자의 한 서비스](testing/accounts.md#여러-사용자의-한-서비스) |
+| [운영](testing/operations.md) | [설치, 업그레이드, 백업, 진단](testing/operations.md#운영) |
 
 ## 시험을 읽는 방법
 
-- 시험은 주제별로 `docs/testing/`의 파일에 있다. 새 시험은 맞는 파일의 표에 더한다.
+- 새 시험은 주제가 맞는 문서의 표에 더한다.
 - 각 TC는 제품 경로에서 확인할 조건과 결과다. 보조 검사(문서 validator, fixture 검사)의 통과를 TC 통과로 보고하지 않는다([보조 검증과 제품 시험의 차이](#보조-검증과-제품-시험의-차이)).
 - **설계(미구현)** 표시는 해당 기능이 없어 실행할 수 없는 시험이다. **일부** 표시는 `codeye up`의 한 서비스에서 일부 조건만 실행할 수 있다는 뜻이며 괄호 안에 남은 부분을 적는다.
 - **실모델** 표시는 승인된 모델 연결이 있어야 하는 시험이다. CI는 모델을 호출하지 않는다.

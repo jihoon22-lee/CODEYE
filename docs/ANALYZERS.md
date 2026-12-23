@@ -1,12 +1,24 @@
 # 정적 분석기
 
-정적 분석 도구가 실행되는 조건과 결과를 관찰로 바꾸는 규칙을 다룬다. [분석기 목록](#분석기-목록)에서 도구·규칙 팩을, [도구 설정](#도구-설정)에서 플래그를 찾을 수 있다. [Go 내부 패키지 의존 관계](analyzers/go.md#go-내부-패키지-의존-관계)와 [구조·중복 및 비밀값](analyzers/structure.md#구조중복과-비밀값-팩)은 보고서의 해당 절로 연결된다. 노드 설정은 [운영](OPERATIONS.md), 테스트 실행은 [실행](EXECUTION.md#기존-테스트-실행), 관찰 표시와 비교는 [보고서](REPORT.md)를 따른다.
+정적 분석 도구를 언제 실행하고 그 결과를 보고서에 어떻게 옮기는지 정한다. 모든 도구가 함께 따르는 규칙은 이 문서에, 언어와 도구마다 다른 것은 아래 문서에 있다. 도구와 규칙은 [분석기 목록](#분석기-목록), 플래그는 [도구 설정](#도구-설정)에서 찾는다. 노드 설정은 [운영](OPERATIONS.md), 테스트 실행은 [실행](EXECUTION.md#기존-테스트-실행), 관찰 표시와 비교는 [보고서](REPORT.md)를 따른다.
 
 - 구현 위치는 `internal/worker/analysis/` 아래다.
 - 분석기가 사유·한계·단위 카운터로 내는 코드는 보고서에서 한국어 문구로 읽히므로, 새 코드는 [코드 문구 목록](../internal/report/reportui/code_labels_ko.json)에 문구를 더해야 한다. 없으면 시험이 실패한다([보고서](REPORT.md#한계-코드)).
 - 공통 산출물은 [`analyzer_observations` schema](../schemas/analyzer-observations.schema.json), 도구별 실행 서술은 [`analyzer.schema.json`](../schemas/analyzer.schema.json)을 따르는 `examples/analyzer-*.yaml`, 실제 실행으로 얻은 envelope 예시는 `examples/observations-*.json`이다.
 
-**차례**: [선정 원칙](#선정-원칙) · [분석기 목록](#분석기-목록) · [도구 설정](#도구-설정) · [어댑터 계약](#어댑터-계약) · [분석기 팩 계약](#분석기-팩-계약) · [의존성 준비](analyzers/dependencies.md#의존성-준비-1) · [Go 팩](analyzers/go.md#go-팩) · [C/C++ 팩](analyzers/c-cpp.md#cc-팩) · [Python 팩](analyzers/python.md#python-팩) · [JS/TS 팩](analyzers/javascript.md#jsts-팩) · [Rust 팩](analyzers/rust.md#rust-팩) · [Java 팩](analyzers/java.md#java-팩) · [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사) · [Go 내부 패키지 의존 관계](analyzers/go.md#go-내부-패키지-의존-관계) · [구조·중복과 비밀값 팩](analyzers/structure.md#구조중복과-비밀값-팩) · [Opengrep 패턴·taint 팩](analyzers/opengrep.md#opengrep-패턴taint-팩)
+**이 문서**: [선정 원칙](#선정-원칙) · [분석기 목록](#분석기-목록) · [도구 설정](#도구-설정) · [어댑터 계약](#어댑터-계약) · [분석기 팩 계약](#분석기-팩-계약) · [문서 참조와 오류 반환 검사](#문서-참조와-오류-반환-검사)
+
+| 문서 | 다루는 것 |
+|---|---|
+| [Go](analyzers/go.md) | [go vet, Staticcheck, 형식 비교](analyzers/go.md#go-팩) · [내부 패키지 의존 관계](analyzers/go.md#go-내부-패키지-의존-관계) |
+| [C/C++](analyzers/c-cpp.md) | [cppcheck, clang-tidy, GCC 검사](analyzers/c-cpp.md#cc-팩) |
+| [Python](analyzers/python.md) | [Ruff, Bandit, mypy와 pyright, import 규칙](analyzers/python.md#python-팩) |
+| [JavaScript·TypeScript](analyzers/javascript.md) | [ESLint, tsc, 모듈 의존 규칙](analyzers/javascript.md#jsts-팩) |
+| [Rust](analyzers/rust.md) | [cargo check, Clippy](analyzers/rust.md#rust-팩) |
+| [Java](analyzers/java.md) | [PMD, SpotBugs](analyzers/java.md#java-팩) |
+| [구조·중복·비밀값](analyzers/structure.md) | [함수의 복잡도, 겹치는 코드, 비밀값](analyzers/structure.md#구조중복과-비밀값-팩) |
+| [Opengrep](analyzers/opengrep.md) | [여러 언어의 위험한 코드 패턴](analyzers/opengrep.md#opengrep-패턴taint-팩) |
+| [의존성 준비](analyzers/dependencies.md) | [분석 전에 언어별 의존성을 받는 법](analyzers/dependencies.md#의존성-준비-1) |
 
 ## 선정 원칙
 

@@ -1,6 +1,6 @@
 # JavaScript·TypeScript 분석기
 
-tsc, ESLint, 모듈 의존 규칙을 다룬다.
+타입 검사(tsc), ESLint, 모듈 의존 규칙 검사(dependency-cruiser)를 실행하는 법이다. 모든 분석기가 함께 따르는 규칙과 도구 설정은 [정적 분석기](../ANALYZERS.md)에 있다.
 
 **차례**: [모듈과 tsconfig](#모듈과-tsconfig) · [JS/TS 실행](#jsts-실행) · [저장소 코드와 tsconfig 검사](#저장소-코드와-tsconfig-검사) · [의존성 공백](#의존성-공백) · [JS/TS 규칙 문맥과 억제](#jsts-규칙-문맥과-억제) · [JS/TS 엔진 중복](#jsts-엔진-중복) · [JS/TS 종료 코드와 결과](#jsts-종료-코드와-결과) · [JS/TS 모듈 의존 규칙](#jsts-모듈-의존-규칙)
 

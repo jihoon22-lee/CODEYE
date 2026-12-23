@@ -1,6 +1,6 @@
 # C/C++ 분석기
 
-compile DB, cppcheck, clang-tidy, GCC 검사를 다룬다.
+cppcheck, clang-tidy, GCC 검사와, 파일마다의 컴파일 명령을 적은 `compile_commands.json`(compile DB)을 쓰는 법이다. 모든 분석기가 함께 따르는 규칙과 도구 설정은 [정적 분석기](../ANALYZERS.md)에 있다.
 
 **차례**: [compile DB 매핑](#compile-db-매핑) · [compile DB 생성](#compile-db-생성) · [compile DB가 없을 때](#compile-db가-없을-때) · [cppcheck](#cppcheck) · [clang-tidy](#clang-tidy) · [GCC 파일 디스크립터 검사](#gcc-파일-디스크립터-검사) · [C/C++ 규칙 문맥과 억제](#cc-규칙-문맥과-억제) · [번역 단위 범위와 생성 헤더](#번역-단위-범위와-생성-헤더) · [C/C++ 엔진 중복](#cc-엔진-중복) · [작업 사본 밖 파일 내용의 저장 차단](#작업-사본-밖-파일-내용의-저장-차단)
 

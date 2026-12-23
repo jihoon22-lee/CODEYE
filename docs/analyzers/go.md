@@ -1,6 +1,6 @@
 # Go 분석기
 
-go vet, Staticcheck와 Go 내부 패키지의 의존 관계를 다룬다.
+go vet, Staticcheck, 형식 비교를 실행하는 법과 Go 내부 패키지의 의존 관계를 읽는 법이다. 모든 분석기가 함께 따르는 규칙과 도구 설정은 [정적 분석기](../ANALYZERS.md)에 있다.
 
 **차례**: [Go 팩](#go-팩) · [모듈과 계획](#모듈과-계획) · [Go 형식 비교](#go-형식-비교) · [Go 공통 환경과 빌드 문맥](#go-공통-환경과-빌드-문맥) · [Go 빌드 캐시](#go-빌드-캐시) · [go vet](#go-vet) · [Staticcheck](#staticcheck) · [go vet과 Staticcheck 중복](#go-vet과-staticcheck-중복) · [타입 오류 패키지를 뺀 두 번째 실행](#타입-오류-패키지를-뺀-두-번째-실행) · [cgo를 켠 확인](#cgo를-켠-확인) · [Go 내부 패키지 의존 관계](#go-내부-패키지-의존-관계)
 

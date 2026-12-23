@@ -1,6 +1,6 @@
 # Rust 분석기
 
-cargo check와 Clippy를 다룬다.
+컴파일 검사 cargo check와 린트 Clippy를 실행하는 법이다. 모든 분석기가 함께 따르는 규칙과 도구 설정은 [정적 분석기](../ANALYZERS.md)에 있다.
 
 **차례**: [도구와 rustup proxy 거부](#도구와-rustup-proxy-거부) · [Rust 환경](#rust-환경) · [저장소 Cargo 설정과 features·target](#저장소-cargo-설정과-featurestarget) · [링커와 `--toolchain-path`](#링커와---toolchain-path) · [오프라인 의존성](#오프라인-의존성) · [Rust 계획](#rust-계획) · [Rust 실행과 lint 수준](#rust-실행과-lint-수준) · [unsafe·panic lint](#unsafepanic-lint) · [Rust 규칙 문맥과 억제](#rust-규칙-문맥과-억제) · [Rust 결과 판정](#rust-결과-판정) · [위치, 처리 파일, build script](#위치-처리-파일-build-script)
 

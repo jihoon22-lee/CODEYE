@@ -1,6 +1,6 @@
 # Python 분석기
 
-Ruff, Bandit, 타입 검사기와 import 계약을 다룬다.
+Ruff, 보안 검사 Bandit, 타입 검사(mypy, pyright), 모듈의 import 규칙 검사를 실행하는 법이다. 모든 분석기가 함께 따르는 규칙과 도구 설정은 [정적 분석기](../ANALYZERS.md)에 있다.
 
 **차례**: [저장소 설정과 interpreter](#저장소-설정과-interpreter) · [대상 Python 버전](#대상-python-버전) · [타입 검사기 선택](#타입-검사기-선택) · [Python 규칙 팩](#python-규칙-팩) · [Python 엔진 중복](#python-엔진-중복) · [Python 소스 안 억제](#python-소스-안-억제) · [Python 입력 보호](#python-입력-보호) · [import·stub 공백](#importstub-공백) · [Python 결과 판정](#python-결과-판정) · [mypy 같은 이름 모듈](#mypy-같은-이름-모듈) · [Python import 계약](#python-import-계약)
 

@@ -409,7 +409,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
   - 공유 `CARGO_HOME`은 build script 실행 중 쓰기에서 보호되지 않는다([Rust 받기](analyzers/dependencies.md#rust-의존성-받기)).
   - JS/TS는 운영자 레지스트리(`--npm-registry`, 기본 `registry.npmjs.org`)에서 lockfile의 패키지를 lifecycle script 없이 실행 사본에 설치하고, 설치 위치·캐시·proxy를 명령줄로 정하며 작업 사본 밖을 가리키는 링크를 지운다([JS/TS 받기](analyzers/dependencies.md#jsts-의존성-받기)).
   - 프로젝트마다 "의존성 받기"를 끄거나 노드에서 `--dependency-fetch`를 주지 않으면 분석 전의 이 받기가 접속하지 않는다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
-  - 빌드·실행 준비 단계의 [통로](#격리-공간의-경계)는 이 스위치를 따르지 않는다. 저장소의 빌드 스크립트 실행을 끄면 열리지 않는다. 노드를 오프라인 모드로 두면 운영자가 적은 registry에만 열리고, 적은 것이 없으면 열리지 않는다.
+  - 빌드·실행 준비 단계의 [패키지 통로](EXECUTION.md#패키지-통로)는 이 스위치가 아니라 저장소의 빌드 스크립트 실행을 따른다. 노드가 오프라인 모드면 운영자가 적은 registry에만 열리고, 적은 것이 없으면 열리지 않는다.
 - **Java 의존성 받기.** 같은 스위치로 노드가 운영자 Maven 저장소(`--maven-repository-url`, 기본 Maven Central)에서 대상 프로젝트의 POM이 가리키는 POM과 JAR를 받는다.
   - 의존성의 좌표와 버전이 저장소에 알려진다.
   - Maven·Gradle·플러그인을 실행하지 않는다. 워커 프로세스가 직접 HTTPS로 받는 유일한 받기이며(다른 생태계는 받는 도구를 executor로 실행한다) 목적지는 그 저장소 하나다. POM이 적은 `<repositories>`와 다른 호스트로의 redirect는 따르지 않고 환경의 proxy도 쓰지 않는다.
@@ -455,7 +455,7 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
   - CPU, 메모리, 디스크의 상한이 없다. 시간과 함께 도는 명령 수만 제한한다.
   - 통로가 열린 단계의 코드는 목록의 주소로 자료를 보낼 수 있다. 자기 토큰을 가진 코드는 GitHub나 npm에 올릴 수도 있다. 통로는 주소만 보고 암호화된 내용은 보지 않는다. 주소마다 보낸 양과 받은 양이 [단계 기록](EXECUTION.md#단계-기록)의 `connections`에 남는다. 분석하는 코드를 믿지 못하면 저장소의 빌드 스크립트 실행을 끈다.
   - 가림은 글자 그대로의 값에만 듣는다. 명령이 인코딩한 값, 8자보다 짧은 값, 화면 그림 속의 값은 가리지 못한다.
-  - 비밀정보 검사가 8 MiB가 넘는 파일에서 찾은 값은 다른 파일과 명령의 출력에서 찾아 가리지 않는다. 그 파일 자체는 모델이 읽지 못한다.
+  - 8 MiB가 넘는 파일에서 찾은 비밀값은 다른 파일이나 명령의 출력에 나와도 가리지 않는다. 그 파일 자체는 모델이 읽지 못한다.
   - 모델이 지은 짧은 시험용 비밀번호는 가리지 않는다. 앱 실행·QA가 만든 시험 계정의 비밀번호는 명령 출력과 함께 보고서에 보일 수 있다.
 
 ## 보관과 삭제
@@ -505,7 +505,7 @@ action 목록(의미가 같은 이름은 묶음):
 | 인증 | `auth.login_succeeded`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`, `auth.password_change_failed`, `auth.password_set`(운영자 CLI), `auth.password_reset`(관리자의 재설정. 사용자에게 보이는 재설정 안내는 기간이 지나면 사라지며 따로 감사하지 않음), `auth.login_link_issued`(운영자 CLI), `auth.login_email_set`(링크 전용 계정이 이메일·비밀번호를 정함. 주소 없음) |
 | 계정 | `user.created`, `user.disabled`, `user.enabled`(되살릴 때의 관리자 역할), `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
-| 서비스·계정 | `service.settings_set`(대상 `settings`는 바뀐 설정 값, `opencode`와 `runtime_paths`는 `kind`: 저장 `save`, 연결 확인 `probe`), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음), `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(개인 토큰: host, 확인 결과, 지운 계정의 user_id. token과 GitHub 계정 없음) |
+| 서비스·계정 | `service.settings_set`(대상이 `settings`면 바뀐 설정 값, `opencode`나 `runtime_paths`면 `kind`. 저장은 `save`, 모델에 물어본 OpenCode 연결 확인은 `probe`다), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음), `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(개인 토큰: host, 확인 결과, 지운 계정의 user_id. token과 GitHub 계정 없음) |
 | 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deletion_requested`(삭제 요청. 이름과 run 수), `project.deletion_retried`(실패한 삭제의 다시 시도. 표 아래), `project.checklist_saved`(점검 목록이나 실행 방법을 고침. 판 번호), `project.deleted`(백그라운드 작업이 행과 파일을 모두 지운 뒤 요청한 사용자로. 이름과 지운 run 수) |
 | 실행·결과 | `run.requested`, `run.cancel_requested`, `run.recovery_confirmed`(recovery_required attempt의 프로세스가 끝났다는 사람의 확인), `report.exported`, `finding_review.recorded`, `finding_issue.created` |
 | 보존 | `storage.retention_applied`(`codeye cleanup --apply`는 운영자 CLI, 주기 정리의 `apply`는 행위자 종류 `system`. 지운 수·바이트·기준 일수) |

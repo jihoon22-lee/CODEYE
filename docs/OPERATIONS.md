@@ -257,7 +257,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - `analyzers`는 기준 분석기(go vet, cppcheck, ruff, ESLint, cargo check) 중 하나라도 쓸 수 있으면 `available`이다. 하나도 없으면 분석이 모든 도구를 실행하지 않음으로 기록하므로 `unavailable`(`no_baseline_analyzer`)이다. `configured_tools`는 설정 파일에 적은 도구 경로가 모두 쓸 수 있는지 본다.
 - 모델 연결과 프로세스 제어는 doctor의 검사 항목이 아니다.
 - **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 이 값은 분석 run 상태와 무관하다.
-  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 텍스트 출력은 이 항목을 맨 앞에 `<- blocks`를 붙여 적고, 웹의 [환경 진단 파일 보기](GUIDE.md#환경-진단-파일-보기)는 표의 맨 위에 **먼저 고칠 항목**으로 보인다.
+  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 텍스트 출력은 이 항목을 맨 먼저 적고 줄 끝에 `<- blocks`를 붙이며, 웹의 [환경 진단 파일 보기](GUIDE.md#환경-진단-파일-보기)는 표의 맨 위에 **먼저 고칠 항목**으로 보인다.
   - 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구를 쓸 수 없음이 여기에 든다.
   - `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다.
   - 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태만 표시하고 종료 코드를 바꾸지 않는다.
@@ -339,7 +339,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 | `agent.go_build_cache` | 없음(켜짐, 상한 10 GiB) | `enabled`, `max_bytes`. 프로젝트별 Go 빌드 캐시를 켜고 상한을 정한다. [표 아래](#agentgo_build_cache) |
 | `agent.dependencies` | 없음(의존성 받기 켜짐) | 의존성 받기를 켜고 받을 곳·캐시·제한을 정한다. [표 아래](#agentdependencies) |
 | `agent.auto_detect` | true | `false`이면 도구를 탐색하지 않고 위 명시 설정만 쓴다 |
-| `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | 모델 실행 파일·설정·키 파일·로그인·effort를 정한다. [표 아래](#agentmodel) |
+| `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | 모델 실행 파일·설정·키 파일·로그인·추론 강도를 정한다. [표 아래](#agentmodel) |
 | `quota.*_bytes` | 0(상한 없음) | `snapshot`·`workspace`·`cache`·`logs`·`artifacts`, 음수 거부 |
 | `retention.mode`, `retention.every_hours`, `retention.older_than_days` | `report`, 24, 30 | 주기적 [보존 정리](#보존-정리). mode는 `off`(정리를 돌리지 않는다)·`report`(대상을 세어 결과만 남기고 아무것도 지우지 않는다)·`apply`(기본값이 아니다. 기준보다 오래된 원시 도구 출력의 내용과 파일, 노드의 snapshot·작업 사본, 은퇴한 에이전트 디렉터리를 지운다), 주기 1~720시간, 기준 1~36500일(0이나 빈 값은 기본값, 범위 밖은 설정 오류). controller와 `up`·`start`가 띄운 에이전트가 같은 값을 쓴다. 기본값이면 명령줄에 아무것도 더하지 않는다 |
 | `backup_dir` | 빈 값(백업은 `<state_dir>-backups`에 만든다) | 절대 경로. `state_dir` 안이거나 `state_dir`를 포함하면 거부 |
@@ -359,7 +359,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 ### agent.dependencies
 
-프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 빌드·실행 준비 단계의 [패키지 통로](EXECUTION.md#패키지-통로)도 여기 적은 registry를 연다. `enabled`가 false면 통로는 적은 registry를 쓰지 않는다. 통로 자체는 이 설정으로 닫히지 않는다.
+프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 빌드·실행 준비 단계의 [패키지 통로](EXECUTION.md#패키지-통로)도 여기 적은 registry를 연다. `enabled`가 false면 통로는 적은 registry를 쓰지 않는다. 통로를 여닫는 것은 이 설정이 아니라 프로젝트의 "저장소의 빌드 스크립트 실행"이다.
 
 | 키 | 기본값과 규칙 |
 |---|---|

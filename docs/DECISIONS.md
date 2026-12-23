@@ -4,7 +4,20 @@
 
 날짜: A11~A13의 날짜는 원래 결정 기록의 날짜다. A14 이후의 날짜는 결정을 처음 기록한 커밋의 날짜(기록일)다.
 
-**차례**: [제품 결정](#제품-결정) · [설계 기본안](#설계-기본안) · [번호 찾아보기](#번호-찾아보기) · [기반·진단·개발 저장소](decisions/foundation.md#기반진단개발-저장소) · [저장과 API](decisions/foundation.md#저장과-api) · [소스와 실행](decisions/execution.md#소스와-실행) · [노드 프로토콜](decisions/execution.md#노드-프로토콜) · [한 머신의 서비스 운영](decisions/operations.md#한-머신의-서비스-운영) · [여러 노드와 운영 수용](decisions/operations.md#여러-노드와-운영-수용) · [진행 단계 기록](decisions/stages.md#진행-단계-기록) · [분석 단계](decisions/stages.md#분석-단계) · [분석기](decisions/analyzers.md#분석기) · [모델 연결과 호출](decisions/models.md#모델-연결과-호출) · [품질 평가](decisions/models.md#품질-평가) · [보고서](decisions/reports.md#보고서) · [계정과 권한](decisions/accounts.md#계정과-권한) · [폐쇄망 배포](decisions/operations.md#폐쇄망-배포) · [지운 기능의 결정](#지운-기능의-결정) · [변경 절차](#변경-절차)
+**이 문서**: [제품 결정](#제품-결정) · [설계 기본안](#설계-기본안) · [번호 찾아보기](#번호-찾아보기) · [지운 기능의 결정](#지운-기능의-결정) · [변경 절차](#변경-절차)
+
+구현 결정(A)의 본문은 주제별 문서에 있다. 번호를 알면 [번호 찾아보기](#번호-찾아보기)를 쓴다.
+
+| 문서 | 다루는 것 |
+|---|---|
+| [분석 단계](decisions/stages.md) | [분석 단계](decisions/stages.md#분석-단계) · [진행 단계 기록](decisions/stages.md#진행-단계-기록) |
+| [분석기](decisions/analyzers.md) | [정적 분석 도구의 실행과 결과](decisions/analyzers.md#분석기) |
+| [모델](decisions/models.md) | [모델 연결과 호출](decisions/models.md#모델-연결과-호출) · [품질 평가](decisions/models.md#품질-평가) |
+| [보고서](decisions/reports.md) | [보고서의 내용과 화면, 비교와 추세](decisions/reports.md#보고서) |
+| [실행](decisions/execution.md) | [소스와 실행](decisions/execution.md#소스와-실행) · [노드 프로토콜](decisions/execution.md#노드-프로토콜) |
+| [운영](decisions/operations.md) | [한 머신의 서비스 운영](decisions/operations.md#한-머신의-서비스-운영) · [여러 노드와 운영 수용](decisions/operations.md#여러-노드와-운영-수용) · [폐쇄망 배포](decisions/operations.md#폐쇄망-배포) |
+| [계정과 권한](decisions/accounts.md) | [계정, 구성원, 토큰과 연동](decisions/accounts.md#계정과-권한) |
+| [기반](decisions/foundation.md) | [기반·진단·개발 저장소](decisions/foundation.md#기반진단개발-저장소) · [저장과 API](decisions/foundation.md#저장과-api) |
 
 ## 제품 결정
 
