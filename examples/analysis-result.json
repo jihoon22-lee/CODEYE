@@ -125,6 +125,7 @@
           "result_item": "error",
           "title": "늦게 반납하면 서버 오류가 난다",
           "severity": "high",
+          "occurs": "usual",
           "condition": "반납일이 지난 책을 반납할 때",
           "impact": "반납이 저장되지 않아 책이 계속 대여 중으로 남는다",
           "locations": ["app/loans.py:88"],
@@ -264,6 +265,7 @@
           "result_item": "error",
           "title": "책을 여섯 권까지 빌릴 수 있다",
           "severity": "medium",
+          "occurs": "usual",
           "condition": "이미 다섯 권을 빌린 회원이 한 권을 더 빌릴 때",
           "impact": "정한 한도를 넘어 책이 나가 다른 회원이 빌리지 못한다",
           "locations": ["app/loans.py:39"],
@@ -277,6 +279,7 @@
           "result_item": "improvement",
           "title": "CSV 넣기를 확인하는 테스트가 없다",
           "severity": "low",
+          "occurs": "none",
           "condition": "import 명령의 코드를 고칠 때",
           "impact": "깨진 것을 배포한 뒤에야 알게 된다",
           "locations": ["app/cli.py:21"],
@@ -398,6 +401,7 @@
           "result_item": "error",
           "title": "같은 책이 두 회원에게 동시에 대여된다",
           "severity": "high",
+          "occurs": "sometimes",
           "condition": "두 회원이 같은 책을 거의 동시에 빌릴 때",
           "impact": "한 회원은 빌렸다고 안내받고도 책을 받지 못한다",
           "locations": ["app/loans.py:31-46"],
@@ -410,6 +414,7 @@
           "result_item": "vulnerability",
           "title": "일반 회원이 책을 지울 수 있다",
           "severity": "high",
+          "occurs": "sometimes",
           "condition": "로그인한 회원이 DELETE /books/{id}를 보낼 때",
           "impact": "누구나 책과 대여 기록을 없앨 수 있다",
           "locations": ["app/books.py:57-66"],
@@ -422,6 +427,7 @@
           "result_item": "error",
           "title": "CSV의 가운데 줄이 틀리면 앞의 책만 들어간다",
           "severity": "medium",
+          "occurs": "sometimes",
           "condition": "줄 하나의 권수가 숫자가 아닐 때",
           "impact": "다시 넣으면 앞의 책이 두 번 들어간다",
           "locations": ["app/cli.py:34-52"],
@@ -433,6 +439,7 @@
           "result_item": "vulnerability",
           "title": "정렬 기준으로 SQL을 바꿀 수 있다",
           "severity": "high",
+          "occurs": "sometimes",
           "condition": "목록 주소의 sort에 SQL을 넣을 때",
           "impact": "다른 회원의 정보가 새어 나간다",
           "locations": ["app/books.py:33"],
@@ -501,6 +508,7 @@
           "result_item": "doc_gap",
           "title": "연체 메일이 없다",
           "severity": "medium",
+          "occurs": "usual",
           "condition": "반납일이 지났을 때",
           "impact": "회원이 연체를 알지 못한다",
           "locations": ["README.md:23"],
@@ -512,6 +520,7 @@
           "result_item": "doc_gap",
           "title": "CP949 CSV를 읽지 못한다",
           "severity": "medium",
+          "occurs": "sometimes",
           "condition": "CP949로 저장한 CSV를 넣을 때",
           "impact": "엑셀로 저장한 파일을 넣지 못하고 오류만 본다",
           "locations": ["README.md:31", "app/cli.py:29"],
@@ -843,6 +852,7 @@
           "result_item": "improvement",
           "title": "책 목록이 동시 요청에서 느려진다",
           "severity": "low",
+          "occurs": "sometimes",
           "condition": "여러 사람이 함께 목록을 열 때",
           "impact": "목록이 열리기까지 오래 기다린다",
           "locations": ["app/books.py:20-28"],
@@ -859,6 +869,7 @@
           "problem_id": "static-return-loan-undefined-name",
           "verdict": "reproduced",
           "reason": "새 DB에서 반납일이 지난 대여를 반납하니 다시 500이 났다",
+          "occurs": "usual",
           "evidence": ["C49"],
           "locations": ["app/loans.py:88"],
           "broken_promise": "책을 빌리고 돌려준다(README.md:20)",
@@ -868,6 +879,7 @@
           "problem_id": "test-create-loan-limit",
           "verdict": "reproduced",
           "reason": "API로 여섯 권을 차례로 빌리니 모두 201이 나왔다",
+          "occurs": "sometimes",
           "evidence": ["C50"],
           "broken_promise": "한 회원은 책을 최대 다섯 권 빌린다(README.md:21)",
           "user_harm": "다른 회원이 빌릴 책이 줄어든다"
@@ -876,6 +888,7 @@
           "problem_id": "review-create-loan-double-lend",
           "verdict": "reproduced",
           "reason": "새 책 하나를 스무 명이 함께 빌리니 201이 둘 나왔다. 읽는 곳과 저장하는 곳이 다른 트랜잭션이고 DB에도 막는 제약이 없다",
+          "occurs": "sometimes",
           "evidence": ["C54"],
           "locations": ["app/loans.py:31-46", "app/db.py:30"],
           "broken_promise": "회원이 책을 빌리고 돌려준다(README.md:20)",
@@ -885,6 +898,7 @@
           "problem_id": "review-delete-book-any-member",
           "verdict": "reproduced",
           "reason": "새로 만든 일반 회원으로 책을 지웠다",
+          "occurs": "sometimes",
           "evidence": ["C51"],
           "locations": ["app/books.py:57"],
           "broken_promise": "책은 관리자만 지울 수 있다(README.md:25)",
@@ -893,12 +907,14 @@
         {
           "problem_id": "review-import-books-partial-save",
           "verdict": "unconfirmed",
-          "reason": "트랜잭션을 여는 곳이 두 군데라 코드로 정하지 못했고, 시간이 모자라 실행해 보지 못했다"
+          "reason": "트랜잭션을 여는 곳이 두 군데라 코드로 정하지 못했고, 시간이 모자라 실행해 보지 못했다",
+          "occurs": "sometimes"
         },
         {
           "problem_id": "review-book-sort-query-injection",
           "verdict": "wrong",
           "reason": "이어 붙이기 전에 허용한 열 이름인지 확인하고 아니면 400으로 끝낸다",
+          "occurs": "none",
           "evidence": ["C52"],
           "locations": ["app/books.py:27-31"]
         },
@@ -906,6 +922,7 @@
           "problem_id": "doc-overdue-mail-missing",
           "verdict": "confirmed_by_code",
           "reason": "메일을 보내는 코드와 패키지가 모두 없다",
+          "occurs": "usual",
           "locations": ["README.md:23", "pyproject.toml:10-18"],
           "broken_promise": "반납일이 지나면 회원에게 메일을 보낸다(README.md:23)",
           "user_harm": "회원이 연체를 알지 못한다"
@@ -914,9 +931,28 @@
           "problem_id": "doc-import-encoding-cp949",
           "verdict": "reproduced",
           "reason": "CP949 파일을 새로 만들어 넣으니 UnicodeDecodeError로 끝났다",
+          "occurs": "sometimes",
           "evidence": ["C53"],
           "broken_promise": "UTF-8과 CP949 CSV를 읽는다(README.md:31)",
           "user_harm": "엑셀로 저장한 파일을 넣지 못한다"
+        },
+        {
+          "problem_id": "test-import-books-untested",
+          "verdict": "confirmed_by_code",
+          "reason": "테스트 폴더를 모두 찾아보았지만 import 명령이나 넣는 함수를 부르는 곳이 없다",
+          "occurs": "none",
+          "locations": ["app/cli.py:21"],
+          "broken_promise": "",
+          "user_harm": ""
+        },
+        {
+          "problem_id": "load-list-books-slow",
+          "verdict": "confirmed_by_code",
+          "reason": "목록을 만들 때 책마다 대여 상태를 따로 읽고, 한 번에 읽거나 저장해 두는 곳이 없다",
+          "occurs": "sometimes",
+          "locations": ["app/books.py:20-28"],
+          "broken_promise": "",
+          "user_harm": "여러 사람이 함께 열면 목록을 오래 기다린다"
         }
       ]
     },
@@ -940,7 +976,7 @@
       "priorities": [
         {"order": 1, "problem_id": "review-delete-book-any-member", "reason": "회원이면 누구나 기록을 없앨 수 있고 되돌릴 방법이 없다"},
         {"order": 2, "problem_id": "static-return-loan-undefined-name", "reason": "늦은 반납은 자주 있고 언제나 실패한다"},
-        {"order": 3, "problem_id": "review-create-loan-double-lend", "reason": "드물지만 회원이 빌렸다고 믿은 책을 받지 못한다"},
+        {"order": 3, "problem_id": "review-create-loan-double-lend", "reason": "두 회원이 겹쳐 빌리면 빌렸다고 믿은 책을 받지 못한다"},
         {"order": 4, "problem_id": "test-create-loan-limit", "reason": "비교 하나만 고치면 문서와 맞는다"}
       ]
     }

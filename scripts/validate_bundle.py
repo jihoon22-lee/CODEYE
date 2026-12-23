@@ -9,6 +9,7 @@ It is not a complete OpenAPI semantic validator or a product E2E test.
 from __future__ import annotations
 
 import copy
+import gzip
 import hashlib
 import json
 import os
@@ -29,7 +30,7 @@ from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_c
 from bundle_checks.evidence import check_environment_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_checklist_contracts, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
 from bundle_checks.sarif import check_sarif_examples
-from bundle_checks.guide import check_analysis_guide, check_practice_app
+from bundle_checks.guide import check_analysis_guide, check_practice_app, check_problem_standing
 from bundle_checks.docs import cited_requirement_ids, requirement_ids, check_code_doc_refs, check_doc_ids, check_doc_names, check_markdown_anchors, check_mode_names, check_stage_labels, heading_anchors
 
 
@@ -82,6 +83,7 @@ def main() -> None:
     check_trend_contracts()
     check_shared_service_contracts()
     check_analysis_guide()
+    check_problem_standing()
     check_practice_app()
     events = yaml_file(ROOT / "api/openapi.yaml")["paths"]["/api/v1/attempts/{attempt_id}/events"]["post"]
     payloads = events["requestBody"]["content"]["application/json"]["schema"]["properties"]["payload"]["oneOf"]
@@ -285,10 +287,18 @@ def main() -> None:
            and stages["repository_settings"]["excluded_modules"] == [{"ecosystem": "python", "path": "legacy"}],
            "The stages example lacks the platform's own test run or the module its settings leave out")
     first = lambda d, verdict: next(f for f in d["findings"] if f.get("problem", {}).get("verdict") == verdict)
+    improvement = lambda d: d["analysis"]["results"]["improvement"]
+    seldom = lambda d: next(f for f in d["findings"] if f["id"] == improvement(d)["finding_ids"][-1])
+    ensure(improvement(stages)["folded"] == 2 and seldom(stages)["problem"]["occurs"] == "none", "The stages example folds no problem that is rare or does not happen now")
     for name, edit in (("a count the list does not give", lambda d: d["analysis"]["results"]["error"].update(count=9)),
                        ("a problem in no item", lambda d: d["analysis"]["results"]["vulnerability"].update(finding_ids=[], count=0)),
                        ("a wrong problem on the default list", lambda d: first(d, "wrong").pop("reference")),
                        ("an unconfirmed problem above confirmed ones", lambda d: d["analysis"]["results"]["error"]["finding_ids"].reverse()),
+                       ("a folded problem that is not counted", lambda d: improvement(d).update(folded=1)),
+                       ("a folded problem above the others", lambda d: improvement(d)["finding_ids"].reverse()),
+                       ("a folded problem that happens often", lambda d: seldom(d)["problem"].update(occurs="usual")),
+                       ("an improvement nobody argued again", lambda d: (seldom(d).update(validation="unreviewed"), seldom(d)["problem"].pop("verdict"))),
+                       ("how often a problem happens before builder 44", lambda d: d["builder"].update(version="43")),
                        ("levels the checklist does not give", lambda d: d["analysis"]["results"]["implementation"].update(works=7, broken=0)),
                        ("a not-done stage left out", lambda d: d["analysis"]["results"]["not_done"].update(count=0, parts=[])),
                        ("a problem citing an unknown command", lambda d: first(d, "reproduced")["problem"]["commands"].append("C999")),
@@ -302,7 +312,9 @@ def main() -> None:
                        ("a stage not done without a reason", lambda d: next(s for s in d["analysis"]["stages"] if s["status"] == "not_done").pop("reason")),
                        ("a tool finding without a place", lambda d: next(f for f in d["findings"] if "problem" not in f).update(locations=[])),
                        ("an excluded module of an unknown language", lambda d: d["repository_settings"]["excluded_modules"][0].update(ecosystem="any")),
-                       ("a problem without a verdict", lambda d: first(d, "wrong")["problem"].pop("verdict"))):
+                       ("a problem without a verdict", lambda d: first(d, "wrong")["problem"].pop("verdict")),
+                       ("a fold of nothing", lambda d: d["analysis"]["results"]["error"].update(folded=0)),
+                       ("an unknown word for how often", lambda d: seldom(d)["problem"].update(occurs="often"))):
         bad = copy.deepcopy(stages)
         edit(bad)
         expect_invalid("analysis report schema: " + name, validators["report.schema.json"].validate, bad)
@@ -318,6 +330,11 @@ def main() -> None:
         bad = copy.deepcopy(staged_pull)
         edit(bad)
         expect_invalid("staged pull-request report with " + name, check_analysis_report, bad)
+    # Reports builder 43 stored: their problems do not say how often they happen and their improvements have no verdict.
+    for name in ("report-stages", "report-stages-pull-request"):
+        earlier = json.loads(gzip.decompress((ROOT / f"internal/report/testdata/builder43/{name}.json.gz").read_bytes()))
+        validators["report.schema.json"].validate(earlier)
+        check_analysis_report(earlier)
     pull_request = json_file(ROOT / "examples/report-pull-request.json")
     validators["report.schema.json"].validate(pull_request)
     ensure(pull_request["inputs"]["source_kind"] == "git"

@@ -59,6 +59,9 @@ type World struct {
 	Screen func(name string) string
 	// Findings are the ids of the tool results the stage was handed.
 	Findings map[string]bool
+	// Outside reports a problem beside the change of a pull request, nil
+	// where all of the project is analyzed.
+	Outside func(problem Entry) bool
 	// Mask hides the secret values the caller knows of in a text; what looks
 	// like a credential is masked without it. An entry with one of them
 	// outside its texts is refused.

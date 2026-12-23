@@ -1,0 +1,129 @@
+{
+  "folded": {
+    "error": {"medium": ["rare", "none"], "low": ["rare", "none"]},
+    "vulnerability": {"medium": ["none"], "low": ["none"]},
+    "doc_gap": {"medium": ["rare", "none"], "low": ["rare", "none"]},
+    "improvement": {"medium": ["rare", "none"], "low": ["rare", "none"]}
+  },
+  "standing": [
+    {
+      "name": "without a verdict it stands as it was found, not confirmed",
+      "problem": {"id": "p", "result_item": "error", "severity": "medium", "occurs": "rare"},
+      "verdict": null,
+      "want": {"item": "error", "severity": "medium", "verdict": "unconfirmed", "occurs": "rare", "promise": false}
+    },
+    {
+      "name": "the recheck's severity and occurs come before the ones it was found with",
+      "problem": {"id": "p", "result_item": "error", "severity": "high", "occurs": "usual"},
+      "verdict": {"problem_id": "p", "verdict": "reproduced", "severity": "medium", "occurs": "rare", "broken_promise": "README.md:3", "user_harm": ""},
+      "want": {"item": "error", "severity": "medium", "verdict": "reproduced", "occurs": "rare", "promise": true}
+    },
+    {
+      "name": "a recheck that says nothing of how often leaves what the stage wrote",
+      "problem": {"id": "p", "result_item": "doc_gap", "severity": "low", "occurs": "sometimes"},
+      "verdict": {"problem_id": "p", "verdict": "unconfirmed", "reason": "x"},
+      "want": {"item": "doc_gap", "severity": "low", "verdict": "unconfirmed", "occurs": "sometimes", "promise": false}
+    },
+    {
+      "name": "confirmed without a broken promise or a harm it is an improvement",
+      "problem": {"id": "p", "result_item": "vulnerability", "severity": "medium", "occurs": "sometimes"},
+      "verdict": {"problem_id": "p", "verdict": "confirmed_by_code", "occurs": "rare", "broken_promise": "", "user_harm": ""},
+      "want": {"item": "improvement", "severity": "medium", "verdict": "confirmed_by_code", "occurs": "rare", "promise": false}
+    },
+    {
+      "name": "not confirmed it stays what it was found as",
+      "problem": {"id": "p", "result_item": "vulnerability", "severity": "medium", "occurs": "sometimes"},
+      "verdict": {"problem_id": "p", "verdict": "unconfirmed", "occurs": "rare", "reason": "x"},
+      "want": {"item": "vulnerability", "severity": "medium", "verdict": "unconfirmed", "occurs": "rare", "promise": false}
+    },
+    {
+      "name": "an improvement keeps its verdict",
+      "problem": {"id": "p", "result_item": "improvement", "severity": "low", "occurs": "none"},
+      "verdict": {"problem_id": "p", "verdict": "wrong", "occurs": "none", "reason": "x"},
+      "want": {"item": "improvement", "severity": "low", "verdict": "wrong", "occurs": "none", "promise": false}
+    },
+    {
+      "name": "one of an earlier analysis that is fixed",
+      "problem": {"id": "p", "result_item": "error", "severity": "medium", "occurs": "usual"},
+      "verdict": {"problem_id": "p", "verdict": "fixed", "occurs": "none", "reason": "x"},
+      "want": {"item": "error", "severity": "medium", "verdict": "fixed", "occurs": "none", "promise": false}
+    },
+    {
+      "name": "a record from before the field says nothing of how often",
+      "problem": {"id": "p", "result_item": "error", "severity": "low"},
+      "verdict": {"problem_id": "p", "verdict": "reproduced", "broken_promise": "", "user_harm": "x"},
+      "want": {"item": "error", "severity": "low", "verdict": "reproduced", "occurs": "", "promise": false}
+    }
+  ],
+  "candidates": [
+    {
+      "name": "the confirmed ones: severe first, then a broken promise, then how often",
+      "problems": [
+        {"id": "improves-often", "result_item": "improvement", "severity": "medium", "occurs": "usual"},
+        {"id": "medium-sometimes", "result_item": "error", "severity": "medium", "occurs": "sometimes"},
+        {"id": "medium-unknown", "result_item": "error", "severity": "medium"},
+        {"id": "medium-usual-b", "result_item": "error", "severity": "medium", "occurs": "usual"},
+        {"id": "medium-usual-a", "result_item": "error", "severity": "medium", "occurs": "usual"},
+        {"id": "medium-promise", "result_item": "doc_gap", "severity": "medium", "occurs": "sometimes"},
+        {"id": "high-rare", "result_item": "error", "severity": "high", "occurs": "rare"},
+        {"id": "critical-none", "result_item": "vulnerability", "severity": "critical", "occurs": "none"},
+        {"id": "weak-rare", "result_item": "vulnerability", "severity": "low", "occurs": "rare"},
+        {"id": "medium-rare", "result_item": "error", "severity": "medium", "occurs": "rare"},
+        {"id": "high-unconfirmed", "result_item": "error", "severity": "high", "occurs": "usual"},
+        {"id": "critical-wrong", "result_item": "error", "severity": "critical", "occurs": "usual"}
+      ],
+      "verdicts": [
+        {"problem_id": "improves-often", "verdict": "confirmed_by_code", "occurs": "usual"},
+        {"problem_id": "medium-sometimes", "verdict": "reproduced", "occurs": "sometimes", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "medium-unknown", "verdict": "reproduced", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "medium-usual-b", "verdict": "reproduced", "occurs": "usual", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "medium-usual-a", "verdict": "confirmed_by_code", "occurs": "usual", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "medium-promise", "verdict": "confirmed_by_code", "occurs": "sometimes", "broken_promise": "README.md:3", "user_harm": ""},
+        {"problem_id": "high-rare", "verdict": "reproduced", "occurs": "rare", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "critical-none", "verdict": "reproduced", "occurs": "none", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "weak-rare", "verdict": "reproduced", "occurs": "rare", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "medium-rare", "verdict": "reproduced", "occurs": "rare", "broken_promise": "README.md:3", "user_harm": "x"},
+        {"problem_id": "high-unconfirmed", "verdict": "unconfirmed", "occurs": "usual"},
+        {"problem_id": "critical-wrong", "verdict": "wrong", "occurs": "none"}
+      ],
+      "want": ["critical-none", "high-rare", "medium-promise", "improves-often", "medium-usual-a", "medium-usual-b", "medium-sometimes", "medium-unknown", "weak-rare"]
+    },
+    {
+      "name": "without a confirmed one the ones nobody could confirm",
+      "problems": [
+        {"id": "low-open", "result_item": "error", "severity": "low", "occurs": "usual"},
+        {"id": "medium-open", "result_item": "doc_gap", "severity": "medium", "occurs": "sometimes"},
+        {"id": "medium-rare", "result_item": "error", "severity": "medium", "occurs": "usual"},
+        {"id": "medium-wrong", "result_item": "error", "severity": "medium", "occurs": "usual"},
+        {"id": "medium-fixed", "result_item": "error", "severity": "medium", "occurs": "usual"}
+      ],
+      "verdicts": [
+        {"problem_id": "low-open", "verdict": "unconfirmed", "occurs": "usual"},
+        {"problem_id": "medium-rare", "verdict": "reproduced", "occurs": "rare", "broken_promise": "", "user_harm": "x"},
+        {"problem_id": "medium-wrong", "verdict": "wrong", "occurs": "none"},
+        {"problem_id": "medium-fixed", "verdict": "fixed", "occurs": "none"}
+      ],
+      "want": ["medium-open", "low-open"]
+    },
+    {
+      "name": "without those too the rare ones",
+      "problems": [
+        {"id": "low-none", "result_item": "improvement", "severity": "low", "occurs": "none"},
+        {"id": "low-rare", "result_item": "error", "severity": "low", "occurs": "rare"},
+        {"id": "low-wrong", "result_item": "error", "severity": "low", "occurs": "rare"}
+      ],
+      "verdicts": [
+        {"problem_id": "low-none", "verdict": "confirmed_by_code", "occurs": "none"},
+        {"problem_id": "low-rare", "verdict": "unconfirmed", "occurs": "rare"},
+        {"problem_id": "low-wrong", "verdict": "wrong", "occurs": "none"}
+      ],
+      "want": ["low-rare", "low-none"]
+    },
+    {
+      "name": "none where every problem was wrong or is fixed",
+      "problems": [{"id": "low-wrong", "result_item": "error", "severity": "low", "occurs": "usual"}, {"id": "low-fixed", "result_item": "error", "severity": "low", "occurs": "usual"}],
+      "verdicts": [{"problem_id": "low-wrong", "verdict": "wrong", "occurs": "none"}, {"problem_id": "low-fixed", "verdict": "fixed", "occurs": "none"}],
+      "want": []
+    }
+  ]
+}

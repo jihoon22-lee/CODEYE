@@ -3200,7 +3200,7 @@ components:
         stage: {$ref: '#/components/schemas/TaskStage'}
         entry:
           type: object
-          description: 그 단계가 적은 문제(schemas/analysis-result.schema.json의 problem). 위치는 지난 소스의 것이고, 근거 명령은 commands에 있다
+          description: 그 단계가 적은 문제(schemas/analysis-result.schema.json의 problem). 위치는 지난 소스의 것이고, 근거 명령은 commands에 있다. occurs는 재확인이 정한 값이 있으면 그 값이고, 단계가 이 값을 적기 전의 기록이면 없다
           required: [id, result_item, severity, title, condition, impact, fix]
           not: {required: [evidence]}
         verdict:
@@ -4341,7 +4341,7 @@ components:
         off는 프로젝트 설정 0, nothing은 변경 줄에 남길 먼저 확인할 항목 없음, posted는 남김, partial은 일부만 남김, skipped는 이 run이 남기지 않음
         (reason head_moved: 위치를 맞출 수 없음, being_sent_elsewhere: 다른 run이 보내는 중), failed는 GitHub가 거절하거나 결과를 모름, pending은
         다음 시도에서 다시 한다(결과 댓글은 이미 게시되어 상위 comment.state가 pending이어도 comment.url이 있다). 수는 먼저 확인할 항목인 발견의 수다
-        (profile stages의 보고서에서는 재확인을 통과한 이 PR의 에러·취약점·문서와 구현 차이).
+        (profile stages의 보고서에서는 재확인을 통과한 이 PR의 에러·취약점·문서와 구현 차이 가운데 접지 않은 것).
         posted는 이 run이 남긴 것, already_posted는 이전 run이 이 pull request에 이미 남긴 occurrence다(같은 fingerprint의 먼저 확인할 항목을 기록된 행과 위치로 짝지어 행 수만큼,
         줄이 옮겨져도 다시 달지 않는다). 다섯 수의 합은 먼저 확인할 항목 수다(off 제외). pending이면 결과 댓글은 이미 게시되었고(comment.url) 줄 댓글만 다음 시도에서 다시 한다. outside_changes(변경 줄 밖이거나
         patch·식별이 없어 위치를 정할 수 없음), over_limit, not_posted는 결과 댓글과 보고서에만 남는다. 게시하지 않은 것을 posted로 세지 않는다.

@@ -31,8 +31,8 @@ export function ResultCards() {
     const r = results[item];
     return <Card key={item} item={item} count={r.count > 0 ? f.count(r.count) : undefined} looked={r.lookedAt} text={r.text} empty={f.none}
       unseen={r.count === 0 && nothingLookedAt(analysis, r.lookedAt)}
-      detail={(r.unconfirmed > 0 || r.outside.length > 0) && <span className="an-card-split">
-        {r.unconfirmed > 0 && <span>{f.unconfirmed(r.unconfirmed)}</span>}{r.outside.length > 0 && <span>{f.outside(r.outside.length)}</span>}</span>} />;
+      detail={(r.unconfirmed > 0 || r.folded > 0 || r.outside.length > 0) && <span className="an-card-split">
+        {r.unconfirmed > 0 && <span>{f.unconfirmed(r.unconfirmed)}</span>}{r.folded > 0 && <span>{f.folded(r.folded)}</span>}{r.outside.length > 0 && <span>{f.outside(r.outside.length)}</span>}</span>} />;
   })}</ul><ToolResults /></>;
 }
 

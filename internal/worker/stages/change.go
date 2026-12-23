@@ -187,9 +187,10 @@ func (c *change) near(p guide.Place) bool {
 
 // outside reports a problem that has places, none of them near the change. A
 // problem without a place is one of a checklist item, which the change chose.
+// None is outside for a run of no pull request.
 func (c *change) outside(problem guide.Entry) bool {
 	places := problem.Strs("locations")
-	return len(places) > 0 && !slices.ContainsFunc(places, c.nearText)
+	return c != nil && len(places) > 0 && !slices.ContainsFunc(places, c.nearText)
 }
 
 func (c *change) nearText(place string) bool {

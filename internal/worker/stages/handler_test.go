@@ -191,7 +191,7 @@ func (r *rig) brief() string {
 }
 
 func problem(id, item, severity string, more object) object {
-	e := object{"id": id, "result_item": item, "severity": severity, "title": id, "condition": "수량이 0보다 작을 때", "impact": "재고가 늘어난다", "fix": "거절한다"}
+	e := object{"id": id, "result_item": item, "severity": severity, "occurs": "usual", "title": id, "condition": "수량이 0보다 작을 때", "impact": "재고가 늘어난다", "fix": "거절한다"}
 	for k, v := range more {
 		e[k] = v
 	}
@@ -266,7 +266,7 @@ func analyse(c *chat) opencode.Reply {
 			c.use("load", object{"url": "http://127.0.0.1:8000/orders", "concurrency": n, "seconds": 5})
 		}
 	case "recheck":
-		c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "재고가 틀어진다"})
+		c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "confirmed_by_code", "occurs": "usual", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "재고가 틀어진다"})
 	case "summary":
 		for _, item := range []string{"overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done"} {
 			c.record("texts", object{"item": item, "text": "정리한다"})
@@ -325,13 +325,17 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 	if got := r.brief(); got != want {
 		t.Errorf("ended as\n%s", got)
 	}
-	// Eight checklist items are two batches; three problems but one for
-	// improvement are argued again, the most severe first.
-	if n := len(r.model.of("code_review")); n != 2 || len(r.model.of("test")) != 2 || len(r.model.chats) != 16 {
+	// Eight checklist items are two batches; the three problems are argued
+	// again, the most severe first and the one for improvement last.
+	if n := len(r.model.of("code_review")); n != 2 || len(r.model.of("test")) != 2 || len(r.model.chats) != 17 {
 		t.Errorf("%d reviews of %d conversations", n, len(r.model.chats))
 	}
-	if first := r.model.of("recheck")[0].share(); !slices.Equal(first, []string{"review-order-negative"}) {
-		t.Errorf("first argued again: %v", first)
+	var argued []string
+	for _, c := range r.model.of("recheck") {
+		argued = append(argued, c.share()...)
+	}
+	if want := []string{"review-order-negative", "test-order-total", "review-order-names"}; !slices.Equal(argued, want) || !slices.Equal(r.toSeeFirst(), want) {
+		t.Errorf("argued again %v, to see first %v", argued, r.toSeeFirst())
 	}
 	for _, c := range r.model.chats {
 		if !c.closed || !strings.Contains(c.texts[0], r.h.cfg.Guide.Common[:200]) || !strings.Contains(c.texts[0], `"name":"shop"`) {
@@ -392,7 +396,7 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 	}
 	// Only a stage of several conversations says which one it holds, and the
 	// task carries what the record says of the stage (TC-1774).
-	if want := map[string][]string{"test": {"1/2", "2/2"}, "code_review": {"1/2", "2/2"}, "recheck": {"1/2", "2/2"}}; !maps.EqualFunc(r.told, want, slices.Equal) {
+	if want := map[string][]string{"test": {"1/2", "2/2"}, "code_review": {"1/2", "2/2"}, "recheck": {"1/3", "2/3", "3/3"}}; !maps.EqualFunc(r.told, want, slices.Equal) {
 		t.Errorf("told %v", r.told)
 	}
 	for id, res := range r.result {

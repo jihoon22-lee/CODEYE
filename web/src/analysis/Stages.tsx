@@ -11,7 +11,7 @@ import { ResultState, StageState, State, useAnalysis } from './context';
 import { AppLine, ReviewLine, TestLine } from './Implementation';
 import type { AnalysisStage, ResultItem, StageID } from './model';
 import { ReasonLines } from './NotDone';
-import { Place, Verdict } from './Problems';
+import { Occurs, Place, Verdict } from './Problems';
 import { ProblemLinks } from './Promises';
 import { RecordTable } from './Records';
 import { toolSections } from './toolSections';
@@ -199,8 +199,9 @@ function VerdictTable(): ReactNode {
   const { report } = useAnalysis();
   const rows = report.findings.filter(f => f.problem?.verdict);
   if (rows.length === 0) return null;
-  return <Part title={s.verdicts}><Table head={[t.fields.problem_id!, t.fields.result!, t.fields.reason!]} rows={rows.map(f => [
-    <ProblemLinks key="p" ids={[f.id]} />, <Verdict key="v" f={f} />, f.problem!.verdictReason ?? '—'])} /></Part>;
+  const often = rows.some(f => f.problem!.occurs);
+  return <Part title={s.verdicts}><Table head={[t.fields.problem_id!, t.fields.result!, ...(often ? [t.fields.occurs!] : []), t.fields.reason!]} rows={rows.map(f => [
+    <ProblemLinks key="p" ids={[f.id]} />, <Verdict key="v" f={f} />, ...(often ? [f.problem!.occurs ? <Occurs key="o" f={f} /> : '—'] : []), f.problem!.verdictReason ?? '—'])} /></Part>;
 }
 
 // The problems the summary chose to look at first, in its order, each with why.
@@ -211,7 +212,7 @@ export function Priorities({ heading = true }: { heading?: boolean }): ReactNode
   const list = <ol className="an-priorities">{rows.map(({ f, reason }) => <li key={f.id}>
     <button type="button" className="linklike" data-open-finding={f.id} onClick={() => openFinding(f.id)}>{f.displayTitle ?? f.title}</button>
     <p className="an-priority-meta">{reason}</p>
-    <p className="an-priority-marks"><span className="an-kind">{label(t.items, f.problem?.item ?? '')}</span> <span className="an-kind">{reportKo.severityBadge(label(reportKo.severity, f.severity))}</span> <Verdict f={f} /></p>
+    <p className="an-priority-marks"><span className="an-kind">{label(t.items, f.problem?.item ?? '')}</span> <span className="an-kind">{reportKo.severityBadge(label(reportKo.severity, f.severity))}</span> <Verdict f={f} /> <Occurs f={f} /></p>
   </li>)}</ol>;
   return heading ? <Part title={s.priorities}>{list}</Part> : list;
 }

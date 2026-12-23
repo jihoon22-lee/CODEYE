@@ -365,27 +365,20 @@ func (a *attempt) tellCarried(stage string, f *facts) {
 		} else if p.Again() {
 			argued = "다시 확인하지 못해 지난 판정을 두었다"
 		}
-		switch verdict.Str("verdict") {
-		case guide.VerdictFixed:
-			fixed = append(fixed, jsonLine(map[string]any{"id": p.id(), "title": entry.Str("title"), "reason": verdict.Str("reason")}))
-			continue
-		case guide.VerdictWrong:
-			continue
-		}
-		if p.Hidden {
-			continue
-		}
-		line := maps.Clone(p.Entry)
-		for _, field := range []string{"condition", "fix", "locations", "checklist_id", "promise_id"} {
-			delete(line, field)
-		}
-		for _, field := range []string{"verdict", "broken_promise", "user_harm", "severity", "occurs"} {
-			if s := verdict.Str(field); s != "" {
-				line[field] = s
+		line := map[string]any{"id": p.id(), "title": entry.Str("title")}
+		switch at := guide.Stand(entry, verdict); {
+		case at.Verdict == guide.VerdictFixed:
+			line["reason"] = verdict.Str("reason")
+			fixed = append(fixed, jsonLine(line))
+		case at.Verdict != guide.VerdictWrong && !p.Hidden:
+			line["result_item"], line["severity"], line["verdict"], line["this_time"] = at.Item, at.Severity, at.Verdict, argued
+			for field, text := range map[string]string{"occurs": at.Occurs, "impact": entry.Str("impact"), "broken_promise": verdict.Str("broken_promise"), "user_harm": verdict.Str("user_harm")} {
+				if text != "" {
+					line[field] = text
+				}
 			}
+			standing = append(standing, jsonLine(line))
 		}
-		line["this_time"] = argued
-		standing = append(standing, jsonLine(line))
 	}
 	f.add(fmt.Sprintf("지난 분석에서 찾아 아직 남은 문제 %d개. 앞 단계의 문제 목록에 있는 것은 이번에 새로 찾은 것이고, 둘 다 보고서에 나온다", len(standing)), standing...)
 	f.add(fmt.Sprintf("지난 분석의 문제 가운데 이번에 고쳐진 것을 확인한 문제 %d개. 먼저 볼 문제에 넣지 않는다", len(fixed)), fixed...)

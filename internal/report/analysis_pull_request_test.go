@@ -40,7 +40,7 @@ func newStagedPullRequest(t *testing.T) *stagesRun {
 func TestStagedPullRequestReport(t *testing.T) {
 	r := newStagedPullRequest(t).build(t)
 	want := map[string][2][]string{
-		ItemError: {{"problem_app-list-books-narrow-title-hidden", "problem_review-create-loan-double-lend", "problem_test-create-loan-limit"},
+		ItemError: {{"problem_review-create-loan-double-lend", "problem_app-list-books-narrow-title-hidden", "problem_test-create-loan-limit"},
 			{"problem_static-return-loan-undefined-name", "problem_review-import-books-partial-save"}},
 		ItemVulnerability: {{}, {"problem_review-delete-book-any-member"}},
 		ItemDocGap:        {{"problem_doc-overdue-mail-missing"}, nil},
@@ -165,7 +165,8 @@ func TestProblemsOutsideTheChangeAreChecked(t *testing.T) {
 		"in no list": func(r *Report) { r.Analysis.Results.Vulnerability.OutsideFindingIDs = nil },
 		"a problem of no place": func(r *Report) {
 			x := &r.Analysis.Results.Error
-			x.OutsideFindingIDs, x.FindingIDs, x.Count = append(slices.Clone(x.OutsideFindingIDs), x.FindingIDs[0]), x.FindingIDs[1:], 2
+			i := slices.IndexFunc(x.FindingIDs, func(id string) bool { return len(r.finding(t, id).Locations) == 0 })
+			x.OutsideFindingIDs, x.FindingIDs, x.Count = append(slices.Clone(x.OutsideFindingIDs), x.FindingIDs[i]), slices.Delete(slices.Clone(x.FindingIDs), i, i+1), 2
 		},
 	} {
 		r := newStagedPullRequest(t).build(t)

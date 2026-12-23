@@ -1,4 +1,4 @@
-"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1825, TC-1829, TC-1902).
+"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1825, TC-1829, TC-1902, TC-1913, TC-1924).
 
 scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
 `stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
@@ -11,11 +11,15 @@ upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 �
 2. 명령의 출력과 저장한 화면이 기록이 적은 해시로 저장되어 있다.
 3. 보고서의 분석 결과가 보고서 양식과 규칙에 맞고, 단계의 상태와 문제가 기록 그대로다. 보고서가 가리키는 출력과 화면을
    그 ID로 읽을 수 있고, 내보낸 Markdown과 HTML이 결과 항목으로 시작하며, 코드를 뺀 보고서에는 단계의 글이 없다.
+   보강할 부분까지 모든 문제가 재확인을 거치고, 재확인이 드물거나 지금은 생기지 않는다고 한 문제는 항목의 끝에 접히며,
+   먼저 볼 문제는 접히지 않은 확인된 문제에서만 고른다(TC-1913, `check_seldom`).
 4. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
 5. 저장된 점검 목록으로 두 번 더 분석한다(TC-1739, `check_saved_list`). 같은 소스는 목록을 만들려고 모델을 부르지
    않고, 바뀐 소스는 새 항목만 더한다. 사람이 고치고 뺀 것은 그대로고, 화면 밖 문제의 남음과 고쳐짐을 센다. 두 분석은
    바로 앞 분석의 보고서에서 막힌 곳과 문서를 이어받는다(TC-1902, `check_went_on`). 문서가 그대로여서 문서 읽기는
-   모델을 부르지 않고, 말없이 끝내려던 준비 단계는 한 번 돌아와 막힌 곳을 다시 적거나 풀렸다고 적는다.
+   모델을 부르지 않고, 말없이 끝내려던 준비 단계는 한 번 돌아와 막힌 곳을 다시 적거나 풀렸다고 적는다. 앞 보고서에
+   서 있는 문제도 이어진다(TC-1924). 어느 단계도 그것을 새로 적지 못하고, 재확인은 새 문제와 걸린 코드가 바뀌었거나
+   확인하지 못한 문제만 다시 따진다.
 6. 앱 단계는 화면을 아홉 번 저장한다(TC-1829). 가짜 모델 서버가 요청 하나에 그림을 여덟 개까지 받으면 대화 하나로 끝나고,
    두 개까지만 받으면 끊긴 대화가 남긴 것을 그림 없는 새 대화가 끝낸다. 화면은 모두 저장되고, 그림 없이 한 분석만
    그 사실을 단계 기록과 보고서의 한계에 적는다(TC-1825).
@@ -121,8 +125,26 @@ def check_records(root, records, stored, as_saved=()):
     # TC-1873: a text that named its item as the form does was sent back once and written again.
     texts = {t["item"]: t["text"] for t in records["summary"]["result"]["texts"]}
     sent_back = [item for item, text in texts.items() if text == "모의: 이 항목의 설명이다."]
-    assert "not_done" in sent_back and went_on(records["summary"])[0]["tools"]["record"]["refused"] == len(sent_back), texts
+    # So was the problem to see first that is no candidate (TC-1913).
+    assert "not_done" in sent_back and went_on(records["summary"])[0]["tools"]["record"]["refused"] == len(sent_back) + 1, texts
     return ran
+
+
+def check_seldom(analysis, records, problems):
+    """TC-1913: every problem is argued again, the improvements too. The ones the recheck calls rare or not happening now end
+    their item, still counted, unless they are severe, and none of them is one to see first."""
+    argued = sorted(v["problem_id"] for v in records["recheck"]["result"]["verdicts"])
+    assert argued == sorted(p["id"] for p in problems.values()), argued
+    folded = {}
+    for item in mock.SELDOM:
+        r = analysis["results"][item]
+        assert r["count"] == len(r["finding_ids"]), r
+        folded[item] = [problems[i]["id"] for i in r["finding_ids"][r["count"] - r.get("folded", 0):]]
+    assert folded == mock.SELDOM, folded
+    first = [problems[p["finding_id"]] for p in analysis["priorities"]]
+    assert first and all(p["verdict"] in ("reproduced", "confirmed_by_code") and p["id"] not in folded[p["result_item"]] for p in first), first
+    if not records["build"].get("condition"):
+        assert [p["id"] for p in first] == ["load-notes-lost-on-restart", "review-title-into-page-script", "test-add-note-empty-title"], first
 
 
 def check_analysis(session, run_id, source, records):
@@ -138,6 +160,7 @@ def check_analysis(session, run_id, source, records):
         assert stage["counts"]["commands"] == len(record["commands"]), stage
     written = sorted(p["id"] for r in records.values() for p in r["result"].get("problems", []))
     assert written and written == sorted(f["problem"]["id"] for f in report["findings"] if "problem" in f), written
+    check_seldom(analysis, records, {f["id"]: f["problem"] for f in report["findings"] if "problem" in f})
     hashes = {a["id"]: a["sha256"] for a in report["artifacts"]}
     files = 0
     for command in analysis["commands"]:
@@ -153,6 +176,7 @@ def check_analysis(session, run_id, source, records):
         text = body.decode().replace("\\", "")
         shown = [analysis["overview"], *(f["title"] for f in report["findings"] if "problem" in f and f["validation"] == "reproduced")]
         assert len(shown) > 1 and all(s in text for s in shown), (kind, [s for s in shown if s not in text])
+        assert "드물거나 지금은 생기지 않는 문제 1개" in text, kind
     bare, _ = session.request("GET", f"runs/{run_id}/report", raw=True)
     assert "모의" not in bare.decode(), "코드를 뺀 보고서에 단계의 글이 있습니다"
     return files
@@ -179,6 +203,22 @@ def check_progress(session, project_id, run_id, view, records):
     return len(told)
 
 
+def check_problems_went_on(last, earlier, records):
+    """TC-1924: the problems the last report left standing go on. No stage records one of them again, and the recheck argues
+    only the new ones and those whose code changed or that nobody could settle."""
+    standing = {p["id"] for p in (f["problem"] for f in last["findings"] if "problem" in f) if p.get("verdict") not in ("wrong", "fixed")}
+    left = {p["entry"]["id"]: p for p in earlier["problems"]}
+    assert set(left) == standing and not earlier["more_problems"], (sorted(left), sorted(standing))
+    new = [p["id"] for r in records.values() for p in r["result"].get("problems", [])]
+    assert not standing & set(new), (new, sorted(standing))
+    again = [i for i, p in left.items() if p["state"] != "same" or p["verdict"]["verdict"] == "unconfirmed"]
+    recheck = records["recheck"]
+    verdicts = {v["problem_id"]: v["verdict"] for v in recheck["result"]["verdicts"]}
+    assert sorted(verdicts) == sorted(new + again) and len(recheck["conversations"]) == len(verdicts), (verdicts, new, again)
+    fixed = [i for i, v in verdicts.items() if v == "fixed"]
+    assert fixed == [i for i in mock.FIXED if i in left and left[i]["state"] == "changed"], verdicts
+
+
 def check_went_on(last, report, records, ran, cleared):
     """TC-1902: the stages go on from the report of the last analysis. Its documents are taken as they were, and what stopped
     its build is recorded again or cleared, after the model tried to end without a word of it."""
@@ -186,6 +226,7 @@ def check_went_on(last, report, records, ran, cleared):
     earlier = records["environment"]["earlier"]
     assert earlier["run_id"] == last["run_id"] and earlier["compared"] and not earlier["left_out"], earlier
     assert all("earlier" not in r for name, r in records.items() if name != "environment")
+    check_problems_went_on(last, earlier, records)
     documents = records["documents"]["result"]
     assert documents["files"] == before["documents"]["records"]["files"], documents["files"]
     promises = [(p["id"], p["text"], f"{p['location']['path']}:{p['location']['start_line']}") for p in last["analysis"]["promises"]]
@@ -264,13 +305,15 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
     if not ran:
         return ". 명령을 실행하지 않아 화면 밖 문제는 견주지 않음", pictured
 
-    # A problem seen only by using the app keeps its identity through the saved item: the one that is
-    # still there persists, the one that is gone was looked at again and is fixed.
-    comparison = session.request("GET", f"runs/{third}/comparison?revision=1&baseline={second}")
-    names = {f["id"]: f["problem"]["id"] for report in (before, after) for f in report["findings"] if "problem" in f}
+    # A problem seen only by using the app keeps its identity. The one that is still there persists. The one that is
+    # gone is fixed where the recheck was handed it and says so, not because the model found it no more.
+    comparison = session.request("GET", f"runs/{third}/comparison?revision=1&baseline={first}")
+    names = {f["id"]: f["problem"]["id"] for report in (first_report, after) for f in report["findings"] if "problem" in f}
     states = {names[side["finding_id"]]: e["state"] for e in comparison["entries"] for side in e["current"] + e["baseline"] if side["finding_id"] in names}
     assert comparison["comparable"], comparison["not_comparable_reason"]
-    assert states["load-notes-lost-on-restart"] == "persisting" and states["app-notes-page-no-form"] == "resolved_observed", states
+    fixed = any(v["problem_id"] == "app-notes-page-no-form" and v["verdict"] == "fixed" for v in records["recheck"]["result"]["verdicts"])
+    assert states["load-notes-lost-on-restart"] == "persisting", states
+    assert states["app-notes-page-no-form"] == ("resolved_observed" if fixed else "absent_unverified"), (fixed, states)
     return "", pictured
 
 
@@ -280,7 +323,7 @@ def run(base, root, env, probe_env):
     directory = base / "stages"
     directory.mkdir(mode=0o700)
     if opencode is None or opencode_major(opencode, directory) != 2:
-        print("SKIP: 단계 분석 smoke(TC-1717, TC-1739, TC-1902): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
+        print("SKIP: 단계 분석 smoke(TC-1717, TC-1739, TC-1902, TC-1913, TC-1924): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
         return False
     binary = base / "codeye"
     subprocess.run(["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE stage_smoke"], env=probe_env, capture_output=True, check=True, timeout=10)
@@ -343,8 +386,9 @@ def run(base, root, env, probe_env):
         print(f"  대화 {sum(len(r['conversations']) for r in records.values())}개, 명령 {commands}개, 화면 {screens}개, 보고서로 읽은 파일 {files}개, 진행으로 받은 대화 번호 {told}개, {took:.0f}초")
         cli("stop", "--config", config)
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
+        print("PASS: 모든 문제를 다시 확인하고, 드물거나 지금은 생기지 않는 문제를 접고, 먼저 볼 문제를 나머지에서 고름(TC-1913)")
         print("PASS: 저장된 점검 목록으로 두 번 더 분석(TC-1739)" + again)
-        print("PASS: 두 분석이 앞 분석의 막힌 곳과 문서를 이어받음(TC-1902)" + ("" if ran else ". 명령을 실행하지 않아 막힌 곳은 보지 않음"))
+        print("PASS: 두 분석이 앞 분석의 막힌 곳과 문서, 남은 문제를 이어받음(TC-1902, TC-1924)" + ("" if ran else ". 명령을 실행하지 않아 막힌 곳은 보지 않음"))
         print("PASS: 그림을 여덟 개, 두 개까지 받는 모델 서버(TC-1825, TC-1829)" if pictured and refused else "SKIP: 그림을 적게 받는 모델 서버(TC-1825, TC-1829): 격리 공간이나 브라우저가 없습니다")
         return True
     finally:

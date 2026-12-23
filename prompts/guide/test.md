@@ -67,7 +67,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "test-create-order-zero-quantity", "result_item": "error", "severity": "medium",
+  "id": "test-create-order-zero-quantity", "result_item": "error", "severity": "medium", "occurs": "rare",
   "title": "수량이 0인 주문이 저장된다", "condition": "수량 0으로 주문할 때", "impact": "빈 주문이 목록과 매출에 섞인다",
   "locations": ["internal/order/service.go:41"], "evidence": ["C24"], "fix": "수량이 1보다 작으면 400으로 답한다", "checklist_id": "create-order"}}
 ```

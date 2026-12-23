@@ -67,7 +67,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "app-create-order-twice", "result_item": "error", "severity": "high",
+  "id": "app-create-order-twice", "result_item": "error", "severity": "high", "occurs": "sometimes",
   "title": "주문 버튼을 두 번 누르면 주문이 둘 생긴다", "condition": "응답 전에 한 번 더 누를 때",
   "impact": "같은 물건을 두 번 산다", "evidence": ["C41"], "fix": "같은 요청을 한 번만 처리한다",
   "checklist_id": "create-order"}}

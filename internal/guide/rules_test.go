@@ -82,6 +82,9 @@ func TestWrongEntryIsRefusedWithItsField(t *testing.T) {
 		"missing without a search":  {"conformance.checks", of("conformance.checks", 3, Entry{"searched": nil}), "searched: 꼭"},
 		"verdict without evidence":  {"recheck.verdicts", of("recheck.verdicts", 0, Entry{"evidence": nil}), "evidence: 꼭"},
 		"verdict without a harm":    {"recheck.verdicts", of("recheck.verdicts", 0, Entry{"user_harm": nil}), "user_harm: 꼭"},
+		"verdict without how often": {"recheck.verdicts", of("recheck.verdicts", 0, Entry{"occurs": nil}), "occurs: 꼭"},
+		"problem without how often": {"test.problems", of("test.problems", 0, Entry{"occurs": nil}), "occurs: 꼭"},
+		"how often in other words":  {"test.problems", of("test.problems", 0, Entry{"occurs": "often"}), "occurs: 쓸 수 없는 값"},
 		"wrong without a proof":     {"recheck.verdicts", of("recheck.verdicts", 5, Entry{"locations": nil, "evidence": nil}), "locations, evidence"},
 		"problem without a place":   {"test.problems", of("test.problems", 1, Entry{"locations": nil, "evidence": nil}), "locations, evidence"},
 		"no such checklist item":    {"test.checks", of("test.checks", 0, Entry{"checklist_id": "logout"}), "checklist_id: 점검 목록에 없는"},
@@ -92,7 +95,7 @@ func TestWrongEntryIsRefusedWithItsField(t *testing.T) {
 		"problem of another stage":  {"load.problems", of("load.problems", 0, Entry{"id": "test-create-loan-limit"}), "이미 쓴 문제 id"},
 		"placeless without an item": {"load.problems", of("load.problems", 0, Entry{"locations": nil, "checklist_id": nil}), "checklist_id: 코드 위치가 없는"},
 		"promise only improvable":   {"conformance.checks", of("conformance.checks", 4, Entry{"problem_ids": any1("test-import-books-untested")}), "보강할 부분"},
-		"priority that was wrong":   {"summary.priorities", of("summary.priorities", 0, Entry{"problem_id": "review-book-sort-query-injection"}), "틀림으로 끝난"},
+		"priority that was wrong":   {"summary.priorities", of("summary.priorities", 0, Entry{"problem_id": "review-book-sort-query-injection"}), "problem_id: 먼저 볼 문제의 후보가 아니다"},
 		"a name like a key":         {"test.problems", of("test.problems", 0, Entry{"id": "sk-" + strings.Repeat("a", 24)}), "id: 비밀번호나 키"},
 		"screen nobody saved":       {"app.checks", of("app.checks", 0, Entry{"screenshot": "ghost.png"}), "screenshot: 저장한 화면이 아니다"},
 	} {

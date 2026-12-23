@@ -284,13 +284,35 @@ func TestSharesFollowTheGuide(t *testing.T) {
 	if !slices.Equal(got, []int{1, 1, 1}) || over != len(p.toRecheck(r))-3 {
 		t.Errorf("recheck %v, %d over", got, over)
 	}
-	severity := -1
-	for _, e := range p.toRecheck(r) {
-		n := slices.Index(severities, e.Str("severity"))
-		if n < severity || !Rechecked(e.Str("result_item")) {
-			t.Errorf("%s out of order or not argued again", e.Str("id"))
-		}
-		severity = n
+	if got, want := len(p.toRecheck(r)), len(p.Problems(r)); got != want {
+		t.Errorf("%d of %d problems are argued again", got, want)
+	}
+}
+
+// TC-1907: every problem is argued again, the improvements after all the
+// others and the severe ones first in each part, so that a limit leaves out
+// the slight improvements first.
+func TestImprovementsAreArguedAgainLast(t *testing.T) {
+	p := pack(t)
+	var problems []Entry
+	for _, x := range []string{"improvement medium a", "error low b", "vulnerability medium c", "doc_gap high d", "improvement low e", "improvement medium f", "error medium g", "error critical h"} {
+		f := strings.Fields(x)
+		problems = append(problems, Entry{"id": f[2], "result_item": f[0], "severity": f[1]})
+	}
+	r := resultOf(problems, nil)
+	if got := strings.Join(fields(p.toRecheck(r), "id"), ""); got != "hdcgbafe" {
+		t.Errorf("argued again in the order %s", got)
+	}
+	shares, over, _ := p.Shares(p.Stage("recheck"), r, 6, 6)
+	var got []string
+	for _, s := range shares {
+		got = append(got, strings.Join(s.ids(), "+"))
+	}
+	if strings.Join(got, "") != "hdcgba" || strings.Join(fields(over, "id"), "") != "fe" {
+		t.Errorf("a limit of 6 takes %v and leaves %v", got, fields(over, "id"))
+	}
+	if gaps := p.Missing(p.Stage("recheck"), r, map[string][]Entry{"verdicts": {{"problem_id": "h"}}}, nil, nil); len(gaps) != 1 || strings.Join(gaps[0].Names, "") != "dcgbafe" {
+		t.Errorf("left open: %+v", gaps)
 	}
 }
 

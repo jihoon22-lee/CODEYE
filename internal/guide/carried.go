@@ -32,27 +32,25 @@ func (r *Result) carried(id string) *Carried {
 	return nil
 }
 
-// severity is how severe the last verdict left the problem.
-func (c Carried) severity() string {
-	if s := c.Verdict.Str("severity"); slices.Contains(severities, s) {
-		return s
-	}
-	return c.Entry.Str("severity")
-}
+// stand is where the last verdict left the problem.
+func (c Carried) stand() Standing { return Stand(c.Entry, c.Verdict) }
 
 // handed is the problem as the recheck is given it: the entry of the stage
-// that found it, as severe as the last verdict left it.
+// that found it, standing where the last verdict left it.
 func (c Carried) handed() Entry {
-	e := maps.Clone(c.Entry)
-	e["severity"] = c.severity()
+	e, at := maps.Clone(c.Entry), c.stand()
+	e["result_item"], e["severity"] = at.Item, at.Severity
+	if at.Occurs != "" {
+		e["occurs"] = at.Occurs
+	}
 	return e
 }
 
-// alike reports a new problem that may be c: of the same kind, on lines of
-// one file that overlap. Where neither has a place the checklist item stands
-// for it.
+// alike reports a new problem that may be c: of the same kind, as it was found
+// or as the last verdict left it, on lines of one file that overlap. Where
+// neither has a place the checklist item stands for it.
 func (c Carried) alike(e Entry) bool {
-	if e.Str("result_item") != c.Entry.Str("result_item") {
+	if item := e.Str("result_item"); item != c.Entry.Str("result_item") && item != c.stand().Item {
 		return false
 	}
 	mine, its := e.Strs("locations"), slices.Concat(c.Entry.Strs("locations"), c.Verdict.Strs("locations"))
@@ -113,7 +111,11 @@ func (b *Book) fixed(e Entry) (field, text string) {
 // that does not change it: a verdict without one is as severe as the stage
 // that found the problem said.
 func (b *Book) ownSeverity(e Entry) {
-	if c := b.before.carried(e.Str("problem_id")); c != nil && e.Str("severity") == "" && c.severity() != c.Entry.Str("severity") {
-		e["severity"] = c.severity()
+	c := b.before.carried(e.Str("problem_id"))
+	if c == nil || e.Str("severity") != "" {
+		return
+	}
+	if last := c.stand().Severity; last != c.Entry.Str("severity") {
+		e["severity"] = last
 	}
 }

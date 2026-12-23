@@ -10,27 +10,36 @@ import (
 // says otherwise. Its code changed: a fix can be in app/loans.py.
 func carry(t *testing.T, id, item, severity string, set, verdict Entry) Carried {
 	t.Helper()
-	e := clone(t, Entry{"id": id, "result_item": item, "severity": severity, "title": "제목 " + id, "condition": "x", "impact": "x", "fix": "x", "locations": []any{"app/loans.py:60-71"}}, set)
+	e := clone(t, Entry{"id": id, "result_item": item, "severity": severity, "occurs": OccursUsual, "title": "제목 " + id, "condition": "x", "impact": "x", "fix": "x", "locations": []any{"app/loans.py:60-71"}}, set)
 	return Carried{Entry: e, Verdict: verdict, Again: true, Fix: func(p string) bool { return p == "app/loans.py" }}
+}
+
+// argued is a verdict on a problem that harms a user, set over it.
+func argued(t *testing.T, verdict string, set Entry) Entry {
+	t.Helper()
+	return clone(t, Entry{"verdict": verdict, "reason": "x", "occurs": OccursUsual, "broken_promise": "", "user_harm": "x"}, set)
 }
 
 func names(l []Entry) string { return strings.Join(fields(l, "id"), " ") }
 
 // TC-1919: what an earlier analysis left to argue again is argued with what
 // this one found, the severe ones first and a new one before an old one that
-// is as severe. The last verdict says how severe an old one is. One whose
-// verdict stands is handed to nobody, and the limit counts both.
+// is as severe, and the improvements last. An old one is as severe, and of the
+// kind, that the last verdict says. One whose verdict stands is handed to
+// nobody, and the limit counts both.
 func TestCarriedProblemsAreArguedWithTheNewOnes(t *testing.T) {
 	p, r := pack(t), example(t)
 	r.Stages = map[string]*StageResult{"test": {Lists: map[string][]Entry{listProblems: {
-		{"id": "new-low", "result_item": "error", "severity": "low"}, {"id": "new-high", "result_item": "error", "severity": "high"}, {"id": "new-medium", "result_item": "error", "severity": "medium"}}}}}
-	settled := carry(t, "old-settled", "error", "critical", nil, Entry{"verdict": VerdictReproduced, "reason": "x"})
+		{"id": "new-low", "result_item": "error", "severity": "low"}, {"id": "new-better", "result_item": "improvement", "severity": "medium"},
+		{"id": "new-high", "result_item": "error", "severity": "high"}, {"id": "new-medium", "result_item": "error", "severity": "medium"}}}}}
+	settled := carry(t, "old-settled", "error", "critical", nil, argued(t, VerdictReproduced, nil))
 	settled.Again = false
 	hidden := settled
 	hidden.Entry, hidden.Hidden = clone(t, settled.Entry, Entry{"id": "old-hidden"}), true
 	r.Earlier.Problems = []Carried{settled,
-		carry(t, "old-lowered", "error", "critical", nil, Entry{"verdict": VerdictReproduced, "reason": "x", "severity": "low"}),
-		carry(t, "old-high", "vulnerability", "high", nil, Entry{"verdict": VerdictByCode, "reason": "x"}),
+		carry(t, "old-lowered", "error", "critical", nil, argued(t, VerdictReproduced, Entry{"severity": "low", "occurs": OccursRare})),
+		carry(t, "old-harmless", "error", "medium", nil, argued(t, VerdictReproduced, Entry{"user_harm": ""})),
+		carry(t, "old-high", "vulnerability", "high", nil, argued(t, VerdictByCode, nil)),
 		carry(t, "old-open", "error", "medium", nil, nil), hidden}
 	st := p.Stage("recheck")
 	order := func(limit int) (string, string) {
@@ -44,14 +53,17 @@ func TestCarriedProblemsAreArguedWithTheNewOnes(t *testing.T) {
 		}
 		return strings.Join(out, " "), names(over)
 	}
-	if got, over := order(100); got != "new-high old-high new-medium old-open new-low old-lowered" || over != "" {
+	if got, over := order(100); got != "new-high old-high new-medium old-open new-low old-lowered new-better old-harmless" || over != "" {
 		t.Errorf("argued %q, over %q", got, over)
 	}
-	if got, over := order(4); got != "new-high old-high new-medium old-open" || over != "new-low old-lowered" {
+	if got, over := order(4); got != "new-high old-high new-medium old-open" || over != "new-low old-lowered new-better old-harmless" {
 		t.Errorf("argued %q, over %q", got, over)
 	}
 	shares, _, _ := p.Shares(st, r, 6, 100)
-	if e := shares[5][st.Each[0]][0]; e.Str("severity") != "low" || e.Str("condition") != "x" || r.Earlier.Problems[1].Entry.Str("severity") != "critical" {
+	if e := shares[5][st.Each[0]][0]; e.Str("severity") != "low" || e.Str("occurs") != OccursRare || e.Str("condition") != "x" || r.Earlier.Problems[1].Entry.Str("severity") != "critical" {
+		t.Errorf("handed out as %v", e)
+	}
+	if e := shares[7][st.Each[0]][0]; e.Str("result_item") != ItemImprovement || r.Earlier.Problems[2].Entry.Str("result_item") != "error" {
 		t.Errorf("handed out as %v", e)
 	}
 
@@ -64,7 +76,7 @@ func TestCarriedProblemsAreArguedWithTheNewOnes(t *testing.T) {
 	if g := p.Missing(st, r, verdicts, share, nil); len(g) != 0 || p.Rest(st, r, verdicts, share) != nil {
 		t.Errorf("%v", g)
 	}
-	if g := p.Missing(st, r, verdicts, nil, nil); len(g) != 1 || !slices.Equal(g[0].Names, []string{"new-high", "new-medium", "old-open", "new-low", "old-lowered"}) {
+	if g := p.Missing(st, r, verdicts, nil, nil); len(g) != 1 || !slices.Equal(g[0].Names, []string{"new-high", "new-medium", "old-open", "new-low", "old-lowered", "new-better", "old-harmless"}) {
 		t.Errorf("%v", g)
 	}
 }
@@ -73,11 +85,11 @@ func TestCarriedProblemsAreArguedWithTheNewOnes(t *testing.T) {
 // what the last one said, not what the stage that found it did.
 func TestSeverityOfACarriedProblemStays(t *testing.T) {
 	b, h, r := bookAt(t, "recheck", nil)
-	r.Earlier.Problems = []Carried{carry(t, "old-lowered", "error", "high", nil, Entry{"verdict": VerdictReproduced, "reason": "x", "severity": "low"}),
-		carry(t, "old-as-found", "error", "high", nil, Entry{"verdict": VerdictReproduced, "reason": "x"})}
+	r.Earlier.Problems = []Carried{carry(t, "old-lowered", "error", "high", nil, argued(t, VerdictReproduced, Entry{"severity": "low"})),
+		carry(t, "old-as-found", "error", "high", nil, argued(t, VerdictReproduced, nil))}
 	record := func(id string, set Entry) Entry {
 		t.Helper()
-		e := clone(t, Entry{"problem_id": id, "verdict": VerdictByCode, "reason": "그대로다", "locations": []any{"app/loans.py:61"}, "broken_promise": "", "user_harm": "x"}, set)
+		e := clone(t, argued(t, VerdictByCode, Entry{"problem_id": id, "locations": []any{"app/loans.py:61"}}), set)
 		if _, faults, err := h.Record(listVerdicts, raw(t, e)); err != nil || faults != nil {
 			t.Fatalf("%s: %s %v", id, texts(faults), err)
 		}
@@ -102,10 +114,10 @@ func TestSeverityOfACarriedProblemStays(t *testing.T) {
 // its code changed. A line in a changed file shows it, or a command that ran
 // to its end; without either nothing is confirmed.
 func TestFixedNeedsAChangeAndAProof(t *testing.T) {
-	unchanged := carry(t, "old-unchanged", "error", "high", nil, Entry{"verdict": VerdictUnconfirmed, "reason": "x"})
+	unchanged := carry(t, "old-unchanged", "error", "high", nil, argued(t, VerdictUnconfirmed, nil))
 	unchanged.Fix = nil
 	verdict := func(id string, set Entry) Entry {
-		return clone(t, Entry{"problem_id": id, "verdict": VerdictFixed, "reason": "이제 거절한다", "locations": []any{"app/loans.py:61"}}, set)
+		return clone(t, Entry{"problem_id": id, "verdict": VerdictFixed, "occurs": OccursNone, "reason": "이제 거절한다", "locations": []any{"app/loans.py:61"}}, set)
 	}
 	for name, c := range map[string]struct {
 		entry Entry
@@ -149,8 +161,9 @@ func TestFixedNeedsAChangeAndAProof(t *testing.T) {
 // it is recorded again.
 func TestCarriedProblemIsNotRecordedAgain(t *testing.T) {
 	r0 := example(t)
-	r0.Earlier.Problems = []Carried{carry(t, "old-renew-reserved", "error", "medium", Entry{"checklist_id": "create-loan"}, Entry{"verdict": VerdictReproduced, "reason": "x", "locations": []any{"app/db.py:12-14"}}),
+	r0.Earlier.Problems = []Carried{carry(t, "old-renew-reserved", "error", "medium", Entry{"checklist_id": "create-loan"}, argued(t, VerdictReproduced, Entry{"locations": []any{"app/db.py:12-14"}})),
 		carry(t, "old-renew-twice", "error", "low", nil, nil),
+		carry(t, "old-harmless", "error", "low", Entry{"locations": []any{"app/books.py:20"}}, argued(t, VerdictByCode, Entry{"user_harm": ""})),
 		carry(t, "old-screen-empty", "error", "medium", Entry{"locations": nil, "checklist_id": "list-books"}, nil)}
 	p := pack(t)
 	open := func(stage string) (*Book, *Hand) {
@@ -158,7 +171,7 @@ func TestCarriedProblemIsNotRecordedAgain(t *testing.T) {
 		return b, b.Hand(nil)
 	}
 	problem := func(id string, set Entry) Entry {
-		return clone(t, Entry{"id": id, "result_item": "error", "severity": "low", "title": "x", "condition": "x", "impact": "x", "fix": "x", "locations": []any{"app/loans.py:70-80"}}, set)
+		return clone(t, Entry{"id": id, "result_item": "error", "severity": "low", "occurs": OccursUsual, "title": "x", "condition": "x", "impact": "x", "fix": "x", "locations": []any{"app/loans.py:70-80"}}, set)
 	}
 	b, h := open("code_review")
 	refused := func(h *Hand, e Entry, want ...string) {
@@ -195,13 +208,42 @@ func TestCarriedProblemIsNotRecordedAgain(t *testing.T) {
 	refused(other, problem("review-db", Entry{"locations": []any{"app/cli.py:50", "app/db.py:14"}}), "old-renew-reserved(")
 	refused(other, problem("review-renew-once-more", nil), "old-renew-twice(")
 	refused(other, problem("review-renew-once-more", Entry{"locations": []any{"app/ghost.py:1"}}), "프로젝트에 없는 파일")
+	// The last verdict made an improvement of one: it is met again as either.
+	for _, item := range []string{ItemImprovement, "error"} {
+		refused(b.Hand(nil), problem("review-books", Entry{"result_item": item, "locations": []any{"app/books.py:20"}}), "old-harmless(")
+	}
+	taken(b.Hand(nil), listProblems, problem("review-books-doc", Entry{"result_item": "doc_gap", "locations": []any{"app/books.py:20"}}))
 
 	// Without a place the checklist item stands for it.
 	_, h = open("app")
 	refused(h, problem("app-list", Entry{"locations": nil, "evidence": []any{"C8"}, "checklist_id": "list-books"}), "old-screen-empty(")
 	taken(h, listProblems, problem("app-list", Entry{"locations": nil, "evidence": []any{"C8"}, "checklist_id": "list-books"}))
 	taken(h, listProblems, problem("app-loan", Entry{"locations": nil, "evidence": []any{"C8"}, "checklist_id": "create-loan"}))
-	taken(h, listProblems, problem("app-books", Entry{"locations": []any{"app/books.py:20"}, "checklist_id": "list-books"}))
+	taken(h, listProblems, problem("app-books", Entry{"locations": []any{"app/books.py:30"}, "checklist_id": "list-books"}))
 }
 
 func mustText(e Entry) string { return e.Str("id") + e.Str("checklist_id") }
+
+// TC-1923: the summary chooses among the problems of an earlier analysis too,
+// as this recheck left them or else the last one. One that is fixed now is
+// none to see first, nor one a person put aside.
+func TestCarriedProblemsAreCandidates(t *testing.T) {
+	p := pack(t)
+	r := resultOf([]Entry{{"id": "new-medium", "result_item": "error", "severity": "medium", "occurs": OccursUsual}}, []Entry{
+		argued(t, VerdictReproduced, Entry{"problem_id": "new-medium"}), argued(t, VerdictByCode, Entry{"problem_id": "old-open", "severity": "low"}),
+		{"problem_id": "old-fixed", "verdict": VerdictFixed, "occurs": OccursNone}, {"problem_id": "old-wrong", "verdict": VerdictWrong, "occurs": OccursNone}})
+	hidden := carry(t, "old-hidden", "error", "critical", nil, argued(t, VerdictReproduced, nil))
+	hidden.Hidden = true
+	r.Earlier.Problems = []Carried{hidden}
+	for id, verdict := range map[string]Entry{"old-high": argued(t, VerdictReproduced, Entry{"severity": "high"}), "old-open": argued(t, VerdictUnconfirmed, nil), "old-left-open": argued(t, VerdictUnconfirmed, nil),
+		"old-rare": argued(t, VerdictReproduced, Entry{"occurs": OccursRare}), "old-fixed": argued(t, VerdictReproduced, nil), "old-wrong": argued(t, VerdictReproduced, nil), "old-never-argued": nil} {
+		r.Earlier.Problems = append(r.Earlier.Problems, carry(t, id, "error", "medium", nil, verdict))
+	}
+	var got []string
+	for _, c := range p.Candidates(r, nil) {
+		got = append(got, c.Problem.Str("id")+" "+c.Severity)
+	}
+	if want := []string{"old-high high", "new-medium medium", "old-open low"}; !slices.Equal(got, want) {
+		t.Errorf("%v", got)
+	}
+}

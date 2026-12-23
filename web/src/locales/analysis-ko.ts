@@ -33,6 +33,7 @@ export const analysisKo = {
     looked: '본 것',
     stagesOf: '이 항목을 보는 단계',
     unconfirmed: (n: number) => `확인 못 함 ${n}`,
+    folded: (n: number) => `드물거나 지금은 생기지 않음 ${n}`,
     outside: (n: number) => `이 PR의 변경 밖 ${n}`,
     count: (n: number) => `${n}건`,
     features: (n: number) => `${n}개`,
@@ -84,6 +85,13 @@ export const analysisKo = {
     unconfirmed: '확인 못 함',
     wrong: '틀림',
   } as Record<string, string>,
+  // How often a problem happens.
+  occurs: {
+    usual: '흔히 생김',
+    sometimes: '가끔 생김',
+    rare: '드물게 생김',
+    none: '지금은 생기지 않음',
+  } as Record<string, string>,
   problem: {
     when: '언제',
     what: '무엇이 생기나',
@@ -102,6 +110,7 @@ export const analysisKo = {
     movedHere: (item: string) => `${item}에서 옮김: 어긴 약속과 사용자에게 생기는 일이 없습니다.`,
     confirmed: '확인된 문제',
     unconfirmed: '확인 못 한 문제',
+    folded: (n: number) => `드물거나 지금은 생기지 않는 문제 ${n}개`,
     wrong: (n: number) => `다시 보니 틀린 것 ${n}건`,
     hidden: (n: number) => `사람이 판정해 숨긴 것 ${n}건`,
     none: '찾은 문제가 없습니다.',
@@ -230,7 +239,7 @@ export const analysisKo = {
     title: '막힌 것', unblock: '푸는 방법', evidence: '명령', verdict: '판단', problem_id: '문제', problem_ids: '문제', finding_ids: '도구 결과',
     description: '흐름', subject: '견준 것', passed: '통과', failed: '실패', skipped: '건너뜀', checklist_id: '점검 항목', target: '대상',
     concurrency: '동시', requests: '요청', failures: '실패', requests_per_second: '초당 처리', p50_ms: '절반(ms)', p95_ms: '95%(ms)',
-    action: '한 일', expected: '나와야 하는 것', actual: '나온 것', stored: '저장한 것',
+    action: '한 일', expected: '나와야 하는 것', actual: '나온 것', stored: '저장한 것', occurs: '얼마나 자주',
   } as Record<string, string>,
   values: {
     applies: { true: '해당', false: '해당 없음' },

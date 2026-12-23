@@ -513,7 +513,8 @@ func TestPullRequestFromAFork(t *testing.T) {
 
 // TC-1766: a problem belongs to the change by its places: on a changed line,
 // a few lines from one, where lines were only removed, or in the declaration
-// a changed line stands in. The summary is told which do not.
+// a changed line stands in. The summary is told which do not, and chooses the
+// ones to see first from the others.
 func TestProblemsNearTheChange(t *testing.T) {
 	turn := func(c *chat) opencode.Reply {
 		if c.stage == "code_review" {
@@ -530,6 +531,9 @@ func TestProblemsNearTheChange(t *testing.T) {
 	}
 	if text := r.handed("summary"); !strings.Contains(text, "바뀐 줄 근처가 아닌 문제") || !strings.Contains(text, "in-audit, in-mail") {
 		t.Error("the summary is not told what lies outside the change")
+	}
+	if got := r.toSeeFirst(); !slices.Equal(got, []string{"both", "in-take", "test-order-total"}) {
+		t.Errorf("the summary chooses from %v", got)
 	}
 
 	near := func(f source.ChangedFile, place string) bool {

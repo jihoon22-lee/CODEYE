@@ -262,6 +262,271 @@ func TestProblemPlaces(t *testing.T) {
 	}
 }
 
+// placeOfProblem is the item a problem stands in and the part of its list:
+// confirmed, unconfirmed and folded in the order they are read, or wrong,
+// hidden and outside.
+func placeOfProblem(r Report, id string) string {
+	for _, item := range ProblemItems {
+		x := r.Analysis.Results.Of(item)
+		open := x.Count - x.Folded
+		switch i := slices.Index(x.FindingIDs, "problem_"+id); {
+		case i >= open:
+			return item + " folded"
+		case i >= open-x.Unconfirmed:
+			return item + " unconfirmed"
+		case i >= 0:
+			return item + " confirmed"
+		}
+		for part, ids := range map[string][]string{"wrong": x.WrongFindingIDs, "hidden": x.HiddenFindingIDs, "outside": x.OutsideFindingIDs} {
+			if slices.Contains(ids, "problem_"+id) {
+				return item + " " + part
+			}
+		}
+	}
+	return "nowhere"
+}
+
+// TC-1908: the problems of an item are read confirmed ones first, then the
+// ones that were not confirmed, then folded the ones that are rare or do not
+// happen now, and in each the severe ones, the ones that break a promise and
+// the ones that happen often come first.
+func TestOrderOfTheProblemsOfAnItem(t *testing.T) {
+	r := newStagesRun(t).build(t)
+	for item, want := range map[string]struct {
+		ids                 []string
+		unconfirmed, folded int
+	}{
+		ItemError: {[]string{"problem_static-return-loan-undefined-name", "problem_review-create-loan-double-lend", "problem_app-list-books-narrow-title-hidden",
+			"problem_test-create-loan-limit", "problem_review-import-books-partial-save"}, 1, 0},
+		ItemVulnerability: {[]string{"problem_review-delete-book-any-member"}, 0, 0},
+		ItemDocGap:        {[]string{"problem_doc-overdue-mail-missing", "problem_doc-import-encoding-cp949"}, 0, 0},
+		ItemImprovement:   {[]string{"problem_load-list-books-slow", "problem_review-list-books-page-over-end", "problem_test-import-books-untested"}, 0, 2},
+	} {
+		x := r.Analysis.Results.Of(item)
+		if !slices.Equal(x.FindingIDs, want.ids) || x.Count != len(want.ids) || x.Unconfirmed != want.unconfirmed || x.Folded != want.folded {
+			t.Errorf("%s: %v, %d unconfirmed, %d folded", item, x.FindingIDs, x.Unconfirmed, x.Folded)
+		}
+	}
+	for id, want := range map[string]string{"static-return-loan-undefined-name": "usual", "test-create-loan-limit": "sometimes", "review-list-books-page-over-end": "rare", "static-book-sort-query-injection": "none"} {
+		if got := r.finding(t, "problem_"+id).Problem.Occurs; got != want {
+			t.Errorf("%s happens %q, the recheck says %s", id, got, want)
+		}
+	}
+}
+
+// TC-1908: an improvement is argued again like every other problem, and its
+// verdict decides where it stands.
+func TestVerdictOnAnImprovement(t *testing.T) {
+	const id = "load-list-books-slow"
+	for _, c := range []struct {
+		name       string
+		edit       func(v map[string]any)
+		place      string
+		verdict    string
+		validation string
+		refuted    int
+	}{
+		{"reproduced", func(v map[string]any) { v["verdict"], v["evidence"] = "reproduced", []any{"C49"} }, "improvement confirmed", VerdictReproduced, ValidationReproduced, 1},
+		{"confirmed by the code", func(map[string]any) {}, "improvement confirmed", VerdictByCode, ValidationSupported, 1},
+		{"wrong", func(v map[string]any) { v["verdict"] = "wrong" }, "improvement wrong", VerdictWrong, ValidationRefuted, 2},
+		{"unconfirmed", func(v map[string]any) { v["verdict"] = "unconfirmed" }, "improvement unconfirmed", VerdictUnconfirmed, ValidationInconclusive, 1},
+		{"no answer", func(v map[string]any) { v["problem_id"] = "another-problem" }, "improvement unconfirmed", VerdictUnconfirmed, ValidationInconclusive, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStagesRun(t)
+			c.edit(s.entry(t, "recheck", "verdicts", "problem_id", id))
+			// Another one is confirmed and one is folded, so every part has its place.
+			s.entry(t, "recheck", "verdicts", "problem_id", "test-import-books-untested")["occurs"] = "usual"
+			r := s.build(t)
+			f := r.finding(t, "problem_"+id)
+			if got := placeOfProblem(r, id); got != c.place || f.Problem.Verdict != c.verdict || f.Validation != c.validation || f.Problem.Occurs != "sometimes" ||
+				(f.Reference == RefRecheckRefuted) != (c.verdict == VerdictWrong) || f.Problem.RecordedItem != "" {
+				t.Errorf("it stands %s: %+v %+v", got, f, f.Problem)
+			}
+			if x := r.Analysis.Results.Improvement; x.Folded != 1 || placeOfProblem(r, "test-import-books-untested") != "improvement confirmed" || placeOfProblem(r, "review-list-books-page-over-end") != "improvement folded" {
+				t.Errorf("%+v", x)
+			}
+			if r.Summary.RefutedFindings != c.refuted || slices.Contains(r.Summary.Priorities, f.ID) || slices.Contains(r.Overview.Opening.Actions, f.ID) {
+				t.Errorf("%+v, to check first %v", r.Summary, r.Overview.Opening.Actions)
+			}
+		})
+	}
+}
+
+// TC-1908: what the recheck says of how often a problem happens and how
+// severe it is decides whether it is folded. A folded one stays in the count,
+// is not counted as unconfirmed again and is never one to check first.
+func TestSeldomProblemsAreFolded(t *testing.T) {
+	const limit, weakness = "test-create-loan-limit", "review-delete-book-any-member"
+	harmless := func(v map[string]any) { v["broken_promise"], v["user_harm"] = "", "" }
+	all := newStagesRun(t).build(t).Summary
+	for _, c := range []struct {
+		name, id string
+		edit     func(p, v map[string]any)
+		want     string
+	}{
+		{"rare", limit, func(_, v map[string]any) { v["occurs"] = "rare" }, "error folded"},
+		{"not now", limit, func(_, v map[string]any) { v["occurs"] = "none" }, "error folded"},
+		{"rare and severe", limit, func(_, v map[string]any) { v["occurs"], v["severity"] = "rare", "high" }, "error confirmed"},
+		{"rare to the stage only", limit, func(p, _ map[string]any) { p["occurs"] = "rare" }, "error confirmed"},
+		{"rare to the stage and not said again", limit, func(p, v map[string]any) { p["occurs"] = "rare"; delete(v, "occurs") }, "error folded"},
+		{"rare and not confirmed", limit, func(_, v map[string]any) { v["occurs"], v["verdict"] = "rare", "unconfirmed" }, "error folded"},
+		{"rare and wrong", limit, func(_, v map[string]any) { v["occurs"], v["verdict"] = "rare", "wrong" }, "error wrong"},
+		{"rare and harmless", limit, func(_, v map[string]any) { v["occurs"] = "rare"; harmless(v) }, "improvement folded"},
+		{"a rare weakness", weakness, func(p, v map[string]any) { p["severity"], v["occurs"] = "medium", "rare" }, "vulnerability confirmed"},
+		{"a weakness nobody can use", weakness, func(p, v map[string]any) { p["severity"], v["occurs"] = "medium", "none" }, "vulnerability folded"},
+		{"a rare weakness that harms nobody", weakness, func(p, v map[string]any) { p["severity"], v["occurs"] = "medium", "rare"; harmless(v) }, "improvement folded"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStagesRun(t)
+			stage := map[string]string{limit: "test", weakness: "code_review"}[c.id]
+			c.edit(s.entry(t, stage, "problems", "id", c.id), s.entry(t, "recheck", "verdicts", "problem_id", c.id))
+			r := s.build(t)
+			if got := placeOfProblem(r, c.id); got != c.want {
+				t.Fatalf("it stands %s, want %s", got, c.want)
+			}
+			if x := r.Analysis.Results.Error; x.Unconfirmed != 1 {
+				t.Errorf("%d unconfirmed problems beside the folded ones", x.Unconfirmed)
+			}
+			f, folded := r.finding(t, "problem_"+c.id), strings.HasSuffix(c.want, "folded")
+			first := slices.Contains(r.Summary.Priorities, f.ID) || slices.Contains(r.Overview.Opening.Actions, f.ID) || slices.Contains(r.Overview.Opening.RemainingPriorities, f.ID)
+			if folded && first {
+				t.Error("a folded problem is one to check first")
+			}
+			if confirmed := f.Validation == ValidationReproduced && f.Problem.ResultItem != ItemImprovement; confirmed && r.Summary.ActionableFindings != all.ActionableFindings {
+				t.Errorf("%d problems to act on, %d with none of them folded", r.Summary.ActionableFindings, all.ActionableFindings)
+			}
+		})
+	}
+}
+
+// TC-1908: a tool result stands where the grading put it when its problem is
+// a confirmed improvement, and behind a folded problem it is no item to check
+// first either. A secrets result stays one: no judgement of a model folds it.
+func TestToolResultsOfSeldomProblems(t *testing.T) {
+	s := newStagesRun(t)
+	s.entry(t, "static_analysis", "problems", "id", "static-book-sort-query-injection")["result_item"] = ItemImprovement
+	s.entry(t, "recheck", "verdicts", "problem_id", "static-book-sort-query-injection")["verdict"] = "confirmed_by_code"
+	if o := s.build(t).observation(t, rowBookSort); o.Reference != RefNoisyRule {
+		t.Errorf("the result of an improvement stands at %q", o.Reference)
+	}
+
+	const fee = "static-return-loan-undefined-name"
+	first := func(r Report, row string) bool {
+		return slices.ContainsFunc(r.Overview.Opening.Actions, func(id string) bool { return slices.Contains(r.finding(t, id).ObservationIDs, row) })
+	}
+	s = newStagesRun(t)
+	s.entry(t, "static_analysis", "problems", "id", fee)["severity"] = "medium"
+	v := s.entry(t, "recheck", "verdicts", "problem_id", fee)
+	v["occurs"], v["verdict"] = "rare", "unconfirmed"
+	r := s.build(t)
+	if o := r.observation(t, rowFee); o.Reference != "" || placeOfProblem(r, fee) != "error folded" || first(r, rowFee) {
+		t.Errorf("the result of a folded problem stands at %q, to check first %v", o.Reference, r.Overview.Opening.Actions)
+	}
+
+	const key = "static-key-in-source"
+	s = newStagesRun(t)
+	s.rows["gitleaks"][0].rule, s.rows["gitleaks"][0].path = "private-key", "app/auth.py"
+	j := s.entry(t, "static_analysis", "judgements", "id", "test-password")
+	j["verdict"], j["problem_id"] = JudgedFix, key
+	s.set("static_analysis", "problems", append(s.list("static_analysis", "problems"), map[string]any{"id": key, "result_item": ItemVulnerability, "title": "소스에 키가 있다", "severity": "medium", "occurs": "none",
+		"condition": "저장소를 받은 사람이 파일을 열 때", "impact": "키가 보인다", "locations": []any{"app/auth.py:14"}, "fix": "키를 바꾸고 소스에서 뺀다"}))
+	s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), map[string]any{"problem_id": key, "verdict": "confirmed_by_code", "occurs": "none", "reason": "쓰는 곳이 없는 키다",
+		"locations": []any{"app/auth.py:14"}, "broken_promise": "", "user_harm": "키를 다시 쓰면 새어 나간다"}))
+	r = s.build(t)
+	if o := r.observation(t, rowPassword); o.Reference != "" || placeOfProblem(r, key) != "vulnerability folded" || !first(r, rowPassword) {
+		t.Errorf("a secrets result whose problem is %s stands at %q, to check first %v", placeOfProblem(r, key), o.Reference, r.Overview.Opening.Actions)
+	}
+}
+
+// TC-1909: the records of a run that ended before a problem said how often it
+// happens become a report too: nothing is folded, and an improvement nobody
+// argued again is not confirmed.
+func TestRecordsWithoutHowOften(t *testing.T) {
+	s := newStagesRun(t)
+	for _, st := range fixtureStages {
+		for _, list := range []string{"problems", "verdicts"} {
+			for _, e := range s.list(st.id, list) {
+				delete(e.(map[string]any), "occurs")
+			}
+		}
+	}
+	s.set("recheck", "verdicts", slices.DeleteFunc(s.list("recheck", "verdicts"), func(e any) bool {
+		return slices.Contains([]string{"load-list-books-slow", "test-import-books-untested"}, entry(e.(map[string]any)).str("problem_id"))
+	}))
+	r := s.build(t)
+	for item, want := range map[string]struct {
+		ids         []string
+		unconfirmed int
+	}{
+		ItemError: {[]string{"problem_review-create-loan-double-lend", "problem_static-return-loan-undefined-name", "problem_app-list-books-narrow-title-hidden",
+			"problem_test-create-loan-limit", "problem_review-import-books-partial-save"}, 1},
+		ItemImprovement: {[]string{"problem_review-list-books-page-over-end", "problem_load-list-books-slow", "problem_test-import-books-untested"}, 2},
+	} {
+		x := r.Analysis.Results.Of(item)
+		if !slices.Equal(x.FindingIDs, want.ids) || x.Unconfirmed != want.unconfirmed || x.Folded != 0 {
+			t.Errorf("%s: %v, %d unconfirmed, %d folded", item, x.FindingIDs, x.Unconfirmed, x.Folded)
+		}
+	}
+	for _, f := range r.Findings {
+		if f.Problem != nil && (f.Problem.Occurs != "" || f.Problem.Verdict == "") {
+			t.Errorf("%s: %+v", f.ID, f.Problem)
+		}
+	}
+	body, err := Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(body, []byte(`"folded"`)) || bytes.Contains(body, []byte(`"occurs"`)) {
+		t.Error("the report says what the records do not")
+	}
+	if _, err := Unmarshal(body); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TC-1909: a report whose folded problems are not counted, stand before the
+// others or do not say how often they happen is refused, and so is one of an
+// earlier builder that folds any.
+func TestFoldedProblemsAreChecked(t *testing.T) {
+	problem := func(r *Report, id string) *FindingProblem {
+		for i := range r.Findings {
+			if r.Findings[i].ID == "problem_"+id {
+				x := *r.Findings[i].Problem
+				r.Findings[i].Problem = &x
+				return &x
+			}
+		}
+		t.Fatalf("no problem %s", id)
+		return nil
+	}
+	const folded, slow = "test-import-books-untested", "load-list-books-slow"
+	for name, edit := range map[string]func(*Report){
+		"more than it lists":        func(r *Report) { r.Analysis.Results.Improvement.Folded = 4 },
+		"fewer than none":           func(r *Report) { r.Analysis.Results.Improvement.Folded = -1 },
+		"one counted twice":         func(r *Report) { r.Analysis.Results.Improvement.Unconfirmed = 1 },
+		"one that does not say":     func(r *Report) { problem(r, folded).Occurs = "" },
+		"an unknown word":           func(r *Report) { problem(r, slow).Occurs = "often" },
+		"an improvement not argued": func(r *Report) { problem(r, slow).Verdict = "" },
+		"an unconfirmed one before a confirmed one": func(r *Report) {
+			x := &r.Analysis.Results.Error
+			x.FindingIDs[3], x.FindingIDs[4] = x.FindingIDs[4], x.FindingIDs[3]
+		},
+		"of an earlier builder": func(r *Report) { r.Builder.Version = "43" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newStagesRun(t).build(t)
+			if err := validateAnalysis(r, nil); err != nil {
+				t.Fatal(err)
+			}
+			edit(&r)
+			if err := validateAnalysis(r, nil); err == nil {
+				t.Error("accepted")
+			}
+		})
+	}
+}
+
 // TC-1673, code problems: two problems of one file are two identities by the
 // declaration each stands in, and one keeps its own when the lines move or
 // the model words it another way, so a person's judgement of it carries. In

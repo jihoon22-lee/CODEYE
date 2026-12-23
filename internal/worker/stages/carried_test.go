@@ -1,7 +1,6 @@
 package stages
 
 import (
-	"cmp"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -193,19 +192,19 @@ func judged(l []map[string]any) string {
 
 // TC-1919: the recheck argues the problems of the last analysis whose code
 // changed, that were not confirmed, or that nobody said how often they happen,
-// with the new ones: the severe ones first, a new one before an old one. The
-// others keep their verdicts without a conversation, and so does one a person
-// put aside.
+// with the new ones: the severe ones first, a new one before an old one, the
+// improvements last. The others keep their verdicts without a conversation, and
+// so does one a person put aside.
 func TestOnlyWhatChangedIsArguedAgain(t *testing.T) {
 	r := carriedOn(t, theLeft(), linked(storeChanged), analyse)
 	r.spaces.answers["pytest"], r.spaces.code["pytest"] = "11 passed, 1 failed\n", 1
 	r.all()
-	const want = "left-no-occurs review-order-negative left-open test-order-total left-changed left-never-argued"
+	const want = "left-no-occurs review-order-negative left-open test-order-total left-changed review-order-names left-never-argued"
 	if got := shares(r.model.of("recheck")); got != want {
 		t.Errorf("argued %s, want %s", got, want)
 	}
 	d, p := r.docs["recheck"], r.parts["recheck"]
-	if p.Status != "done" || d.Condition != "" || len(p.Lists["verdicts"]) != 6 {
+	if p.Status != "done" || d.Condition != "" || len(p.Lists["verdicts"]) != 7 {
 		t.Errorf("%s %q, %s", p.Status, p.Reason, judged(p.Lists["verdicts"]))
 	}
 	var states []string
@@ -230,10 +229,10 @@ func TestAProblemTheRecheckDidNotComeToKeepsItsVerdict(t *testing.T) {
 	r.h.cfg.Limits.Problems = 3
 	r.all()
 	d, p := r.docs["recheck"], r.parts["recheck"]
-	if got := judged(p.Lists["verdicts"]); got != "left-no-occurs=confirmed_by_code review-order-negative=confirmed_by_code left-open=confirmed_by_code test-order-total=unconfirmed" {
+	if got := judged(p.Lists["verdicts"]); got != "left-no-occurs=confirmed_by_code review-order-negative=confirmed_by_code left-open=confirmed_by_code test-order-total=unconfirmed review-order-names=unconfirmed" {
 		t.Error(got)
 	}
-	const why = "문제 1개는 다시 따지지 못해 확인 못 함으로 남겼다. 지난 분석의 문제 2개는 다시 따지지 못해 지난 판정을 그대로 두었다"
+	const why = "문제 2개는 다시 따지지 못해 확인 못 함으로 남겼다. 지난 분석의 문제 2개는 다시 따지지 못해 지난 판정을 그대로 두었다"
 	if p.Status != "partial" || p.Reason != why || d.Why != guide.WhyOverLimit {
 		t.Errorf("%s %q %s", p.Status, p.Reason, d.Why)
 	}
@@ -315,7 +314,7 @@ func TestNothingToArgueAgain(t *testing.T) {
 // changed or the file with the problem is gone.
 func TestWhatShowsThatAProblemIsFixed(t *testing.T) {
 	fixed := func(id string, more object) object {
-		e := object{"problem_id": id, "verdict": "fixed", "reason": "이제 거절한다"}
+		e := object{"problem_id": id, "verdict": "fixed", "occurs": "none", "reason": "이제 거절한다"}
 		maps.Copy(e, more)
 		return e
 	}
@@ -481,7 +480,7 @@ func argues(verdicts map[string]object) func(c *chat) opencode.Reply {
 		if !said {
 			return analyse(c)
 		}
-		e := object{"problem_id": c.share()[0], "reason": "다시 보았다", "locations": []string{"app/store.py:3"}, "broken_promise": "", "user_harm": "주문을 잃는다"}
+		e := object{"problem_id": c.share()[0], "occurs": "usual", "reason": "다시 보았다", "locations": []string{"app/store.py:3"}, "broken_promise": "", "user_harm": "주문을 잃는다"}
 		maps.Copy(e, v)
 		c.record("verdicts", e)
 		return c.finish("done", "", "")
@@ -552,12 +551,16 @@ func reportOf(t *testing.T, r *rig, run, finished string) []byte {
 		return l
 	}
 	add := func(stage string, e, v guide.Entry, fingerprint string, commands []string, earlier *report.ProblemEarlier) {
-		f := report.Finding{ID: e.Str("id"), Title: e.Str("title"), Impact: e.Str("impact"), Severity: cmp.Or(v.Str("severity"), e.Str("severity")), Locations: places(e), Fingerprint: fingerprint,
+		at := guide.Stand(e, v)
+		f := report.Finding{ID: e.Str("id"), Title: e.Str("title"), Impact: e.Str("impact"), Severity: at.Severity, Locations: places(e), Fingerprint: fingerprint,
 			FingerprintBasis: &report.FingerprintBasis{Scheme: "fp2"}, Recommendation: report.Recommendation{Summary: e.Str("fix")},
 			Conditions: []report.Condition{{Statement: e.Str("condition"), EvidenceIDs: []string{"again"}}}, Claims: []report.Claim{{EvidenceIDs: []string{"first"}}},
-			Problem: &report.FindingProblem{ID: e.Str("id"), Stage: stage, ResultItem: e.Str("result_item"), Verdict: v.Str("verdict"), VerdictReason: v.Str("reason"), BrokenPromise: v.Str("broken_promise"), UserHarm: v.Str("user_harm"),
+			Problem: &report.FindingProblem{ID: e.Str("id"), Stage: stage, ResultItem: at.Item, Occurs: at.Occurs, Verdict: at.Verdict, VerdictReason: v.Str("reason"), BrokenPromise: v.Str("broken_promise"), UserHarm: v.Str("user_harm"),
 				ChecklistID: e.Str("checklist_id"), PromiseID: e.Str("promise_id"), Commands: append([]string{}, commands...), Earlier: earlier}}
-		if f.Severity != e.Str("severity") {
+		if at.Item != e.Str("result_item") {
+			f.Problem.RecordedItem = e.Str("result_item")
+		}
+		if at.Severity != e.Str("severity") {
 			f.Problem.RecordedSeverity = e.Str("severity")
 		}
 		for _, l := range places(v) {
@@ -604,8 +607,8 @@ func reportOf(t *testing.T, r *rig, run, finished string) []byte {
 // TC-1924: a problem stays from one analysis to the next until one finds it
 // fixed or wrong, whatever becomes of the ones between: without a model, and
 // when it was stopped after the checklist. It keeps its name, its identity, its
-// text and when it was found first, and the commands that show it are those of
-// the analysis that ran them.
+// text, when it was found first and how often it happens, and the commands that
+// show it are those of the analysis that ran them.
 func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 	finds := func(found map[string][]object, verdicts map[string]object) func(c *chat) opencode.Reply {
 		again := argues(verdicts)
@@ -630,14 +633,11 @@ func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 	}
 	// next is the attempt after the one last is the report of.
 	next := func(last []byte, were, files map[string]string, turn func(c *chat) opencode.Reply) *rig {
-		r := analyzedAfter(t, last, were, files, turn)
-		for _, p := range r.job.Checklist.Earlier.Problems {
-			p.Entry["occurs"] = "usual"
-		}
-		return r
+		return analyzedAfter(t, last, were, files, turn)
 	}
 	// leaves is what an attempt leaves: each problem with the analyses that
-	// found it and that ran its commands, and its last verdict.
+	// found it and that ran its commands, and its last verdict with how often
+	// it happens.
 	leaves := func(last []byte) string {
 		e, err := report.EarlierAnalysis(last, func(report.Finding, int) bool { return false })
 		if err != nil {
@@ -649,7 +649,7 @@ func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 			if p.Fingerprint != "fp2:"+x.Str("id") || x.Str("title") != x.Str("id") || x.Str("condition") != "수량이 0보다 작을 때" || x.Str("fix") != "거절한다" || p.Stage != "code_review" {
 				t.Errorf("%+v", p)
 			}
-			out = append(out, strings.TrimSpace(x.Str("id")+" "+p.FoundRunID+"/"+p.EvidenceRunID+" "+guide.Entry(p.Verdict).Str("verdict")+" "+strings.Join(p.Commands, ",")))
+			out = append(out, strings.TrimSpace(x.Str("id")+" "+p.FoundRunID+"/"+p.EvidenceRunID+" "+guide.Entry(p.Verdict).Str("verdict")+" "+guide.Entry(p.Verdict).Str("occurs")+" "+strings.Join(p.Commands, ",")))
 		}
 		return strings.Join(out, "\n")
 	}
@@ -661,15 +661,15 @@ func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 	}
 
 	first := newRig(t, testBase(), Limits{}, finds(map[string][]object{"code_review": {at("save-twice", "error", "high", "app/store.py:3"), at("report-total", "error", "medium", "app/reports.py:5"), at("report-names", "improvement", "low", "app/reports.py:9")}},
-		map[string]object{"save-twice": {"verdict": "reproduced", "evidence": []string{"C7"}}, "report-total": {"verdict": "confirmed_by_code", "locations": []string{"app/reports.py:5"}}}))
+		map[string]object{"save-twice": {"verdict": "reproduced", "evidence": []string{"C7"}}, "report-total": {"verdict": "confirmed_by_code", "occurs": "rare", "locations": []string{"app/reports.py:5"}}, "report-names": {"verdict": "unconfirmed"}}))
 	first.project(linked(nil))
 	first.model.lenient = true
 	first.all()
 	one := reportOf(t, first, "run_1", "2026-12-20T03:00:00Z")
-	want("the first", one, "save-twice run_1/run_1 reproduced C7", "report-total run_1/run_1 confirmed_by_code", "report-names run_1/run_1")
+	want("the first", one, "save-twice run_1/run_1 reproduced usual C7", "report-total run_1/run_1 confirmed_by_code rare", "report-names run_1/run_1 unconfirmed usual")
 
-	// The second finds another one, and argues again what changed and what had
-	// no verdict.
+	// The second finds another one, and argues again what changed and what was
+	// not confirmed.
 	second := next(one, linked(nil), linked(storeChanged), finds(map[string][]object{"code_review": {at("order-total", "error", "medium", "app/orders.py:5")}},
 		map[string]object{"save-twice": {"verdict": "reproduced", "evidence": []string{"C7"}}, "report-names": {"verdict": "confirmed_by_code", "locations": []string{"app/reports.py:9"}}, "order-total": {"verdict": "confirmed_by_code", "locations": []string{"app/orders.py:5"}}}))
 	second.all()
@@ -677,7 +677,7 @@ func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 		t.Errorf("the second argued %s", got)
 	}
 	two := reportOf(t, second, "run_2", "2026-12-21T03:00:00Z")
-	all := []string{"save-twice run_1/run_2 reproduced C7", "report-total run_1/run_1 confirmed_by_code", "order-total run_2/run_2 confirmed_by_code", "report-names run_1/run_2 confirmed_by_code"}
+	all := []string{"save-twice run_1/run_2 reproduced usual C7", "report-total run_1/run_1 confirmed_by_code rare", "order-total run_2/run_2 confirmed_by_code usual", "report-names run_1/run_2 confirmed_by_code usual"}
 	want("the second", two, all...)
 
 	// The third may not ask a model, and the fourth is stopped after the
@@ -697,11 +697,11 @@ func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 
 	// The fifth finds the source as the fourth did, and argues what changed for
 	// that one. The two it settles are gone from what it leaves.
-	fifth := next(four, linked(ordered), linked(ordered), finds(nil, map[string]object{"order-total": {"verdict": "fixed", "locations": []string{"app/orders.py:5"}}, "save-twice": {"verdict": "wrong"}}))
+	fifth := next(four, linked(ordered), linked(ordered), finds(nil, map[string]object{"order-total": {"verdict": "fixed", "occurs": "none", "locations": []string{"app/orders.py:5"}}, "save-twice": {"verdict": "wrong"}}))
 	fifth.all()
 	if got := shares(fifth.model.of("recheck")); got != "save-twice order-total" {
 		t.Errorf("the fifth argued %s", got)
 	}
 	five := reportOf(t, fifth, "run_5", "2026-12-24T03:00:00Z")
-	want("the fifth", five, "report-total run_1/run_1 confirmed_by_code", "report-names run_1/run_2 confirmed_by_code")
+	want("the fifth", five, "report-total run_1/run_1 confirmed_by_code rare", "report-names run_1/run_2 confirmed_by_code usual")
 }

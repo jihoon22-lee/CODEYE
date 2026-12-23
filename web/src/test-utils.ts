@@ -1,5 +1,7 @@
 // @ts-expect-error TS2591
 import { readFileSync } from 'node:fs';
+// @ts-expect-error TS2591
+import { gunzipSync } from 'node:zlib';
 import { vi } from 'vitest';
 
 // The codes the server can send, read from the constants of its source (a file under internal/) whose
@@ -14,6 +16,10 @@ export const apiEnum = (before: string): string[] => {
   const list = at < 0 ? null : /enum:\s*\[([^\]]*)\]/.exec(text.slice(at));
   return (list?.[1] ?? '').split(',').map(v => v.trim().replaceAll("'", '')).filter(v => v !== '' && v !== 'null');
 };
+
+// A report as an earlier builder stored it (internal/report/testdata/builder<N>).
+export const storedReport = (file: string) =>
+  JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(`../internal/report/testdata/${file}.json.gz`))));
 
 export type Call = { method: string; url: string; headers: Record<string, string>; body: unknown; credentials?: RequestCredentials };
 export type Handler = (call: Call) => Response | Promise<Response> | 'network';

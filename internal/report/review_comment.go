@@ -75,7 +75,8 @@ func ActionItems(r Report) []Finding {
 // LineCommentItems are the findings a run comments on the changed lines of its
 // pull request, in the order they are sent: the action items, or of an
 // analysis by stages the errors, vulnerabilities and document gaps of the
-// change that the recheck confirmed, most severe first.
+// change that the recheck confirmed, most severe first. A folded one waits in
+// the report.
 func LineCommentItems(r Report) []Finding {
 	if r.Analysis == nil {
 		return ActionItems(r)
@@ -110,7 +111,8 @@ func FirstProblems(r Report) []Finding {
 }
 
 // openProblems are the errors, vulnerabilities and document gaps on their
-// items' lists, confirmed ones first and each part most severe first.
+// items' lists without the folded ones, confirmed ones first and each part
+// most severe first.
 func openProblems(r Report) []Finding {
 	byID := make(map[string]Finding, len(r.Findings))
 	for _, f := range r.Findings {
@@ -118,7 +120,8 @@ func openProblems(r Report) []Finding {
 	}
 	var out []Finding
 	for _, item := range []string{ItemError, ItemVulnerability, ItemDocGap} {
-		for _, id := range r.Analysis.Results.Of(item).FindingIDs {
+		x := r.Analysis.Results.Of(item)
+		for _, id := range x.FindingIDs[:len(x.FindingIDs)-x.Folded] {
 			out = append(out, byID[id])
 		}
 	}

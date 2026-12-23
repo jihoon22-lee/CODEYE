@@ -161,9 +161,10 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 		if hiddenDisposition[f.Disposition] {
 			s.HiddenFindings++
 		}
-		if improvement(f) {
+		if improvement(f) && f.Validation != ValidationRefuted {
 			// An improvement is neither to fix nor to confirm: the analysis
-			// lists it in its own result item.
+			// lists it in its own result item. One the recheck found wrong
+			// is counted with the other wrong problems.
 			continue
 		}
 		// A static analysis row with an answered recheck counts as a
@@ -184,6 +185,11 @@ func ComputeSummaryAt(version string, findings []Finding, obs []Observation) Sum
 			}
 			if !hiddenDisposition[f.Disposition] {
 				s.ActionableFindings++
+				if f.Problem != nil && standingOf(f).Folded() {
+					// Counted, never one to check first: it is rare or does
+					// not happen now.
+					continue
+				}
 				cands = append(cands, cand{f, summaryClass(f)})
 			}
 		case "unreviewed", "inconclusive":

@@ -62,7 +62,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "review-login-outside-redirect", "result_item": "vulnerability", "severity": "high",
+  "id": "review-login-outside-redirect", "result_item": "vulnerability", "severity": "high", "occurs": "sometimes",
   "title": "로그인한 뒤 다른 사이트로 보낸다", "condition": "로그인 주소의 next에 바깥 주소가 있을 때",
   "impact": "가짜 로그인 화면에 비밀번호를 넣는다", "locations": ["internal/http/login.go:58"],
   "fix": "/로 시작하는 자기 사이트의 경로만 받는다", "checklist_id": "log-in"}}

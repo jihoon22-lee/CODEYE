@@ -56,11 +56,11 @@
           "entry": {
             "id": "review-sign-in-no-limit", "result_item": "vulnerability", "severity": "medium", "title": "틀린 비밀번호를 몇 번이든 넣을 수 있다",
             "condition": "한 이메일에 비밀번호를 바꿔 가며 되풀이해 보낼 때", "impact": "쉬운 비밀번호를 쓰는 회원의 계정이 열린다", "locations": ["src/auth/login.ts:42-60"],
-            "fix": "한 계정에 잇달아 틀리면 잠시 막는다", "checklist_id": "sign-in"
+            "fix": "한 계정에 잇달아 틀리면 잠시 막는다", "occurs": "sometimes", "checklist_id": "sign-in"
           },
           "verdict": {
             "verdict": "reproduced", "reason": "틀린 비밀번호를 200번 보내도 모두 401이고 막히지 않았다", "locations": ["src/auth/login.ts:51"],
-            "broken_promise": "", "user_harm": "남이 자기 계정에 들어온다"
+            "broken_promise": "", "user_harm": "남이 자기 계정에 들어온다", "occurs": "sometimes"
           },
           "commands": ["C31", "C58"],
           "evidence_run_id": "0198d2a4-6b1e-7c55-8a10-2f7f3f7f1b02",

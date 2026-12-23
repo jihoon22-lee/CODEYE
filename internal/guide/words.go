@@ -21,6 +21,7 @@ var formWords = map[string]string{
 	VerdictReproduced: "재현됨", VerdictByCode: "코드로 확인함", VerdictUnconfirmed: "확인하지 못함", VerdictWrong: "틀림", VerdictFixed: "고쳐짐",
 	itemVulnerability: "취약점", itemDocGap: "문서와 구현 차이", ItemImprovement: "보강할 부분",
 	"severity": "심각도", "critical": "매우 높음", "high": "높음", "medium": "보통", "low": "낮음",
+	"occurs": "얼마나 자주 생기는지", OccursUsual: "흔히 생김", OccursSometimes: "가끔 생김", OccursRare: "드물게 생김",
 
 	"web_app": "웹 앱", "api_server": "API 서버", "desktop_app": "데스크톱 앱",
 	"risky_code": "위험한 코드", "input_boundary": "외부 입력을 받는 곳", "shared_state": "공유 상태", "data_storage": "저장하는 곳", "frequent_change": "자주 바뀌는 곳",

@@ -123,12 +123,20 @@ func problemOf(f Finding, run, finished string) checklist.Problem {
 			e[field] = id
 		}
 	}
+	if p.Occurs != "" {
+		// The report keeps one value: the recheck's, or that of the stage that
+		// found the problem where the recheck says none.
+		e["occurs"] = p.Occurs
+	}
 	basis, _ := json.Marshal(f.FingerprintBasis)
 	out := checklist.Problem{Stage: p.Stage, Entry: e, Commands: append([]string{}, p.Commands...), EvidenceRunID: run, FoundRunID: run, FoundAt: finished, Fingerprint: f.Fingerprint, FingerprintBasis: basis}
 	if p.VerdictReason != "" {
 		v := map[string]any{"verdict": p.Verdict, "reason": p.VerdictReason, "broken_promise": p.BrokenPromise, "user_harm": p.UserHarm}
 		if p.RecordedSeverity != "" {
 			v["severity"] = f.Severity
+		}
+		if p.Occurs != "" {
+			v["occurs"] = p.Occurs
 		}
 		// The verdict names places of its own where it does not stand on what
 		// the stage that found the problem named.

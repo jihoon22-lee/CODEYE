@@ -374,8 +374,9 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 	slices.SortStableFunc(sorted, func(a, b Finding) int {
 		return cmp.Compare(sevRank(b.Severity), sevRank(a.Severity))
 	})
-	headings := []string{"review.reading_actions", "review.reading_limited", "review.reading_secondary_findings",
+	headings := []string{"review.reading_actions", "review.reading_limited", "review.reading_secondary_findings", "review.reading_seldom",
 		"review.reading_refuted", "review.reading_disposition", "review.reading_related_records"}
+	seldom := v.R.Analysis.folded()
 	var duplicates map[string]bool
 	if v.Summary {
 		duplicates = duplicateReadingFindings(sorted, v.R.Observations)
@@ -388,11 +389,13 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 		group := 0
 		switch {
 		case duplicates[f.ID]:
-			group = 5
+			group = 6
 		case f.Validation == ValidationRefuted:
-			group = 3
-		case hiddenDisposition[f.Disposition]:
 			group = 4
+		case hiddenDisposition[f.Disposition]:
+			group = 5
+		case seldom[f.ID]:
+			group = 3
 		case findingSecondary(f):
 			group = 2
 		case f.Validation != ValidationSupported && f.Validation != ValidationReproduced:
@@ -403,7 +406,7 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 			part.Findings = append(part.Findings, f)
 			continue
 		}
-		if group <= 2 {
+		if group <= 3 {
 			part.Cards = append(part.Cards, v.findingCard(f))
 			continue
 		}

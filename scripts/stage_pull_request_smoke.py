@@ -120,7 +120,7 @@ def check_pull_request(session, state, fake, run_id, project, work, head):
     # One result comment made of the items, and a line comment on the changed line alone.
     comment = posted(session, run_id)
     [result] = fake.comment_list(REPOSITORY, 7)
-    for want in (head, "에러", "이 PR의 변경 밖", "모의: 제목의 태그가 화면에서 실행된다"):
+    for want in (head, "에러", "이 PR의 변경 밖", "모의: 제목의 태그가 화면에서 실행된다", "1건(그중 1개는 드물거나 지금은 생기지 않는다)"):
         assert want in result["body"], (want, result["body"])
     assert comment["inline"]["state"] == "posted", comment
     [review] = fake.review_list(REPOSITORY, 7)

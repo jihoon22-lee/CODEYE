@@ -1,8 +1,10 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -125,11 +127,15 @@ func problemFinding(t *testing.T, r Report, id string) *Finding {
 // TC-1916: the problems of a stored report that still stand go on as their
 // stage and the recheck recorded them, the most severe first: before the
 // recheck moved them, with the commands that show them and what they are known
-// by. One the recheck found wrong does not.
+// by. One the recheck found wrong does not. A report of builder 43 says nothing
+// of how often they happen and has no verdict on what can be improved.
 func TestTheProblemsAReportLeaves(t *testing.T) {
-	r := newStagesRun(t).build(t)
-	for _, builder := range []string{BuilderVersion, "43"} {
-		r.Builder.Version = builder
+	var before Report
+	if err := json.Unmarshal(storedBody(t, filepath.Join("testdata", "builder43", "report-stages.json.gz")), &before); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Report{newStagesRun(t).build(t), before} {
+		builder := r.Builder.Version
 		by, ids, whole := left(t, r, nobodyHid)
 		if want := []string{
 			// The recheck made the one of the narrow window a severe one.
@@ -145,33 +151,41 @@ func TestTheProblemsAReportLeaves(t *testing.T) {
 			"review-create-loan-double-lend": `{"stage": "code_review", "commands": ["C54"],
 				"entry": {"id": "review-create-loan-double-lend", "result_item": "error", "severity": "high", "title": "같은 책이 두 회원에게 동시에 대여된다",
 					"condition": "두 회원이 같은 책을 거의 동시에 빌릴 때", "impact": "한 회원은 빌렸다고 안내받고도 책을 받지 못한다", "locations": ["app/loans.py:31-46"],
-					"fix": "빌리는 UPDATE에 대여 중이 아니라는 조건을 넣고 바뀐 줄 수를 확인한다", "checklist_id": "create-loan", "promise_id": "lend-book"},
+					"fix": "빌리는 UPDATE에 대여 중이 아니라는 조건을 넣고 바뀐 줄 수를 확인한다", "occurs": "sometimes", "checklist_id": "create-loan", "promise_id": "lend-book"},
 				"verdict": {"verdict": "reproduced", "reason": "새 책 하나를 스무 명이 함께 빌리니 201이 둘 나왔다. 읽는 곳과 저장하는 곳이 다른 트랜잭션이고 DB에도 막는 제약이 없다",
-					"locations": ["app/loans.py:31-46", "app/db.py:30"], "broken_promise": "회원이 책을 빌리고 돌려준다(README.md:20)", "user_harm": "빌렸다고 안내받은 회원이 책을 받지 못한다"}}`,
+					"locations": ["app/loans.py:31-46", "app/db.py:30"], "occurs": "sometimes", "broken_promise": "회원이 책을 빌리고 돌려준다(README.md:20)", "user_harm": "빌렸다고 안내받은 회원이 책을 받지 못한다"}}`,
 			// The recheck gave it another severity, and it has no place in the code.
 			"app-list-books-narrow-title-hidden": `{"stage": "app", "commands": ["C35", "C55"],
 				"entry": {"id": "app-list-books-narrow-title-hidden", "result_item": "error", "severity": "medium", "title": "휴대전화 너비에서 책 제목이 보이지 않는다",
-					"condition": "너비 390의 창에서 책 목록을 열 때", "impact": "어느 책을 빌리는지 알 수 없다", "fix": "좁은 창에서는 단추를 제목 아래로 내린다", "checklist_id": "list-books"},
-				"verdict": {"verdict": "reproduced", "severity": "high", "reason": "너비 390과 360에서 다시 열어 보니 모두 제목이 단추에 가렸다", "broken_promise": "", "user_harm": "휴대전화로는 책을 골라 빌릴 수 없다"}}`,
+					"condition": "너비 390의 창에서 책 목록을 열 때", "impact": "어느 책을 빌리는지 알 수 없다", "fix": "좁은 창에서는 단추를 제목 아래로 내린다", "occurs": "usual", "checklist_id": "list-books"},
+				"verdict": {"verdict": "reproduced", "severity": "high", "occurs": "usual", "reason": "너비 390과 360에서 다시 열어 보니 모두 제목이 단추에 가렸다", "broken_promise": "", "user_harm": "휴대전화로는 책을 골라 빌릴 수 없다"}}`,
 			// The recheck moved it to what can be improved.
 			"review-list-books-page-over-end": `{"stage": "code_review", "commands": [],
 				"entry": {"id": "review-list-books-page-over-end", "result_item": "error", "severity": "low", "title": "마지막 쪽을 넘긴 번호에도 빈 목록이 나온다",
-					"condition": "목록 주소의 page에 마지막보다 큰 수를 넣을 때", "impact": "없는 쪽인데 오류로 보이지 않는다", "locations": ["app/books.py:18"], "fix": "없는 쪽 번호에는 404로 답한다", "checklist_id": "list-books"},
-				"verdict": {"verdict": "confirmed_by_code", "reason": "쪽 번호의 위쪽 한계를 보는 곳이 없다", "broken_promise": "", "user_harm": ""}}`,
+					"condition": "목록 주소의 page에 마지막보다 큰 수를 넣을 때", "impact": "없는 쪽인데 오류로 보이지 않는다", "locations": ["app/books.py:18"], "fix": "없는 쪽 번호에는 404로 답한다", "occurs": "rare", "checklist_id": "list-books"},
+				"verdict": {"verdict": "confirmed_by_code", "occurs": "rare", "reason": "쪽 번호의 위쪽 한계를 보는 곳이 없다", "broken_promise": "", "user_harm": ""}}`,
 			"review-import-books-partial-save": `{"stage": "code_review", "commands": [],
 				"entry": {"id": "review-import-books-partial-save", "result_item": "error", "severity": "medium", "title": "CSV의 가운데 줄이 틀리면 앞의 책만 들어간다",
-					"condition": "줄 하나의 권수가 숫자가 아닐 때", "impact": "다시 넣으면 앞의 책이 두 번 들어간다", "locations": ["app/cli.py:34-52"], "fix": "파일 전체를 한 트랜잭션으로 넣는다", "checklist_id": "import-books"},
-				"verdict": {"verdict": "unconfirmed", "reason": "트랜잭션을 여는 곳이 두 군데라 코드로 정하지 못했고, 시간이 모자라 실행해 보지 못했다", "broken_promise": "", "user_harm": ""}}`,
-			// The recheck did not argue it.
-			"load-list-books-slow": `{"stage": "load", "commands": ["C40", "C41", "C42"], "verdict": null,
+					"condition": "줄 하나의 권수가 숫자가 아닐 때", "impact": "다시 넣으면 앞의 책이 두 번 들어간다", "locations": ["app/cli.py:34-52"], "fix": "파일 전체를 한 트랜잭션으로 넣는다", "occurs": "sometimes", "checklist_id": "import-books"},
+				"verdict": {"verdict": "unconfirmed", "occurs": "sometimes", "reason": "트랜잭션을 여는 곳이 두 군데라 코드로 정하지 못했고, 시간이 모자라 실행해 보지 못했다", "broken_promise": "", "user_harm": ""}}`,
+			// Builder 43 did not have it argued.
+			"load-list-books-slow": `{"stage": "load", "commands": ["C40", "C41", "C42"],
+				"verdict": {"verdict": "confirmed_by_code", "occurs": "sometimes", "reason": "목록을 만들 때 책마다 대여 상태를 따로 읽고, 한 번에 읽거나 저장해 두는 곳이 없다",
+					"locations": ["app/books.py:20-28"], "broken_promise": "", "user_harm": "여러 사람이 함께 열면 목록을 오래 기다린다"},
 				"entry": {"id": "load-list-books-slow", "result_item": "improvement", "severity": "low", "title": "책 목록이 동시 요청에서 느려진다", "condition": "여러 사람이 함께 목록을 열 때",
-					"impact": "목록이 열리기까지 오래 기다린다", "locations": ["app/books.py:20-28"], "fix": "책마다 대여 상태를 따로 읽지 말고 한 번에 읽는다", "checklist_id": "list-books"}}`,
+					"impact": "목록이 열리기까지 오래 기다린다", "locations": ["app/books.py:20-28"], "fix": "책마다 대여 상태를 따로 읽지 말고 한 번에 읽는다", "occurs": "sometimes", "checklist_id": "list-books"}}`,
 		} {
 			f, p := problemFinding(t, r, id), checklist.Problem{}
 			if err := json.Unmarshal([]byte(want), &p); err != nil {
 				t.Fatal(err)
 			}
-			p.EvidenceRunID, p.FoundRunID, p.FoundAt = r.RunID, r.RunID, r.CreatedAt
+			if builder == "43" {
+				delete(p.Entry, "occurs")
+				if delete(p.Verdict, "occurs"); id == "load-list-books-slow" {
+					p.Verdict = nil
+				}
+			}
+			p.EvidenceRunID, p.FoundRunID, p.FoundAt = r.RunID, r.RunID, cmp.Or(r.Project.FinishedAt, r.CreatedAt)
 			basis, err := json.Marshal(f.FingerprintBasis)
 			if err != nil {
 				t.Fatal(err)
@@ -202,7 +216,7 @@ func TestTheProblemsOfAnEarlierAnalysisGoOn(t *testing.T) {
 	moved := problemFinding(t, r, "static-return-loan-undefined-name").Problem.Earlier
 	moved.Changed, moved.Gone = true, []string{"app/returns.py:3-9", "app/returns.py:40"}
 	twin := *problemFinding(t, r, "doc-overdue-mail-missing")
-	twin.ID, twin.Problem = "problem_twin", &FindingProblem{ID: "twin", Stage: "conformance", ResultItem: "doc_gap", Verdict: "unconfirmed", Commands: []string{}}
+	twin.ID, twin.Problem = "problem_twin", &FindingProblem{ID: "twin", Stage: "conformance", ResultItem: "doc_gap", Occurs: "sometimes", Verdict: "unconfirmed", Commands: []string{}}
 	r.Findings = append(r.Findings, twin)
 	hid := map[string]int{}
 	by, ids, _ := left(t, r, func(f Finding, matches int) bool {
@@ -233,8 +247,8 @@ func TestTheProblemsOfAnEarlierAnalysisGoOn(t *testing.T) {
 	if hid["twin"] != 2 || hid["doc-overdue-mail-missing"] != 2 || hid["review-delete-book-any-member"] != 1 {
 		t.Errorf("%v", hid)
 	}
-	if v := by["twin"].Verdict; v != nil {
-		t.Errorf("a problem the recheck said nothing of has the verdict %v", v)
+	if p := by["twin"]; p.Verdict != nil || p.Entry["occurs"] != "sometimes" {
+		t.Errorf("a problem the recheck said nothing of has the verdict %v and happens %v", p.Verdict, p.Entry["occurs"])
 	}
 }
 

@@ -22,7 +22,9 @@ SCHEMA = HERE / "schemas" / "analysis-result.schema.json"
 GUIDE = HERE / "prompts" / "guide"
 EXAMPLE = HERE / "examples" / "analysis-result.json"
 
-RECHECKED = ("error", "vulnerability", "doc_gap")
+SEVERITIES = ("critical", "high", "medium", "low")
+# 얼마나 자주 생기는지. 적지 않은 기록은 생긴다고 아는 것의 뒤에 둔다.
+OCCURS = ("usual", "sometimes", None, "rare", "none")
 # 문제를 끝내는 판정. 이것으로 끝난 문제는 다음 분석에 남지 않고 먼저 볼 문제가 아니다.
 ENDED = {"wrong": "틀림", "fixed": "고쳐짐"}
 RUN_STAGES = ("build", "test", "app", "load")
@@ -268,19 +270,58 @@ def relation_faults(result, plan, commands=None, left=None):
     kinds = {p: e["result_item"] for p, (e, _) in left.items()} | {p: e["result_item"] for p, (_, e) in problems.items()}
     for entry in stages["conformance"]["checks"]:
         linked = [kinds[p] for p in entry.get("problem_ids", []) if p in kinds]
-        if entry["result"] in ("partial", "different", "missing") and linked and not set(linked) & set(RECHECKED):
+        if entry["result"] in ("partial", "different", "missing") and linked and set(linked) == {"improvement"}:
             errors.append(f"conformance.checks: 보강할 부분만 가리키는 약속 {entry['promise_id']}")
 
-    verdicts = {e["problem_id"]: e["verdict"] for e in stages["recheck"]["verdicts"]}
-    errors += [f"recheck.verdicts: 이번 분석에서 찾은 문제는 고쳐짐으로 끝낼 수 없다: {p}" for p, v in verdicts.items() if v == "fixed" and p not in left]
+    verdicts = {e["problem_id"]: e for e in stages["recheck"]["verdicts"]}
+    errors += [f"recheck.verdicts: 이번 분석에서 찾은 문제는 고쳐짐으로 끝낼 수 없다: {p}" for p, v in verdicts.items() if v["verdict"] == "fixed" and p not in left]
+    # 지난 분석의 문제는 이번에 다시 따지지 않았으면 지난 판정대로다.
+    first = candidates([e for e, _ in left.values()] + [e for _, e in problems.values()], {p: last for p, (_, last) in left.items()} | verdicts)
     for entry in stages["summary"]["priorities"]:
-        if ended := ENDED.get(verdicts.get(entry["problem_id"])):
-            errors.append(f"summary.priorities: 재확인에서 {ended}으로 끝난 문제 {entry['problem_id']}")
+        if entry["problem_id"] not in first:
+            errors.append(f"summary.priorities: 먼저 볼 문제의 후보가 아닌 문제 {entry['problem_id']}. 후보: {', '.join(first) or '없음'}")
 
     errors += location_faults(result, "result")
     if commands is not None:
         errors += [f"{at}: 명령 기록에 없는 번호 {c}" for c, at in commands_used(stages, "stages") if c not in commands]
     return errors + status_faults(stages, items, problems, verdicts, left)
+
+
+def stand(problem, verdict):
+    """재확인을 거친 문제. 재확인이 적은 심각도와 occurs가 먼저다. 판정이 없으면 확인 못 함이다.
+    일어나지만 어긴 약속도 해도 없으면 보강할 부분이다."""
+    at = {name: problem.get(name) for name in ("result_item", "severity", "occurs")}
+    at.update({name: verdict[name] for name in ("severity", "occurs") if verdict.get(name)})
+    at.update(verdict=verdict.get("verdict", "unconfirmed"), promise=bool(verdict.get("broken_promise")))
+    if at["verdict"] in ("reproduced", "confirmed_by_code") and not at["promise"] and not verdict.get("user_harm"):
+        at["result_item"] = "improvement"
+    return at
+
+
+def seldom(at):
+    """드물거나 지금은 생기지 않고 심각하지도 않은 문제인지. 취약점을 드물게 하는 것은 공격하는 사람이
+    일부러 하는 일이므로, 생기지 않을 때만 그렇다고 본다."""
+    if at["severity"] in ("critical", "high"):
+        return False
+    return at["occurs"] == "none" or at["occurs"] == "rare" and at["result_item"] != "vulnerability"
+
+
+def group(at):
+    """볼 순서의 묶음: 확인된 것, 확인하지 못한 것, 드물거나 지금은 생기지 않는 것."""
+    return 2 if seldom(at) else 0 if at["verdict"] in ("reproduced", "confirmed_by_code") else 1
+
+
+def reading_order(at):
+    """묶음 안에서는 심각한 것, 약속을 어긴 것, 자주 생기는 것 차례다."""
+    return group(at), SEVERITIES.index(at["severity"]), not at["promise"], OCCURS.index(at["occurs"])
+
+
+def candidates(problems, verdicts):
+    """먼저 볼 문제로 고를 수 있는 문제의 id를 볼 순서로. 확인된 것이 없으면 확인하지 못한 것, 그것도 없으면 남은 것이다."""
+    left = {p["id"]: stand(p, verdicts.get(p["id"], {})) for p in problems}
+    left = {name: at for name, at in left.items() if at["verdict"] not in ENDED}
+    first = min(map(group, left.values()), default=0)
+    return sorted((name for name, at in left.items() if group(at) == first), key=lambda name: (*reading_order(left[name]), name))
 
 
 def status_faults(stages, items, problems, verdicts, left):
@@ -347,12 +388,13 @@ SUMMARY_ITEMS = ("overview", "error", "vulnerability", "implementation", "doc_ga
 
 
 def unchecked(problems, verdicts):
-    return [p for p, (_, e) in problems.items() if e["result_item"] in RECHECKED and p not in verdicts]
+    return [p for p in problems if p not in verdicts]
 
 
 def unsettled(left, verdicts):
-    """지난 분석의 문제 가운데 그때 확인하지 못했고 이번에도 다시 따지지 않은 것."""
-    return [p for p, (_, last) in left.items() if last.get("verdict") not in ("reproduced", "confirmed_by_code") and p not in verdicts]
+    """지난 분석의 문제 가운데 그때 확인하지 못했거나 얼마나 자주 생기는지 적지 않았고, 이번에도 다시 따지지 않은 것."""
+    return [p for p, (e, last) in left.items() if p not in verdicts
+            and (last.get("verdict") not in ("reproduced", "confirmed_by_code") or not (last.get("occurs") or e.get("occurs")))]
 
 
 def check(result, schema, plan, commands=None, left=None):
@@ -501,7 +543,12 @@ MUTATIONS = [
     ({"stages.checklist.removed.0": {"id": "login", "reason": "없앰"}}, "점검 목록에도 있는 항목 login"),
     ({"stages.static_analysis.judgements.1.finding_ids": ["F1"]}, "거듭 판단한 도구 결과 F1"),
     ({"stages.conformance.checks.4.problem_ids": ["test-import-books-untested"]}, "보강할 부분만 가리키는 약속 import-encoding"),
-    ({"stages.summary.priorities.0.problem_id": "review-book-sort-query-injection"}, "틀림으로 끝난 문제 review-book-sort"),
+    ({"stages.summary.priorities.0.problem_id": "review-book-sort-query-injection"}, "후보가 아닌 문제 review-book-sort"),
+    ({"stages.summary.priorities.0.problem_id": "review-import-books-partial-save"}, "후보가 아닌 문제 review-import-books"),
+    ({"stages.summary.priorities.0.problem_id": "test-import-books-untested"}, "후보가 아닌 문제 test-import-books"),
+    ({"stages.test.problems.0.occurs": None}, "problems[0]: occurs 필드가"),
+    ({"stages.test.problems.0.occurs": "often"}, "problems[0].occurs"),
+    ({"stages.recheck.verdicts.0.occurs": None}, "verdicts[0]: occurs 필드가"),
     ({"stages.environment.applicability.3.applies": False}, "load: 환경 파악이 해당하지 않는다고"),
     ({"stages.environment.applicability.2.applies": False}, "web_app인 web에는 app 단계가 해당한다"),
     ({"stages.recheck.verdicts.5.locations": None, "stages.recheck.verdicts.5.evidence": None}, "verdicts[5]: 다음 필드"),
@@ -568,7 +615,7 @@ def earlier_faults(example, schema, plan):
         ("고쳐짐으로 끝났던 것", result(others), last(verdict="fixed"), unknown),
         ("새로 적음", example, last(), f"지난 분석에서 남은 문제의 id {mine}"),
         ("고쳐짐", result(others, first=False, verdict="fixed"), last(), None),
-        ("고쳐졌는데 먼저 볼 문제", result(others, verdict="fixed"), last(), f"고쳐짐으로 끝난 문제 {mine}"),
+        ("고쳐졌는데 먼저 볼 문제", result(others, verdict="fixed"), last(), f"후보가 아닌 문제 {mine}"),
         ("이번에 찾았는데 고쳐짐", result(bool, first=False, verdict="fixed"), {}, f"이번 분석에서 찾은 문제는 고쳐짐으로 끝낼 수 없다: {mine}"),
         ("근거 없는 고쳐짐", result(others, first=False, verdict="fixed", locations=[], evidence=[]), last(), "다음 필드 가운데 적어도 하나를 채운다"),
     ):
@@ -628,17 +675,23 @@ def self_test(schema, plan):
     no_server["stages"]["environment"]["applicability"][3]["applies"] = False
     no_server["stages"]["load"] = {"status": "not_applicable", "reason": "요청을 받는 서버가 없다",
                                    "measurements": [], "restart_checks": [], "problems": []}
+    without = {e["id"] for e in example["stages"]["load"]["problems"]}
+    again = no_server["stages"]["recheck"]
+    again["verdicts"] = [e for e in again["verdicts"] if e["problem_id"] not in without]
     errors += [f"해당 없음을 받지 않는다: {e}" for e in check(no_server, schema, plan)]
 
-    # 구조 분석의 문제도 재확인을 거친다. 보강할 부분은 거치지 않는다.
+    # 구조 분석의 문제도 재확인을 거친다. 보강할 부분도 거친다.
     found = copy.deepcopy(example)
-    problem = {"id": "structure-loan-days-differ", "result_item": "error", "severity": "medium", "title": "x",
+    problem = {"id": "structure-loan-days-differ", "result_item": "error", "severity": "medium", "occurs": "none", "title": "x",
                "condition": "x", "impact": "x", "fix": "x", "locations": ["app/loans.py:52", "app/cli.py:40"]}
     found["stages"]["structure"]["problems"] = [problem]
-    if not any("structure-loan-days-differ" in e for e in check(found, schema, plan)):
-        errors.append("재확인하지 않은 구조 분석의 문제를 가려내지 못한다")
-    problem["result_item"] = "improvement"
-    errors += [f"보강할 부분을 받지 않는다: {e}" for e in check(found, schema, plan)]
+    for item in ("error", "improvement"):
+        problem["result_item"] = item
+        if not any("structure-loan-days-differ" in e for e in check(found, schema, plan)):
+            errors.append(f"재확인하지 않은 구조 분석의 문제를 가려내지 못한다: {item}")
+    found["stages"]["recheck"]["verdicts"].append({"problem_id": problem["id"], "verdict": "confirmed_by_code", "reason": "x", "occurs": "none",
+                                                   "locations": ["app/loans.py:52"], "broken_promise": "", "user_harm": ""})
+    errors += [f"재확인한 보강할 부분을 받지 않는다: {e}" for e in check(found, schema, plan)]
 
     # 약속은 정한 수까지만 받는다.
     promises = [dict(example["stages"]["documents"]["promises"][0], id=f"promise-{n}") for n in range(61)]

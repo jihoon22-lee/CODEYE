@@ -490,7 +490,7 @@
 - 거절: viewer는 GitHub에 묻기 전에 403이다. 승인된 GitHub API를 사용할 수 없는 프로젝트(Git 저장소가 아님, 승인되지 않았거나 오프라인 정책이 막는 호스트)는 422 `PULL_REQUEST_UNSUPPORTED`, GitHub이 플랫폼 계정에 보여 주지 않는 번호는 422 `PULL_REQUEST_NOT_FOUND`, 거부된 token은 422 `GITHUB_TOKEN_REFUSED`, 권한 부족은 422 `GITHUB_FORBIDDEN`, rate limit은 503 `GITHUB_RATE_LIMITED`, 연결 실패는 502 `GITHUB_UNAVAILABLE`이다. 예약은 `pull_request`를 받지 않는다(422 `VALIDATION_FAILED`).
 - `GET /runs/{id}`의 `pull_request`가 고정한 값과 댓글 상태(`comment.state`: `not_requested`·`waiting_for_report`·`pending`·`posted`·`superseded`·`failed`, `reason`, `url`, `attempts`, `next_attempt_at`, `inline`)다.
   - `inline`은 줄 댓글의 결과 `{state, limit, posted, already_posted, outside_changes, over_limit, not_posted, reason, review_url}`이고(`state`: `off`·`nothing`·`posted`·`partial`·`skipped`·`failed`·`pending`) 게시 시도가 줄 댓글에 닿기 전에는 `null`이다.
-  - 수는 먼저 확인할 항목인 발견의 수이며(`stages`의 보고서에서는 재확인을 통과한 이 PR의 에러·취약점·문서와 구현 차이) `posted`는 GitHub가 만들었다고 답한 것만 센다.
+  - 수는 먼저 확인할 항목인 발견의 수이며(`stages`의 보고서에서는 재확인을 통과한 이 PR의 에러·취약점·문서와 구현 차이 가운데 [접지 않은 것](REPORT.md#folded-problems)) `posted`는 GitHub가 만들었다고 답한 것만 센다.
   - `already_posted`는 이전 run이 이 pull request에 이미 줄 댓글을 단 occurrence다(같은 fingerprint의 먼저 확인할 항목은 기록된 행과 위치로 짝지어 행 수만큼이 이미 단 것이고, 넘는 것만 새로 단다. 줄이 옮겨졌어도 다시 달지 않는다).
   - 다섯 수(`posted`, `already_posted`, `outside_changes`, `over_limit`, `not_posted`)의 합은 먼저 확인할 항목 수다(`off` 제외).
   - `not_posted`에는 사유가 있다. 다른 run이 보내는 중이면 `being_sent_elsewhere`이고 그것뿐이면 상태는 `skipped`다. 글을 만들 수 없으면 `comment_unavailable`이다.
@@ -767,7 +767,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 | 필드 | 해석 |
 |---|---|
-| `analysis`, `findings[].problem`, `observations[].judgement` | 열세 단계의 상태와 결과 항목 여섯, 문제마다의 단계·재확인 판정·어긴 약속·명령, 도구 결과에 대한 정적 분석 단계의 판단(생성기 43부터). [분석 결과](REPORT.md#분석-결과) |
+| `analysis`, `findings[].problem`, `observations[].judgement` | 열세 단계의 상태와 결과 항목 여섯, 문제마다의 단계·재확인 판정·어긴 약속·명령, 도구 결과에 대한 정적 분석 단계의 판단(생성기 43부터). 생성기 44부터 문제마다 얼마나 자주 생기는지(`problem.occurs`)와 항목마다 접은 문제의 수(`folded`)가 있다. [분석 결과](REPORT.md#분석-결과) |
 | `observations[].metric.counterpart` | 중복된 코드의 두 번째 블록. 첫 블록은 같은 관찰의 `location`이다. |
 | `observations[].path_class` | 생성기 23부터. 관찰 위치의 파일이 배포 코드가 아닐 때 그 종류(`test`·`example`·`benchmark`·`generated`·`vendored`). 파일 경로만으로 정하며 배포 코드, 위치 없는 관찰, 이전 리비전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값을 읽는다. [기본 심각도](ANALYZERS.md#기본-심각도) |
 | `observations[].related_locations` | C/C++ 도구가 원래 진단과 연결한 보조 위치·가정. 코드 미포함 응답은 위치와 유형을 남긴다. |

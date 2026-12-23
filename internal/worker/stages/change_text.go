@@ -17,7 +17,7 @@ const (
 
 	textNoSavedItem = "저장된 점검 목록에는 이 변경과 관련된 항목이 없다. 바뀐 것에서 새로 만든다."
 
-	textOutside = "바뀐 줄 근처가 아닌 문제 %d개. 이 변경 밖의 문제로 나눠 보이므로 먼저 볼 문제는 나머지에서 고른다"
+	textOutside = "바뀐 줄 근처가 아닌 문제 %d개. 이 변경 밖의 문제로 나눠 보이고, 먼저 볼 문제의 후보에는 들지 않는다"
 
 	textNothingItems    = "이 변경과 관련된 점검 항목이 없다"
 	textNothingPromises = "이 변경과 관련된 약속이 없다"
