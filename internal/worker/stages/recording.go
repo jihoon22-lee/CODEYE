@@ -164,7 +164,7 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		return refusedText(refuseStore, "플랫폼이 기록을 저장하지 못했다. 한 번 더 기록한다")
 	case faults != nil:
 		return faultText(faults)
-	case len(out.Words) > 0:
+	case len(out.Words) > 0 && p.left() >= retryTime:
 		return inOtherWords(out.Words, "같은 이름으로 다시 기록한다")
 	case out.Dropped:
 		text = fmt.Sprintf("뺐다. %s에는 이제 %d건이 있다.", in.List, out.Count)
@@ -217,7 +217,7 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 	if len(gaps)+len(unseen)+len(notRun) > 0 {
 		return refusedText(refuseFinish, p.leftOpen(in.Status, gaps, unseen, notRun))
 	}
-	if p.draft == nil && in.Status != guide.StatusDone {
+	if p.draft == nil && in.Status != guide.StatusDone && p.left() >= retryTime {
 		if words := p.hand.FormWords(in.Reason, in.Unblock); len(words) > 0 {
 			p.draft = &in
 			return inOtherWords(words, "다시 끝낸다")
@@ -323,8 +323,9 @@ func refusedText(code, text string) stagetools.Result {
 }
 
 // inOtherWords sends back a text the reader of the report gets, for the words
-// of the form in it. That is asked once for a text, and the text counts until
-// it is written again: nothing is lost with a model that does not.
+// of the form in it. That is asked once for a text, while there is time to
+// write it again (retryTime), and the text counts until it is: nothing is lost
+// with a model that does not.
 func inOtherWords(words []guide.Word, again string) stagetools.Result {
 	lines := []string{"사용자가 읽는 글에 기록 양식의 낱말이 있다. 우리말로 바꿔 " + again + "."}
 	var commands []string

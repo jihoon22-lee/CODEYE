@@ -190,6 +190,13 @@ func TestSummaryTextsAreAskedForInPlainWords(t *testing.T) {
 	if r = call(t, p, "record", object{"list": "texts", "entry": object{"item": "error", "text": "`state_dir`를 비우면 test_deploy가 write_issues를 부르지 않는다"}}); r.IsError {
 		t.Errorf("names of the project: %+v", r)
 	}
+
+	// With little time left the text is taken as it is: the stage has to end.
+	p, b = testPen(t, "summary")
+	p.left = func() time.Duration { return retryTime - time.Second }
+	if r = call(t, p, "record", object{"list": "texts", "entry": entry}); r.IsError || r.Text != "기록했다. texts 1건." || b.Lists()["texts"][0].Str("text") != entry["text"] {
+		t.Errorf("with little time left: %+v", r)
+	}
 }
 
 // TC-1874: a reason or a way out with words of the form is sent back once,
@@ -201,18 +208,22 @@ func TestReasonIsAskedForInPlainWordsOnce(t *testing.T) {
 		stage                   string
 		status, reason, unblock string
 		open                    []guide.Gap
+		left                    time.Duration
 		// refused are the codes of the finishes sent back.
 		refused string
 	}{
-		{"documents", "partial", "문서 둘은 not_tried다", "", nil, "form_words"},
-		{"documents", "not_done", "문서가 없다", "stage를 다시 한다", nil, "form_words"},
-		{"load", "not_applicable", "api_server가 없다", "", nil, "form_words"},
-		{"documents", "partial", "`docs/api.md`를 열지 못했다", "test_deploy를 고친다", nil, ""},
-		{"documents", "done", "모두 done이다", "", nil, ""},
-		{"app", "partial", "앱은 partial이다", "", []guide.Gap{open}, "not_finished form_words"},
-		{"environment", "done", "done이다", "", []guide.Gap{open}, "not_finished not_finished"},
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, time.Hour, "form_words"},
+		{"documents", "not_done", "문서가 없다", "stage를 다시 한다", nil, time.Hour, "form_words"},
+		{"load", "not_applicable", "api_server가 없다", "", nil, time.Hour, "form_words"},
+		{"documents", "partial", "`docs/api.md`를 열지 못했다", "test_deploy를 고친다", nil, time.Hour, ""},
+		{"documents", "done", "모두 done이다", "", nil, time.Hour, ""},
+		{"app", "partial", "앱은 partial이다", "", []guide.Gap{open}, time.Hour, "not_finished form_words"},
+		{"environment", "done", "done이다", "", []guide.Gap{open}, time.Hour, "not_finished not_finished"},
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, retryTime, "form_words"},
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, retryTime - time.Second, ""},
 	} {
 		p, _ := testPen(t, c.stage, c.open...)
+		p.left = func() time.Duration { return c.left }
 		var refused []string
 		for p.finished() == nil && len(refused) < 5 {
 			if r := call(t, p, "finish", object{"status": c.status, "reason": c.reason, "unblock": c.unblock}); r.IsError {
@@ -221,7 +232,7 @@ func TestReasonIsAskedForInPlainWordsOnce(t *testing.T) {
 			}
 		}
 		if got := strings.Join(refused, " "); got != c.refused || p.finished().Reason != c.reason {
-			t.Errorf("%s %s %q: sent back for %q, taken as %+v", c.stage, c.status, c.reason, got, p.finished())
+			t.Errorf("%s %s %q with %s left: sent back for %q, taken as %+v", c.stage, c.status, c.reason, c.left, got, p.finished())
 		}
 	}
 	p, _ := testPen(t, "documents")
