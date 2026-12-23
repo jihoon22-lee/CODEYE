@@ -29,7 +29,7 @@ from bundle_checks.analyzers import check_cpp_pack_contracts, check_js_ts_pack_c
 from bundle_checks.evidence import check_environment_example
 from bundle_checks.api import api_validator, check_account_contracts, check_activity, check_checklist_contracts, check_comparison_contracts, check_doctor_operations, check_openapi, check_project_lifecycle_contracts, check_retention_contracts, check_schedule_contracts, check_shared_service_contracts, check_stage_enums, check_tools_contract, check_trend_contracts, stage_vocabulary
 from bundle_checks.sarif import check_sarif_examples
-from bundle_checks.guide import check_analysis_guide, check_practice_app
+from bundle_checks.guide import check_analysis_guide, check_practice_app, check_problem_standing
 from bundle_checks.docs import cited_requirement_ids, requirement_ids, check_code_doc_refs, check_doc_ids, check_doc_names, check_markdown_anchors, check_mode_names, check_stage_labels, heading_anchors
 
 
@@ -82,6 +82,7 @@ def main() -> None:
     check_trend_contracts()
     check_shared_service_contracts()
     check_analysis_guide()
+    check_problem_standing()
     check_practice_app()
     events = yaml_file(ROOT / "api/openapi.yaml")["paths"]["/api/v1/attempts/{attempt_id}/events"]["post"]
     payloads = events["requestBody"]["content"]["application/json"]["schema"]["properties"]["payload"]["oneOf"]

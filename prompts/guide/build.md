@@ -70,7 +70,7 @@
 
 ```json
 {"list": "problems", "entry": {
-  "id": "build-install-steps-migrate-missing", "result_item": "doc_gap", "severity": "medium",
+  "id": "build-install-steps-migrate-missing", "result_item": "doc_gap", "severity": "medium", "occurs": "usual",
   "title": "문서대로 하면 표가 없어 서버가 죽는다", "condition": "README의 명령만 차례로 실행할 때",
   "impact": "처음 설치한 사람이 앱을 띄우지 못한다", "locations": ["README.md:12-18"], "evidence": ["C4"],
   "fix": "README에 make migrate를 넣는다", "promise_id": "install-steps"}}

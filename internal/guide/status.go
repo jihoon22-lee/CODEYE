@@ -1,6 +1,7 @@
 package guide
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -387,12 +388,18 @@ func (p *Pack) Problems(r *Result) []Entry {
 
 var severities = []string{"critical", "high", "medium", "low"}
 
-// toRecheck are the problems to argue again, the most severe first and
-// otherwise in the order they were found.
+// toRecheck are the problems to argue again: the improvements last, before
+// that the most severe first, and otherwise in the order they were found.
 func (p *Pack) toRecheck(r *Result) []Entry {
-	out := slices.DeleteFunc(p.Problems(r), func(e Entry) bool { return !Rechecked(e.Str("result_item")) })
+	out := p.Problems(r)
+	last := func(e Entry) int {
+		if e.Str("result_item") == ItemImprovement {
+			return 1
+		}
+		return 0
+	}
 	slices.SortStableFunc(out, func(a, b Entry) int {
-		return slices.Index(severities, a.Str("severity")) - slices.Index(severities, b.Str("severity"))
+		return cmp.Or(last(a)-last(b), slices.Index(severities, a.Str("severity"))-slices.Index(severities, b.Str("severity")))
 	})
 	return out
 }
