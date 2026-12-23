@@ -43,7 +43,7 @@ flowchart TD
 | 모델 | 관리되는 OpenCode 경로 | 승인된 모델 경로만 쓴다([모델 연결](REVIEW.md)). |
 | 실행 | Native 실행기 | 컨테이너 없이 동작한다. 보안 격리는 OS 능력에 달려 있다([실행](EXECUTION.md)). |
 
-SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 필수로 두지 않는다. 임베딩 없이 파일 목록·발췌·관련 코드 확장으로 문맥을 만든다. 설치를 단순화해도 DB와 언어 런타임이 필요 없다고 주장하지 않는다.
+SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 필수로 두지 않는다. 임베딩도 쓰지 않는다. 모델은 단계마다 [도구로 소스를 읽고 명령을 실행한다](EXECUTION.md#명령-도구). 설치를 단순화해도 DB와 언어 런타임이 필요 없다고 주장하지 않는다.
 
 ## 구성 요소와 코드 위치
 
@@ -87,7 +87,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 
 ## 데이터 흐름
 
-인증 → 프로젝트 revision 동결 → run 영속화 → 호환 노드 배정·lease → 소스 확보와 snapshot 확정 → task 계획 → 탐색·정적 분석·코드 조사 → 선택한 기존 테스트 → 관련 근거 검증 → 보고서 게시.
+인증 → 프로젝트 revision 동결 → run 영속화 → 호환 노드 배정·lease → 소스 확보와 snapshot 확정 → task 계획 → [열세 단계](EXECUTION.md#분석-단계-실행) → 보고서 게시.
 
 - artifact는 업로드 후 hash·크기 검증을 거쳐 finalize된다. 보고서는 참조하는 artifact가 준비된 뒤 게시한다([보고서](REPORT.md)).
 - PR 댓글 전송은 보고서 게시 후 별도 큐에서 처리한다. 전송 실패는 댓글 상태에 기록하고 게시된 보고서를 유지한다. [결과 댓글](GITHUB.md#결과-댓글)
@@ -96,7 +96,7 @@ SQLite·PostgreSQL 이중 저장 계층, Redis, Kafka, Kubernetes, 벡터 DB를 
 
 ### 단계와 산출물
 
-작업 순서는 프로필의 계획에서 정한다. 화면의 분류와 표시 순서는 [진행 단계 판정](#진행-단계-판정)을 따른다.
+작업 순서는 계획에서 정한다. 화면의 분류와 표시 순서는 [진행 단계 판정](#진행-단계-판정)을 따른다.
 
 | 단계 | 산출물 | 주요 실패 처리 | 상태 |
 |---|---|---|---|
@@ -127,7 +127,7 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 
 - 정적 분석 단계는 도구 결과를 판단하고, 코드 검토 단계는 점검 목록으로 코드를 읽는다. 문제 재확인 단계는 앞 대화를 받지 않은 새 대화로 문제마다 다시 확인한다.
 - 대화를 나누는 것은 같은 모델의 판단을 통계적으로 독립되게 만드는 장치가 아니다.
-- LLM이 추가 검사를 제안하면 등록된 도구·예산·실행 권한 안에서만 task로 바꾼다. 자유 shell 명령을 관리 서버에서 실행하지 않는다. 수행할 수 없는 제안은 사유와 함께 남긴다. 제안을 task로 바꾸는 경로는 설계 계약(미구현)이다.
+- 모델이 실행하는 명령은 워커의 [명령 도구](EXECUTION.md#명령-도구)를 거쳐 작업 사본에서 돈다. 관리 서버에서는 실행하지 않는다.
 
 ### 실패와 재시도 정책
 
@@ -141,7 +141,7 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 | Git 댓글 실패 | 보고서를 유지하고 전송 정책에 따라 댓글 큐에서 재시도 |
 | 원본과 workspace 불일치 | 변경 파일과 이유 기록, 오래된 근거 invalid |
 
-재시도 attempt는 이미 고정한 snapshot과 설정 revision을 유지한다. 입력을 새로 가져오려면 새 run을 만든다. snapshot이 없으면 같은 입력 재실행을 거부한다. 재시도 규칙은 [재시도](#재시도)에 있다.
+재시도 attempt는 이미 고정한 snapshot과 설정 revision을 유지한다. snapshot을 다시 쓸 수 없으면 새 run이 소스를 새로 가져온다. 재시도 규칙은 [재시도](#재시도)에 있다.
 
 ### 캐시
 
@@ -151,7 +151,7 @@ task ID·kind·purpose·scope·depends_on·required_for_verdict·capabilities·r
 - 모델 키: 도구 키에 pack digest, 모델 identity·가용 revision, decoding, context hash를 더한다. 모델 revision을 모르면 unknown으로 저장하고 TTL로 제한한다.
 - 같은 입력에서도 비결정적 모델 출력의 bitwise 재현은 보장하지 않는다.
 - 실패·부분 파싱은 성공 캐시로 쓰지 않는다. 프로젝트별 namespace와 권한을 적용한다.
-- 소스가 같아도 지침·규칙·모델이 바뀌면 다시 검토한다. 이전 결과를 재사용하면 실행 날짜와 재사용 근거를 보여 준다.
+- 소스가 같아도 지침·규칙·모델이 바뀌면 다시 분석한다. 이전 결과를 재사용하면 실행 날짜와 재사용 근거를 보여 준다.
 
 ### 종료 조건
 
@@ -206,11 +206,14 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 
 ### 재시도
 
-- `failed`·`cancelled` run만 재시도 서비스로 `queued`가 된다. 고정 snapshot이 있어야 하고 모든 attempt가 `released`·`confirmed`여야 한다. 입력과 설정 revision은 그대로다.
-- 일반 상태 전이 함수로 종료 상태를 되돌리지 않는다. `completed`·`partial` 재시도는 없다.
-- 재시도는 logical task를 `queued`로 되돌리고 사유·시작·종료 시각을 비운다(단계는 유지). 이전 attempt의 기록은 `task_executions`와 이벤트에 남는다. 확인된 실패·취소 정리에서는 미종료 task·execution도 종료 처리한다. 불확실한 정리에서는 실행 중일 가능성을 남긴다.
+끝난 run은 웹과 [API](API.md)(`POST /runs/{id}/retry`)에서 다시 시도한다. 길은 둘이다.
+
+- **같은 run(`same_run`).** `failed`·`cancelled` run이 `queued`로 돌아가 같은 snapshot으로 다시 돈다. 고정 snapshot을 살아 있는 노드가 갖고 있고, 모든 attempt가 `released`·`confirmed`이고, 그 뒤 프로젝트 설정이 바뀌지 않았을 때다.
+- **새 run(`new_run`).** 그 밖의 끝난 run은 같은 요청으로 새 run을 만들어 소스를 다시 확보한다. 이전 분석 방식의 run은 늘 이 길이다.
+- `recovery_required` run은 사람이 [정리를 확인](OPERATIONS.md#운영자-복구-확인)한 뒤 같은 규칙으로 다시 돈다. 끝난 attempt의 결과가 있으면 다시 돌지 않고 그 결과로 끝난다.
+- 일반 상태 전이 함수로 종료 상태를 되돌리지 않는다.
+- 같은 run의 재시도는 logical task를 `queued`로 되돌리고 사유·시작·종료 시각을 비운다(단계는 유지). 이전 attempt의 기록은 `task_executions`와 이벤트에 남는다. 확인된 실패·취소 정리에서는 미종료 task·execution도 종료 처리한다. 불확실한 정리에서는 실행 중일 가능성을 남긴다.
 - 재시도한 run의 job은 `snapshot`을 함께 받고, 워커는 소스를 다시 가져오지 않는다([실행](EXECUTION.md)).
-- 이 재시도 서비스(`Store.Retry`)는 저장 계층에만 있다. HTTP API·CLI·웹으로는 노출하지 않는다. `recovery_required` → `queued`를 수행하는 경로도 없다.
 
 ### 발견 상태
 
@@ -348,9 +351,9 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 
 ### 보존과 재실행
 
-- 새로 분석하면 새 입력을 고정한다(새 run). 같은 입력 재실행은 보존된 snapshot과 설정 revision을 쓴다.
+- 새로 분석하면 새 입력을 고정한다(새 run). 같은 run의 재시도는 보존된 snapshot과 설정 revision을 쓴다.
 - snapshot은 만든 노드의 `data/` 아래에 남고 그 노드의 `snapshot_locations` 행으로 기록된다. 고정 snapshot 재시도는 그 노드에만 배정된다. 보유 노드가 철회되면 `snapshot_unavailable`이다.
-- snapshot cache GC, 보관 기간 만료, 노드 간 snapshot 전송은 없다. 공간 정리는 운영자가 한다.
+- 오래된 snapshot과 작업 사본은 노드의 [보존 정리](OPERATIONS.md#보존-정리)가 센다. 설정하면 지운다. 노드 간 snapshot 전송은 없다.
 - 실패 단계 재시도에서 선행 산출물을 재사용하는 기능은 설계 계약(미구현)이다. 재사용할 때는 해시·환경이 일치해야 한다.
 - 입력이 삭제됐거나 접근 권한이 철회되면 이전 결과로 권한을 우회하지 않는다. 대기 중 요청자가 권한을 잃으면 배정 시 거절하고, 실제 파일을 읽을 수 없는 경우 소스 확보 단계에 이유를 기록한다([실행](EXECUTION.md)).
 
@@ -531,8 +534,8 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 표시 단계와 task 단계
 
-- `stages` 프로필의 실행은 `source` 뒤에 [열세 단계](REQUIREMENTS.md#분석-단계)를 그 순서로 모두 표시한다. 보고서 게시 상태는 마지막 단계 `summary`가 이어받는다. `summary`의 task가 모두 끝나고 보고서가 게시되면 그 단계가 끝난다.
-- 다른 프로필의 화면은 `source`, `environment`, `documents`, (`build`, `test`), `static_analysis`, `code_review`, `report` 순서로 표시한다. `build`·`test`는 해당 task가 계획될 때만 표시한다. 실제 테스트 실행 순서와 후보 검증의 관계는 [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)을 따른다.
+- 화면은 `source` 뒤에 [열세 단계](REQUIREMENTS.md#분석-단계)를 그 순서로 모두 표시한다. 보고서 게시 상태는 마지막 단계 `summary`가 이어받는다. `summary`의 task가 모두 끝나고 보고서가 게시되면 그 단계가 끝난다.
+- 이전 방식으로 분석한 실행은 `source`, `environment`, `documents`, (`build`, `test`), `static_analysis`, `code_review`, `report` 순서로 표시한다. `build`·`test`는 그 task가 있을 때만 표시한다.
 - `source`와 `report`는 서버 기록에서 계산한다. 나머지는 task의 단계 키(`tasks.stage`)에서 계산한다.
 - task 단계 enum: `environment`, `documents`, `build`, `static_analysis`, `structure`, `checklist`, `test`, `code_review`, `conformance`, `app`, `load`, `recheck`, `summary`.
 - 워커는 계획 때 `TaskSpec.Stage`를 채우고 `task_created`의 선택 필드 `stage`로 보낸다. 서버는 enum을 검증해 저장한다.
@@ -546,11 +549,11 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 |---|---|
 | `env.discover`, `review.environment` | `environment` |
 | `docs.discover`, `review.documents` | `documents` |
-| 분석기 task(go vet 등) | `static_analysis` |
+| 규칙·타입 검사 등 그 밖의 분석기 task(go vet 등) | `static_analysis` |
 | 그 밖의 `review.*` | `code_review` |
 | `test.*` | `test` |
-| 복잡도·중복·의존 그래프를 재는 분석기 task(`stages` 프로필) | `structure` |
-| `stage.<단계>`(`stages` 프로필, [분석 단계 실행](EXECUTION.md#분석-단계-실행)) | 그 단계 |
+| 복잡도·중복·의존 그래프를 재는 분석기 task(이전 방식의 실행에서는 `static_analysis`) | `structure` |
+| `stage.<단계>`([분석 단계 실행](EXECUTION.md#분석-단계-실행)) | 그 단계 |
 
 ### task 단계의 상태
 
@@ -560,8 +563,8 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 | `no_tasks` | 계획이 확정됐지만 그 단계의 task가 없다. 화면에서 숨길 수 있다. |
 | `waiting` | 그 단계의 task가 모두 `queued`·`blocked`다. |
 | `running` | 종료되지 않은 task가 남아 있고 모두 대기 중은 아니다. 먼저 끝난 실패 건수를 함께 둔다. 대기 중인 형제 task가 있는 제외 task도 `running`으로 셈한다. |
-| `succeeded` | 모두 `succeeded`다. 또는 성공이 하나 이상이고 나머지가 모두 검토 대상 없음 사유의 `skipped_policy`다. 생략 건수와 사유는 그대로 표시한다. |
-| `skipped` | 성공 없이 모두 `skipped_policy`·`unsupported`다. 사유 코드로 정책 제외와 검토 대상 없음을 구분한다. |
+| `succeeded` | 모두 `succeeded`다. 또는 성공이 하나 이상이고 나머지가 모두 할 일이 없다는 사유([검토 대상이 없는 역할](#검토-대상이-없는-역할), 받을 의존성 없음)의 `skipped_policy`다. 생략 건수와 사유는 그대로 표시한다. |
+| `skipped` | 성공 없이 모두 `skipped_policy`·`unsupported`다. 사유 코드로 정책 제외와 할 일 없음을 구분한다. |
 | `failed` | 성공 없이 모두 `failed`·`timed_out`·`budget_exhausted`다. |
 | `cancelled` | 모두 `cancelled`다. |
 | `partial` | 모두 종료됐지만 위 어느 것도 아니다. 성공이 있으면서 정책 제외(`model_source_not_approved`)나 실패가 섞인 경우가 여기다. 상태별 건수를 표시한다. |
@@ -578,29 +581,21 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 
 ### 검토 대상이 없는 역할
 
-이전 방식의 분석(`review.*` task)은 할 일이 없는 역할을 `skipped_policy`와 통제된 사유 코드로 남겼다. 저장된 실행의 단계 상태는 이 표로 계산한다. 화면은 코드별 문구로 표시한다.
+이전 방식의 분석(`review.*` task)은 할 일이 없는 역할을 `skipped_policy`와 사유 코드로 남겼다. 저장된 실행의 단계 상태는 이 표로 계산한다. 어느 사유도 AI 코드 검토의 성공으로 세지 않는다.
 
-| 사유 코드 | 의미 | AI 코드 검토 성공으로 셈 | 단계를 낮춤 |
-|---|---|---|---|
-| `model_source_not_approved` | 소스의 모델 전송 미승인(정책 제외) | 아니오 | 예 |
-| `no_documents` | 스냅샷 범위에 문서가 없어 문서 역할 생략 | 아니오 | 아니오 |
-| `no_tool_observations` | 해석할 도구 관찰이 없어 진단 해석 생략 | 아니오 | 아니오 |
-| `no_environment_gap` | 모든 선언이 관측과 일치해 환경 해석 생략 | 아니오 | 아니오 |
-| `no_review_scope` | slice에 보낼 파일이 남지 않음(overview가 보냈거나 모두 보류·읽기 불가) | 아니오 | 아니오 |
-| `leads_not_offered` | 조사 요청이 범위를 모두 담아 단서를 받지 않았으므로 단서 후속 조사 생략 | 아니오 | 아니오 |
-| `no_leads` | 조사 요청이 단서를 받았지만 조사가 남기지 않아 단서 후속 조사 생략 | 아니오 | 아니오 |
-| `no_leads_resolved` | 조사가 남긴 단서를 스냅샷에서 하나도 찾지 못해 단서 후속 조사 생략(단서마다 이유가 기록과 보고서의 수에 남는다) | 아니오 | 아니오 |
-| `leads_not_admitted` | 남은 호출 상한이 뒤 작업 전부의 최대 호출을 남기지 못해 단서 후속 조사 생략. 읽을 단서가 있었으므로 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다 | 아니오 | 아니오 |
-| `leads_slot_not_run` | 후속 조사가 이을 slot 조사가 호출 상한으로 실행되지 않아 단서 후속 조사 생략 | 아니오 | 아니오 |
-| `leads_replaced_by_exploration` | 조사가 [모델 직접 읽기](REPORT.md#모델-직접-읽기)로 코드를 직접 읽어 단서를 받지 않았으므로 단서 후속 조사 생략 | 아니오 | 아니오 |
+| 사유 코드 | 단계를 낮춤 |
+|---|---|
+| `model_source_not_approved` | 예 |
+| `no_documents`, `no_tool_observations`, `no_environment_gap`, `no_review_scope` | 아니오 |
+| `no_recheck_candidate`, `no_static_recheck_row` | 아니오 |
+| `leads_not_offered`, `no_leads`, `no_leads_resolved`, `leads_not_admitted`, `leads_slot_not_run`, `leads_replaced_by_exploration` | 아니오 |
 
-- 단서 후속 조사(`review.leads*`)의 사유는 단계를 낮추지 않고 그 역할의 분석 공백도 만들지 않는다(`domain.SkipKeepsStage`).
-- 그 가운데 상한이 거절한 `leads_not_admitted`만 보고서 요약의 성공하지 않은 작업 목록에 실린다. 읽을 단서가 있었기 때문이다. 나머지 사유는 입력이 없던 역할처럼 그 목록에서 빠진다(`domain.NothingToReview`).
-- 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 둔다. run 상태에는 영향이 없다.
+- `leads_not_admitted`는 읽을 단서가 있었는데 호출 상한이 거절한 것이다. 그래서 보고서 요약의 성공하지 않은 작업 목록에 이유와 함께 실린다. 나머지 사유는 그 목록에 없다(`domain.NothingToReview`).
+- 호출 상한으로 거절된 slice는 `budget_exhausted`(`review_budget_exhausted`)이고 다른 성공 task와 함께 있으면 단계를 `partial`로 둔다.
 
 ### 끝난 단계의 결과와 지금 대화
 
-`stages` 프로필의 단계는 작업 상태와 별도로 두 값을 가진다([A219](DECISIONS.md#분석-단계)).
+단계는 작업 상태와 별도로 두 값을 가진다([A219](DECISIONS.md#분석-단계)).
 
 - **결과(`record_status`).** 워커가 `stage.<단계>` 작업을 끝낼 때 단계 기록의 상태를 `task_status`에 함께 보낸다. 서버는 그 이벤트의 값을 읽고, 그 단계의 작업이 모두 끝난 뒤에만 준다. `summary`는 보고서를 게시한 뒤에 준다. 작업이 실패했거나 워커가 결과를 받아들이지 않은 단계에는 없다.
 - **지금 대화(`conversation`).** 대화를 여럿 여는 단계는 대화를 시작할 때마다 번호와 전체 수를 `task_progress`로 보낸다. 서버는 진행 중인 단계의 마지막 값만 준다. 이전 attempt의 값은 쓰지 않는다.
@@ -654,10 +649,20 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 | [0011](../migrations/sql/0011_link_attribution_and_throttle.sql) | `auth_launch_tokens.issued_by`·`purpose`(불변), `auth_sessions.link_issued_by`(불변)·`password_required`(true→false만), `users.password_reset_at`·`password_reset_by`(둘 다 있거나 둘 다 없음), `auth_throttle` 재생성(scope `pair`·`client`, 지연 종료 시각 없음, `last_failure_at` 색인), 감사 action 추가 | 로그인 링크 발급자와 재설정 알림, (이름, 주소) 쌍 중심 로그인 제한. 발급자를 모르는 쓰지 않은 이전 링크는 끝내고 이전 카운터는 버린다. |
 | [0012](../migrations/sql/0012_pull_request_runs.sql) | `runs.pull_request`(만들 때 한 번만), `pull_request_comments` | pull request run의 고정값(base/head SHA, 변경 파일과 줄 범위, 댓글 선택)과 결과 댓글 게시 outbox. 기존 행은 바꾸지 않는다. |
 | [0013](../migrations/sql/0013_retention_and_recovery.sql) | `artifacts.content_removed_at`(한 번만), `artifacts_content_present_idx`, 감사 action `run.recovery_confirmed`·`storage.retention_applied` | 보존 정리가 원시 산출물 내용을 지운 표시와 사람의 정리 확인. 기존 행은 바꾸지 않는다. |
+| [0014](../migrations/sql/0014_shared_service.sql) | `source_root_everyone`, `service_settings` | 모든 사용자에게 연 폴더와 관리자가 정하는 서비스 설정 |
 | [0015](../migrations/sql/0015_email_accounts.sql) | `users.email`(정규형·고유, 한 번 정하면 불변), 비밀번호 사용 계정의 식별자 제약 | 기존 사용자 행과 프로젝트 소유권을 유지하고 이메일 계정이 같은 비밀번호·세션·감사 구조를 쓴다. |
 | [0016](../migrations/sql/0016_github_webhooks.sql) | `github_webhook_deliveries` | 서명을 확인한 저장소 웹훅의 중복 방지, 후속 처리 lease·상태, 그 전달이 만든 run 참조. |
 | [0017](../migrations/sql/0017_project_lifecycle.sql) | `projects.archived_at`, `runs_project_created_idx`, 불변 표 trigger의 프로젝트 삭제 예외, `audit_events.project_id` 외래키 제거, 감사 action `project.renamed`·`project.archived`·`project.unarchived`·`project.deleted` | 프로젝트 보관(되돌릴 수 있음)과 영구 삭제, 실행 기록 keyset. 기존 행은 바꾸지 않는다(모두 보관하지 않은 상태로 읽힌다). [A83](DECISIONS.md) |
+| [0018](../migrations/sql/0018_finding_issues.sql) | `finding_issues` | 발견 식별마다 GitHub 이슈 하나 |
+| [0019](../migrations/sql/0019_account_recovery_and_github_checks.sql) | `github_credential_checks`, `users.disabled_at`의 되돌리기 허용 | 비활성 사용자를 다시 쓰게 하는 것과 플랫폼 인증정보의 마지막 확인 결과 |
+| [0020](../migrations/sql/0020_skip_unchanged_scheduled_runs.sql) | run 상태 `skipped`, `attempts`의 입력 digest와 생략 결정 | 입력이 같은 예약 실행의 생략. [A97](DECISIONS.md) |
 | [0021](../migrations/sql/0021_background_delete_and_retention.sql) | `projects.deleted_at`을 되돌리지 못하게 하는 trigger, `project_deletions`·`project_deletion_files`(백그라운드 삭제의 상태와 지울 파일), `retention_sweeps`·`retention_files`(보존 정리의 결과와 지울 파일), 감사 action `project.deletion_requested`·`project.deletion_retried` | 삭제 작업은 DB 행이 상태의 전부라 재시작해도 잇고 controller가 둘이어도 한 곳에서만 진행한다. 기존 행은 바꾸지 않는다. [A98](DECISIONS.md) |
+| [0022](../migrations/sql/0022_pull_request_line_comments.sql) | `pull_request_inline_comments`, `pull_request_comments`의 줄 댓글 결과 | PR 변경 줄에 단 댓글. [A104](DECISIONS.md) |
+| [0023](../migrations/sql/0023_operator_recoveries.sql) | `attempt_operator_recoveries` | 운영자의 정리 확인과 노드의 답. [A110](DECISIONS.md) |
+| [0024](../migrations/sql/0024_personal_git_credentials.sql) | `user_git_credentials`, `user_git_credential_attempts` | 사용자가 등록한 호스트별 개인 토큰의 메타데이터. 토큰 값은 없다. [A128](DECISIONS.md) |
+| [0025](../migrations/sql/0025_attempt_cleanup_notes.sql) | `attempts.cleanup_notes` | 노드가 정리를 확인하지 못한 까닭. [A139](DECISIONS.md) |
+| [0026](../migrations/sql/0026_attempt_completion_outcome.sql) | `attempts.completion_outcome` | 노드가 완료 보고에 적은 결과. [A140](DECISIONS.md) |
+| [0027](../migrations/sql/0027_analysis_stages.sql) | `tasks.stage`의 단계 일곱 | 열세 단계의 나머지 이름. [A203](DECISIONS.md) |
 | [0028](../migrations/sql/0028_project_checklists.sql) | `project_checklists`(점검 목록과 실행 방법의 판. 만든 분석이나 사람, 마지막으로 훑은 분석과 그 스냅샷), `runs.checklist_revision`·`checklist_user_revision`(실행이 시작한 판), 감사 action `project.checklist_saved` | 판의 내용과 만든 것은 바뀌지 않고 마지막으로 훑은 분석만 바뀐다. 최신 판과 그 앞 20판, 끝나지 않은 실행이 시작한 판을 남긴다. 기존 행은 바꾸지 않는다. [A221](DECISIONS.md#분석-단계) |
 | [0029](../migrations/sql/0029_staged_schedules.sql) | `schedules.run_request`의 분석 방식 이름 | 지우지 않은 예약의 이전 이름 `deep-review`·`with-tests`·`focused`를 `stages`로 바꾼다. 범위와 다른 값, 예약 이력, run, 보고서는 바꾸지 않는다. [A235](DECISIONS.md#분석-단계) |
 
@@ -700,7 +705,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 
 ### 보고서 리비전
 
-서술 재생성은 원래 run 결과를 바꾸지 않고 새 report revision을 만든다. 다른 모델·지침으로 다시 검토하면 새 run이나 명시된 review revision과 그 근거를 남긴다. 사용자의 disposition은 보고서 게시 당시 값과 현재 값을 나눠 볼 수 있다. 과거 보고서를 현재 상태로 조용히 덮어쓰지 않는다. 게시 규칙은 [보고서](REPORT.md)에 있다.
+서술 재생성은 원래 run 결과를 바꾸지 않고 새 report revision을 만든다. 다른 모델·지침으로 분석하려면 새 run을 만든다. 사용자의 disposition은 보고서 게시 당시 값과 현재 값을 나눠 볼 수 있다. 과거 보고서를 현재 상태로 조용히 덮어쓰지 않는다. 게시 규칙은 [보고서](REPORT.md)에 있다.
 
 ### 무결성 제약
 

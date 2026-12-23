@@ -1,6 +1,6 @@
 # 실행
 
-[저장소 코드 실행 권한](#신뢰와-실행-권한)과 [기존 테스트 실행](#기존-테스트-실행)은 분석 프로필이 실제로 하는 일을 설명한다. [Native 실행기](#native-실행기), [격리 공간](#격리-공간), [명령 도구](#명령-도구), [노드 에이전트](#노드-에이전트), [노드 프로토콜](#노드-프로토콜), [워커 풀과 자동 증감](#워커-풀과-자동-증감), [예약](#예약)에서 실행 세부를 확인한다. 상태 전이와 데이터 모델은 [아키텍처](ARCHITECTURE.md), 서비스 시작과 백업은 [운영](OPERATIONS.md), 노드 경로의 HTTP 계약은 [API](API.md)에 있다.
+[저장소 코드 실행 권한](#신뢰와-실행-권한)과 [기존 테스트 실행](#기존-테스트-실행)은 분석이 저장소의 코드를 언제 실행하는지 설명한다. [분석 단계 실행](#분석-단계-실행)은 열세 단계를 어떻게 차례로 하는지 설명한다. [Native 실행기](#native-실행기), [격리 공간](#격리-공간), [명령 도구](#명령-도구), [노드 에이전트](#노드-에이전트), [노드 프로토콜](#노드-프로토콜), [워커 풀과 자동 증감](#워커-풀과-자동-증감), [예약](#예약)에서 실행 세부를 확인한다. 상태 전이와 데이터 모델은 [아키텍처](ARCHITECTURE.md), 서비스 시작과 백업은 [운영](OPERATIONS.md), 노드 경로의 HTTP 계약은 [API](API.md)에 있다.
 
 **차례**: [객체와 범위](#객체와-범위) · [신뢰와 실행 권한](#신뢰와-실행-권한) · [기존 테스트 실행](#기존-테스트-실행) · [분석 단계 실행](#분석-단계-실행) · [Native 실행기](#native-실행기) · [격리 공간](#격리-공간) · [명령 도구](#명령-도구) · [노드 에이전트](#노드-에이전트) · [노드 프로토콜](#노드-프로토콜) · [배정과 자원 회계](#배정과-자원-회계) · [워커 풀과 자동 증감](#워커-풀과-자동-증감) · [여러 노드에서 확인한 것](#여러-노드에서-확인한-것) · [예약](#예약)
 
@@ -49,7 +49,7 @@
 - Maven·Gradle wrapper가 빌드 도구를 내려받는 경로는 사용하지 않는다.
 - SpotBugs의 정적 컴파일에 쓸 JAR의 출처와 해시는 별도의 [Java 로컬 클래스패스](ANALYZERS.md#java-로컬-클래스패스)에서 설정한다.
 
-의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 테스트를 실행하는 노드의 의존성 받기는 `tsconfig.json`이 없어도, 설치 루트가 맡는 패키지에 실행할 테스트 스크립트가 있으면 설치한다([A176](DECISIONS.md)). 테스트 없는 분석에서는 `tsconfig.json`이 있는 모듈만 받는다.
+의존성을 선언한 JS/TS 스크립트는 그 모듈의 설치된 트리가 있어야 실행한다. 없으면 `test_dependencies_unavailable`이다. 테스트를 실행하는 노드의 의존성 받기는 `tsconfig.json`이 없어도, 설치 루트가 맡는 패키지에 실행할 테스트 스크립트가 있으면 설치한다([A176](DECISIONS.md)). 저장소 코드 실행을 허가하지 않은 분석은 `tsconfig.json`이 있는 모듈만 받는다.
 
 JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필요한 작업은 파일 선택만으로 실행 범위를 넓히지 않는다. Playwright의 브라우저가 필요한 테스트는 노드에 브라우저와 실행에 필요한 라이브러리가 준비되어 있어야 한다.
 
@@ -100,7 +100,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 
 ## 분석 단계 실행
 
-코드: [`internal/worker/stages`](../internal/worker/stages), [`internal/guide`](../internal/guide), [`cmd/codeye/stage_worker.go`](../cmd/codeye/stage_worker.go). `stages` 프로필(능력 `analysis:stages`)은 분석 지침의 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. pull request도 같은 열세 단계를 거치되 [바뀐 것과 관련된 것](#pull-request의-범위)만 본다.
+코드: [`internal/worker/stages`](../internal/worker/stages), [`internal/guide`](../internal/guide), [`cmd/codeye/stage_worker.go`](../cmd/codeye/stage_worker.go). 모든 분석이 분석 지침의 [열세 단계](REQUIREMENTS.md#분석-단계)를 차례로 거친다. 요청의 `profile`은 `stages`이고 노드의 능력은 `analysis:stages`다. pull request도 같은 열세 단계를 거치되 [바뀐 것과 관련된 것](#pull-request의-범위)만 본다.
 
 지침의 글은 [`prompts/guide/`](../prompts/guide)에, 단계의 순서와 받는 것, 남기는 목록은 `stages.json`에, 기록의 양식은 [`analysis-result.schema.json`](../schemas/analysis-result.schema.json)에 있다. 실행 코드는 이 파일들을 읽어 움직인다. 단계의 글이나 양식을 고쳐도 코드는 그대로다. 지침이 이 코드가 따를 수 없는 모양이면 워커가 시작할 때 거절한다.
 
@@ -1401,7 +1401,6 @@ codeye serve --reconcile-interval 5s
         - 그리고 받기를 끈 노드의 모듈 캐시에 `go.sum`이 가리키는 모듈이 없는 `go_modules_not_cached`(그 모듈들의 캐시 상태가 키에 있다, A112)와, 받기를 끈 job의 Rust·tsc·type-aware ESLint에 패키지가 없는 `dependency_download_disabled`(노드 쪽 의존성을 읽지 않아 소스가 정한다, A252)다.
       - `analysis_artifact_missing`(성공한 필수 task의 분석 기록을 읽지 못함)은 기록을 잃은 경우와 구별할 수 없어 허용하지 않는다.
       - 목록에 적어 둔 거부 사유는
-        - 응답 시간 상한 밖의 후보(`leads_not_admitted`, `leads_slot_not_run`)
         - `dependency_failed`
         - `execution_unsupported`
         - 모델 응답의 `policy_blocked`
@@ -1414,7 +1413,7 @@ codeye serve --reconcile-interval 5s
       - 빈칸은 두 곳에서 본다.
         - 성공하지 않은 task는 모두 `unsupported`·`skipped_policy`이면서 사유가 허용 목록에 있어야 하고, 실패·시간 초과·취소 task가 있으면 분석한다.
         - task가 모두 성공해도 보고서가 `partial`일 수 있으므로 최신 보고서 본문도 본다.
-          - 한계(`limitations`)는 모두 허용 목록에 있어야 하고
+          - 한계(`limitations`)는 모두 허용 목록에 있어야 한다.
             - 명령 없이 한 단계가 있다는 `stage_held_without_commands`는 저장소 코드 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 허가하지 않은 것은 설정이라 키에 있다.
             - 화면을 그림 없이 확인했다는 `stage_held_without_pictures`는 모델 서버가 요청을 받지 않은 것(`:model_request_refused`)만 받는다. 같은 서버는 다시 거절한다. 서버가 잠시 끊긴 것은 다음에 그림을 볼 수 있으므로 분석한다([A245](DECISIONS.md#분석-단계)).
           - 열세 단계는 모두 다음 가운데 하나여야 한다([A244](DECISIONS.md#분석-단계)).
@@ -1423,7 +1422,6 @@ codeye serve --reconcile-interval 5s
             - `partial`이지만 문제 재확인의 상한을 넘은 문제만 남았다(`stage_over_limit`). 상한은 제품이 정한 수라 다시 분석해도 그만큼만 따진다.
             - 대화를 열지 못한 조건이 허용 목록에 있다(모델 미설정, 저장소 코드 미허용 등).
           - 그래서 대화가 하나라도 끝맺지 못한 단계, 맡은 것이 남은 단계, 시간을 다 쓴 단계, 기록이 없는 단계가 있으면 분석한다. 단계의 task는 이때도 `succeeded`라 단계의 상태를 봐야 안다. `analysis`가 없는 이전 보고서에는 이 검사가 없다.
-          - AI 검토 항목은 `accepted`·`not_planned`이거나 허용된 task 사유로 끝난 것이어야 하며(`result_missing`·`result_rejected`·불완전한 수락은 분석)
           - 시험 상태는 `passed`나 `not_run`이어야 한다(그 밖의 값은 분석).
       - 모델 기록 계보 불일치, 받지 못한 필수 artifact, 확인하지 못한 시험 실행도 한계로 나타나 분석한다.
     - 최신 보고서가 있고 그 생성기 버전이 지금과 같다.
@@ -1454,7 +1452,7 @@ codeye serve --reconcile-interval 5s
     - `basis_key_missing`
     - `inputs_changed:<부분>`(digest가 다른 부분을 `source`·`environment`·`request`·`settings`·`checklist`로, 저장된 부분이 모두 같으면 `other`)
     - `basis_task_not_repeatable:<task 상태>:<사유>`
-    - `basis_report_not_repeatable:<보고서 쪽 이유>`(`limitation:<코드>`, `stage:<단계>:<규칙>`, `stages_missing`, `ai_review:<결과>`, `tests_<상태>` 등)
+    - `basis_report_not_repeatable:<보고서 쪽 이유>`(`limitation:<코드>`, `stage:<단계>:<규칙>`, `stages_missing`, `tests_<상태>` 등)
     - 그리고 결정 없이 스냅샷을 고정한 run의 `inputs_unknown`.
   - 실행 화면 API의 `inputs_reason`, 예약 목록 마지막 occurrence의 `inputs_reason`, `codeye run status`(예약 run의 `inputs   analysed, not skipped: <코드>`)가 이를 보여 예약이 왜 계속 분석하는지 알 수 있다.
 - **한계.** 실행 파일의 같은 크기·같은 수정 시각 교체는 알아차리지 못한다(도구 버전은 시작 때 확인한 값이다).
@@ -1462,7 +1460,6 @@ codeye serve --reconcile-interval 5s
   - `dependency_unavailable`(의존성을 받았는데도 모듈이 없음, 기록된 오프라인 모듈 사실로 설명되지 않는 모듈 오류, 저장소 안의 없는 파일)은 실패 task로 끝나므로 이 사유가 나오는 프로젝트의 예약 실행은 입력이 같아도 생략되지 않는다.
   - 받기를 끈 노드의 프로젝트는 Go는 `go_modules_not_cached`(A112), Rust와 TypeScript는 `dependency_download_disabled`(A252)로 끝나 생략될 수 있다.
   - 허용 목록은 좁으므로 다시 나오는 사유인데도 목록에 없어 생략하지 않는 경우가 있다.
-  - 이는 분석을 한 번 더 하는 쪽의 어긋남이다.
   - 저장소 밖의 입력(원격 의존성 저장소의 새 버전, 내려받기 캐시의 내용, 모델 공급자 쪽 모델 교체)은 키에 없다.
   - 기본 최대 나이 7일이 이 차이를 한정한다.
   - 모델의 판단은 같은 입력에서도 결과가 달라질 수 있으며, 생략은 같은 입력의 분석을 되풀이하지 않는다는 선택이다.
