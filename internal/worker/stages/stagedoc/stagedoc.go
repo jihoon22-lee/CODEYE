@@ -117,9 +117,10 @@ type Earlier struct {
 	Compared bool `json:"compared"`
 }
 
-// Whether the code a problem of an earlier analysis is about changed since:
-// the files it and its verdict name, or one that imports them or is imported
-// by them. It counts as changed too when that is not known.
+// Whether the code a problem of an earlier analysis is about changed since it
+// was last seen to be there: the files it and its verdict name, or one that
+// imports them or is imported by them. It counts as changed too when that is
+// not known.
 const (
 	ProblemSame    = "same"
 	ProblemChanged = "changed"
@@ -131,6 +132,7 @@ const (
 // has them.
 type Problem struct {
 	checklist.Problem
+	// State stands for Changed too, which the record does not name.
 	State string `json:"state"`
 	// Gone are the places in files that are no longer there. Entry and Verdict
 	// do not name them.
@@ -154,9 +156,9 @@ var (
 	carriedVerdicts = []string{guide.VerdictReproduced, guide.VerdictByCode, guide.VerdictUnconfirmed}
 )
 
-// check refuses a problem a reader of the record could not show, or one that
+// Check refuses a problem a reader of the record could not show, or one that
 // says two things of itself.
-func (p Problem) check() error {
+func (p Problem) Check() error {
 	entry, verdict := guide.Entry(p.Entry), guide.Entry(p.Verdict)
 	var basis map[string]any
 	places := len(entry.Strs("locations")) + len(verdict.Strs("locations"))
@@ -175,7 +177,7 @@ func (p Problem) check() error {
 		return errors.New("it does not say which analysis found it")
 	case p.Fingerprint == "" || json.Unmarshal(p.FingerprintBasis, &basis) != nil || basis == nil:
 		return errors.New("it has no identity")
-	case !slices.Contains([]string{ProblemSame, ProblemChanged, ProblemGone}, p.State) || p.State == ProblemSame && len(p.Gone) > 0 ||
+	case p.Changed || !slices.Contains([]string{ProblemSame, ProblemChanged, ProblemGone}, p.State) || p.State == ProblemSame && len(p.Gone) > 0 ||
 		(p.State == ProblemGone) != (places == 0 && len(p.Gone) > 0):
 		return errors.New("its state is not what its places say")
 	}
@@ -418,7 +420,7 @@ func (d Document) check() error {
 		}
 		seen := map[any]bool{}
 		for _, p := range d.Earlier.Problems {
-			err := p.check()
+			err := p.Check()
 			if err == nil && seen[p.Entry["id"]] {
 				err = errors.New("it is there twice")
 			}

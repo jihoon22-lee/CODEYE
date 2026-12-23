@@ -105,6 +105,9 @@ type Problem struct {
 	FingerprintBasis json.RawMessage `json:"fingerprint_basis"`
 	// Hidden: a person put it aside.
 	Hidden bool `json:"hidden"`
+	// Changed: its code had changed since it was last seen to be there, and the
+	// analysis that left it came to no verdict that says it still is.
+	Changed bool `json:"changed,omitempty"`
 }
 
 // Carry puts what the last analysis left beside the list. What there is no

@@ -192,6 +192,7 @@ func TestStageRecordOfEarlierProblems(t *testing.T) {
 		"gone with a file there":       func(e *Earlier) { e.Problems[1].State = ProblemGone },
 		"gone without a place":         func(e *Earlier) { e.Problems[2].Gone = nil },
 		"changed with every file gone": func(e *Earlier) { e.Problems[2].State = ProblemChanged },
+		"changed twice over":           func(e *Earlier) { e.Problems[1].Changed = true },
 		"a problem twice":              func(e *Earlier) { e.Problems[1] = e.Problems[0] },
 	} {
 		d := read()

@@ -128,8 +128,8 @@ func TestReportOfStages(t *testing.T) {
 		{"no permission to run the project", report(lims+","+held, withheld, stage("app", "not_done", "repository_code_not_allowed", "repository_code_not_allowed")), ""},
 		{"the app did not start", report(lims, stage("build", "partial", "stage_reported", ""), stage("app", "not_done", "stage_app_not_started", "stage_app_not_started")), ""},
 		{"nothing handed over", report(lims, withheld, stage("recheck", "not_done", "stage_nothing_handed_over", "stage_nothing_handed_over")), ""},
-		// TC-1896
-		{"what the last analysis left taken as it was", report(lims, stage("documents", "done", "stage_documents_unchanged", "stage_documents_unchanged"), stage("checklist", "done", "stage_checklist_unchanged", "stage_checklist_unchanged")), ""},
+		// TC-1896, TC-1919
+		{"what the last analysis left taken as it was", report(lims, stage("documents", "done", "stage_documents_unchanged", "stage_documents_unchanged"), stage("checklist", "done", "stage_checklist_unchanged", "stage_checklist_unchanged"), stage("recheck", "done", "stage_problems_unchanged", "stage_problems_unchanged")), ""},
 
 		{"a conversation cut off", report(lims, stage("app", "partial", "stage_cut_short", "")), "stage:app:stage_cut_short"},
 		{"nothing before the cut", report(lims, stage("code_review", "not_done", "stage_cut_short", "")), "stage:code_review:stage_cut_short"},

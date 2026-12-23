@@ -76,8 +76,14 @@ func lastReport(t *testing.T, change func(a *report.Analysis)) []byte {
 // does it.
 func analyzedAgain(t *testing.T, last []byte, files map[string]string, turn func(c *chat) opencode.Reply) *rig {
 	t.Helper()
+	return analyzedAfter(t, last, documented(nil), files, turn)
+}
+
+// analyzedAfter is analyzedAgain for a project whose files were others then.
+func analyzedAfter(t *testing.T, last []byte, were, files map[string]string, turn func(c *chat) opencode.Reply) *rig {
+	t.Helper()
 	s := savedList(nil)
-	s.Changes, s.MoreChanges = checklist.Compare(documented(nil), files)
+	s.Changes, s.MoreChanges = checklist.Compare(were, files)
 	e, err := report.EarlierAnalysis(last, func(report.Finding, int) bool { return false })
 	if err != nil {
 		t.Fatal(err)

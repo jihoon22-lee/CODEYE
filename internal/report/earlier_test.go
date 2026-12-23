@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 )
 
 // TC-1890: what a stored report leaves for the next analysis is what kept its
@@ -185,8 +186,9 @@ func TestTheProblemsAReportLeaves(t *testing.T) {
 
 // TC-1916: a problem that was already an earlier analysis's keeps when it was
 // found, and the analysis whose commands show it until another argues it again.
-// One a person hid goes on marked and behind the others; one that is fixed does
-// not go on.
+// So it does that its code changed, and the places it had in files that are
+// gone, until it is seen again. One a person hid goes on marked and behind the
+// others; one that is fixed does not go on.
 func TestTheProblemsOfAnEarlierAnalysisGoOn(t *testing.T) {
 	r := newStagesRun(t).build(t)
 	first := func(state string) *ProblemEarlier {
@@ -196,6 +198,9 @@ func TestTheProblemsOfAnEarlierAnalysisGoOn(t *testing.T) {
 		problemFinding(t, r, id).Problem.Earlier = first(state)
 	}
 	problemFinding(t, r, "test-create-loan-limit").Problem.Verdict = VerdictFixed
+	// What changed since the problem was last seen, which nobody has argued.
+	moved := problemFinding(t, r, "static-return-loan-undefined-name").Problem.Earlier
+	moved.Changed, moved.Gone = true, []string{"app/returns.py:3-9", "app/returns.py:40"}
 	twin := *problemFinding(t, r, "doc-overdue-mail-missing")
 	twin.ID, twin.Problem = "problem_twin", &FindingProblem{ID: "twin", Stage: "conformance", ResultItem: "doc_gap", Verdict: "unconfirmed", Commands: []string{}}
 	r.Findings = append(r.Findings, twin)
@@ -216,6 +221,9 @@ func TestTheProblemsOfAnEarlierAnalysisGoOn(t *testing.T) {
 		if p.EvidenceRunID != want.evidence || strings.Join(p.Commands, " ") != want.commands || p.FoundAt != want.found || (p.FoundRunID == r.RunID) != (want.found == r.CreatedAt) || p.Hidden != (id == "review-delete-book-any-member") {
 			t.Errorf("%s: %s", id, indent(t, p))
 		}
+	}
+	if p, kept := by["static-return-loan-undefined-name"], by["app-list-books-narrow-title-hidden"]; !p.Changed || kept.Changed || !slices.Equal(guide.Entry(p.Entry).Strs("locations"), []string{"app/loans.py:88", "app/returns.py:3-9", "app/returns.py:40"}) {
+		t.Errorf("%s\n%s", indent(t, p), indent(t, kept))
 	}
 	if p, there := by["test-create-loan-limit"]; there || ids[len(ids)-1] != "review-delete-book-any-member" {
 		t.Errorf("%+v in %v", p, ids)

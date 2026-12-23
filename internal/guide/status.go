@@ -235,7 +235,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				problems = append(problems, share[l]...)
 			}
 		}
-		gap("다시 따지지 않은 문제", without(problems, fieldSet(lists["verdicts"], "problem_id")))
+		gap("다시 따지지 않은 문제", without(problems, fieldSet(lists[listVerdicts], "problem_id")))
 	case "summary":
 		if texts := p.form.lists[stage.ID]["texts"]; texts != nil {
 			said := fieldSet(lists["texts"], "item")
@@ -291,7 +291,7 @@ func (p *Pack) Rest(stage *Stage, before *Result, lists map[string][]Entry, shar
 		return nil
 	}
 	named := map[string]bool{}
-	for _, list := range []string{listChecks, "verdicts"} {
+	for _, list := range []string{listChecks, listVerdicts} {
 		for _, e := range lists[list] {
 			for _, field := range []string{"checklist_id", "promise_id", "problem_id"} {
 				named[e.Str(field)] = true
@@ -376,7 +376,8 @@ func notTried(l []Entry) (ids []string, why map[string]string) {
 // code is tried only where a page or an API reaches it.
 func usable(item Entry) bool { return item.Str("kind") != "risky_code" }
 
-// Problems are the problems of every stage in r, in stage order.
+// Problems are the problems of every stage in r, in stage order. Those of an
+// earlier analysis are not among them.
 func (p *Pack) Problems(r *Result) []Entry {
 	var out []Entry
 	for _, s := range p.Stages {
@@ -388,9 +389,15 @@ func (p *Pack) Problems(r *Result) []Entry {
 var severities = []string{"critical", "high", "medium", "low"}
 
 // toRecheck are the problems to argue again, the most severe first and
-// otherwise in the order they were found.
+// otherwise in the order they were found, those of an earlier analysis after
+// the ones of this one.
 func (p *Pack) toRecheck(r *Result) []Entry {
 	out := slices.DeleteFunc(p.Problems(r), func(e Entry) bool { return !Rechecked(e.Str("result_item")) })
+	for _, c := range r.Earlier.Problems {
+		if c.Again {
+			out = append(out, c.handed())
+		}
+	}
 	slices.SortStableFunc(out, func(a, b Entry) int {
 		return slices.Index(severities, a.Str("severity")) - slices.Index(severities, b.Str("severity"))
 	})

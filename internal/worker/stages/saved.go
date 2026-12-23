@@ -204,8 +204,9 @@ func (a *attempt) open(stage string, book *guide.Book) {
 
 // asSaved settles a stage without a conversation with what it starts from: the
 // saved checklist, whole when nothing changed in the project (code
-// ReasonListUnchanged) or the part of it a pull request concerns, and the
-// documents of the last analysis (ReasonDocumentsUnchanged).
+// ReasonListUnchanged) or the part of it a pull request concerns, the documents
+// of the last analysis (ReasonDocumentsUnchanged), and nothing for its problems
+// (ReasonProblemsUnchanged): their verdicts are in its report.
 func (a *attempt) asSaved(st *guide.Stage, f facts, code string) outcome {
 	out := a.without(st, f, condition{Code: code, Status: domain.TaskSucceeded}, guide.StatusDone)
 	book := a.guide.NewBook(st, a.before, a.world(f))

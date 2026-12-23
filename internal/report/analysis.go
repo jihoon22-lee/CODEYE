@@ -394,6 +394,12 @@ type ProblemEarlier struct {
 	// carried to this one is of.
 	EvidenceRunID string   `json:"evidence_run_id"`
 	Commands      []string `json:"commands"`
+	// Changed: its code changed since it was last seen to be there, and Gone
+	// are the places it had in files that are no longer there. A problem that
+	// was seen again, which is one that was reproduced or confirmed by the
+	// code, has neither.
+	Changed bool     `json:"changed,omitempty"`
+	Gone    []string `json:"gone,omitempty"`
 }
 
 // What an analysis made of a problem of an earlier one: the problem keeps the

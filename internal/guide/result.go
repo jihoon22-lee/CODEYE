@@ -56,6 +56,8 @@ type Earlier struct {
 	// record has, and Promises the entries that stood in them.
 	Documents []string
 	Promises  []Entry
+	// Problems are the problems it left, the most severe first.
+	Problems []Carried
 }
 
 // NewStageResult is a stage with all its lists empty.

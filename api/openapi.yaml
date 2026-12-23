@@ -3219,6 +3219,7 @@ components:
         fingerprint: {type: string, pattern: '^fp2:[0-9a-f]{64}$'}
         fingerprint_basis: {type: object, description: 'fingerprint를 만든 값(보고서의 findings[].fingerprint_basis)'}
         hidden: {type: boolean, description: 사람이 숨긴 문제}
+        changed: {type: boolean, description: '걸린 코드가 그 문제를 마지막으로 확인한 뒤 바뀌었고, 지난 분석이 다시 확인하지 못했다. 그렇지 않으면 없다'}
     ProjectChecklistEdit:
       type: object
       additionalProperties: false

@@ -16,6 +16,7 @@ const (
 	listProblems = "problems"
 	listChecks   = "checks"
 	listSuites   = "suites"
+	listVerdicts = "verdicts"
 
 	itemError         = "error"
 	itemVulnerability = "vulnerability"
@@ -26,6 +27,8 @@ const (
 	VerdictByCode      = "confirmed_by_code"
 	VerdictWrong       = "wrong"
 	VerdictUnconfirmed = "unconfirmed"
+	// VerdictFixed is of a problem an earlier analysis found only.
+	VerdictFixed = "fixed"
 
 	resultNotTried = "not_tried"
 	resultNotRun   = "could_not_run"
@@ -133,12 +136,17 @@ func (h *Hand) relations(list string, e Entry) []Fault {
 	if list == listProblems {
 		if stage := b.earlierProblem(e.Str("id")); stage != "" {
 			add("id", "앞 단계(%s)가 이미 쓴 문제 id다. 같은 문제면 새로 적지 말고 problem_ids에 그 id를 적는다. 다른 문제면 새 id를 짓는다", b.pack.Stage(stage).Title)
+		} else if b.before.carried(e.Str("id")) != nil {
+			add("id", "지난 분석에서 찾은 문제의 id다. 같은 문제면 새로 적지 말고 problem_ids에 그 id를 적는다. 다른 문제면 새 id를 짓는다")
 		}
 		if slices.Contains(placeless, b.stage.ID) && len(e.Strs("locations")) == 0 && e.Str("checklist_id") == "" {
 			add("checklist_id", "코드 위치가 없는 문제에는 관련된 점검 항목의 id를 꼭 적는다")
 		}
 	}
 	out = append(out, b.recordRules(list, e)...)
+	if len(out) == 0 && list == listProblems {
+		out = h.known(e)
+	}
 	return out
 }
 
@@ -190,11 +198,20 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 				add("problem_ids", "약속과 다른 구현은 보강할 부분(improvement)이 아니다. error나 doc_gap인 문제를 기록하고 그 id를 적는다")
 			}
 		}
+	case "recheck.verdicts":
+		if e.Str("verdict") == VerdictFixed {
+			if field, text := b.fixed(e); text != "" {
+				add(field, "%s", text)
+			}
+		}
 	case "summary.priorities":
 		for _, v := range b.before.List("recheck.verdicts") {
-			if v.Str("problem_id") == e.Str("problem_id") && v.Str("verdict") == VerdictWrong {
-				add("problem_id", "재확인에서 틀림으로 끝난 문제다. 먼저 볼 문제에 넣지 않는다")
+			if ended := v.Str("verdict"); v.Str("problem_id") == e.Str("problem_id") && (ended == VerdictWrong || ended == VerdictFixed) {
+				add("problem_id", "재확인에서 %s으로 끝난 문제다. 먼저 볼 문제에 넣지 않는다", formWords[ended])
 			}
+		}
+		if c := b.before.carried(e.Str("problem_id")); c != nil && c.Hidden {
+			add("problem_id", "사람이 숨긴 문제다. 먼저 볼 문제에 넣지 않는다")
 		}
 	case "test.checks":
 		// A test that passed can be shown passing: run by itself its command
@@ -374,7 +391,8 @@ func (b *Book) has(list, id string) bool {
 	return slices.ContainsFunc(b.lists[list], func(k kept) bool { return k.entry.Str("id") == id })
 }
 
-// problem finds a problem of this stage or one before it.
+// problem finds a problem of this stage, of one before it or of an earlier
+// analysis.
 func (b *Book) problem(id string) Entry {
 	for _, k := range b.lists[listProblems] {
 		if k.entry.Str("id") == id {
@@ -390,6 +408,9 @@ func (b *Book) problem(id string) Entry {
 				return e
 			}
 		}
+	}
+	if c := b.before.carried(id); c != nil {
+		return c.Entry
 	}
 	return nil
 }

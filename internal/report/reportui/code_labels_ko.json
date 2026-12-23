@@ -651,6 +651,7 @@
     "stage_not_started_after_recovery": "앞 단계의 프로그램이 모두 끝났는지 확인하지 못해 시작하지 않음 (실패)",
     "stage_nothing_handed_over": "앞 단계가 넘겨준 것이 없어 시작하지 않음 (미실행)",
     "stage_outside_change": "이 변경과 관련된 것이 없어 하지 않은 단계 (제외)",
+    "stage_problems_unchanged": "새로 찾은 문제가 없고 지난 분석의 문제는 다시 따질 까닭이 없어 그때의 판정을 그대로 씀 (참고)",
     "stage_time_used": "분석의 전체 시간 한도를 앞 단계에서 다 써 시작하지 않음 (미실행)",
     "stage_workspace_unavailable": "명령을 실행할 작업 사본을 만들지 못해 시작하지 않음 (실패)",
     "static_analysis_gap": "범위에 소스가 있으나 노드에 그 언어의 분석기가 없어 정적 분석을 하지 않음 (분석 공백)",

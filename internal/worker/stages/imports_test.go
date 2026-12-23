@@ -20,6 +20,8 @@ func TestFilesThatUseAChangedFile(t *testing.T) {
 		{"app/main.py", "from . import store", true},
 		{"app/main.py", "from .store import Store as S", true},
 		{"app/main.py", "import store", true},
+		{"app/main.py", "from app.store import (\n    Store,\n)", true},
+		{"app/main.py", "from app.stores import (\n    Store,\n)", false},
 		{"app/web/pages.py", "from ..reports import monthly", true},
 		{"app/main.py", "from app import reports", true},
 		{"tools/main.py", "import store", false},

@@ -18,7 +18,7 @@ var formWords = map[string]string{
 	resultNotTried: "해 보지 못함", resultNotRun: "돌리지 못함", "no_test": "테스트 없음", "ran": "돌았음",
 	"met": "지켜짐", "different": "다름", "missing": "없음", "data_lost": "데이터를 잃음", "did_not_restart": "다시 뜨지 않음", "not_needed": "필요 없어짐",
 
-	VerdictReproduced: "재현됨", VerdictByCode: "코드로 확인함", VerdictUnconfirmed: "확인하지 못함", VerdictWrong: "틀림",
+	VerdictReproduced: "재현됨", VerdictByCode: "코드로 확인함", VerdictUnconfirmed: "확인하지 못함", VerdictWrong: "틀림", VerdictFixed: "고쳐짐",
 	itemVulnerability: "취약점", itemDocGap: "문서와 구현 차이", ItemImprovement: "보강할 부분",
 	"severity": "심각도", "critical": "매우 높음", "high": "높음", "medium": "보통", "low": "낮음",
 

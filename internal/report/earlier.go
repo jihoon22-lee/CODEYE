@@ -110,6 +110,14 @@ func problemOf(f Finding, run, finished string) checklist.Problem {
 		}
 	}
 	set(e, "locations", f.Locations)
+	if p.Earlier != nil && len(p.Earlier.Gone) > 0 {
+		// The next source may have those files again, and says so if it has not.
+		places, _ := e["locations"].([]any)
+		for _, at := range p.Earlier.Gone {
+			places = append(places, at)
+		}
+		e["locations"] = places
+	}
 	for field, id := range map[string]string{"checklist_id": p.ChecklistID, "promise_id": p.PromiseID} {
 		if id != "" {
 			e[field] = id
@@ -136,7 +144,7 @@ func problemOf(f Finding, run, finished string) checklist.Problem {
 		out.Verdict = v
 	}
 	if x := p.Earlier; x != nil {
-		out.FoundRunID, out.FoundAt = x.FoundRunID, x.FoundAt
+		out.FoundRunID, out.FoundAt, out.Changed = x.FoundRunID, x.FoundAt, x.Changed
 		if x.State == EarlierKept || x.State == EarlierNotChecked {
 			out.EvidenceRunID, out.Commands = x.EvidenceRunID, append([]string{}, x.Commands...)
 		}
