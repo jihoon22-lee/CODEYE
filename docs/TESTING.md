@@ -454,6 +454,37 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestExportsOfAnAnalysisThatWentOn`, [`StagedReport.test.tsx`](../web/src/analysis/StagedReport.test.tsx)의 "says what a stage took from the last analysis and what is no longer in the way" | TC-1901 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_went_on` | TC-1902 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 
+### 찾은 문제를 이어 가는 시험
+
+[지난 분석의 문제](EXECUTION.md#문제)를 이어받는 규칙의 시험이다. 단계의 시험은 정해 둔 도구 호출을 내는 가짜 대화로 한 분석을 끝까지 돌린다.
+
+| TC | 상황 | 기대 | 요구 |
+|---|---|---|---|
+| TC-1915 | 이어받은 문제 넷이 있는 환경 파악의 단계 기록: 그대로, 바뀜, 파일이 없어짐, 판정 없는 보강할 부분. 제목이나 찾은 분석이 없는 문제, 판정과 어긋난 상태, 근거 명령을 문제 안에 적은 기록, 같은 문제가 둘인 기록 | 앞의 것은 그대로 쓰고 읽는다. 다시 따질 문제는 바뀐 것, 없어진 것, 판정이나 `occurs`가 없는 것, 확인 못 한 것이다. 뒤의 것은 거절한다 | REQ-055; [A266](DECISIONS.md#분석-단계) |
+| TC-1916 | 판정이 서로 다른 문제가 있는 저장된 보고서(생성기 44, 43), 이미 이어진 문제가 있는 보고서, 문제가 130개인 보고서. 사람이 숨긴 문제, 숨겼다가 다시 연 문제, 같은 식별이 둘인 문제 | 틀림과 고쳐짐을 뺀 문제가 재확인이 옮기기 전의 모양과 마지막 판정으로 심각한 것부터 간다. 처음 찾은 분석, 근거의 분석과 명령, 다시 확인하지 못한 것이 옮겨진다. 100개를 넘은 수가 있다. 숨긴 것은 사람이 판정한 그 문제에만 표시되고 맨 뒤에 있다 | REQ-055,058; [A266](DECISIONS.md#분석-단계) |
+| TC-1917 | 문제 100개와 판정, 약속 60개, 해 보지 못한 항목 100개, 막힌 곳 20개의 보고서와 가장 큰 점검 목록. 한 메시지에 다 들지 않는 긴 글 | 앞의 것은 문제가 모두 든다. 뒤의 것은 해 보지 못한 것, 문서, 덜 심각한 문제, 막힌 곳 순으로 빠지고 뺀 문제의 수가 따로 맞는다 | REQ-058; [A266](DECISIONS.md#분석-단계) |
+| TC-1918 | 문제가 적힌 파일, 지난 판정이 적은 파일, 그 파일이 import하거나 그 파일을 import하는 파일이 바뀐 소스. 두 다리 건너 이어진 파일, 상관없는 파일, 문서만 바뀐 소스. 없어지거나 빈 파일, 짧아진 파일, 새로 제외한 폴더. 견줄 소스가 없음, 위치가 없는 문제, 약속이 적힌 문서, 지난 분석 전에 바뀐 문제 | 이어진 파일까지 바뀐 것만 `changed`이고, 견줄 수 없으면 모두 `changed`다. 적힌 파일이 모두 없어지면 `gone`이다. 위치는 지금 소스에 있는 줄이고 없어진 것은 따로 있다 | REQ-055,056; [A266, A267](DECISIONS.md#분석-단계) |
+| TC-1919 | 코드가 그대로인 것, 바뀐 것, 확인하지 못한 것, 판정이나 `occurs`가 없는 것, 사람이 숨긴 것이 섞인 남은 문제와 새 문제. 상한보다 많음, 대화가 끊김, 모델이 없음. 새 문제도 다시 따질 것도 없음 | 그대로인 것과 숨긴 것에는 대화가 없다. 나머지는 새 문제와 함께 심각한 것부터, 같으면 새 문제부터 한다. 다시 따지지 못한 것에는 판정이 생기지 않고 단계의 상태는 새 문제가 남은 때와 같다. 따질 것이 없으면 대화 없이 `done`이고 예약 실행의 생략을 막지 않는다 | REQ-056,059; [A267](DECISIONS.md#분석-단계) |
+| TC-1920 | 고쳐짐 판정. 바뀐 파일의 줄, 새 파일의 줄, 끝까지 돈 명령, 바뀌지 않은 파일의 줄, 근거 없음, 지난 분석의 명령 번호. 코드가 그대로인 문제, 이번에 찾은 문제, 바뀐 파일을 다 알 수 없는 분석, 파일이 없어진 문제 | 바뀐 문제에 앞의 셋이 있을 때만 받는다. 뒤의 둘은 어느 파일의 줄이든 받는다. 나머지는 고칠 것과 함께 거절한다. 결과 검사기는 지난 결과를 함께 받아 같은 규칙을 본다 | REQ-059,061; [A267](DECISIONS.md#분석-단계) |
+| TC-1921 | 남은 문제와 같은 `id`의 새 문제, 겹치는 줄의 같은 종류, 다른 종류, 다른 파일, 옆 줄, 위치 없는 같은 점검 항목의 문제. 거절된 것을 다시 적음. 점검의 `problem_ids`에 남은 문제의 `id` | 첫째는 늘 거절한다. 둘째와 마지막 문제는 대화마다 한 번 묻고 다시 적으면 받는다. 나머지는 바로 받는다. `problem_ids`에 적을 수 있다 | REQ-055; [A266](DECISIONS.md#분석-단계) |
+| TC-1922 | 남은 문제가 있는 분석의 첫 메시지. 문제가 40개를 넘음, 점검 항목에 걸린 문제, 숨긴 문제 | 문제를 적는 단계는 이름, 제목, 위치, 바뀌었는지를 맡은 것부터 받고 넘은 수를 안다. 재확인은 그 문제의 지난 판정과 바뀐 파일을 받는다. 지난 명령의 번호는 어디에도 없다 | REQ-055; [A266, A267](DECISIONS.md#분석-단계) |
+| TC-1923 | 남은 문제, 고쳐진 문제, 틀린 문제, 숨긴 문제, 새 문제가 섞인 종합 | 남은 것과 고쳐진 것을 나누어 받는다. 남은 것마다 이번에 다시 따졌는지가 있다. 고쳐진 것, 틀린 것, 숨긴 것은 먼저 볼 문제로 받지 않는다 | REQ-055,059; [A267](DECISIONS.md#분석-단계) |
+| TC-1924 | 이어진 다섯 분석. 둘째는 새 문제를 찾고 바뀐 것을 다시 따짐, 셋째는 모델이 없음, 넷째는 소스가 바뀌었는데 점검 목록 뒤에서 멈춤, 다섯째는 소스가 넷째와 같음. TC-1739의 두 분석 | 모든 분석이 남은 문제를 하나도 잃지 않는다. 처음 찾은 분석과 때는 그대로고 근거는 그것을 돌린 분석을 가리킨다. 다섯째는 넷째가 다시 따지지 못한 것을 다시 따진다. 고쳐짐과 틀림으로 끝난 것만 다음에 없다 | REQ-055,056; [A266, A267](DECISIONS.md#분석-단계) |
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `TestStageRecordOfEarlierProblems` | TC-1915 | 없음 |
+| `TestTheProblemsAReportLeaves`, `TestTheProblemsOfAnEarlierAnalysisGoOn`, `TestAReportLeavesAHundredProblems`(`report`), `TestTheLastAnalysisGoesWithTheChecklist`(`httpapi`), `TestAPublishedJudgementStaysOnItsFinding`(`history`) | TC-1916 | 없음 |
+| `TestCarryLeavesOutTheLeastImportant`(`checklist`), `TestTheLastOfALargeAnalysisFits`(`httpapi`) | TC-1917 | 없음 |
+| `TestWhetherTheCodeOfAProblemChanged` | TC-1918 | 없음 |
+| `TestCarriedProblemsAreArguedWithTheNewOnes`, `TestSeverityOfACarriedProblemStays`(`guide`), `TestOnlyWhatChangedIsArguedAgain`, `TestAProblemTheRecheckDidNotComeToKeepsItsVerdict`, `TestNothingToArgueAgain`, `TestReportOfStages`(`skipbasis`) | TC-1919 | 없음 |
+| `TestFixedNeedsAChangeAndAProof`(`guide`), `TestWhatShowsThatAProblemIsFixed`, [`check_result.py`](../prompts/guide/check_result.py)의 `--self-test` | TC-1920 | 없음 |
+| `TestCarriedProblemIsNotRecordedAgain`(`guide`), `TestAStageKnowsTheProblemsThatWereLeft` | TC-1921 | 없음 |
+| `TestWhatIsToldOfTheProblemsThatWereLeft` | TC-1922 | 없음 |
+| `TestSummaryTellsOldProblemsFromNewOnes` | TC-1923 | 없음 |
+| `TestProblemsStayFromOneAnalysisToTheNext` | TC-1924의 다섯 분석 | 없음 |
+| [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_went_on` | TC-1924의 두 분석 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
+
 ### 단계 보고서의 시험
 
 코드는 [`internal/report`](../internal/report), [`internal/history`](../internal/history), [`internal/httpapi`](../internal/httpapi)에 있다. 보고서의 입력은 채운 결과 예시로 만든 단계 기록이고, 만든 보고서가 [`examples/report-stages.json`](../examples/report-stages.json)이다.
@@ -1651,12 +1682,12 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | DECISIONS | 없음(만들지 않는다) |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875,1892~1900,1902 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875,1892~1900,1902,1915,1916,1918,1919,1921~1924 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859,1870 |
-| REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739,1890~1892,1896~1899,1902 |
-| REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
+| REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739,1890~1892,1896~1899,1902,1916,1917 |
+| REQ-059 | REQUIREMENTS, ROADMAP | TC-1667,1919,1920,1923 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796,1901 |
-| REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
+| REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670,1920 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, TC-1751,1753,1754, [UI 성능](#고위험-시나리오) |

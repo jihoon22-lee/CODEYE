@@ -3,6 +3,7 @@
 
     python3 prompts/guide/check_result.py analysis-result.json
     python3 prompts/guide/check_result.py analysis-result.json --commands commands.jsonl
+    python3 prompts/guide/check_result.py analysis-result.json --earlier last/analysis-result.json
     python3 prompts/guide/check_result.py --self-test
 
 틀린 곳마다 한 줄을 쓰고 1로 끝난다. 틀린 곳이 없으면 요약을 쓰고 0으로 끝난다.
@@ -22,6 +23,8 @@ GUIDE = HERE / "prompts" / "guide"
 EXAMPLE = HERE / "examples" / "analysis-result.json"
 
 RECHECKED = ("error", "vulnerability", "doc_gap")
+# 문제를 끝내는 판정. 이것으로 끝난 문제는 다음 분석에 남지 않고 먼저 볼 문제가 아니다.
+ENDED = {"wrong": "틀림", "fixed": "고쳐짐"}
 RUN_STAGES = ("build", "test", "app", "load")
 # 구성 요소의 종류가 정하는, 반드시 해당하는 단계
 MUST_APPLY = {
@@ -189,8 +192,20 @@ def commands_used(value, at):
             yield from commands_used(item, f"{at}[{n}]")
 
 
-def relation_faults(result, plan, commands=None):
+def left_over(results):
+    """지난 분석의 결과들에서 찾아 틀림이나 고쳐짐으로 끝나지 않은 문제. id마다 (문제, 마지막 판정)이고, 결과는 오래된 것부터 준다."""
+    left = {}
+    for result in results:
+        stages = result["stages"]
+        left.update((e["id"], (e, {})) for s in stages.values() for e in s.get("problems", []))
+        left.update((e["problem_id"], (left[e["problem_id"]][0], e)) for e in stages["recheck"]["verdicts"] if e["problem_id"] in left)
+        left = {name: kept for name, kept in left.items() if kept[1].get("verdict") not in ENDED}
+    return left
+
+
+def relation_faults(result, plan, commands=None, left=None):
     errors = []
+    left = left or {}
     stages = result["stages"]
     order = [s["id"] for s in plan["stages"]]
     if list(stages) != order:
@@ -208,13 +223,15 @@ def relation_faults(result, plan, commands=None):
         for entry in stages[name].get("problems", []):
             if entry["id"] in problems and name != problems[entry["id"]][0]:
                 errors.append(f"{name}.problems: {problems[entry['id']][0]}에도 있는 문제 id {entry['id']}")
+            if entry["id"] in left:
+                errors.append(f"{name}.problems: 지난 분석에서 남은 문제의 id {entry['id']}. 같은 문제면 새로 적지 않는다")
             problems.setdefault(entry["id"], (name, entry))
 
     items = {e["id"]: e for e in stages["checklist"]["items"]}
     known = {
         "checklist_id": (set(items), "점검 목록"),
         "promise_id": ({e["id"] for e in stages["documents"]["promises"]}, "약속 목록"),
-        "problem_id": (set(problems), "문제 목록"),
+        "problem_id": (set(problems) | set(left), "문제 목록"),
         "component_id": ({e["id"] for e in stages["environment"]["components"]}, "구성 요소 목록"),
     }
     for name in order:
@@ -227,7 +244,7 @@ def relation_faults(result, plan, commands=None):
                     if field in entry and entry[field] not in ids:
                         errors.append(f"{at}: {where}에 없는 {field} {entry[field]}")
                 for problem in entry.get("problem_ids", []):
-                    if problem not in problems:
+                    if problem not in known["problem_id"][0]:
                         errors.append(f"{at}: 문제 목록에 없는 problem_ids {problem}")
     for entry in stages["checklist"]["removed"]:
         if entry["id"] in items:
@@ -248,23 +265,25 @@ def relation_faults(result, plan, commands=None):
     judged = Counter(f for e in stages["static_analysis"]["judgements"] for f in e["finding_ids"])
     errors += [f"static_analysis.judgements: 거듭 판단한 도구 결과 {f}" for f, n in judged.items() if n > 1]
 
+    kinds = {p: e["result_item"] for p, (e, _) in left.items()} | {p: e["result_item"] for p, (_, e) in problems.items()}
     for entry in stages["conformance"]["checks"]:
-        linked = [problems[p][1]["result_item"] for p in entry.get("problem_ids", []) if p in problems]
+        linked = [kinds[p] for p in entry.get("problem_ids", []) if p in kinds]
         if entry["result"] in ("partial", "different", "missing") and linked and not set(linked) & set(RECHECKED):
             errors.append(f"conformance.checks: 보강할 부분만 가리키는 약속 {entry['promise_id']}")
 
     verdicts = {e["problem_id"]: e["verdict"] for e in stages["recheck"]["verdicts"]}
+    errors += [f"recheck.verdicts: 이번 분석에서 찾은 문제는 고쳐짐으로 끝낼 수 없다: {p}" for p, v in verdicts.items() if v == "fixed" and p not in left]
     for entry in stages["summary"]["priorities"]:
-        if verdicts.get(entry["problem_id"]) == "wrong":
-            errors.append(f"summary.priorities: 재확인에서 틀림으로 끝난 문제 {entry['problem_id']}")
+        if ended := ENDED.get(verdicts.get(entry["problem_id"])):
+            errors.append(f"summary.priorities: 재확인에서 {ended}으로 끝난 문제 {entry['problem_id']}")
 
     errors += location_faults(result, "result")
     if commands is not None:
         errors += [f"{at}: 명령 기록에 없는 번호 {c}" for c, at in commands_used(stages, "stages") if c not in commands]
-    return errors + status_faults(stages, items, problems, verdicts)
+    return errors + status_faults(stages, items, problems, verdicts, left)
 
 
-def status_faults(stages, items, problems, verdicts):
+def status_faults(stages, items, problems, verdicts, left):
     """남은 기록보다 높게 적힌 상태를 찾는다."""
     errors = []
     applies = {e["stage"]: e["applies"] for e in stages["environment"]["applicability"]}
@@ -306,7 +325,7 @@ def status_faults(stages, items, problems, verdicts):
     lacks("app", "해 보지 못한 것", [e["id"] for e in stages["app"]["checks"] if e["result"] == "not_tried"])
     pressed = stages["load"].get("concurrent_checks", []) + stages["load"]["restart_checks"]
     lacks("load", "해 보지 못한 것", [e["id"] for e in pressed if e["result"] == "not_tried"])
-    lacks("recheck", "다시 따지지 않은 문제", unchecked(problems, verdicts))
+    lacks("recheck", "다시 따지지 않은 문제", unchecked(problems, verdicts) + unsettled(left, verdicts))
     texts = {e["item"] for e in stages["summary"]["texts"]}
     lacks("summary", "글이 없는 항목", [t for t in SUMMARY_ITEMS if t not in texts])
 
@@ -331,16 +350,21 @@ def unchecked(problems, verdicts):
     return [p for p, (_, e) in problems.items() if e["result_item"] in RECHECKED and p not in verdicts]
 
 
-def check(result, schema, plan, commands=None):
+def unsettled(left, verdicts):
+    """지난 분석의 문제 가운데 그때 확인하지 못했고 이번에도 다시 따지지 않은 것."""
+    return [p for p, (_, last) in left.items() if last.get("verdict") not in ("reproduced", "confirmed_by_code") and p not in verdicts]
+
+
+def check(result, schema, plan, commands=None, left=None):
     errors = walk(result, schema, schema, "result")
-    return errors or relation_faults(result, plan, commands)
+    return errors or relation_faults(result, plan, commands, left)
 
 
-def summary(result):
+def summary(result, left):
     stages = result["stages"]
     problems = {e["id"]: (n, e) for n, s in stages.items() for e in s.get("problems", [])}
     verdicts = {e["problem_id"]: e["verdict"] for e in stages["recheck"]["verdicts"]}
-    left = unchecked(problems, verdicts)
+    open_ones = unchecked(problems, verdicts)
     state = Counter(s["status"] for s in stages.values())
     item = Counter(e["result_item"] for _, e in problems.values())
     lines = [
@@ -348,8 +372,11 @@ def summary(result):
         "단계: " + ", ".join(f"{k} {v}" for k, v in sorted(state.items())),
         "문제: " + (", ".join(f"{k} {v}" for k, v in sorted(item.items())) or "없음"),
     ]
+    if open_ones:
+        lines.append(f"재확인 기록이 없어 확인 못 함으로 세는 문제 {len(open_ones)}건: {', '.join(open_ones)}")
     if left:
-        lines.append(f"재확인 기록이 없어 확인 못 함으로 세는 문제 {len(left)}건: {', '.join(left)}")
+        ended = Counter(ENDED[verdicts[p]] for p in left if verdicts.get(p) in ENDED)
+        lines.append(f"지난 분석에서 남은 문제 {len(left)}건" + "".join(f", {k} {v}" for k, v in sorted(ended.items())))
     return "\n".join(lines)
 
 
@@ -508,6 +535,53 @@ MUTATIONS = [
 ]
 
 
+def earlier_faults(example, schema, plan):
+    """지난 분석에서 남은 문제의 규칙을 시험한다. 예시에서 가장 먼저 볼 문제를 지난 분석이 찾은 것으로 옮긴다."""
+    mine = example["stages"]["summary"]["priorities"][0]["problem_id"]
+
+    def result(kept, first=True, **verdict):
+        """kept에 맞는 문제만 남기고 그 문제의 판정을 바꾼 결과. verdict=None이면 판정을 지운다."""
+        out = copy.deepcopy(example)
+        for stage in out["stages"].values():
+            if "problems" in stage:
+                stage["problems"] = [e for e in stage["problems"] if kept(e["id"])]
+        judged = out["stages"]["recheck"]["verdicts"]
+        n = next(n for n, e in enumerate(judged) if e["problem_id"] == mine)
+        judged[n:n + 1] = [{**judged[n], **verdict}] if verdict.get("verdict", "") is not None else []
+        if not first:
+            del out["stages"]["summary"]["priorities"][0]
+        return out
+
+    def last(**verdict):
+        return left_over([result(lambda name: name == mine, **verdict)])
+
+    def others(name):
+        return name != mine
+
+    unknown, errors = f"문제 목록에 없는 problem_id {mine}", []
+    for what, now, left, expected in (
+        ("지난 결과를 주지 않음", result(others), {}, unknown),
+        ("다시 확인함", result(others), last(), None),
+        ("그대로 둠", result(others, verdict=None), last(), None),
+        ("확인 못 했던 것을 그대로 둠", result(others, verdict=None), last(verdict="unconfirmed"), f"다시 따지지 않은 문제: {mine}"),
+        ("틀림으로 끝났던 것", result(others), last(verdict="wrong"), unknown),
+        ("고쳐짐으로 끝났던 것", result(others), last(verdict="fixed"), unknown),
+        ("새로 적음", example, last(), f"지난 분석에서 남은 문제의 id {mine}"),
+        ("고쳐짐", result(others, first=False, verdict="fixed"), last(), None),
+        ("고쳐졌는데 먼저 볼 문제", result(others, verdict="fixed"), last(), f"고쳐짐으로 끝난 문제 {mine}"),
+        ("이번에 찾았는데 고쳐짐", result(bool, first=False, verdict="fixed"), {}, f"이번 분석에서 찾은 문제는 고쳐짐으로 끝낼 수 없다: {mine}"),
+        ("근거 없는 고쳐짐", result(others, first=False, verdict="fixed", locations=[], evidence=[]), last(), "다음 필드 가운데 적어도 하나를 채운다"),
+    ):
+        found = check(now, schema, plan, left=left)
+        if bool(found) != bool(expected) or expected and not any(expected in e for e in found):
+            errors.append(f"지난 분석의 문제({what}): 기대 {expected}, 결과 {found}")
+    again = result(others)
+    again["stages"]["load"]["problems"].append(dict(next(iter(last().values()))[0]))
+    if left_over([result(lambda name: name == mine, verdict="wrong"), again]).get(mine) is None:
+        errors.append("틀림으로 끝난 뒤 다시 찾은 문제를 남은 것으로 보지 않는다")
+    return errors
+
+
 def self_test(schema, plan):
     errors = schema_faults(schema) + guide_faults(schema, plan)
     example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
@@ -539,7 +613,7 @@ def self_test(schema, plan):
     left = copy.deepcopy(example)
     left["stages"]["recheck"].update(status="partial", reason="시간 한도에 걸렸다")
     gone = left["stages"]["recheck"]["verdicts"].pop()["problem_id"]
-    if check(left, schema, plan) or gone not in summary(left):
+    if check(left, schema, plan) or gone not in summary(left, {}):
         errors.append("재확인 기록이 없는 문제를 확인 못 함으로 세지 않는다")
 
     # 돌리지 못한 테스트는 같은 이름으로 나중에 돌리면 남은 일이 아니다.
@@ -574,6 +648,8 @@ def self_test(schema, plan):
     if not any("60개까지만" in e for e in walk(promises, stage_list(schema, "documents", "promises"), schema, at)):
         errors.append("놓친 오류: 약속 61개")
 
+    errors += earlier_faults(example, schema, plan)
+
     used = {c for c, _ in commands_used(example["stages"], "stages")}
     if check(example, schema, plan, used) or not check(example, schema, plan, used - {"C8"}):
         errors.append("명령 기록에 없는 번호를 가려내지 못한다")
@@ -587,6 +663,7 @@ def main():
     parser = argparse.ArgumentParser(description="분석 결과 파일을 검사한다")
     parser.add_argument("result", nargs="?", type=Path, help="결과 파일")
     parser.add_argument("--commands", type=Path, help="명령 기록 파일. 한 줄에 {\"id\": \"C1\", ...} 하나")
+    parser.add_argument("--earlier", type=Path, action="append", default=[], help="같은 프로젝트의 지난 분석 결과 파일. 여러 개면 오래된 것부터 하나씩 준다")
     parser.add_argument("--self-test", action="store_true", help="검사기, 지침, 예시가 서로 맞는지 본다")
     args = parser.parse_args()
     if bool(args.result) == args.self_test:
@@ -603,11 +680,12 @@ def main():
             if args.commands:
                 lines = args.commands.read_text(encoding="utf-8").splitlines()
                 commands = {load_json(line)["id"] for line in lines if line.strip()}
+            left = left_over([load_json(path.read_text(encoding="utf-8")) for path in args.earlier])
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"파일을 읽지 못했다: {error}")
             return 1
-        errors = check(result, schema, plan, commands)
-        done = None if errors else summary(result)
+        errors = check(result, schema, plan, commands, left)
+        done = None if errors else summary(result, left)
     print("\n".join(errors) if errors else done)
     return 1 if errors else 0
 
