@@ -141,8 +141,8 @@ const DETECTED = { executables: [{ path: '/usr/local/bin/opencode', version: '1.
 export const RUN_PR = { ...RUN_DONE, id: 'run-pr', pull_request: { number: 42, url: 'https://github.com/example-org/billing-gateway/pull/42', repository: 'example-org/billing-gateway',
   title: 'Retry the gateway call once', base_ref: 'main', base_sha: '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b', head_ref: 'retry-once', head_sha: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432',
   head_repository: 'example-org/billing-gateway', changed_files: 3,
-  comment: { requested: true, state: 'failed', attempts: 3, next_attempt_at: null, reason: 'permission_denied', url: null,
-    inline: { state: 'partial', limit: 20, posted: 1, already_posted: 0, outside_changes: 2, over_limit: 0, not_posted: 1, reason: 'permission_denied', review_url: null } } } };
+  comment: { requested: true, state: 'failed', attempts: 3, next_attempt_at: null, reason: 'github_forbidden', url: null,
+    inline: { state: 'partial', limit: 20, posted: 1, already_posted: 0, outside_changes: 2, over_limit: 0, not_posted: 1, reason: 'review_rejected', review_url: null } } } };
 // A project deletion that could not remove some files.
 const DELETIONS = { items: [{ project_id: 'p9', project_name: 'legacy-batch', requested_at: ago(3 * HOUR), state: 'failed', phase: 'files', step: 3, steps: 4,
   runs_total: 12, rows_deleted: 480, files_total: 40, files_removed: 37, files_kept: 0, files_failed: 3, retries: 2, waiting_reason: null,

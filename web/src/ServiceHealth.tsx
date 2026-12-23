@@ -26,7 +26,7 @@ function Certificate({ tls }: { tls: CertificateStatus }) {
     case 'expiring':
       return <p role="alert" className="notice" data-cert="expiring">{t.certExpiring(date, days)}<br /><small className="small">{t.certPath(tls.path)}</small></p>;
     case 'unreadable':
-      return <p role="alert" className="notice tone-bad" data-cert="unreadable">{t.certUnreadable(tls.reason ?? '')}<br /><small className="small">{t.certPath(tls.path)}</small></p>;
+      return <p role="alert" className="notice tone-bad" data-cert="unreadable">{t.certUnreadable(label(t.certReasons, tls.reason ?? ''))}<br /><small className="small">{t.certPath(tls.path)}</small></p>;
   }
   return <p className="small" data-cert="valid">{t.certValid(date, days)}</p>;
 }
