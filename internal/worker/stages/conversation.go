@@ -57,8 +57,10 @@ type talk struct {
 	book   *guide.Book
 	// gaps lists what the records leave open for this conversation.
 	gaps func() []guide.Gap
-	// unseen lists the screens it used and kept no picture of.
-	unseen func() []string
+	// unseen lists the screens it used and kept no picture of, unanswered what
+	// the last analysis left and no record answers for.
+	unseen     func() []string
+	unanswered func() []guide.Entry
 	// prompt writes the first message for the tools it is offered.
 	prompt func(tools []string, minutes int) (string, error)
 	source explore.Source
@@ -142,6 +144,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
+	pen.unanswered = t.unanswered
 	m.over = func() bool { return pen.finished() != nil }
 	sets := []stagetools.Toolset{metered{Toolset: files, meter: m}}
 	if t.commands {

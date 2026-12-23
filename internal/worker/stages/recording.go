@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
@@ -60,6 +61,9 @@ type pen struct {
 	// unseen lists the screens used without a picture kept, nil without a
 	// browser.
 	unseen func() []string
+	// unanswered lists what the last analysis left and no record answers for,
+	// nil without one.
+	unanswered func() []guide.Entry
 	// left is the time the conversation still has.
 	left func() time.Duration
 
@@ -70,9 +74,10 @@ type pen struct {
 	// sentBack counts the refused finishes by the status they named.
 	sentBack map[string]int
 	// pictures: the conversation was asked for the pictures it left out;
-	// tests: it was asked for the tests it could not run.
-	pictures, tests bool
-	done            chan struct{}
+	// tests: it was asked for the tests it could not run; earlier: it was
+	// asked for what the last analysis left.
+	pictures, tests, earlier bool
+	done                     chan struct{}
 }
 
 func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap, mask func(string) string, left func() time.Duration) *pen {
@@ -212,10 +217,10 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 			p.pictures = p.pictures || len(unseen) > 0
 		}
 	}
-	notRun := p.notRun(in.Status)
-	p.tests = p.tests || len(notRun) > 0
-	if len(gaps)+len(unseen)+len(notRun) > 0 {
-		return refusedText(refuseFinish, p.leftOpen(in.Status, gaps, unseen, notRun))
+	notRun, before := p.notRun(in.Status), p.leftBefore(in.Status)
+	p.tests, p.earlier = p.tests || len(notRun) > 0, p.earlier || len(before) > 0
+	if len(gaps)+len(unseen)+len(notRun)+len(before) > 0 {
+		return refusedText(refuseFinish, p.leftOpen(in.Status, gaps, unseen, notRun, before))
 	}
 	if p.draft == nil && in.Status != guide.StatusDone && p.left() >= retryTime {
 		if words := p.hand.FormWords(in.Reason, in.Unblock); len(words) > 0 {
@@ -246,14 +251,29 @@ func (p *pen) refusals(status string) int {
 // for them: once, and with time to run them. The tests another conversation
 // left are not its to run.
 func (p *pen) notRun(status string) []guide.Entry {
-	if p.tests || p.left() < retryTime || status != guide.StatusDone && status != guide.StatusPartial {
+	if p.tests || !p.retries(status) {
 		return nil
 	}
 	return p.hand.NotRun()
 }
 
+// leftBefore is what the last analysis left and no record answers for, until
+// the conversation was asked for it: once, and with time to look.
+func (p *pen) leftBefore(status string) []guide.Entry {
+	if p.earlier || p.unanswered == nil || !p.retries(status) {
+		return nil
+	}
+	return p.unanswered()
+}
+
+// retries reports a finish that leaves time to do something more, and does not
+// say that nothing can be done.
+func (p *pen) retries(status string) bool {
+	return p.left() >= retryTime && (status == guide.StatusDone || status == guide.StatusPartial)
+}
+
 // leftOpen is what a finish that is sent back is answered with.
-func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun []guide.Entry) string {
+func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun, before []guide.Entry) string {
 	lines := []string{"done으로 끝내기에는 남은 것이 있다."}
 	if status == guide.StatusPartial {
 		lines[0] = "partial로 끝내기 전에 더 해 볼 것이 있다."
@@ -268,7 +288,15 @@ func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun 
 		if len(notRun) > 0 {
 			lines = append(lines, "  돌리지 못한 테스트다. 막은 것을 없애고 다시 돌려 같은 name으로 적는다. 이미 다시 돌렸으면 두 기록의 name을 같게 고친다.")
 		}
-		return strings.Join(append(lines, "마저 하고 기록한 다음 다시 끝낸다. 할 수 없으면 partial과 이유로 끝낸다."), "\n")
+		last := "마저 하고 기록한 다음 다시 끝낸다. 할 수 없으면 partial과 이유로 끝낸다."
+		if len(before) > 0 {
+			if domain.Stage(p.stage.ID) == domain.StageDocuments && len(gaps) == 0 {
+				// Only a question: a promise that is gone leaves nothing to do.
+				lines[0], last = "끝내기 전에 확인할 것이 있다.", "확인한 다음 다시 끝낸다."
+			}
+			lines = append(lines, askedBefore(before)...)
+		}
+		return strings.Join(append(lines, last), "\n")
 	}
 	var skipped []string
 	for _, g := range gaps {
@@ -294,6 +322,22 @@ func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun 
 		lines = append(lines, "- 저장한 화면이 없는 화면 항목: "+strings.Join(atMost(unseen, maxNamed), ", ")+". 브라우저로 화면을 저장하고, 그 항목의 기록을 screenshot을 넣어 같은 id로 다시 적는다.")
 	}
 	return strings.Join(append(lines, "하나씩 해 보고 기록한 다음 다시 끝낸다. 해 볼 수 없는 것만 남았으면 partial과 이유로 끝낸다."), "\n")
+}
+
+// askedBefore names what the last analysis left: promises of its documents,
+// or what stopped its build.
+func askedBefore(before []guide.Entry) []string {
+	var lines []string
+	last := "  지난 분석에서 막힌 곳이다. 하나씩 다시 해 보고, 아직 막혔으면 같은 id로 blockers에, 되거나 필요 없어졌으면 cleared에 적는다."
+	for _, e := range before {
+		if at := e.Str("location"); at != "" {
+			lines = append(lines, "- "+e.Str("id")+": "+shorter(e.Str("text"), maxWhy)+" ("+at+")")
+			last = "  지난 분석의 약속이다. 지금 글에도 있으면 같은 id로 지금의 줄과 함께 적는다. 사라졌으면 적지 않는다."
+		} else {
+			lines = append(lines, "- "+e.Str("id")+": "+shorter(e.Str("reason"), maxWhy))
+		}
+	}
+	return append(atMost(lines, maxNamed), last)
 }
 
 func atMost(l []string, n int) []string {
