@@ -442,6 +442,16 @@ func TestListTakesNoMoreThanTheFormSays(t *testing.T) {
 	if out, faults, _ := h.Record("promises", promise(3, "두 가지를 한다")); len(faults) > 0 || !out.Replaced || out.Count != most {
 		t.Errorf("the same name again: %+v %s", out, texts(faults))
 	}
+	// Nor does what the platform itself writes make it longer.
+	put := func(i int) error {
+		return b.Put("promises", clone(t, r.List("documents.promises")[0], Entry{"id": fmt.Sprintf("promise-%d", i)}))
+	}
+	if err := put(most); err == nil || len(b.Lists()["promises"]) != most {
+		t.Errorf("one too many of the platform's: %v, %d entries", err, len(b.Lists()["promises"]))
+	}
+	if err := put(3); err != nil {
+		t.Errorf("the same name again: %v", err)
+	}
 }
 
 // TC-1756: a run of the whole suite says nothing of one checklist item: a

@@ -255,6 +255,27 @@
               },
               "description": "막힌 곳"
             },
+            "cleared": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "result", "reason"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/id", "description": "지난 분석의 막힌 곳 이름"},
+                  "result": {"type": "string", "enum": ["works", "not_needed"], "description": "이제 됨, 필요 없어짐"},
+                  "reason": {"$ref": "#/$defs/text", "description": "무엇을 해 보았거나 왜 필요 없는지"},
+                  "evidence": {"$ref": "#/$defs/evidence", "description": "근거가 된 명령 번호"}
+                },
+                "allOf": [
+                  {
+                    "if": {"required": ["result"], "properties": {"result": {"const": "works"}}},
+                    "then": {"required": ["evidence"], "properties": {"evidence": {"minItems": 1}}}
+                  }
+                ]
+              },
+              "description": "지난 분석의 막힌 곳 가운데 풀린 것"
+            },
             "problems": {"$ref": "#/$defs/problems"}
           },
           "allOf": [{"$ref": "#/$defs/status_rules"}]

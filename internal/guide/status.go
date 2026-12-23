@@ -137,6 +137,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		empty("components")
 	case "documents":
 		empty("files")
+		gap("다시 읽지 않은 바뀐 문서", unread(before.Earlier.Documents, lists["files"]))
 	case "build":
 		empty("recipes")
 		ready := fieldSet(lists["recipes"], "component_id")
@@ -248,6 +249,38 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		}
 	}
 	return out
+}
+
+// unread are the documents no record covers: neither one of its own nor one
+// of a folder it is in.
+func unread(documents []string, files []Entry) []string {
+	return slices.DeleteFunc(slices.Clone(documents), func(d string) bool {
+		return slices.ContainsFunc(files, func(e Entry) bool { return Covers(e.Str("path"), d) })
+	})
+}
+
+// Covers reports a path of the form that is file or a folder with file in it.
+func Covers(path, file string) bool {
+	path = strings.TrimSuffix(path, "/")
+	return path == "." || path == strings.TrimSuffix(file, "/") || strings.HasPrefix(file, path+"/")
+}
+
+// Unanswered are the entries of the last analysis (Result.Earlier) the
+// records in lists say nothing of: what was in the way of the build stage and
+// is neither recorded again nor cleared, and the promises of changed
+// documents that are not recorded again.
+func (p *Pack) Unanswered(stage *Stage, before *Result, lists map[string][]Entry) []Entry {
+	var asked []Entry
+	var answers []string
+	switch stage.ID {
+	case "build":
+		asked, answers = before.Earlier.Blockers, []string{"blockers", "cleared"}
+	case "documents":
+		asked, answers = before.Earlier.Promises, []string{"promises"}
+	}
+	return slices.DeleteFunc(slices.Clone(asked), func(e Entry) bool {
+		return slices.ContainsFunc(answers, func(list string) bool { return fieldSet(lists[list], "id")[e.Str("id")] })
+	})
 }
 
 // Rest is the part of a share the records in lists leave to another
@@ -533,6 +566,9 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 		n += len(l)
 	}
 	gaps := append(p.Missing(stage, before, r.Lists, nil, r.Findings), UnfoundGap(r.Unfound)...)
+	if left := p.Unanswered(stage, before, r.Lists); len(left) > 0 && stage.ID == "build" {
+		gaps = append(gaps, Gap{What: "다시 해 보지 않은 지난 막힌 곳", Names: fields(left, "id")})
+	}
 	notRun := NotRun(r.Lists[listSuites])
 	onlyNotRun := len(gaps) == 0
 	gaps = append(gaps, notRunGap(notRun)...)

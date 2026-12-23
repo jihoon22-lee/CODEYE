@@ -178,6 +178,12 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 		if !b.has("items", e.Str("id")) && !b.began("items", e.Str("id")) {
 			add("id", "점검 목록에 없는 항목이다")
 		}
+	case "build.cleared":
+		if !slices.ContainsFunc(b.before.Earlier.Blockers, func(x Entry) bool { return x.Str("id") == e.Str("id") }) {
+			add("id", "지난 분석의 막힌 곳이 아니다. 이번에 만난 것은 blockers에만 적는다")
+		} else if e.Str("result") == "works" && !b.anyPassed(e) {
+			add("evidence", "종료 코드 0으로 끝난 명령이 없다. 막혔던 일을 다시 해 성공한 번호를 적거나, 아직 안 되면 blockers에 적는다")
+		}
 	case "conformance.checks":
 		if ids := e.Strs("problem_ids"); len(ids) > 0 && slices.Contains([]string{"partial", "different", "missing"}, e.Str("result")) {
 			if !slices.ContainsFunc(ids, func(id string) bool { return Rechecked(b.problem(id).Str("result_item")) }) {
@@ -193,7 +199,7 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 	case "test.checks":
 		// A test that passed can be shown passing: run by itself its command
 		// ends with 0, whatever the rest of the suite does.
-		if e.Str("result") == "pass" && !slices.ContainsFunc(e.Strs("evidence"), func(id string) bool { c, _ := b.command(id); return c.passed() }) {
+		if e.Str("result") == "pass" && !b.anyPassed(e) {
 			add("evidence", "통과로 끝난 명령이 없다. 그 테스트만 따로 돌려 종료 코드 0으로 끝난 번호를 적거나 result를 고친다")
 		} else if b.wholeOnly(e, "") {
 			add("evidence", "테스트 전체를 돌린 번호뿐이다. 이 항목의 테스트만 따로 돌린 번호를 적는다")
@@ -216,6 +222,11 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 		out = append(out, b.figures(c, e)...)
 	}
 	return out
+}
+
+// anyPassed reports an entry with a command that passed among its evidence.
+func (b *Book) anyPassed(e Entry) bool {
+	return slices.ContainsFunc(e.Strs("evidence"), func(id string) bool { c, _ := b.command(id); return c.passed() })
 }
 
 // wholeOnly reports a tried check whose evidence is nothing but runs of the

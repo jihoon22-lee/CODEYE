@@ -232,6 +232,8 @@ def relation_faults(result, plan, commands=None):
     for entry in stages["checklist"]["removed"]:
         if entry["id"] in items:
             errors.append(f"checklist.removed: 점검 목록에도 있는 항목 {entry['id']}")
+    blocked = {e["id"] for e in stages["build"]["blockers"]}
+    errors += [f"build.cleared: 막힌 곳에도 있는 {e['id']}" for e in stages["build"].get("cleared", []) if e["id"] in blocked]
 
     for name in ("app", "load"):
         for entry in stages[name]["problems"]:
@@ -479,6 +481,9 @@ MUTATIONS = [
     ({"stages.app.status": "not_applicable"}, "app: 환경 파악이 해당한다고"),
     ({"stages.app.status": "done"}, "app: done으로 적을 수 없다"),
     ({"stages.build.blockers.0": {"id": "db", "title": "DB", "reason": "없음", "unblock": "설치"}}, "막힌 곳: db"),
+    ({"stages.build.cleared": [{"id": "db", "result": "works", "reason": "설치했다"}]}, "cleared[0]: evidence 필드가"),
+    ({"stages.build.blockers.0": {"id": "db", "title": "DB", "reason": "없음", "unblock": "설치"},
+      "stages.build.cleared": [{"id": "db", "result": "not_needed", "reason": "쓰지 않는다"}]}, "막힌 곳에도 있는 db"),
     ({"stages.static_analysis.tools": []}, "static_analysis: done으로 적을 수 없다"),
     ({"stages.structure.status": "done"}, "structure: done으로 적을 수 없다"),
     ({"stages.structure.status": "done", "stages.structure.comparisons": None}, "비어 있는 목록: comparisons"),

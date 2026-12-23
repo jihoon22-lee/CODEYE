@@ -147,7 +147,8 @@ func (b *Book) Preset(list string, entries []Entry) (left int) {
 	return left
 }
 
-// Put writes an entry of the platform's own, replacing one of the same name.
+// Put writes an entry of the platform's own, replacing one of the same name. A
+// list takes no more of them than the form allows either.
 func (b *Book) Put(list string, e Entry) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -157,6 +158,10 @@ func (b *Book) Put(list string, e Entry) error {
 	}
 	if len(faults) > 0 {
 		return fmt.Errorf("%s.%s: %s", b.stage.ID, list, faults[0])
+	}
+	keys := b.stage.Records[list]
+	if most := b.pack.form.mostOf(b.stage.ID, list); len(b.lists[list]) >= most && !slices.ContainsFunc(b.lists[list], func(k kept) bool { return k.entry.key(keys) == e.key(keys) }) {
+		return fmt.Errorf("%s.%s takes no more than %d entries", b.stage.ID, list, most)
 	}
 	b.keep(list, e, 0)
 	return nil
@@ -336,11 +341,12 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	return out, nil, nil
 }
 
-// counterpart pairs the checklist with the entries taken out of it.
-var counterpart = map[string]string{"removed": "items", "items": "removed"}
+// counterpart pairs the lists an entry is in one of: the checklist with what
+// was taken out of it, and what is in the way with what was cleared.
+var counterpart = map[string]string{"removed": "items", "items": "removed", "blockers": "cleared", "cleared": "blockers"}
 
-// settleRemoved keeps the checklist and its removed entries apart: what is
-// removed leaves the list, and what is recorded again is not removed.
+// settleRemoved keeps such lists apart: what is removed leaves the checklist,
+// and what is recorded again is not removed.
 func (b *Book) settleRemoved(list string, e Entry) {
 	other := counterpart[list]
 	if _, ok := b.stage.Records[other]; !ok {

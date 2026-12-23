@@ -41,6 +41,21 @@ type StageResult struct {
 type Result struct {
 	Project Project
 	Stages  map[string]*StageResult
+	// Earlier is what the stages go on from where the project was analyzed
+	// before.
+	Earlier Earlier
+}
+
+// Earlier is what the last analysis of the project left for the stages of
+// this one to look at again (docs/EXECUTION.md#지난-분석에서-이어받는-것).
+type Earlier struct {
+	// Blockers are the entries of its build stage. Each is still in the way,
+	// or cleared.
+	Blockers []Entry
+	// Documents are the documents that changed since, by the path their
+	// record has, and Promises the entries that stood in them.
+	Documents []string
+	Promises  []Entry
 }
 
 // NewStageResult is a stage with all its lists empty.
@@ -113,7 +128,8 @@ func (p *Pack) DecodeStage(id string, raw []byte) (*StageResult, error) {
 	r.Unblock, _ = v["unblock"].(string)
 	for _, name := range s.Lists {
 		r.Lists[name] = []Entry{}
-		for _, e := range v[name].([]any) {
+		entries, _ := v[name].([]any) // a list the form does not ask for may be left out
+		for _, e := range entries {
 			r.Lists[name] = append(r.Lists[name], Entry(e.(map[string]any)))
 		}
 	}
