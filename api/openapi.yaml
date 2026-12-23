@@ -738,6 +738,29 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: updateProjectAnalysis
+      x-codeye-status: implemented
+      description: >-
+        보낸 분석 선택만 바꾸고 나머지는 요청을 처리할 때 저장되어 있는 값을 그대로 둔다(owner·manager). 서로 다른 선택을 동시에
+        바꾼 요청은 모두 남는다. 새 revision과 감사 기록, 이후의 run은 put과 같다. 본문이 JSON이 아니거나 분석 선택 필드의 객체가
+        아니거나 바꿀 선택이 하나도 없으면 400 INVALID_REQUEST, inline_comment_limit이 0..50 밖이면 422 VALIDATION_FAILED다.
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnalysisChoicesPatch'}
+      responses:
+        '200':
+          description: 바뀐 프로젝트
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Project'}
+        '400': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /api/v1/projects/{project_id}/checklist:
     parameters:
       - {name: project_id, in: path, required: true, schema: {type: string}}
@@ -2020,7 +2043,9 @@ paths:
     patch:
       operationId: adminUpdateRuntimePaths
       x-codeye-status: implemented
-      description: 보낸 항목만 변경한다. 빈 문자열은 명시 경로를 해제한다. 다음 로컬 분석부터 사용한다.
+      description: >-
+        보낸 항목만 변경한다. 빈 문자열은 명시 경로를 해제한다. 다음 로컬 분석부터 사용한다. 바뀐 값이 있을 때만 감사 action
+        service.settings_set을 남기고, 남기지 못하면 저장을 되돌리고 503이다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       requestBody:
@@ -2061,7 +2086,9 @@ paths:
     put:
       operationId: adminPutOpenCode
       x-codeye-status: implemented
-      description: 관리형 설치의 OpenCode 경로와 모델을 저장한다. 빈 문자열은 해당 항목의 명시 설정을 지운다.
+      description: >-
+        관리형 설치의 OpenCode 경로와 모델을 저장한다. 빈 문자열은 해당 항목의 명시 설정을 지운다. 바뀐 값이 있을 때만 감사 action
+        service.settings_set을 남기고, 남기지 못하면 저장을 되돌리고 503이다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       requestBody:
@@ -2107,7 +2134,9 @@ paths:
     post:
       operationId: adminProbeOpenCode
       x-codeye-status: implemented
-      description: 관리자가 저장한 연결로 합성 입력을 한 번 보내고 확인 결과를 기록한다.
+      description: >-
+        관리자가 저장한 연결로 합성 입력을 한 번 보내고 확인 결과를 기록한다. 보내기 전에 감사 action service.settings_set을 남기며,
+        남기지 못하면 보내지 않고 503이다. 확인할 모델이 없으면 보내지도 남기지도 않는다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       responses:
@@ -3250,6 +3279,20 @@ components:
             true이면 이 프로젝트의 run이 저장소 루트의 .codeye.yml을 적용하지 않는다(보고서 repository_settings.state가 ignored_by_project).
             없으면 false(적용)이고 true일 때만 저장한다(docs/REPORT.md#저장소-설정, 결정 A114).
       example: {send_source_to_model: true, run_build_scripts: false, comment_on_pull_request: true, omit_comment_report_link: true, inline_comment_limit: 5}
+    AnalysisChoicesPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 바꿀 분석 선택. 필드의 뜻은 AnalysisChoices와 같다.
+      properties:
+        send_source_to_model: {type: boolean}
+        run_build_scripts: {type: boolean}
+        fetch_dependencies: {type: boolean}
+        comment_on_pull_request: {type: boolean}
+        omit_comment_report_link: {type: boolean}
+        inline_comment_limit: {type: integer, minimum: 0, maximum: 50}
+        ignore_repository_settings: {type: boolean}
+      example: {run_build_scripts: false}
     ProjectCreate:
       type: object
       additionalProperties: false
@@ -3879,7 +3922,7 @@ components:
                 result:
                   description: >-
                     valid, token_refused(401), github_forbidden, github_rate_limited, github_unavailable, github_response_invalid,
-                    github_not_found, no_credential
+                    github_body_too_large, github_not_found, no_credential
                   type: string
                   pattern: '^[a-z_]{1,64}$'
                 checked_at: {type: string, format: date-time}
@@ -3907,7 +3950,7 @@ components:
         read_request_succeeded, classic_scope, classic_scope_missing, token_permissions_not_exposed, issues_disabled, repository_archived,
         repository_empty, no_credential, token_refused, installation_excludes_repository, repository_not_given, account_unknown, 그리고 그 상태를
         정한 응답의 종류 github_forbidden(403), github_not_found(404), github_rate_limited, github_unavailable(연결 실패·시간 초과·5xx),
-        github_response_invalid.
+        github_response_invalid, github_body_too_large(422, 요청 내용이 너무 김).
       enum: [read_request_succeeded, classic_scope, classic_scope_missing, token_permissions_not_exposed, issues_disabled, repository_archived,
         repository_empty, no_credential, token_refused, installation_excludes_repository, repository_not_given, account_unknown, github_forbidden,
         github_not_found, github_rate_limited, github_unavailable, github_response_invalid, github_body_too_large]

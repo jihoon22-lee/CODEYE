@@ -15,7 +15,7 @@
 | 관리자·노드 운영 | [계정과 관리자](#계정과-관리자), [노드 API](#노드-api-요약), [운영 CLI](OPERATIONS.md). 관리자는 Git 호스트와 서비스 설정을 관리한다. |
 | GitHub 웹훅 | [프로젝트별 수신 주소와 이벤트](#github-저장소-웹훅) |
 
-프로젝트의 분석 선택은 `PUT /projects/{id}/analysis`로 변경한다. 일반 설정 변경, 연결 진단·브랜치 조회, 개별 task·로그 조회, 첫 발견 시각의 이력, 판정 일괄 적용, 풀·노드 관리 웹 API와 provider 단위 웹훅은 설계 단계다.
+프로젝트의 분석 선택은 `PATCH/PUT /projects/{id}/analysis`로 변경한다. 일반 설정 변경, 연결 진단·브랜치 조회, 개별 task·로그 조회, 첫 발견 시각의 이력, 판정 일괄 적용, 풀·노드 관리 웹 API와 provider 단위 웹훅은 설계 단계다.
 
 ## 공통 규칙
 
@@ -229,7 +229,7 @@
 | `DELETE /projects/{id}` | 소유자(+CSRF) | 영구 삭제 요청. 202 `ProjectDeletion`, 지우는 일은 백그라운드([프로젝트 관리](#프로젝트-관리)) |
 | `GET /project-deletions`, `GET /project-deletions/{id}`, `POST /project-deletions/{id}/retry` | 소유자·삭제를 요청한 사람·관리자(+CSRF) | 삭제 진행과 실패한 삭제의 다시 시도([프로젝트 관리](#프로젝트-관리)) |
 | `GET /projects/{id}/runs` | 구성원 | 실행 기록, 최신순([프로젝트 관리](#프로젝트-관리)) |
-| `PUT /projects/{id}/analysis` | 소유자·manager(+CSRF) | 분석 선택을 바꾼 새 설정 revision. 200과 프로젝트([프로젝트 등록](#프로젝트-등록)) |
+| `PATCH/PUT /projects/{id}/analysis` | 소유자·manager(+CSRF) | 보낸 분석 선택만(`PATCH`) 또는 전체를(`PUT`) 바꾼 새 설정 revision. 200과 프로젝트([프로젝트 등록](#프로젝트-등록)) |
 | `GET/PUT /projects/{id}/checklist` | 구성원 / 소유자·manager(+CSRF) | 점검 목록과 실행 방법의 최신 판, 사람이 고친 새 판([점검 목록](#점검-목록)) |
 | `GET /setup` | 세션 | 이 사용자에게 맞춘 첫 화면 정보([설치 정보](#설치-정보)) |
 | `GET/POST /projects/{id}/members`, `PUT/DELETE /projects/{id}/members/{uid}` | 소유자·manager | [구성원](#구성원) |
@@ -272,8 +272,9 @@
   - 설정의 `analysis`에 저장하고 응답의 `analysis`로 보인다.
   - `--project-analysis-policy`로 띄운 노드(`codeye up`이 띄운다)는 로컬·Git 모두 이 선택과, 배정의 `offered`(관리자가 아닌 사람이 시작한 run에 관리자 스위치가 허용한 것)를 함께 따른다.
   - 그 밖의 노드는 운영자의 root별 허가(`--model-source-root`·`--repo-code-source-root`)를 상한으로 이 선택을 따른다.
-  - `PUT /projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다.
-  - 이 요청은 분석 선택 전체를 교체하므로 보내지 않은 선택 필드는 기본값으로 돌아간다.
+  - `/projects/{id}/analysis`가 바꾸고(설정의 나머지는 그대로, 새 revision, `project.revised` 감사), 그 뒤의 run이 새 선택을 따른다.
+    - `PATCH`는 보낸 선택만 바꾸고 나머지는 저장된 값을 그대로 둔다. 두 사람이 서로 다른 선택을 동시에 바꿔도 둘 다 남는다. 하나도 보내지 않으면 400 `INVALID_REQUEST`다. 웹 화면은 이 요청으로 바뀐 선택만 보낸다.
+    - `PUT`은 분석 선택 전체를 교체한다. 보내지 않은 선택 필드는 기본값으로 돌아간다.
 - 등록은 소스 위치의 선언이다. Git 서버에는 분석 시 연결한다. 로컬 절대 경로는 등록 시 존재와 읽기 권한을 확인하고, 워커는 확보할 때 symlink·junction 경계를 다시 검사한다([실행](EXECUTION.md)). 이름이 없으면 경로 마지막 구간, root label, 저장소 이름 순으로 정한다. 저장되는 설정 revision 1은 `{"config_version":1,"source":…,"analysis"?,"description"?}`이다. `analysis`는 요청에 있거나 Git 저장소일 때 있다.
 - 파일이 커서 빠지면 `source_manifest.entries[].excluded_reason`은 `file_size_limit_exceeded`다. 보고서의 `limitations`에는 같은 코드 뒤에 콜론과 파일 수를 붙이며, 파일마다 환경 공백의 `subject`에 스냅샷 상대 경로를 담는다. 확보가 항목 수나 전체 용량 때문에 중단되면 실행 사유는 `source_entries_limit_exceeded` 또는 `source_bytes_limit_exceeded`다. 적용한 한도와 측정값은 워커 로그에 있다. Git fetch 용량 중단은 `source_limit_exceeded`다.
 - 모듈 한도로 빠진 도구 작업의 사유는 `analyzer_module_limit_exceeded`다. 관찰 산출물에는 선택 필드 `coverage.omitted_modules`로 상대 경로 배열이 들어간다. 보고서 공백은 같은 코드를 사용하며 `subject`는 `검사기 이름 · 모듈 경로`, `detail`은 null이다.
@@ -477,12 +478,12 @@
 승인된 GitHub 호스트(GitHub.com·GHES)의 Git 저장소 프로젝트는 누가 등록했든 `{"profile":"stages","source_policy":"latest_at_acquire","scope":{"kind":"full"},"pull_request":{"number":7,"comment":true}}`처럼 pull request 하나를 분석한다. 동작과 근거는 [GitHub 연결](GITHUB.md#pull-request-분석)에 있다.
 
 - controller가 대상 호스트의 플랫폼 GitHub 인증정보로 pull request의 base/head SHA, head 저장소(fork), 변경 파일과 변경 줄을 읽는다. 인증정보가 없으면 익명으로 읽는다. 읽은 값은 run의 `runs.pull_request`에 한 번 고정하고 바꾸지 않는다. 노드는 `refs/pull/N/head`를 받아 고정한 head SHA를 분석한다. 202 뒤에 head가 움직여도 이 run은 고정한 head다.
-- `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 값을 보낸 뒤 `PUT /projects/{id}/analysis`로 기억시키고, `codeye up --comment`는 기억된 값과 다를 때 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다(다른 선택 필드는 그대로).
+- `comment`는 이 run이 결과 댓글을 남길지다. 없으면 프로젝트 `analysis.comment_on_pull_request`(기본 `false`)를 따른다. 화면은 기억된 값과 다를 때 `PATCH /projects/{id}/analysis`로 먼저 기억시키고, `codeye up --comment`는 HTTP를 거치지 않고 같은 저장 절차로 새 설정 revision을 남긴다. 둘 다 다른 선택 필드는 그대로 둔다.
 - `analysis.omit_comment_report_link`(boolean, 없으면 `false`, `true`일 때만 저장)를 켜면 결과 댓글·줄 댓글과 미리 보기에서 서비스 주소로 가는 보고서·발견 링크를 뺀다. 끄면(기본) 공개 주소가 설정된 서비스는 링크를 싣는다.
 - `analysis.ignore_repository_settings`는 boolean이고 없으면 `false`이며 `true`일 때만 저장한다([저장소 설정](REPORT.md#저장소-설정), A114).
   - 켜면 그 프로젝트의 run이 저장소 루트의 `.codeye.yml`을 읽기는 하되 적용하지 않는다. 보고서 `repository_settings.state`는 `ignored_by_project`다.
   - 끄면(기본) 파일을 적용한다.
-  - 문자열 등 boolean이 아닌 값은 422 `VALIDATION_FAILED`다.
+  - 문자열 등 boolean이 아닌 값은 400 `INVALID_REQUEST`다.
   - 노드 작업에는 켤 때만 같은 이름의 필드로 실린다.
 - 결과 댓글을 남기는 run은 변경 줄 위의 먼저 확인할 항목을 검토 하나의 줄 댓글로도 남긴다. 상한은 프로젝트 `analysis.inline_comment_limit`(정수 0~50, 없으면 10, 0이면 끔, 10이 아닐 때만 저장)이고 게시·재시도 때의 현재 값을 쓴다. 범위 밖 값은 422 `VALIDATION_FAILED`다([변경 줄 댓글](GITHUB.md#변경-줄-댓글)).
 - idempotency 비교는 보낸 body로만 한다. 같은 키의 반복은 GitHub에 다시 묻지 않고 같은 run을 준다. 새 push 뒤의 새 분석은 새 키(새 run)다.
@@ -955,11 +956,11 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /admin/github-credentials/token/remove` | `{host}` | 200 `GitHubCredential`. 관리자가 저장한 토큰(`source: "administrator"`)만 지운다. 설정이 준 토큰이나 저장된 토큰이 없으면 409, 모르는 호스트 404. 감사 `account.github_token_removed`(host) |
 | `GET /admin/github-credentials/permissions?host=H&repository=OWNER/REPO` | — | 200 `GitHubPermissionCheck`. 플랫폼 인증정보가 저장소에서 할 수 있는 일을 GET 요청만으로 확인한다. 표 아래 |
 | `GET /admin/runtime-paths` | — | 관리자에게 로컬 도구의 수동 지정 값(`paths`), 시작 시 찾은 기본값(`automatic_paths`), `auto_detect`와 `editable`을 반환한다. |
-| `PATCH /admin/runtime-paths` | `{"paths":{"java":"/opt/jdk-21","go":""}}` | Python·JDK·Go·Cargo·Node 중 보낸 키만 한 번에 저장한다. 빈 문자열은 수동 지정을 해제한다. 일반 사용자 또는 CSRF 오류는 403, 별도 controller는 409, 알 수 없는 키는 400, 실행 파일 확인 실패는 422와 해당 키를 반환한다. [사용 안내서](GUIDE.md#언어-도구-경로) |
+| `PATCH /admin/runtime-paths` | `{"paths":{"java":"/opt/jdk-21","go":""}}` | Python·JDK·Go·Cargo·Node 중 보낸 키만 한 번에 저장한다. 빈 문자열은 수동 지정을 해제한다. 일반 사용자 또는 CSRF 오류는 403, 별도 controller는 409, 알 수 없는 키는 400, 실행 파일 확인 실패는 422와 해당 키를 반환한다. 값이 바뀐 저장은 감사 `service.settings_set`을 남기고, 남기지 못하면 저장을 되돌리고 503이다([감사](SECURITY.md#감사)). [사용 안내서](GUIDE.md#언어-도구-경로) |
 | `GET /admin/opencode` | — | 저장한 경로와 모델, 수정 가능 여부, 현재 선택된 모델과 연결 확인 결과, 설정 파일의 등록 모델. 표 아래 |
 | `PUT /admin/opencode` | `{executable, config_file, credential_file, model, opencode_login?, opencode_data_dir?}` | 관리형 서비스의 로컬 OpenCode 설정을 교체한다. 표 아래 |
 | `GET /admin/opencode/detected` | — | 서비스 계정이 이 머신에서 쓸 수 있는 것을 찾아 알린다. 아무것도 적용하지 않는다. 표 아래 |
-| `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](DECISIONS.md)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
+| `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 보내기 전에 감사 `service.settings_set`을 남기며, 남기지 못하면 보내지 않고 503이다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](DECISIONS.md)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
@@ -1026,6 +1027,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 경로는 절대 경로 또는 서비스 계정의 `~/`로 입력한다. 빈 값은 설치 기본값을 쓴다.
 - 저장은 모델을 호출하지 않으며 새 분석부터 적용된다.
+- 값이 바뀐 저장은 감사 `service.settings_set`을 남기고, 남기지 못하면 저장을 되돌리고 503이다([감사](SECURITY.md#감사)).
 - 설정 파일의 effort와 제한시간은 바꾸지 않고 그대로 둔다.
 - 등록 모델이 있고 기본 모델이 없는 설정 파일은 `model`이 비어 있어도 저장한다. 응답은 `configured: false`, `reason: model_not_configured`이고 `models`로 고를 수 있다.
 - 모델 이름이 형식에 맞지 않으면 422 `VALIDATION_FAILED`에 `details.reason: model_name_invalid`다.

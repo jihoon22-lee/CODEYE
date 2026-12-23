@@ -53,8 +53,8 @@ const (
 
 // Capability reasons besides the Error kinds (github_forbidden,
 // github_not_found, github_rate_limited, github_unavailable,
-// github_response_invalid), which name the answer of the request that
-// decided the state.
+// github_response_invalid, github_body_too_large), which name the answer of
+// the request that decided the state.
 const (
 	ReasonReadSucceeded         = "read_request_succeeded"
 	ReasonClassicScope          = "classic_scope"

@@ -32,6 +32,32 @@ it('keeps the newest import when an older file finishes later', async () => {
   expect(screen.getByRole('alert')).toBeTruthy();
 });
 
+// TC-1880: a failed check that matters is told apart from a tool that is only missing: the ones that
+// matter come first, marked, and their number is said before the table.
+const failing = (ids: string[]) => ({ ...example,
+  checks: example.checks.map(c => ids.includes(c.id) ? { id: c.id, status: 'unavailable', reason: c.id === 'analyzers' ? 'no_baseline_analyzer' : 'connection_failed', blocking: true } : c) });
+const rows = () => screen.getAllByRole('row').slice(1);
+const idOf = (row: HTMLElement) => row.querySelector('th')!.textContent;
+it('shows the checks that must be fixed first, marked, before the others', async () => {
+  render(<DoctorView />);
+  upload(async () => JSON.stringify(failing(['analyzers', 'database'])));
+  await screen.findByRole('table');
+  expect(rows().map(idOf)).toEqual(['analyzers', 'database', ...example.checks.map(c => c.id).filter(id => id !== 'analyzers' && id !== 'database')]);
+  expect(rows().filter(r => r.textContent!.includes(t.fixFirst)).map(idOf)).toEqual(['analyzers', 'database']);
+  expect(screen.getByText(t.fixFirstCount(2))).toBeTruthy();
+  // A tool that is only missing has the same status and no mark.
+  const rust = rows().find(r => idOf(r) === 'rust')!;
+  expect(rust.textContent).toContain(t.statuses.unavailable);
+  expect(rust.querySelector('.badge')).toBeNull();
+});
+it('marks nothing when no check that matters failed', async () => {
+  render(<DoctorView />);
+  upload(async () => JSON.stringify(example));
+  await screen.findByRole('table');
+  expect(rows().map(idOf)).toEqual(example.checks.map(c => c.id));
+  expect(document.body.textContent).not.toContain(t.fixFirst);
+});
+
 // TC-1075: what the diagnostic is lives in the guide behind the help link; what the file view can and
 // cannot show (read only here, the checks the file recorded) stays in view.
 it('links the guide for what the diagnostic is and keeps the limits of the file view in view', () => {

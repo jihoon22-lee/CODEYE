@@ -56,7 +56,7 @@ func runtimeInDirectory(root, name string) string {
 	return bin
 }
 
-func (m managedRuntimePaths) Save(ctx context.Context, changes map[string]string) (httpapi.RuntimePathSettings, error) {
+func (m managedRuntimePaths) Save(ctx context.Context, changes map[string]string, record func() error) (httpapi.RuntimePathSettings, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	home, _ := os.UserHomeDir()
@@ -77,7 +77,7 @@ func (m managedRuntimePaths) Save(ctx context.Context, changes map[string]string
 		edits[name] = p
 	}
 	var view httpapi.RuntimePathSettings
-	_, err := instance.EditFileForStateDir(m.path, knownTools(), instance.ConfigEdit{RuntimePaths: edits}, m.layout.Root, func(cfg *instance.Config) error {
+	_, err := instance.EditFileForStateDir(m.path, knownTools(), instance.ConfigEdit{RuntimePaths: edits, Saved: record}, m.layout.Root, func(cfg *instance.Config) error {
 		var err error
 		view, err = m.view(cfg)
 		return err

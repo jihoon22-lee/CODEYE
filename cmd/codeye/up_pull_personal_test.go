@@ -69,9 +69,17 @@ func TestUpPullRequestUsesTheOwnersPersonalToken(t *testing.T) {
 	up := &running{store: store, user: owner}
 	target := &upTarget{repoURL: "https://github.com/acme/widget", host: github.Host, pullRequest: 7}
 	var out bytes.Buffer
-	queued, err := queuePullRequest(ctx, up, platform, p.ID, target, pullOptions{}, &out)
+	off := false
+	if _, err := store.PatchProjectAnalysis(ctx, owner, p.ID, domain.AnalysisChoicesPatch{FetchDependencies: &off}); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := queuePullRequest(ctx, up, platform, p.ID, target, pullOptions{comment: optionalBool{set: true, value: true}}, &out)
 	if err != nil {
 		t.Fatalf("pin with the owner's token: %v", err)
+	}
+	// TC-1881: --comment is remembered and the other choices stay as they are stored.
+	if got, err := store.GetProjectSummary(ctx, owner, p.ID); err != nil || got.Analysis != (domain.AnalysisChoices{SendSourceToModel: true, RunBuildScripts: true, CommentOnPullRequest: true}) {
+		t.Fatalf("choices after --comment: %+v %v", got.Analysis, err)
 	}
 	// TC-1771: the command names no profile of its own.
 	var profile string

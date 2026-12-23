@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 )
 
 // The configuration file is the operator's document: `codeye up` creates it
@@ -139,6 +140,37 @@ type ConfigEdit struct {
 	// without --listen, --tls-cert, --tls-key or --plain-http): nil leaves
 	// the key, an empty list is not used.
 	PublicOrigins []string
+	// Saved, if set, runs once the changed file is in place and before
+	// another edit can start; it does not run when the values stayed the
+	// same. When it fails, the previous file is put back and the edit ends
+	// with an *UnrecordedError.
+	Saved func() error
+}
+
+// UnrecordedError: a change to the service machine was not recorded (Err says
+// why) and therefore did not stay.
+type UnrecordedError struct {
+	Err error
+	// Undo is why the previous file could not be put back, so that the
+	// change stayed after all; nil otherwise.
+	Undo error
+}
+
+func (e *UnrecordedError) Error() string { return "the change could not be recorded: " + e.Err.Error() }
+func (e *UnrecordedError) Unwrap() error { return e.Err }
+
+// sameValues reports whether two JSON documents hold the same values,
+// whatever their spacing and key order.
+func sameValues(a, b []byte) bool {
+	var values [2]any
+	for i, raw := range [][]byte{a, b} {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if dec.Decode(&values[i]) != nil {
+			return false
+		}
+	}
+	return reflect.DeepEqual(values[0], values[1])
 }
 
 // OpenCodeEdit contains only the connection fields a service administrator edits.
@@ -340,6 +372,11 @@ func EditFileForStateDir(path string, knownTools []string, e ConfigEdit, default
 	}
 	if err := writePrivate(path, out); err != nil {
 		return nil, errors.New("cannot write the configuration file")
+	}
+	if e.Saved != nil && !sameValues(raw, out) {
+		if err := e.Saved(); err != nil {
+			return nil, &UnrecordedError{Err: err, Undo: writePrivate(path, raw)}
+		}
 	}
 	cfg.filePath = absolutePath
 	return cfg, nil

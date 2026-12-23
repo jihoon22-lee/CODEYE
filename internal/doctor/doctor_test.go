@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -220,6 +221,40 @@ func TestExitCodeRule(t *testing.T) {
 	report := Collect(context.Background(), Options{WorkDir: file, Timeout: time.Second, Detect: detectedTools("go")}, &fakeRunner{result: Result{Reason: "executable_missing"}})
 	if report.ExitCode() != 1 || !checkOf(t, report, "work_disk").Blocking {
 		t.Fatalf("%+v", report.Checks)
+	}
+}
+
+// TC-1880: the text output starts with the checks that block, each marked.
+// The other checks and the JSON report keep their order.
+func TestTextShowsBlockingChecksFirst(t *testing.T) {
+	report := Report{Checks: []Check{
+		{ID: "host", Status: "available", Reason: "observed_runtime"},
+		{ID: "work_disk", Status: "unavailable", Reason: "write_failed", Blocking: true},
+		{ID: "git", Status: "unavailable", Reason: "executable_missing"},
+		{ID: "analyzers", Status: "unavailable", Reason: "no_baseline_analyzer", Blocking: true},
+		{ID: "database", Status: "not_configured", Reason: "database_url_missing"},
+	}}
+	var text, raw bytes.Buffer
+	if err := errors.Join(report.Write(&text, "text"), report.Write(&raw, "json")); err != nil {
+		t.Fatal(err)
+	}
+	var order, marked []string
+	for _, line := range strings.Split(strings.TrimSpace(text.String()), "\n")[1:] {
+		id := strings.Fields(line)[0]
+		order = append(order, id)
+		if strings.Contains(line, "<- blocks") {
+			marked = append(marked, id)
+		}
+	}
+	if got := strings.Join(order, " "); got != "work_disk analyzers host git database" {
+		t.Errorf("order %q\n%s", got, text.String())
+	}
+	if got := strings.Join(marked, " "); got != "work_disk analyzers" {
+		t.Errorf("marked %q\n%s", got, text.String())
+	}
+	var decoded Report
+	if err := json.Unmarshal(raw.Bytes(), &decoded); err != nil || decoded.Checks[0].ID != "host" || decoded.Checks[4].ID != "database" {
+		t.Errorf("the JSON report changed its order: %v %+v", err, decoded.Checks)
 	}
 }
 
