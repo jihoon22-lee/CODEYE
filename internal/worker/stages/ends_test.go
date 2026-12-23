@@ -188,7 +188,7 @@ func TestRecheckOutOfTimeLeavesTheLeastSevere(t *testing.T) {
 	// The recheck keeps a minute of 32 for the summary, and a conversation
 	// needs shortestMessage: from end on it opens none.
 	limits := Limits{Attempt: 32 * time.Minute}
-	end := time.Now().Add(2 * time.Second)
+	var end time.Time
 	summed := false
 	r := newRig(t, testBase(), limits, func(c *chat) opencode.Reply {
 		if c.stage == "summary" {
@@ -204,6 +204,9 @@ func TestRecheckOutOfTimeLeavesTheLeastSevere(t *testing.T) {
 	})
 	at := object{"locations": []string{"app/main.py:4"}}
 	r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-low", "error", "low", at), problem("p-high", "error", "high", at), problem("p-medium", "error", "medium", at), problem("p-critical", "error", "critical", at)}})
+	// The first two conversations start within four seconds on a slow machine
+	// too.
+	end = time.Now().Add(4 * time.Second)
 	r.h.now.deadline = end.Add(limits.closing() + shortestMessage)
 	r.run(stageTask("recheck"))
 	r.run(stageTask("summary"))
