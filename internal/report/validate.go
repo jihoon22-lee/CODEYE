@@ -465,7 +465,7 @@ func validateFinding(f Finding, snapshot string, obs, arts map[string]bool) erro
 			return invalidf("finding %s evidence kind is invalid", f.ID)
 		}
 	}
-	if f.Validation == "reproduced" && !hasExecution {
+	if f.Validation == "reproduced" && !hasExecution && !shownEarlier(f) {
 		return invalidf("reproduced finding needs execution evidence")
 	}
 	for _, c := range f.Claims {

@@ -70,9 +70,12 @@ type stagesRun struct {
 	// symbols are the declarations around the problems' places.
 	symbols map[string]string
 	// saved are the items of the saved checklist the run started from, earlier
-	// what the last analysis left.
+	// what the last analysis left, nth how many analyses came before this one,
+	// each with ids and times of its own, and reviews what people judged.
 	saved   []string
 	earlier *stagedoc.Earlier
+	nth     int
+	reviews []ReviewFact
 	// pull is the pull request the run is of, change what its stages were
 	// handed of the change.
 	pull   *domain.PullRequest
@@ -202,6 +205,12 @@ func (s *stagesRun) manifest(t *testing.T) []byte {
 	for _, p := range s.parts {
 		walk(p)
 	}
+	if s.earlier != nil {
+		for _, p := range s.earlier.Problems {
+			walk(p.Entry)
+			walk(p.Verdict)
+		}
+	}
 	if s.tests != nil {
 		for _, c := range s.tests.Cases {
 			paths[c.Path] = true
@@ -277,17 +286,17 @@ func (s *stagesRun) input(t *testing.T) {
 	n := 0
 	ids := func() string {
 		n++
-		return fmt.Sprintf("0195f3a0-0000-7000-8000-%012x", 0x9000+n)
+		return fmt.Sprintf("0195f3a0-0000-7000-8000-%012x", 0x9000+0x1000*s.nth+n)
 	}
 	run, attempt, snap := ids(), ids(), ids()
 	src := s.manifest(t)
 	digest := domain.Digest(src)
-	start := time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 12, 22+s.nth, 1, 0, 0, 0, time.UTC)
 	s.in = Input{ReportID: ids(), Revision: 1, Now: start.Add(2 * time.Hour), Project: &ProjectInfo{Name: "reading-room"},
 		Run:            RunFacts{ID: run, ProjectID: ids(), Profile: s.profile, ScopeKind: "full"},
 		Snapshot:       SnapshotFacts{ID: snap, ManifestDigest: digest, Consistency: "stable_copy_best_effort"},
 		Attempt:        AttemptFacts{ID: attempt, Number: 1, Epoch: 1, CompletionStatus: "finalizing", Cleanup: "confirmed"},
-		SourceManifest: src, Bodies: map[string][]byte{}, PullRequest: s.pull}
+		SourceManifest: src, Bodies: map[string][]byte{}, PullRequest: s.pull, Reviews: s.reviews}
 	if s.pull != nil {
 		s.in.Snapshot.SourceSHA, s.in.Snapshot.Consistency = &s.pull.HeadSHA, "git_commit"
 	}

@@ -172,6 +172,8 @@ type ReviewFact struct {
 	Disposition string
 	PathPrefix  *string
 	ExpiresAt   *time.Time // nil: no expiry
+	// FindingID is the finding the person judged, in some report of the project.
+	FindingID string
 }
 
 // ReviewApplies reports whether a review with this path scope covers a
@@ -210,9 +212,12 @@ func DispositionCarries(b *FingerprintBasis, matches int) bool {
 // applyDispositions stamps the dispositions in effect at publication time
 // (in.Now) on fp2 findings. Expired reviews, reviews whose path scope does not
 // cover the finding and ambiguous or weak matches (DispositionCarries) leave
-// it open. The stored revision keeps these values forever; later changes and
-// confirmations are served separately as the current disposition.
-func applyDispositions(r *Report, reviews []ReviewFact, now time.Time) {
+// it open. A problem an earlier analysis found is the very one a person judged,
+// whatever its identity: when the last report hid it (hidden, by finding ID),
+// and when the review is of the finding with its name. The stored revision keeps
+// these values forever; later changes and confirmations are served separately as
+// the current disposition.
+func applyDispositions(r *Report, reviews []ReviewFact, hidden map[string]bool, now time.Time) {
 	by := map[string]ReviewFact{}
 	for _, rv := range reviews {
 		by[rv.Fingerprint] = rv
@@ -224,8 +229,9 @@ func applyDispositions(r *Report, reviews []ReviewFact, now time.Time) {
 	for i := range r.Findings {
 		f := &r.Findings[i]
 		rv, ok := by[f.Fingerprint]
+		same := hidden[f.ID] || f.Problem != nil && f.Problem.Earlier != nil && rv.FindingID == f.ID
 		if !ok || f.FingerprintBasis == nil || rv.Disposition == "open" || (rv.ExpiresAt != nil && !rv.ExpiresAt.After(now)) ||
-			!ReviewApplies(rv.PathPrefix, f.FingerprintBasis.Paths) || !DispositionCarries(f.FingerprintBasis, matches[f.Fingerprint]) {
+			!ReviewApplies(rv.PathPrefix, f.FingerprintBasis.Paths) || !same && !DispositionCarries(f.FingerprintBasis, matches[f.Fingerprint]) {
 			continue
 		}
 		v := rv.Version
@@ -247,8 +253,11 @@ func validBasis(f Finding) bool {
 	if b == nil {
 		return f.DispositionVersion == nil
 	}
+	// Only a problem has no place in the code; one an earlier analysis found
+	// keeps the paths it is known by when its files are gone.
+	placed := len(f.Locations) > 0 || f.Problem == nil || f.Problem.Earlier != nil && len(b.Paths) > 0
 	if !ValidFingerprint(f.Fingerprint) || b.Scheme != FingerprintScheme || (b.Producer != ProducerTool && b.Producer != ProducerModel) ||
-		b.Analyzer == "" || b.Rule == "" || (len(b.Paths) == 0) != (len(f.Locations) == 0 && f.Problem != nil) || b.Symbols == nil || b.Context == "" || (b.MoveKey != "" && !ValidFingerprint(b.MoveKey)) {
+		b.Analyzer == "" || b.Rule == "" || (len(b.Paths) > 0) != placed || b.Symbols == nil || b.Context == "" || (b.MoveKey != "" && !ValidFingerprint(b.MoveKey)) {
 		return false
 	}
 	for _, p := range b.Paths {

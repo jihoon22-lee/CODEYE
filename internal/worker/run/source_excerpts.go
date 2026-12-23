@@ -65,7 +65,7 @@ func (w *worker) saveSourceExcerpts(a *attempt, tasks []*taskRun) {
 					continue
 				}
 				if part, err := stagedoc.ReadPart(d.Result); err == nil {
-					g.addStage(part, lookup)
+					g.addStage(part, d.Earlier, lookup)
 				}
 			}
 		}
@@ -114,18 +114,26 @@ type excerptRequest struct {
 }
 
 // excerptGroups holds an attempt's requests by kind, one group per stage
-// record or observation document. findings are the lines the stages' problems
-// and their rechecks point at, ends the last line of each such request.
+// record or observation document. findings are the lines the problems of the
+// stages and of the last analysis, and their rechecks, point at, ends the last
+// line of each such request.
 type excerptGroups struct {
 	findings, diagnostics [][]excerptRequest
 	ends                  map[excerptRequest]int
 }
 
 // addStage asks for the lines a stage's problems, and what the recheck said
-// of them, point at.
-func (g *excerptGroups) addStage(part stagedoc.Part, lookup func(string) (string, bool)) {
+// of them, point at. left is what the last analysis left, nil for nothing: its
+// problems are the report's too.
+func (g *excerptGroups) addStage(part stagedoc.Part, left *stagedoc.Earlier, lookup func(string) (string, bool)) {
 	var keys []excerptRequest
-	for _, e := range slices.Concat(part.Lists["problems"], part.Lists["verdicts"]) {
+	entries := slices.Concat(part.Lists["problems"], part.Lists["verdicts"])
+	if left != nil {
+		for _, p := range left.Problems {
+			entries = append(entries, p.Entry, p.Verdict)
+		}
+	}
+	for _, e := range entries {
 		places, _ := e["locations"].([]any)
 		for _, x := range places {
 			text, _ := x.(string)

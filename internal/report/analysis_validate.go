@@ -10,12 +10,13 @@ import (
 
 var (
 	stageStatuses   = []string{StageDone, StagePartial, StageNotDone, StageNotApplicable}
-	problemVerdicts = []string{VerdictReproduced, VerdictByCode, VerdictWrong, VerdictUnconfirmed}
+	problemVerdicts = []string{VerdictReproduced, VerdictByCode, VerdictWrong, VerdictFixed, VerdictUnconfirmed}
 	problemOccurs   = []string{guide.OccursUsual, guide.OccursSometimes, guide.OccursRare, guide.OccursNone}
 	checkedLevels   = []string{LevelWorks, LevelBroken, LevelUnchecked}
 	undoneKinds     = []string{UndoneStage, UndoneBlocker, UndoneCheck}
 	// verdictValidation is the validation of a problem by its verdict.
-	verdictValidation = map[string]string{VerdictReproduced: ValidationReproduced, VerdictByCode: ValidationSupported, VerdictWrong: ValidationRefuted, VerdictUnconfirmed: ValidationInconclusive, "": ValidationUnreviewed}
+	verdictValidation = map[string]string{VerdictReproduced: ValidationReproduced, VerdictByCode: ValidationSupported, VerdictWrong: ValidationRefuted, VerdictFixed: ValidationRefuted,
+		VerdictUnconfirmed: ValidationInconclusive, "": ValidationUnreviewed}
 )
 
 // validateAnalysis checks the analysis of a stages run against the findings,
@@ -82,22 +83,22 @@ func validateAnalysis(r Report, x *rules) error {
 			return invalidf("analysis result %s does not count its problems", item)
 		}
 		open, unconfirmed := p.FindingIDs[:p.Count-p.Folded], 0
+		stands := func(f Finding) bool { return !refutedVerdict(f.Problem.Verdict) && !hiddenDisposition[f.Disposition] }
 		for _, list := range []struct {
 			ids  []string
 			fits func(Finding) bool
 		}{
 			{open, func(f Finding) bool {
 				unconfirmed += count(unconfirmedProblem(f))
-				return f.Problem.Verdict != VerdictWrong && !hiddenDisposition[f.Disposition]
+				return stands(f)
 			}},
-			{p.FindingIDs[len(open):], func(f Finding) bool {
-				return f.Problem.Occurs != "" && f.Problem.Verdict != VerdictWrong && !hiddenDisposition[f.Disposition]
-			}},
+			{p.FindingIDs[len(open):], func(f Finding) bool { return f.Problem.Occurs != "" && stands(f) }},
 			{p.WrongFindingIDs, func(f Finding) bool { return f.Problem.Verdict == VerdictWrong }},
-			{p.HiddenFindingIDs, func(f Finding) bool { return f.Problem.Verdict != VerdictWrong && hiddenDisposition[f.Disposition] }},
-			{p.OutsideFindingIDs, func(f Finding) bool {
-				return r.PullRequest != nil && len(f.Locations) > 0 && f.Problem.Verdict != VerdictWrong && !hiddenDisposition[f.Disposition]
+			{p.FixedFindingIDs, func(f Finding) bool { return f.Problem.Verdict == VerdictFixed }},
+			{p.HiddenFindingIDs, func(f Finding) bool {
+				return !refutedVerdict(f.Problem.Verdict) && hiddenDisposition[f.Disposition]
 			}},
+			{p.OutsideFindingIDs, func(f Finding) bool { return r.PullRequest != nil && len(f.Locations) > 0 && stands(f) }},
 		} {
 			for _, id := range list.ids {
 				if f, ok := findings[id]; !ok || placed[id] || f.Problem == nil || f.Problem.ResultItem != item || !list.fits(f) {
@@ -124,10 +125,20 @@ func validateAnalysis(r Report, x *rules) error {
 			x.Occurs != "" && (!seldom || !slices.Contains(problemOccurs, x.Occurs)) || !known(x.Commands) {
 			return invalidf("finding %s differs from the problem it stands for", f.ID)
 		}
+		if x.Earlier != nil && a.Earlier == nil || !validEarlier(x, r.RunID) {
+			return invalidf("finding %s does not say where its problem comes from", f.ID)
+		}
 		for _, e := range f.Evidence {
 			if e.CommandID != "" && (e.Kind != "execution" || !slices.Contains(x.Commands, e.CommandID)) {
 				return invalidf("finding %s cites command %s that its problem does not", f.ID, e.CommandID)
 			}
+		}
+	}
+	if e := a.Earlier; e != nil {
+		want := a.countEarlier(findings)
+		want.RunID, want.FinishedAt = e.RunID, e.FinishedAt
+		if !seldom || e.RunID == "" || e.RunID == r.RunID || !validInstant(e.FinishedAt) || *e != want {
+			return invalidf("the analysis does not count the problems of the one before it")
 		}
 	}
 	linked := func(ids []string) bool {
@@ -218,6 +229,11 @@ func omitted(s string) string {
 func projectProblem(x FindingProblem) *FindingProblem {
 	x.VerdictReason, x.BrokenPromise, x.UserHarm = omitted(x.VerdictReason), omitted(x.BrokenPromise), omitted(x.UserHarm)
 	x.Commands = append([]string{}, x.Commands...)
+	if x.Earlier != nil {
+		e := *x.Earlier
+		e.Commands, e.Gone = append([]string{}, e.Commands...), slices.Clone(e.Gone)
+		x.Earlier = &e
+	}
 	return &x
 }
 

@@ -26,6 +26,8 @@ RUN_STAGES = ("build", "test", "app", "load")
 RECHECKED = ("error", "vulnerability", "doc_gap")
 TRIED = ("done", "partial")
 ENDED = ("exited", "stopped")
+# The verdicts of a problem that is none of this source.
+SETTLED = ("wrong", "fixed")
 
 
 class Refused(Exception):
@@ -76,7 +78,7 @@ def lies_at(finding, places):
 
 def pair(entry, problems, matches, yes, no):
     """What the report says about one answer."""
-    folded = lambda name: problems[name][1].get("verdict") == "wrong"  # noqa: E731
+    folded = lambda name: problems[name][1].get("verdict") in SETTLED  # noqa: E731
     if entry["id"] in matches:
         chosen, by = matches[entry["id"]], "judgement"
     else:
@@ -154,7 +156,10 @@ def mismatches_of(report):
     for name, (_, problem) in problems.items():
         if problem["result_item"] in RECHECKED and not problem.get("verdict"):
             gap("recheck", name)
-        if problem.get("verdict") == "reproduced" and not problem.get("commands"):
+        # One the last analysis left and nobody argued again was reproduced by commands of an earlier analysis.
+        earlier = problem.get("earlier", {})
+        shown_by = earlier if earlier.get("state") in ("kept", "not_checked") else problem
+        if problem.get("verdict") == "reproduced" and not shown_by.get("commands"):
             add("reproduced_without_command", "recheck", name)
     return out
 
@@ -174,7 +179,7 @@ def score(report, answers_file, source, matches=None):
     found = [pair(e, problems, matches, "found", "not_found") for e in planted]
     wrong = [pair(e, problems, matches, "reported", "not_reported") for e in decoys]
     paired = {row["problem_id"] for row in found + wrong if "problem_id" in row}
-    others = [name for name, (_, p) in problems.items() if name not in paired and p.get("verdict") != "wrong"]
+    others = [name for name, (_, p) in problems.items() if name not in paired and p.get("verdict") not in SETTLED]
     against = mismatches_of(report)
     return {
         "schema_version": "0.1", "run_id": report["run_id"], "report_status": report["status"],

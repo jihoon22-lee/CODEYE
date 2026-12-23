@@ -29,10 +29,10 @@ func validGrades(r Report, x *rules) error {
 		case o.Reference == "":
 		case (o.Reference == RefRecheckRefuted || o.Reference == RefRecheckInconclusive) && !o.Suppressed && validStaticGrade(r, o, owners):
 			// A static analysis row its recheck moved (StaticRecheckSince).
-		case o.Reference == RefRecheckRefuted && !o.Suppressed && o.Judgement != nil && problems[o.Judgement.FindingID].Problem != nil &&
-			problems[o.Judgement.FindingID].Problem.Verdict == VerdictWrong:
+		case (o.Reference == RefRecheckRefuted || o.Reference == RefRecheckFixed) && !o.Suppressed && o.Judgement != nil && problems[o.Judgement.FindingID].Problem != nil &&
+			problemReference(problems[o.Judgement.FindingID].Problem.Verdict) == o.Reference:
 			// A row folded with its problem (AnalysisSince).
-		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || o.Reference == RefRecheckRefuted || o.Reference == RefRecheckInconclusive || o.Reference == RefRecheckNotDone || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
+		case !graded || o.Suppressed || !slices.Contains(ReferenceReasons, o.Reference) || o.Reference == RefUnreviewed || o.Reference == RefRecheckRefuted || o.Reference == RefRecheckFixed || o.Reference == RefRecheckInconclusive || o.Reference == RefRecheckNotDone || (o.Reference == RefTidyUp || o.Reference == RefCompilerVersion) && !tidy:
 			return invalidf("observation %s reference grade is invalid", o.ID)
 		}
 		// At build time a diagnostic in test or example code is graded so
@@ -47,19 +47,19 @@ func validGrades(r Report, x *rules) error {
 			return invalidf("finding %s reference grade is invalid", f.ID)
 		}
 		if x := f.Problem; x != nil {
-			if want := map[bool]string{true: RefRecheckRefuted}[x.Verdict == VerdictWrong]; f.Reference != want || !ai[f.ID] {
+			if f.Reference != problemReference(x.Verdict) || !ai[f.ID] {
 				return invalidf("finding %s is graded unlike its problem's verdict", f.ID)
 			}
 			continue
 		}
-		if !ai[f.ID] && f.Reference == RefRecheckRefuted && f.Recheck == nil && r.staged() {
+		if !ai[f.ID] && (f.Reference == RefRecheckRefuted || f.Reference == RefRecheckFixed) && f.Recheck == nil && r.staged() {
 			// A tool finding folded with the problem its result became.
 			if f.Reference != toolFindingReference(f, obs) {
 				return invalidf("finding %s is graded unlike its observations", f.ID)
 			}
 			continue
 		}
-		if direct := f.Reference == RefRecheckRefuted || f.Reference == RefRecheckInconclusive || f.Reference == RefRecheckNotDone; direct && f.Recheck == nil ||
+		if direct := f.Reference == RefRecheckRefuted || f.Reference == RefRecheckInconclusive || f.Reference == RefRecheckNotDone; direct && f.Recheck == nil || f.Reference == RefRecheckFixed ||
 			ai[f.ID] && f.Recheck != nil && !recheckGrade(r.Builder.Version, f.Recheck.Outcome, f.Reference) ||
 			!ai[f.ID] && direct && f.Reference != staticPlacement(f.Recheck) {
 			return invalidf("finding %s recheck grade is invalid", f.ID)

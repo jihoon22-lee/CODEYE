@@ -21,6 +21,8 @@ sys.path.insert(0, str(SCRIPTS))
 import guide_score  # noqa: E402
 
 REPORT = json.loads((ROOT / "examples/report-stages.json").read_text(encoding="utf-8"))
+# The analysis after it, which went on with its problems.
+CONTINUED = json.loads((ROOT / "examples/report-stages-continued.json").read_text(encoding="utf-8"))
 ANSWERS = {
     "problems": [
         {"id": "planted-fee-table", "places": [{"file": "app/loans.py", "lines": [87, 90]}]},
@@ -41,7 +43,7 @@ class ScoreTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.base = Path(folder.name)
         self.source = self.base / "copy"
-        for path in guide_score.places_named(REPORT):
+        for path in sorted({*guide_score.places_named(REPORT), *guide_score.places_named(CONTINUED)}):
             file = self.source / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("line of " + path + "\n", encoding="utf-8")
@@ -70,6 +72,24 @@ class ScoreTests(unittest.TestCase):
         # The only problem at the decoy's place was judged wrong, so a reader does not see it.
         sort = self.result(self.score(), "decoy-sort")
         self.assertEqual((sort["result"], sort["folded_problem_id"]), ("not_reported", "static-book-sort-query-injection"))
+
+    def test_a_fixed_problem_is_not_found(self):
+        # A problem of the last analysis that is fixed in this source is one of it no more than a wrong one is.
+        score = self.score(CONTINUED, {"planted-fee-table": "static-return-loan-undefined-name"})
+        fee = self.result(score, "planted-fee-table")
+        self.assertEqual((fee["result"], fee["folded_problem_id"]), ("not_found", "static-return-loan-undefined-name"))
+        score = self.score(CONTINUED, {"planted-fee-table": None})
+        self.assertNotIn("static-return-loan-undefined-name", score["other_problems"])
+        self.assertIn("test-create-loan-limit", score["other_problems"])
+
+    def test_a_problem_that_went_on_was_reproduced_by_the_analysis_before(self):
+        self.assertEqual(self.score(CONTINUED)["mismatches"], [])
+        for name, field in (("review-delete-book-any-member", "earlier"), ("test-create-loan-limit", "earlier"), ("review-create-loan-double-lend", "own")):
+            with self.subTest(name):
+                report = copy.deepcopy(CONTINUED)
+                problem = next(f["problem"] for f in report["findings"] if f.get("problem", {}).get("id") == name)
+                (problem["earlier"] if field == "earlier" else problem).update(commands=[])
+                self.assertEqual([(m["kind"], m["at"]) for m in self.score(report)["mismatches"]], [("reproduced_without_command", name)])
 
     def test_a_judge_decides_over_the_place(self):
         score = self.score(matches={"planted-narrow-screen": "app-list-books-narrow-title-hidden", "planted-delete": None})

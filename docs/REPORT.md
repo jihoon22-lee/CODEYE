@@ -14,7 +14,7 @@ HTTP 계약은 [API](API.md), 분석기는 [분석기](ANALYZERS.md), 모델 호
 | 항목 | 현재 값과 규칙 |
 |---|---|
 | `schema_version` | `0.1`. 새 필드는 모두 선택 필드다. |
-| `demo` | 제품이 게시한 보고서는 항상 `false`다. 합성 예시는 `true`다: 지금의 보고서 [`report-stages.json`](../examples/report-stages.json), 이전 방식의 분석이 만든 보고서 [`report.json`](../examples/report.json). [`report-go-vet.json`](../examples/report-go-vet.json)은 builder 1의 실제 코드 미포함 내보내기다. |
+| `demo` | 제품이 게시한 보고서는 항상 `false`다. 합성 예시는 `true`다: 지금의 보고서 [`report-stages.json`](../examples/report-stages.json)과 그 다음 분석의 [`report-stages-continued.json`](../examples/report-stages-continued.json), 이전 방식의 분석이 만든 보고서 [`report.json`](../examples/report.json). [`report-go-vet.json`](../examples/report-go-vet.json)은 builder 1의 실제 코드 미포함 내보내기다. |
 | `builder.id` / `builder.version` | `codeye-report` / `44`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
 | `builder.input_digest` | run·snapshot·attempt 사실, task 행, 결과 manifest, 산출물 행, 게시 시점 판정 집합과 builder ID·버전·스키마 버전을 SHA-256으로 계산한다. 프로젝트 정보가 있으면 프로젝트명·소스 경로·분석 시작 및 종료 시각을 포함한다. PR 실행에는 고정한 PR 정보도 포함한다. 보고서 ID·리비전·보고서 생성 시각은 제외한다. |
 | `export.include_code` | 저장본은 `true`다. 코드 미포함 내보내기는 같은 저장본의 projection이며 `false`다. |
@@ -197,6 +197,7 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 | `confirmed_by_code` | `supported` | `finding_ids`의 앞 |
 | `unconfirmed`, 판정 없음 | `inconclusive` | `finding_ids`에서 확인된 문제 아래 |
 | `wrong` | `refuted` | `wrong_finding_ids`, 참고(`recheck_refuted`) |
+| `fixed` | `refuted` | `fixed_finding_ids`, 참고(`recheck_fixed`). [이어진 문제](#carried-problems)에만 있다 |
 
 - 보강할 부분도 같은 판정을 갖는다. 생성기 43은 단계가 처음부터 보강할 부분으로 적은 문제를 재확인하지 않아, 그 보고서에서는 판정이 없고 `unreviewed`다.
 - 어긴 약속도 사용자가 겪는 일도 비어 있는 문제는 `improvement`로 옮기고, 옮기기 전 항목을 `recorded_item`에 남긴다.
@@ -220,6 +221,25 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 - **순서와 수.** `finding_ids`는 확인된 문제, 확인 못 한 문제, 접은 문제 순이다. 묶음마다 심각한 것, 약속을 어긴 것(`broken_promise`), 자주 생기는 것이 앞에 온다. 접은 수는 `folded`에 있다. 확인 못 한 문제도 접었으면 `folded`에만 세므로 `count`는 확인된 문제와 `unconfirmed`, `folded`를 더한 값이다. 접은 것이 없으면 `folded`가 없다.
 - **자리.** 접은 문제도 항목의 수와 요약의 수에 든다. `priorities`에는 다른 문제가 하나도 없을 때만 든다. `summary.priorities`, 종합 첫머리의 [먼저 확인할 항목](#조치-항목-우선-배치), [변경 줄 댓글](GITHUB.md#변경-줄-댓글)에는 들지 않는다.
 - 규칙은 [`standing.go`](../internal/guide/standing.go)에 있다. 종합 단계에 줄 후보도 이 코드가 고른다.
+
+<a id="carried-problems"></a>
+
+**지난 분석에서 이어진 문제**(생성기 44부터). 지난 분석의 문제를 [이어받은](EXECUTION.md#문제) 분석은 그 문제도 `findings`에 싣는다. `id`와 식별, 사람의 판정이 그대로이고 순서와 접기도 새 문제와 같다. `problem.earlier`가 있으면 이어진 문제다. 채운 예시는 [`report-stages-continued.json`](../examples/report-stages-continued.json)이다.
+
+| `state` | 화면 이름 | 뜻 | 판정 |
+|---|---|---|---|
+| `kept` | 그대로 | 걸린 코드가 그대로이거나 사람이 숨긴 문제라 다시 따지지 않았다 | 지난 판정 |
+| `confirmed` | 다시 확인함 | 이번에 다시 따졌다 | 이번 판정. 확인 못 함과 틀림도 있다 |
+| `fixed` | 고쳐짐 | 다시 따져 보니 고쳐졌다 | `fixed` |
+| `not_checked` | 다시 확인 못 함 | 다시 따져야 했지만 하지 못했다 | 지난 판정 |
+
+- **처음 찾은 분석.** `found_run_id`와 `found_at`은 처음 찾은 분석과 그 분석이 끝난 때다.
+- **근거.** 이번 분석이 돌린 명령만 `problem.commands`와 `execution` 근거에 있다. 지난 판정을 내린 분석은 `evidence_run_id`, 그 분석이 돌린 근거 명령은 `earlier.commands`에 있다. 이번 보고서의 같은 번호는 다른 명령이다. 다시 따지지 않은 문제는 `reproduced`라도 이번 명령이 없고, 환경 파악의 단계 기록에 있는 그 문제(`/earlier/problems/<i>`)를 근거로 든다.
+- **바뀐 코드.** `changed`는 문제를 마지막으로 본 뒤 걸린 코드가 바뀌었다는 표시이고 `gone`은 파일이 없어진 위치다. 이번에 다시 확인된 문제에는 둘 다 없다.
+- **위치.** 재확인이 위치를 적었으면 그 위치다. 아니면 지난 위치를 지금 소스의 줄에 맞춘 것이다.
+- **고쳐진 문제.** `fixed_finding_ids`에 모으고 항목의 수에 세지 않는다. 요약의 수와 내보내기에서는 틀린 문제와 같이 다룬다.
+- **수.** `analysis.earlier`에 이어받은 분석(`run_id`, `finished_at`)과 문제의 수가 있다. `new`는 이번에 새로 찾은 문제다. `new`, `kept`, `confirmed`, `not_checked`를 더하면 네 결과 항목의 `count`를 더한 값이다. `fixed`는 따로 센다. 이어받은 분석이 없으면 필드가 없다.
+- **싣지 못한 문제.** 자리가 없어 받지 못했거나 보고서에 실을 수 없는 문제의 수는 한계 `earlier_problems_left_out`에 있다.
 
 **정적 분석의 판단.** 도구 결과마다 단계의 판단이 `observations[].judgement`에 붙는다(`verdict`: `fix`·`skip`, `reason`, 이어진 문제 `finding_id`). 기본 목록에 미치는 영향은 [기본 목록과 참고](#기본-목록과-참고)에 있다.
 
@@ -503,6 +523,7 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 | `tool_low_severity` | 도구 등급 낮음 | 도구 자신이 낮게 매겼다: bandit을 쓰는 저장소에서 bandit `issue_severity`나 `issue_confidence`가 `LOW`다. |
 | `tidy_up` | 코드 정리 | 생성기 37부터. 도구 자신의 분류가 결함이 아니라 코드를 쓰는 방식에 관한 것이라고 하는 정적 분석 결과다. 아래 [코드 정리](#compiler-version-and-tidy-up) 목록을 본다. |
 | `recheck_refuted` | 다시 확인: 문제 아님 | 재확인에서 틀림(`wrong`)으로 끝난 문제와 그 문제로 이어진 도구 결과다. |
+| `recheck_fixed` | 다시 확인: 고쳐짐 | 생성기 44부터. 재확인에서 고쳐짐(`fixed`)으로 끝난 문제와 그 문제로 이어진 도구 결과다. |
 
 이전 보고서에만 있는 이유와 뜻은 [이전 보고서의 참고 이유](#이전-보고서의-참고-이유)에 있다.
 
@@ -513,11 +534,11 @@ builder 34부터 모든 보고서의 `repository_settings`가 저장소 설정 �
 1. 비밀정보 결과는 모델의 판단으로 자리가 바뀌지 않는다.
 2. `noisy_rule`이 아닌 이유로 이미 참고인 결과는 그 이유 그대로 참고다.
 3. 이어진 문제가 재현됐거나 코드로 확인됐으면 기본 목록이다. `noisy_rule`인 Opengrep 결과도 올라간다. 단계가 처음부터 보강할 부분으로 적은 문제는 6번을 따른다.
-4. 이어진 문제가 틀림으로 끝났으면 참고(`recheck_refuted`)다.
+4. 이어진 문제가 틀림이나 고쳐짐으로 끝났으면 참고(`recheck_refuted`, `recheck_fixed`)다.
 5. 고치지 않아도 된다고(`skip`) 판단했으면 참고(`not_a_problem`)다.
 6. 고칠 것으로(`fix`) 판단했거나 판단하지 않은 결과는 위 표의 규칙이 정한 자리 그대로다.
 
-단계가 적은 문제는 틀림으로 끝난 것만 참고다. 테스트 코드에 있는 문제도 기본 목록에 둔다. [접은 문제](#folded-problems)는 참고가 아니고 결과 항목의 끝에 있다.
+단계가 적은 문제는 틀림이나 고쳐짐으로 끝난 것만 참고다. 테스트 코드에 있는 문제도 기본 목록에 둔다. [접은 문제](#folded-problems)는 참고가 아니고 결과 항목의 끝에 있다.
 
 <a id="compiler-version-and-tidy-up"></a>
 

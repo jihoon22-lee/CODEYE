@@ -57,7 +57,7 @@
           "description": "생성기 36부터(docs/REPORT.md#기본-목록과-참고). 영역별 기본 목록의 수와 참고의 수. 숨김 판정이 아닌 발견과 구조 지표 관찰을 한 번씩 센다: reference가 있으면 참고, 없으면 AI 코드 검토 절의 발견은 code_review, 도구 발견은 첫 관찰의 영역, 구조 지표는 중복(duplicated_lines)이나 구조. 화면·내보내기·PR 댓글이 이 수를 그대로 쓴다.",
           "properties": {"static_analysis": {"type": "integer", "minimum": 0}, "structure": {"type": "integer", "minimum": 0}, "duplication": {"type": "integer", "minimum": 0}, "secrets": {"type": "integer", "minimum": 0}, "code_review": {"type": "integer", "minimum": 0}, "reference": {"type": "integer", "minimum": 0}, "gaps": {"type": "integer", "minimum": 0, "description": "모든 출력이 보이는 분석 공백의 수 하나. AI 코드 검토가 실행되지 않은 실행에서 그 사실만 말하는 공백(코드 분석 절의 공백, model_not_performed, overlap_not_assessed)은 AI 코드 검토 줄이 대신하므로 세지 않는다."},
             "reference_by_reason": {"type": "object", "minProperties": 1, "description": "reference를 참고 사유별로 나눈 수. 수가 0인 사유는 적지 않는다.",
-              "propertyNames": {"enum": ["test_or_example_code", "compiler_version_differs", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed", "recheck_refuted", "recheck_inconclusive", "recheck_not_done"]},
+              "propertyNames": {"enum": ["test_or_example_code", "compiler_version_differs", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed", "recheck_refuted", "recheck_fixed", "recheck_inconclusive", "recheck_not_done"]},
               "additionalProperties": {"type": "integer", "minimum": 1}},
             "reference_by_area": {"type": "object", "minProperties": 1, "description": "reference를 영역별로 나눈 수. 절마다 기본 목록 옆에 참고 수를 이 값으로 보인다. 수가 0인 영역은 적지 않는다.",
               "propertyNames": {"enum": ["static_analysis", "structure", "duplication", "secrets", "code_review"]},
@@ -221,6 +221,7 @@
         "folded": {"type": "integer", "minimum": 1, "description": "생성기 44부터. finding_ids의 끝에서부터 접은 문제의 수: 드물거나 지금은 생기지 않고 심각하지 않은 문제(docs/REPORT.md#분석-결과). count에도 든다. 0이면 필드가 없다."},
         "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "보일 순서: 확인된 문제, 확인하지 못한 문제, 접은 문제. 생성기 44부터 각각 심각한 것, 약속을 어긴 것, 자주 생기는 것 차례이고, 생성기 43은 심각도 순이며 접은 문제가 없다."},
         "wrong_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "다시 따져 틀린 것으로 정한 문제. 접어 둔다."},
+        "fixed_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "생성기 44부터. 지난 분석이 찾았고 다시 따져 보니 고쳐진 문제. count에 세지 않는다. 없으면 필드가 없다."},
         "hidden_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "사람의 판정으로 숨긴 문제. 없으면 필드가 없다."},
         "outside_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "pull request를 분석한 실행만: 위치가 모두 이 PR의 변경 밖인 문제. finding_ids와 같은 순서로 놓고 count에 세지 않는다. 없으면 필드가 없다."},
         "looked_at": {"$ref": "#/$defs/analysisLookedAt"},
@@ -358,6 +359,20 @@
       "description": "생성기 43부터 stages 실행에만 있다. 열세 단계의 상태와 결과 항목 여섯(docs/REPORT.md#분석-결과). 모든 수는 플랫폼이 센다. 글은 모델이 썼다.",
       "properties": {
         "overview": {"$ref": "#/$defs/analysisText", "description": "종합 단계의 개요. 쓰지 못했으면 없다."},
+        "earlier": {
+          "type": "object", "additionalProperties": false,
+          "required": ["run_id", "finished_at", "new", "kept", "confirmed", "fixed", "not_checked"],
+          "description": "생성기 44부터. 이어받은 지난 분석과, 결과 항목에 실은 문제를 이번에 새로 찾은 것과 이어진 것으로 나눈 수(docs/REPORT.md#carried-problems). new·kept·confirmed·not_checked는 finding_ids를, fixed는 fixed_finding_ids를 센다. 틀렸거나 숨긴 문제는 어디에도 세지 않는다. 이어받은 분석이 없으면 필드가 없다.",
+          "properties": {
+            "run_id": {"type": "string", "minLength": 1},
+            "finished_at": {"type": "string", "format": "date-time", "description": "그 분석이 끝난 때."},
+            "new": {"type": "integer", "minimum": 0, "description": "이번에 새로 찾은 문제."},
+            "kept": {"type": "integer", "minimum": 0, "description": "코드가 그대로라 지난 판정을 둔 문제."},
+            "confirmed": {"type": "integer", "minimum": 0, "description": "이번에 다시 따진 문제. 확인하지 못한 것도 든다."},
+            "fixed": {"type": "integer", "minimum": 0, "description": "고쳐진 문제."},
+            "not_checked": {"type": "integer", "minimum": 0, "description": "다시 따져야 했지만 하지 못한 문제."}
+          }
+        },
         "stages": {"type": "array", "minItems": 13, "maxItems": 13, "items": {"$ref": "#/$defs/analysisStage"}, "description": "정해진 순서의 열세 단계. 하지 못한 단계도 있다."},
         "results": {
           "type": "object", "additionalProperties": false,
@@ -658,7 +673,7 @@
         "raw_ref": {"$ref": "#/$defs/rawRef"},
         "suggested_fix_count": {"type": "integer", "minimum": 0},
         "path_class": {"enum": ["test", "example", "benchmark", "generated", "vendored"], "description": "builder 23부터. 관찰 위치의 파일이 배포 코드가 아닌 경로일 때 그 종류(record.PathClass, 파일 경로만으로 정한다). 배포 코드, 위치 없는 관찰, builder 22 이전은 생략한다. 도구 finding의 기본 심각도와 도구 진단 접힘의 경로별 수가 이 값 하나를 읽는다."},
-        "reference": {"enum": ["test_or_example_code", "compiler_version_differs", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed", "recheck_refuted", "recheck_inconclusive"], "description": "생성기 36부터. 이 결과가 기본 목록이 아니라 참고인 이유(docs/REPORT.md#기본-목록과-참고). 기본 목록이면, 소스에서 끈 진단이면, 그 전 생성기면 없다. unreviewed는 AI 항목에만 쓴다. recheck_refuted·recheck_inconclusive는 생성기 41부터 다시 확인이 참고로 옮긴 정적 분석 행의 관찰에만 쓴다."},
+        "reference": {"enum": ["test_or_example_code", "compiler_version_differs", "repository_turned_off", "extra_check", "tidy_up", "tool_low_severity", "deprecated_api", "noisy_rule", "less_complex", "not_a_problem", "merged_into_ai_item", "unreviewed", "recheck_refuted", "recheck_fixed", "recheck_inconclusive"], "description": "생성기 36부터. 이 결과가 기본 목록이 아니라 참고인 이유(docs/REPORT.md#기본-목록과-참고). 기본 목록이면, 소스에서 끈 진단이면, 그 전 생성기면 없다. unreviewed는 AI 항목에만 쓴다. recheck_refuted·recheck_inconclusive는 생성기 41부터 다시 확인이 참고로 옮긴 정적 분석 행의 관찰에 쓴다. 생성기 43부터 judgement.finding_id의 문제가 틀림이면 recheck_refuted, 생성기 44부터 고쳐짐이면 recheck_fixed다."},
         "judgement": {"type": "object", "additionalProperties": false, "required": ["verdict", "reason"], "description": "생성기 43부터. 정적 분석 단계가 코드를 읽고 정한 판단. 단계가 받지 않았거나 판단하지 않은 결과에는 없다.", "properties": {"verdict": {"enum": ["fix", "skip"], "description": "고칠 것, 넘길 것."}, "reason": {"$ref": "#/$defs/analysisText"}, "finding_id": {"type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$", "description": "고칠 것으로 정해 적은 문제."}}}, "suppressed": {"type": "boolean", "description": "도구가 소스 안 억제로 숨겨졌다고 보고한 진단. finding이 되지 않고 비교의 suppressed_in_source 판단에만 쓰인다. false는 생략한다."},
         "related_locations": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/relatedLocation"}},
         "metric": {"type": "object", "additionalProperties": false, "required": ["name", "value", "threshold", "unit"], "description": "docs/ANALYZERS.md: 임계값(value >= threshold)에 닿은 구조·중복 측정값. 이 관찰은 finding의 근거가 될 수 없다(observation_ids에 오면 보고서 무효). 진단에는 없다.", "properties": {

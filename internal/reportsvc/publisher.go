@@ -182,7 +182,7 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 		in.Attempt.CompletionStatus = *a.CompletionStatus
 	}
 	for _, rv := range pub.Reviews {
-		in.Reviews = append(in.Reviews, report.ReviewFact{Fingerprint: rv.Fingerprint, Version: rv.Version, Disposition: rv.Disposition, PathPrefix: rv.PathPrefix, ExpiresAt: rv.ExpiresAt})
+		in.Reviews = append(in.Reviews, reviewFact(rv))
 	}
 	for _, t := range pub.Tasks {
 		if t.Key == nil {
@@ -246,6 +246,11 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 		return "", fmt.Errorf("%w: revision taken concurrently", ErrTransient)
 	}
 	return "", fmt.Errorf("%w: publish: %v", ErrTransient, err)
+}
+
+// reviewFact is what the builder reads of a judgement a person made.
+func reviewFact(r postgres.FindingReview) report.ReviewFact {
+	return report.ReviewFact{Fingerprint: r.Fingerprint, Version: r.Version, Disposition: r.Disposition, PathPrefix: r.PathPrefix, ExpiresAt: r.ExpiresAt, FindingID: r.FindingID}
 }
 
 func (p *Publisher) now() time.Time {

@@ -372,8 +372,11 @@ func Build(in Input, reg *Registry) (Report, error) {
 	var stages *stagesRead
 	if r.staged() {
 		stages = composeStages(&r, states, index.entries)
+		if stages.leftOut > 0 {
+			lim.add(LimEarlierProblemsLeftOut + ":" + itoa(stages.leftOut))
+		}
 	}
-	applyDispositions(&r, in.Reviews, in.Now)
+	applyDispositions(&r, in.Reviews, stages.hidden(), in.Now)
 	sortReport(&r)
 
 	// Coverage: processed files only when every analyzer task produced a known count.
