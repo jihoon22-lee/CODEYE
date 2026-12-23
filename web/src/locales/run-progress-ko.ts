@@ -200,6 +200,22 @@ export const runProgressKo = {
     } as Record<string, string>,
     processesAlive: (n: number) => `노드에 이 시도의 기록된 프로세스 ${n}개가 아직 살아 있습니다. 작업 사본은 계속 보호되고 노드가 다시 검사합니다.`,
     stateUnknown: (raw: string) => `이 화면이 모르는 노드의 답입니다 (${raw}).`,
+    // Why the node rejected a confirmation or could not check the attempt (node_code).
+    codes: {
+      unknown_attempt: '노드의 기록에 없는 시도입니다.',
+      node_mismatch: '다른 노드에 보낸 확인입니다.',
+      worker_mismatch: '노드의 기록과 워커가 다릅니다.',
+      epoch_mismatch: '노드의 기록과 lease epoch이 다릅니다.',
+      attempt_not_finished: '노드에서 이 시도가 아직 끝나지 않았습니다.',
+      journal_write_failed: '노드가 확인을 기록하지 못했습니다. 노드 데이터 폴더의 빈 공간과 권한을 확인하세요.',
+      process_identity_missing: '시작한 작업 가운데 프로세스를 알아볼 기록이 없는 것이 있습니다.',
+      source_open: '소스를 가져오던 일이 끝났다는 기록이 없습니다.',
+      journal_torn: '노드의 기록 끝부분이 잘려 있습니다.',
+      nothing_to_check: '검사할 기록이 남아 있지 않습니다.',
+      group_not_checkable: '프로세스 그룹에 남은 프로세스가 있는지 볼 수 없습니다.',
+      process_identity_unsupported: '이 운영체제에서는 프로세스를 알아볼 수 없습니다.',
+      process_table_unreadable: '노드의 프로세스 목록을 읽지 못했습니다.',
+    } as Record<string, string>,
     code: (code: string) => `사유 코드 ${code}`,
     verifications: {
       identity_and_group: '기록된 모든 프로세스와 그 프로세스 그룹이 비어 있음을 노드가 검사했습니다.',

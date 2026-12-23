@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// @ts-expect-error TS2591
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createApi } from './api';
@@ -8,13 +6,9 @@ import { GitHubPermissions, ProjectCapabilities } from './GitHubPermissions';
 import type { GitHubPermissionCheck, ProjectGitHubPermissions } from './githubCredentials';
 import { githubCredentialsKo, githubPermissionsKo as p } from './locales/github-credentials-ko';
 import { ko } from './locales/ko';
-import { apiError, json, mockFetch, type Handler } from './test-utils';
+import { apiError, json, mockFetch, serverCodes as constants, type Handler } from './test-utils';
 
 afterEach(cleanup);
-
-// The codes the server can send, read from the constants of its source.
-const constants = (file: string, prefix: string): string[] =>
-  [...(readFileSync(`../internal/${file}`, 'utf8') as string).matchAll(new RegExp(`\\b${prefix}[A-Z][A-Za-z]*\\s*=\\s*"([a-z_]+)"`, 'g'))].map(m => m[1]!);
 
 // TC-1886: every code of the check has words on the screen; one without them would be shown as it is.
 describe('the words of the permission check', () => {

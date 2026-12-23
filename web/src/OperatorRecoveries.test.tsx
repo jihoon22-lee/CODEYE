@@ -51,7 +51,7 @@ describe('operator recovery confirmations on the run screen', () => {
     expect(items[0]!.textContent).toContain(ATTEMPT);
     expect(items[1]!.textContent).toContain(k.processesAlive(2));
     expect(items[2]!.textContent).toContain(k.states.unverifiable!);
-    expect(items[2]!.textContent).toContain(k.code('journal_torn'));
+    expect(items[2]!.textContent).toContain(k.codes.journal_torn!);
     expect(items[3]!.textContent).toContain(k.states.pending!);
     expect(items[3]!.textContent).not.toContain(k.answered('').trim());
     // The server sent no node: the screen names none.
