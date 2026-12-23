@@ -189,10 +189,18 @@ def build(ask):
     yield tool("stop", id=number(started))
     yield record("recipes", component_id="notes-web", test="python3 -m unittest", start="python3 notes.py", ready_check=BASE + "/api/notes",
                  stop="끝내기 신호", evidence=[number(checked), number(started)])
-    missing = yield tool("run", command="command -v go || echo 'no go here'", purpose="Go가 있는지 확인")
-    yield record("blockers", id="count-not-built", title="모의: 세는 명령을 빌드하지 않았다", reason="모의: 이 단계에서는 Go를 쓰지 않는다",
-                 unblock="모의: 할 일이 없다", evidence=[number(missing)])
-    yield finish("partial", "모의: 세는 명령을 빌드하지 않았다")
+    end = finish("partial", "모의: 세는 명령을 빌드하지 않았다")
+    again = "지난 분석에서 막힌 곳" in ask.prompt
+    if again:
+        # A forgetful model: it ends without a word of what stopped the last analysis, and is asked for it once.
+        yield end
+    missing = yield tool("run", command="command -v go || echo 'no go here'; grep -o '<form' notes.py || true", purpose="Go나 적는 칸이 있는지 확인")
+    if again and "<form" in missing:
+        yield record("cleared", id="count-not-built", result="not_needed", reason="모의: 화면에 칸이 생겨 세는 명령을 쓰지 않는다")
+    else:
+        yield record("blockers", id="count-not-built", title="모의: 세는 명령을 빌드하지 않았다", reason="모의: 이 단계에서는 Go를 쓰지 않는다",
+                     unblock="모의: 할 일이 없다", evidence=[number(missing)])
+    yield end
 
 
 def static_analysis(ask):
