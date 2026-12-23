@@ -270,7 +270,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1821 | 써 본 화면 항목에 저장한 화면이 없음. 브라우저가 없는 노드, 데스크톱 앱만 있는 프로젝트 | 브라우저가 있으면 항목의 이름을 한 번 알리고 두 번째 끝내기는 받는다. 상태는 그대로다. 나머지는 묻지 않는다 | REQ-055,056; [A243](DECISIONS.md#분석-단계) |
 | TC-1822 | 소스와 설정이 그대로인 예약 실행. 직전 분석에 끊긴 단계(모델 서버 끊김, 대화 시간 한도, 분석 시간 한도, 복구 뒤 시작 못 함), 여러 대화 중 하나만 끊긴 단계, 맡은 것이 남은 단계(재확인의 상한만 넘은 것은 TC-1824), 기록이 없는 단계, 처음 보는 규칙의 단계가 있음 | 모두 다시 분석하고 `inputs_reason`이 `basis_report_not_repeatable:stage:<단계>:<규칙>`이다. 다시 따지지 못한 문제가 있는 재확인은 다른 대화가 `partial`로 끝냈어도 `stage_incomplete`다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1823 | 같은 예약 실행. 직전 분석의 단계가 모두 했음이나 해당 없음이거나, 모델이 스스로 `partial`이나 `not_done`으로 끝냈거나, 모델 미설정이나 저장소 코드 미허용으로 하지 못함. 단계 기록이 없는 이전 보고서 | 생략한다. 명령 없이 한 단계의 한계는 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 이전 보고서의 판단은 그대로다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
-| TC-1824 | 다시 따질 문제가 상한(40개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
+| TC-1824 | 다시 따질 문제가 상한(100개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1825 | 그림을 본 앱 대화가 끊겨 남은 일을 그림 없이 함. 상태 400, 413, 503. 남은 일에 브라우저를 쓴 것과 쓰지 않은 것. 뒤에 같은 단계의 다음 묶음, 부하 테스트, 브라우저를 쓰는 재확인이 이어짐 | 400과 413 뒤의 대화는 모두 그림이 없고, 503 뒤의 대화는 다시 그림을 본다. 그림 없이 브라우저를 쓴 단계만 한계 `stage_held_without_pictures:<끊긴 코드>`를 한 번 남기고, 보고서의 `limitations`에 문구와 함께 한 번 실린다. 소스와 설정이 그대로인 다음 예약 실행은 `model_request_refused`면 생략하고, `model_unavailable`이면 단계가 모두 `done`이어도 분석한다(`inputs_reason`은 `basis_report_not_repeatable:limitation:stage_held_without_pictures`) | REQ-044,055; [A245](DECISIONS.md#분석-단계) |
 | TC-1826 | 앱 실행·QA의 대화가 화면을 메시지 둘에 걸쳐 10개 저장함. 모델 서버는 요청 하나에 그림을 8개까지 받음 | 그림은 8개만 보이고 거절이 없다. 9번째부터의 답은 저장한 이름, 화면의 글, 그림을 다 보았다는 말을 담고, 화면은 모두 저장되어 기록의 근거가 된다. 답이 남은 수를 알린다. 다음 대화는 다시 8개다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 | TC-1827 | 같은 대화. 모델 서버는 요청 하나에 그림을 2개까지 받음 | 끊긴 대화가 남긴 항목만 그림 없는 새 대화가 받아 끝내고 단계는 `done`이다. 새 대화는 앞 대화의 기록을 본다. 뒤 단계의 대화도 그림이 없고 도구 설명이 그렇게 말한다. 대화 번호를 새로 알리지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
@@ -290,6 +290,17 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1857 | 공개 주소를 여는 통로, 운영자 registry만 여는 통로, 통로가 없는 공간의 환경변수와 `run` 도구의 설명 | 브라우저를 함께 받는 패키지의 건너뛰기 변수는 셋 모두에 있다. Electron의 실행 파일과 uv의 Python은 공개 주소가 열렸을 때만 받는다. 도구의 설명은 그 단계에서 닿는 곳을 말하고, 공개 주소가 닫혀 있으면 GitHub를 말하지 않는다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
 | TC-1858 | 한 분석의 두 단계와 다른 분석이 `/etc/machine-id`를 읽음 | 32자리 16진수다. 한 분석의 단계는 같은 값을, 다른 분석은 다른 값을 본다. 노드의 값이 아니다 | REQ-057; [A254](DECISIONS.md#분석-단계) |
 | TC-1859 | 통로로 연 연결과 운영자의 `http://` registry로 주고받음. 단계가 끝날 때까지 보내고 있음, 요청을 받은 서버가 답하지 않음, 목록에 없는 이름을 기록의 상한보다 많이 물음, 요청이 거절됨. 이 값이 없는 예전 단계 기록을 읽음 | 단계 기록의 `connections`가 주소마다 실제로 옮긴 만큼 보낸 양과 받은 양을 적는다. 연 주소는 기록에서 빠지지 않고, 거절된 주소는 0이다. 예전 기록은 그대로 열린다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
+| TC-1865 | 테스트와 앱 실행·QA의 대화. 받은 항목에 모두 결과가 있고 실패한 항목, 찾은 문제, 저장하지 않은 화면을 이유로 `partial`로 끝낸 것. 항목 하나를 남기거나 `not_tried`로 적은 것. 여러 대화 가운데 하나만 남긴 것 | 첫째는 그 몫이 끝난 것이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이다. 규칙은 `partial`이라 한 대화가 있으면 `stage_reported`, 모두 `done`이라 했으면 `stage_incomplete`다 | REQ-055,056; [A256](DECISIONS.md#분석-단계) |
+| TC-1866 | 돌리지 못한 테스트를 두고 `done`이나 `partial`로 끝낸 대화. 같은 이름으로 다시 돌려 적은 대화, 그 테스트를 적지 않은 다른 묶음의 대화, 남은 시간이 5분 아래인 대화, `not_done`으로 끝낸 대화 | 그것을 적은 대화만 한 번 돌려보내고, 답에 테스트의 이름, 명령 번호, 적은 이유가 있다. 두 번째 끝내기는 받는다. 나머지 대화는 이 이유로 돌려보내지 않는다 | REQ-055; [A256](DECISIONS.md#분석-단계) |
+| TC-1867 | 돌리지 못한 테스트만 남은 테스트 단계. 대화가 모두 `done`이라 한 것, 하나가 `partial`이라 한 것, 나중에 돌려 `pass`나 `fail`로 적은 것. 소스와 설정이 그대로인 다음 예약 실행 | 규칙은 차례로 `stage_tests_not_run`, `stage_reported`이고 상태는 `partial`이다. 셋째는 `done`이다. 예약 실행은 모두 생략한다. 보고서가 다른 이유로도 `partial`이면 그 이유로 판단한다 | REQ-044,055; [A256](DECISIONS.md#분석-단계) |
+| TC-1868 | 다시 따질 문제가 101개. 가장 가벼운 문제가 목록의 맨 앞에 있음 | 심각한 100개를 문제마다 대화 하나로 다시 따진다. 남은 하나는 가장 가벼운 문제고, 판정은 `unconfirmed`, 이유는 100개를 넘었다는 말이다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
+| TC-1869 | 재확인을 하는 동안 종합의 몫을 뺀 시간을 다 씀. 심각도가 다른 문제 넷 가운데 둘을 따진 뒤임 | 심각한 둘만 판정이 있고 가벼운 둘은 시간 한도를 이유로 `unconfirmed`다. 단계는 `partial`이고 종합의 대화가 열린다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
+| TC-1870 | 4 MiB가 넘는 설명서와 자료 파일이 있는 프로젝트. 명령이 없는 문서 읽기 단계가 설명서의 55,000번째 줄을 찾고 그 둘레를 읽음. 자료 파일이 이름 순서로 코드보다 앞에 있음, 8 MiB가 넘는 파일을 읽음 | 찾은 줄과 읽은 줄이 원본 번호로 나온다. 한 번에 나가는 양은 짧은 파일과 같고 이어 읽을 줄을 알린다. 찾기는 512 KiB가 넘는 파일을 다른 파일 뒤에 본다. 8 MiB가 넘으면 `file_too_large`다 | REQ-055,057; [A258](DECISIONS.md#분석-단계) |
+| TC-1871 | 600 KiB가 넘는 문서의 끝 가까이에 있는 헤더 예시, 그 값이 또 나오는 줄, 다른 파일에서 보고된 값. 값의 자리를 모르는 보고가 있는 2 MiB가 넘는 파일 | 문서는 그 세 줄만 `[REDACTED]`이고 줄 번호가 그대로다. 뒤의 파일은 통째로 빠지고, 거기서 찾은 값은 다른 파일과 명령의 출력에서 가려진다 | REQ-011, NFR-006; [A258](DECISIONS.md#분석-단계) |
+| TC-1872 | 단계의 기록이 512 KiB가 넘는 문서의 줄을 위치로 댐. 원문 묶음을 만들다 시간이 다 됨 | 기록을 받는다. 원문 묶음에는 그 위치가 원문으로도, 자리가 없어 뺀 것으로도 들어가지 않고 다른 파일의 원문은 그대로 있다 | REQ-055,056; [A258](DECISIONS.md#분석-단계) |
+| TC-1873 | 종합의 글과 먼저 볼 문제의 이유에 양식의 낱말(`partial`, `severity`)이나 이 분석의 명령 번호가 있음. 같은 글이 다시 옴, 다시 적지 않고 단계를 끝냄. 낱말을 백틱으로 감싼 글, 프로젝트의 이름(`state_dir`, `test_deploy`, `write_issues`)이 있는 글, 영어로만 쓴 글, 대화에 남은 시간이 5분 아래일 때 온 글 | 글마다 한 번 돌려보내고 답에 낱말마다 대신 쓸 우리말이 있다. 글은 기록에 있고, 다시 온 글은 받는다. 다시 적지 않아도 단계는 `done`이다. 뒤의 네 글은 돌려보내지 않는다. 양식의 낱말은 하나도 빠짐없이 찾는 것과 찾지 않는 것으로 나뉘어 있다 | REQ-055,056; [A259](DECISIONS.md#분석-단계) |
+| TC-1874 | 단계를 끝내는 이유나 푸는 방법에 양식의 낱말이 있음. 남은 일도 있음, 같은 이유로 다시 끝냄, 다시 끝내지 않음, 시간이 다 됨, 모델이 답하지 않음, 남은 시간이 5분 아래임. 플랫폼이 이유에 적는 남은 일 | 남은 일로 먼저 돌려보내고 낱말로는 대화마다 한 번 돌려보낸다. 남은 시간이 5분 아래면 그대로 받는다. 다시 끝내지 않은 대화는 처음 말한 상태와 이유로 끝나고, 더 묻거나 기다리지 않는다. 플랫폼은 목록, 단계, 결과 항목을 보고서에 보이는 이름으로 적는다 | REQ-055,056; [A259](DECISIONS.md#분석-단계) |
+| TC-1875 | 보고서의 못 한 것. 돌리지 못했다고 적고 같은 이름으로 나중에 돌린 테스트, 돌리지 못한 채 남은 테스트 | 남은 테스트만 이유와 함께 못 한 것에 있다 | REQ-055,056; [A256](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -354,6 +365,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestEarlierConversationsAreHandedOver`, `TestAnalysisGoesThroughEveryStage` | TC-1757 | 없음 |
 | `TestStagesWithoutTheirConditions`, `TestAttemptModelSaysWhetherItUsesTools` | TC-1712 | 없음 |
 | `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
+| `TestTheHundredMostSevereProblemsAreArguedAgain` | TC-1868 | 없음 |
+| `TestRecheckOutOfTimeLeavesTheLeastSevere`, `TestRecheckLeavesTimeForTheSummary` | TC-1869 | 없음 |
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatWentAway`, `TestProviderThatNeverAnswered`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |
 | `TestFoundSecretsReachEveryGate` | TC-1715 | 없음 |
 | `TestHideTakesTheSecretAndLeavesTheLines`, `FuzzHideKeepsNoValue`, `TestReplacerTakesTheLongestValueFirst`([`secretlines`](../internal/worker/secretlines)) | TC-1846 | 없음 |
@@ -421,6 +434,17 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestToolResultsNobodyRead`, `TestUnreadToolResultsStayNamed`, `StagedReport.test.tsx`의 "tells tool results a stage without a model left unread" | TC-1776 | 없음 |
 | `TestExcludedModulesAreNotPlanned`, `TestWorkerTellsTheExcludedModules`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
 | `TestJudgedStageIsDoneByItsRecords` | TC-1810 | 없음 |
+| `TestTestsAndAppAreSettledByTheirRecords` | TC-1865, TC-1867 | 없음 |
+| `TestTestsThatCouldNotRunAreAskedForOnce`, `TestTestsThatCouldNotRunAreSentBackToTheirConversation` | TC-1866 | 없음 |
+| `TestTestsNotRunAreABasisWhereDoneOnesAre`, `TestReportOfStages` | TC-1867 | 없음 |
+| `TestTestsRunLaterAreNotUndone` | TC-1875 | 없음 |
+| `TestLargeDocumentIsReadAndCited` | TC-1870, TC-1872 | 없음 |
+| `TestLargeFilesAreSearchedLast`, `TestViewServesOnlyWhatPassesTheGates` | TC-1870 | 없음 |
+| `TestLargeFilesPassTheSameGates` | TC-1870, TC-1871 | 없음 |
+| `TestSourceExcerptsOfStageProblems` | TC-1872 | 없음 |
+| `TestFormWordsInAText`, `TestEveryWordOfTheFormIsDecidedOn`, `TestSummaryTextWithFormWordsIsKeptAndToldOnce`, `TestSummaryTextsAreAskedForInPlainWords`, `TestSummaryIsDoneWithTextsNotWrittenAgain` | TC-1873 | 없음 |
+| `TestReasonIsAskedForInPlainWordsOnce`, `TestFinishSentBackForItsWordsCounts`, `TestWhatIsLeftIsToldInTheReportsWords` | TC-1874 | 없음 |
+| [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_records` | TC-1873의 다시 적은 글 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 | `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
 | `TestRecheckLeavesTimeForTheSummary` | TC-1812 | 없음 |
 | `TestAppIsUsedTenItemsAtATime`, `TestLoadRefusesAGuideItCannotFollow` | TC-1814 | 없음 |
@@ -1835,7 +1859,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
 | REQ-040 | REPORT, API | TC-470~473, TC-644, TC-1831, TC-1832, TC-1834, TC-1835 |
 | REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
-| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
+| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825,1867 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523, TC-1839~1845 |
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
@@ -1844,8 +1868,8 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-052 | REVIEW, REPORT | TC-862,865 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829 |
-| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875 |
+| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859,1870 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796 |

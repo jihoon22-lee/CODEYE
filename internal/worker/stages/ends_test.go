@@ -156,6 +156,77 @@ func TestProblemsOverTheLimitHaveTheirOwnRule(t *testing.T) {
 	}
 }
 
+// TC-1868: a hundred problems are argued again in one analysis. Of a hundred
+// and one the least severe is left, wherever it stands in the lists.
+func TestTheHundredMostSevereProblemsAreArguedAgain(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		return c.finish("done", "", "")
+	})
+	at := object{"locations": []string{"app/main.py:4"}}
+	all := []object{problem("p-least", "error", "low", at)}
+	for i := range 100 {
+		all = append(all, problem(fmt.Sprintf("p-%03d", i), "error", "medium", at))
+	}
+	r.given("code_review", "done", "", "", map[string][]object{"problems": all})
+	r.run(stageTask("recheck"))
+	p, d := r.parts["recheck"], r.docs["recheck"]
+	var left []string
+	for _, v := range p.Lists["verdicts"] {
+		if v["verdict"] == "unconfirmed" {
+			left = append(left, fmt.Sprint(v["problem_id"], ": ", v["reason"]))
+		}
+	}
+	if len(d.Conversations) != 100 || len(p.Lists["verdicts"]) != 101 || !slices.Equal(left, []string{"p-least: 한 분석에서 다시 따지는 100개를 넘었다"}) || d.Why != guide.WhyOverLimit {
+		t.Errorf("%d conversations, %s, left %v", len(d.Conversations), d.Why, left)
+	}
+}
+
+// TC-1869: a recheck that runs out of time leaves the least severe problems,
+// and the summary still gets its turn.
+func TestRecheckOutOfTimeLeavesTheLeastSevere(t *testing.T) {
+	// The recheck keeps a minute of 32 for the summary, and a conversation
+	// needs shortestMessage: from end on it opens none.
+	limits := Limits{Attempt: 32 * time.Minute}
+	var end time.Time
+	summed := false
+	r := newRig(t, testBase(), limits, func(c *chat) opencode.Reply {
+		if c.stage == "summary" {
+			summed = true
+			return c.finish("not_done", "모의", "모의")
+		}
+		id := c.share()[0]
+		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		if id == "p-high" {
+			time.Sleep(time.Until(end))
+		}
+		return c.finish("done", "", "")
+	})
+	at := object{"locations": []string{"app/main.py:4"}}
+	r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-low", "error", "low", at), problem("p-high", "error", "high", at), problem("p-medium", "error", "medium", at), problem("p-critical", "error", "critical", at)}})
+	// The first two conversations start within four seconds on a slow machine
+	// too.
+	end = time.Now().Add(4 * time.Second)
+	r.h.now.deadline = end.Add(limits.closing() + shortestMessage)
+	r.run(stageTask("recheck"))
+	r.run(stageTask("summary"))
+	p, d := r.parts["recheck"], r.docs["recheck"]
+	verdicts := map[string]string{}
+	for _, v := range p.Lists["verdicts"] {
+		verdicts[fmt.Sprint(v["problem_id"])] = fmt.Sprint(v["verdict"])
+	}
+	if want := map[string]string{"p-critical": "confirmed_by_code", "p-high": "confirmed_by_code", "p-medium": "unconfirmed", "p-low": "unconfirmed"}; !maps.Equal(verdicts, want) || len(d.Conversations) != 2 {
+		t.Errorf("%d conversations, %v", len(d.Conversations), verdicts)
+	}
+	// The recheck itself used the time up, not a stage before it.
+	if last := p.Lists["verdicts"][3]; p.Status != "partial" || d.Why != guide.WhyIncomplete || !strings.Contains(p.Reason, "문제 2개는 다시 따지지 못해") || last["reason"] != "이 분석의 전체 시간 한도를 다 썼다" {
+		t.Errorf("%s %+v", d.Why, p)
+	}
+	if !summed {
+		t.Errorf("the summary had no turn: %+v", r.parts["summary"])
+	}
+}
+
 // TC-1713: nothing to hand out is no work, unless the stage before did not
 // get to it.
 func TestStageWithNothingHandedOver(t *testing.T) {
@@ -233,6 +304,61 @@ func TestUntriedItemsAreSentBack(t *testing.T) {
 	}
 	if left != 1 {
 		t.Errorf("%d left: %+v", left, p.Lists["checks"])
+	}
+}
+
+// suite runs a command and records it as a run of the project's tests.
+func suite(c *chat, line, name, result, note string) {
+	number, _, _ := strings.Cut(strings.TrimLeft(c.use("run", object{"command": line, "purpose": "테스트를 돌린다"}), "[ "), " ")
+	e := object{"command_id": strings.Trim(number, "]:,."), "name": name, "result": result}
+	if note != "" {
+		e["note"] = note
+	}
+	c.record("suites", e)
+}
+
+// TC-1866: a conversation that ends its part with tests it could not run is
+// asked for them once, called done or partial. A run under the same name makes
+// up for them; left as they are, the stage is done in part. The conversation
+// that has nothing to do with them is taken at its word.
+func TestTestsThatCouldNotRunAreSentBackToTheirConversation(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		// said is how the first conversation ends, rerun the result it
+		// records when it is sent back, "" for none.
+		said, rerun         string
+		status, why, reason string
+	}{
+		{"done, then run", "done", "fail", "done", guide.WhyModel, ""},
+		{"partial, then run", "partial", "pass", "done", guide.WhyModel, ""},
+		{"done and left", "done", "", "partial", guide.WhyNotRun, "돌리지 못한 테스트: pytest 전체"},
+		{"partial and left", "partial", "", "partial", guide.WhyModel, "PostgreSQL이 없다"},
+	} {
+		r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+			if c.n == 1 {
+				suite(c, "pytest", "pytest 전체", "could_not_run", "PostgreSQL이 없어 시작하지 못했다")
+			}
+			for _, id := range c.share() {
+				c.record("checks", object{"checklist_id": id, "result": "no_test", "note": "없다"})
+			}
+			if c.n == 1 {
+				text, refused := c.try("finish", object{"status": x.said, "reason": "PostgreSQL이 없다"})
+				if !refused || !strings.Contains(text, "- pytest 전체(C1): PostgreSQL이 없어 시작하지 못했다") || !strings.Contains(text, "같은 name으로 적는다") || strings.Contains(text, "결과가 없는") {
+					t.Errorf("%s: %v %s", x.name, refused, text)
+				}
+				if x.rerun != "" {
+					suite(c, "pytest --db sqlite", "pytest 전체", x.rerun, "SQLite로 돌렸다")
+				}
+				return c.finish(x.said, "PostgreSQL이 없다", "")
+			}
+			return c.finish("done", "", "")
+		})
+		r.given("checklist", "done", "", "", map[string][]object{"items": items(8)})
+		r.run(stageTask("test"))
+		p, d := r.parts["test"], r.docs["test"]
+		if p.Status != x.status || d.Why != x.why || p.Reason != x.reason || len(d.Conversations) != 2 {
+			t.Errorf("%s: %d conversations, %s, %+v", x.name, len(d.Conversations), d.Why, p)
+		}
 	}
 }
 
@@ -427,6 +553,86 @@ func TestForeignRequestVoidsTheConversation(t *testing.T) {
 	}
 	if c := d.Conversations[0]; !c.Discarded || c.Ended != "policy_blocked" || c.Records != 0 || c.Finish != nil {
 		t.Errorf("%+v", c)
+	}
+}
+
+// TC-1873: each text of the summary is sent back for its words once, also for
+// the number of a command an earlier stage ran. A model that leaves it at that
+// has written it: the stage is done and the report has a text.
+func TestSummaryIsDoneWithTextsNotWrittenAgain(t *testing.T) {
+	items := []string{"overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done"}
+	const said = "빌드(C1)는 했고 앱 실행·QA는 partial이다"
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if c.stage != "summary" {
+			return analyse(c)
+		}
+		for _, item := range items {
+			text, refused := c.try("record", object{"list": "texts", "entry": object{"item": item, "text": said}})
+			if !refused || !strings.Contains(text, "form_words") || !strings.Contains(text, "- partial: 일부만 함\n- C1: 번호 대신 그 명령으로 한 일\n") {
+				t.Errorf("%s: %s", item, text)
+			}
+		}
+		c.record("texts", object{"item": "overview", "text": "빌드는 했고 앱 실행·QA는 일부만 했다"})
+		return c.finish("done", "", "")
+	})
+	for _, s := range []string{"environment", "documents", "build", "summary"} {
+		r.run(stageTask(s))
+	}
+	p, calls := r.parts["summary"], r.docs["summary"].Conversations[0].Tools["record"]
+	if p.Status != "done" || len(p.Lists["texts"]) != len(items) || calls.Count != 8 || calls.Refused != 7 {
+		t.Fatalf("%+v, %+v", p, calls)
+	}
+	for i, e := range p.Lists["texts"] {
+		if want := map[bool]string{true: "빌드는 했고 앱 실행·QA는 일부만 했다", false: said}[i == 0]; e["item"] != items[i] || e["text"] != want {
+			t.Errorf("%v", e)
+		}
+	}
+}
+
+// TC-1874: a finish sent back for its words alone does not keep the stage from
+// ending. Whatever becomes of the conversation, it ended as it said, and it is
+// neither asked again nor waited for.
+func TestFinishSentBackForItsWordsCounts(t *testing.T) {
+	const first = "문서 둘은 not_tried다"
+	for _, x := range []struct {
+		name   string
+		then   func(c *chat) opencode.Reply
+		reason string
+	}{
+		{"written again", func(c *chat) opencode.Reply { return c.finish("partial", "문서 둘을 읽지 못했다", "") }, "문서 둘을 읽지 못했다"},
+		{"the same again", func(c *chat) opencode.Reply { return c.finish("partial", first, "") }, first},
+		{"no more said", func(c *chat) opencode.Reply { return opencode.Reply{Text: "알겠다"} }, first},
+		{"no reason the second time", func(c *chat) opencode.Reply {
+			c.try("finish", object{"status": "partial"})
+			return opencode.Reply{Text: "끝"}
+		}, first},
+		{"out of time", func(c *chat) opencode.Reply { return opencode.Reply{Reason: "model_timeout"} }, first},
+		{"provider gone", func(c *chat) opencode.Reply { return opencode.Reply{Reason: "model_unavailable"} }, first},
+	} {
+		r := newRig(t, testBase(), Limits{Hold: time.Hour}, func(c *chat) opencode.Reply {
+			c.record("files", object{"path": "app/main.py", "result": "read", "note": "읽었다"})
+			if text, refused := c.try("finish", object{"status": "partial", "reason": first}); !refused || !strings.Contains(text, "form_words") {
+				t.Errorf("%s: %s", x.name, text)
+			}
+			return x.then(c)
+		})
+		r.run(stageTask("documents"))
+		p, d := r.parts["documents"], r.docs["documents"]
+		if len(d.Conversations) != 1 || d.Conversations[0].Messages != 1 || d.Conversations[0].Ended != "" || d.Conversations[0].Finish == nil || d.Why != guide.WhyModel || p.Status != "partial" || p.Reason != x.reason {
+			t.Errorf("%s: %s %+v, %+v", x.name, d.Why, p, d.Conversations)
+		}
+	}
+
+	// What a conversation said that asked for something outside its tools is
+	// not used, sent back or not.
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		c.record("files", object{"path": "app/main.py", "result": "read", "note": "읽었다"})
+		c.try("finish", object{"status": "partial", "reason": first})
+		return opencode.Reply{Reason: "policy_blocked"}
+	})
+	r.run(stageTask("documents"))
+	if p, d := r.parts["documents"], r.docs["documents"]; d.Conversations[0].Finish != nil || d.Why != guide.WhyCut || p.Status != "not_done" || strings.Contains(p.Reason, first) {
+		t.Errorf("%s %+v", d.Why, p)
 	}
 }
 

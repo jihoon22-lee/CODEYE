@@ -15,6 +15,7 @@ import (
 const (
 	listProblems = "problems"
 	listChecks   = "checks"
+	listSuites   = "suites"
 
 	itemError         = "error"
 	itemVulnerability = "vulnerability"
@@ -27,6 +28,7 @@ const (
 	VerdictUnconfirmed = "unconfirmed"
 
 	resultNotTried = "not_tried"
+	resultNotRun   = "could_not_run"
 )
 
 // Rechecked reports a kind of problem the recheck argues again: an
@@ -223,7 +225,7 @@ func (b *Book) wholeOnly(check Entry, more string) bool {
 		return false
 	}
 	return !slices.ContainsFunc(check.Strs("evidence"), func(id string) bool {
-		return id != more && !slices.ContainsFunc(b.lists["suites"], func(k kept) bool { return k.entry.Str("command_id") == id })
+		return id != more && !slices.ContainsFunc(b.lists[listSuites], func(k kept) bool { return k.entry.Str("command_id") == id })
 	})
 }
 

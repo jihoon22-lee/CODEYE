@@ -25,7 +25,11 @@ func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) 
 	p := testGuide(t)
 	files := newPlaces(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
 	mask := newMask([]string{"hunter" + "-of-the-lake"})
-	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files, Mask: mask})
+	failed := 1
+	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files, Mask: mask,
+		Command: func(id string) (guide.Command, bool) {
+			return guide.Command{ID: id, Finished: true, ExitCode: &failed}, true
+		}})
 	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }, mask, func() time.Duration { return time.Hour }), b
 }
 
@@ -131,6 +135,113 @@ func TestFinishIsTakenWhenLittleTimeIsLeft(t *testing.T) {
 	p, _ := testPen(t, "app")
 	if r := call(t, p, "finish", object{"status": "partial", "reason": "까닭"}); r.IsError {
 		t.Errorf("%+v", r)
+	}
+}
+
+// TC-1866: tests that could not be run are asked for once, together with
+// what else is open, and only while there is time to run them.
+func TestTestsThatCouldNotRunAreAskedForOnce(t *testing.T) {
+	open := guide.Gap{What: "결과가 없는 점검 항목", Names: []string{"sign-in"}}
+	for _, c := range []struct {
+		status string
+		left   time.Duration
+		open   []guide.Gap
+		// refused are the finishes sent back, naming the tests in the first.
+		refused int
+	}{
+		{"done", time.Hour, nil, 1}, {"partial", time.Hour, nil, 1}, {"not_done", time.Hour, nil, 0}, {"not_applicable", time.Hour, nil, 0},
+		{"done", retryTime, nil, 1}, {"done", retryTime - time.Second, nil, 0}, {"partial", retryTime - time.Second, nil, 0},
+		{"done", time.Hour, []guide.Gap{open}, finishRefusals}, {"partial", time.Hour, []guide.Gap{open}, 1},
+	} {
+		p, _ := testPen(t, "test", c.open...)
+		p.left = func() time.Duration { return c.left }
+		if r := call(t, p, "record", object{"list": "suites", "entry": object{"command_id": "C7", "name": "pytest", "result": "could_not_run", "note": strings.Repeat("길", maxWhy+1)}}); r.IsError {
+			t.Fatal(r.Text)
+		}
+		n := 0
+		for ; p.finished() == nil && n < 5; n++ {
+			r := call(t, p, "finish", object{"status": c.status, "reason": "까닭", "unblock": "할 일"})
+			if named := strings.Contains(r.Text, "- pytest(C7): "+strings.Repeat("길", maxWhy)+"..."); named != (n == 0 && c.refused > 0) {
+				t.Errorf("%s with %s left, answer %d: %s", c.status, c.left, n+1, r.Text)
+			}
+		}
+		if n-1 != c.refused {
+			t.Errorf("%s with %s left: sent back %d times", c.status, c.left, n-1)
+		}
+	}
+}
+
+// TC-1873: a text of the summary with words of the form is kept and sent back
+// once, with what to write instead.
+func TestSummaryTextsAreAskedForInPlainWords(t *testing.T) {
+	p, b := testPen(t, "summary")
+	entry := object{"item": "overview", "text": "빌드(C12)는 했지만 앱 실행·QA는 partial이고 severity가 높은 문제가 있다"}
+	r := call(t, p, "record", object{"list": "texts", "entry": entry})
+	if want := "refused: form_words\n사용자가 읽는 글에 기록 양식의 낱말이 있다. 우리말로 바꿔 같은 이름으로 다시 기록한다.\n- partial: 일부만 함\n- severity: 심각도\n- C12: 번호 대신 그 명령으로 한 일\n" +
+		"분석하는 프로젝트에 있는 이름이면 바꾸지 않고 백틱(`)으로 감싼다."; !r.IsError || r.Text != want {
+		t.Errorf("%+v", r)
+	}
+	if got := b.Lists()["texts"]; len(got) != 1 || got[0].Str("text") != entry["text"] {
+		t.Errorf("kept %v", got)
+	}
+	if r = call(t, p, "record", object{"list": "texts", "entry": entry}); r.IsError || r.Text != "바꿔 기록했다. texts 1건." {
+		t.Errorf("the same text again: %+v", r)
+	}
+	if r = call(t, p, "record", object{"list": "texts", "entry": object{"item": "error", "text": "`state_dir`를 비우면 test_deploy가 write_issues를 부르지 않는다"}}); r.IsError {
+		t.Errorf("names of the project: %+v", r)
+	}
+
+	// With little time left the text is taken as it is: the stage has to end.
+	p, b = testPen(t, "summary")
+	p.left = func() time.Duration { return retryTime - time.Second }
+	if r = call(t, p, "record", object{"list": "texts", "entry": entry}); r.IsError || r.Text != "기록했다. texts 1건." || b.Lists()["texts"][0].Str("text") != entry["text"] {
+		t.Errorf("with little time left: %+v", r)
+	}
+}
+
+// TC-1874: a reason or a way out with words of the form is sent back once,
+// after everything else a finish is sent back for. The reason of a done is
+// not kept and not looked at.
+func TestReasonIsAskedForInPlainWordsOnce(t *testing.T) {
+	open := guide.Gap{What: "써 보지 않은 점검 항목", Names: []string{"sign-in"}}
+	for _, c := range []struct {
+		stage                   string
+		status, reason, unblock string
+		open                    []guide.Gap
+		left                    time.Duration
+		// refused are the codes of the finishes sent back.
+		refused string
+	}{
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, time.Hour, "form_words"},
+		{"documents", "not_done", "문서가 없다", "stage를 다시 한다", nil, time.Hour, "form_words"},
+		{"load", "not_applicable", "api_server가 없다", "", nil, time.Hour, "form_words"},
+		{"documents", "partial", "`docs/api.md`를 열지 못했다", "test_deploy를 고친다", nil, time.Hour, ""},
+		{"documents", "done", "모두 done이다", "", nil, time.Hour, ""},
+		{"app", "partial", "앱은 partial이다", "", []guide.Gap{open}, time.Hour, "not_finished form_words"},
+		{"environment", "done", "done이다", "", []guide.Gap{open}, time.Hour, "not_finished not_finished"},
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, retryTime, "form_words"},
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, retryTime - time.Second, ""},
+	} {
+		p, _ := testPen(t, c.stage, c.open...)
+		p.left = func() time.Duration { return c.left }
+		var refused []string
+		for p.finished() == nil && len(refused) < 5 {
+			if r := call(t, p, "finish", object{"status": c.status, "reason": c.reason, "unblock": c.unblock}); r.IsError {
+				code, _, _ := strings.Cut(strings.TrimPrefix(r.Text, "refused: "), "\n")
+				refused = append(refused, code)
+			}
+		}
+		if got := strings.Join(refused, " "); got != c.refused || p.finished().Reason != c.reason {
+			t.Errorf("%s %s %q with %s left: sent back for %q, taken as %+v", c.stage, c.status, c.reason, c.left, got, p.finished())
+		}
+	}
+	p, _ := testPen(t, "documents")
+	r := call(t, p, "finish", object{"status": "partial", "reason": "문서 둘은 not_tried다", "unblock": "stage를 다시 한다"})
+	if !strings.Contains(r.Text, "우리말로 바꿔 다시 끝낸다.\n- not_tried: 해 보지 못함\n- stage: 단계\n") || p.finished() != nil || p.last() == nil {
+		t.Errorf("%+v", r)
+	}
+	if r = call(t, p, "finish", object{"status": "partial", "reason": "문서 둘을 읽지 못했다"}); r.IsError || p.last() != p.finished() || p.last().Reason != "문서 둘을 읽지 못했다" {
+		t.Errorf("%+v, %+v", r, p.last())
 	}
 }
 

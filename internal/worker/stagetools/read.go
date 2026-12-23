@@ -37,6 +37,9 @@ const (
 	maxPattern    = 1000
 	// maxMatched bounds the part of a line a pattern is matched against.
 	maxMatched = 64 << 10
+	// lateFile: a search looks at larger files after all the others. A dump
+	// or two would use up its time and its lines before it came to the code.
+	lateFile   = 512 << 10
 	searchTime = 25 * time.Second
 )
 
@@ -303,6 +306,7 @@ func (r *ReadSet) search(ctx context.Context, a *arguments) Result {
 	if literal {
 		re = regexp.MustCompile(regexp.QuoteMeta(pattern))
 	}
+	slices.SortStableFunc(found, func(x, y explore.File) int { return cmp.Compare(max(x.Size, lateFile), max(y.Size, lateFile)) })
 	var b strings.Builder
 	hits, in, stopped := 0, 0, ""
 	deadline := time.Now().Add(searchTime)

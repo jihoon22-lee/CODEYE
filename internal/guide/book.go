@@ -99,8 +99,11 @@ type Book struct {
 	preset map[string]map[string]bool
 	// start is what the project keeps of one of the lists (saved.go).
 	start Start
-	hands int
-	saved func(map[string][]Entry) error
+	// reworded are the entries, by list and key, that were asked for without
+	// the words of the form.
+	reworded map[string]bool
+	hands    int
+	saved    func(map[string][]Entry) error
 }
 
 // kept is an entry with the conversation that wrote it (0: the platform).
@@ -112,7 +115,7 @@ type kept struct {
 // NewBook opens the records of stage. before is the result of the stages
 // before it.
 func (p *Pack) NewBook(stage *Stage, before *Result, w World) *Book {
-	return &Book{pack: p, stage: stage, before: before, world: w, lists: map[string][]kept{}, preset: map[string]map[string]bool{}}
+	return &Book{pack: p, stage: stage, before: before, world: w, lists: map[string][]kept{}, preset: map[string]map[string]bool{}, reworded: map[string]bool{}}
 }
 
 // OnRecord calls save with every list after each accepted record, before the
@@ -262,6 +265,10 @@ type Outcome struct {
 	Masked bool
 	// Own: words of the entry stay as a person wrote them.
 	Own bool
+	// Words are the words of the form in a text the reader of the report
+	// gets as it stands. The entry is kept with them, and they are told of
+	// once: the text is to be recorded again without them.
+	Words []Word
 	// Count is how many entries the list has now.
 	Count int
 }
@@ -321,6 +328,10 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 			b.lists = previous
 			return Outcome{}, nil, err
 		}
+	}
+	if field, name := summaryTexts[list], list+" "+key; field != "" && !b.reworded[name] {
+		out.Words = b.formWords(entry.Str(field))
+		b.reworded[name] = len(out.Words) > 0
 	}
 	return out, nil, nil
 }
@@ -401,4 +412,24 @@ func (h *Hand) Count() int {
 		}
 	}
 	return n
+}
+
+// Runs are the commands of the test runs this conversation recorded.
+func (h *Hand) Runs() []string {
+	h.book.mu.Lock()
+	defer h.book.mu.Unlock()
+	var out []string
+	for _, k := range h.book.lists[listSuites] {
+		if k.hand == h.n {
+			out = append(out, k.entry.Str("command_id"))
+		}
+	}
+	return out
+}
+
+// NotRun are the tests this conversation could not run and that were not run
+// since.
+func (h *Hand) NotRun() []Entry {
+	mine := h.Runs()
+	return slices.DeleteFunc(NotRun(h.book.Lists()[listSuites]), func(e Entry) bool { return !slices.Contains(mine, e.Str("command_id")) })
 }

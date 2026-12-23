@@ -123,6 +123,7 @@ func TestReportOfStages(t *testing.T) {
 		{"all done or not applicable", report(lims, stage("summary", "done", "stage_reported", ""), stage("load", "not_applicable", "stage_does_not_apply", "stage_does_not_apply")), ""},
 		{"ended in part by the model", report(lims, stage("app", "partial", "stage_reported", ""), stage("load", "not_done", "stage_reported", "")), ""},
 		{"only problems over the limit left", report(lims, stage("recheck", "partial", "stage_over_limit", "")), ""},
+		{"only tests that could not be run left", report(lims, stage("test", "partial", "stage_tests_not_run", "")), ""},
 		{"no model", report(`"ai_review_not_performed"`, stage("documents", "not_done", "model_not_configured", "model_not_configured")), ""},
 		{"no permission to run the project", report(lims+","+held, withheld, stage("app", "not_done", "repository_code_not_allowed", "repository_code_not_allowed")), ""},
 		{"the app did not start", report(lims, stage("build", "partial", "stage_reported", ""), stage("app", "not_done", "stage_app_not_started", "stage_app_not_started")), ""},
@@ -152,6 +153,19 @@ func TestReportOfStages(t *testing.T) {
 	} {
 		if ok, why := Report("partial", []byte(c.body)); ok != (c.why == "") || why != c.why {
 			t.Errorf("%s: %v %q, want %q", c.name, ok, why, c.why)
+		}
+	}
+	// But for tests that could not be run the report would be a completed
+	// one: what such a one says otherwise takes nothing from it, unless it
+	// has a gap of its own.
+	left := stage("test", "partial", "stage_tests_not_run", "")
+	failed := strings.Replace(report(`"opencode_version_untested"`, left), `"test_status":"not_run"`, `"test_status":"failed"`, 1)
+	if ok, why := Report("partial", []byte(failed)); !ok {
+		t.Errorf("tests that could not be run: %q", why)
+	}
+	for _, gap := range ownGaps {
+		if ok, why := Report("partial", []byte(report(`"opencode_version_untested","`+gap+`:x"`, left))); ok || why == "" {
+			t.Errorf("tests that could not be run in a report with %s: %v %q", gap, ok, why)
 		}
 	}
 	// The same of a report every stage of which was done.

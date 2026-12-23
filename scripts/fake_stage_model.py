@@ -396,7 +396,9 @@ def recheck(ask):
 
 def summary(ask):
     for item in ("overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done"):
-        yield record("texts", item=item, text=f"모의: {item} 항목의 설명이다.")
+        answer = yield record("texts", item=item, text=f"모의: {item} 항목의 설명이다.")
+        if "refused: form_words" in answer:
+            yield record("texts", item=item, text="모의: 이 항목의 설명이다.")
     order = 0
     for ident in ("load-notes-lost-on-restart", "review-title-into-page-script", "test-add-note-empty-title"):
         if f'"id":"{ident}"' in ask.prompt:

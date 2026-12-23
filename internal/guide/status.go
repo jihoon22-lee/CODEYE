@@ -3,6 +3,7 @@ package guide
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -27,10 +28,21 @@ func (g Gap) String() string {
 	return g.What + ": " + strings.Join(names, ", ") + more
 }
 
-func gapText(gaps []Gap) string {
+// The gaps whose names are words of the form, or numbers the report does not
+// show (forReader).
+const (
+	gapEmpty   = "비어 있는 목록"
+	gapStages  = "applicability에 없는 단계"
+	gapResults = "판단하지 않은 도구 결과"
+	gapFocus   = "보지 않은 것"
+	gapItems   = "글이 없는 항목"
+)
+
+// gapText is what the reason of a stage says of the gaps.
+func (p *Pack) gapText(gaps []Gap) string {
 	parts := make([]string, len(gaps))
 	for i, g := range gaps {
-		parts[i] = g.String()
+		parts[i] = p.forReader(g).String()
 	}
 	return strings.Join(parts, ". ")
 }
@@ -94,7 +106,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				left = append(left, n)
 			}
 		}
-		gap("비어 있는 목록", left)
+		gap(gapEmpty, left)
 	}
 	checks := lists[listChecks]
 	items := before.List("checklist.items")
@@ -120,7 +132,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 					left = append(left, s)
 				}
 			}
-			gap("applicability에 없는 단계", left)
+			gap(gapStages, left)
 		}
 		empty("components")
 	case "documents":
@@ -154,7 +166,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				left = append(left, f)
 			}
 		}
-		gap("판단하지 않은 도구 결과", left)
+		gap(gapResults, left)
 	case "structure":
 		empty("modules", "comparisons")
 	case "checklist":
@@ -179,7 +191,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				}
 			}
 		}
-		skipped("보지 않은 것", left, why)
+		skipped(gapFocus, left, why)
 	case "conformance":
 		seen, why := map[string]bool{}, map[string]string{}
 		for _, e := range checks {
@@ -232,7 +244,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 					left = append(left, i)
 				}
 			}
-			gap("글이 없는 항목", left)
+			gap(gapItems, left)
 		}
 	}
 	return out
@@ -425,6 +437,8 @@ type Turn struct {
 	// Unblock is what would let it end, for a conversation that was cut.
 	Unblock string
 	Records int
+	// Runs are the commands of the test runs it recorded.
+	Runs []string
 }
 
 // Records is what is known of a stage when its last conversation ended.
@@ -451,15 +465,19 @@ type Records struct {
 
 // The reasons the platform gives a stage's status for.
 const (
-	// WhyModel: the status and the reason are the model's.
+	// WhyModel: the stage ended as a conversation said, and where that was
+	// partial, something of it is left.
 	WhyModel      = "stage_reported"
 	WhyNoRecords  = "stage_without_records"
 	WhyNoCommand  = "stage_without_command"
 	WhyIncomplete = "stage_incomplete"
 	// WhyOverLimit: all that is left is what the platform's limit left out.
 	WhyOverLimit = "stage_over_limit"
-	WhyCut       = "stage_cut_short"
-	WhyApplies   = "stage_applies"
+	// WhyNotRun: all that is left is tests of the project that could not be
+	// run, and no conversation called its part partial.
+	WhyNotRun  = "stage_tests_not_run"
+	WhyCut     = "stage_cut_short"
+	WhyApplies = "stage_applies"
 )
 
 // Settled is a stage's status as the platform decided it.
@@ -476,9 +494,34 @@ const (
 )
 
 // judged reports the stages whose records alone say whether everything was
-// done: each thing handed out has a result, and not_tried is one of them.
+// done: each thing handed out has its own result among the checks.
 func (p *Pack) judged(stage *Stage) bool {
-	return len(stage.Each) > 0 && stage.Commands != CommandsRequired && slices.Contains(stage.Skips, listChecks)
+	_, checks := stage.Records[listChecks]
+	return checks && len(stage.Each) > 0
+}
+
+// NotRun are the test runs of suites that could not be run and were not made
+// up for: of the runs under one name the one with the last command counts.
+func NotRun(suites []Entry) []Entry {
+	name := func(e Entry) string { return strings.Join(strings.Fields(e.Str("name")), " ") }
+	number := func(e Entry) int { n, _ := strconv.Atoi(strings.TrimPrefix(e.Str("command_id"), "C")); return n }
+	last := map[string]int{}
+	for _, e := range suites {
+		last[name(e)] = max(last[name(e)], number(e))
+	}
+	return slices.DeleteFunc(slices.Clone(suites), func(e Entry) bool {
+		return e.Str("result") != resultNotRun || number(e) != last[name(e)]
+	})
+}
+
+// notRunGap is what tests that could not be run leave open in their stage.
+// It is no part of a share: the other conversations have nothing to do with
+// it.
+func notRunGap(left []Entry) []Gap {
+	if len(left) == 0 {
+		return nil
+	}
+	return []Gap{{What: "돌리지 못한 테스트", Names: fields(left, "name")}}
 }
 
 // Settle decides the status of a stage from what it recorded. What the
@@ -490,6 +533,9 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 		n += len(l)
 	}
 	gaps := append(p.Missing(stage, before, r.Lists, nil, r.Findings), UnfoundGap(r.Unfound)...)
+	notRun := NotRun(r.Lists[listSuites])
+	onlyNotRun := len(gaps) == 0
+	gaps = append(gaps, notRunGap(notRun)...)
 	applies, known := before.Applies(stage.ID)
 	required := stage.Commands == CommandsRequired
 
@@ -499,6 +545,12 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 	var cut []Turn
 	var covered []string
 	proposed := map[string]int{}
+	// finishes reports a conversation whose records leave nothing of its own
+	// open.
+	finishes := func(t Turn) bool {
+		return len(p.Missing(stage, before, r.Lists, t.Share, nil)) == 0 &&
+			!slices.ContainsFunc(notRun, func(e Entry) bool { return slices.Contains(t.Runs, e.Str("command_id")) })
+	}
 	for _, t := range r.Turns {
 		if t.Finish == nil {
 			// Without a last word its records speak: a share that is covered
@@ -508,9 +560,9 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 			}
 			continue
 		}
-		if t.Finish.Status == StatusPartial && p.judged(stage) && len(p.Missing(stage, before, r.Lists, t.Share, nil)) == 0 {
-			// It calls a promise that holds in part, or a check that could
-			// not be run, a stage done in part.
+		if t.Finish.Status == StatusPartial && p.judged(stage) && finishes(t) {
+			// It calls a promise that holds in part, a test that failed or a
+			// screen it kept no picture of a stage done in part.
 			covered = append(covered, t.Finish.Reason)
 			proposed[StatusDone]++
 			continue
@@ -598,8 +650,16 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 			}
 			lower(StatusPartial, why, r.Fill, unblockTime)
 		case out.Status == StatusDone && len(gaps) > 0:
-			change("했음으로 끝냈지만 남은 것이 있다. %s", gapText(gaps))
-			lower(StatusPartial, WhyIncomplete, gapText(gaps), "")
+			why, text := WhyIncomplete, "했음으로 끝냈지만 남은 것이 있다. "
+			if len(covered) > 0 {
+				// A conversation did call the stage partial.
+				why, text = WhyModel, "남은 것이 있다. "
+			} else if onlyNotRun {
+				why = WhyNotRun
+			}
+			left := p.gapText(gaps)
+			change("%s%s", text, left)
+			lower(StatusPartial, why, left, "")
 		}
 	}
 	if finished == 0 && len(r.Turns) == 0 && out.Reason == "" {

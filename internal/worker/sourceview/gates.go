@@ -23,8 +23,11 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// MaxFileBytes bounds a snapshot file a model reads.
-const MaxFileBytes = record.MaxSourceBytes
+// MaxFileBytes bounds a snapshot file a model reads, and one whose secrets are
+// taken (SecretValues). A read hands out a few lines, but it verifies the whole
+// file, checks it for secrets and holds its lines, so the bound is on what that
+// takes: manuals and specifications of several megabytes are read, dumps are not.
+const MaxFileBytes = 8 << 20
 
 // generatedDirs are directory names that hold build output, installed
 // dependencies or copied third-party code in the non-Go ecosystems. The

@@ -25,8 +25,8 @@ func shownText(text string, reported []Report, known ...string) string {
 // its own.
 func at(text, value string, before int) Report {
 	i := strings.Index(text, value)
-	first, last := lineSpan(text, i, i+len(value))
-	return Report{First: first - before, Last: last, Start: i, End: i + len(value)}
+	starts, end := lineStarts(Split(text)), i+len(value)
+	return Report{First: lineAt(starts, i) - before, Last: lineAt(starts, end-1), Start: i, End: end}
 }
 
 // TC-1846: the lines of a report, the ones with the shape of a credential,
@@ -175,7 +175,8 @@ func FuzzHideKeepsNoValue(f *testing.F) {
 		line := [][2]string{{"k = \"", "\""}, {"k: ", ""}, {"x://u:", "@h"}, {"url=\"https://x9.example.test/\", k=\"", "\""}}[form%4]
 		text := before + "\n" + line[0] + value + line[1] + "\n" + after + " " + value + "\nend\n"
 		start := len(before) + 1 + len(line[0])
-		first, last := lineSpan(text, start, start+len(value))
+		starts := lineStarts(Split(text))
+		first, last := lineAt(starts, start), lineAt(starts, start+len(value)-1)
 		hidden, ok := Hide(text, []Report{{first, last, start, start + len(value)}}, nil)
 		if !ok {
 			return

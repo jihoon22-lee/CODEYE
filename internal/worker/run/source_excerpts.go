@@ -347,7 +347,7 @@ func (g excerptGroups) omitted(items []sourceexcerpt.Item, why map[excerptReques
 			if !ok && !done[req] {
 				reason, ok = sourceexcerpt.OmitBundleLimit, true
 			}
-			if !ok || stored[req.Key] || withheld[req.Path] || files[req.Path].SHA256 != req.SHA256 {
+			if entry := files[req.Path]; !ok || stored[req.Key] || withheld[req.Path] || entry.SHA256 != req.SHA256 || sourceexcerpt.TooLarge(entry) {
 				continue
 			}
 			o := sourceexcerpt.Omission{Path: req.Path, SHA256: req.SHA256, Anchor: req.Line, Reason: reason}
