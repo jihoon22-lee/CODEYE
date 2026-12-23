@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { diagnosticDescription, reportKo } from '../locales/report-ko';
 import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
+import { codeText } from '../locales/codeLabels';
 import type { ReportHistory } from '../ReportParts';
 import { ReportIcon } from '../ReportLayout';
 import { MeasuredResults, SecretResults, StaticToolResults, Table, TestRunOverview } from '../ReportSections';
@@ -18,18 +19,26 @@ import { toolSections } from './toolSections';
 const s = t.stage;
 const NEEDS_REASON = new Set(['partial', 'not_done', 'not_applicable']);
 
+// Why a stage was not done and what to do about it, or, for one that was done without a
+// conversation, what it went on from: the report gives that as a code.
+function whyOf(x: AnalysisStage): { reason?: string; unblock?: string } | null {
+  if (NEEDS_REASON.has(x.status)) return x.reason || x.unblock ? { reason: x.reason, unblock: x.unblock } : null;
+  const reason = x.condition && codeText(x.condition);
+  return reason ? { reason } : null;
+}
+
 // The thirteen stages at a glance, in order: what was done and, for what was not, why and what to do
 // about it. A stage opens its record. A reason the stage before already gave is not repeated.
 export function StageIndex() {
   const { analysis, openStage } = useAnalysis();
   return <ol className="an-stage-index">{analysis.stages.map((x, i) => {
-    const before = analysis.stages[i - 1];
-    const same = before && before.status === x.status && before.reason === x.reason && before.unblock === x.unblock;
+    const before = analysis.stages[i - 1], why = whyOf(x), last = before && whyOf(before);
+    const same = why && last && before.status === x.status && last.reason === why.reason && last.unblock === why.unblock;
     return <li key={x.id} data-stage={x.id} data-stage-status={x.status}>
       <button type="button" onClick={() => openStage(x.id)}>
         <span className="an-stage-number">{x.order}</span><span className="an-stage-name">{x.title}</span><StageState status={x.status} /><ReportIcon name="chevron" />
       </button>
-      {NEEDS_REASON.has(x.status) && (x.reason || x.unblock) && (same ? <p className="an-same-reason">{t.first.sameReason}</p> : <ReasonLines reason={x.reason} unblock={x.unblock} />)}
+      {why && (same ? <p className="an-same-reason">{t.first.sameReason}</p> : <ReasonLines {...why} />)}
     </li>;
   })}</ol>;
 }
@@ -37,14 +46,14 @@ export function StageIndex() {
 export function StageRecords({ open, toggle, history, reveal }: { open: ReadonlySet<StageID>; toggle: (id: StageID) => void; history?: ReportHistory; reveal?: { id: string } }) {
   const { analysis } = useAnalysis();
   return <ol className="an-stages">{analysis.stages.map(x => {
-    const shown = open.has(x.id);
+    const shown = open.has(x.id), why = whyOf(x);
     const body = `analysis-stage-${x.id}-record`;
     return <li key={x.id} data-stage={x.id} data-stage-status={x.status}>
       <h6><button type="button" id={`analysis-stage-${x.id}`} aria-expanded={shown} aria-controls={shown ? body : undefined} onClick={() => toggle(x.id)}>
         <ReportIcon name="chevron" /><span className="an-stage-number">{x.order}</span><span className="an-stage-name">{x.title}</span><StageState status={x.status} />
         <span className="an-stage-counts">{countsLine(x)}</span>
       </button></h6>
-      {NEEDS_REASON.has(x.status) && (x.reason || x.unblock) && <ReasonLines reason={x.reason} unblock={x.unblock} />}
+      {why && <ReasonLines {...why} />}
       {shown && <div id={body} className="an-stage-body" role="region" aria-labelledby={`analysis-stage-${x.id}`}><StageBody stage={x} history={history} reveal={reveal} /></div>}
     </li>;
   })}</ol>;

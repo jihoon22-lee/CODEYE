@@ -319,6 +319,10 @@ func (p analysisPage) stageTable() secBlock {
 			}
 		}
 		why := txt(said(s.Reason))
+		if s.Reason == "" && s.Condition != "" {
+			// Done without a conversation: the code alone says why.
+			why = txt(reasonText(l, s.Condition))
+		}
 		if said(s.Unblock) != "" {
 			why.Note = l.Label("analysis.field.unblock") + ": " + s.Unblock
 		}

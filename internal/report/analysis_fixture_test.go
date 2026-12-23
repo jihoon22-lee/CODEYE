@@ -69,8 +69,10 @@ type stagesRun struct {
 	findings map[string]stagedoc.Finding
 	// symbols are the declarations around the problems' places.
 	symbols map[string]string
-	// saved are the items of the saved checklist the run started from.
-	saved []string
+	// saved are the items of the saved checklist the run started from, earlier
+	// what the last analysis left.
+	saved   []string
+	earlier *stagedoc.Earlier
 	// pull is the pull request the run is of, change what its stages were
 	// handed of the change.
 	pull   *domain.PullRequest
@@ -399,6 +401,9 @@ func (s *stagesRun) input(t *testing.T) {
 				c.Promises = s.change.Promises
 			}
 			d.Change = &c
+		}
+		if st.id == "environment" {
+			d.Earlier = s.earlier
 		}
 		if st.id == "checklist" && s.saved != nil {
 			d.Saved = &stagedoc.Saved{Revision: 2, Items: s.saved}

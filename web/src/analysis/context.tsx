@@ -40,7 +40,7 @@ export function StageState({ status }: { status: string }) {
   return <State tone={stageTone(status)} icon={t.stageIcon[status]} data-stage-status={status}>{label(t.stageStatus, status)}</State>;
 }
 const RESULT_TONES: Record<string, Tone> = {
-  pass: 'ok', works: 'ok', clear: 'ok', met: 'ok', ran: 'ok', read: 'ok', correct: 'ok', consistent: 'ok', recovered: 'ok', skip: 'muted', skipped: 'muted',
+  pass: 'ok', works: 'ok', clear: 'ok', met: 'ok', ran: 'ok', read: 'ok', correct: 'ok', consistent: 'ok', recovered: 'ok', skip: 'muted', skipped: 'muted', not_needed: 'muted',
   fail: 'bad', broken: 'bad', problem: 'bad', different: 'bad', missing: 'bad', failed: 'bad', conflict: 'bad', data_lost: 'bad', did_not_restart: 'bad', could_not_run: 'bad',
   partial: 'warn', no_test: 'warn', fix: 'warn', not_tried: 'muted', unchecked: 'muted',
 };

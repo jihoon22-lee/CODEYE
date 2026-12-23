@@ -19,6 +19,7 @@ const COLUMNS: Record<string, string[]> = {
   files: ['path', 'result', 'note'],
   steps: ['purpose', 'result', 'note', 'command_id'],
   blockers: ['title', 'reason', 'unblock', 'evidence'],
+  cleared: ['title', 'result', 'reason', 'evidence'],
   tools: ['name', 'result', 'note', 'evidence'],
   judgements: ['verdict', 'reason', 'problem_id', 'finding_ids'],
   modules: ['id', 'role', 'location'],
