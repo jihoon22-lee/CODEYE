@@ -34,6 +34,8 @@ export type FindingStatus = {
   findingID: string;
   fingerprint: string | null;
   state: string | null;
+  // The entry that holds the finding; none when the comparison left it out.
+  entry?: ComparisonEntry;
   publication: string;
   current: string;
   match: string;
@@ -156,6 +158,14 @@ function entry(v: unknown): ComparisonEntry {
     moveCandidates: array(e.move_candidates, fingerprint),
   };
 }
+// entriesByFinding finds the entry of a finding of this report. Several entries can have one
+// fingerprint: a problem that went on from the last analysis has an entry of its own beside the
+// other problems of its function. A fixed one is in the baseline only.
+function entriesByFinding(entries: ComparisonEntry[]): (findingID: string, fingerprint: string | null) => ComparisonEntry | undefined {
+  const key = (fingerprint: string | null, findingID: string) => fingerprint + ' ' + findingID;
+  const by = new Map(entries.flatMap((e) => (e.current.length > 0 ? e.current : e.baseline).map((o) => [key(e.fingerprint, o.findingID), e] as const)));
+  return (findingID, fingerprint) => by.get(key(fingerprint, findingID));
+}
 function dispositionCounts(v: unknown): DispositionCounts {
   const c = object(v);
   return {
@@ -183,6 +193,7 @@ export function parseComparison(value: unknown, expectedRun: string, expectedRev
   // The header counts are the server's; they must agree with the entries it sent.
   for (const [state, n] of Object.entries(counts)) if (entries.filter((e) => e.state === state).length !== n) invalid();
   if (entries.some((e) => !Object.hasOwn(counts, e.state))) invalid();
+  const entryOf = entriesByFinding(entries);
   const unidentified = object(c.unidentified);
   const summary = object(c.summary);
   const comparable = bool(c.comparable);
@@ -210,10 +221,12 @@ export function parseComparison(value: unknown, expectedRun: string, expectedRev
     unidentified: { current: int(unidentified.current), baseline: int(unidentified.baseline) },
     findings: array(c.findings, (v) => {
       const f = object(v);
+      const findingID = str(f.finding_id), known = f.fingerprint === null ? null : fingerprint(f.fingerprint);
       return {
-        findingID: str(f.finding_id),
-        fingerprint: f.fingerprint === null ? null : fingerprint(f.fingerprint),
+        findingID,
+        fingerprint: known,
         state: nullable(f.state),
+        entry: entryOf(findingID, known),
         publication: str(f.publication_disposition),
         current: str(f.current_disposition),
         match: str(f.review_match),

@@ -17,16 +17,17 @@ export type FindingActionsValue = {
   report: AnalysisReport;
   history?: ReportHistory;
   linked?: string | null;
-  href?: (findingId: string) => string;
+  href?: FindingLinks['href'];
   // After a recorded judgement (with its announcement): the layout brings the finding back into
   // view once the comparison is re-read, wherever the new judgement puts it.
   onJudged?: (findingId: string, announcement: string) => void;
 };
 export const FindingActionsContext = createContext<FindingActionsValue | null>(null);
 
-// focus: the finding the address names (opened, scrolled to and highlighted); findingHref: the
-// shareable address of a finding.
-export type FindingLinks = { focus?: string | null; href?: (findingId: string) => string };
+// focus: the finding the address names (opened, scrolled to and highlighted); href: the shareable
+// address of a finding of this report, or of the same finding in the report of another run.
+export type FindingLinks = { focus?: string | null; href?: (findingId: string, runId?: string) => string };
+export const useFindingHref = () => useContext(FindingActionsContext)?.href;
 
 // After a judgement the finding may move (to the judged fold, out of the hidden filter): once the
 // comparison is read again the layout reveals it where it now is. The layout's live region is the
@@ -108,6 +109,8 @@ export function FindingActions({ f }: { f: Finding }) {
   const status = comparison?.findings.find(s => s.findingID === f.id);
   const title = f.displayTitle ?? f.title;
   const link = href?.(f.id);
+  // Nothing is left to ask a fix of a fixed problem for.
+  const asks = f.problem?.verdict !== 'fixed' ? history : undefined;
 
   // Without a clipboard the text stays on screen to select: the opened preview, or the link itself.
   async function copy(what: 'link' | 'request') {
@@ -145,7 +148,7 @@ export function FindingActions({ f }: { f: Finding }) {
         {link && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyLinkLabel(title)} onClick={() => void copy('link')}>{t.copyLink}</button>}
         {/* Read as the pointer or the focus reaches the button, so the click usually writes the
             clipboard without waiting (a browser may refuse a write long after the click). */}
-        {history && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} aria-busy={request.state.loading}
+        {asks && <button type="button" className="btn btn-sm btn-ghost-primary" aria-label={t.copyRequestLabel(title)} aria-busy={request.state.loading}
           onPointerEnter={() => void read()} onFocus={() => void read()} onClick={() => void copy('request')}>{t.copyRequest}</button>}
       </div>
       <p role="status" className="small">{copied?.ok ? (copied.what === 'link' ? t.linkCopied : t.requestCopied) : request.state.loading ? t.requestLoading : ''}</p>
@@ -153,7 +156,7 @@ export function FindingActions({ f }: { f: Finding }) {
         {copied.what === 'request' ? t.copyFailed : <>{t.linkCopyFailed} <code className="finding-link-text">{link}</code></>}
       </p>}
       {request.state.error && <ErrorNote error={{ ...request.state.error, message: `${t.requestFailed} ${request.state.error.message}` }} />}
-      {history && <details className="finding-request-preview" open={previewOpen} onToggle={e => setPreviewOpen(e.currentTarget.open)}>
+      {asks && <details className="finding-request-preview" open={previewOpen} onToggle={e => setPreviewOpen(e.currentTarget.open)}>
         <summary>{t.requestPreview}</summary>
         {previewOpen && request.state.text !== undefined && <pre ref={preview} tabIndex={0} aria-label={t.requestPreview}>{request.state.text}</pre>}
       </details>}

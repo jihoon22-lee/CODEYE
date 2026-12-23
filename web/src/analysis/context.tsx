@@ -18,6 +18,8 @@ export type AnalysisView = {
   openItem: (item: ResultItem) => void;
   openStage: (stage: StageID) => void;
   openChecklist: (id: string) => void;
+  // Whether the report of another analysis is gone, by its run: each is asked for once.
+  goneReports: Map<string, Promise<boolean>>;
 };
 const AnalysisContext = createContext<AnalysisView | null>(null);
 export const AnalysisProvider = AnalysisContext.Provider;
@@ -30,7 +32,7 @@ export function useAnalysis(): AnalysisView {
 export const stageTitle = (id: string) => label(t.stages, id);
 
 // A state in words with its sign; the colour only repeats it. An unknown state is never coloured.
-export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | 'plain';
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'plain';
 export function State({ tone, icon, children, ...data }: { tone: Tone; icon?: string; children: ReactNode } & { [key: `data-${string}`]: string | undefined }) {
   return <span className="an-state" data-tone={tone} {...data}>{icon && <span aria-hidden="true">{icon} </span>}{children}</span>;
 }
@@ -44,7 +46,7 @@ const RESULT_TONES: Record<string, Tone> = {
   fail: 'bad', broken: 'bad', problem: 'bad', different: 'bad', missing: 'bad', failed: 'bad', conflict: 'bad', data_lost: 'bad', did_not_restart: 'bad', could_not_run: 'bad',
   partial: 'warn', no_test: 'warn', fix: 'warn', not_tried: 'muted', unchecked: 'muted',
 };
-const ICONS: Record<Tone, string> = { ok: '✓', warn: '△', bad: '✕', muted: '–', plain: '' };
+const ICONS: Record<Tone, string> = { ok: '✓', warn: '△', bad: '✕', info: '', muted: '–', plain: '' };
 export function ResultState({ value, labels }: { value: string; labels: Record<string, string> }) {
   const tone = Object.hasOwn(labels, value) ? RESULT_TONES[value] ?? 'plain' : 'plain';
   return <State tone={tone} icon={ICONS[tone]} data-result={value}>{label(labels, value)}</State>;

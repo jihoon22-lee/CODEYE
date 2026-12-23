@@ -4,6 +4,8 @@ export const trendKo = {
   mergedIntro: '같은 결함을 한 항목으로 합치는 보고서부터 먼저 확인할 항목이 줄 수 있습니다. 줄어도 해결된 것은 아닐 수 있습니다.',
   merged: (n: number) => `같은 결함으로 합친 결과 ${n}건은 한 번만 셈`,
   basisChange: (run: string) => `세로 점선 오른쪽(${run}부터)은 열세 단계로 분석한 결과입니다. 왼쪽에는 이전 방식의 분석이 있어 세는 기준이 다릅니다.`,
+  carriedFrom: (run: string) => `세로 점선 오른쪽(${run}부터)은 지난 분석에서 이어진 문제도 함께 셉니다. 왼쪽은 분석마다 그때 찾은 문제만 셉니다.`,
+  carried: (n: number) => `지난 분석에서 이어진 문제 ${n}건 포함`,
   loading: '추세를 불러오는 중…',
   loadFailed: '추세를 불러오지 못했습니다.',
   reload: '다시 불러오기',

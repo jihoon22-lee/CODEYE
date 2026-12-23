@@ -9,8 +9,10 @@ export function stagedReport(example: Json, runID = 'run-staged'): Json {
   const d = copy(example);
   d.demo = false;
   d.run_id = runID;
-  // As the report of a Git project reads: its address, its commit and when it ran.
-  d.project = { ...d.project, source: 'https://github.com/example-org/reading-room', started_at: '2026-12-22T01:00:00Z', finished_at: '2026-12-22T03:12:00Z' };
+  // As the report of a Git project reads: its address, its commit and when it ran, an analysis that
+  // went on from another the day after it.
+  const day = d.analysis?.earlier ? '2026-12-23' : '2026-12-22';
+  d.project = { ...d.project, source: 'https://github.com/example-org/reading-room', started_at: `${day}T01:00:00Z`, finished_at: `${day}T03:12:00Z` };
   d.inputs = { ...d.inputs, source_kind: 'git', commit_sha: '4f9c2d1e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d' };
   return d;
 }
@@ -113,13 +115,16 @@ export const SAVED_OUTPUT = Array.from({ length: 90 }, (_, i) => i === 0 ? '$ py
 export const SAVED_SCREEN = `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="300"><rect width="390" height="300" fill="#fff"/><rect width="390" height="44" fill="#2f5d50"/><text x="16" y="28" fill="#fff" font-size="16">책방</text><g fill="#dfe6e3"><rect x="16" y="64" width="250" height="18"/><rect x="16" y="100" width="210" height="18"/><rect x="16" y="136" width="230" height="18"/></g><g fill="#2f5d50"><rect x="300" y="62" width="74" height="24"/><rect x="300" y="98" width="74" height="24"/><rect x="300" y="134" width="74" height="24"/></g></svg>`;
 
 // The comparison of a staged report with an earlier one: every problem of this report is in both but
-// the first, which is new.
+// the first, which is new. Of an analysis that went on from another the new ones are those it says
+// so of, and a fixed one stands only with the earlier report.
 export function stagedComparison(report: Json, baseline: Json | null): Json {
   const finding = (f: Json) => ({ finding_id: f.id, path: f.locations[0]?.path ?? '', start_line: f.locations[0]?.start_line ?? 0, end_line: f.locations[0]?.end_line ?? 0,
     severity: f.severity, validation: f.validation, category: f.category, disposition: 'open' });
   const tools = baseline !== null && !baseline.analysis;
   const known = report.findings.filter((f: Json) => f.fingerprint);
-  const rows = (tools ? known.filter((f: Json) => !f.problem) : known).map((f: Json, i: number) => ({ f, state: i === 0 ? 'new' : 'persisting' }));
+  const isNew = (f: Json, i: number) => report.analysis?.earlier ? f.problem && !f.problem.earlier : i === 0;
+  const rows = (tools ? known.filter((f: Json) => !f.problem) : known).map((f: Json, i: number) => ({ f, state: f.problem?.verdict === 'fixed' ? 'resolved_observed' : isNew(f, i) ? 'new' : 'persisting' }));
+  const counted = (state: string) => baseline ? rows.filter((x: Json) => x.state === state).length : 0;
   const states = new Map(rows.map(({ f, state }: Json) => [f.id, state]));
   const totals = { total_findings: report.summary.total_findings, actionable_findings: report.summary.actionable_findings,
     pending_candidates: report.summary.pending_candidates, refuted_findings: report.summary.refuted_findings, hidden_findings: 0 };
@@ -130,10 +135,10 @@ export function stagedComparison(report: Json, baseline: Json | null): Json {
     comparable: baseline !== null, not_comparable_reason: baseline ? null : 'no_baseline', compared: tools ? 'tool_results' : 'all_results',
     differences: tools ? [{ key: 'profile', baseline: 'deep-review', current: 'stages' }] : [],
     stages: before.size ? report.analysis.stages.map((s: Json) => ({ id: s.id, title: s.title, baseline: before.get(s.id) ?? null, current: s.status })) : [],
-    counts: { absent_unverified: 0, changed: 0, new: baseline && rows.length ? 1 : 0, persisting: baseline && rows.length ? rows.length - 1 : 0, resolved_observed: 0 },
+    counts: { absent_unverified: 0, changed: 0, new: counted('new'), persisting: counted('persisting'), resolved_observed: counted('resolved_observed') },
     entries: baseline ? rows.map(({ f, state }: Json) => ({ fingerprint: f.fingerprint, state, reason: null, ambiguous: false, producer: f.problem ? 'model' : 'tool',
       analyzer: f.fingerprint_basis?.analyzer ?? 'codeye', rule: f.fingerprint_basis?.rule ?? 'rule', paths: f.locations.slice(0, 1).map((l: Json) => l.path),
-      current: [finding(f)], baseline: state === 'new' ? [] : [finding(f)], changes: [], move_candidates: [], review: null })) : [],
+      current: state === 'resolved_observed' ? [] : [finding(f)], baseline: state === 'new' ? [] : [finding(f)], changes: [], move_candidates: [], review: null })) : [],
     unidentified: { current: 0, baseline: 0 },
     findings: known.map((f: Json) => ({ finding_id: f.id, fingerprint: f.fingerprint, state: baseline ? states.get(f.id) ?? null : null, publication_disposition: 'open', current_disposition: 'open', review_match: 'none', review: null })),
     summary: { at_publication: totals, current: totals },

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { sourceEvidenceURL, type Finding } from '../analysisReport';
 import { FindingActions, useLinkedFinding } from '../FindingActions';
 import { label } from '../format';
@@ -12,11 +12,12 @@ import { ReportIcon } from '../ReportLayout';
 import { IssueBadge, ReportPath, ReportPreview, sourceLocation, type ReportHistory } from '../ReportParts';
 import { CommandRefs } from './Commands';
 import { State, stageTitle, useAnalysis, type Tone } from './context';
+import { EarlierNotes, Since } from './Earlier';
 import { nothingLookedAt, stageDid, stageStatus, toolResultsUnread, type DocPromise, type Lines, type LookedAt, type ProblemItem, type StagedAnalysis } from './model';
 
 const p = t.problem;
-const VERDICT_TONES: Record<string, Tone> = { reproduced: 'ok', confirmed_by_code: 'ok', unconfirmed: 'muted', wrong: 'muted' };
-const VERDICT_ICONS: Record<string, string> = { reproduced: '●', confirmed_by_code: '◐', unconfirmed: '○', wrong: '✕' };
+const VERDICT_TONES: Record<string, Tone> = { reproduced: 'ok', confirmed_by_code: 'ok', unconfirmed: 'muted', wrong: 'muted', fixed: 'ok' };
+const VERDICT_ICONS: Record<string, string> = { reproduced: '●', confirmed_by_code: '◐', unconfirmed: '○', wrong: '✕', fixed: '✓' };
 
 // The recheck's answer in words. An improvement of a report from before the improvements were
 // rechecked has none.
@@ -77,7 +78,8 @@ const TOOL_AREAS = ['static_analysis', 'structure', 'duplication', 'secrets'] as
 
 // The problems of one item: the confirmed ones first, the ones the recheck could not settle below
 // them, then folds for the ones that are rare or do not happen now, for what stands outside the
-// change of a pull request, for what the recheck found wrong and for what a person's judgement hid.
+// change of a pull request, for what is fixed since the last analysis, for what the recheck found
+// wrong and for what a person's judgement hid.
 export function ProblemList({ item, history }: { item: ProblemItem; history?: ReportHistory }) {
   const { analysis, findings } = useAnalysis();
   const r = analysis.results[item];
@@ -96,6 +98,7 @@ export function ProblemList({ item, history }: { item: ProblemItem; history?: Re
     </section>}
     {r.folded > 0 && <details className="an-fold" data-problems="folded"><summary>{p.folded(r.folded)}</summary>{rows(r.findings.slice(folded))}</details>}
     {r.outside.length > 0 && <details className="an-fold" data-problems="outside"><summary>{p.outside(r.outside.length)}</summary>{rows(r.outside)}</details>}
+    {r.fixed.length > 0 && <details className="an-fold" data-problems="fixed"><summary>{p.fixed(r.fixed.length)}</summary>{rows(r.fixed)}</details>}
     {r.wrong.length > 0 && <details className="an-fold" data-problems="wrong"><summary>{p.wrong(r.wrong.length)}</summary>{rows(r.wrong)}</details>}
     {r.hidden.length > 0 && <details className="an-fold" data-problems="hidden"><summary>{p.hidden(r.hidden.length)}</summary>{rows(r.hidden)}</details>}
   </>;
@@ -104,29 +107,36 @@ export function ProblemList({ item, history }: { item: ProblemItem; history?: Re
 export function ProblemCard({ f, history }: { f: Finding; history?: ReportHistory }) {
   const { analysis } = useAnalysis();
   const linked = useLinkedFinding(f.id);
+  const [opened, setOpened] = useState(false);
   const comparison = history?.load.state === 'ready' ? history.load.value : null;
   const status = comparison?.findings.find(s => s.findingID === f.id);
-  const badge = comparison ? findingBadge(status) : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));
+  // Compared with the analysis this one went on from, the state would only repeat the mark.
+  const told = comparison?.baseline != null && comparison.baseline.runID === analysis.earlier?.run;
+  const badge = comparison ? findingBadge(status && told ? { ...status, state: null } : status)
+    : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));
   const place = f.places?.[0];
   const checklist = analysis.checklist.find(c => c.id === f.problem?.checklist);
+  const fixed = f.problem?.verdict === 'fixed';
   return <div className="card report-card report-finding an-problem" data-linked={linked || undefined}>
-    <details data-finding-id={f.id} className="finding-card">
+    <details data-finding-id={f.id} className="finding-card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
       <summary>
         <strong>{f.displayTitle ?? f.title}</strong>
         <span className="an-problem-marks">
           <Severity value={f.severity} />
           <Verdict f={f} />
-          <Occurs f={f} />
+          {!fixed && <Occurs f={f} />}
+          <Since f={f} />
           {linked && <span className="badge pill finding-linked-badge">{findingActionsKo.linked}</span>}
           {badge && <span className="badge pill tone-plain">{badge}</span>}
           <IssueBadge issue={status?.issue} />
           {place ? <span className="where"><ReportPath value={sourceLocation(place.path, place.start, place.end)} /></span> : <span className="an-kind">{checklist?.name ?? p.noCode}</span>}
         </span>
+        {fixed && f.problem?.verdictReason && <span className="an-fixed-by">{f.problem.verdictReason}</span>}
       </summary>
-      <div className="finding-body"><ProblemBody f={f} />
+      <div className="finding-body"><ProblemBody f={f} opened={opened} />
         <FindingActions f={f} />
         {comparison && status && history && <FindingHistory api={history.api} comparison={comparison} status={status}
-          entry={status.fingerprint ? comparison.entries.find(e => e.fingerprint === status.fingerprint) : undefined} onChanged={history.reload} />}
+          entry={status.entry} onChanged={history.reload} />}
       </div>
     </details>
   </div>;
@@ -136,7 +146,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
   return <div className="an-row"><dt>{name}</dt><dd>{children}</dd></div>;
 }
 
-function ProblemBody({ f }: { f: Finding }) {
+function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
   const { analysis, openChecklist } = useAnalysis();
   const x = f.problem;
   const checklist = analysis.checklist.find(c => c.id === x?.checklist);
@@ -154,6 +164,7 @@ function ProblemBody({ f }: { f: Finding }) {
       </Row>}
       {f.recommendation && <Row name={p.fix}>{f.recommendation}</Row>}
       {checks.length > 0 && <Row name={p.verification}>{checks.length === 1 ? checks[0] : <ul>{checks.map((c, i) => <li key={i}>{c}</li>)}</ul>}</Row>}
+      {x?.earlier && <Row name={t.earlier.since}><EarlierNotes f={f} x={x} opened={opened} /></Row>}
       {(x?.verdictReason || x?.recordedSeverity || x?.recordedItem) && <Row name={p.recheck}>
         {x.verdictReason && <p><Verdict f={f} /> {x.verdictReason}</p>}
         {x.recordedSeverity && <p>{p.severityChanged(label(reportKo.severity, x.recordedSeverity), label(reportKo.severity, f.severity))}</p>}
@@ -167,14 +178,18 @@ function ProblemBody({ f }: { f: Finding }) {
   </>;
 }
 
-// The evidence of a problem: the code or document lines, then the commands whose result shows it.
+// The evidence of a problem: the code or document lines, then the commands whose result shows it. Of
+// a fixed one it is what the recheck named; where it named no lines, those where the problem stood.
 function ProblemEvidence({ f }: { f: Finding }) {
-  const cited = f.evidence.filter(e => e.path && e.lines);
+  const fixed = f.problem?.verdict === 'fixed';
+  const lines = f.evidence.filter(e => e.path && e.lines);
+  const named = fixed ? lines.filter(e => f.counter.includes(e.id)) : [];
+  const cited = named.length > 0 ? named : lines;
   const lead = cited.find(e => e.kind === 'code' && e.excerpt);
   const commands = [...new Set([...(f.problem?.commands ?? []), ...f.evidence.flatMap(e => e.command ?? [])])];
   if (cited.length === 0 && commands.length === 0) return null;
   return <section className="an-evidence">
-    <h6>{p.evidence}</h6>
+    <h6>{fixed ? p.fixedEvidence : p.evidence}</h6>
     {lead?.excerpt && lead.path && lead.lines && <ReportPreview path={lead.path} start={lead.lines.start} end={lead.lines.end} excerpt={lead.excerpt} title={f.displayTitle ?? f.title} />}
     {cited.length > 0 && <ul className="an-evidence-places">{cited.map(e => <li key={e.id}><Place at={{ path: e.path!, ...e.lines! }} /></li>)}</ul>}
     {commands.length > 0 && <div className="an-evidence-commands"><b>{p.commands}</b><CommandRefs ids={commands} /></div>}

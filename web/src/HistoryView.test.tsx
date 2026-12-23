@@ -91,6 +91,28 @@ describe('comparison contract parsing', () => {
     expect(() => parseComparison(baseline, RUN)).toThrow();
   });
 
+  // TC-1933: the problems of one function have one fingerprint. The ones that went on from the last
+  // analysis have entries of their own, and each finding has the entry that names it.
+  it('gives each problem of one function the entry that names it', () => {
+    const doc = clone(example) as Record<string, any>;
+    const [went, fixed, fresh] = doc.findings.map((f: { finding_id: string }) => f.finding_id);
+    const at = clone(example.entries.find(e => e.current.length > 0)!);
+    const entry = (state: string, current: string[], baseline: string[]) =>
+      ({ ...at, state, current: current.map(finding_id => ({ ...at.current[0], finding_id })), baseline: baseline.map(finding_id => ({ ...at.current[0], finding_id })) });
+    doc.entries = [entry('new', [fresh], []), entry('persisting', [went], [went]), entry('resolved_observed', [], [fixed]), entry('resolved_observed', [], ['problem_gone'])];
+    doc.counts = { ...doc.counts, new: 1, persisting: 1, resolved_observed: 2 };
+    doc.findings.forEach((f: Record<string, unknown>, i: number) => Object.assign(f, { fingerprint: at.fingerprint, state: ['persisting', 'resolved_observed', 'new'][i] ?? null }));
+    const c = parseComparison(doc, RUN);
+    expect(c.findings.map(f => f.entry?.state ?? null)).toEqual(doc.findings.map((f: { state: string | null }) => f.state));
+    expect(c.findings[1]!.entry!.baseline.map(o => o.findingID)).toEqual([fixed]);
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    show(c);
+    expect(screen.getByText('기준에만 있던 발견 (2)')).toBeTruthy();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it('asks for the shown revision', async () => {
     const m = mockFetch(() => json(200, example));
     await createApi({ fetch: m.fetch }).getComparison(RUN, example.revision);

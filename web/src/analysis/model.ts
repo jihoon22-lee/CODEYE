@@ -31,6 +31,8 @@ export type ProblemResult = {
   text?: string; count: number; unconfirmed: number; folded: number; findings: string[];
   // Problems that stand away from what the pull request of the run changed; empty for every other run.
   outside: string[];
+  // Problems of an earlier analysis that are no longer there; no count of the item holds them.
+  fixed: string[];
   wrong: string[]; hidden: string[]; lookedAt: LookedAt[];
   // outsideChange: the promises of the documents the change of a pull request does not touch.
   promises?: Record<PromiseResult, number> & { outsideChange?: number };
@@ -59,8 +61,12 @@ export type AnalysisCommand = {
   id: string; stage: StageID; kind: string; purpose?: string; command: string; state: string; exit: number | null; signal?: string;
   started: string; ended?: string; ready?: boolean; output?: SavedFile; screen?: SavedFile;
 };
+// The analysis this one went on from, and how many of the problems the items list are new and what
+// became of the others.
+export type EarlierAnalysis = { run: string; finished: string; new: number; kept: number; confirmed: number; fixed: number; notChecked: number };
 export type StagedAnalysis = {
   overview?: string;
+  earlier?: EarlierAnalysis;
   stages: AnalysisStage[];
   results: { [K in ProblemItem]: ProblemResult } & { implementation: ImplementationResult; not_done: NotDoneResult };
   priorities: { finding: string; reason: string }[];
@@ -69,12 +75,17 @@ export type StagedAnalysis = {
   recipes: Recipe[];
   commands: AnalysisCommand[];
 };
+// Where a problem of an earlier analysis comes from and what this one made of it. commands are those
+// of evidenceRun: the same number is another command here. changed: the code it stands on changed
+// and nobody looked at the problem again since; gone: its places the source no longer has.
+export type EarlierProblem = { state: string; foundRun: string; foundAt: string; evidenceRun: string; commands: string[]; changed: boolean; gone: string[] };
 // What a stage recorded about one finding (finding.problem); tool findings have none. occurs is how
-// often it happens; a report from before the stages said so has none.
+// often it happens; a report from before the stages said so has none. earlier: only a problem an
+// earlier analysis found has it.
 export type Problem = {
   id: string; stage: StageID; item: string; recordedItem?: string; recordedSeverity?: string; occurs?: string;
   verdict?: string; verdictReason?: string; brokenPromise?: string; userHarm?: string;
-  checklist?: string; promise?: string; commands: string[];
+  checklist?: string; promise?: string; commands: string[]; earlier?: EarlierProblem;
 };
 
 const invalid = (): never => {
@@ -133,7 +144,7 @@ function problemResult(v: unknown, known: (id: string) => string): ProblemResult
   const findings = array(r.finding_ids, x => known(str(x)));
   const out: ProblemResult = present({
     text: text(r.text), count: count(r.count), unconfirmed: count(r.unconfirmed), folded: r.folded === undefined ? 0 : count(r.folded), findings,
-    outside: list(r.outside_finding_ids, x => known(str(x))),
+    outside: list(r.outside_finding_ids, x => known(str(x))), fixed: list(r.fixed_finding_ids, x => known(str(x))),
     wrong: array(r.wrong_finding_ids, x => known(str(x))), hidden: list(r.hidden_finding_ids, x => known(str(x))),
     lookedAt: array(r.looked_at, lookedAt),
     promises: r.promises === undefined ? undefined : (() => {
@@ -160,6 +171,10 @@ export function parseStagedAnalysis(value: unknown, findingIDs: Iterable<string>
   const notDone = object(r.not_done);
   return present({
     overview: text(a.overview),
+    earlier: a.earlier === undefined ? undefined : (() => {
+      const e = object(a.earlier);
+      return { run: str(e.run_id), finished: str(e.finished_at), new: count(e.new), kept: count(e.kept), confirmed: count(e.confirmed), fixed: count(e.fixed), notChecked: count(e.not_checked) };
+    })(),
     stages: (a.stages as unknown[]).map(stage),
     results: {
       error: problemResult(r.error, known), vulnerability: problemResult(r.vulnerability, known),
@@ -215,18 +230,26 @@ export function parseProblem(v: unknown): Problem {
   const p = object(v);
   return present({ id: str(p.id), stage: stageID(p.stage), item: str(p.result_item), recordedItem: text(p.recorded_item), recordedSeverity: text(p.recorded_severity),
     occurs: text(p.occurs), verdict: text(p.verdict), verdictReason: text(p.verdict_reason), brokenPromise: text(p.broken_promise), userHarm: text(p.user_harm),
-    checklist: text(p.checklist_id), promise: text(p.promise_id), commands: array(p.commands, str) });
+    checklist: text(p.checklist_id), promise: text(p.promise_id), commands: array(p.commands, str),
+    earlier: p.earlier === undefined ? undefined : (() => {
+      const e = object(p.earlier);
+      return { state: str(e.state), foundRun: str(e.found_run_id), foundAt: str(e.found_at), evidenceRun: str(e.evidence_run_id), commands: array(e.commands, str), changed: e.changed === true, gone: list(e.gone, str) };
+    })() });
 }
 
+// A problem whose verdict an earlier analysis gave: this one did not argue it again.
+export const judgedEarlier = (x: Problem) => x.earlier?.state === 'kept' || x.earlier?.state === 'not_checked';
+
 // Where a finding stands among the result items: its list, the fold of what stands outside the
-// change of a pull request, the refuted fold or the fold of what a person's judgement hid. null for
-// a finding no item lists (a tool finding).
-export type ProblemPlace = { item: ProblemItem; list: 'open' | 'outside' | 'wrong' | 'hidden' };
+// change of a pull request, of what is fixed, of what is wrong or of what a person's judgement hid.
+// null for a finding no item lists (a tool finding).
+export type ProblemPlace = { item: ProblemItem; list: 'open' | 'outside' | 'fixed' | 'wrong' | 'hidden' };
 export function problemPlace(analysis: StagedAnalysis, id: string): ProblemPlace | null {
   for (const item of PROBLEM_ITEMS) {
     const r = analysis.results[item];
     if (r.findings.includes(id)) return { item, list: 'open' };
     if (r.outside.includes(id)) return { item, list: 'outside' };
+    if (r.fixed.includes(id)) return { item, list: 'fixed' };
     if (r.wrong.includes(id)) return { item, list: 'wrong' };
     if (r.hidden.includes(id)) return { item, list: 'hidden' };
   }

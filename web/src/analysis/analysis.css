@@ -17,12 +17,18 @@
 .staged-report .an-kind { color: var(--report-muted); font-size: .8rem; }
 .staged-report .an-empty { margin: .5rem 0; color: var(--report-muted); }
 
+.staged-report .an-earlier { max-width: none; margin: .5rem 0 0; font-size: .92rem; }
+.staged-report .an-fixed-by { display: block; margin-top: .25rem; font-size: .87rem; }
+/* The opened problem says it with the rest of what the recheck found. */
+.finding-card[open] > summary .an-fixed-by { display: none; }
+
 /* a state: its sign and its word, the colour repeats them */
 .an-state { display: inline-flex; align-items: baseline; padding: 0 .5rem; border: 1px solid var(--cy-neutral-edge); border-radius: 999px; background: var(--cy-neutral-soft); color: var(--cy-neutral); font-size: .78rem; font-weight: 650; line-height: 1.75; white-space: nowrap; }
 .an-state > span { margin-inline-end: .3rem; }
 .an-state[data-tone='ok'] { border-color: var(--cy-ok-edge); background: var(--cy-ok-soft); color: var(--cy-ok); }
 .an-state[data-tone='warn'] { border-color: var(--cy-warn-edge); background: var(--cy-warn-soft); color: var(--cy-warn); }
 .an-state[data-tone='bad'] { border-color: var(--cy-bad-edge); background: var(--cy-bad-soft); color: var(--cy-bad); }
+.an-state[data-tone='info'] { border-color: var(--cy-info-edge); background: var(--cy-info-soft); color: var(--cy-info); }
 .an-state[data-tone='muted'] { border-style: dashed; }
 
 /* first page */

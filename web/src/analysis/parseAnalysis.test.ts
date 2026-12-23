@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import example from '../../../examples/report-stages.json';
+import continuedExample from '../../../examples/report-stages-continued.json';
 import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { parseAnalysisReport } from '../analysisReport';
@@ -85,6 +86,28 @@ describe('report.analysis of a staged run', () => {
       expect(r.findings.filter(f => f.problem)).not.toHaveLength(0);
       expect(r.findings.filter(f => f.problem && 'occurs' in f.problem)).toHaveLength(0);
     }
+  });
+
+  // TC-1933
+  it('reads what became of the problems of the last analysis', () => {
+    const r = parse(stagedReport(continuedExample));
+    const a = r.analysis!, last = continuedExample.analysis.earlier;
+    expect(a.earlier).toEqual({ run: last.run_id, finished: last.finished_at, new: 1, kept: 5, confirmed: 2, fixed: 1, notChecked: 1 });
+    const [fixed] = continuedExample.analysis.results.error.fixed_finding_ids;
+    expect(PROBLEM_ITEMS.map(item => a.results[item].fixed)).toEqual([[fixed], [], [], []]);
+    expect(problemPlace(a, fixed!)).toEqual({ item: 'error', list: 'fixed' });
+    const earlierOf = (id: string) => r.findings.find(f => f.id === id)!.problem!.earlier;
+    expect(earlierOf('problem_test-create-loan-limit')).toEqual({ state: 'not_checked', foundRun: last.run_id, foundAt: last.finished_at, evidenceRun: last.run_id, commands: ['C8', 'C50'], changed: true, gone: [] });
+    expect(earlierOf('problem_review-delete-book-any-member')).toMatchObject({ state: 'kept', commands: ['C51'], changed: false });
+    expect(earlierOf('problem_review-return-loan-fee-one-day-short')).toBeUndefined();
+    const unknown = stagedReport(continuedExample);
+    unknown.analysis.results.error.fixed_finding_ids = ['problem_nowhere'];
+    expect(() => parse(unknown)).toThrow(TypeError);
+    // A first analysis has nothing of it.
+    const first = parse(stagedReport(example));
+    expect(first.analysis).not.toHaveProperty('earlier');
+    expect(PROBLEM_ITEMS.map(item => first.analysis!.results[item].fixed)).toEqual([[], [], [], []]);
+    expect(first.findings.filter(f => f.problem && 'earlier' in f.problem)).toHaveLength(0);
   });
 
   it('refuses an analysis whose item names a finding the report does not hold, or that misses a stage', () => {

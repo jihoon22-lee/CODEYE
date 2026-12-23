@@ -9,7 +9,8 @@ import { MeasuredResults, SecretResults, StaticToolResults, Table, TestRunOvervi
 import { CommandList, CommandRefs, SavedScreen, duration } from './Commands';
 import { ResultState, StageState, State, useAnalysis } from './context';
 import { AppLine, ReviewLine, TestLine } from './Implementation';
-import type { AnalysisStage, ResultItem, StageID } from './model';
+import { Since } from './Earlier';
+import { judgedEarlier, type AnalysisStage, type ResultItem, type StageID } from './model';
 import { ReasonLines } from './NotDone';
 import { Occurs, Place, Verdict } from './Problems';
 import { ProblemLinks } from './Promises';
@@ -195,9 +196,10 @@ function AppTable(): ReactNode {
   return <Part title={s.checks}><Table head={[m.item, m.app]} rows={rows.map(c => [c.name,
     <ul key="a" className="an-tried">{c.app.checks.map(x => <li key={x.id}><AppLine x={x} screens={false} /></li>)}</ul>])} /></Part>;
 }
+// The problems this analysis argued; one it kept as it was has the verdict of the last analysis.
 function VerdictTable(): ReactNode {
   const { report } = useAnalysis();
-  const rows = report.findings.filter(f => f.problem?.verdict);
+  const rows = report.findings.filter(f => f.problem?.verdict && !judgedEarlier(f.problem));
   if (rows.length === 0) return null;
   const often = rows.some(f => f.problem!.occurs);
   return <Part title={s.verdicts}><Table head={[t.fields.problem_id!, t.fields.result!, ...(often ? [t.fields.occurs!] : []), t.fields.reason!]} rows={rows.map(f => [
@@ -212,7 +214,7 @@ export function Priorities({ heading = true }: { heading?: boolean }): ReactNode
   const list = <ol className="an-priorities">{rows.map(({ f, reason }) => <li key={f.id}>
     <button type="button" className="linklike" data-open-finding={f.id} onClick={() => openFinding(f.id)}>{f.displayTitle ?? f.title}</button>
     <p className="an-priority-meta">{reason}</p>
-    <p className="an-priority-marks"><span className="an-kind">{label(t.items, f.problem?.item ?? '')}</span> <span className="an-kind">{reportKo.severityBadge(label(reportKo.severity, f.severity))}</span> <Verdict f={f} /> <Occurs f={f} /></p>
+    <p className="an-priority-marks"><span className="an-kind">{label(t.items, f.problem?.item ?? '')}</span> <span className="an-kind">{reportKo.severityBadge(label(reportKo.severity, f.severity))}</span> <Verdict f={f} /> <Occurs f={f} />{analysis.earlier && <> <Since f={f} /></>}</p>
   </li>)}</ol>;
   return heading ? <Part title={s.priorities}>{list}</Part> : list;
 }

@@ -100,12 +100,20 @@ func continuedRun(t *testing.T, first Report) *stagesRun {
 	s.set("code_review", "problems", []any{map[string]any{"id": newProblem, "result_item": "error", "severity": "medium", "title": "연체료를 하루 적게 매긴다",
 		"condition": "반납일을 넘겨 책을 돌려줄 때", "impact": "연체료가 늘 하루치 모자란다", "locations": []any{"app/loans.py:92"}, "fix": "반납한 날도 늦은 날로 센다", "occurs": "usual", "checklist_id": "return-loan"}})
 	s.symbols["app/loans.py:92"] = "return_loan"
-	for _, x := range s.lines { // the function of the loan stands seven lines lower
-		if x.Path == "app/loans.py" && x.StartLine == 31 {
+	// The function of the loan stands seven lines lower, so other lines are now where the last
+	// analysis saw its problems.
+	for i, x := range s.lines {
+		switch at := &s.lines[i]; {
+		case x.Path != "app/loans.py":
+		case x.StartLine == 31:
 			x.Anchor, x.StartLine = 38, 38
 			s.lines = append(s.lines, x)
 			x.Anchor, x.StartLine, x.Text = 92, 92, "    fee = (days_late - 1) * FEE_PER_DAY"
 			s.lines = append(s.lines, x)
+		case x.StartLine == 39:
+			at.Text = "    with connect() as db:"
+		case x.StartLine == 88:
+			at.Text = "    days_late = (date.today() - due).days"
 		}
 	}
 
@@ -313,19 +321,15 @@ func TestCountsOfTheProblemsThatWentOn(t *testing.T) {
 	if slices.Contains(r.Summary.Priorities, fixed) || slices.Contains(r.Overview.Opening.Actions, fixed) || r.Summary.Areas.ByReason[RefRecheckFixed] != 1 {
 		t.Errorf("a fixed problem is one to check: %+v, %v", r.Summary, r.Overview.Opening.Actions)
 	}
-}
 
-// TC-1925: the report of a first analysis says nothing of an earlier one. One
-// that went on from an analysis without problems says so.
-func TestAnAnalysisThatWentOnFromNothing(t *testing.T) {
-	s := newStagesRun(t)
-	r := s.build(t)
-	if body := canonical(t, r); r.Analysis.Earlier != nil || bytes.Contains(body, []byte(`"earlier"`)) || bytes.Contains(body, []byte("fixed_finding_ids")) {
-		t.Errorf("a first analysis comes from %+v", r.Analysis.Earlier)
+	// A first analysis says nothing of an earlier one; one that went on from an
+	// analysis without problems says so.
+	if body := canonical(t, first); bytes.Contains(body, []byte(`"earlier"`)) || bytes.Contains(body, []byte("fixed_finding_ids")) {
+		t.Errorf("a first analysis comes from %+v", first.Analysis.Earlier)
 	}
 	s = newStagesRun(t)
-	s.nth, s.earlier = 1, &stagedoc.Earlier{Earlier: checklist.Earlier{RunID: r.RunID, FinishedAt: r.CreatedAt}}
-	if got, want := s.build(t).Analysis.Earlier, (AnalysisEarlier{RunID: r.RunID, FinishedAt: r.CreatedAt, New: 11}); got == nil || *got != want {
+	s.nth, s.earlier = 1, &stagedoc.Earlier{Earlier: checklist.Earlier{RunID: first.RunID, FinishedAt: first.CreatedAt}}
+	if got, want := s.build(t).Analysis.Earlier, (AnalysisEarlier{RunID: first.RunID, FinishedAt: first.CreatedAt, New: 11}); got == nil || *got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 }
@@ -409,57 +413,43 @@ func TestProblemsGoOnFromReportToReport(t *testing.T) {
 	}
 }
 
-// TC-1925: a problem of files that are gone keeps what it is known by and says
-// where it was. Argued again it stands where the recheck found it, and the next
-// analysis is told no more of the old places.
-func TestAProblemWhoseFilesAreGone(t *testing.T) {
+// TC-1925: a problem whose files are gone says so and where it was until an
+// analysis sees it is there, for the next one to argue it again: a verdict that
+// settles nothing, or that it is not of this source, is no such sight. It stands
+// where the recheck saw it, known by what it was known by.
+func TestChangedCodeIsToldUntilTheProblemIsSeen(t *testing.T) {
 	first := newStagesRun(t).build(t)
-	run := func(verdicts ...any) (*stagesRun, Report) {
+	gone := []string{"app/loans.py:31-46", "app/db.py:30"}
+	for verdict, told := range map[string]bool{"": true, VerdictUnconfirmed: true, VerdictWrong: true, VerdictFixed: true, VerdictReproduced: false, VerdictByCode: false} {
 		s := newStagesRun(t)
 		s.nth, s.earlier = 1, goOn(t, first, nil, nil)
 		_, p := s.carried(t, confirmedMoved)
 		delete(p.Entry, "locations")
 		delete(p.Verdict, "locations")
-		p.State, p.Gone = stagedoc.ProblemGone, []string{"app/loans.py:31-46", "app/db.py:30"}
-		s.set("code_review", "problems", []any{})
-		s.set("recheck", "verdicts", verdicts)
-		return s, s.build(t)
-	}
-	_, r := run()
-	f := r.finding(t, "problem_"+confirmedMoved)
-	if x := f.Problem.Earlier; x.State != EarlierNotChecked || !x.Changed || !slices.Equal(x.Gone, []string{"app/loans.py:31-46", "app/db.py:30"}) || len(f.Locations) != 0 || !slices.Equal(f.FingerprintBasis.Paths, []string{"app/loans.py"}) {
-		t.Errorf("%+v at %v, known by %+v", x, f.Locations, f.FingerprintBasis)
-	}
-	if next := goOn(t, r, nil, nil); !slices.Equal(guide.Entry(next.Problems[slices.IndexFunc(next.Problems, func(p stagedoc.Problem) bool { return carriedID(p.Problem) == confirmedMoved })].Entry).Strs("locations"), []string{"app/loans.py:31-46", "app/db.py:30"}) {
-		t.Errorf("%s", indent(t, next))
-	}
-
-	_, r = run(map[string]any{"problem_id": confirmedMoved, "verdict": "confirmed_by_code", "reason": "빌리는 함수가 app/lending.py로 옮겨 갔고 막는 조건은 그대로 없다", "locations": []any{"app/lending.py:12-27"}, "occurs": "sometimes", "broken_promise": "", "user_harm": "책을 받지 못한다"})
-	f = r.finding(t, "problem_"+confirmedMoved)
-	if x := f.Problem.Earlier; x.State != EarlierConfirmed || x.Changed || x.Gone != nil || len(f.Locations) != 1 || f.Locations[0].Path != "app/lending.py" || f.Fingerprint != first.finding(t, f.ID).Fingerprint {
-		t.Errorf("%+v at %v", x, f.Locations)
-	}
-}
-
-// TC-1925: a problem whose code changed says so until an analysis sees it is
-// there, for the next one to argue it again: a verdict that settles nothing, or
-// that it is not of this source, is no such sight.
-func TestChangedCodeIsToldUntilTheProblemIsSeen(t *testing.T) {
-	first := newStagesRun(t).build(t)
-	for verdict, told := range map[string]bool{"": true, VerdictUnconfirmed: true, VerdictWrong: true, VerdictFixed: true, VerdictReproduced: false, VerdictByCode: false} {
-		s := newStagesRun(t)
-		s.nth, s.earlier = 1, goOn(t, first, nil, map[string]string{confirmedMoved: stagedoc.ProblemChanged})
-		_, p := s.carried(t, confirmedMoved)
-		p.Gone = []string{"app/db.py:30"}
+		p.State, p.Gone = stagedoc.ProblemGone, gone
 		s.set("code_review", "problems", []any{})
 		verdicts := []any{}
 		if verdict != "" {
-			verdicts = append(verdicts, map[string]any{"problem_id": confirmedMoved, "verdict": verdict, "reason": "다시 빌려 보았다", "evidence": []any{"C51"}, "locations": []any{"app/loans.py:31-46"}, "occurs": "sometimes", "broken_promise": "", "user_harm": "책을 받지 못한다"})
+			verdicts = append(verdicts, map[string]any{"problem_id": confirmedMoved, "verdict": verdict, "reason": "빌리는 함수가 옮겨 간 곳에서 다시 빌려 보았다", "evidence": []any{"C51"}, "locations": []any{"app/lending.py:12-27"}, "occurs": "sometimes", "broken_promise": "", "user_harm": "책을 받지 못한다"})
 		}
 		s.set("recheck", "verdicts", verdicts)
-		x := s.build(t).finding(t, "problem_"+confirmedMoved).Problem
-		if x.Earlier.Changed != told || slices.Equal(x.Earlier.Gone, p.Gone) != told || cmp.Or(verdict, VerdictReproduced) != x.Verdict {
+		r := s.build(t)
+		f := r.finding(t, "problem_"+confirmedMoved)
+		if x := f.Problem; x.Earlier.Changed != told || slices.Equal(x.Earlier.Gone, gone) != told || cmp.Or(verdict, VerdictReproduced) != x.Verdict {
 			t.Errorf("%q: %s, %+v", verdict, x.Verdict, x.Earlier)
+		}
+		if f.Fingerprint != first.finding(t, f.ID).Fingerprint || !slices.Equal(f.FingerprintBasis.Paths, []string{"app/loans.py"}) {
+			t.Errorf("%q: known by %+v", verdict, f.FingerprintBasis)
+		}
+		if seen := len(f.Locations) == 1 && f.Locations[0].Path == "app/lending.py"; !told && !seen || verdict == "" && len(f.Locations) > 0 {
+			t.Errorf("%q: at %v", verdict, f.Locations)
+		}
+		if verdict != "" {
+			continue
+		}
+		next := goOn(t, r, nil, nil).Problems
+		if at := slices.IndexFunc(next, func(p stagedoc.Problem) bool { return carriedID(p.Problem) == confirmedMoved }); !slices.Equal(guide.Entry(next[at].Entry).Strs("locations"), gone) {
+			t.Errorf("the next analysis is told of %s", indent(t, next[at]))
 		}
 	}
 }

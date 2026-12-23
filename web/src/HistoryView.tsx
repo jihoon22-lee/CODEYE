@@ -126,7 +126,7 @@ function ComparisonHeader({ c }: { c: Comparison }) {
             ) : (
               <ul>
                 {gone.map((e) => (
-                  <li key={e.fingerprint}>
+                  <li key={e.fingerprint + e.baseline[0]?.findingID}>
                     <strong>{stateText(e.state)}</strong> · {pick(t.producers, e.producer, (raw) => raw)} <code>{e.analyzer}</code> <code>{e.rule}</code>
                     {e.baseline.filter((o) => o.path !== '').map((o) => (
                       <div key={o.findingID}>

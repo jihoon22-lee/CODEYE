@@ -53,7 +53,7 @@ function PromiseRow({ promise }: { promise: DocPromise }) {
   </article>;
 }
 
-// Links to problems, each with the item that lists it.
+// Links to problems, each with the item that lists it and, for one that is not open there, why.
 export function ProblemLinks({ ids }: { ids: string[] }) {
   const { findings, placeOf, openFinding } = useAnalysis();
   const rows = ids.flatMap(id => findings.get(id) ?? []);
@@ -61,6 +61,6 @@ export function ProblemLinks({ ids }: { ids: string[] }) {
   return <ul className="an-links">{rows.map(f => {
     const place = placeOf(f.id);
     return <li key={f.id}><button type="button" className="linklike" data-open-finding={f.id} onClick={() => openFinding(f.id)}>{f.displayTitle ?? f.title}</button>
-      {place && <span className="an-kind">{label(t.items, place.item)}{place.list === 'wrong' ? ` · ${t.verdict.wrong}` : place.list === 'outside' ? ` · ${t.change.outside}` : ''}</span>}</li>;
+      {place && <span className="an-kind">{label(t.items, place.item)}{place.list === 'wrong' || place.list === 'fixed' ? ` · ${t.verdict[place.list]}` : place.list === 'outside' ? ` · ${t.change.outside}` : ''}</span>}</li>;
   })}</ul>;
 }
