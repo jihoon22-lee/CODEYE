@@ -2043,7 +2043,9 @@ paths:
     patch:
       operationId: adminUpdateRuntimePaths
       x-codeye-status: implemented
-      description: 보낸 항목만 변경한다. 빈 문자열은 명시 경로를 해제한다. 다음 로컬 분석부터 사용한다.
+      description: >-
+        보낸 항목만 변경한다. 빈 문자열은 명시 경로를 해제한다. 다음 로컬 분석부터 사용한다. 바뀐 값이 있을 때만 감사 action
+        service.settings_set을 남기고, 남기지 못하면 저장을 되돌리고 503이다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       requestBody:
@@ -2084,7 +2086,9 @@ paths:
     put:
       operationId: adminPutOpenCode
       x-codeye-status: implemented
-      description: 관리형 설치의 OpenCode 경로와 모델을 저장한다. 빈 문자열은 해당 항목의 명시 설정을 지운다.
+      description: >-
+        관리형 설치의 OpenCode 경로와 모델을 저장한다. 빈 문자열은 해당 항목의 명시 설정을 지운다. 바뀐 값이 있을 때만 감사 action
+        service.settings_set을 남기고, 남기지 못하면 저장을 되돌리고 503이다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       requestBody:
@@ -2130,7 +2134,9 @@ paths:
     post:
       operationId: adminProbeOpenCode
       x-codeye-status: implemented
-      description: 관리자가 저장한 연결로 합성 입력을 한 번 보내고 확인 결과를 기록한다.
+      description: >-
+        관리자가 저장한 연결로 합성 입력을 한 번 보내고 확인 결과를 기록한다. 보내기 전에 감사 action service.settings_set을 남기며,
+        남기지 못하면 보내지 않고 503이다. 확인할 모델이 없으면 보내지도 남기지도 않는다.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
       responses:

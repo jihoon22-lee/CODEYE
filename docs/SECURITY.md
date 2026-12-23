@@ -140,7 +140,7 @@ TLS나 평문 HTTP의 공개 주소로 들을 때 `codeye up`은 controller에 l
   - 웹의 확인은 이 선택을 기본으로 켠다.
   - 링크 전용 계정은 재설정할 비밀번호가 없어 409 `RESET_NOT_APPLICABLE`이다.
 - `codeye up`·`codeye start`가 로그인시키는 사용자(설정의 사용자)는 관리자다. 그 서비스의 브라우저 세션은 7일이다. 다른 사용자는 이메일로 가입할 수 있다. [결정 기록](DECISIONS.md)
-- 관리자는 서비스 머신에서 실행할 언어 도구를 선택할 수 있다. 버전 확인과 분석에 지정한 프로그램을 서비스 Linux 계정으로 실행하므로 운영자가 관리하는 설치 경로를 사용한다. 감사 기록에는 설정 변경 요청과 관리자만 남긴다.
+- 관리자는 서비스 머신에서 실행할 언어 도구를 선택할 수 있다. 버전 확인과 분석에 지정한 프로그램을 서비스 Linux 계정으로 실행하므로 운영자가 관리하는 설치 경로를 사용한다. 저장한 관리자와 시각은 [감사 기록](#감사)에 남고 경로는 남지 않는다.
 - 관리자는 웹에서 Git host를 승인하고(`provider.added`) 서비스 설정을 바꾼다(`service.settings_set`). 서비스 설정은 다른 사용자용 스위치 둘과 예약 생략 `schedule_skip_unchanged`·`schedule_skip_max_age_hours`다. 모두 감사 행을 남긴다.
 
 ### 노드와 에이전트
@@ -487,6 +487,9 @@ manager는 정확히 일치하는 이메일 또는 기존 사용자 이름으로
 감사 기록은 `audit_events` 표 하나다(migration 0010). 행은 추가만 되며 UPDATE·DELETE·TRUNCATE를 trigger가 막는다. 열은 DB 시각 `occurred_at`, 행위자 종류 `actor_kind`(`user`, `operator_cli`, `node`, `system`, `anonymous`), 행위자 사용자·노드, 닫힌 목록의 `action`, 대상 `target_type`·`target_id`, 프로젝트, 요청 ID `X-Request-ID`, 4096바이트 이하의 작은 `detail` 객체다.
 
 - **같은 트랜잭션.** 상태를 바꾸는 기록은 그 변경과 같은 트랜잭션에서 쓴다. 감사 행을 쓰지 못하면 변경도 커밋되지 않고 요청은 503이다. 보고서 내보내기는 본문을 보내기 전에 기록하며, 기록에 실패하면 본문을 보내지 않는다. 로그인 실패·제한처럼 변경이 없는 사건은 그 사건만 따로 기록하고, 기록 실패는 요청 실패(503)다.
+- **서비스 머신의 파일에 저장하는 설정.** OpenCode 연결, 언어 도구 경로, GitHub token이다. 파일을 바꾼 바로 뒤에 감사 행을 쓰고, 쓰지 못하면 파일을 이전 내용으로 되돌린다. 되돌리지 못한 경우는 서비스 로그에 오류로 남는다.
+  - 거절한 저장은 기록하지 않는다. OpenCode 연결과 언어 도구 경로는 값이 그대로인 저장도 기록하지 않는다.
+  - OpenCode 연결 확인은 모델에 묻기 바로 전에 기록한다. 기록하지 못하면 묻지 않는다.
 - **detail 허용 목록.** detail은 코드에 적힌 key만 받고(pull request run의 `run.requested`는 번호 `pull_request`만 더한다) 값은 짧은 문자열·수·불리언·null·짧은 문자열 목록이다. 비밀번호, 토큰, secret, 소스 본문, 서버 경로, 모델 입력·추론, 판정 사유 본문은 key가 없어 저장할 수 없다(시도하면 요청이 실패한다). 로그인 기록의 `client_address`는 IPv4 주소 또는 IPv6 /64다.
 - **읽기.** `GET /audit`(관리자, 전체)과 `GET /projects/{id}/audit`(그 프로젝트의 manager·소유자, 그 프로젝트 행만). 시각·행위자·action·프로젝트로 거르고 id 내림차순 keyset으로 읽는다.
 - **로그인 제한 기록.** 잠금 하나에 `auth.login_throttled` 한 행만 남긴다(대량 시도 때 기록이 끝없이 늘지 않게). detail의 `scope`는 지연된 카운터(`pair`, `client`)다. 이후 거절은 세지 않는다.
@@ -501,7 +504,7 @@ action 목록(의미가 같은 이름은 묶음):
 | 인증 | `auth.login_succeeded`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`, `auth.password_change_failed`, `auth.password_set`(운영자 CLI), `auth.password_reset`(관리자의 재설정. 사용자에게 보이는 재설정 안내는 기간이 지나면 사라지며 따로 감사하지 않음), `auth.login_link_issued`(운영자 CLI), `auth.login_email_set`(링크 전용 계정이 이메일·비밀번호를 정함. 주소 없음) |
 | 계정 | `user.created`, `user.disabled`, `user.enabled`(되살릴 때의 관리자 역할), `user.admin_granted`, `user.admin_revoked` |
 | 접근 | `source_root.added`, `source_root.granted`, `source_root.grant_revoked`, `source_root.everyone_set`, `provider.added` |
-| 서비스·계정 | `service.settings_set`(바뀐 설정 값), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음), `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(개인 토큰: host, 확인 결과, 지운 계정의 user_id. token과 GitHub 계정 없음) |
+| 서비스·계정 | `service.settings_set`(대상 `settings`는 바뀐 설정 값, `opencode`와 `runtime_paths`는 `kind`: 저장 `save`, 연결 확인 `probe`), `account.github_token_set`·`account.github_token_removed`(host와 GitHub 계정 이름만, token 없음), `github.credential_checked`(관리자의 다시 확인: host, 결과, GitHub 계정. token 없음), `account.git_credential_saved`·`account.git_credential_checked`·`account.git_credential_removed`(개인 토큰: host, 확인 결과, 지운 계정의 user_id. token과 GitHub 계정 없음) |
 | 프로젝트 | `project.registered`, `project.revised`, `project.member_set`, `project.member_removed`, `project.renamed`(새·이전 이름), `project.archived`, `project.unarchived`, `project.deletion_requested`(삭제 요청. 이름과 run 수), `project.deletion_retried`(실패한 삭제의 다시 시도. 표 아래), `project.checklist_saved`(점검 목록이나 실행 방법을 고침. 판 번호), `project.deleted`(백그라운드 작업이 행과 파일을 모두 지운 뒤 요청한 사용자로. 이름과 지운 run 수) |
 | 실행·결과 | `run.requested`, `run.cancel_requested`, `run.recovery_confirmed`(recovery_required attempt의 프로세스가 끝났다는 사람의 확인), `report.exported`, `finding_review.recorded`, `finding_issue.created` |
 | 보존 | `storage.retention_applied`(`codeye cleanup --apply`는 운영자 CLI, 주기 정리의 `apply`는 행위자 종류 `system`. 지운 수·바이트·기준 일수) |

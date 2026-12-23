@@ -4,14 +4,29 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 )
 
-type testRuntimePaths struct{}
+type testRuntimePaths struct {
+	// saves counts the Save calls; saving runs in each before its record,
+	// and undo is why the earlier settings cannot come back without one.
+	saves  int
+	saving func()
+	undo   error
+}
 
 func (*testRuntimePaths) Get() (RuntimePathSettings, error) {
 	return RuntimePathSettings{Editable: true, AutoDetect: true, Paths: map[string]string{}, AutomaticPaths: map[string]string{"go": "/service/bin/go"}}, nil
 }
-func (m *testRuntimePaths) Save(ctx context.Context, paths map[string]string) (RuntimePathSettings, error) {
+func (m *testRuntimePaths) Save(ctx context.Context, paths map[string]string, record func() error) (RuntimePathSettings, error) {
+	m.saves++
+	if m.saving != nil {
+		m.saving()
+	}
+	if err := record(); err != nil {
+		return RuntimePathSettings{}, &instance.UnrecordedError{Err: err, Undo: m.undo}
+	}
 	v, _ := m.Get()
 	v.Paths = paths
 	return v, nil

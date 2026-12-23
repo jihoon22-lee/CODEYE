@@ -956,11 +956,11 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `POST /admin/github-credentials/token/remove` | `{host}` | 200 `GitHubCredential`. 관리자가 저장한 토큰(`source: "administrator"`)만 지운다. 설정이 준 토큰이나 저장된 토큰이 없으면 409, 모르는 호스트 404. 감사 `account.github_token_removed`(host) |
 | `GET /admin/github-credentials/permissions?host=H&repository=OWNER/REPO` | — | 200 `GitHubPermissionCheck`. 플랫폼 인증정보가 저장소에서 할 수 있는 일을 GET 요청만으로 확인한다. 표 아래 |
 | `GET /admin/runtime-paths` | — | 관리자에게 로컬 도구의 수동 지정 값(`paths`), 시작 시 찾은 기본값(`automatic_paths`), `auto_detect`와 `editable`을 반환한다. |
-| `PATCH /admin/runtime-paths` | `{"paths":{"java":"/opt/jdk-21","go":""}}` | Python·JDK·Go·Cargo·Node 중 보낸 키만 한 번에 저장한다. 빈 문자열은 수동 지정을 해제한다. 일반 사용자 또는 CSRF 오류는 403, 별도 controller는 409, 알 수 없는 키는 400, 실행 파일 확인 실패는 422와 해당 키를 반환한다. [사용 안내서](GUIDE.md#언어-도구-경로) |
+| `PATCH /admin/runtime-paths` | `{"paths":{"java":"/opt/jdk-21","go":""}}` | Python·JDK·Go·Cargo·Node 중 보낸 키만 한 번에 저장한다. 빈 문자열은 수동 지정을 해제한다. 일반 사용자 또는 CSRF 오류는 403, 별도 controller는 409, 알 수 없는 키는 400, 실행 파일 확인 실패는 422와 해당 키를 반환한다. 값이 바뀐 저장은 감사 `service.settings_set`을 남기고, 남기지 못하면 저장을 되돌리고 503이다([감사](SECURITY.md#감사)). [사용 안내서](GUIDE.md#언어-도구-경로) |
 | `GET /admin/opencode` | — | 저장한 경로와 모델, 수정 가능 여부, 현재 선택된 모델과 연결 확인 결과, 설정 파일의 등록 모델. 표 아래 |
 | `PUT /admin/opencode` | `{executable, config_file, credential_file, model, opencode_login?, opencode_data_dir?}` | 관리형 서비스의 로컬 OpenCode 설정을 교체한다. 표 아래 |
 | `GET /admin/opencode/detected` | — | 서비스 계정이 이 머신에서 쓸 수 있는 것을 찾아 알린다. 아무것도 적용하지 않는다. 표 아래 |
-| `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](DECISIONS.md)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
+| `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 보내기 전에 감사 `service.settings_set`을 남기며, 남기지 못하면 보내지 않고 503이다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](DECISIONS.md)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
 | `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
@@ -1027,6 +1027,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - 경로는 절대 경로 또는 서비스 계정의 `~/`로 입력한다. 빈 값은 설치 기본값을 쓴다.
 - 저장은 모델을 호출하지 않으며 새 분석부터 적용된다.
+- 값이 바뀐 저장은 감사 `service.settings_set`을 남기고, 남기지 못하면 저장을 되돌리고 503이다([감사](SECURITY.md#감사)).
 - 설정 파일의 effort와 제한시간은 바꾸지 않고 그대로 둔다.
 - 등록 모델이 있고 기본 모델이 없는 설정 파일은 `model`이 비어 있어도 저장한다. 응답은 `configured: false`, `reason: model_not_configured`이고 `models`로 고를 수 있다.
 - 모델 이름이 형식에 맞지 않으면 422 `VALIDATION_FAILED`에 `details.reason: model_name_invalid`다.

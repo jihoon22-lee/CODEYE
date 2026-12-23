@@ -140,6 +140,7 @@ type Store interface {
 	AddProviderBy(ctx context.Context, by postgres.Principal, host string) (postgres.Provider, bool, error)
 	GetServiceSettings(ctx context.Context) (postgres.ServiceSettings, error)
 	SetServiceSettings(ctx context.Context, by postgres.Principal, p postgres.ServiceSettingsPatch) (postgres.ServiceSettings, error)
+	RequireAdmin(ctx context.Context, by postgres.Principal) error
 	RecordLocalSettingsOperation(ctx context.Context, by postgres.Principal, target, operation string) error
 	OfferFor(ctx context.Context, user string) (nodeproto.AnalysisOffer, error)
 	// ProjectLanguages: the languages the latest reports of the user's readable projects name.
