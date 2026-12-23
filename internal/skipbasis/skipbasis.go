@@ -295,6 +295,10 @@ const (
 	// stageOverLimit is the decided_by of a stage that left only what a
 	// limit of the platform leaves out of every analysis.
 	stageOverLimit = "stage_over_limit"
+	// stageTestsNotRun is the decided_by of a test stage that left only tests
+	// of the project that could not be run: what they lack is in the source,
+	// the settings or the node's tools, all in the key.
+	stageTestsNotRun = "stage_tests_not_run"
 	// withoutCommands is the limitation of a stage that can use commands and
 	// was held without them.
 	withoutCommands = "stage_held_without_commands"
@@ -324,6 +328,42 @@ type reportGaps struct {
 	Analysis *struct {
 		Stages []stage `json:"stages"`
 	} `json:"analysis"`
+	Tasks []struct {
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	} `json:"tasks"`
+}
+
+// ownGaps are the limitations that make a report partial whatever its stages
+// say, omittedModules the reasons of a task that stands for the modules over
+// a limit and does the same without a limitation (internal/report).
+var (
+	ownGaps        = []string{"required_task_not_succeeded", "static_analysis_gap", "static_analysis_not_planned", "analysis_artifact_missing", "artifact_rejected", "cleanup_uncertain"}
+	omittedModules = []string{"analyzer_module_limit_exceeded", "dependency_module_limit_exceeded", "test_module_limit_exceeded"}
+)
+
+// lacksTestsOnly reports a partial report that would be a completed one had
+// the project's tests been able to run. It stands where a completed one does:
+// a test that cannot be run on a node is no reason to analyse again each time.
+func (r reportGaps) lacksTestsOnly() bool {
+	if r.Analysis == nil || slices.ContainsFunc(r.Limitations, func(l string) bool { return slices.Contains(ownGaps, base(l)) }) {
+		return false
+	}
+	for _, t := range r.Tasks {
+		if t.Status == statusUnsupported && slices.Contains(omittedModules, t.Reason) {
+			return false
+		}
+	}
+	lacks := false
+	for _, s := range r.Analysis.Stages {
+		switch {
+		case s.Status == stagePartial && s.DecidedBy == stageTestsNotRun:
+			lacks = true
+		case s.Status != stageDone && s.Status != stageNotApplicable:
+			return false
+		}
+	}
+	return lacks
 }
 
 // stage is how an analysis stage ended: DecidedBy is the rule that gave its
@@ -337,16 +377,16 @@ type stage struct {
 
 // stands reports whether the same inputs would leave the stage no better
 // off: it was done or does not apply, its model ended it, it left only what
-// the platform's limit leaves out, or it was not held for a reason that
-// repeats. A stage that was cut off, by the provider, a time limit or a
-// cleanup nobody confirmed, may be done next time, also when all its other
-// conversations ended.
+// the platform's limit leaves out or tests that could not be run, or it was
+// not held for a reason that repeats. A stage that was cut off, by the
+// provider, a time limit or a cleanup nobody confirmed, may be done next
+// time, also when all its other conversations ended.
 func (s stage) stands() bool {
 	switch s.Status {
 	case stageDone, stageNotApplicable:
 		return true
 	case stagePartial, stageNotDone:
-		return s.DecidedBy == stageReported || s.DecidedBy == stageOverLimit || s.Condition != "" && Repeatable(s.Condition)
+		return s.DecidedBy == stageReported || s.DecidedBy == stageOverLimit || s.DecidedBy == stageTestsNotRun || s.Condition != "" && Repeatable(s.Condition)
 	}
 	return false
 }
@@ -384,19 +424,20 @@ func stands(limitation string, stages []stage) bool {
 
 // Report reasons whether a stored report of the basis run (its status
 // column and body) stands for the same inputs. A completed report does,
-// unless a stage did without the pictures for a reason that may be gone. A
-// partial one does only when its body says partial too, every limitation is
-// repeatable, no analysis stage was cut off or lost its record, no AI
-// review task lacks or lost its record, and no test failed or ran in part.
-// Anything else, including a body this function cannot read, is a no; the
-// second value names why.
+// unless a stage did without the pictures for a reason that may be gone, and
+// so does a partial one that lacks nothing but tests that could not be run.
+// Any other partial one does only when its body says partial too, every
+// limitation is repeatable, no analysis stage was cut off or lost its
+// record, no AI review task lacks or lost its record, and no test failed or
+// ran in part. Anything else, including a body this function cannot read, is
+// a no; the second value names why.
 func Report(status string, body []byte) (bool, string) {
 	if status != "completed" && status != "partial" {
 		return false, "report_not_usable"
 	}
 	var r reportGaps
 	err := json.Unmarshal(body, &r)
-	if status == "completed" {
+	if status == "completed" || err == nil && r.Status == "partial" && r.lacksTestsOnly() {
 		for _, l := range r.Limitations {
 			if base(l) == withoutPictures && !stands(l, nil) {
 				return false, "limitation:" + base(l)

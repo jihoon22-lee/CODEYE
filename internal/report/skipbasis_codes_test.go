@@ -82,7 +82,7 @@ func TestSkipBasisClassifiesEveryCode(t *testing.T) {
 		}
 	}
 	if TestFailed != "failed" || TestPartial != "partial" || StatusPartial != "partial" || StatusCompleted != "completed" ||
-		StageDone != "done" || StagePartial != "partial" || StageNotDone != "not_done" || StageNotApplicable != "not_applicable" || guide.WhyModel != "stage_reported" || guide.WhyOverLimit != "stage_over_limit" {
+		StageDone != "done" || StagePartial != "partial" || StageNotDone != "not_done" || StageNotApplicable != "not_applicable" || guide.WhyModel != "stage_reported" || guide.WhyOverLimit != "stage_over_limit" || guide.WhyNotRun != "stage_tests_not_run" {
 		t.Error("skipbasis.Report reads these words literally")
 	}
 }

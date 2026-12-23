@@ -128,7 +128,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	finish := func(code string) {
 		out.pictures, out.hid = m.seen(), files.Hid()
 		out.record.EndedAt = time.Now().UTC()
-		out.turn.Records = hand.Count()
+		out.turn.Records, out.turn.Runs = hand.Count(), hand.Runs()
 		out.record.Records = out.turn.Records
 		if code != "" {
 			c := conditionOf(code)

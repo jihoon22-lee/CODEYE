@@ -25,7 +25,11 @@ func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) 
 	p := testGuide(t)
 	files := newPlaces(testSnapshot(t, map[string]string{"app/main.py": "a\nb\n"}))
 	mask := newMask([]string{"hunter" + "-of-the-lake"})
-	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files, Mask: mask})
+	failed := 1
+	b := p.NewBook(p.Stage(stage), &guide.Result{Stages: map[string]*guide.StageResult{}}, guide.World{Files: files, Mask: mask,
+		Command: func(id string) (guide.Command, bool) {
+			return guide.Command{ID: id, Finished: true, ExitCode: &failed}, true
+		}})
 	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }, mask, func() time.Duration { return time.Hour }), b
 }
 
@@ -131,6 +135,39 @@ func TestFinishIsTakenWhenLittleTimeIsLeft(t *testing.T) {
 	p, _ := testPen(t, "app")
 	if r := call(t, p, "finish", object{"status": "partial", "reason": "까닭"}); r.IsError {
 		t.Errorf("%+v", r)
+	}
+}
+
+// TC-1866: tests that could not be run are asked for once, together with
+// what else is open, and only while there is time to run them.
+func TestTestsThatCouldNotRunAreAskedForOnce(t *testing.T) {
+	open := guide.Gap{What: "결과가 없는 점검 항목", Names: []string{"sign-in"}}
+	for _, c := range []struct {
+		status string
+		left   time.Duration
+		open   []guide.Gap
+		// refused are the finishes sent back, naming the tests in the first.
+		refused int
+	}{
+		{"done", time.Hour, nil, 1}, {"partial", time.Hour, nil, 1}, {"not_done", time.Hour, nil, 0}, {"not_applicable", time.Hour, nil, 0},
+		{"done", retryTime, nil, 1}, {"done", retryTime - time.Second, nil, 0}, {"partial", retryTime - time.Second, nil, 0},
+		{"done", time.Hour, []guide.Gap{open}, finishRefusals}, {"partial", time.Hour, []guide.Gap{open}, 1},
+	} {
+		p, _ := testPen(t, "test", c.open...)
+		p.left = func() time.Duration { return c.left }
+		if r := call(t, p, "record", object{"list": "suites", "entry": object{"command_id": "C7", "name": "pytest", "result": "could_not_run", "note": strings.Repeat("길", maxWhy+1)}}); r.IsError {
+			t.Fatal(r.Text)
+		}
+		n := 0
+		for ; p.finished() == nil && n < 5; n++ {
+			r := call(t, p, "finish", object{"status": c.status, "reason": "까닭", "unblock": "할 일"})
+			if named := strings.Contains(r.Text, "- pytest(C7): "+strings.Repeat("길", maxWhy)+"..."); named != (n == 0 && c.refused > 0) {
+				t.Errorf("%s with %s left, answer %d: %s", c.status, c.left, n+1, r.Text)
+			}
+		}
+		if n-1 != c.refused {
+			t.Errorf("%s with %s left: sent back %d times", c.status, c.left, n-1)
+		}
 	}
 }
 

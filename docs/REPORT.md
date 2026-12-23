@@ -15,7 +15,7 @@ HTTP 계약은 [API](API.md), 분석기는 [분석기](ANALYZERS.md), 모델 호
 |---|---|
 | `schema_version` | `0.1`. 새 필드는 모두 선택 필드다. |
 | `demo` | 제품이 게시한 보고서는 항상 `false`다. 합성 예시는 `true`다: 지금의 보고서 [`report-stages.json`](../examples/report-stages.json), 이전 방식의 분석이 만든 보고서 [`report.json`](../examples/report.json). [`report-go-vet.json`](../examples/report-go-vet.json)은 builder 1의 실제 코드 미포함 내보내기다. |
-| `builder.id` / `builder.version` | `codeye-report` / `43`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
+| `builder.id` / `builder.version` | `codeye-report` / `44`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
 | `builder.input_digest` | run·snapshot·attempt 사실, task 행, 결과 manifest, 산출물 행, 게시 시점 판정 집합과 builder ID·버전·스키마 버전을 SHA-256으로 계산한다. 프로젝트 정보가 있으면 프로젝트명·소스 경로·분석 시작 및 종료 시각을 포함한다. PR 실행에는 고정한 PR 정보도 포함한다. 보고서 ID·리비전·보고서 생성 시각은 제외한다. |
 | `export.include_code` | 저장본은 `true`다. 코드 미포함 내보내기는 같은 저장본의 projection이며 `false`다. |
 
@@ -184,7 +184,7 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 
 - **수.** 모든 수는 플랫폼이 기록에서 센다. 글(`text`, `overview`, `reason`)은 모델이 쓰고 수의 원천이 되지 않는다.
 - **빈 항목.** 문제가 없는 결과 항목에도 무엇을 얼마나 보았는지(`looked_at`)가 있다. 보지 못한 단계는 `done`이 0이다. 정적 분석 단계의 `total`은 그 단계에 넘길 도구 결과의 수다. 도구가 찾은 것이 없으면 `total`이 0이고, 모델이 없어 읽지 못했으면 `total`은 있고 `done`이 0이다.
-- **못 한 것.** `not_done.parts`는 끝내지 못한 단계(`stage`), 빌드와 실행을 막은 것(`blocker`), 해 보지 못한 확인(`check`)이다. 해당 없는 단계는 `not_applicable`에 따로 둔다. 기록이 없는 단계는 `recorded: false`이고 상태는 `not_done`이다.
+- **못 한 것.** `not_done.parts`는 끝내지 못한 단계(`stage`), 빌드와 실행을 막은 것(`blocker`), 해 보지 못한 확인(`check`)이다. 돌리지 못한 테스트는 단계의 상태와 [같은 규칙](EXECUTION.md#단계의-상태)으로 센다. 해당 없는 단계는 `not_applicable`에 따로 둔다. 기록이 없는 단계는 `recorded: false`이고 상태는 `not_done`이다.
 - **구현 수준.** 테스트나 앱 확인에서 실패한 것이 있으면 `broken`, 실패 없이 된 것이 있으면 `works`, 해 본 것이 없으면 `unchecked`다. 부하 테스트에서 함께 바꾼 값이 틀어졌거나(`concurrent_checks`의 `broken`) 다시 띄운 뒤 저장한 것이 사라졌으면(`restart_checks`의 `data_lost`) 그 기록의 `checklist_id`가 가리키는 항목도 `broken`이다. 기록에 `checklist_id`가 없으면 그 기록의 문제(`problem_ids`)가 가리키는 항목으로 본다. 부하 테스트에서 값이 맞았다는 기록만으로는 `works`가 되지 않는다. 드러낸 문제가 모두 틀림으로 끝난 실패는 세지 않는다.
 - **코드 미포함.** 글은 생략 문구가 되고 `stages[].records`는 빠진다. 상태, 수, 경로, 줄, ID는 남는다.
 

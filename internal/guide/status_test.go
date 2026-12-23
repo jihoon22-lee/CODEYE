@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/skipbasis"
 )
 
 func finish(status, reason, unblock string) *Proposal { return &Proposal{status, reason, unblock} }
@@ -139,10 +141,114 @@ func TestJudgedStageIsDoneByItsRecords(t *testing.T) {
 		}
 	}
 	// Elsewhere the records do not say whether everything was done.
-	for _, id := range []string{"test", "app", "load", "environment", "recheck"} {
+	for _, id := range []string{"load", "environment", "recheck"} {
 		if p.judged(p.Stage(id)) {
 			t.Errorf("%s is not settled by its records", id)
 		}
+	}
+}
+
+// TC-1865, TC-1867: the test and the app stage are settled by their records.
+// old is what the same records gave while a conversation's word decided: a
+// status a schedule could skip on is never replaced by one it cannot.
+func TestTestsAndAppAreSettledByTheirRecords(t *testing.T) {
+	p := pack(t)
+	item := func(id, kind string) Entry { return Entry{"id": id, "kind": kind} }
+	one, two, three := item("one", "api"), item("two", "screen"), item("three", "api")
+	// Risky code is tried where a page or an API reaches it, and has no
+	// record otherwise.
+	risky := item("risky", "risky_code")
+	r := &Result{Stages: map[string]*StageResult{"checklist": {Lists: map[string][]Entry{"items": {one, two, three, risky}}}}}
+	first, second := Share{"checklist.items": {one, two}}, Share{"checklist.items": {three, risky}}
+	// ended is a conversation of a share; runs are the numbers of the test
+	// runs it recorded.
+	ended := func(share Share, status string, runs ...string) Turn {
+		turn := Turn{Share: share, Runs: runs}
+		switch status {
+		case "cut":
+			turn.Cut = "모델이 끊겼다"
+		case StatusDone:
+			turn.Finish = finish(status, "", "")
+		default:
+			turn.Finish = finish(status, "까닭", "할 일")
+		}
+		return turn
+	}
+	run := func(id, name, result string) Entry { return Entry{"command_id": id, "name": name, "result": result} }
+	notRun := run("C7", "pytest", "could_not_run")
+	type settled struct{ status, why string }
+	const partial, done = StatusPartial, StatusDone
+	reported := settled{partial, WhyModel}
+	whole := settled{done, WhyModel}
+	for _, c := range []struct {
+		name  string
+		stage string
+		// checks are the items with a result; one after "-" was not tried.
+		checks   string
+		suites   []Entry
+		turns    []Turn
+		old, now settled
+		reason   string
+	}{
+		{"everything tried, called partial", "test", "one=fail two three risky", nil, []Turn{ended(first, partial), ended(second, done)}, reported, whole, ""},
+		{"no item has a test, called partial", "test", "one=no_test two=no_test three=no_test risky=no_test", nil, []Turn{ended(first, partial), ended(second, partial)}, reported, whole, ""},
+		{"an item left, called partial", "test", "one two three", nil, []Turn{ended(first, done), ended(second, partial)}, reported, reported, "까닭"},
+		{"an item left, called done", "test", "one two three", nil, []Turn{ended(first, done), ended(second, done)}, settled{partial, WhyIncomplete}, settled{partial, WhyIncomplete}, "결과가 없는 점검 항목: risky"},
+		{"an item left by one, another called partial", "test", "one two three", nil, []Turn{ended(first, partial), ended(second, done)}, reported, reported, "결과가 없는 점검 항목: risky"},
+		{"cut off with an item left", "test", "one two three", nil, []Turn{ended(first, partial), ended(second, "cut")}, settled{partial, WhyCut}, settled{partial, WhyCut}, "대화 2개 가운데 1개가 끝맺지 못했다. 모델이 끊겼다"},
+
+		{"tests that could not be run, called done", "test", "one two three risky", []Entry{notRun}, []Turn{ended(first, done, "C7"), ended(second, done)}, whole, settled{partial, WhyNotRun}, "돌리지 못한 테스트: pytest"},
+		{"tests that could not be run, called partial", "test", "one two three risky", []Entry{notRun}, []Turn{ended(first, partial, "C7"), ended(second, done)}, reported, reported, "까닭"},
+		{"tests that could not be run, called partial by another", "test", "one two three risky", []Entry{notRun}, []Turn{ended(first, done, "C7"), ended(second, partial)}, reported, reported, "돌리지 못한 테스트: pytest"},
+		{"tests that could not be run, a covered conversation cut", "test", "one two three risky", []Entry{notRun}, []Turn{ended(first, "cut", "C7"), ended(second, done)}, whole, settled{partial, WhyNotRun}, "돌리지 못한 테스트: pytest"},
+		{"tests that could not be run and an item left", "test", "one two three", []Entry{notRun}, []Turn{ended(first, done, "C7"), ended(second, done)}, settled{partial, WhyIncomplete}, settled{partial, WhyIncomplete}, "결과가 없는 점검 항목: risky. 돌리지 못한 테스트: pytest"},
+
+		{"run later under the same name, called done", "test", "one two three risky", []Entry{notRun, run("C34", " pytest ", "fail")}, []Turn{ended(first, done, "C7", "C34"), ended(second, done)}, whole, whole, ""},
+		{"run later under the same name, called partial", "test", "one two three risky", []Entry{notRun, run("C34", "pytest", "pass")}, []Turn{ended(first, partial, "C7", "C34"), ended(second, done)}, reported, whole, ""},
+		{"run later by another conversation", "test", "one two three risky", []Entry{notRun, run("C34", "pytest", "pass")}, []Turn{ended(first, partial, "C7"), ended(second, done, "C34")}, reported, whole, ""},
+		{"run later under another name", "test", "one two three risky", []Entry{notRun, run("C34", "pytest -x", "pass")}, []Turn{ended(first, done, "C7", "C34"), ended(second, done)}, whole, settled{partial, WhyNotRun}, "돌리지 못한 테스트: pytest"},
+		{"run before it could not be", "test", "one two three risky", []Entry{run("C34", "pytest", "could_not_run"), run("C7", "pytest", "pass")}, []Turn{ended(first, done, "C7", "C34"), ended(second, done)}, whole, settled{partial, WhyNotRun}, "돌리지 못한 테스트: pytest"},
+		{"tried twice in vain", "test", "one two three risky", []Entry{notRun, run("C34", "pytest", "could_not_run")}, []Turn{ended(first, done, "C7", "C34"), ended(second, done)}, whole, settled{partial, WhyNotRun}, "돌리지 못한 테스트: pytest"},
+
+		{"everything used, called partial", "app", "one=fail two three", nil, []Turn{ended(first, partial), ended(second, partial)}, reported, whole, ""},
+		{"something not tried, called partial", "app", "one -two three", nil, []Turn{ended(first, partial), ended(second, done)}, reported, reported, "까닭"},
+		{"something not tried, called done", "app", "one -two three", nil, []Turn{ended(first, done), ended(second, done)}, settled{partial, WhyIncomplete}, settled{partial, WhyIncomplete}, "해 보지 못한 것: use-two"},
+		{"something not tried by one, another called partial", "app", "one -two three", nil, []Turn{ended(first, done), ended(second, partial)}, reported, reported, "해 보지 못한 것: use-two"},
+		{"nothing at all could be done by one", "app", "one two", nil, []Turn{ended(first, done), ended(second, StatusNotDone)}, reported, reported, "까닭"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			lists := map[string][]Entry{"problems": nil, listChecks: nil}
+			for _, id := range strings.Fields(c.checks) {
+				id, result, ok := strings.Cut(id, "=")
+				if !ok {
+					result = "pass"
+				}
+				if rest, skipped := strings.CutPrefix(id, "-"); skipped {
+					id, result = rest, resultNotTried
+				}
+				lists[listChecks] = append(lists[listChecks], Entry{"id": "use-" + id, "checklist_id": id, "result": result})
+			}
+			if c.stage == "test" {
+				lists["suites"] = c.suites
+			}
+			got := p.Settle(p.Stage(c.stage), r, Records{Lists: lists, Turns: c.turns, Commands: 1})
+			if (settled{got.Status, got.Why}) != c.now || got.Status == done && got.Reason != "" || !strings.HasPrefix(got.Reason, c.reason) {
+				t.Errorf("%+v, want %v because %q", got, c.now, c.reason)
+			}
+			stands := func(s settled) bool {
+				ok, _ := skipbasis.Report("partial", fmt.Appendf(nil, `{"status":"partial","coverage":{"test_status":"not_run"},"analysis":{"stages":[{"id":%q,"status":%q,"decided_by":%q}]}}`, c.stage, s.status, s.why))
+				return ok
+			}
+			if stands(c.old) && !stands(c.now) {
+				t.Errorf("a schedule skipped on %v and does not on %v", c.old, c.now)
+			}
+			// What a conversation said of a part it covered stays in the record.
+			for _, turn := range c.turns {
+				if f := turn.Finish; f != nil && f.Status == partial && !strings.Contains(got.Reason+strings.Join(got.Changes, " "), f.Reason) {
+					t.Errorf("the reason %q is gone: %+v", f.Reason, got)
+				}
+			}
+		})
 	}
 }
 

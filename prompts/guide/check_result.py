@@ -294,6 +294,7 @@ def status_faults(stages, items, problems, verdicts):
     lacks("build", "막힌 곳", [e["id"] for e in stages["build"]["blockers"]])
     lacks("static_analysis", "돌아간 것", [] if any(e["result"] == "ran" for e in stages["static_analysis"]["tools"]) else ["도구 없음"])
     lacks("test", "결과가 없는 점검 항목", [i for i in items if i not in {e["checklist_id"] for e in stages["test"]["checks"]}])
+    lacks("test", "돌리지 못한 테스트", not_run(stages["test"]["suites"]))
     reviewed = {(e["checklist_id"], e["focus"]) for e in stages["code_review"]["checks"] if e["result"] != "not_tried"}
     lacks("code_review", "보지 않은 것", [f"{i}({f})" for i in items for f in ("errors", "security") if (i, f) not in reviewed])
     compared = {e["promise_id"] for e in stages["conformance"]["checks"] if e["result"] != "not_tried"}
@@ -311,6 +312,14 @@ def status_faults(stages, items, problems, verdicts):
         if stages[stage]["status"] == "done":
             errors += [f"{stage}: done으로 적을 수 없다. {r}" for r in reasons]
     return errors
+
+
+def not_run(suites):
+    """돌리지 못했고 같은 이름으로 나중에 돌린 기록도 없는 테스트의 이름."""
+    last = {}
+    for e in sorted(suites, key=lambda e: int(e["command_id"][1:])):
+        last[" ".join(e["name"].split())] = e["result"]
+    return [name for name, result in last.items() if result == "could_not_run"]
 
 
 SUMMARY_ITEMS = ("overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done")
@@ -485,6 +494,8 @@ MUTATIONS = [
     ({"stages.load.concurrent_checks.0.result": "not_tried", "stages.load.concurrent_checks.0.note": "계정을 만들지 못했다"},
      "해 보지 못한 것: different-books-together"),
     ({"stages.test.checks.6": None, "stages.test.status": "done"}, "test: done으로 적을 수 없다"),
+    ({"stages.test.suites.0.result": "could_not_run", "stages.test.suites.0.note": "DB가 없다", "stages.test.status": "done"},
+     "돌리지 못한 테스트: pytest 전체"),
     ({"stages.load.problems.0.locations": None, "stages.load.problems.0.checklist_id": None}, "코드 위치가 없으면 checklist_id"),
     ({"stages.code_review.checks.13.result": "not_tried"}, "book-sort-query(security)"),
     ({"stages.recheck.verdicts.7": None}, "recheck: done으로 적을 수 없다"),
@@ -525,6 +536,13 @@ def self_test(schema, plan):
     gone = left["stages"]["recheck"]["verdicts"].pop()["problem_id"]
     if check(left, schema, plan) or gone not in summary(left):
         errors.append("재확인 기록이 없는 문제를 확인 못 함으로 세지 않는다")
+
+    # 돌리지 못한 테스트는 같은 이름으로 나중에 돌리면 남은 일이 아니다.
+    first, later = (copy.deepcopy(example["stages"]["test"]["suites"][0]) for _ in range(2))
+    first.update(result="could_not_run", note="DB가 없다")
+    later.update(command_id="C100", result="fail")
+    if not_run([later, first]) or not_run([dict(later, command_id="C1"), first]) != [first["name"]]:
+        errors.append("나중에 돌린 테스트를 가려내지 못한다")
 
     # 서버가 없는 프로젝트의 부하 테스트는 해당 없음이다.
     no_server = copy.deepcopy(example)

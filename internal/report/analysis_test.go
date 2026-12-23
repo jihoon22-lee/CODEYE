@@ -608,15 +608,46 @@ func TestStagesStatus(t *testing.T) {
 	}
 }
 
+// TC-1875: a test that could not be run is among what was not done as long as
+// its stage holds it for left: until a later run under the same name.
+func TestTestsRunLaterAreNotUndone(t *testing.T) {
+	run := func(command, name, result string) map[string]any {
+		return map[string]any{"command_id": command, "name": name, "result": result, "note": "PostgreSQL이 없다"}
+	}
+	for name, c := range map[string]struct {
+		suites []any
+		want   []string
+	}{
+		"left":                           {[]any{run("C7", "pytest", "could_not_run")}, []string{"pytest"}},
+		"run later under the same name":  {[]any{run("C7", "pytest", "could_not_run"), run("C34", "pytest  ", "fail")}, nil},
+		"run later under another name":   {[]any{run("C7", "pytest", "could_not_run"), run("C34", "pytest -x", "pass")}, []string{"pytest"}},
+		"run before it could not be run": {[]any{run("C34", "pytest", "could_not_run"), run("C7", "pytest", "pass")}, []string{"pytest"}},
+	} {
+		s := newStagesRun(t)
+		s.set("test", "suites", c.suites)
+		var got []string
+		for _, p := range s.build(t).Analysis.Results.NotDone.Parts {
+			if p.Stage == "test" && p.Kind == UndoneCheck {
+				if got = append(got, p.Title); p.Reason != "PostgreSQL이 없다" {
+					t.Errorf("%s: %+v", name, p)
+				}
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 func (s *stagesRun) replaceBody(t *testing.T, i int, body []byte) {
 	t.Helper()
 	a := &s.in.Artifacts[i]
-	old := a.SHA256
+	old, size := a.SHA256, a.SizeBytes
 	a.SHA256, a.SizeBytes = Digest(body), int64(len(body))
 	s.in.Bodies[a.ID] = body
 	m := s.in.ResultManifest
 	raw := bytes.ReplaceAll(s.in.Bodies[m.ID], []byte(old), []byte(a.SHA256))
-	raw = bytes.Replace(raw, []byte(`"sha256":"`+a.SHA256+`","size_bytes":`+itoa(int(a.SizeBytes)-6)), []byte(`"sha256":"`+a.SHA256+`","size_bytes":`+itoa(int(a.SizeBytes))), 1)
+	raw = bytes.Replace(raw, []byte(`"sha256":"`+a.SHA256+`","size_bytes":`+itoa(int(size))), []byte(`"sha256":"`+a.SHA256+`","size_bytes":`+itoa(int(a.SizeBytes))), 1)
 	for j := range s.in.Artifacts {
 		if s.in.Artifacts[j].ID == m.ID {
 			s.in.Artifacts[j].SHA256, s.in.Artifacts[j].SizeBytes = Digest(raw), int64(len(raw))

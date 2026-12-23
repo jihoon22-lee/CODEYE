@@ -304,6 +304,61 @@ func TestUntriedItemsAreSentBack(t *testing.T) {
 	}
 }
 
+// suite runs a command and records it as a run of the project's tests.
+func suite(c *chat, line, name, result, note string) {
+	number, _, _ := strings.Cut(strings.TrimLeft(c.use("run", object{"command": line, "purpose": "테스트를 돌린다"}), "[ "), " ")
+	e := object{"command_id": strings.Trim(number, "]:,."), "name": name, "result": result}
+	if note != "" {
+		e["note"] = note
+	}
+	c.record("suites", e)
+}
+
+// TC-1866: a conversation that ends its part with tests it could not run is
+// asked for them once, called done or partial. A run under the same name makes
+// up for them; left as they are, the stage is done in part. The conversation
+// that has nothing to do with them is taken at its word.
+func TestTestsThatCouldNotRunAreSentBackToTheirConversation(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		// said is how the first conversation ends, rerun the result it
+		// records when it is sent back, "" for none.
+		said, rerun         string
+		status, why, reason string
+	}{
+		{"done, then run", "done", "fail", "done", guide.WhyModel, ""},
+		{"partial, then run", "partial", "pass", "done", guide.WhyModel, ""},
+		{"done and left", "done", "", "partial", guide.WhyNotRun, "돌리지 못한 테스트: pytest 전체"},
+		{"partial and left", "partial", "", "partial", guide.WhyModel, "PostgreSQL이 없다"},
+	} {
+		r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+			if c.n == 1 {
+				suite(c, "pytest", "pytest 전체", "could_not_run", "PostgreSQL이 없어 시작하지 못했다")
+			}
+			for _, id := range c.share() {
+				c.record("checks", object{"checklist_id": id, "result": "no_test", "note": "없다"})
+			}
+			if c.n == 1 {
+				text, refused := c.try("finish", object{"status": x.said, "reason": "PostgreSQL이 없다"})
+				if !refused || !strings.Contains(text, "- pytest 전체(C1): PostgreSQL이 없어 시작하지 못했다") || !strings.Contains(text, "같은 name으로 적는다") || strings.Contains(text, "결과가 없는") {
+					t.Errorf("%s: %v %s", x.name, refused, text)
+				}
+				if x.rerun != "" {
+					suite(c, "pytest --db sqlite", "pytest 전체", x.rerun, "SQLite로 돌렸다")
+				}
+				return c.finish(x.said, "PostgreSQL이 없다", "")
+			}
+			return c.finish("done", "", "")
+		})
+		r.given("checklist", "done", "", "", map[string][]object{"items": items(8)})
+		r.run(stageTask("test"))
+		p, d := r.parts["test"], r.docs["test"]
+		if p.Status != x.status || d.Why != x.why || p.Reason != x.reason || len(d.Conversations) != 2 {
+			t.Errorf("%s: %d conversations, %s, %+v", x.name, len(d.Conversations), d.Why, p)
+		}
+	}
+}
+
 // TC-1821: a screen used without a picture of it is asked for once, with a
 // done as with a partial. Without a browser nothing is asked.
 func TestPictureOfAScreenIsAskedForOnce(t *testing.T) {

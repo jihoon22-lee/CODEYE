@@ -282,8 +282,12 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1852 | 받기를 끈 job과 켠 job의 없는 패키지(`tsc`·`eslint`의 `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `rustpack`의 `TestMissingCrateIsAFailureUnlessDownloadsAreOff`, 재생과 실제 도구 시험의 `gap`·`nodeps`). cargo가 crates.io, 다른 레지스트리, Git에서 찾지 못함, 경로와 vendor 디렉터리에 없음, 맞는 버전이 없음, 다른 오류가 함께 있음. tsc에 문법 오류나 어긋난 종료 코드가 함께 있음, 저장소 안의 파일이 없음 | 받기를 끈 job에서 받아야 하는 패키지만 없으면 `unsupported`(`dependency_download_disabled`)이고 처리 파일은 null이다. 나머지는 `failed`(`dependency_unavailable`)다. 미지원만 예약 생략의 기준이 될 수 있다 | REQ-044, REQ-013; [A252](DECISIONS.md#분석기) |
 | TC-1853 | `.codeye.yml`이 폴더를 제외함. PR이 제외한 파일과 다른 파일을 바꿈, 제외한 폴더 안으로·밖으로·안에서 이름을 바꿈, 그 안으로 베낌, 변경을 계산하지 못해 GitHub의 목록을 씀, 제외한 바뀐 파일에서 비밀값을 찾음, 제외한 문서와 다른 문서가 있음 | 단계는 제외하지 않은 파일과 문서의 이름과 수만 받는다. 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 받는다. 제외한 파일의 비밀값에는 `F` 번호가 붙고 그 위치는 이 PR의 변경이다. 단계 기록은 PR이 바꾼 파일을 모두 센다 | REQ-051; [A114](DECISIONS.md) |
 | TC-1854 | 공급자가 입력 가운데 캐시에서 읽은 토큰을 알려 줌(실제 OpenCode와 루프백 모델 서버, 입력 50 중 40) | 대화의 `usage`가 캐시에 들지 않은 입력 10과 `cache_read` 40을 따로 적는다. 여러 메시지와 끊긴 메시지에서도 더한다 | REQ-056; [단계 기록](EXECUTION.md#단계-기록) |
+| TC-1865 | 테스트와 앱 실행·QA의 대화. 받은 항목에 모두 결과가 있고 실패한 항목, 찾은 문제, 저장하지 않은 화면을 이유로 `partial`로 끝낸 것. 항목 하나를 남기거나 `not_tried`로 적은 것. 여러 대화 가운데 하나만 남긴 것 | 첫째는 그 몫이 끝난 것이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이다. 규칙은 `partial`이라 한 대화가 있으면 `stage_reported`, 모두 `done`이라 했으면 `stage_incomplete`다 | REQ-055,056; [A256](DECISIONS.md#분석-단계) |
+| TC-1866 | 돌리지 못한 테스트를 두고 `done`이나 `partial`로 끝낸 대화. 같은 이름으로 다시 돌려 적은 대화, 그 테스트를 적지 않은 다른 묶음의 대화, 남은 시간이 5분 아래인 대화, `not_done`으로 끝낸 대화 | 그것을 적은 대화만 한 번 돌려보내고, 답에 테스트의 이름, 명령 번호, 적은 이유가 있다. 두 번째 끝내기는 받는다. 나머지 대화는 이 이유로 돌려보내지 않는다 | REQ-055; [A256](DECISIONS.md#분석-단계) |
+| TC-1867 | 돌리지 못한 테스트만 남은 테스트 단계. 대화가 모두 `done`이라 한 것, 하나가 `partial`이라 한 것, 나중에 돌려 `pass`나 `fail`로 적은 것. 소스와 설정이 그대로인 다음 예약 실행 | 규칙은 차례로 `stage_tests_not_run`, `stage_reported`이고 상태는 `partial`이다. 셋째는 `done`이다. 예약 실행은 모두 생략한다. 보고서가 다른 이유로도 `partial`이면 그 이유로 판단한다 | REQ-044,055; [A256](DECISIONS.md#분석-단계) |
 | TC-1868 | 다시 따질 문제가 101개. 가장 가벼운 문제가 목록의 맨 앞에 있음 | 심각한 100개를 문제마다 대화 하나로 다시 따진다. 남은 하나는 가장 가벼운 문제고, 판정은 `unconfirmed`, 이유는 100개를 넘었다는 말이다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
 | TC-1869 | 재확인을 하는 동안 종합의 몫을 뺀 시간을 다 씀. 심각도가 다른 문제 넷 가운데 둘을 따진 뒤임 | 심각한 둘만 판정이 있고 가벼운 둘은 시간 한도를 이유로 `unconfirmed`다. 단계는 `partial`이고 종합의 대화가 열린다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
+| TC-1875 | 보고서의 못 한 것. 돌리지 못했다고 적고 같은 이름으로 나중에 돌린 테스트, 돌리지 못한 채 남은 테스트 | 남은 테스트만 이유와 함께 못 한 것에 있다 | REQ-055,056; [A256](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -412,6 +416,10 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestToolResultsNobodyRead`, `TestUnreadToolResultsStayNamed`, `StagedReport.test.tsx`의 "tells tool results a stage without a model left unread" | TC-1776 | 없음 |
 | `TestExcludedModulesAreNotPlanned`, `TestWorkerTellsTheExcludedModules`, `TestRepositorySettingsThroughTheWorker`, `TestExcludedModulesAreReported`, `TestStagesExports`, `repositorySettings.test.tsx`의 "names the modules the settings left out as a whole" | TC-1777 | 없음 |
 | `TestJudgedStageIsDoneByItsRecords` | TC-1810 | 없음 |
+| `TestTestsAndAppAreSettledByTheirRecords` | TC-1865, TC-1867 | 없음 |
+| `TestTestsThatCouldNotRunAreAskedForOnce`, `TestTestsThatCouldNotRunAreSentBackToTheirConversation` | TC-1866 | 없음 |
+| `TestTestsNotRunAreABasisWhereDoneOnesAre`, `TestReportOfStages` | TC-1867 | 없음 |
+| `TestTestsRunLaterAreNotUndone` | TC-1875 | 없음 |
 | `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
 | `TestRecheckLeavesTimeForTheSummary` | TC-1812 | 없음 |
 | `TestAppIsUsedTenItemsAtATime`, `TestLoadRefusesAGuideItCannotFollow` | TC-1814 | 없음 |
@@ -1821,7 +1829,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-039 | REPORT, GITHUB, API | TC-460~465, TC-532 |
 | REQ-040 | REPORT, API | TC-470~473, TC-644, TC-1831, TC-1832, TC-1834, TC-1835 |
 | REQ-041,042,043 | API, SECURITY, GITHUB, OPERATIONS | TC-480~482 |
-| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825 |
+| REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825,1867 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523, TC-1839~1845 |
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
