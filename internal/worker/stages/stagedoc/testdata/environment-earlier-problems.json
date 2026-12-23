@@ -1,0 +1,160 @@
+{
+  "schema_version": "0.1",
+  "kind": "analysis_stage",
+  "run_id": "0195f3a0-0000-7000-8000-000000000301",
+  "attempt_id": "0195f3a0-0000-7000-8000-000000000302",
+  "snapshot_manifest_digest": "3333333333333333333333333333333333333333333333333333333333333333",
+  "task_key": "stage.environment",
+  "stage": "environment",
+  "title": "환경 파악",
+  "order": 1,
+  "guide_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+  "project": {"name": "reading-room", "revision": "unknown", "scope": []},
+  "result": {
+    "status": "done",
+    "languages": [{"name": "Python", "version": ">=3.11", "location": "pyproject.toml:6"}],
+    "components": [{"id": "web", "kind": "web_app", "path": "app", "role": "책 목록과 대여 화면, 대여 API"}],
+    "entry_points": [{"id": "http-server", "component_id": "web", "location": "app/main.py:14", "note": "FastAPI 서버를 만든다"}],
+    "applicability": [{"stage": "app", "applies": true, "reason": "화면, API, 명령이 있다", "locations": ["app/main.py:14"]}]
+  },
+  "why": "stage_reported",
+  "changes": [],
+  "started_at": "2026-12-24T01:00:00Z",
+  "ended_at": "2026-12-24T01:03:00Z",
+  "conversations": [],
+  "commands": [],
+  "connections": [],
+  "changed_files": [],
+  "findings": {},
+  "earlier": {
+    "run_id": "0195f3a0-0000-7000-8000-000000000201",
+    "finished_at": "2026-12-23T03:00:00Z",
+    "blockers": [],
+    "not_tried": [],
+    "documents": null,
+    "more_problems": 12,
+    "left_out": 0,
+    "problems": [
+      {
+        "stage": "code_review",
+        "entry": {
+          "id": "review-renew-loan-reserved-book",
+          "result_item": "error",
+          "severity": "medium",
+          "title": "다른 회원이 예약한 책도 대여를 연장할 수 있다",
+          "condition": "예약이 있는 책을 빌린 회원이 연장을 누를 때",
+          "impact": "예약한 회원이 약속한 날에 책을 받지 못한다",
+          "locations": ["app/loans.py:60-71"],
+          "fix": "연장하기 전에 예약이 있는지 보고 있으면 거절한다",
+          "occurs": "rare",
+          "checklist_id": "renew-loan"
+        },
+        "verdict": {
+          "verdict": "reproduced",
+          "reason": "회원 하나가 예약한 책을 다른 회원으로 연장하니 200과 함께 반납일이 늘었다",
+          "locations": ["app/loans.py:63"],
+          "broken_promise": "예약된 책은 연장할 수 없다(README.md:19)",
+          "user_harm": "예약한 회원이 책을 제때 받지 못한다",
+          "severity": "low",
+          "occurs": "sometimes"
+        },
+        "commands": ["C24", "C61"],
+        "evidence_run_id": "0195f3a0-0000-7000-8000-000000000201",
+        "found_run_id": "0195f3a0-0000-7000-8000-000000000201",
+        "found_at": "2026-12-23T03:00:00Z",
+        "fingerprint": "fp2:bb6a40979271c57539a9aec6db92522b3a26c4dcd527983b40fdbb934f59fa26",
+        "fingerprint_basis": {"scheme": "fp2", "producer": "model", "analyzer": "stages", "rule": "candidate:correctness", "paths": ["app/loans.py"], "symbols": ["renew_loan"], "context": "unavailable", "move_key": "fp2:97eccb4863e2a41c3ff1dc6a6fafbb0b1b55740e84d5636885f21db816ffee6a"},
+        "hidden": false,
+        "state": "same",
+        "gone": []
+      },
+      {
+        "stage": "code_review",
+        "entry": {
+          "id": "review-login-keeps-session-id",
+          "result_item": "vulnerability",
+          "severity": "high",
+          "title": "로그인해도 전에 받은 세션 번호를 그대로 쓴다",
+          "condition": "공격하는 사람이 자기 세션 번호를 심은 주소로 회원이 로그인할 때",
+          "impact": "공격하는 사람이 그 회원으로 책을 빌리고 기록을 본다",
+          "locations": ["app/auth.py:44-52"],
+          "fix": "로그인에 성공하면 세션 번호를 새로 만든다",
+          "occurs": "sometimes",
+          "checklist_id": "login"
+        },
+        "verdict": {
+          "verdict": "confirmed_by_code",
+          "reason": "로그인이 세션에 회원만 적고 번호를 바꾸는 곳이 없다",
+          "locations": ["app/auth.py:44"],
+          "broken_promise": "",
+          "user_harm": "남이 자기 계정으로 책을 빌린다",
+          "occurs": "sometimes"
+        },
+        "commands": [],
+        "evidence_run_id": "0195f3a0-0000-7000-8000-000000000101",
+        "found_run_id": "0195f3a0-0000-7000-8000-000000000101",
+        "found_at": "2026-12-22T03:00:00Z",
+        "fingerprint": "fp2:73ea6ab9308065efb7ab7bf94e40e02685e1d2fd69ac1e8a97281fd016d98610",
+        "fingerprint_basis": {"scheme": "fp2", "producer": "model", "analyzer": "stages", "rule": "candidate:security", "paths": ["app/auth.py", "app/session.py"], "symbols": ["login", "new_session"], "context": "unavailable", "move_key": "fp2:aaa2ffc24f527a7e77fcd070eaf85535d4fa11a4b922be04e8248d0ebc0eb85f"},
+        "hidden": false,
+        "state": "changed",
+        "gone": ["app/session.py:12-20"]
+      },
+      {
+        "stage": "test",
+        "entry": {
+          "id": "test-reminder-mail-sent-twice",
+          "result_item": "error",
+          "severity": "medium",
+          "title": "같은 연체 알림이 두 번 간다",
+          "condition": "알림을 보내는 동안 서버를 다시 띄울 때",
+          "impact": "회원이 같은 메일을 두 번 받는다",
+          "fix": "보낸 알림을 저장하고 보낸 것은 건너뛴다",
+          "occurs": "rare"
+        },
+        "verdict": {
+          "verdict": "unconfirmed",
+          "reason": "메일 서버가 없어 다시 띄운 뒤의 일을 보지 못했다",
+          "broken_promise": "",
+          "user_harm": "같은 메일을 두 번 받는다",
+          "occurs": "rare"
+        },
+        "commands": ["C30"],
+        "evidence_run_id": "0195f3a0-0000-7000-8000-000000000201",
+        "found_run_id": "0195f3a0-0000-7000-8000-000000000101",
+        "found_at": "2026-12-22T03:00:00Z",
+        "fingerprint": "fp2:510e9b4972606050faf23ddf17b9b4aada0b66e55aa4f5fc4e92440a03152d36",
+        "fingerprint_basis": {"scheme": "fp2", "producer": "model", "analyzer": "stages", "rule": "candidate:correctness", "paths": ["app/mail.py"], "symbols": ["send_reminder"], "context": "unavailable", "move_key": "fp2:47de9daa526a6447e5199d00babdb33a3ce55bffbc90cceb0f76528dd2eb9ff6"},
+        "hidden": false,
+        "state": "gone",
+        "gone": ["app/mail.py:20-31"]
+      },
+      {
+        "stage": "test",
+        "entry": {
+          "id": "test-import-books-duplicate-untested",
+          "result_item": "improvement",
+          "severity": "low",
+          "title": "같은 책이 두 번 든 CSV를 확인하는 테스트가 없다",
+          "condition": "넣기 규칙을 고치면",
+          "impact": "책이 두 번 들어가도 알아채지 못한다",
+          "locations": ["app/cli.py:21"],
+          "fix": "같은 책이 두 번 든 CSV로 테스트를 하나 더 만든다",
+          "checklist_id": "import-books"
+        },
+        "verdict": null,
+        "commands": [],
+        "evidence_run_id": "0195f3a0-0000-7000-8000-000000000201",
+        "found_run_id": "0195f3a0-0000-7000-8000-000000000201",
+        "found_at": "2026-12-23T03:00:00Z",
+        "fingerprint": "fp2:76832c51b46e397e52f4ba152f581efe7de847e277ce1bba03f1413edce973c2",
+        "fingerprint_basis": {"scheme": "fp2", "producer": "model", "analyzer": "stages", "rule": "candidate:test_gap", "paths": ["app/cli.py"], "symbols": ["import_books"], "context": "unavailable", "move_key": "fp2:45f75ecc55c3415fc99832fd55866f394ffeb2817e1a137d4c99ef100606a82a"},
+        "hidden": true,
+        "state": "same",
+        "gone": []
+      }
+    ],
+    "compared": true
+  },
+  "limitations": []
+}

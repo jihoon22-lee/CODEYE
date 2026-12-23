@@ -48,7 +48,7 @@ func TestWhatAReportLeavesForTheNextAnalysis(t *testing.T) {
 	together["result"], together["note"] = "not_tried", "회원 스무 명을 만들 방법이 없다"
 	r := s.build(t)
 
-	want := checklist.Earlier{RunID: r.RunID, FinishedAt: r.CreatedAt,
+	want := checklist.Earlier{RunID: r.RunID, FinishedAt: r.CreatedAt, Problems: []checklist.Problem{},
 		Blockers: []checklist.Blocker{{ID: "mail-server", Title: "메일 서버", Reason: "받을 수 있는 이미지가 없다", Unblock: "메일 서버의 주소를 준다"},
 			{ID: "old-python", Title: "Python 3.8", Reason: "설치된 판이 없다", Unblock: "Python 3.8을 설치한다"}},
 		NotTried: []checklist.NotTried{

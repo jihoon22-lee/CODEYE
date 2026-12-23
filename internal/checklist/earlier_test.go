@@ -45,7 +45,7 @@ func TestCarryLeavesOutTheLeastImportant(t *testing.T) {
 	size := func(v any) int { b, _ := json.Marshal(v); return len(b) }
 	earlier := func(text int) Earlier {
 		long := strings.Repeat("가", text)
-		e := Earlier{RunID: "run", FinishedAt: "2026-12-22T03:00:00Z", Documents: &Documents{Status: "done"}}
+		e := Earlier{RunID: "run", FinishedAt: "2026-12-22T03:00:00Z", Documents: &Documents{Status: "done"}, Problems: []Problem{}}
 		for i := range 60 {
 			id := fmt.Sprintf("item-%d", i)
 			if i < 5 {
@@ -66,7 +66,7 @@ func TestCarryLeavesOutTheLeastImportant(t *testing.T) {
 	}{
 		{"all of it fits", 200, 0, 60, 5, 0, true},
 		{"beside the largest list and the most changed files", 200, MaxBytes + 96<<10, 60, 5, 0, true},
-		{"long texts", 1000, MaxBytes + 96<<10, 42, 5, 36, true},
+		{"long texts", 1000, MaxBytes + 96<<10, 41, 5, 38, true},
 		{"none of the checks fits", 1560, MaxBytes + 96<<10, 0, 5, 120, true},
 		{"the documents do not either", 1800, MaxBytes + 96<<10, 0, 5, 185, false},
 		{"room for some of the blockers", 2600, MaxBytes + 400<<10, 0, 3, 187, false},

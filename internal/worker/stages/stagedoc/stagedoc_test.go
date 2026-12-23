@@ -2,6 +2,7 @@ package stagedoc
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +105,7 @@ func TestStageRecordOfTheLastAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"earlier":{"run_id":"run_last","finished_at":"2026-12-22T03:00:00Z","blockers":[{"id":"mail-server"`) || !strings.Contains(string(b), `"not_tried":[],"documents":null,"left_out":0,"compared":true}`) {
+	if !strings.Contains(string(b), `"earlier":{"run_id":"run_last","finished_at":"2026-12-22T03:00:00Z","blockers":[{"id":"mail-server"`) || !strings.Contains(string(b), `"not_tried":[],"documents":null,"more_problems":0,"left_out":0,"problems":[],"compared":true}`) {
 		t.Errorf("%s", b)
 	}
 	d, err := Decode(b, want)
@@ -121,4 +122,91 @@ func TestStageRecordOfTheLastAnalysis(t *testing.T) {
 			t.Errorf("%s is accepted", name)
 		}
 	}
+}
+
+// TC-1915: the environment stage's record holds the problems of the last
+// analysis that still stand, each with its last verdict, the analyses that
+// found and showed it and whether its code changed. testdata holds one record
+// with all of it. A problem that says less, or two things of itself, is
+// refused.
+func TestStageRecordOfEarlierProblems(t *testing.T) {
+	raw, err := os.ReadFile("testdata/environment-earlier-problems.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Expect{RunID: "0195f3a0-0000-7000-8000-000000000301", AttemptID: "0195f3a0-0000-7000-8000-000000000302", Snapshot: strings.Repeat("3", 64), TaskKey: "stage.environment"}
+	read := func() Document {
+		d, err := Decode(raw, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	again, err := Encode(read())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b any
+	if json.Unmarshal(again, &a) != nil || json.Unmarshal(raw, &b) != nil {
+		t.Fatal("not JSON")
+	}
+	if x, y := mustJSON(t, a), mustJSON(t, b); x != y {
+		t.Errorf("written again it is\n%s\nnot\n%s", x, y)
+	}
+	// What the recheck has to argue again and what it leaves as it is.
+	for i, w := range []struct {
+		id, state string
+		again     bool
+	}{
+		{"review-renew-loan-reserved-book", ProblemSame, false},
+		{"review-login-keeps-session-id", ProblemChanged, true},
+		{"test-reminder-mail-sent-twice", ProblemGone, true},
+		{"test-import-books-duplicate-untested", ProblemSame, false},
+	} {
+		if p := read().Earlier.Problems[i]; p.Entry["id"] != w.id || p.State != w.state || p.Again() != w.again {
+			t.Errorf("%v is %s, argued again: %v", p.Entry["id"], p.State, p.Again())
+		}
+	}
+	for name, change := range map[string]func(p *Problem){
+		"a verdict that is not one of the code": func(p *Problem) { p.Verdict["verdict"] = "unconfirmed" },
+		"no verdict":                            func(p *Problem) { p.Verdict = nil },
+		"nobody said how often it happens":      func(p *Problem) { delete(p.Verdict, "occurs"); delete(p.Entry, "occurs") },
+	} {
+		d := read()
+		change(&d.Earlier.Problems[0])
+		if _, err := Encode(d); err != nil || !d.Earlier.Problems[0].Again() {
+			t.Errorf("%s: %v, argued again: %v", name, err, d.Earlier.Problems[0].Again())
+		}
+	}
+	for name, change := range map[string]func(e *Earlier){
+		"no stage":                     func(e *Earlier) { e.Problems[0].Stage = "review" },
+		"no title":                     func(e *Earlier) { delete(e.Problems[0].Entry, "title") },
+		"a verdict it cannot stand on": func(e *Earlier) { e.Problems[0].Verdict["verdict"] = "wrong" },
+		"a verdict without a reason":   func(e *Earlier) { delete(e.Problems[0].Verdict, "reason") },
+		"evidence of another analysis": func(e *Earlier) { e.Problems[0].Entry["evidence"] = []any{"C24"} },
+		"a command that is none":       func(e *Earlier) { e.Problems[0].Commands[0] = "24" },
+		"no analysis that found it":    func(e *Earlier) { e.Problems[0].FoundRunID = "" },
+		"no identity":                  func(e *Earlier) { e.Problems[0].FingerprintBasis = json.RawMessage("null") },
+		"no state":                     func(e *Earlier) { e.Problems[0].State = "" },
+		"the same with a file gone":    func(e *Earlier) { e.Problems[0].Gone = []string{"app/mail.py:1"} },
+		"gone with a file there":       func(e *Earlier) { e.Problems[1].State = ProblemGone },
+		"gone without a place":         func(e *Earlier) { e.Problems[2].Gone = nil },
+		"changed with every file gone": func(e *Earlier) { e.Problems[2].State = ProblemChanged },
+		"a problem twice":              func(e *Earlier) { e.Problems[1] = e.Problems[0] },
+	} {
+		d := read()
+		change(d.Earlier)
+		if _, err := Encode(d); err == nil {
+			t.Errorf("%s is accepted", name)
+		}
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -7,9 +7,13 @@ import "encoding/json"
 // have bounds of their own; Earlier takes what they leave.
 const MaxSavedBytes = 960 << 10
 
+// MaxProblems is how many problems one analysis goes on with.
+const MaxProblems = 100
+
 // Earlier is what the analysis that last went through the list left for the
 // next one to go on from (docs/EXECUTION.md#지난-분석에서-이어받는-것). That
-// analysis numbered its own commands, so none is named here.
+// analysis numbered its own commands, so only a problem names any, with the
+// analysis they are of.
 type Earlier struct {
 	RunID string `json:"run_id"`
 	// FinishedAt is when that analysis ended (RFC 3339).
@@ -21,6 +25,11 @@ type Earlier struct {
 	// Documents are what its documents stage recorded, nil when that is
 	// nothing.
 	Documents *Documents `json:"documents"`
+	// Problems are the problems of its report that still stand, the most severe
+	// first and no more than MaxProblems. MoreProblems is how many there were
+	// beside them.
+	Problems     []Problem `json:"problems"`
+	MoreProblems int       `json:"more_problems"`
 	// LeftOut is how many entries there was no room for.
 	LeftOut int `json:"left_out"`
 }
@@ -69,6 +78,33 @@ type Promise struct {
 	Kind     string `json:"kind"`
 	Text     string `json:"text"`
 	Location string `json:"location"`
+}
+
+// Problem is a problem an earlier analysis found and none has found wrong or
+// fixed since.
+type Problem struct {
+	// Stage is the stage that found it.
+	Stage string `json:"stage"`
+	// Entry is the problem as that stage recorded it and Verdict the last one
+	// of the recheck, nil for a problem that has none, both in the shape of the
+	// result form. Neither names a command as its evidence: this analysis gives
+	// the same numbers to commands of its own.
+	Entry   map[string]any `json:"entry"`
+	Verdict map[string]any `json:"verdict"`
+	// Commands are the commands that show it, and EvidenceRunID is the analysis
+	// that ran them and came to the verdict.
+	Commands      []string `json:"commands"`
+	EvidenceRunID string   `json:"evidence_run_id"`
+	// FoundRunID is the analysis that found it first, FoundAt when that one
+	// ended (RFC 3339).
+	FoundRunID string `json:"found_run_id"`
+	FoundAt    string `json:"found_at"`
+	// Fingerprint is its identity, which every analysis that goes on with it
+	// keeps, and FingerprintBasis what that was made of (docs/REPORT.md).
+	Fingerprint      string          `json:"fingerprint"`
+	FingerprintBasis json.RawMessage `json:"fingerprint_basis"`
+	// Hidden: a person put it aside.
+	Hidden bool `json:"hidden"`
 }
 
 // Carry puts what the last analysis left beside the list. What there is no

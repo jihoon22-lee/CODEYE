@@ -34,7 +34,7 @@ func EarlierAnalysis(body []byte) (*checklist.Earlier, error) {
 	if r.Analysis == nil || r.PullRequest != nil || r.Coverage.ScopeMode != "full" {
 		return nil, nil
 	}
-	out := &checklist.Earlier{RunID: r.RunID, FinishedAt: cmp.Or(r.Project.FinishedAt, r.CreatedAt), Blockers: []checklist.Blocker{}, NotTried: []checklist.NotTried{}}
+	out := &checklist.Earlier{RunID: r.RunID, FinishedAt: cmp.Or(r.Project.FinishedAt, r.CreatedAt), Blockers: []checklist.Blocker{}, NotTried: []checklist.NotTried{}, Problems: []checklist.Problem{}}
 	for _, st := range r.Analysis.Stages {
 		switch domain.Stage(st.ID) {
 		case domain.StageBuild:
