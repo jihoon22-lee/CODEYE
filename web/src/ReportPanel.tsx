@@ -110,10 +110,10 @@ function FlatReport({ report, history, links, comparison = false }: { report: An
 // The report of a finished run opens by itself; extra renders above it (the improvement hints)
 // and onReport is told of it.
 // baseline: the run the address names as the comparison base (null: the server's default).
-// finding: the finding the address names; findingHref: the address of a finding of this run.
+// finding: the finding the address names; findingHref: the address of a finding of this run or another.
 export function ReportPanel({ api, runID, extra, claimReportLanding, baseline = null, finding = null, findingHref, comparison = false, onReport }: {
   api: Api; runID: string; extra?: (report: AnalysisReport) => ReactNode; onReport?: (report: AnalysisReport) => void; claimReportLanding?: (runId: string) => boolean; baseline?: string | null;
-  finding?: string | null; findingHref?: (findingId: string) => string; comparison?: boolean;
+  finding?: string | null; findingHref?: FindingLinks['href']; comparison?: boolean;
 }) {
   const [requested, setRequested] = useState(1);
   const [report, setReport] = useState<AnalysisReport | null>(null);

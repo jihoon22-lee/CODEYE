@@ -74,11 +74,11 @@ func sarifLevel(severity string) string {
 }
 
 // sarifKind is the SARIF result kind of a finding. A refuted finding was
-// checked and found not to hold ("pass"). An AI code review candidate that
-// was not verified, or whose verification was inconclusive, asks for a
-// human ("review"). Tool diagnostics and supported or reproduced findings
-// are rule failures ("fail"). SARIF requires level "none" for every kind but
-// "fail".
+// checked and found not to hold, or to be fixed ("pass"). An AI code review
+// candidate that was not verified, or whose verification was inconclusive,
+// asks for a human ("review"). Tool diagnostics and supported or reproduced
+// findings are rule failures ("fail"). SARIF requires level "none" for every
+// kind but "fail".
 func sarifKind(f Finding, origin string) string {
 	switch {
 	case f.Validation == ValidationRefuted:

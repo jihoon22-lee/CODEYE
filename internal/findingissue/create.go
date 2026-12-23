@@ -37,6 +37,7 @@ const lookupPages = 3
 const (
 	ReasonNotGitHub      = "issue_not_github_repository" // a local or NFS folder, or a host without a GitHub API
 	ReasonNoFingerprint  = "issue_no_fingerprint"        // the finding has no fp2 identity to keep the issue on
+	ReasonFixed          = "issue_finding_fixed"         // the recheck saw that the problem is no longer there
 	ReasonNoToken        = "github_token_missing"        // no platform credential for the host
 	ReasonUnauthorized   = "github_unauthorized"         // GitHub refused the platform credential
 	ReasonForbidden      = "issue_write_forbidden"       // the platform account may not open issues there

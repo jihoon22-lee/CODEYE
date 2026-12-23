@@ -3,6 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -192,5 +196,64 @@ func TestFindingIssuesOverHTTP(t *testing.T) {
 	_ = e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action=$1", postgres.AuditFindingIssueCreated).Scan(&audits)
 	if links != 0 || audits != 1 {
 		t.Fatalf("after deletion: %d issue links, %d audit rows", links, audits)
+	}
+}
+
+// issueStore answers what the issue of a finding is read from: its report, the
+// project's repository and the issue made for the finding's identity.
+type issueStore struct {
+	storedReport
+	issue *postgres.FindingIssue
+}
+
+func (s issueStore) GetProjectSummary(context.Context, string, string) (postgres.ProjectSummary, error) {
+	return postgres.ProjectSummary{Role: postgres.RoleOwner, Source: json.RawMessage(`{"kind":"git","provider_id":"` + domain.NewID() + `","repository_url":"https://github.com/acme/widget"}`)}, nil
+}
+
+func (s issueStore) FindingIssueOf(context.Context, string, string, string) (postgres.IssueView, error) {
+	return postgres.IssueView{Issue: s.issue, CanCreate: true}, nil
+}
+
+func (s issueStore) ProviderForHost(context.Context, string) (postgres.Provider, error) {
+	return postgres.Provider{}, domain.ErrNotFound
+}
+
+// TC-1932: no issue is made of a problem that is fixed. The one made while it
+// was there is still shown, and any other problem goes on to the reasons of its
+// repository.
+func TestNoNewIssueOfAFixedProblem(t *testing.T) {
+	body := storedExample(t, "report-stages-continued")
+	store := issueStore{storedReport: storedReport{rec: postgres.ReportRecord{RunID: domain.NewID(), ProjectID: domain.NewID(), Revision: 1, Body: body, BodySHA256: domain.Digest(body)}}}
+	ask := func(store issueStore, method, finding string) (int, map[string]any) {
+		t.Helper()
+		s := &Server{store: store, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		rec := httptest.NewRecorder()
+		q := &request{w: rec, r: httptest.NewRequest(method, "/", strings.NewReader(`{"revision":1,"include_code":false}`)), params: []string{store.rec.RunID, finding}}
+		q.r.Header.Set("Idempotency-Key", "k")
+		if method == http.MethodGet {
+			s.getFindingIssue(q)
+		} else {
+			s.createFindingIssue(q)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s %s: %s", method, finding, rec.Body)
+		}
+		return rec.Code, out
+	}
+	const fixed, kept = "problem_static-return-loan-undefined-name", "problem_review-delete-book-any-member"
+	for finding, want := range map[string]string{fixed: "issue_finding_fixed", kept: findingissue.ReasonNotGitHub} {
+		if status, out := ask(store, http.MethodGet, finding); status != http.StatusOK || out["issue"] != nil || out["can_create"] != false || out["unavailable_reason"] != want {
+			t.Errorf("%s: %d %v", finding, status, out)
+		}
+		status, out := ask(store, http.MethodPost, finding)
+		if e, _ := out["error"].(map[string]any); status != http.StatusUnprocessableEntity || e["code"] != "ISSUE_UNAVAILABLE" || e["details"].(map[string]any)["reason"] != want {
+			t.Errorf("%s: %d %v", finding, status, out)
+		}
+	}
+	number, url := int64(7), "https://github.com/acme/widget/issues/7"
+	store.issue = &postgres.FindingIssue{Number: &number, URL: &url}
+	if _, out := ask(store, http.MethodGet, fixed); out["unavailable_reason"] != nil || out["issue"].(map[string]any)["number"] != float64(7) {
+		t.Errorf("an issue made earlier: %v", out)
 	}
 }

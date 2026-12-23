@@ -45,8 +45,9 @@ describe('project trend', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(8);
     const cells = (row: number) => within(rows[row]!).getAllByRole('cell').map(c => c.textContent);
-    // A completed pair: counted new (1 of 2), resolved 3, and the left-out entries in words.
-    expect(cells(1).slice(1, 4)).toEqual(['4', '1', '3']);
+    // A completed pair: counted new (1 of 2), resolved 3, and the left-out entries in words. Three of
+    // its action items went on from the run before.
+    expect(cells(1).slice(1, 4)).toEqual(['4' + t.carried(3), '1', '3']);
     expect(rows[1]!.textContent).toContain(t.newLeftOut(1));
     expect(rows[1]!.textContent).toContain(t.unverified(1));
     // Compared with a partial baseline: numbers, and the partial side named.
@@ -154,6 +155,47 @@ describe('project trend', () => {
       await screen.findByRole('table');
       expect(document.querySelector('[data-basis-change], [data-basis-line]')).toBeNull();
     }
+  });
+
+  // TC-1933: an analysis that went on from the last one also counts what that one left. The chart
+  // draws a line where this begins, a sentence names the run and each row says how many they are.
+  it('says from which run on the problems of earlier analyses are counted too', async () => {
+    const trendOf = (carried: (number | null)[]) => {
+      const doc = copy();
+      const point = doc.points.find(p => p.report?.summary)!;
+      // The newest first, as the server answers; null is a run without numbers.
+      doc.points = carried.map((n, i) => ({ ...structuredClone(point), run_id: `run-${i}`, created_at: new Date(Date.UTC(2026, 11, 20 - i, 3)).toISOString(),
+        report: { ...structuredClone(point.report!), ...(n === null ? { status: 'failed', summary: null } : {}), carried_findings: n ?? 0 } })) as typeof doc.points;
+      return doc;
+    };
+    const doc = trendOf([4, 0, 3, null, 0, 0]);
+    show(withTrend(doc).api);
+    const table = await screen.findByRole('table');
+    const at = new Date(doc.points[2]!.created_at);
+    expect([...document.querySelectorAll('[data-basis-change]')].map(x => x.textContent)).toEqual([t.carriedFrom(ko.projects.runCrumb(at, new Date()))]);
+    const lines = document.querySelectorAll('[data-basis-line]');
+    const hit = (run: string) => Number(document.querySelector(`.trend-point[href$="${run}"] .trend-hit, .trend-point[href*="${run}/"] .trend-hit`)!.getAttribute('x'));
+    expect(lines).toHaveLength(1);
+    expect(Number(lines[0]!.getAttribute('x1'))).toBeGreaterThan(hit('run-3'));
+    expect(Number(lines[0]!.getAttribute('x1'))).toBeLessThanOrEqual(hit('run-2'));
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map(r => r.querySelector('[data-carried-findings]')?.textContent ?? null)).toEqual([t.carried(4), null, t.carried(3), null, null, null]);
+    // Nothing older counts otherwise: there is no line to draw.
+    for (const one of [[0, 0], [2, 1], [2, null]]) {
+      cleanup();
+      show(withTrend(trendOf(one)).api);
+      await screen.findByRole('table');
+      expect(document.querySelector('[data-basis-change], [data-basis-line]')).toBeNull();
+    }
+    // Both ways of counting can change within the window: each has its line and its sentence.
+    cleanup();
+    const both = trendOf([2, 0, 0]);
+    both.points[2]!.profile = 'deep-review';
+    show(withTrend(both).api);
+    await screen.findByRole('table');
+    expect(document.querySelectorAll('[data-basis-line]')).toHaveLength(2);
+    expect([...document.querySelectorAll('[data-basis-change]')].map(x => x.textContent)).toEqual([
+      t.basisChange(ko.projects.runCrumb(new Date(both.points[1]!.created_at), new Date())), t.carriedFrom(ko.projects.runCrumb(new Date(both.points[0]!.created_at), new Date()))]);
   });
 
   it('says when there is nothing, one run, or nothing compared yet', async () => {

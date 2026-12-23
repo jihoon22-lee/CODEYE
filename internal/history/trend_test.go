@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +123,29 @@ func TestCountsAtPublicationAreTheStoredOnes(t *testing.T) {
 		if got, counted := RevisionOf(r).Summary, countsOf(r.Builder.Version, r.Findings, r.Observations); got != counted {
 			t.Errorf("%s: stored %+v, counted %+v", name, got, counted)
 		}
+	}
+}
+
+// TC-1931: a revision tells how many of its action items an earlier analysis
+// found, by the rules that count them all: one put aside by a person, one to
+// improve, one nobody could confirm and one that is fixed or wrong are none.
+// An analysis that went on from none, and any report before that, tells none.
+func TestTrendCountsTheProblemsThatWentOn(t *testing.T) {
+	went := continuedSide(t, "cur").Report
+	want := 0
+	for _, f := range went.Findings {
+		if x := f.Problem; x != nil && x.Earlier != nil && x.ResultItem != report.ItemImprovement && f.Disposition == "open" && (f.Validation == report.ValidationReproduced || f.Validation == report.ValidationSupported) {
+			want++
+		}
+	}
+	if got := RevisionOf(went); got.CarriedFindings != want || want == 0 || got.Summary.Actionable <= want {
+		t.Errorf("%d of %d action items went on, want %d", got.CarriedFindings, got.Summary.Actionable, want)
+	}
+	first := RevisionOf(stagesSide(t, "base").Report)
+	if first.CarriedFindings != 0 {
+		t.Errorf("a first analysis: %+v", first)
+	}
+	if b, err := json.Marshal(first); err != nil || strings.Contains(string(b), "Carried") {
+		t.Errorf("%s %v", b, err)
 	}
 }

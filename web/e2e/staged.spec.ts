@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { openStubbed } from './screenStubs';
 
 // The screens of a staged analysis from the built web app with made-up API answers and no service
-// (scripts/browser_smoke.py runs it): the report of the repository's example, one without problems and
-// one of the tools alone, the running analysis and the place it is chosen. No page scrolls sideways at
-// phone and desktop width, and what a reader needs is reached with the keyboard.
+// (scripts/browser_smoke.py runs it): the report of the repository's example, the one after it, one
+// without problems and one of the tools alone, the running analysis and the place it is chosen. No page
+// scrolls sideways at phone and desktop width, and what a reader needs is reached with the keyboard.
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const report = async (page: Page, run: string) => {
   await openStubbed(page, `#/projects/p1/runs/${run}`);
@@ -18,9 +18,9 @@ for (const width of [390, 1440]) {
   test.describe(`${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('no page of the three reports scrolls sideways, opened out or not', async ({ page }) => {
+    test('no page of the reports scrolls sideways, opened out or not', async ({ page }) => {
       test.setTimeout(60_000);
-      for (const run of ['run-staged', 'run-clean', 'run-tools']) {
+      for (const run of ['run-staged', 'run-continued', 'run-clean', 'run-tools']) {
         const article = await report(page, run);
         await expect(article.locator('.an-card')).toHaveCount(6);
         await expect(article.locator('.an-stage-index > li')).toHaveCount(13);
@@ -69,6 +69,33 @@ for (const width of [390, 1440]) {
       await expect(problem.locator(':scope > summary')).toContainText('지금은 생기지 않음');
     });
 
+    // TC-1934
+    test('a problem of the last analysis says what became of it and leads to the report that judged it', async ({ page }) => {
+      const article = await report(page, 'run-continued');
+      await expect(article.locator('.an-earlier')).toContainText('새로 찾음 1 · 이어짐 8(그대로 5, 다시 확인함 2, 다시 확인 못 함 1) · 고쳐짐 1');
+      const card = article.locator('.an-card[data-item="error"]');
+      await expect(card).toContainText('4건');
+      await expect(card).toContainText('고쳐짐 1');
+      await card.getByRole('button').press('Enter');
+      const problem = (id: string) => page.locator(`.staged-report details[data-finding-id="${id}"]`);
+      await expect(problem('problem_review-return-loan-fee-one-day-short').locator(':scope > summary')).toContainText('새로 찾음');
+      const left = problem('problem_test-create-loan-limit');
+      await expect(left.locator(':scope > summary')).toContainText(/이어짐 · 다시 확인 못 함 · 처음 찾음 2026-12-2\d/);
+      const fixed = article.locator('details[data-problems="fixed"]');
+      await expect(fixed.locator(':scope > summary')).toHaveText('고쳐진 문제 1건');
+      await fixed.locator(':scope > summary').press('Enter');
+      await expect(fixed.locator('.an-fixed-by')).toBeVisible();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      await left.locator(':scope > summary').press('Enter');
+      await left.getByRole('link', { name: '그 분석의 보고서에서 보기' }).press('Enter');
+      await expect(page).toHaveURL(/run-staged.*problem_test-create-loan-limit/);
+      const judged = problem('problem_test-create-loan-limit');
+      await expect(judged).toHaveAttribute('open', '');
+      await expect(judged.locator('.finding-body')).toBeInViewport();
+      await expect(judged.locator('[data-since]')).toHaveCount(0);
+    });
+
     test('a problem, its command and the whole output open with the keyboard alone', async ({ page }) => {
       const article = await report(page, 'run-staged');
       await article.getByRole('tab', { name: '요약', exact: true }).focus();
@@ -112,6 +139,39 @@ for (const width of [390, 1440]) {
       await expect(group).toContainText('몇 시간');
       await expect(group.locator('[data-staged-off="code"]')).toBeVisible();
       expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+  });
+}
+
+// The contrast of an element's text with what is painted behind it (WCAG 2.2).
+const contrast = (element: Element) => {
+  const parts = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number);
+  const light = (colour: string) => {
+    const [r, g, b] = parts(colour).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  let behind: Element | null = element;
+  while (behind && parts(getComputedStyle(behind).backgroundColor)[3] === 0) behind = behind.parentElement;
+  const [low, high] = [light(getComputedStyle(element).color), light(behind ? getComputedStyle(behind).backgroundColor : 'rgb(255, 255, 255)')].sort((a, b) => a - b);
+  return (high! + 0.05) / (low! + 0.05);
+};
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`${colorScheme} page`, () => {
+    test.use({ viewport: { width: 1440, height: 900 }, colorScheme });
+
+    // TC-1934
+    test('what became of a problem of the last analysis is read as well as the rest', async ({ page }) => {
+      const article = await report(page, 'run-continued');
+      const readable = async (marks: string[]) => {
+        for (const mark of marks) expect(await article.locator(mark).first().evaluate(contrast), mark).toBeGreaterThanOrEqual(4.5);
+      };
+      await readable(['.an-earlier', '.an-priorities [data-since="new"]', '.an-priorities [data-since="kept"]']);
+      await article.getByRole('tab', { name: '에러', exact: true }).click();
+      await article.locator('details[data-problems="fixed"] > summary').click();
+      await readable(['[data-since="new"]', '[data-since="not_checked"]', '[data-verdict="fixed"]', '[data-since="fixed"]', '.an-fixed-by']);
+      await article.locator('details[data-finding-id="problem_test-create-loan-limit"] > summary').click();
+      await readable(['details[open] .an-row a']);
     });
   });
 }

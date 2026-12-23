@@ -283,6 +283,201 @@ func TestExportsOfAnAnalysisThatWentOn(t *testing.T) {
 	}
 }
 
+// TC-1932: both exports of an analysis that went on from another open with how
+// many problems are new, went on and are fixed. Every list says of a problem
+// whether it is new, or when it was found first and what became of it. The
+// fixed ones stand in a fold of their own at the end of their item, with what
+// showed it, and apart from the wrong ones.
+func TestExportsTellTheProblemsThatWentOn(t *testing.T) {
+	const found = "처음 찾음 2026-12-22 03:00 UTC"
+	first := newStagesRun(t).build(t)
+	r := continuedRun(t, first).build(t)
+	if first.CreatedAt != "2026-12-22T03:00:00Z" {
+		t.Fatalf("the first analysis is of %s", first.CreatedAt)
+	}
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		md := strings.ReplaceAll(string(RenderMarkdownAt(r, "0", Korean, detail)), "\\", "")
+		at := -1
+		for _, want := range []string{"**지난 분석 뒤** 새로 찾음 1 · 이어짐 8 · 고쳐짐 1\n", "‘지난 분석 뒤’는",
+			"## 분석 결과", "지난 분석(2026-12-22 03:00 UTC)에서 이어진 문제 8건 · 그대로 5 · 다시 확인함 2 · 다시 확인 못 함 1\n", "| [에러](#result-error) | 4건 · 고쳐진 문제 1건 |",
+			"### 먼저 볼 문제", "| 발견 | 지난 분석 뒤 | 까닭 |", "](#problem_" + keptProblem + ") | 그대로 · " + found + " |", "](#problem_" + newProblem + ") | 새로 찾음 |",
+			"### 에러 · 4건 · 고쳐진 문제 1건\n", "| 발견 | 심각도 | 얼마나 자주 | 재확인 | 지난 분석 뒤 | 위치 |", "](#problem_" + confirmedMoved + ") | 높음 | 가끔 생김 | 재현함 | 다시 확인함 · " + found + " |",
+			"](#problem_" + newProblem + ") | 보통 | 흔히 생김 | 재현함 | 새로 찾음 |", "](#problem_" + notReached + ") | 보통 | 가끔 생김 | 재현함 | 다시 확인 못 함 · " + found + " |",
+			"<summary>고쳐진 문제 1건</summary>", "| 발견 | 심각도 | 고쳐졌다고 본 까닭 | 처음 찾은 때 |",
+			"](#problem_" + foundFixed + ") | 높음 | 반납일이 지난 대여를 반납하니 200과 연체료가 나왔다. 하루 연체료를 모듈의 상수로 두고 쓴다 · 근거 명령 C49 | 2026-12-22 03:00 UTC |", "</details>",
+			"<summary>다시 확인해 틀린 것으로 정한 문제 1건</summary>", "](#problem_" + foundWrong + ") | 보통 | 지금은 생기지 않음 | 틀린 것으로 정함 | 다시 확인함 · " + found + " |", "</details>",
+			"| 문제 아님·고쳐짐 | 2 |", "문제 아님·고쳐짐 2 |",
+			"## 문제의 근거", `<a id="problem_` + keptProblem + `"></a>`, "<summary>고쳐진 문제</summary>", `<a id="problem_` + foundFixed + `"></a>`, "</details>", "<summary>문제 아님</summary>", `<a id="problem_` + foundWrong + `"></a>`} {
+			i := strings.Index(md[at+1:], want)
+			if i < 0 {
+				t.Fatalf("%s: Markdown does not hold %q after what comes before it", detail, want)
+			}
+			at += 1 + i
+		}
+		page, err := RenderHTMLAt(r, "0", Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := parsePage(t, string(page))
+		for name, want := range map[string]string{"earlier.new": "1", "earlier.carried": "8", "earlier.fixed": "1"} {
+			x := root.all(func(n *pageNode) bool { return n.attrs["data-keyfact"] == name })
+			if len(x) != 1 || x[0].textContent() != want || !x[0].visible() {
+				t.Errorf("%s: %s is not told once at the top", detail, name)
+			}
+		}
+		for _, a := range root.all(func(n *pageNode) bool { return n.tag == "a" && strings.HasPrefix(n.attrs["href"], "#") }) {
+			if id := a.attrs["href"][1:]; root.byID(id) == nil {
+				t.Errorf("%s: a link to %q, which is not on the page once", detail, id)
+			}
+		}
+		for _, text := range []string{md, root.textContent()} {
+			for _, no := range []string{"· fixed", "| fixed", "not_checked", "| kept", "%!", "반대 근거(확인한 방어 코드·배제한 가능성) · 코드 · 단계가 적은 위치입니다. `app/loans.py:92"} {
+				if strings.Contains(text, no) {
+					t.Errorf("%s: the export holds %q", detail, no)
+				}
+			}
+			for _, want := range []string{"처음 찾은 때", "고쳐졌다고 본 까닭", "이어진 문제 8건"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("%s: the export does not hold %q", detail, want)
+				}
+			}
+		}
+		for name, text := range map[string]string{"Markdown": string(RenderMarkdownAt(first, "0", Korean, detail)), "page": func() string { b, _ := RenderHTMLAt(first, "0", Korean, detail); return string(b) }()} {
+			for _, no := range []string{"지난 분석", "새로 찾음", "이어짐", "고쳐", "처음 찾"} {
+				if strings.Contains(text, no) {
+					t.Errorf("%s: the %s of a first analysis holds %q", detail, name, no)
+				}
+			}
+		}
+	}
+	// Beside its evidence each problem says it in a sentence. One this analysis
+	// did not argue names the commands of the analysis that did.
+	full := strings.ReplaceAll(string(RenderMarkdownAt(r, "0", Korean, DetailFull)), "\\", "")
+	of := func(id string) string {
+		_, text, ok := strings.Cut(full, `<a id="problem_`+id+`"></a>`+"\n\n#### ")
+		if !ok {
+			t.Fatalf("%s has no evidence", id)
+		}
+		text, _, _ = strings.Cut(text, "\n#### ")
+		return text
+	}
+	for id, want := range map[string][]string{
+		keptProblem:      {"- **처음 찾은 때** 2026-12-22 03:00 UTC · 분석 `" + first.RunID + "`", "- **지난 분석 뒤** 문제가 있는 코드가 그대로여서 지난 판정을 두었습니다.", "- **지난 판정의 근거** 명령 C51 · 분석 `" + first.RunID + "`", "- 근거 · 기록 · 지난 분석에서 이어받은 기록입니다."},
+		confirmedMoved:   {"- **지난 분석 뒤** 이번에 다시 확인했습니다.", "- **근거 명령 C51** 종료 코드 0"},
+		foundWrong:       {"- **지난 분석 뒤** 이번에 다시 확인해 틀린 것으로 정했습니다.", "- 반대 근거(확인한 방어 코드·배제한 가능성) · "},
+		foundFixed:       {"- **지난 분석 뒤** 이번에 다시 확인하니 고쳐져 있었습니다.", "- AI 판단 · 고쳐짐 · ", "- 고쳐졌다고 본 근거 · 코드 · 단계가 적은 위치입니다. `app/loans.py:92-92"},
+		notReached:       {"- **지난 분석 뒤** 문제가 있는 코드가 바뀌었지만 이번에는 다시 확인하지 못했습니다.", "- **지난 판정의 근거** 명령 C8, C50 · 분석 `" + first.RunID + "`"},
+		confirmedNoPlace: {"- **지난 분석 뒤** 이번에 다시 확인했습니다."},
+	} {
+		for _, w := range want {
+			if !strings.Contains(of(id), w) {
+				t.Errorf("%s does not say %q:\n%s", id, w, of(id))
+			}
+		}
+	}
+	for id, no := range map[string]string{newProblem: "지난 분석", confirmedMoved: "지난 판정의 근거", foundFixed: "반대 근거"} {
+		if strings.Contains(of(id), no) {
+			t.Errorf("%s says %q", id, no)
+		}
+	}
+}
+
+// TC-1932: a problem the recheck saw again without settling it, one it did not
+// come to that nobody had settled before, one a person had put aside whose
+// code changed and one of a place that is gone each say so in words of their
+// own.
+func TestWhatBecameOfAProblem(t *testing.T) {
+	first := newStagesRun(t).build(t)
+	s := continuedRun(t, first)
+	s.entry(t, "recheck", "verdicts", "problem_id", confirmedMoved)["verdict"] = "unconfirmed"
+	_, gone := s.carried(t, notReached)
+	gone.Gone = []string{"app/limits.py:3"}
+	_, hidden := s.carried(t, keptHidden)
+	hidden.State = stagedoc.ProblemChanged
+	_, unsettled := s.carried(t, "review-list-books-page-over-end")
+	unsettled.Verdict["verdict"] = "unconfirmed"
+	r := s.build(t)
+	md := strings.ReplaceAll(string(RenderMarkdownAt(r, "0", Korean, DetailFull)), "\\", "")
+	for _, want := range []string{"| 확인 못 함 | 다시 봤지만 확인 못 함 · 처음 찾음 ", "- **지난 분석 뒤** 이번에 다시 봤지만 확인하지 못했습니다.",
+		"- **지금 소스에 없는 위치** `app/limits.py:3`", "| 다시 따지지 않음 · 처음 찾음 ", "- **지난 분석 뒤** 사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.",
+		"- **지난 분석 뒤** 다시 확인할 문제였지만 이번에는 하지 못했습니다."} {
+		if !strings.Contains(md, want) {
+			t.Errorf("the export does not hold %q", want)
+		}
+	}
+	// Of the parts of what went on only those there are.
+	s = newStagesRun(t)
+	s.nth, s.earlier = 1, &stagedoc.Earlier{Earlier: checklist.Earlier{RunID: first.RunID, FinishedAt: first.CreatedAt}}
+	md = strings.ReplaceAll(string(RenderMarkdownAt(s.build(t), "0", Korean, DetailSummary)), "\\", "")
+	if !strings.Contains(md, "**지난 분석 뒤** 새로 찾음 11 · 이어짐 0 · 고쳐짐 0\n") || !strings.Contains(md, "에서 이어진 문제 0건\n") || strings.Contains(md, "고쳐진 문제") || strings.Contains(md, "문제 아님·고쳐짐") {
+		t.Errorf("an analysis that went on from one without problems does not say so:\n%s", md)
+	}
+}
+
+// TC-1932: a fixed problem is none that is there in the other exports either.
+// SARIF gives it the kind of a check that passed, the code-free export keeps
+// what became of a problem and leaves out why, and the text to have a problem
+// fixed says when it is known to be fixed or was not seen again.
+func TestProblemsThatWentOnInTheOtherExports(t *testing.T) {
+	first := newStagesRun(t).build(t)
+	r := continuedRun(t, first).build(t)
+	raw, err := RenderSARIF(r, "0", Korean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc sarifDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, x := range doc.Runs[0].Results {
+		kinds[x.Properties["findingId"].(string)] = x.Kind + " " + x.Level
+	}
+	for id, want := range map[string]string{foundFixed: "pass none", foundWrong: "pass none", keptProblem: "fail error", confirmedMoved: "fail error", notReached: "fail warning"} {
+		if got := kinds["problem_"+id]; got != want {
+			t.Errorf("%s is %q in SARIF, want %q", id, got, want)
+		}
+	}
+
+	free := Project(r, false)
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		md := strings.ReplaceAll(string(RenderMarkdownAt(free, "0", Korean, detail)), "\\", "")
+		for _, want := range []string{"**지난 분석 뒤** 새로 찾음 1 · 이어짐 8 · 고쳐짐 1\n", ") | 높음 | - · 근거 명령 C49 | 2026-12-22 03:00 UTC |", "| 재현함 | 다시 확인 못 함 · 처음 찾음 2026-12-22 03:00 UTC |"} {
+			if !strings.Contains(md, want) {
+				t.Errorf("%s: the code-free export does not hold %q", detail, want)
+			}
+		}
+		if strings.Contains(md, "연체료가 나왔다") {
+			t.Errorf("%s: the code-free export holds why a problem is fixed", detail)
+		}
+	}
+
+	request := func(id string) string {
+		x, err := BuildFixRequest(FixRequestInput{Report: r, FindingID: "problem_" + id}, Korean)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.Body
+	}
+	for id, want := range map[string][]string{
+		foundFixed: {"- 재확인: 고쳐짐 — 반납일이 지난 대여를 반납하니", "- 지난 분석 뒤: 이번에 다시 확인하니 고쳐져 있었습니다.", "- 고쳐졌다고 본 근거: "},
+		notReached: {"- 재확인: 재현함 — ", "- 지난 분석 뒤: 문제가 있는 코드가 바뀌었지만 이번에는 다시 확인하지 못했습니다."},
+	} {
+		body := request(id)
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("the request about %s does not hold %q:\n%s", id, w, body)
+			}
+		}
+		if strings.Contains(body, "반대 근거") || strings.Contains(body, "이어받은 기록") {
+			t.Errorf("the request about %s: %s", id, body)
+		}
+	}
+	if body := request(newProblem); strings.Contains(body, "지난 분석") {
+		t.Errorf("a new problem: %s", body)
+	}
+}
+
 // TC-1718: the code-free exports hold the counts, results and ids and none of
 // the stages' texts.
 func TestStagesCodeFreeExports(t *testing.T) {

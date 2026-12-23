@@ -36,6 +36,7 @@
         "quality_verdict": "attention_required",
         "published_at": "2026-12-02T09:21:34Z",
         "merged_findings": 0,
+        "carried_findings": 3,
         "ai_review": "performed",
         "summary": {
           "total_findings": 16,
@@ -80,6 +81,7 @@
         "quality_verdict": "attention_required",
         "published_at": "2026-12-01T09:25:03Z",
         "merged_findings": 0,
+        "carried_findings": 0,
         "ai_review": "performed",
         "summary": {
           "total_findings": 18,
@@ -124,6 +126,7 @@
         "quality_verdict": "inconclusive",
         "published_at": "2026-11-30T15:14:12Z",
         "merged_findings": 0,
+        "carried_findings": 0,
         "ai_review": "performed",
         "summary": {
           "total_findings": 3,
@@ -154,6 +157,7 @@
         "quality_verdict": "attention_required",
         "published_at": "2026-11-30T09:31:05Z",
         "merged_findings": 0,
+        "carried_findings": 0,
         "ai_review": "performed",
         "summary": {
           "total_findings": 20,
@@ -184,6 +188,7 @@
         "quality_verdict": "inconclusive",
         "published_at": "2026-11-29T09:03:40Z",
         "merged_findings": 0,
+        "carried_findings": 0,
         "ai_review": "not_performed",
         "summary": null
       },
@@ -208,6 +213,7 @@
         "quality_verdict": "attention_required",
         "published_at": "2026-11-28T15:20:02Z",
         "merged_findings": 0,
+        "carried_findings": 0,
         "ai_review": "performed",
         "summary": {
           "total_findings": 12,

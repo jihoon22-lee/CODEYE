@@ -22,6 +22,7 @@ const reasonText = (reason: string) => (Object.hasOwn(t.reasons, reason) ? t.rea
 const statusText = (status: string) => `${isKnownRunStatus(status) ? ko.runStatusIcons[status] : ko.runStatusUnknownIcon} ${runStatusLabel(status)}`;
 const durationText = (p: TrendPoint) => (p.duration_seconds === null ? null : ko.runHistory.duration(p.duration_seconds));
 const actionable = (p: TrendPoint) => p.report?.summary?.actionable_findings ?? null;
+const carried = (p: TrendPoint) => p.report?.carried_findings ?? 0;
 
 // What a compared point left out of its count, in words: a partial side, the new entries the
 // baseline could not have seen, the vanished ones whose resolution was not verified.
@@ -43,6 +44,17 @@ function stagesFrom(points: TrendPoint[]): TrendPoint | null {
   const last = points.findIndex(p => p.profile !== 'stages');
   return last > 0 ? points[last - 1]! : null;
 }
+
+// The first run whose action items hold problems an earlier analysis found (points: newest first).
+// Null when no older run of the window has numbers to read otherwise.
+function carriedFrom(points: TrendPoint[]): TrendPoint | null {
+  const first = points.map(p => carried(p) > 0).lastIndexOf(true);
+  return first >= 0 && points.slice(first + 1).some(p => actionable(p) !== null) ? points[first]! : null;
+}
+
+// Where the numbers begin to count other things, with the sentence that says so.
+const basisChanges = (points: TrendPoint[]) => [[stagesFrom(points), t.basisChange] as const, [carriedFrom(points), t.carriedFrom] as const]
+  .flatMap(([from, says]) => from ? [{ run: from.run_id, text: says(runName(from.created_at)) }] : []);
 
 // The words a point's link says: the run, its status and every number it has, with what was left out.
 export function pointLabel(p: TrendPoint): string {
@@ -134,8 +146,6 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: Href }) {
   const bar = Math.max(4, Math.min(18, step * 0.45));
   const index = new Map(ps.map((p, i) => [p.run_id, i]));
   const every = Math.max(1, Math.ceil(ps.length / 12));
-  const basis = stagesFrom(points);
-  const basisX = basis && LEFT + step * index.get(basis.run_id)!;
   const muted = { fill: 'var(--text-muted)', fontSize: 11 };
   const value = { fill: 'var(--text)', fontSize: 11, textAnchor: 'middle' as const };
   return <div className="trend-chart-box">
@@ -154,7 +164,7 @@ function TrendChart({ points, href }: { points: TrendPoint[]; href: Href }) {
           {scaleA.cut !== null && <line x1={LEFT} x2={W - RIGHT} y1={atA(scaleA.at)} y2={atA(scaleA.at)} stroke="var(--border-strong)" strokeDasharray="4 3" />}
           <line x1={LEFT} x2={W - RIGHT} y1={mid} y2={mid} stroke="var(--border-strong)" />
           <line x1={LEFT} x2={W - RIGHT} y1={C.top + C.h} y2={C.top + C.h} stroke="var(--border-strong)" />
-          {basisX !== null && <line data-basis-line="" x1={basisX} x2={basisX} y1={A.top} y2={C.top + C.h} stroke="var(--text-muted)" strokeDasharray="2 4" />}
+          {basisChanges(points).map(({ run, text }) => { const at = LEFT + step * index.get(run)!; return <line key={text} data-basis-line="" x1={at} x2={at} y1={A.top} y2={C.top + C.h} stroke="var(--text-muted)" strokeDasharray="2 4" />; })}
           {/* A run is joined to the run it was compared with (same source, profile, scope and pull request). */}
           {ps.map((p, i) => {
             const j = p.baseline ? index.get(p.baseline.run_id) : undefined;
@@ -218,7 +228,8 @@ function TrendTable({ points, href, compareHref }: { points: TrendPoint[]; href:
         <th scope="row" role="rowheader" data-label={c.run}><a href={href(p)}>{runName(p.created_at)}</a>{extra && <><br /><small>{extra}</small></>}</th>
         <td role="cell" data-label={c.status}>{statusText(p.status)}</td>
         <td role="cell" data-label={c.actionable}>{a === null ? (p.report ? reasonText(p.not_comparable_reason ?? '') : t.noValue) : <>{a}{p.report?.status === 'partial' && <> <small>({t.pointPartial})</small></>}
-          {(p.report?.merged_findings ?? 0) > 0 && <><br /><small data-merged-findings={p.report!.merged_findings}>{t.merged(p.report!.merged_findings)}</small></>}</>}</td>
+          {(p.report?.merged_findings ?? 0) > 0 && <><br /><small data-merged-findings={p.report!.merged_findings}>{t.merged(p.report!.merged_findings)}</small></>}
+          {carried(p) > 0 && <><br /><small data-carried-findings={carried(p)}>{t.carried(carried(p))}</small></>}</>}</td>
         {p.change ? <>
           <td role="cell" data-label={c.added}>{p.change.new}</td>
           <td role="cell" data-label={c.resolved}>{p.change.counts.resolved_observed}</td>
@@ -260,13 +271,12 @@ export function ProjectTrend({ api, projectId, href, compareHref }: {
   // A compared point opens its run at the comparison: what was new and what was resolved.
   const point: Href = p => (p.change && p.baseline ? compareHref(p.run_id, p.baseline.run_id) : href(p.run_id));
   const reload = () => setReloads(n => n + 1);
-  const basis = stagesFrom(points);
   const trend = load.state === 'ready' ? load.trend : null;
   return <section className="panel project-trend" aria-labelledby="trend-title" aria-busy={busy}>
     {/* How the trend counts (published values, a changing baseline, partial runs) is in the guide. */}
     <div className="page-head"><h2 id="trend-title">{t.title}</h2><HelpLink href={ko.help.trend} /></div>
     {points.some(p => (p.report?.merged_findings ?? 0) > 0) && <p className="small" data-merged-intro>{t.mergedIntro}</p>}
-    {basis && <p className="small" data-basis-change>{t.basisChange(runName(basis.created_at))}</p>}
+    {basisChanges(points).map(({ text }) => <p key={text} className="small" data-basis-change>{text}</p>)}
     {load.state === 'failed' && <LoadError error={load.error} prefix={t.loadFailed} onRetry={reload} retryLabel={t.reload} />}
     <div aria-live="polite">
       {load.state === 'loading' ? <Skeleton label={t.loading} live={false} shape="block" />

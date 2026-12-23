@@ -449,7 +449,6 @@ export function FindingList({ findings, history, empty, reveal, groupByCategory 
   const revealedID = reveal !== dismissed ? reveal?.id : undefined;
   const comparison = history?.load.state === 'ready' ? history.load.value : null;
   const statuses = new Map(comparison?.findings.map((s) => [s.findingID, s]));
-  const entries = new Map(comparison?.entries.map((e) => [e.fingerprint, e]));
   const hidden = findings.filter((f) => HIDDEN.has(statuses.get(f.id)?.current ?? 'open'));
   const hiddenCount = hidden.filter(f => f.id !== revealedID).length;
   const grouped = new Map<string, Finding[]>();
@@ -488,7 +487,7 @@ export function FindingList({ findings, history, empty, reveal, groupByCategory 
         const historyFor = (f: Finding) => {
           const status = statuses.get(f.id);
           return comparison && status && history && <FindingHistory api={history.api} comparison={comparison} status={status}
-            entry={status.fingerprint ? entries.get(status.fingerprint) : undefined} onChanged={history.reload} />;
+            entry={status.entry} onChanged={history.reload} />;
         };
         // Before the comparison is read, the badge is this revision's own judgement.
         const badge = (f: Finding) => comparison ? findingBadge(statuses.get(f.id)) : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));

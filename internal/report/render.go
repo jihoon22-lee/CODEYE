@@ -3,7 +3,6 @@ package report
 import (
 	"bytes"
 	"html/template"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -59,6 +58,7 @@ func newView(r Report, digest string, l Locale) view {
 		{"pending_candidates", l.Label("count.pending_candidates"), strconv.Itoa(s.PendingCandidates)},
 		{"refuted_findings", l.Label("count.refuted_findings"), strconv.Itoa(s.RefutedFindings)},
 	}
+	countFixedToo(l, r, v.Counts)
 	if s.MetricObservations > 0 {
 		// Structure metrics (docs/ANALYZERS.md) are a subset of the raw
 		// observations, shown apart and never as defects.
@@ -473,11 +473,7 @@ func mdFinding(p func(...string), l Locale, f Finding, note string, notes []secI
 		} else if e.JSONPointer != nil {
 			ref += " " + *e.JSONPointer
 		}
-		label := l.Label("finding.evidence")
-		if slices.Contains(f.CounterevidenceIDs, e.ID) {
-			label = l.Label("opening.counterevidence")
-		}
-		p("- ", mdText(label), " · ", mdText(lab(l, "evidence_kind", e.Kind)), " · ", mdText(e.Description), " ", mdCode(ref))
+		p("- ", mdText(evidenceText(l, f, e)), " · ", mdText(e.Description), " ", mdCode(ref))
 	}
 	p("- ", mdText(l.Label("opening.recommendation")), " · ", mdText(f.Recommendation.Summary))
 	for _, x := range f.Verification {
@@ -748,8 +744,8 @@ a,summary{color:#116955}summary{cursor:pointer;font-weight:650}.model{color:#3e6
 
 // htmlFuncs are the template functions of both HTML layouts.
 var htmlFuncs = template.FuncMap{
-	"lab": lab, "hasID": slices.Contains[[]string, string], "citedTextNote": citedTextNote,
-	"recheckText": recheckText, "recheckQuestions": recheckQuestions, "findingState": findingState,
+	"lab": lab, "citedTextNote": citedTextNote,
+	"recheckText": recheckText, "recheckQuestions": recheckQuestions, "findingState": findingState, "evidenceText": evidenceText,
 	"mergedText": mergedText, "mergedIDs": mergedIDs, "mergedDetails": mergedDetails, "relationText": relationText,
 	"inlineCodeParts": inlineCodeParts,
 	"itoa":            strconv.Itoa,
@@ -851,10 +847,10 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 <li data-change-relation="{{.ChangeRelation}}"{{with .ChangeRelationFrom}} data-change-relation-from="{{.}}"{{end}}>{{$.L.Label "finding.change_relation"}} · {{relationText $.L .}}</li>{{end}}
 {{range .Locations}}<li>{{$.L.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
-{{$counter := .CounterevidenceIDs}}
+{{$f := .}}
 <li>{{$.L.Label "opening.impact"}} · {{.Impact}}</li>
 {{range .Claims}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $.L "opening.claim" .Kind}} · {{.Assertion}}</li>{{end}}
-{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$.L.Label "opening.counterevidence"}}{{else}}{{$.L.Label "finding.evidence"}}{{end}} · {{lab $.L "evidence_kind" .Kind}} · {{.Description}} {{with .Location}}<code>{{.Path}}:{{.StartLine}}</code>{{end}}{{with .Removed}}<code>merge base {{.Path}}:{{.StartLine}}-{{.EndLine}}</code>{{end}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}</li>{{end}}
+{{range .Evidence}}<li data-evidence="{{.ID}}">{{evidenceText $.L $f .}} · {{.Description}} {{with .Location}}<code>{{.Path}}:{{.StartLine}}</code>{{end}}{{with .Removed}}<code>merge base {{.Path}}:{{.StartLine}}-{{.EndLine}}</code>{{end}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}</li>{{end}}
 {{range .ObservationIDs}}<li><a href="#{{.}}">{{$.L.Label "finding.observations"}}</a></li>{{end}}
 <li>{{$.L.Label "opening.recommendation"}} · {{.Recommendation.Summary}}</li>
 {{range .Verification}}<li>{{$.L.Label "opening.verification"}} · {{.}}</li>{{end}}

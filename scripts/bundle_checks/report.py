@@ -1312,13 +1312,39 @@ def problem_standing(finding: dict) -> dict:
 ANALYSIS_STAGES = ("environment", "documents", "build", "static_analysis", "structure", "checklist", "test", "code_review",
                    "conformance", "app", "load", "recheck", "summary")
 PROBLEM_ITEMS = ("error", "vulnerability", "doc_gap", "improvement")
+EARLIER_STATES = ("kept", "confirmed", "fixed", "not_checked")
+
+
+def check_problems_that_went_on(report: dict, problems: dict[str, dict]) -> None:
+    """The problems of the analysis this one went on from (builder 44, docs/REPORT.md#carried-problems): each says what
+    became of it, agrees with its verdict and names the analysis whose commands show it, and analysis.earlier counts
+    the listed problems by where they come from."""
+    earlier, results = report["analysis"].get("earlier"), report["analysis"]["results"]
+    carried = {i: p["earlier"] for i, p in problems.items() if "earlier" in p}
+    if earlier is None:
+        ensure(not carried, "A problem goes on from no analysis")
+        return
+    ensure(int(report["builder"]["version"]) >= 44, "Problems go on before builder 44")
+    ensure(earlier["run_id"] != report["run_id"], "An analysis goes on from itself")
+    came = [carried[i]["state"] if i in carried else "new" for item in PROBLEM_ITEMS for i in results[item]["finding_ids"]]
+    counts = {k: came.count(k) for k in ("new", *EARLIER_STATES)} | {"fixed": sum(len(results[item].get("fixed_finding_ids", [])) for item in PROBLEM_ITEMS)}
+    ensure({k: earlier[k] for k in counts} == counts, "The problems that went on are miscounted")
+    for i, e in carried.items():
+        verdict, argued = problems[i]["verdict"], e["state"] in ("confirmed", "fixed")
+        ensure((e["state"] == "fixed") == (verdict == "fixed") and (argued or verdict != "wrong"), "What became of a problem does not follow its verdict: " + i)
+        ensure(report["run_id"] not in (e["found_run_id"], e["evidence_run_id"]), "A problem goes on from this analysis: " + i)
+        ensure(argued or not problems[i]["commands"], "A problem nobody argued again names a command: " + i)
+        ensure(argued or verdict != "reproduced" or e["commands"], "A reproduced problem names no command: " + i)
+        ensure(e["state"] != "confirmed" or verdict not in ("reproduced", "confirmed_by_code") or not {"changed", "gone"} & set(e),
+               "A problem seen again still says that its code changed: " + i)
 
 
 def check_analysis_report(report: dict) -> None:
     """The analysis of a stages run (builder 43, docs/REPORT.md#분석-결과): every number follows the lists it counts,
-    every problem stands in one result item, and every reference leads to something the report holds. From builder 44
-    on every problem is argued again, the improvements too, and its item lists it where check_result.py places it:
-    the confirmed ones, the unconfirmed ones, and folded at the end the ones that are rare or do not happen now."""
+    every problem stands in one result item, and every reference leads to something the report holds. A stage counts the
+    problems it recorded, not those of an earlier analysis. From builder 44 on every problem is argued again, the
+    improvements too, and its item lists it where check_result.py places it: the confirmed ones, the unconfirmed ones,
+    and folded at the end the ones that are rare or do not happen now."""
     analysis, results = report["analysis"], report["analysis"]["results"]
     placed_by_occurs, checker = int(report["builder"]["version"]) >= 44, result_checker()
     check_summary_counts(report)
@@ -1331,10 +1357,12 @@ def check_analysis_report(report: dict) -> None:
     placed = []
     for item in PROBLEM_ITEMS:
         r = results[item]
-        listed, wrong, hidden, outside = r["finding_ids"], r["wrong_finding_ids"], r.get("hidden_finding_ids", []), r.get("outside_finding_ids", [])
-        placed += listed + wrong + hidden + outside
-        ensure(all(i in problems and problems[i]["result_item"] == item for i in listed + wrong + hidden + outside), "A problem stands in another result item: " + item)
-        ensure(not outside or "pull_request" in report and all(findings[i]["locations"] and problems[i].get("verdict") != "wrong" for i in outside),
+        listed, hidden, outside = r["finding_ids"], r.get("hidden_finding_ids", []), r.get("outside_finding_ids", [])
+        wrong, fixed = r["wrong_finding_ids"], r.get("fixed_finding_ids", [])
+        everywhere = listed + wrong + fixed + hidden + outside
+        placed += everywhere
+        ensure(all(i in problems and problems[i]["result_item"] == item for i in everywhere), "A problem stands in another result item: " + item)
+        ensure(not outside or "pull_request" in report and all(findings[i]["locations"] for i in outside),
                "A problem is outside the change of no pull request, or has no place: " + item)
         ensure(r["count"] == len(listed), "Problem count mismatch: " + item)
         if placed_by_occurs:
@@ -1345,12 +1373,14 @@ def check_analysis_report(report: dict) -> None:
         else:
             open_ = [problems[i].get("verdict") == "unconfirmed" for i in listed]
             ensure(r["unconfirmed"] == sum(open_) and open_ == sorted(open_), "Unconfirmed problems are miscounted or above confirmed ones: " + item)
-            ensure("folded" not in r and not any("occurs" in problems[i] for i in listed + wrong + hidden + outside),
+            ensure("folded" not in r and not any("occurs" in problems[i] for i in everywhere),
                    "A builder before 44 tells how often a problem happens: " + item)
-        ensure(all(problems[i].get("verdict") == "wrong" and findings[i].get("reference") == "recheck_refuted" for i in wrong) and
-               not any(problems[i].get("verdict") == "wrong" for i in listed), "A wrong problem is listed or a listed one folded: " + item)
+        ensure(all(problems[i].get("verdict") == verdict and findings[i].get("reference") == code for ids, verdict, code in
+                   ((wrong, "wrong", "recheck_refuted"), (fixed, "fixed", "recheck_fixed")) for i in ids) and
+               not any(problems[i].get("verdict") in ("wrong", "fixed") for i in listed + hidden + outside), "A wrong or fixed problem is listed or a listed one folded: " + item)
         ensure(all(x["done"] <= x["total"] for x in r["looked_at"]) and bool(r["looked_at"]), "What was looked at is missing or impossible: " + item)
     ensure(sorted(placed) == sorted(problems), "A problem is in no result item or in two")
+    check_problems_that_went_on(report, problems)
     levels = [c["level"] for c in analysis["checklist"]]
     implementation = results["implementation"]
     ensure(implementation["count"] == len(levels) and all(implementation[k] == levels.count(k) for k in ("works", "broken", "unchecked")), "Implementation counts mismatch")
@@ -1367,7 +1397,7 @@ def check_analysis_report(report: dict) -> None:
     for stage in analysis["stages"]:
         own = [c for c in analysis["commands"] if c["stage"] == stage["id"]]
         ensure(stage["counts"]["commands"] == len(own) and stage["counts"]["screens"] == sum("artifact_id" in c.get("screen", {}) for c in own) and
-               stage["counts"]["problems"] == sum(p["stage"] == stage["id"] for p in problems.values()), "Stage counts mismatch: " + stage["id"])
+               stage["counts"]["problems"] == sum(p["stage"] == stage["id"] and "earlier" not in p for p in problems.values()), "Stage counts mismatch: " + stage["id"])
     cited = [c for p in problems.values() for c in p["commands"]] + [c for r in analysis["recipes"] for c in r["commands"]]
     linked = []
     for entry in analysis["checklist"]:
@@ -1391,7 +1421,7 @@ def check_analysis_report(report: dict) -> None:
         ensure(finding_id == "problem_" + problem["id"], "A problem finding has another id")
         ensure(("verdict" in problem) == (placed_by_occurs or problem["result_item"] != "improvement" or "recorded_item" in problem),
                "A problem was not argued again: " + finding_id)
-        ensure(f["validation"] == {"reproduced": "reproduced", "confirmed_by_code": "supported", "wrong": "refuted", "unconfirmed": "inconclusive", None: "unreviewed"}[problem.get("verdict")],
+        ensure(f["validation"] == {"reproduced": "reproduced", "confirmed_by_code": "supported", "wrong": "refuted", "fixed": "refuted", "unconfirmed": "inconclusive", None: "unreviewed"}[problem.get("verdict")],
                "A problem's validation does not follow its verdict: " + finding_id)
         ensure({e["command_id"] for e in f["evidence"] if e["kind"] == "execution"} == set(problem["commands"]), "A problem's commands are not its evidence: " + finding_id)
     for obs in report["observations"]:

@@ -57,7 +57,7 @@ func TestDispositionNeverCarriesToAmbiguousOrWeakMatch(t *testing.T) {
 	}
 	r := Report{Findings: []Finding{finding("t1", fs, strong), finding("t2", fs, strong), finding("w1", fw, weak), finding("s1", fy, withSymbol)}}
 	reviews := []ReviewFact{{Fingerprint: fs, Version: 1, Disposition: "suppressed"}, {Fingerprint: fw, Version: 1, Disposition: "false_positive"}, {Fingerprint: fy, Version: 2, Disposition: "accepted_risk"}}
-	applyDispositions(&r, reviews, time.Now())
+	applyDispositions(&r, reviews, nil, time.Now())
 	got := map[string]string{}
 	for _, f := range r.Findings {
 		got[f.ID] = f.Disposition

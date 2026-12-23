@@ -41,13 +41,16 @@ type Revision struct {
 	// (report.MergedCount, builder 32 on): from that builder on, two review
 	// scopes' findings of one defect are one action item.
 	MergedFindings int
+	// CarriedFindings counts the action items an earlier analysis found
+	// (report.CarriedCount). It is left out of the encoded form at zero.
+	CarriedFindings int `json:",omitempty"`
 }
 
 // RevisionOf reads a stored revision. The counts are the comparison's at_publication counts:
 // the revision's own summary.
 func RevisionOf(r report.Report) Revision {
 	return Revision{Status: r.Status, AIReview: r.Coverage.AIReview.Status, BuilderVersion: r.Builder.Version, Summary: countsIn(r.Summary),
-		MergedFindings: report.MergedCount(r.Findings)}
+		MergedFindings: report.MergedCount(r.Findings), CarriedFindings: report.CarriedCount(r)}
 }
 
 func fp2Version(v string) bool {

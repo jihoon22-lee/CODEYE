@@ -2,11 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import example from '../../../examples/report-stages.json';
+import continuedExample from '../../../examples/report-stages-continued.json';
 import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { createApi } from '../api';
+import { formatInstant } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
 import { codeText } from '../locales/codeLabels';
+import { findingActionsKo } from '../locales/finding-actions-ko';
 import { ko } from '../locales/ko';
 import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
@@ -17,16 +20,18 @@ import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, s
 /* eslint-disable @typescript-eslint/no-explicit-any */
 afterEach(cleanup);
 
-// The report as the run screen shows it, with the API answering from the given reports.
-function open(d: any, { baseline = null, files, finding = null, comparison = false }: { baseline?: any; files?: Handler; finding?: string | null; comparison?: boolean } = {}) {
+// The report as the run screen shows it, with the API answering from the given reports; runs answers
+// for the other runs a report leads to.
+function open(d: any, { baseline = null, files, runs, finding = null, comparison = false }: { baseline?: any; files?: Handler; runs?: Handler; finding?: string | null; comparison?: boolean } = {}) {
   const m = mockFetch(call => {
     const url = call.url.split('?')[0]!;
+    if (runs && /\/runs\/[^/]+$/.test(url)) return runs(call);
     if (url.includes('/analysis-files/')) return files ? files(call) : new Response(SAVED_OUTPUT, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     if (url.endsWith('/comparison')) return json(200, stagedComparison(d, baseline));
     if (url.endsWith(`/runs/${d.run_id}/report`)) return json(200, d);
     return apiError(404, 'NOT_FOUND');
   });
-  render(<ReportPanel api={createApi({ fetch: m.fetch })} runID={d.run_id} finding={finding} comparison={comparison} />);
+  render(<ReportPanel api={createApi({ fetch: m.fetch })} runID={d.run_id} finding={finding} comparison={comparison} findingHref={(id, run = d.run_id) => `#/runs/${run}/findings/${id}`} />);
   return m;
 }
 const show = (d: any) => render(<ReportDocument report={parseAnalysisReport(d, d.run_id)} />);
@@ -386,6 +391,165 @@ describe('the report of a pull request', () => {
     expect(document.querySelector('[data-change-scope], [data-base-scan]')).toBeNull();
     tab('에러');
     expect(panel().querySelector('[data-problems="outside"]')).toBeNull();
+  });
+});
+
+describe('the report of an analysis that went on from the last one', () => {
+  const last = continuedExample.analysis.earlier;
+  const { error } = continuedExample.analysis.results;
+  const [FIXED] = error.fixed_finding_ids as [string];
+  const KEPT = 'problem_review-delete-book-any-member', AGAIN = 'problem_review-create-loan-double-lend';
+  const NOT_CHECKED = 'problem_test-create-loan-limit', NEW = 'problem_review-return-loan-fee-one-day-short';
+  const found = `처음 찾음 ${formatInstant(last.finished_at).slice(0, 10)}`;
+  const problem = (d: any, id: string) => d.findings.find((f: any) => f.id === id);
+  const row = (id: string) => panel().querySelector<HTMLElement>(`[data-finding-id="${id}"] > summary`)!;
+  const since = (root: ParentNode) => [...root.querySelectorAll('[data-since]')].map(x => x.textContent);
+  // What a problem says of itself since the last analysis, once it is opened.
+  const story = (id: string) => [...unfold(row(id)).querySelectorAll<HTMLElement>('.an-row')].find(x => x.querySelector('dt')!.textContent === '지난 분석 뒤')!;
+
+  // TC-1933
+  it('says how many problems are new, went on and are fixed, and of each when it was found and what became of it', () => {
+    show(stagedReport(continuedExample));
+    const line = () => document.querySelector('.report-hero .an-earlier')!.textContent;
+    const at = formatInstant(last.finished_at).slice(0, 16);
+    expect(line()).toBe(`지난 분석(${at}) 뒤 새로 찾음 1 · 이어짐 8(그대로 5, 다시 확인함 2, 다시 확인 못 함 1) · 고쳐짐 1`);
+    expect(within(card('error')).getByText('고쳐짐 1')).toBeTruthy();
+    expect(card('vulnerability').textContent).not.toContain('고쳐짐');
+    cleanup();
+    let d = stagedReport(continuedExample);
+    Object.assign(d.analysis.earlier, { new: 9, kept: 0, confirmed: 0, not_checked: 0, fixed: 0 });
+    show(d);
+    expect(line()).toBe(`지난 분석(${at}) 뒤 새로 찾음 9 · 이어짐 0 · 고쳐짐 0`);
+    cleanup();
+
+    d = stagedReport(continuedExample);
+    // One a person had put aside is not argued again though its code changed; one that was can stay unsettled.
+    problem(d, 'problem_review-list-books-page-over-end').problem.earlier.changed = true;
+    problem(d, 'problem_app-list-books-narrow-title-hidden').problem.verdict = 'unconfirmed';
+    problem(d, NOT_CHECKED).problem.earlier.gone = ['app/limits.py:3'];
+    show(d);
+    expect(since(document.querySelector('.an-priorities')!)).toEqual([`이어짐 · 그대로 · ${found}`, `이어짐 · 다시 확인함 · ${found}`, '＋ 새로 찾음']);
+    tab('에러');
+    expect([...error.finding_ids, ...error.fixed_finding_ids, ...error.wrong_finding_ids].map(id => [id, ...since(row(id))])).toEqual([
+      [AGAIN, `이어짐 · 다시 확인함 · ${found}`], ['problem_app-list-books-narrow-title-hidden', `이어짐 · 다시 봤지만 확인 못 함 · ${found}`],
+      [NEW, '＋ 새로 찾음'], [NOT_CHECKED, `이어짐 · 다시 확인 못 함 · ${found}`],
+      [FIXED, found], ['problem_review-import-books-partial-save', `이어짐 · 다시 확인함 · ${found}`]]);
+    expect(story(NOT_CHECKED).textContent).toContain('지금 소스에 없는 위치 app/limits.py:3');
+    expect(story(AGAIN).textContent).not.toContain('없는 위치');
+    tab('보강할 부분');
+    expect(since(row('problem_review-list-books-page-over-end'))).toEqual([`이어짐 · 다시 따지지 않음 · ${found}`]);
+    expect(story('problem_review-list-books-page-over-end').textContent).toContain('사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.');
+    // The record of the recheck lists only what this analysis argued.
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(t.tabs.stages!) }));
+    fireEvent.click(document.getElementById('analysis-stage-recheck')!);
+    const argued = continuedExample.findings.filter((f: any) => f.problem && !['kept', 'not_checked'].includes(f.problem.earlier?.state)).map(f => f.id);
+    expect(argued).toHaveLength(5);
+    expect([...document.querySelectorAll<HTMLElement>('#analysis-stage-recheck-record td [data-open-finding]')].map(x => x.dataset.openFinding)).toEqual(argued);
+  });
+
+  // TC-1933
+  it('keeps the fixed problems in a fold of their own, each with what showed it', async () => {
+    open(stagedReport(continuedExample));
+    await screen.findByRole('article', { name: reportKo.title });
+    tab('에러');
+    expect(listed(panel().querySelector('[data-problems="confirmed"]')!)).toEqual(error.finding_ids);
+    const folds = [...panel().querySelectorAll<HTMLDetailsElement>('details[data-problems]')];
+    expect(folds.map(x => [x.querySelector('summary')!.textContent, x.open, listed(x)])).toEqual([
+      ['고쳐진 문제 1건', false, error.fixed_finding_ids], ['다시 보니 틀린 것 1건', false, error.wrong_finding_ids]]);
+    const { verdict_reason: why } = problem(continuedExample, FIXED).problem;
+    expect(row(FIXED).querySelector('[data-verdict]')!.textContent).toBe('✓ 고쳐짐');
+    expect(within(row(FIXED)).getByText(why)).toBeTruthy();
+    const body = unfold(row(FIXED));
+    expect(story(FIXED).textContent).toContain('이번에 다시 확인하니 고쳐져 있었습니다.');
+    expect(within(body).getByRole('heading', { name: '고쳐졌다고 본 근거' })).toBeTruthy();
+    expect(within(body).getByRole('button', { name: t.command.open('C49') })).toBeTruthy();
+    // What the recheck named shows it, not the place where the problem stood.
+    expect([...body.querySelectorAll('.an-evidence-places li')].map(x => x.textContent)).toEqual(['app/loans.py:92']);
+    expect(body.querySelector('.an-evidence')!.textContent).toContain('FEE_PER_DAY');
+    // Nothing is left to ask a fix for, and a link to it says so.
+    const ask = (id: string) => within(unfold(row(id))).queryByRole('button', { name: new RegExp(findingActionsKo.copyRequest) });
+    expect([ask(FIXED), ask(NEW)].map(Boolean)).toEqual([false, true]);
+    cleanup();
+    const d = stagedReport(continuedExample);
+    d.analysis.checklist[0].finding_ids = [FIXED];
+    show(d);
+    tab('구현 수준');
+    const item = unfold(panel().querySelector(`[data-checklist="${d.analysis.checklist[0].id}"] > summary`)!);
+    expect(item.querySelector(`[data-open-finding="${FIXED}"]`)!.closest('li')!.textContent).toContain('에러 · 고쳐짐');
+  });
+
+  const run = { id: last.run_id, project_id: 'p1', status: 'completed', version: 3, snapshot_id: 'snap', quality_verdict: null, report: { revision: 1 },
+    progress: { completed_tasks: 1, total_tasks: 1, estimated_percent: 100, waiting_reason: null, plan_revision: 1 } };
+  // TC-1933
+  it('leads from a problem it did not argue again to the report of the analysis that did, and says when it is gone', async () => {
+    const m = open(stagedReport(continuedExample), { runs: () => json(200, run) });
+    await screen.findByRole('article', { name: reportKo.title });
+    const asked = () => m.calls.filter(c => c.url.endsWith(`/runs/${last.run_id}`)).length;
+    tab('에러');
+    expect(asked()).toBe(0);
+    const told = story(NOT_CHECKED);
+    expect(told.textContent).toContain('문제가 있는 코드가 바뀌었지만 이번에는 다시 확인하지 못했습니다.');
+    expect(told.textContent).toContain(`처음 찾은 때 ${formatInstant(last.finished_at)}`);
+    expect(told.textContent).toContain('지난 판정의 근거 명령 C8, C50');
+    expect(within(told).getByRole('link', { name: '그 분석의 보고서에서 보기' }).getAttribute('href')).toBe(`#/runs/${last.run_id}/findings/${NOT_CHECKED}`);
+    // The same number is another command here, so none opens one.
+    expect(within(unfold(row(NOT_CHECKED))).queryByRole('button', { name: /^명령 C/ })).toBeNull();
+    await waitFor(() => expect(asked()).toBe(1));
+    // The next problem of that analysis does not ask for it again.
+    tab('취약점');
+    expect(story(KEPT).textContent).toContain('문제가 있는 코드가 그대로여서 지난 판정을 두었습니다.');
+    expect(within(story(KEPT)).getByRole('link')).toBeTruthy();
+    // One argued again rests on this analysis alone.
+    tab('에러');
+    expect(story(AGAIN).textContent).toContain('이번에 다시 확인했습니다.');
+    expect(story(AGAIN).textContent).not.toContain('지난 판정의 근거');
+    expect(asked()).toBe(1);
+    cleanup();
+
+    const answers: [Handler, boolean][] = [[() => apiError(404, 'NOT_FOUND'), true], [() => json(200, { ...run, report: null }), true], [() => apiError(503, 'UNAVAILABLE'), false]];
+    for (const [runs, gone] of answers) {
+      const m = open(stagedReport(continuedExample), { runs });
+      await screen.findByRole('article', { name: reportKo.title });
+      tab('취약점');
+      story(KEPT);
+      await waitFor(() => expect(m.calls.some(c => c.url.endsWith(`/runs/${last.run_id}`))).toBe(true));
+      if (gone) await waitFor(() => expect(story(KEPT).textContent).toContain('그 분석의 보고서는 지워졌습니다.'));
+      else await new Promise(resolve => setTimeout(resolve, 20));
+      expect(Boolean(within(story(KEPT)).queryByRole('link'))).toBe(!gone);
+      expect(story(KEPT).textContent!.includes('지워졌습니다')).toBe(gone);
+      expect(story(KEPT).textContent).toContain('명령 C51');
+      cleanup();
+    }
+  });
+
+  // TC-1933
+  it('leaves out of a card what the comparison with the last analysis would say again', async () => {
+    const read = async (baseline: string) => {
+      open(stagedReport(continuedExample), { baseline: stagedReport(example, baseline) });
+      await screen.findByRole('article', { name: reportKo.title });
+      tab('에러');
+      await waitFor(() => expect(document.querySelector('.finding-history')).not.toBeNull());
+      return [KEPT, AGAIN, NEW, FIXED].map(id => row(id)?.textContent ?? '').join('');
+    };
+    expect(await read(last.run_id)).not.toMatch(/계속 남음|새로 나타남|해결 관찰/);
+    // What that comparison says of each stands inside: problems of one function do not mix.
+    const history = (id: string) => unfold(row(id)).querySelector('.finding-history strong')!.textContent;
+    expect([history(AGAIN), history(NEW), history(FIXED)]).toEqual([ko.history.states.persisting, ko.history.states.new, ko.history.states.resolved_observed]);
+    cleanup();
+    expect(await read('run-other')).toMatch(/계속 남음/);
+  });
+
+  // TC-1933
+  it('says nothing of an earlier analysis in the report of a first one', () => {
+    for (const first of [example, pullExample]) {
+      show(stagedReport(first));
+      for (const name of [t.tabs.overview!, ...ITEMS.map(i => t.items[i]!), t.tabs.stages!]) {
+        fireEvent.click(screen.getByRole('tab', { name: new RegExp(name) }));
+        expect(document.querySelector('[data-since], .an-earlier, [data-problems="fixed"]')).toBeNull();
+        expect(document.body.textContent).not.toMatch(/지난 분석|새로 찾음|이어짐|고쳐짐|고쳐진|처음 찾/);
+      }
+      cleanup();
+    }
   });
 });
 

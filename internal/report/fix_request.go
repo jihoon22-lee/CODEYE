@@ -372,6 +372,9 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		// A problem the stages found says which one and what its recheck said.
 		status = append(item(label("analysis.problem.stage"), stageTitle(r, problem.Stage)),
 			"- "+label("analysis.col.verdict")+": "+strings.Join(slices.DeleteFunc([]string{findingState(l, *f), text(said(problem.VerdictReason))}, func(s string) bool { return s == "" }), " — "))
+		if problem.Earlier != nil {
+			status = append(status, "- "+label("analysis.earlier")+": "+earlierText(l, *f))
+		}
 		for _, c := range r.Analysis.Commands {
 			commands[c.ID] = c
 		}
@@ -427,7 +430,14 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 			ordered = append(ordered, e)
 		}
 	}
+	against := "fix.counter"
+	if problemFixed(*f) {
+		against = counterKey(*f)
+	}
 	for _, e := range ordered {
+		if carriedRecord(*f, e) {
+			continue // of this service: it says nothing of the code
+		}
 		where := ""
 		if e.Location != nil {
 			if e.Location.StartLine >= 1 && e.Location.EndLine >= e.Location.StartLine {
@@ -438,7 +448,7 @@ func BuildFixRequest(in FixRequestInput, l Locale) (FixRequest, error) {
 		}
 		prefix := ""
 		if counter[e.ID] {
-			prefix = label("fix.counter") + ": "
+			prefix = label(against) + ": "
 		}
 		evidence = append(evidence, "- "+prefix+text(e.Description)+where)
 		if e.Excerpt != nil && e.Excerpt.Text != "" {

@@ -24,7 +24,9 @@ const SeldomFoldedSince = 44
 // the six result items and the records behind them. Every number is counted
 // from the stages' records; every text is the model's.
 type Analysis struct {
-	Overview   string             `json:"overview,omitempty"`
+	Overview string `json:"overview,omitempty"`
+	// Earlier is absent for an analysis that went on from none.
+	Earlier    *AnalysisEarlier   `json:"earlier,omitempty"`
 	Stages     []AnalysisStage    `json:"stages"`
 	Results    AnalysisResults    `json:"results"`
 	Priorities []AnalysisPriority `json:"priorities"`
@@ -33,6 +35,25 @@ type Analysis struct {
 	Recipes    []AnalysisRecipe   `json:"recipes"`
 	Commands   []AnalysisCommand  `json:"commands"`
 }
+
+// AnalysisEarlier is the analysis this one went on from, with how many of the
+// problems listed in the result items this one found (New) and how many come
+// from it, by what became of them (ProblemEarlier.State). The Fixed ones are
+// listed apart (AnalysisProblems.FixedFindingIDs); those found wrong or hidden
+// by a person are counted in none.
+type AnalysisEarlier struct {
+	RunID string `json:"run_id"`
+	// FinishedAt is when that analysis ended.
+	FinishedAt string `json:"finished_at"`
+	New        int    `json:"new"`
+	Kept       int    `json:"kept"`
+	Confirmed  int    `json:"confirmed"`
+	Fixed      int    `json:"fixed"`
+	NotChecked int    `json:"not_checked"`
+}
+
+// Carried is how many of the listed problems the last analysis left.
+func (e AnalysisEarlier) Carried() int { return e.Kept + e.Confirmed + e.NotChecked }
 
 // Stage statuses of the analysis.
 const (
@@ -125,6 +146,7 @@ func (r *AnalysisResults) Of(item string) *AnalysisProblems {
 // order they are shown: the confirmed ones, the Unconfirmed ones, and the
 // Folded ones, which are rare or do not happen now, confirmed or not (builder
 // SeldomFoldedSince on). WrongFindingIDs were argued again and found wrong,
+// FixedFindingIDs were found by an earlier analysis and are no longer there,
 // HiddenFindingIDs are hidden by a person's judgement, and OutsideFindingIDs,
 // of a pull request's analysis, have no place near what it changes.
 type AnalysisProblems struct {
@@ -134,6 +156,7 @@ type AnalysisProblems struct {
 	Folded            int                    `json:"folded,omitempty"`
 	FindingIDs        []string               `json:"finding_ids"`
 	WrongFindingIDs   []string               `json:"wrong_finding_ids"`
+	FixedFindingIDs   []string               `json:"fixed_finding_ids,omitempty"`
 	HiddenFindingIDs  []string               `json:"hidden_finding_ids,omitempty"`
 	OutsideFindingIDs []string               `json:"outside_finding_ids,omitempty"`
 	LookedAt          []AnalysisLookedAt     `json:"looked_at"`
@@ -414,8 +437,8 @@ type ProblemEarlier struct {
 }
 
 // What an analysis made of a problem of an earlier one: the problem keeps the
-// verdict it had, was argued again and is still there, was found fixed, or
-// keeps its verdict although its code changed because nobody got to it.
+// verdict it had, was argued again, which its verdict says the outcome of, was
+// found fixed, or keeps its verdict because nobody got to arguing it again.
 const (
 	EarlierKept       = "kept"
 	EarlierConfirmed  = "confirmed"

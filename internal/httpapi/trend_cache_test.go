@@ -95,9 +95,11 @@ func trendChain(ids ...string) []postgres.TrendRun {
 
 // exampleBody is a valid stored report: the published example (an fp2 builder), which is
 // marked demo while a published report is not.
-func exampleBody(t *testing.T) []byte {
+func exampleBody(t *testing.T) []byte { return storedExample(t, "report") }
+
+func storedExample(t *testing.T, name string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("../../examples/report.json")
+	raw, err := os.ReadFile("../../examples/" + name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +198,26 @@ func TestTC472TrendColdRequestComputesThenServesFromTheCache(t *testing.T) {
 	code, warm := getTrend(t, s, "u", "p")
 	if code != 200 || f.readCount() != 3 || string(warm) != string(cold) {
 		t.Fatalf("warm %d reads %v\n%s\n%s", code, f.reads, warm, cold)
+	}
+}
+
+// TC-1931: the analysis that went on from the one before tells how many of its action items came
+// from it, the first one that it has none, and the point's change is what the analysis did: one
+// problem found, one fixed.
+func TestTheTrendTellsTheProblemsThatWentOn(t *testing.T) {
+	f := &trendStore{members: map[string]string{"p": "u"}, windows: map[string][]postgres.TrendRun{"p": trendChain("a", "b")},
+		bodies: map[string][]byte{"a/1": storedExample(t, "report-stages"), "b/1": storedExample(t, "report-stages-continued")}}
+	code, raw := getTrend(t, newTrendServer(f), "u", "p")
+	var d trendAnswer
+	if code != 200 || json.Unmarshal(raw, &d) != nil || len(d.Points) != 2 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	now, first := d.Points[0], d.Points[1]
+	if n := now.Report.CarriedFindings; n != 6 || now.Report.Summary.Actionable != 7 || first.Report.CarriedFindings != 0 {
+		t.Errorf("%d of %d action items went on, %d of a first analysis", n, now.Report.Summary.Actionable, first.Report.CarriedFindings)
+	}
+	if now.Change == nil || now.Change.New != 1 || now.Change.NewLeftOut != 0 || now.Change.Counts[history.StateResolvedObserved] != 1 {
+		t.Errorf("change %+v", now.Change)
 	}
 }
 

@@ -11,6 +11,7 @@ import { BaseScanFiles } from '../ReportSections';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation } from '../ReportSearch';
 import { useTabStrip } from '../scrollStrip';
 import { AnalysisProvider, useAnalysis, type AnalysisView } from './context';
+import { EarlierLine } from './Earlier';
 import { Implementation } from './Implementation';
 import { PROBLEM_ITEMS, RESULT_ITEMS, nothingLookedAt, problemPlace, type ProblemItem, type ResultItem, type StageID, type StagedAnalysis } from './model';
 import { NotDone, ReasonLines } from './NotDone';
@@ -90,7 +91,8 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   }, [focus, report, judgementsRead]); // eslint-disable-line react-hooks/exhaustive-deps
   const { onJudged, announcement } = useJudgedFinding(history, openFinding);
 
-  const view: AnalysisView = { report, analysis, api: history?.api, findings, commands, placeOf, openFinding, openItem, openStage, openChecklist };
+  const [goneReports] = useState(() => new Map<string, Promise<boolean>>());
+  const view: AnalysisView = { report, analysis, api: history?.api, findings, commands, placeOf, openFinding, openItem, openStage, openChecklist, goneReports };
   const reveal = target?.kind === 'finding' && !placeOf(target.id) ? target : undefined;
   // An item nothing was looked at for shows a dash instead of a zero.
   const count = (key: Tab) => {
@@ -109,7 +111,7 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   };
   const listName = useCallback((f: Finding) => {
     const place = placeOf(f.id);
-    return place ? t.items[place.item] : undefined;
+    return place ? t.items[place.item] + (place.list === 'fixed' ? ` · ${t.verdict.fixed}` : '') : undefined;
   }, [placeOf]);
 
   const bodies: Record<Tab, () => ReactNode> = {
@@ -161,14 +163,15 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   </FindingActionsContext>;
 }
 
-// The paragraph of the summary stage, or why there is none; for a pull request, then what of the
-// change was looked at.
+// The paragraph of the summary stage, or why there is none; then what became of the problems of the
+// last analysis or, for a pull request, what of the change was looked at.
 function Lead() {
   const { overview, stages } = useAnalysis().analysis;
   const summary = stages.find(s => s.id === 'summary');
   return <>
     {overview ? <p className="an-overview">{overview}</p>
       : <div className="an-overview"><p>{t.first.noOverview}</p>{summary && <ReasonLines reason={summary.reason} unblock={summary.unblock} />}</div>}
+    <EarlierLine />
     <ChangeLine />
   </>;
 }

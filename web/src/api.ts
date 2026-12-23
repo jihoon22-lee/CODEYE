@@ -116,7 +116,8 @@ export type TrendPoint = {
   duration_seconds: number | null;
   // merged_findings: AI review findings the revision folded into others (builder 32 on); its
   // action items count each such defect once where an earlier builder counted it per review scope.
-  report: { revision: number; status: string; quality_verdict: string; published_at: string; ai_review: string; summary: TrendSummary | null; merged_findings: number } | null;
+  // carried_findings: the action items an earlier analysis found (builder 44 on).
+  report: { revision: number; status: string; quality_verdict: string; published_at: string; ai_review: string; summary: TrendSummary | null; merged_findings: number; carried_findings: number } | null;
   baseline: { run_id: string; revision: number; status: string } | null;
   comparable: boolean;
   not_comparable_reason: string | null;
@@ -1021,7 +1022,7 @@ function parseTrendPoint(v: unknown): TrendPoint {
         refuted_findings: int(s.refuted_findings), hidden_findings: int(s.hidden_findings) };
     }
     report = { revision: int(r.revision, 1), status: str(r.status), quality_verdict: str(r.quality_verdict), published_at: date(r.published_at), ai_review: str(r.ai_review), summary,
-      merged_findings: r.merged_findings == null ? 0 : int(r.merged_findings) };
+      merged_findings: r.merged_findings == null ? 0 : int(r.merged_findings), carried_findings: r.carried_findings == null ? 0 : int(r.carried_findings) };
     // A failed or cancelled report shows no counts; a published completed or partial one does.
     if ((summary === null) !== (report.status === 'failed' || report.status === 'cancelled')) throw new TypeError('trend summary');
   }

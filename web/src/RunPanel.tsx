@@ -282,7 +282,7 @@ function RunStatusBody({ api, runId, project, setup, canRun, canStart, isAdmin, 
     {/* The report comes after the run's actions (retry, cancel), which stay near its state. */}
     {reportShown && onBaseline && <BaselinePicker api={api} projectId={project.id} runId={runId} baseline={baseline} onChange={onBaseline} />}
     {reportShown && run && <div className="run-report"><Suspense fallback={<p role="status" className="report-loading">{reportKo.loading}</p>}><ReportPanel key={runId} api={api} runID={runId} baseline={baseline}
-      finding={finding} findingHref={findingHref && (id => findingHref(runId, id))} comparison={comparison} onReport={report => setRecords(report.analysis?.stages ?? null)}
+      finding={finding} findingHref={findingHref && ((id, run = runId) => findingHref(run, id))} comparison={comparison} onReport={report => setRecords(report.analysis?.stages ?? null)}
       claimReportLanding={run.project_id === project.id ? claimReportLanding : undefined}
       extra={report => <ImproveHints api={api} project={project} hints={improvementHints([...report.sections?.gaps ?? [], ...stageGaps(report.analysis)], setup, project, report.sections?.environment.dependencies ?? [])} runId={runId} canRun={canStart && terminal} operator={operatorHints(setup)} onRetried={onRetried} />} /></Suspense></div>}
   </div>;

@@ -108,11 +108,15 @@ const (
 	// the repository's own compiler may not report it. From builder
 	// TidyUpSince.
 	RefCompilerVersion = "compiler_version_differs"
+	// RefRecheckFixed: a problem an earlier analysis found and the recheck
+	// found fixed, or a tool result judged to be one. From builder
+	// SeldomFoldedSince.
+	RefRecheckFixed = "recheck_fixed"
 )
 
 // ReferenceReasons are the reference codes in the order a reader sees them.
 var ReferenceReasons = []string{RefTestCode, RefCompilerVersion, RefRepositoryOff, RefExtraCheck, RefTidyUp, RefLowSeverity, RefDeprecated, RefNoisyRule, RefLessComplex, RefNotAProblem, RefMerged, RefUnreviewed,
-	RefRecheckRefuted, RefRecheckInconclusive, RefRecheckNotDone}
+	RefRecheckRefuted, RefRecheckFixed, RefRecheckInconclusive, RefRecheckNotDone}
 
 // NoisyRule is one rule of the noise list: a rule whose results on the
 // default list were measured wrong far more often than right, for a reason
@@ -461,13 +465,10 @@ func toolFindingReference(f Finding, obs map[string]Observation) string {
 // inconclusive) is the AI code review area's default list.
 func aiReference(f Finding) string {
 	if x := f.Problem; x != nil {
-		// A problem the stages recorded: only one the recheck found wrong is
-		// folded (A202). One in test code stays: the stage read the code and
-		// says what to do about it.
-		if x.Verdict == VerdictWrong {
-			return RefRecheckRefuted
-		}
-		return ""
+		// A problem the stages recorded: only one the recheck found wrong or
+		// fixed is folded (A202). One in test code stays: the stage read the
+		// code and says what to do about it.
+		return problemReference(x.Verdict)
 	}
 	if x := f.Recheck; x != nil {
 		// A direct review finding: a supported recheck is on the default
@@ -490,6 +491,18 @@ func aiReference(f Finding) string {
 		return RefTestCode
 	case f.Validation == ValidationUnreviewed:
 		return RefUnreviewed
+	}
+	return ""
+}
+
+// problemReference is why a problem with that verdict is not on the default
+// list, "" for one that stands.
+func problemReference(verdict string) string {
+	switch verdict {
+	case VerdictWrong:
+		return RefRecheckRefuted
+	case VerdictFixed:
+		return RefRecheckFixed
 	}
 	return ""
 }

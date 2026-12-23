@@ -27,6 +27,12 @@ func (v view) ReadingGuide() secPart {
 		if len(v.R.Analysis.folded()) > 0 {
 			lines = append(lines, v.L.Label("analysis.guide_folded"))
 		}
+		if e := v.R.Analysis.Earlier; e != nil {
+			lines = append(lines, v.L.Label("analysis.guide_earlier"))
+			if e.Fixed > 0 {
+				lines = append(lines, v.L.Label("analysis.guide_fixed"))
+			}
+		}
 		return secPart{Fold: v.L.Label("reading.guide"), Paras: lines}
 	}
 	return secPart{Fold: v.L.Label("reading.guide"), Paras: v.L.GuideLines}

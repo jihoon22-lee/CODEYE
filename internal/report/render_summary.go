@@ -616,7 +616,7 @@ func (v secView) findingCard(f Finding) secCard {
 	}
 	for _, e := range f.Evidence {
 		if slices.Contains(f.CounterevidenceIDs, e.ID) {
-			add(&c.Context, "opening.counterevidence", e.Description, []string{e.ID})
+			add(&c.Context, counterKey(f), e.Description, []string{e.ID})
 		}
 	}
 	add(&c.Context, "opening.disposition", lab(l, "disposition", f.Disposition), nil)

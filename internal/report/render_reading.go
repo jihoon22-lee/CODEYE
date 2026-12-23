@@ -375,7 +375,7 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 		return cmp.Compare(sevRank(b.Severity), sevRank(a.Severity))
 	})
 	headings := []string{"review.reading_actions", "review.reading_limited", "review.reading_secondary_findings", "review.reading_seldom",
-		"review.reading_refuted", "review.reading_disposition", "review.reading_related_records"}
+		"review.reading_fixed", "review.reading_refuted", "review.reading_disposition", "review.reading_related_records"}
 	seldom := v.R.Analysis.folded()
 	var duplicates map[string]bool
 	if v.Summary {
@@ -389,11 +389,13 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 		group := 0
 		switch {
 		case duplicates[f.ID]:
-			group = 6
-		case f.Validation == ValidationRefuted:
+			group = 7
+		case problemFixed(f):
 			group = 4
-		case hiddenDisposition[f.Disposition]:
+		case f.Validation == ValidationRefuted:
 			group = 5
+		case hiddenDisposition[f.Disposition]:
+			group = 6
 		case seldom[f.ID]:
 			group = 3
 		case findingSecondary(f):

@@ -153,9 +153,12 @@ func (s storedReport) AttemptChecklist(context.Context, string) (*postgres.RunCh
 }
 
 // TC-1730: the results of the last analysis are read from its report. A
-// report that cannot be read hides them, not the list.
+// report that cannot be read hides them, not the list. TC-1932: an item's
+// problems are those the result lists, not the ones that were found wrong or
+// fixed or that a person put aside.
 func TestChecklistLastAnalysis(t *testing.T) {
-	body := []byte(`{"analysis":{"checklist":[{"id":"sign-in","level":"broken","test":{"result":"pass"},"code_review":{"errors":{"result":"clear"},"security":{"result":"not_tried"}},"app":{"result":"fail","checks":[]},"finding_ids":["f1","f2"]}]}}`)
+	body := []byte(`{"analysis":{"results":{"error":{"finding_ids":["f1","f9"],"wrong_finding_ids":["f3"],"fixed_finding_ids":["f4"],"hidden_finding_ids":["f5"]},"vulnerability":{"finding_ids":[],"wrong_finding_ids":[],"outside_finding_ids":["f2"]}},
+		"checklist":[{"id":"sign-in","level":"broken","test":{"result":"pass"},"code_review":{"errors":{"result":"clear"},"security":{"result":"not_tried"}},"app":{"result":"fail","checks":[]},"finding_ids":["f1","f2","f3","f4","f5"]}]}}`)
 	at := func(rec postgres.ReportRecord, err error) ([]checklistChecked, error) {
 		s := &Server{store: storedReport{rec: rec, err: err}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 		return s.lastChecked(context.Background(), "u", "r")

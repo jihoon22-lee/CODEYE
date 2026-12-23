@@ -318,6 +318,40 @@ def main() -> None:
         bad = copy.deepcopy(stages)
         edit(bad)
         expect_invalid("analysis report schema: " + name, validators["report.schema.json"].validate, bad)
+    # The analysis after it: its problems go on with their names and identities, each with what became of it.
+    continued = json_file(ROOT / "examples/report-stages-continued.json")
+    validators["report.schema.json"].validate(continued)
+    check_analysis_report(continued)
+    problems_of = lambda d: {f["id"]: f for f in d["findings"] if "problem" in f}
+    before, after = problems_of(stages), problems_of(continued)
+    ensure(continued["analysis"]["earlier"]["run_id"] == stages["run_id"] and
+           {i for i, f in after.items() if "earlier" in f["problem"]} == {i for i, f in before.items() if f["problem"]["verdict"] != "wrong"} and
+           all(after[i]["fingerprint"] == f["fingerprint"] for i, f in before.items() if i in after) and
+           {f["problem"].get("earlier", {}).get("state") for f in after.values()} == {None, "kept", "confirmed", "fixed", "not_checked"},
+           "The continued example does not go on with the problems of the one before it, or lacks one way it can go")
+    became = lambda d, state, verdict=None: next(f for f in problems_of(d).values() if f["problem"].get("earlier", {}).get("state") == state and verdict in (None, f["problem"]["verdict"]))
+    error = lambda d: d["analysis"]["results"]["error"]
+    for name, edit in (("a count of problems its lists do not give", lambda d: d["analysis"]["earlier"].update(kept=9)),
+                       ("a fixed problem on the default list", lambda d: became(d, "fixed").pop("reference")),
+                       ("a fixed problem among the wrong ones", lambda d: error(d)["wrong_finding_ids"].append(error(d)["fixed_finding_ids"].pop())),
+                       ("a fixed problem in no item", lambda d: error(d).pop("fixed_finding_ids")),
+                       ("a problem that goes on from no analysis", lambda d: d["analysis"].pop("earlier")),
+                       ("a problem found by this very analysis before it", lambda d: became(d, "kept")["problem"]["earlier"].update(found_run_id=d["run_id"])),
+                       ("a problem seen again whose code still changed", lambda d: became(d, "confirmed", "reproduced")["problem"]["earlier"].update(changed=True)),
+                       ("a problem that went on counted as found by its stage", lambda d: next(s for s in d["analysis"]["stages"] if s["id"] == became(d, "kept")["problem"]["stage"])["counts"].update(problems=9))):
+        bad = copy.deepcopy(continued)
+        edit(bad)
+        expect_invalid("continued analysis report with " + name, check_analysis_report, bad)
+    for name, edit in (("a fixed problem from nowhere", lambda d: became(d, "fixed")["problem"].pop("earlier")),
+                       ("a fixed problem that was kept", lambda d: became(d, "fixed")["problem"]["earlier"].update(state="kept")),
+                       ("an unknown word for what became of it", lambda d: became(d, "kept")["problem"]["earlier"].update(state="gone")),
+                       ("a kept problem reproduced by no command", lambda d: became(d, "kept", "reproduced")["problem"]["earlier"].update(commands=[])),
+                       ("a kept problem with a command of this run", lambda d: became(d, "kept")["problem"].update(commands=["C1"])),
+                       ("a problem reproduced again without its command", lambda d: became(d, "confirmed", "reproduced").update(evidence=[e for e in became(d, "confirmed", "reproduced")["evidence"] if e["kind"] != "execution"])),
+                       ("counts with one left out", lambda d: d["analysis"]["earlier"].pop("not_checked"))):
+        bad = copy.deepcopy(continued)
+        edit(bad)
+        expect_invalid("continued analysis report schema: " + name, validators["report.schema.json"].validate, bad)
     # The same analysis of a pull request: the problems outside its change stand apart.
     staged_pull = json_file(ROOT / "examples/report-stages-pull-request.json")
     validators["report.schema.json"].validate(staged_pull)

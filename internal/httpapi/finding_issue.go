@@ -139,6 +139,9 @@ func (s *Server) issueTargetOf(ctx context.Context, q *request, project string, 
 	case !report.ValidFingerprint(f.Fingerprint) || f.FingerprintBasis == nil:
 		t.reason = findingissue.ReasonNoFingerprint
 		return t, nil
+	case f.Problem != nil && f.Problem.Verdict == report.VerdictFixed:
+		t.reason = findingissue.ReasonFixed
+		return t, nil
 	}
 	t.host, t.repository = host, repo
 	t.client, t.login = s.platformGitHub(ctx, host)

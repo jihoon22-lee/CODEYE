@@ -36,6 +36,9 @@ func init() {
 			"‘보강할 부분’은 고장은 아니지만 고치면 나아지는 점입니다.\n" +
 			"테스트·예제 코드의 도구 결과와 정적 분석 단계가 두어도 된다고 본 도구 결과는 ‘참고’로 접어 두었습니다.",
 		"analysis.guide_folded": "드물게 생기거나 지금은 생기지 않는 문제는 항목마다 끝에 접어 두었습니다.",
+		"analysis.guide_earlier": "‘지난 분석 뒤’는 문제가 새로 찾은 것인지, 지난 분석에서 이어졌으면 이번에 어떻게 되었는지입니다. " +
+			"‘그대로’는 코드가 바뀌지 않아 지난 판정을 둔 문제, ‘다시 확인함’은 이번에 다시 따진 문제, ‘다시 확인 못 함’은 다시 따질 문제였지만 하지 못한 문제입니다.",
+		"analysis.guide_fixed": "고쳐진 문제는 항목마다 끝에 접어 두었습니다.",
 
 		"attention.staged.pending_candidates":   "더 확인할 문제가 %d건 있습니다.",
 		"actions.staged.candidates_note":        "다시 확인했지만 정하지 못했거나 아직 확인하지 않은 문제입니다.",
@@ -62,6 +65,7 @@ func init() {
 		"analysis.unconfirmed":      "확인 못 함 %d건",
 		"analysis.folded":           "드물거나 지금은 생기지 않는 문제 %d개",
 		"analysis.wrong":            "다시 확인해 틀린 것으로 정한 문제 %d건",
+		"analysis.fixed":            "고쳐진 문제 %d건",
 		"analysis.hidden":           "문제 아님으로 판단한 문제 %d건",
 		"analysis.outside":          "이 PR의 변경 밖 %d건",
 		"analysis.promises_outside": "이 PR과 관련 없음 %d",
@@ -76,6 +80,7 @@ func init() {
 		"analysis.col.did":       "한 일",
 		"analysis.col.why":       "까닭과 할 일",
 		"analysis.col.command":   "명령",
+		"analysis.col.fixed_by":  "고쳐졌다고 본 까닭",
 
 		// How often a problem happens.
 		"analysis.occurs":           "얼마나 자주",
@@ -84,6 +89,32 @@ func init() {
 		"analysis.occurs.rare":      "드물게 생김",
 		"analysis.occurs.none":      "지금은 생기지 않음",
 		"review.reading_seldom":     "드물거나 지금은 생기지 않는 문제",
+
+		// What became of the problems an earlier analysis found.
+		"analysis.earlier":                  "지난 분석 뒤",
+		"analysis.earlier.new":              "새로 찾음",
+		"analysis.earlier.carried":          "이어짐",
+		"analysis.earlier.kept":             "그대로",
+		"analysis.earlier.aside":            "다시 따지지 않음",
+		"analysis.earlier.confirmed":        "다시 확인함",
+		"analysis.earlier.unsettled":        "다시 봤지만 확인 못 함",
+		"analysis.earlier.fixed":            "고쳐짐",
+		"analysis.earlier.not_checked":      "다시 확인 못 함",
+		"analysis.earlier_said.kept":        "문제가 있는 코드가 그대로여서 지난 판정을 두었습니다.",
+		"analysis.earlier_said.aside":       "사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.",
+		"analysis.earlier_said.confirmed":   "이번에 다시 확인했습니다.",
+		"analysis.earlier_said.unsettled":   "이번에 다시 봤지만 확인하지 못했습니다.",
+		"analysis.earlier_said.wrong":       "이번에 다시 확인해 틀린 것으로 정했습니다.",
+		"analysis.earlier_said.fixed":       "이번에 다시 확인하니 고쳐져 있었습니다.",
+		"analysis.earlier_said.changed":     "문제가 있는 코드가 바뀌었지만 이번에는 다시 확인하지 못했습니다.",
+		"analysis.earlier_said.not_checked": "다시 확인할 문제였지만 이번에는 하지 못했습니다.",
+		"analysis.earlier_lead":             "지난 분석(%s)에서 이어진 문제 %d건",
+		"analysis.found_first":              "처음 찾음 %s",
+		"analysis.run":                      "분석",
+		"count.refuted_or_fixed":            "문제 아님·고쳐짐",
+		"review.reading_fixed":              "고쳐진 문제",
+		"opening.fixed_evidence":            "고쳐졌다고 본 근거",
+		"evidence_kind.record":              "기록",
 
 		"analysis.did.commands": "명령 %d건",
 		"analysis.did.screens":  "화면 %d장",
@@ -236,6 +267,7 @@ func init() {
 		"analysis.value.reproduced":        "재현함",
 		"analysis.value.confirmed_by_code": "코드로 확인함",
 		"analysis.value.wrong":             "틀린 것으로 정함",
+		"analysis.value.fixed":             "고쳐짐",
 		"analysis.value.unconfirmed":       "확인 못 함",
 		"analysis.value.suggested":         "보강 제안",
 		"analysis.value.api":               "API",
@@ -269,6 +301,9 @@ func init() {
 		"analysis.problem.user_harm":      "사용자가 겪는 일",
 		"analysis.problem.moved":          "결과 항목",
 		"analysis.problem.checklist_id":   "점검 항목",
+		"analysis.problem.found_at":       "처음 찾은 때",
+		"analysis.problem.earlier_basis":  "지난 판정의 근거",
+		"analysis.problem.gone":           "지금 소스에 없는 위치",
 	} {
 		Korean.Labels[k] = v
 	}

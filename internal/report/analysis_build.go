@@ -181,6 +181,9 @@ type stagesRead struct {
 	promises map[string]entry
 	problems []*foundProblem
 	byID     map[string]*foundProblem
+	// leftOut counts the problems the last analysis left that this one did not
+	// go on with.
+	leftOut int
 }
 
 type placedCommand struct {
@@ -199,6 +202,11 @@ type foundProblem struct {
 	links []stageLink
 	// outside: it has places, and none belongs to the pull request's change.
 	outside bool
+	// left is a problem the last analysis left, index its place among them and
+	// basis its identity; nil for one a stage of this analysis found.
+	left  *stagedoc.Problem
+	index int
+	basis FingerprintBasis
 }
 
 // stageLink is a check of a stage that names a problem.
@@ -257,6 +265,7 @@ func readStages(r *Report, states map[string]*taskState, index map[string]string
 			s.problems = append(s.problems, p)
 		}
 	}
+	s.carry()
 	for _, id := range domain.TaskStages {
 		s.each(string(id), func(_ string, e entry) {
 			for _, pid := range e.strs("problem_ids") {
@@ -291,26 +300,34 @@ const (
 	textStageSeverityAgain    = "재확인에서 다시 정한 심각도입니다."
 	textStagePlace            = "단계가 적은 위치입니다."
 	textStageRecord           = "단계가 남긴 기록입니다."
+	textEarlierRecord         = "지난 분석에서 이어받은 기록입니다."
 	textStageProblemVerify    = "문제에 적힌 조건을 다시 만들어 같은 일이 일어나지 않는지 봅니다."
 	textStageRecordMissing    = "실행이 이 단계의 기록을 남기지 않고 끝났습니다."
 	textStageRecordUnreadable = "이 단계의 기록을 읽을 수 없습니다."
 )
 
 func init() {
-	for _, s := range []string{textStageSeverity, textStageSeverityAgain, textStagePlace, textStageRecord, textStageProblemVerify, textStageRecordMissing, textStageRecordUnreadable} {
+	for _, s := range []string{textStageSeverity, textStageSeverityAgain, textStagePlace, textStageRecord, textEarlierRecord, textStageProblemVerify, textStageRecordMissing, textStageRecordUnreadable} {
 		safeTemplates[s] = true
 	}
 }
 
 // finding is the finding of a problem (docs/REPORT.md#분석-결과): its text
-// and places are the stage's, its validation and severity follow the recheck.
+// and places are the stage's, its validation and severity follow the recheck. A
+// problem an earlier analysis found keeps its verdict and its identity: its
+// commands are that analysis's, and what this one recorded of it stands for
+// them.
 func (s *stagesRead) finding(p *foundProblem) Finding {
 	e, v := p.e, p.verdict
-	if v.str("verdict") == VerdictReproduced && !slices.ContainsFunc(append(e.strs("evidence"), v.strs("evidence")...), s.known) {
+	switch {
+	case p.left != nil && v == nil:
+		v = p.left.Verdict
+	case v.str("verdict") == VerdictReproduced && !slices.ContainsFunc(append(e.strs("evidence"), v.strs("evidence")...), s.known):
 		v = maps.Clone(v)
 		v["verdict"] = VerdictUnconfirmed // reproduced by a command the report does not have
 	}
 	at := guide.Stand(guide.Entry(e), guide.Entry(v))
+	e = p.moved(at.Verdict)
 	x := &FindingProblem{ID: e.str("id"), Stage: p.stage, ResultItem: at.Item, Occurs: at.Occurs, Verdict: at.Verdict, VerdictReason: v.str("reason"),
 		BrokenPromise: v.str("broken_promise"), UserHarm: v.str("user_harm"), ChecklistID: e.str("checklist_id"), PromiseID: e.str("promise_id"), Commands: []string{}}
 	if item := e.str("result_item"); item != at.Item {
@@ -340,7 +357,7 @@ func (s *stagesRead) finding(p *foundProblem) Finding {
 	if v != nil {
 		again = s.evidence(&f, v)
 	}
-	if len(first) == 0 {
+	if len(first) == 0 || p.left != nil {
 		first = append(first, s.recordEvidence(&f, p))
 	}
 	kind := "inferred"
@@ -364,6 +381,11 @@ func (s *stagesRead) finding(p *foundProblem) Finding {
 	f.Verification = []string{textStageProblemVerify}
 	if item := s.items[x.ChecklistID]; item.str("how_to_check") != "" {
 		f.Verification = []string{item.str("how_to_check")}
+	}
+	if p.left != nil {
+		x.Earlier = p.carried(x.Verdict)
+		f.Fingerprint, f.FingerprintBasis = p.left.Fingerprint, &p.basis
+		return f
 	}
 	setProblemFingerprint(&f, p, s.records[p.stage].doc.Symbols, s.kept[x.ChecklistID])
 	return f
@@ -430,11 +452,16 @@ func (s *stagesRead) evidence(f *Finding, e entry) []string {
 	return ids
 }
 
-// recordEvidence stands for a problem that cites nothing itself.
+// recordEvidence is where a problem that cites nothing itself, or one an
+// earlier analysis found, is recorded.
 func (s *stagesRead) recordEvidence(f *Finding, p *foundProblem) string {
-	rec := s.records[p.stage]
-	pointer := "/result/problems/" + itoa(slices.IndexFunc(rec.list("problems"), func(e entry) bool { return e.str("id") == p.e.str("id") }))
-	x := Evidence{ID: "ev_" + domain.Digest([]byte(f.ID + "\x00record"))[:24], Kind: "tool", Description: textStageRecord, ArtifactID: rec.artifactID, TaskExecutionID: rec.execution, JSONPointer: &pointer}
+	rec, text, pointer := s.records[p.stage], textStageRecord, ""
+	if p.left != nil {
+		rec, text, pointer = s.records[string(domain.StageEnvironment)], textEarlierRecord, "/earlier/problems/"+itoa(p.index)
+	} else {
+		pointer = "/result/problems/" + itoa(slices.IndexFunc(rec.list("problems"), func(e entry) bool { return e.str("id") == p.e.str("id") }))
+	}
+	x := Evidence{ID: "ev_" + domain.Digest([]byte(f.ID + "\x00record"))[:24], Kind: "tool", Description: text, ArtifactID: rec.artifactID, TaskExecutionID: rec.execution, JSONPointer: &pointer}
 	f.Evidence = append(f.Evidence, x)
 	return x.ID
 }
@@ -529,6 +556,7 @@ func (s *stagesRead) analysis() *Analysis {
 	a.Promises, outside = s.promiseList()
 	a.Recipes = s.recipes()
 	a.Results = s.results(a)
+	a.Earlier = s.earlierOf(a)
 	a.Results.DocGap.Promises.OutsideChange = outside
 	texts := map[string]string{}
 	for _, e := range s.records["summary"].list("texts") {
@@ -620,8 +648,8 @@ func (s *stagesRead) stage(i int, id string) AnalysisStage {
 func (s *stagesRead) cleared(e entry) entry {
 	e = maps.Clone(e)
 	e["title"] = e.str("id")
-	if rec := s.records[string(domain.StageEnvironment)]; rec != nil && rec.doc.Earlier != nil {
-		for _, b := range rec.doc.Earlier.Blockers {
+	if left := s.earlier(); left != nil {
+		for _, b := range left.Blockers {
 			if b.ID == e.str("id") {
 				e["title"] = cmp.Or(b.Title, b.ID)
 			}
@@ -711,10 +739,10 @@ func (s *stagesRead) checksOf(stage domain.Stage, field, id string) []entry {
 }
 
 // standing reports a failed check that still says something is broken: not
-// every problem it showed was argued again and found wrong.
+// every problem it showed was argued again and found wrong or fixed.
 func (s *stagesRead) standing(e entry) bool {
 	ids := e.strs("problem_ids")
-	return len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { p := s.byID[id]; return p == nil || p.f.Problem.Verdict != VerdictWrong })
+	return len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { p := s.byID[id]; return p == nil || !refutedVerdict(p.f.Problem.Verdict) })
 }
 
 // brokenUnderLoad reports that the load stage saw the item give a wrong value
@@ -728,7 +756,7 @@ func (s *stagesRead) brokenUnderLoad(id string) bool {
 		}
 		return slices.ContainsFunc(e.strs("problem_ids"), func(problem string) bool {
 			p := s.byID[problem]
-			return p != nil && p.e.str("checklist_id") == id && p.f.Problem.Verdict != VerdictWrong
+			return p != nil && p.e.str("checklist_id") == id && !refutedVerdict(p.f.Problem.Verdict)
 		})
 	}
 	load := s.records[string(domain.StageLoad)]
@@ -950,6 +978,8 @@ func (s *stagesRead) problemsOf(item string, looked ...AnalysisLookedAt) Analysi
 		case f.Problem.ResultItem != item:
 		case f.Problem.Verdict == VerdictWrong:
 			out.WrongFindingIDs = append(out.WrongFindingIDs, f.ID)
+		case f.Problem.Verdict == VerdictFixed:
+			out.FixedFindingIDs = append(out.FixedFindingIDs, f.ID)
 		case hiddenDisposition[f.Disposition]:
 			out.HiddenFindingIDs = append(out.HiddenFindingIDs, f.ID)
 		case p.outside:
@@ -1046,7 +1076,8 @@ func stageProblems(r Report) map[string]Finding {
 //     rule on the noise list too: what the rule cannot tell, the recheck did.
 //     One the stage only saw an improvement in stays where the grading put it:
 //     nothing it says is broken.
-//   - A result behind a problem the recheck found wrong is folded with it.
+//   - A result behind a problem the recheck found wrong or fixed is folded
+//     with it.
 //   - A result it judged not worth fixing is no problem.
 //
 // A result folded for a reason other than the noise list keeps that reason,
@@ -1065,8 +1096,8 @@ func (c gradeContext) judged(o Observation, code string) string {
 		return code
 	case (verdict == VerdictReproduced || verdict == VerdictByCode) && !improves:
 		return ""
-	case verdict == VerdictWrong:
-		return RefRecheckRefuted
+	case refutedVerdict(verdict):
+		return problemReference(verdict)
 	case j.Verdict == JudgedSkip:
 		return RefNotAProblem
 	}

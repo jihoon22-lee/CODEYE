@@ -190,6 +190,7 @@
     "duplicate_compile_db_entries": "같은 파일의 compile DB 항목이 둘 이상이라 첫 항목만 사용함 (참고)",
     "duplicate_diagnostics_merged": "같은 소스가 두 번 컴파일되어 중복으로 나온 같은 진단을 하나로 합침 (참고)",
     "dynamic_dependencies_not_read": "pyproject.toml의 의존성이 dynamic이라 빌드 없이 읽을 수 없어 받지 않음 (미지원)",
+    "earlier_problems_left_out": "지난 분석의 문제 중 이어받지 않은 것이 있음 (미검토)",
     "environment_gaps_outside_input": "환경 공백 모듈이 4개를 넘어 나머지를 환경 해석 입력에서 뺌 (미검토)",
     "environment_notes_omitted": "형식이 맞지 않는 환경 해석을 뺌 (미검토)",
     "environment_notes_outside_input": "코드 근거를 먼저 담기 위해 일부 환경 해석을 조사 입력에서 뺌 (미검토)",
@@ -824,6 +825,7 @@
     "merged_into_ai_item": "AI 항목으로 합침",
     "unreviewed": "미검토",
     "recheck_refuted": "다시 확인: 문제 아님",
+    "recheck_fixed": "다시 확인: 고쳐짐",
     "recheck_inconclusive": "다시 확인: 판단 보류",
     "recheck_not_done": "다시 확인 못 함"
   },
