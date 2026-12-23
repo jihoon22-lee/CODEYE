@@ -204,7 +204,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1664 | 저장소 코드 실행을 허가하지 않은 프로젝트, 서비스 스위치가 꺼진 채 관리자가 아닌 사용자가 시작한 분석, 포크에서 온 PR, namespace를 만들 수 없는 노드 | 명령을 하나도 시작하지 않는다. 실행이 필요한 단계는 못 함과 이유로 남고 읽는 단계는 계속한다 | REQ-015,057; [A201](DECISIONS.md) |
 | TC-1665 | 같은 프로젝트를 다시 분석. 그 사이 파일 하나가 바뀌고 기능 하나가 없어짐 | 저장한 점검 목록으로 시작한다. 바뀐 파일과 관련된 항목만 고쳐지고, 없어진 기능의 항목은 이유와 함께 빠진다. 나머지 항목의 식별자는 같다 | REQ-058 |
 | TC-1666 | 저장한 실행 방법이 있는 프로젝트와, 그 방법이 더는 통하지 않는 프로젝트 | 앞의 것은 저장한 방법으로 앱을 띄운다. 뒤의 것은 다시 찾아 저장한 방법을 바꾸고 바꾼 이유를 남긴다. 값이 필요한 설정은 이름만 저장하고 값은 저장하지 않는다 | REQ-058 |
-| TC-1667 | 재현 명령이 성공한 문제, 코드로만 확인한 문제, 코드가 반박한 문제, 확인하지 못한 문제. 재현됐지만 어긴 약속도 해도 없는 문제 | 앞의 넷은 재현됨, 코드로 확인, 틀림, 확인 못 함으로 남는다. 마지막 것은 에러가 아니라 보강할 부분에 놓인다. 틀림은 이유와 함께 접힌다. 확인 못 함은 자기 항목의 확인된 문제 아래에 보인다. 분석기에서 온 에러와 취약점도 이 단계를 거치고, 한도를 넘은 문제는 확인 못 함이다 | REQ-059; [A202](DECISIONS.md) |
+| TC-1667 | 재현 명령이 성공한 문제, 코드로만 확인한 문제, 코드가 반박한 문제, 확인하지 못한 문제. 재현됐지만 어긴 약속도 해도 없는 문제 | 앞의 넷은 재현됨, 코드로 확인, 틀림, 확인 못 함으로 남는다. 마지막 것은 에러가 아니라 보강할 부분에 놓인다. 틀림은 이유와 함께 접힌다. 확인 못 함은 자기 항목의 확인된 문제 아래에 보인다. 분석기에서 온 에러와 취약점, 보강할 부분도 이 단계를 거치고, 한도를 넘은 문제는 확인 못 함이다 | REQ-059; [A202, A265](DECISIONS.md#분석-단계) |
 | TC-1668 | 취약점이 하나도 없는 분석과 이 양식 전에 만든 보고서 | 결과 항목 여섯이 정해진 순서로 보이고 취약점 항목은 무엇을 보았는지 적는다. 이전 보고서는 저장된 그대로 열린다 | REQ-012,060 |
 | TC-1669 | 지침 파일을 플랫폼 밖의 모델에게 그대로 주고 심어 둔 문제가 있는 작은 앱을 분석 | 결과가 같은 결과 양식의 검사를 통과하고 열세 단계가 모두 있다. 플랫폼이 싣는 지침과 저장소 파일의 digest가 같다 | REQ-061; [A200](DECISIONS.md), [A204](DECISIONS.md) |
 | TC-1670 | 작은 앱의 정답과 결과를 채점. 정답을 분석하는 사본에 넣은 채점 | 심어 둔 문제마다 찾음·못 찾음이 나오고 단계 상태와 실행 기록이 맞지 않는 수를 센다. 정답이 사본에 있으면 채점을 거절한다 | REQ-027; [A204](DECISIONS.md) |
@@ -242,7 +242,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1710 | 분석기와 단계가 있는 계획. 워커의 핸들러 구성 | 비밀정보 검사가 맨 앞이고, 단계의 작업은 자기 도구 뒤에 순서대로 있다. 워커가 `analysis:stages`를 알린다 | REQ-055; [A212](DECISIONS.md) |
 | TC-1711 | 정해 둔 답을 내는 대화로 열세 단계를 실행. 길이 상한을 넘는 도구 결과와 앞 기록 | 단계마다 지침과 양식 전체, 앞 결과를 받고 기록 하나를 남긴다. 상한을 넘으면 도구 결과와 앞 기록만 줄고 줄인 수가 적힌다 | REQ-055,061; [A212](DECISIONS.md) |
 | TC-1712 | 모델 없음, 소스를 모델에 보내지 않음, 저장소 코드 실행 허가 없음, 격리 공간 없음 | 해당하는 단계만 이유 코드와 할 일을 적은 못 함이다. 열세 단계가 모두 있고 도구 작업은 그대로 돈다 | REQ-055,057; [A214](DECISIONS.md) |
-| TC-1713 | 문제가 상한보다 많음, 재확인이 판정을 남기지 않음, 앞 단계가 넘긴 것이 없음 | 심각한 문제부터 하나씩 대화를 연다. 판정이 없는 문제는 `unconfirmed`다. 넘긴 것이 없으면 해당 없음이고, 앞 단계를 못 했으면 못 함이다 | REQ-059; [A214](DECISIONS.md) |
+| TC-1713 | 문제가 상한보다 많음, 재확인이 판정을 남기지 않음, 앞 단계가 넘긴 것이 없음 | 심각한 문제부터 하나씩 대화를 열고 보강할 부분은 맨 뒤에 한다. 판정이 없는 문제는 `unconfirmed`고, 얼마나 자주 생기는지는 문제를 적은 단계의 값이다. 넘긴 것이 없으면 해당 없음이고, 앞 단계를 못 했으면 못 함이다 | REQ-059; [A214, A265](DECISIONS.md#분석-단계) |
 | TC-1714 | 끝맺지 않는 대화, 무효가 된 대화, 답하지 않는 모델, 대화와 분석의 시간 한도, 확인하지 못한 정리 | 두 번까지 이어 묻는다. 답한 적이 있는 모델은 대화마다 한 번 기다리고 세 번 이어 실패하면 멈춘다. 한 번도 답하지 않은 모델은 첫 대화만 기다리고 뒤의 대화는 한 번씩만 묻는다. 답이 오면 다시 기다린다. 한도 뒤에는 새 말을 보내지 않고 남긴 기록은 남는다. 정리를 확인하지 못하면 뒤 단계를 시작하지 않는다 | REQ-055, NFR-002; [A214](DECISIONS.md) |
 | TC-1715 | 비밀정보 검사가 값을 찾은 프로젝트 | 읽기 도구는 그 줄을 주지 않고, 공간의 출력, 프롬프트, 기록에서 값이 가려진다 | REQ-011,057, NFR-006; [A212](DECISIONS.md) |
 | TC-1716 | 단계가 도는 동안 사용자가 취소함 | 실행은 `cancelled`이고, 끝난 작업의 산출물과 시작하지 않은 작업의 상태가 결과 목록에 있다. 하던 단계의 기록은 없다 | REQ-018,055; [A214](DECISIONS.md) |
@@ -453,6 +453,34 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestStagesAreToldWhatCouldNotBeTried` | TC-1900 | 없음 |
 | `TestExportsOfAnAnalysisThatWentOn`, [`StagedReport.test.tsx`](../web/src/analysis/StagedReport.test.tsx)의 "says what a stage took from the last analysis and what is no longer in the way" | TC-1901 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_went_on` | TC-1902 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
+
+### 드문 문제를 접는 시험
+
+[얼마나 자주 생기는지와 접은 문제](REPORT.md#folded-problems)의 시험이다. 규칙은 [`standing.go`](../internal/guide/standing.go)와 [`check_result.py`](../prompts/guide/check_result.py)에 있고, 둘은 같은 표([`standing.json`](../internal/guide/testdata/standing.json))로 시험한다.
+
+| TC | 상황 | 기대 | 요구 |
+|---|---|---|---|
+| TC-1905 | 심각도, 얼마나 자주 생기는지, 결과 항목, 재확인의 판정을 서로 다르게 짝지은 문제. 재확인이 심각도나 `occurs`를 바꾼 문제, 약속도 해도 없는 취약점, 이 값이 없는 옛 기록 | `rare`와 `none`만 접는다. 취약점은 `none`만 접는다. `high`와 `critical`, 값이 없는 문제는 접지 않는다. 재확인의 값이 앞 단계의 값보다 먼저다. 두 코드가 문제마다 같은 자리에 둔다 | REQ-059; [A264](DECISIONS.md#분석-단계) |
+| TC-1906 | 종합 단계. 확인된 문제, 확인 못 한 문제, 접은 문제, 틀린 문제, 변경 밖의 문제가 섞인 기록. 접지 않은 확인된 문제가 없는 기록, 접은 문제만 있는 기록, 문제가 없는 기록. 후보가 아닌 문제를 먼저 볼 문제로 적음 | 접지 않은 확인된 문제만 심각한 것, 약속을 어긴 것, 자주 생기는 것 차례로 받는다. 없으면 접지 않은 확인 못 한 문제, 그것도 없으면 접은 문제를 받는다. 틀린 문제와 변경 밖의 문제는 받지 않는다. 후보가 아닌 문제는 받은 후보와 함께 거절한다 | REQ-055,056; [A265](DECISIONS.md#분석-단계) |
+| TC-1907 | 심각도가 다른 문제들과 보강할 부분의 재확인. 한도보다 많은 문제 | 보강할 부분은 다른 문제를 모두 따진 뒤에 심각한 것부터 한 대화에 하나씩 한다. 한도를 넘으면 가장 가벼운 보강할 부분이 남는다. 판정이 없는 보강할 부분이 있으면 단계를 끝내기 전에 알린다 | REQ-059; [A265](DECISIONS.md#분석-단계) |
+| TC-1908 | 단계 기록으로 만든 보고서. 확인된 문제, 확인 못 한 문제, 접은 문제, 네 판정과 판정 없음의 보강할 부분, 접은 문제로 이어진 도구 결과 | `finding_ids`가 확인된 것, 확인 못 한 것, 접은 것 순이고 묶음마다 심각한 것, 약속을 어긴 것, 자주 생기는 것이 앞에 온다. 접은 수는 `folded`에만 있고 `count`에 든다. 보강할 부분도 틀리면 `wrong_finding_ids`로 가고 판정이 없으면 확인 못 함이다. 접은 문제와 그 도구 결과는 먼저 확인할 항목에 없다 | REQ-056,059,060; [A264](DECISIONS.md#분석-단계) |
+| TC-1909 | `occurs`가 없는 단계 기록. 저장된 생성기 43의 보고서. 세지 않은 접은 문제, 자주 생기는데 접은 문제, 다른 문제의 위에 있는 접은 문제, 확인된 문제의 위에 있는 확인 못 한 문제, 판정이 없는 보강할 부분, 정한 값이 아닌 `occurs`, 생성기 43의 보고서에 적힌 `folded` | 첫째는 접지 않은 보고서가 된다. 둘째는 전과 같이 열리고 내보낸 글이 바뀌지 않는다. 나머지는 보고서 검사(Go와 Python)가 거절한다 | REQ-060; [A264](DECISIONS.md#분석-단계) |
+| TC-1910 | 접은 문제가 있는 보고서의 Markdown, HTML, SARIF, 코드 미포함 사본. 접은 문제가 없는 보고서 | Markdown과 HTML은 접은 문제를 항목의 끝과 발견 목록의 맨 뒤에 모으고, 문제마다 얼마나 자주 생기는지를 우리말로 적는다. SARIF의 `kind`는 판정을 따른다. 코드 미포함에도 `occurs`와 `folded`가 있다. 접은 문제가 없으면 접었다는 말이 없다 | REQ-060; [A264](DECISIONS.md#분석-단계) |
+| TC-1911 | 바뀐 줄에 접은 문제와 접지 않은 문제가 있는 PR | 결과 댓글의 수에 접은 것도 들고 그 가운데 몇 개가 드물거나 지금은 생기지 않는지 적는다. 줄 댓글은 접지 않은 문제에만 단다 | REQ-048,060; [A264](DECISIONS.md#분석-단계) |
+| TC-1912 | 접은 문제가 있는 보고서와 생성기 43의 보고서를 화면에서 엶. 접은 문제로 바로 가는 주소를 엶 | 접은 문제가 "드물거나 지금은 생기지 않는 문제 N개"로 항목의 끝에 접혀 있고, 카드에 전체 수와 접은 수가 있다. 문제마다 얼마나 자주 생기는지가 보인다. 주소로 열면 접힌 곳이 펴지고 그 문제가 보인다. 생성기 43의 보고서에는 접힌 목록이 없다 | REQ-060; [A264](DECISIONS.md#분석-단계) |
+| TC-1913 | TC-1717과 TC-1773의 분석에서 모델이 드문 문제와 보강할 부분을 적음 | 보강할 부분까지 재확인의 판정이 있다. 드문 문제는 항목의 끝에 접혀 있고 먼저 볼 문제는 나머지에서 골랐다. PR의 결과 댓글이 접은 수를 적는다 | REQ-055,056,059; [A264, A265](DECISIONS.md#분석-단계) |
+
+| 시험 | 수용 시험 | 남은 부분 |
+|---|---|---|
+| `TestWhichProblemsAreFolded`, `TestWhereAProblemStands`, [`scripts/bundle_checks/guide.py`](../scripts/bundle_checks/guide.py)의 `check_problem_standing` | TC-1905 | 없음 |
+| `TestCandidatesToSeeFirst`, `TestPriorityIsACandidate`, `TestSummaryIsHandedWhatToSeeFirst`, `TestProblemsNearTheChange` | TC-1906 | 없음 |
+| `TestImprovementsAreArguedAgainLast`, `TestProblemsAreArguedAgainOneByOne` | TC-1907 | 없음 |
+| `TestOrderOfTheProblemsOfAnItem`, `TestVerdictOnAnImprovement`, `TestSeldomProblemsAreFolded`, `TestToolResultsOfSeldomProblems` | TC-1908 | 없음 |
+| `TestRecordsWithoutHowOften`, `TestFoldedProblemsAreChecked`, `TestStoredReportsReadAsBefore`의 `testdata/builder43`, `scripts/validate_bundle.py`의 단계 보고서 검사 | TC-1909 | 없음 |
+| `TestExportsFoldSeldomProblems`, `TestSeldomProblemsInTheOtherExports` | TC-1910 | 없음 |
+| `TestCommentsLeaveSeldomProblemsToTheReport` | TC-1911 | 없음 |
+| [`StagedReport.test.tsx`](../web/src/analysis/StagedReport.test.tsx)와 [`parseAnalysis.test.ts`](../web/src/analysis/parseAnalysis.test.ts)의 접은 문제 시험, [`staged.spec.ts`](../web/e2e/staged.spec.ts)의 "the problems that are rare or do not happen now wait in a fold that an address opens" | TC-1912 | 없음 |
+| [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_seldom`, [`scripts/stage_pull_request_smoke.py`](../scripts/stage_pull_request_smoke.py) | TC-1913 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 
 ### 단계 보고서의 시험
 
@@ -1645,17 +1673,17 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-044 | EXECUTION, API | TC-490~497, TC-731~732, TC-1822~1825,1867 |
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523, TC-1839~1845 |
-| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
+| REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838,1911 |
 | REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~674,686~689, TC-710~714, TC-800~804,807,813~817,819, TC-1759~1761 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~768,770~777,779,780 |
 | REQ-052 | REVIEW, REPORT | TC-862 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | DECISIONS | 없음(만들지 않는다) |
-| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875,1892~1900,1902 |
+| REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875,1892~1900,1902,1906,1908,1913 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859,1870 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739,1890~1892,1896~1899,1902 |
-| REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
-| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796,1901 |
+| REQ-059 | REQUIREMENTS, REPORT, ROADMAP | TC-1667,1905,1907,1908,1913 |
+| REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796,1901,1908~1912 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670 |
 | NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23 |
 | NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
@@ -1743,7 +1771,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--scheduler`: 별도 DB에서 실제 controller·autoscaler와 `-tags codeye_fixture`로 빌드한 agent·worker(TC-71~75). fixture handler는 시험용이며 분석 결과가 아니다.
 - `--instance`: `codeye start`/`status`/`stop`, 백업·복원, 복원본 재시작(TC-125, TC-127, TC-32), 관리형 PostgreSQL의 `codeye up` 경로(TC-170~173, 웹 빌드가 있으면 TC-171의 Chromium 확인 포함), 경로·Git 주소 입력(TC-187, 웹 빌드가 있으면 TC-188의 Chromium 확인 포함, cargo가 있으면 빌드 스크립트 안내까지).
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
-- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록과 앞 분석이 남긴 것으로 두 번 더 분석한다(TC-1717, TC-1739, TC-1902). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계와 그 한계를 본다(TC-1825, TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
+- `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록과 앞 분석이 남긴 것으로 두 번 더 분석한다(TC-1717, TC-1739, TC-1902, TC-1913). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계와 그 한계를 본다(TC-1825, TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.
 - `--stages-pull-request`: 같은 가짜 upstream과 OpenCode 2.x, 가짜 GitHub(`scripts/fake_github.py`)으로 pull request 둘을 열세 단계로 분석하고 댓글까지 확인한다(TC-1773). 유료 호출도 실제 GitHub으로 가는 요청도 없다. 건너뛰는 조건은 `--stages`와 같다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
