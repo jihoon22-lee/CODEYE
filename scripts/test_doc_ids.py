@@ -21,6 +21,12 @@ TESTING = """# 시험
 | TC-590 | a | b | REQ-001 |
 | TC-591 | a | b | REQ-001 |
 
+## 지운 시험
+
+| 번호 | 시험하던 것 | 결정 |
+|---|---|---|
+| TC-2~4, 7 | 지운 것 | A11 |
+
 ## 요구사항 추적표
 
 | 요구 | 주요 문서 | 수용 테스트 |
@@ -154,6 +160,38 @@ class DocIdTests(unittest.TestCase):
     def test_citation_forms_expand(self):
         self.assertEqual(docs.cited_test_numbers("TC-560~562·596·597과 TC-5, TC-7"), [560, 561, 562, 596, 597, 5, 7])
         self.assertEqual(docs.cited_test_numbers("TC-01,05,96~97, TC-256~258"), [1, 5, 96, 97, 256, 257, 258])
+
+    def test_removed_test_numbers_can_be_cited(self):
+        self.assertEqual(docs.removed_test_ids(TESTING), ["TC-2", "TC-3", "TC-4", "TC-7"])
+        check(decisions=DECISIONS.replace("TC-590~591에", "TC-590~591과 TC-3에"),
+              prose={"GUIDE.md": "지운 TC-2~4와 TC-7."})
+
+    def test_single_number_in_the_removed_section_is_not_a_live_row(self):
+        testing = TESTING.replace("| TC-2~4, 7 |", "| TC-7 |")
+        self.assertEqual(docs.test_case_ids(testing), ["TC-1", "TC-590", "TC-591"])
+        self.assertEqual(docs.removed_test_ids(testing), ["TC-7"])
+
+    def test_removed_test_number_that_is_also_a_row_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            check(testing=TESTING.replace("| TC-2~4, 7 |", "| TC-2~4, 590 |"))
+        self.assertIn("TC-590", str(caught.exception))
+
+    def test_removed_test_number_listed_twice_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            check(testing=TESTING.replace("| TC-2~4, 7 |", "| TC-2~4, 4 |"))
+        self.assertIn("TC-4", str(caught.exception))
+
+    def test_trace_table_citing_a_removed_test_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            check(testing=TESTING.replace("TC-01,590~591", "TC-01,3"))
+        self.assertIn("TC-3", str(caught.exception))
+
+    def test_removed_decision_keeps_its_id_as_a_table_row(self):
+        removed = DECISIONS + "\n## 지운 기능의 결정\n\n| 번호 | 정한 것 | 지운 결정 |\n|---|---|---|\n| A13 | c | A11 |\n"
+        self.assertEqual(docs.decision_ids(removed), ["D01", "A11", "A12", "A13"])
+        with self.assertRaises(ValueError) as caught:
+            check(decisions=removed.replace("| A13 |", "| A12 |"))
+        self.assertIn("A12", str(caught.exception))
 
     def test_empty_inputs_fail(self):
         for kwargs in ({"testing": "# 시험\n## 요구사항 추적표\n"}, {"requirements": "# 요구"}, {"decisions": "# 결정"}):

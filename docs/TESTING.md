@@ -2,7 +2,7 @@
 
 수용 시험(TC)의 정의, 요구사항과 시험의 연결, 시험을 실행하는 방법을 정한다. TC 번호와 뜻은 바꾸지 않는다. 요구사항 ID의 뜻은 [요구사항](REQUIREMENTS.md)에 있다.
 
-**차례**: [시험을 읽는 방법](#시험을-읽는-방법) · [입력·환경](#입력환경) · [저장](#저장) · [API·인증](#api인증) · [계정·권한·감사](#계정권한감사) · [소스 확보](#소스-확보) · [실행기](#실행기) · [노드·워커·스케줄러](#노드워커스케줄러) · [분석 단계](#분석-단계) · [분석기](#분석기) · [의존성 준비](#의존성-준비) · [도구 탐지](#도구-탐지) · [모델 연결](#모델-연결) · [보고서·화면](#보고서화면) · [이력·비교](#이력비교) · [예약·진행·SSE](#예약진행sse) · [평가](#평가) · [운영](#운영) · [연동](#연동) · [여러 사용자의 한 서비스](#여러-사용자의-한-서비스) · [요구사항 추적표](#요구사항-추적표) · [고위험 시나리오](#고위험-시나리오) · [시험 실행 방법](#시험-실행-방법) · [보조 검증과 제품 시험의 차이](#보조-검증과-제품-시험의-차이)
+**차례**: [시험을 읽는 방법](#시험을-읽는-방법) · [입력·환경](#입력환경) · [저장](#저장) · [API·인증](#api인증) · [계정·권한·감사](#계정권한감사) · [소스 확보](#소스-확보) · [실행기](#실행기) · [노드·워커·스케줄러](#노드워커스케줄러) · [분석 단계](#분석-단계) · [분석기](#분석기) · [의존성 준비](#의존성-준비) · [도구 탐지](#도구-탐지) · [모델 연결](#모델-연결) · [보고서·화면](#보고서화면) · [이력·비교](#이력비교) · [예약·진행·SSE](#예약진행sse) · [평가](#평가) · [운영](#운영) · [연동](#연동) · [여러 사용자의 한 서비스](#여러-사용자의-한-서비스) · [지운 시험](#지운-시험) · [요구사항 추적표](#요구사항-추적표) · [고위험 시나리오](#고위험-시나리오) · [시험 실행 방법](#시험-실행-방법) · [보조 검증과 제품 시험의 차이](#보조-검증과-제품-시험의-차이)
 
 ## 시험을 읽는 방법
 
@@ -593,7 +593,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 
 ### 옛 모델 검토를 지운 것의 시험
 
-[A241](DECISIONS.md#분석-단계)이 정한 것을 본다. 지운 시험의 번호는 [지운 옛 검토의 시험](#지운-옛-검토의-시험)에 있다.
+[A241](DECISIONS.md#분석-단계)이 정한 것을 본다. 지운 시험의 번호는 [지운 시험](#지운-시험)에 있다.
 
 | TC | 상황 | 기대 | 요구 |
 |---|---|---|---|
@@ -837,247 +837,6 @@ TC-97의 공개 CLI 문서 검색은 REQ-004,005,012,013에 연결한다(`TestDi
 | TC-1146 | 판정과 취소·정리(`opencode`의 `TestCallerCancelBeforeTheVerdict`, `TestStopWithUncertainCleanupIsRecoveryRequired`) | 호출자의 취소 뒤에 끝낼 알림이 와도 `cancelled`이고 공급자 상세와 보류 파일이 없다. 알림이 호출을 끝냈는데 실행기가 정리를 확인하지 못하면 `recovery_required`이고 공급자 상세와 보류 파일이 없다 | REQ-026; NFR-006 |
 | TC-1147 | 보류 파일 읽기(`opencode`의 `TestHoldRecordIsReadOnlyFromASmallRegularFile`, Windows 외) | 일반 파일의 보류는 읽고, 같은 이름의 FIFO·올바른 기록을 가리키는 링크·4 KiB를 넘는 파일·디렉터리는 막히지 않고 보류 없음으로 읽는다 | REQ-026 |
 | TC-1148 | 오류 종류 목록(`opencode`의 `TestProviderErrorsAreTheRecordsList`, `record`의 `TestValidCallProvider`) | 작업자의 목록과 기록 검증의 목록이 같고, `other`는 받으며 목록 밖의 종류(`provider.network`)와 빈 값은 받지 않는다 | REQ-026; NFR-006 |
-| TC-1420 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1421 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1422 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1423 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1424 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1425 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1426 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1427 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1428 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1429 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1430 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1431 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1432 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1433 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-| TC-1434 | 재현 테스트 실행기의 시험 | 만들지 않기로 했다(소유자 결정). 실행기를 지웠다. [측정](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/EVALUATION-RESULTS.md#재현-테스트-실행의-측정2026-12-18) | REQ-054; [A167](DECISIONS.md) |
-
-### 지운 옛 검토의 시험
-
-시험하던 검토와 평가 도구를 지운 번호다. 번호는 다시 쓰지 않는다.
-
-| TC | 시험하던 것 | 결정 |
-|---|---|---|
-| TC-34 | 다른 작업 공간을 보는 OpenCode의 거절 | [A241](DECISIONS.md) |
-| TC-85 | 문서가 없는 코드와 README가 있는 코드의 맥락과 후보 | [A241](DECISIONS.md) |
-| TC-86 | 문서가 없는 코드와 README가 있는 코드의 맥락과 후보 | [A241](DECISIONS.md) |
-| TC-87 | 상위 호출자와 테스트를 찾아 후보를 기각하는 검증 | [A241](DECISIONS.md) |
-| TC-88 | 허위 근거와 이전 기록 형식 | [A241](DECISIONS.md) |
-| TC-89 | 형식 복구와 검증 실패의 구분 | [A241](DECISIONS.md) |
-| TC-90 | 같은 스냅샷에 속하는 역할들의 연결 | [A241](DECISIONS.md) |
-| TC-123 | 다섯 언어의 검토 입력 | [A241](DECISIONS.md) |
-| TC-128 | 거부된 답의 복구와 재시도 | [A241](DECISIONS.md) |
-| TC-129 | 하나뿐인 검토 지침 | [A241](DECISIONS.md) |
-| TC-161 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-162 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-163 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-164 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-165 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-166 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-167 | 모듈 단위 검토 분할과 호출 상한 | [A241](DECISIONS.md) |
-| TC-190 | 비밀값 검사가 실패했을 때의 검토 입력 | [A241](DECISIONS.md) |
-| TC-221 | 검토 우선순위와 범위 산출물 | [A241](DECISIONS.md) |
-| TC-222 | 검토 우선순위와 범위 산출물 | [A241](DECISIONS.md) |
-| TC-226 | 이 저장소의 파일럿과 요청 dump 비교 | [A233](DECISIONS.md) |
-| TC-267 | 문서 계약의 위치 선택과 후속 대조 | [A241](DECISIONS.md) |
-| TC-268 | 문서 계약의 위치 선택과 후속 대조 | [A241](DECISIONS.md) |
-| TC-269 | 후속 대조 기록의 게시 | [A241](DECISIONS.md) |
-| TC-271 | 문서에서 고른 HTTP 경로의 구현 발췌 | [A241](DECISIONS.md) |
-| TC-280 | 실행한 테스트와 후보 인용 줄의 연결 | [A241](DECISIONS.md) |
-| TC-287 | 요청 예산과 선언 단위, 줄 범위 인용 | [A241](DECISIONS.md) |
-| TC-288 | 형식 오류의 항목별 정리 | [A241](DECISIONS.md) |
-| TC-293 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-294 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-295 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-296 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-297 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-298 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-299 | 도구 진단의 분류 | [A241](DECISIONS.md) |
-| TC-302 | 배포 코드가 아닌 진단의 분류 순서 | [A241](DECISIONS.md) |
-| TC-307 | 판단 불가 답과 부분 분류 | [A241](DECISIONS.md) |
-| TC-309 | 판단 불가 답과 부분 분류 | [A241](DECISIONS.md) |
-| TC-310 | 판단 불가 답과 부분 분류 | [A241](DECISIONS.md) |
-| TC-311 | 판단 불가 답과 부분 분류 | [A241](DECISIONS.md) |
-| TC-312 | 검토 쌍의 동시 실행 | [A241](DECISIONS.md) |
-| TC-315 | 해석 요청의 관찰 선택 | [A241](DECISIONS.md) |
-| TC-318 | 봉인 보류 분할의 구성 | [A233](DECISIONS.md) |
-| TC-335 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-336 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-338 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-339 | 단서 후속 조사의 제품 경로 | [A238](DECISIONS.md) |
-| TC-340 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-341 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-342 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-343 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-344 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-345 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-346 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-347 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-348 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-349 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-350 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-351 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-352 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-357 | 평가 실행기가 옮기는 effort | [A233](DECISIONS.md) |
-| TC-380 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-382 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-383 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-384 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-385 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-387 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-388 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-389 | 모델 직접 읽기 | [A241](DECISIONS.md) |
-| TC-420 | 예산 relay의 Messages 앞단 | [A233](DECISIONS.md) |
-| TC-421 | 앞단 회차의 장부 | [A233](DECISIONS.md) |
-| TC-422 | relay를 거친 직접 읽기 | [A241](DECISIONS.md) |
-| TC-423 | relay를 거친 직접 읽기 | [A241](DECISIONS.md) |
-| TC-424 | 예산 relay를 거친 직접 읽기의 선택 실행 | [A233](DECISIONS.md) |
-| TC-437 | 모델 직접 읽기의 제품 경로 | [A238](DECISIONS.md) |
-| TC-448 | 출력 상한의 선언과 기본값 | [A241](DECISIONS.md) |
-| TC-449 | 출력 상한의 선언과 기본값 | [A241](DECISIONS.md) |
-| TC-451 | 출력 상한의 선언과 기본값 | [A241](DECISIONS.md) |
-| TC-454 | 발견 문장의 내부 식별자를 만드는 규칙 | [A241](DECISIONS.md) |
-| TC-455 | 직접 읽은 줄의 인용이 보이는 경로 | [A238](DECISIONS.md) |
-| TC-540 | 앞 역할의 발췌와 같은 줄을 읽은 검증 | [A241](DECISIONS.md) |
-| TC-541 | 앞 역할의 발췌와 같은 줄을 읽은 검증 | [A241](DECISIONS.md) |
-| TC-542 | 앞 역할의 발췌와 같은 줄을 읽은 검증 | [A241](DECISIONS.md) |
-| TC-630 | 같은 결함의 검토 결과를 합치는 규칙 | [A241](DECISIONS.md) |
-| TC-631 | 같은 결함의 검토 결과를 합치는 규칙 | [A241](DECISIONS.md) |
-| TC-632 | 같은 결함의 검토 결과를 합치는 규칙 | [A241](DECISIONS.md) |
-| TC-633 | 같은 결함의 검토 결과를 합치는 규칙 | [A241](DECISIONS.md) |
-| TC-639 | 같은 결함의 검토 결과를 합치는 규칙 | [A241](DECISIONS.md) |
-| TC-675 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-676 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-677 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-678 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-679 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-680 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-681 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-682 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-683 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-684 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-685 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-715 | PR 변경 내용을 실은 검토 요청 | [A241](DECISIONS.md) |
-| TC-769 | 저장소 설정 아래의 검토 입력과 보고서 | [A241](DECISIONS.md) |
-| TC-778 | 저장소 설정 아래의 검토 입력과 보고서 | [A241](DECISIONS.md) |
-| TC-781 | 저장소 설정 아래의 검토 입력과 보고서 | [A241](DECISIONS.md) |
-| TC-805 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-806 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-808 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-809 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-810 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-812 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-818 | 지운 줄의 비밀정보 검사와 검토 요청 | [A241](DECISIONS.md) |
-| TC-830 | 읽지 않은 파일의 검토 입력 | [A241](DECISIONS.md) |
-| TC-831 | 읽지 않은 파일의 검토 입력 | [A241](DECISIONS.md) |
-| TC-833 | 읽지 않은 파일의 검토 입력 | [A241](DECISIONS.md) |
-| TC-839 | 읽지 않은 파일의 검토 입력 | [A241](DECISIONS.md) |
-| TC-840 | 읽지 않은 파일의 검토 입력 | [A241](DECISIONS.md) |
-| TC-850 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-851 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-852 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-853 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-854 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-855 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-856 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-857 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-858 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-859 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-860 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-861 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-863 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-864 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-866 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-867 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-868 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-869 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충 | [A241](DECISIONS.md) |
-| TC-923 | 2.x의 선언한 출력 상한 | [A241](DECISIONS.md) |
-| TC-927 | 2.x의 선언한 출력 상한 | [A241](DECISIONS.md) |
-| TC-961 | 거절된 검토 기록의 사유 | [A241](DECISIONS.md) |
-| TC-975 | 자체 서빙 도구 앞단의 호출 | [A241](DECISIONS.md) |
-| TC-980 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-981 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-982 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-983 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-984 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-985 | 모델 답의 읽기와 고침 | [A241](DECISIONS.md) |
-| TC-991 | 설정 파일 모델의 직접 읽기 | [A241](DECISIONS.md) |
-| TC-993 | 설정 파일 모델의 직접 읽기 | [A241](DECISIONS.md) |
-| TC-996 | 포장 없는 답의 원인과 복구 요청 | [A241](DECISIONS.md) |
-| TC-997 | 포장 없는 답의 원인과 복구 요청 | [A241](DECISIONS.md) |
-| TC-1032 | `home` 로그인과 OpenCode 1.x | [A241](DECISIONS.md) |
-| TC-1090 | 검토 단계 지침의 모양 | [A241](DECISIONS.md) |
-| TC-1138 | 옛 검토 전체에서 공급자 실패 뒤의 호출 | [A241](DECISIONS.md) |
-| TC-1220 | 검토 slot의 배정 | [A241](DECISIONS.md) |
-| TC-1221 | 검토 slot의 배정 | [A241](DECISIONS.md) |
-| TC-1222 | 검토 slot의 배정 | [A241](DECISIONS.md) |
-| TC-1223 | 검토 slot의 배정 | [A241](DECISIONS.md) |
-| TC-1224 | 검토 slot의 배정 | [A241](DECISIONS.md) |
-| TC-1225 | 검토 slot의 배정 | [A241](DECISIONS.md) |
-| TC-1270 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1271 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1272 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1273 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1274 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1275 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1276 | 단서 후속 조사 | [A241](DECISIONS.md) |
-| TC-1290 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1291 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1292 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1293 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1294 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1295 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1296 | 틀린 괄호, 반복한 답, null 멤버의 읽기 | [A241](DECISIONS.md) |
-| TC-1513 | 모델을 쓸 수 없는 실행의 호출 상한 | [A241](DECISIONS.md) |
-| TC-1514 | 모델을 쓸 수 없는 실행의 호출 상한 | [A241](DECISIONS.md) |
-| TC-1532 | 도구 서버의 세션 프로필 | [A241](DECISIONS.md) |
-| TC-1533 | 도구 서버의 세션 프로필 | [A241](DECISIONS.md) |
-| TC-1535 | 도구 서버의 세션 프로필 | [A241](DECISIONS.md) |
-| TC-1536 | 도구 서버의 세션 프로필 | [A241](DECISIONS.md) |
-| TC-1537 | 도구 서버의 세션 프로필 | [A241](DECISIONS.md) |
-| TC-1538 | 도구 서버의 세션 프로필 | [A241](DECISIONS.md) |
-| TC-1539 | 검토 경로의 지침과 답 읽기 | [A241](DECISIONS.md) |
-| TC-1540 | 검토 경로의 지침과 답 읽기 | [A241](DECISIONS.md) |
-| TC-1541 | 검토 경로의 지침과 답 읽기 | [A241](DECISIONS.md) |
-| TC-1542 | 검토 경로의 지침과 답 읽기 | [A241](DECISIONS.md) |
-| TC-1543 | 검토 경로의 지침과 답 읽기 | [A241](DECISIONS.md) |
-| TC-1544 | 검토 경로 설정과 직접 검토 세션 | [A241](DECISIONS.md) |
-| TC-1545 | 검토 경로 설정과 직접 검토 세션 | [A241](DECISIONS.md) |
-| TC-1546 | 검토 경로 설정과 직접 검토 세션 | [A241](DECISIONS.md) |
-| TC-1547 | 검토 경로 설정과 직접 검토 세션 | [A241](DECISIONS.md) |
-| TC-1548 | 검토 경로 설정과 직접 검토 세션 | [A241](DECISIONS.md) |
-| TC-1549 | 검토 경로 설정과 직접 검토 세션 | [A241](DECISIONS.md) |
-| TC-1551 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1552 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1553 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1554 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1555 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1556 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1557 | 직접 검토 후보의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1561 | 직접 검토가 읽은 범위의 계산 | [A241](DECISIONS.md) |
-| TC-1568 | 정적 분석 결과의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1569 | 정적 분석 결과의 다시 확인 | [A241](DECISIONS.md) |
-| TC-1577 | 기본 검토 경로 | [A241](DECISIONS.md) |
-| TC-1578 | 기본 검토 경로 | [A241](DECISIONS.md) |
-| TC-1579 | 기본 검토 경로 | [A241](DECISIONS.md) |
-| TC-1587 | 직접 검토 세션의 다시 보내기와 빈 답 | [A241](DECISIONS.md) |
-| TC-1588 | 직접 검토 세션의 다시 보내기와 빈 답 | [A241](DECISIONS.md) |
-| TC-1589 | 직접 검토 세션의 다시 보내기와 빈 답 | [A241](DECISIONS.md) |
-| TC-1590 | 직접 검토 세션의 다시 보내기와 빈 답 | [A241](DECISIONS.md) |
-| TC-1591 | 직접 검토 세션의 다시 보내기와 빈 답 | [A241](DECISIONS.md) |
-| TC-1610 | 세션 역할의 출력 상한 | [A241](DECISIONS.md) |
-| TC-1614 | 세션 역할의 출력 상한 | [A241](DECISIONS.md) |
-| TC-1615 | 세션 역할의 출력 상한 | [A241](DECISIONS.md) |
-| TC-1617 | 세션 역할의 출력 상한 | [A241](DECISIONS.md) |
-| TC-1636 | 직접 검토와 다시 확인의 `policy_blocked` | [A241](DECISIONS.md) |
-| TC-1637 | 직접 검토와 다시 확인의 `policy_blocked` | [A241](DECISIONS.md) |
-| TC-1639 | 다시 확인 기록의 항목 검사 | [A241](DECISIONS.md) |
-| TC-1640 | 다시 확인 기록의 항목 검사 | [A241](DECISIONS.md) |
-| TC-1641 | 다시 확인 기록의 항목 검사 | [A241](DECISIONS.md) |
-| TC-1642 | 다시 확인 기록의 항목 검사 | [A241](DECISIONS.md) |
-| TC-1643 | 다시 확인 기록의 항목 검사 | [A241](DECISIONS.md) |
-| TC-1644 | 다시 확인 기록의 항목 검사 | [A241](DECISIONS.md) |
 
 ## 보고서·화면
 
@@ -1202,7 +961,6 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-924 | 실제 OpenCode 2.x의 선택 실행(`TestLiveTimeoutCleansUpTheProcessTree`(Linux), `TestLiveToolRoundTrip`, `TestLiveRegisteredModelFile`, TC-450·TC-77의 선택 실행. 실행 파일은 `CODEYE_TEST_OPENCODE_BIN`. 환경이 없으면 SKIP) | 제한시간에 걸린 메시지는 `model_timeout`이고 세션의 프로세스가 남지 않는다(`serve --stdio` 자식 포함). 도구 왕복은 TC-992, 설정 파일 모델의 요청은 TC-951이다. 가짜 upstream을 쓰고 유료 호출이 없다. | REQ-026,027; NFR-006,007,008,010 |
 | TC-925 | OpenCode 시스템 설정 디렉터리(`opencode`의 `TestSystemConfigDir`·`TestSystemConfigPresence`·`TestSystemConfigStopsTheMessage`, `executor`의 `TestEveryCallHidesTheSystemConfigDir`, `toolfind`의 `TestDetectOpenCodeUnderSystemConfig`, `doctor`의 `TestOpenCodeUnderSystemConfigIsReported`) | Linux·macOS·Windows의 위치. 빈 디렉터리·없는 디렉터리는 통과, 항목이 있거나 디렉터리가 아니거나 목록을 읽을 수 없으면 2.x만, macOS 관리 환경설정은 판과 상관없이 해당한다. 해당하면 실행 파일을 부르지 않고 `opencode_system_config_present`(미지원)다. 모든 OpenCode 실행 사양에 `OPENCODE_TEST_MANAGED_CONFIG_DIR`가 실행별 디렉터리로 있다. doctor는 `opencode_cli`를 막지 않는 `unavailable`로, tools는 표 줄로 보인다. | REQ-026; NFR-006,008 |
 | TC-926 | 2.x 호출의 로컬 모델 서버 조회 끄기(`TestServerGenerationTurnsOffLocalDiscovery`, 선택 실행 `TestLiveSelectedLocalDiscoveryProvider`) | 2.x 사양의 관리 설정에 고른 provider가 아닌 `ollama`·`lmstudio`·`vllm`의 `baseURL`이 빈 값으로 있고 1.x 사양에는 없다. 실제 OpenCode는 11434·1234·8000에 연결하지 않는다(TC-960) | REQ-026; NFR-006 |
-| TC-928 | 2.x 상한 정지의 비용 계획 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-010; [A233](DECISIONS.md#품질-평가) |
 | TC-929 | 서비스의 OpenCode 사본(`instance`의 `TestOpenCodeCopyIsTakenAndUsed`·`TestOpenCodeCopyMismatchFallsBackToTheSource`·`TestOpenCodeCopyFailureIsRecorded`·`TestResolvedModelRunsTheCopy`·`TestFailedRefreshKeepsTheCopy`·`TestFirstFailedCopyIsRecorded`·`TestLauncherScriptIsNotCopied`·`TestCopySourceIsTheResolvedFile`·`TestVersionProbeDoesNotWaitForLeftChildren`·`TestDigestCacheKeyPerSystem`, 기록과 사본의 일관성(`TestRefreshWhoseRecordFailsKeepsTheCopy`·`TestFirstCopyWhoseRecordFailsRunsTheSourceWithTheLimitation`·`TestStoppedTakeLeavesAConsistentPair`·`TestKeptLauncherScriptIsNotUsed`), `cmd/codeye`의 `TestUpKeepsTheOpenCodeCopy`·`TestRefreshFailureExitCode`, `doctor`의 `TestOperationsOpenCodeKeyAndCopy`, `validate_bundle.py`의 doctor schema 사례) | 버전 확인을 통과한 원본만 복사하고 SHA-256·릴리스가 기록된다. 사본 0500·디렉터리 0700(Windows 제외). 모델은 사본을 부른다. 원본이 바뀌어도 사본을 쓰고 `up`이 알리며 `--refresh-opencode`만 새로 복사한다. attempt마다 모델을 다시 정하는 워커가 사본을 실행 파일로 받으면 그것을 사본으로 확인한다. 워커는 호출마다 사본을 다시 확인해 attempt 중에 바뀐 사본(크기·수정 시각을 유지하고 제자리에서 쓴 것 포함)을 부르지 않는다(`TestWorkerChecksTheCopyBeforeEachCall`). 사본이 바뀌었거나 없거나 다른 원본이 설정되었거나 복사가 실패하면 원본을 부르고 시작 로그와 `codeye tools`, doctor, 연결 확인이 그 이유를 말한다. doctor가 원본·사본 경로와 릴리스, `source_changed`를 보인다(tools는 같은 함수). 새 사본은 임시 파일에서 SHA-256과 버전을 확인한 뒤에만 자리를 차지하고, 다시 복사가 실패하면 쓰던 사본·기록·SHA-256이 그대로이며 오류가 돌아온다(`up --refresh-opencode`는 서비스가 돌아도 종료 코드 5, 서비스가 못 뜬 1과 구분). 사본을 놓은 뒤 기록 쓰기가 실패하면 새 사본이 지워지고(처음이면 사본도 기록도 없이 호출은 원본을 부른다) 사본을 서비스가 쓴다고 말하지 않는다. 기록이 가리키는 사본이 없거나 SHA-256이 다르면 `up`·`start`가 다시 뜨고, 기록이 가리키지 않는 사본·임시 파일은 복사 시작 때 지워진다. 사본이 없을 때의 실패는 `failed`로 기록되고 다음 `up`·`start`가 다시 시도한다. `#!` 실행 스크립트는 복사한 파일의 첫 바이트로 알아보고 복사하지 않으며 이유가 기록에 남는다(이미 `#!`인 사본은 쓰지 않는다). symlink 원본은 푼 파일로 기록되어 다른 파일을 가리키면 바뀐 원본이다. `--version` 확인은 출력을 쥔 자식을 기다리지 않는다. digest 기억은 상태 변경 시각이 있는 OS에서만 한다 | REQ-026; NFR-010 |
 | TC-930 | 읽을 수 없는 2.x 키 저장소(`instance`의 `TestNoReadableKeyNamesTheOpenCodeStore`, `doctor`의 `TestOperationsOpenCodeKeyAndCopy`) | 키가 없을 때 `opencode.db`가 있으면 시작 안내와 doctor의 `credential`이 그것을 이름으로 말하고(`opencode_store_not_read`), 없으면 `no_key`다. 있는지만 보고 열지 않는다(권한 0의 파일에서도 같다). CODEYE가 읽는 키가 있으면 `found`와 그 출처다 | REQ-026 |
 | TC-931 | 모델이 요청한 도구를 실행하지 않음(선택 실행 `opencode`의 `TestLiveRequestedToolIsNotRun`과 대조 시험 `TestLiveRequestedToolRunsWhenAllowed`: `CODEYE_TEST_OPENCODE_BIN`, 프로세스 안 loopback Messages upstream) | 광고하지 않은 도구를 공급자의 답이 요청한다: `bash`·`shell`(파일 만들기와 loopback 조회), `write`, `edit`, `read`(비밀 표식 파일), `webfetch`(loopback), `task`, `github_create_issue`, `mcp__filesystem__write_file`. 표식 파일과 미끼 파일은 호출 자신의 디렉터리에 있어 도구가 켜져 있으면 외부 디렉터리 권한 물음 없이 동작할 자리다. 첫 요청에 도구가 0개이고, `/messages` 요청이 2개 이상이며 두 번째 요청이 그 판의 도구 없음 오류(1.19.6 `Model tried to call unavailable tool 'invalid'`, 2.4.5 `No tool named "…" is currently available`)를 싣고, 그때 파일이 생기거나 바뀌지 않고, 조회가 서버에 닿지 않고, 읽은 내용이 다음 요청에 없고, 호출은 `policy_blocked`로 끝난다(두 판 모두 `model_output_invalid`로 끝난 경우는 없었고 시험도 그것을 받지 않는다). 대조 시험은 같은 upstream 답을 모든 도구를 허용한 시험 전용 설정으로 같은 바이너리에 직접 주어 `write`와 `bash`/`shell`이 실제로 파일을 만드는 것을 확인한다(1.19.6은 `bash`·`write`가, 2.4.5는 `bash`(`shell`로 고쳐 실행)·`shell`·`write`가 동작했고 1.19.6에는 `shell`이라는 도구가 없다). 이 대조는 CODEYE의 어댑터를 거치지 않으므로, 어댑터의 도구 차단이 아니라 관리 설정의 도구 끄기가 막는다는 것과 시험이 동작하는 도구를 알아본다는 것만 보인다. 1.19.6·2.4.5 사본 모두 통과 | REQ-026,027; NFR-006 |
@@ -1212,24 +970,13 @@ TC-134·TC-135의 문서 대조에서 같은 동작의 조회·변경 처리기�
 | TC-953 | 모델 이름의 공백과 사유(`executor`의 모델 이름 표, `opencode`의 `TestAnInvalidModelNameIsNotReportedAsNotConfigured`, `skipbasis`·`report`의 라벨 시험, 웹 `AdminView`) | 모델 부분에만 한 칸 공백을 허용하고 앞뒤 공백, 이어진 공백, `#`은 `model_name_invalid`다. 모델이 비어 있으면 `model_not_configured`와 다르다. 두 새 사유(`model_name_invalid`, `model_compatibility_unsupported`)가 `skipbasis`, `code_labels_ko.json`, 웹 문구에 있다 | REQ-026 |
 | TC-954 | 지원하지 않는 2.x 항목의 사설 파일 참조 보호(`opencode`의 `TestPinNativeConfigFindsReferencesOfAnUnsupportedTwoPointXEntry`, `TestTwoPointXFileKeepsPrivateReferencesProtected`) | `settings.apiKey`와 provider·모델 머리글의 `{file:…}`가 200번 반복해도 항상 같은 결과로 잡힌다(항목 순서 무관). 읽을 수 없는 `settings`는 빈 digest다 | REQ-026; NFR-006 |
 | TC-955 | 등록 모델 목록(`opencode`의 `TestListNativeModelsGivesNamesOnly`, `cmd/codeye`의 `TestManagedOpenCodeListsRegisteredModels`, `httpapi`의 `TestOpenCodeSettingsModelsShape`와 `admin_opencode_test.go`의 DB 시험, 웹 `AdminView.test.tsx`의 등록 모델 시험) | `GET /admin/opencode`가 선택한 설정 파일(없으면 서비스 계정의 기본 설정)의 모델을 ID·표시 이름·공급자 표시 이름·기본 여부만 싣는다. 키·주소·머리글·파일 내용은 없다. 읽지 못하면 `models_error`, 없으면 빈 목록이다. 화면은 목록에서 고른 모델을 입력에 채우고 기본 설정에서 읽은 것이면 설정 파일도 채운다. 기본 모델이 없는 파일은 모델 없이 저장된다 | REQ-026 |
-| TC-956 | 직접 모델 회귀 실행의 인자와 거절 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
 | TC-957 | 모델 이름 한 언어(`modelid`의 `TestValidRefusesCredentialShapedNames`, `executor`의 모델 이름 표, `report`의 `TestRegisteredModelNameRenders`) | 설정, 연결 확인, 실행기, 저장된 호출 기록이 같은 판정을 쓴다(공백·`:`·`@`·`+`·둘째 `/` 유효, 이어진 공백·앞뒤 공백·탭·비ASCII 공백·`#`·160자 초과, 인증정보처럼 생긴 이름은 무효). 보고서가 이름을 Markdown·HTML에서 이스케이프해 그대로 보인다 | REQ-026 |
 | TC-958 | 모델 목록의 비용과 위치(`opencode`의 `TestListNativeModelsIsLinearAndBounded`, `cmd/codeye`의 `TestManagedOpenCodeListsRegisteredModels`, `httpapi`의 설정 시험, 웹 `AdminView.test.tsx`) | 2만 개 쓸 수 없는 항목과 700개 모델이 제한 시간 안에 읽히고 잘림이 `models_truncated`로 나온다. 설정 요약은 목록을 읽지 않는다(`Status`). 홈 밖 기본 설정은 파일 이름만 나온다. 빈 목록에서 레이블이 없는 요소를 가리키지 않고 긴 이름은 잘라 `title`에 전체를 둔다 | REQ-026 |
 | TC-959 | 기본 OpenCode 설정의 한 선택·한 읽기(`instance`의 `TestDefaultOpenCodeConfigIsOneFileOneReader`, `opencode`의 `TestNativeConfigByteOrderMarkAndDisplayNames`) | `opencode.json`, 없으면 `opencode.jsonc`를 JSONC·BOM·변형(`#`)까지 같게 읽고, 있는데 읽지 못하면 다른 파일로 넘어가지 않고 파일 이름만 밝힌다. 표시 이름은 서식 문자를 버린다 | REQ-026 |
 | TC-960 | 지역 발견 provider ID(선택 실행 `opencode`의 `TestLiveSelectedLocalDiscoveryProvider`: `CODEYE_TEST_OPENCODE_BIN`, loopback 가짜만) | provider ID가 `ollama`·`lmstudio`·`vllm`인 항목이 두 형식 모두에서 자기 서버로만 요청하고(2.x는 생존 확인 경로 추가) 호출이 끝난다. 선택한 provider의 기본 포트가 시험이 도는 곳에서 비어 있을 때만 열어 두고 그 포트로 온 연결의 주체를 받은 뒤 `/proc`을 훑어 가린다. 호출의 프로세스에서 온 연결이 관찰되지 않아야 하며 쓰이는 포트는 그 부분을 건너뛴다. 곧바로 열고 닫는 연결은 놓칠 수 있어 연결 0의 증명이 아니라 최선의 관찰이다 | REQ-026 |
-| TC-970 | 자체 서빙 relay 선언 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-971 | 자체 서빙 relay의 도구 왕복 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-972 | 자체 서빙 relay의 정답 누출 차단 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-973 | 자체 서빙 relay의 upstream 불가 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-974 | 자체 서빙 relay의 평가 연결 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-1623 | 자체 서빙 relay가 받는 직접 검토 세션의 도구 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-1624 | 플랫폼 밖 도구와 제출만 선언한 요청의 거절 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-1625 | 제출 도구의 정답 누출 차단 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
-| TC-1626 | 직접 검토 경로 호출의 고정 digest | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; [A233](DECISIONS.md#품질-평가) |
 | TC-990 | 도구를 쓸 수 있는 설정 파일 모델의 판별(`executor`의 `TestNativeToolCallVerification`, `TestNativeToolProfileCarriesOnlyThePlatformTools`, `TestNativeToolEndpointNeedsAVerifiedKind`) | `@ai-sdk/openai-compatible`·`@ai-sdk/openai`·`@ai-sdk/anthropic`만 도구를 받는다. 도구를 연 메시지의 프로필은 도구 블록과 모델의 도구 선언만 다르고 `codeye_*`만 허용한다. 실행기는 판 없이 또는 확인하지 않은 패키지로 온 도구 endpoint를 `invalid_opencode_tools`로 거절한다 | REQ-026,027; NFR-010 |
 | TC-992 | 실제 OpenCode 2.x의 도구 왕복(`opencode`의 `TestLiveToolRoundTrip`, 가짜 upstream을 시험이 직접 띄움, `CODEYE_TEST_OPENCODE_BIN`이 없으면 건너뜀) | 키 파일, 설정 파일 모델(패키지 세 가지, 1.x와 2.x 형식, provider ID `openai`·`anthropic`), 서비스 계정의 로그인에서 도구 호출이 오간다. 모든 요청이 플랫폼의 파일 도구만 광고하고 파일의 MCP 서버는 시작하지 않으며 주소는 요청을 받지 않고 파일은 바뀌지 않는다. effort는 공급자 종류의 자기 필드로 나간다 | REQ-026,027; NFR-007,008 |
 | TC-994 | 연결 확인의 도구 왕복(`cmd/codeye`의 `TestModelProbeChecksToolsOfAConfigurationFileModel`·`TestModelProbeTextOfTheToolCheck`·`TestModelProbeToolCheckCutOffIsReported`, `instance`의 `TestModelProbeDueUntilTheToolsAreChecked`) | 설정 파일 모델이면 평범한 확인 뒤 도구를 연 메시지를 한 번 더 보낸다. `verified`·`no_tool_call`·`failed`·`unsupported`·`not_checked`가 따로 보이고 평범한 확인의 `verified`와 종료 코드는 바뀌지 않는다. 키 파일 모델은 메시지가 늘지 않는다. 도구 확인이 끝나지 않은 기록은 다시 확인한다 | REQ-026,027; NFR-010 |
-| TC-995 | 직접 모델 회귀 실행의 직접 읽기 확인 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; [A233](DECISIONS.md#품질-평가) |
 | TC-998 | 개인 토큰 메타데이터(`storage/postgres`의 `TestGitCredentialRows`, PostgreSQL) | 저장은 `valid` 행과 감사 행을 만들고 토큰 열은 없다. 다시 확인의 결과에 따라 `valid`·`rejected`·유지이고, 확인·저장 예약은 사용자·호스트마다 1분이고 토큰 행이 없는 첫 저장도 센다(두 번째 저장은 거부, 다른 호스트는 따로). 관리자가 아니면 다른 계정의 행을 지우지 못한다. 관리자의 수 읽기는 호스트별 수만 준다. 감사 행은 host·결과·user_id만 담고 GitHub 계정은 없다 | REQ-053; NFR-006 |
 | TC-999 | 개인 토큰 파일(`github`의 `TestUserCredentialFiles`) | `<state>/secrets/github-users/<user_id>.json`은 디렉터리 0700·파일 0600·원자 쓰기이고 호스트별 항목(`source: personal`)을 담는다. 잘못된 사용자 ID는 경로를 만들지 않는다. 그 호스트의 개인 항목이 없거나 파일을 읽지 못하면 오류이며 다른 항목·플랫폼 토큰을 돌려주지 않는다. 예전 단일 객체 파일은 저장 때 새 형식으로 바뀌고 마지막 항목을 지우면 파일도 없어진다 | REQ-053; NFR-006 |
 | TC-1000 | 저장·거부·닿지 못함(`httpapi`의 `TestPersonalGitCredentialsOverHTTP`, PostgreSQL, 가짜 GitHub API) | 거부된 토큰 422 `GITHUB_TOKEN_REFUSED`, GitHub 5xx 502 `GITHUB_UNAVAILABLE`, `git_hosts`에 없는 호스트 404, 잘못된 본문 400, CSRF 없음 403은 파일도 행도 만들지 않고 CSRF 없는 요청은 GitHub에 닿지 않는다. 거부된 저장 뒤 1분 안의 두 번째 저장은 GitHub에 묻지 않고 429(`Retry-After`)이며 목록은 다음 시각을 보인다. 유효한 토큰은 `GET /user` 한 번(가짜 GitHub가 본 계정이 그 토큰의 계정) 뒤 0600 파일과 `valid` 행이 되고 응답은 계정과 종류만 담는다. 예전 형식 파일은 새 형식으로 바뀐다 | REQ-053; NFR-006 |
@@ -1449,17 +1196,12 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-712 | 정리를 확인하지 못한 변경 단계(`source`의 `TestUnconfirmedChangeStepCleanupIsRecoveryRequired`·`TestProcessGroupGone`) | 프로세스 그룹이 사라졌는지 확인하지 못하면 취득이 `recovery_required`다. 끝난 그룹은 사라짐으로, 살아 있는 그룹은 아님으로 본다 | REQ-049; NFR-006 |
 | TC-713 | 변경의 모양(`source`의 `TestEveryChangeShapeKeepsTheContext`·`TestAnUnplaceableSectionDegradesOneFile`): 파일↔링크, 링크↔파일, 파일↔서브모듈, 모드만, 이진, 이름 바꿈과 편집, 삭제, 빈 새 파일, 맞출 수 없는 patch 절 | 변경 내용이 계산되고 형식 변경은 수만 남은 이진 변경이며 나머지 파일의 hunk는 정확하다. 맞출 수 없는 절은 그 파일만 hunk 없음이다. 형식 변경은 `diff_failed`가 아니다 | REQ-049 |
 | TC-714 | hunk 상한과 저장 파일(`source`의 `TestManyHunksAreBoundedAndReadBack`): 한 줄 hunk가 상한보다 많은 파일 | 그 파일은 수만 남고 `change_hunks_not_computed`, 다른 파일은 그대로다. 쓴 파일을 같은 상한으로 다시 읽으면 digest가 같다 | REQ-049 |
-| TC-716 | PR 회귀 사례의 저장소 | 시험하던 평가 도구와 자료를 지웠다 | REQ-049; NFR-008; [A233](DECISIONS.md#품질-평가) |
-| TC-717 | PR 파일럿 건식 실행 | 시험하던 평가 도구와 자료를 지웠다 | REQ-049; NFR-008; [A233](DECISIONS.md#품질-평가) |
-| TC-718 | PR 사례의 구조 채점 | 시험하던 평가 도구와 자료를 지웠다 | REQ-049; NFR-008; [A233](DECISIONS.md#품질-평가) |
-| TC-719 | PR이 아닌 요청의 바이트 비교 | 시험하던 평가 도구와 자료를 지웠다 | REQ-049; NFR-008; [A233](DECISIONS.md#품질-평가) |
 | TC-800 | merge base 쪽 검사의 대상과 결과(`source`의 `TestBaseScanRecordsTheAnalyzerVerdictPerFile`, 로컬 Git 저장소와 기록하는 가짜 분석기): 지운 줄이 있는 파일, 이름 바꾼 파일, 지운 파일, 새 파일, 분석기가 읽지 않는 경로 | 트리에는 줄을 지운 파일의 merge base 쪽 파일 전체가 base 경로로만 있다. 파일마다 `flagged`(규칙·base 줄)·`clean`·`not_scanned`(`path_not_read`)가 스냅샷 옆에 남고 값은 없다. 트리는 지워지고 스냅샷 항목이 아니며, 고정 재시도가 같은 결과를 읽고 다른 변경이나 없는 파일은 읽지 않는다 | REQ-049 |
 | TC-801 | 검사가 취득을 실패시키지 않음(`source`의 `TestBaseScanNeverFailsTheAcquisition`·`TestBaseScanValidation`·`TestBaseScanTreeThatStaysFailsTheAcquisition`): 분석기 없음, 분석기 실패, 주지 않은 파일의 보고, 제한시간 초과, 크기 한도 초과, 정리 미확인, 검사를 읽지 못하는 controller, 검사 트리를 지우지 못함 | 앞의 다섯은 스냅샷이 그대로 쓰이고 파일이 이유(`tool_not_configured`·`scan_failed`·`time_budget`·`size_budget`)와 함께 검사하지 않은 것이며 `recovery-required` 표지가 없다. 정리 미확인은 `recovery_required`다. 검사를 읽지 못하는 controller의 작업에는 검사도 파일도 없다. 모양이 틀린 결과 파일은 읽지 않는다. 검사 트리를 지우지 못하면 취득이 `source_unavailable`로 실패하고 트리가 남지 않는다 | REQ-049; NFR-006 |
 | TC-802 | 트리 검사의 argv와 보고(`gitleaks`의 `TestTreeScanReadsTheTemplateReport`, 가짜 gitleaks를 실제 실행기로) | head와 같은 argv로 트리를 루트 `.`로 검사하고 설정·템플릿·무시 디렉터리는 트리 밖이다. 템플릿 보고가 트리 경로의 규칙·줄이 되고, 설정은 head 설정에 읽음 표지 규칙 하나를 더한 것이며, 표지는 파일 끝의 한 줄이고 표지 보고는 탐지가 아니라 읽은 파일이 된다. 프로세스 정리가 확인된다. 기본 allowlist 경로와 루트의 `.gitleaksignore`는 읽지 않는 경로다 | REQ-049 |
 | TC-803 | 검사가 아닌 끝(`gitleaks`의 `TestTreeScanFailuresAreNotScans`): 제한시간을 넘는 자식 프로세스, 종료 코드 1, 탐지 없는 3, 탐지 있는 0, 트레일러 없음·수 불일치, 해석할 수 없는 줄, 판 없는 빌드, 4 MiB를 넘는 보고, 트리 밖 경로 | 제한시간은 프로세스 그룹을 끝내고 비었음을 확인한 `time_budget`(불확실 아님)이다. 넘는 보고는 `size_budget`, 나머지는 `scan_failed`이고 어느 것도 탐지를 남기지 않는다 | REQ-049; NFR-006 |
 | TC-804 | **실도구**. 실제 gitleaks의 트리 검사(`gitleaks`의 `TestRealGitleaksTreeScan`, `CODEYE_TEST_GITLEAKS`): 시험 중에 지어낸 17자 Sidekiq Enterprise 자격증명 모양 | `sidekiq-secret`과 그 줄을 보고하고 어느 출력에도 값이 없다 | REQ-049 |
 | TC-807 | 보고서와 웹의 검사 수(`web`의 `changeScope.test.tsx` "shows the merge-base secrets scan as counts", `report`의 `TestBaseScanParagraphs`, `scripts/bundle_checks/report.py`) | 변경 범위에 검사 수, 찾은 파일의 base 경로와 규칙 ID(앞 20개와 나머지 수), 검사하지 못한 이유의 문구(코드가 아님), `base_secret` 이유가 보인다. 검사가 없는 보고서에는 없다. schema는 닫힌 이유, 수, 규칙 ID 형식이 맞는 검사만 받는다 | REQ-049 |
-| TC-811 | PR 사례의 요청 비교 | 시험하던 평가 도구와 자료를 지웠다 | REQ-049; NFR-008; [A233](DECISIONS.md#품질-평가) |
 | TC-813 | 읽은 증거 없이는 깨끗하지 않음(`source`의 `TestBaseScanCleanNeedsProofOfReading`, 기록하는 가짜 분석기): 분석기가 읽었다고 보이지 않은 파일, 트리에 없는 파일을 읽었다는 보고 | 앞의 파일은 탐지가 없어도 `clean`이 아니라 `not_scanned`(`path_not_read`)이고 읽었다고 보인 파일만 `clean`이다. 뒤는 모든 파일이 `scan_failed`다 | REQ-049 |
 | TC-814 | gitleaks가 건너뛴 파일(`gitleaks`의 `TestTreeScanReadsOnlyWhatShowsItsMark`, 가짜 gitleaks를 실제 실행기로; `TestRealGitleaksTreeScan`): zip 머리를 가진 파일, 큰 파일, 검사 직전에 읽을 수 없게 한 파일, 표지가 다른 줄, 트리에 없는 파일의 표지. 실제 gitleaks에는 zip 머리 파일, `go.sum`, `node_modules` 아래 파일, NUL이 든 파일, 읽을 수 없는 파일 | 건너뛴 파일은 읽은 파일에 없다. 다른 줄의 표지는 읽은 것이 아니고 트리에 없는 파일의 표지는 `scan_failed`다. 실제 gitleaks에서는 NUL이 든 파일과 보통 파일만 읽은 파일이고, 읽을 수 없는 파일은 gitleaks가 실패 없이 끝나도 읽은 파일이 아니다 | REQ-049 |
 | TC-815 | **실도구**. 조각 경계에 걸친 자격증명(`gitleaks`의 `TestRealGitleaksCutFileIsNeverClean`, `CODEYE_TEST_GITLEAKS`): 빈 줄 없는 125,051바이트 파일에서 125,000바이트 자리에 걸친 값, 그리고 가장 큰 허용 크기(99,952바이트) 파일의 마지막 줄의 값(마지막 줄바꿈 있음·없음) | 앞의 파일은 탐지되거나 읽은 파일이 아니다(깨끗함이 되지 않는다). 가장 큰 파일의 값은 탐지되고 그 파일은 읽은 것이다 | REQ-049 |
@@ -1476,35 +1218,18 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-827 | 읽음 검사의 실행 실패(`gitleaks`의 `TestReadCheckExecutionFailuresFailTheTask`): 실행기 제한시간, 취소, 정리 미확인, 잘린 stdout | 보통 검사와 같은 실패(`timed_out`·`cancelled`·`cleanup_uncertain`·`output_truncated`)이고 처리 파일을 주장하지 않는다 | REQ-008; NFR-006 |
 | TC-828 | **실도구**. 조각 경계에 걸친 자격증명을 head에서 찾음(`gitleaks`의 `TestRealGitleaksReadCheckFindsAcrossTheCut`, `CODEYE_TEST_GITLEAKS`, 값과 키 블록은 시험 중에 조각으로 지어냄): 260 KB 파일의 125,000바이트 자리에 걸친 값과 130,000바이트 자리의 값, 125,000바이트와 99,952바이트 자리에 걸친 두 키 블록, 줄바꿈 없는 마지막 줄의 값, zip 머리로 시작하는 텍스트 파일 | 경계에 걸친 값과 키 블록은 보통 검사(`gitleaks.scan`)에 없고 읽음 검사(`gitleaks.read`)의 관찰로만 나온다. 보통 검사가 찾은 값은 관찰 하나로만 남는다. zip 머리 파일은 `not_shown_read`이고 처리 파일이 아니다. envelope·scratch·결과 어디에도 값이 없고 사본이 지워진다 | REQ-008; REQ-015; NFR-007 |
 | TC-829 | 유예를 넘은 읽음 검사(`gitleaks`의 `TestReadCheckPastItsGraceIsAStoppedTask`, `--timeout`에서 멈추지 않는 셸 대역을 실제 실행기로, 읽음 검사의 시계를 멈춰 느린 실행기에서도 예산이 줄지 않음) | 실행기가 프로세스 그룹을 끝내고 비었음을 확인하며 task는 `timed_out`이고 사본은 지워진다 | REQ-008; NFR-006 |
-| TC-832 | 회귀 사례의 요청 바이트 비교 | 시험하던 평가 도구와 자료를 지웠다 | REQ-011; NFR-008; [A233](DECISIONS.md#품질-평가) |
 | TC-834 | 경로 규칙을 지키는 선별 이름(`gitleaks`의 `TestScreenNamesKeepTheRulePaths`): `codeye-` 이름이 allowlist에 걸리는 `pnpm-lock.yaml` | `.codeye`를 붙여 `.yaml` 규칙을 잃는 이름을 건너뛰고 확장자를 지킨 `pnpm-lock_yaml.yaml`을 고른다 | REQ-008 |
 | TC-835 | 한 일치의 넓은 범위(`gitleaks`의 `TestReadCheckKeepsTheFullerRangeOfOneMatch`) | 보통 검사가 시작 줄에서 끝나는 것으로, 읽음 검사가 여러 줄로 보고한 같은 일치는 관찰 하나이고 읽음 검사의 넓은 범위다. 범위가 같으면 보통 검사의 관찰이 남는다 | REQ-008 |
 | TC-836 | 읽음 검사 stdout의 순서(`gitleaks`의 `TestReadStdoutIsStoredInOneOrder`): 레코드의 모든 순서, 레코드가 아닌 줄, 트레일러 없음, 잘린 stream | 레코드는 바이트 순, 트레일러는 끝으로 저장되고 바이트 수는 같다. 모양이 다른 stream과 잘린 stream은 그대로다 | REQ-008 |
 | TC-837 | allowlist 선별의 규칙(`gitleaks`의 `TestAllowlistScreenIgnoresGenericRulesOnlyInHashManifests`·`TestHashManifestsAreAllowlistedNames`) | `go.sum`의 일반 규칙 보고는 막지 않고, `vendor/` 아래 Go 파일과 svg의 일반 규칙 보고, lock 파일의 제공자 규칙 보고는 그 파일을 막는다(저장소 `.gitleaksignore` 항목이 있어도). checksum manifest 목록은 기본 allowlist 이름이고 `go.mod`·`vendor/modules.txt`·`gradle.lockfile`·vendor 파일 등은 목록 밖이다 | REQ-008; REQ-031 |
 | TC-838 | **실도구**. lock 파일과 저장 바이트(`gitleaks`의 `TestRealGitleaksLockFilesPassTheScreenAndStoreOneOrder`, `CODEYE_TEST_GITLEAKS`, 값은 시험 중에 지어냄): oauth2 같은 모듈 이름의 `go.sum`, 한 조각을 넘는 `package-lock.json`, 일반 모양 값이 든 `vendor/` 아래 Go 파일, 작은 소스 320개를 두 번 | `go.sum`과 lock 파일은 처리 파일이고 vendor 파일만 발견 없이 걸린다. 두 실행의 읽음 검사 stdout이 같고 표지는 어느 저장물에도 없다 | REQ-008; REQ-015; NFR-007 |
 | TC-862 | 저장된 보고서의 호출 수(`report`의 `TestLedgerCountsPurposeCallsOutsideTheCeiling`) | 장부의 상한에 센 호출 수에는 전체 조사의 계약 대조·결함 관점 호출이 들지 않고, 문서의 HTTP 경로 선택 호출은 든다. 다르게 센 장부는 거부된다 | REQ-052; REQ-026 |
-| TC-865 | 네 스위치 비교의 증명 | 시험하던 평가 도구와 자료를 지웠다 | REQ-052; REQ-027; [A233](DECISIONS.md#품질-평가) |
 
 ## 평가
 
 | TC | 조건 | 기대 결과 | 요구 |
 |---|---|---|---|
 | TC-33 | schema/지침/모델/규칙 변경 | revision·digest와 [분석 지침의 확인](EVALUATION.md#분석-지침의-확인) 결과 기록 | REQ-027; NFR-008,010 |
-| TC-93 | 개발·보류 다섯 쌍의 회귀 자료 | 시험하던 평가 도구와 자료를 지웠다 | REQ-003,009,010,011,012,013,026; NFR-007,008; [A233](DECISIONS.md#품질-평가) |
-| TC-94 | 공개 고정본과 합성 사례의 실모델 실행 | 시험하던 평가 도구와 자료를 지웠다 | REQ-003,009,010,011,012,013,026; NFR-007,008; [A233](DECISIONS.md#품질-평가) |
-| TC-100 | 검토 지침 개정의 회귀 실행 | 시험하던 평가 도구와 자료를 지웠다 | REQ-010,011,013,027; NFR-007,008,010; [A233](DECISIONS.md#품질-평가) |
-| TC-120 | 평가 요청의 정답 차단 | 시험하던 평가 도구와 자료를 지웠다 | REQ-013,027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-121 | 평가 실행기의 표본과 예산 | 시험하던 평가 도구와 자료를 지웠다 | REQ-006,013,018,027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-122 | 평가 채점 | 시험하던 평가 도구와 자료를 지웠다 | REQ-011,012,013,027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-283 | 프로젝트 규모 결함 집합 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-284 | 프로젝트 규모 결함 집합의 실행과 채점 | 시험하던 평가 도구와 자료를 지웠다 | REQ-011,013,027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-426 | 평가 실행기의 직접 읽는 호출 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-427 | 앞단의 엄격한 본문과 effort 없는 요청 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-007,010; [A233](DECISIONS.md#품질-평가) |
-| TC-428 | 평가 실행기의 앞단 실행 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-429 | 선언한 비교와 제외 사유 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-445 | 앞단 정산의 출력 토큰 분해 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-446 | 앞단이 되돌려 받는 블록 | 시험하던 평가 도구와 자료를 지웠다 | REQ-026; NFR-010; [A233](DECISIONS.md#품질-평가) |
-| TC-438 | 직접 읽기를 켠 평가 실행의 도구 확인 | 시험하던 평가 도구와 자료를 지웠다 | REQ-027; NFR-010; [A233](DECISIONS.md#품질-평가) |
 
 평가 방법은 [평가](EVALUATION.md)에 있다.
 
@@ -1725,7 +1450,7 @@ TC-104는 구문 검사와 관리 JS가 중복 진단을 내어 목록에서 관
 | TC-1574 | 직접 검토 JSON 내보내기(`report`의 `TestDirectReviewJSONExport`) | 코드 포함·미포함 내보내기가 발견의 다시 확인, 경로, 수, 세션 목록, 읽은 범위, 반박 근거 ID를 싣고, 코드 미포함은 질문만 뺀다 | REQ-012,013; [A187](DECISIONS.md) |
 | TC-1575 | 직접 검토 문구(`report`의 `TestDirectReviewExports`, 웹 `directReview.test.tsx`) | 보고서와 화면의 글(작업 표가 인용하는 기계 코드 밖)에 candidate, slot, barrier, session profile 같은 내부 말이 없다 | REQ-012,013; [A187](DECISIONS.md) |
 | TC-1576 | 직접 검토 PR 댓글(`prcomment`의 `TestCommentShowsTheDirectReview`) | 댓글이 찾은 문제 수를 다시 확인 결과별로 한 줄에 적고 목록의 발견마다 다시 확인 결과를 적는다. 직접 검토가 없는 실행의 댓글에는 다시 확인이 없다 | REQ-012,013; [A187](DECISIONS.md) |
-| TC-1580 | go.mod의 요구와 캐시의 toolchain 찾기(`gotoolchain`의 `TestRequiredTakesTheHigherOfGoAndToolchainLines`·`TestFindPicksTheLowestSatisfyingToolchain`·`TestFindRefusesLinksAndNonExecutables`·`TestFindFollowsAModuleCacheThatIsItselfALink`) | `go`·`toolchain` 줄 가운데 높은 쪽이 요구다(`default`·`local`·블록 안 줄은 무시). 다른 플랫폼의 toolchain은 건너뛰고 요구를 채우는 것 가운데 가장 낮은 판이 첫째다. 링크로 캐시 밖을 가리키는 디렉터리·`bin/go`, 실행 권한 없는 `bin/go`, 그룹이 쓸 수 있는 디렉터리는 찾지 않는다. 요구를 채우는 판 가운데 가장 낮은 하나만 확인하며, 그것이 실패하면 더 높은 판이 멀쩡해도 쓰지 않고 거절한다. 체크섬 DB의 서명된 로그가 증명하지 못하는 것은 쓰지 않는다(`TestFindAcceptsOnlyWhatTheSignedLogHolds`): 파일을 바꾸고 로그를 맞게 다시 쓴 위조(다른 키로 서명), 조작한 조회 기록(해시 줄·서명·트리 크기·기록 번호), 조작하거나 없는 타일, 없는 기록은 모두 거절한다. `_go.mod`를 복사한 `go.mod`만 해시에서 빠지고 바뀐 `src/go.mod`·덧붙인 `go.mod`·바뀐 `_go.mod`는 거절한다(`TestAGoModOtherThanTheCommandsCopyIsPartOfTheHash`). 걸음 중의 모든 디렉터리·파일과 `golang.org`·캐시 루트의 소유자·쓰기 권한·하드링크·링크를 본다(`TestEveryEntryOfTheToolchainMustBeOwnedClosedAndUnlinked`). 일반 파일이 아니거나 너무 큰 타일·기록(장치로의 링크 포함)은 읽다가 멈추지 않고 거절한다(`TestACacheFileThatIsNotAPlainSmallFileIsRefused`). 캐시 경로 자체가 링크인 것은 따라간다. |
+| TC-1580 | go.mod의 요구와 캐시의 toolchain 찾기(`gotoolchain`의 `TestRequiredTakesTheHigherOfGoAndToolchainLines`·`TestFindPicksTheLowestSatisfyingToolchain`·`TestFindRefusesLinksAndNonExecutablesWithoutTakingAnother`·`TestFindFollowsAModuleCacheThatIsItselfALink`) | `go`·`toolchain` 줄 가운데 높은 쪽이 요구다(`default`·`local`·블록 안 줄은 무시). 다른 플랫폼의 toolchain은 건너뛰고 요구를 채우는 것 가운데 가장 낮은 판이 첫째다. 링크로 캐시 밖을 가리키는 디렉터리·`bin/go`, 실행 권한 없는 `bin/go`, 그룹이 쓸 수 있는 디렉터리는 찾지 않는다. 요구를 채우는 판 가운데 가장 낮은 하나만 확인하며, 그것이 실패하면 더 높은 판이 멀쩡해도 쓰지 않고 거절한다. 체크섬 DB의 서명된 로그가 증명하지 못하는 것은 쓰지 않는다(`TestFindAcceptsOnlyWhatTheSignedLogHolds`): 파일을 바꾸고 로그를 맞게 다시 쓴 위조(다른 키로 서명), 조작한 조회 기록(해시 줄·서명·트리 크기·기록 번호), 조작하거나 없는 타일, 없는 기록은 모두 거절한다. `_go.mod`를 복사한 `go.mod`만 해시에서 빠지고 바뀐 `src/go.mod`·덧붙인 `go.mod`·바뀐 `_go.mod`는 거절한다(`TestAGoModOtherThanTheCommandsCopyIsPartOfTheHash`). 걸음 중의 모든 디렉터리·파일과 `golang.org`·캐시 루트의 소유자·쓰기 권한·하드링크·링크를 본다(`TestEveryEntryOfTheToolchainMustBeOwnedClosedAndUnlinked`). 일반 파일이 아니거나 너무 큰 타일·기록(장치로의 링크 포함)은 읽다가 멈추지 않고 거절한다(`TestACacheFileThatIsNotAPlainSmallFileIsRefused`). 캐시 경로 자체가 링크인 것은 따라간다. |
 | TC-1581 | 선택과 확인(`gotoolchain`의 `TestSelectUsesTheCachedToolchainOnlyWhenTheNodeIsTooOld`·`TestSelectWantsTheVersionTheDirectoryNames`·`TestSelectReportsAnUnconfirmedProbeCleanup`, `govet`의 `TestForModuleRunsTheModuleWithTheCachedToolchain`·`TestUncertainToolchainCheckStopsTheTask`, `staticcheck`·`errcheck`·`testexec`의 `TestUncertainToolchain...`) | 노드가 요구를 채우거나 요구·노드 판·캐시 toolchain이 없으면 아무것도 실행하지 않고 노드의 Go를 쓴다. 노드가 낮으면 후보의 `go version`을 `GOTOOLCHAIN=local`·`GOPROXY=off`, `PATH`=그 `bin`, `GOROOT` 없이 한 번 돌리고, 디렉터리의 판과 다르거나 실패하면 다음 후보로 가지 않고 `go_toolchain_unverified`로 노드의 Go를 쓴다. 확인 프로세스의 정리가 확정되지 않으면 그 작업은 어떤 go도 더 시작하지 않고 `cleanup_uncertain`으로 끝나며 확인 프로세스가 실행 기록에 남는다(go vet·Staticcheck·errcheck·`go test`). 선택한 handler 사본은 go·GOROOT·`PATH`가 바뀌고 한계 코드를 갖고 노드의 모듈 캐시를 보호 경로에서 빼며, 원래 handler는 그대로다. |
 | TC-1582 | 의존성 받기(`deps`의 `TestGoFetchUsesTheToolchainOfTheModuleCache`·`TestGoFetchWithoutACachedToolchainKeepsTheNodesGo`·`TestGoFetchStopsWhenTheToolchainCheckCleanupIsUncertain`) | 캐시에 맞는 toolchain이 있으면 `go version`·`go mod edit`·`go mod download`가 모두 그 `go`와 그 `bin`의 `PATH`로 돌고, 운영자 캐시가 보호 경로에 없으며, 기록에 `go_toolchain_from_module_cache`와 쓴 판(`manager.version`)이 남는다. 없으면 노드의 Go로 돌고 `toolchain_unavailable`로 끝나며 한계 코드가 없다. 확인 프로세스의 정리가 확정되지 않으면 다른 프로세스를 시작하지 않고 `cleanup_uncertain`으로 끝낸다. |
 | TC-1583 | 실제 도구 한 번(`gotoolchain`의 `TestRealGoVetRunsWithTheCachedToolchain`·`TestRealStaticcheckAndErrcheckRunWithTheCachedToolchain`·`TestRealGoTestsRunWithTheCachedToolchain`·`TestRealToolchainIsInTheSignedLog`, `CODEYE_TEST_GO_TOOLCHAIN_CACHE`가 노드의 Go보다 높은 toolchain이 든 모듈 캐시를 가리킬 때만, Staticcheck·errcheck는 `CODEYE_TEST_STATICCHECK`·`CODEYE_TEST_ERRCHECK`도 줄 때) | 네트워크 없이, 높은 `go` 줄을 가진 모듈의 go vet·Staticcheck·errcheck·`go test`가 캐시의 toolchain으로 성공하고(실제 `sum.golang.org` 서명으로 통과한다)(발견 포함) 한계 코드와 쓴 판이 남는다. 같은 모듈이 빈 캐시에서는 `toolchain_unavailable`(또는 성공하지 못함)이고 한계 코드가 없다. |
@@ -1831,6 +1556,24 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | TC-264 | 사람이 실제로 쓰는 주소: `0.0.0.0`의 평문 HTTP를 `--public-origin` 없이, 이 머신의 인터페이스 주소·VPN 주소·호스트 이름·search domain 이름·loopback 주소들·대괄호 IPv6·기본 포트를 뺀 Host, 다른 포트·접두사만 같은 이름·남의 이름, loopback으로만 듣는 서비스에 쓴 호스트 이름·인터페이스 주소·다른 loopback 주소, 다른 받는 주소의 Origin, loopback과 VPN 주소에서 만든 로그인 링크, 받지 않는 Host의 화면과 JSON, 그 안내의 명령 실행 | loopback이 아닌 주소로 들으면 플래그 없이 이 머신의 이름·주소는 모두 받고 나머지는 403이다. loopback으로만 들으면 loopback 이름·듣는 주소·설정한 origin만 받는다. 받는 주소로 로그인과 POST가 되고 다른 받는 주소의 Origin은 `ORIGIN_REJECTED`다. 링크는 관리자가 연 주소를 쓰고 loopback이면 알려 줄 주소다. 403은 쓴 주소(모양이 맞을 때만, HTML escape), 받는 주소, `codeye up --public-origin …`을 말하고 그 명령 뒤 controller만 다시 떠서 그 주소를 받는다. `up`과 관리 화면은 받는 주소를 묶어 보이고 `0.0.0.0`·bridge 주소는 보이지 않는다(`TestHostAcceptance`, `TestHostRejectionTellsWhatWorks`, `TestPlainHTTPServiceAndLocalListener`, `internal/hostaddr`, `TestControllerListenArgs`, `TestEditFileServeAndPublicOrigins`, `scripts/web_service_smoke.py` wildcard) | REQ-001,002; NFR-006 |
 | TC-265 | 명령줄 도움말: `codeye`, `codeye --help`·`-h`·`help`, `codeye up --help`, start·stop·status·open·tools·doctor의 `-h`·`--help`, `codeye user --help`, `codeye user create --help`, 다른 인자·모르는 플래그와 함께 쓴 `--help`, 없는 명령의 `--help` | 모두 0으로 끝난다. 전체 도움말은 자주 쓰는 명령(up, up --listen, open, status, stop, tools, doctor)을 운영 명령과 따로 띄운 controller·노드의 관리 명령보다 먼저 보이고 명령마다 한 줄 설명을 단다. 명령의 도움말은 `Usage:`와 그 명령의 줄만 보인다(`user`는 user 명령 모두). 없는 명령이면 전체 도움말이다. 명령과 플래그는 바뀌지 않는다(`TestCommandHelpExitsZero`, `TestHelpPutsEverydayCommandsFirst`, `TestUsageEntriesMatchTheirLines`) | REQ-001 |
 
+## 지운 시험
+
+시험하던 기능을 지운 번호다. 번호는 다시 쓰지 않는다. 시험의 조건과 기대 결과는 [태그 `v0.2.11`의 시험 문서](https://github.com/jihoon22-lee/CODEYE/blob/v0.2.11/docs/TESTING.md)에 있다.
+
+| 번호 | 시험하던 것 | 결정 |
+|---|---|---|
+| TC-85~90, 123, 128~129, 161~167, 190, 221~222, 267~269, 271, 280, 287~288, 312, 315, 540~542, 1090, 1138, 1220~1225, 1513~1514 | 역할마다 모델에 묻던 검토의 지침, 입력, 모듈 분할, 호출 상한, 우선순위 | [A241](DECISIONS.md) |
+| TC-293~299, 302, 307, 309~311, 335~336, 338~351, 1270~1276 | 도구 진단의 분류와 단서 후속 조사 | [A238, A241](DECISIONS.md) |
+| TC-352, 961, 980~985, 996~997, 1290~1296, 1639~1644 | 검토 답의 읽기와 복구, 검토 기록의 검사 | [A241](DECISIONS.md) |
+| TC-34, 380, 382~385, 387~389, 422~423, 437, 455, 975, 991, 993, 1032, 1532~1533, 1535~1538 | 검토의 직접 읽기, 읽기 도구 앞단, 도구 서버의 세션 프로필 | [A238, A241](DECISIONS.md) |
+| TC-448~449, 451, 923, 927, 1610, 1614~1615, 1617 | 검토의 출력 상한 | [A241](DECISIONS.md) |
+| TC-454, 630~633, 639 | 같은 결함의 AI 검토 발견 합치기, 발견 문장의 내부 식별자 바꾸기 | [A241](DECISIONS.md) |
+| TC-675~685, 715, 769, 778, 781, 805~806, 808~810, 812, 818, 830~831, 833, 839~840 | PR 변경 내용, 지운 줄, 저장소 설정, 읽지 않은 파일을 다루던 검토 입력 | [A241](DECISIONS.md) |
+| TC-850~861, 863~864, 866~869 | 조사 분리, 관점 교환, 저장소 지도, 지침 보충의 비교 후보 | [A241](DECISIONS.md) |
+| TC-1539~1549, 1551~1557, 1561, 1568~1569, 1577~1579, 1587~1591, 1636~1637 | 검토 경로 설정, 직접 검토 세션, 후보와 정적 분석 결과의 다시 확인 | [A241](DECISIONS.md) |
+| TC-93~94, 100, 120~122, 226, 283~284, 318, 357, 420~421, 424, 426~429, 438, 445~446, 716~719, 811, 832, 865, 928, 956, 970~974, 995, 1623~1626 | 평가 실행기와 채점기, 평가 자료와 사례, 예산 relay | [A233](DECISIONS.md) |
+| TC-1420~1434 | 재현 테스트 실행기 | [A167](DECISIONS.md#지운-기능의-결정) |
+
 ## 요구사항 추적표
 
 요구사항 문서의 모든 REQ·NFR은 이 표에 행이 있다. 표의 시험은 그 행의 요구 가운데 하나 이상을 자기 요구 열에 적은 시험이다. 여러 번호는 `REQ-001,004,005` 형식(쉼표, 공백 없음)이나 이어진 번호의 `REQ-001~003`(그 사이의 모든 번호)으로 적는다. `scripts/validate_bundle.py`는 요구마다 이 표에 행이 있는지, 표가 정의되지 않은 요구를 적지 않았는지, 이 표가 인용한 시험이 표 행으로 있는지 검사한다. 표의 시험이 그 요구를 자기 요구 열에 적었는지는 검사하지 않는다.
@@ -1865,11 +1608,11 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-045,046 | API, OPERATIONS | TC-500~510, TC-690~703 |
 | REQ-047 | GITHUB, API | TC-520~523, TC-1839~1845 |
 | REQ-048 | GITHUB, API, SECURITY | TC-550~556, TC-1770,1773,1836~1838 |
-| REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~674,686~689, TC-710~714,716~719, TC-800~804,807,811,813~817,819 |
+| REQ-049 | GITHUB, REVIEW, REPORT, SECURITY | TC-670~674,686~689, TC-710~714, TC-800~804,807,813~817,819, TC-1759~1761 |
 | REQ-051 | EXECUTION, ANALYZERS, REPORT, REVIEW, SECURITY, GITHUB, GUIDE | TC-760~768,770~777,779,780 |
-| REQ-052 | REVIEW, REPORT | TC-862,865 |
+| REQ-052 | REVIEW, REPORT | TC-862 |
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
-| REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
+| REQ-054 | DECISIONS | 없음(만들지 않는다) |
 | REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875 |
 | REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859,1870 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |

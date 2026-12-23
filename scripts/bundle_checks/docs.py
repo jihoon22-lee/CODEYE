@@ -231,9 +231,30 @@ def duplicate_ids(ids) -> list:
     return repeated
 
 
+# The section of docs/TESTING.md that keeps the numbers of removed tests, as ranges in the first
+# column (`| TC-85~90, 128 | ... |`). They are not tests any more but stay citable and unused.
+REMOVED_TESTS_HEADING = "## 지운 시험"
+
+
+def split_removed_tests(text: str) -> tuple:
+    """The lines of docs/TESTING.md outside and inside the removed-tests section."""
+    live, removed, inside = [], [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == REMOVED_TESTS_HEADING
+        (removed if inside else live).append(line)
+    return live, removed
+
+
 def test_case_ids(text: str) -> list:
     """`TC-n` of every acceptance-test table row (the requirement trace table's rows start with REQ/NFR)."""
-    return ["TC-" + str(int(m.group(1))) for line in text.splitlines() for m in [TC_ROW.match(line)] if m]
+    return ["TC-" + str(int(m.group(1))) for line in split_removed_tests(text)[0] for m in [TC_ROW.match(line)] if m]
+
+
+def removed_test_ids(text: str) -> list:
+    """`TC-n` of every number the removed-tests section lists, ranges expanded."""
+    return ["TC-" + str(n) for line in split_removed_tests(text)[1] if line.startswith("| TC-")
+            for n in cited_test_numbers(line.split("|")[1])]
 
 
 def requirement_ids(text: str) -> list:
@@ -325,8 +346,8 @@ def trace_table_test_numbers(text: str) -> list:
 
 def check_doc_ids(testing=None, requirements=None, decisions=None, prose=None) -> int:
     """Test, requirement and decision ids are unique, every requirement has a row of the trace table,
-    and every test a decision header, the trace table or the prose of a document cites exists as a
-    row. Migration numbers are not checked here: migrations.Load rejects duplicate or non-contiguous
+    and every test the trace table cites exists as a row; a decision header and the prose of a
+    document may also cite a removed test. Migration numbers are not checked here: migrations.Load rejects duplicate or non-contiguous
     versions and TestEmbeddedSetIsValid runs it over the embedded set."""
     testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8") if testing is None else testing
     requirements = (ROOT / "docs/REQUIREMENTS.md").read_text(encoding="utf-8") if requirements is None else requirements
@@ -341,11 +362,16 @@ def check_doc_ids(testing=None, requirements=None, decisions=None, prose=None) -
     decided = decision_ids(decisions)
     ensure(decided, "docs/DECISIONS.md has no decision ids")
     ensure(not duplicate_ids(decided), "Duplicate decision ids in docs/DECISIONS.md: " + ", ".join(duplicate_ids(decided)))
-    known = {int(one[3:]) for one in tests}
+    removed = removed_test_ids(testing)
+    ensure(not duplicate_ids(removed), "Duplicate removed test ids in docs/TESTING.md: " + ", ".join(duplicate_ids(removed)))
+    live = {int(one[3:]) for one in tests}
+    reused = sorted(live & {int(one[3:]) for one in removed})
+    ensure(not reused, "Test ids both removed and in use in docs/TESTING.md: " + ", ".join("TC-" + str(n) for n in reused))
+    known = live | {int(one[3:]) for one in removed}
     for decision, numbers in decision_test_citations(decisions).items():
         missing = sorted(set(numbers) - known)
         ensure(not missing, decision + " cites tests that are not rows in docs/TESTING.md: " + ", ".join("TC-" + str(n) for n in missing))
-    missing = sorted(set(trace_table_test_numbers(testing)) - known)
+    missing = sorted(set(trace_table_test_numbers(testing)) - live)
     ensure(not missing, "Requirement trace table cites tests that are not rows: " + ", ".join("TC-" + str(n) for n in missing))
     traced = set(trace_table_requirement_ids(testing))
     untraced = [one for one in required if one not in traced]
