@@ -24,6 +24,7 @@ const (
 const (
 	refuseEntry     = "invalid_entry"
 	refuseFinish    = "not_finished"
+	refuseWords     = "form_words"
 	refuseStore     = "record_not_stored"
 	refuseFinished  = "conversation_finished"
 	refuseOutput    = "output_limit"
@@ -64,11 +65,14 @@ type pen struct {
 
 	mu   sync.Mutex
 	said *guide.Proposal
+	// draft is the finish that was sent back for its words alone.
+	draft *guide.Proposal
 	// sentBack counts the refused finishes by the status they named.
 	sentBack map[string]int
-	// pictures: the conversation was asked for the pictures it left out.
-	pictures bool
-	done     chan struct{}
+	// pictures: the conversation was asked for the pictures it left out;
+	// tests: it was asked for the tests it could not run.
+	pictures, tests bool
+	done            chan struct{}
 }
 
 func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap, mask func(string) string, left func() time.Duration) *pen {
@@ -79,6 +83,17 @@ func newPen(stage *guide.Stage, hand *guide.Hand, open func() []guide.Gap, mask 
 func (p *pen) finished() *guide.Proposal {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.said
+}
+
+// last is finished for a conversation that says no more: a finish that was
+// only to be put in other words counts as it was.
+func (p *pen) last() *guide.Proposal {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.said == nil {
+		return p.draft
+	}
 	return p.said
 }
 
@@ -149,6 +164,8 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		return refusedText(refuseStore, "플랫폼이 기록을 저장하지 못했다. 한 번 더 기록한다")
 	case faults != nil:
 		return faultText(faults)
+	case len(out.Words) > 0 && p.left() >= retryTime:
+		return inOtherWords(out.Words, "같은 이름으로 다시 기록한다")
 	case out.Dropped:
 		text = fmt.Sprintf("뺐다. %s에는 이제 %d건이 있다.", in.List, out.Count)
 	case out.Replaced:
@@ -184,15 +201,26 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 	if p.said != nil {
 		return stagetools.Result{Text: "이미 끝냈다. 더 할 일이 없다."}
 	}
+	var gaps []guide.Gap
+	var unseen []string
 	if p.sentBack[in.Status] < p.refusals(in.Status) {
-		var unseen []string
 		if p.unseen != nil && !p.pictures {
 			unseen = p.unseen()
 		}
-		if gaps := p.open(); len(gaps)+len(unseen) > 0 {
+		if gaps = p.open(); len(gaps)+len(unseen) > 0 {
 			p.sentBack[in.Status]++
 			p.pictures = p.pictures || len(unseen) > 0
-			return refusedText(refuseFinish, p.leftOpen(in.Status, gaps, unseen))
+		}
+	}
+	notRun := p.notRun(in.Status)
+	p.tests = p.tests || len(notRun) > 0
+	if len(gaps)+len(unseen)+len(notRun) > 0 {
+		return refusedText(refuseFinish, p.leftOpen(in.Status, gaps, unseen, notRun))
+	}
+	if p.draft == nil && in.Status != guide.StatusDone && p.left() >= retryTime {
+		if words := p.hand.FormWords(in.Reason, in.Unblock); len(words) > 0 {
+			p.draft = &in
+			return inOtherWords(words, "다시 끝낸다")
 		}
 	}
 	p.said = &in
@@ -214,8 +242,18 @@ func (p *pen) refusals(status string) int {
 	return 0
 }
 
+// notRun are the tests the conversation could not run, until it was asked
+// for them: once, and with time to run them. The tests another conversation
+// left are not its to run.
+func (p *pen) notRun(status string) []guide.Entry {
+	if p.tests || p.left() < retryTime || status != guide.StatusDone && status != guide.StatusPartial {
+		return nil
+	}
+	return p.hand.NotRun()
+}
+
 // leftOpen is what a finish that is sent back is answered with.
-func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string) string {
+func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun []guide.Entry) string {
 	lines := []string{"done으로 끝내기에는 남은 것이 있다."}
 	if status == guide.StatusPartial {
 		lines[0] = "partial로 끝내기 전에 더 해 볼 것이 있다."
@@ -223,6 +261,12 @@ func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string) string 
 	if len(p.stage.Skips) == 0 {
 		for _, g := range gaps {
 			lines = append(lines, "- "+g.String())
+		}
+		for _, e := range notRun {
+			lines = append(lines, "- "+e.Str("name")+"("+e.Str("command_id")+"): "+shorter(e.Str("note"), maxWhy))
+		}
+		if len(notRun) > 0 {
+			lines = append(lines, "  돌리지 못한 테스트다. 막은 것을 없애고 다시 돌려 같은 name으로 적는다. 이미 다시 돌렸으면 두 기록의 name을 같게 고친다.")
 		}
 		return strings.Join(append(lines, "마저 하고 기록한 다음 다시 끝낸다. 할 수 없으면 partial과 이유로 끝낸다."), "\n")
 	}
@@ -276,6 +320,26 @@ func refusedText(code, text string) stagetools.Result {
 	r := stagetools.Refused(code, "")
 	r.Text += "\n" + text
 	return r
+}
+
+// inOtherWords sends back a text the reader of the report gets, for the words
+// of the form in it. That is asked once for a text, while there is time to
+// write it again (retryTime), and the text counts until it is: nothing is lost
+// with a model that does not.
+func inOtherWords(words []guide.Word, again string) stagetools.Result {
+	lines := []string{"사용자가 읽는 글에 기록 양식의 낱말이 있다. 우리말로 바꿔 " + again + "."}
+	var commands []string
+	for _, w := range words {
+		if w.Plain == "" {
+			commands = append(commands, w.Found)
+		} else {
+			lines = append(lines, "- "+w.Found+": "+w.Plain)
+		}
+	}
+	if len(commands) > 0 {
+		lines = append(lines, "- "+strings.Join(atMost(commands, maxNamed), ", ")+": 번호 대신 그 명령으로 한 일")
+	}
+	return refusedText(refuseWords, strings.Join(append(lines, "분석하는 프로젝트에 있는 이름이면 바꾸지 않고 백틱(`)으로 감싼다."), "\n"))
 }
 
 func faultText(faults []guide.Fault) stagetools.Result {

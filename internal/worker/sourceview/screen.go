@@ -170,7 +170,7 @@ func SecretValues(snapshotDir string, m source.Manifest, found ...Found) (masked
 			p := o.Location.Path
 			lines, read := files[p]
 			if e, ok := entries[p]; ok && !read {
-				if b, err := ReadVerified(root, e, 4*MaxFileBytes); err == nil && IsText(b) {
+				if b, err := ReadVerified(root, e, MaxFileBytes); err == nil && IsText(b) {
 					lines = strings.Split(string(b), "\n")
 				}
 				files[p] = lines

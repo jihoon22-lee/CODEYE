@@ -104,6 +104,25 @@ func TestReadFileServesLines(t *testing.T) {
 	}
 }
 
+// TC-1870: a search looks at the large files after all the others, so the rows
+// of a dump take neither its time nor its room from the code; a read of one
+// is told the lines it wants and gets no more at a time than of any file.
+func TestLargeFilesAreSearchedLast(t *testing.T) {
+	f := files{"a/rows.csv": strings.Repeat("order,1,2,3\n", lateFile/12+1), "src/a.py": "x\norder()\n", "src/b.py": strings.Repeat("order()\n", 150), "z.csv": "order,1\n" + strings.Repeat("row,123\n", lateFile/8-1)}
+	r := ask(t, f, "search", `{"pattern":"order"}`)
+	at := func(p string) int { return strings.Index("\n"+r.Text, "\n"+p+"\n") }
+	if r.IsError || at("src/a.py") != 0 || at("src/b.py") < 0 || at("z.csv") < at("src/b.py") || at("a/rows.csv") < at("z.csv") || !strings.Contains(r.Text, "(200 lines in 4 files; stopped at a/rows.csv line 49, ") {
+		t.Errorf("%.200q ... %q", r.Text, r.Text[max(0, len(r.Text)-120):])
+	}
+	if r := ask(t, f, "search", `{"pattern":"order","path_prefix":"a","glob":"*.csv"}`); r.IsError || !strings.HasPrefix(r.Text, "a/rows.csv\n  1: order,1,2,3\n") {
+		t.Errorf("%.80q", r.Text)
+	}
+	r = ask(t, f, "read_file", `{"path":"a/rows.csv","start_line":40000}`)
+	if r.IsError || !strings.HasPrefix(r.Text, "a/rows.csv, lines 40000-41499 of 43691\n40000| order,1,2,3\n") || !strings.HasSuffix(r.Text, "(go on with start_line 41500)\n") {
+		t.Errorf("%.80q ... %q", r.Text, r.Text[max(0, len(r.Text)-60):])
+	}
+}
+
 func TestListFilesNamesOrCountsThem(t *testing.T) {
 	f := files{"README.md": "x", "src/a.py": "x", "src/sub/b.py": "x", "web/c.ts": "x", "big.csv": "!path " + explore.RefuseTooLarge}
 	for args, want := range map[string]string{

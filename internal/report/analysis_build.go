@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
@@ -971,6 +972,15 @@ func unconfirmedProblem(f Finding) bool {
 // kept the project from running, the checks nobody made.
 func (s *stagesRead) notDone(a *Analysis) AnalysisNotDone {
 	out := AnalysisNotDone{Parts: []AnalysisUndone{}, NotApplicable: []string{}}
+	// The tests the test stage was left with are those its status counts.
+	var suites []guide.Entry
+	for _, e := range s.records[string(domain.StageTest)].list("suites") {
+		suites = append(suites, guide.Entry(e))
+	}
+	left := map[string]bool{}
+	for _, e := range guide.NotRun(suites) {
+		left[e.Str("command_id")] = true
+	}
 	for _, st := range a.Stages {
 		switch st.Status {
 		case StageNotApplicable:
@@ -982,7 +992,7 @@ func (s *stagesRead) notDone(a *Analysis) AnalysisNotDone {
 			switch result := e.str("result"); {
 			case list == "blockers":
 				out.Parts = append(out.Parts, AnalysisUndone{Stage: st.ID, Kind: UndoneBlocker, ID: e.str("id"), Title: e.str("title"), Reason: e.reason(), Unblock: e.str("unblock")})
-			case result == ResultNotTried || result == "could_not_run":
+			case result == ResultNotTried || result == "could_not_run" && left[e.str("command_id")]:
 				x := AnalysisUndone{Stage: st.ID, Kind: UndoneCheck, ID: cmp.Or(e.str("id"), e.str("checklist_id"), e.str("promise_id")), Reason: e.note()}
 				x.Title = cmp.Or(s.items[e.str("checklist_id")].str("name"), s.promises[e.str("promise_id")].str("text"), e.str("name"), e.str("stored"), x.ID)
 				out.Parts = append(out.Parts, x)

@@ -6,7 +6,8 @@ upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 �
 내용은 분석의 질에 대해 아무것도 말하지 않는다. 지침의 글은 제품에 든 그대로다.
 
 1. 열세 단계의 작업이 정한 순서대로 모두 끝나고, 단계마다 기록 하나가 저장된다. 기록은 저장 양식
-   (`schemas/analysis-result.schema.json`)에 맞고 상태가 그 내용과 맞는다.
+   (`schemas/analysis-result.schema.json`)에 맞고 상태가 그 내용과 맞는다. 양식의 낱말을 쓴 종합의 글은 한 번 돌려받아
+   다시 적은 글이다(TC-1873).
 2. 명령의 출력과 저장한 화면이 기록이 적은 해시로 저장되어 있다.
 3. 보고서의 분석 결과가 보고서 양식과 규칙에 맞고, 단계의 상태와 문제가 기록 그대로다. 보고서가 가리키는 출력과 화면을
    그 ID로 읽을 수 있고, 내보낸 Markdown과 HTML이 결과 항목으로 시작하며, 코드를 뺀 보고서에는 단계의 글이 없다.
@@ -113,6 +114,10 @@ def check_records(root, records, stored, as_saved=False):
             for kept in (command["output"], command["screen"]):
                 if kept and not kept.get("not_saved"):
                     assert kept["sha256"] in stored, (name, command["id"])
+    # TC-1873: a text that named its item as the form does was sent back once and written again.
+    texts = {t["item"]: t["text"] for t in records["summary"]["result"]["texts"]}
+    sent_back = [item for item, text in texts.items() if text == "모의: 이 항목의 설명이다."]
+    assert "not_done" in sent_back and went_on(records["summary"])[0]["tools"]["record"]["refused"] == len(sent_back), texts
     return ran
 
 

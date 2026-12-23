@@ -394,12 +394,16 @@ func ReadDocumentRangeWith(root *os.Root, entry source.Entry, start, end int, pl
 	return e, why == "" && len(lines) == end-start+1 && e.ValidDocumentCitation(start, end)
 }
 
+// TooLarge reports a file no window is read from for its size: a citation of
+// it has none however much room a bundle has left.
+func TooLarge(entry source.Entry) bool { return entry.Size != nil && *entry.Size > maxFile }
+
 // readLines returns lines start..end of a verified snapshot file, or why
 // there are none: OmitCredentialScreen for a credential path or a file the
 // credential screen matches anywhere, which is withheld whole (safeText, or
 // excerptText with placeholders), otherwise WindowUnreadable.
 func readLines(root *os.Root, entry source.Entry, start, end int, placeholders bool) ([]string, string) {
-	if entry.Kind != "file" || entry.ExcludedReason != "" || entry.Size == nil || *entry.Size > maxFile {
+	if entry.Kind != "file" || entry.ExcludedReason != "" || entry.Size == nil || TooLarge(entry) {
 		return nil, WindowUnreadable
 	}
 	if !SafePath(entry.Path) {

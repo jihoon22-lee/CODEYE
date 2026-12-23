@@ -83,4 +83,4 @@
 
 ## 끝내기
 
-`risky_code`가 아닌 받은 항목마다 해 본 기록이, 화면 항목마다 저장한 화면이 있고 `not_tried`가 없으면 `done`이다. 아니면 `partial`이다. 브라우저가 없었으면 `unblock`에 "Chromium 계열 브라우저를 설치하고 다시 분석한다"를 적는다. 화면, API, 명령, 불러 쓸 함수가 모두 없으면 `not_applicable`이다.
+`risky_code`가 아닌 받은 항목마다 해 본 기록이 있고 `not_tried`가 없으면 `done`이다. 실패한 항목, 찾은 문제, 저장하지 못한 화면이 있어도 `done`이다. 해 보지 않은 항목이나 `not_tried`가 있으면 `partial`이다. 브라우저가 없었으면 `unblock`에 "Chromium 계열 브라우저를 설치하고 다시 분석한다"를 적는다. 화면, API, 명령, 불러 쓸 함수가 모두 없으면 `not_applicable`이다.
