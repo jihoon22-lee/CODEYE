@@ -286,6 +286,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1856 | 준비 단계가 통로로 받아 홈에 둔 프로그램을 통로가 없는 다음 단계에서 실행 | 그대로 실행된다. 다음 단계에서 같은 주소로 받는 것은 실패한다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
 | TC-1857 | 공개 주소를 여는 통로, 운영자 registry만 여는 통로, 통로가 없는 공간의 환경변수와 `run` 도구의 설명 | 브라우저를 함께 받는 패키지의 건너뛰기 변수는 셋 모두에 있다. Electron의 실행 파일과 uv의 Python은 공개 주소가 열렸을 때만 받는다. 도구의 설명은 그 단계에서 닿는 곳을 말하고, 공개 주소가 닫혀 있으면 GitHub를 말하지 않는다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
 | TC-1858 | 한 분석의 두 단계와 다른 분석이 `/etc/machine-id`를 읽음 | 32자리 16진수다. 한 분석의 단계는 같은 값을, 다른 분석은 다른 값을 본다. 노드의 값이 아니다 | REQ-057; [A254](DECISIONS.md#분석-단계) |
+| TC-1859 | 통로로 연 연결과 운영자의 `http://` registry로 주고받음. 단계가 끝날 때까지 보내고 있음, 요청을 받은 서버가 답하지 않음, 목록에 없는 이름을 기록의 상한보다 많이 물음, 요청이 거절됨. 이 값이 없는 예전 단계 기록을 읽음 | 단계 기록의 `connections`가 주소마다 실제로 옮긴 만큼 보낸 양과 받은 양을 적는다. 연 주소는 기록에서 빠지지 않고, 거절된 주소는 0이다. 예전 기록은 그대로 열린다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -310,6 +311,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestPackagesComeThroughTheGateway` | TC-1856 | 실제 브라우저를 받아 여는 것 |
 | `TestEnvironmentFollowsWhatMayBeFetched`, `TestCommandsGetTheirOwnEnvironment`, `TestRunSaysWhatMayBeDownloaded` | TC-1857 | 없음 |
 | `TestTheMachineIDIsTheAnalysisOwn` | TC-1858 | 없음 |
+| `TestGatewayCountsEveryByteSent`, `TestGatewayCountsARequestWithoutAnAnswer`, `TestGatewayOpensOnlyTheListedRegistries`, `TestGatewayForwardsReadsOfAPlainOperatorRegistry`, `TestPackagesComeThroughTheGateway`, `TestAnalysisGoesThroughEveryStage`, `TestStageRecordRoundTrip` | TC-1859 | 없음 |
 
 ### 단계 실행과 기록의 시험
 
@@ -1835,7 +1837,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
 | REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829 |
-| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1858 |
+| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796 |

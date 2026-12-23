@@ -1168,19 +1168,21 @@ A200~A207은 [분석 단계로 다시 세우기](https://github.com/jihoon22-lee
   - 가린 줄을 지운다: 뒤의 줄 번호가 밀려 인용이 틀린다.
   - 읽음 검사만 보고한 줄도 쓴다: 조각을 잘라 만든 사본의 줄이라, 틀리면 비밀값이 그대로 보인다. 그런 파일은 드물다.
 
-**A253 — 빌드·실행 준비 단계는 Playwright의 브라우저와 GitHub에서도 받는다.** (기록 2026-12-23) REQ-057과 TC-1855~TC-1857에 대해 다음을 확정한다. A201의 "정한 패키지 저장소"를 넓히고 A209의 "소스 호스트(GitHub)는 열지 않는다"를 바꾼다.
+**A253 — 빌드·실행 준비 단계는 Playwright의 브라우저와 GitHub에서도 받는다.** (기록 2026-12-23) REQ-057과 TC-1855~TC-1857, TC-1859에 대해 다음을 확정한다. A201의 "정한 패키지 저장소"를 넓히고 A209의 "소스 호스트(GitHub)는 열지 않는다"를 바꾼다.
 
 - 배경: 문서대로 설치하는 명령은 패키지 저장소 밖에서도 받는다. 브라우저 테스트와 확장 프로그램에 쓸 Chromium이나 GitHub 릴리스로 나누는 도구를 받지 못하면, 그것이 있어야 도는 기능을 뒤 단계가 끝까지 보지 못한다.
 - 결정:
   - 통로의 [목록](EXECUTION.md#패키지-통로)에 Playwright의 브라우저와 GitHub의 주소를 더한다. 받는 도구가 실제로 거치는 주소만 넣는다. 소스 묶음을 주는 `codeload.github.com`은 CMake의 `FetchContent`, npm의 `github:` 의존성, pip에 적은 묶음 주소가 쓰고, `raw.githubusercontent.com`은 설치 스크립트가 쓴다.
-  - 통로를 여는 조건, 오프라인 모드, 사설 주소 차단, 요청 기록은 그대로다. 통로는 요청에 인증정보를 더하지 않는다.
+  - 통로를 여는 조건, 오프라인 모드, 사설 주소 차단은 그대로다. 통로는 요청에 인증정보를 더하지 않는다.
+  - 요청 기록에 주소마다 보낸 양과 받은 양을 더한다. 많이 보내는 것을 막지는 않는다.
   - 패키지를 설치하다가 받는 파일은 둘로 나눈다. Electron의 실행 파일과 uv의 Python은 GitHub에서 오고 없으면 프로젝트가 돌지 않으므로 받는다. 따로 받는 명령이 있거나(Playwright, Puppeteer) 받는 곳이 목록에 없는 것(Cypress, Sentry CLI)은 패키지 설치에서 뺀다.
   - Node의 `fetch`와 Electron의 설치는 알려 주어야 프록시를 쓰므로 `NODE_USE_ENV_PROXY`와 `ELECTRON_GET_USE_PROXY`를 준다. uv는 Python을 목록에 없는 곳에 먼저 물으므로 `UV_PYTHON_INSTALL_MIRROR`로 GitHub를 가리킨다.
 - 이유:
-  - 통로가 지키는 것은 사설망과 정하지 않은 주소에 닿지 않는 것이다. 전부터 열린 npm과 PyPI도 계정이 있으면 올릴 수 있는 곳이라, GitHub를 닫아도 자료가 나갈 길은 남아 있었다.
+  - 통로가 지키는 것은 사설망과 정하지 않은 주소에 닿지 않는 것이다. 전부터 열린 npm과 PyPI도 계정이 있으면 올릴 수 있는 곳이라, GitHub를 닫아도 자료가 나갈 길은 남아 있었다. 그래서 얼마나 나갔는지 기록에서 보이게 한다.
   - `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`와 `PUPPETEER_SKIP_DOWNLOAD`가 없으면 `npm install` 전체가 실패하는 프로젝트가 있다. `playwright-chromium` 1.58은 Ubuntu 26.04에 맞는 브라우저가 없어서, `puppeteer` 21은 브라우저를 주는 곳이 목록에 없어서 그렇다. 이 변수가 있어도 `npx playwright install chromium`은 브라우저를 받는다.
 - 대안:
   - 모든 주소를 연다: 분석하는 코드가 아무 서버에나 자료를 보낼 수 있다.
+  - 보내는 양에 상한을 둔다: 비밀값은 작아서 어떤 상한에도 걸리지 않는다.
   - 운영자가 브라우저와 도구를 노드에 설치한다: 프로젝트마다 다른 판을 맞춰야 한다. 설치된 Google Chrome은 확장 프로그램을 띄우는 `--load-extension`을 받지 않는다.
   - `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE`를 늘 준다: Playwright가 지원하는 운영체제에서도 다른 배포판의 파일을 받는다. 지원하지 않는다고 할 때만 쓰라고 지침이 알린다.
 

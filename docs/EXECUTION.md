@@ -243,7 +243,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | `why`, `condition`, `changes` | 상태를 정한 규칙, 대화를 열지 못한 조건, 모델의 제안과 달라진 곳 |
 | `conversations` | 대화마다 맡은 id, 메시지·호출·기록 수, 도구별 호출과 거절 수, 끝낸 말, 끊긴 이유, 토큰. `usage`의 `input`에는 공급자가 캐시에서 읽거나 캐시에 쓴 입력이 들지 않고, 그 수는 `cache_read`와 `cache_write`다. 0이면 없다 |
 | `commands` | 명령마다 번호, 목적, 줄, 상태, 종료 코드, 시각, 저장한 출력과 화면의 SHA-256 |
-| `connections` | 패키지 통로로 요청한 주소와 거절한 이유 |
+| `connections` | 패키지 통로로 요청한 주소, 거절한 이유, 주소마다 보낸 양과 받은 양(`sent_bytes`, `received_bytes`) |
 | `changed_files` | 단계가 바꿔 되돌린 원래 파일 |
 | `findings` | 단계가 받은 `F` 번호마다 분석기 작업과 진단 ID |
 | `symbols` | 문제의 위치마다 그 줄을 둘러싼 선언의 이름. 플랫폼이 스냅샷에서 읽으며, 찾지 못한 위치는 없다. 보고서가 [발견의 식별](REPORT.md#발견-식별-fp2)에 쓴다 |
@@ -503,7 +503,7 @@ records := a.Commands()                                                 // 모�
 
 - 통로는 요청에 인증정보를 더하지 않는다. 비공개 저장소의 의존성과 인증이 필요한 registry의 패키지는 받지 못한다.
 - 운영자가 [의존성 받기](OPERATIONS.md#agentdependencies)에 적은 registry를 더한다. `http://` registry는 `GET`과 `HEAD`만 넘긴다. 사설망 주소로 풀리는 이름은 운영자가 적은 registry일 때만 연다.
-- 요청한 주소마다 열었는지, 거절한 이유(`host_not_listed`, `private_address`, `method_not_allowed`, `unreachable`), 횟수, 처음과 마지막 시각을 기록한다(`Attempt.Connections`).
+- 요청한 주소마다 열었는지, 거절한 이유(`host_not_listed`, `private_address`, `method_not_allowed`, `unreachable`), 횟수, 처음과 마지막 시각, 보낸 바이트와 받은 바이트를 기록한다(`Attempt.Connections`). 바이트는 암호화와 헤더까지 세고, 단계가 끝날 때까지 열려 있던 연결의 것도 든다.
 - **설치하다가 받는 큰 파일.** 패키지 설치 하나가 큰 파일을 받지 못해 통째로 실패하지 않게 환경변수로 정한다([A253](DECISIONS.md#분석-단계)).
   - Playwright, Puppeteer, Cypress, Sentry CLI는 패키지를 설치할 때 브라우저나 실행 파일을 받지 않는다. `npx playwright install chromium`처럼 브라우저를 설치하는 명령은 받는다.
   - Electron의 실행 파일과 uv의 Python은 GitHub에서 온다. 통로가 GitHub를 열면 받고, 그 밖에는 `ELECTRON_SKIP_BINARY_DOWNLOAD`와 `UV_PYTHON_DOWNLOADS=never`로 받지 않는다.

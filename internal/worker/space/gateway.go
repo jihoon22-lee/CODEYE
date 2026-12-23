@@ -49,10 +49,14 @@ type Connection struct {
 	Port    string `json:"port"`
 	Allowed bool   `json:"allowed"`
 	// Reason says why it was not opened.
-	Reason  string    `json:"reason,omitempty"`
-	Count   int       `json:"count"`
-	FirstAt time.Time `json:"first_at"`
-	LastAt  time.Time `json:"last_at"`
+	Reason string `json:"reason,omitempty"`
+	Count  int    `json:"count"`
+	// SentBytes left the space for the address and ReceivedBytes came from
+	// it, encryption and headers included.
+	SentBytes     int64     `json:"sent_bytes"`
+	ReceivedBytes int64     `json:"received_bytes"`
+	FirstAt       time.Time `json:"first_at"`
+	LastAt        time.Time `json:"last_at"`
 }
 
 // registry is one address the gateway opens.
@@ -79,6 +83,8 @@ type gateway struct {
 
 	mu   sync.Mutex
 	seen map[[2]string]*Connection
+	// moving are the reads and writes under way on the lines.
+	moving sync.WaitGroup
 }
 
 // newGateway is the gateway of a node with those registries, or nil when it
@@ -134,14 +140,18 @@ func (g *gateway) serve(l net.Listener) {
 	go func() { _ = g.server.Serve(l) }()
 }
 
+// close ends every line. The record is whole once it returns.
 func (g *gateway) close() {
+	g.mu.Lock()
 	g.stop()
+	g.mu.Unlock()
 	if g.server != nil {
 		_ = g.server.Close()
 	}
 	if t, ok := g.forward.(*http.Transport); ok {
 		t.CloseIdleConnections()
 	}
+	g.moving.Wait()
 }
 
 // connections are the addresses asked for so far, by first request.
@@ -159,28 +169,85 @@ func (g *gateway) connections() []Connection {
 }
 
 // maxSeenHosts bounds the record of a program that asks for ever new names.
+// An address on the list has its place whatever else was asked for.
 const maxSeenHosts = 500
 
 func (g *gateway) note(hostport, reason string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if c := g.record(hostport, reason); c != nil {
+		c.Count++
+		c.LastAt = time.Now().UTC()
+	}
+}
+
+// record is the entry of an address, nil when there is no room for one more
+// name. g.mu is held.
+func (g *gateway) record(hostport, reason string) *Connection {
 	host, port, err := net.SplitHostPort(hostport)
 	if err != nil {
 		host = hostport
 	}
 	host = host[:min(len(host), 253)]
-	now := time.Now().UTC()
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	key := [2]string{net.JoinHostPort(host, port), reason}
 	c := g.seen[key]
 	if c == nil {
-		if len(g.seen) >= maxSeenHosts {
-			return
+		if reason == refusedHost && len(g.seen) >= maxSeenHosts {
+			return nil
 		}
-		c = &Connection{Host: host, Port: port, Allowed: reason == "", Reason: reason, FirstAt: now}
+		now := time.Now().UTC()
+		c = &Connection{Host: host, Port: port, Allowed: reason == "", Reason: reason, FirstAt: now, LastAt: now}
 		g.seen[key] = c
 	}
-	c.Count++
-	c.LastAt = now
+	return c
+}
+
+// line is an open connection to a listed address. What crosses it is added
+// to the record of the address, and it ends with the gateway.
+type line struct {
+	net.Conn
+	g              *gateway
+	sent, received *int64
+	// untie takes back that the gateway's end closes it.
+	untie func() bool
+}
+
+func (g *gateway) line(c net.Conn, target string) *line {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r := g.record(target, "")
+	return &line{Conn: c, g: g, sent: &r.SentBytes, received: &r.ReceivedBytes, untie: context.AfterFunc(g.ctx, func() { _ = c.Close() })}
+}
+
+func (l *line) Read(p []byte) (int, error)  { return l.move(l.Conn.Read, p, l.received) }
+func (l *line) Write(p []byte) (int, error) { return l.move(l.Conn.Write, p, l.sent) }
+
+// move does one read or write and adds it to total. None begins once the
+// gateway closes, and close waits for those under way.
+func (l *line) move(do func([]byte) (int, error), p []byte, total *int64) (int, error) {
+	l.g.mu.Lock()
+	if l.g.ctx.Err() != nil {
+		l.g.mu.Unlock()
+		return 0, net.ErrClosed
+	}
+	l.g.moving.Add(1)
+	l.g.mu.Unlock()
+	defer l.g.moving.Done()
+	n, err := do(p)
+	l.g.mu.Lock()
+	*total += int64(n)
+	l.g.mu.Unlock()
+	return n, err
+}
+
+func (l *line) CloseWrite() error {
+	closeWrite(l.Conn)
+	return nil
+}
+
+func (l *line) Close() error {
+	l.untie()
+	return l.Conn.Close()
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +293,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err := inner.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n")); err != nil {
 		return
 	}
-	stop := context.AfterFunc(g.ctx, func() { _ = up.Close(); _ = inner.Close() })
+	stop := context.AfterFunc(g.ctx, func() { _ = inner.Close() })
 	defer stop()
 	done := make(chan struct{})
 	go func() {
@@ -249,6 +316,7 @@ func closeWrite(c net.Conn) {
 func (g *gateway) pass(w http.ResponseWriter, r *http.Request, target string) {
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
+	out.URL.Host = target // the address that was checked
 	for _, h := range []string{"Connection", "Proxy-Connection", "Proxy-Authorization", "Keep-Alive", "Te", "Trailer", "Transfer-Encoding", "Upgrade"} {
 		out.Header.Del(h)
 	}
@@ -308,7 +376,7 @@ func (g *gateway) open(ctx context.Context, target string) (net.Conn, error) {
 	for _, a := range addrs[:min(len(addrs), 4)] {
 		var c net.Conn
 		if c, err = g.dial(ctx, "tcp", net.JoinHostPort(a.String(), port)); err == nil {
-			return c, nil
+			return g.line(c, target), nil
 		}
 	}
 	return nil, err

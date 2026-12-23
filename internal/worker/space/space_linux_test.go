@@ -712,6 +712,10 @@ func TestPackagesComeThroughTheGateway(t *testing.T) {
 		t.Errorf("pypi offline: %d %s", code, out)
 	}
 	sh(t, s, "mkdir -p ~/.cache/browser && printf '#!/bin/sh\necho \"%s\"\n' \"$(curl --noproxy '' -sS "+up.url+"/chrome)\" > ~/.cache/browser/run && chmod +x ~/.cache/browser/run")
+	const upload = 300_000
+	sh(t, s, fmt.Sprintf("head -c %d /dev/zero | curl --noproxy '' -sS --data-binary @- %s/upload", upload, up.url))
+	// This one is still open when the stage ends.
+	sh(t, s, fmt.Sprintf("curl --noproxy '' -sSN %s/hold > held 2>/dev/null & until [ $(stat -c %%s held) -ge %d ]; do sleep 0.1; done", up.url, heldBytes))
 	s.Close()
 	s = b.open(Stage{ID: "test"})
 	// What was downloaded runs without the way out (TC-1856).
@@ -727,11 +731,17 @@ func TestPackagesComeThroughTheGateway(t *testing.T) {
 	if code, _ := run(t, s, "curl -sS -m 5 -x http://127.0.0.1:61808 "+up.url+"/pkg"); code == 0 {
 		t.Error("the gateway's port answers in the next stage")
 	}
-	got := map[string]bool{}
+	got := map[string]Connection{}
 	for _, c := range b.Connections() {
-		got[c.Host] = c.Allowed
+		got[c.Host] = c
 	}
-	if allowed, seen := got["127.0.0.1"]; len(got) != 2 || !allowed || !seen || got["pypi.org"] {
+	registry, refused := got["127.0.0.1"], got["pypi.org"]
+	if len(got) != 2 || !registry.Allowed || registry.Count != 4 || refused.Allowed || refused.Count != 1 {
+		t.Errorf("connections %+v", b.Connections())
+	}
+	// The record has how much crossed, with the little TLS adds (TC-1859).
+	const added = 64 << 10
+	if registry.SentBytes < upload || registry.SentBytes > upload+added || registry.ReceivedBytes < heldBytes || registry.ReceivedBytes > heldBytes+added || refused.SentBytes != 0 || refused.ReceivedBytes != 0 {
 		t.Errorf("connections %+v", b.Connections())
 	}
 	// Offline without a registry of the operator's own there is no gateway.

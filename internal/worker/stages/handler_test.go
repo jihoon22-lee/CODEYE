@@ -306,6 +306,9 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 	r.spaces.code["pytest"] = 1
 	r.spaces.answers["pip install"] = "installed\n"
 	r.spaces.onRun = func(line string) {
+		if line == "pip install" {
+			r.spaces.asked = []space.Connection{{Host: "pypi.org", Port: "443", Allowed: true, Count: 2, SentBytes: 700, ReceivedBytes: 9000}, {Host: "example.com", Port: "443", Reason: "host_not_listed", Count: 1}}
+		}
 		if line == "pytest" {
 			// A command that changes the project's own file.
 			if err := os.WriteFile(filepath.Join(r.asked[0].Workspace, "app", "store.py"), []byte("changed\n"), 0o600); err != nil {
@@ -348,6 +351,10 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 		if s.Packages != (s.ID == "build") || s.KeepDatabase != (s.ID == "app") {
 			t.Errorf("%s: packages %v, database kept %v", s.ID, s.Packages, s.KeepDatabase)
 		}
+	}
+	// The stage whose commands asked for an address says what crossed to it.
+	if got := r.docs["build"].Connections; !slices.Equal(got, []stagedoc.Connection{{Host: "pypi.org", Port: "443", Opened: true, Requests: 2, SentBytes: 700, ReceivedBytes: 9000}, {Host: "example.com", Port: "443", Reason: "host_not_listed", Requests: 1}}) || len(r.docs["test"].Connections) != 0 {
+		t.Errorf("build %+v, test %+v", got, r.docs["test"].Connections)
 	}
 	if len(r.asked) != 1 || r.spaces.closed != len(r.spaces.opened) {
 		t.Errorf("%d attempts, %d spaces opened, %d closed", len(r.asked), len(r.spaces.opened), r.spaces.closed)
