@@ -317,6 +317,30 @@ func (s *Server) putProjectAnalysis(q *request) {
 	s.getProject(q)
 }
 
+// patchProjectAnalysis changes the analysis choices the body names, keeps the
+// others as they are stored and answers the project (owner or manager).
+func (s *Server) patchProjectAnalysis(q *request) {
+	raw, ok := q.readBody()
+	if !ok {
+		return
+	}
+	p, err := domain.ParseAnalysisChoicesPatch(raw)
+	if errors.Is(err, domain.ErrAnalysisMalformed) {
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "body must be a JSON object that changes at least one analysis choice", false)
+		return
+	} else if err != nil {
+		writeError(q.w, q.r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "inline_comment_limit must be 0..50", false)
+		return
+	}
+	ctx, cancel := q.ctx()
+	defer cancel()
+	if _, err := s.store.PatchProjectAnalysis(ctx, q.session.UserID, q.params[0], p); err != nil {
+		s.storeError(q, err)
+		return
+	}
+	s.getProject(q)
+}
+
 func (s *Server) getProject(q *request) {
 	ctx, cancel := q.ctx()
 	defer cancel()

@@ -213,7 +213,7 @@ describe('retry, report and hints', () => {
     const app = renderApp(service({
       'GET /api/v1/runs/run-r': () => json(200, runView({ id: 'run-r', project_id: 'p-repo', status: 'partial', version: 4, report: { revision: 1 } })),
       'GET /api/v1/runs/run-r/report': () => json(200, report('run-r')),
-      'PUT /api/v1/projects/p-repo/analysis': call => json(200, { ...REPO, revision: 2, analysis: call.body }),
+      'PATCH /api/v1/projects/p-repo/analysis': call => json(200, { ...REPO, revision: 2, analysis: { ...REPO.analysis, ...(call.body as object) } }),
       'POST /api/v1/runs/run-r/retry': () => json(202, { id: 'run-r2', status: 'queued', version: 1, url: '/api/v1/runs/run-r2', retry: 'new_run' }),
       'GET /api/v1/runs/run-r2': () => json(200, runView({ id: 'run-r2', project_id: 'p-repo', status: 'queued' })),
     }));
@@ -230,9 +230,9 @@ describe('retry, report and hints', () => {
     expect(items[2]).toContain(t.improve.buildScriptsCrates('cargo-check'));
     fireEvent.click(within(hints).getByRole('button', { name: t.improve.buildScriptsAction }));
     await flush();
-    const put = app.calls.find(c => c.method === 'PUT')!;
-    expect(put.url).toBe('/api/v1/projects/p-repo/analysis');
-    expect(put.body).toEqual({ send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true });
+    const change = app.calls.find(c => c.method === 'PATCH')!;
+    expect(change.url).toBe('/api/v1/projects/p-repo/analysis');
+    expect(change.body).toEqual({ run_build_scripts: true });
     expect(app.calls.some(c => c.method === 'POST' && c.url === '/api/v1/runs/run-r/retry')).toBe(true);
     expect(screen.getByText('run-r2')).toBeTruthy();
   });
@@ -246,7 +246,7 @@ describe('retry, report and hints', () => {
       'POST /api/v1/projects': () => json(201, repo),
       'GET /api/v1/runs/run-r': () => json(200, runView({ id: 'run-r', project_id: 'p-repo', status: 'partial', version: 4, report: { revision: 1 } })),
       'GET /api/v1/runs/run-r/report': () => json(200, doc),
-      'PUT /api/v1/projects/p-repo/analysis': call => json(200, { ...repo, revision: 2, analysis: call.body }),
+      'PATCH /api/v1/projects/p-repo/analysis': call => json(200, { ...repo, revision: 2, analysis: { ...repo.analysis, ...(call.body as object) } }),
       'POST /api/v1/runs/run-r/retry': () => json(202, { id: 'run-r2', status: 'queued', version: 1, url: '/api/v1/runs/run-r2', retry: 'new_run' }),
       'GET /api/v1/runs/run-r2': () => json(200, runView({ id: 'run-r2', project_id: 'p-repo', status: 'queued' })),
     }));
@@ -259,8 +259,7 @@ describe('retry, report and hints', () => {
     expect(within(hints).getByText(t.improve.fetchDependencies('go-vet'))).toBeTruthy();
     fireEvent.click(within(hints).getByRole('button', { name: t.improve.fetchDependenciesAction }));
     await flush();
-    const put = app.calls.find(c => c.method === 'PUT')!;
-    expect(put.body).toEqual({ send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true });
+    expect(app.calls.find(c => c.method === 'PATCH')!.body).toEqual({ fetch_dependencies: true });
     expect(app.calls.some(c => c.method === 'POST' && c.url === '/api/v1/runs/run-r/retry')).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createApi, type Project, type Setup } from './api';
 import { ko } from './locales/ko';
 import { ProjectSettings } from './ProjectSettings';
@@ -35,7 +35,7 @@ function Screen({ initial, api, setup }: { initial: Project; api: ReturnType<typ
 }
 
 function mount(analysis: Record<string, unknown>, over: Record<string, unknown> = {}, setup: Setup | null = SETUP) {
-  const m = mockFetch(call => json(200, { ...PROJECT, ...over, archived_at: null, analysis: call.body }));
+  const m = mockFetch(call => json(200, { ...PROJECT, ...over, archived_at: null, analysis: { ...analysis, ...(call.body as object) } }));
   const api = createApi({ fetch: m.fetch });
   const project = { ...PROJECT, ...over, analysis, archived_at: null } as unknown as Project;
   render(<Screen initial={project} api={api} setup={setup} />);
@@ -43,34 +43,31 @@ function mount(analysis: Record<string, unknown>, over: Record<string, unknown> 
 }
 
 // TC-1620: a project manager turns each analysis choice off and on again in
-// the settings tab; every save sends the whole set of choices, the other
-// stored fields included, and the box follows the saved project.
+// the settings tab; every save sends the changed choice alone, and the box
+// follows the saved project.
 describe('the analysis choices of the settings tab', () => {
-  it('turns each choice off and on with the whole set sent', async () => {
+  it('turns each choice off and on with the change alone sent', async () => {
     const stored = { send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true, comment_on_pull_request: true, inline_comment_limit: 5, ignore_repository_settings: true };
     const m = mount(stored);
     expect(screen.getByText(ko.projectManage.analysisNext)).toBeTruthy();
-    let expected: Record<string, unknown> = { ...stored };
     for (const key of Object.keys(LABELS) as Key[]) {
       for (const value of [false, true]) {
-        const before = m.calls.filter(c => c.method === 'PUT').length;
+        const before = m.calls.length;
         expect(box(key).checked).toBe(!value);
         fireEvent.click(box(key));
         await waitFor(() => expect(box(key).checked).toBe(value));
         await waitFor(() => expect(box(key).disabled).toBe(false));
-        const puts = m.calls.filter(c => c.method === 'PUT');
-        expect(puts.length).toBe(before + 1);
-        expected = { ...expected, [key]: value };
-        expect(puts.at(-1)!.url).toContain(`/projects/${PROJECT.id}/analysis`);
-        expect(puts.at(-1)!.body).toEqual(expected);
+        expect(m.calls.length).toBe(before + 1);
+        expect(m.calls.at(-1)).toMatchObject({ method: 'PATCH', url: `/api/v1/projects/${PROJECT.id}/analysis` });
+        expect(m.calls.at(-1)!.body).toEqual({ [key]: value });
       }
     }
   });
 
   // TC-1621: a choice the analysis node or the administrator refuses this
-  // user is disabled with the reason registration gives; it keeps its stored
-  // value when another choice is saved.
-  it('disables a refused choice with its reason and keeps its stored value', async () => {
+  // user is disabled with the reason registration gives; it is not sent when
+  // another choice is saved.
+  it('disables a refused choice with its reason and does not send it', async () => {
     const setup: Setup = { ...SETUP, available: {
       build_scripts: { available: false, reason: 'node_disabled' },
       model_review: { available: false, reason: 'not_offered' },
@@ -89,8 +86,8 @@ describe('the analysis choices of the settings tab', () => {
     fireEvent.click(box('run_build_scripts'));
     expect(m.calls).toEqual([]);
     fireEvent.click(box('fetch_dependencies'));
-    await waitFor(() => expect(m.calls.some(c => c.method === 'PUT')).toBe(true));
-    expect(m.calls.find(c => c.method === 'PUT')!.body).toEqual({ ...stored, fetch_dependencies: false });
+    await waitFor(() => expect(m.calls.length).toBe(1));
+    expect(m.calls[0]!.body).toEqual({ fetch_dependencies: false });
   });
 
   // TC-1622: a member who may not manage the project sees the stored choices
@@ -103,5 +100,43 @@ describe('the analysis choices of the settings tab', () => {
     expect(screen.queryByText(ko.projectManage.analysisNext)).toBeNull();
     fireEvent.click(box('run_build_scripts'));
     expect(m.calls.map(c => `${c.method} ${c.url}`)).toEqual([]);
+  });
+});
+
+// TC-1882: two people (or two tabs) have the same project open and change different choices. Nobody's
+// change is undone, also not by a screen that still shows the older set, and that screen then shows
+// what the service has.
+describe('choices changed on two screens', () => {
+  const stored = { send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true };
+  // The service: PUT replaces the whole set, PATCH changes the choices it names.
+  function service() {
+    let analysis: Record<string, unknown> = { ...stored };
+    const m = mockFetch(call => {
+      analysis = { ...(call.method === 'PATCH' ? analysis : {}), ...(call.body as object) };
+      return json(200, { ...PROJECT, archived_at: null, analysis });
+    });
+    return { ...m, analysis: () => analysis };
+  }
+  function open(api: ReturnType<typeof createApi>) {
+    const project = { ...PROJECT, analysis: stored, archived_at: null } as unknown as Project;
+    const { container } = render(<Screen initial={project} api={api} setup={SETUP} />);
+    return { ...within(container), box: (key: Key) => within(container).getByRole('checkbox', { name: LABELS[key] }) as HTMLInputElement };
+  }
+
+  it('keeps both changes', async () => {
+    const s = service();
+    const api = createApi({ fetch: s.fetch });
+    const first = open(api), second = open(api);
+    fireEvent.click(first.box('run_build_scripts'));
+    await waitFor(() => expect(first.box('run_build_scripts').checked).toBe(false));
+    expect(second.box('run_build_scripts').checked).toBe(true);
+    fireEvent.click(second.box('fetch_dependencies'));
+    await waitFor(() => expect(second.box('fetch_dependencies').checked).toBe(false));
+    expect(s.analysis()).toEqual({ ...stored, run_build_scripts: false, fetch_dependencies: false });
+    expect(second.box('run_build_scripts').checked).toBe(false);
+    // The first screen still shows the dependencies on when it turns the repository's settings file off.
+    fireEvent.click(first.getByRole('button', { name: ko.projectManage.repositorySettingsIgnore }));
+    await first.findByRole('button', { name: ko.projectManage.repositorySettingsApply });
+    expect(s.analysis()).toEqual({ ...stored, run_build_scripts: false, fetch_dependencies: false, ignore_repository_settings: true });
   });
 });

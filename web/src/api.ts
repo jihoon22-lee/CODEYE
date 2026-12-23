@@ -578,8 +578,10 @@ export function createApi(options: ApiOptions = {}) {
       json({ method: 'GET', path: `${project(id)}/trend?limit=${limit}`, signal }, parseProjectTrend),
     // 201 a new project; 200 the existing project of the same folder or repository (open_existing).
     createProject: (body: CreateProjectBody) => json({ method: 'POST', path: '/api/v1/projects', body }, parseProject),
-    setProjectAnalysis: (projectId: string, choices: ProjectChoices) =>
-      json({ method: 'PUT', path: `${project(projectId)}/analysis`, body: choices }, parseProject),
+    // Sends only what changed: the service keeps every other choice as it is stored, also one
+    // another person changed after this screen read the project.
+    setProjectAnalysis: (projectId: string, changes: Partial<ProjectChoices>) =>
+      json({ method: 'PATCH', path: `${project(projectId)}/analysis`, body: changes }, parseProject),
     // languages: also ask for the languages of the user's projects (the tools screen); an older
     // server ignores the parameter and answers without them.
     getSetup: (signal?: AbortSignal, options?: { languages?: boolean }) =>

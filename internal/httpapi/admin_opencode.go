@@ -73,8 +73,12 @@ type OpenCodeConnection interface {
 	Get() (OpenCodeSettings, error)
 	// Status is Get without the listing of registered models.
 	Status() (OpenCodeSettings, error)
-	Save(OpenCodeFields) (OpenCodeSettings, error)
-	Probe(context.Context) (OpenCodeSettings, error)
+	// Save calls record like RuntimePathManager.Save.
+	Save(fields OpenCodeFields, record func() error) (OpenCodeSettings, error)
+	// Probe asks the saved model one synthetic question. It calls record
+	// right before the question; when that fails nothing is asked and the
+	// error is an *instance.UnrecordedError.
+	Probe(ctx context.Context, record func() error) (OpenCodeSettings, error)
 	// Detect looks for what the service account has on this machine; it
 	// changes nothing. ErrOpenCodeBusy when another detection is running.
 	Detect(context.Context) (OpenCodeDetection, error)
@@ -162,8 +166,7 @@ func (s *Server) adminPutOpenCode(q *request) {
 	}
 	fields := OpenCodeFields{Executable: *in.Executable, ConfigFile: *in.ConfigFile, CredentialFile: *in.CredentialFile, Model: *in.Model}
 	if in.OpenCodeLogin == nil || in.OpenCodeDataDir == nil {
-		if s.inst == nil || s.inst.OpenCode == nil {
-			s.allowOpenCodeChange(q, "save")
+		if !s.managesOpenCode(q) {
 			return
 		}
 		saved, err := s.inst.OpenCode.Status()
@@ -196,10 +199,10 @@ func (s *Server) adminPutOpenCode(q *request) {
 			return
 		}
 	}
-	if !s.allowOpenCodeChange(q, "save") {
+	if !s.managesOpenCode(q) || !s.stillAdministrator(q) {
 		return
 	}
-	settings, err := s.inst.OpenCode.Save(fields)
+	settings, err := s.inst.OpenCode.Save(fields, s.localSettingsRecord(q, "opencode", "save"))
 	s.writeOpenCode(q, settings, err)
 }
 
@@ -215,13 +218,13 @@ func (s *Server) adminProbeOpenCode(q *request) {
 		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", "the probe uses the saved connection and takes no input", false)
 		return
 	}
-	if !s.allowOpenCodeChange(q, "probe") {
+	if !s.managesOpenCode(q) {
 		return
 	}
 	// A local model may take longer than the general HTTP write deadline.
 	// The adapter enforces its configured timeout and observes disconnection.
 	_ = http.NewResponseController(q.w).SetWriteDeadline(time.Now().Add(opencode.MaxTimeout + time.Minute))
-	settings, err := s.inst.OpenCode.Probe(q.r.Context())
+	settings, err := s.inst.OpenCode.Probe(q.r.Context(), s.localSettingsRecord(q, "opencode", "probe"))
 	s.writeOpenCode(q, settings, err)
 }
 
@@ -229,8 +232,7 @@ func (s *Server) adminDetectOpenCode(q *request) {
 	if !onlyQuery(q) {
 		return
 	}
-	if s.inst == nil || s.inst.OpenCode == nil {
-		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "OpenCode settings are managed on the service machine", false)
+	if !s.managesOpenCode(q) {
 		return
 	}
 	detection, err := s.inst.OpenCode.Detect(q.r.Context())
@@ -244,21 +246,20 @@ func (s *Server) adminDetectOpenCode(q *request) {
 	}
 }
 
-func (s *Server) allowOpenCodeChange(q *request, operation string) bool {
+// managesOpenCode reports whether this controller manages its OpenCode
+// connection; it writes the refusal when it does not.
+func (s *Server) managesOpenCode(q *request) bool {
 	if s.inst == nil || s.inst.OpenCode == nil {
 		writeError(q.w, q.r, http.StatusConflict, "CONFLICT", "OpenCode settings are managed on the service machine", false)
-		return false
-	}
-	ctx, cancel := q.ctx()
-	defer cancel()
-	if err := s.store.RecordLocalSettingsOperation(ctx, q.principal(), "opencode", operation); err != nil {
-		s.storeError(q, err)
 		return false
 	}
 	return true
 }
 
 func (s *Server) writeOpenCode(q *request, settings OpenCodeSettings, err error) {
+	if s.answeredUnrecorded(q, "opencode", err) {
+		return
+	}
 	switch {
 	case err == nil:
 		writeJSON(q.w, http.StatusOK, settings)

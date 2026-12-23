@@ -78,8 +78,8 @@ export function QuickStart({ api, userId, idempotency, setup, providers, isAdmin
         }
         const changeComment = comment !== null && (saved?.comment_on_pull_request ?? false) !== comment;
         if (project.can_manage && saved && (changeLink || changeComment || changeInline)) {
-          await api.setProjectAnalysis(project.id, { ...saved,
-            ...(comment !== null ? { comment_on_pull_request: comment } : {}),
+          await api.setProjectAnalysis(project.id, {
+            ...(changeComment ? { comment_on_pull_request: comment } : {}),
             ...(changeLink ? { omit_comment_report_link: omitLink } : {}),
             ...(changeInline ? { inline_comment_limit: inlineLimit } : {}),
           });

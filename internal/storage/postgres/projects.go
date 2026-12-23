@@ -158,10 +158,24 @@ func (s *Store) GetProject(ctx context.Context, actor, id string) (Project, erro
 	})
 }
 
-// SetProjectAnalysis records a project's analysis choices as a new revision
-// of its configuration (owner or manager); the rest of the configuration is
-// kept. Runs created afterwards follow the new choices.
+// SetProjectAnalysis replaces a project's analysis choices (owner or manager).
+// Runs created afterwards follow the new choices.
 func (s *Store) SetProjectAnalysis(ctx context.Context, actor, id string, c domain.AnalysisChoices) (int64, error) {
+	return s.reviseAnalysis(ctx, actor, id, func(domain.AnalysisChoices) domain.AnalysisChoices { return c })
+}
+
+// PatchProjectAnalysis changes the analysis choices p names and keeps the
+// others as they are stored now, not as the caller last read them (owner or
+// manager).
+func (s *Store) PatchProjectAnalysis(ctx context.Context, actor, id string, p domain.AnalysisChoicesPatch) (int64, error) {
+	return s.reviseAnalysis(ctx, actor, id, p.Apply)
+}
+
+// reviseAnalysis records what change makes of the stored analysis choices as a
+// new revision of the project's configuration; the rest of the configuration is
+// kept. The project row stays locked from the read to the write, so changes
+// made at the same time follow one another.
+func (s *Store) reviseAnalysis(ctx context.Context, actor, id string, change func(domain.AnalysisChoices) domain.AnalysisChoices) (int64, error) {
 	if !validIDs(actor, id) {
 		return 0, domain.ErrInvalid
 	}
@@ -177,7 +191,11 @@ func (s *Store) SetProjectAnalysis(ctx context.Context, actor, id string, c doma
 		if err := json.Unmarshal(raw, &config); err != nil || config == nil {
 			return 0, domain.ErrInvalid
 		}
-		choice, _ := json.Marshal(c.Stored())
+		var source struct {
+			Kind domain.SourceKind `json:"kind"`
+		}
+		_ = json.Unmarshal(config["source"], &source)
+		choice, _ := json.Marshal(change(domain.AnalysisChoicesOf(config["analysis"], source.Kind)).Stored())
 		config["analysis"] = choice
 		next, _ := json.Marshal(config)
 		canonical, digest, err := normalizeConfig(ctx, tx, next)
