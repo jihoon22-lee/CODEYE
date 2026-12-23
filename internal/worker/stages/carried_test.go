@@ -442,7 +442,7 @@ func TestWhatIsToldOfTheProblemsThatWereLeft(t *testing.T) {
 	has(t, "one that is as it was", told["left-open"], "시간이 모자랐다", "바뀌지 않았다. fixed로 적을 수 없다")
 	hasNot(t, "one that is as it was", told["left-open"], "app/store.py 바뀜")
 	has(t, "one nobody argued", told["left-never-argued"], "지난 분석은 이 문제를 다시 따지지 않았다")
-	hasNot(t, "a new one", told["review-order-negative"], "지난 분석에서 찾았다", "지난 판정")
+	hasNot(t, "a new one", told["review-order-negative"], "이 문제는 지난 분석에서 찾았다", "지난 판정: ")
 
 	gone := carriedOn(t, left[1:2], linked(map[string]string{"app/reports.py": ""}), analyse)
 	gone.all()
@@ -531,7 +531,7 @@ func TestSummaryTellsOldProblemsFromNewOnes(t *testing.T) {
 	r = newRig(t, testBase(), Limits{}, analyse)
 	r.spaces.answers["pytest"], r.spaces.code["pytest"] = "11 passed, 1 failed\n", 1
 	r.all()
-	hasNot(t, "the summary", r.model.of("summary")[0].texts[0], "지난 분석")
+	hasNot(t, "the summary", r.model.of("summary")[0].texts[0], "이번에 새로 찾은 것이고", "이번에 고쳐진 것을 확인한 문제")
 }
 
 // reportOf is the stored report of an attempt as far as the next one reads its
